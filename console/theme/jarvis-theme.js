@@ -15,17 +15,74 @@
      (.os-icon-btn-badge) — the console exposes no separate approval
      counter in its shell, so the badge is that real number, not an
      approval-specific count.
-   - Groups (v1) still live in localStorage only; backend untouched. */
+   - Groups (v3, 补缺口轮): persisted in the real backend
+     (/v1/workbench/groups + /bots, per-account SQLite). localStorage is
+     only a cache/fallback: on first load, legacy localStorage groups are
+     migrated once via POST /v1/workbench/migrate; if the backend is
+     unreachable the rail silently keeps working on localStorage. */
 (function () {
   "use strict";
 
-  /* ================= v1: right-click groups (kept) ================= */
+  /* ================= groups: backend-first, localStorage fallback ===== */
   var KEY = "jarvis.theme.groups.v1";
+  var MIGRATED_KEY = "jarvis.theme.groups.migrated.v1";
+  var cache = null;      /* last known group list (backend shape) */
+  var botsCache = [];    /* last known bot list (for group membership) */
+  var backendOk = false;
   function load() {
+    if (cache) return cache;
     try { var v = JSON.parse(localStorage.getItem(KEY) || "[]"); return Array.isArray(v) ? v : []; }
     catch (e) { return []; }
   }
-  function save(groups) { try { localStorage.setItem(KEY, JSON.stringify(groups)); } catch (e) {} }
+  function save(groups) {
+    cache = groups;
+    try { localStorage.setItem(KEY, JSON.stringify(groups)); } catch (e) {}
+  }
+  function sessionToken() {
+    try {
+      var s = JSON.parse(localStorage.getItem("liuhao.session") || "{}");
+      return s.token || s.access_token || "";
+    } catch (e) { return ""; }
+  }
+  function api(path, opts) {
+    var t = sessionToken();
+    if (!t) return Promise.resolve(null);
+    var o = opts || {};
+    o.headers = { "Content-Type": "application/json",
+                  "X-Liuhao-Token": "Bearer " + t,
+                  "Authorization": "Bearer " + t };
+    return fetch(path, o).then(function (r) {
+      if (!r.ok) throw new Error("http " + r.status);
+      return r.status === 204 ? {} : r.json();
+    }).catch(function () { return null; });
+  }
+  function syncFromBackend() {
+    return api("/v1/workbench/groups").then(function (res) {
+      if (!res || !Array.isArray(res.groups)) return;
+      backendOk = true;
+      var local = load();
+      if (res.groups.length === 0 && local.length > 0 &&
+          !localStorage.getItem(MIGRATED_KEY)) {
+        /* one-time migration of legacy localStorage groups */
+        return api("/v1/workbench/migrate", {
+          method: "POST",
+          body: JSON.stringify({ groups: local.map(function (g) {
+            return { id: g.id, name: g.name, folded: !!g.folded };
+          }) })
+        }).then(function () {
+          try { localStorage.setItem(MIGRATED_KEY, "1"); } catch (e) {}
+          return api("/v1/workbench/groups").then(function (res2) {
+            if (res2 && Array.isArray(res2.groups)) { save(res2.groups); renderGroups(); }
+          });
+        });
+      }
+      try { localStorage.setItem(MIGRATED_KEY, "1"); } catch (e) {}
+      save(res.groups); renderGroups();
+      return api("/v1/workbench/bots").then(function (bres) {
+        if (bres && Array.isArray(bres.bots)) { botsCache = bres.bots; renderGroups(); }
+      });
+    });
+  }
   function toast(msg) {
     var old = document.querySelector(".jt-toast"); if (old) old.remove();
     var t = document.createElement("div"); t.className = "jt-toast"; t.textContent = msg;
@@ -43,12 +100,22 @@
       head.textContent = (g.folded ? "▸ " : "▾ ") + g.name;
       head.addEventListener("click", function () {
         var gs = load(); var it = gs.find(function (x) { return x.id === g.id; });
-        if (it) { it.folded = !it.folded; save(gs); renderGroups(); }
+        if (it) {
+          it.folded = !it.folded; save(gs); renderGroups();
+          if (backendOk) {
+            api("/v1/workbench/groups/" + encodeURIComponent(g.id), {
+              method: "PATCH", body: JSON.stringify({ folded: it.folded })
+            });
+          }
+        }
       });
       wrap.appendChild(head);
       if (!g.folded) {
         var body = document.createElement("div"); body.className = "jt-group-body";
-        body.textContent = "（空分组 — 右键分组可重命名 / 删除）";
+        var members = botsCache.filter(function (b) { return b.group_id === g.id; });
+        body.textContent = members.length
+          ? members.map(function (b) { return "· " + (b.name || b.id); }).join("\n")
+          : "（空分组 — 右键分组可重命名 / 删除）";
         wrap.appendChild(body);
       }
       host.appendChild(wrap);
@@ -58,19 +125,40 @@
     var name = window.prompt("新建分组 — 输入分组名", "新分组");
     if (name === null) return;
     name = (name || "").trim() || "新分组";
-    var gs = load();
-    gs.push({ id: "g" + Date.now().toString(36), name: name, folded: false });
-    save(gs); renderGroups(); toast("已新建分组「" + name + "」");
+    if (backendOk) {
+      api("/v1/workbench/groups", {
+        method: "POST", body: JSON.stringify({ name: name })
+      }).then(function (res) {
+        if (res && res.group) {
+          var gs = load(); gs.push(res.group); save(gs); renderGroups();
+          toast("已新建分组「" + name + "」（已存后端）");
+        } else { localCreate(); }
+      });
+    } else { localCreate(); }
+    function localCreate() {
+      var gs = load();
+      gs.push({ id: "g" + Date.now().toString(36), name: name, folded: false });
+      save(gs); renderGroups(); toast("已新建分组「" + name + "」");
+    }
   }
   function renameGroup(id) {
     var gs = load(); var it = gs.find(function (x) { return x.id === id; }); if (!it) return;
     var name = window.prompt("重命名分组", it.name);
     if (name === null) return;
     it.name = (name || "").trim() || it.name; save(gs); renderGroups();
+    if (backendOk) {
+      api("/v1/workbench/groups/" + encodeURIComponent(id), {
+        method: "PATCH", body: JSON.stringify({ name: it.name })
+      });
+    }
   }
   function deleteGroup(id) {
     save(load().filter(function (x) { return x.id !== id; }));
+    botsCache.forEach(function (b) { if (b.group_id === id) b.group_id = ""; });
     renderGroups(); toast("分组已删除");
+    if (backendOk) {
+      api("/v1/workbench/groups/" + encodeURIComponent(id), { method: "DELETE" });
+    }
   }
   function openMenu(x, y, items) {
     closeMenu();
@@ -396,7 +484,7 @@
   var pending = false;
   var obs = new MutationObserver(function () {
     if (pending) return; pending = true;
-    setTimeout(function () { pending = false; ensureGroups(); ensureBoss(); syncBadges(); }, 120);
+    setTimeout(function () { pending = false; ensureGroups(); ensureBoss(); syncBadges(); syncFromBackend(); }, 120);
   });
   function boot() {
     ensureGroups(); ensureBoss(); syncBadges();
