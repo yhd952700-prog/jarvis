@@ -56,7 +56,11 @@
       return r.status === 204 ? {} : r.json();
     }).catch(function () { return null; });
   }
+  var syncInFlight = false;
+  var lastSyncSig = "";
   function syncFromBackend() {
+    if (syncInFlight) return Promise.resolve();
+    syncInFlight = true;
     return api("/v1/workbench/groups").then(function (res) {
       if (!res || !Array.isArray(res.groups)) return;
       backendOk = true;
@@ -77,11 +81,19 @@
         });
       }
       try { localStorage.setItem(MIGRATED_KEY, "1"); } catch (e) {}
-      save(res.groups); renderGroups();
       return api("/v1/workbench/bots").then(function (bres) {
-        if (bres && Array.isArray(bres.bots)) { botsCache = bres.bots; renderGroups(); }
+        if (bres && Array.isArray(bres.bots)) botsCache = bres.bots;
+        /* Only touch storage/DOM when something actually changed;
+           re-rendering on every sync used to retrigger the mutation
+           observer and sustain a request loop. */
+        var sig = JSON.stringify(res.groups) + "|" + JSON.stringify(botsCache);
+        if (sig !== lastSyncSig) {
+          lastSyncSig = sig;
+          save(res.groups); renderGroups();
+        }
       });
-    });
+    }).then(function () { syncInFlight = false; },
+            function () { syncInFlight = false; });
   }
   function toast(msg) {
     var old = document.querySelector(".jt-toast"); if (old) old.remove();
@@ -484,10 +496,17 @@
   var pending = false;
   var obs = new MutationObserver(function () {
     if (pending) return; pending = true;
-    setTimeout(function () { pending = false; ensureGroups(); ensureBoss(); syncBadges(); syncFromBackend(); }, 120);
+    /* DOM-local upkeep only. Backend sync must NOT ride the mutation
+       observer: the console mutates constantly, and each sync re-render
+       mutated the DOM again — a self-sustaining ~13 req/s loop that
+       tripped the gateway's global rate limit (429s in normal use). */
+    setTimeout(function () { pending = false; ensureGroups(); ensureBoss(); syncBadges(); }, 120);
   });
   function boot() {
     ensureGroups(); ensureBoss(); syncBadges();
+    syncFromBackend();
+    setInterval(syncFromBackend, 60000);
+    window.addEventListener("focus", syncFromBackend);
     if (document.body) obs.observe(document.body, { childList: true, subtree: true });
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
