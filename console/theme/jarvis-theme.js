@@ -505,6 +505,16 @@
   function boot() {
     ensureGroups(); ensureBoss(); syncBadges();
     syncFromBackend();
+    /* The console logs in SPA-style (no page reload), so at boot there is
+       usually no session token yet and the first sync no-ops, leaving the
+       rail in local-fallback mode (backendOk=false) until the 60s tick:
+       groups invisible after login, and creates/deletes silently local
+       for up to a minute. Retry briefly until the first sync lands;
+       the signature check in syncFromBackend makes retries that find
+       no change cost one GET and no re-render. */
+    [1500, 4000, 10000, 25000].forEach(function (delay) {
+      setTimeout(function () { if (!backendOk) syncFromBackend(); }, delay);
+    });
     setInterval(syncFromBackend, 60000);
     window.addEventListener("focus", syncFromBackend);
     if (document.body) obs.observe(document.body, { childList: true, subtree: true });
