@@ -39,6 +39,23 @@
   if (FUTURE) document.body.classList.add("jf-on");
   if (FUTURE && localStorage.getItem(QUIET_KEY) === "1") document.body.classList.add("jf-quiet");
 
+  /* ============ PWA 状态栏配色（多端线 0.4.6-devices） ============
+     内置 mode.ts 按它自己的深/浅主题写 meta theme-color（深色 #050912），
+     与经典 overlay 的深咖底 #171009 不一致——装到手机主屏后状态栏会露出一道
+     藏蓝。这里按 overlay 的实际底色纠正，并用 MutationObserver 守住 mode.ts
+     在主题切换时的改写（它只写 meta、不监听 meta，无循环风险）。 */
+  var EXPECTED_TC = FUTURE ? "#050912" : "#171009";
+  function fixThemeColor() {
+    var m = document.querySelector('meta[name="theme-color"]');
+    if (m && m.getAttribute("content") !== EXPECTED_TC) m.setAttribute("content", EXPECTED_TC);
+  }
+  fixThemeColor();
+  if (document.head && window.MutationObserver) {
+    new MutationObserver(fixThemeColor).observe(document.head, {
+      attributes: true, attributeFilter: ["content"], subtree: true,
+    });
+  }
+
   function toast(msg) {
     var old = document.querySelector(".jt-toast"); if (old) old.remove();
     var t = document.createElement("div"); t.className = "jt-toast"; t.textContent = msg;
