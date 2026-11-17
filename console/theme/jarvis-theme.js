@@ -1,19 +1,31 @@
-/* Jarvis theme overlay — right-click groups for the workbench left rail.
-   Page layer only: groups live in this browser's localStorage
-   (key jarvis.theme.groups.v1). They are NOT written to the gateway
-   backend, so they persist across reloads on this machine/browser but
-   do not sync across devices. Native Bot/group data is untouched. */
+/* Jarvis theme overlay v2 — Boss hub ("我的空间") for the real console.
+   Builds on v1 (espresso/copper + right-click groups in the Bot rail).
+
+   What v2 does, honestly scoped:
+   - The global function sidebar (.os-sidebar) is hidden by CSS; its real
+     nav buttons stay in the DOM and the Boss panel activates them with
+     real DOM clicks, so every panel "function" item performs the real
+     navigation of the real console. Nothing here is a fake link.
+   - "Skill" items （本事） go back to the workbench chat and click the
+     real quick-action capsules the console itself renders
+     （帮我查一下今天的天气 / 帮我写一封邮件 / 记下来… / 建一个帮我管账的 Bot).
+     If the capsules are not on screen (chat already started), the text
+     is filled into the real composer instead and a toast says so.
+   - The Boss badge mirrors the console's own topbar reminder badge
+     (.os-icon-btn-badge) — the console exposes no separate approval
+     counter in its shell, so the badge is that real number, not an
+     approval-specific count.
+   - Groups (v1) still live in localStorage only; backend untouched. */
 (function () {
   "use strict";
-  var KEY = "jarvis.theme.groups.v1";
 
+  /* ================= v1: right-click groups (kept) ================= */
+  var KEY = "jarvis.theme.groups.v1";
   function load() {
     try { var v = JSON.parse(localStorage.getItem(KEY) || "[]"); return Array.isArray(v) ? v : []; }
     catch (e) { return []; }
   }
-  function save(groups) {
-    try { localStorage.setItem(KEY, JSON.stringify(groups)); } catch (e) {}
-  }
+  function save(groups) { try { localStorage.setItem(KEY, JSON.stringify(groups)); } catch (e) {} }
   function toast(msg) {
     var old = document.querySelector(".jt-toast"); if (old) old.remove();
     var t = document.createElement("div"); t.className = "jt-toast"; t.textContent = msg;
@@ -42,7 +54,6 @@
       host.appendChild(wrap);
     });
   }
-
   function createGroup() {
     var name = window.prompt("新建分组 — 输入分组名", "新分组");
     if (name === null) return;
@@ -58,10 +69,9 @@
     it.name = (name || "").trim() || it.name; save(gs); renderGroups();
   }
   function deleteGroup(id) {
-    var gs = load().filter(function (x) { return x.id !== id; });
-    save(gs); renderGroups(); toast("分组已删除");
+    save(load().filter(function (x) { return x.id !== id; }));
+    renderGroups(); toast("分组已删除");
   }
-
   function openMenu(x, y, items) {
     closeMenu();
     var m = document.createElement("div"); m.className = "jt-menu"; m.setAttribute("role", "menu");
@@ -75,8 +85,7 @@
     m.style.left = Math.min(x, window.innerWidth - 210) + "px";
     m.style.top = Math.min(y, window.innerHeight - items.length * 44 - 20) + "px";
   }
-
-  function ensureInjected() {
+  function ensureGroups() {
     var scroll = document.querySelector(".wb-rail-scroll");
     if (!scroll) return;
     if (!document.getElementById("jt-hint")) {
@@ -114,18 +123,283 @@
     }
   }
 
+  /* ================= v2: Boss hub ================= */
+  var CAP = {
+    search: "帮我查一下今天的天气",
+    mail: "帮我写一封邮件",
+    remind: "记下来：明天早上提醒我开会",
+    bot: "建一个帮我管账的 Bot"
+  };
+  var DAILY = [
+    { label: "操作台", type: "nav", target: "操作台" },
+    { label: "待办审批", type: "nav", target: "待办审批", badge: true },
+    { label: "任务中心", type: "nav", target: "任务中心" },
+    { label: "查资料", type: "skill", target: CAP.search },
+    { label: "写邮件", type: "skill", target: CAP.mail },
+    { label: "记提醒", type: "skill", target: CAP.remind },
+    { label: "建 Bot", type: "skill", target: CAP.bot },
+    { label: "知识中心", type: "nav", target: "知识中心" }
+  ];
+  /* 全部 · 27 = 真机导航 23 个页面 + 4 个聊天本事胶囊。
+     合并掉的真机导航项：贾维斯（就是聊天本身）、旧版操作台（与操作台重复）、
+     全局总览（并入企业总览）、组织架构（并入我的员工）。 */
+  var ALL = [
+    { group: "干活", items: [
+      { label: "操作台", type: "nav", target: "操作台" },
+      { label: "企业总览", type: "nav", target: "企业总览" },
+      { label: "任务中心", type: "nav", target: "任务中心" },
+      { label: "待办审批", type: "nav", target: "待办审批", badge: true },
+      { label: "提醒", type: "nav", target: "提醒" },
+      { label: "工作区文件", type: "nav", target: "工作区文件" },
+      { label: "办公室", type: "nav", target: "办公室" },
+      { label: "我的员工", type: "nav", target: "我的员工" },
+      { label: "全部任务与审计", type: "nav", target: "全部任务与审计" }
+    ]},
+    { group: "本事", items: [
+      { label: "能力中心", type: "nav", target: "能力中心" },
+      { label: "查资料", type: "skill", target: CAP.search },
+      { label: "写邮件", type: "skill", target: CAP.mail },
+      { label: "记提醒", type: "skill", target: CAP.remind },
+      { label: "建 Bot", type: "skill", target: CAP.bot }
+    ]},
+    { group: "管理", items: [
+      { label: "知识中心", type: "nav", target: "知识中心" },
+      { label: "我的数据", type: "nav", target: "我的数据" },
+      { label: "成员与权限", type: "nav", target: "成员与权限" },
+      { label: "系统设置", type: "nav", target: "系统设置" },
+      { label: "我的账号与安全", type: "nav", target: "我的账号与安全" },
+      { label: "审批签发", type: "nav", target: "审批签发" },
+      { label: "备份与迁移", type: "nav", target: "备份与迁移" },
+      { label: "主机命令白名单", type: "nav", target: "主机命令白名单" },
+      { label: "通知中心", type: "nav", target: "通知中心" },
+      { label: "生产预检", type: "nav", target: "生产预检" },
+      { label: "关于与隐私", type: "nav", target: "关于与隐私" },
+      { label: "系统状态与诊断", type: "nav", target: "系统状态与诊断" },
+      { label: "自改确认", type: "nav", target: "自改确认" }
+    ]}
+  ];
+
+  var panel = null, panelFace = "daily", panelOpen = false;
+
+  function bossName() {
+    var n = document.querySelector(".os-user-name");
+    return (n && n.textContent.trim()) || "Boss";
+  }
+  function badgeCount() {
+    var b = document.querySelector(".os-icon-btn-badge");
+    if (!b) return 0;
+    var v = parseInt(b.textContent.trim(), 10);
+    return isNaN(v) ? 0 : v;
+  }
+  function syncBadges() {
+    var c = badgeCount();
+    document.querySelectorAll(".jt-boss-badge").forEach(function (el) {
+      el.textContent = String(c);
+      el.style.display = c > 0 ? "" : "none";
+    });
+  }
+
+  function findNavItem(label) {
+    var items = document.querySelectorAll(".os-sidebar .os-nav-item");
+    for (var i = 0; i < items.length; i++) {
+      if (items[i].textContent.trim().replace(/\s+/g, "") === label.replace(/\s+/g, "")) return items[i];
+    }
+    return null;
+  }
+  function ensureAllScope(cb) {
+    if (findNavItem("能力中心") || findNavItem("自改确认")) { cb(); return; }
+    var btns = document.querySelectorAll(".os-nav-scope-btn");
+    var allBtn = null;
+    btns.forEach(function (b) { if (b.textContent.indexOf("全部") >= 0) allBtn = b; });
+    if (allBtn) allBtn.click();
+    var tries = 0;
+    var iv = setInterval(function () {
+      tries++;
+      if (findNavItem("能力中心") || tries > 12) { clearInterval(iv); cb(); }
+    }, 150);
+  }
+  function navTo(label) {
+    ensureAllScope(function () {
+      var el = findNavItem(label);
+      if (el) { el.click(); }
+      else { toast("没找到真机入口「" + label + "」"); }
+    });
+  }
+  function fillComposer(text) {
+    var ta = document.querySelector(".wb-composer textarea");
+    if (!ta) return false;
+    var setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value").set;
+    setter.call(ta, text);
+    ta.dispatchEvent(new Event("input", { bubbles: true }));
+    ta.focus();
+    return true;
+  }
+  function skillTo(text) {
+    function attempt() {
+      var btns = document.querySelectorAll(".wb-tries button, .wb-first-open button, .wb-intro button");
+      for (var i = 0; i < btns.length; i++) {
+        if (btns[i].textContent.trim() === text) { btns[i].click(); return true; }
+      }
+      return false;
+    }
+    if (document.querySelector(".wb-shell") && attempt()) return;
+    navTo("操作台");
+    var tries = 0;
+    var iv = setInterval(function () {
+      tries++;
+      if (attempt()) { clearInterval(iv); return; }
+      if (tries > 16) {
+        clearInterval(iv);
+        if (fillComposer(text)) toast("已把「" + text + "」填进输入框，发送即可");
+        else toast("没找到快捷入口「" + text + "」");
+      }
+    }, 200);
+  }
+
+  function makeItem(it) {
+    var b = document.createElement("button");
+    b.type = "button"; b.className = "jt-hub-item";
+    var s = document.createElement("span"); s.textContent = it.label; b.appendChild(s);
+    if (it.badge) {
+      var bd = document.createElement("span"); bd.className = "jt-boss-badge jt-item-badge";
+      b.appendChild(bd);
+    }
+    b.addEventListener("click", function () {
+      closePanel();
+      if (it.type === "nav") navTo(it.target); else skillTo(it.target);
+    });
+    return b;
+  }
+  function buildPanel() {
+    if (panel) return panel;
+    panel = document.createElement("div");
+    panel.id = "jt-boss-panel"; panel.className = "jt-boss-panel"; panel.style.display = "none";
+
+    var head = document.createElement("div"); head.className = "jt-hub-head";
+    var av = document.createElement("div"); av.className = "jt-boss-avatar"; av.textContent = "B";
+    var who = document.createElement("div"); who.className = "jt-hub-who";
+    var nm = document.createElement("div"); nm.className = "jt-hub-name"; nm.textContent = bossName();
+    var rl = document.createElement("div"); rl.className = "jt-hub-role"; rl.textContent = "我的工作空间";
+    who.appendChild(nm); who.appendChild(rl);
+    var bd = document.createElement("span"); bd.className = "jt-boss-badge";
+    head.appendChild(av); head.appendChild(who); head.appendChild(bd);
+    panel.appendChild(head);
+
+    var seg = document.createElement("div"); seg.className = "jt-seg";
+    var dBtn = document.createElement("button"); dBtn.type = "button"; dBtn.textContent = "日常 · 8";
+    var aBtn = document.createElement("button"); aBtn.type = "button"; aBtn.textContent = "全部 · 27";
+    dBtn.addEventListener("click", function () { setFace("daily"); });
+    aBtn.addEventListener("click", function () { setFace("all"); });
+    seg.appendChild(dBtn); seg.appendChild(aBtn);
+    panel.appendChild(seg);
+    panel._dBtn = dBtn; panel._aBtn = aBtn;
+
+    var daily = document.createElement("div"); daily.className = "jt-face jt-face-daily";
+    var grid = document.createElement("div"); grid.className = "jt-daily-grid";
+    DAILY.forEach(function (it) { grid.appendChild(makeItem(it)); });
+    daily.appendChild(grid);
+    panel.appendChild(daily);
+    panel._daily = daily;
+
+    var all = document.createElement("div"); all.className = "jt-face jt-face-all";
+    ALL.forEach(function (g) {
+      var lab = document.createElement("div"); lab.className = "jt-group-label"; lab.textContent = g.group;
+      all.appendChild(lab);
+      var list = document.createElement("div"); list.className = "jt-all-list";
+      g.items.forEach(function (it) { list.appendChild(makeItem(it)); });
+      all.appendChild(list);
+    });
+    panel.appendChild(all);
+    panel._all = all;
+
+    var foot = document.createElement("div"); foot.className = "jt-hub-foot";
+    var lo = document.createElement("button"); lo.type = "button"; lo.className = "jt-hub-logout";
+    lo.textContent = "退出登录";
+    lo.addEventListener("click", function () {
+      closePanel();
+      var real = document.querySelector(".os-logout");
+      if (real) real.click(); else toast("没找到真机退出按钮");
+    });
+    foot.appendChild(lo);
+    panel.appendChild(foot);
+
+    document.body.appendChild(panel);
+    setFace("daily");
+    syncBadges();
+    return panel;
+  }
+  function setFace(f) {
+    panelFace = f;
+    if (!panel) return;
+    panel._daily.style.display = f === "daily" ? "" : "none";
+    panel._all.style.display = f === "all" ? "" : "none";
+    panel._dBtn.classList.toggle("jt-seg-on", f === "daily");
+    panel._aBtn.classList.toggle("jt-seg-on", f === "all");
+  }
+  function openPanel() {
+    buildPanel();
+    panel.style.display = "";
+    panelOpen = true;
+    syncBadges();
+    var nm = panel.querySelector(".jt-hub-name"); if (nm) nm.textContent = bossName();
+  }
+  function closePanel() {
+    if (panel) panel.style.display = "none";
+    panelOpen = false;
+  }
+
+  function makeBossCard(extraClass) {
+    var card = document.createElement("button");
+    card.type = "button"; card.className = "jt-boss-card " + (extraClass || "");
+    var av = document.createElement("span"); av.className = "jt-boss-avatar"; av.textContent = "B";
+    var tx = document.createElement("span"); tx.className = "jt-boss-text";
+    var n1 = document.createElement("span"); n1.className = "jt-boss-name"; n1.textContent = bossName();
+    var n2 = document.createElement("span"); n2.className = "jt-boss-role"; n2.textContent = "我的工作空间";
+    tx.appendChild(n1); tx.appendChild(n2);
+    var bd = document.createElement("span"); bd.className = "jt-boss-badge";
+    var ch = document.createElement("span"); ch.className = "jt-boss-chev"; ch.textContent = "⌃";
+    card.appendChild(av); card.appendChild(tx); card.appendChild(bd); card.appendChild(ch);
+    card.addEventListener("click", function (ev) {
+      ev.stopPropagation();
+      if (panelOpen) closePanel(); else openPanel();
+    });
+    return card;
+  }
+  function ensureBoss() {
+    var rail = document.querySelector(".wb-rail");
+    var floatCard = document.getElementById("jt-boss-float");
+    if (rail) {
+      if (floatCard) floatCard.remove();
+      if (!document.getElementById("jt-boss-card")) {
+        var card = makeBossCard(""); card.id = "jt-boss-card";
+        rail.appendChild(card);
+        syncBadges();
+      }
+    } else if (document.querySelector(".os-app")) {
+      if (!floatCard && !document.getElementById("jt-boss-card")) {
+        var f = makeBossCard("jt-boss-float"); f.id = "jt-boss-float";
+        document.body.appendChild(f);
+        syncBadges();
+      }
+    }
+  }
+
   document.addEventListener("click", function (ev) {
     if (!ev.target.closest || !ev.target.closest(".jt-menu")) closeMenu();
+    if (panelOpen && panel && !panel.contains(ev.target) &&
+        !ev.target.closest(".jt-boss-card")) closePanel();
   });
-  document.addEventListener("keydown", function (ev) { if (ev.key === "Escape") closeMenu(); });
+  document.addEventListener("keydown", function (ev) {
+    if (ev.key === "Escape") { closeMenu(); closePanel(); }
+  });
 
   var pending = false;
   var obs = new MutationObserver(function () {
     if (pending) return; pending = true;
-    setTimeout(function () { pending = false; ensureInjected(); }, 120);
+    setTimeout(function () { pending = false; ensureGroups(); ensureBoss(); syncBadges(); }, 120);
   });
   function boot() {
-    ensureInjected();
+    ensureGroups(); ensureBoss(); syncBadges();
     if (document.body) obs.observe(document.body, { childList: true, subtree: true });
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);

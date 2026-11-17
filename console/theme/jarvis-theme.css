@@ -139,3 +139,88 @@ body { background: #171009; }
   background: #2a1e12; color: #f0e6d8; border: 1px solid #4a3826; border-radius: 999px;
   padding: 9px 18px; font-size: 13px; box-shadow: 0 12px 32px rgba(0,0,0,.5);
 }
+
+/* ---------- v2: Boss hub structure ---------- */
+/* global function sidebar folded away — its real nav stays in the DOM
+   and the Boss panel activates it with real clicks */
+.os-sidebar { display: none !important; }
+/* duplicate chat head removed: welcome card now tops the chat column */
+.wb-chat-head { display: none !important; }
+
+/* Boss card injected at the foot of the Bot rail */
+.jt-boss-card {
+  display: flex; align-items: center; gap: 10px; width: calc(100% - 16px);
+  margin: 8px; padding: 10px 12px; cursor: pointer; text-align: left;
+  background: #241a10; border: 1px solid #453322; border-radius: 16px; color: #f5ecdf;
+  position: relative; flex: none;
+}
+.jt-boss-card:hover { background: #2c2013; border-color: #d9903f; }
+.jt-boss-float {
+  position: fixed; left: 12px; bottom: 12px; z-index: 290; width: 224px; margin: 0;
+  box-shadow: 0 16px 40px rgba(0,0,0,.5);
+}
+.jt-boss-avatar {
+  width: 34px; height: 34px; flex: none; border-radius: 50%;
+  background: linear-gradient(135deg, #e09a49, #b06f27); color: #fff8ef;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 15px; font-weight: 600;
+}
+.jt-boss-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.jt-boss-name { font-size: 14px; color: #f5ecdf; line-height: 1.25; }
+.jt-boss-role { font-size: 11px; color: #a08b74; line-height: 1.25; }
+.jt-boss-chev { color: #a08b74; font-size: 13px; flex: none; }
+.jt-boss-badge {
+  min-width: 19px; height: 19px; padding: 0 5px; border-radius: 999px;
+  background: linear-gradient(135deg, #e09a49, #b06f27); color: #fff8ef;
+  font-size: 11px; line-height: 19px; text-align: center; flex: none;
+}
+
+/* Boss panel ("我的空间") */
+.jt-boss-panel {
+  position: fixed; left: 14px; bottom: 86px; z-index: 300; width: 404px;
+  max-width: calc(100vw - 28px); max-height: min(72vh, 640px);
+  display: flex; flex-direction: column;
+  background: #241a10; border: 1px solid #4a3826; border-radius: 16px;
+  box-shadow: 0 24px 64px rgba(0,0,0,.6); color: #f0e6d8;
+  padding: 14px; animation: jt-rise .18s ease-out;
+}
+@keyframes jt-rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.jt-hub-head { display: flex; align-items: center; gap: 10px; padding: 2px 2px 12px; }
+.jt-hub-who { flex: 1; min-width: 0; }
+.jt-hub-name { font-size: 15px; color: #f5ecdf; }
+.jt-hub-role { font-size: 11px; color: #a08b74; }
+.jt-seg {
+  display: flex; background: #1a120b; border: 1px solid #453322; border-radius: 999px; padding: 3px;
+  margin-bottom: 12px; flex: none;
+}
+.jt-seg button {
+  flex: 1; background: none; border: none; cursor: pointer; color: #cdbba6;
+  font-size: 13px; padding: 6px 0; border-radius: 999px;
+}
+.jt-seg button.jt-seg-on { background: linear-gradient(135deg, #e09a49, #b06f27); color: #fff8ef; }
+.jt-face { overflow-y: auto; min-height: 0; }
+.jt-face-daily { overflow: visible; }
+.jt-daily-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.jt-group-label { font-size: 11px; color: rgba(205,187,166,.45); letter-spacing: .14em; padding: 10px 2px 6px; }
+.jt-all-list { display: flex; flex-direction: column; gap: 2px; }
+.jt-hub-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  background: #2a1e12; border: 1px solid #3a2b1b; color: #f0e6d8; cursor: pointer;
+  font-size: 13.5px; padding: 10px 12px; border-radius: 10px; text-align: left; width: 100%;
+}
+.jt-all-list .jt-hub-item { background: none; border: none; padding: 8px 10px; }
+.jt-hub-item:hover { background: rgba(217,144,63,.14); color: #eda963; }
+.jt-hub-item:active { transform: scale(.985); }
+.jt-item-badge { min-width: 17px; height: 17px; line-height: 17px; font-size: 10.5px; }
+.jt-hub-foot { padding-top: 10px; flex: none; }
+.jt-hub-logout {
+  background: none; border: none; cursor: pointer; color: #a08b74; font-size: 12.5px; padding: 4px 2px;
+}
+.jt-hub-logout:hover { color: #f0937e; }
+@media (max-width: 720px) {
+  .jt-boss-panel { left: 8px; bottom: 76px; }
+  .jt-boss-float { width: 196px; }
+}
+/* sidebar hidden => the app grid must collapse to a single column,
+   otherwise .os-main is auto-placed into the 248px sidebar track */
+.os-app { grid-template-columns: 1fr !important; }
