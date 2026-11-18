@@ -415,6 +415,23 @@
       t.textContent = "运行总览";
     }
   }
+  /* W1 (cont.): the enterprise page prints a raw API line
+     (GET /v1/org/tree 返回 0 个节点) — not owner copy. The cards
+     render after the title, so this sweep keys off the RENAMED title
+     and runs on every tick while the page is open. */
+  function fixEnterpriseApiLine() {
+    var onPage = false;
+    document.querySelectorAll(".os-page-title, h1").forEach(function (el) {
+      if ((el.textContent || "").trim() === "运行总览") onPage = true;
+    });
+    if (!onPage) return;
+    document.querySelectorAll("span, div, p, code").forEach(function (el) {
+      if (el.children.length) return;
+      if ((el.textContent || "").indexOf("/v1/org/tree") >= 0) {
+        el.style.display = "none";
+      }
+    });
+  }
 
   /* ============ V1.5: login declutter (L-01) + topbar slimming (T-01)
      + copy swaps (spec cards' visible-copy lists) ================== */
@@ -1026,7 +1043,7 @@
        observer: the console mutates constantly, and each sync re-render
        mutated the DOM again — a self-sustaining ~13 req/s loop that
        tripped the gateway's global rate limit (429s in normal use). */
-    setTimeout(function () { pending = false; ensureGroups(); ensureBoss(); syncBadges(); fixBell(); fixPageTitle(); fixLogin(); fixTopbar(); fixTextSwaps(); fixChatKey(); fixSettings(); fixCapability(); fixAccount(); fixRecoveryDialog(); fixAlerts(); ensureMobile(); fixMobilePanel(); }, 120);
+    setTimeout(function () { pending = false; ensureGroups(); ensureBoss(); syncBadges(); fixBell(); fixPageTitle(); fixEnterpriseApiLine(); fixLogin(); fixTopbar(); fixTextSwaps(); fixChatKey(); fixSettings(); fixCapability(); fixAccount(); fixRecoveryDialog(); fixAlerts(); ensureMobile(); fixMobilePanel(); }, 120);
   });
   function boot() {
     ensureGroups(); ensureBoss(); syncBadges(); fixLogin(); fixTopbar(); ensureMobile();
