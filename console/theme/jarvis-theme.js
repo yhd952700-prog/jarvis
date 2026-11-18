@@ -425,6 +425,19 @@
     if (sub && sub.textContent.indexOf("全栈") >= 0) {
       sub.textContent = "你的 AI 工作台，随身带着走。";
     }
+    /* first-run wizard (§1-2/§1-3): the aside opens with a warning —
+       swap in the welcome line; the step-1 explanation drops the
+       管理范围 jargon for the spec card's plain copy */
+    login.querySelectorAll("p.os-login-sub").forEach(function (p) {
+      if (p.textContent.indexOf("管理范围") >= 0) {
+        p.textContent = "这台机器还没有账号。先创建你的账号，创建好会给你一份恢复材料，请收好。";
+      }
+    });
+    var note = login.querySelector(".os-login-aside-note");
+    if (note && note.textContent.indexOf("任何人都无法登录") >= 0) {
+      note.textContent = "我是贾维斯，查资料、写东西、记个事、建个 Bot，一句话就行。先花一分钟把这台机器设置好。";
+      note.classList.add("jt-note-welcome");
+    }
     login.querySelectorAll(".os-login-aside-mark, .os-login-mark").forEach(function (mark) {
       if (mark.querySelector("img.jt-login-mascot")) return;
       var img = document.createElement("img");

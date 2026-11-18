@@ -418,3 +418,10 @@ body.jf-on .jt-big-cta { border-color: #38b6e8; background: rgba(56, 182, 232, .
 @media (max-width: 480px) {
   body:not(.jf-on) .wb-composer-foot label { display: none !important; }
 }
+
+/* §1-2: the first-run aside note is a welcome, not a warning */
+.os-login-aside-note.jt-note-welcome {
+  background: rgba(120, 144, 180, .10) !important;
+  border-color: rgba(120, 144, 180, .30) !important;
+  color: #c8d6ea !important;
+}
