@@ -673,6 +673,23 @@
       "截图会同步到云端，别人拿到就能找回你的账号。</p>";
     host.appendChild(card);
   }
+  /* V4 补：设置卡口径「关于承接下载桌面版」——顶栏下载钮已在 V1.5 减肥
+     移除，下载入口落到「关于与隐私」页（设置分组地图的关于区）：常驻一行
+     文字链，指向与登录页下载链同一地址（仓库 GitHub Releases 最新版）。 */
+  function fixAbout() {
+    var title = document.querySelector(".os-page-title");
+    if (!title || title.textContent.trim() !== "关于与隐私") return;
+    if (document.getElementById("jt-about-download")) return;
+    var host = title.closest(".os-page") || title.parentElement;
+    if (!host) return;
+    var card = document.createElement("div");
+    card.id = "jt-about-download"; card.className = "jt-recovery-card";
+    card.innerHTML = "<h3>在其他电脑上用贾维斯</h3><p>这台机器上已经装好了。" +
+      "想在另一台 Windows 电脑上用，下载桌面版安装即可，账号与数据用备份迁移带过去。</p>" +
+      "<p><a href=\"https://github.com/yhd952700-prog/YHD/releases/latest\" target=\"_blank\" " +
+      "rel=\"noopener noreferrer\" style=\"text-decoration: underline;\">下载 Windows 桌面版</a></p>";
+    host.appendChild(card);
+  }
   /* §1-7: on the one-time recovery display, the keep-it-safe guidance
      sits with the material and 下载恢复材料 comes before 我已保存. */
   function fixRecoveryDialog() {
@@ -1067,7 +1084,7 @@
        observer: the console mutates constantly, and each sync re-render
        mutated the DOM again — a self-sustaining ~13 req/s loop that
        tripped the gateway's global rate limit (429s in normal use). */
-    setTimeout(function () { pending = false; ensureGroups(); ensureBoss(); syncBadges(); fixBell(); fixPageTitle(); fixEnterpriseApiLine(); fixLogin(); fixTopbar(); fixTextSwaps(); fixChatKey(); fixSettings(); fixCapability(); fixAccount(); fixRecoveryDialog(); fixAlerts(); ensureMobile(); fixMobilePanel(); }, 120);
+    setTimeout(function () { pending = false; ensureGroups(); ensureBoss(); syncBadges(); fixBell(); fixPageTitle(); fixEnterpriseApiLine(); fixLogin(); fixTopbar(); fixTextSwaps(); fixChatKey(); fixSettings(); fixCapability(); fixAccount(); fixAbout(); fixRecoveryDialog(); fixAlerts(); ensureMobile(); fixMobilePanel(); }, 120);
   });
   /* ---------- V2(b) 简报播报播放器 ----------
    * 聊天里说「播报简报」后，后端合成语音并置 ready；这里轮询待播，

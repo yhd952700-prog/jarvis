@@ -57,3 +57,15 @@
   （wb bundle 本体未动，不改其出身版本）。
 - **验证**：`check_frontend_guardrails.py all --strict` 五项全 PASS；网关以本 dist
   冷启冒烟三屏零 pageerror（证据 `upgrade2-evidence/shots/v4-smoke-*`，在本仓库外）。
+
+### 2026-11-18 · 第二季 V4 · 主题层补「关于」区下载入口 + 随签
+
+- **来源**：V1.5 遗留项（设置规格卡口径「关于承接下载桌面版」；顶栏下载钮已在
+  V1.5 顶栏减肥时移除，入口一直缺位）。
+- **变更**：仅 `console/theme/jarvis-theme.js`——新增 `fixAbout()`，在「关于与隐私」
+  页常驻一张下载卡（文字链指向与登录页下载链同一地址：仓库 GitHub Releases
+  最新版）。dist bundle 本体未动。
+- **签章**：随变更重签（71 文件，指纹 `f8009c58108bb67f…`）。
+- **验证**：实机渲染验证——卡片可见、链接地址正确（证据
+  `upgrade2-evidence/shots/v4-about-download.png`，在本仓库外）；
+  `check_frontend_guardrails.py all --strict` 复跑全 PASS。
