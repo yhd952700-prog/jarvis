@@ -584,6 +584,16 @@ components:
       - file
       title: Body_import_skill_v1_skills_import_post
       type: object
+    Body_inspect_skill_v1_skills_inspect_post:
+      properties:
+        file:
+          contentMediaType: application/octet-stream
+          title: File
+          type: string
+      required:
+      - file
+      title: Body_inspect_skill_v1_skills_inspect_post
+      type: object
     Body_knowledge_submit_upload_job_knowledge_documents_upload_jobs_post:
       properties:
         allow_low_quality:
@@ -30373,6 +30383,56 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
       summary: Import Skill
+      tags:
+      - skills
+  /v1/skills/inspect:
+    post:
+      description: '安装前预览（V7）：解析包并摊开权限声明与依赖核对结果，**不安装**。
+
+
+        给 Boss 在点"安装"之前看清楚：这个包是谁写的、声明要哪些权限、有没有
+
+        可执行入口、依赖的技能装没装。预览不落盘、不建记录、不产生任何授权。'
+      operationId: inspect_skill_v1_skills_inspect_post
+      parameters:
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Body_inspect_skill_v1_skills_inspect_post'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Inspect Skill V1 Skills Inspect Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Inspect Skill
       tags:
       - skills
   /v1/skills/install/local:
