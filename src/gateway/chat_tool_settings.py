@@ -227,6 +227,14 @@ CHAT_TOOL_GRADES: Dict[str, Dict[str, Any]] = {
         "source_kind": "builtin",
         "default_enabled": False,
     },
+    # 语音状态（大升级 U3）：纯只读状态查询，A 档默认开。
+    "liuhao.voice.status": {
+        "grade": "A",
+        "permissions": ["read"],
+        "confirm": "none",
+        "source_kind": "builtin",
+        "default_enabled": True,
+    },
     # 联网检索：分档登记在这里，开关本体在 web_research（见模块 docstring）。
     "liuhao.web.search": {
         "grade": "B",

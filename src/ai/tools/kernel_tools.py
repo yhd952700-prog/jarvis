@@ -753,6 +753,54 @@ def make_tools(
             if manager is not None:
                 manager.close()
 
+    # ============ 语音状态（大升级 U3：全链路的自查面） ============
+    def voice_status(**kwargs: Any) -> str:
+        """语音全链路（识别/合成/唤醒）现在能不能用、用的哪个引擎。"""
+        try:
+            from src.voice.providers import voice_pipeline_status
+
+            status = voice_pipeline_status()
+            return _serialize({
+                "status": "ok",
+                "ready": status["ready"],
+                "providers": status["providers"],
+                "stt": {
+                    "available": status["stt"].get("available"),
+                    "engine": status["stt"].get("engine"),
+                    "model": status["stt"].get("model"),
+                    "install_hint": status["stt"].get("install_hint") or "",
+                },
+                "tts": {
+                    "available": status["tts"].get("available"),
+                    "engine": status["tts"].get("engine"),
+                    "voice": status["tts"].get("voice"),
+                    "install_hint": status["tts"].get("install_hint") or "",
+                },
+                "wake": {
+                    "available": status["wake"].get("available"),
+                    "mic_available": status["wake"].get("mic_available"),
+                },
+                "note": "引擎没装时把 install_hint 原样告诉用户，不要假装能语音。",
+            })
+        except Exception as exc:  # noqa: BLE001
+            return _serialize({"status": "failed", "error": str(exc)})
+
+    tools.append(
+        Tool(
+            tool_id="liuhao.voice.status",
+            name="voice_status",
+            version="1.0.0",
+            description=(
+                "查看语音功能（语音识别/朗读/唤醒词）现在能不能用、用的哪个引擎、"
+                "缺什么怎么装。用户问「语音能用吗 / 怎么不能语音」时用这个工具。"
+            ),
+            capability="voice.status",
+            schema={"type": "object", "properties": {}},
+            fn=voice_status,
+            risk="LOW",
+        )
+    )
+
     tools.append(
         Tool(
             tool_id="liuhao.upgrade.check",
