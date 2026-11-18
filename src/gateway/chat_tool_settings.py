@@ -202,6 +202,16 @@ CHAT_TOOL_GRADES: Dict[str, Dict[str, Any]] = {
         "source_kind": "builtin",
         "default_enabled": False,
     },
+    # 云备份快照（大升级第二季 V10）：口令加密、可带走的快照，恢复是
+    # 高影响写操作——与 backup_now 同为 B 档默认关，工具内 restore/delete
+    # 还要用户亲口确认（confirm=true）；口令不保存、不回显。
+    "liuhao.backup.cloud": {
+        "grade": "B",
+        "permissions": ["write"],
+        "confirm": "none",
+        "source_kind": "builtin",
+        "default_enabled": False,
+    },
     # 用量查询（大升级 U1）：纯只读、只看本人账本，A 档默认开——
     # 「这个月用了多少」是用户最自然的一句问话，不该还要先去技能页开开关。
     "liuhao.usage.report": {
