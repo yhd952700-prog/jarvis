@@ -619,6 +619,90 @@ def make_tools(
         )
     )
 
+    # ============ 用量/花费查询（大升级 U1：多模型容灾的记账面） ============
+    # 用量账本（gateway/account_usage）此前只有设置页与接口能看，聊天里
+    # 问「这个月用了多少」无工具可答。按精而简补这条只读通路：口径与
+    # 用量页完全同一套（usage_events 的聚合+定价），只统计当前账号本人
+    # 发起的调用，未定价模型如实标「暂无价格」绝不按 0 元报。
+    def usage_report(month: str = "", **kwargs: Any) -> str:
+        """按月汇总当前账号的模型用量与估算花费（按模型拆分）。"""
+        try:
+            from datetime import datetime, timezone
+
+            from src.gateway.account_usage import usage_events
+
+            account = _account()
+            raw = str(month or "").strip()
+            if raw in ("", "本月", "这个月", "current"):
+                now = datetime.now(timezone.utc)
+                year, mon = now.year, now.month
+                label = f"{year}-{mon:02d}（本月）"
+            else:
+                parts = raw.replace("/", "-").split("-")
+                year, mon = int(parts[0]), int(parts[1])
+                label = f"{year}-{mon:02d}"
+            since = f"{year}-{mon:02d}-01T00:00:00+00:00"
+            if mon == 12:
+                until = f"{year + 1}-01-01T00:00:00+00:00"
+            else:
+                until = f"{year}-{mon + 1:02d}-01T00:00:00+00:00"
+            result = usage_events(
+                account,
+                owners=[account],
+                since=since,
+                until=until,
+                limit=1,
+            )
+            by_model = []
+            for item in result.get("by_model") or []:
+                by_model.append({
+                    "model": item.get("model") or "unknown",
+                    "tokens_in": item.get("tokens_in"),
+                    "tokens_out": item.get("tokens_out"),
+                    "total_tokens": item.get("total_tokens"),
+                    "cost": item.get("cost"),
+                })
+            return _serialize({
+                "status": "ok",
+                "month": label,
+                "calls": result.get("total", 0),
+                "estimated_cost": result.get("cost"),
+                "cost_complete": result.get("cost_complete", True),
+                "unknown_models": result.get("unknown_models") or [],
+                "by_model": by_model,
+                "note": (
+                    "费用为按价格表估算；unknown_models 里的模型暂无价格、"
+                    "未计入费用（不是 0 元）。"
+                ),
+            })
+        except Exception as exc:  # noqa: BLE001 - 查询失败如实回
+            return _serialize({"status": "failed", "error": str(exc)})
+
+    tools.append(
+        Tool(
+            tool_id="liuhao.usage.report",
+            name="usage_report",
+            version="1.0.0",
+            description=(
+                "查询当前账号的模型用量与估算花费（按月、按模型拆分）。"
+                "用户问「这个月用了多少 / 花了多少钱 / 哪个模型用得最多」时用这个工具；"
+                "month 可传 YYYY-MM，留空为本月。数字与设置里的用量页同一口径。"
+            ),
+            capability="usage.report",
+            schema={
+                "type": "object",
+                "properties": {
+                    "month": {
+                        "type": "string",
+                        "description": "月份 YYYY-MM，留空为本月",
+                    },
+                },
+            },
+            fn=usage_report,
+            risk="LOW",
+        )
+    )
+
     # ============ 插件安全子集 + 知识库/联网检索（0.4.6，5-4/6-4） ============
     # 只接纯计算、无外部依赖、无写文件的插件子集（计算、base64、hash、
     # 单位换算、时区）+ 真知识库检索 + 真联网检索；假 SearchTool 已删，

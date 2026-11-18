@@ -202,6 +202,15 @@ CHAT_TOOL_GRADES: Dict[str, Dict[str, Any]] = {
         "source_kind": "builtin",
         "default_enabled": False,
     },
+    # 用量查询（大升级 U1）：纯只读、只看本人账本，A 档默认开——
+    # 「这个月用了多少」是用户最自然的一句问话，不该还要先去技能页开开关。
+    "liuhao.usage.report": {
+        "grade": "A",
+        "permissions": ["read"],
+        "confirm": "none",
+        "source_kind": "builtin",
+        "default_enabled": True,
+    },
     # 联网检索：分档登记在这里，开关本体在 web_research（见模块 docstring）。
     "liuhao.web.search": {
         "grade": "B",
