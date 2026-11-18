@@ -22,9 +22,13 @@
      .wb-thinking is present the arc charges towards 90%; when a new bot
      message lands it completes, flashes and resets. Approximation of real
      progress (the backend exposes no percentage), driven by real DOM state.
-   - Approval reminder: watches the console topbar badge (.os-icon-btn-badge)
-     and real approval buttons inside the chat; lights the right panel's
-     amber rim + the space-tab badge.
+   - Approval reminder: the space-tab / item number badges show the
+     REAL pending-approval count (published by jarvis-theme.js as
+     window.JARVIS_TODO from /v1/approvals/summary — the 待办审批 page's
+     own number; walkthrough adjudication 2026-11-18). Real approval
+     buttons inside the chat light the right panel's amber rim. The
+     topbar bell badge is never used as a number source any more: it
+     counts synthesized status notifications, not todos.
    - No slogan: the welcome line "我是贾维斯…" is hidden by CSS in this
      theme only (owner's call); the quick-action capsules stay. */
 (function () {
@@ -361,13 +365,16 @@
     btn.addEventListener("pointerleave", function () { if (holding && recog) up(); });
   }
 
+  /* 待办角标跟随 jarvis-theme.js 的 JARVIS_TODO 轮询（15s）刷新 */
+  setInterval(function () {
+    if (document.body && document.body.classList.contains("jf-on")) syncApproval();
+  }, 5000);
+
   /* ================= right panel: tabs + my space ================= */
   var rightTab = "data", spaceFace = "daily";
-  function badgeCount() {
-    var b = document.querySelector(".os-icon-btn-badge");
-    if (!b) return 0;
-    var v = parseInt(b.textContent.trim(), 10);
-    return isNaN(v) ? 0 : v;
+  function todoCount() {
+    var t = window.JARVIS_TODO;
+    return (t && typeof t.count === "number") ? t.count : null;
   }
   function makeSpaceItem(it) {
     var b = document.createElement("button");
@@ -444,7 +451,7 @@
 
   /* ================= approval reminder + badges ================= */
   function approvalSignal() {
-    var count = badgeCount();
+    var count = todoCount();
     var btns = document.querySelectorAll(
       ".wb-chat button, .wb-inbox-item button, .wb-main button");
     var pending = 0;
@@ -452,22 +459,25 @@
       var t = b.textContent.trim();
       if (t === "批准" || t === "同意" || t === "确认执行" || t === "通过") pending++;
     });
-    return { count: Math.max(count, pending), pendingButtons: pending };
+    return { count: count, pendingButtons: pending };
   }
   function syncApproval() {
     var sig = approvalSignal();
     /* the amber rim means "an approval is waiting on screen" — real
-       approval buttons only. The topbar badge also counts notifications,
-       so it feeds the number badge but never lights the rim by itself. */
+       approval buttons only. The number badges show the real pending
+       count from /v1/approvals/summary (window.JARVIS_TODO); until the
+       first poll lands they stay hidden rather than show a wrong
+       number. */
     document.body.classList.toggle("jf-has-approval", sig.pendingButtons > 0);
+    var show = sig.count !== null && sig.count > 0;
     var bd = document.getElementById("jf-tab-badge");
     if (bd) {
-      bd.textContent = String(sig.count);
-      bd.style.display = sig.count > 0 ? "" : "none";
+      bd.textContent = show ? String(sig.count) : "";
+      bd.style.display = show ? "" : "none";
     }
     document.querySelectorAll(".jf-badge-slot").forEach(function (el) {
-      el.textContent = String(sig.count);
-      el.style.display = sig.count > 0 ? "" : "none";
+      el.textContent = show ? String(sig.count) : "";
+      el.style.display = show ? "" : "none";
     });
   }
 

@@ -11,10 +11,24 @@
      （帮我查一下今天的天气 / 帮我写一封邮件 / 记下来… / 建一个帮我管账的 Bot).
      If the capsules are not on screen (chat already started), the text
      is filled into the real composer instead and a toast says so.
-   - The Boss badge mirrors the console's own topbar reminder badge
-     (.os-icon-btn-badge) — the console exposes no separate approval
-     counter in its shell, so the badge is that real number, not an
-     approval-specific count.
+   - The Boss badge and the 待办审批 tile badge show the REAL pending
+     approval count from /v1/approvals/summary — the same number the
+     待办审批 page itself shows. (Walkthrough adjudication 2026-11-18:
+     badges must equal the real todo count. The old design mirrored the
+     topbar bell badge, which counts synthesized status notifications —
+     that made 待办审批 wear a notification count, e.g. badge 2 while
+     the approvals page said 0. Bell mirroring is gone.)
+   - The topbar bell itself is hygienically filtered here: the shell
+     synthesizes a developer-class alert （审计证据链 evidence status)
+     into the owner's bell from /v1/ready. That signal belongs on the
+     系统状态与诊断 page (which reads /v1/ready itself, unaffected);
+     this overlay hides that one item in the bell panel and subtracts
+     it from the bell badge, so owner-visible numbers only count
+     owner-facing items.
+   - Page-title fallback repair: the shell's page-meta map has no
+     `allowlist` entry, so the allowlist page header falls back to
+     企业总览. The overlay rewrites that one header when the allowlist
+     page is on screen (dist itself is never rebuilt).
    - Groups (v3, 补缺口轮): persisted in the real backend
      (/v1/workbench/groups + /bots, per-account SQLite). localStorage is
      only a cache/fallback: on first load, legacy localStorage groups are
@@ -285,17 +299,110 @@
     var n = document.querySelector(".os-user-name");
     return (n && n.textContent.trim()) || "Boss";
   }
-  function badgeCount() {
-    var b = document.querySelector(".os-icon-btn-badge");
-    if (!b) return 0;
-    var v = parseInt(b.textContent.trim(), 10);
-    return isNaN(v) ? 0 : v;
+  /* ============ owner numbers: real todo count + bell hygiene ======
+     Single source of truth for every owner-visible count this overlay
+     renders. todoCount comes from /v1/approvals/summary (the 待办审批
+     page's own source). auditDev is 1 while /v1/ready reports the audit
+     evidence chain as unverified/broken — the shell turns that into a
+     bell item, which this overlay filters back out (see header note).
+     Published as window.JARVIS_TODO for jarvis-future-theme.js. */
+  var JARVIS_TODO = { count: null, auditDev: 0 };
+  window.JARVIS_TODO = JARVIS_TODO;
+  function pollTodoCount() {
+    api("/v1/approvals/summary").then(function (d) {
+      if (d && typeof d.pending === "number") {
+        JARVIS_TODO.count = d.pending;
+        syncBadges();
+      }
+    });
   }
+  function pollAuditDev() {
+    api("/v1/ready").then(function (d) {
+      var es = d && d.checks && d.checks.audit_store &&
+               d.checks.audit_store.evidence_status;
+      JARVIS_TODO.auditDev = (es === "unverified" || es === "broken") ? 1 : 0;
+      fixBell();
+    });
+  }
+  /* Bell badge: React writes the raw synthesized-item count; whenever
+     it changes we re-apply raw-minus-dev so the visible number only
+     counts owner-facing items. bellShown guards against our own
+     writes being mistaken for a new raw value. */
+  var bellRaw = null, bellShown = null;
+  function fixBell() {
+    var b = document.querySelector(".os-icon-btn-badge");
+    if (!b) { bellRaw = null; bellShown = null; fixBellPanel(); return; }
+    var cur = parseInt(b.textContent.trim(), 10);
+    if (isNaN(cur)) return;
+    if (cur !== bellShown) bellRaw = cur;
+    var want = Math.max(0, (bellRaw || 0) - JARVIS_TODO.auditDev);
+    if (want <= 0) {
+      b.style.display = "none";
+      bellShown = 0;
+    } else {
+      b.style.display = "";
+      if (cur !== want) b.textContent = String(want);
+      bellShown = want;
+    }
+    var btn = b.closest ? b.closest("button") : null;
+    if (btn) btn.setAttribute("aria-label", "通知，" + want + " 条");
+    fixBellPanel();
+  }
+  function fixBellPanel() {
+    var panel = document.getElementById("os-notifications-panel");
+    if (!panel) return;
+    /* hide the developer-class audit item: from its title leaf, climb
+       to the item container (the first ancestor that also carries the
+       detail text, which mentions "checkpoint" in both variants) */
+    panel.querySelectorAll("*").forEach(function (el) {
+      if (el.children.length) return;
+      var tx = (el.textContent || "").trim();
+      if (tx.indexOf("审计证据链") !== 0) return;
+      var item = el;
+      for (var up = 0; up < 5 && item.parentElement && item.parentElement !== panel; up++) {
+        item = item.parentElement;
+        if ((item.textContent || "").indexOf("checkpoint") >= 0) break;
+      }
+      if (item !== panel) {
+        item.style.display = "none";
+        item.dataset.jfDevHidden = "1";
+      }
+    });
+    /* header count: a leaf element whose whole text is the raw count
+       (badge/count class, or one we already corrected) becomes the
+       corrected count */
+    if (bellRaw !== null) {
+      var want = Math.max(0, bellRaw - JARVIS_TODO.auditDev);
+      panel.querySelectorAll("*").forEach(function (el) {
+        if (el.children.length) return;
+        if ((el.textContent || "").trim() !== String(bellRaw)) return;
+        var cls = (el.className && el.className.indexOf) ? el.className : "";
+        if (cls.indexOf("badge") >= 0 || cls.indexOf("count") >= 0 || el.dataset.jfCount === "1") {
+          el.textContent = String(want);
+          el.dataset.jfCount = "1";
+        }
+      });
+    }
+  }
+  /* Page-title fallback repair (allowlist only — see header note). */
+  function fixPageTitle() {
+    var t = document.querySelector(".os-page-head .os-page-title");
+    if (!t || t.textContent.trim() !== "企业总览") return;
+    var onAllow = false;
+    document.querySelectorAll("h1, h2, h3, .os-card-title").forEach(function (c) {
+      if ((c.textContent || "").trim() === "主机命令白名单") onAllow = true;
+    });
+    if (!onAllow) return;
+    t.textContent = "主机命令白名单";
+    var sub = document.querySelector(".os-page-head .os-page-sub");
+    if (sub) sub.textContent = "贾维斯能直接跑哪些主机命令（Owner 专属）";
+  }
+
   function syncBadges() {
-    var c = badgeCount();
+    var c = JARVIS_TODO.count;
     document.querySelectorAll(".jt-boss-badge").forEach(function (el) {
-      el.textContent = String(c);
-      el.style.display = c > 0 ? "" : "none";
+      el.textContent = c === null ? "" : String(c);
+      el.style.display = (c !== null && c > 0) ? "" : "none";
     });
   }
 
@@ -512,10 +619,16 @@
        observer: the console mutates constantly, and each sync re-render
        mutated the DOM again — a self-sustaining ~13 req/s loop that
        tripped the gateway's global rate limit (429s in normal use). */
-    setTimeout(function () { pending = false; ensureGroups(); ensureBoss(); syncBadges(); }, 120);
+    setTimeout(function () { pending = false; ensureGroups(); ensureBoss(); syncBadges(); fixBell(); fixPageTitle(); }, 120);
   });
   function boot() {
     ensureGroups(); ensureBoss(); syncBadges();
+    pollTodoCount(); pollAuditDev();
+    [4000, 12000].forEach(function (delay) {
+      setTimeout(function () { pollTodoCount(); pollAuditDev(); }, delay);
+    });
+    setInterval(pollTodoCount, 15000);
+    setInterval(pollAuditDev, 30000);
     syncFromBackend();
     /* The console logs in SPA-style (no page reload), so at boot there is
        usually no session token yet and the first sync no-ops, leaving the
