@@ -698,7 +698,9 @@ def provider_for_task(
     # 自带的 fallback_models 也解析成 FailoverProvider 链（与聊天链同一套
     # 失败分类/熔断语义）；解析不了的备用项跳过并记日志，绝不因此让主
     # 路径失败。链构建异常时退回单 provider（原行为）。
-    if result.fallback_models:
+    # 注意只限非聊天任务：聊天有自己的链构建（_chat_provider_chain），
+    # 路由路径是它的兜底，必须保持「解析出单个 provider」的原契约。
+    if result.fallback_models and not _is_chat_task(task_type):
         try:
             chain: List[BaseProvider] = [provider]
             labels: List[str] = [selected.model_name or selected.model_id]

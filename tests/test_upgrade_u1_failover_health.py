@@ -238,3 +238,61 @@ class TestUsageReportTool:
         by_model = {item["model"]: item for item in out["by_model"]}
         assert by_model["gpt-5-mini"]["tokens_in"] == 3000
         assert by_model["gpt-5-mini"]["tokens_out"] == 1500
+
+
+# --------------------------------------------------------------------- #
+# 路由任务备用链的契约（回归：曾误伤聊天路由兜底的单 provider 契约）
+# --------------------------------------------------------------------- #
+class _DummyProvider(BaseProvider):
+    def __init__(self, model: str) -> None:
+        self.model = model
+        self.base_url = None
+        self._capabilities = frozenset()  # BaseProvider.capabilities 属性的后备字段
+
+    def chat(self, messages, **kwargs):  # pragma: no cover - 不在本组调用
+        raise NotImplementedError
+
+
+class _RouteResult:
+    def __init__(self, selected, fallbacks):
+        self.selected_model = selected
+        self.fallback_models = fallbacks
+        self.reason = "test-route"
+
+
+def _stub_routing(monkeypatch, task_fallbacks):
+    from src.ai import model_router as routing
+
+    selected = routing.ModelProfile(
+        model_id="m-main", provider="openai", model_name="main-model",
+        tier=routing._tier_for("openai"),
+        capabilities=routing._capabilities_for_provider("openai"),
+        base_url="", vendor="openai",
+    )
+    calls = []
+
+    def fake_resolve(model_id=None, **kwargs):
+        calls.append(model_id)
+        return _DummyProvider(str(model_id or "default"))
+
+    monkeypatch.setattr(routing, "resolve_provider", fake_resolve)
+    monkeypatch.setattr(
+        routing, "route_task_from_store",
+        lambda task_type, **kwargs: _RouteResult(selected, task_fallbacks),
+    )
+    monkeypatch.setattr(routing, "_chat_provider_chain", lambda **kwargs: None)
+    return routing, calls
+
+
+def test_non_chat_task_gets_fallback_chain(monkeypatch):
+    routing, calls = _stub_routing(monkeypatch, ["m-backup"])
+    provider = routing.provider_for_task("embedding")
+    assert isinstance(provider, FailoverProvider)
+    assert calls == ["m-main", "m-backup"]
+
+
+def test_chat_routed_fallback_stays_single_provider(monkeypatch):
+    routing, calls = _stub_routing(monkeypatch, ["m-backup"])
+    provider = routing.provider_for_task("chat")
+    assert not isinstance(provider, FailoverProvider)
+    assert calls == ["m-main"]  # 聊天路由兜底只解析选中模型一次（原契约）
