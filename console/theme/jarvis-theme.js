@@ -1045,6 +1045,191 @@
        tripped the gateway's global rate limit (429s in normal use). */
     setTimeout(function () { pending = false; ensureGroups(); ensureBoss(); syncBadges(); fixBell(); fixPageTitle(); fixEnterpriseApiLine(); fixLogin(); fixTopbar(); fixTextSwaps(); fixChatKey(); fixSettings(); fixCapability(); fixAccount(); fixRecoveryDialog(); fixAlerts(); ensureMobile(); fixMobilePanel(); }, 120);
   });
+  /* ---------- V2(b) 简报播报播放器 ----------
+   * 聊天里说「播报简报」后，后端合成语音并置 ready；这里轮询待播，
+   * 逐段拉 wav 播放（浏览器出声）。停止：点小条上的「停止」或聊天
+   * 里说「停」——服务端状态变 stopped，段间检查即停。浏览器若拦
+   * 自动播放，小条变成「点这里听简报」，点一下继续。 */
+  var bcState = { playingId: "", doneId: "", audio: null, localStop: false };
+  function bcChip() {
+    var chip = document.getElementById("jt-broadcast-chip");
+    if (chip) return chip;
+    chip = document.createElement("div");
+    chip.id = "jt-broadcast-chip";
+    chip.setAttribute("style",
+      "position:fixed;left:50%;bottom:84px;transform:translateX(-50%);z-index:9999;" +
+      "display:none;align-items:center;gap:10px;padding:8px 14px;border-radius:999px;" +
+      "background:rgba(23,16,9,.92);color:#f3e9dc;border:1px solid rgba(200,130,60,.55);" +
+      "font-size:13px;box-shadow:0 6px 24px rgba(0,0,0,.35)");
+    chip.innerHTML = "<span id=\"jt-broadcast-label\">正在播报简报…</span>" +
+      "<button type=\"button\" id=\"jt-broadcast-stop\" style=\"background:#c8823c;" +
+      "color:#171009;border:0;border-radius:999px;padding:4px 12px;cursor:pointer;" +
+      "font-size:13px\">停止</button>";
+    document.body.appendChild(chip);
+    chip.querySelector("#jt-broadcast-stop").addEventListener("click", function () {
+      if (bcState.playingId) bcStop();
+    });
+    return chip;
+  }
+  function bcShow(label, btnText) {
+    var chip = bcChip();
+    chip.style.display = "flex";
+    chip.querySelector("#jt-broadcast-label").textContent = label;
+    chip.querySelector("#jt-broadcast-stop").textContent = btnText || "停止";
+  }
+  function bcHide() {
+    var chip = document.getElementById("jt-broadcast-chip");
+    if (chip) chip.style.display = "none";
+  }
+  function bcStop() {
+    bcState.localStop = true;
+    if (bcState.audio) { try { bcState.audio.pause(); } catch (e) {} }
+    api("/v1/briefing/broadcast/stop", { method: "POST" });
+    bcHide();
+  }
+  function bcFetchAudio(id, index) {
+    var t = sessionToken();
+    return fetch("/v1/briefing/broadcast/" + id + "/audio/" + index, {
+      headers: { "X-Liuhao-Token": "Bearer " + t, "Authorization": "Bearer " + t }
+    }).then(function (r) {
+      if (!r.ok) throw new Error("http " + r.status);
+      return r.blob();
+    });
+  }
+  function bcPlayChunk(id, index) {
+    return bcFetchAudio(id, index).then(function (blob) {
+      return new Promise(function (resolve) {
+        var url = URL.createObjectURL(blob);
+        var audio = new Audio(url);
+        bcState.audio = audio;
+        var done = false;
+        function finish(ok) {
+          if (done) return;
+          done = true;
+          URL.revokeObjectURL(url);
+          resolve(ok);
+        }
+        audio.addEventListener("ended", function () { finish(true); });
+        audio.addEventListener("error", function () { finish(false); });
+        var p = audio.play();
+        if (p && p.catch) p.catch(function () {
+          bcShow("简报已备好，点右边按钮开始听", "听简报");
+          var btn = document.querySelector("#jt-broadcast-stop");
+          function resume() {
+            btn.removeEventListener("click", resume);
+            bcShow("正在播报简报…", "停止");
+            audio.play().catch(function () { finish(false); });
+          }
+          btn.addEventListener("click", resume);
+        });
+      });
+    }).catch(function () { return false; });
+  }
+  function bcPlayAll(pending) {
+    var id = pending.broadcast_id;
+    bcState.playingId = id;
+    bcState.localStop = false;
+    bcShow("正在播报简报…", "停止");
+    var chain = Promise.resolve(true);
+    var makeStep = function (idx) {
+      return function () {
+        if (bcState.localStop || bcState.playingId !== id) return false;
+        return api("/v1/briefing/broadcast/status").then(function (st) {
+          if (st && st.status === "stopped") { bcState.localStop = true; return false; }
+          return bcPlayChunk(id, idx);
+        });
+      };
+    };
+    for (var i = 0; i < pending.chunks; i++) chain = chain.then(makeStep(i));
+    chain.then(function () {
+      if (bcState.playingId === id) {
+        bcState.playingId = "";
+        bcState.doneId = id;
+        bcHide();
+        api("/v1/briefing/broadcast/" + id + "/played", { method: "POST" });
+      }
+    });
+  }
+  function pollBroadcast() {
+    if (bcState.playingId) return;
+    api("/v1/briefing/broadcast/pending").then(function (r) {
+      var p = r && r.pending;
+      if (!p || !p.broadcast_id) return;
+      if (p.broadcast_id === bcState.doneId) return;
+      bcPlayAll(p);
+    });
+  }
+
+  /* ---------- V2(c) 手机推送：本机订阅助手 ----------
+   * 总开关在服务端（聊天一句话开/关）。开关开着、且这台设备的浏览器
+   * 还没订阅时，右下角出一条「开启本机推送」——点它才走浏览器授权
+   * （权限请求必须由用户手势触发，系统不许代劳）。订阅完成后小条
+   * 消失；关了总开关也不再出现。 */
+  function urlB64ToUint8(b64) {
+    var pad = "=".repeat((4 - (b64.length % 4)) % 4);
+    var raw = atob((b64 + pad).replace(/-/g, "+").replace(/_/g, "/"));
+    var arr = new Uint8Array(raw.length);
+    for (var i = 0; i < raw.length; i++) arr[i] = raw.charCodeAt(i);
+    return arr;
+  }
+  function pushChipShow() {
+    if (document.getElementById("jt-push-chip")) return;
+    var chip = document.createElement("div");
+    chip.id = "jt-push-chip";
+    chip.setAttribute("style",
+      "position:fixed;right:14px;bottom:84px;z-index:9999;display:flex;" +
+      "align-items:center;gap:10px;padding:8px 14px;border-radius:999px;" +
+      "background:rgba(23,16,9,.92);color:#f3e9dc;border:1px solid rgba(200,130,60,.55);" +
+      "font-size:13px;box-shadow:0 6px 24px rgba(0,0,0,.35)");
+    chip.innerHTML = "<span>想在这台设备上收提醒推送？</span>" +
+      "<button type=\"button\" style=\"background:#c8823c;color:#171009;border:0;" +
+      "border-radius:999px;padding:4px 12px;cursor:pointer;font-size:13px\">开启本机推送</button>";
+    chip.querySelector("button").addEventListener("click", function () {
+      chip.remove();
+      subscribePushHere();
+    });
+    document.body.appendChild(chip);
+  }
+  function subscribePushHere() {
+    if (!("serviceWorker" in navigator) || !("PushManager" in window)) return;
+    api("/v1/push/vapid-key").then(function (r) {
+      if (!r || !r.public_key) return;
+      navigator.serviceWorker.register("/v1/push/sw.js", { scope: "/push/" })
+        .then(function (reg) {
+          return Notification.requestPermission().then(function (perm) {
+            if (perm !== "granted") return null;
+            return reg.pushManager.subscribe({
+              userVisibleOnly: true,
+              applicationServerKey: urlB64ToUint8(r.public_key)
+            });
+          });
+        })
+        .then(function (sub) {
+          if (!sub) return;
+          api("/v1/push/subscriptions", {
+            method: "POST", body: JSON.stringify(sub.toJSON())
+          });
+        })
+        .catch(function () {});
+    });
+  }
+  function pollPushOffer() {
+    if (!("serviceWorker" in navigator) || !("PushManager" in window)) return;
+    if (typeof Notification === "undefined" || Notification.permission === "denied") return;
+    api("/v1/push/status").then(function (st) {
+      if (!st || !st.enabled) return;
+      if (st.subscriptions_here > 0) return;
+      navigator.serviceWorker.getRegistration("/push/")
+        .then(function (reg) {
+          if (!reg) { pushChipShow(); return; }
+          reg.pushManager.getSubscription().then(function (sub) {
+            if (!sub) pushChipShow();
+          });
+        })
+        .catch(function () {});
+    });
+  }
+
   function boot() {
     ensureGroups(); ensureBoss(); syncBadges(); fixLogin(); fixTopbar(); ensureMobile();
     window.addEventListener("resize", syncMobileMode);
@@ -1066,6 +1251,9 @@
       setTimeout(function () { if (!backendOk) syncFromBackend(); }, delay);
     });
     setInterval(syncFromBackend, 60000);
+    setInterval(pollBroadcast, 4000);
+    setInterval(pollPushOffer, 60000);
+    setTimeout(pollPushOffer, 5000);
     window.addEventListener("focus", syncFromBackend);
     if (document.body) obs.observe(document.body, { childList: true, subtree: true });
   }
