@@ -30,7 +30,7 @@
  * 不能让用户把"缓存回放"当成"服务正常"。
  */
 
-const VERSION = 'CG-TW5qk';
+const VERSION = '0FRaNnTs';
 const SHELL_CACHE = `liuhao-shell-${VERSION}`;
 const ASSET_CACHE = `liuhao-asset-${VERSION}`;
 
@@ -52,7 +52,7 @@ const SHELL_URLS = [
  * 不能在运行时扫描，因为需要知道带哈希的文件名；由 vite.config.ts 把本次
  * bundle 的文件名直接写进来。
  */
-const PRECACHE_ASSETS = ["/assets/index-CG-TW5qk.js","/assets/CapabilityCenter-CS-KnMwU.css","/assets/Knowledge-CyW7wFCo.css","/assets/Office-Czvc2NiP.css","/assets/Workbench-CjgXVLWf.css","/assets/index-BXRMFxQ6.css","/assets/wakeWord-Bbjkx8sx.css"];
+const PRECACHE_ASSETS = ["/assets/index-0FRaNnTs.js","/assets/Office-nw8x9xVA.css","/assets/index-CZv7HtRL.css"];
 
 /** 鉴权数据与接口文档：永不缓存、永不拦截。 */
 function isLiveApi(pathname) {
