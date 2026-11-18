@@ -243,6 +243,23 @@ CHAT_TOOL_GRADES: Dict[str, Dict[str, Any]] = {
         "source_kind": "builtin",
         "default_enabled": False,
     },
+    # 主动管家补完（第二季 V2）：简报语音播报会起后台合成并出声（写），
+    # B 档默认关；Web Push 含写与联网（订阅/发送），B 档默认关，且推送
+    # 本体另有总开关（默认关）双重把关。
+    "liuhao.briefing.broadcast": {
+        "grade": "B",
+        "permissions": ["write"],
+        "confirm": "none",
+        "source_kind": "builtin",
+        "default_enabled": False,
+    },
+    "liuhao.push.notifications": {
+        "grade": "B",
+        "permissions": ["write", "network"],
+        "confirm": "none",
+        "source_kind": "builtin",
+        "default_enabled": False,
+    },
     # 多端同步（大升级 U5）：含写与联网（登记对端/发起同步），B 档默认关；
     # 同步本体另有总开关（默认关）与配对令牌双重把关。
     "liuhao.sync.manage": {

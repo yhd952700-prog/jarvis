@@ -82,6 +82,8 @@ def test_make_tools_full_set_is_exact_with_disabled_included():
         # （apply_update 高风险正式确认 / routine_templates / device_sync）：
         "usage_report", "check_update", "voice_status", "morning_briefing",
         "apply_update", "routine_templates", "device_sync",
+        # 第二季 V2 新增（B 档默认关）：简报语音播报 / Web Push 管理。
+        "briefing_broadcast", "push_notifications",
     }
     assert {t.name for t in tools} == expected
 
