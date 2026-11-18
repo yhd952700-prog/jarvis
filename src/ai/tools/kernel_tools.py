@@ -1371,6 +1371,292 @@ def make_tools(
         )
     )
 
+    # ============ 技能包生态（大升级第二季 V7：聊天管生命周期） ============
+    # 以前装/卸/升级技能只能开技能页点，聊天里说一句话办不了——违反
+    # 「精而简：一句话可达」。这里补齐五个工具，全部走
+    # ``src/gateway/skill_packages`` 服务层（与 HTTP 面同一套语义）：
+    #   * list / inspect 只读：inspect 只解析并摊开权限声明，不安装；
+    #   * install / upgrade / uninstall 是写操作：不带 confirm=true 时
+    #     只返回"待确认 + 权限声明"，把声明转告用户、等他亲口确认后
+    #     才许带 confirm=true 真执行（与 apply_update 同口径）。
+    #   * 安装的技能默认未启用，脚本首次运行仍走 run_skill 的审批流，
+    #     聊天安装不会给任何包绕过授权的机会。
+    def list_skill_packages(**kwargs: Any) -> str:
+        """列出已登记技能与已装包（只读）。"""
+        try:
+            from src.gateway.skill_packages import list_packages
+
+            return _serialize({"status": "ok", "skills": list_packages()})
+        except Exception as exc:  # noqa: BLE001
+            return _serialize({"status": "failed", "error": f"技能列表读取失败：{exc}"})
+
+    def inspect_skill_package(path: str = "", **kwargs: Any) -> str:
+        """预览一个技能包的声明（名称/版本/作者/入口/权限/依赖），不安装。"""
+        target = (path or kwargs.get("package_path") or "").strip()
+        if not target:
+            return _serialize(
+                {"status": "failed", "error": "请提供技能包的本机路径（目录或 .zip/.md/.json）。"}
+            )
+        try:
+            from src.gateway.skill_packages import (
+                SkillPackageError,
+                inspect_path,
+            )
+
+            try:
+                summary = inspect_path(target)
+            except SkillPackageError as exc:
+                return _serialize({"status": "failed", "error": str(exc)})
+            return _serialize(
+                {
+                    "status": "preview",
+                    "package": summary,
+                    "message": (
+                        "这只是预览，没有安装。请把权限声明转告用户；"
+                        "用户确认安装后再用 install_skill_package 并传 confirm=true。"
+                    ),
+                }
+            )
+        except Exception as exc:  # noqa: BLE001
+            return _serialize({"status": "failed", "error": f"技能包预览失败：{exc}"})
+
+    def install_skill_package(
+        path: str = "", confirm: bool = False, **kwargs: Any
+    ) -> str:
+        """安装技能包（须用户亲口确认；未确认时只返回权限声明）。"""
+        target = (path or kwargs.get("package_path") or "").strip()
+        if not target:
+            return _serialize(
+                {"status": "failed", "error": "请提供技能包的本机路径（目录或 .zip/.md/.json）。"}
+            )
+        try:
+            from src.gateway.skill_packages import (
+                SkillPackageError,
+                inspect_path,
+                install_from_path,
+            )
+
+            if confirm is not True:
+                try:
+                    summary = inspect_path(target)
+                except SkillPackageError as exc:
+                    return _serialize({"status": "failed", "error": str(exc)})
+                return _serialize(
+                    {
+                        "status": "pending_confirmation",
+                        "package": summary,
+                        "message": (
+                            "尚未安装。请先把这个包的权限声明（声明权限、能力、"
+                            "可执行入口、依赖）转告用户，用户亲口说「确认安装」后"
+                            "再带 confirm=true 调用。"
+                        ),
+                    }
+                )
+            try:
+                result = install_from_path(target, principal=principal)
+            except SkillPackageError as exc:
+                return _serialize({"status": "failed", "error": str(exc)})
+            return _serialize({"status": "installed", **result})
+        except Exception as exc:  # noqa: BLE001
+            return _serialize({"status": "failed", "error": f"技能包安装失败：{exc}"})
+
+    def upgrade_skill_package(
+        skill_id: str = "", path: str = "", confirm: bool = False, **kwargs: Any
+    ) -> str:
+        """升级一个已装技能（须用户亲口确认；未确认时只返回新版声明）。"""
+        sid = (skill_id or kwargs.get("skill") or "").strip()
+        target = (path or kwargs.get("package_path") or "").strip()
+        if not sid or not target:
+            return _serialize(
+                {"status": "failed", "error": "请提供 skill_id 与新版技能包的本机路径。"}
+            )
+        try:
+            from src.gateway.skill_packages import (
+                SkillPackageError,
+                inspect_path,
+                upgrade_from_path,
+            )
+
+            if confirm is not True:
+                try:
+                    summary = inspect_path(target)
+                except SkillPackageError as exc:
+                    return _serialize({"status": "failed", "error": str(exc)})
+                return _serialize(
+                    {
+                        "status": "pending_confirmation",
+                        "package": summary,
+                        "message": (
+                            "尚未升级。请把新版的权限声明转告用户，用户亲口说"
+                            "「确认升级」后再带 confirm=true 调用。"
+                        ),
+                    }
+                )
+            try:
+                result = upgrade_from_path(sid, target, principal=principal)
+            except SkillPackageError as exc:
+                return _serialize({"status": "failed", "error": str(exc)})
+            return _serialize({"status": "upgraded", **result})
+        except Exception as exc:  # noqa: BLE001
+            return _serialize({"status": "failed", "error": f"技能升级失败：{exc}"})
+
+    def uninstall_skill_package(
+        skill_id: str = "", confirm: bool = False, **kwargs: Any
+    ) -> str:
+        """卸载一个技能（须用户亲口确认；被绑定/被依赖时拒绝并点名）。"""
+        sid = (skill_id or kwargs.get("skill") or "").strip()
+        if not sid:
+            return _serialize(
+                {"status": "failed", "error": "请提供要卸载的 skill_id。"}
+            )
+        try:
+            from src.gateway.skill_packages import (
+                SkillPackageError,
+                uninstall_package,
+            )
+            from src.gateway.skill_store import SkillNotFound, SkillStore
+
+            if confirm is not True:
+                try:
+                    record = SkillStore().get(sid)
+                except SkillNotFound:
+                    return _serialize(
+                        {"status": "failed", "error": f"没有这个技能：{sid}。"}
+                    )
+                return _serialize(
+                    {
+                        "status": "pending_confirmation",
+                        "skill_id": sid,
+                        "name": record.get("name"),
+                        "message": (
+                            "尚未卸载。请向用户确认要卸载的是这个技能，"
+                            "用户亲口说「确认卸载」后再带 confirm=true 调用。"
+                        ),
+                    }
+                )
+            try:
+                result = uninstall_package(sid, principal=principal)
+            except SkillPackageError as exc:
+                return _serialize({"status": "failed", "error": str(exc)})
+            return _serialize({"status": "uninstalled", **result})
+        except Exception as exc:  # noqa: BLE001
+            return _serialize({"status": "failed", "error": f"技能卸载失败：{exc}"})
+
+    tools.append(
+        Tool(
+            tool_id="liuhao.skill.list_packages",
+            name="list_skill_packages",
+            version="1.0.0",
+            description=(
+                "列出已登记的技能与已安装的技能包（名称/版本/作者/是否启用/"
+                "依赖）。只读。用户问「装了哪些技能/技能包」时用它，不要凭记忆回答。"
+            ),
+            capability="skill.manage",
+            schema={"type": "object", "properties": {}},
+            fn=list_skill_packages,
+            risk="LOW",
+        )
+    )
+    tools.append(
+        Tool(
+            tool_id="liuhao.skill.inspect_package",
+            name="inspect_skill_package",
+            version="1.0.0",
+            description=(
+                "预览一个本机技能包（目录或 .zip/.md/.json）：解析清单并摊开"
+                "名称/版本/作者/可执行入口/声明权限/依赖核对结果。只预览，"
+                "不安装、不产生任何授权。安装任何包之前必须先用它看声明。"
+            ),
+            capability="skill.manage",
+            schema={
+                "type": "object",
+                "properties": {"path": {"type": "string"}},
+                "required": ["path"],
+            },
+            fn=inspect_skill_package,
+            risk="LOW",
+        )
+    )
+    tools.append(
+        Tool(
+            tool_id="liuhao.skill.install_package",
+            name="install_skill_package",
+            version="1.0.0",
+            description=(
+                "从本机路径安装技能包。写操作：不带 confirm 时只返回权限声明"
+                "供转告用户；只有用户亲口说「确认安装」后才可传 confirm=true。"
+                "安装后技能默认未启用，脚本首次运行仍须单独审批。"
+            ),
+            capability="skill.manage",
+            schema={
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string"},
+                    "confirm": {
+                        "type": "boolean",
+                        "description": "用户已明确确认安装时传 true，否则 false",
+                    },
+                },
+                "required": ["path", "confirm"],
+            },
+            fn=install_skill_package,
+            risk="HIGH",
+        )
+    )
+    tools.append(
+        Tool(
+            tool_id="liuhao.skill.upgrade_package",
+            name="upgrade_skill_package",
+            version="1.0.0",
+            description=(
+                "用本机路径的新包升级一个已装技能（保留技能 id 与员工绑定，"
+                "版本/作者/依赖同步更新，旧的运行授权自动失效）。写操作："
+                "只有用户亲口说「确认升级」后才可传 confirm=true。"
+            ),
+            capability="skill.manage",
+            schema={
+                "type": "object",
+                "properties": {
+                    "skill_id": {"type": "string"},
+                    "path": {"type": "string"},
+                    "confirm": {
+                        "type": "boolean",
+                        "description": "用户已明确确认升级时传 true，否则 false",
+                    },
+                },
+                "required": ["skill_id", "path", "confirm"],
+            },
+            fn=upgrade_skill_package,
+            risk="HIGH",
+        )
+    )
+    tools.append(
+        Tool(
+            tool_id="liuhao.skill.uninstall_package",
+            name="uninstall_skill_package",
+            version="1.0.0",
+            description=(
+                "卸载一个技能（连同已装包与已记住的运行授权）。仍绑定员工或"
+                "被别的技能声明为依赖时会拒绝并点名。写操作：只有用户亲口说"
+                "「确认卸载」后才可传 confirm=true。"
+            ),
+            capability="skill.manage",
+            schema={
+                "type": "object",
+                "properties": {
+                    "skill_id": {"type": "string"},
+                    "confirm": {
+                        "type": "boolean",
+                        "description": "用户已明确确认卸载时传 true，否则 false",
+                    },
+                },
+                "required": ["skill_id", "confirm"],
+            },
+            fn=uninstall_skill_package,
+            risk="HIGH",
+        )
+    )
+
     if not include_disabled:
         # 注册闸：只把技能页开关打开的聊天工具交给模型。函数内懒导入
         # gateway 模块（与 skill_prompt.py 的做法一致），避免模块级循环。
