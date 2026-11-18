@@ -243,6 +243,15 @@ CHAT_TOOL_GRADES: Dict[str, Dict[str, Any]] = {
         "source_kind": "builtin",
         "default_enabled": False,
     },
+    # 多端同步（大升级 U5）：含写与联网（登记对端/发起同步），B 档默认关；
+    # 同步本体另有总开关（默认关）与配对令牌双重把关。
+    "liuhao.sync.manage": {
+        "grade": "B",
+        "permissions": ["read", "write", "network"],
+        "confirm": "none",
+        "source_kind": "builtin",
+        "default_enabled": False,
+    },
     # 语音状态（大升级 U3）：纯只读状态查询，A 档默认开。
     "liuhao.voice.status": {
         "grade": "A",

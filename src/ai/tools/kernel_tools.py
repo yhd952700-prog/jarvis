@@ -869,6 +869,77 @@ def make_tools(
         )
     )
 
+    # ============ 多端同步（大升级 U5：默认关，配对后可用） ============
+    def device_sync(action: str = "status", peer: str = "", **kwargs: Any) -> str:
+        """多端同步管理：status 看状态；enable/disable 开关；
+        pair 签发配对令牌（给另一台设备登记）；add_peer 登记对端；
+        run + peer 立刻与对端同步一轮。"""
+        try:
+            from src.sync import service as sync_service
+            from src.sync import state as sync_state
+
+            verb = str(action or "status").strip().lower()
+            if verb == "status":
+                return _serialize({"status": "ok", **sync_service.sync_status(_account())})
+            if verb in ("enable", "disable"):
+                sync_state.set_enabled(verb == "enable")
+                return _serialize({"status": "ok", **sync_service.sync_status(_account())})
+            if verb == "pair":
+                token = sync_state.create_pairing_token(_account())
+                return _serialize({
+                    "status": "ok",
+                    "pairing_token": token,
+                    "note": "只显示这一次：把令牌填到另一台设备的「登记对端」里；本机只存哈希。",
+                })
+            if verb == "add_peer":
+                name = str(kwargs.get("name") or peer or "")
+                base_url = str(kwargs.get("base_url") or "")
+                token = str(kwargs.get("token") or "")
+                if not name or not base_url or not token:
+                    return _serialize({"status": "failed", "error": "登记对端需要 name、base_url、token 三样"})
+                sync_state.add_peer(name, base_url, token)
+                return _serialize({"status": "ok", **sync_service.sync_status(_account())})
+            if verb == "run":
+                name = str(peer or kwargs.get("name") or "")
+                if not name:
+                    return _serialize({"status": "failed", "error": "要说清和哪台设备同步（peer=设备名）"})
+                result = sync_service.sync_with_peer(name, _account())
+                return _serialize({"status": "ok", **result})
+            return _serialize({
+                "status": "failed",
+                "error": f"未知动作：{action}（只支持 status / enable / disable / pair / add_peer / run）",
+            })
+        except Exception as exc:  # noqa: BLE001
+            return _serialize({"status": "failed", "error": str(exc)})
+
+    tools.append(
+        Tool(
+            tool_id="liuhao.sync.manage",
+            name="device_sync",
+            version="1.0.0",
+            description=(
+                "多端同步（两台贾维斯之间同步聊天/Bot/知识/设置，默认关）："
+                "action=status 查看；enable/disable 开关；pair 签发配对令牌；"
+                "add_peer 登记对端（需 name/base_url/token）；run + peer 立刻同步一轮。"
+                "用户说「和我的另一台电脑同步一下 / 开启多端同步」时用这个工具。"
+            ),
+            capability="sync.manage",
+            schema={
+                "type": "object",
+                "properties": {
+                    "action": {"type": "string", "description": "status / enable / disable / pair / add_peer / run"},
+                    "peer": {"type": "string", "description": "对端设备名（run 时必填）"},
+                    "name": {"type": "string", "description": "登记对端时的设备名"},
+                    "base_url": {"type": "string", "description": "登记对端时的地址，如 http://192.168.1.8:8080"},
+                    "token": {"type": "string", "description": "登记对端时的配对令牌"},
+                },
+                "required": ["action"],
+            },
+            fn=device_sync,
+            risk="MEDIUM",
+        )
+    )
+
     tools.append(
         Tool(
             tool_id="liuhao.voice.status",
