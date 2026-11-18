@@ -147,6 +147,14 @@ body.jf-on .wb-composer textarea {
 body.jf-on .wb-composer textarea:focus { border-color: #38b6e8 !important; box-shadow: 0 0 0 3px rgba(56,182,232,.22); }
 body.jf-on .wb-send-btn { background: linear-gradient(135deg, #2aa7dd, #15719e) !important; }
 body.jf-on .wb-voice-btn { background: rgba(16, 38, 68, .9) !important; border: 1px solid #24507e !important; color: #cfe8ff; }
+/* V1（第二季，Hughes 定版）：未来主题只留中央语音钮一个语音入口。
+   composer 的「按住说话」钮与「朗读音色」下拉整行退场——功能在中央钮
+   （聆听/思考/播报四态）与设置 → 语音对话；经典主题无中央钮，不在此列。 */
+body.jf-on .wb-voice-btn { display: none !important; }
+body.jf-on .wb-composer-foot label { display: none !important; }
+/* 串色修复：经典主题 .wb-plus-btn 的铜色渐变是未隔离的全局 !important，
+   漏进未来主题；在这里用未来主题的青蓝同口径压回去（与发送钮同渐变）。 */
+body.jf-on .wb-plus-btn { background: linear-gradient(135deg, #2aa7dd, #15719e) !important; border-color: #38b6e8 !important; color: #f0faff !important; }
 body.jf-on .wb-popover, body.jf-on .wb-context-menu, body.jf-on .wb-dialog, body.jf-on .wb-search-panel {
   background: #0a1830 !important; border: 1px solid #24507e !important; color: #e8f3ff;
 }

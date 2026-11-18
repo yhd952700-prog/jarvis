@@ -31,7 +31,7 @@ from typing import Any, Dict, Optional
 from src.common.engines import EngineUnavailableError
 
 from .stt import TranscribeResult, stt_status, transcribe_audio
-from .tts import SynthResult, synthesize_speech, tts_status
+from .tts import DEFAULT_VOICE, SynthResult, synthesize_speech, tts_status
 from .wake import WAKE_WORD, contains_wake_word, wake_status
 
 logger = logging.getLogger("liuhao.voice.providers")
@@ -148,7 +148,9 @@ class LocalTtsProvider:
     name = "local"
 
     def synthesize(self, text: str, voice: str = "", speed: float = 1.0) -> SynthResult:
-        return synthesize_speech(text, voice, speed)
+        # 空音色 = 用默认音色（V1 闭环修正：会话状态机等调用方不带音色时，
+        # 此前会把空串直传引擎、被以「没有这个中文声音」拒绝，播报段断链）。
+        return synthesize_speech(text, voice or DEFAULT_VOICE, speed)
 
 
 #: OpenAI 语音合成的已知音色；本机 Kokoro 的音色名（如 zm_010）传给云端

@@ -195,5 +195,22 @@ def test_overrun_flagged_not_hidden(monkeypatch):
     assert "transcribe" in turn["overruns"]
 
 
+def test_local_tts_provider_empty_voice_falls_back_to_default(monkeypatch):
+    # V1 真引擎演练暴露：会话以空音色调 LocalTtsProvider 时，空串直传引擎
+    # 被以「没有这个中文声音」拒绝、播报断链。空音色必须回落默认音色。
+    from src.voice import providers
+
+    seen = {}
+
+    def fake_synthesize(text, voice, speed=1.0):
+        seen["voice"] = voice
+        return "ok"
+
+    monkeypatch.setattr(providers, "synthesize_speech", fake_synthesize)
+    out = providers.LocalTtsProvider().synthesize("你好")
+    assert out == "ok"
+    assert seen["voice"] == providers.DEFAULT_VOICE
+
+
 if __name__ == "__main__":
     sys.exit(pytest.main([__file__, "-q"]))
