@@ -238,10 +238,17 @@ def voice_pipeline_status() -> Dict[str, Any]:
             "note": "云端合成：文字会发到所配置的云端服务。",
             "install_hint": "" if config["base_url"] and config["api_key"] else _CLOUD_HINT,
         }
+    try:
+        from .session import session_status
+
+        session = session_status()
+    except Exception:  # noqa: BLE001 - 会话状态读不到不许拖垮语音状态
+        session = {"state": "unknown"}
     return {
         "stt": stt,
         "tts": tts,
         "wake": wake_status(),
         "providers": {"stt": stt_provider, "tts": tts_provider},
+        "session": session,
         "ready": bool(stt["available"] and tts["available"]),
     }

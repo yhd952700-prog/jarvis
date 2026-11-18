@@ -269,18 +269,55 @@
 
   /* ================= voice: forward to the real voice button ================= */
   var recog = null;
+  var voiceHold = false;      /* user is holding the central voice button */
+  var voiceRemote = "";       /* last state mirrored from the backend session */
   function setListening(onState) {
     var st = document.getElementById("jf-stage");
     if (st) st.classList.toggle("is-listening", onState);
     var hint = document.getElementById("jf-voice-hint");
-    if (hint) hint.textContent = onState ? "正 在 聆 听" : "按 住 说 话";
+    if (hint && !voiceRemote) hint.textContent = onState ? "正 在 聆 听" : "按 住 说 话";
   }
+  /* V1 语音状态联动：后端会话状态机（/v1/voice/status 的 session.state）
+     映射到中央语音钮的四态——聆听（listening/awake）/ 转写（transcribing）
+     / 思考（thinking）/ 播报（speaking）。轮询失败静默跳过，按住说话的
+     本地镜像优先（voiceHold 期间不让远端状态抢显示）。 */
+  function applyVoiceState(state) {
+    var st = document.getElementById("jf-stage");
+    if (!st) return;
+    var hint = document.getElementById("jf-voice-hint");
+    st.classList.toggle("is-speaking", state === "speaking");
+    if (voiceHold) return;
+    voiceRemote = state || "";
+    if (state === "listening" || state === "awake") {
+      st.classList.add("is-listening");
+      if (hint) hint.textContent = state === "awake" ? "我 在 呢，请 说" : "正 在 聆 听";
+    } else if (state === "transcribing" || state === "thinking") {
+      st.classList.remove("is-listening");
+      if (hint) hint.textContent = state === "transcribing" ? "正 在 识 别" : "思 考 中";
+    } else if (state === "speaking") {
+      st.classList.remove("is-listening");
+      if (hint) hint.textContent = "正 在 播 报";
+    } else {
+      st.classList.remove("is-listening");
+      voiceRemote = "";
+      if (hint) hint.textContent = "按 住 说 话";
+    }
+  }
+  setInterval(function () {
+    if (!document.body || !document.body.classList.contains("jf-on")) return;
+    fetch("/v1/voice/status", { credentials: "same-origin" })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (data) {
+        if (data && data.session) applyVoiceState(data.session.state || "");
+      })
+      .catch(function () { /* 状态拿不到就保持本地镜像，不报错 */ });
+  }, 3000);
   function wireVoice(st) {
     var btn = st.querySelector("#jf-voice");
     var holding = false;
     function down(ev) {
       ev.preventDefault();
-      if (holding) return; holding = true;
+      if (holding) return; holding = true; voiceHold = true;
       var real = document.querySelector(".wb-voice-btn");
       if (real) {
         setListening(true);
@@ -309,7 +346,7 @@
       }, 2200);
     }
     function up() {
-      if (!holding) return; holding = false;
+      if (!holding) return; holding = false; voiceHold = false;
       var real = document.querySelector(".wb-voice-btn");
       if (real) {
         ["pointerup", "mouseup", "click"].forEach(function (type) {

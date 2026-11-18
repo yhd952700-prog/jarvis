@@ -780,6 +780,13 @@ def make_tools(
                     "available": status["wake"].get("available"),
                     "mic_available": status["wake"].get("mic_available"),
                 },
+                "session": {
+                    "state": (status.get("session") or {}).get("state"),
+                    "running": (status.get("session") or {}).get("running"),
+                    "turns_done": (status.get("session") or {}).get("turns_done"),
+                    "last_prompt": (status.get("session") or {}).get("last_prompt"),
+                    "last_turn": (status.get("session") or {}).get("last_turn"),
+                },
                 "note": "引擎没装时把 install_hint 原样告诉用户，不要假装能语音。",
             })
         except Exception as exc:  # noqa: BLE001

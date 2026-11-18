@@ -278,6 +278,14 @@ body.jf-dim .jf-ring-a, body.jf-dim .jf-ring-b, body.jf-dim .jf-mascot-wrap { an
 @keyframes jf-ripple { from { transform: scale(.8); opacity: 1; } to { transform: scale(1.35); opacity: 0; } }
 .jf-voice-hint { font-size: 11.5px; letter-spacing: .22em; color: #6f96bd; }
 #jf-stage.is-listening .jf-voice-hint { color: #6fd3ff; }
+/* V1 播报态：语音钮声波换成慢速律动 + 提示变暖色，与聆听态区分 */
+#jf-stage.is-speaking #jf-voice { border-color: #ffc46f; box-shadow: 0 0 30px rgba(255, 178, 84, .45), inset 0 0 16px rgba(255, 178, 84, .25); }
+#jf-stage.is-speaking #jf-voice .jf-bar { background: #ffc46f; animation: jf-wave 1.3s ease-in-out infinite; }
+#jf-stage.is-speaking #jf-voice .jf-bar:nth-child(2) { animation-delay: .18s; }
+#jf-stage.is-speaking #jf-voice .jf-bar:nth-child(3) { animation-delay: .36s; }
+#jf-stage.is-speaking #jf-voice .jf-bar:nth-child(4) { animation-delay: .54s; }
+#jf-stage.is-speaking #jf-voice .jf-bar:nth-child(5) { animation-delay: .72s; }
+#jf-stage.is-speaking .jf-voice-hint { color: #ffc46f; }
 .jf-arc { transition: stroke-dashoffset .3s ease; }
 #jf-stage.is-flash .jf-arc { filter: drop-shadow(0 0 10px rgba(111, 211, 255, .95)); }
 
@@ -287,6 +295,7 @@ body.jf-quiet.jf-has-approval .wb-right { animation: none !important; }
 body.jf-quiet .wb-main, body.jf-quiet .wb-right { opacity: .78; }
 body.jf-quiet .jf-mascot-wrap img { filter: brightness(.72); }
 body.jf-quiet #jf-stage.is-listening #jf-voice .jf-bar,
+body.jf-quiet #jf-stage.is-speaking #jf-voice .jf-bar,
 body.jf-quiet #jf-stage.is-listening #jf-voice::after { animation: none !important; }
 
 @media (prefers-reduced-motion: reduce) {
