@@ -792,6 +792,34 @@ def make_tools(
         except Exception as exc:  # noqa: BLE001
             return _serialize({"status": "failed", "error": str(exc)})
 
+    # ============ 安卓 App 状态（大升级第二季 V3：TWA 套件自查面） ============
+    def android_app_status(**kwargs: Any) -> str:
+        """安卓 App（TWA）到哪一步了：PWA 底子、打包套件、还差什么。"""
+        try:
+            from src.twa.status import twa_status
+
+            status = twa_status()
+            return _serialize({
+                "status": "ok",
+                "pwa_ready": status["pwa"]["ready"],
+                "pwa_missing": status["pwa"]["missing"],
+                "kit_present": status["kit"]["present"],
+                "package_id": status["kit"]["package_id"],
+                "host": status["kit"]["host"],
+                "host_configured": status["kit"]["host_configured"],
+                "assetlinks_filled": status["kit"]["assetlinks_filled"],
+                "keystore_present": status["kit"]["keystore_present"],
+                "ready_to_build": status["ready_to_build"],
+                "next_steps": status["next_steps"],
+                "guide": status["guide"],
+                "note": (
+                    "把 next_steps 原样翻成人话告诉用户；真机出包/安装还没验过"
+                    "就直说真机待验，不要假装手机已经能装。"
+                ),
+            })
+        except Exception as exc:  # noqa: BLE001
+            return _serialize({"status": "failed", "error": str(exc)})
+
     # ============ 主动管家（大升级 U4：晨间简报 + 例程模板） ============
     def morning_briefing(**kwargs: Any) -> str:
         """现在就生成一份晨间简报（昨日结果 + 今日安排 + 待审批）。"""
@@ -1068,6 +1096,24 @@ def make_tools(
             capability="voice.status",
             schema={"type": "object", "properties": {}},
             fn=voice_status,
+            risk="LOW",
+        )
+    )
+
+    tools.append(
+        Tool(
+            tool_id="liuhao.twa.status",
+            name="android_app_status",
+            version="1.0.0",
+            description=(
+                "查看安卓 App（把贾维斯网页版包成真 App 的 TWA 方案）到哪一步了："
+                "PWA 底子齐不齐、打包套件配好没有、还差什么步骤。"
+                "用户问「安卓 App 能装了吗 / 怎么把贾维斯装到安卓手机上 / "
+                "TWA 打包到哪一步了」时用这个工具。"
+            ),
+            capability="twa.status",
+            schema={"type": "object", "properties": {}},
+            fn=android_app_status,
             risk="LOW",
         )
     )

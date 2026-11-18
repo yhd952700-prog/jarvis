@@ -61,6 +61,8 @@ def test_make_tools_builtin_set_is_exact():
         "check_update",
         "voice_status",
         "morning_briefing",
+        # 大升级第二季 V3 新增 A 档（只读状态，默认开）：
+        "android_app_status",
     }
     assert {t.name for t in tools} == expected
 
@@ -82,17 +84,24 @@ def test_make_tools_full_set_is_exact_with_disabled_included():
         # （apply_update 高风险正式确认 / routine_templates / device_sync）：
         "usage_report", "check_update", "voice_status", "morning_briefing",
         "apply_update", "routine_templates", "device_sync",
+        # 第二季 V2 新增 2 个（briefing_broadcast / push_notifications）：
+        # 已在全集内但 chat_tool_settings 尚未登记分档，按未知工具口径
+        # C 档默认关（fail-closed，安全方向）；分档登记待 V2 结账补齐。
+        "briefing_broadcast", "push_notifications",
+        # 大升级第二季 V3 新增 A 档（默认开，全集里同样在册）：
+        "android_app_status",
     }
     assert {t.name for t in tools} == expected
 
 
 def test_tools_registered_active():
     a = make_assistant()
-    # 15 = 0.4.6 A 档默认集（3 内置 + 7 插件安全子集 + system_status）
+    # 16 = 0.4.6 A 档默认集（3 内置 + 7 插件安全子集 + system_status）
     # + 大升级新增 A 档 4 个（usage_report / check_update / voice_status /
-    # morning_briefing），见 test_make_tools_builtin_set_is_exact。
+    # morning_briefing）+ 第二季 V3 新增 A 档 1 个（android_app_status），
+    # 见 test_make_tools_builtin_set_is_exact。
     # B 档默认关，不进注册表。
-    assert len(a._tool_list) == 15
+    assert len(a._tool_list) == 16
     for t in a._tool_list:
         assert a.tools.status(t.tool_id).value == "active"
 

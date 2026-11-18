@@ -260,6 +260,15 @@ CHAT_TOOL_GRADES: Dict[str, Dict[str, Any]] = {
         "source_kind": "builtin",
         "default_enabled": True,
     },
+    # 安卓 App 状态（大升级第二季 V3）：纯只读状态查询（读 manifest 与套件
+    # 配置文件，不联网、不碰密钥），A 档默认开。
+    "liuhao.twa.status": {
+        "grade": "A",
+        "permissions": ["read"],
+        "confirm": "none",
+        "source_kind": "builtin",
+        "default_enabled": True,
+    },
     # 联网检索：分档登记在这里，开关本体在 web_research（见模块 docstring）。
     "liuhao.web.search": {
         "grade": "B",
