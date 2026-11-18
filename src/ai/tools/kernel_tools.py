@@ -785,6 +785,90 @@ def make_tools(
         except Exception as exc:  # noqa: BLE001
             return _serialize({"status": "failed", "error": str(exc)})
 
+    # ============ 主动管家（大升级 U4：晨间简报 + 例程模板） ============
+    def morning_briefing(**kwargs: Any) -> str:
+        """现在就生成一份晨间简报（昨日结果 + 今日安排 + 待审批）。"""
+        try:
+            from src.tasks.briefing import build_morning_briefing
+
+            text = build_morning_briefing(_account())
+            return _serialize({"status": "ok", "briefing": text})
+        except Exception as exc:  # noqa: BLE001
+            return _serialize({"status": "failed", "error": str(exc)})
+
+    def routine_templates(action: str = "list", template_id: str = "", **kwargs: Any) -> str:
+        """例程模板库：list 看模板与状态；enable/disable 一句话开关模板。"""
+        try:
+            from src.tasks.briefing import list_template_states, set_template_enabled
+            from src.tasks.routines import get_routine_store
+
+            store = get_routine_store()
+            account = _account()
+            verb = str(action or "list").strip().lower()
+            if verb == "list":
+                return _serialize({
+                    "status": "ok",
+                    "templates": list_template_states(store, account),
+                    "note": "模板默认不启用；用户说「启用晨间简报」时用 enable。",
+                })
+            if verb in ("enable", "disable"):
+                result = set_template_enabled(
+                    store,
+                    account,
+                    created_by=account,
+                    template_id=str(template_id or ""),
+                    enabled=verb == "enable",
+                )
+                return _serialize({"status": "ok", **result})
+            return _serialize({
+                "status": "failed",
+                "error": f"未知动作：{action}（只支持 list / enable / disable）",
+            })
+        except Exception as exc:  # noqa: BLE001
+            return _serialize({"status": "failed", "error": str(exc)})
+
+    tools.append(
+        Tool(
+            tool_id="liuhao.briefing.now",
+            name="morning_briefing",
+            version="1.0.0",
+            description=(
+                "生成一份晨间简报：昨日例程结果、今日例程/提醒/日程、待审批一次汇总。"
+                "用户说「给我一份晨间简报 / 今天有什么安排」时用这个工具。"
+            ),
+            capability="briefing.now",
+            schema={"type": "object", "properties": {}},
+            fn=morning_briefing,
+            risk="LOW",
+        )
+    )
+    tools.append(
+        Tool(
+            tool_id="liuhao.routine.templates",
+            name="routine_templates",
+            version="1.0.0",
+            description=(
+                "例程模板库（晨间简报/晚间小结/午饭提醒/熬夜提醒/每周开场）："
+                "action=list 查看模板与启用状态；action=enable/disable + template_id 开关某个模板。"
+                "用户说「启用晨间简报 / 关掉熬夜提醒」时用这个工具。"
+            ),
+            capability="routine.templates",
+            schema={
+                "type": "object",
+                "properties": {
+                    "action": {"type": "string", "description": "list / enable / disable"},
+                    "template_id": {
+                        "type": "string",
+                        "description": "模板 id：morning_briefing / evening_digest / lunch_rest / late_night_rest / weekly_kickoff",
+                    },
+                },
+                "required": ["action"],
+            },
+            fn=routine_templates,
+            risk="MEDIUM",
+        )
+    )
+
     tools.append(
         Tool(
             tool_id="liuhao.voice.status",

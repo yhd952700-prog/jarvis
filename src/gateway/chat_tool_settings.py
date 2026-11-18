@@ -227,6 +227,22 @@ CHAT_TOOL_GRADES: Dict[str, Dict[str, Any]] = {
         "source_kind": "builtin",
         "default_enabled": False,
     },
+    # 主动管家（大升级 U4）：简报生成是只读汇总，A 档默认开；模板开关
+    # 会落成真例程（写），B 档默认关，与 manage_bots 同一口径。
+    "liuhao.briefing.now": {
+        "grade": "A",
+        "permissions": ["read"],
+        "confirm": "none",
+        "source_kind": "builtin",
+        "default_enabled": True,
+    },
+    "liuhao.routine.templates": {
+        "grade": "B",
+        "permissions": ["write"],
+        "confirm": "none",
+        "source_kind": "builtin",
+        "default_enabled": False,
+    },
     # 语音状态（大升级 U3）：纯只读状态查询，A 档默认开。
     "liuhao.voice.status": {
         "grade": "A",
