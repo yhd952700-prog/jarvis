@@ -211,6 +211,22 @@ CHAT_TOOL_GRADES: Dict[str, Dict[str, Any]] = {
         "source_kind": "builtin",
         "default_enabled": True,
     },
+    # 版本更新（大升级 U2）：检查只读 A 档默认开；应用是高风险写操作，
+    # B 档默认关，且工具内还要用户亲口确认（confirm=true）才执行。
+    "liuhao.upgrade.check": {
+        "grade": "A",
+        "permissions": ["read"],
+        "confirm": "none",
+        "source_kind": "builtin",
+        "default_enabled": True,
+    },
+    "liuhao.upgrade.apply": {
+        "grade": "B",
+        "permissions": ["write"],
+        "confirm": "formal",
+        "source_kind": "builtin",
+        "default_enabled": False,
+    },
     # 联网检索：分档登记在这里，开关本体在 web_research（见模块 docstring）。
     "liuhao.web.search": {
         "grade": "B",

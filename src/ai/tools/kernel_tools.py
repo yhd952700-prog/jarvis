@@ -678,6 +678,122 @@ def make_tools(
         except Exception as exc:  # noqa: BLE001 - 查询失败如实回
             return _serialize({"status": "failed", "error": str(exc)})
 
+    # ============ 版本更新（大升级 U2：自动检查 + 手动确认应用） ============
+    # 更新引擎（src.upgrade）此前只有 CLI 与 /v1/upgrade 接口，聊天里问
+    # 「有新版本吗」无工具可答。补两条通路：check_update 只读（A 档默认
+    # 开）；apply_update 是写操作（B 档默认关），且必须带 confirm=true——
+    # 模型只有在用户明确说了「确认升级」之后才许传 true，工具内二次校验。
+    # 应用走引擎自带流程：下载→哈希校验→升级前备份→替换程序（不动数据
+    # 目录）→自检，失败引擎自动回滚，本工具只如实转述结果。
+    def check_update(**kwargs: Any) -> str:
+        """检查是否有新版本（只检查，绝不自动安装）。"""
+        manager = None
+        try:
+            from src.upgrade.update_check import build_manager_from_env
+
+            manager = build_manager_from_env()
+            result = manager.check(trigger="chat")
+            return _serialize({
+                "status": "ok",
+                "current_version": result.current_version,
+                "latest_version": result.latest_version,
+                "update_available": bool(result.update_available),
+                "message": result.message,
+                "note": "只检查不安装；用户确认后用 apply_update 应用。",
+            })
+        except Exception as exc:  # noqa: BLE001 - 检查失败如实回，不许假报已是最新
+            return _serialize({
+                "status": "failed",
+                "error": f"无法检查更新：{type(exc).__name__}: {exc}",
+            })
+        finally:
+            if manager is not None:
+                manager.close()
+
+    def apply_update(confirm: bool = False, **kwargs: Any) -> str:
+        """应用已检查到的新版本（须用户明确确认）。"""
+        if confirm is not True:
+            return _serialize({
+                "status": "refused",
+                "error": (
+                    "应用更新必须由用户明确确认：请先向用户说明新版本号与"
+                    "影响，用户亲口说「确认升级」后再带 confirm=true 调用。"
+                ),
+            })
+        manager = None
+        try:
+            from src.upgrade.update_check import build_manager_from_env
+
+            manager = build_manager_from_env()
+            check = manager.check(trigger="chat-apply")
+            if not check.update_available or check.release is None:
+                return _serialize({
+                    "status": "ok",
+                    "update_available": False,
+                    "current_version": check.current_version,
+                    "message": check.message,
+                })
+            download = manager.download(check.release)
+            applied = manager.apply(download.path, check.release)
+            return _serialize({
+                "status": "ok",
+                "from_version": applied.from_version,
+                "to_version": applied.to_version,
+                "backup_id": applied.backup_id,
+                "self_check_passed": applied.self_check_passed,
+                "message": applied.message,
+            })
+        except Exception as exc:  # noqa: BLE001 - 失败如实回（引擎侧已自动回滚）
+            return _serialize({
+                "status": "failed",
+                "error": f"升级失败：{type(exc).__name__}: {exc}",
+                "note": "升级引擎在自检失败时会自动回滚到升级前备份。",
+            })
+        finally:
+            if manager is not None:
+                manager.close()
+
+    tools.append(
+        Tool(
+            tool_id="liuhao.upgrade.check",
+            name="check_update",
+            version="1.0.0",
+            description=(
+                "检查贾维斯是否有新版本（只检查、绝不自动安装）。"
+                "用户问「有新版本吗 / 检查一下更新」时用这个工具。"
+            ),
+            capability="upgrade.check",
+            schema={"type": "object", "properties": {}},
+            fn=check_update,
+            risk="LOW",
+        )
+    )
+    tools.append(
+        Tool(
+            tool_id="liuhao.upgrade.apply",
+            name="apply_update",
+            version="1.0.0",
+            description=(
+                "把贾维斯升级到已检查到的新版本：自动下载、校验哈希、"
+                "升级前备份、替换程序（不动数据），失败自动回滚，完成后需重启生效。"
+                "只有用户明确说「确认升级」后才可调用，且必须传 confirm=true。"
+            ),
+            capability="upgrade.apply",
+            schema={
+                "type": "object",
+                "properties": {
+                    "confirm": {
+                        "type": "boolean",
+                        "description": "用户已明确确认升级时传 true，否则 false",
+                    },
+                },
+                "required": ["confirm"],
+            },
+            fn=apply_update,
+            risk="HIGH",
+        )
+    )
+
     tools.append(
         Tool(
             tool_id="liuhao.usage.report",
