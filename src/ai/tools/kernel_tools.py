@@ -619,6 +619,200 @@ def make_tools(
         )
     )
 
+    # ============ 云备份快照（大升级第二季 V10） ============
+    # 与 backup_now 的分工：backup_now 是本机机器绑定归档（带不走）；
+    # cloud_backup 是口令加密快照——数据面与加密信封复用账号凭据包，
+    # 换机/灾难恢复靠它。口令只在本次调用的内存里用，工具不保存、不回显；
+    # 恢复与删除是不可逆动作，沿用 apply_update 的口径：用户亲口确认后
+    # 带 confirm=true 才执行。云端上传默认关，status 里如实说明。
+    def cloud_backup(
+        action: str = "",
+        passphrase: str = "",
+        snapshot_id: str = "",
+        label: str = "",
+        scope: str = "",
+        retention: int = 0,
+        confirm: bool = False,
+        **kwargs: Any,
+    ) -> str:
+        """云备份快照：status / list / create / restore / set_retention / delete。"""
+        from src.gateway import cloud_backup as _cb
+        from src.kernels.identity import _accounts as _acct
+        from src.kernels.identity import get_identity_manager
+
+        account = _account()
+        try:
+            verb = str(action or "").strip().lower()
+            if verb in ("", "status"):
+                status = _cb.cloud_backup_status()
+                status["snapshots"] = [
+                    _cb._public_meta(meta) for meta in _cb.list_snapshots()
+                ]
+                return _serialize({"status": "ok", **status})
+            if verb == "list":
+                return _serialize({
+                    "status": "ok",
+                    "snapshots": [
+                        _cb._public_meta(meta) for meta in _cb.list_snapshots()
+                    ],
+                    "retention": _cb.effective_retention(),
+                })
+            if verb == "create":
+                if not str(passphrase or ""):
+                    return _serialize({
+                        "status": "needs_passphrase",
+                        "error": (
+                            "做云备份快照需要一个备份口令（至少 8 个字符）："
+                            "请用户亲口给出，口令只用来加密这份快照，"
+                            "不会保存、不会写进任何记录；丢了口令快照打不开。"
+                        ),
+                    })
+                manager = get_identity_manager()
+                node = manager.get_account(account)
+                is_root = bool(node and node.is_root)
+                wanted_scope = str(scope or "").strip().lower() or (
+                    "all" if is_root else "self"
+                )
+                result = _cb.create_snapshot(
+                    actor=account,
+                    scope=wanted_scope,
+                    passphrase=str(passphrase),
+                    is_root=is_root,
+                    label=str(label or ""),
+                )
+                snap = result["snapshot"]
+                return _serialize({
+                    "status": "ok",
+                    "snapshot_id": snap["snapshot_id"],
+                    "created_at": snap["created_at"],
+                    "members": snap["members"],
+                    "files": snap["files"],
+                    "pruned": result.get("pruned") or [],
+                    "note": (
+                        "加密快照已存到本机（口令加密，没口令打不开）；"
+                        "云端上传默认关，想防丢可把快照文件拷进云盘。"
+                        "备份里不带模型 Key，换机恢复后要重填一次。"
+                    ),
+                })
+            if verb == "restore":
+                if confirm is not True:
+                    return _serialize({
+                        "status": "refused",
+                        "error": (
+                            "恢复快照会把数据合回本机（已有数据不覆盖、不删除），"
+                            "请先向用户说明要恢复哪一份快照，用户亲口确认后"
+                            "再带 confirm=true 调用。"
+                        ),
+                    })
+                if not str(passphrase or ""):
+                    return _serialize({
+                        "status": "needs_passphrase",
+                        "error": "恢复需要这份快照的备份口令，请用户亲口给出；口令不会保存。",
+                    })
+                target = str(snapshot_id or "").strip()
+                if target in ("", "latest", "最新"):
+                    metas = _cb.list_snapshots()
+                    if not metas:
+                        return _serialize({
+                            "status": "failed", "error": "本机还没有任何云备份快照。"
+                        })
+                    target = str(metas[0]["snapshot_id"])
+                result = _cb.restore_snapshot(
+                    snapshot_id=target,
+                    passphrase=str(passphrase),
+                    actor=account,
+                )
+                return _serialize({
+                    "status": "ok",
+                    "snapshot_id": target,
+                    "restore_mode": result.get("restore_mode"),
+                    "notice": result.get("notice") or "恢复完成。",
+                })
+            if verb == "set_retention":
+                value = _cb.set_retention(int(retention or 0))
+                return _serialize({
+                    "status": "ok",
+                    "retention": value,
+                    "note": f"云备份快照保留份数已改为 {value} 份（下次做快照时按新数修剪）。",
+                })
+            if verb == "delete":
+                if confirm is not True:
+                    return _serialize({
+                        "status": "refused",
+                        "error": (
+                            "删快照不可恢复：请先向用户说明要删哪一份，"
+                            "用户亲口确认后再带 confirm=true 调用。"
+                        ),
+                    })
+                result = _cb.delete_snapshot(
+                    actor=account, snapshot_id=str(snapshot_id or "")
+                )
+                return _serialize({"status": "ok", **result})
+            return _serialize({
+                "status": "failed",
+                "error": f"未知动作 {verb}；可用：status / list / create / restore / set_retention / delete。",
+            })
+        except _acct.AccountError as exc:
+            return _serialize({"status": "failed", "error": str(exc)})
+        except Exception as exc:  # noqa: BLE001 - 失败如实回，不许假报完成
+            return _serialize({
+                "status": "failed",
+                "error": f"云备份操作失败：{type(exc).__name__}: {exc}",
+            })
+
+    tools.append(
+        Tool(
+            tool_id="liuhao.backup.cloud",
+            name="cloud_backup",
+            version="1.0.0",
+            description=(
+                "云备份快照（口令加密、可带走）：status 看现状与清单，create 做一份新快照"
+                "（需要用户亲口给备份口令），restore 从快照恢复（须 confirm=true 且要口令），"
+                "set_retention 改保留份数，delete 删一份（须 confirm=true）。"
+                "用户说「做个云备份」「把数据加密备份一份以后换电脑用」「恢复上次的备份」"
+                "时用这个工具；本机同机回滚用 backup_now，不要混。"
+            ),
+            capability="backup.cloud",
+            schema={
+                "type": "object",
+                "properties": {
+                    "action": {
+                        "type": "string",
+                        "enum": [
+                            "status", "list", "create",
+                            "restore", "set_retention", "delete",
+                        ],
+                    },
+                    "passphrase": {
+                        "type": "string",
+                        "description": "备份口令（create/restore 用，用户亲口给；不保存不回显）",
+                    },
+                    "snapshot_id": {
+                        "type": "string",
+                        "description": "快照编号（restore/delete 用；restore 可填 latest）",
+                    },
+                    "label": {"type": "string", "description": "快照备注（create 用，可选）"},
+                    "scope": {
+                        "type": "string",
+                        "enum": ["all", "self", ""],
+                        "description": "导出范围（create 用；缺省主账号 all、成员 self）",
+                    },
+                    "retention": {
+                        "type": "integer",
+                        "description": "保留份数（set_retention 用，1–100）",
+                    },
+                    "confirm": {
+                        "type": "boolean",
+                        "description": "restore/delete 必须为 true（用户亲口确认后）",
+                    },
+                },
+                "required": ["action"],
+            },
+            fn=cloud_backup,
+            risk="HIGH",
+        )
+    )
+
     # ============ 用量/花费查询（大升级 U1：多模型容灾的记账面） ============
     # 用量账本（gateway/account_usage）此前只有设置页与接口能看，聊天里
     # 问「这个月用了多少」无工具可答。按精而简补这条只读通路：口径与
