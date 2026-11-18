@@ -389,6 +389,15 @@
   /* Page-title fallback repair (allowlist) + 企业总览→运行总览 rename
      (walkthrough §4 verdict; the enterprise page keeps its own sub). */
   function fixPageTitle() {
+    /* the workbench page sub is design-speak （窄左栏、Bot 单聊…), not
+       owner copy — hide it */
+    document.querySelectorAll(".os-page-title, h1").forEach(function (el) {
+      if ((el.textContent || "").trim() === "工作台") {
+        var head = el.closest(".os-page-head") || el.parentElement;
+        var sub = head && head.querySelector(".os-page-sub");
+        if (sub) sub.style.display = "none";
+      }
+    });
     var t = null;
     document.querySelectorAll(".os-page-title, h1").forEach(function (el) {
       if (!t && (el.textContent || "").trim() === "企业总览") t = el;
@@ -634,6 +643,145 @@
     box.appendChild(tip);
   }
 
+  /* ============ V1.5 batch 3: mobile (M-01, spec card 手机端) =======
+     ≤480px: slim topbar (小铁 + 贾维斯 + bell), Bot rail becomes a
+     drawer (brand tap opens, shade / pick closes), bottom nav
+     converges to 贾维斯 / 任务 / 空间 / 设置, long-press on the rail
+     replaces right-click. Desktop layout is untouched. */
+  function syncMobileMode() {
+    var m = window.matchMedia("(max-width: 480px)").matches;
+    document.body.classList.toggle("jt-mobile", m);
+    if (m) {
+      var topbar = document.querySelector(".os-topbar");
+      if (topbar) {
+        Array.from(topbar.children).forEach(function (ch) {
+          var keep = ch.id === "jt-mobile-brand" ||
+            (ch.querySelector && (ch.querySelector(".jt-keep") || ch.classList.contains("jt-keep")));
+          ch.classList.toggle("jt-m-keep", !!keep);
+        });
+      }
+    }
+    syncMobileHint();
+  }
+  function syncMobileHint() {
+    var hint = document.getElementById("jt-hint");
+    if (!hint) return;
+    hint.textContent = window.matchMedia("(max-width: 480px)").matches
+      ? "长按新建分组" : "右键此处 · 新建分组";
+  }
+  function ensureMobile() {
+    var topbar = document.querySelector(".os-topbar");
+    if (topbar && !document.getElementById("jt-mobile-brand")) {
+      var brand = document.createElement("button");
+      brand.type = "button"; brand.id = "jt-mobile-brand"; brand.className = "jt-mobile-brand";
+      brand.innerHTML = '<img src="/theme/assets/holo-mascot.webp" alt="小铁"><span>贾维斯</span>';
+      brand.addEventListener("click", function () {
+        document.body.classList.toggle("jt-drawer-open");
+      });
+      topbar.insertBefore(brand, topbar.firstChild);
+    }
+    document.querySelectorAll(".os-topbar .os-icon-btn").forEach(function (b) {
+      if ((b.getAttribute("aria-label") || "").indexOf("通知") === 0) {
+        b.classList.add("jt-keep");
+        /* the bell sits inside an unnamed wrapper in the actions
+           cluster — keep its ancestors too, or the cluster slimming
+           hides the wrapper and the bell with it */
+        var p = b.parentElement;
+        while (p && !p.classList.contains("os-topbar")) {
+          p.classList.add("jt-keep");
+          if (p.classList.contains("os-topbar-actions")) break;
+          p = p.parentElement;
+        }
+      }
+    });
+    if (!document.getElementById("jt-shade")) {
+      var shade = document.createElement("div"); shade.id = "jt-shade";
+      shade.addEventListener("click", function () {
+        document.body.classList.remove("jt-drawer-open");
+      });
+      document.body.appendChild(shade);
+    }
+    var nav = document.querySelector(".os-bottom-nav");
+    if (nav && !nav.dataset.jtMobile) {
+      nav.dataset.jtMobile = "1";
+      var hideLabels = ["企业总览", "办公室", "知识", "能力中心"];
+      var taskItem = null, settingsItem = null;
+      Array.from(nav.children).forEach(function (item) {
+        var tx = (item.textContent || "").trim();
+        if (hideLabels.indexOf(tx) >= 0) item.classList.add("jt-nav-hide");
+        if (tx === "任务") taskItem = item;
+        if (tx === "设置") settingsItem = item;
+      });
+      if (taskItem && !taskItem.querySelector(".jt-boss-badge")) {
+        var bd = document.createElement("span");
+        bd.className = "jt-boss-badge jt-nav-badge";
+        taskItem.appendChild(bd);
+        syncBadges();
+      }
+      var space = document.createElement(settingsItem ? settingsItem.tagName : "button");
+      space.className = (settingsItem ? settingsItem.className : "") + " jt-nav-space";
+      space.textContent = "空间";
+      space.addEventListener("click", function (ev) {
+        /* stop the document-level "click outside closes the panel"
+           handler from instantly re-closing what this tap opens */
+        ev.stopPropagation();
+        var tab = document.getElementById("jf-tab-space");
+        if (document.body.classList.contains("jf-on") && tab) {
+          document.body.classList.add("jf-space-open");
+          tab.click();
+        } else {
+          openPanel();
+          fixMobilePanel();
+        }
+      });
+      if (settingsItem) nav.insertBefore(space, settingsItem); else nav.appendChild(space);
+      document.addEventListener("click", function (ev) {
+        if (ev.target.closest && ev.target.closest(".jf-space-item")) {
+          document.body.classList.remove("jf-space-open");
+        }
+      });
+    }
+    var rail = document.querySelector(".wb-rail");
+    if (rail && !rail.dataset.jtMobileBound) {
+      rail.dataset.jtMobileBound = "1";
+      rail.addEventListener("click", function (ev) {
+        if (ev.target.closest && ev.target.closest(".wb-bot, .wb-bots button")) {
+          document.body.classList.remove("jt-drawer-open");
+        }
+      });
+      var lpTimer = null, lpX = 0, lpY = 0;
+      rail.addEventListener("touchstart", function (ev) {
+        if (!window.matchMedia("(max-width: 480px)").matches) return;
+        if (ev.target.closest && ev.target.closest("button, .wb-bot, input, textarea, a")) return;
+        var t = ev.touches[0]; lpX = t.clientX; lpY = t.clientY;
+        lpTimer = setTimeout(function () {
+          rail.dispatchEvent(new MouseEvent("contextmenu", {
+            bubbles: true, cancelable: true, clientX: lpX, clientY: lpY
+          }));
+        }, 550);
+      }, { passive: true });
+      ["touchend", "touchmove", "touchcancel"].forEach(function (evt) {
+        rail.addEventListener(evt, function () {
+          if (lpTimer) { clearTimeout(lpTimer); lpTimer = null; }
+        }, { passive: true });
+      });
+    }
+    syncMobileMode();
+  }
+
+  /* On phones the shell drops the future theme's right glass screen
+     (no .wb-right, no jf space), so the hub panel is the space UI in
+     the future theme too — but jarvis-future-theme.css force-hides it
+     with !important (desktop design). Mirror panelOpen into the
+     inline display so the panel can open on mobile jf. */
+  function fixMobilePanel() {
+    if (!panel) return;
+    if (!document.body.classList.contains("jf-on")) return;
+    if (!window.matchMedia("(max-width: 480px)").matches) return;
+    if (panelOpen) panel.style.setProperty("display", "block", "important");
+    else panel.style.display = "none";
+  }
+
   function syncBadges() {
     var c = JARVIS_TODO.count;
     document.querySelectorAll(".jt-boss-badge").forEach(function (el) {
@@ -865,10 +1013,11 @@
        observer: the console mutates constantly, and each sync re-render
        mutated the DOM again — a self-sustaining ~13 req/s loop that
        tripped the gateway's global rate limit (429s in normal use). */
-    setTimeout(function () { pending = false; ensureGroups(); ensureBoss(); syncBadges(); fixBell(); fixPageTitle(); fixLogin(); fixTopbar(); fixTextSwaps(); fixChatKey(); fixSettings(); fixCapability(); fixAccount(); fixRecoveryDialog(); fixAlerts(); }, 120);
+    setTimeout(function () { pending = false; ensureGroups(); ensureBoss(); syncBadges(); fixBell(); fixPageTitle(); fixLogin(); fixTopbar(); fixTextSwaps(); fixChatKey(); fixSettings(); fixCapability(); fixAccount(); fixRecoveryDialog(); fixAlerts(); ensureMobile(); fixMobilePanel(); }, 120);
   });
   function boot() {
-    ensureGroups(); ensureBoss(); syncBadges(); fixLogin(); fixTopbar();
+    ensureGroups(); ensureBoss(); syncBadges(); fixLogin(); fixTopbar(); ensureMobile();
+    window.addEventListener("resize", syncMobileMode);
     pollTodoCount(); pollAuditDev();
     [4000, 12000].forEach(function (delay) {
       setTimeout(function () { pollTodoCount(); pollAuditDev(); }, delay);

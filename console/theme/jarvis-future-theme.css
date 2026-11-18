@@ -333,3 +333,20 @@ body.jf-quiet #jf-stage.is-listening #jf-voice::after { animation: none !importa
 body.jf-on .jf-online, body.jf-on .jf-clock { display: none !important; }
 body.jf-on .jf-space-label-toggle { cursor: pointer; }
 body.jf-on .jf-space-label-toggle:hover { color: #6fd3ff; }
+
+/* ---- V1.5 batch 3: future-theme mobile (M-01) ---- */
+@media (max-width: 480px) {
+  /* right glass screen leaves the flow; 空间 opens it as an overlay */
+  body.jf-on .wb-right { display: none !important; }
+  body.jf-on.jf-space-open .wb-right {
+    display: flex !important; position: fixed; inset: 52px 0 54px 0;
+    z-index: 1150; width: auto !important;
+  }
+  /* mobile voice exception (spec card 手机端 §3): the composer voice
+     button is the single voice entry on phones; the central stage is
+     desktop-only. The timbre row stays in settings. */
+  body.jf-on .wb-voice-btn { display: inline-flex !important; }
+  body.jf-on .wb-composer-row { flex-wrap: nowrap !important; }
+  body.jf-on .wb-composer textarea { min-width: 0; flex: 1 1 auto; }
+  body.jf-on .wb-main { height: auto !important; }
+}

@@ -340,3 +340,81 @@ body.jf-on .jt-big-cta { border-color: #38b6e8; background: rgba(56, 182, 232, .
   border-color: rgba(120, 144, 180, .35) !important;
   color: #b9c8de !important;
 }
+
+/* ================= V1.5 batch 3: mobile (M-01) ================= */
+.jt-mobile-brand { display: none; }
+@media (max-width: 480px) {
+  /* slim topbar: brand (drawer) + bell only (JS tags the keepers) */
+  body.jt-mobile .os-topbar > *:not(.jt-m-keep) { display: none !important; }
+  .jt-mobile-brand {
+    display: flex !important; align-items: center; gap: 8px;
+    background: none; border: none; padding: 6px 8px; min-height: 44px;
+    cursor: pointer; color: #f0dcbf;
+  }
+  body.jf-on .jt-mobile-brand { color: #dff4ff; }
+  .jt-mobile-brand img { width: 30px; height: 30px; object-fit: contain; }
+  .jt-mobile-brand span { font-size: 15px; font-weight: 600; }
+  .os-topbar .os-icon-btn.jt-keep { min-width: 44px; min-height: 44px; }
+
+  /* Bot rail = drawer */
+  .wb-rail {
+    position: fixed !important; top: 0; bottom: 0; left: 0;
+    width: 276px !important; max-width: 84vw;
+    transform: translateX(-107%); transition: transform .25s ease;
+    z-index: 1200 !important;
+  }
+  body.jt-drawer-open .wb-rail { transform: none; box-shadow: 0 0 64px rgba(0, 0, 0, .55); }
+  #jt-shade {
+    display: none; position: fixed; inset: 0;
+    background: rgba(0, 0, 0, .45); z-index: 1190;
+  }
+  body.jt-drawer-open #jt-shade { display: block; }
+
+  /* single column chat-first */
+  .os-app { grid-template-columns: 1fr !important; }
+  .wb-main { margin-left: 0 !important; width: auto !important; }
+
+  /* bottom nav: 4 items */
+  .os-bottom-nav > .jt-nav-hide { display: none !important; }
+  .os-bottom-nav > * { flex: 1 1 0; min-height: 52px; position: relative; }
+  .jt-nav-badge { position: absolute; top: 3px; right: calc(50% - 22px); }
+
+  /* composer one clean row, touch targets >= 44px */
+  .wb-composer textarea { min-height: 44px; }
+  .wb-composer button { min-width: 44px; min-height: 44px; }
+  .jt-hub-item, .jf-space-item { min-height: 44px; }
+
+  /* classic floating Boss card retires on mobile (nav 空间 opens it) */
+  body:not(.jf-on) #jt-boss-card { display: none !important; }
+}
+@media (min-width: 481px) {
+  #jt-shade { display: none !important; }
+}
+
+/* ---- V1.5 batch 3b: mobile fit fixes ---- */
+@media (max-width: 480px) {
+  /* the topbar actions cluster survives as one keeper child; inside
+     it, only the bell (tagged .jt-keep) stays */
+  body.jt-mobile .os-topbar-actions > *:not(.jt-keep) { display: none !important; }
+  body.jt-mobile .os-topbar-actions { margin-left: auto; }
+
+  /* chat fits the viewport: shell column is height-bound, the list
+     scrolls inside, the composer lands above the bottom nav.
+     Offset = topbar 65 + workbench page head ~72 + bottom nav ~54. */
+  body.jt-mobile .wb-shell { height: calc(100dvh - 200px) !important; min-height: 0 !important; display: flex !important; flex-direction: column; }
+  .wb-main { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+  .wb-chat { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+  .wb-chat-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+
+  /* classic composer: one row (row + foot children join one flex line,
+     the prose note in the foot leaves) */
+  body:not(.jf-on) .wb-composer { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+  body:not(.jf-on) .wb-composer-row, body:not(.jf-on) .wb-composer-foot { display: contents; }
+  body:not(.jf-on) .wb-composer-foot > span { display: none !important; }
+  body:not(.jf-on) .wb-composer textarea { flex: 1 1 56px; min-width: 0; }
+}
+
+/* ---- V1.5 batch 3c: classic mobile composer = 4 items, one row ---- */
+@media (max-width: 480px) {
+  body:not(.jf-on) .wb-composer-foot label { display: none !important; }
+}
