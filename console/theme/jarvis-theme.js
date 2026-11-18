@@ -463,6 +463,30 @@
       img.alt = "小铁 · 贾维斯";
       mark.appendChild(img);
     });
+    /* L-01 勘误补修（0.5.1 干净室验包发现）：内部统计（已登记账号 N ·
+       可登录 N · 会话有效期 N 小时）除了侧栏 .os-login-status 块之外，
+       还以裸文本形式重复渲染在 .os-login-foot 里（同意句后 <br> 跟随的
+       文本节点，无类名可挂 CSS）。原验收只验了状态块、漏了页脚这份。
+       修法：不动节点结构（React 持有这些节点），把统计段的文本节点
+       逐个清空、<br> 隐藏——最终渲染里这行字不出现。向导页与登录页
+       共用同一 .os-login 外壳，一处修两处。 */
+    var foot = login.querySelector(".os-login-foot");
+    if (foot && foot.textContent.indexOf("已登记账号") >= 0) {
+      var lastBr = null;
+      var inStats = false;
+      for (var fi = 0; fi < foot.childNodes.length; fi++) {
+        var node = foot.childNodes[fi];
+        if (!inStats && node.nodeType === 1 && node.tagName === "BR") lastBr = node;
+        if (node.nodeType === 3 && node.textContent.indexOf("已登记账号") >= 0) {
+          inStats = true;
+        }
+        if (inStats) {
+          if (node.nodeType === 3) node.textContent = "";
+          else if (node.nodeType === 1) node.style.display = "none";
+        }
+      }
+      if (inStats && lastBr) lastBr.style.display = "none";
+    }
   }
   function fixTopbar() {
     document.querySelectorAll(".os-topbar span, header span").forEach(function (sp) {
