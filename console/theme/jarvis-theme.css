@@ -253,3 +253,34 @@ body { background: #171009; }
 /* sidebar hidden => the app grid must collapse to a single column,
    otherwise .os-main is auto-placed into the 248px sidebar track */
 .os-app { grid-template-columns: 1fr !important; }
+
+/* ================= V1.5 (walkthrough + spec cards) ================= */
+/* L-01 login declutter: no 网页版 button, no debug status rows,
+   download demoted to a quiet text link, mascot sized as a logo */
+.os-login-clients, .os-login-status { display: none !important; }
+a.os-download-link {
+  background: none !important; border: none !important; box-shadow: none !important;
+  text-decoration: underline; text-underline-offset: 3px;
+  font-size: 13px; opacity: .85; padding: 2px 0 !important;
+}
+.os-login-aside-mark .os-reactor, .os-login-mark .os-reactor { display: none !important; }
+.jt-login-mascot { width: 76px; height: 76px; object-fit: contain; display: block; margin: 0 auto; }
+.os-login-mark .jt-login-mascot { width: 44px; height: 44px; }
+
+/* T-01 topbar slimming: the shell clock leaves the topbar (the conn
+   status stays as the single low-key status) */
+.os-clock { display: none !important; }
+
+/* W3: the welcome card's 知道了 dismiss ghost is not rendered before
+   any conversation exists */
+.wb-first-open .wb-quiet-btn { display: none !important; }
+
+/* W2: per-message actions stay out of sight until hover / focus */
+.wb-msg-actions { opacity: 0; transition: opacity .15s ease; }
+.wb-msg:hover .wb-msg-actions, .wb-msg:focus-within .wb-msg-actions,
+.wb-message:hover .wb-msg-actions, .wb-message:focus-within .wb-msg-actions,
+.wb-chat-row:hover .wb-msg-actions, .wb-chat-row:focus-within .wb-msg-actions { opacity: 1; }
+
+/* 藏深 group label (27-verdict 高级 group) reads as a toggle */
+.jt-group-label-toggle { cursor: pointer; }
+.jt-group-label-toggle:hover { color: #e8b07f; }

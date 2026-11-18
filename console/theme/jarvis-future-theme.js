@@ -110,43 +110,44 @@
     { label: "任务中心", type: "nav", target: "任务中心" },
     { label: "查资料", type: "skill", target: CAP.search },
     { label: "写邮件", type: "skill", target: CAP.mail },
-    { label: "记提醒", type: "skill", target: CAP.remind },
+    { label: "提醒", type: "nav", target: "提醒" },
     { label: "建 Bot", type: "skill", target: CAP.bot },
     { label: "知识中心", type: "nav", target: "知识中心" }
   ];
+  /* 27 项裁决（机主走查 §4，2026-11-18 并入 V1.5）：留 13 / 改名 3 /
+     合并 4 / 藏深 6 / 降级 1 → 全部 22 项。label = 显示名（改名后），
+     target = 壳侧栏原名（导航锚点，不许改）。藏深 6 进「高级」折叠组；
+     自改确认撤下清单（有提案时由聊天卡顶出，壳侧行为）。 */
   var ALL = [
     { group: "干活", items: [
       { label: "操作台", type: "nav", target: "操作台" },
-      { label: "企业总览", type: "nav", target: "企业总览" },
       { label: "任务中心", type: "nav", target: "任务中心" },
       { label: "待办审批", type: "nav", target: "待办审批", badge: true },
       { label: "提醒", type: "nav", target: "提醒" },
-      { label: "工作区文件", type: "nav", target: "工作区文件" },
-      { label: "办公室", type: "nav", target: "办公室" },
-      { label: "我的员工", type: "nav", target: "我的员工" },
-      { label: "全部任务与审计", type: "nav", target: "全部任务与审计" }
+      { label: "我的文件", type: "nav", target: "工作区文件" },
+      { label: "办公室", type: "nav", target: "办公室" }
     ]},
     { group: "本事", items: [
       { label: "能力中心", type: "nav", target: "能力中心" },
       { label: "查资料", type: "skill", target: CAP.search },
       { label: "写邮件", type: "skill", target: CAP.mail },
-      { label: "记提醒", type: "skill", target: CAP.remind },
       { label: "建 Bot", type: "skill", target: CAP.bot }
     ]},
     { group: "管理", items: [
       { label: "知识中心", type: "nav", target: "知识中心" },
-      { label: "我的数据", type: "nav", target: "我的数据" },
-      { label: "成员与权限", type: "nav", target: "成员与权限" },
+      { label: "运行总览", type: "nav", target: "企业总览" },
       { label: "系统设置", type: "nav", target: "系统设置" },
       { label: "我的账号与安全", type: "nav", target: "我的账号与安全" },
-      { label: "审批签发", type: "nav", target: "审批签发" },
-      { label: "备份与迁移", type: "nav", target: "备份与迁移" },
-      { label: "主机命令白名单", type: "nav", target: "主机命令白名单" },
-      { label: "通知中心", type: "nav", target: "通知中心" },
-      { label: "生产预检", type: "nav", target: "生产预检" },
+      { label: "数据与备份", type: "nav", target: "备份与迁移" },
       { label: "关于与隐私", type: "nav", target: "关于与隐私" },
-      { label: "系统状态与诊断", type: "nav", target: "系统状态与诊断" },
-      { label: "自改确认", type: "nav", target: "自改确认" }
+      { label: "系统状态与诊断", type: "nav", target: "系统状态与诊断" }
+    ]},
+    { group: "高级", collapsed: true, items: [
+      { label: "全部任务与审计", type: "nav", target: "全部任务与审计" },
+      { label: "成员与权限", type: "nav", target: "成员与权限" },
+      { label: "审批授权", type: "nav", target: "审批签发" },
+      { label: "主机命令白名单", type: "nav", target: "主机命令白名单" },
+      { label: "安装自检", type: "nav", target: "生产预检" }
     ]}
   ];
   function findNavItem(label) {
@@ -394,7 +395,7 @@
     var box = document.createElement("div"); box.className = "jf-space"; box.id = "jf-space"; box.style.display = "none";
     var seg = document.createElement("div"); seg.className = "jf-space-seg";
     var dBtn = document.createElement("button"); dBtn.type = "button"; dBtn.textContent = "日常 · 8";
-    var aBtn = document.createElement("button"); aBtn.type = "button"; aBtn.textContent = "全部 · 27";
+    var aBtn = document.createElement("button"); aBtn.type = "button"; aBtn.textContent = "全部 · 22";
     dBtn.addEventListener("click", function () { setSpaceFace("daily"); });
     aBtn.addEventListener("click", function () { setSpaceFace("all"); });
     seg.appendChild(dBtn); seg.appendChild(aBtn); box.appendChild(seg);
@@ -407,6 +408,16 @@
       all.appendChild(lab);
       var list = document.createElement("div"); list.className = "jf-space-list";
       g.items.forEach(function (it) { list.appendChild(makeSpaceItem(it)); });
+      if (g.collapsed) {
+        list.style.display = "none";
+        lab.classList.add("jf-space-label-toggle");
+        lab.textContent = g.group + " · 点开";
+        lab.addEventListener("click", function () {
+          var open = list.style.display !== "none";
+          list.style.display = open ? "none" : "";
+          lab.textContent = g.group + (open ? " · 点开" : " · 收起");
+        });
+      }
       all.appendChild(list);
     });
     box.appendChild(all);

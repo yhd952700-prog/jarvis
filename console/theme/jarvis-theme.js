@@ -250,46 +250,48 @@
     { label: "任务中心", type: "nav", target: "任务中心" },
     { label: "查资料", type: "skill", target: CAP.search },
     { label: "写邮件", type: "skill", target: CAP.mail },
-    { label: "记提醒", type: "skill", target: CAP.remind },
+    { label: "提醒", type: "nav", target: "提醒" },
     { label: "建 Bot", type: "skill", target: CAP.bot },
     { label: "知识中心", type: "nav", target: "知识中心" }
   ];
-  /* 全部 · 27 = 真机导航 23 个页面 + 4 个聊天本事胶囊。
-     合并掉的真机导航项：贾维斯（就是聊天本身）、旧版操作台（与操作台重复）、
-     全局总览（并入企业总览）、组织架构（并入我的员工）。 */
+  /* 全部 · 22（27 项裁决后，机主走查 §4，2026-11-18 并入 V1.5）：
+     留 13 / 改名 3 / 合并 4 / 藏深 6 / 降级 1。label = 显示名（改名后），
+     target = 壳侧栏原名（导航锚点，不许改）。合并去向：记提醒→提醒、
+     我的员工→办公室、我的数据→数据与备份、通知中心→铃铛；藏深 5 项
+     进「高级」折叠组，自改确认撤下清单（有提案时由聊天卡顶出，壳侧
+     行为）；企业总览改名运行总览并降级到管理组。另有 4 个真机导航项
+     早已合并（贾维斯=聊天本身、旧版操作台与操作台重复、全局总览并入
+     企业总览、组织架构并入办公室）。 */
   var ALL = [
     { group: "干活", items: [
       { label: "操作台", type: "nav", target: "操作台" },
-      { label: "企业总览", type: "nav", target: "企业总览" },
       { label: "任务中心", type: "nav", target: "任务中心" },
       { label: "待办审批", type: "nav", target: "待办审批", badge: true },
       { label: "提醒", type: "nav", target: "提醒" },
-      { label: "工作区文件", type: "nav", target: "工作区文件" },
-      { label: "办公室", type: "nav", target: "办公室" },
-      { label: "我的员工", type: "nav", target: "我的员工" },
-      { label: "全部任务与审计", type: "nav", target: "全部任务与审计" }
+      { label: "我的文件", type: "nav", target: "工作区文件" },
+      { label: "办公室", type: "nav", target: "办公室" }
     ]},
     { group: "本事", items: [
       { label: "能力中心", type: "nav", target: "能力中心" },
       { label: "查资料", type: "skill", target: CAP.search },
       { label: "写邮件", type: "skill", target: CAP.mail },
-      { label: "记提醒", type: "skill", target: CAP.remind },
       { label: "建 Bot", type: "skill", target: CAP.bot }
     ]},
     { group: "管理", items: [
       { label: "知识中心", type: "nav", target: "知识中心" },
-      { label: "我的数据", type: "nav", target: "我的数据" },
-      { label: "成员与权限", type: "nav", target: "成员与权限" },
+      { label: "运行总览", type: "nav", target: "企业总览" },
       { label: "系统设置", type: "nav", target: "系统设置" },
       { label: "我的账号与安全", type: "nav", target: "我的账号与安全" },
-      { label: "审批签发", type: "nav", target: "审批签发" },
-      { label: "备份与迁移", type: "nav", target: "备份与迁移" },
-      { label: "主机命令白名单", type: "nav", target: "主机命令白名单" },
-      { label: "通知中心", type: "nav", target: "通知中心" },
-      { label: "生产预检", type: "nav", target: "生产预检" },
+      { label: "数据与备份", type: "nav", target: "备份与迁移" },
       { label: "关于与隐私", type: "nav", target: "关于与隐私" },
-      { label: "系统状态与诊断", type: "nav", target: "系统状态与诊断" },
-      { label: "自改确认", type: "nav", target: "自改确认" }
+      { label: "系统状态与诊断", type: "nav", target: "系统状态与诊断" }
+    ]},
+    { group: "高级", collapsed: true, items: [
+      { label: "全部任务与审计", type: "nav", target: "全部任务与审计" },
+      { label: "成员与权限", type: "nav", target: "成员与权限" },
+      { label: "审批授权", type: "nav", target: "审批签发" },
+      { label: "主机命令白名单", type: "nav", target: "主机命令白名单" },
+      { label: "安装自检", type: "nav", target: "生产预检" }
     ]}
   ];
 
@@ -384,18 +386,64 @@
       });
     }
   }
-  /* Page-title fallback repair (allowlist only — see header note). */
+  /* Page-title fallback repair (allowlist) + 企业总览→运行总览 rename
+     (walkthrough §4 verdict; the enterprise page keeps its own sub). */
   function fixPageTitle() {
-    var t = document.querySelector(".os-page-head .os-page-title");
-    if (!t || t.textContent.trim() !== "企业总览") return;
+    var t = null;
+    document.querySelectorAll(".os-page-title, h1").forEach(function (el) {
+      if (!t && (el.textContent || "").trim() === "企业总览") t = el;
+    });
+    if (!t) return;
     var onAllow = false;
     document.querySelectorAll("h1, h2, h3, .os-card-title").forEach(function (c) {
       if ((c.textContent || "").trim() === "主机命令白名单") onAllow = true;
     });
-    if (!onAllow) return;
-    t.textContent = "主机命令白名单";
-    var sub = document.querySelector(".os-page-head .os-page-sub");
-    if (sub) sub.textContent = "贾维斯能直接跑哪些主机命令（Owner 专属）";
+    if (onAllow) {
+      t.textContent = "主机命令白名单";
+      var sub = document.querySelector(".os-page-head .os-page-sub");
+      if (sub) sub.textContent = "贾维斯能直接跑哪些主机命令（Owner 专属）";
+    } else {
+      t.textContent = "运行总览";
+    }
+  }
+
+  /* ============ V1.5: login declutter (L-01) + topbar slimming (T-01)
+     + copy swaps (spec cards' visible-copy lists) ================== */
+  function fixLogin() {
+    var login = document.querySelector(".os-login");
+    if (!login) return;
+    var sub = login.querySelector("p.os-login-sub");
+    if (sub && sub.textContent.indexOf("全栈") >= 0) {
+      sub.textContent = "你的 AI 工作台，随身带着走。";
+    }
+    login.querySelectorAll(".os-login-aside-mark, .os-login-mark").forEach(function (mark) {
+      if (mark.querySelector("img.jt-login-mascot")) return;
+      var img = document.createElement("img");
+      img.className = "jt-login-mascot";
+      img.src = "/theme/assets/holo-mascot.webp";
+      img.alt = "小铁 · 贾维斯";
+      mark.appendChild(img);
+    });
+  }
+  function fixTopbar() {
+    document.querySelectorAll(".os-topbar span, header span").forEach(function (sp) {
+      if ((sp.textContent || "").trim() === "下载桌面版") {
+        var btn = sp.closest("button, a");
+        if (btn) btn.style.display = "none";
+      }
+    });
+  }
+  var TEXT_SWAPS = [
+    ["记一句", "存下来"]
+  ];
+  function fixTextSwaps() {
+    document.querySelectorAll("button, a").forEach(function (el) {
+      if (el.children.length) return;
+      var tx = (el.textContent || "").trim();
+      for (var i = 0; i < TEXT_SWAPS.length; i++) {
+        if (tx === TEXT_SWAPS[i][0]) el.textContent = TEXT_SWAPS[i][1];
+      }
+    });
   }
 
   function syncBadges() {
@@ -494,7 +542,7 @@
 
     var seg = document.createElement("div"); seg.className = "jt-seg";
     var dBtn = document.createElement("button"); dBtn.type = "button"; dBtn.textContent = "日常 · 8";
-    var aBtn = document.createElement("button"); aBtn.type = "button"; aBtn.textContent = "全部 · 27";
+    var aBtn = document.createElement("button"); aBtn.type = "button"; aBtn.textContent = "全部 · 22";
     dBtn.addEventListener("click", function () { setFace("daily"); });
     aBtn.addEventListener("click", function () { setFace("all"); });
     seg.appendChild(dBtn); seg.appendChild(aBtn);
@@ -514,6 +562,16 @@
       all.appendChild(lab);
       var list = document.createElement("div"); list.className = "jt-all-list";
       g.items.forEach(function (it) { list.appendChild(makeItem(it)); });
+      if (g.collapsed) {
+        list.style.display = "none";
+        lab.classList.add("jt-group-label-toggle");
+        lab.textContent = g.group + " · 点开";
+        lab.addEventListener("click", function () {
+          var open = list.style.display !== "none";
+          list.style.display = open ? "none" : "";
+          lab.textContent = g.group + (open ? " · 点开" : " · 收起");
+        });
+      }
       all.appendChild(list);
     });
     panel.appendChild(all);
@@ -619,10 +677,10 @@
        observer: the console mutates constantly, and each sync re-render
        mutated the DOM again — a self-sustaining ~13 req/s loop that
        tripped the gateway's global rate limit (429s in normal use). */
-    setTimeout(function () { pending = false; ensureGroups(); ensureBoss(); syncBadges(); fixBell(); fixPageTitle(); }, 120);
+    setTimeout(function () { pending = false; ensureGroups(); ensureBoss(); syncBadges(); fixBell(); fixPageTitle(); fixLogin(); fixTopbar(); fixTextSwaps(); }, 120);
   });
   function boot() {
-    ensureGroups(); ensureBoss(); syncBadges();
+    ensureGroups(); ensureBoss(); syncBadges(); fixLogin(); fixTopbar();
     pollTodoCount(); pollAuditDev();
     [4000, 12000].forEach(function (delay) {
       setTimeout(function () { pollTodoCount(); pollAuditDev(); }, delay);

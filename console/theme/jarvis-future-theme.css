@@ -326,3 +326,10 @@ body.jf-quiet #jf-stage.is-listening #jf-voice::after { animation: none !importa
   }
   body.jf-on .wb-jarvis-btn.wb-active { background: rgba(56, 182, 232, .13) !important; }
 }
+
+/* ================= V1.5 (walkthrough + spec cards) ================= */
+/* T-01: ONLINE + UTC clock leave the future topbar; the conn status
+   in the shell topbar is the single low-key status */
+body.jf-on .jf-online, body.jf-on .jf-clock { display: none !important; }
+body.jf-on .jf-space-label-toggle { cursor: pointer; }
+body.jf-on .jf-space-label-toggle:hover { color: #6fd3ff; }
