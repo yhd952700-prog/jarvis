@@ -444,6 +444,194 @@
         if (tx === TEXT_SWAPS[i][0]) el.textContent = TEXT_SWAPS[i][1];
       }
     });
+    /* W10: 「Key 归属 · liuhao2 次」缺分隔符 → 「liuhao · 2 次」 */
+    document.querySelectorAll("span, div, td, li, p").forEach(function (el) {
+      if (el.children.length) return;
+      var tx = el.textContent || "";
+      if (tx.indexOf("Key 归属") < 0) return;
+      var fixed = tx.replace(/(Key 归属\s*·\s*)([A-Za-z][A-Za-z0-9_-]*?)(\d+)(\s*次)/, "$1$2 · $3$4");
+      if (fixed !== tx) el.textContent = fixed;
+    });
+  }
+
+  /* ============ V1.5 batch 2: chat / settings / capability / account == */
+  function lastUserQuestion() {
+    var rows = document.querySelectorAll(".wb-msg-user");
+    if (!rows.length) return "";
+    var row = rows[rows.length - 1];
+    var body = row.querySelector(".wb-msg-body, .wb-msg-text, .wb-msg-content") || row;
+    var tx = (body.textContent || "").trim();
+    /* strip the action-bar labels + timestamp glued onto the row text */
+    ["引用", "撤回", "编辑", "☆ 收藏", "复制", "存下来", "记一句"].forEach(function (w) {
+      tx = tx.replace(new RegExp(w + "$"), "").trim();
+    });
+    tx = tx.replace(/\d{1,2}:\d{2}(:\d{2})?$/, "").trim();
+    return tx.slice(0, 500);
+  }
+  /* W5: no-Key notice rows get a direct 去填 Key entry; the question is
+     stashed and prefilled back into the composer afterwards, so the
+     owner never retypes it. §2-3: voice/mic system rows render as
+     light inline notes, not chat bubbles. */
+  function fixChatKey() {
+    document.querySelectorAll(".wb-msg").forEach(function (row) {
+      var tx = row.textContent || "";
+      if (/麦克风|录音权限|语音输入/.test(tx) && !row.classList.contains("wb-msg-user")) {
+        row.classList.add("jt-inline-note");
+      }
+      if (row.dataset.jtKey || row.classList.contains("wb-msg-user")) return;
+      if (tx.indexOf("还没有配置模型") < 0 && tx.indexOf("请先配置模型密钥") < 0 &&
+          tx.indexOf("未配置模型") < 0) return;
+      row.dataset.jtKey = "1";
+      var btn = document.createElement("button");
+      btn.type = "button"; btn.className = "jt-key-cta"; btn.textContent = "去填 Key";
+      btn.addEventListener("click", function () {
+        var q = lastUserQuestion();
+        if (q) sessionStorage.setItem("jt.pendingQuestion", q);
+        navTo("系统设置");
+      });
+      row.appendChild(btn);
+    });
+    var pq = sessionStorage.getItem("jt.pendingQuestion");
+    if (pq && document.querySelector(".wb-chat")) {
+      var ta = document.querySelector(".wb-composer textarea");
+      if (ta && !ta.value) {
+        sessionStorage.removeItem("jt.pendingQuestion");
+        fillComposer(pq);
+      }
+    }
+  }
+  /* W6/W7: settings — hide the unverified aggregator preset chip, the
+     timeout field loses 必填 and gains a visible default, pip-install
+     instructions never reach the owner (package users get the human
+     line instead). */
+  function fixSettings() {
+    var title = document.querySelector(".os-page-title");
+    if (!title || title.textContent.trim() !== "系统设置") return;
+    document.querySelectorAll("button").forEach(function (b) {
+      if ((b.textContent || "").indexOf("杰夫") >= 0) b.style.display = "none";
+    });
+    document.querySelectorAll("label, span, div").forEach(function (el) {
+      if (el.children.length) return;
+      var tx = (el.textContent || "").trim();
+      if (tx === "超时（秒，必填）") {
+        el.textContent = "超时（秒）";
+        var row = el.closest("div, li, tr") || el.parentElement;
+        var input = row && row.querySelector("input");
+        if (input && !input.value && !input.dataset.jtDefaulted) {
+          input.dataset.jtDefaulted = "1";
+          var setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
+          setter.call(input, "120");
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+          input.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+      }
+      if (tx.indexOf("pip install") >= 0) {
+        el.textContent = tx.replace(/pip install[^\s，。；]*/g, "安装包自带组件");
+      }
+    });
+  }
+  /* W8/W9: capability centre — the long 说明 folds to one line, the
+     empty state grows a real first-skill entry, tool tiers speak human
+     and source file paths leave the table. */
+  function fixCapability() {
+    var title = document.querySelector(".os-page-title");
+    if (!title || title.textContent.trim() !== "能力中心") return;
+    document.querySelectorAll("*").forEach(function (el) {
+      if (el.children.length) return;
+      var tx = (el.textContent || "").trim();
+      if (/^src\/[\w./]+\.py:\w+$/.test(tx)) {
+        el.style.display = "none";
+        if (el.parentElement) el.parentElement.title = tx;
+        return;
+      }
+      if (/^[ABC] 档 · /.test(tx)) { el.textContent = tx.replace(/^[ABC] 档 · /, ""); return; }
+      if (tx === "C 档") { el.textContent = "能操控电脑"; return; }
+      if (tx.indexOf("C 档（操控电脑 / 看屏幕）") >= 0) {
+        el.textContent = tx.replace("C 档（操控电脑 / 看屏幕）", "能操控电脑的工具");
+      }
+    });
+    /* 说明 fold */
+    document.querySelectorAll("h1, h2, h3, h4, div, span").forEach(function (h) {
+      if ((h.textContent || "").trim() !== "说明" || h.dataset.jtFoldBound) return;
+      var card = h.parentElement;
+      if (!card || card.dataset.jtFolded) return;
+      card.dataset.jtFolded = "1"; h.dataset.jtFoldBound = "1";
+      var bodyEls = Array.from(card.children).filter(function (c) { return c !== h; });
+      bodyEls.forEach(function (c) { c.style.display = "none"; });
+      h.classList.add("jt-fold-toggle");
+      h.textContent = "说明 · 点开看";
+      h.addEventListener("click", function () {
+        var open = bodyEls.length && bodyEls[0].style.display !== "none";
+        bodyEls.forEach(function (c) { c.style.display = open ? "none" : ""; });
+        h.textContent = open ? "说明 · 点开看" : "说明 · 收起";
+      });
+    });
+    /* empty-state first-skill entry: attach to the SMALLEST matching
+       box only (the empty-state card itself, not its ancestors) */
+    var candidates = Array.from(document.querySelectorAll("div, section"))
+      .filter(function (box) { return (box.textContent || "").includes("还没有技能"); });
+    if (candidates.length && !document.querySelector(".jt-big-cta")) {
+      var box = candidates.reduce(function (a, b) {
+        return (a.textContent.length <= b.textContent.length) ? a : b;
+      });
+      var btn = document.createElement("button");
+      btn.type = "button"; btn.className = "jt-big-cta"; btn.textContent = "装第一个技能";
+      btn.addEventListener("click", function () {
+        var nb = Array.from(document.querySelectorAll("button"))
+          .find(function (b) { return (b.textContent || "").trim() === "新建技能" && b.offsetParent !== null; });
+        if (nb) nb.click();
+        else toast("到右侧「新建技能」就能装第一个技能");
+      });
+      box.appendChild(btn);
+    }
+  }
+  /* W4: the post-logout notice is a normal state, not an error — the
+     shell renders it with the red .os-alert skin; re-skin just that
+     notice (real error alerts keep the red). */
+  function fixAlerts() {
+    document.querySelectorAll(".os-alert").forEach(function (el) {
+      if ((el.textContent || "").indexOf("你已退出登录") >= 0) {
+        el.classList.add("jt-alert-neutral");
+      }
+    });
+  }
+  /* §5-8: the account & security page carries a resident plain-language
+     recovery-code explanation. */
+  function fixAccount() {
+    var title = document.querySelector(".os-page-title");
+    if (!title || title.textContent.trim() !== "我的账号与安全") return;
+    if (document.getElementById("jt-recovery-card")) return;
+    var host = title.closest(".os-page") || title.parentElement;
+    if (!host) return;
+    var card = document.createElement("div");
+    card.id = "jt-recovery-card"; card.className = "jt-recovery-card";
+    card.innerHTML = "<h3>恢复码是什么</h3><p>恢复码是你忘了密码时把账号找回来的唯一凭证，" +
+      "创建账号时只显示一次。请把它抄在纸上，或存进手机备忘录收好；不要截图发微信——" +
+      "截图会同步到云端，别人拿到就能找回你的账号。</p>";
+    host.appendChild(card);
+  }
+  /* §1-7: on the one-time recovery display, the keep-it-safe guidance
+     sits with the material and 下载恢复材料 comes before 我已保存. */
+  function fixRecoveryDialog() {
+    var save = Array.from(document.querySelectorAll("button"))
+      .find(function (b) { return (b.textContent || "").trim() === "我已保存" && b.offsetParent !== null; });
+    if (!save) return;
+    var box = save.parentElement;
+    for (var i = 0; i < 4 && box; i++) {
+      if ((box.textContent || "").indexOf("恢复") >= 0) break;
+      box = box.parentElement;
+    }
+    if (!box || box.dataset.jtRecoveryTip) return;
+    box.dataset.jtRecoveryTip = "1";
+    var dl = Array.from(box.querySelectorAll("button, a"))
+      .find(function (b) { return (b.textContent || "").indexOf("下载恢复材料") >= 0; });
+    if (dl && save.parentElement === dl.parentElement) {
+      dl.parentElement.insertBefore(dl, save);
+    }
+    var tip = document.createElement("p");
+    tip.className = "jt-recovery-tip";
+    tip.textContent = "请把恢复材料抄在纸上或存进手机备忘录收好，不要截图发微信。";
+    box.appendChild(tip);
   }
 
   function syncBadges() {
@@ -677,7 +865,7 @@
        observer: the console mutates constantly, and each sync re-render
        mutated the DOM again — a self-sustaining ~13 req/s loop that
        tripped the gateway's global rate limit (429s in normal use). */
-    setTimeout(function () { pending = false; ensureGroups(); ensureBoss(); syncBadges(); fixBell(); fixPageTitle(); fixLogin(); fixTopbar(); fixTextSwaps(); }, 120);
+    setTimeout(function () { pending = false; ensureGroups(); ensureBoss(); syncBadges(); fixBell(); fixPageTitle(); fixLogin(); fixTopbar(); fixTextSwaps(); fixChatKey(); fixSettings(); fixCapability(); fixAccount(); fixRecoveryDialog(); fixAlerts(); }, 120);
   });
   function boot() {
     ensureGroups(); ensureBoss(); syncBadges(); fixLogin(); fixTopbar();

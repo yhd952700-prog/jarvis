@@ -284,3 +284,59 @@ a.os-download-link {
 /* 藏深 group label (27-verdict 高级 group) reads as a toggle */
 .jt-group-label-toggle { cursor: pointer; }
 .jt-group-label-toggle:hover { color: #e8b07f; }
+
+/* ---- V1.5 batch 2 ---- */
+/* §2-10: classic composer loses its permanent hint line too
+   (the future theme already hides .wb-composer-hint) */
+body:not(.jf-on) .wb-composer-hint { display: none !important; }
+
+/* §2-8: the rail empty-state hint reads as a proper dashed hint card */
+#jt-hint {
+  border: 1px dashed rgba(232, 176, 127, .45); border-radius: 10px;
+  padding: 10px 12px; margin: 10px 8px; font-size: 12.5px;
+  color: rgba(240, 220, 195, .75); text-align: center; line-height: 1.5;
+}
+body.jf-on #jt-hint { border-color: rgba(111, 211, 255, .4); color: rgba(200, 230, 255, .75); }
+
+/* C-02: capsule row scrolls horizontally instead of wrapping tall */
+.wb-resume-row { flex-wrap: nowrap !important; overflow-x: auto; scrollbar-width: thin; }
+.wb-resume-row > * { flex: 0 0 auto; }
+
+/* W5: the go-fill-Key entry on the no-Key notice row */
+.jt-key-cta {
+  display: inline-block; margin: 8px 0 2px; padding: 7px 16px;
+  border-radius: 999px; border: 1px solid #c97b2f; background: rgba(201, 123, 47, .14);
+  color: #e8b07f; font-size: 13px; cursor: pointer;
+}
+body.jf-on .jt-key-cta { border-color: #38b6e8; background: rgba(56, 182, 232, .13); color: #6fd3ff; }
+.jt-key-cta:hover { filter: brightness(1.2); }
+
+/* §2-3: voice / mic system rows are light inline notes, not bubbles */
+.wb-msg.jt-inline-note { opacity: .72; font-size: 12.5px; }
+.wb-msg.jt-inline-note .wb-msg-actions { display: none !important; }
+
+/* W8: capability 说明 fold toggle + first-skill big entry */
+.jt-fold-toggle { cursor: pointer; }
+.jt-big-cta {
+  display: block; margin: 12px 0 4px; padding: 11px 22px; border-radius: 10px;
+  border: 1px solid #c97b2f; background: rgba(201, 123, 47, .16);
+  color: #f0dcbf; font-size: 14px; cursor: pointer;
+}
+body.jf-on .jt-big-cta { border-color: #38b6e8; background: rgba(56, 182, 232, .14); color: #dff4ff; }
+
+/* §5-8 / §1-7: recovery-code plain-language card + dialog tip */
+.jt-recovery-card {
+  margin: 16px 0; padding: 14px 16px; border-radius: 12px;
+  border: 1px solid rgba(201, 123, 47, .5); background: rgba(201, 123, 47, .08);
+  line-height: 1.65; font-size: 13.5px;
+}
+.jt-recovery-card h3 { margin: 0 0 6px; font-size: 14.5px; }
+.jt-recovery-card p { margin: 0; }
+.jt-recovery-tip { margin-top: 10px; font-size: 13px; line-height: 1.6; opacity: .9; }
+
+/* W4: post-logout notice in a normal notice tone (not error red) */
+.os-alert.jt-alert-neutral {
+  background: rgba(120, 144, 180, .12) !important;
+  border-color: rgba(120, 144, 180, .35) !important;
+  color: #b9c8de !important;
+}
