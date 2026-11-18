@@ -930,7 +930,7 @@ def make_tools(
                     "action": {"type": "string", "description": "status / enable / disable / pair / add_peer / run"},
                     "peer": {"type": "string", "description": "对端设备名（run 时必填）"},
                     "name": {"type": "string", "description": "登记对端时的设备名"},
-                    "base_url": {"type": "string", "description": "登记对端时的地址，如 http://192.168.1.8:8080"},
+                    "base_url": {"type": "string", "description": "登记对端时的地址（对端网关的局域网地址与端口）"},
                     "token": {"type": "string", "description": "登记对端时的配对令牌"},
                 },
                 "required": ["action"],
