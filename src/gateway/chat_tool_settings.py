@@ -287,6 +287,45 @@ CHAT_TOOL_GRADES: Dict[str, Dict[str, Any]] = {
         "source_kind": "builtin",
         "default_enabled": False,
     },
+    # 技能包生态（大升级第二季 V7）：列表/预览是只读，A 档默认开；
+    # 安装/升级/卸载是写操作，B 档默认关，Owner 在技能页开了才进聊天
+    # 工具集，且工具内还有 confirm=true 二次校验（用户亲口确认才执行，
+    # 与 apply_update 同口径）。
+    "liuhao.skill.list_packages": {
+        "grade": "A",
+        "permissions": ["read"],
+        "confirm": "none",
+        "source_kind": "builtin",
+        "default_enabled": True,
+    },
+    "liuhao.skill.inspect_package": {
+        "grade": "A",
+        "permissions": ["read"],
+        "confirm": "none",
+        "source_kind": "builtin",
+        "default_enabled": True,
+    },
+    "liuhao.skill.install_package": {
+        "grade": "B",
+        "permissions": ["write"],
+        "confirm": "none",
+        "source_kind": "builtin",
+        "default_enabled": False,
+    },
+    "liuhao.skill.upgrade_package": {
+        "grade": "B",
+        "permissions": ["write"],
+        "confirm": "none",
+        "source_kind": "builtin",
+        "default_enabled": False,
+    },
+    "liuhao.skill.uninstall_package": {
+        "grade": "B",
+        "permissions": ["write"],
+        "confirm": "none",
+        "source_kind": "builtin",
+        "default_enabled": False,
+    },
     # ---- C 档：操控电脑 / 看屏幕，默认关，开关要正式确认 ----
     "liuhao.automation.session.open": {
         "grade": "C",
