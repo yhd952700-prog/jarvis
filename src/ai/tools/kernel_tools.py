@@ -813,6 +813,194 @@ def make_tools(
         )
     )
 
+    # ============ 团队编排（第二季 V8：多 Bot 协作） ============
+    # 主 Bot 把一句话目标分解成子任务、按岗位派给群聊成员 Bot 执行、汇总
+    # 回主线。成员执行走 gateway.chat 的同一条内部路径（去重/用量上限/
+    # 知识注入/记账全继承，不另起炉灶）；分解与选择规则在
+    # src/ai/orchestration.py。两步口径：不带 confirm 只出计划预览
+    # （拆几件、派给谁），用户确认后带 confirm=true 才真跑——编排一跑
+    # 就是多路模型调用，先让用户看见规模（设计 R1）。
+    def team_orchestrate(
+        goal: str = "",
+        group_chat_id: str = "",
+        confirm: bool = False,
+        **kwargs: Any,
+    ) -> str:
+        """团队编排：preview（默认）/ run（confirm=true）。"""
+        try:
+            from src.ai.goal_task_graph import GoalDefinition, GoalTaskGraph
+            from src.ai.orchestration import MemberCapReached, TeamOrchestrator
+            from src.workbench.store import get_workbench_store
+
+            account = _account()
+            store = get_workbench_store()
+            goal_text = str(goal or "").strip()
+            if not goal_text:
+                return _serialize({"status": "failed", "error": "请先说清要让团队一起做的目标。"})
+            chats = store.list_group_chats([account])
+            chat_row = None
+            if group_chat_id:
+                chat_row = next((c for c in chats if c.get("id") == group_chat_id), None)
+                if chat_row is None:
+                    return _serialize({"status": "failed", "error": "找不到这个群聊，先用 manage_bots 看一下团队。"})
+            elif len(chats) == 1:
+                chat_row = chats[0]
+            elif not chats:
+                return _serialize({
+                    "status": "failed",
+                    "error": "还没有团队群聊。先建一个群、把要协作的 Bot 拉进来，再让我派活。",
+                })
+            else:
+                return _serialize({
+                    "status": "needs_group",
+                    "error": "有多个团队群聊，请指明在哪一个群里派活（group_chat_id）。",
+                    "group_chats": [{"id": c.get("id"), "name": c.get("name")} for c in chats],
+                })
+            members = []
+            for bot_id in chat_row.get("member_bot_ids") or []:
+                bot = store.get_bot([account], bot_id)
+                if bot is not None:
+                    members.append(bot)
+            if not members:
+                return _serialize({
+                    "status": "failed",
+                    "error": "这个群里还没有成员 Bot。先把要协作的 Bot 拉进群，再让我派活。",
+                })
+
+            graph = GoalTaskGraph(goal=GoalDefinition(id="", description=goal_text))
+            tasks = graph.decompose_goal()
+            if not tasks:
+                return _serialize({"status": "failed", "error": "这个目标没能拆成子任务，换个说法再试。"})
+
+            def _runner(bot_id: str, brief: str, *, idempotency_key: str) -> str:
+                from fastapi import HTTPException
+
+                from src.gateway.chat import ChatRequest
+                from src.gateway.chat import chat as _chat_handler
+
+                try:
+                    resp = _chat_handler(
+                        ChatRequest(session_id=f"workbench-{bot_id}", message=brief),
+                        principal=principal,
+                        idempotency_key=idempotency_key,
+                    )
+                except HTTPException as exc:
+                    detail = exc.detail if isinstance(exc.detail, dict) else {}
+                    if detail.get("code") == "usage_cap_reached":
+                        raise MemberCapReached(
+                            str(detail.get("message") or "已达用量上限")
+                        ) from exc
+                    raise RuntimeError(
+                        str(detail.get("message") or f"成员调用失败（HTTP {exc.status_code}）")
+                    ) from exc
+                if resp.status != "completed":
+                    raise RuntimeError(resp.error or resp.reason or "成员没有完成这轮任务")
+                return resp.reply
+
+            def _cap_status(bot_id: str) -> Dict[str, Any]:
+                from src.gateway.a2a import bot_cap_status
+
+                return bot_cap_status(bot_id)
+
+            def _notify(kind: str, result: Dict[str, Any]) -> None:
+                from src.gateway.a2a import report_done, report_stuck
+
+                title = f"团队编排：{goal_text[:40]}"
+                if kind == "done":
+                    report_done(title, "聊天 · 团队编排", owner=account)
+                else:
+                    failed_items = [i for i in result.get("items", []) if i["status"] != "completed"]
+                    missing = "；".join(
+                        f"{i.get('bot_name') or i['task_id']}：{i.get('error') or i['status']}"
+                        for i in failed_items
+                    )
+                    report_stuck(title, missing or "部分任务未完成", owner=account)
+
+            from src.common.engines import data_dir
+
+            state_path = str(
+                data_dir() / "orchestration" / f"{graph.goal.id}.json"
+            )
+            orch = TeamOrchestrator(
+                graph,
+                members,
+                _runner,
+                cap_status=_cap_status,
+                notify=_notify,
+                state_path=state_path,
+            )
+            if confirm is not True:
+                plan = orch.plan(graph.goal.id)
+                return _serialize({
+                    "status": "plan",
+                    "note": (
+                        f"计划预览（还没开跑）：共 {plan['task_count']} 件子任务，"
+                        f"派给 {plan['member_count']} 位成员。确认要跑，"
+                        "再带 confirm=true 调用一次。"
+                    ),
+                    **plan,
+                })
+            result = orch.run(graph.goal.id)
+            return _serialize({
+                "status": result["status"],
+                "synthesis": result.get("synthesis"),
+                "synthesis_error": result.get("synthesis_error"),
+                "completed": result["completed"],
+                "failed": result["failed"],
+                "skipped": result["skipped"],
+                "items": [
+                    {
+                        "task_id": i["task_id"],
+                        "bot_name": i.get("bot_name"),
+                        "status": i["status"],
+                        "error": i.get("error"),
+                    }
+                    for i in result["items"]
+                ],
+                "usage_note": result.get("usage_note"),
+                "note": (
+                    "把 synthesis 原样答复用户；status 为 partial/failed 时"
+                    "先如实说明哪几项没成、为什么，不许说成全部完成。"
+                ),
+            })
+        except Exception as exc:  # noqa: BLE001 - 失败如实回，不许假报
+            return _serialize({
+                "status": "failed",
+                "error": f"团队编排失败：{type(exc).__name__}: {exc}",
+            })
+
+    tools.append(
+        Tool(
+            tool_id="liuhao.team.orchestrate",
+            name="team_orchestrate",
+            version="1.0.0",
+            description=(
+                "团队编排：把一个目标分解成子任务、按岗位派给某个团队群聊里的成员 Bot "
+                "并行/串行执行、收齐后汇总。不带 confirm 只返回计划预览（拆几件、派给谁）；"
+                "用户确认后带 confirm=true 才真正执行。用户说「让团队一起做…」「派活给"
+                "群里的 Bot」时用这个工具。成员失败会如实报部分完成，不许假装全成。"
+            ),
+            capability="team.orchestrate",
+            schema={
+                "type": "object",
+                "properties": {
+                    "goal": {"type": "string", "description": "要让团队一起完成的目标（一句话）"},
+                    "group_chat_id": {
+                        "type": "string",
+                        "description": "团队群聊 id（只有一个群时可省略；多个群时必填）",
+                    },
+                    "confirm": {
+                        "type": "boolean",
+                        "description": "true 才真正执行；缺省只出计划预览",
+                    },
+                },
+                "required": ["goal"],
+            },
+            fn=team_orchestrate,
+            risk="HIGH",
+        )
+    )
+
     # ============ 用量/花费查询（大升级 U1：多模型容灾的记账面） ============
     # 用量账本（gateway/account_usage）此前只有设置页与接口能看，聊天里
     # 问「这个月用了多少」无工具可答。按精而简补这条只读通路：口径与

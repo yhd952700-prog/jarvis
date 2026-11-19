@@ -270,6 +270,16 @@ CHAT_TOOL_GRADES: Dict[str, Dict[str, Any]] = {
         "source_kind": "builtin",
         "default_enabled": False,
     },
+    # 团队编排（第二季 V8）：一次触发多位成员 Bot 的模型调用（写 + 联网 +
+    # 实际花费），B 档默认关；工具内另有两步口径——不带 confirm 只出计划
+    # 预览，用户确认后才真跑。
+    "liuhao.team.orchestrate": {
+        "grade": "B",
+        "permissions": ["write", "network"],
+        "confirm": "none",
+        "source_kind": "builtin",
+        "default_enabled": False,
+    },
     # 多端同步（大升级 U5）：含写与联网（登记对端/发起同步），B 档默认关；
     # 同步本体另有总开关（默认关）与配对令牌双重把关。
     "liuhao.sync.manage": {
