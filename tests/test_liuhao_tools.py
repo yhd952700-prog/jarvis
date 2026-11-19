@@ -100,6 +100,8 @@ def test_make_tools_full_set_is_exact_with_disabled_included():
         "knowledge_ingest",
         # 第二季 V8 新增（B 档默认关）：团队编排（多 Bot 派活，工具内确认门）。
         "team_orchestrate",
+        # 第二季 V9 新增（B 档默认关）：成本智能路由开关。
+        "cost_routing",
     }
     assert {t.name for t in tools} == expected
 

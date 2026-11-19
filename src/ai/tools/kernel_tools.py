@@ -1044,6 +1044,68 @@ def make_tools(
                     "total_tokens": item.get("total_tokens"),
                     "cost": item.get("cost"),
                 })
+            # 第二季 V9：按路由分级拆账 + 省档节省估算（同一批明细行聚合）。
+            # 节省 = 省档行按「默认模型价 − 实际应答模型价」× token 估算；
+            # 任一省档行未定价 → savings_complete=False 只报已计部分，
+            # 绝不给一个干脆的总数（设计 R2）。
+            routing_block = None
+            try:
+                from src.ai.model_router import light_mapping_status
+
+                events = []
+                offset = 0
+                truncated = False
+                for _page in range(5):
+                    page = usage_events(
+                        account, owners=[account],
+                        since=since, until=until,
+                        limit=200, offset=offset,
+                    )
+                    events.extend(page.get("events") or [])
+                    if not page.get("has_more"):
+                        break
+                    offset += 200
+                else:
+                    truncated = True
+                light_events = [e for e in events if e.get("route_grade") == "light"]
+                if light_events:
+                    status = light_mapping_status()
+                    default_price = status.get("default_price")
+                    saved = 0.0
+                    savings_complete = default_price is not None
+                    light_cost = 0.0
+                    for e in light_events:
+                        if e.get("cost") is None:
+                            savings_complete = False
+                            continue
+                        light_cost += float(e["cost"])
+                        model_price = None
+                        if default_price is not None:
+                            from src.gateway.account_usage import _price_table
+
+                            model_price = _price_table([e.get("model") or ""]).get(
+                                e.get("model") or ""
+                            )
+                        if model_price is None:
+                            savings_complete = False
+                            continue
+                        saved += (float(default_price) - float(model_price)) * (
+                            int(e.get("total_tokens") or 0) / 1000.0
+                        )
+                    routing_block = {
+                        "light_calls": len(light_events),
+                        "hard_calls": sum(1 for e in events if e.get("route_grade") == "hard"),
+                        "light_cost_estimate": round(light_cost, 6),
+                        "saved_estimate": round(saved, 6) if savings_complete else None,
+                        "savings_complete": savings_complete,
+                        "events_truncated": truncated,
+                        "note": (
+                            "节省为按价格表的估算（与账本同一价格口径）；"
+                            "有未定价模型参与时只报已计部分，不给总数。"
+                        ),
+                    }
+            except Exception:  # noqa: BLE001 - 分级拆账失败不拖垮用量主报表
+                routing_block = None
             return _serialize({
                 "status": "ok",
                 "month": label,
@@ -1052,6 +1114,7 @@ def make_tools(
                 "cost_complete": result.get("cost_complete", True),
                 "unknown_models": result.get("unknown_models") or [],
                 "by_model": by_model,
+                "cost_routing": routing_block,
                 "note": (
                     "费用为按价格表估算；unknown_models 里的模型暂无价格、"
                     "未计入费用（不是 0 元）。"
@@ -1563,6 +1626,86 @@ def make_tools(
             },
             fn=usage_report,
             risk="LOW",
+        )
+    )
+
+    # ============ 成本智能路由开关（第二季 V9） ============
+    # 一句话开关：账号设置 cost_routing_enabled（默认关）。status 如实报
+    # 映射现状：未给 chat_light 指派模型/价格护栏不过时，明说「开了也不
+    # 生效」及原因，不许只报「已开启」冒充在省钱。
+    def cost_routing(action: str = "status", **kwargs: Any) -> str:
+        """成本智能路由：status / enable / disable。"""
+        try:
+            from src.ai.model_router import light_mapping_status
+            from src.gateway.a2a import get_account_settings, set_account_settings
+
+            account = _account()
+            verb = str(action or "status").strip().lower()
+            if verb in ("enable", "disable"):
+                enabled = verb == "enable"
+                set_account_settings(account, cost_routing_enabled=enabled)
+                settings = get_account_settings(account)
+                mapping = light_mapping_status()
+                return _serialize({
+                    "status": "ok",
+                    "enabled": bool(settings.get("cost_routing_enabled")),
+                    "mapping": mapping,
+                    "note": (
+                        "已开启。" if enabled else "已关闭，全部对话走原模型链。"
+                    ) + (
+                        ""
+                        if (not enabled or (mapping["configured"] and mapping["price_ok"]))
+                        else f"注意：现在开了也不生效——{mapping['reason']}。"
+                    ),
+                })
+            if verb == "status":
+                settings = get_account_settings(account)
+                mapping = light_mapping_status()
+                return _serialize({
+                    "status": "ok",
+                    "enabled": bool(settings.get("cost_routing_enabled")),
+                    "mapping": mapping,
+                    "note": (
+                        "省档路由"
+                        + ("已开启" if settings.get("cost_routing_enabled") else "未开启（默认）")
+                        + (
+                            f"；省档模型：{mapping['light_model']}（默认模型 {mapping['default_model']}）。"
+                            if mapping["configured"] and mapping["price_ok"]
+                            else f"；映射现状：{mapping['reason']}。"
+                        )
+                    ),
+                })
+            return _serialize({
+                "status": "failed",
+                "error": f"未知 action: {verb}（可用 status/enable/disable）",
+            })
+        except Exception as exc:  # noqa: BLE001 - 失败如实回
+            return _serialize({"status": "failed", "error": str(exc)})
+
+    tools.append(
+        Tool(
+            tool_id="liuhao.cost.routing",
+            name="cost_routing",
+            version="1.0.0",
+            description=(
+                "成本智能路由（把明确的轻活交给更便宜的模型、硬活永远走原模型）："
+                "status 看开关与省档映射现状，enable/disable 开关（账号级，默认关）。"
+                "用户说「开启省钱模式/成本路由」「轻活走便宜模型」时用这个工具；"
+                "开了但没配省档映射时必须如实说明不生效的原因。"
+            ),
+            capability="cost.routing",
+            schema={
+                "type": "object",
+                "properties": {
+                    "action": {
+                        "type": "string",
+                        "enum": ["status", "enable", "disable"],
+                    },
+                },
+                "required": ["action"],
+            },
+            fn=cost_routing,
+            risk="MEDIUM",
         )
     )
 

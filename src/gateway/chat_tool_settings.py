@@ -280,6 +280,15 @@ CHAT_TOOL_GRADES: Dict[str, Dict[str, Any]] = {
         "source_kind": "builtin",
         "default_enabled": False,
     },
+    # 成本智能路由（第二季 V9）：账号级开关写入（改设置），B 档默认关；
+    # 路由本体另有「未配映射不生效 + 价格护栏」双重把关。
+    "liuhao.cost.routing": {
+        "grade": "B",
+        "permissions": ["write"],
+        "confirm": "none",
+        "source_kind": "builtin",
+        "default_enabled": False,
+    },
     # 多端同步（大升级 U5）：含写与联网（登记对端/发起同步），B 档默认关；
     # 同步本体另有总开关（默认关）与配对令牌双重把关。
     "liuhao.sync.manage": {
