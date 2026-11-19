@@ -96,6 +96,8 @@ def test_make_tools_full_set_is_exact_with_disabled_included():
         "cloud_backup",
         # 大升级第二季 V3 新增 A 档（默认开，全集里同样在册）：
         "android_app_status",
+        # 第二季 V6 新增（B 档默认关，写本地知识库）：聊天一句话存文档。
+        "knowledge_ingest",
     }
     assert {t.name for t in tools} == expected
 
