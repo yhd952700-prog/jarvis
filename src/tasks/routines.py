@@ -1192,6 +1192,25 @@ class RoutineRunner:
         """
         moment = float(now if now is not None else time.time())
         routine_id = str(routine["routine_id"])
+        # S3-4 GOV: 正式暂停/总急停在执行前必查（与 paused_all 同级口径）。
+        # 治理状态读不到时回退基线行为，可读到的暂停/急停一律拦停。
+        try:
+            from src.ai.governance_control import execution_blocked as _gov_blocked
+
+            _verdict = _gov_blocked()
+        except Exception:  # noqa: BLE001 - 治理检查异常不拖垮例程
+            _verdict = None
+        if _verdict is not None:
+            record = self.store.record_run(
+                routine_id=routine_id,
+                trigger=trigger,
+                reason=reason or f"治理拦停（{_verdict.get('blocked_by')}）",
+                status="skipped",
+                result_text=f"治理暂停/急停中（{_verdict.get('reason') or _verdict.get('blocked_by')}），没执行，不自动恢复。",
+                started_at=moment,
+                ended_at=moment,
+            )
+            return record
         if routine.get("first_run_pending") and not first_run_approved:
             record = self.store.record_run(
                 routine_id=routine_id,

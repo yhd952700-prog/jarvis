@@ -3019,6 +3019,10 @@ def get_app() -> FastAPI:
     from .distill import build_router as _build_distill_router
 
     app.include_router(_build_distill_router(_workflow_viewer))
+    # 治理管控（S3-4 GOV）：正式暂停 / 总急停 / 每 Bot 工具白名单，鉴权在端点内做（Owner-only）。
+    from .governance_control import build_router as _build_governance_router
+
+    app.include_router(_build_governance_router(_workflow_viewer))
     _startup_mark("路由：ai_management / dashboard / roster / profile / kernels 完成")
 
     # 审计可解释性查询面（P8）：真实哈希链的**只读**查询/校验入口。
