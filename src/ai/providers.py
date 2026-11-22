@@ -2334,10 +2334,12 @@ class ProviderHealthRegistry:
         return not self.allow(key)
 
     def record_failure(self, key: str) -> None:
+        trip_event: Optional[Dict[str, Any]] = None
         with self._lock:
             state = self._state.setdefault(
                 key, {"failures": 0.0, "opens": 0.0, "opened_at": 0.0, "cooldown": 0.0}
             )
+            was_open = state["failures"] >= self._threshold
             state["failures"] += 1
             if state["failures"] >= self._threshold:
                 state["opens"] += 1
@@ -2348,12 +2350,33 @@ class ProviderHealthRegistry:
                     "model health: %s circuit OPEN (failures=%d, cooldown=%.0fs)",
                     key, int(state["failures"]), state["cooldown"],
                 )
+                if not was_open:
+                    # 只在「新跳闸」时发事件：已打开期间的后续失败只续
+                    # 冷却、不重复发事件（信源去重口径见 alert_push）。
+                    trip_event = {
+                        "key": key,
+                        "failures": int(state["failures"]),
+                        "opens": int(state["opens"]),
+                        "cooldown": float(state["cooldown"]),
+                        "recovered": False,
+                    }
+        if trip_event is not None:
+            _notify_circuit_listeners(trip_event)
 
     def record_success(self, key: str) -> None:
+        recovered_event: Optional[Dict[str, Any]] = None
         with self._lock:
             state = self._state.pop(key, None)
             if state and state["failures"] >= self._threshold:
                 logger.info("model health: %s circuit CLOSED (recovered)", key)
+                recovered_event = {
+                    "key": key,
+                    "opens": int(state["opens"]),
+                    "at_opens": int(state["opens"]),
+                    "recovered": True,
+                }
+        if recovered_event is not None:
+            _notify_circuit_listeners(recovered_event)
 
     def snapshot(self) -> List[Dict[str, Any]]:
         """当前熔断状态（供诊断/状态面展示，不含任何凭据）。"""
@@ -2376,6 +2399,29 @@ class ProviderHealthRegistry:
                     ),
                 })
             return out
+
+
+# ─── 熔断事件监听（S3-4 信源挂钩） ─────────────────────────────────
+# 监听器只收事件、不参与熔断决策；监听器抛错被吞，绝不反噬熔断记账。
+_circuit_listeners: List[Any] = []
+_circuit_listeners_lock = threading.Lock()
+
+
+def register_circuit_listener(fn: Any) -> None:
+    """登记熔断事件监听器（跳闸/恢复时以事件 dict 回调，best-effort）。"""
+    with _circuit_listeners_lock:
+        if fn not in _circuit_listeners:
+            _circuit_listeners.append(fn)
+
+
+def _notify_circuit_listeners(event: Dict[str, Any]) -> None:
+    with _circuit_listeners_lock:
+        listeners = list(_circuit_listeners)
+    for fn in listeners:
+        try:
+            fn(event)
+        except Exception:  # noqa: BLE001 - 监听器失败不影响熔断本身
+            logger.warning("circuit listener failed", exc_info=True)
 
 
 _health_registry: Optional[ProviderHealthRegistry] = None

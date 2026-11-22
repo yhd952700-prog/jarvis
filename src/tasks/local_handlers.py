@@ -66,6 +66,12 @@ ROUTINE_TRIGGERS_KEY_PREFIX = "liuhao.routines.triggers"
 DEFAULT_ROUTINE_TRIGGERS_SECONDS = 300.0
 MIN_ROUTINE_TRIGGERS_SECONDS = 30.0
 
+#: S3-4 Bot 巡检（src/ai/bot_patrol.py：停摆判定 + 带护栏自动拉起）。
+BOT_PATROL_JOB = "liuhao.bot.patrol"
+BOT_PATROL_KEY_PREFIX = "liuhao.bot.patrol"
+DEFAULT_BOT_PATROL_SECONDS = 300.0
+MIN_BOT_PATROL_SECONDS = 30.0
+
 
 def heartbeat_interval_seconds() -> float:
     """``LIUHAO_LOCAL_HEARTBEAT_INTERVAL`` in seconds (default 300, min 10)."""
@@ -232,6 +238,66 @@ async def email_poll(
     return {**result, "next_run_at": next_run_at.isoformat()}
 
 
+def bot_patrol_interval_seconds() -> float:
+    """``LIUHAO_BOT_PATROL_INTERVAL`` in seconds (default 300, min 30)."""
+    raw = os.environ.get("LIUHAO_BOT_PATROL_INTERVAL")
+    if not raw:
+        return DEFAULT_BOT_PATROL_SECONDS
+    try:
+        value = float(raw)
+    except ValueError as exc:
+        raise ValueError(
+            f"LIUHAO_BOT_PATROL_INTERVAL must be a number, got {raw!r}"
+        ) from exc
+    if value < MIN_BOT_PATROL_SECONDS:
+        raise ValueError(
+            f"LIUHAO_BOT_PATROL_INTERVAL must be >= {MIN_BOT_PATROL_SECONDS:g}s"
+        )
+    return value
+
+
+async def bot_patrol(
+    scheduler: LocalScheduler,
+    interval_seconds: float | None = None,
+    **_: Any,
+) -> Dict[str, Any]:
+    """跑一轮 Bot 巡检，并按心跳的自调度模式排下一轮（S3-4）。
+
+    巡检大脑在 ``src/ai/bot_patrol.py``：停摆判定、护栏（窗口上限/
+    退避/试用期从严）、急停与暂停态绝不拉起、拉起记审计 + 通报。
+    本作业只负责按间隔续排自己；巡检本身 best-effort，单轮失败由
+    排程器重试口径处理，不静默消失。
+    """
+    from src.ai.bot_patrol import run_patrol_once
+
+    interval = (
+        bot_patrol_interval_seconds()
+        if interval_seconds is None else float(interval_seconds)
+    )
+    if interval < MIN_BOT_PATROL_SECONDS:
+        raise ValueError(f"interval_seconds must be >= {MIN_BOT_PATROL_SECONDS:g}s")
+    result = await run_patrol_once()
+    scheduler.audit_event(
+        "local_scheduler.bot_patrol",
+        "success",
+        {
+            "bots_checked": len(result.get("bots") or []),
+            "restarted": int(result.get("restarted") or 0),
+            "escalated": int(result.get("escalated") or 0),
+            "estop_active": bool(result.get("estop_active")),
+            "scheduler_owner": scheduler.owner,
+        },
+    )
+    next_run_at = scheduler.now() + timedelta(seconds=interval)
+    scheduler.enqueue(
+        BOT_PATROL_JOB,
+        run_at=next_run_at,
+        job_key=f"{BOT_PATROL_KEY_PREFIX}:{next_run_at.isoformat()}",
+        payload={"interval_seconds": interval},
+    )
+    return {**result, "next_run_at": next_run_at.isoformat()}
+
+
 def routine_triggers_interval_seconds() -> float:
     """``LIUHAO_ROUTINE_TRIGGERS_INTERVAL`` in seconds (default 300, min 30)."""
     raw = os.environ.get("LIUHAO_ROUTINE_TRIGGERS_INTERVAL")
@@ -345,6 +411,13 @@ def register_local_jobs(
     scheduler.register(
         ROUTINE_TRIGGERS_JOB,
         _make_routine_triggers_handler(scheduler),
+        reentrant=True,
+    )
+    # S3-4 Bot 巡检：停摆判定与护栏状态落盘在巡检库，崩溃后重跑不
+    # 重复计数；拉起本身幂等（泵已活着且有进度时判定为 ok 不动）。
+    scheduler.register(
+        BOT_PATROL_JOB,
+        _make_bot_patrol_handler(scheduler),
         reentrant=True,
     )
 
@@ -476,7 +549,15 @@ def seed_local_jobs(scheduler: LocalScheduler) -> List[int]:
         job_key=f"{ROUTINE_TRIGGERS_KEY_PREFIX}:{triggers_run_at.isoformat()}",
         payload={"interval_seconds": routine_triggers_interval_seconds()},
     )
-    return [job_id, backup_job_id, email_job_id, triggers_job_id]
+    # S3-4 Bot 巡检：首启排在第一个间隔之后，job_key 按时刻派生。
+    patrol_run_at = scheduler.now() + timedelta(seconds=bot_patrol_interval_seconds())
+    patrol_job_id = scheduler.enqueue(
+        BOT_PATROL_JOB,
+        run_at=patrol_run_at,
+        job_key=f"{BOT_PATROL_KEY_PREFIX}:{patrol_run_at.isoformat()}",
+        payload={"interval_seconds": bot_patrol_interval_seconds()},
+    )
+    return [job_id, backup_job_id, email_job_id, triggers_job_id, patrol_job_id]
 
 
 def _make_heartbeat_handler(scheduler: LocalScheduler):
@@ -503,6 +584,13 @@ def _make_email_poll_handler(scheduler: LocalScheduler):
 def _make_routine_triggers_handler(scheduler: LocalScheduler):
     async def handler(interval_seconds: float | None = None, **_: Any) -> Dict[str, Any]:
         return await routine_triggers_poll(scheduler, interval_seconds)
+
+    return handler
+
+
+def _make_bot_patrol_handler(scheduler: LocalScheduler):
+    async def handler(interval_seconds: float | None = None, **_: Any) -> Dict[str, Any]:
+        return await bot_patrol(scheduler, interval_seconds)
 
     return handler
 

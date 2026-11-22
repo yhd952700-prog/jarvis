@@ -20470,6 +20470,42 @@ paths:
       summary: Upload File
       tags:
       - files
+  /v1/fleet/status:
+    get:
+      operationId: fleet_status_v1_fleet_status_get
+      parameters:
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Fleet Status V1 Fleet Status Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Fleet Status
   /v1/gate-approvals:
     get:
       operationId: list_gate_approvals_v1_gate_approvals_get
