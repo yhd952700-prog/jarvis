@@ -3047,6 +3047,13 @@ def get_app() -> FastAPI:
     from .governance_control import build_router as _build_governance_router
 
     app.include_router(_build_governance_router(_workflow_viewer))
+    # S3-4 OPS: ops console backend/data plane (UI waits for A3).
+    from .ops_console import build_router as _build_ops_router
+
+    app.include_router(
+        _build_ops_router(_workflow_viewer),
+        dependencies=[Depends(_require_human)],
+    )
     _startup_mark("路由：ai_management / dashboard / roster / profile / kernels 完成")
 
     # 审计可解释性查询面（P8）：真实哈希链的**只读**查询/校验入口。

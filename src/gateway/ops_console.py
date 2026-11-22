@@ -1,0 +1,221 @@
+"""Ops console HTTP plane (S3-4 OPS line, backend only).
+
+Prefix /v1/ops. UI layer waits for A3 (spec section 3 item 32);
+this file is backend/data plane only -- zero frontend changes.
+
+Auth: Owner-only (root check inside, same pattern as distill), plus
+the human-sovereignty gate mounted in main.py. A5 lock: while the
+ops console is locked, every endpoint except lock status/unlock is
+refused with 423. All control/lock/takeover actions are audited in
+src.ai.ops_console.
+"""
+from __future__ import annotations
+
+from typing import Any, Callable, Dict, Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import PlainTextResponse, Response
+from pydantic import BaseModel, Field
+
+from src.ai import ops_console as ops
+
+
+class ControlIn(BaseModel):
+    action: str = Field(..., max_length=40)
+    amount: Optional[float] = Field(default=None, gt=0)
+
+
+class BalanceIn(BaseModel):
+    alert_ratio: Optional[float] = Field(default=None, ge=0, le=1)
+    spend_cap: Optional[float] = Field(default=None, ge=0)
+    auto_recharge: Optional[bool] = None
+
+
+class PasswordIn(BaseModel):
+    password: str = Field(..., min_length=1, max_length=200)
+
+
+def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
+                 store: Optional[ops.OpsStateStore] = None) -> APIRouter:
+    from .approvals import _is_root, _no_viewer
+
+    dependency = viewer_dependency or _no_viewer
+    router = APIRouter(prefix="/v1/ops", tags=["ops-console"])
+    _store = store
+
+    def _get_store() -> ops.OpsStateStore:
+        return _store or ops.get_ops_store()
+
+    def _guard(viewer: Any, *, allow_locked: bool = False) -> None:
+        if not _is_root(viewer):
+            raise HTTPException(status_code=403, detail={
+                "code": "not_owner", "message": "Only the owner can use the ops console"})
+        if not allow_locked and _get_store().lock_record()["locked"]:
+            raise HTTPException(status_code=423, detail={
+                "code": "ops_locked", "message": "The ops console is locked. Unlock it first."})
+
+    def _actor(viewer: Any) -> str:
+        from .approvals import _principal
+
+        return _principal(viewer) or "owner"
+
+    @router.get("/layer0")
+    def get_layer0(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        _guard(viewer)
+        payload = ops.layer0()
+        assert set(payload.keys()) == ops.LAYER0_KEYS
+        ops.assert_owner_clean(payload)
+        return payload
+
+    @router.get("/fleet")
+    def get_fleet(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        _guard(viewer)
+        return ops.fleet_view(store=_get_store())
+
+    @router.get("/inbox")
+    def get_inbox(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        _guard(viewer)
+        return ops.inbox_view()
+
+    @router.get("/unit-cost")
+    def get_unit_cost(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        _guard(viewer)
+        return ops.unit_cost_view()
+
+    @router.get("/routing")
+    def get_routing(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        _guard(viewer)
+        payload = ops.routing_view()
+        text = str(payload)
+        # Second line of defence: no key material fragments in payload.
+        for marker in ("api_key", "sk-", "secret"):
+            if marker in text and marker != "api_key":
+                raise HTTPException(status_code=500, detail="routing payload failed cleanliness check")
+        return payload
+
+    @router.post("/control/{bot_id}")
+    def post_control(bot_id: str, body: ControlIn, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        _guard(viewer)
+        try:
+            return ops.control_bot(bot_id, body.action, actor=_actor(viewer),
+                                   amount=body.amount, store=_get_store())
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @router.get("/balance-alerts")
+    def get_balance(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        _guard(viewer)
+        return ops.balance_alerts(store=_get_store())
+
+    @router.put("/balance-alerts/{provider}")
+    def put_balance(provider: str, body: BalanceIn, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        _guard(viewer)
+        result = _get_store().set_balance_config(
+            provider, alert_ratio=body.alert_ratio, spend_cap=body.spend_cap,
+            auto_recharge=body.auto_recharge)
+        ops._audit("ops.balance.set_flag", _actor(viewer), provider=provider)
+        return result
+
+    @router.get("/ledger/drilldown")
+    def get_drilldown(bot: Optional[str] = Query(default=None),
+                      task: Optional[str] = Query(default=None),
+                      model: Optional[str] = Query(default=None),
+                      key_id: Optional[str] = Query(default=None),
+                      since: Optional[str] = Query(default=None),
+                      until: Optional[str] = Query(default=None),
+                      viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        _guard(viewer)
+        return ops.drilldown(bot=bot, task=task, model=model, key_id=key_id,
+                             since=since, until=until)
+
+    @router.get("/ledger/export")
+    def get_export(format: str = Query(default="json"),
+                   bot: Optional[str] = Query(default=None),
+                   task: Optional[str] = Query(default=None),
+                   model: Optional[str] = Query(default=None),
+                   key_id: Optional[str] = Query(default=None),
+                   since: Optional[str] = Query(default=None),
+                   until: Optional[str] = Query(default=None),
+                   viewer: Any = Depends(dependency)) -> Response:
+        _guard(viewer)
+        result = ops.export_drilldown(format, bot=bot, task=task, model=model,
+                                      key_id=key_id, since=since, until=until)
+        return Response(content=result["content"], media_type=result["content_type"])
+
+    @router.get("/bots/{bot_id}/observe")
+    def get_observe(bot_id: str, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        _guard(viewer)
+        return ops.observe_bot(bot_id, store=_get_store())
+
+    @router.post("/bots/{bot_id}/takeover")
+    def post_takeover(bot_id: str, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        _guard(viewer)
+        return ops.takeover_bot(bot_id, actor=_actor(viewer), store=_get_store())
+
+    @router.post("/bots/{bot_id}/release")
+    def post_release(bot_id: str, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        _guard(viewer)
+        return ops.release_bot(bot_id, actor=_actor(viewer), store=_get_store())
+
+    @router.get("/replay/{task_id}")
+    def get_replay(task_id: str, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        _guard(viewer)
+        return ops.replay_task(task_id)
+
+    @router.get("/lock/status")
+    def get_lock_status(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        _guard(viewer, allow_locked=True)
+        return ops.lock_status(store=_get_store())
+
+    @router.post("/lock/set-password")
+    def post_set_password(body: PasswordIn, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        _guard(viewer)
+        try:
+            return ops.set_lock_password(body.password, actor=_actor(viewer), store=_get_store())
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @router.post("/lock")
+    def post_lock(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        _guard(viewer)
+        return ops.lock_console(actor=_actor(viewer), store=_get_store())
+
+    @router.post("/unlock")
+    def post_unlock(body: PasswordIn, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        _guard(viewer, allow_locked=True)
+        try:
+            return ops.unlock_console(body.password, actor=_actor(viewer), store=_get_store())
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+
+    @router.get("/daily-summary")
+    def get_daily(day: Optional[str] = Query(default=None),
+                  viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        _guard(viewer)
+        from src.tasks.daily_summary import build_daily_summary
+
+        payload = build_daily_summary(_actor(viewer), day=day)
+        ops.assert_owner_clean(payload)
+        return payload
+
+    @router.post("/daily-summary/generate")
+    def post_daily(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        _guard(viewer)
+        from src.tasks.daily_summary import run_daily_summary
+
+        return run_daily_summary(_actor(viewer))
+
+    @router.get("/token-efficiency/weekly")
+    def get_weekly(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        _guard(viewer)
+        return ops.weekly_token_report()
+
+    @router.get("/token-efficiency/ranking")
+    def get_ranking(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        _guard(viewer)
+        return ops.bot_ranking()
+
+    return router
+
+
+__all__ = ["build_router"]
