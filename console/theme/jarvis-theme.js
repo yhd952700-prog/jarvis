@@ -499,6 +499,86 @@
       if (inStats && lastBr) lastBr.style.display = "none";
     }
   }
+  /* ============ F7: wizard gate loop repair (deep #32 / #40) ========
+     The shell's bootstrap gate classifies the client by viewport width
+     (St(): innerWidth < 768 -> "mobile") and, on a fresh instance
+     (root_account_exists === false), renders only the remote guide
+     instead of the create-account form. The guide's "recheck" button
+     switches unconditionally back to the login page, whose
+     「首次使用，创建本机账号」 link switches back to bootstrap — on a
+     narrow window the two pages bounce forever and the form never
+     appears, even when the backend says this client IS local
+     (recovery.local === true) and would accept the registration.
+     The dist bundle is canonical and must not be patched, so this
+     overlay breaks the loop at the two bounce points, ONLY while no
+     root account exists:
+       - login page: hide the create link (it can only bounce) and put
+         an actionable hint in its place;
+       - guide page (local clients only): append the same way-out hint
+         so the guide becomes a terminal state, not a bounce node.
+     Widening the window to >= 768px undoes everything and hands the
+     flow back to the shell's native rendering. All injected nodes
+     carry data-jt-wizard-hint markers, so the observer's repeated
+     calls are idempotent. */
+  var WIZARD_HINT_LOCAL = "初始化表单在窄窗口下会被收起：把窗口拉宽到 768px 以上后刷新本页，即可在此创建账号；也可以在桌面端完成初始化。";
+  var WIZARD_HINT_REMOTE = "首次初始化需在这台电脑的桌面端完成，完成后回此页登录。";
+  var wizardConfigPromise = null;
+  function wizardConfig() {
+    if (!wizardConfigPromise) {
+      wizardConfigPromise = fetch("/v1/auth/config", { credentials: "same-origin" })
+        .then(function (r) { return r && r.ok ? r.json() : null; })
+        .catch(function () { return null; });
+    }
+    return wizardConfigPromise;
+  }
+  function wizardMakeHint(kind, text) {
+    var hint = document.createElement("p");
+    hint.setAttribute("data-jt-wizard-hint", kind);
+    hint.className = "jt-wizard-hint";
+    hint.setAttribute("style",
+      "font-size:13px;line-height:1.7;margin:10px 0;padding:10px 12px;" +
+      "border-radius:10px;border:1px solid rgba(200,130,60,.55);" +
+      "background:rgba(200,130,60,.12)");
+    hint.textContent = text;
+    return hint;
+  }
+  function wizardUndo() {
+    document.querySelectorAll("[data-jt-wizard-hint]").forEach(function (n) {
+      if (n.parentNode) n.parentNode.removeChild(n);
+    });
+    document.querySelectorAll("[data-jt-wizard-hidden]").forEach(function (el) {
+      el.style.display = "";
+      el.removeAttribute("data-jt-wizard-hidden");
+    });
+  }
+  function fixWizardGate() {
+    if (window.innerWidth >= 768) { wizardUndo(); return; }
+    wizardConfig().then(function (cfg) {
+      /* Only the fresh-initialization state is ours to touch; once a
+         root exists (incl. open multi-account registration) the shell
+         flow is left completely alone. Re-check width/root at apply
+         time: the fetch may resolve after a resize or a registration. */
+      if (!cfg || cfg.root_account_exists !== false) { wizardUndo(); return; }
+      if (window.innerWidth >= 768) { wizardUndo(); return; }
+      var local = !!(cfg.recovery && cfg.recovery.local === true);
+      var text = local ? WIZARD_HINT_LOCAL : WIZARD_HINT_REMOTE;
+      /* login side: the create link can only bounce back to the guide */
+      document.querySelectorAll("button, a").forEach(function (el) {
+        if ((el.textContent || "").trim() !== "首次使用，创建本机账号") return;
+        if (el.getAttribute("data-jt-wizard-hidden") === "1") return;
+        el.setAttribute("data-jt-wizard-hidden", "1");
+        el.style.display = "none";
+        if (!document.querySelector('[data-jt-wizard-hint="login"]') && el.parentNode) {
+          el.parentNode.insertBefore(wizardMakeHint("login", text), el.nextSibling);
+        }
+      });
+      /* guide side: give the remote guide a way out (local clients) */
+      var guide = document.querySelector('[data-testid="bootstrap-remote-guide"]');
+      if (guide && local && !guide.querySelector('[data-jt-wizard-hint="guide"]')) {
+        guide.appendChild(wizardMakeHint("guide", WIZARD_HINT_LOCAL));
+      }
+    });
+  }
   function fixTopbar() {
     document.querySelectorAll(".os-topbar span, header span").forEach(function (sp) {
       if ((sp.textContent || "").trim() === "下载桌面版") {
@@ -1190,7 +1270,7 @@
        observer: the console mutates constantly, and each sync re-render
        mutated the DOM again — a self-sustaining ~13 req/s loop that
        tripped the gateway's global rate limit (429s in normal use). */
-    setTimeout(function () { pending = false; ensureGroups(); ensureBoss(); syncBadges(); fixBell(); fixPageTitle(); fixEnterpriseApiLine(); fixLogin(); fixTopbar(); fixTextSwaps(); fixEntryDedup(); fixChatKey(); fixSettings(); fixCapability(); fixAccount(); fixAbout(); fixRecoveryDialog(); fixAlerts(); ensureMobile(); fixMobilePanel(); }, 120);
+    setTimeout(function () { pending = false; ensureGroups(); ensureBoss(); syncBadges(); fixBell(); fixPageTitle(); fixEnterpriseApiLine(); fixLogin(); fixWizardGate(); fixTopbar(); fixTextSwaps(); fixEntryDedup(); fixChatKey(); fixSettings(); fixCapability(); fixAccount(); fixAbout(); fixRecoveryDialog(); fixAlerts(); ensureMobile(); fixMobilePanel(); }, 120);
   });
   /* ---------- V2(b) 简报播报播放器 ----------
    * 聊天里说「播报简报」后，后端合成语音并置 ready；这里轮询待播，
@@ -1378,8 +1458,9 @@
   }
 
   function boot() {
-    ensureGroups(); ensureBoss(); syncBadges(); fixLogin(); fixTopbar(); ensureMobile();
+    ensureGroups(); ensureBoss(); syncBadges(); fixLogin(); fixWizardGate(); fixTopbar(); ensureMobile();
     window.addEventListener("resize", syncMobileMode);
+    window.addEventListener("resize", fixWizardGate);
     pollTodoCount(); pollAuditDev();
     [4000, 12000].forEach(function (delay) {
       setTimeout(function () { pollTodoCount(); pollAuditDev(); }, delay);
