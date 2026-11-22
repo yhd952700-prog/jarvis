@@ -1,5 +1,13 @@
 """Prompt Cache for Model Gateway.
 
+.. deprecated:: S3-5 (2026-11-22)
+    **未接线 / 不建议接模型调用路径**（S3-4 评估 + S3-5 裁定）：精确
+    命中在聊天/Bot 流量里结构性 ≈ 0；SemanticCache 用字符 n-gram 伪
+    embedding 做相似匹配，误命中即返回旧答案；DiskCache 用 pickle
+    明文落盘且键无用户/Bot 隔离维度。厂商 prompt caching 已接线
+    （见 ``src/ai/providers.py`` 的 cache_control / prompt_cache_key
+    与四元记账），本模块保留仅供既有测试与历史参考，勿新接。
+
 Prompt caching system with:
 - Semantic cache (cache similar prompts using embeddings)
 - Exact match cache

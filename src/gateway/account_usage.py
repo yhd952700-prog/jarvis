@@ -131,6 +131,15 @@ def _connect() -> sqlite3.Connection:
                 "ALTER TABLE account_usage_events "
                 "ADD COLUMN key_id TEXT NOT NULL DEFAULT ''"
             )
+        # S3-5 四元记账：缓存读/写 token 两列（厂商 usage 实际返回才非零，
+        # 老行 DEFAULT 0 = 当时未记缓存量，不是「确认没命中」）。迁移口径
+        # 与 route_grade/reasoning/key_id 先例一致：补列不回填、不报错。
+        for cache_column in ("tokens_cache_read", "tokens_cache_write"):
+            if cache_column not in columns:
+                connection.execute(
+                    "ALTER TABLE account_usage_events "
+                    f"ADD COLUMN {cache_column} INTEGER NOT NULL DEFAULT 0"
+                )
         # 按 correlation_id 查重（同一轮对话只允许一行用量）；非唯一索引，
         # 兼容历史库里可能已存在的重复行，不在打开库时让迁移失败。
         connection.execute(
@@ -155,6 +164,8 @@ def record_usage(
     route_grade: str = "",
     reasoning: str = "",
     key_id: str = "",
+    tokens_cache_read: int = 0,
+    tokens_cache_write: int = 0,
 ) -> bool:
     """写一条用量事件。失败只记日志，**不阻断**对话主链路。"""
     actor_id = str(actor or "").strip()
@@ -185,8 +196,9 @@ def record_usage(
             connection.execute(
                 "INSERT INTO account_usage_events "
                 "(created_at, actor, key_owner, model, tokens_in, tokens_out, "
-                " estimated, session_id, correlation_id, route_grade, reasoning, key_id) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " estimated, session_id, correlation_id, route_grade, reasoning, key_id, "
+                " tokens_cache_read, tokens_cache_write) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     utc_now().isoformat(),
                     actor_id,
@@ -200,6 +212,8 @@ def record_usage(
                     str(route_grade or ""),
                     str(reasoning or ""),
                     str(key_id or ""),
+                    max(0, int(tokens_cache_read or 0)),
+                    max(0, int(tokens_cache_write or 0)),
                 ),
             )
         _note_write_success()
@@ -222,12 +236,19 @@ def _aggregate(rows: List[sqlite3.Row], field: str) -> List[Dict[str, Any]]:
                 "calls": 0,
                 "tokens_in": 0,
                 "tokens_out": 0,
+                "tokens_cache_read": 0,
+                "tokens_cache_write": 0,
                 "total_tokens": 0,
             },
         )
         bucket["calls"] += 1
         bucket["tokens_in"] += int(row["tokens_in"] or 0)
         bucket["tokens_out"] += int(row["tokens_out"] or 0)
+        # 老行/未迁移行可能没有缓存列：row.keys() 守卫，缺列按 0。
+        if "tokens_cache_read" in row.keys():
+            bucket["tokens_cache_read"] += int(row["tokens_cache_read"] or 0)
+        if "tokens_cache_write" in row.keys():
+            bucket["tokens_cache_write"] += int(row["tokens_cache_write"] or 0)
         bucket["total_tokens"] = bucket["tokens_in"] + bucket["tokens_out"]
     return sorted(buckets.values(), key=lambda item: item[field])
 
@@ -262,20 +283,41 @@ def _price_table(models: Iterable[str]) -> Dict[str, float]:
 
 
 def _billing_report(
-    models: Iterable[str], usages: Iterable["tuple[str, int, int]"]
+    models: Iterable[str], usages: Iterable["tuple[str, int, int, int, int]"]
 ) -> Dict[str, Any]:
     """复用 ``BillingEngine`` 的定价口径：未知模型 ``cost=None``，绝不记 0 元。
 
-    ``models`` 是参与定价的模型集合；``usages`` 是 (model, tokens_in, tokens_out)
-    三元组。返回 ``usage_report`` 结构（``models`` / ``total_cost`` /
-    ``total_cost_complete`` / ``unknown_models`` / ``message``）。
+    ``models`` 是参与定价的模型集合；``usages`` 是 (model, tokens_in,
+    tokens_out, tokens_cache_read, tokens_cache_write) 五元组（S3-5 四元
+    记账后定价按未缓存/缓存读/缓存写分别计价）。返回 ``usage_report``
+    结构（``models`` / ``total_cost`` / ``total_cost_complete`` /
+    ``unknown_models`` / ``message``）。
     """
     from ..ai.economy import BillingEngine
 
     billing = BillingEngine(_price_table(models))
-    for model, tokens_in, tokens_out in usages:
-        billing.record_usage(model, tokens_in, tokens_out)
+    for usage in usages:
+        # 兼容旧三元组调用方（如 a2a 的 Bot 用量汇总）：缺缓存两元按 0。
+        model, tokens_in, tokens_out = usage[0], usage[1], usage[2]
+        cache_read = usage[3] if len(usage) > 3 else 0
+        cache_write = usage[4] if len(usage) > 4 else 0
+        billing.record_usage(
+            model, tokens_in, tokens_out,
+            cache_read=cache_read, cache_write=cache_write,
+        )
     return billing.usage_report()
+
+
+def _usage_tuple(row: Any) -> "tuple[str, int, int, int, int]":
+    """账本行 → 定价五元组；缓存列缺失（老行）按 0。"""
+    keys = row.keys() if hasattr(row, "keys") else []
+    return (
+        str(row["model"] or "unknown"),
+        int(row["tokens_in"] or 0),
+        int(row["tokens_out"] or 0),
+        int(row["tokens_cache_read"] or 0) if "tokens_cache_read" in keys else 0,
+        int(row["tokens_cache_write"] or 0) if "tokens_cache_write" in keys else 0,
+    )
 
 
 def _cost_fields(report: Dict[str, Any]) -> Dict[str, Any]:
@@ -318,15 +360,15 @@ def usage_summary(
         scope_owners = tuple(dict.fromkeys(str(item) for item in owners if item))
     with _lock, _connect() as connection:
         if scope_owners is None:
-            sql = "SELECT actor, key_owner, model, tokens_in, tokens_out, route_grade, reasoning FROM account_usage_events"
+            sql = "SELECT actor, key_owner, model, tokens_in, tokens_out, tokens_cache_read, tokens_cache_write, route_grade, reasoning FROM account_usage_events"
             params: tuple = ()
         elif not scope_owners:
-            sql = "SELECT actor, key_owner, model, tokens_in, tokens_out, route_grade, reasoning FROM account_usage_events WHERE 0"
+            sql = "SELECT actor, key_owner, model, tokens_in, tokens_out, tokens_cache_read, tokens_cache_write, route_grade, reasoning FROM account_usage_events WHERE 0"
             params = ()
         else:
             placeholders = ",".join(["?"] * len(scope_owners))
             sql = (
-                "SELECT actor, key_owner, model, tokens_in, tokens_out, route_grade, reasoning "
+                "SELECT actor, key_owner, model, tokens_in, tokens_out, tokens_cache_read, tokens_cache_write, route_grade, reasoning "
                 f"FROM account_usage_events WHERE key_owner IN ({placeholders})"
             )
             params = scope_owners
@@ -343,6 +385,8 @@ def usage_summary(
         "calls": len(rows),
         "tokens_in": sum(int(row["tokens_in"] or 0) for row in rows),
         "tokens_out": sum(int(row["tokens_out"] or 0) for row in rows),
+        "tokens_cache_read": sum(int(row["tokens_cache_read"] or 0) for row in rows),
+        "tokens_cache_write": sum(int(row["tokens_cache_write"] or 0) for row in rows),
     }
     summary["total_tokens"] = summary["tokens_in"] + summary["tokens_out"]
     summary["by_key_owner"] = _aggregate(rows, "key_owner")
@@ -355,10 +399,7 @@ def usage_summary(
             _cost_fields(
                 _billing_report(
                     (str(r["model"] or "") for r in grade_rows),
-                    (
-                        (str(r["model"] or "unknown"), int(r["tokens_in"] or 0), int(r["tokens_out"] or 0))
-                        for r in grade_rows
-                    ),
+                    (_usage_tuple(r) for r in grade_rows),
                 )
             )
         )
@@ -375,10 +416,7 @@ def usage_summary(
         _cost_fields(
             _billing_report(
                 (str(row["model"] or "") for row in rows),
-                (
-                    (str(row["model"] or "unknown"), int(row["tokens_in"] or 0), int(row["tokens_out"] or 0))
-                    for row in rows
-                ),
+                (_usage_tuple(row) for row in rows),
             )
         )
     )
@@ -479,7 +517,9 @@ def usage_events(
             ).fetchone()[0]
         )
         aggregate_rows = connection.execute(
-            "SELECT model, SUM(tokens_in) AS tokens_in, SUM(tokens_out) AS tokens_out "
+            "SELECT model, SUM(tokens_in) AS tokens_in, SUM(tokens_out) AS tokens_out, "
+            "SUM(tokens_cache_read) AS tokens_cache_read, "
+            "SUM(tokens_cache_write) AS tokens_cache_write "
             f"FROM account_usage_events{where} GROUP BY model",
             tuple(params),
         ).fetchall()
@@ -491,14 +531,7 @@ def usage_events(
 
     report = _billing_report(
         (str(row["model"] or "") for row in aggregate_rows),
-        (
-            (
-                str(row["model"] or "unknown"),
-                int(row["tokens_in"] or 0),
-                int(row["tokens_out"] or 0),
-            )
-            for row in aggregate_rows
-        ),
+        (_usage_tuple(row) for row in aggregate_rows),
     )
 
     # 逐笔成本：与上方的合计使用同一价格表，避免"合计有价、明细没价"。
@@ -512,7 +545,12 @@ def usage_events(
         model = str(row["model"] or "")
         tokens_in = int(row["tokens_in"] or 0)
         tokens_out = int(row["tokens_out"] or 0)
-        cost = page_billing.estimate_cost(model or "unknown", tokens_in, tokens_out)
+        cache_read = int(row["tokens_cache_read"] or 0) if "tokens_cache_read" in row.keys() else 0
+        cache_write = int(row["tokens_cache_write"] or 0) if "tokens_cache_write" in row.keys() else 0
+        cost = page_billing.estimate_cost(
+            model or "unknown", tokens_in, tokens_out,
+            cache_read=cache_read, cache_write=cache_write,
+        )
         events.append(
             {
                 "id": int(row["id"]),
@@ -522,6 +560,8 @@ def usage_events(
                 "model": model,
                 "tokens_in": tokens_in,
                 "tokens_out": tokens_out,
+                "tokens_cache_read": cache_read,
+                "tokens_cache_write": cache_write,
                 "total_tokens": tokens_in + tokens_out,
                 "estimated": bool(row["estimated"]),
                 "session_id": str(row["session_id"] or ""),
@@ -573,6 +613,8 @@ def key_usage_summary(key_id: str, *, days: Optional[int] = None) -> Dict[str, A
         "calls": 0,
         "tokens_in": 0,
         "tokens_out": 0,
+        "tokens_cache_read": 0,
+        "tokens_cache_write": 0,
         "total_tokens": 0,
         "last_used_at": None,
         "cost": None,
@@ -593,7 +635,8 @@ def key_usage_summary(key_id: str, *, days: Optional[int] = None) -> Dict[str, A
     where = " WHERE " + " AND ".join(clauses)
     with _lock, _connect() as connection:
         rows = connection.execute(
-            "SELECT model, tokens_in, tokens_out, created_at "
+            "SELECT model, tokens_in, tokens_out, tokens_cache_read, "
+            "tokens_cache_write, created_at "
             f"FROM account_usage_events{where}",
             tuple(params),
         ).fetchall()
@@ -602,20 +645,15 @@ def key_usage_summary(key_id: str, *, days: Optional[int] = None) -> Dict[str, A
     result["calls"] = len(rows)
     result["tokens_in"] = sum(int(row["tokens_in"] or 0) for row in rows)
     result["tokens_out"] = sum(int(row["tokens_out"] or 0) for row in rows)
+    result["tokens_cache_read"] = sum(int(row["tokens_cache_read"] or 0) for row in rows)
+    result["tokens_cache_write"] = sum(int(row["tokens_cache_write"] or 0) for row in rows)
     result["total_tokens"] = result["tokens_in"] + result["tokens_out"]
     result["last_used_at"] = max(
         (str(row["created_at"] or "") for row in rows), default=None
     ) or None
     report = _billing_report(
         (str(row["model"] or "") for row in rows),
-        (
-            (
-                str(row["model"] or "unknown"),
-                int(row["tokens_in"] or 0),
-                int(row["tokens_out"] or 0),
-            )
-            for row in rows
-        ),
+        (_usage_tuple(row) for row in rows),
     )
     # 合计不完整（有未定价模型参与）时 cost 必须是 None：部分合计冒充总花费
     # 会让限额判定误以为"还没花到上限"。已知部分单独放在 cost_known_part。

@@ -55,6 +55,11 @@ class UsageMeter:
         self._lock = threading.Lock()
         self._tokens_in = 0
         self._tokens_out = 0
+        # S3-5 四元记账：缓存读 / 缓存写 token（厂商 usage 实际返回才记，
+        # 无返回记 0，绝不估算）。``tokens_in`` 保持「总输入」口径（含
+        # 缓存读+写），未缓存输入 = tokens_in - read - write。
+        self._tokens_cache_read = 0
+        self._tokens_cache_write = 0
         self._calls = 0
         self._model = ""
         # S3-3 推理深度 plumbing 的记账面：本作用域内带深度参数的调用数与
@@ -80,15 +85,22 @@ class UsageMeter:
         tokens_in: int,
         tokens_out: int,
         label: Optional[str] = None,
+        *,
+        cache_read: int = 0,
+        cache_write: int = 0,
     ) -> None:
         tokens_in = max(0, int(tokens_in or 0))
         tokens_out = max(0, int(tokens_out or 0))
+        cache_read = max(0, int(cache_read or 0))
+        cache_write = max(0, int(cache_write or 0))
         if tokens_in == 0 and tokens_out == 0:
             return
         key = str(label or "").strip() or PLANNING_LABEL
         with self._lock:
             self._tokens_in += tokens_in
             self._tokens_out += tokens_out
+            self._tokens_cache_read += cache_read
+            self._tokens_cache_write += cache_write
             self._calls += 1
             if model:
                 self._model = str(model)
@@ -97,12 +109,16 @@ class UsageMeter:
                 {
                     "tokens_in": 0,
                     "tokens_out": 0,
+                    "tokens_cache_read": 0,
+                    "tokens_cache_write": 0,
                     "calls": 0,
                     "model": "",
                 },
             )
             bucket["tokens_in"] += tokens_in
             bucket["tokens_out"] += tokens_out
+            bucket["tokens_cache_read"] += cache_read
+            bucket["tokens_cache_write"] += cache_write
             bucket["calls"] += 1
             if model:
                 bucket["model"] = str(model)
@@ -114,6 +130,8 @@ class UsageMeter:
             return {
                 "tokens_in": self._tokens_in,
                 "tokens_out": self._tokens_out,
+                "tokens_cache_read": self._tokens_cache_read,
+                "tokens_cache_write": self._tokens_cache_write,
                 "total_tokens": total_tokens,
                 "calls": self._calls,
                 "model": self._model,
@@ -170,12 +188,30 @@ def label_scope(label: str) -> Iterator[None]:
         _LABEL.reset(token)
 
 
-def report_usage(model: str, tokens_in: int, tokens_out: int) -> None:
-    """provider 拿到真实 usage 后调用；无作用域时静默丢弃（不造账）。"""
+def report_usage(
+    model: str,
+    tokens_in: int,
+    tokens_out: int,
+    *,
+    cache_read: int = 0,
+    cache_write: int = 0,
+) -> None:
+    """provider 拿到真实 usage 后调用；无作用域时静默丢弃（不造账）。
+
+    ``cache_read`` / ``cache_write`` 只接受厂商 usage 实际返回的数字；
+    厂商没返回缓存字段时调用方传 0（缺省），绝不用估算填充。
+    """
     meter = _CURRENT.get()
     if meter is None:
         return
-    meter.add(model, tokens_in, tokens_out, _LABEL.get())
+    meter.add(
+        model,
+        tokens_in,
+        tokens_out,
+        _LABEL.get(),
+        cache_read=cache_read,
+        cache_write=cache_write,
+    )
 
 
 def report_reasoning(label: str) -> None:
@@ -193,6 +229,8 @@ def snapshot(meter: Optional[UsageMeter] = None) -> Dict[str, Any]:
         return {
             "tokens_in": 0,
             "tokens_out": 0,
+            "tokens_cache_read": 0,
+            "tokens_cache_write": 0,
             "total_tokens": 0,
             "calls": 0,
             "model": "",

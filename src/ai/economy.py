@@ -136,28 +136,89 @@ class BillingEngine:
         self._usage: Dict[str, Dict[str, float]] = {}
 
     # --- pricing (shared by record + estimate) --------------------------------
-    def _price(self, model: str, tokens_in: int, tokens_out: int):
+    #: S3-5 缓存定价比率（缓存读价 / 缓存写价，相对未命中输入价）。
+    #: 口径来自 S3-4 评估 §3 逐家核实（2026-11-22 官方价目）：读多为
+    #: 0.1×；gpt-4o 0.5×、gpt-4.1 0.25×、grok 0.25×（$0.50/$2.00）；
+    #: DeepSeek 命中价为未命中 1/50（flash）–1/30（pro）；写只有
+    #: Anthropic（5m TTL 1.25×）与 Moonshot K3（5m 与未命中同价）等
+    #: 显式收费，其余厂商写 token 实际不会出现在其 usage 里，比率
+    #: 仅作兜底。键为模型名前缀匹配，未命中用默认 (0.1, 1.25)。
+    CACHE_PRICE_RATIOS = (
+        ("deepseek-v4-pro", 1.0 / 30.0, 1.0),
+        ("deepseek", 1.0 / 50.0, 1.0),
+        ("gpt-4o", 0.5, 1.0),
+        ("gpt-4.1", 0.25, 1.0),
+        ("grok", 0.25, 1.0),
+        ("claude", 0.1, 1.25),
+        ("kimi", 0.1, 1.0),
+        ("moonshot", 0.1, 1.0),
+    )
+    DEFAULT_CACHE_READ_RATIO = 0.1
+    DEFAULT_CACHE_WRITE_RATIO = 1.25
+
+    @classmethod
+    def cache_ratios(cls, model: str) -> "tuple[float, float]":
+        """按模型名前缀给 (缓存读比率, 缓存写比率)；价格表 dict 形可
+        用 ``cached_input`` / ``cache_write`` 显式覆盖（见 ``_price``）。"""
+        name = str(model or "").lower()
+        for prefix, read_ratio, write_ratio in cls.CACHE_PRICE_RATIOS:
+            if name.startswith(prefix):
+                return read_ratio, write_ratio
+        return cls.DEFAULT_CACHE_READ_RATIO, cls.DEFAULT_CACHE_WRITE_RATIO
+
+    def _price(
+        self,
+        model: str,
+        tokens_in: int,
+        tokens_out: int,
+        cache_read: int = 0,
+        cache_write: int = 0,
+    ):
         entry = self._price_table.get(model)
         if entry is None:
             return None, True
+        cache_read = max(0, int(cache_read or 0))
+        cache_write = max(0, int(cache_write or 0))
+        # tokens_in 是总输入（含缓存读+写）；未缓存部分按全价计。
+        uncached_in = max(0, int(tokens_in) - cache_read - cache_write)
         if isinstance(entry, dict):
             in_p = float(entry.get("input", 0.0))
             out_p = float(entry.get("output", 0.0))
-            cost = (tokens_in / 1000.0) * in_p + (tokens_out / 1000.0) * out_p
+            read_ratio, write_ratio = self.cache_ratios(model)
+            cached_p = float(entry.get("cached_input", in_p * read_ratio))
+            write_p = float(entry.get("cache_write", in_p * write_ratio))
+            cost = (
+                (uncached_in / 1000.0) * in_p
+                + (cache_read / 1000.0) * cached_p
+                + (cache_write / 1000.0) * write_p
+                + (tokens_out / 1000.0) * out_p
+            )
             return cost, False
-        # float: cost per 1K tokens over total tokens
+        # float: cost per 1K tokens over total tokens；缓存读/写按相对
+        # 输入价的比率折算（float 形无输入/输出拆分，比率为近似口径，
+        # 与 S3-5 裁定书的「定价口径」一节一致留痕）。
         price = float(entry)
-        cost = ((tokens_in + tokens_out) / 1000.0) * price
+        read_ratio, write_ratio = self.cache_ratios(model)
+        cost = (
+            ((uncached_in + tokens_out) / 1000.0) * price
+            + (cache_read / 1000.0) * price * read_ratio
+            + (cache_write / 1000.0) * price * write_ratio
+        )
         return cost, False
 
     def estimate_cost(
-        self, model: str, tokens_in: int, tokens_out: int
+        self,
+        model: str,
+        tokens_in: int,
+        tokens_out: int,
+        cache_read: int = 0,
+        cache_write: int = 0,
     ) -> Optional[float]:
         """Pure cost estimate - no accounting side effects.
 
         未知价格返回 ``None``（**不是 0.0**）：0 元会被误读成"免费"。
         """
-        cost, _ = self._price(model, tokens_in, tokens_out)
+        cost, _ = self._price(model, tokens_in, tokens_out, cache_read, cache_write)
         return cost
 
     def has_price(self, model: str) -> bool:
@@ -166,15 +227,24 @@ class BillingEngine:
 
     @observe("billing.record_usage")
     def record_usage(
-        self, model: str, tokens_in: int, tokens_out: int
+        self,
+        model: str,
+        tokens_in: int,
+        tokens_out: int,
+        cache_read: int = 0,
+        cache_write: int = 0,
     ) -> Dict[str, Union[float, str, bool, None]]:
         """Record one usage event, aggregate it, and return its cost breakdown."""
-        cost, unknown = self._price(model, tokens_in, tokens_out)
+        cost, unknown = self._price(
+            model, tokens_in, tokens_out, cache_read, cache_write
+        )
         agg = self._usage.setdefault(
             model,
             {
                 "tokens_in": 0.0,
                 "tokens_out": 0.0,
+                "tokens_cache_read": 0.0,
+                "tokens_cache_write": 0.0,
                 "total_tokens": 0.0,
                 "cost": 0.0,
                 "unknown": 0.0,
@@ -182,6 +252,8 @@ class BillingEngine:
         )
         agg["tokens_in"] += tokens_in
         agg["tokens_out"] += tokens_out
+        agg["tokens_cache_read"] += max(0, int(cache_read or 0))
+        agg["tokens_cache_write"] += max(0, int(cache_write or 0))
         agg["total_tokens"] += tokens_in + tokens_out
         if unknown:
             agg["unknown"] = 1.0
@@ -192,6 +264,8 @@ class BillingEngine:
             "model": model,
             "tokens_in": tokens_in,
             "tokens_out": tokens_out,
+            "tokens_cache_read": max(0, int(cache_read or 0)),
+            "tokens_cache_write": max(0, int(cache_write or 0)),
             # 未知价格明确返回 None，而不是 0.0
             "cost": None if unknown else cost,
             "unknown_model": unknown,
@@ -209,6 +283,8 @@ class BillingEngine:
             models[model] = {
                 "tokens_in": agg["tokens_in"],
                 "tokens_out": agg["tokens_out"],
+                "tokens_cache_read": agg.get("tokens_cache_read", 0.0),
+                "tokens_cache_write": agg.get("tokens_cache_write", 0.0),
                 "total_tokens": agg["total_tokens"],
                 "cost": None if unknown else round(agg["cost"], 6),
                 "pricing_status": "unknown" if unknown else "priced",

@@ -92,10 +92,12 @@ class LRUCache:
             )
 
             if key in self.cache:
-                # Update existing
-                self.cache[key] = entry
+                # Update existing: move to most-recent end exactly once.
+                # S3-5 fix: the old code appended here AND again in the
+                # unconditional tail below, so ``order`` accumulated a
+                # duplicate entry per update — the order list grew without
+                # bound and eviction could pop keys no longer cached.
                 self.order.remove(key)
-                self.order.append(key)
             elif len(self.cache) >= self.max_size:
                 # Evict LRU
                 lru_key = self.order.pop(0)

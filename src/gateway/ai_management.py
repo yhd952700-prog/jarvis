@@ -2604,6 +2604,8 @@ class AIStateManager:
                 model=str(bucket.get("model") or ""),
                 tokens_in=int(bucket.get("tokens_in") or 0),
                 tokens_out=int(bucket.get("tokens_out") or 0),
+                tokens_cache_read=int(bucket.get("tokens_cache_read") or 0),
+                tokens_cache_write=int(bucket.get("tokens_cache_write") or 0),
                 session_id=f"goal:{goal_id}",
                 correlation_id=f"{correlation}:{label}",
                 estimated=False,
