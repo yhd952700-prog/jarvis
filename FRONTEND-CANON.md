@@ -69,3 +69,21 @@
 - **验证**：实机渲染验证——卡片可见、链接地址正确（证据
   `upgrade2-evidence/shots/v4-about-download.png`，在本仓库外）；
   `check_frontend_guardrails.py all --strict` 复跑全 PASS。
+
+### 2026-11-21 · 第三季 F2 · 入口去重与黑话清扫（主题叠加层）
+
+- **来源**：万人深走排名 #2（同一视图内重复入口 126 人）+ #33（点
+  「贾维斯」进「工作台」名实不符）。逐条销账表在仓库外
+  `upgrade3-evidence/f2/writeoff-list.md`。
+- **变更**：仅 `console/theme/jarvis-theme.js` 与
+  `console/theme/jarvis-future-theme.js`——Boss 面板/空间清单移除内部
+  条目「主机命令白名单」「安装自检（生产预检）」（22 → 20，后端注册表
+  `src/gateway/owner_entries.py` 同口径标 internal）；经典主题新增
+  `fixEntryDedup()` 兜底：隐藏壳侧栏/设置目录的内部与已合并双门条目、
+  设置目录「审批签发」改名「审批授权」、英文 Owner 标签/句内 Owner 改
+  「机主」、移动品牌钮改标「贾维斯工作台」。#33 经逐门实测与深走记录
+  冲突（导航门落点实为贾维斯页），未强行改名，冲突说明见销账表 D1。
+  dist bundle 本体未动。
+- **签章**：随变更重签（71 文件，指纹 `33e0c801f97f58d3…`）。
+- **验证**：包内双主题逐面截图与销账表逐条比对（证据在仓库外
+  `upgrade3-evidence/f2/shots/`）；相关测试子集全绿。

@@ -125,7 +125,8 @@
     { label: "知识中心", type: "nav", target: "知识中心" }
   ];
   /* 27 项裁决（机主走查 §4，2026-11-18 并入 V1.5）：留 13 / 改名 3 /
-     合并 4 / 藏深 6 / 降级 1 → 全部 22 项。label = 显示名（改名后），
+     合并 4 / 藏深 6 / 降级 1 → 全部 22 项；第三季 F2 再收口：主机命令
+     白名单、安装自检（生产预检）为内部条目，撤下机主面板 → 20 项。label = 显示名（改名后），
      target = 壳侧栏原名（导航锚点，不许改）。藏深 6 进「高级」折叠组；
      自改确认撤下清单（有提案时由聊天卡顶出，壳侧行为）。 */
   var ALL = [
@@ -155,9 +156,7 @@
     { group: "高级", collapsed: true, items: [
       { label: "全部任务与审计", type: "nav", target: "全部任务与审计" },
       { label: "成员与权限", type: "nav", target: "成员与权限" },
-      { label: "审批授权", type: "nav", target: "审批签发" },
-      { label: "主机命令白名单", type: "nav", target: "主机命令白名单" },
-      { label: "安装自检", type: "nav", target: "生产预检" }
+      { label: "审批授权", type: "nav", target: "审批签发" }
     ]}
   ];
   function findNavItem(label) {
@@ -409,7 +408,7 @@
     var box = document.createElement("div"); box.className = "jf-space"; box.id = "jf-space"; box.style.display = "none";
     var seg = document.createElement("div"); seg.className = "jf-space-seg";
     var dBtn = document.createElement("button"); dBtn.type = "button"; dBtn.textContent = "日常 · 8";
-    var aBtn = document.createElement("button"); aBtn.type = "button"; aBtn.textContent = "全部 · 22";
+    var aBtn = document.createElement("button"); aBtn.type = "button"; aBtn.textContent = "全部 · 20";
     dBtn.addEventListener("click", function () { setSpaceFace("daily"); });
     aBtn.addEventListener("click", function () { setSpaceFace("all"); });
     seg.appendChild(dBtn); seg.appendChild(aBtn); box.appendChild(seg);
