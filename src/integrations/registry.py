@@ -444,6 +444,22 @@ class IntegrationRegistry:
             )
 
 
+def register_s3_connnew_adapter_classes(
+    registry: "IntegrationRegistry",
+) -> "IntegrationRegistry":
+    """登记 S3-3「连接收口」新增的两个适配器类（只新增，不改存量条目）。
+
+    - ``google_sheets``：Google Sheets 官方接口（凭据复用 google_workspace 链）
+    - ``meta_social``：Facebook / Instagram 发布（Meta Graph API，凭据走 vault）
+    """
+    from .google_sheets_adapter import GoogleSheetsAdapter
+    from .meta_social_adapter import MetaSocialAdapter
+
+    registry.register_adapter_class("google_sheets", GoogleSheetsAdapter)
+    registry.register_adapter_class("meta_social", MetaSocialAdapter)
+    return registry
+
+
 # Global singleton registry
 _global_registry: Optional[IntegrationRegistry] = None
 

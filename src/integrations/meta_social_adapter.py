@@ -1,0 +1,251 @@
+"""Facebook / Instagram 发布适配器（S3-3 连接收口，Meta Graph API 口径）。
+
+能力（均为对外发送 = 写类，必过审批门，未批不发、fail-closed）：
+* Facebook Page 发帖：``POST /{page-id}/feed``（message / link）；
+* Instagram 发图帖：两步容器流程 —— 先 ``POST /{ig-user-id}/media``
+  建容器（image_url + caption），再 ``POST /{ig-user-id}/media_publish``
+  用 creation_id 发布。
+
+凭据走 integrations vault：``VaultClient.read_secret(vault_path)`` 读
+``access_token``（及可选 ``page_id`` / ``ig_user_id``）；也可由 config
+直接注入（测试/本地覆盖）。token 只在内存里流转，不写日志、不进状态。
+
+厂商错误体（``{"error": {"message", "type", "code", "error_subcode"}}``）
+映射成人话报错。无审批通道时默认拒绝并在审批门 ``audit_trail`` 留痕。
+"""
+
+from __future__ import annotations
+
+import time
+from typing import Any, Callable, Dict, Optional
+
+from .approval_gate import WriteApprovalGate, decision_approval_checker
+from .base_adapter import (
+    AuthType,
+    BaseIntegrationAdapter,
+    ConnectionStatus,
+    IntegrationConfig,
+    IntegrationError,
+    IntegrationStatus,
+)
+
+GRAPH_BASE = "https://graph.facebook.com/v21.0"
+#: vault 里 Meta 凭据的默认路径（secret 形如 {"access_token": ..., "page_id": ..., "ig_user_id": ...}）。
+DEFAULT_VAULT_PATH = "integrations/meta_social"
+#: 写类操作清单（全部为对外发布）。
+WRITE_OPERATIONS = ("post_to_page", "create_ig_container", "publish_ig_container", "publish_ig_photo")
+
+
+def _human_error(status_code: int, body: Any) -> str:
+    err = body.get("error") if isinstance(body, dict) else None
+    if isinstance(err, dict):
+        code = err.get("code")
+        subcode = err.get("error_subcode")
+        message = str(err.get("message") or "")
+        if code == 190:
+            return "Meta 令牌已失效或过期：请在凭据保管箱里更新 Meta 访问令牌后重试。"
+        if code in (10, 200, 294) or subcode == 2200:
+            return ("Meta 拒绝了这次发布：当前令牌缺少发布权限"
+                    "（Facebook 主页需要 pages_manage_posts，Instagram 需要 instagram_content_publish），"
+                    "或目标主页/账号没有授权给这个应用。")
+        if code == 100:
+            return f"发布参数不对：{message or '请核对主页/账号 ID 与内容参数。'}"
+        if code in (4, 17, 32, 613) or status_code == 429:
+            return "Meta 调用太频繁被限流了：请稍等一会儿再重试。"
+        if message:
+            return f"Meta 返回错误（代码 {code}）：{message}"
+    if status_code == 401:
+        return "Meta 令牌已失效或过期：请在凭据保管箱里更新 Meta 访问令牌后重试。"
+    if status_code == 429:
+        return "Meta 调用太频繁被限流了：请稍等一会儿再重试。"
+    return f"Meta 请求失败（HTTP {status_code}），请稍后重试；若反复出现请把发生时间报给管理员。"
+
+
+class MetaSocialAdapter(BaseIntegrationAdapter):
+    """Meta Graph API 发布适配器（FB Page 发帖 + IG 两步容器发图）。"""
+
+    def __init__(self, config: IntegrationConfig,
+                 approval_gate: Optional[WriteApprovalGate] = None,
+                 transport: Any = None,
+                 token_resolver: Optional[Callable[[], Optional[Dict[str, Any]]]] = None) -> None:
+        if config.auth_type == AuthType.NONE:
+            config.auth_type = AuthType.BEARER_TOKEN
+        if not config.base_url:
+            config.base_url = GRAPH_BASE
+        super().__init__(config)
+        self._transport = transport if transport is not None else config.extra.get("transport")
+        self._token_resolver = token_resolver
+        self._approval_gate = approval_gate or WriteApprovalGate(
+            checker=config.extra.get("approval_checker") or decision_approval_checker
+            if config.extra.get("use_decision_approval", True) else None
+        )
+        self._vault_cache: Optional[Dict[str, Any]] = None
+
+    # ------------------------------------------------------------------
+    # 凭据（integrations vault）
+    # ------------------------------------------------------------------
+
+    def _vault_secret(self) -> Dict[str, Any]:
+        if self._token_resolver is not None:
+            return dict(self._token_resolver() or {})
+        if self._vault_cache is not None:
+            return self._vault_cache
+        path = str(self.config.extra.get("vault_path") or DEFAULT_VAULT_PATH)
+        try:
+            from .vault.client import VaultClient
+
+            data = VaultClient.get_instance().read_secret(path)
+        except Exception as exc:
+            raise IntegrationError(
+                f"从凭据保管箱读取 Meta 凭据失败（{exc}）：请确认保管箱可用、凭据路径 {path} 已登记。",
+                adapter_name=self.config.name,
+            ) from exc
+        self._vault_cache = dict(data or {})
+        return self._vault_cache
+
+    def _token(self) -> str:
+        token = (self.config.access_token or self.config.api_key or "").strip()
+        if not token:
+            token = str(self._vault_secret().get("access_token") or "").strip()
+        if not token:
+            raise IntegrationError(
+                "Meta 账号还没接通：凭据保管箱里没有 Meta 访问令牌。"
+                "请先把 Meta 令牌存进保管箱（integrations/meta_social）再发布。",
+                adapter_name=self.config.name,
+            )
+        return token
+
+    def _default_id(self, key: str, explicit: str) -> str:
+        if explicit:
+            return explicit
+        value = str(self.config.extra.get(key) or self._vault_secret().get(key) or "").strip()
+        if not value:
+            raise IntegrationError(
+                f"缺少 {key}：请在调用时传入，或存进凭据保管箱（integrations/meta_social）。",
+                adapter_name=self.config.name,
+            )
+        return value
+
+    # ------------------------------------------------------------------
+    # Base 接口
+    # ------------------------------------------------------------------
+
+    def connect(self) -> bool:
+        self._status = ConnectionStatus.CONNECTING
+        try:
+            self._token()
+        except IntegrationError:
+            self._status = ConnectionStatus.ERROR
+            raise
+        self._status = ConnectionStatus.CONNECTED
+        self._connected_at = time.time()
+        return True
+
+    def disconnect(self) -> bool:
+        self._status = ConnectionStatus.DISCONNECTED
+        self._vault_cache = None
+        return True
+
+    def is_connected(self) -> bool:
+        return self._status == ConnectionStatus.CONNECTED
+
+    def get_status(self) -> IntegrationStatus:
+        return self._build_status({
+            "route": "official_api",
+            "api": "Meta Graph API v21.0",
+            "write_operations": list(WRITE_OPERATIONS),
+            "approval_channel": self._approval_gate.has_channel,
+        })
+
+    def test_connection(self) -> bool:
+        try:
+            self._token()
+            return True
+        except Exception:
+            return False
+
+    # ------------------------------------------------------------------
+    # HTTP plumbing（token 走 access_token 参数是 Graph API 的官方口径；
+    # 日志层会脱敏，此处不把 token 写进任何日志/状态）
+    # ------------------------------------------------------------------
+
+    def _request(self, method: str, path: str,
+                 data: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        import httpx
+
+        self._check_rate_limit()
+        self._mark_request()
+        url = self._build_url(path)
+        payload = dict(data or {})
+        payload["access_token"] = self._token()
+        self._log_request(method, url, {}, {k: v for k, v in payload.items() if k != "access_token"})
+        kwargs: Dict[str, Any] = {"timeout": float(self.config.timeout), "trust_env": False}
+        if self._transport is not None:
+            kwargs["transport"] = self._transport
+        with httpx.Client(**kwargs) as client:
+            resp = client.request(method, url, data=payload)
+        self._log_response(method, url, resp.status_code, resp.text[:500])
+        try:
+            body = resp.json()
+        except Exception:
+            body = {}
+        if resp.status_code >= 400 or (isinstance(body, dict) and body.get("error")):
+            raise self._handle_error(_human_error(resp.status_code, body),
+                                     status_code=resp.status_code,
+                                     response_body=resp.text[:500])
+        return body if isinstance(body, dict) else {}
+
+    # ------------------------------------------------------------------
+    # Facebook Page 发帖（写类 / 对外发送）
+    # ------------------------------------------------------------------
+
+    def post_to_page(self, message: str, page_id: str = "", link: str = "",
+                     approval_id: Optional[str] = None) -> Dict[str, Any]:
+        """在 Facebook 主页发帖。未获审批不发（fail-closed）。"""
+        self._approval_gate.require("meta.post_to_page", approval_id,
+                                    adapter_name=self.config.name)
+        pid = self._default_id("page_id", page_id)
+        data: Dict[str, Any] = {"message": message}
+        if link:
+            data["link"] = link
+        result = self._request("POST", f"{pid}/feed", data=data)
+        return {"id": str(result.get("id") or ""), "page_id": pid, "published": bool(result.get("id"))}
+
+    # ------------------------------------------------------------------
+    # Instagram 发图帖（写类 / 对外发送，两步容器流程）
+    # ------------------------------------------------------------------
+
+    def create_ig_container(self, image_url: str, caption: str = "", ig_user_id: str = "",
+                            approval_id: Optional[str] = None) -> Dict[str, Any]:
+        """第一步：建 IG 媒体容器，返回 creation_id（容器本身不对外可见）。"""
+        self._approval_gate.require("meta.create_ig_container", approval_id,
+                                    adapter_name=self.config.name)
+        uid = self._default_id("ig_user_id", ig_user_id)
+        result = self._request("POST", f"{uid}/media",
+                               data={"image_url": image_url, "caption": caption})
+        return {"creation_id": str(result.get("id") or ""), "ig_user_id": uid}
+
+    def publish_ig_container(self, creation_id: str, ig_user_id: str = "",
+                             approval_id: Optional[str] = None) -> Dict[str, Any]:
+        """第二步：发布容器（这一步才真正对外发送）。"""
+        self._approval_gate.require("meta.publish_ig_container", approval_id,
+                                    adapter_name=self.config.name)
+        uid = self._default_id("ig_user_id", ig_user_id)
+        result = self._request("POST", f"{uid}/media_publish",
+                               data={"creation_id": creation_id})
+        return {"id": str(result.get("id") or ""), "ig_user_id": uid,
+                "published": bool(result.get("id"))}
+
+    def publish_ig_photo(self, image_url: str, caption: str = "", ig_user_id: str = "",
+                         approval_id: Optional[str] = None) -> Dict[str, Any]:
+        """两步合一：建容器 → 发布。同一个 approval_id 需覆盖两步。"""
+        container = self.create_ig_container(image_url, caption=caption,
+                                             ig_user_id=ig_user_id, approval_id=approval_id)
+        if not container["creation_id"]:
+            raise self._handle_error("Meta 没有返回容器 ID，发布中止：请稍后重试。")
+        return self.publish_ig_container(container["creation_id"],
+                                         ig_user_id=container["ig_user_id"],
+                                         approval_id=approval_id)
+
+
+__all__ = ["MetaSocialAdapter", "GRAPH_BASE", "DEFAULT_VAULT_PATH", "WRITE_OPERATIONS"]
