@@ -272,7 +272,7 @@ def add_custom_endpoint(owner: str, name: str, base_url: str, model: str,
     proto = str(provider or "openai").strip().lower()
     if proto not in ("openai",):
         # 目前只接 OpenAI 兼容协议的聚合地址；别的协议以后再加，不静默认领。
-        raise ValueError("自定义地址目前只支持 OpenAI 兼容协议（provider=openai）")
+        raise ValueError("自定义地址目前只支持 OpenAI 兼容协议")
     endpoint_id = str(uuid.uuid4())
     store = _model_store()
     encrypted = store._encrypt_secret(endpoint_id, raw_key)

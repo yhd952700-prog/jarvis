@@ -96,7 +96,7 @@ PROVIDER_KEY_ENVS: Dict[str, Tuple[str, ...]] = {
 
 #: provider 的展示名（仅用于界面标签；类型串本身来自注册表）。
 PROVIDER_LABELS: Dict[str, str] = {
-    "mock": "Mock（内置）",
+    "mock": "模拟服务（内置）",
     "openai": "OpenAI",
     "anthropic": "Anthropic Claude",
     "google": "Google Gemini",

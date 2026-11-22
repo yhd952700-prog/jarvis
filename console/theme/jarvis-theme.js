@@ -491,6 +491,27 @@
       img.alt = "小铁 · 贾维斯";
       mark.appendChild(img);
     });
+    /* S3-5 naming sweep: the dist login foot's consent line still
+       carries the implementation note 「…权限判断始终在服务端完成。」
+       (login spec card §5 bans implementation notes there, and gives
+       the simplified consent line). The sentence lives in the dist
+       bundle itself, so the overlay rewrites the foot's text node;
+       the English form is matched too, because the i18n overlay may
+       have translated the node before this tick runs. The simplified
+       line is in the i18n dictionary, so English mode re-translates
+       it on the next i18n tick. */
+    var footConsent = login.querySelector(".os-login-foot");
+    if (footConsent) {
+      for (var ci = 0; ci < footConsent.childNodes.length; ci++) {
+        var cnode = footConsent.childNodes[ci];
+        if (cnode.nodeType !== 3) continue;
+        var ctext = cnode.textContent || "";
+        if (ctext.indexOf("权限判断始终在服务端") >= 0 ||
+            ctext.indexOf("permission checks always happen on the server") >= 0) {
+          cnode.textContent = "登录即代表同意以同一账号在各端使用。";
+        }
+      }
+    }
     /* L-01 勘误补修（0.5.1 干净室验包发现）：内部统计（已登记账号 N ·
        可登录 N · 会话有效期 N 小时）除了侧栏 .os-login-status 块之外，
        还以裸文本形式重复渲染在 .os-login-foot 里（同意句后 <br> 跟随的

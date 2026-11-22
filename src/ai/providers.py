@@ -2456,7 +2456,7 @@ class FailoverProvider(BaseProvider):
         health_registry: Optional[ProviderHealthRegistry] = None,
     ):
         if not providers:
-            raise ValueError("FailoverProvider 至少需要一个 provider")
+            raise ValueError("模型链至少需要一个模型服务")
         primary = providers[0]
         super().__init__(
             name,

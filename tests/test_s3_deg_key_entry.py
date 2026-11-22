@@ -160,10 +160,11 @@ def test_no_key_backend_reply_is_human_and_entry_eligible():
 
 
 def test_default_generate_no_key_text_is_entry_eligible(monkeypatch):
-    # NOTE: the refusal text intentionally keeps the "MockProvider"
-    # marker (pinned by tests/ai/test_execution_model_seam.py and used
-    # by describe_model_failure's classifier); this batch does not
-    # change that backend string, only locks its entry eligibility.
+    # NOTE (S3-5 naming sweep): the refusal text no longer names the
+    # internal MockProvider class. Entry eligibility and the
+    # describe_model_failure classifier both still match via the
+    # 未配置 marker, which the new copy keeps; the seam test now pins
+    # the new copy (tests/ai/test_execution_model_seam.py).
     import src.ai.llm_support as llm_support
     from src.ai.providers import MockProvider
 
@@ -174,4 +175,10 @@ def test_default_generate_no_key_text_is_entry_eligible(monkeypatch):
         llm_support.default_generate("你好")
     text = str(excinfo.value)
     assert "未配置" in text
+    assert "MockProvider" not in text
     assert _overlay_regex().search(text)
+    # The failure classifier must still bucket this as 模型未配置
+    # (it matches on the 未配置 marker, not on the internal class name).
+    from src.ai.llm_support import describe_model_failure
+
+    assert describe_model_failure(text)[0] == "模型未配置"

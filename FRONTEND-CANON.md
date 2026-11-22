@@ -168,3 +168,24 @@
 - **验证**：`check_frontend_guardrails.py all --strict` 五项全 PASS
   （重签后）；深链与闸门卡的真机双主题点击实测归真机验收（见
   《JARVIS-第三季-S3-2报告》真机待验清单）。
+
+### 2026-11-22 · 第三季 S3-5 · NAMING 线命名终扫（主题叠加层）
+
+- **来源**：S3-5 收尾命名终扫——登录页底部同意句仍带实现说明
+  「…三端共用同一会话，权限判断始终在服务端完成。」（登录规格卡
+  `docs/spec/SPEC-卡-登录页.md` §5 明令不许出现此类实现说明，并给
+  简版同意行定版句）。逐项处置表在仓库外
+  `upgrade3-evidence/s3-5-naming/disposition.md`。
+- **变更**：仅主题叠加层——`console/theme/jarvis-theme.js` 的
+  `fixLogin()` 新增同意句改写：命中原文（或其英译，防 i18n 先行
+  翻译）时把 `.os-login-foot` 文本节点改成规格卡简版「登录即代表
+  同意以同一账号在各端使用。」；`console/theme/jarvis-i18n.js`
+  字典补该简版句的英译条目（旧句条目保留，改写前节点仍可译）。
+  该句原文在 dist bundle 本体（`console/assets/index-*.js`），
+  按红线不改 dist 本体、只走 overlay。dist bundle 本体未动。
+- **签章**：随变更重签（72 文件，指纹 `f832d11ea695cb63…`），
+  `api_contract=1`、`frontend_version=0.4.6` 沿用。
+- **验证**：`check_frontend_guardrails.py all --strict` 五项复跑
+  （结果见仓库外 `upgrade3-evidence/s3-5-naming/test-rerun.log`）；
+  overlay JS `node --check` 通过。合并时由协调员在合并树统一重签，
+  本条指纹为分线签章记录。
