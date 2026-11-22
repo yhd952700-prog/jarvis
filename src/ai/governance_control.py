@@ -248,7 +248,7 @@ HIGH_RISK_CATEGORIES = frozenset({"external_send", "file_delete", "computer_cont
 _TOOL_CATEGORY_RULES: Tuple[Tuple[str, "re.Pattern[str]"], ...] = (
     ("external_send", re.compile(r"(send|publish|post|forward|email|message|notify|webhook)", re.I)),
     ("file_delete", re.compile(r"(delete|remove|unlink|rmdir|trash|purge)", re.I)),
-    ("computer_control", re.compile(r"(computer|mouse|keyboard|click|type_text|screenshot|host_command|shell|exec|gui)", re.I)),
+    ("computer_control", re.compile(r"(computer|desktop|mouse|keyboard|click|type_text|screenshot|host_command|shell|exec|gui)", re.I)),
 )
 
 

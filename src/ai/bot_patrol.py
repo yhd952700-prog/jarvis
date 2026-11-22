@@ -293,13 +293,24 @@ async def run_patrol_once(
 
         queue = DISPATCH_QUEUE
     if estop_fn is None:
-        def estop_fn() -> bool:  # noqa: F811 - 默认读进程级急停
+        def estop_fn() -> bool:  # noqa: F811 - 默认读进程级急停 + S3-4 治理总急停
             try:
                 from src.automation.estop import get_emergency_stop
 
-                return bool(get_emergency_stop().active())
+                if bool(get_emergency_stop().active()):
+                    return True
             except Exception:  # noqa: BLE001 - 急停读不到按未触发，但记日志
                 logger.warning("patrol: emergency stop unreadable", exc_info=True)
+            try:
+                # S3-4 GOV 总急停（落盘状态）：触发时巡检同样绝不拉起。
+                # GOV 状态文件损坏时其 status() 按 fail-closed 返回已急停。
+                from src.ai.governance_control import get_governance_control
+
+                return bool(
+                    get_governance_control().status()["emergency_stopped"]
+                )
+            except Exception:  # noqa: BLE001 - 治理面读不到时以进程级急停为准
+                logger.warning("patrol: governance estop unreadable", exc_info=True)
                 return False
     if restarter is None:
         restarter = _default_restarter

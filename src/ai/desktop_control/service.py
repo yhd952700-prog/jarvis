@@ -344,12 +344,27 @@ _default_lock = threading.Lock()
 
 
 def get_default_service() -> DesktopSessionService:
-    """Process-wide singleton shared by gateway router and chat tools."""
+    """Process-wide singleton shared by gateway router and chat tools.
+
+    S3-4 merge wiring: the singleton's whitelist seam is bound to the
+    GOV B3 data plane (``src.ai.governance_control.is_tool_allowed``),
+    so the high-risk 电脑操控 category is granted per-Bot by the Owner
+    only. If the governance module cannot be imported the service
+    keeps its fail-closed deny-all default."""
     global _default_service
     if _default_service is None:
         with _default_lock:
             if _default_service is None:
-                _default_service = DesktopSessionService()
+                service = DesktopSessionService()
+                try:
+                    from src.ai.governance_control import (
+                        is_tool_allowed as _gov_is_tool_allowed,
+                    )
+
+                    service.set_whitelist_check(_gov_is_tool_allowed)
+                except Exception:  # noqa: BLE001 - stay fail-closed deny-all
+                    pass
+                _default_service = service
     return _default_service
 
 
