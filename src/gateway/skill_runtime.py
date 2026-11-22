@@ -29,7 +29,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
-from .skill_import import DEFAULT_LIMITS
+from .skill_import import DEFAULT_LIMITS, resolve_source_tier
 from .skill_store import SkillStore
 
 logger = logging.getLogger(__name__)
@@ -1446,6 +1446,57 @@ def sha256_file(path: str) -> str:
 
 
 # ---------------------------------------------------------------------- #
+# 沙箱派发判定（S3-4：沙箱接 SkillRuntime 派发）
+# ---------------------------------------------------------------------- #
+def _is_plugin_migration(record: Dict[str, Any]) -> bool:
+    """这条技能记录是不是由旧插件迁移来的（转换时在清单里留了标记）。"""
+    for source in (record.get("raw_frontmatter"), record.get("metadata")):
+        if isinstance(source, dict) and str(
+            source.get("migrated_from") or ""
+        ).startswith("legacy-plugin"):
+            return True
+    return False
+
+
+def sandbox_route(
+    record: Dict[str, Any],
+    package: Dict[str, Any],
+    entry: Dict[str, Any],
+    *,
+    platform: Optional[str] = None,
+) -> bool:
+    """本次运行是否经沙箱执行器（``skill_sandbox``）派发。
+
+    口径（迁移来的 / 外部技能包一律经沙箱；内置技能保持既有行为）：
+
+    * 沙箱执行器只支持 python 入口，非 python 入口不派发沙箱，
+      继续走正式运行时（Windows 低完整性 + Job，其他平台如实报错）。
+    * 旧插件迁移包（清单带 ``migrated_from: legacy-plugin`` 标记）
+      一律沙箱——它们是机械转换的一次性脚本，正合沙箱语义。
+    * 第三方包（``source_tier=third_party``，含未声明分级的保守兜底）
+      一律沙箱：来源分级在 S3-3 就定为「只影响执行策略」，外部包
+      没有走正式运行时的路径。
+    * 非 Windows 平台：正式执行面是 Windows 专用（``_launch`` 直接
+      拒绝），沙箱是唯一可强制的执行路径，python 入口一律经沙箱；
+      Windows 上 ``own`` / ``official`` 的内置技能仍走正式运行时，
+      行为不回归。
+    """
+    if str(entry.get("interpreter") or "") != "python":
+        return False
+    if _is_plugin_migration(record):
+        return True
+    tier = resolve_source_tier(
+        str(record.get("source_tier") or ""),
+        record_source=str(record.get("source") or ""),
+    )
+    if tier == "third_party":
+        return True
+    if (platform or os.name) != "nt":
+        return True
+    return False
+
+
+# ---------------------------------------------------------------------- #
 # 给 skills.py 用的组合门面
 # ---------------------------------------------------------------------- #
 class SkillRuntime:
@@ -1558,6 +1609,34 @@ class SkillRuntime:
                 }
             )
             return "pending_approval", pending
+        if sandbox_route(record, package, entry):
+            # 迁移来的 / 外部技能包经沙箱派发：沙箱执行器内部还会再查
+            # 一次同一张审批表（fail-closed），这里不重复造闸门。
+            # 延迟导入避免与 skill_sandbox 的循环依赖。
+            from .skill_sandbox import run_entrypoint_sandboxed
+
+            result = run_entrypoint_sandboxed(
+                record=record,
+                package=package,
+                entrypoint_id=entrypoint_id,
+                params=params,
+                requester=requester,
+            )
+            result.setdefault("employee", employee or "")
+            result.setdefault("skill_name", str(record.get("name") or ""))
+            result["via"] = "sandbox"
+            result["finished_at"] = _now()
+            try:
+                _update_latest(result)
+            except OSError:
+                logger.exception("skill runtime: failed to persist latest (sandbox)")
+            if str(approval.get("mode") or "") == "once":
+                # 与正式运行时同一语义：一次性授权跑完即消费。
+                try:
+                    self.approvals.consume(str(approval.get("approval_id")))
+                except Exception:  # pragma: no cover
+                    logger.exception("skill runtime: consume approval failed")
+            return "finished", result
         result = run_package(
             skill_id=skill_id,
             skill_name=str(record.get("name") or ""),
