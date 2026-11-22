@@ -7,7 +7,11 @@
 - POST   /examples/seed       写入手工种子范例（幂等）
 - POST   /examples/harvest    从既有会话记录沉淀（body 给 turns 列表）
 
-本面没有任何训练/微调端点：一期零训练成本，真微调与考试门在 S3-4。
+S3-4 二期补微调面（同前缀，Owner-only）：
+- GET  /finetune/status   通道核实结论 + 流水线状态（如实标付费前一步）
+- POST /finetune/export   导出训练集快照（只含公开/内部级、已脱敏）
+- POST /finetune/submit   提交训练任务——真通道一律被费用/通道护栏
+  拒绝并给人话原因（本期停在付费前一步，不产生任何费用、不虚构任务）
 """
 
 from __future__ import annotations
@@ -97,6 +101,48 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
     def post_seed(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
         _require_root(viewer)
         return seed_examples(_get_store())
+
+    @router.get("/finetune/status")
+    def finetune_status(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        _require_root(viewer)
+        from src.ai.distill_finetune import CHANNEL_VERIFICATIONS
+
+        return {
+            "pipeline_status": "awaiting_paid_channel",
+            "note": "流水线已建到付费前一步：没有已核实可用且已配置的真训练通道，本期不产生训练费用、没有已训练的学生模型。",
+            "channels": CHANNEL_VERIFICATIONS,
+        }
+
+    @router.post("/finetune/export")
+    def finetune_export(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        _require_root(viewer)
+        from src.ai.distill_finetune import export_dataset, split_train_heldout
+
+        store = _get_store()
+        split = split_train_heldout(store)
+        heldout_ids = [ex["example_id"] for ex in split["heldout"]]
+        snapshot = export_dataset(store, exclude_ids=heldout_ids)
+        snapshot.pop("jsonl", None)
+        return {"snapshot": snapshot, "heldout_count": len(heldout_ids)}
+
+    @router.post("/finetune/submit")
+    def finetune_submit(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        _require_root(viewer)
+        from src.ai.distill_finetune import (
+            DeepSeekChannel,
+            FineTuneService,
+            export_dataset,
+            split_train_heldout,
+        )
+
+        store = _get_store()
+        split = split_train_heldout(store)
+        snapshot = export_dataset(
+            store, exclude_ids=[ex["example_id"] for ex in split["heldout"]]
+        )
+        return FineTuneService().submit_job(
+            DeepSeekChannel(), snapshot, base_model="deepseek-v4-flash"
+        )
 
     @router.post("/examples/harvest")
     def post_harvest(payload: HarvestRequest,
