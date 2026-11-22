@@ -771,6 +771,16 @@ def resolve_light_first_chain(
     return FailoverProvider(providers, labels=labels)
 
 
+def _build_sensitive_local_provider(status, *, visible_to=None, allow_unowned=False, allow_owners=None, allow_env_fallback=True):
+    """Build ONLY a local Ollama provider for a sensitive task."""
+    profiles = catalog_from_store(visible_to=visible_to, allow_unowned=allow_unowned, allow_owners=allow_owners)
+    for prof in profiles.values():
+        if prof.tier == ModelTier.LOCAL and str(prof.provider).lower() == ProviderType.OLLAMA:
+            return resolve_provider(prof.model_id, visible_to=visible_to, allow_unowned=allow_unowned, allow_owners=allow_owners, allow_env_fallback=allow_env_fallback)
+    model = status.models[0] if status.models else "qwen2.5:3b"
+    return ProviderFactory.create_provider(ProviderType.OLLAMA, name="liuhao-assistant", model=model, api_key="[REDACTED]")
+
+
 def provider_for_task(
     task_type: Optional[str] = None,
     *,
@@ -780,6 +790,10 @@ def provider_for_task(
     allow_owners: Optional[List[str]] = None,
     allow_env_fallback: bool = True,
     light_first: bool = False,
+    sensitivity: Any = None,
+    metadata: Optional[Dict[str, Any]] = None,
+    bot_card: Optional[Dict[str, Any]] = None,
+    ollama_probe: Any = None,
 ) -> BaseProvider:
     """Provider for a **live** call, routed through model management.
 
@@ -795,6 +809,15 @@ def provider_for_task(
     Every branch logs its decision and reason; ``LIUHAO_MODEL_ROUTER=off``
     remains available as a rollout rollback.
     """
+    # S3-3: sensitive rule outranks explicit/cost(V9 light_first)/default routing.
+    from src.ai.sensitive_routing import SensitiveTaskHeldError, is_sensitive, probe_ollama, record_audit
+    if is_sensitive(sensitivity, metadata, bot_card):
+        status = ollama_probe() if callable(ollama_probe) else probe_ollama()
+        if not status.available:
+            record_audit({"event": "sensitive_task_held", "status": SensitiveTaskHeldError.status, "ollama_state": status.state.value, "task_type": task_type})
+            raise SensitiveTaskHeldError(status)
+        record_audit({"event": "sensitive_task_routed_local", "ollama_state": status.state.value, "model": status.models[0] if status.models else None, "task_type": task_type})
+        return _build_sensitive_local_provider(status, visible_to=visible_to, allow_unowned=allow_unowned, allow_owners=allow_owners, allow_env_fallback=allow_env_fallback)
     if model_id:
         logger.info("model routing skipped: explicit model_id=%s", model_id)
         return resolve_provider(
