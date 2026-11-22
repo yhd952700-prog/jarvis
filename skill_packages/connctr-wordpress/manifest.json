@@ -1,0 +1,37 @@
+{
+  "name": "connctr-wordpress",
+  "version": "1.0.0",
+  "author": "LIUHAO CONNCTR (S3-3)",
+  "description": "WordPress 连接器（连接中心首批）：应用密码/站点令牌口径（Basic Auth），复用 wordpress_adapter 存量适配器，不走 OAuth、不收登录密码。",
+  "capabilities": [
+    "wordpress:posts:read",
+    "wordpress:posts:write",
+    "wordpress:media:write"
+  ],
+  "permissions": [
+    "network:site-configured-wp-json",
+    "vault:connctr/wordpress"
+  ],
+  "risk": "medium",
+  "license": "proprietary",
+  "metadata": {
+    "connection": {
+      "service_id": "wordpress",
+      "method": "application_password",
+      "connect_endpoint": "POST /v1/connection-center/wordpress/connect",
+      "validation": "GET wp-json/wp/v2/users/me (wordpress_adapter.connect)",
+      "password_collected": false,
+      "credential_ref": "connctr/wordpress",
+      "scopes": [
+        "posts:read",
+        "posts:write",
+        "media:write"
+      ]
+    },
+    "approval": {
+      "on_connect": "owner_enters_application_password",
+      "on_first_run": "skill_runtime_first_run_approval",
+      "on_revoke": "POST /v1/connection-center/wordpress/revoke"
+    }
+  }
+}

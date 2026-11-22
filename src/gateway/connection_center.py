@@ -1,0 +1,109 @@
+"""连接中心 HTTP 面（S3-3 CONNCTR，后端先行；合并 UI 排 A3 后，本文件不含 UI）。
+
+端点前缀 /v1/connection-center：
+  GET    ""                              聚合列表（中心+integrations+MCP 只读聚合）
+  GET    "/{service_id}"                 详情
+  POST   "/{service_id}/revoke"          一键撤销（删凭据+置失效+审计）
+  PUT    "/{service_id}/visible-bots"    设置 Bot 可见名单
+  POST   "/{service_id}/oauth/start"     发起 OAuth 授权码流（返回 authorize_url+state）
+  GET    "/oauth/callback/{service_id}"  本机 OAuth 回调（state 校验→换 token→存 vault）
+  POST   "/wordpress/connect"            WordPress 应用密码连接（不经 OAuth、不收站点密码以外的口径）
+审批衔接：连接/撤销是写操作，路由在 main.py 挂 _require_human；技能包
+首次运行授权仍走 skill_runtime 既有审批，本面不新增执行入口。
+"""
+from __future__ import annotations
+
+from typing import Any, Dict, List, Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
+
+from .account_context import AccountContext, require_account_principal
+from src.integrations.connection_center import (
+    ConnectionCenter, OAuthStateError, aggregate_statuses,
+)
+
+router = APIRouter(prefix="/v1/connection-center", tags=["connection-center"])
+
+_center_singleton: Optional[ConnectionCenter] = None
+
+
+def get_center() -> ConnectionCenter:
+    global _center_singleton
+    if _center_singleton is None:
+        _center_singleton = ConnectionCenter()
+    return _center_singleton
+
+
+def set_center(center: Optional[ConnectionCenter]) -> None:
+    """测试注入 stub 中心/vault。"""
+    global _center_singleton
+    _center_singleton = center
+
+
+@router.get("")
+def list_center(context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    center = get_center()
+    return {"connections": aggregate_statuses(center), "center": center.list()}
+
+
+@router.get("/{service_id}")
+def get_one(service_id: str, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    entry = get_center().get(service_id)
+    if entry is None:
+        raise HTTPException(status_code=404, detail=f"没有连接条目：{service_id}")
+    return entry
+
+
+class RevokeIn(BaseModel):
+    pass
+
+
+@router.post("/{service_id}/revoke")
+def revoke(service_id: str, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    return get_center().revoke(service_id, actor=context.principal)
+
+
+class VisibleBotsIn(BaseModel):
+    visible_bots: List[str] = Field(default_factory=list)
+
+
+@router.put("/{service_id}/visible-bots")
+def set_visible_bots(service_id: str, body: VisibleBotsIn, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    return get_center().set_visible_bots(service_id, body.visible_bots, actor=context.principal)
+
+
+class OAuthStartIn(BaseModel):
+    redirect_uri: str = Field(..., min_length=1, max_length=500)
+    scopes: Optional[List[str]] = None
+
+
+@router.post("/{service_id}/oauth/start")
+def oauth_start(service_id: str, body: OAuthStartIn, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    try:
+        return get_center().begin_oauth(service_id, redirect_uri=body.redirect_uri, scopes=body.scopes)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/oauth/callback/{service_id}")
+def oauth_callback(service_id: str, code: str = Query(default=""), state: str = Query(default="")) -> Dict[str, Any]:
+    try:
+        return get_center().handle_oauth_callback(service_id, code=code, state=state)
+    except OAuthStateError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+class WordPressConnectIn(BaseModel):
+    site_url: str = Field(..., min_length=1, max_length=500)
+    username: str = Field(..., min_length=1, max_length=200)
+    app_password: str = Field(..., min_length=1, max_length=500)
+    visible_bots: List[str] = Field(default_factory=list)
+
+
+@router.post("/wordpress/connect")
+def wordpress_connect(body: WordPressConnectIn, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    try:
+        return get_center().connect_wordpress(site_url=body.site_url, username=body.username, app_password=body.app_password, visible_bots=body.visible_bots, actor=context.principal)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
