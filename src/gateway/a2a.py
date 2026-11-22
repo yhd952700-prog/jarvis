@@ -1570,7 +1570,7 @@ MAINLINE = {
 # HTTP 路由（/v1/a2a；挂载见 src/gateway/main.py）
 # ---------------------------------------------------------------------------
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, WebSocket
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, WebSocket
 from pydantic import BaseModel, Field
 
 from .account_context import require_account_principal
@@ -1904,10 +1904,54 @@ def post_dispatch(body: DispatchBody, context=Depends(_principal)) -> Dict[str, 
                                   "payload": body.payload, "owner": context.principal})
 
 
+def todo_counts(context: Any, request: Optional[Request] = None) -> Dict[str, int]:
+    """F1 角标真值聚合：待办三类计数 + 合计（全产品唯一聚合口径）。
+
+    取数全部复用各域现成口径，不另写一份查询：
+    * 提醒待确认：``ReminderStore.count_pending_ack``（与
+      ``latest_pending_ack`` 同 WHERE）；store 经提醒服务的现成路径拿——
+      照 ``gateway/reminders.py`` 的 ``_service`` 模式：优先网关进程内
+      托管排程器对应的 service，否则默认 service 单例；
+    * 待批：``gateway/approvals.py`` 的 ``pending_approval_count`` +
+      ``_owners_for``（即 ``GET /v1/approvals/summary`` 的同一查询与
+      同一可见范围口径；视角由本端点的账号上下文同构构造）；
+    * 未确认通知：``list_notices(owner, only_unacked=True)`` 的条数，
+      owner 口径与本端点现状一致（``context.principal``）。
+    """
+    from ..tasks.reminders import get_reminder_service
+    from .ai_management import GoalViewer
+    from .approvals import _owners_for, pending_approval_count
+
+    host = getattr(request.app.state, "local_scheduler_host", None) if request is not None else None
+    scheduler = getattr(host, "scheduler", None) if host is not None else None
+    if scheduler is not None:
+        reminder_store = get_reminder_service(scheduler=scheduler).store
+    else:
+        reminder_store = get_reminder_service().store
+    reminders_pending_ack = reminder_store.count_pending_ack(context.principal)
+
+    viewer = GoalViewer(
+        principal=context.principal,
+        subtree=tuple(context.subtree or ()) or (context.principal,),
+        is_root=bool(context.is_root and not context.standalone),
+        standalone=bool(context.standalone),
+    )
+    approvals_pending = pending_approval_count(_owners_for(viewer))
+
+    notifications_unacked = len(list_notices(context.principal, only_unacked=True))
+    return {
+        "reminders_pending_ack": int(reminders_pending_ack),
+        "approvals_pending": int(approvals_pending),
+        "notifications_unacked": int(notifications_unacked),
+        "total": int(reminders_pending_ack) + int(approvals_pending) + int(notifications_unacked),
+    }
+
+
 @router.get("/notifications")
-def get_notifications(only_unacked: bool = Query(False),
+def get_notifications(request: Request, only_unacked: bool = Query(False),
                       context=Depends(_principal)) -> Dict[str, Any]:
     return {"notifications": list_notices(context.principal, only_unacked=only_unacked),
+            "counts": todo_counts(context, request),
             "note": "只推三类：做完了 / 卡住了 / 要他拍板；过程流水不推。"}
 
 

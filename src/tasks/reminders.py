@@ -849,6 +849,45 @@ class ReminderStore:
         items = self._query_deliveries(query, params)
         return items[0] if items else None
 
+    def count_pending_ack(self, user_id: str) -> int:
+        """待确认投递数（F1 角标真值）：与 ``latest_pending_ack`` 完全同 WHERE 的 COUNT。
+
+        口径：``reminder_deliveries`` 中 ``user_id`` 名下、
+        ``ack_status IS NULL``、``status IN ('delivered', 'missed')``、
+        且 ``reminder_id != DIGEST_REMINDER_ID``（摘要条目不单独计数）。
+        数值只从存储层现算，不由前端推算。
+        """
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT COUNT(*) FROM reminder_deliveries WHERE user_id = ?"
+                " AND ack_status IS NULL AND status IN ('delivered', 'missed')"
+                " AND reminder_id != ?",
+                (user_id, DIGEST_REMINDER_ID),
+            ).fetchone()
+        return int(row[0]) if row else 0
+
+    def count_upcoming(
+        self, user_id: str, *, now_iso: Optional[str] = None
+    ) -> int:
+        """未到期提醒数（F1 角标真值）：在册且下次触发时刻还在未来的提醒数。
+
+        口径（已核实表语义）：``reminders.run_at`` 是下一次触发时刻，
+        以 UTC naive ISO 文本存储（写入走 ``_to_utc_naive``，与
+        ``src._time.utc_now()`` 同格式，可直接文本比较）；
+        ``status='active'`` 表示在册（未取消、未完成）。
+        因此未到期 = ``status='active' AND run_at > now``。
+        ``now_iso`` 缺省取当前 UTC naive 时刻，供测试注入固定时刻。
+        """
+        if now_iso is None:
+            now_iso = datetime.now(timezone.utc).replace(tzinfo=None).isoformat()
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT COUNT(*) FROM reminders WHERE user_id = ?"
+                " AND status = 'active' AND run_at > ?",
+                (user_id, now_iso),
+            ).fetchone()
+        return int(row[0]) if row else 0
+
     def ack_delivery(
         self, delivery_id: int, user_id: str, ack_status: str, now_iso: str
     ) -> bool:

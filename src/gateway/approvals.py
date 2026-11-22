@@ -70,6 +70,20 @@ def _is_root(viewer: Any) -> bool:
     return bool(real is not None and real.is_root)
 
 
+def pending_approval_count(owners: Optional[List[str]]) -> int:
+    """待批计数（F1 角标真值）：与 ``GET /v1/approvals/summary`` 同一查询口径。
+
+    唯一实现处：``get_workflow_store().list_approvals(status="pending",
+    owners=owners, limit=200)`` 的条数。summary 端点与 a2a 通知聚合面
+    都只准调用本函数，不许另写一份 SQL/查询口径。
+    """
+    return len(
+        get_workflow_store().list_approvals(
+            status="pending", owners=owners, limit=200
+        )
+    )
+
+
 def _stamp(item: Dict[str, Any]) -> Dict[str, Any]:
     from .workflow import _stamp_times
 
@@ -135,6 +149,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     @router.get("/summary")
     def approval_summary(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
         owners = _owners_for(viewer)
+        pending_count = pending_approval_count(owners)
         pending = _store().list_approvals(status="pending", owners=owners, limit=200)
         now = time.time()
         overdue = 0
@@ -148,7 +163,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 overdue += 1
             elif remaining <= 300:
                 soon += 1
-        return {"pending": len(pending), "overdue": overdue, "due_within_5m": soon}
+        return {"pending": pending_count, "overdue": overdue, "due_within_5m": soon}
 
     @router.get("")
     def list_approvals(

@@ -135,12 +135,18 @@ def _calendar_section(owner: str, today, tz: ZoneInfo, store: Any) -> List[str]:
 
 
 def _default_approvals_counter(owner: str):
-    """待审批计数：工作流存储里 owner 名下 pending 的审批（标题取前 3）。"""
+    """待审批计数：工作流存储里 owner 名下 pending 的审批（标题取前 3）。
+
+    F1 对齐：与 ``GET /v1/approvals/summary`` 同一查询口径——
+    ``list_approvals(status="pending", owners=[owner])``（此前误传
+    store 不存在的 ``owner_account_id`` 参数，调用必抛错、简报里
+    永远只能写「暂时读不到」，现按 summary 同口径修正）。
+    """
     from src.workflow.store import get_workflow_store
 
     store = get_workflow_store()
     approvals = store.list_approvals(
-        owner_account_id=owner, status="pending", limit=50
+        status="pending", owners=[owner], limit=50
     )
     titles = [str(item.get("title") or item.get("id") or "") for item in approvals[:3]]
     return len(approvals), titles
