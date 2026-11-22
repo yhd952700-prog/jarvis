@@ -186,6 +186,22 @@ CHAT_TOOL_GRADES: Dict[str, Dict[str, Any]] = {
         "source_kind": "builtin",
         "default_enabled": False,
     },
+    # 机主纠错规矩（S3-2 纠错回路）：查询只读 A 档默认开；沉淀/撤销是
+    # 写数据，B 档默认关，Owner 在技能页开启后进聊天工具集。
+    "liuhao.correction_rules.list": {
+        "grade": "A",
+        "permissions": ["read"],
+        "confirm": "none",
+        "source_kind": "builtin",
+        "default_enabled": True,
+    },
+    "liuhao.correction_rules.manage": {
+        "grade": "B",
+        "permissions": ["write"],
+        "confirm": "none",
+        "source_kind": "builtin",
+        "default_enabled": False,
+    },
     # Bot/分组管理 + 立即备份（完善第二轮 D 精而简审计补的聊天通路）：
     # 写本账号数据，B 档默认关，Owner 在技能页开启后进聊天工具集。
     "liuhao.workbench.bots": {

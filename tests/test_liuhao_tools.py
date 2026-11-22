@@ -66,6 +66,8 @@ def test_make_tools_builtin_set_is_exact():
         "inspect_skill_package",
         # 大升级第二季 V3 新增 A 档（只读状态，默认开）：
         "android_app_status",
+        # 第三季 S3-2 新增 A 档（只读，默认开）：机主纠错规矩查询。
+        "list_correction_rules",
     }
     assert {t.name for t in tools} == expected
 
@@ -102,6 +104,9 @@ def test_make_tools_full_set_is_exact_with_disabled_included():
         "team_orchestrate",
         # 第二季 V9 新增（B 档默认关）：成本智能路由开关。
         "cost_routing",
+        # 第三季 S3-2 新增：纠错规矩查询（A 档默认开，见默认集断言）+
+        # 纠错规矩沉淀/撤销（B 档默认关，写数据）。
+        "list_correction_rules", "manage_correction_rules",
     }
     assert {t.name for t in tools} == expected
 
@@ -112,9 +117,10 @@ def test_tools_registered_active():
     # + 大升级新增 A 档 4 个（usage_report / check_update / voice_status /
     # morning_briefing），见 test_make_tools_builtin_set_is_exact。
     # + 第二季 V7 新增 A 档 2 个（list_skill_packages / inspect_skill_package）
-    # + 第二季 V3 新增 A 档 1 个（android_app_status）。
+    # + 第二季 V3 新增 A 档 1 个（android_app_status）
+    # + 第三季 S3-2 新增 A 档 1 个（list_correction_rules，纠错规矩查询）。
     # B 档默认关，不进注册表。
-    assert len(a._tool_list) == 18
+    assert len(a._tool_list) == 19
     for t in a._tool_list:
         assert a.tools.status(t.tool_id).value == "active"
 

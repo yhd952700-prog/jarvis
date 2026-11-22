@@ -85,6 +85,19 @@ class ProbationStateRequest(BaseModel):
     reason: str = Field(default="", max_length=500)
 
 
+class CorrectionRuleCreateRequest(BaseModel):
+    """沉淀一条纠正规矩（S3-2 纠错回路）的请求体。"""
+
+    content: str = Field(min_length=1, max_length=2000)
+    source: str = Field(default="", max_length=500)
+
+
+class CorrectionRuleRevokeRequest(BaseModel):
+    """撤销一条纠正规矩的请求体（撤销留痕不删史）。"""
+
+    reason: str = Field(default="", max_length=500)
+
+
 # ─── 通用小工具 ────────────────────────────────────────────────
 
 
@@ -986,6 +999,140 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     ) -> Dict[str, Any]:
         """机主手动打回试用期：回到件件必审，连续达标计数清零。"""
         return _set_probation(name, "probation", req, viewer)
+
+    # ── 纠错规矩（S3-2 纠错回路）────────────────────────────
+    # 口径见 src/ai/correction_rules.py：规矩新增/撤销全记审计，
+    # 撤销留痕不删史；列表默认给「对该 Bot 生效」的集合（全局+专属）。
+
+    @router.get("/correction-rules/global")
+    def list_global_correction_rules(
+        include_revoked: bool = False, viewer: Any = Depends(dependency)
+    ) -> Dict[str, Any]:
+        """全局纠错规矩列表（对所有 Bot 生效）。"""
+        from ..ai.correction_rules import GLOBAL_SCOPE, list_correction_rules
+
+        _require(viewer)
+        rules = list_correction_rules(
+            GLOBAL_SCOPE, include_revoked=include_revoked
+        )
+        return {"bot": GLOBAL_SCOPE, "scope": "global", "rules": rules}
+
+    @router.post("/correction-rules/global")
+    def add_global_correction_rule(
+        req: CorrectionRuleCreateRequest, viewer: Any = Depends(dependency)
+    ) -> Dict[str, Any]:
+        """沉淀一条全局纠错规矩（对所有 Bot 生效）。"""
+        from ..ai.correction_rules import (
+            GLOBAL_SCOPE,
+            CorrectionRuleError,
+            CorrectionRuleStoreError,
+            add_correction_rule,
+        )
+
+        principal = _require(viewer)
+        try:
+            rule = add_correction_rule(
+                GLOBAL_SCOPE, req.content, source=req.source, by=principal or "owner"
+            )
+        except CorrectionRuleError as exc:
+            raise _http(400, "invalid_correction_rule", str(exc)) from exc
+        except CorrectionRuleStoreError as exc:
+            raise _http(500, "correction_rule_store_failed", str(exc)) from exc
+        return {"rule": rule}
+
+    @router.get("/{name}/correction-rules")
+    def list_correction_rules_for_bot(
+        name: str,
+        include_revoked: bool = False,
+        viewer: Any = Depends(dependency),
+    ) -> Dict[str, Any]:
+        """按 Bot 查规矩：默认返回对该 Bot 生效的全部（全局 + 专属）。"""
+        from ..ai.correction_rules import list_correction_rules
+
+        _require(viewer)
+        manager = _manager()
+        emp = _visible_or_404(manager, name, viewer)
+        rules = list_correction_rules(
+            effective_for=emp.name, include_revoked=include_revoked
+        )
+        return {"bot": emp.name, "rules": rules}
+
+    @router.post("/{name}/correction-rules")
+    def add_correction_rule_for_bot(
+        name: str,
+        req: CorrectionRuleCreateRequest,
+        viewer: Any = Depends(dependency),
+    ) -> Dict[str, Any]:
+        """把机主的一次纠正沉淀为该 Bot 的常驻规矩。"""
+        from ..ai.correction_rules import (
+            CorrectionRuleError,
+            CorrectionRuleStoreError,
+            add_correction_rule,
+        )
+
+        principal = _require(viewer)
+        manager = _manager()
+        emp = _writable_or_404(manager, name, viewer)
+        try:
+            rule = add_correction_rule(
+                emp.name, req.content, source=req.source, by=principal or "owner"
+            )
+        except CorrectionRuleError as exc:
+            raise _http(400, "invalid_correction_rule", str(exc)) from exc
+        except CorrectionRuleStoreError as exc:
+            raise _http(500, "correction_rule_store_failed", str(exc)) from exc
+        return {"bot": emp.name, "rule": rule}
+
+    @router.post("/{name}/correction-rules/{rule_id}/revoke")
+    def revoke_correction_rule_for_bot(
+        name: str,
+        rule_id: str,
+        req: Optional[CorrectionRuleRevokeRequest] = Body(default=None),
+        viewer: Any = Depends(dependency),
+    ) -> Dict[str, Any]:
+        """撤销一条规矩（可撤销该 Bot 专属或全局规矩）：留痕不删史。"""
+        from ..ai.correction_rules import (
+            CorrectionRuleError,
+            CorrectionRuleStoreError,
+            revoke_correction_rule,
+        )
+
+        principal = _require(viewer)
+        manager = _manager()
+        emp = _writable_or_404(manager, name, viewer)
+        try:
+            rule = revoke_correction_rule(
+                rule_id, by=principal or "owner", reason=(req.reason if req else "")
+            )
+        except CorrectionRuleError as exc:
+            raise _http(404, "correction_rule_not_found", str(exc)) from exc
+        except CorrectionRuleStoreError as exc:
+            raise _http(500, "correction_rule_store_failed", str(exc)) from exc
+        return {"bot": emp.name, "rule": rule}
+
+    @router.post("/correction-rules/{rule_id}/revoke")
+    def revoke_correction_rule_global(
+        rule_id: str,
+        req: Optional[CorrectionRuleRevokeRequest] = Body(default=None),
+        viewer: Any = Depends(dependency),
+    ) -> Dict[str, Any]:
+        """按 id 撤销任意一条规矩（不经某个 Bot 的页面时用）。"""
+        from ..ai.correction_rules import (
+            CorrectionRuleError,
+            CorrectionRuleStoreError,
+            revoke_correction_rule,
+        )
+
+        principal = _require(viewer)
+        try:
+            rule = revoke_correction_rule(
+                rule_id, by=principal or "owner", reason=(req.reason if req else "")
+            )
+        except CorrectionRuleError as exc:
+            raise _http(404, "correction_rule_not_found", str(exc)) from exc
+        except CorrectionRuleStoreError as exc:
+            raise _http(500, "correction_rule_store_failed", str(exc)) from exc
+        return {"rule": rule}
 
     return router
 

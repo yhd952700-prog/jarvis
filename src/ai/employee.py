@@ -103,6 +103,24 @@ class TaskStatus(Enum):
     FAILED = "failed"
 
 
+def _correction_rules_block(agent: "Agent") -> str:
+    """本 Agent 当前生效的机主纠错规矩段（无规矩/读失败 → 空串）。
+
+    归属键取 ``metadata["bot_key"]``（员工在 ``_create_agents`` 写入、
+    agent_factory 在构造时写入）；没有归属键时只取全局规矩——全局规矩
+    对所有 Bot 生效，这一点不依赖归属键是否齐全。
+    """
+    try:
+        from .correction_rules import correction_rules_block
+
+        bot_key = ""
+        if isinstance(getattr(agent, "metadata", None), dict):
+            bot_key = str(agent.metadata.get("bot_key") or "")
+        return correction_rules_block(bot_key)
+    except Exception:  # noqa: BLE001 - 规矩注入失败不打断执行（模块内已记日志）
+        return ""
+
+
 @dataclass
 class Agent:
     """Represents an AI agent in the employee pool."""
@@ -143,6 +161,13 @@ class Agent:
         try:
             # Build prompt with system prompt
             full_prompt = f"{self.system_prompt}\n\nTask: {task}" if self.system_prompt else task
+
+            # 机主纠错规矩注入（S3-2 纠错回路）：执行时动态读规矩库，
+            # 新增/撤销立即生效，不需重建 Agent；读不到规矩段就不加，
+            # 绝不因规矩库故障打断任务本身（失败在 correction_rules 里记日志）。
+            rules_block = _correction_rules_block(self)
+            if rules_block:
+                full_prompt = f"{rules_block}\n\n{full_prompt}"
 
             # Generate response with retry（执行前按当前配置解析：
             # 控制台改 Key / 改默认模型后无需重启即可生效）。
@@ -401,6 +426,9 @@ class Employee:
                 provider=self.provider,
                 provider_resolver=self._provider_resolver,
                 system_prompt=system_prompt,
+                # 纠错规矩的归属键（src/ai/correction_rules.py）：Agent.execute
+                # 按此键动态注入本员工的生效规矩；随 metadata 一起落盘。
+                metadata={"bot_key": self.name},
             )
             self.agents[agent_id] = agent
 

@@ -493,6 +493,118 @@ def make_tools(
 
     tools.append(build_reminder_tool(principal))
 
+    # ============ 机主纠错规矩（S3-2 纠错回路） ============
+    # 机主在聊天里纠正 Bot 后，用 manage_correction_rules 显式沉淀成
+    # 常驻规矩（一句话存规矩）；list_correction_rules 查、manage 的
+    # revoke 撤销。实现全在 src/ai/correction_rules.py，这里只做聊天
+    # 通路。注意：不做纠正自动识别——只有机主明确要求记规矩时才调用。
+    def list_correction_rules(
+        bot: str = "", include_revoked: bool = False, **kwargs: Any
+    ) -> str:
+        """列出纠错规矩：bot 为空/「全局」查全局；给 Bot 名查对它生效的全部。"""
+        from ..correction_rules import (
+            GLOBAL_SCOPE,
+            list_correction_rules as _list_rules,
+            normalise_scope,
+        )
+
+        scope = normalise_scope(bot or kwargs.get("scope") or "")
+        if scope == GLOBAL_SCOPE:
+            rules = _list_rules(GLOBAL_SCOPE, include_revoked=bool(include_revoked))
+            label = "全局"
+        else:
+            rules = _list_rules(
+                effective_for=scope, include_revoked=bool(include_revoked)
+            )
+            label = scope
+        if not rules:
+            return f"「{label}」暂无纠错规矩。"
+        return _serialize({"bot": label, "rules": rules})
+
+    def manage_correction_rules(
+        action: str = "",
+        bot: str = "",
+        content: str = "",
+        source: str = "",
+        rule_id: str = "",
+        reason: str = "",
+        **kwargs: Any,
+    ) -> str:
+        """沉淀/撤销纠错规矩：action=add 存一条；action=revoke 按 id 撤销。"""
+        from ..correction_rules import (
+            CorrectionRuleError,
+            CorrectionRuleStoreError,
+            add_correction_rule,
+            revoke_correction_rule,
+        )
+
+        act = str(action or kwargs.get("op") or "").strip().lower()
+        try:
+            if act == "add":
+                text = str(content or kwargs.get("rule") or "").strip()
+                if not text:
+                    return "add 需要 content 参数（规矩内容）。"
+                rule = add_correction_rule(
+                    bot or "",
+                    text,
+                    source=str(source or kwargs.get("correction") or ""),
+                    by=principal,
+                )
+                return _serialize({"status": "ok", "rule": rule})
+            if act == "revoke":
+                rid = str(rule_id or kwargs.get("id") or "").strip()
+                if not rid:
+                    return "revoke 需要 rule_id 参数（先用 list_correction_rules 查 id）。"
+                rule = revoke_correction_rule(
+                    rid, by=principal, reason=str(reason or "")
+                )
+                return _serialize({"status": "ok", "rule": rule})
+        except (CorrectionRuleError, CorrectionRuleStoreError) as exc:
+            return _serialize({"status": "failed", "error": str(exc)})
+        return "action 只支持 add（沉淀规矩）或 revoke（撤销规矩）。"
+
+    tools.append(
+        Tool(
+            tool_id="liuhao.correction_rules.list",
+            name="list_correction_rules",
+            version="1.0.0",
+            description="查询机主纠错规矩：bot 留空查全局规矩，给 Bot 名查对该 Bot 生效的全部规矩（全局+专属）",
+            capability="correction_rules.list",
+            schema={
+                "type": "object",
+                "properties": {
+                    "bot": {"type": "string", "default": ""},
+                    "include_revoked": {"type": "boolean", "default": False},
+                },
+            },
+            fn=list_correction_rules,
+            risk="LOW",
+        )
+    )
+    tools.append(
+        Tool(
+            tool_id="liuhao.correction_rules.manage",
+            name="manage_correction_rules",
+            version="1.0.0",
+            description="沉淀或撤销机主纠错规矩：机主明确纠正 Bot 并要求记住时用 action=add 把纠正存成常驻规矩（bot=Bot 名，留空/全局=对所有 Bot 生效；content=规矩内容；source=纠正原话摘要）；action=revoke 按 rule_id 撤销",
+            capability="correction_rules.manage",
+            schema={
+                "type": "object",
+                "properties": {
+                    "action": {"type": "string", "enum": ["add", "revoke"]},
+                    "bot": {"type": "string", "default": ""},
+                    "content": {"type": "string", "default": ""},
+                    "source": {"type": "string", "default": ""},
+                    "rule_id": {"type": "string", "default": ""},
+                    "reason": {"type": "string", "default": ""},
+                },
+                "required": ["action"],
+            },
+            fn=manage_correction_rules,
+            risk="LOW",
+        )
+    )
+
     # ============ Bot/分组管理 + 数据备份（完善第二轮 D 精而简审计补通路） ====
     # 审计发现：Boss 面板里「建 Bot」此前只能点界面——聊天工具集里没有
     # 任何 Bot/分组工具，模型在聊天里建不了 Bot；「备份」同样没有工具。
