@@ -1763,6 +1763,42 @@ class ProviderCapabilities:
 class BaseProvider:
     """Base class for all provider implementations."""
 
+    #: S3-3 推理深度 plumbing 的厂商键（与 reasoning_params 的口径一致）；
+    #: 空 = 该类不接深度参数（Mock/Failover 等）。
+    PROVIDER_KEY = ""
+    #: 最近一次请求实际带上的深度参数标签（未带时 ""），供记账/诊断读取。
+    last_reasoning_label: str = ""
+
+    def _reasoning_wire(self, kwargs: Dict[str, Any]) -> Dict[str, Any]:
+        """按本轮 ``route_grade`` 算出应合并进请求体的深度参数。
+
+        只读 ``kwargs`` 不弹出：重试路径会用同一份 kwargs 再调一次，
+        弹出会让第二次尝试丢参数。各 provider 的请求体都是显式构造，
+        ``route_grade`` 本身不会漏进上游请求体。
+
+        非 hard 档 / 厂商或模型不支持 → 空 dict，请求体逐字不变。
+        真带上参数时同步上报当前记账作用域（usage_meter），使账本能
+        分辨哪次调用带了深度参数；计量失败绝不影响生成。
+        """
+        grade = str((kwargs or {}).get("route_grade") or "")
+        if not self.PROVIDER_KEY or grade != "hard":
+            self.last_reasoning_label = ""
+            return {}
+        from .reasoning_params import reasoning_label, reasoning_params
+
+        params = reasoning_params(self.PROVIDER_KEY, self.model, grade)
+        self.last_reasoning_label = (
+            reasoning_label(self.PROVIDER_KEY, self.model, grade) if params else ""
+        )
+        if params and self.last_reasoning_label:
+            try:
+                from .usage_meter import report_reasoning
+
+                report_reasoning(self.last_reasoning_label)
+            except Exception:  # noqa: BLE001 - 计量不能影响生成
+                logger.debug("reasoning report skipped", exc_info=True)
+        return params
+
     def __init__(
         self,
         name: str,
@@ -2685,6 +2721,8 @@ def _guarded_transport_cls(module):
 class OpenAIProvider(BaseProvider):
     """OpenAI API provider integration using official openai Python SDK (1.x)."""
 
+    PROVIDER_KEY = "openai"
+
     def __init__(self, name: str, model: str, api_key: Optional[str] = None, **kwargs):
         super().__init__(name, model, api_key, **kwargs)
         # Store proxy config. Resolve through ``_provider_env`` so a value written
@@ -2887,6 +2925,8 @@ class OpenAIProvider(BaseProvider):
                 "messages": [{"role": "user", "content": prompt}],
                 "temperature": temperature,
             }
+            # S3-3：hard 档 + 推理模型时带 reasoning_effort，其余逐字不变。
+            create_params.update(self._reasoning_wire(kwargs))
             if max_tokens is not None:
                 create_params["max_tokens"] = max_tokens
             # Add response_format if specified (structured output support)
@@ -2932,6 +2972,7 @@ class OpenAIProvider(BaseProvider):
                 "messages": messages,
                 "temperature": temperature,
             }
+            params.update(self._reasoning_wire(kwargs))
             if max_tokens is not None:
                 params["max_tokens"] = max_tokens
             response = self._get_client().chat.completions.create(**params)
@@ -3008,6 +3049,7 @@ class OpenAIProvider(BaseProvider):
             "messages": messages,
             "temperature": temperature,
         }
+        params.update(self._reasoning_wire(kwargs))
         if max_tokens is not None:
             params["max_tokens"] = max_tokens
         response_cm = None
@@ -3061,6 +3103,8 @@ def _anthropic_base_url(raw: Optional[str]) -> str:
 # Anthropic provider (using official anthropic SDK)
 class AnthropicProvider(BaseProvider):
     """Anthropic API provider integration using official anthropic SDK."""
+
+    PROVIDER_KEY = "anthropic"
 
     def __init__(self, name: str, model: str, api_key: Optional[str] = None, **kwargs):
         super().__init__(name, model, api_key, **kwargs)
@@ -3180,12 +3224,24 @@ class AnthropicProvider(BaseProvider):
         )
         try:
             client = self._get_client()
-            response = client.messages.create(
-                model=model,
-                max_tokens=kwargs.get("max_tokens", 1000),
+            create_params: Dict[str, Any] = {
+                "model": model,
+                "max_tokens": kwargs.get("max_tokens", 1000),
                 # temperature removed for compatibility - use system prompt instead
-                messages=[{"role": "user", "content": prompt}],
-            )
+                "messages": [{"role": "user", "content": prompt}],
+            }
+            # S3-3：hard 档带手动扩展思考。官方约束 budget_tokens 必须
+            # 小于 max_tokens——默认 max_tokens=1000 会直接被上游拒绝，
+            # 故带 thinking 时同步抬到 ANTHROPIC_THINKING_MIN_MAX_TOKENS
+            # 下限（调用方显式给了更大值时尊重显式值）。
+            reasoning = self._reasoning_wire(kwargs)
+            if reasoning:
+                from .reasoning_params import ANTHROPIC_THINKING_MIN_MAX_TOKENS
+
+                create_params.update(reasoning)
+                if int(create_params["max_tokens"]) < ANTHROPIC_THINKING_MIN_MAX_TOKENS:
+                    create_params["max_tokens"] = ANTHROPIC_THINKING_MIN_MAX_TOKENS
+            response = client.messages.create(**create_params)
             text = self._response_text(response)
             if text:
                 usage = getattr(response, "usage", None)
@@ -3207,6 +3263,8 @@ class AnthropicProvider(BaseProvider):
 # Google provider (Gemini)
 class GoogleProvider(BaseProvider):
     """Google Gemini API provider integration."""
+
+    PROVIDER_KEY = "google"
 
     def __init__(self, name: str, model: str, api_key: Optional[str] = None, **kwargs):
         super().__init__(name, model, api_key, **kwargs)
@@ -3284,7 +3342,31 @@ class GoogleProvider(BaseProvider):
             )
         try:
             client = self._get_client(base_url)
-            response = client.models.generate_content(model=model, contents=prompt)
+            # S3-3：hard 档把 thinking_config 翻译成 SDK 的 ThinkingConfig
+            # （2.5 用 budget、3 用 level，映射在 reasoning_params 里分开）；
+            # 非 hard / 不支持的模型不传 config，请求逐字不变。
+            reasoning = self._reasoning_wire(kwargs)
+            if reasoning:
+                from google.genai import types as _genai_types
+
+                spec = reasoning.get("thinking_config") or {}
+                thinking_kwargs: Dict[str, Any] = {}
+                if "thinking_budget" in spec:
+                    thinking_kwargs["thinking_budget"] = spec["thinking_budget"]
+                if "thinking_level" in spec:
+                    level = spec["thinking_level"]
+                    enum = getattr(_genai_types, "ThinkingLevel", None)
+                    thinking_kwargs["thinking_level"] = (
+                        getattr(enum, str(level), level) if enum is not None else level
+                    )
+                config = _genai_types.GenerateContentConfig(
+                    thinking_config=_genai_types.ThinkingConfig(**thinking_kwargs)
+                )
+                response = client.models.generate_content(
+                    model=model, contents=prompt, config=config
+                )
+            else:
+                response = client.models.generate_content(model=model, contents=prompt)
             usage = getattr(response, "usage_metadata", None)
             if usage is not None:
                 self._note_usage(
@@ -3306,6 +3388,8 @@ class GoogleProvider(BaseProvider):
 # Ollama provider (self-hosted)
 class OllamaProvider(BaseProvider):
     """Ollama self-hosted model provider integration."""
+
+    PROVIDER_KEY = "ollama"
 
     def __init__(self, name: str, model: str, api_key: Optional[str] = None, **kwargs):
         super().__init__(name, model, api_key, **kwargs)
@@ -3352,7 +3436,8 @@ class OllamaProvider(BaseProvider):
             # direct connection.
             response = requests.post(
                 f"{base_url}/api/generate",
-                json={"model": model, "prompt": prompt, "stream": False},
+                # S3-3：hard 档 + 思考模型时合并 think 字段，其余逐字不变。
+                json={"model": model, "prompt": prompt, "stream": False, **self._reasoning_wire(kwargs)},
                 timeout=self.first_token_timeout,
                 proxies={"http": None, "https": None},
                 allow_redirects=False,
@@ -3419,7 +3504,7 @@ class OllamaProvider(BaseProvider):
         try:
             response = requests.post(
                 f"{base_url}/api/chat",
-                json={"model": model, "messages": messages, "stream": False},
+                json={"model": model, "messages": messages, "stream": False, **self._reasoning_wire(kwargs)},
                 timeout=self.first_token_timeout,
                 proxies={"http": None, "https": None},
                 allow_redirects=False,
@@ -3489,7 +3574,7 @@ class OllamaProvider(BaseProvider):
         cancel_token = kwargs.get("cancel_token")
         response = requests.post(
             f"{base_url}/api/chat",
-            json={"model": model, "messages": messages, "stream": True},
+            json={"model": model, "messages": messages, "stream": True, **self._reasoning_wire(kwargs)},
             timeout=self.first_token_timeout,
             proxies={"http": None, "https": None},
             stream=True,
@@ -3528,6 +3613,8 @@ class OllamaProvider(BaseProvider):
 class MoonshotProvider(BaseProvider):
     """Moonshot AI provider integration."""
 
+    PROVIDER_KEY = "moonshot"
+
     def __init__(self, name: str, model: str, api_key: Optional[str] = None, **kwargs):
         super().__init__(name, model, api_key, **kwargs)
         self._capabilities = ProviderCapabilities(
@@ -3564,7 +3651,9 @@ class MoonshotProvider(BaseProvider):
         try:
             response = requests.post(
                 f"{base_url}/chat/completions",
-                json={"model": model, "messages": messages, "stream": stream},
+                # S3-3：hard 档合并深度参数（K3 reasoning_effort / K2.x
+                # thinking 开关），其余逐字不变。
+                json={"model": model, "messages": messages, "stream": stream, **self._reasoning_wire(kwargs)},
                 headers=headers,
                 timeout=self.first_token_timeout,
                 stream=stream,
@@ -3638,6 +3727,8 @@ class MoonshotProvider(BaseProvider):
 class DeepSeekProvider(BaseProvider):
     """DeepSeek API provider integration."""
 
+    PROVIDER_KEY = "deepseek"
+
     def __init__(self, name: str, model: str, api_key: Optional[str] = None, **kwargs):
         super().__init__(name, model, api_key, **kwargs)
         self._capabilities = ProviderCapabilities(
@@ -3675,7 +3766,8 @@ class DeepSeekProvider(BaseProvider):
         try:
             response = requests.post(
                 f"{base_url}/chat/completions",
-                json={"model": model, "messages": messages, "stream": stream},
+                # S3-3：hard 档合并 thinking 开关 + reasoning_effort，其余逐字不变。
+                json={"model": model, "messages": messages, "stream": stream, **self._reasoning_wire(kwargs)},
                 headers=headers,
                 timeout=self.first_token_timeout,
                 stream=stream,

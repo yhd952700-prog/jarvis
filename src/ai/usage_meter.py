@@ -57,7 +57,22 @@ class UsageMeter:
         self._tokens_out = 0
         self._calls = 0
         self._model = ""
+        # S3-3 推理深度 plumbing 的记账面：本作用域内带深度参数的调用数与
+        # 最近一次的标签（如 ``openai:reasoning_effort=high``）。与 token
+        # 累加分开记——深度参数在请求发出时就确定，不依赖响应 usage 是否
+        # 拿得到（拿不到 usage 的调用同样要能分辨它带没带深度参数）。
+        self._reasoning = ""
+        self._reasoning_calls = 0
         self._by_label: Dict[str, Dict[str, Any]] = {}
+
+    def note_reasoning(self, label: str) -> None:
+        """记一次「带了深度参数」的调用（provider 构造请求体时调用）。"""
+        text = str(label or "").strip()
+        if not text:
+            return
+        with self._lock:
+            self._reasoning = text
+            self._reasoning_calls += 1
 
     def add(
         self,
@@ -102,6 +117,8 @@ class UsageMeter:
                 "total_tokens": total_tokens,
                 "calls": self._calls,
                 "model": self._model,
+                "reasoning": self._reasoning,
+                "reasoning_calls": self._reasoning_calls,
                 "reported": self._calls > 0,
                 "by_label": {
                     key: dict(value) for key, value in self._by_label.items()
@@ -161,6 +178,14 @@ def report_usage(model: str, tokens_in: int, tokens_out: int) -> None:
     meter.add(model, tokens_in, tokens_out, _LABEL.get())
 
 
+def report_reasoning(label: str) -> None:
+    """provider 带上深度参数发出请求时调用；无作用域时静默丢弃。"""
+    meter = _CURRENT.get()
+    if meter is None:
+        return
+    meter.note_reasoning(label)
+
+
 def snapshot(meter: Optional[UsageMeter] = None) -> Dict[str, Any]:
     """取当前（或指定）作用域的汇总；没有作用域时返回空账。"""
     target = meter or _CURRENT.get()
@@ -171,6 +196,8 @@ def snapshot(meter: Optional[UsageMeter] = None) -> Dict[str, Any]:
             "total_tokens": 0,
             "calls": 0,
             "model": "",
+            "reasoning": "",
+            "reasoning_calls": 0,
             "reported": False,
             "by_label": {},
         }
@@ -183,6 +210,7 @@ __all__ = [
     "current_meter",
     "label_scope",
     "meter_scope",
+    "report_reasoning",
     "report_usage",
     "snapshot",
     "use_meter",
