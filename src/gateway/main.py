@@ -2976,6 +2976,14 @@ def get_app() -> FastAPI:
         _build_approval_router(_workflow_viewer),
         dependencies=[Depends(_require_human)],
     )
+    # S3-2 PUSH2：试用期闸门审批（apr_*）的 HTTP 处置面——手机批文深链
+    # 落点与桌面端共用同一闸门账（ProbationGate.decide 唯一计数入口）。
+    from .gate_approvals import build_router as _build_gate_approval_router
+
+    app.include_router(
+        _build_gate_approval_router(_workflow_viewer),
+        dependencies=[Depends(_require_human)],
+    )
     app.include_router(
         _build_plan_router(_workflow_viewer),
         dependencies=[Depends(_require_human)],
