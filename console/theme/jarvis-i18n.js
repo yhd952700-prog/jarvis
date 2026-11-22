@@ -243,7 +243,9 @@
     "收起": "Collapse",
     "查资料": "Look up",
     "写邮件": "Write email",
-    "建 Bot": "Build a Bot"
+    "建 Bot": "Build a Bot",
+    "初始化表单在窄窗口下会被收起：把窗口拉宽到 768px 以上后刷新本页，即可在此创建账号；也可以在桌面端完成初始化。": "The setup form is hidden in narrow windows: widen the window to 768px or more and refresh this page to create your account here, or finish setup in the desktop app instead.",
+    "首次初始化需在这台电脑的桌面端完成，完成后回此页登录。": "First-time setup must be completed in the desktop app on this computer. Come back to this page to sign in afterwards."
   };
   window.JARVIS_I18N_DICT = DICT;
   /* reverse map so the overlays can still find the shell's real
