@@ -1446,6 +1446,33 @@ components:
       - corrected_text
       title: CorrectionBody
       type: object
+    CorrectionRuleCreateRequest:
+      description: 沉淀一条纠正规矩（S3-2 纠错回路）的请求体。
+      properties:
+        content:
+          maxLength: 2000
+          minLength: 1
+          title: Content
+          type: string
+        source:
+          default: ''
+          maxLength: 500
+          title: Source
+          type: string
+      required:
+      - content
+      title: CorrectionRuleCreateRequest
+      type: object
+    CorrectionRuleRevokeRequest:
+      description: 撤销一条纠正规矩的请求体（撤销留痕不删史）。
+      properties:
+        reason:
+          default: ''
+          maxLength: 500
+          title: Reason
+          type: string
+      title: CorrectionRuleRevokeRequest
+      type: object
     CorrectionUpdateBody:
       properties:
         corrected_text:
@@ -1767,6 +1794,47 @@ components:
           title: Visibility
       title: DocumentUpdate
       type: object
+    DraftConfirmRequest:
+      properties:
+        schedule:
+          default: 0 9 * * *
+          maxLength: 100
+          title: Schedule
+          type: string
+        timezone:
+          default: Asia/Shanghai
+          maxLength: 100
+          title: Timezone
+          type: string
+        trigger_type:
+          default: schedule
+          maxLength: 20
+          title: Trigger Type
+          type: string
+      title: DraftConfirmRequest
+      type: object
+    DraftUpdateRequest:
+      properties:
+        correction_note:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Correction Note
+        name:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Name
+        steps:
+          anyOf:
+          - items:
+              additionalProperties: true
+              type: object
+            type: array
+          - type: 'null'
+          title: Steps
+      title: DraftUpdateRequest
+      type: object
     DuplicateRequest:
       properties:
         name:
@@ -1835,6 +1903,26 @@ components:
           title: Reason
           type: string
       title: EstopRequest
+      type: object
+    EventRequest:
+      properties:
+        kind:
+          maxLength: 40
+          minLength: 1
+          title: Kind
+          type: string
+        params:
+          additionalProperties: true
+          title: Params
+          type: object
+        ts:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Ts
+      required:
+      - kind
+      title: EventRequest
       type: object
     ExpenseConfirm:
       description: 拍照记账第二步：OCR 草稿经人工核对后确认入账（字段都可改）。
@@ -1961,6 +2049,15 @@ components:
       required:
       - title
       title: FollowUpIn
+      type: object
+    GateDecisionRequest:
+      properties:
+        reason:
+          default: ''
+          maxLength: 1000
+          title: Reason
+          type: string
+      title: GateDecisionRequest
       type: object
     GmailSendIn:
       properties:
@@ -3220,6 +3317,16 @@ components:
       - steps
       title: PlanCreateRequest
       type: object
+    ProbationStateRequest:
+      description: 机主手动改试用期状态（转正/打回）的请求体。
+      properties:
+        reason:
+          default: ''
+          maxLength: 500
+          title: Reason
+          type: string
+      title: ProbationStateRequest
+      type: object
     ProfileUpdate:
       description: '画像写入请求：所有字段可选，只写传了的项。
 
@@ -3373,6 +3480,29 @@ components:
           title: Text
           type: string
       title: RecordTurnBody
+      type: object
+    RecordingStartRequest:
+      properties:
+        name:
+          default: ''
+          maxLength: 200
+          title: Name
+          type: string
+        note:
+          default: ''
+          maxLength: 500
+          title: Note
+          type: string
+      title: RecordingStartRequest
+      type: object
+    RecordingStopRequest:
+      properties:
+        name:
+          default: ''
+          maxLength: 200
+          title: Name
+          type: string
+      title: RecordingStopRequest
       type: object
     RecoveryResetRequest:
       properties:
@@ -3608,6 +3738,11 @@ components:
           maxLength: 2000
           title: Action Text
           type: string
+        agent_bot:
+          default: ''
+          maxLength: 200
+          title: Agent Bot
+          type: string
         name:
           maxLength: 200
           minLength: 1
@@ -3639,6 +3774,10 @@ components:
           maxLength: 100
           title: Timezone
           type: string
+        trigger_config:
+          additionalProperties: true
+          title: Trigger Config
+          type: object
         trigger_type:
           maxLength: 20
           minLength: 1
@@ -15667,6 +15806,156 @@ paths:
       summary: Enable Channel Endpoint
       tags:
       - channels
+  /v1/channels/{name}/whitelist:
+    get:
+      description: 查一个渠道的白名单：存储成员、env 种子、生效成员。
+      operationId: get_whitelist_endpoint_v1_channels__name__whitelist_get
+      parameters:
+      - in: path
+        name: name
+        required: true
+        schema:
+          title: Name
+          type: string
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Get Whitelist Endpoint V1 Channels  Name  Whitelist Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Get Whitelist Endpoint
+      tags:
+      - channels
+    post:
+      description: 把一个账号加进渠道白名单。
+      operationId: add_whitelist_endpoint_v1_channels__name__whitelist_post
+      parameters:
+      - in: path
+        name: name
+        required: true
+        schema:
+          title: Name
+          type: string
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              additionalProperties: true
+              title: Body
+              type: object
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Add Whitelist Endpoint V1 Channels  Name  Whitelist Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Add Whitelist Endpoint
+      tags:
+      - channels
+  /v1/channels/{name}/whitelist/remove:
+    post:
+      description: 从渠道白名单删一个账号（env 种子成员与删到零的两道闸会拒绝）。
+      operationId: remove_whitelist_endpoint_v1_channels__name__whitelist_remove_post
+      parameters:
+      - in: path
+        name: name
+        required: true
+        schema:
+          title: Name
+          type: string
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              additionalProperties: true
+              title: Body
+              type: object
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Remove Whitelist Endpoint V1 Channels  Name  Whitelist Remove Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Remove Whitelist Endpoint
+      tags:
+      - channels
   /v1/chat:
     post:
       operationId: chat_v1_chat_post
@@ -17291,6 +17580,153 @@ paths:
       summary: List Employee Capabilities
       tags:
       - ai-management
+  /v1/employees/correction-rules/global:
+    get:
+      description: 全局纠错规矩列表（对所有 Bot 生效）。
+      operationId: list_global_correction_rules_v1_employees_correction_rules_global_get
+      parameters:
+      - in: query
+        name: include_revoked
+        required: false
+        schema:
+          default: false
+          title: Include Revoked
+          type: boolean
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response List Global Correction Rules V1 Employees Correction Rules Global Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: List Global Correction Rules
+      tags:
+      - ai-management
+      - employees
+    post:
+      description: 沉淀一条全局纠错规矩（对所有 Bot 生效）。
+      operationId: add_global_correction_rule_v1_employees_correction_rules_global_post
+      parameters:
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CorrectionRuleCreateRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Add Global Correction Rule V1 Employees Correction Rules Global Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Add Global Correction Rule
+      tags:
+      - ai-management
+      - employees
+  /v1/employees/correction-rules/{rule_id}/revoke:
+    post:
+      description: 按 id 撤销任意一条规矩（不经某个 Bot 的页面时用）。
+      operationId: revoke_correction_rule_global_v1_employees_correction_rules__rule_id__revoke_post
+      parameters:
+      - in: path
+        name: rule_id
+        required: true
+        schema:
+          title: Rule Id
+          type: string
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              anyOf:
+              - $ref: '#/components/schemas/CorrectionRuleRevokeRequest'
+              - type: 'null'
+              title: Req
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Revoke Correction Rule Global V1 Employees Correction Rules  Rule Id  Revoke
+                  Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Revoke Correction Rule Global
+      tags:
+      - ai-management
+      - employees
   /v1/employees/import:
     post:
       description: 确认导入：重新校验后落盘；未先预览（confirm=false）一律拒绝。
@@ -17819,6 +18255,171 @@ paths:
       tags:
       - ai-management
       - employees
+  /v1/employees/{name}/correction-rules:
+    get:
+      description: 按 Bot 查规矩：默认返回对该 Bot 生效的全部（全局 + 专属）。
+      operationId: list_correction_rules_for_bot_v1_employees__name__correction_rules_get
+      parameters:
+      - in: path
+        name: name
+        required: true
+        schema:
+          title: Name
+          type: string
+      - in: query
+        name: include_revoked
+        required: false
+        schema:
+          default: false
+          title: Include Revoked
+          type: boolean
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response List Correction Rules For Bot V1 Employees  Name  Correction Rules Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: List Correction Rules For Bot
+      tags:
+      - ai-management
+      - employees
+    post:
+      description: 把机主的一次纠正沉淀为该 Bot 的常驻规矩。
+      operationId: add_correction_rule_for_bot_v1_employees__name__correction_rules_post
+      parameters:
+      - in: path
+        name: name
+        required: true
+        schema:
+          title: Name
+          type: string
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CorrectionRuleCreateRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Add Correction Rule For Bot V1 Employees  Name  Correction Rules Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Add Correction Rule For Bot
+      tags:
+      - ai-management
+      - employees
+  /v1/employees/{name}/correction-rules/{rule_id}/revoke:
+    post:
+      description: 撤销一条规矩（可撤销该 Bot 专属或全局规矩）：留痕不删史。
+      operationId: revoke_correction_rule_for_bot_v1_employees__name__correction_rules__rule_id__revoke_post
+      parameters:
+      - in: path
+        name: name
+        required: true
+        schema:
+          title: Name
+          type: string
+      - in: path
+        name: rule_id
+        required: true
+        schema:
+          title: Rule Id
+          type: string
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              anyOf:
+              - $ref: '#/components/schemas/CorrectionRuleRevokeRequest'
+              - type: 'null'
+              title: Req
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Revoke Correction Rule For Bot V1 Employees  Name  Correction Rules  Rule
+                  Id  Revoke Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Revoke Correction Rule For Bot
+      tags:
+      - ai-management
+      - employees
   /v1/employees/{name}/export:
     get:
       description: 导出员工配置为可读 JSON：只含配置白名单字段，绝不含密钥。
@@ -17917,6 +18518,160 @@ paths:
       summary: List Employee Memories
       tags:
       - ai-management
+  /v1/employees/{name}/probation:
+    get:
+      description: 试用期状态：state/级别/达标计数（口径见 src/ai/probation.py）。
+      operationId: read_probation_v1_employees__name__probation_get
+      parameters:
+      - in: path
+        name: name
+        required: true
+        schema:
+          title: Name
+          type: string
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Read Probation V1 Employees  Name  Probation Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Read Probation
+      tags:
+      - ai-management
+      - employees
+  /v1/employees/{name}/probation/demote:
+    post:
+      description: 机主手动打回试用期：回到件件必审，连续达标计数清零。
+      operationId: demote_probation_v1_employees__name__probation_demote_post
+      parameters:
+      - in: path
+        name: name
+        required: true
+        schema:
+          title: Name
+          type: string
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              anyOf:
+              - $ref: '#/components/schemas/ProbationStateRequest'
+              - type: 'null'
+              title: Req
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Demote Probation V1 Employees  Name  Probation Demote Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Demote Probation
+      tags:
+      - ai-management
+      - employees
+  /v1/employees/{name}/probation/promote:
+    post:
+      description: 机主手动转正：立即脱离试用期闸门，记审计与 history。
+      operationId: promote_probation_v1_employees__name__probation_promote_post
+      parameters:
+      - in: path
+        name: name
+        required: true
+        schema:
+          title: Name
+          type: string
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              anyOf:
+              - $ref: '#/components/schemas/ProbationStateRequest'
+              - type: 'null'
+              title: Req
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Promote Probation V1 Employees  Name  Probation Promote Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Promote Probation
+      tags:
+      - ai-management
+      - employees
   /v1/employees/{name}/quality:
     get:
       description: 基于台账真实任务行给出完成率/失败率/平均耗时/人工返工次数。
@@ -18824,6 +19579,192 @@ paths:
       summary: Upload File
       tags:
       - files
+  /v1/gate-approvals:
+    get:
+      operationId: list_gate_approvals_v1_gate_approvals_get
+      parameters:
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response List Gate Approvals V1 Gate Approvals Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: List Gate Approvals
+      tags:
+      - gate-approvals
+  /v1/gate-approvals/{approval_id}:
+    get:
+      operationId: get_gate_approval_v1_gate_approvals__approval_id__get
+      parameters:
+      - in: path
+        name: approval_id
+        required: true
+        schema:
+          title: Approval Id
+          type: string
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Get Gate Approval V1 Gate Approvals  Approval Id  Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Get Gate Approval
+      tags:
+      - gate-approvals
+  /v1/gate-approvals/{approval_id}/approve:
+    post:
+      operationId: approve_gate_approval_v1_gate_approvals__approval_id__approve_post
+      parameters:
+      - in: path
+        name: approval_id
+        required: true
+        schema:
+          title: Approval Id
+          type: string
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              anyOf:
+              - $ref: '#/components/schemas/GateDecisionRequest'
+              - type: 'null'
+              title: Payload
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Approve Gate Approval V1 Gate Approvals  Approval Id  Approve Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Approve Gate Approval
+      tags:
+      - gate-approvals
+  /v1/gate-approvals/{approval_id}/reject:
+    post:
+      operationId: reject_gate_approval_v1_gate_approvals__approval_id__reject_post
+      parameters:
+      - in: path
+        name: approval_id
+        required: true
+        schema:
+          title: Approval Id
+          type: string
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              anyOf:
+              - $ref: '#/components/schemas/GateDecisionRequest'
+              - type: 'null'
+              title: Payload
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Reject Gate Approval V1 Gate Approvals  Approval Id  Reject Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Reject Gate Approval
+      tags:
+      - gate-approvals
   /v1/goals:
     get:
       description: '列出**当前账号可见**的 Goal 及其状态（别人的目标连计数都不进入）。
@@ -28743,6 +29684,42 @@ paths:
       summary: Remote Access Status Endpoint
       tags:
       - remote-access
+  /v1/resident-pump/status:
+    get:
+      operationId: resident_pump_status_v1_resident_pump_status_get
+      parameters:
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Resident Pump Status V1 Resident Pump Status Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Resident Pump Status
   /v1/routines:
     get:
       operationId: list_routines_v1_routines_get
@@ -28942,6 +29919,47 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
       summary: Routines Summary
+      tags:
+      - routines
+  /v1/routines/trigger-status:
+    get:
+      description: 'S3-2 触发器接通状态面：邮件转述 email_rules 真实状态；
+
+        日历走本机 CalendarStore + 本地排程器轮询，恒为本机可用。'
+      operationId: trigger_status_v1_routines_trigger_status_get
+      parameters:
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Trigger Status V1 Routines Trigger Status Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Trigger Status
       tags:
       - routines
   /v1/routines/{routine_id}:
@@ -29183,6 +30201,13 @@ paths:
         schema:
           title: Routine Id
           type: string
+      - in: query
+        name: first_run_approved
+        required: false
+        schema:
+          default: false
+          title: First Run Approved
+          type: boolean
       - in: header
         name: x-liuhao-token
         required: false
@@ -33015,6 +34040,419 @@ paths:
       tags:
       - ai-management
       - task-ledger
+  /v1/teach/drafts:
+    get:
+      operationId: list_drafts_v1_teach_drafts_get
+      parameters:
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response List Drafts V1 Teach Drafts Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: List Drafts
+      tags:
+      - teach
+  /v1/teach/drafts/{draft_id}:
+    get:
+      operationId: get_draft_v1_teach_drafts__draft_id__get
+      parameters:
+      - in: path
+        name: draft_id
+        required: true
+        schema:
+          title: Draft Id
+          type: string
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Get Draft V1 Teach Drafts  Draft Id  Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Get Draft
+      tags:
+      - teach
+    patch:
+      operationId: update_draft_v1_teach_drafts__draft_id__patch
+      parameters:
+      - in: path
+        name: draft_id
+        required: true
+        schema:
+          title: Draft Id
+          type: string
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DraftUpdateRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Update Draft V1 Teach Drafts  Draft Id  Patch
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Update Draft
+      tags:
+      - teach
+  /v1/teach/drafts/{draft_id}/confirm:
+    post:
+      operationId: confirm_draft_v1_teach_drafts__draft_id__confirm_post
+      parameters:
+      - in: path
+        name: draft_id
+        required: true
+        schema:
+          title: Draft Id
+          type: string
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DraftConfirmRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Confirm Draft V1 Teach Drafts  Draft Id  Confirm Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Confirm Draft
+      tags:
+      - teach
+  /v1/teach/drafts/{draft_id}/discard:
+    post:
+      operationId: discard_draft_v1_teach_drafts__draft_id__discard_post
+      parameters:
+      - in: path
+        name: draft_id
+        required: true
+        schema:
+          title: Draft Id
+          type: string
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Discard Draft V1 Teach Drafts  Draft Id  Discard Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Discard Draft
+      tags:
+      - teach
+  /v1/teach/recordings/start:
+    post:
+      operationId: start_recording_v1_teach_recordings_start_post
+      parameters:
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecordingStartRequest'
+        required: true
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Start Recording V1 Teach Recordings Start Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Start Recording
+      tags:
+      - teach
+  /v1/teach/recordings/{session_id}:
+    get:
+      operationId: get_recording_v1_teach_recordings__session_id__get
+      parameters:
+      - in: path
+        name: session_id
+        required: true
+        schema:
+          title: Session Id
+          type: string
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Get Recording V1 Teach Recordings  Session Id  Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Get Recording
+      tags:
+      - teach
+  /v1/teach/recordings/{session_id}/events:
+    post:
+      operationId: ingest_event_v1_teach_recordings__session_id__events_post
+      parameters:
+      - in: path
+        name: session_id
+        required: true
+        schema:
+          title: Session Id
+          type: string
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EventRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Ingest Event V1 Teach Recordings  Session Id  Events Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Ingest Event
+      tags:
+      - teach
+  /v1/teach/recordings/{session_id}/stop:
+    post:
+      operationId: stop_recording_v1_teach_recordings__session_id__stop_post
+      parameters:
+      - in: path
+        name: session_id
+        required: true
+        schema:
+          title: Session Id
+          type: string
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecordingStopRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Stop Recording V1 Teach Recordings  Session Id  Stop Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Stop Recording
+      tags:
+      - teach
   /v1/team:
     get:
       description: '团队总览：队员 + 每人当前任务与最近结果。

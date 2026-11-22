@@ -149,3 +149,22 @@
   签章记录，合并树以本条为准。
 - **验证**：合并后全量门禁 + 前端护栏五项 + 正典包内终验，见仓库外
   《JARVIS-第三季-S3-1报告》。
+
+### 2026-11-22 · 第三季 S3-2 · 全线合并统一重签（协调员）
+
+- **来源**：S3-2 手机批文（PUSH/PUSH2 两线）的前端变更——待批推送
+  深链落点。其余各线（SIG/CHAN/CORR/EXEC/TEACH/BRIEF/D1）无前端
+  改动。逐项证据在仓库外 `upgrade3-evidence/s3-2-push/` 与
+  `upgrade3-evidence/s3-2-push2/`。
+- **变更**：仅 `console/theme/jarvis-theme.js`——新增
+  `openApprovalDeepLink()`：boot 时消费 `/?approval=<id>` 深链，
+  workflow 审批导航到既有「待办审批」处置面；PUSH2 扩展 apr_* 闸门
+  审批卡（查 `/v1/gate-approvals` 渲染人话卡 + 试用期达标进度，
+  批/驳调闸门端点，与桌面端同一闸门账）。index.html 同载双主题
+  脚本、深链逻辑只在此共用文件内，双主题同享。dist bundle 本体
+  未动。
+- **签章**：合并树统一重签（72 文件，指纹 `bf1a68480086613a…`），
+  `api_contract=1`、`frontend_version=0.4.6` 沿用。
+- **验证**：`check_frontend_guardrails.py all --strict` 五项全 PASS
+  （重签后）；深链与闸门卡的真机双主题点击实测归真机验收（见
+  《JARVIS-第三季-S3-2报告》真机待验清单）。
