@@ -3015,6 +3015,10 @@ def get_app() -> FastAPI:
     from .teach import build_router as _build_teach_router
 
     app.include_router(_build_teach_router(_workflow_viewer))
+    # 提示蒸馏一期（S3-3 DISTILL）：范例库机主面，鉴权在端点内做（Owner-only）。
+    from .distill import build_router as _build_distill_router
+
+    app.include_router(_build_distill_router(_workflow_viewer))
     _startup_mark("路由：ai_management / dashboard / roster / profile / kernels 完成")
 
     # 审计可解释性查询面（P8）：真实哈希链的**只读**查询/校验入口。
