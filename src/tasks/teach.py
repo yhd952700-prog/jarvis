@@ -21,10 +21,19 @@ TeachRecorder.record_hook 与 TeachService.record_hook 即按此签名的
   才走 RoutineStore.create_routine 建正式例程。
 - 纠错回路由 CORR 线另建，本模块只留衔接点（register_correction_hook /
   draft 的 correction_note 字段），不实现纠错沉淀本身。
+- 键入脱敏（TEACH2 收口，定版第十三条凭据纪律）：key_text /
+  browser_type 的文本参数默认全脱敏——录制入库与草案生成两层都不落
+  明文，只留 {redacted, length, sha256} 完整性留痕（不存首尾字符、
+  不存分片，无可还原片段）。唯一收口函数 redact_event：validate_event
+  归一时调用（record_hook 与 replay/合成源都经此路），TeachStore
+  .append_event 存储层再兜底一次（幂等）。键入步骤降级为「运行时由
+  机主补入」形态：needs_manual_input=True 且 approval_required 强制
+  True，PATCH 改草案也不许摘掉（TeachService.update_draft 按位回填）。
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -52,6 +61,58 @@ EVENT_KINDS = (
     "browser_navigate", "browser_click", "browser_type", "wait",
 )
 _EVENT_KIND_SET = frozenset(EVENT_KINDS)
+
+# ── 键入脱敏收口（TEACH2）──────────────────────────────────────
+# 会把机主真实键入文字带进事件的 kind：文本可能含密码等凭据，明文
+# 永不落盘。脱敏形态只留长度与 SHA-256（完整性留痕），不存任何可
+# 还原片段（无首尾字符、无分片）。
+TYPING_KINDS = frozenset({"key_text", "browser_type"})
+TEXT_PARAM_KEYS = ("text", "value")
+
+
+def redact_text(text: str) -> Dict[str, Any]:
+    """一段键入文本 → 脱敏留痕 {redacted, length, sha256}。"""
+    return {
+        "redacted": True,
+        "length": len(text),
+        "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
+    }
+
+
+def is_redaction(value: Any) -> bool:
+    return (
+        isinstance(value, dict)
+        and value.get("redacted") is True
+        and isinstance(value.get("sha256"), str)
+        and isinstance(value.get("length"), int)
+    )
+
+
+def redact_event(event: Dict[str, Any]) -> Dict[str, Any]:
+    """唯一脱敏收口：键入事件的文本参数明文 → 脱敏留痕（幂等）。
+
+    record_hook 入口（TeachService.ingest_event → validate_event）与
+    replay/合成源（ReplayEventSource → validate_event）都经此函数；
+    TeachStore.append_event 在存储层再调一次兜底。不存在旁路。
+    非键入事件原样返回（同一对象），不受影响。
+    """
+    if event.get("kind") not in TYPING_KINDS:
+        return event
+    params = event.get("params") or {}
+    if not isinstance(params, dict):
+        return event
+    new_params = dict(params)
+    changed = False
+    for key in TEXT_PARAM_KEYS:
+        value = new_params.get(key)
+        if isinstance(value, str):
+            new_params[key] = redact_text(value)
+            changed = True
+    if not changed:
+        return event
+    new_event = dict(event)
+    new_event["params"] = new_params
+    return new_event
 
 # mouse_move 合并口径（留痕，见 filter_events 的 stats）：
 # 同一串连续 mouse_move 中，相邻保留点间隔 < MOVE_MIN_INTERVAL_S 且
@@ -114,7 +175,9 @@ def validate_event(raw: Any) -> Dict[str, Any]:
         ts_value = float(ts) if ts is not None else time.time()
     except (TypeError, ValueError):
         raise RoutineError(422, "bad_event", "事件 ts 必须是时间戳数字") from None
-    return {"kind": kind, "params": dict(params), "ts": ts_value}
+    # 归一即脱敏：一切经 validate_event 的事件（record_hook、replay、
+    # 合成源、网关喂入）键入文本在此统一收口，无旁路。
+    return redact_event({"kind": kind, "params": dict(params), "ts": ts_value})
 
 
 def filter_events(events: Sequence[Dict[str, Any]]) -> tuple:
@@ -240,7 +303,14 @@ def summarize_events(events: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
     连续的 key_text / browser_type 合并成一步；mouse_move 只在作为
     点击前置时并入点击步，不单独成步（纯移动不成步，计数留痕在
     filter stats 里）。每步带 source_events（事件序号范围）可回溯。
+
+    键入步不带任何原文（TEACH2 脱敏口径）：只写总字数，what 固定为
+    「在此处键入（N 字，内容已脱敏，运行时由机主补入）」，并标记
+    needs_manual_input + approval_required（强制，见模块纪律）。
+    入口先对每个事件再过一次 redact_event，保证即便调用方绕过
+    validate_event 直接喂原始事件，草案层也绝不落明文。
     """
+    events = [redact_event(e) for e in events]
     steps: List[Dict[str, Any]] = []
     buffer: List[Dict[str, Any]] = []
     buffer_kind = ""
@@ -249,12 +319,18 @@ def summarize_events(events: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
         nonlocal buffer, buffer_kind
         if not buffer:
             return
-        text = "".join(str(e["params"].get("text") or "") for e in buffer)
+        total_chars = 0
+        for e in buffer:
+            marker = e["params"].get("text", e["params"].get("value"))
+            if is_redaction(marker):
+                total_chars += int(marker.get("length") or 0)
+            elif isinstance(marker, str):
+                total_chars += len(marker)  # 防御：脱敏后不应出现
         seqs = [int(e.get("_seq", 0)) for e in buffer]
         label = "在网页里输入" if buffer_kind == "browser_type" else "输入文字"
         steps.append({
-            "title": f"{label}：{text[:30]}" if text else label,
-            "what": f"{label}「{text}」",
+            "title": f"{label}（{total_chars} 字，内容已脱敏）",
+            "what": f"在此处键入（{total_chars} 字，内容已脱敏，运行时由机主补入）",
             "assignee": "captain",
             "tool": "desktop",
             "risk": "medium",
@@ -263,6 +339,7 @@ def summarize_events(events: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
             "reversible": True,
             "rollback_note": "",
             "approval_required": True,
+            "needs_manual_input": True,
             "source_events": seqs,
         })
         buffer = []
@@ -349,13 +426,30 @@ def draft_risks(steps: Sequence[Dict[str, Any]]) -> List[str]:
         if step.get("risk") in ("medium", "high"):
             kinds.add(step.get("title", ""))
     if any("输入" in title for title in kinds):
-        risks.append("含键入文本：重放时会把录制时的文字原样输入")
+        risks.append("含键入文本（已脱敏）：录制内容不落明文，重放时须由机主在运行时补入原文")
     if any("打开网页" in title for title in kinds):
         risks.append("含浏览器导航：重放时会打开录制时访问的网址")
     if any(step.get("approval_required") for step in steps):
         risks.append("含需审批步骤：执行到时仍按步骤审批口径弹卡")
     risks.append("示教例程首跑必审：第一次运行须机主批准，之后按例程常规口径")
     return risks
+
+
+def _carry_step_extras(validated: List[Dict[str, Any]],
+                       originals: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """validate_plan_steps 只保留固定字段，会丢掉步骤扩展位；按位回填。
+
+    回填 source_events（回溯）与 needs_manual_input（键入步标记）；
+    凡 needs_manual_input 的步，approval_required 强制 True——校验
+    归一或外部改步都不许把键入步的审批摘掉。
+    """
+    for step, original in zip(validated, originals):
+        if "source_events" in original:
+            step["source_events"] = original.get("source_events", [])
+        if original.get("needs_manual_input"):
+            step["needs_manual_input"] = True
+            step["approval_required"] = True
+    return validated
 
 
 # ── 存储：录制会话 + 草案（与 routines 同库不同表，草案不进例程表）──
@@ -478,6 +572,9 @@ class TeachStore:
         return self.get_session(session_id) or {}
 
     def append_event(self, session_id: str, event: Dict[str, Any]) -> int:
+        # 存储层兜底：即便有调用方绕过 validate_event 直接写库，
+        # 键入明文也落不进 teach_events（redact_event 幂等）。
+        event = redact_event(event)
         with self._lock:
             row = self._conn.execute(
                 "SELECT COALESCE(MAX(seq), -1) AS m FROM teach_events WHERE session_id=?",
@@ -575,6 +672,56 @@ class TeachStore:
         return self.get_draft(draft_id) or {}
 
 
+def migrate_redact_legacy_events(store: "TeachStore") -> Dict[str, int]:
+    """存量迁移兜底：把 teach_events 里可能存在的键入明文行就地脱敏，
+    并按脱敏后的事件序列重生成受影响会话的未确认草案步骤/风险。
+
+    产品口径是入库即脱敏（validate_event + append_event 双层收口），
+    本函数只处理 TEACH2 之前版本写下的一次性存量，不构成明文路径。
+    """
+    redacted_rows = 0
+    affected_sessions = set()
+    with store._lock:
+        rows = store._conn.execute(
+            "SELECT session_id, seq, kind, params_json FROM teach_events"
+        ).fetchall()
+        for row in rows:
+            if row["kind"] not in TYPING_KINDS:
+                continue
+            params = _loads(row["params_json"], {})
+            new_params = redact_event(
+                {"kind": row["kind"], "params": params, "ts": 0}
+            )["params"]
+            if new_params != params:
+                store._conn.execute(
+                    "UPDATE teach_events SET params_json=? WHERE session_id=? AND seq=?",
+                    (_dumps(new_params), row["session_id"], row["seq"]),
+                )
+                redacted_rows += 1
+                affected_sessions.add(row["session_id"])
+        store._conn.commit()
+    drafts_regenerated = 0
+    if affected_sessions:
+        for draft in store.list_drafts(limit=100000):
+            if draft.get("status") != DRAFT_DRAFT:
+                continue
+            if draft.get("session_id") not in affected_sessions:
+                continue
+            kept, _stats = filter_events(store.list_events(draft["session_id"]))
+            try:
+                new_steps = summarize_events(kept)
+            except RoutineError:
+                continue
+            validated = _carry_step_extras(validate_plan_steps(new_steps), new_steps)
+            store.update_draft(
+                draft["draft_id"],
+                steps_json=_dumps(validated),
+                risks_json=_dumps(draft_risks(validated)),
+            )
+            drafts_regenerated += 1
+    return {"events_redacted": redacted_rows, "drafts_regenerated": drafts_regenerated}
+
+
 # ── 服务层：录制会话 + 草案确认 ─────────────────────────────────
 
 class TeachRecorder:
@@ -653,9 +800,7 @@ class TeachService:
         kept, stats = filter_events(events)
         draft_name = (name or session.get("name") or "").strip() or "示教例程"
         steps = summarize_events(kept)
-        validated = validate_plan_steps(steps)
-        for step, kept_step in zip(validated, steps):
-            step["source_events"] = kept_step.get("source_events", [])
+        validated = _carry_step_extras(validate_plan_steps(steps), steps)
         draft = self.store.create_draft(
             session_id=session_id,
             owner_account_id=str(session.get("owner_account_id") or ""),
@@ -691,7 +836,16 @@ class TeachService:
         if name is not None:
             fields["name"] = name.strip()
         if steps is not None:
-            fields["steps_json"] = _dumps(validate_plan_steps(list(steps)))
+            new_steps = list(steps)
+            validated = _carry_step_extras(validate_plan_steps(new_steps), new_steps)
+            # 键入步的 needs_manual_input / approval_required 不许被
+            # PATCH 摘掉：既有草案中标记过的步按位强制回填。
+            old_steps = draft.get("steps") or []
+            for idx, old in enumerate(old_steps):
+                if idx < len(validated) and old.get("needs_manual_input"):
+                    validated[idx]["needs_manual_input"] = True
+                    validated[idx]["approval_required"] = True
+            fields["steps_json"] = _dumps(validated)
         if correction_note is not None:
             # 纠错衔接点：机主改草案时留下的纠正说明，CORR 线消费。
             fields["correction_note"] = correction_note.strip()
@@ -721,7 +875,8 @@ class TeachService:
             raise RoutineError(409, "draft_confirmed", "这份草案已经确认成例程了")
         if draft["status"] != DRAFT_DRAFT:
             raise RoutineError(409, "draft_closed", "草案已丢弃，不能确认")
-        steps = validate_plan_steps(draft.get("steps") or [])
+        raw_steps = draft.get("steps") or []
+        steps = _carry_step_extras(validate_plan_steps(raw_steps), raw_steps)
         routine = self.routine_store.create_routine(
             name=draft["name"],
             owner_account_id=owner_account_id,

@@ -97,7 +97,12 @@ def test_full_chain_synthetic_to_routine(service):
     assert session["note"] == "机主备注：每天导出订单"
     titles = [s["title"] for s in draft["steps"]]
     assert any("打开网页" in t for t in titles)
-    assert any("单号" in t for t in titles)  # 两段 browser_type 合并成一步
+    # TEACH2 脱敏口径：两段 browser_type 合并成一步，但标题/步骤不带
+    # 原文（原断言查标题含「单号」已按新口径改——见 test_teach_redaction）
+    typing_steps = [s for s in draft["steps"] if s.get("needs_manual_input")]
+    assert len(typing_steps) == 1
+    assert typing_steps[0]["what"] == "在此处键入（3 字，内容已脱敏，运行时由机主补入）"
+    assert all("单号" not in s["title"] and "单号" not in s["what"] for s in draft["steps"])
     assert any("含键入文本" in r for r in draft["risks"])
     assert any("浏览器导航" in r for r in draft["risks"])
     assert any("首跑必审" in r for r in draft["risks"])
