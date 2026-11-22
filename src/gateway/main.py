@@ -2030,10 +2030,32 @@ async def lifespan(app: FastAPI):
     except Exception:  # noqa: BLE001 - 看门狗失败不能阻断启动
         logger.warning("loop stall watchdog failed to start", exc_info=True)
 
+    # S3-1 resident pump: lives and dies with this gateway process
+    # (shutdown boundary stated in its status surface). Registered
+    # without an executor until a Bot runner is bound at the call site:
+    # resident and observable, but it never claims work it cannot run.
+    try:
+        from ..ai.resident_pump import ResidentPump as _ResidentPump
+        from ..ai.resident_pump import register_pump as _register_pump
+
+        _pump = _register_pump(_ResidentPump("gateway-resident"))
+        await _pump.start()
+        app.state.resident_pump = _pump
+        logger.info("Resident pump started (S3-1; gateway-process resident)")
+    except Exception:  # noqa: BLE001 - pump failure must not block gateway
+        logger.warning("resident pump start failed", exc_info=True)
+
     yield  # App runs here
 
     # Shutdown
     logger.info("Shutting down Jarvis Gateway...")
+
+    try:
+        _pump = getattr(app.state, "resident_pump", None)
+        if _pump is not None:
+            await _pump.stop()
+    except Exception:  # noqa: BLE001 - shutdown must never raise
+        logger.warning("resident pump stop failed", exc_info=True)
 
     try:
         _loop_watchdog.stop()
@@ -3093,6 +3115,12 @@ def get_app() -> FastAPI:
 
     app.include_router(a2a_router, dependencies=[Depends(_require_human)])
     _startup_mark("路由：a2a（第二批后端能力）完成")
+
+    # S3-1 resident pump read-only status surface (consumed by S3-4).
+    from ..ai.resident_pump import build_pump_router as _build_pump_router
+
+    app.include_router(_build_pump_router(), dependencies=[Depends(_require_human)])
+    _startup_mark("路由：resident-pump（S3-1 状态面）完成")
 
     # A2b 第二批后端能力（/v1/a2b）：多人对话、搁置承接、Bot 协调、拉人进流程、
     # 操作可靠、审批核查、只报结果、问一句、一句话找东西、搬家、归类、休息提醒、
