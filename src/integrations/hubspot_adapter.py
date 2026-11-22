@@ -17,6 +17,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from .base_adapter import (
     AuthType,
+    AuthenticationError,
     BaseIntegrationAdapter,
     ConnectionStatus,
     IntegrationConfig,
@@ -284,6 +285,11 @@ class HubSpotAdapter(BaseIntegrationAdapter):
             return True
 
         self._status = ConnectionStatus.ERROR
+        # S3-3 SHELF fix: do not mask an AuthenticationError (missing
+        # credentials pre-flight or vendor 401) as a generic connection
+        # error — callers distinguish auth failures by type/status_code.
+        if isinstance(primary_error, AuthenticationError):
+            raise primary_error
         raise self._handle_error(f"Connection error: {primary_error}")
 
     def disconnect(self) -> bool:

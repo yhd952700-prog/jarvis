@@ -207,14 +207,61 @@ class BaseIntegrationAdapter(ABC):
     # Common utility methods
     # ------------------------------------------------------------------
 
+    def _validate_credentials(self) -> None:
+        """
+        Pre-flight credential check shared by every adapter.
+
+        S3-3 SHELF verification finding: none of the 27 adapters checked
+        for missing credentials locally; a fully empty config was sent to
+        the vendor with an empty token and only failed via the server's
+        401 mapping.  Every adapter's ``_api_call`` passes through
+        ``_check_rate_limit`` before any network I/O, so validating here
+        gives all adapters one local, human-readable failure that names
+        what is missing, without touching each adapter's transport code.
+
+        The check is deliberately lenient about *which* credential form
+        is used (vendors differ): any one of api_key / access_token,
+        username+password (or username+api_key, e.g. Zendesk/Confluence
+        token-as-password), or an OAuth client_id+client_secret pair
+        counts as configured.  Partial configurations (e.g. a Trello key
+        without its token) are still left to the vendor's 401 mapping.
+
+        Raises:
+            AuthenticationError: If no usable credential is configured
+                (and the auth type is not NONE / WEBHOOK_SECRET).
+        """
+        cfg = self.config
+        if cfg.auth_type in (AuthType.NONE, AuthType.WEBHOOK_SECRET):
+            return
+        if cfg.api_key or cfg.access_token:
+            return
+        if cfg.username and (cfg.password or cfg.api_key):
+            return
+        if cfg.client_id and cfg.client_secret:
+            return
+        raise AuthenticationError(
+            f"{cfg.name}: 没有配置任何凭据，无法调用外部 API。"
+            "请先配置 api_key / access_token、username+password，"
+            "或 OAuth 的 client_id+client_secret，再重试"
+            "（缺凭据时不再把空令牌发给厂商等 401）。",
+            adapter_name=cfg.name,
+        )
+
     def _check_rate_limit(self) -> None:
         """
         Check rate limits and throttle if necessary.
 
+        Also runs the shared credential pre-flight
+        (:meth:`_validate_credentials`): every adapter calls this at the
+        top of its ``_api_call``, so it is the single funnel through
+        which all outbound integration requests pass.
+
         Raises:
             RateLimitError: If rate limit has been exceeded and
                             retry-after is too long.
+            AuthenticationError: If no credential is configured at all.
         """
+        self._validate_credentials()
         now = time.time()
 
         # Reset minute window if needed
