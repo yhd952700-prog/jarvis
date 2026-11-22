@@ -735,6 +735,7 @@ class AIStateManager:
 
     _instance: Optional["AIStateManager"] = None
     _lock = threading.Lock()
+    _init_lock = threading.RLock()
 
     def __new__(cls) -> "AIStateManager":
         if cls._instance is None:
@@ -747,66 +748,70 @@ class AIStateManager:
     def __init__(self) -> None:
         if self._initialized:
             return
-        self._initialized = True
-        self._goals: Dict[str, Dict[str, Any]] = {}
-        self._goal_threads: Dict[str, threading.Thread] = {}
-        self._runtime = None
-        self._employee = None
-        self._employee_store = None
-        # 已注册执行器的能力目录（懒加载）；以及 agent id -> 员工名 的映射缓存，
-        # 供"结果里能看见哪个员工做了什么"使用（员工增删改时失效）。
-        self._capability_catalog_cache: Optional[List[Dict[str, Any]]] = None
-        self._agent_map_cache: Optional[Dict[str, str]] = None
-        self._employee_pool_lock = threading.RLock()
-        self._shared_capability_executor = None
-        self._goal_lock = threading.Lock()
-        # 并发目标：记录仍在执行的 goal id。只有最后一个结束的目标才能把
-        # 员工 agent 标回 idle，否则一个目标收尾会把另一个目标的 agent 说成空闲。
-        self._active_goals: Set[str] = set()
-        # 员工级在跑目标：employee stable id -> {goal_id}。
-        # 指名派活（pinned）是**独占**的：同一员工已有在跑目标时，第二次
-        # 派活直接 409 employee_busy —— 行为固定为"拒绝"，不会两个目标
-        # 同时写同一员工的状态与结果（那正是丢任务/串结果的来源）。
-        self._employee_active: Dict[str, Set[str]] = {}
-        # 注意：这里不能叫 ``_goal_employee``，否则会遮蔽同名方法。
-        self._goal_employee_map: Dict[str, str] = {}
-        self._employee_runs_lock = threading.Lock()
-        # ``_ensure_runtime`` / ``_ensure_employee`` 是懒初始化；并发首次目标
-        # 若同时穿过 ``is None`` 会各自建一份 runtime（两份 journal 句柄）。
-        self._runtime_lock = threading.RLock()
-        # Serialises whole-file goals writes inside this process; the OS file
-        # lock inside ``_save_goals`` covers other processes/workers.
-        self._persist_lock = threading.Lock()
-        # 固定本实例的持久化路径：工作区根在这次进程生命周期内不应该"漂移"，
-        # 否则旧实例会把旧工作区的目标写进新工作区（测试里切换环境变量时
-        # 会真实发生这种串写）。
-        self._goals_path = self._default_goals_path()
-        # Terminal goals move out of the hot file into archived shards. The
-        # active map is capped so both the write cost and the resident memory of
-        # the goal store stay flat however long the process runs (soak: 0.17 ->
-        # 4.96 MB in 2h, +2.42 MB/h, and every save rewrote the whole file).
-        self._archived_summaries: Dict[str, Dict[str, Any]] = {}
-        self._archived_summaries_loaded = False
-        # 任务台账（SQLite）：执行真源仍是 goals 文件，台账是可查询的投影。
-        # 写穿透失败只会计入这里的计数并记日志，绝不影响目标创建/执行。
-        self._task_ledger_instance = None
-        self._task_ledger_lock = threading.Lock()
-        self._ledger_projection_failures = 0
-        self._ledger_last_error = ""
-        # Recover any goals persisted across a previous process restart.
-        self._load_goals()
-        if len(self._goals) > self._goals_active_limit():
-            # Upgrade path: an instance that ran before archiving existed reloads
-            # a huge file. Compact it once so resident memory starts bounded.
-            try:
-                self._save_goals()
-            except Exception as exc:  # noqa: BLE001 - startup must still proceed
-                logger.warning(
-                    "AIStateManager: startup goal compaction skipped: %s", exc
-                )
-        # 启动时把历史目标迁进台账并补齐当前活跃目标的投影。
-        # 迁移失败不影响任何执行路径；补偿入口见 task_ledger_repair()。
-        self._bootstrap_task_ledger()
+        with self._init_lock:
+            if self._initialized:
+                return
+            self._goals: Dict[str, Dict[str, Any]] = {}
+            self._goal_threads: Dict[str, threading.Thread] = {}
+            self._runtime = None
+            self._employee = None
+            self._employee_store = None
+            # 已注册执行器的能力目录（懒加载）；以及 agent id -> 员工名 的映射缓存，
+            # 供"结果里能看见哪个员工做了什么"使用（员工增删改时失效）。
+            self._capability_catalog_cache: Optional[List[Dict[str, Any]]] = None
+            self._agent_map_cache: Optional[Dict[str, str]] = None
+            self._employee_pool_lock = threading.RLock()
+            self._shared_capability_executor = None
+            self._goal_lock = threading.Lock()
+            # 并发目标：记录仍在执行的 goal id。只有最后一个结束的目标才能把
+            # 员工 agent 标回 idle，否则一个目标收尾会把另一个目标的 agent 说成空闲。
+            self._active_goals: Set[str] = set()
+            # 员工级在跑目标：employee stable id -> {goal_id}。
+            # 指名派活（pinned）是**独占**的：同一员工已有在跑目标时，第二次
+            # 派活直接 409 employee_busy —— 行为固定为"拒绝"，不会两个目标
+            # 同时写同一员工的状态与结果（那正是丢任务/串结果的来源）。
+            self._employee_active: Dict[str, Set[str]] = {}
+            # 注意：这里不能叫 ``_goal_employee``，否则会遮蔽同名方法。
+            self._goal_employee_map: Dict[str, str] = {}
+            self._employee_runs_lock = threading.Lock()
+            # ``_ensure_runtime`` / ``_ensure_employee`` 是懒初始化；并发首次目标
+            # 若同时穿过 ``is None`` 会各自建一份 runtime（两份 journal 句柄）。
+            self._runtime_lock = threading.RLock()
+            # Serialises whole-file goals writes inside this process; the OS file
+            # lock inside ``_save_goals`` covers other processes/workers.
+            self._persist_lock = threading.Lock()
+            # 固定本实例的持久化路径：工作区根在这次进程生命周期内不应该"漂移"，
+            # 否则旧实例会把旧工作区的目标写进新工作区（测试里切换环境变量时
+            # 会真实发生这种串写）。
+            self._goals_path = self._default_goals_path()
+            # Terminal goals move out of the hot file into archived shards. The
+            # active map is capped so both the write cost and the resident memory of
+            # the goal store stay flat however long the process runs (soak: 0.17 ->
+            # 4.96 MB in 2h, +2.42 MB/h, and every save rewrote the whole file).
+            self._archived_summaries: Dict[str, Dict[str, Any]] = {}
+            self._archived_summaries_loaded = False
+            # 任务台账（SQLite）：执行真源仍是 goals 文件，台账是可查询的投影。
+            # 写穿透失败只会计入这里的计数并记日志，绝不影响目标创建/执行。
+            self._task_ledger_instance = None
+            self._task_ledger_lock = threading.Lock()
+            self._ledger_projection_failures = 0
+            self._ledger_last_error = ""
+            # Recover any goals persisted across a previous process restart.
+            self._load_goals()
+            if len(self._goals) > self._goals_active_limit():
+                # Upgrade path: an instance that ran before archiving existed reloads
+                # a huge file. Compact it once so resident memory starts bounded.
+                try:
+                    self._save_goals()
+                except Exception as exc:  # noqa: BLE001 - startup must still proceed
+                    logger.warning(
+                        "AIStateManager: startup goal compaction skipped: %s", exc
+                    )
+            # 启动时把历史目标迁进台账并补齐当前活跃目标的投影。
+            # 迁移失败不影响任何执行路径；补偿入口见 task_ledger_repair()。
+            self._bootstrap_task_ledger()
+
+            self._initialized = True
 
     def _ensure_runtime(self):
         """懒初始化 AgentRuntime（延迟到首次使用，避免 import 时副作用）。
