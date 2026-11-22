@@ -355,7 +355,9 @@ def test_deliver_non_owner_approval_is_refused_without_touching_decider():
     assert decided == []  # 审批决定函数一次都没碰
 
 
-def test_deliver_owner_approval_decides_and_receipts():
+def test_deliver_owner_approval_decides_and_receipts(monkeypatch):
+    # S3-2 白名单收口：身份以白名单为准，env Owner 是种子成员
+    _configure_whatsapp(monkeypatch)
     decided = []
     receipts = []
     result = channels.deliver_inbound(
@@ -372,7 +374,9 @@ def test_deliver_owner_approval_decides_and_receipts():
     assert receipts and "appr-2" in receipts[0]
 
 
-def test_deliver_approval_failure_is_reported_not_raised():
+def test_deliver_approval_failure_is_reported_not_raised(monkeypatch):
+    _configure_whatsapp(monkeypatch)
+
     def boom(*_a):
         raise RuntimeError("审批不存在")
 
@@ -383,7 +387,8 @@ def test_deliver_approval_failure_is_reported_not_raised():
     assert "审批不存在" in result["error"]
 
 
-def test_deliver_plain_messages_owner_vs_non_owner():
+def test_deliver_plain_messages_owner_vs_non_owner(monkeypatch):
+    _configure_whatsapp(monkeypatch)
     sunk = []
     receipts = []
 
@@ -399,7 +404,10 @@ def test_deliver_plain_messages_owner_vs_non_owner():
 
     receipts.clear()
     guest_result = channels.deliver_inbound(
-        _msg(is_owner=False, sender_label="陌生人"),
+        _msg(
+            is_owner=False, sender_label="陌生人",
+            external_sender_id="whatsapp:+8613900000000",  # 白名单外号码
+        ),
         chat_sink=sink, replier=receipts.append,
     )
     assert guest_result["kind"] == "non_owner_noted"

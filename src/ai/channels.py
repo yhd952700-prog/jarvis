@@ -107,6 +107,10 @@ class ChannelNotConfiguredError(ChannelNotReadyError):
     """框架已就绪，但 Joseph 还没填这一渠道的凭证/绑定自己的身份。"""
 
 
+class ChannelNoWhitelistError(ChannelNotConfiguredError):
+    """渠道白名单为空：无白名单不开渠道（第三季定版第六节强制配套）。"""
+
+
 def _env(name: str) -> str:
     return (os.environ.get(name) or "").strip()
 
@@ -208,23 +212,216 @@ def _save_enabled(enabled: Dict[str, bool], path: Optional[Path] = None) -> Path
     return target
 
 
-def channel_statuses(path: Optional[Path] = None) -> List[Dict[str, Any]]:
-    """每个渠道的真实状态：占位信息 + 是否配好凭证 + 开关（默认全关）。"""
+# ── 渠道白名单（S3-2 强制机制）────────────────────────────────────────
+#
+# 口径（定版第六节：只许机主本人账号下令，白名单外消息永不触发执行；
+# 无白名单不开渠道）：
+# * 白名单按渠道分开落盘（``channels_whitelist.json``），是运行时权威源。
+# * 环境变量 Owner 绑定（LIUHAO_TELEGRAM_OWNER_CHAT_ID /
+#   LIUHAO_WHATSAPP_OWNER_NUMBER）自动视为该渠道白名单的初始成员：
+#   它在生效白名单里恒在场，不能从存储里删掉（要换人先改环境变量）；
+#   与存储冲突时以「并集」为准——env 给种子、存储给增量，谁也不覆盖谁。
+# * 白名单的每一次增删都记审计；渠道开着时不许把白名单删到零
+#   （不存在「开着但无白名单」的中间态）。
+
+#: 白名单落盘：环境变量可覆盖位置；默认 data/channels_whitelist.json。
+WHITELIST_FILE_ENV = "LIUHAO_CHANNELS_WHITELIST_FILE"
+_DEFAULT_WHITELIST_PATH = data_dir() / "channels_whitelist.json"
+
+
+def _whitelist_path() -> Path:
+    return Path(
+        resolve_store_path(
+            "channels_whitelist.json",
+            _DEFAULT_WHITELIST_PATH,
+            env_var=WHITELIST_FILE_ENV,
+        )
+    )
+
+
+def _normalize_sender_id(channel: str, sender_id: Any) -> str:
+    """渠道内身份归一化：Telegram 按 chat id 字符串；WhatsApp 号码小写比对。"""
+    value = str(sender_id or "").strip()
+    if (channel or "").strip().lower() == "whatsapp":
+        return value.lower()
+    return value
+
+
+def _env_owner_id(channel: str) -> str:
+    """环境变量里的 Owner 绑定（白名单种子成员）；只返回归一化后的 id 或空串。"""
+    key = (channel or "").strip().lower()
+    if key == "telegram":
+        return _normalize_sender_id(key, _env("LIUHAO_TELEGRAM_OWNER_CHAT_ID"))
+    if key == "whatsapp":
+        return _normalize_sender_id(key, _env("LIUHAO_WHATSAPP_OWNER_NUMBER"))
+    return ""
+
+
+def _load_stored_whitelist(path: Optional[Path] = None) -> Dict[str, List[str]]:
+    target = Path(path) if path else _whitelist_path()
+    try:
+        payload = json.loads(read_text_with_retry(target))
+    except (FileNotFoundError, OSError, ValueError):
+        return {}
+    if not isinstance(payload, dict):
+        return {}
+    stored = payload.get("whitelist")
+    if not isinstance(stored, dict):
+        return {}
+    out: Dict[str, List[str]] = {}
+    for channel, members in stored.items():
+        if not isinstance(members, list):
+            continue
+        key = str(channel).strip().lower()
+        out[key] = sorted(
+            {_normalize_sender_id(key, m) for m in members if str(m).strip()}
+        )
+    return out
+
+
+def _save_stored_whitelist(
+    stored: Dict[str, List[str]], path: Optional[Path] = None
+) -> Path:
+    target = Path(path) if path else _whitelist_path()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    atomic_write_text(
+        target,
+        json.dumps({"whitelist": stored}, ensure_ascii=False, indent=2),
+    )
+    return target
+
+
+def effective_whitelist(
+    channel: str, path: Optional[Path] = None
+) -> List[str]:
+    """生效白名单 = 落盘存储 ∪ 环境变量 Owner 种子（运行时权威口径）。"""
+    key = (channel or "").strip().lower()
+    members = set(_load_stored_whitelist(path).get(key, []))
+    seed = _env_owner_id(key)
+    if seed:
+        members.add(seed)
+    return sorted(members)
+
+
+def is_whitelisted(
+    channel: str, sender_id: Any, path: Optional[Path] = None
+) -> bool:
+    """这个来源在该渠道白名单里吗（唯一判定口径，执行收口与归一化共用）。"""
+    key = (channel or "").strip().lower()
+    if key not in WIRED_CHANNELS:
+        return False
+    normalized = _normalize_sender_id(key, sender_id)
+    return bool(normalized) and normalized in effective_whitelist(key, path)
+
+
+def whitelist_status(path: Optional[Path] = None) -> List[Dict[str, Any]]:
+    """每个已接线渠道的白名单面：存储成员、env 种子、生效成员与计数。"""
+    stored = _load_stored_whitelist(path)
+    out: List[Dict[str, Any]] = []
+    for key in WIRED_CHANNELS:
+        seed = _env_owner_id(key)
+        out.append(
+            {
+                "channel": key,
+                "stored": stored.get(key, []),
+                "env_owner": seed or None,
+                "effective": effective_whitelist(key, path),
+                "count": len(effective_whitelist(key, path)),
+            }
+        )
+    return out
+
+
+def add_to_whitelist(
+    channel: str, sender_id: Any, path: Optional[Path] = None, *, actor: str = ""
+) -> Dict[str, Any]:
+    """把一个来源加进渠道白名单（落盘 + 审计）。未接线渠道拒绝。"""
+    item = get_channel(channel)
+    key = item["name"]
+    if key not in WIRED_CHANNELS:
+        raise ChannelNotReadyError(f"渠道「{key}」还没接入，没有白名单可管。")
+    normalized = _normalize_sender_id(key, sender_id)
+    if not normalized:
+        raise ValueError("白名单成员不能为空：请给出该渠道里的账号 id / 号码。")
+    stored = _load_stored_whitelist(path)
+    members = set(stored.get(key, []))
+    members.add(normalized)
+    stored[key] = sorted(members)
+    _save_stored_whitelist(stored, path)
+    _audit(
+        "channel.whitelist_added",
+        details={"channel": key, "member": normalized, "actor": actor or "owner"},
+    )
+    return {"channel": key, "member": normalized, "effective": effective_whitelist(key, path)}
+
+
+def remove_from_whitelist(
+    channel: str, sender_id: Any, path: Optional[Path] = None, *, actor: str = ""
+) -> Dict[str, Any]:
+    """从渠道白名单删一个来源（落盘 + 审计）。
+
+    两道硬闸：① env Owner 种子成员删不掉（先改环境变量再删存储）；
+    ② 渠道开着时删到生效白名单为空直接拒绝——先关渠道再清空。
+    """
+    item = get_channel(channel)
+    key = item["name"]
+    if key not in WIRED_CHANNELS:
+        raise ChannelNotReadyError(f"渠道「{key}」还没接入，没有白名单可管。")
+    normalized = _normalize_sender_id(key, sender_id)
+    if not normalized:
+        raise ValueError("白名单成员不能为空：请给出该渠道里的账号 id / 号码。")
+    if normalized == _env_owner_id(key):
+        raise ValueError(
+            "这个成员来自环境变量的 Owner 绑定，是白名单的初始成员，"
+            "在这里删不掉；要换人请先改部署环境里的 Owner 环境变量。"
+        )
+    remaining = [m for m in effective_whitelist(key, path) if m != normalized]
+    if not remaining and _load_enabled().get(key, False):
+        raise ValueError(
+            f"渠道「{key}」还开着，白名单不能删到一个人都不剩；"
+            "请先关掉这个渠道，再删最后一个成员。"
+        )
+    stored = _load_stored_whitelist(path)
+    members = set(stored.get(key, []))
+    members.discard(normalized)
+    stored[key] = sorted(members)
+    _save_stored_whitelist(stored, path)
+    _audit(
+        "channel.whitelist_removed",
+        details={"channel": key, "member": normalized, "actor": actor or "owner"},
+    )
+    return {"channel": key, "member": normalized, "effective": effective_whitelist(key, path)}
+
+
+def channel_statuses(
+    path: Optional[Path] = None,
+    whitelist_path: Optional[Path] = None,
+) -> List[Dict[str, Any]]:
+    """每个渠道的真实状态：占位信息 + 是否配好凭证 + 开关 + 白名单（默认全关）。
+
+    三态不许混淆：未配凭证 = ``not_connected``；配了凭证但没开（或白名单
+    为空开不起来）= ``configured``；凭证齐 + 开关开 + 白名单非空才 ``ready``。
+    """
     enabled = _load_enabled(path)
     out: List[Dict[str, Any]] = []
     for item in CHANNEL_CANDIDATES:
         name = item["name"]
         wired = name in WIRED_CHANNELS
         configured = is_configured(name) if wired else False
+        members = effective_whitelist(name, whitelist_path) if wired else []
+        live = bool(enabled.get(name, False)) and configured and bool(members)
         out.append(
             {
                 **dict(item),
                 "wired": wired,
                 "configured": configured,
-                "enabled": bool(enabled.get(name, False)),
+                "enabled": live,
+                "switch_on": bool(enabled.get(name, False)),
+                "whitelist_count": len(members),
+                "whitelist": members,
                 "status": (
                     "ready"
-                    if (configured and enabled.get(name))
+                    if live
                     else "configured" if configured
                     else "not_connected"
                 ),
@@ -251,6 +448,11 @@ def enable_channel(name: str, path: Optional[Path] = None) -> Dict[str, Any]:
             f"渠道「{key}」的凭证还没配：按设置页里的步骤填好 "
             f"{'Bot Token' if key == 'telegram' else 'Twilio 账号信息'} 再开。"
         )
+    if not effective_whitelist(key):
+        raise ChannelNoWhitelistError(
+            f"渠道「{key}」的白名单还是空的：没有白名单就不开渠道。"
+            "先把你本人的账号加进白名单（或填好 Owner 环境变量），再开。"
+        )
     enabled = _load_enabled(path)
     enabled[key] = True
     _save_enabled(enabled, path)
@@ -272,11 +474,19 @@ def disable_channel(name: str, path: Optional[Path] = None) -> Dict[str, Any]:
 
 
 def is_enabled(name: str, path: Optional[Path] = None) -> bool:
-    """渠道开着没有（开关 + 凭证配齐，两个条件缺一不可）。"""
+    """渠道开着没有（开关 + 凭证配齐 + 白名单非空，三个条件缺一不可）。
+
+    白名单被清空（或从未建过）时，即使开关还落在盘上也不算开——
+    不存在「开着但无白名单」的中间态。
+    """
     key = (name or "").strip().lower()
     if key not in WIRED_CHANNELS:
         return False
-    return bool(_load_enabled(path).get(key, False)) and is_configured(key)
+    return (
+        bool(_load_enabled(path).get(key, False))
+        and is_configured(key)
+        and bool(effective_whitelist(key))
+    )
 
 
 # ── 审计（消息进出都要写；凭证、消息正文不进审计）────────────────────
@@ -345,13 +555,13 @@ def _parse_approval_keyword(text: str) -> Optional[tuple]:
 
 
 def _is_telegram_owner(chat_id: Any) -> bool:
-    owner = _env("LIUHAO_TELEGRAM_OWNER_CHAT_ID")
-    return bool(owner) and str(chat_id) == owner
+    """Telegram 身份判定 = 在 Telegram 白名单里（env Owner 是种子成员）。"""
+    return is_whitelisted("telegram", chat_id)
 
 
 def _is_whatsapp_owner(from_number: str) -> bool:
-    owner = _env("LIUHAO_WHATSAPP_OWNER_NUMBER")
-    return bool(owner) and (from_number or "").strip().lower() == owner.lower()
+    """WhatsApp 身份判定 = 在 WhatsApp 白名单里（env Owner 是种子成员）。"""
+    return is_whitelisted("whatsapp", from_number)
 
 
 def normalize_telegram_update(update: Dict[str, Any]) -> Optional[InboundMessage]:
@@ -605,21 +815,54 @@ def _default_approval_decider(approval_id: str, decision: str, decided_by: str) 
     )
 
 
+def authorize_inbound(
+    message: InboundMessage, whitelist_path: Optional[Path] = None
+) -> Dict[str, Any]:
+    """入站执行收口（单一强制点）：任何渠道消息触发执行前必过这里。
+
+    以白名单存储为运行时权威源重算 ``message.is_owner``——归一化阶段
+    算出的标记只是提示，这里说了才算。白名单外来源：
+    * 审批动作 -> 拒绝（``may_execute=False``），且记一条 whitelist_denied 审计；
+    * 普通消息 -> 只许当数据进聊天参考，永不建任务、永不触发执行。
+    """
+    allowed = is_whitelisted(
+        message.channel, message.external_sender_id, whitelist_path
+    )
+    message.is_owner = allowed
+    if not allowed and message.approval_action is not None:
+        _audit(
+            "channel.whitelist_denied",
+            details={
+                **message.to_audit(),
+                "attempt": "approval",
+                "reason": "not_in_whitelist",
+            },
+            correlation_id=message.approval_action[1],
+        )
+    return {
+        "may_execute": allowed,
+        "reason": "in_whitelist" if allowed else "not_in_whitelist",
+    }
+
+
 def deliver_inbound(
     message: InboundMessage,
     *,
     chat_sink: Optional[Callable[[InboundMessage], str]] = None,
     approval_decider: Optional[Callable[..., Dict[str, Any]]] = None,
     replier: Optional[Callable[[str], Any]] = None,
+    whitelist_path: Optional[Path] = None,
 ) -> Dict[str, Any]:
     """投递一条归一化后的入站消息。返回处理结果（不抛错、不编回复）。
 
-    * 审批动作：只认 Owner；非 Owner 点了一律拒绝并记审计，不碰审批表。
-    * 普通消息：Owner 的进聊天当 user 的话；别人的只留参考记录。
+    * 投递第一步先过 :func:`authorize_inbound` 白名单收口，重算身份。
+    * 审批动作：只认白名单内身份；白名单外点了一律拒绝并记审计，不碰审批表。
+    * 普通消息：白名单内的进聊天当 user 的话；白名单外的只留参考记录。
     * ``replier`` 有就回一句确认（渠道里回执），没有就不回、不编。
     """
     sink = chat_sink or _default_chat_sink
     decider = approval_decider or _default_approval_decider
+    authorize_inbound(message, whitelist_path)
     _audit("channel.inbound", details=message.to_audit())
     if message.approval_action is not None:
         decision, approval_id = message.approval_action
