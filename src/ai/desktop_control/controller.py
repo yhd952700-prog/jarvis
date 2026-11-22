@@ -16,15 +16,23 @@ import hashlib, threading, time
 from contextlib import contextmanager
 from typing import Any, Callable, Dict, Optional
 from . import guard
+from .backend import BrowserBackend, DesktopBackend
 from .models import (ActionResult, AuditEntry, BlockedError, DesktopPausedError,
                      LockBusyError, VerificationFailedError, make_record_event)
 
 class DesktopController:
-    def __init__(self, desktop=None, browser=None, *, actor: str = "",
+    def __init__(self, desktop: Optional[DesktopBackend] = None,
+                 browser: Optional[BrowserBackend] = None, *, actor: str = "",
                  approver: Optional[Callable[[str, Dict[str, Any]], bool]] = None,
                  allowed_kinds: Optional[set] = None,
                  record_hook: Optional[Callable[[Dict[str, Any]], None]] = None,
                  audit_sink: Optional[Callable[[AuditEntry], None]] = None):
+        # 平台 seam 契约（backend.py 的 Protocol）在此真接线：注入的后端
+        # 必须实现协议全集，不合契约当场拒绝，不许鸭子类型蒙混。
+        if desktop is not None and not isinstance(desktop, DesktopBackend):
+            raise TypeError("desktop backend does not implement DesktopBackend protocol")
+        if browser is not None and not isinstance(browser, BrowserBackend):
+            raise TypeError("browser backend does not implement BrowserBackend protocol")
         self._desktop, self._browser = desktop, browser
         self.actor, self._approver, self._allowed = actor, approver, allowed_kinds
         self._record_hook, self._audit_sink = record_hook, audit_sink
