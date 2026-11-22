@@ -75,6 +75,8 @@ if TYPE_CHECKING:  # 仅类型检查期导入，运行期由 __getattr__ 按需�
     from .box_adapter import BoxAdapter
     from .confluence_adapter import ConfluenceAdapter
     from .pagerduty_adapter import PagerDutyAdapter
+    from .google_sheets_adapter import GoogleSheetsAdapter
+    from .meta_social_adapter import MetaSocialAdapter
 
 #: 公开名 -> 定义它的子模块。属性访问时才导入该子模块。
 _LAZY_ATTRS: dict[str, str] = {
@@ -119,6 +121,8 @@ _LAZY_ATTRS: dict[str, str] = {
     "BoxAdapter": ".box_adapter",
     "ConfluenceAdapter": ".confluence_adapter",
     "PagerDutyAdapter": ".pagerduty_adapter",
+    "GoogleSheetsAdapter": ".google_sheets_adapter",
+    "MetaSocialAdapter": ".meta_social_adapter",
 }
 
 __all__ = [
@@ -163,6 +167,8 @@ __all__ = [
     "BoxAdapter",
     "ConfluenceAdapter",
     "PagerDutyAdapter",
+    "GoogleSheetsAdapter",
+    "MetaSocialAdapter",
 ]
 
 __version__ = "1.0.0"
