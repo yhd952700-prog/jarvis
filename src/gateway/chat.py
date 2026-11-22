@@ -856,6 +856,8 @@ def _record_chat_usage(
     estimated: bool = False,
     route_grade: str = "",
     reasoning: str = "",
+    tokens_cache_read: int = 0,
+    tokens_cache_write: int = 0,
 ) -> bool:
     """记一行用量：账单归 ``key_owner``，用量归真实 actor。
 
@@ -894,6 +896,8 @@ def _record_chat_usage(
         route_grade=route_grade,
         reasoning=reasoning,
         key_id=key_id,
+        tokens_cache_read=tokens_cache_read,
+        tokens_cache_write=tokens_cache_write,
     )
     if not recorded:
         logger.error(
@@ -1352,6 +1356,8 @@ def chat(
                     estimated=estimated,
                     route_grade=route_grade,
                     reasoning=str(usage.get("reasoning") or ""),
+                    tokens_cache_read=int(usage.get("tokens_cache_read") or 0) if not estimated else 0,
+                    tokens_cache_write=int(usage.get("tokens_cache_write") or 0) if not estimated else 0,
                 )
                 _mark_served_model_verified(assistant, principal)
         if result.get("status") == "denied":
@@ -1575,6 +1581,8 @@ def chat_stream(
                     estimated=estimated,
                     route_grade=route_grade,
                     reasoning=str(usage.get("reasoning") or ""),
+                    tokens_cache_read=int(usage.get("tokens_cache_read") or 0) if not estimated else 0,
+                    tokens_cache_write=int(usage.get("tokens_cache_write") or 0) if not estimated else 0,
                 )
             elif (
                 not finished
@@ -1601,6 +1609,8 @@ def chat_stream(
                     estimated=estimated,
                     route_grade=route_grade,
                     reasoning=str(usage.get("reasoning") or ""),
+                    tokens_cache_read=int(usage.get("tokens_cache_read") or 0) if not estimated else 0,
+                    tokens_cache_write=int(usage.get("tokens_cache_write") or 0) if not estimated else 0,
                 )
         if cancel_token.cancelled:
             # 客户端已断开：没有人接收，补帧会失败；审计已按 interrupted 落好。

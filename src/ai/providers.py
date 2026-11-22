@@ -1296,19 +1296,140 @@ def _require_nonempty_text(label: str, text: str, detail: str = "模型返回为
     return text
 
 
-def _usage_counts(usage: Any) -> tuple[int, int]:
-    """把 SDK/dict 两种 usage 统一成 ``(prompt_tokens, completion_tokens)``。"""
-    if usage is None:
-        return 0, 0
-    if isinstance(usage, dict):
-        return (
-            int(usage.get("prompt_tokens") or 0),
-            int(usage.get("completion_tokens") or 0),
+def _usage_field(usage: Any, *names: str) -> int:
+    """从 dict / SDK 对象两种 usage 里按候选字段名取第一个非空整数。"""
+    for name in names:
+        value = (
+            usage.get(name) if isinstance(usage, dict) else getattr(usage, name, None)
         )
-    return (
-        int(getattr(usage, "prompt_tokens", 0) or 0),
-        int(getattr(usage, "completion_tokens", 0) or 0),
-    )
+        if value is not None:
+            try:
+                return int(value or 0)
+            except (TypeError, ValueError):
+                return 0
+    return 0
+
+
+def _usage_detail(usage: Any, *names: str) -> Any:
+    """取 usage 里的嵌套明细对象（如 ``prompt_tokens_details``），无则 None。"""
+    for name in names:
+        value = (
+            usage.get(name) if isinstance(usage, dict) else getattr(usage, name, None)
+        )
+        if value is not None:
+            return value
+    return None
+
+
+def _usage_breakdown(usage: Any) -> tuple[int, int, int, int]:
+    """把各厂商 usage 归一成四元 ``(总输入, 输出, 缓存读, 缓存写)``。
+
+    口径（S3-5，依据 S3-4 缓存评估 §3/§4.4）——只读厂商**实际返回**的
+    字段，没返回的记 0，绝不估算：
+
+    * OpenAI / xAI / Moonshot 兼容形：``prompt_tokens`` 是含命中的总量；
+      读 = ``prompt_tokens_details.cached_tokens``（xAI 为
+      ``input_tokens_details.cached_tokens``），写 = 明细里的
+      ``cache_write_tokens`` / ``cache_creation_tokens``（Moonshot）。
+    * DeepSeek：读 = ``prompt_cache_hit_tokens``（与 miss 合计 = 总输入）。
+    * Anthropic：``input_tokens`` **不含**缓存部分，总输入 =
+      input + ``cache_read_input_tokens`` + ``cache_creation_input_tokens``。
+    * Google：``prompt_token_count`` 为总量，读 =
+      ``cached_content_token_count``。
+    * Ollama：``prompt_eval_count`` / ``eval_count``，无缓存字段。
+    """
+    if usage is None:
+        return 0, 0, 0, 0
+    # Anthropic 形（字段名独有，先判；注意 OpenAI Responses API 也用
+    # input_tokens，但它带 input_tokens_details 且无 cache_*_input_tokens）
+    if (
+        _usage_detail(usage, "cache_read_input_tokens") is not None
+        or _usage_detail(usage, "cache_creation_input_tokens") is not None
+        or (
+            _usage_detail(usage, "input_tokens") is not None
+            and _usage_detail(usage, "prompt_tokens") is None
+            and _usage_detail(usage, "prompt_token_count") is None
+            and _usage_detail(usage, "input_tokens_details") is None
+        )
+    ):
+        cache_read = _usage_field(usage, "cache_read_input_tokens")
+        cache_write = _usage_field(usage, "cache_creation_input_tokens")
+        tokens_in = _usage_field(usage, "input_tokens") + cache_read + cache_write
+        return tokens_in, _usage_field(usage, "output_tokens"), cache_read, cache_write
+    # Google 形
+    if _usage_detail(usage, "prompt_token_count") is not None:
+        cache_read = _usage_field(
+            usage, "cached_content_token_count", "total_cached_tokens"
+        )
+        return (
+            _usage_field(usage, "prompt_token_count"),
+            _usage_field(usage, "candidates_token_count", "output_tokens"),
+            cache_read,
+            0,
+        )
+    # DeepSeek 形
+    hit = _usage_field(usage, "prompt_cache_hit_tokens")
+    total_in = _usage_field(usage, "prompt_tokens", "prompt_eval_count", "input_tokens")
+    tokens_out = _usage_field(usage, "completion_tokens", "eval_count", "output_tokens")
+    if hit:
+        return total_in, tokens_out, hit, 0
+    # OpenAI 兼容形（含 xAI / Moonshot 明细）
+    cache_read = 0
+    cache_write = 0
+    for detail in (
+        _usage_detail(usage, "prompt_tokens_details", "input_tokens_details"),
+    ):
+        if detail is not None:
+            cache_read = _usage_field(detail, "cached_tokens")
+            cache_write = _usage_field(
+                detail, "cache_write_tokens", "cache_creation_tokens"
+            )
+    if not cache_read:
+        cache_read = _usage_field(usage, "cached_tokens", "total_cached_tokens")
+    if not cache_write:
+        cache_write = _usage_field(usage, "cache_write_tokens")
+    return total_in, tokens_out, cache_read, cache_write
+
+
+def _prompt_cache_key(messages: Any, kwargs: Dict[str, Any], base_url: Any) -> Optional[str]:
+    """生成 OpenAI / xAI 的 ``prompt_cache_key``（S3-5，评估 §3/§6）。
+
+    透传纪律：只对官方端点（api.openai.com / api.x.ai）或调用方显式
+    给 key 时发送——任意 OpenAI 兼容端点（本地推理、自建网关）可能对
+    未知字段直接 400，不能无条件塞。key 口径：显式 ``prompt_cache_key``
+    > ``session_id``（xAI 官方建议按会话钉扎）> 静态前缀哈希（同前缀
+    请求天然同 key，与 OpenAI「同前缀共享 key 提升命中」口径一致）。
+    """
+    explicit = str(kwargs.get("prompt_cache_key") or "").strip()
+    if explicit:
+        return explicit
+    host = str(base_url or "")
+    if host and "api.openai.com" not in host and "api.x.ai" not in host:
+        return None
+    session_id = str(kwargs.get("session_id") or "").strip()
+    if session_id:
+        return f"jarvis-{session_id}"
+    system_text = ""
+    if isinstance(messages, (list, tuple)):
+        system_text = "\n".join(
+            str(m.get("content") or "")
+            for m in messages
+            if isinstance(m, dict) and m.get("role") == "system"
+        )
+    if not system_text:
+        return None
+    import hashlib
+
+    return "jarvis-" + hashlib.sha256(system_text.encode("utf-8")).hexdigest()[:32]
+
+
+def _usage_counts(usage: Any) -> tuple[int, int]:
+    """把 SDK/dict 两种 usage 统一成 ``(prompt_tokens, completion_tokens)``。
+
+    兼容保留：总输入口径与 :func:`_usage_breakdown` 一致（含缓存部分）。
+    """
+    tokens_in, tokens_out, _read, _write = _usage_breakdown(usage)
+    return tokens_in, tokens_out
 
 
 def _iter_raw_lines(response):
@@ -1864,18 +1985,44 @@ class BaseProvider:
         """生成成功后置位；只用于区分"首次 5xx"与"运行中 5xx"。"""
         self._ever_succeeded = True
 
-    def _note_usage(self, model: str, tokens_in: int, tokens_out: int) -> None:
+    def _note_usage(
+        self,
+        model: str,
+        tokens_in: int,
+        tokens_out: int,
+        *,
+        cache_read: int = 0,
+        cache_write: int = 0,
+    ) -> None:
         """把 provider 返回的**真实** usage 上报给当前记账作用域。
 
         拿不到 usage 的 provider 不调用这里：账本会回退到估算并保持
-        ``estimated=1``，绝不把估算伪装成真实 usage。
+        ``estimated=1``，绝不把估算伪装成真实 usage。缓存读/写只在厂商
+        usage 实际返回对应字段时非零（见 :func:`_usage_breakdown`）。
         """
         try:
             from .usage_meter import report_usage
 
-            report_usage(str(model or self.model), tokens_in, tokens_out)
+            report_usage(
+                str(model or self.model),
+                tokens_in,
+                tokens_out,
+                cache_read=cache_read,
+                cache_write=cache_write,
+            )
         except Exception:  # noqa: BLE001 - 计量不能影响生成
             logger.debug("usage report skipped", exc_info=True)
+
+    def _note_usage_obj(self, model: str, usage: Any) -> None:
+        """从厂商原始 usage 对象四元归一后上报（S3-5 缓存记账入口）。"""
+        tokens_in, tokens_out, cache_read, cache_write = _usage_breakdown(usage)
+        self._note_usage(
+            model,
+            tokens_in,
+            tokens_out,
+            cache_read=cache_read,
+            cache_write=cache_write,
+        )
 
     def generate(self, prompt: str, **kwargs) -> str:
         """Generate response to prompt. To be implemented by subclasses."""
@@ -2975,6 +3122,9 @@ class OpenAIProvider(BaseProvider):
                 "messages": [{"role": "user", "content": prompt}],
                 "temperature": temperature,
             }
+            cache_key = _prompt_cache_key(create_params["messages"], kwargs, self.base_url)
+            if cache_key:
+                create_params["prompt_cache_key"] = cache_key
             # S3-3：hard 档 + 推理模型时带 reasoning_effort，其余逐字不变。
             create_params.update(self._reasoning_wire(kwargs))
             if max_tokens is not None:
@@ -2990,7 +3140,7 @@ class OpenAIProvider(BaseProvider):
             if text:
                 usage = getattr(response, "usage", None)
                 if usage is not None:
-                    self._note_usage(model, *_usage_counts(usage))
+                    self._note_usage_obj(model, usage)
                 finish = _openai_finish_reason(response)
                 if finish in TRUNCATED_FINISH_REASONS:
                     raise ProviderTruncatedError("模型服务", finish, partial_text=text)
@@ -3022,6 +3172,9 @@ class OpenAIProvider(BaseProvider):
                 "messages": messages,
                 "temperature": temperature,
             }
+            cache_key = _prompt_cache_key(messages, kwargs, self.base_url)
+            if cache_key:
+                params["prompt_cache_key"] = cache_key
             params.update(self._reasoning_wire(kwargs))
             if max_tokens is not None:
                 params["max_tokens"] = max_tokens
@@ -3030,7 +3183,7 @@ class OpenAIProvider(BaseProvider):
             _require_nonempty_text(self.name, text)
             usage = getattr(response, "usage", None)
             if usage is not None:
-                self._note_usage(model, *_usage_counts(usage))
+                self._note_usage_obj(model, usage)
             finish = _openai_finish_reason(response)
             if finish in TRUNCATED_FINISH_REASONS:
                 # 内容真实但没说完：保留部分文本，同时明确标记 truncated。
@@ -3099,6 +3252,9 @@ class OpenAIProvider(BaseProvider):
             "messages": messages,
             "temperature": temperature,
         }
+        cache_key = _prompt_cache_key(messages, kwargs, self.base_url)
+        if cache_key:
+            params["prompt_cache_key"] = cache_key
         params.update(self._reasoning_wire(kwargs))
         if max_tokens is not None:
             params["max_tokens"] = max_tokens
@@ -3121,7 +3277,7 @@ class OpenAIProvider(BaseProvider):
                     label="模型服务",
                     idle_timeout=self.timeout,
                     first_token_timeout=self.first_token_timeout,
-                    on_usage=lambda u: self._note_usage(model, *_usage_counts(u)),
+                    on_usage=lambda u: self._note_usage_obj(model, u),
                 ),
                 cancel_token,
             )
@@ -3148,6 +3304,36 @@ def _anthropic_base_url(raw: Optional[str]) -> str:
     if base.endswith("/v1"):
         base = base[: -len("/v1")].rstrip("/")
     return base
+
+
+def _anthropic_system_blocks(
+    system_text: str, static_prefix: str = ""
+) -> Optional[list]:
+    """把 system 文本切成 Anthropic content blocks 并在**静态前缀末尾**
+    放唯一的 ``cache_control`` 断点（S3-5，评估 §2.1/§6 钉死位置）。
+
+    只有调用方明确给出 ``static_prefix`` 且 system 文本确实以它开头时
+    才打断点：静态段（基础系统提示 + 工具描述，实测约 3,729 est.
+    tokens）单独成块带 ``ephemeral`` 断点，其后的画像/规矩/摘要等逐轮
+    变化段另成一块、**不带**断点——动态段误标不仅命不中，还会按
+    Anthropic 失效规则连带废掉 messages 段缓存。边界未知时返回
+    ``None``，调用方回退普通字符串 system（不打断点、不误标）。
+    """
+    static = str(static_prefix or "")
+    system = str(system_text or "")
+    if not static or not system.startswith(static):
+        return None
+    blocks: list = [
+        {
+            "type": "text",
+            "text": static,
+            "cache_control": {"type": "ephemeral"},
+        }
+    ]
+    remainder = system[len(static):]
+    if remainder:
+        blocks.append({"type": "text", "text": remainder})
+    return blocks
 
 
 # Anthropic provider (using official anthropic SDK)
@@ -3296,17 +3482,75 @@ class AnthropicProvider(BaseProvider):
             if text:
                 usage = getattr(response, "usage", None)
                 if usage is not None:
-                    self._note_usage(
-                        model,
-                        getattr(usage, "input_tokens", 0),
-                        getattr(usage, "output_tokens", 0),
-                    )
+                    self._note_usage_obj(model, usage)
             return text
         except ProviderHTTPError:
             raise
         except Exception as exc:
             _neutralize_http_error(exc, "Anthropic 服务")
             # Re-raise to let generate_with_retry handle it
+            raise
+
+    def chat(self, messages, **kwargs) -> str:
+        """原生 Messages API 对话：system 独立成参数并打缓存断点。
+
+        基类默认 ``chat`` 把 messages 折叠成一段 ``role: content`` 文本
+        走 ``generate``——system 与历史混在一條 user 消息里，Anthropic
+        的前缀缓存无从打断点。这里拆开：system 段经
+        :func:`_anthropic_system_blocks` 在静态前缀末尾加断点（调用方
+        传 ``static_system_prefix`` 指明边界，未传则不打断点）；其余
+        user/assistant 消息原样透传。流式仍走基类降级（本类声明
+        ``supports_streaming=False``）。
+        """
+        model = kwargs.get("model", self.model)
+        assert_safe_runtime_target(
+            self.base_url, context="Anthropic 服务", has_credential=bool(self.api_key)
+        )
+        system_parts: list = []
+        api_messages: list = []
+        for message in messages or []:
+            if not isinstance(message, dict):
+                continue
+            role = str(message.get("role") or "user")
+            content = message.get("content", "")
+            if role == "system":
+                system_parts.append(content if isinstance(content, str) else str(content or ""))
+            elif role in ("user", "assistant"):
+                api_messages.append({"role": role, "content": content})
+        if not api_messages:
+            api_messages = [{"role": "user", "content": ""}]
+        try:
+            client = self._get_client()
+            create_params: Dict[str, Any] = {
+                "model": model,
+                "max_tokens": kwargs.get("max_tokens", 1000),
+                "messages": api_messages,
+            }
+            system_text = "\n".join(part for part in system_parts if part)
+            if system_text:
+                blocks = _anthropic_system_blocks(
+                    system_text, str(kwargs.get("static_system_prefix") or "")
+                )
+                create_params["system"] = blocks if blocks is not None else system_text
+            reasoning = self._reasoning_wire(kwargs)
+            if reasoning:
+                from .reasoning_params import ANTHROPIC_THINKING_MIN_MAX_TOKENS
+
+                create_params.update(reasoning)
+                if int(create_params["max_tokens"]) < ANTHROPIC_THINKING_MIN_MAX_TOKENS:
+                    create_params["max_tokens"] = ANTHROPIC_THINKING_MIN_MAX_TOKENS
+            response = client.messages.create(**create_params)
+            text = self._response_text(response)
+            _require_nonempty_text(self.name, text)
+            usage = getattr(response, "usage", None)
+            if usage is not None:
+                self._note_usage_obj(model, usage)
+            self._note_success()
+            return text
+        except ProviderHTTPError:
+            raise
+        except Exception as exc:
+            _neutralize_http_error(exc, "Anthropic 服务")
             raise
 
 
@@ -3419,11 +3663,7 @@ class GoogleProvider(BaseProvider):
                 response = client.models.generate_content(model=model, contents=prompt)
             usage = getattr(response, "usage_metadata", None)
             if usage is not None:
-                self._note_usage(
-                    model,
-                    getattr(usage, "prompt_token_count", 0),
-                    getattr(usage, "candidates_token_count", 0),
-                )
+                self._note_usage_obj(model, usage)
             return response.text
         except ProviderHTTPError:
             raise
@@ -3510,11 +3750,7 @@ class OllamaProvider(BaseProvider):
                 )
             text = _coerce_content_text(result.get("response"))
             if text:
-                self._note_usage(
-                    model,
-                    int(result.get("prompt_eval_count") or 0),
-                    int(result.get("eval_count") or 0),
-                )
+                self._note_usage_obj(model, result)
             self._note_success()
             return text
         except ProviderHTTPError:
@@ -3580,11 +3816,7 @@ class OllamaProvider(BaseProvider):
             # 空回复必须显式失败：以前会返回 ""，上层记成 completed，
             # 界面只剩一个「…」。
             _require_nonempty_text(self.name, text)
-            self._note_usage(
-                model,
-                int(result.get("prompt_eval_count") or 0),
-                int(result.get("eval_count") or 0),
-            )
+            self._note_usage_obj(model, result)
             self._note_success()
             return text
         except ProviderHTTPError:
@@ -3643,7 +3875,7 @@ class OllamaProvider(BaseProvider):
                     label="Ollama 服务",
                     idle_timeout=self.timeout,
                     first_token_timeout=self.first_token_timeout,
-                    on_usage=lambda u: self._note_usage(model, *_usage_counts(u)),
+                    on_usage=lambda u: self._note_usage_obj(model, u),
                 ),
                 cancel_token,
             )
@@ -3748,7 +3980,7 @@ class MoonshotProvider(BaseProvider):
         text = self._payload_text(result)
         _require_nonempty_text(self.name, text)
         usage = result.get("usage") or {}
-        self._note_usage(model, *_usage_counts(usage))
+        self._note_usage_obj(model, usage)
         self._note_success()
         return text
 
@@ -3765,7 +3997,7 @@ class MoonshotProvider(BaseProvider):
                     label="Moonshot 服务",
                     idle_timeout=self.timeout,
                     first_token_timeout=self.first_token_timeout,
-                    on_usage=lambda u: self._note_usage(model, *_usage_counts(u)),
+                    on_usage=lambda u: self._note_usage_obj(model, u),
                 ),
                 cancel_token,
             )
@@ -3857,7 +4089,7 @@ class DeepSeekProvider(BaseProvider):
         text = _extract_openai_payload_text(result)
         _require_nonempty_text(self.name, text)
         usage = result.get("usage") or {}
-        self._note_usage(model, *_usage_counts(usage))
+        self._note_usage_obj(model, usage)
         self._note_success()
         return text
 
@@ -3874,7 +4106,7 @@ class DeepSeekProvider(BaseProvider):
                     label="DeepSeek 服务",
                     idle_timeout=self.timeout,
                     first_token_timeout=self.first_token_timeout,
-                    on_usage=lambda u: self._note_usage(model, *_usage_counts(u)),
+                    on_usage=lambda u: self._note_usage_obj(model, u),
                 ),
                 cancel_token,
             )

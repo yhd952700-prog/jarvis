@@ -1228,13 +1228,20 @@ class LiuHaoAssistant:
                             messages,
                             cancel_token=cancel_token,
                             route_grade=self.route_grade,
+                            static_system_prefix=self.system_prompt,
                         )
                         if cancel_token is not None
-                        else stream_call(messages, route_grade=self.route_grade)
+                        else stream_call(
+                            messages,
+                            route_grade=self.route_grade,
+                            static_system_prefix=self.system_prompt,
+                        )
                     )
                 else:
                     stream = self.provider.chat_stream(
-                        messages, route_grade=self.route_grade
+                        messages,
+                        route_grade=self.route_grade,
+                        static_system_prefix=self.system_prompt,
                     )
                 for item in stream:
                     if _cancelled():
@@ -1386,9 +1393,14 @@ class LiuHaoAssistant:
                     messages,
                     on_retry=self._on_retry_notice,
                     route_grade=self.route_grade,
+                    static_system_prefix=self.system_prompt,
                 )
             else:
-                reply = self.provider.chat(messages, route_grade=self.route_grade)
+                reply = self.provider.chat(
+                    messages,
+                    route_grade=self.route_grade,
+                    static_system_prefix=self.system_prompt,
+                )
             tool_call = parse_tool_call(reply)
             if tool_call is None:
                 return reply
