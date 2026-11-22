@@ -25,7 +25,11 @@ import os
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, List, Optional
 
-from src.backup.auto_backup import AUTO_BACKUP_HOUR, run_daily_auto_backup
+from src.backup.auto_backup import (
+    AUTO_BACKUP_HOUR,
+    AutoBackupDeferred,
+    run_daily_auto_backup,
+)
 from src.common.engines import data_dir
 from src.tasks.local_scheduler import LocalScheduler
 from src.tasks.reminder_time import local_timezone
@@ -126,7 +130,25 @@ async def daily_backup(
     **_: Any,
 ) -> Dict[str, Any]:
     """跑一次每日自动备份，并按心跳的自调度模式排下一天 03:00。"""
-    meta = await asyncio.to_thread(run_daily_auto_backup, data_dir())
+    try:
+        meta = await asyncio.to_thread(run_daily_auto_backup, data_dir())
+    except AutoBackupDeferred as exc:
+        # 资源让路推迟：不是失败，不进死信；记 deferred 审计并照常
+        # 排下一天（S3-1 本机资源让路）。
+        logger.warning("每日自动备份被资源管家推迟：%s", exc)
+        scheduler.audit_event(
+            "local_scheduler.daily_backup",
+            "deferred",
+            {"reason": str(exc), "scheduler_owner": scheduler.owner},
+        )
+        next_run_at = next_daily_backup_run(scheduler.now())
+        scheduler.enqueue(
+            DAILY_BACKUP_JOB,
+            run_at=next_run_at,
+            job_key=_daily_backup_job_key(next_run_at),
+            payload={},
+        )
+        return {"status": "deferred", "next_run_at": next_run_at.isoformat()}
     scheduler.audit_event(
         "local_scheduler.daily_backup",
         "success",
