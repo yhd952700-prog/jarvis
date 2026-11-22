@@ -227,11 +227,11 @@ def LiuHaoAssistant(*args, **kwargs):  # noqa: N802 - 保持原类名以兼容�
     return _impl(*args, **kwargs)
 
 
-def provider_for_task(task_type: str, *, model_id=None, key_scope=None, light_first: bool = False):
+def provider_for_task(task_type: str, *, model_id=None, key_scope=None, light_first: bool = False, sensitivity=None, metadata=None, bot_card=None):
     from ..ai.model_router import provider_for_task as _impl
-
+    kw = dict(sensitivity=sensitivity, metadata=metadata, bot_card=bot_card)
     if key_scope is None:
-        return _impl(task_type, model_id=model_id, light_first=light_first)
+        return _impl(task_type, model_id=model_id, light_first=light_first, **kw)
     return _impl(
         task_type,
         model_id=model_id,
@@ -240,6 +240,7 @@ def provider_for_task(task_type: str, *, model_id=None, key_scope=None, light_fi
         allow_owners=list(key_scope.allow_owners),
         allow_env_fallback=key_scope.is_root,
         light_first=light_first,
+        **kw,
     )
 
 
@@ -396,6 +397,9 @@ def get_assistant(
     model_id: Optional[str] = None,
     key_scope=None,
     light_first: bool = False,
+    sensitivity=None,
+    metadata=None,
+    bot_card=None,
 ) -> LiuHaoAssistant:
     """获取或创建会话实例（线程安全，按主体隔离）。
 
@@ -419,8 +423,12 @@ def get_assistant(
     # “指定 → 默认 → 其余已配模型”的顺序换下一个，每次失败都记日志；
     # 全部失败才把原始错误抛回，绝不编造一个能用的 provider。
     try:
-        provider = provider_for_task("chat", model_id=model_id, key_scope=key_scope, light_first=light_first)
-    except Exception:
+        provider = provider_for_task("chat", model_id=model_id, key_scope=key_scope, light_first=light_first, sensitivity=sensitivity, metadata=metadata, bot_card=bot_card)
+    except Exception as _sens_exc:
+        from ..ai.sensitive_routing import SensitiveTaskHeldError as _Held
+        if isinstance(_sens_exc, _Held):
+            raise
+
         from .a2a import resolve_provider_with_fallback
 
         # 必须传本模块的 provider_for_task 作 resolver：它带 Key 归属视角，
@@ -623,6 +631,9 @@ class ChatRequest(BaseModel):
     model_id: Optional[str] = Field(
         None, description="模型配置 id 或名称；留空则用当前默认模型"
     )
+    sensitivity: Optional[str] = Field(None, description="敏感标记：sensitive=敏感任务只走本机 Ollama；省略=非敏感")
+    metadata: Optional[Dict[str, object]] = Field(None, description="请求元数据透传（含 sensitivity 标记）")
+    bot_card: Optional[Dict[str, object]] = Field(None, description="Bot 角色卡声明（含 sensitivity 标记）")
     use_knowledge: Optional[bool] = Field(
         None,
         description=(
@@ -774,7 +785,8 @@ def _assistant_for(req: "ChatRequest", principal: str) -> LiuHaoAssistant:
     try:
         assistant = get_assistant(
             req.session_id, principal, req.model_id, key_scope=scope,
-            light_first=light_first,
+            light_first=light_first, sensitivity=getattr(req, 'sensitivity', None),
+            metadata=getattr(req, 'metadata', None), bot_card=getattr(req, 'bot_card', None),
         )
     except ModelConfigError as exc:
         # 请求级 correlation id：写进 key.use 审计并回给客户端，失败的 HTTP
