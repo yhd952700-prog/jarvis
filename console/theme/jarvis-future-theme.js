@@ -112,7 +112,8 @@
     search: "帮我查一下今天的天气",
     mail: "帮我写一封邮件",
     remind: "记下来：明天早上提醒我开会",
-    bot: "建一个帮我管账的 Bot"
+    bot: "建一个帮我管账的 Bot",
+    digest: "今日小结"
   };
   var DAILY = [
     { label: "操作台", type: "nav", target: "操作台" },
@@ -126,7 +127,9 @@
   ];
   /* 27 项裁决（机主走查 §4，2026-11-18 并入 V1.5）：留 13 / 改名 3 /
      合并 4 / 藏深 6 / 降级 1 → 全部 22 项；第三季 F2 再收口：主机命令
-     白名单、安装自检（生产预检）为内部条目，撤下机主面板 → 20 项。label = 显示名（改名后），
+     白名单、安装自检（生产预检）为内部条目，撤下机主面板 → 20 项；S3-1 面板
+     定版批再对注册表：新增「今日小结」技能条目（#36）→ 21 项，「系统状态
+     与诊断」显示名收短为「系统状态」（#34，target 不变）。label = 显示名（改名后），
      target = 壳侧栏原名（导航锚点，不许改）。藏深 6 进「高级」折叠组；
      自改确认撤下清单（有提案时由聊天卡顶出，壳侧行为）。 */
   var ALL = [
@@ -147,11 +150,12 @@
     { group: "管理", items: [
       { label: "知识中心", type: "nav", target: "知识中心" },
       { label: "运行总览", type: "nav", target: "企业总览" },
+      { label: "今日小结", type: "skill", target: CAP.digest },
       { label: "系统设置", type: "nav", target: "系统设置" },
       { label: "我的账号与安全", type: "nav", target: "我的账号与安全" },
       { label: "数据与备份", type: "nav", target: "备份与迁移" },
       { label: "关于与隐私", type: "nav", target: "关于与隐私" },
-      { label: "系统状态与诊断", type: "nav", target: "系统状态与诊断" }
+      { label: "系统状态", type: "nav", target: "系统状态与诊断" }
     ]},
     { group: "高级", collapsed: true, items: [
       { label: "全部任务与审计", type: "nav", target: "全部任务与审计" },
@@ -184,17 +188,29 @@
     if (on) { btn.setAttribute("aria-busy", "true"); btn.dataset.jfWaiting = "1"; }
     else { btn.removeAttribute("aria-busy"); delete btn.dataset.jfWaiting; }
   }
-  function ensureAllScope(cb) {
-    if (findNavItem("能力中心") || findNavItem("自改确认")) { cb(true); return; }
+  /* S3-1 panel batch, leftover item 3: same fix as jarvis-theme.js —
+     the probe target is the registry's capability entry （能力中心）,
+     and the scope button's real label carries a count in both
+     languages ("全部 · 27" / "All · 27"), which the old matcher
+     (contains 全部, or exactly "All") never matched in English, so
+     the expansion was never triggered on English instances. Match
+     by leading word; the parallel target poll in navTo stays. */
+  function findAllScopeBtn() {
     var allBtn = null;
     document.querySelectorAll(".os-nav-scope-btn").forEach(function (b) {
-      if (b.textContent.indexOf("全部") >= 0 || b.textContent.trim() === "All") allBtn = b;
+      var t = (b.textContent || "").trim();
+      if (t.indexOf("全部") === 0 || /^All(\s|·|$)/.test(t)) allBtn = b;
     });
+    return allBtn;
+  }
+  function ensureAllScope(cb) {
+    if (findNavItem("能力中心")) { cb(true); return; }
+    var allBtn = findAllScopeBtn();
     if (allBtn) allBtn.click();
     var tries = 0;
     var iv = setInterval(function () {
       tries++;
-      if (findNavItem("能力中心") || findNavItem("自改确认")) { clearInterval(iv); cb(true); }
+      if (findNavItem("能力中心")) { clearInterval(iv); cb(true); }
       else if (tries > 66) { clearInterval(iv); cb(false); } /* ~10s at 150ms */
     }, 150);
   }
@@ -450,7 +466,7 @@
     var box = document.createElement("div"); box.className = "jf-space"; box.id = "jf-space"; box.style.display = "none";
     var seg = document.createElement("div"); seg.className = "jf-space-seg";
     var dBtn = document.createElement("button"); dBtn.type = "button"; dBtn.textContent = "日常 · 8";
-    var aBtn = document.createElement("button"); aBtn.type = "button"; aBtn.textContent = "全部 · 20";
+    var aBtn = document.createElement("button"); aBtn.type = "button"; aBtn.textContent = "全部 · 21";
     dBtn.addEventListener("click", function () { setSpaceFace("daily"); });
     aBtn.addEventListener("click", function () { setSpaceFace("all"); });
     seg.appendChild(dBtn); seg.appendChild(aBtn); box.appendChild(seg);

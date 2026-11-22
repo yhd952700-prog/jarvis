@@ -67,12 +67,14 @@ ENTRIES: List[Dict[str, Any]] = [
     # ---- 管理 ----
     _e("knowledge", "知识中心", group="管理"),
     _e("overview", "运行总览", target="企业总览", group="管理"),
+    _e("digest", "今日小结", kind="skill", group="管理",
+       chat_hint="今日小结"),
     _e("settings", "系统设置", group="管理"),
     _e("account_security", "我的账号与安全", group="管理"),
     _e("backup", "数据与备份", target="备份与迁移", group="管理",
        chat_hint="我想备份数据并迁移到新设备，怎么做？"),
     _e("about", "关于与隐私", group="管理"),
-    _e("diagnostics", "系统状态与诊断", group="管理"),
+    _e("diagnostics", "系统状态", target="系统状态与诊断", group="管理"),
     # ---- 高级（藏深，机主可见） ----
     _e("tasks_audit", "全部任务与审计", group="高级"),
     _e("members", "成员与权限", group="高级"),

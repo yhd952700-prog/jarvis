@@ -83,8 +83,23 @@ def test_registry_internal_and_merged_filtered_from_owner_view():
     assert not (labels & INTERNAL_LABELS), labels & INTERNAL_LABELS
     assert not (labels & MERGED_LABELS), labels & MERGED_LABELS
     # 唯一门仍在
-    for kept in ("提醒", "我的账号与安全", "系统状态与诊断", "操作台", "数据与备份"):
+    for kept in ("提醒", "我的账号与安全", "系统状态", "操作台", "数据与备份"):
         assert kept in labels
+
+
+def test_registry_s31_panel_batch_entries():
+    """S3-1 面板定版批：#34 显示名收短、#36 新增技能条目、锚点不变。"""
+    from src.gateway.owner_entries import ENTRIES, owner_visible_entries
+    by_id = {e["id"]: e for e in ENTRIES}
+    # #34：显示名「系统状态」，壳导航锚点仍是「系统状态与诊断」
+    assert by_id["diagnostics"]["label"] == "系统状态"
+    assert by_id["diagnostics"]["target"] == "系统状态与诊断"
+    # #36：今日小结为技能条目（聊天可达），在机主可见集内
+    assert by_id["digest"]["label"] == "今日小结"
+    assert by_id["digest"]["kind"] == "skill"
+    assert by_id["digest"]["chat_hint"] == "今日小结"
+    labels = {e["label"] for e in owner_visible_entries()}
+    assert "今日小结" in labels and "系统状态" in labels
 
 
 def test_registry_merged_points_at_kept_door():
@@ -128,6 +143,22 @@ def test_entries_include_internal_for_diagnostics(client):
 # --------------------------------------------------------------------------- #
 # overlay 同口径静态核对（面板清单不得再列 internal 条目）
 # --------------------------------------------------------------------------- #
+
+@pytest.mark.parametrize("theme", ["jarvis-theme.js", "jarvis-future-theme.js"])
+def test_overlay_panel_matches_registry_s31(theme):
+    """S3-1 定版口径：双主题 overlay 面板条目集 == 注册表机主可见集
+    （去掉 chrome 类铃铛，它不是面板条目）；overlay 不许增减。"""
+    from src.gateway.owner_entries import owner_visible_entries
+    src = (REPO / "console" / "theme" / theme).read_text(encoding="utf-8")
+    start = src.index("var DAILY")
+    panel = src[start:src.index("\n  ];", src.index("var ALL", start))]
+    overlay_labels = set(re.findall(r'label: "([^"]+)"', panel))
+    registry_labels = {e["label"] for e in owner_visible_entries()
+                       if e["kind"] != "chrome"}
+    assert overlay_labels == registry_labels, (
+        theme, overlay_labels ^ registry_labels)
+    assert "全部 · 21" in src
+
 
 @pytest.mark.parametrize("theme", ["jarvis-theme.js", "jarvis-future-theme.js"])
 def test_overlay_panel_lists_no_internal_entries(theme):

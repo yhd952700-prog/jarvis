@@ -121,3 +121,31 @@
 - **变更**：仅 `console/theme/jarvis-theme.js`——fixChatKey 匹配改为降级清单正则 `JT_KEY_DEGRADE_RE`（与 `tests/test_s3_deg_key_entry.py` 清单同源锁定）；新增壳聊天 `.chat-error` 扫描（已有原生 action 按钮或预算原生面时不重复加）；落点改为 `gotoKeyFace`：导航后轮询激活「模型与 Key」页签（button.mp-tab）并滚动 `#settings-models` 卡入视口。dist bundle 本体未动，无后端文案变更（llm_support 的 MockProvider 标记为既有测试与故障分类器所钉，本批不改，仅锁其入口 eligibility）。
 - **签章**：随变更重签（72 文件，指纹 `02e850abd9834080…`）。
 - **验证**：包内网关实测（全新数据目录、无 Key 态）：未来/经典双主题聊天降级行均带「去填 Key」且点击到达填 Key 面（页签=模型与 Key、卡入视口、含输入框）；设置页预先切到「更多」页签后点击仍到达；壳聊天 .chat-error 合成额度文案亦带入口；全程零 pageerror。证据 `upgrade3-evidence/s3-1-deg/live-*.png` + `live-log.json`；自动化锁 `tests/test_s3_deg_key_entry.py`。
+### 2026-11-22 · 第三季 S3-1 · 面板构成定版批（主题叠加层 + 后端注册表）
+
+- **来源**：万人深走面板批 30 类（附录 A S3-1 面板批）+ #33 视图内品牌钮
+  语义（F2 遗留）+ F5 遗留第 3 项（ensureAllScope 探测复核）。逐项证据在
+  仓库外 `upgrade3-evidence/s3-1-panel/`。
+- **变更**：后端注册表 `src/gateway/owner_entries.py` 为唯一数据源定版——
+  新增「今日小结」技能条目（#36）、「系统状态与诊断」显示名收短为
+  「系统状态」（#34，target 锚点不变）；双主题 overlay 面板清单同步
+  （全部 20 → 21，DAILY 不变）；`jarvis-theme.js` 新增 `fixBrandButton`
+  （#33：视图内品牌钮 `.wb-workspace-btn` 点击改回贾维斯主页/聊天主
+  入口，与侧栏/移动导航「贾维斯」门语义对齐）；双主题 `ensureAllScope`
+  作用域钮匹配治本（英文钮文案为「All · 27」带计数，旧匹配永不命中，
+  改按首词匹配，探测口径对齐注册表 capability 条目）；
+  `jarvis-i18n.js` 补「系统状态」译条。dist bundle 本体未动。
+- **签章**：随变更重签（72 文件，指纹 `f72304decce1dbef…`）。
+- **验证**：稳定网关双主题 × 桌面/平板/手机复测 + 逐项点击到达 +
+  英文环境端到端（证据 `upgrade3-evidence/s3-1-panel/`）；注册表测试
+  子集全绿；前端护栏五项复跑。
+
+### 2026-11-22 · 第三季 S3-1 · 全线合并统一重签（协调员）
+
+- **来源**：S3-1 七线（CR/RES/PUMP/PROB/DEG/PANEL/MIG）串行合入
+  jarvis-s3 后，DEG 与 PANEL 两批各自签章在合并树上统一重签。
+- **签章**：合并树重签（72 文件，指纹 `8083418ba56b9be3…`），
+  console/console-contract.json 已更新；上两条各批指纹为其分线
+  签章记录，合并树以本条为准。
+- **验证**：合并后全量门禁 + 前端护栏五项 + 正典包内终验，见仓库外
+  《JARVIS-第三季-S3-1报告》。

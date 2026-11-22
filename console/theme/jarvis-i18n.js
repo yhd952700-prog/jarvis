@@ -130,6 +130,7 @@
     "备份与迁移": "Backup & Migration",
     "关于与隐私": "About & Privacy",
     "系统状态与诊断": "System Status & Diagnostics",
+    "系统状态": "System Status",
     "能力中心": "Capabilities",
     "办公室": "Office",
     "任务": "Tasks",

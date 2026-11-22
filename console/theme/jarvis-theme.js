@@ -253,7 +253,8 @@
     search: "帮我查一下今天的天气",
     mail: "帮我写一封邮件",
     remind: "记下来：明天早上提醒我开会",
-    bot: "建一个帮我管账的 Bot"
+    bot: "建一个帮我管账的 Bot",
+    digest: "今日小结"
   };
   var DAILY = [
     { label: "操作台", type: "nav", target: "操作台" },
@@ -265,9 +266,12 @@
     { label: "建 Bot", type: "skill", target: CAP.bot },
     { label: "知识中心", type: "nav", target: "知识中心" }
   ];
-  /* 全部 · 20（27 项裁决后 22 项，机主走查 §4，2026-11-18 并入 V1.5；
+  /* 全部 · 21（27 项裁决后 22 项，机主走查 §4，2026-11-18 并入 V1.5；
      第三季 F2 再收口：主机命令白名单、安装自检（生产预检）为内部条目，
-     已由后端注册表标 internal 并撤下机主面板，22 → 20）：
+     已由后端注册表标 internal 并撤下机主面板，22 → 20；S3-1 面板定版批
+     再对注册表：新增「今日小结」技能条目（深走 #36，原卡在经典主题被
+     整栏隐藏的右栏里、面板无门），20 → 21；「系统状态与诊断」显示名
+     收短为「系统状态」（深走 #34，target 锚点不变）：
      留 13 / 改名 3 / 合并 4 / 藏深 6 / 降级 1。label = 显示名（改名后），
      target = 壳侧栏原名（导航锚点，不许改）。合并去向：记提醒→提醒、
      我的员工→办公室、我的数据→数据与备份、通知中心→铃铛；藏深 5 项
@@ -293,11 +297,12 @@
     { group: "管理", items: [
       { label: "知识中心", type: "nav", target: "知识中心" },
       { label: "运行总览", type: "nav", target: "企业总览" },
+      { label: "今日小结", type: "skill", target: CAP.digest },
       { label: "系统设置", type: "nav", target: "系统设置" },
       { label: "我的账号与安全", type: "nav", target: "我的账号与安全" },
       { label: "数据与备份", type: "nav", target: "备份与迁移" },
       { label: "关于与隐私", type: "nav", target: "关于与隐私" },
-      { label: "系统状态与诊断", type: "nav", target: "系统状态与诊断" }
+      { label: "系统状态", type: "nav", target: "系统状态与诊断" }
     ]},
     { group: "高级", collapsed: true, items: [
       { label: "全部任务与审计", type: "nav", target: "全部任务与审计" },
@@ -1137,16 +1142,32 @@
     if (on) { btn.setAttribute("aria-busy", "true"); btn.dataset.jtWaiting = "1"; }
     else { btn.removeAttribute("aria-busy"); delete btn.dataset.jtWaiting; }
   }
-  function ensureAllScope(cb) {
-    if (findNavItem("能力中心") || findNavItem("自改确认")) { cb(true); return; }
-    var btns = document.querySelectorAll(".os-nav-scope-btn");
+  /* S3-1 panel batch, leftover item 3: the probe target is the
+     registry's capability entry (能力中心, owner_entries id=capability)
+     — it only renders in the sidebar's ALL scope. The scope button's
+     real label carries a count in BOTH languages ("全部 · 27" /
+     "All · 27"); the old matcher (contains 全部, or exactly "All")
+     never matched the English button, so on English instances the
+     expansion was never triggered and this probe timed out on every
+     navTo (F5 instance symptom). Match the button by its leading
+     word instead. The parallel target poll in navTo stays as the
+     safety net. */
+  function findAllScopeBtn() {
     var allBtn = null;
-    btns.forEach(function (b) { if (b.textContent.indexOf("全部") >= 0 || b.textContent.trim() === "All") allBtn = b; });
+    document.querySelectorAll(".os-nav-scope-btn").forEach(function (b) {
+      var t = (b.textContent || "").trim();
+      if (t.indexOf("全部") === 0 || /^All(\s|·|$)/.test(t)) allBtn = b;
+    });
+    return allBtn;
+  }
+  function ensureAllScope(cb) {
+    if (findNavItem("能力中心")) { cb(true); return; }
+    var allBtn = findAllScopeBtn();
     if (allBtn) allBtn.click();
     var tries = 0;
     var iv = setInterval(function () {
       tries++;
-      if (findNavItem("能力中心") || findNavItem("自改确认")) { clearInterval(iv); cb(true); }
+      if (findNavItem("能力中心")) { clearInterval(iv); cb(true); }
       else if (tries > 66) { clearInterval(iv); cb(false); } /* ~10s at 150ms */
     }, 150);
   }
@@ -1172,6 +1193,50 @@
         if (done) done(false);
       }
     }, 200);
+  }
+  /* ============ S3-1 panel batch: #33 in-view brand button ========
+     Measured (evidence s3-1-panel/click-before + brand probe): the
+     workbench's in-view brand button (.wb-workspace-btn) shows the
+     workspace name — on the owner's machine that name is 贾维斯 —
+     but its shell onClick opens the workspace-overview dialog
+     （成员 / Bot / 协作空间）, not the Jarvis home. The sidebar and
+     bottom-nav doors named 贾维斯 land on the 贾维斯 page (the chat
+     main entry; F2-verified, name matches landing). Per the S3-1
+     ruling the in-view brand button takes the same semantics: a tap
+     goes home to the 贾维斯 page. Overlay route only — the shell's
+     own click is intercepted in the capture phase and the real nav
+     door is clicked instead; the workspace overview stays reachable
+     from 成员与权限 / 办公室. */
+  function goJarvisHome() {
+    var door = findNavItem("贾维斯");
+    if (!door) {
+      var items = document.querySelectorAll(".os-bottom-nav > *");
+      for (var i = 0; i < items.length; i++) {
+        var tx = items[i].textContent.trim();
+        if (tx === "贾维斯" || tx === "Jarvis") { door = items[i]; break; }
+      }
+    }
+    if (door) { door.click(); return true; }
+    toast("贾维斯主页还没加载出来，请稍后再点一次");
+    return false;
+  }
+  function fixBrandButton() {
+    var btn = document.querySelector(".wb-workspace-btn");
+    if (btn) {
+      btn.title = "贾维斯主页 · 聊天主入口";
+      btn.setAttribute("aria-label", "回贾维斯主页");
+    }
+    if (!document._jtBrandBound) {
+      document._jtBrandBound = true;
+      document.addEventListener("click", function (ev) {
+        var t = ev.target && ev.target.closest
+          ? ev.target.closest(".wb-workspace-btn") : null;
+        if (!t) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        goJarvisHome();
+      }, true);
+    }
   }
   function fillComposer(text) {
     var ta = document.querySelector(".wb-composer textarea");
@@ -1244,7 +1309,7 @@
 
     var seg = document.createElement("div"); seg.className = "jt-seg";
     var dBtn = document.createElement("button"); dBtn.type = "button"; dBtn.textContent = "日常 · 8";
-    var aBtn = document.createElement("button"); aBtn.type = "button"; aBtn.textContent = "全部 · 20";
+    var aBtn = document.createElement("button"); aBtn.type = "button"; aBtn.textContent = "全部 · 21";
     dBtn.addEventListener("click", function () { setFace("daily"); });
     aBtn.addEventListener("click", function () { setFace("all"); });
     seg.appendChild(dBtn); seg.appendChild(aBtn);
@@ -1385,7 +1450,7 @@
        observer: the console mutates constantly, and each sync re-render
        mutated the DOM again — a self-sustaining ~13 req/s loop that
        tripped the gateway's global rate limit (429s in normal use). */
-    setTimeout(function () { pending = false; ensureGroups(); ensureBoss(); syncBadges(); fixBell(); fixPageTitle(); fixEnterpriseApiLine(); fixLogin(); fixWizardGate(); fixTopbar(); fixTextSwaps(); fixEntryDedup(); fixChatKey(); fixSettings(); fixCapability(); fixAccount(); fixAbout(); fixRecoveryDialog(); fixAlerts(); ensureMobile(); fixMobilePanel(); }, 120);
+    setTimeout(function () { pending = false; ensureGroups(); ensureBoss(); syncBadges(); fixBell(); fixPageTitle(); fixEnterpriseApiLine(); fixLogin(); fixWizardGate(); fixTopbar(); fixTextSwaps(); fixEntryDedup(); fixBrandButton(); fixChatKey(); fixSettings(); fixCapability(); fixAccount(); fixAbout(); fixRecoveryDialog(); fixAlerts(); ensureMobile(); fixMobilePanel(); }, 120);
   });
   /* ---------- V2(b) 简报播报播放器 ----------
    * 聊天里说「播报简报」后，后端合成语音并置 ready；这里轮询待播，
@@ -1573,7 +1638,7 @@
   }
 
   function boot() {
-    ensureGroups(); ensureBoss(); syncBadges(); fixLogin(); fixWizardGate(); fixTopbar(); ensureMobile();
+    ensureGroups(); ensureBoss(); syncBadges(); fixLogin(); fixWizardGate(); fixTopbar(); fixBrandButton(); ensureMobile();
     /* F5 shell-first keep-alive: the Boss entry shell must not depend
        on backend data or on a single mutation-observer pass landing —
        re-assert it briefly after boot (idempotent) so a host container
