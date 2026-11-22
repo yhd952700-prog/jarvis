@@ -820,6 +820,22 @@ def _assistant_for(req: "ChatRequest", principal: str) -> LiuHaoAssistant:
                 "message": _public_storage_message(exc),
             },
         ) from exc
+    except Exception as exc:
+        # 敏感任务本地未装/未启：暂挂异常自带人话原因与出路（装/启 Ollama），
+        # 必须原样译成 503 人话面；任它穿透就是英文 500 + 追踪编号，
+        # 用户看不到「任务已暂停、不会改走云端」与下一步（S3-5 DEG 实测缺陷）。
+        from ..ai.sensitive_routing import SensitiveTaskHeldError
+
+        if not isinstance(exc, SensitiveTaskHeldError):
+            raise
+        message = exc.message
+        action = exc.ollama_status.action
+        if action and action not in message:
+            message = f"{message}{action}"
+        raise HTTPException(
+            status_code=503,
+            detail={"code": exc.status, "message": message},
+        ) from exc
     owner = str(getattr(assistant.provider, "owner_principal", "") or "")
     if owner and owner != principal and scope.can_use(owner):
         # Key 不共用（2026-11-14 新规矩）之后，这条分支正常情况下已不可达
