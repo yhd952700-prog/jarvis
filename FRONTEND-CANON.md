@@ -114,3 +114,10 @@
 - **签章**：合并树随变更重签（文件数与指纹见本次签章提交）。
 - **验证**：合并后全量门禁 + 前端护栏五项 + 正典包内终验，见仓库外
   《JARVIS-第三季-修复先行报告》。
+
+### 2026-11-22 · 第三季 S3-1 · 降级基线 #10（主题叠加层）
+
+- **来源**：万人深走 #10（降级文案提到 Key/配置但无「去填 Key」直达入口，12 人 sev2）。根因实测：V1.5 W5 的 fixChatKey 匹配表仅认 MockProvider 两条无 Key 文案（清单 20 条提 Key/配置/额度降级文案仅命中 2 条），且只扫工作台聊天面 .wb-msg——壳聊天错误面 .chat-error（Ya/Xa 文案：额度耗尽/Key 吊销/连不上/无自有 Key 等）从不在扫描内；落点只点侧栏「系统设置」，设置页已停在其他页签时落不到填 Key 面。证据在仓库外 `upgrade3-evidence/s3-1-deg/`。
+- **变更**：仅 `console/theme/jarvis-theme.js`——fixChatKey 匹配改为降级清单正则 `JT_KEY_DEGRADE_RE`（与 `tests/test_s3_deg_key_entry.py` 清单同源锁定）；新增壳聊天 `.chat-error` 扫描（已有原生 action 按钮或预算原生面时不重复加）；落点改为 `gotoKeyFace`：导航后轮询激活「模型与 Key」页签（button.mp-tab）并滚动 `#settings-models` 卡入视口。dist bundle 本体未动，无后端文案变更（llm_support 的 MockProvider 标记为既有测试与故障分类器所钉，本批不改，仅锁其入口 eligibility）。
+- **签章**：随变更重签（72 文件，指纹 `02e850abd9834080…`）。
+- **验证**：包内网关实测（全新数据目录、无 Key 态）：未来/经典双主题聊天降级行均带「去填 Key」且点击到达填 Key 面（页签=模型与 Key、卡入视口、含输入框）；设置页预先切到「更多」页签后点击仍到达；壳聊天 .chat-error 合成额度文案亦带入口；全程零 pageerror。证据 `upgrade3-evidence/s3-1-deg/live-*.png` + `live-log.json`；自动化锁 `tests/test_s3_deg_key_entry.py`。

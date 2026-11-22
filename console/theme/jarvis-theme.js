@@ -721,6 +721,57 @@
      stashed and prefilled back into the composer afterwards, so the
      owner never retypes it. §2-3: voice/mic system rows render as
      light inline notes, not chat bubbles. */
+  /* S3-1 DEG (#10 root cause, measured 2026-11-22): the W5 matcher only
+     recognised the two MockProvider no-Key strings — 2 of the 20
+     inventoried degradation texts that mention Key/config. Every other
+     such text (generation failure, invalid/revoked Key, quota
+     exhausted, all-models-failed chain, shell-chat Ya/Xa errors) fell
+     through, and the shell chat renders its errors as .chat-error
+     inside .chat-bubble, never as .wb-msg, so that whole surface was
+     unscanned. The matcher below is the degradation inventory itself:
+     any assistant/system degradation text that mentions Key, quota or
+     model configuration gets the entry. The canonical list lives in
+     tests/test_s3_deg_key_entry.py — keep both in step. */
+  var JT_KEY_DEGRADE_RE = /模型与\s*Key|我的\s*Key|模型密钥|配置模型|未配置|没有配置模型|还没有[^。；\n]{0,12}Key|API Key|密钥[^。；\n]{0,6}(无效|失效|更新|重新|吊销|停用)|Key[^。；\n]{0,6}(无效|失效|已被吊销|已被停用|吊销|停用)|额度[^。；\n]{0,8}(不足|已用完|用完|耗尽|已耗尽)|余额不足|充值|调高上限|换一个还有额度的|换用有额度的|No model is configured|No model configured/i;
+  /* Land on the real fill-Key face, not just the settings page: the
+     settings view defaults to the 模型与 Key tab, but if it is already
+     open on another tab the sidebar click alone lands elsewhere.
+     Poll for the tab, activate it, then scroll the 模型与 Key card
+     (#settings-models, the ModelManager face) into view. */
+  function focusKeyFace() {
+    var tries = 0;
+    var iv = setInterval(function () {
+      tries++;
+      var card = document.getElementById("settings-models");
+      if (card) {
+        card.scrollIntoView({ behavior: "smooth", block: "start" });
+        clearInterval(iv);
+        return;
+      }
+      var tab = null;
+      document.querySelectorAll("button.mp-tab, [role='tab']").forEach(function (b) {
+        if ((b.textContent || "").trim() === "模型与 Key") tab = b;
+      });
+      if (tab && tab.getAttribute("aria-selected") !== "true") tab.click();
+      if (tries > 25) clearInterval(iv); /* ~5s */
+    }, 200);
+  }
+  function gotoKeyFace(anchorBtn) {
+    var q = lastUserQuestion();
+    if (q) { try { sessionStorage.setItem("jt.pendingQuestion", q); } catch (e) {} }
+    if (document.getElementById("settings-models") ||
+        document.querySelector(".mp-tabs")) {
+      focusKeyFace();
+      return;
+    }
+    navTo("系统设置", anchorBtn, function (ok) { if (ok) focusKeyFace(); });
+  }
+  function makeKeyCta() {
+    var btn = document.createElement("button");
+    btn.type = "button"; btn.className = "jt-key-cta"; btn.textContent = "去填 Key";
+    btn.addEventListener("click", function () { gotoKeyFace(btn); });
+    return btn;
+  }
   function fixChatKey() {
     document.querySelectorAll(".wb-msg").forEach(function (row) {
       var tx = row.textContent || "";
@@ -728,18 +779,22 @@
         row.classList.add("jt-inline-note");
       }
       if (row.dataset.jtKey || row.classList.contains("wb-msg-user")) return;
-      if (tx.indexOf("还没有配置模型") < 0 && tx.indexOf("请先配置模型密钥") < 0 &&
-          tx.indexOf("未配置模型") < 0 && tx.indexOf("No model is configured") < 0 &&
-          tx.indexOf("No model configured") < 0) return;
+      if (!JT_KEY_DEGRADE_RE.test(tx)) return;
       row.dataset.jtKey = "1";
-      var btn = document.createElement("button");
-      btn.type = "button"; btn.className = "jt-key-cta"; btn.textContent = "去填 Key";
-      btn.addEventListener("click", function () {
-        var q = lastUserQuestion();
-        if (q) sessionStorage.setItem("jt.pendingQuestion", q);
-        navTo("系统设置");
-      });
-      row.appendChild(btn);
+      row.appendChild(makeKeyCta());
+    });
+    /* Shell chat surface: errors render as .chat-error (not .wb-msg).
+       The budget error carries the shell's own configure/usage action
+       buttons — when any native button is already present, do not add
+       a duplicate entry. The pre-chat .chat-model-banner likewise has
+       its own 去配置模型 button and is not scanned here. */
+    document.querySelectorAll(".chat-error").forEach(function (box) {
+      if (box.dataset.jtKey) return;
+      if (box.querySelector("button")) { box.dataset.jtKey = "native"; return; }
+      if ((box.textContent || "").indexOf("本次调用会超出当前额度") >= 0) return;
+      if (!JT_KEY_DEGRADE_RE.test(box.textContent || "")) return;
+      box.dataset.jtKey = "1";
+      box.appendChild(makeKeyCta());
     });
     var pq = sessionStorage.getItem("jt.pendingQuestion");
     if (pq && document.querySelector(".wb-chat")) {
