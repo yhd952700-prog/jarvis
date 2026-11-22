@@ -84,6 +84,7 @@
     "还没有设置登录密码，目前任何人都无法登录。请为需要登录的账号设置密码。": "No sign-in password has been set yet, so nobody can sign in. Set a password for the account that needs to sign in.",
     "请按页面提示完成首次设置：创建初始账号后即可登录。": "Follow the on-screen steps to finish first-time setup: create the initial account, then you can sign in.",
     "同意以同一账号在桌面端、网页版与手机端登录 —— 三端共用同一会话， 权限判断始终在服务端完成。": "One account signs in on desktop, web and mobile — all three share one session, and permission checks always happen on the server.",
+    "登录即代表同意以同一账号在各端使用。": "Signing in means you agree to use the same account on every device.",
     "你已退出登录": "You have signed out",
     "返回登录": "Back to sign in",
     /* ---- shell / topbar ---- */

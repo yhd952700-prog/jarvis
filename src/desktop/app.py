@@ -281,13 +281,22 @@ def _describe_stop(result: dict[str, Any]) -> str:
 def _format_provider(health: dict[str, Any]) -> str:
     body = health.get("body") if health.get("ok") else None
     if not isinstance(body, dict):
-        return "Provider：未知（健康接口不可达）"
+        return "模型服务：未知（健康接口不可达）"
     provider = body.get("ai_provider") or body.get("provider") or {}
     if isinstance(provider, dict):
         kind = provider.get("type") or provider.get("provider") or "未知"
         mode = provider.get("mode") or provider.get("status") or ""
-        return f"Provider：{kind}" + (f"（{mode}）" if mode else "")
-    return f"Provider：{provider}"
+        kind_labels = {
+            "mock": "模拟服务", "openai": "OpenAI", "anthropic": "Anthropic",
+            "google": "Google Gemini", "ollama": "本地 Ollama",
+            "moonshot": "月之暗面 Kimi", "deepseek": "DeepSeek",
+            "meta": "Meta", "local": "本地模型",
+        }
+        mode_labels = {"mock": "模拟", "real": "真实服务"}
+        kind = kind_labels.get(str(kind).lower(), kind)
+        mode = mode_labels.get(str(mode).lower(), mode)
+        return f"模型服务：{kind}" + (f"（{mode}）" if mode else "")
+    return f"模型服务：{provider}"
 
 
 def _with_web_mode(url: str) -> str:
@@ -903,7 +912,7 @@ class DesktopApp:
             ("next", "下一步："),
             ("startup", "启动："),
             ("health", "健康："),
-            ("provider", "Provider："),
+            ("provider", "模型服务："),
             ("console", "贾维斯窗口："),
             ("data", "数据目录："),
             ("tray", "托盘："),
@@ -2507,7 +2516,7 @@ class DesktopApp:
             self._labels["provider"].config(text=_format_provider(health))
         else:
             self._labels["health"].config(text="健康：未探测")
-            self._labels["provider"].config(text="Provider：未知（健康接口不可达）")
+            self._labels["provider"].config(text="模型服务：未知（健康接口不可达）")
 
 
 __all__ = ["DesktopApp"]

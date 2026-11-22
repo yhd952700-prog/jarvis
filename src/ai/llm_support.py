@@ -105,7 +105,7 @@ def default_generate(prompt: str, *, requester: Optional[str] = None) -> str:
     provider = resolve_execution_provider(requester)
     if isinstance(provider, MockProvider):
         raise ModelUnavailable(
-            "默认模型未配置：当前解析到 MockProvider。请到「设置 → 模型与 Key」"
+            "默认模型未配置：还没有可用的真实模型。请到「设置 → 模型与 Key」"
             "添加并启用一个默认模型后重试。"
         )
     # 技能注入的唯一入口：只有调用方用 ``skill_prompt_scope(employee)`` 标明

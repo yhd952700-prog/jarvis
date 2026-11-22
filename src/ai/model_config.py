@@ -1100,7 +1100,7 @@ class ModelConfigStore:
         if provider not in SUPPORTED_PROVIDERS:
             raise ModelConfigError(
                 400,
-                f"不支持的 provider 类型：{provider or '(空)'}；"
+                f"不支持的服务商类型：{provider or '(空)'}；"
                 f"可选：{', '.join(SUPPORTED_PROVIDERS)}",
             )
         if not str(payload.get("name") or "").strip():

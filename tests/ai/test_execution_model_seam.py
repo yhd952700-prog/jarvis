@@ -39,6 +39,10 @@ def test_default_generate_still_refuses_the_mock_provider(monkeypatch):
     try:
         llm_support.default_generate("hi")
     except llm_support.ModelUnavailable as exc:
-        assert "MockProvider" in str(exc)
+        # S3-5 naming sweep: the owner-visible refusal must not name the
+        # internal MockProvider class; it says what happened in plain copy.
+        # The failure classifier still matches via the 未配置 marker.
+        assert "默认模型未配置：还没有可用的真实模型" in str(exc)
+        assert "MockProvider" not in str(exc)
     else:  # pragma: no cover - would mean a fake answer was returned
         raise AssertionError("MockProvider must never produce a success")

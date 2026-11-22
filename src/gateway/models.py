@@ -1207,7 +1207,7 @@ def _test_cfg(payload: TestPayload, scope=None) -> Dict[str, Any]:
             raise HTTPException(status_code=404, detail=f"模型配置不存在：{payload.model_id}")
     provider = payload.provider.strip().lower()
     if provider not in ProviderFactory._providers:
-        raise HTTPException(status_code=400, detail=f"不支持的 provider 类型：{provider}")
+        raise HTTPException(status_code=400, detail=f"不支持的服务商类型：{provider}")
     api_key = payload.api_key
     # 编辑态回传的掩码不是新 Key：测试时回落到已保存的真实 Key。
     if api_key and is_masked_placeholder(api_key):
@@ -1313,7 +1313,7 @@ def discover_models(
     """
     provider = (payload.provider or "").strip().lower()
     if provider not in ProviderFactory._providers:
-        raise HTTPException(status_code=400, detail=f"不支持的 provider 类型：{provider}")
+        raise HTTPException(status_code=400, detail=f"不支持的服务商类型：{provider}")
 
     stored: Dict[str, Any] = {}
     if payload.model_id:
@@ -1483,12 +1483,12 @@ def _resolve_onboard_target(payload: OnboardPayload) -> Dict[str, Any]:
             base_url = base_url or str(compat.get("base_url") or "")
     if not provider:
         raise HTTPException(
-            status_code=400, detail="请先选择厂商预设，或填写 provider 类型。"
+            status_code=400, detail="请先选择厂商预设，或填写服务商类型。"
         )
     if provider not in SUPPORTED_PROVIDERS:
         raise HTTPException(
             status_code=400,
-            detail=f"不支持的 provider 类型：{provider}；可选：{', '.join(SUPPORTED_PROVIDERS)}",
+            detail=f"不支持的服务商类型：{provider}；可选：{', '.join(SUPPORTED_PROVIDERS)}",
         )
     if not model:
         raise HTTPException(
