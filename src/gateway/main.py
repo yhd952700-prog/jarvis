@@ -1998,6 +1998,11 @@ async def lifespan(app: FastAPI):
             # 等首屏发出去（或超时兜底），再让首屏的静态资源落地一小会儿。
             app.state.first_screen_served.wait(grace)
             time.sleep(0.5)
+        # S3-5: 应用已经关停就不要再预热 —— 预热会首触会话存储单例并
+        # 按「当时的环境」建库，关停后的首触只会落进别人的数据目录。
+        if app.state.background_stop.is_set():
+            logger.info("chat stack warmup skipped: gateway already shut down")
+            return
         _warm_chat_stack()
 
     def _deferred_scheduler() -> None:
@@ -2014,6 +2019,9 @@ async def lifespan(app: FastAPI):
     # 交给 HostedLocalScheduler.start(loop=...)。
     scheduler_loop = asyncio.get_running_loop()
     app.state.first_screen_served = threading.Event()
+    # S3-5: 后台守护线程（例程 tick / 对话链预热）的关停信号，lifespan
+    # 关停段置位；置位后线程必须停手，不得再首触任何存储单例建库。
+    app.state.background_stop = threading.Event()
     # 启动超时基准（含延后启动的宽限窗口）。线程若卡在导入/build 而不抛异常，
     # /v1/ready 会用这个截止时间把"启动中"转成"启动超时"。
     app.state.scheduler_start_timeout_s = _scheduler_start_timeout_seconds()
@@ -2031,10 +2039,12 @@ async def lifespan(app: FastAPI):
 
         守护线程，永不抛错拖垮网关；例程本身的失败记在运行记录里，
         不在这里重试。停机期间错过的到点不补跑（run_due 只跑一次并跳到下一次）。
+        S3-5: 关停信号置位即退出 —— 此前是无条件 ``while True``，应用关停后
+        线程仍会周期性首触会话存储单例（``get_conversation_store()``），
+        在多实例/测试进程里落进后来者的数据目录建库。
         """
-        while True:
+        while not app.state.background_stop.wait(60):
             try:
-                time.sleep(60)
                 from src.tasks.routines import RoutineRunner
 
                 RoutineRunner().run_due()
@@ -2102,6 +2112,19 @@ async def lifespan(app: FastAPI):
     except Exception:  # noqa: BLE001 - alert wiring must not block gateway
         logger.warning("circuit alert wiring failed", exc_info=True)
 
+    # S3-5: 工作流调度器在 lifespan 里拉起（构造即打开工作流库并建表）。
+    # 此前它在 ``gateway.workflow.build_router`` 装配期急切构造，而 main
+    # 在导入期就 ``app = get_app()``，导致任何首次导入 ``src.gateway``
+    # 的路径都会在当时的数据目录里新建 ``liuhao_workflows.db``（升级备份
+    # 顺序依赖缺陷的根因）。只有应用真正启动才 materialize 存储；
+    # ``LIUHAO_WORKFLOW_SCHEDULER=0`` 时构造器不起线程，语义不变。
+    try:
+        from ..workflow.scheduler import get_workflow_scheduler as _get_wf_scheduler
+
+        _get_wf_scheduler()
+    except Exception:  # noqa: BLE001 - 调度器失败不能阻断网关
+        logger.warning("workflow scheduler start failed", exc_info=True)
+
     yield  # App runs here
 
     # Shutdown
@@ -2126,6 +2149,23 @@ async def lifespan(app: FastAPI):
             await _hosted_scheduler.stop()
     except Exception:  # noqa: BLE001 - shutdown must never raise
         logger.exception("LOCAL SCHEDULER STOP FAILED (shutdown continues)")
+
+    # S3-5: 停工作流调度器并置位后台线程关停信号。routines / 对话链预热
+    # 都是守护线程，此前关停后仍会按「当时的环境」首触会话存储单例建库
+    # （``conversation_store.db``），在多应用实例/测试进程里会落进别人的
+    # 数据目录；关停后它们必须停手。
+    try:
+        _bg_stop = getattr(app.state, "background_stop", None)
+        if _bg_stop is not None:
+            _bg_stop.set()
+    except Exception:  # noqa: BLE001 - shutdown must never raise
+        pass
+    try:
+        from ..workflow.scheduler import reset_workflow_scheduler as _reset_wf_scheduler
+
+        _reset_wf_scheduler()
+    except Exception:  # noqa: BLE001 - shutdown must never raise
+        logger.warning("workflow scheduler stop failed", exc_info=True)
 
     # 关掉手机访问中继：进程退出后不能留下一个还在监听局域网的端口。
     try:
