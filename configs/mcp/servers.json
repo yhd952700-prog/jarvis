@@ -1,16 +1,3 @@
 {
-  "servers": [
-    {
-      "name": "liuhao-reference",
-      "transport": "stdio",
-      "command": "python3",
-      "args": ["-m", "src.mcp_client.reference_server"],
-      "env": null,
-      "enabled": false,
-      "timeout": 30.0,
-      "url": null,
-      "headers": null,
-      "auth": null
-    }
-  ]
+  "servers": []
 }

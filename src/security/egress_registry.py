@@ -358,6 +358,24 @@ EGRESS_REGISTRY: Dict[str, EgressEntry] = {
         fields="日程标题/时间/参与人；OAuth 令牌", personal_data="是",
         default_state="未连接", disclosed_in=_INTEGRATION_DISCLOSURE,
     ),
+    # S3-3 连接与模型（2026-11-22）：Sheets 官方接口、Meta 发布、连接中心
+    # OAuth 令牌交换新增出站（见 src/integrations/google_sheets_adapter.py、
+    # meta_social_adapter.py、connection_center.py）。
+    "sheets.googleapis.com": EgressEntry(
+        feature="Google 集成（Sheets 电子表格）", trigger="用户连接 Google 账号后读/写电子表格（写操作须经审批）",
+        fields="表格单元格内容；OAuth 令牌", personal_data="是",
+        default_state="未连接", disclosed_in=_INTEGRATION_DISCLOSURE,
+    ),
+    "oauth2.googleapis.com": EgressEntry(
+        feature="Google 集成（OAuth 令牌交换）", trigger="用户在连接中心完成 Google 授权回调时换取令牌",
+        fields="授权码、应用凭据（client_id/client_secret）；返回访问/刷新令牌", personal_data="否",
+        default_state="未连接", disclosed_in=_INTEGRATION_DISCLOSURE,
+    ),
+    "graph.facebook.com": EgressEntry(
+        feature="Meta 集成（Facebook/Instagram 发布）", trigger="用户连接 Meta 账号且发布动作经审批通过后发帖",
+        fields="帖子文案/图片链接、Page/IG 账号 id；访问令牌", personal_data="视配置",
+        default_state="未连接", disclosed_in=_INTEGRATION_DISCLOSURE,
+    ),
     "app.asana.com": EgressEntry(
         feature="Asana 集成", trigger="用户连接 Asana 并执行动作",
         fields="任务内容与 Token", personal_data="视配置",
@@ -387,6 +405,11 @@ EGRESS_REGISTRY: Dict[str, EgressEntry] = {
     "github.com": EgressEntry(
         feature="GitHub 仓库/公告链接", trigger="展示解析后的仓库或安全公告链接",
         fields="无（仅展示）", personal_data="否", default_state="仅链接",
+        egress=False,
+    ),
+    "accounts.google.com": EgressEntry(
+        feature="Google 集成（OAuth 授权页）", trigger="用户在连接中心发起 Google 连接时，由其浏览器打开授权页（本进程不请求）",
+        fields="无（仅链接）", personal_data="否", default_state="仅链接",
         egress=False,
     ),
     "osv.dev": EgressEntry(
