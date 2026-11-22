@@ -123,6 +123,14 @@ def _connect() -> sqlite3.Connection:
                 "ALTER TABLE account_usage_events "
                 "ADD COLUMN reasoning TEXT NOT NULL DEFAULT ''"
             )
+        # S3-3 A1：key_id 列（实际消耗的那把 Key 的模型配置 id），让账本能
+        # 按 Key 归集花费/最后使用时间，支撑 Key 级限额。DEFAULT '' = 旧行/
+        # 未归属到具体 Key 的调用。
+        if "key_id" not in columns:
+            connection.execute(
+                "ALTER TABLE account_usage_events "
+                "ADD COLUMN key_id TEXT NOT NULL DEFAULT ''"
+            )
         # 按 correlation_id 查重（同一轮对话只允许一行用量）；非唯一索引，
         # 兼容历史库里可能已存在的重复行，不在打开库时让迁移失败。
         connection.execute(
@@ -146,6 +154,7 @@ def record_usage(
     estimated: bool = True,
     route_grade: str = "",
     reasoning: str = "",
+    key_id: str = "",
 ) -> bool:
     """写一条用量事件。失败只记日志，**不阻断**对话主链路。"""
     actor_id = str(actor or "").strip()
@@ -176,8 +185,8 @@ def record_usage(
             connection.execute(
                 "INSERT INTO account_usage_events "
                 "(created_at, actor, key_owner, model, tokens_in, tokens_out, "
-                " estimated, session_id, correlation_id, route_grade, reasoning) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " estimated, session_id, correlation_id, route_grade, reasoning, key_id) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     utc_now().isoformat(),
                     actor_id,
@@ -190,6 +199,7 @@ def record_usage(
                     correlation,
                     str(route_grade or ""),
                     str(reasoning or ""),
+                    str(key_id or ""),
                 ),
             )
         _note_write_success()
@@ -518,6 +528,7 @@ def usage_events(
                 "correlation_id": str(row["correlation_id"] or ""),
                 "route_grade": str(row["route_grade"] or "") if "route_grade" in row.keys() else "",
                 "reasoning": str(row["reasoning"] or "") if "reasoning" in row.keys() else "",
+                "key_id": str(row["key_id"] or "") if "key_id" in row.keys() else "",
                 "cost": None if cost is None else round(float(cost), 6),
                 "pricing_status": "unknown" if cost is None else "priced",
                 "message": BillingEngine.UNKNOWN_COST_MESSAGE if cost is None else "",
@@ -543,4 +554,75 @@ def usage_events(
         "events": events,
     }
     result.update(_cost_fields(report))
+    return result
+
+
+def key_usage_summary(key_id: str, *, days: Optional[int] = None) -> Dict[str, Any]:
+    """按 Key（模型配置 id）归集用量：调用数 / token / 花费 / 最后使用时间。
+
+    这是 Key 级限额（S3-3 A1）的数据面：``days`` 给定时只统计最近 N 天
+    （限额周期窗口与 30 天花费都走这里）。成本口径与 ``usage_summary``
+    完全一致——未定价模型 ``cost=None``、``pricing_status="unknown"``，
+    绝不按 0 元汇报。账本里没有这把 Key 的行时返回零调用 + cost=None
+    （没有任何用量记录不等于"已确认免费"）。
+    """
+    kid = str(key_id or "").strip()
+    result: Dict[str, Any] = {
+        "key_id": kid,
+        "days": days,
+        "calls": 0,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "total_tokens": 0,
+        "last_used_at": None,
+        "cost": None,
+        "pricing_status": "unknown",
+    }
+    if not kid:
+        return result
+    clauses = ["key_id = ?"]
+    params: List[Any] = [kid]
+    if days is not None:
+        from datetime import timedelta
+
+        from src._time import utc_now
+
+        cutoff = (utc_now() - timedelta(days=max(0, int(days)))).isoformat()
+        clauses.append("created_at >= ?")
+        params.append(cutoff)
+    where = " WHERE " + " AND ".join(clauses)
+    with _lock, _connect() as connection:
+        rows = connection.execute(
+            "SELECT model, tokens_in, tokens_out, created_at "
+            f"FROM account_usage_events{where}",
+            tuple(params),
+        ).fetchall()
+    if not rows:
+        return result
+    result["calls"] = len(rows)
+    result["tokens_in"] = sum(int(row["tokens_in"] or 0) for row in rows)
+    result["tokens_out"] = sum(int(row["tokens_out"] or 0) for row in rows)
+    result["total_tokens"] = result["tokens_in"] + result["tokens_out"]
+    result["last_used_at"] = max(
+        (str(row["created_at"] or "") for row in rows), default=None
+    ) or None
+    report = _billing_report(
+        (str(row["model"] or "") for row in rows),
+        (
+            (
+                str(row["model"] or "unknown"),
+                int(row["tokens_in"] or 0),
+                int(row["tokens_out"] or 0),
+            )
+            for row in rows
+        ),
+    )
+    # 合计不完整（有未定价模型参与）时 cost 必须是 None：部分合计冒充总花费
+    # 会让限额判定误以为"还没花到上限"。已知部分单独放在 cost_known_part。
+    result["cost"] = report["total_cost"] if report["total_cost_complete"] else None
+    result["cost_known_part"] = report["total_cost"]
+    result["pricing_status"] = (
+        "priced" if report["total_cost_complete"] else "unknown"
+    )
+    result["unknown_models"] = report["unknown_models"]
     return result

@@ -859,6 +859,13 @@ def _record_chat_usage(
         or req.model_id
         or ""
     )
+    # 按 Key 归集（S3-3 A1）：实际应答 provider 的配置 id 就是被消耗的
+    # 那把 Key；failover 后同样跟随真实 provider，与 owner/model 同口径。
+    key_id = str(
+        getattr(assistant.provider, "last_served_config_id", "")
+        or getattr(assistant.provider, "model_config_id", "")
+        or ""
+    )
     recorded = record_usage(
         actor=principal,
         key_owner=owner,
@@ -870,6 +877,7 @@ def _record_chat_usage(
         estimated=estimated,
         route_grade=route_grade,
         reasoning=reasoning,
+        key_id=key_id,
     )
     if not recorded:
         logger.error(

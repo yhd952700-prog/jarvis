@@ -141,7 +141,13 @@ def _is_sqlite_sidecar(path: Path) -> bool:
 #: 换电脑重新填」）。走查时按文件名直接跳过——不管它在哪个目录、加密与否。
 #: ``model_config.key`` 是模型主密钥（能解开全部 ``api_key_enc``）；
 #: ``model_registry.sqlite3`` 里存着各模型的 ``api_key_enc`` 密文。
-_NEVER_ARCHIVE_BASENAMES = frozenset({"model_config.key", "model_registry.sqlite3"})
+#: ``master.key`` / ``master.kek`` 是 ``src/security/secret_store.py``
+#: 本地加密保管库的 KEK 材料（S3-3 核验补入）：保管库的密文 ``*.bin``
+#: 一旦与 KEK 同包，等于明文随备份走——KEK 永不入包，密文失去 KEK
+#: 只是不可解的随机字节。
+_NEVER_ARCHIVE_BASENAMES = frozenset(
+    {"model_config.key", "model_registry.sqlite3", "master.key", "master.kek"}
+)
 
 
 def _read_sqlite_snapshot(path: Path) -> bytes:
