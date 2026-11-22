@@ -858,7 +858,19 @@ class WorkflowStore:
                     ref_id,
                 ),
             )
-        return self.get_approval(approval_id) or {}
+        created = self.get_approval(approval_id) or {}
+        # S3-2 手机批文：任一审批进入待批 → Web Push 直达机主手机。
+        # 这是全工作流审批的唯一建单口（decision_approval 决策审批、
+        # 危险动作确认卡、引擎 approval 节点都经此），在此一处挂钩即
+        # 全覆盖。best-effort：推送模块自身永不抛异常，此处再兜一层，
+        # 推送出任何问题都不许影响审批创建。
+        try:
+            from src.tasks.approval_push import notify_workflow_approval_pending
+
+            notify_workflow_approval_pending(created)
+        except Exception:  # noqa: BLE001 - 推送是增强，不是审批的前置
+            pass
+        return created
 
     def create_action_card(
         self,

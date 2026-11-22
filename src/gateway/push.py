@@ -39,12 +39,14 @@ self.addEventListener('push', function (event) {
     body: data.body || '',
     icon: '/icon-192.png',
     badge: '/icon-192.png',
-    tag: 'jarvis-push'
+    tag: data.tag || 'jarvis-push',
+    data: { url: data.url || '/' }
   }));
 });
 self.addEventListener('notificationclick', function (event) {
   event.notification.close();
-  event.waitUntil(clients.openWindow('/'));
+  var url = (event.notification.data && event.notification.data.url) || '/';
+  event.waitUntil(clients.openWindow(url));
 });
 """
 
