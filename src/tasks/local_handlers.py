@@ -15,6 +15,9 @@
 * `liuhao.email.poll` —— 邮件规则轮询（`src/ai/email_rules.py`），
   周期拉 Gmail 未读按规则建草稿计划；开关默认关、Google 没接通时
   如实跳过，只按间隔重新入队自己。
+* `liuhao.morning_brief.daily` —— 晨间简报（S3-2 试点 Bot，
+  `src/tasks/morning_brief.py`），每天早上把邮箱/日历/热点/今日待办
+  只读汇总成一页简报投递到默认聊天会话并按日存档；跑完自续排下一天。
 """
 
 from __future__ import annotations
@@ -278,6 +281,7 @@ def register_local_jobs(
     # 每周自动检查更新：只提示新版本，绝不自动安装（src/upgrade/update_check.py）。
     register_update_check_job(scheduler)
     _register_intel_weekly_jobs(scheduler)
+    _register_morning_brief_jobs(scheduler)
     return scheduler.registered_jobs()
 
 
@@ -302,6 +306,35 @@ def _register_intel_weekly_jobs(scheduler: LocalScheduler) -> bool:
     except Exception as exc:  # noqa: BLE001 - 注册失败同样不能阻断启动
         logger.warning(
             "情报周报未注册：注册/预约失败（%s: %s）。本次启动继续，不做重试。",
+            type(exc).__name__,
+            exc,
+        )
+        return False
+    return True
+
+
+def _register_morning_brief_jobs(scheduler: LocalScheduler) -> bool:
+    """注册并预约晨间简报（S3-2 试点 Bot）；与情报周报同一失败隔离口径：
+    模块缺失/导入失败不能拖垮 worker 启动，失败只记一条 WARNING。"""
+    try:
+        from src.tasks.morning_brief import (
+            register_morning_brief_jobs,
+            seed_morning_brief_jobs,
+        )
+    except Exception as exc:  # noqa: BLE001 - 可选模块，任何导入失败都不该阻断启动
+        logger.warning(
+            "晨间简报未注册：无法导入 src.tasks.morning_brief（%s: %s）。"
+            "本次启动继续，不做重试。",
+            type(exc).__name__,
+            exc,
+        )
+        return False
+    try:
+        register_morning_brief_jobs(scheduler)
+        seed_morning_brief_jobs(scheduler)
+    except Exception as exc:  # noqa: BLE001 - 注册失败同样不能阻断启动
+        logger.warning(
+            "晨间简报未注册：注册/预约失败（%s: %s）。本次启动继续，不做重试。",
             type(exc).__name__,
             exc,
         )
