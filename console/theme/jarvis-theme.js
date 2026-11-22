@@ -254,7 +254,9 @@
     { label: "建 Bot", type: "skill", target: CAP.bot },
     { label: "知识中心", type: "nav", target: "知识中心" }
   ];
-  /* 全部 · 22（27 项裁决后，机主走查 §4，2026-11-18 并入 V1.5）：
+  /* 全部 · 20（27 项裁决后 22 项，机主走查 §4，2026-11-18 并入 V1.5；
+     第三季 F2 再收口：主机命令白名单、安装自检（生产预检）为内部条目，
+     已由后端注册表标 internal 并撤下机主面板，22 → 20）：
      留 13 / 改名 3 / 合并 4 / 藏深 6 / 降级 1。label = 显示名（改名后），
      target = 壳侧栏原名（导航锚点，不许改）。合并去向：记提醒→提醒、
      我的员工→办公室、我的数据→数据与备份、通知中心→铃铛；藏深 5 项
@@ -289,9 +291,7 @@
     { group: "高级", collapsed: true, items: [
       { label: "全部任务与审计", type: "nav", target: "全部任务与审计" },
       { label: "成员与权限", type: "nav", target: "成员与权限" },
-      { label: "审批授权", type: "nav", target: "审批签发" },
-      { label: "主机命令白名单", type: "nav", target: "主机命令白名单" },
-      { label: "安装自检", type: "nav", target: "生产预检" }
+      { label: "审批授权", type: "nav", target: "审批签发" }
     ]}
   ];
 
@@ -410,7 +410,7 @@
     if (onAllow) {
       t.textContent = "主机命令白名单";
       var sub = document.querySelector(".os-page-head .os-page-sub");
-      if (sub) sub.textContent = "贾维斯能直接跑哪些主机命令（Owner 专属）";
+      if (sub) sub.textContent = "贾维斯能直接跑哪些主机命令（机主专属）";
     } else {
       t.textContent = "运行总览";
     }
@@ -514,6 +514,89 @@
       if (tx.indexOf("Key 归属") < 0) return;
       var fixed = tx.replace(/(Key 归属\s*·\s*)([A-Za-z][A-Za-z0-9_-]*?)(\d+)(\s*次)/, "$1$2 · $3$4");
       if (fixed !== tx) el.textContent = fixed;
+    });
+  }
+
+  /* ============ S3 F2: entry dedup + jargon sweep (fallback net) ====
+     The backend entry registry is the source of truth: internal
+     entries carry internal=true and the owner view
+     filters them. The shell (dist) still renders its own sidebar and
+     settings directory, so this sweep is the net for whatever leaks:
+       - hide internal/jargon doors in shell chrome (sidebar, bottom
+         nav, settings directory): 主机命令白名单 / 生产预检 / 自改确认
+       - hide merged-away second doors: 通知中心 (→ bell), 旧版操作台
+         (→ 操作台). (账号与成员 / 系统与诊断 turned out to be settings
+         directory GROUP headers, not doors — the only doors under them
+         are 我的账号与安全 / 系统状态与诊断, so they stay.)
+       - #33: the overlay-created mobile brand button is labelled
+         贾维斯工作台 (unified name, S3-5 direction) instead of a bare
+         贾维斯 that read as a door into the 工作台 view; the nav doors
+         named 贾维斯 land on the 贾维斯 page and keep their name
+       - standalone English "Owner" labels read 机主
+     Only leaf, clickable chrome elements are touched; page titles and
+     body copy are left alone, and panel nav anchors (.os-nav-item
+     targets used by navTo) keep their original names. */
+  var F2_HIDE = ["主机命令白名单", "生产预检", "自改确认", "通知中心",
+                 "旧版操作台"];
+  function f2LeafText(el) {
+    if (el.children && el.children.length) return null;
+    return (el.textContent || "").trim();
+  }
+  /* nav/directory doors carry icon children, so match on the door's
+     whole trimmed text and relabel through its label leaf */
+  function f2LabelLeaf(el, label) {
+    if (f2LeafText(el) === label) return el;
+    var leaves = el.querySelectorAll("span, div, a, button");
+    for (var i = 0; i < leaves.length; i++) {
+      if (f2LeafText(leaves[i]) === label) return leaves[i];
+    }
+    return null;
+  }
+  function fixEntryDedup() {
+    document.querySelectorAll(".os-nav-item, .os-bottom-item").forEach(function (el) {
+      var tx = (el.textContent || "").trim();
+      if (F2_HIDE.indexOf(tx) >= 0) { el.style.display = "none"; return; }
+      /* NOTE: the 贾维斯 nav doors are NOT relabelled — live probing
+         (upgrade3-evidence/f2) shows they land on the page titled
+         贾维斯 (butler), so name and landing already agree there.
+         The deep-walk #33 landing (工作台) traces to in-view brand /
+         Bot-name elements, not to these doors; see writeoff D1. */
+    });
+    document.querySelectorAll(
+      ".os-sidebar button, .os-sidebar a, nav button, nav a"
+    ).forEach(function (el) {
+      if (el.classList.contains("os-nav-item")) return;
+      var tx = f2LeafText(el);
+      if (tx === null) return;
+      if (F2_HIDE.indexOf(tx) >= 0) {
+        (el.closest("li") || el).style.display = "none";
+      }
+    });
+    /* settings directory: items are plain buttons/links in the page
+       body (not .os-nav-item, so panel nav anchors are unaffected) */
+    var title = document.querySelector(".os-page-title");
+    if (title && title.textContent.trim() === "系统设置") {
+      document.querySelectorAll("button, a, li").forEach(function (el) {
+        if (el.classList.contains("os-nav-item")) return;
+        var tx = (el.textContent || "").trim();
+        if (F2_HIDE.indexOf(tx) >= 0) {
+          (el.closest("li") || el).style.display = "none";
+        } else if (tx === "审批签发") {
+          var leaf = f2LabelLeaf(el, "审批签发");
+          if (leaf) leaf.textContent = "审批授权";
+        }
+      });
+      /* the word Owner inside settings copy reads 机主 in owner view */
+      document.querySelectorAll("span, div, p, li, td").forEach(function (el) {
+        var tx = f2LeafText(el);
+        if (tx && tx.indexOf("Owner") >= 0) {
+          el.textContent = tx.replace(/Owner/g, "机主");
+        }
+      });
+    }
+    /* English jargon: a standalone "Owner" role label reads 机主 */
+    document.querySelectorAll("span, div, td, li, button, a").forEach(function (el) {
+      if (f2LeafText(el) === "Owner") el.textContent = "机主";
     });
   }
 
@@ -745,7 +828,7 @@
     if (topbar && !document.getElementById("jt-mobile-brand")) {
       var brand = document.createElement("button");
       brand.type = "button"; brand.id = "jt-mobile-brand"; brand.className = "jt-mobile-brand";
-      brand.innerHTML = '<img src="/theme/assets/holo-mascot.webp" alt="小铁"><span>贾维斯</span>';
+      brand.innerHTML = '<img src="/theme/assets/holo-mascot.webp" alt="小铁"><span>贾维斯工作台</span>';
       brand.addEventListener("click", function () {
         document.body.classList.toggle("jt-drawer-open");
       });
@@ -949,7 +1032,7 @@
 
     var seg = document.createElement("div"); seg.className = "jt-seg";
     var dBtn = document.createElement("button"); dBtn.type = "button"; dBtn.textContent = "日常 · 8";
-    var aBtn = document.createElement("button"); aBtn.type = "button"; aBtn.textContent = "全部 · 22";
+    var aBtn = document.createElement("button"); aBtn.type = "button"; aBtn.textContent = "全部 · 20";
     dBtn.addEventListener("click", function () { setFace("daily"); });
     aBtn.addEventListener("click", function () { setFace("all"); });
     seg.appendChild(dBtn); seg.appendChild(aBtn);
@@ -1084,7 +1167,7 @@
        observer: the console mutates constantly, and each sync re-render
        mutated the DOM again — a self-sustaining ~13 req/s loop that
        tripped the gateway's global rate limit (429s in normal use). */
-    setTimeout(function () { pending = false; ensureGroups(); ensureBoss(); syncBadges(); fixBell(); fixPageTitle(); fixEnterpriseApiLine(); fixLogin(); fixTopbar(); fixTextSwaps(); fixChatKey(); fixSettings(); fixCapability(); fixAccount(); fixAbout(); fixRecoveryDialog(); fixAlerts(); ensureMobile(); fixMobilePanel(); }, 120);
+    setTimeout(function () { pending = false; ensureGroups(); ensureBoss(); syncBadges(); fixBell(); fixPageTitle(); fixEnterpriseApiLine(); fixLogin(); fixTopbar(); fixTextSwaps(); fixEntryDedup(); fixChatKey(); fixSettings(); fixCapability(); fixAccount(); fixAbout(); fixRecoveryDialog(); fixAlerts(); ensureMobile(); fixMobilePanel(); }, 120);
   });
   /* ---------- V2(b) 简报播报播放器 ----------
    * 聊天里说「播报简报」后，后端合成语音并置 ready；这里轮询待播，

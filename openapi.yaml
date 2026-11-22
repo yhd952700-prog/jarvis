@@ -25095,6 +25095,51 @@ paths:
       summary: Rollback Version
       tags:
       - org
+  /v1/owner-entries:
+    get:
+      operationId: list_owner_entries_v1_owner_entries_get
+      parameters:
+      - in: query
+        name: include_internal
+        required: false
+        schema:
+          default: false
+          title: Include Internal
+          type: boolean
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response List Owner Entries V1 Owner Entries Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: List Owner Entries
+      tags:
+      - owner-entries
   /v1/owner/audit:
     get:
       description: 'Owner 查审计：整棵子树的事件（复用 ``gateway/audit.py`` 的只读查询）。

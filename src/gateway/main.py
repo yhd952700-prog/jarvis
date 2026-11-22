@@ -3224,6 +3224,12 @@ def get_app() -> FastAPI:
 
     app.include_router(reminders_router, dependencies=[Depends(_require_human)])
 
+    # 第三季 F2：机主视图条目注册表（内部条目 internal 标记、机主视图
+    # 默认过滤；同功能双门 merged_into 收口）。面板条目唯一数据源。
+    from .owner_entries import router as owner_entries_router
+
+    app.include_router(owner_entries_router, dependencies=[Depends(_require_human)])
+
     # 单端口化：把驾驶舱构建产物挂到同源根路径，供桌面/网页/手机三端复用。
     # 机制是 **404 异常处理器**（见 console_static.py）：只在没有任何路由匹配时
     # 被调用，因此不可能遮蔽任何 API 路由，也与注册时机无关。没有构建产物时
