@@ -182,15 +182,55 @@ def build_orchestrator_executor(
     return executor
 
 
+def build_governance_gate(
+    inner_gate: Callable[[Dict[str, Any]], Dict[str, Any]],
+    *,
+    control: Any = None,
+) -> Callable[[Dict[str, Any]], Dict[str, Any]]:
+    """S3-4 GOV: wrap a pump gate with the formal pause / emergency-stop
+    check. The governance verdict is consulted BEFORE the inner gate on
+    every item: paused or emergency-stopped work is deferred by the
+    pump, never executed, and never self-resumes -- only an explicit
+    Owner resume/clear changes the persisted control state."""
+
+    def gate(item: Dict[str, Any]) -> Dict[str, Any]:
+        try:
+            if control is not None:
+                verdict = control.check_execution(
+                    bot_key=str(item.get("bot_id") or item.get("assignee_id") or ""),
+                    task_id=str(item.get("goal_id") or item.get("id") or ""),
+                )
+                blocked = None if verdict.get("allowed") else verdict
+            else:
+                from src.ai.governance_control import execution_blocked
+
+                blocked = execution_blocked(
+                    bot_key=str(item.get("bot_id") or item.get("assignee_id") or ""),
+                    task_id=str(item.get("goal_id") or item.get("id") or ""),
+                )
+        except Exception:  # noqa: BLE001 - governance check must not break the pump
+            blocked = None
+        if blocked is not None:
+            return {
+                "allow": False,
+                "reason": f"governance_{blocked.get('blocked_by') or 'paused'}",
+                "governance": blocked,
+            }
+        return inner_gate(item)
+
+    return gate
+
+
 def bind_gateway_pump(pump: Any, *, runner: Optional[Callable[..., str]] = None) -> Any:
     """Bind executor + probation gate onto a ResidentPump in place."""
     pump.executor = build_orchestrator_executor(runner=runner)
-    pump.gate = build_probation_gate()
+    pump.gate = build_governance_gate(build_probation_gate())
     return pump
 
 
 __all__ = [
     "bind_gateway_pump",
+    "build_governance_gate",
     "build_orchestrator_executor",
     "build_probation_gate",
 ]

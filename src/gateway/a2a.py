@@ -974,6 +974,20 @@ def list_plugin_lazy_status(plugin_ids: Sequence[str]) -> List[Dict[str, Any]]:
 # 第 13 项：派活排队＋限流
 # ---------------------------------------------------------------------------
 
+def _governance_dispatch_blocked() -> bool:
+    """S3-4 GOV: 派活前必查正式暂停/总急停（src.ai.governance_control）。
+
+    治理状态读不到时回退基线行为（返回 False）；可读到的全局暂停或
+    急停一律拦停派活，直到机主显式恢复/解除。
+    """
+    try:
+        from src.ai.governance_control import execution_blocked
+
+        return execution_blocked() is not None
+    except Exception:  # noqa: BLE001 - 治理检查异常不拖垮派活基线
+        return False
+
+
 class DispatchQueue:
     """派活排队＋限流：并发上限 3，队列上限 50。
 
@@ -1010,6 +1024,8 @@ class DispatchQueue:
 
     def start_next(self) -> Optional[Dict[str, Any]]:
         """取下一个任务开始跑（调用方执行完要调 finish）。并发满了返回 None。"""
+        if _governance_dispatch_blocked():
+            return None
         with self._lock:
             if len(self._running) >= self.max_concurrency or not self._queued:
                 return None
@@ -1021,6 +1037,8 @@ class DispatchQueue:
         """按 id 领走指定条目开始跑（S3-2 agent_goal：提交者领自己的条目，
         不抢队首别人的活）。并发满了或不在队列里返回 None；调用方执行完
         要调 finish。"""
+        if _governance_dispatch_blocked():
+            return None
         with self._lock:
             if len(self._running) >= self.max_concurrency:
                 return None

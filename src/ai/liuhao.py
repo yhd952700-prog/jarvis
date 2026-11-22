@@ -1681,7 +1681,30 @@ class LiuHaoAssistant:
                 plan.window_tokens,
                 plan.window_source,
             )
-        return plan.messages
+        # S3-4 GOV 凭据守卫（数据分级派活文书 / 第十三节凭据纪律）：
+        # 凭据永不进模型上下文——发往 provider 前逐条清洗消息内容，
+        # 命中的凭据串替换为脱敏标记；只记命中计数，绝不记原文。
+        try:
+            from .governance_control import scrub_credentials
+
+            scrubbed_messages: List[Dict[str, str]] = []
+            total_hits = 0
+            for entry in plan.messages:
+                content = entry.get("content")
+                if isinstance(content, str) and content:
+                    cleaned, findings = scrub_credentials(content)
+                    total_hits += len(findings)
+                    entry = {**entry, "content": cleaned}
+                scrubbed_messages.append(entry)
+            if total_hits:
+                self._log.warning(
+                    "evt=governance.credential_scrub principal=%s hits=%s",
+                    self.principal,
+                    total_hits,
+                )
+            return scrubbed_messages
+        except Exception:  # noqa: BLE001 - 守卫异常不打断对话
+            return plan.messages
 
     def reset(self) -> None:
         """清空会话历史（记忆与身份保留）。"""
