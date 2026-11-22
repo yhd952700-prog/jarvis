@@ -3228,6 +3228,15 @@ def get_app() -> FastAPI:
     app.include_router(data_memory_router, dependencies=[Depends(_require_human)])
     _startup_mark("路由：data portability（导出/回导）完成")
 
+    # S3-4 数据可携带补齐：Owner 一键导出四类（记忆/文件/Bot 配置/台账）
+    # 开放格式 ZIP，端点内 require_owner 收口 + 凭据哨兵 fail-closed。
+    from .portable_export import router as portable_export_router
+
+    app.include_router(
+        portable_export_router, dependencies=[Depends(_require_human)]
+    )
+    _startup_mark("路由：portable export（Owner 一键导出）完成")
+
     # Policy Controlled 审批端点（内核层真拦截的人工授权入口，C-4）。
     # 该 router 内部已对每个端点声明 require_human_principal，这里不重复挂。
     from .policy import router as policy_router

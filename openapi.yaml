@@ -3601,6 +3601,15 @@ components:
       - steps
       title: PlanCreateRequest
       type: object
+    PortableExportRequest:
+      properties:
+        include_files:
+          default: true
+          description: 是否带上用户名下的工作区文件
+          title: Include Files
+          type: boolean
+      title: PortableExportRequest
+      type: object
     ProbationStateRequest:
       description: 机主手动改试用期状态（转正/打回）的请求体。
       properties:
@@ -27695,6 +27704,50 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
       summary: Owner Audit
+      tags:
+      - owner
+  /v1/owner/export/portable:
+    post:
+      description: 一键导出四类数据为开放格式 ZIP（Owner 专属）。
+      operationId: export_portable_v1_owner_export_portable_post
+      parameters:
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              anyOf:
+              - $ref: '#/components/schemas/PortableExportRequest'
+              - type: 'null'
+              title: Payload
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Export Portable
       tags:
       - owner
   /v1/owner/host-command/allowlist:
