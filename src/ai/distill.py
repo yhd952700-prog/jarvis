@@ -575,26 +575,100 @@ def fewshot_enabled_for(settings: Optional[Dict[str, Any]]) -> bool:
 # ── 评测钩子（S3-4 接口位，本期空实现） ─────────────────────────
 
 
-class DistillEvaluator:
-    """评测钩子接口位：S3-4 在此接考试门（学生独立作答 vs 老师基准）。
+def _answer_passes(answer: str, expected_keywords: Sequence[str]) -> bool:
+    """默认评分：期望要点全部出现在回答里才算通过该题（确定性口径）。"""
+    text = str(answer or "")
+    if not expected_keywords:
+        return bool(text.strip())
+    return all(str(kw) in text for kw in expected_keywords)
 
-    本期（S3-3 一期）**不实现**任何评测逻辑、不调用外部模型；方法
-    保持空实现并如实返回 not_implemented，签名先定版供 S3-4 填充。
+
+class DistillEvaluator:
+    """考试门（S3-4 实装）：学生与老师同场评测留出未训题集。
+
+    - 不给 exam_items / 双跑者（student_fn、teacher_fn）时保持一期
+      口径：如实返回 not_implemented，绝不假装评过。
+    - 给齐时逐题让学生与老师独立作答，按期望要点评分，并比较
+      通过率与单价。达标线（成文）：学生通过率 ≥ 0.80、不低于老师
+      通过率 − 0.10、且学生单题成本 < 老师单题成本；三条全过
+      passed=True，否则 passed=False（未达标不许登记上岗，挂载点
+      在 distill_finetune.register_student 强制检查）。
+    - fn 签名：fn(question: str) -> str（离线用 stub，线上接 provider）。
     """
+
+    MIN_STUDENT_RATE = 0.80
+    MAX_GAP_TO_TEACHER = 0.10
 
     def evaluate(
         self,
-        store: ExampleStore,
+        store: Optional[ExampleStore] = None,
         *,
         category: Optional[str] = None,
         limit: int = 20,
+        exam_items: Optional[Sequence[Dict[str, Any]]] = None,
+        student_fn: Optional[Any] = None,
+        teacher_fn: Optional[Any] = None,
+        student_cost_per_item: float = 0.0,
+        teacher_cost_per_item: float = 0.0,
     ) -> Dict[str, Any]:
+        if not exam_items or student_fn is None or teacher_fn is None:
+            return {
+                "status": "not_implemented",
+                "phase": "S3-4",
+                "category": category,
+                "limit": limit,
+                "results": [],
+                "passed": False,
+            }
+        items = list(exam_items)
+        if category:
+            items = [i for i in items if i.get("category") == category]
+        items = items[: max(0, int(limit))] if limit else items
+        results: List[Dict[str, Any]] = []
+        student_passed = 0
+        teacher_passed = 0
+        for item in items:
+            question = str(item.get("question") or "")
+            keywords = list(item.get("expected_keywords") or [])
+            student_answer = str(student_fn(question) or "")
+            teacher_answer = str(teacher_fn(question) or "")
+            s_ok = _answer_passes(student_answer, keywords)
+            t_ok = _answer_passes(teacher_answer, keywords)
+            student_passed += 1 if s_ok else 0
+            teacher_passed += 1 if t_ok else 0
+            results.append({
+                "question": question,
+                "category": item.get("category"),
+                "source_example_id": item.get("source_example_id"),
+                "student_passed": s_ok,
+                "teacher_passed": t_ok,
+            })
+        total = len(results)
+        student_rate = (student_passed / total) if total else 0.0
+        teacher_rate = (teacher_passed / total) if total else 0.0
+        cheaper = student_cost_per_item < teacher_cost_per_item
+        passed = bool(
+            total
+            and student_rate >= self.MIN_STUDENT_RATE
+            and student_rate >= teacher_rate - self.MAX_GAP_TO_TEACHER
+            and cheaper
+        )
         return {
-            "status": "not_implemented",
+            "status": "evaluated",
             "phase": "S3-4",
             "category": category,
-            "limit": limit,
-            "results": [],
+            "total": total,
+            "student_pass_rate": round(student_rate, 4),
+            "teacher_pass_rate": round(teacher_rate, 4),
+            "student_cost_per_item": student_cost_per_item,
+            "teacher_cost_per_item": teacher_cost_per_item,
+            "student_cheaper": cheaper,
+            "thresholds": {
+                "min_student_rate": self.MIN_STUDENT_RATE,
+                "max_gap_to_teacher": self.MAX_GAP_TO_TEACHER,
+            },
+            "passed": passed,
+            "results": results,
         }
 
 
