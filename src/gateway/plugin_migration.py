@@ -379,6 +379,7 @@ def convert_plugin(plugins_dir: str, plugin_name: str, out_root: str) -> Dict[st
         f"version: {row['version'] or '1.0.0'}",
         f"author: {json.dumps(row['author'] or 'LiuHao AI OS Team', ensure_ascii=False)}",
         "source_tier: official",
+        "migrated_from: legacy-plugin",
         f"category: {category}",
         "capabilities:",
         *[f"  - {cap}" for cap in caps],
