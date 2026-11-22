@@ -18,6 +18,9 @@
 * `liuhao.morning_brief.daily` —— 晨间简报（S3-2 试点 Bot，
   `src/tasks/morning_brief.py`），每天早上把邮箱/日历/热点/今日待办
   只读汇总成一页简报投递到默认聊天会话并按日存档；跑完自续排下一天。
+* `liuhao.content_patrol.daily` —— 内容巡检（S3-4 试点 Bot，
+  `src/tasks/content_patrol.py`），每天只读巡检内容生产台账与进度，
+  异常即报投递到默认聊天会话并按日存档；跑完自续排下一天。
 """
 
 from __future__ import annotations
@@ -365,6 +368,7 @@ def register_local_jobs(
     register_update_check_job(scheduler)
     _register_intel_weekly_jobs(scheduler)
     _register_morning_brief_jobs(scheduler)
+    _register_content_patrol_jobs(scheduler)
     return scheduler.registered_jobs()
 
 
@@ -418,6 +422,35 @@ def _register_morning_brief_jobs(scheduler: LocalScheduler) -> bool:
     except Exception as exc:  # noqa: BLE001 - 注册失败同样不能阻断启动
         logger.warning(
             "晨间简报未注册：注册/预约失败（%s: %s）。本次启动继续，不做重试。",
+            type(exc).__name__,
+            exc,
+        )
+        return False
+    return True
+
+
+def _register_content_patrol_jobs(scheduler: LocalScheduler) -> bool:
+    """注册并预约内容巡检（S3-4 试点 Bot）；与晨间简报同一失败隔离口径：
+    模块缺失/导入失败不能拖垮 worker 启动，失败只记一条 WARNING。"""
+    try:
+        from src.tasks.content_patrol import (
+            register_content_patrol_jobs,
+            seed_content_patrol_jobs,
+        )
+    except Exception as exc:  # noqa: BLE001 - 可选模块，任何导入失败都不该阻断启动
+        logger.warning(
+            "内容巡检未注册：无法导入 src.tasks.content_patrol（%s: %s）。"
+            "本次启动继续，不做重试。",
+            type(exc).__name__,
+            exc,
+        )
+        return False
+    try:
+        register_content_patrol_jobs(scheduler)
+        seed_content_patrol_jobs(scheduler)
+    except Exception as exc:  # noqa: BLE001 - 注册失败同样不能阻断启动
+        logger.warning(
+            "内容巡检未注册：注册/预约失败（%s: %s）。本次启动继续，不做重试。",
             type(exc).__name__,
             exc,
         )
