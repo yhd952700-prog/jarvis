@@ -1135,6 +1135,21 @@ async def lifespan(app: FastAPI):
     get_jwt_handler()
     logger.info("JWT Handler initialized")
 
+    # S3-4 GATE · D3：适配器类生产预注册自举。此前 29 个适配器类在
+    # 生产代码中从未预注册，registry 货架实际不可达；启动时在此统一
+    # 自举进全局单例。失败只记日志不阻断启动（适配器按需连接，注册
+    # 失败时对应 key 在 create_and_register 会如实报 KeyError）。
+    try:
+        from ..integrations.registry import bootstrap_global_registry
+
+        _booted = bootstrap_global_registry()
+        logger.info(
+            "Integration registry bootstrapped: %d adapter classes",
+            len(_booted.discover_adapter_classes()),
+        )
+    except Exception:  # noqa: BLE001 - 自举失败不阻断网关启动
+        logger.warning("Integration registry bootstrap failed", exc_info=True)
+
     # 2026-11-12: legacy RBACManager deleted (un-wired dead code; the
     # account-tree scope is the only authorization mainline). A leftover
     # on-disk rbac.json is ignored, never consulted; it is kept on disk

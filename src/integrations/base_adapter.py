@@ -8,6 +8,8 @@ and request/response logging.
 
 from __future__ import annotations
 
+import functools
+import inspect
 import logging
 import time
 from abc import ABC, abstractmethod
@@ -113,6 +115,65 @@ class AuthenticationError(IntegrationError):
         super().__init__(message, status_code=status_code, adapter_name=adapter_name)
 
 
+def _wrap_write_method(method_name: str, fn: Any) -> Any:
+    """把一个写方法包上中央审批守卫（S3-4 GATE · D2）。
+
+    守卫口径 fail-closed：执行方法体之前必须经 ``WriteApprovalGate``
+    核验一张已批准的审批单（凭单来源见 ``approval_gate`` 的中央强制
+    一节）；适配器自带 ``_approval_gate`` 的（Sheets/Meta）让行给其
+    方法体内的自有门，不重复判定。被包函数带 ``_approval_gated``
+    标记，供 ``write_registry.coverage_report`` 核验绕过数。
+    """
+    try:
+        params = inspect.signature(fn).parameters
+        accepts_approval_id = "approval_id" in params or any(
+            p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()
+        )
+    except (TypeError, ValueError):
+        accepts_approval_id = False
+
+    def _check(self: Any, kwargs: Dict[str, Any]) -> None:
+        if self.__dict__.get("_approval_gate") is not None:
+            return  # 自有门在方法体内 require()，中央守卫让行
+        approval_id = kwargs.get("approval_id")
+        if approval_id is None:
+            from .approval_gate import current_approval_id
+
+            approval_id = current_approval_id()
+        gate = self.__dict__.get("_central_approval_gate")
+        if gate is None:
+            from .approval_gate import default_gate
+
+            gate = default_gate()
+            self.__dict__["_central_approval_gate"] = gate
+        adapter_name = getattr(getattr(self, "config", None), "name", None)
+        gate.require(
+            f"{adapter_name}.{method_name}", approval_id, adapter_name=adapter_name
+        )
+
+    if inspect.iscoroutinefunction(fn):
+
+        @functools.wraps(fn)
+        async def async_wrapper(self: Any, *args: Any, **kwargs: Any) -> Any:
+            _check(self, kwargs)
+            if not accepts_approval_id:
+                kwargs.pop("approval_id", None)
+            return await fn(self, *args, **kwargs)
+
+        async_wrapper._approval_gated = True  # type: ignore[attr-defined]
+        return async_wrapper
+
+    @functools.wraps(fn)
+    def wrapper(self: Any, *args: Any, **kwargs: Any) -> Any:
+        _check(self, kwargs)
+        if not accepts_approval_id:
+            kwargs.pop("approval_id", None)
+        return fn(self, *args, **kwargs)
+
+    wrapper._approval_gated = True  # type: ignore[attr-defined]
+    return wrapper
+
+
 class BaseIntegrationAdapter(ABC):
     """
     Abstract base class for all integration adapters in LiuHao AI OS.
@@ -123,6 +184,9 @@ class BaseIntegrationAdapter(ABC):
     All concrete integration adapters must extend this class and implement
     the abstract methods.
     """
+
+    #: 本类方法中形似写动词但实为本地配置/查询的豁免名单（登记表口径）。
+    READ_OPERATIONS = frozenset({"set_central_approval_gate"})
 
     def __init__(self, config: IntegrationConfig):
         """
@@ -144,6 +208,29 @@ class BaseIntegrationAdapter(ABC):
             f"liuhao.integrations.{config.name}"
         )
         self._session: Optional[Any] = None
+
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        """子类定义时按写方法登记表统一包上中央审批守卫（D2 收口）。
+
+        只包本类直接定义、尚未被包过的写方法；继承来的写方法已在
+        父类定义时包好。登记/分类口径在 ``write_registry``，不在此
+        逐个打补丁。包失败（如登记表不可用）不许静默放行——异常向
+        上抛，让问题在导入期暴露，而不是运行时绕过网关。
+        """
+        super().__init_subclass__(**kwargs)
+        from .write_registry import write_methods_of
+
+        for name in write_methods_of(cls):
+            fn = cls.__dict__.get(name)
+            if not inspect.isfunction(fn):
+                continue
+            if getattr(fn, "_approval_gated", False):
+                continue
+            setattr(cls, name, _wrap_write_method(name, fn))
+
+    def set_central_approval_gate(self, gate: Any) -> None:
+        """注入中央审批门（测试/受控调用方用）；默认门走审批中心通道。"""
+        self.__dict__["_central_approval_gate"] = gate
 
     # ------------------------------------------------------------------
     # Abstract methods - must be implemented by subclasses

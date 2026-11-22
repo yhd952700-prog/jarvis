@@ -74,7 +74,10 @@ class MCPServerUpsert(BaseModel):
 class MCPExternalCallRequest(BaseModel):
     tool: str = Field(default="", max_length=200)
     arguments: Dict[str, Any] = Field(default_factory=dict)
+    # S3-3 的 confirm 落点已被 S3-4 正式审批流取代：confirm 不再能放行
+    # 写类调用（保留字段只为兼容旧客户端，置 true 也只会建待批单）。
     confirm: bool = False
+    approval_id: Optional[str] = Field(default=None, max_length=128)
 
 
 def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIRouter:
@@ -318,7 +321,9 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     @router.post("/servers/{name}/call")
     async def mcp_server_call(name: str, payload: MCPExternalCallRequest,
                               viewer: Any = Depends(dependency)) -> Dict[str, Any]:
-        """调一个已发现的外部工具。写类工具必须 confirm=true（既有审批口径的网关落点）。"""
+        """调一个已发现的外部工具。写类走 S3-4 正式审批流：先建待批
+        记录（202 + approval_id），机主在审批中心批准后带 approval_id
+        回调才执行一次；confirm 字段已不再能放行写类调用。"""
         owner = _require_root(viewer)
         store = _store()
         cfg = store.get_server(name)
@@ -341,12 +346,60 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         from src.mcp_client.bridge import classify_tool
 
         kind = classify_tool(known[tool_name])
-        if kind == "write" and not payload.confirm:
-            _audit("mcp.external_call_needs_confirm", principal_id=owner, outcome="deny",
-                   details={"server": name, "tool": tool_name}, correlation_id="")
-            raise HTTPException(status_code=409, detail={
-                "code": "write_tool_needs_confirm",
-                "message": f"工具「{tool_name}」是写类工具，需要明确确认（confirm=true）后才能调用。"})
+        if kind == "write":
+            # S3-4 正式审批流：写类调用先建待批记录（审批中心同一条），
+            # 机主批准后带 approval_id 回来才执行，且只执行一次。
+            from src.mcp_client import approval_flow
+
+            if not payload.approval_id:
+                record = approval_flow.request_write_call(
+                    server=name, tool=tool_name, arguments=payload.arguments,
+                    submitted_by=owner, owner_account_id=owner)
+                _audit("mcp.external_call_pending_approval", principal_id=owner,
+                       outcome="pending",
+                       details={"server": name, "tool": tool_name,
+                                "approval_id": record["approval_id"]},
+                       correlation_id="")
+                raise HTTPException(status_code=202, detail={
+                    "code": "write_tool_pending_approval",
+                    "message": f"工具「{tool_name}」是写类工具，已生成待批记录 "
+                               f"{record['approval_id']}，机主批准后带 approval_id 再调一次才执行。",
+                    "approval_id": record["approval_id"]})
+            status = approval_flow.write_call_status(payload.approval_id)
+            if status is None:
+                raise HTTPException(status_code=404, detail={
+                    "code": "approval_not_found",
+                    "message": f"查无此审批单：{payload.approval_id}"})
+            if status["server"] != name or status["tool"] != tool_name:
+                raise HTTPException(status_code=409, detail={
+                    "code": "approval_mismatch",
+                    "message": "该审批单批的不是这次调用（server/工具不一致），不能挪用。"})
+            if status["status"] != "approved":
+                raise HTTPException(status_code=409, detail={
+                    "code": "write_tool_not_approved",
+                    "message": f"审批单当前状态是 {status['status']}，未获批准前不会执行。"})
+            if status["executed"]:
+                raise HTTPException(status_code=409, detail={
+                    "code": "write_tool_already_executed",
+                    "message": "该审批单已执行过一次，不会重复执行。"})
+
+            def _exec(server_: str, tool_: str, arguments_: Dict[str, Any]) -> str:
+                from src.mcp_client.bridge import call_external_tool_sync
+
+                return call_external_tool_sync(cfg, tool_, arguments_)
+
+            outcome = approval_flow.execute_write_call(
+                payload.approval_id, executor=_exec, actor=owner)
+            if not outcome.get("executed"):
+                raise HTTPException(status_code=409, detail={
+                    "code": "write_tool_not_executed",
+                    "message": f"写类调用未执行：{outcome.get('reason', 'unknown')}"})
+            _audit("mcp.external_call", principal_id=owner, outcome="success",
+                   details={"server": name, "tool": tool_name, "kind": kind,
+                            "approval_id": payload.approval_id}, correlation_id="")
+            return {"server": name, "tool": tool_name, "kind": kind,
+                    "source": f"mcp:{name}", "approval_id": payload.approval_id,
+                    "result": outcome["result"]}
         from src.adapters.mcp.mcp_adapter import MCPAdapter, MCPServerConfig
 
         adapter = MCPAdapter()
