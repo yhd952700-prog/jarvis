@@ -306,6 +306,16 @@ class RoutineStore:
         self._conn.execute("PRAGMA busy_timeout=10000")
         with self._lock:
             self._conn.executescript(_SCHEMA)
+            # S3-2 示教最小迁移：首跑必审标记 + 来源标（老库缺列才加）。
+            cols = {row[1] for row in self._conn.execute("PRAGMA table_info(routines)")}
+            if "first_run_pending" not in cols:
+                self._conn.execute(
+                    "ALTER TABLE routines ADD COLUMN first_run_pending INTEGER NOT NULL DEFAULT 0"
+                )
+            if "source" not in cols:
+                self._conn.execute(
+                    "ALTER TABLE routines ADD COLUMN source TEXT NOT NULL DEFAULT ''"
+                )
             self._conn.commit()
 
     def close(self) -> None:
@@ -322,7 +332,9 @@ class RoutineStore:
                        trigger_type: str, schedule: str, timezone_name: str,
                        action_kind: str, action_text: str, plan_title: str,
                        plan_goal: str, plan_steps: Sequence[Dict[str, Any]],
-                       webhook_secret: str = "") -> Dict[str, Any]:
+                       webhook_secret: str = "",
+                       first_run_pending: bool = False,
+                       source: str = "") -> Dict[str, Any]:
         routine_id = _new_id("routine")
         now = time.time()
         next_run: Optional[float] = None
@@ -343,12 +355,13 @@ class RoutineStore:
                 " trigger_type, schedule, timezone, webhook_secret_hash, action_kind,"
                 " action_text, plan_title, plan_goal, plan_steps_json, enabled,"
                 " auto_paused, consecutive_failures, last_run_at, next_run_at,"
-                " created_at, updated_at)"
-                " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,1,0,0,NULL,?,?,?)",
+                " created_at, updated_at, first_run_pending, source)"
+                " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,1,0,0,NULL,?,?,?,?,?)",
                 (
                     routine_id, name, owner_account_id, created_by, trigger_type,
                     schedule, timezone_name, secret_hash, action_kind, action_text,
                     plan_title, plan_goal, _dumps(list(plan_steps)), next_run, now, now,
+                    1 if first_run_pending else 0, source,
                 ),
             )
             self._conn.commit()
@@ -365,6 +378,7 @@ class RoutineStore:
         item["plan_steps"] = _loads(item.pop("plan_steps_json"), [])
         item["enabled"] = bool(item["enabled"])
         item["auto_paused"] = bool(item["auto_paused"])
+        item["first_run_pending"] = bool(item.get("first_run_pending") or 0)
         # 密钥只存哈希，永不外泄。
         item.pop("webhook_secret_hash", None)
         return item
@@ -393,6 +407,7 @@ class RoutineStore:
             item["plan_steps"] = _loads(item.pop("plan_steps_json"), [])
             item["enabled"] = bool(item["enabled"])
             item["auto_paused"] = bool(item["auto_paused"])
+            item["first_run_pending"] = bool(item.get("first_run_pending") or 0)
             item.pop("webhook_secret_hash", None)
             items.append(item)
         return items
@@ -402,7 +417,7 @@ class RoutineStore:
             "name", "trigger_type", "schedule", "timezone", "action_kind",
             "action_text", "plan_title", "plan_goal", "plan_steps_json",
             "enabled", "auto_paused", "consecutive_failures",
-            "last_run_at", "next_run_at",
+            "last_run_at", "next_run_at", "first_run_pending", "source",
         }
         sets: List[str] = ["updated_at=?"]
         params: List[Any] = [time.time()]
@@ -1066,10 +1081,34 @@ class RoutineRunner:
         )
 
     def run_once(self, routine: Dict[str, Any], *, trigger: str,
-                 now: Optional[float] = None, reason: str = "") -> Dict[str, Any]:
-        """执行一次例程（定时到点 / webhook / 手动），记运行记录并处理失败计数。"""
+                 now: Optional[float] = None, reason: str = "",
+                 first_run_approved: bool = False) -> Dict[str, Any]:
+        """执行一次例程（定时到点 / webhook / 手动），记运行记录并处理失败计数。
+
+        首跑必审（S3-2 示教）：带 first_run_pending 标记的例程，未获机主
+        首跑批准（first_run_approved=True）时不执行、只记一条待审记录，
+        不计失败、不清标记；获批执行成功后清标记，后续按常规口径。
+        """
         moment = float(now if now is not None else time.time())
         routine_id = str(routine["routine_id"])
+        if routine.get("first_run_pending") and not first_run_approved:
+            record = self.store.record_run(
+                routine_id=routine_id,
+                trigger=trigger,
+                reason=reason or "首跑必审：等机主批准",
+                status="awaiting_first_run_approval",
+                result_text="这是示教例程的第一次运行，按「首跑必审」先等机主批准，没执行。",
+                started_at=moment,
+                ended_at=moment,
+            )
+            _audit(
+                "routine.first_run_pending",
+                principal_id="system",
+                outcome="deny",
+                details={"routine_id": routine_id, "trigger": trigger},
+                correlation_id=str(record["run_id"]),
+            )
+            return record
         started = time.time()
         default_reason = {
             "schedule": f"定时到点（{routine.get('schedule', '')}）",
@@ -1091,9 +1130,12 @@ class RoutineRunner:
                 started_at=started,
                 ended_at=time.time(),
             )
-            self.store.update_routine(
-                routine_id, consecutive_failures=0, last_run_at=time.time()
-            )
+            success_updates: Dict[str, Any] = {
+                "consecutive_failures": 0, "last_run_at": time.time(),
+            }
+            if routine.get("first_run_pending") and first_run_approved:
+                success_updates["first_run_pending"] = 0
+            self.store.update_routine(routine_id, **success_updates)
             _audit(
                 "routine.run",
                 principal_id="system",

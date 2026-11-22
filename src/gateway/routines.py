@@ -324,7 +324,10 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         return {"routine": updated}
 
     @router.post("/{routine_id}/run")
-    def run_routine_now(routine_id: str, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+    def run_routine_now(routine_id: str, first_run_approved: bool = False,
+                        viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        # first_run_approved：示教例程首跑必审的批准开关（S3-2 TEACH）。
+        # 机主在例程页点「批准首跑」时带上；不带时首跑只记待审记录。
         owner = _require_root(viewer)
         routine = _require_routine(routine_id, viewer)
         if not routine.get("enabled"):
@@ -337,7 +340,9 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 status_code=409,
                 detail={"code": "routines_paused_all", "message": "全部例程已暂停，先恢复再手动运行"},
             )
-        record = RoutineRunner(_store()).run_once(routine, trigger="manual")
+        record = RoutineRunner(_store()).run_once(
+            routine, trigger="manual", first_run_approved=bool(first_run_approved)
+        )
         return {"run": record, "routine": _store().get_routine(routine_id)}
 
     @router.delete("/{routine_id}")
