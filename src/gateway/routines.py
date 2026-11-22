@@ -1,7 +1,8 @@
 """例程管理接口（任务 5）。
 
-定时 / webhook 是第一批触发器；新邮件 / 新消息 / 日历事件还没接，
-创建时直接 422，不画假选项。
+定时 / webhook 是第一批触发器；第三季 S3-2 接入邮件（email）与日历
+（calendar）触发器及 agent_goal 动作。新消息触发器还没接，创建时
+直接 422，不画假选项。
 
 webhook 调用不走人类登录——只认密钥（``X-Routine-Secret``），密钥错了
 401 并记审计；其余端点都要人类 Owner。
@@ -17,20 +18,25 @@ from fastapi import APIRouter, Body, Depends, Header, HTTPException
 from pydantic import BaseModel, Field
 
 from src.tasks.routines import (
+    ACTION_AGENT_GOAL,
     ACTION_CHAT_MESSAGE,
     ACTION_CREATE_PLAN,
     ACTION_WEB_RESEARCH,
     ALLOWED_ACTIONS,
     ALLOWED_TRIGGERS,
+    TRIGGER_CALENDAR,
+    TRIGGER_EMAIL,
     TRIGGER_SCHEDULE,
     TRIGGER_WEBHOOK,
     CronSchedule,
     RoutineError,
     RoutineRunner,
+    email_trigger_status,
     generate_webhook_secret,
     get_routine_store,
     resolve_timezone,
     validate_plan_steps,
+    validate_trigger_config,
 )
 from .approvals import _is_root, _owners_for, _principal
 
@@ -72,6 +78,9 @@ class RoutineCreateRequest(BaseModel):
     plan_title: str = Field(default="", max_length=200)
     plan_goal: str = Field(default="", max_length=2000)
     plan_steps: List[Dict[str, Any]] = Field(default_factory=list)
+    # S3-2：agent_goal 的执行 Bot/员工（可空）与 email/calendar 触发配置。
+    agent_bot: str = Field(default="", max_length=200)
+    trigger_config: Dict[str, Any] = Field(default_factory=dict)
 
 
 class PauseAllRequest(BaseModel):
@@ -125,7 +134,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                     status_code=422,
                     detail={
                         "code": "trigger_not_ready",
-                        "message": f"触发器「{trigger_type}」还没接，现在只有定时和 webhook 两种",
+                        "message": f"触发器「{trigger_type}」还没接，现在只有定时、webhook、邮件和日历四种",
                     },
                 )
             raise HTTPException(
@@ -134,14 +143,6 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             )
         action_kind = (payload.action_kind or "").strip()
         if action_kind not in ALLOWED_ACTIONS:
-            if action_kind == "agent_goal":
-                raise HTTPException(
-                    status_code=422,
-                    detail={
-                        "code": "action_not_ready",
-                        "message": "让贾维斯替你干活的例程动作还没接，现在只有“发消息”、“建草稿计划”和“定时查询”三种",
-                    },
-                )
             raise HTTPException(
                 status_code=422,
                 detail={"code": "bad_action", "message": f"没有这种例程动作：{action_kind}"},
@@ -149,14 +150,21 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         schedule = (payload.schedule or "").strip()
         timezone_name = (payload.timezone or "Asia/Shanghai").strip()
         plan_steps: List[Dict[str, Any]] = []
+        trigger_config: Dict[str, Any] = {}
         try:
             if trigger_type == TRIGGER_SCHEDULE:
                 CronSchedule(schedule)
                 resolve_timezone(timezone_name)
+            if trigger_type in (TRIGGER_EMAIL, TRIGGER_CALENDAR):
+                trigger_config = validate_trigger_config(
+                    trigger_type, payload.trigger_config or {}
+                )
             if action_kind == ACTION_CHAT_MESSAGE and not (payload.action_text or "").strip():
                 raise RoutineError(422, "empty_action", "发消息的例程要先写一句话")
             if action_kind == ACTION_WEB_RESEARCH and not (payload.action_text or "").strip():
                 raise RoutineError(422, "empty_action", "定时查询的例程要先写查询词")
+            if action_kind == ACTION_AGENT_GOAL and not (payload.action_text or "").strip():
+                raise RoutineError(422, "empty_action", "让贾维斯干活的例程要先写目标描述")
             if action_kind == ACTION_CREATE_PLAN:
                 plan_steps = validate_plan_steps(payload.plan_steps)
                 if not (payload.plan_title or "").strip():
@@ -178,6 +186,8 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 plan_goal=(payload.plan_goal or "").strip(),
                 plan_steps=plan_steps,
                 webhook_secret=webhook_secret,
+                agent_bot=(payload.agent_bot or "").strip(),
+                trigger_config=trigger_config,
             )
         except RoutineError as exc:
             raise _http_error(exc)
@@ -198,7 +208,26 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     @router.get("")
     def list_routines(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
         routines = _store().list_routines(owners=_owners_for(viewer), limit=200)
-        return {"routines": routines, "paused_all": _store().get_paused_all()}
+        body: Dict[str, Any] = {"routines": routines, "paused_all": _store().get_paused_all()}
+        # S3-2：有邮件触发器时如实带上接通状态（未接通就写未接通，
+        # 不假装在监听）；没有邮件例程时不加这个字段。
+        if any(r.get("trigger_type") == TRIGGER_EMAIL for r in routines):
+            body["email_trigger_status"] = email_trigger_status()
+        return body
+
+    @router.get("/trigger-status")
+    def trigger_status(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        """S3-2 触发器接通状态面：邮件转述 email_rules 真实状态；
+        日历走本机 CalendarStore + 本地排程器轮询，恒为本机可用。"""
+        _require_root(viewer)
+        return {
+            "email": email_trigger_status(),
+            "calendar": {
+                "trigger": TRIGGER_CALENDAR,
+                "listening": True,
+                "note": "日历触发走本机日历库 + 本地排程器周期轮询（liuhao.routines.triggers）。",
+            },
+        }
 
     @router.get("/summary")
     def routines_summary(viewer: Any = Depends(dependency)) -> Dict[str, Any]:

@@ -1017,6 +1017,20 @@ class DispatchQueue:
             self._running[item["id"]] = item
             return item
 
+    def start_by_id(self, task_id: str) -> Optional[Dict[str, Any]]:
+        """按 id 领走指定条目开始跑（S3-2 agent_goal：提交者领自己的条目，
+        不抢队首别人的活）。并发满了或不在队列里返回 None；调用方执行完
+        要调 finish。"""
+        with self._lock:
+            if len(self._running) >= self.max_concurrency:
+                return None
+            for item in self._queued:
+                if str(item.get("id")) == str(task_id):
+                    self._queued.remove(item)
+                    self._running[item["id"]] = item
+                    return item
+            return None
+
     def finish(self, task_id: str) -> Optional[Dict[str, Any]]:
         with self._lock:
             done = self._running.pop(str(task_id), None)
