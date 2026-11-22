@@ -50,6 +50,7 @@ CREATE TABLE IF NOT EXISTS bots (
     routines TEXT NOT NULL DEFAULT '[]',
     order_index INTEGER NOT NULL DEFAULT 0,
     avatar_url TEXT NOT NULL DEFAULT '',
+    probation TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -110,6 +111,20 @@ def _bot_row(row: sqlite3.Row) -> Dict[str, Any]:
     data["routines"] = routines if isinstance(routines, list) else []
     data["pinned"] = bool(data["pinned"])
     data["hidden"] = bool(data["hidden"])
+    # 试用期记录（src/ai/probation.py）：列里存 JSON；空/损坏按存量
+    # 已转正解读，新建 Bot 由 create_bot 写入试用期记录。
+    raw_probation = data.get("probation")
+    parsed_probation = None
+    if isinstance(raw_probation, str) and raw_probation.strip():
+        try:
+            parsed_probation = json.loads(raw_probation)
+        except (ValueError, TypeError):
+            parsed_probation = None
+    elif isinstance(raw_probation, dict):
+        parsed_probation = raw_probation
+    from src.ai.probation import normalise_probation
+
+    data["probation"] = normalise_probation(parsed_probation)
     # 老库（本轮之前建的）没有 avatar_url 列时，行里也没有这个键。
     data["avatar_url"] = str(data.get("avatar_url") or "")
     return data
@@ -204,6 +219,10 @@ class WorkbenchStore:
             columns = [row[1] for row in conn.execute("PRAGMA table_info(bots)")]
             if "avatar_url" not in columns:
                 conn.execute("ALTER TABLE bots ADD COLUMN avatar_url TEXT NOT NULL DEFAULT ''")
+            # 试用期（S3-1）：老库没有 probation 列时补上；已有行默认空串，
+            # 读时按存量已转正解读（见 _bot_row），不追溯、不丢数据。
+            if "probation" not in columns:
+                conn.execute("ALTER TABLE bots ADD COLUMN probation TEXT NOT NULL DEFAULT ''")
             conn.commit()
 
     def avatar_dir(self) -> Path:
@@ -254,13 +273,23 @@ class WorkbenchStore:
         bot_id = str(fields.get("id") or f"bot-{uuid.uuid4().hex[:12]}")
         if bot_id == JARVIS_ID:
             bot_id = f"bot-{uuid.uuid4().hex[:12]}"
+        # 试用期（S3-1）：新建 Bot 默认进试用期；显式带 probation dict
+        # 的调用方（如恢复/迁移的定制路径）按其原样写入。
+        from src.ai.probation import new_probation_record
+
+        probation_in = fields.get("probation")
+        probation_record = (
+            probation_in
+            if isinstance(probation_in, dict)
+            else new_probation_record(origin="workbench")
+        )
         with self._lock, self._connect() as conn:
             conn.execute(
                 "INSERT INTO bots (id, owner, name, job, personality, idea,"
                 " direction, mood, gender, color, accessory, model_id,"
                 " pinned, hidden, group_id, routines, order_index,"
-                " avatar_url, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?,"
-                " ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " avatar_url, probation, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?,"
+                " ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     bot_id,
                     owner,
@@ -280,6 +309,7 @@ class WorkbenchStore:
                     json.dumps(list(fields.get("routines") or []), ensure_ascii=False),
                     int(fields.get("order_index") or 0),
                     "",
+                    json.dumps(probation_record, ensure_ascii=False),
                     str(fields.get("created_at") or now),
                     str(fields.get("updated_at") or now),
                 ),
@@ -287,6 +317,34 @@ class WorkbenchStore:
             conn.commit()
             row = conn.execute("SELECT * FROM bots WHERE id = ?", (bot_id,)).fetchone()
         return _bot_row(row)
+
+    def set_bot_probation(
+        self,
+        principals: Sequence[str],
+        bot_id: str,
+        record: Dict[str, Any],
+    ) -> Optional[Dict[str, Any]]:
+        """写入 Bot 的试用期记录（闸门计数/放权/机主手动变更的落盘口）。
+
+        只动 probation 一列；Bot 不存在或不在可见范围返回 None（与
+        ``update_bot`` 同口径，不区分"没有"和"无权"）。
+        """
+        with self._lock, self._connect() as conn:
+            cursor = conn.execute(
+                "UPDATE bots SET probation = ?, updated_at = ?"
+                " WHERE id = ? AND owner IN (%s)"
+                % ",".join("?" * len(principals)),
+                [
+                    json.dumps(dict(record or {}), ensure_ascii=False),
+                    _now_iso(),
+                    bot_id,
+                    *principals,
+                ],
+            )
+            conn.commit()
+            if cursor.rowcount == 0:
+                return None
+        return self.get_bot(principals, bot_id)
 
     def update_bot(
         self,

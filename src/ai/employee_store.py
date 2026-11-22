@@ -417,6 +417,13 @@ class EmployeeStore:
             # 稳定 id（改名不变）与"最后一次做了什么/什么时候"。
             "employee_id": employee.employee_id,
             "last_activity": dict(employee.last_activity or {}),
+            # 试用期记录（src/ai/probation.py）：None = 存量无此字段，
+            # 读回时按已转正解读，不追溯。
+            "probation": (
+                dict(employee.probation)
+                if isinstance(getattr(employee, "probation", None), dict)
+                else None
+            ),
             "agents": [self._serialize_agent(a) for a in employee.agents.values()],
             "tasks": [self._serialize_task(t) for t in employee.tasks.values()],
             "task_queue": list(employee.task_queue),
@@ -453,6 +460,12 @@ class EmployeeStore:
             last_activity=(
                 data.get("last_activity")
                 if isinstance(data.get("last_activity"), dict)
+                else None
+            ),
+            # 老数据没有 probation 字段 → None → 存量已转正，不追溯。
+            probation=(
+                data.get("probation")
+                if isinstance(data.get("probation"), dict)
                 else None
             ),
         )
@@ -577,6 +590,7 @@ class EmployeeStore:
         default_capabilities: Optional[List[str]] = None,
         owner_account_id: str = "",
         employment_status: str = "active",
+        probation: Any = None,
     ) -> Employee:
         """Get (or seed) an employee by ``name``.
 
@@ -599,6 +613,20 @@ class EmployeeStore:
                 ):
                     self._write_store(store)
                 return self._deserialize_employee(existing)
+            # 试用期（S3-1）：真正新建的员工默认进试用期；系统种子
+            # （默认管家）显式传 probation="promoted" 跳过。已存在的员工
+            # 走上面的 load 分支，记录原样保留，绝不重置。
+            if isinstance(probation, dict):
+                probation_record: Optional[Dict[str, Any]] = dict(probation)
+            elif probation == "promoted":
+                from .probation import legacy_probation_record
+
+                probation_record = legacy_probation_record()
+                probation_record["origin"] = "system_seed"
+            else:
+                from .probation import new_probation_record
+
+                probation_record = new_probation_record(origin="created")
             emp = Employee(
                 name=name,
                 agent_count=agent_count,
@@ -611,6 +639,7 @@ class EmployeeStore:
                 employment_status=employment_status,
                 # 稳定 id：改名后仍能把历史记忆/关联认回这位员工。
                 employee_id=uuid.uuid4().hex,
+                probation=probation_record,
             )
             data = self._serialize_employee(emp)
             store.setdefault("employees", {})[name] = data
