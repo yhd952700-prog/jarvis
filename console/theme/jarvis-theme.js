@@ -37,6 +37,17 @@
 (function () {
   "use strict";
 
+  /* ================= F3 i18n: load the bilingual dictionary asset ==
+     (console/theme/jarvis-i18n.js — key surfaces only; guarded so the
+     future overlay's identical loader is a no-op) */
+  if (!window.__jarvisI18nLoading) {
+    window.__jarvisI18nLoading = true;
+    var _i18nScript = document.createElement("script");
+    _i18nScript.src = "/theme/jarvis-i18n.js";
+    _i18nScript.defer = true;
+    (document.head || document.documentElement).appendChild(_i18nScript);
+  }
+
   /* ================= groups: backend-first, localStorage fallback ===== */
   var KEY = "jarvis.theme.groups.v1";
   var MIGRATED_KEY = "jarvis.theme.groups.migrated.v1";
@@ -543,7 +554,8 @@
       }
       if (row.dataset.jtKey || row.classList.contains("wb-msg-user")) return;
       if (tx.indexOf("还没有配置模型") < 0 && tx.indexOf("请先配置模型密钥") < 0 &&
-          tx.indexOf("未配置模型") < 0) return;
+          tx.indexOf("未配置模型") < 0 && tx.indexOf("No model is configured") < 0 &&
+          tx.indexOf("No model configured") < 0) return;
       row.dataset.jtKey = "1";
       var btn = document.createElement("button");
       btn.type = "button"; btn.className = "jt-key-cta"; btn.textContent = "去填 Key";
@@ -737,8 +749,13 @@
   function syncMobileHint() {
     var hint = document.getElementById("jt-hint");
     if (!hint) return;
+    /* F3: this line is rewritten on every tick, so it must speak the
+       active UI language itself — the i18n overlay cannot win a
+       rewrite race against an unconditional setter. */
+    var en = window.JARVIS_LANG === "en";
     hint.textContent = window.matchMedia("(max-width: 480px)").matches
-      ? "长按新建分组" : "右键此处 · 新建分组";
+      ? (en ? "Long-press to create a group" : "长按新建分组")
+      : (en ? "Right-click here · New group" : "右键此处 · 新建分组");
   }
   function ensureMobile() {
     var topbar = document.querySelector(".os-topbar");
@@ -862,9 +879,14 @@
   }
 
   function findNavItem(label) {
+    /* F3: in English mode the i18n overlay has translated the nav
+       labels in the DOM; map a candidate back through the reverse
+       dictionary so the shell's real (Chinese) targets still match. */
+    var rev = window.JARVIS_I18N_REV || {};
     var items = document.querySelectorAll(".os-sidebar .os-nav-item");
     for (var i = 0; i < items.length; i++) {
-      if (items[i].textContent.trim().replace(/\s+/g, "") === label.replace(/\s+/g, "")) return items[i];
+      var tx = items[i].textContent.trim().replace(/\s+/g, "");
+      if (tx === label.replace(/\s+/g, "") || rev[tx] === label) return items[i];
     }
     return null;
   }
@@ -872,7 +894,7 @@
     if (findNavItem("能力中心") || findNavItem("自改确认")) { cb(); return; }
     var btns = document.querySelectorAll(".os-nav-scope-btn");
     var allBtn = null;
-    btns.forEach(function (b) { if (b.textContent.indexOf("全部") >= 0) allBtn = b; });
+    btns.forEach(function (b) { if (b.textContent.indexOf("全部") >= 0 || b.textContent.trim() === "All") allBtn = b; });
     if (allBtn) allBtn.click();
     var tries = 0;
     var iv = setInterval(function () {
@@ -900,7 +922,8 @@
     function attempt() {
       var btns = document.querySelectorAll(".wb-tries button, .wb-first-open button, .wb-intro button");
       for (var i = 0; i < btns.length; i++) {
-        if (btns[i].textContent.trim() === text) { btns[i].click(); return true; }
+        var btx = btns[i].textContent.trim();
+        if (btx === text || (window.JARVIS_I18N_REV || {})[btx] === text) { btns[i].click(); return true; }
       }
       return false;
     }

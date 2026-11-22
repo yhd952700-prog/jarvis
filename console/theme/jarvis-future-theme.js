@@ -34,6 +34,16 @@
 (function () {
   "use strict";
 
+  /* F3 i18n: load the bilingual dictionary asset (guarded, shared
+     with jarvis-theme.js — whichever overlay runs first injects it) */
+  if (!window.__jarvisI18nLoading) {
+    window.__jarvisI18nLoading = true;
+    var _i18nScript = document.createElement("script");
+    _i18nScript.src = "/theme/jarvis-i18n.js";
+    _i18nScript.defer = true;
+    (document.head || document.documentElement).appendChild(_i18nScript);
+  }
+
   var MODE_KEY = "jarvis.theme.mode.v1";
   var QUIET_KEY = "jarvis.future.quiet.v1";
   function mode() {
@@ -151,9 +161,12 @@
     ]}
   ];
   function findNavItem(label) {
+    /* F3: bilingual match — see jarvis-theme.js findNavItem note. */
+    var rev = window.JARVIS_I18N_REV || {};
     var items = document.querySelectorAll(".os-sidebar .os-nav-item");
     for (var i = 0; i < items.length; i++) {
-      if (items[i].textContent.trim().replace(/\s+/g, "") === label.replace(/\s+/g, "")) return items[i];
+      var tx = items[i].textContent.trim().replace(/\s+/g, "");
+      if (tx === label.replace(/\s+/g, "") || rev[tx] === label) return items[i];
     }
     return null;
   }
@@ -161,7 +174,7 @@
     if (findNavItem("能力中心") || findNavItem("自改确认")) { cb(); return; }
     var allBtn = null;
     document.querySelectorAll(".os-nav-scope-btn").forEach(function (b) {
-      if (b.textContent.indexOf("全部") >= 0) allBtn = b;
+      if (b.textContent.indexOf("全部") >= 0 || b.textContent.trim() === "All") allBtn = b;
     });
     if (allBtn) allBtn.click();
     var tries = 0;
@@ -189,7 +202,8 @@
     function attempt() {
       var btns = document.querySelectorAll(".wb-tries button, .wb-first-open button, .wb-intro button");
       for (var i = 0; i < btns.length; i++) {
-        if (btns[i].textContent.trim() === text) { btns[i].click(); return true; }
+        var btx = btns[i].textContent.trim();
+        if (btx === text || (window.JARVIS_I18N_REV || {})[btx] === text) { btns[i].click(); return true; }
       }
       return false;
     }
@@ -468,7 +482,8 @@
     var pending = 0;
     btns.forEach(function (b) {
       var t = b.textContent.trim();
-      if (t === "批准" || t === "同意" || t === "确认执行" || t === "通过") pending++;
+      if (t === "批准" || t === "同意" || t === "确认执行" || t === "通过" ||
+          t === "Approve" || t === "Agree" || t === "Confirm & Run") pending++;
     });
     return { count: count, pendingButtons: pending };
   }
