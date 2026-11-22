@@ -13,6 +13,26 @@ components:
           type: string
       title: AckRequest
       type: object
+    ActionRequest:
+      properties:
+        approval_id:
+          default: ''
+          maxLength: 100
+          title: Approval Id
+          type: string
+        kind:
+          maxLength: 40
+          minLength: 1
+          title: Kind
+          type: string
+        params:
+          additionalProperties: true
+          title: Params
+          type: object
+      required:
+      - kind
+      title: ActionRequest
+      type: object
     ActionRequestBody:
       properties:
         action:
@@ -481,6 +501,28 @@ components:
       - bundle
       - passphrase
       title: BackupImportRequest
+      type: object
+    BalanceIn:
+      properties:
+        alert_ratio:
+          anyOf:
+          - maximum: 1.0
+            minimum: 0.0
+            type: number
+          - type: 'null'
+          title: Alert Ratio
+        auto_recharge:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Auto Recharge
+        spend_cap:
+          anyOf:
+          - minimum: 0.0
+            type: number
+          - type: 'null'
+          title: Spend Cap
+      title: BalanceIn
       type: object
     BatchHireEmployeesRequest:
       description: 批量雇佣：逐条创建，任一条失败不影响其它条目。
@@ -1426,6 +1468,22 @@ components:
       - kind
       - title
       title: ConfirmationBody
+      type: object
+    ControlIn:
+      properties:
+        action:
+          maxLength: 40
+          title: Action
+          type: string
+        amount:
+          anyOf:
+          - exclusiveMinimum: 0.0
+            type: number
+          - type: 'null'
+          title: Amount
+      required:
+      - action
+      title: ControlIn
       type: object
     CopyEmployeeRequest:
       properties:
@@ -2723,6 +2781,12 @@ components:
       type: object
     MCPExternalCallRequest:
       properties:
+        approval_id:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          title: Approval Id
         arguments:
           additionalProperties: true
           title: Arguments
@@ -3463,6 +3527,17 @@ components:
       - principal
       title: OwnerInviteRequest
       type: object
+    PasswordIn:
+      properties:
+        password:
+          maxLength: 200
+          minLength: 1
+          title: Password
+          type: string
+      required:
+      - password
+      title: PasswordIn
+      type: object
     PasswordResetRequest:
       description: '改密请求。
 
@@ -4147,6 +4222,20 @@ components:
       required:
       - allow
       title: SelfRegistrationSettingsRequest
+      type: object
+    SessionStartRequest:
+      properties:
+        actor:
+          default: ''
+          maxLength: 200
+          title: Actor
+          type: string
+        bot_key:
+          default: ''
+          maxLength: 200
+          title: Bot Key
+          type: string
+      title: SessionStartRequest
       type: object
     SettingsBody:
       properties:
@@ -4872,6 +4961,23 @@ components:
       - token
       title: TokenRequest
       type: object
+    ToolChangeRequest:
+      properties:
+        bot_key:
+          maxLength: 200
+          minLength: 1
+          title: Bot Key
+          type: string
+        tool_name:
+          maxLength: 200
+          minLength: 1
+          title: Tool Name
+          type: string
+      required:
+      - bot_key
+      - tool_name
+      title: ToolChangeRequest
+      type: object
     TotpAdminResetRequest:
       properties:
         target:
@@ -5515,6 +5621,34 @@ components:
       required:
       - instruction
       title: DispatchBody
+      type: object
+    src__gateway__desktop_control__PauseRequest:
+      properties:
+        reason:
+          default: manual
+          maxLength: 500
+          title: Reason
+          type: string
+      title: PauseRequest
+      type: object
+    src__gateway__governance_control__PauseRequest:
+      properties:
+        reason:
+          default: ''
+          maxLength: 500
+          title: Reason
+          type: string
+        scope:
+          default: all
+          maxLength: 20
+          title: Scope
+          type: string
+        target:
+          default: ''
+          maxLength: 200
+          title: Target
+          type: string
+      title: PauseRequest
       type: object
     src__gateway__host_command_allowlist__AllowlistEntryIn:
       additionalProperties: false
@@ -17959,6 +18093,403 @@ paths:
       summary: Dashboard Summary
       tags:
       - dashboard
+  /v1/desktop-control/sessions:
+    get:
+      operationId: list_sessions_v1_desktop_control_sessions_get
+      parameters:
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response List Sessions V1 Desktop Control Sessions Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: List Sessions
+      tags:
+      - desktop-control
+    post:
+      operationId: start_session_v1_desktop_control_sessions_post
+      parameters:
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SessionStartRequest'
+        required: true
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Start Session V1 Desktop Control Sessions Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Start Session
+      tags:
+      - desktop-control
+  /v1/desktop-control/sessions/{session_id}:
+    get:
+      operationId: get_session_v1_desktop_control_sessions__session_id__get
+      parameters:
+      - in: path
+        name: session_id
+        required: true
+        schema:
+          title: Session Id
+          type: string
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Get Session V1 Desktop Control Sessions  Session Id  Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Get Session
+      tags:
+      - desktop-control
+  /v1/desktop-control/sessions/{session_id}/actions:
+    post:
+      operationId: run_action_v1_desktop_control_sessions__session_id__actions_post
+      parameters:
+      - in: path
+        name: session_id
+        required: true
+        schema:
+          title: Session Id
+          type: string
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ActionRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Run Action V1 Desktop Control Sessions  Session Id  Actions Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Run Action
+      tags:
+      - desktop-control
+  /v1/desktop-control/sessions/{session_id}/audit:
+    get:
+      operationId: session_audit_v1_desktop_control_sessions__session_id__audit_get
+      parameters:
+      - in: path
+        name: session_id
+        required: true
+        schema:
+          title: Session Id
+          type: string
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Session Audit V1 Desktop Control Sessions  Session Id  Audit Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Session Audit
+      tags:
+      - desktop-control
+  /v1/desktop-control/sessions/{session_id}/close:
+    post:
+      operationId: close_session_v1_desktop_control_sessions__session_id__close_post
+      parameters:
+      - in: path
+        name: session_id
+        required: true
+        schema:
+          title: Session Id
+          type: string
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Close Session V1 Desktop Control Sessions  Session Id  Close Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Close Session
+      tags:
+      - desktop-control
+  /v1/desktop-control/sessions/{session_id}/pause:
+    post:
+      operationId: pause_session_v1_desktop_control_sessions__session_id__pause_post
+      parameters:
+      - in: path
+        name: session_id
+        required: true
+        schema:
+          title: Session Id
+          type: string
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              anyOf:
+              - $ref: '#/components/schemas/src__gateway__desktop_control__PauseRequest'
+              - type: 'null'
+              title: Payload
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Pause Session V1 Desktop Control Sessions  Session Id  Pause Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Pause Session
+      tags:
+      - desktop-control
+  /v1/desktop-control/sessions/{session_id}/resume:
+    post:
+      operationId: resume_session_v1_desktop_control_sessions__session_id__resume_post
+      parameters:
+      - in: path
+        name: session_id
+        required: true
+        schema:
+          title: Session Id
+          type: string
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Resume Session V1 Desktop Control Sessions  Session Id  Resume Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Resume Session
+      tags:
+      - desktop-control
+  /v1/desktop-control/status:
+    get:
+      operationId: status_v1_desktop_control_status_get
+      parameters:
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Status V1 Desktop Control Status Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Status
+      tags:
+      - desktop-control
   /v1/diagnostics/bundle:
     get:
       description: '下载一键诊断包（登录闸门由 ``main.py`` 统一挂载）。
@@ -18239,6 +18770,120 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
       summary: Get Example
+      tags:
+      - distill
+  /v1/distill/finetune/export:
+    post:
+      operationId: finetune_export_v1_distill_finetune_export_post
+      parameters:
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Finetune Export V1 Distill Finetune Export Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Finetune Export
+      tags:
+      - distill
+  /v1/distill/finetune/status:
+    get:
+      operationId: finetune_status_v1_distill_finetune_status_get
+      parameters:
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Finetune Status V1 Distill Finetune Status Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Finetune Status
+      tags:
+      - distill
+  /v1/distill/finetune/submit:
+    post:
+      operationId: finetune_submit_v1_distill_finetune_submit_post
+      parameters:
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Finetune Submit V1 Distill Finetune Submit Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Finetune Submit
       tags:
       - distill
   /v1/employees:
@@ -21068,6 +21713,399 @@ paths:
       summary: Retry Goal Task
       tags:
       - ai-management
+  /v1/governance/control/emergency-stop:
+    post:
+      operationId: control_emergency_stop_v1_governance_control_emergency_stop_post
+      parameters:
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/src__gateway__governance_control__PauseRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Control Emergency Stop V1 Governance Control Emergency Stop Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Control Emergency Stop
+      tags:
+      - governance
+  /v1/governance/control/emergency-stop/clear:
+    post:
+      operationId: control_emergency_stop_clear_v1_governance_control_emergency_stop_clear_post
+      parameters:
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Control Emergency Stop Clear V1 Governance Control Emergency Stop Clear
+                  Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Control Emergency Stop Clear
+      tags:
+      - governance
+  /v1/governance/control/pause:
+    post:
+      operationId: control_pause_v1_governance_control_pause_post
+      parameters:
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/src__gateway__governance_control__PauseRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Control Pause V1 Governance Control Pause Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Control Pause
+      tags:
+      - governance
+  /v1/governance/control/resume:
+    post:
+      operationId: control_resume_v1_governance_control_resume_post
+      parameters:
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/src__gateway__governance_control__PauseRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Control Resume V1 Governance Control Resume Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Control Resume
+      tags:
+      - governance
+  /v1/governance/control/status:
+    get:
+      operationId: control_status_v1_governance_control_status_get
+      parameters:
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Control Status V1 Governance Control Status Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Control Status
+      tags:
+      - governance
+  /v1/governance/tool-whitelist/check:
+    get:
+      operationId: tool_check_v1_governance_tool_whitelist_check_get
+      parameters:
+      - in: query
+        name: bot_key
+        required: true
+        schema:
+          minLength: 1
+          title: Bot Key
+          type: string
+      - in: query
+        name: tool_name
+        required: true
+        schema:
+          minLength: 1
+          title: Tool Name
+          type: string
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Tool Check V1 Governance Tool Whitelist Check Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Tool Check
+      tags:
+      - governance
+  /v1/governance/tool-whitelist/grant:
+    post:
+      operationId: tool_grant_v1_governance_tool_whitelist_grant_post
+      parameters:
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ToolChangeRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Tool Grant V1 Governance Tool Whitelist Grant Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Tool Grant
+      tags:
+      - governance
+  /v1/governance/tool-whitelist/revoke:
+    post:
+      operationId: tool_revoke_v1_governance_tool_whitelist_revoke_post
+      parameters:
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ToolChangeRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Tool Revoke V1 Governance Tool Whitelist Revoke Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Tool Revoke
+      tags:
+      - governance
+  /v1/governance/tool-whitelist/{bot_key}:
+    get:
+      operationId: tool_whitelist_v1_governance_tool_whitelist__bot_key__get
+      parameters:
+      - in: path
+        name: bot_key
+        required: true
+        schema:
+          title: Bot Key
+          type: string
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Tool Whitelist V1 Governance Tool Whitelist  Bot Key  Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Tool Whitelist
+      tags:
+      - governance
   /v1/identity/permissions:
     get:
       description: '扁平列出全部 grant（只读，账号作用域内）：谁 -> 被授予了什么 -> 受哪个作用域上限约束。
@@ -23944,7 +24982,11 @@ paths:
       - mcp
   /v1/mcp/servers/{name}/call:
     post:
-      description: 调一个已发现的外部工具。写类工具必须 confirm=true（既有审批口径的网关落点）。
+      description: '调一个已发现的外部工具。写类走 S3-4 正式审批流：先建待批
+
+        记录（202 + approval_id），机主在审批中心批准后带 approval_id
+
+        回调才执行一次；confirm 字段已不再能放行写类调用。'
       operationId: mcp_server_call_v1_mcp_servers__name__call_post
       parameters:
       - in: path
@@ -26298,6 +27340,1010 @@ paths:
       summary: Ocr Status Endpoint
       tags:
       - ocr
+  /v1/ops/balance-alerts:
+    get:
+      operationId: get_balance_v1_ops_balance_alerts_get
+      parameters:
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Get Balance V1 Ops Balance Alerts Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Get Balance
+      tags:
+      - ops-console
+  /v1/ops/balance-alerts/{provider}:
+    put:
+      operationId: put_balance_v1_ops_balance_alerts__provider__put
+      parameters:
+      - in: path
+        name: provider
+        required: true
+        schema:
+          title: Provider
+          type: string
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BalanceIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Put Balance V1 Ops Balance Alerts  Provider  Put
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Put Balance
+      tags:
+      - ops-console
+  /v1/ops/bots/{bot_id}/observe:
+    get:
+      operationId: get_observe_v1_ops_bots__bot_id__observe_get
+      parameters:
+      - in: path
+        name: bot_id
+        required: true
+        schema:
+          title: Bot Id
+          type: string
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Get Observe V1 Ops Bots  Bot Id  Observe Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Get Observe
+      tags:
+      - ops-console
+  /v1/ops/bots/{bot_id}/release:
+    post:
+      operationId: post_release_v1_ops_bots__bot_id__release_post
+      parameters:
+      - in: path
+        name: bot_id
+        required: true
+        schema:
+          title: Bot Id
+          type: string
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Post Release V1 Ops Bots  Bot Id  Release Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Post Release
+      tags:
+      - ops-console
+  /v1/ops/bots/{bot_id}/takeover:
+    post:
+      operationId: post_takeover_v1_ops_bots__bot_id__takeover_post
+      parameters:
+      - in: path
+        name: bot_id
+        required: true
+        schema:
+          title: Bot Id
+          type: string
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Post Takeover V1 Ops Bots  Bot Id  Takeover Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Post Takeover
+      tags:
+      - ops-console
+  /v1/ops/control/{bot_id}:
+    post:
+      operationId: post_control_v1_ops_control__bot_id__post
+      parameters:
+      - in: path
+        name: bot_id
+        required: true
+        schema:
+          title: Bot Id
+          type: string
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ControlIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Post Control V1 Ops Control  Bot Id  Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Post Control
+      tags:
+      - ops-console
+  /v1/ops/daily-summary:
+    get:
+      operationId: get_daily_v1_ops_daily_summary_get
+      parameters:
+      - in: query
+        name: day
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Day
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Get Daily V1 Ops Daily Summary Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Get Daily
+      tags:
+      - ops-console
+  /v1/ops/daily-summary/generate:
+    post:
+      operationId: post_daily_v1_ops_daily_summary_generate_post
+      parameters:
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Post Daily V1 Ops Daily Summary Generate Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Post Daily
+      tags:
+      - ops-console
+  /v1/ops/fleet:
+    get:
+      operationId: get_fleet_v1_ops_fleet_get
+      parameters:
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Get Fleet V1 Ops Fleet Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Get Fleet
+      tags:
+      - ops-console
+  /v1/ops/inbox:
+    get:
+      operationId: get_inbox_v1_ops_inbox_get
+      parameters:
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Get Inbox V1 Ops Inbox Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Get Inbox
+      tags:
+      - ops-console
+  /v1/ops/layer0:
+    get:
+      operationId: get_layer0_v1_ops_layer0_get
+      parameters:
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Get Layer0 V1 Ops Layer0 Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Get Layer0
+      tags:
+      - ops-console
+  /v1/ops/ledger/drilldown:
+    get:
+      operationId: get_drilldown_v1_ops_ledger_drilldown_get
+      parameters:
+      - in: query
+        name: bot
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Bot
+      - in: query
+        name: task
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Task
+      - in: query
+        name: model
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Model
+      - in: query
+        name: key_id
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Key Id
+      - in: query
+        name: since
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Since
+      - in: query
+        name: until
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Until
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Get Drilldown V1 Ops Ledger Drilldown Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Get Drilldown
+      tags:
+      - ops-console
+  /v1/ops/ledger/export:
+    get:
+      operationId: get_export_v1_ops_ledger_export_get
+      parameters:
+      - in: query
+        name: format
+        required: false
+        schema:
+          default: json
+          title: Format
+          type: string
+      - in: query
+        name: bot
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Bot
+      - in: query
+        name: task
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Task
+      - in: query
+        name: model
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Model
+      - in: query
+        name: key_id
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Key Id
+      - in: query
+        name: since
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Since
+      - in: query
+        name: until
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Until
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Get Export
+      tags:
+      - ops-console
+  /v1/ops/lock:
+    post:
+      operationId: post_lock_v1_ops_lock_post
+      parameters:
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Post Lock V1 Ops Lock Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Post Lock
+      tags:
+      - ops-console
+  /v1/ops/lock/set-password:
+    post:
+      operationId: post_set_password_v1_ops_lock_set_password_post
+      parameters:
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Post Set Password V1 Ops Lock Set Password Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Post Set Password
+      tags:
+      - ops-console
+  /v1/ops/lock/status:
+    get:
+      operationId: get_lock_status_v1_ops_lock_status_get
+      parameters:
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Get Lock Status V1 Ops Lock Status Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Get Lock Status
+      tags:
+      - ops-console
+  /v1/ops/replay/{task_id}:
+    get:
+      operationId: get_replay_v1_ops_replay__task_id__get
+      parameters:
+      - in: path
+        name: task_id
+        required: true
+        schema:
+          title: Task Id
+          type: string
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Get Replay V1 Ops Replay  Task Id  Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Get Replay
+      tags:
+      - ops-console
+  /v1/ops/routing:
+    get:
+      operationId: get_routing_v1_ops_routing_get
+      parameters:
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Get Routing V1 Ops Routing Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Get Routing
+      tags:
+      - ops-console
+  /v1/ops/token-efficiency/ranking:
+    get:
+      operationId: get_ranking_v1_ops_token_efficiency_ranking_get
+      parameters:
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Get Ranking V1 Ops Token Efficiency Ranking Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Get Ranking
+      tags:
+      - ops-console
+  /v1/ops/token-efficiency/weekly:
+    get:
+      operationId: get_weekly_v1_ops_token_efficiency_weekly_get
+      parameters:
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Get Weekly V1 Ops Token Efficiency Weekly Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Get Weekly
+      tags:
+      - ops-console
+  /v1/ops/unit-cost:
+    get:
+      operationId: get_unit_cost_v1_ops_unit_cost_get
+      parameters:
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Get Unit Cost V1 Ops Unit Cost Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Get Unit Cost
+      tags:
+      - ops-console
+  /v1/ops/unlock:
+    post:
+      operationId: post_unlock_v1_ops_unlock_post
+      parameters:
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Post Unlock V1 Ops Unlock Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Post Unlock
+      tags:
+      - ops-console
   /v1/org/assignments/{assignment_id}:
     delete:
       description: 卸载成员；若其是负责人则一并取消负责人。有下级汇报时默认 409。
