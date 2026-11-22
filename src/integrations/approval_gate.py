@@ -14,9 +14,11 @@
 
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import logging
 import time
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, Iterator, List, Optional
 
 from .base_adapter import IntegrationError
 
@@ -112,9 +114,46 @@ class WriteApprovalGate:
         self._record(operation, approval_id, "approved", "审批已通过，放行执行")
 
 
+# ─── S3-4 GATE：中央强制的审批上下文 ─────────────────────────
+#
+# base_adapter 在子类定义时按 write_registry 登记表把全部写方法包上
+# 本节的守卫。守卫认三种凭单（任一即可，全部要过 WriteApprovalGate）：
+# 1. 调用时显式传 ``approval_id=``（写方法签名不收此参数时守卫消费它）；
+# 2. ``approval_context(approval_id)`` 上下文内的调用；
+# 3. 适配器实例自带 ``_approval_gate``（Sheets/Meta 式自有门，其
+#    ``require`` 在方法体内执行，中央守卫让行不重复判定）。
+# 三者皆无 → fail-closed 拒绝，绝不执行方法体。
+
+_approval_id_var: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar(
+    "liuhao_write_approval_id", default=None
+)
+
+
+@contextlib.contextmanager
+def approval_context(approval_id: Optional[str]) -> Iterator[None]:
+    """在上下文内为写类调用提供审批单号（中央守卫的凭单来源之二）。"""
+    token = _approval_id_var.set(approval_id)
+    try:
+        yield
+    finally:
+        _approval_id_var.reset(token)
+
+
+def current_approval_id() -> Optional[str]:
+    return _approval_id_var.get()
+
+
+def default_gate() -> "WriteApprovalGate":
+    """中央守卫用的默认门：checker 走审批中心现行通道（decision_approval）。"""
+    return WriteApprovalGate(checker=decision_approval_checker)
+
+
 __all__ = [
     "ApprovalChecker",
     "ApprovalRequiredError",
     "WriteApprovalGate",
+    "approval_context",
+    "current_approval_id",
     "decision_approval_checker",
+    "default_gate",
 ]

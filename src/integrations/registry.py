@@ -460,6 +460,68 @@ def register_s3_connnew_adapter_classes(
     return registry
 
 
+#: 生产预注册表（S3-4 GATE · D3）：适配器 key -> 适配器类名。
+#: key 口径与 S3-3 SHELF 台账一致（模块短名）；类经 integrations 包的
+#: lazy 导出按需导入，不在导入期拉起全部适配器。
+ADAPTER_CLASS_NAMES: Dict[str, str] = {
+    "airtable": "AirtableAdapter",
+    "asana": "AsanaAdapter",
+    "box": "BoxAdapter",
+    "brevo": "BrevoAdapter",
+    "clickup": "ClickUpAdapter",
+    "confluence": "ConfluenceAdapter",
+    "discord": "DiscordAdapter",
+    "dropbox": "DropboxAdapter",
+    "figma": "FigmaAdapter",
+    "github": "GitHubAdapter",
+    "gitlab": "GitlabAdapter",
+    "google_sheets": "GoogleSheetsAdapter",
+    "hubspot": "HubSpotAdapter",
+    "jira": "JiraAdapter",
+    "linear": "LinearAdapter",
+    "medium": "MediumAdapter",
+    "meta_social": "MetaSocialAdapter",
+    "monday": "MondayAdapter",
+    "notion": "NotionAdapter",
+    "pagerduty": "PagerDutyAdapter",
+    "salesforce": "SalesforceAdapter",
+    "shopify": "ShopifyAdapter",
+    "slack": "SlackAdapter",
+    "stripe": "StripeAdapter",
+    "telegram": "TelegramAdapter",
+    "trello": "TrelloAdapter",
+    "twilio": "TwilioAdapter",
+    "wordpress": "WordPressAdapter",
+    "zendesk": "ZendeskAdapter",
+}
+
+
+def bootstrap_adapter_classes(
+    registry: "IntegrationRegistry",
+) -> "IntegrationRegistry":
+    """把全部适配器类预注册进 ``registry``（生产自举，D3）。
+
+    此前 27+ 个适配器类在生产代码中从未预注册——任何生产路径要用
+    registry 前都得自行 register_adapter_class，货架实际不可达。
+    本函数是唯一自举点：网关启动路径调用
+    :func:`bootstrap_global_registry`，测试可对任意 registry 调用
+    本函数验证预注册真发生。幂等：重复调用不重复登记、不报错。
+    """
+    import src.integrations as pkg
+
+    existing = registry.discover_adapter_classes()
+    for key, class_name in ADAPTER_CLASS_NAMES.items():
+        if key in existing:
+            continue
+        registry.register_adapter_class(key, getattr(pkg, class_name))
+    return registry
+
+
+def bootstrap_global_registry() -> "IntegrationRegistry":
+    """对全局单例做生产自举（网关 lifespan 启动路径调用）。"""
+    return bootstrap_adapter_classes(get_global_registry())
+
+
 # Global singleton registry
 _global_registry: Optional[IntegrationRegistry] = None
 
