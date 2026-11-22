@@ -165,15 +165,58 @@ def _load_or_create_backup_key(data_dir: Path) -> bytes:
     return key
 
 
+class AutoBackupDeferred(RuntimeError):
+    """资源压力过高，本次自动备份被资源管家推迟（S3-1 资源让路）。
+
+    不是备份失败：排程器捕获后改排下一次并记一条 deferred 审计，
+    不要记死信。手动备份入口传 ``respect_resource_pressure=False``
+    豁免——机主当场要备，不让路。
+    """
+
+
+def _resource_throttle_decision() -> str:
+    """问资源管家：重活（备份）现在能不能跑。管家坏了不拦备份。"""
+    try:
+        from src.ai.resource_steward import throttle_decision
+
+        return throttle_decision("heavy")
+    except Exception:  # noqa: BLE001 - 管家异常时按 run 处理，备份优先
+        logger.warning("资源管家不可用，本次自动备份照常执行", exc_info=True)
+        return "run"
+
+
 def run_daily_auto_backup(
-    data_dir: Path | str, *, description: str = "每日自动备份（本地时间 03:00）"
+    data_dir: Path | str,
+    *,
+    description: str = "每日自动备份（本地时间 03:00）",
+    respect_resource_pressure: bool = True,
 ) -> BackupMetadata:
     """跑一次每日自动备份，返回备份元数据。
 
     只写 ``<数据目录>/backups/auto/``，不动其它位置；失败时抛异常，
     由排程器记死信（不静默吞掉）。
+
+    资源让路（S3-1）：``respect_resource_pressure`` 为真（排程自动备份
+    的默认）时先问资源管家——defer 抛 ``AutoBackupDeferred`` 推迟
+    本次（不写任何归档）；slow 时把 gzip 压缩等级从 6 降到 1，用
+    更大的归档换更低的 CPU 占用。手动备份入口显式传 False 豁免。
     """
     data_dir = Path(data_dir)
+    compression_level = 6
+    if respect_resource_pressure:
+        decision = _resource_throttle_decision()
+        if decision == "defer":
+            logger.warning(
+                "本机资源压力过高，每日自动备份推迟本次（资源让路）"
+            )
+            raise AutoBackupDeferred(
+                "本机资源压力过高，本次自动备份已推迟，等压力缓解后由排程再跑。"
+            )
+        if decision == "slow":
+            compression_level = 1
+            logger.info(
+                "本机资源压力偏高，自动备份降速：gzip 压缩等级 6 -> 1"
+            )
     key = _load_or_create_backup_key(data_dir)
 
     manager = BackupManager(
@@ -187,6 +230,7 @@ def run_daily_auto_backup(
         encryption_enabled=True,
         encryption_key=key,
         exclude_names=AUTO_BACKUP_EXCLUDE_NAMES,
+        compression_level=compression_level,
     )
     meta = manager.create_backup(description=description)
     logger.info(

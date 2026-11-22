@@ -1785,7 +1785,7 @@ def run_backup_now() -> Dict[str, Any]:
     """
     from ..backup.auto_backup import run_daily_auto_backup
 
-    meta = run_daily_auto_backup(_data_dir(), description="手动备份（备份页“立即备份一次”）")
+    meta = run_daily_auto_backup(_data_dir(), description="手动备份（备份页“立即备份一次”）", respect_resource_pressure=False)
     return {
         "ok": True,
         "backup_id": meta.backup_id,

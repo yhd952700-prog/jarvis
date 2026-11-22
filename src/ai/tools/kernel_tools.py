@@ -594,7 +594,7 @@ def make_tools(
             from src.backup.auto_backup import run_daily_auto_backup
             from src.common.engines import data_dir
 
-            meta = run_daily_auto_backup(data_dir())
+            meta = run_daily_auto_backup(data_dir(), respect_resource_pressure=False)
             return _serialize({
                 "status": "ok",
                 "backup_id": meta.backup_id,
