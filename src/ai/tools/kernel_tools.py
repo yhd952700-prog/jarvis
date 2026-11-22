@@ -2340,6 +2340,86 @@ def make_tools(
         )
     )
 
+    # ============ 电脑操控（S3-4 EXEC 产品接线） ============
+    # 高危类别「电脑操控」：C 档默认关（技能页正式确认后才进聊天工具集，
+    # 见 chat_tool_settings），执行层另有白名单检查点（默认拒绝，名单
+    # 未授予即不可用）+ 审批门（必批类动作在既有待批面建单，未批不执行）。
+    # 与网关 /v1/desktop-control 共用 DesktopSessionService 单例。
+    def desktop_control_status(session_id: str = '', **kwargs: Any) -> str:
+        from src.ai.desktop_control.service import get_default_service
+        svc = get_default_service()
+        if session_id or kwargs.get('session'):
+            sid = str(session_id or kwargs.get('session'))
+            try:
+                return _serialize({'status': 'ok', 'session': svc.session_status(sid),
+                                   'audit': svc.audit(sid)})
+            except Exception as exc:  # noqa: BLE001
+                return _serialize({'status': 'failed', 'error': str(exc)})
+        return _serialize({'status': 'ok', 'sessions': svc.list_sessions()})
+
+    def control_desktop(action: str = '', session_id: str = '', kind: str = '',
+                        params: Optional[Dict[str, Any]] = None,
+                        approval_id: str = '', bot_key: str = '',
+                        **kwargs: Any) -> str:
+        from src.ai.desktop_control.service import get_default_service
+        svc = get_default_service()
+        act = str(action or '').strip().lower()
+        sid = str(session_id or kwargs.get('session') or '')
+        try:
+            if act == 'start':
+                sess = svc.start_session(bot_key=str(bot_key or kwargs.get('bot') or ''),
+                                         actor=principal, owner_account_id=principal)
+                return _serialize({'status': 'ok', 'session': sess})
+            if not sid:
+                return _serialize({'status': 'failed', 'error': '需要 session_id（先 action=start 发起会话）。'})
+            if act == 'execute':
+                return _serialize(svc.execute(sid, str(kind or ''), dict(params or {}),
+                                              approval_id=str(approval_id or '')))
+            if act == 'pause':
+                return _serialize({'status': 'ok', 'session': svc.pause_session(sid)})
+            if act == 'resume':
+                return _serialize({'status': 'ok', 'session': svc.resume_session(sid)})
+            if act == 'close':
+                return _serialize({'status': 'ok', 'session': svc.close_session(sid)})
+        except Exception as exc:  # noqa: BLE001 - 如实回失败，不假装执行
+            return _serialize({'status': 'failed', 'error': str(exc)})
+        return _serialize({'status': 'failed', 'error': 'action 只支持 start/execute/pause/resume/close。'})
+
+    tools.append(
+        Tool(
+            tool_id='liuhao.desktop_control.status',
+            name='desktop_control_status',
+            version='1.0.0',
+            description='查询电脑操控会话状态与审计：不给 session_id 列全部会话，给了查该会话状态+审计记录。只读。',
+            capability='desktop_control.status',
+            schema={'type': 'object', 'properties': {'session_id': {'type': 'string', 'default': ''}}},
+            fn=desktop_control_status,
+            risk='HIGH',
+        )
+    )
+    tools.append(
+        Tool(
+            tool_id='liuhao.desktop_control.control',
+            name='control_desktop',
+            version='1.0.0',
+            description=('操控电脑（高危类别「电脑操控」）：action=start 发起会话（须 bot_key 已在白名单授予本类别，否则拒绝）；'
+                         'action=execute 执行一步动作（kind 如 mouse_move/mouse_click/key_text/browser_navigate，params 为动作参数）；'
+                         '必批类动作（点击/浏览器动作）会先在既有待批面建单并返回 pending_approval+approval_id，未批不执行，'
+                         '机主批准后带 approval_id 再调 execute 执行一次；action=pause 暂停（不会自动恢复）、resume 显式恢复、close 关闭会话。'),
+            capability='desktop_control.control',
+            schema={'type': 'object', 'properties': {
+                'action': {'type': 'string', 'enum': ['start', 'execute', 'pause', 'resume', 'close']},
+                'session_id': {'type': 'string', 'default': ''},
+                'kind': {'type': 'string', 'default': ''},
+                'params': {'type': 'object'},
+                'approval_id': {'type': 'string', 'default': ''},
+                'bot_key': {'type': 'string', 'default': ''},
+            }, 'required': ['action']},
+            fn=control_desktop,
+            risk='HIGH',
+        )
+    )
+
     if not include_disabled:
         # 注册闸：只把技能页开关打开的聊天工具交给模型。函数内懒导入
         # gateway 模块（与 skill_prompt.py 的做法一致），避免模块级循环。

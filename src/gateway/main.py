@@ -3039,6 +3039,14 @@ def get_app() -> FastAPI:
     from .teach import build_router as _build_teach_router
 
     app.include_router(_build_teach_router(_workflow_viewer))
+    # 电脑操控产品面（S3-4 EXEC）：会话/动作/暂停恢复/审计，与聊天工具共用
+    # DesktopSessionService 单例；审批走既有 /v1/approvals 待批面，不新造 UI。
+    from .desktop_control import build_router as _build_desktop_control_router
+
+    app.include_router(
+        _build_desktop_control_router(_workflow_viewer),
+        dependencies=[Depends(_require_human)],
+    )
     # 提示蒸馏一期（S3-3 DISTILL）：范例库机主面，鉴权在端点内做（Owner-only）。
     from .distill import build_router as _build_distill_router
 
