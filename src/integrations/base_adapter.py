@@ -239,6 +239,8 @@ class BaseIntegrationAdapter(ABC):
             return
         if cfg.client_id and cfg.client_secret:
             return
+        if self._external_credentials_present():
+            return
         raise AuthenticationError(
             f"{cfg.name}: 没有配置任何凭据，无法调用外部 API。"
             "请先配置 api_key / access_token、username+password，"
@@ -246,6 +248,18 @@ class BaseIntegrationAdapter(ABC):
             "（缺凭据时不再把空令牌发给厂商等 401）。",
             adapter_name=cfg.name,
         )
+
+    def _external_credentials_present(self) -> bool:
+        """
+        Whether credentials are available from a source outside ``config``.
+
+        Adapters that resolve credentials externally (e.g. Meta's vault
+        resolver) override this; the shared pre-flight consults it before
+        declaring an adapter unconfigured.  Default ``False``: the config
+        fields checked in :meth:`_validate_credentials` are the only
+        credential source.
+        """
+        return False
 
     def _check_rate_limit(self) -> None:
         """

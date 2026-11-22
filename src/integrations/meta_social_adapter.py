@@ -115,6 +115,18 @@ class MetaSocialAdapter(BaseIntegrationAdapter):
             )
         return token
 
+    def _external_credentials_present(self) -> bool:
+        # 本适配器凭据走 integrations vault（见 _token），config 字段为空
+        # 不等于未接通——中央预检（base_adapter._validate_credentials）
+        # 靠这一钩子识别 vault 凭据来源。
+        try:
+            return bool(
+                (self.config.access_token or self.config.api_key or "").strip()
+                or str(self._vault_secret().get("access_token") or "").strip()
+            )
+        except Exception:
+            return False
+
     def _default_id(self, key: str, explicit: str) -> str:
         if explicit:
             return explicit
@@ -173,11 +185,14 @@ class MetaSocialAdapter(BaseIntegrationAdapter):
                  data: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         import httpx
 
+        # 先解 token：未接通时让本适配器的人话报错（指路保管箱）先于
+        # 中央凭据预检的通用文案触发。
+        token = self._token()
         self._check_rate_limit()
         self._mark_request()
         url = self._build_url(path)
         payload = dict(data or {})
-        payload["access_token"] = self._token()
+        payload["access_token"] = token
         self._log_request(method, url, {}, {k: v for k, v in payload.items() if k != "access_token"})
         kwargs: Dict[str, Any] = {"timeout": float(self.config.timeout), "trust_env": False}
         if self._transport is not None:

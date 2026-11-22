@@ -102,6 +102,14 @@ class GoogleSheetsAdapter(BaseIntegrationAdapter):
             )
         return token
 
+    def _external_credentials_present(self) -> bool:
+        # 本适配器凭据复用 google_workspace 凭据链（config 或 env token），
+        # 中央预检（base_adapter._validate_credentials）靠这一钩子识别。
+        try:
+            return bool(self._token())
+        except Exception:
+            return False
+
     def _headers(self) -> Dict[str, str]:
         return {"Authorization": f"Bearer {self._token()}",
                 "Content-Type": "application/json"}
@@ -152,15 +160,18 @@ class GoogleSheetsAdapter(BaseIntegrationAdapter):
                  json_body: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         import httpx
 
+        # 先解 headers（含 token）：未接通时让本适配器的人话报错（指路
+        # Google 授权）先于中央凭据预检的通用文案触发。
+        headers = self._headers()
         self._check_rate_limit()
         self._mark_request()
         url = self._build_url(path)
-        self._log_request(method, url, self._headers(), json_body)
+        self._log_request(method, url, headers, json_body)
         kwargs: Dict[str, Any] = {"timeout": float(self.config.timeout), "trust_env": False}
         if self._transport is not None:
             kwargs["transport"] = self._transport
         with httpx.Client(**kwargs) as client:
-            resp = client.request(method, url, headers=self._headers(),
+            resp = client.request(method, url, headers=headers,
                                   params=params or {}, json=json_body)
         self._log_response(method, url, resp.status_code, resp.text[:500])
         try:
