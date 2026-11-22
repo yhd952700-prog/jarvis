@@ -58,6 +58,25 @@ class MCPCallRequest(BaseModel):
     arguments: Dict[str, Any] = Field(default_factory=dict)
 
 
+class MCPServerUpsert(BaseModel):
+    name: str = Field(default="", max_length=64)
+    transport: str = Field(default="stdio", max_length=32)
+    command: Optional[str] = Field(default=None, max_length=512)
+    args: Any = None
+    env: Optional[Dict[str, str]] = None
+    url: Optional[str] = Field(default=None, max_length=2048)
+    headers: Optional[Dict[str, str]] = None
+    auth: Optional[str] = Field(default=None, max_length=64)
+    enabled: bool = False
+    timeout: Optional[float] = None
+
+
+class MCPExternalCallRequest(BaseModel):
+    tool: str = Field(default="", max_length=200)
+    arguments: Dict[str, Any] = Field(default_factory=dict)
+    confirm: bool = False
+
+
 def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIRouter:
     from .approvals import _no_viewer
 
@@ -156,5 +175,203 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             details={"tool": tool}, correlation_id="",
         )
         return {"tool": tool, "result": result}
+
+    # ------------------------------------------------ S3-3：server 管理面
+    # 增/删/查/启停 + 发现 + 外部调用。全部 Owner-only；配置写
+    # configs/mcp/servers.json（LIUHAO_MCP_CONFIG_PATH 可覆盖），原子写；
+    # 每次增删/启停/发现/调用都记审计。坏配置给人话（422），不给堆栈。
+
+    def _store():
+        from src.mcp_client import store
+
+        return store
+
+    def _cfg_error(exc: Exception) -> HTTPException:
+        return HTTPException(
+            status_code=422, detail={"code": "bad_mcp_config", "message": str(exc)}
+        )
+
+    @router.get("/servers")
+    def mcp_servers_list(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        owner = _require_root(viewer)
+        store = _store()
+        try:
+            servers = store.load_servers()
+        except Exception as exc:  # noqa: BLE001 - 人话报错
+            raise _cfg_error(exc) from exc
+        discovered = store.load_discovered()
+        out = []
+        for s in servers:
+            entry = dict(s)
+            entry["discovered_tools"] = [
+                t.get("name") for t in (discovered.get(s["name"]) or {}).get("tools", [])
+            ]
+            out.append(entry)
+        return {"servers": out, "count": len(out), "owner": owner}
+
+    @router.post("/servers")
+    def mcp_server_create(payload: MCPServerUpsert, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        owner = _require_root(viewer)
+        store = _store()
+        raw = payload.model_dump(exclude_none=True)
+        try:
+            entry = store.add_server(raw)
+        except Exception as exc:  # noqa: BLE001
+            raise _cfg_error(exc) from exc
+        _audit("mcp.server.create", principal_id=owner, outcome="success",
+               details={"server": entry["name"], "transport": entry["transport"],
+                        "enabled": entry["enabled"]}, correlation_id="")
+        return {"server": entry}
+
+    @router.get("/servers/{name}")
+    def mcp_server_get(name: str, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        _require_root(viewer)
+        store = _store()
+        entry = store.get_server(name)
+        if entry is None:
+            raise HTTPException(status_code=404, detail={
+                "code": "no_such_server",
+                "message": f"没有叫「{name}」的 MCP server。"})
+        discovered = store.load_discovered().get(name) or {}
+        return {"server": entry, "discovered": discovered}
+
+    @router.delete("/servers/{name}")
+    def mcp_server_delete(name: str, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        owner = _require_root(viewer)
+        store = _store()
+        if not store.remove_server(name):
+            raise HTTPException(status_code=404, detail={
+                "code": "no_such_server",
+                "message": f"没有叫「{name}」的 MCP server，删不了。"})
+        store.drop_discovered(name)
+        _audit("mcp.server.delete", principal_id=owner, outcome="success",
+               details={"server": name}, correlation_id="")
+        return {"deleted": name}
+
+    @router.post("/servers/{name}/enable")
+    def mcp_server_enable(name: str, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        owner = _require_root(viewer)
+        store = _store()
+        try:
+            entry = store.set_enabled(name, True)
+        except Exception as exc:  # noqa: BLE001
+            raise HTTPException(status_code=404, detail={
+                "code": "no_such_server", "message": str(exc)}) from exc
+        _audit("mcp.server.enable", principal_id=owner, outcome="success",
+               details={"server": name}, correlation_id="")
+        return {"server": entry}
+
+    @router.post("/servers/{name}/disable")
+    def mcp_server_disable(name: str, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        owner = _require_root(viewer)
+        store = _store()
+        try:
+            entry = store.set_enabled(name, False)
+        except Exception as exc:  # noqa: BLE001
+            raise HTTPException(status_code=404, detail={
+                "code": "no_such_server", "message": str(exc)}) from exc
+        _audit("mcp.server.disable", principal_id=owner, outcome="success",
+               details={"server": name}, correlation_id="")
+        return {"server": entry}
+
+    @router.post("/servers/{name}/discover")
+    async def mcp_server_discover(name: str, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        """连接 server 跑 tools/list，按 V7 技能包清单登记并缓存发现结果。"""
+        owner = _require_root(viewer)
+        store = _store()
+        cfg = store.get_server(name)
+        if cfg is None:
+            raise HTTPException(status_code=404, detail={
+                "code": "no_such_server",
+                "message": f"没有叫「{name}」的 MCP server。"})
+        if not cfg.get("enabled"):
+            raise HTTPException(status_code=409, detail={
+                "code": "server_disabled",
+                "message": f"MCP server「{name}」还没启用，先启用再做工具发现。"})
+        from src.mcp_client.bridge import build_skill_manifest, discover_server
+
+        try:
+            tools = await discover_server(cfg)
+        except Exception as exc:  # noqa: BLE001 - 连接失败给人话
+            _audit("mcp.server.discover_failed", principal_id=owner, outcome="deny",
+                   details={"server": name, "error": str(exc)}, correlation_id="")
+            raise HTTPException(status_code=502, detail={
+                "code": "mcp_discover_failed", "message": str(exc)}) from exc
+        manifest = build_skill_manifest(name, cfg, tools)
+        store.save_discovered(name, tools, manifest)
+        _audit("mcp.server.discover", principal_id=owner, outcome="success",
+               details={"server": name, "tools": [t["name"] for t in tools]},
+               correlation_id="")
+        return {"server": name, "tools": tools, "manifest": manifest}
+
+    @router.get("/servers/{name}/manifest")
+    def mcp_server_manifest(name: str, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        _require_root(viewer)
+        store = _store()
+        discovered = store.load_discovered().get(name) or {}
+        if not discovered.get("manifest"):
+            raise HTTPException(status_code=404, detail={
+                "code": "not_discovered",
+                "message": f"MCP server「{name}」还没有发现过工具，先调 discover。"})
+        return {"manifest": discovered["manifest"]}
+
+    @router.post("/servers/{name}/call")
+    async def mcp_server_call(name: str, payload: MCPExternalCallRequest,
+                              viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        """调一个已发现的外部工具。写类工具必须 confirm=true（既有审批口径的网关落点）。"""
+        owner = _require_root(viewer)
+        store = _store()
+        cfg = store.get_server(name)
+        if cfg is None:
+            raise HTTPException(status_code=404, detail={
+                "code": "no_such_server",
+                "message": f"没有叫「{name}」的 MCP server。"})
+        if not cfg.get("enabled"):
+            raise HTTPException(status_code=409, detail={
+                "code": "server_disabled",
+                "message": f"MCP server「{name}」处于停用状态，不能调用。"})
+        tool_name = (payload.tool or "").strip()
+        discovered = (store.load_discovered().get(name) or {}).get("tools", [])
+        known = {t.get("name"): t for t in discovered}
+        if tool_name not in known:
+            raise HTTPException(status_code=422, detail={
+                "code": "unknown_external_tool",
+                "message": f"工具「{tool_name}」不在 server「{name}」的发现清单里，"
+                           "先 discover 再调用。"})
+        from src.mcp_client.bridge import classify_tool
+
+        kind = classify_tool(known[tool_name])
+        if kind == "write" and not payload.confirm:
+            _audit("mcp.external_call_needs_confirm", principal_id=owner, outcome="deny",
+                   details={"server": name, "tool": tool_name}, correlation_id="")
+            raise HTTPException(status_code=409, detail={
+                "code": "write_tool_needs_confirm",
+                "message": f"工具「{tool_name}」是写类工具，需要明确确认（confirm=true）后才能调用。"})
+        from src.adapters.mcp.mcp_adapter import MCPAdapter, MCPServerConfig
+
+        adapter = MCPAdapter()
+        adapter.servers[name] = MCPServerConfig(
+            name=name, command=cfg.get("command", "") or "",
+            args=list(cfg.get("args") or []), env=cfg.get("env"), enabled=True,
+            transport=cfg.get("transport", "stdio") or "stdio", url=cfg.get("url"),
+            headers=cfg.get("headers"), auth=cfg.get("auth"),
+            timeout=float(cfg.get("timeout", 30.0)))
+        try:
+            result = await adapter.call_tool(name, tool_name, payload.arguments)
+        except Exception as exc:  # noqa: BLE001
+            _audit("mcp.external_call_failed", principal_id=owner, outcome="deny",
+                   details={"server": name, "tool": tool_name, "error": str(exc)},
+                   correlation_id="")
+            raise HTTPException(status_code=502, detail={
+                "code": "mcp_external_call_failed", "message": str(exc)}) from exc
+        finally:
+            await adapter.disconnect_all()
+        texts = [getattr(c, "text", "") for c in (result.content or [])]
+        _audit("mcp.external_call", principal_id=owner, outcome="success",
+               details={"server": name, "tool": tool_name, "kind": kind},
+               correlation_id="")
+        return {"server": name, "tool": tool_name, "kind": kind,
+                "source": f"mcp:{name}",
+                "result": "\n".join(t for t in texts if t)}
 
     return router
