@@ -2,7 +2,7 @@
   "schema": "liuhao.console-contract/1",
   "api_contract": "1",
   "frontend_version": "0.4.6",
-  "console_fingerprint": "805072c14fe433ba2821ea8add2ebdd86d8c4579da38325178c23d65fc0ed52d",
+  "console_fingerprint": "c97e9d1a05718e789a4b8e767be09cd0fd97fa39b6fedc8412ae08b0a54bdde2",
   "console_files": 72,
-  "built_at": "2026-11-22T06:42:41Z"
+  "built_at": "2026-11-22T09:33:40Z"
 }

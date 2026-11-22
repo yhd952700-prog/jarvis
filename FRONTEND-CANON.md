@@ -97,3 +97,20 @@
   dist bundle 本体未动，全部变更走 overlay 路线。
 - **签章**：合并树随变更重签（72 文件，指纹 `805072c14fe433ba…`）。
 - **验证**：合并后前端护栏五项复跑（见第三季修复先行报告）。
+
+### 2026-11-22 · 第三季修复先行第二批合并（F1 + F5 + F7）· 协调员合并重签
+
+- **来源**：万人深走 #1/#6（F1 角标真值链）、#5/#8/#9（F5 Boss 入口
+  稳定性）、#32/#40（F7 向导回环修复）。逐项证据在仓库外
+  `upgrade3-evidence/f1/`、`upgrade3-evidence/f5/`、`upgrade3-evidence/f7/`。
+- **变更**：仅主题叠加层与 i18n 字典——`jarvis-theme.js`（F1
+  `pollTodoCount` 改读 `/v1/a2a/notifications` 聚合 counts.total、
+  counts 缺失回退 approvals/summary；F5 `ensureBoss` boot 后 30 秒
+  幂等重申 + `navTo` 有界等待；F7 新增 `fixWizardGate` 破环）；
+  `jarvis-future-theme.js`（F5 `findNavItem` 多词反查修复 +
+  `ensureSpaceFallback` 平板固定空间入口）；双主题 CSS（F5 waiting
+  反馈与平板段规则）；`jarvis-i18n.js`（F7 两条向导提示入字典）。
+  dist bundle 本体未动，全部变更走 overlay 路线。
+- **签章**：合并树随变更重签（文件数与指纹见本次签章提交）。
+- **验证**：合并后全量门禁 + 前端护栏五项 + 正典包内终验，见仓库外
+  《JARVIS-第三季-修复先行报告》。
