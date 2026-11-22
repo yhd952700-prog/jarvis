@@ -1060,13 +1060,30 @@
     var rev = window.JARVIS_I18N_REV || {};
     var items = document.querySelectorAll(".os-sidebar .os-nav-item");
     for (var i = 0; i < items.length; i++) {
-      var tx = items[i].textContent.trim().replace(/\s+/g, "");
-      if (tx === label.replace(/\s+/g, "") || rev[tx] === label) return items[i];
+      /* F5: match on the raw single-spaced text as well as the fully
+         stripped text — the reverse dictionary keys keep their spaces
+         ("Task Center"), so a stripped-only lookup silently missed
+         every multi-word English nav target and the click went dead. */
+      var raw = items[i].textContent.trim().replace(/\s+/g, " ");
+      var tx = raw.replace(/\s+/g, "");
+      if (tx === label.replace(/\s+/g, "") || rev[raw] === label || rev[tx] === label) return items[i];
     }
     return null;
   }
+  /* F5: bounded-wait navigation. Under slow networks the real sidebar
+     items (and the scope-expansion that reveals them) can take seconds
+     to render; the old path waited ~1.8s and then gave up with only a
+     transient toast — the click looked dead. Now the click queues:
+     the originating item shows a visible waiting state and we poll
+     for the real nav button for up to ~10s before reporting failure. */
+  function setItemWaiting(btn, on) {
+    if (!btn) return;
+    btn.classList.toggle("jt-waiting", !!on);
+    if (on) { btn.setAttribute("aria-busy", "true"); btn.dataset.jtWaiting = "1"; }
+    else { btn.removeAttribute("aria-busy"); delete btn.dataset.jtWaiting; }
+  }
   function ensureAllScope(cb) {
-    if (findNavItem("能力中心") || findNavItem("自改确认")) { cb(); return; }
+    if (findNavItem("能力中心") || findNavItem("自改确认")) { cb(true); return; }
     var btns = document.querySelectorAll(".os-nav-scope-btn");
     var allBtn = null;
     btns.forEach(function (b) { if (b.textContent.indexOf("全部") >= 0 || b.textContent.trim() === "All") allBtn = b; });
@@ -1074,15 +1091,32 @@
     var tries = 0;
     var iv = setInterval(function () {
       tries++;
-      if (findNavItem("能力中心") || tries > 12) { clearInterval(iv); cb(); }
+      if (findNavItem("能力中心") || findNavItem("自改确认")) { clearInterval(iv); cb(true); }
+      else if (tries > 66) { clearInterval(iv); cb(false); } /* ~10s at 150ms */
     }, 150);
   }
-  function navTo(label) {
-    ensureAllScope(function () {
+  function navTo(label, anchorBtn, done) {
+    setItemWaiting(anchorBtn, true);
+    /* Kick the scope expansion off, but poll for the target itself in
+       parallel: targets already visible in the current scope (e.g.
+       任务中心) must not wait for the expansion check to time out. */
+    ensureAllScope(function () {});
+    var tries = 0;
+    var iv = setInterval(function () {
+      tries++;
       var el = findNavItem(label);
-      if (el) { el.click(); }
-      else { toast("没找到真机入口「" + label + "」"); }
-    });
+      if (el) {
+        clearInterval(iv);
+        setItemWaiting(anchorBtn, false);
+        el.click();
+        if (done) done(true);
+      } else if (tries > 50) { /* ~10s at 200ms */
+        clearInterval(iv);
+        setItemWaiting(anchorBtn, false);
+        toast("入口「" + label + "」还没加载出来，请稍后再点一次");
+        if (done) done(false);
+      }
+    }, 200);
   }
   function fillComposer(text) {
     var ta = document.querySelector(".wb-composer textarea");
@@ -1125,8 +1159,16 @@
       b.appendChild(bd);
     }
     b.addEventListener("click", function () {
-      closePanel();
-      if (it.type === "nav") navTo(it.target); else skillTo(it.target);
+      if (it.type === "nav") {
+        /* F5: keep the panel open while the target nav button is still
+           rendering — the item itself carries the waiting feedback and
+           the panel closes only once the real click lands (or the
+           bounded wait expires and says so). */
+        navTo(it.target, b, function (ok) { if (ok) closePanel(); });
+      } else {
+        closePanel();
+        skillTo(it.target);
+      }
     });
     return b;
   }
@@ -1186,9 +1228,15 @@
     var lo = document.createElement("button"); lo.type = "button"; lo.className = "jt-hub-logout";
     lo.textContent = "退出登录";
     lo.addEventListener("click", function () {
-      closePanel();
-      var real = document.querySelector(".os-logout");
-      if (real) real.click(); else toast("没找到真机退出按钮");
+      /* F5: bounded wait for the real logout button, same as navTo. */
+      setItemWaiting(lo, true);
+      var tries = 0;
+      var iv = setInterval(function () {
+        tries++;
+        var real = document.querySelector(".os-logout");
+        if (real) { clearInterval(iv); setItemWaiting(lo, false); closePanel(); real.click(); }
+        else if (tries > 50) { clearInterval(iv); setItemWaiting(lo, false); toast("退出按钮还没加载出来，请稍后再点一次"); }
+      }, 200);
     });
     foot.appendChild(lo);
     panel.appendChild(foot);
@@ -1471,6 +1519,12 @@
 
   function boot() {
     ensureGroups(); ensureBoss(); syncBadges(); fixLogin(); fixWizardGate(); fixTopbar(); ensureMobile();
+    /* F5 shell-first keep-alive: the Boss entry shell must not depend
+       on backend data or on a single mutation-observer pass landing —
+       re-assert it briefly after boot (idempotent) so a host container
+       that renders late under slow networks still gets its card. */
+    var bossIv = setInterval(ensureBoss, 500);
+    setTimeout(function () { clearInterval(bossIv); }, 30000);
     window.addEventListener("resize", syncMobileMode);
     window.addEventListener("resize", fixWizardGate);
     pollTodoCount(); pollAuditDev();

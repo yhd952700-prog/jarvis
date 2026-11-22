@@ -164,13 +164,28 @@
     var rev = window.JARVIS_I18N_REV || {};
     var items = document.querySelectorAll(".os-sidebar .os-nav-item");
     for (var i = 0; i < items.length; i++) {
-      var tx = items[i].textContent.trim().replace(/\s+/g, "");
-      if (tx === label.replace(/\s+/g, "") || rev[tx] === label) return items[i];
+      /* F5: match on the raw single-spaced text as well as the fully
+         stripped text — the reverse dictionary keys keep their spaces
+         ("Task Center"), so a stripped-only lookup silently missed
+         every multi-word English nav target and the click went dead. */
+      var raw = items[i].textContent.trim().replace(/\s+/g, " ");
+      var tx = raw.replace(/\s+/g, "");
+      if (tx === label.replace(/\s+/g, "") || rev[raw] === label || rev[tx] === label) return items[i];
     }
     return null;
   }
+  /* F5: bounded-wait navigation — same contract as jarvis-theme.js:
+     the click queues with visible waiting feedback on the item and
+     polls for the real nav button for up to ~10s instead of giving
+     up silently after ~1.8s under slow networks. */
+  function setItemWaiting(btn, on) {
+    if (!btn) return;
+    btn.classList.toggle("jf-waiting", !!on);
+    if (on) { btn.setAttribute("aria-busy", "true"); btn.dataset.jfWaiting = "1"; }
+    else { btn.removeAttribute("aria-busy"); delete btn.dataset.jfWaiting; }
+  }
   function ensureAllScope(cb) {
-    if (findNavItem("能力中心") || findNavItem("自改确认")) { cb(); return; }
+    if (findNavItem("能力中心") || findNavItem("自改确认")) { cb(true); return; }
     var allBtn = null;
     document.querySelectorAll(".os-nav-scope-btn").forEach(function (b) {
       if (b.textContent.indexOf("全部") >= 0 || b.textContent.trim() === "All") allBtn = b;
@@ -179,14 +194,32 @@
     var tries = 0;
     var iv = setInterval(function () {
       tries++;
-      if (findNavItem("能力中心") || tries > 12) { clearInterval(iv); cb(); }
+      if (findNavItem("能力中心") || findNavItem("自改确认")) { clearInterval(iv); cb(true); }
+      else if (tries > 66) { clearInterval(iv); cb(false); } /* ~10s at 150ms */
     }, 150);
   }
-  function navTo(label) {
-    ensureAllScope(function () {
+  function navTo(label, anchorBtn, done) {
+    setItemWaiting(anchorBtn, true);
+    /* Kick the scope expansion off, but poll for the target itself in
+       parallel: targets already visible in the current scope (e.g.
+       任务中心) must not wait for the expansion check to time out. */
+    ensureAllScope(function () {});
+    var tries = 0;
+    var iv = setInterval(function () {
+      tries++;
       var el = findNavItem(label);
-      if (el) el.click(); else toast("没找到真机入口「" + label + "」");
-    });
+      if (el) {
+        clearInterval(iv);
+        setItemWaiting(anchorBtn, false);
+        el.click();
+        if (done) done(true);
+      } else if (tries > 50) { /* ~10s at 200ms */
+        clearInterval(iv);
+        setItemWaiting(anchorBtn, false);
+        toast("入口「" + label + "」还没加载出来，请稍后再点一次");
+        if (done) done(false);
+      }
+    }, 200);
   }
   function fillComposer(text) {
     var ta = document.querySelector(".wb-composer textarea");
@@ -399,8 +432,17 @@
       bd.style.display = "none"; b.appendChild(bd);
     }
     b.addEventListener("click", function () {
-      showTab("data");
-      if (it.type === "nav") navTo(it.target); else skillTo(it.target);
+      if (it.type === "nav") {
+        /* F5: stay on the space face while the real nav button is
+           still rendering (the item shows the waiting state); only
+           switch back to the data face once the click has landed. */
+        navTo(it.target, b, function (ok) {
+          if (ok) { document.body.classList.remove("jf-space-open"); showTab("data"); }
+        });
+      } else {
+        showTab("data");
+        skillTo(it.target);
+      }
     });
     return b;
   }
@@ -473,6 +515,51 @@
     buildSpace(right);
   }
 
+  /* F5 fixed-entry guarantee: the tabs above live inside .wb-right,
+     which the classic stylesheet hides below the 1100px three-column
+     breakpoint — on tablets (768/1024) the space face existed in the
+     DOM but no visible entry could reach it, and the classic Boss
+     card is suppressed under jf-on. A fixed fallback button (CSS
+     shows it only in the 481–1099px band) opens the right panel as
+     an overlay drawer there; if .wb-right has not rendered yet, the
+     click queues with waiting feedback for up to ~10s. */
+  function ensureSpaceFallback() {
+    if (!document.body.classList.contains("jf-on")) return;
+    if (document.getElementById("jf-space-fab")) return;
+    var fab = document.createElement("button");
+    fab.type = "button"; fab.id = "jf-space-fab"; fab.className = "jf-space-fab";
+    fab.textContent = "我的空间";
+    var bd = document.createElement("span"); bd.className = "jf-tab-badge"; bd.id = "jf-fab-badge"; bd.style.display = "none";
+    fab.appendChild(bd);
+    fab.addEventListener("click", function () {
+      if (document.body.classList.contains("jf-space-open")) {
+        document.body.classList.remove("jf-space-open");
+        return;
+      }
+      var tries = 0;
+      setItemWaiting(fab, true);
+      var iv = setInterval(function () {
+        tries++;
+        var right = document.querySelector(".wb-right");
+        if (right) {
+          clearInterval(iv);
+          setItemWaiting(fab, false);
+          buildTabs();
+          document.body.classList.add("jf-space-open");
+          showTab("space");
+        } else if (tries > 150) { /* entry queue: up to ~30s at 200ms —
+             the shell itself may still be loading under slow 3G; the
+             ~10s bound applies to nav-item clicks, not to the entry
+             shell's first render. */
+          clearInterval(iv);
+          setItemWaiting(fab, false);
+          toast("「我的空间」还没加载出来，请稍后再点一次");
+        }
+      }, 200);
+    });
+    document.body.appendChild(fab);
+  }
+
   /* ================= approval reminder + badges ================= */
   function approvalSignal() {
     var count = todoCount();
@@ -499,6 +586,11 @@
     if (bd) {
       bd.textContent = show ? String(sig.count) : "";
       bd.style.display = show ? "" : "none";
+    }
+    var fbd = document.getElementById("jf-fab-badge");
+    if (fbd) {
+      fbd.textContent = show ? String(sig.count) : "";
+      fbd.style.display = show ? "" : "none";
     }
     document.querySelectorAll(".jf-badge-slot").forEach(function (el) {
       el.textContent = show ? String(sig.count) : "";
@@ -587,7 +679,7 @@
   /* ================= boot / keep-alive under SPA re-renders ================= */
   var tickPending = false;
   function ensureAll() {
-    ensureSwitch(); ensureStatus(); buildStage(); buildTabs(); watchChat(); syncApproval();
+    ensureSwitch(); ensureStatus(); buildStage(); buildTabs(); ensureSpaceFallback(); watchChat(); syncApproval();
   }
   var obs = new MutationObserver(function () {
     if (tickPending) return; tickPending = true;
