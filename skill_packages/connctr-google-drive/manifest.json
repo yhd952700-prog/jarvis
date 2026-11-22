@@ -1,0 +1,37 @@
+{
+  "name": "connctr-google-drive",
+  "version": "1.0.0",
+  "author": "LIUHAO CONNCTR (S3-3)",
+  "description": "Google Drive 连接器（连接中心首批）：OAuth 授权码流；与 google_workspace 共用同一 Google 凭据链（vault id connctr/google），不另起第二套凭据。",
+  "capabilities": [
+    "google:drive:read",
+    "google:workspace:shared-credential-chain"
+  ],
+  "permissions": [
+    "network:www.googleapis.com",
+    "network:oauth2.googleapis.com",
+    "vault:connctr/google"
+  ],
+  "risk": "medium",
+  "license": "proprietary",
+  "metadata": {
+    "connection": {
+      "service_id": "google-drive",
+      "method": "oauth_authorization_code",
+      "authorize_url": "https://accounts.google.com/o/oauth2/v2/auth",
+      "token_url": "https://oauth2.googleapis.com/token",
+      "callback": "GET /v1/connection-center/oauth/callback/google-drive",
+      "password_collected": false,
+      "credential_ref": "connctr/google",
+      "shared_with": "google_workspace (Gmail/Calendar, LIUHAO_GOOGLE_ACCESS_TOKEN 存量入口)",
+      "scopes": [
+        "https://www.googleapis.com/auth/drive.readonly"
+      ]
+    },
+    "approval": {
+      "on_connect": "owner_oauth_consent",
+      "on_first_run": "skill_runtime_first_run_approval",
+      "on_revoke": "POST /v1/connection-center/google-drive/revoke"
+    }
+  }
+}

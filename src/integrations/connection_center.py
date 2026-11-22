@@ -1,0 +1,301 @@
+"""连接中心后端统一数据面（S3-3 CONNCTR，后端先行，UI 排 A3 后）。
+
+模型：{service_id, status(not_connected|connected|invalid), scopes,
+credential_ref(只存 vault/secret-store 的 id，永不见明文),
+visible_bots, connected_at, last_used}。
+撤销 = 删凭据 + 置 invalid + 记审计（本模块自有审计表，与条目同库）。
+Bot 取用强制校验可见名单，fail-closed：未连接/名单为空/不在名单一律拒。
+Google 口径：google-drive 与既有 google_workspace 共用同一凭据链——
+同一 vault id ``connctr/google``、同一组 scope 家族，绝不另起第二套
+Google 凭据；google_workspace 的 env token 是该链的存量入口，本中心
+连接成功后凭据进同一 id，状态聚合时两者互认。
+"""
+from __future__ import annotations
+
+import json
+import os
+import secrets
+import sqlite3
+import threading
+import time
+import urllib.parse
+import urllib.request
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional
+
+STATUSES = ("not_connected", "connected", "invalid")
+GOOGLE_VAULT_ID = "connctr/google"
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS connections (
+  service_id TEXT PRIMARY KEY,
+  status TEXT NOT NULL DEFAULT 'not_connected',
+  scopes TEXT NOT NULL DEFAULT '[]',
+  credential_ref TEXT,
+  visible_bots TEXT NOT NULL DEFAULT '[]',
+  connected_at REAL,
+  last_used REAL,
+  display_name TEXT NOT NULL DEFAULT '',
+  auth_method TEXT NOT NULL DEFAULT '',
+  updated_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS connection_audit (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  service_id TEXT NOT NULL, action TEXT NOT NULL,
+  actor TEXT NOT NULL DEFAULT '', detail TEXT NOT NULL DEFAULT '',
+  at REAL NOT NULL
+);
+"""
+
+PROVIDERS: Dict[str, Dict[str, Any]] = {
+    "github": {
+        "display_name": "GitHub", "auth_method": "oauth_authorization_code",
+        "authorize_url": "https://github.com/login/oauth/authorize",
+        "token_url": "https://github.com/login/oauth/access_token",
+        "default_scopes": ["repo", "read:org"],
+        "client_id_env": "LIUHAO_GITHUB_OAUTH_CLIENT_ID",
+        "client_secret_env": "LIUHAO_GITHUB_OAUTH_CLIENT_SECRET",
+    },
+    "google-drive": {
+        "display_name": "Google Drive", "auth_method": "oauth_authorization_code",
+        "authorize_url": "https://accounts.google.com/o/oauth2/v2/auth",
+        "token_url": "https://oauth2.googleapis.com/token",
+        "default_scopes": ["https://www.googleapis.com/auth/drive.readonly"],
+        "client_id_env": "LIUHAO_GOOGLE_OAUTH_CLIENT_ID",
+        "client_secret_env": "LIUHAO_GOOGLE_OAUTH_CLIENT_SECRET",
+        "vault_id": GOOGLE_VAULT_ID,
+    },
+    "wordpress": {
+        "display_name": "WordPress", "auth_method": "application_password",
+        "default_scopes": ["posts:read", "posts:write", "media:write"],
+    },
+}
+
+
+def vault_id_for(service_id: str) -> str:
+    return PROVIDERS.get(service_id, {}).get("vault_id") or f"connctr/{service_id}"
+
+
+def _default_db_path() -> str:
+    try:
+        from src.common.data_paths import resolve_store_path
+        root = Path(__file__).resolve().parents[2]
+        return resolve_store_path("connection_center.db", root / "data" / "connection_center.db", env_var="LIUHAO_CONNECTION_CENTER_DB")
+    except Exception:
+        return os.environ.get("LIUHAO_CONNECTION_CENTER_DB") or str(Path(__file__).resolve().parents[2] / "data" / "connection_center.db")
+
+
+class BotNotVisibleError(PermissionError):
+    """Bot 不在连接可见名单内（fail-closed）。"""
+
+
+class OAuthStateError(ValueError):
+    pass
+
+
+class InMemoryCredentialVault:
+    """测试/stub 用凭据库：接口与 SecretStore 对齐（get/set/delete/list）。"""
+    def __init__(self) -> None:
+        self._d: Dict[str, str] = {}
+    def get(self, name: str) -> Optional[str]:
+        return self._d.get(name)
+    def set(self, name: str, value: str) -> None:
+        self._d[name] = value
+    def delete(self, name: str) -> bool:
+        return self._d.pop(name, None) is not None
+    def list(self) -> List[str]:
+        return list(self._d)
+
+
+def default_vault() -> Any:
+    """生产默认走既有 fail-closed SecretStore（src.security.secret_store）。"""
+    from src.security.secret_store import get_secret_store
+    return get_secret_store()
+
+
+class ConnectionCenter:
+    def __init__(self, path: Optional[str] = None, vault: Any = None) -> None:
+        self.path = path or _default_db_path()
+        Path(self.path).parent.mkdir(parents=True, exist_ok=True)
+        self._lock = threading.Lock()
+        self._vault = vault
+        self._states: Dict[str, Dict[str, Any]] = {}
+        with self._conn() as c:
+            c.executescript(_SCHEMA)
+
+    def _conn(self) -> sqlite3.Connection:
+        conn = sqlite3.connect(self.path, timeout=5.0)
+        conn.row_factory = sqlite3.Row
+        return conn
+
+    @property
+    def vault(self) -> Any:
+        if self._vault is None:
+            self._vault = default_vault()
+        return self._vault
+
+    def _audit(self, c: sqlite3.Connection, service_id: str, action: str, actor: str = "", detail: str = "") -> None:
+        c.execute("INSERT INTO connection_audit(service_id,action,actor,detail,at) VALUES(?,?,?,?,?)", (service_id, action, actor, detail, time.time()))
+
+    def audit_log(self, service_id: str = "") -> List[Dict[str, Any]]:
+        with self._conn() as c:
+            rows = c.execute("SELECT * FROM connection_audit WHERE (?='' OR service_id=?) ORDER BY id", (service_id, service_id)).fetchall()
+        return [dict(r) for r in rows]
+
+    @staticmethod
+    def _out(row: sqlite3.Row) -> Dict[str, Any]:
+        return {
+            "service_id": row["service_id"], "status": row["status"],
+            "scopes": json.loads(row["scopes"]), "credential_ref": row["credential_ref"],
+            "visible_bots": json.loads(row["visible_bots"]),
+            "connected_at": row["connected_at"], "last_used": row["last_used"],
+            "display_name": row["display_name"], "auth_method": row["auth_method"],
+            "updated_at": row["updated_at"],
+        }
+
+    def upsert_connected(self, service_id: str, *, scopes: List[str], credential_ref: str, visible_bots: Optional[List[str]] = None, actor: str = "") -> Dict[str, Any]:
+        now = time.time()
+        with self._lock, self._conn() as c:
+            existing = c.execute("SELECT visible_bots FROM connections WHERE service_id=?", (service_id,)).fetchone()
+            bots = visible_bots if visible_bots is not None else (json.loads(existing["visible_bots"]) if existing else [])
+            meta = PROVIDERS.get(service_id, {})
+            c.execute("INSERT INTO connections(service_id,status,scopes,credential_ref,visible_bots,connected_at,last_used,display_name,auth_method,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(service_id) DO UPDATE SET status='connected',scopes=excluded.scopes,credential_ref=excluded.credential_ref,visible_bots=excluded.visible_bots,connected_at=excluded.connected_at,updated_at=excluded.updated_at",
+                      (service_id, "connected", json.dumps(scopes), credential_ref, json.dumps(bots), now, None, meta.get("display_name", service_id), meta.get("auth_method", ""), now))
+            self._audit(c, service_id, "connected", actor)
+        return self.get(service_id)  # type: ignore[return-value]
+
+    def ensure_entry(self, service_id: str) -> Dict[str, Any]:
+        got = self.get(service_id)
+        if got:
+            return got
+        meta = PROVIDERS.get(service_id, {})
+        now = time.time()
+        with self._lock, self._conn() as c:
+            c.execute("INSERT OR IGNORE INTO connections(service_id,status,scopes,credential_ref,visible_bots,connected_at,last_used,display_name,auth_method,updated_at) VALUES(?,'not_connected','[]',NULL,'[]',NULL,NULL,?,?,?)", (service_id, meta.get("display_name", service_id), meta.get("auth_method", ""), now))
+        return self.get(service_id)  # type: ignore[return-value]
+
+    def get(self, service_id: str) -> Optional[Dict[str, Any]]:
+        with self._conn() as c:
+            row = c.execute("SELECT * FROM connections WHERE service_id=?", (service_id,)).fetchone()
+        return self._out(row) if row else None
+
+    def list(self) -> List[Dict[str, Any]]:
+        with self._conn() as c:
+            rows = c.execute("SELECT * FROM connections ORDER BY service_id").fetchall()
+        return [self._out(r) for r in rows]
+
+    def set_visible_bots(self, service_id: str, bots: List[str], actor: str = "") -> Dict[str, Any]:
+        self.ensure_entry(service_id)
+        with self._lock, self._conn() as c:
+            c.execute("UPDATE connections SET visible_bots=?,updated_at=? WHERE service_id=?", (json.dumps(list(bots)), time.time(), service_id))
+            self._audit(c, service_id, "visible_bots_updated", actor, ",".join(bots))
+        return self.get(service_id)  # type: ignore[return-value]
+
+    def revoke(self, service_id: str, actor: str = "") -> Dict[str, Any]:
+        """一键撤销：删凭据 + 清引用 + 置 invalid + 审计。"""
+        entry = self.ensure_entry(service_id)
+        ref = entry.get("credential_ref")
+        if ref:
+            try:
+                self.vault.delete(ref)
+            except Exception:
+                pass
+        with self._lock, self._conn() as c:
+            c.execute("UPDATE connections SET status='invalid',credential_ref=NULL,updated_at=? WHERE service_id=?", (time.time(), service_id))
+            self._audit(c, service_id, "revoked", actor, f"credential_ref_cleared={bool(ref)}")
+        return self.get(service_id)  # type: ignore[return-value]
+
+    # ---- Bot 可见性（fail-closed） ----
+    def assert_bot_can_use(self, service_id: str, bot_id: str) -> Dict[str, Any]:
+        entry = self.get(service_id)
+        if entry is None or entry["status"] != "connected":
+            raise BotNotVisibleError(f"连接 {service_id} 未处于已连接状态，Bot {bot_id} 不可用（fail-closed）")
+        if not bot_id or bot_id not in (entry.get("visible_bots") or []):
+            raise BotNotVisibleError(f"Bot {bot_id} 不在连接 {service_id} 的可见名单内（fail-closed）")
+        with self._lock, self._conn() as c:
+            c.execute("UPDATE connections SET last_used=? WHERE service_id=?", (time.time(), service_id))
+        return self.get(service_id)  # type: ignore[return-value]
+
+    def credential_for_bot(self, service_id: str, bot_id: str) -> Optional[str]:
+        """Bot 取凭据的唯一入口：先校验可见性，再从 vault 取明文（不落中心库）。"""
+        entry = self.assert_bot_can_use(service_id, bot_id)
+        ref = entry.get("credential_ref")
+        return self.vault.get(ref) if ref else None
+
+    # ---- OAuth 授权码流（GitHub / Google，不收密码） ----
+    def begin_oauth(self, service_id: str, *, redirect_uri: str, client_id: str = "", scopes: Optional[List[str]] = None, state_ttl: float = 600.0) -> Dict[str, Any]:
+        meta = PROVIDERS.get(service_id)
+        if not meta or meta.get("auth_method") != "oauth_authorization_code":
+            raise ValueError(f"{service_id} 不是 OAuth 连接")
+        cid = client_id or os.environ.get(meta["client_id_env"], "")
+        if not cid:
+            raise ValueError(f"未配置 {meta['client_id_env']}，无法发起 OAuth（不收密码、无后门）")
+        state = secrets.token_urlsafe(24)
+        use_scopes = scopes or meta["default_scopes"]
+        self._states[state] = {"service_id": service_id, "redirect_uri": redirect_uri, "scopes": list(use_scopes), "expires": time.time() + state_ttl}
+        params = {"client_id": cid, "redirect_uri": redirect_uri, "state": state, "scope": " ".join(use_scopes), "response_type": "code", "access_type": "offline"}
+        return {"authorize_url": meta["authorize_url"] + "?" + urllib.parse.urlencode(params), "state": state, "scopes": list(use_scopes)}
+
+    def handle_oauth_callback(self, service_id: str, *, code: str, state: str, token_exchange: Optional[Callable[[Dict[str, Any]], Dict[str, Any]]] = None, visible_bots: Optional[List[str]] = None, actor: str = "") -> Dict[str, Any]:
+        pending = self._states.pop(state, None)
+        if pending is None or pending["service_id"] != service_id or pending["expires"] < time.time():
+            raise OAuthStateError("state 校验失败或已过期（fail-closed）")
+        meta = PROVIDERS[service_id]
+        payload = {"code": code, "redirect_uri": pending["redirect_uri"], "grant_type": "authorization_code", "client_id": os.environ.get(meta["client_id_env"], ""), "client_secret": os.environ.get(meta["client_secret_env"], "")}
+        token = token_exchange(payload) if token_exchange else self._default_token_exchange(meta["token_url"], payload)
+        if not token.get("access_token"):
+            raise OAuthStateError("换 token 失败：响应无 access_token")
+        scopes = str(token.get("scope") or "").replace(",", " ").split() or pending["scopes"]
+        vault_id = vault_id_for(service_id)
+        self.vault.set(vault_id, json.dumps(token))
+        return self.upsert_connected(service_id, scopes=scopes, credential_ref=vault_id, visible_bots=visible_bots, actor=actor)
+
+    @staticmethod
+    def _default_token_exchange(token_url: str, payload: Dict[str, Any]) -> Dict[str, Any]:
+        req = urllib.request.Request(token_url, data=urllib.parse.urlencode(payload).encode(), headers={"Accept": "application/json"}, method="POST")
+        with urllib.request.urlopen(req, timeout=20) as resp:  # noqa: S310 - provider token_url from static PROVIDERS
+            return json.loads(resp.read().decode())
+
+    # ---- WordPress：应用密码/站点令牌（复用 wordpress_adapter 口径） ----
+    def connect_wordpress(self, *, site_url: str, username: str, app_password: str, visible_bots: Optional[List[str]] = None, actor: str = "", validator: Optional[Callable[[str, str, str], bool]] = None) -> Dict[str, Any]:
+        if validator is not None and not validator(site_url, username, app_password):
+            raise ValueError("WordPress 凭据校验失败（/wp-json/wp/v2/users/me 未通过）")
+        vault_id = vault_id_for("wordpress")
+        self.vault.set(vault_id, json.dumps({"site_url": site_url, "username": username, "app_password": app_password, "adapter": "WordPressAdapter/BasicAuth-application-password"}))
+        return self.upsert_connected("wordpress", scopes=PROVIDERS["wordpress"]["default_scopes"], credential_ref=vault_id, visible_bots=visible_bots, actor=actor)
+
+
+def aggregate_statuses(center: Optional[ConnectionCenter] = None, *, mcp_path: Optional[str] = None, legacy: Optional[List[Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
+    """只读聚合：中心条目（权威）+ 存量 integrations 状态 + MCP servers.json。
+
+    不另起状态源：legacy 来自 integrations.connections.connection_statuses()，
+    MCP 来自 configs/mcp/servers.json 原文件只读投影。
+    """
+    out: List[Dict[str, Any]] = []
+    center_ids = set()
+    if center is not None:
+        for e in center.list():
+            center_ids.add(e["service_id"])
+            out.append({**e, "source": "connection_center"})
+    if legacy is None:
+        try:
+            from .connections import connection_statuses
+            legacy = connection_statuses()
+        except Exception:
+            legacy = []
+    for item in legacy or []:
+        platform = str(item.get("platform") or "")
+        # google 家族与中心 google-drive 互认同一凭据链：中心已连接时标注
+        out.append({"service_id": platform, "status": "connected" if item.get("configured") else "not_connected", "source": "integrations", "shared_google_chain": platform in ("gmail", "calendar") and "google-drive" in center_ids, "raw_status": item.get("status")})
+    path = mcp_path or str(Path(__file__).resolve().parents[2] / "configs" / "mcp" / "servers.json")
+    try:
+        doc = json.loads(Path(path).read_text(encoding="utf-8"))
+        servers = doc.get("servers") if isinstance(doc, dict) else []
+        if isinstance(servers, dict):
+            servers = [{"name": k, **(v if isinstance(v, dict) else {})} for k, v in servers.items()]
+        for srv in servers or []:
+            name = str(srv.get("name") or srv.get("id") or "unknown")
+            out.append({"service_id": f"mcp:{name}", "status": "connected" if srv.get("enabled", True) else "not_connected", "source": "mcp_servers_json", "credential_ref": None, "visible_bots": []})
+    except Exception:
+        pass
+    return out
