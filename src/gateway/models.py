@@ -584,7 +584,10 @@ def list_provider_presets() -> Dict[str, Any]:
         }
     )
     # 国内 OpenAI 兼容厂商：端点已填好，用户基本只需要填 Key；方舟还要填接入点 ID。
-    for item in _OPENAI_COMPATIBLE_PRESETS:
+    # S3-3 起含运行时注册的新厂商预设（register_custom_preset 落的 overlay）。
+    from ..ai.vendor_presets import all_compat_presets
+
+    for item in all_compat_presets():
         presets.append(
             {
                 "id": item["id"],
@@ -1366,3 +1369,311 @@ def discover_models(
     from ..ai.model_discovery import fetch_model_list
 
     return fetch_model_list(provider, base_url or None, api_key, timeout=payload.timeout)
+
+
+# --------------------------------------------------------------------------- #
+# S3-3：一处填 Key 正式化（onboard）+ Key 级限权/限额 + 状态面 + 单独吊销
+#
+# onboard 是唯一推荐的接入路径：选厂商预设 → 提交 Key → 即时验活 →
+# 验活通过才加密落盘。验活失败**不落盘**，返回人话原因（复用探针的
+# 分类与提示），不甩错误码。状态面只显状态（present/valid/invalid/
+# 限额状态/花费/最后使用时间），响应里没有任何 Key 片段——连脱敏串
+# 都不给（见 src/ai/key_limits.key_status_payload 的契约）。
+# --------------------------------------------------------------------------- #
+
+
+class OnboardPayload(BaseModel):
+    name: str = Field(..., min_length=1, max_length=64, description="显示名称（唯一）")
+    preset_id: Optional[str] = Field(
+        None, description="厂商预设 id（内置厂商名或兼容预设 id，含运行时新厂商）"
+    )
+    provider: Optional[str] = Field(None, description="协议适配器；给了预设可省略")
+    model: Optional[str] = Field(None, max_length=128, description="模型名；预设带默认值")
+    base_url: Optional[str] = Field(None, max_length=512, description="可选自定义端点")
+    api_key: Optional[str] = Field(None, description="API Key（验活通过后加密落盘）")
+    timeout: float = Field(30.0, ge=1.0, le=600.0)
+    owner_principal: Optional[str] = Field(None, max_length=64)
+    allowed_models: Optional[List[str]] = Field(
+        None, description="Key 级限权：这把 Key 允许调用的模型名；省略/空 = 不限"
+    )
+    spend_cap: Optional[float] = Field(
+        None, ge=0, description="Key 级限额：周期花费上限；省略 = 不限"
+    )
+    period_days: int = Field(30, ge=1, le=366, description="限额统计周期（天）")
+    price_per_1k_tokens: Optional[float] = Field(
+        None, ge=0, description="可选：该模型每 1K token 价格，登记后账本可计价"
+    )
+
+
+class KeyLimitsPayload(BaseModel):
+    allowed_models: Optional[List[str]] = Field(
+        None, description="允许模型范围；传空列表 = 清空限制；不传 = 不改"
+    )
+    spend_cap: Optional[float] = Field(None, ge=0, description="周期花费上限；不传 = 不改")
+    period_days: Optional[int] = Field(None, ge=1, le=366)
+
+
+class CustomPresetPayload(BaseModel):
+    id: str = Field(..., min_length=1, max_length=64)
+    label: str = Field(..., min_length=1, max_length=128)
+    base_url: str = Field(..., max_length=512)
+    model: str = Field(..., min_length=1, max_length=128)
+    hint: Optional[str] = Field("", max_length=512)
+
+
+def register_model_price(model_name: str, price_per_1k_tokens: float) -> Dict[str, Any]:
+    """把价格登记进价目文件（新厂商接入流程的"账本可计价"一步）。
+
+    只写调用方显式给的价格，绝不臆测；保留文件里 ``_`` 开头的说明键。
+    写失败如实抛错，不假装已登记。
+    """
+    from ..common.atomic_write import atomic_write_bytes
+
+    name = str(model_name or "").strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="模型名不能为空，无法登记价格")
+    price = float(price_per_1k_tokens)
+    if price < 0:
+        raise HTTPException(status_code=400, detail="价格不能为负数")
+    path = _pricing_path()
+    data: Dict[str, Any] = {}
+    try:
+        loaded = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(loaded, dict):
+            data = loaded
+    except FileNotFoundError:
+        data = {}
+    except Exception as exc:  # noqa: BLE001 - 价目文件坏了不能覆写掉
+        raise HTTPException(
+            status_code=500, detail=f"价目文件读取失败，未登记价格：{exc}"
+        ) from exc
+    data[name] = price
+    atomic_write_bytes(
+        path, json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8")
+    )
+    return pricing_status(name)
+
+
+def _resolve_onboard_target(payload: OnboardPayload) -> Dict[str, Any]:
+    """预设 → (provider, model, base_url)；显式字段覆盖预设默认值。"""
+    provider = (payload.provider or "").strip().lower()
+    model = (payload.model or "").strip()
+    base_url = (payload.base_url or "").strip()
+    preset_id = (payload.preset_id or "").strip()
+    if preset_id:
+        from ..ai.vendor_presets import find_preset
+
+        if preset_id in _PROVIDER_PRESETS:
+            preset = _PROVIDER_PRESETS[preset_id]
+            provider = provider or preset_id
+            model = model or str(preset.get("model") or "")
+            base_url = base_url or str(preset.get("base_url") or "")
+        else:
+            compat = find_preset(preset_id)
+            if compat is None:
+                raise HTTPException(
+                    status_code=400,
+                    detail=(
+                        f"没有这个厂商预设：{preset_id}。请先在预设列表里确认，"
+                        "新厂商可先注册预设再接入。"
+                    ),
+                )
+            provider = provider or "openai"
+            model = model or str(compat.get("model") or "")
+            base_url = base_url or str(compat.get("base_url") or "")
+    if not provider:
+        raise HTTPException(
+            status_code=400, detail="请先选择厂商预设，或填写 provider 类型。"
+        )
+    if provider not in SUPPORTED_PROVIDERS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"不支持的 provider 类型：{provider}；可选：{', '.join(SUPPORTED_PROVIDERS)}",
+        )
+    if not model:
+        raise HTTPException(
+            status_code=400, detail="模型名不能为空：预设没有默认模型时请手动填写。"
+        )
+    return {"provider": provider, "model": model, "base_url": base_url}
+
+
+@router.post("/models/onboard")
+def onboard_model(
+    payload: OnboardPayload, manager=Depends(require_model_manager)
+) -> Dict[str, Any]:
+    """一处填 Key：验活通过才落盘；失败只回人话原因，Key 不落盘、不进日志。"""
+    ctx = _context(manager)
+    owner = payload.owner_principal or ctx.principal
+    _guard_owner_assign(ctx, owner)
+    actor = _principal(manager)
+    target = _resolve_onboard_target(payload)
+    try:
+        api_key = normalize_api_key(payload.api_key)
+    except ApiKeyFormatError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    base_url = _validate_base_url(
+        target["base_url"],
+        provider=target["provider"],
+        has_api_key=bool(api_key),
+    ) or None
+    cfg = {
+        "name": payload.name.strip(),
+        "provider": target["provider"],
+        "model": target["model"],
+        "base_url": base_url,
+        "api_key": api_key,
+        "timeout": min(float(payload.timeout), 20.0),
+    }
+    probe = _probe(cfg)
+    if not probe.get("ok"):
+        # 验活失败：不创建配置、不落盘 Key。detail 已是探针的人话文案。
+        return {
+            "ok": False,
+            "stage": "verify",
+            "reason": probe.get("reason") or "",
+            "detail": probe.get("detail") or "连接失败：请检查 Key 与接口地址后重试。",
+            "hint": probe.get("hint") or "",
+            "technical_detail": probe.get("technical_detail") or "",
+            "latency_ms": probe.get("latency_ms"),
+            "saved": False,
+        }
+    created = _run_guarded(
+        _store().create,
+        {
+            "name": payload.name.strip(),
+            "provider": target["provider"],
+            "model": target["model"],
+            "base_url": base_url,
+            "api_key": api_key,
+            "timeout": float(payload.timeout),
+            "enabled": True,
+        },
+        actor,
+        owner_principal=owner,
+    )
+    _audit_owner_change(actor, created["id"], owner, "")
+    try:
+        _store().mark_verified(created["id"], True, actor=actor)
+        created = _store().get_public(created["id"])
+    except Exception:  # noqa: BLE001 - 验活标记写不进不否定接入本身
+        logger.warning("could not mark onboarded model %s verified", created["id"], exc_info=True)
+    limits_result: Optional[Dict[str, Any]] = None
+    if payload.allowed_models is not None or payload.spend_cap is not None:
+        from ..ai.key_limits import get_key_limit_store
+
+        try:
+            limits_result = get_key_limit_store().set_limits(
+                created["id"],
+                allowed_models=payload.allowed_models,
+                period_days=payload.period_days,
+                spend_cap=payload.spend_cap,
+                actor=actor,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+    pricing_result = None
+    if payload.price_per_1k_tokens is not None:
+        pricing_result = register_model_price(
+            target["model"], payload.price_per_1k_tokens
+        )
+    invalidate_provider_cache()
+    return {
+        "ok": True,
+        "stage": "saved",
+        "saved": True,
+        "model": _with_pricing(created),
+        "limits": limits_result,
+        "pricing": pricing_result or pricing_status(target["model"]),
+        "key_status": _key_status_for(created),
+    }
+
+
+def _key_status_for(record: Dict[str, Any]) -> Dict[str, Any]:
+    from ..ai.key_limits import key_status_payload
+
+    return key_status_payload(record)
+
+
+@router.get("/models/{model_id}/key-status")
+def get_key_status(
+    model_id: str, payload=Depends(require_bearer_payload)
+) -> Dict[str, Any]:
+    """Key 状态面：只有状态，没有任何 Key 片段（连脱敏串都不返回）。"""
+    record = _run_guarded(_store().get_public, model_id)
+    _guard_visible(
+        key_scope_for(principal=_principal(payload)),
+        record.get("owner_principal"),
+    )
+    return _key_status_for(record)
+
+
+@router.put("/models/{model_id}/limits")
+def set_key_limits(
+    model_id: str,
+    payload: KeyLimitsPayload,
+    manager=Depends(require_model_manager),
+) -> Dict[str, Any]:
+    stored = _run_guarded(_store().get_public, model_id)
+    _guard_visible(
+        key_scope_for(principal=_principal(manager)),
+        stored.get("owner_principal"),
+    )
+    from ..ai.key_limits import get_key_limit_store
+
+    try:
+        limits = get_key_limit_store().set_limits(
+            model_id,
+            allowed_models=payload.allowed_models,
+            period_days=payload.period_days,
+            spend_cap=payload.spend_cap,
+            actor=_principal(manager),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"limits": limits, "key_status": _key_status_for(stored)}
+
+
+@router.post("/models/{model_id}/revoke")
+def revoke_key(
+    model_id: str, manager=Depends(require_model_manager)
+) -> Dict[str, Any]:
+    """单独吊销一把 Key：状态落 revoked + 配置禁用，双保险都挡路由。
+
+    吊销不删配置（审计与账本按 config_id 归集，删了就对不上账）；
+    Key 密文仍在库里但永不再被解析使用。恢复只能由管理者显式
+    改状态并重新启用，不自动恢复。
+    """
+    stored = _run_guarded(_store().get_public, model_id)
+    _guard_visible(
+        key_scope_for(principal=_principal(manager)),
+        stored.get("owner_principal"),
+    )
+    actor = _principal(manager)
+    from ..ai.key_limits import STATUS_REVOKED, get_key_limit_store
+
+    limits = get_key_limit_store().set_status(
+        model_id, STATUS_REVOKED, reason="管理者单独吊销", actor=actor
+    )
+    if stored.get("enabled"):
+        _run_guarded(_store().update, model_id, {"enabled": False}, actor)
+    invalidate_provider_cache()
+    refreshed = _run_guarded(_store().get_public, model_id)
+    return {
+        "revoked": model_id,
+        "limits": limits,
+        "key_status": _key_status_for(refreshed),
+    }
+
+
+@router.post("/models/presets/custom")
+def register_preset(
+    payload: CustomPresetPayload, manager=Depends(require_model_manager)
+) -> Dict[str, Any]:
+    """新厂商接入第一步：注册预设（校验与内置表同源，预设永不带 Key）。"""
+    from ..ai.vendor_presets import register_custom_preset
+
+    try:
+        preset = register_custom_preset(payload.model_dump())
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"preset": {**preset, "provider": "openai", "requires_api_key": True}}

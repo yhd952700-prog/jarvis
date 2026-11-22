@@ -841,6 +841,27 @@ class ModelConfigStore:
                 return row["id"]
         return None
 
+    def _limit_block(
+        self, config_id: str, model_name: str
+    ) -> Optional[Dict[str, Any]]:
+        """Key 级限额校验（S3-3 A1）：吊销/超范围/达上限 → 返回拦截原因。
+
+        没有限额行 = 无限制（存量行为不变）。限额存储本身故障时记 warning
+        并放行：限额面坏掉不能把全部模型调用一起带走；花费数据仍在账本里，
+        恢复后可追溯。
+        """
+        try:
+            from src.ai.key_limits import evaluate_key
+
+            return evaluate_key(config_id, model_name)
+        except Exception:  # noqa: BLE001
+            logger.warning(
+                "key limit evaluation failed for config %s; allowing",
+                config_id,
+                exc_info=True,
+            )
+            return None
+
     def resolve(
         self,
         model_id: Optional[str] = None,
@@ -882,6 +903,7 @@ class ModelConfigStore:
                         if _usable(
                             _row_owner(r), visible_to, allow_unowned, allow_owners
                         )
+                        and self._limit_block(r["id"], r["model"]) is None
                     ),
                     None,
                 )
@@ -898,6 +920,12 @@ class ModelConfigStore:
                 "该模型配置属于其他账号，不能使用",
                 code="ACCOUNT_KEY_NOT_OWNED",
             )
+        if model_id:
+            # 显式指定某把 Key 时，限额拦截必须报错而不是静默换 Key
+            # （与归属口径一致：静默替换就是冒用/误用）。
+            block = self._limit_block(row["id"], row["model"])
+            if block is not None:
+                raise ModelConfigError(403, block["detail"], code=block["code"])
         return {
             "id": row["id"],
             "name": row["name"],

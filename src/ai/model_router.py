@@ -426,6 +426,26 @@ def catalog_from_store(
         model_name = str(record.get("model") or "").strip()
         if not (model_id and provider and model_name):
             continue
+        # Key 级限额（S3-3 A1）：已吊销 / 模型超范围 / 花费达上限的 Key
+        # 不进路由候选。没有限额行的 Key 不受影响（存量行为不变）。
+        try:
+            from src.ai.key_limits import evaluate_key
+
+            block = evaluate_key(model_id, model_name)
+        except Exception:  # noqa: BLE001 - 限额面故障不清空整个目录
+            logger.warning(
+                "model router: key limit evaluation failed for %s",
+                model_id,
+                exc_info=True,
+            )
+            block = None
+        if block is not None:
+            logger.info(
+                "model router: skipping model %s (key limit: %s)",
+                model_id,
+                block.get("code"),
+            )
+            continue
         profiles[model_id] = ModelProfile(
             model_id=model_id,
             provider=provider,

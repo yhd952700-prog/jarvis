@@ -170,8 +170,8 @@ _OPENAI_COMPATIBLE_PRESETS: List[Dict[str, Optional[str]]] = [
 
 
 def find_preset(preset_id: str) -> Optional[Dict[str, Optional[str]]]:
-    """按 id 找一条兼容预设；内置 6 家找不到时返回 None（不编一条）。"""
-    for item in _OPENAI_COMPATIBLE_PRESETS:
+    """按 id 找一条兼容预设（含运行时注册的新厂商）；找不到返回 None。"""
+    for item in all_compat_presets():
         if item.get("id") == preset_id:
             return dict(item)
     return None
@@ -244,6 +244,105 @@ def validate_vendor_presets(
 __all__ = [
     "_OPENAI_COMPATIBLE_PRESETS",
     "_PROVIDER_PRESETS",
+    "all_compat_presets",
     "find_preset",
+    "load_custom_presets",
+    "register_custom_preset",
     "validate_vendor_presets",
 ]
+
+
+# --------------------------------------------------------------------------- #
+# 运行时新厂商预设（S3-3：新厂商接入标准流程的代码路径）
+#
+# 标准流程沉淀为：register_custom_preset（加预设，过同一套校验）→ 网关
+# onboard 端点验活 → ModelConfigStore 落配置后自动进路由候选
+# （catalog_from_store 读的就是配置表）→ pricing_status 决定账本可计价性
+# （未定价 = unknown，绝不记 0）。运行时预设存独立 JSON overlay，
+# 不改本文件的内置表；内置表仍是随版本发布的规范源。
+# --------------------------------------------------------------------------- #
+
+_CUSTOM_PRESETS_ENV = "LIUHAO_VENDOR_PRESETS_FILE"
+
+
+def _custom_presets_path():
+    import os
+    from pathlib import Path
+
+    from src.common.data_paths import resolve_store_path
+
+    return Path(
+        resolve_store_path(
+            "vendor_presets_custom.json",
+            os.path.join("data", "vendor_presets_custom.json"),
+            env_var=_CUSTOM_PRESETS_ENV,
+        )
+    )
+
+
+def load_custom_presets() -> List[Dict[str, Optional[str]]]:
+    """读运行时预设 overlay；文件缺失/损坏一律按"没有"处理并记 warning。"""
+    import json
+    import logging
+
+    logger = logging.getLogger(__name__)
+    path = _custom_presets_path()
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return []
+    except Exception:  # noqa: BLE001 - overlay 是不可信输入，坏了不能带崩预设面
+        logger.warning("custom vendor presets file %s unreadable", path, exc_info=True)
+        return []
+    if not isinstance(data, list):
+        logger.warning("custom vendor presets file %s is not a list", path)
+        return []
+    out: List[Dict[str, Optional[str]]] = []
+    for item in data:
+        if isinstance(item, dict) and item.get("id"):
+            out.append({str(k): (None if v is None else str(v)) for k, v in item.items()})
+    return out
+
+
+def all_compat_presets() -> List[Dict[str, Optional[str]]]:
+    """内置兼容预设 + 运行时预设（运行时同 id 不覆盖内置，注册时已拒绝）。"""
+    return [dict(item) for item in _OPENAI_COMPATIBLE_PRESETS] + load_custom_presets()
+
+
+def register_custom_preset(item: Dict[str, Optional[str]]) -> Dict[str, Optional[str]]:
+    """注册一家新厂商预设：校验口径与内置表完全一致，不过校验不落盘。
+
+    规则同 :func:`validate_vendor_presets`（无 Key、https、id 不与任何
+    已知预设/内置厂商重名、label/base_url/model 齐全）。落盘用原子写。
+    返回落盘后的预设 dict（带 ``custom_runtime=True`` 标记的是调用方视角，
+    存储里不写这个标记）。
+    """
+    import json
+
+    from src.common.atomic_write import atomic_write_bytes
+
+    candidate = {
+        "id": str(item.get("id") or "").strip(),
+        "label": str(item.get("label") or "").strip(),
+        "base_url": str(item.get("base_url") or "").strip(),
+        "model": str(item.get("model") or "").strip(),
+        "hint": str(item.get("hint") or "").strip(),
+    }
+    if "api_key" in item:
+        raise ValueError("预设永不带 Key：请去掉 api_key 字段，Key 在接入时单独填。")
+    if not candidate["id"]:
+        raise ValueError("预设 id 不能为空")
+    if candidate["id"] in _PROVIDER_PRESETS:
+        raise ValueError(f"预设 id 与内置厂商重名：{candidate['id']}")
+    existing = load_custom_presets()
+    merged = [dict(x) for x in _OPENAI_COMPATIBLE_PRESETS] + existing + [candidate]
+    problems = validate_vendor_presets(compat_presets=merged)
+    if problems:
+        raise ValueError("；".join(problems))
+    existing.append(candidate)
+    path = _custom_presets_path()
+    atomic_write_bytes(
+        path,
+        json.dumps(existing, ensure_ascii=False, indent=2).encode("utf-8"),
+    )
+    return dict(candidate)

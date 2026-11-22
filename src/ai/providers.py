@@ -2399,6 +2399,8 @@ class FailoverProvider(BaseProvider):
         #: 最近一次成功应答的**实际**模型/归属（跨厂商切换后按它记账）。
         self.last_served_model = self.model
         self.last_served_owner = self.owner_principal
+        #: 最近一次实际应答所用 Key 的配置 id（账本按 Key 归集，S3-3 A1）。
+        self.last_served_config_id = self.model_config_id
         #: 最近一次切换的前序模型标签（供 done 帧 ``fell_back_from``）。
         self.last_fell_back_from: list[str] = []
         self.last_failover_notice = ""
@@ -2430,11 +2432,13 @@ class FailoverProvider(BaseProvider):
             getattr(self._providers[0], "model", "") or self.model
         )
         self.last_served_owner = getattr(self._providers[0], "owner_principal", "") or ""
+        self.last_served_config_id = getattr(self._providers[0], "model_config_id", "") or ""
 
     def _mark_served(self, index: int) -> None:
         provider = self._providers[index]
         self.last_served_model = str(getattr(provider, "model", "") or self.model)
         self.last_served_owner = getattr(provider, "owner_principal", "") or ""
+        self.last_served_config_id = getattr(provider, "model_config_id", "") or ""
         if index > 0:
             self.last_fell_back_from = list(self._labels[:index])
             self.last_failover_notice = FAILOVER_NOTICE_MESSAGE.format(
