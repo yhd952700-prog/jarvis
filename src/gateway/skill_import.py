@@ -52,8 +52,39 @@ _SCRIPT_REF_RE = re.compile(
 #: frontmatter 里**已映射**到内部字段的键；其余键一律进 import_report。
 _MAPPED_KEYS = (
     "name", "description", "license", "allowed-tools", "metadata", "runtime",
-    "author", "dependencies",
+    "author", "dependencies", "version", "capabilities", "source_tier",
+    "category", "categories",
 )
+
+#: 来源分级（S3-3 外部技能包安全）：包来自哪里决定执行策略。
+#: ``own`` 机主自有 / ``official`` 官方出品 / ``third_party`` 第三方。
+#: 未声明时导入一律按最保守的 ``third_party`` 落盘（见 resolve_source_tier）。
+SOURCE_TIERS = ("own", "official", "third_party")
+
+
+def normalize_source_tier(raw: Any) -> str:
+    """收敛包声明的来源分级；声明了非法值直接报错，不静默降级。"""
+    text = _as_text(raw).strip().lower()
+    if not text:
+        return ""
+    if text not in SOURCE_TIERS:
+        raise SkillImportError(
+            f"source_tier「{text}」不合法，只能是 own / official / third_party。"
+        )
+    return text
+
+
+def resolve_source_tier(declared: str, *, record_source: str) -> str:
+    """安装落盘时的最终分级：包声明优先；没声明按记录来源保守推导。
+
+    导入的包没声明 → ``third_party``（外部包安全口径：先当外人）；
+    机主手写/学到的技能（source=user/learned）没声明 → ``own``。
+    """
+    if declared:
+        return declared
+    if record_source in ("user", "learned"):
+        return "own"
+    return "third_party"
 
 #: 技能包最多声明多少条依赖（V7 包格式）；超出多半是把能力清单误填进依赖。
 MAX_DEPENDENCIES = 20
@@ -211,6 +242,10 @@ class ImportedSkill:
     name_source: str = "frontmatter"
     import_report: List[Dict[str, Any]] = field(default_factory=list)
     runtime: Dict[str, Any] = field(default_factory=dict)
+    # S3-3：来源分级（own/official/third_party，空=未声明，安装时保守推导）
+    # 与技能库分类（单个主分类字符串，展示/筛选面用）。
+    source_tier: str = ""
+    category: str = ""
 
     @property
     def execution_allowed(self) -> bool:
@@ -652,6 +687,37 @@ def parse_agent_skill(filename: str, text: str) -> ImportedSkill:
             ),
         )
 
+    # S3-3：来源分级与分类（顶层键优先，其次 metadata 同名键）。
+    source_tier = normalize_source_tier(
+        frontmatter.get("source_tier") or metadata.get("source_tier")
+    )
+    category = _as_text(frontmatter.get("category")) or _as_text(
+        metadata.get("category")
+    )
+    if not category:
+        cats = _as_str_list(frontmatter.get("categories"))
+        category = cats[0] if cats else ""
+    capabilities = _as_str_list(frontmatter.get("capabilities"))
+    if source_tier:
+        _report(
+            report,
+            field_name="source_tier",
+            value=source_tier,
+            status="mapped",
+            note=(
+                "包自报的来源分级，已保存并在安装面如实呈现；"
+                "分级只影响执行策略（第三方默认沙箱+首跑必审），不做身份核验。"
+            ),
+        )
+    else:
+        _report(
+            report,
+            field_name="source_tier",
+            value=None,
+            status="defaulted",
+            note="包未声明来源分级，安装时按第三方（third_party）保守处理。",
+        )
+
     runtime = normalize_runtime(frontmatter.get("runtime"))
     if runtime:
         entrypoints = runtime.get("entrypoints") or []
@@ -714,6 +780,9 @@ def parse_agent_skill(filename: str, text: str) -> ImportedSkill:
         name_source=name_source,
         import_report=report,
         runtime=runtime,
+        capabilities=capabilities,
+        source_tier=source_tier,
+        category=category,
     )
 
 
@@ -773,6 +842,7 @@ def parse_json_manifest(filename: str, text: str) -> ImportedSkill:
         "name", "description", "version", "capabilities", "permissions", "risk",
         "license", "allowed-tools", "allowed_tools", "metadata", "runtime",
         "scripts", "mcpServers", "author", "dependencies",
+        "source_tier", "category", "categories",
     }
     for key, value in document.items():
         if key in known:
@@ -840,6 +910,17 @@ def parse_json_manifest(filename: str, text: str) -> ImportedSkill:
             ),
         )
 
+    # S3-3：来源分级与分类（顶层键优先，其次 metadata 同名键）。
+    source_tier = normalize_source_tier(
+        document.get("source_tier") or metadata.get("source_tier")
+    )
+    category = _as_text(document.get("category")) or _as_text(
+        metadata.get("category")
+    )
+    if not category:
+        cats = _as_str_list(document.get("categories"))
+        category = cats[0] if cats else ""
+
     runtime = normalize_runtime(document.get("runtime"))
     if runtime:
         entrypoints = runtime.get("entrypoints") or []
@@ -858,6 +939,8 @@ def parse_json_manifest(filename: str, text: str) -> ImportedSkill:
         name=name,
         description=description,
         version=str(version),
+        source_tier=source_tier,
+        category=category,
         author=author,
         dependencies=dependencies,
         capabilities=list(capabilities) if isinstance(capabilities, (list, tuple)) else [],

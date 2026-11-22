@@ -35,6 +35,7 @@ from .skill_import import (
     McpConfigDetected,
     SkillImportError,
     parse_upload,
+    resolve_source_tier,
     version_satisfies,
 )
 from .skill_install import (
@@ -178,6 +179,12 @@ def declaration_summary(
         "description": spec.description,
         "license": spec.license,
         "format": spec.format,
+        # S3-3：来源分级在安装前就如实摊开（未声明按第三方呈现）。
+        "source_tier": resolve_source_tier(
+            spec.source_tier, record_source="imported"
+        ),
+        "source_tier_declared": spec.source_tier or "",
+        "category": spec.category,
         "permissions": {
             "declared": list(spec.permissions),
             "capabilities": list(spec.capabilities),
@@ -288,6 +295,8 @@ def _install_parsed(
             name_source=spec.name_source,
             import_report=spec.import_report,
             execution_allowed=spec.execution_allowed,
+            source_tier=resolve_source_tier(spec.source_tier, record_source="imported"),
+            category=spec.category,
         )
         skill_id = str(record.get("id") or "")
         if staged is not None:
@@ -437,6 +446,8 @@ def _upgrade_parsed(
             author=spec.author,
             dependencies=spec.dependencies,
             description=spec.description,
+            source_tier=resolve_source_tier(spec.source_tier, record_source="imported"),
+            category=spec.category,
         )
     except SkillInstallError as exc:
         raise SkillPackageError(str(exc)) from exc
@@ -556,6 +567,11 @@ def list_packages() -> List[Dict[str, Any]]:
                 "description": record.get("description") or "",
                 "enabled": bool(record.get("enabled")),
                 "source": record.get("source") or "",
+                "source_tier": resolve_source_tier(
+                    str(record.get("source_tier") or ""),
+                    record_source=str(record.get("source") or ""),
+                ),
+                "category": record.get("category") or "",
                 "package_installed": bool(package),
                 "package_hash": package.get("package_hash") or "",
                 "dependencies": list(record.get("dependencies") or []),

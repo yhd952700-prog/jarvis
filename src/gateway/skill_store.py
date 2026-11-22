@@ -282,6 +282,8 @@ class SkillStore:
         name_source: str = "",
         import_report: Any = None,
         execution_allowed: bool = False,
+        source_tier: Any = "",
+        category: Any = "",
     ) -> Dict[str, Any]:
         if source not in _ALLOWED_SOURCES:
             raise ValueError(f"未知来源：{source}")
@@ -335,6 +337,10 @@ class SkillStore:
                     ],
                     # 拍板结论：本版任何技能都不执行脚本，这个字段恒为 False。
                     "execution_allowed": False,
+                    # S3-3：来源分级与技能库分类。旧记录没有这两键，
+                    # 读取面按 resolve 规则兜底（见 skill_library）。
+                    "source_tier": str(source_tier or "").strip().lower(),
+                    "category": str(category or "").strip()[:40],
                 }
                 document["skills"][skill_id] = record
                 self._write_document(document)
@@ -381,6 +387,8 @@ class SkillStore:
         author: Any = None,
         dependencies: Any = None,
         description: Any = None,
+        source_tier: Any = None,
+        category: Any = None,
     ) -> Dict[str, Any]:
         """升级后同步包级字段（版本/作者/依赖/说明）。
 
@@ -402,6 +410,10 @@ class SkillStore:
                     record["dependencies"] = normalize_dependencies(dependencies)
                 if description is not None:
                     record["description"] = normalize_description(description)
+                if source_tier is not None:
+                    record["source_tier"] = str(source_tier or "").strip().lower()
+                if category is not None:
+                    record["category"] = str(category or "").strip()[:40]
                 record["updated_at"] = _now()
                 document["skills"][skill_id] = record
                 self._write_document(document)
