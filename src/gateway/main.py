@@ -1054,11 +1054,40 @@ def _enforce_startup_data_gate() -> None:
         raise StartupDataBlocked(gate)
 
 
+def _enforce_startup_migration() -> None:
+    """启动自动迁移：主库落后 head 时先备份、迁移、验收，失败回滚并中止。
+
+    为什么在门禁之前、lifespan 的第一个动作：任何存储/内核都还没打开
+    主库，迁移失败才能干净回滚；门禁读的是 data-schema.json 标记，与
+    alembic 修订是两套口径，迁移先行不冲突。已在 head / 全新安装时
+    零动作放行。实现与口径见 ``src/upgrade/startup_migration.py``
+    （S3-1 立规 docs/UPGRADE-MIGRATION-ROLLBACK.md）。
+    """
+    from ..logging_config import resolve_data_dir
+    from ..upgrade.startup_migration import (
+        StartupMigrationBlocked,
+        ensure_data_migrated,
+    )
+
+    try:
+        outcome = ensure_data_migrated(resolve_data_dir())
+    except StartupMigrationBlocked as exc:
+        print(str(exc), file=sys.stderr)
+        logger.error(str(exc))
+        raise
+    if outcome.action == "migrated" or outcome.action == "unversioned_migrated":
+        logger.info(
+            "启动迁移完成：%s -> %s（备份 %s）",
+            outcome.from_revision, outcome.to_revision, outcome.backup_dir,
+        )
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Lifecycle management for the gateway."""
 
-    # 先把"能不能读这份数据"定下来，再谈初始化。
+    # 先把数据升到当前版本，再把"能不能读这份数据"定下来，最后谈初始化。
+    _enforce_startup_migration()
     _enforce_startup_data_gate()
 
     # 有界清扫上一次进程被强杀 / 断电后留在临时目录里的自产产物（升级暂存、
