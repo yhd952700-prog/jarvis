@@ -723,6 +723,9 @@ class LiuHaoAssistant:
         # 本轮真实结果：gateway 依据它决定 done 帧状态与是否记用量。
         self.last_turn_status: Optional[str] = None
         self.last_turn_error: Optional[str] = None
+        #: 本轮 V9 路由分级（网关每轮写入）：S3-3 深度参数 plumbing 的输入，
+        #: 随 provider 调用以 route_grade kwarg 下传；"" = 未分级（不带参数）。
+        self.route_grade: str = ""
         #: 机器可读的失败原因（quota_exhausted / key_revoked / ...），供网关
         #: 写进 done 帧，让界面给出"充值/换 Key"这类可行动文案。
         self.last_turn_reason: Optional[str] = None
@@ -1221,12 +1224,18 @@ class LiuHaoAssistant:
                 stream_call = getattr(self.provider, "stream_with_retry", None)
                 if callable(stream_call):
                     stream = (
-                        stream_call(messages, cancel_token=cancel_token)
+                        stream_call(
+                            messages,
+                            cancel_token=cancel_token,
+                            route_grade=self.route_grade,
+                        )
                         if cancel_token is not None
-                        else stream_call(messages)
+                        else stream_call(messages, route_grade=self.route_grade)
                     )
                 else:
-                    stream = self.provider.chat_stream(messages)
+                    stream = self.provider.chat_stream(
+                        messages, route_grade=self.route_grade
+                    )
                 for item in stream:
                     if _cancelled():
                         # 客户端已离开：不再消费 token，也不把半截内容当完整回答。
@@ -1373,9 +1382,13 @@ class LiuHaoAssistant:
             if callable(chat_call):
                 # 非流式路径没有 SSE 通道：把"正在重试"经回调写到本轮状态上，
                 # 由网关放进响应体的 notice 字段（流式路径由 provider yield）。
-                reply = chat_call(messages, on_retry=self._on_retry_notice)
+                reply = chat_call(
+                    messages,
+                    on_retry=self._on_retry_notice,
+                    route_grade=self.route_grade,
+                )
             else:
-                reply = self.provider.chat(messages)
+                reply = self.provider.chat(messages, route_grade=self.route_grade)
             tool_call = parse_tool_call(reply)
             if tool_call is None:
                 return reply

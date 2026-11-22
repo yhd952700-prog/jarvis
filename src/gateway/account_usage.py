@@ -116,6 +116,13 @@ def _connect() -> sqlite3.Connection:
                 "ALTER TABLE account_usage_events "
                 "ADD COLUMN route_grade TEXT NOT NULL DEFAULT ''"
             )
+        # 第三季 S3-3：reasoning 列（本行调用实际带上的推理深度参数标签，
+        # 如 ``openai:reasoning_effort=high``；'' = 未带。先例同 route_grade。）
+        if "reasoning" not in columns:
+            connection.execute(
+                "ALTER TABLE account_usage_events "
+                "ADD COLUMN reasoning TEXT NOT NULL DEFAULT ''"
+            )
         # 按 correlation_id 查重（同一轮对话只允许一行用量）；非唯一索引，
         # 兼容历史库里可能已存在的重复行，不在打开库时让迁移失败。
         connection.execute(
@@ -138,6 +145,7 @@ def record_usage(
     correlation_id: str = "",
     estimated: bool = True,
     route_grade: str = "",
+    reasoning: str = "",
 ) -> bool:
     """写一条用量事件。失败只记日志，**不阻断**对话主链路。"""
     actor_id = str(actor or "").strip()
@@ -168,8 +176,8 @@ def record_usage(
             connection.execute(
                 "INSERT INTO account_usage_events "
                 "(created_at, actor, key_owner, model, tokens_in, tokens_out, "
-                " estimated, session_id, correlation_id, route_grade) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " estimated, session_id, correlation_id, route_grade, reasoning) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     utc_now().isoformat(),
                     actor_id,
@@ -181,6 +189,7 @@ def record_usage(
                     str(session_id or ""),
                     correlation,
                     str(route_grade or ""),
+                    str(reasoning or ""),
                 ),
             )
         _note_write_success()
@@ -299,15 +308,15 @@ def usage_summary(
         scope_owners = tuple(dict.fromkeys(str(item) for item in owners if item))
     with _lock, _connect() as connection:
         if scope_owners is None:
-            sql = "SELECT actor, key_owner, model, tokens_in, tokens_out, route_grade FROM account_usage_events"
+            sql = "SELECT actor, key_owner, model, tokens_in, tokens_out, route_grade, reasoning FROM account_usage_events"
             params: tuple = ()
         elif not scope_owners:
-            sql = "SELECT actor, key_owner, model, tokens_in, tokens_out, route_grade FROM account_usage_events WHERE 0"
+            sql = "SELECT actor, key_owner, model, tokens_in, tokens_out, route_grade, reasoning FROM account_usage_events WHERE 0"
             params = ()
         else:
             placeholders = ",".join(["?"] * len(scope_owners))
             sql = (
-                "SELECT actor, key_owner, model, tokens_in, tokens_out, route_grade "
+                "SELECT actor, key_owner, model, tokens_in, tokens_out, route_grade, reasoning "
                 f"FROM account_usage_events WHERE key_owner IN ({placeholders})"
             )
             params = scope_owners
@@ -345,6 +354,9 @@ def usage_summary(
         )
         by_route.append(bucket)
     summary["by_route"] = by_route
+    # 第三季 S3-3：按深度参数标签拆账（'' = 未带深度参数），能分辨哪些
+    # 调用带了 effort/thinking 参数及其调用量/token 量。
+    summary["by_reasoning"] = _aggregate(rows, "reasoning")
     if include_callers:
         # 调用者身份只对根账号可见；成员响应里连这个键都不出现。
         summary["by_actor"] = _aggregate(rows, "actor")
@@ -505,6 +517,7 @@ def usage_events(
                 "session_id": str(row["session_id"] or ""),
                 "correlation_id": str(row["correlation_id"] or ""),
                 "route_grade": str(row["route_grade"] or "") if "route_grade" in row.keys() else "",
+                "reasoning": str(row["reasoning"] or "") if "reasoning" in row.keys() else "",
                 "cost": None if cost is None else round(float(cost), 6),
                 "pricing_status": "unknown" if cost is None else "priced",
                 "message": BillingEngine.UNKNOWN_COST_MESSAGE if cost is None else "",

@@ -839,6 +839,7 @@ def _record_chat_usage(
     correlation_id: str,
     estimated: bool = False,
     route_grade: str = "",
+    reasoning: str = "",
 ) -> bool:
     """记一行用量：账单归 ``key_owner``，用量归真实 actor。
 
@@ -868,6 +869,7 @@ def _record_chat_usage(
         correlation_id=correlation_id,
         estimated=estimated,
         route_grade=route_grade,
+        reasoning=reasoning,
     )
     if not recorded:
         logger.error(
@@ -1256,6 +1258,8 @@ def chat(
         # 主体只来自令牌；请求体里的 user_id（即使传了）一律不采信。
         try:
             assistant = _assistant_for(req, principal)
+            # S3-3：本轮分级随调用下传，provider 据此决定是否带深度参数。
+            assistant.route_grade = route_grade
             # 先检索再生成：空库/不可用/检索失败都静默降级，元信息如实说明。
             knowledge = build_knowledge_context(
                 req.message, enabled=req.use_knowledge, principal=principal
@@ -1323,6 +1327,7 @@ def chat(
                     correlation_id=str(result.get("correlation_id") or ""),
                     estimated=estimated,
                     route_grade=route_grade,
+                    reasoning=str(usage.get("reasoning") or ""),
                 )
                 _mark_served_model_verified(assistant, principal)
         if result.get("status") == "denied":
@@ -1418,6 +1423,8 @@ def chat_stream(
         # 第二季 V9：本轮路由分级（与非流式同口径，供记账落盘）。
         route_grade, _route_active = _route_decision(req, principal)
         assistant = _assistant_for(req, principal)
+        # S3-3：本轮分级随调用下传，provider 据此决定是否带深度参数。
+        assistant.route_grade = route_grade
         # 授权闸门必须在 build_knowledge_context / StreamingResponse 之前：
         # 被拒绝的请求不该先做检索，更不该先拿到 200 + SSE 再被告知拒绝。
         preflight = getattr(assistant, "preflight_chat", None)
@@ -1543,6 +1550,7 @@ def chat_stream(
                     correlation_id=correlation_id,
                     estimated=estimated,
                     route_grade=route_grade,
+                    reasoning=str(usage.get("reasoning") or ""),
                 )
             elif (
                 not finished
@@ -1568,6 +1576,7 @@ def chat_stream(
                     correlation_id=correlation_id,
                     estimated=estimated,
                     route_grade=route_grade,
+                    reasoning=str(usage.get("reasoning") or ""),
                 )
         if cancel_token.cancelled:
             # 客户端已断开：没有人接收，补帧会失败；审计已按 interrupted 落好。
