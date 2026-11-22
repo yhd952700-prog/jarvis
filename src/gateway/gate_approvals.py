@@ -1,0 +1,333 @@
+"""试用期闸门审批 HTTP 面（``/v1/gate-approvals*``，S3-2 PUSH2 收口）。
+
+缺口背景：S3-1 试用期 AI 面审批（``apr_*``，``src/ai/approval.py`` 的
+``ApprovalWorkflow`` + ``src/ai/probation.py`` 的 ``ProbationGate``）会经
+S3-2 手机批文通道推送到机主手机，深链是 ``/?approval=<apr_id>``，但
+``apr_*`` 不在工作流审批账（``/v1/approvals``）里——点开深链落到待办
+审批面却批不了。本模块给闸门审批补上同进程 HTTP 处置面，关掉缺口。
+
+口径写死（不许另起第二套账）：
+
+* **同一闸门账**：列表数据源是默认闸门单例（``get_default_gate()``）
+  的 ``ApprovalWorkflow.pending()``——与派活路径 ``check_dispatch`` /
+  试跑区提交审批用的是同一个进程内 workflow；批/驳写路只走既有
+  ``ProbationGate.decide``（员工试用期记录里有该条 pending 时：达标
+  计数、放权、审计、history 全在里面），或无 Bot 记录承载时走
+  ``ApprovalWorkflow.approve/reject`` 既有决策函数。本模块不写任何
+  第二套决策/计数逻辑。
+* **持久化边界（如实标注）**：``ApprovalWorkflow`` 是进程内内存态
+  （既有边界，S3-4 统一台账收口）；本面与提交方同进程才查得到待批，
+  进程重启后未决 ``apr_*`` 随 workflow 一起消失——但员工试用期记录里
+  的 pending 条目仍在，重启后凭单重试会被闸门按「未知审批」诚实拒绝，
+  不会假装已批。员工记录的计数变更经 ``AIStateManager._save_employee``
+  落盘，与派活闸门的落盘口径一致。
+* **账号口径**：与既有审批面一致——不可见（含他人账号）一律 404
+  不暴露存在与否；可见但无处置权（非归属账号）403；重复处置 409。
+  员工归属/可见/可写判定复用 ``AIStateManager`` 的既有助手
+  （``_visible_employee`` / ``_employee_writable`` / ``_employee_owner``），
+  不另写一份归属规则。无员工记录承载的 ``apr_*``（如试跑放行）按
+  推送的机器级广播口径：归属本机默认账号，沿 ``approvals._owners_for``
+  同一查询判定可见性。
+* **呈现字段与推送同源**：列表项的 subject / requester（Bot）/ action
+  （动作摘要）/ risk_level 直接取自 ``ApprovalRequest``——正是
+  ``approval_push.ai_approval_payload`` 生成推送标题/正文的同一组
+  字段；``deep_link`` 由 ``approval_push.approval_deep_link`` 生成，
+  与推送下发的 url 逐字一致。
+"""
+
+from __future__ import annotations
+
+import logging
+from typing import Any, Callable, Dict, List, Optional, Tuple
+
+from fastapi import APIRouter, Body, Depends, HTTPException
+from pydantic import BaseModel, Field
+
+logger = logging.getLogger(__name__)
+
+
+class GateDecisionRequest(BaseModel):
+    reason: str = Field(default="", max_length=1000)
+
+
+def _http(status: int, code: str, message: str) -> HTTPException:
+    return HTTPException(status_code=status, detail={"code": code, "message": message})
+
+
+def _no_viewer() -> None:  # pragma: no cover
+    return None
+
+
+def build_router(
+    viewer_dependency: Optional[Callable[..., Any]] = None,
+    manager_factory: Optional[Callable[[], Any]] = None,
+) -> APIRouter:
+    dependency = viewer_dependency or _no_viewer
+    router = APIRouter(prefix="/v1/gate-approvals", tags=["gate-approvals"])
+
+    def _manager() -> Any:
+        if manager_factory is not None:
+            return manager_factory()
+        from .ai_management import AIStateManager
+
+        return AIStateManager()
+
+    def _gate() -> Any:
+        from ..ai.probation import get_default_gate
+
+        return get_default_gate()
+
+    # ── 定位：id → (审批请求, 承载员工, 试用期记录, pending 条目) ──
+
+    def _find_carrier(
+        manager: Any, approval_id: str
+    ) -> Tuple[Optional[Any], Optional[Dict[str, Any]], Optional[Dict[str, Any]]]:
+        """在全部员工试用期记录里找承载该 approval_id 的那一条。
+
+        不做可见性过滤——调用方先拿全量定位，再按可见性决定 404/403，
+        保证「他人账号的审批」与「不存在」对外同为 404。
+        """
+        from ..ai.probation import normalise_probation
+
+        try:
+            names = manager._store().list_employees()
+        except Exception:  # noqa: BLE001 - 名册读失败按无承载处理，不假装
+            logger.warning("gate approvals: employee list unavailable", exc_info=True)
+            return None, None, None
+        for name in names:
+            emp = manager._store().load(name)
+            if emp is None:
+                continue
+            record = normalise_probation(getattr(emp, "probation", None))
+            entry = (record.get("pending") or {}).get(approval_id)
+            if isinstance(entry, dict):
+                return emp, record, entry
+        return None, None, None
+
+    def _request_of(gate: Any, approval_id: str) -> Optional[Any]:
+        for req in gate.workflow.pending():
+            if req.id == approval_id:
+                return req
+        return None
+
+    def _visible(
+        manager: Any, viewer: Any, req: Any, carrier_emp: Optional[Any]
+    ) -> bool:
+        """可见性：有承载员工按员工可见口径；无承载按默认账号归属口径。"""
+        from .ai_management import _as_viewer
+
+        real = _as_viewer(viewer)
+        if real is None:
+            return True  # 内部/测试调用：与既有面一致，不做可见性过滤
+        if carrier_emp is not None:
+            return manager._visible_employee(carrier_emp.name, viewer) is not None
+        from .approvals import _owners_for
+        from .ai_management import default_account_id
+
+        owners = _owners_for(viewer)
+        if owners is None:
+            return True
+        return default_account_id() in owners
+
+    def _writable(manager: Any, viewer: Any, carrier_emp: Optional[Any]) -> bool:
+        from .ai_management import _as_viewer
+
+        real = _as_viewer(viewer)
+        if real is None:
+            return True
+        if carrier_emp is not None:
+            return bool(manager._employee_writable(carrier_emp, viewer))
+        # 无承载的机器级审批：归属默认账号，与可见性同一归属判定。
+        from .approvals import _owners_for
+        from .ai_management import default_account_id
+
+        owners = _owners_for(viewer)
+        return owners is not None and default_account_id() in owners and (
+            real.principal == default_account_id() or real.standalone
+        )
+
+    def _item(
+        req: Any,
+        carrier_emp: Optional[Any],
+        record: Optional[Dict[str, Any]],
+        entry: Optional[Dict[str, Any]],
+        can_decide: bool,
+    ) -> Dict[str, Any]:
+        from ..ai.probation import REQUIRED_STREAK
+        from ..tasks.approval_push import approval_deep_link
+
+        item: Dict[str, Any] = {
+            "id": req.id,
+            "kind": "ai",
+            "bot": str(getattr(req, "requester", "") or ""),
+            "subject": str(getattr(req, "subject", "") or ""),
+            "action": str(getattr(req, "action", "") or ""),
+            "risk_level": str(getattr(req, "risk_level", "") or ""),
+            "status": req.status.value if getattr(req, "status", None) else "pending",
+            "created_at": req.created_at.isoformat()
+            if getattr(req, "created_at", None) is not None
+            else None,
+            "deep_link": approval_deep_link(req.id),
+            "can_decide": bool(can_decide),
+        }
+        if entry is not None and isinstance(entry.get("action"), dict):
+            action = entry["action"]
+            item["action_detail"] = {
+                "kind": str(action.get("kind") or ""),
+                "summary": str(action.get("summary") or ""),
+            }
+        if record is not None:
+            item["probation"] = {
+                "state": str(record.get("state") or ""),
+                "approved_streak": int(record.get("approved_streak") or 0),
+                "required_streak": REQUIRED_STREAK,
+                "total_approved": int(record.get("total_approved") or 0),
+                "total_rejected": int(record.get("total_rejected") or 0),
+            }
+        if carrier_emp is not None:
+            item["bot"] = str(carrier_emp.name)
+        return item
+
+    def _locate(
+        approval_id: str, viewer: Any
+    ) -> Tuple[Any, Optional[Any], Optional[Dict[str, Any]], Optional[Dict[str, Any]]]:
+        """定位一条 apr_*：未知/不可见 → 404（不暴露存在与否）。"""
+        gate = _gate()
+        manager = _manager()
+        carrier_emp, record, entry = _find_carrier(manager, approval_id)
+        req = _request_of(gate, approval_id)
+        if req is None:
+            # 不在 pending() 里：按 workflow 状态区分三种诚实结果——
+            # 从未存在 → 404；已决 → 409；员工记录里有 pending 条目但
+            # workflow 已无此单（进程重启、内存态边界）→ 404 不假装可批。
+            status = gate.workflow.status(approval_id)
+            if status is None:
+                raise _http(404, "approval_not_found", f"审批不存在：{approval_id}")
+            raise _http(
+                409,
+                "approval_already_decided",
+                f"该审批已是 {status}，不能重复处理",
+            )
+        if not _visible(manager, viewer, req, carrier_emp):
+            raise _http(404, "approval_not_found", f"审批不存在：{approval_id}")
+        return req, carrier_emp, record, entry
+
+    # ── 列表 / 详情 ──────────────────────────────────────────
+
+    @router.get("")
+    def list_gate_approvals(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        gate = _gate()
+        manager = _manager()
+        items: List[Dict[str, Any]] = []
+        for req in gate.workflow.pending():
+            carrier_emp, record, entry = _find_carrier(manager, req.id)
+            if not _visible(manager, viewer, req, carrier_emp):
+                continue
+            items.append(
+                _item(
+                    req,
+                    carrier_emp,
+                    record,
+                    entry,
+                    _writable(manager, viewer, carrier_emp),
+                )
+            )
+        return {"approvals": items, "pending": len(items)}
+
+    @router.get("/{approval_id}")
+    def get_gate_approval(
+        approval_id: str, viewer: Any = Depends(dependency)
+    ) -> Dict[str, Any]:
+        req, carrier_emp, record, entry = _locate(approval_id, viewer)
+        manager = _manager()
+        return {
+            "approval": _item(
+                req, carrier_emp, record, entry,
+                _writable(manager, viewer, carrier_emp),
+            )
+        }
+
+    # ── 批 / 驳（唯一写路：ProbationGate.decide / ApprovalWorkflow） ──
+
+    @router.post("/{approval_id}/approve")
+    def approve_gate_approval(
+        approval_id: str,
+        payload: Optional[GateDecisionRequest] = Body(default=None),
+        viewer: Any = Depends(dependency),
+    ) -> Dict[str, Any]:
+        return _decide(approval_id, True, payload, viewer)
+
+    @router.post("/{approval_id}/reject")
+    def reject_gate_approval(
+        approval_id: str,
+        payload: Optional[GateDecisionRequest] = Body(default=None),
+        viewer: Any = Depends(dependency),
+    ) -> Dict[str, Any]:
+        return _decide(approval_id, False, payload, viewer)
+
+    def _decide(
+        approval_id: str,
+        approved: bool,
+        payload: Optional[GateDecisionRequest],
+        viewer: Any,
+    ) -> Dict[str, Any]:
+        from .ai_management import _as_viewer
+
+        gate = _gate()
+        manager = _manager()
+        req, carrier_emp, record, entry = _locate(approval_id, viewer)
+        if not _writable(manager, viewer, carrier_emp):
+            raise _http(403, "not_an_approver", "你不在本审批的审批人范围内")
+        real = _as_viewer(viewer)
+        approver = str(real.principal or "") if real is not None else "owner"
+        reason = (payload.reason if payload else "") or ""
+
+        if carrier_emp is not None and record is not None and entry is not None:
+            # 唯一计数入口：ProbationGate.decide（达标计数/放权/审计都在内）。
+            result = gate.decide(record, approval_id, approver, approved, reason)
+            if not result.get("ok"):
+                status = gate.workflow.status(approval_id)
+                if status not in (None, "pending"):
+                    raise _http(
+                        409,
+                        "approval_already_decided",
+                        f"该审批已是 {status}，不能重复处理",
+                    )
+                raise _http(
+                    500, "gate_decide_failed", "闸门决策未能落地，请稍后重试"
+                )
+            carrier_emp.probation = record
+            try:
+                manager._save_employee(carrier_emp)
+            except Exception:  # noqa: BLE001 - 落盘失败如实报错，不假装已入账
+                logger.exception("gate approval persist failed: %s", approval_id)
+                raise _http(
+                    500, "gate_decide_persist_failed", "决策已批但落盘失败，请核对员工记录"
+                )
+            # req 与 workflow 内的请求是同一对象，decide 已落定其状态。
+            item = _item(req, carrier_emp, record, entry, False)
+            item["promoted_to"] = result.get("promoted_to")
+            return {"approval": item, "probation": result}
+
+        # 无 Bot 记录承载（如试跑放行）：走 ApprovalWorkflow 既有决策函数。
+        decided = (
+            gate.workflow.approve(approval_id, approver, reason)
+            if approved
+            else gate.workflow.reject(approval_id, approver, reason)
+        )
+        if decided is None:
+            status = gate.workflow.status(approval_id)
+            if status not in (None, "pending"):
+                raise _http(
+                    409,
+                    "approval_already_decided",
+                    f"该审批已是 {status}，不能重复处理",
+                )
+            raise _http(500, "gate_decide_failed", "审批决策未能落地，请稍后重试")
+        item = _item(decided, None, None, None, False)
+        return {"approval": item, "probation": None}
+
+    return router
+
+
+__all__ = ["build_router", "GateDecisionRequest"]

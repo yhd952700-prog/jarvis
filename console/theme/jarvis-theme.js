@@ -1653,6 +1653,13 @@
     try { id = decodeURIComponent(m[1]); } catch (e) { id = m[1]; }
     if (!id) { approvalLinkDone = true; return; }
     window.JARVIS_APPROVAL_LINK = id;
+    /* S3-2 PUSH2：apr_* 是试用期闸门审批，不在工作流审批账里——待办
+       审批面处置不了它。深链落点除导航外，再向闸门审批面
+       （/v1/gate-approvals，与推送文案同源字段）查这一条并渲染
+       闸门审批卡，批/驳调新端点写回同一闸门账（ProbationGate.decide
+       计数/放权都在后端），处置结果与桌面端一致。 */
+    var isGate = id.indexOf("apr_") === 0;
+    if (isGate) renderGateApprovalCard(id);
     var tries = 0;
     var iv = setInterval(function () {
       tries++;
@@ -1666,6 +1673,91 @@
         approvalLinkDone = true;
       }
     }, 200);
+  }
+
+  /* 闸门审批卡：字段与 workflow 审批卡同为人话口径（批什么、哪个 Bot
+     提交、动作摘要、风险级、试用期达标进度）。api() 未登录时返回 null，
+     有界重试等登录完成；查不到（已处置/他人账号）时静默不渲染，不假装。 */
+  function renderGateApprovalCard(id) {
+    var tries = 0;
+    var iv = setInterval(function () {
+      tries++;
+      api("/v1/gate-approvals/" + encodeURIComponent(id)).then(function (res) {
+        if (res && res.approval) {
+          clearInterval(iv);
+          drawGateApprovalCard(res.approval);
+        } else if (tries > 75) { /* ~15s at 200ms */
+          clearInterval(iv);
+        }
+      });
+    }, 200);
+  }
+
+  function drawGateApprovalCard(item) {
+    if (document.getElementById("jarvis-gate-approval-card")) return;
+    var card = document.createElement("div");
+    card.id = "jarvis-gate-approval-card";
+    card.style.cssText = "position:fixed;right:16px;bottom:16px;z-index:9999;" +
+      "max-width:360px;padding:14px 16px;border-radius:12px;" +
+      "background:var(--hatch-widget-surface,#fff);color:var(--hatch-widget-text,#222);" +
+      "border:1px solid var(--hatch-widget-border,#ddd);" +
+      "box-shadow:0 8px 28px rgba(0,0,0,.18);font-size:14px;line-height:1.5;";
+    var title = document.createElement("div");
+    title.style.cssText = "font-weight:600;margin-bottom:6px;";
+    title.textContent = "试用期审批待批：" + (item.subject || "试用期动作");
+    card.appendChild(title);
+    var lines = [];
+    if (item.bot) lines.push(item.bot + " 申请");
+    if (item.action) lines.push("动作：" + item.action);
+    if (item.risk_level) lines.push("风险级：" + item.risk_level);
+    if (item.probation) {
+      lines.push("试用期进度：连续通过 " + item.probation.approved_streak +
+        " / " + item.probation.required_streak + " 件达标升一级");
+    }
+    lines.forEach(function (text) {
+      var row = document.createElement("div");
+      row.textContent = text;
+      card.appendChild(row);
+    });
+    var status = document.createElement("div");
+    status.style.cssText = "margin-top:8px;";
+    card.appendChild(status);
+    var btnRow = document.createElement("div");
+    btnRow.style.cssText = "margin-top:10px;display:flex;gap:8px;";
+    function decide(path, doneText) {
+      approveBtn.disabled = true;
+      rejectBtn.disabled = true;
+      api("/v1/gate-approvals/" + encodeURIComponent(item.id) + path, {
+        method: "POST", body: JSON.stringify({})
+      }).then(function (res) {
+        if (res && res.approval) {
+          status.textContent = doneText;
+          if (res.probation && res.approval.promoted_to) {
+            status.textContent += "（已升一级：" + res.approval.promoted_to + "）";
+          }
+          btnRow.style.display = "none";
+        } else {
+          status.textContent = "处置没成功：可能已被处理或无权处置，请到待办审批核对。";
+          approveBtn.disabled = false;
+          rejectBtn.disabled = false;
+        }
+      });
+    }
+    var approveBtn = document.createElement("button");
+    approveBtn.textContent = "批准";
+    approveBtn.addEventListener("click", function () { decide("/approve", "已批准。"); });
+    var rejectBtn = document.createElement("button");
+    rejectBtn.textContent = "驳回";
+    rejectBtn.addEventListener("click", function () { decide("/reject", "已驳回。"); });
+    if (item.can_decide === false) {
+      approveBtn.disabled = true;
+      rejectBtn.disabled = true;
+      status.textContent = "你不在本审批的审批人范围内。";
+    }
+    btnRow.appendChild(approveBtn);
+    btnRow.appendChild(rejectBtn);
+    card.appendChild(btnRow);
+    document.body.appendChild(card);
   }
 
   function boot() {
