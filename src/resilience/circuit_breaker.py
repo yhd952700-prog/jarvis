@@ -32,6 +32,29 @@ class CircuitState(Enum):
     HALF_OPEN = "HALF_OPEN"
 
 
+# ─── 状态迁移监听（S3-4 信源挂钩） ─────────────────────────────────
+# 监听器只收事件、不参与熔断决策；监听器抛错被吞，绝不反噬熔断记账。
+_state_listeners: list = []
+_state_listeners_lock = threading.Lock()
+
+
+def register_state_listener(fn) -> None:
+    """登记状态迁移监听器（迁移时以事件 dict 回调，best-effort）。"""
+    with _state_listeners_lock:
+        if fn not in _state_listeners:
+            _state_listeners.append(fn)
+
+
+def _notify_state_listeners(event: dict) -> None:
+    with _state_listeners_lock:
+        listeners = list(_state_listeners)
+    for fn in listeners:
+        try:
+            fn(event)
+        except Exception:  # noqa: BLE001 - 监听器失败不影响熔断本身
+            pass
+
+
 class CircuitOpenError(Exception):
     """Raised when a call is rejected because the circuit is open."""
 
@@ -228,6 +251,13 @@ class CircuitBreaker:
             self._metrics.last_state_change_time = time.monotonic()
             if new_state == CircuitState.OPEN:
                 self._opened_at = time.monotonic()
+                _notify_state_listeners(
+                    {
+                        "name": self._config.name,
+                        "state": new_state.value,
+                        "state_changes": self._metrics.state_changes,
+                    }
+                )
 
     def _record_success(self) -> None:
         """Record a successful call.

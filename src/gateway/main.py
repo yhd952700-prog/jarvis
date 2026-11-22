@@ -2078,6 +2078,15 @@ async def lifespan(app: FastAPI):
     except Exception:  # noqa: BLE001 - pump failure must not block gateway
         logger.warning("resident pump start failed", exc_info=True)
 
+    # S3-4: wire circuit-breaker events into the alert push source
+    # (channel existed since S3-2; this adds the missing source).
+    try:
+        from ..tasks.alert_push import wire_circuit_events as _wire_circuit_events
+
+        _wire_circuit_events()
+    except Exception:  # noqa: BLE001 - alert wiring must not block gateway
+        logger.warning("circuit alert wiring failed", exc_info=True)
+
     yield  # App runs here
 
     # Shutdown
@@ -3180,6 +3189,14 @@ def get_app() -> FastAPI:
 
     app.include_router(_build_pump_router(), dependencies=[Depends(_require_human)])
     _startup_mark("路由：resident-pump（S3-1 状态面）完成")
+
+    # S3-4 unified fleet ledger: read-only aggregate over the existing
+    # stores (employees/probation, queue, task ledger, routines, pumps,
+    # circuits). Owner-only, same dependency as the pump surface.
+    from ..ai.fleet_status import build_fleet_router as _build_fleet_router
+
+    app.include_router(_build_fleet_router(), dependencies=[Depends(_require_human)])
+    _startup_mark("路由：fleet-status（S3-4 统一台账）完成")
 
     # A2b 第二批后端能力（/v1/a2b）：多人对话、搁置承接、Bot 协调、拉人进流程、
     # 操作可靠、审批核查、只报结果、问一句、一句话找东西、搬家、归类、休息提醒、
