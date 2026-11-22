@@ -79,6 +79,12 @@ class BudgetUpdateRequest(BaseModel):
     reset_usage: bool = False
 
 
+class ProbationStateRequest(BaseModel):
+    """机主手动改试用期状态（转正/打回）的请求体。"""
+
+    reason: str = Field(default="", max_length=500)
+
+
 # ─── 通用小工具 ────────────────────────────────────────────────
 
 
@@ -934,6 +940,52 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         except BudgetStoreError as exc:
             raise _http(500, "employee_budget_store_write_failed", str(exc)) from exc
         return {"employee": emp.name, "removed": removed, "configured": False}
+
+    # ── 试用期（S3-1）────────────────────────────────────────
+    @router.get("/{name}/probation")
+    def read_probation(name: str, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        """试用期状态：state/级别/达标计数（口径见 src/ai/probation.py）。"""
+        from ..ai.probation import probation_state
+
+        _require(viewer)
+        manager = _manager()
+        emp = _visible_or_404(manager, name, viewer)
+        return probation_state(emp)
+
+    def _set_probation(
+        name: str, target: str, req: Optional[ProbationStateRequest], viewer: Any
+    ) -> Dict[str, Any]:
+        from ..ai.probation import get_default_gate, normalise_probation
+
+        principal = _require(viewer)
+        manager = _manager()
+        emp = _writable_or_404(manager, name, viewer)
+        record = normalise_probation(getattr(emp, "probation", None))
+        view = get_default_gate().set_state(
+            record, target, by=principal or "owner", reason=(req.reason if req else "")
+        )
+        emp.probation = record
+        manager._store().save(emp)
+        view["bot"] = emp.name
+        return view
+
+    @router.post("/{name}/probation/promote")
+    def promote_probation(
+        name: str,
+        req: Optional[ProbationStateRequest] = Body(default=None),
+        viewer: Any = Depends(dependency),
+    ) -> Dict[str, Any]:
+        """机主手动转正：立即脱离试用期闸门，记审计与 history。"""
+        return _set_probation(name, "promoted", req, viewer)
+
+    @router.post("/{name}/probation/demote")
+    def demote_probation(
+        name: str,
+        req: Optional[ProbationStateRequest] = Body(default=None),
+        viewer: Any = Depends(dependency),
+    ) -> Dict[str, Any]:
+        """机主手动打回试用期：回到件件必审，连续达标计数清零。"""
+        return _set_probation(name, "probation", req, viewer)
 
     return router
 

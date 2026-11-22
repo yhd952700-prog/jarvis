@@ -115,6 +115,12 @@ def _create_employee(client: TestClient, headers: dict, name: str) -> None:
         headers=headers,
     )
     assert response.status_code == 201, response.text
+    # S3-1 试用期：新建员工默认件件必审；本文件测的是技能注入而非
+    # 试用期，建员后先经机主转正端点转正再派活（试用期另有专测）。
+    promoted = client.post(
+        f"/v1/employees/{name}/probation/promote", json={}, headers=headers
+    )
+    assert promoted.status_code == 200, promoted.text
 
 
 def _assign(client: TestClient, headers: dict, employee: str) -> None:

@@ -290,6 +290,7 @@ class Employee:
         employment_status: str = "active",
         employee_id: str = "",
         last_activity: Optional[Dict[str, Any]] = None,
+        probation: Optional[Dict[str, Any]] = None,
     ):
         """
         Initialize an Employee.
@@ -308,6 +309,9 @@ class Employee:
             employee_id: 稳定员工 id（改名不变，用于记忆归属等跨改名关联）
             last_activity: 最后一次活动的可读快照
                 ``{"description", "outcome", "at"}``
+            probation: 试用期记录（``src/ai/probation.py`` 的 record dict）；
+                None = 无记录，按存量已转正解读（不追溯）。新建员工由
+                ``EmployeeStore.create_employee`` 默认写入试用期记录。
         """
         self.name = name
         # 稳定 id 与名字解耦：改名不会让历史记忆/关联断线。老数据没有这个字段，
@@ -333,6 +337,11 @@ class Employee:
             employment_status
             if employment_status in (self.ACTIVE, self.DISABLED)
             else self.ACTIVE
+        )
+        # 试用期记录随员工本体持久化（见 src/ai/probation.py）；None 表示
+        # 存量员工没有这个字段，probation_state() 按 promoted 解读。
+        self.probation: Optional[Dict[str, Any]] = (
+            dict(probation) if isinstance(probation, dict) else None
         )
 
         # Validate agent_types length

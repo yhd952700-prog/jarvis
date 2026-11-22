@@ -1,0 +1,279 @@
+"""试跑区（第三季 S3-1，规格第五节「Bot 试用期 + 试跑区」配套）。
+
+隔离试跑环境：Bot 的例程/任务先在试跑区里跑，产出与预估花费并排成
+报告，机主经既有审批流放行才转正式，驳回就留在试跑区。
+
+隔离实现（与正式数据面零共享）
+--------------------------------
+- 每个 Bot 一个目录 ``<trial_root>/<bot_key>/``，每次试跑一个子目录
+  ``runs/<run_id>/``；试跑的员工库是该目录里的独立
+  ``liuhao_employees.json``（独立 ``EmployeeStore`` 实例），工作文件
+  只许写进 ``runs/<run_id>/work/``。
+- 执行器（``executor``）只拿到试跑上下文（试跑 store + 试跑工作目录），
+  拿不到正式 store 的句柄；本模块自身在放行前绝不写正式面。
+- ``trial_root`` 默认落在正式员工库同级目录下的 ``trial_zone/``
+  （跟随 ``EmployeeStore`` 的路径重定向，隔离验证可整体搬走），
+  测试/调用方可显式传 root。
+
+花费口径
+--------
+预估花费与用量账本同口径：执行器回报真实 usage 快照
+（``{"model", "tokens_in", "tokens_out", "calls"}`` 或带 ``by_label``），
+用 ``src/ai/budget.py`` 的 ``_cost_for_usage`` 估算——它与账本共用
+模型注册表定价（``estimated_cost_per_1k``）；未定价模型记
+``complete=False`` + 未定价调用数，绝不记 0 元假账。
+
+转正式（机主放行）
+------------------
+``request_promotion`` 向既有审批流（``ApprovalWorkflow``，经
+``ProbationGate`` 的同一 workflow 单例）提交一条放行审批；
+``decide_promotion(approved=True)`` 才把 Bot 写进正式员工库
+（试用期状态置 ``promoted``、origin="trial_promotion"——试跑区就是
+试用期的考场，放行即转正），并在试跑报告上标记 ``promoted``；
+驳回则只标记 ``promotion_status="rejected"``，正式面零写入。
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+import time
+import uuid
+from pathlib import Path
+from typing import Any, Callable, Dict, Optional
+
+logger = logging.getLogger("liuhao.ai.trial_zone")
+
+_SAFE_KEY_RE = re.compile(r"[^A-Za-z0-9_.-]+")
+
+
+def _safe_key(bot_key: str) -> str:
+    """Bot key → 目录名：只留安全字符，其余变横线（防路径穿越）。"""
+    cleaned = _SAFE_KEY_RE.sub("-", str(bot_key or "")).strip("-.")
+    return cleaned or "bot"
+
+
+def estimate_cost(usage: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """按用量账本同口径估算一次试跑的花费（见模块 docstring）。"""
+    if not isinstance(usage, dict) or not usage:
+        return {"cost": 0.0, "complete": True, "unknown_calls": 0, "usage": {}}
+    from .budget import _cost_for_usage
+
+    cost, complete, unknown_calls = _cost_for_usage(usage)
+    return {
+        "cost": float(cost),
+        "complete": bool(complete),
+        "unknown_calls": int(unknown_calls),
+        "usage": dict(usage),
+    }
+
+
+class TrialZone:
+    """试跑区：隔离运行 + 报告 + 放行转正式。"""
+
+    def __init__(
+        self,
+        root: Optional[Any] = None,
+        formal_store: Any = None,
+        gate: Any = None,
+    ) -> None:
+        if root is None:
+            from .employee_store import EmployeeStore
+
+            root = Path(EmployeeStore().path).parent / "trial_zone"
+        self.root = Path(root)
+        self._formal_store = formal_store
+        self._gate = gate
+
+    # -- 路径 ------------------------------------------------------
+
+    def bot_dir(self, bot_key: str) -> Path:
+        return self.root / _safe_key(bot_key)
+
+    def run_dir(self, bot_key: str, run_id: str) -> Path:
+        return self.bot_dir(bot_key) / "runs" / _safe_key(run_id)
+
+    def _formal(self) -> Any:
+        if self._formal_store is None:
+            from .employee_store import EmployeeStore
+
+            self._formal_store = EmployeeStore()
+        return self._formal_store
+
+    def _gate_or_default(self) -> Any:
+        if self._gate is None:
+            from .probation import get_default_gate
+
+            self._gate = get_default_gate()
+        return self._gate
+
+    # -- 试跑 ------------------------------------------------------
+
+    def run_trial(
+        self,
+        bot_key: str,
+        routine: str,
+        executor: Callable[[Dict[str, Any]], Dict[str, Any]],
+    ) -> Dict[str, Any]:
+        """在隔离目录里跑一次例程/任务，产出报告（实际产出 + 预估花费并排）。
+
+        ``executor(ctx)`` 只拿到试跑上下文：``ctx["store"]`` 是试跑
+        目录内的独立 ``EmployeeStore``，``ctx["workdir"]`` 是试跑
+        工作目录；返回 ``{"output": ..., "usage": {...}|None}``。
+        执行器抛错如实记进报告（status="failed"），不伪装成功。
+        """
+        from .employee_store import EmployeeStore
+        from .probation import new_probation_record
+
+        run_id = f"trial-{uuid.uuid4().hex[:10]}"
+        run_dir = self.run_dir(bot_key, run_id)
+        workdir = run_dir / "work"
+        workdir.mkdir(parents=True, exist_ok=True)
+        trial_store = EmployeeStore(path=str(run_dir / "liuhao_employees.json"))
+        # 试跑 Bot 只存在于试跑库里，正式名册查不到它。
+        trial_store.create_employee(
+            name=bot_key,
+            agent_count=1,
+            enable_observability=False,
+            probation=new_probation_record(origin="trial"),
+        )
+        ctx: Dict[str, Any] = {
+            "bot_key": bot_key,
+            "routine": routine,
+            "run_id": run_id,
+            "run_dir": run_dir,
+            "workdir": workdir,
+            "store": trial_store,
+        }
+        started = time.time()
+        status = "completed"
+        output: Any = None
+        usage: Optional[Dict[str, Any]] = None
+        error = ""
+        try:
+            result = executor(ctx) or {}
+            output = result.get("output")
+            usage = result.get("usage") if isinstance(result.get("usage"), dict) else None
+        except Exception as exc:  # noqa: BLE001 - 试跑失败如实入报告
+            status = "failed"
+            error = f"{type(exc).__name__}: {exc}"
+            logger.warning("trial run failed bot=%s run=%s: %s", bot_key, run_id, exc)
+        report: Dict[str, Any] = {
+            "run_id": run_id,
+            "bot": bot_key,
+            "routine": routine,
+            "status": status,
+            "error": error,
+            "output": output,
+            "estimated_cost": estimate_cost(usage),
+            "started_at": started,
+            "finished_at": time.time(),
+            "promotion_status": "none",
+            "run_dir": str(run_dir),
+        }
+        (run_dir / "report.json").write_text(
+            json.dumps(report, ensure_ascii=False, indent=2, default=str),
+            encoding="utf-8",
+        )
+        return report
+
+    def get_report(self, bot_key: str, run_id: str) -> Optional[Dict[str, Any]]:
+        path = self.run_dir(bot_key, run_id) / "report.json"
+        if not path.is_file():
+            return None
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        return data if isinstance(data, dict) else None
+
+    def _save_report(self, bot_key: str, report: Dict[str, Any]) -> None:
+        path = self.run_dir(bot_key, str(report["run_id"])) / "report.json"
+        path.write_text(
+            json.dumps(report, ensure_ascii=False, indent=2, default=str),
+            encoding="utf-8",
+        )
+
+    # -- 放行转正式 --------------------------------------------------
+
+    def request_promotion(self, bot_key: str, run_id: str) -> Dict[str, Any]:
+        """为一次试跑提交放行审批（既有审批流）；返回带 approval_id 的报告视图。"""
+        report = self.get_report(bot_key, run_id)
+        if report is None:
+            return {"ok": False, "reason": "trial_run_not_found"}
+        if report.get("status") != "completed":
+            return {"ok": False, "reason": "trial_run_not_completed"}
+        gate = self._gate_or_default()
+        req = gate.workflow.submit(
+            subject=f"试跑放行：{bot_key}",
+            action=f"trial_promotion:{run_id}",
+            requester=bot_key,
+            risk_level="HIGH",
+        )
+        report["promotion_status"] = "pending"
+        report["promotion_approval_id"] = req.id
+        self._save_report(bot_key, report)
+        return {"ok": True, "approval_id": req.id, "report": report}
+
+    def decide_promotion(
+        self,
+        bot_key: str,
+        run_id: str,
+        approver: str,
+        approved: bool,
+        reason: str = "",
+    ) -> Dict[str, Any]:
+        """机主决策：批准 → Bot 转正式；驳回 → 留在试跑区，正式面零写入。"""
+        report = self.get_report(bot_key, run_id)
+        if report is None:
+            return {"ok": False, "reason": "trial_run_not_found"}
+        approval_id = str(report.get("promotion_approval_id") or "")
+        if not approval_id or report.get("promotion_status") != "pending":
+            return {"ok": False, "reason": "no_pending_promotion"}
+        gate = self._gate_or_default()
+        decided = (
+            gate.workflow.approve(approval_id, approver, reason)
+            if approved
+            else gate.workflow.reject(approval_id, approver, reason)
+        )
+        if decided is None:
+            return {"ok": False, "reason": "approval_workflow_refused"}
+        if not approved:
+            report["promotion_status"] = "rejected"
+            report["promotion_decided_by"] = approver
+            report["promotion_decided_at"] = time.time()
+            self._save_report(bot_key, report)
+            return {"ok": True, "promoted": False, "report": report}
+
+        # 放行：写正式员工库。已存在的同名正式 Bot 不覆盖配置，只把
+        # 试用期状态置为转正（origin 记 trial_promotion）。
+        from .probation import legacy_probation_record
+
+        formal = self._formal()
+        existing = formal.load(bot_key)
+        promoted_record = legacy_probation_record()
+        promoted_record["origin"] = "trial_promotion"
+        promoted_record["history"] = [
+            {
+                "event": "promoted_from_trial",
+                "at": time.time(),
+                "run_id": run_id,
+                "approver": approver,
+            }
+        ]
+        if existing is None:
+            formal.create_employee(
+                name=bot_key,
+                agent_count=1,
+                enable_observability=False,
+                probation=promoted_record,
+            )
+        else:
+            existing.probation = promoted_record
+            formal.save(existing)
+        report["promotion_status"] = "promoted"
+        report["promotion_decided_by"] = approver
+        report["promotion_decided_at"] = time.time()
+        self._save_report(bot_key, report)
+        return {"ok": True, "promoted": True, "report": report}

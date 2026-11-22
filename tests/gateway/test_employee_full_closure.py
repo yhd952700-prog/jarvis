@@ -114,6 +114,14 @@ def _restart() -> AIStateManager:
     return AIStateManager()
 
 
+def _promote(c: TestClient, headers: dict, name: str) -> None:
+    """S3-1 试用期：新建员工默认件件必审；派活类用例先经机主转正端点
+    转正（试用期机制本身另有专测，本文件测的是员工闭环）。"""
+    r = c.post(f"/v1/employees/{name}/probation/promote", json={}, headers=headers)
+    assert r.status_code == 200, r.text
+    assert r.json()["state"] == "promoted"
+
+
 def _entries(c: TestClient, headers: dict) -> list:
     r = c.get("/v1/employees", headers=headers)
     assert r.status_code == 200, r.text
@@ -295,6 +303,7 @@ def test_employee_status_last_activity_and_memory_ownership(client):
               "agent_types": ["planner", "executor"], "role_description": "处理反馈"},
         headers=alice,
     ).status_code == 201
+    _promote(c, alice, "worker")
 
     mgr = AIStateManager()
     stub = _StubRuntime()
@@ -364,6 +373,7 @@ def test_concurrent_assignment_to_same_employee_is_rejected(client):
         json={"name": "solo-worker", "agent_count": 1, "agent_types": ["general"]},
         headers=alice,
     ).status_code == 201
+    _promote(c, alice, "solo-worker")
 
     mgr = AIStateManager()
     stub = _BlockingRuntime()
@@ -448,6 +458,12 @@ def test_twenty_concurrent_mixed_requests_ten_rounds(client):
                 headers=headers,
             )
             statuses.append(("rename", r.status_code))
+            r = c.post(
+                f"/v1/employees/{name}/probation/promote",
+                json={},
+                headers=headers,
+            )
+            statuses.append(("promote", r.status_code))
             r = c.post(
                 "/v1/goals/assign",
                 json={"employee_name": name, "instruction": f"任务 {index}",

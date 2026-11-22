@@ -912,6 +912,9 @@ class AIStateManager:
                     agent_types=["planner", "executor", "critic"],
                     role_description="本机 AI 管家：拆解目标并调度本地能力",
                     owner_account_id=default_account_id(),
+                    # 默认管家是系统种子，不是机主新建的 Bot：不进试用期
+                    # （S3-1 试用期只约束新建 Bot，见 src/ai/probation.py）。
+                    probation="promoted",
                 )
                 logger.info("AIStateManager: Employee ready with %d agents (store-backed)",
                             len(self._employee.agents))
@@ -984,6 +987,48 @@ class AIStateManager:
         except BudgetStoreError as exc:
             logger.error("evt=employee_budget_store_error employee=%s error=%s", employee.name, exc)
             raise GoalWorkError(402, "employee_budget_exceeded", str(exc)) from exc
+
+    def _employee_probation_gate(
+        self, employee: Optional["Employee"], approval_id: Optional[str] = None
+    ) -> None:
+        """派活前的试用期硬闸（S3-1，与预算闸并列）：试用期 Bot 件件必审。
+
+        任务执行在试用期口径里就是一个动作：``probation`` 态的员工
+        没有已批准的凭单就不能接活——闸门当场向既有审批流提交一条
+        审批并把 ``approval_id`` 写进 409 文案，机主批准后调用方凭单
+        重试（``create_and_execute_goal(probation_approval_id=...)``）。
+        ``supervised`` 态的普通派活放行（只有高危动作另走审批）；
+        ``promoted`` 与无试用期记录的存量员工不受影响。
+        判定与计数全在 ``src/ai/probation.py``，这里只做接入与落盘。
+        """
+        if employee is None:
+            return
+        from ..ai.probation import check_dispatch
+
+        record = getattr(employee, "probation", None)
+        verdict = check_dispatch(record, employee.name, approval_id=approval_id)
+        if verdict.get("mutated"):
+            try:
+                self._save_employee(employee)
+            except Exception:  # noqa: BLE001 - 落盘失败不伪装放行，下面仍按判定走
+                logger.error(
+                    "evt=employee_probation_persist_failed employee=%s",
+                    employee.name,
+                    exc_info=True,
+                )
+        if not verdict.get("allowed"):
+            logger.warning(
+                "evt=employee_probation_blocked employee=%s approval_id=%s",
+                employee.name,
+                verdict.get("approval_id"),
+            )
+            raise GoalWorkError(
+                409,
+                "probation_approval_required",
+                f"员工「{employee.name}」还在试用期，这件活需要先经你批准"
+                f"（审批号：{verdict.get('approval_id') or approval_id or '无'}）。"
+                "批准后带审批号重新派活即可；也可以在员工管理里直接转正。",
+            )
 
     def _skill_scope_for(self, pinned_agent: Optional[str]):
         """本次目标所属员工的技能注入作用域。
@@ -1982,6 +2027,7 @@ class AIStateManager:
         project_id: Optional[str] = None,
         pinned_agent: Optional[str] = None,
         owner_account_id: str = "",
+        probation_approval_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         """创建并执行一个 Goal，返回执行结果。
 
@@ -2028,6 +2074,8 @@ class AIStateManager:
         employee = self._goal_employee(pinned_agent)
         # 员工预算硬闸：超限在这里就 402，绝不"先跑完再提示"。
         self._employee_budget_gate(employee)
+        # 试用期硬闸：试用期员工无已批准凭单不接活（409，见闸门 docstring）。
+        self._employee_probation_gate(employee, approval_id=probation_approval_id)
         # 同一员工的点名派活是独占的：第二个并发请求直接 409，不排队、不丢。
         self._claim_employee_goal(
             employee.stable_id(), goal_id, exclusive=bool(pinned_agent)
@@ -2867,6 +2915,8 @@ class AIStateManager:
         original_agent = target.get("assigned_agent")
         # 单任务重试同样会调用模型：预算硬闸必须覆盖，否则失败任务可绕过上限。
         self._employee_budget_gate(self._goal_employee(original_agent))
+        # 试用期硬闸同理：重试也是一次任务执行，试用期员工照样先过审批。
+        self._employee_probation_gate(self._goal_employee(original_agent))
         natural_language = str(entry.get("natural_language") or "")
         scope = str(entry.get("scope") or "L1")
         # 重启后拆解器可能给出与原来不同的任务名；用落盘的原计划快照重建

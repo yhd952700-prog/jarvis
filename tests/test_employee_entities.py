@@ -65,6 +65,19 @@ def _hire(client, headers, name: str, **extra) -> dict:
     return resp.json()
 
 
+def _promote(client, headers, name: str) -> None:
+    """S3-1 试用期：新建员工默认件件必审，机主手动转正后才能直接派活。
+
+    本文件的派活类用例测的是派活本身而非试用期（试用期另有专测），
+    因此在派活前先走机主转正端点把员工转正。
+    """
+    resp = client.post(
+        f"/v1/employees/{name}/probation/promote", json={}, headers=headers
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["state"] == "promoted"
+
+
 def _employees(client, headers) -> dict:
     resp = client.get("/v1/employees", headers=headers)
     assert resp.status_code == 200, resp.text
@@ -150,7 +163,8 @@ def test_rename_employee_keeps_agent_ids_stable(client):
     assert "analyst" not in listed
     assert "senior-analyst" in listed
 
-    # 改名后仍然可以用新名字派活。
+    # 改名后仍然可以用新名字派活（先转正，脱离试用期件件必审）。
+    _promote(client, headers, "senior-analyst")
     assigned = _assign(client, headers, employee_name="senior-analyst")
     assert assigned.status_code == 201, assigned.text
     assert assigned.json()["assigned_employee"] == "senior-analyst"
@@ -159,6 +173,7 @@ def test_rename_employee_keeps_agent_ids_stable(client):
 def test_disable_blocks_assignment_until_enabled(client):
     headers = _headers("test-human")
     _hire(client, headers, "analyst")
+    _promote(client, headers, "analyst")
 
     ok = _assign(client, headers, employee_name="analyst")
     assert ok.status_code == 201, ok.text
@@ -260,6 +275,7 @@ def test_cross_owner_employees_are_invisible_and_404(client):
 def test_named_employee_via_goals_pins_every_task(client):
     headers = _headers("test-human")
     _hire(client, headers, "coder")
+    _promote(client, headers, "coder")
 
     resp = client.post(
         "/v1/goals",
@@ -291,6 +307,7 @@ def test_named_employee_via_goals_pins_every_task(client):
 def test_assign_endpoint_requires_exactly_one_target(client):
     headers = _headers("test-human")
     _hire(client, headers, "coder")
+    _promote(client, headers, "coder")
 
     both = _assign(client, headers, employee_name="coder", agent_id="coder-a0")
     assert both.status_code == 400, both.text
@@ -310,6 +327,8 @@ def test_one_employee_failure_does_not_affect_others(client):
     headers = _headers("test-human")
     _hire(client, headers, "steady")
     _hire(client, headers, "fragile")
+    _promote(client, headers, "steady")
+    _promote(client, headers, "fragile")
 
     good = _assign(client, headers, employee_name="steady")
     assert good.status_code == 201, good.text
