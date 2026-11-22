@@ -50,7 +50,7 @@ from .skill_bindings import (
     SkillBindingError,
     SkillBindingStore,
 )
-from .skill_import import McpConfigDetected, SkillImportError, ImportedSkill, parse_upload
+from .skill_import import McpConfigDetected, SkillImportError, ImportedSkill, parse_upload, resolve_source_tier
 from .skill_packages import (
     SkillPackageError,
     dependency_problems,
@@ -306,6 +306,13 @@ def _evaluate(
         "name": record.get("name"),
         "description": record.get("description") or "",
         "source": record.get("source") or "user",
+        # S3-3：来源分级与分类（旧记录无字段时按保守规则现算）。
+        "source_tier": resolve_source_tier(
+            str(record.get("source_tier") or ""),
+            record_source=str(record.get("source") or ""),
+        ),
+        "category": str(record.get("category") or "")
+        or (capabilities[0] if capabilities else "general"),
         "version": record.get("version") or "",
         "author": record.get("author") or "",
         "dependencies": list(record.get("dependencies") or ()),
@@ -421,9 +428,22 @@ class SkillApprovalRequest(BaseModel):
 @router.get("")
 def list_skills(
     principal: str = Depends(require_human_principal),
+    q: str = "",
+    category: str = "",
+    source_tier: str = "",
 ) -> Dict[str, Any]:
-    """技能清单：风险、所需权限、使用员工都在这里现算，不读缓存、不读死值。"""
+    """技能清单：风险、所需权限、使用员工都在这里现算，不读缓存、不读死值。
+
+    S3-3 技能库筛选：``q`` 关键词、``category`` 分类、``source_tier``
+    来源分级，语义与 ``skill_library.filter_records`` 一致。
+    """
     records = _read_or_503("list")
+    if q or category or source_tier:
+        from .skill_library import filter_records
+
+        records = filter_records(
+            records, q=q, category=category, source_tier=source_tier
+        )
     capability_index, capability_error = _load_capability_index()
     assignments, assignment_error = _load_assignments(strict=False)
     bindings, bindings_error = _load_bindings()
@@ -446,6 +466,107 @@ def list_skills(
         "assignments_error": assignment_error,
         "bindings_error": bindings_error,
     }
+
+
+@router.get("/library/catalog")
+def library_catalog(
+    principal: str = Depends(require_human_principal),
+) -> Dict[str, Any]:
+    """技能库目录面（S3-3）：本地目录里的可装包 + 安装/更新状态。
+
+    数据源只有本地目录（``skill_library.catalog_dir``）与本机注册表，
+    不连远程市场；``update_available`` 只在目录版本确实更高时出现。
+    """
+    from .skill_library import catalog_dir, catalog_with_install_state
+
+    entries = catalog_with_install_state(_read_or_503("library"))
+    return {
+        "catalog_dir": catalog_dir(),
+        "total": len(entries),
+        "updates_available": sum(
+            1 for e in entries if e.get("update_status") == "update_available"
+        ),
+        "packages": entries,
+    }
+
+
+@router.get("/library/categories")
+def library_categories(
+    principal: str = Depends(require_human_principal),
+) -> Dict[str, Any]:
+    """技能库分类面：已装技能按分类聚合计数。"""
+    from .skill_library import list_categories
+
+    return {"categories": list_categories(_read_or_503("library"))}
+
+
+@router.get("/library/usage")
+def library_usage(
+    principal: str = Depends(require_human_principal),
+) -> Dict[str, Any]:
+    """技能库用量面：数据源是运行时审计日志，口径见 skill_library。"""
+    from .skill_library import usage_stats
+
+    return usage_stats()
+
+
+class SkillLibraryInstallRequest(BaseModel):
+    """一键安装：只给目录里的包名，路径由服务端按目录扫描结果定。"""
+
+    name: str
+
+
+@router.post("/library/install", status_code=201)
+def library_install(
+    payload: "SkillLibraryInstallRequest",
+    principal: str = Depends(require_admin_principal),
+) -> Dict[str, Any]:
+    """一键安装：从本地目录按名安装，走既有 install_from_path 通道。
+
+    语义与其它安装面一致：装后未启用、首跑仍需审批；同名已装且目录
+    版本更高时走升级通道（即「更新提醒」的一键更新）。
+    """
+    from .skill_library import catalog_with_install_state
+    from .skill_packages import (
+        SkillPackageError as _PkgErr,
+        install_from_path as _install_path,
+        upgrade_from_path as _upgrade_path,
+    )
+
+    entries = catalog_with_install_state(_read_or_503("library"))
+    match = next(
+        (
+            e
+            for e in entries
+            if str(e.get("name") or "").casefold() == payload.name.strip().casefold()
+        ),
+        None,
+    )
+    if match is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"本地技能库目录里没有名为「{payload.name}」的包。",
+        )
+    if match.get("error"):
+        raise HTTPException(status_code=400, detail=str(match["error"]))
+    try:
+        with bind_request_principal(principal, kind="human", source="http-request"):
+            if match.get("update_status") == "update_available":
+                result = _upgrade_path(
+                    str(match["skill_id"]), str(match["path"]), principal="http"
+                )
+                result["action"] = "upgraded"
+            elif match.get("installed"):
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"技能「{payload.name}」已安装且无更高版本可用。",
+                )
+            else:
+                result = _install_path(str(match["path"]), principal="http")
+                result["action"] = "installed"
+    except _PkgErr as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return result
 
 
 @router.get("/chat-tools")
@@ -812,6 +933,8 @@ def _install_parsed(
                 name_source=spec.name_source,
                 import_report=spec.import_report,
                 execution_allowed=spec.execution_allowed,
+                source_tier=resolve_source_tier(spec.source_tier, record_source="imported"),
+                category=spec.category,
             )
         skill_id = str(record.get("id") or "")
         if staged is not None:
@@ -1592,6 +1715,8 @@ async def upgrade_skill(
                 author=spec.author,
                 dependencies=spec.dependencies,
                 description=spec.description,
+                source_tier=resolve_source_tier(spec.source_tier, record_source="imported"),
+                category=spec.category,
             )
     except SkillInstallError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
