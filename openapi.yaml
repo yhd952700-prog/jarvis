@@ -1215,6 +1215,13 @@ components:
       type: object
     ChatRequest:
       properties:
+        bot_card:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          description: Bot 角色卡声明（含 sensitivity 标记）
+          title: Bot Card
         client_request_id:
           anyOf:
           - maxLength: 128
@@ -1228,12 +1235,25 @@ components:
           minLength: 1
           title: Message
           type: string
+        metadata:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          description: 请求元数据透传（含 sensitivity 标记）
+          title: Metadata
         model_id:
           anyOf:
           - type: string
           - type: 'null'
           description: 模型配置 id 或名称；留空则用当前默认模型
           title: Model Id
+        sensitivity:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: 敏感标记：sensitive=敏感任务只走本机 Ollama；省略=非敏感
+          title: Sensitivity
         session_id:
           anyOf:
           - type: string
@@ -1635,6 +1655,41 @@ components:
       - model
       - api_key
       title: CustomEndpointBody
+      type: object
+    CustomPresetPayload:
+      properties:
+        base_url:
+          maxLength: 512
+          title: Base Url
+          type: string
+        hint:
+          anyOf:
+          - maxLength: 512
+            type: string
+          - type: 'null'
+          default: ''
+          title: Hint
+        id:
+          maxLength: 64
+          minLength: 1
+          title: Id
+          type: string
+        label:
+          maxLength: 128
+          minLength: 1
+          title: Label
+          type: string
+        model:
+          maxLength: 128
+          minLength: 1
+          title: Model
+          type: string
+      required:
+      - id
+      - label
+      - base_url
+      - model
+      title: CustomPresetPayload
       type: object
     DecideBody:
       properties:
@@ -2322,6 +2377,32 @@ components:
           type: array
       title: HTTPValidationError
       type: object
+    HarvestRequest:
+      properties:
+        classification:
+          anyOf:
+          - maxLength: 40
+            type: string
+          - type: 'null'
+          title: Classification
+        source_id_prefix:
+          default: ''
+          maxLength: 100
+          title: Source Id Prefix
+          type: string
+        teacher:
+          default: ''
+          maxLength: 200
+          title: Teacher
+          type: string
+        turns:
+          items:
+            additionalProperties: true
+            type: object
+          title: Turns
+          type: array
+      title: HarvestRequest
+      type: object
     HireEmployeeRequest:
       description: 按名雇佣一个新 AI Employee 的请求体。
       properties:
@@ -2523,6 +2604,32 @@ components:
           type: array
       title: JarvisRoutinesRequest
       type: object
+    KeyLimitsPayload:
+      properties:
+        allowed_models:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          description: 允许模型范围；传空列表 = 清空限制；不传 = 不改
+          title: Allowed Models
+        period_days:
+          anyOf:
+          - maximum: 366.0
+            minimum: 1.0
+            type: integer
+          - type: 'null'
+          title: Period Days
+        spend_cap:
+          anyOf:
+          - minimum: 0.0
+            type: number
+          - type: 'null'
+          description: 周期花费上限；不传 = 不改
+          title: Spend Cap
+      title: KeyLimitsPayload
+      type: object
     KnowledgeImportRequest:
       properties:
         documents:
@@ -2613,6 +2720,80 @@ components:
           title: Tool
           type: string
       title: MCPCallRequest
+      type: object
+    MCPExternalCallRequest:
+      properties:
+        arguments:
+          additionalProperties: true
+          title: Arguments
+          type: object
+        confirm:
+          default: false
+          title: Confirm
+          type: boolean
+        tool:
+          default: ''
+          maxLength: 200
+          title: Tool
+          type: string
+      title: MCPExternalCallRequest
+      type: object
+    MCPServerUpsert:
+      properties:
+        args:
+          title: Args
+        auth:
+          anyOf:
+          - maxLength: 64
+            type: string
+          - type: 'null'
+          title: Auth
+        command:
+          anyOf:
+          - maxLength: 512
+            type: string
+          - type: 'null'
+          title: Command
+        enabled:
+          default: false
+          title: Enabled
+          type: boolean
+        env:
+          anyOf:
+          - additionalProperties:
+              type: string
+            type: object
+          - type: 'null'
+          title: Env
+        headers:
+          anyOf:
+          - additionalProperties:
+              type: string
+            type: object
+          - type: 'null'
+          title: Headers
+        name:
+          default: ''
+          maxLength: 64
+          title: Name
+          type: string
+        timeout:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Timeout
+        transport:
+          default: stdio
+          maxLength: 32
+          title: Transport
+          type: string
+        url:
+          anyOf:
+          - maxLength: 2048
+            type: string
+          - type: 'null'
+          title: Url
+      title: MCPServerUpsert
       type: object
     MemberAddRequest:
       properties:
@@ -3109,6 +3290,24 @@ components:
           type: string
       title: NoticeBody
       type: object
+    OAuthStartIn:
+      properties:
+        redirect_uri:
+          maxLength: 500
+          minLength: 1
+          title: Redirect Uri
+          type: string
+        scopes:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          title: Scopes
+      required:
+      - redirect_uri
+      title: OAuthStartIn
+      type: object
     ObserveRequest:
       properties:
         include_elements:
@@ -3130,6 +3329,91 @@ components:
           title: Target
           type: string
       title: OffsiteBody
+      type: object
+    OnboardPayload:
+      properties:
+        allowed_models:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          description: Key 级限权：这把 Key 允许调用的模型名；省略/空 = 不限
+          title: Allowed Models
+        api_key:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: API Key（验活通过后加密落盘）
+          title: Api Key
+        base_url:
+          anyOf:
+          - maxLength: 512
+            type: string
+          - type: 'null'
+          description: 可选自定义端点
+          title: Base Url
+        model:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          description: 模型名；预设带默认值
+          title: Model
+        name:
+          description: 显示名称（唯一）
+          maxLength: 64
+          minLength: 1
+          title: Name
+          type: string
+        owner_principal:
+          anyOf:
+          - maxLength: 64
+            type: string
+          - type: 'null'
+          title: Owner Principal
+        period_days:
+          default: 30
+          description: 限额统计周期（天）
+          maximum: 366.0
+          minimum: 1.0
+          title: Period Days
+          type: integer
+        preset_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: 厂商预设 id（内置厂商名或兼容预设 id，含运行时新厂商）
+          title: Preset Id
+        price_per_1k_tokens:
+          anyOf:
+          - minimum: 0.0
+            type: number
+          - type: 'null'
+          description: 可选：该模型每 1K token 价格，登记后账本可计价
+          title: Price Per 1K Tokens
+        provider:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: 协议适配器；给了预设可省略
+          title: Provider
+        spend_cap:
+          anyOf:
+          - minimum: 0.0
+            type: number
+          - type: 'null'
+          description: Key 级限额：周期花费上限；省略 = 不限
+          title: Spend Cap
+        timeout:
+          default: 30.0
+          maximum: 600.0
+          minimum: 1.0
+          title: Timeout
+          type: number
+      required:
+      - name
+      title: OnboardPayload
       type: object
     OptOutBody:
       properties:
@@ -3977,6 +4261,16 @@ components:
           title: Task Title
           type: string
       title: SkillLearnDraftRequest
+      type: object
+    SkillLibraryInstallRequest:
+      description: 一键安装：只给目录里的包名，路径由服务端按目录扫描结果定。
+      properties:
+        name:
+          title: Name
+          type: string
+      required:
+      - name
+      title: SkillLibraryInstallRequest
       type: object
     SkillLocalInstallRequest:
       description: 从本机路径安装技能包（目录 / .zip / .md / .json）。
@@ -4960,6 +5254,15 @@ components:
           type: string
       title: VerifyApprovalBody
       type: object
+    VisibleBotsIn:
+      properties:
+        visible_bots:
+          items:
+            type: string
+          title: Visible Bots
+          type: array
+      title: VisibleBotsIn
+      type: object
     VoiceCommandBody:
       properties:
         text:
@@ -5024,6 +5327,34 @@ components:
       - to
       - text
       title: WhatsAppSendIn
+      type: object
+    WordPressConnectIn:
+      properties:
+        app_password:
+          maxLength: 500
+          minLength: 1
+          title: App Password
+          type: string
+        site_url:
+          maxLength: 500
+          minLength: 1
+          title: Site Url
+          type: string
+        username:
+          maxLength: 200
+          minLength: 1
+          title: Username
+          type: string
+        visible_bots:
+          items:
+            type: string
+          title: Visible Bots
+          type: array
+      required:
+      - site_url
+      - username
+      - app_password
+      title: WordPressConnectIn
       type: object
     WorkspaceNameUpdate:
       properties:
@@ -16411,6 +16742,334 @@ paths:
       summary: Chat Stream
       tags:
       - chat
+  /v1/connection-center:
+    get:
+      operationId: list_center_v1_connection_center_get
+      parameters:
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response List Center V1 Connection Center Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: List Center
+      tags:
+      - connection-center
+  /v1/connection-center/oauth/callback/{service_id}:
+    get:
+      operationId: oauth_callback_v1_connection_center_oauth_callback__service_id__get
+      parameters:
+      - in: path
+        name: service_id
+        required: true
+        schema:
+          title: Service Id
+          type: string
+      - in: query
+        name: code
+        required: false
+        schema:
+          default: ''
+          title: Code
+          type: string
+      - in: query
+        name: state
+        required: false
+        schema:
+          default: ''
+          title: State
+          type: string
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Oauth Callback V1 Connection Center Oauth Callback  Service Id  Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Oauth Callback
+      tags:
+      - connection-center
+  /v1/connection-center/wordpress/connect:
+    post:
+      operationId: wordpress_connect_v1_connection_center_wordpress_connect_post
+      parameters:
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WordPressConnectIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Wordpress Connect V1 Connection Center Wordpress Connect Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Wordpress Connect
+      tags:
+      - connection-center
+  /v1/connection-center/{service_id}:
+    get:
+      operationId: get_one_v1_connection_center__service_id__get
+      parameters:
+      - in: path
+        name: service_id
+        required: true
+        schema:
+          title: Service Id
+          type: string
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Get One V1 Connection Center  Service Id  Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Get One
+      tags:
+      - connection-center
+  /v1/connection-center/{service_id}/oauth/start:
+    post:
+      operationId: oauth_start_v1_connection_center__service_id__oauth_start_post
+      parameters:
+      - in: path
+        name: service_id
+        required: true
+        schema:
+          title: Service Id
+          type: string
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OAuthStartIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Oauth Start V1 Connection Center  Service Id  Oauth Start Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Oauth Start
+      tags:
+      - connection-center
+  /v1/connection-center/{service_id}/revoke:
+    post:
+      operationId: revoke_v1_connection_center__service_id__revoke_post
+      parameters:
+      - in: path
+        name: service_id
+        required: true
+        schema:
+          title: Service Id
+          type: string
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Revoke V1 Connection Center  Service Id  Revoke Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Revoke
+      tags:
+      - connection-center
+  /v1/connection-center/{service_id}/visible-bots:
+    put:
+      operationId: set_visible_bots_v1_connection_center__service_id__visible_bots_put
+      parameters:
+      - in: path
+        name: service_id
+        required: true
+        schema:
+          title: Service Id
+          type: string
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VisibleBotsIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Set Visible Bots V1 Connection Center  Service Id  Visible Bots Put
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Set Visible Bots
+      tags:
+      - connection-center
   /v1/connections:
     get:
       description: 六个平台的接通状态（固定顺序：gmail / calendar / github / whatsapp / meet / jiefuai）。
@@ -17341,6 +18000,238 @@ paths:
       summary: Download Diagnostics Bundle
       tags:
       - diagnostics
+  /v1/distill/examples:
+    get:
+      operationId: list_examples_v1_distill_examples_get
+      parameters:
+      - in: query
+        name: category
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Category
+      - in: query
+        name: limit
+        required: false
+        schema:
+          default: 100
+          maximum: 1000
+          minimum: 1
+          title: Limit
+          type: integer
+      - in: query
+        name: offset
+        required: false
+        schema:
+          default: 0
+          minimum: 0
+          title: Offset
+          type: integer
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response List Examples V1 Distill Examples Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: List Examples
+      tags:
+      - distill
+  /v1/distill/examples/harvest:
+    post:
+      operationId: post_harvest_v1_distill_examples_harvest_post
+      parameters:
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HarvestRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Post Harvest V1 Distill Examples Harvest Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Post Harvest
+      tags:
+      - distill
+  /v1/distill/examples/seed:
+    post:
+      operationId: post_seed_v1_distill_examples_seed_post
+      parameters:
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Post Seed V1 Distill Examples Seed Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Post Seed
+      tags:
+      - distill
+  /v1/distill/examples/{example_id}:
+    delete:
+      operationId: delete_example_v1_distill_examples__example_id__delete
+      parameters:
+      - in: path
+        name: example_id
+        required: true
+        schema:
+          title: Example Id
+          type: string
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Delete Example V1 Distill Examples  Example Id  Delete
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Delete Example
+      tags:
+      - distill
+    get:
+      operationId: get_example_v1_distill_examples__example_id__get
+      parameters:
+      - in: path
+        name: example_id
+        required: true
+        schema:
+          title: Example Id
+          type: string
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Get Example V1 Distill Examples  Example Id  Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Get Example
+      tags:
+      - distill
   /v1/employees:
     get:
       description: '列出**当前账号可见**的真实 AI Employee（来自 EmployeeStore，按名）。
@@ -22838,6 +23729,402 @@ paths:
       summary: Mcp Call
       tags:
       - mcp
+  /v1/mcp/servers:
+    get:
+      operationId: mcp_servers_list_v1_mcp_servers_get
+      parameters:
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Mcp Servers List V1 Mcp Servers Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Mcp Servers List
+      tags:
+      - mcp
+    post:
+      operationId: mcp_server_create_v1_mcp_servers_post
+      parameters:
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MCPServerUpsert'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Mcp Server Create V1 Mcp Servers Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Mcp Server Create
+      tags:
+      - mcp
+  /v1/mcp/servers/{name}:
+    delete:
+      operationId: mcp_server_delete_v1_mcp_servers__name__delete
+      parameters:
+      - in: path
+        name: name
+        required: true
+        schema:
+          title: Name
+          type: string
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Mcp Server Delete V1 Mcp Servers  Name  Delete
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Mcp Server Delete
+      tags:
+      - mcp
+    get:
+      operationId: mcp_server_get_v1_mcp_servers__name__get
+      parameters:
+      - in: path
+        name: name
+        required: true
+        schema:
+          title: Name
+          type: string
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Mcp Server Get V1 Mcp Servers  Name  Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Mcp Server Get
+      tags:
+      - mcp
+  /v1/mcp/servers/{name}/call:
+    post:
+      description: 调一个已发现的外部工具。写类工具必须 confirm=true（既有审批口径的网关落点）。
+      operationId: mcp_server_call_v1_mcp_servers__name__call_post
+      parameters:
+      - in: path
+        name: name
+        required: true
+        schema:
+          title: Name
+          type: string
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MCPExternalCallRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Mcp Server Call V1 Mcp Servers  Name  Call Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Mcp Server Call
+      tags:
+      - mcp
+  /v1/mcp/servers/{name}/disable:
+    post:
+      operationId: mcp_server_disable_v1_mcp_servers__name__disable_post
+      parameters:
+      - in: path
+        name: name
+        required: true
+        schema:
+          title: Name
+          type: string
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Mcp Server Disable V1 Mcp Servers  Name  Disable Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Mcp Server Disable
+      tags:
+      - mcp
+  /v1/mcp/servers/{name}/discover:
+    post:
+      description: 连接 server 跑 tools/list，按 V7 技能包清单登记并缓存发现结果。
+      operationId: mcp_server_discover_v1_mcp_servers__name__discover_post
+      parameters:
+      - in: path
+        name: name
+        required: true
+        schema:
+          title: Name
+          type: string
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Mcp Server Discover V1 Mcp Servers  Name  Discover Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Mcp Server Discover
+      tags:
+      - mcp
+  /v1/mcp/servers/{name}/enable:
+    post:
+      operationId: mcp_server_enable_v1_mcp_servers__name__enable_post
+      parameters:
+      - in: path
+        name: name
+        required: true
+        schema:
+          title: Name
+          type: string
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Mcp Server Enable V1 Mcp Servers  Name  Enable Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Mcp Server Enable
+      tags:
+      - mcp
+  /v1/mcp/servers/{name}/manifest:
+    get:
+      operationId: mcp_server_manifest_v1_mcp_servers__name__manifest_get
+      parameters:
+      - in: path
+        name: name
+        required: true
+        schema:
+          title: Name
+          type: string
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Mcp Server Manifest V1 Mcp Servers  Name  Manifest Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Mcp Server Manifest
+      tags:
+      - mcp
   /v1/mcp/status:
     get:
       description: MCP 接线状态：开关、版本口径、可调的内部工具。
@@ -24065,6 +25352,51 @@ paths:
       summary: Discover Models
       tags:
       - models
+  /v1/models/onboard:
+    post:
+      description: 一处填 Key：验活通过才落盘；失败只回人话原因，Key 不落盘、不进日志。
+      operationId: onboard_model_v1_models_onboard_post
+      parameters:
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OnboardPayload'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Onboard Model V1 Models Onboard Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Onboard Model
+      tags:
+      - models
   /v1/models/presets:
     get:
       description: '提供方预设：只填默认 ``base_url`` 与模型名，**不预填任何密钥**。
@@ -24105,6 +25437,51 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
       summary: List Provider Presets
+      tags:
+      - models
+  /v1/models/presets/custom:
+    post:
+      description: 新厂商接入第一步：注册预设（校验与内置表同源，预设永不带 Key）。
+      operationId: register_preset_v1_models_presets_custom_post
+      parameters:
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CustomPresetPayload'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Register Preset V1 Models Presets Custom Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Register Preset
       tags:
       - models
   /v1/models/providers:
@@ -24373,6 +25750,153 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
       summary: Set Default
+      tags:
+      - models
+  /v1/models/{model_id}/key-status:
+    get:
+      description: Key 状态面：只有状态，没有任何 Key 片段（连脱敏串都不返回）。
+      operationId: get_key_status_v1_models__model_id__key_status_get
+      parameters:
+      - in: path
+        name: model_id
+        required: true
+        schema:
+          title: Model Id
+          type: string
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Get Key Status V1 Models  Model Id  Key Status Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Get Key Status
+      tags:
+      - models
+  /v1/models/{model_id}/limits:
+    put:
+      operationId: set_key_limits_v1_models__model_id__limits_put
+      parameters:
+      - in: path
+        name: model_id
+        required: true
+        schema:
+          title: Model Id
+          type: string
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/KeyLimitsPayload'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Set Key Limits V1 Models  Model Id  Limits Put
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Set Key Limits
+      tags:
+      - models
+  /v1/models/{model_id}/revoke:
+    post:
+      description: '单独吊销一把 Key：状态落 revoked + 配置禁用，双保险都挡路由。
+
+
+        吊销不删配置（审计与账本按 config_id 归集，删了就对不上账）；
+
+        Key 密文仍在库里但永不再被解析使用。恢复只能由管理者显式
+
+        改状态并重新启用，不自动恢复。'
+      operationId: revoke_key_v1_models__model_id__revoke_post
+      parameters:
+      - in: path
+        name: model_id
+        required: true
+        schema:
+          title: Model Id
+          type: string
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Revoke Key V1 Models  Model Id  Revoke Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Revoke Key
       tags:
       - models
   /v1/models/{model_id}/test:
@@ -30990,9 +32514,35 @@ paths:
       - settings
   /v1/skills:
     get:
-      description: 技能清单：风险、所需权限、使用员工都在这里现算，不读缓存、不读死值。
+      description: '技能清单：风险、所需权限、使用员工都在这里现算，不读缓存、不读死值。
+
+
+        S3-3 技能库筛选：``q`` 关键词、``category`` 分类、``source_tier``
+
+        来源分级，语义与 ``skill_library.filter_records`` 一致。'
       operationId: list_skills_v1_skills_get
       parameters:
+      - in: query
+        name: q
+        required: false
+        schema:
+          default: ''
+          title: Q
+          type: string
+      - in: query
+        name: category
+        required: false
+        schema:
+          default: ''
+          title: Category
+          type: string
+      - in: query
+        name: source_tier
+        required: false
+        schema:
+          default: ''
+          title: Source Tier
+          type: string
       - in: header
         name: x-liuhao-token
         required: false
@@ -31749,6 +33299,178 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
       summary: Reject Learn Draft
+      tags:
+      - skills
+  /v1/skills/library/catalog:
+    get:
+      description: '技能库目录面（S3-3）：本地目录里的可装包 + 安装/更新状态。
+
+
+        数据源只有本地目录（``skill_library.catalog_dir``）与本机注册表，
+
+        不连远程市场；``update_available`` 只在目录版本确实更高时出现。'
+      operationId: library_catalog_v1_skills_library_catalog_get
+      parameters:
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Library Catalog V1 Skills Library Catalog Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Library Catalog
+      tags:
+      - skills
+  /v1/skills/library/categories:
+    get:
+      description: 技能库分类面：已装技能按分类聚合计数。
+      operationId: library_categories_v1_skills_library_categories_get
+      parameters:
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Library Categories V1 Skills Library Categories Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Library Categories
+      tags:
+      - skills
+  /v1/skills/library/install:
+    post:
+      description: '一键安装：从本地目录按名安装，走既有 install_from_path 通道。
+
+
+        语义与其它安装面一致：装后未启用、首跑仍需审批；同名已装且目录
+
+        版本更高时走升级通道（即「更新提醒」的一键更新）。'
+      operationId: library_install_v1_skills_library_install_post
+      parameters:
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SkillLibraryInstallRequest'
+        required: true
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Library Install V1 Skills Library Install Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Library Install
+      tags:
+      - skills
+  /v1/skills/library/usage:
+    get:
+      description: 技能库用量面：数据源是运行时审计日志，口径见 skill_library。
+      operationId: library_usage_v1_skills_library_usage_get
+      parameters:
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Library Usage V1 Skills Library Usage Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Library Usage
       tags:
       - skills
   /v1/skills/runs/{run_id}:
