@@ -1,0 +1,128 @@
+"""S3-4 EXEC: desktop-control gateway face + chat-tool registration.
+
+Gateway tests run the real router over a DesktopSessionService backed
+by fake backends + a real WorkflowStore in tmp; approvals are decided
+through the existing /v1/approvals router (WorkflowRuntime), proving
+the pending item lands in the existing approval face with no new UI.
+Chat-tool tests prove the C-grade/default-off registration.
+"""
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from src.ai.desktop_control.fake_backend import FakeBrowserBackend, FakeDesktopBackend
+from src.ai.desktop_control.service import DesktopSessionService
+from src.gateway.desktop_control import build_router as build_dc_router
+from src.gateway.approvals import build_router as build_approvals_router
+from src.workflow.store import WorkflowStore, reset_workflow_stores
+from src.workflow.engine import reset_workflow_runtime
+import src.workflow.store as store_module
+import src.workflow.engine as engine_module
+
+PAGES = {"https://example.test/": {"title": "Home", "text": "welcome",
+         "elements": {"#go": {}, "#q": {}}}}
+
+
+@pytest.fixture()
+def client(tmp_path, monkeypatch):
+    store = WorkflowStore(str(tmp_path / "wf.db"))
+    # Point the canonical singletons (used by the approvals router) at
+    # this test store/runtime so both faces share one approval ledger.
+    from src.workflow.engine import WorkflowRuntime
+    runtime = WorkflowRuntime(store=store)
+    import src.gateway.approvals as approvals_module
+    monkeypatch.setattr(approvals_module, 'get_workflow_store', lambda *a, **k: store)
+    monkeypatch.setattr(approvals_module, 'get_workflow_runtime', lambda *a, **k: runtime)
+    svc = DesktopSessionService(
+        whitelist_check=lambda bot, tool: bot == "brief-bot",
+        workflow_store=store,
+        backend_factory=lambda: (FakeDesktopBackend(), FakeBrowserBackend(PAGES)),
+        lock_root=tmp_path,
+    )
+    from src.gateway.ai_management import GoalViewer
+    owner_viewer = GoalViewer(principal='root', subtree=('root',), is_root=True)
+    app = FastAPI()
+    app.include_router(build_dc_router(viewer_dependency=lambda: owner_viewer, service=svc))
+    app.include_router(build_approvals_router(viewer_dependency=lambda: owner_viewer))
+    yield TestClient(app), svc
+    reset_workflow_runtime()
+    reset_workflow_stores()
+
+
+def test_gateway_session_flow_and_lock_conflict(client):
+    c, _svc = client
+    r = c.post("/v1/desktop-control/sessions", json={"bot_key": "brief-bot"})
+    assert r.status_code == 201, r.text
+    sid = r.json()["session"]["session_id"]
+    # whitelist: ungranted bot -> 403
+    r2 = c.post("/v1/desktop-control/sessions", json={"bot_key": "stranger"})
+    assert r2.status_code == 403
+    # serial: second session while first holds the desktop -> 409
+    r3 = c.post("/v1/desktop-control/sessions", json={"bot_key": "brief-bot"})
+    assert r3.status_code == 409
+    # plain action executes
+    ra = c.post(f"/v1/desktop-control/sessions/{sid}/actions",
+                json={"kind": "mouse_move", "params": {"x": 7, "y": 8}})
+    assert ra.status_code == 200 and ra.json()["status"] == "executed"
+    # pause -> 409 on action; explicit resume restores
+    assert c.post(f"/v1/desktop-control/sessions/{sid}/pause", json={}).status_code == 200
+    rp = c.post(f"/v1/desktop-control/sessions/{sid}/actions",
+                json={"kind": "mouse_move", "params": {"x": 1, "y": 1}})
+    assert rp.status_code == 409
+    assert c.post(f"/v1/desktop-control/sessions/{sid}/resume").status_code == 200
+    # audit queryable
+    audit = c.get(f"/v1/desktop-control/sessions/{sid}/audit").json()["audit"]
+    assert any(a["kind"] == "mouse_move" and a["ok"] for a in audit)
+    # close releases: new session can start
+    assert c.post(f"/v1/desktop-control/sessions/{sid}/close").status_code == 200
+    assert c.post("/v1/desktop-control/sessions",
+                  json={"bot_key": "brief-bot"}).status_code == 201
+
+
+def test_gateway_approval_lands_in_existing_approvals_face(client):
+    c, _svc = client
+    sid = c.post("/v1/desktop-control/sessions",
+                 json={"bot_key": "brief-bot"}).json()["session"]["session_id"]
+    out = c.post(f"/v1/desktop-control/sessions/{sid}/actions",
+                 json={"kind": "mouse_click", "params": {"x": 2, "y": 3}})
+    assert out.status_code == 200 and out.json()["status"] == "pending_approval"
+    approval_id = out.json()["approval_id"]
+    # The pending item is visible in the EXISTING approvals face.
+    listing = c.get("/v1/approvals", params={"status": "pending"}).json()
+    assert any(a["approval_id"] == approval_id for a in listing["approvals"])
+    # Decide there (canonical WorkflowRuntime.apply_approval_decision path).
+    decided = c.post(f"/v1/approvals/{approval_id}/approve", json={})
+    assert decided.status_code == 200, decided.text
+    # Now the action executes exactly once via the desktop face.
+    done = c.post(f"/v1/desktop-control/sessions/{sid}/actions",
+                  json={"kind": "mouse_click", "params": {"x": 2, "y": 3},
+                        "approval_id": approval_id})
+    assert done.status_code == 200 and done.json()["status"] == "executed"
+    again = c.post(f"/v1/desktop-control/sessions/{sid}/actions",
+                   json={"kind": "mouse_click", "params": {"x": 2, "y": 3},
+                         "approval_id": approval_id})
+    assert again.status_code == 403  # consumed: fail-closed
+
+
+def test_gateway_unknown_session_404(client):
+    c, _svc = client
+    assert c.get("/v1/desktop-control/sessions/nope").status_code == 404
+
+
+def test_chat_tools_registered_c_grade_default_off():
+    from src.gateway.chat_tool_settings import grade_for, is_chat_tool_enabled
+
+    for tid in ("liuhao.desktop_control.status", "liuhao.desktop_control.control"):
+        grade = grade_for(tid)
+        assert grade["grade"] == "C" and grade["default_enabled"] is False
+        assert grade["confirm"] == "formal"
+        assert is_chat_tool_enabled(tid) is False
+
+    from src.ai.tools.kernel_tools import make_tools
+
+    all_tools = make_tools("owner", include_disabled=True)
+    names = {t.name for t in all_tools}
+    assert {"desktop_control_status", "control_desktop"} <= names
+    # Registration gate: default-off tools do not reach the live chat set.
+    live = make_tools("owner")
+    assert "control_desktop" not in {t.name for t in live}

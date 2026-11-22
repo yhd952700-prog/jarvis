@@ -447,6 +447,23 @@ CHAT_TOOL_GRADES: Dict[str, Dict[str, Any]] = {
         "source_kind": "builtin",
         "default_enabled": False,
     },
+    # 电脑操控（S3-4 EXEC 产品接线）：高危类别「电脑操控」--与 automation
+    # 同属 C 档（操控电脑/看屏幕，默认关，开关要正式确认）；工具执行层
+    # 另有白名单检查点（默认拒绝）+ 审批门（必批类动作走既有待批面）。
+    "liuhao.desktop_control.status": {
+        "grade": "C",
+        "permissions": ["read"],
+        "confirm": "formal",
+        "source_kind": "builtin",
+        "default_enabled": False,
+    },
+    "liuhao.desktop_control.control": {
+        "grade": "C",
+        "permissions": ["exec"],
+        "confirm": "formal",
+        "source_kind": "builtin",
+        "default_enabled": False,
+    },
     "liuhao.automation.observation.status": {
         "grade": "C",
         "permissions": ["read"],

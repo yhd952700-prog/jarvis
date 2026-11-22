@@ -26,7 +26,8 @@ class DesktopController:
                  approver: Optional[Callable[[str, Dict[str, Any]], bool]] = None,
                  allowed_kinds: Optional[set] = None,
                  record_hook: Optional[Callable[[Dict[str, Any]], None]] = None,
-                 audit_sink: Optional[Callable[[AuditEntry], None]] = None):
+                 audit_sink: Optional[Callable[[AuditEntry], None]] = None,
+                 cross_lock=None):
         # 平台 seam 契约（backend.py 的 Protocol）在此真接线：注入的后端
         # 必须实现协议全集，不合契约当场拒绝，不许鸭子类型蒙混。
         if desktop is not None and not isinstance(desktop, DesktopBackend):
@@ -37,6 +38,7 @@ class DesktopController:
         self.actor, self._approver, self._allowed = actor, approver, allowed_kinds
         self._record_hook, self._audit_sink = record_hook, audit_sink
         self.audit: list = []
+        self._cross_lock = cross_lock  # optional DesktopCrossProcessLock (S3-4)
         self._lock = threading.Lock(); self._holder: Optional[str] = None
         self._paused = False; self._pause_reason = ""
 
@@ -46,8 +48,19 @@ class DesktopController:
         if not self._lock.acquire(blocking=False):
             raise LockBusyError(f"desktop held by {self._holder!r}; task {task_id!r} refused (no concurrent control)")
         self._holder = task_id
-        try: yield self
-        finally: self._holder = None; self._lock.release()
+        cross_acquired = False
+        try:
+            if self._cross_lock is not None:
+                # Cross-process layer (S3-4): a second gateway process is
+                # refused here even though its in-process lock is free.
+                self._cross_lock.acquire(task_id, actor=self.actor)
+                cross_acquired = True
+            yield self
+        finally:
+            if cross_acquired:
+                try: self._cross_lock.release()
+                except Exception: pass
+            self._holder = None; self._lock.release()
     @property
     def holder(self): return self._holder
 
