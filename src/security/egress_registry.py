@@ -427,6 +427,16 @@ EGRESS_REGISTRY: Dict[str, EgressEntry] = {
         fields="无", personal_data="否", default_state="仅链接",
         egress=False,
     ),
+    "platform.deepseek.com": EgressEntry(
+        feature="蒸馏微调通道核实（DeepSeek 官方文档链接）", trigger="仅作为通道核实结论引用的官方文档链接出现在源码里，本进程不请求",
+        fields="无（仅展示）", personal_data="否", default_state="仅链接",
+        egress=False,
+    ),
+    "platform.openai.com": EgressEntry(
+        feature="蒸馏微调通道核实（OpenAI 官方文档链接）", trigger="仅作为通道核实结论引用的官方文档链接出现在源码里，本进程不请求",
+        fields="无（仅展示）", personal_data="否", default_state="仅链接",
+        egress=False,
+    ),
     "liuhao.ai": EgressEntry(
         feature="Discord 请求头里的产品主页标识", trigger="仅作为 User-Agent 文本，不发起请求",
         fields="无", personal_data="否", default_state="仅链接",

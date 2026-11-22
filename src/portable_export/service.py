@@ -161,25 +161,31 @@ def collect_audit_summary(limit: int = 5000) -> Dict[str, Any]:
     """审计摘要：审计链的计数统计 + 事件索引（只带元数据，不带
 
     message/details 原文，理由同任务台账）。
+
+    数据源为权威审计链 src.kernels.audit（防篡改哈希链）；src.audit 是
+    已废弃兼容层，新代码不得引用（test_audit_single_source_of_truth）。
+    索引字段映射：source←scope、user_id←principal_id、status←outcome、
+    severity←details.severity（链上事件多无此字段，缺省空串）；
+    events_total 取链上真实总数（count_events），非索引截断条数。
     """
-    from src.audit.store import get_audit_store
+    from src.kernels.audit import get_audit_store
 
     store = get_audit_store()
     stats = store.get_stats()
-    events = store.list()
+    events = store.query_events(limit=limit, reverse=True)
     index = [
         {
-            "event_id": e.event_id,
-            "event_type": e.event_type,
-            "timestamp": e.timestamp,
-            "source": e.source,
-            "user_id": e.user_id,
-            "severity": e.severity,
-            "status": e.status,
+            "event_id": e.get("event_id"),
+            "event_type": str(e.get("event_type")),
+            "timestamp": e.get("timestamp"),
+            "source": e.get("scope") or "",
+            "user_id": e.get("principal_id") or "",
+            "severity": (e.get("details") or {}).get("severity", ""),
+            "status": e.get("outcome") or "",
         }
-        for e in events[:limit]
+        for e in events
     ]
-    return {"stats": stats, "events": index, "events_total": len(events)}
+    return {"stats": stats, "events": index, "events_total": store.count_events()}
 
 
 # --------------------------------------------------------------------------- #

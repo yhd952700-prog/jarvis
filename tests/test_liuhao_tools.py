@@ -107,6 +107,9 @@ def test_make_tools_full_set_is_exact_with_disabled_included():
         # 第三季 S3-2 新增：纠错规矩查询（A 档默认开，见默认集断言）+
         # 纠错规矩沉淀/撤销（B 档默认关，写数据）。
         "list_correction_rules", "manage_correction_rules",
+        # 第三季 S3-4 新增（C 档默认关，操控电脑/看屏幕，开关须正式确认）：
+        # 桌面操控状态查询 + 桌面操控执行（EXEC 线产品接线）。
+        "desktop_control_status", "control_desktop",
     }
     assert {t.name for t in tools} == expected
 
