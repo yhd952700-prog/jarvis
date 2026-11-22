@@ -314,19 +314,31 @@
   }
   /* ============ owner numbers: real todo count + bell hygiene ======
      Single source of truth for every owner-visible count this overlay
-     renders. todoCount comes from /v1/approvals/summary (the 待办审批
-     page's own source). auditDev is 1 while /v1/ready reports the audit
-     evidence chain as unverified/broken — the shell turns that into a
-     bell item, which this overlay filters back out (see header note).
+     renders. todoCount comes from the F1 truth aggregate
+     /v1/a2a/notifications counts.total (待确认提醒 + 待批审批 +
+     未确认通知，后端现算的唯一聚合面); when counts is absent
+     (older gateway during rolling upgrade) it falls back to
+     /v1/approvals/summary's pending. auditDev is 1 while /v1/ready
+     reports the audit evidence chain as unverified/broken — the
+     shell turns that into a bell item, which this overlay filters
+     back out (see header note).
      Published as window.JARVIS_TODO for jarvis-future-theme.js. */
   var JARVIS_TODO = { count: null, auditDev: 0 };
   window.JARVIS_TODO = JARVIS_TODO;
   function pollTodoCount() {
-    api("/v1/approvals/summary").then(function (d) {
-      if (d && typeof d.pending === "number") {
-        JARVIS_TODO.count = d.pending;
+    api("/v1/a2a/notifications").then(function (d) {
+      if (d && d.counts && typeof d.counts.total === "number") {
+        JARVIS_TODO.count = d.counts.total;
         syncBadges();
+        return;
       }
+      /* counts 缺失时回退旧口径（滚动兼容）：待办审批页的 summary。 */
+      api("/v1/approvals/summary").then(function (s) {
+        if (s && typeof s.pending === "number") {
+          JARVIS_TODO.count = s.pending;
+          syncBadges();
+        }
+      });
     });
   }
   function pollAuditDev() {

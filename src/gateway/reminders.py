@@ -261,12 +261,21 @@ def pending_reminder(
     request: Request,
     principal: str = Depends(require_human_principal),
 ) -> Dict[str, Any]:
-    """最近一条未确认的已响提醒；没有时 pending 为 null（不是空对象）。"""
+    """最近一条未确认的已响提醒；没有时 pending 为 null（不是空对象）。
+
+    F1：原 ``{"pending": ...}`` 形状保持不变，附加 ``counts`` 真值计数
+    （待确认投递数 + 未到期提醒数，均由 store 现算，见
+    ``ReminderStore.count_pending_ack`` / ``count_upcoming``）。
+    """
     service = _service(request)
+    counts = {
+        "pending_ack": service.store.count_pending_ack(principal),
+        "upcoming": service.store.count_upcoming(principal),
+    }
     delivery = service.store.latest_pending_ack(principal)
     if delivery is None:
-        return {"pending": None}
-    return {"pending": _enrich(service, principal, delivery)}
+        return {"pending": None, "counts": counts}
+    return {"pending": _enrich(service, principal, delivery), "counts": counts}
 
 
 @router.post("/deliveries/{delivery_id}/ack", response_model=None)
