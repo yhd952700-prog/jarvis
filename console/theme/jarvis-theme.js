@@ -1637,8 +1637,40 @@
     });
   }
 
+  /* ============ S3-2 手机批文：推送深链落点 ============
+     待批推送的深链是 /?approval=<id>（后端 approval_push 下发，SW
+     点击时按 payload.url 打开）。点开后本 overlay 把 id 发布为
+     window.JARVIS_APPROVAL_LINK 并导航到既有「待办审批」处置面——
+     批/驳仍在那一面完成、写回同一审批账，这里不建第二套状态。
+     导航目标还没渲染出来（未登录/慢网）时有界轮询，超时静默放弃
+     （机主仍可从待办审批角标进去）。 */
+  var approvalLinkDone = false;
+  function openApprovalDeepLink() {
+    if (approvalLinkDone) return;
+    var m = /[?&]approval=([^&]+)/.exec(window.location.search || "");
+    if (!m) { approvalLinkDone = true; return; }
+    var id = "";
+    try { id = decodeURIComponent(m[1]); } catch (e) { id = m[1]; }
+    if (!id) { approvalLinkDone = true; return; }
+    window.JARVIS_APPROVAL_LINK = id;
+    var tries = 0;
+    var iv = setInterval(function () {
+      tries++;
+      var el = findNavItem("待办审批");
+      if (el) {
+        clearInterval(iv);
+        approvalLinkDone = true;
+        el.click();
+      } else if (tries > 75) { /* ~15s at 200ms */
+        clearInterval(iv);
+        approvalLinkDone = true;
+      }
+    }, 200);
+  }
+
   function boot() {
     ensureGroups(); ensureBoss(); syncBadges(); fixLogin(); fixWizardGate(); fixTopbar(); fixBrandButton(); ensureMobile();
+    openApprovalDeepLink();
     /* F5 shell-first keep-alive: the Boss entry shell must not depend
        on backend data or on a single mutation-observer pass landing —
        re-assert it briefly after boot (idempotent) so a host container

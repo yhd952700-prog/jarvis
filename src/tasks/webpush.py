@@ -354,10 +354,16 @@ def send_push(
     if not rows:
         return {"sent": 0, "failed": 0, "reason": "no_subscriptions"}
     post = poster or _default_poster
-    plaintext = json.dumps(
-        {"title": payload.get("title", ""), "body": payload.get("body", "")},
-        ensure_ascii=False,
-    ).encode("utf-8")
+    # url/tag 是可选深链字段（S3-2 手机批文）：给了才带，SW 点击时按
+    # url 打开、按 tag 折叠同一条通知；不给时与旧口径完全一致。
+    wire: Dict[str, str] = {
+        "title": payload.get("title", ""),
+        "body": payload.get("body", ""),
+    }
+    for extra in ("url", "tag"):
+        if payload.get(extra):
+            wire[extra] = str(payload[extra])
+    plaintext = json.dumps(wire, ensure_ascii=False).encode("utf-8")
     sent = failed = 0
     dead: List[str] = []
     for row in rows:

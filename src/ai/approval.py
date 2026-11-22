@@ -88,6 +88,15 @@ class ApprovalWorkflow:
             risk_level=risk_level,
         )
         self._requests[req.id] = req
+        # S3-2 手机批文：试用期审批进入待批 → Web Push 直达机主手机
+        # （与工作流审批共用同一推送通道与去重台账）。best-effort：
+        # 推送模块永不抛异常，此处再兜一层，绝不影响审批提交。
+        try:
+            from src.tasks.approval_push import notify_ai_approval_pending
+
+            notify_ai_approval_pending(req)
+        except Exception:  # noqa: BLE001 - 推送是增强，不是审批的前置
+            pass
         return req
 
     @observe("approval.approve")
