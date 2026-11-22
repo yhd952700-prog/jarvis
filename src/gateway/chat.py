@@ -30,6 +30,7 @@ from .knowledge_context import (
     knowledge_prompt,
     public_metadata,
 )
+from ..ai.distill import fewshot_prompt as _fewshot_prompt
 from .policy import require_human_principal
 from .account_context import (
     AccountContext,
@@ -733,6 +734,39 @@ def _route_decision(req: "ChatRequest", principal: str) -> tuple:
     return grade, active
 
 
+def _distill_fewshot_block(
+    req: "ChatRequest", principal: str, grade: str, active: bool
+) -> Dict[str, object]:
+    """S3-3 蒸馏一期 few-shot：仅 V9 轻档（学生）路径组装范例块。
+
+    非轻档 / 路由未生效 / 开关关闭 / 库为空 / 任何异常 → 返回未启用块，
+    fewshot_prompt 透传，老师（非轻档）路径 prompt 逐字不变（回归口径）。
+    """
+    unused: Dict[str, object] = {
+        "used": False, "context": "", "example_ids": [], "truncated": False,
+    }
+    if grade != "light" or not active:
+        return unused
+    try:
+        from ..ai.distill import (
+            build_fewshot_block,
+            fewshot_enabled_for,
+            get_example_store,
+        )
+        from .a2a import get_account_settings
+
+        account = (
+            principal[len("user-"):]
+            if str(principal).startswith("user-")
+            else str(principal)
+        )
+        if not fewshot_enabled_for(get_account_settings(account)):
+            return unused
+        return build_fewshot_block(get_example_store(), req.message)
+    except Exception:  # noqa: BLE001 - 范例注入失败绝不拖垮聊天主链
+        logger.warning("distill few-shot build failed", exc_info=True)
+        return unused
+
 def _assistant_for(req: "ChatRequest", principal: str) -> LiuHaoAssistant:
     """按账号 Key 作用域构造会话；越级/冒用在此转成稳定错误码。"""
     scope = key_scope_for(principal=principal)
@@ -1214,6 +1248,7 @@ def chat(
             knowledge = build_knowledge_context(
                 req.message, enabled=req.use_knowledge, principal=principal
             )
+            fewshot = _distill_fewshot_block(req, principal, route_grade, _route_active)
         except Exception as exc:
             mapped = _storage_http_error(exc)
             if mapped is not None:
@@ -1222,7 +1257,7 @@ def chat(
 
         # 同一会话串行：两个标签页并发写同一 session 时不能同时改 turn/history。
         with assistant.serialized_turn():
-            with knowledge_prompt(assistant, knowledge):
+            with knowledge_prompt(assistant, knowledge), _fewshot_prompt(assistant, fewshot):
                 _begin_turn(assistant)
                 try:
                     # 一轮 = 一个 meter：provider 每次真实调用都会累加进来（含工具多轮）。
@@ -1383,6 +1418,7 @@ def chat_stream(
         knowledge = build_knowledge_context(
             req.message, enabled=req.use_knowledge, principal=principal
         )
+        fewshot = _distill_fewshot_block(req, principal, route_grade, _route_active)
     except Exception as exc:
         _dedup_fail(dedup_entry)
         mapped = _storage_http_error(exc)
@@ -1413,7 +1449,7 @@ def chat_stream(
         _begin_turn(assistant)
         meter = UsageMeter()
         try:
-            with knowledge_prompt(assistant, knowledge):
+            with knowledge_prompt(assistant, knowledge), _fewshot_prompt(assistant, fewshot):
                 # 建流前已开轮（turn_prepared）时不能再开一轮；生成器内部仍
                 # 会再授权一次，作为"等锁期间额度被用光"的兜底 —— 那次拒绝
                 # 只能走 done 帧（SSE 已建立，HTTP 状态改不了）。
