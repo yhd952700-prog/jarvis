@@ -2347,6 +2347,16 @@ def make_tools(
 
         tools = [tool for tool in tools if is_chat_tool_enabled(tool.tool_id)]
 
+    # S3-3：MCP 外部工具接入聊天工具面。只读发现缓存构建（不联网），
+    # 只暴露读类工具；开关关 / 无已启用 server / 无发现缓存时为空，
+    # 空配置冷启不受影响。写类外部工具不进聊天面（走网关审批口径）。
+    try:
+        from src.mcp_client.bridge import chat_tools_from_discovered
+
+        tools.extend(chat_tools_from_discovered(principal))
+    except Exception:  # noqa: BLE001 - MCP 面故障绝不能拖垮聊天工具集
+        pass
+
     return tools
 
 
