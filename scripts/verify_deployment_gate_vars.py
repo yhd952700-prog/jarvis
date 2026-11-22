@@ -312,7 +312,7 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
             "shipped system"
         ),
         "refs": (
-            "src/ai/providers.py:3998",  # 2026-11-22 重指（第三季 S3-4 巡检熔断监听接线使行号下移；S3-3 时为 3952）
+            "src/ai/providers.py:4230",  # 2026-11-22 重指（第三季 S3-5 CACHE 接线重写 providers.py 使行号下移；S3-4 时为 3998）
             "src/kernels/execution/__init__.py:501",
         ),
     },
