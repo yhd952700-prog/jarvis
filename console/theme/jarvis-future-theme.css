@@ -350,3 +350,24 @@ body.jf-on .jf-space-label-toggle:hover { color: #6fd3ff; }
   body.jf-on .wb-composer textarea { min-width: 0; flex: 1 1 auto; }
   body.jf-on .wb-main { height: auto !important; }
 }
+
+/* ================= F4 (第三季修复): 触控尺寸 44px ================= */
+/* wb 契约可点元素的主规则在 jarvis-theme.css 的 F4 节 (该文件先于本文件
+   加载且规则不按主题隔离, 未来主题同样生效)。本节只补未来主题注入的
+   可点元素 (jf-* 与中央语音钮): 同样只托大命中盒, 不改布局结构。
+   #jf-voice 本体 62x62 已达标, 不动。 */
+@media (max-width: 900px) {
+  .jf-tabs button, .jf-space-seg button, .jf-space-item, .jf-quiet-btn {
+    min-width: 44px; min-height: 44px;
+  }
+  body.jf-on .wb-right-close { min-width: 44px; min-height: 44px; }
+}
+/* 桌面 (>900px): 未来主题小钮同样只用伪元素扩域, 不改视觉密度
+   (.jf-switch button / .jf-quiet-btn 的扩域在 jarvis-theme.css F4 节)。 */
+@media (min-width: 901px) {
+  .jf-tabs button, .jf-space-seg button { position: relative; }
+  .jf-tabs button::after, .jf-space-seg button::after {
+    content: ""; position: absolute;
+    inset: min(0px, calc((100% - 44px) / 2));
+  }
+}

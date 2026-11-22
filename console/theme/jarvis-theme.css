@@ -425,3 +425,48 @@ body.jf-on .jt-big-cta { border-color: #38b6e8; background: rgba(56, 182, 232, .
   border-color: rgba(120, 144, 180, .30) !important;
   color: #c8d6ea !important;
 }
+
+/* ================= F4 (第三季修复): 触控尺寸 44px ================= */
+/* 口径: 量测清单 = wb DOM 契约 (docs/frontend-dom-contract.md, 71 选择器)
+   内的可点元素 + 本主题注入的可点元素。手机骨架已验收通过 (底部导航
+   4 项 / 输入框单行 / 无横向溢出), 本节只托大命中盒: 只用 min-width /
+   min-height, 不改任何布局结构、流向、定位与显隐。
+   实测基线 (360/390/412, 双主题): .wb-grid-btn 40x40、.wb-tries button
+   高 40.4、.wb-resume-row > * 高 30.8 不达标, 其余可见项已 >= 44;
+   不可见 (其它状态才出现) 的契约可点元素一并纳入同一规则防回潮。 */
+@media (max-width: 900px) {
+  .wb-grid-btn, .wb-help-btn, .wb-icon-btn, .wb-plus-btn, .wb-primary-btn,
+  .wb-quiet-btn, .wb-right-close, .wb-send-btn, .wb-voice-btn,
+  .wb-workspace-btn, .wb-jarvis-btn, .wb-bot, .wb-inbox-item,
+  .wb-spaces-item, .wb-tries button, .wb-routines button,
+  .wb-mention-picker button, .wb-popover button, .wb-context-menu button,
+  .wb-dialog button, .wb-msg-actions button, .wb-composer button,
+  .wb-search-panel button, .wb-first-open button, .wb-thinking button,
+  .wb-resume-row > *,
+  .jt-group-head, .jt-hub-item, .jt-hub-logout, .jt-menu button,
+  .jt-seg button, .jt-boss-card, .jf-space-item,
+  .os-bottom-nav > *, .os-topbar .os-icon-btn {
+    min-width: 44px; min-height: 44px;
+  }
+  .wb-dialog input, .wb-dialog select,
+  .wb-search-panel input[type="search"],
+  .wb-composer select, .wb-composer textarea {
+    min-width: 44px; min-height: 44px;
+  }
+}
+/* 桌面 (>900px): 保持视觉密度不加尺寸, 仅对实测/形态 <44px 的小钮用
+   伪元素把命中域扩到 44x44 (元素盒与布局流不变, 伪元素随元素命中)。 */
+@media (min-width: 901px) {
+  .wb-grid-btn, .wb-help-btn, .wb-icon-btn, .wb-plus-btn, .wb-quiet-btn,
+  .wb-right-close, .jt-group-head, .jt-hub-logout, .jf-switch button,
+  .jf-quiet-btn {
+    position: relative;
+  }
+  .wb-grid-btn::after, .wb-help-btn::after, .wb-icon-btn::after,
+  .wb-plus-btn::after, .wb-quiet-btn::after, .wb-right-close::after,
+  .jt-group-head::after, .jt-hub-logout::after, .jf-switch button::after,
+  .jf-quiet-btn::after {
+    content: ""; position: absolute;
+    inset: min(0px, calc((100% - 44px) / 2));
+  }
+}
