@@ -365,6 +365,7 @@ def register_local_jobs(
     register_update_check_job(scheduler)
     _register_intel_weekly_jobs(scheduler)
     _register_morning_brief_jobs(scheduler)
+    _register_daily_summary_jobs(scheduler)
     return scheduler.registered_jobs()
 
 
@@ -421,6 +422,27 @@ def _register_morning_brief_jobs(scheduler: LocalScheduler) -> bool:
             type(exc).__name__,
             exc,
         )
+        return False
+    return True
+
+
+def _register_daily_summary_jobs(scheduler: LocalScheduler) -> bool:
+    """Register + seed the S3-4 daily activity summary; failure-isolated
+    exactly like the morning brief (import/registration failure must
+    never break worker startup)."""
+    try:
+        from src.tasks.daily_summary import (
+            register_daily_summary_jobs,
+            seed_daily_summary_jobs,
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("daily summary not registered: import failed (%s: %s)", type(exc).__name__, exc)
+        return False
+    try:
+        register_daily_summary_jobs(scheduler)
+        seed_daily_summary_jobs(scheduler)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("daily summary not registered: register/seed failed (%s: %s)", type(exc).__name__, exc)
         return False
     return True
 
