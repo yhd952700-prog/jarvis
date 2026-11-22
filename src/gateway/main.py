@@ -2526,6 +2526,16 @@ def get_app() -> FastAPI:
 
         response = await call_next(request)
 
+        # S3-1 资源让路：网关收到真实请求即机主活跃信号（近似口径，
+        # 见 src/ai/resource_steward 的近似性标注）。触点只写内存时间
+        # 戳，开销可忽略；管家不可用时静默跳过，绝不影响请求本身。
+        try:
+            from ..ai.resource_steward import note_owner_activity
+
+            note_owner_activity()
+        except Exception:  # noqa: BLE001 - steward must never break requests
+            pass
+
         process_time = time.time() - start_time
         response.headers["X-Trace-ID"] = trace_id
 

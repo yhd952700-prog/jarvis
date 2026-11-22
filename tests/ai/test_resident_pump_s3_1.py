@@ -150,9 +150,24 @@ def test_wake_on_new_work(tmp_path):
     asyncio.run(main())
 
 
-def test_steward_missing_module_is_normal():
-    # src.ai.resource_steward does not exist in this tree.
+def test_steward_missing_module_is_normal(monkeypatch):
+    # Simulate the steward module being absent (it exists in the merged
+    # tree since the RES line landed): the hook must fall back to normal
+    # and never raise.
+    import sys
+
+    import src.ai
+
+    monkeypatch.delattr(src.ai, "resource_steward", raising=False)
+    monkeypatch.setitem(sys.modules, "src.ai.resource_steward", None)
     assert steward_pressure() == {"level": "normal"}
+
+
+def test_steward_present_module_returns_valid_level():
+    # Merged-tree integration with the RES line: the real steward module
+    # is importable and the hook passes through a valid level.
+    out = steward_pressure()
+    assert out.get("level") in ("normal", "busy", "strained")
 
 
 def test_strained_pauses_heavy_light_still_runs(tmp_path):
