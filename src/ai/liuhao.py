@@ -1604,6 +1604,18 @@ class LiuHaoAssistant:
                 "\n\n## 用户画像（来自 KAREN Personal Intelligence）\n" + summary
             )
 
+        # 机主纠错规矩（S3-2 纠错回路）：主助手注入全局规矩；针对单个
+        # Bot 的规矩在该 Bot 的 Agent.execute 处注入（见
+        # src/ai/correction_rules.py）。每轮动态读取，撤销立即失效。
+        try:
+            from .correction_rules import correction_rules_block
+
+            rules_block = correction_rules_block("")
+            if rules_block:
+                system_content += "\n\n" + rules_block
+        except Exception:  # noqa: BLE001 - 规矩注入失败不打断对话（模块内已记日志）
+            pass
+
         window_tokens, window_source = resolve_context_window(
             # ModelConfig 目前没有 context_window 字段（由模型配置线负责），
             # 先把 None 传进去：解析顺序退化为「内置家族表 → 保守 8192」。

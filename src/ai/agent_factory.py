@@ -546,6 +546,8 @@ class AgentFactory:
                 "resources": dict(spec.resources),
                 "sandbox_policy": spec.sandbox_policy,
                 "evaluation_suite": spec.evaluation_suite,
+                # 纠错规矩归属键（src/ai/correction_rules.py）。
+                "bot_key": principal,
             },
         )
 
@@ -607,6 +609,8 @@ class AgentFactory:
         # Store role profile info in agent metadata
         agent._role_profile = profile
         agent._capabilities = capabilities
+        # 纠错规矩归属键（src/ai/correction_rules.py）：按 Bot 名注入规矩。
+        agent.metadata["bot_key"] = name
 
         self._created[agent_id] = agent
         return agent
