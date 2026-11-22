@@ -265,7 +265,7 @@ def get_account_settings(account_id: str) -> Dict[str, Any]:
         "language": str(stored.get("language") or DEFAULT_LANGUAGE),
         "timezone": str(stored.get("timezone") or DEFAULT_TIMEZONE),
         "daily_digest_enabled": bool(stored.get("daily_digest_enabled", True)),
-        "cost_routing_enabled": bool(stored.get("cost_routing_enabled", False)),
+        "cost_routing_enabled": bool(stored.get("cost_routing_enabled", True)),
         "theme": theme if theme in ("light", "dark") else None,
         "notifications_read": _clean_read_keys(stored.get("notifications_read")),
         "version": int(stored.get("version") or 0),
@@ -292,8 +292,9 @@ def set_account_settings(account_id: str, **fields: Any) -> Dict[str, Any]:
     if "daily_digest_enabled" in fields and fields["daily_digest_enabled"] is not None:
         current["daily_digest_enabled"] = bool(fields["daily_digest_enabled"])
     if "cost_routing_enabled" in fields and fields["cost_routing_enabled"] is not None:
-        # 第二季 V9：成本智能路由开关，默认关（与 daily_digest 的默认开相反——
-        # 省档会改变应答模型，必须机主显式打开才生效）。
+        # 第二季 V9 成本智能路由开关；第三季 S3-1 起默认开（未设置时
+        # get_account_settings 返回 True）。这里只写机主显式传入的值：
+        # 显式关（False）存量必须被尊重，不得被默认开覆盖。
         current["cost_routing_enabled"] = bool(fields["cost_routing_enabled"])
     if "theme" in fields:
         # None = 清掉手动主题（回到跟随形态）；其它值只认 light/dark。

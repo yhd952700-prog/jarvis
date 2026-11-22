@@ -6,7 +6,8 @@
 - 账本 route_grade 列：老库迁移、record/read、usage_summary by_route；
 - 映射状态与价格护栏（省档不便宜/未定价 → 不生效且如实报原因）；
 - 省档优先链：轻活先打省档、省档失败自动升档回原链（Failover 语义）；
-- 账号开关默认关 + 往返。
+- 账号开关默认开（第三季 S3-1）+ 往返 + 显式值尊重；
+- LIUHAO_MODEL_ROUTER=off 急停优先于默认开。
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ import pytest
 
 from src.ai import cost_routing as cr
 from src.ai import model_router as mr
-from src.gateway import a2a, account_usage
+from src.gateway import a2a, account_usage, chat
 
 
 # ---------------------------------------------------------------- 分级
@@ -263,14 +264,72 @@ def test_provider_for_task_light_first_only_when_asked(monkeypatch):
 # ---------------------------------------------------------------- 开关
 
 
-def test_settings_cost_routing_default_off_and_roundtrip(monkeypatch):
+def test_settings_cost_routing_default_on_and_roundtrip(monkeypatch):
+    # 第三季 S3-1：未设置时默认开（原 V9 默认关口径已改）。
     state: dict = {}
     monkeypatch.setattr(a2a, "load_state", lambda: state)
     monkeypatch.setattr(a2a, "save_state", lambda s: state.update(s))
-    assert a2a.get_account_settings("acc1")["cost_routing_enabled"] is False
+    assert a2a.get_account_settings("acc1")["cost_routing_enabled"] is True
     a2a.set_account_settings("acc1", cost_routing_enabled=True)
     assert a2a.get_account_settings("acc1")["cost_routing_enabled"] is True
     a2a.set_account_settings("acc1", cost_routing_enabled=False)
     assert a2a.get_account_settings("acc1")["cost_routing_enabled"] is False
-    # 别的账号不受影响
-    assert a2a.get_account_settings("acc2")["cost_routing_enabled"] is False
+    # 别的未设置账号同样默认开，不受 acc1 显式关影响
+    assert a2a.get_account_settings("acc2")["cost_routing_enabled"] is True
+
+
+def test_settings_cost_routing_stored_explicit_values_respected(monkeypatch):
+    # 存量显式值必须被尊重：存量 False 不得被新默认开覆盖，存量 True 保持开。
+    state: dict = {
+        "settings": {
+            "acc-off": {"cost_routing_enabled": False},
+            "acc-on": {"cost_routing_enabled": True},
+        }
+    }
+    monkeypatch.setattr(a2a, "load_state", lambda: state)
+    monkeypatch.setattr(a2a, "save_state", lambda s: state.update(s))
+    assert a2a.get_account_settings("acc-off")["cost_routing_enabled"] is False
+    assert a2a.get_account_settings("acc-on")["cost_routing_enabled"] is True
+    assert a2a.get_account_settings("acc-unset")["cost_routing_enabled"] is True
+
+
+def _light_req():
+    return SimpleNamespace(
+        message="翻译一下：hello world", session_id="s-cr", model_id=None
+    )
+
+
+def test_route_decision_default_on_and_explicit_toggle(monkeypatch):
+    # chat 决策层：未设置 → light 轮路由生效；显式关 → 不生效；显式开 → 生效。
+    state: dict = {}
+    monkeypatch.setattr(a2a, "load_state", lambda: state)
+    monkeypatch.setattr(a2a, "save_state", lambda s: state.update(s))
+    grade, active = chat._route_decision(_light_req(), "acc1")
+    assert grade == "light"
+    assert active is True
+    a2a.set_account_settings("acc1", cost_routing_enabled=False)
+    grade, active = chat._route_decision(_light_req(), "acc1")
+    assert grade == "light"
+    assert active is False
+    a2a.set_account_settings("acc1", cost_routing_enabled=True)
+    grade, active = chat._route_decision(_light_req(), "acc1")
+    assert grade == "light"
+    assert active is True
+
+
+def test_env_off_kill_switch_overrides_default_on(monkeypatch):
+    # LIUHAO_MODEL_ROUTER=off 急停最高优先级：即便账号默认开，
+    # provider_for_task 也必须跳过省档链、直接走默认模型解析。
+    monkeypatch.setenv("LIUHAO_MODEL_ROUTER", "off")
+    assert mr._routing_disabled() is True
+    sentinel = object()
+    monkeypatch.setattr(mr, "resolve_provider", lambda *a, **k: sentinel)
+
+    def _must_not_call(**kwargs):
+        raise AssertionError("急停时不得构建省档链")
+
+    monkeypatch.setattr(mr, "resolve_light_first_chain", _must_not_call)
+    assert mr.provider_for_task("chat", light_first=True) is sentinel
+    # env 未设置时急停不触发（与新默认开不冲突）
+    monkeypatch.delenv("LIUHAO_MODEL_ROUTER", raising=False)
+    assert mr._routing_disabled() is False

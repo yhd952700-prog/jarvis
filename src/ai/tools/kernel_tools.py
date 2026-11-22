@@ -1630,7 +1630,7 @@ def make_tools(
     )
 
     # ============ 成本智能路由开关（第二季 V9） ============
-    # 一句话开关：账号设置 cost_routing_enabled（默认关）。status 如实报
+    # 一句话开关：账号设置 cost_routing_enabled（第三季 S3-1 起默认开）。status 如实报
     # 映射现状：未给 chat_light 指派模型/价格护栏不过时，明说「开了也不
     # 生效」及原因，不许只报「已开启」冒充在省钱。
     def cost_routing(action: str = "status", **kwargs: Any) -> str:
@@ -1648,7 +1648,7 @@ def make_tools(
                 mapping = light_mapping_status()
                 return _serialize({
                     "status": "ok",
-                    "enabled": bool(settings.get("cost_routing_enabled")),
+                    "enabled": bool(settings.get("cost_routing_enabled", True)),
                     "mapping": mapping,
                     "note": (
                         "已开启。" if enabled else "已关闭，全部对话走原模型链。"
@@ -1663,11 +1663,11 @@ def make_tools(
                 mapping = light_mapping_status()
                 return _serialize({
                     "status": "ok",
-                    "enabled": bool(settings.get("cost_routing_enabled")),
+                    "enabled": bool(settings.get("cost_routing_enabled", True)),
                     "mapping": mapping,
                     "note": (
                         "省档路由"
-                        + ("已开启" if settings.get("cost_routing_enabled") else "未开启（默认）")
+                        + ("已开启" if settings.get("cost_routing_enabled", True) else "未开启（已手动关闭）")
                         + (
                             f"；省档模型：{mapping['light_model']}（默认模型 {mapping['default_model']}）。"
                             if mapping["configured"] and mapping["price_ok"]
@@ -1689,7 +1689,7 @@ def make_tools(
             version="1.0.0",
             description=(
                 "成本智能路由（把明确的轻活交给更便宜的模型、硬活永远走原模型）："
-                "status 看开关与省档映射现状，enable/disable 开关（账号级，默认关）。"
+                "status 看开关与省档映射现状，enable/disable 开关（账号级，默认开）。"
                 "用户说「开启省钱模式/成本路由」「轻活走便宜模型」时用这个工具；"
                 "开了但没配省档映射时必须如实说明不生效的原因。"
             ),
