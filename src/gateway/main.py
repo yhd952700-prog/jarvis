@@ -2031,14 +2031,18 @@ async def lifespan(app: FastAPI):
         logger.warning("loop stall watchdog failed to start", exc_info=True)
 
     # S3-1 resident pump: lives and dies with this gateway process
-    # (shutdown boundary stated in its status surface). Registered
-    # without an executor until a Bot runner is bound at the call site:
-    # resident and observable, but it never claims work it cannot run.
+    # (shutdown boundary stated in its status surface).
+    # S3-2 binding (S3-1 leftover 2): the default pump now gets the
+    # orchestrator executor + probation gate from src/ai/pump_binding.py
+    # — DispatchQueue goal entries are executed via GoalTaskGraph /
+    # TeamOrchestrator, and probation Bots are hard-gated by
+    # check_dispatch on the pump path too.
     try:
+        from ..ai.pump_binding import bind_gateway_pump as _bind_gateway_pump
         from ..ai.resident_pump import ResidentPump as _ResidentPump
         from ..ai.resident_pump import register_pump as _register_pump
 
-        _pump = _register_pump(_ResidentPump("gateway-resident"))
+        _pump = _register_pump(_bind_gateway_pump(_ResidentPump("gateway-resident")))
         await _pump.start()
         app.state.resident_pump = _pump
         logger.info("Resident pump started (S3-1; gateway-process resident)")

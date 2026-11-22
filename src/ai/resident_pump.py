@@ -190,6 +190,7 @@ class ResidentPump:
                 "process stops (shutdown boundary, by design)"
             ),
             "executor_bound": self.executor is not None,
+            "gate_bound": self.gate is not None,
             "current_item_id": (self._current_item or {}).get("id"),
             "approval_id": self._approval_id,
             "tracked_goals": dict(self._tracked),

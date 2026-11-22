@@ -1,7 +1,10 @@
 """例程（任务 5）：定时 / webhook 触发的自动任务。
 
-定时（cron）与 webhook 是第一批触发器；新邮件 / 新消息 / 日历事件分别是
-第二批、第三批——没接的触发器不在创建接口里出现，不画假选项。
+定时（cron）与 webhook 是第一批触发器；第三季 S3-2 落地第二/三批：
+邮件触发（``email``，复用 ``src/ai/email_rules.py`` 的 Gmail 轮询链与
+两道开关，未接通如实报未接通）与日历触发（``calendar``，复用
+``CalendarStore.due_events``，经本地排程器周期轮询）。新消息触发器
+仍未接，不在创建接口里出现，不画假选项。
 
 持久化：全部状态落 SQLite（WAL），不是内存态——7-3 §12 的疑问已核实：
 本地排程器（``src/tasks/local_scheduler.py``）与提醒库都是 SQLite 落盘，
@@ -14,8 +17,11 @@
 - ``web_research``（C-额外补齐）：定时联网查询并把结果推送到聊天；
   复用 ``src.ai.web_research`` 的只读检索路径，联网检索开关没开时
   老实报错、查不到时老实说查不到，绝不编结果。
-需要模型干活的动作（例如“汇总邮件”）是 C 组后续的 ``agent_goal``，
-本轮不画假选项。
+需要模型干活的动作是 ``agent_goal``（第三季 S3-2 落地）：到点后按
+``action_text``（目标描述）+ ``agent_bot``（指定 Bot/员工，可空=队长）
+经 ``src/tasks/agent_goal.py`` 生成目标并派活执行——走既有
+GoalTaskGraph/TeamOrchestrator 与 DispatchQueue，不另造编排。运行记录、
+连续失败 3 次自动暂停与其它动作同口径，Token 用量记真实编排用量。
 
 失败：每次运行都记一条运行记录（触发原因/耗时/结果/产物/Token 用量/
 关联 plan_id），与审计用同一个 ``correlation_id``（即 run_id）。
@@ -54,8 +60,11 @@ logger = logging.getLogger(__name__)
 ROUTINE_ENV_VAR = "LIUHAO_ROUTINES_DB"
 TRIGGER_SCHEDULE = "schedule"
 TRIGGER_WEBHOOK = "webhook"
-# 第一批只开放这两种触发器；其它类型创建时直接 422，不画假选项。
-ALLOWED_TRIGGERS = (TRIGGER_SCHEDULE, TRIGGER_WEBHOOK)
+#: S3-2 第二批：新邮件触发（复用 email_rules 的 Gmail 轮询链）。
+TRIGGER_EMAIL = "email"
+#: S3-2 第三批：日历事件触发（复用 CalendarStore，本地排程器轮询）。
+TRIGGER_CALENDAR = "calendar"
+ALLOWED_TRIGGERS = (TRIGGER_SCHEDULE, TRIGGER_WEBHOOK, TRIGGER_EMAIL, TRIGGER_CALENDAR)
 ACTION_CHAT_MESSAGE = "chat_message"
 ACTION_CREATE_PLAN = "create_plan"
 ACTION_WEB_RESEARCH = "web_research"
@@ -65,8 +74,11 @@ ACTION_DAILY_DIGEST = "daily_digest"
 ACTION_EVENING_DIGEST = "evening_digest"
 #: 到点提醒休息（A2b 第 12 项）：午饭 12:00、熬夜 23:00，轻声提醒。
 ACTION_REST_REMINDER = "rest_reminder"
+#: S3-2：派模型干活的动作（目标描述在 action_text，执行 Bot 在 agent_bot）。
+ACTION_AGENT_GOAL = "agent_goal"
 ALLOWED_ACTIONS = (ACTION_CHAT_MESSAGE, ACTION_CREATE_PLAN, ACTION_WEB_RESEARCH,
-                   ACTION_DAILY_DIGEST, ACTION_EVENING_DIGEST, ACTION_REST_REMINDER)
+                   ACTION_DAILY_DIGEST, ACTION_EVENING_DIGEST, ACTION_REST_REMINDER,
+                   ACTION_AGENT_GOAL)
 AUTO_PAUSE_AFTER_FAILURES = 3
 
 PLAN_ROLES = ("captain", "researcher", "organizer", "reminder", "coder")
@@ -216,6 +228,50 @@ def resolve_timezone(name: str) -> ZoneInfo:
         raise RoutineError(422, "bad_timezone", f"时区看不懂：{name!r}（例如 Asia/Shanghai）") from None
 
 
+# ── S3-2 触发器配置校验 ──────────────────────────────────────
+
+def validate_trigger_config(trigger_type: str, raw: Any) -> Dict[str, Any]:
+    """校验并归一 email / calendar 触发器配置；不合法直接 422。
+
+    email：发件人/主题/正文关键词至少写一个（全空的规则永远不会命中，
+    等于画假选项，不许建）。calendar：mode 二选一——``before_start``
+    （事件开始前 N 分钟，N>=0 的整数）或 ``on_create``（事件新建，
+    即轮询首次见到这个未来事件时）。
+    schedule / webhook 不用配置，传了也忽略并归一为空 dict。
+    """
+    cfg = raw if isinstance(raw, dict) else {}
+    if trigger_type == TRIGGER_EMAIL:
+        out = {
+            "sender_contains": str(cfg.get("sender_contains") or "").strip(),
+            "subject_contains": str(cfg.get("subject_contains") or "").strip(),
+            "body_contains": str(cfg.get("body_contains") or "").strip(),
+        }
+        if not any(out.values()):
+            raise RoutineError(
+                422, "empty_trigger_config",
+                "邮件触发器至少要写一个匹配条件：发件人、主题或正文关键词",
+            )
+        return out
+    if trigger_type == TRIGGER_CALENDAR:
+        mode = str(cfg.get("mode") or "before_start").strip()
+        if mode not in ("before_start", "on_create"):
+            raise RoutineError(
+                422, "bad_trigger_config",
+                "日历触发器只认 before_start（开始前 N 分钟）或 on_create（事件新建）",
+            )
+        out = {"mode": mode}
+        if mode == "before_start":
+            minutes = cfg.get("minutes_before", 15)
+            if isinstance(minutes, bool) or not isinstance(minutes, int) or minutes < 0 or minutes > 10080:
+                raise RoutineError(
+                    422, "bad_trigger_config",
+                    "开始前分钟数必须是 0–10080 的整数",
+                )
+            out["minutes_before"] = minutes
+        return out
+    return {}
+
+
 # ── 存储 ─────────────────────────────────────────────────────
 
 _SCHEMA = """
@@ -234,6 +290,8 @@ CREATE TABLE IF NOT EXISTS routines (
     webhook_secret_hash  TEXT NOT NULL DEFAULT '',
     action_kind          TEXT NOT NULL DEFAULT 'chat_message',
     action_text          TEXT NOT NULL DEFAULT '',
+    agent_bot            TEXT NOT NULL DEFAULT '',
+    trigger_config_json  TEXT NOT NULL DEFAULT '{}',
     plan_title           TEXT NOT NULL DEFAULT '',
     plan_goal            TEXT NOT NULL DEFAULT '',
     plan_steps_json      TEXT NOT NULL DEFAULT '[]',
@@ -265,6 +323,14 @@ CREATE INDEX IF NOT EXISTS idx_routine_runs_routine ON routine_runs(routine_id, 
 CREATE TABLE IF NOT EXISTS routine_settings (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
+);
+-- S3-2 触发去重记账：同一封邮件 / 同一个日历事件对同一例程只触发一次，
+-- 落盘（与例程同库），重启后仍有效，不重复触发。
+CREATE TABLE IF NOT EXISTS routine_trigger_fires (
+    routine_id TEXT NOT NULL,
+    source_key TEXT NOT NULL,
+    fired_at   REAL NOT NULL,
+    PRIMARY KEY (routine_id, source_key)
 );
 """
 
@@ -306,6 +372,20 @@ class RoutineStore:
         self._conn.execute("PRAGMA busy_timeout=10000")
         with self._lock:
             self._conn.executescript(_SCHEMA)
+            # S3-2 旧库迁移：补 agent_bot / trigger_config_json 两列
+            # （CREATE TABLE IF NOT EXISTS 不会给已存在的表加列）。
+            cols = {
+                row[1]
+                for row in self._conn.execute("PRAGMA table_info(routines)")
+            }
+            if "agent_bot" not in cols:
+                self._conn.execute(
+                    "ALTER TABLE routines ADD COLUMN agent_bot TEXT NOT NULL DEFAULT ''"
+                )
+            if "trigger_config_json" not in cols:
+                self._conn.execute(
+                    "ALTER TABLE routines ADD COLUMN trigger_config_json TEXT NOT NULL DEFAULT '{}'"
+                )
             self._conn.commit()
 
     def close(self) -> None:
@@ -322,7 +402,9 @@ class RoutineStore:
                        trigger_type: str, schedule: str, timezone_name: str,
                        action_kind: str, action_text: str, plan_title: str,
                        plan_goal: str, plan_steps: Sequence[Dict[str, Any]],
-                       webhook_secret: str = "") -> Dict[str, Any]:
+                       webhook_secret: str = "", agent_bot: str = "",
+                       trigger_config: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        trigger_config = validate_trigger_config(trigger_type, trigger_config or {})
         routine_id = _new_id("routine")
         now = time.time()
         next_run: Optional[float] = None
@@ -341,13 +423,15 @@ class RoutineStore:
             self._conn.execute(
                 "INSERT INTO routines(routine_id, name, owner_account_id, created_by,"
                 " trigger_type, schedule, timezone, webhook_secret_hash, action_kind,"
-                " action_text, plan_title, plan_goal, plan_steps_json, enabled,"
+                " action_text, agent_bot, trigger_config_json, plan_title, plan_goal,"
+                " plan_steps_json, enabled,"
                 " auto_paused, consecutive_failures, last_run_at, next_run_at,"
                 " created_at, updated_at)"
-                " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,1,0,0,NULL,?,?,?)",
+                " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,0,0,NULL,?,?,?)",
                 (
                     routine_id, name, owner_account_id, created_by, trigger_type,
                     schedule, timezone_name, secret_hash, action_kind, action_text,
+                    str(agent_bot or ""), _dumps(trigger_config),
                     plan_title, plan_goal, _dumps(list(plan_steps)), next_run, now, now,
                 ),
             )
@@ -363,6 +447,7 @@ class RoutineStore:
             return None
         item = dict(row)
         item["plan_steps"] = _loads(item.pop("plan_steps_json"), [])
+        item["trigger_config"] = _loads(item.pop("trigger_config_json", "{}"), {})
         item["enabled"] = bool(item["enabled"])
         item["auto_paused"] = bool(item["auto_paused"])
         # 密钥只存哈希，永不外泄。
@@ -391,11 +476,26 @@ class RoutineStore:
         for row in rows:
             item = dict(row)
             item["plan_steps"] = _loads(item.pop("plan_steps_json"), [])
+            item["trigger_config"] = _loads(item.pop("trigger_config_json", "{}"), {})
             item["enabled"] = bool(item["enabled"])
             item["auto_paused"] = bool(item["auto_paused"])
             item.pop("webhook_secret_hash", None)
             items.append(item)
         return items
+
+    # ── S3-2 触发去重记账 ──
+
+    def claim_trigger_fire(self, routine_id: str, source_key: str) -> bool:
+        """原子地认领一次触发：首次返回 True，同一 (例程, 来源键)
+        再来返回 False。落盘记账，重启不重复触发。"""
+        with self._lock:
+            cursor = self._conn.execute(
+                "INSERT OR IGNORE INTO routine_trigger_fires(routine_id, source_key, fired_at)"
+                " VALUES(?,?,?)",
+                (routine_id, source_key, time.time()),
+            )
+            self._conn.commit()
+            return cursor.rowcount > 0
 
     def update_routine(self, routine_id: str, **fields: Any) -> Dict[str, Any]:
         allowed = {
@@ -1004,8 +1104,12 @@ def ensure_rest_reminder_routines(
 class RoutineRunner:
     """到点/触发时执行例程。一次 tick 里每个例程最多跑一次，不补跑一堆。"""
 
-    def __init__(self, store: Optional[RoutineStore] = None) -> None:
+    def __init__(self, store: Optional[RoutineStore] = None, *,
+                 agent_goal_runner: Any = None) -> None:
         self.store = store or get_routine_store()
+        # agent_goal 动作的成员执行器（测试注入假 runner；生产为 None，
+        # 走 agent_goal 模块的网关聊天默认路径）。
+        self.agent_goal_runner = agent_goal_runner
 
     def run_due(self, *, now: Optional[float] = None) -> List[Dict[str, Any]]:
         """跑所有到点的定时例程，返回本次的运行记录。
@@ -1075,10 +1179,14 @@ class RoutineRunner:
             "schedule": f"定时到点（{routine.get('schedule', '')}）",
             "webhook": "webhook 调用",
             "manual": "手动运行",
+            "email": "新邮件命中触发条件",
+            "calendar": "日历事件满足触发条件",
         }.get(trigger, trigger)
         run_reason = reason or default_reason
         try:
-            result_text, plan_id, artifacts = self._execute(routine)
+            outcome = self._execute(routine)
+            result_text, plan_id, artifacts = outcome[0], outcome[1], outcome[2]
+            tokens_used = int(outcome[3]) if len(outcome) > 3 else 0
             record = self.store.record_run(
                 routine_id=routine_id,
                 trigger=trigger,
@@ -1086,7 +1194,7 @@ class RoutineRunner:
                 status="success",
                 result_text=result_text,
                 artifacts=artifacts,
-                tokens_used=0,
+                tokens_used=tokens_used,
                 plan_id=plan_id,
                 started_at=started,
                 ended_at=time.time(),
@@ -1275,8 +1383,203 @@ class RoutineRunner:
             if not notify_chat(text):
                 raise RoutineError(500, "chat_notify_failed", "消息没能写进聊天（聊天记录不可用）")
             return text, "", artifacts
+        if kind == ACTION_AGENT_GOAL:
+            # S3-2：按目标描述 + 指定 Bot 生成目标并派活执行，走既有
+            # GoalTaskGraph/TeamOrchestrator 与 DispatchQueue（实现在
+            # src/tasks/agent_goal.py，本处不另造编排）。部分完成/失败
+            # 如实记为失败运行（连带连续失败计数与自动暂停纪律）。
+            from src.tasks.agent_goal import AgentGoalError, execute_agent_goal
+
+            goal_text = str(routine.get("action_text") or "").strip()
+            if not goal_text:
+                raise RoutineError(422, "empty_action", "agent_goal 例程要先写目标描述")
+            try:
+                out = execute_agent_goal(
+                    goal_text,
+                    bot_id=str(routine.get("agent_bot") or ""),
+                    owner_account_id=str(routine.get("owner_account_id") or ""),
+                    runner=self.agent_goal_runner,
+                )
+            except AgentGoalError as exc:
+                raise RoutineError(exc.status_code, exc.code, exc.message) from exc
+            if out.get("status") != "completed":
+                raise RoutineError(
+                    500, "agent_goal_incomplete",
+                    str(out.get("result_text") or "目标没有完成"),
+                )
+            return (
+                str(out.get("result_text") or ""),
+                "",
+                list(out.get("artifacts") or []),
+                int(out.get("tokens_used") or 0),
+            )
         raise RoutineError(422, "bad_action", f"不认识的例程动作：{kind!r}")
 
 
 def generate_webhook_secret() -> str:
     return secrets.token_urlsafe(32)
+
+
+# ── S3-2 邮件 / 日历触发轮询 ─────────────────────────────────
+# 由本地排程器周期调用（src/tasks/local_handlers.py 的
+# liuhao.routines.triggers 作业），不新造调度器。两个轮询都先认领
+# 去重记账（claim_trigger_fire）再执行，同一封邮件/同一个事件只
+# 触发一次，重启不重复。
+
+def email_trigger_status() -> Dict[str, Any]:
+    """邮件触发器的接通状态：直接转述 email_rules 的真实状态面，
+    未接通/开关没开都如实说，绝不假装在监听。"""
+    from src.ai.email_rules import mailbox_status
+
+    status = mailbox_status()
+    return {
+        "trigger": TRIGGER_EMAIL,
+        "listening": bool(status.get("connected")) and bool(status.get("rules_enabled")),
+        "connected": bool(status.get("connected")),
+        "rules_enabled": bool(status.get("rules_enabled")),
+        "note": status.get("note", ""),
+    }
+
+
+def poll_email_triggers(
+    store: Optional[RoutineStore] = None,
+    runner: Optional["RoutineRunner"] = None,
+    *,
+    messages: Optional[Sequence[Dict[str, Any]]] = None,
+    max_results: int = 10,
+) -> Dict[str, Any]:
+    """轮询一次邮件触发器：命中条件的例程各触发一次。
+
+    两道既有开关缺一不动（与 poll_gmail_once 同口径）：
+    ``LIUHAO_EMAIL_RULES_ENABLED`` 没开 -> reason="disabled"；
+    Google 没接通 -> reason="not_configured"。消息来源默认走
+    GmailClient（与 email_rules 轮询同一条链）；测试可注入
+    ``messages``（GmailClient.list_recent_unread 的返回形状）。
+    注意：本轮询与 email_rules 的草稿计划轮询各有各的去重账
+    （那边 seen 文件、这边 routine_trigger_fires 表），互不冒充。
+    """
+    from src.ai.email_rules import (
+        EmailMessage,
+        EmailRule,
+        email_rules_enabled,
+        match_rule,
+    )
+
+    store = store or get_routine_store()
+    runner = runner or RoutineRunner(store)
+    if not email_rules_enabled():
+        return {"ran": False, "reason": "disabled",
+                "note": "自动处理开关没开（LIUHAO_EMAIL_RULES_ENABLED），邮件触发器本轮跳过。",
+                "status": email_trigger_status()}
+    if messages is None:
+        from src.integrations.google_workspace import GmailClient, is_google_configured
+
+        if not is_google_configured():
+            return {"ran": False, "reason": "not_configured",
+                    "note": "Google 账号还没接通（没有 OAuth token），邮件触发器没在监听。",
+                    "status": email_trigger_status()}
+        messages = GmailClient().list_recent_unread(max_results=max_results)
+    routines = [
+        r for r in store.list_routines(limit=500)
+        if r.get("trigger_type") == TRIGGER_EMAIL and r.get("enabled")
+        and not r.get("auto_paused")
+    ]
+    fired: List[Dict[str, Any]] = []
+    paused_all = store.get_paused_all()
+    for raw in messages:
+        message_id = str(raw.get("id") or raw.get("message_id") or "")
+        if not message_id:
+            continue
+        email = EmailMessage(
+            message_id=message_id,
+            sender=str(raw.get("from") or raw.get("sender") or ""),
+            subject=str(raw.get("subject") or ""),
+            snippet=str(raw.get("snippet") or ""),
+            body=str(raw.get("body") or ""),
+            received_at=str(raw.get("date") or raw.get("received_at") or ""),
+        )
+        for routine in routines:
+            cfg = routine.get("trigger_config") or {}
+            rule = EmailRule(
+                id=str(routine.get("routine_id")),
+                sender_contains=str(cfg.get("sender_contains") or ""),
+                subject_contains=str(cfg.get("subject_contains") or ""),
+                body_contains=str(cfg.get("body_contains") or ""),
+            )
+            if not match_rule(email, rule):
+                continue
+            source_key = f"email:{message_id}"
+            if paused_all:
+                continue
+            if not store.claim_trigger_fire(str(routine["routine_id"]), source_key):
+                continue
+            record = runner.run_once(
+                routine, trigger="email",
+                reason=f"新邮件命中（发件人 {email.sender}，主题「{email.subject}」）",
+            )
+            fired.append({"routine_id": routine["routine_id"],
+                          "source_key": source_key, "run": record})
+    return {"ran": True, "fetched": len(messages), "fired": fired,
+            "note": f"本轮检查 {len(messages)} 封未读，触发 {len(fired)} 次。"}
+
+
+def poll_calendar_triggers(
+    store: Optional[RoutineStore] = None,
+    runner: Optional["RoutineRunner"] = None,
+    *,
+    calendar_store: Any = None,
+    now: Optional[datetime] = None,
+) -> Dict[str, Any]:
+    """轮询一次日历触发器：满足条件的事件各触发一次。
+
+    before_start：事件开始前 N 分钟内（用 CalendarStore.due_events
+    取 [now, now+N] 窗口）触发，来源键含事件 id 与开始时刻，改期后
+    的新开始时刻算新的一次。on_create：轮询首次见到某个未来事件
+    即触发（去重表保证只此一次；已开始/已过去的事件不补触发）。
+    """
+    store = store or get_routine_store()
+    runner = runner or RoutineRunner(store)
+    if calendar_store is None:
+        from src.calendar_ledger.calendar_store import CalendarStore
+
+        calendar_store = CalendarStore()
+    moment = now or datetime.now(timezone.utc)
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    routines = [
+        r for r in store.list_routines(limit=500)
+        if r.get("trigger_type") == TRIGGER_CALENDAR and r.get("enabled")
+        and not r.get("auto_paused")
+    ]
+    fired: List[Dict[str, Any]] = []
+    if store.get_paused_all():
+        return {"ran": True, "fired": fired, "note": "全局暂停中，日历触发本轮跳过。"}
+    for routine in routines:
+        cfg = routine.get("trigger_config") or {}
+        mode = str(cfg.get("mode") or "before_start")
+        if mode == "before_start":
+            minutes = int(cfg.get("minutes_before") or 0)
+            events = calendar_store.due_events(now=moment, within_minutes=minutes)
+            for event in events:
+                source_key = f"calendar:{event.id}:before:{event.start.isoformat()}"
+                if not store.claim_trigger_fire(str(routine["routine_id"]), source_key):
+                    continue
+                record = runner.run_once(
+                    routine, trigger="calendar",
+                    reason=f"日历事件「{event.title}」将在 {minutes} 分钟内开始（{event.start.isoformat()}）",
+                )
+                fired.append({"routine_id": routine["routine_id"],
+                              "source_key": source_key, "run": record})
+        else:  # on_create
+            for event in calendar_store.list(start=moment):
+                source_key = f"calendar:{event.id}:created"
+                if not store.claim_trigger_fire(str(routine["routine_id"]), source_key):
+                    continue
+                record = runner.run_once(
+                    routine, trigger="calendar",
+                    reason=f"日历新事件「{event.title}」（{event.start.isoformat()}）",
+                )
+                fired.append({"routine_id": routine["routine_id"],
+                              "source_key": source_key, "run": record})
+    return {"ran": True, "fired": fired,
+            "note": f"本轮日历触发 {len(fired)} 次。"}

@@ -57,6 +57,12 @@ EMAIL_POLL_KEY_PREFIX = "liuhao.email.poll"
 DEFAULT_EMAIL_POLL_SECONDS = 900.0
 MIN_EMAIL_POLL_SECONDS = 60.0
 
+#: S3-2 例程邮件/日历触发轮询（src/tasks/routines.py 的 poll_*_triggers）。
+ROUTINE_TRIGGERS_JOB = "liuhao.routines.triggers"
+ROUTINE_TRIGGERS_KEY_PREFIX = "liuhao.routines.triggers"
+DEFAULT_ROUTINE_TRIGGERS_SECONDS = 300.0
+MIN_ROUTINE_TRIGGERS_SECONDS = 30.0
+
 
 def heartbeat_interval_seconds() -> float:
     """``LIUHAO_LOCAL_HEARTBEAT_INTERVAL`` in seconds (default 300, min 10)."""
@@ -223,6 +229,77 @@ async def email_poll(
     return {**result, "next_run_at": next_run_at.isoformat()}
 
 
+def routine_triggers_interval_seconds() -> float:
+    """``LIUHAO_ROUTINE_TRIGGERS_INTERVAL`` in seconds (default 300, min 30)."""
+    raw = os.environ.get("LIUHAO_ROUTINE_TRIGGERS_INTERVAL")
+    if not raw:
+        return DEFAULT_ROUTINE_TRIGGERS_SECONDS
+    try:
+        value = float(raw)
+    except ValueError as exc:
+        raise ValueError(
+            f"LIUHAO_ROUTINE_TRIGGERS_INTERVAL must be a number, got {raw!r}"
+        ) from exc
+    if value < MIN_ROUTINE_TRIGGERS_SECONDS:
+        raise ValueError(
+            f"LIUHAO_ROUTINE_TRIGGERS_INTERVAL must be >= {MIN_ROUTINE_TRIGGERS_SECONDS:g}s"
+        )
+    return value
+
+
+async def routine_triggers_poll(
+    scheduler: LocalScheduler,
+    interval_seconds: float | None = None,
+    **_: Any,
+) -> Dict[str, Any]:
+    """跑一次例程邮件/日历触发轮询，并按间隔重新入队自己（S3-2）。
+
+    邮件侧两道开关没开/未接通时 poll_email_triggers 如实回报原因、
+    不触发；日历侧走本机 CalendarStore。去重记账在例程库里落盘，
+    本作业崩溃重跑不会重复触发。
+    """
+    from src.tasks.routines import (
+        RoutineRunner,
+        get_routine_store,
+        poll_calendar_triggers,
+        poll_email_triggers,
+    )
+
+    interval = (
+        routine_triggers_interval_seconds()
+        if interval_seconds is None else float(interval_seconds)
+    )
+    if interval < MIN_ROUTINE_TRIGGERS_SECONDS:
+        raise ValueError(f"interval_seconds must be >= {MIN_ROUTINE_TRIGGERS_SECONDS:g}")
+    store = get_routine_store()
+    runner = RoutineRunner(store)
+    email_result = await asyncio.to_thread(poll_email_triggers, store, runner)
+    calendar_result = await asyncio.to_thread(poll_calendar_triggers, store, runner)
+    scheduler.audit_event(
+        "local_scheduler.routine_triggers",
+        "success",
+        {
+            "email_ran": bool(email_result.get("ran")),
+            "email_reason": email_result.get("reason", ""),
+            "email_fired": len(email_result.get("fired") or []),
+            "calendar_fired": len(calendar_result.get("fired") or []),
+            "scheduler_owner": scheduler.owner,
+        },
+    )
+    next_run_at = scheduler.now() + timedelta(seconds=interval)
+    scheduler.enqueue(
+        ROUTINE_TRIGGERS_JOB,
+        run_at=next_run_at,
+        job_key=f"{ROUTINE_TRIGGERS_KEY_PREFIX}:{next_run_at.isoformat()}",
+        payload={"interval_seconds": interval},
+    )
+    return {
+        "email": email_result,
+        "calendar": calendar_result,
+        "next_run_at": next_run_at.isoformat(),
+    }
+
+
 def register_local_jobs(
     scheduler: LocalScheduler, *, reminder_service=None
 ) -> List[str]:
@@ -259,6 +336,12 @@ def register_local_jobs(
     scheduler.register(
         EMAIL_POLL_JOB,
         _make_email_poll_handler(scheduler),
+        reentrant=True,
+    )
+    # S3-2 例程触发轮询：去重记账落盘在例程库，崩溃后重跑不重复触发。
+    scheduler.register(
+        ROUTINE_TRIGGERS_JOB,
+        _make_routine_triggers_handler(scheduler),
         reentrant=True,
     )
 
@@ -352,7 +435,15 @@ def seed_local_jobs(scheduler: LocalScheduler) -> List[int]:
         job_key=f"{EMAIL_POLL_KEY_PREFIX}:{email_run_at.isoformat()}",
         payload={"interval_seconds": email_poll_interval_seconds()},
     )
-    return [job_id, backup_job_id, email_job_id]
+    # S3-2 例程触发轮询：首启排在第一个间隔之后，job_key 按时刻派生。
+    triggers_run_at = scheduler.now() + timedelta(seconds=routine_triggers_interval_seconds())
+    triggers_job_id = scheduler.enqueue(
+        ROUTINE_TRIGGERS_JOB,
+        run_at=triggers_run_at,
+        job_key=f"{ROUTINE_TRIGGERS_KEY_PREFIX}:{triggers_run_at.isoformat()}",
+        payload={"interval_seconds": routine_triggers_interval_seconds()},
+    )
+    return [job_id, backup_job_id, email_job_id, triggers_job_id]
 
 
 def _make_heartbeat_handler(scheduler: LocalScheduler):
@@ -372,6 +463,13 @@ def _make_daily_backup_handler(scheduler: LocalScheduler):
 def _make_email_poll_handler(scheduler: LocalScheduler):
     async def handler(interval_seconds: float | None = None, **_: Any) -> Dict[str, Any]:
         return await email_poll(scheduler, interval_seconds)
+
+    return handler
+
+
+def _make_routine_triggers_handler(scheduler: LocalScheduler):
+    async def handler(interval_seconds: float | None = None, **_: Any) -> Dict[str, Any]:
+        return await routine_triggers_poll(scheduler, interval_seconds)
 
     return handler
 
