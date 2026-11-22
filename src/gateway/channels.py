@@ -115,6 +115,90 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         )
         return result
 
+    # ── 渠道白名单管理面（Owner 专属；变更全记审计）─────────────────
+
+    @router.get("/{name}/whitelist")
+    def get_whitelist_endpoint(
+        name: str, viewer: Any = Depends(dependency)
+    ) -> Dict[str, Any]:
+        """查一个渠道的白名单：存储成员、env 种子、生效成员。"""
+        from src.ai.channels import WIRED_CHANNELS, get_channel, whitelist_status
+
+        _require_root(viewer)
+        try:
+            key = get_channel(name)["name"]
+        except KeyError as exc:
+            raise HTTPException(
+                status_code=404, detail={"code": "channel_not_found", "message": str(exc)}
+            ) from exc
+        if key not in WIRED_CHANNELS:
+            raise HTTPException(
+                status_code=409,
+                detail={"code": "channel_not_ready", "message": f"渠道「{key}」还没接入，没有白名单。"},
+            )
+        for entry in whitelist_status():
+            if entry["channel"] == key:
+                return entry
+        raise HTTPException(status_code=404, detail={"code": "channel_not_found", "message": key})
+
+    @router.post("/{name}/whitelist")
+    def add_whitelist_endpoint(
+        name: str, body: Dict[str, Any], viewer: Any = Depends(dependency)
+    ) -> Dict[str, Any]:
+        """把一个账号加进渠道白名单。"""
+        from src.ai.channels import ChannelNotReadyError, add_to_whitelist
+
+        owner = _require_root(viewer)
+        member = str((body or {}).get("sender_id") or "")
+        try:
+            result = add_to_whitelist(name, member, actor=owner)
+        except KeyError as exc:
+            raise HTTPException(
+                status_code=404, detail={"code": "channel_not_found", "message": str(exc)}
+            ) from exc
+        except ChannelNotReadyError as exc:
+            raise HTTPException(
+                status_code=409, detail={"code": "channel_not_ready", "message": str(exc)}
+            ) from exc
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=400, detail={"code": "bad_member", "message": str(exc)}
+            ) from exc
+        _audit(
+            "channel.whitelist_added", principal_id=owner, outcome="success",
+            details={"channel": name, "member": result["member"]}, correlation_id="",
+        )
+        return result
+
+    @router.post("/{name}/whitelist/remove")
+    def remove_whitelist_endpoint(
+        name: str, body: Dict[str, Any], viewer: Any = Depends(dependency)
+    ) -> Dict[str, Any]:
+        """从渠道白名单删一个账号（env 种子成员与删到零的两道闸会拒绝）。"""
+        from src.ai.channels import ChannelNotReadyError, remove_from_whitelist
+
+        owner = _require_root(viewer)
+        member = str((body or {}).get("sender_id") or "")
+        try:
+            result = remove_from_whitelist(name, member, actor=owner)
+        except KeyError as exc:
+            raise HTTPException(
+                status_code=404, detail={"code": "channel_not_found", "message": str(exc)}
+            ) from exc
+        except ChannelNotReadyError as exc:
+            raise HTTPException(
+                status_code=409, detail={"code": "channel_not_ready", "message": str(exc)}
+            ) from exc
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=409, detail={"code": "whitelist_guard", "message": str(exc)}
+            ) from exc
+        _audit(
+            "channel.whitelist_removed", principal_id=owner, outcome="success",
+            details={"channel": name, "member": result["member"]}, correlation_id="",
+        )
+        return result
+
     # ── webhook：不走人类登录，认平台自己的签名 ─────────────────────
 
     @router.post("/webhook/telegram")
