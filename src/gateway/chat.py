@@ -726,9 +726,9 @@ def _route_decision(req: "ChatRequest", principal: str) -> tuple:
             # 传入时不至于查错账号的设置）。
             account = principal[len("user-"):] if str(principal).startswith("user-") else str(principal)
             active = bool(
-                get_account_settings(account).get("cost_routing_enabled")
+                get_account_settings(account).get("cost_routing_enabled", True)
             )
-        except Exception:  # noqa: BLE001 - 设置读不到按未开启（默认关语义）
+        except Exception:  # noqa: BLE001 - 设置读取失败按未开启（故障兜底，非默认口径；默认开见 a2a.get_account_settings）
             active = False
     return grade, active
 
