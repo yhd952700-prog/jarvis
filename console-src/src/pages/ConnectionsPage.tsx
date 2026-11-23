@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { api, humanOAuthError } from "../api";
+import { api, humanOAuthError } from "../apiFaces";
 import { StateView, useLoad } from "../hooks";
 
 // 连接中心 (S3-3 CONNCTR UI-READINESS): aggregated list from the

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { api } from "../api";
+import { api } from "../apiFaces";
 import { StateView, useLoad } from "../hooks";
 
 // 治理面 (S3-4 GOV): status overview, pause/resume with scope,
