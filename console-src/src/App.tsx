@@ -7,7 +7,7 @@ function Login({onDone}:{onDone:()=>void}){const[mode,setMode]=useState("login")
  <div className="os-login-tabs" role="tablist" aria-label="登录或创建账户"><button role="tab" aria-selected={mode==="login"} onClick={()=>setMode("login")}>登录</button><button role="tab" aria-selected={mode==="register"} onClick={()=>setMode("register")}>创建账户</button></div>
  <label>账号<input value={u} onChange={e=>setU(e.target.value)}/></label><label>密码<input type="password" value={p} onChange={e=>setP(e.target.value)}/></label>{err&&<p role="alert">{err}</p>}
  <button className="wb-primary-btn" onClick={submit}>{mode==="login"?"登录":"创建账户"}</button>
- <p><a href="https://github.com" target="_blank" rel="noreferrer">下载 Windows 桌面版</a></p>
+ <p><a href="https://github.com/yhd952700-prog/YHD/releases/latest" target="_blank" rel="noreferrer">下载 Windows 桌面版</a></p>
  <p className="os-login-foot">登录即代表同意以同一账号在各端使用。</p></div></div>}
 function Wizard({onDone}:{onDone:()=>void}){return <div className="wb-wizard"><h2>欢迎使用贾维斯</h2><p>先确认你的时区，这样提醒和安排的时间才准确。</p><TimezoneForm/><button className="wb-primary-btn" onClick={()=>{localStorage.setItem("jarvis.wizard.done.v1","1");onDone()}}>完成，进入工作台</button></div>}
 export default function App(){const[authed,setAuthed]=useState<boolean|null>(null);const[page,setPage]=useState("workbench");
