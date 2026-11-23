@@ -212,3 +212,6 @@ signing/private/
 
 # 内部协作清单（不随包、不入库）
 /src/selfmod/T1-REMAINING-CHECKLIST.md
+
+console-next/
+console-src/node_modules/
