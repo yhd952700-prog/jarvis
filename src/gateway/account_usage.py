@@ -146,6 +146,17 @@ def _connect() -> sqlite3.Connection:
             "CREATE INDEX IF NOT EXISTS idx_usage_correlation "
             "ON account_usage_events(correlation_id)"
         )
+        # R2 修复：usage 汇总按 key_owner 过滤/分组、成员视角按 actor 过滤，
+        # 两列原先都无索引，大账本下只能全表扫。IF NOT EXISTS 兼容既有库，
+        # 补索引不改数据、迁移安全。
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS idx_usage_key_owner "
+            "ON account_usage_events(key_owner)"
+        )
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS idx_usage_actor "
+            "ON account_usage_events(actor)"
+        )
         connection.commit()
         _initialised[path] = True
     return connection
@@ -296,16 +307,74 @@ def _billing_report(
     from ..ai.economy import BillingEngine
 
     billing = BillingEngine(_price_table(models))
+    # R2 修复（usage 端点延迟随账本线性增长）：旧实现逐行重放
+    # ``BillingEngine.record_usage``，该方法带 ``@observe``，每行都走一遍
+    # 日志脱敏正则格式化链，1,513 行单次汇总触发 3,026 次日志格式化
+    # （约占单次调用 98% 耗时）。这里改走单遍无副作用计算：
+    # ``estimate_cost`` 是与 ``record_usage`` 共用 ``_price`` 的纯函数，
+    # 逐行算价、按模型聚合——每行成本的浮点累加顺序与旧实现完全一致，
+    # 报表数值逐项不变，但不再产生任何逐行日志。
+    aggregates: Dict[str, Dict[str, float]] = {}
     for usage in usages:
         # 兼容旧三元组调用方（如 a2a 的 Bot 用量汇总）：缺缓存两元按 0。
         model, tokens_in, tokens_out = usage[0], usage[1], usage[2]
         cache_read = usage[3] if len(usage) > 3 else 0
         cache_write = usage[4] if len(usage) > 4 else 0
-        billing.record_usage(
+        cost = billing.estimate_cost(
             model, tokens_in, tokens_out,
             cache_read=cache_read, cache_write=cache_write,
         )
-    return billing.usage_report()
+        agg = aggregates.setdefault(
+            model,
+            {
+                "tokens_in": 0.0,
+                "tokens_out": 0.0,
+                "tokens_cache_read": 0.0,
+                "tokens_cache_write": 0.0,
+                "total_tokens": 0.0,
+                "cost": 0.0,
+                "unknown": 0.0,
+            },
+        )
+        agg["tokens_in"] += tokens_in
+        agg["tokens_out"] += tokens_out
+        agg["tokens_cache_read"] += max(0, int(cache_read or 0))
+        agg["tokens_cache_write"] += max(0, int(cache_write or 0))
+        agg["total_tokens"] += tokens_in + tokens_out
+        if cost is None:
+            agg["unknown"] = 1.0
+        else:
+            agg["cost"] += float(cost)
+    # 报表组装与 ``BillingEngine.usage_report`` 逐字段同构（键、取整、
+    # 未知模型口径一致），调用方拿到的结构与数值不变。
+    models_report: Dict[str, Dict[str, Any]] = {}
+    unknown_models: List[str] = []
+    for model, agg in aggregates.items():
+        unknown = bool(agg.get("unknown"))
+        if unknown:
+            unknown_models.append(model)
+        models_report[model] = {
+            "tokens_in": agg["tokens_in"],
+            "tokens_out": agg["tokens_out"],
+            "tokens_cache_read": agg.get("tokens_cache_read", 0.0),
+            "tokens_cache_write": agg.get("tokens_cache_write", 0.0),
+            "total_tokens": agg["total_tokens"],
+            "cost": None if unknown else round(agg["cost"], 6),
+            "pricing_status": "unknown" if unknown else "priced",
+            "message": BillingEngine.UNKNOWN_COST_MESSAGE if unknown else "",
+        }
+    total_cost = sum(
+        agg["cost"] for agg in aggregates.values() if not agg.get("unknown")
+    )
+    return {
+        "models": models_report,
+        "total_tokens": sum(a["total_tokens"] for a in aggregates.values()),
+        "total_cost": round(total_cost, 6),
+        "total_cost_complete": not unknown_models,
+        "unknown_models": unknown_models,
+        "message": BillingEngine.UNKNOWN_COST_MESSAGE if unknown_models else "",
+        "model_count": len(aggregates),
+    }
 
 
 def _usage_tuple(row: Any) -> "tuple[str, int, int, int, int]":
@@ -358,43 +427,93 @@ def usage_summary(
     scope_owners = None
     if owners is not None:
         scope_owners = tuple(dict.fromkeys(str(item) for item in owners if item))
-    with _lock, _connect() as connection:
-        if scope_owners is None:
-            sql = "SELECT actor, key_owner, model, tokens_in, tokens_out, tokens_cache_read, tokens_cache_write, route_grade, reasoning FROM account_usage_events"
-            params: tuple = ()
-        elif not scope_owners:
-            sql = "SELECT actor, key_owner, model, tokens_in, tokens_out, tokens_cache_read, tokens_cache_write, route_grade, reasoning FROM account_usage_events WHERE 0"
-            params = ()
+
+    # R2 修复：汇总改走 SQL 侧 GROUP BY 聚合（整数求和精确、行数无关），
+    # 不再把全表拉回 Python 逐行分桶。成员视角的 actor 过滤同样下推 SQL，
+    # 与旧实现「fetch 后按 actor == pid 过滤」语义一致。
+    clauses: List[str] = []
+    params: List[Any] = []
+    if scope_owners is not None:
+        if not scope_owners:
+            clauses.append("0")
         else:
             placeholders = ",".join(["?"] * len(scope_owners))
-            sql = (
-                "SELECT actor, key_owner, model, tokens_in, tokens_out, tokens_cache_read, tokens_cache_write, route_grade, reasoning "
-                f"FROM account_usage_events WHERE key_owner IN ({placeholders})"
-            )
-            params = scope_owners
-        rows = connection.execute(sql, params).fetchall()
-
+            clauses.append(f"key_owner IN ({placeholders})")
+            params.extend(scope_owners)
     if not include_callers:
         # 成员侧只统计本人发起的调用；借用记录仍留在账本里供根账号核对。
-        rows = [row for row in rows if str(row["actor"] or "") == pid]
+        clauses.append("actor = ?")
+        params.append(pid)
+    where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
+    params_t = tuple(params)
+
+    def _grouped(connection: sqlite3.Connection, field: str) -> List[Dict[str, Any]]:
+        grouped_rows = connection.execute(
+            f"SELECT {field} AS bucket_key, COUNT(*) AS calls, "
+            "COALESCE(SUM(tokens_in), 0) AS tokens_in, "
+            "COALESCE(SUM(tokens_out), 0) AS tokens_out, "
+            "COALESCE(SUM(tokens_cache_read), 0) AS tokens_cache_read, "
+            "COALESCE(SUM(tokens_cache_write), 0) AS tokens_cache_write "
+            f"FROM account_usage_events{where} GROUP BY {field}",
+            params_t,
+        ).fetchall()
+        buckets: List[Dict[str, Any]] = []
+        for grouped in grouped_rows:
+            tokens_in = int(grouped["tokens_in"] or 0)
+            tokens_out = int(grouped["tokens_out"] or 0)
+            buckets.append(
+                {
+                    field: str(grouped["bucket_key"] or ""),
+                    "calls": int(grouped["calls"] or 0),
+                    "tokens_in": tokens_in,
+                    "tokens_out": tokens_out,
+                    "tokens_cache_read": int(grouped["tokens_cache_read"] or 0),
+                    "tokens_cache_write": int(grouped["tokens_cache_write"] or 0),
+                    "total_tokens": tokens_in + tokens_out,
+                }
+            )
+        return sorted(buckets, key=lambda item: item[field])
+
+    with _lock, _connect() as connection:
+        totals = connection.execute(
+            "SELECT COUNT(*) AS calls, "
+            "COALESCE(SUM(tokens_in), 0) AS tokens_in, "
+            "COALESCE(SUM(tokens_out), 0) AS tokens_out, "
+            "COALESCE(SUM(tokens_cache_read), 0) AS tokens_cache_read, "
+            "COALESCE(SUM(tokens_cache_write), 0) AS tokens_cache_write "
+            f"FROM account_usage_events{where}",
+            params_t,
+        ).fetchone()
+        by_key_owner = _grouped(connection, "key_owner")
+        route_buckets = _grouped(connection, "route_grade")
+        by_reasoning = _grouped(connection, "reasoning")
+        by_actor = _grouped(connection, "actor") if include_callers else None
+        # 计费只需窄列（route_grade + model + 四个 token 列）：单遍取回后
+        # 在内存按分级切分，喂给无副作用的 _billing_report 逐行算价。
+        billing_rows = connection.execute(
+            "SELECT route_grade, model, tokens_in, tokens_out, "
+            "tokens_cache_read, tokens_cache_write "
+            f"FROM account_usage_events{where}",
+            params_t,
+        ).fetchall()
 
     summary: Dict[str, Any] = {
         "principal": pid,
         "scope": "subtree" if include_callers else "self",
         "callers_visible": bool(include_callers),
-        "calls": len(rows),
-        "tokens_in": sum(int(row["tokens_in"] or 0) for row in rows),
-        "tokens_out": sum(int(row["tokens_out"] or 0) for row in rows),
-        "tokens_cache_read": sum(int(row["tokens_cache_read"] or 0) for row in rows),
-        "tokens_cache_write": sum(int(row["tokens_cache_write"] or 0) for row in rows),
+        "calls": int(totals["calls"] or 0),
+        "tokens_in": int(totals["tokens_in"] or 0),
+        "tokens_out": int(totals["tokens_out"] or 0),
+        "tokens_cache_read": int(totals["tokens_cache_read"] or 0),
+        "tokens_cache_write": int(totals["tokens_cache_write"] or 0),
     }
     summary["total_tokens"] = summary["tokens_in"] + summary["tokens_out"]
-    summary["by_key_owner"] = _aggregate(rows, "key_owner")
+    summary["by_key_owner"] = by_key_owner
     # 第二季 V9：按路由分级拆账（light/hard/pinned/''=未分级旧行），每档带
     # 与总量同一口径的成本字段；未定价模型 cost=None 如实透传。
     by_route: List[Dict[str, Any]] = []
-    for bucket in _aggregate(rows, "route_grade"):
-        grade_rows = [r for r in rows if str(r["route_grade"] or "") == bucket["route_grade"]]
+    for bucket in route_buckets:
+        grade_rows = [r for r in billing_rows if str(r["route_grade"] or "") == bucket["route_grade"]]
         bucket.update(
             _cost_fields(
                 _billing_report(
@@ -407,16 +526,16 @@ def usage_summary(
     summary["by_route"] = by_route
     # 第三季 S3-3：按深度参数标签拆账（'' = 未带深度参数），能分辨哪些
     # 调用带了 effort/thinking 参数及其调用量/token 量。
-    summary["by_reasoning"] = _aggregate(rows, "reasoning")
+    summary["by_reasoning"] = by_reasoning
     if include_callers:
         # 调用者身份只对根账号可见；成员响应里连这个键都不出现。
-        summary["by_actor"] = _aggregate(rows, "actor")
+        summary["by_actor"] = by_actor
     # 成本：与预算护栏同一口径；未定价模型 ``cost=None`` 且明确提示，绝不按 0 元。
     summary.update(
         _cost_fields(
             _billing_report(
-                (str(row["model"] or "") for row in rows),
-                (_usage_tuple(row) for row in rows),
+                (str(row["model"] or "") for row in billing_rows),
+                (_usage_tuple(row) for row in billing_rows),
             )
         )
     )
