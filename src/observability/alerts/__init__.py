@@ -200,8 +200,25 @@ def _persist_rules_to_store() -> None:
     不发明、不美化成 False。
     """
     store = AlertStore()
-    for _rule in get_alert_manager().list_rules():
-        store.add_rule(_rule)
+    rules = get_alert_manager().list_rules()
+    # R2 cold-start fix #5: content-hash the full rule set; when the store
+    # already holds exactly these rules, skip the write pass entirely
+    # (AlertStore.add_rule also skips per-rule identical writes as a
+    # second line of defence for other callers).
+    import hashlib
+    import json as _json
+
+    def _set_hash(items) -> str:
+        payload = _json.dumps(
+            sorted((r.to_dict() for r in items), key=lambda d: d["id"]),
+            sort_keys=True,
+            ensure_ascii=False,
+        )
+        return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+    if _set_hash(store.list_rules()) == _set_hash(rules):
+        return
+    store.add_rules(rules)
 
 
 __all__ = [

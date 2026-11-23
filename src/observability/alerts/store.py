@@ -37,6 +37,14 @@ DEFAULT_ALERTS_STORE_PATH = "data/observability/alerts.json"
 _SAVE_LOCK = threading.RLock()
 
 
+def _rule_content_hash(rule: AlertRule) -> str:
+    """Stable content hash of one rule (its persisted dict form)."""
+    import hashlib
+
+    payload = json.dumps(rule.to_dict(), sort_keys=True, ensure_ascii=False)
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
 class AlertStore:
     """
     Alert storage with integrity verification.
@@ -151,6 +159,17 @@ class AlertStore:
         # 快照构建必须在实例锁内：锁外迭代字典时并发 emit/resolve 改字典
         # 会抛 dictionary changed size during iteration（A3 压测复现）。
         with self._lock:
+            if (
+                self._hash_alg
+                and self._hash_chain is not None
+                and len(self._hash_chain) != len(self._alerts) + len(self._rules)
+            ):
+                # R2 cold-start fix #5 (cont.): a chain built mid-registration
+                # (length of a partial item set) made the NEXT boot's _load
+                # rebuild + rewrite the file once. Keep the chain length
+                # consistent with the items being saved so a no-change boot
+                # performs zero writes.
+                self._hash_chain = None
             if self._hash_alg and self._hash_chain is None:
                 self._build_hash_chain()
 
@@ -272,12 +291,40 @@ class AlertStore:
     # ==================== Rule Operations ====================
 
     def add_rule(self, rule: AlertRule) -> str:
-        """Add an alert rule."""
+        """Add an alert rule.
+
+        R2 cold-start fix #5: if the stored rule is already identical
+        (content-hash equal), skip the write entirely -- re-registering
+        the production rules at every boot used to rewrite the whole
+        store file once per rule for no change.
+        """
         eid = rule.id
         with self._lock:
+            existing = self._rules.get(eid)
+            if existing is not None and _rule_content_hash(existing) == _rule_content_hash(rule):
+                return eid
             self._rules[eid] = rule
             self._save()
         return eid
+
+    def add_rules(self, rules: List[AlertRule]) -> int:
+        """Bulk-add rules, writing the store at most once.
+
+        Returns how many rules actually changed. Identical rules
+        (content-hash equal) are skipped, so re-registering an unchanged
+        rule set performs zero writes (R2 cold-start fix #5).
+        """
+        changed = 0
+        with self._lock:
+            for rule in rules:
+                existing = self._rules.get(rule.id)
+                if existing is not None and _rule_content_hash(existing) == _rule_content_hash(rule):
+                    continue
+                self._rules[rule.id] = rule
+                changed += 1
+            if changed:
+                self._save()
+        return changed
 
     def get_rule(self, rule_id: str) -> Optional[AlertRule]:
         """Get a rule by ID."""
