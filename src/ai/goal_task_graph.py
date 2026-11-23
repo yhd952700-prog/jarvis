@@ -164,6 +164,11 @@ class GoalTaskGraph:
         self.execution_order: List[str] = []
         self.completed_tasks: Set[str] = set()
         self.failed_tasks: Set[str] = set()
+        # R2 竞态治本：任务状态迁移串行锁。超时定案（_fail_task_timeout）、
+        # 执行入口的 RUNNING 迁移与迟到回写复核必须在同一把锁下做
+        # check-and-set，否则 @kernel_action 前置耗时可让函数体在超时
+        # 定案之后才进入、无条件回写 RUNNING 复活终态（实测根因）。
+        self._task_state_lock = threading.Lock()
 
         # Observability
         if self.enable_observability:
@@ -460,6 +465,17 @@ Example output format:
 
         return ready
 
+    def _state_lock(self) -> threading.Lock:
+        """任务状态迁移锁（兼容绕过 __init__ 构造的实例：惰性补建）。"""
+        lock = getattr(self, "_task_state_lock", None)
+        if lock is None:
+            with _STATE_WRITE_LOCK:
+                lock = getattr(self, "_task_state_lock", None)
+                if lock is None:
+                    lock = threading.Lock()
+                    self._task_state_lock = lock
+        return lock
+
     @observe("goal_task_graph.execute_task")
     def execute_task(self, task_id: str, agent_executor: Callable, *, pass_task: bool = False) -> Dict[str, Any]:
         """
@@ -492,8 +508,29 @@ Example output format:
             return {"task_id": task_id, "status": "failed", "error": "Task not found"}
 
         task = self.tasks[task_id]
-        task.status = TaskStatus.RUNNING
-        task.started_at = time.time()
+        # R2 竞态治本（入口守卫）：本函数体经 @kernel_action 前置（策略/
+        # 审计）后才真正进入，前置耗时可越过 execute_graph 的超时门——
+        # 超时定案可能已在本函数体进入之前落盘。旧代码在此无条件写
+        # RUNNING/started_at，把已定案的 FAILED 复活，且事后迟到守卫只丢
+        # 结果不恢复状态，任务永久停在 RUNNING（completed_at 早于
+        # started_at 即此路径的指纹）。故入口迁移必须在状态锁内先复核：
+        # 已超时定案 → 不做 RUNNING 迁移（执行器照常跑完、回写处丢弃）；
+        # 已终态（COMPLETED/FAILED/SKIPPED，非超时）→ 不可逆，原样返回不重跑。
+        with self._state_lock():
+            if task.status in (TaskStatus.COMPLETED, TaskStatus.FAILED, TaskStatus.SKIPPED) and not task.metadata.get("_timed_out"):
+                return {
+                    "task_id": task_id,
+                    "status": task.status.value,
+                    "error": task.error,
+                    "result": task.result,
+                    "terminal": True,
+                }
+            if not task.metadata.get("_timed_out"):
+                task.status = TaskStatus.RUNNING
+                task.started_at = time.time()
+            # 已超时定案才进入函数体时：不写 RUNNING/started_at（终态全程
+            # 不被触碰），执行器照常跑完（其线程本已派发、杀不掉），产出
+            # 由下方回写守卫按 _timed_out 丢弃并重申 FAILED。
 
         # Use tracing for task execution
         span = create_span(
@@ -519,18 +556,22 @@ Example output format:
             # 第二季 V8 超时收尾：本任务已被 execute_graph 按超时判失败时，
             # 迟到的结果直接丢弃——不许覆盖已落盘的失败状态（线程杀不掉，
             # 任其自然结束，但它的产出不算数，任务行保持超时口径）。
-            if task.metadata.get("_timed_out"):
-                return {
-                    "task_id": task_id,
-                    "status": "failed",
-                    "error": task.error or "任务超时，迟到结果已丢弃",
-                    "late_result_discarded": True,
-                }
+            # R2：复核与回写在状态锁内原子完成；迟到分支同时重申 FAILED，
+            # 即使状态曾被任何路径改动，终态也不可逆。
+            with self._state_lock():
+                if task.metadata.get("_timed_out"):
+                    task.status = TaskStatus.FAILED
+                    return {
+                        "task_id": task_id,
+                        "status": "failed",
+                        "error": task.error or "任务超时，迟到结果已丢弃",
+                        "late_result_discarded": True,
+                    }
 
-            task.result = result
-            task.status = TaskStatus.COMPLETED
-            task.completed_at = time.time()
-            self.completed_tasks.add(task_id)
+                task.result = result
+                task.status = TaskStatus.COMPLETED
+                task.completed_at = time.time()
+                self.completed_tasks.add(task_id)
 
             # Track metrics
             latency_ms = (task.completed_at - task.started_at) * 1000
@@ -558,17 +599,20 @@ Example output format:
 
         except Exception as e:
             # 同上：已按超时收尾的任务，迟到线程的异常同样不许改写状态。
-            if task.metadata.get("_timed_out"):
-                return {
-                    "task_id": task_id,
-                    "status": "failed",
-                    "error": task.error or "任务超时，迟到结果已丢弃",
-                    "late_result_discarded": True,
-                }
-            task.error = str(e)
-            task.status = TaskStatus.FAILED
-            task.completed_at = time.time()
-            self.failed_tasks.add(task_id)
+            # R2：同成功路径，锁内复核 + 迟到分支重申 FAILED 终态。
+            with self._state_lock():
+                if task.metadata.get("_timed_out"):
+                    task.status = TaskStatus.FAILED
+                    return {
+                        "task_id": task_id,
+                        "status": "failed",
+                        "error": task.error or "任务超时，迟到结果已丢弃",
+                        "late_result_discarded": True,
+                    }
+                task.error = str(e)
+                task.status = TaskStatus.FAILED
+                task.completed_at = time.time()
+                self.failed_tasks.add(task_id)
 
             # Track metrics
             latency_ms = (task.completed_at - task.started_at) * 1000
@@ -761,14 +805,17 @@ Example output format:
         状态/结果（守卫在 ``_execute_task_audited`` 的写回路径上）。
         """
         limit = int(timeout_seconds) if timeout_seconds else 0
-        task.metadata["_timed_out"] = True
-        task.status = TaskStatus.FAILED
-        task.error = (
-            f"任务超时（超过 {limit} 秒未完成），已按失败收尾；"
-            "迟到的结果会被丢弃，不计入汇总。"
-        )
-        task.completed_at = time.time()
-        self.failed_tasks.add(task.id)
+        # R2：定案在状态锁内完成，与执行入口/回写的 check-and-set 互斥，
+        # 杜绝「定案与 RUNNING 迁移交错」的残余窗口。
+        with self._state_lock():
+            task.metadata["_timed_out"] = True
+            task.status = TaskStatus.FAILED
+            task.error = (
+                f"任务超时（超过 {limit} 秒未完成），已按失败收尾；"
+                "迟到的结果会被丢弃，不计入汇总。"
+            )
+            task.completed_at = time.time()
+            self.failed_tasks.add(task.id)
         results[task.id] = {
             "task_id": task.id,
             "status": "failed",
