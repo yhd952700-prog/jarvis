@@ -561,6 +561,18 @@ class GovernanceControl:
         existing = (state.get("claims") or {}).get(str(item_id))
         return str(existing["bot_key"]) if existing else None
 
+    def list_claims(self) -> Dict[str, Any]:
+        """Read-only view of all ledger claims (A3 governance face)."""
+        state = self._load()
+        claims = state.get("claims") or {}
+        rows = [
+            {"item_id": str(item_id), "bot_key": str(entry.get("bot_key") or ""),
+             "at": entry.get("at")}
+            for item_id, entry in sorted(claims.items())
+            if isinstance(entry, dict)
+        ]
+        return {"claims": rows, "count": len(rows)}
+
 
 # ---------------------------------------------------------------------------
 # Default instance + module-level B3 interface

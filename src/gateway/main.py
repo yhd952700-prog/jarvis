@@ -3102,6 +3102,13 @@ def get_app() -> FastAPI:
         _build_ops_router(_workflow_viewer),
         dependencies=[Depends(_require_human)],
     )
+    # S3-A3 UI: chat-driven navigation (open a face by saying so in chat).
+    from .chat_nav import build_router as _build_chat_nav_router
+
+    app.include_router(
+        _build_chat_nav_router(_workflow_viewer),
+        dependencies=[Depends(_require_human)],
+    )
     _startup_mark("路由：ai_management / dashboard / roster / profile / kernels 完成")
 
     # 审计可解释性查询面（P8）：真实哈希链的**只读**查询/校验入口。
