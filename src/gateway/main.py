@@ -424,7 +424,55 @@ def _read_yaml(path: Path) -> Dict[str, Any]:
         return {}
 
 
+_RUNTIME_CONFIG_CACHE: Any = None
+_RUNTIME_CONFIG_CACHE_KEY: Any = None
+
+
+def _runtime_config_cache_key() -> Any:
+    """Fingerprint of everything ``load_runtime_config`` depends on.
+
+    R2 cold-start fix #7: the entry point (``__main__.resolve_timeout_options``)
+    and ``get_app()`` each used to re-read and re-parse the YAML config in the
+    same process. The cache key covers the relevant env vars and the config
+    files' (mtime, size), so a repeated call in one process reuses the loaded
+    config, while any real change (env or file) still reloads.
+    """
+    environment = (os.environ.get("APP_ENV") or "development").strip().lower()
+    stamps = []
+    for name in ("default.yaml", f"{environment}.yaml"):
+        path = _CONFIG_DIR / name
+        try:
+            stat = path.stat()
+            stamps.append((name, stat.st_mtime_ns, stat.st_size))
+        except OSError:
+            stamps.append((name, None, None))
+    return (
+        os.environ.get("APP_ENV"),
+        os.environ.get(CORS_ORIGINS_ENV),
+        os.environ.get("LIUHAO_HTTP_DOCS"),
+        os.environ.get(TRUSTED_HOSTS_ENV),
+        os.environ.get("LIUHAO_LISTEN_HOST"),
+        os.environ.get("HOST"),
+        tuple(stamps),
+    )
+
+
 def load_runtime_config() -> Dict[str, Any]:
+    """Return the runtime config, loading it at most once per process.
+
+    The result is cached keyed by :func:`_runtime_config_cache_key`; callers
+    must treat the returned dict as read-only (all current callers only read).
+    """
+    global _RUNTIME_CONFIG_CACHE, _RUNTIME_CONFIG_CACHE_KEY
+    key = _runtime_config_cache_key()
+    if _RUNTIME_CONFIG_CACHE is not None and _RUNTIME_CONFIG_CACHE_KEY == key:
+        return _RUNTIME_CONFIG_CACHE
+    _RUNTIME_CONFIG_CACHE = _load_runtime_config_uncached()
+    _RUNTIME_CONFIG_CACHE_KEY = key
+    return _RUNTIME_CONFIG_CACHE
+
+
+def _load_runtime_config_uncached() -> Dict[str, Any]:
     """Load ``config/default.yaml`` + ``config/{APP_ENV}.yaml`` (deep merge).
 
     ``ConfigManager`` only reads ``configs/*.yml`` and its parser cannot express
