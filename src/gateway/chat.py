@@ -434,9 +434,37 @@ def get_assistant(
         # 必须传本模块的 provider_for_task 作 resolver：它带 Key 归属视角，
         # 也是测试接缝；直连 model_router 会绕过这两点（已踩过一次，见
         # test_p1_9：解析失败必须原样 409、不留空会话）。
-        provider = resolve_provider_with_fallback(
-            model_id=model_id, key_scope=key_scope, resolver=provider_for_task
-        )
+        try:
+            provider = resolve_provider_with_fallback(
+                model_id=model_id, key_scope=key_scope, resolver=provider_for_task
+            )
+        except Exception as _fallback_exc:
+            # R1 P2-3 口径统一：仅「账号无可用 Key/模型」
+            # （ACCOUNT_KEY_NOT_CONFIGURED）这一种失败，聊天面与根账号
+            # 无 Key 时保持同一语义——落到不持有任何 Key 的未配置引导
+            # provider（MockProvider 只回人话引导，绝不调用真实模型、
+            # 绝不触碰他人或机器级 Key），不再把 409 原始错误甩到聊天面。
+            # 其余解析失败（配置损坏/越权等）仍原样上抛，不放松。
+            # 错误码仍保留在 API/审计层：_assistant_for 的审计口径不变，
+            # 非聊天调用方也不受影响（get_assistant 仅供聊天链）。
+            from ..ai.model_config import ModelConfigError
+            from ..ai.providers import MockProvider
+
+            if not (
+                isinstance(_fallback_exc, ModelConfigError)
+                and _fallback_exc.code == "ACCOUNT_KEY_NOT_CONFIGURED"
+                # 显式指定 model_id 时的 409 是防越级口径（指定了别人的
+                # 模型还想用），必须原样保留；只有未指定模型、纯粹
+                # 「本账号还没配 Key」的普通聊天才落引导。
+                and not model_id
+            ):
+                raise
+            logger.info(
+                "chat: account %s has no configured model key; "
+                "serving the not-configured guidance reply (P2-3)",
+                principal,
+            )
+            provider = MockProvider("liuhao-assistant", "mock-model")
 
     # 快路径：命中缓存只更新 LRU，不进入构造锁。
     with _sessions_lock:

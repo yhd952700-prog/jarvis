@@ -41,6 +41,7 @@ import hmac
 import json
 import logging
 import os
+import re
 from pathlib import Path
 import sqlite3
 import threading
@@ -667,6 +668,141 @@ def _normalize_account_record(record: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+def _scan_object_array(text: str, i: int, decoder: json.JSONDecoder):
+    """Scan complete ``{...}`` rows of a JSON array starting at ``i``.
+
+    Returns ``(rows, stop_index, closed)``; scanning stops at the first
+    syntactically incomplete row (the tear) without guessing its content.
+    """
+    rows: List[Dict[str, Any]] = []
+    n = len(text)
+    while True:
+        while i < n and text[i] in " \t\r\n,":
+            i += 1
+        if i >= n:
+            return rows, i, False
+        if text[i] == "]":
+            return rows, i, True
+        if text[i] != "{":
+            return rows, i, False
+        try:
+            obj, end = decoder.raw_decode(text, i)
+        except ValueError:
+            return rows, i, False
+        if not isinstance(obj, dict):
+            return rows, i, False
+        rows.append(obj)
+        i = end
+
+
+def _scan_object_map(text: str, i: int, decoder: json.JSONDecoder, value_kinds):
+    """Scan complete ``"key": value`` entries of a JSON object at ``i``."""
+    entries: Dict[str, Any] = {}
+    n = len(text)
+    while True:
+        while i < n and text[i] in " \t\r\n,":
+            i += 1
+        if i >= n:
+            return entries, i, False
+        if text[i] == "}":
+            return entries, i, True
+        if text[i] != '"':
+            return entries, i, False
+        try:
+            key, end = decoder.raw_decode(text, i)
+        except ValueError:
+            return entries, i, False
+        if not isinstance(key, str):
+            return entries, i, False
+        i = end
+        while i < n and text[i] in " \t\r\n":
+            i += 1
+        if i >= n or text[i] != ":":
+            return entries, i, False
+        i += 1
+        while i < n and text[i] in " \t\r\n":
+            i += 1
+        try:
+            value, end = decoder.raw_decode(text, i)
+        except ValueError:
+            return entries, i, False
+        if not isinstance(value, value_kinds):
+            return entries, i, False
+        entries[key] = value
+        i = end
+
+
+def _salvage_json_document(text: str):
+    """Recover complete rows from a torn registry document (R1 P1-1).
+
+    A registry file whose tail was torn (non-atomic external writer,
+    crash mid-flush, truncated copy) used to fail ``json.load`` as a
+    whole, so EVERY row was refused -- including rows that are complete
+    and authentic. Salvage recovers only syntactically complete rows;
+    each recovered row still goes through the normal per-row integrity
+    verification afterwards, so a *tampered* complete row is still
+    refused fail-closed. The unrecoverable tail is reported by byte
+    offset so the caller can quarantine it; its content is never
+    guessed, merged, or admitted.
+
+    Returns ``(document, report)``; ``document`` is ``None`` when no
+    recognisable section could be recovered at all.
+    """
+    decoder = json.JSONDecoder()
+    report: Dict[str, Any] = {
+        "salvaged_humans": 0,
+        "salvaged_accounts": 0,
+        "torn_at": None,
+        "torn_tail_bytes": 0,
+    }
+    document: Dict[str, Any] = {}
+    stops: List[int] = []
+
+    humans_match = re.search(r'"humans"\s*:\s*\[', text)
+    if humans_match:
+        rows, stop, closed = _scan_object_array(text, humans_match.end(), decoder)
+        document["humans"] = rows
+        report["salvaged_humans"] = len(rows)
+        if not closed:
+            stops.append(stop)
+    accounts_match = re.search(r'"accounts"\s*:\s*\{', text)
+    if accounts_match:
+        entries, stop, closed = _scan_object_map(
+            text, accounts_match.end(), decoder, (dict,)
+        )
+        document["accounts"] = entries
+        report["salvaged_accounts"] = len(entries)
+        if not closed:
+            stops.append(stop)
+    receipts_match = re.search(r'"import_receipts"\s*:\s*\{', text)
+    if receipts_match:
+        entries, stop, closed = _scan_object_map(
+            text, receipts_match.end(), decoder, (str,)
+        )
+        document["import_receipts"] = entries
+        if not closed:
+            stops.append(stop)
+    if not document:
+        # Bare-list shape: rows from the start of the file.
+        stripped = text.lstrip()
+        if stripped.startswith("["):
+            rows, stop, closed = _scan_object_array(
+                text, len(text) - len(stripped) + 1, decoder
+            )
+            if rows:
+                document["humans"] = rows
+                report["salvaged_humans"] = len(rows)
+                if not closed:
+                    stops.append(stop)
+    if not document:
+        return None, report
+    if stops:
+        torn_at = min(stops)
+        report["torn_at"] = torn_at
+        report["torn_tail_bytes"] = max(0, len(text) - torn_at)
+    return document, report
+
+
 class JsonFileStore:
     """The original JSON seed file, unchanged in behaviour.
 
@@ -694,6 +830,67 @@ class JsonFileStore:
             "admitted": 0,
             "rejected": [],
         }
+
+    #: Verdict of the most recent torn-tail salvage (R1 P1-1); ``None``
+    #: when the last read parsed cleanly.
+    last_salvage_report: Optional[Dict[str, Any]] = None
+
+    def _read_payload_with_salvage(self):
+        """Read + parse the registry file, salvaging complete rows.
+
+        Returns ``(payload, salvage_report)``; ``payload`` is ``None``
+        when the file is missing or nothing could be recovered.
+        Salvaged rows are NOT trusted by this step -- callers still run
+        the per-row integrity verification over them (fail-closed).
+        """
+        self.last_salvage_report = None
+        try:
+            with open(self.location, "r", encoding="utf-8") as handle:
+                text = handle.read()
+        except FileNotFoundError:
+            return None, None
+        except Exception as exc:  # noqa: BLE001
+            logger.error("could not read %r: %s", self.location, exc)
+            return None, None
+        try:
+            return json.loads(text), None
+        except ValueError:
+            pass
+        document, report = _salvage_json_document(text)
+        if document is None:
+            logger.error(
+                "registry file %r is torn and no complete row could be "
+                "salvaged; refusing the whole file (fail-closed)",
+                self.location,
+            )
+            return None, report
+        self.last_salvage_report = report
+        logger.error(
+            "registry file %r is torn at byte %s (%s tail bytes "
+            "quarantined); salvaged %s complete human row(s) and %s "
+            "complete account row(s) -- each still faces per-row "
+            "integrity verification before admission",
+            self.location,
+            report.get("torn_at"),
+            report.get("torn_tail_bytes"),
+            report.get("salvaged_humans"),
+            report.get("salvaged_accounts"),
+        )
+        self._quarantine_torn_tail(text, report)
+        return document, report
+
+    def _quarantine_torn_tail(self, text: str, report: Dict[str, Any]) -> None:
+        """Leave the torn tail on disk as evidence, once per tear site."""
+        torn_at = report.get("torn_at")
+        if torn_at is None or not self.location:
+            return
+        sidecar = f"{self.location}.torn-{torn_at}"
+        try:
+            if not os.path.exists(sidecar):
+                with open(sidecar, "w", encoding="utf-8") as handle:
+                    handle.write(text[torn_at:])
+        except Exception:  # noqa: BLE001 - quarantine is evidence, not a gate
+            logger.warning("could not write torn-tail quarantine %r", sidecar)
 
     def load_all(self, include_extended: bool = False) -> List[Dict[str, Any]]:
         """Return admitted rows.
@@ -724,15 +921,15 @@ class JsonFileStore:
                 HUMAN_IDENTITIES_FILE_ENV, self.location,
             )
             return []
-        try:
-            with open(self.location, "r", encoding="utf-8") as handle:
-                payload = json.load(handle)
-        except Exception as exc:  # noqa: BLE001 - config problem, not a crash
+        payload, salvage = self._read_payload_with_salvage()
+        if payload is None:
             logger.error(
-                "could not read %s (%r): %s -- no human identity loaded",
-                HUMAN_IDENTITIES_FILE_ENV, self.location, exc,
+                "could not read %s (%r) -- no human identity loaded",
+                HUMAN_IDENTITIES_FILE_ENV, self.location,
             )
             return []
+        if salvage is not None:
+            self.last_load_report["salvage"] = salvage
 
         if isinstance(payload, dict):
             entries = list(payload.get("humans") or [])
@@ -782,13 +979,12 @@ class JsonFileStore:
     def _read_document(self) -> Dict[str, Any]:
         if not self.location:
             return {"humans": []}
-        try:
-            with open(self.location, "r", encoding="utf-8") as handle:
-                payload = json.load(handle)
-        except FileNotFoundError:
-            return {"humans": []}
-        except Exception as exc:  # noqa: BLE001
-            logger.error("could not read %r for update: %s", self.location, exc)
+        # R1 P1-1: a torn file must not read back as an empty registry --
+        # the next upsert would otherwise overwrite the file and destroy
+        # every salvaged row. Salvage preserves the complete rows so a
+        # write transaction repairs the file with them included.
+        payload, _salvage = self._read_payload_with_salvage()
+        if payload is None:
             return {"humans": []}
         if isinstance(payload, list):
             return {"humans": [e for e in payload if isinstance(e, dict)]}

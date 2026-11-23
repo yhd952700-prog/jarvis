@@ -74,23 +74,74 @@ def build_daily_summary(owner: str = "", *, day: Optional[str] = None,
         "pending_count": len(pending_items),
     }
     ops.assert_owner_clean(payload)
-    lines = [f"Daily activity summary - {target}", ""]
+    # R1 G3: the owner-facing text is a human-language summary, never a
+    # machine sentence with raw audit event codes. Payload fields keep
+    # the raw codes for machines; only ``text`` is humanised.
+    lines = [f"{target} 每日小结", ""]
     if done:
-        lines.append("Work done: " + "; ".join(done[:10]))
+        lines.append("今天做了：" + "、".join(_human_event_names(done, limit=10)) + "。")
     else:
-        lines.append("Work done: nothing recorded today.")
-    lines.append(f"Outputs: {payload['outputs']} item(s) from {len(bots_worked)} Bot(s).")
-    lines.append(f"Tokens used: {tokens}.")
+        lines.append("今天做了：今天没有记录到完成的工作。")
+    lines.append(f"产出：{payload['outputs']} 件，来自 {len(bots_worked)} 个助手。")
+    lines.append(f"用量：{tokens} 个令牌。")
     if blocked:
-        lines.append("Stopped or tripped: " + "; ".join(sorted(set(blocked))[:10]))
+        lines.append(
+            "被拦下或触发保护："
+            + "、".join(_human_event_names(sorted(set(blocked)), limit=10))
+            + "。"
+        )
     else:
-        lines.append("Stopped or tripped: nothing was blocked or tripped today.")
+        lines.append("被拦下或触发保护：今天没有被拦下的操作。")
     if pending_items:
-        lines.append(f"Waiting for your approval: {len(pending_items)} item(s).")
+        lines.append(f"等你处理：{len(pending_items)} 件。")
     else:
-        lines.append("Waiting for your approval: nothing pending.")
+        lines.append("等你处理：没有等你处理的事。")
     payload["text"] = "\n".join(lines)
     return payload
+
+
+#: 审计事件码 -> 人话（每日小结专用口径；未登记的码归「其他操作」，
+#: 绝不把内部码原样写给机主看）。
+EVENT_TYPE_LABELS = {
+    "access_allowed": "放行访问",
+    "access_check": "访问检查",
+    "access_denied": "拒绝访问",
+    "authority_confirm_disabled": "关闭权限确认",
+    "authority_confirm_restored": "恢复权限确认",
+    "authority_irreversible_allowed": "放行不可逆操作",
+    "authority_mode_changed": "权限模式变更",
+    "authority_protected_path_denied": "拦截受保护路径",
+    "authority_protected_path_touched": "触碰受保护路径",
+    "automation_action": "自动操作",
+    "automation_observation": "自动观察",
+    "conditional_access": "条件放行",
+    "deferred_access": "延后放行",
+    "goal_control": "目标管理",
+    "host_command_executed": "执行主机命令",
+    "human_sovereignty_override": "机主越级处置",
+    "kernel_implementation": "内核实现变更",
+    "kernel_status": "内核状态检查",
+    "login_throttled": "登录限流",
+    "permission_check": "权限核查",
+    "phase_gate": "阶段门禁",
+    "plugin_lifecycle": "插件启停",
+    "policy_eval": "策略评估",
+    "role_grant": "授予角色",
+    "role_revoke": "收回角色",
+    "state_change": "状态变更",
+}
+
+
+def _human_event_names(codes: List[str], *, limit: int = 10) -> List[str]:
+    """Map audit event codes to human labels, deduped, order-stable."""
+    names: List[str] = []
+    for code in codes:
+        name = EVENT_TYPE_LABELS.get(str(code), "其他操作")
+        if name not in names:
+            names.append(name)
+        if len(names) >= limit:
+            break
+    return names
 
 
 def default_archive_dir() -> Path:

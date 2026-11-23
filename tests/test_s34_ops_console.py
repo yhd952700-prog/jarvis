@@ -231,7 +231,10 @@ def test_daily_summary_payload_clean_and_text(tmp_path):
                                   audit_events=_events(), pending=PENDING)
     ops.assert_owner_clean(payload)
     assert payload["tokens_used"] == 450 and payload["pending_count"] == 2
-    assert "Tokens used: 450" in payload["text"]
+    assert "用量：450 个令牌" in payload["text"]
+    # R1 G3: owner-facing text carries no raw audit event codes.
+    assert "access_allowed" not in payload["text"]
+    assert "Daily activity summary" not in payload["text"]
     archive = DailySummaryArchive(tmp_path)
     record = run_daily_summary("owner", archive=archive, day="2026-11-22",
                                usage_rows=ROWS, audit_events=_events(), pending=PENDING)
