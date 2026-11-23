@@ -12,7 +12,7 @@ export default function Workbench(){
   api("/v1/workbench/bots").then(d=>setBots(Array.isArray(d)?d:(d.bots||[]))).catch(()=>setBots([{id:"jarvis",name:"贾维斯"}]));
   api("/v1/workbench/groups").then(d=>setGroups(Array.isArray(d)?d:(d.groups||[]))).catch(()=>{});
   api("/v1/spaces").then(d=>setSpaces(Array.isArray(d)?d:(d.spaces||[]))).catch(()=>{});
-  api("/v1/chat/history?limit=200").then(d=>{const h=mapHistory(d);if(h.length)setMsgs(h)}).catch(()=>{}).finally(()=>{try{const raw=sessionStorage.getItem(NAV_RECEIPT_KEY);if(raw){sessionStorage.removeItem(NAV_RECEIPT_KEY);const r=JSON.parse(raw);setMsgs(m=>[...m,{role:"user",text:r.user},{role:"bot",text:r.receipt}])}}catch{}});
+  api("/v1/chat/history?limit=200").then(d=>{const h=mapHistory(d);if(h.length)setMsgs(m=>[...h,...m.filter((x:any)=>x.approval)])}).catch(()=>{}).finally(()=>{try{const raw=sessionStorage.getItem(NAV_RECEIPT_KEY);if(raw){sessionStorage.removeItem(NAV_RECEIPT_KEY);const r=JSON.parse(raw);setMsgs(m=>[...m,{role:"user",text:r.user},{role:"bot",text:r.receipt}])}}catch{}});
   api("/v1/approvals?status=pending&limit=50").then(d=>{const c=Array.isArray(d)?d:(d.approvals||[]);c.forEach((a:any)=>setMsgs(m=>[...m,{role:"bot",text:a.title||"有一件事需要你确认",approval:{...a,id:a.approval_id||a.id,description:a.action_text||a.risk_note||a.description}}]))}).catch(()=>{});
  },[]);
  async function send(){if(!draft.trim())return;const text=draft;setDraft("");setMsgs(m=>[...m,{role:"user",text}]);setThinking(true);setErr("");

@@ -208,3 +208,10 @@
 - **变更**：仅 `console-src/` 源码 + 主题 i18n 资产，经 stage 管线重建——Workbench 按后端 SSE 契约逐事件解析（禁原文直出）+ 审批卡改走真实端点（GET /v1/approvals 列表、/{id}/approve|reject）；App 未知面 id 改「页面不存在」面（不再静默回落工作台）；三新面根类名去 wb-main + styles.css 子面全宽/壳满高/html 主题底色（G4/G5）；lib/ui DataView 通用层内部字段过滤 + 键名人话映射（G1 有界处理）；`console/theme/jarvis-i18n.js` 补齐 console-src 登录/向导全串字典 + 开关无锚点时浮动兜底（G6）。后端变更（不在本节登记范围）：chat 无 Key 口径统一（P2-3）、身份注册表撕裂尾行抢救（P1-1）、每日小结人话化（G3），见 FIX-REPORT。
 - **签章**：随变更重签（58 文件，指纹 `c66e07f98d8ae705…`），`api_contract=1`、`frontend_version=0.6.0-a3` 沿用。
 - **验证**：重签后护栏五项与包内复验（API 104 口径 + 冒烟 14+2）见 FIX-REPORT。
+
+### 2026-11-23 · 第三季收官 R1 · 复验线跟进修复（G7 审批卡竞态）
+
+- **来源**：R1 修复批复验线包内实测——审批卡在工作台聊天间歇不出现（4 次加载 1 次）：`Workbench` 首屏并发拉取中，聊天历史以整表 `setMsgs(h)` 替换写入，晚于审批列表返回时把已追加的审批卡消息冲掉。
+- **变更**：仅 `console-src/src/pages/Workbench.tsx` 一行——历史写入改为合并式（历史在前，已追加的审批卡消息保留），经 stage 管线重建。其余修复项未动。
+- **签章**：随变更重签（58 文件，指纹 `71fb5e5fbc56dcae…`），`api_contract=1`、`frontend_version=0.6.0-a3` 沿用。
+- **验证**：护栏五项全 PASS；包内复验（审批卡多次加载稳定出现 + 点击走真实端点）见仓库外 `upgrade3-evidence/closing/r1/fix/` 复验记录。
