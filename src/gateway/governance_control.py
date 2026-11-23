@@ -119,6 +119,11 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
             "allowed": ctl.is_tool_allowed(bot_key, tool_name),
         }
 
+    @router.get("/claims")
+    def claims_list(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        _require_root(viewer)
+        return _get_control().list_claims()
+
     @router.get("/tool-whitelist/{bot_key}")
     def tool_whitelist(bot_key: str, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
         _require_root(viewer)
