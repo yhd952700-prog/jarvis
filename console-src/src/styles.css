@@ -115,3 +115,4 @@ input, select {
   .wb-rail { width: 120px; }
   .a3-layer0 { grid-template-columns: repeat(2, 1fr); }
 }
+:root{font-family:system-ui,"Microsoft YaHei",sans-serif;color:#2b2118;background:#f7f1e8}body{margin:0}.wb-page{max-width:880px;margin:0 auto;padding:24px}.wb-page pre{white-space:pre-wrap;word-break:break-word}.wb-result-card{background:#fff;border:1px solid #e3d5c2;border-radius:12px;padding:12px;margin:8px 0}.wb-primary-btn{background:#6b4226;color:#fff;border:0;border-radius:8px;padding:10px 16px;margin:4px;cursor:pointer;min-height:44px}.wb-icon-btn{min-height:44px;padding:10px 14px}.wb-empty{color:#8a7a68;padding:16px}.wb-notice{color:#a33;padding:12px}.wb-dialog{background:#fff;border:1px solid #e3d5c2;border-radius:12px;padding:16px}nav{display:flex;flex-wrap:wrap;gap:8px;padding:12px}nav a{color:#6b4226}
