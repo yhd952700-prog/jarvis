@@ -1,17 +1,42 @@
-
-import {useEffect,useState,lazy,Suspense} from "react";import {PAGES} from "./pages/registry";import {api} from "./api";import {TimezoneForm} from "./pages/TimezoneForm";
-function Login({onDone}:{onDone:()=>void}){const[mode,setMode]=useState("login");const[u,setU]=useState("");const[p,setP]=useState("");const[err,setErr]=useState("");
- async function submit(){try{await api(mode==="login"?"/v1/auth/login":"/v1/accounts/self-register",{method:"POST",body:JSON.stringify({username:u,password:p})});onDone()}catch(e:any){setErr("登录未成功，请检查账号和密码后再试。")}}
- return <div className="os-login" data-mode={mode}><aside className="os-login-aside"><div className="os-login-aside-brand"><img src="/xiaotie.webp" alt="" width={40}/><div><div className="os-login-aside-title">贾维斯</div><div className="os-login-aside-en">Jarvis</div></div></div></aside>
- <div className="os-login-card"><div className="os-login-brand"><img src="/xiaotie.webp" alt="小铁" width={48}/><h1 className="os-login-title">Jarvis · 贾维斯</h1><p className="os-login-sub">欢迎回来</p></div>
- <div className="os-login-tabs" role="tablist" aria-label="登录或创建账户"><button role="tab" aria-selected={mode==="login"} onClick={()=>setMode("login")}>登录</button><button role="tab" aria-selected={mode==="register"} onClick={()=>setMode("register")}>创建账户</button></div>
- <label>账号<input value={u} onChange={e=>setU(e.target.value)}/></label><label>密码<input type="password" value={p} onChange={e=>setP(e.target.value)}/></label>{err&&<p role="alert">{err}</p>}
- <button className="wb-primary-btn" onClick={submit}>{mode==="login"?"登录":"创建账户"}</button>
+import {useEffect,useState,lazy,Suspense,ComponentType} from "react";import {PAGES,PageDef} from "./pages/registry";import {fetchMe,getAuthConfig,login,selfRegister,registerRoot} from "./auth";import {TimezoneForm} from "./pages/TimezoneForm";
+type Mode="bootstrap"|"login"|"register";
+function Login({onDone}:{onDone:()=>void}){const[mode,setMode]=useState<Mode>("login");const[bootOpen,setBootOpen]=useState(false);const[cfg,setCfg]=useState<any>(null);const[u,setU]=useState("");const[p,setP]=useState("");const[err,setErr]=useState("");const[note,setNote]=useState("");const[recovery,setRecovery]=useState("");const[busy,setBusy]=useState(false);
+ useEffect(()=>{getAuthConfig().then(c=>{setCfg(c);if(c&&(c.registration_open===true||c.registration?.open===true)){setBootOpen(true);setMode("bootstrap")}}).catch(()=>{})},[]);
+ async function submit(){setErr("");setNote("");setBusy(true);
+  try{
+   if(mode==="bootstrap"){const r=await registerRoot(u.trim(),p);if(r.recoveryCode){setRecovery(r.recoveryCode);setNote("本机账号已创建。下面是恢复码，只显示这一次，请离线保存；保存好后点「进入工作台」。")}else{onDone()}return}
+   if(mode==="register"){const r=await selfRegister(u.trim(),p);if(r.session){onDone();return}setNote(r.notice);if(r.recoveryCode)setRecovery(r.recoveryCode);setMode("login");return}
+   await login(u.trim(),p);onDone();
+  }catch(e:any){setErr(e?.message||"登录未成功，请检查账号和密码后再试。")}finally{setBusy(false)}}
+ const eligible=cfg?cfg.login_eligible_humans:null;const registered=cfg?cfg.registered_humans:null;
+ return <div className="os-login" data-mode={mode}>
+ <aside className="os-login-aside"><div className="os-login-aside-title">状态</div>
+  <dl className="os-login-status">
+   <div><dt>登录凭据</dt><dd>{cfg?(cfg.secret_store?.configured?"已配置":"未配置（无法登录）"):"读取中…"}</dd></div>
+   <div><dt>可登录账号</dt><dd>{eligible===null||eligible===undefined?"—":String(eligible)}</dd></div>
+   <div><dt>已登记账号</dt><dd>{registered===null||registered===undefined?"—":String(registered)}</dd></div>
+   <div><dt>当前形态</dt><dd>网页版</dd></div>
+  </dl>
+  {bootOpen&&<p className="os-login-aside-note">这台机器还没有机主账号。先在右侧创建本机账号，创建好即可直接登录进入。</p>}
+ </aside>
+ <div className="os-login-card"><div className="os-login-brand"><img src="/xiaotie.webp" alt="小铁" width={48}/><h1 className="os-login-title">Jarvis · 贾维斯</h1><p className="os-login-sub">{mode==="bootstrap"?"首次使用 · 初始化本机":mode==="register"?"创建账户":"欢迎回来"}</p></div>
+ {mode!=="bootstrap"&&<div className="os-login-tabs" role="tablist" aria-label="登录或创建账户"><button role="tab" aria-selected={mode==="login"} onClick={()=>{setMode("login");setErr("")}}>登录</button><button role="tab" aria-selected={mode==="register"} onClick={()=>{setMode("register");setErr("")}}>创建账户</button></div>}
+ {mode==="bootstrap"&&<p className="os-login-sub">这台机器还没有账号。创建的第一个账号就是机主账号，创建后直接进入系统。</p>}
+ <div className="os-field"><label htmlFor="login-principal">账号</label><input id="login-principal" value={u} onChange={e=>setU(e.target.value)} autoComplete="username"/></div>
+ <div className="os-field"><label htmlFor="login-password">密码</label><input id="login-password" type="password" value={p} onChange={e=>setP(e.target.value)} autoComplete={mode==="login"?"current-password":"new-password"} onKeyDown={e=>{if(e.key==="Enter"&&!busy)submit()}}/></div>
+ {err&&<p role="alert">{err}</p>}{note&&<p role="status">{note}</p>}
+ {recovery&&<div className="os-recovery"><p>恢复码（只显示这一次，请离线保存）：</p><code>{recovery}</code></div>}
+ {recovery&&mode==="bootstrap"?<button className="wb-primary-btn" onClick={onDone}>我已保存，进入工作台</button>:<button className="wb-primary-btn" disabled={busy} onClick={submit}>{mode==="login"?"登录":mode==="register"?"创建账户":"创建本机账号"}</button>}
+ {bootOpen&&mode!=="bootstrap"&&<p><button type="button" className="os-link" onClick={()=>setMode("bootstrap")}>首次使用，创建本机账号</button></p>}
  <p><a href="https://github.com/yhd952700-prog/YHD/releases/latest" target="_blank" rel="noreferrer">下载 Windows 桌面版</a></p>
  <p className="os-login-foot">登录即代表同意以同一账号在各端使用。</p></div></div>}
-function Wizard({onDone}:{onDone:()=>void}){return <div className="wb-wizard"><h2>欢迎使用贾维斯</h2><p>先确认你的时区，这样提醒和安排的时间才准确。</p><TimezoneForm/><button className="wb-primary-btn" onClick={()=>{localStorage.setItem("jarvis.wizard.done.v1","1");onDone()}}>完成，进入工作台</button></div>}
-export default function App(){const[authed,setAuthed]=useState<boolean|null>(null);const[page,setPage]=useState("workbench");
- useEffect(()=>{const sync=()=>{const m=location.hash.match(/#\/p\/(\w+)/);setPage(m?m[1]:"workbench")};sync();addEventListener("hashchange",sync);(window as any).__jarvisNav=(id:string)=>{location.hash=`#/p/${id}`};api("/v1/auth/me").then(()=>setAuthed(true)).catch(()=>setAuthed(false));return()=>removeEventListener("hashchange",sync)},[]);
+function Wizard({onDone}:{onDone:()=>void}){return <div className="wb-wizard"><div className="wb-wizard-card"><h2>欢迎使用贾维斯</h2><p>先确认你的时区，这样提醒和安排的时间才准确。</p><TimezoneForm/><button className="wb-primary-btn" onClick={()=>{localStorage.setItem("jarvis.wizard.done.v1","1");onDone()}}>完成，进入工作台</button></div></div>}
+const lazyCache=new Map<string,React.LazyExoticComponent<ComponentType>>();
+function loadPage(def:PageDef){let c=lazyCache.get(def.id);if(!c){c=lazy(def.loader);lazyCache.set(def.id,c)}return c}
+export default function App(){const[authed,setAuthed]=useState<boolean|null>(null);const[page,setPage]=useState("workbench");const[wizardDone,setWizardDone]=useState(()=>!!localStorage.getItem("jarvis.wizard.done.v1"));
+ useEffect(()=>{const sync=()=>{const m=location.hash.match(/#\/p\/(\w+)/);setPage(m?m[1]:"workbench")};sync();addEventListener("hashchange",sync);
+ (window as any).__jarvisNav=(id:string)=>{const target=`#/p/${id}`;if(location.hash!==target){location.hash=target;location.reload()}};
+ fetchMe().then(()=>setAuthed(true)).catch(()=>setAuthed(false));return()=>removeEventListener("hashchange",sync)},[]);
  if(authed===null)return <p>正在打开贾维斯…</p>; if(!authed)return <Login onDone={()=>setAuthed(true)}/>;
- if(!localStorage.getItem("jarvis.wizard.done.v1"))return <Wizard onDone={()=>setPage("workbench")}/>;
- const def=PAGES.find(x=>x.id===page)||PAGES[0];const C=lazy(def.loader);return <Suspense fallback={<p>正在打开…</p>}><C/></Suspense>}
+ if(!wizardDone)return <Wizard onDone={()=>setWizardDone(true)}/>;
+ const def=PAGES.find(x=>x.id===page)||PAGES[0];const C=loadPage(def);return <Suspense fallback={<p>正在打开…</p>}><C/></Suspense>}

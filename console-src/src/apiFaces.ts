@@ -13,10 +13,14 @@ export class ApiError extends Error {
   }
 }
 
+import { authHeaders } from "./auth";
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const headers = authHeaders(init?.headers);
+  if (!headers.has("Content-Type")) headers.set("Content-Type", "application/json");
   const res = await fetch(path, {
-    headers: { "Content-Type": "application/json" },
     ...init,
+    headers,
   });
   if (!res.ok) {
     let code = "";

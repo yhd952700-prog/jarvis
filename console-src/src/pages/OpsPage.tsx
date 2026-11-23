@@ -137,22 +137,14 @@ export default function OpsPage() {
 
   return (
     <section className="wb-main a3-page">
-      <h1>操作台</h1>
+      <h1 className="ji18n-skip">操作台</h1>
       {notice && <div className="wb-notice" role="status">{notice}</div>}
 
-      {lockData && (
-        <div className="a3-panel">
-          <h2>操作台锁</h2>
-          <p>{lockData.locked ? "当前已上锁：除了这里的解锁，其他内容都看不了、动不了。" : "当前未上锁。"}</p>
-          <p>指纹解锁：尚未接真实硬件，暂时不能用，只能用密码。</p>
-          {lockData.locked ? (
-            <div className="a3-row">
-              <input type="password" aria-label="解锁密码" value={unlockPw} onChange={(e) => setUnlockPw(e.target.value)} />
-              <button type="button" className="wb-primary-btn" onClick={unlock}>解锁</button>
-            </div>
-          ) : (
-            <button type="button" className="wb-quiet-btn" onClick={engageLock}>现在上锁</button>
-          )}
+      {locked && lockData && (
+        <div className="a3-lock-row">
+          <span>操作台锁：当前已上锁，除了这里的解锁，其他内容都看不了、动不了。指纹解锁尚未接真实硬件，暂时只能用密码。</span>
+          <input type="password" aria-label="解锁密码" value={unlockPw} onChange={(e) => setUnlockPw(e.target.value)} />
+          <button type="button" className="wb-primary-btn" onClick={unlock}>解锁</button>
         </div>
       )}
 
@@ -169,8 +161,16 @@ export default function OpsPage() {
             )}
           </StateView>
 
+          {lockData && (
+            <div className="a3-lock-row">
+              <span>操作台锁：当前未上锁。</span>
+              <button type="button" className="wb-quiet-btn" onClick={engageLock}>现在上锁</button>
+            </div>
+          )}
+
           <div className="a3-panel">
             <h2>助手一览</h2>
+
             <StateView state={fleet.state} empty={fleet.state.kind === "ready" && fleet.state.data.bots.length === 0} emptyText="现在没有助手在册。">
               {fleet.state.kind === "ready" && fleet.state.data.bots.map((b) => (
                 <div key={b.bot_id} className="a3-card">

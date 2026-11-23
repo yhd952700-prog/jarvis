@@ -1,19 +1,21 @@
-import {useEffect,useRef,useState} from "react";import {api,getTheme,setTheme} from "../api";
+import {useEffect,useRef,useState} from "react";import {api,authHeaders,getTheme,setTheme} from "../api";
+export const NAV_RECEIPT_KEY="jarvis.chatnav.receipt.v1";
+function mapHistory(d:any):Msg[]{const h=Array.isArray(d)?d:(d.history||d.messages||[]);return h.filter((m:any)=>(m.content||m.text)).map((m:any)=>({role:m.role==="user"?"user":"bot",text:m.content||m.text||"",time:m.created_at?new Date(m.created_at*1000).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"}):""}))}
 type Msg={role:string;text:string;time?:string;approval?:any};
 export default function Workbench(){
  const[bots,setBots]=useState<any[]>([]);const[groups,setGroups]=useState<any[]>([]);const[spaces,setSpaces]=useState<any[]>([]);
  const[msgs,setMsgs]=useState<Msg[]>([{role:"bot",text:"你好，我是贾维斯。有什么需要我帮忙的，直接说就行。"}]);
  const[draft,setDraft]=useState("");const[err,setErr]=useState("");const[thinking,setThinking]=useState(false);const theme=getTheme();
- useEffect(()=>{setTheme(theme);(window as any).__jarvisNav=(id:string)=>{location.hash=`#/p/${id}`};
+ useEffect(()=>{setTheme(theme);
   api("/v1/workbench/bots").then(d=>setBots(Array.isArray(d)?d:(d.bots||[]))).catch(()=>setBots([{id:"jarvis",name:"贾维斯"}]));
   api("/v1/workbench/groups").then(d=>setGroups(Array.isArray(d)?d:(d.groups||[]))).catch(()=>{});
   api("/v1/spaces").then(d=>setSpaces(Array.isArray(d)?d:(d.spaces||[]))).catch(()=>{});
-  api("/v1/chat/history").then(d=>{const h=Array.isArray(d)?d:(d.messages||[]);if(h.length)setMsgs(h.map((m:any)=>({role:m.role==="user"?"user":"bot",text:m.content||m.text||""})))}).catch(()=>{});
+  api("/v1/chat/history?limit=200").then(d=>{const h=mapHistory(d);if(h.length)setMsgs(h)}).catch(()=>{}).finally(()=>{try{const raw=sessionStorage.getItem(NAV_RECEIPT_KEY);if(raw){sessionStorage.removeItem(NAV_RECEIPT_KEY);const r=JSON.parse(raw);setMsgs(m=>[...m,{role:"user",text:r.user},{role:"bot",text:r.receipt}])}}catch{}});
   api("/v1/approvals/cards").then(d=>{const c=Array.isArray(d)?d:(d.cards||[]);c.forEach((a:any)=>setMsgs(m=>[...m,{role:"bot",text:a.title||"有一件事需要你确认",approval:a}]))}).catch(()=>{});
  },[]);
  async function send(){if(!draft.trim())return;const text=draft;setDraft("");setMsgs(m=>[...m,{role:"user",text}]);setThinking(true);setErr("");
-  try{const nv=await fetch("/v1/chat-nav/open-view",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify({text})});if(nv.ok){const j=await nv.json();(window as any).__jarvisNav?.(j.page_id);setMsgs(m=>[...m,{role:"bot",text:`已打开${j.title||"页面"}。`}]);return}
-  const r=await fetch("/v1/chat/stream",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:text})});if(!r.ok)throw new Error("暂时连不上，请稍后再试。也可以先去填好你的访问凭据后再回来。");const t=await r.text();let out=t;try{const j=JSON.parse(t);out=j.reply||j.text||j.content||t}catch{}setMsgs(m=>[...m,{role:"bot",text:out||"已收到。"}])}
+  try{const nv=await fetch("/v1/chat-nav/open-view",{method:"POST",credentials:"include",headers:authHeaders({"Content-Type":"application/json"}),body:JSON.stringify({text})});if(nv.ok){const j=await nv.json();const receipt=`已打开${j.title||"页面"}。`;try{sessionStorage.setItem(NAV_RECEIPT_KEY,JSON.stringify({user:text,receipt,page_id:j.page_id}))}catch{}setMsgs(m=>[...m,{role:"bot",text:receipt}]);(window as any).__jarvisNav?.(j.page_id);return}
+  const r=await fetch("/v1/chat/stream",{method:"POST",credentials:"include",headers:authHeaders({"Content-Type":"application/json"}),body:JSON.stringify({message:text})});if(!r.ok)throw new Error("暂时连不上，请稍后再试。也可以先去填好你的访问凭据后再回来。");const t=await r.text();let out=t;try{const j=JSON.parse(t);out=j.reply||j.text||j.content||t}catch{}setMsgs(m=>[...m,{role:"bot",text:out||"已收到。"}])}
   catch(e:any){setErr(e.message)}finally{setThinking(false)}}
  async function decide(a:any,ok:boolean){try{await api(`/v1/approvals/${a.id||a.approval_id}`,{method:"POST",body:JSON.stringify({decision:ok?"approve":"reject"})});setMsgs(m=>[...m,{role:"bot",text:ok?"已批准。":"已拒绝。"}])}catch(e:any){setErr(e.message)}}
  return <div className="wb-shell">
