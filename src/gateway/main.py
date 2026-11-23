@@ -42,7 +42,10 @@ from fastapi.encoders import jsonable_encoder  # noqa: E402
 from fastapi.exceptions import RequestValidationError  # noqa: E402
 from starlette.exceptions import HTTPException as StarletteHTTPException  # noqa: E402
 
-from ..security import get_jwt_handler  # noqa: E402
+# 注意：``..security`` 包根 **不在** 顶层导入（R2 冷启瘦身 #2）。包根会连带
+# 拉起 encryption / authentication / authorization 全家（importtime 实测
+# 累计约 1.8s），而本模块顶层并不直接用它：唯一的 ``get_jwt_handler``
+# 使用点在 lifespan 内，已改为函数内惰性导入（与相邻 api_keys 的写法一致）。
 from ..common.input_guard import (  # noqa: E402
     body_model_from_field,
     field_label_from_info,
@@ -1180,7 +1183,10 @@ async def lifespan(app: FastAPI):
     key_mgr = _get_key_mgr()
     logger.info(f"API Key Manager initialized: {key_mgr.get_key_stats()['total']} keys")
 
-    get_jwt_handler()
+    # 惰性导入：security 包根不在顶层导入（见文件头注释，R2 冷启瘦身 #2）。
+    from ..security import get_jwt_handler as _get_jwt_handler
+
+    _get_jwt_handler()
     logger.info("JWT Handler initialized")
 
     # S3-4 GATE · D3：适配器类生产预注册自举。此前 29 个适配器类在
