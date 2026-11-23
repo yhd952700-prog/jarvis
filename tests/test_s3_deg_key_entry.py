@@ -12,11 +12,21 @@ This test is the anti-regression lock:
    (console/theme/jarvis-theme.js, JT_KEY_DEGRADE_RE) and runs the
    full degradation inventory against it.
 2. The inventory is built from the real backend constants and the
-   real shell-dist error strings, so a new degradation text that
+   shipped dist's own chat error face, so a new degradation text that
    mentions Key/config but falls outside the matcher fails here.
 3. It pins the overlay's two chat surfaces (.wb-msg + .chat-error),
    the native-action de-duplication, and the fill-Key landing
-   (settings 模型与 Key tab + #settings-models card).
+   (settings #settings-models card titled 模型与 Key).
+
+R2 migration note (2026-11-23, root-cause line): the wb shell chat
+(.chat-error in the index chunk, six hard-coded error strings) and
+the wb Settings tab machinery (mp-tab / model-keys) were retired by
+the A3 canon switch (646a69a5) — console-src has no shell chat and
+its Settings face has no tabs. The two tests that pinned those
+retired implementations are migrated below to the current
+generation's equivalent behaviour; the #settings-models landing
+anchor itself was an A3 backfill loss and is restored in
+console-src (see FRONTEND-CANON §4, R2 entry), not migrated away.
 """
 
 from __future__ import annotations
@@ -37,19 +47,33 @@ def _overlay_regex() -> re.Pattern:
     return re.compile(m.group(1))
 
 
+#: The current generation's chat error face (Workbench .wb-msg-notice
+#: row): a connection-class fallback text plus its OWN native entry
+#: button to the settings face. Server-side degradation texts reach
+#: the chat as bot messages and are inventoried from the backend
+#: constants in _inventory() below.
+SHELL_ERROR_FACE_FALLBACK = "暂时连不上，请稍后再试。也可以先去填好你的访问凭据后再回来。"
+SHELL_ERROR_FACE_MARKERS = (
+    SHELL_ERROR_FACE_FALLBACK,
+    "去填访问凭据",
+    "#/p/settings",
+)
+
+
 def _shell_dist_texts() -> list[str]:
-    """Degradation strings hard-coded in the shell (index) chunk."""
+    """Error-face markers shipped in the current dist (Workbench chunk).
+
+    Pre-A3 this extracted the wb shell chat's six hard-coded strings
+    from the index chunk; that surface no longer exists (see the R2
+    migration note in the module docstring). The anti-shrink purpose
+    is unchanged: if the shipped chat error face loses its fallback
+    text or its native settings entry, this returns fewer markers
+    and test_shell_dist_inventory_found fails.
+    """
     hits = []
-    for chunk in (REPO / "console" / "assets").glob("index-*.js"):
+    for chunk in (REPO / "console" / "assets").glob("Workbench-*.js"):
         text = chunk.read_text(encoding="utf-8", errors="ignore")
-        for needle in (
-            "模型额度已用完。请到「系统设置 → 模型与 Key」充值，或换一个还有额度的 Key 后重试。",
-            "这个 Key 已被吊销或停用。请到「系统设置 → 模型与 Key」重新生成并填入新的 Key。",
-            "连不上模型服务。请检查网络和「系统设置 → 模型与 Key」里的接口地址后重试。",
-            "你还没有自己的模型 Key。请到「我的 Key」添加后重试。",
-            "无权使用该模型配置：这个 Key 不在你的账号下。请到「我的 Key」添加你自己的模型，或换用有权限的模型后重试。",
-            "模型不存在，请在「模型与 Key」里确认模型名",
-        ):
+        for needle in SHELL_ERROR_FACE_MARKERS:
             if needle in text:
                 hits.append(needle)
     return hits
@@ -91,15 +115,22 @@ def _inventory() -> dict[str, str]:
             "保存后立即生效，不用重启；也可以换一个更便宜的模型后重试。"
         ),
     }
-    for text in _shell_dist_texts():
-        inv[f"shell dist: {text[:18]}"] = text
+    # The shipped chat error face is NOT part of the matcher
+    # inventory: its fallback is connection-class (pinned as a
+    # non-match in test_non_key_degradation_texts_do_not_match) and
+    # the row carries its own native entry button, while real
+    # Key/config degradation texts arrive as backend bot messages
+    # inventoried above.
     return inv
 
 
 def test_shell_dist_inventory_found():
-    # The shell error strings must actually exist in the shipped dist,
-    # otherwise the inventory above silently shrinks.
-    assert len(_shell_dist_texts()) >= 6
+    # The shipped chat error face must actually exist in the dist
+    # (fallback text + native entry button + settings target),
+    # otherwise the degradation-entry coverage silently shrinks.
+    # Pre-A3 this asserted >= 6 wb shell-chat strings; that surface
+    # was retired at the A3 canon switch (see module docstring).
+    assert len(_shell_dist_texts()) >= len(SHELL_ERROR_FACE_MARKERS)
 
 
 def test_every_key_config_degradation_text_matches_overlay_matcher():
@@ -122,6 +153,10 @@ def test_non_key_degradation_texts_do_not_match():
     assert not rx.search(CONNECTION_FAILURE_MESSAGE)
     assert not rx.search(LOCAL_CONNECTION_FAILURE_MESSAGE)
     assert not rx.search("今天天气不错，适合出门走走。")
+    # The current dist's own chat error fallback is connection-class
+    # and its row already carries a native entry button, so the
+    # overlay matcher must not glue a duplicate 去填 Key onto it.
+    assert not rx.search(SHELL_ERROR_FACE_FALLBACK)
 
 
 def test_overlay_scans_both_chat_surfaces_and_lands_on_key_face():
@@ -140,15 +175,22 @@ def test_overlay_scans_both_chat_surfaces_and_lands_on_key_face():
 
 def test_settings_face_is_the_real_fill_key_face():
     # The landing target must exist in the shipped dist: the settings
-    # chunk renders the #settings-models card titled 模型与 Key whose
-    # body is the ModelManager (add/edit/test keys), and its tab
-    # defaults to model-keys.
+    # chunk renders the #settings-models card titled 模型与 Key that
+    # the overlay's focusKeyFace scrolls into view.
+    # Pre-A3 this also required the wb tab machinery ("model-keys"
+    # tab default); the current Settings face has no tabs — that
+    # sub-binding pinned a retired implementation and is dropped.
+    # The anchor itself was an A3 backfill loss: it is restored in
+    # the canonical source, so pin the source anchor as well — a
+    # rebuild must not be able to drop it silently again.
     found = False
     for chunk in (REPO / "console" / "assets").glob("Settings-*.js"):
         text = chunk.read_text(encoding="utf-8", errors="ignore")
-        if "settings-models" in text and "模型与 Key" in text and "model-keys" in text:
+        if "settings-models" in text and "模型与 Key" in text:
             found = True
     assert found, "settings fill-Key face (#settings-models) not in dist"
+    src = (REPO / "console-src" / "src" / "pages" / "Settings.tsx").read_text(encoding="utf-8")
+    assert 'id="settings-models"' in src and "模型与 Key" in src
 
 
 def test_no_key_backend_reply_is_human_and_entry_eligible():

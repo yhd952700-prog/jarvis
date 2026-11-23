@@ -215,3 +215,10 @@
 - **变更**：仅 `console-src/src/pages/Workbench.tsx` 一行——历史写入改为合并式（历史在前，已追加的审批卡消息保留），经 stage 管线重建。其余修复项未动。
 - **签章**：随变更重签（58 文件，指纹 `71fb5e5fbc56dcae…`），`api_contract=1`、`frontend_version=0.6.0-a3` 沿用。
 - **验证**：护栏五项全 PASS；包内复验（审批卡多次加载稳定出现 + 点击走真实端点）见仓库外 `upgrade3-evidence/closing/r1/fix/` 复验记录。
+
+### 2026-11-23 · 第三季收官 R2 · DEG 落点锚点回植（settings-models）
+
+- **来源**：收官 R2 根因线——`tests/test_s3_deg_key_entry.py` 两条自 A3 正典切换（646a69a5）起潜伏失败。互证：A3 前一提交（5335afb0，wb dist）该文件 7/7 通过，646a69a5 起同两条失败至 HEAD。根因之一为回植遗漏：S3-1 DEG 的 overlay 落点 `focusKeyFace` 依赖 `#settings-models` 卡锚点，wb Settings 面有此锚点；console-src 重建的 Settings 面只剩「模型与 Key」标题与一行指引，锚点丢失，点「去填 Key」后轮询 5 秒无果、落不到卡面（A3 遗留 2「锚点保留使 overlay 钩子不断」同类）。
+- **变更**：仅 `console-src/src/pages/Settings.tsx` 一处——「模型与 Key」段落包入 `<section id="settings-models">`，经 stage 管线重建。内容级对账（去哈希名比对）：除 Settings chunk 外全部 chunk 与 index.html 归一化后逐字相同，theme 目录逐字相同。ModelManager 表单深化仍按 A3 遗留 3 待收官后裁定，本批只回植锚点、不做表单。
+- **签章**：随变更重签（58 文件，指纹 `c153f1656015c046…`），`api_contract=1`、`frontend_version=0.6.0-a3` 沿用。
+- **验证**：证据在仓库外 `upgrade3-evidence/closing/r2/deg/DEG-REPORT.md`（根因互证、测试迁移与验证矩阵）。
