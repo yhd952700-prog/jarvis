@@ -3479,6 +3479,16 @@ components:
       - name
       title: OnboardPayload
       type: object
+    OpenViewIn:
+      properties:
+        text:
+          maxLength: 500
+          title: Text
+          type: string
+      required:
+      - text
+      title: OpenViewIn
+      type: object
     OptOutBody:
       properties:
         opt_out:
@@ -16480,6 +16490,50 @@ paths:
       summary: Chat
       tags:
       - chat
+  /v1/chat-nav/open-view:
+    post:
+      operationId: open_view_v1_chat_nav_open_view_post
+      parameters:
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OpenViewIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Open View V1 Chat Nav Open View Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Open View
+      tags:
+      - chat-nav
   /v1/chat/export:
     post:
       description: 导出会话为**对话文本**；不传 session_id 时导出自己的全部会话。
@@ -21713,6 +21767,44 @@ paths:
       summary: Retry Goal Task
       tags:
       - ai-management
+  /v1/governance/claims:
+    get:
+      operationId: claims_list_v1_governance_claims_get
+      parameters:
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Claims List V1 Governance Claims Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Claims List
+      tags:
+      - governance
   /v1/governance/control/emergency-stop:
     post:
       operationId: control_emergency_stop_v1_governance_control_emergency_stop_post
