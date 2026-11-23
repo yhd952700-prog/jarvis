@@ -12,7 +12,8 @@ export default function Workbench(){
   api("/v1/approvals/cards").then(d=>{const c=Array.isArray(d)?d:(d.cards||[]);c.forEach((a:any)=>setMsgs(m=>[...m,{role:"bot",text:a.title||"有一件事需要你确认",approval:a}]))}).catch(()=>{});
  },[]);
  async function send(){if(!draft.trim())return;const text=draft;setDraft("");setMsgs(m=>[...m,{role:"user",text}]);setThinking(true);setErr("");
-  try{const r=await fetch("/v1/chat/stream",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:text})});if(!r.ok)throw new Error("暂时连不上，请稍后再试。也可以先去填好你的访问凭据后再回来。");const t=await r.text();let out=t;try{const j=JSON.parse(t);out=j.reply||j.text||j.content||t}catch{}setMsgs(m=>[...m,{role:"bot",text:out||"已收到。"}])}
+  try{const nv=await fetch("/v1/chat-nav/open-view",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify({text})});if(nv.ok){const j=await nv.json();(window as any).__jarvisNav?.(j.page_id);setMsgs(m=>[...m,{role:"bot",text:`已打开${j.title||"页面"}。`}]);return}
+  const r=await fetch("/v1/chat/stream",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:text})});if(!r.ok)throw new Error("暂时连不上，请稍后再试。也可以先去填好你的访问凭据后再回来。");const t=await r.text();let out=t;try{const j=JSON.parse(t);out=j.reply||j.text||j.content||t}catch{}setMsgs(m=>[...m,{role:"bot",text:out||"已收到。"}])}
   catch(e:any){setErr(e.message)}finally{setThinking(false)}}
  async function decide(a:any,ok:boolean){try{await api(`/v1/approvals/${a.id||a.approval_id}`,{method:"POST",body:JSON.stringify({decision:ok?"approve":"reject"})});setMsgs(m=>[...m,{role:"bot",text:ok?"已批准。":"已拒绝。"}])}catch(e:any){setErr(e.message)}}
  return <div className="wb-shell">
