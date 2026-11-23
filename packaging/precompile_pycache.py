@@ -32,6 +32,7 @@ from __future__ import annotations
 import argparse
 import compileall
 import sys
+from py_compile import PycInvalidationMode
 from pathlib import Path
 
 
@@ -70,7 +71,7 @@ def main(argv: list[str] | None = None) -> int:
         maxlevels=64,
         quiet=1,
         workers=args.workers if args.workers > 0 else 0,
-        invalidation_mode=compileall.PycInvalidationMode.CHECKED_HASH,
+        invalidation_mode=PycInvalidationMode.CHECKED_HASH,
     )
     after_py, after_pyc = _count(root)
     print(f"[precompile] done ok={ok} .pyc(after)={after_pyc}")
