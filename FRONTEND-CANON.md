@@ -201,3 +201,10 @@
 - **变更**：新增 `console-src/`（Vite + React + TS；注册页面 27 = wb 23 页 + 三新面）；`console/` 整体切换为新构建产物（assets 由 44 个 wb 压缩文件换为 30 个新构建 chunk；主题四文件 + i18n + PWA 文件逐字保留）；旧 dist 快照存证据、git 历史可回滚。回植两项：首启向导时区步（全新数据目录端到端回读实测通过）、Backup 导出确认范围文案（弹窗 13 条逐字对后端收集口径）。后端仅新增两条路由（`/v1/chat-nav/open-view`、`/v1/governance/claims`，OpenAPI 682 → 684）。
 - **签章**：切换后统一重签（58 文件，指纹 `c0eab15030c331d7…`），`api_contract=1` 沿用；`frontend_version` 记 `0.6.0-a3`（新构建出身标记；该字段仅进状态展示、无数值比较用途）。
 - **验证**：全量门禁 10881 passed / 3 failed（2 条满载抖动空载单跑通过；1 条 shelf[gitlab] 组合干扰在 S3-5 基线树以同组合复现，属既存潜伏、与本批无关）；重签后护栏五项全 PASS；新旧逐面比对账本逐项定性与包内复验见 A3 报告；wb 壳平板挂载不稳在新构建上 834/820 两宽度各 30/30 往返全过——销账。
+
+### 2026-11-22 · 第三季收官 R1 · 修复批（G2/G6/F-02/G4/G5/G1 + 审批接线）
+
+- **来源**：R1 首轮测试确认缺陷批（VISUAL-GAP G1/G2/G4/G5/G6、REGISTRY F-02、A3 遗留 5 审批全链）。逐项修复与复验证据在仓库外 `upgrade3-evidence/closing/r1/fix/`（FIX-REPORT.md）。
+- **变更**：仅 `console-src/` 源码 + 主题 i18n 资产，经 stage 管线重建——Workbench 按后端 SSE 契约逐事件解析（禁原文直出）+ 审批卡改走真实端点（GET /v1/approvals 列表、/{id}/approve|reject）；App 未知面 id 改「页面不存在」面（不再静默回落工作台）；三新面根类名去 wb-main + styles.css 子面全宽/壳满高/html 主题底色（G4/G5）；lib/ui DataView 通用层内部字段过滤 + 键名人话映射（G1 有界处理）；`console/theme/jarvis-i18n.js` 补齐 console-src 登录/向导全串字典 + 开关无锚点时浮动兜底（G6）。后端变更（不在本节登记范围）：chat 无 Key 口径统一（P2-3）、身份注册表撕裂尾行抢救（P1-1）、每日小结人话化（G3），见 FIX-REPORT。
+- **签章**：随变更重签（58 文件，指纹 `c66e07f98d8ae705…`），`api_contract=1`、`frontend_version=0.6.0-a3` 沿用。
+- **验证**：重签后护栏五项与包内复验（API 104 口径 + 冒烟 14+2）见 FIX-REPORT。

@@ -68,7 +68,7 @@ export default function GovernancePage() {
   const stopped = s ? s.emergency_stopped || !!s.degraded : false;
 
   return (
-    <section className="wb-main a3-page">
+    <section className="a3-page">
       <h1>治理面</h1>
       <p className="a3-sub">这里管的是全局开关：暂停、急停、每个助手能用哪些工具，以及工作被谁领走。</p>
       {notice && <div className="wb-notice" role="status">{notice}</div>}

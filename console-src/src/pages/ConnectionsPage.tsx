@@ -126,7 +126,7 @@ export default function ConnectionsPage() {
   const rows = state.kind === "ready" ? state.data.connections : [];
 
   return (
-    <section className="wb-main a3-page">
+    <section className="a3-page">
       <h1>连接中心</h1>
       <p className="a3-sub">把外部服务接到这里，统一查看、连接和撤销。页面上永远不会显示任何密码或密钥原文。</p>
       {notice && <div className="wb-notice" role="status">{notice}</div>}

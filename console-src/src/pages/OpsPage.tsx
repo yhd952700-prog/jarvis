@@ -136,7 +136,7 @@ export default function OpsPage() {
   const lockData = lock.state.kind === "ready" ? lock.state.data : null;
 
   return (
-    <section className="wb-main a3-page">
+    <section className="a3-page">
       <h1 className="ji18n-skip">操作台</h1>
       {notice && <div className="wb-notice" role="status">{notice}</div>}
 

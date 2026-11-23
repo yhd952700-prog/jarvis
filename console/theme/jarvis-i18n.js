@@ -87,6 +87,31 @@
     "登录即代表同意以同一账号在各端使用。": "Signing in means you agree to use the same account on every device.",
     "你已退出登录": "You have signed out",
     "返回登录": "Back to sign in",
+    /* ---- R1 G6: console-src login / wizard strings (A3 faces) ---- */
+    "状态": "Status",
+    "已登记账号": "Registered accounts",
+    "欢迎回来": "Welcome back",
+    "这台机器还没有机主账号。先在右侧创建本机账号，创建好即可直接登录进入。": "This machine has no owner account yet. Create the local account on the right first — you can sign in as soon as it is created.",
+    "这台机器还没有账号。创建的第一个账号就是机主账号，创建后直接进入系统。": "This machine has no account yet. The first account you create becomes the owner account and enters the system right away.",
+    "首次使用，创建本机账号": "First run — create the local account",
+    "我已保存，进入工作台": "Saved — enter the workbench",
+    "恢复码（只显示这一次，请离线保存）：": "Recovery code (shown only once — keep it offline):",
+    "本机账号已创建。下面是恢复码，只显示这一次，请离线保存；保存好后点「进入工作台」。": "Local account created. Below is your recovery code — shown only once, so keep it offline. After saving it, choose “Saved — enter the workbench”.",
+    "登录未成功，请检查账号和密码后再试。": "Sign-in failed. Check your account and password and try again.",
+    "登录状态已失效，请重新登录。": "Your session has expired. Please sign in again.",
+    "创建账户未成功，请稍后再试。": "Account creation failed. Please try again later.",
+    "注册已提交，请等待批准，批准后即可登录。": "Registration submitted. Please wait for approval — you can sign in once approved.",
+    "创建本机账号未成功，请稍后再试。": "Local account creation failed. Please try again later.",
+    "正在打开贾维斯…": "Opening Jarvis…",
+    "正在打开…": "Opening…",
+    "欢迎使用贾维斯": "Welcome to Jarvis",
+    "先确认你的时区，这样提醒和安排的时间才准确。": "Confirm your time zone first, so reminders and schedules use the right time.",
+    "完成，进入工作台": "Done — enter the workbench",
+    "时区": "Time zone",
+    "保存时区": "Save time zone",
+    "已保存": "Saved",
+    "保存未成功，请稍后再试": "Saving failed. Please try again later.",
+    "读取中…": "Loading…",
     /* ---- shell / topbar ---- */
     "跳到主内容": "Skip to main content",
     "跳到搜索": "Skip to search",
@@ -343,6 +368,16 @@
     var host = document.querySelector(".os-topbar-actions") || document.querySelector(".os-topbar");
     if (host) { host.appendChild(btn); return; }
     if (document.querySelector(".os-login")) {
+      btn.classList.add("ji18n-switch-login");
+      document.body.appendChild(btn);
+      return;
+    }
+    /* R1 G6: never leave the page without a switch just because the
+       shell has not rendered its landmarks yet — float it (login
+       style) as soon as a body exists; the interval in boot() keeps
+       re-offering it, and once a topbar appears the button stays
+       where it landed (one button only, by id). */
+    if (document.body) {
       btn.classList.add("ji18n-switch-login");
       document.body.appendChild(btn);
     }

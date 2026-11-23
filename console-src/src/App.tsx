@@ -39,4 +39,4 @@ export default function App(){const[authed,setAuthed]=useState<boolean|null>(nul
  fetchMe().then(()=>setAuthed(true)).catch(()=>setAuthed(false));return()=>removeEventListener("hashchange",sync)},[]);
  if(authed===null)return <p>正在打开贾维斯…</p>; if(!authed)return <Login onDone={()=>setAuthed(true)}/>;
  if(!wizardDone)return <Wizard onDone={()=>setWizardDone(true)}/>;
- const def=PAGES.find(x=>x.id===page)||PAGES[0];const C=loadPage(def);return <Suspense fallback={<p>正在打开…</p>}><C/></Suspense>}
+ const def=PAGES.find(x=>x.id===page);if(!def)return <div className="wb-page wb-page-missing"><h1>页面不存在</h1><p>没有找到这个页面，它可能已被改名或移除。</p><button className="wb-primary-btn" onClick={()=>{location.hash="#/p/workbench"}}>回工作台</button></div>;const C=loadPage(def);return <Suspense fallback={<p>正在打开…</p>}><C/></Suspense>}
