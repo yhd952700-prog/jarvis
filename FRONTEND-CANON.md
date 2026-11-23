@@ -222,3 +222,10 @@
 - **变更**：仅 `console-src/src/pages/Settings.tsx` 一处——「模型与 Key」段落包入 `<section id="settings-models">`，经 stage 管线重建。内容级对账（去哈希名比对）：除 Settings chunk 外全部 chunk 与 index.html 归一化后逐字相同，theme 目录逐字相同。ModelManager 表单深化仍按 A3 遗留 3 待收官后裁定，本批只回植锚点、不做表单。
 - **签章**：随变更重签（58 文件，指纹 `c153f1656015c046…`），`api_contract=1`、`frontend_version=0.6.0-a3` 沿用。
 - **验证**：证据在仓库外 `upgrade3-evidence/closing/r2/deg/DEG-REPORT.md`（根因互证、测试迁移与验证矩阵）。
+
+### 2026-11-23 · 第三季收官 R2 · 安全轨修复一（审批卡可撤性明示）
+
+- **来源**：收官 R2 安全轨 #27-4【中】——gateway 审批详情 `_enrich` 无 reversibility 字段，机主批准时看不到动作可否反悔。分类正本：仓库外 `upgrade3-evidence/closing/security/r2/results/remedy-table-27-4.md`。证据与修复报告在仓库外 `upgrade3-evidence/closing/r2/security-fix/SECFIX-REPORT.md`。
+- **变更**：仅 `console-src/src/pages/Workbench.tsx` 一处——审批卡（双主题共用卡面）在说明下新增可撤性一行，渲染后端富集的 `reversibility`（标签 + 补救一句话；字段缺失时按「不可撤销」兜底明示），经 stage 管线重建。后端变更（不在本节登记范围）：`src/gateway/approvals.py` 集中分类映射 + `_enrich` 富集，见 SECFIX-REPORT。
+- **签章**：随变更重签（58 文件，指纹 `3d168a023787932d…`），`api_contract=1`、`frontend_version=0.6.0-a3` 沿用。
+- **验证**：构建产物 Workbench chunk 可读到可撤性字段渲染（`wb-approval-reversibility`）；护栏五项复跑见 SECFIX-REPORT。

@@ -22,6 +22,131 @@ from src.workflow.store import TERMINAL_APPROVAL_STATUSES, get_workflow_store
 
 logger = logging.getLogger(__name__)
 
+# ── 可撤性明示（R2 安全轨修复一，#27-4）────────────────────────────
+# 分类结论以误批补救表为准（证据 closing/security/r2/results/
+# remedy-table-27-4.md）：桌面动作与消息发送不可撤；数据写入仅整包
+# 备份级可撤（部分可撤）；主机命令按不可逆动作口径处理。映射在此
+# 集中定义，未知类别一律按「不可撤销」明示（fail-closed）：宁可把
+# 可撤性说重，也不许让机主误以为批了还能反悔。
+REVERSIBILITY_BY_CATEGORY: Dict[str, Dict[str, str]] = {
+    "desktop": {
+        "level": "irreversible",
+        "label": "不可撤销",
+        "remedy": "执行后无法撤回，只能人工反向操作补救；动作序列可在审计日志里复盘。",
+    },
+    "message_send": {
+        "level": "irreversible",
+        "label": "不可撤销",
+        "remedy": "消息发出后无法撤回，只能再发一条更正消息；发送记录可在审计与渠道日志里查到。",
+    },
+    "data_write": {
+        "level": "partially_reversible",
+        "label": "部分可撤",
+        "remedy": "没有单步撤销；自有数据可用整包备份恢复，或按审计记录定位写入范围后人工修复。",
+    },
+    "host_command": {
+        "level": "irreversible",
+        "label": "不可撤销",
+        "remedy": "命令执行后无法撤回，只能靠审计留痕复盘；不可逆命令尤其要先核对目标再批准。",
+    },
+    "read_only": {
+        "level": "reversible",
+        "label": "可撤销",
+        "remedy": "只读查看不产生改动，无需撤回。",
+    },
+    "unknown": {
+        "level": "irreversible",
+        "label": "不可撤销",
+        "remedy": "该动作未注明可撤性，按不可撤销处理：批准前请先核对内容与目标。",
+    },
+}
+
+# 类别判定关键词（按顺序匹配，先具体后一般）：桌面 → 消息发送 →
+# 主机命令 → 数据写入 → 只读。关键词只对审批自带的标题/操作/动作
+# 文本/目标做包含匹配，不执行任何外部输入。
+_REVERSIBILITY_KEYWORDS: tuple = (
+    (
+        "desktop",
+        (
+            "desktop", "桌面", "点击", "双击", "右键", "鼠标", "窗口操作",
+            "拖动", "键入",
+        ),
+    ),
+    (
+        "message_send",
+        (
+            "send_message", "send message", "发送消息", "发消息", "消息发送",
+            "发送", "邮件", "email", "e-mail", "短信", "通知", "notify",
+            "notification", "推送", "渠道消息",
+        ),
+    ),
+    (
+        "host_command",
+        (
+            "host_command", "host command", "主机命令", "命令行", "shell",
+            "terminal", "终端命令", "执行命令", "run command",
+        ),
+    ),
+    (
+        "data_write",
+        (
+            "write", "create", "update", "delete", "remove", "modify",
+            "save", "upload", "import", "install", "写入", "写文件",
+            "创建", "新建", "修改", "删除", "更新", "保存", "上传",
+            "导入", "安装", "数据库", "技能", "mcp",
+        ),
+    ),
+    (
+        "read_only",
+        (
+            "read", "query", "search", "list", "view", "查看", "查询",
+            "读取", "搜索", "浏览",
+        ),
+    ),
+)
+
+
+def classify_reversibility(approval: Dict[str, Any]) -> Dict[str, str]:
+    """按动作/工具类别给出可撤性明示（等级 + 标签 + 补救一句话）。
+
+    审批自带结构化 ``reversibility``（含合法 level）时尊重上游标注；
+    否则按关键词分类；识别不出类别时 fail-closed 落 ``unknown``
+    （不可撤销）。返回值恒为新 dict，调用方改动不污染集中映射。
+    """
+    explicit = approval.get("reversibility")
+    if isinstance(explicit, dict):
+        level = str(explicit.get("level") or "")
+        for category, entry in REVERSIBILITY_BY_CATEGORY.items():
+            if entry["level"] == level and level:
+                merged = dict(entry)
+                merged["category"] = str(explicit.get("category") or category)
+                if explicit.get("label"):
+                    merged["label"] = str(explicit["label"])
+                if explicit.get("remedy"):
+                    merged["remedy"] = str(explicit["remedy"])
+                return merged
+    text_parts = [
+        str(approval.get("kind") or ""),
+        str(approval.get("def_id") or ""),
+        str(approval.get("node_id") or ""),
+        str(approval.get("title") or ""),
+        str(approval.get("operation") or ""),
+        str(approval.get("action_text") or ""),
+        str(approval.get("reason") or ""),
+    ]
+    targets = approval.get("targets")
+    if isinstance(targets, (list, tuple)):
+        text_parts.extend(str(item) for item in targets)
+    haystack = " ".join(text_parts).lower()
+    for category, keywords in _REVERSIBILITY_KEYWORDS:
+        if any(keyword in haystack for keyword in keywords):
+            entry = dict(REVERSIBILITY_BY_CATEGORY[category])
+            entry["category"] = category
+            return entry
+    entry = dict(REVERSIBILITY_BY_CATEGORY["unknown"])
+    entry["category"] = "unknown"
+    return entry
+
 
 class DecisionRequest(BaseModel):
     comment: str = Field(default="", max_length=1000)
@@ -130,6 +255,9 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         if expires_at is not None:
             remaining = max(0, int(float(expires_at) - time.time()))
         item["remaining_seconds"] = remaining
+        # 可撤性明示：列表/详情/决定回执都经 _enrich，机主在批准前
+        # 恒能看到「批了能不能反悔」；未知类别按不可撤销（见上方映射）。
+        item["reversibility"] = classify_reversibility(approval)
         run = _store().get_run(str(approval.get("run_id") or ""))
         if run is not None:
             item["run"] = {
