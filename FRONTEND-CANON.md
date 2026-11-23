@@ -5,17 +5,22 @@
 
 ## 1. 正典
 
-- **发布前端 = `console/`**：wb 世代 dist（`console/index.html` + `console/assets/`，主标记
-  `wb-shell`，位于 Workbench 懒加载 chunk）+ 主题叠加层 `console/theme/` 四文件
-  （`jarvis-theme.css/js`、`jarvis-future-theme.css/js`）+ 叠加层资产。
-  一切用户可见前端行为以这棵树为准；前端改动只走主题叠加层 / 后端，**不许从
-  apps 源码重建 dist**（2026-11-24 对齐窗口关闭、A3 重建启动前，此令不解除）。
+- **发布前端 = `console/`**：自第三季 A3 批（2026-11-22）起，dist 由
+  **`console-src/`（可维护源码正典，Vite + React + TS）**按 wb 的 71 选择器
+  DOM 契约（`docs/frontend-dom-contract.md`）重建产出，经
+  `console-src/scripts/stage.mjs` 构建并组装（主题与 PWA 文件逐字复制）。
+  主标记 `wb-shell` 位于 Workbench 懒加载 chunk；主题叠加层
+  `console/theme/` 四文件（`jarvis-theme.css/js`、`jarvis-future-theme.css/js`）
+  + i18n 资产继续原样复用、仍可经叠加层修订。一切用户可见前端行为以
+  这棵树为准；**dist 只许由 `console-src/` 经 stage 管线构建，仍不许从
+  apps 源码重建 dist**（禁令对象不变：os 世代源码）。
 - **`apps/console` = 非发布参考树（os 世代）**：只许版本号与测试维护，禁新增功能
   （见 `apps/console/FROZEN.md`）。其 vitest 测试是「os 世代源码测试，非发布物覆盖」，
   任何报告引用必须带此标注。
-- wb dist 的可维护源码不在本仓库（在旧账号工作区）；A3 计划 = 按
-  `docs/frontend-dom-contract.md` 的 71 选择器 DOM 契约重建源码并回植 2 项丢失件
-  （首启时区向导、导出确认范围文案），清单见 `docs/frontend-a3-backlog.md`。
+- wb 世代原始压缩 dist 已退役为构建来源：其文件保存在 git 历史（切换提交
+  之前）与仓库外证据快照（`upgrade3-evidence/s3-a3-final/console-wb-dist-snapshot.tar.gz`），
+  随时可回滚；A3 回植 2 项丢失件（首启时区向导、导出确认范围文案）已随
+  新源码落地，销账见本文件第 4 节 A3 条目与《JARVIS-第三季-A3报告》。
 
 ## 2. 护栏（机器检查：`scripts/check_frontend_guardrails.py`）
 
@@ -189,3 +194,10 @@
   （结果见仓库外 `upgrade3-evidence/s3-5-naming/test-rerun.log`）；
   overlay JS `node --check` 通过。合并时由协调员在合并树统一重签，
   本条指纹为分线签章记录。
+
+### 2026-11-22 · 第三季 A3 · 前端源码重建与正典切换（console-src 落地）
+
+- **来源**：第三季定版第三节 A3（Hughes 2026-11-22 令提前开工，不等 11-24 窗口）：按 wb DOM 契约重建可维护源码 + 连接中心/操作台/治理面三 UI 层合并 + 回植两项丢失件。施工与验收全程见《JARVIS-第三季-A3报告.md》与仓库外 `upgrade3-evidence/s3-a3-*`。
+- **变更**：新增 `console-src/`（Vite + React + TS；注册页面 27 = wb 23 页 + 三新面）；`console/` 整体切换为新构建产物（assets 由 44 个 wb 压缩文件换为 30 个新构建 chunk；主题四文件 + i18n + PWA 文件逐字保留）；旧 dist 快照存证据、git 历史可回滚。回植两项：首启向导时区步（全新数据目录端到端回读实测通过）、Backup 导出确认范围文案（弹窗 13 条逐字对后端收集口径）。后端仅新增两条路由（`/v1/chat-nav/open-view`、`/v1/governance/claims`，OpenAPI 682 → 684）。
+- **签章**：切换后统一重签（58 文件，指纹 `c0eab15030c331d7…`），`api_contract=1` 沿用；`frontend_version` 记 `0.6.0-a3`（新构建出身标记；该字段仅进状态展示、无数值比较用途）。
+- **验证**：全量门禁 10881 passed / 3 failed（2 条满载抖动空载单跑通过；1 条 shelf[gitlab] 组合干扰在 S3-5 基线树以同组合复现，属既存潜伏、与本批无关）；重签后护栏五项全 PASS；新旧逐面比对账本逐项定性与包内复验见 A3 报告；wb 壳平板挂载不稳在新构建上 834/820 两宽度各 30/30 往返全过——销账。
