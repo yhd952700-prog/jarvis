@@ -235,7 +235,11 @@ class GitlabAdapter(BaseIntegrationAdapter):
             self._status = ConnectionStatus.CONNECTED
             self._connected_at = time.time()
             self._logger.info(
-                "Connected to GitLab as %s (ID: %d)",
+                # id 来自外部 API 的 JSON，类型不由本端保证（可能是 str）：
+                # 用 %s 而非 %d——%d 遇 str 会在日志格式化时抛 TypeError，
+                # 而本调用位于 connect() 的 try 内，格式化异常会被误报成
+                # 连接失败（其余适配器记录 id 均用 %s，如 discord/figma）。
+                "Connected to GitLab as %s (ID: %s)",
                 user_data.get("username"), user_data.get("id"),
             )
             return True
