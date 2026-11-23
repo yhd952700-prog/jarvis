@@ -1,0 +1,198 @@
+import { useState } from "react";
+import { api, humanOAuthError } from "../api";
+import { StateView, useLoad } from "../hooks";
+
+// 连接中心 (S3-3 CONNCTR UI-READINESS): aggregated list from the
+// connection center + integrations + tool services (read-only),
+// detail, OAuth start, WordPress application-password connect,
+// one-click revoke (entry stays, status becomes 已失效), and the
+// per-service list of helpers allowed to use it (full-list submit).
+
+type Conn = {
+  service_id: string;
+  display_name?: string;
+  status: string;
+  source?: string;
+  auth_method?: string;
+  scopes?: string[];
+  visible_bots?: string[];
+  connected_at?: number | null;
+  last_used?: number | null;
+};
+
+type ListPayload = { connections: Conn[]; center: Conn[] };
+
+const SOURCE_LABEL: Record<string, string> = {
+  connection_center: "连接中心",
+  integrations: "已接入服务",
+  mcp_servers_json: "工具服务",
+};
+
+const STATUS_LABEL: Record<string, string> = {
+  connected: "已连接",
+  not_connected: "未连接",
+  invalid: "已失效",
+};
+
+const OAUTH_SERVICES = new Set(["github", "google-drive"]);
+
+export default function ConnectionsPage() {
+  const { state, reload } = useLoad<ListPayload>(() =>
+    api.get<ListPayload>("/v1/connection-center"),
+  );
+  const [selected, setSelected] = useState<Conn | null>(null);
+  const [notice, setNotice] = useState("");
+  const [botsDraft, setBotsDraft] = useState("");
+  const [wp, setWp] = useState({ site_url: "", username: "", app_password: "" });
+  const [degraded, setDegraded] = useState<string[]>([]);
+
+  async function openDetail(c: Conn) {
+    if (c.source && c.source !== "connection_center") {
+      setSelected(c);
+      return;
+    }
+    try {
+      const detail = await api.get<Conn>(
+        `/v1/connection-center/${encodeURIComponent(c.service_id)}`,
+      );
+      setSelected(detail);
+      setBotsDraft((detail.visible_bots || []).join(", "));
+    } catch {
+      // Degraded: one source unavailable — show what the list gave us.
+      setSelected(c);
+      setBotsDraft((c.visible_bots || []).join(", "));
+      setDegraded((d) => [...d, c.service_id]);
+    }
+  }
+
+  async function startOAuth(serviceId: string) {
+    setNotice("");
+    try {
+      const out = await api.post<{ authorize_url: string }>(
+        `/v1/connection-center/${encodeURIComponent(serviceId)}/oauth/start`,
+        { redirect_uri: `${window.location.origin}/v1/connection-center/oauth/callback/${serviceId}` },
+      );
+      window.open(out.authorize_url, "_blank", "noopener");
+      setNotice("已打开服务商的授权页面，请在那边确认授权。");
+    } catch (err) {
+      setNotice(humanOAuthError(err));
+    }
+  }
+
+  async function connectWordpress(ev: React.FormEvent) {
+    ev.preventDefault();
+    setNotice("");
+    try {
+      await api.post("/v1/connection-center/wordpress/connect", {
+        site_url: wp.site_url,
+        username: wp.username,
+        app_password: wp.app_password,
+        visible_bots: [],
+      });
+      setWp({ site_url: "", username: "", app_password: "" });
+      setNotice("网站已连接。");
+      reload();
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "连接没成功，请检查填写内容。");
+    }
+  }
+
+  async function revoke(serviceId: string) {
+    setNotice("");
+    try {
+      await api.post(`/v1/connection-center/${encodeURIComponent(serviceId)}/revoke`);
+      setNotice("已撤销这个连接。它会保留在列表里并标为已失效，方便日后查阅。");
+      setSelected(null);
+      reload();
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "撤销没成功，请稍后再试。");
+    }
+  }
+
+  async function saveBots(serviceId: string) {
+    const bots = botsDraft.split(",").map((s) => s.trim()).filter(Boolean);
+    try {
+      await api.put(
+        `/v1/connection-center/${encodeURIComponent(serviceId)}/visible-bots`,
+        { visible_bots: bots },
+      );
+      setNotice("可用名单已保存。名单为空时，没有助手能用这个连接。");
+      reload();
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "名单没保存成功。");
+    }
+  }
+
+  const rows = state.kind === "ready" ? state.data.connections : [];
+
+  return (
+    <section className="wb-main a3-page">
+      <h1>连接中心</h1>
+      <p className="a3-sub">把外部服务接到这里，统一查看、连接和撤销。页面上永远不会显示任何密码或密钥原文。</p>
+      {notice && <div className="wb-notice" role="status">{notice}</div>}
+      {degraded.length > 0 && (
+        <div className="wb-notice" role="status">
+          有个别服务暂时读不到详情，先显示列表里的信息，不影响其他服务。
+        </div>
+      )}
+      <StateView state={state} empty={rows.length === 0} emptyText="还没有任何连接。在下方连接第一个服务吧。">
+        <ul className="a3-list">
+          {rows.map((c) => (
+            <li key={`${c.source || "center"}:${c.service_id}`} className="a3-card">
+              <button type="button" className="wb-quiet-btn a3-card-main" onClick={() => openDetail(c)}>
+                <span className="a3-card-title">{c.display_name || c.service_id}</span>
+                <span className="a3-tag">{SOURCE_LABEL[c.source || "connection_center"] || "连接"}</span>
+                <span className="a3-tag">{STATUS_LABEL[c.status] || c.status}</span>
+              </button>
+              {OAUTH_SERVICES.has(c.service_id) && c.status !== "connected" && (
+                <button type="button" className="wb-primary-btn" onClick={() => startOAuth(c.service_id)}>
+                  去授权连接
+                </button>
+              )}
+              {c.source === "connection_center" && c.status === "connected" && (
+                <button type="button" className="wb-quiet-btn" onClick={() => revoke(c.service_id)}>
+                  撤销连接
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      </StateView>
+
+      {selected && (
+        <div className="a3-panel">
+          <h2>{selected.display_name || selected.service_id}</h2>
+          <p>状态：{STATUS_LABEL[selected.status] || selected.status}</p>
+          {selected.scopes && selected.scopes.length > 0 && (
+            <p>授权范围：{selected.scopes.join("、")}</p>
+          )}
+          {selected.source === "connection_center" ? (
+            <>
+              <label className="a3-field">
+                能使用这个连接的助手（用逗号分开，留空 = 谁都不能用）
+                <input value={botsDraft} onChange={(e) => setBotsDraft(e.target.value)} />
+              </label>
+              <button type="button" className="wb-primary-btn" onClick={() => saveBots(selected.service_id)}>
+                保存名单
+              </button>
+            </>
+          ) : (
+            <p>这个条目来自其他服务清单，这里只能查看，不能在这里改动。</p>
+          )}
+        </div>
+      )}
+
+      <form className="a3-panel" onSubmit={connectWordpress}>
+        <h2>连接 WordPress 网站</h2>
+        <p>
+          请填网站后台生成的「应用程序密码」（Application Password），不要填你的登录密码。
+          在网站后台的「用户 → 个人资料 → 应用程序密码」里可以生成。提交后密码只发给服务器保存，这个页面不会再显示它。
+        </p>
+        <label className="a3-field">网站地址<input required value={wp.site_url} onChange={(e) => setWp({ ...wp, site_url: e.target.value })} placeholder="https://example.com" /></label>
+        <label className="a3-field">用户名<input required value={wp.username} onChange={(e) => setWp({ ...wp, username: e.target.value })} /></label>
+        <label className="a3-field">应用程序密码<input required type="password" autoComplete="off" value={wp.app_password} onChange={(e) => setWp({ ...wp, app_password: e.target.value })} /></label>
+        <button type="submit" className="wb-primary-btn">连接网站</button>
+      </form>
+    </section>
+  );
+}
