@@ -1,0 +1,26 @@
+export interface PageEntry{id:string;title:string;load:()=>Promise<{default:React.ComponentType}>}
+import type React from 'react';
+export const PAGES:PageEntry[]=[
+ {id:'About',title:'关于与隐私',load:()=>import('./About')},
+ {id:'Allowlist',title:'主机命令白名单',load:()=>import('./Allowlist')},
+ {id:'Backup',title:'备份与恢复',load:()=>import('./Backup')},
+ {id:'Butler',title:'管家',load:()=>import('./Butler')},
+ {id:'CapabilityCenter',title:'能力中心',load:()=>import('./CapabilityCenter')},
+ {id:'Files',title:'文件',load:()=>import('./Files')},
+ {id:'Knowledge',title:'知识中心',load:()=>import('./Knowledge')},
+ {id:'Members',title:'成员',load:()=>import('./Members')},
+ {id:'MembersPermissions',title:'成员与权限',load:()=>import('./MembersPermissions')},
+ {id:'ModelManager',title:'模型管理',load:()=>import('./ModelManager')},
+ {id:'MyAccountSecurity',title:'我的账号与安全',load:()=>import('./MyAccountSecurity')},
+ {id:'MyData',title:'我的数据',load:()=>import('./MyData')},
+ {id:'MyEmployees',title:'我的员工',load:()=>import('./MyEmployees')},
+ {id:'Notifications',title:'通知中心',load:()=>import('./Notifications')},
+ {id:'Office',title:'办公室',load:()=>import('./Office')},
+ {id:'Operations',title:'运行概况',load:()=>import('./Operations')},
+ {id:'Overview',title:'总览',load:()=>import('./Overview')},
+ {id:'Reminders',title:'提醒',load:()=>import('./Reminders')},
+ {id:'SelfModReview',title:'自改审查',load:()=>import('./SelfModReview')},
+ {id:'Settings',title:'系统设置',load:()=>import('./Settings')},
+ {id:'SystemDiagnostics',title:'系统状态',load:()=>import('./SystemDiagnostics')},
+ {id:'TasksAudit',title:'全部任务与审计',load:()=>import('./TasksAudit')},
+];
