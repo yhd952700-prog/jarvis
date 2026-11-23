@@ -119,6 +119,48 @@ def test_real_python_compute_rejection_is_not_silent_success():
     assert "executable code" in (res.error or ""), res.error
 
 
+# --------------------------------------------------------------------------- #
+# 3. R2 log alignment: the execute EXIT log's ok field must agree with
+#    ActionResult.success (unknown-tool failure used to log ok=ok).
+# --------------------------------------------------------------------------- #
+def test_unknown_tool_failure_log_line_is_not_ok(caplog):
+    """Unknown tool => ActionResult.success False AND log line ok=failed."""
+    import logging
+
+    reg = ToolRegistry()
+    with caplog.at_level(logging.INFO):
+        res = reg.execute("send_payment", {})
+    assert res.success is False
+    lines = [
+        record.getMessage()
+        for record in caplog.records
+        if "tool_registry.execute" in record.getMessage()
+    ]
+    assert lines, "no tool_registry.execute EXIT log line captured"
+    assert any("ok=failed" in line for line in lines), lines
+    assert not any("ok=ok" in line for line in lines), lines
+
+
+def test_successful_execute_log_line_stays_ok(caplog):
+    """A successful execute still logs ok=ok (alignment, not blanket failure)."""
+    import logging
+
+    def fn(**_i: Any) -> Dict[str, Any]:
+        return {"result": "fine"}
+
+    reg = ToolRegistry()
+    tid = _active(reg, "t_log_ok", fn)
+    with caplog.at_level(logging.INFO):
+        res = reg.execute(tid, {})
+    assert res.success is True
+    lines = [
+        record.getMessage()
+        for record in caplog.records
+        if "tool_registry.execute" in record.getMessage()
+    ]
+    assert any("ok=ok" in line for line in lines), lines
+
+
 def test_real_python_compute_success_path_unaffected():
     """A goal python_compute CAN evaluate still succeeds (no false failure).
 

@@ -170,6 +170,13 @@ def _outcome_of(result: Any) -> str:
         st = result.get("status")
         if st is not None:
             return str(st)
+    # 结果对象/字典带显式 success 时与它对齐（R2 安全轨修复二）：
+    # ActionResult.success=False（如未知工具被拒）此前因「非 None」
+    # 被记成 ok=ok，日志口径与结果口径不一致。只认 bool 型 success，
+    # 不改任何执行语义；无此字段的结果维持原口径。
+    success = result.get("success") if isinstance(result, dict) else getattr(result, "success", None)
+    if isinstance(success, bool):
+        return "ok" if success else "failed"
     return "ok" if result is not None else "none"
 
 
