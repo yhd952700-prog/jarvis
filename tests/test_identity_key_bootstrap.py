@@ -161,6 +161,75 @@ def test_installed_launcher_helper_delegates(tmp_path, monkeypatch):
     assert (tmp_path / "data" / "config" / "integrity.key").is_file()
 
 
+def test_gateway_main_bootstraps_key_when_env_is_absent(tmp_path, monkeypatch, capsys):
+    """``python -m src.gateway`` 直启路径同样自举密钥（P1-1 回归）。
+
+    此前该路径从未调用 ``ensure_integrity_key``：首启注册的行无签名标签、
+    同进程可用、重启后 100% 被 fail-closed 拒认。锁住 ``__main__`` 的接点：
+    首启在数据目录生成密钥文件（POSIX 0600）并注入进程环境，二启（清掉
+    环境变量模拟新进程）复用同一把密钥，且密钥值不出现在输出里。
+    """
+    from src.gateway import __main__ as gateway_main
+
+    data_dir = tmp_path / "data"
+    monkeypatch.delenv(ik.INTEGRITY_KEY_ENV, raising=False)
+    monkeypatch.setenv("LIUHAO_DATA_DIR", str(data_dir))
+
+    assert gateway_main._ensure_identity_integrity_key() is True
+    key_file = data_dir / "config" / "integrity.key"
+    assert key_file.is_file()
+    if os.name != "nt":
+        assert stat.S_IMODE(key_file.stat().st_mode) == 0o600
+    first_key = os.environ[ik.INTEGRITY_KEY_ENV]
+    assert first_key == ik.read_key_file(key_file)
+    captured = capsys.readouterr()
+    assert first_key not in captured.out and first_key not in captured.err
+    assert "自供给" in captured.out
+
+    # 模拟重启：新进程没有环境变量，应复用数据目录里的同一把密钥。
+    monkeypatch.delenv(ik.INTEGRITY_KEY_ENV)
+    assert gateway_main._ensure_identity_integrity_key() is True
+    assert os.environ[ik.INTEGRITY_KEY_ENV] == first_key
+    assert "已复用" in capsys.readouterr().out
+
+
+def test_gateway_main_keeps_explicit_env_key(tmp_path, monkeypatch):
+    """显式环境变量优先：接点不得覆盖、也不得另生成密钥文件。"""
+    from src.gateway import __main__ as gateway_main
+
+    monkeypatch.setenv(ik.INTEGRITY_KEY_ENV, "operator-provided-key")
+    monkeypatch.setenv("LIUHAO_DATA_DIR", str(tmp_path / "data"))
+
+    assert gateway_main._ensure_identity_integrity_key() is True
+    assert os.environ[ik.INTEGRITY_KEY_ENV] == "operator-provided-key"
+    assert not (tmp_path / "data" / "config" / "integrity.key").exists()
+
+
+def test_gateway_bootstrapped_key_admits_signed_rows_after_restart(
+    tmp_path, monkeypatch
+):
+    """自举密钥签出的行在「重启」（新 store + 仅靠再次自举恢复密钥）后仍可验。"""
+    from src.gateway import __main__ as gateway_main
+
+    data_dir = tmp_path / "data"
+    registry = data_dir / "config" / "human_identities.json"
+    monkeypatch.delenv(ik.INTEGRITY_KEY_ENV, raising=False)
+    monkeypatch.setenv("LIUHAO_DATA_DIR", str(data_dir))
+
+    assert gateway_main._ensure_identity_integrity_key() is True
+    store = JsonFileStore(str(registry))
+    assert store.upsert(_row("rootadmin")) is True
+    payload = json.loads(registry.read_text(encoding="utf-8"))
+    assert payload["humans"][0][FIELD_INTEGRITY]
+
+    monkeypatch.delenv(ik.INTEGRITY_KEY_ENV)
+    assert gateway_main._ensure_identity_integrity_key() is True
+    reloaded = JsonFileStore(str(registry))
+    admitted = reloaded.load_all()
+    assert [row["principal"] for row in admitted] == ["rootadmin"]
+    assert reloaded.last_load_report["rejected"] == []
+
+
 @pytest.mark.skipif(os.name != "nt", reason="Windows ACL 断言仅在 Windows 生效")
 def test_windows_key_acl_is_restricted(tmp_path, monkeypatch):
     """Windows 必须把密钥文件收紧成受保护的 DACL（仅当前用户、无继承）。

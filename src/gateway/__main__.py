@@ -278,8 +278,59 @@ def resolve_timeout_options() -> dict:
     return options
 
 
+def _ensure_identity_integrity_key() -> bool:
+    """无环境变量时把身份注册表签名密钥自举到数据目录（P1-1 治本）。
+
+    身份内核在 ``LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY`` 未设置时拒绝加载
+    任何身份（fail-closed）。安装版由 ``launch_installed`` 注入、源码启动器
+    由 ``scripts/start_liuhao`` 自举，但 ``python -m src.gateway`` 直启路径
+    此前从未调用：首启注册的行没有签名标签、同进程内存可用、重启后 100%
+    被拒（``root_account_exists=false``、日志 REFUSING）。这里在建 app /
+    身份内核加载注册表之前补齐同一自举，与实例一致地以
+    ``LIUHAO_DATA_DIR`` 解析数据目录；返回值只注入本进程环境变量供内核
+    读取，密钥值绝不打印/入日志，只记录「已生成并自供给 / 已复用」事实。
+    """
+    from ..common.integrity_key import (
+        INTEGRITY_KEY_ENV,
+        KEY_FILE_REL,
+        ensure_integrity_key,
+        resolve_data_dir,
+    )
+
+    if (os.environ.get(INTEGRITY_KEY_ENV) or "").strip():
+        return True
+    data_dir = resolve_data_dir()
+    key_file_existed = (data_dir / KEY_FILE_REL).is_file()
+    try:
+        key = ensure_integrity_key(data_dir=data_dir)
+    except OSError as exc:
+        print(
+            f"[FAIL] 无法生成/写入人类身份完整性密钥：{exc}",
+            file=sys.stderr,
+            flush=True,
+        )
+        print(
+            "       已停止启动；请确认数据目录可写，"
+            "或用 LIUHAO_DATA_DIR 指向可写目录后重试。",
+            file=sys.stderr,
+            flush=True,
+        )
+        return False
+    os.environ[INTEGRITY_KEY_ENV] = key
+    if key_file_existed:
+        print("[identity] 身份签名密钥已复用数据目录中的既有密钥并自供给。", flush=True)
+    else:
+        print("[identity] 身份签名密钥已在数据目录生成并自供给。", flush=True)
+    return True
+
+
 def main() -> int:
     host, requested_port = resolve_bind()
+
+    # 身份签名密钥自供给（P1-1）：必须在 _run 建 app、身份内核加载注册表
+    # 之前完成，否则直启路径注册的身份行无签名、重启即被 fail-closed 拒认。
+    if not _ensure_identity_integrity_key():
+        return 1
 
     # 7-2 远程访问：显式“远程模式”开关（默认 off）。模式 tailscale 时，
     # 默认的回环绑定才改成 0.0.0.0；off 时一个字节都不改。显式指定的 HOST
