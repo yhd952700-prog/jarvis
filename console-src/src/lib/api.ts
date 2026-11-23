@@ -1,4 +1,5 @@
-export async function api(path:string,init?:RequestInit):Promise<unknown>{const r=await fetch(path,{credentials:"include",headers:{"Content-Type":"application/json"},...init});if(!r.ok)throw new Error("请求未成功（"+r.status+"），请稍后重试");const ct=r.headers.get("content-type")||"";return ct.includes("json")?r.json():r.text()}
+import { authHeaders } from "../auth";
+export async function api(path:string,init?:RequestInit):Promise<unknown>{const headers=authHeaders(init?.headers);if(init?.body&&!headers.has("Content-Type"))headers.set("Content-Type","application/json");const r=await fetch(path,{credentials:"include",...init,headers});if(!r.ok)throw new Error("请求未成功（"+r.status+"），请稍后重试");const ct=r.headers.get("content-type")||"";return ct.includes("json")?r.json():r.text()}
 import {useEffect,useState} from "react";
 export function useApi(path:string){const [data,setData]=useState<unknown>(null);const [loading,setLoading]=useState(true);const [error,setError]=useState("");useEffect(()=>{let on=true;setLoading(true);api(path).then(d=>{if(on){setData(d);setError("")}}).catch(e=>{if(on)setError(String(e.message||e))}).finally(()=>{if(on)setLoading(false)});return()=>{on=false}},[path]);return{data,loading,error}}
 export async function act(method:string,path:string){return api(path,{method,body:method==="GET"?undefined:JSON.stringify({})})}
