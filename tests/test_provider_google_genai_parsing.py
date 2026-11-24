@@ -144,9 +144,11 @@ def test_empty_response_is_not_a_success(monkeypatch):
     _install_fake_genai(monkeypatch, lambda model, contents: _Response([]))
     provider = _provider(max_retries=0)
 
-    # 传输成功但没有内容：generate() 原样返回 SDK 的 None，
-    # 由 generate_with_retry() 的统一判空点报失败。
-    assert provider.generate("ping") is None
+    # 传输成功但没有内容：R3 FI F5 口径统一后 generate() 本层即抛
+    # ProviderEmptyResponseError（与 Moonshot/DeepSeek 对齐），不再把
+    # 空回复原样返回给直调方；generate_with_retry 同样以此报失败。
+    with pytest.raises(ProviderEmptyResponseError):
+        provider.generate("ping")
     with pytest.raises(ProviderEmptyResponseError):
         provider.generate_with_retry("ping")
 

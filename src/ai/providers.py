@@ -3253,6 +3253,9 @@ class OpenAIProvider(BaseProvider):
                 finish = _openai_finish_reason(response)
                 if finish in TRUNCATED_FINISH_REASONS:
                     raise ProviderTruncatedError("模型服务", finish, partial_text=text)
+            # 空回复口径统一（R3 FI F5）：200 空内容与 Moonshot/DeepSeek
+            # 一样抛 ProviderEmptyResponseError，不把空串记成成功。
+            _require_nonempty_text(self.name, text)
             self._note_success()
             return text
         except ProviderHTTPError:
@@ -3592,6 +3595,9 @@ class AnthropicProvider(BaseProvider):
                 usage = getattr(response, "usage", None)
                 if usage is not None:
                     self._note_usage_obj(model, usage)
+            # 空回复口径统一（R3 FI F5）：同 Moonshot/DeepSeek 抛
+            # ProviderEmptyResponseError，不把空串记成成功。
+            _require_nonempty_text(self.name, text)
             return text
         except ProviderHTTPError:
             raise
@@ -3773,7 +3779,11 @@ class GoogleProvider(BaseProvider):
             usage = getattr(response, "usage_metadata", None)
             if usage is not None:
                 self._note_usage_obj(model, usage)
-            return response.text
+            # 空回复口径统一（R3 FI F5）：同 Moonshot/DeepSeek 抛
+            # ProviderEmptyResponseError，不把空串记成成功。
+            text = response.text
+            _require_nonempty_text(self.name, text)
+            return text
         except ProviderHTTPError:
             raise
         except Exception as exc:
@@ -3860,6 +3870,9 @@ class OllamaProvider(BaseProvider):
             text = _coerce_content_text(result.get("response"))
             if text:
                 self._note_usage_obj(model, result)
+            # 空回复口径统一（R3 FI F5）：同 Moonshot/DeepSeek 抛
+            # ProviderEmptyResponseError，不把空串记成成功。
+            _require_nonempty_text(self.name, text)
             self._note_success()
             return text
         except ProviderHTTPError:
