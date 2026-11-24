@@ -655,10 +655,13 @@ def user_facing_failure(exc: BaseException, model: Optional[str] = None) -> str:
     if _is_certificate_failure(exc):
         return certificate_failure_message(exc, model)
     name = type(exc).__name__.lower()
+    # requests 的 ReadTimeout/ConnectTimeout 继承自 OSError，会被下面的
+    # 连接分支误吞成「连不上」文案（R3 FI F4）：类名带 timeout 的一律
+    # 先归超时，由后面的 timeout 分支给「加载慢/稍后重试」文案。
     is_connect = (
         isinstance(exc, (ConnectionError, OSError))
         or any(token in name for token in _CONNECT_ERROR_NAMES)
-    )
+    ) and "timeout" not in name
     if is_connect:
         # 代理把"本机端口没开"包装成连接失败/5xx 时，普通文案会让用户去
         # "稍后重试/联系提供方"；回环与本机地址必须直说启动本地服务。
@@ -706,6 +709,8 @@ def user_facing_failure(exc: BaseException, model: Optional[str] = None) -> str:
         return _with_model(REDIRECT_BLOCKED_MESSAGE, model)
     if kind == "invalid_response":
         return _with_model(INVALID_RESPONSE_MESSAGE, model)
+    if kind == "timeout":
+        return _with_model(TIMEOUT_MESSAGE, model)
     if kind == "unreachable":
         return _with_model(CONNECTION_FAILURE_MESSAGE, model)
     if kind == "upstream_error":
@@ -1055,6 +1060,39 @@ def _neutralize_http_error(
     raise error from exc
 
 
+#: 带 kind 的失败里「换一家/再试一次可能成功」的集合（R3 FI F1/F3）：
+#: 限流、超时、断连、畸形响应都应触发回落并计入熔断；其余 kind
+#: （invalid_key/key_revoked/quota_exhausted/context_length_exceeded 等）
+#: 需要人处理或换谁都一样，不在此列（401/403 的跨厂商回落例外在
+#: FailoverProvider 内单独判定，见 _auth_fallover_allowed）。
+_RETRYABLE_KINDS = frozenset(
+    {"rate_limited", "timeout", "unreachable", "invalid_response"}
+)
+
+
+def _requests_exception_error(label: str, exc: BaseException) -> "ProviderHTTPError":
+    """requests 异常 → 带 kind 的 ProviderHTTPError（R3 FI F1/F4）。
+
+    旧实现把 ConnectionError 与 ReadTimeout 一律包成 unreachable：
+    超时被判「不可重试」不回落、不计熔断，文案还误报「连不上」。
+    这里按异常类型分开：Timeout 系（ConnectTimeout/ReadTimeout）→
+    ``timeout``；ConnectionError 及其余请求异常 → ``unreachable``。
+    注意 ConnectTimeout 同时继承 ConnectionError 与 Timeout，
+    必须先判 Timeout。
+    """
+    import requests
+
+    if isinstance(exc, requests.exceptions.Timeout):
+        return ProviderHTTPError(
+            f"{label}请求超时，请稍后重试。",
+            upstream_kind="timeout",
+        )
+    return ProviderHTTPError(
+        f"{label}服务不可达，请检查端点与网络。",
+        upstream_kind="unreachable",
+    )
+
+
 def _is_retryable_failure(exc: BaseException) -> bool:
     """这个失败重试一次有没有意义？
 
@@ -1088,7 +1126,7 @@ def _is_retryable_failure(exc: BaseException) -> bool:
             return True
         # 2xx 但响应体里是错误对象：按 kind 判断。
     if isinstance(kind, str) and kind:
-        return kind == "rate_limited"
+        return kind in _RETRYABLE_KINDS
     if isinstance(exc, (AttributeError, TypeError, IndexError, KeyError)):
         # 解析代码的编程错误：重试 4 次不会让字段长出来，只会掩盖根因。
         return False
@@ -2345,6 +2383,7 @@ _CHAIN_REASON_TEXT = {
     "truncated": "回复达到长度上限被截断",
     "address_rejected": "接口地址指向内网或无法解析，已被安全策略拒绝",
     "unreachable": "接口地址不可达，请检查地址、端口与网络",
+    "timeout": "请求超时（模型加载较慢或网络中断），请稍后重试",
     "upstream_error": "上游返回错误",
 }
 
@@ -2404,6 +2443,9 @@ def _attempt_failure_reason(exc: BaseException) -> Dict[str, str]:
             "kind": kind,
         }
     name = type(exc).__name__.lower()
+    if "timeout" in name:
+        # requests.ReadTimeout 等：类名先于连接判定（同 user_facing 口径）。
+        return {"reason": _CHAIN_REASON_TEXT["timeout"], "kind": "timeout"}
     if isinstance(exc, (ConnectionError, OSError)) or any(
         token in name for token in _CONNECT_ERROR_NAMES
     ):
@@ -2584,6 +2626,28 @@ def get_provider_health_registry() -> ProviderHealthRegistry:
     return _health_registry
 
 
+def _is_auth_failure(exc: BaseException) -> bool:
+    """鉴权类失败（401/403 / key_revoked / invalid_key）。"""
+    kind = getattr(exc, "upstream_kind", None)
+    status = getattr(exc, "status_code", None)
+    return kind in ("key_revoked", "invalid_key") or status in (401, 403)
+
+
+def _provider_config_fingerprint(provider: Any) -> tuple:
+    """「同一厂商/同一配置」的判定指纹（仅作相等比较，绝不进日志/文案）。
+
+    厂商（类/PROVIDER_KEY）、配置 id、端点、Key 任一不同即视为不同
+    配置：Key 被吊销只杀死持有那把 Key 的候选，换一家独立配置的
+    备用模型完全可能成功（R3 FI F2）。
+    """
+    return (
+        str(getattr(provider, "PROVIDER_KEY", "") or type(provider).__name__),
+        str(getattr(provider, "model_config_id", "") or ""),
+        str(getattr(provider, "base_url", "") or ""),
+        str(getattr(provider, "api_key", "") or ""),
+    )
+
+
 class FailoverProvider(BaseProvider):
     """按给定顺序依次尝试多个已配置模型，全部失败时给出完整清单。
 
@@ -2702,10 +2766,33 @@ class FailoverProvider(BaseProvider):
         skipped = set(cooling)
         return [i for i in range(len(self._providers)) if i not in skipped]
 
+    def _auth_fallover_allowed(
+        self, plan: Sequence[int], index: int, exc: BaseException
+    ) -> bool:
+        """鉴权失败是否可继续回落（R3 FI F2）。
+
+        401/403 的旧口径是「换模型也不会变好」直接抛——但跨厂商链上
+        备用模型持独立 Key，主 Key 被吊销时备用完全可用。仅当后续
+        候选里存在**不同厂商/不同配置**者才放行回落；同厂商同配置
+        （同一把 Key）则维持直接抛。鉴权失败不计熔断（需人处理）。
+        """
+        if not _is_auth_failure(exc):
+            return False
+        try:
+            position = list(plan).index(index)
+        except ValueError:
+            return False
+        current = _provider_config_fingerprint(self._providers[index])
+        return any(
+            _provider_config_fingerprint(self._providers[j]) != current
+            for j in plan[position + 1:]
+        )
+
     def _run(self, call) -> str:
         attempts: list[dict[str, str]] = []
         self._reset_failover_state()
-        for index in self._attempt_plan():
+        plan = self._attempt_plan()
+        for index in plan:
             provider = self._providers[index]
             try:
                 result = call(provider)
@@ -2715,8 +2802,20 @@ class FailoverProvider(BaseProvider):
             except Exception as exc:  # noqa: BLE001 - 逐条记录
                 attempts.append(self._record(index, exc))
                 if not _is_retryable_failure(exc):
-                    # 401/403/404/400/上下文超限换模型也不会变好；而"跨厂商
-                    # 静默切走"会让用户以为还是主模型。这类错误直接抛出。
+                    # 404/400/上下文超限换模型也不会变好，直接抛出；
+                    # 401/403 例外：后续有不同厂商/不同配置候选时允许
+                    # 继续回落（FI F2），最终全败仍抛带逐序清单的
+                    # ProviderChainError，而不是末位原始错误。
+                    if self._auth_fallover_allowed(plan, index, exc):
+                        continue
+                    if (
+                        _is_auth_failure(exc)
+                        and len(attempts) > 1
+                        and index == plan[-1]
+                    ):
+                        # 已回落过且链已走完：抛逐序清单，不让末位原始
+                        # 错误把前面的尝试记录盖掉（FI F2 清单要求）。
+                        break
                     raise
                 self._health.record_failure(provider_health_key(provider))
         raise ProviderChainError(attempts)
@@ -2761,8 +2860,18 @@ class FailoverProvider(BaseProvider):
                     raise
                 attempts.append(self._record(index, exc))
                 if not _is_retryable_failure(exc):
-                    raise
-                self._health.record_failure(provider_health_key(provider))
+                    # 同 _run 口径：401/403 且后续有不同厂商/不同配置
+                    # 候选时允许回落，其余非重试类直接抛（FI F2）；
+                    # 已回落过且链走完时落到下方 ProviderChainError。
+                    if not self._auth_fallover_allowed(plan, index, exc):
+                        if not (
+                            _is_auth_failure(exc)
+                            and len(attempts) > 1
+                            and position + 1 >= len(plan)
+                        ):
+                            raise
+                else:
+                    self._health.record_failure(provider_health_key(provider))
                 # 切换前显式告知：不允许"悄悄换成另一家厂商"。
                 if position + 1 < len(plan):
                     yield {
@@ -3944,10 +4053,7 @@ class MoonshotProvider(BaseProvider):
             )
         except requests.exceptions.RequestException as exc:
             logger.warning("Moonshot request failed: %s", type(exc).__name__)
-            raise ProviderHTTPError(
-                "Moonshot 服务不可达，请检查端点与网络。",
-                upstream_kind="unreachable",
-            ) from exc
+            raise _requests_exception_error("Moonshot ", exc) from exc
         if response.status_code != 200:
             try:
                 _raise_upstream_http("Moonshot", response, had_success=self._ever_succeeded)
@@ -4058,10 +4164,7 @@ class DeepSeekProvider(BaseProvider):
             )
         except requests.exceptions.RequestException as exc:
             logger.warning("DeepSeek request failed: %s", type(exc).__name__)
-            raise ProviderHTTPError(
-                "DeepSeek 服务不可达，请检查端点与网络。",
-                upstream_kind="unreachable",
-            ) from exc
+            raise _requests_exception_error("DeepSeek ", exc) from exc
         if response.status_code != 200:
             try:
                 _raise_upstream_http("DeepSeek", response, had_success=self._ever_succeeded)
