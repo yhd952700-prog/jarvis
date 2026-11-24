@@ -1537,11 +1537,59 @@ def _restore_workbench(payload: Any) -> Dict[str, int]:
     return report
 
 
+def _resurrect_soft_deleted_document(
+    connection: sqlite3.Connection, row: Dict[str, Any]
+) -> bool:
+    """同 id 文档在本机只剩软删除残行时，用包里的活文档行原地复活它。
+
+    企业知识的删除是软删除（``kb_documents`` 行保留、``status='deleted'``，
+    分块则硬删）：只按主键 INSERT OR IGNORE 时，残行会把包里的文档本体
+    整篇挡下，分块却能插回——恢复报告报 chunk 已恢复，文档在列表/详情/
+    搜索里却永远缺席（R3 B3-F2 实测）。复活只发生在「本机同 id 行已软删
+    且包里是活文档」时：现场活文档永不覆盖（返回 False 走跳过），包里
+    本身是已删除态的文档也如实保留删除态。原地 UPDATE 不换 id，包里的
+    版本/分块仍按原 document_id 落位，重复恢复依旧幂等。
+    """
+    doc_id = str(row.get("id") or "")
+    if not doc_id:
+        return False
+    if str(row.get("status") or "active") == "deleted" or row.get("deleted_at"):
+        return False
+    existing = connection.execute(
+        "SELECT status, deleted_at FROM kb_documents WHERE id = ?", (doc_id,)
+    ).fetchone()
+    if existing is None:
+        return False
+    if str(existing[0] or "") != "deleted" and not existing[1]:
+        return False
+    columns = _KB_ENTERPRISE_TABLES["kb_documents"]
+    values: List[Any] = []
+    for column in columns:
+        if column == "status":
+            values.append("active")
+        elif column == "deleted_at":
+            values.append(None)
+        else:
+            values.append(row.get(column))
+    assignments = ", ".join(f"{column} = ?" for column in columns)
+    try:
+        cursor = connection.execute(
+            f"UPDATE kb_documents SET {assignments} WHERE id = ?",
+            (*values, doc_id),
+        )
+    except sqlite3.Error:
+        # (owner, doc_key) 与另一篇现场活文档冲突等：不强行复活，走跳过。
+        return False
+    return bool(cursor.rowcount)
+
+
 def _restore_knowledge_enterprise(payload: Any) -> Dict[str, int]:
     """把企业知识文档与知识中心长期记忆写回本机库；主键已存在则跳过。
 
-    文档按 id 去重（同 ``(owner, doc_key)`` 的现场文档优先，包里的同名文档
-    整篇跳过，其版本/分块不落孤儿行）；分类/文档的悬空引用在写完后统一
+    文档按 id 去重（同 ``(owner, doc_key)`` 的现场活文档优先，包里的同名
+    文档整篇跳过，其版本/分块不落孤儿行）；例外：同 id 在本机只剩软删除
+    残行时用包里的活文档原地复活（见 ``_resurrect_soft_deleted_document``，
+    R3 B3-F2）；分类/文档的悬空引用在写完后统一
     置空，不让坏引用进库。分块恢复后同步补 FTS 索引行，检索立即可用。
     文档原件按相对路径写回 ``knowledge_files/``（已存在不覆盖），版本行
     的 ``file_path`` 随之改到本机路径。旧包没有此段时全零返回。
@@ -1586,6 +1634,8 @@ def _restore_knowledge_enterprise(payload: Any) -> Dict[str, int]:
                 connection, "kb_documents",
                 _KB_ENTERPRISE_TABLES["kb_documents"], row,
             ):
+                report["documents"] += 1
+            elif _resurrect_soft_deleted_document(connection, row):
                 report["documents"] += 1
             else:
                 report["documents_skipped"] += 1
