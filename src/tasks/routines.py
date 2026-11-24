@@ -210,6 +210,19 @@ class CronSchedule:
         start_local = after.astimezone(tz)
         try:
             nxt = _croniter(self.expr, start_local).get_next(datetime)
+            # 秋季回拨 fold 去重（R3 F-2）：croniter 对重复小时给出双解
+            # （同一本地墙钟时刻先后以夏令时/标准时各出现一次），标准
+            # cron 口径下同一墙钟时刻只触一次。推进起点本身就是刚触发
+            # 的到点时，候选若与起点的本地墙钟时刻相同，即 fold 的第二
+            # 解——跳过它取其后一解。普通日/春跳日候选墙钟时刻不会与
+            # 起点相同，此分支不触发，行为不变。
+            start_wall = start_local.replace(tzinfo=None)
+            start_utc = start_local.astimezone(timezone.utc)
+            while (
+                nxt.replace(tzinfo=None) == start_wall
+                and nxt.astimezone(timezone.utc) > start_utc
+            ):
+                nxt = _croniter(self.expr, nxt).get_next(datetime)
         except CroniterBadDateError:
             raise RoutineError(
                 422, "bad_cron", "cron 表达式没有下一个到点时刻（例如 2 月 30 日）"
