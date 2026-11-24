@@ -297,7 +297,7 @@ async def run_patrol_once(
             try:
                 from src.automation.estop import get_emergency_stop
 
-                if bool(get_emergency_stop().active()):
+                if bool(get_emergency_stop().active):
                     return True
             except Exception:  # noqa: BLE001 - 急停读不到按未触发，但记日志
                 logger.warning("patrol: emergency stop unreadable", exc_info=True)

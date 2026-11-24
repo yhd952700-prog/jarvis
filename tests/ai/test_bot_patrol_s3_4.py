@@ -312,3 +312,69 @@ def test_patrol_restarts_real_pump_end_to_end(tmp_path):
         assert ledger.get_task("g1")["status"] == "completed"
 
     _run(main())
+# ─── R3 F-1 回归：默认 estop_fn 必须读到进程级急停 ────────────────
+# 根因：EmergencyStop.active 是 @property，默认 estop_fn 曾写作 .active()
+# 方法式调用，TypeError 被吞 → 进程级急停置位时巡检仍拉起 Bot（fail-open）。
+
+
+def test_patrol_default_estop_fn_sees_process_level_estop(tmp_path):
+    """进程级急停置位（GOV 未置位）→ 默认 estop_fn 生效：零拉起、全 protected。"""
+    from src.automation.estop import get_emergency_stop
+    from src.ai.governance_control import get_governance_control
+
+    # 前置：治理总急停未置位——不得靠 GOV 分支掩盖进程级读数失效。
+    assert get_governance_control().status()["emergency_stopped"] is False
+    stop = get_emergency_stop()
+    stop.reset()
+    restarted = []
+
+    async def restarter(p):
+        restarted.append(p.bot_id)
+
+    dead = FakePump("bot-1", _status(state="idle", resident=False))
+    try:
+        stop.trigger("r3-f1-regression")
+        # 不注入 estop_fn：走产品默认读法（进程级 + GOV 两路）。
+        report = _run(run_patrol_once(
+            pumps={"bot-1": dead},
+            queue=DispatchQueue(),
+            restarter=restarter,
+            probation_lookup=lambda bot_id: "promoted",
+            state_path=tmp_path / "patrol_state.json",
+            notifier=lambda *a, **k: {"status": "sent"},
+            anomaly_notifier=lambda *a, **k: {"status": "sent"},
+            now=1000.0,
+        ))
+    finally:
+        stop.reset()
+    assert restarted == []
+    assert report["bots"][0]["verdict"] == "protected"
+    assert report["bots"][0]["reason"] == "emergency_stop"
+    assert report["restarted"] == 0
+
+
+def test_patrol_default_estop_fn_clear_when_nothing_triggered(tmp_path):
+    """两路急停都未置位时默认 estop_fn 不得误报：停摆泵照常被拉起。"""
+    from src.automation.estop import get_emergency_stop
+    from src.ai.governance_control import get_governance_control
+
+    assert get_governance_control().status()["emergency_stopped"] is False
+    get_emergency_stop().reset()
+    restarted = []
+
+    async def restarter(p):
+        restarted.append(p.bot_id)
+
+    dead = FakePump("bot-1", _status(state="idle", resident=False))
+    report = _run(run_patrol_once(
+        pumps={"bot-1": dead},
+        queue=DispatchQueue(),
+        restarter=restarter,
+        probation_lookup=lambda bot_id: "promoted",
+        state_path=tmp_path / "patrol_state.json",
+        notifier=lambda *a, **k: {"status": "sent"},
+        anomaly_notifier=lambda *a, **k: {"status": "sent"},
+        now=10_000.0,
+    ))
+    assert restarted == ["bot-1"]
+    assert report["restarted"] == 1
