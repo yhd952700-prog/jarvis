@@ -24,6 +24,7 @@
 from __future__ import annotations
 
 import os
+import sqlite3
 import tempfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -85,6 +86,11 @@ def _call(fn, *args, **kwargs):
         return fn(*args, **kwargs)
     except (KnowledgeError, TextExtractionError) as exc:
         raise _http_error(exc) from exc
+    except (sqlite3.OperationalError, OSError) as exc:
+        # 存储异常兜底翻译（R3 F-3）：服务层漏翻的满盘/存储错误穿透到
+        # 这里时，绝不能落成通用 500「服务内部错误」——磁盘满必须让
+        # 用户看到磁盘语义，才知道清理空间而不是反复重试。
+        raise _http_error(service.storage_unavailable(exc)) from exc
 
 
 # ---------------------------------------------------------------------------

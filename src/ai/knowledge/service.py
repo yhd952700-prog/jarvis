@@ -808,7 +808,47 @@ def ingest_text(
     )
 
 
-def _ingest_extracted(
+def _is_disk_full_error(exc: BaseException) -> bool:
+    """存储异常是否为「磁盘满」：ENOSPC 或 sqlite 的 disk/full 文案。"""
+    import errno as _errno
+
+    if isinstance(exc, OSError) and exc.errno == _errno.ENOSPC:
+        return True
+    message = str(exc).lower()
+    return "disk" in message and "full" in message or "no space left" in message
+
+
+def storage_unavailable(exc: BaseException) -> KnowledgeError:
+    """把存储层异常翻成带磁盘语义的 KnowledgeError（R3 F-3）。
+
+    满盘时裸 sqlite3.OperationalError 穿透到网关只会变成通用 500
+    「服务内部错误」，用户不知道是磁盘问题、无从自救。磁盘满单独
+    给「磁盘空间不足」语义；其余存储异常也明确标注是存储层失败。
+    """
+    if _is_disk_full_error(exc):
+        return KnowledgeError(
+            "磁盘空间不足，文档未能保存，请清理磁盘空间后重试",
+            code="storage_full",
+            status=507,
+        )
+    return KnowledgeError(
+        "知识库存储暂时不可用，文档未能保存，请稍后重试",
+        code="storage_unavailable",
+        status=503,
+    )
+
+
+def _ingest_extracted(viewer: Viewer, **kwargs) -> Dict[str, Any]:
+    """入库入口：存储异常在此统一翻译（实现见 _ingest_extracted_impl）。"""
+    try:
+        return _ingest_extracted_impl(viewer, **kwargs)
+    except KnowledgeError:
+        raise
+    except (sqlite3.OperationalError, OSError) as exc:
+        raise storage_unavailable(exc) from exc
+
+
+def _ingest_extracted_impl(
     viewer: Viewer,
     *,
     text: str,
