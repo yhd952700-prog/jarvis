@@ -27,6 +27,10 @@ def gov(tmp_path, monkeypatch):
 @pytest.fixture()
 def no_legacy_estop(monkeypatch):
     class _Off:
+        # 与真实 EmergencyStop 同形：active 是 @property 不是方法。
+        # 旧桩写成方法形恰好喂饱了 bot_patrol 的 .active() 误写，
+        # R3 F-1 修复后桩必须回到真实接口形状。
+        @property
         def active(self):
             return False
 
