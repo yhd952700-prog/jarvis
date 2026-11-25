@@ -2423,6 +2423,7 @@ class AuditStore:
         # anchor the retained suffix: its events were deleted by policy.
         if ckpt is not None and int(ckpt[2] or 0) <= floor:
             ckpt = None
+        write_method = "incremental" if ckpt is not None else "full"
         if ckpt is None:
             start_seq, start_link, anchor_id = floor + 1, (
                 floor_link if floor > 0 else None), None
@@ -2441,6 +2442,36 @@ class AuditStore:
             anchor_source = (
                 _verification.ANCHOR_CHECKPOINT if rooted_anchor
                 else _verification.ANCHOR_STORED)
+            if floor > 0 and not rooted_anchor:
+                # R3 blocker fix (8991): retention can move the floor past
+                # the start of the earliest surviving checkpoint, leaving a
+                # hole between the floor and the latest checkpoint. Anchoring
+                # on the latest checkpoint would extend the tail forever
+                # without ever closing that hole, so /v1/ready reports
+                # evidence_status="broken" ~always even though the raw chain
+                # is intact and re-derivable. Anchor on the coverage
+                # frontier instead: this tick fills the hole (bounded by
+                # max_events, as usual) and later ticks extend the tail.
+                # The floor>0 guard is load-bearing: with no retention floor
+                # (floor==0) a gap means an untrusted/imported checkpoint,
+                # which must stay unrooted -- only a policy-recorded floor
+                # anchor may re-root a gap.
+                frontier = _verification.coverage_frontier(
+                    conn, tail_seq, floor)
+                if frontier == floor:
+                    anchor_id, start_seq, start_link = (
+                        None, floor + 1, floor_link)
+                    anchor_source = _verification.ANCHOR_RETENTION
+                    write_method = "gap-fill"
+                else:
+                    row = conn.execute(
+                        "SELECT id, end_link_hash FROM verification_checkpoints "
+                        "WHERE end_seq = ?", (frontier,)).fetchone()
+                    if row is not None:
+                        anchor_id, start_seq, start_link = (
+                            row[0], frontier + 1, row[1])
+                        anchor_source = _verification.ANCHOR_CHECKPOINT
+                        write_method = "gap-fill"
 
         end_seq = tail_seq
         truncated = False
@@ -2470,7 +2501,7 @@ class AuditStore:
             # Written only AFTER the segment verified, and only as derived
             # data: it can always be recomputed from the events themselves.
             new_id = self._write_checkpoint(
-                segment, method="incremental" if ckpt is not None else "full")
+                segment, method=write_method)
 
         # Rooted means "covered from the chain floor through the tail we just
         # verified". It must be read AFTER the checkpoint write and from a

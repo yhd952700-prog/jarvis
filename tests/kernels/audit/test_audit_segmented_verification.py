@@ -170,6 +170,61 @@ def test_verify_incremental_max_events_cap_not_rooted(tmp_path):
     assert capped["rooted_at_genesis"] is False
 
 
+def test_verify_incremental_closes_retention_gap_before_extending_tail(
+        tmp_path, monkeypatch):
+    """R3 blocker (8991): retention moved the floor past the earliest
+    surviving checkpoint, leaving a hole the incremental verifier anchored
+    on the latest checkpoint would never fill -- /v1/ready then reports
+    evidence_status="broken" ~always even though the raw chain is intact.
+    verify_incremental must anchor on the coverage frontier and fill the
+    hole first, then go back to extending the tail."""
+    monkeypatch.setenv("LIUHAO_AUDIT_RETENTION_ENABLED", "1")
+    monkeypatch.setenv("LIUHAO_AUDIT_RETENTION_DAYS", "0")
+    monkeypatch.setenv("LIUHAO_AUDIT_RETENTION_MAX_ROWS", "50")
+    monkeypatch.setenv("LIUHAO_AUDIT_RETENTION_MAX_BYTES", "0")
+    monkeypatch.setenv("LIUHAO_AUDIT_RETENTION_MIN_KEEP", "10")
+    monkeypatch.setenv("LIUHAO_AUDIT_RETENTION_MAX_DELETE", "50")
+    store = _make_store(str(tmp_path))
+    _append(store, 100)                       # 1..100
+    first = store.verify_incremental()        # checkpoint 1..100
+    assert first["rooted_at_genesis"] is True
+    _append(store, 100, start=100)            # tail -> 200
+    second = store.verify_incremental()       # checkpoint 101..200
+    assert second["from_seq"] == 101
+    # Prune the prefix until the floor sits inside the first checkpoint's
+    # range: that checkpoint is deleted (start <= floor) and the hole
+    # (floor+1 .. 100) opens below the surviving 101..200 checkpoint --
+    # the 8991 shape.
+    floor = 0
+    for _ in range(4):
+        store._prune_once()
+        floor, _, _ = store._retention_state(store._conn)
+        if floor > 0:
+            break
+    assert 0 < floor < 100
+    cov = store.verification_coverage()
+    assert cov["covered_through"] == floor
+    assert cov["uncovered_ranges"][0][0] == floor + 1
+    # The gap-closing call must start at the frontier, not at the tail; it
+    # verifies from the frontier to the tail in one bounded pass.
+    gap = store.verify_incremental()
+    assert gap["segment_verified"] is True
+    assert gap["from_seq"] == floor + 1
+    assert gap["to_seq"] == 200
+    assert gap["events_checked"] == 200 - floor
+    method = store._conn.execute(
+        "SELECT method FROM verification_checkpoints WHERE id = ?",
+        (gap["new_checkpoint_id"],)).fetchone()[0]
+    assert method == "gap-fill"
+    cov = store.verification_coverage()
+    assert cov["covered_through"] == 200
+    assert cov["rooted_at_retention_floor"] is True
+    # And the NEXT call goes back to extending the tail.
+    _append(store, 10, start=200)
+    nxt = store.verify_incremental()
+    assert nxt["from_seq"] == 201 and nxt["to_seq"] == 210
+
+
 # --------------------------------------------------------------------------- #
 # verify_rolling — re-derive stale regions within a budget; keep failures as EVIDENCE
 # --------------------------------------------------------------------------- #
