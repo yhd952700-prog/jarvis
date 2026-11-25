@@ -81,10 +81,13 @@ def _derive(password: str, salt: bytes) -> bytes:
     return kdf.derive(password.encode("utf-8"))
 
 
-def encrypt_bundle(payload: Dict[str, Any], password: str) -> Dict[str, Any]:
-    """把 payload 加密成可导出 JSON。``password`` 不保存、不写日志。"""
-    if not isinstance(payload, dict):
-        raise BundleError("BUNDLE_INVALID", "凭据包内容必须是对象")
+def _seal(plaintext: bytes, password: str) -> dict[str, Any]:
+    """AESGCM 封包（encrypt_bundle / encrypt_bundle_file 共用核心）。
+
+    ``plaintext`` 是已序列化的 payload JSON 字节；调用方决定它来自内存
+    dict 还是磁盘文件。口令校验与 KDF/随机盐/nonce 均在此一处，两种入口
+    的包格式与解密路径完全一致。
+    """
     text = str(password or "").strip()
     if len(text) < 8:
         raise BundleError("BUNDLE_PASSPHRASE_WEAK", "口令至少需要 8 个字符")
@@ -92,7 +95,6 @@ def encrypt_bundle(payload: Dict[str, Any], password: str) -> Dict[str, Any]:
     nonce = os.urandom(12)
     key = _derive(text, salt)
     aad = BUNDLE_FORMAT.encode("utf-8")
-    plaintext = json.dumps(payload, ensure_ascii=False, default=str).encode("utf-8")
     ciphertext = AESGCM(key).encrypt(nonce, plaintext, aad)
     return {
         "format": BUNDLE_FORMAT,
@@ -107,6 +109,28 @@ def encrypt_bundle(payload: Dict[str, Any], password: str) -> Dict[str, Any]:
         "nonce": _b64(nonce),
         "payload": _b64(ciphertext),
     }
+
+
+def encrypt_bundle(payload: Dict[str, Any], password: str) -> Dict[str, Any]:
+    """把 payload 加密成可导出 JSON。``password`` 不保存、不写日志。"""
+    if not isinstance(payload, dict):
+        raise BundleError("BUNDLE_INVALID", "凭据包内容必须是对象")
+    plaintext = json.dumps(payload, ensure_ascii=False, default=str).encode("utf-8")
+    return _seal(plaintext, password)
+
+
+def encrypt_bundle_file(payload_json_path: str, password: str) -> dict[str, Any]:
+    """加密磁盘上已序列化的 payload JSON 文件（流式导出路径）。
+
+    与 encrypt_bundle 的唯一区别是明文来自文件而非内存 dict：大库导出
+    时 payload JSON 约数十 MB，dict 形态常驻内存是网关 RSS 膨胀的主因
+    之一（R4 RSS 修复）。包格式、KDF、解密路径与 encrypt_bundle 完全
+    一致；调用方须保证文件内容是合法的 payload JSON（解密后 json.loads
+    可得同一结构）。
+    """
+    with open(payload_json_path, "rb") as handle:
+        plaintext = handle.read()
+    return _seal(plaintext, password)
 
 
 def decrypt_bundle(bundle: Dict[str, Any], password: str) -> Dict[str, Any]:

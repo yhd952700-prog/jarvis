@@ -69,6 +69,12 @@ MAX_PAYLOAD_BYTES = 128 * 1024 * 1024
 MAX_FILE_BYTES = 64 * 1024 * 1024
 #: 同一个 ``bundle_id`` 允许的口令失败次数。
 MAX_IMPORT_ATTEMPTS = 5
+#: 导出流式分块行数：快照逐块读、逐块写 JSON，单块常驻内存约数 MB。
+_STREAM_CHUNK_ROWS = 1000
+#: 备份导出全局串行锁（R4 RSS 修复）：单次导出瞬时峰值约 289MB（全表
+#: 快照 dict + 多次 JSON 拷贝 + 加密 + base64），两个导出并发时峰值叠加、
+#: arena 滞留致 RSS 持续爬升直至 OOM。串行化后峰值恒为单次导出量。
+_EXPORT_LOCK = threading.Lock()
 
 _ATTEMPTS_DB_ENV = "LIUHAO_ACCOUNT_BACKUP_DB"
 #: 备份导出默认只允许本机来源；远程导出必须显式打开并写启动日志。
@@ -479,6 +485,47 @@ def _snapshot_tables(
                     rows = []
                 result[name] = [dict(row) for row in rows]
             return result
+        finally:
+            connection.close()
+
+
+def _iter_snapshot_rows(
+    db_path: str, table: str, columns: tuple[str, ...], chunk: int = _STREAM_CHUNK_ROWS
+):
+    """分块读一张表的快照行（有界内存版 ``_snapshot_tables``）。
+
+    一致性规则与 ``_snapshot_tables`` 完全相同：SQLite backup API 到临时
+    快照，绝不直接拷 ``-wal``；缺表/缺列时不产行（与整表返回空一致）。
+    每次至多产 ``chunk`` 行 dict；调用方须耗尽迭代器（或 close 它），
+    否则临时快照目录随生成器回收才释放。
+    """
+    if not db_path or not os.path.exists(db_path):
+        return
+    with tempfile.TemporaryDirectory() as tmp:
+        snapshot = os.path.join(tmp, "snapshot.sqlite3")
+        source = sqlite3.connect(db_path, timeout=10)
+        try:
+            target = sqlite3.connect(snapshot)
+            try:
+                source.backup(target)
+            finally:
+                target.close()
+        finally:
+            source.close()
+        connection = sqlite3.connect(snapshot)
+        connection.row_factory = sqlite3.Row
+        try:
+            try:
+                cursor = connection.execute(
+                    f"SELECT {','.join(columns)} FROM {table}"
+                )
+            except sqlite3.Error:
+                return
+            while True:
+                rows = cursor.fetchmany(chunk)
+                if not rows:
+                    return
+                yield [dict(row) for row in rows]
         finally:
             connection.close()
 
@@ -901,6 +948,183 @@ def _collect_stores(
     }
 
 
+def _write_filtered_array(fh, chunk_iter, keep) -> int:
+    """把分块行流中 ``keep`` 为真的行逐行写成一个 JSON 数组。
+
+    行间分隔符与 ``json.dumps`` 默认值一致（``", "``），写出的数组字节
+    与 ``json.dumps([行...])`` 完全相同；常驻内存只有当前块。
+    返回写入的行数。
+    """
+    fh.write(b"[")
+    first = True
+    count = 0
+    for chunk in chunk_iter:
+        for row in chunk:
+            if not keep(row):
+                continue
+            if first:
+                first = False
+            else:
+                fh.write(b", ")
+            fh.write(json.dumps(row, ensure_ascii=False).encode("utf-8"))
+            count += 1
+    fh.write(b"]")
+    return count
+
+
+def _write_payload_item(fh, key: str, value: Any) -> None:
+    """写一个 payload 顶层项（含前导 ``", "`` 分隔符）。
+
+    序列化与旧版 ``encrypt_bundle`` 的整包 ``json.dumps`` 一致
+    （``ensure_ascii=False``、默认分隔符、``default=str``）。
+    """
+    fh.write(b", ")
+    fh.write(json.dumps(key, ensure_ascii=False).encode("utf-8"))
+    fh.write(b": ")
+    fh.write(json.dumps(value, ensure_ascii=False, default=str).encode("utf-8"))
+
+
+def _stream_stores_sections(fh, principals, include_public):
+    """把 stores 四段直接写进已打开的 payload 文件（有界内存）。
+
+    在调用方已写入 ``{`` 之后调用；写出四段 ``"key": value``（段间以
+    ``", "`` 分隔，与 ``json.dumps`` 默认分隔符一致），不写首尾分隔符。
+    返回与 ``_collect_stores`` 逐项一致的 manifest。
+
+    行集合与 ``_collect_stores`` 完全一致：同一批 Python 归属谓词逐行
+    过滤，差别只在物化方式（分块读 + 逐行写 JSON，不再把整表读成 dict
+    清单）。旧版单次导出峰值约 289MB（全表 dict 约 150MB + 多次 JSON
+    拷贝 + 加密 + base64），是 R4 网关 RSS 膨胀的主因；流式写后单次
+    导出常驻内存只剩当前块（约数 MB）+ 加密所需的明文/密文各一份。
+    """
+    from ..ai.conversation_store import get_conversation_store
+    from . import account_memory
+    from .account_memory import db_path as memory_db_path
+
+    allowed = set(principals)
+    migration = account_memory.ensure_legacy_memory_migrated()
+
+    # --- memory：account_memory_entries + account_memory_custody ---
+    owners = set()
+
+    def _memory_keep(row):
+        owner = str(row.get("owner") or "")
+        if owner in allowed:
+            owners.add(owner)
+            return True
+        return False
+
+    fh.write(b'"memory": {"entries": ')
+    entries_count = _write_filtered_array(
+        fh,
+        _iter_snapshot_rows(
+            memory_db_path(),
+            "account_memory_entries",
+            _MEMORY_TABLES["account_memory_entries"],
+        ),
+        _memory_keep,
+    )
+    fh.write(b', "custody": ')
+    custody_count = _write_filtered_array(
+        fh,
+        _iter_snapshot_rows(
+            memory_db_path(),
+            "account_memory_custody",
+            _MEMORY_TABLES["account_memory_custody"],
+        ),
+        lambda row: str(row.get("owner") or "") in allowed,
+    )
+    fh.write(b"}")
+
+    # --- conversations：conversation_turns ---
+    conv_owners = set()
+
+    def _turn_keep(row):
+        owner = _conversation_owner(
+            str(row.get("principal_id") or ""), principals
+        )
+        if owner:
+            conv_owners.add(owner)
+            return True
+        return False
+
+    fh.write(b', "conversations": {"turns": ')
+    turns_count = _write_filtered_array(
+        fh,
+        _iter_snapshot_rows(
+            get_conversation_store().db_path,
+            "conversation_turns",
+            _CONVERSATION_TABLES["conversation_turns"],
+        ),
+        _turn_keep,
+    )
+    fh.write(b"}")
+
+    # --- kernel_memory：memory_entries ---
+    fh.write(b', "kernel_memory": {"entries": ')
+    kernel_count = _write_filtered_array(
+        fh,
+        _iter_snapshot_rows(
+            _kernel_memory_db_path(),
+            "memory_entries",
+            _KERNEL_MEMORY_TABLES["memory_entries"],
+        ),
+        (
+            (lambda row: True)
+            if include_public
+            else (lambda row: bool(_kernel_row_owner(row, principals)))
+        ),
+    )
+    fh.write(b"}")
+
+    # --- personal_context：五表 ---
+    profile_counts = {}
+    fh.write(b', "personal_context": {')
+    first_table = True
+    for table, columns in _PERSONAL_CONTEXT_TABLES.items():
+        if first_table:
+            first_table = False
+        else:
+            fh.write(b", ")
+        fh.write(json.dumps(table, ensure_ascii=False).encode("utf-8"))
+        fh.write(b": ")
+        profile_counts[table] = _write_filtered_array(
+            fh,
+            _iter_snapshot_rows(_personal_context_db_path(), table, columns),
+            (
+                (lambda row: True)
+                if include_public
+                else (
+                    lambda row: bool(_profile_row_owner(row, principals))
+                )
+            ),
+        )
+    fh.write(b"}")
+
+    return {
+        "account_memory": {
+            "db": "account_memory.sqlite3",
+            "entries": entries_count,
+            "custody": custody_count,
+            "owners": sorted(owners),
+        },
+        "conversation": {
+            "db": "conversation_store.db",
+            "turns": turns_count,
+            "principals": sorted(conv_owners),
+        },
+        "kernel_memory": {
+            "db": "memory_store.db",
+            "entries": kernel_count,
+            "migrated": migration.get("entries", 0),
+        },
+        "personal_context": {
+            "db": "personal_context.db",
+            "tables": profile_counts,
+        },
+    }
+
+
 # --------------------------------------------------------------------------- #
 # 导出
 # --------------------------------------------------------------------------- #
@@ -1003,7 +1227,31 @@ def export_bundle(
     **备份里不带任何模型 Key**（2026-11-15 起的规矩）：模型配置只带提供方/
     模型名等元数据，``api_key_enc`` 在导出时去掉，模型主密钥与口令保险箱永
     不入包。换机后 Key 到「设置 → 模型与 Key」重新填一次。
+
+    导出全局串行（``_EXPORT_LOCK``，R4 RSS 修复）：单次导出瞬时峰值约
+    289MB，两个导出并发时峰值叠加、arena 滞留致 RSS 持续爬升直至 OOM。
     """
+    with _EXPORT_LOCK:
+        return _export_bundle_locked(
+            actor=actor,
+            scope=scope,
+            passphrase=passphrase,
+            subtree=subtree,
+            is_root=is_root,
+            remote_source=remote_source,
+        )
+
+
+def _export_bundle_locked(
+    *,
+    actor: str,
+    scope: str,
+    passphrase: str,
+    subtree: Sequence[str],
+    is_root: bool,
+    remote_source: bool = False,
+) -> dict[str, Any]:
+    """导出加密凭据包（锁内实现；见 ``export_bundle``）。"""
     manager = get_identity_manager()
     wanted = str(scope or "").strip().lower()
     if wanted not in ("all", "self"):
@@ -1058,7 +1306,6 @@ def export_bundle(
     files, total_bytes, skipped = _collect_files(
         principals=principals, include_public=include_public
     )
-    stores = _collect_stores(principals, include_public)
     employees = _collect_employees(
         principals, include_public, legacy_owner=legacy_owner
     )
@@ -1070,24 +1317,6 @@ def export_bundle(
     knowledge_enterprise = _collect_knowledge_enterprise(
         principals, include_public
     )
-    store_bytes = (
-        len(json.dumps(stores["payload"], ensure_ascii=False).encode("utf-8"))
-        + len(json.dumps(goals["payload"], ensure_ascii=False).encode("utf-8"))
-        + len(json.dumps(knowledge["payload"], ensure_ascii=False).encode("utf-8"))
-        + len(json.dumps(workbench["payload"], ensure_ascii=False).encode("utf-8"))
-        + len(json.dumps(
-            knowledge_enterprise["payload"], ensure_ascii=False
-        ).encode("utf-8"))
-    )
-    if total_bytes + store_bytes > MAX_PAYLOAD_BYTES:
-        raise _account_error(
-            413, "ACCOUNT_BACKUP_TOO_LARGE", "备份内容过大，无法一次导出"
-        )
-    total_bytes += store_bytes
-    memory_manifest = stores["manifest"]["account_memory"]
-    conversation_manifest = stores["manifest"]["conversation"]
-    kernel_manifest = stores["manifest"]["kernel_memory"]
-    profile_manifest = stores["manifest"]["personal_context"]
 
     members = sorted(
         str(item.get("principal") or "") for item in identity_part["accounts"]
@@ -1103,100 +1332,124 @@ def export_bundle(
         "data_dir": os.environ.get("LIUHAO_DATA_DIR")
         or os.path.dirname(source_workspace),
     }
-    payload = {
-        "format": "liuhao.account.backup.v1",
-        "issued_at": _now_iso(),
-        "scope": wanted,
-        # 导出者是谁（与 identity.exported_by 同值，放顶层是为让导入端不用
-        # 先钻进 identity 段就能核对；旧包没有这个字段）。
-        "exported_by": actor,
-        "manifest": {
-            "members": members,
-            "member_count": len(members),
-            "files": len(files),
-            "bytes": total_bytes,
-            "employees": len(employees),
-            "goals": goals["manifest"]["count"],
-            "knowledge": knowledge["manifest"],
-            "workbench": workbench["manifest"],
-            "knowledge_enterprise": knowledge_enterprise["manifest"],
-            "models": len(rows),
-            "credentials": len(credentials),
-            "skipped": skipped,
-            # 回执如实说明「带了哪些 Key」：备份里不带任何模型 Key；模型配置
-            # 只带提供方/模型名等元数据，换机后 Key 要到「设置 → 模型与 Key」
-            # 重新填一次。
-            "key_scope": "subtree" if include_public else "owner-only",
-            "member_keys_included": False,
-            "key_material_included": False,
-            "model_keys_exported": 0,
-            "keys_included": False,
-            # 带上哪些库、各多少条：导入方据此核对，用户侧也能一眼看懂。
-            "stores": {
-                "account_memory": memory_manifest,
-                "conversation": conversation_manifest,
-                "kernel_memory": kernel_manifest,
-                "personal_context": profile_manifest,
+    issued_at = _now_iso()
+    # 流式导出（R4 RSS 修复）：stores 四段直接写进 payload 文件，不再整表
+    # 物化成 dict；单次导出常驻内存只剩当前块（约数 MB）+ 加密所需的
+    # 明文/密文各一份。临时目录随 with 块释放，413/加密失败等任何提前
+    # 退出都不会漏盘。
+    with tempfile.TemporaryDirectory() as tmp:
+        payload_path = os.path.join(tmp, "payload.json")
+        with open(payload_path, "wb") as fh:
+            fh.write(b"{")
+            pos0 = fh.tell()
+            stores_manifest = _stream_stores_sections(fh, principals, include_public)
+            # 旧版 store_bytes 里 stores 一段的字节数：嵌套对象
+            # '{"memory": ..., ...}' 的长度 = 四段正文 + 两端花括号。
+            stores_json_len = (fh.tell() - pos0) + 2
+            store_bytes = (
+                stores_json_len
+                + len(json.dumps(goals["payload"], ensure_ascii=False).encode("utf-8"))
+                + len(json.dumps(knowledge["payload"], ensure_ascii=False).encode("utf-8"))
+                + len(json.dumps(workbench["payload"], ensure_ascii=False).encode("utf-8"))
+                + len(json.dumps(
+                    knowledge_enterprise["payload"], ensure_ascii=False
+                ).encode("utf-8"))
+            )
+            if total_bytes + store_bytes > MAX_PAYLOAD_BYTES:
+                raise _account_error(
+                    413, "ACCOUNT_BACKUP_TOO_LARGE", "备份内容过大，无法一次导出"
+                )
+            total_bytes += store_bytes
+            memory_manifest = stores_manifest["account_memory"]
+            conversation_manifest = stores_manifest["conversation"]
+            kernel_manifest = stores_manifest["kernel_memory"]
+            profile_manifest = stores_manifest["personal_context"]
+            manifest = {
+                "members": members,
+                "member_count": len(members),
+                "files": len(files),
+                "bytes": total_bytes,
+                "employees": len(employees),
+                "goals": goals["manifest"]["count"],
+                "knowledge": knowledge["manifest"],
+                "workbench": workbench["manifest"],
+                "knowledge_enterprise": knowledge_enterprise["manifest"],
+                "models": len(rows),
+                "credentials": len(credentials),
+                "skipped": skipped,
+                # 回执如实说明「带了哪些 Key」：备份里不带任何模型 Key；模型配置
+                # 只带提供方/模型名等元数据，换机后 Key 要到「设置 → 模型与 Key」
+                # 重新填一次。
+                "key_scope": "subtree" if include_public else "owner-only",
+                "member_keys_included": False,
+                "key_material_included": False,
+                "model_keys_exported": 0,
+                "keys_included": False,
+                # 带上哪些库、各多少条：导入方据此核对，用户侧也能一眼看懂。
+                "stores": {
+                    "account_memory": memory_manifest,
+                    "conversation": conversation_manifest,
+                    "kernel_memory": kernel_manifest,
+                    "personal_context": profile_manifest,
+                },
+            }
+            _write_payload_item(fh, "format", "liuhao.account.backup.v1")
+            _write_payload_item(fh, "issued_at", issued_at)
+            _write_payload_item(fh, "scope", wanted)
+            _write_payload_item(fh, "exported_by", actor)
+            _write_payload_item(fh, "manifest", manifest)
+            _write_payload_item(fh, "source", source_paths)
+            _write_payload_item(fh, "identity", identity_part)
+            _write_payload_item(fh, "credentials", credentials)
+            _write_payload_item(fh, "models", {"rows": rows, "key_material": None, "key_vault": {}})
+            _write_payload_item(fh, "files", files)
+            _write_payload_item(fh, "employees", employees)
+            _write_payload_item(fh, "goals", goals["payload"])
+            _write_payload_item(fh, "knowledge", knowledge["payload"])
+            _write_payload_item(fh, "workbench", workbench["payload"])
+            _write_payload_item(fh, "knowledge_enterprise", knowledge_enterprise["payload"])
+            fh.write(b"}")
+        # 审计写 actor 与成员清单；口令绝不出现在 details 里。
+        manager.record_event(
+            action="account.backup.export",
+            actor=actor,
+            target=actor,
+            outcome="allowed",
+            details={
+                "scope": wanted,
+                "members": members,
+                "files": len(files),
+                "bytes": total_bytes,
+                "employees": len(employees),
+                "goals": goals["manifest"]["count"],
+                "knowledge_documents": knowledge["manifest"]["documents"],
+                "workbench_groups": workbench["manifest"]["groups"],
+                "workbench_bots": workbench["manifest"]["bots"],
+                "knowledge_enterprise_documents":
+                    knowledge_enterprise["manifest"]["documents"],
+                "models": len(rows),
+                "credentials": len(credentials),
+                "key_material_included": False,
+                "member_keys_included": member_keys_included,
+                "issued_at": issued_at,
+                "remote_source": bool(remote_source),
+                "memory": memory_manifest["entries"],
+                "conversations": conversation_manifest["turns"],
+                "kernel_memory": kernel_manifest["entries"],
+                "personal_context": profile_manifest["tables"],
             },
-        },
-        "source": source_paths,
-        "identity": identity_part,
-        "credentials": credentials,
-        "models": {"rows": rows, "key_material": None, "key_vault": {}},
-        "files": files,
-        "employees": employees,
-        "goals": goals["payload"],
-        "knowledge": knowledge["payload"],
-        "workbench": workbench["payload"],
-        "knowledge_enterprise": knowledge_enterprise["payload"],
-        "memory": stores["payload"]["memory"],
-        "conversations": stores["payload"]["conversations"],
-        "kernel_memory": stores["payload"]["kernel_memory"],
-        "personal_context": stores["payload"]["personal_context"],
-    }
-
-    # 审计写 actor 与成员清单；口令绝不出现在 details 里。
-    manager.record_event(
-        action="account.backup.export",
-        actor=actor,
-        target=actor,
-        outcome="allowed",
-        details={
-            "scope": wanted,
-            "members": members,
-            "files": len(files),
-            "bytes": total_bytes,
-            "employees": len(employees),
-            "goals": goals["manifest"]["count"],
-            "knowledge_documents": knowledge["manifest"]["documents"],
-            "workbench_groups": workbench["manifest"]["groups"],
-            "workbench_bots": workbench["manifest"]["bots"],
-            "knowledge_enterprise_documents":
-                knowledge_enterprise["manifest"]["documents"],
-            "models": len(rows),
-            "credentials": len(credentials),
-            "key_material_included": False,
-            "member_keys_included": member_keys_included,
-            "issued_at": payload["issued_at"],
-            "remote_source": bool(remote_source),
-            "memory": memory_manifest["entries"],
-            "conversations": conversation_manifest["turns"],
-            "kernel_memory": kernel_manifest["entries"],
-            "personal_context": profile_manifest["tables"],
-        },
-    )
-
-    try:
-        sealed = _backup.encrypt_bundle(payload, passphrase)
-    except _backup.BundleError as exc:
-        raise _bundle_error(exc) from exc
+        )
+        try:
+            sealed = _backup.encrypt_bundle_file(payload_path, passphrase)
+        except _backup.BundleError as exc:
+            raise _bundle_error(exc) from exc
 
     return {
         "bundle": sealed,
         "scope": wanted,
-        "exported_at": payload["issued_at"],
+        "exported_at": issued_at,
         "members": len(members),
-        "manifest": payload["manifest"],
+        "manifest": manifest,
         "token_policy": dict(_TOKEN_POLICY),
         "member_keys_included": member_keys_included,
         "key_material_included": False,
