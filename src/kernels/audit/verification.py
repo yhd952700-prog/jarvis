@@ -253,8 +253,12 @@ def coverage_frontier(conn: sqlite3.Connection, upto_seq: Optional[int] = None,
 
     ``floor_seq`` is the audit retention floor: seq 1..floor_seq were deleted
     by policy, so coverage starts at ``floor_seq`` instead of 0. A checkpoint
-    that starts at or below the floor is not usable as evidence for the
-    retained suffix (part of its range no longer exists) and is skipped.
+    whose whole range is at or below the floor covers nothing live and is
+    skipped; a checkpoint whose start fell below the floor still covers its
+    surviving suffix (floor+1 .. end_seq) and counts from the floor -- R3
+    blocker (8991): skipping it made every checkpoint whose start the floor
+    had passed invisible, so coverage collapsed to the floor even though the
+    live events were checkpointed.
     """
     floor = max(0, int(floor_seq or 0))
     rows = conn.execute(
@@ -263,7 +267,7 @@ def coverage_frontier(conn: sqlite3.Connection, upto_seq: Optional[int] = None,
     ).fetchall()
     frontier = floor
     for start, end in rows:
-        if start <= floor:
+        if end <= floor:
             continue
         if start > frontier + 1:
             break
@@ -591,7 +595,8 @@ def verification_coverage(conn: sqlite3.Connection,
     verified_at = [r[7] for r in rows]
     oldest = min(verified_at) if verified_at else None
     uncovered = []
-    covers = sorted((r[1], r[2]) for r in rows if int(r[1] or 0) > floor)
+    covers = sorted((max(int(r[1] or 0), floor + 1), int(r[2] or 0))
+                    for r in rows if int(r[2] or 0) > floor)
     expected = floor + 1
     for start, end in covers:
         if start > expected:

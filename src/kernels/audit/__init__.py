@@ -1795,12 +1795,20 @@ class AuditStore:
                     deleted = self._conn.execute(
                         "DELETE FROM audit_events WHERE seq <= ?",
                         (cut,)).rowcount
-                    # Checkpoints are DERIVED data. Once a prefix is gone they
-                    # can no longer be recomputed, so they must not masquerade
-                    # as still-verifiable coverage.
+                    # Checkpoints are DERIVED data. Once a checkpoint's whole
+                    # range is pruned it can no longer be recomputed, so it
+                    # must not masquerade as still-verifiable coverage.
+                    # The bound is on end_seq, not start_seq: a checkpoint
+                    # whose start fell below the floor still covers live
+                    # events (cut+1 .. end_seq), and deleting it would open
+                    # a hole the incremental verifier could never close --
+                    # R3 blocker (8991): a gap-fill checkpoint starts at
+                    # floor+1 by construction, so a start_seq bound deletes
+                    # it within minutes of writing it and /v1/ready stays
+                    # "broken" forever.
                     self._conn.execute(
                         "DELETE FROM verification_checkpoints "
-                        "WHERE start_seq <= ?", (cut,))
+                        "WHERE end_seq <= ?", (cut,))
                     self._conn.execute(
                         """UPDATE retention_state SET
                                pruned_through_seq = ?,

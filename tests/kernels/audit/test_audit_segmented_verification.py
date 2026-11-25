@@ -191,10 +191,16 @@ def test_verify_incremental_closes_retention_gap_before_extending_tail(
     _append(store, 100, start=100)            # tail -> 200
     second = store.verify_incremental()       # checkpoint 101..200
     assert second["from_seq"] == 101
-    # Prune the prefix until the floor sits inside the first checkpoint's
-    # range: that checkpoint is deleted (start <= floor) and the hole
-    # (floor+1 .. 100) opens below the surviving 101..200 checkpoint --
-    # the 8991 shape.
+    # The 8991 state: the checkpoint covering the prefix is already gone
+    # (deleted by the old start_seq<=cut pruner rule), so the hole
+    # (floor+1 .. 100) opens below the surviving 101..200 checkpoint.
+    # Remove it directly -- the pruner (fixed) would no longer delete it.
+    store._conn.execute(
+        "DELETE FROM verification_checkpoints WHERE id = ?",
+        (first["new_checkpoint_id"],))
+    store._conn.commit()
+    # Prune the prefix until the floor sits inside the deleted checkpoint's
+    # range.
     floor = 0
     for _ in range(4):
         store._prune_once()
@@ -223,6 +229,55 @@ def test_verify_incremental_closes_retention_gap_before_extending_tail(
     _append(store, 10, start=200)
     nxt = store.verify_incremental()
     assert nxt["from_seq"] == 201 and nxt["to_seq"] == 210
+
+
+def test_prune_keeps_checkpoint_covering_live_events(
+        tmp_path, monkeypatch):
+    """R3 blocker, second half (8991): the pruner deleted checkpoints by
+    start_seq <= cut, so a checkpoint whose start had fallen below the
+    retention floor was deleted even though it still covered live events --
+    and a gap-fill checkpoint starts at floor+1 by construction, so it was
+    eaten within minutes of being written and /v1/ready stayed "broken".
+    Only a checkpoint whose WHOLE range is pruned (end_seq <= cut) may be
+    deleted."""
+    monkeypatch.setenv("LIUHAO_AUDIT_RETENTION_ENABLED", "1")
+    monkeypatch.setenv("LIUHAO_AUDIT_RETENTION_DAYS", "0")
+    monkeypatch.setenv("LIUHAO_AUDIT_RETENTION_MAX_ROWS", "50")
+    monkeypatch.setenv("LIUHAO_AUDIT_RETENTION_MAX_BYTES", "0")
+    monkeypatch.setenv("LIUHAO_AUDIT_RETENTION_MIN_KEEP", "10")
+    monkeypatch.setenv("LIUHAO_AUDIT_RETENTION_MAX_DELETE", "50")
+    store = _make_store(str(tmp_path))
+    _append(store, 100)                       # 1..100
+    first = store.verify_incremental()        # checkpoint 1..100
+    _append(store, 100, start=100)            # tail -> 200
+    second = store.verify_incremental()       # checkpoint 101..200
+    floor = 0
+    for _ in range(4):
+        store._prune_once()
+        floor, _, _ = store._retention_state(store._conn)
+        if floor > 0:
+            break
+    assert 0 < floor < 100
+    # The 1..100 checkpoint still covers live events (floor+1..100): it
+    # must survive the prune, and coverage must stay whole.
+    ok, bad = store.audit_checkpoints()
+    assert ok is True and bad == []
+    cov = store.verification_coverage()
+    assert cov["covered_through"] == 200
+    assert cov["uncovered_ranges"] == []
+    # A checkpoint whose whole range IS pruned is still deleted.
+    for _ in range(4):
+        store._prune_once()
+        floor, _, _ = store._retention_state(store._conn)
+        if floor >= 100:
+            break
+    assert floor >= 100
+    rows = store._conn.execute(
+        "SELECT COUNT(*) FROM verification_checkpoints "
+        "WHERE id = ?", (first["new_checkpoint_id"],)).fetchone()[0]
+    assert rows == 0
+    cov = store.verification_coverage()
+    assert cov["covered_through"] == 200
 
 
 # --------------------------------------------------------------------------- #
