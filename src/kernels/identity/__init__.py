@@ -120,6 +120,32 @@ INTERNAL_SERVICE_PRINCIPAL = "liuhao-internal-service"
 #: to overflow the cap (fail-open on the cap, fail-closed on protection).
 _MAX_IDENTITIES = 2048
 
+#: Bound on the in-process identity audit list (R1 follow-up fix, 2026-11-27).
+#:
+#: ``_audit_log`` used to grow without limit: every ``create_identity`` (one
+#: per audit row in the R1 main run, via ``LiuHaoAssistant.__init__``)
+#: appends one ``AuditEntry``, so the list grew 1:1 with rows -- 10,000
+#: entries after 10k creates, ~1,169B each (measured 2026-11-27), projecting
+#: to ~111.5MB at 100k rows. The cap keeps the newest entries as a ring
+#: buffer, bounding the list to ~4.8MB.
+#:
+#: Sizing: the watchdog/soak audit verify checks 600 entries -- but of the
+#: *authoritative audit chain* (``audit_store.db``), not this list. This
+#: list has no production reader (see ``_record_denial_on_the_chain``): it
+#: dies with the process and is only ever read in-process by
+#: :meth:`IdentityManager.audit_trail` for debugging recent permission
+#: events. 4096 is ~6.8x the 600-entry verify window, so several whole
+#: verify-windows of recent history always survive, while the bound stays
+#: in the same order as the sibling caps (``_MAX_IDENTITIES`` 2048,
+#: ``_MAX_ENTRIES`` 4096).
+#:
+#: Retention is newest-wins: when the list is full the oldest entry is
+#: dropped. ``audit_trail`` therefore returns the newest retained entries
+#: only, and ``stats()["total_audit_entries"]`` is the retained count.
+#: Nothing about the authoritative audit chain changes: every denial is
+#: still written there by ``_record_denial_on_the_chain``.
+_MAX_AUDIT_LOG = 4096
+
 #: ``metadata`` key holding an identity's kind, and its two sanctioned values.
 #:
 #: These three names are the single source of truth for "is this actor a
@@ -497,6 +523,28 @@ class IdentityManager:
     # PHASE 3.6 / A1: the single guarded writer
     # ------------------------------------------------------------------ #
 
+    def _append_audit(self, entry: AuditEntry) -> None:
+        """Append ``entry`` to ``_audit_log``, keeping the list bounded.
+
+        Ring buffer: when the list is full the oldest entry is dropped, so
+        the list holds the newest ``_MAX_AUDIT_LOG`` entries and never grows
+        past ~4.8MB. The caller must hold ``self._lock``. Evictions are
+        logged at debug level only: once the list is at capacity an eviction
+        happens on every append, and an info line per eviction would spam
+        the gateway log at full create rate.
+        """
+        self._audit_log.append(entry)
+        while len(self._audit_log) > _MAX_AUDIT_LOG:
+            dropped = self._audit_log.pop(0)
+            logger.debug(
+                "identity audit log at capacity (%d): dropped oldest entry "
+                "%r (identity %r, operation %r)",
+                _MAX_AUDIT_LOG,
+                dropped.id,
+                dropped.identity_id,
+                dropped.operation,
+            )
+
     def _audit(
         self,
         *,
@@ -513,6 +561,9 @@ class IdentityManager:
         branch this replaces logged a warning and returned: the single most
         security-relevant event this kernel can observe -- one identity trying
         to take another's slot -- was the one event with no audit record.
+
+        Entries are retained under a bounded ring buffer (newest
+        ``_MAX_AUDIT_LOG``); see :func:`_append_audit`.
         """
         entry = AuditEntry(
             identity_id=identity_id,
@@ -522,7 +573,7 @@ class IdentityManager:
             result=result,
             reason=reason,
         )
-        self._audit_log.append(entry)
+        self._append_audit(entry)
         return entry
 
     def _record_denial_on_the_chain(
@@ -2618,7 +2669,7 @@ class IdentityManager:
                     result="denied",
                     reason=f"Permission scope {scope} exceeds identity scope {identity.scope}",
                 )
-                self._audit_log.append(audit)
+                self._append_audit(audit)
                 # Same reason, same lie prevented: ``_audit_log`` is an
                 # in-process list, not the authoritative chain.
                 mark_action_denied(
@@ -2639,7 +2690,7 @@ class IdentityManager:
                 result="allowed",
                 reason=reason or f"Permission {permission} granted to identity {identity_id}",
             )
-            self._audit_log.append(audit)
+            self._append_audit(audit)
 
             return True
 
@@ -2682,7 +2733,7 @@ class IdentityManager:
                 result="allowed",
                 reason=reason or f"Permission {permission} revoked from identity {identity_id}",
             )
-            self._audit_log.append(audit)
+            self._append_audit(audit)
 
             return True
 
@@ -2692,7 +2743,14 @@ class IdentityManager:
         scope: IdentityScope = IdentityScope.L0,
         since: Optional[datetime] = None
     ) -> List[AuditEntry]:
-        """Get audit trail for an identity."""
+        """Get audit trail for an identity.
+
+        Reads the retained window only: ``_audit_log`` is a bounded ring
+        buffer (newest ``_MAX_AUDIT_LOG`` entries), so entries older than
+        the retention window are gone, not merely filtered out. Within the
+        window the semantics are unchanged (filter by identity/scope/since,
+        newest first).
+        """
         with self._lock:
             entries = self._audit_log
 
@@ -2738,6 +2796,8 @@ class IdentityManager:
             return {
                 "total_identities": len(self._identities),
                 "active_identities": sum(1 for i in self._identities.values() if i.status == IdentityStatus.ACTIVE),
+                # Retained count, not all-time: ``_audit_log`` is a bounded
+                # ring buffer (newest ``_MAX_AUDIT_LOG`` entries).
                 "total_audit_entries": len(self._audit_log),
                 "identities_by_scope": {
                     s.value: sum(1 for i in self._identities.values() if i.scope == IdentityScope(s))
