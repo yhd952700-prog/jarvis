@@ -237,6 +237,38 @@ class MemoryStore:
             for r in rows
         ]
 
+    def load(self, key_hash: str) -> dict[str, Any] | None:
+        """按 ``key_hash`` 加载单条条目（供缓存未命中时按需回填）。
+
+        R1 follow-up fix (2026-11-27): ``MemoryKernel._entries`` 现为 LRU
+        缓存，淘汰只清内存、持久化行保留；``recall`` 未命中时用它把单条
+        读回缓存。返回与 ``load_all`` 同形的字段字典，未找到返回 None。
+        """
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT key_hash, entry_id, key, value, tier, scope, created_at, "
+                "expires_at, tags, correlation_id, access_count, last_accessed, "
+                "provenance FROM memory_entries WHERE key_hash = ?",
+                (key_hash,),
+            ).fetchone()
+        if row is None:
+            return None
+        return {
+            "key_hash": row[0],
+            "entry_id": row[1],
+            "key": row[2],
+            "value": row[3],
+            "tier": row[4],
+            "scope": row[5],
+            "created_at": row[6],
+            "expires_at": row[7],
+            "tags": row[8],
+            "correlation_id": row[9],
+            "access_count": row[10],
+            "last_accessed": row[11],
+            "provenance": row[12],
+        }
+
     def count(self) -> int:
         with self._lock:
             return self._conn.execute(

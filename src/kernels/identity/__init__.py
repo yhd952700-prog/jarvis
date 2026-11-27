@@ -103,6 +103,23 @@ def identity_implementation_manifest() -> Dict[str, Any]:
 #: attribute kernel actions.
 INTERNAL_SERVICE_PRINCIPAL = "liuhao-internal-service"
 
+#: Bound on the in-memory identity registry (R1 follow-up fix, 2026-11-27).
+#:
+#: ``_identities`` used to grow without limit: every new session principal
+#: (notably ``liuhao-auditroot-audit-<pid>``, one per audit row) minted a
+#: permanent in-memory identity, ~0.5-1KB each, projecting to ~50-100MB at
+#: 100k rows. The cap bounds the registry to ~1-2MB. Normal product use
+#: holds far fewer identities (<50: system + service + a handful of humans
+#: and agents), so the cap only ever bites on bulk-creation workloads, whose
+#: identities are single-use and re-creatable on lookup.
+#:
+#: Eviction never removes a protected identity (human namespace, the built-in
+#: ``system`` identity, or the internal service identity): evicting one would
+#: lose its permissions/scope and a later re-create would mint it with
+#: defaults. If every resident identity is protected, the insert is allowed
+#: to overflow the cap (fail-open on the cap, fail-closed on protection).
+_MAX_IDENTITIES = 2048
+
 #: ``metadata`` key holding an identity's kind, and its two sanctioned values.
 #:
 #: These three names are the single source of truth for "is this actor a
@@ -577,6 +594,60 @@ class IdentityManager:
         )
         return widened
 
+    def _is_protected_from_eviction(self, identity: AgentIdentity) -> bool:
+        """True when ``identity`` must never be evicted by the registry cap.
+
+        Human identities hold sovereignty and are persisted; the built-in
+        ``system`` identity and the internal service identity are load-bearing
+        for every kernel action. Evicting any of them would lose permissions
+        and scope, and a later re-create would mint them with defaults.
+        """
+        if identity.namespace == NAMESPACE_HUMAN:
+            return True
+        return identity.id in ("system", INTERNAL_SERVICE_PRINCIPAL)
+
+    def _touch_identity(self, identity_id: str) -> None:
+        """Mark ``identity_id`` as most recently used (LRU touch).
+
+        ``_identities`` is insertion-ordered, so moving an entry to the end
+        marks it newest. The caller must hold ``self._lock``.
+        """
+        identity = self._identities.pop(identity_id, None)
+        if identity is not None:
+            self._identities[identity_id] = identity
+
+    def _evict_for_capacity(self) -> bool:
+        """Evict the least-recently-used evictable identity, if any.
+
+        Called from ``_claim_slot`` before inserting when the registry is at
+        capacity. Returns True when an identity was evicted. Protected
+        identities are never evicted; when nothing is evictable the caller
+        allows the insert to overflow the cap instead. The caller must hold
+        ``self._lock``.
+        """
+        # Find the least-recently-used evictable identity first, then remove
+        # it (never mutate the dict while iterating it).
+        target_id: str | None = None
+        target_principal: str | None = None
+        for identity_id, identity in self._identities.items():
+            if self._is_protected_from_eviction(identity):
+                continue
+            target_id = identity_id
+            target_principal = identity.principal
+            break
+        if target_id is None:
+            return False
+        self._identities.pop(target_id, None)
+        self._principal_index.pop(target_principal, None)
+        logger.info(
+            "identity registry at capacity (%d): evicted least-recently-used "
+            "identity %r (principal %r)",
+            _MAX_IDENTITIES,
+            target_id,
+            target_principal,
+        )
+        return True
+
     def _claim_slot(self, identity: AgentIdentity, *, origin: str) -> bool:
         """Claim ``identity.id`` and ``identity.principal`` for ``identity``.
 
@@ -649,6 +720,20 @@ class IdentityManager:
                 f"principal {identity.principal!r} already resolves to "
                 f"{existing_id!r}; refusing to re-point it at {identity.id!r}"
             )
+
+        # Registry cap (R1 follow-up fix): evict the least-recently-used
+        # evictable identity before inserting, so the table stays bounded.
+        # Protected identities are never evicted; if none is evictable the
+        # insert overflows the cap instead of refusing a legitimate write.
+        while len(self._identities) >= _MAX_IDENTITIES:
+            if not self._evict_for_capacity():
+                logger.warning(
+                    "identity registry at capacity (%d) with no evictable "
+                    "identity; allowing overflow for %r",
+                    _MAX_IDENTITIES,
+                    identity.id,
+                )
+                break
 
         self._identities[identity.id] = identity
         self._principal_index[identity.principal] = identity.id
@@ -887,7 +972,10 @@ class IdentityManager:
     def _get_identity(self, identity_id: str) -> Optional[AgentIdentity]:
         """Get identity by ID."""
         with self._lock:
-            return self._identities.get(identity_id)
+            identity = self._identities.get(identity_id)
+            if identity is not None:
+                self._touch_identity(identity_id)
+            return identity
 
     @kernel_action("identity.create_identity")
     def create_identity(
@@ -1065,7 +1153,10 @@ class IdentityManager:
             identity_id = self._principal_index.get(principal)
             if identity_id is None:
                 return None
-            return self._identities.get(identity_id)
+            identity = self._identities.get(identity_id)
+            if identity is not None:
+                self._touch_identity(identity_id)
+            return identity
 
     # ------------------------------------------------------------------ #
     # 账号树（单机单根）

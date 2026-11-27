@@ -72,6 +72,19 @@ _TYPE_MAP: Dict[MemoryType, tuple] = {
     MemoryType.IDENTITY: (MemoryTier.PERSISTENT, "identity"),
 }
 
+#: Bound on the in-memory entry cache (R1 follow-up fix, 2026-11-27).
+#:
+#: ``_entries`` used to hold every persisted row in memory: ~1KB per entry,
+#: ~12MB at 11,653 entries, projecting to ~190MB at 100k rows. The cap
+#: bounds the cache to ~4MB. ``_entries`` is now an LRU cache over the
+#: SQLite store, not the authoritative copy: eviction only drops the cached
+#: entry (the persisted row stays), and ``recall`` reloads a missed entry
+#: from the store on demand, so a stored memory stays retrievable.
+#: Eviction only happens when the backing store offers a single-entry
+#: ``load`` (the default ``MemoryStore`` does); backends without it keep
+#: the old unbounded behaviour rather than silently losing recall.
+_MAX_ENTRIES = 4096
+
 
 @dataclass
 class MemoryEntry:
@@ -232,6 +245,70 @@ class MemoryKernel:
                     self._entries[row["key_hash"]] = _entry_from_row(row)
                 except Exception:
                     continue
+            # 启动即按 cap 修剪（load_all 按落盘顺序返回，头部最旧）。
+            self._evict_to_cap()
+
+    def _touch_entry(self, key_hash: str) -> None:
+        """Mark ``key_hash`` as most recently used (LRU touch).
+
+        ``_entries`` is insertion-ordered, so moving an entry to the end
+        marks it newest. The caller must hold ``self._lock``.
+        """
+        entry = self._entries.pop(key_hash, None)
+        if entry is not None:
+            self._entries[key_hash] = entry
+
+    def _evict_to_cap(self) -> None:
+        """Evict least-recently-used entries until the cache fits the cap.
+
+        Eviction only drops the cached copy; the persisted row stays in the
+        store and ``recall`` reloads it on demand. When the backing store
+        offers no single-entry ``load``, eviction is skipped entirely --
+        correctness (recall) outranks the bound. The caller must hold
+        ``self._lock``.
+        """
+        if getattr(self._store, "load", None) is None:
+            return
+        while len(self._entries) > _MAX_ENTRIES:
+            oldest = next(iter(self._entries), None)
+            if oldest is None:
+                break
+            self._entries.pop(oldest, None)
+
+    def _refill_from_store(
+        self,
+        key: str,
+        allowed_tiers: set[MemoryTier] | None,
+    ) -> list[MemoryEntry]:
+        """Load one entry per candidate tier from the backing store.
+
+        Cache-miss refill for ``recall``: tries each tier's ``key_hash``
+        (``f"{tier}:{key}"``) via the store's single-entry ``load``. Returns
+        the loaded entries (unfiltered; the caller applies the same
+        expiry/scope/tag filters as the in-memory scan). A store without
+        ``load`` yields nothing. The caller must hold ``self._lock``.
+        """
+        load = getattr(self._store, "load", None)
+        if load is None:
+            return []
+        tiers = (
+            list(allowed_tiers)
+            if allowed_tiers is not None
+            else list(MemoryTier)
+        )
+        refilled: list[MemoryEntry] = []
+        for tier in tiers:
+            try:
+                row = load(f"{tier.value}:{key}")
+            except Exception:
+                continue
+            if row is None:
+                continue
+            try:
+                refilled.append(_entry_from_row(row))
+            except Exception:
+                continue
+        return refilled
 
     @kernel_action("memory.store")
     def store(
@@ -272,9 +349,10 @@ class MemoryKernel:
                 tags=tags or set(),
             )
 
-            # Store in appropriate tier
+            # Store in appropriate tier. Pop-then-insert moves the key to the
+            # end (LRU touch); eviction runs after a successful persist.
             key_hash = f"{tier.value}:{key}"
-            previous = self._entries.get(key_hash)
+            previous = self._entries.pop(key_hash, None)
             self._entries[key_hash] = entry
 
             # 写穿落盘（跨进程重启保留记忆）。失败时把内存态回滚到写之前：
@@ -282,11 +360,11 @@ class MemoryKernel:
             try:
                 self._store.persist(_entry_to_row(entry, key_hash))
             except Exception:
-                if previous is None:
-                    self._entries.pop(key_hash, None)
-                else:
+                self._entries.pop(key_hash, None)
+                if previous is not None:
                     self._entries[key_hash] = previous
                 raise
+            self._evict_to_cap()
 
             return entry
 
@@ -335,12 +413,37 @@ class MemoryKernel:
                 candidates.append(entry)
 
             if not candidates:
+                # Cache miss: refill from the backing store (an evicted
+                # entry's persisted row is still there). Apply the same
+                # filters as the in-memory scan.
+                for entry in self._refill_from_store(key, allowed_tiers):
+                    if entry.key != key:
+                        continue
+                    if entry.expires_at is not None and entry.expires_at <= now:
+                        continue
+                    if allowed_tiers is not None and entry.tier not in allowed_tiers:
+                        continue
+                    if not self._scope_matches(entry.scope, scope):
+                        continue
+                    if tags is not None and not tags.issubset(entry.tags):
+                        continue
+                    candidates.append(entry)
+
+            if not candidates:
                 return None
 
             # When several tiers match, prefer the most recently created.
             chosen = max(candidates, key=lambda e: e.created_at)
             chosen.access_count += 1
             chosen.last_accessed = utc_now()
+            # Cache the chosen entry (a refilled one lands here; an
+            # in-memory hit is touched) so a repeat recall is a cache hit.
+            key_hash = f"{chosen.tier.value}:{chosen.key}"
+            if key_hash not in self._entries:
+                self._entries[key_hash] = chosen
+                self._evict_to_cap()
+            else:
+                self._touch_entry(key_hash)
             return chosen
 
     # ------------------------------------------------------------------ #
