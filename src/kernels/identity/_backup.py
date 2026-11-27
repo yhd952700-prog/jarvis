@@ -35,6 +35,7 @@ import os
 import uuid
 from typing import Any, Dict
 
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 from cryptography.hazmat.primitives import hashes
@@ -46,6 +47,7 @@ KDF_ALGO = "pbkdf2-sha256"
 KDF_ITERATIONS = 200_000
 CIPHER = "aes-256-gcm"
 MAX_BUNDLE_BYTES = 256 * 1024 * 1024  # 256MB：防止一次导入打爆内存
+_PLAINTEXT_CHUNK = 256 * 1024  # 256KB：流式加密单次读块
 
 
 class BundleError(Exception):
@@ -119,6 +121,61 @@ def encrypt_bundle(payload: Dict[str, Any], password: str) -> Dict[str, Any]:
     return _seal(plaintext, password)
 
 
+def _seal_streaming(payload_json_path: str, password: str) -> dict[str, Any]:
+    """流式封包：分块读明文、分块 AES-GCM 加密、分块 base64。
+
+    与 ``_seal`` 的包格式、KDF、解密路径完全一致（同一 key/nonce/aad；
+    ``Cipher`` AES-GCM 增量加密与 ``AESGCM`` 一次性 encrypt 输出逐字节
+    相同，见测试）。峰值只剩当前块（约 256KB 明文 + 256KB 密文 +
+    base64 缓冲）与逐步增长的 base64 串；明文、密文永不同时整份在内存。
+    base64 按 3 字节对齐分块写（余 0–2 字节留到下一块，末尾与 16 字节
+    GCM tag 一起收尾，padding 只出现在最后）。
+    """
+    text = str(password or "").strip()
+    if len(text) < 8:
+        raise BundleError("BUNDLE_PASSPHRASE_WEAK", "口令至少需要 8 个字符")
+    salt = os.urandom(16)
+    nonce = os.urandom(12)
+    key = _derive(text, salt)
+    aad = BUNDLE_FORMAT.encode("utf-8")
+    cipher = Cipher(algorithms.AES(key), modes.GCM(nonce))
+    encryptor = cipher.encryptor()
+    encryptor.authenticate_additional_data(aad)
+    payload_b64 = ""
+    leftover = bytearray()
+    with open(payload_json_path, "rb") as handle:
+        while True:
+            chunk = handle.read(_PLAINTEXT_CHUNK)
+            if not chunk:
+                break
+            ciphertext = encryptor.update(chunk)
+            leftover += ciphertext
+            aligned = len(leftover) // 3 * 3
+            if aligned:
+                payload_b64 += base64.b64encode(
+                    bytes(leftover[:aligned])
+                ).decode("ascii")
+                del leftover[:aligned]
+    encryptor.finalize()
+    leftover += encryptor.tag
+    if leftover:
+        payload_b64 += base64.b64encode(bytes(leftover)).decode("ascii")
+        leftover.clear()
+    return {
+        "format": BUNDLE_FORMAT,
+        "bundle_id": str(uuid.uuid4()),
+        "issued_at": utc_now().isoformat(),
+        "kdf": {
+            "algo": KDF_ALGO,
+            "iterations": KDF_ITERATIONS,
+            "salt": _b64(salt),
+        },
+        "cipher": CIPHER,
+        "nonce": _b64(nonce),
+        "payload": payload_b64,
+    }
+
+
 def encrypt_bundle_file(payload_json_path: str, password: str) -> dict[str, Any]:
     """加密磁盘上已序列化的 payload JSON 文件（流式导出路径）。
 
@@ -127,10 +184,12 @@ def encrypt_bundle_file(payload_json_path: str, password: str) -> dict[str, Any]
     之一（R4 RSS 修复）。包格式、KDF、解密路径与 encrypt_bundle 完全
     一致；调用方须保证文件内容是合法的 payload JSON（解密后 json.loads
     可得同一结构）。
+
+    流式化（R1 导出加密段修复）：分块读、分块 AES-GCM 加密、分块 base64，
+    明文与密文永不同时整份在内存；单次导出峰值由约 3.3× 载荷降至约
+    1.3× 载荷（只剩随响应返回的 base64 串本身）+ 块缓冲。
     """
-    with open(payload_json_path, "rb") as handle:
-        plaintext = handle.read()
-    return _seal(plaintext, password)
+    return _seal_streaming(payload_json_path, password)
 
 
 def decrypt_bundle(bundle: Dict[str, Any], password: str) -> Dict[str, Any]:

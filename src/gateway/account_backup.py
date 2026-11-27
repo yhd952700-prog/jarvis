@@ -984,6 +984,55 @@ def _write_payload_item(fh, key: str, value: Any) -> None:
     fh.write(json.dumps(value, ensure_ascii=False, default=str).encode("utf-8"))
 
 
+def _write_b64_stream(fh, data_iter) -> int:
+    """把若干 bytes 块的 base64 写进二进制文件句柄（3 字节对齐）。
+
+    余 0–2 字节留到下一块，末尾与最后一块一起收尾，padding 只出现在
+    最后。base64 字母表无需 JSON 转义，可直接嵌进 JSON 字符串值里。
+    返回写出的 base64 字节数。
+    """
+    leftover = bytearray()
+    written = 0
+    for chunk in data_iter:
+        if not chunk:
+            continue
+        leftover += chunk
+        aligned = len(leftover) // 3 * 3
+        if aligned:
+            encoded = base64.b64encode(bytes(leftover[:aligned]))
+            fh.write(encoded)
+            written += len(encoded)
+            del leftover[:aligned]
+    if leftover:
+        encoded = base64.b64encode(bytes(leftover))
+        fh.write(encoded)
+        written += len(encoded)
+    return written
+
+
+def _iter_file_chunks(path, chunk_size: int = 256 * 1024):
+    """分块读一个文件（bytes 迭代器）。"""
+    with open(path, "rb") as handle:
+        while True:
+            chunk = handle.read(chunk_size)
+            if not chunk:
+                return
+            yield chunk
+
+
+def _copy_file_chunked(src_path: str, fh, chunk_size: int = 256 * 1024) -> int:
+    """把一个文件的内容分块拷进已打开的二进制句柄；返回拷贝字节数。"""
+    total = 0
+    with open(src_path, "rb") as handle:
+        while True:
+            chunk = handle.read(chunk_size)
+            if not chunk:
+                break
+            fh.write(chunk)
+            total += len(chunk)
+    return total
+
+
 def _stream_stores_sections(fh, principals, include_public):
     """把 stores 四段直接写进已打开的 payload 文件（有界内存）。
 
@@ -1213,6 +1262,602 @@ def _collect_files(
     return entries, total, skipped
 
 
+def _stream_files_value(fh, *, principals, include_public):
+    """流式写 files 小节的 JSON 值（JSON 数组）到已打开的二进制句柄。
+
+    与 ``_collect_files`` 同款过滤/上限/跳过口径，差别只在物化方式：
+    每文件边读边 base64 写出（sqlite 先 VACUUM 到临时快照再分块读），
+    不再把整文件读成 bytes、也不再攒 entries 清单。写出字节与
+    ``json.dumps(_collect_files(...) 的 entries)`` 完全一致（同一元素
+    顺序、同一分隔符、同一 default=str）。返回 ``(count, total_bytes, skipped)``。
+    """
+    from src.ai.workspace import workspace_root
+    from src.backup.backup_manager import (
+        _is_sqlite_file,
+        _is_sqlite_sidecar,
+        vacuum_into,
+    )
+    from src.upgrade.backups import is_protected_state_file
+
+    root = workspace_root()
+    index = _artifact_owner_index()
+    allowed = set(principals)
+    skipped: List[str] = []
+    total = 0
+    count = 0
+    fh.write(b"[")
+    first = True
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [
+            name for name in dirnames
+            if name not in (".git", "__pycache__", "node_modules")
+        ]
+        for name in filenames:
+            absolute = os.path.join(dirpath, name)
+            rel = _normalise_rel(os.path.relpath(absolute, root))
+            if rel in _WORKSPACE_STATE_FILES:
+                continue
+            if is_protected_state_file(rel):
+                continue
+            if _is_sqlite_sidecar(Path(absolute)):
+                continue
+            owners = set(index.get(rel, set()))
+            if not include_public:
+                if not owners or not (owners & allowed):
+                    continue
+            try:
+                stat = os.stat(absolute)
+            except OSError:
+                skipped.append(rel)
+                continue
+            if stat.st_size > MAX_FILE_BYTES:
+                skipped.append(rel)
+                continue
+            if total + stat.st_size > MAX_PAYLOAD_BYTES:
+                raise _account_error(
+                    413, "ACCOUNT_BACKUP_TOO_LARGE", "备份内容过大，无法一次导出"
+                )
+            # 先确定数据源与内容字节数（sqlite 先 VACUUM 到临时快照）。
+            snap_tmp = None
+            try:
+                if _is_sqlite_file(Path(absolute)):
+                    snap_tmp = tempfile.TemporaryDirectory(
+                        prefix="liuhao_backup_snapshot_"
+                    )
+                    snap_path = os.path.join(snap_tmp.name, "snapshot.db")
+                    vacuum_into(str(absolute), snap_path)
+                    data_size = os.path.getsize(snap_path)
+                    data_iter = _iter_file_chunks(snap_path)
+                else:
+                    data_size = stat.st_size
+                    data_iter = _iter_file_chunks(absolute)
+            except (OSError, sqlite3.Error):
+                if snap_tmp is not None:
+                    snap_tmp.cleanup()
+                skipped.append(rel)
+                continue
+            if first:
+                first = False
+            else:
+                fh.write(b", ")
+            fh.write(b"{")
+            fh.write(json.dumps("path", ensure_ascii=False).encode("utf-8"))
+            fh.write(b": ")
+            fh.write(json.dumps(rel, ensure_ascii=False).encode("utf-8"))
+            fh.write(b", ")
+            fh.write(json.dumps("size", ensure_ascii=False).encode("utf-8"))
+            fh.write(b": ")
+            fh.write(str(data_size).encode("ascii"))
+            fh.write(b", ")
+            fh.write(json.dumps("content", ensure_ascii=False).encode("utf-8"))
+            fh.write(b": ")
+            fh.write(b'"')
+            try:
+                _write_b64_stream(fh, data_iter)
+            finally:
+                if snap_tmp is not None:
+                    snap_tmp.cleanup()
+            fh.write(b'"')
+            fh.write(b", ")
+            fh.write(json.dumps("owners", ensure_ascii=False).encode("utf-8"))
+            fh.write(b": ")
+            fh.write(
+                json.dumps(sorted(owners), ensure_ascii=False).encode("utf-8")
+            )
+            fh.write(b"}")
+            total += data_size
+            count += 1
+    fh.write(b"]")
+    return count, total, skipped
+
+
+def _stream_employees_value(fh, principals, include_public, *, legacy_owner=None):
+    """流式写 employees 小节的 JSON 值（JSON 数组）到已打开的二进制句柄。
+
+    与 ``_collect_employees`` 同款过滤口径；源记录仍来自 EmployeeStore
+    （员工数小），但写出是逐条流式，不再对整段做 ``json.dumps``。
+    返回条数。
+    """
+    records = _collect_employees(
+        principals, include_public, legacy_owner=legacy_owner
+    )
+    fh.write(b"[")
+    first = True
+    for record in records:
+        if first:
+            first = False
+        else:
+            fh.write(b", ")
+        fh.write(json.dumps(record, ensure_ascii=False, default=str).encode("utf-8"))
+    fh.write(b"]")
+    return len(records)
+
+
+def _stream_goals_value(fh, principals, include_public, *, legacy_owner=None):
+    """流式写 goals 小节的 JSON 值（JSON 对象）到已打开的二进制句柄。
+
+    与 ``_collect_goals`` 同款过滤口径；源记录仍来自目标库 JSON 文件
+    （目标数小），但写出是逐条流式，不再攒 selected_goals dict 再整段
+    ``json.dumps``。返回 ``(count, manifest)``。
+    """
+    allowed = set(principals)
+    legacy = legacy_owner if legacy_owner in allowed else None
+    goals_doc = _read_json_store(_goals_store_path(), label="目标库")
+    fh.write(b"{")
+    first = True
+    count = 0
+    for goal_id, record in goals_doc.items():
+        if not isinstance(record, dict):
+            continue
+        owner = str(record.get("owner_account_id") or "")
+        if include_public or owner in allowed or (not owner and legacy is not None):
+            if first:
+                first = False
+            else:
+                fh.write(b", ")
+            fh.write(json.dumps(goal_id, ensure_ascii=False).encode("utf-8"))
+            fh.write(b": ")
+            fh.write(
+                json.dumps(record, ensure_ascii=False, default=str).encode("utf-8")
+            )
+            count += 1
+    fh.write(b"}")
+    return count, {"count": count}
+
+
+def _stream_knowledge_value(fh, principals, include_public):
+    """流式写 knowledge 小节的 JSON 值到已打开的二进制句柄。
+
+    与 ``_collect_knowledge`` 同款过滤/摘要口径；向量与哈希均分块读、
+    逐条写出，摘要随写随算，不再攒 vectors/hashes 清单。写出用插入顺序
+    （与 ``_write_payload_item`` 的 ``json.dumps`` 一致），摘要按
+    ``sort_keys=True`` 另行序列化（与旧版 digest 口径一致）。返回 manifest。
+    """
+    allowed = set(principals)
+    digest = hashlib.sha256()
+    document_ids = set()
+    vectors_count = 0
+    fh.write(b'{"vectors": [')
+    first = True
+    for chunk in _iter_snapshot_rows(
+        _knowledge_db_path(), "knowledge_vectors",
+        _KNOWLEDGE_TABLES["knowledge_vectors"],
+    ):
+        for row in chunk:
+            metadata: dict[str, Any] = {}
+            raw_metadata = row.get("metadata")
+            if isinstance(raw_metadata, str) and raw_metadata:
+                try:
+                    parsed = json.loads(raw_metadata)
+                    if isinstance(parsed, dict):
+                        metadata = parsed
+                except ValueError:
+                    metadata = {}
+            owner = str(metadata.get("owner_account_id") or "")
+            if not include_public and owner not in allowed:
+                continue
+            if first:
+                first = False
+                digest.update(b"[")
+            else:
+                fh.write(b", ")
+                digest.update(b", ")
+            row_json = json.dumps(
+                row, ensure_ascii=False, default=str
+            ).encode("utf-8")
+            fh.write(row_json)
+            digest.update(
+                json.dumps(row, ensure_ascii=False, sort_keys=True).encode("utf-8")
+            )
+            vectors_count += 1
+            document_id = str(metadata.get("document_id") or "")
+            if not document_id:
+                from ..knowledge.vector_store import _document_id_of
+
+                document_id = _document_id_of(
+                    str(row.get("doc_id") or ""), metadata
+                )
+            if document_id:
+                document_ids.add(document_id)
+    if vectors_count:
+        digest.update(b"]")
+    else:
+        digest.update(b"[]")
+    fh.write(b'], "hashes": [')
+    hashes_count = 0
+    first = True
+    for chunk in _iter_snapshot_rows(
+        _knowledge_db_path(), "knowledge_document_hashes",
+        _KNOWLEDGE_TABLES["knowledge_document_hashes"],
+    ):
+        for row in chunk:
+            if str(row.get("document_id") or "") not in document_ids:
+                continue
+            if first:
+                first = False
+            else:
+                fh.write(b", ")
+            fh.write(
+                json.dumps(row, ensure_ascii=False, default=str).encode("utf-8")
+            )
+            hashes_count += 1
+    fh.write(b"]}")
+    return {
+        "documents": len(document_ids),
+        "chunks": vectors_count,
+        "digest": digest.hexdigest(),
+    }
+
+
+def _iter_existing_rows(db_path, table, columns):
+    """按库里实际存在的列逐行产出快照行（流式版 ``_snapshot_existing_columns``）。
+
+    缺列以空串补齐（与整表版一致）；缺表/缺列时不产行。每次产一行 dict。
+    """
+    existing = _existing_columns(db_path, table)
+    if not existing:
+        return
+    wanted = tuple(column for column in columns if column in existing)
+    if not wanted:
+        return
+    for chunk in _iter_snapshot_rows(db_path, table, wanted):
+        for row in chunk:
+            for column in columns:
+                row.setdefault(column, "")
+            yield row
+
+
+def _stream_workbench_value(fh, principals, include_public):
+    """流式写 workbench 小节的 JSON 值到已打开的二进制句柄。
+
+    与 ``_collect_workbench`` 同款过滤/头像口径；各表分块读、逐条写出，
+    头像文件边读边 base64，不再攒整表清单。返回 manifest。
+    """
+    allowed = set(principals)
+    path = _workbench_db_path()
+
+    def _owned_rows(table):
+        for row in _iter_existing_rows(path, table, _WORKBENCH_TABLES[table]):
+            if include_public or str(row.get("owner") or "") in allowed:
+                yield row
+
+    fh.write(b'{"groups": [')
+    groups_count = 0
+    first = True
+    for row in _owned_rows("bot_groups"):
+        if first:
+            first = False
+        else:
+            fh.write(b", ")
+        fh.write(json.dumps(row, ensure_ascii=False, default=str).encode("utf-8"))
+        groups_count += 1
+    fh.write(b'], "bots": [')
+    bots_count = 0
+    bots_with_avatar = []
+    first = True
+    for row in _owned_rows("bots"):
+        if first:
+            first = False
+        else:
+            fh.write(b", ")
+        fh.write(json.dumps(row, ensure_ascii=False, default=str).encode("utf-8"))
+        bots_count += 1
+        if str(row.get("avatar_url") or ""):
+            bots_with_avatar.append(row)
+    fh.write(b'], "group_chats": [')
+    chats_count = 0
+    chat_ids = set()
+    first = True
+    for row in _owned_rows("group_chats"):
+        if first:
+            first = False
+        else:
+            fh.write(b", ")
+        fh.write(json.dumps(row, ensure_ascii=False, default=str).encode("utf-8"))
+        chats_count += 1
+        chat_ids.add(str(row.get("id") or ""))
+    fh.write(b'], "group_chat_members": [')
+    members_count = 0
+    first = True
+    for row in _iter_existing_rows(
+        path, "group_chat_members", _WORKBENCH_TABLES["group_chat_members"]
+    ):
+        if str(row.get("chat_id") or "") not in chat_ids:
+            continue
+        if first:
+            first = False
+        else:
+            fh.write(b", ")
+        fh.write(json.dumps(row, ensure_ascii=False, default=str).encode("utf-8"))
+        members_count += 1
+    fh.write(b'], "jarvis_routines": [')
+    routines_count = 0
+    first = True
+    for row in _owned_rows("jarvis_routines"):
+        if first:
+            first = False
+        else:
+            fh.write(b", ")
+        fh.write(json.dumps(row, ensure_ascii=False, default=str).encode("utf-8"))
+        routines_count += 1
+    fh.write(b'], "avatars": [')
+    avatars_count = 0
+    avatars_skipped = 0
+    if bots_with_avatar:
+        from ..workbench.store import (
+            AVATAR_FORMATS,
+            MAX_AVATAR_BYTES,
+            _safe_avatar_stem,
+        )
+
+        avatar_dir = Path(path).parent / "avatars"
+        first = True
+        for row in bots_with_avatar:
+            bot_id = str(row.get("id") or "")
+            avatar_file = None
+            if bot_id and avatar_dir.is_dir():
+                stem = _safe_avatar_stem(bot_id)
+                for extension in AVATAR_FORMATS:
+                    candidate = avatar_dir / f"{stem}.{extension}"
+                    if candidate.is_file():
+                        avatar_file = candidate
+                        break
+            if avatar_file is None:
+                avatars_skipped += 1
+                continue
+            try:
+                raw = avatar_file.read_bytes()
+            except OSError:
+                avatars_skipped += 1
+                continue
+            if len(raw) > MAX_AVATAR_BYTES:
+                avatars_skipped += 1
+                continue
+            # 单张头像 ≤2MB（MAX_AVATAR_BYTES），读满后写出、不攒清单：
+            # 攒清单才是内存问题，单张读满与旧版行为一致、不会写残。
+            if first:
+                first = False
+            else:
+                fh.write(b", ")
+            fh.write(
+                json.dumps(
+                    {
+                        "bot_id": bot_id,
+                        "extension": avatar_file.suffix.lstrip(".").lower(),
+                        "content": _b64(raw),
+                    },
+                    ensure_ascii=False,
+                ).encode("utf-8")
+            )
+            avatars_count += 1
+    fh.write(b"]}")
+    return {
+        "groups": groups_count,
+        "bots": bots_count,
+        "group_chats": chats_count,
+        "avatars": avatars_count,
+        "avatars_skipped": avatars_skipped,
+    }
+
+
+def _stream_knowledge_enterprise_value(fh, principals, include_public):
+    """流式写 knowledge_enterprise 小节的 JSON 值到已打开的二进制句柄。
+
+    与 ``_collect_knowledge_enterprise`` 同款过滤/口径。两遍读：第一遍
+    只收文档 ID 与记忆 ID 集（小集合）；第二遍按 JSON 顺序流式写出各子段，
+    文件字节随版本写出时收集。子段间 ID 关联与旧版一致，不再攒整表清单。
+    返回 manifest。
+    """
+    allowed = set(principals)
+    kb_path = _kb_enterprise_db_path()
+    memory_path = _kb_memory_db_path()
+    # 第一遍：只收 ID 集（文档 ID、被引分类 ID、记忆 ID）。
+    document_ids = set()
+    referenced_category_ids = set()
+    for row in _iter_existing_rows(
+        kb_path, "kb_documents", _KB_ENTERPRISE_TABLES["kb_documents"]
+    ):
+        if not include_public and str(row.get("owner") or "") not in allowed:
+            continue
+        document_ids.add(str(row.get("id") or ""))
+        category_id = str(row.get("category_id") or "")
+        if category_id:
+            referenced_category_ids.add(category_id)
+    memory_ids = set()
+    for row in _iter_existing_rows(
+        memory_path, "lt_memories", _KB_MEMORY_TABLES["lt_memories"]
+    ):
+        if not include_public and str(row.get("owner") or "") not in allowed:
+            continue
+        memory_ids.add(str(row.get("id") or ""))
+    # 第二遍：按 JSON 键顺序流式写出。
+    fh.write(b'{"categories": [')
+    categories_count = 0
+    first = True
+    for row in _iter_existing_rows(
+        kb_path, "kb_categories", _KB_ENTERPRISE_TABLES["kb_categories"]
+    ):
+        if not (
+            include_public
+            or row.get("system")
+            or str(row.get("created_by") or "") in allowed
+            or str(row.get("id") or "") in referenced_category_ids
+        ):
+            continue
+        if first:
+            first = False
+        else:
+            fh.write(b", ")
+        fh.write(json.dumps(row, ensure_ascii=False, default=str).encode("utf-8"))
+        categories_count += 1
+    fh.write(b'], "documents": [')
+    documents_count = 0
+    first = True
+    for row in _iter_existing_rows(
+        kb_path, "kb_documents", _KB_ENTERPRISE_TABLES["kb_documents"]
+    ):
+        if not include_public and str(row.get("owner") or "") not in allowed:
+            continue
+        if first:
+            first = False
+        else:
+            fh.write(b", ")
+        fh.write(json.dumps(row, ensure_ascii=False, default=str).encode("utf-8"))
+        documents_count += 1
+    fh.write(b'], "versions": [')
+    versions_count = 0
+    version_files = []
+    first = True
+    for row in _iter_existing_rows(
+        kb_path, "kb_document_versions",
+        _KB_ENTERPRISE_TABLES["kb_document_versions"],
+    ):
+        if str(row.get("document_id") or "") not in document_ids:
+            continue
+        if first:
+            first = False
+        else:
+            fh.write(b", ")
+        fh.write(json.dumps(row, ensure_ascii=False, default=str).encode("utf-8"))
+        versions_count += 1
+        version_files.append(row)
+    fh.write(b'], "chunks": [')
+    chunks_count = 0
+    first = True
+    for row in _iter_existing_rows(
+        kb_path, "kb_chunks", _KB_ENTERPRISE_TABLES["kb_chunks"]
+    ):
+        if str(row.get("document_id") or "") not in document_ids:
+            continue
+        if first:
+            first = False
+        else:
+            fh.write(b", ")
+        fh.write(json.dumps(row, ensure_ascii=False, default=str).encode("utf-8"))
+        chunks_count += 1
+    fh.write(b'], "memories": [')
+    memories_count = 0
+    first = True
+    for row in _iter_existing_rows(
+        memory_path, "lt_memories", _KB_MEMORY_TABLES["lt_memories"]
+    ):
+        if not include_public and str(row.get("owner") or "") not in allowed:
+            continue
+        if first:
+            first = False
+        else:
+            fh.write(b", ")
+        fh.write(json.dumps(row, ensure_ascii=False, default=str).encode("utf-8"))
+        memories_count += 1
+    fh.write(b'], "memory_revisions": [')
+    first = True
+    for row in _iter_existing_rows(
+        memory_path, "lt_memory_revisions",
+        _KB_MEMORY_TABLES["lt_memory_revisions"],
+    ):
+        if str(row.get("memory_id") or "") not in memory_ids:
+            continue
+        if first:
+            first = False
+        else:
+            fh.write(b", ")
+        fh.write(json.dumps(row, ensure_ascii=False, default=str).encode("utf-8"))
+    # 文件：随版本收集的 file_path 逐个解析、读字节、base64 写出。
+    from ..ai.knowledge.store import knowledge_files_dir
+
+    files_root = knowledge_files_dir()
+    file_rels: dict[str, str] = {}
+    files_skipped = 0
+    fh.write(b'], "files": [')
+    files_count = 0
+    first = True
+    for row in version_files:
+        raw_path = str(row.get("file_path") or "")
+        if not raw_path:
+            continue
+        try:
+            rel = Path(raw_path).expanduser().resolve().relative_to(files_root)
+        except (OSError, ValueError):
+            files_skipped += 1
+            continue
+        rel_text = rel.as_posix()
+        file_rels[str(row.get("id") or "")] = rel_text
+        source_file = files_root / rel
+        try:
+            size = source_file.stat().st_size
+        except OSError:
+            files_skipped += 1
+            continue
+        if size > MAX_FILE_BYTES:
+            files_skipped += 1
+            continue
+        entry_start = fh.tell()
+        was_first = first
+        if first:
+            first = False
+        else:
+            fh.write(b", ")
+        fh.write(b"{")
+        fh.write(json.dumps("version_id", ensure_ascii=False).encode("utf-8"))
+        fh.write(b": ")
+        fh.write(
+            json.dumps(str(row.get("id") or ""), ensure_ascii=False).encode("utf-8")
+        )
+        fh.write(b", ")
+        fh.write(json.dumps("rel", ensure_ascii=False).encode("utf-8"))
+        fh.write(b": ")
+        fh.write(json.dumps(rel_text, ensure_ascii=False).encode("utf-8"))
+        fh.write(b", ")
+        fh.write(json.dumps("content", ensure_ascii=False).encode("utf-8"))
+        fh.write(b": ")
+        fh.write(b'"')
+        try:
+            _write_b64_stream(fh, _iter_file_chunks(source_file))
+        except OSError:
+            # 读一半失败：截断回滚本条（分隔符与残 base64 一并抹掉），
+            # 计入 skipped；file_rels 仍按旧版口径保留（rel 已解析）。
+            fh.truncate(entry_start)
+            fh.seek(entry_start)
+            files_skipped += 1
+            first = was_first
+            continue
+        fh.write(b'"')
+        fh.write(b"}")
+        files_count += 1
+    fh.write(b'], "file_rels": ')
+    fh.write(json.dumps(file_rels, ensure_ascii=False, default=str).encode("utf-8"))
+    fh.write(b"}")
+    return {
+        "categories": categories_count,
+        "documents": documents_count,
+        "versions": versions_count,
+        "chunks": chunks_count,
+        "memories": memories_count,
+        "files": files_count,
+        "files_skipped": files_skipped,
+    }
+
+
 def export_bundle(
     *,
     actor: str,
@@ -1303,20 +1948,9 @@ def _export_bundle_locked(
     # 模型 Key 不随包：成员 Key、主密钥、口令保险箱一律不带，回执据此如实标注。
     member_keys_included = False
 
-    files, total_bytes, skipped = _collect_files(
-        principals=principals, include_public=include_public
-    )
-    employees = _collect_employees(
-        principals, include_public, legacy_owner=legacy_owner
-    )
-    goals = _collect_goals(
-        principals, include_public, legacy_owner=legacy_owner
-    )
-    knowledge = _collect_knowledge(principals, include_public)
-    workbench = _collect_workbench(principals, include_public)
-    knowledge_enterprise = _collect_knowledge_enterprise(
-        principals, include_public
-    )
+    # 非 stores 六段不再物化成 dict：下面在 TemporaryDirectory 内逐段流式
+    # 写进各自临时文件（见 `_stream_*_value`），再组装进 payload；常驻内存
+    # 只剩当前块。identity/credentials/models 仍物化（小量、他模块 API）。
 
     members = sorted(
         str(item.get("principal") or "") for item in identity_part["accounts"]
@@ -1338,6 +1972,50 @@ def _export_bundle_locked(
     # 明文/密文各一份。临时目录随 with 块释放，413/加密失败等任何提前
     # 退出都不会漏盘。
     with tempfile.TemporaryDirectory() as tmp:
+        # 非 stores 六段：逐段流式写进各自临时文件（JSON 值本身，与旧版
+        # json.dumps(该段 payload) 字节一致），取字节数 + manifest 供记账。
+        # files/employees 两段的 JSON 长度按旧口径不计入 store_bytes
+        # （files 以内容字节计、employees 本就不计），测试在锁此口径。
+        section_paths = {}
+        files_path = os.path.join(tmp, "files.json")
+        with open(files_path, "wb") as section_fh:
+            files_count, total_bytes, skipped = _stream_files_value(
+                section_fh, principals=principals, include_public=include_public
+            )
+        section_paths["files"] = files_path
+        employees_path = os.path.join(tmp, "employees.json")
+        with open(employees_path, "wb") as section_fh:
+            employees_count = _stream_employees_value(
+                section_fh, principals, include_public, legacy_owner=legacy_owner
+            )
+        section_paths["employees"] = employees_path
+        goals_path = os.path.join(tmp, "goals.json")
+        with open(goals_path, "wb") as section_fh:
+            goals_count, goals_manifest = _stream_goals_value(
+                section_fh, principals, include_public, legacy_owner=legacy_owner
+            )
+        section_paths["goals"] = goals_path
+        knowledge_path = os.path.join(tmp, "knowledge.json")
+        with open(knowledge_path, "wb") as section_fh:
+            knowledge_manifest = _stream_knowledge_value(
+                section_fh, principals, include_public
+            )
+        section_paths["knowledge"] = knowledge_path
+        workbench_path = os.path.join(tmp, "workbench.json")
+        with open(workbench_path, "wb") as section_fh:
+            workbench_manifest = _stream_workbench_value(
+                section_fh, principals, include_public
+            )
+        section_paths["workbench"] = workbench_path
+        knowledge_enterprise_path = os.path.join(tmp, "knowledge_enterprise.json")
+        with open(knowledge_enterprise_path, "wb") as section_fh:
+            knowledge_enterprise_manifest = _stream_knowledge_enterprise_value(
+                section_fh, principals, include_public
+            )
+        section_paths["knowledge_enterprise"] = knowledge_enterprise_path
+        section_bytes = {
+            key: os.path.getsize(path) for key, path in section_paths.items()
+        }
         payload_path = os.path.join(tmp, "payload.json")
         with open(payload_path, "wb") as fh:
             fh.write(b"{")
@@ -1348,12 +2026,10 @@ def _export_bundle_locked(
             stores_json_len = (fh.tell() - pos0) + 2
             store_bytes = (
                 stores_json_len
-                + len(json.dumps(goals["payload"], ensure_ascii=False).encode("utf-8"))
-                + len(json.dumps(knowledge["payload"], ensure_ascii=False).encode("utf-8"))
-                + len(json.dumps(workbench["payload"], ensure_ascii=False).encode("utf-8"))
-                + len(json.dumps(
-                    knowledge_enterprise["payload"], ensure_ascii=False
-                ).encode("utf-8"))
+                + section_bytes["goals"]
+                + section_bytes["knowledge"]
+                + section_bytes["workbench"]
+                + section_bytes["knowledge_enterprise"]
             )
             if total_bytes + store_bytes > MAX_PAYLOAD_BYTES:
                 raise _account_error(
@@ -1367,13 +2043,13 @@ def _export_bundle_locked(
             manifest = {
                 "members": members,
                 "member_count": len(members),
-                "files": len(files),
+                "files": files_count,
                 "bytes": total_bytes,
-                "employees": len(employees),
-                "goals": goals["manifest"]["count"],
-                "knowledge": knowledge["manifest"],
-                "workbench": workbench["manifest"],
-                "knowledge_enterprise": knowledge_enterprise["manifest"],
+                "employees": employees_count,
+                "goals": goals_count,
+                "knowledge": knowledge_manifest,
+                "workbench": workbench_manifest,
+                "knowledge_enterprise": knowledge_enterprise_manifest,
                 "models": len(rows),
                 "credentials": len(credentials),
                 "skipped": skipped,
@@ -1402,12 +2078,20 @@ def _export_bundle_locked(
             _write_payload_item(fh, "identity", identity_part)
             _write_payload_item(fh, "credentials", credentials)
             _write_payload_item(fh, "models", {"rows": rows, "key_material": None, "key_vault": {}})
-            _write_payload_item(fh, "files", files)
-            _write_payload_item(fh, "employees", employees)
-            _write_payload_item(fh, "goals", goals["payload"])
-            _write_payload_item(fh, "knowledge", knowledge["payload"])
-            _write_payload_item(fh, "workbench", workbench["payload"])
-            _write_payload_item(fh, "knowledge_enterprise", knowledge_enterprise["payload"])
+            # 非 stores 六段：值已流式写在临时文件里，分块拷进 payload
+            # （与 _write_payload_item 同款 ", \"key\": value" 布局）。
+            for _section_key in (
+                "files",
+                "employees",
+                "goals",
+                "knowledge",
+                "workbench",
+                "knowledge_enterprise",
+            ):
+                fh.write(b", ")
+                fh.write(json.dumps(_section_key, ensure_ascii=False).encode("utf-8"))
+                fh.write(b": ")
+                _copy_file_chunked(section_paths[_section_key], fh)
             fh.write(b"}")
         # 审计写 actor 与成员清单；口令绝不出现在 details 里。
         manager.record_event(
@@ -1418,15 +2102,15 @@ def _export_bundle_locked(
             details={
                 "scope": wanted,
                 "members": members,
-                "files": len(files),
+                "files": files_count,
                 "bytes": total_bytes,
-                "employees": len(employees),
-                "goals": goals["manifest"]["count"],
-                "knowledge_documents": knowledge["manifest"]["documents"],
-                "workbench_groups": workbench["manifest"]["groups"],
-                "workbench_bots": workbench["manifest"]["bots"],
+                "employees": employees_count,
+                "goals": goals_count,
+                "knowledge_documents": knowledge_manifest["documents"],
+                "workbench_groups": workbench_manifest["groups"],
+                "workbench_bots": workbench_manifest["bots"],
                 "knowledge_enterprise_documents":
-                    knowledge_enterprise["manifest"]["documents"],
+                    knowledge_enterprise_manifest["documents"],
                 "models": len(rows),
                 "credentials": len(credentials),
                 "key_material_included": False,
@@ -1464,7 +2148,7 @@ def _export_bundle_locked(
                 "模型配置只带提供方与模型名，换机后请到「设置 → 模型与 Key」重新填一次。"
             )
             + (
-                f"工作区里的用户上传/生成文件随包带走（本次 {len(files)} 个"
+                f"工作区里的用户上传/生成文件随包带走（本次 {files_count} 个"
                 + (
                     f"；另有 {len(skipped)} 个文件因超过单文件 64MB 上限未随包，"
                     "已在清单 skipped 中列明"
