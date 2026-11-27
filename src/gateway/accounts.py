@@ -10,13 +10,17 @@
 """
 from __future__ import annotations
 
+import contextlib
 import logging
 import os
+import tempfile
 import threading
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, field_validator
+from starlette.background import BackgroundTask
 
 from ..common.atomic_write import StorageWriteError
 from ..kernels.identity import _accounts, get_identity_manager
@@ -939,16 +943,27 @@ def account_tree(context: AccountContext = Depends(require_account_principal)) -
     }
 
 
+def _unlink_response_file(path: str) -> None:
+    """删流式导出的临时响应文件（失败静默，临时文件不阻塞响应）。"""
+    with contextlib.suppress(OSError):
+        os.unlink(path)
+
+
 @router.post("/backup/export")
 def backup_export(
     request: Request,
     payload: BackupExportRequest,
     context: AccountContext = Depends(require_account_principal),
-) -> Dict[str, Any]:
+) -> FileResponse:
     """导出加密凭据包；``scope=all`` 仅根账号可用，且默认只接受本机来源。
 
     凭据包能解开身份与全部成员数据，把入口暴露给网络等于把整棵树交出去；
     远程导出必须显式设置 ``LIUHAO_ALLOW_REMOTE_BACKUP_EXPORT=1``。
+
+    响应为流式回传（R1 端点流式响应修复）：整包响应 JSON 写进临时文件后
+    以 ``FileResponse`` 分块返回，不再把 base64 回串攒在内存里；响应体
+    与现版 dict 返回的 JSON 形状完全一致（``{bundle, scope, ...}``），
+    客户端 ``r.json()`` 无需改动。临时文件在响应发完后由后台任务删除。
     """
     from .account_backup import export_bundle, remote_export_enabled
 
@@ -978,14 +993,29 @@ def backup_export(
             context.principal,
             payload.scope,
         )
-    return _kernel_call(
-        export_bundle,
-        actor=context.principal,
-        scope=payload.scope,
-        passphrase=payload.passphrase,
-        subtree=context.subtree,
-        is_root=context.is_root,
-        remote_source=not local,
+    handle = tempfile.NamedTemporaryFile(
+        delete=False, suffix=".json", prefix="backup-export-response-"
+    )
+    response_path = handle.name
+    handle.close()
+    try:
+        _kernel_call(
+            export_bundle,
+            actor=context.principal,
+            scope=payload.scope,
+            passphrase=payload.passphrase,
+            subtree=context.subtree,
+            is_root=context.is_root,
+            remote_source=not local,
+            stream_response_to=response_path,
+        )
+    except Exception:
+        _unlink_response_file(response_path)
+        raise
+    return FileResponse(
+        response_path,
+        media_type="application/json",
+        background=BackgroundTask(_unlink_response_file, response_path),
     )
 
 

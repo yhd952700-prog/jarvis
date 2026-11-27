@@ -192,6 +192,80 @@ def encrypt_bundle_file(payload_json_path: str, password: str) -> dict[str, Any]
     return _seal_streaming(payload_json_path, password)
 
 
+def seal_bundle_to_file(
+    payload_json_path: str, password: str, out_path: str
+) -> dict[str, Any]:
+    """把 payload JSON 文件流式封包，直接写进磁盘上的密封包 JSON 文件。
+
+    与 ``_seal_streaming`` 同款加密逻辑（同一 KDF、同一 Cipher-GCM 增量
+    写法、同一 base64 三字节对齐分块），唯一区别是输出：密封包 JSON
+    （含 base64 ``payload``）分块写进 ``out_path``，不再把 base64 回串
+    攒成一个 str。字段顺序与值同 ``_seal_streaming`` 的返回 dict（format、
+    bundle_id、issued_at、kdf、cipher、nonce、payload），供流式响应直接
+    回传。返回小量元数据 ``{"bundle_id": ..., "issued_at": ...}``（不含
+    payload）。改动一处加密逻辑时，两处须同步（见测试
+    test_seal_bundle_to_file_matches_seal_streaming）。
+    """
+    text = str(password or "").strip()
+    if len(text) < 8:
+        raise BundleError("BUNDLE_PASSPHRASE_WEAK", "口令至少需要 8 个字符")
+    salt = os.urandom(16)
+    nonce = os.urandom(12)
+    key = _derive(text, salt)
+    aad = BUNDLE_FORMAT.encode("utf-8")
+    cipher = Cipher(algorithms.AES(key), modes.GCM(nonce))
+    encryptor = cipher.encryptor()
+    encryptor.authenticate_additional_data(aad)
+    bundle_id = str(uuid.uuid4())
+    issued_at = utc_now().isoformat()
+    kdf = {
+        "algo": KDF_ALGO,
+        "iterations": KDF_ITERATIONS,
+        "salt": _b64(salt),
+    }
+    with open(out_path, "wb") as out:
+        out.write(b"{")
+        out.write(
+            b'"format": '
+            + json.dumps(BUNDLE_FORMAT, ensure_ascii=False).encode("utf-8")
+        )
+        out.write(
+            b', "bundle_id": '
+            + json.dumps(bundle_id, ensure_ascii=False).encode("utf-8")
+        )
+        out.write(
+            b', "issued_at": '
+            + json.dumps(issued_at, ensure_ascii=False).encode("utf-8")
+        )
+        out.write(b', "kdf": ' + json.dumps(kdf, ensure_ascii=False).encode("utf-8"))
+        out.write(
+            b', "cipher": ' + json.dumps(CIPHER, ensure_ascii=False).encode("utf-8")
+        )
+        out.write(
+            b', "nonce": ' + json.dumps(_b64(nonce), ensure_ascii=False).encode("utf-8")
+        )
+        out.write(b', "payload": "')
+        leftover = bytearray()
+        with open(payload_json_path, "rb") as handle:
+            while True:
+                chunk = handle.read(_PLAINTEXT_CHUNK)
+                if not chunk:
+                    break
+                ciphertext = encryptor.update(chunk)
+                leftover += ciphertext
+                aligned = len(leftover) // 3 * 3
+                if aligned:
+                    out.write(base64.b64encode(bytes(leftover[:aligned])))
+                    del leftover[:aligned]
+        encryptor.finalize()
+        leftover += encryptor.tag
+        if leftover:
+            out.write(base64.b64encode(bytes(leftover)))
+            leftover.clear()
+        out.write(b'"}')
+    return {"bundle_id": bundle_id, "issued_at": issued_at}
+
+
 def decrypt_bundle(bundle: Dict[str, Any], password: str) -> Dict[str, Any]:
     """校验封装并解密。任何失败都返回同一句中性文案。"""
     if not isinstance(bundle, dict):

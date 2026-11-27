@@ -1033,6 +1033,43 @@ def _copy_file_chunked(src_path: str, fh, chunk_size: int = 256 * 1024) -> int:
     return total
 
 
+def _write_streamed_response(
+    out_path: str,
+    sealed_path: str,
+    *,
+    scope: str,
+    exported_at: str,
+    members: int,
+    manifest: dict[str, Any],
+    token_policy: dict[str, Any],
+    member_keys_included: bool,
+    notice: str,
+) -> None:
+    """把整包响应 JSON 流式写进 ``out_path``（供端点流式回传）。
+
+    与 ``_export_bundle_locked`` 的 dict 返回完全一致的形状
+    （``{bundle, scope, exported_at, members, manifest, token_policy,
+    member_keys_included, key_material_included, notice}``）；``bundle``
+    一段分块拷自已封包的 ``sealed_path``（``seal_bundle_to_file`` 的
+    产物），其余小字段正常 ``json.dumps``。序列化与旧版整包
+    ``json.dumps`` 一致（``ensure_ascii=False``、默认分隔符、
+    ``default=str``）。写出后 ``out_path`` 即为合法的响应 JSON 文档。
+    """
+    with open(out_path, "wb") as fh:
+        fh.write(b"{")
+        fh.write(b'"bundle": ')
+        _copy_file_chunked(sealed_path, fh)
+        _write_payload_item(fh, "scope", scope)
+        _write_payload_item(fh, "exported_at", exported_at)
+        _write_payload_item(fh, "members", members)
+        _write_payload_item(fh, "manifest", manifest)
+        _write_payload_item(fh, "token_policy", token_policy)
+        _write_payload_item(fh, "member_keys_included", member_keys_included)
+        _write_payload_item(fh, "key_material_included", False)
+        _write_payload_item(fh, "notice", notice)
+        fh.write(b"}")
+
+
 def _stream_stores_sections(fh, principals, include_public):
     """把 stores 四段直接写进已打开的 payload 文件（有界内存）。
 
@@ -1866,7 +1903,8 @@ def export_bundle(
     subtree: Sequence[str],
     is_root: bool,
     remote_source: bool = False,
-) -> Dict[str, Any]:
+    stream_response_to: str | None = None,
+) -> dict[str, Any] | str:
     """导出加密凭据包。返回前端契约 ``{bundle, scope, exported_at, members...}``。
 
     **备份里不带任何模型 Key**（2026-11-15 起的规矩）：模型配置只带提供方/
@@ -1875,6 +1913,11 @@ def export_bundle(
 
     导出全局串行（``_EXPORT_LOCK``，R4 RSS 修复）：单次导出瞬时峰值约
     289MB，两个导出并发时峰值叠加、arena 滞留致 RSS 持续爬升直至 OOM。
+
+    ``stream_response_to`` 给定时：整包响应 JSON 流式写进该路径并返回
+    路径（不再返回 dict、不再物化 base64 回串），供端点流式回传；
+    不给时行为与现版完全一致（返回 dict，供 ``create_snapshot`` 等
+    进程内调用方用）。
     """
     with _EXPORT_LOCK:
         return _export_bundle_locked(
@@ -1884,6 +1927,7 @@ def export_bundle(
             subtree=subtree,
             is_root=is_root,
             remote_source=remote_source,
+            stream_response_to=stream_response_to,
         )
 
 
@@ -1895,7 +1939,8 @@ def _export_bundle_locked(
     subtree: Sequence[str],
     is_root: bool,
     remote_source: bool = False,
-) -> dict[str, Any]:
+    stream_response_to: str | None = None,
+) -> dict[str, Any] | str:
     """导出加密凭据包（锁内实现；见 ``export_bundle``）。"""
     manager = get_identity_manager()
     wanted = str(scope or "").strip().lower()
@@ -2123,21 +2168,7 @@ def _export_bundle_locked(
                 "personal_context": profile_manifest["tables"],
             },
         )
-        try:
-            sealed = _backup.encrypt_bundle_file(payload_path, passphrase)
-        except _backup.BundleError as exc:
-            raise _bundle_error(exc) from exc
-
-    return {
-        "bundle": sealed,
-        "scope": wanted,
-        "exported_at": issued_at,
-        "members": len(members),
-        "manifest": manifest,
-        "token_policy": dict(_TOKEN_POLICY),
-        "member_keys_included": member_keys_included,
-        "key_material_included": False,
-        "notice": (
+        notice = (
             (
                 "本包携带整棵子树的账号、员工、记忆、会话、工作台分组与 Bot、"
                 "企业知识文档；备份里没有模型 Key，"
@@ -2163,7 +2194,43 @@ def _export_bundle_locked(
             "若你把原机审计库单独带到新机，新机没有对应密钥，审计链只能做结构检查、"
             "无法用密钥证明内容未被改写。想保留可验证性，请在原机导出审计记录归档，"
             "并保留原机数据目录里的审计链密钥文件（audit_chain.key）。"
-        ),
+        )
+        if stream_response_to is not None:
+            # 流式响应：封包写临时文件、再把整包响应 JSON 流式写进
+            # stream_response_to（bundle 段分块拷，余下小字段正常序列化）；
+            # 响应文件在 TemporaryDirectory 之外，with 块退出后仍在。
+            sealed_path = os.path.join(tmp, "sealed.json")
+            try:
+                _backup.seal_bundle_to_file(payload_path, passphrase, sealed_path)
+            except _backup.BundleError as exc:
+                raise _bundle_error(exc) from exc
+            _write_streamed_response(
+                stream_response_to,
+                sealed_path,
+                scope=wanted,
+                exported_at=issued_at,
+                members=len(members),
+                manifest=manifest,
+                token_policy=dict(_TOKEN_POLICY),
+                member_keys_included=member_keys_included,
+                notice=notice,
+            )
+            return stream_response_to
+        try:
+            sealed = _backup.encrypt_bundle_file(payload_path, passphrase)
+        except _backup.BundleError as exc:
+            raise _bundle_error(exc) from exc
+
+    return {
+        "bundle": sealed,
+        "scope": wanted,
+        "exported_at": issued_at,
+        "members": len(members),
+        "manifest": manifest,
+        "token_policy": dict(_TOKEN_POLICY),
+        "member_keys_included": member_keys_included,
+        "key_material_included": False,
+        "notice": notice,
     }
 
 
