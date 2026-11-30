@@ -116,6 +116,7 @@
     digest: "今日小结"
   };
   var DAILY = [
+    { label: "首页", type: "nav", target: "首页" },
     { label: "操作台", type: "nav", target: "操作台" },
     { label: "待办审批", type: "nav", target: "待办审批", badge: true },
     { label: "任务中心", type: "nav", target: "任务中心" },
@@ -129,11 +130,14 @@
      合并 4 / 藏深 6 / 降级 1 → 全部 22 项；第三季 F2 再收口：主机命令
      白名单、安装自检（生产预检）为内部条目，撤下机主面板 → 20 项；S3-1 面板
      定版批再对注册表：新增「今日小结」技能条目（#36）→ 21 项，「系统状态
-     与诊断」显示名收短为「系统状态」（#34，target 不变）。label = 显示名（改名后），
+     与诊断」显示名收短为「系统状态」（#34，target 不变）。Fix-A（R4）：
+     新增 首页（=工作台）与 用量与成本（→设置页用量锚点）；今日小结
+     面板显示名改为别名 晨间简报，目标文本仍为 今日小结 → 23 项；日常 8 → 9。label = 显示名（改名后），
      target = 壳侧栏原名（导航锚点，不许改）。藏深 6 进「高级」折叠组；
      自改确认撤下清单（有提案时由聊天卡顶出，壳侧行为）。 */
   var ALL = [
     { group: "干活", items: [
+      { label: "首页", type: "nav", target: "首页" },
       { label: "操作台", type: "nav", target: "操作台" },
       { label: "任务中心", type: "nav", target: "任务中心" },
       { label: "待办审批", type: "nav", target: "待办审批", badge: true },
@@ -150,8 +154,9 @@
     { group: "管理", items: [
       { label: "知识中心", type: "nav", target: "知识中心" },
       { label: "运行总览", type: "nav", target: "企业总览" },
-      { label: "今日小结", type: "skill", target: CAP.digest },
+      { label: "晨间简报", type: "skill", target: CAP.digest },
       { label: "系统设置", type: "nav", target: "系统设置" },
+      { label: "用量与成本", type: "nav", target: "用量与成本" },
       { label: "我的账号与安全", type: "nav", target: "我的账号与安全" },
       { label: "数据与备份", type: "nav", target: "备份与迁移" },
       { label: "关于与隐私", type: "nav", target: "关于与隐私" },
@@ -163,79 +168,97 @@
       { label: "审批授权", type: "nav", target: "审批签发" }
     ]}
   ];
-  function findNavItem(label) {
-    /* F3: bilingual match — see jarvis-theme.js findNavItem note. */
-    var rev = window.JARVIS_I18N_REV || {};
-    var items = document.querySelectorAll(".os-sidebar .os-nav-item");
-    for (var i = 0; i < items.length; i++) {
-      /* F5: match on the raw single-spaced text as well as the fully
-         stripped text — the reverse dictionary keys keep their spaces
-         ("Task Center"), so a stripped-only lookup silently missed
-         every multi-word English nav target and the click went dead. */
-      var raw = items[i].textContent.trim().replace(/\s+/g, " ");
-      var tx = raw.replace(/\s+/g, "");
-      if (tx === label.replace(/\s+/g, "") || rev[raw] === label || rev[tx] === label) return items[i];
-    }
-    return null;
+  /* Fix-A (R4): wb 壳路由表。旧 os 壳寻址（findNavItem 查
+     .os-sidebar .os-nav-item、findAllScopeBtn、ensureAllScope）已删除：
+     wb 构建中这些元素为 0 个，旧 navTo 每次空轮询 ~10s 后 toast，
+     面板导航永不落地（44 类回潮根因）。新 navTo 直调 wb 壳回退
+     window.__jarvisNav(page_id)（App.tsx 定义，设 hash + reload），
+     无此口时退回 location.hash。键为面板 target 原文。 */
+  var TARGET_TO_PAGE = {
+    "首页": "workbench",
+    "操作台": "ops",
+    "任务中心": "TasksAudit",
+    "待办审批": "workbench",
+    "提醒": "Reminders",
+    "工作区文件": "Files",
+    "办公室": "Office",
+    "能力中心": "CapabilityCenter",
+    "知识中心": "Knowledge",
+    "企业总览": "Operations",
+    "系统设置": "settings",
+    "用量与成本": "settings",
+    "我的账号与安全": "MyAccountSecurity",
+    "备份与迁移": "Backup",
+    "关于与隐私": "About",
+    "系统状态与诊断": "SystemDiagnostics",
+    "全部任务与审计": "TasksAudit",
+    "成员与权限": "MembersPermissions",
+    "审批签发": "workbench"
+  };
+  /* 用量与成本 落点为设置页用量小节：跨页跳转带 sessionStorage
+     锚点旗标，overlay 初始化 tick 由本函数滚到 #settings-usage；
+     已在设置页时 navTo 直接滚。 */
+  function scrollPendingAnchor() {
+    var want = null;
+    try { want = sessionStorage.getItem("jarvis.scroll-anchor"); } catch (e) {}
+    if (!want) return;
+    /* 单次滚动不可靠：设置页首屏挂载时用量小节已在视口内（短布局），
+       初始化 tick 滚了等于没滚、键已消费，200ms 后异步数据撑高页面、
+       小节被推到 2700px 外（实测）。改为等稳滚动：元素未挂载则等；
+       滚后复核，未入视再滚；连续两次同一位置才算布局已稳、再消键。 */
+    var tries = 0, lastTop = null, stable = 0;
+    (function tick() {
+      var el = document.getElementById(want);
+      if (!el) {
+        if (++tries < 40) { setTimeout(tick, 250); return; }
+        try { sessionStorage.removeItem("jarvis.scroll-anchor"); } catch (e) {}
+        return;
+      }
+      el.scrollIntoView();
+      var r = el.getBoundingClientRect();
+      if (r.top >= 0 && r.top < window.innerHeight) {
+        if (lastTop !== null && Math.abs(r.top - lastTop) < 2) stable++;
+        else stable = 0;
+        lastTop = r.top;
+        if (stable >= 2) {
+          try { sessionStorage.removeItem("jarvis.scroll-anchor"); } catch (e) {}
+          return;
+        }
+      } else {
+        stable = 0;
+        lastTop = r.top;
+      }
+      if (++tries < 40) setTimeout(tick, 400);
+      else { try { sessionStorage.removeItem("jarvis.scroll-anchor"); } catch (e) {} }
+    })();
   }
-  /* F5: bounded-wait navigation — same contract as jarvis-theme.js:
-     the click queues with visible waiting feedback on the item and
-     polls for the real nav button for up to ~10s instead of giving
-     up silently after ~1.8s under slow networks. */
+  /* 等待态小工具：仅供 ensureSpaceFallback 的 FAB 等待 .wb-right
+     渲染（wb 真实元素）。旧 navTo 的轮询已删，此函数不再用于导航。 */
   function setItemWaiting(btn, on) {
     if (!btn) return;
     btn.classList.toggle("jf-waiting", !!on);
     if (on) { btn.setAttribute("aria-busy", "true"); btn.dataset.jfWaiting = "1"; }
     else { btn.removeAttribute("aria-busy"); delete btn.dataset.jfWaiting; }
   }
-  /* S3-1 panel batch, leftover item 3: same fix as jarvis-theme.js —
-     the probe target is the registry's capability entry （能力中心）,
-     and the scope button's real label carries a count in both
-     languages ("全部 · 27" / "All · 27"), which the old matcher
-     (contains 全部, or exactly "All") never matched in English, so
-     the expansion was never triggered on English instances. Match
-     by leading word; the parallel target poll in navTo stays. */
-  function findAllScopeBtn() {
-    var allBtn = null;
-    document.querySelectorAll(".os-nav-scope-btn").forEach(function (b) {
-      var t = (b.textContent || "").trim();
-      if (t.indexOf("全部") === 0 || /^All(\s|·|$)/.test(t)) allBtn = b;
-    });
-    return allBtn;
-  }
-  function ensureAllScope(cb) {
-    if (findNavItem("能力中心")) { cb(true); return; }
-    var allBtn = findAllScopeBtn();
-    if (allBtn) allBtn.click();
-    var tries = 0;
-    var iv = setInterval(function () {
-      tries++;
-      if (findNavItem("能力中心")) { clearInterval(iv); cb(true); }
-      else if (tries > 66) { clearInterval(iv); cb(false); } /* ~10s at 150ms */
-    }, 150);
-  }
+  /* Fix-A (R4): 有界等待导航已随旧壳寻址一并删除——wb 壳路由为
+     即时 hash 跳转，不再轮询不存在的侧栏按钮。 */
   function navTo(label, anchorBtn, done) {
-    setItemWaiting(anchorBtn, true);
-    /* Kick the scope expansion off, but poll for the target itself in
-       parallel: targets already visible in the current scope (e.g.
-       任务中心) must not wait for the expansion check to time out. */
-    ensureAllScope(function () {});
-    var tries = 0;
-    var iv = setInterval(function () {
-      tries++;
-      var el = findNavItem(label);
-      if (el) {
-        clearInterval(iv);
-        setItemWaiting(anchorBtn, false);
-        el.click();
-        if (done) done(true);
-      } else if (tries > 50) { /* ~10s at 200ms */
-        clearInterval(iv);
-        setItemWaiting(anchorBtn, false);
-        toast("入口「" + label + "」还没加载出来，请稍后再点一次");
-        if (done) done(false);
-      }
-    }, 200);
+    var page = TARGET_TO_PAGE[label];
+    if (!page) {
+      toast("入口「" + label + "」没有对应的页面");
+      if (done) done(false);
+      return;
+    }
+    if (label === "用量与成本") {
+      try { sessionStorage.setItem("jarvis.scroll-anchor", "settings-usage"); } catch (e) {}
+    }
+    var target = "#/p/" + page;
+    if (typeof window.__jarvisNav === "function") window.__jarvisNav(page);
+    else location.hash = target;
+    if (done) done(true);
+    /* 已在目标页时 __jarvisNav 不 reload，直接滚锚点；跨页时 reload
+       后由初始化 tick 的 scrollPendingAnchor() 接手。 */
+    if (location.hash === target) setTimeout(scrollPendingAnchor, 400);
   }
   function fillComposer(text) {
     var ta = document.querySelector(".wb-composer textarea");
@@ -261,17 +284,13 @@
          instead of the classic hub's nav-and-poll detour (~3.2s) */
       if (fillComposer(text)) { toast("已把「" + text + "」填进输入框，发送即可"); return; }
     }
-    navTo("操作台");
-    var tries = 0;
-    var iv = setInterval(function () {
-      tries++;
-      if (attempt()) { clearInterval(iv); return; }
-      if (tries > 16) {
-        clearInterval(iv);
-        if (fillComposer(text)) toast("已把「" + text + "」填进输入框，发送即可");
-        else toast("没找到快捷入口「" + text + "」");
-      }
-    }, 200);
+    /* Fix-A (R4): 去掉误调 navTo("操作台")——不在工作台时把文本暂存
+       sessionStorage 后回工作台，工作台挂载时填入（__jarvisNav 会
+       reload，轮询 interval 跨页即死，旧轮询不可达）。 */
+    try { sessionStorage.setItem("jarvis.pending-composer", text); } catch (e) {}
+    if (typeof window.__jarvisNav === "function") window.__jarvisNav("workbench");
+    else location.hash = "#/p/workbench";
+    toast("已回工作台，「" + text + "」会填进输入框");
   }
 
   /* ================= topbar status + quiet ================= */
@@ -456,6 +475,10 @@
           if (ok) { document.body.classList.remove("jf-space-open"); showTab("data"); }
         });
       } else {
+        /* 选 skill 后回数据面时须一并清掉 jf-space-open，否则 class
+           残留、面板实际已藏，FAB 再点会误判为“已开”而只清 class、
+           面板打不开（平板 skill 交替 fail 即此因）。与 nav 分支回调一致。 */
+        document.body.classList.remove("jf-space-open");
         showTab("data");
         skillTo(it.target);
       }
@@ -465,8 +488,8 @@
   function buildSpace(host) {
     var box = document.createElement("div"); box.className = "jf-space"; box.id = "jf-space"; box.style.display = "none";
     var seg = document.createElement("div"); seg.className = "jf-space-seg";
-    var dBtn = document.createElement("button"); dBtn.type = "button"; dBtn.textContent = "日常 · 8";
-    var aBtn = document.createElement("button"); aBtn.type = "button"; aBtn.textContent = "全部 · 21";
+    var dBtn = document.createElement("button"); dBtn.type = "button"; dBtn.textContent = "日常 · 9";
+    var aBtn = document.createElement("button"); aBtn.type = "button"; aBtn.textContent = "全部 · 23";
     dBtn.addEventListener("click", function () { setSpaceFace("daily"); });
     aBtn.addEventListener("click", function () { setSpaceFace("all"); });
     seg.appendChild(dBtn); seg.appendChild(aBtn); box.appendChild(seg);
@@ -548,10 +571,18 @@
     var bd = document.createElement("span"); bd.className = "jf-tab-badge"; bd.id = "jf-fab-badge"; bd.style.display = "none";
     fab.appendChild(bd);
     fab.addEventListener("click", function () {
-      if (document.body.classList.contains("jf-space-open")) {
+      /* 按面板实际可见性开关，不只信 body class：skill 点选回数据面时
+         曾不清 class（已在 makeSpaceItem 补清），任何残留失同步都会让
+         FAB 每隔一次点按无反应——以 #jf-space 实际可见为准。 */
+      var space = document.getElementById("jf-space");
+      var visiblyOpen = document.body.classList.contains("jf-space-open") &&
+        !!space && space.style.display !== "none" &&
+        space.getBoundingClientRect().width > 0;
+      if (visiblyOpen) {
         document.body.classList.remove("jf-space-open");
         return;
       }
+      document.body.classList.remove("jf-space-open");
       var tries = 0;
       setItemWaiting(fab, true);
       var iv = setInterval(function () {
@@ -695,7 +726,7 @@
   /* ================= boot / keep-alive under SPA re-renders ================= */
   var tickPending = false;
   function ensureAll() {
-    ensureSwitch(); ensureStatus(); buildStage(); buildTabs(); ensureSpaceFallback(); watchChat(); syncApproval();
+    ensureSwitch(); ensureStatus(); buildStage(); buildTabs(); ensureSpaceFallback(); watchChat(); syncApproval(); scrollPendingAnchor();
   }
   var obs = new MutationObserver(function () {
     if (tickPending) return; tickPending = true;

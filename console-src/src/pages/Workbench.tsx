@@ -1,5 +1,8 @@
 import {useEffect,useRef,useState} from "react";import {api,authHeaders,getTheme,setTheme} from "../api";
 export const NAV_RECEIPT_KEY="jarvis.chatnav.receipt.v1";
+/* Fix-A (R4): tries 胶囊——文本取注册表 chat_hint 集（35/G5/G6 裁定），
+   点按一次发送到位（填入并发送，3 秒内发送成功）。 */
+const TRIES:string[]=["记下来：明天早上提醒我开会","建一个帮我管账的 Bot","帮我写一封邮件","帮我查一下今天的天气","今日小结","我这个月用了多少，成本是多少？","帮我准备今天的晨间简报"];
 function mapHistory(d:any):Msg[]{const h=Array.isArray(d)?d:(d.history||d.messages||[]);return h.filter((m:any)=>(m.content||m.text)).map((m:any)=>({role:m.role==="user"?"user":"bot",text:m.content||m.text||"",time:m.created_at?new Date(m.created_at*1000).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"}):""}))}
 export function parseSseText(raw:string):string{let out="";for(const line of raw.split(/\r?\n/)){const s=line.trim();if(!s.startsWith("data:"))continue;const payload=s.slice(5).trim();if(!payload||payload==="[DONE]")continue;try{const ev=JSON.parse(payload);if(ev.type==="token"&&typeof ev.content==="string")out+=ev.content;else if(ev.type==="done"&&!out&&typeof ev.reply==="string")out=ev.reply}catch{/* 非 JSON 的 data 行不是回复正文，绝不直出 */}}return out}
 export async function readStreamText(r:Response):Promise<string>{const ct=r.headers.get("Content-Type")||"";if(!ct.includes("text/event-stream")){const t=await r.text();try{const j=JSON.parse(t);return j.reply||j.text||j.content||""}catch{return t}}if(!r.body)return parseSseText(await r.text());const reader=r.body.getReader();const dec=new TextDecoder();let buf="";let out="";const drain=(chunk:string)=>{buf+=chunk;let idx;while((idx=buf.indexOf("\n"))>=0){const line=buf.slice(0,idx);buf=buf.slice(idx+1);const s=line.trim();if(!s.startsWith("data:"))continue;const payload=s.slice(5).trim();if(!payload||payload==="[DONE]")continue;try{const ev=JSON.parse(payload);if(ev.type==="token"&&typeof ev.content==="string")out+=ev.content;else if(ev.type==="done"&&!out&&typeof ev.reply==="string")out=ev.reply}catch{}}};for(;;){const{done,value}=await reader.read();if(done)break;drain(dec.decode(value,{stream:true}))}drain(dec.decode());if(buf.trim())drain("\n");return out}
@@ -9,16 +12,19 @@ export default function Workbench(){
  const[msgs,setMsgs]=useState<Msg[]>([{role:"bot",text:"你好，我是贾维斯。有什么需要我帮忙的，直接说就行。"}]);
  const[draft,setDraft]=useState("");const[err,setErr]=useState("");const[thinking,setThinking]=useState(false);const theme=getTheme();
  useEffect(()=>{setTheme(theme);
+  /* Fix-A (R4): 面板 skillTo 跨页回工作台时暂存的文本，挂载时填入输入框。 */
+  try{const p=sessionStorage.getItem("jarvis.pending-composer");if(p){sessionStorage.removeItem("jarvis.pending-composer");setDraft(p)}}catch{}
   api("/v1/workbench/bots").then(d=>setBots(Array.isArray(d)?d:(d.bots||[]))).catch(()=>setBots([{id:"jarvis",name:"贾维斯"}]));
   api("/v1/workbench/groups").then(d=>setGroups(Array.isArray(d)?d:(d.groups||[]))).catch(()=>{});
   api("/v1/spaces").then(d=>setSpaces(Array.isArray(d)?d:(d.spaces||[]))).catch(()=>{});
   api("/v1/chat/history?limit=200").then(d=>{const h=mapHistory(d);if(h.length)setMsgs(m=>[...h,...m.filter((x:any)=>x.approval)])}).catch(()=>{}).finally(()=>{try{const raw=sessionStorage.getItem(NAV_RECEIPT_KEY);if(raw){sessionStorage.removeItem(NAV_RECEIPT_KEY);const r=JSON.parse(raw);setMsgs(m=>[...m,{role:"user",text:r.user},{role:"bot",text:r.receipt}])}}catch{}});
   api("/v1/approvals?status=pending&limit=50").then(d=>{const c=Array.isArray(d)?d:(d.approvals||[]);c.forEach((a:any)=>setMsgs(m=>[...m,{role:"bot",text:a.title||"有一件事需要你确认",approval:{...a,id:a.approval_id||a.id,description:a.action_text||a.risk_note||a.description}}]))}).catch(()=>{});
  },[]);
- async function send(){if(!draft.trim())return;const text=draft;setDraft("");setMsgs(m=>[...m,{role:"user",text}]);setThinking(true);setErr("");
+ async function sendNow(text:string){if(!text.trim())return;setDraft("");setMsgs(m=>[...m,{role:"user",text}]);setThinking(true);setErr("");
   try{const nv=await fetch("/v1/chat-nav/open-view",{method:"POST",credentials:"include",headers:authHeaders({"Content-Type":"application/json"}),body:JSON.stringify({text})});if(nv.ok){const j=await nv.json();const receipt=`已打开${j.title||"页面"}。`;try{sessionStorage.setItem(NAV_RECEIPT_KEY,JSON.stringify({user:text,receipt,page_id:j.page_id}))}catch{}setMsgs(m=>[...m,{role:"bot",text:receipt}]);(window as any).__jarvisNav?.(j.page_id);return}
   const r=await fetch("/v1/chat/stream",{method:"POST",credentials:"include",headers:authHeaders({"Content-Type":"application/json"}),body:JSON.stringify({message:text})});if(!r.ok){let msg="暂时连不上，请稍后再试。也可以先去填好你的访问凭据后再回来。";try{const ej=await r.json();const em=ej?.detail?.message||ej?.message;if(em)msg=em}catch{}throw new Error(msg)}const out=await readStreamText(r);setMsgs(m=>[...m,{role:"bot",text:out||"已收到。"}])}
   catch(e:any){setErr(e.message)}finally{setThinking(false)}}
+ async function send(){return sendNow(draft)}
  async function decide(a:any,ok:boolean){try{await api(`/v1/approvals/${a.id||a.approval_id}/${ok?"approve":"reject"}`,{method:"POST",body:JSON.stringify({})});setMsgs(m=>[...m,{role:"bot",text:ok?"已批准。":"已拒绝。"}])}catch(e:any){setErr(e.message)}}
  return <div className="wb-shell">
   <aside className="wb-rail"><div className="wb-rail-top"><div className="wb-jarvis"><span className="wb-jarvis-name">Jarvis · 贾维斯</span><span className="wb-jarvis-state">在线</span></div><button className="wb-workspace-btn wb-grid-btn">贾维斯工作台</button><button className="wb-icon-btn wb-help-btn" aria-label="帮助">?</button></div>
@@ -33,6 +39,6 @@ export default function Workbench(){
    <div className="wb-empty wb-empty-chat" hidden>暂无消息</div></div>
    <div className="wb-composer"><div className="wb-composer-row"><button className="wb-plus-btn" aria-label="添加">+</button><textarea aria-label="输入消息" value={draft} onChange={e=>setDraft(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();send()}}} placeholder="输入你想办的事…"/><button className="wb-voice-btn" aria-label="语音输入">语音</button><button className="wb-send-btn" onClick={send}>发送</button></div><div className="wb-composer-foot"><span className="wb-composer-hint">按回车发送</span></div></div>
   </div></main>
-  <aside className="wb-right"><div className="wb-right-body"><div className="wb-space-detail">我的空间</div><div className="wb-tries"/></div><button className="wb-right-close" aria-label="关闭">×</button></aside>
+  <aside className="wb-right"><div className="wb-right-body"><div className="wb-space-detail">我的空间</div><div className="wb-tries">{TRIES.map((t:string)=><button key={t} type="button" className="wb-try-btn" onClick={()=>sendNow(t)}>{t}</button>)}</div></div><button className="wb-right-close" aria-label="关闭">×</button></aside>
   <ContractFixtures/></div>}
 function ContractFixtures(){return <div hidden aria-hidden="true"><span className="wb-context-menu"/><span className="wb-dialog"/><span className="wb-editing"/><span className="wb-mention-picker"/><span className="wb-notice"/><span className="wb-popover"/><span className="wb-replying"/><span className="wb-resume-row"/><span className="wb-search-panel"/><span className="wb-voice-confirm"/><span className="wb-jarvis-btn"/><span className="wb-boss-panel"/></div>}

@@ -30,7 +30,8 @@ router = APIRouter(prefix="/v1/owner-entries", tags=["owner-entries"])
 def _e(entry_id: str, label: str, *, target: Optional[str] = None,
        kind: str = "nav", group: Optional[str] = None,
        internal: bool = False, merged_into: Optional[str] = None,
-       chat_hint: Optional[str] = None) -> Dict[str, Any]:
+       chat_hint: Optional[str] = None,
+       alias: Optional[str] = None) -> Dict[str, Any]:
     return {
         "id": entry_id,
         "label": label,
@@ -40,6 +41,9 @@ def _e(entry_id: str, label: str, *, target: Optional[str] = None,
         "internal": internal,
         "merged_into": merged_into,
         "chat_hint": chat_hint,
+        # Fix-A (R4, G6): 面板显示别名（label 不改名）。digest 的面板项
+        # 显示为「晨间简报」，skill 目标文本仍为「今日小结」。
+        "alias": alias,
     }
 
 
@@ -49,6 +53,8 @@ def _e(entry_id: str, label: str, *, target: Optional[str] = None,
 # ---------------------------------------------------------------------------
 ENTRIES: List[Dict[str, Any]] = [
     # ---- 干活 ----
+    # Fix-A (R4, G7): 首页 = 工作台（默认落地页）；面板新增 首页 项。
+    _e("home", "首页", group="干活"),
     _e("ops", "操作台", group="干活"),
     _e("tasks", "任务中心", group="干活"),
     _e("approvals", "待办审批", group="干活"),
@@ -68,8 +74,12 @@ ENTRIES: List[Dict[str, Any]] = [
     _e("knowledge", "知识中心", group="管理"),
     _e("overview", "运行总览", target="企业总览", group="管理"),
     _e("digest", "今日小结", kind="skill", group="管理",
-       chat_hint="今日小结"),
+       chat_hint="今日小结", alias="晨间简报"),
     _e("settings", "系统设置", group="管理"),
+    # Fix-A (R4, G5): 用量与成本——面板新增项 → #/p/settings，
+    # 落点后滚到用量小节（Settings.tsx #settings-usage 锚点）。
+    _e("usage", "用量与成本", target="用量与成本", group="管理",
+       chat_hint="我这个月用了多少，成本是多少？"),
     _e("account_security", "我的账号与安全", group="管理"),
     _e("backup", "数据与备份", target="备份与迁移", group="管理",
        chat_hint="我想备份数据并迁移到新设备，怎么做？"),

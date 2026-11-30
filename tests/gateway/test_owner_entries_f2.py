@@ -153,11 +153,15 @@ def test_overlay_panel_matches_registry_s31(theme):
     start = src.index("var DAILY")
     panel = src[start:src.index("\n  ];", src.index("var ALL", start))]
     overlay_labels = set(re.findall(r'label: "([^"]+)"', panel))
-    registry_labels = {e["label"] for e in owner_visible_entries()
+    # Fix-A (R4, G6): digest 的面板显示名为别名「晨间简报」，注册表
+    # label 仍为「今日小结」——比对时以 alias 为准（label 不改名）。
+    registry_labels = {(e.get("alias") or e["label"])
+                       for e in owner_visible_entries()
                        if e["kind"] != "chrome"}
     assert overlay_labels == registry_labels, (
         theme, overlay_labels ^ registry_labels)
-    assert "全部 · 21" in src
+    # Fix-A (R4, G5/G7): 新增 首页 / 用量与成本，全部 21 → 23。
+    assert "全部 · 23" in src
 
 
 @pytest.mark.parametrize("theme", ["jarvis-theme.js", "jarvis-future-theme.js"])

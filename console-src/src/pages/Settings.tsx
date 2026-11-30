@@ -15,7 +15,7 @@ export default function Settings(){
  <button className="wb-primary-btn" onClick={()=>post("检查唤醒","/v1/voice/wake/check")}>检查唤醒状态</button>
  <button className="wb-primary-btn" onClick={()=>post("下载唤醒词模型","/v1/voice/wake/kws-model/download")}>下载唤醒词模型</button></div></div>
  <section id="settings-models"><h2>模型与 Key</h2><p>在本页的模型管理中填写与更换密钥。</p></section>
- <h2>用量</h2><DataView data={useApi("/v1/a2a/usage/caps").data}/>
+ <section id="settings-usage"><h2>用量</h2><DataView data={useApi("/v1/a2a/usage/caps").data}/></section>
  <h2>检查更新</h2><DataView data={up.data}/><div className="wb-page-actions"><button className="wb-primary-btn" onClick={()=>post("检查更新","/v1/upgrade/check")}>检查更新</button>
  <button className="wb-primary-btn" onClick={()=>post("保存设置","/v1/a2a/settings")}>保存设置</button><span role="status">{msg}</span></div>
  <h2>局域网与远程访问</h2><DataView data={useApi("/v1/lan-access/status").data}/><DataView data={useApi("/v1/remote-access/status").data}/>

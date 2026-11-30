@@ -21,10 +21,85 @@ from pydantic import BaseModel, Field
 
 # page_id -> (title, trigger phrases). Phrases are matched as
 # substrings of the normalised chat text; English aliases included.
+# Fix-A (R4): PAGES 扩到注册表全页，与面板同一落点（G1/G4 待办审批与
+# 审批签发无独立页，落点为工作台；G5 用量与成本落点为设置页；G7 首页
+# 即工作台）。无页目标仍 404，绝不凭空造映射。顺序有讲究：Operations
+# 须在 Overview 之前，否则「总览」会先吞掉「企业总览」。
 PAGES: Dict[str, Dict[str, Any]] = {
+    "workbench": {
+        "title": "工作台",
+        # Fix-A (R4, G1/G4): 待办审批与审批签发无独立页，面板落点即
+        # 工作台（待批卡由工作台自动拉取），聊天与面板同一落点。
+        "phrases": ("工作台", "首页", "待办审批", "审批授权", "审批签发",
+                    "审批", "待办", "workbench", "open workbench",
+                    "回工作台", "回首页", "approvals",
+                    "pending approvals"),
+    },
     "ops": {
         "title": "操作台",
         "phrases": ("操作台", "ops console", "open ops", "ops page"),
+    },
+    "TasksAudit": {
+        "title": "全部任务与审计",
+        "phrases": ("任务中心", "全部任务与审计", "任务",
+                    "task center", "tasks audit"),
+    },
+    "Reminders": {
+        "title": "提醒",
+        "phrases": ("提醒", "reminders", "open reminders"),
+    },
+    "Files": {
+        "title": "文件",
+        "phrases": ("我的文件", "工作区文件", "文件", "files page",
+                    "open files"),
+    },
+    "Office": {
+        "title": "办公室",
+        "phrases": ("办公室", "office"),
+    },
+    "CapabilityCenter": {
+        "title": "能力中心",
+        "phrases": ("能力中心", "capability center"),
+    },
+    "Knowledge": {
+        "title": "知识中心",
+        "phrases": ("知识中心", "knowledge"),
+    },
+    "Operations": {
+        "title": "运行概况",
+        "phrases": ("企业总览", "运行总览", "运行概况", "operations"),
+    },
+    "Overview": {
+        "title": "总览",
+        "phrases": ("总览", "overview"),
+    },
+    "settings": {
+        "title": "设置",
+        "phrases": ("系统设置", "用量与成本", "用量", "成本",
+                    "设置", "settings"),
+    },
+    "MyAccountSecurity": {
+        "title": "我的账号与安全",
+        "phrases": ("我的账号与安全", "账号与安全", "my account",
+                    "account security"),
+    },
+    "Backup": {
+        "title": "备份与恢复",
+        "phrases": ("数据与备份", "备份与迁移", "备份",
+                    "backup", "open backup"),
+    },
+    "About": {
+        "title": "关于与隐私",
+        "phrases": ("关于与隐私", "关于", "about"),
+    },
+    "SystemDiagnostics": {
+        "title": "系统状态",
+        "phrases": ("系统状态与诊断", "系统状态", "诊断",
+                    "system diagnostics"),
+    },
+    "MembersPermissions": {
+        "title": "成员与权限",
+        "phrases": ("成员与权限", "成员", "members permissions"),
     },
     "connections": {
         "title": "连接中心",

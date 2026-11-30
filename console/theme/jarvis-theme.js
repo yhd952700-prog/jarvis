@@ -257,6 +257,7 @@
     digest: "今日小结"
   };
   var DAILY = [
+    { label: "首页", type: "nav", target: "首页" },
     { label: "操作台", type: "nav", target: "操作台" },
     { label: "待办审批", type: "nav", target: "待办审批", badge: true },
     { label: "任务中心", type: "nav", target: "任务中心" },
@@ -266,7 +267,7 @@
     { label: "建 Bot", type: "skill", target: CAP.bot },
     { label: "知识中心", type: "nav", target: "知识中心" }
   ];
-  /* 全部 · 21（27 项裁决后 22 项，机主走查 §4，2026-11-18 并入 V1.5；
+  /* 全部 · 23（27 项裁决后 22 项，机主走查 §4，2026-11-18 并入 V1.5；
      第三季 F2 再收口：主机命令白名单、安装自检（生产预检）为内部条目，
      已由后端注册表标 internal 并撤下机主面板，22 → 20；S3-1 面板定版批
      再对注册表：新增「今日小结」技能条目（深走 #36，原卡在经典主题被
@@ -276,11 +277,14 @@
      target = 壳侧栏原名（导航锚点，不许改）。合并去向：记提醒→提醒、
      我的员工→办公室、我的数据→数据与备份、通知中心→铃铛；藏深 5 项
      进「高级」折叠组，自改确认撤下清单（有提案时由聊天卡顶出，壳侧
-     行为）；企业总览改名运行总览并降级到管理组。另有 4 个真机导航项
+     行为）；企业总览改名运行总览并降级到管理组。Fix-A（R4）：新增 首页
+     （=工作台）与 用量与成本（→设置页用量锚点）；今日小结 面板显示名改
+     为别名 晨间简报，目标文本仍为 今日小结；日常 8→9，全部 21→23。另有 4 个真机导航项
      早已合并（贾维斯=聊天本身、旧版操作台与操作台重复、全局总览并入
      企业总览、组织架构并入办公室）。 */
   var ALL = [
     { group: "干活", items: [
+      { label: "首页", type: "nav", target: "首页" },
       { label: "操作台", type: "nav", target: "操作台" },
       { label: "任务中心", type: "nav", target: "任务中心" },
       { label: "待办审批", type: "nav", target: "待办审批", badge: true },
@@ -297,8 +301,9 @@
     { group: "管理", items: [
       { label: "知识中心", type: "nav", target: "知识中心" },
       { label: "运行总览", type: "nav", target: "企业总览" },
-      { label: "今日小结", type: "skill", target: CAP.digest },
+      { label: "晨间简报", type: "skill", target: CAP.digest },
       { label: "系统设置", type: "nav", target: "系统设置" },
+      { label: "用量与成本", type: "nav", target: "用量与成本" },
       { label: "我的账号与安全", type: "nav", target: "我的账号与安全" },
       { label: "数据与备份", type: "nav", target: "备份与迁移" },
       { label: "关于与隐私", type: "nav", target: "关于与隐私" },
@@ -1134,86 +1139,89 @@
     });
   }
 
-  function findNavItem(label) {
-    /* F3: in English mode the i18n overlay has translated the nav
-       labels in the DOM; map a candidate back through the reverse
-       dictionary so the shell's real (Chinese) targets still match. */
-    var rev = window.JARVIS_I18N_REV || {};
-    var items = document.querySelectorAll(".os-sidebar .os-nav-item");
-    for (var i = 0; i < items.length; i++) {
-      /* F5: match on the raw single-spaced text as well as the fully
-         stripped text — the reverse dictionary keys keep their spaces
-         ("Task Center"), so a stripped-only lookup silently missed
-         every multi-word English nav target and the click went dead. */
-      var raw = items[i].textContent.trim().replace(/\s+/g, " ");
-      var tx = raw.replace(/\s+/g, "");
-      if (tx === label.replace(/\s+/g, "") || rev[raw] === label || rev[tx] === label) return items[i];
-    }
-    return null;
-  }
-  /* F5: bounded-wait navigation. Under slow networks the real sidebar
-     items (and the scope-expansion that reveals them) can take seconds
-     to render; the old path waited ~1.8s and then gave up with only a
-     transient toast — the click looked dead. Now the click queues:
-     the originating item shows a visible waiting state and we poll
-     for the real nav button for up to ~10s before reporting failure. */
-  function setItemWaiting(btn, on) {
-    if (!btn) return;
-    btn.classList.toggle("jt-waiting", !!on);
-    if (on) { btn.setAttribute("aria-busy", "true"); btn.dataset.jtWaiting = "1"; }
-    else { btn.removeAttribute("aria-busy"); delete btn.dataset.jtWaiting; }
-  }
-  /* S3-1 panel batch, leftover item 3: the probe target is the
-     registry's capability entry (能力中心, owner_entries id=capability)
-     — it only renders in the sidebar's ALL scope. The scope button's
-     real label carries a count in BOTH languages ("全部 · 27" /
-     "All · 27"); the old matcher (contains 全部, or exactly "All")
-     never matched the English button, so on English instances the
-     expansion was never triggered and this probe timed out on every
-     navTo (F5 instance symptom). Match the button by its leading
-     word instead. The parallel target poll in navTo stays as the
-     safety net. */
-  function findAllScopeBtn() {
-    var allBtn = null;
-    document.querySelectorAll(".os-nav-scope-btn").forEach(function (b) {
-      var t = (b.textContent || "").trim();
-      if (t.indexOf("全部") === 0 || /^All(\s|·|$)/.test(t)) allBtn = b;
-    });
-    return allBtn;
-  }
-  function ensureAllScope(cb) {
-    if (findNavItem("能力中心")) { cb(true); return; }
-    var allBtn = findAllScopeBtn();
-    if (allBtn) allBtn.click();
-    var tries = 0;
-    var iv = setInterval(function () {
-      tries++;
-      if (findNavItem("能力中心")) { clearInterval(iv); cb(true); }
-      else if (tries > 66) { clearInterval(iv); cb(false); } /* ~10s at 150ms */
-    }, 150);
-  }
-  function navTo(label, anchorBtn, done) {
-    setItemWaiting(anchorBtn, true);
-    /* Kick the scope expansion off, but poll for the target itself in
-       parallel: targets already visible in the current scope (e.g.
-       任务中心) must not wait for the expansion check to time out. */
-    ensureAllScope(function () {});
-    var tries = 0;
-    var iv = setInterval(function () {
-      tries++;
-      var el = findNavItem(label);
-      if (el) {
-        clearInterval(iv);
-        setItemWaiting(anchorBtn, false);
-        el.click();
-        if (done) done(true);
-      } else if (tries > 50) { /* ~10s at 200ms */
-        clearInterval(iv);
-        setItemWaiting(anchorBtn, false);
-        toast("入口「" + label + "」还没加载出来，请稍后再点一次");
-        if (done) done(false);
+  /* Fix-A (R4): wb 壳路由表。旧 os 壳寻址（findNavItem 查
+     .os-sidebar .os-nav-item、findAllScopeBtn、ensureAllScope）已删除：
+     wb 构建中这些元素为 0 个，旧 navTo 每次空轮询 ~10s 后 toast，
+     面板导航永不落地（44 类回潮根因）。新 navTo 直调 wb 壳回退
+     window.__jarvisNav(page_id)（App.tsx 定义，设 hash + reload），
+     无此口时退回 location.hash。键为面板 target 原文。 */
+  var TARGET_TO_PAGE = {
+    "首页": "workbench",
+    "操作台": "ops",
+    "任务中心": "TasksAudit",
+    "待办审批": "workbench",
+    "提醒": "Reminders",
+    "工作区文件": "Files",
+    "办公室": "Office",
+    "能力中心": "CapabilityCenter",
+    "知识中心": "Knowledge",
+    "企业总览": "Operations",
+    "系统设置": "settings",
+    "用量与成本": "settings",
+    "我的账号与安全": "MyAccountSecurity",
+    "备份与迁移": "Backup",
+    "关于与隐私": "About",
+    "系统状态与诊断": "SystemDiagnostics",
+    "全部任务与审计": "TasksAudit",
+    "成员与权限": "MembersPermissions",
+    "审批签发": "workbench"
+  };
+  /* 用量与成本 落点为设置页用量小节：跨页跳转带 sessionStorage
+     锚点旗标，overlay 初始化 tick 由本函数滚到 #settings-usage；
+     已在设置页时 navTo 直接滚。 */
+  function scrollPendingAnchor() {
+    var want = null;
+    try { want = sessionStorage.getItem("jarvis.scroll-anchor"); } catch (e) {}
+    if (!want) return;
+    /* 单次滚动不可靠：设置页首屏挂载时用量小节已在视口内（短布局），
+       120ms tick 滚了等于没滚、键已消费，200ms 后异步数据撑高页面、
+       小节被推到 2700px 外（实测）。改为等稳滚动：元素未挂载则等；
+       滚后复核，未入视再滚；连续两次同一位置才算布局已稳、再消键。 */
+    var tries = 0, lastTop = null, stable = 0;
+    (function tick() {
+      var el = document.getElementById(want);
+      if (!el) {
+        if (++tries < 40) { setTimeout(tick, 250); return; }
+        try { sessionStorage.removeItem("jarvis.scroll-anchor"); } catch (e) {}
+        return;
       }
-    }, 200);
+      el.scrollIntoView();
+      var r = el.getBoundingClientRect();
+      if (r.top >= 0 && r.top < window.innerHeight) {
+        if (lastTop !== null && Math.abs(r.top - lastTop) < 2) stable++;
+        else stable = 0;
+        lastTop = r.top;
+        if (stable >= 2) {
+          try { sessionStorage.removeItem("jarvis.scroll-anchor"); } catch (e) {}
+          return;
+        }
+      } else {
+        stable = 0;
+        lastTop = r.top;
+      }
+      if (++tries < 40) setTimeout(tick, 400);
+      else { try { sessionStorage.removeItem("jarvis.scroll-anchor"); } catch (e) {} }
+    })();
+  }
+  /* Fix-A (R4): 有界等待导航已随旧壳寻址一并删除——wb 壳路由为
+     即时 hash 跳转，不再轮询不存在的侧栏按钮。 */
+  function navTo(label, anchorBtn, done) {
+    var page = TARGET_TO_PAGE[label];
+    if (!page) {
+      toast("入口「" + label + "」没有对应的页面");
+      if (done) done(false);
+      return;
+    }
+    if (label === "用量与成本") {
+      try { sessionStorage.setItem("jarvis.scroll-anchor", "settings-usage"); } catch (e) {}
+    }
+    var target = "#/p/" + page;
+    if (typeof window.__jarvisNav === "function") window.__jarvisNav(page);
+    else location.hash = target;
+    if (done) done(true);
+    /* 已在目标页时 __jarvisNav 不 reload，直接滚锚点；跨页时 reload
+       后由初始化 tick 的 scrollPendingAnchor() 接手。 */
+    if (location.hash === target) setTimeout(scrollPendingAnchor, 400);
   }
   /* ============ S3-1 panel batch: #33 in-view brand button ========
      Measured (evidence s3-1-panel/click-before + brand probe): the
@@ -1229,17 +1237,11 @@
      door is clicked instead; the workspace overview stays reachable
      from 成员与权限 / 办公室. */
   function goJarvisHome() {
-    var door = findNavItem("贾维斯");
-    if (!door) {
-      var items = document.querySelectorAll(".os-bottom-nav > *");
-      for (var i = 0; i < items.length; i++) {
-        var tx = items[i].textContent.trim();
-        if (tx === "贾维斯" || tx === "Jarvis") { door = items[i]; break; }
-      }
-    }
-    if (door) { door.click(); return true; }
-    toast("贾维斯主页还没加载出来，请稍后再点一次");
-    return false;
+    /* Fix-A (R4, G7): 首页 = 工作台。旧口查 .os-nav-item「贾维斯」/
+       .os-bottom-nav，wb 壳中均为 0 个；改走 __jarvisNav("workbench")。 */
+    if (typeof window.__jarvisNav === "function") { window.__jarvisNav("workbench"); return true; }
+    location.hash = "#/p/workbench";
+    return true;
   }
   function fixBrandButton() {
     var btn = document.querySelector(".wb-workspace-btn");
@@ -1278,17 +1280,17 @@
       return false;
     }
     if (document.querySelector(".wb-shell") && attempt()) return;
-    navTo("操作台");
-    var tries = 0;
-    var iv = setInterval(function () {
-      tries++;
-      if (attempt()) { clearInterval(iv); return; }
-      if (tries > 16) {
-        clearInterval(iv);
-        if (fillComposer(text)) toast("已把「" + text + "」填进输入框，发送即可");
-        else toast("没找到快捷入口「" + text + "」");
-      }
-    }, 200);
+    /* Fix-A (R4): 去掉误调 navTo("操作台")——工作台已有 composer，
+       无须先导航再轮询。已在工作台：点胶囊或直填；不在工作台：
+       把文本暂存 sessionStorage 后回工作台，工作台挂载时填入。 */
+    if (document.querySelector(".wb-shell") && fillComposer(text)) {
+      toast("已把「" + text + "」填进输入框，发送即可");
+      return;
+    }
+    try { sessionStorage.setItem("jarvis.pending-composer", text); } catch (e) {}
+    if (typeof window.__jarvisNav === "function") window.__jarvisNav("workbench");
+    else location.hash = "#/p/workbench";
+    toast("已回工作台，「" + text + "」会填进输入框");
   }
 
   function makeItem(it) {
@@ -1329,8 +1331,8 @@
     panel.appendChild(head);
 
     var seg = document.createElement("div"); seg.className = "jt-seg";
-    var dBtn = document.createElement("button"); dBtn.type = "button"; dBtn.textContent = "日常 · 8";
-    var aBtn = document.createElement("button"); aBtn.type = "button"; aBtn.textContent = "全部 · 21";
+    var dBtn = document.createElement("button"); dBtn.type = "button"; dBtn.textContent = "日常 · 9";
+    var aBtn = document.createElement("button"); aBtn.type = "button"; aBtn.textContent = "全部 · 23";
     dBtn.addEventListener("click", function () { setFace("daily"); });
     aBtn.addEventListener("click", function () { setFace("all"); });
     seg.appendChild(dBtn); seg.appendChild(aBtn);
@@ -1369,15 +1371,35 @@
     var lo = document.createElement("button"); lo.type = "button"; lo.className = "jt-hub-logout";
     lo.textContent = "退出登录";
     lo.addEventListener("click", function () {
-      /* F5: bounded wait for the real logout button, same as navTo. */
-      setItemWaiting(lo, true);
-      var tries = 0;
-      var iv = setInterval(function () {
-        tries++;
-        var real = document.querySelector(".os-logout");
-        if (real) { clearInterval(iv); setItemWaiting(lo, false); closePanel(); real.click(); }
-        else if (tries > 50) { clearInterval(iv); setItemWaiting(lo, false); toast("退出按钮还没加载出来，请稍后再点一次"); }
-      }, 200);
+      /* Fix-A (R4): 单会话退出接 POST /v1/auth/logout（auth.py，
+         吊销本次 token；refresh_token 一并吊销）。旧口轮询
+         .os-logout，wb 壳中为 0 个，永不退出。绝不调 logout-all
+         （退出全部设备只在 我的账号与安全 页内由用户自选）。 */
+      var token = "", refresh = "";
+      try {
+        var raw = localStorage.getItem("liuhao.session") ||
+                  sessionStorage.getItem("liuhao.session.tab") || "";
+        var s = raw ? JSON.parse(raw) : null;
+        if (s) { token = s.token || ""; refresh = s.refreshToken || ""; }
+      } catch (e) {}
+      function finish() {
+        try {
+          localStorage.removeItem("liuhao.session");
+          sessionStorage.removeItem("liuhao.session.tab");
+        } catch (e) {}
+        closePanel();
+        location.reload();
+      }
+      if (!token) { finish(); return; }
+      var body = {};
+      if (refresh) body.refresh_token = refresh;
+      fetch("/v1/auth/logout", {
+        method: "POST",
+        headers: { "Content-Type": "application/json",
+                   "X-Liuhao-Token": "Bearer " + token,
+                   "Authorization": "Bearer " + token },
+        body: JSON.stringify(body)
+      }).then(finish, finish);
     });
     foot.appendChild(lo);
     panel.appendChild(foot);
@@ -1471,7 +1493,7 @@
        observer: the console mutates constantly, and each sync re-render
        mutated the DOM again — a self-sustaining ~13 req/s loop that
        tripped the gateway's global rate limit (429s in normal use). */
-    setTimeout(function () { pending = false; ensureGroups(); ensureBoss(); syncBadges(); fixBell(); fixPageTitle(); fixEnterpriseApiLine(); fixLogin(); fixWizardGate(); fixTopbar(); fixTextSwaps(); fixEntryDedup(); fixBrandButton(); fixChatKey(); fixSettings(); fixCapability(); fixAccount(); fixAbout(); fixRecoveryDialog(); fixAlerts(); ensureMobile(); fixMobilePanel(); }, 120);
+    setTimeout(function () { pending = false; ensureGroups(); ensureBoss(); syncBadges(); fixBell(); fixPageTitle(); fixEnterpriseApiLine(); fixLogin(); fixWizardGate(); fixTopbar(); fixTextSwaps(); fixEntryDedup(); fixBrandButton(); fixChatKey(); fixSettings(); fixCapability(); fixAccount(); fixAbout(); fixRecoveryDialog(); fixAlerts(); ensureMobile(); fixMobilePanel(); scrollPendingAnchor(); }, 120);
   });
   /* ---------- V2(b) 简报播报播放器 ----------
    * 聊天里说「播报简报」后，后端合成语音并置 ready；这里轮询待播，
@@ -1681,19 +1703,11 @@
        计数/放权都在后端），处置结果与桌面端一致。 */
     var isGate = id.indexOf("apr_") === 0;
     if (isGate) renderGateApprovalCard(id);
-    var tries = 0;
-    var iv = setInterval(function () {
-      tries++;
-      var el = findNavItem("待办审批");
-      if (el) {
-        clearInterval(iv);
-        approvalLinkDone = true;
-        el.click();
-      } else if (tries > 75) { /* ~15s at 200ms */
-        clearInterval(iv);
-        approvalLinkDone = true;
-      }
-    }, 200);
+    /* Fix-A (R4, G1): 待办审批无独立页，落点为工作台（待批卡由
+       工作台自动拉取）；旧口轮询 .os-nav-item「待办审批」，wb 壳
+       中为 0 个。 */
+    navTo("待办审批");
+    approvalLinkDone = true;
   }
 
   /* 闸门审批卡：字段与 workflow 审批卡同为人话口径（批什么、哪个 Bot
