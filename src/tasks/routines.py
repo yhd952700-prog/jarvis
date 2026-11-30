@@ -345,6 +345,12 @@ CREATE TABLE IF NOT EXISTS routine_trigger_fires (
     fired_at   REAL NOT NULL,
     PRIMARY KEY (routine_id, source_key)
 );
+-- R4 F-9061：开机错过例程汇总去重记账：同一批错过例程（同一 occurrence 键）
+-- 只发一次汇总，重启不重发（与 routine_trigger_fires 同款落盘去重）。
+CREATE TABLE IF NOT EXISTS routine_missed_digests (
+    occurrence TEXT PRIMARY KEY,
+    created_at REAL NOT NULL
+);
 """
 
 
@@ -521,6 +527,27 @@ class RoutineStore:
             )
             self._conn.commit()
             return cursor.rowcount > 0
+
+    def claim_missed_digest(self, occurrence: str) -> bool:
+        """原子地认领一次错过例程汇总：首次返回 True，同一 occurrence
+        再来返回 False。落盘记账，重启不重发（R4 F-9061）。"""
+        with self._lock:
+            cursor = self._conn.execute(
+                "INSERT OR IGNORE INTO routine_missed_digests(occurrence, created_at)"
+                " VALUES(?,?)",
+                (occurrence, time.time()),
+            )
+            self._conn.commit()
+            return cursor.rowcount > 0
+
+    def release_missed_digest(self, occurrence: str) -> None:
+        """撤回一次错过例程汇总的认领（通知发送失败时调用，下次开机可重试）。"""
+        with self._lock:
+            self._conn.execute(
+                "DELETE FROM routine_missed_digests WHERE occurrence=?",
+                (occurrence,),
+            )
+            self._conn.commit()
 
     def update_routine(self, routine_id: str, **fields: Any) -> Dict[str, Any]:
         allowed = {
@@ -945,6 +972,97 @@ def build_daily_digest_text(store: "RoutineStore", owner_account_id: str) -> str
     if len(lines) == 1:
         lines.append("今天没有待办。")
     return "\n".join(lines)
+
+
+def _missed_time_text(routine: Dict[str, Any], ts: Any) -> str:
+    """错过到点的可读时间（例程自身时区，失败回 UTC）。"""
+    try:
+        tz = resolve_timezone(str(routine.get("timezone") or "Asia/Shanghai"))
+        return datetime.fromtimestamp(float(ts), tz=tz).strftime("%m-%d %H:%M")
+    except Exception:  # noqa: BLE001 - 时区坏了也不让汇总发不出去
+        return datetime.fromtimestamp(float(ts), tz=timezone.utc).strftime(
+            "%m-%d %H:%M UTC"
+        )
+
+
+def send_missed_routines_digest(
+    store: Optional["RoutineStore"] = None,
+    *,
+    now: Optional[float] = None,
+    notify: Any = None,
+) -> Dict[str, Any]:
+    """开机错过例程汇总（R4 F-9061）：把停机期间错过的定时例程合并成一次通知。
+
+    与提醒汇总（``liuhao.reminder.digest``，见 ``src/tasks/reminders.py``）
+    同形：恰好一条、只报"有 N 条错过 + 最近一条 + 去哪看明细"，不逐条
+    弹、不洪水。只通知、不执行：一次性例程的单次补做、每日/每周的等
+    下一到点，仍由 ``RoutineRunner.run_due`` 的错过规则决定。
+
+    去重：occurrence 键 = 同一批（例程 id + 错过到点）的哈希，落盘认领；
+    同一批重启不重发；run_due 推进 next_run_at 后，下一批是新的键。
+    通知发送失败时撤回认领（下次开机重试），绝不"记了已发、用户没收到"。
+    无错过例程时返回 skipped，不发空汇总。
+    """
+    store = store or get_routine_store()
+    moment = float(now if now is not None else time.time())
+    missed: List[Dict[str, Any]] = []
+    for routine in store.list_routines(limit=500):
+        if routine.get("trigger_type") != TRIGGER_SCHEDULE:
+            continue
+        if not routine.get("enabled"):
+            continue
+        nxt = routine.get("next_run_at")
+        if nxt is None or float(nxt) >= moment:
+            continue
+        missed.append(routine)
+    if not missed:
+        return {"status": "skipped", "reason": "nothing missed"}
+    missed.sort(key=lambda r: float(r.get("next_run_at") or 0))
+    fingerprint = "|".join(
+        f"{r.get('routine_id')}@{float(r.get('next_run_at') or 0):.0f}"
+        for r in missed
+    )
+    occurrence = (
+        "missed:" + hashlib.sha1(fingerprint.encode("utf-8")).hexdigest()[:16]
+    )
+    if not store.claim_missed_digest(occurrence):
+        return {"status": "skipped", "reason": "duplicate digest"}
+
+    count = len(missed)
+    latest = missed[-1]
+    latest_name = str(latest.get("name") or latest.get("routine_id"))
+    latest_time = _missed_time_text(latest, latest.get("next_run_at"))
+    lines = [
+        "贾维斯提醒：错过的例程",
+        f"你有 {count} 条错过的例程。最近一条：{latest_name}"
+        f"（{latest_time}）。明细可在例程页的运行记录里查看。",
+    ]
+    for routine in missed[:5]:
+        name = str(routine.get("name") or routine.get("routine_id"))
+        lines.append(
+            f"· {name}（错过 {_missed_time_text(routine, routine.get('next_run_at'))}）"
+        )
+    if count > 5:
+        lines.append(f"· 等共 {count} 条。")
+    text = "\n".join(lines)
+
+    sender = notify if notify is not None else notify_chat
+    try:
+        ok = bool(sender(text))
+    except Exception:  # noqa: BLE001 - 通知异常按发送失败处理
+        ok = False
+    if not ok:
+        store.release_missed_digest(occurrence)
+        logger.warning("开机错过例程汇总发送失败（%d 条），下次开机重试", count)
+        return {"status": "failed", "reason": "notify failed", "count": count}
+    _audit(
+        "routine.missed_digest",
+        principal_id="system",
+        outcome="success",
+        details={"count": count, "occurrence": occurrence},
+        correlation_id=occurrence,
+    )
+    return {"status": "digested", "count": count, "occurrence": occurrence}
 
 
 def ensure_morning_digest_routine(

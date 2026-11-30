@@ -129,7 +129,95 @@ async def test_owner_claim_serializes_runners(_isolate_env, tmp_path):
     third.release()
 
 
-# -- 回归：网关后台线程启动（OPS-004「no running event loop」） -----------------
+# -- R4 F-SCHED：高负载下事件循环阻塞时的握手重试/等待 -----------------
+
+
+def test_blocked_loop_recovers_within_budget(_isolate_env, tmp_path, monkeypatch):
+    """R4 F-SCHED：事件循环被阻塞约 3s（超过旧 2s 窗）后恢复，启动必须成功。
+
+    旧实现 2s 一到就取消提交并报失败（9081/9084/B3-F3 三次静默失败）；
+    新实现单次提交等满 15s 预算，循环恢复后协程照常进入 run()。
+    """
+    loop = asyncio.new_event_loop()
+    loop_thread = threading.Thread(
+        target=loop.run_forever, name="fake-gateway-loop", daemon=True
+    )
+    loop_thread.start()
+    # 阻塞事件循环 3s：排队的 run() 协程要等阻塞结束才能进入主循环。
+    loop.call_soon_threadsafe(lambda: time.sleep(3))
+
+    scheduler = _scheduler(tmp_path, "blocked-recovers")
+    host = HostedLocalScheduler(root=tmp_path / "root", scheduler=scheduler)
+    started: dict = {}
+
+    def _start_from_foreign_thread() -> None:
+        started["ok"] = host.start(loop=loop)
+
+    starter = threading.Thread(target=_start_from_foreign_thread, name="host-starter")
+    t0 = time.monotonic()
+    starter.start()
+    starter.join(20)
+    try:
+        assert not starter.is_alive()
+        assert started["ok"] is True, host.start_error
+        assert host.running is True
+        # 3s 阻塞 + 握手等待：旧 2s 窗必败，新实现在阻塞结束后才成功。
+        assert time.monotonic() - t0 >= 3.0
+    finally:
+        stop_future = asyncio.run_coroutine_threadsafe(host.stop(), loop)
+        try:
+            stop_future.result(10)
+        except Exception:  # noqa: BLE001 - 收尾阶段不再掩盖原始断言
+            pass
+        loop.call_soon_threadsafe(loop.stop)
+        loop_thread.join(5)
+        loop.close()
+
+
+def test_blocked_loop_beyond_budget_fails_loud(_isolate_env, tmp_path, monkeypatch):
+    """R4 F-SCHED：事件循环阻塞超过全部预算时，启动失败但必须大声。
+
+    小预算（env 覆盖 1s × 3 次）下循环阻塞 5s：start() 返回 False，
+    start_error 写明次数与预算、reason 不为空；绝不静默返回"成功"。
+    """
+    monkeypatch.setenv("LIUHAO_SCHEDULER_HANDSHAKE_TOTAL_S", "1")
+    monkeypatch.setenv("LIUHAO_SCHEDULER_HANDSHAKE_ATTEMPTS", "3")
+    loop = asyncio.new_event_loop()
+    loop_thread = threading.Thread(
+        target=loop.run_forever, name="fake-gateway-loop", daemon=True
+    )
+    loop_thread.start()
+    loop.call_soon_threadsafe(lambda: time.sleep(5))
+
+    scheduler = _scheduler(tmp_path, "blocked-too-long")
+    host = HostedLocalScheduler(root=tmp_path / "root", scheduler=scheduler)
+    started: dict = {}
+
+    def _start_from_foreign_thread() -> None:
+        started["ok"] = host.start(loop=loop)
+
+    starter = threading.Thread(target=_start_from_foreign_thread, name="host-starter")
+    t0 = time.monotonic()
+    starter.start()
+    starter.join(20)
+    try:
+        assert not starter.is_alive()
+        assert started["ok"] is False
+        assert host.running is False
+        assert host.start_error, "失败必须写进 start_error（ready 明细的来源）"
+        assert "3 次提交" in host.start_error
+        assert "不会触发" in host.start_error
+        # bounded：3 次 × 1s 预算，耗时应在 3s 量级，不会无限等下去。
+        assert 3.0 <= time.monotonic() - t0 < 15.0
+    finally:
+        try:
+            stop_future = asyncio.run_coroutine_threadsafe(host.stop(), loop)
+            stop_future.result(10)
+        except Exception:  # noqa: BLE001 - 收尾阶段不再掩盖原始断言
+            pass
+        loop.call_soon_threadsafe(loop.stop)
+        loop_thread.join(5)
+        loop.close()
 
 
 def test_start_without_running_loop_reports_clear_reason(_isolate_env, tmp_path):

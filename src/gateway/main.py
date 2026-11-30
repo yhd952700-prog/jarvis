@@ -761,6 +761,40 @@ class LoopStallWatchdog:
             self._beat = time.monotonic()
             await asyncio.sleep(0.5)
 
+    @staticmethod
+    def _dump_redacted() -> None:
+        """取一次全线程栈并走脱敏 logging 通道写出（R4 F-REDAC）。
+
+        ``faulthandler.dump_traceback`` 原样直写 stderr 会把完整本地路径
+        （含 OS 用户名）打进原始 stdout 日志（#28-3：3 次转储 232 行），
+        绕过只覆盖 logging 管道的脱敏。``faulthandler`` 要求真文件描述符，
+        ``io.StringIO`` 不可用；改用创建即取消链接的临时文件
+        （``TemporaryFile``，盘上无路径、进程结束即消失），读回后用
+        ``redact_log_text`` 折叠全部绝对路径，再经 ``logger.error`` 写出
+        —— 日志里只剩 ``<本地路径>/文件名``，与结构化日志同一口径。
+        诊断或脱敏任一步失败都不让原始栈外泄，也不拖垮看门狗。
+        """
+        try:
+            import faulthandler
+            import tempfile
+
+            from src.common.redaction import redact_log_text
+
+            with tempfile.TemporaryFile(
+                mode="w+", encoding="utf-8", errors="replace"
+            ) as tmp:
+                faulthandler.dump_traceback(file=tmp, all_threads=True)
+                tmp.seek(0)
+                raw = tmp.read()
+        except Exception:  # pragma: no cover - 诊断失败不能拖垮看门狗
+            return
+        try:
+            redacted = redact_log_text(raw)
+        except Exception:  # noqa: BLE001 - 脱敏失败也不让原始栈外泄
+            redacted = "<线程栈已折叠：脱敏失败，未输出原始内容>"
+        if redacted.strip():
+            logger.error("事件循环停滞线程栈（已脱敏）：\n%s", redacted)
+
     def _watch(self) -> None:
         dumps = 0
         last_log = 0.0
@@ -770,13 +804,7 @@ class LoopStallWatchdog:
                 continue
             if dumps < self.max_dumps:
                 dumps += 1
-                try:
-                    import faulthandler
-                    import sys
-
-                    faulthandler.dump_traceback(file=sys.stderr, all_threads=True)
-                except Exception:  # pragma: no cover - 诊断失败不能拖垮看门狗
-                    pass
+                self._dump_redacted()
             now = time.monotonic()
             if now - last_log >= self.threshold:
                 last_log = now
@@ -2097,6 +2125,21 @@ async def lifespan(app: FastAPI):
         线程仍会周期性首触会话存储单例（``get_conversation_store()``），
         在多实例/测试进程里落进后来者的数据目录建库。
         """
+        # R4 F-9061：开机先发一次错过例程汇总（与提醒汇总同形），恰好一条；
+        # 错过例程本身的补做/跳过仍由 run_due 的错过规则决定，这里只通知。
+        # 去重在 routines 侧落盘认领，重启不重发；汇总失败不阻断 tick。
+        try:
+            from src.tasks.routines import send_missed_routines_digest
+
+            _missed_digest = send_missed_routines_digest()
+            if _missed_digest.get("status") == "digested":
+                logger.info(
+                    "开机错过例程汇总已发送：%s 条（occurrence=%s）",
+                    _missed_digest.get("count"),
+                    _missed_digest.get("occurrence"),
+                )
+        except Exception:  # noqa: BLE001 - 汇总失败不能阻断例程 tick
+            logger.exception("missed routines digest failed")
         while not app.state.background_stop.wait(60):
             try:
                 from src.tasks.routines import RoutineRunner

@@ -62,6 +62,48 @@ _FALSY = {"0", "false", "no", "off", "disabled"}
 #: 超过即判定"没在网关事件循环里跑起来"，按失败上报而不是假装成功。
 START_HANDSHAKE_SECONDS = 2.0
 
+#: R4 F-SCHED：单次握手提交的总预算（秒）。高负载下事件循环可能被阻塞
+#: 数秒，2s 一到就取消是 9081/9084/B3-F3 三次静默失败的直接原因：协程
+#: 明明已排进循环，只因循环一时没空跑它就被取消。单次提交改为等满本
+#: 预算，每过一个 2s 窗口记一条 WARNING（降级看得见，不静默等），预算
+#: 耗尽仍未启动才取消并重提。可用 ``LIUHAO_SCHEDULER_HANDSHAKE_TOTAL_S`` 覆盖。
+START_HANDSHAKE_TOTAL_SECONDS = 15.0
+
+#: R4 F-SCHED：握手提交的最大次数。首提在启动阶段即异常结束（循环已停 /
+#: 首轮 tick 直接抛错）时，用全新协程重提；超过次数才报失败。
+#: 可用 ``LIUHAO_SCHEDULER_HANDSHAKE_ATTEMPTS`` 覆盖。
+START_HANDSHAKE_ATTEMPTS = 3
+
+
+def _handshake_total_seconds() -> float:
+    """单次握手提交的总预算（秒），环境变量可覆盖（非法值回默认并告警）。"""
+    raw = (os.environ.get("LIUHAO_SCHEDULER_HANDSHAKE_TOTAL_S") or "").strip()
+    if raw:
+        try:
+            return max(1.0, float(raw))
+        except ValueError:
+            logger.warning(
+                "LIUHAO_SCHEDULER_HANDSHAKE_TOTAL_S=%r 不是数字，按默认 %.0fs",
+                raw,
+                START_HANDSHAKE_TOTAL_SECONDS,
+            )
+    return START_HANDSHAKE_TOTAL_SECONDS
+
+
+def _handshake_attempts() -> int:
+    """握手提交的最大次数，环境变量可覆盖（非法值回默认并告警）。"""
+    raw = (os.environ.get("LIUHAO_SCHEDULER_HANDSHAKE_ATTEMPTS") or "").strip()
+    if raw:
+        try:
+            return max(1, int(raw))
+        except ValueError:
+            logger.warning(
+                "LIUHAO_SCHEDULER_HANDSHAKE_ATTEMPTS=%r 不是数字，按默认 %d 次",
+                raw,
+                START_HANDSHAKE_ATTEMPTS,
+            )
+    return START_HANDSHAKE_ATTEMPTS
+
 #: ``run()`` 的句柄：在事件循环线程里是 ``asyncio.Task``，跨线程提交时是
 #: ``concurrent.futures.Future``（``asyncio.run_coroutine_threadsafe`` 的返回值）。
 RunHandle = Union[asyncio.Future, "concurrent.futures.Future"]
@@ -252,6 +294,14 @@ class HostedLocalScheduler:
 
         同线程（lifespan 里直接调用）走 ``create_task``；跨线程（网关后台线程）
         走 ``run_coroutine_threadsafe``，并等 ``run()`` 真的进入主循环才算成功。
+
+        R4 F-SCHED（9081/9084/B3-F3 三次静默失败）：旧实现只等一个 2s 窗口，
+        超时即取消本次提交并报失败 —— 高负载下事件循环只是被阻塞几秒，
+        协程明明已排进循环，却因"循环一时没空跑它"被取消，提醒/定时任务
+        随即静默停摆。新实现：单次提交等满总预算（默认 15s，每过一个 2s
+        窗口记一条 WARNING，让等待看得见）；预算耗尽或启动阶段异常结束
+        时，用全新协程 bounded 重提（默认最多 3 次）；全部耗尽才报失败，
+        失败信息含次数、预算与末次原因，由 ``start()`` 记进日志与 ready 明细。
         """
         coro = scheduler.run()
         try:
@@ -261,20 +311,79 @@ class HostedLocalScheduler:
         if current is loop:
             return loop.create_task(coro, name="local-scheduler")
 
-        handle = asyncio.run_coroutine_threadsafe(coro, loop)
-        deadline = time.monotonic() + START_HANDSHAKE_SECONDS
-        while time.monotonic() < deadline:
+        total_budget = _handshake_total_seconds()
+        max_attempts = _handshake_attempts()
+        last_exc: Optional[BaseException] = None
+        for attempt in range(1, max_attempts + 1):
+            attempt_coro = coro if attempt == 1 else scheduler.run()
+            handle = asyncio.run_coroutine_threadsafe(attempt_coro, loop)
+            deadline = time.monotonic() + total_budget
+            warned_windows = 0
+            outcome = "timeout"
+            while time.monotonic() < deadline:
+                if scheduler.running:
+                    if attempt > 1:
+                        logger.warning(
+                            "本地排程器协程第 %d 次提交后进入事件循环",
+                            attempt,
+                        )
+                    return handle
+                if handle.done():
+                    try:
+                        handle.result()
+                    except BaseException as exc:  # noqa: BLE001 - 启动阶段任何异常都重提
+                        last_exc = exc
+                    else:
+                        last_exc = RuntimeError(
+                            "本地排程器协程在真正启动前就结束了"
+                        )
+                    logger.warning(
+                        "本地排程器协程第 %d 次提交在启动阶段结束（%s），"
+                        "将用全新协程重提（剩余 %d 次）",
+                        attempt,
+                        last_exc,
+                        max_attempts - attempt,
+                    )
+                    outcome = "died"
+                    break
+                waited = total_budget - (deadline - time.monotonic())
+                windows = int(waited // START_HANDSHAKE_SECONDS)
+                if windows > warned_windows:
+                    warned_windows = windows
+                    logger.warning(
+                        "本地排程器协程启动等待中（第 %d 次提交，已等 %.0f 秒，"
+                        "事件循环可能被高负载阻塞）：提醒与定时任务暂未开始",
+                        attempt,
+                        waited,
+                    )
+                time.sleep(0.05)
+            if outcome == "died":
+                continue
+            # 预算耗尽仍未启动：再确认一次（防"检查与取消之间刚好启动"的竞态），
+            # 确认未启动才取消；取消后复位 running 标志（被取消的 run() 可能
+            # 已置位 _running 又没来得及清），再用全新协程重提。
             if scheduler.running:
                 return handle
-            if handle.done():
-                # 协程在启动阶段就结束了（循环已停 / 首轮 tick 直接抛错）。
-                handle.result()
-                raise RuntimeError("本地排程器协程在真正启动前就结束了")
-            time.sleep(0.02)
-        handle.cancel()
+            handle.cancel()
+            try:
+                scheduler.stop()
+            except Exception:  # noqa: BLE001 - 复位失败不影响重提
+                pass
+            last_exc = RuntimeError(
+                f"本地排程器协程 {total_budget:.0f}s 内未在网关事件循环中启动"
+                "（事件循环可能被阻塞或已停止）"
+            )
+            logger.warning(
+                "本地排程器协程第 %d 次提交等待 %.0fs 仍未进入事件循环，"
+                "已取消并将重提（剩余 %d 次）",
+                attempt,
+                total_budget,
+                max_attempts - attempt,
+            )
         raise RuntimeError(
-            f"本地排程器协程 {START_HANDSHAKE_SECONDS:.0f}s 内未在网关事件循环中启动"
-            "（事件循环可能被阻塞或已停止）"
+            f"本地排程器协程 {max_attempts} 次提交均未在网关事件循环中启动"
+            f"（单次预算 {total_budget:.0f}s）：{last_exc}；"
+            "提醒与定时任务不会触发"
         )
 
     def _record_start_failure(self, exc: BaseException) -> None:
