@@ -18,6 +18,9 @@ Capabilities:
 import re
 import csv
 import os
+import zipfile
+import xml.etree.ElementTree as ET
+from datetime import datetime, timedelta
 from typing import Dict, Any, Optional, List, Tuple, Union
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -50,6 +53,9 @@ class SheetData:
     headers: List[str]
     row_count: int
     column_count: int
+    # 降级提示（R5-9）：损坏文件 / 缺失工作表等场景下，读取仍返回空结果
+    # 但必须把原因写进 warnings，调用方不得把“空表”误读成“文件本身是空的”。
+    warnings: List[str] = field(default_factory=list)
 
 
 @dataclass
@@ -195,19 +201,36 @@ class ExcelPlugin(BasePlugin):
 
         ext = path.suffix.lower()
 
-        if ext in (".xlsx", ".xls") and self._has_openpyxl:
-            return self._read_with_openpyxl(path, sheet_name, has_headers, start_row, end_row)
+        if ext in (".xlsx", ".xls"):
+            if self._has_openpyxl:
+                return self._read_with_openpyxl(path, sheet_name, has_headers, start_row, end_row)
+            if ext == ".xlsx":
+                # R5-9：无 openpyxl 时走标准库最小 xlsx 读取器，绝不把 zip
+                # 字节当 UTF-8 文本喂给 CSV 读取器。
+                return self._read_xlsx_minimal(path, sheet_name, has_headers, start_row, end_row)
+            raise PluginExecutionError(
+                "读取 .xls 文件需要 openpyxl 后端（本环境未安装），"
+                "无法读取旧版二进制 Excel 文件。"
+            )
         elif ext == ".csv":
             return self._read_csv(path, has_headers, start_row, end_row)
         elif ext == ".tsv":
             return self._read_tsv(path, has_headers, start_row, end_row)
         else:
-            # Fallback: try openpyxl or csv based on content
+            # 未知扩展名：先嗅探内容。zip 容器（疑似 .xlsx）绝不进 CSV 回退；
+            # 其余文本按 CSV 读（旧行为），openpyxl 在位时优先试它。
             if self._has_openpyxl:
                 try:
                     return self._read_with_openpyxl(path, sheet_name, has_headers, start_row, end_row)
                 except Exception:
                     pass
+            with open(path, "rb") as fh:
+                magic = fh.read(4)
+            if magic[:2] == b"PK":
+                raise PluginExecutionError(
+                    "该文件是 zip 容器（疑似 .xlsx），请用 .xlsx 扩展名读取；"
+                    "不要把 zip 字节当 CSV 文本读。"
+                )
             return self._read_csv(path, has_headers, start_row, end_row)
 
     def write_excel(
@@ -243,7 +266,14 @@ class ExcelPlugin(BasePlugin):
             sheets_data = data
 
         try:
-            if ext in (".xlsx", ".xls") and self._has_openpyxl:
+            if ext in (".xlsx", ".xls"):
+                if not self._has_openpyxl:
+                    # R5-9：无 openpyxl 时拒绝把 CSV 内容写进 .xlsx/.xls 文件
+                    # （旧行为会产出一个扩展名与内容不符的坏文件），明示降级。
+                    raise PluginExecutionError(
+                        f"写入 {ext} 文件需要 openpyxl 后端（本环境未安装），"
+                        "无法写入真正的 Excel 文件；请改写 .csv 或安装 openpyxl。"
+                    )
                 return self._write_with_openpyxl(path, sheets_data, headers)
             elif ext == ".csv":
                 # For CSV, write first sheet only
@@ -284,9 +314,22 @@ class ExcelPlugin(BasePlugin):
             sheets = wb.sheetnames
             wb.close()
             return sheets
-        else:
-            # CSV/TSV has only one "sheet"
-            return [path.stem]
+        if ext == ".xlsx":
+            # R5-9：无 openpyxl 时用标准库读工作簿结构列真实表名，
+            # 不再谎报“只有一个以文件名为名的表”。
+            try:
+                with zipfile.ZipFile(path) as zf:
+                    return list(self._xlsx_sheet_map(zf).keys())
+            except (zipfile.BadZipFile, OSError, ET.ParseError) as exc:
+                raise PluginExecutionError(
+                    f"无法列出工作表：文件损坏或不是有效的 .xlsx 文件（{exc}）。"
+                ) from exc
+        if ext == ".xls" and not self._has_openpyxl:
+            raise PluginExecutionError(
+                "列出 .xls 工作表需要 openpyxl 后端（本环境未安装）。"
+            )
+        # CSV/TSV has only one "sheet"
+        return [path.stem]
 
     def get_cell(
         self,
@@ -607,6 +650,284 @@ class ExcelPlugin(BasePlugin):
             return f"#ERROR: {e}"
 
     # ==================== Internal Helpers ====================
+
+    # ==================== Minimal stdlib .xlsx reader (R5-9) ====================
+    # openpyxl 未安装时的内置读取器：只用 zipfile + XML。覆盖数值/字符串/
+    # 共享字符串/日期样式；合并单元格、公式重算、图表等不在覆盖范围。
+    # 装上 openpyxl 后自动走完整路径，本节只在无后端时启用。
+
+    @staticmethod
+    def _xml_local(tag: str) -> str:
+        return tag.rsplit("}", 1)[-1] if "}" in tag else tag
+
+    @staticmethod
+    def _cell_ref_to_col(ref: str) -> int:
+        letters = "".join(ch for ch in ref if ch.isalpha()).upper()
+        col = 0
+        for ch in letters:
+            col = col * 26 + (ord(ch) - ord("A") + 1)
+        return col
+
+    def _xlsx_sheet_map(self, zf: zipfile.ZipFile) -> Dict[str, str]:
+        """工作表名 -> 包内 sheet XML 路径（按 workbook.xml + rels 解析）。"""
+        try:
+            wb_root = ET.fromstring(zf.read("xl/workbook.xml"))
+        except KeyError as exc:
+            raise ET.ParseError("workbook.xml 缺失") from exc
+        rels: Dict[str, str] = {}
+        try:
+            rels_root = ET.fromstring(zf.read("xl/_rels/workbook.xml.rels"))
+            for rel in rels_root:
+                rid = rel.get("Id")
+                target = rel.get("Target") or ""
+                if rid:
+                    rels[rid] = target
+        except KeyError:
+            pass
+        out: Dict[str, str] = {}
+        for sheets in wb_root:
+            if self._xml_local(sheets.tag) != "sheets":
+                continue
+            for sheet in sheets:
+                name = sheet.get("name") or ""
+                rid = sheet.get(
+                    "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"
+                )
+                target = rels.get(rid or "", "")
+                if not name:
+                    continue
+                if target.startswith("/"):
+                    out[name] = target.lstrip("/")
+                elif target:
+                    out[name] = "xl/" + target
+                else:
+                    out[name] = (
+                        f"xl/worksheets/sheet{sheet.get('sheetId') or '1'}.xml"
+                    )
+        return out
+
+    def _xlsx_shared_strings(self, zf: zipfile.ZipFile) -> List[str]:
+        try:
+            raw = zf.read("xl/sharedStrings.xml")
+        except KeyError:
+            return []
+        root = ET.fromstring(raw)
+        out: List[str] = []
+        for si in root:
+            if self._xml_local(si.tag) != "si":
+                continue
+            parts = [
+                node.text
+                for node in si.iter()
+                if self._xml_local(node.tag) == "t" and node.text
+            ]
+            out.append("".join(parts))
+        return out
+
+    _XLSX_BUILTIN_DATE_FMT_IDS = set(range(14, 23)) | set(range(27, 37)) | {45, 46, 47}
+
+    def _xlsx_date_styles(self, zf: zipfile.ZipFile) -> Dict[int, bool]:
+        """cellXfs 下标 -> 该样式是否为日期/时间格式。"""
+        try:
+            root = ET.fromstring(zf.read("xl/styles.xml"))
+        except (KeyError, ET.ParseError):
+            return {}
+        custom: Dict[int, str] = {}
+        xfs: List[int] = []
+        for child in root:
+            local = self._xml_local(child.tag)
+            if local == "numFmts":
+                for fmt in child:
+                    try:
+                        custom[int(fmt.get("numFmtId"))] = fmt.get("formatCode") or ""
+                    except (TypeError, ValueError):
+                        pass
+            elif local == "cellXfs":
+                for xf in child:
+                    try:
+                        xfs.append(int(xf.get("numFmtId") or 0))
+                    except ValueError:
+                        xfs.append(0)
+        out: Dict[int, bool] = {}
+        for idx, fmt_id in enumerate(xfs):
+            if fmt_id in self._XLSX_BUILTIN_DATE_FMT_IDS:
+                out[idx] = True
+                continue
+            code = custom.get(fmt_id, "")
+            out[idx] = bool(code) and bool(
+                re.search(r"y{2,4}|d{1,2}|h{1,2}:m", code)
+            )
+        return out
+
+    @staticmethod
+    def _xlsx_number(
+        raw: Optional[str], style_idx: Optional[str], date_styles: Dict[int, bool]
+    ) -> Any:
+        if raw is None or raw == "":
+            return None
+        try:
+            num = float(raw)
+        except ValueError:
+            return raw
+        if style_idx is not None:
+            try:
+                if date_styles.get(int(style_idx)):
+                    dt = datetime(1899, 12, 30) + timedelta(days=num)
+                    if num % 1 == 0:
+                        return dt.strftime("%Y-%m-%d")
+                    return dt.strftime("%Y-%m-%d %H:%M:%S")
+            except (ValueError, OverflowError):
+                pass
+        if num == int(num):
+            return int(num)
+        return num
+
+    def _xlsx_parse_sheet(
+        self,
+        zf: zipfile.ZipFile,
+        sheet_file: str,
+        shared: List[str],
+        date_styles: Dict[int, bool],
+    ) -> List[List[Any]]:
+        """解析一个 sheet 的 XML，返回稠密行表（空单元格补 None）。"""
+        root = ET.fromstring(zf.read(sheet_file))
+        cells: Dict[Tuple[int, int], Any] = {}
+        row_seq = 0
+        for node in root.iter():
+            if self._xml_local(node.tag) != "row":
+                continue
+            row_seq += 1
+            try:
+                row_idx = int(node.get("r") or row_seq)
+            except ValueError:
+                row_idx = row_seq
+            col_seq = 0
+            for cell in node:
+                if self._xml_local(cell.tag) != "c":
+                    continue
+                ref = cell.get("r") or ""
+                if ref:
+                    col = self._cell_ref_to_col(ref)
+                    digits = "".join(ch for ch in ref if ch.isdigit())
+                    if digits:
+                        try:
+                            row_idx = int(digits)
+                        except ValueError:
+                            pass
+                else:
+                    col_seq += 1
+                    col = col_seq
+                ctype = cell.get("t") or ""
+                style_idx = cell.get("s")
+                value_node = None
+                is_node = None
+                for sub in cell:
+                    local = self._xml_local(sub.tag)
+                    if local == "v":
+                        value_node = sub
+                    elif local == "is":
+                        is_node = sub
+                raw = value_node.text if value_node is not None else None
+                if ctype == "s":
+                    try:
+                        value: Any = shared[int(raw)] if raw is not None else None
+                    except (ValueError, IndexError):
+                        value = None
+                elif ctype == "inlineStr":
+                    value = (
+                        "".join(
+                            t.text or ""
+                            for t in is_node.iter()
+                            if self._xml_local(t.tag) == "t"
+                        )
+                        if is_node is not None
+                        else None
+                    )
+                elif ctype == "b":
+                    value = raw == "1"
+                elif ctype in ("e", "str"):
+                    value = raw
+                else:
+                    value = self._xlsx_number(raw, style_idx, date_styles)
+                cells[(row_idx, col)] = value
+        if not cells:
+            return []
+        max_row = max(r for r, _ in cells)
+        max_col = max(c for _, c in cells)
+        return [
+            [cells.get((r, c)) for c in range(1, max_col + 1)]
+            for r in range(1, max_row + 1)
+        ]
+
+    def _read_xlsx_minimal(
+        self,
+        path: Path,
+        sheet_name: Optional[str],
+        has_headers: bool,
+        start_row: int,
+        end_row: Optional[int],
+    ) -> SheetData:
+        """用标准库读 .xlsx（无 openpyxl 时的内置路径）。
+
+        损坏文件不抛错：返回带 ``warnings`` 的空结果并写明“已降级”，
+        调用方凭 warnings 区分“文件损坏”与“文件本身是空表”。
+        缺失工作表同样返回带 warnings 的空结果（不抛错）。
+        """
+        def _degraded(note: str) -> SheetData:
+            return SheetData(
+                name=sheet_name or "", rows=[], headers=[],
+                row_count=0, column_count=0, warnings=[note],
+            )
+
+        try:
+            zf = zipfile.ZipFile(path)
+        except zipfile.BadZipFile as exc:
+            return _degraded(f"文件损坏：无法作为 zip 打开（{exc}），已降级返回空结果。")
+        except OSError as exc:
+            return _degraded(f"文件损坏：无法读取文件（{exc}），已降级返回空结果。")
+        with zf:
+            try:
+                sheet_map = self._xlsx_sheet_map(zf)
+            except ET.ParseError as exc:
+                return _degraded(f"文件损坏：工作簿结构无法解析（{exc}），已降级返回空结果。")
+            if not sheet_map:
+                return _degraded("文件损坏：工作簿中没有任何工作表，已降级返回空结果。")
+            if sheet_name is None:
+                target_name, target_file = next(iter(sheet_map.items()))
+            elif sheet_name in sheet_map:
+                target_name, target_file = sheet_name, sheet_map[sheet_name]
+            else:
+                return SheetData(
+                    name=sheet_name, rows=[], headers=[],
+                    row_count=0, column_count=0,
+                    warnings=[
+                        f"没有名为 '{sheet_name}' 的工作表。"
+                        f"现有工作表：{', '.join(sheet_map)}。"
+                    ],
+                )
+            try:
+                shared = self._xlsx_shared_strings(zf)
+                date_styles = self._xlsx_date_styles(zf)
+                grid = self._xlsx_parse_sheet(zf, target_file, shared, date_styles)
+            except (zipfile.BadZipFile, ET.ParseError, KeyError) as exc:
+                return _degraded(f"文件损坏：工作表内容无法解析（{exc}），已降级返回空结果。")
+        start = max(1, start_row)
+        end = min(len(grid), end_row or len(grid))
+        sliced = grid[start - 1:end] if grid else []
+        if has_headers and sliced:
+            headers = [str(h) if h is not None else "" for h in sliced[0]]
+            data_rows = sliced[1:]
+        else:
+            width0 = max((len(r) for r in sliced), default=0)
+            headers = [f"Column_{i+1}" for i in range(width0)]
+            data_rows = sliced
+        width = max([len(headers)] + [len(r) for r in data_rows] + [0])
+        headers = headers + [""] * (width - len(headers))
+        data_rows = [list(r) + [None] * (width - len(r)) for r in data_rows]
+        return SheetData(
+            name=target_name, rows=data_rows, headers=headers,
+            row_count=len(data_rows), column_count=width,
+        )
 
     def _read_with_openpyxl(
         self,

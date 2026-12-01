@@ -475,6 +475,87 @@ def load_runtime_config() -> Dict[str, Any]:
     return _RUNTIME_CONFIG_CACHE
 
 
+def _normalize_plugins_config(
+    plugins_cfg: Dict[str, Any], sandbox_cfg: Dict[str, Any]
+) -> Dict[str, Any]:
+    """归一化 ``plugins`` 配置切片（R5-10）。
+
+    非法值记日志并回退默认，绝不静默忽略、绝不崩启动：
+    - ``dir``：非空字符串，否则默认 ``"src/plugins"``；
+    - ``auto_start`` / ``marketplace_enabled`` / ``sandbox.enabled``：
+      布尔（字符串按 true/false 词表解析）；
+    - ``sandbox.timeout_seconds``：正整数秒，否则默认 30。
+    已移除的键（``signature_verification`` / ``memory_limit_mb`` /
+    ``cpu_limit``）若仍出现，记一条 warning 说明其已被移除且不生效——
+    签名校验没有实现过，内存/CPU 上限无法在进程内强制执行。
+    """
+    removed = [key for key in ("signature_verification",) if key in plugins_cfg]
+    removed += [
+        key for key in ("memory_limit_mb", "cpu_limit") if key in sandbox_cfg
+    ]
+    if removed:
+        logger.warning(
+            "插件配置项 %s 已移除，不再生效（签名校验无实现；"
+            "内存/CPU 上限无法在进程内强制执行）",
+            ", ".join(removed),
+        )
+
+    def _as_bool(raw: Any, default: bool) -> bool:
+        if isinstance(raw, bool):
+            return raw
+        if isinstance(raw, str):
+            text = raw.strip().lower()
+            if text in {"1", "true", "yes", "on"}:
+                return True
+            if text in {"0", "false", "no", "off"}:
+                return False
+        if raw is not None:
+            logger.warning("插件配置布尔值非法（%r），已回退默认 %s", raw, default)
+        return default
+
+    def _as_timeout(raw: Any, default: int = 30) -> int:
+        try:
+            value = int(raw)  # type: ignore[arg-type]
+        except (TypeError, ValueError):
+            if raw is not None:
+                logger.warning(
+                    "plugins.sandbox.timeout_seconds 非法（%r），已回退默认 %ss",
+                    raw,
+                    default,
+                )
+            return default
+        if value <= 0:
+            logger.warning(
+                "plugins.sandbox.timeout_seconds 非正（%r），已回退默认 %ss",
+                raw,
+                default,
+            )
+            return default
+        return value
+
+    dir_raw = plugins_cfg.get("dir")
+    if isinstance(dir_raw, str) and dir_raw.strip():
+        dir_value = dir_raw.strip()
+    else:
+        if dir_raw is not None:
+            logger.warning("plugins.dir 非法（%r），已回退默认 src/plugins", dir_raw)
+        dir_value = "src/plugins"
+
+    return {
+        "dir": dir_value,
+        "auto_start": _as_bool(plugins_cfg.get("auto_start"), True),
+        "marketplace_enabled": _as_bool(
+            plugins_cfg.get("marketplace_enabled"), False
+        ),
+        "sandbox": {
+            "enabled": _as_bool(sandbox_cfg.get("enabled"), True),
+            "timeout_seconds": _as_timeout(
+                sandbox_cfg.get("timeout_seconds"), 30
+            ),
+        },
+    }
+
+
 def _load_runtime_config_uncached() -> Dict[str, Any]:
     """Load ``config/default.yaml`` + ``config/{APP_ENV}.yaml`` (deep merge).
 
@@ -497,6 +578,19 @@ def _load_runtime_config_uncached() -> Dict[str, Any]:
         .strip()
         .lower()
     )
+
+    # 插件配置切片（R5-10）：此前 plugins.* 只存在于 YAML，没有任何代码
+    # 读取；现在归一化后返回，供发现（dir/auto_start）、沙箱（sandbox.*）、
+    # 市场（marketplace_enabled）真正消费。非法值记日志并回退默认。
+    plugins_cfg = (
+        document.get("plugins") if isinstance(document.get("plugins"), dict) else {}
+    )
+    sandbox_cfg = (
+        plugins_cfg.get("sandbox")
+        if isinstance(plugins_cfg.get("sandbox"), dict)
+        else {}
+    )
+    plugins = _normalize_plugins_config(plugins_cfg, sandbox_cfg)
 
     server_cfg = document.get("server") if isinstance(document.get("server"), dict) else {}
     cors_cfg = server_cfg.get("cors") if isinstance(server_cfg.get("cors"), dict) else {}
@@ -566,6 +660,9 @@ def _load_runtime_config_uncached() -> Dict[str, Any]:
         "environment": environment,
         "production": production,
         "http_docs": http_docs,
+        # 插件配置切片（R5-10）：dir / auto_start / marketplace_enabled /
+        # sandbox{enabled, timeout_seconds}，非法值已归一化并记日志。
+        "plugins": plugins,
         # Host 头白名单（防 DNS rebinding）；不含 ``*``。
         "trusted_hosts": resolve_trusted_hosts(allow_origins, production),
         # 显式对外绑 0.0.0.0 时无法枚举"所有可达域名"，但 IP 字面量访问必须

@@ -9,6 +9,7 @@ Provides:
 """
 
 from pathlib import Path
+import builtins
 import json
 import time
 from datetime import datetime
@@ -16,6 +17,35 @@ from src.common.hash_chain import compute_hash, verify_declared_hash, DEFAULT_HA
 from typing import Dict, List, Optional, Any
 
 from .models import Plugin, PluginVersion
+
+
+def _marketplace_enabled() -> bool:
+    """``plugins.marketplace_enabled``（R5-10 消费方）。
+
+    经内核的最小 YAML 直读（与 ``load_runtime_config`` 同文件规则，不
+    反向导入网关主模块）；读不到配置时默认关闭。字符串按 true/false
+    词表解析，与 ``load_runtime_config`` 的归一化口径一致。
+    """
+    try:
+        from src.kernels.plugin import _read_plugins_config
+
+        raw = _read_plugins_config().get("marketplace_enabled", False)
+    except Exception:
+        return False
+    if isinstance(raw, bool):
+        return raw
+    if isinstance(raw, str):
+        return raw.strip().lower() in {"1", "true", "yes", "on"}
+    return False
+
+
+def _require_marketplace_enabled() -> None:
+    """市场关闭时拒绝写入（R5-10）：不静默吞掉注册请求。"""
+    if not _marketplace_enabled():
+        raise ValueError(
+            "插件市场已关闭（plugins.marketplace_enabled=false），"
+            "无法注册/更新插件。请在配置中开启市场后再试。"
+        )
 
 
 class PluginMarketplaceStore:
@@ -116,7 +146,11 @@ class PluginMarketplaceStore:
 
         Returns:
             The plugin ID
+
+        Raises:
+            ValueError: If the marketplace is disabled (R5-10).
         """
+        _require_marketplace_enabled()
         eid = plugin.plugin_id
         self._plugins[eid] = plugin
         self._save()
@@ -131,7 +165,11 @@ class PluginMarketplaceStore:
 
         Returns:
             The plugin ID
+
+        Raises:
+            ValueError: If the marketplace is disabled (R5-10).
         """
+        _require_marketplace_enabled()
         eid = plugin.plugin_id
         self._plugins[eid] = plugin
         self._save()
@@ -151,8 +189,14 @@ class PluginMarketplaceStore:
         - tag (matches any tag in tags list)
         - author
         - name
+
+        市场关闭时（R5-10）返回空列表：不渲染已下架的市场内容。
         """
-        plugins = list(self._plugins.values())
+        if not _marketplace_enabled():
+            return []
+        # 注意：本模块 336 行定义了同名模块级 list()（便利函数），会遮蔽
+        # builtin list；此处用 [*...] 解包，绝不用 list(...)（R5-10 验证发现）。
+        plugins = [*self._plugins.values()]
 
         if not filters:
             return plugins
@@ -163,13 +207,13 @@ class PluginMarketplaceStore:
             for key, value in filters.items():
                 if key == "tag":
                     # Match if any filter tag is in plugin tags
-                    if not any(v in plugin.tags for v in value if isinstance(value, list)):
+                    if not any(v in plugin.tags for v in value if isinstance(value, builtins.list)):
                         match = False
                         break
                 elif hasattr(plugin, key):
                     plugin_val = getattr(plugin, key, None)
                     # Handle list comparison for some fields
-                    if isinstance(plugin_val, list) and isinstance(value, list):
+                    if isinstance(plugin_val, builtins.list) and isinstance(value, builtins.list):
                         if not set(value).issubset(set(plugin_val)):
                             match = False
                             break
@@ -255,7 +299,8 @@ class PluginMarketplaceStore:
 
     def get_stats(self) -> Dict[str, Any]:
         """Get marketplace statistics."""
-        plugins = list(self._plugins.values())
+        # 同上：避开模块级 list() 对 builtin 的遮蔽。
+        plugins = [*self._plugins.values()]
 
         status_counts: Dict[str, int] = {}
         type_counts: Dict[str, int] = {}

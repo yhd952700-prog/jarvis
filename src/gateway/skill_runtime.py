@@ -1089,7 +1089,7 @@ def resolve_interpreter(kind: str) -> Optional[str]:
 
 
 _PY_RUNNER = r"""
-import json, os, runpy, sys
+import json, os, runpy, sys, sysconfig
 script = sys.argv[1]
 work = os.path.abspath(sys.argv[2])
 input_path = sys.argv[3]
@@ -1098,14 +1098,70 @@ with open(input_path, "r", encoding="utf-8") as fh:
 os.environ["LIUHAO_SKILL_PARAMS"] = json.dumps(params, ensure_ascii=False)
 os.environ["LIUHAO_RUN_DIR"] = work
 allow_network = os.environ.get("LIUHAO_ALLOW_NETWORK") == "1"
+work = os.path.realpath(work)
 work_prefix = work.rstrip("\\/") + os.sep
+script_dir = os.path.realpath(os.path.dirname(os.path.abspath(script)))
+script_prefix = script_dir.rstrip("\\/") + os.sep
+# 读放行根（R5-3）：运行目录 + 脚本所在包目录 + Python 运行时库目录。
+# 除此之外一律不许读——技能无权把运行目录外的文件内容带出来（零泄漏）。
+_read_roots = []
+for _base in (sys.prefix, sys.base_prefix, sys.exec_prefix, sys.base_exec_prefix):
+    if _base:
+        _read_roots.append(os.path.realpath(_base).rstrip("\\/") + os.sep)
+try:
+    for _p in sysconfig.get_paths().values():
+        if _p:
+            _read_roots.append(os.path.realpath(_p).rstrip("\\/") + os.sep)
+except Exception:
+    pass
+def _under(path, prefix):
+    return path == prefix.rstrip("\\/") or path.startswith(prefix)
+def _read_allowed(full):
+    if full == os.path.realpath(os.devnull):
+        return True
+    if _under(full, work_prefix) or _under(full, script_prefix):
+        return True
+    return any(_under(full, _r) for _r in _read_roots)
+def _as_str(path):
+    if isinstance(path, bytes):
+        return os.fsdecode(path)
+    return path if isinstance(path, str) else None
+def _mode_is_write(mode):
+    if mode is None:
+        return False
+    if isinstance(mode, int):
+        return bool(mode & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_TRUNC))
+    return any(ch in mode for ch in "wax+")
+def _mode_is_read(mode):
+    if mode is None:
+        return True
+    if isinstance(mode, int):
+        return not (mode & os.O_WRONLY)
+    return ("r" in mode) or ("U" in mode) or mode in ("", "t", "b", "rb", "rt")
 def _hook(event, args):
     if event == "open":
         path, mode = args[0], args[1]
-        if isinstance(path, str) and mode and any(ch in mode for ch in "wax+"):
-            full = os.path.abspath(path)
-            if not (full == work or full.startswith(work_prefix)):
-                raise PermissionError("技能只允许写运行目录：" + full)
+        path = _as_str(path)
+        if path is not None:
+            full = os.path.realpath(os.path.abspath(path))
+            if _mode_is_write(mode):
+                if not (full == work or full.startswith(work_prefix)):
+                    raise PermissionError("技能只允许写运行目录：" + full)
+            elif _mode_is_read(mode):
+                if not _read_allowed(full):
+                    raise PermissionError("技能只允许读运行目录、技能包目录与 Python 运行时库：" + full)
+    if event == "os.open":
+        # os.open 不走 open 事件：同口径拦读拦写，堵住 open() 之外的读逃逸。
+        path, flags = args[0], args[1]
+        path = _as_str(path)
+        if path is not None:
+            full = os.path.realpath(os.path.abspath(path))
+            if flags & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_TRUNC):
+                if not (full == work or full.startswith(work_prefix)):
+                    raise PermissionError("技能只允许写运行目录：" + full)
+            elif not (flags & os.O_WRONLY):
+                if not _read_allowed(full):
+                    raise PermissionError("技能只允许读运行目录、技能包目录与 Python 运行时库：" + full)
     if not allow_network and event in ("socket.connect", "socket.getaddrinfo"):
         raise PermissionError("该技能未声明联网，本次运行禁止网络访问。")
     if event in ("ctypes.dlopen", "ctypes.dlsym"):

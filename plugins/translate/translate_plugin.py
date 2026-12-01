@@ -13,6 +13,7 @@ Capabilities:
 """
 
 import hashlib
+import re
 import time
 from typing import Dict, Any, Optional, List, Tuple
 from dataclasses import dataclass, field
@@ -329,6 +330,11 @@ class TranslatePlugin(BasePlugin):
         """Internal language detection implementation.
 
         Uses character-based heuristics to detect language.
+
+        拉丁语种（R5-16 / R2 修复）：原实现只有英文停用词，拉丁文本无英文
+        词时一律默认 ``("en", 0.5)``，乱码也被标 en。现按停用词命中计分
+        识别 en/fr/de/es/it/pt；任一语种都无命中时返回 ``unknown``（低置信
+        度），不再默认标 en。重音字符（é/è/ê/à/ç 等）是法语的强信号。
         """
         text = text.strip().lower()
         if not text:
@@ -352,6 +358,9 @@ class TranslatePlugin(BasePlugin):
                 scores.append(("ja", min(0.95, (cjk_count + kana_count) / total_chars)))
             else:
                 scores.append(("zh-CN", min(0.9, cjk_count / total_chars)))
+        elif kana_count > 0:
+            # 纯假名（无汉字）同样是日语，如「こんにちは」。
+            scores.append(("ja", min(0.95, kana_count / total_chars)))
 
         if hangul_count > 0:
             scores.append(("ko", min(0.95, hangul_count / total_chars)))
@@ -365,20 +374,15 @@ class TranslatePlugin(BasePlugin):
         if thai_count > 0:
             scores.append(("th", min(0.9, thai_count / total_chars)))
 
-        # Check for Latin-based languages with common word patterns
+        # Check for Latin-based languages with common word patterns.
+        # 停用词计分：命中数 / 词数，任一语种无命中即 unknown（不再默认 en）。
         latin_chars = sum(1 for c in text if 'a' <= c <= 'z')
         if latin_chars > 0 and len(scores) == 0:
-            # Simple English check using common words
-            english_words = {"the", "is", "are", "was", "were", "have", "has",
-                           "had", "will", "would", "could", "should", "may",
-                           "might", "can", "shall", "not", "no", "yes",
-                           "this", "that", "these", "those", "with", "from"}
-            words = set(text.split())
-            en_matches = len(words & english_words)
-            if en_matches > 0:
-                scores.append(("en", min(0.85, en_matches / max(len(words), 1) + 0.3)))
-            else:
-                scores.append(("en", 0.5))  # Default for Latin text
+            words = [
+                w for w in re.split(r"[^a-zà-ÿ]+", text) if w
+            ]
+            latin_scores = self._score_latin_languages(words, text)
+            scores.extend(latin_scores)
 
         if not scores:
             return DetectionResult(
@@ -400,6 +404,72 @@ class TranslatePlugin(BasePlugin):
             confidence=round(confidence, 3),
             alternatives=alternatives,
         )
+
+    # 拉丁语种停用词表（R5-16）：只含高频功能词/问候词，避免实词误伤。
+    _LATIN_STOPWORDS: Dict[str, set] = {
+        "en": {
+            "the", "is", "are", "was", "were", "have", "has", "had", "will",
+            "would", "could", "should", "may", "might", "can", "shall",
+            "not", "no", "yes", "this", "that", "these", "those", "with",
+            "from", "hello", "world", "good", "morning", "night", "thank",
+            "you", "please", "sorry", "how", "what", "where", "when",
+        },
+        "fr": {
+            "le", "la", "les", "de", "des", "du", "un", "une", "est", "et",
+            "dans", "pour", "avec", "qui", "que", "ce", "il", "elle",
+            "nous", "vous", "ils", "elles", "au", "aux", "sur", "pas",
+            "plus", "tout", "tous", "bonjour", "merci", "comment",
+            "allez", "monde", "aujourd", "hui", "être", "avoir", "je",
+            "tu", "on", "ne", "se", "mon", "ma", "mes", "être",
+        },
+        "de": {
+            "der", "die", "das", "und", "ist", "ein", "eine", "einer",
+            "nicht", "mit", "von", "zu", "ich", "du", "er", "sie", "wir",
+            "ihr", "den", "dem", "des", "für", "auf", "in", "es", "auch",
+            "guten", "morgen", "danke", "bitte", "wie", "was", "wo",
+        },
+        "es": {
+            "el", "la", "los", "las", "de", "que", "es", "en", "y", "un",
+            "una", "por", "con", "su", "al", "lo", "como", "más", "pero",
+            "sus", "este", "está", "hola", "gracias", "buenos", "días",
+            "por", "favor", "cómo", "dónde", "cuándo",
+        },
+        "it": {
+            "il", "lo", "la", "gli", "le", "di", "che", "è", "e", "non",
+            "sono", "un", "una", "per", "con", "in", "da", "buongiorno",
+            "grazie", "prego", "come", "dove", "quando", "io", "tu",
+        },
+        "pt": {
+            "o", "a", "os", "as", "de", "que", "é", "e", "um", "uma",
+            "em", "do", "da", "dos", "das", "para", "com", "não", "bom",
+            "dia", "obrigado", "obrigada", "por", "favor", "como",
+            "onde", "quando", "eu", "você",
+        },
+    }
+
+    def _score_latin_languages(
+        self, words: List[str], text: str
+    ) -> List[Tuple[str, float]]:
+        """按停用词命中给拉丁语种计分；无命中返回空列表（判 unknown）。
+
+        置信度：首命中 0.5 起，每多一命中 +0.1，上限 0.9；重音字符
+        （é/è/ê/à/ç/ù/û/ô/î/ë/ï）是法语强信号，无停用词命中时也可
+        以 0.4 认 fr——重音词本身几乎不出现在其他拉丁语种高频词里
+        （西班牙语/葡萄牙语的重音在 á/í/ó/ú/ñ/ã/õ 上）。
+        """
+        if not words:
+            return []
+        scores: List[Tuple[str, float]] = []
+        for lang, stopwords in self._LATIN_STOPWORDS.items():
+            hits = sum(1 for w in words if w in stopwords)
+            if hits > 0:
+                confidence = min(0.9, 0.5 + 0.1 * (hits - 1))
+                scores.append((lang, confidence))
+        if not scores:
+            # 重音字符兜底：法语特有重音（西班牙/葡萄牙语不用 è/ê/à/ù/û/ô/î/ë/ï）。
+            if any(ch in text for ch in "èêàùûôîëïç"):
+                scores.append(("fr", 0.4))
+        return scores
 
     def batch_translate(
         self,

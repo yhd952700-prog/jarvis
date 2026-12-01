@@ -14,12 +14,22 @@ Object），非 Windows 直接拒绝。安全口径不能只活在 Windows 上�
   没有任何「包自己声明了就算数」的路径。
 * **无文件写权（运行目录外）**：审计钩子拦截一切对运行目录之外的
   写打开（w/a/x/+ 模式）；脚本只能写自己的运行目录。
+* **无文件读权（运行目录/技能包目录/Python 运行时库外）**：审计钩子
+  同样拦截读模式 open 与 ``os.open`` 读（R5-3 修复）。脚本只能读自己的
+  运行目录、自己所在的技能包目录与 Python 运行时库文件；运行目录外的
+  任意文件都读不出来（零泄漏）。符号链接一律按解析后的真实路径判定。
+* **运行时重算脚本哈希（R5-4 修复）**：执行前重算脚本文件的 SHA-256 并
+  与安装时记录的 ``script_sha256`` 比对，不一致即拒绝运行——审批后改
+  脚本不能再用旧审批蒙混过关（与正式路径 ``run_package`` 同口径）。
 * **禁原生库加载**：``ctypes.dlopen/dlsym`` 被审计钩子拒绝，防止
   绕过 Python 层策略。
 * **首跑必审（fail-closed）**：执行前先查既有审批表
   （``SkillApprovalStore.find_approved``，与正式运行时同一张表、
   同一匹配键：技能 + 入口 + 包哈希 + 脚本哈希）。查不到已批准记录
   → 抛 ``SkillRunRefused``，进程根本不会被拉起。
+* **配置消费（R5-10）**：``plugins.sandbox.enabled=false`` 时沙箱执行器
+  直接拒绝运行（fail-closed：沙箱是强制安全边界，关闭不等于“裸跑”）；
+  ``plugins.sandbox.timeout_seconds`` 作为全局上限与包声明限额取小值。
 
 只支持 python 入口（与 ``_PY_RUNNER`` 策略同范围）；node/powershell
 入口明确拒绝并说明，不假装隔离。资源上限沿用包声明的 limits
@@ -43,9 +53,28 @@ from .skill_runtime import (
     SkillApprovalStore,
     SkillRunRefused,
     _parse_result,
+    _sha256_file,
     append_audit,
     runs_dir,
 )
+
+
+def _plugins_sandbox_config() -> Dict[str, Any]:
+    """``plugins.sandbox`` 配置（R5-10 消费方）。
+
+    惰性导入 ``load_runtime_config``（避免与 gateway.main 的循环导入）。
+    读不到配置时按默认（开启、30 秒）处理，绝不因配置读取失败而放行
+    或拒跑；非法值由 ``load_runtime_config`` 归一化并记日志，这里只取
+    已归一化的值。
+    """
+    try:
+        from .main import load_runtime_config
+
+        plugins = load_runtime_config().get("plugins") or {}
+        sandbox = plugins.get("sandbox") or {}
+        return sandbox if isinstance(sandbox, dict) else {}
+    except Exception:
+        return {}
 
 
 def effective_network(
@@ -92,6 +121,15 @@ def run_entrypoint_sandboxed(
             f"该入口是 {entry.get('interpreter') or '未知'}，请走正式运行时。"
         )
 
+    # R5-10：沙箱是强制安全边界。配置关闭它（plugins.sandbox.enabled=false）
+    # 的含义是“沙箱执行服务不可用”，不是“可以裸跑”——直接拒绝，fail-closed。
+    sandbox_cfg = _plugins_sandbox_config()
+    if sandbox_cfg.get("enabled") is False:
+        raise SkillRunRefused(
+            "插件沙箱已在配置中关闭（plugins.sandbox.enabled=false），"
+            "技能运行被拒绝：沙箱是强制安全边界，关闭后不提供无沙箱执行路径。"
+        )
+
     approvals = SkillApprovalStore()
     approval = approvals.find_approved(
         skill_id,
@@ -112,10 +150,23 @@ def run_entrypoint_sandboxed(
     if not script_path.startswith(prefix) or not os.path.isfile(script_path):
         raise SkillRunRefused("技能脚本不在包目录内或已被删除，拒绝运行。")
 
+    # R5-4：运行时重算脚本哈希（与正式路径 run_package 同口径）。审批后
+    # 改了脚本文件、安装记录没更新时，旧审批不能再放行改后的脚本。
+    expected_sha = str(entry.get("script_sha256") or "")
+    actual_sha = _sha256_file(script_path)
+    if expected_sha and actual_sha != expected_sha:
+        raise SkillRunRefused(
+            "技能脚本与安装时记录的哈希不一致（可能被改动），已拒绝运行，请重新安装。"
+        )
+
     tier = resolved_tier(record)
     network = effective_network(record, entry, approval)
     limits = {**DEFAULT_LIMITS, **(runtime.get("limits") or {})}
     timeout = int(limits.get("timeout_seconds") or 30)
+    # R5-10：配置超时是全局上限，与包声明限额取小值（只收紧，不放宽）。
+    cfg_timeout = sandbox_cfg.get("timeout_seconds")
+    if isinstance(cfg_timeout, (int, float)) and cfg_timeout > 0:
+        timeout = min(timeout, int(cfg_timeout))
 
     run_id = f"sandbox_{uuid.uuid4().hex[:12]}"
     run_root = os.path.join(runs_dir(), run_id)
@@ -149,6 +200,7 @@ def run_entrypoint_sandboxed(
         "run_id": run_id,
         "entrypoint_id": entrypoint_id,
         "script": entry.get("script"),
+        "script_sha256": actual_sha,
         "requester": requester,
         "via": "sandbox",
         "source_tier": tier,
@@ -189,6 +241,7 @@ def run_entrypoint_sandboxed(
         "stdout": stdout[-4000:],
         "stderr": stderr[-4000:],
         "isolation": "audit-hook sandbox (network denied unless approved, "
+        "reads confined to run dir + skill dir + Python libraries, "
         "writes confined to run dir, ctypes blocked)",
         "network_allowed": network,
         "source_tier": tier,

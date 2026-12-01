@@ -237,11 +237,10 @@ resilience:
     timeout_seconds: 45
 
 # -----------------------------------------------------------------------------
-# 插件：生产开启签名校验，关闭市场自动安装
+# 插件：生产关闭市场自动安装
 # -----------------------------------------------------------------------------
 plugins:
   marketplace_enabled: false
-  signature_verification: true
   auto_start: true
 
 frontend:

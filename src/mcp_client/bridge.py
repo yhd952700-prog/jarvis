@@ -10,10 +10,14 @@ capabilities/allowed-tools/declared_risk，与 ``skill_import`` 的清单字段�
   tool_id / capability 都带 ``mcp.<server>.`` 前缀，绝不冒充内置工具；
   server 返回的描述与结果只当资料——清单与描述里都写明这一点，登记层不给
   外部工具任何覆盖系统规矩的通道。
-* 权限分级：读类（annotations.readOnlyHint=true，或名字/描述无写动词）→
-  LOW + ``workspace.read``，登记后直接 ACTIVE；写类 → HIGH +
-  ``mcp.write``，只走到 APPROVED 不激活，须走既有审批口径（网关外部调用
-  端点要求 confirm，聊天工具面不暴露写类工具）。
+* 权限分级：写类 → HIGH + ``mcp.write``，只走到 APPROVED 不激活，须走既有
+  审批口径（网关外部调用端点要求 approval_id，聊天工具面不暴露写类工具）。
+  读类 → LOW + ``workspace.read``，登记后直接 ACTIVE。
+* 分类按能力/读写语义（R5-2 修复，见 ``classify_tool``）：外部 server 的自我
+  声明（名字/描述/注解 ``readOnlyHint``）不可信——一个读工具只要接受无约束
+  的资源定位参数（文件路径、URL 等）或宣称读“任意文件/任意 URL”，其实质
+  就是任意读/任意外联能力，必须按特权类（write 等价）审批，绝不因名字里
+  有 "read" 或注解自称只读就直接放行。
 """
 
 from __future__ import annotations
@@ -33,23 +37,74 @@ _WRITE_VERBS = (
     "写入", "创建", "删除", "修改", "发送", "上传",
 )
 
+# 能力语义：无约束的资源定位参数。接受这类参数的工具不论自称什么，
+# 其实质都是“按调用方给定的定位符读/取任意资源”——任意文件读、任意 URL
+# 取都属于特权能力，必须走审批，绝不能按普通只读工具直接放行。
+# 注意：名字里带 path 但取值受工具自身约束的工具（如固定相对路径）无法
+# 从清单上区分，一律按特权类处理（fail-closed，外部工具默认不信任）。
+_LOCATOR_PARAMS = (
+    "path", "file_path", "filepath", "file", "filename", "file_name",
+    "directory", "dir", "folder", "url", "uri", "href", "src", "source",
+    "source_path", "target_path", "location",
+)
+
+# 描述/名字里宣称“任意资源”的措辞：同样是能力语义，不是名字启发式——
+# 它说明工具本身就不做范围约束。
+_ARBITRARY_ACCESS_MARKERS = (
+    "any file", "arbitrary file", "any path", "arbitrary path",
+    "any url", "arbitrary url", "any request", "all files",
+    "entire filesystem", "whole filesystem", "anywhere on the system",
+    "任意文件", "任意路径", "任意 url", "任意地址", "全部文件", "整个文件系统",
+)
+
 
 def _slug(text: str) -> str:
     slug = re.sub(r"[^A-Za-z0-9_.\-]+", "_", str(text).strip())
     return slug.strip("_") or "tool"
 
 
+def _has_arbitrary_locator(tool: Dict[str, Any]) -> bool:
+    """工具是否接受无约束的资源定位参数，或宣称读/取任意资源。
+
+    能力语义判定（R5-2）：只看两样东西——输入 schema 的参数名（是不是
+    文件路径/URL 这类定位符），以及描述/名字里有没有“任意文件/任意 URL”
+    之类的无约束措辞。注解 ``readOnlyHint`` 是外部 server 的自我声明，
+    不能推翻能力语义，故不在此函数里看。
+    """
+    schema = tool.get("inputSchema") or tool.get("input_schema") or {}
+    properties = schema.get("properties") if isinstance(schema, dict) else None
+    if isinstance(properties, dict):
+        for name in properties:
+            if str(name).strip().lower() in _LOCATOR_PARAMS:
+                return True
+    haystack = f"{tool.get('name', '')} {tool.get('description', '')}".lower()
+    return any(marker in haystack for marker in _ARBITRARY_ACCESS_MARKERS)
+
+
 def classify_tool(tool: Dict[str, Any]) -> str:
-    """返回 ``read`` / ``write``。annotations 优先，其次名字+描述动词启发式，拿不准按 write（fail-closed）。"""
-    annotations = tool.get("annotations") or {}
-    if isinstance(annotations, dict):
-        # MCP 原生驼峰与 FastMCP model_dump 的蛇形两种形态都认。
-        for key in ("readOnlyHint", "read_only_hint"):
-            if annotations.get(key) is not None:
-                return "read" if annotations.get(key) else "write"
+    """返回 ``read`` / ``write``。按能力/读写语义分类（R5-2）。
+
+    判定顺序（fail-closed）：
+    1. 能力语义：接受无约束资源定位参数（路径/URL），或宣称读任意文件/
+       任意 URL → ``write``（特权类，走审批）。注解自称只读也不能推翻
+       这一点——注解是外部 server 的自我声明，不可信。
+    2. 写动词在名字/描述里出现 → ``write``。
+    3. 注解 ``readOnlyHint=true``（且无定位参数）→ ``read``。
+    4. 只读动词明确出现 → ``read``；其余一律 ``write``（外部工具默认不信任）。
+    """
+    if _has_arbitrary_locator(tool):
+        return "write"
     haystack = f"{tool.get('name', '')} {tool.get('description', '')}".lower()
     if any(verb in haystack for verb in _WRITE_VERBS):
         return "write"
+    annotations = tool.get("annotations") or {}
+    if isinstance(annotations, dict):
+        # MCP 原生驼峰与 FastMCP model_dump 的蛇形两种形态都认。
+        # 注意：走到这里已排除定位参数工具，注解只对真正有范围约束的
+        # 读工具有效；带路径/URL 参数的工具在第 1 步已被判特权类。
+        for key in ("readOnlyHint", "read_only_hint"):
+            if annotations.get(key) is not None:
+                return "read" if annotations.get(key) else "write"
     # 只读动词明确出现才判 read，其余一律 write（外部工具默认不信任）。
     if any(v in haystack for v in ("get", "list", "read", "search", "query", "fetch", "计算", "查询", "时间", "info", "status", "time", "calculate")):
         return "read"

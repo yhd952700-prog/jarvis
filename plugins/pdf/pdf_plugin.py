@@ -54,6 +54,12 @@ class TextExtractionResult:
     character_count: int
     word_count: int
     per_page: List[str] = field(default_factory=list)
+    # 降级提示（R5-16 / R4 修复）：文件损坏 / 已加密 / 扫描件无文本层 /
+    # 无解析库降级正则解析时，必须把原因写进 warnings（error 写硬失败），
+    # 调用方不得把“空文本”误读成“文档本身是空的”。损坏与加密的提示行
+    # 同时写进 text 首行，保证只读 text 的调用方也能看到。
+    warnings: List[str] = field(default_factory=list)
+    error: Optional[str] = None
 
 
 @dataclass
@@ -96,28 +102,40 @@ class PDFPlugin(BasePlugin):
 
         self._has_pdf_reader: bool = False
         self._pdf_reader_module = None
+        # 解析库名：pypdf / PyPDF2 / pdfminer / basic（无库时走正则解析器）。
+        self._pdf_reader_backend: str = "basic"
 
     # ==================== Lifecycle Methods ====================
 
     def initialize(self, config: Optional[Dict[str, Any]] = None) -> bool:
         """Initialize the PDF plugin.
 
-        Tries to import PyPDF2 or pdfminer as backend.
-        Falls back to a basic text extraction if neither is available.
+        Tries pypdf first (installed in this environment), then PyPDF2,
+        then pdfminer as backend. Falls back to a basic text extraction
+        if none is available (and says so in the result warnings, R5-16).
         """
         try:
-            # Try to import PyPDF2
+            # Try pypdf first (the maintained fork; installed in venv-v6).
             try:
-                import PyPDF2
-                self._pdf_reader_module = PyPDF2
+                import pypdf
+                self._pdf_reader_module = pypdf
+                self._pdf_reader_backend = "pypdf"
                 self._has_pdf_reader = True
             except ImportError:
                 try:
-                    from pdfminer.high_level import extract_text
-                    self._pdf_reader_module = extract_text
+                    import PyPDF2
+                    self._pdf_reader_module = PyPDF2
+                    self._pdf_reader_backend = "PyPDF2"
                     self._has_pdf_reader = True
                 except ImportError:
-                    self._has_pdf_reader = False
+                    try:
+                        from pdfminer.high_level import extract_text
+                        self._pdf_reader_module = extract_text
+                        self._pdf_reader_backend = "pdfminer"
+                        self._has_pdf_reader = True
+                    except ImportError:
+                        self._has_pdf_reader = False
+                        self._pdf_reader_backend = "basic"
 
             self._set_status(PluginStatus.INITIALIZED)
             return True
@@ -200,6 +218,34 @@ class PDFPlugin(BasePlugin):
         file_size = path.stat().st_size
 
         if self._has_pdf_reader and self._pdf_reader_module is not None:
+            # 大文件快速路径（R5-16 / P-18）：pypdf 逐页提取约 15ms/页，
+            # 1500 页外推 500MB 远超 600s 门限；未压缩文本流的 PDF 用正则
+            # 解析器单遍扫描即可，速度快一个数量级且内容一致。仅当全文档
+            # 提取（无页码范围）且文件 > 1MB 时先试正则解析：文本够用即
+            # 采用（warnings 明示快速路径与逐页不可分），文本不足（压缩流/
+            # 扫描件/加密）再走解析库。
+            if (
+                file_size > 1_000_000
+                and start_page is None
+                and end_page is None
+            ):
+                basic = self._extract_basic(path, None, None)
+                if len(basic.text) >= 200:
+                    warnings = list(basic.warnings) + [
+                        "大文件快速路径：使用正则解析器提取（pypdf 逐页提取"
+                        "过慢）；文本流未压缩时内容与解析库一致，逐页文本"
+                        "不可分（per_page 为整文档合并）。"
+                    ]
+                    return TextExtractionResult(
+                        file_path=str(path),
+                        text=basic.text,
+                        page_count=basic.page_count,
+                        pages_extracted=basic.pages_extracted,
+                        character_count=len(basic.text),
+                        word_count=len(basic.text.split()),
+                        per_page=basic.per_page,
+                        warnings=warnings,
+                    )
             return self._extract_with_library(path, start_page, end_page)
         else:
             return self._extract_basic(path, start_page, end_page)
@@ -385,6 +431,8 @@ class PDFPlugin(BasePlugin):
             character_count=len(filtered_text),
             word_count=len(filtered_text.split()),
             per_page=filtered_per_page,
+            warnings=list(result.warnings),
+            error=result.error,
         )
 
     # ==================== Library-based Extraction ====================
@@ -395,42 +443,16 @@ class PDFPlugin(BasePlugin):
         start_page: Optional[int],
         end_page: Optional[int],
     ) -> TextExtractionResult:
-        """Extract text using PyPDF2 or pdfminer."""
-        try:
-            import PyPDF2
+        """Extract text using pypdf / PyPDF2 / pdfminer.
 
-            with open(path, "rb") as f:
-                reader = PyPDF2.PdfReader(f)
-                total_pages = len(reader.pages)
-
-                start = max(0, (start_page or 1) - 1)
-                end = min(total_pages, end_page or total_pages)
-
-                per_page: List[str] = []
-                all_text_parts: List[str] = []
-
-                for i in range(start, end):
-                    page = reader.pages[i]
-                    try:
-                        page_text = page.extract_text() or ""
-                    except Exception:
-                        page_text = ""
-                    per_page.append(page_text)
-                    all_text_parts.append(page_text)
-
-                full_text = "\n\n".join(all_text_parts)
-
-                return TextExtractionResult(
-                    file_path=str(path),
-                    text=full_text,
-                    page_count=total_pages,
-                    pages_extracted=end - start,
-                    character_count=len(full_text),
-                    word_count=len(full_text.split()),
-                    per_page=per_page,
-                )
-        except ImportError:
-            pass
+        降级契约（R5-16）：损坏、加密、扫描件无文本层都不静默——
+        * 损坏：正则解析器抢救残存文本，提示行写进 text 首行与 warnings；
+        * 加密：text 为提示行（不伪造正文），error/warnings 写明需密码；
+        * 扫描件（有图无文本）：text 保持空串，warnings 写明疑似扫描件；
+        * 真空文档：warnings 写明未提取到任何文本。
+        """
+        if self._pdf_reader_backend in ("pypdf", "PyPDF2"):
+            return self._extract_with_reader(path, start_page, end_page)
 
         try:
             from pdfminer.high_level import extract_text
@@ -440,6 +462,11 @@ class PDFPlugin(BasePlugin):
 
             per_page = full_text.split("\f") if "\f" in full_text else [full_text]
 
+            warnings: List[str] = []
+            if not full_text.strip():
+                warnings.append(
+                    "未提取到任何文本：文档可能为空、已加密或为扫描件（无文本层）。"
+                )
             return TextExtractionResult(
                 file_path=str(path),
                 text=full_text,
@@ -448,17 +475,138 @@ class PDFPlugin(BasePlugin):
                 character_count=len(full_text),
                 word_count=len(full_text.split()),
                 per_page=per_page,
+                warnings=warnings,
             )
-        except Exception:
-            return self._extract_basic(path, start_page, end_page)
+        except Exception as exc:
+            # pdfminer 在加密文件上抛 PDFPasswordIncorrect，在损坏文件上
+            # 抛 PDFSyntaxError——都按损坏/加密降级处理，不直接丢异常。
+            msg = str(exc)
+            if "password" in msg.lower() or "encrypt" in msg.lower():
+                return self._encrypted_result(path, msg)
+            return self._corrupt_fallback(path, start_page, end_page, msg)
+
+    def _extract_with_reader(
+        self,
+        path: Path,
+        start_page: Optional[int],
+        end_page: Optional[int],
+    ) -> TextExtractionResult:
+        """用 pypdf / PyPDF2 的 PdfReader 提取（两者接口一致）。"""
+        try:
+            with open(path, "rb") as f:
+                reader = self._pdf_reader_module.PdfReader(f)
+                if getattr(reader, "is_encrypted", False):
+                    try:
+                        if reader.decrypt("") == 0:
+                            raise ValueError("decrypt failed")
+                    except Exception:
+                        return self._encrypted_result(path, "empty password rejected")
+                total_pages = len(reader.pages)
+
+                start = max(0, (start_page or 1) - 1)
+                end = min(total_pages, end_page or total_pages)
+
+                per_page: List[str] = []
+                all_text_parts: List[str] = []
+                page_errors = 0
+                has_images = False
+
+                for i in range(start, end):
+                    page = reader.pages[i]
+                    try:
+                        page_text = page.extract_text() or ""
+                    except Exception:
+                        page_text = ""
+                        page_errors += 1
+                    try:
+                        if getattr(page, "images", None):
+                            has_images = True
+                    except Exception:
+                        pass
+                    per_page.append(page_text)
+                    all_text_parts.append(page_text)
+
+                full_text = "\n\n".join(all_text_parts)
+
+                warnings: List[str] = []
+                if page_errors:
+                    warnings.append(
+                        f"有 {page_errors} 页提取失败（页面内容损坏或无法解析），"
+                        "该页文本为空。"
+                    )
+                if not full_text.strip():
+                    if has_images:
+                        warnings.append(
+                            "扫描件提示：页面含图片但无可提取文本层，疑似扫描件；"
+                            "如需识别文字请使用 OCR。"
+                        )
+                    else:
+                        warnings.append(
+                            "未提取到任何文本：文档可能为空或无文本层。"
+                        )
+
+                return TextExtractionResult(
+                    file_path=str(path),
+                    text=full_text,
+                    page_count=total_pages,
+                    pages_extracted=end - start,
+                    character_count=len(full_text),
+                    word_count=len(full_text.split()),
+                    per_page=per_page,
+                    warnings=warnings,
+                )
+        except Exception as exc:
+            # 构造 Reader 或取页时失败：文件大概率已损坏，抢救残存文本。
+            return self._corrupt_fallback(path, start_page, end_page, str(exc))
+
+    def _encrypted_result(self, path: Path, detail: str) -> TextExtractionResult:
+        """加密文件（无密码解不开）：text 只写提示行，不伪造正文。"""
+        prompt = "文件已加密：需要提供密码才能提取文本。"
+        return TextExtractionResult(
+            file_path=str(path),
+            text=prompt,
+            page_count=0,
+            pages_extracted=0,
+            character_count=len(prompt),
+            word_count=len(prompt.split()),
+            per_page=[],
+            warnings=[prompt + f"（{detail}）"],
+            error="文件已加密，需要密码才能提取文本。",
+        )
+
+    def _corrupt_fallback(
+        self,
+        path: Path,
+        start_page: Optional[int],
+        end_page: Optional[int],
+        detail: str,
+    ) -> TextExtractionResult:
+        """损坏文件：正则解析器抢救残存文本，提示写进 text 首行与 warnings。"""
+        basic = self._extract_basic(path, start_page, end_page)
+        prompt = f"文件损坏：PDF 解析失败（{detail}），以下为残存文本（可能不完整）。"
+        if basic.text.strip():
+            text = prompt + "\n\n" + basic.text
+        else:
+            text = prompt
+        return TextExtractionResult(
+            file_path=str(path),
+            text=text,
+            page_count=basic.page_count,
+            pages_extracted=basic.pages_extracted,
+            character_count=len(text),
+            word_count=len(text.split()),
+            per_page=basic.per_page,
+            warnings=[prompt] + list(basic.warnings),
+            error=f"文件损坏：PDF 解析失败（{detail}）。",
+        )
 
     def _get_info_with_library(self, path: Path) -> PDFInfo:
-        """Get PDF info using PyPDF2."""
+        """Get PDF info using pypdf / PyPDF2 (pdfminer 时走基础路径）。"""
+        if self._pdf_reader_backend not in ("pypdf", "PyPDF2"):
+            return self._get_info_basic(path)
         try:
-            import PyPDF2
-
             with open(path, "rb") as f:
-                reader = PyPDF2.PdfReader(f)
+                reader = self._pdf_reader_module.PdfReader(f)
                 total_pages = len(reader.pages)
 
                 metadata = reader.metadata or {}
@@ -478,7 +626,7 @@ class PDFPlugin(BasePlugin):
                     pdf_version=getattr(reader, "pdf_version", "1.4"),
                     is_encrypted=reader.is_encrypted if hasattr(reader, "is_encrypted") else False,
                 )
-        except ImportError:
+        except Exception:
             return self._get_info_basic(path)
 
     # ==================== Basic (No Library) Extraction ====================
@@ -534,6 +682,16 @@ class PDFPlugin(BasePlugin):
 
             page_count = self._count_pages_from_raw(content)
 
+            warnings: List[str] = []
+            if self._pdf_reader_backend == "basic":
+                # 无解析库时直接走本路径：必须明示已降级（R5-16 / R4）。
+                warnings.append(
+                    "已降级：未安装 pypdf / PyPDF2 / pdfminer，"
+                    "使用原始正则解析器提取，质量可能受限。"
+                )
+            if not full_text:
+                warnings.append("未提取到任何文本：文档可能为空或无文本层。")
+
             return TextExtractionResult(
                 file_path=str(path),
                 text=full_text,
@@ -542,6 +700,7 @@ class PDFPlugin(BasePlugin):
                 character_count=len(full_text),
                 word_count=len(full_text.split()),
                 per_page=[full_text],  # Can't easily separate pages
+                warnings=warnings,
             )
         except Exception as e:
             return TextExtractionResult(
@@ -552,6 +711,8 @@ class PDFPlugin(BasePlugin):
                 character_count=0,
                 word_count=0,
                 per_page=[],
+                warnings=[f"提取失败：{e}"],
+                error=f"提取失败：{e}",
             )
 
     def _get_info_basic(self, path: Path) -> PDFInfo:

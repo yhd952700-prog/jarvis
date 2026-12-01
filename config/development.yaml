@@ -218,10 +218,9 @@ resilience:
 
 plugins:
   marketplace_enabled: true         # 开发期可装实验插件
-  signature_verification: false
   auto_start: true
   sandbox:
-    enabled: false
+    enabled: true                   # 沙箱是强制安全边界，关闭即拒绝执行而非裸跑；此处与实际执行一致
 
 frontend:
   cache_static_seconds: 0           # 开发期禁用静态缓存

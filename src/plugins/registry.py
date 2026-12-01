@@ -175,8 +175,37 @@ class PluginRegistry:
     # ==================== Plugin Lookup ====================
 
     def get_plugin_info(self, plugin_id: str) -> Optional[Dict[str, Any]]:
-        """Get plugin registration information."""
-        return self._registry.get(plugin_id)
+        """Get plugin registration information.
+
+        本地无登记时回退到内核注册表（R5-7）：盘上插件由内核发现统一
+        登记，a2a 的 ensure-loaded 等调用方经此处能看到它们。惰性导入
+        避免循环依赖；内核不可用时返回 None。
+        """
+        info = self._registry.get(plugin_id)
+        if info is not None:
+            return info
+        try:
+            from src.kernels.plugin import get_plugin_registry as get_kernel_registry
+
+            kernel_info = get_kernel_registry().get_plugin(plugin_id)
+        except Exception:
+            return None
+        if kernel_info is None:
+            return None
+        return {
+            "name": kernel_info.name,
+            "version": kernel_info.version,
+            "description": (kernel_info.metadata or {}).get("description", ""),
+            "author": (kernel_info.metadata or {}).get("author", ""),
+            "capabilities": list(kernel_info.capabilities),
+            "status": (
+                kernel_info.status.value
+                if hasattr(kernel_info.status, "value")
+                else str(kernel_info.status)
+            ),
+            "module_path": kernel_info.module_path,
+            "kernel_registry": True,
+        }
 
     def list_plugins(self, include_hidden: bool = False) -> List[Dict[str, Any]]:
         """List all registered plugins."""
@@ -190,8 +219,19 @@ class PluginRegistry:
         return plugins
 
     def plugin_exists(self, plugin_id: str) -> bool:
-        """Check if a plugin is registered."""
-        return plugin_id in self._registry
+        """Check if a plugin is registered.
+
+        本地无登记时回退到内核注册表（R5-7）：盘上插件由内核发现统一
+        登记，a2a 的 ensure-loaded（P-05）经此处判定存在。
+        """
+        if plugin_id in self._registry:
+            return True
+        try:
+            from src.kernels.plugin import get_plugin_registry as get_kernel_registry
+
+            return get_kernel_registry().get_plugin(plugin_id) is not None
+        except Exception:
+            return False
 
     # ==================== Persistence ====================
 

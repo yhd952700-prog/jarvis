@@ -441,6 +441,14 @@ class AudioPlugin(BasePlugin):
         This is an interface method that uses available speech recognition
         backends. Quality depends on the available backend.
 
+        降级契约（R5-8：缺后端时明示降级，绝不返静默结果）：
+        * 格式不支持 → ``success=False``，``error`` 含“不支持的音频格式”；
+        * 输入为静音 → ``success=False``，``error`` 含“未检测到语音”；
+        * 识别后端缺失 → ``success=False``，``error`` 含“后端暂不可用”；
+        三者用不同的 ``error`` 文本区分，调用方不再需要猜测。
+        有后端时走 CMU Sphinx（离线）识别；识别不到语音同样报
+        “未检测到语音”，不返空文本假装成功。
+
         Args:
             audio_path: Path to the audio file.
             language: Language code (e.g., 'en-US', 'zh-CN').
@@ -454,6 +462,44 @@ class AudioPlugin(BasePlugin):
         path = Path(audio_path)
         if not path.exists():
             raise FileNotFoundError(f"Audio file not found: {audio_path}")
+
+        ext = path.suffix.lower().lstrip(".")
+
+        # 1. 格式不支持：先判格式，不返静默结果。
+        if ext not in self.SUPPORTED_FORMATS:
+            return {
+                "text": "",
+                "confidence": 0.0,
+                "success": False,
+                "error": (
+                    f"不支持的音频格式：.{ext}。"
+                    f"支持的格式：{', '.join(self.SUPPORTED_FORMATS)}。"
+                ),
+                "backend": "none",
+            }
+
+        # 2. 静音检测（wav 可用标准库判定；无后端时也能判）。
+        if ext == "wav" and self._is_silent_wav(path):
+            return {
+                "text": "",
+                "confidence": 0.0,
+                "success": False,
+                "error": "未检测到语音：输入为静音（无有效音频信号）。",
+                "backend": "none",
+            }
+
+        # 3. 后端缺失：明示降级，不返静默结果。
+        if not self._has_pocketsphinx:
+            return {
+                "text": "",
+                "confidence": 0.0,
+                "success": False,
+                "error": (
+                    "语音识别后端暂不可用：未安装 speech_recognition / "
+                    "pocketsphinx，无法进行语音识别。请安装识别后端后重试。"
+                ),
+                "backend": "none",
+            }
 
         result = {
             "text": "",
@@ -488,6 +534,8 @@ class AudioPlugin(BasePlugin):
                     result["confidence"] = 0.7
                     result["success"] = True
                     result["backend"] = "sphinx"
+                except sr.UnknownValueError:
+                    result["error"] = "未检测到语音：无法从音频中识别出语音内容。"
                 except Exception as e:
                     result["error"] = str(e)
 
@@ -499,6 +547,37 @@ class AudioPlugin(BasePlugin):
                 result["error"] = str(e)
 
         return result
+
+    def _is_silent_wav(self, path: Path) -> bool:
+        """用标准库判断 wav 是否为纯静音（采样幅值恒定、无有效信号）。
+
+        读不出/格式异常时返回 False（不由这里定性，交给后端或报错路径）。
+        """
+        try:
+            import array
+            import sys
+
+            with wave.open(str(path), "rb") as wav:
+                frames = wav.readframes(wav.getnframes())
+                width = wav.getsampwidth()
+                if not frames:
+                    return True
+                if width == 1:
+                    samples = array.array("B", frames)
+                    return max(samples) - min(samples) == 0
+                if width == 2:
+                    samples = array.array("h", frames)
+                    if sys.byteorder == "big":
+                        samples.byteswap()
+                    return max(abs(s) for s in samples) == 0
+                if width == 4:
+                    samples = array.array("i", frames)
+                    if sys.byteorder == "big":
+                        samples.byteswap()
+                    return max(abs(s) for s in samples) == 0
+                return False
+        except Exception:
+            return False
 
     def batch_convert(
         self,

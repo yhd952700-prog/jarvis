@@ -236,10 +236,9 @@ resilience:
 
 plugins:
   marketplace_enabled: false
-  signature_verification: false
   auto_start: false                 # 插件由测试显式加载
   sandbox:
-    enabled: false
+    enabled: true                   # 沙箱是强制安全边界，关闭即拒绝执行而非裸跑；此处与实际执行一致
 
 frontend:
   static_dir: frontend/dist

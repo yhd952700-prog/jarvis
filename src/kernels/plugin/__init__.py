@@ -19,11 +19,13 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 from enum import Enum
+import sys
 import threading
 from pathlib import Path
 import importlib
 import importlib.util
 import json
+import logging
 import os
 
 from packaging.version import InvalidVersion, Version
@@ -465,6 +467,12 @@ class PluginRegistry:
         subclass, instantiates it, and caches it in ``self._loaded``. Returns
         ``None`` (and marks the plugin FAILED with a real reason) if anything is
         missing — never a fake / stub instance.
+
+        盘上插件（R5-7）：同时接受 ``plugins.plugin_base.BasePlugin`` 子类
+        （仓库根 60 个插件的基类，与 PluginInterface 互不相干）与按文件位置
+        登记的 V7 布局（``metadata["module_file"]``）。BasePlugin 实例化
+        优先无参，``TypeError`` 时退回 ``cls(metadata)``；实例化后依次调
+        ``initialize()`` 与 ``activate()``，任一返回 False 或抛错即 FAILED。
         """
         with self._lock:
             info = self._plugins.get(plugin_id)
@@ -472,34 +480,36 @@ class PluginRegistry:
                 return None
 
             module_path = info.module_path or (info.metadata or {}).get("module_path")
-            if not module_path:
+            module_file = (info.metadata or {}).get("module_file")
+            if not module_path and not module_file:
                 info.status = PluginStatus.FAILED
                 info.error = "未登记可加载模块入口（module_path 为空），该条目属于历史占位，无法激活。"
                 self._save_index()
                 return None
 
             try:
-                module = importlib.import_module(module_path)
+                if module_path:
+                    _ensure_repo_plugins_package()
+                    module = importlib.import_module(module_path)
+                else:
+                    module = _load_plugin_file(Path(str(module_file)))
             except Exception as exc:
                 info.status = PluginStatus.FAILED
-                info.error = f"无法导入插件模块 {module_path}：{exc}"
+                info.error = (
+                    f"无法导入插件模块 {module_path or module_file}：{exc}"
+                )
                 self._save_index()
                 return None
 
-            # Find the concrete PluginInterface subclass (exclude the ABC itself).
-            plugin_cls = None
-            for attr_name in dir(module):
-                attr = getattr(module, attr_name)
-                if (
-                    isinstance(attr, type)
-                    and issubclass(attr, PluginInterface)
-                    and attr is not PluginInterface
-                ):
-                    plugin_cls = attr
-                    break
+            # Find the concrete plugin class: PluginInterface subclass first
+            # (existing behavior), else a disk BasePlugin subclass (R5-7).
+            plugin_cls = _find_disk_plugin_class(module)
             if plugin_cls is None:
                 info.status = PluginStatus.FAILED
-                info.error = f"模块 {module_path} 中未找到插件入口类（PluginInterface 子类）。"
+                info.error = (
+                    f"模块 {module_path or module_file} 中未找到插件入口类"
+                    "（PluginInterface 或 BasePlugin 子类）。"
+                )
                 self._save_index()
                 return None
 
@@ -509,12 +519,43 @@ class PluginRegistry:
                     version=info.version,
                     description=(info.metadata or {}).get("description", ""),
                 )
-                instance = plugin_cls(metadata)
+                try:
+                    instance = plugin_cls()
+                except TypeError:
+                    instance = plugin_cls(metadata)
             except Exception as exc:
                 info.status = PluginStatus.FAILED
                 info.error = f"插件实例化失败（{plugin_cls.__name__}）：{exc}"
                 self._save_index()
                 return None
+
+            # BasePlugin 生命周期：initialize() -> activate()；PluginInterface
+            # 子类沿用旧行为（实例化即完成，不另调生命周期方法）。
+            if not isinstance(instance, PluginInterface):
+                try:
+                    if instance.initialize() is False:
+                        info.status = PluginStatus.FAILED
+                        info.error = (
+                            f"插件初始化失败（{plugin_cls.__name__}."
+                            "initialize() 返回 False）。"
+                        )
+                        self._save_index()
+                        return None
+                    if instance.activate() is False:
+                        info.status = PluginStatus.FAILED
+                        info.error = (
+                            f"插件激活失败（{plugin_cls.__name__}."
+                            "activate() 返回 False）。"
+                        )
+                        self._save_index()
+                        return None
+                except Exception as exc:
+                    info.status = PluginStatus.FAILED
+                    info.error = (
+                        f"插件初始化/激活失败（{plugin_cls.__name__}）：{exc}"
+                    )
+                    self._save_index()
+                    return None
 
             self._loaded[plugin_id] = instance
             return instance
@@ -729,6 +770,329 @@ def plugin_compatibility_check(plugin_id: str, required_capabilities: List[str])
     return get_plugin_registry().compatibility_check(plugin_id, required_capabilities)
 
 
+def _ensure_repo_plugins_package() -> bool:
+    """保证顶层 ``plugins`` 包解析到仓库根 ``plugins/``（R5-7）。
+
+    仓库根 ``plugins/`` 与 ``src/plugins/`` 同名。生产（uvicorn 自仓库根
+    启动）天然解析到仓库根；pytest 下 conftest 把 ``src/`` 放前面，顶层
+    ``plugins`` 可能绑到 ``src/plugins``。发现逻辑必须看到仓库根的盘上插件，
+    因此把仓库根插到 ``sys.path[0]``，并清掉指向错误位置的已绑 ``plugins``
+    模块（tests/test_all_plugins.py 同款做法）。生产代码没有任何
+    ``import plugins`` 是指 ``src/plugins`` 的（src 内一律用 ``src.plugins``
+    全路径），清绑定是安全的。失败返回 False（调用方把该根记为失败）。
+    """
+    repo_root = Path(__file__).resolve().parents[3]
+    plugins_dir = repo_root / "plugins"
+    if not plugins_dir.is_dir():
+        return False
+    root_str = str(repo_root)
+    if root_str in sys.path:
+        sys.path.remove(root_str)
+    sys.path.insert(0, root_str)
+    pkg = sys.modules.get("plugins")
+    if pkg is not None:
+        try:
+            first = str(list(getattr(pkg, "__path__", []) or [])[0])
+        except Exception:
+            first = ""
+        if first and Path(first).resolve() != plugins_dir.resolve():
+            for name in [
+                n for n in sys.modules if n == "plugins" or n.startswith("plugins.")
+            ]:
+                del sys.modules[name]
+    return True
+
+
+def _read_plugins_config() -> Dict[str, Any]:
+    """读 ``plugins`` 配置切片（R5-7/R5-10，不经过网关主模块）。
+
+    内核层不能反向导入 ``src.gateway.main``（会把整个网关导入链拖进内核，
+    且启动时 main 尚未加载完）。这里按与 ``load_runtime_config`` 相同的
+    文件规则（``config/default.yaml`` + ``config/{APP_ENV}.yaml`` 深合并）
+    只读 ``plugins`` 键；读不到/解析失败时返回空 dict（调用方用默认值），
+    绝不影响启动。
+    """
+    try:
+        import yaml
+    except Exception:
+        return {}
+    repo_root = Path(__file__).resolve().parents[3]
+    config_dir = repo_root / "config"
+    environment = (os.environ.get("APP_ENV") or "development").strip().lower()
+    merged: Dict[str, Any] = {}
+    for name in ("default.yaml", f"{environment}.yaml"):
+        try:
+            with open(config_dir / name, "r", encoding="utf-8") as f:
+                doc = yaml.safe_load(f) or {}
+        except Exception:
+            continue
+        if not isinstance(doc, dict):
+            continue
+        plugins = doc.get("plugins")
+        if isinstance(plugins, dict):
+            for key, value in plugins.items():
+                if isinstance(value, dict) and isinstance(merged.get(key), dict):
+                    merged[key] = {**merged[key], **value}
+                else:
+                    merged[key] = value
+    return merged
+
+
+def _plugins_auto_start(cfg: Dict[str, Any]) -> bool:
+    """``plugins.auto_start`` 归一化：缺省 True；字符串按 true/false 词表解析。
+
+    口径与 ``load_runtime_config`` 的 plugins 切片一致（R5-10）。
+    """
+    raw = cfg.get("auto_start", True)
+    if isinstance(raw, bool):
+        return raw
+    if isinstance(raw, str):
+        text = raw.strip().lower()
+        if text in {"1", "true", "yes", "on"}:
+            return True
+        if text in {"0", "false", "no", "off"}:
+            return False
+    return True
+
+
+def _disk_plugin_roots() -> List[Path]:
+    """盘上插件根目录（R5-7 + R5-10 ``plugins.dir`` 消费方）。
+
+    顺序：仓库根 ``plugins/`` 优先；配置 ``plugins.dir`` 指向不同且存在的
+    目录时追加为后备源（同名插件以前者为准）。配置读不到时只扫仓库根。
+    """
+    repo_root = Path(__file__).resolve().parents[3]
+    roots: List[Path] = []
+    disk_root = repo_root / "plugins"
+    if disk_root.is_dir():
+        roots.append(disk_root)
+    cfg_dir = _read_plugins_config().get("dir")
+    if cfg_dir:
+        cfg_path = Path(str(cfg_dir))
+        if not cfg_path.is_absolute():
+            cfg_path = repo_root / cfg_path
+        if cfg_path.is_dir() and all(
+            cfg_path.resolve() != r.resolve() for r in roots
+        ):
+            roots.append(cfg_path)
+    return roots
+
+
+def discover_disk_plugins(
+    registry: Optional[PluginRegistry] = None,
+) -> Dict[str, Any]:
+    """扫描盘上插件目录并登记进内核注册表（R5-7）。
+
+    只登记、不激活（激活由 ``auto_start`` 或手动 ``activate_plugin`` 触发）。
+    每个插件子目录取 ``*_plugin.py``（仓库根布局）或 ``plugin_impl.py``
+    （V7 迁移布局）；导入后实例化一次读取 metadata / capabilities，随即
+    丢弃实例（激活时 ``load_plugin`` 重新实例化）。登记只写内存注册表，
+    不落盘 ``registry_index.json``（与内置插件同款做法：盘上插件由代码
+    与目录定义，每次启动重新发现）。
+
+    幂等：同一注册表实例只发现一次（``_disk_plugins_discovered`` 标志）；
+    已登记的 id / 模块路径跳过。单个插件失败只记入 ``failed``，绝不中断
+    发现、绝不影响启动。
+    """
+    reg = registry or get_plugin_registry()
+    if getattr(reg, "_disk_plugins_discovered", False):
+        return {"discovered": 0, "skipped": 0, "failed": {}, "plugin_ids": [], "roots": []}
+    reg._disk_plugins_discovered = True
+    repo_root = Path(__file__).resolve().parents[3]
+    repo_plugins_dir = (repo_root / "plugins").resolve()
+    roots = _disk_plugin_roots()
+    seen_paths = set()
+    for info in reg.list_plugins():
+        for cand in (info.module_path, (info.metadata or {}).get("module_path")):
+            if cand:
+                seen_paths.add(cand)
+    seen_ids = {info.plugin_id for info in reg.list_plugins()}
+    discovered = 0
+    skipped = 0
+    failed: Dict[str, str] = {}
+    plugin_ids: List[str] = []
+    for root in roots:
+        is_repo_root = root.resolve() == repo_plugins_dir
+        if is_repo_root and not _ensure_repo_plugins_package():
+            failed[str(root)] = "仓库根 plugins/ 不可读"
+            continue
+        try:
+            subdirs = sorted(
+                [p for p in root.iterdir() if p.is_dir() and not p.name.startswith(("_", "."))]
+            )
+        except OSError as exc:
+            failed[str(root)] = f"无法列出目录：{exc}"
+            continue
+        for sub in subdirs:
+            candidates = sorted(sub.glob("*_plugin.py")) + sorted(
+                sub.glob("plugin_impl.py")
+            )
+            for plugin_file in candidates:
+                try:
+                    if is_repo_root:
+                        module_path = f"plugins.{sub.name}.{plugin_file.stem}"
+                        module_file = None
+                        if module_path in seen_paths:
+                            skipped += 1
+                            continue
+                        module = importlib.import_module(module_path)
+                    else:
+                        # 配置根下的文件若在仓库根内（如默认的 src/plugins），
+                        # 先算 dotted 路径：已被登记的直接跳过（不重复登记），
+                        # 否则仍用 dotted 路径登记（加载更干净）；仓库根外
+                        # 的文件才按文件位置导入（V7 布局）。
+                        dotted = None
+                        try:
+                            rel = plugin_file.resolve().relative_to(
+                                repo_root.resolve()
+                            )
+                            dotted = ".".join(rel.with_suffix("").parts)
+                        except ValueError:
+                            dotted = None
+                        if dotted and dotted in seen_paths:
+                            skipped += 1
+                            continue
+                        if dotted:
+                            module_path = dotted
+                            module_file = None
+                            _ensure_repo_plugins_package()
+                            module = importlib.import_module(module_path)
+                        else:
+                            module_path = None
+                            module_file = str(plugin_file)
+                            module = _load_plugin_file(plugin_file)
+                    cls = _find_disk_plugin_class(module)
+                    if cls is None:
+                        skipped += 1
+                        continue
+                    try:
+                        instance = cls()
+                    except TypeError:
+                        instance = cls(
+                            PluginMetadata(
+                                name=sub.name,
+                                version="1.0.0",
+                                description="",
+                            )
+                        )
+                    meta = instance.metadata
+                    plugin_id = str(getattr(meta, "name", sub.name) or sub.name)
+                    if plugin_id in seen_ids:
+                        skipped += 1
+                        continue
+                    if module_path and module_path in seen_paths:
+                        skipped += 1
+                        continue
+                    metadata: Dict[str, Any] = {
+                        # 两套 PluginMetadata 字段不同（src 侧无 categories，
+                        # 盘上无 scopes），一律 getattr 防御读取。
+                        "description": getattr(meta, "description", ""),
+                        "author": getattr(meta, "author", ""),
+                        "categories": list(
+                            getattr(meta, "categories", []) or []
+                        ),
+                        "discovery_root": str(root),
+                    }
+                    if module_path:
+                        metadata["module_path"] = module_path
+                    if module_file:
+                        metadata["module_file"] = module_file
+                    info = PluginInfo(
+                        plugin_id=plugin_id,
+                        name=meta.name,
+                        version=str(meta.version or "1.0.0"),
+                        kernel_type="plugin",
+                        capabilities=list(instance.get_capabilities()),
+                        scope="L1",
+                        compatibility={},
+                        status=PluginStatus.REGISTERED,
+                        module_path=module_path,
+                        metadata=metadata,
+                    )
+                    reg._plugins[plugin_id] = info
+                    seen_ids.add(plugin_id)
+                    if module_path:
+                        seen_paths.add(module_path)
+                    discovered += 1
+                    plugin_ids.append(plugin_id)
+                except Exception as exc:  # noqa: BLE001 - 单个插件失败不中断发现
+                    failed[f"{sub.name}/{plugin_file.name}"] = str(exc)
+                    continue
+    return {
+        "discovered": discovered,
+        "skipped": skipped,
+        "failed": failed,
+        "plugin_ids": plugin_ids,
+        "roots": [str(r) for r in roots],
+    }
+
+
+def _load_plugin_file(plugin_file: Path) -> Any:
+    """按文件位置导入插件模块（V7 布局 plugin_impl.py）。
+
+    插件子目录临时放 sys.path[0]，供其顶层 ``from plugin_base import ...``
+    解析；导入完成后撤下（模块对象已绑定，不受影响）。
+    """
+    sub = plugin_file.parent
+    sub_str = str(sub)
+    if sub_str not in sys.path:
+        sys.path.insert(0, sub_str)
+    try:
+        spec = importlib.util.spec_from_file_location(
+            f"_disk_plugin_{sub.name}", plugin_file
+        )
+        if spec is None or spec.loader is None:
+            raise ImportError(f"无法为 {plugin_file} 创建加载器")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = module
+        spec.loader.exec_module(module)
+        return module
+    finally:
+        if sys.path and sys.path[0] == sub_str:
+            sys.path.pop(0)
+
+
+def _find_disk_plugin_class(module: Any) -> Optional[type]:
+    """在已导入的插件模块里找可加载的插件类。
+
+    优先 ``src.plugins.base.Plugin``（PluginInterface）子类，其次
+    ``plugins.plugin_base.BasePlugin`` 子类（盘上 60 个插件的基类）。
+    两套 ABC 互不相干，盘上插件不是 PluginInterface 子类。
+    V7 布局（plugin_impl.py）的基类是顶层 ``plugin_base`` 模块里的
+    BasePlugin——与仓库 ``plugins.plugin_base`` 是两个不同的类对象，
+    因此两个候选基类都要认。
+    """
+    bases: List[type] = []
+    try:
+        from plugins.plugin_base import BasePlugin as DiskBasePlugin
+
+        bases.append(DiskBasePlugin)
+    except Exception:
+        pass
+    top = sys.modules.get("plugin_base")
+    if top is not None:
+        candidate = getattr(top, "BasePlugin", None)
+        if isinstance(candidate, type) and all(
+            candidate is not b for b in bases
+        ):
+            bases.append(candidate)
+    found_disk = None
+    for attr_name in dir(module):
+        try:
+            attr = getattr(module, attr_name)
+        except Exception:
+            continue
+        if not isinstance(attr, type):
+            continue
+        if issubclass(attr, PluginInterface) and attr is not PluginInterface:
+            return attr
+        if found_disk is None and any(
+            issubclass(attr, base) and attr is not base for base in bases
+        ):
+            found_disk = attr
+    return found_disk
+
+
 def register_builtin_plugins() -> None:
     """Register the shipped built-in plugins with clean, loadable ids.
 
@@ -781,6 +1145,46 @@ def register_builtin_plugins() -> None:
             existing.status = PluginStatus.REGISTERED
             existing.loaded_at = None
             existing.error = None
+
+    # 盘上插件发现（R5-7）：把仓库根 plugins/ 与配置 plugins.dir 下的真实
+    # 插件登记进内核注册表，否则 GET /v1/plugins 永远只有内置示例。
+    # 失败只记日志，绝不影响启动。
+    _log = logging.getLogger(__name__)
+    try:
+        result = discover_disk_plugins(reg)
+        _log.info(
+            "盘上插件发现完成：新增 %d 个，跳过 %d 个，失败 %d 个（根：%s）",
+            result["discovered"],
+            result["skipped"],
+            len(result["failed"]),
+            ", ".join(result["roots"]) or "无",
+        )
+        for key, err in result["failed"].items():
+            _log.warning("盘上插件发现失败 %s：%s", key, err)
+    except Exception as exc:  # noqa: BLE001 - 发现失败不影响启动
+        _log.warning("盘上插件发现异常（已跳过）：%s", exc)
+        result = {"discovered": 0, "plugin_ids": [], "failed": {}}
+
+    # auto_start（R5-10 消费方）：默认开启时把盘上插件逐个激活；单个失败只
+    # 记录，不中断启动。未配置时默认开启（default.yaml）。
+    # 注意：候选集必须是“全部已登记未激活的盘上插件”，不能只取本次新发现的
+    # ——注册表会持久化到 registry_index.json，重启后发现会把已登记的全部
+    # 跳过（plugin_ids 为空），只按新发现集激活会让每次重启后全部停留在
+    # REGISTERED（Fix-B 重跑发现：首启 active 61，r5test 重启后 active 0）。
+    # 内置插件（kernel_type == "builtin"）不在此列：按既有约定它初始未激活，
+    # 由 HTTP 激活端点显式激活（tests/gateway/test_plugins_surface.py）。
+    try:
+        auto_start = _plugins_auto_start(_read_plugins_config())
+    except Exception:
+        auto_start = True
+    if auto_start:
+        for info in reg.list_plugins():
+            if info.kernel_type != "plugin" or info.status != PluginStatus.REGISTERED:
+                continue
+            try:
+                reg.activate_plugin(info.plugin_id)
+            except Exception as exc:  # noqa: BLE001 - 单个激活失败不中断启动
+                _log.warning("盘上插件自启失败 %s：%s", info.plugin_id, exc)
 
 
 # 此处曾有**导入期急切实例化**（``_global_plugin_registry = PluginRegistry()``
