@@ -144,7 +144,16 @@ def test_blocked_loop_recovers_within_budget(_isolate_env, tmp_path, monkeypatch
     )
     loop_thread.start()
     # 阻塞事件循环 3s：排队的 run() 协程要等阻塞结束才能进入主循环。
-    loop.call_soon_threadsafe(lambda: time.sleep(3))
+    # R4 门禁 F1 竞态修正：t0 必须在回调内部打点——call_soon_threadsafe
+    # 提交后，循环线程可能在主线程执行 t0 = monotonic() 之前就已开始
+    # sleep(3)，导致从主线程 t0 起算不足 3.0s（门禁实测 2.680s）。
+    block_started: dict = {}
+
+    def _block_loop() -> None:
+        block_started["t0"] = time.monotonic()
+        time.sleep(3)
+
+    loop.call_soon_threadsafe(_block_loop)
 
     scheduler = _scheduler(tmp_path, "blocked-recovers")
     host = HostedLocalScheduler(root=tmp_path / "root", scheduler=scheduler)
@@ -154,7 +163,6 @@ def test_blocked_loop_recovers_within_budget(_isolate_env, tmp_path, monkeypatch
         started["ok"] = host.start(loop=loop)
 
     starter = threading.Thread(target=_start_from_foreign_thread, name="host-starter")
-    t0 = time.monotonic()
     starter.start()
     starter.join(20)
     try:
@@ -162,7 +170,9 @@ def test_blocked_loop_recovers_within_budget(_isolate_env, tmp_path, monkeypatch
         assert started["ok"] is True, host.start_error
         assert host.running is True
         # 3s 阻塞 + 握手等待：旧 2s 窗必败，新实现在阻塞结束后才成功。
-        assert time.monotonic() - t0 >= 3.0
+        # 阈值不变（3.0s）；t0 取自回调内部打点，量测从阻塞真正开始算。
+        assert "t0" in block_started, "阻塞回调未执行（事件循环未启动）"
+        assert time.monotonic() - block_started["t0"] >= 3.0
     finally:
         stop_future = asyncio.run_coroutine_threadsafe(host.stop(), loop)
         try:
