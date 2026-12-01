@@ -51,6 +51,7 @@
     "你的 AI 工作台，随身带着走。": "Your AI workbench, wherever you go.",
     "登录": "Sign in",
     "创建账户": "Create account",
+    "创建本机账号": "Create local account",
     "账号": "Account",
     "密码": "Password",
     "记住我（在已安装的桌面端 / 手机端保持登录）": "Remember me (stay signed in on the installed desktop / mobile app)",
@@ -170,12 +171,12 @@
     "生产预检": "Production Preflight",
     "自改确认": "Self-Change Review",
     "我的工作空间": "My Workspace",
-    "干活": "Work",
+    "干活": "Working",
     "本事": "Skills",
-    "管理": "Manage",
+    "管理": "Management",
     "高级": "Advanced",
-    "高级 · 点开": "Advanced · Expand",
-    "高级 · 收起": "Advanced · Collapse",
+    "高级 · 点开": "Advanced",
+    "高级 · 收起": "Advanced",
     "说明 · 点开看": "Notes · Expand",
     "说明 · 收起": "Notes · Collapse",
     /* ---- workbench left rail ---- */
@@ -272,7 +273,49 @@
     "写邮件": "Write email",
     "建 Bot": "Build a Bot",
     "初始化表单在窄窗口下会被收起：把窗口拉宽到 768px 以上后刷新本页，即可在此创建账号；也可以在桌面端完成初始化。": "The setup form is hidden in narrow windows: widen the window to 768px or more and refresh this page to create your account here, or finish setup in the desktop app instead.",
-    "首次初始化需在这台电脑的桌面端完成，完成后回此页登录。": "First-time setup must be completed in the desktop app on this computer. Come back to this page to sign in afterwards."
+    "首次初始化需在这台电脑的桌面端完成，完成后回此页登录。": "First-time setup must be completed in the desktop app on this computer. Come back to this page to sign in afterwards.",
+    /* ---- R5 Fix-C (B-01 18 条 + B-12 toast + B-08 术语 + R5-17/R5-18/R5-23 新串) ---- */
+    "日常安排": "Daily schedule",
+    "切换未来外观": "Switch to Future look",
+    "切换经典外观": "Switch to Classic look",
+    "欢迎使用贾维斯。直接在下方输入你想办的事即可。": "Welcome to Jarvis. Type what you'd like to get done below.",
+    "你好，我是贾维斯。有什么需要我帮忙的，直接说就行。": "Hi, I'm Jarvis. Just tell me what you need.",
+    "语音": "Voice",
+    "语音输入": "Voice input",
+    "输入你想办的事…": "Type what you'd like to get done…",
+    "输入消息": "Type a message",
+    "添加": "Add",
+    "帮助": "Help",
+    "关闭": "Close",
+    "回贾维斯主页": "Back to Jarvis home",
+    "贾维斯主页 · 聊天主入口": "Jarvis home · main chat entry",
+    "我": "Me",
+    "正在思考…": "Thinking…",
+    "已批准。": "Approved.",
+    "已拒绝。": "Declined.",
+    "已驳回。": "Rejected.",
+    "驳回": "Reject",
+    "待批": "Pending",
+    "已过期": "Expired",
+    "打印": "Print",
+    "刷新": "Refresh",
+    "返回工作台": "Back to workbench",
+    "上传": "Upload",
+    "上传文件": "Upload file",
+    "选择文件": "Choose file",
+    "上传成功": "Upload complete",
+    "上传未成功，请稍后重试": "Upload failed. Please try again later.",
+    "搜索知识": "Search knowledge",
+    "已复制": "Copied",
+    "复制失败，请手动复制": "Copy failed — please copy it manually",
+    "加载更多": "Load more",
+    "没有更多消息": "No more messages",
+    "用量": "Usage",
+    "每个助手的成本": "Cost per assistant",
+    "Bot 创建仍用原生流程 — 本主题只接管分组的页面层展示": "Bot creation still uses the native flow — this theme only restyles the group display",
+    "到右侧「新建技能」就能装第一个技能": "Open “New skill” on the right to install your first skill",
+    "这台机器上没找到可用的语音入口（真机语音钮未渲染、浏览器也不支持语音识别）": "No usable voice entry was found on this machine (the real voice button didn't render and the browser doesn't support speech recognition)",
+    "「我的空间」还没加载出来，请稍后再点一次": "“My Space” hasn't loaded yet — try again in a moment"
   };
   window.JARVIS_I18N_DICT = DICT;
   /* reverse map so the overlays can still find the shell's real
@@ -291,7 +334,16 @@
     [/^已进入「(.+)」$/, function (m) { return "Entered “" + (DICT[m[1]] || m[1]) + "”"; }],
     [/^打开工作区总览：(.+)$/, function (m) { return "Open workspace overview: " + m[1]; }],
     [/^已新建分组「(.+)」$/, function (m) { return "Created group “" + m[1] + "”"; }],
-    [/^已新建分组「(.+)」（已存后端）$/, function (m) { return "Created group “" + m[1] + "” (saved)"; }]
+    [/^已新建分组「(.+)」（已存后端）$/, function (m) { return "Created group “" + m[1] + "” (saved)"; }],
+    /* R5 Fix-C: overlay toast 串（B-01 #18 / B-12）。旧版「还没加载出来」
+       两串在 R4 Fix-A 后已不在代码路径，仍留模式作兜底；「没有对应的页面」
+       为 Fix-A 后唯一无映射导航提示。 */
+    [/^入口「(.+)」没有对应的页面$/, function (m) { return "No page for the “" + (DICT[m[1]] || m[1]) + "” entry"; }],
+    [/^入口「(.+)」还没加载出来，请稍后再点一次$/, function (m) { return "The “" + (DICT[m[1]] || m[1]) + "” entry hasn't loaded yet — try again in a moment."; }],
+    [/^退出按钮还没加载出来，请稍后再点一次$/, function () { return "The sign-out button hasn't loaded yet — try again in a moment."; }],
+    [/^已把「(.+)」填进输入框，发送即可$/, function (m) { return "“" + m[1] + "” is filled in — just send it"; }],
+    [/^已回工作台，「(.+)」会填进输入框$/, function (m) { return "Back at the workbench — “" + m[1] + "” will be filled in"; }],
+    [/^语音识别：「(.+)」已填入输入框$/, function (m) { return "Voice input: “" + m[1] + "” filled in"; }]
   ];
 
   function resolveLang() {
@@ -351,7 +403,12 @@
       "color:inherit;cursor:pointer;white-space:nowrap}" +
       ".ji18n-switch:hover{border-color:rgba(140,160,190,.9)}" +
       ".ji18n-switch-login{position:fixed;top:14px;right:16px;z-index:9999;" +
-      "background:rgba(20,26,38,.85);color:#e8eef7}";
+      "background:rgba(20,26,38,.85);color:#e8eef7}" +
+      /* R5 Fix-C (B-17 ①): 未来主题工作台右栏 324px 玻璃面板顶栏
+         （数据 / 我的空间页签）会被右上角 fixed 开关盖住右缘；桌面
+         宽度下把开关左移到面板左侧，登录页与子页面（无 .wb-shell）
+         保持右上角不动。 */
+      "@media (min-width:1100px){body.jf-on:has(.wb-shell) .ji18n-switch-login{right:340px}}";
     document.head.appendChild(st);
   }
   function ensureSwitch() {

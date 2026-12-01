@@ -64,7 +64,7 @@ export function HumanKv({ data }: { data: unknown }) {
         {rows.map(([k, v]) => (
           <li key={k} className="a3-card">
             <span className="a3-tag">{KV_LABELS[k]}</span>
-            <span>{typeof v === "object" ? JSON.stringify(v) : String(v ?? "未知")}</span>
+            <span>{typeof v === "boolean" ? (v ? "是" : "否") : typeof v === "object" ? JSON.stringify(v) : String(v ?? "未知")}</span>
           </li>
         ))}
       </ul>
@@ -81,7 +81,8 @@ export function StateView(props: {
 }) {
   const { state } = props;
   if (state.kind === "loading") {
-    return <div className="wb-empty" role="status">正在加载…</div>;
+    /* R5 Fix-C (R-13): 加载面骨架屏（骨架块 + 进度文字），不再只显示旧内容。 */
+    return <div className="wb-skeleton" role="status"><div className="wb-skeleton-line wb-skeleton-title"/><div className="wb-skeleton-line"/><div className="wb-skeleton-line wb-skeleton-short"/><span className="wb-skeleton-note">正在加载…</span></div>;
   }
   if (state.kind === "locked") {
     return (
@@ -98,7 +99,8 @@ export function StateView(props: {
     );
   }
   if (props.empty) {
-    return <div className="wb-empty">{props.emptyText || "这里还没有内容。"}</div>;
+    /* R5 Fix-C (R-12): 空态带引导动作（刷新 / 返回工作台）。 */
+    return <div className="wb-empty" role="status"><p>{props.emptyText || "这里还没有内容。"}</p><div className="wb-empty-actions"><button type="button" className="wb-quiet-btn" onClick={()=>location.reload()}>刷新</button><a className="wb-quiet-btn" href="#/p/workbench">返回工作台</a></div></div>;
   }
   return <>{props.children}</>;
 }

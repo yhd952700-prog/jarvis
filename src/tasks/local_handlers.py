@@ -12,6 +12,9 @@
   通知走托盘气泡/控制台，失败由排程器重试并最终进死信。
 * `liuhao.backup.daily` —— 每日自动备份（`src/backup/auto_backup.py`），
   每天本地时间 03:00 跑一次，留最近 7 天；跑完按日期重新入队下一天。
+* `liuhao.retention.daily` —— 每日自动清理（R5-24a，
+  `src/data_retention.py`），每天本地时间 03:30 按保留期清理对话 /
+  知识 / 工作流 / 简报四类过期数据，缺文件跳过；跑完自续排下一天。
 * `liuhao.email.poll` —— 邮件规则轮询（`src/ai/email_rules.py`），
   周期拉 Gmail 未读按规则建草稿计划；开关默认关、Google 没接通时
   如实跳过，只按间隔重新入队自己。
@@ -37,6 +40,7 @@ from src.backup.auto_backup import (
     run_daily_auto_backup,
 )
 from src.common.engines import data_dir
+from src.data_retention import prune_all, retention_settings
 from src.tasks.local_scheduler import LocalScheduler
 from src.tasks.reminder_time import local_timezone
 from src.tasks.reminders import (
@@ -57,6 +61,12 @@ MIN_HEARTBEAT_SECONDS = 10.0
 
 DAILY_BACKUP_JOB = "liuhao.backup.daily"
 BACKUP_JOB_KEY_PREFIX = "liuhao.backup.daily"
+
+#: R5-24a 每日自动清理：每天本地时间 03:30 跑一次（避开 03:00 备份）。
+RETENTION_JOB = "liuhao.retention.daily"
+RETENTION_JOB_KEY_PREFIX = "liuhao.retention.daily"
+RETENTION_HOUR = 3
+RETENTION_MINUTE = 30
 
 EMAIL_POLL_JOB = "liuhao.email.poll"
 EMAIL_POLL_KEY_PREFIX = "liuhao.email.poll"
@@ -183,6 +193,72 @@ async def daily_backup(
         payload={},
     )
     return {"backup_id": meta.backup_id, "next_run_at": next_run_at.isoformat()}
+
+
+def next_daily_retention_run(now: Optional[datetime] = None) -> datetime:
+    """下一个本地时间 03:30（aware；与 next_daily_backup_run 同口径）。
+
+    03:30 刻意避开 03:00 的每日备份：清理与备份不同时抢库。
+    """
+    tz = local_timezone()
+    current = now or datetime.now(timezone.utc)
+    if current.tzinfo is None:
+        current = current.replace(tzinfo=timezone.utc)
+    current = current.astimezone(tz)
+    target = current.replace(
+        hour=RETENTION_HOUR, minute=RETENTION_MINUTE, second=0, microsecond=0
+    )
+    if target <= current:
+        target += timedelta(days=1)
+    return target
+
+
+def _retention_job_key(run_at: datetime) -> str:
+    """按目标日期派生的 job_key：种子与自调度用同一个 key，重启后重复
+    入队会返回已有的 job id，不会同一天清两次。"""
+    return f"{RETENTION_JOB_KEY_PREFIX}:{run_at.date().isoformat()}"
+
+
+async def retention_daily(
+    scheduler: LocalScheduler,
+    **_: Any,
+) -> Dict[str, Any]:
+    """跑一次四类自动清理（R5-24a），并按自调度模式排下一天 03:30。
+
+    先排下一天再清理：清理中途失败/崩溃也不丢次日链（备份是跑完再排，
+    这里刻意反过来——清理失败靠排程器重试，次日链不能断）。
+    """
+    next_run_at = next_daily_retention_run(scheduler.now())
+    scheduler.enqueue(
+        RETENTION_JOB,
+        run_at=next_run_at,
+        job_key=_retention_job_key(next_run_at),
+        payload={},
+    )
+    settings = retention_settings()
+    if not settings.get("enabled", True):
+        scheduler.audit_event(
+            "local_scheduler.retention.daily",
+            "skipped",
+            {"reason": "disabled", "scheduler_owner": scheduler.owner},
+        )
+        return {"status": "skipped", "next_run_at": next_run_at.isoformat()}
+    try:
+        result = await asyncio.to_thread(prune_all, data_dir(), settings)
+    except Exception as exc:  # noqa: BLE001 - 清理失败要进死信，不能静默跳过
+        logger.exception("每日自动清理失败：%s", exc)
+        scheduler.audit_event(
+            "local_scheduler.retention.daily",
+            "error",
+            {"error": str(exc), "scheduler_owner": scheduler.owner},
+        )
+        raise
+    scheduler.audit_event(
+        "local_scheduler.retention.daily",
+        "success",
+        {"counts": result, "scheduler_owner": scheduler.owner},
+    )
+    return {**result, "next_run_at": next_run_at.isoformat()}
 
 
 def email_poll_interval_seconds() -> float:
@@ -403,6 +479,13 @@ def register_local_jobs(
         _make_daily_backup_handler(scheduler),
         reentrant=True,
     )
+    # 每日自动清理（R5-24a）：四类数据按保留期删除，缺文件跳过；
+    # 同名作业默认串行（concurrency_key=job_name），不会自己跟自己重叠。
+    scheduler.register(
+        RETENTION_JOB,
+        _make_retention_handler(scheduler),
+        reentrant=True,
+    )
     # 邮件规则轮询：处理本身有 seen 落盘去重，崩溃后重跑不会重复建计划；
     # 开关默认关，没开时 handler 只如实跳过并续排下一轮。
     scheduler.register(
@@ -587,6 +670,15 @@ def seed_local_jobs(scheduler: LocalScheduler) -> List[int]:
         job_key=_daily_backup_job_key(backup_run_at),
         payload={},
     )
+    # 每日自动清理：首启排到下一个本地时间 03:30（避开 03:00 备份）。
+    # job_key 按目标日期派生，重启后重复入队会返回已有 job id。
+    retention_run_at = next_daily_retention_run(scheduler.now())
+    retention_job_id = scheduler.enqueue(
+        RETENTION_JOB,
+        run_at=retention_run_at,
+        job_key=_retention_job_key(retention_run_at),
+        payload={},
+    )
     # 邮件规则轮询：首启排在第一个间隔之后；job_key 按目标时刻派生，
     # 重启重复入队返回已有 job id。开关没开时它只空转续排，不拉邮件。
     email_run_at = scheduler.now() + timedelta(seconds=email_poll_interval_seconds())
@@ -612,7 +704,7 @@ def seed_local_jobs(scheduler: LocalScheduler) -> List[int]:
         job_key=f"{BOT_PATROL_KEY_PREFIX}:{patrol_run_at.isoformat()}",
         payload={"interval_seconds": bot_patrol_interval_seconds()},
     )
-    return [job_id, backup_job_id, email_job_id, triggers_job_id, patrol_job_id]
+    return [job_id, backup_job_id, retention_job_id, email_job_id, triggers_job_id, patrol_job_id]
 
 
 def _make_heartbeat_handler(scheduler: LocalScheduler):
@@ -625,6 +717,13 @@ def _make_heartbeat_handler(scheduler: LocalScheduler):
 def _make_daily_backup_handler(scheduler: LocalScheduler):
     async def handler(**payload: Any) -> Dict[str, Any]:
         return await daily_backup(scheduler, **payload)
+
+    return handler
+
+
+def _make_retention_handler(scheduler: LocalScheduler):
+    async def handler(**payload: Any) -> Dict[str, Any]:
+        return await retention_daily(scheduler, **payload)
 
     return handler
 

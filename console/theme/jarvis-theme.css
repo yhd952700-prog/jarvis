@@ -76,6 +76,11 @@ body { background: #171009; }
   background: #1a120b !important; border: 1px solid #4a3826 !important; color: #f5ecdf !important; border-radius: 12px;
 }
 .wb-primary-btn { background: linear-gradient(135deg, #e09a49, #b06f27) !important; color: #fff8ef !important; border-radius: 12px; }
+/* R5 Fix-C (R-03): 登录 tab 选中态与提交钮同一铜色渐变。根因是 bundle
+   CSS 后于本文件加载，:root --os-accent 被 bundle 的亮蓝 #57b6ff 抢走，
+   tab（走 var(--os-accent)）亮蓝、提交钮（本文件渐变）铜色，双强调色。
+   此处把 tab 选中态写死为与 .wb-primary-btn 同款渐变，每主题单一强调色。 */
+.os-login-tabs button[aria-selected="true"] { background: linear-gradient(135deg, #e09a49, #b06f27) !important; color: #fff8ef !important; border-color: #b06f27 !important; }
 
 /* chat column: wider, calmer */
 .wb-chat { background: transparent !important; }

@@ -79,7 +79,13 @@
 
   /* ================= theme switch (both modes) ================= */
   function ensureSwitch() {
-    var host = document.querySelector(".os-topbar-actions") || document.querySelector(".os-topbar");
+    /* R5 Fix-C (R5-20 §3): wb 壳无 .os-topbar，旧宿主恒为 null，
+       #jf-switch 从未落地；工作台唯一的切换钮又在被 future CSS
+       全藏的 .wb-rail 里，故 future 态切回须清 localStorage。无顶栏
+       时把开关挂进未来主题右栏页签行（#jf-tabs，桌面常驻、平板/手机
+       随抽屉打开），双向可见可点。 */
+    var host = document.querySelector(".os-topbar-actions") || document.querySelector(".os-topbar")
+      || document.getElementById("jf-tabs");
     if (!host || document.getElementById("jf-switch")) return;
     var wrap = document.createElement("span"); wrap.className = "jf-switch"; wrap.id = "jf-switch";
     var bf = document.createElement("button"); bf.type = "button"; bf.textContent = "未来";
@@ -291,6 +297,35 @@
     if (typeof window.__jarvisNav === "function") window.__jarvisNav("workbench");
     else location.hash = "#/p/workbench";
     toast("已回工作台，「" + text + "」会填进输入框");
+  }
+
+  /* R5 Fix-C (A-19): 未来主题退出登录，与经典主题 Boss 面板同口径——
+     单会话 POST /v1/auth/logout（吊销本次 token 及 refresh_token），
+     绝不调 logout-all（退出全部设备只在「我的账号与安全」页内自选）。 */
+  function signOut() {
+    var token = "", refresh = "";
+    try {
+      var raw = localStorage.getItem("liuhao.session") || sessionStorage.getItem("liuhao.session.tab") || "";
+      var s = raw ? JSON.parse(raw) : null;
+      if (s) { token = s.token || ""; refresh = s.refreshToken || ""; }
+    } catch (e) {}
+    function finish() {
+      try {
+        localStorage.removeItem("liuhao.session");
+        sessionStorage.removeItem("liuhao.session.tab");
+      } catch (e) {}
+      location.reload();
+    }
+    if (!token) { finish(); return; }
+    var body = {};
+    if (refresh) body.refresh_token = refresh;
+    fetch("/v1/auth/logout", {
+      method: "POST",
+      headers: { "Content-Type": "application/json",
+                 "X-Liuhao-Token": "Bearer " + token,
+                 "Authorization": "Bearer " + token },
+      body: JSON.stringify(body)
+    }).then(finish, finish);
   }
 
   /* ================= topbar status + quiet ================= */
@@ -515,6 +550,17 @@
       all.appendChild(list);
     });
     box.appendChild(all);
+    /* R5 Fix-C (A-19 + F10): 未来主题此前无退出路径（经典主题 Boss 面板
+       有 Sign out，未来主题无）；页脚补退出登录与打印。 */
+    var foot = document.createElement("div"); foot.className = "jf-space-foot";
+    var printBtn = document.createElement("button"); printBtn.type = "button";
+    printBtn.className = "jf-space-foot-btn"; printBtn.textContent = "打印";
+    printBtn.addEventListener("click", function () { window.print(); });
+    var loBtn = document.createElement("button"); loBtn.type = "button";
+    loBtn.className = "jf-space-foot-btn jf-space-logout"; loBtn.textContent = "退出登录";
+    loBtn.addEventListener("click", function () { signOut(); });
+    foot.appendChild(printBtn); foot.appendChild(loBtn);
+    box.appendChild(foot);
     box._dBtn = dBtn; box._aBtn = aBtn;
     host.appendChild(box);
     setSpaceFace("daily");

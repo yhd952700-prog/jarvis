@@ -152,3 +152,46 @@ body.jf-on .a3-page{position:static;width:100%}
 @media (min-width:1100px){body.jf-on .wb-shell{height:auto;min-height:100dvh}}
 .wb-shell{min-height:100dvh}
 .wb-kv{margin:0;display:flex;flex-direction:column;gap:6px}.wb-kv-row{display:flex;gap:12px;align-items:baseline}.wb-kv-row dt{flex:0 0 110px;color:var(--os-text-dim,#7a6a55);font-size:13px}.wb-kv-row dd{margin:0;flex:1;word-break:break-word}
+
+/* ==== R5 Fix-C (console: 英文 + 美学 + UI) ==== */
+/* R-13/F07 骨架屏：加载态一律先出骨架块 + 进度文字，不再直接显示旧内容。
+   构建产物 grep "skeleton" 命中即实现在位（R5 基线为 0 次）。 */
+.wb-skeleton{display:flex;flex-direction:column;gap:10px;padding:4px 0}
+.wb-skeleton-line{height:14px;border-radius:7px;background:linear-gradient(90deg,var(--os-panel,#fffdf8) 25%,var(--os-panel-hover,#f3ecdc) 50%,var(--os-panel,#fffdf8) 75%);background-size:200% 100%;animation:wb-shimmer 1.2s linear infinite}
+.wb-skeleton-line.wb-skeleton-title{height:22px;width:38%}
+.wb-skeleton-line.wb-skeleton-short{width:55%}
+.wb-skeleton-card{height:64px;border-radius:12px;background:linear-gradient(90deg,var(--os-panel,#fffdf8) 25%,var(--os-panel-hover,#f3ecdc) 50%,var(--os-panel,#fffdf8) 75%);background-size:200% 100%;animation:wb-shimmer 1.2s linear infinite}
+.wb-skeleton-note{color:var(--os-text-dim,#7a6a55);font-size:13px}
+@keyframes wb-shimmer{from{background-position:200% 0}to{background-position:-200% 0}}
+@media (prefers-reduced-motion: reduce){.wb-skeleton-line,.wb-skeleton-card{animation:none}}
+/* R5-23 F08 截断：省略号 / 多行截断工具类（基线 dist 与 console-src 均为 0 命中）。 */
+.wb-ellipsis{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wb-clamp-2{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+/* B-17 ② 作者名竖排：作者列不换行、不收缩，超长截断（与 F08 同口径）。 */
+.wb-msg-author{flex:none;max-width:72px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* B-17 ④ 长 token 裁切：消息正文允许在任意字符处断行，不再裁半词。 */
+.wb-msg-text{overflow-wrap:anywhere;word-break:break-word}
+/* R5-20 触控：首跑向导时区 SELECT 高 35px → ≥44px（360/390/412 三宽度同根）。 */
+.wb-tz-form select{min-height:44px;min-width:44px}
+/* B-17 ③ composer 与聊天正文重叠：列表须能收缩、composer 不参与压缩。 */
+.wb-chat-list{min-height:0}
+.wb-composer{flex:none}
+/* R5-23 F10 打印：打印时只留正文，导航/输入区/悬浮层全部退场。 */
+@media print{
+  .wb-rail,.wb-right,.wb-composer,.jt-boss-card,.jt-boss-panel,.jf-space-fab,#jf-stage,.ji18n-switch,.wb-msg-actions{display:none !important}
+  .wb-shell{display:block;min-height:0}
+  .wb-main{padding:0}
+  .wb-chat-list{overflow:visible}
+  body{background:#fff;color:#000}
+}
+/* R-20 审批卡四态状态标签：待批 / 已批准 / 已拒绝 / 已过期，各态独立配色。 */
+.wb-approval-status{display:inline-block;padding:2px 10px;border-radius:999px;font-size:12px;font-weight:600;margin:0 0 8px}
+.wb-approval-status[data-status="pending"]{background:rgba(217,144,63,.16);color:#eda963;border:1px solid #d9903f}
+.wb-approval-status[data-status="approved"]{background:rgba(74,222,128,.14);color:#4ade80;border:1px solid #4ade80}
+.wb-approval-status[data-status="rejected"]{background:rgba(240,147,126,.14);color:#f0937e;border:1px solid #f0937e}
+.wb-approval-status[data-status="expired"]{background:rgba(140,160,190,.14);color:#8ca0be;border:1px solid #8ca0be}
+/* R-12 空态引导动作：每个空态都带「刷新 / 返回工作台」两个下一步。 */
+.wb-empty-actions{display:flex;gap:8px;justify-content:center;margin-top:14px;flex-wrap:wrap}
+.wb-empty-actions .wb-quiet-btn{text-decoration:none;display:inline-flex;align-items:center;min-height:44px}
+/* R5-23 F09 滚动加载：哨兵行（IntersectionObserver 目标）。 */
+.wb-load-more{display:flex;justify-content:center;padding:8px 0}

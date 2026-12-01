@@ -162,6 +162,10 @@ body.jf-on .wb-dialog input, body.jf-on .wb-dialog select, body.jf-on .wb-search
   background: #081426 !important; border: 1px solid #24507e !important; color: #e8f3ff !important;
 }
 body.jf-on .wb-primary-btn { background: linear-gradient(135deg, #2aa7dd, #15719e) !important; color: #f0faff !important; }
+/* R5 Fix-C (R-03): 未来主题登录 tab 选中态与提交钮同一青蓝渐变，
+   与经典主题同口径（每主题单一强调色；未来主题此前已为单一蓝色，
+   此处写死防 bundle :root --os-accent 抢色回潮）。 */
+body.jf-on .os-login-tabs button[aria-selected="true"] { background: linear-gradient(135deg, #2aa7dd, #15719e) !important; color: #f0faff !important; border-color: #38b6e8 !important; }
 /* composer must survive a 352px glass panel: wrap the row, drop the long hint prose */
 body.jf-on .wb-composer-row { flex-wrap: wrap; row-gap: 6px; }
 body.jf-on .wb-composer textarea { flex: 1 1 150px; min-width: 140px; }
@@ -182,6 +186,13 @@ body.jf-on .wb-inbox-item, body.jf-on .wb-spaces-item, body.jf-on .wb-space-deta
   color: #9fc3e8; font-size: 13px; padding: 7px 0; border-radius: 10px; cursor: pointer; letter-spacing: .08em;
 }
 .jf-tabs button.jf-tab-on { background: linear-gradient(135deg, rgba(42,167,221,.32), rgba(21,113,158,.32)); color: #dff2ff; border-color: #38b6e8; }
+/* R5 Fix-C (R5-20 §3): 主题开关挂进页签行时的槽位（不拉伸、不挤页签）。 */
+.jf-tabs .jf-switch { flex: none; margin-left: auto; align-self: center; }
+/* R5 Fix-C (A-19 + F10): 我的空间页脚——打印与退出登录。 */
+.jf-space-foot { display: flex; gap: 8px; padding: 12px 2px 4px; border-top: 1px solid #1d3a5f; margin-top: 10px; }
+.jf-space-foot-btn { flex: 1; background: rgba(16, 38, 68, .55); border: 1px solid #1d3a5f; color: #9fc3e8; font-size: 13px; padding: 9px 0; border-radius: 10px; cursor: pointer; min-height: 44px; }
+.jf-space-foot-btn:hover { border-color: #38b6e8; color: #6fd3ff; }
+.jf-space-foot-btn.jf-space-logout:hover { border-color: #f0937e; color: #f0937e; }
 .jf-tab-badge {
   position: absolute; top: -7px; right: -4px; min-width: 18px; height: 18px; padding: 0 5px;
   border-radius: 999px; background: #f59e0b; color: #1c1005; font-size: 11px; line-height: 18px;

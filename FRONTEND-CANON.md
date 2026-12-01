@@ -229,3 +229,10 @@
 - **变更**：仅 `console-src/src/pages/Workbench.tsx` 一处——审批卡（双主题共用卡面）在说明下新增可撤性一行，渲染后端富集的 `reversibility`（标签 + 补救一句话；字段缺失时按「不可撤销」兜底明示），经 stage 管线重建。后端变更（不在本节登记范围）：`src/gateway/approvals.py` 集中分类映射 + `_enrich` 富集，见 SECFIX-REPORT。
 - **签章**：随变更重签（58 文件，指纹 `3d168a023787932d…`），`api_contract=1`、`frontend_version=0.6.0-a3` 沿用。
 - **验证**：构建产物 Workbench chunk 可读到可撤性字段渲染（`wb-approval-reversibility`）；护栏五项复跑见 SECFIX-REPORT。
+
+### 2026-12-01 · 第三季收官 R5 · 修复批 Fix-C（console：英文 + 美学 + 老化 + UI）
+
+- **来源**：R5 排名 R5-12/R5-13/R5-17/R5-18/R5-20/R5-23/R5-24a——英文轮 B-01 18 条卡内未译串、美学红线 5 项（R-03/R-02/R-12/R-20/R-13）、英文校对余项（B-12/B-17/B-08/A-01/A-03/A-07/A-12/A-13/A-19）、触控三宽度与主题切换单向（R5-20）、UI 缺失三项（F08/F09/F10）、四类数据无自动清理（R5-24a）。证据在仓库外 `upgrade3-evidence/closing/r5/`。
+- **变更**：仅 `console-src/` 源码 + 主题资产 + 保留后端，经 stage 管线重建——i18n 字典补 18 条 + toast/Pattern 兜底；登录 tab 选中态与提交钮同一强调色渐变（双主题各一色）；空面 13 键中文标签 + 内部值整行隐藏 + 句中 /v1/… 脱敏；空态带刷新/返回工作台；审批卡四态标签（待批/已批准/已拒绝/已过期）+ 决定后按钮禁用；加载面骨架屏（App/States/StateView 三处）；知识搜索改 POST + 上传入口；用量页补 layer0/unit-cost；时区 SELECT ≥44px；未来主题开关挂进页签行（双向可见可点）+ 我的空间页脚退出登录/打印；工作台历史滚动加载（首屏 50 条 + IntersectionObserver 续取）+ 打印钮；截断工具类 + 作者列不换行 + 长 token 断行 + @media print。后端新增 `src/data_retention.py`（四类按保留期清理，默认各 365 天，环境变量可配；企业库只硬删已软删文档）与每日 03:30 作业 `liuhao.retention.daily`。内容级对账（去哈希名比对）：抽查 About/OpsPage 两 chunk 逐字相同，Workbench 仅含新实现；theme 目录仅四处改动文件有差。
+- **签章**：随变更重签（58 文件，指纹 `fa309e7689a2060b…`），`api_contract=1`、`frontend_version=0.6.0-a3` 沿用。注：基线 7df13d9d 的签章自 4963cc6e 起未刷新（签 3d168a02… vs 7df13d9d 实际指纹 40ddefc8…），R4 rebuild 未重签；本次重签一并纠正。另：验证中发现 B-01 属性翻转（工作台品牌钮 aria-label/title 被主题 tick 反复写回中文，见本节补记），只改 `console/theme/jarvis-theme.js` 一处（fixBrandButton 缺失时才填），stage 重建后 vite 产物字节一致、仅主题文件有差，随本次重签（指纹 ed9c2a43… → fa309e76…）。
+- **验证**：构建产物 grep——wb-skeleton / window.print / wb-approval-status / wb-load-more / @media print 均在位；保留测试 `tests/test_data_retention.py` 12/12 通过；排程器既有测试 29/29 通过；护栏五项全 PASS；网关/浏览器验证（英文轮抽查、美学重拍、触控复查）待点火门开后补。

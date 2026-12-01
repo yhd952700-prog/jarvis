@@ -1246,8 +1246,15 @@
   function fixBrandButton() {
     var btn = document.querySelector(".wb-workspace-btn");
     if (btn) {
-      btn.title = "贾维斯主页 · 聊天主入口";
-      btn.setAttribute("aria-label", "回贾维斯主页");
+      /* R5 Fix-C (B-01 attr flip-flop): this tick re-asserted both
+         strings in Chinese on every pass while the i18n overlay
+         translated them back to English on its own pass, so the
+         observed language flip-flopped with tick timing (v1 caught EN,
+         v2 caught zh). Only fill when absent: after a React re-render
+         the overlay re-translates the fresh Chinese values within its
+         own debounce, and once translated they stay English. */
+      if (!btn.getAttribute("aria-label")) btn.setAttribute("aria-label", "回贾维斯主页");
+      if (!btn.title) btn.title = "贾维斯主页 · 聊天主入口";
     }
     if (!document._jtBrandBound) {
       document._jtBrandBound = true;
