@@ -1028,8 +1028,13 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             CorrectionRuleStoreError,
             add_correction_rule,
         )
+        from .policy import principal_may_write
 
         principal = _require(viewer)
+        # R5-1: global rules affect every employee -- a viewer
+        # (read-only scopes only) may not write them.
+        if not principal_may_write(principal):
+            raise _http(403, "write_role_required", "该操作需要管理员或管理者权限，只读账号不能执行。")
         try:
             rule = add_correction_rule(
                 GLOBAL_SCOPE, req.content, source=req.source, by=principal or "owner"

@@ -111,7 +111,10 @@ def test_gateway_router_endpoints(center, monkeypatch):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
     from src.gateway import connection_center as gw
-    from src.gateway.account_context import require_account_principal
+    from src.gateway.account_context import (
+        require_account_principal,
+        require_write_account_principal,
+    )
 
     class Ctx:
         principal = "owner"
@@ -120,6 +123,9 @@ def test_gateway_router_endpoints(center, monkeypatch):
     app = FastAPI()
     app.include_router(gw.router)
     app.dependency_overrides[require_account_principal] = lambda: Ctx()
+    # R5-1：revoke / visible-bots 改走写角色门（require_write_account_principal），
+    # 否则真实依赖会要求 bearer token 而返回 401。
+    app.dependency_overrides[require_write_account_principal] = lambda: Ctx()
     monkeypatch.setenv("LIUHAO_GITHUB_OAUTH_CLIENT_ID", "stub-client")
     try:
         with TestClient(app) as client:

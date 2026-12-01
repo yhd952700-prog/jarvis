@@ -5403,6 +5403,21 @@ def hire_employees_batch(
     重名不会覆盖、也不会让整批失败；未知能力等校验失败会带明确原因。
     """
     viewer = _as_viewer(viewer)
+    # R5-1: batch hiring writes shared employee state -- a viewer
+    # (read-only scopes only) may not do it. ``viewer is None`` only
+    # happens on direct in-process calls without a request principal;
+    # those keep the old behaviour.
+    if viewer is not None:
+        from .policy import principal_may_write
+
+        if not principal_may_write(viewer.principal):
+            raise HTTPException(
+                status_code=403,
+                detail={
+                    "code": "WRITE_ROLE_REQUIRED",
+                    "message": "该操作需要管理员或管理者权限，只读账号不能执行。",
+                },
+            )
     mgr = AIStateManager()
     items = [item.model_dump() for item in req.employees]
     result = mgr.hire_employees(

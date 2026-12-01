@@ -14,7 +14,11 @@ from pydantic import BaseModel
 
 from ..sync import service as sync_service
 from ..sync import state as sync_state
-from .account_context import AccountContext, require_account_principal
+from .account_context import (
+    AccountContext,
+    require_account_principal,
+    require_write_account_principal,
+)
 
 router = APIRouter(prefix="/v1/sync", tags=["sync"])
 peer_router = APIRouter(prefix="/v1/sync/peer", tags=["sync-peer"])
@@ -36,20 +40,20 @@ def status(context: AccountContext = Depends(require_account_principal)) -> Dict
 
 
 @router.post("/pairing-token")
-def pairing_token(context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+def pairing_token(context: AccountContext = Depends(require_write_account_principal)) -> Dict[str, Any]:
     """签发配对令牌（明文只显示这一次，请抄到另一台设备上登记）。"""
     token = sync_state.create_pairing_token(context.principal)
     return {"token": token, "note": "只显示这一次：把这串令牌填到另一台设备的「登记对端」里。"}
 
 
 @router.post("/peers")
-def add_peer(body: PeerIn, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+def add_peer(body: PeerIn, context: AccountContext = Depends(require_write_account_principal)) -> Dict[str, Any]:
     sync_state.add_peer(body.name, body.base_url, body.token)
     return {"ok": True, "status": sync_service.sync_status(context.principal)}
 
 
 @router.post("/enable")
-def enable(body: EnableIn, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+def enable(body: EnableIn, context: AccountContext = Depends(require_write_account_principal)) -> Dict[str, Any]:
     sync_state.set_enabled(body.enabled)
     return {"ok": True, "status": sync_service.sync_status(context.principal)}
 

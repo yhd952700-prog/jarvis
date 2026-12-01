@@ -46,7 +46,7 @@ from ..common.data_paths import resolve_store_path
 from ..common.input_guard import normalize_required_name, reject_unsafe_text
 from ..kernels.identity import _accounts
 from .account_context import deny
-from .policy import require_bearer_payload
+from .policy import principal_may_write, require_bearer_payload
 
 logger = logging.getLogger(__name__)
 
@@ -545,6 +545,10 @@ def create_project(
     viewer: Any = Depends(_projects_viewer),
 ) -> Dict[str, Any]:
     """人类主权创建一个项目（容器），归属固定为令牌主体。"""
+    # R5-1: projects are shared/global state -- a viewer (read-only
+    # scopes only) may not create them.
+    if not principal_may_write(viewer.principal):
+        raise deny(403, "WRITE_ROLE_REQUIRED", "该操作需要管理员或管理者权限，只读账号不能执行。")
     store = ProjectStore()
     try:
         project = store.create(

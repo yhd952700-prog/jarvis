@@ -700,6 +700,116 @@ def _scheduler_readiness(
     return check, f"Scheduler: {detail} -- reminders will not fire"
 
 
+# 例程 tick 心跳：每 60 秒一轮，3 轮（180 秒）未见心跳即停滞。
+_ROUTINES_TICK_STALE_AFTER_S = 180.0
+# 启动宽限：首轮 tick 在启动后 60 秒，开机汇总可能先占一段时间。
+_ROUTINES_TICK_START_GRACE_S = 180.0
+
+
+def _routines_tick_readiness(thread: Any, state: Any, wired: bool) -> tuple:
+    """把例程 tick 心跳翻成就绪检查项（R5-5 F-5，不另建状态）。
+
+    唯一事实来源是 ``main.py`` lifespan 写入 ``app.state`` 的
+    ``routines_tick_thread`` 与 ``routines_tick_state``（tick 线程每轮更新）。
+    F-5 的教训：ready 只覆盖 LocalScheduler 时，tick 线程悄悄停摆而探针
+    全程报 200——线程死了或心跳停了，这里必须 ``unhealthy``（阻断级，
+    与排程器 ``start_error`` 同级），不能装饰成 ``degraded`` 或放过。
+    启动宽限内（线程活着、首轮 tick 尚未到点）报 healthy“启动中”，
+    不把每次开机的正常等待报成故障。
+    """
+    if not wired:
+        # 非网关进程内的直接调用（旧内部调用方/单测）：不臆造 tick 状态。
+        return None, ""
+    if thread is None and not state:
+        # lifespan 未跑到 routines 线程启动：不臆造状态。
+        return None, ""
+
+    check: Dict[str, Any] = {"display_name": "例程定时触发"}
+    alive = bool(thread is not None and getattr(thread, "is_alive", lambda: False)())
+    check["thread_alive"] = alive
+    st = state if isinstance(state, dict) else {}
+    tick_count = st.get("tick_count")
+    if isinstance(tick_count, int):
+        check["tick_count"] = tick_count
+    last_tick_at = st.get("last_tick_at")
+    if isinstance(last_tick_at, (int, float)):
+        check["last_tick_at"] = last_tick_at
+    last_fired = st.get("last_fired")
+    if isinstance(last_fired, int):
+        check["last_fired"] = last_fired
+    last_error = str(st.get("last_error") or "").strip()
+    if last_error:
+        check["last_error"] = last_error[:200]
+
+    if not alive:
+        detail = "例程 tick 线程已停止，定时例程不会触发"
+        check.update(
+            {
+                "status": "unhealthy",
+                "display_status": "例程 tick 已停止",
+                "user_message": f"{detail}，请到诊断页查看技术细节。",
+            }
+        )
+        return check, f"Routines tick: {detail}"
+
+    now_mono = time.monotonic()
+    last_mono = st.get("last_tick_monotonic")
+    if not isinstance(last_mono, (int, float)):
+        started_mono = st.get("started_monotonic")
+        age = (
+            now_mono - started_mono
+            if isinstance(started_mono, (int, float))
+            else float("inf")
+        )
+        if age > _ROUTINES_TICK_START_GRACE_S:
+            detail = (
+                f"例程 tick 启动后 {age:.0f} 秒仍未执行过一次检查"
+                "（可能卡在开机汇总），定时例程不会触发"
+            )
+            check.update(
+                {
+                    "status": "unhealthy",
+                    "display_status": "例程 tick 未启动",
+                    "user_message": f"{detail}，请到诊断页查看技术细节。",
+                }
+            )
+            return check, f"Routines tick: {detail}"
+        check.update(
+            {
+                "status": "healthy",
+                "starting": True,
+                "display_status": "例程 tick 启动中",
+                "user_message": "例程 tick 正在启动，首次检查在启动后 60 秒内执行。",
+            }
+        )
+        return check, ""
+
+    stale_s = now_mono - float(last_mono)
+    if stale_s > _ROUTINES_TICK_STALE_AFTER_S:
+        detail = (
+            f"例程 tick 已停滞 {stale_s:.0f} 秒未执行"
+            "（超过 3 个 60 秒周期），定时例程可能不会触发"
+        )
+        check.update(
+            {
+                "status": "unhealthy",
+                "stale_seconds": round(stale_s, 1),
+                "display_status": "例程 tick 已停滞",
+                "user_message": f"{detail}，请到诊断页查看技术细节。",
+            }
+        )
+        return check, f"Routines tick: {detail}"
+
+    check.update(
+        {
+            "status": "healthy",
+            "display_status": "例程 tick 运行中",
+            "user_message": "例程 tick 运行正常，定时例程会按时触发。",
+        }
+    )
+    return check, ""
+
+
 def _readiness_payload_sync(
     trace_id: str,
     *,
@@ -708,6 +818,9 @@ def _readiness_payload_sync(
     scheduler_wired: bool = False,
     scheduler_start_deadline: Any = None,
     scheduler_start_timeout_s: Any = None,
+    routines_tick_thread: Any = None,
+    routines_tick_state: Any = None,
+    routines_tick_wired: bool = False,
     kernel_report: Any = None,
     kernel_wired: bool = False,
 ) -> tuple:
@@ -1332,6 +1445,19 @@ def _readiness_payload_sync(
         if scheduler_error:
             errors.append(scheduler_error)
 
+    # 例程 tick（定时例程到点触发）：R5-5 F-5 之前 ready 只覆盖 LocalScheduler，
+    # tick 线程悄悄停摆时探针全程报 200。数据只读 main.py 已写入 app.state 的
+    # routines_tick_thread / routines_tick_state 心跳。
+    routines_tick_check, routines_tick_error = _routines_tick_readiness(
+        routines_tick_thread,
+        routines_tick_state,
+        routines_tick_wired,
+    )
+    if routines_tick_check is not None:
+        checks["routines_tick"] = routines_tick_check
+        if routines_tick_error:
+            errors.append(routines_tick_error)
+
     # 内核生命周期聚合项：关键内核启动时未到 READY 会阻断就绪；非关键内核
     # 未就绪只作告警。数据来自 main.py 写入 app.state 的同一份启动报告。
     kernels_check, kernels_error = _kernels_readiness(kernel_report, kernel_wired)
@@ -1427,25 +1553,33 @@ async def readiness_probe(request: Request) -> JSONResponse:
     trace_id = request.headers.get("X-Trace-ID", "unknown")
 
     # 排程器状态只从 main.py 启动时写入的 app.state 读取（同一份 start_error /
-    # running），不在探针里另建一套状态。拿不到 app（直接调用/单测）时不臆造。
+    # running），不在探针里另建一套状态。拿不到 app（直接调用/单测）时不臆造。例程
+    # tick 心跳同理：只读 main.py lifespan 写入的 routines_tick_thread/state。
     scheduler_host = None
     scheduler_boot_thread = None
     scheduler_wired = False
     scheduler_start_deadline = None
     scheduler_start_timeout_s = None
+    routines_tick_thread = None
+    routines_tick_state = None
+    routines_tick_wired = False
     kernel_report = None
     kernel_wired = False
     try:
         state = request.app.state
         scheduler_wired = True
+        routines_tick_wired = True
         kernel_wired = True
         scheduler_host = getattr(state, "local_scheduler_host", None)
         scheduler_boot_thread = getattr(state, "scheduler_host_thread", None)
         scheduler_start_deadline = getattr(state, "scheduler_start_deadline", None)
         scheduler_start_timeout_s = getattr(state, "scheduler_start_timeout_s", None)
+        routines_tick_thread = getattr(state, "routines_tick_thread", None)
+        routines_tick_state = getattr(state, "routines_tick_state", None)
         kernel_report = getattr(state, "kernel_lifecycle_report", None)
     except Exception:  # pragma: no cover - 非网关请求对象（直接调用）
         scheduler_wired = False
+        routines_tick_wired = False
 
     try:
         response_data, status_code = await _run_probe(
@@ -1456,6 +1590,9 @@ async def readiness_probe(request: Request) -> JSONResponse:
                 scheduler_wired=scheduler_wired,
                 scheduler_start_deadline=scheduler_start_deadline,
                 scheduler_start_timeout_s=scheduler_start_timeout_s,
+                routines_tick_thread=routines_tick_thread,
+                routines_tick_state=routines_tick_state,
+                routines_tick_wired=routines_tick_wired,
                 kernel_report=kernel_report,
                 kernel_wired=kernel_wired,
             )

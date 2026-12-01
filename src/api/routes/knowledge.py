@@ -225,6 +225,29 @@ def _knowledge_scope(request: Request) -> KnowledgeScope:
     return _scope_from_account_context(require_account_principal(payload=payload))
 
 
+def _knowledge_write_scope(request: Request) -> KnowledgeScope:
+    """Write variant of :func:`_knowledge_scope` (R5-1).
+
+    Same account scope, but a viewer (read-only scopes only) is refused
+    403 before the handler runs -- the shared knowledge write gate.
+    Read endpoints keep :func:`_knowledge_scope`.
+    """
+    from src.gateway.account_context import require_account_principal
+    from src.gateway.policy import (
+        STANDARD_TOKEN_HEADER,
+        TOKEN_HEADER,
+        require_bearer_payload,
+        require_write_principal,
+    )
+
+    payload = require_bearer_payload(
+        x_liuhao_token=request.headers.get(TOKEN_HEADER),
+        authorization=request.headers.get(STANDARD_TOKEN_HEADER),
+    )
+    require_write_principal(payload=payload)
+    return _scope_from_account_context(require_account_principal(payload=payload))
+
+
 @core.get("/status")
 def knowledge_status() -> Dict[str, Any]:
     """Always 200: lets the console show "未启用" instead of hiding the feature."""
@@ -234,7 +257,7 @@ def knowledge_status() -> Dict[str, Any]:
 @core.post("/documents")
 def knowledge_ingest(
     payload: IngestRequest,
-    scope: KnowledgeScope = Depends(_knowledge_scope),
+    scope: KnowledgeScope = Depends(_knowledge_write_scope),
 ) -> Dict[str, Any]:
     try:
         return get_knowledge_service().ingest(
@@ -797,7 +820,7 @@ def knowledge_cancel_ingest_job(
 
 @documents_admin.post("/maintenance/reindex")
 def knowledge_reindex(
-    scope: KnowledgeScope = Depends(_knowledge_scope),
+    scope: KnowledgeScope = Depends(_knowledge_write_scope),
 ) -> Dict[str, Any]:
     """按当前 embedding 模型重建可见文档向量（换模型/维度漂移后的恢复入口）。"""
     try:

@@ -210,16 +210,26 @@ class CronSchedule:
         start_local = after.astimezone(tz)
         try:
             nxt = _croniter(self.expr, start_local).get_next(datetime)
-            # 秋季回拨 fold 去重（R3 F-2）：croniter 对重复小时给出双解
+            # 秋季回拨 fold 去重（R3 F-2，R5-6 修正）：croniter 对重复小时给出双解
             # （同一本地墙钟时刻先后以夏令时/标准时各出现一次），标准
             # cron 口径下同一墙钟时刻只触一次。推进起点本身就是刚触发
             # 的到点时，候选若与起点的本地墙钟时刻相同，即 fold 的第二
             # 解——跳过它取其后一解。普通日/春跳日候选墙钟时刻不会与
             # 起点相同，此分支不触发，行为不变。
-            start_wall = start_local.replace(tzinfo=None)
+            #
+            # R5-6：比较必须取分钟级——生产 tick 每 60 秒调 run_due()，
+            # 推进起点恒为非精确时刻（秒任意），含秒全等比较恒不触发，
+            # 回拨日例程两 fold 各执行一次。分钟级比较须同时限定同一
+            # 本地日期：否则次日同一分钟（如每天 08:00，起点 08:00:37
+            # 与候选次日 08:00:00 分钟相同）会被误判为 fold 第二解而
+            # 跳过一整天。fold 第二解与第一解恒为同一本地日期，次日
+            # 候选恒为不同日期，该限定不误伤。
+            start_wall = start_local.replace(tzinfo=None, second=0, microsecond=0)
+            start_date = start_local.date()
             start_utc = start_local.astimezone(timezone.utc)
             while (
-                nxt.replace(tzinfo=None) == start_wall
+                nxt.replace(tzinfo=None, second=0, microsecond=0) == start_wall
+                and nxt.date() == start_date
                 and nxt.astimezone(timezone.utc) > start_utc
             ):
                 nxt = _croniter(self.expr, nxt).get_next(datetime)

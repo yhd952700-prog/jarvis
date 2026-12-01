@@ -2116,6 +2116,22 @@ async def lifespan(app: FastAPI):
     _sched_thread.start()
     app.state.scheduler_host_thread = _sched_thread
 
+    # R5-5 F-5：例程 tick 心跳状态（/v1/ready 的 routines_tick 检查项唯一
+    # 事实来源）。tick 线程每轮更新；线程只写、探针只读，锁只保计数递增。
+    app.state.routines_tick_state = {
+        "started_at": time.time(),
+        "started_monotonic": time.monotonic(),
+        "digest_done_at": None,
+        "last_tick_at": None,
+        "last_tick_monotonic": None,
+        "tick_count": 0,
+        "last_run_due_at": None,
+        "last_fired": 0,
+        "last_error": None,
+        "last_error_at": None,
+    }
+    app.state.routines_tick_state_lock = threading.Lock()
+
     def _routines_tick() -> None:
         """例程到点检查：每 60 秒跑一次到点的定时例程。
 
@@ -2124,6 +2140,8 @@ async def lifespan(app: FastAPI):
         S3-5: 关停信号置位即退出 —— 此前是无条件 ``while True``，应用关停后
         线程仍会周期性首触会话存储单例（``get_conversation_store()``），
         在多实例/测试进程里落进后来者的数据目录建库。
+        R5-5 F-5：每轮更新 app.state.routines_tick_state 心跳；开机汇总
+        若卡住，循环首轮迟迟不来，心跳同样能暴露（线程活着、tick 不动）。
         """
         # R4 F-9061：开机先发一次错过例程汇总（与提醒汇总同形），恰好一条；
         # 错过例程本身的补做/跳过仍由 run_due 的错过规则决定，这里只通知。
@@ -2140,12 +2158,29 @@ async def lifespan(app: FastAPI):
                 )
         except Exception:  # noqa: BLE001 - 汇总失败不能阻断例程 tick
             logger.exception("missed routines digest failed")
+        with app.state.routines_tick_state_lock:
+            app.state.routines_tick_state["digest_done_at"] = time.time()
         while not app.state.background_stop.wait(60):
+            _tick_now = time.time()
+            _tick_mono = time.monotonic()
+            with app.state.routines_tick_state_lock:
+                _st = app.state.routines_tick_state
+                _st["tick_count"] += 1
+                _st["last_tick_at"] = _tick_now
+                _st["last_tick_monotonic"] = _tick_mono
             try:
                 from src.tasks.routines import RoutineRunner
 
-                RoutineRunner().run_due()
-            except Exception:  # noqa: BLE001 - tick 失败只记日志，下轮继续
+                _fired = RoutineRunner().run_due()
+                with app.state.routines_tick_state_lock:
+                    _st = app.state.routines_tick_state
+                    _st["last_run_due_at"] = _tick_now
+                    _st["last_fired"] = len(_fired or [])
+            except Exception as exc:  # noqa: BLE001 - tick 失败只记日志，下轮继续
+                with app.state.routines_tick_state_lock:
+                    _st = app.state.routines_tick_state
+                    _st["last_error"] = f"{type(exc).__name__}: {exc}"
+                    _st["last_error_at"] = _tick_now
                 logger.exception("routines tick failed")
 
     _routines_thread = threading.Thread(
@@ -3298,6 +3333,17 @@ def get_app() -> FastAPI:
     app.include_router(sync_peer_router)
     _startup_mark("路由：sync（多端同步）完成")
 
+    # 云备份快照（大升级第二季 V10，/v1/accounts/cloud-backup）：与
+    # account_backup 同一挂载口径——端点内逐个依赖 require_account_principal；
+    # 快照本体复用凭据包的收集与加密，恢复分发回既有两条恢复路径。
+    # R5-14：必须挂在 accounts 路由之前——accounts 的 GET /{principal}
+    # 会先匹配，把 /cloud-backup 当成 principal 而报 404
+    # ACCOUNT_SUBTREE_DENIED。
+    from .cloud_backup import router as cloud_backup_router
+
+    app.include_router(cloud_backup_router)
+    _startup_mark("路由：cloud_backup（云备份快照）完成")
+
     # 账号树面（注册 / 成员 / 权限 / Key 不共用 / 状态 / 恢复 / 备份）。
     # 不挂全局人类闸门：``/register``、``/activate``、``/recovery/reset``、
     # ``/backup/import``、``/roles`` 必须在登录前可用（首个注册者就是主账号）；
@@ -3314,14 +3360,6 @@ def get_app() -> FastAPI:
 
     app.include_router(account_backup_router)
     _startup_mark("路由：account_backup（已有账号合并导入）完成")
-
-    # 云备份快照（大升级第二季 V10，/v1/accounts/cloud-backup）：与
-    # account_backup 同一挂载口径——端点内逐个依赖 require_account_principal；
-    # 快照本体复用凭据包的收集与加密，恢复分发回既有两条恢复路径。
-    from .cloud_backup import router as cloud_backup_router
-
-    app.include_router(cloud_backup_router)
-    _startup_mark("路由：cloud_backup（云备份快照）完成")
 
     # TOTP 双重验证 + 备用码（查看/重新生成）：端点内部逐个依赖
     # ``require_account_principal``，ViewAs 只读视角一律拒绝；不挂全局

@@ -460,6 +460,23 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         viewer: Any = Depends(dependency),
     ) -> Dict[str, Any]:
         body = payload or FireEventRequest()
+        # R5-1: firing a workflow event is a shared write -- a viewer
+        # (read-only scopes only) may not do it. ``viewer is None`` only
+        # happens on direct in-process calls without a request principal;
+        # those keep the old behaviour.
+        from .ai_management import _as_viewer
+        from .policy import principal_may_write
+
+        real_viewer = _as_viewer(viewer)
+        if real_viewer is not None:
+            if not principal_may_write(real_viewer.principal):
+                raise HTTPException(
+                    status_code=403,
+                    detail={
+                        "code": "WRITE_ROLE_REQUIRED",
+                        "message": "该操作需要管理员或管理者权限，只读账号不能执行。",
+                    },
+                )
         try:
             started = get_workflow_scheduler().fire_event(event_name, body.payload)
         except Exception as exc:  # noqa: BLE001

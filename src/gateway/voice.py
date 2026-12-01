@@ -33,7 +33,13 @@ from src.voice.providers import (
 from src.voice.stt import stt_status, transcribe_audio
 from src.voice.tts import ZH_VOICES, DEFAULT_VOICE, synthesize_speech, tts_status
 
-from .account_context import AccountContext, deny, require_account_principal
+from .account_context import (
+    AccountContext,
+    deny,
+    require_account_principal,
+    require_write_account_principal,
+)
+from .policy import require_write_principal
 
 router = APIRouter(prefix="/v1/voice", tags=["voice"])
 
@@ -144,7 +150,10 @@ class TurnReportRequest(BaseModel):
 
 
 @router.post("/turns")
-def report_voice_turn(body: TurnReportRequest) -> Dict[str, Any]:
+def report_voice_turn(
+    body: TurnReportRequest,
+    _: str = Depends(require_write_principal),
+) -> Dict[str, Any]:
     """上报一轮对话的诊断记录（验收对表用；不进聊天历史，不存音频）。"""
     from src.voice.turns import finish_turn, note_timing, start_turn
 
@@ -222,7 +231,7 @@ def voiceprint_status_endpoint(
 
 @router.post("/voiceprint/model/download")
 def voiceprint_model_download_endpoint(
-    context: AccountContext = Depends(require_account_principal),
+    context: AccountContext = Depends(require_write_account_principal),
 ) -> Dict[str, Any]:
     """开始按需下载说话人特征模型（约 38MB，联网一次，之后离线可用）。
 
@@ -336,7 +345,7 @@ def voiceprint_calibrate_endpoint(
 
 @router.delete("/voiceprint/enroll")
 def voiceprint_delete_endpoint(
-    context: AccountContext = Depends(require_account_principal),
+    context: AccountContext = Depends(require_write_account_principal),
 ) -> Dict[str, Any]:
     """删除自己的声纹注册：记录与密文一起删，真没了（没有回收站）。"""
     from src.voice.voiceprint import delete_enrollment
@@ -354,7 +363,9 @@ def wake_status_endpoint() -> Dict[str, Any]:
 
 
 @router.post("/wake/model/download")
-def wake_model_download_endpoint() -> Dict[str, Any]:
+def wake_model_download_endpoint(
+    _: str = Depends(require_write_principal),
+) -> Dict[str, Any]:
     """开始下载 Vosk 小模型（约 44MB，联网一次；老路，唤醒已不再走 Vosk）。"""
     from src.voice.wake import start_small_model_download
 
@@ -366,7 +377,10 @@ class WakeListeningBody(BaseModel):
 
 
 @router.post("/wake/listening")
-def wake_listening_endpoint(body: WakeListeningBody) -> Dict[str, Any]:
+def wake_listening_endpoint(
+    body: WakeListeningBody,
+    _: str = Depends(require_write_principal),
+) -> Dict[str, Any]:
     """常驻监听开关：开要先有引擎与模型（没有就原样报缺什么，不瞎开）。"""
     from src.voice.wake import set_listening_enabled
 
@@ -374,7 +388,9 @@ def wake_listening_endpoint(body: WakeListeningBody) -> Dict[str, Any]:
 
 
 @router.post("/wake/kws-model/download")
-def wake_kws_model_download_endpoint() -> Dict[str, Any]:
+def wake_kws_model_download_endpoint(
+    _: str = Depends(require_write_principal),
+) -> Dict[str, Any]:
     """开始下载 KWS 唤醒模型（约 32MB，联网一次；下完验大小与 SHA-256 再解压）。"""
     from src.voice.wake import start_kws_model_download
 

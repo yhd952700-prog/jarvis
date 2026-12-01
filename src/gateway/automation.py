@@ -34,7 +34,7 @@ from ..automation.contracts import ActionRequest, AutomationError, BackendKind, 
 from ..automation.estop import get_emergency_stop
 from ..automation.gate import AutomationGate
 from ..automation.shell import describe_shell, evaluate_shell, is_shell_enabled
-from .policy import require_human_principal
+from .policy import require_human_principal, require_write_principal
 
 logger = logging.getLogger(__name__)
 
@@ -231,7 +231,7 @@ class EstopRequest(BaseModel):
 
 @router.post("/estop", response_model=Dict[str, Any])
 def automation_estop(
-    req: EstopRequest, principal: str = Depends(require_human_principal)
+    req: EstopRequest, principal: str = Depends(require_write_principal)
 ) -> Dict[str, Any]:
     """急停：立即冻结后续电脑操作（前端红色急停按钮调它）。"""
     report = get_emergency_stop().trigger(req.reason or "manual")

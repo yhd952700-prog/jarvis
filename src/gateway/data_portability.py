@@ -35,7 +35,12 @@ from fastapi import APIRouter, Depends, Response
 from pydantic import BaseModel, Field
 
 from ..kernels.identity import _accounts, get_identity_manager
-from .account_context import AccountContext, deny, require_account_principal
+from .account_context import (
+    AccountContext,
+    deny,
+    require_account_principal,
+    require_write_account_principal,
+)
 from .display import UserReadableHTTPException
 
 logger = logging.getLogger(__name__)
@@ -985,7 +990,7 @@ def export_knowledge_endpoint(
 @knowledge_router.post("/import")
 def import_knowledge_endpoint(
     payload: KnowledgeImportRequest,
-    context: AccountContext = Depends(require_account_principal),
+    context: AccountContext = Depends(require_write_account_principal),
 ) -> Dict[str, Any]:
     return import_knowledge(context, payload.documents)
 
@@ -993,7 +998,7 @@ def import_knowledge_endpoint(
 @memory_router.post("/import")
 def import_memory_endpoint(
     payload: MemoryImportRequest,
-    context: AccountContext = Depends(require_account_principal),
+    context: AccountContext = Depends(require_write_account_principal),
 ) -> Dict[str, Any]:
     return import_memories(context, payload.entries)
 

@@ -1526,6 +1526,17 @@ def http_owner_account_summary(principal: str, context: AccountContext = Depends
     return owner_account_summary(context.principal, principal)
 
 
+# R5-14：专用路由必须在通用 /{kind} 路由之前注册——FastAPI 按注册顺序
+# 匹配，否则 /assistant 会被当作 kind=assistant 命中通用路由而报 400
+# A3M_READ_KIND_INVALID。
+@router.get("/owner/accounts/{principal}/assistant")
+def http_owner_assistant(principal: str, context: AccountContext = Depends(_principal)) -> Dict[str, Any]:
+    """主账号看某子账号的助手名/头像标识（第 8 条：只接受主账号）。"""
+    _require_owner(context)
+    _require_target_in_subtree(context, principal)
+    return assistant_profile(principal)
+
+
 @router.get("/owner/accounts/{principal}/{kind}")
 def http_owner_read(
     principal: str, kind: str, context: AccountContext = Depends(_principal)
@@ -1534,14 +1545,6 @@ def http_owner_read(
     _require_owner(context)
     _require_target_in_subtree(context, principal)
     return owner_read_account(context.principal, principal, kind)
-
-
-@router.get("/owner/accounts/{principal}/assistant")
-def http_owner_assistant(principal: str, context: AccountContext = Depends(_principal)) -> Dict[str, Any]:
-    """主账号看某子账号的助手名/头像标识（第 8 条：只接受主账号）。"""
-    _require_owner(context)
-    _require_target_in_subtree(context, principal)
-    return assistant_profile(principal)
 
 
 # -- 主账号专属：吸取 -------------------------------------------------------- #

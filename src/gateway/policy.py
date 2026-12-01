@@ -336,6 +336,83 @@ def require_admin_principal(payload=Depends(require_bearer_payload)) -> str:
     return subject
 
 
+#: Account scopes that authorise a *write* on shared/global state.
+#:
+#: The viewer role preset (``ROLE_PRESETS["viewer"]`` in
+#: ``kernels.identity._accounts``) holds only read scopes
+#: (``account:read``, ``account:audit_read``, ``account:usage_read``,
+#: ``model:use``). Manager/operator presets add exactly these three
+#: write-ish scopes; the root holds them implicitly. A write gate built
+#: on this set therefore admits root + manager + operator and refuses
+#: viewer -- the same line the corner sweep (R5 C2/C3) draws between
+#: "manager 200" and "viewer 403".
+_WRITE_PERMISSION_SCOPES = frozenset(
+    {"account:manage_children", "account:grant", "model:manage"}
+)
+
+
+def principal_may_write(principal: str) -> bool:
+    """Whether ``principal`` may perform shared/global writes.
+
+    Single source of truth for the write gate, keyed on the **live
+    account node** (not on token claims, so a permission change bites
+    on the next request without waiting for re-login):
+
+    * no account node (legacy / standalone deployment) -- the caller is
+      its own independent root (same convention as ``AccountContext``);
+    * root node -- implicitly holds every grantable scope;
+    * member node -- holds one of :data:`_WRITE_PERMISSION_SCOPES`.
+
+    The identity kernel being momentarily unavailable fails closed
+    (``False``); callers that already hold an administrative token claim
+    pass through :func:`require_write_principal` before reaching here.
+    """
+    try:
+        from ..kernels.identity import get_identity_manager
+
+        node = get_identity_manager().get_account(str(principal or "").strip())
+    except Exception:  # noqa: BLE001 - identity unavailable -> fail closed
+        return False
+    if node is None:
+        return True
+    if node.is_root:
+        return True
+    return bool(node.held_scopes() & _WRITE_PERMISSION_SCOPES)
+
+
+def require_write_principal(payload=Depends(require_bearer_payload)) -> str:
+    """Authenticate a human *and* require a write-capable claim.
+
+    The gate for ordinary shared/global writes (global estop, sync
+    pairing, global correction rules, connection revocation, batch
+    hiring, shared knowledge/memory writes, org templates, projects,
+    team/voice/workbench writes, workflow firing). It is deliberately
+    narrower than :func:`require_human_principal` (which is
+    authentication only) and wider than :func:`require_admin_principal`
+    (which only admits admin/owner roles or scope L0): a manager --
+    whose role preset carries ``account:manage_children`` /
+    ``account:grant`` / ``model:manage`` -- passes, while a viewer --
+    read-only scopes only -- gets 403. Root passes either way
+    (scope L0 via :func:`_is_admin_claim`, or the root node via
+    :func:`principal_may_write`).
+    """
+    subject, metadata = _human_claims(payload)
+    if _is_admin_claim(payload, metadata):
+        return subject
+    if principal_may_write(subject):
+        return subject
+    raise HTTPException(
+        status_code=403,
+        detail={
+            "code": "WRITE_ROLE_REQUIRED",
+            "message": (
+                "该操作需要管理员或管理者权限，只读账号不能执行。"
+                "请用管理员或管理者账号执行，或让管理员授予权限后再试。"
+            ),
+        },
+    )
+
+
 class ApprovalRequest(BaseModel):
     """审批凭据签发请求。
 

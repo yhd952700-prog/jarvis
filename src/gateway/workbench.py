@@ -36,7 +36,11 @@ from ..workbench.store import (
     validate_avatar_bytes,
     _safe_avatar_stem,
 )
-from .account_context import AccountContext, require_account_principal
+from .account_context import (
+    AccountContext,
+    require_account_principal,
+    require_write_account_principal,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -221,7 +225,7 @@ def delete_bot(
 @router.post("/bots/reorder")
 def reorder_bots(
     body: ReorderRequest,
-    context: AccountContext = Depends(require_account_principal),
+    context: AccountContext = Depends(require_write_account_principal),
 ) -> Dict[str, Any]:
     get_workbench_store().reorder_bots(_principals(context), list(body.ids))
     return {"ok": True}
@@ -364,7 +368,7 @@ def delete_group(
 @router.post("/groups/reorder")
 def reorder_groups(
     body: ReorderRequest,
-    context: AccountContext = Depends(require_account_principal),
+    context: AccountContext = Depends(require_write_account_principal),
 ) -> Dict[str, Any]:
     get_workbench_store().reorder_groups(_principals(context), list(body.ids))
     return {"ok": True}
@@ -636,7 +640,7 @@ def list_jarvis_routines(
 @router.put("/jarvis-routines")
 def save_jarvis_routines(
     body: JarvisRoutinesRequest,
-    context: AccountContext = Depends(require_account_principal),
+    context: AccountContext = Depends(require_write_account_principal),
 ) -> Dict[str, Any]:
     store = get_workbench_store()
     old = store.get_jarvis_routines(context.principal)
@@ -659,7 +663,7 @@ def save_jarvis_routines(
 @router.post("/migrate")
 def migrate_snapshot(
     body: MigrateRequest,
-    context: AccountContext = Depends(require_account_principal),
+    context: AccountContext = Depends(require_write_account_principal),
 ) -> Dict[str, Any]:
     counts = get_workbench_store().migrate_snapshot(
         context.principal,

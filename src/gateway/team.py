@@ -22,7 +22,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from ..team import advance_task, create_team_task, get_team_store, sync_decisions
-from .policy import require_human_principal
+from .policy import require_human_principal, require_write_principal
 
 router = APIRouter(prefix="/v1/team", tags=["team"])
 
@@ -133,7 +133,7 @@ def update_member(
 
 @router.post("/tasks", response_model=Dict[str, Any])
 def create_task(
-    req: TeamTaskRequest, principal: str = Depends(require_human_principal)
+    req: TeamTaskRequest, principal: str = Depends(require_write_principal)
 ) -> Dict[str, Any]:
     """交任务给 Jarvis：拆分子任务，派给内部 worker。"""
     store = get_team_store()

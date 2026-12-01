@@ -193,6 +193,25 @@ def require_account_principal(
     )
 
 
+def require_write_account_principal(
+    payload=Depends(require_bearer_payload),
+) -> AccountContext:
+    """Authenticated human + tree position + write-capable claim.
+
+    Same context as :func:`require_account_principal`, but a viewer
+    (read-only scopes only) is refused 403 before the handler runs --
+    the shared/global write gate (R5-1) for routes that take an
+    :class:`AccountContext`. The role check runs on the **acting**
+    principal from the token, never on a ViewAs target (writes under a
+    ViewAs read-only view are already blocked by middleware before
+    routing, and must never be authorised by the target's scopes).
+    """
+    from .policy import require_write_principal
+
+    require_write_principal(payload=payload)
+    return require_account_principal(payload=payload)
+
+
 def structured_error_body(detail: Any) -> Optional[Dict[str, Any]]:
     """把 ``{"code","message"}`` 形态的 detail 摊平成驾驶舱读取的顶层错误体。
 

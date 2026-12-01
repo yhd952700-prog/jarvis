@@ -43,6 +43,7 @@ from pydantic import BaseModel, Field
 from ..common.input_guard import normalize_required_name, reject_unsafe_text
 from . import org
 from .account_context import deny
+from .policy import principal_may_write
 
 logger = logging.getLogger(__name__)
 
@@ -484,6 +485,10 @@ def create_template(
     req: TemplateCreateRequest, viewer=Depends(org._org_viewer)
 ) -> Dict[str, Any]:
     account_id = viewer.principal
+    # R5-1: org templates are shared/global state -- a viewer (read-only
+    # scopes only) may not create them.
+    if not principal_may_write(account_id):
+        raise deny(403, "WRITE_ROLE_REQUIRED", "该操作需要管理员或管理者权限，只读账号不能执行。")
     name = _clean_name(req.name, "模板名称")
     root = {
         "key": "root",

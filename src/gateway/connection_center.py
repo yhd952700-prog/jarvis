@@ -14,14 +14,20 @@
 from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
+from urllib.error import URLError
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from .account_context import AccountContext, require_account_principal
+from .account_context import (
+    AccountContext,
+    require_account_principal,
+    require_write_account_principal,
+)
 from src.integrations.connection_center import (
     ConnectionCenter, OAuthStateError, aggregate_statuses,
 )
+from src.security.secret_store import SecretBackendUnavailable
 
 router = APIRouter(prefix="/v1/connection-center", tags=["connection-center"])
 
@@ -60,7 +66,7 @@ class RevokeIn(BaseModel):
 
 
 @router.post("/{service_id}/revoke")
-def revoke(service_id: str, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+def revoke(service_id: str, context: AccountContext = Depends(require_write_account_principal)) -> Dict[str, Any]:
     return get_center().revoke(service_id, actor=context.principal)
 
 
@@ -69,7 +75,7 @@ class VisibleBotsIn(BaseModel):
 
 
 @router.put("/{service_id}/visible-bots")
-def set_visible_bots(service_id: str, body: VisibleBotsIn, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+def set_visible_bots(service_id: str, body: VisibleBotsIn, context: AccountContext = Depends(require_write_account_principal)) -> Dict[str, Any]:
     return get_center().set_visible_bots(service_id, body.visible_bots, actor=context.principal)
 
 
@@ -103,7 +109,14 @@ class WordPressConnectIn(BaseModel):
 
 @router.post("/wordpress/connect")
 def wordpress_connect(body: WordPressConnectIn, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    # R5-15（C-0469）：建连失败不再漏成 500。connect 是存凭据操作（validator
+    # 为显式可选参数，默认不做网络校验），此处只映射异常，不新增网络校验。
     try:
         return get_center().connect_wordpress(site_url=body.site_url, username=body.username, app_password=body.app_password, visible_bots=body.visible_bots, actor=context.principal)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except SecretBackendUnavailable as exc:
+        raise HTTPException(status_code=502, detail=f"凭据后端不可用，WordPress 连接暂无法保存：{exc}") from exc
+    except (URLError, OSError) as exc:
+        # ConnectionError / TimeoutError 均为 OSError 子类，一并归入 502。
+        raise HTTPException(status_code=502, detail=f"WordPress 连接失败：{exc}") from exc

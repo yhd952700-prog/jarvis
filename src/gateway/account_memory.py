@@ -29,7 +29,12 @@ from pydantic import BaseModel, Field, field_validator
 from ..common.input_guard import normalize_required_text, reject_unsafe_text
 from ..common.data_paths import resolve_store_path
 from ..kernels.identity import _accounts, get_identity_manager
-from .account_context import AccountContext, deny, require_account_principal
+from .account_context import (
+    AccountContext,
+    deny,
+    require_account_principal,
+    require_write_account_principal,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -893,7 +898,7 @@ def read_custody(
 @router.post("/custody")
 def set_custody(
     payload: CustodyRequest,
-    context: AccountContext = Depends(require_account_principal),
+    context: AccountContext = Depends(require_write_account_principal),
 ) -> Dict[str, Any]:
     """本人显式开启/关闭"由上级代管记忆"；开关写审计，绝不静默变更。"""
     updated_at = _now_iso()
