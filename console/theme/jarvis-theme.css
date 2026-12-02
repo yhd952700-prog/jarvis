@@ -276,6 +276,14 @@ body { background: #171009; }
    人话状态列表（登录凭据/可登录账号/已登记账号/当前形态），藏掉即空面板；
    只留 .os-login-clients 隐藏。 */
 .os-login-clients { display: none !important; }
+/* R6 closing fix A (W04/W09 经典态补正)：bundle :root 的 --os-accent
+   (#57b6ff) 后于本文件加载、覆盖了本文件 :root 的铜色，且 App 从不设置
+   html[data-theme]，故 styles.css 的 [data-theme="classic"] 块永不生效。
+   经典态下 var(--os-accent) 实际恒为亮蓝：W04 的待批徽标、W09 的登录
+   链接都会在经典态变成第二强调色。故在此用 body:not(.jf-on) 高特异度
+   规则把经典态的两个元素锁回铜色系（未来态不受影响，仍走 --os-accent）。 */
+body:not(.jf-on) .wb-approval-status[data-status="pending"] { background: rgba(217,144,63,.16); color: #eda963; border-color: #d9903f; }
+body:not(.jf-on) .os-login-card a { color: #eda963; }
 a.os-download-link {
   background: none !important; border: none !important; box-shadow: none !important;
   text-decoration: underline; text-underline-offset: 3px;
