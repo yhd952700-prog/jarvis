@@ -13,7 +13,7 @@
 }
 .jf-switch button {
   background: none; border: none; cursor: pointer; border-radius: 999px;
-  font-size: 12px; padding: 4px 11px; color: #9db8d2; letter-spacing: .06em;
+  font-size: 12px; padding: 4px 9px; color: #9db8d2; letter-spacing: .06em;
 }
 .jf-switch button.jf-on-btn { background: linear-gradient(135deg, #1d5f8a, #0f3d5f); color: #dff2ff; }
 body:not(.jf-on) .jf-switch button.jf-classic-btn { background: linear-gradient(135deg, #e09a49, #b06f27); color: #fff8ef; }
@@ -178,11 +178,14 @@ body.jf-on .wb-inbox-item, body.jf-on .wb-spaces-item, body.jf-on .wb-space-deta
 }
 
 /* ---------- right panel tabs + my-space (injected by future JS) ---------- */
+/* R6 closing fix A (W06): 页签行允许换行——两页签 + 开关同行放不下时
+   开关落到第二行右对齐，绝不溢出右栏（右栏 overflow:hidden 会裁切）、
+   绝不与页签重叠；页签 min-width:0 可收缩，不把开关顶出框。 */
 .jf-tabs {
-  display: flex; gap: 4px; padding: 12px 12px 8px; flex: none;
+  display: flex; flex-wrap: wrap; gap: 4px; padding: 12px 12px 8px; flex: none;
 }
 .jf-tabs button {
-  flex: 1; position: relative; background: rgba(16, 38, 68, .55); border: 1px solid #1d3a5f;
+  flex: 1; min-width: 0; position: relative; background: rgba(16, 38, 68, .55); border: 1px solid #1d3a5f;
   color: #9fc3e8; font-size: 13px; padding: 7px 0; border-radius: 10px; cursor: pointer; letter-spacing: .08em;
 }
 .jf-tabs button.jf-tab-on { background: linear-gradient(135deg, rgba(42,167,221,.32), rgba(21,113,158,.32)); color: #dff2ff; border-color: #38b6e8; }
