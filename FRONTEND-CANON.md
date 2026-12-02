@@ -243,3 +243,10 @@
 - **变更**：仅 `console-src/src/pages/ModelManager.tsx` 一处——新增 `LocalDegraded`，取 `GET /v1/models/local`，`reason == local_model_missing` 时渲染 `role="alert"` 的 `wb-notice` 横幅（人话 + “本地模型 0 个”真值计数 + `ollama pull qwen2.5:3b` + “重新检查”按钮 + 指向下方「发现模型」）；可用时不渲染。经 stage 管线重建并 promote 到 `console/`（30 个 assets 全量换哈希名，内容除导入哈希外逐字一致；文件数 58 不变）。后端变更（不在本节登记范围）：`src/ai/model_discovery.py`（`local_model_missing` 映射）、`src/gateway/models.py`（`GET /v1/models/local` + discover 审计行），见执行记录。
 - **签章**：随变更重签（58 文件，指纹 `c2bee3e5d43d2165…`），`api_contract=1`、`frontend_version=0.6.0-a3` 沿用。
 - **验证**：构建产物 ModelManager chunk 可读到「本地模型未装」「ollama pull qwen2.5:3b」与 `/v1/models/local` 调用；新测试 `tests/test_r6_fix_c1613.py` 8 项 + 敏感路由 + 网关模型 API 回归共 92 项全过；`check_frontend_guardrails.py all --strict` 全 PASS；单网关定向复验见执行记录 §4。
+
+### 2026-12-02 · 第三季收官 R6 · 收尾修复批合并重建（A 线 W7 + B 线 Fix-D + C 线 C-1613）
+
+- **来源**：R6 收尾修复批三线全部完成（协调员 9643272c），主线 cherry-pick 入主树（A 16 commits 至 e56ef22e、B 6268865f、C 1e9f1909；三线文件零重叠，共 54 文件 +567/−77），再按本文件 §3 走 stage 管线从合并后 console-src 重建 console/ 并 promote。执行记录在仓库外 `upgrade3-evidence/closing/r6/R6-收尾修复批-记录.md`（67 行）。
+- **变更**：`console-src/` 源码经 stage 管线重建——A 线 W7 美学项（App.tsx、lib/ui.tsx、styles.css、stage.mjs）+ C 线 ModelManager.tsx（LocalDegraded 横幅，见上一条）；主题层逐字复制（A 线改动的 jarvis-theme.css/js、jarvis-future-theme.css/js + 新增 xiaotie-nobg.webp）；30 个 assets 全量换哈希名。B 线仅改后端保留配置，不涉 console。后端变更（不在本节登记范围）：C-1613（model_discovery.py、gateway/models.py）、Fix-D（retention_days 30→7、max_backups 7），见执行记录。
+- **签章**：随变更重签（59 文件，指纹 `2b7c8359cd3908b8…`，原 `c2bee3e5d43d2165…`），`api_contract=1`、`frontend_version=0.6.0-a3` 沿用。文件数 58 → 59（A 线 W08 新增 console/xiaotie-nobg.webp，11fd15a3 时无此文件）。
+- **验证**：`check_frontend_guardrails.py all --strict` 五项全 PASS；`verify_openapi_contract.py` PASS（686 paths，0 ghosts，0 missing）；合并后主树定向测试 42 项全过（C-1613 8 项 + content_patrol + morning_brief）；A 线克隆内复验 18/18、C 线三套件 92 项全过（见执行记录）。
