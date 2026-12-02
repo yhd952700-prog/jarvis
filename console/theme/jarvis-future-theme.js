@@ -399,9 +399,11 @@
     if (hint && !voiceRemote) hint.textContent = onState ? "正 在 聆 听" : "按 住 说 话";
   }
   /* V1 语音状态联动：后端会话状态机（/v1/voice/status 的 session.state）
-     映射到中央语音钮的四态——聆听（listening/awake）/ 转写（transcribing）
-     / 思考（thinking）/ 播报（speaking）。轮询失败静默跳过，按住说话的
-     本地镜像优先（voiceHold 期间不让远端状态抢显示）。 */
+     映射到中央语音钮的四态——已唤醒等开口（awake，显聆听波形）/
+     转写（transcribing）/ 思考（thinking）/ 播报（speaking）。
+     listening 是常听待机（等唤醒词、无人在说），按 R6-W05 不显波形、
+     不写「正在聆听」。轮询失败静默跳过，按住说话的本地镜像优先
+     （voiceHold 期间不让远端状态抢显示）。 */
   function applyVoiceState(state) {
     var st = document.getElementById("jf-stage");
     if (!st) return;
@@ -409,9 +411,14 @@
     st.classList.toggle("is-speaking", state === "speaking");
     if (voiceHold) return;
     voiceRemote = state || "";
-    if (state === "listening" || state === "awake") {
+    if (state === "awake") {
+      /* R6 closing fix A (W05): 只有已唤醒等开口（真在听命令）才显聆听
+         波形；listening 是常听待机，不显波形、不写「正在聆听」。 */
       st.classList.add("is-listening");
-      if (hint) hint.textContent = state === "awake" ? "我 在 呢，请 说" : "正 在 聆 听";
+      if (hint) hint.textContent = "我 在 呢，请 说";
+    } else if (state === "listening") {
+      st.classList.remove("is-listening");
+      if (hint) hint.textContent = "按 住 说 话";
     } else if (state === "transcribing" || state === "thinking") {
       st.classList.remove("is-listening");
       if (hint) hint.textContent = state === "transcribing" ? "正 在 识 别" : "思 考 中";
