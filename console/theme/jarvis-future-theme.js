@@ -763,8 +763,16 @@
           lastBotCount = bots;
         }
         wasBusy = busy;
-        /* native voice confirm bar mirrors listening state */
-        if (document.querySelector(".wb-voice-confirm")) setListening(true);
+        /* native voice confirm bar mirrors listening state.
+           R6 closing fix A (W05 追补)：.wb-voice-confirm 唯一的常驻实例是
+           Workbench ContractFixtures 里 <div hidden> 的空壳（供合约测试
+           找 class 用），querySelector 恒能命中；旧写法每次消息列表变动
+           都 setListening(true)，把静默态又推回「正在聆听」波形（本轮复验
+           实测：后端 off、applyVoiceState 已正确置「按住说话」，仍被观察者
+           推回 is-listening +「正在聆听」）。只在确认条真实可见（有布局盒）
+           时才镜像；真在按住时 down() 本来就会调 setListening(true)。 */
+        var vc = document.querySelector(".wb-voice-confirm");
+        if (vc && vc.getClientRects().length) setListening(true);
         syncApproval();
       }, 150);
     });
