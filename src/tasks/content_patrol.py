@@ -976,7 +976,7 @@ def run_content_patrol(
         ledger = source if source is not None else default_ledger_source()
         if ledger is None:
             report = build_unreadable_report(
-                f"还没配置台账路径（配置项 {LEDGER_PATH_ENV} 未设置），"
+                "还没设置内容巡检台账的位置，"
                 "所以今天没有可巡检的台账。",
                 now=now,
             )

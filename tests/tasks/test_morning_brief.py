@@ -150,7 +150,7 @@ def test_email_not_connected_degrades_and_never_fetches():
             mailbox_status_fn=lambda: {
                 "connected": False,
                 "provider": None,
-                "config_entry": "设置 → 邮件接入（待接：Gmail API / IMAP 二选一）",
+                "config_entry": "设置 → 邮件接入（还没接好邮箱）",
             },
             unread_lister=lister,
         ),

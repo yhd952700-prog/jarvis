@@ -43,9 +43,10 @@ RULES_FILE_ENV = "LIUHAO_EMAIL_RULES_FILE"
 _DEFAULT_RULES_PATH = data_dir() / "email_rules.json"
 
 #: 邮箱还没接：配置入口只报状态，不编“已接通”。
+#: R6 closing fix A (W03)：不直出协议词（Gmail API / IMAP），只给人话 + 去向。
 MAILBOX_NOT_CONNECTED = (
-    "还没有接任何邮箱：要 Joseph 在设置里接自己的邮箱（Gmail 或 IMAP），"
-    "见 docs/email-auto-processing.md。接通前不会收任何邮件。"
+    "还没有接任何邮箱：去设置里接好自己的邮箱就能收邮件了。"
+    "接通前不会收任何邮件。"
 )
 
 #: 规则轮询开关的环境变量：默认关，开了才真的拉邮件建草稿计划。
@@ -77,7 +78,7 @@ def mailbox_status() -> Dict[str, Any]:
             "connected": False,
             "provider": None,
             "note": MAILBOX_NOT_CONNECTED,
-            "config_entry": "设置 → 邮件接入（待接：Gmail API / IMAP 二选一）",
+            "config_entry": "设置 → 邮件接入（还没接好邮箱）",
             "rules_enabled": email_rules_enabled(),
         }
     return {

@@ -213,7 +213,7 @@ def test_run_without_configured_ledger_reports_unconfigured(tmp_path, monkeypatc
         notify=lambda text: sent.append(text) or True,
     )
     assert record["sources"]["ledger"]["status"] == "error"
-    assert sent and "还没配置台账路径" in sent[0]
+    assert sent and "还没设置内容巡检台账的位置" in sent[0]
 
 
 # ---------- 文件适配器（json / csv / xlsx）与只读铁律 ----------
