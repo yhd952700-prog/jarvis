@@ -433,6 +433,12 @@ body.jf-on .jt-big-cta { border-color: #38b6e8; background: rgba(56, 182, 232, .
   .wb-main { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
   .wb-chat { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
   .wb-chat-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+  /* R6 closing fix A (W11 追补)：壳高已是整视口，但 .wb-main 底垫 20px
+     （styles.css）+ .wb-chat 底垫 12px 仍把输入行顶起 32px；wb 壳无底
+     导航（.os-bottom-nav 在壳内恒为 0 个），两垫无物可让，移动端清零，
+     输入行真正贴底（复验实测 812/844 → 844/844）。 */
+  body.jt-mobile .wb-main { padding-bottom: 0 !important; }
+  body.jt-mobile .wb-chat { padding-bottom: 0 !important; }
 
   /* classic composer: one row (row + foot children join one flex line,
      the prose note in the foot leaves) */
