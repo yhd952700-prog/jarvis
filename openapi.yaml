@@ -4121,6 +4121,10 @@ components:
           maxLength: 200
           title: Agent Bot
           type: string
+        confirm_duplicate:
+          default: false
+          title: Confirm Duplicate
+          type: boolean
         name:
           maxLength: 200
           minLength: 1
@@ -5036,6 +5040,29 @@ components:
           description: 验证器 6 位验证码
           title: Totp Code
       title: TotpGateRequest
+      type: object
+    TranslateRequest:
+      description: 翻译请求体（R5-16 / R3 翻译 UI 入口）。
+      properties:
+        source_language:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: 源语种；不填则自动检测
+          title: Source Language
+        target_language:
+          description: 目标语种，如 zh-CN / en / ja
+          title: Target Language
+          type: string
+        text:
+          description: 待翻译文本
+          minLength: 1
+          title: Text
+          type: string
+      required:
+      - text
+      - target_language
+      title: TranslateRequest
       type: object
     TurnReportRequest:
       description: 前端上报一轮连续对话的诊断信息（只含文字与耗时，不含音频）。
@@ -12464,7 +12491,16 @@ paths:
 
         凭据包能解开身份与全部成员数据，把入口暴露给网络等于把整棵树交出去；
 
-        远程导出必须显式设置 ``LIUHAO_ALLOW_REMOTE_BACKUP_EXPORT=1``。'
+        远程导出必须显式设置 ``LIUHAO_ALLOW_REMOTE_BACKUP_EXPORT=1``。
+
+
+        响应为流式回传（R1 端点流式响应修复）：整包响应 JSON 写进临时文件后
+
+        以 ``FileResponse`` 分块返回，不再把 base64 回串攒在内存里；响应体
+
+        与现版 dict 返回的 JSON 形状完全一致（``{bundle, scope, ...}``），
+
+        客户端 ``r.json()`` 无需改动。临时文件在响应发完后由后台任务删除。'
       operationId: backup_export_v1_accounts_backup_export_post
       parameters:
       - in: header
@@ -12493,10 +12529,7 @@ paths:
         '200':
           content:
             application/json:
-              schema:
-                additionalProperties: true
-                title: Response Backup Export V1 Accounts Backup Export Post
-                type: object
+              schema: {}
           description: Successful Response
         '422':
           content:
@@ -26531,6 +26564,57 @@ paths:
       summary: Discover Models
       tags:
       - models
+  /v1/models/local:
+    get:
+      description: '本地模型可用性（C-1613 降级态 local_model_missing 的显式呈现面）。
+
+
+        探针复用 ``src.ai.sensitive_routing.probe_ollama``（与敏感任务同一口径）：
+
+        本地模型未装（服务在跑、零模型）时 ``reason="local_model_missing"``、
+
+        ``degraded=true``、``count=0``（真值），控制台据此渲染降级横幅；
+
+        可用时 ``reason=""``、``degraded=false``。响应不含任何密钥材料。
+
+
+        刻意放在 ``/models/{model_id}`` 之前注册，否则会被动态路由吞掉。'
+      operationId: local_model_status_v1_models_local_get
+      parameters:
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Local Model Status V1 Models Local Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Local Model Status
+      tags:
+      - models
   /v1/models/onboard:
     post:
       description: 一处填 Key：验活通过才落盘；失败只回人话原因，Key 不落盘、不进日志。
@@ -31384,6 +31468,58 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
       summary: List Plugins
+      tags:
+      - plugins
+  /v1/plugins/translate/translate:
+    post:
+      description: '翻译（专用单能力端点，R5-16 / R3）。
+
+
+        走内核注册表加载/激活 translate 插件并在进程内调用
+
+        ``translate_text``。插件未登记 → 404；登记了但加载失败 → 503 并带
+
+        真实原因；不支持的语种 → 400。绝不假装成功。'
+      operationId: translate_text_endpoint_v1_plugins_translate_translate_post
+      parameters:
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TranslateRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Translate Text Endpoint V1 Plugins Translate Translate Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Translate Text Endpoint
       tags:
       - plugins
   /v1/plugins/{plugin_id}/activate:

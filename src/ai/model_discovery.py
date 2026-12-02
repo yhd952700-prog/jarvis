@@ -49,6 +49,7 @@ FAILURE_MESSAGES: Dict[str, str] = {
     "invalid_key": "这个 Key 没通过端点校验（可能输错或已失效）。请核对后重试，也可以直接手填模型名。",
     "key_revoked": "这个 Key 已被停用或吊销，请换一个有效的 Key；也可以先手填模型名。",
     "quota_exhausted": "这个 Key 的额度已用完，充值或换 Key 后才能拉取列表；也可以先手填模型名。",
+    "local_model_missing": "本地模型服务正在运行，但还没有安装任何本地模型。请先在本机拉取一个本地模型（例如 ollama pull qwen2.5:3b），再点「拉取可用模型」重新检查；手填的模型名也要先拉取才能用。",
     "rate_limited": "端点正在限流，请稍后重试；也可以先手填模型名。",
     "unreachable": "连不上这个地址，请检查 base_url 和网络；也可以直接手填模型名。",
     "timeout": "端点响应超时，请稍后重试；也可以直接手填模型名。",
@@ -227,6 +228,11 @@ def fetch_model_list(
             seen.add(name)
             unique.append(name)
     if not unique:
+        # C-1613：Ollama 在跑但零模型 = 本地模型未装，是显式降级态
+        # local_model_missing——绝不能归为 unsupported：手填模型名在无本地
+        # 模型时无法生效，归为 unsupported 会把用户引向死路。
+        if provider == "ollama":
+            return _failure("local_model_missing")
         # 结构对但没有模型：仍然让用户手填，别把"空列表"当成可用结果。
         return _failure("unsupported", detail="端点没有返回可用的模型名，请直接手填模型名。")
     return {"ok": True, "reason": "", "detail": "", "models": unique, "endpoint": url}

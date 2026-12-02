@@ -610,6 +610,38 @@ def list_provider_presets() -> Dict[str, Any]:
     }
 
 
+@router.get("/models/local")
+def local_model_status() -> Dict[str, Any]:
+    """本地模型可用性（C-1613 降级态 local_model_missing 的显式呈现面）。
+
+    探针复用 ``src.ai.sensitive_routing.probe_ollama``（与敏感任务同一口径）：
+    本地模型未装（服务在跑、零模型）时 ``reason="local_model_missing"``、
+    ``degraded=true``、``count=0``（真值），控制台据此渲染降级横幅；
+    可用时 ``reason=""``、``degraded=false``。响应不含任何密钥材料。
+
+    刻意放在 ``/models/{model_id}`` 之前注册，否则会被动态路由吞掉。
+    """
+    from ..ai.sensitive_routing import OllamaState, probe_ollama
+
+    status = probe_ollama()
+    payload = status.payload()
+    degraded = not status.available
+    reason = "local_model_missing" if status.state == OllamaState.RUNNING_NO_MODEL else ""
+    if degraded:
+        logger.info(
+            "evt=local_model.degraded state=%s reason=%s models=%d",
+            status.state.value,
+            reason,
+            len(status.models),
+        )
+    return {
+        **payload,
+        "reason": reason,
+        "degraded": degraded,
+        "count": len(status.models),
+    }
+
+
 @router.get("/models/{model_id}")
 def get_model(model_id: str, payload=Depends(require_bearer_payload)) -> Dict[str, Any]:
     """详情必须登录：匿名可读会泄露 base_url / owner / api_key_masked。
@@ -1368,7 +1400,11 @@ def discover_models(
     # 启动都为它付钱。只在真正要发请求前才导入。
     from ..ai.model_discovery import fetch_model_list
 
-    return fetch_model_list(provider, base_url or None, api_key, timeout=payload.timeout)
+    result = fetch_model_list(provider, base_url or None, api_key, timeout=payload.timeout)
+    # C-1613 审计留痕：本地模型未装被观测到即记一行（机器码 + 服务商，不含 Key）。
+    if isinstance(result, dict) and result.get("reason") == "local_model_missing":
+        logger.info("evt=local_model.degraded source=models.discover provider=%s", provider)
+    return result
 
 
 # --------------------------------------------------------------------------- #
