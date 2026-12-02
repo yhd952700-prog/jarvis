@@ -407,9 +407,11 @@ body.jf-on .jt-big-cta { border-color: #38b6e8; background: rgba(56, 182, 232, .
   body.jt-mobile .os-topbar-actions { margin-left: auto; }
 
   /* chat fits the viewport: shell column is height-bound, the list
-     scrolls inside, the composer lands above the bottom nav.
-     Offset = topbar 65 + workbench page head ~72 + bottom nav ~54. */
-  body.jt-mobile .wb-shell { height: calc(100dvh - 200px) !important; min-height: 0 !important; display: flex !important; flex-direction: column; }
+     scrolls inside, the composer lands at the viewport bottom.
+     R6 closing fix A (W11): wb 壳没有顶栏、没有底导航，旧的 -200px
+     （顶栏 65 + 页头 72 + 底导航 54）全是空气，输入行悬在约 72% 高度、
+     下方留约 28% 空黑；壳高改为整视口，输入行贴底。 */
+  body.jt-mobile .wb-shell { height: 100dvh !important; min-height: 100dvh !important; display: flex !important; flex-direction: column; }
   .wb-main { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
   .wb-chat { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
   .wb-chat-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
