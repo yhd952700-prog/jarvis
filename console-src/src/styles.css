@@ -185,11 +185,13 @@ body.jf-on .a3-page{position:static;width:100%}
   body{background:#fff;color:#000}
 }
 /* R-20 审批卡四态状态标签：待批 / 已批准 / 已拒绝 / 已过期，各态独立配色。 */
+/* R6 Fix-C (R6-4)：第五态 superseded（已作废）——旧审批被改后重审取代，灰紫，与已过期区分。 */
 .wb-approval-status{display:inline-block;padding:2px 10px;border-radius:999px;font-size:12px;font-weight:600;margin:0 0 8px}
 .wb-approval-status[data-status="pending"]{background:rgba(217,144,63,.16);color:#eda963;border:1px solid #d9903f}
 .wb-approval-status[data-status="approved"]{background:rgba(74,222,128,.14);color:#4ade80;border:1px solid #4ade80}
 .wb-approval-status[data-status="rejected"]{background:rgba(240,147,126,.14);color:#f0937e;border:1px solid #f0937e}
 .wb-approval-status[data-status="expired"]{background:rgba(140,160,190,.14);color:#8ca0be;border:1px solid #8ca0be}
+.wb-approval-status[data-status="superseded"]{background:rgba(168,140,190,.14);color:#a88cbe;border:1px solid #a88cbe}
 /* R-12 空态引导动作：每个空态都带「刷新 / 返回工作台」两个下一步。 */
 .wb-empty-actions{display:flex;gap:8px;justify-content:center;margin-top:14px;flex-wrap:wrap}
 .wb-empty-actions .wb-quiet-btn{text-decoration:none;display:inline-flex;align-items:center;min-height:44px}

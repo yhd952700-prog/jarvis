@@ -15,8 +15,10 @@ export default function Workbench(){
  const HIST_PAGE=50;const histRef=useRef({offset:0,hasMore:true,loading:false});const[histHasMore,setHistHasMore]=useState(true);const[histLoading,setHistLoading]=useState(false);const listRef=useRef<HTMLDivElement|null>(null);const topSentinelRef=useRef<HTMLDivElement|null>(null);
  async function loadHistory(offset:number){const st=histRef.current;if(st.loading)return;st.loading=true;setHistLoading(true);try{const d:any=await api(`/v1/chat/history?limit=${HIST_PAGE}&offset=${offset}`);const h=mapHistory(d);const more=d?.has_more===true;if(offset===0){if(h.length)setMsgs(m=>[...h,...m.filter((x:any)=>x.approval)]);st.offset=h.length}else{setMsgs(m=>[...h,...m]);st.offset+=h.length;setTimeout(()=>{topSentinelRef.current?.scrollIntoView({block:"start"})},0)}st.hasMore=more;setHistHasMore(more)}catch{}finally{st.loading=false;setHistLoading(false)}}
  /* R5 Fix-C (R-20): 审批卡四态（待批/已批准/已拒绝/已过期）独立状态标签。 */
- function approvalStatus(a:any):string{if(a._decision)return a._decision;const s=String(a.status||"").toLowerCase();if(s==="approved"||s==="rejected"||s==="expired")return s;if(a.expires_at){const t=typeof a.expires_at==="number"?a.expires_at*1000:Date.parse(a.expires_at);if(!isNaN(t)&&t<Date.now())return "expired"}return "pending"}
- function approvalStatusLabel(a:any):string{const s=approvalStatus(a);return s==="approved"?"已批准":s==="rejected"?"已拒绝":s==="expired"?"已过期":"待批"}
+ /* R6 Fix-C (R6-4): 旧审批被改后重审取代时状态为 superseded，单独显示
+    「已作废」，绝不能回落成「待批」（否则一张已作废的旧批会被当成待办）。 */
+ function approvalStatus(a:any):string{if(a._decision)return a._decision;const s=String(a.status||"").toLowerCase();if(s==="approved"||s==="rejected"||s==="expired"||s==="superseded")return s;if(a.expires_at){const t=typeof a.expires_at==="number"?a.expires_at*1000:Date.parse(a.expires_at);if(!isNaN(t)&&t<Date.now())return "expired"}return "pending"}
+ function approvalStatusLabel(a:any):string{const s=approvalStatus(a);return s==="approved"?"已批准":s==="rejected"?"已拒绝":s==="expired"?"已过期":s==="superseded"?"已作废":"待批"}
  const[draft,setDraft]=useState("");const[err,setErr]=useState("");const[thinking,setThinking]=useState(false);const theme=getTheme();
  useEffect(()=>{setTheme(theme);
   /* Fix-A (R4): 面板 skillTo 跨页回工作台时暂存的文本，挂载时填入输入框。 */

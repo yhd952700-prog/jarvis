@@ -477,6 +477,28 @@ class RoutineStore:
             self._conn.commit()
         return self.get_routine(routine_id) or {}
 
+    def find_routines_by_name(self, name: str, owner_account_id: str) -> List[Dict[str, Any]]:
+        """R6 Fix-C (R6-7): 同名例程查找 -- 同一归属账号下名字完全相同
+        （去首尾空格后精确匹配）的例程。新建时弹确认框的判定依据；
+        不同的账号同名不算冲突。"""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM routines WHERE owner_account_id=? AND name=?"
+                " ORDER BY created_at ASC",
+                (owner_account_id, name),
+            ).fetchall()
+        items = []
+        for row in rows:
+            item = dict(row)
+            item["plan_steps"] = _loads(item.pop("plan_steps_json"), [])
+            item["trigger_config"] = _loads(item.pop("trigger_config_json", "{}"), {})
+            item["enabled"] = bool(item["enabled"])
+            item["auto_paused"] = bool(item["auto_paused"])
+            item["first_run_pending"] = bool(item.get("first_run_pending") or 0)
+            item.pop("webhook_secret_hash", None)
+            items.append(item)
+        return items
+
     def get_routine(self, routine_id: str) -> Optional[Dict[str, Any]]:
         with self._lock:
             row = self._conn.execute(

@@ -484,20 +484,6 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 },
             )
         steps = _validate_steps(payload.steps) if payload.steps is not None else None
-        # 旧审批作废（已决定就不再动它，只作废还在待批的那张）。
-        old_approval_id = str(plan.get("approval_id") or "")
-        if old_approval_id and plan["status"] == "pending_approval":
-            old = _store().get_approval(old_approval_id)
-            if old is not None and old["status"] == "pending":
-                try:
-                    _runtime().apply_approval_decision(
-                        old_approval_id,
-                        decision="rejected",
-                        decided_by=owner,
-                        comment="已修改，重新审批",
-                    )
-                except StoreError:
-                    pass
         version = int(plan.get("version") or 1) + 1
         updated = _store().update_plan(
             plan_id,
@@ -523,6 +509,24 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             proposer="jarvis",
             ref_id=plan_id,
         )
+        # R6 Fix-C (R6-4 re-review-after-edit): 旧批准不沿用 -- 不论旧审批
+        # 是待批还是已批准/已驳回，一律标记为 superseded（指回新审批），
+        # 旧审批记录本身不再是"已批准"。已过期/已取代的旧审批已是终态，
+        # 不必再动（StoreError 直接忽略）。
+        old_approval_id = str(plan.get("approval_id") or "")
+        old_status = ""
+        if old_approval_id and old_approval_id != str(approval["approval_id"]):
+            old = _store().get_approval(old_approval_id)
+            old_status = str((old or {}).get("status") or "")
+            if old is not None and old_status in ("pending", "approved", "rejected"):
+                try:
+                    _store().supersede_approval(
+                        old_approval_id,
+                        superseded_by=str(approval["approval_id"]),
+                        comment="已修改，重新审批",
+                    )
+                except StoreError:
+                    pass
         updated = _store().update_plan(
             plan_id, approval_id=str(approval["approval_id"])
         )
@@ -530,7 +534,12 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             "workflow.plan.amended",
             principal_id=owner,
             outcome="success",
-            details={"version": version, "approval_id": approval["approval_id"]},
+            details={
+                "version": version,
+                "approval_id": approval["approval_id"],
+                "old_approval_id": old_approval_id,
+                "old_approval_status": old_status,
+            },
             correlation_id=plan_id,
         )
         return {"plan": _view(updated)}

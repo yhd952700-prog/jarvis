@@ -51,8 +51,8 @@ STEP_STATUSES = (
     "cancelled",
 )
 
-APPROVAL_STATUSES = ("pending", "approved", "rejected", "expired")
-TERMINAL_APPROVAL_STATUSES = frozenset({"approved", "rejected", "expired"})
+APPROVAL_STATUSES = ("pending", "approved", "rejected", "expired", "superseded")
+TERMINAL_APPROVAL_STATUSES = frozenset({"approved", "rejected", "expired", "superseded"})
 
 
 class StoreError(Exception):
@@ -211,7 +211,8 @@ CREATE TABLE IF NOT EXISTS workflow_approvals (
     targets_json     TEXT NOT NULL DEFAULT '[]',
     action_text      TEXT NOT NULL DEFAULT '',
     source           TEXT NOT NULL DEFAULT 'user_said',
-    ref_id           TEXT NOT NULL DEFAULT ''
+    ref_id           TEXT NOT NULL DEFAULT '',
+    superseded_by    TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_wf_approvals_status ON workflow_approvals(status, created_at);
 CREATE INDEX IF NOT EXISTS idx_wf_approvals_run ON workflow_approvals(run_id);
@@ -337,6 +338,7 @@ class WorkflowStore:
                     ("action_text", "TEXT NOT NULL DEFAULT ''"),
                     ("source", "TEXT NOT NULL DEFAULT 'user_said'"),
                     ("ref_id", "TEXT NOT NULL DEFAULT ''"),
+                    ("superseded_by", "TEXT NOT NULL DEFAULT ''"),
                 ):
                     if column not in existing:
                         conn.execute(
@@ -1018,6 +1020,41 @@ class WorkflowStore:
                     " WHERE plan_id=? AND status='pending_approval'",
                     (plan_status, now, ref_id),
                 )
+        return self.get_approval(approval_id) or {}
+
+    def supersede_approval(
+        self,
+        approval_id: str,
+        *,
+        superseded_by: str = "",
+        comment: str = "",
+    ) -> Dict[str, Any]:
+        """R6 Fix-C (R6-4 re-review-after-edit): 把一条审批标记为「已被取代」。
+
+        只有待批 / 已批准 / 已驳回的审批能被取代 -- 已过期与已取代的再
+        取代一律 409（它们已经是终态，改了也没有意义）。取代不碰计划
+        状态（计划状态由改计划的调用方自己流转），不改 decided_by /
+        decided_at（批准/驳回的历史原样保留；待批的本来就没有）；
+        superseded_by 指向取代它的新审批，comment 记取代原因。
+        """
+        now = time.time()
+        with self._tx() as conn:
+            row = conn.execute(
+                "SELECT * FROM workflow_approvals WHERE approval_id=?", (approval_id,)
+            ).fetchone()
+            if row is None:
+                raise StoreError(404, "approval_not_found", f"审批不存在：{approval_id}")
+            if row["status"] not in ("pending", "approved", "rejected"):
+                raise StoreError(
+                    409,
+                    "approval_already_decided",
+                    f"该审批已是 {row['status']}，不能再取代",
+                )
+            conn.execute(
+                "UPDATE workflow_approvals SET status='superseded', superseded_by=?,"
+                " comment=?, updated_at=? WHERE approval_id=?",
+                (superseded_by, comment, now, approval_id),
+            )
         return self.get_approval(approval_id) or {}
 
     def cancel_pending_approvals(self, run_id: str, *, comment: str = "") -> int:

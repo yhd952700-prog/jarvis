@@ -81,6 +81,10 @@ class RoutineCreateRequest(BaseModel):
     # S3-2：agent_goal 的执行 Bot/员工（可空）与 email/calendar 触发配置。
     agent_bot: str = Field(default="", max_length=200)
     trigger_config: Dict[str, Any] = Field(default_factory=dict)
+    # R6 Fix-C (R6-7): 同名例程确认 -- 新建时已有同名例程，先回 409 请
+    # 客户端弹确认框；用户点确认后带 confirm_duplicate=true 再调一次，
+    # 允许建第二条。缺省 false，绝不悄悄建重名。
+    confirm_duplicate: bool = False
 
 
 class PauseAllRequest(BaseModel):
@@ -171,6 +175,24 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                     raise RoutineError(422, "empty_plan_title", "建计划的例程要先写计划标题")
         except RoutineError as exc:
             raise _http_error(exc)
+        # R6 Fix-C (R6-7): 同名例程提示 -- 同一账号下已有同名例程且本次
+        # 未带确认时，409 请客户端弹「已有同名例程，是否仍要新建？」
+        # 确认框；点取消即停在这里（什么都没建），点确认带
+        # confirm_duplicate=true 再调一次才建第二条。
+        name = (payload.name or "").strip()
+        existing = _store().find_routines_by_name(name, owner)
+        if existing and not payload.confirm_duplicate:
+            first = existing[0]
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "duplicate_routine_name",
+                    "message": "已有同名例程，是否仍要新建？",
+                    "existing_routine_id": str(first.get("routine_id") or ""),
+                    "existing_routine_name": str(first.get("name") or ""),
+                    "existing_count": len(existing),
+                },
+            )
         webhook_secret = generate_webhook_secret() if trigger_type == TRIGGER_WEBHOOK else ""
         try:
             routine = _store().create_routine(
@@ -195,7 +217,12 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             "routine.created",
             principal_id=owner,
             outcome="success",
-            details={"routine_id": routine["routine_id"], "trigger_type": trigger_type},
+            details={
+                "routine_id": routine["routine_id"],
+                "trigger_type": trigger_type,
+                # R6 Fix-C (R6-7): 用户在同名确认框点确认后建的第二条，留痕。
+                "duplicate_confirmed": bool(payload.confirm_duplicate and existing),
+            },
             correlation_id=str(routine["routine_id"]),
         )
         # webhook 密钥只在创建时返回一次：之后再也查不到，丢了就重建例程。
