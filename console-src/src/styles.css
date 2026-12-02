@@ -180,7 +180,9 @@ body.jf-on .a3-page{position:static;width:100%}
 .wb-ellipsis{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .wb-clamp-2{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 /* B-17 ② 作者名竖排：作者列不换行、不收缩，超长截断（与 F08 同口径）。 */
-.wb-msg-author{flex:none;max-width:72px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* R6 closing fix A (W12): 发件人标签横排显式锁——写死横写模式，任何窄栏
+   也不得逐字竖排（R6 多面实测已横排，本条防回退）。 */
+.wb-msg-author{flex:none;max-width:72px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;writing-mode:horizontal-tb}
 /* B-17 ④ 长 token 裁切：消息正文允许在任意字符处断行，不再裁半词。 */
 .wb-msg-text{overflow-wrap:anywhere;word-break:break-word}
 /* R5-20 触控：首跑向导时区 SELECT 高 35px → ≥44px（360/390/412 三宽度同根）。 */
