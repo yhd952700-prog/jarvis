@@ -60,7 +60,12 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
 from ..common.input_guard import normalize_required_text
-from .account_context import AccountContext, deny, require_account_principal
+from .account_context import (
+    AccountContext,
+    deny,
+    require_account_principal,
+    require_write_account_principal,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -1490,7 +1495,7 @@ class AutoRollbackBody(BaseModel):
 
 @router.post("/upgrade/auto-rollback")
 def http_auto_rollback(body: AutoRollbackBody,
-                       context: AccountContext = Depends(_principal)) -> Dict[str, Any]:
+                       context: AccountContext = Depends(require_write_account_principal)) -> Dict[str, Any]:
     """跑一次启动自检：没过就自动回滚到上一个好的版本，并留记录。"""
     return evaluate_startup_and_rollback(dry_run=bool(body.dry_run))
 

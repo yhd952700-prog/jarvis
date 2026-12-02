@@ -268,6 +268,18 @@ class WorkbenchStore:
             ).fetchone()
         return _bot_row(row) if row is not None else None
 
+    def get_bot_owner(self, bot_id: str) -> Optional[str]:
+        """R6 Fix-A (R6-2, C-0289/C-0292): the owning account of a Bot, or
+        ``None`` when no such Bot exists. Visibility-free by design -- the
+        caller only learns the owner string and compares it against its own
+        visible principals; it never sees the Bot itself."""
+        with self._lock, self._connect() as conn:
+            row = conn.execute(
+                "SELECT owner FROM bots WHERE id = ?",
+                [str(bot_id)],
+            ).fetchone()
+        return str(row[0]) if row is not None else None
+
     def create_bot(self, owner: str, fields: Dict[str, Any]) -> Dict[str, Any]:
         now = _now_iso()
         bot_id = str(fields.get("id") or f"bot-{uuid.uuid4().hex[:12]}")

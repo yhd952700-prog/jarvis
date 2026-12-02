@@ -62,6 +62,9 @@ from .account_context import (
 from .account_context import (
     require_account_principal as _require_account_principal,
 )
+from .account_context import (
+    require_write_account_principal as _require_write_account_principal,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -581,7 +584,9 @@ def cloud_backup_delete(
 @router.put("/retention")
 def cloud_backup_retention(
     payload: _RetentionRequest,
-    context: AccountContext = Depends(_require_account_principal),
+    # R6 Fix-A (R6-2, C-0383): cloud retention is shared account state --
+    # a viewer (read-only scopes only) may not change it.
+    context: AccountContext = Depends(_require_write_account_principal),
 ) -> Dict[str, Any]:
     try:
         value = set_retention(payload.retention)

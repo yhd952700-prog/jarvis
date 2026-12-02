@@ -47,7 +47,7 @@ from .account_context import (
     require_account_principal,
 )
 from .display import event_display_title, status_label
-from .policy import require_bearer_payload, require_human_principal
+from .policy import require_bearer_payload, require_human_principal, require_write_principal
 
 router = APIRouter(prefix="/v1/audit", tags=["audit"])
 
@@ -878,7 +878,9 @@ def verify_chain_post(
         False,
         description="true = 从头重算全链（慢，但能发现历史篡改）；false = 增量校验",
     ),
-    _principal: str = Depends(require_human_principal),
+    # R6 Fix-A (R6-2, C-0424): POST is a write-class route in the corner
+    # sweep -- a viewer gets 403 here (the read-only check stays on GET).
+    _principal: str = Depends(require_write_principal),
 ) -> Dict[str, Any]:
     """与 ``GET /v1/audit/verify`` 完全相同的只读校验。"""
     return verify_chain(full=full, _principal=_principal)

@@ -24,7 +24,11 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
-from .account_context import AccountContext, require_account_principal
+from .account_context import (
+    AccountContext,
+    require_account_principal,
+    require_write_account_principal,
+)
 
 from src.calendar_ledger.calendar_store import (
     CalendarStore,
@@ -283,7 +287,8 @@ async def expense_from_image(
 @ledger_router.post("/expenses", status_code=201)
 def create_expense(
     body: ExpenseCreate,
-    context: AccountContext = Depends(require_account_principal),
+    # R6 Fix-A (R6-2, C-0610): ledger write -- viewer gets 403.
+    context: AccountContext = Depends(require_write_account_principal),
 ) -> Dict[str, Any]:
     import uuid
 
@@ -299,7 +304,8 @@ def create_expense(
 @ledger_router.post("/expenses/confirm", status_code=201)
 def confirm_expense(
     body: ExpenseConfirm,
-    context: AccountContext = Depends(require_account_principal),
+    # R6 Fix-A (R6-2, C-0611): ledger write -- viewer gets 403.
+    context: AccountContext = Depends(require_write_account_principal),
 ) -> Dict[str, Any]:
     """拍照记一笔第 2 步：人工核对后的草稿入账。"""
     import uuid

@@ -2018,7 +2018,8 @@ class IdentityManager:
             )
             return code, stamp
 
-    def _require_can_manage(self, *, actor: str, target: str, action: str) -> _accounts.AccountNode:
+    def _require_can_manage(self, *, actor: str, target: str, action: str,
+                            allow_deleted: bool = False) -> _accounts.AccountNode:
         if actor == target:
             raise _accounts.neutral_denied()
         with self._lock:
@@ -2036,7 +2037,7 @@ class IdentityManager:
                     code=_accounts.CODE_CROSS_SUBTREE_DENIED,
                 )
                 raise _accounts.subtree_denied(_accounts.CODE_CROSS_SUBTREE_DENIED)
-            if target_node.status == _accounts.ACCOUNT_STATUS_DELETED:
+            if target_node.status == _accounts.ACCOUNT_STATUS_DELETED and not allow_deleted:
                 self._audit_denial(
                     action=action, actor=actor, target=target,
                     code=_accounts.CODE_SUBTREE_DENIED,
@@ -2129,12 +2130,17 @@ class IdentityManager:
         target: str,
         status: str,
         reason: str = "",
+        *,
+        allow_deleted: bool = False,
     ) -> Dict[str, Any]:
         """停用 / 删除成员，级联整棵子树。
 
         * 审计记录**永不删除**（这里只改状态）；
         * 记忆与文件保留（"归档"而非抹除），返回 ``memory_archived=True``；
         * Key 只是标记 ``key_unbound_hint``，不物理删除，避免误删不可恢复。
+        * ``allow_deleted``：只有恢复（restore）路径传 True -- 已删除节点
+          只有恢复能把它拉回，其余转移（停用/解锁/删除）对已删除节点仍
+          按不可见拒绝，否则解锁会悄悄复活回收站里的账号（R6 Fix-A）。
         """
         if status not in (
             _accounts.ACCOUNT_STATUS_ACTIVE,
@@ -2144,7 +2150,8 @@ class IdentityManager:
             raise _accounts.AccountError(400, "ACCOUNT_STATUS_INVALID", "状态无效")
         with self._lock:
             target_node = self._require_can_manage(
-                actor=actor, target=target, action="account.status.update"
+                actor=actor, target=target, action="account.status.update",
+                allow_deleted=allow_deleted,
             )
             if status == _accounts.ACCOUNT_STATUS_DELETED:
                 if target_node.is_root:

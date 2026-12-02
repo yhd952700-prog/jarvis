@@ -974,7 +974,9 @@ def export_chat(
 
 @knowledge_router.post("/export")
 def export_knowledge_endpoint(
-    context: AccountContext = Depends(require_account_principal),
+    # R6 Fix-A (R6-2, C-0592): shared-corpus export, not own data --
+    # a viewer gets 403 (the per-owner import next door already gates).
+    context: AccountContext = Depends(require_write_account_principal),
 ) -> Dict[str, Any]:
     """导出自己的知识库为可回导 JSON（另附纯文本正文）。"""
     documents, manifest = export_knowledge(context)

@@ -1409,12 +1409,17 @@ def emit_reminder_event(kind: str, text: str) -> Optional[Dict[str, Any]]:
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from .account_context import require_account_principal
+from .account_context import deny, require_account_principal, require_write_account_principal
 
 router = APIRouter(prefix="/v1/a2b", tags=["a2b"])
 
 
 def _principal(context=Depends(require_account_principal)):
+    return context
+
+
+def _write_principal(context=Depends(require_write_account_principal)):
+    """R6 Fix-A (R6-2): shared/global writes -- viewer refused 403 upstream."""
     return context
 
 
@@ -1538,7 +1543,7 @@ def post_missing_material(task_id: str, body: MissingMaterialBody,
 
 
 @router.post("/delegate")
-def post_delegate(body: DelegateBody, context=Depends(_principal)) -> Dict[str, Any]:
+def post_delegate(body: DelegateBody, context=Depends(_write_principal)) -> Dict[str, Any]:
     try:
         return delegate_subtask(from_bot=body.from_bot, to_bot=body.to_bot,
                                 title=body.title, reason=body.reason,
@@ -1602,7 +1607,7 @@ def get_threshold(context=Depends(_principal)) -> Dict[str, Any]:
 
 
 @router.post("/clarify/threshold")
-def post_threshold(body: ThresholdBody, context=Depends(_principal)) -> Dict[str, Any]:
+def post_threshold(body: ThresholdBody, context=Depends(_write_principal)) -> Dict[str, Any]:
     try:
         return set_clarify_threshold(body.threshold)
     except ValueError as exc:
@@ -1668,7 +1673,7 @@ def post_rest_ensure(context=Depends(_principal)) -> Dict[str, Any]:
 
 
 @router.post("/reminders/rest/enabled")
-def post_rest_enabled(body: RestEnabledBody, context=Depends(_principal)) -> Dict[str, Any]:
+def post_rest_enabled(body: RestEnabledBody, context=Depends(_write_principal)) -> Dict[str, Any]:
     return set_rest_reminders_enabled(context.principal, body.enabled)
 
 
@@ -1716,7 +1721,21 @@ def get_push_events() -> Dict[str, Any]:
 
 @router.post("/bots/{bot_id}/status")
 def post_bot_status(bot_id: str, body: BotStatusBody,
-                    context=Depends(_principal)) -> Dict[str, Any]:
+                    context=Depends(_write_principal)) -> Dict[str, Any]:
+    # R6 Fix-A (R6-2, C-0292): Bot status may only be set by an account that
+    # can see the Bot (owner or ancestor in the tree) or by root.
+    target = str(body.bot_id or bot_id or "").strip()
+    if target and not context.is_root:
+        try:
+            from src.workbench.store import get_workbench_store
+
+            owner = get_workbench_store().get_bot_owner(target)
+        except Exception:  # noqa: BLE001 - store unavailable -> fail closed
+            raise deny(403, "ACCOUNT_SCOPE_DENIED", "无权操作该 Bot")
+        if owner is not None:
+            visible = list(context.subtree or ()) or [context.principal]
+            if owner not in visible:
+                raise deny(403, "ACCOUNT_SCOPE_DENIED", "无权操作他人的 Bot")
     try:
         return set_bot_status(body.bot_id or bot_id, body.status,
                               progress=body.progress, owner=context.principal)

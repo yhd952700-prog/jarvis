@@ -1606,13 +1606,41 @@ MAINLINE = {
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, WebSocket
 from pydantic import BaseModel, Field
 
-from .account_context import require_account_principal
+from .account_context import deny, require_account_principal, require_write_account_principal
 
 router = APIRouter(prefix="/v1/a2a", tags=["a2a"])
 
 
 def _principal(context=Depends(require_account_principal)):
     return context
+
+
+def _write_principal(context=Depends(require_write_account_principal)):
+    """R6 Fix-A (R6-2): shared/global writes -- viewer refused 403 upstream."""
+    return context
+
+
+def _require_bot_owner(context, bot_id: str) -> None:
+    """R6 Fix-A (R6-2, C-0289/C-0292): a Bot's usage cap / status may only be
+    set by an account that can see the Bot (owner or ancestor in the tree)
+    or by root. An empty id carries no Bot (legacy probe shape) and a
+    nonexistent id keeps the historical behaviour (no Bot to own)."""
+    bot_id = str(bot_id or "").strip()
+    if not bot_id:
+        return
+    if context.is_root:
+        return
+    try:
+        from src.workbench.store import get_workbench_store
+
+        owner = get_workbench_store().get_bot_owner(bot_id)
+    except Exception:  # noqa: BLE001 - store unavailable -> fail closed
+        raise deny(403, "ACCOUNT_SCOPE_DENIED", "无权操作该 Bot")
+    if owner is None:
+        return
+    visible = list(context.subtree or ()) or [context.principal]
+    if owner not in visible:
+        raise deny(403, "ACCOUNT_SCOPE_DENIED", "无权操作他人的 Bot")
 
 
 # 哨兵：区分 PUT 里“没传 theme”（不动）与“传了 null”（清掉手动主题）。
@@ -1804,7 +1832,7 @@ def post_restore_latest(context=Depends(_principal)) -> Dict[str, Any]:
 
 
 @router.post("/backup/drill")
-def post_restore_drill(context=Depends(_principal)) -> Dict[str, Any]:
+def post_restore_drill(context=Depends(_write_principal)) -> Dict[str, Any]:
     return run_restore_drill()
 
 
@@ -1828,7 +1856,7 @@ def run_backup_now() -> Dict[str, Any]:
 
 
 @router.post("/backup/run-now")
-def post_run_backup_now(context=Depends(_principal)) -> Dict[str, Any]:
+def post_run_backup_now(context=Depends(_write_principal)) -> Dict[str, Any]:
     try:
         return run_backup_now()
     except Exception as exc:  # noqa: BLE001 - 失败原因要原样告诉页面
@@ -1895,7 +1923,8 @@ def get_bot_usage(bot_id: str, month: Optional[str] = Query(None),
 
 
 @router.post("/usage/caps")
-def post_cap(body: CapBody, context=Depends(_principal)) -> Dict[str, Any]:
+def post_cap(body: CapBody, context=Depends(_write_principal)) -> Dict[str, Any]:
+    _require_bot_owner(context, body.bot_id)
     try:
         return set_monthly_cap(body.bot_id, body.cap_usd, owner=context.principal)
     except ValueError as exc:
@@ -1916,7 +1945,7 @@ def get_plugins_lazy_status(ids: str = Query("", description="逗号分隔的插
 
 
 @router.post("/plugins/{plugin_id}/ensure-loaded")
-def post_ensure_plugin(plugin_id: str, context=Depends(_principal)) -> Dict[str, Any]:
+def post_ensure_plugin(plugin_id: str, context=Depends(_write_principal)) -> Dict[str, Any]:
     def _loader() -> None:
         from ..plugins.registry import get_plugin_registry
 
@@ -1932,7 +1961,7 @@ def get_dispatch_status(context=Depends(_principal)) -> Dict[str, Any]:
 
 
 @router.post("/dispatch/submit")
-def post_dispatch(body: DispatchBody, context=Depends(_principal)) -> Dict[str, Any]:
+def post_dispatch(body: DispatchBody, context=Depends(_write_principal)) -> Dict[str, Any]:
     return DISPATCH_QUEUE.submit({"title": body.title, "bot_id": body.bot_id,
                                   "payload": body.payload, "owner": context.principal})
 
@@ -1997,7 +2026,18 @@ def post_notice(body: NoticeBody, context=Depends(_principal)) -> Dict[str, Any]
 
 
 @router.post("/notifications/{notice_id}/ack")
-def post_ack_notice(notice_id: str, context=Depends(_principal)) -> Dict[str, Any]:
+def post_ack_notice(notice_id: str, context=Depends(_write_principal)) -> Dict[str, Any]:
+    # R6 Fix-A (R6-2, C-0276): ack only one's own notice (owner-less legacy
+    # notices stay ackable by any write-capable account; root may ack any).
+    notice = next(
+        (n for n in load_state().get("notifications", [])
+         if str(n.get("id")) == str(notice_id)),
+        None,
+    )
+    if notice is not None:
+        owner = str(notice.get("owner") or "").strip()
+        if owner and owner != context.principal and not context.is_root:
+            raise deny(403, "ACCOUNT_SCOPE_DENIED", "只能确认自己的通知")
     return {"acked": ack_notice(notice_id)}
 
 

@@ -153,7 +153,8 @@ def list_bots(
 @router.post("/bots", status_code=201)
 def create_bot(
     body: BotCreateRequest,
-    context: AccountContext = Depends(require_account_principal),
+    # R6 Fix-A (R6-2, C-0889): workbench Bot creation -- viewer gets 403.
+    context: AccountContext = Depends(require_write_account_principal),
 ) -> Dict[str, Any]:
     try:
         name = normalize_required_text(body.name, "Bot 名字", max_chars=64)
@@ -323,7 +324,8 @@ def list_groups(
 @router.post("/groups", status_code=201)
 def create_group(
     body: GroupCreateRequest,
-    context: AccountContext = Depends(require_account_principal),
+    # R6 Fix-A (R6-2, C-0901): workbench group creation -- viewer gets 403.
+    context: AccountContext = Depends(require_write_account_principal),
 ) -> Dict[str, Any]:
     try:
         name = normalize_required_text(body.name, "分组名字", max_chars=64)

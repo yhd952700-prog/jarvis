@@ -334,6 +334,23 @@ def list_members() -> List[Dict[str, Any]]:
     return out
 
 
+def _set_member_status(manager, owner: str, principal: str, status: str, reason: str,
+                       *, allow_deleted: bool = False) -> Dict[str, Any]:
+    """R6 Fix-A (R6-3): ``set_account_status`` raises kernel ``AccountError``
+    (a business refusal with its own status/code, e.g. 404 for a DELETED
+    target) -- translate it to the wire format instead of letting FastAPI
+    turn it into a bare 500 (R6 C-0345/C-0346). ``allow_deleted`` is True
+    only for restore: a deleted node is revived by restore alone, never by
+    unlock (unlock on a deleted node must stay a 404, not a silent revive)."""
+    from .account_context import from_account_error
+
+    try:
+        return manager.set_account_status(owner, principal, status, reason,
+                                          allow_deleted=allow_deleted)
+    except _accounts.AccountError as exc:
+        raise from_account_error(exc) from exc
+
+
 def approve_registration(owner: str, principal: str) -> Dict[str, Any]:
     """批准注册申请：待批准 → 已开通（active）。只接受主账号（HTTP 层拦）。"""
     manager = _manager()
@@ -342,7 +359,7 @@ def approve_registration(owner: str, principal: str) -> Dict[str, Any]:
         raise deny(409, "A3M_NOT_A_MEMBER", "该账号不需要批准")
     if node.status != _accounts.ACCOUNT_STATUS_PENDING:
         raise deny(409, "A3M_NOT_PENDING", "该账号不是待批准状态")
-    manager.set_account_status(owner, principal, _accounts.ACCOUNT_STATUS_ACTIVE, "批准开通")
+    _set_member_status(manager, owner, principal, _accounts.ACCOUNT_STATUS_ACTIVE, "批准开通")
     state = load_state()
     state.get("pending", {}).pop(str(principal), None)
     save_state(state)
@@ -362,7 +379,7 @@ def reject_registration(owner: str, principal: str) -> Dict[str, Any]:
         raise deny(409, "A3M_NOT_A_MEMBER", "该账号不需要批准")
     if node.status != _accounts.ACCOUNT_STATUS_PENDING:
         raise deny(409, "A3M_NOT_PENDING", "该账号不是待批准状态")
-    manager.set_account_status(owner, principal, _accounts.ACCOUNT_STATUS_DELETED, "驳回注册申请")
+    _set_member_status(manager, owner, principal, _accounts.ACCOUNT_STATUS_DELETED, "驳回注册申请")
     state = load_state()
     state.get("pending", {}).pop(str(principal), None)
     _record_trash(state, principal, reason="registration_rejected")
@@ -379,7 +396,7 @@ def suspend_member(owner: str, principal: str) -> Dict[str, Any]:
         raise deny(409, "A3M_NOT_A_MEMBER", "不能停用该账号")
     if node.status == _accounts.ACCOUNT_STATUS_SUSPENDED:
         return {"account": _public_account(node), "status": "suspended", "already": True}
-    manager.set_account_status(owner, principal, _accounts.ACCOUNT_STATUS_SUSPENDED, "停用")
+    _set_member_status(manager, owner, principal, _accounts.ACCOUNT_STATUS_SUSPENDED, "停用")
     _owner_audit("member.suspend", owner, principal, {})
     return {"account": _public_account(_target_node(manager, principal)), "status": "suspended"}
 
@@ -392,7 +409,8 @@ def restore_member(owner: str, principal: str) -> Dict[str, Any]:
         raise deny(409, "A3M_NOT_A_MEMBER", "该账号不需要恢复")
     if node.status == _accounts.ACCOUNT_STATUS_ACTIVE:
         return {"account": _public_account(node), "status": "active", "already": True}
-    manager.set_account_status(owner, principal, _accounts.ACCOUNT_STATUS_ACTIVE, "恢复开通")
+    _set_member_status(manager, owner, principal, _accounts.ACCOUNT_STATUS_ACTIVE, "恢复开通",
+                       allow_deleted=True)
     state = load_state()
     state.get("account_trash", {}).pop(str(principal), None)
     save_state(state)
@@ -434,7 +452,7 @@ def delete_member(owner: str, principal: str) -> Dict[str, Any]:
             "already": True,
             "trash": entry,
         }
-    manager.set_account_status(owner, principal, _accounts.ACCOUNT_STATUS_DELETED, "删除（进回收站）")
+    _set_member_status(manager, owner, principal, _accounts.ACCOUNT_STATUS_DELETED, "删除（进回收站）")
     state = load_state()
     entry = _record_trash(state, principal, reason="deleted_by_owner")
     save_state(state)
@@ -540,6 +558,8 @@ def unlock_member(owner: str, principal: str) -> Dict[str, Any]:
 
     复用 ``set_account_status``（与停用同一条路），不另写解锁逻辑。
     登录限流（多次输错密码的临时锁）不在账号状态里，本函数不管那一层。
+    已删除的账号按不可见处理（404），须走恢复接口 -- 解锁绝不复活
+    回收站里的账号（R6 Fix-A）。
     """
     manager = _manager()
     node = _target_node(manager, principal)
@@ -547,7 +567,7 @@ def unlock_member(owner: str, principal: str) -> Dict[str, Any]:
         raise deny(409, "A3M_NOT_A_MEMBER", "该账号不需要解锁")
     if node.status == _accounts.ACCOUNT_STATUS_ACTIVE:
         return {"account": _public_account(node), "status": "active", "already_active": True}
-    manager.set_account_status(owner, principal, _accounts.ACCOUNT_STATUS_ACTIVE, "解锁")
+    _set_member_status(manager, owner, principal, _accounts.ACCOUNT_STATUS_ACTIVE, "解锁")
     _owner_audit("member.unlock", owner, principal, {})
     return {"account": _public_account(_target_node(manager, principal)), "status": "active"}
 

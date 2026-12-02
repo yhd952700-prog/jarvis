@@ -564,7 +564,7 @@ async def knowledge_upload_document(
     file: UploadFile = File(...),
     doc_id: Optional[str] = Form(default=None),
     allow_low_quality: bool = Form(default=False),
-    scope: KnowledgeScope = Depends(_knowledge_scope),
+    scope: KnowledgeScope = Depends(_knowledge_write_scope),
 ) -> Dict[str, Any]:
     """Multipart upload for PDF / DOCX / HTML / plain text (synchronous).
 
@@ -695,7 +695,7 @@ async def knowledge_submit_upload_job(
     file: UploadFile = File(...),
     doc_id: Optional[str] = Form(default=None),
     allow_low_quality: bool = Form(default=False),
-    scope: KnowledgeScope = Depends(_knowledge_scope),
+    scope: KnowledgeScope = Depends(_knowledge_write_scope),
 ) -> Dict[str, Any]:
     """Queue a **file** ingest job and return immediately with a job id.
 
@@ -834,7 +834,7 @@ def knowledge_reindex(
 @documents_admin.post("/maintenance/migrate-document-ids")
 def knowledge_migrate_document_ids(
     dry_run: bool = Query(default=True),
-    scope: KnowledgeScope = Depends(_knowledge_scope),
+    scope: KnowledgeScope = Depends(_knowledge_write_scope),
 ) -> Dict[str, Any]:
     """迁移旧版 CJK 坍缩 id；默认 dry-run，返回完整计划与条数守恒结论。"""
     try:

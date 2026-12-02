@@ -558,6 +558,10 @@ def copy_template(
     viewer=Depends(org._org_viewer),
 ) -> Dict[str, Any]:
     account_id = viewer.principal
+    # R6 Fix-A (R6-2, C-0691): org templates are shared/global state --
+    # a viewer may not copy them (same gate as create_template, R5-1).
+    if not principal_may_write(account_id):
+        raise deny(403, "WRITE_ROLE_REQUIRED", "该操作需要管理员或管理者权限，只读账号不能执行。")
     connection = org._connect()
     try:
         source = _resolve_template(connection, account_id, template_id)
@@ -700,11 +704,17 @@ def delete_template(template_id: str, viewer=Depends(org._org_viewer)) -> Dict[s
 
 @router.post("/{template_id}/hide")
 def hide_template(template_id: str, viewer=Depends(org._org_viewer)) -> Dict[str, Any]:
+    # R6 Fix-A (R6-2, C-0693): shared template prefs -- viewer gets 403.
+    if not principal_may_write(viewer.principal):
+        raise deny(403, "WRITE_ROLE_REQUIRED", "该操作需要管理员或管理者权限，只读账号不能执行。")
     return _set_hidden(template_id, True, viewer)
 
 
 @router.post("/{template_id}/unhide")
 def unhide_template(template_id: str, viewer=Depends(org._org_viewer)) -> Dict[str, Any]:
+    # R6 Fix-A (R6-2, C-0695): shared template prefs -- viewer gets 403.
+    if not principal_may_write(viewer.principal):
+        raise deny(403, "WRITE_ROLE_REQUIRED", "该操作需要管理员或管理者权限，只读账号不能执行。")
     return _set_hidden(template_id, False, viewer)
 
 

@@ -85,7 +85,8 @@ def list_members(principal: str = Depends(require_human_principal)) -> Dict[str,
 
 @router.post("/members", status_code=201, response_model=Dict[str, Any])
 def create_member(
-    req: TeamMemberRequest, principal: str = Depends(require_human_principal)
+    # R6 Fix-A (R6-2, C-0853): team roster is shared state -- viewer gets 403.
+    req: TeamMemberRequest, principal: str = Depends(require_write_principal)
 ) -> Dict[str, Any]:
     """新增一个小队成员（类型 + 名字 + 可选模型）。"""
     store = get_team_store()

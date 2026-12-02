@@ -20,7 +20,12 @@ from fastapi.responses import Response
 
 from src.tasks.briefing_speech import get_briefing_speech_service
 
-from .account_context import AccountContext, deny, require_account_principal
+from .account_context import (
+    AccountContext,
+    deny,
+    require_account_principal,
+    require_write_account_principal,
+)
 
 router = APIRouter(prefix="/v1/briefing", tags=["briefing"])
 
@@ -33,7 +38,9 @@ def _require_self(context: AccountContext) -> str:
 
 @router.post("/broadcast")
 def start_broadcast(
-    context: AccountContext = Depends(require_account_principal),
+    # R6 Fix-A (R6-2, C-0440): broadcast start is a shared write -- viewer
+    # gets 403 (pending mainline ruling §四-7 on self-scope would revert).
+    context: AccountContext = Depends(require_write_account_principal),
 ) -> Dict[str, Any]:
     owner = _require_self(context)
     return get_briefing_speech_service().start(owner)
@@ -41,7 +48,8 @@ def start_broadcast(
 
 @router.post("/broadcast/stop")
 def stop_broadcast(
-    context: AccountContext = Depends(require_account_principal),
+    # R6 Fix-A (R6-2, C-0443): see start_broadcast.
+    context: AccountContext = Depends(require_write_account_principal),
 ) -> Dict[str, Any]:
     owner = _require_self(context)
     return get_briefing_speech_service().stop(owner)
@@ -82,7 +90,9 @@ def broadcast_audio(
 @router.post("/broadcast/{broadcast_id}/played")
 def broadcast_played(
     broadcast_id: str,
-    context: AccountContext = Depends(require_account_principal),
+    # R6 Fix-A (R6-2, C-0445): played receipt is a shared write -- viewer
+    # gets 403 (pending mainline ruling §四-7 on self-scope would revert).
+    context: AccountContext = Depends(require_write_account_principal),
 ) -> Dict[str, Any]:
     owner = _require_self(context)
     return get_briefing_speech_service().mark_played(owner, broadcast_id)

@@ -200,7 +200,13 @@ class VoiceSettingsUpdate(BaseModel):
 
 
 @router.put("/settings")
-def update_voice_settings(body: VoiceSettingsUpdate) -> Dict[str, Any]:
+def update_voice_settings(
+    body: VoiceSettingsUpdate,
+    # R6 Fix-A (R6-2, C-0874): shared voice tuning -- viewer gets 403.
+    # (This route previously carried no principal dependency at all; the
+    # router-level human gate only proved authentication, not write role.)
+    _: str = Depends(require_write_principal),
+) -> Dict[str, Any]:
     if body.min_silence_duration_ms not in SILENCE_OPTIONS_MS:
         raise HTTPException(
             status_code=400,
