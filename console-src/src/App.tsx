@@ -23,7 +23,7 @@ function Login({onDone}:{onDone:()=>void}){const[mode,setMode]=useState<Mode>("l
   </dl>
   {bootOpen&&<p className="os-login-aside-note">这台机器还没有机主账号。先在右侧创建本机账号，创建好即可直接登录进入。</p>}
  </aside>
- <div className="os-login-card"><div className="os-login-brand"><img src="/xiaotie.webp" alt="小铁" width={48}/><h1 className="os-login-title">Jarvis · 贾维斯</h1><p className="os-login-sub">{mode==="bootstrap"?"首次使用 · 初始化本机":mode==="register"?"创建账户":"欢迎回来"}</p></div>
+ <div className="os-login-card"><div className="os-login-brand"><img src="/xiaotie-nobg.webp" alt="小铁" width={48}/><h1 className="os-login-title">Jarvis · 贾维斯</h1><p className="os-login-sub">{mode==="bootstrap"?"首次使用 · 初始化本机":mode==="register"?"创建账户":"欢迎回来"}</p></div>
  {mode!=="bootstrap"&&<div className="os-login-tabs" role="tablist" aria-label="登录或创建账户"><button role="tab" aria-selected={mode==="login"} onClick={()=>{setMode("login");setErr("")}}>登录</button><button role="tab" aria-selected={mode==="register"} onClick={()=>{setMode("register");setErr("")}}>创建账户</button></div>}
  {mode==="bootstrap"&&<p className="os-login-sub">这台机器还没有账号。创建的第一个账号就是机主账号，创建后直接进入系统。</p>}
  <div className="os-field"><label htmlFor="login-principal">账号</label><input id="login-principal" value={u} onChange={e=>setU(e.target.value)} autoComplete="username"/></div>
