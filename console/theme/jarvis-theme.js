@@ -1338,8 +1338,17 @@
     panel.appendChild(head);
 
     var seg = document.createElement("div"); seg.className = "jt-seg";
-    var dBtn = document.createElement("button"); dBtn.type = "button"; dBtn.textContent = "日常 · 9";
-    var aBtn = document.createElement("button"); aBtn.type = "button"; aBtn.textContent = "全部 · 23";
+    /* R6 closing fix A (W13): tab 数字大于标签、层级分明——标签与数字
+       分 span，数字字号 17px 加粗（标签 13px）；计数值写死（与旧文案
+       同值 9/23），无动态更新路径，改结构不影响计数。 */
+    function segBtn(label, count) {
+      var b = document.createElement("button"); b.type = "button";
+      var l = document.createElement("span"); l.className = "jt-seg-label"; l.textContent = label;
+      var c = document.createElement("span"); c.className = "jt-seg-count"; c.textContent = count;
+      b.appendChild(l); b.appendChild(c); return b;
+    }
+    var dBtn = segBtn("日常", "9");
+    var aBtn = segBtn("全部", "23");
     dBtn.addEventListener("click", function () { setFace("daily"); });
     aBtn.addEventListener("click", function () { setFace("all"); });
     seg.appendChild(dBtn); seg.appendChild(aBtn);
@@ -1428,6 +1437,9 @@
     buildPanel();
     panel.style.display = "";
     panelOpen = true;
+    /* R6 closing fix A (W13): 面板打开时推开聊天列（见 jarvis-theme.css
+       的 jt-boss-open 规则），气泡文字让出浮层宽度，不再被面板边缘切断。 */
+    document.body.classList.add("jt-boss-open");
     syncBadges();
     var nm = panel.querySelector(".jt-hub-name"); if (nm) nm.textContent = bossName();
     /* D-R5：键盘可达——打开面板把焦点送进面板第一个可聚焦元素，
@@ -1436,6 +1448,7 @@
     if (first) first.focus();
   }
   function closePanel() {
+    document.body.classList.remove("jt-boss-open");
     if (panel) {
       /* 焦点还在面板里时先还给 Boss 卡，再隐藏，避免焦点掉回 body。 */
       if (panel.contains(document.activeElement)) {

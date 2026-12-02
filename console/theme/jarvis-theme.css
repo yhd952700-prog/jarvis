@@ -201,6 +201,16 @@ body { background: #171009; }
 .jt-seg button {
   flex: 1; background: none; border: none; cursor: pointer; color: #cdbba6;
   font-size: 13px; padding: 6px 0; border-radius: 999px;
+  display: inline-flex; align-items: baseline; justify-content: center; gap: 6px;
+}
+/* R6 closing fix A (W13): tab 数字大于标签（17px 加粗 vs 标签 13px）。 */
+.jt-seg-count { font-size: 17px; font-weight: 700; line-height: 1; }
+@media (min-width: 1100px) {
+  /* R6 closing fix A (W13): Boss 浮层打开时把聊天列向右推 160px，让气泡
+     文字让出浮层宽度（左 14px + 宽 404px = 右缘 418px；聊天左缘约 280px，
+     推后约 440px > 418px），不再被面板边缘拦腰切断。只限经典桌面；
+     手机仍为浮层菜单常态，不推。 */
+  body:not(.jf-on).jt-boss-open .wb-main { margin-left: 160px !important; }
 }
 .jt-seg button.jt-seg-on { background: linear-gradient(135deg, #e09a49, #b06f27); color: #fff8ef; }
 .jt-face { overflow-y: auto; min-height: 0; }

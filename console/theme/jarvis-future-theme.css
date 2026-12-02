@@ -203,7 +203,9 @@ body.jf-on .wb-inbox-item, body.jf-on .wb-spaces-item, body.jf-on .wb-space-deta
 }
 .jf-space { flex: 1; min-height: 0; overflow-y: auto; padding: 2px 12px 14px; }
 .jf-space-seg { display: flex; background: rgba(8, 20, 38, .8); border: 1px solid #1d3a5f; border-radius: 999px; padding: 3px; margin-bottom: 10px; }
-.jf-space-seg button { flex: 1; background: none; border: none; cursor: pointer; color: #9fc3e8; font-size: 12.5px; padding: 5px 0; border-radius: 999px; }
+.jf-space-seg button { flex: 1; background: none; border: none; cursor: pointer; color: #9fc3e8; font-size: 12.5px; padding: 5px 0; border-radius: 999px; display: inline-flex; align-items: baseline; justify-content: center; gap: 6px; }
+/* R6 closing fix A (W13 同型)：未来主题 tab 数字大于标签（17px 加粗）。 */
+.jf-space-seg .jt-seg-count { font-size: 17px; font-weight: 700; line-height: 1; }
 .jf-space-seg button.jf-seg-on { background: linear-gradient(135deg, #2aa7dd, #15719e); color: #f0faff; }
 .jf-space-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .jf-space-label { font-size: 11px; color: rgba(159, 195, 232, .5); letter-spacing: .14em; padding: 10px 2px 6px; }

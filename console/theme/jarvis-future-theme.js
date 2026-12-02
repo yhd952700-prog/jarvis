@@ -530,8 +530,16 @@
   function buildSpace(host) {
     var box = document.createElement("div"); box.className = "jf-space"; box.id = "jf-space"; box.style.display = "none";
     var seg = document.createElement("div"); seg.className = "jf-space-seg";
-    var dBtn = document.createElement("button"); dBtn.type = "button"; dBtn.textContent = "日常 · 9";
-    var aBtn = document.createElement("button"); aBtn.type = "button"; aBtn.textContent = "全部 · 23";
+    /* R6 closing fix A (W13 同型)：未来主题我的空间 tab 同样标签/数字
+       分 span，数字大于标签（见 jarvis-future-theme.css）。 */
+    function segBtn(label, count) {
+      var b = document.createElement("button"); b.type = "button";
+      var l = document.createElement("span"); l.className = "jt-seg-label"; l.textContent = label;
+      var c = document.createElement("span"); c.className = "jt-seg-count"; c.textContent = count;
+      b.appendChild(l); b.appendChild(c); return b;
+    }
+    var dBtn = segBtn("日常", "9");
+    var aBtn = segBtn("全部", "23");
     dBtn.addEventListener("click", function () { setSpaceFace("daily"); });
     aBtn.addEventListener("click", function () { setSpaceFace("all"); });
     seg.appendChild(dBtn); seg.appendChild(aBtn); box.appendChild(seg);
