@@ -13,6 +13,8 @@ html[data-theme="future"] {
   --os-border-soft: #22314a;
   --os-accent: #57b6ff;
   --os-on-accent: #06121f;
+  /* R6 closing fix A (W01): 报错警示色，与正文拉开层级。 */
+  --os-danger: #ff8a7a;
 }
 html[data-theme="classic"] {
   --os-bg: #f6f1e7;
@@ -24,6 +26,8 @@ html[data-theme="classic"] {
   --os-border-soft: #e7dcc4;
   --os-accent: #a06a1c;
   --os-on-accent: #fffaf0;
+  /* R6 closing fix A (W01): 报错警示色，与正文拉开层级。 */
+  --os-danger: #b3261e;
 }
 
 * { box-sizing: border-box; }
@@ -197,3 +201,9 @@ body.jf-on .a3-page{position:static;width:100%}
 .wb-empty-actions .wb-quiet-btn{text-decoration:none;display:inline-flex;align-items:center;min-height:44px}
 /* R5-23 F09 滚动加载：哨兵行（IntersectionObserver 目标）。 */
 .wb-load-more{display:flex;justify-content:center;padding:8px 0}
+
+/* ==== R6 closing fix A (W01): 报错面警示层级 ==== */
+/* 报错文案改警示色 + 警示图标（! 徽标）+ 字重与正文拉开；密码框描边改警示色。 */
+.os-login-error{display:flex;gap:8px;align-items:flex-start;color:var(--os-danger,#b3261e);font-weight:600;margin:0 0 14px;line-height:1.5}
+.os-login-error-icon{flex:none;display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;background:var(--os-danger,#b3261e);color:var(--os-panel,#fffdf8);font-size:12px;font-weight:700;line-height:1;margin-top:2px}
+.os-field.os-field-error input{border-color:var(--os-danger,#b3261e);box-shadow:0 0 0 1px var(--os-danger,#b3261e)}
