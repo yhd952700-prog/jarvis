@@ -13,6 +13,8 @@ html[data-theme="future"] {
   --os-border-soft: #22314a;
   --os-accent: #57b6ff;
   --os-on-accent: #06121f;
+  /* R6 closing fix A (W04): 强调色淡底，供待批徽标等单强调色元素用。 */
+  --os-accent-soft: rgba(87,182,255,.16);
   /* R6 closing fix A (W01): 报错警示色，与正文拉开层级。 */
   --os-danger: #ff8a7a;
 }
@@ -26,6 +28,8 @@ html[data-theme="classic"] {
   --os-border-soft: #e7dcc4;
   --os-accent: #a06a1c;
   --os-on-accent: #fffaf0;
+  /* R6 closing fix A (W04): 强调色淡底，供待批徽标等单强调色元素用。 */
+  --os-accent-soft: rgba(160,106,28,.16);
   /* R6 closing fix A (W01): 报错警示色，与正文拉开层级。 */
   --os-danger: #b3261e;
 }
@@ -191,7 +195,9 @@ body.jf-on .a3-page{position:static;width:100%}
 /* R-20 审批卡四态状态标签：待批 / 已批准 / 已拒绝 / 已过期，各态独立配色。 */
 /* R6 Fix-C (R6-4)：第五态 superseded（已作废）——旧审批被改后重审取代，灰紫，与已过期区分。 */
 .wb-approval-status{display:inline-block;padding:2px 10px;border-radius:999px;font-size:12px;font-weight:600;margin:0 0 8px}
-.wb-approval-status[data-status="pending"]{background:rgba(217,144,63,.16);color:#eda963;border:1px solid #d9903f}
+/* R6 closing fix A (W04): 待批态改回主题唯一强调色系（原写死铜橙，
+   未来态即第二强调色）；已批准/已拒绝/已过期为语义色，保持不动。 */
+.wb-approval-status[data-status="pending"]{background:var(--os-accent-soft,rgba(87,182,255,.16));color:var(--os-accent);border:1px solid var(--os-accent)}
 .wb-approval-status[data-status="approved"]{background:rgba(74,222,128,.14);color:#4ade80;border:1px solid #4ade80}
 .wb-approval-status[data-status="rejected"]{background:rgba(240,147,126,.14);color:#f0937e;border:1px solid #f0937e}
 .wb-approval-status[data-status="expired"]{background:rgba(140,160,190,.14);color:#8ca0be;border:1px solid #8ca0be}
