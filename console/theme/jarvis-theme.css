@@ -262,7 +262,10 @@ body { background: #171009; }
 /* ================= V1.5 (walkthrough + spec cards) ================= */
 /* L-01 login declutter: no 网页版 button, no debug status rows,
    download demoted to a quiet text link, mascot sized as a logo */
-.os-login-clients, .os-login-status { display: none !important; }
+/* R6 closing fix A (W10): .os-login-status 不再隐藏——新壳侧栏「状态」是
+   人话状态列表（登录凭据/可登录账号/已登记账号/当前形态），藏掉即空面板；
+   只留 .os-login-clients 隐藏。 */
+.os-login-clients { display: none !important; }
 a.os-download-link {
   background: none !important; border: none !important; box-shadow: none !important;
   text-decoration: underline; text-underline-offset: 3px;

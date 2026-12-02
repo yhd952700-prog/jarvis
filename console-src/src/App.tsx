@@ -21,6 +21,7 @@ function Login({onDone}:{onDone:()=>void}){const[mode,setMode]=useState<Mode>("l
    <div><dt>已登记账号</dt><dd>{registered===null||registered===undefined?"—":String(registered)}</dd></div>
    <div><dt>当前形态</dt><dd>网页版</dd></div>
   </dl>
+  <p className="os-login-aside-note">这里是本机的登录状态：凭据未配置就无法登录，账号数以这里为准。</p>
   {bootOpen&&<p className="os-login-aside-note">这台机器还没有机主账号。先在右侧创建本机账号，创建好即可直接登录进入。</p>}
  </aside>
  <div className="os-login-card"><div className="os-login-brand"><img src="/xiaotie-nobg.webp" alt="小铁" width={48}/><h1 className="os-login-title">Jarvis · 贾维斯</h1><p className="os-login-sub">{mode==="bootstrap"?"首次使用 · 初始化本机":mode==="register"?"创建账户":"欢迎回来"}</p></div>
