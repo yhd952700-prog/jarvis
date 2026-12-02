@@ -146,7 +146,8 @@ input, select {
 .os-recovery{background:var(--os-bg,#f6f1e7);border:1px dashed var(--os-accent,#a06a1c);border-radius:10px;padding:12px;margin:12px 0;word-break:break-all}
 .os-link{background:none;border:none;color:var(--os-accent,#a06a1c);cursor:pointer;padding:0;font-size:14px;text-decoration:underline}
 .os-login-foot{color:var(--os-text-dim,#7a6a55);font-size:12px;margin-top:16px}
-.wb-wizard{display:flex;justify-content:center;align-items:flex-start;min-height:100vh;padding:40px 20px;background:var(--os-bg,#f6f1e7)}
+/* R6 closing fix A (W07): 卡片垂直居中，不再顶置留大面积空黑。 */
+.wb-wizard{display:flex;justify-content:center;align-items:center;min-height:100vh;padding:40px 20px;background:var(--os-bg,#f6f1e7)}
 .wb-wizard-card{max-width:520px;width:100%;background:var(--os-panel,#fffdf8);border:1px solid var(--os-border,#d8cbb2);border-radius:14px;padding:28px;box-shadow:0 8px 28px rgba(0,0,0,.08)}
 .wb-wizard-card h2{margin-top:0}
 .a3-lock-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:var(--os-panel,#fffdf8);border:1px solid var(--os-border-soft,#e7dcc4);border-radius:10px;padding:10px 14px;margin:12px 0;font-size:14px;color:var(--os-text-dim,#7a6a55)}
