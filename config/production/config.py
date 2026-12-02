@@ -171,7 +171,8 @@ class BackupConfig:
     """Backup configuration."""
     enabled: bool = True
     schedule: str = "0 2 * * *"  # Daily at 2 AM
-    retention_days: int = 30
+    retention_days: int = 7  # 与实现一致：每日自动备份留存 7 天（R6 Fix-D）
+    max_backups: int = 7  # 与实现一致：每日自动备份最多留 7 份（R6 Fix-D）
     storage_path: str = "backups/"
     compression: bool = True
     encryption: bool = True

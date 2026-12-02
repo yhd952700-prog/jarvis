@@ -367,7 +367,8 @@ backup:
   enabled: false
   schedule_cron: "0 3 * * *"        # 每日 03:00
   output_dir: backups
-  retention_days: 30
+  retention_days: 7           # 与实现一致：每日自动备份留存 7 天（R6 Fix-D）
+  max_backups: 7              # 与实现一致：每日自动备份最多留 7 份（R6 Fix-D）
   include:
     - database
     - memory
