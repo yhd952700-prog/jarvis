@@ -145,6 +145,9 @@ input, select {
 .os-field input{display:block;width:100%;padding:10px 12px;border-radius:8px}
 .os-recovery{background:var(--os-bg,#f6f1e7);border:1px dashed var(--os-accent,#a06a1c);border-radius:10px;padding:12px;margin:12px 0;word-break:break-all}
 .os-link{background:none;border:none;color:var(--os-accent,#a06a1c);cursor:pointer;padding:0;font-size:14px;text-decoration:underline}
+/* R6 closing fix A (W09): 登录卡内裸链接（下载 Windows 桌面版）改主题
+   强调色，不再走浏览器默认蓝（classic 下的第二色）。 */
+.os-login-card a{color:var(--os-accent,#a06a1c)}
 .os-login-foot{color:var(--os-text-dim,#7a6a55);font-size:12px;margin-top:16px}
 /* R6 closing fix A (W07): 卡片垂直居中，不再顶置留大面积空黑。 */
 .wb-wizard{display:flex;justify-content:center;align-items:center;min-height:100vh;padding:40px 20px;background:var(--os-bg,#f6f1e7)}
