@@ -104,6 +104,14 @@ def _handshake_attempts() -> int:
             )
     return START_HANDSHAKE_ATTEMPTS
 
+#: R6 Fix-S：握手耗尽异常 -- ``_schedule_run`` 在全部提交（默认 3 次 ×
+#: 15s）都未能让排程器协程进入网关事件循环时抛出。调用方（网关启动器）
+#: 凭它区分"事件循环一时繁忙，值得换新实例重试"与"配置/构建/锁等真
+#: 失败，重试也没用"；``start()`` 把它翻译成 ``handshake_exhausted``。
+class SchedulerHandshakeExhausted(RuntimeError):
+    """本地排程器协程在全部握手预算内未进入网关事件循环。"""
+
+
 #: ``run()`` 的句柄：在事件循环线程里是 ``asyncio.Task``，跨线程提交时是
 #: ``concurrent.futures.Future``（``asyncio.run_coroutine_threadsafe`` 的返回值）。
 RunHandle = Union[asyncio.Future, "concurrent.futures.Future"]
@@ -177,6 +185,10 @@ class HostedLocalScheduler:
         #: 真失败的中文原因；空字符串表示"不是故障"（按配置关闭或别的进程在跑）。
         #: 网关把它写进 ``/v1/startup.background.errors``，启动器据此提示用户。
         self.start_error = ""
+        #: R6 Fix-S：本次 ``start()`` 是否因握手耗尽而失败（协程在全部
+        #: 握手预算内未进入事件循环，高负载下才出现）。为真时网关启动器
+        #: 会换全新实例重试；配置无效 / 构建失败 / 锁被占等真失败不置位。
+        self.handshake_exhausted = False
 
     @property
     def running(self) -> bool:
@@ -201,6 +213,7 @@ class HostedLocalScheduler:
         ``start_error`` —— 它们不是故障，不该让启动器报降级。
         """
         self.start_error = ""
+        self.handshake_exhausted = False
         if self._task is not None:
             return self.running
 
@@ -265,6 +278,13 @@ class HostedLocalScheduler:
 
         try:
             task = self._schedule_run(scheduler, target_loop)
+        except SchedulerHandshakeExhausted as exc:
+            # R6 Fix-S：握手耗尽是"循环一时繁忙"不是"排程器坏了" -- 置位，
+            # 让网关启动器换新实例重试；start_error 照常写，供 ready 明细。
+            self.handshake_exhausted = True
+            guard.release()
+            self._record_start_failure(exc)
+            return False
         except Exception as exc:  # noqa: BLE001 - 同上
             guard.release()
             self._record_start_failure(exc)
@@ -380,7 +400,7 @@ class HostedLocalScheduler:
                 total_budget,
                 max_attempts - attempt,
             )
-        raise RuntimeError(
+        raise SchedulerHandshakeExhausted(
             f"本地排程器协程 {max_attempts} 次提交均未在网关事件循环中启动"
             f"（单次预算 {total_budget:.0f}s）：{last_exc}；"
             "提醒与定时任务不会触发"
@@ -450,6 +470,7 @@ __all__ = [
     "LOCK_NAME",
     "SCHEDULER_HOST_ENV",
     "START_HANDSHAKE_SECONDS",
+    "SchedulerHandshakeExhausted",
     "claim_local_scheduler_owner",
     "hosting_enabled",
 ]

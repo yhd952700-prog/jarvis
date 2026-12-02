@@ -1258,6 +1258,106 @@ def _enforce_startup_migration() -> None:
         )
 
 
+def _scheduler_retry_budget_seconds() -> float:
+    """排程器握手耗尽后换新实例重试的总预算（秒）。
+
+    R6 Fix-S：默认 300s。单次 ``start()`` 本身最多 3 次 × 15s 握手预算，
+    预算内循环阻塞解除即成功，不必重拉网关。``LIUHAO_SCHEDULER_RETRY_S``
+    可覆盖（0 = 不重试，保持 R4 行为：一次失败即报 unhealthy）。
+    """
+    raw = (os.environ.get("LIUHAO_SCHEDULER_RETRY_S") or "").strip()
+    if raw:
+        try:
+            return max(0.0, float(raw))
+        except ValueError:
+            logger.warning("LIUHAO_SCHEDULER_RETRY_S=%r 不是数字，按默认 300s", raw)
+    return 300.0
+
+
+def _scheduler_retry_pause_seconds() -> float:
+    """两次重试启动之间的等待（秒），默认 5s。``LIUHAO_SCHEDULER_RETRY_PAUSE_S`` 可覆盖。"""
+    raw = (os.environ.get("LIUHAO_SCHEDULER_RETRY_PAUSE_S") or "").strip()
+    if raw:
+        try:
+            return max(0.0, float(raw))
+        except ValueError:
+            logger.warning(
+                "LIUHAO_SCHEDULER_RETRY_PAUSE_S=%r 不是数字，按默认 5s", raw
+            )
+    return 5.0
+
+
+def _start_scheduler_with_retry(
+    *,
+    loop: asyncio.AbstractEventLoop,
+    stop_event: threading.Event,
+    retry_budget_s: float = 300.0,
+    retry_pause_s: float = 5.0,
+    host_factory=None,
+    on_retry=None,
+    clock=time.monotonic,
+    sleep=time.sleep,
+):
+    """换新实例重试排程器启动，直到跑起来 / 让位 / 真失败 / 预算耗尽 / 关停。
+
+    返回 ``(host, outcome)``：outcome 为 running（已托管）/ yield（按配置
+    不托管或另一进程在跑，不是故障）/ failed（真失败或预算耗尽，host 带
+    start_error）/ stopped（关停信号已置位）。
+
+    只重试握手耗尽（``handshake_exhausted``，事件循环一时繁忙）：配置无
+    效、构建失败、锁异常等真失败一次即返，不烧预算。每次重试都用全新
+    ``HostedLocalScheduler`` 实例 -- 旧实例的锁已释放、task 已取消，
+    复用它只会把旧失败带回来。``on_retry`` 在每次重试等待前回调
+    ``on_retry(attempt, elapsed_s)``，供调用方延长 ready 的启动截止时间。
+    """
+    if host_factory is None:
+        from ..tasks.scheduler_host import HostedLocalScheduler
+
+        host_factory = HostedLocalScheduler
+    started_at = clock()
+    attempt = 0
+    while True:
+        attempt += 1
+        host = host_factory()
+        try:
+            ok = host.start(loop=loop)
+        except Exception:  # noqa: BLE001 - start() 自身异常按真失败处理
+            logger.exception("本地排程器启动异常（第 %d 次尝试）", attempt)
+            return host, "failed"
+        if ok:
+            if attempt > 1:
+                logger.warning("本地排程器第 %d 次尝试后启动成功", attempt)
+            return host, "running"
+        if not host.start_error:
+            return host, "yield"
+        if not getattr(host, "handshake_exhausted", False):
+            return host, "failed"
+        elapsed = clock() - started_at
+        if stop_event.is_set():
+            return host, "stopped"
+        if elapsed + retry_pause_s >= retry_budget_s:
+            logger.warning(
+                "本地排程器重试预算耗尽（%.0f 秒，第 %d 次尝试仍握手失败）：%s",
+                elapsed,
+                attempt,
+                host.start_error,
+            )
+            return host, "failed"
+        logger.warning(
+            "本地排程器第 %d 次启动因事件循环繁忙未完成（%s），%.0f 秒后用全新实例重试"
+            "（重试预算剩余 %.0f 秒）",
+            attempt,
+            host.start_error,
+            retry_pause_s,
+            retry_budget_s - elapsed,
+        )
+        if on_retry is not None:
+            on_retry(attempt, elapsed)
+        sleep(retry_pause_s)
+        if stop_event.is_set():
+            return host, "stopped"
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Lifecycle management for the gateway."""
@@ -2100,28 +2200,49 @@ async def lifespan(app: FastAPI):
         就是修复前的 ``no running event loop``。失败写进
         ``/v1/startup.background.errors``，启动器会显示成
         "核心可用，但后台组件未就绪：<中文原因>"。
+
+        R6 Fix-S：握手耗尽（事件循环高负载下 3×15s 都没排上协程）不再
+        一次失败即报 unhealthy -- 换全新实例重试（默认 300s 预算），
+        循环阻塞解除即成功，不必重拉网关。重试期间 ready 保持"启动中"。
         """
         step_name = "启动本地排程器（提醒 / 定时任务）"
         started = time.perf_counter()
         if scheduler_loop.is_closed():
             logger.info("本地排程器跳过启动：网关事件循环已关闭")
             return
-        try:
-            from ..tasks.scheduler_host import HostedLocalScheduler
+        retry_budget_s = _scheduler_retry_budget_seconds()
+        retry_pause_s = _scheduler_retry_pause_seconds()
 
-            hosted_scheduler = HostedLocalScheduler()
-            ok = hosted_scheduler.start(loop=scheduler_loop)
+        def _on_retry(attempt: int, elapsed: float) -> None:
+            # 重试中线程没卡住，是在等循环空出来 -- 把 ready 的启动截止
+            # 时间延到剩余重试预算之后，否则重试中途会翻成"启动超时"。
+            remaining = max(0.0, retry_budget_s - elapsed)
+            timeout_s = _scheduler_start_timeout_seconds()
+            app.state.scheduler_start_deadline = time.monotonic() + remaining + timeout_s
+            app.state.scheduler_start_timeout_s = remaining + timeout_s
+
+        try:
+            hosted_scheduler, outcome = _start_scheduler_with_retry(
+                loop=scheduler_loop,
+                stop_event=app.state.background_stop,
+                retry_budget_s=retry_budget_s,
+                retry_pause_s=retry_pause_s,
+                on_retry=_on_retry,
+            )
             app.state.local_scheduler_host = hosted_scheduler
             _startup_mark(f"本地排程器：{hosted_scheduler.reason}")
             elapsed_ms = (time.perf_counter() - started) * 1000
-            if ok:
+            if outcome == "running":
                 _bg_step(step_name, True, elapsed_ms)
-            elif hosted_scheduler.start_error:
-                # 真失败：提醒/定时任务不会触发，必须让用户看得见。
-                _bg_step(step_name, False, elapsed_ms, hosted_scheduler.start_error)
-            else:
+            elif outcome == "yield":
                 # 按配置不托管 / 另一个进程在跑：正常让位，不是故障。
                 _bg_step(step_name, True, elapsed_ms, hosted_scheduler.reason)
+            elif outcome == "stopped":
+                logger.info("本地排程器启动已停止：网关正在关停")
+                app.state.local_scheduler_host = None
+                _bg_step(step_name, True, elapsed_ms, "网关关停，排程器启动已停止")
+            else:  # failed：真失败或重试预算耗尽，提醒/定时任务不会触发，必须让用户看得见。
+                _bg_step(step_name, False, elapsed_ms, hosted_scheduler.start_error)
         except Exception as _sched_exc:  # noqa: BLE001 - 托管失败不能阻断启动
             app.state.local_scheduler_host = None
             detail = (

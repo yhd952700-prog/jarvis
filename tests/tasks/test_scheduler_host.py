@@ -322,3 +322,195 @@ def test_cross_thread_start_really_fires_job(_isolate_env, tmp_path):
         loop.call_soon_threadsafe(loop.stop)
         loop_thread.join(5)
         loop.close()
+
+
+# -- R6 Fix-S：握手耗尽后换新实例重试，不必重拉网关 -----------------
+
+
+def test_handshake_exhausted_flag_set_on_blocked_loop(_isolate_env, tmp_path, monkeypatch):
+    """R6 Fix-S：握手耗尽时 start() 除返回 False、写 start_error 外，
+    还必须置位 handshake_exhausted -- 网关启动器凭它决定重试。
+
+    与 test_blocked_loop_beyond_budget_fails_loud 同场景（1s × 3 次、循环堵 5s），
+    断言 start() 自身语义不变（False + "3 次提交"），只多一个标志位。
+    """
+    monkeypatch.setenv("LIUHAO_SCHEDULER_HANDSHAKE_TOTAL_S", "1")
+    monkeypatch.setenv("LIUHAO_SCHEDULER_HANDSHAKE_ATTEMPTS", "3")
+    loop = asyncio.new_event_loop()
+    loop_thread = threading.Thread(
+        target=loop.run_forever, name="fake-gateway-loop", daemon=True
+    )
+    loop_thread.start()
+    loop.call_soon_threadsafe(lambda: time.sleep(5))
+
+    scheduler = _scheduler(tmp_path, "blocked-flag")
+    host = HostedLocalScheduler(root=tmp_path / "root", scheduler=scheduler)
+    started: dict = {}
+
+    def _start_from_foreign_thread() -> None:
+        started["ok"] = host.start(loop=loop)
+
+    starter = threading.Thread(target=_start_from_foreign_thread, name="host-starter")
+    starter.start()
+    starter.join(20)
+    try:
+        assert not starter.is_alive()
+        assert started["ok"] is False
+        assert host.running is False
+        assert host.start_error, "失败必须写进 start_error"
+        assert "3 次提交" in host.start_error
+        assert host.handshake_exhausted is True
+    finally:
+        try:
+            stop_future = asyncio.run_coroutine_threadsafe(host.stop(), loop)
+            stop_future.result(10)
+        except Exception:  # noqa: BLE001 - 收尾阶段不再掩盖原始断言
+            pass
+
+
+def test_handshake_flag_not_set_for_config_yield(_isolate_env, tmp_path, monkeypatch):
+    """R6 Fix-S：非握手失败（按配置不托管）绝不置位 handshake_exhausted，
+    否则启动器会对一个\"不是故障\"的让位空重试。"""
+    monkeypatch.setenv(SCHEDULER_HOST_ENV, "0")
+    scheduler = _scheduler(tmp_path, "yield-flag")
+    host = HostedLocalScheduler(root=tmp_path / "root", scheduler=scheduler)
+    assert host.start() is False
+    assert host.handshake_exhausted is False
+    assert host.start_error == ""
+
+
+def _blocked_loop(seconds: float):
+    """返回一条跑着的事件循环（线程里 run_forever），先排一个堵住它
+    ``seconds`` 秒的回调；调用方负责在用例结束时停循环。"""
+    loop = asyncio.new_event_loop()
+    loop_thread = threading.Thread(
+        target=loop.run_forever, name="fake-gateway-loop", daemon=True
+    )
+    loop_thread.start()
+    loop.call_soon_threadsafe(lambda: time.sleep(seconds))
+    return loop, loop_thread
+
+
+def test_retry_recovers_after_loop_unblocks(_isolate_env, tmp_path, monkeypatch):
+    """R6 Fix-S 核心：循环堵 4s，单次握手预算 1s × 2 次 -- 第一次启动
+    必然握手耗尽；重试后循环已空出来，第二次尝试必须成功，全程不重拉网关。"""
+    from src.gateway.main import _start_scheduler_with_retry
+
+    monkeypatch.setenv("LIUHAO_SCHEDULER_HANDSHAKE_TOTAL_S", "1")
+    monkeypatch.setenv("LIUHAO_SCHEDULER_HANDSHAKE_ATTEMPTS", "2")
+    loop, loop_thread = _blocked_loop(4.0)
+    created: list = []
+
+    def factory():
+        n = len(created) + 1
+        scheduler = _scheduler(tmp_path, f"retry-{n}")
+        host = HostedLocalScheduler(root=tmp_path / "root", scheduler=scheduler)
+        created.append(host)
+        return host
+
+    stop_event = threading.Event()
+    t0 = time.monotonic()
+    host, outcome = _start_scheduler_with_retry(
+        loop=loop,
+        stop_event=stop_event,
+        retry_budget_s=30.0,
+        retry_pause_s=0.5,
+        host_factory=factory,
+    )
+    elapsed = time.monotonic() - t0
+    try:
+        assert outcome == "running", getattr(host, "start_error", "")
+        assert host is not None and host.running is True
+        # 至少重试了一次：第一次握手耗尽，第二次才成功。
+        assert len(created) >= 2, "一次就成功说明循环根本没堵住，本用例无效"
+        assert elapsed < 30.0
+        assert elapsed >= 4.0, "成功早于阻塞解除，说明没等到循环空出来"
+    finally:
+        try:
+            if host is not None:
+                stop_future = asyncio.run_coroutine_threadsafe(host.stop(), loop)
+                stop_future.result(10)
+        except Exception:  # noqa: BLE001 - 收尾阶段不再掩盖原始断言
+            pass
+        loop.call_soon_threadsafe(loop.stop)
+        loop_thread.join(5)
+
+
+def test_retry_gives_up_after_budget(_isolate_env, tmp_path, monkeypatch):
+    """R6 Fix-S：循环一直堵着、重试预算耗尽时必须停下来报 failed，
+    不能无限重试；耗时有界。"""
+    from src.gateway.main import _start_scheduler_with_retry
+
+    monkeypatch.setenv("LIUHAO_SCHEDULER_HANDSHAKE_TOTAL_S", "1")
+    monkeypatch.setenv("LIUHAO_SCHEDULER_HANDSHAKE_ATTEMPTS", "1")
+    loop, loop_thread = _blocked_loop(10.0)
+    created: list = []
+
+    def factory():
+        n = len(created) + 1
+        scheduler = _scheduler(tmp_path, f"giveup-{n}")
+        host = HostedLocalScheduler(root=tmp_path / "root", scheduler=scheduler)
+        created.append(host)
+        return host
+
+    stop_event = threading.Event()
+    t0 = time.monotonic()
+    host, outcome = _start_scheduler_with_retry(
+        loop=loop,
+        stop_event=stop_event,
+        retry_budget_s=3.0,
+        retry_pause_s=0.5,
+        host_factory=factory,
+    )
+    elapsed = time.monotonic() - t0
+    try:
+        assert outcome == "failed"
+        assert host is not None
+        assert host.handshake_exhausted is True
+        assert host.start_error, "预算耗尽的失败必须写进 start_error"
+        assert elapsed < 8.0, "重试必须有界，不能拖过预算太多"
+        assert len(created) >= 2, "预算 3s 内至少应有一次重试"
+    finally:
+        try:
+            if host is not None:
+                stop_future = asyncio.run_coroutine_threadsafe(host.stop(), loop)
+                stop_future.result(10)
+        except Exception:  # noqa: BLE001 - 收尾阶段不再掩盖原始断言
+            pass
+        loop.call_soon_threadsafe(loop.stop)
+        loop_thread.join(5)
+
+
+def test_retry_does_not_retry_config_yield(_isolate_env, tmp_path, monkeypatch):
+    """R6 Fix-S：按配置不托管时一次即返 outcome=yield，只建一个实例，
+    不烧重试预算。"""
+    from src.gateway.main import _start_scheduler_with_retry
+
+    monkeypatch.setenv(SCHEDULER_HOST_ENV, "0")
+    loop = asyncio.new_event_loop()
+    loop_thread = threading.Thread(
+        target=loop.run_forever, name="fake-gateway-loop", daemon=True
+    )
+    loop_thread.start()
+    created: list = []
+
+    def factory():
+        scheduler = _scheduler(tmp_path, "yield-retry")
+        host = HostedLocalScheduler(root=tmp_path / "root", scheduler=scheduler)
+        created.append(host)
+        return host
+
+    try:
+        host, outcome = _start_scheduler_with_retry(
+            loop=loop,
+            stop_event=threading.Event(),
+            retry_budget_s=30.0,
+            retry_pause_s=0.5,
+            host_factory=factory,
+        )
+        assert outcome == "yield"
+        assert len(created) == 1
+        assert host.start_error == ""
+    finally:
+        loop.call_soon_threadsafe(loop.stop)
+        loop_thread.join(5)
