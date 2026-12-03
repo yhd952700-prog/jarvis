@@ -93,6 +93,21 @@ PROVIDERS: Dict[str, Dict[str, Any]] = {
         # 不判过期、不置 invalid（与 GitHub 同款，Gmail 路无此标志）。
         "token_non_expiring": True,
     },
+    "slack": {
+        "display_name": "Slack", "auth_method": "bot_token",
+        "default_scopes": [
+            "channels:history",
+            "channels:read",
+            "chat:write",
+            "users:read",
+            "files:write",
+            "app_mentions:read",
+        ],
+        # Slack Bot Token 不过期、无 refresh_token：与 GitHub 同款
+        # token_non_expiring——valid_access_token 见此标志时无
+        # expires_at 即按“不过期”处理，不判过期、不置 invalid。
+        "token_non_expiring": True,
+    },
 }
 
 
@@ -452,6 +467,33 @@ class ConnectionCenter:
         vault_id = vault_id_for("notion")
         self.vault.set(vault_id, json.dumps({"access_token": token, "adapter": "NotionAdapter/Bearer-internal-integration"}))
         return self.upsert_connected("notion", scopes=PROVIDERS["notion"]["default_scopes"], credential_ref=vault_id, visible_bots=visible_bots, actor=actor)
+    # ---- Slack：Bot Token + Signing Secret（不走 OAuth、不走环境变量） ----
+    def connect_slack(self, *, bot_token: str, signing_secret: str, visible_bots: Optional[List[str]] = None, actor: str = "") -> Dict[str, Any]:
+        if not bot_token or not bot_token.startswith("xoxb-"):
+            raise ValueError("Slack Bot Token 须以 xoxb- 开头（Slack App → OAuth & Permissions → Bot User OAuth Token）")
+        if not signing_secret:
+            raise ValueError("Slack Signing Secret 不能为空（Slack App → Basic Information → Signing Secret）")
+        vault_id = vault_id_for("slack")
+        self.vault.set(vault_id, json.dumps({"access_token": bot_token, "signing_secret": signing_secret, "adapter": "SlackAdapter/Bearer-bot-token"}))
+        return self.upsert_connected("slack", scopes=PROVIDERS["slack"]["default_scopes"], credential_ref=vault_id, visible_bots=visible_bots, actor=actor)
+
+    def slack_credentials(self) -> Optional[Dict[str, str]]:
+        """服务端取 Slack 双凭据（Bot Token + Signing Secret）：供网关发消息与
+        入站验签用；未连接或 vault 损坏时返回 None，不抛错、不编数据。"""
+        entry = self.get("slack")
+        if entry is None or entry.get("status") != "connected":
+            return None
+        try:
+            stored = json.loads(self.vault.get(vault_id_for("slack")) or "")
+        except Exception:
+            return None
+        if not isinstance(stored, dict):
+            return None
+        token = stored.get("access_token") or ""
+        secret = stored.get("signing_secret") or ""
+        if not token or not secret:
+            return None
+        return {"bot_token": token, "signing_secret": secret}
 
 
 def aggregate_statuses(center: Optional[ConnectionCenter] = None, *, mcp_path: Optional[str] = None, legacy: Optional[List[Dict[str, Any]]] = None) -> List[Dict[str, Any]]:

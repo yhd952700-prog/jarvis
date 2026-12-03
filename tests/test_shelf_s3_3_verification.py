@@ -263,7 +263,7 @@ def test_connections_aggregation_and_google_whatsapp_honesty(monkeypatch):
     from integrations.connections import connection_status, connection_statuses
     entries = connection_statuses()
     assert [e["platform"] for e in entries] == [
-        "gmail", "calendar", "github", "whatsapp", "meet", "jiefuai"]
+        "gmail", "calendar", "github", "whatsapp", "slack", "meet", "jiefuai"]
     assert all(e["configured"] is False for e in entries)
     with pytest.raises(KeyError):
         connection_status("no-such-platform")

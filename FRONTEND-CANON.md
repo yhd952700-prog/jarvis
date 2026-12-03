@@ -264,3 +264,9 @@
 - **变更**：仅 `console-src/src/pages/ConnectionsPage.tsx` 一处——新增「连接 Notion」表单（Integration token 口令型输入 + 分享说明，仿 WordPress 表单；走 `POST /v1/connection-center/notion/connect`）；经 stage 管线重建并 promote 到 `console/`（30 个 assets 全量换哈希名，内容除导入哈希外逐字一致——About chunk 抽查 753 字节；文件数 59 不变）。后端变更（不在本节登记范围）：连接中心加 notion provider（API Key 型，vault `connctr/notion`）+ 网关 `/notion/connect`、`/notion/search`、`/notion/pages/{page_id}`，见执行简报。
 - **签章**：随变更重签（59 文件，指纹 `0d499b86db55df63…`，原 `7a0dcc640cc15d4a…`），`api_contract=1`、`frontend_version=0.6.0-a3` 沿用。
 - **验证**：构建产物 ConnectionsPage chunk（`ConnectionsPage-CDO-Twbr.js`）含 Notion 入口（旧 chunk 0 处）；`check_frontend_guardrails.py all --strict` 五项全 PASS；`verify_openapi_contract.py` PASS（689 paths，0 ghosts，0 missing）。
+### 2026-12-02 · Step 1 Slack 加建（连接中心 slack provider + 前端入口）
+
+- **来源**：主线 Step 1 派单（执行简报 `closing/gap-closing/step1-slack-build-brief.md`）；核验记录 `closing/gap-closing/step1-slack-verification.md`（适配器 775 行全功能、但无 provider、无网关路由、无前端入口、无环境变量、无生产调用方）。执行记录在仓库外 `upgrade3-evidence/closing/gap-closing/step1-slack-JOURNAL.md`。
+- **变更**：仅 `console-src/src/pages/ConnectionsPage.tsx` 一处——新增 Slack 连接表单（Bot Token + Signing Secret，复用 WordPress 表单样式，调 `POST /v1/connection-center/slack/connect`）；经 stage 管线重建并 promote 到 `console/`（30 个 assets 全量换哈希名，文件数 59 不变）。后端变更（不在本节登记范围）：连接中心加 slack provider + 网关发消息/读历史端点 + 入站接收端（Events API + 交互回调），见执行简报。
+- **签章**：随变更重签（59 文件，指纹 `81a8108f7a45e588…`，原 `7a0dcc640cc15d4a…`），`api_contract=1`、`frontend_version=0.6.0-a3` 沿用。
+- **验证**：构建产物 ConnectionsPage chunk（`ConnectionsPage-BKGqZyBd.js`）含 Slack 入口（`bot_token` / `signing_secret` / `xoxb-` / 「连接 Slack」）；`check_frontend_guardrails.py all --strict` 五项全 PASS；`verify_openapi_contract.py` PASS（686 paths，0 ghosts，0 missing）。

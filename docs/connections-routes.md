@@ -124,3 +124,23 @@
 
 - Notion 不走 OAuth：全树无任何 Notion OAuth 代码，也不新建 OAuth 流；不要给它建 OAuth App。
 - 知识库插件指南与 FAQ 里“Notion 插件稳定/预置集成”的说法是未实现 aspiration：`liuhao-notion-plugin` 这个插件不存在，`notion.search_pages` 这个工具不存在，插件目录也不得把它标成已安装；实际接通走上面这条 API Key 路。
+## Slack（官方 Web API + Events API）
+
+- 路：Slack 官方 Web API（`https://slack.com/api`），Bot Token（`xoxb-`）Bearer 鉴权；入站走 Events API + 交互回调（`POST /v1/slack/events`、`POST /v1/slack/interactive`）。
+- 连接中心 Bot Token 路：provider `slack`，auth_method `bot_token`，默认 scope `channels:history`、`channels:read`、`chat:write`、`users:read`、`files:write`、`app_mentions:read`；凭据（Bot Token + Signing Secret）存 vault `connctr/slack`，不走 OAuth、不走环境变量。Bot Token 默认不过期、无 refresh_token，中心见 `token_non_expiring` 标志按“不过期”处理，不判过期、不置 invalid（与 GitHub 同款口径）。
+- 接线：`SlackAdapter`（775 行全功能）以前无生产调用方，只活在 registry 一行映射里；本轮起网关调它发消息（`POST /v1/connections/slack/send`）与读频道历史（`GET /v1/connections/slack/history`），入站接收端调它的验签/解析原语（HMAC-SHA256 v0 + 5 分钟防重放、`parse_webhook_payload`、`parse_interactive_payload`）。
+- 发消息是写操作：须带一张已批准的审批单号（`approval_id`），经 `approval_context` 进中央审批门；没带单号或单号未批准时 403，方法体不执行。读频道历史是只读，不用审批。
+- 入站只验签、只解析、不代发：事件解析后只回解析结果；要回消息须另走审批过的发消息端点。聊天回路（按事件自动回消息）与频道白名单是第二步跟进项，本轮不做。
+
+### 接入步骤（需主人动手的部分）
+
+1. 在 api.slack.com/apps 建一个 Slack App（从零新建，不用任何模板），在 OAuth & Permissions 里给 Bot Token 加权限：`channels:history`、`channels:read`、`chat:write`、`users:read`、`files:write`、`app_mentions:read`，把 App 装进工作区。
+2. 把 Bot User OAuth Token（以 `xoxb-` 开头）和 Basic Information 里的 Signing Secret 填进 Jarvis 设置页 → 连接中心 → 连接 Slack（或调 `POST /v1/connection-center/slack/connect`）。
+3. 入站要再配：Slack App → Event Subscriptions → Request URL 填 Jarvis 的 `https://<公网地址>/v1/slack/events`，订阅要收的事件；Interactive Components → Request URL 填 `https://<公网地址>/v1/slack/interactive`。URL 验证时 Jarvis 回 challenge 即可。
+4. 发消息先在审批中心拿一张已批准的审批单，再调发消息端点并带上 `approval_id`。
+
+### 设计规则（不动）
+
+- 入站接收端不走人类登录：Slack 推送不带 bearer，鉴权靠 `X-Slack-Signature` + `X-Slack-Request-Timestamp` 在端点内验（与 channels webhook / connection-center 回调同款做法；回归测试 `tests/gateway/test_slack_mount_s3.py`）。管理面（连接中心连接、发消息、读历史）继续要求人类鉴权。
+- 验签失败或时间戳超过 5 分钟一律 401；Slack 未连接（无 Signing Secret）时入站 409，不假装在线。
+- 知识库那篇 Slack 集成指南里的 NATS 事件总线、api-gateway 插件挂载与 slash 命令是未实现 aspiration，主树没有任何 NATS 代码与 slash 命令接收端；实际接通走上面这条路。slash 命令与聊天回路是第二步跟进项。

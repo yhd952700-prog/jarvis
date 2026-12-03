@@ -9,6 +9,7 @@
   GET    "/oauth/callback/{service_id}"  本机 OAuth 回调（state 校验→换 token→存 vault）
   POST   "/wordpress/connect"            WordPress 应用密码连接（不经 OAuth、不收站点密码以外的口径）
   POST   "/notion/connect"               Notion 内部 Integration token 连接（API Key 型，不走 OAuth；提交时实测 GET users/me 校验）
+  POST   "/slack/connect"                 Slack Bot Token + Signing Secret 连接（不经 OAuth、不走环境变量）
 审批衔接：连接/撤销是写操作，路由在 main.py 挂 _require_human；技能包
 首次运行授权仍走 skill_runtime 既有审批，本面不新增执行入口。
 例外只有 OAuth 回调（``callback_router``）：浏览器重定向不带 bearer，
@@ -161,3 +162,22 @@ def notion_connect(body: NotionConnectIn, context: AccountContext = Depends(requ
         raise HTTPException(status_code=502, detail=f"凭据后端不可用，Notion 连接暂无法保存：{exc}") from exc
     except (URLError, OSError) as exc:
         raise HTTPException(status_code=502, detail=f"Notion 连接失败：{exc}") from exc
+class SlackConnectIn(BaseModel):
+    bot_token: str = Field(..., min_length=1, max_length=500)
+    signing_secret: str = Field(..., min_length=1, max_length=500)
+    visible_bots: List[str] = Field(default_factory=list)
+
+
+@router.post("/slack/connect")
+def slack_connect(body: SlackConnectIn, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    # Step 1 Slack 小建造（2026-12-02）：Bot Token + Signing Secret 连接，
+    # 不走 OAuth、不走环境变量，凭据进 vault connctr/slack；校验失败
+    # （空 Token / 非 xoxb- 开头 / 空 Signing Secret）报 400，不再漏成 500。
+    try:
+        return get_center().connect_slack(bot_token=body.bot_token, signing_secret=body.signing_secret, visible_bots=body.visible_bots, actor=context.principal)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except SecretBackendUnavailable as exc:
+        raise HTTPException(status_code=502, detail=f"凭据后端不可用，Slack 连接暂无法保存：{exc}") from exc
+    except (URLError, OSError) as exc:
+        raise HTTPException(status_code=502, detail=f"Slack 连接失败：{exc}") from exc

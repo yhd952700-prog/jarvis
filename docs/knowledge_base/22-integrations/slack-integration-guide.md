@@ -2,6 +2,8 @@
 
 通过 Slack 集成，团队可以在频道中直接与 Jarvis 智能体交互：下达任务、接收告警、审批决策、查询记忆。本文档覆盖 Slack App 创建、事件订阅、斜杠命令、交互组件（按钮/审批）、以及安全验证的完整流程。
 
+> **未实现（2026-12-02 标注）：** 本文档描述的 NATS 事件总线、api-gateway 插件挂载与 slash 命令在主树没有任何对应代码，是 aspirational 指南。实际接通走连接中心 Bot Token + Signing Secret（发消息、读频道历史、Events API 入站接收），见 `docs/connections-routes.md` 的 Slack 一节；事件订阅与交互回调的接收端已实现，slash 命令与聊天回路待第二步再建。
+
 ---
 
 ## 目录

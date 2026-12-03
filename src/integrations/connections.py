@@ -1,4 +1,4 @@
-"""连接路线总览（A3 集成与会议组）：六个平台各走哪条路、做到哪一步、
+"""连接路线总览（A3 集成与会议组）：七个平台各走哪条路、做到哪一步、
 还差 Joseph 哪一步、封号风险高低。
 
 本模块只做**状态聚合**（读各模块的 ``*_status()``，不联网、不读凭证
@@ -15,6 +15,7 @@ from typing import Any, Dict, List
 
 from .github_digest import github_status
 from .google_workspace import google_status
+from .slack_status import slack_status
 from .whatsapp_business import whatsapp_status
 
 #: 杰夫AI 预设状态（只做预设、不填 Key、不调真实接口；见 models.py）。
@@ -74,7 +75,7 @@ def meet_status() -> Dict[str, Any]:
 
 
 def connection_statuses() -> List[Dict[str, Any]]:
-    """六个平台的连接状态（固定顺序，供 ``GET /v1/connections`` 用）。"""
+    """七个平台的连接状态（固定顺序，供 ``GET /v1/connections`` 用）。"""
     google = google_status()
     entries: List[Dict[str, Any]] = [
         {
@@ -104,6 +105,13 @@ def connection_statuses() -> List[Dict[str, Any]]:
             **whatsapp_status(),
             "capabilities": ["收消息回消息", "Owner 说“任务：…”记待办草稿", "审批卡文字版"],
             "not_connected_note": "没接通：收不到、发不出，webhook 验签直接 401，不假装在线。",
+        },
+        {
+            "platform": "slack",
+            "display_name": "Slack",
+            **slack_status(),
+            "capabilities": ["发消息到频道", "读频道历史", "收 Events API 事件与交互回调"],
+            "not_connected_note": "没接通：发不出、读不到，入站验签直接 409，不假装在线。",
         },
         {
             "platform": "meet",

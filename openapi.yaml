@@ -4449,6 +4449,65 @@ components:
           title: Name
       title: SkillUpdateRequest
       type: object
+    SlackConnectIn:
+      properties:
+        bot_token:
+          maxLength: 500
+          minLength: 1
+          title: Bot Token
+          type: string
+        signing_secret:
+          maxLength: 500
+          minLength: 1
+          title: Signing Secret
+          type: string
+        visible_bots:
+          items:
+            type: string
+          title: Visible Bots
+          type: array
+      required:
+      - bot_token
+      - signing_secret
+      title: SlackConnectIn
+      type: object
+    SlackSendIn:
+      properties:
+        approval_id:
+          anyOf:
+          - maxLength: 200
+            type: string
+          - type: 'null'
+          title: Approval Id
+        blocks:
+          anyOf:
+          - items:
+              additionalProperties: true
+              type: object
+            type: array
+          - type: 'null'
+          title: Blocks
+        channel:
+          maxLength: 200
+          minLength: 1
+          title: Channel
+          type: string
+        text:
+          maxLength: 4000
+          minLength: 1
+          title: Text
+          type: string
+        thread_ts:
+          anyOf:
+          - maxLength: 100
+            type: string
+          - type: 'null'
+          title: Thread Ts
+      required:
+      - channel
+      - text
+      title: SlackSendIn
+      type: object
     SpaceMemberRequest:
       properties:
         principal:
@@ -17074,6 +17133,50 @@ paths:
       summary: Oauth Callback
       tags:
       - connection-center
+  /v1/connection-center/slack/connect:
+    post:
+      operationId: slack_connect_v1_connection_center_slack_connect_post
+      parameters:
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SlackConnectIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Slack Connect V1 Connection Center Slack Connect Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Slack Connect
+      tags:
+      - connection-center
   /v1/connection-center/wordpress/connect:
     post:
       operationId: wordpress_connect_v1_connection_center_wordpress_connect_post
@@ -17308,7 +17411,7 @@ paths:
       - connection-center
   /v1/connections:
     get:
-      description: 六个平台的接通状态（固定顺序：gmail / calendar / github / whatsapp / meet / jiefuai）。
+      description: 七个平台的接通状态（固定顺序：gmail / calendar / github / whatsapp / slack / meet / jiefuai）。
       operationId: list_connections_v1_connections_get
       parameters:
       - in: header
@@ -17967,6 +18070,112 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
       summary: Search Notion Pages
+      tags:
+      - connections
+  /v1/connections/slack/history:
+    get:
+      description: 读 Slack 频道历史（只读，不用审批；没接通时 409，不编消息）。
+      operationId: list_slack_history_v1_connections_slack_history_get
+      parameters:
+      - in: query
+        name: channel
+        required: true
+        schema:
+          maxLength: 200
+          minLength: 1
+          title: Channel
+          type: string
+      - in: query
+        name: limit
+        required: false
+        schema:
+          default: 20
+          maximum: 100
+          minimum: 1
+          title: Limit
+          type: integer
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response List Slack History V1 Connections Slack History Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: List Slack History
+      tags:
+      - connections
+  /v1/connections/slack/send:
+    post:
+      description: '给 Slack 频道发消息（官方 Web API）。
+
+
+        写操作：须带一张已批准的审批单号（``approval_id``）；没带单号
+
+        或单号未批准时 403，适配器中央审批门 fail-closed，方法体不执行。'
+      operationId: send_slack_v1_connections_slack_send_post
+      parameters:
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SlackSendIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Send Slack V1 Connections Slack Send Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Send Slack
       tags:
       - connections
   /v1/connections/whatsapp/drafts:
@@ -36737,6 +36946,38 @@ paths:
       summary: Upgrade Skill
       tags:
       - skills
+  /v1/slack/events:
+    post:
+      description: Events API 接收端：验签 → url_verification 回 challenge → 其余解析后回结果。
+      operationId: slack_events_v1_slack_events_post
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Slack Events V1 Slack Events Post
+                type: object
+          description: Successful Response
+      summary: Slack Events
+      tags:
+      - slack
+  /v1/slack/interactive:
+    post:
+      description: 交互回调接收端：form 编码，payload 字段为 JSON；验签后解析，只回解析结果。
+      operationId: slack_interactive_v1_slack_interactive_post
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Slack Interactive V1 Slack Interactive Post
+                type: object
+          description: Successful Response
+      summary: Slack Interactive
+      tags:
+      - slack
   /v1/spaces:
     get:
       description: 空间列表（根账号见子树全部，普通用户只见自己的/自己加入的）。

@@ -45,6 +45,8 @@
 
 ## 安装插件
 
+> **注意（2026-12-02 标注）：** `liuhao-slack-plugin` 不是可安装的包——Slack 没有插件安装路径，适配器随主树发布、在适配器注册表里，连接走设置 → 连接中心（Bot Token + Signing Secret 存 vault `connctr/slack`），见 `docs/connections-routes.md` 的 Slack 一节。下例的 `plugin install liuhao-slack-plugin` 是通用命令示例，不是可用的 Slack 接通步骤。
+
 ### 方式一：使用随包提供的插件
 
 本版本不提供第三方插件市场，界面也没有商店入口。可用的插件是随安装包一起
@@ -119,8 +121,10 @@ python -m src.cli plugin info liuhao-slack-plugin
 
 ### 环境变量配置
 
+> **注意（2026-12-02 标注）：** `LIUHAO_PLUGIN_SLACK_BOT_TOKEN` / `LIUHAO_PLUGIN_SLACK_SIGNING_SECRET` 这两个环境变量当前版本不读取——Slack 的 Bot Token 与 Signing Secret 请填进设置 → 连接中心 → 连接 Slack（存 vault `connctr/slack`），不要写进环境变量。`config/plugins.json` 里的 `slack.enabled` 同样不驱动任何实际连接。
+
 ```bash
-# Slack 插件配置
+# Slack 插件配置（当前版本不读取，见上）
 LIUHAO_PLUGIN_SLACK_BOT_TOKEN=xoxb-your-token
 LIUHAO_PLUGIN_SLACK_SIGNING_SECRET=your-secret
 

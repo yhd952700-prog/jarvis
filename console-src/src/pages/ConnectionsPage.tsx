@@ -6,6 +6,7 @@ import { StateView, useLoad } from "../hooks";
 // connection center + integrations + tool services (read-only),
 // detail, OAuth start, WordPress application-password connect,
 // Notion internal-integration token connect,
+// Slack Bot Token + Signing Secret connect,
 // one-click revoke (entry stays, status becomes 已失效), and the
 // per-service list of helpers allowed to use it (full-list submit).
 
@@ -46,6 +47,7 @@ export default function ConnectionsPage() {
   const [botsDraft, setBotsDraft] = useState("");
   const [wp, setWp] = useState({ site_url: "", username: "", app_password: "" });
   const [notion, setNotion] = useState({ token: "" });
+  const [slack, setSlack] = useState({ bot_token: "", signing_secret: "" });
   const [degraded, setDegraded] = useState<string[]>([]);
 
   async function openDetail(c: Conn) {
@@ -115,6 +117,22 @@ export default function ConnectionsPage() {
     }
   }
 
+  async function connectSlack(ev: React.FormEvent) {
+    ev.preventDefault();
+    setNotice("");
+    try {
+      await api.post("/v1/connection-center/slack/connect", {
+        bot_token: slack.bot_token,
+        signing_secret: slack.signing_secret,
+        visible_bots: [],
+      });
+      setSlack({ bot_token: "", signing_secret: "" });
+      setNotice("Slack 已连接。");
+      reload();
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "连接没成功，请检查填写内容。");
+    }
+  }
   async function revoke(serviceId: string) {
     setNotice("");
     try {
@@ -221,6 +239,18 @@ export default function ConnectionsPage() {
         <label className="a3-field">用户名<input required value={wp.username} onChange={(e) => setWp({ ...wp, username: e.target.value })} /></label>
         <label className="a3-field">应用程序密码<input required type="password" autoComplete="off" value={wp.app_password} onChange={(e) => setWp({ ...wp, app_password: e.target.value })} /></label>
         <button type="submit" className="wb-primary-btn">连接网站</button>
+      </form>
+
+      <form className="a3-panel" onSubmit={connectSlack}>
+        <h2>连接 Slack</h2>
+        <p>
+          请填 Slack App 的 Bot Token（以 xoxb- 开头）和 Signing Secret，不要填你的登录密码。
+          在 api.slack.com/apps 建 App 后，Bot Token 在「OAuth &amp; Permissions」里，Signing Secret 在「Basic Information」里。
+          提交后密钥只发给服务器保存，这个页面不会再显示它。发消息须另走审批，连接本身不发任何消息。
+        </p>
+        <label className="a3-field">Bot Token<input required type="password" autoComplete="off" value={slack.bot_token} onChange={(e) => setSlack({ ...slack, bot_token: e.target.value })} placeholder="xoxb-..." /></label>
+        <label className="a3-field">Signing Secret<input required type="password" autoComplete="off" value={slack.signing_secret} onChange={(e) => setSlack({ ...slack, signing_secret: e.target.value })} /></label>
+        <button type="submit" className="wb-primary-btn">连接 Slack</button>
       </form>
     </section>
   );

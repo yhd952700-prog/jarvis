@@ -1,7 +1,7 @@
 """连接 HTTP 面（A3 集成与会议组）。
 
-* ``GET /v1/connections`` — 六个平台的接通状态（B 组设置页直接用）：
-  Gmail / Google 日历 / GitHub / WhatsApp / 视频会议 / 杰夫AI。
+* ``GET /v1/connections`` — 七个平台的接通状态（B 组设置页直接用）：
+  Gmail / Google 日历 / GitHub / WhatsApp / Slack / 视频会议 / 杰夫AI。
   没接通就是 ``not_configured``，不返回假数据。
 * Gmail：``POST /gmail/sync`` 读未读 → 按规则记待办**草稿**
   （等确认才建任务）；``POST /gmail/send`` 发邮件；草稿确认/驳回。
@@ -12,6 +12,8 @@
   取单个页面（只读；建页不暴露，随审批门控后通）。
 * WhatsApp：``POST /whatsapp/send``（Twilio 官方 API；24 小时窗口外
   没配模板时拒绝发送、不假装发了）。
+* Slack：``POST /slack/send`` 发消息到频道（官方 Web API；写操作，
+  须带已批准的审批单号）；``GET /slack/history`` 读频道历史（只读）。
 
 所有写操作只在 Joseph 明确调用时发生；没配凭证一律 409。
 """
@@ -61,7 +63,7 @@ def _not_configured(exc: Exception) -> HTTPException:
 
 @router.get("")
 def list_connections() -> Dict[str, Any]:
-    """六个平台的接通状态（固定顺序：gmail / calendar / github / whatsapp / meet / jiefuai）。"""
+    """七个平台的接通状态（固定顺序：gmail / calendar / github / whatsapp / slack / meet / jiefuai）。"""
     return {"connections": connection_statuses()}
 
 
@@ -464,3 +466,102 @@ def send_whatsapp(
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=502, detail=f"WhatsApp 发送失败：{exc}") from exc
     return result
+
+
+# ---------------------------------------------------------------- Slack
+
+
+class SlackSendIn(BaseModel):
+    channel: str = Field(..., min_length=1, max_length=200)
+    text: str = Field(..., min_length=1, max_length=4000)
+    blocks: Optional[List[Dict[str, Any]]] = None
+    thread_ts: Optional[str] = Field(default=None, max_length=100)
+    approval_id: Optional[str] = Field(default=None, max_length=200)
+
+
+@router.post("/slack/send")
+def send_slack(
+    body: SlackSendIn,
+    context: AccountContext = Depends(require_account_principal),
+) -> Dict[str, Any]:
+    """给 Slack 频道发消息（官方 Web API）。
+
+    写操作：须带一张已批准的审批单号（``approval_id``）；没带单号
+    或单号未批准时 403，适配器中央审批门 fail-closed，方法体不执行。
+    """
+    from src.gateway.connection_center import get_center
+    from src.integrations.approval_gate import (
+        ApprovalRequiredError,
+        approval_context,
+    )
+    from src.integrations.slack_status import _default_client, is_slack_configured
+
+    center = get_center()
+    if not is_slack_configured(center=center):
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "not_configured",
+                "message": "Slack 还没接通：请先在连接中心连 Slack（Bot Token + Signing Secret）。",
+            },
+        )
+    if not body.approval_id:
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "code": "approval_required",
+                "message": "发消息是写操作：须带一张已批准的审批单号（approval_id），没批就发不出去。",
+            },
+        )
+    try:
+        client = _default_client(center=center)
+    except RuntimeError as exc:
+        raise _not_configured(exc) from exc
+    try:
+        with approval_context(body.approval_id):
+            if body.blocks:
+                result = client.send_blocks(
+                    body.channel, body.blocks, thread_ts=body.thread_ts
+                )
+            else:
+                result = client.send_text(
+                    body.channel, body.text, thread_ts=body.thread_ts
+                )
+    except ApprovalRequiredError as exc:
+        raise HTTPException(
+            status_code=403,
+            detail={"code": "approval_required", "message": str(exc)},
+        ) from exc
+    except Exception as exc:  # noqa: BLE001 - 上游错误如实转 502
+        raise HTTPException(status_code=502, detail=f"Slack 发送失败：{exc}") from exc
+    return result
+
+
+@router.get("/slack/history")
+def list_slack_history(
+    channel: str = Query(..., min_length=1, max_length=200),
+    limit: int = Query(default=20, ge=1, le=100),
+    context: AccountContext = Depends(require_account_principal),
+) -> Dict[str, Any]:
+    """读 Slack 频道历史（只读，不用审批；没接通时 409，不编消息）。"""
+    from src.gateway.connection_center import get_center
+    from src.integrations.slack_status import _default_client, is_slack_configured
+
+    center = get_center()
+    if not is_slack_configured(center=center):
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "not_configured",
+                "message": "Slack 还没接通：请先在连接中心连 Slack（Bot Token + Signing Secret）。",
+            },
+        )
+    try:
+        client = _default_client(center=center)
+    except RuntimeError as exc:
+        raise _not_configured(exc) from exc
+    try:
+        messages, next_cursor = client.get_channel_history(channel, limit=limit)
+    except Exception as exc:  # noqa: BLE001 - 上游错误如实转 502
+        raise HTTPException(status_code=502, detail=f"Slack 读取频道历史失败：{exc}") from exc
+    return {"channel": channel, "messages": messages, "count": len(messages), "next_cursor": next_cursor}
