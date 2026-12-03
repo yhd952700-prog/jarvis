@@ -2,7 +2,7 @@
 
 为什么需要它
 ------------
-Joseph 的真 Windows 电脑上报「网关进程提前退出 (code=1)」，但他不再发日志。
+Hughes 的真 Windows 电脑上报「网关进程提前退出 (code=1)」，但他不再发日志。
 桌面壳原来只把退出码和一句「详见 logs/desktop-gateway.log」甩给报错页，
 用户得自己翻日志、看英文 traceback。本模块在 ``_wait_health`` 发现子进程
 提前退出时，立刻读已抓取的 ``desktop-gateway.log`` 尾部（``_GatewayLogCapture``
@@ -301,7 +301,7 @@ def classify_gateway_failure(
     ):
         category, title = "data_dir", "数据目录写不进去"
         reason = "数据目录写不进去（没权限、被其它程序锁住，或路径被同名文件挡住），网关没法落盘就退出了。"
-        action = "给当前用户数据目录的写权限，或把数据目录换到可写的位置（例如 %LOCALAPPDATA%\\LiuHao\\data）；路径被同名文件挡住时先把那个文件改名或移走。"
+        action = "给当前用户数据目录的写权限，或把数据目录换到可写的位置（例如 %LOCALAPPDATA%\\Jarvis\\data）；路径被同名文件挡住时先把那个文件改名或移走。"
     elif "application startup failed" in lowered or "lifespan" in lowered:
         category, title = "lifespan", "核心启动失败"
         reason = "网关核心启动失败（端口没问题，问题出在核心组件初始化）。"

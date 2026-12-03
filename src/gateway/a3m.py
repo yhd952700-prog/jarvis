@@ -1,9 +1,9 @@
-"""A3m：主/子账号规矩的后端（Joseph 2026-11-14 ~09:13 亲口定，09:14、09:15、
+"""A3m：主/子账号规矩的后端（Hughes 2026-11-14 ~09:13 亲口定，09:14、09:15、
 09:26 逐条补齐）。
 
 本模块集中实现主/子账号规矩的后端能力（B 组随后做界面），与 ``a2a.py`` /
 ``a2b.py`` / ``a3s.py`` 同款做法：新增的小状态统一存在一份
-``a3m_state.json``（``LIUHAO_A3M_STATE_FILE`` 可覆盖，默认走数据根目录），
+``a3m_state.json``（``JARVIS_A3M_STATE_FILE`` 可覆盖，默认走数据根目录），
 写时用 ``atomic_write_text`` + 文件锁；凡是“没配好、没接通、没数据”的
 情况一律返回老实空状态，绝不编数字。
 
@@ -95,7 +95,7 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/v1/a3m", tags=["a3m"])
 
-_STATE_ENV = "LIUHAO_A3M_STATE_FILE"
+_STATE_ENV = "JARVIS_A3M_STATE_FILE"
 _state_lock = threading.Lock()
 
 #: 删除进回收站后多少天真删。
@@ -480,7 +480,7 @@ def purge_expired_trash(owner: str, now: Optional[datetime] = None) -> Dict[str,
     已吸走的记忆与本事**留给主账号**（不删，来源标记还在）。
     不删的内容：审计链（设计上永不删）、工作区文件（删文件是破坏性操作，
     且 ``files.py`` 的文件回收站是另一套机制；30 天后文件仍留在该账号
-    的工作区目录里，由 Joseph 需要时手动清理——见交卷报告的缺口）。
+    的工作区目录里，由 Hughes 需要时手动清理——见交卷报告的缺口）。
     """
     moment = now or datetime.now(timezone.utc)
     trash = load_state().get("account_trash", {})

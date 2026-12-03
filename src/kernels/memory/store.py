@@ -35,7 +35,7 @@ _LEGACY_DB_PATH = os.path.join(_PROJECT_ROOT, "memory_store.db")
 
 
 def _default_db_path() -> str:
-    """记忆库落盘路径：``MEMORY_DB_PATH`` > ``LIUHAO_DATA_DIR`` > 历史默认。"""
+    """记忆库落盘路径：``MEMORY_DB_PATH`` > ``JARVIS_DATA_DIR`` > 历史默认。"""
     return resolve_store_path(
         "memory_store.db",
         _LEGACY_DB_PATH,
@@ -51,7 +51,7 @@ DEFAULT_DB_PATH = _default_db_path()
 # 用吞吐换风险时可用环境变量降为 NORMAL/OFF。
 _SYNC_LEVELS = {"OFF", "NORMAL", "FULL", "EXTRA"}
 _MEMORY_SYNCHRONOUS = (
-    os.environ.get("LIUHAO_MEMORY_SYNCHRONOUS") or "FULL"
+    os.environ.get("JARVIS_MEMORY_SYNCHRONOUS") or "FULL"
 ).strip().upper()
 if _MEMORY_SYNCHRONOUS not in _SYNC_LEVELS:
     _MEMORY_SYNCHRONOUS = "FULL"

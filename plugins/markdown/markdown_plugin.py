@@ -1,5 +1,5 @@
 """
-Markdown Processing Plugin for LiuHao AI OS
+Markdown Processing Plugin for Jarvis AI OS
 
 Provides Markdown to HTML conversion, HTML to Markdown, linting,
 table of contents generation, frontmatter parsing, and formatting.
@@ -110,7 +110,7 @@ class MarkdownPlugin(BasePlugin):
             name="markdown",
             version="1.0.0",
             description="Markdown processing, conversion, linting, and formatting",
-            author="LiuHao AI OS Team",
+            author="Jarvis AI OS Team",
             categories=["text", "conversion", "utility", "markdown"],
             keywords=["markdown", "html", "lint", "toc", "frontmatter", "format"],
             requires_internet=False,

@@ -1,5 +1,5 @@
 """
-Poker Hand Evaluator Plugin for LiuHao AI OS
+Poker Hand Evaluator Plugin for Jarvis AI OS
 
 Provides poker hand ranking, best hand calculation, hand comparison,
 deck management, card dealing, and odds calculation interface.
@@ -104,7 +104,7 @@ class PokerPlugin(BasePlugin):
             name="poker",
             version="1.0.0",
             description="Poker hand evaluation, deck management, and odds calculation",
-            author="LiuHao AI OS Team",
+            author="Jarvis AI OS Team",
             categories=["games", "cards", "utility"],
             keywords=["poker", "cards", "hand", "deck", "texas holdem", "casino"],
             requires_internet=False,

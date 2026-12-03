@@ -35,35 +35,35 @@ def _env(monkeypatch, tmp_path):
     import src.kernels.identity as identity_module
 
     snapshots = tmp_path / "cloud-backups"
-    monkeypatch.setenv("LIUHAO_CLOUD_BACKUP_DIR", str(snapshots))
-    monkeypatch.delenv("LIUHAO_CLOUD_BACKUP_RETENTION", raising=False)
+    monkeypatch.setenv("JARVIS_CLOUD_BACKUP_DIR", str(snapshots))
+    monkeypatch.delenv("JARVIS_CLOUD_BACKUP_RETENTION", raising=False)
 
     def apply(prefix: str) -> dict:
         base = tmp_path / prefix
         base.mkdir(parents=True, exist_ok=True)
         values = {
-            "LIUHAO_HUMAN_IDENTITIES_BACKEND": "file",
-            "LIUHAO_HUMAN_IDENTITIES_FILE": str(base / "identities.json"),
-            "LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY": f"{prefix}-integrity-key",
-            "LIUHAO_AUTH_SECRETS_FILE": str(base / "auth_secrets.json"),
-            "LIUHAO_ACCOUNT_SETTINGS_FILE": str(base / "account_settings.json"),
-            "LIUHAO_ACCOUNT_BACKUP_DB": str(base / "account_backup.sqlite3"),
-            "LIUHAO_ACCOUNT_MEMORY_DB": str(base / "account_memory.sqlite3"),
-            "LIUHAO_ACCOUNT_USAGE_DB": str(base / "account_usage.sqlite3"),
+            "JARVIS_HUMAN_IDENTITIES_BACKEND": "file",
+            "JARVIS_HUMAN_IDENTITIES_FILE": str(base / "identities.json"),
+            "JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY": f"{prefix}-integrity-key",
+            "JARVIS_AUTH_SECRETS_FILE": str(base / "auth_secrets.json"),
+            "JARVIS_ACCOUNT_SETTINGS_FILE": str(base / "account_settings.json"),
+            "JARVIS_ACCOUNT_BACKUP_DB": str(base / "account_backup.sqlite3"),
+            "JARVIS_ACCOUNT_MEMORY_DB": str(base / "account_memory.sqlite3"),
+            "JARVIS_ACCOUNT_USAGE_DB": str(base / "account_usage.sqlite3"),
             "CONVERSATION_DB_PATH": str(base / "conversation_store.db"),
-            "LIUHAO_WORKSPACE_ROOT": str(base / "workspace"),
-            "LIUHAO_DATA_DIR": str(base),
-            "LIUHAO_MODEL_CONFIG_DB": str(base / "model_config.sqlite3"),
-            "LIUHAO_MODEL_CONFIG_KEY_FILE": str(base / "model_config_key.bin"),
+            "JARVIS_WORKSPACE_ROOT": str(base / "workspace"),
+            "JARVIS_DATA_DIR": str(base),
+            "JARVIS_MODEL_CONFIG_DB": str(base / "model_config.sqlite3"),
+            "JARVIS_MODEL_CONFIG_KEY_FILE": str(base / "model_config_key.bin"),
             "MEMORY_DB_PATH": str(base / "kernel_memory.db"),
             "PERSONAL_CONTEXT_DB_PATH": str(base / "personal_context.db"),
-            "LIUHAO_KNOWLEDGE_DB": str(base / "knowledge_vectors.sqlite3"),
-            "LIUHAO_WORKBENCH_DB": str(base / "workbench.sqlite3"),
-            "LIUHAO_KNOWLEDGE_ENTERPRISE_DB": str(
+            "JARVIS_KNOWLEDGE_DB": str(base / "knowledge_vectors.sqlite3"),
+            "JARVIS_WORKBENCH_DB": str(base / "workbench.sqlite3"),
+            "JARVIS_KNOWLEDGE_ENTERPRISE_DB": str(
                 base / "knowledge_enterprise.sqlite3"
             ),
-            "LIUHAO_KNOWLEDGE_MEMORY_DB": str(base / "knowledge_memory.sqlite3"),
-            "LIUHAO_KNOWLEDGE_FILES_DIR": str(base / "knowledge_files"),
+            "JARVIS_KNOWLEDGE_MEMORY_DB": str(base / "knowledge_memory.sqlite3"),
+            "JARVIS_KNOWLEDGE_FILES_DIR": str(base / "knowledge_files"),
         }
         for key, value in values.items():
             monkeypatch.setenv(key, value)
@@ -102,13 +102,13 @@ def _seed_workbench():
 
 
 def _seed_goals(values: dict):
-    workspace = Path(values["LIUHAO_WORKSPACE_ROOT"])
+    workspace = Path(values["JARVIS_WORKSPACE_ROOT"])
     workspace.mkdir(parents=True, exist_ok=True)
     goals = {
         "goal-a": {"owner_account_id": "root1", "title": "拿下首单", "status": "active"},
         "goal-b": {"owner_account_id": "root1", "title": "扩到十个客户", "status": "active"},
     }
-    (workspace / "liuhao_goals.json").write_text(
+    (workspace / "jarvis_goals.json").write_text(
         json.dumps(goals, ensure_ascii=False), encoding="utf-8"
     )
 
@@ -154,7 +154,7 @@ def test_create_snapshot_encrypted_and_passphrase_nowhere(_env, tmp_path):
     )
     # 信封本体是凭据包格式；内容是 AES-GCM 密文，明文数据一个字都找不到。
     bundle = json.loads(bundle_text)
-    assert bundle["format"] == "liuhao.account.bundle.v1"
+    assert bundle["format"] == "jarvis.account.bundle.v1"
     assert bundle["cipher"] == "aes-256-gcm"
     for marker in ("根的Bot", "根的分组", "拿下首单", "member1"):
         assert marker not in bundle_text
@@ -201,7 +201,7 @@ def test_retention_clamps_and_env_override(_env, monkeypatch):
     _seed_all(_env("inst-a"))
     assert cloud_backup.set_retention(0) == 1
     assert cloud_backup.set_retention(9999) == 100
-    monkeypatch.setenv("LIUHAO_CLOUD_BACKUP_RETENTION", "3")
+    monkeypatch.setenv("JARVIS_CLOUD_BACKUP_RETENTION", "3")
     assert cloud_backup.effective_retention() == 3
 
 
@@ -248,7 +248,7 @@ def test_fresh_instance_restore_drill(_env):
     assert store_b.get_jarvis_routines("root1") == ["每天九点汇总"]
 
     goals_b = json.loads(
-        Path(values_b["LIUHAO_WORKSPACE_ROOT"], "liuhao_goals.json").read_text(
+        Path(values_b["JARVIS_WORKSPACE_ROOT"], "jarvis_goals.json").read_text(
             encoding="utf-8"
         )
     )
@@ -285,7 +285,7 @@ def test_restored_instance_gateway_cold_start_ready(_env, tmp_path):
         "HOME": os.environ.get("HOME", ""),
         "HOST": "127.0.0.1",
         "PORT": str(port),
-        "LIUHAO_CONSOLE_DIST": str(repo / "console"),
+        "JARVIS_CONSOLE_DIST": str(repo / "console"),
         **values_b,
     }
     proc = subprocess.Popen(

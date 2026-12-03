@@ -289,9 +289,9 @@ class AutoDiagnosticSolution(BaseSolution):
                 "troubleshooting, parts identification, service planning, "
                 "and quality assurance for repair facilities."
             ),
-            author="LiuHao AI OS",
+            author="Jarvis AI OS",
             tags=["automotive", "diagnostics", "repair", "parts", "quality-assurance"],
-            min_liuhao_version="1.0.0",
+            min_jarvis_version="1.0.0",
         )
 
     def _build_config_schema(self) -> None:

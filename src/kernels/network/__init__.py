@@ -45,7 +45,7 @@ from src.kernels._crosscutting import (
     mark_action_failed,
 )
 
-logger = logging.getLogger("liuhao.kernel.network")
+logger = logging.getLogger("jarvis.kernel.network")
 
 
 class ProtocolType(str, Enum):

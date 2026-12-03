@@ -14,8 +14,8 @@ def test_lan_ipv4_excludes_loopback():
 
 
 def test_generate_certificate_writes_files_with_sans(tmp_path):
-    cert = tmp_path / "liuhao-local.pem"
-    key = tmp_path / "liuhao-local.key"
+    cert = tmp_path / "jarvis-local.pem"
+    key = tmp_path / "jarvis-local.key"
 
     result = glc.generate_certificate(cert, key, extra_sans=["myhost.local"])
 

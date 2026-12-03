@@ -1,5 +1,5 @@
 """
-Dice Rolling Plugin for LiuHao AI OS
+Dice Rolling Plugin for Jarvis AI OS
 
 Provides dice rolling with notation support, multiple dice types,
 statistics, advantage/disadvantage, custom dice, and roll history.
@@ -65,7 +65,7 @@ class DicePlugin(BasePlugin):
             name="dice",
             version="1.0.0",
             description="Dice rolling with notation, advantage/disadvantage, and statistics",
-            author="LiuHao AI OS Team",
+            author="Jarvis AI OS Team",
             categories=["games", "utility", "random"],
             keywords=["dice", "roll", "d20", "rpg", "dnd", "random"],
             requires_internet=False,

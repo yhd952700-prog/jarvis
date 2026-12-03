@@ -321,9 +321,9 @@ class MiningOperationsSolution(BaseSolution):
                 "planning, equipment scheduling, safety management, and "
                 "geological analysis capabilities."
             ),
-            author="LiuHao AI OS",
+            author="Jarvis AI OS",
             tags=["mining", "production", "safety", "equipment", "optimization", "geology"],
-            min_liuhao_version="1.0.0",
+            min_jarvis_version="1.0.0",
         )
 
     def _build_config_schema(self) -> None:

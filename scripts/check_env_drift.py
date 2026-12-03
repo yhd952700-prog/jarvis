@@ -23,8 +23,8 @@ Checks (all read-only, exit 0 = pass, exit 1 = drift found):
      Docker/CI Python versions (3.12, single version, no matrix leg).
 
 Known intentional exceptions (documented, not drift):
-  - ``LHX_*``: read by ``LiuHao-O/packages/kernel/config.py``
-    (``env_prefix="LHX_"`` + per-field ``alias=``), NOT by ``src/``.
+  - ``JRX_*`` (legacy ``LHX_*`` still read as fallback): read by ``Jarvis-O/packages/kernel/config.py``
+    (``env_prefix="JRX_"`` + per-field ``alias=``), NOT by ``src/``.
   - ``*_DSN``/``*_URL`` values that only appear as compose ``${VAR}``
     interpolation are counted as referenced via compose.
   - ``SECRET_KEY`` / ``JWT_SECRET_KEY`` etc. are read through alias
@@ -42,7 +42,7 @@ REPO = Path(__file__).resolve().parents[1]
 
 # Where a variable name may legitimately be referenced.
 CODE_GLOBS = ["src/**/*.py", "scripts/**/*.py", "main.py",
-              "LiuHao-O/packages/**/*.py", "libs/**/*.py"]
+              "Jarvis-O/packages/**/*.py", "libs/**/*.py"]
 COMPOSE_FILES = sorted(REPO.glob("docker-compose*.yml"))
 ENV_FILES = [REPO / "config" / "docker.env", REPO / ".env.example"]
 

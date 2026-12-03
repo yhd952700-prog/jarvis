@@ -42,7 +42,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from .sentinel import CredentialSentinelError, assert_clean
 
 #: 导出格式标识与版本。格式文档：docs/portable-export-format.md。
-FORMAT_NAME = "liuhao.portable-export"
+FORMAT_NAME = "jarvis.portable-export"
 FORMAT_VERSION = 1
 
 #: 备份侧的 Key 文件排除清单——同一份纪律，禁止在本模块另抄一份漂移。
@@ -279,7 +279,7 @@ def assemble_export(
         "memory/memories.json",
         _json_bytes(
             {
-                "format": "liuhao.memory.export.v1",
+                "format": "jarvis.memory.export.v1",
                 "principal": principal,
                 "entries": memories,
             }
@@ -296,7 +296,7 @@ def assemble_export(
         "memory/knowledge.json",
         _json_bytes(
             {
-                "format": "liuhao.knowledge.export.v1",
+                "format": "jarvis.knowledge.export.v1",
                 "principal": principal,
                 "documents": knowledge,
             }
@@ -341,7 +341,7 @@ def assemble_export(
         "bots/bots.json",
         _json_bytes(
             {
-                "format": "liuhao.bots.export.v1",
+                "format": "jarvis.bots.export.v1",
                 "principal": principal,
                 "bots": bots,
                 "secret_fields_stripped": len(stripped_fields),
@@ -372,7 +372,7 @@ def assemble_export(
     add(
         "台账",
         "ledger/tasks.json",
-        _json_bytes({"format": "liuhao.ledger.tasks.v1", "executions": tasks}),
+        _json_bytes({"format": "jarvis.ledger.tasks.v1", "executions": tasks}),
     )
     add(
         "台账",
@@ -416,7 +416,7 @@ def assemble_export(
     add(
         "台账",
         "ledger/audit-summary.json",
-        _json_bytes({"format": "liuhao.ledger.audit.v1", **audit}),
+        _json_bytes({"format": "jarvis.ledger.audit.v1", **audit}),
     )
     audit_events = audit.get("events") or []
     audit_lines = [
@@ -557,8 +557,8 @@ def write_export_package(
     dest_parent = Path(dest_parent)
     dest_parent.mkdir(parents=True, exist_ok=True)
     stamp = stamp or datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
-    final_dir = dest_parent / f"liuhao-portable-export-{stamp}"
-    final_zip = dest_parent / f"liuhao-portable-export-{stamp}.zip"
+    final_dir = dest_parent / f"jarvis-portable-export-{stamp}"
+    final_zip = dest_parent / f"jarvis-portable-export-{stamp}.zip"
     staging = dest_parent / f".staging-{uuid.uuid4().hex[:12]}"
     zip_part = dest_parent / f".{final_zip.name}.part"
     try:

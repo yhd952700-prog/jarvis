@@ -335,7 +335,7 @@ class TestAuthorityIsIndependent:
     ):
         """产品姿态与名册来源是两个**本应独立**的事实，谁都不能被改成另一个的派生。
 
-        ``src.security.posture.is_production()`` 读的是 ``LIUHAO_ENV`` /
+        ``src.security.posture.is_production()`` 读的是 ``JARVIS_ENV`` /
         ``ENVIRONMENT`` / ``APP_ENV``，与 ``REGISTRY_PATH`` 没有任何依赖关系 ——
         它是本仓库现成的独立参照点。在 ``ENVIRONMENT=production`` 下：
 
@@ -348,7 +348,7 @@ class TestAuthorityIsIndependent:
         from src.security.posture import is_production
 
         monkeypatch.setenv("ENVIRONMENT", "production")
-        monkeypatch.delenv("LIUHAO_ENV", raising=False)
+        monkeypatch.delenv("JARVIS_ENV", raising=False)
         monkeypatch.delenv("APP_ENV", raising=False)
 
         # 参照点本身：与环境变量、与 REGISTRY_PATH 无关。

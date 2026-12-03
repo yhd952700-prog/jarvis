@@ -24,7 +24,7 @@ docs/autonomous/HUMAN-DECISION-BACKLOG.md.
 
 It performs NO network call and NO irreversible key ceremony. The key is
 ephemeral in-process by default (verifiable within the process); operators may
-set ``LIUHAO_TSA_LOCAL_KEY_PEM`` (or pass ``private_key_pem``) to a PEM for
+set ``JARVIS_TSA_LOCAL_KEY_PEM`` (or pass ``private_key_pem``) to a PEM for
 cross-run stability. This module is independent of ``jwt_handler`` /
 ``vault_crypto`` so existing RSA capabilities are untouched.
 """
@@ -51,7 +51,7 @@ from .interfaces import (
 )
 
 
-LOCAL_TSA_KEY_ENV = "LIUHAO_TSA_LOCAL_KEY_PEM"
+LOCAL_TSA_KEY_ENV = "JARVIS_TSA_LOCAL_KEY_PEM"
 ALG = "RS256-RSA3072"
 
 #: The local mock is, by definition, a self-attested authority. It is NOT

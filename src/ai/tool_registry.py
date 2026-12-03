@@ -35,7 +35,7 @@ from .audit import audited
 
 logger = logging.getLogger(__name__)
 
-#: 工具执行默认超时（秒）。可用 ``LIUHAO_TOOL_TIMEOUT_SECONDS`` 覆盖。
+#: 工具执行默认超时（秒）。可用 ``JARVIS_TOOL_TIMEOUT_SECONDS`` 覆盖。
 DEFAULT_TOOL_TIMEOUT_SECONDS = 30.0
 #: 没有显式 ``audit_policy`` 的工具，执行审计落到这个动作名。
 DEFAULT_TOOL_AUDIT_ACTION = "p9.tool.execute"
@@ -69,7 +69,7 @@ _TIMEOUT_SLACK_SECONDS = 0.0
 
 def tool_timeout_seconds() -> float:
     """读取全局工具执行超时（1–600 秒，非法值回落默认 30 秒）。"""
-    raw = (os.environ.get("LIUHAO_TOOL_TIMEOUT_SECONDS") or "").strip()
+    raw = (os.environ.get("JARVIS_TOOL_TIMEOUT_SECONDS") or "").strip()
     try:
         value = float(raw) if raw else DEFAULT_TOOL_TIMEOUT_SECONDS
     except ValueError:
@@ -245,7 +245,7 @@ def _run_tool_with_timeout(
             done.set()
 
     thread = threading.Thread(
-        target=_runner, daemon=True, name="liuhao-tool-exec"
+        target=_runner, daemon=True, name="jarvis-tool-exec"
     )
     thread.start()
     if not done.wait(max(0.0, timeout) + _TIMEOUT_SLACK_SECONDS):

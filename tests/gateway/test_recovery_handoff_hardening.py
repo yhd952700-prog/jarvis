@@ -35,21 +35,21 @@ WINDOWS_ONLY = pytest.mark.skipif(
 def env(tmp_path, monkeypatch):
     base = tmp_path
     values = {
-        "LIUHAO_HUMAN_IDENTITIES_BACKEND": "file",
-        "LIUHAO_HUMAN_IDENTITIES_FILE": str(base / "identities.json"),
-        "LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY": "handoff-hardening-test-key",
-        "LIUHAO_AUTH_SECRETS_FILE": str(base / "auth_secrets.json"),
-        "LIUHAO_ACCOUNT_SETTINGS_FILE": str(base / "account_settings.json"),
-        "LIUHAO_ALERTS_STORE_PATH": str(base / "alerts.json"),
+        "JARVIS_HUMAN_IDENTITIES_BACKEND": "file",
+        "JARVIS_HUMAN_IDENTITIES_FILE": str(base / "identities.json"),
+        "JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY": "handoff-hardening-test-key",
+        "JARVIS_AUTH_SECRETS_FILE": str(base / "auth_secrets.json"),
+        "JARVIS_ACCOUNT_SETTINGS_FILE": str(base / "account_settings.json"),
+        "JARVIS_ALERTS_STORE_PATH": str(base / "alerts.json"),
         "AUDIT_DB_PATH": str(base / "audit_store.db"),
         "AUDIT_DB_BACKUP_PATH": str(base / "audit_store.db.backup"),
-        "LIUHAO_WORKSPACE_ROOT": str(base / "workspace"),
-        "LIUHAO_MODEL_CONFIG_DB": str(base / "model_config.sqlite3"),
-        "LIUHAO_MODEL_CONFIG_KEY_FILE": str(base / "model_config_key.bin"),
-        "LIUHAO_JWT_REVOCATION_DB": str(base / "jwt_revocation.db"),
-        "LIUHAO_DATA_DIR": str(base / "data"),
-        "LIUHAO_ALLOW_REMOTE_RECOVERY": "0",
-        "LIUHAO_RECOVERY_HANDOFF_TTL_SECONDS": "600",
+        "JARVIS_WORKSPACE_ROOT": str(base / "workspace"),
+        "JARVIS_MODEL_CONFIG_DB": str(base / "model_config.sqlite3"),
+        "JARVIS_MODEL_CONFIG_KEY_FILE": str(base / "model_config_key.bin"),
+        "JARVIS_JWT_REVOCATION_DB": str(base / "jwt_revocation.db"),
+        "JARVIS_DATA_DIR": str(base / "data"),
+        "JARVIS_ALLOW_REMOTE_RECOVERY": "0",
+        "JARVIS_RECOVERY_HANDOFF_TTL_SECONDS": "600",
     }
     for key, value in values.items():
         monkeypatch.setenv(key, value)
@@ -300,7 +300,7 @@ def test_backup_and_export_exclude_recovery_and_credentials(env, tmp_path):
     (legacy_backup / "data-backup.json").write_text(
         json.dumps(
             {
-                "schema": "liuhao.data-backup/1",
+                "schema": "jarvis.data-backup/1",
                 "entries": entries,
                 "file_count": len(entries),
                 "sqlite_count": 0,
@@ -375,7 +375,7 @@ def test_non_loopback_is_rejected_and_remote_switch_defaults_off(env, monkeypatc
         assert denied_reset.status_code == 403, denied_reset.text
         assert denied_reset.json()["code"] == "ACCOUNT_RECOVERY_LOCAL_ONLY"
 
-        monkeypatch.setenv("LIUHAO_ALLOW_REMOTE_RECOVERY", "1")
+        monkeypatch.setenv("JARVIS_ALLOW_REMOTE_RECOVERY", "1")
         allowed = client.post(
             "/v1/accounts/recovery/reset",
             json={"recovery_code": code, "password": NEW_PASSWORD},
@@ -412,7 +412,7 @@ def test_local_browser_can_recover_without_desktop_token(env):
         assert reset.status_code == 200, reset.text
         assert reset.json()["access_token"]
 
-        # 码已被消费 → 本机重新生成（不再需要 X-LiuHao-Local-Proof）。
+        # 码已被消费 → 本机重新生成（不再需要 X-Jarvis-Local-Proof）。
         handoff = client.post("/v1/accounts/recovery/local")
         assert handoff.status_code == 200, handoff.text
         assert handoff.json()["recovery_code"]
@@ -429,7 +429,7 @@ def test_legacy_plaintext_is_migrated_then_deleted(env):
     path = _persistence.default_data_dir() / "config" / "recovery_code.txt"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
-        f"{code}\n# LiuHao 本机恢复码 · 账号 alice\n# 旧版明文格式\n",
+        f"{code}\n# Jarvis 本机恢复码 · 账号 alice\n# 旧版明文格式\n",
         encoding="utf-8",
     )
 
@@ -439,7 +439,7 @@ def test_legacy_plaintext_is_migrated_then_deleted(env):
         assert path.exists()
         raw = path.read_bytes()
         wrapper = json.loads(raw.decode("utf-8"))
-        assert wrapper["schema"].startswith("liuhao.recovery-handoff/")
+        assert wrapper["schema"].startswith("jarvis.recovery-handoff/")
         if wrapper["protection"] == "dpapi-current-user":
             assert code.encode() not in raw and b"RC-" not in raw
         else:
@@ -456,7 +456,7 @@ def test_legacy_plaintext_is_migrated_then_deleted(env):
         bundle = local_proof.issue_bundle()
         handoff = client.post(
             "/v1/accounts/recovery/local",
-            headers={"X-LiuHao-Local-Proof": bundle["handoff_token"]},
+            headers={"X-Jarvis-Local-Proof": bundle["handoff_token"]},
         )
         assert handoff.status_code == 200, handoff.text
         assert handoff.json()["recovered"] is True
@@ -466,14 +466,14 @@ def test_legacy_plaintext_is_migrated_then_deleted(env):
         # 同一枚交接令牌已消费，重放必须被拒。
         replay = client.post(
             "/v1/accounts/recovery/local",
-            headers={"X-LiuHao-Local-Proof": bundle["handoff_token"]},
+            headers={"X-Jarvis-Local-Proof": bundle["handoff_token"]},
         )
         assert replay.status_code == 403, replay.text
         assert replay.json()["code"] == "ACCOUNT_RECOVERY_PROOF_REQUIRED"
 
         reset = client.post(
             "/v1/accounts/recovery/reset",
-            headers={"X-LiuHao-Reset-Proof": bundle["reset_token"]},
+            headers={"X-Jarvis-Reset-Proof": bundle["reset_token"]},
             json={"recovery_code": code, "password": NEW_PASSWORD},
         )
         assert reset.status_code == 200, reset.text

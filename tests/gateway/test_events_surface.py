@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import os
 
-os.environ.setdefault("LIUHAO_WORKSPACE_ROOT", os.environ.get("LIUHAO_WORKSPACE_ROOT", ""))
+os.environ.setdefault("JARVIS_WORKSPACE_ROOT", os.environ.get("JARVIS_WORKSPACE_ROOT", ""))
 
 import uuid
 
@@ -46,8 +46,8 @@ def _auth_headers() -> dict:
 @pytest.fixture(autouse=True)
 def _isolate(tmp_path, monkeypatch):
     """重定向业务面依赖的环境变量到临时目录；绝不碰真实数据。"""
-    monkeypatch.setenv("LIUHAO_WORKSPACE_ROOT", str(tmp_path / "ws"))
-    monkeypatch.setenv("LIUHAO_ALERTS_STORE_PATH", str(tmp_path / "alerts.json"))
+    monkeypatch.setenv("JARVIS_WORKSPACE_ROOT", str(tmp_path / "ws"))
+    monkeypatch.setenv("JARVIS_ALERTS_STORE_PATH", str(tmp_path / "alerts.json"))
     monkeypatch.setenv("AUDIT_DB_PATH", str(tmp_path / "audit.db"))
     monkeypatch.setenv("HTTP_PROXY", "")
     monkeypatch.setenv("HTTPS_PROXY", "")

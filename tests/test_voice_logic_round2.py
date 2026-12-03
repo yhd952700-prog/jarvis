@@ -17,8 +17,8 @@ from src.voice import turns
 
 @pytest.fixture()
 def voice_home(tmp_path, monkeypatch):
-    monkeypatch.setenv("LIUHAO_DATA_DIR", str(tmp_path))
-    monkeypatch.delenv("LIUHAO_VAD_MIN_SILENCE_MS", raising=False)
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path))
+    monkeypatch.delenv("JARVIS_VAD_MIN_SILENCE_MS", raising=False)
     return tmp_path
 
 
@@ -79,11 +79,11 @@ def test_settings_illegal_stored_values_sanitized(voice_home):
 
 def test_env_override_only_accepts_legal_options(voice_home, monkeypatch):
     voice_settings.save_voice_settings(min_silence_duration_ms=600)
-    monkeypatch.setenv("LIUHAO_VAD_MIN_SILENCE_MS", "1200")
+    monkeypatch.setenv("JARVIS_VAD_MIN_SILENCE_MS", "1200")
     loaded = voice_settings.load_voice_settings()
     assert loaded["min_silence_duration_ms"] == 1200
     assert loaded["env_override"]["min_silence_duration_ms"] is True
-    monkeypatch.setenv("LIUHAO_VAD_MIN_SILENCE_MS", "999")
+    monkeypatch.setenv("JARVIS_VAD_MIN_SILENCE_MS", "999")
     loaded = voice_settings.load_voice_settings()
     assert loaded["min_silence_duration_ms"] == 600
     assert loaded["env_override"]["min_silence_duration_ms"] is False

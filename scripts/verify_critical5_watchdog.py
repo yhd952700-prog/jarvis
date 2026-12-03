@@ -35,7 +35,7 @@ Docker / a real Ubuntu CI run, by statically scanning the workflow files:
                  fail-closed on a missing input).
   5. HOLD ARMING -- for EVERY job in EVERY workflow that RUNS
                  `scripts/check_hold_gate.py`, the effective `env` must define
-                 `LIUHAO_HOLD` AND that value must be traceable to a source a
+                 `JARVIS_HOLD` AND that value must be traceable to a source a
                  human can set through the platform (a repo variable, secret or
                  dispatch input). Rationale: `check_hold_gate.py` treats an
                  UNSET variable as "HOLD inactive -> exit 0", so a HOLD gate
@@ -51,7 +51,7 @@ Docker / a real Ubuntu CI run, by statically scanning the workflow files:
 
 Exit 0 = every `needs:` job across all workflows is correctly watchdog-protected,
          every gated job is reachable on the working branch, and every job that
-         runs the HOLD gate resolves `LIUHAO_HOLD` from a platform-set value.
+         runs the HOLD gate resolves `JARVIS_HOLD` from a platform-set value.
 Exit 1 = at least one `needs:` job is uncovered, a job is UNREACHABLE, a
          static/logic check failed, or a job runs the HOLD gate with an `env`
          that is unarmed / hardcoded.
@@ -224,7 +224,7 @@ def _git(*args):
 
 def _resolve_working_branch():
     """The branch work actually lands on (that is the branch a gate must guard)."""
-    for name in ("LIUHAO_WORKING_BRANCH", "GITHUB_REF_NAME"):
+    for name in ("JARVIS_WORKING_BRANCH", "GITHUB_REF_NAME"):
         value = os.environ.get(name)
         if value:
             return value
@@ -232,7 +232,7 @@ def _resolve_working_branch():
 
 
 def _resolve_default_branch():
-    value = os.environ.get("LIUHAO_DEFAULT_BRANCH")
+    value = os.environ.get("JARVIS_DEFAULT_BRANCH")
     if value:
         return value
     ref = _git("symbolic-ref", "--short", "refs/remotes/origin/HEAD")
@@ -356,7 +356,7 @@ if working_branch is None:
     # Fail-closed: without a reference branch we cannot prove ANY gate runs, and
     # an unprovable reachability claim must not be reported as green.
     failures.append(
-        "REACHABILITY: working branch UNRESOLVED (set LIUHAO_WORKING_BRANCH or "
+        "REACHABILITY: working branch UNRESOLVED (set JARVIS_WORKING_BRANCH or "
         "GITHUB_REF_NAME, or run inside a git checkout); refusing to assert that "
         "any gated job is reachable"
     )
@@ -426,7 +426,7 @@ for wf in WORKFLOWS:
             if default_branch is None:
                 reasons.append(
                     "compares against github.event.repository.default_branch but "
-                    "the default branch is UNRESOLVED (set LIUHAO_DEFAULT_BRANCH "
+                    "the default branch is UNRESOLVED (set JARVIS_DEFAULT_BRANCH "
                     "or set origin/HEAD)"
                 )
             else:
@@ -439,7 +439,7 @@ for wf in WORKFLOWS:
                     f"{sorted(admitted)}"  # type: ignore[arg-type]
                 )
             # (c) WORKING-BRANCH LAYER: the class actually hit on this repo --
-            # the default branch is wip/liuhao-x-evolve while work lands on p36,
+            # the default branch is wip/jarvis-x-evolve while work lands on p36,
             # so `ref_name == default_branch` was permanently false (the four
             # ci.yml jobs were declared but had never executed).
             if working_branch is not None and branch != working_branch:
@@ -549,11 +549,11 @@ else:
 # --------------------------------------------------------------------------- #
 print()
 print("=" * 72)
-print("[5] HOLD-gate arming (jobs running check_hold_gate.py must resolve LIUHAO_HOLD)")
+print("[5] HOLD-gate arming (jobs running check_hold_gate.py must resolve JARVIS_HOLD)")
 print("=" * 72)
 
 _HOLD_INVOCATION = "check_hold_gate"
-_HOLD_ENV_KEY = "LIUHAO_HOLD"
+_HOLD_ENV_KEY = "JARVIS_HOLD"
 
 #: Sources a human can change *through the platform* (repo variable / secret /
 #: dispatch input) rather than by editing this repository. A value bound to one
@@ -596,7 +596,7 @@ def _hold_gate_steps(job: dict) -> list[dict]:
 
 
 def _classify_hold_value(value: object) -> tuple[str, str]:
-    """Grade a LIUHAO_HOLD value. Returns (verdict, why).
+    """Grade a JARVIS_HOLD value. Returns (verdict, why).
 
     verdict is one of:
       * ``"absent"``    -- the key is not defined at all (gate reads UNSET).
@@ -676,7 +676,7 @@ for wf in WORKFLOWS:
             for verdict, consequence in bad:
                 failures.append(
                     f"HOLD-ARMING: {wf_rel}:{job_name} runs the HOLD gate but "
-                    f"LIUHAO_HOLD is {verdict} -- {consequence}"
+                    f"JARVIS_HOLD is {verdict} -- {consequence}"
                 )
         elif saw_degraded:
             # Not a failure -- but it is also NOT a proven arming, so it must not
@@ -695,13 +695,13 @@ if hold_jobs == 0:
 elif hold_degraded_jobs:
     print(
         f"  HOLD-ARMING: {hold_traceable}/{hold_jobs} job(s) that run the HOLD "
-        f"gate resolve LIUHAO_HOLD to a platform-set value; "
+        f"gate resolve JARVIS_HOLD to a platform-set value; "
         f"{hold_degraded_jobs} graded by the DEGRADED text-level rule only"
     )
 else:
     print(
         f"  HOLD-ARMING: {hold_traceable}/{hold_jobs} job(s) that run the HOLD gate "
-        f"resolve LIUHAO_HOLD to a platform-set value"
+        f"resolve JARVIS_HOLD to a platform-set value"
     )
 if hold_degraded_jobs:
     # Say it out loud rather than implying a semantic proof was performed.
@@ -730,13 +730,13 @@ if hold_jobs == 0:
 elif hold_degraded_jobs:
     # The degraded case must not be folded into an "all armed" claim.
     hold_clause = (
-        f"and {hold_traceable}/{hold_jobs} HOLD-gate job(s) resolve LIUHAO_HOLD "
+        f"and {hold_traceable}/{hold_jobs} HOLD-gate job(s) resolve JARVIS_HOLD "
         f"to a platform-set value ({hold_degraded_jobs} graded by the DEGRADED "
         "text-level rule only)"
     )
 else:
     hold_clause = (
-        f"and all {hold_jobs} HOLD-gate job(s) resolve LIUHAO_HOLD to a "
+        f"and all {hold_jobs} HOLD-gate job(s) resolve JARVIS_HOLD to a "
         "platform-set value"
     )
 print(

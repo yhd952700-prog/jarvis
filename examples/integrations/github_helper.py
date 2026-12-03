@@ -1,7 +1,7 @@
 """
-GitHub 助手集成 - LiuHao AI OS 集成示例
+GitHub 助手集成 - Jarvis AI OS 集成示例
 
-本示例演示如何将 LiuHao AI OS 集成到 GitHub：
+本示例演示如何将 Jarvis AI OS 集成到 GitHub：
 1. GitHub API 操作
 2. Issue 管理与自动回复
 3. PR 审查工作流
@@ -10,7 +10,7 @@ GitHub 助手集成 - LiuHao AI OS 集成示例
 运行方式：
     python examples/integrations/github_helper.py
 
-注意：这是一个示例文件，演示如何使用 GitHub API 与 LiuHao AI OS 集成。
+注意：这是一个示例文件，演示如何使用 GitHub API 与 Jarvis AI OS 集成。
 实际使用需要配置 GitHub Personal Access Token。
 """
 
@@ -111,7 +111,7 @@ class ReviewComment:
 
 class GitHubHelper:
     """
-    GitHub 助手 - 将 LiuHao AI OS 集成到 GitHub。
+    GitHub 助手 - 将 Jarvis AI OS 集成到 GitHub。
 
     功能：
     - Issue 自动分类和回复
@@ -180,7 +180,7 @@ class GitHubHelper:
             title=title,
             body=body,
             state=IssueState.OPEN,
-            author="liuhao-bot",
+            author="jarvis-bot",
             labels=labels or [],
         )
 
@@ -267,7 +267,7 @@ class GitHubHelper:
 如果这是一个紧急问题，请在评论中注明。
 
 ---
-*此回复由 LiuHao AI 助手自动生成*
+*此回复由 Jarvis AI 助手自动生成*
 """.strip()
 
         return reply
@@ -366,7 +366,7 @@ class GitHubHelper:
 没有发现明显的问题，代码质量良好。
 
 ---
-*此评论由 LiuHao AI 助手自动生成*
+*此评论由 Jarvis AI 助手自动生成*
 """.strip()
 
         # 按严重程度分组
@@ -403,7 +403,7 @@ class GitHubHelper:
                     if f.suggestion:
                         comment_parts.append(f"  💡 建议: {f.suggestion}\n")
 
-        comment_parts.append("\n---\n*此评论由 LiuHao AI 助手自动生成，仅供参考*")
+        comment_parts.append("\n---\n*此评论由 Jarvis AI 助手自动生成，仅供参考*")
 
         return "".join(comment_parts)
 
@@ -697,7 +697,7 @@ def demo_webhook_handling():
 def main():
     """运行所有 GitHub 集成示例。"""
     print("\n" + "█" * 60)
-    print("  LiuHao AI OS - GitHub 助手集成")
+    print("  Jarvis AI OS - GitHub 助手集成")
     print("█" * 60)
 
     try:

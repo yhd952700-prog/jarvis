@@ -1,5 +1,5 @@
 """
-CSV Processing Plugin for LiuHao AI OS
+CSV Processing Plugin for Jarvis AI OS
 
 Provides CSV parsing with different delimiters, generation,
 conversion to/from JSON, validation, column operations,
@@ -75,7 +75,7 @@ class CsvPlugin(BasePlugin):
             name="csv",
             version="1.0.0",
             description="CSV parsing, generation, validation, and transformation",
-            author="LiuHao AI OS Team",
+            author="Jarvis AI OS Team",
             categories=["data", "conversion", "utility", "serialization"],
             keywords=["csv", "parse", "serialize", "data", "table", "spreadsheet"],
             requires_internet=False,

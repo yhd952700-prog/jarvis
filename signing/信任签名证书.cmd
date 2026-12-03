@@ -1,11 +1,11 @@
 @echo off
-rem LiuHao AI OS / 鎏灏智能中枢 —— 一键信任自签名代码签名证书
+rem Jarvis AI OS / 贾维斯智能中枢 —— 一键信任自签名代码签名证书
 rem 双击运行即可（只信任当前 Windows 用户，不需要管理员权限）。
 rem 如需信任所有用户：右键此文件 →「以管理员身份运行」后，再执行
-rem   powershell -ExecutionPolicy Bypass -File "%~dp0trust-liuhao-signing.ps1" -AllUsers
+rem   powershell -ExecutionPolicy Bypass -File "%~dp0trust-jarvis-signing.ps1" -AllUsers
 
 chcp 65001 >nul
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0trust-liuhao-signing.ps1" %*
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0trust-jarvis-signing.ps1" %*
 set "RC=%ERRORLEVEL%"
 echo.
 if "%RC%"=="0" (

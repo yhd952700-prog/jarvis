@@ -146,7 +146,7 @@ this entry.
   200ms 收口，`upstream_kind=invalid_key`）；超时/连接类在 `src/ai/providers.py`
   的 `chat_with_retry` / `stream_with_retry` 最多重试**一次**，网关层不重试。
   新增短超时收敛：`timeout < 5s`（默认阈值，可用
-  `LIUHAO_RETRY_MIN_TIMEOUT_SECONDS` 调整）时**不重试**——`timeout=2` 的总耗时
+  `JARVIS_RETRY_MIN_TIMEOUT_SECONDS` 调整）时**不重试**——`timeout=2` 的总耗时
   从 4992~5075ms 降到接近单次（不再为同一句错误多等 2.5 倍）。
   证书 / DNS / 地址拒绝始终 `attempt=1`。
 - **失败时用户看到的中文**：错 Key 时 `test` 返回
@@ -174,8 +174,8 @@ this entry.
 HTTP 服务上验证；真实公网上的"检查 → 下载 → 应用"整链仍未跑过。
 
 **关闭方式**：把一份签名清单与 ZIP 放到真实 https 静态站点，配置
-`LIUHAO_UPGRADE_MANIFEST_URL` + `LIUHAO_UPGRADE_PUBLIC_KEY`（不再需要
-`LIUHAO_UPGRADE_MANIFEST_SHA256`），跑一次 `check + download + apply`，记录真实
+`JARVIS_UPGRADE_MANIFEST_URL` + `JARVIS_UPGRADE_PUBLIC_KEY`（不再需要
+`JARVIS_UPGRADE_MANIFEST_SHA256`），跑一次 `check + download + apply`，记录真实
 响应；再用 302 跳转、旧 sequence 清单、旧版本包各跑一次反例。
 
 ### 4.4 PDF 单页超时（`src/knowledge/extractors.py`）
@@ -184,7 +184,7 @@ HTTP 服务上验证；真实公网上的"检查 → 下载 → 应用"整链仍
 `PdfPageTimeout`。PDF 解析已整体移到 `spawn` 子进程（`sink.get` 计时 → 超时
 `Process.kill()`），父进程只收页与组装，进程、队列句柄在 `finally` 回收。
 
-**实测证据**（`%TEMP%\liuhao-pdf`，`.venv` 复现脚本）：
+**实测证据**（`%TEMP%\jarvis-pdf`，`.venv` 复现脚本）：
 
 - 病态页（单页 40 万条 `Tj`，200in × 200in MediaBox）+ 1s 预算：
   改前 **19.11s** 才返回 `PdfPageTimeout`（耗时在页返回后才判定）；
@@ -326,7 +326,7 @@ artifacts 流。
 
 | # | 方向 | 标签 | 当前到哪一步 / 理由 |
 |---|---|---|---|
-| 1 | 通用智能与认知架构 | in-progress | 真实主链（`liuhao.py`/`providers.py`/`planner`/`AgentRuntime`）已在；未跑运行时 E2E |
+| 1 | 通用智能与认知架构 | in-progress | 真实主链（`jarvis.py`/`providers.py`/`planner`/`AgentRuntime`）已在；未跑运行时 E2E |
 | 2 | 多智能体协作 | planned-next | 依赖 8、24、3；生产只走单员工 resolver，committee/blackboard 仅测试引用 |
 | 3 | 长期记忆与知识图谱 | in-progress | documents→chunk→embedding→vector_store 真链路；`/v1/chat` 已接 `build_knowledge_context`；真实 embedding E2E 已实证（2026-11-09，HEAD `0c3d70ba`，API 层六项 PASS）；缺控制台入库 UI/来源展示与引用质量缺陷复验 |
 | 4 | 自主研究与科学发现 | design-only | 零实现；只设计状态机与安全边界 |
@@ -467,7 +467,7 @@ POSIX（Linux / macOS）不受影响：`_fsync_directory` 在那里真正执行�
 1. 发布物签名与哈希校验（安装器/打包流）；
 2. 审批中心（`src/gateway/policy.py`）与人工确认票据（`src/automation/confirm.py`）；
 3. 版本回滚与数据库迁移向后兼容（`alembic/versions/` 需先解决 SQLite-only DDL）；
-4. 执行围栏（`LIUHAO_EXECUTOR_FENCE` 相关，见 `scripts/verify_deployment_gate_vars.py`）。
+4. 执行围栏（`JARVIS_EXECUTOR_FENCE` 相关，见 `scripts/verify_deployment_gate_vars.py`）。
 
 **验收标准。**
 - 升级包必须有签名，签名校验失败时拒绝安装并留审计；
@@ -575,7 +575,7 @@ Ollama 直连 `/api/embed` 768 维（`r1_12`/`r1_13`）；④检索 200、hybrid
 Top-1 命中「蓝鲸-7734」（`r1_09`）；⑤对话 200、`knowledge.used=true`、`decision=inject`、
 `hits=4`、4 条 sources，reply 含暗号与来源编号（`r1_11_chat_exact_keyword.json`）；
 ⑥未配置 provider 时 upload/search/ingest 均 **503**「知识库未启用」，status 200 disabled
-（`r2_06`~`r2_09`，需 `LIUHAO_ENV=production` 才能复现——开发态会自动回退 Ollama）。
+（`r2_06`~`r2_09`，需 `JARVIS_ENV=production` 才能复现——开发态会自动回退 Ollama）。
 **仍未验证/未收口**：控制台入库 UI 与对话引用来源展示（本轮只到 HTTP/API 层）、向量库打不开时
 503「向量库不可用」、流式 `/v1/chat/stream` 注入、异步上传/PDF 提取；三项质量缺陷的 **2026-11-10 处置**：
 ① 弃答闸（D2）已修（`fd535d72`：弃答第二判据升级为文档级 gap，rare 命中不再短路放行；不存在问题被
@@ -654,27 +654,27 @@ list/read 后仍落在正确账号空间。回归见
 | E-1 | ~~`packaging/stage_payload.py` 的延迟依赖修复尚未提交~~ **已解除**：修复随 `b789d244` 入库（含 `jiter`、`httpx2/httpcore2/truststore` 与运行自检） | — | 已提交（`b789d244`） |
 | E-2 | 首次运行向导只保存 Key，不做连通性测试 | Key 无效/模型名错要到发第一条消息才暴露 | 未改产品；文档改为引导去「模型管理 → 测试连接」 |
 | E-3 | 本机非 Ollama 的 OpenAI 兼容端点：聊天可用，但 `/v1/models/{id}/test` 仍按 SSRF 拒绝 | 「测试连接」与聊天两套校验不一致，本地 LM Studio 用户会被误判 | 安全相关，本轮未改 |
-| E-4 | ~~静默卸载（`/VERYSILENT`）停在“保留数据”确认框~~ **已修**：`installer/liuhao.iss` 的 `CurUninstallStepChanged` 在 `UninstallSilent` 时直接退出，按安全默认保留数据，不再弹确认框 | 批量部署/自动化卸载不再挂住 | 已修（安装器实测 `/VERYSILENT` 卸载可正常结束）；交互式卸载的“删除数据”分支已单独实测 |
+| E-4 | ~~静默卸载（`/VERYSILENT`）停在“保留数据”确认框~~ **已修**：`installer/jarvis.iss` 的 `CurUninstallStepChanged` 在 `UninstallSilent` 时直接退出，按安全默认保留数据，不再弹确认框 | 批量部署/自动化卸载不再挂住 | 已修（安装器实测 `/VERYSILENT` 卸载可正常结束）；交互式卸载的“删除数据”分支已单独实测 |
 | E-5 | 真实厂商 Key 未由本流复验 | 本轮只用本地 OpenAI 兼容桩验证 HTTP 请求路径 | **已关闭（2026-11-08，真实厂商 Key 首条消息）**：安装版真实 DeepSeek Key 已取证——`dist/release-gate/smoke/20261108-real-key/CONCLUSION.md`（未重启后端 PID 16404→16404，`POST /v1/chat` 200 / 1.90s；流式 12 帧、工具调用、Key 脱敏均 PASS）与 `20261108-034245-real-key/live_summary.txt`（8 项 PASS）。原「无原始输出」的限制已被上述证据取代；2026-11-09 补「测试连接」错误 Key 401 → `invalid_key` 分类、主文案中性、数据目录无 Key 明文（`docs/evidence/failure-invalidkey-2026-11-09.md`，实测 HEAD `8450009b`，仅 provider=openai）；Gemini 成功路径仍未验证（见 §2），Anthropic 原生端点仍未验证 |
 | E-6 | `packaging/smoke_payload.py` 接受 MockProvider 通过 | 打包冒烟无法发现真实 provider 依赖缺失（`httpcore2/jiter` 就是这样漏出的） | 未改；真实链路验证在仓库外的 E2E 脚本 |
 | E-7 | 前端正在重写，安装包内是当前 `console/dist` | 前端稳定后必须重建安装包，否则界面过时 | 待重建 |
-| E-8 | 安装包未由**公开权威 CA** 签名 | Windows 首次运行提示「未知发布者」，部分杀软误报 | **已部分关闭**：项目自签名证书已实装，`Get-AuthenticodeSignature dist\installer\LiuHao-Setup-0.1.1.exe` = `Status=Valid`，主体 `CN=鎏灏智能中枢, O=LiuHao AI OS, C=CN`；未导入信任仍提示未知发布者，SmartScreen 信誉不足。公开 CA 签名仍未做。安装器首屏文案仍写「未做代码签名」，见 E-24 |
+| E-8 | 安装包未由**公开权威 CA** 签名 | Windows 首次运行提示「未知发布者」，部分杀软误报 | **已部分关闭**：项目自签名证书已实装，`Get-AuthenticodeSignature dist\installer\Jarvis-Setup-0.1.1.exe` = `Status=Valid`，主体 `CN=贾维斯智能中枢, O=Jarvis AI OS, C=CN`；未导入信任仍提示未知发布者，SmartScreen 信誉不足。公开 CA 签名仍未做。安装器首屏文案仍写「未做代码签名」，见 E-24 |
 | E-9 | 真实双击路径未逐字实跑：本轮 E2E 用 `launch_installed.py --skip-wizard --no-browser` 复用向导函数，没有在命令行窗口里逐条键入答案，也没有复验「向导成功后浏览器自动打开」 | 向导提示文案、输入容错与自动开浏览器三处只有代码依据，没有本轮实测输出 | 未验证；组件函数与 UI 可达性已单独验证 |
-| E-10 | ~~测试删除护栏在“仓库位于 temp 根下”时整体放行~~ **已修**：`tests/conftest.py` 改为 fail-closed。放行只认两种归属：目录项与解析后目标都在声明的临时根内（`gettempdir` 或显式 `--basetemp`），或仓库内路径经 `allow_repo_deletion` 登记；仓库归属优先于临时根，符号链接两侧都校验，无法确认归属一律拒绝。顺带补上原护栏漏掉的 `os.rmdir` 接口 | 事故记录（修复前）：回归工作树放在 `D:\cache\temp\liuhao-regression` 时，测试清理逻辑真的删掉了 `README.md`、`oss-ecosystem/capabilities/*.yaml`、`src/knowledge/memory.py`，连带 19 failed + 9 errors 全是假失败 | 已修（`392055f7`）。`tests/test_cwd_delete_guard.py` 覆盖：仓库在 temp 根下、无标记目录、链接指向外部、`os.rmdir`、正常 `tmp_path` 清理，整文件 26 passed。同类扫描：全仓无第二处“按路径推断归属”的删除；scripts 里的删除都基于显式 `mkdtemp`/具名目录 |
+| E-10 | ~~测试删除护栏在“仓库位于 temp 根下”时整体放行~~ **已修**：`tests/conftest.py` 改为 fail-closed。放行只认两种归属：目录项与解析后目标都在声明的临时根内（`gettempdir` 或显式 `--basetemp`），或仓库内路径经 `allow_repo_deletion` 登记；仓库归属优先于临时根，符号链接两侧都校验，无法确认归属一律拒绝。顺带补上原护栏漏掉的 `os.rmdir` 接口 | 事故记录（修复前）：回归工作树放在 `D:\cache\temp\jarvis-regression` 时，测试清理逻辑真的删掉了 `README.md`、`oss-ecosystem/capabilities/*.yaml`、`src/knowledge/memory.py`，连带 19 failed + 9 errors 全是假失败 | 已修（`392055f7`）。`tests/test_cwd_delete_guard.py` 覆盖：仓库在 temp 根下、无标记目录、链接指向外部、`os.rmdir`、正常 `tmp_path` 清理，整文件 26 passed。同类扫描：全仓无第二处“按路径推断归属”的删除；scripts 里的删除都基于显式 `mkdtemp`/具名目录 |
 | E-11 | `tests/kernels/network/test_network.py::TestRouting::test_add_route_and_deliver` 在全量负载下会抖动 | 全量回归 1 次失败（delivered 变 failed）；单跑 2.67s 通过，属回环 HTTP 在满负载下的时序抖动 | 未修；已记录，单跑通过 |
 | E-12 | 全量回归基线落后交付 HEAD：跑在 `cc3af30d`，报告时 HEAD 已到 `de1b0d87`（12 个提交） | 全量结果不覆盖期间的 desktop 启动门、升级 API、可观测性、reminder、console 错误读取器修复 | 已补跑这些提交改动的 15 个测试文件（123 passed / 80.85s），但未再跑第二次全量 |
-| E-13 | ~~`dist/installer` 为空、清单里的数值对应文件从未存在~~ **已更新（2026-11-09）**：`dist/installer` 顶层现有 0.1.1 的交付物——`LiuHao-Setup-0.1.1.exe` 29,567,136 字节（`49BC50C8…B4DF`）、`liuhao-0.1.1-upgrade.zip` 32,178,761 字节（`9EABA197…3224`）、`SHA256SUMS.txt`、`README-DELIVERY.txt`。但源码已到 `0.1.2`，**0.1.2 包尚未产出**（`dist/` 下按文件名搜索 `*0.1.2*` 为 0），且这版 0.1.1 产物未绑定源码提交（顶层无 `DELIVERY.txt`） | 交付清单不再 404；但读者可能把 0.1.1 产物误当成本次 0.1.2 构建结果，或以为产物可追溯到某个提交 | 0.1.2 包验收通过并原子替换后，回填路径/字节/SHA256 + 对应源码提交，并重跑同一 E2E 绑定到该提交 |
-| E-14 | **手机端真机未验证**：服务侧 LAN `192.168.31.171:8000` 返回 200，但手机侧「打开 → 登录 → 发消息」从未跑过。登录阻塞（`LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY` 未设置时身份行全被拒）**已改**：`src/common/integrity_key.py` 在安装版启动器与源码启动器首次启动时自动生成并注入密钥，落盘数据目录 `config/integrity.key`（POSIX 0600 / Windows `icacls` 仅当前用户），覆盖全新安装、旧数据升级（无签名行补签）、密钥丢失（明确恢复提示，不静默）三条路径；回归 `tests/test_identity_key_bootstrap.py` | 手机侧仍无设备；「密钥不再阻塞」不等于「手机可登录」 | **部分关闭**：密钥自举已实现并有回归（18 passed，含向导/启动器）；**真机登录+发消息仍为未验证**。关闭条件不变：真机在同一 Wi-Fi 完成一次登录+发消息并留存日志/截图 |
+| E-13 | ~~`dist/installer` 为空、清单里的数值对应文件从未存在~~ **已更新（2026-11-09）**：`dist/installer` 顶层现有 0.1.1 的交付物——`Jarvis-Setup-0.1.1.exe` 29,567,136 字节（`49BC50C8…B4DF`）、`jarvis-0.1.1-upgrade.zip` 32,178,761 字节（`9EABA197…3224`）、`SHA256SUMS.txt`、`README-DELIVERY.txt`。但源码已到 `0.1.2`，**0.1.2 包尚未产出**（`dist/` 下按文件名搜索 `*0.1.2*` 为 0），且这版 0.1.1 产物未绑定源码提交（顶层无 `DELIVERY.txt`） | 交付清单不再 404；但读者可能把 0.1.1 产物误当成本次 0.1.2 构建结果，或以为产物可追溯到某个提交 | 0.1.2 包验收通过并原子替换后，回填路径/字节/SHA256 + 对应源码提交，并重跑同一 E2E 绑定到该提交 |
+| E-14 | **手机端真机未验证**：服务侧 LAN `192.168.31.171:8000` 返回 200，但手机侧「打开 → 登录 → 发消息」从未跑过。登录阻塞（`JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY` 未设置时身份行全被拒）**已改**：`src/common/integrity_key.py` 在安装版启动器与源码启动器首次启动时自动生成并注入密钥，落盘数据目录 `config/integrity.key`（POSIX 0600 / Windows `icacls` 仅当前用户），覆盖全新安装、旧数据升级（无签名行补签）、密钥丢失（明确恢复提示，不静默）三条路径；回归 `tests/test_identity_key_bootstrap.py` | 手机侧仍无设备；「密钥不再阻塞」不等于「手机可登录」 | **部分关闭**：密钥自举已实现并有回归（18 passed，含向导/启动器）；**真机登录+发消息仍为未验证**。关闭条件不变：真机在同一 Wi-Fi 完成一次登录+发消息并留存日志/截图 |
 | E-15 | **交叉验证 `3fa88be0` 的 C3/C12 FAIL、31 failed**：账号/知识切片提交了测试与调用方，却把被调用实现（`src/ai/model_router.py` 的 `visible_to`、`src/gateway/ai_management.py` 的 `GoalViewer` 与结构化错误体）留在工作区 | 27 条失败 + 1 条采集错误同根因；同一 HEAD 上测试必红；该轮报告只能算**过程凭证，不是交付凭证** | **已关闭（2026-11-06）**。两切片实现已由 `24fca472` / `31e66269` 补齐，`72fd9b17` 上 `--full` 的 C3 与 C12 均为 **7639 collected / 0 failed / 0 errors / 61 skipped**；证据 `docs/evidence/regression-baseline-coverage-2026-11-06.md` |
 | E-16 | **最终冻结 HEAD 没有交付级全量凭证**：现有全量是 `bb6b654c` 基线（7458 passed）与 `3fa88be0` 过程凭证（C3/C12 FAIL），均不是最终 HEAD | `RELEASE READY=False`；不能据此对外宣布可交付 | **已完成**（2026-11-06）：冻结 hash `72fd9b17` 上 `--full` 得 `PASS=10 FAIL=0 BLOCKED=1(C11) NOT_VERIFIED=1(C9) ERROR=0`。裁决后 `RELEASE READY=False` 的理由**只剩 C9**（桌面分发形态无真实 CD，属形态差异）；C11 已裁决（[ADR-HC01](adr/ADR-HC01-baseline-binding.md)），机器 `check_hc01` 仍按冻结门设计打印 `BLOCKED`。证据 `docs/evidence/regression-baseline-coverage-2026-11-06.md` §8。**2026-11-07 本轮 26 个提交后 tip 已变为 `b4406497`**：上句凭证只对 `72fd9b17` 成立，新 hash 需重跑 `--full` 后才可再次称「交付级凭证」 |
 | E-17 | **打包白名单必须覆盖「方法体内延迟导入」的依赖**：`src/ai/providers.py` 在 `provider.chat()` 内部自建 `httpx.Client`，启动图与 openai 自带的 `httpx2` 都覆盖不到；同类的还有 anthropic / python-docx(+lxml) / pypdf / sqlalchemy(+greenlet) / taskiq。它们都是 `requirements.txt` 的运行期硬依赖，缺了不是优雅降级，而是真实使用时 `ModuleNotFoundError` | 安装包在干净机器上「对话 / 目标拆解 / 知识导入 / 任务代理」整条链路失败；冒烟测试用 MockProvider 发现不了（见 E-6） | **已修**（`3ec7d755`、`b5ee295c`）。**发现方式**：真 Key 对话直接报 `No module named 'httpx'`。**防法**：`_MEASURE_CODE`、`EXPLICIT_DISTS`、`_validate_runtime` **三处必须同步** —— 只加白名单不加测量/自检代码，构建期不会真的把包带进 payload。**实测数字**：构建期运行时自检 58→63 个发行包（httpx/httpcore），补齐全量后 63→72 个发行包；离线运行时实测 `sqlalchemy 2.0.52`、`anthropic 1.3.0` 等均可 import |
 | E-18 | **`src/upgrade/startup_probe.py` 把 `/openapi.json` 当健康兜底路径**（原实现：对 `health_paths` 中每条路径只发一次请求、单请求超时 1.0s、采纳首条 2xx 即退出，冷启动首请求常超过 1.0s，于是 `/v1/health` 超时后直接采纳 `/openapi.json`，把“路由已挂载”当“lifespan/数据库已就绪”） | 安装后自检的“服务正常”结论可能来自错误探针；`http_status=200` 成立但 `health_path` 暴露真相 | **已修（`22c2e867`）**。**改法**：① 优先路径改为**轮次重试**：一轮 = 所有优先路径各一次（默认 `/v1/health`、`/health`、`/healthz`），单请求超时保持 1.0s（不因冷启动砍小），轮间退避 0.25s；优先阶段同时受 `startup_timeout_seconds`（90s）与 `health_probe_budget_seconds`（90s）约束，约合 27 轮全超时，轮次与预算均写在 `StartupCheckConfig` 注释里；② 只有连续 2 轮**所有优先路径都明确返回 404/405**（`health_fallback_after_missing_rounds`）才允许尝试 `/openapi.json`，超时、连接失败、5xx 一律继续重试，绝不提前降级；③ 兜底成功时 `StartupReport.health_path_is_fallback=True`，并进入 `to_dict()`、`service_detail` 与自检日志（“route table only, lifespan not proven”），不再当作普通健康通过；④ 超时文案带上实际重试轮次。**测试**：`tests/test_upgrade_selfcheck.py` 23 passed（含新增“前两次超时、第三次 200 ⇒ 仍报 `/v1/health`”与“全部 404 ⇒ 兜底且 flagged”）；`tests/test_upgrade_api.py` 同跑 35 passed。**剩余**：仅在自检沙箱内验证，未在真实安装包冷启动路径上复测（安装器/打包由另一路负责，本轮未动 `installer/`、`packaging/`） |
 | E-19 | **未设置 `HUMAN_IDENTITIES_INTEGRITY_KEY` 时，身份页警告泄露内部细节**（关联 E-14）：`GET /v1/identity/principals` 的 `warnings` 原样返回环境变量名、注册表绝对路径、`fail-closed` / `HC-11` 代号与 `scripts/register_human_identity.py`；控制台 `plainNote` 见“整段英文”就把警告替换成与密钥无关的权限串说明，用户既看不到真相、又被说错 | 首启/密钥丢失时普通用户看到机器串或错误解释；真机登录前的第一印象受损 | **已修（`8c04bbcc`）**。警告改为中性中文：① 未启用完整性校验 → “已登记账号暂时不会被接纳，这不等于「没有账号」，启用完整性校验并重新登记后即可恢复”；② 被拒收行 → “有 N 个已登记账号未通过完整性校验，因此不在清单中：…”；③ 启动时登记被拒 → 只给结论，原始原因留在诊断日志（内核已 `logger.error`）。机器可读字段 `registry.integrity_key_env` 保留供诊断工具，界面不渲染。回归 `tests/gateway/test_account_wording.py::test_registry_warnings_are_plain_chinese_when_integrity_key_is_unset`（含中文用户名+空格路径、含堆栈的拒绝原因；纯中文、无机器串、无层级词）；真实 TestClient 复测（临时数据目录、未设密钥）warnings 已为中文。**剩余**：未在真实安装包上删除密钥后复测首启（安装器由另一路负责） |
 | E-20 | **中文/空格/非默认盘符路径矩阵：运行时链路已过，安装器落盘与卸载仍未验证**（本轮用「正式 payload 结构 + `scripts/launch_installed.py` + 独立数据目录 + 独立端口」模拟安装版；未运行安装器，遵守安装器由另一路负责的边界） | 用户把程序装到中文/空格路径、数据目录在中文用户名或 D:/E: 盘时可能起不来、写错位置或升级失败 | **部分完成（2026-11-07 实测）**。已实测 4 组并全部通过：① 中文用户名（`LOCALAPPDATA=C:\Users\张三\AppData\Local`，数据目录由默认规则推导）；② 中文+空格安装路径 + 中文数据目录；③ E: 盘 + 中文数据目录；④ D: 盘 + 中文数据目录。每组：首启 ready 4.782–5.297s；控制台 `GET /` 200；注册/登录 200；保存模型配置 200 且 `model_registry.sqlite3` 落在数据目录；`python -m src.upgrade check` 退出码 0 / `up_to_date`；停止后程序目录无 `data/`、无 `.pyc`，密钥/凭据/身份库/模型库/日志/升级状态全部在数据目录（19 个文件）。**未验证（不写成通过）**：a) 真实安装器在中文/空格路径落盘、快捷方式目标、写入开始菜单/卸载登记——复现条件：用 `dist\final-72fd9b17\installer` 以 `/DIR=<中文 空格路径>` 静默安装到临时目录后核对；b) 卸载后程序目录/数据目录残留（含“删除数据”选项）——同上安装后执行卸载并分别列出两目录；c) 浏览器自动打开的可视化确认（本轮以控制台 HTTP 200 代替，桌面交互未肉眼验证）。**已排除的假缺陷**：本轮模拟初次漏拷根级 `error_types.py` 导致启动失败；正式 payload `dist\final-72fd9b17\payload\app\error_types.py` 存在，补齐后四组全过，非产品缺陷 |
-| E-21 | **8GB / 16GB 低配内存没有对应硬件，未实测**（本机为 32GB / Xeon E5-2673 v3 12 核 24 线程） | 无法给出低配机器的真实冷启动与首次对话数字；只能外推，不能当验收结论 | **部分完成（2026-11-07 实测）**。本机 3 次冷启动（独立数据目录、独立端口、mock 模型）：ready 4.875–5.031s（`/v1/startup` 自报 4.205–4.302s）；ready 后控制台首字节 0.516–0.562s；首次对话 2.968–3.125s（服务端 `LiuHaoAssistant.chat` 日志 56ms，其余为首次懒加载）；整进程树 RSS 峰值 212.2–212.9MB，网关单进程 176.2–177.0MB。**外推（未验证）**：内存侧 213MB 远低于 8GB，不是瓶颈；瓶颈更可能在 CPU/磁盘冷读，24 线程数字不能外推到 2–4 核，故不给 8GB/16GB 的“预计秒数”当结论。**要补的观测项**：① 冷启动到 `/v1/startup` ready 的分阶段耗时（`stages`）；② 控制台首字节；③ 首次对话（区分懒加载与服务端耗时）；④ 网关 RSS/整树 RSS 峰值与系统可用内存最低点；⑤ 是否发生换页/磁盘 IO 抖动、单核 CPU 占用；⑥ 8GB 上 1 会话 + 控制台并发，16GB 上 3 会话并发。复现条件：在 8GB（2–4 核）与 16GB（4–8 核）机器上按本轮同一脚本（正式 payload + 独立数据目录 + 独立端口）各跑 3 次 |
-| E-22 | **安装版系统层体验（托盘 / 开机自启 / 后台驻留 / 单实例）在 0.1.1 新启动器上首次实测**（用正式 payload 结构 + 桌面壳 `scripts/liuhao_desktop.py` + 独立数据目录 + 独立端口模拟安装版；遵守「不动业务逻辑、不动前端视觉」的边界） | 第二次双击会起第二个网关并报端口冲突；托盘右键没有日志入口；托盘退出被误报成「未优雅收尾」——三项都会让普通用户以为程序坏了 | **已修 3 个缺陷（`3d3af233`）**：① 桌面壳此前没有自身单实例，第二次启动会再建一个托盘窗口、再让网关锁失败；改为按数据目录派生命名互斥量（`Local\LiuHaoDesktopShell_<sha1>`，`ERROR_ALREADY_EXISTS`），第二实例经 `RegisterWindowMessage("LiuHao.ShowStatusWindow")` 唤起已有窗口，找不到窗口则打开 `run/instance.json` 公布的 url，实测 0.91–1.22s 内以退出码 0 结束，托盘数 / 监听数均保持 1；② 托盘窗口类名原为随机 uuid、跨进程找不到，改为稳定派生 `LiuHaoTray_<sha1(数据目录)>`，并补右键「打开日志目录」（1005，实测新增 1 个资源管理器窗口）；③ `stop_process` 只读 `desktop-gateway.log`（WARNING+），而 uvicorn 的 `Application shutdown complete` 写在数据目录 `logs/liuhao.log`，导致托盘退出被误报「未确认优雅收尾」；改为同时读应用日志，实测 `graceful=True / shutdown_确认=True / 0.67s`。**其余实测**：关窗后窗口隐藏、网关继续服务（`/v1/startup` 200、python 子进程 1、托盘 1）；托盘退出后端口释放、WAL 清空、重启后账号/会话仍在；只强杀托盘时网关因 `LIUHAO_PARENT_PID` 自行退出，再次启动正常（无残留锁）；自启注册项写入 `HKCU\...\Run`（命令指向 `runtime\pythonw.exe scripts\liuhao_desktop.py --autostart`），在 `cwd=C:\Windows\System32` + 仅系统环境变量下等效启动成功，关闭后注册项删除。回归 `tests/desktop/test_desktop_system_layer.py` 新增 6 条（互斥量/类名稳定性、真实托盘窗口唤起、交接兜底、日志菜单、停止确认来源）。**未验证（不写成通过）**：a) 真实重启机器（只做了等效注册项启动）；b) 真实安装器快捷方式（`{app}\LiuHao.bat`）在已有实例运行时的完整路径——工具终端没有交互 stdin，控制台启动器在首次向导处被 `[FAIL] 首次运行需要在命令行窗口里完成向导` 阻断，未走到 `start_liuhao` 的「已在运行」分支；c) 通知区图标的人工可视化确认（程序侧已验证窗口/菜单消息/唤起可达，F-4 仍保持未验证）；d) `LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY` 与实际密钥不一致时的英文原始提示（`REFUSING registry row ... Remedy: set that variable ...`，含环境变量名与绝对路径）与 `LiuHao.bat` 无论何种结局都打印 `LiuHao stopped. Press any key to close.`——两者分属身份内核与 packaging 生成物，超出本任务边界，只登记不改。**普通用户会不会被卡住**：不会。单实例、关窗驻留、托盘退出、自启、强杀恢复五条主路径都能走完；剩余风险只在「双击快捷方式时是否停在向导」这一未验证路径，以及关控制台窗口时那句英文提示的观感 |
-| E-23 | **0.1.0 的 `/v1/health` 把版本号报成 `1.0.0`**（实测：0.1.0 安装实例自报 `1.0.0`，与 `LIUHAO_RELEASE.json`/`pyproject.toml` 的 `0.1.0` 不符）。原因是旧版 health 处理器读错了版本来源，属于 **0.1.0 自身缺陷**，不是升级链引入的回归 | 对运行中的 0.1.0 做版本探测/故障诊断会拿到错误版本，可能误判「装错了版本」或让升级前置判断失真；升级到 0.1.1 后该值正确 | **已修（0.1.1）**：health 改为报告真实运行版本，回归随升级/健康检查测试覆盖。**0.1.0 不回补**：已发布的 0.1.0 二进制不可改，回补需要重发旧版本号，收益为零且会让版本语义更乱；用户升级到 0.1.1 即消失。后续如需支持「识别 0.1.0 旧实例」，只能按已知缺陷解释，不得据此判定升级失败 |
-| E-24 | **交付记录与安装器文案滞后于产物**（按边界不手改构建产物与 `installer/**`）：① `dist/installer/README-DELIVERY.txt` 写「`dist\release\LIUHAO_RELEASE.json` 目前没有 `manifest_signature`」，实际顶层 `manifest_signature` 存在，且 `releases[0].signature=true`（`signature_algorithm=ed25519`）；② `installer/liuhao.iss:1054`、`:1060` 首屏写「本安装包未做代码签名」，实际 exe 为自签名且 `Status=Valid`；③ `dist/smoke-report.json` 的 `chat_note` 写「FAIL 属预期」，容易被误读成本次结果（本次 `login`/`chat` 均为 `PASS`）；④ 本文件 E-8 的早期写法「安装包未签名」已滞后 | 读者会把「没有签名 / 冒烟失败」当成现状，误判发布状态 | **已登记，按边界不手改**：①②属安装器/构建产物（其他线负责），③④属文档措辞（本轮已在 README、`INSTALL-WINDOWS.md`、`DELIVERY-CHECKLIST.md` 改正；`smoke-report.json` 本身保留不改写，见 README 的处置说明）。关闭条件：重建安装器时同步文案，或由构建线确认 `README-DELIVERY.txt` 与清单签名状态一致 |
+| E-21 | **8GB / 16GB 低配内存没有对应硬件，未实测**（本机为 32GB / Xeon E5-2673 v3 12 核 24 线程） | 无法给出低配机器的真实冷启动与首次对话数字；只能外推，不能当验收结论 | **部分完成（2026-11-07 实测）**。本机 3 次冷启动（独立数据目录、独立端口、mock 模型）：ready 4.875–5.031s（`/v1/startup` 自报 4.205–4.302s）；ready 后控制台首字节 0.516–0.562s；首次对话 2.968–3.125s（服务端 `JarvisAssistant.chat` 日志 56ms，其余为首次懒加载）；整进程树 RSS 峰值 212.2–212.9MB，网关单进程 176.2–177.0MB。**外推（未验证）**：内存侧 213MB 远低于 8GB，不是瓶颈；瓶颈更可能在 CPU/磁盘冷读，24 线程数字不能外推到 2–4 核，故不给 8GB/16GB 的“预计秒数”当结论。**要补的观测项**：① 冷启动到 `/v1/startup` ready 的分阶段耗时（`stages`）；② 控制台首字节；③ 首次对话（区分懒加载与服务端耗时）；④ 网关 RSS/整树 RSS 峰值与系统可用内存最低点；⑤ 是否发生换页/磁盘 IO 抖动、单核 CPU 占用；⑥ 8GB 上 1 会话 + 控制台并发，16GB 上 3 会话并发。复现条件：在 8GB（2–4 核）与 16GB（4–8 核）机器上按本轮同一脚本（正式 payload + 独立数据目录 + 独立端口）各跑 3 次 |
+| E-22 | **安装版系统层体验（托盘 / 开机自启 / 后台驻留 / 单实例）在 0.1.1 新启动器上首次实测**（用正式 payload 结构 + 桌面壳 `scripts/jarvis_desktop.py` + 独立数据目录 + 独立端口模拟安装版；遵守「不动业务逻辑、不动前端视觉」的边界） | 第二次双击会起第二个网关并报端口冲突；托盘右键没有日志入口；托盘退出被误报成「未优雅收尾」——三项都会让普通用户以为程序坏了 | **已修 3 个缺陷（`3d3af233`）**：① 桌面壳此前没有自身单实例，第二次启动会再建一个托盘窗口、再让网关锁失败；改为按数据目录派生命名互斥量（`Local\JarvisDesktopShell_<sha1>`，`ERROR_ALREADY_EXISTS`），第二实例经 `RegisterWindowMessage("Jarvis.ShowStatusWindow")` 唤起已有窗口，找不到窗口则打开 `run/instance.json` 公布的 url，实测 0.91–1.22s 内以退出码 0 结束，托盘数 / 监听数均保持 1；② 托盘窗口类名原为随机 uuid、跨进程找不到，改为稳定派生 `JarvisTray_<sha1(数据目录)>`，并补右键「打开日志目录」（1005，实测新增 1 个资源管理器窗口）；③ `stop_process` 只读 `desktop-gateway.log`（WARNING+），而 uvicorn 的 `Application shutdown complete` 写在数据目录 `logs/jarvis.log`，导致托盘退出被误报「未确认优雅收尾」；改为同时读应用日志，实测 `graceful=True / shutdown_确认=True / 0.67s`。**其余实测**：关窗后窗口隐藏、网关继续服务（`/v1/startup` 200、python 子进程 1、托盘 1）；托盘退出后端口释放、WAL 清空、重启后账号/会话仍在；只强杀托盘时网关因 `JARVIS_PARENT_PID` 自行退出，再次启动正常（无残留锁）；自启注册项写入 `HKCU\...\Run`（命令指向 `runtime\pythonw.exe scripts\jarvis_desktop.py --autostart`），在 `cwd=C:\Windows\System32` + 仅系统环境变量下等效启动成功，关闭后注册项删除。回归 `tests/desktop/test_desktop_system_layer.py` 新增 6 条（互斥量/类名稳定性、真实托盘窗口唤起、交接兜底、日志菜单、停止确认来源）。**未验证（不写成通过）**：a) 真实重启机器（只做了等效注册项启动）；b) 真实安装器快捷方式（`{app}\Jarvis.bat`）在已有实例运行时的完整路径——工具终端没有交互 stdin，控制台启动器在首次向导处被 `[FAIL] 首次运行需要在命令行窗口里完成向导` 阻断，未走到 `start_jarvis` 的「已在运行」分支；c) 通知区图标的人工可视化确认（程序侧已验证窗口/菜单消息/唤起可达，F-4 仍保持未验证）；d) `JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY` 与实际密钥不一致时的英文原始提示（`REFUSING registry row ... Remedy: set that variable ...`，含环境变量名与绝对路径）与 `Jarvis.bat` 无论何种结局都打印 `Jarvis stopped. Press any key to close.`——两者分属身份内核与 packaging 生成物，超出本任务边界，只登记不改。**普通用户会不会被卡住**：不会。单实例、关窗驻留、托盘退出、自启、强杀恢复五条主路径都能走完；剩余风险只在「双击快捷方式时是否停在向导」这一未验证路径，以及关控制台窗口时那句英文提示的观感 |
+| E-23 | **0.1.0 的 `/v1/health` 把版本号报成 `1.0.0`**（实测：0.1.0 安装实例自报 `1.0.0`，与 `JARVIS_RELEASE.json`/`pyproject.toml` 的 `0.1.0` 不符）。原因是旧版 health 处理器读错了版本来源，属于 **0.1.0 自身缺陷**，不是升级链引入的回归 | 对运行中的 0.1.0 做版本探测/故障诊断会拿到错误版本，可能误判「装错了版本」或让升级前置判断失真；升级到 0.1.1 后该值正确 | **已修（0.1.1）**：health 改为报告真实运行版本，回归随升级/健康检查测试覆盖。**0.1.0 不回补**：已发布的 0.1.0 二进制不可改，回补需要重发旧版本号，收益为零且会让版本语义更乱；用户升级到 0.1.1 即消失。后续如需支持「识别 0.1.0 旧实例」，只能按已知缺陷解释，不得据此判定升级失败 |
+| E-24 | **交付记录与安装器文案滞后于产物**（按边界不手改构建产物与 `installer/**`）：① `dist/installer/README-DELIVERY.txt` 写「`dist\release\JARVIS_RELEASE.json` 目前没有 `manifest_signature`」，实际顶层 `manifest_signature` 存在，且 `releases[0].signature=true`（`signature_algorithm=ed25519`）；② `installer/jarvis.iss:1054`、`:1060` 首屏写「本安装包未做代码签名」，实际 exe 为自签名且 `Status=Valid`；③ `dist/smoke-report.json` 的 `chat_note` 写「FAIL 属预期」，容易被误读成本次结果（本次 `login`/`chat` 均为 `PASS`）；④ 本文件 E-8 的早期写法「安装包未签名」已滞后 | 读者会把「没有签名 / 冒烟失败」当成现状，误判发布状态 | **已登记，按边界不手改**：①②属安装器/构建产物（其他线负责），③④属文档措辞（本轮已在 README、`INSTALL-WINDOWS.md`、`DELIVERY-CHECKLIST.md` 改正；`smoke-report.json` 本身保留不改写，见 README 的处置说明）。关闭条件：重建安装器时同步文案，或由构建线确认 `README-DELIVERY.txt` 与清单签名状态一致 |
 | E-25 | **开发路径扫描「运行文件命中 2」的逐点定性**（来源 `dist/release/dev-path-report.txt:3,9-10`，扫描时间 `2026-11-08T12:23:16Z`）：① `scripts/collect_diagnostics.bat:12` 的 `%APP_DIR%\.venv\Scripts\python.exe` 是**运行时展开**的兜底路径，仅当安装树缺 `runtime\python.exe` 时命中，且只在失败分支 `echo` 到控制台，不写入诊断 zip、不进入日志；② `src/logging_config.py:189` 的仓库绝对路径示例位于 `RedactingFormatter` 类 **docstring**，是脱敏规则的举例说明，不是日志输出模板；运行期 `format()` 调用 `redact_log_text()`，`src/common/redaction.py` 的 `_ABS_PATH_PATTERNS` 会把任意本机绝对路径折叠为 `<本地路径>/文件名` | 两处都不会把开发/安装绝对路径写进用户可见日志或交付物；**判定：无害**。扫描器按「文本中出现仓库路径字面量」计数，不区分 docstring 与运行时变量展开，这 2 条属已知误报 | **已处置（2026-11-09）**：`src/logging_config.py:189` 的绝对路径示例已改为占位写法 `` `D:\\<仓库>\\.venv\\...` ``（**仅注释**，`1 insertion / 1 deletion`，文件行数不变，运行逻辑零改动；改后该文件已无仓库名字面量）。`scripts/collect_diagnostics.bat:12` **明确不改**：`%APP_DIR%` 是运行时展开，安装树缺 `runtime\` 时它是必要兜底，删掉会让诊断脚本在异常环境直接失败；且该字符串只在失败分支 `echo` 到控制台，不落日志、不进诊断包。重新扫描与命中数更新由发布主线在 0.1.2 打包时执行（预计运行文件命中 2→1，余下 1 条为本条保留项） |
 | E-26 | **0.1.1 构建未启用 `-StrictReleaseDevPaths`，扫描不阻断构建**：`scripts/release/package-frozen.ps1:425-426` 的 `$buildArgs` 只传 `-Version`/`-OutRoot`/`-PythonExe`，没有该开关；能力本身已具备——`packaging/build_windows_installer.ps1:46`（参数定义）、`:265`（转成 `--strict-dev-paths`）、`packaging/make_release.py:633`（运行文件命中即失败）、`:778`（参数定义） | 源码里的开发路径字面量可随包交付而构建仍成功；「命中 0/2」只能靠人读报告，不会拦截 | **已登记缺口，本轮未修**（边界：不改 `packaging/**`）。**谁负责/在哪开**：发布打包线在 `scripts/release/package-frozen.ps1:425-426` 的 `$buildArgs` 增加 `"-StrictReleaseDevPaths"`（或在该脚本内默认强制），使每次真实构建都把运行文件命中当失败。落地前必须先处置 E-25 的 2 处，否则构建会被预期地打断。**不加的后果（当前事实）**：未传 `-StrictReleaseDevPaths` 时 `--strict-dev-paths` 不生效，`packaging/make_release.py:633` 的失败分支不会触发——**这道门是关着的**：本次构建扫出 2 处运行文件命中仍然放行并产出了包，此后任何新增的开发路径字面量同样不会阻断出包。**修复后的验收口径**：① `dist/release/dev-path-report.txt` 的「运行文件命中」应为 0（或逐条写明豁免项与理由）；② 人为植入一处命中做反例时，构建必须**非零退出**，且不得在 `dist/installer` 留下新产物或 `SHA256SUMS.txt`（不得静默产出包） |
 | E-27 | **`packaging/PAYLOAD-CONTENT.md:85-86` 的计数声明与产物不符**：文档写「本轮打包扫描：运行文件命中 0」，而同目录交付物 `dist/release/dev-path-report.txt:3` 实测「运行文件命中：2」 | 属「不可复算的计数声明 / 文档与产物不一致」：读者会以为源码已无开发路径字面量，实际仍有 2 处（见 E-25） | **已登记，按边界不改**（`packaging/**` 归另一线）。关闭条件：E-25 残余命中清零并重跑扫描后，把 L85-86 改为可复算的实测值；若保留豁免，必须写明豁免项与理由。**更正归属**：由发布主线在出 0.1.2 包时一并更正（本文件只登记需求，不改 `packaging/**`） |
@@ -693,7 +693,7 @@ list/read 后仍落在正确账号空间。回归见
 
 | 编号 | 失败面 | 用例数 | 根因 | 修复方向（超出 docs-only 边界） |
 |---|---|---|---|---|
-| F-01 | 升级状态/备份/自检落点 | 9 | `6a2e361e` 的 `tests/conftest.py` autouse fixture 全局 `LIUHAO_DATA_DIR=tmp_path/data`，升级器优先读该变量 | fixture 放行升级用例，或升级测试显式传 `data_dir` |
+| F-01 | 升级状态/备份/自检落点 | 9 | `6a2e361e` 的 `tests/conftest.py` autouse fixture 全局 `JARVIS_DATA_DIR=tmp_path/data`，升级器优先读该变量 | fixture 放行升级用例，或升级测试显式传 `data_dir` |
 | F-02 | profile API | 3 | `b4d4052b` 让 `src/gateway/chat.py` 直取 `assistant.provider`，`FakeAssistant` 无此属性 | `getattr` 兜底或补齐 Fake |
 | F-03 | 会话列表全量顺序为空 | 1 | `e474b562` 会话键/迁移在用例间留下状态，单跑通过、全量失败 | 迁移幂等 + 用例隔离 + 补重启列用例 |
 | F-04 | 部署门禁变量判定 | 2 | `e474b562` 新增 `PERSONAL_CONTEXT_DB_PATH` 未登记 `SEED_GATES`/`ALLOWLIST`，另有 4 处引用行号漂移 | 登记变量并更新引用行 |
@@ -723,7 +723,7 @@ list/read 后仍落在正确账号空间。回归见
 | 缺口 | 状态 | 还差什么 |
 |---|---|---|
 | 老记忆迁移与会话列表重启为空 | **部分**：实现已入库（`e474b562`），**未新增自动化回归**，且回归红 F-03/F-04 | 补迁移幂等与会话重启用例，登记 `PERSONAL_CONTEXT_DB_PATH`，并在真实数据目录复验 |
-| 安装器 D2–D5、D 盘默认路径 | **部分**：代码已修（`9e537633`）；现有 0.1.1 包构建于 2026-11-08（`LiuHao-Setup-0.1.1.exe` 29,567,136 字节，未绑定源码提交），0.1.2 包待 r6 重打 | 0.1.2 重打后按 E-20 的 a/b/c 三项复验 |
+| 安装器 D2–D5、D 盘默认路径 | **部分**：代码已修（`9e537633`）；现有 0.1.1 包构建于 2026-11-08（`Jarvis-Setup-0.1.1.exe` 29,567,136 字节，未绑定源码提交），0.1.2 包待 r6 重打 | 0.1.2 重打后按 E-20 的 a/b/c 三项复验 |
 | 长跑治理（审计增量校验/保留水位/目标归档） | **部分**：代码已修（`fd396351`）并有回归 | 在 `b4406497` 上重跑 2h soak，确认 p50/内存/DB 增长不再随时长上升 |
 | 首启自检探针（E-18） | **部分**：代码已修（`22c2e867`） | 在真实安装包冷启动路径复测，而非只在自检沙箱 |
 | 最终包凭证（E-13、E-16） | **部分**：E-16 凭证绑定 `72fd9b17`（**已作废**），`b4406497` 的 CI 为 failure；新 tip `416f7109` 的本轮凭证见台账 §11.2 | 在**通过 P-1～P-7 的冻结 hash** 上重跑 `--full`，并把路径/字节/SHA256/源码提交回填 `DELIVERY-CHECKLIST.md` §0 |
@@ -814,9 +814,9 @@ list/read 后仍落在正确账号空间。回归见
 
 ## 取证沙箱删除不是安全擦除；凭证 ACL 已在保留期内收紧（2026-11-09，**状态：残余 2 保持结论；残余 1 已消除**）
 
-### 残余 2：`rmtree` 删除 `liuhao-maintenance-evidence` 不等于安全擦除
+### 残余 2：`rmtree` 删除 `jarvis-maintenance-evidence` 不等于安全擦除
 
-**知道什么。** [temp_sweep.py](file:///d:/LiuHao-AI-OS/src/common/temp_sweep.py#L326-L341)
+**知道什么。** [temp_sweep.py](file:///d:/Jarvis-AI-OS/src/common/temp_sweep.py#L326-L341)
 的 `_remove_quarantined()` 先把过期取证沙箱原子改名隔离，再交给
 `shutil.rmtree`。`rmtree` 只删除目录项、释放簇，**不覆盖数据块**：在同一个
 卷上，删除后的主密钥、令牌、凭据库内容仍可能被磁盘/日志/卷影副本恢复出来。
@@ -840,7 +840,7 @@ list/read 后仍落在正确账号空间。回归见
 `cipher /w` 处理所在卷，或改为逐文件调用已有的
 `src/common/windows_acl.py:secure_delete_file()` 并在文档里同时写明它
 **不能**覆盖 SSD 物理块。现有
-[`secure_delete_file`](file:///d:/LiuHao-AI-OS/src/common/windows_acl.py#L147-L176)
+[`secure_delete_file`](file:///d:/Jarvis-AI-OS/src/common/windows_acl.py#L147-L176)
 只用于少量密钥文件，不是通用方案。
 
 ### 残余 1（已消除）：保留期内所有持密文件都收紧到当前用户
@@ -852,10 +852,10 @@ list/read 后仍落在正确账号空间。回归见
 `S-1-5-21-1173064321-3619361309-2059095201-2888008584`。
 
 **已消除。** `_EVIDENCE_SECRET_FILES`（
-[temp_sweep.py:136](file:///d:/LiuHao-AI-OS/src/common/temp_sweep.py#L130-L139)）
+[temp_sweep.py:136](file:///d:/Jarvis-AI-OS/src/common/temp_sweep.py#L130-L139)）
 按真实沙箱逐项枚举后覆盖 8 个持密文件；
 `_tighten_evidence_secrets()`（
-[temp_sweep.py:306](file:///d:/LiuHao-AI-OS/src/common/temp_sweep.py#L306-L323)）
+[temp_sweep.py:306](file:///d:/Jarvis-AI-OS/src/common/temp_sweep.py#L306-L323)）
 对每个文件用受保护 DACL 只保留当前用户。受控前后实测：继承态 5 ACE /
 `control=0x8404` / 含孤儿 SID / 全部 `inherited=True` → 收紧后 1 ACE /
 `control=0x9404` / 当前用户 / `inherited=False`，文件内容哈希与 mtime 不变。
@@ -947,21 +947,21 @@ F-3 需要一块可写满的独立卷；F-4 需要在有桌面会话的机器上
 此前这条写的是"安装版不生成 `config\current_url.txt`"，**与代码不符**（文档线核实后更正）：
 是否生成取决于**走哪条启动路径**，不是取决于"源码版 / 安装版"。
 
-**写点。** 唯一的写入在 `scripts/start_liuhao.py:140-149`，触发条件是 `LIUHAO_DATA_DIR` 已设置。
+**写点。** 唯一的写入在 `scripts/start_jarvis.py:140-149`，触发条件是 `JARVIS_DATA_DIR` 已设置。
 
 | 启动方式 | 是否写 | 依据 |
 |---|---|---|
-| 安装版 `LiuHao.bat` | **写** | `scripts/launch_installed.py:500-503` 设置 `LIUHAO_DATA_DIR`，并在 `:1026-1037` 调 `start_liuhao.main()` |
-| 源码 `start-liuhao.bat` | **默认不写** | 默认不设 `LIUHAO_DATA_DIR`，写点条件不成立 |
-| 托盘壳（桌面图标目标） | **不写** | `scripts/liuhao_desktop.py:108-153` 不设该变量、不走 `start_liuhao.main()`；`installer/liuhao.iss:180-190` 指向它 |
+| 安装版 `Jarvis.bat` | **写** | `scripts/launch_installed.py:500-503` 设置 `JARVIS_DATA_DIR`，并在 `:1026-1037` 调 `start_jarvis.main()` |
+| 源码 `start-jarvis.bat` | **默认不写** | 默认不设 `JARVIS_DATA_DIR`，写点条件不成立 |
+| 托盘壳（桌面图标目标） | **不写** | `scripts/jarvis_desktop.py:108-153` 不设该变量、不走 `start_jarvis.main()`；`installer/jarvis.iss:180-190` 指向它 |
 
 **提示（保留）。** 该文件可能是**旧端口或已死 pid 的残留**，不作权威；请以状态窗口底部
 「控制台：」一行为准。[DELIVERY-CHECKLIST.md](DELIVERY-CHECKLIST.md) §1 与
 `packaging/stage_payload.py` 生成的 `START-HERE.txt` 已按此口径表述，本轮**不改 `src/desktop`**。
 
 **结论。** 面向用户的文档不再笼统说"安装版不写"，而是按启动方式分述；用户找地址一律看
-状态窗口「控制台：」。若后续要让托盘壳也写该文件，需在 `scripts/liuhao_desktop.py` 内设置
-`LIUHAO_DATA_DIR` 并走同一写点，再统一三种启动方式的行为。
+状态窗口「控制台：」。若后续要让托盘壳也写该文件，需在 `scripts/jarvis_desktop.py` 内设置
+`JARVIS_DATA_DIR` 并走同一写点，再统一三种启动方式的行为。
 
 ---
 
@@ -1044,13 +1044,13 @@ payload 的 `app/runtime/Lib/site-packages` 采样，口径是"随包发出的�
 
 **知道什么。** 不经 `scripts/launch_installed.py`、直接在安装树里执行
 `runtime\python.exe -m uvicorn src.gateway.main:app` 时：`AUDIT_DB_PATH` 未设置 →
-审计写降级；`_default_revocation_path()` 回落到 `<程序根>\.liuhao_jwt_revocation.db`
+审计写降级；`_default_revocation_path()` 回落到 `<程序根>\.jarvis_jwt_revocation.db`
 → 吊销库落在程序目录；`model_registry.sqlite3`（含 `-wal`/`-shm`）与
 `data\observability\alerts.json` 也写进程序目录的 `data\`。
 
 **为什么不修（不加拒跑门）。** 真实启动路径有两条（托盘壳与 `launch_installed.py`），
-两者都经 `launch_installed.py:526-548` 显式设置 `LIUHAO_JWT_REVOCATION_DB` /
-`AUDIT_DB_PATH` / `LIUHAO_WORKSPACE_ROOT`，落点正确。而「直起 uvicorn」是测试与
+两者都经 `launch_installed.py:526-548` 显式设置 `JARVIS_JWT_REVOCATION_DB` /
+`AUDIT_DB_PATH` / `JARVIS_WORKSPACE_ROOT`，落点正确。而「直起 uvicorn」是测试与
 诊断常用手段，加硬拒跑会误伤它们在共享机器上的排障；收益（防住一种非交付路径的
 误用）低于代价。
 
@@ -1083,7 +1083,7 @@ payload 的 `app/runtime/Lib/site-packages` 采样，口径是"随包发出的�
 
 **知道什么。** 顶层插件与内核同进程、同权限运行，没有沙箱：`requires_internet` 声明原本未被消费、`stop()` 原本不被调用，`plugins/excel/excel_plugin.py` 里存在一处 `eval()` 可被诱导执行任意代码（RCE）。
 
-**为什么这版可以先不发。** `installer/liuhao.iss` 的 `[Files]` 没有任何 `plugins\**` 条目，安装版根本没有 `plugins\` 目录，运行时也就不存在可被加载的第三方插件；仓库里那批顶层插件还全部停在旧基类 `plugins.plugin_base.BasePlugin`（0 个实现 `src.plugins.base.Plugin`），本来也激活不了。结论：这条 RCE 在 0.1.2 安装版里**不可达**，用户没有暴露面。控制台「应用」页已如实写明本版本暂不提供第三方插件市场，不留点了没反应的入口。
+**为什么这版可以先不发。** `installer/jarvis.iss` 的 `[Files]` 没有任何 `plugins\**` 条目，安装版根本没有 `plugins\` 目录，运行时也就不存在可被加载的第三方插件；仓库里那批顶层插件还全部停在旧基类 `plugins.plugin_base.BasePlugin`（0 个实现 `src.plugins.base.Plugin`），本来也激活不了。结论：这条 RCE 在 0.1.2 安装版里**不可达**，用户没有暴露面。控制台「应用」页已如实写明本版本暂不提供第三方插件市场，不留点了没反应的入口。
 
 **为什么不顺手打补丁。** 四份安全基线补丁含行为变更（`unregister` 成功后现在会真删注册行，旧实现保留 UNLOADED 行），前端与运维脚本可能依赖「卸载后还能 list 到该行」。出包前引入这类行为变更风险高于收益。
 
@@ -1113,7 +1113,7 @@ payload 的 `app/runtime/Lib/site-packages` 采样，口径是"随包发出的�
 
 ## 已装成的多副本共用一条卸载键（2026-11-09，**状态：既有环境无法追溯修复**）
 
-**知道什么。** 0.1.1 及更早没有多副本检查：实测同一用户装第二份 `LiuHaoAlt` 会改写唯一卸载键，卸掉第一份后 `LiuHaoAlt` 成孤儿。0.1.2 起安装器用同一个 `AppId`，并在 `PrepareToInstall` 里查 HKCU/HKLM 该 AppId 的 `InstallLocation`，与目标目录不同即阻断（提示改回原路径升级，或先卸载再换位置）。但**在 0.1.2 之前已经装成的多副本**仍然只有一条卸载键：卸载其中任意一份，另一份的卸载入口就没了，变成孤儿，事后无法从注册表追溯。
+**知道什么。** 0.1.1 及更早没有多副本检查：实测同一用户装第二份 `JarvisAlt` 会改写唯一卸载键，卸掉第一份后 `JarvisAlt` 成孤儿。0.1.2 起安装器用同一个 `AppId`，并在 `PrepareToInstall` 里查 HKCU/HKLM 该 AppId 的 `InstallLocation`，与目标目录不同即阻断（提示改回原路径升级，或先卸载再换位置）。但**在 0.1.2 之前已经装成的多副本**仍然只有一条卸载键：卸载其中任意一份，另一份的卸载入口就没了，变成孤儿，事后无法从注册表追溯。
 
 **为什么不修。** 历史状态没有留下可判定归属的证据，脚本无法安全地猜哪一份该保留。
 
@@ -1133,13 +1133,13 @@ payload 的 `app/runtime/Lib/site-packages` 采样，口径是"随包发出的�
 
 ## 同一台电脑的多个 Windows 账户共享同一份数据与密钥（2026-11-09，**状态：已知未修，按用户隔离留到 0.1.3**）
 
-**知道什么。** 当机器存在**可写**的非系统盘时，两个 Windows 账户先后安装，会默认落到同一个 `D:\LiuHao` 与 `D:\LiuHaoData`，**包括同一份 `master.key`**。后装的账户打开鎏灏，能看到并解密同一套数据。`ConflictingInstallDir` 只拦「安装目录不同」的多副本，拦不住「同一个目录被两个用户先后安装」。
+**知道什么。** 当机器存在**可写**的非系统盘时，两个 Windows 账户先后安装，会默认落到同一个 `D:\Jarvis` 与 `D:\JarvisData`，**包括同一份 `master.key`**。后装的账户打开贾维斯，能看到并解密同一套数据。`ConflictingInstallDir` 只拦「安装目录不同」的多副本，拦不住「同一个目录被两个用户先后安装」。
 
 **为什么这版不修。** 安装目录与数据目录目前是机器级路径，不做用户级隔离；改成按用户隔离会改变升级与备份的路径推导，属于行为变更，不适合在出包窗口里做。
 
 **影响边界（不夸大，也不淡化）。** 这不是「同一台机器上任何账户都能随便读」：数据目录与密钥仍受 Windows 文件权限约束，只有被安装器授予访问权的账户才读得到。但在上述安装方式下，后装账户确实会获得同一份数据和密钥的访问权，等同共用一套实例。本次实测机器上 `D:\` 根对标准用户只读，所以未实际暴露；换成可写非系统盘时这个前提不成立。
 
-**规避方式。** 一台电脑只保留一个用于鎏灏的 Windows 账户；确实需要多人共用时，等 0.1.3 提供按用户隔离的数据目录后再装。
+**规避方式。** 一台电脑只保留一个用于贾维斯的 Windows 账户；确实需要多人共用时，等 0.1.3 提供按用户隔离的数据目录后再装。
 
 **0.1.3 待办。** 数据目录与 `master.key` 按 Windows 用户隔离（包含升级、备份路径推导的兼容处理）；在此之前，安装说明与发布口径都不承诺多账户隔离。
 
@@ -1159,9 +1159,9 @@ payload 的 `app/runtime/Lib/site-packages` 采样，口径是"随包发出的�
 
 ## 网关进程里调用 git 会卡在 executive 等待约 5 秒，进程外同样的命令只要 100 毫秒（2026-11-11，**状态：已知未查到底，0.2.2 已从代码路径绕开**）
 
-**知道什么。** 0.2.1 安装版打开「关于」页要等 10.1 秒。实测 `/v1/about` 连打 4 次分别是 10138 / 10159 / 10114 / 10130 ms，首字节就要 10.1 秒；两个请求并发也都是 10.1 秒（墙钟 10.15 秒），说明是每个请求各自阻塞，不是排队。py-spy 在请求进行中抓到的工作线程栈是 `Popen.communicate` ← `_git_value`（`src/desktop/about.py:51`）← `_build_time` ← `collect_about` ← 路由体；同时能看到两个子进程 `git -C D:\LiuHao log -1 --format=%cI` 和 `... --format=%H` 各存活约 5 秒，CPU 0.06 秒、主线程 `WaitReason=Executive`、无任何 TCP 连接，最后被 `timeout=5` 杀掉。两次 5 秒就是那 10 秒。SBOM（2.4 ms）、许可证与 notices（10.7 ms）、网络披露（1.3 ms）、鉴权（23~53 ms）都不是原因。
+**知道什么。** 0.2.1 安装版打开「关于」页要等 10.1 秒。实测 `/v1/about` 连打 4 次分别是 10138 / 10159 / 10114 / 10130 ms，首字节就要 10.1 秒；两个请求并发也都是 10.1 秒（墙钟 10.15 秒），说明是每个请求各自阻塞，不是排队。py-spy 在请求进行中抓到的工作线程栈是 `Popen.communicate` ← `_git_value`（`src/desktop/about.py:51`）← `_build_time` ← `collect_about` ← 路由体；同时能看到两个子进程 `git -C D:\Jarvis log -1 --format=%cI` 和 `... --format=%H` 各存活约 5 秒，CPU 0.06 秒、主线程 `WaitReason=Executive`、无任何 TCP 连接，最后被 `timeout=5` 杀掉。两次 5 秒就是那 10 秒。SBOM（2.4 ms）、许可证与 notices（10.7 ms）、网络披露（1.3 ms）、鉴权（23~53 ms）都不是原因。
 
-**没查到底的部分。** 同一条 `git -C D:\LiuHao log -1 --format=%H` 在网关进程外（当前控制台、隐藏窗口、WMI 分离启动、stdin 为管道、HOME/TEMP/PATH/GIT_CONFIG 各种变体、cwd 指到数据目录）都是 95~150 ms 返回 `rc=128`（不是仓库）。只有在网关进程里会卡在 executive 等待。用的是本机 portable git（`C:\Users\Administrator\AppData\Local\OpenClaw\deps\portable-git\mingw64\bin\git.exe`，2.55.0.windows.4）。本机没有 cdb / procdump，py-spy 只能看 Python 栈，所以**没有拿到 git 内部究竟阻塞在哪个系统调用上的原生栈**。
+**没查到底的部分。** 同一条 `git -C D:\Jarvis log -1 --format=%H` 在网关进程外（当前控制台、隐藏窗口、WMI 分离启动、stdin 为管道、HOME/TEMP/PATH/GIT_CONFIG 各种变体、cwd 指到数据目录）都是 95~150 ms 返回 `rc=128`（不是仓库）。只有在网关进程里会卡在 executive 等待。用的是本机 portable git（`C:\Users\Administrator\AppData\Local\OpenClaw\deps\portable-git\mingw64\bin\git.exe`，2.55.0.windows.4）。本机没有 cdb / procdump，py-spy 只能看 Python 栈，所以**没有拿到 git 内部究竟阻塞在哪个系统调用上的原生栈**。
 
 **为什么这轮不查。** 一是本轮目标是把用户能感知的 10 秒消掉，而安装树里没有 `.git`，这两个 git 调用的结果恒为 `None`——等 10 秒和直接跳过得到的响应完全一样，绕开它不损失任何信息；二是继续查需要给网关进程挂原生调试器，属于会改动运行环境的手段，不适合和出包窗口混在一起。
 
@@ -1278,10 +1278,10 @@ payload 的 `app/runtime/Lib/site-packages` 采样，口径是"随包发出的�
    Integration/Smoke/Guardrails/P0 的红是 CRITICAL-5 设计好的链式阻断
    （上游红则大声红），不是独立 bug。
 2. `release-lock` 换章漂移未处理：`verify-lock --check-source` 报
-   `installer/liuhao.iss 与盖章副本不一致（该换章了）`，退出码 3。
+   `installer/jarvis.iss 与盖章副本不一致（该换章了）`，退出码 3。
    换章按治理边界只能由老板手动跑 `stamp-lock.py`，AI 不得代做。
 3. 0.3.0 未冻结、未出包、未装机冒烟：`dist/` 最新仍是
-   `LiuHao-Setup-0.2.2.exe`（2026-11-10 20:15）；`freeze-0.3.0` 不存在。
+   `Jarvis-Setup-0.2.2.exe`（2026-11-10 20:15）；`freeze-0.3.0` 不存在。
 
 **怎么关。** 依序：推送 → CI 13/13 绿 → 老板换章（`verify-lock --check-source`
 归零）→ 冻结 0.3.0 → `release-pipeline.ps1` 出包 → SHA256 → 装机冒烟
@@ -1290,7 +1290,7 @@ payload 的 `app/runtime/Lib/site-packages` 采样，口径是"随包发出的�
 
 **证据。** r2 日志尾部（EXITCODE=0）；`git log origin/release-0.3.0..HEAD` 计数；
 `python -m src.selfupgrade verify-lock --check-source --json` 输出（2026-11-12 07:03
-复测，`source_drift` 仍报 liuhao.iss）；`gh run list` 最新 release-0.3.0 run 为旧红；
+复测，`source_drift` 仍报 jarvis.iss）；`gh run list` 最新 release-0.3.0 run 为旧红；
 `dist/` 目录清单。
 
 ---
@@ -1307,17 +1307,17 @@ payload 的 `app/runtime/Lib/site-packages` 采样，口径是"随包发出的�
 
 | 模块 | 缺省路径 | 容器里现状 |
 |---|---|---|
-| `src/workflow/store.py` | `.liuhao_workflows.db` | **已修**（`1dad9658`，移入 `data/`） |
-| `src/security/jwt_handler.py` | `.liuhao_jwt_revocation.db` | verify 脚本以 `LIUHAO_JWT_REVOCATION_DB` 覆盖；裸跑仍不可写 |
-| `src/artifacts/index.py` | `.liuhao_artifacts.db` | 懒加载，首用即崩 |
-| `src/ai/budget.py` | `.liuhao_employee_budgets.json` | 懒加载，首用即崩 |
-| `src/ai/employee_store.py` | `.liuhao_employees.json` | 懒加载，首用即崩 |
+| `src/workflow/store.py` | `.jarvis_workflows.db` | **已修**（`1dad9658`，移入 `data/`） |
+| `src/security/jwt_handler.py` | `.jarvis_jwt_revocation.db` | verify 脚本以 `JARVIS_JWT_REVOCATION_DB` 覆盖；裸跑仍不可写 |
+| `src/artifacts/index.py` | `.jarvis_artifacts.db` | 懒加载，首用即崩 |
+| `src/ai/budget.py` | `.jarvis_employee_budgets.json` | 懒加载，首用即崩 |
+| `src/ai/employee_store.py` | `.jarvis_employees.json` | 懒加载，首用即崩 |
 | `src/ai/goal_task_graph.py` | `.planner_state.json` | 懒加载，首用即崩 |
-| `src/gateway/ai_management.py` | `.liuhao_goals.json` | 懒加载，首用即崩 |
-| `src/gateway/skill_store.py` | `.liuhao_skills.json` | 懒加载，首用即崩 |
-| `src/gateway/task_ledger.py` | `.liuhao_tasks.db` | 懒加载，首用即崩 |
-| `src/gateway/skill_bindings.py` | `.liuhao_skill_bindings.json` | 懒加载，首用即崩 |
-| `src/gateway/projects.py` | `.liuhao_projects.json` | 懒加载，首用即崩 |
+| `src/gateway/ai_management.py` | `.jarvis_goals.json` | 懒加载，首用即崩 |
+| `src/gateway/skill_store.py` | `.jarvis_skills.json` | 懒加载，首用即崩 |
+| `src/gateway/task_ledger.py` | `.jarvis_tasks.db` | 懒加载，首用即崩 |
+| `src/gateway/skill_bindings.py` | `.jarvis_skill_bindings.json` | 懒加载，首用即崩 |
+| `src/gateway/projects.py` | `.jarvis_projects.json` | 懒加载，首用即崩 |
 
 **为什么现在只修 workflow、其余只登记。** 启动门禁（Build Verification）
 只证明 boot + health，懒加载 Store 不在门禁覆盖里；一次性把 10 处全改，
@@ -1327,6 +1327,6 @@ payload 的 `app/runtime/Lib/site-packages` 采样，口径是"随包发出的�
 
 **怎么关。** 逐处把 legacy 缺省移到 `<root>/data/`（沿用 `1dad9658` 的
 连续性回退模式），每处一个提交、带定向回归；或统一走 `resolve_store_path`
-的 data-root 覆盖并在容器入口设 `LIUHAO_DATA_DIR=/app/data`。做完后
+的 data-root 覆盖并在容器入口设 `JARVIS_DATA_DIR=/app/data`。做完后
 容器模式下逐 Store 首用冒烟。
 

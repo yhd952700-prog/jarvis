@@ -1,5 +1,5 @@
 """
-URL Toolkit Plugin for LiuHao AI OS
+URL Toolkit Plugin for Jarvis AI OS
 
 Provides URL parsing, validation, encoding/decoding, normalization,
 query parameter manipulation, and URL expansion.
@@ -102,7 +102,7 @@ class UrlToolPlugin(BasePlugin):
             name="url_tool",
             version="1.0.0",
             description="URL parsing, validation, encoding, and manipulation",
-            author="LiuHao AI OS Team",
+            author="Jarvis AI OS Team",
             categories=["web", "utility", "development"],
             keywords=["url", "uri", "parse", "encode", "decode", "query"],
             requires_internet=False,

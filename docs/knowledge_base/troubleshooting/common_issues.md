@@ -17,7 +17,7 @@
 pip install --upgrade pip
 
 # 2. 尝试使用 --no-deps 安装，再手动安装依赖
-pip install liuhao-ai-os --no-deps
+pip install jarvis-ai-os --no-deps
 pip install -r requirements.txt
 
 # 3. 使用国内镜像源
@@ -114,10 +114,10 @@ $env:OLLAMA_BASE_URL = "http://localhost:11434"
 
 ```bash
 # 确认数据库文件路径可写
-# 默认: ./liuhao_ai_os.db
+# 默认: ./jarvis_ai_os.db
 
 # 检查目录权限
-ls -la liuhao_ai_os.db
+ls -la jarvis_ai_os.db
 ```
 
 **PostgreSQL 模式**：

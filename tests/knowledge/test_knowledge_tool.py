@@ -8,15 +8,15 @@ from src.ai.tools.builtin import KnowledgeSearchTool
 from src.knowledge.tool import knowledge_search
 
 _PROVIDER_ENVS = (
-    "LIUHAO_EMBEDDING_PROVIDER",
-    "LIUHAO_EMBEDDING_MODEL",
-    "LIUHAO_EMBEDDING_API_KEY",
-    "LIUHAO_KNOWLEDGE_ALLOW_MOCK",
+    "JARVIS_EMBEDDING_PROVIDER",
+    "JARVIS_EMBEDDING_MODEL",
+    "JARVIS_EMBEDDING_API_KEY",
+    "JARVIS_KNOWLEDGE_ALLOW_MOCK",
     "OPENAI_API_KEY",
     "OPENAI_BASE_URL",
     "OLLAMA_BASE_URL",
-    "LIUHAO_OLLAMA_BASE_URL",
-    "LIUHAO_ENV",
+    "JARVIS_OLLAMA_BASE_URL",
+    "JARVIS_ENV",
     "APP_ENV",
 )
 
@@ -25,18 +25,18 @@ _PROVIDER_ENVS = (
 def unconfigured_env(monkeypatch):
     for name in _PROVIDER_ENVS:
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("LIUHAO_ENV", "production")
-    monkeypatch.setenv("LIUHAO_EMBEDDING_PROVIDER", "auto")
+    monkeypatch.setenv("JARVIS_ENV", "production")
+    monkeypatch.setenv("JARVIS_EMBEDDING_PROVIDER", "auto")
     # 本文件测未配置时的 fail-closed：关掉本地哈希回退（其契约另有专属覆盖）。
-    monkeypatch.setenv("LIUHAO_KNOWLEDGE_LOCAL_FALLBACK", "0")
+    monkeypatch.setenv("JARVIS_KNOWLEDGE_LOCAL_FALLBACK", "0")
     return monkeypatch
 
 
 @pytest.fixture
 def dev_mock_env(unconfigured_env):
-    unconfigured_env.setenv("LIUHAO_ENV", "development")
-    unconfigured_env.setenv("LIUHAO_KNOWLEDGE_ALLOW_MOCK", "1")
-    unconfigured_env.setenv("LIUHAO_EMBEDDING_PROVIDER", "mock")
+    unconfigured_env.setenv("JARVIS_ENV", "development")
+    unconfigured_env.setenv("JARVIS_KNOWLEDGE_ALLOW_MOCK", "1")
+    unconfigured_env.setenv("JARVIS_EMBEDDING_PROVIDER", "mock")
     return unconfigured_env
 
 
@@ -62,7 +62,7 @@ def test_configured_tool_returns_real_ingested_chunks(dev_mock_env):
     from src.knowledge.documents import KnowledgeDocumentService
 
     service = KnowledgeDocumentService()
-    service.ingest("鎏灏知识库专用检索文本：局域网驱动舱。", doc_id="tool-doc")
+    service.ingest("贾维斯知识库专用检索文本：局域网驱动舱。", doc_id="tool-doc")
 
     result = KnowledgeSearchTool().execute(query="局域网", top_k=3)
 

@@ -14,7 +14,7 @@
 口径（全部沿 S3-1 立规 ``docs/UPGRADE-MIGRATION-ROLLBACK.md``，不另立规）：
 * 主库定位：与 ``alembic/env.py`` 相同优先级 —— ``DATABASE_URL`` 环境
   变量 > ``src.integrations.orm_models.default_database_url()``（数据根
-  下 ``liuhao_ai_os.db``，数据根由 ``LIUHAO_DATA_DIR`` 解析，与
+  下 ``jarvis_ai_os.db``，数据根由 ``JARVIS_DATA_DIR`` 解析，与
   ``src/common/data_paths`` 同一口径）。
 * 落后 head 时先备份后迁移：备份用既有 ``BackupManager`` 全量备份数据
   目录（§1 设施，不另造备份系统），落点在数据目录**之外**的同级
@@ -106,7 +106,7 @@ def resolve_main_db_path(data_dir: Path) -> Optional[Path]:
             return None
         path = Path(p)
         return path if path.is_absolute() else (Path.cwd() / path).resolve()
-    return (data_dir / "liuhao_ai_os.db").resolve()
+    return (data_dir / "jarvis_ai_os.db").resolve()
 
 
 def _sqlite_query(db: Path, q: str):

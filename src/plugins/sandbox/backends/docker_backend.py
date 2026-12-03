@@ -1,5 +1,5 @@
 """
-Docker Sandbox Backend for LiuHao AI OS
+Docker Sandbox Backend for Jarvis AI OS
 
 Uses Docker containers for plugin isolation.
 """
@@ -27,7 +27,7 @@ class DockerBackend(SandboxBackendBase):
     - 'docker' CLI in PATH
     """
 
-    def __init__(self, image_name: str = "liuhao/sandbox:base", docker_cli: str = "docker"):
+    def __init__(self, image_name: str = "jarvis/sandbox:base", docker_cli: str = "docker"):
         self._docker_cli = shutil.which(docker_cli) or docker_cli
         self._image_name = image_name
         self._version_cache: Optional[str] = None
@@ -96,7 +96,7 @@ class DockerBackend(SandboxBackendBase):
         limits = resource_limits or ResourceLimits()
         timeout = timeout or limits.execution_time_limit or 60
 
-        container_name = f"liuhao_sandbox_{execution_id[:12]}"
+        container_name = f"jarvis_sandbox_{execution_id[:12]}"
 
         cmd = [
             self._docker_cli, "run",
@@ -192,7 +192,7 @@ class DockerBackend(SandboxBackendBase):
             )
 
     def cleanup(self, execution_id: str) -> bool:
-        container_name = f"liuhao_sandbox_{execution_id[:12]}"
+        container_name = f"jarvis_sandbox_{execution_id[:12]}"
         try:
             subprocess.run(
                 [self._docker_cli, "rm", "-f", container_name],

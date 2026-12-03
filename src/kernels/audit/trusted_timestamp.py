@@ -36,8 +36,8 @@ integration decides *when* to call it (after HC-01 stabilises); this code just
 provides the capability.
 
 ENVIRONMENT (opt-in, all optional)
-  LIUHAO_AUDIT_TSA_CERT  path to TSA cert PEM (pinned, used to verify tokens)
-  LIUHAO_AUDIT_TSA_URL   optional HTTP RFC 3161 endpoint (production)
+  JARVIS_AUDIT_TSA_CERT  path to TSA cert PEM (pinned, used to verify tokens)
+  JARVIS_AUDIT_TSA_URL   optional HTTP RFC 3161 endpoint (production)
 """
 from __future__ import annotations
 
@@ -296,7 +296,7 @@ def _openssl() -> str:
     if exe is None:
         raise RuntimeError(
             "openssl not found on PATH; RFC 3161 timestamping requires the "
-            "system openssl 'ts' engine (or set LIUHAO_AUDIT_TSA_URL)"
+            "system openssl 'ts' engine (or set JARVIS_AUDIT_TSA_URL)"
         )
     return exe
 
@@ -574,16 +574,16 @@ class TrustedTimestampAuthority:
 
     @classmethod
     def from_env(cls) -> Optional["TrustedTimestampAuthority"]:
-        cert_path = os.environ.get("LIUHAO_AUDIT_TSA_CERT")
+        cert_path = os.environ.get("JARVIS_AUDIT_TSA_CERT")
         if not cert_path:
             return None
         if not os.path.exists(cert_path):
             raise FileNotFoundError(
-                "LIUHAO_AUDIT_TSA_CERT points to a missing cert: %s" % cert_path
+                "JARVIS_AUDIT_TSA_CERT points to a missing cert: %s" % cert_path
             )
         with open(cert_path, "rb") as fh:
             cert = fh.read()
-        url = os.environ.get("LIUHAO_AUDIT_TSA_URL")
+        url = os.environ.get("JARVIS_AUDIT_TSA_URL")
         return cls(tsa_cert_pem=cert, tsa_url=url)
 
     def request_token(self, data: bytes) -> TimestampToken:
@@ -651,7 +651,7 @@ def generate_test_tsa_keypair(key_size: int = 2048) -> Tuple[bytes, bytes, bytes
 
     Intended for LOCAL testing and air-gapped operation only. Production must
     use a real, independently operated TSA whose cert is pinned via
-    LIUHAO_AUDIT_TSA_CERT.
+    JARVIS_AUDIT_TSA_CERT.
     """
     exe = _openssl()
     with tempfile.TemporaryDirectory() as d:
@@ -674,7 +674,7 @@ def generate_test_tsa_keypair(key_size: int = 2048) -> Tuple[bytes, bytes, bytes
             [
                 exe, "req", "-x509", "-newkey", "rsa:%d" % key_size,
                 "-keyout", str(ca_key), "-out", str(ca_crt), "-days", "3650",
-                "-nodes", "-subj", "/CN=LIUHAO-Test-TSA-CA",
+                "-nodes", "-subj", "/CN=JARVIS-Test-TSA-CA",
                 "-addext", "basicConstraints=critical,CA:TRUE",
                 "-addext", "keyUsage=critical,keyCertSign,cRLSign",
             ],
@@ -690,7 +690,7 @@ def generate_test_tsa_keypair(key_size: int = 2048) -> Tuple[bytes, bytes, bytes
             [
                 exe, "req", "-newkey", "rsa:%d" % key_size,
                 "-keyout", str(tsa_key), "-out", str(tsa_csr), "-nodes",
-                "-subj", "/CN=LIUHAO-Test-TSA",
+                "-subj", "/CN=JARVIS-Test-TSA",
             ],
             capture_output=True,
         )

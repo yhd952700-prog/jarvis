@@ -3,13 +3,13 @@
 G9 — Deployment / Upgrade / Rollback Readiness Verification Chain
 ===============================================================
 
-This script performs REAL, non-fabricated checks that prove the LIUHAO
+This script performs REAL, non-fabricated checks that prove the JARVIS
 autonomous OS can be (a) containerised, (b) migrated forward and rolled
 back, and (c) deployed via a staging/test compose contract.
 
 HARD BOUNDARY (do not violate):
   * We NEVER touch the live `audit_store.db` (or its -wal/-shm sidecars)
-    and NEVER touch `liuhao_ai_os.db`. Every DB-backed check runs against
+    and NEVER touch `jarvis_ai_os.db`. Every DB-backed check runs against
     a throw-away TEMP sqlite database under the OS temp dir.
   * We NEVER modify anything under src/. Existing files are only READ.
   * Only NEW files were added (this script, infra/staging/docker-compose.yml,
@@ -33,7 +33,7 @@ HOW TO RUN:
   # Use the repo's own venv (it has alembic + sqlalchemy + pyyaml).
   # The "managed" venv at D:/.../default/Scripts/python.exe lacks alembic,
   # so it CANNOT run the migration checks; we use the project .venv instead.
-  /d/LiuHao-AI-OS/.venv/Scripts/python.exe scripts/verify_deploy_readiness.py
+  /d/Jarvis-AI-OS/.venv/Scripts/python.exe scripts/verify_deploy_readiness.py
 
   Optional env:
     G9_PYTHON   interpreter used to spawn `alembic`/`verify_*.py` (default: sys.executable)
@@ -69,7 +69,7 @@ ORM_VS_DB = REPO_ROOT / "scripts" / "verify_orm_vs_db.py"
 PERSISTENCE = REPO_ROOT / "scripts" / "verify_persistence.py"
 
 # Live DBs we must NEVER touch (used only for a sanity guard).
-FORBIDDEN_DB_SUBSTRINGS = ("audit_store.db", "liuhao_ai_os.db")
+FORBIDDEN_DB_SUBSTRINGS = ("audit_store.db", "jarvis_ai_os.db")
 
 PY = os.environ.get("G9_PYTHON") or sys.executable
 
@@ -399,7 +399,7 @@ def _is_obvious_production_secret(val: str) -> bool:
     # high-entropy long token committed inline == smells like a real secret
     if len(v) >= 32 and all(c.isalnum() or c in "-_=+/" for c in v):
         return True
-    if v in ("liuhao:liuhao", "postgresql://liuhao:liuhao"):
+    if v in ("jarvis:jarvis", "postgresql://jarvis:jarvis"):
         return True  # real-looking prod default creds
     return False
 

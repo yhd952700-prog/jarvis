@@ -37,7 +37,7 @@ def _write_code_backup(backup_dir: Path) -> None:
     (backup_dir / "code-backup.json").write_text(
         json.dumps(
             {
-                "schema": "liuhao.code-backup/1",
+                "schema": "jarvis.code-backup/1",
                 "file_count": 1,
                 "sha256": hashlib.sha256(zip_path.read_bytes()).hexdigest(),
             },
@@ -118,7 +118,7 @@ def test_cross_machine_restore_refuses_before_copying(tmp_path: Path) -> None:
     message = str(excinfo.value)
     assert "跨机恢复缺少主密钥" in message
     assert "master.key" in message
-    assert "LIUHAO_RESTORE_ALLOW_NEW_KEY=1" in message
+    assert "JARVIS_RESTORE_ALLOW_NEW_KEY=1" in message
     # 3) 预检在复制之前：普通文件也一个没落盘
     assert not (new_data / "notes.txt").exists()
 
@@ -133,7 +133,7 @@ def test_cross_machine_restore_allows_explicit_reinitialize(
     new_root = tmp_path / "another-machine"
     new_data = new_root / "data"
     new_data.mkdir(parents=True)
-    monkeypatch.setenv("LIUHAO_RESTORE_ALLOW_NEW_KEY", "1")
+    monkeypatch.setenv("JARVIS_RESTORE_ALLOW_NEW_KEY", "1")
 
     restored = restore_data(new_root, new_data, dest)
 
@@ -179,7 +179,7 @@ def test_legacy_backup_with_secrets_verifies_and_is_skipped(tmp_path: Path) -> N
         )
     (legacy / "data-backup.json").write_text(
         json.dumps(
-            {"schema": "liuhao.data-backup/1", "file_count": 5, "entries": entries}
+            {"schema": "jarvis.data-backup/1", "file_count": 5, "entries": entries}
         ),
         encoding="utf-8",
     )
@@ -253,7 +253,7 @@ def test_manager_refuses_before_replacing_code(
     (dest / "backup.json").write_text(
         json.dumps(
             {
-                "schema": "liuhao.upgrade-backup/1",
+                "schema": "jarvis.upgrade-backup/1",
                 "from_version": "0.1.2",
                 "to_version": "0.1.3",
             }

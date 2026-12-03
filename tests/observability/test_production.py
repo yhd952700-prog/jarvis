@@ -246,7 +246,7 @@ class TestPreflight:
     def test_placeholder_jwt_secret_is_critical(self):
         report = validate_production_config(
             env={"SECRET_KEY": "a-real-long-random-value",
-                 "LIUHAO_JWT_SECRET": "change-me"}
+                 "JARVIS_JWT_SECRET": "change-me"}
         )
         assert "jwt_secret_placeholder" in {f.code for f in report.findings}
         assert report.ok is False
@@ -259,10 +259,10 @@ class TestPreflight:
         report = validate_production_config(env={
             "APP_ENV": "production",
             "SECRET_KEY": "a-real-long-random-value",
-            "LIUHAO_JWT_SECRET": "another-real-long-random-value",
-            "DATABASE_URL": "postgresql://liuhao:pw@postgres:5432/liuhao",
+            "JARVIS_JWT_SECRET": "another-real-long-random-value",
+            "DATABASE_URL": "postgresql://jarvis:pw@postgres:5432/jarvis",
             "LOG_LEVEL": "INFO",
-            "LIUHAO_KERNEL_POLICY_ENFORCE": "HIGH",
+            "JARVIS_KERNEL_POLICY_ENFORCE": "HIGH",
         })
         assert report.ok is True
         assert report.critical_count == 0
@@ -272,8 +272,8 @@ class TestPreflight:
         report = validate_production_config(env={
             "APP_ENV": "production",
             "SECRET_KEY": "a-real-long-random-value",
-            "LIUHAO_JWT_SECRET": "another-real-long-random-value",
-            "DATABASE_URL": "sqlite:///liuhao.db",
+            "JARVIS_JWT_SECRET": "another-real-long-random-value",
+            "DATABASE_URL": "sqlite:///jarvis.db",
             "LOG_LEVEL": "DEBUG",
         })
         codes = {f.code for f in report.findings}
@@ -282,17 +282,17 @@ class TestPreflight:
         assert report.ok is True, "warning 不应让预检失败"
         assert report.warning_count == 3
 
-    def test_liuhao_env_production_detected_without_app_env(self):
+    def test_jarvis_env_production_detected_without_app_env(self):
         # Regression for the P0 posture bypass: production posture is resolved
-        # via the unified resolver (LIUHAO_ENV wins), NOT by reading APP_ENV
-        # alone. A deployment that sets LIUHAO_ENV=production but not APP_ENV
+        # via the unified resolver (JARVIS_ENV wins), NOT by reading APP_ENV
+        # alone. A deployment that sets JARVIS_ENV=production but not APP_ENV
         # must still trigger the production-only warnings (sqlite/debug/policy),
         # otherwise a real production box would be silently preflighted as dev.
         report = validate_production_config(env={
-            "LIUHAO_ENV": "production",
+            "JARVIS_ENV": "production",
             "SECRET_KEY": "a-real-long-random-value",
-            "LIUHAO_JWT_SECRET": "another-real-long-random-value",
-            "DATABASE_URL": "sqlite:///liuhao.db",
+            "JARVIS_JWT_SECRET": "another-real-long-random-value",
+            "DATABASE_URL": "sqlite:///jarvis.db",
             "LOG_LEVEL": "DEBUG",
         })
         codes = {f.code for f in report.findings}
@@ -306,8 +306,8 @@ class TestPreflight:
         report = validate_production_config(env={
             "APP_ENV": "staging",
             "SECRET_KEY": "a-real-long-random-value",
-            "LIUHAO_JWT_SECRET": "another-real-long-random-value",
-            "DATABASE_URL": "sqlite:///liuhao.db",
+            "JARVIS_JWT_SECRET": "another-real-long-random-value",
+            "DATABASE_URL": "sqlite:///jarvis.db",
         })
         assert "sqlite_in_production" not in {f.code for f in report.findings}
 
@@ -319,7 +319,7 @@ class TestPreflight:
     def test_strict_passes_when_clean(self):
         report = validate_production_config(env={
             "SECRET_KEY": "a-real-long-random-value",
-            "LIUHAO_JWT_SECRET": "another-real-long-random-value",
+            "JARVIS_JWT_SECRET": "another-real-long-random-value",
         }, strict=True)
         assert report.ok is True
 
@@ -334,14 +334,14 @@ class TestPreflight:
         report = validate_production_config(env={
             "APP_ENV": "production",
             "SECRET_KEY": sentinel,
-            "LIUHAO_JWT_SECRET": sentinel,
+            "JARVIS_JWT_SECRET": sentinel,
             "DATABASE_URL": "sqlite:///" + sentinel,
         })
         dumped = json.dumps(report.to_dict(), ensure_ascii=False)
         assert sentinel not in dumped, "预检报告泄露了配置值"
 
     def test_jwt_env_aliases_are_accepted(self):
-        for alias in ("JWT_SECRET_KEY", "JWT_SECRET", "LIUHAO_JWT_PRIVATE_KEY"):
+        for alias in ("JWT_SECRET_KEY", "JWT_SECRET", "JARVIS_JWT_PRIVATE_KEY"):
             report = validate_production_config(env={
                 "SECRET_KEY": "a-real-long-random-value",
                 alias: "another-real-long-random-value",
@@ -351,7 +351,7 @@ class TestPreflight:
     def test_only_critical_counts_toward_ok(self):
         report = validate_production_config(env={
             "SECRET_KEY": "a-real-long-random-value",
-            "LIUHAO_JWT_SECRET": "another-real-long-random-value",
+            "JARVIS_JWT_SECRET": "another-real-long-random-value",
             "APP_ENV": "production",
             "LOG_LEVEL": "DEBUG",
         })

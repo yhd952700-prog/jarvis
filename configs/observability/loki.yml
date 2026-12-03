@@ -1,4 +1,4 @@
-# Loki configuration for LiuHao AI OS
+# Loki configuration for Jarvis AI OS
 auth_enabled: false
 
 server:

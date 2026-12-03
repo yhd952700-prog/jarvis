@@ -24,7 +24,7 @@
     python scripts/acceptance/egress_default_off_e2e.py
     python scripts/acceptance/egress_default_off_e2e.py --keep
 
-约束：临时数据目录 + 临时端口；不碰 ``D:\\LiuHaoData``，不依赖 ``dist\\``，
+约束：临时数据目录 + 临时端口；不碰 ``D:\\JarvisData``，不依赖 ``dist\\``，
 不跑 ``setup.exe``；代理只记录目标、不读 body，也不转发任何字节。
 """
 
@@ -252,7 +252,7 @@ class IsolatedGateway:
     """临时数据目录 + 临时端口 + 全量隔离环境变量的网关实例。"""
 
     def __init__(self, proxy_port: int) -> None:
-        self.root = Path(tempfile.mkdtemp(prefix="liuhao-egress-e2e-"))
+        self.root = Path(tempfile.mkdtemp(prefix="jarvis-egress-e2e-"))
         self.data_dir = self.root / "data"
         self.workspace = self.root / "workspace"
         self.data_dir.mkdir(parents=True, exist_ok=True)
@@ -266,23 +266,23 @@ class IsolatedGateway:
 
         # 清掉所有可能把实例拉出默认状态的开关；用空字符串覆盖，防止 .env 重新注入。
         for name in (
-            "LIUHAO_HUMAN_IDENTITIES_DB",
-            "LIUHAO_DATA_DIR",
-            "LIUHAO_INSTANCE_DIR",
-            "LIUHAO_LOG_DIR",
-            "LIUHAO_LISTEN_PORT",
-            "LIUHAO_LISTEN_HOST",
+            "JARVIS_HUMAN_IDENTITIES_DB",
+            "JARVIS_DATA_DIR",
+            "JARVIS_INSTANCE_DIR",
+            "JARVIS_LOG_DIR",
+            "JARVIS_LISTEN_PORT",
+            "JARVIS_LISTEN_HOST",
             "PORT",
-            "LIUHAO_WEB_RESEARCH",
-            "LIUHAO_WEB_RESEARCH_PROVIDERS",
-            "LIUHAO_EMBEDDING_PROVIDER",
-            "LIUHAO_EMBEDDING_API_KEY",
-            "LIUHAO_EMBEDDING_MODEL",
+            "JARVIS_WEB_RESEARCH",
+            "JARVIS_WEB_RESEARCH_PROVIDERS",
+            "JARVIS_EMBEDDING_PROVIDER",
+            "JARVIS_EMBEDDING_API_KEY",
+            "JARVIS_EMBEDDING_MODEL",
             "OPENAI_API_KEY",
-            "LIUHAO_INTEL_ALLOW_NETWORK",
-            "LIUHAO_UPGRADE_MANIFEST_URL",
-            "LIUHAO_UPGRADE_PUBLISH_DIR",
-            "LIUHAO_ALERT_WEBHOOK",
+            "JARVIS_INTEL_ALLOW_NETWORK",
+            "JARVIS_UPGRADE_MANIFEST_URL",
+            "JARVIS_UPGRADE_PUBLISH_DIR",
+            "JARVIS_ALERT_WEBHOOK",
             "OTEL_EXPORTER_OTLP_ENDPOINT",
         ):
             self.env[name] = ""
@@ -303,29 +303,29 @@ class IsolatedGateway:
                 "NO_PROXY": "127.0.0.1,localhost,::1",
                 "no_proxy": "127.0.0.1,localhost,::1",
                 # 身份 / 数据 / 日志全部落临时根。
-                "LIUHAO_HUMAN_IDENTITIES_BACKEND": "file",
-                "LIUHAO_HUMAN_IDENTITIES_FILE": str(self.root / "identities.json"),
-                "LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY": f"e2e-{os.urandom(8).hex()}",
-                "LIUHAO_AUTH_SECRETS_FILE": str(self.root / "auth_secrets.json"),
-                "LIUHAO_JWT_SECRET": os.urandom(32).hex(),
+                "JARVIS_HUMAN_IDENTITIES_BACKEND": "file",
+                "JARVIS_HUMAN_IDENTITIES_FILE": str(self.root / "identities.json"),
+                "JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY": f"e2e-{os.urandom(8).hex()}",
+                "JARVIS_AUTH_SECRETS_FILE": str(self.root / "auth_secrets.json"),
+                "JARVIS_JWT_SECRET": os.urandom(32).hex(),
                 "AUDIT_DB_PATH": str(self.root / "audit_store.db"),
-                "LIUHAO_MODEL_CONFIG_DB": str(self.root / "models.sqlite3"),
-                "LIUHAO_MODEL_CONFIG_KEY": "e2e-model-config-key",
-                "LIUHAO_MODEL_CONFIG_MIGRATE": "0",
-                "LIUHAO_WORKSPACE_ROOT": str(self.workspace),
+                "JARVIS_MODEL_CONFIG_DB": str(self.root / "models.sqlite3"),
+                "JARVIS_MODEL_CONFIG_KEY": "e2e-model-config-key",
+                "JARVIS_MODEL_CONFIG_MIGRATE": "0",
+                "JARVIS_WORKSPACE_ROOT": str(self.workspace),
                 "PERSONAL_CONTEXT_DB_PATH": str(self.root / "personal_context.sqlite3"),
                 "CONVERSATION_DB_PATH": str(self.root / "conversations.sqlite3"),
-                "LIUHAO_LOG_DIR": str(self.root / "logs"),
-                "LIUHAO_ACCOUNT_USAGE_DB": str(self.root / "usage.sqlite3"),
-                "LIUHAO_ACCOUNT_MEMORY_DB": str(self.root / "memory.sqlite3"),
-                "LIUHAO_ACCOUNT_BACKUP_DB": str(self.root / "backup.sqlite3"),
-                "LIUHAO_ACCOUNT_SETTINGS_FILE": str(self.root / "account_settings.json"),
-                "LIUHAO_DATA_DIR": str(self.data_dir),
-                "LIUHAO_INSTANCE_DIR": str(self.root),
-                "LIUHAO_ALLOW_REMOTE_RECOVERY": "0",
+                "JARVIS_LOG_DIR": str(self.root / "logs"),
+                "JARVIS_ACCOUNT_USAGE_DB": str(self.root / "usage.sqlite3"),
+                "JARVIS_ACCOUNT_MEMORY_DB": str(self.root / "memory.sqlite3"),
+                "JARVIS_ACCOUNT_BACKUP_DB": str(self.root / "backup.sqlite3"),
+                "JARVIS_ACCOUNT_SETTINGS_FILE": str(self.root / "account_settings.json"),
+                "JARVIS_DATA_DIR": str(self.data_dir),
+                "JARVIS_INSTANCE_DIR": str(self.root),
+                "JARVIS_ALLOW_REMOTE_RECOVERY": "0",
                 # 默认关闭的开关落到临时偏好文件（文件不存在 = 关闭）。
-                "LIUHAO_PRIVACY_SETTINGS_FILE": str(self.root / "privacy_settings.json"),
-                "LIUHAO_TSA_PROVIDER": "local",
+                "JARVIS_PRIVACY_SETTINGS_FILE": str(self.root / "privacy_settings.json"),
+                "JARVIS_TSA_PROVIDER": "local",
                 "OTEL_SDK_DISABLED": "true",
                 # 离线可重复：mock provider，不需要真 Key。
                 "AI_PROVIDER_TYPE": "mock",

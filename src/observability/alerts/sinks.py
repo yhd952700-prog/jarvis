@@ -7,7 +7,7 @@ adds a sink abstraction so ``emit_alert`` actually *delivers*:
 
   * :class:`ConsoleLogSink`  — the surviving "console" half of the original
     file/console behaviour (the file half stays in ``AlertStore``).
-  * :class:`WebhookSink`     — POSTs the alert JSON to ``LIUHAO_ALERT_WEBHOOK``.
+  * :class:`WebhookSink`     — POSTs the alert JSON to ``JARVIS_ALERT_WEBHOOK``.
 
 ``emit_alert`` dispatches to the configured sink(s). The design is **fail-closed**:
 
@@ -30,8 +30,8 @@ from .models import Alert
 
 logger = logging.getLogger(__name__)
 
-WEBHOOK_ENV = "LIUHAO_ALERT_WEBHOOK"
-WEBHOOK_TIMEOUT_ENV = "LIUHAO_ALERT_WEBHOOK_TIMEOUT"
+WEBHOOK_ENV = "JARVIS_ALERT_WEBHOOK"
+WEBHOOK_TIMEOUT_ENV = "JARVIS_ALERT_WEBHOOK_TIMEOUT"
 _DEFAULT_TIMEOUT = 5.0
 
 
@@ -103,7 +103,7 @@ def build_sinks(*, webhook_url: Optional[str] = None) -> List[AlertSink]:
     """Build the active sink list from configuration.
 
     The console sink is always present. A webhook sink is appended when a URL is
-    configured (``webhook_url`` arg or ``LIUHAO_ALERT_WEBHOOK`` env).
+    configured (``webhook_url`` arg or ``JARVIS_ALERT_WEBHOOK`` env).
     """
     sinks: List[AlertSink] = [ConsoleLogSink()]
     url = webhook_url if webhook_url is not None else os.environ.get(WEBHOOK_ENV)

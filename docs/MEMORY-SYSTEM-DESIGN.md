@@ -25,7 +25,7 @@
 | `AgentMemory`（agent 绑定）**已正确**委托给 canonical kernel（打 `agent:{principal}` tag） | `src/ai/agent_factory.py:107-150` |
 | `VectorStore`（进程内向量库）`insert/search/delete/count/get` | `src/knowledge/vector_store.py:15-107` |
 | `src/knowledge/memory.py` 集成 mem0，但全项目 `use_mem0=False`（死配置） | `memory.py:3`；`employee.py:251` 等 |
-| ORM/SQLAlchemy 层：`Base`/engine/sessionmaker，`DATABASE_URL` 兜底 `sqlite:///./liuhao_ai_os.db` | `src/integrations/orm_models.py:16-29,937-955` |
+| ORM/SQLAlchemy 层：`Base`/engine/sessionmaker，`DATABASE_URL` 兜底 `sqlite:///./jarvis_ai_os.db` | `src/integrations/orm_models.py:16-29,937-955` |
 
 **结论**：后端接缝（`MemoryStore`）与向量能力（`VectorStore`）**都已存在**，Phase 4 不是"从零造存储抽象"，而是
 **把隐式接缝显式协议化 + 增加后端实现 + 把 5 种记忆类型做成既有 tier/tag 模型之上的约定层**。

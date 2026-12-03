@@ -23,7 +23,7 @@ def _manager(mode=RetentionMode.NO_DELETE, delete_after_days=None, sink=None):
     cfg = RetentionConfig(mode=mode, delete_after_days=delete_after_days)
     # Cold storage goes to a temp dir: tests must not create .retention_cold/
     # in the repo root when pytest is invoked from there.
-    cold = tempfile.mkdtemp(prefix="liuhao-retention-cold-")
+    cold = tempfile.mkdtemp(prefix="jarvis-retention-cold-")
     return RetentionManager(
         config=cfg, cold_root=cold, event_sink=sink or (lambda e, d: None)
     )

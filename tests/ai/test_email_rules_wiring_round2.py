@@ -57,7 +57,7 @@ def _gmail_transport():
 
 @pytest.fixture()
 def wired(tmp_path, monkeypatch):
-    monkeypatch.setenv("LIUHAO_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path))
     rules_file = tmp_path / "rules.json"
     rules_file.write_text(json.dumps([
         {"id": "r1", "name": "请处理类", "subject_contains": "请处理",
@@ -69,22 +69,22 @@ def wired(tmp_path, monkeypatch):
 
 
 def test_poll_skips_when_disabled(wired, monkeypatch):
-    monkeypatch.delenv("LIUHAO_EMAIL_RULES_ENABLED", raising=False)
-    monkeypatch.setenv("LIUHAO_GOOGLE_ACCESS_TOKEN", "fake-token")
+    monkeypatch.delenv("JARVIS_EMAIL_RULES_ENABLED", raising=False)
+    monkeypatch.setenv("JARVIS_GOOGLE_ACCESS_TOKEN", "fake-token")
     out = email_rules.poll_gmail_once(transport=_gmail_transport(), plan_store=FakePlanStore())
     assert out["ran"] is False and out["reason"] == "disabled"
 
 
 def test_poll_skips_when_google_not_configured(wired, monkeypatch):
-    monkeypatch.setenv("LIUHAO_EMAIL_RULES_ENABLED", "1")
-    monkeypatch.delenv("LIUHAO_GOOGLE_ACCESS_TOKEN", raising=False)
+    monkeypatch.setenv("JARVIS_EMAIL_RULES_ENABLED", "1")
+    monkeypatch.delenv("JARVIS_GOOGLE_ACCESS_TOKEN", raising=False)
     out = email_rules.poll_gmail_once(transport=_gmail_transport(), plan_store=FakePlanStore())
     assert out["ran"] is False and out["reason"] == "not_configured"
 
 
 def test_poll_processes_matches_and_dedupes(wired, monkeypatch):
-    monkeypatch.setenv("LIUHAO_EMAIL_RULES_ENABLED", "1")
-    monkeypatch.setenv("LIUHAO_GOOGLE_ACCESS_TOKEN", "fake-token")
+    monkeypatch.setenv("JARVIS_EMAIL_RULES_ENABLED", "1")
+    monkeypatch.setenv("JARVIS_GOOGLE_ACCESS_TOKEN", "fake-token")
     store = FakePlanStore()
     out = email_rules.poll_gmail_once(transport=_gmail_transport(), plan_store=store)
     assert out["ran"] is True
@@ -98,14 +98,14 @@ def test_poll_processes_matches_and_dedupes(wired, monkeypatch):
 
 
 def test_mailbox_status_honest_when_not_configured(wired, monkeypatch):
-    monkeypatch.delenv("LIUHAO_GOOGLE_ACCESS_TOKEN", raising=False)
+    monkeypatch.delenv("JARVIS_GOOGLE_ACCESS_TOKEN", raising=False)
     status = email_rules.mailbox_status()
     assert status["connected"] is False and status["provider"] is None
 
 
 def test_mailbox_status_connected_but_rules_off(wired, monkeypatch):
-    monkeypatch.setenv("LIUHAO_GOOGLE_ACCESS_TOKEN", "fake-token")
-    monkeypatch.delenv("LIUHAO_EMAIL_RULES_ENABLED", raising=False)
+    monkeypatch.setenv("JARVIS_GOOGLE_ACCESS_TOKEN", "fake-token")
+    monkeypatch.delenv("JARVIS_EMAIL_RULES_ENABLED", raising=False)
     status = email_rules.mailbox_status()
     assert status["connected"] is True and status["provider"] == "gmail"
     assert status["rules_enabled"] is False
@@ -113,7 +113,7 @@ def test_mailbox_status_connected_but_rules_off(wired, monkeypatch):
 
 
 def test_scheduler_registers_and_seeds_email_poll(tmp_path, monkeypatch):
-    monkeypatch.setenv("LIUHAO_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path))
     from src.tasks.local_handlers import EMAIL_POLL_JOB, build_local_scheduler
 
     scheduler = build_local_scheduler()

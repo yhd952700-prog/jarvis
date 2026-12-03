@@ -20,7 +20,7 @@
 | 项目 | 内容 |
 | --- | --- |
 | 版本 | `0.2.0` |
-| 安装包文件名 | `LiuHao-Setup-0.2.0.exe` |
+| 安装包文件名 | `Jarvis-Setup-0.2.0.exe` |
 | 文件大小 | 由出包记录填写（`FREEZE-RECORD.json` → `installer.size`，字节） |
 | SHA256 | 由出包记录填写（`FREEZE-RECORD.json` → `installer.sha256`，与 `SHA256SUMS.txt` 同文件名的值一致） |
 | 发布渠道 | 只从本页给出的链接/网盘获取；转存、转发来的安装包请先核对 SHA256 |
@@ -30,8 +30,8 @@
 ```powershell
 $r = Get-Content -Raw .\FREEZE-RECORD.json | ConvertFrom-Json
 $r.installer.filename; $r.installer.size; $r.installer.sha256
-Get-Item .\LiuHao-Setup-0.2.0.exe | Select-Object Name, Length
-Get-FileHash .\LiuHao-Setup-0.2.0.exe -Algorithm SHA256 | Select-Object Hash
+Get-Item .\Jarvis-Setup-0.2.0.exe | Select-Object Name, Length
+Get-FileHash .\Jarvis-Setup-0.2.0.exe -Algorithm SHA256 | Select-Object Hash
 ```
 
 ---
@@ -51,7 +51,7 @@ Get-FileHash .\LiuHao-Setup-0.2.0.exe -Algorithm SHA256 | Select-Object Hash
 ## 3. 自签名说明（请先读）
 
 本安装包**使用项目自签名证书**（2026-11-09 实测 `Get-AuthenticodeSignature` = `Valid`，
-主体 `CN=鎏灏智能中枢, O=LiuHao AI OS, C=CN`，SHA-1 指纹以 `AE398F09` 开头），
+主体 `CN=贾维斯智能中枢, O=Jarvis AI OS, C=CN`，SHA-1 指纹以 `AE398F09` 开头），
 **不是公开权威 CA 签发**。这不是病毒提示：
 
 - 双击安装包时，Windows 可能弹出「Windows 已保护你的电脑」或「未知发布者」——这是自签名证书的正常现象；
@@ -62,7 +62,7 @@ Get-FileHash .\LiuHao-Setup-0.2.0.exe -Algorithm SHA256 | Select-Object Hash
 SmartScreen 绕过步骤（Windows 10 / 11 相同）：
 
 1. 看到「Windows 已保护你的电脑」蓝色窗口时，点左侧的**「更多信息」**；
-2. 窗口下方会出现「应用：`LiuHao-Setup-<版本号>.exe`」和**「仍要运行」**按钮，点它；
+2. 窗口下方会出现「应用：`Jarvis-Setup-<版本号>.exe`」和**「仍要运行」**按钮，点它；
 3. 若弹出 UAC（只在回退安装到 `C:\Program Files` 时才会出现），点「是」；
 4. 进入安装向导后按提示操作；默认安装路径不需要管理员权限，也不会弹 UAC。
 
@@ -80,20 +80,20 @@ SmartScreen 绕过步骤（Windows 10 / 11 相同）：
 
 | 项目 | 默认位置 |
 | --- | --- |
-| 程序 | `D:\LiuHao` |
-| 用户数据 | `D:\LiuHaoData`（不在程序目录内） |
+| 程序 | `D:\Jarvis` |
+| 用户数据 | `D:\JarvisData`（不在程序目录内） |
 | 权限 | 默认**不需要管理员权限**，不弹 UAC |
 
 D 盘不可用（不存在 / 不可写 / 是可移动盘）时：
 
-- 程序目录自动回退到 `%LOCALAPPDATA%\Programs\LiuHao`（当前用户目录，不需要管理员）；
-  如果以管理员身份运行，程序回退目标为 `C:\Program Files\LiuHao`。
-- 数据目录：安装向导会停下来让你确认/改选，D 盘不可用时通常预填 `%LOCALAPPDATA%\LiuHao\data`；
-  没有检测到可用非系统盘时，数据目录和备份目录都自动落到 `%LOCALAPPDATA%\LiuHao`，
+- 程序目录自动回退到 `%LOCALAPPDATA%\Programs\Jarvis`（当前用户目录，不需要管理员）；
+  如果以管理员身份运行，程序回退目标为 `C:\Program Files\Jarvis`。
+- 数据目录：安装向导会停下来让你确认/改选，D 盘不可用时通常预填 `%LOCALAPPDATA%\Jarvis\data`；
+  没有检测到可用非系统盘时，数据目录和备份目录都自动落到 `%LOCALAPPDATA%\Jarvis`，
   安装继续、不会中断，向导会提示「没有检测到非系统盘，数据与备份都在 C 盘，建议预留空间」。
-  也可以改选非系统盘目录（例如 `E:\LiuHaoData`）。
+  也可以改选非系统盘目录（例如 `E:\JarvisData`）。
 - 备份根默认按数据目录所在盘推导；没有可用非系统盘时随数据目录一起落到
-  `%LOCALAPPDATA%\LiuHao`。命令行安装可用 `/BACKUPS=<目录>` 指定。
+  `%LOCALAPPDATA%\Jarvis`。命令行安装可用 `/BACKUPS=<目录>` 指定。
 
 回退时安装向导的「准备安装」页会写明实际位置与原因，程序目录里也会留一份
 `安装位置说明.txt`。已经装在 C 盘的老用户，覆盖安装/升级保持原路径不变。
@@ -101,7 +101,7 @@ D 盘不可用（不存在 / 不可写 / 是可移动盘）时：
 **卸载默认保留数据**：卸载时会问一次「是否同时删除数据」，默认「否」；
 只有连续两次确认才会永久删除数据目录。覆盖安装（升级）不会碰数据目录。
 
-备份方法：退出鎏灏后，把整个数据目录复制到移动硬盘或另一台电脑。
+备份方法：退出贾维斯后，把整个数据目录复制到移动硬盘或另一台电脑。
 必须同时复制 `data\model_config.key` 与 `data\model_registry.sqlite3`；
 少一个，已保存的 API Key 就解不开（Key 用 AES-256-GCM 加密，只存在本机）。
 
@@ -112,7 +112,7 @@ D 盘不可用（不存在 / 不可写 / 是可移动盘）时：
 **默认不主动联网。** 只有你自己做了以下配置后才会产生传输：
 
 - 配置云端模型：对话内容与为回答而检索到的知识库片段会发给该模型服务商；
-- 部署时显式设置云端向量化（`LIUHAO_EMBEDDING_PROVIDER` + 凭据/地址；界面不提供该开关）：知识库入库文本会发给该向量化服务商；
+- 部署时显式设置云端向量化（`JARVIS_EMBEDDING_PROVIDER` + 凭据/地址；界面不提供该开关）：知识库入库文本会发给该向量化服务商；
 - 在「设置 → 隐私与联网」显式开启「联网检索」（默认关闭）：
   只发送提炼后的检索关键词（最多 48 个字符，先去掉邮箱、电话、密钥和链接），
   目标固定为 `hn.algolia.com`、`api.github.com`、`export.arxiv.org`；
@@ -151,7 +151,7 @@ MCP Server）默认全部关闭，需要显式配置或主动连接才会访问�
 双击即可在桌面生成脱敏诊断包（服务未启动也能用），把该文件发给我们。
 
 排查顺序（可选）：先看托盘是否在、再试「停止服务」后重开；
-需要命令行输出时，在程序目录运行 `LiuHao.bat --console`。
+需要命令行输出时，在程序目录运行 `Jarvis.bat --console`。
 控制台默认地址 `http://127.0.0.1:8080`；**首启向导里可以换端口；日常启动如果端口被占，
 会告诉你占用原因并给出处理办法**（关掉占用程序再试，或改端口后重新启动）。
 
@@ -159,7 +159,7 @@ MCP Server）默认全部关闭，需要显式配置或主动连接才会访问�
 
 ## 7.1 升级：覆盖安装后必须重启
 
-- 需要换版本时，直接用本页的安装包覆盖安装；安装完成后**请退出并重新启动鎏灏，新版本才生效**。
+- 需要换版本时，直接用本页的安装包覆盖安装；安装完成后**请退出并重新启动贾维斯，新版本才生效**。
 - **运行中升级当前不可用**（实测）：运行中的服务会以 409 拒绝安装请求；即使强行替换文件，
   自检也可能被前端兜底页误判为通过；失败回滚可能留下新旧混合的程序目录；升级完成后
   也不会自动重启。因此不要把「点一下就自动完成升级」当作可用能力。
@@ -173,7 +173,7 @@ MCP Server）默认全部关闭，需要显式配置或主动连接才会访问�
 
 ## 8. 交付目录与归档语义
 
-**唯一可发布目录**：`dist\installer\` 顶层（exe、`liuhao-<版本>-upgrade.zip`、`SHA256SUMS.txt`、`README-DELIVERY.txt`；0.1.2 起还有 `FREEZE-RECORD.json`）。
+**唯一可发布目录**：`dist\installer\` 顶层（exe、`jarvis-<版本>-upgrade.zip`、`SHA256SUMS.txt`、`README-DELIVERY.txt`；0.1.2 起还有 `FREEZE-RECORD.json`）。
 
 - `dist\_archive\**`：历史追溯，**不得分发、不得作为页面数值来源**；归档目录的 `README.txt` 写明原位置与原因。
 - 其他 `dist\<快照名>\installer\**`：历史构建快照，同样不得作为交付依据。
@@ -188,7 +188,7 @@ MCP Server）默认全部关闭，需要显式配置或主动连接才会访问�
 | `dist\encpath\installer\` | 37,856,638 | `172363C9…935C` |
 | `dist\installer\_archive\20261107-mixed-0.1.0-and-0.1.1\` | 34,830,483 | `0BF400D6…BF45` |
 
-> 2026-11-09 实测：`dist` 下共 16 个 `LiuHao-Setup-*.exe` 快照，其中 4 个是 0.1.1（上表），
+> 2026-11-09 实测：`dist` 下共 16 个 `Jarvis-Setup-*.exe` 快照，其中 4 个是 0.1.1（上表），
 > 其余 12 个是 0.1.0。完整清单（含字节与 SHA256 前后缀）见 `docs-gap-sweep` 证据 `dist-snapshot-inventory.txt`。
 > `dist\encpath` 与 `dist\installer\_archive\...` 尚未移入 `dist\_archive\`，建议发布主线一并归档。
 
@@ -211,7 +211,7 @@ MCP Server）默认全部关闭，需要显式配置或主动连接才会访问�
 
 最容易漏的三类，换版时逐处核对：
 
-1. **下载按钮 `href` 文件名**（`LiuHao-Setup-<版本>.exe`）：改名后忘改 href，按钮直接 404；
+1. **下载按钮 `href` 文件名**（`Jarvis-Setup-<版本>.exe`）：改名后忘改 href，按钮直接 404；
 2. **`data-copy` 属性**：复制按钮里存的是旧哈希 / 旧文件名，页面显示对了但复制出去是错的；
 3. **裸字节数**：页面同时出现 `29,567,136`（千分位）与 `29567136`（裸写），只改一种会自相矛盾。
 
@@ -221,7 +221,7 @@ MCP Server）默认全部关闭，需要显式配置或主动连接才会访问�
 python scripts\verify_release_page_values.py --page <index.html> --record <FREEZE-RECORD.json>
 ```
 
-它会检查：所有版本号一致；所有 64 位 SHA256 等于记录值；所有 `LiuHao-Setup-*.exe` 文件名版本一致；
+它会检查：所有版本号一致；所有 64 位 SHA256 等于记录值；所有 `Jarvis-Setup-*.exe` 文件名版本一致；
 `data-copy` 只允许记录中的哈希 / 文件名；所有千分位与裸字节数等于记录 `installer.size`；
 近似体积与 `size/1024²` 相差 ≤0.05。退出码 `0`=通过，`1`=有差异，`2`=参数或文件错误。
 

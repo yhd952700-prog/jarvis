@@ -1,6 +1,6 @@
 """REAL kernel-level crash recovery proof (not a stub).
 
-Sets LIUHAO_WORKSPACE_ROOT + AUDIT_DB_PATH to temp so no production data
+Sets JARVIS_WORKSPACE_ROOT + AUDIT_DB_PATH to temp so no production data
 (and never the frozen HC-01 audit_store.db) is touched.
 
 What this proves:
@@ -17,8 +17,8 @@ import os
 import tempfile
 
 # REDIR all data to temp BEFORE any module resolves workspace/audit paths.
-_TMP = tempfile.mkdtemp(prefix="liuhao_recovery_")
-os.environ["LIUHAO_WORKSPACE_ROOT"] = _TMP
+_TMP = tempfile.mkdtemp(prefix="jarvis_recovery_")
+os.environ["JARVIS_WORKSPACE_ROOT"] = _TMP
 os.environ["AUDIT_DB_PATH"] = os.path.join(_TMP, "audit_store.db")
 
 from src.kernels.execution import ExecutionEngine, Goal, Task  # noqa: E402
@@ -55,7 +55,7 @@ class _TwoFileDecomposer:
 
 def _counted_lcore() -> "tuple":
     # Bind the file-write tool's workspace root to _TMP EXPLICITLY: workspace_root()
-    # is cached process-wide, so relying on the LIUHAO_WORKSPACE_ROOT env would use
+    # is cached process-wide, so relying on the JARVIS_WORKSPACE_ROOT env would use
     # a stale root if another test imported it first. Passing root= keeps the test
     # hermetic (and never touches the frozen HC-01 audit_store.db).
     lcore = LCore(scope="L1")

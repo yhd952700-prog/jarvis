@@ -60,12 +60,12 @@ EXIT_UNAVAILABLE = 2
 #: 本次验收里被临时替换过的进程环境变量（结束时整体还原）。
 _ENV_KEYS = (
     "LOCALAPPDATA",
-    "LIUHAO_DATA_DIR",
-    "LIUHAO_HUMAN_IDENTITIES_FILE",
-    "LIUHAO_AUTH_SECRETS_FILE",
-    "LIUHAO_MODEL_CONFIG_DB",
-    "LIUHAO_MODEL_CONFIG_KEY_FILE",
-    "LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY",
+    "JARVIS_DATA_DIR",
+    "JARVIS_HUMAN_IDENTITIES_FILE",
+    "JARVIS_AUTH_SECRETS_FILE",
+    "JARVIS_MODEL_CONFIG_DB",
+    "JARVIS_MODEL_CONFIG_KEY_FILE",
+    "JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY",
 )
 
 
@@ -102,7 +102,7 @@ def _scenario_no_d_drive(tmp: Path, results: _Results) -> None:
     volume_snapshot = gui._volume_type
     try:
         os.environ["LOCALAPPDATA"] = str(localappdata)
-        os.environ.pop("LIUHAO_DATA_DIR", None)
+        os.environ.pop("JARVIS_DATA_DIR", None)
 
         # 1a. D 盘不存在。
         gui.D_DRIVE_ROOT = tmp / "no-such-drive-D"
@@ -166,20 +166,20 @@ def _scenario_no_d_drive(tmp: Path, results: _Results) -> None:
         marker.parent.mkdir(parents=True, exist_ok=True)
         gui.DATA_DIR_MARKER = marker
         config = expected / "config"
-        os.environ["LIUHAO_HUMAN_IDENTITIES_FILE"] = str(config / "human_identities.json")
-        os.environ["LIUHAO_AUTH_SECRETS_FILE"] = str(config / "auth_secrets.json")
-        os.environ["LIUHAO_MODEL_CONFIG_DB"] = str(
+        os.environ["JARVIS_HUMAN_IDENTITIES_FILE"] = str(config / "human_identities.json")
+        os.environ["JARVIS_AUTH_SECRETS_FILE"] = str(config / "auth_secrets.json")
+        os.environ["JARVIS_MODEL_CONFIG_DB"] = str(
             expected / "data" / "model_registry.sqlite3"
         )
-        os.environ["LIUHAO_MODEL_CONFIG_KEY_FILE"] = str(expected / "data" / "model_config.key")
-        os.environ["LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY"] = "acceptance-key-0123456789"
+        os.environ["JARVIS_MODEL_CONFIG_KEY_FILE"] = str(expected / "data" / "model_config.key")
+        os.environ["JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY"] = "acceptance-key-0123456789"
         ok, message = gui.commit(
             {
                 "data_dir": str(prefill),
-                "principal": "liuhao",
+                "principal": "jarvis",
                 "display": "贾维斯管理员",
-                "password": "liuhao2026",
-                "confirm": "liuhao2026",
+                "password": "jarvis2026",
+                "confirm": "jarvis2026",
                 "model": "skip",
                 "model_name": "",
                 "base_url": "",
@@ -259,9 +259,9 @@ def _scenario_stale_marker(tmp: Path, results: _Results) -> None:
     marker = app_root / "data-dir.txt"
     marker.write_text("\ufeff" + str(target), encoding="utf-8")
 
-    env_snapshot = {key: os.environ.get(key) for key in ("LIUHAO_DATA_DIR", "LOCALAPPDATA")}
-    if "LIUHAO_DATA_DIR" in os.environ:
-        del os.environ["LIUHAO_DATA_DIR"]
+    env_snapshot = {key: os.environ.get(key) for key in ("JARVIS_DATA_DIR", "LOCALAPPDATA")}
+    if "JARVIS_DATA_DIR" in os.environ:
+        del os.environ["JARVIS_DATA_DIR"]
     # 回退默认值也要指到临时目录，避免测试去读真实 C 盘数据。
     os.environ["LOCALAPPDATA"] = str(tmp / "localappdata")
 
@@ -350,7 +350,7 @@ def main(argv: list[str] | None = None) -> int:
 
     results = _Results()
     try:
-        tmp = Path(tempfile.mkdtemp(prefix="liuhao-nodrive-"))
+        tmp = Path(tempfile.mkdtemp(prefix="jarvis-nodrive-"))
     except OSError as exc:
         print(f"[SKIP] 临时目录不可用（{type(exc).__name__}: {exc}），退出码 2。")
         return EXIT_UNAVAILABLE

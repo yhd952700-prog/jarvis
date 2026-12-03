@@ -5,7 +5,7 @@
 总原则：远程访问只多开一条“回家的路”，不降低任何一道已有的门。
 
 * **默认关闭**：不设开关时网关只绑 ``127.0.0.1``，与以前完全一致。
-  远程模式是 Joseph 在设置里显式打开（或启动时显式指定）才生效；
+  远程模式是 Hughes 在设置里显式打开（或启动时显式指定）才生效；
   关掉之后立刻回到只本机。
 * **不暴露端口**：远程模式不做路由器端口转发、不调 UPnP、不装
   Cloudflare Tunnel。手机与电脑各装一个 Tailscale 客户端、登录同一个
@@ -18,7 +18,7 @@
 
 开关的两个层次（不要混淆）：
 
-1. **期望模式**（``configured_mode``）：环境变量 ``LIUHAO_REMOTE_MODE``
+1. **期望模式**（``configured_mode``）：环境变量 ``JARVIS_REMOTE_MODE``
    优先；否则读数据目录 ``remote_access.json`` 里的持久化设置；
    都没有就是 ``off``。设置页的开关改的就是持久化设置，改完要重启
    网关才生效——重启前状态接口会如实报 ``restart_required: true``，
@@ -53,7 +53,7 @@ from pydantic import BaseModel
 from .policy import require_admin_principal
 
 #: 环境变量：``off``（默认）或 ``tailscale``。环境变量优先于持久化设置。
-REMOTE_MODE_ENV = "LIUHAO_REMOTE_MODE"
+REMOTE_MODE_ENV = "JARVIS_REMOTE_MODE"
 #: 持久化设置文件名（数据目录下，与 lan_access.json 同一目录）。
 REMOTE_MODE_FILENAME = "remote_access.json"
 #: 合法取值。其它值一律按 ``off`` 处理并给出原因，不静默当成 tailscale。
@@ -159,7 +159,7 @@ def tailscale_ipv4() -> Optional[str]:
 
 def _data_dir() -> Path:
     """持久化设置所在的数据目录（与 lan_access.json 同一解析顺序）。"""
-    raw = (os.environ.get("LIUHAO_DATA_DIR") or "").strip()
+    raw = (os.environ.get("JARVIS_DATA_DIR") or "").strip()
     if raw:
         return Path(raw).expanduser()
     try:
@@ -252,12 +252,12 @@ def effective_bind_host(requested_host: str, mode: str) -> str:
 
 def _listen_host() -> str:
     return (
-        os.environ.get("LIUHAO_LISTEN_HOST") or os.environ.get("HOST") or "127.0.0.1"
+        os.environ.get("JARVIS_LISTEN_HOST") or os.environ.get("HOST") or "127.0.0.1"
     ).strip().lower()
 
 
 def _listen_port() -> Optional[int]:
-    raw = (os.environ.get("LIUHAO_LISTEN_PORT") or "").strip()
+    raw = (os.environ.get("JARVIS_LISTEN_PORT") or "").strip()
     if raw:
         try:
             return int(raw)
@@ -285,7 +285,7 @@ def remote_access_status() -> Dict[str, Any]:
 
     * ``mode``：期望模式（环境变量 > 持久化 > off）。
     * ``startup_mode``：本进程启动时实际应用的模式（入口在启动时写入
-      ``LIUHAO_REMOTE_MODE_ACTIVE``）；未经入口启动的进程（如测试客户
+      ``JARVIS_REMOTE_MODE_ACTIVE``）；未经入口启动的进程（如测试客户
       端）为 null，``startup_mode_known`` 为 false，这时按当前实际绑定
       推断是否生效，不假装知道启动模式。
     * ``active``：启动模式是 tailscale 且本进程已绑非回环地址。
@@ -293,7 +293,7 @@ def remote_access_status() -> Dict[str, Any]:
       本进程的绑定还没变；界面必须如实显示，不能假装已生效。
     """
     mode, source, note = resolve_remote_mode()
-    raw_startup = (os.environ.get("LIUHAO_REMOTE_MODE_ACTIVE") or "").strip().lower()
+    raw_startup = (os.environ.get("JARVIS_REMOTE_MODE_ACTIVE") or "").strip().lower()
     startup_known = raw_startup in REMOTE_MODES
     # 启动模式已知（经 __main__ / _runner 启动）时以它为准；未知时（如测试
     # 客户端、旧启动器）以当前实际绑定推断，不假装知道。

@@ -22,7 +22,7 @@ from typing import Any, Callable, Dict, Iterator, List, Optional
 
 from .base_adapter import IntegrationError
 
-logger = logging.getLogger("liuhao.integrations.approval_gate")
+logger = logging.getLogger("jarvis.integrations.approval_gate")
 
 #: checker 签名：approval_id -> 状态字符串（approved/rejected/pending）或 None。
 ApprovalChecker = Callable[[str], Optional[str]]
@@ -125,7 +125,7 @@ class WriteApprovalGate:
 # 三者皆无 → fail-closed 拒绝，绝不执行方法体。
 
 _approval_id_var: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar(
-    "liuhao_write_approval_id", default=None
+    "jarvis_write_approval_id", default=None
 )
 
 

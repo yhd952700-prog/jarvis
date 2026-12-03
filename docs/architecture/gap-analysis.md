@@ -30,7 +30,7 @@
 ### 修复路径（Phase 1 WS-G）
 ```bash
 docker compose -f infra/postgres/docker-compose.yml up -d
-psql -h localhost -U liuhao -c "SELECT version();"
+psql -h localhost -U jarvis -c "SELECT version();"
 alembic upgrade head
 pytest tests/test_orm_storage.py  # 在 PG 上
 ```

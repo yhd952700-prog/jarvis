@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Independent verification harness for LIUHAO AI OS (RELEASE-READINESS C10).
+"""Independent verification harness for JARVIS AI OS (RELEASE-READINESS C10).
 
 This is a STANDING, BUILDER-DECOUPLED verification service. Unlike the in-repo
 guardrail ``verify_*.py`` scripts (which the builder runs inside its own

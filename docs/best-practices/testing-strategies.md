@@ -51,7 +51,7 @@
 ```python
 # tests/unit/test_write_gate.py
 import pytest
-from liuhao.memory.write_gate import worth_remembering, MemoryCandidate
+from jarvis.memory.write_gate import worth_remembering, MemoryCandidate
 
 class TestWriteGate:
     def test_one_off_rejected(self):
@@ -284,7 +284,7 @@ jobs:
       - run: pip install -e ".[eval]"
       - name: Run eval suite
         run: |
-          python -m liuhao_eval run \
+          python -m jarvis_eval run \
             --suite evals/researcher.yaml \
             --repeats 2 \
             --baseline evals/baselines/main.json \

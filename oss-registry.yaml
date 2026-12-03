@@ -1,4 +1,4 @@
-# 鎏灏 · 开源组件登记册（OSS Component Registry）
+# 贾维斯 · 开源组件登记册（OSS Component Registry）
 #
 # 用途：记录每个外部开源组件的来源与许可证，供 `scripts/verify_oss_licenses.py`
 # 做机器校验。新增任何第三方依赖都必须先登记在这里，否则护栏会报错。
@@ -169,10 +169,10 @@ components:
       顶层导入于 src/adapters/mcp/mcp_adapter.py（硬依赖，故已补进 pyproject.toml）。
       ⚠️ **该适配器仍未接入对话主链路**：模块常量 MCP_WIRING_STATUS=adapter-only
       （2026-11-05 阶段 B1 由 not-wired 改为 adapter-only），运行时入口
-      initialize_mcp() 受 LIUHAO_MCP_ADAPTER_ENABLED 开关控制、默认关闭。且 stdio 传输
+      initialize_mcp() 受 JARVIS_MCP_ADAPTER_ENABLED 开关控制、默认关闭。且 stdio 传输
       会直接执行配置里的 command 字符串（即便连接失败命令也已执行；OX Security 2026
       披露的架构级缺陷，涉及 20 万+ 实例）—— 适配层已加命令白名单
-      （LIUHAO_MCP_STDIO_ALLOWED_COMMANDS，默认 python/node/npx/uv/uvx/docker 等）。
+      （JARVIS_MCP_STDIO_ALLOWED_COMMANDS，默认 python/node/npx/uv/uvx/docker 等）。
       主链路接线前三项前置条件缺一不可：仅白名单命令、强制沙箱执行、走 Policy 执法链
       并留审计。许可证 MIT，无约束。
       版本漂移已实测收口（2026-09-13）：以 uv 一次性环境分别装 mcp==1.29.1 与 mcp==2.1.1，
@@ -213,7 +213,7 @@ components:
       的**事件总线**职责严格分开：taskiq 是「执行这个任务一次」的点对点队列，
       msg_bus 是「这件事发生了」的广播扇出，界限写在 src/tasks/broker.py 模块文档。
       默认 broker 是自实现的 SQLite 持久化队列（src/tasks/sqlite_broker.py），
-      **不要求 Redis/Postgres**；Redis broker 仅在显式 LIUHAO_TASK_BROKER=redis 且
+      **不要求 Redis/Postgres**；Redis broker 仅在显式 JARVIS_TASK_BROKER=redis 且
       安装可选 extra taskiq-redis 时启用，未安装时抛明确错误、不做静默降级。
       worker 侧强制审计（AUDIT_DB_PATH 缺失即拒绝启动）。MIT，无 copyleft 约束。
       补充：单机的时间点执行/指数退避重试/死信不走 taskiq 调度，由自研
@@ -240,7 +240,7 @@ components:
     risk: low
     action: 受保护导入于 src/ai/langgraph_workflow.py（带 LANGGRAPH_AVAILABLE 标志）。
       该模块已裁决为「已评估未采纳」（模块常量 ENGINE_AUTHORITY=experimental），
-      SSOT 权威是手写 DAG src/ai/goal_task_graph.py，详见 LiuHao-O/packages/MAPPING.md。
+      SSOT 权威是手写 DAG src/ai/goal_task_graph.py，详见 Jarvis-O/packages/MAPPING.md。
   - name: langchain
     import_name: langchain
     license: MIT

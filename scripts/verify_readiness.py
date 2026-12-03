@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""RELEASE-READINESS-CONTRACT gate battery for LIUHAO AI OS.
+"""RELEASE-READINESS-CONTRACT gate battery for JARVIS AI OS.
 
 Implements the 12 machine-checkable conditions defined in
 ``RELEASE-READINESS-CONTRACT.md``. Each ``check_<id>`` runs real evidence where
@@ -85,7 +85,7 @@ def _run(cmd, env=None, timeout=120, cwd=None):
 def _clean_env():
     env = dict(os.environ)
     for k in list(env):
-        if k.startswith("LIUHAO_") or k in ("VAULT_ADDR",):
+        if k.startswith("JARVIS_") or k in ("VAULT_ADDR",):
             env.pop(k, None)
     return env
 
@@ -308,10 +308,10 @@ def _full_suite_timeout() -> int:
     """Seconds the full pytest suite may run before the gate kills it.
 
     Read at call time (not import time) so CI/tests can steer it via
-    ``LIUHAO_READINESS_FULL_TIMEOUT_S`` without reloading the module. A
+    ``JARVIS_READINESS_FULL_TIMEOUT_S`` without reloading the module. A
     missing, unparsable, or non-positive override falls back to the default.
     """
-    raw = os.environ.get("LIUHAO_READINESS_FULL_TIMEOUT_S", "").strip()
+    raw = os.environ.get("JARVIS_READINESS_FULL_TIMEOUT_S", "").strip()
     if raw:
         try:
             value = int(raw)
@@ -612,7 +612,7 @@ def _c7_verdict(out: str, profile_override: str | None) -> tuple[str, str]:
         if profile_override:
             return (
                 PASS,
-                "bench --quick --gate PASS, but LIUHAO_BENCH_PROFILE=%r forced "
+                "bench --quick --gate PASS, but JARVIS_BENCH_PROFILE=%r forced "
                 "the profile key: this is a real numeric comparison ONLY if that "
                 "override names the hardware the baseline was captured on. Read "
                 "it as a regression signal under that condition alone."
@@ -648,7 +648,7 @@ def check_performance():
         [sys.executable, str(gate), "--quick", "--gate", str(baseline)],
         timeout=240,
     )
-    status, reason = _c7_verdict(out, os.environ.get("LIUHAO_BENCH_PROFILE"))
+    status, reason = _c7_verdict(out, os.environ.get("JARVIS_BENCH_PROFILE"))
     if status == NOT_VERIFIED and "neither PASSed" in reason:
         # Preserve the load-sensitive wording (and the rc/output tail) for the
         # genuinely-ambiguous case; a FAIL under concurrent load is not proof of
@@ -691,11 +691,11 @@ def check_observability():
         "os.environ[\"AUDIT_DB_PATH\"] = os.path.join("
         "tempfile.mkdtemp(prefix=\"ready_audit_\"), \"audit_store.db\")\n"
         # /v1/metrics/prometheus is fail-closed: it returns 403 unless
-        # LIUHAO_METRICS_TOKEN is set AND the scrape presents the matching
+        # JARVIS_METRICS_TOKEN is set AND the scrape presents the matching
         # bearer token (src/gateway/observability.py::_authorize_metrics).
         # This harness is a legitimate scraper, so it configures a token and
         # authenticates -- it must NOT be "fixed" by weakening that gate.
-        "os.environ[\"LIUHAO_METRICS_TOKEN\"] = \"readiness-scrape-token\"\n"
+        "os.environ[\"JARVIS_METRICS_TOKEN\"] = \"readiness-scrape-token\"\n"
         "import sys\n"
         "sys.path.insert(0, '__REPO__')\n"
         "from fastapi.testclient import TestClient\n"
@@ -1003,7 +1003,7 @@ CONDITION_META = {
     "C7": {
         "command": "scripts/bench_audit_append.py --quick --gate bench_baseline.json + scripts/bench_audit_scale.py --scale 1m --sync FULL",
         "known_limitation": "numeric gate is profile-keyed: bench_baseline.json holds the Windows|py3.13.14 default profile plus a Windows|py3.12.14 profile captured on this repo's own venv (docs/evidence/bench-baseline-py312-2026-11-06.json), so `bench_audit_append.py --quick --gate` PASSes on this host (measured 2026-11-06). Linux/CI has no matching profile and still SKIPs. Invariants ARE still checked and remain blocking; what does not run elsewhere is the throughput comparison. 1M real-insert validated (15,095 eps batch=FULL, 27.8s full-chain verify, 8-proc 15,484 eps, 0 lost/0 fork). 100M is honest extrapolation (~1.84h write / ~46min verify / ~39GB) — harness is genuinely executable via --scale 100m but not yet run.",
-        "next_action": "to make C7 a real numeric gate, re-capture bench_baseline.json ON the runner that will enforce it (--write-baseline) — a baseline copied across hardware is not a regression signal. Also note the fingerprint includes CPU model and thread count, so GitHub-hosted runners (variable cpu_count) will keep SKIPping; a stable gate needs a pinned self-hosted runner plus LIUHAO_BENCH_PROFILE, or a coarse-grained profile key. Until then, C7's numeric half is honest but inert.",
+        "next_action": "to make C7 a real numeric gate, re-capture bench_baseline.json ON the runner that will enforce it (--write-baseline) — a baseline copied across hardware is not a regression signal. Also note the fingerprint includes CPU model and thread count, so GitHub-hosted runners (variable cpu_count) will keep SKIPping; a stable gate needs a pinned self-hosted runner plus JARVIS_BENCH_PROFILE, or a coarse-grained profile key. Until then, C7's numeric half is honest but inert.",
     },
     "C8": {
         "command": "runtime scrape of /v1/metrics/prometheus via TestClient",

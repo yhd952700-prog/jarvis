@@ -1,5 +1,5 @@
 """
-Comprehensive tests for the LiuHao AI OS Pipeline Component Library.
+Comprehensive tests for the Jarvis AI OS Pipeline Component Library.
 
 Covers base pipeline components, sources, transforms, sinks,
 validation, aggregation, and the pipeline builder.

@@ -275,9 +275,9 @@ def test_session_bootstrap_js_carries_session() -> None:
     script = native_window.session_bootstrap_js(
         {"token": "tok-123", "principal": "alice", "displayName": "Alice"}
     )
-    assert "liuhao.session" in script
+    assert "jarvis.session" in script
     assert "tok-123" in script
-    assert "liuhao.last_principal" in script
+    assert "jarvis.last_principal" in script
     assert "alice" in script
 
 
@@ -292,8 +292,8 @@ def test_auth_hook_covers_login_and_logout() -> None:
 
 def test_clear_session_js_removes_keys() -> None:
     script = native_window.clear_session_js()
-    assert "liuhao.session" in script
-    assert "liuhao.last_principal" in script
+    assert "jarvis.session" in script
+    assert "jarvis.last_principal" in script
     assert "location.reload" in script
 
 

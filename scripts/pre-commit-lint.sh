@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # scripts/pre-commit-lint.sh
 #
-# Optional local pre-commit hook for LIUHAO. Lints STAGED markdown docs for
+# Optional local pre-commit hook for JARVIS. Lints STAGED markdown docs for
 # HC-01 / HC-09 / HC-10 audit claim caveats before a commit is created.
 #
 # Install (one-time, local only — never committed to the repo):

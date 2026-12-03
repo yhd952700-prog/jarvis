@@ -5,7 +5,7 @@
 `src/gateway/skill_install.py`、注册表 `src/gateway/skill_store.py`、
 运行 `src/gateway/skill_runtime.py`、生命周期服务
 `src/gateway/skill_packages.py`、HTTP 面 `src/gateway/skills.py`、
-聊天工具 `src/ai/tools/kernel_tools.py`（`liuhao.skill.*`）。
+聊天工具 `src/ai/tools/kernel_tools.py`（`jarvis.skill.*`）。
 
 ## 1. 包的形态
 

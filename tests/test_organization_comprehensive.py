@@ -1,4 +1,4 @@
-"""Comprehensive organization tests for LiuHao AI OS.
+"""Comprehensive organization tests for Jarvis AI OS.
 
 Covers:
 - OrgRole hierarchy and comparison

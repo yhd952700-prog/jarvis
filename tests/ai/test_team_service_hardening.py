@@ -32,8 +32,8 @@ def store(tmp_path):
 @pytest.fixture()
 def service(store, tmp_path, monkeypatch):
     # 队员工作区产物落到临时目录，不写真实 data/agents。
-    monkeypatch.setenv("LIUHAO_WORKSPACE_ROOT", str(tmp_path / "ws"))
-    monkeypatch.setenv("LIUHAO_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("JARVIS_WORKSPACE_ROOT", str(tmp_path / "ws"))
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path / "data"))
     return TeamService(
         provider=MockProvider(name="test-mock", model="test-model"), store=store
     )
@@ -132,7 +132,7 @@ def test_failure_escalation_and_complete_resets_counter(store):
     store.fail_task(second["task_id"], "又超时")
     member = store.get_member("researcher")
     assert member["consecutive_failures"] == 2
-    assert member["escalated"] is True  # 连续失败 2 次升级问 Joseph
+    assert member["escalated"] is True  # 连续失败 2 次升级问 Hughes
 
     third = store.create_task(role="researcher", title="任务三")
     done = store.complete_task(

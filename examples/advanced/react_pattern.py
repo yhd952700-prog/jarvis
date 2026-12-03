@@ -1,5 +1,5 @@
 """
-ReAct 模式 - LiuHao AI OS 高级示例
+ReAct 模式 - Jarvis AI OS 高级示例
 
 本示例演示 ReAct (Reasoning + Acting) 模式：
 1. Thought-Action-Observation 循环
@@ -577,7 +577,7 @@ def demo_progress_tracking():
 def main():
     """运行所有 ReAct 示例。"""
     print("\n" + "█" * 60)
-    print("  LiuHao AI OS - ReAct (Reasoning + Acting) 模式")
+    print("  Jarvis AI OS - ReAct (Reasoning + Acting) 模式")
     print("█" * 60)
 
     try:

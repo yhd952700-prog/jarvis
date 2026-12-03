@@ -33,7 +33,7 @@ replace human legal review.
 BOUNDARY — WHAT THIS GUARD IS NOT
 --------------------------------
 This is a TECHNICAL claim-guard, NOT a legal / compliance / liability
-certification. It does not — and cannot — establish that LIUHAO is GDPR-,
+certification. It does not — and cannot — establish that JARVIS is GDPR-,
 CCPA-, or any other regulation-compliant, nor that any data-protection or
 autonomous-action liability framework exists. It only FLAGS unqualified
 outward *affirmative* claims (e.g. "we are GDPR compliant", "PII is
@@ -52,7 +52,7 @@ outward-facing surfaces OUTSIDE docs/ so false claims cannot hide in the
 repo's published face:
   * root project docs        : README.md, ACCEPTANCE.md, CONTRIBUTING.md
   * product / component / package docs (recursive *.md):
-        apps/, libs/, oss-ecosystem/, skills/, LiuHao-O/
+        apps/, libs/, oss-ecosystem/, skills/, Jarvis-O/
 Third-party / generated trees (.venv, node_modules, .git, __pycache__) and
 the doc-specific EXCLUDE_GLOBS are never scanned. Extending the surface
 list changes WHICH files are checked; it does NOT change the claim
@@ -274,7 +274,7 @@ RULES: List[dict] = [
     {
         # ----------------------------------------------------------------- #
         # Third red line (U36 / U37 / HD-06): compliance & legal-liability
-        # claims. LIUHAO processes PII but has NO implemented data-protection
+        # claims. JARVIS processes PII but has NO implemented data-protection
         # (GDPR/CCPA) framework, and NO autonomous-action legal-liability /
         # accountability framework — both are HUMAN DECISION REQUIRED and
         # currently Frozen/TBD. A doc may therefore NOT assert we *are*
@@ -406,7 +406,7 @@ RULES: List[dict] = [
             # "machine learning", "user can learn" are benign and must not fire.
             ("LEARNING", re.compile(
                 r"\b(?:agents?|ai\s+employees?|employees?|the\s+system|"
-                r"liuhao|鎏灏|AI\s*员工)\s+"
+                r"jarvis|贾维斯|AI\s*员工)\s+"
                 r"(?:will\s+|can\s+|could\s+|continuously\s+|gradually\s+)?"
                 r"(?:learn|learns|learning)\b", re.IGNORECASE)),
             ("LEARNING", re.compile(
@@ -527,7 +527,7 @@ EXCLUDE_GLOBS = [
 # in the same commit that creates it; `tests/test_lint_audit_claims_surface.py`
 # fails when a root-level markdown file exists that this tuple does not name, so
 # the surface cannot silently shrink again.
-OUTWARD_SURFACE_PREFIXES = ("apps/", "libs/", "oss-ecosystem/", "skills/", "LiuHao-O/")
+OUTWARD_SURFACE_PREFIXES = ("apps/", "libs/", "oss-ecosystem/", "skills/", "Jarvis-O/")
 OUTWARD_SURFACE_FILES = (
     "README.md",
     "ACCEPTANCE.md",

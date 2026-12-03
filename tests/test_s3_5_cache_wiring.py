@@ -132,7 +132,7 @@ def test_meter_legacy_callers_default_zero_cache():
 
 @pytest.fixture()
 def usage_db(tmp_path, monkeypatch):
-    monkeypatch.setenv("LIUHAO_ACCOUNT_USAGE_DB", str(tmp_path / "usage.sqlite3"))
+    monkeypatch.setenv("JARVIS_ACCOUNT_USAGE_DB", str(tmp_path / "usage.sqlite3"))
     account_usage._initialised.clear()
     yield tmp_path
     account_usage._initialised.clear()

@@ -1,5 +1,5 @@
 """
-LiuHao AI OS Pipeline Component Library.
+Jarvis AI OS Pipeline Component Library.
 
 A comprehensive data pipeline framework with:
 - Base pipeline abstractions with DAG support

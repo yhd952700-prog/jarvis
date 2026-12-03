@@ -7,7 +7,7 @@
 - [x] 租约过期/撤销后，该主体动作被 deny（非 best-effort 放行）— `LeaseExpiredError` / `StaleExecutorError`。
 - [x] fencing token 非当前值 ⇒ 动作被拒绝 — `validate()` 的 token 比对 + 全局单调 token 序列。
 - [ ] U47 的"强制自锁"回归消除：`capability.register` 在跨进程陈旧写者下 **inert**（Fix A 落地）。
-      → **未闭合**：UBX-001 本波未触及 `capability.register` 的跨进程陈旧写者路径；已确认全局 `LIUHAO_EXECUTOR_FENCE=on` 会把
+      → **未闭合**：UBX-001 本波未触及 `capability.register` 的跨进程陈旧写者路径；已确认全局 `JARVIS_EXECUTOR_FENCE=on` 会把
       `capability.register` 一并武装（在 `ActionExecutor.__init__` 引导期触发），因此生产改为逐 action 白名单
       （`_FENCE_ACTIONS`）武装，本项留作后续独立工作。
 

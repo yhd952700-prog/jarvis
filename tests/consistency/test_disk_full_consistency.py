@@ -73,7 +73,7 @@ def full_volume(tmp_path: Path, declare_scratch_root):
             f'select vdisk file="{vhd}"',
             "attach vdisk",
             "create partition primary",
-            f"format fs=ntfs quick label=LIUHAOFULL",
+            f"format fs=ntfs quick label=JARVISFULL",
             f"assign letter={letter}",
         ]
     )

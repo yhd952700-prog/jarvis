@@ -1,11 +1,11 @@
-# LIUHAO-AI-OS — Existing Codebase Audit Report
+# JARVIS-AI-OS — Existing Codebase Audit Report
 
 > ⚠️ **快照提示**：本文为审计时点的现状扫描，§13.1 等处基于 **12 Kernels**。当前权威为 **14 Kernel**（新增 security / audit / plugin），以 [`spec/KERNEL-CANON.md`](../spec/KERNEL-CANON.md) 为准。
 
 > ⚠️ **Phase 编号口径**：本文 Phase 编号沿用撰写时口径，与 [`spec/GAP-MIGRATION-MATRIX.md`](../spec/GAP-MIGRATION-MATRIX.md) 表 3 的 **21-Phase 路线图**不一致（例如本文 "Phase 4 = Agent Runtime"，而 21-Phase 中 Phase 3 = Agent Runtime、Phase 4 = Model Gateway）。追溯进度请一律以 21-Phase 表为准（见 `REMEDIATION-PLAN.md` §R7）。
 
-> **审计范围**：`D:\LiuHao-AI-OS` 全量代码 + 工作区 + 多 worktree 分支
-> **审计依据**：LIUHAO X v3.0 Definition Lock §13-§22 (P0-P8 Preconditions) + §120 (Phase 0 Acceptance)
+> **审计范围**：`D:\Jarvis-AI-OS` 全量代码 + 工作区 + 多 worktree 分支
+> **审计依据**：Jarvis v3.0 Definition Lock §13-§22 (P0-P8 Preconditions) + §120 (Phase 0 Acceptance)
 > **审计日期**：2026-09-05
 > **审计人**：Hermes / MVP 开发专家团项目总监（大湾区靓仔）
 > **前置审计报告**：参见 `docs/archive/Y1_AUDIT_REPORTS.md`（2026-08-27，含实战审计/差距分析/基线检查三份）、`docs/archive/Y1_AUDIT_REPORTS.md` 第 4 节（Y1 需求追溯矩阵）
@@ -16,7 +16,7 @@
 
 | 维度 | 结论 |
 |------|------|
-| **仓库可演进性** | ✅ 仓库真实可访问、已有 Y1 多阶段交付，可作为 LIUHAO X v3.0 的演进起点 |
+| **仓库可演进性** | ✅ 仓库真实可访问、已有 Y1 多阶段交付，可作为 Jarvis v3.0 的演进起点 |
 | **Y1 完成度** | 🟢 **90.3% Verified** — 84 Verified / 2 Partial / 7 Missing of 93 requirements（基于代码 + 测试 + E2E 实证核查） |
 | **Definition Lock v3.0 匹配度** | 🟡 **约 35%** — 12 个 Kernel 中只实现了 4 个（identity / memory / security / audit），其余 8 个（context / capability / policy / execution / resource / event / network / trust / evaluation）需新增或扩展 |
 | **P0-P8 Precondition** | ⚠️ **PARTIALLY_READY** — P0 通过、P1/P2/P3/P4 需实跑验证、P5 良好、P6/P7/P8 部分缺失 |
@@ -29,7 +29,7 @@
 
 | 项目 | 值 | 备注 |
 |------|----|------|
-| **路径** | `D:\LiuHao-AI-OS` | 本机工作目录 |
+| **路径** | `D:\Jarvis-AI-OS` | 本机工作目录 |
 | **HEAD Commit** | `43d46492` | main 分支最新提交 |
 | **分支** | main、develop、master、agents/* (3 个)、metrics/* (2 个)、p0/* (2 个)、feat/* (1 个) | 多 worktree 并行开发中 |
 | **Worktree** | 2 个 — main (43d46492) + agents/install-and-setup-complete (a1eb46d8) | 有 worktree 但未协调 |
@@ -46,7 +46,7 @@
 ### 2.1 顶层目录结构（2 层）
 
 ```
-D:\LiuHao-AI-OS\
+D:\Jarvis-AI-OS\
 ├── .changes/                    # changelog 工具配置
 ├── .github/                     # CI/CD workflows (ci.yml + ci-cd.yml)
 ├── alembic/                     # 数据库迁移（仅 1 个 init 版本）
@@ -57,7 +57,7 @@ D:\LiuHao-AI-OS\
 │   └── production/              #   生产配置
 ├── configs/                     # 额外配置
 │   ├── alertmanager/            #   AlertManager 配置
-│   ├── grafana/                 #   Grafana 仪表盘（liuhao-ai-os-observability.json）
+│   ├── grafana/                 #   Grafana 仪表盘（jarvis-ai-os-observability.json）
 │   ├── mcp/                     #   MCP servers 配置
 │   └── observability/           #   观测性配置
 ├── core/                        # 核心模块
@@ -75,7 +75,7 @@ D:\LiuHao-AI-OS\
 │   └── redis/                   #   Redis
 ├── init-scripts/                # 初始化脚本
 ├── libs/                        # 内部库
-│   └── liuhao-core/             #   核心库（独立 pyproject）
+│   └── jarvis-core/             #   核心库（独立 pyproject）
 ├── logs/                        # 日志目录
 ├── memory_data/                 # 记忆数据
 ├── migrations/                  # 旧版迁移（001_create_provider_metric_samples.sql）
@@ -130,7 +130,7 @@ D:\LiuHao-AI-OS\
 | src/identity/ | 多文件 | RBAC + ABAC + 治理 |
 | src/ai/ | 多文件 | Agent + Provider + Tool + Workflow Bridge |
 | tests/ | 27+ | 跨域覆盖 |
-| libs/liuhao-core/ | 待统计 | 内部库 |
+| libs/jarvis-core/ | 待统计 | 内部库 |
 
 ---
 
@@ -138,10 +138,10 @@ D:\LiuHao-AI-OS\
 
 | 应用 | 路径 | 类型 | 状态 | 备注 |
 |------|------|------|------|------|
-| **LIUHAO Backend API** | `src/api/app.py` + `src/gateway/main:app` | Python FastAPI | ✅ L3 | 工厂函数 `create_app`，`uvicorn` 启动 |
-| **LIUHAO Frontend** | `frontend/` | React/Vite/TS | ✅ L3 | 80 modules, 360KB JS + 54KB CSS, 0 errors |
-| **LIUHAO Console App** | `apps/console/` | 待审计 | ⚠️ UNKNOWN | 需进一步探查 |
-| **LIUHAO Core Library** | `libs/liuhao-core/` | Python 库 | ⚠️ UNKNOWN | 独立 pyproject，待审计 |
+| **JARVIS Backend API** | `src/api/app.py` + `src/gateway/main:app` | Python FastAPI | ✅ L3 | 工厂函数 `create_app`，`uvicorn` 启动 |
+| **JARVIS Frontend** | `frontend/` | React/Vite/TS | ✅ L3 | 80 modules, 360KB JS + 54KB CSS, 0 errors |
+| **JARVIS Console App** | `apps/console/` | 待审计 | ⚠️ UNKNOWN | 需进一步探查 |
+| **JARVIS Core Library** | `libs/jarvis-core/` | Python 库 | ⚠️ UNKNOWN | 独立 pyproject，待审计 |
 | **AI Employee Orchestrator** | `core/ai_employee/` | Python | ⚠️ UNKNOWN | `test_orchestrator.py` 仅一个测试 |
 | **CLI Entry** | `main.py` | Python | ✅ L3 | health/ready/startup/record 四命令 |
 | **Worker / Scheduler / Runtime** | ❌ 未独立化 | — | ❌ MISSING | Definition Lock 要求独立 apps/worker/ 和 apps/scheduler/ |
@@ -197,7 +197,7 @@ D:\LiuHao-AI-OS\
 | 数据库 | 类型 | 用途 | 配置位置 | 状态 |
 |--------|------|------|----------|------|
 | **PostgreSQL 15** | Relational | 主数据存储 | `infra/postgres/init-extensions.sql` + docker-compose | ✅ 配置完整（primary + replica 流复制） |
-| **SQLite** | Embedded | 测试 fallback / 开发 fallback | `liuhao_ai_os.db` (454KB) + verify_metrics.db | ⚠️ README 主推 SQLite，但生产必须 PostgreSQL |
+| **SQLite** | Embedded | 测试 fallback / 开发 fallback | `jarvis_ai_os.db` (454KB) + verify_metrics.db | ⚠️ README 主推 SQLite，但生产必须 PostgreSQL |
 | **Redis** | Cache / Queue | 会话/限流/锁/队列 | `infra/redis/redis.conf` + docker-compose | ✅ 配置存在 |
 | **Qdrant** | Vector Store | 语义记忆/知识/文档 | `infra/qdrant/docker-compose.yml` | ✅ 配置存在 |
 | **Kafka** | Event Stream | 事件总线 | `infra/kafka/docker-compose.yml` | ✅ 配置存在 |
@@ -613,7 +613,7 @@ Y1 前端已有完整的**业务前端**（Dashboard、CRM、SEO、独立站、K
 **Phase**：
 - Phase 21: L10K（VHL = VERIFIED VALUE OUTPUT / HUMAN ACTIVE MINUTES）
 - Phase 22: Production Hardening（Full Regression + Security Suite + Load/Stress/Chaos + DR + Rollback）
-**Acceptance**：LIUHAO X v3.0 = ACCEPTED
+**Acceptance**：Jarvis v3.0 = ACCEPTED
 
 ### 总周期估算
 
@@ -664,7 +664,7 @@ Total                                   : 38-58 周（约 9-13 个月）
 | 要求 | 状态 |
 |------|------|
 | Repository Inventory = 100% | ✅ PASS |
-| Application Inventory = 100% | ⚠️ 部分（apps/console + libs/liuhao-core 待深审计） |
+| Application Inventory = 100% | ⚠️ 部分（apps/console + libs/jarvis-core 待深审计） |
 | Major Package Inventory = 100% | ✅ PASS |
 | Database Inventory = 100% | ✅ PASS |
 | Migration Inventory = 100% | ⚠️ 部分（需统一 alembic + migrations/） |
@@ -756,7 +756,7 @@ Total                                   : 38-58 周（约 9-13 个月）
 - `docker-compose.prod.yml` — 生产配置
 - `infra/postgres/init-extensions.sql` — PG 初始化
 - `infra/redis/redis.conf` — Redis 配置
-- `configs/grafana/dashboards/liuhao-ai-os-observability.json` — Grafana 仪表盘
+- `configs/grafana/dashboards/jarvis-ai-os-observability.json` — Grafana 仪表盘
 - `configs/alertmanager/` — AlertManager
 - `configs/observability/` — 观测性配置
 - `nginx.conf` — Nginx 反向代理
@@ -765,11 +765,11 @@ Total                                   : 38-58 周（约 9-13 个月）
 
 ### 18.4 路径错误目录（建议清理）
 
-⚠️ 以下目录是路径错误创建的（路径前缀 `D:\LiuHao-AI-OS` 被当成目录名）：
-- `D:\LiuHao-AI-OS\D:LiuHao-AI-OSsrcintegrations`
-- `D:\LiuHao-AI-OS\D:LiuHao-AI-OSsrcobservability`
-- `D:\LiuHao-AI-OS\D:LiuHao-AI-OSsrcperformance`
-- `D:\LiuHao-AI-OS\AppData\Local`
+⚠️ 以下目录是路径错误创建的（路径前缀 `D:\Jarvis-AI-OS` 被当成目录名）：
+- `D:\Jarvis-AI-OS\D:Jarvis-AI-OSsrcintegrations`
+- `D:\Jarvis-AI-OS\D:Jarvis-AI-OSsrcobservability`
+- `D:\Jarvis-AI-OS\D:Jarvis-AI-OSsrcperformance`
+- `D:\Jarvis-AI-OS\AppData\Local`
 
 **建议**：在 Phase 1 启动前清理（用 git rm），避免误识别为真实代码。
 
@@ -779,7 +779,7 @@ Total                                   : 38-58 周（约 9-13 个月）
 
 **审计执行**：Hermes / MVP 开发专家团项目总监（大湾区靓仔）
 **审计日期**：2026-09-05
-**依据文档**：LIUHAO X v3.0 Definition Lock — Hermes Final Master Execution Directive
+**依据文档**：Jarvis v3.0 Definition Lock — Hermes Final Master Execution Directive
 **下一步**：提交用户决策 → Phase 1（架构映射）+ 三文档调研
 
 ---

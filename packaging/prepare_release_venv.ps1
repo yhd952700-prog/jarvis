@@ -5,7 +5,7 @@
 #
 # 用法：
 #   powershell -File packaging\prepare_release_venv.ps1
-#   powershell -File packaging\prepare_release_venv.ps1 -EnvDir D:\cache\venvs\liuhao-release
+#   powershell -File packaging\prepare_release_venv.ps1 -EnvDir D:\cache\venvs\jarvis-release
 #
 # 之后构建：
 #   powershell -File packaging\build_windows_installer.ps1 `
@@ -27,7 +27,7 @@ if (-not (Test-Path $Requirements)) {
     throw "缺少 requirements.txt：$Requirements"
 }
 if (-not $EnvDir) {
-    $EnvDir = Join-Path $env:LOCALAPPDATA "LiuHao\release-venv"
+    $EnvDir = Join-Path $env:LOCALAPPDATA "Jarvis\release-venv"
 }
 
 # 与仓库 .venv 使用同一个基础解释器，保证离线运行时版本一致。

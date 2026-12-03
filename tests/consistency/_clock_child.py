@@ -1,6 +1,6 @@
 """把系统时钟回拨 2 小时后，在同一进程内再读一次已过期的记忆。
 
-父测试用 ``LIUHAO_ALLOW_CLOCK_CHANGE_TESTS=1`` 显式开启，并在子进程异常
+父测试用 ``JARVIS_ALLOW_CLOCK_CHANGE_TESTS=1`` 显式开启，并在子进程异常
 退出时兜底把时钟调回。期望：TTL 判断不因墙钟回拨而复活过期条目。
 """
 

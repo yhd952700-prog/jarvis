@@ -1,6 +1,6 @@
 """模型路由接入真实调用链：从模型管理选模型、未命中回落默认、决策可核对。
 
-路由本身复用 ``src/model_gateway`` 的 ``LiuhaoModelRouter``；这里验证的是
+路由本身复用 ``src/model_gateway`` 的 ``JarvisModelRouter``；这里验证的是
 "存进模型管理的模型能否被路由选中 / 落空是否回落默认 / 日志能否对上账"。
 """
 
@@ -146,7 +146,7 @@ class TestLiveProviderEntry:
             routing, "catalog_from_store", lambda store=None, **kwargs: dict(profiles)
         )
 
-        with caplog.at_level(logging.INFO, logger="liuhao.ai.model_router"):
+        with caplog.at_level(logging.INFO, logger="jarvis.ai.model_router"):
             provider = routing.provider_for_task("chat")
 
         assert provider is sentinel
@@ -164,7 +164,7 @@ class TestLiveProviderEntry:
             "catalog_from_store",
             lambda store=None, **kwargs: {"x": _profile("x", "mock", "m")},
         )
-        with caplog.at_level(logging.INFO, logger="liuhao.ai.model_router"):
+        with caplog.at_level(logging.INFO, logger="jarvis.ai.model_router"):
             provider = routing.provider_for_task("chat", model_id="m-explicit")
 
         assert provider is sentinel
@@ -176,7 +176,7 @@ class TestLiveProviderEntry:
     ):
         calls, sentinel = resolved
         monkeypatch.setattr(routing, "catalog_from_store", lambda store=None, **kwargs: {})
-        with caplog.at_level(logging.INFO, logger="liuhao.ai.model_router"):
+        with caplog.at_level(logging.INFO, logger="jarvis.ai.model_router"):
             provider = routing.provider_for_task("chat")
 
         assert provider is sentinel
@@ -185,18 +185,18 @@ class TestLiveProviderEntry:
 
     def test_kill_switch_skips_routing(self, monkeypatch, resolved, caplog):
         calls, sentinel = resolved
-        monkeypatch.setenv("LIUHAO_MODEL_ROUTER", "off")
+        monkeypatch.setenv("JARVIS_MODEL_ROUTER", "off")
         monkeypatch.setattr(
             routing,
             "catalog_from_store",
             lambda store=None, **kwargs: {"x": _profile("x", "mock", "m")},
         )
-        with caplog.at_level(logging.INFO, logger="liuhao.ai.model_router"):
+        with caplog.at_level(logging.INFO, logger="jarvis.ai.model_router"):
             provider = routing.provider_for_task("chat")
 
         assert provider is sentinel
         assert calls == [None]
-        assert "disabled by LIUHAO_MODEL_ROUTER" in caplog.text
+        assert "disabled by JARVIS_MODEL_ROUTER" in caplog.text
 
     def test_profile_alias_chat_points_at_default_profile(self):
         assert routing._resolve_profile("chat").prefer_tier is routing.ModelTier.CLOUD
@@ -216,7 +216,7 @@ class TestLiveProviderEntry:
                 )
             },
         )
-        with caplog.at_level(logging.INFO, logger="liuhao.ai.model_router"):
+        with caplog.at_level(logging.INFO, logger="jarvis.ai.model_router"):
             routing.provider_for_task("chat")
 
         assert "provider=openai" in caplog.text

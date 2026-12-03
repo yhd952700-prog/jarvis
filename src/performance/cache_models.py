@@ -1,5 +1,5 @@
 """
-Cache Models for LiuHao AI OS
+Cache Models for Jarvis AI OS
 
 Defines the data model for cache entries and cache policies.
 """

@@ -12,7 +12,7 @@
   （沙箱 `whatsapp:+14155238886` 或自有生产号）。
 - **不走 Hughes 自己的 +852 9871 8421**：那是个人号；Twilio 路
   不动用它。该号码只作为 Owner 身份绑定出现
-  （`LIUHAO_WHATSAPP_OWNER_NUMBER`，`whatsapp:+86...` 形态）。
+  （`JARVIS_WHATSAPP_OWNER_NUMBER`，`whatsapp:+86...` 形态）。
 - Meta 企业号路（转企业号、用自己号码）是另一条路，代码要新写，
   排在后续项，不在第一步做。
 
@@ -29,7 +29,7 @@
 ## 红线（不动）
 
 - 白名单：无白名单不开渠道；生效白名单 = 落盘存储 ∪ 环境变量
-  Owner 种子（`LIUHAO_WHATSAPP_OWNER_NUMBER`，恒在场、删不掉、
+  Owner 种子（`JARVIS_WHATSAPP_OWNER_NUMBER`，恒在场、删不掉、
   开着时不许删到零）。非 Owner 的消息只进聊天当参考，不建任务、
   不点审批；白名单外点审批拒绝并记 `whitelist_denied` 审计。
 - 审批：渠道里的审批与审批中心同一套
@@ -38,7 +38,7 @@
 - 模板诚实拒绝：24 小时窗口外且无模板 SID 时如实返回
   `sent: false` + `template_required`，不假装发出。正式商用要
   另外走 WhatsApp 模板消息审核（配
-  `LIUHAO_TWILIO_WHATSAPP_TEMPLATE_SID` 并过审）。
+  `JARVIS_TWILIO_WHATSAPP_TEMPLATE_SID` 并过审）。
 - 凭证只认环境变量，不进代码、不进仓库、不打进日志。
 
 ## 还差主人哪几步
@@ -46,10 +46,10 @@
 1. 注册 Twilio 账号，在控制台开通 WhatsApp 沙箱（先免费试）
    或正式的 WhatsApp 号码。
 2. 把 Account SID、Auth Token、WhatsApp 发信号码分别填进部署环境的
-   `LIUHAO_TWILIO_ACCOUNT_SID`、`LIUHAO_TWILIO_AUTH_TOKEN`、
-   `LIUHAO_TWILIO_WHATSAPP_NUMBER`（不要发进聊天、不要写进代码）。
+   `JARVIS_TWILIO_ACCOUNT_SID`、`JARVIS_TWILIO_AUTH_TOKEN`、
+   `JARVIS_TWILIO_WHATSAPP_NUMBER`（不要发进聊天、不要写进代码）。
 3. 把自己的手机号（`whatsapp:+86...` 形态）填进
-   `LIUHAO_WHATSAPP_OWNER_NUMBER`。
+   `JARVIS_WHATSAPP_OWNER_NUMBER`。
 4. 沙箱试用：用自己的手机给沙箱号发 Twilio 给的那句加入口令
    （如 `join <口令>`），加入后再发消息才收得到。
 5. 在 Twilio 控制台把 WhatsApp 号码的收消息 webhook 指向

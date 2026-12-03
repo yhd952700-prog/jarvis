@@ -5,7 +5,7 @@
   * 审计保留：前跳不能把仍在保留期内的证据一次性删掉；
   * 会话排序：必须按插入序号（seq），不随时钟跳变而乱序。
 
-真实改系统时钟的用例默认跳过，需 ``LIUHAO_ALLOW_CLOCK_CHANGE_TESTS=1``。
+真实改系统时钟的用例默认跳过，需 ``JARVIS_ALLOW_CLOCK_CHANGE_TESTS=1``。
 """
 
 from __future__ import annotations
@@ -30,8 +30,8 @@ CLOCK_CHILD = Path(__file__).resolve().parent / "_clock_child.py"
 # ---------------------------------------------------------------------------
 @pytest.mark.timeout(180)
 @pytest.mark.skipif(
-    os.environ.get("LIUHAO_ALLOW_CLOCK_CHANGE_TESTS") != "1",
-    reason="会临时修改系统时钟，需 LIUHAO_ALLOW_CLOCK_CHANGE_TESTS=1 显式开启",
+    os.environ.get("JARVIS_ALLOW_CLOCK_CHANGE_TESTS") != "1",
+    reason="会临时修改系统时钟，需 JARVIS_ALLOW_CLOCK_CHANGE_TESTS=1 显式开启",
 )
 def test_memory_expiry_survives_system_clock_rollback(tmp_path: Path) -> None:
     db = tmp_path / "memory.db"
@@ -84,13 +84,13 @@ def test_memory_expiry_survives_system_clock_rollback(tmp_path: Path) -> None:
 def test_audit_retention_ignores_forward_clock_jump(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("LIUHAO_AUDIT_RETENTION_ENABLED", "1")
-    monkeypatch.setenv("LIUHAO_AUDIT_RETENTION_DAYS", "30")
-    monkeypatch.setenv("LIUHAO_AUDIT_RETENTION_MIN_KEEP", "1")
-    monkeypatch.setenv("LIUHAO_AUDIT_RETENTION_MAX_ROWS", "1000000000")
-    monkeypatch.setenv("LIUHAO_AUDIT_RETENTION_MAX_BYTES", "1000000000")
-    monkeypatch.setenv("LIUHAO_AUDIT_RETENTION_INTERVAL_SEC", "1")
-    monkeypatch.setenv("LIUHAO_AUDIT_RETENTION_MAX_DELETE", "100000")
+    monkeypatch.setenv("JARVIS_AUDIT_RETENTION_ENABLED", "1")
+    monkeypatch.setenv("JARVIS_AUDIT_RETENTION_DAYS", "30")
+    monkeypatch.setenv("JARVIS_AUDIT_RETENTION_MIN_KEEP", "1")
+    monkeypatch.setenv("JARVIS_AUDIT_RETENTION_MAX_ROWS", "1000000000")
+    monkeypatch.setenv("JARVIS_AUDIT_RETENTION_MAX_BYTES", "1000000000")
+    monkeypatch.setenv("JARVIS_AUDIT_RETENTION_INTERVAL_SEC", "1")
+    monkeypatch.setenv("JARVIS_AUDIT_RETENTION_MAX_DELETE", "100000")
 
     from src.kernels.audit import AuditEventType, AuditScope, AuditStore
     import src.kernels.audit as audit_module

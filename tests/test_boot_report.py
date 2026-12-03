@@ -45,13 +45,13 @@ def test_key_fingerprint_never_contains_the_key():
 
 
 def test_record_db_open_failure_logs_error_and_registers_degraded(caplog):
-    with caplog.at_level(logging.ERROR, logger="liuhao.boot"):
+    with caplog.at_level(logging.ERROR, logger="jarvis.boot"):
         boot_report.record_db_open_failure(
             "audit",
-            "D:/LiuHao/data/audit.db",
+            "D:/Jarvis/data/audit.db",
             RuntimeError("file is not a database"),
             action="隔离损坏库后重启",
-            data_dir="D:/LiuHao/data",
+            data_dir="D:/Jarvis/data",
         )
     line = caplog.records[-1].getMessage()
     assert "evt=db.open.failed" in line
@@ -103,7 +103,7 @@ def test_startup_check_emits_one_line_with_all_required_fields(
         },
     )
 
-    with caplog.at_level(logging.INFO, logger="liuhao.boot"):
+    with caplog.at_level(logging.INFO, logger="jarvis.boot"):
         payload = boot_report.emit_startup_check(
             data_dir=data_dir,
             log_dir=log_dir,
@@ -144,7 +144,7 @@ def test_startup_check_emits_one_line_with_all_required_fields(
 
 def test_unwritable_data_dir_still_leaves_a_bootstrap_record(tmp_path, monkeypatch):
     bootstrap = tmp_path / "bootstrap.log"
-    monkeypatch.setenv("LIUHAO_BOOTSTRAP_LOG", str(bootstrap))
+    monkeypatch.setenv("JARVIS_BOOTSTRAP_LOG", str(bootstrap))
     monkeypatch.setattr(
         boot_report,
         "provider_summary",
@@ -188,9 +188,9 @@ def test_probe_writable_leaves_no_probe_file(tmp_path):
     """探针文件必须自清理。
 
     历史实现用 tempfile.mkstemp 且未保证删除，本机旧数据目录里因此留下 42 个
-    2 字节的 .liuhao-startup-probe-* 占位文件。这里钉住当前实现：一次成功的
+    2 字节的 .jarvis-startup-probe-* 占位文件。这里钉住当前实现：一次成功的
     可写探测结束后，目录里不允许出现任何探针残留。
     """
     ok, exc = boot_report.probe_writable(tmp_path)
     assert (ok, exc) == (True, None)
-    assert list(tmp_path.glob(".liuhao-startup-probe-*")) == []
+    assert list(tmp_path.glob(".jarvis-startup-probe-*")) == []

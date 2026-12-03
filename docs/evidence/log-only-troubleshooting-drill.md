@@ -14,9 +14,9 @@
 | --- | --- |
 | 代码版本 | `git bee8d0d6`（工作区有未提交改动，采集期间 `src/ai/providers.py` 被并发修改过一次，见第六节） |
 | 系统 | Windows / Python 虚拟环境 `.venv` / 网关 `python -m src.gateway` |
-| 日志通道 | `liuhao.log`（INFO 及以上）、`error.log`（仅 ERROR）、控制台（WARNING 及以上）；配置见 `config/logging.yaml` |
-| 隔离方式 | 每个故障独立 `LIUHAO_DATA_DIR` / `LIUHAO_INSTANCE_DIR` / 端口；独立模型注册表；临时登录身份；不改源码 |
-| "能定位"定义 | 只拿 `launcher.log` / `liuhao.log` / `error.log` / stderr 转储，不看代码、不看进程，3 分钟内能说出"哪一层坏了 + 下一步做什么" |
+| 日志通道 | `jarvis.log`（INFO 及以上）、`error.log`（仅 ERROR）、控制台（WARNING 及以上）；配置见 `config/logging.yaml` |
+| 隔离方式 | 每个故障独立 `JARVIS_DATA_DIR` / `JARVIS_INSTANCE_DIR` / 端口；独立模型注册表；临时登录身份；不改源码 |
+| "能定位"定义 | 只拿 `launcher.log` / `jarvis.log` / `error.log` / stderr 转储，不看代码、不看进程，3 分钟内能说出"哪一层坏了 + 下一步做什么" |
 | 检索成本 | 对下面每个关键字做 `Select-String` 实测 **1–48 ms**。真正的成本是"选错文件"和"看不懂错误码"，不是搜索速度 |
 
 ---
@@ -27,7 +27,7 @@
 | --- | --- | --- | --- | --- |
 | 1 | 端口被占用 | ✅ 能定位（启动器路径） | `launcher.log` 一行给出端口、PID、进程名、处置命令 | 直连网关时没有占用者 PID；Windows 双绑定会让"占用"看起来像"启动成功" |
 | 2 | 数据目录不可写 | 🔴 完全看不出（日志目录不可写）<br>🟡 勉强（日志可写、数据不可写） | 只有 stderr 一行；或大量 `unable to open database file` | 没有任何日志文件；失败消息不含路径和 errno；服务仍报 ready |
-| 3 | 模型 Key 无效 | ✅ 能定位（但只在 `liuhao.log`） | `status=401` + `invalid_api_key` traceback | `error.log` 为空；UI 文案与"网络不通"完全一样；无 key 指纹/模型/域名结构化字段 |
+| 3 | 模型 Key 无效 | ✅ 能定位（但只在 `jarvis.log`） | `status=401` + `invalid_api_key` traceback | `error.log` 为空；UI 文案与"网络不通"完全一样；无 key 指纹/模型/域名结构化字段 |
 | 4 | 模型服务网络不通 | ✅ 能定位（三种形态可区分） | `WinError 10061` / `read timeout=30.0` / `getaddrinfo failed` | 同上，都在 WARNING traceback 里；没说超时值来自哪里 |
 | 5 | 数据库文件损坏 | 🟡 勉强 | 500 + `DatabaseError: file is not a database` | 不说是哪个库文件；audit 被静默跳过却仍打印"checkpointer started"；启动仍 ready |
 | 6 | 前端静态资源缺失（白屏） | 🔴 完全看不出 | 缺失 JS 被兜底成 **200 text/html**，访问日志也是 200 | 零 WARNING / 零 ERROR；dist 缺失的 WARNING 只进 stderr，没进日志文件 |
@@ -48,7 +48,7 @@
        处理：结束占用该端口的进程后重试，或用 --api-port 指定其它端口（例如 --api-port 18222）。
 ```
 
-**判定：能定位。** 端口、占用者 PID、进程名、处置动作都给全了，30 秒内可结论。代码位置：[start_liuhao.py](file:///d:/LiuHao-AI-OS/scripts/start_liuhao.py#L202-L208)。
+**判定：能定位。** 端口、占用者 PID、进程名、处置动作都给全了，30 秒内可结论。代码位置：[start_jarvis.py](file:///d:/Jarvis-AI-OS/scripts/start_jarvis.py#L202-L208)。
 
 **补充样本：直接启动网关（绕过启动器）**，`error.log` 里是：
 
@@ -56,7 +56,7 @@
 2026-11-07 12:18:22 | ERROR | uvicorn.error | [Errno 10048] error while attempting to bind on address ('127.0.0.1', 18222): [winerror 10048] 通常每个套接字地址(协议/网络地址/端口)只允许使用一次。
 ```
 
-且 `liuhao.log` 中这条 ERROR 之前先出现了：
+且 `jarvis.log` 中这条 ERROR 之前先出现了：
 
 ```text
 2026-11-07 12:18:22 | INFO | uvicorn.error | Application startup complete.
@@ -85,7 +85,7 @@ evt=net.bind.failed  host=127.0.0.1 port=18221 winerror=10048 owner_pid=12944 ac
 
 #### 2A. 日志目录不可写（更接近"程序装在只读目录 / 数据盘满 / 杀软拦截"）
 
-**注入**：把目录 ACL 设为只读（`Everyone:(OI)(CI)(RX)`，实测写入被拒绝），`LIUHAO_LOG_DIR` 指向它的 `logs` 子目录。
+**注入**：把目录 ACL 设为只读（`Everyone:(OI)(CI)(RX)`，实测写入被拒绝），`JARVIS_LOG_DIR` 指向它的 `logs` 子目录。
 
 **日志原文**：**没有任何日志文件**（`logs/` 都建不出来）。唯一证据是 stderr：
 
@@ -97,17 +97,17 @@ evt=net.bind.failed  host=127.0.0.1 port=18221 winerror=10048 owner_pid=12944 ac
 
 **缺什么**：路径、`errno/winerror`、剩余空间、失败发生在哪一步。
 
-**建议加的一条日志**：写到一个**不依赖业务数据目录**的引导日志（固定 `%LOCALAPPDATA%\LiuHao\logs\bootstrap.log`，失败再退到 `%TEMP%`）：
+**建议加的一条日志**：写到一个**不依赖业务数据目录**的引导日志（固定 `%LOCALAPPDATA%\Jarvis\logs\bootstrap.log`，失败再退到 `%TEMP%`）：
 
 ```text
-evt=boot.logdir.failed path=D:\LiuHao\data\logs winerror=5 errno=13 free_bytes=8123456789 action="授予写权限 / 更换数据目录 / 关闭拦截"
+evt=boot.logdir.failed path=D:\Jarvis\data\logs winerror=5 errno=13 free_bytes=8123456789 action="授予写权限 / 更换数据目录 / 关闭拦截"
 ```
 
 字段：`path / winerror / errno / free_bytes / action`。
 
 #### 2B. 日志可写、数据目录不可写
 
-**注入**：数据目录只读，但 `LIUHAO_LOG_DIR` 指到可写目录；`audit.db`、`conversation.db` 落在只读目录里。
+**注入**：数据目录只读，但 `JARVIS_LOG_DIR` 指到可写目录；`audit.db`、`conversation.db` 落在只读目录里。
 
 **日志原文**（`error.log`）：
 
@@ -117,11 +117,11 @@ evt=boot.logdir.failed path=D:\LiuHao\data\logs winerror=5 errno=13 free_bytes=8
 sqlite3.OperationalError: unable to open database file
 ```
 
-`liuhao.log` 随后是大量同因告警：
+`jarvis.log` 随后是大量同因告警：
 
 ```text
 2026-11-07 12:20:34 | INFO  | src.gateway.main | Gateway startup complete
-2026-11-07 12:20:34 | WARNING | liuhao.kernel.policy | POLICY RULE MUTATION NOT RECORDED rule=human_sovereignty change=rule_added reason=None: unable to open database file
+2026-11-07 12:20:34 | WARNING | jarvis.kernel.policy | POLICY RULE MUTATION NOT RECORDED rule=human_sovereignty change=rule_added reason=None: unable to open database file
 ```
 
 **判定：勉强。** 能看出"SQLite 打不开"，但：
@@ -135,7 +135,7 @@ sqlite3.OperationalError: unable to open database file
 **建议加的一条日志**：
 
 ```text
-evt=db.open.failed subsystem=audit path=data/audit.db winerror=5 errno=13 sqlite_msg="unable to open database file" action="degraded:audit+policy; set LIUHAO_DATA_DIR to a writable dir"
+evt=db.open.failed subsystem=audit path=data/audit.db winerror=5 errno=13 sqlite_msg="unable to open database file" action="degraded:audit+policy; set JARVIS_DATA_DIR to a writable dir"
 ```
 
 并增加启动汇总（见第四节 P0-1），让"哪些子系统降级"在一条日志里可见。
@@ -146,12 +146,12 @@ evt=db.open.failed subsystem=audit path=data/audit.db winerror=5 errno=13 sqlite
 
 **注入**：模型注册表只放一个 OpenAI 模型，`AI_PROVIDER_KEY=sk-invalid-drill-...`，请求真实 `api.openai.com`（实测返回 401）。
 
-**日志原文**（`liuhao.log`）：
+**日志原文**（`jarvis.log`）：
 
 ```text
-2026-11-07 12:26:10 | INFO | liuhao.ai.providers | 模型服务 upstream HTTP failure status=401
+2026-11-07 12:26:10 | INFO | jarvis.ai.providers | 模型服务 upstream HTTP failure status=401
 
-2026-11-07 12:26:10 | WARNING | liuhao.liuhao | chat generation failed turn=1 correlation=f32a55469e6e4bea provider=OpenAIProvider: 模型服务返回 HTTP 401，详情已记录到服务端日志。
+2026-11-07 12:26:10 | WARNING | jarvis.jarvis | chat generation failed turn=1 correlation=f32a55469e6e4bea provider=OpenAIProvider: 模型服务返回 HTTP 401，详情已记录到服务端日志。
 Traceback (most recent call last):
   ...
 openai.AuthenticationError: Error code: 401 - {'error': {'message': 'Incorrect API key provided: sk-inva****************drill. ...', 'type': 'invalid_request_error', 'code': 'invalid_api_key'}}
@@ -180,7 +180,7 @@ evt=llm.call.failed provider=openai model=gpt-4o-mini host=api.openai.com status
 
 **注入**：同一套对话链路，分别指向三种坏目标。
 
-**日志原文**（均为 `liuhao.log` 的 WARNING headline）：
+**日志原文**（均为 `jarvis.log` 的 WARNING headline）：
 
 拒绝连接（端口没人监听）：
 
@@ -232,11 +232,11 @@ evt=llm.call.failed ... error_class=ConnectionRefused errno=10061
 2026-11-07 12:29:04 | ERROR | src.gateway.main | EXECUTOR FENCE INSTALL FAILED -- autonomous actions will run UN-FENCED (fail-open risk): file is not a database
 ...
 sqlite3.DatabaseError: file is not a database
-2026-11-07 12:29:07 | ERROR | liuhao.conversation_store | ERROR conversation.get_conversation_store exc=DatabaseError elapsed_ms=109.5
+2026-11-07 12:29:07 | ERROR | jarvis.conversation_store | ERROR conversation.get_conversation_store exc=DatabaseError elapsed_ms=109.5
 2026-11-07 12:29:07 | ERROR | src.gateway.main | Unhandled exception trace_id=9c9af326-... path=http://127.0.0.1:18271/v1/chat method=POST: DatabaseError: file is not a database
 ```
 
-同时 `liuhao.log` 里有两处**互相矛盾**的记录：
+同时 `jarvis.log` 里有两处**互相矛盾**的记录：
 
 ```text
 2026-11-07 12:29:04 | INFO | src.gateway.main | Kernel lifecycle: initialized=['identity'], skipped_not_present=['audit', 'capability', ...]
@@ -267,7 +267,7 @@ evt=startup.degraded components=["audit","conversation_store"] ready=false
 
 **注入**：保留 `dist/index.html`，删除它引用的 `/assets/index-B0ASXmTE.js`。
 
-**日志原文**（`liuhao.log` 的访问日志）：
+**日志原文**（`jarvis.log` 的访问日志）：
 
 ```text
 2026-11-07 12:30:27 | INFO | src.gateway.main | GET / 200 0.6220s trace_id=520c3e0c-...
@@ -277,17 +277,17 @@ evt=startup.degraded components=["audit","conversation_store"] ready=false
 ```
 
 实测响应：`GET /assets/index-B0ASXmTE.js` 返回 **200 `text/html`**，body 是 `index.html`。
-该进程整份 `liuhao.log` 中 **WARNING/ERROR 条数为 0**。
+该进程整份 `jarvis.log` 中 **WARNING/ERROR 条数为 0**。
 
 **判定：完全看不出。** 浏览器因为"JS 位置拿到 HTML"而白屏，但日志里是一串 200，看起来一切正常。
 
 **补充样本：dist 完全不存在**
 
 ```text
-console build output at D:\LiuHao-AI-OS\.logdrill\f6\emptydist has no index.html -- not serving it (run `npm run build` in apps/console/console)
+console build output at D:\Jarvis-AI-OS\.logdrill\f6\emptydist has no index.html -- not serving it (run `npm run build` in apps/console/console)
 ```
 
-这条 WARNING **只出现在 stderr**，`liuhao.log` 里没有。原因：`python -m src.gateway` 会先执行包的 `__init__`，而 [__init__.py](file:///d:/LiuHao-AI-OS/src/gateway/__init__.py#L21) 在导入 `main` 时就构建了 app，此时日志还没初始化；INFO 被丢弃，WARNING 走 `lastResort` 打到 stderr。对应代码：[console_static.py](file:///d:/LiuHao-AI-OS/src/gateway/console_static.py#L135-L154) 与 [console_static.py](file:///d:/LiuHao-AI-OS/src/gateway/console_static.py#L189)。
+这条 WARNING **只出现在 stderr**，`jarvis.log` 里没有。原因：`python -m src.gateway` 会先执行包的 `__init__`，而 [__init__.py](file:///d:/Jarvis-AI-OS/src/gateway/__init__.py#L21) 在导入 `main` 时就构建了 app，此时日志还没初始化；INFO 被丢弃，WARNING 走 `lastResort` 打到 stderr。对应代码：[console_static.py](file:///d:/Jarvis-AI-OS/src/gateway/console_static.py#L135-L154) 与 [console_static.py](file:///d:/Jarvis-AI-OS/src/gateway/console_static.py#L189)。
 
 **缺什么**：缺失资源的 404、dist 路径、构建时间/文件数、是否走了兜底。
 
@@ -297,7 +297,7 @@ console build output at D:\LiuHao-AI-OS\.logdrill\f6\emptydist has no index.html
 2. 打一条 WARNING：
 
 ```text
-evt=console.asset.missing path=/assets/index-B0ASXmTE.js ext=js dist=D:\LiuHao\apps\console\console\dist hint="run npm run build; dist may be stale"
+evt=console.asset.missing path=/assets/index-B0ASXmTE.js ext=js dist=D:\Jarvis\apps\console\console\dist hint="run npm run build; dist may be stale"
 ```
 
 3. 挂载成功时补一条（要保证它在日志初始化之后输出）：
@@ -318,13 +318,13 @@ evt=console.mount dist=D:\...\dist index_html=true assets=137 built_at=2026-11-0
 
 1. **启动自检一行**（日志初始化完成后、任何模型/DB 调用之前）
    ```text
-   evt=startup.check build=Y1.0 cwd=D:\LiuHao data_dir=D:\LiuHao\data data_writable=true log_dir=D:\LiuHao\data\logs log_writable=true db=data/liuhao.db db_open=ok port=8080 port_bindable=true console_dist=D:\...\dist console_index=true provider=openai model=gpt-4o-mini key_fp=sha256:ab12cd34
+   evt=startup.check build=Y1.0 cwd=D:\Jarvis data_dir=D:\Jarvis\data data_writable=true log_dir=D:\Jarvis\data\logs log_writable=true db=data/jarvis.db db_open=ok port=8080 port_bindable=true console_dist=D:\...\dist console_index=true provider=openai model=gpt-4o-mini key_fp=sha256:ab12cd34
    ```
    字段：`build / cwd / data_dir / data_writable / log_dir / log_writable / db / db_open / port / port_bindable / console_dist / console_index / provider / model / key_fp`。
    要求：**绝对不能包含密钥明文**，只放 `sha256` 前 8 位。
 
 2. **独立 bootstrap 日志**
-   路径固定 `%LOCALAPPDATA%\LiuHao\logs\bootstrap.log`（失败退 `%TEMP%`），不依赖任何业务目录。任何"日志目录都建不出来"的失败都写这里，且必须带 `path / winerror / errno / free_bytes / action`。
+   路径固定 `%LOCALAPPDATA%\Jarvis\logs\bootstrap.log`（失败退 `%TEMP%`），不依赖任何业务目录。任何"日志目录都建不出来"的失败都写这里，且必须带 `path / winerror / errno / free_bytes / action`。
 
 3. **修启动日志丢失**
    让 `src/gateway/__init__.py` 不要在导入时构建 app（改成惰性 `get_app()`），或在导入 `main` 之前就完成日志初始化。否则所有"挂载/配置/路由"阶段的 INFO 永远不会进日志文件，WARNING 只会进 stderr。
@@ -362,8 +362,8 @@ evt=console.mount dist=D:\...\dist index_html=true assets=137 built_at=2026-11-0
 
 ## 五、给用户的 60 秒自助排查顺序
 
-1. 先看 `data\logs\error.log`。**空文件不等于没问题**（本次 6 个故障里有 3 个不会写 `error.log`），接着看 `liuhao.log`。
-2. 在 `liuhao.log` 里按顺序搜这些关键字：
+1. 先看 `data\logs\error.log`。**空文件不等于没问题**（本次 6 个故障里有 3 个不会写 `error.log`），接着看 `jarvis.log`。
+2. 在 `jarvis.log` 里按顺序搜这些关键字：
 
 | 搜到 | 含义 | 下一步 |
 | --- | --- | --- |

@@ -1,5 +1,5 @@
 """
-Performance Testing Package for LiuHao AI OS
+Performance Testing Package for Jarvis AI OS
 
 Provides:
 - Benchmark framework for throughput, latency, and concurrency testing

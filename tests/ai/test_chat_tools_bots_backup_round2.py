@@ -18,8 +18,8 @@ from src.ai.tools.kernel_tools import make_tools
 
 @pytest.fixture()
 def tools(tmp_path, monkeypatch):
-    monkeypatch.setenv("LIUHAO_WORKBENCH_DB", str(tmp_path / "workbench.db"))
-    monkeypatch.setenv("LIUHAO_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("JARVIS_WORKBENCH_DB", str(tmp_path / "workbench.db"))
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path))
     from src.workbench.store import _reset_workbench_store
 
     _reset_workbench_store()
@@ -68,6 +68,6 @@ def test_backup_now_produces_backup(tools, tmp_path):
 def test_new_tools_are_graded_b(tmp_path):
     from src.gateway.chat_tool_settings import CHAT_TOOL_GRADES
 
-    for tool_id in ("liuhao.workbench.bots", "liuhao.backup.now"):
+    for tool_id in ("jarvis.workbench.bots", "jarvis.backup.now"):
         grade = CHAT_TOOL_GRADES[tool_id]
         assert grade["grade"] == "B" and grade["default_enabled"] is False

@@ -52,7 +52,7 @@ global:
   scrape_interval: 15s
   evaluation_interval: 15s
   external_labels:
-    cluster: liuhao-prod
+    cluster: jarvis-prod
     env: production
 
 rule_files:
@@ -64,10 +64,10 @@ alerting:
         - targets: [alertmanager:9093]
 
 scrape_configs:
-  - job_name: liuhao-pods
+  - job_name: jarvis-pods
     kubernetes_sd_configs:
       - role: pod
-        namespaces: { names: [liuhao] }
+        namespaces: { names: [jarvis] }
     relabel_configs:
       # 只抓带注解的 Pod
       - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scrape]
@@ -116,14 +116,14 @@ from prometheus_client import Counter, Histogram, Gauge, start_http_server
 
 # 计数器：只增不减，算速率
 LLM_CALLS = Counter(
-    "liuhao_llm_calls_total",
+    "jarvis_llm_calls_total",
     "LLM API 调用总数",
     ["provider", "model", "result"],       # result: ok|error|timeout
 )
 
 # 直方图：延迟分布（P50/P95/P99）
 LLM_LATENCY = Histogram(
-    "liuhao_llm_call_duration_seconds",
+    "jarvis_llm_call_duration_seconds",
     "LLM 调用延迟",
     ["provider", "model"],
     buckets=(0.5, 1, 2, 5, 10, 30, 60, 120),
@@ -131,14 +131,14 @@ LLM_LATENCY = Histogram(
 
 # 成本追踪（智能体系统特有）
 LLM_TOKENS = Counter(
-    "liuhao_llm_tokens_total",
+    "jarvis_llm_tokens_total",
     "LLM token 消耗",
     ["provider", "model", "kind"],         # kind: input|output
 )
 
 # 仪表盘瞬时值
 AGENTS_ACTIVE = Gauge(
-    "liuhao_agents_active",
+    "jarvis_agents_active",
     "当前活跃智能体数",
     ["runtime_pod"],
 )
@@ -187,35 +187,35 @@ def call_llm(provider: str, model: str, prompt: str):
 
 | 指标 | 类型 | 说明 |
 |------|------|------|
-| `liuhao_agents_active` | Gauge | 活跃智能体数（按 runtime） |
-| `liuhao_tasks_completed_total{result}` | Counter | 任务完成/失败/超时 |
-| `liuhao_task_duration_seconds` | Histogram | 任务端到端耗时 |
-| `liuhao_llm_tokens_total{kind}` | Counter | token 消耗（成本） |
-| `liuhao_llm_calls_total{result}` | Counter | LLM 调用成功率 |
-| `liuhao_memory_operations_total{layer,op}` | Counter | 四层记忆读写 |
-| `liuhao_saga_active` / `liuhao_saga_compensated_total` | Gauge/Counter | Saga 健康 |
-| `liuhao_circuit_breaker_state{circuit}` | Gauge | 熔断器状态 0/1/2 |
-| `liuhao_policy_denials_total{policy}` | Counter | 策略拒绝（安全信号） |
-| `liuhao_bus_lag_seconds{topic}` | Gauge | 消息总线消费延迟 |
+| `jarvis_agents_active` | Gauge | 活跃智能体数（按 runtime） |
+| `jarvis_tasks_completed_total{result}` | Counter | 任务完成/失败/超时 |
+| `jarvis_task_duration_seconds` | Histogram | 任务端到端耗时 |
+| `jarvis_llm_tokens_total{kind}` | Counter | token 消耗（成本） |
+| `jarvis_llm_calls_total{result}` | Counter | LLM 调用成功率 |
+| `jarvis_memory_operations_total{layer,op}` | Counter | 四层记忆读写 |
+| `jarvis_saga_active` / `jarvis_saga_compensated_total` | Gauge/Counter | Saga 健康 |
+| `jarvis_circuit_breaker_state{circuit}` | Gauge | 熔断器状态 0/1/2 |
+| `jarvis_policy_denials_total{policy}` | Counter | 策略拒绝（安全信号） |
+| `jarvis_bus_lag_seconds{topic}` | Gauge | 消息总线消费延迟 |
 
 ### 成本看板核心 PromQL
 
 ```promql
 # 每小时 LLM 成本（按 token 单价表）
 sum by (model) (
-  increase(liuhao_llm_tokens_total{kind="input"}[1h])
-) * on(model) group_left liuhao_model_input_price
+  increase(jarvis_llm_tokens_total{kind="input"}[1h])
+) * on(model) group_left jarvis_model_input_price
 +
 sum by (model) (
-  increase(liuhao_llm_tokens_total{kind="output"}[1h])
-) * on(model) group_left liuhao_model_output_price
+  increase(jarvis_llm_tokens_total{kind="output"}[1h])
+) * on(model) group_left jarvis_model_output_price
 ```
 
 ---
 
 ## 告警规则
 
-### /etc/prometheus/rules/liuhao.yaml
+### /etc/prometheus/rules/jarvis.yaml
 
 ```yaml
 groups:
@@ -233,7 +233,7 @@ groups:
           runbook: https://wiki.example.com/runbooks/high-error-rate
 
       - alert: APIGatewayDown
-        expr: up{job="liuhao-pods", app="api-gateway"} == 0
+        expr: up{job="jarvis-pods", app="api-gateway"} == 0
         for: 1m
         labels: { severity: critical }
         annotations:
@@ -244,7 +244,7 @@ groups:
       - alert: LLMProviderFailureStorm
         expr: |
           sum by (provider) (
-            rate(liuhao_llm_calls_total{result!="ok"}[5m])
+            rate(jarvis_llm_calls_total{result!="ok"}[5m])
           ) > 5
         for: 5m
         labels: { severity: warning }
@@ -253,8 +253,8 @@ groups:
 
       - alert: LLMCostBudgetBurn
         expr: |
-          sum(increase(liuhao_llm_tokens_total[1h]))
-            > on() group_left() (liuhao_daily_token_budget / 24 * 3)
+          sum(increase(jarvis_llm_tokens_total[1h]))
+            > on() group_left() (jarvis_daily_token_budget / 24 * 3)
         for: 1h
         labels: { severity: warning }
         annotations:
@@ -263,14 +263,14 @@ groups:
   - name: agent_runtime
     rules:
       - alert: SagaCompensationStorm
-        expr: rate(liuhao_saga_compensated_total[10m]) > 0.1
+        expr: rate(jarvis_saga_compensated_total[10m]) > 0.1
         for: 10m
         labels: { severity: critical }
         annotations:
           summary: "Saga 补偿频率异常，可能存在系统性故障"
 
       - alert: BusConsumerLag
-        expr: liuhao_bus_lag_seconds > 60
+        expr: jarvis_bus_lag_seconds > 60
         for: 10m
         labels: { severity: warning }
         annotations:
@@ -286,7 +286,7 @@ groups:
 
       - alert: PodRestartStorm
         expr: |
-          increase(kube_pod_container_status_restarts_total{namespace="liuhao"}[1h]) > 5
+          increase(kube_pod_container_status_restarts_total{namespace="jarvis"}[1h]) > 5
         for: 15m
         labels: { severity: warning }
 ```
@@ -310,7 +310,7 @@ route:
 receivers:
   - name: slack-default
     slack_configs:
-      - channel: "#liuhao-alerts"
+      - channel: "#jarvis-alerts"
         api_url: ${SLACK_WEBHOOK}
   - name: pagerduty
     pagerduty_configs:
@@ -350,12 +350,12 @@ receivers:
       {
         "name": "namespace",
         "type": "query",
-        "query": "label_values(liuhao_llm_calls_total, namespace)"
+        "query": "label_values(jarvis_llm_calls_total, namespace)"
       },
       {
         "name": "model",
         "type": "query",
-        "query": "label_values(liuhao_llm_calls_total{namespace=\"$namespace\"}, model)",
+        "query": "label_values(jarvis_llm_calls_total{namespace=\"$namespace\"}, model)",
         "multi": true,
         "includeAll": true
       }
@@ -367,7 +367,7 @@ receivers:
       "type": "timeseries",
       "targets": [
         {
-          "expr": "histogram_quantile(0.99, sum by (model, le) (rate(liuhao_llm_call_duration_seconds_bucket{model=~\"$model\"}[5m])))"
+          "expr": "histogram_quantile(0.99, sum by (model, le) (rate(jarvis_llm_call_duration_seconds_bucket{model=~\"$model\"}[5m])))"
         }
       ]
     }
@@ -408,7 +408,7 @@ log.info("llm_call_completed",
 from opentelemetry import trace
 from opentelemetry.instrumentation.httpx import HTTPXClientInstrumentor
 
-tracer = trace.get_tracer("liuhao.agent")
+tracer = trace.get_tracer("jarvis.agent")
 HTTPXClientInstrumentor().instrument()
 
 async def execute_task(task):

@@ -76,7 +76,7 @@ def test_local_5xx_is_reported_as_local_unreachable():
 
 def test_local_connection_failure_uses_local_copy():
     exc = ConnectionError("connection refused")
-    setattr(exc, "_liuhao_local_target", True)
+    setattr(exc, "_jarvis_local_target", True)
     copy = P.user_facing_failure(exc, model="stub-ok")
     assert "连不上本地服务" in copy
     assert "联系服务提供方" not in copy

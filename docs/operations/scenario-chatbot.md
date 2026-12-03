@@ -4,7 +4,7 @@
 
 ### 案例概述
 
-利用 LIUHAO X 构建一个智能客服机器人，支持：
+利用 Jarvis 构建一个智能客服机器人，支持：
 - 自然语言理解 (NLU)
 - 多轮对话管理
 - 插件扩展 (知识库检索、情感分析)
@@ -49,7 +49,7 @@ knowledge_metadata = PluginMetadata(
     version="2.0.0",
     description="企业知识库检索插件",
     plugin_type="integration",
-    author="LiuHao",
+    author="Jarvis",
     tags=["knowledge", "search", " retrieval"]
 )
 

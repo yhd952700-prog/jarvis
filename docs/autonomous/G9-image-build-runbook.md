@@ -29,7 +29,7 @@ simulated, mocked, or inferred.
 ## 1. Environment evidence (real, captured)
 
 Machine: `MINGW64_NT-10.0-19045` (Windows 10 build 19045), host `XNG-20260709YFZ`.
-Python used: `D:/LiuHao-Data/UserRoot/.workbuddy/binaries/python/envs/default/Scripts/python.exe` → `Python 3.13.14`.
+Python used: `D:/Jarvis-Data/UserRoot/.workbuddy/binaries/python/envs/default/Scripts/python.exe` → `Python 3.13.14`.
 
 ### 1.1 `docker --version`
 
@@ -126,7 +126,7 @@ silently vanished is far worse than one that goes red.
 ### 2.3 Real run in this environment (verbatim)
 
 ```
-D:/LiuHao-Data/UserRoot/.workbuddy/binaries/python/envs/default/Scripts/python.exe \
+D:/Jarvis-Data/UserRoot/.workbuddy/binaries/python/envs/default/Scripts/python.exe \
     scripts/verify_image_build.py
 ```
 
@@ -134,7 +134,7 @@ D:/LiuHao-Data/UserRoot/.workbuddy/binaries/python/envs/default/Scripts/python.e
 
 ==========================================================================
 G9b REAL IMAGE BUILD + BOOT + HEALTH GATE
-repo: D:\LiuHao-AI-OS
+repo: D:\Jarvis-AI-OS
 ran : 2026-10-01T16:34:22.905877+00:00
 SCOPE: locally built STAGING image. NOT a production deployment.
        Production target/registry = SOVEREIGN HUMAN DECISION.
@@ -216,28 +216,28 @@ environment gap, not a rubber stamp.
 docker info
 
 # 2. build (repo root; multi-stage: node console build -> python deps -> slim runtime)
-docker build -t liuhao-ai-os:staging .
+docker build -t jarvis-ai-os:staging .
 
 # 3. boot on host port 18000 (NEVER 8000/8010/9090/9093 — reserved)
-docker run -d --name liuhao-staging-verify \
+docker run -d --name jarvis-staging-verify \
   -p 18000:8000 \
   -e PORT=8000 \
   -e APP_ENV=staging \
-  -e LIUHAO_KERNEL_POLICY_ENFORCE=CRITICAL \
+  -e JARVIS_KERNEL_POLICY_ENFORCE=CRITICAL \
   -e AUDIT_DB_PATH=/app/data/audit_store.db \
-  -e DATABASE_URL=sqlite:////app/data/liuhao_ai_os.db \
+  -e DATABASE_URL=sqlite:////app/data/jarvis_ai_os.db \
   -e JWT_SECRET_KEY=staging-dev-only-insecure \
-  liuhao-ai-os:staging
+  jarvis-ai-os:staging
 
 # 4. wait for healthy, then probe
-docker inspect -f '{{.State.Health.Status}}' liuhao-staging-verify
+docker inspect -f '{{.State.Health.Status}}' jarvis-staging-verify
 curl -s http://localhost:18000/v1/health
 curl -s http://localhost:18000/v1/ready
 curl -s http://localhost:18000/v1/metrics/prometheus | head
 
 # 5. logs, then clean up (image is kept deliberately)
-docker logs liuhao-staging-verify
-docker rm -f liuhao-staging-verify
+docker logs jarvis-staging-verify
+docker rm -f jarvis-staging-verify
 ```
 
 Or just run the gate, which does all of the above and exits non-zero on failure:
@@ -334,7 +334,7 @@ container on a daemon-equipped host.
 | Step | Status |
 | --- | --- |
 | Daemon reachable (`docker info` OK) | ❌ blocked here |
-| `docker build -t liuhao-ai-os:staging .` succeeds | ❌ not executed |
+| `docker build -t jarvis-ai-os:staging .` succeeds | ❌ not executed |
 | Image ID + size + duration recorded | ❌ not executed |
 | Container reaches `healthy` | ❌ not executed |
 | `/v1/health` → 200 with body | ❌ not executed |
@@ -353,7 +353,7 @@ container on a daemon-equipped host.
 - Which registry/host receives the image.
 - Whether the image is ever promoted beyond staging.
 - Real secrets and where they come from (secret manager, never inline).
-- Whether `LIUHAO_KERNEL_POLICY_ENFORCE=CRITICAL` is the right posture for the
+- Whether `JARVIS_KERNEL_POLICY_ENFORCE=CRITICAL` is the right posture for the
   target environment.
 - Database backend for non-staging (Postgres vs SQLite).
 

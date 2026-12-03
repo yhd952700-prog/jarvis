@@ -1,5 +1,5 @@
 """
-Subprocess Sandbox Backend for LiuHao AI OS
+Subprocess Sandbox Backend for Jarvis AI OS
 
 Fallback sandbox using Python subprocess with resource limits.
 Provides basic isolation when gVisor/Docker are unavailable.

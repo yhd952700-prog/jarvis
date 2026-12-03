@@ -40,8 +40,8 @@ __all__ = [
     "sanitize_workspace_path",
 ]
 
-_ENV_KEY = "LIUHAO_WORKSPACE_ROOT"
-_WINDOWS_PREFERRED = "D:\\LiuHao-Workspace"
+_ENV_KEY = "JARVIS_WORKSPACE_ROOT"
+_WINDOWS_PREFERRED = "D:\\Jarvis-Workspace"
 
 
 class WorkspaceViolation(ValueError):
@@ -56,11 +56,11 @@ def default_root() -> str:
     """
     if sys.platform.startswith("win") and os.path.isdir("D:\\"):
         return _WINDOWS_PREFERRED
-    return os.path.join(os.path.expanduser("~"), "LiuHao-Workspace")
+    return os.path.join(os.path.expanduser("~"), "Jarvis-Workspace")
 
 
 def workspace_root() -> str:
-    """当前允许根（绝对路径）。环境变量 ``LIUHAO_WORKSPACE_ROOT`` 优先。"""
+    """当前允许根（绝对路径）。环境变量 ``JARVIS_WORKSPACE_ROOT`` 优先。"""
     raw = (os.environ.get(_ENV_KEY) or "").strip()
     return os.path.abspath(raw) if raw else os.path.abspath(default_root())
 

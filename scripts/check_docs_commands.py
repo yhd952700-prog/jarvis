@@ -135,10 +135,10 @@ INSTALLED_ONLY_PREFIXES = {
     "%localappdata%/": "用户级安装/数据目录",
 }
 INSTALLED_ONLY_NAMES = {
-    "liuhao.bat": "安装版生成的控制台入口（packaging/stage_payload.py）",
-    "d:\\liuhao": "安装版默认程序目录",
-    "d:\\liuhaodata": "安装版默认数据目录",
-    "d:\\liuhaobackups": "安装版默认备份目录",
+    "jarvis.bat": "安装版生成的控制台入口（packaging/stage_payload.py）",
+    "d:\\jarvis": "安装版默认程序目录",
+    "d:\\jarvisdata": "安装版默认数据目录",
+    "d:\\jarvisbackups": "安装版默认备份目录",
 }
 
 #: 外部部署模型（仓库里没有这些目录）：只标注“未校验”，不判红。
@@ -173,7 +173,7 @@ UNTAGGED_PREFIXES = (
     "ipconfig",
     "winget",
     "ollama",
-    "liuhao ",
+    "jarvis ",
     "alembic",
     "cargo",
     "make ",
@@ -206,9 +206,9 @@ INLINE_PREFIXES = (
     "python -m ",
     ".venv\\Scripts\\python",
     "runtime\\python",
-    "liuhao ",
+    "jarvis ",
     "scripts\\",
-    "liuhao.bat",
+    "jarvis.bat",
     "powershell ",
     "curl ",
 )
@@ -647,7 +647,7 @@ def check_paths(doc: Path, site: Site, skip: tuple[str, ...] = ()) -> list[Issue
         if (ROOT / normalized).exists():
             continue
         if re.match(r"^[a-z]:/", normalized, re.I):
-            # 盘符路径只要不是安装版的固定布局（D:\LiuHao…），就是用户自选目录的示例，
+            # 盘符路径只要不是安装版的固定布局（D:\Jarvis…），就是用户自选目录的示例，
             # 例如 D:\releases、D:\snap，无法在仓库侧判定存在性。
             continue
         if normalized.endswith(".whl"):
@@ -723,7 +723,7 @@ def check_module_target(doc: Path, site: Site, module: str, tokens: list[str]) -
             Issue(
                 doc, site.section, site.line, site.text,
                 f"模块不能用 -m 运行（缺 __main__.py 或 __main__ 守卫）：{module}",
-                "改用真实入口：python -m uvicorn src.gateway.main:app，或 python scripts\\start_liuhao.py",
+                "改用真实入口：python -m uvicorn src.gateway.main:app，或 python scripts\\start_jarvis.py",
             )
         )
         return issues
@@ -829,10 +829,10 @@ def explain_execution(line: str) -> str:
         return "环境变量赋值：可在当前会话干跑，无副作用"
     py = PY_RE.match(stripped)
     if not py:
-        if stripped.startswith("liuhao "):
-            return "不可执行：本仓库没有 liuhao 入口（pyproject 无 [project.scripts]）"
-        if stripped.lower().startswith("liuhao.bat"):
-            return "不可执行：安装版入口（仓库无 LiuHao.bat，packaging 时生成）"
+        if stripped.startswith("jarvis "):
+            return "不可执行：本仓库没有 jarvis 入口（pyproject 无 [project.scripts]）"
+        if stripped.lower().startswith("jarvis.bat"):
+            return "不可执行：安装版入口（仓库无 Jarvis.bat，packaging 时生成）"
         if stripped.startswith(("powershell", "pwsh")):
             return "不可执行：会调用构建脚本（可能写 dist/）"
         if re.match(r"^(?:scripts|src|packaging|installer)[\\/]\S+$", stripped):
@@ -972,13 +972,13 @@ def analyze(sites: list[Site]) -> tuple[list[Issue], list[Issue], list[Site]]:
             elif tokens:
                 skipped.append(site)
                 handled = True
-        if line.startswith("liuhao ") and not handled:
-            missing = PY_RE.match("liuhao " + line.split(" ", 1)[1]) is None
+        if line.startswith("jarvis ") and not handled:
+            missing = PY_RE.match("jarvis " + line.split(" ", 1)[1]) is None
             if missing:
                 issues.append(
                     Issue(
                         site.doc, site.section, site.line, site.text,
-                        "liuhao 命令不由本仓库提供（pyproject 没有 [project.scripts]），照抄会报“不是内部或外部命令”",
+                        "jarvis 命令不由本仓库提供（pyproject 没有 [project.scripts]），照抄会报“不是内部或外部命令”",
                         "改成 python -m src.cli …（子命令以源码 src/cli 为准）",
                     )
                 )

@@ -16,8 +16,8 @@
 
 | 目的 | 入口 |
 | --- | --- |
-| 源码一键启动（网关 8080 + 控制台 5173） | `start-liuhao.bat`，或 `.venv\Scripts\python.exe scripts\start_liuhao.py` |
-| 只起后端 | `.venv\Scripts\python.exe scripts\start_liuhao.py --backend-only` |
+| 源码一键启动（网关 8080 + 控制台 5173） | `start-jarvis-gateway.bat`，或 `.venv\Scripts\python.exe scripts\start_jarvis.py` |
+| 只起后端 | `.venv\Scripts\python.exe scripts\start_jarvis.py --backend-only` |
 | 端到端冒烟 | `.venv\Scripts\python.exe scripts\smoke_mvp.py` |
 | 真实对话（HTTP） | `curl --noproxy '*' -X POST http://127.0.0.1:8080/v1/chat -H "Content-Type: application/json" -d '{"message":"你好","session_id":"demo"}'` |
 | 健康探针 | `curl --noproxy '*' http://127.0.0.1:8080/v1/health` |
@@ -25,12 +25,12 @@
 完整安装、登录与排障见 [`docs/END-USER-GUIDE.md`](docs/END-USER-GUIDE.md)；
 运行手册见 [`docs/RUN.md`](docs/RUN.md)。
 
-> **源码直调（已实测）**：`LiuHaoAssistant.chat()` 需要显式审计库路径，否则会拒绝启动：
+> **源码直调（已实测）**：`JarvisAssistant.chat()` 需要显式审计库路径，否则会拒绝启动：
 >
 > ```powershell
-> $env:LIUHAO_DATA_DIR="$env:TEMP\liuhao-demo"
-> $env:AUDIT_DB_PATH="$env:LIUHAO_DATA_DIR\audit_store.db"
-> .venv\Scripts\python.exe -c "from src.ai.liuhao import LiuHaoAssistant; a=LiuHaoAssistant(name='demo', profile_principal='demo', audit_principal='demo'); print(a.chat('你好')['status'])"
+> $env:JARVIS_DATA_DIR="$env:TEMP\jarvis-demo"
+> $env:AUDIT_DB_PATH="$env:JARVIS_DATA_DIR\audit_store.db"
+> .venv\Scripts\python.exe -c "from src.ai.jarvis import JarvisAssistant; a=JarvisAssistant(name='demo', profile_principal='demo', audit_principal='demo'); print(a.chat('你好')['status'])"
 > ```
 >
 > 2026-11-08 实测输出 `completed`；未配置模型时正文是
@@ -40,7 +40,7 @@
 
 | 旧教程里的路径（不存在） | 当前真实位置 |
 | --- | --- |
-| `src.agents.agent_factory` | [`src/ai/agent_factory.py`](src/ai/agent_factory.py)（助手主控见 [`src/ai/liuhao.py`](src/ai/liuhao.py)；HTTP 入口 [`src/gateway/chat.py`](src/gateway/chat.py)） |
+| `src.agents.agent_factory` | [`src/ai/agent_factory.py`](src/ai/agent_factory.py)（助手主控见 [`src/ai/jarvis.py`](src/ai/jarvis.py)；HTTP 入口 [`src/gateway/chat.py`](src/gateway/chat.py)） |
 | `src.memory.working_memory` | [`src/ai/memory/working_memory.py`](src/ai/memory/working_memory.py) |
 | `src.memory.semantic_network` | [`src/ai/memory/semantic_network.py`](src/ai/memory/semantic_network.py) |
 | `src.collaboration.message_bus` | [`src/workflow/event_bus.py`](src/workflow/event_bus.py) |
@@ -70,7 +70,7 @@
 ### 1.3 配置
 
 不要手抄密钥到代码里。真实配置入口是控制台 **系统设置 → 模型管理**，
-或启动进程的环境变量（如 `LIUHAO_CONTEXT_WINDOW`）。安装版的数据目录、
+或启动进程的环境变量（如 `JARVIS_CONTEXT_WINDOW`）。安装版的数据目录、
 日志与 `app.env` 位置见 [`docs/INSTALL-WINDOWS.md`](docs/INSTALL-WINDOWS.md)。
 
 ---
@@ -80,7 +80,7 @@
 **设计意图**：一条消息进来，依次经过「授权 → 生成 → 记忆 → 审计」四步，
 任何一步失败都如实登记，不伪造回答。
 
-**当前实现**：`src/ai/liuhao.py` 的 `LiuHaoAssistant` 是主控；
+**当前实现**：`src/ai/jarvis.py` 的 `JarvisAssistant` 是主控；
 HTTP 面是 `src/gateway/chat.py`；未配置模型时回落演示 Provider，
 回复以 `[演示数据] 还没有配置模型，因此无法生成真实回答。` 开头。
 
@@ -115,7 +115,7 @@ HTTP 面是 `src/gateway/chat.py`；未配置模型时回落演示 Provider，
 - 任务图与执行：[`src/ai/goal_task_graph.py`](src/ai/goal_task_graph.py)、[`src/ai/agent_runtime.py`](src/ai/agent_runtime.py)
 - 目标/员工管理接口：[`src/gateway/ai_management.py`](src/gateway/ai_management.py)
 
-**怎么体验**：控制台「鎏灏管家」「我的员工」「目标与任务」三页就是它的产品面。
+**怎么体验**：控制台「贾维斯管家」「我的员工」「目标与任务」三页就是它的产品面。
 本文不再给 `MultiAgentTeam(...)` 示例——当前没有同名团队类。
 
 ---

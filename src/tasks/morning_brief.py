@@ -44,16 +44,16 @@ from zoneinfo import ZoneInfo
 from src.common.engines import data_dir
 from src.tasks.briefing import BRIEFING_TIMEZONE
 
-logger = logging.getLogger("liuhao.tasks.morning_brief")
+logger = logging.getLogger("jarvis.tasks.morning_brief")
 
 #: 本地排程器作业名（local_handlers 注册；与情报周报同一命名先例）。
-MORNING_BRIEF_JOB = "liuhao.morning_brief.daily"
-MORNING_BRIEF_KEY_PREFIX = "liuhao.morning_brief.daily"
+MORNING_BRIEF_JOB = "jarvis.morning_brief.daily"
+MORNING_BRIEF_KEY_PREFIX = "jarvis.morning_brief.daily"
 
 #: 简报存档目录覆盖变量；默认 data/morning_briefs。
-ARCHIVE_DIR_ENV = "LIUHAO_MORNING_BRIEF_DIR"
+ARCHIVE_DIR_ENV = "JARVIS_MORNING_BRIEF_DIR"
 #: 每日生成时刻（本地时区整点）覆盖变量；默认早上 8 点。
-BRIEF_HOUR_ENV = "LIUHAO_MORNING_BRIEF_HOUR"
+BRIEF_HOUR_ENV = "JARVIS_MORNING_BRIEF_HOUR"
 DEFAULT_BRIEF_HOUR = 8
 
 #: 热点检索词（只读检索；web_research 会自己提炼关键词）。

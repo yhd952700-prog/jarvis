@@ -1,5 +1,5 @@
 """
-MCP (Model Context Protocol) Adapter for LiuHao AI OS
+MCP (Model Context Protocol) Adapter for Jarvis AI OS
 Enables integration with external tools and resources via MCP servers.
 
 实现已从 `mcp` 原始 SDK 的 `stdio_client` + `ClientSession` 换成 **FastMCP**
@@ -8,16 +8,16 @@ Enables integration with external tools and resources via MCP servers.
 
 1. ``transport="stdio"``：本地子进程，行为与旧实现一致（命令必须过白名单）；
 2. ``transport="http"``：远程 streamable HTTP，可选 Bearer token / OAuth；
-3. ``build_mcp_server()``：把鎏灏现有工具反向暴露成 MCP Server（当前暴露
+3. ``build_mcp_server()``：把贾维斯现有工具反向暴露成 MCP Server（当前暴露
    ``memory.search`` 与 ``system.status`` 两个 capability）。
 
 接线状态（2026-11-13，7-3 Step 1）：**内部只读工具已接进网关**。
 ``POST /v1/mcp/call``（``src/gateway/mcp.py``，Owner 专属、受
-``LIUHAO_MCP_ADAPTER_ENABLED`` 开关控制）可调通进程内 MCP Server 的
+``JARVIS_MCP_ADAPTER_ENABLED`` 开关控制）可调通进程内 MCP Server 的
 ``memory.search`` / ``system.status``（见 ``call_internal_tool``，走真实
 FastMCP 客户端 + 进程内传输）。开关关闭时 503、不静默。聊天主循环尚未
 自动调 MCP 工具（不在 make_tools 里），外部 MCP Server 仍默认不启用。
-运行时入口 ``initialize_mcp()`` 受 ``LIUHAO_MCP_ADAPTER_ENABLED`` 开关控制，
+运行时入口 ``initialize_mcp()`` 受 ``JARVIS_MCP_ADAPTER_ENABLED`` 开关控制，
 默认关闭。
 """
 
@@ -61,20 +61,20 @@ MCP_INTERNAL_TOOLS = ("memory.search", "system.status")
 
 
 class MCPDisabledError(RuntimeError):
-    """MCP 开关未开（LIUHAO_MCP_ADAPTER_ENABLED 默认关）：调工具前先开。"""
+    """MCP 开关未开（JARVIS_MCP_ADAPTER_ENABLED 默认关）：调工具前先开。"""
 
 
 class MCPToolError(RuntimeError):
     """内部 MCP 工具调用本身返回了错误（不含开关未开、未知工具、超时）。"""
 
 # 显式开关。默认关闭 —— 打开后 initialize_mcp() 才会真正建立连接。
-MCP_ADAPTER_ENABLED_ENV = "LIUHAO_MCP_ADAPTER_ENABLED"
+MCP_ADAPTER_ENABLED_ENV = "JARVIS_MCP_ADAPTER_ENABLED"
 
 # STDIO 传输会直接执行配置里的 command 字符串（即便连接失败报错，底层命令也已执行
 # ——OX Security 2026 披露的架构级缺陷，影响 20 万+ 实例；Anthropic 称「行为符合
 # 预期」，拒绝修改协议）。因此在配置透传之前加一道命令白名单：只允许已知的解释器
 # 与包运行器，禁止任意可执行文件。可用逗号分隔覆盖。
-MCP_STDIO_ALLOWLIST_ENV = "LIUHAO_MCP_STDIO_ALLOWED_COMMANDS"
+MCP_STDIO_ALLOWLIST_ENV = "JARVIS_MCP_STDIO_ALLOWED_COMMANDS"
 DEFAULT_STDIO_ALLOWED_COMMANDS = (
     "python", "python3", "py", "node", "npx", "uv", "uvx", "docker",
 )
@@ -719,9 +719,9 @@ def build_mcp_server(
     principal: str,
     status_fn: Optional[Callable[[], Dict[str, Any]]] = None,
     *,
-    name: str = "liuhao-ai-os",
+    name: str = "jarvis-ai-os",
 ) -> FastMCP:
-    """把鎏灏现有工具反向暴露为 MCP Server。
+    """把贾维斯现有工具反向暴露为 MCP Server。
 
     当前只暴露 ``MCP_SERVER_EXPOSED_CAPABILITIES``（memory.search / system.status），
     其余 kernel_tools 工具（审计查询、受限 Python 计算、文件世界接口等）**不暴露**，
@@ -783,7 +783,7 @@ def get_mcp_adapter(config_path: Optional[str] = None) -> MCPAdapter:
 async def initialize_mcp(config_path: Optional[str] = None) -> MCPAdapter:
     """Initialize MCP adapter and connect to all servers.
 
-    受 ``LIUHAO_MCP_ADAPTER_ENABLED`` 控制：开关关闭（默认）时只返回适配器实例，
+    受 ``JARVIS_MCP_ADAPTER_ENABLED`` 控制：开关关闭（默认）时只返回适配器实例，
     不建立任何连接，并留一条明确的 info 日志 —— 不做「静默不接线」。
     """
     adapter = get_mcp_adapter(config_path)
@@ -827,7 +827,7 @@ async def call_internal_tool(
     """
     if not is_adapter_enabled():
         raise MCPDisabledError(
-            "MCP 未启用：请先在环境变量里打开 LIUHAO_MCP_ADAPTER_ENABLED=1"
+            "MCP 未启用：请先在环境变量里打开 JARVIS_MCP_ADAPTER_ENABLED=1"
             "（默认关闭；打开后只调内部只读工具）"
         )
     if tool_name not in MCP_INTERNAL_TOOLS:

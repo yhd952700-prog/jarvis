@@ -29,7 +29,7 @@ MIXED_WORKERS = 20
 MIXED_ROUNDS = 10
 
 
-def _store(tmp_path, name="liuhao_employees.json") -> EmployeeStore:
+def _store(tmp_path, name="jarvis_employees.json") -> EmployeeStore:
     return EmployeeStore(path=os.path.join(str(tmp_path), name))
 
 
@@ -66,8 +66,8 @@ def test_concurrent_hire_persists_all_ten(tmp_path):
 
 def test_concurrent_read_modify_write_counts_are_exact(tmp_path):
     """5 线程 × 200 次读-改-写：agent 计数必须等于 1000（一次都不丢）。"""
-    _store(tmp_path).create_employee(name="liuhao-default", agent_count=3)
-    path = os.path.join(str(tmp_path), "liuhao_employees.json")
+    _store(tmp_path).create_employee(name="jarvis-default", agent_count=3)
+    path = os.path.join(str(tmp_path), "jarvis_employees.json")
 
     barrier = threading.Barrier(RMW_THREADS)
     errors = []
@@ -78,7 +78,7 @@ def test_concurrent_read_modify_write_counts_are_exact(tmp_path):
             barrier.wait(timeout=30)
             for _ in range(RMW_ROUNDS):
                 store = EmployeeStore(path=path)  # 每个"请求"一个新实例
-                emp = store.create_employee(name="liuhao-default")
+                emp = store.create_employee(name="jarvis-default")
                 first = next(iter(emp.agents.values()))
                 first.completed_tasks += 1
                 store.save(emp)
@@ -95,7 +95,7 @@ def test_concurrent_read_modify_write_counts_are_exact(tmp_path):
         thread.join(timeout=180)
 
     assert errors == [], f"并发写入出现异常：{errors[:5]}"
-    final = EmployeeStore(path=path).load("liuhao-default")
+    final = EmployeeStore(path=path).load("jarvis-default")
     assert final is not None
     actual = next(iter(final.agents.values())).completed_tasks
     assert actual == RMW_THREADS * RMW_ROUNDS
@@ -103,7 +103,7 @@ def test_concurrent_read_modify_write_counts_are_exact(tmp_path):
 
 def test_multiple_store_instances_alternate_writes(tmp_path):
     """实例级锁失效的根因：多个 store 实例交替写同一文件也不能互相覆盖。"""
-    path = os.path.join(str(tmp_path), "liuhao_employees.json")
+    path = os.path.join(str(tmp_path), "jarvis_employees.json")
     stores = [EmployeeStore(path=path) for _ in range(6)]
     stores[0].create_employee(name="shared", agent_count=2)
 
@@ -145,7 +145,7 @@ def test_multiple_store_instances_alternate_writes(tmp_path):
 
 def test_corrupt_store_refuses_write_instead_of_wiping(tmp_path):
     """读回损坏时写入必须显式失败，绝不能用空快照覆盖唯一副本。"""
-    path = os.path.join(str(tmp_path), "liuhao_employees.json")
+    path = os.path.join(str(tmp_path), "jarvis_employees.json")
     with open(path, "w", encoding="utf-8") as handle:
         handle.write("{not valid json")
 
@@ -164,7 +164,7 @@ def test_twenty_workers_mixed_ops_ten_rounds_no_loss(tmp_path):
     每个操作都 new 一个 store 实例（与"每个请求 new 一个 store"的真实路径一致），
     每轮结束后用全新实例从磁盘读回，逐条核对。
     """
-    path = os.path.join(str(tmp_path), "liuhao_employees.json")
+    path = os.path.join(str(tmp_path), "jarvis_employees.json")
     _store(tmp_path).create_employee(name="seed", agent_count=1)
     errors = []
     errors_lock = threading.Lock()
@@ -218,7 +218,7 @@ def test_twenty_workers_mixed_ops_ten_rounds_no_loss(tmp_path):
 
 def test_killed_mid_write_leaves_complete_json(tmp_path):
     """写一半进程被杀：磁盘上只能是旧的完整版或新的完整版，不能是半个 JSON。"""
-    path = os.path.join(str(tmp_path), "liuhao_employees.json")
+    path = os.path.join(str(tmp_path), "jarvis_employees.json")
     repo_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     script = os.path.join(str(tmp_path), "writer.py")
     with open(script, "w", encoding="utf-8") as handle:

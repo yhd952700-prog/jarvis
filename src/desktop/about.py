@@ -27,7 +27,7 @@ from . import DATA_DIR, LOG_DIR, REPO_ROOT, diagnostics_dir
 from ..brand import BRAND_LOCKUP
 
 APP_NAME = BRAND_LOCKUP
-_PACKAGE_NAME = "liuhao-ai-os"
+_PACKAGE_NAME = "jarvis-ai-os"
 
 
 def _no_window_flags() -> int:

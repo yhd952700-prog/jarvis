@@ -1,5 +1,5 @@
 """
-Security module for LiuHao AI OS.
+Security module for Jarvis AI OS.
 
 Provides comprehensive security capabilities including:
 - Encryption and key management (encryption.py)

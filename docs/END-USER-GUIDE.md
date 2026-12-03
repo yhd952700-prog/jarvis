@@ -4,7 +4,7 @@
 >
 > **版本差异（先对号）**：0.1.0 的安装包只有**命令行向导**；0.1.1 起才有图形「贾维斯首次设置」窗口。
 > 若你双击后只看到黑窗口逐项提问（`[1/2]` 管理员账号 → `[2/2]` 选模型 `1`/`2`/`0`），说明是 0.1.0：
-> 按黑窗口里的提示答完即可（默认账号 `liuhao`，选 `0` 跳过模型），登录、聊天、模型管理的步骤与本文相同。
+> 按黑窗口里的提示答完即可（默认账号 `jarvis`，选 `0` 跳过模型），登录、聊天、模型管理的步骤与本文相同。
 
 适用 Windows 10 / 11（64 位）。全程**不需要管理员权限**，安装包**不含任何模型**，也不需要你自己装 Python。
 
@@ -18,11 +18,11 @@
 ## 第 1 步：下载
 
 **当前交付方式：公网发布页已上线（GitHub Pages 独立仓库）——
-<https://yhd952700-prog.github.io/liuhao-release/>；也可以从构建输出目录取同一批产物。**
+<https://yhd952700-prog.github.io/jarvis-release/>；也可以从构建输出目录取同一批产物。**
 除这两个来源外，不要从网盘/聊天附件安装：
 
-- `LiuHao-Setup-0.1.1.exe`——安装包；文件名、体积、SHA256 以发布页下载卡为准
-- 发布页同时给出的 `SHA256SUMS.txt`——安装包与升级包 `liuhao-0.1.1-upgrade.zip`
+- `Jarvis-Setup-0.1.1.exe`——安装包；文件名、体积、SHA256 以发布页下载卡为准
+- 发布页同时给出的 `SHA256SUMS.txt`——安装包与升级包 `jarvis-0.1.1-upgrade.zip`
   的校验值都登记在这同一份表里
 
 > **版本口径**：源码与安装包为 `0.2.2`（单机自用，不对外发布）。
@@ -48,19 +48,19 @@
 
 1. 双击 `Jarvis-Setup-<版本号>.exe`。
    - Windows 弹出“未知发布者”：点 **更多信息 → 仍要运行**。这是自签名程序未导入信任时的正常提示。
-   - 程序默认装到 `D:\Jarvis`，数据默认在 `D:\LiuHaoData`，不写系统目录，也不弹 UAC。
+   - 程序默认装到 `D:\Jarvis`，数据默认在 `D:\JarvisData`，不写系统目录，也不弹 UAC。
    - D 盘不可用（不存在 / 不可写 / 是可移动盘）时：
-     程序目录自动回退到 `%LOCALAPPDATA%\Programs\LiuHao`（用户级目录，普通双击安装
-     **不会弹 UAC**）；只有你主动“以管理员身份运行”安装包时，程序才回退到 `%ProgramFiles%\LiuHao`。
+     程序目录自动回退到 `%LOCALAPPDATA%\Programs\Jarvis`（用户级目录，普通双击安装
+     **不会弹 UAC**）；只有你主动“以管理员身份运行”安装包时，程序才回退到 `%ProgramFiles%\Jarvis`。
      数据目录：安装向导会多出「数据目录」页让你确认/改选，D 盘不可用时通常预填
-     `%LOCALAPPDATA%\LiuHao\data`。没有检测到可用非系统盘时，数据目录和备份目录都
-     自动落到 `%LOCALAPPDATA%\LiuHao`，安装继续、不会中断；向导会提示
+     `%LOCALAPPDATA%\Jarvis\data`。没有检测到可用非系统盘时，数据目录和备份目录都
+     自动落到 `%LOCALAPPDATA%\Jarvis`，安装继续、不会中断；向导会提示
      「没有检测到非系统盘，数据与备份都在 C 盘，建议预留空间」。也可以手动改选
-     非系统盘目录（例如 `E:\LiuHaoData`）。
+     非系统盘目录（例如 `E:\JarvisData`）。
      回退原因和实际位置会写在安装向导的「准备安装」页；只有发生回退安装时，
      程序目录下才会生成 `安装位置说明.txt`（正常装到 D 盘不生成）。
    - 已经装在 C 盘的老用户：覆盖安装/升级保持原位置不变，不会被新默认值改走。
-   - 实际数据目录以程序目录下的 `data-dir.txt` 为准，下面提到 `D:\LiuHaoData`
+   - 实际数据目录以程序目录下的 `data-dir.txt` 为准，下面提到 `D:\JarvisData`
      的地方都按这个文件的实际内容理解。
 2. 安装向导弹出时读过说明，直接下一步；建议保留“创建桌面快捷方式”。
 3. 安装完成后勾选“立即启动”，或双击桌面上的 **Jarvis · 贾维斯**。
@@ -75,7 +75,7 @@
 > 双击快捷方式启动的是**托盘常驻**形态：**关闭状态窗口只是隐藏到托盘**，网关继续运行，
 > 不会停服。真正退出请用托盘右键菜单的 **退出（停止网关并关闭托盘）**（状态窗口里的同名按钮等效）。
 > 托盘菜单的「停止服务（仅停网关，托盘保留）」只停网关、托盘仍保留。需要命令行模式（排障用）时，
-> 在程序目录运行 `LiuHao.bat --console`；源码仓库用 `scripts\start_liuhao.py`。
+> 在程序目录运行 `Jarvis.bat --console`；源码仓库用 `scripts\start_jarvis.py`。
 
 服务默认监听 `8080`（地址 `http://127.0.0.1:8080`）。**首启向导里可以换端口；日常启动如果端口被占，
 会告诉你占用原因并给出处理办法**，见下面的“端口被占用怎么换”。
@@ -95,7 +95,7 @@
 1. 看窗口最后几行：会写“网关端口 8080 已被占用（占用者：PID … 程序名）”——这就是占用原因。
 2. **处理一：关掉占用程序再试**：先关掉占用 8080 的程序（或重启电脑），再重新启动。
 3. **处理二：换端口**：首启向导里可以换；已完成首启的机器在启动入口填一个空闲端口（例如 8081）后重新启动，不用改快捷方式。
-4. 之后地址变成 `http://127.0.0.1:<你选的端口>`；以状态窗口「控制台：」那一行为准（`current_url.txt` 只是某次启动的快照，安装版 `LiuHao.bat` 启动会写、双击桌面图标不写，可能过期，不要依赖它）。
+4. 之后地址变成 `http://127.0.0.1:<你选的端口>`；以状态窗口「控制台：」那一行为准（`current_url.txt` 只是某次启动的快照，安装版 `Jarvis.bat` 启动会写、双击桌面图标不写，可能过期，不要依赖它）。
 5. 纯命令行 / 无桌面时不会弹窗：逐行打印「处理一／处理二」，复制「处理二」下面那条命令
    （含引号）重跑即可（命令里已给出候选端口，通常是 8081）；**返回码 2 表示没有启动**。
    源码 / 命令行也可直接 `--api-port 8081` 指定端口。
@@ -113,7 +113,7 @@
 
 ### 3.1 第 1 步 · 数据目录
 
-- 默认就是你的数据目录（通常 `D:\LiuHaoData`），**一般不用改**。
+- 默认就是你的数据目录（通常 `D:\JarvisData`），**一般不用改**。
 - 需要换位置就点 **浏览…** 选一个文件夹；换目录会换一套账号与数据，旧目录不会被迁移。
 - 窗口下方会显示日志文件路径，方便排错。
 
@@ -121,7 +121,7 @@
 
 字段逐字如下：
 
-- **账号（英文）**：例如 `liuhao`（就是以后登录用的账号）
+- **账号（英文）**：例如 `jarvis`（就是以后登录用的账号）
 - **显示名（可中文）**：中文或英文都行，例如 `贾维斯`；留空则与账号相同
 - **登录密码 / 确认密码**：输入时屏幕不显示，这是正常的。密码至少 8 位，且同时包含字母和数字。
 
@@ -162,8 +162,8 @@ base_url 与模型名以该平台文档为准。**没有 Key 就选第一项跳�
 地址会变成你选的新端口。
 
 地址以实际打开的控制台为准（桌面端是原生窗口；网页端＝浏览器访问，用 `--web` 启动或直接打开地址）。
-`<数据目录>\config\current_url.txt` 只是启动器 `scripts/start_liuhao.py` 在某次启动时写下的快照
-（安装版 `LiuHao.bat` 启动会写；双击桌面图标启动不写；源码 `start-liuhao.bat` 默认也不写），
+`<数据目录>\config\current_url.txt` 只是启动器 `scripts/start_jarvis.py` 在某次启动时写下的快照
+（安装版 `Jarvis.bat` 启动会写；双击桌面图标启动不写；源码 `start-jarvis.bat` 默认也不写），
 可能是旧端口/死 pid，**不要以它为准**。
 
 > 界面文字以已发布的 0.1.1 安装包为准；如果你看到的按钮/提示与此处不同，请截图反馈。
@@ -201,10 +201,10 @@ base_url 与模型名以该平台文档为准。**没有 Key 就选第一项跳�
 贾维斯会按模型窗口自动裁剪历史：保留最近几轮，更早的内容折成摘要。如果模型本身支持更大的窗口（例如 128k），而界面里暂时还没有窗口设置，可以在启动前用环境变量手动调大：
 
 ```powershell
-$env:LIUHAO_CONTEXT_WINDOW = "131072"
+$env:JARVIS_CONTEXT_WINDOW = "131072"
 ```
 
-- 优先级：`LIUHAO_CONTEXT_WINDOW` > 模型配置里的窗口值 > 内置模型家族表（gpt-4o=128k、claude=200k、deepseek=64k 等）> 保守 8192。
+- 优先级：`JARVIS_CONTEXT_WINDOW` > 模型配置里的窗口值 > 内置模型家族表（gpt-4o=128k、claude=200k、deepseek=64k 等）> 保守 8192。
 - 取值范围 2048–1000000；填了非数字或超范围的值会被忽略并回落到内置值，同时在服务端日志留一条 warn（`evt=context.window.invalid`），程序照常运行。
 - 这里只决定"一次发多少历史"，不会把模型的实际窗口变大；设得比模型真实窗口还大，上游仍可能拒绝。
 - 该变量要在启动贾维斯的那个进程（启动器或终端）里设置，改完重启一次生效。
@@ -214,7 +214,7 @@ $env:LIUHAO_CONTEXT_WINDOW = "131072"
 贾维斯每轮对话都会先估算这次要花多少（输入 + 输出），再和可用额度比对；余额不够就**直接拒绝**，不会先花出去再报错。
 
 - **默认额度是系统给的，不是你自己设的**：系统级 COST 配额默认 **100**（同一套系统资源账本）。所以初次使用看到额度时，不要以为自己填错过什么。
-- **想调整**：在启动贾维斯之前设置环境变量 `LIUHAO_DEFAULT_COST_QUOTA`（例如 `$env:LIUHAO_DEFAULT_COST_QUOTA = "400"`），重启后生效。这是系统默认额度，不是每条消息的硬上限。
+- **想调整**：在启动贾维斯之前设置环境变量 `JARVIS_DEFAULT_COST_QUOTA`（例如 `$env:JARVIS_DEFAULT_COST_QUOTA = "400"`），重启后生效。这是系统默认额度，不是每条消息的硬上限。
 - **token 怎么估**：没有拿到服务商的真实用量时，按保守上界估算——**中文 1 个字 ≈ 1 token**，英文/符号约 **4 个字符 ≈ 1 token**。中文估得偏多是有意为之：宁可提前提醒，也不让请求在模型侧超限失败。
 - **真实用量优先**：只要模型返回了真实 usage（输入/输出 token 数），就按真实值记账，估算只在拿不到真实值时才使用。
 - 因此被拒绝时提示是 **「本次调用会超出可用预算（按保守 token 估算）」**——这是额度不够（可以调整额度或换更便宜的模型），不是权限问题，也不必去改权限设置。
@@ -224,7 +224,7 @@ $env:LIUHAO_CONTEXT_WINDOW = "131072"
 ## 第 4 步：发第一条消息
 
 1. 控制台在原生窗口（WebView2）中自动打开；如果没出现，检查托盘图标。网页模式（`--web`）才用浏览器，手动访问 **`http://127.0.0.1:8080`**。
-   - 地址以实际打开的控制台为准（桌面端是原生窗口；网页端＝浏览器访问，用 `--web` 启动或直接打开地址）。`<数据目录>\config\current_url.txt` 只是某次启动的快照（安装版 `LiuHao.bat` 启动会写、双击桌面图标不写），可能过期，不要以它为准。
+   - 地址以实际打开的控制台为准（桌面端是原生窗口；网页端＝浏览器访问，用 `--web` 启动或直接打开地址）。`<数据目录>\config\current_url.txt` 只是某次启动的快照（安装版 `Jarvis.bat` 启动会写、双击桌面图标不写），可能过期，不要以它为准。
    - 如果启动时提示“端口 8080 已被占用”，程序不会自动换地址；按第 2 步的“端口被占用怎么换”处理后再访问。
 2. 用第 3 步建的管理员账号、密码登录。
 3. 点左侧 **自由对话**。在输入框里打一句话，例如“你好，介绍一下你自己”，回车发送。
@@ -270,13 +270,13 @@ $env:LIUHAO_CONTEXT_WINDOW = "131072"
    - 提示「网关进程在启动过程中退出」或日志里 `[FAIL] ...`：安装不完整或运行时被杀软隔离，先覆盖安装；
    - “端口 8080 已被占用（占用者：…）”：按第 2 步的“端口被占用怎么换”；
    - 提示缺少文件：重新运行安装包。
-2. **看日志。** 打开数据目录下的两个文件（默认 `D:\LiuHaoData`，实际位置看程序目录 `data-dir.txt`）：
+2. **看日志。** 打开数据目录下的两个文件（默认 `D:\JarvisData`，实际位置看程序目录 `data-dir.txt`）：
    - `logs\launcher.log`：启动器与首次向导，记录“卡在哪、为什么退出”；
-   - `logs\liuhao.log`：服务本身。
+   - `logs\jarvis.log`：服务本身。
    先看最后 20～50 行即可，不要发整份。
 3. **导出诊断包。** 能打开控制台（驾驶舱）时：左下角 **系统设置 → 遇到问题 → 一键诊断包 → 导出诊断包**。
    看到“已保存：<文件名>”或“已开始下载：<文件名>。请到浏览器的下载位置查看。”，
-   就把这个 zip（形如 `liuhao-diagnostics-日期-时间.zip`）发给支持。
+   就把这个 zip（形如 `jarvis-diagnostics-日期-时间.zip`）发给支持。
    诊断包包含版本、系统信息、健康检查与最近一段日志，**不含你的密钥**，路径中的用户名也已隐去。
    包里的 `SUMMARY.txt` 第一行就是一句人话结论（例如“端口 8080 被占用”），
    照着最后一行的“下一步”做即可；每份文件的含义见诊断包里的 `README.txt`。
@@ -289,26 +289,26 @@ $env:LIUHAO_CONTEXT_WINDOW = "131072"
    「本次包含 N 个文件，未包含 M 个」——N 就是包里实际的文件数，N + M 是本次计划收集的总数，
    不用自己数文件。
    如果技术支持明确需要那份被剔除的日志：先退出贾维斯，把数据目录 `logs` 下的
-   `liuhao.log`、`error.log`、`desktop-gateway.log` 都**改名备份**——把后缀 `.log`
-   改成 `.log.bak-日期`（例如 `liuhao.log` → `liuhao.log.bak-20261108`），再导出。
+   `jarvis.log`、`error.log`、`desktop-gateway.log` 都**改名备份**——把后缀 `.log`
+   改成 `.log.bak-日期`（例如 `jarvis.log` → `jarvis.log.bak-20261108`），再导出。
    `.log.1` 这类轮转文件在控制台（网关）导出里本来就不会被收进包，桌面「生成诊断包」会收，
    建议一并改名。不要直接删除，那里可能有排查要用的证据。
    打不开控制台时，直接发第 2 步的两个日志文件，并附上窗口最后几行。
    **控制台根本打不开也能导：** 在程序目录打开命令行执行
-   `runtime\python.exe scripts\start_liuhao.py --diagnose`（源码目录用
-   `.venv\Scripts\python.exe scripts\start_liuhao.py --diagnose`）。
+   `runtime\python.exe scripts\start_jarvis.py --diagnose`（源码目录用
+   `.venv\Scripts\python.exe scripts\start_jarvis.py --diagnose`）。
    它不启动服务，只做离线检查，最后打印一行 `[OK] 诊断包已生成：<路径>`。
 
 ---
 
 ## 我的软件打不开：六类故障对照（0.1.1+）
 
-先认日志，再对照下表。日志在数据目录（默认 `D:\LiuHaoData`，实际位置看程序目录
+先认日志，再对照下表。日志在数据目录（默认 `D:\JarvisData`，实际位置看程序目录
 `data-dir.txt`）下：
 
-- `logs\liuhao.log`：服务主日志，正常与失败都在这里；
+- `logs\jarvis.log`：服务主日志，正常与失败都在这里；
 - `logs\error.log`：只记错误，行数少，适合先看；
-- `%LOCALAPPDATA%\LiuHao\logs\bootstrap.log`：**数据目录和日志目录都写不进去时**
+- `%LOCALAPPDATA%\Jarvis\logs\bootstrap.log`：**数据目录和日志目录都写不进去时**
   唯一还会留下记录的地方（文件叫 `bootstrap.log`，不是 `.log` 目录里的）。
   如果它不存在，再看程序目录下的 `<程序目录>\bootstrap.log`（启动器/桌面壳失败时写在那里）。
 
@@ -317,13 +317,13 @@ $env:LIUHAO_CONTEXT_WINDOW = "131072"
 | 故障 | 日志里看到什么（原样搜索） | 意思 | 你该做什么 |
 | --- | --- | --- | --- |
 | 端口被占用 | `evt=startup.check ... port=8080 port_bindable=0 port_state=serving`；启动窗口另有“端口 8080 已被占用（占用者：…）” | `port_bindable=0` = 绑不上；`port_state=serving` = 有别的程序正在监听这个端口，`occupied` = 绑不上但也连不上（多为独占绑定或防火墙） | 换端口重启（窗口里选「换一个端口继续」，或 `--api-port 8081`）；或在任务管理器结束占用进程。诊断包 `ports.json` 会写出进程名与 PID |
-| 数据/日志目录不可写 | `bootstrap.log` 里 `evt=boot.logdir.failed path=… winerror=183 errno=17 free_bytes=… action="…"`；`evt=boot.instance_lock.failed`（连实例锁都抢不到）；或 `evt=startup.check ... data_writable=0` / `log_writable=0`；`evt=boot.data_dir.unwritable` / `evt=boot.log_dir.unwritable` | 程序没有该目录的写权限（`winerror=5` / `errno=13`），或磁盘已满（看 `free_bytes`）。`winerror=183` 表示路径上已有同名文件/目录挡住建不了（常见于手动改过数据目录）；日志目录不可写时主日志本身也写不出来 | 权限问题：把数据目录改到当前用户可写的位置（例如 `%LOCALAPPDATA%\LiuHao\data`），或让管理员给目录写权限，并检查安全软件拦截；`183`：把挡路的同名文件改名或删除；磁盘满则清理后重启 |
+| 数据/日志目录不可写 | `bootstrap.log` 里 `evt=boot.logdir.failed path=… winerror=183 errno=17 free_bytes=… action="…"`；`evt=boot.instance_lock.failed`（连实例锁都抢不到）；或 `evt=startup.check ... data_writable=0` / `log_writable=0`；`evt=boot.data_dir.unwritable` / `evt=boot.log_dir.unwritable` | 程序没有该目录的写权限（`winerror=5` / `errno=13`），或磁盘已满（看 `free_bytes`）。`winerror=183` 表示路径上已有同名文件/目录挡住建不了（常见于手动改过数据目录）；日志目录不可写时主日志本身也写不出来 | 权限问题：把数据目录改到当前用户可写的位置（例如 `%LOCALAPPDATA%\Jarvis\data`），或让管理员给目录写权限，并检查安全软件拦截；`183`：把挡路的同名文件改名或删除；磁盘满则清理后重启 |
 | Key 无效或额度耗尽 | `upstream HTTP failure status=401 kind=invalid_key`；或 `evt=llm.call.failed ... status=401 error_class=AuthenticationError key_fp=sha256:xxxxxxxx`；额度耗尽是 `status=402 kind=quota_exhausted`（有的服务用 `status=429`） | `status=401/403` = Key 填错、被撤销或没权限；`status=402` + `kind=quota_exhausted` = Key 有效但余额/额度用完了。`key_fp` 只是指纹，用来确认“换没换 Key”，不是 Key 本身 | 打开 **系统设置 → 模型管理**，重新填 Key 并点 **测试连接**；额度耗尽去模型服务商充值或换 Key。用 `key_fp` 前后对比可确认是否真的换了 Key |
 | 模型服务连不上 | `evt=llm.call.failed ... error_class=ConnectionRefused errno=10061`；`error_class=Timeout errno=10060 timeout_s=…`；`error_class=DNSFailure errno=11001 dns_host=api.…` | `10061` = 对方端口拒绝连接（地址/端口错，或服务没开）；`10060` = 连接超时（网络、代理、防火墙）；`11001` = 域名解析失败（DNS 或域名拼错） | `10061`：核对 base_url 与端口，Ollama 用户确认 Ollama 已运行；`10060`：检查网络/代理/防火墙；`11001`：检查域名拼写和 DNS。`host=` / `dns_host=` 写明连的是哪里 |
 | 数据库损坏 | `evt=db.open.failed subsystem=audit path=data/audit_store.db sqlite_msg="DatabaseError: file is not a database" … action="degraded: …"`；紧接着 `AUDIT CHECKPOINTER NOT STARTED -- 审计库打不开…`；汇总行 `evt=startup.degraded components=[…] ready=false` | 某个具体的库打不开（`path` 就是相对数据目录的那个文件），常见原因是文件损坏、被别的程序锁住或没有权限。`AUDIT CHECKPOINTER NOT STARTED` 表示审计检查点这次没有运行（不是整个服务崩了） | 先备份整个数据目录；再把 `path=` 指向的库文件改名或移走，重启后会自动重建空库；若是权限问题，修复该文件权限 |
 | 前端静态资源缺失 | `evt=console.asset.missing path=/assets/index-xxxx.js method=GET action="缺少构建产物：…"`；或 `evt=startup.check ... console_dist=… console_index=0` | `console_index=0` = 连 `index.html` 都找不到（安装不完整）；只有 `console.asset.missing` = 入口在、它引用的 JS/CSS 不在，页面会白屏 | 用同一个安装包覆盖安装（补齐 `console` 目录），不要只复制可执行文件；源码运行则在 `apps/console/console` 执行 `npm run build` |
 
-补充：如果 `logs\liuhao.log` 里**连一条新的 `evt=startup.check` 都没有**，说明服务在写
+补充：如果 `logs\jarvis.log` 里**连一条新的 `evt=startup.check` 都没有**，说明服务在写
 业务日志之前就退出了——先看 `logs\launcher.log` 的最后 20 行和 `bootstrap.log`
 （常见事件：`evt=boot.instance_lock.failed`、`evt=boot.logdir.failed`、
 `evt=boot.startup.failed`），再按上面的“三步”排查。
@@ -396,14 +396,14 @@ $env:LIUHAO_CONTEXT_WINDOW = "131072"
 
 首次安装出现“未知发布者”是预期行为，不是安装包损坏或被篡改。想避免这个提示，
 可以先运行与安装包放在同一目录的 `信任签名证书.cmd`（只信任当前 Windows 用户，
-不需要管理员权限；同目录的 `LiuHao-CodeSigning.cer` 是它导入的证书），再双击安装包；
+不需要管理员权限；同目录的 `Jarvis-CodeSigning.cer` 是它导入的证书），再双击安装包；
 不导入信任也可以直接按上面三步安装。
 
 导入信任只在这台电脑的当前 Windows 用户下生效，签名状态会显示“有效”，但这不等于
 “已验证发布者”的公开信任：换一台电脑或换一个 Windows 账户后，提示仍可能出现。
 
 这不是“病毒告警”，但也不等于可以无条件信任。只从公网发布页
-<https://yhd952700-prog.github.io/liuhao-release/> 或构建输出目录 `dist/installer/` 取包，
+<https://yhd952700-prog.github.io/jarvis-release/> 或构建输出目录 `dist/installer/` 取包，
 并核对发布页/`SHA256SUMS.txt` 的 SHA256；来源不明的安装包不要运行。
 
 如果点了“更多信息”仍没有“仍要运行”：右键安装包 → **属性** → 勾选 **解除锁定** → 再双击。
@@ -413,7 +413,7 @@ $env:LIUHAO_CONTEXT_WINDOW = "131072"
 自签名 / 信誉不足的程序可能被杀软误报，甚至直接隔离。处理顺序：
 
 1. 先确认安装包来源可信，并核对 SHA256（见第 1 步）。
-2. 在杀软里把被隔离的文件**恢复**，把程序目录（默认 `D:\Jarvis`，回退时 `%LOCALAPPDATA%\Programs\LiuHao`）加入信任或排除。
+2. 在杀软里把被隔离的文件**恢复**，把程序目录（默认 `D:\Jarvis`，回退时 `%LOCALAPPDATA%\Programs\Jarvis`）加入信任或排除。
 3. 重新运行安装包或重新启动程序。
 
 不要为了安装关闭整个杀软的实时防护。公司电脑被安全策略锁定时，联系 IT 放行。
@@ -428,7 +428,7 @@ $env:LIUHAO_CONTEXT_WINDOW = "131072"
 | 提示“权限不足 / 拒绝访问” | 目标目录不可写（D 盘只读、被策略限制），或公司电脑禁止安装软件。具体提示与回退位置以安装器「准备安装」页为准 | 让安装器回退到用户目录（默认会自动回退，无需管理员权限）；公司电脑找 IT 放行 |
 | 重复安装失败，或提示文件被占用 | 旧版本还在运行。安装器**不会**自动关闭正在运行的程序 | 先退出贾维斯：托盘菜单“退出”（关掉状态窗口只是隐藏到托盘，不算退出）；再运行安装包。安装器 `AppId` 固定，覆盖安装即可，数据目录不受影响 |
 | 双击没反应 | 被 SmartScreen 拦住，或安装包被“锁定” | 按上面的“更多信息 → 仍要运行”；或右键属性 → 勾选“解除锁定” |
-| 双击后状态窗口立刻报错或托盘没有贾维斯图标 | 程序没装完整，或 `runtime\python.exe` 被杀软隔离 | 重新安装并把程序目录加入杀软信任；仍不行按“起不来怎么办：三步”看 `<数据目录>\logs\launcher.log` 与 `liuhao.log` |
+| 双击后状态窗口立刻报错或托盘没有贾维斯图标 | 程序没装完整，或 `runtime\python.exe` 被杀软隔离 | 重新安装并把程序目录加入杀软信任；仍不行按“起不来怎么办：三步”看 `<数据目录>\logs\launcher.log` 与 `jarvis.log` |
 | 安装包明显偏小，或文件名以 `.crdownload` 结尾 | 下载没完成 | 重新下载，并核对同目录 `SHA256SUMS.txt` 里的 SHA256 |
 
 ### 中文或空格路径：已实测可用
@@ -452,9 +452,9 @@ $env:LIUHAO_CONTEXT_WINDOW = "131072"
 程序文件与用户数据是分开的：
 
 - 正常安装后，程序目录里没有数据库、日志、`app.env`；日志写到数据目录。
-- 用户数据默认落在 `D:\LiuHaoData`；没有检测到可用非系统盘时，数据目录和备份目录都自动落到 `%LOCALAPPDATA%\LiuHao`，安装继续、不会中断，向导会提示「没有检测到非系统盘，数据与备份都在 C 盘，建议预留空间」；也可以在向导里改选非系统盘目录。实际位置以程序目录 `data-dir.txt` 为准，可用 `LIUHAO_DATA_DIR` 覆盖；只有启动器读不到 `data-dir.txt` 时，才退到 `%LOCALAPPDATA%\LiuHao\data`。
+- 用户数据默认落在 `D:\JarvisData`；没有检测到可用非系统盘时，数据目录和备份目录都自动落到 `%LOCALAPPDATA%\Jarvis`，安装继续、不会中断，向导会提示「没有检测到非系统盘，数据与备份都在 C 盘，建议预留空间」；也可以在向导里改选非系统盘目录。实际位置以程序目录 `data-dir.txt` 为准，可用 `JARVIS_DATA_DIR` 覆盖；只有启动器读不到 `data-dir.txt` 时，才退到 `%LOCALAPPDATA%\Jarvis\data`。
 - 数据目录本身也可以放在中文路径。
-- 日志按 UTF-8 写入数据目录 `logs\liuhao.log`；中文显示正常，实测 0 个替换字符，无编码异常。
+- 日志按 UTF-8 写入数据目录 `logs\jarvis.log`；中文显示正常，实测 0 个替换字符，无编码异常。
 
 **已修复并复核**：干净安装 + 一次真实首启后，程序目录新增文件 0、新增目录 0；没有 `logs\`，也没有 `__pycache__`。
 
@@ -464,16 +464,16 @@ $env:LIUHAO_CONTEXT_WINDOW = "131072"
 
 所有用户数据都在：
 
-`D:\LiuHaoData`（安装时另选目录则以 `data-dir.txt` 为准；启动器读不到 `data-dir.txt` 时才退到 `%LOCALAPPDATA%\LiuHao\data`）
+`D:\JarvisData`（安装时另选目录则以 `data-dir.txt` 为准；启动器读不到 `data-dir.txt` 时才退到 `%LOCALAPPDATA%\Jarvis\data`）
 
-程序目录默认 `D:\Jarvis`（回退时 `%LOCALAPPDATA%\Programs\LiuHao`）。
+程序目录默认 `D:\Jarvis`（回退时 `%LOCALAPPDATA%\Programs\Jarvis`）。
 覆盖安装和升级只替换程序目录，不动数据目录。
 升级入口在 **系统设置 → 软件更新**（仅根账号可见）：**未配置更新源时「检查更新」按钮是禁用的**并写明原因，不是坏了；配置了更新源才能检查/下载/校验/应用。没有更新源时仍用覆盖安装。
-运行 `LiuHao.bat` 时以程序目录下的 `data-dir.txt` 为准，不要凭记忆猜路径。
+运行 `Jarvis.bat` 时以程序目录下的 `data-dir.txt` 为准，不要凭记忆猜路径。
 
 实际访问地址看状态窗口里的 **「控制台：」**。启动器还会在 `<数据目录>\config\current_url.txt` 写下
-`url=` / `port=` / `pid=` 快照（安装版 `LiuHao.bat` 启动会写、双击桌面图标不写），但它可能过期，不要以它为准。
-日志在 `<数据目录>\logs\`，启动器与向导看 `launcher.log`，服务本身看 `liuhao.log`。
+`url=` / `port=` / `pid=` 快照（安装版 `Jarvis.bat` 启动会写、双击桌面图标不写），但它可能过期，不要以它为准。
+日志在 `<数据目录>\logs\`，启动器与向导看 `launcher.log`，服务本身看 `jarvis.log`。
 
 ### 备份（同机留档 / 回滚）
 
@@ -506,7 +506,7 @@ $env:LIUHAO_CONTEXT_WINDOW = "131072"
 1. **旧电脑导出**
    用主账号登录 → 左侧 **备份与迁移** → 「导出备份」里范围选 **整棵树** →
    设一个口令（至少 8 位，自己记住）→ 勾选确认 → 点 **导出并下载**。
-   浏览器会下载一个 `liuhao-backup-all-<时间戳>.json` 文件。
+   浏览器会下载一个 `jarvis-backup-all-<时间戳>.json` 文件。
    口令**不写进文件**，丢了就打不开；请把口令记在别处，不要和文件放在一起。
 2. **拷过去**
    把这个 json 文件用 U 盘、移动硬盘或局域网拷到新电脑的任意目录。
@@ -566,8 +566,8 @@ $env:LIUHAO_CONTEXT_WINDOW = "131072"
 | 备份尝试计数 `account_backup.sqlite3` | 不带 | 不带 | 都不带 | 实例本地限流状态，迁移过去会把新机锁在错误计数上 |
 | 附件 ≤64 MB（上传/生成的图表文档） | 5 个 / 4,198,976 B | 5 个 / 4,198,976 B | 都带 | 逐文件哈希一致 |
 | 附件 >64 MB（示例 66 MB） | 不带，列入回执 `skipped` | 带 | **仅 CLI** | 界面有单文件 64 MB 上限，超限跳过并明说；CLI 直接读盘无此限制 |
-| 工件索引 `liuhao_artifacts.db` | 带，并改写 5 行路径 | 带，并改写 5 行路径 | 都带 | 恢复时把源机绝对路径改写成新机路径 |
-| 执行日志 `liuhao_execution.journal` | 带 | 带 | 都带 | 同上，日志里的路径字段一并改写 |
+| 工件索引 `jarvis_artifacts.db` | 带，并改写 5 行路径 | 带，并改写 5 行路径 | 都带 | 恢复时把源机绝对路径改写成新机路径 |
+| 执行日志 `jarvis_execution.journal` | 带 | 带 | 都带 | 同上，日志里的路径字段一并改写 |
 | 日志 / 诊断包 | 不带 | 不带 | 都不带 | 原机运行痕迹，含旧用户名与旧盘符；新机会自己重新生成 |
 
 读到「仅 CLI」时请注意：**它们不是界面路线忘了做，而是刻意不带**。界面导出的
@@ -583,7 +583,7 @@ $env:LIUHAO_CONTEXT_WINDOW = "131072"
 文件，只适合数据留档，**不能**换机登录。
 
 带口令的 CLI 加密包对三把密钥的形态有明确约定：包内是**原始密钥材料**，
-不出现 `LIUHAO-DPAPI-1:` 这类本机密文；恢复时由目标机的 DPAPI 重新包裹。
+不出现 `JARVIS-DPAPI-1:` 这类本机密文；恢复时由目标机的 DPAPI 重新包裹。
 所以换机只能走这个口令加密包，且口令不要和包放在一起。包里也绝不包含
 `logs\`、`diagnostics\`、`*.log`/`*.lock`/`*.tmp` 以及 SQLite 的
 `-wal`/`-shm`/`-journal` 运行痕迹。
@@ -619,34 +619,34 @@ $env:LIUHAO_CONTEXT_WINDOW = "131072"
 恢复不会把源机的绝对路径原样带过来。实测覆盖了：
 
 - 配置文件、日志目录：按新机数据目录重新定位；
-- 知识库、工件目录：工件索引 `liuhao_artifacts.db` 的 `workspace`/`abs_path`
+- 知识库、工件目录：工件索引 `jarvis_artifacts.db` 的 `workspace`/`abs_path`
   按新机根目录重算（实测改写 5 行）；
-- SQLite 里的路径字段：执行日志 `liuhao_execution.journal` 的
+- SQLite 里的路径字段：执行日志 `jarvis_execution.journal` 的
   `journal_events.payload`、账号记忆 `account_memory.sqlite3` 的
   `account_memory_migrations.details` 里的旧路径文本，按前缀替换成新机路径。
 
-所以源机数据在 `D:\LiuHaoData`、新机装到别的盘或用了别的用户名时，
+所以源机数据在 `D:\JarvisData`、新机装到别的盘或用了别的用户名时，
 恢复后不会出现「文件都在但打不开」。恢复完成后的扫描确认两条路线都
 **没有源机绝对路径残留**（复现见本节末尾命令）。
 
 #### 命令行示例
 
 ```bat
-set LIUHAO_DATA_DIR=D:\LiuHaoData
-set LIUHAO_BACKUP_DIR=D:\LiuHaoBackups
+set JARVIS_DATA_DIR=D:\JarvisData
+set JARVIS_BACKUP_DIR=D:\JarvisBackups
 
 REM 会直接改动数据，执行前先备份
 REM 导出并加密（必须给口令；加密包才带身份库/主密钥）
 runtime\python.exe -m src.cli backup create --encrypt --password "你的口令" --description "换机"
 
 REM 在新机器上恢复到空目录（目标目录必须为空）
-runtime\python.exe -m src.cli backup restore <backup_id> --password "你的口令" --target D:\LiuHaoData
+runtime\python.exe -m src.cli backup restore <backup_id> --password "你的口令" --target D:\JarvisData
 ```
 
 恢复会把 `config\`、`memory_store.db`、`data\`、`workspace\` 按真实布局铺开；
 目标目录只要已含这些内容或任何零散文件就会被拒绝，避免把两份数据拼在一起。
 恢复成功后，让程序使用这个目录（把路径写进 `data-dir.txt`，或设置
-`LIUHAO_DATA_DIR`），再打开状态窗口「控制台：」里的地址，用原账号登录即可继续派活。
+`JARVIS_DATA_DIR`），再打开状态窗口「控制台：」里的地址，用原账号登录即可继续派活。
 
 复现上面两张表与路径扫描：
 
@@ -684,7 +684,7 @@ runtime\python.exe scripts\acceptance\backup_routes_diff_e2e.py
 - **CLI 加密包 `.lhbak`**：口令经 PBKDF2-SHA256（20 万次）派生密钥，再用
   AES-256-GCM 加密。**没有万能口令、没有管理员找回、没有"跳过口令"开关。**
   口令丢失只能回源机重新导出；源机数据也丢了，就只剩明文备份里的非密钥数据。
-- `LIUHAO_BACKUP_PASSWORD` 只是省得每次输口令的传参方式，不会写进包、不会写日志。
+- `JARVIS_BACKUP_PASSWORD` 只是省得每次输口令的传参方式，不会写进包、不会写日志。
   不要把口令和备份包放在同一个 U 盘/同一台机器上。
 - 错口令、缺口令、包被截断都会**在写盘前**失败，并给出中文原因；恢复目标目录
   保持为空，不会留下"恢复了一半"的数据。
@@ -705,7 +705,7 @@ runtime\python.exe scripts\acceptance\backup_routes_diff_e2e.py
   已经是随机/压缩内容（示例里的大文件）基本不压，包会和数据一样大。
 - 恢复时间包含解密、解压、按布局落盘；口令派生有约 0.1 秒固定开销。
 - 复现命令：`python scripts/acceptance/cli_backup_restore_e2e.py`
-  （默认额外造 32 MB 大文件；`LIUHAO_E2E_BIG_MB=0` 可只跑真实小数据）。
+  （默认额外造 32 MB 大文件；`JARVIS_E2E_BIG_MB=0` 可只跑真实小数据）。
 
 ### 关掉程序会丢数据吗
 
@@ -720,9 +720,9 @@ runtime\python.exe scripts\acceptance\backup_routes_diff_e2e.py
 1. 打开 **设置 → 应用 → 已安装的应用**，找到“Jarvis · 贾维斯”，点卸载。
 2. 卸载器先删程序，然后问你是否同时删除数据。**默认是“否”**。
 3. 想保留账号、Key 和聊天记录：选“否”。以后重装，这些还在。
-4. 想彻底删除：选“是”，卸载器还会再确认一次。**两次都确认**才会删除 `data-dir.txt` 记录的数据目录（默认 `D:\LiuHaoData`，或安装时另选的非系统盘目录），删除后无法恢复。
-5. 卸载完成后，如果数据目录（默认 `D:\LiuHaoData`）还在，确认不需要后再手动删除。
-6. 如果开过开机自启，到 **任务管理器 → 启动** 里确认 `LiuHaoAIOS` / `pythonw.exe` 项已经消失；还在就右键禁用。
+4. 想彻底删除：选“是”，卸载器还会再确认一次。**两次都确认**才会删除 `data-dir.txt` 记录的数据目录（默认 `D:\JarvisData`，或安装时另选的非系统盘目录），删除后无法恢复。
+5. 卸载完成后，如果数据目录（默认 `D:\JarvisData`）还在，确认不需要后再手动删除。
+6. 如果开过开机自启，到 **任务管理器 → 启动** 里确认 `JarvisAIOS` / `pythonw.exe` 项已经消失；还在就右键禁用。
 
 一句话记住：**卸载默认会保留数据；只有你明确选了“删除数据”，才会真的删。**
 

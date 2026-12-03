@@ -67,7 +67,7 @@ from src.common.atomic_write import atomic_write_bytes, atomic_write_text
 from src.common.data_paths import data_root
 from ..kernels.identity import _accounts, get_identity_manager
 from .account_context import AccountContext, deny, require_account_principal
-from .policy import TOKEN_HEADER, extract_bearer_token
+from .policy import LEGACY_TOKEN_HEADER, TOKEN_HEADER, extract_bearer_token
 
 logger = logging.getLogger(__name__)
 
@@ -88,8 +88,8 @@ TOTP_WINDOW = 1
 ATTEMPT_LIMIT = 5
 ATTEMPT_WINDOW_SECONDS = 300
 
-TOTP_STORE_ENV = "LIUHAO_TOTP_STORE_FILE"
-TOTP_KEY_ENV = "LIUHAO_TOTP_KEY_FILE"
+TOTP_STORE_ENV = "JARVIS_TOTP_STORE_FILE"
+TOTP_KEY_ENV = "JARVIS_TOTP_KEY_FILE"
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _DEFAULT_STORE_PATH = _REPO_ROOT / "config" / "totp.json"
@@ -879,7 +879,8 @@ def totp_setup_start(
 def totp_setup_confirm(
     payload: TotpCodeRequest,
     context: AccountContext = Depends(require_account_principal),
-    x_liuhao_token: Optional[str] = Header(default=None, alias=TOKEN_HEADER),
+    x_jarvis_token: Optional[str] = Header(default=None, alias=TOKEN_HEADER),
+    x_liuhao_token: Optional[str] = Header(default=None, alias=LEGACY_TOKEN_HEADER),
     authorization: Optional[str] = Header(default=None),
 ) -> Dict[str, Any]:
     """确认开启：验证码对上待确认密钥才真正启用，并一次生成备用码。
@@ -938,7 +939,7 @@ def totp_setup_confirm(
         _put_record(principal, record)
     _clear_failures(principal)
     revoked = _revoke_other_tokens(
-        principal, (x_liuhao_token, authorization), payload.refresh_token
+        principal, (x_jarvis_token or x_liuhao_token, authorization), payload.refresh_token
     )
     written = _audit_totp(
         action="enabled",
@@ -979,7 +980,8 @@ def totp_setup_cancel(
 def totp_disable(
     payload: TotpCodeRequest,
     context: AccountContext = Depends(require_account_principal),
-    x_liuhao_token: Optional[str] = Header(default=None, alias=TOKEN_HEADER),
+    x_jarvis_token: Optional[str] = Header(default=None, alias=TOKEN_HEADER),
+    x_liuhao_token: Optional[str] = Header(default=None, alias=LEGACY_TOKEN_HEADER),
     authorization: Optional[str] = Header(default=None),
 ) -> Dict[str, Any]:
     """关闭双重验证：必须用当前验证码或一张未用的备用码验证。
@@ -1022,7 +1024,7 @@ def totp_disable(
         _delete_record(principal)
     _clear_failures(principal)
     revoked = _revoke_other_tokens(
-        principal, (x_liuhao_token, authorization), payload.refresh_token
+        principal, (x_jarvis_token or x_liuhao_token, authorization), payload.refresh_token
     )
     written = _audit_totp(
         action="disabled",
@@ -1063,7 +1065,7 @@ def totp_admin_reset(
     与全部备用码一并销毁，他其他设备上的登录全部退出，之后只用密码登录，
     再到自己的账号安全页重新绑定验证器。
 
-    规矩（Joseph 2026-11-15 ~10:03：子账号只能动自己的东西）：
+    规矩（Hughes 2026-11-15 ~10:03：子账号只能动自己的东西）：
 
     * 只有主账号能调；子账号调一律 403（对别人、对主账号、对自己都一样）；
     * 目标必须是已存在的普通成员；主账号不能拿这个接口重置自己的 TOTP

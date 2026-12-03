@@ -15,20 +15,20 @@ from fastapi.testclient import TestClient
 
 @pytest.fixture
 def client(monkeypatch, tmp_path):
-    monkeypatch.setenv("LIUHAO_HUMAN_IDENTITIES_BACKEND", "file")
-    monkeypatch.setenv("LIUHAO_HUMAN_IDENTITIES_FILE", str(tmp_path / "humans.json"))
+    monkeypatch.setenv("JARVIS_HUMAN_IDENTITIES_BACKEND", "file")
+    monkeypatch.setenv("JARVIS_HUMAN_IDENTITIES_FILE", str(tmp_path / "humans.json"))
     monkeypatch.setenv(
-        "LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY", "chat-knowledge-test-key"
+        "JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY", "chat-knowledge-test-key"
     )
     # mock embedding 只在显式 dev/test 模式允许（src.knowledge 的 fail-closed 规则）。
-    monkeypatch.setenv("LIUHAO_ENV", "development")
-    monkeypatch.setenv("LIUHAO_KNOWLEDGE_ALLOW_MOCK", "1")
-    monkeypatch.setenv("LIUHAO_EMBEDDING_PROVIDER", "mock")
-    monkeypatch.setenv("LIUHAO_KNOWLEDGE_DB", str(tmp_path / "kb.sqlite3"))
+    monkeypatch.setenv("JARVIS_ENV", "development")
+    monkeypatch.setenv("JARVIS_KNOWLEDGE_ALLOW_MOCK", "1")
+    monkeypatch.setenv("JARVIS_EMBEDDING_PROVIDER", "mock")
+    monkeypatch.setenv("JARVIS_KNOWLEDGE_DB", str(tmp_path / "kb.sqlite3"))
     # mock 向量全为 0，余弦相似度为 0；允许 0 分命中以便在测试里验证注入链路。
     # 分差门槛在默认注入用例里设为 0；需要验证“平铺候选不注入”的用例会覆盖它。
-    monkeypatch.setenv("LIUHAO_CHAT_KNOWLEDGE_MIN_SCORE", "0")
-    monkeypatch.setenv("LIUHAO_CHAT_KNOWLEDGE_MIN_MARGIN", "0")
+    monkeypatch.setenv("JARVIS_CHAT_KNOWLEDGE_MIN_SCORE", "0")
+    monkeypatch.setenv("JARVIS_CHAT_KNOWLEDGE_MIN_MARGIN", "0")
 
     import src.kernels.identity as identity_module
     from src.knowledge.documents import reset_knowledge_service
@@ -110,7 +110,7 @@ def fake_llm(monkeypatch):
             super().__init__(*args, **kwargs)
             instances.append(self)
 
-    monkeypatch.setattr(chat_mod, "LiuHaoAssistant", Factory)
+    monkeypatch.setattr(chat_mod, "JarvisAssistant", Factory)
     return instances
 
 
@@ -164,7 +164,7 @@ def test_empty_knowledge_degrades_and_reports_it(client, fake_llm):
 def test_retrieval_is_injected_and_cited(client, fake_llm):
     _ingest(
         client,
-        "鎏灏知识库测试片段：部署口令必须存放在加密配置中。",
+        "贾维斯知识库测试片段：部署口令必须存放在加密配置中。",
         doc_id="handbook",
     )
     response = client.post(
@@ -339,8 +339,8 @@ def test_legacy_no_relevant_shapes_still_skip_injection(
 
 def test_low_top_score_is_not_injected(client, fake_llm, monkeypatch):
     """检索侧没给否定信号，但最高分低于门槛：网关自己也要拦住。"""
-    monkeypatch.setenv("LIUHAO_CHAT_KNOWLEDGE_MIN_SCORE", "0.5")
-    monkeypatch.setenv("LIUHAO_CHAT_KNOWLEDGE_MIN_MARGIN", "0.02")
+    monkeypatch.setenv("JARVIS_CHAT_KNOWLEDGE_MIN_SCORE", "0.5")
+    monkeypatch.setenv("JARVIS_CHAT_KNOWLEDGE_MIN_MARGIN", "0.02")
     _install(
         monkeypatch,
         {"hits": _unrelated_hits([0.1] * 10), "count": 10},
@@ -368,8 +368,8 @@ def test_flat_candidates_are_ambiguous_and_not_injected(
     client, fake_llm, monkeypatch
 ):
     """分数“一锅平铺”（最高与次高差距过小）说明没有真正的相关项。"""
-    monkeypatch.setenv("LIUHAO_CHAT_KNOWLEDGE_MIN_SCORE", "0.5")
-    monkeypatch.setenv("LIUHAO_CHAT_KNOWLEDGE_MIN_MARGIN", "0.02")
+    monkeypatch.setenv("JARVIS_CHAT_KNOWLEDGE_MIN_SCORE", "0.5")
+    monkeypatch.setenv("JARVIS_CHAT_KNOWLEDGE_MIN_MARGIN", "0.02")
     _install(
         monkeypatch,
         {"hits": _unrelated_hits([0.9, 0.895, 0.5, 0.5, 0.5]), "count": 5},
@@ -394,8 +394,8 @@ def test_flat_candidates_are_ambiguous_and_not_injected(
 
 def test_gate_pass_injects_and_reports_diagnostics(client, fake_llm, monkeypatch):
     """通过闸门时仍正常注入并带引用，且元信息给出决定理由。"""
-    monkeypatch.setenv("LIUHAO_CHAT_KNOWLEDGE_MIN_SCORE", "0.5")
-    monkeypatch.setenv("LIUHAO_CHAT_KNOWLEDGE_MIN_MARGIN", "0.02")
+    monkeypatch.setenv("JARVIS_CHAT_KNOWLEDGE_MIN_SCORE", "0.5")
+    monkeypatch.setenv("JARVIS_CHAT_KNOWLEDGE_MIN_MARGIN", "0.02")
     _install(
         monkeypatch,
         {"hits": _unrelated_hits([0.91, 0.62]), "count": 2},
@@ -450,8 +450,8 @@ def test_contract_ok_injects_even_below_gateway_threshold(
     }
     _install(monkeypatch, result)
     # 网关旧门槛保持默认 0.25（fixture 里是 0，这里显式恢复成生产值）。
-    monkeypatch.setenv("LIUHAO_CHAT_KNOWLEDGE_MIN_SCORE", "0.25")
-    monkeypatch.setenv("LIUHAO_CHAT_KNOWLEDGE_MIN_MARGIN", "0.02")
+    monkeypatch.setenv("JARVIS_CHAT_KNOWLEDGE_MIN_SCORE", "0.25")
+    monkeypatch.setenv("JARVIS_CHAT_KNOWLEDGE_MIN_MARGIN", "0.02")
 
     response = client.post("/v1/chat", headers=_token(), json={"message": "部署口令"})
     assert response.status_code == 200, response.text

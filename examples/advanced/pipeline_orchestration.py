@@ -1,5 +1,5 @@
 """
-管道编排 (Pipeline Orchestration) - LiuHao AI OS 高级示例
+管道编排 (Pipeline Orchestration) - Jarvis AI OS 高级示例
 
 本示例演示如何构建和编排数据处理管道：
 1. 构建多阶段数据管道
@@ -764,7 +764,7 @@ def demo_error_handling():
 def main():
     """运行所有管道编排示例。"""
     print("\n" + "█" * 60)
-    print("  LiuHao AI OS - 管道编排 (Pipeline Orchestration)")
+    print("  Jarvis AI OS - 管道编排 (Pipeline Orchestration)")
     print("█" * 60)
 
     try:

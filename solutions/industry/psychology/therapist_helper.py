@@ -339,9 +339,9 @@ class TherapistHelperSolution(BaseSolution):
                 "treatment planning, session support, progress tracking, "
                 "and crisis management for mental health practitioners."
             ),
-            author="LiuHao AI OS",
+            author="Jarvis AI OS",
             tags=["therapy", "psychology", "mental-health", "counseling", "crisis", "progress-tracking"],
-            min_liuhao_version="1.0.0",
+            min_jarvis_version="1.0.0",
         )
 
     def _build_config_schema(self) -> None:

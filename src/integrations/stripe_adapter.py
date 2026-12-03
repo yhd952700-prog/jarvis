@@ -1,5 +1,5 @@
 """
-Stripe Integration Adapter for LiuHao AI OS.
+Stripe Integration Adapter for Jarvis AI OS.
 
 Provides integration with Stripe payment API for customers, charges,
 subscriptions, invoices, products and prices, payment intents, refunds,
@@ -325,7 +325,7 @@ class StripeRefund:
 
 class StripeAdapter(BaseIntegrationAdapter):
     """
-    Stripe integration adapter for LiuHao AI OS.
+    Stripe integration adapter for Jarvis AI OS.
 
     Supports:
     - Customers (CRUD)

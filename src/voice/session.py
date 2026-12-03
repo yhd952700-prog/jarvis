@@ -54,7 +54,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional
 
 from src.common.engines import EngineUnavailableError
 
-logger = logging.getLogger("liuhao.voice.session")
+logger = logging.getLogger("jarvis.voice.session")
 
 #: 状态名（前端联动与状态接口共用这套词）。
 STATE_OFF = "off"
@@ -80,7 +80,7 @@ _BUDGET_DEFAULTS = {
 
 
 def _budget_ms(name: str) -> int:
-    raw = (os.environ.get(f"LIUHAO_VOICE_BUDGET_{name.upper()}_MS") or "").strip()
+    raw = (os.environ.get(f"JARVIS_VOICE_BUDGET_{name.upper()}_MS") or "").strip()
     if raw.isdigit() and int(raw) > 0:
         return int(raw)
     return _BUDGET_DEFAULTS[name]
@@ -88,7 +88,7 @@ def _budget_ms(name: str) -> int:
 
 def transcribe_budget_ms(audio_seconds: float) -> int:
     """转写预算：基础 2000ms + 每秒音频 250ms（环境变量可整体覆盖）。"""
-    raw = (os.environ.get("LIUHAO_VOICE_BUDGET_TRANSCRIBE_MS") or "").strip()
+    raw = (os.environ.get("JARVIS_VOICE_BUDGET_TRANSCRIBE_MS") or "").strip()
     if raw.isdigit() and int(raw) > 0:
         return int(raw)
     return int(2000 + 250 * max(0.0, audio_seconds))

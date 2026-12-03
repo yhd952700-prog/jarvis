@@ -18,7 +18,7 @@
   （对应私钥已销毁），商业发布前必须换成正式公钥、离线生成对应私钥
   （见商业化缺口清单）。
 - 默认关：:func:`licensing_enabled` 只认环境变量
-  ``LIUHAO_LICENSE_REQUIRED=1``；自用版从不设置它，:func:`enforce` 也没有
+  ``JARVIS_LICENSE_REQUIRED=1``；自用版从不设置它，:func:`enforce` 也没有
   被任何启动路径调用——本模块对自用完全零影响。
 - 全程离线：无任何网络请求、无机器指纹采集。
 """
@@ -118,7 +118,7 @@ def verify_license(
 
 def licensing_enabled() -> bool:
     """授权校验总开关：默认关，只有显式设置环境变量才开。"""
-    return os.environ.get("LIUHAO_LICENSE_REQUIRED", "").strip() == "1"
+    return os.environ.get("JARVIS_LICENSE_REQUIRED", "").strip() == "1"
 
 
 def default_license_path() -> Path:
@@ -127,7 +127,7 @@ def default_license_path() -> Path:
     root = data_root()
     if root is not None:
         return Path(root) / "license.json"
-    return Path.home() / ".liuhao" / "license.json"
+    return Path.home() / ".jarvis" / "license.json"
 
 
 def license_status() -> Dict[str, Any]:

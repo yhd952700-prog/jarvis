@@ -176,7 +176,7 @@ def run_chunk(
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
-        description="EAP-04: run the LIUHAO pytest suite and emit a JSON report.",
+        description="EAP-04: run the JARVIS pytest suite and emit a JSON report.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     ap.add_argument("--repo-root", default=str(Path(__file__).resolve().parents[2]),

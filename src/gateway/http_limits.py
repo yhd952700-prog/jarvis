@@ -278,7 +278,7 @@ class JsonBodyGuardMiddleware:
         if (
             scope.get("type") != "http"
             or scope.get("method") not in _GUARD_METHODS
-            or scope.get("liuhao_json_guard_done")
+            or scope.get("jarvis_json_guard_done")
         ):
             await self.app(scope, receive, send)
             return
@@ -330,7 +330,7 @@ class JsonBodyGuardMiddleware:
                 await response(scope, _replay(buffered, receive), send)
                 return
 
-        scope["liuhao_json_guard_done"] = True
+        scope["jarvis_json_guard_done"] = True
         await self.app(scope, _replay(buffered, receive), send)
 
 
@@ -395,7 +395,7 @@ class BodyPreflightMiddleware:
         if (
             scope.get("type") != "http"
             or scope.get("method") not in _GUARD_METHODS
-            or scope.get("liuhao_json_guard_done")
+            or scope.get("jarvis_json_guard_done")
         ):
             await self.app(scope, receive, send)
             return
@@ -471,7 +471,7 @@ class BodyPreflightMiddleware:
                 )
                 await response(scope, replay, send)
                 return
-            scope["liuhao_json_guard_done"] = True
+            scope["jarvis_json_guard_done"] = True
 
         if not isinstance(parsed, dict):
             message = translate_validation_error("model_attributes_type", "请求体")

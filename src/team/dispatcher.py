@@ -6,14 +6,14 @@
 * 含「文件 / 整理 / 归档 / 找文件」→ ``files``（整理文件）；
 * 含「提醒 / 到点 / 定时 / 记得」→ ``reminder``（管提醒）；
 * 含「代码 / 改代码 / 修 / 写程序」→ ``code``（写代码）；
-* 都不含 → 一个 ``research`` 子任务「先弄清任务范围」，直接进审批问 Joseph。
+* 都不含 → 一个 ``research`` 子任务「先弄清任务范围」，直接进审批问 Hughes。
 
 执行（``advance_task``，只跑 ``queued`` 的子任务）：
 
 * ``files``：只读列工作区文件，按任务里的关键词筛，返回真实匹配数；
 * ``reminder``：调提醒服务真建一条提醒；建不出来转拍板；
 * ``research`` / ``code``：没有可执行的真实 handler，直接建审批待办
-  问 Joseph（范围 / 要不要做），状态 ``needs_decision``。
+  问 Hughes（范围 / 要不要做），状态 ``needs_decision``。
 
 同步（``sync_decisions``）：读审批中心里那条待办的状态 —— 通过了，
 子任务记 ``approved_waiting``（已批准，等对应能力接线：research 等 6-4
@@ -149,7 +149,7 @@ def _ask_decision(
     *,
     question: str,
 ) -> None:
-    """需要拍板：建审批中心待办，子任务记 needs_decision（等 Joseph 点）。"""
+    """需要拍板：建审批中心待办，子任务记 needs_decision（等 Hughes 点）。"""
     from src.gateway.decision_approval import TEAM_DEF_ID, create_decision_approval
 
     created = create_decision_approval(
@@ -280,7 +280,7 @@ def sync_decisions(store: TeamStore, task_id: str) -> Dict[str, Any]:
             store.update_subtask(
                 str(subtask["subtask_id"]),
                 status="failed",
-                detail="Joseph 在审批中心拒绝了这个子任务。",
+                detail="Hughes 在审批中心拒绝了这个子任务。",
             )
             store.add_event(task_id, "decision_rejected", f"子任务「{subtask['title'][:30]}」被拒绝")
             changed = True

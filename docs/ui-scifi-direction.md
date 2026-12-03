@@ -1,4 +1,4 @@
-# 鎏灏控制台 · 科幻未来风视觉规范
+# 贾维斯控制台 · 科幻未来风视觉规范
 
 > 版本：Y1.0 / 2026-11-06
 > 适用范围：`apps/console/console`（React 19 + Vite + TS）
@@ -7,7 +7,7 @@
 > 边界声明
 > - 本文不复制任何第三方项目的源码、品牌名、Logo、图标资产、字体文件或文案原句。
 > - 对通用交互范式（HUD 角标、时间线节点、命令面板、状态灯）只借鉴其“交互模式与信息结构”，实现全部原创重写。
-> - 品牌条款不变：`LiuHao AI OS / 鎏灏智能中枢` 名称、现有六边形标志、金色品牌徽记均保持原样，不重绘、不改名、不替换。
+> - 品牌条款不变：`Jarvis AI OS / 贾维斯智能中枢` 名称、现有六边形标志、金色品牌徽记均保持原样，不重绘、不改名、不替换。
 > - 字体只用系统字体；任何开源字体必须在核实许可证（SIL OFL 等）并随包附带许可证后才允许自托管，否则不引入。
 
 ---
@@ -552,12 +552,12 @@ export const MOBILE_NAV_KEYS = ['overview', 'employees', 'workbench', 'approval'
 
 现状：`outline: none` 共 6 处，且全站没有 `:focus-visible` 规则，见：
 
-- [os.css L392](file:///D:/LiuHao-AI-OS/apps/console/console/src/os.css#L387-L394)（顶栏搜索输入）
-- [os.css L1017](file:///D:/LiuHao-AI-OS/apps/console/console/src/os.css#L1012-L1019)（登录输入）
-- [App.css L1104](file:///D:/LiuHao-AI-OS/apps/console/console/src/App.css#L1093-L1110)（对话输入框）
-- [App.css L1173](file:///D:/LiuHao-AI-OS/apps/console/console/src/App.css#L1165-L1178)（会话身份输入）
-- [App.css L1190](file:///D:/LiuHao-AI-OS/apps/console/console/src/App.css#L1180-L1191)（会话下拉）
-- [App.css L1317](file:///D:/LiuHao-AI-OS/apps/console/console/src/App.css#L1307-L1327)（画像输入/下拉）
+- [os.css L392](file:///D:/Jarvis-AI-OS/apps/console/console/src/os.css#L387-L394)（顶栏搜索输入）
+- [os.css L1017](file:///D:/Jarvis-AI-OS/apps/console/console/src/os.css#L1012-L1019)（登录输入）
+- [App.css L1104](file:///D:/Jarvis-AI-OS/apps/console/console/src/App.css#L1093-L1110)（对话输入框）
+- [App.css L1173](file:///D:/Jarvis-AI-OS/apps/console/console/src/App.css#L1165-L1178)（会话身份输入）
+- [App.css L1190](file:///D:/Jarvis-AI-OS/apps/console/console/src/App.css#L1180-L1191)（会话下拉）
+- [App.css L1317](file:///D:/Jarvis-AI-OS/apps/console/console/src/App.css#L1307-L1327)（画像输入/下拉）
 
 统一规则（追加到 `os.css` 末尾，优先级足够覆盖旧规则）：
 

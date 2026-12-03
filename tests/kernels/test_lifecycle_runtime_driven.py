@@ -104,7 +104,7 @@ def test_lifespan_drives_kernel_ready_on_startup_and_stopped_on_shutdown(
 
     # monkeypatch (not os.environ.setdefault) so the secret is reverted at
     # teardown and never leaks into the shared process for later tests.
-    monkeypatch.setenv("LIUHAO_JWT_SECRET", "test-secret-lifecycle-runtime", prepend=False)
+    monkeypatch.setenv("JARVIS_JWT_SECRET", "test-secret-lifecycle-runtime", prepend=False)
     from fastapi.testclient import TestClient
     from src.gateway.main import get_app
 
@@ -144,7 +144,7 @@ def test_lifespan_counterproof_removing_init_call_leaves_kernel_uninitialized(
 
     # monkeypatch (not os.environ.setdefault) so the secret is reverted at
     # teardown and never leaks into the shared process for later tests.
-    monkeypatch.setenv("LIUHAO_JWT_SECRET", "test-secret-lifecycle-counterproof", prepend=False)
+    monkeypatch.setenv("JARVIS_JWT_SECRET", "test-secret-lifecycle-counterproof", prepend=False)
     from fastapi.testclient import TestClient
     from src.gateway.main import get_app
 
@@ -169,7 +169,7 @@ def test_kernel_management_endpoints_drive_and_fail_honestly(
     """
     # monkeypatch (not os.environ.setdefault) so the secret is reverted at
     # teardown and never leaks into the shared process for later tests.
-    monkeypatch.setenv("LIUHAO_JWT_SECRET", "test-secret-kernel-endpoints", prepend=False)
+    monkeypatch.setenv("JARVIS_JWT_SECRET", "test-secret-kernel-endpoints", prepend=False)
     try:
         from fastapi.testclient import TestClient
         from src.gateway.main import get_app
@@ -187,7 +187,7 @@ def test_kernel_management_endpoints_drive_and_fail_honestly(
         token, _ = create_access_token(
             "test-principal", metadata={"kind": "human", "scope": "L0"}
         )
-        headers = {"X-Liuhao-Token": f"Bearer {token}"}
+        headers = {"X-Jarvis-Token": f"Bearer {token}"}
 
         # 无令牌 -> 401（人类主权闸门）。
         r = client.post("/v1/kernels/init")
@@ -235,7 +235,7 @@ def test_kernel_management_endpoints_drive_and_fail_honestly(
 
 def test_kernel_pause_and_resume_require_admin(reset_kernel_globals, monkeypatch):
     """成员（L1）调 pause/resume 必须 403 + 中文原因；匿名 401；管理员在别处验证 200。"""
-    monkeypatch.setenv("LIUHAO_JWT_SECRET", "test-secret-kernel-admin-only", prepend=False)
+    monkeypatch.setenv("JARVIS_JWT_SECRET", "test-secret-kernel-admin-only", prepend=False)
     from fastapi.testclient import TestClient
     from src.gateway.main import get_app
     from src.security.jwt_handler import create_access_token
@@ -245,7 +245,7 @@ def test_kernel_pause_and_resume_require_admin(reset_kernel_globals, monkeypatch
         member, _ = create_access_token(
             "test-member", metadata={"kind": "human", "scope": "L1"}
         )
-        headers = {"X-Liuhao-Token": f"Bearer {member}"}
+        headers = {"X-Jarvis-Token": f"Bearer {member}"}
 
         for action in ("pause", "resume"):
             response = client.post(f"/v1/kernels/security/{action}", headers=headers)

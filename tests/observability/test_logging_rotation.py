@@ -115,7 +115,7 @@ def test_every_gateway_entry_point_loads_the_config() -> None:
     配置文件并自带 UTF-8 读取，要么确实是安装版的路径参数生产者。
     """
     entry_points = {
-        "scripts/start_liuhao.py": ("logging.yaml", "LIUHAO_LOG_CONFIG"),
+        "scripts/start_jarvis.py": ("logging.yaml", "JARVIS_LOG_CONFIG"),
         "src/desktop/service.py": ("--log-config", "logging.yaml"),
         "src/desktop/_runner.py": ("load_uvicorn_log_config", "log_config"),
         "src/gateway/__main__.py": ("load_uvicorn_log_config", "logging.yaml"),
@@ -125,7 +125,7 @@ def test_every_gateway_entry_point_loads_the_config() -> None:
         for marker in markers:
             assert marker in text, f"{relative} does not reference {marker}"
     # 启动器不再把路径交给 uvicorn 的 CLI：那会按 cp936 读 UTF-8 YAML。
-    launcher = (REPO_ROOT / "scripts" / "start_liuhao.py").read_text(encoding="utf-8")
+    launcher = (REPO_ROOT / "scripts" / "start_jarvis.py").read_text(encoding="utf-8")
     child_block = launcher.split("gateway_env = dict(os.environ)")[1].split(
         "_wait_gateway_ready"
     )[0]
@@ -146,8 +146,8 @@ def test_launcher_log_is_bounded_and_redacted(tmp_path: Path) -> None:
     writer = RotatingTextWriter(log_path, maxBytes=4096, backupCount=3)
     for index in range(300):
         writer.write(
-            f"LINE {index:04d} | data=C:\\Users\\ZhangSan\\AppData\\Local\\LiuHao\\data "
-            f"LIUHAO_DATA_DIR=x api_key=sk-abcdefghijklmnop | END\n"
+            f"LINE {index:04d} | data=C:\\Users\\ZhangSan\\AppData\\Local\\Jarvis\\data "
+            f"JARVIS_DATA_DIR=x api_key=sk-abcdefghijklmnop | END\n"
         )
     writer.flush()
 
@@ -164,7 +164,7 @@ def test_launcher_log_is_bounded_and_redacted(tmp_path: Path) -> None:
         assert path.stat().st_size <= 4096, f"{path.name} exceeded maxBytes"
         text = path.read_text(encoding="utf-8")
         assert "ZhangSan" not in text, f"{path.name} leaked a user path"
-        assert "LIUHAO_" not in text, f"{path.name} leaked an env var name"
+        assert "JARVIS_" not in text, f"{path.name} leaked an env var name"
         assert "sk-abcdefghijklmnop" not in text, f"{path.name} leaked a key"
         for line in text.splitlines():
             # 轮转只发生在行首：每条记录都完整，不会被拆到两个文件里。
@@ -209,10 +209,10 @@ def test_stale_backups_beyond_backup_count_are_removed(tmp_path: Path) -> None:
     """配置收窄后，旧版本留下的高序号备份必须被清掉，否则占用没有上限。"""
     from src.logging_config import RotatingTextWriter
 
-    log_path = tmp_path / "liuhao.log"
+    log_path = tmp_path / "jarvis.log"
     log_path.write_text("x" * 200 + "\n", encoding="utf-8")
     for index in range(1, 9):
-        (tmp_path / f"liuhao.log.{index}").write_text(
+        (tmp_path / f"jarvis.log.{index}").write_text(
             f"backup {index}\n" * 400, encoding="utf-8"
         )
     writer = RotatingTextWriter(log_path, maxBytes=64, backupCount=2, redact=False)
@@ -220,10 +220,10 @@ def test_stale_backups_beyond_backup_count_are_removed(tmp_path: Path) -> None:
 
     kept = sorted(
         path.name
-        for path in tmp_path.glob("liuhao.log*")
+        for path in tmp_path.glob("jarvis.log*")
         if not path.name.endswith(".lock")
     )
-    assert kept == ["liuhao.log", "liuhao.log.1", "liuhao.log.2"], kept
+    assert kept == ["jarvis.log", "jarvis.log.1", "jarvis.log.2"], kept
 
 
 def test_desktop_shell_log_redacts_local_identity(tmp_path: Path, monkeypatch) -> None:
@@ -239,8 +239,8 @@ def test_desktop_shell_log_redacts_local_identity(tmp_path: Path, monkeypatch) -
     try:
         desktop_app._configure_logging()
         pkg_logger.info(
-            "gateway log at C:\\Users\\ZhangSan\\AppData\\Local\\LiuHao\\data "
-            "LIUHAO_DATA_DIR=x"
+            "gateway log at C:\\Users\\ZhangSan\\AppData\\Local\\Jarvis\\data "
+            "JARVIS_DATA_DIR=x"
         )
         for handler in pkg_logger.handlers:
             handler.flush()
@@ -251,5 +251,5 @@ def test_desktop_shell_log_redacts_local_identity(tmp_path: Path, monkeypatch) -
         pkg_logger.handlers[:] = had_handlers
 
     assert "ZhangSan" not in text
-    assert "LIUHAO_" not in text
+    assert "JARVIS_" not in text
     assert "gateway log at" in text

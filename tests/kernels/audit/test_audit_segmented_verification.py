@@ -178,12 +178,12 @@ def test_verify_incremental_closes_retention_gap_before_extending_tail(
     evidence_status="broken" ~always even though the raw chain is intact.
     verify_incremental must anchor on the coverage frontier and fill the
     hole first, then go back to extending the tail."""
-    monkeypatch.setenv("LIUHAO_AUDIT_RETENTION_ENABLED", "1")
-    monkeypatch.setenv("LIUHAO_AUDIT_RETENTION_DAYS", "0")
-    monkeypatch.setenv("LIUHAO_AUDIT_RETENTION_MAX_ROWS", "50")
-    monkeypatch.setenv("LIUHAO_AUDIT_RETENTION_MAX_BYTES", "0")
-    monkeypatch.setenv("LIUHAO_AUDIT_RETENTION_MIN_KEEP", "10")
-    monkeypatch.setenv("LIUHAO_AUDIT_RETENTION_MAX_DELETE", "50")
+    monkeypatch.setenv("JARVIS_AUDIT_RETENTION_ENABLED", "1")
+    monkeypatch.setenv("JARVIS_AUDIT_RETENTION_DAYS", "0")
+    monkeypatch.setenv("JARVIS_AUDIT_RETENTION_MAX_ROWS", "50")
+    monkeypatch.setenv("JARVIS_AUDIT_RETENTION_MAX_BYTES", "0")
+    monkeypatch.setenv("JARVIS_AUDIT_RETENTION_MIN_KEEP", "10")
+    monkeypatch.setenv("JARVIS_AUDIT_RETENTION_MAX_DELETE", "50")
     store = _make_store(str(tmp_path))
     _append(store, 100)                       # 1..100
     first = store.verify_incremental()        # checkpoint 1..100
@@ -240,12 +240,12 @@ def test_prune_keeps_checkpoint_covering_live_events(
     eaten within minutes of being written and /v1/ready stayed "broken".
     Only a checkpoint whose WHOLE range is pruned (end_seq <= cut) may be
     deleted."""
-    monkeypatch.setenv("LIUHAO_AUDIT_RETENTION_ENABLED", "1")
-    monkeypatch.setenv("LIUHAO_AUDIT_RETENTION_DAYS", "0")
-    monkeypatch.setenv("LIUHAO_AUDIT_RETENTION_MAX_ROWS", "50")
-    monkeypatch.setenv("LIUHAO_AUDIT_RETENTION_MAX_BYTES", "0")
-    monkeypatch.setenv("LIUHAO_AUDIT_RETENTION_MIN_KEEP", "10")
-    monkeypatch.setenv("LIUHAO_AUDIT_RETENTION_MAX_DELETE", "50")
+    monkeypatch.setenv("JARVIS_AUDIT_RETENTION_ENABLED", "1")
+    monkeypatch.setenv("JARVIS_AUDIT_RETENTION_DAYS", "0")
+    monkeypatch.setenv("JARVIS_AUDIT_RETENTION_MAX_ROWS", "50")
+    monkeypatch.setenv("JARVIS_AUDIT_RETENTION_MAX_BYTES", "0")
+    monkeypatch.setenv("JARVIS_AUDIT_RETENTION_MIN_KEEP", "10")
+    monkeypatch.setenv("JARVIS_AUDIT_RETENTION_MAX_DELETE", "50")
     store = _make_store(str(tmp_path))
     _append(store, 100)                       # 1..100
     first = store.verify_incremental()        # checkpoint 1..100

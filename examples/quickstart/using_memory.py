@@ -1,7 +1,7 @@
 """
-使用记忆系统 - LiuHao AI OS 快速入门示例
+使用记忆系统 - Jarvis AI OS 快速入门示例
 
-本示例演示 LiuHao AI OS 的记忆系统基础用法：
+本示例演示 Jarvis AI OS 的记忆系统基础用法：
 1. 工作记忆（Working Memory）- 短期注意力缓冲区
 2. 语义网络（Semantic Network）- 知识图谱式记忆
 3. 如何添加、检索和搜索记忆
@@ -419,7 +419,7 @@ def demo_memory_in_practice():
 def main():
     """运行所有记忆系统示例。"""
     print("\n" + "█" * 60)
-    print("  LiuHao AI OS - 记忆系统快速入门")
+    print("  Jarvis AI OS - 记忆系统快速入门")
     print("█" * 60)
     print()
 

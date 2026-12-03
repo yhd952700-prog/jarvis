@@ -1,5 +1,5 @@
 """
-Sandbox Backends Package for LiuHao AI OS
+Sandbox Backends Package for Jarvis AI OS
 
 Exports:
 - SandboxBackendBase: Abstract base for all backends

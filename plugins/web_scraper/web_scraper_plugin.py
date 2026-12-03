@@ -1,5 +1,5 @@
 """
-Web Scraper Plugin for LiuHao AI OS
+Web Scraper Plugin for Jarvis AI OS
 
 Provides web content extraction, HTML to text conversion,
 metadata extraction, link extraction, and sitemap parsing.
@@ -134,7 +134,7 @@ class WebScraperPlugin(BasePlugin):
             name="web_scraper",
             version="1.0.0",
             description="Web scraping and content extraction plugin",
-            author="LiuHao AI OS Team",
+            author="Jarvis AI OS Team",
             categories=["web", "scraping", "utility"],
             keywords=["scrape", "web", "html", "url", "metadata", "links"],
             requires_internet=True,
@@ -145,7 +145,7 @@ class WebScraperPlugin(BasePlugin):
         self._has_requests: bool = False
         self._has_bs4: bool = False
         self._user_agent = (
-            "Mozilla/5.0 (compatible; LiuHao-AI-OS/1.0; +https://liuhao.ai)"
+            "Mozilla/5.0 (compatible; Jarvis-AI-OS/1.0; +https://jarvis.ai)"
         )
         self._request_timeout: int = 30
 

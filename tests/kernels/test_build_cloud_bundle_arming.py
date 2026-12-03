@@ -27,7 +27,7 @@ _spec = importlib.util.spec_from_file_location("build_cloud_bundle", _BUNDLE_PAT
 bundle = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(bundle)
 
-ARMING_LINE = 'os.environ.setdefault("LIUHAO_KERNEL_POLICY_ENFORCE", "CRITICAL")'
+ARMING_LINE = 'os.environ.setdefault("JARVIS_KERNEL_POLICY_ENFORCE", "CRITICAL")'
 
 
 def _skip_or_fail(reason: str) -> None:
@@ -49,7 +49,7 @@ def test_bundle_launcher_template_arms_critical_not_high_critical():
     """The _LAUNCHER template, after build()'s substitutions, arms CRITICAL."""
     launcher = _rendered_launcher()
     # (a) the arming line sets exactly "CRITICAL"
-    assert 'LIUHAO_KERNEL_POLICY_ENFORCE' in launcher
+    assert 'JARVIS_KERNEL_POLICY_ENFORCE' in launcher
     assert ARMING_LINE in launcher
     # (b) no HIGH,CRITICAL anywhere in the rendered launcher
     assert "HIGH,CRITICAL" not in launcher

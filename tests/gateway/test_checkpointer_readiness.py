@@ -150,7 +150,7 @@ class TestEngineUnavailableIsNotFakeGreen:
         (HTTP 503), never as a green "ready". This is the exact "engine
         unavailable -> fake-green" trap the readiness gate exists to prevent.
         """
-        monkeypatch.setenv("AUDIT_DB_PATH", "/tmp/liuhao_audit_expected.db")
+        monkeypatch.setenv("AUDIT_DB_PATH", "/tmp/jarvis_audit_expected.db")
         monkeypatch.setattr(cp_mod, "get_background_verifier", lambda: None)
 
         r = client.get("/v1/ready")

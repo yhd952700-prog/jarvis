@@ -1,6 +1,6 @@
 # Local Run / Deployment — Honest, Non-Docker Path
 
-> **Scope of this document.** This describes how to boot the LiuHao AI OS
+> **Scope of this document.** This describes how to boot the Jarvis AI OS
 > backend and build the console **on a host that does NOT have Docker** (no
 > Docker daemon, no compose plugin, no browser for E2E). It proves the system
 > *truly boots and serves real data* at the process level.
@@ -23,7 +23,7 @@ A clean `uvicorn src.gateway.main:app` boot requires **no external services**.
 | Postgres / Qdrant | `docker-compose.prod.yml`: SQLAlchemy defaults to sqlite (`src/integrations/orm_models.py::_DEFAULT_DB_URL`); Qdrant only used by optional RAG | **No** |
 | Message broker (Kafka/RabbitMQ) | `src/distribution/*` broker backends are optional, lazily imported | **No** |
 | API key / JWT / RBAC / Encryption managers | `src/security/*`, wired in `src/gateway/main.py` lifespan | **Yes — but internal** (no network service) |
-| Executor fence | `src/kernels/execution/fence.py`, default backend = `sqlite` (`LIUHAO_DISTRIBUTED_LEASE_BACKEND`) | **Yes — but internal** (sqlite) |
+| Executor fence | `src/kernels/execution/fence.py`, default backend = `sqlite` (`JARVIS_DISTRIBUTED_LEASE_BACKEND`) | **Yes — but internal** (sqlite) |
 | Identity store | `src/kernels/identity`, file or sqlite | **Yes — but internal** (file/sqlite) |
 | Audit store | `src/kernels/audit`, sqlite | **Yes — but internal** (sqlite) |
 
@@ -44,7 +44,7 @@ For a **durable, reproducible** local run, set real secrets (not the `replace-me
 treated as "unset"):
 
 ```
-LIUHAO_JWT_SECRET          a real HS256 signing secret (>=32 bytes)
+JARVIS_JWT_SECRET          a real HS256 signing secret (>=32 bytes)
 SECRET_KEY                any real value
 ENCRYPTION_MASTER_KEY     optional; auto-generated if omitted
 API_KEY_MASTER_KEY        optional; auto-generated if omitted
@@ -53,12 +53,12 @@ API_KEY_MASTER_KEY        optional; auto-generated if omitted
 For human login (gated endpoints), additionally point at a real identity store:
 
 ```
-LIUHAO_HUMAN_IDENTITIES_FILE=config/human_identities.json
-LIUHAO_AUTH_SECRETS_FILE=config/auth_secrets.json
-LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY=<hmac key>   # required to ADMIT stored rows
+JARVIS_HUMAN_IDENTITIES_FILE=config/human_identities.json
+JARVIS_AUTH_SECRETS_FILE=config/auth_secrets.json
+JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY=<hmac key>   # required to ADMIT stored rows
 ```
 
-Without `LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY` the registry is **fail-closed**:
+Without `JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY` the registry is **fail-closed**:
 stored rows are refused and zero humans are admitted (by design — see
 `src/kernels/identity`). This is correct security behaviour, not a bug.
 
@@ -71,10 +71,10 @@ Windows, `.venv/bin/python` on Linux). Pass real secrets via the environment
 (highest precedence in `src/config_manager.py`):
 
 ```bash
-cd /LiuHao-AI-OS
+cd /Jarvis-AI-OS
 export NO_PROXY=localhost,127.0.0.1          # localhost probes must bypass any HTTP proxy
-export LIUHAO_JWT_SECRET="$(python -c 'import secrets;print(secrets.token_urlsafe(48))')"
-export SECRET_KEY="$LIUHAO_JWT_SECRET"
+export JARVIS_JWT_SECRET="$(python -c 'import secrets;print(secrets.token_urlsafe(48))')"
+export SECRET_KEY="$JARVIS_JWT_SECRET"
 # ENCRYPTION_MASTER_KEY / API_KEY_MASTER_KEY optional; auto-generated if omitted
 
 .venv/Scripts/python.exe -m uvicorn src.gateway.main:app \
@@ -92,18 +92,18 @@ INFO:     Uvicorn running on http://127.0.0.1:8080 (Press CTRL+C to quit)
 mandatory.
 
 ### Alternative: the bundled native launcher (no Docker)
-`scripts/start_liuhao.py` already provides a non-Docker path (it `exec`s
+`scripts/start_jarvis.py` already provides a non-Docker path (it `exec`s
 `uvicorn src.gateway.main:app` and waits for `/v1/health` without going through
 any proxy). It also serves the console (vite dev, or single-port from a built
 `dist`).
 
 ```bash
 # full stack (gateway + vite console)
-.venv/Scripts/python.exe scripts/start_liuhao.py
+.venv/Scripts/python.exe scripts/start_jarvis.py
 # backend only
-.venv/Scripts/python.exe scripts/start_liuhao.py --backend-only
+.venv/Scripts/python.exe scripts/start_jarvis.py --backend-only
 # single port (default: gateway serves the built cockpit dist/)
-.venv/Scripts/python.exe scripts/start_liuhao.py
+.venv/Scripts/python.exe scripts/start_jarvis.py
 ```
 
 A convenience `make run` / `make run-backend` target is provided in the
@@ -129,13 +129,13 @@ Expected: all return HTTP **200** with **non-empty, real** payloads
 Gated endpoints require a bearer token. Register a human, then log in:
 
 ```bash
-export LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY="<hmac key>"
+export JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY="<hmac key>"
 echo "a-password" | .venv/Scripts/python.exe scripts/register_human_identity.py \
     --file /tmp/hid.json --secrets-file /tmp/auth.json \
     --principal demo --password-stdin
 
-# restart uvicorn with LIUHAO_HUMAN_IDENTITIES_FILE=/tmp/hid.json \
-#   + LIUHAO_AUTH_SECRETS_FILE=/tmp/auth.json + the same integrity key
+# restart uvicorn with JARVIS_HUMAN_IDENTITIES_FILE=/tmp/hid.json \
+#   + JARVIS_AUTH_SECRETS_FILE=/tmp/auth.json + the same integrity key
 
 TOKEN=$(curl -s --noproxy '*' -X POST http://127.0.0.1:8080/v1/auth/login \
     -H 'Content-Type: application/json' \
@@ -180,7 +180,7 @@ Serve the built cockpit from the **same port** as the API (single-port mode,
 recommended for non-Docker local runs and for container deploys):
 
 ```bash
-.venv/Scripts/python.exe scripts/start_liuhao.py
+.venv/Scripts/python.exe scripts/start_jarvis.py
 # requires apps/console/console/dist/index.html to exist (build above)
 ```
 
@@ -199,11 +199,11 @@ Added to the `Makefile` (additive; `make` is optional, the raw commands in
 
 run:            # gateway + console (full local stack, no Docker)
 	@ROOT=$$(git rev-parse --show-toplevel); \
-	  "$$ROOT/.venv/Scripts/python.exe" "$$ROOT/scripts/start_liuhao.py"
+	  "$$ROOT/.venv/Scripts/python.exe" "$$ROOT/scripts/start_jarvis.py"
 
 run-backend:    # gateway only
 	@ROOT=$$(git rev-parse --show-toplevel); \
-	  "$$ROOT/.venv/Scripts/python.exe" "$$ROOT/scripts/start_liuhao.py" --backend-only
+	  "$$ROOT/.venv/Scripts/python.exe" "$$ROOT/scripts/start_jarvis.py" --backend-only
 ```
 
 ---

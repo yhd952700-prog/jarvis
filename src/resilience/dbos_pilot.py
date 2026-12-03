@@ -2,7 +2,7 @@
 
 ## 开关
 
-* 环境变量 `LIUHAO_DBOS_PILOT=1`（或 true/yes/on）才启用；未设置时 CLI 直接
+* 环境变量 `JARVIS_DBOS_PILOT=1`（或 true/yes/on）才启用；未设置时 CLI 直接
   以退出码 2 结束。
 * 只做试点，不接入 API / worker / 调度主链路；`src/resilience/` 的生产引用
   仍然为零（本文件是独立 CLI）。
@@ -35,8 +35,8 @@ import os
 import sys
 from typing import Any, Dict, Optional
 
-ENV_SWITCH = "LIUHAO_DBOS_PILOT"
-DEFAULT_WORKFLOW_ID = "liuhao-dbos-pilot"
+ENV_SWITCH = "JARVIS_DBOS_PILOT"
+DEFAULT_WORKFLOW_ID = "jarvis-dbos-pilot"
 
 
 def is_enabled() -> bool:
@@ -73,10 +73,10 @@ def run_pilot(
     step_log = os.path.join(db_dir, "pilot_steps.log")
 
     config = DBOSConfig(
-        name="liuhao_dbos_pilot",
+        name="jarvis_dbos_pilot",
         system_database_url=f"sqlite:///{sys_db}",
-        application_version=os.environ.get("LIUHAO_DBOS_PILOT_APP_VERSION", "pilot-v1"),
-        executor_id=os.environ.get("LIUHAO_DBOS_PILOT_EXECUTOR_ID", "liuhao-pilot"),
+        application_version=os.environ.get("JARVIS_DBOS_PILOT_APP_VERSION", "pilot-v1"),
+        executor_id=os.environ.get("JARVIS_DBOS_PILOT_EXECUTOR_ID", "jarvis-pilot"),
     )
     DBOS(config=config)
 
@@ -111,7 +111,7 @@ def run_pilot(
 
 
 def main(argv: Optional[list[str]] = None) -> int:
-    parser = argparse.ArgumentParser(prog="liuhao-dbos-pilot", description=__doc__)
+    parser = argparse.ArgumentParser(prog="jarvis-dbos-pilot", description=__doc__)
     parser.add_argument("--db-dir", required=True, help="directory for DBOS system db + step log")
     parser.add_argument(
         "--kill-at",

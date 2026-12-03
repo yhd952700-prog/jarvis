@@ -14,7 +14,7 @@ KERNEL-PRODUCT-CAPABILITY.md §19 把 "Files" 列为 **#1 产品缺口**：AI �
 
 隔离约定
 --------
-``LIUHAO_WORKSPACE_ROOT`` 经 monkeypatch 指向 ``tmp_path``，绝不会碰真实工作区。
+``JARVIS_WORKSPACE_ROOT`` 经 monkeypatch 指向 ``tmp_path``，绝不会碰真实工作区。
 鉴权走真实 bearer 令牌（与网关 validator 同一签发/校验路径），不是 stub。
 """
 
@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import os
 
-os.environ.setdefault("LIUHAO_WORKSPACE_ROOT", os.environ.get("LIUHAO_WORKSPACE_ROOT", ""))
+os.environ.setdefault("JARVIS_WORKSPACE_ROOT", os.environ.get("JARVIS_WORKSPACE_ROOT", ""))
 
 import pytest
 from fastapi.testclient import TestClient
@@ -43,7 +43,7 @@ def _auth_headers() -> dict:
 @pytest.fixture(autouse=True)
 def _isolate(tmp_path, monkeypatch):
     """每用例独立临时工作区；绝不会写真实 workspace。"""
-    monkeypatch.setenv("LIUHAO_WORKSPACE_ROOT", str(tmp_path))
+    monkeypatch.setenv("JARVIS_WORKSPACE_ROOT", str(tmp_path))
     yield
 
 
@@ -64,7 +64,7 @@ def _write(root, rel, content: bytes):
 
 def test_list_root_returns_real_file(client, tmp_path):
     c, headers = client
-    expected = b"LIUHAO-FILES-PROOF\n"
+    expected = b"JARVIS-FILES-PROOF\n"
     _write(str(tmp_path), "hello.txt", expected)
 
     r = c.get("/v1/files", headers=headers)
@@ -79,7 +79,7 @@ def test_list_root_returns_real_file(client, tmp_path):
 
 def test_read_content_matches_byte_for_byte(client, tmp_path):
     c, headers = client
-    expected = "LIUHAO-FILES-PROOF-内容对拍\n"
+    expected = "JARVIS-FILES-PROOF-内容对拍\n"
     _write(str(tmp_path), "proof.txt", expected.encode("utf-8"))
 
     r = c.get("/v1/files/content?path=proof.txt", headers=headers)

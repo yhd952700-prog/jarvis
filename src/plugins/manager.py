@@ -1,5 +1,5 @@
 """
-Plugin Manager for LiuHao AI OS
+Plugin Manager for Jarvis AI OS
 
 Manages the full plugin lifecycle:
 - Discovery and loading
@@ -64,7 +64,7 @@ def _friendly_plugin_error(
 
 class PluginManager:
     """
-    Manages plugin lifecycle for LiuHao AI OS.
+    Manages plugin lifecycle for Jarvis AI OS.
 
     Features:
     - Plugin discovery from directories
@@ -273,8 +273,8 @@ class PluginManager:
                         author=metadata.get("author", ""),
                         license=metadata.get("license", ""),
                         scopes=metadata.get("scopes", []),
-                        minimum_liuhao_version=metadata.get("minimum_liuhao_version", "1.0.0"),
-                        maximum_liuhao_version=metadata.get("maximum_liuhao_version", "99.99.99"),
+                        minimum_jarvis_version=metadata.get("minimum_jarvis_version", "1.0.0"),
+                        maximum_jarvis_version=metadata.get("maximum_jarvis_version", "99.99.99"),
                         auto_start=metadata.get("auto_start", True),
                     )
                 elif isinstance(metadata, PluginMetadata):

@@ -1,4 +1,4 @@
-"""Tool executor for LiuHao AI OS.
+"""Tool executor for Jarvis AI OS.
 
 Provides tool selection, parameter extraction and validation,
 execution with timeout and error handling, result formatting,

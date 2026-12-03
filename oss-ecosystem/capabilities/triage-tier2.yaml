@@ -1,4 +1,4 @@
-# 鎏灏 OSS 候选分级 —— tier2 清单（第二轮， Oss-Thicken 任务产出）
+# 贾维斯 OSS 候选分级 —— tier2 清单（第二轮， Oss-Thicken 任务产出）
 # 生成: 2026-09-15 | 数据来源: state/scan-20260913T210132Z.json（657 去重池）
 # 全部 stars / license / last_push 来自 api.github.com/repos/<owner>/<repo> 实时二次核实（2026-09-15 真发请求，19 次全成功，未触发限流）。
 # ---- 数量漏斗 ----
@@ -7,7 +7,7 @@
 #   本批候选池(排除已登记 + R1 许可阻断) : 598
 #   本次选取 : 14（见下，id 0201–0214）；另选 5 条最有价值者做深度分析（tier2-depth.yaml，id 0221–0225）
 #   说明：tier2 与 tier2-depth 为**同一批新增项目**，为避免重复登记，深度分析的 5 个 repo 不再出现在本轻量清单。
-# 体例照 triage-tier1.yaml（entries 列表 + 13 必填字段）。enhances_liuhao/verdict 等加引号防 YAML1.1 布尔误判。
+# 体例照 triage-tier1.yaml（entries 列表 + 13 必填字段）。enhances_jarvis/verdict 等加引号防 YAML1.1 布尔误判。
 # 人工筛选纪律：库而非重型平台（已剔除 langchain/langchain 等重型框架与 supabase 等 SaaS）；不托管凭证给外部 SaaS（R4）；排除 capabilities/*.yaml 已登记项目。
 # 注：本文件 4 个 repo 的 license GitHub API 返回 NOASSERTION，**已逐份实读 LICENSE 文件**，结论是
 #     「许可并非不明，而是检测器匹配不到」：rq=BSD-2-Clause、vercel/ai=Apache-2.0（短式声明）、
@@ -24,7 +24,7 @@ entries:
   stars: 12684
   last_push: '2026-08-12'
   solves: creation 基因缺多模态音频入口（intent 67）；本地语音/音频工具链，不依赖外部 ASR SaaS。
-  enhances_liuhao: 'partial'
+  enhances_jarvis: 'partial'
   target_kernel: perception
   verdict: evaluate
   adoption_decision: evaluate
@@ -46,7 +46,7 @@ entries:
   stars: 24039
   last_push: '2026-08-30'
   solves: creation 基因缺带词级时间戳的本地 ASR（intent 67），可对齐字幕/检索。
-  enhances_liuhao: 'partial'
+  enhances_jarvis: 'partial'
   target_kernel: perception
   verdict: evaluate
   adoption_decision: evaluate
@@ -68,7 +68,7 @@ entries:
   stars: 10686
   last_push: '2026-09-14'
   solves: data 基因缺跨进程共享状态层（无 Redis）；ENOCH 调度目前单进程内存态。
-  enhances_liuhao: 'partial'
+  enhances_jarvis: 'partial'
   target_kernel: resource
   verdict: watch
   adoption_decision: watch
@@ -90,13 +90,13 @@ entries:
   stars: 46116
   last_push: '2026-09-15'
   solves: data / memory 基因缺工业级向量检索（tier1 faiss 是库，milvus 是托管型向量库）。
-  enhances_liuhao: 'partial'
+  enhances_jarvis: 'partial'
   target_kernel: memory
   verdict: watch
   adoption_decision: watch
   decision_note: "云原生向量数据库，比 faiss 重；与单端口自服务部署形态冲突，判 watch 仅作规模参考。"
   function: "云原生向量数据库，支持可扩展 ANN 检索。"
-  technical_value: "以独立向量服务形态提供 ANN 检索，与 faiss（进程内库）是不同档位；鎏灏当前形态更偏库。"
+  technical_value: "以独立向量服务形态提供 ANN 检索，与 faiss（进程内库）是不同档位；贾维斯当前形态更偏库。"
   absorbable: "分布式索引与查询调度思路，不引入集群"
   needs_refactor: heavy
   integration_plan: "仅作规模对照；若 Memory 内核需要跨进程向量服务再评估；回滚即不引入。"
@@ -112,7 +112,7 @@ entries:
   stars: 43114
   last_push: '2026-09-15'
   solves: ai 基因缺 GPU/推理调度（intent 14）；分布式训练与推理优化。
-  enhances_liuhao: 'partial'
+  enhances_jarvis: 'partial'
   target_kernel: execution
   verdict: watch
   adoption_decision: watch
@@ -134,7 +134,7 @@ entries:
   stars: 35974
   last_push: '2026-09-15'
   solves: deployment 基因缺 GPU/model serving 部署形态（intent 16）；与 vllm 同领域。
-  enhances_liuhao: 'partial'
+  enhances_jarvis: 'partial'
   target_kernel: execution
   verdict: evaluate
   adoption_decision: evaluate
@@ -156,7 +156,7 @@ entries:
   stars: 13797
   last_push: '2026-08-18'
   solves: automation 基因缺浏览器/桌面侧执行面（intent 53）；用自有 LLM key，不托管凭证。
-  enhances_liuhao: 'partial'
+  enhances_jarvis: 'partial'
   target_kernel: execution
   verdict: evaluate
   adoption_decision: evaluate
@@ -178,7 +178,7 @@ entries:
   stars: 14404
   last_push: '2026-09-14'
   solves: safety 基因出向管控/认证空白（intent 56）；自托管 IAM，凭证留在内部。
-  enhances_liuhao: 'partial'
+  enhances_jarvis: 'partial'
   target_kernel: security
   verdict: evaluate
   adoption_decision: evaluate
@@ -200,13 +200,13 @@ entries:
   stars: 29420
   last_push: '2026-09-15'
   solves: agent 基因 planner/guardrail 分离参考（intent 47）；与 L-Core 链路高度重叠。
-  enhances_liuhao: 'partial'
+  enhances_jarvis: 'partial'
   target_kernel: agent
   verdict: watch
   adoption_decision: watch
   decision_note: "batteries-included agent harness，与 L-Core 高度重叠；仅作模式参考，不引入避免第二权威。"
   function: "开箱即用的智能体框架（harness）。"
-  technical_value: "提供可配置 agent 循环，对照鎏灏 L-Core 已有 Intent→…→Response 链路，仅取模式不换引擎。"
+  technical_value: "提供可配置 agent 循环，对照贾维斯 L-Core 已有 Intent→…→Response 链路，仅取模式不换引擎。"
   absorbable: "agent 循环与工具调用抽象，不换引擎"
   needs_refactor: none
   integration_plan: "仅作参照保留；回滚即不引入。"
@@ -222,7 +222,7 @@ entries:
   stars: 26746
   last_push: '2026-09-15'
   solves: agent / experience 基因缺前端 AI SDK（intent 19）；补驾驶舱前端的 agent 集成范式。
-  enhances_liuhao: 'partial'
+  enhances_jarvis: 'partial'
   target_kernel: experience
   verdict: evaluate
   adoption_decision: evaluate
@@ -244,7 +244,7 @@ entries:
   stars: 23820
   last_push: '2026-09-14'
   solves: ai 基因缺边缘/移动端推理调度（intent 14）；纯 C++ 无第三方依赖。
-  enhances_liuhao: 'partial'
+  enhances_jarvis: 'partial'
   target_kernel: execution
   verdict: evaluate
   adoption_decision: evaluate
@@ -266,7 +266,7 @@ entries:
   stars: 10987
   last_push: '2026-09-14'
   solves: deployment 基因缺 GPU/model serving 部署形态（intent 15）；云边统一推理服务。
-  enhances_liuhao: 'partial'
+  enhances_jarvis: 'partial'
   target_kernel: execution
   verdict: evaluate
   adoption_decision: evaluate
@@ -288,7 +288,7 @@ entries:
   stars: 10030
   last_push: '2026-09-13'
   solves: safety 基因隐私计算参考（intent 55）；数据不出域的联邦学习。
-  enhances_liuhao: 'partial'
+  enhances_jarvis: 'partial'
   target_kernel: security
   verdict: watch
   adoption_decision: watch
@@ -310,7 +310,7 @@ entries:
   stars: 14627
   last_push: '2026-09-15'
   solves: deployment 基因缺 GPU 推理优化的部署形态（intent 14）；需 NVIDIA GPU。
-  enhances_liuhao: 'partial'
+  enhances_jarvis: 'partial'
   target_kernel: execution
   verdict: watch
   adoption_decision: watch

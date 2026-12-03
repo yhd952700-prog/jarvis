@@ -153,7 +153,7 @@ def chat(
 
 
 def usage_db(inst: Instance) -> sqlite3.Connection:
-    path = inst.env["LIUHAO_ACCOUNT_USAGE_DB"]
+    path = inst.env["JARVIS_ACCOUNT_USAGE_DB"]
     conn = sqlite3.connect(path, timeout=10)
     conn.row_factory = sqlite3.Row
     return conn
@@ -249,10 +249,10 @@ def main() -> int:
             env_extra={
                 # 失败的 stub 也是"本机 ollama 端点"，仅用于通过私网端点校验。
                 "OLLAMA_BASE_URL": stub.base,
-                "LIUHAO_MODEL_PRICING_FILE": pricing,
+                "JARVIS_MODEL_PRICING_FILE": pricing,
                 # 极小预算：未定价模型不受影响（成本未知 ⇒ 规则不生效）；
                 # 定价模型必须被拦住。
-                "LIUHAO_DEFAULT_COST_QUOTA": "0.000001",
+                "JARVIS_DEFAULT_COST_QUOTA": "0.000001",
             },
             start=False,
         )

@@ -213,7 +213,7 @@ class TestSheets:
         assert "没有这张表的权限" in str(exc.value)
 
     def test_not_configured_no_token(self, monkeypatch):
-        monkeypatch.delenv("LIUHAO_GOOGLE_ACCESS_TOKEN", raising=False)
+        monkeypatch.delenv("JARVIS_GOOGLE_ACCESS_TOKEN", raising=False)
         cfg = IntegrationConfig(name="google_sheets", base_url="http://127.0.0.1:9")
         adapter = GoogleSheetsAdapter(cfg, approval_gate=_approved_gate())
         with pytest.raises(IntegrationError) as exc:

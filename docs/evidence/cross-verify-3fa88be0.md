@@ -9,8 +9,8 @@
 | 项目 | 值 |
 |---|---|
 | 基线 hash | `3fa88be08bcac6ec4941b24c6587ea83ffc84495`（`p36`，`fix(resilience): 五类用户必撞故障面加固；合并分发流…`） |
-| worktree | `D:\copilot-worktrees\liuhao-cross-3fa88be0`（detached HEAD；**跑前 `git status --short` 为空**） |
-| venv | `d:\LiuHao-AI-OS\.venv\Scripts\python.exe` → CPython 3.12.14，Windows 10.0.19045 |
+| worktree | `D:\copilot-worktrees\jarvis-cross-3fa88be0`（detached HEAD；**跑前 `git status --short` 为空**） |
+| venv | `d:\Jarvis-AI-OS\.venv\Scripts\python.exe` → CPython 3.12.14，Windows 10.0.19045 |
 | 电池日志 | `D:\cache\temp\verify-full-3fa88be0.log`（含 `EXIT_CODE=2`、`ELAPSED_S=157`） |
 | 机器报告 | worktree 内 `scripts/readiness_report.json`（`generated_at=2026-11-06T09:40:33Z`） |
 | 电池耗时 | **157 s**（C3 在采集阶段即中断，未进入全量执行） |
@@ -47,7 +47,7 @@
 | A | 25 | `TypeError: provider_for_task() got an unexpected keyword argument 'visible_to'` | **别的路提交不自洽**：`src/gateway/chat.py` 在 HEAD 里已传 `visible_to`，但 HEAD 的 `src/ai/model_router.py:provider_for_task` 没有该参数；主树**未提交**的 `model_router.py` 已有（:495-499）。涉及 `tests/gateway/test_chat_knowledge.py` 20、`tests/test_security_hardening.py` 1、`tests/test_gateway_auth.py` 1、`tests/test_profile_api.py` 3 | 不能由本切片代提交别人的在途文件，登记为阻塞 |
 | B | 1 error | 采集中断：`ImportError: cannot import name 'GoalViewer' from 'src.gateway.ai_management'` | **别的路提交不自洽**：`tests/test_goal_ownership_isolation.py` 由 `68392942` 提交，但该提交的文件清单里没有 `src/gateway/ai_management.py`；`class GoalViewer`（:305）只存在于主树未提交的 diff（+977/−89） | 同上；修复归属账号切片 |
 | C | 2 | `TypeError: string indices must be integers`（期望 `detail["code"]`） | **别的路提交不自洽**：测试期望结构化的 `agent_not_found` 错误体，HEAD 的 assign 路由仍 `detail=str(exc)`；主树未提交的 `ai_management.py` 已有 `GoalWorkError("agent_not_found")` | 同上 |
-| D | 2 | 部署门变量签证：`SEED_GATES` 引用漂移 2 条 + `LIUHAO_PARENT_PID` 未归类 | **真回归（已修）**：`AUDIT_DB_PATH` 引用停在 `health.py:280`（实际读取在 :282）；`LIUHAO_CONSOLE_DIST` 引用停在 `console_static.py:124`（实际读取在 :127）；`LIUHAO_PARENT_PID` 是本切片 `src/common/parent_watch.py:37` 新增的 env 读取，未登记 | 修复见 §3（commit `ad4f5cf3`） |
+| D | 2 | 部署门变量签证：`SEED_GATES` 引用漂移 2 条 + `JARVIS_PARENT_PID` 未归类 | **真回归（已修）**：`AUDIT_DB_PATH` 引用停在 `health.py:280`（实际读取在 :282）；`JARVIS_CONSOLE_DIST` 引用停在 `console_static.py:124`（实际读取在 :127）；`JARVIS_PARENT_PID` 是本切片 `src/common/parent_watch.py:37` 新增的 env 读取，未登记 | 修复见 §3（commit `ad4f5cf3`） |
 | E | 1 | `test_baseline_really_has_only_the_py313_profile` 失败 | **测试没跟上已提交的改动**：C7 切片已把本机 py3.12 profile 写进 `scripts/bench_baseline.json`（`docs/evidence/bench-baseline-py312-2026-11-06.json`），而守卫测试仍断言「只有 py3.13」 | 更新守卫与 C7 说明文本，见 §3 |
 | F | 1 | `test_audit_write_failure_keeps_previous_file_and_rolls_back: DID NOT RAISE OSError`（单跑必过） | **测试顺序依赖**：`tests/test_audit_single_source_of_truth.py:119-121` 会 `sys.modules.pop("src.audit.store")` 再重新 import，旧 `AuditStore` 类仍持有旧模块 globals；字符串目标 `"src.audit.store.atomic_write_text"` 打到了新模块上，补丁实际失效 | 改为按类所属模块打补丁，见 §3 |
 | G | — | C7 电池内 `disk I/O error` | **环境瞬时**：同一命令（`bench_audit_append.py --quick --gate scripts/bench_baseline.json`）单独重跑 `RC=0`、`=== PERFORMANCE GATE: PASS ===`（10500 events，chain_verifies=true，多进程 0 lost） | `--only C7` 复核 **PASS** |
@@ -61,9 +61,9 @@
 
 - `tests/scripts/test_readiness_c7_profile_gate.py`：守卫改为同时接受 py3.13 默认 profile 与本机实测 py3.12 profile；
 - `scripts/verify_readiness.py`：C7 的 `known_limitation` 由「baseline 只有 py3.13、本机 SKIP」改为实测事实（本机 PASS，CI 仍 SKIP）；
-- `scripts/verify_deployment_gate_vars.py`：`AUDIT_DB_PATH` → `health.py:282`、`LIUHAO_CONSOLE_DIST` → `console_static.py:127`，`LIUHAO_PARENT_PID` 归入 `ALLOWLIST` 并写明未设置分支；
+- `scripts/verify_deployment_gate_vars.py`：`AUDIT_DB_PATH` → `health.py:282`、`JARVIS_CONSOLE_DIST` → `console_static.py:127`，`JARVIS_PARENT_PID` 归入 `ALLOWLIST` 并写明未设置分支；
 - `tests/test_fault_hardening.py`：补丁目标改为 `sys.modules[type(store).__module__]`，消除模块 pop 造成的顺序依赖；
-- `.gitignore`：新增 `.liuhao_goals.json.lock`（仓库根的该未跟踪锁文件已删除）。
+- `.gitignore`：新增 `.jarvis_goals.json.lock`（仓库根的该未跟踪锁文件已删除）。
 
 修复后定点复核：
 
@@ -83,5 +83,5 @@
 ## 5. 给 owner 的可执行结论
 
 1. **HEAD `3fa88be0` 当前不可能全绿**：唯一缺口是账号/知识切片未提交的 `src/ai/model_router.py` 与 `src/gateway/ai_management.py`。两处提交后，27 条失败 + 1 条采集错误应全部消失，届时应在一个新的冻结 HEAD 上重跑 `--full` 才能出交付凭证。
-2. 本轮已修掉不依赖别人的 4 条真回归/守卫失效，并把 `.liuhao_goals.json.lock` 从仓库根清掉、写进 `.gitignore`。
+2. 本轮已修掉不依赖别人的 4 条真回归/守卫失效，并把 `.jarvis_goals.json.lock` 从仓库根清掉、写进 `.gitignore`。
 3. 工作树清理：未跟踪锁文件已删除；未 push、未提交任何他人的在途文件（提交 `ad4f5cf3` 仅 5 个文件，逐文件 `git add`）。

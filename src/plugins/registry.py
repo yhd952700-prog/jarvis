@@ -1,5 +1,5 @@
 """
-Plugin Registry for LiuHao AI OS
+Plugin Registry for Jarvis AI OS
 
 Provides:
 - Plugin metadata storage and retrieval
@@ -41,7 +41,7 @@ class PluginRegistry:
         except OSError as exc:
             raise RuntimeError(
                 f"无法创建插件注册表目录 {self.registry_path.parent}：{exc}。"
-                "请设置 LIUHAO_WORKSPACE_ROOT 指向可写目录后重试。"
+                "请设置 JARVIS_WORKSPACE_ROOT 指向可写目录后重试。"
             ) from exc
         self._registry: Dict[str, Dict[str, Any]] = {}
         self._load_registry()
@@ -50,7 +50,7 @@ class PluginRegistry:
     def _default_registry_path() -> Path:
         """默认注册表位置：与执行 journal / 产物索引同一套解析策略。
 
-        ``LIUHAO_WORKSPACE_ROOT`` > ``LIUHAO_DATA_DIR`` > 仓库的
+        ``JARVIS_WORKSPACE_ROOT`` > ``JARVIS_DATA_DIR`` > 仓库的
         ``data/plugins/registry.json``；不写死盘符，也不静默使用开发机路径。
         """
         repo_root = Path(__file__).resolve().parents[2]
@@ -104,8 +104,8 @@ class PluginRegistry:
             "author": metadata.author,
             "license": metadata.license,
             "scopes": metadata.scopes,
-            "minimum_liuhao_version": metadata.minimum_liuhao_version,
-            "maximum_liuhao_version": metadata.maximum_liuhao_version,
+            "minimum_jarvis_version": metadata.minimum_jarvis_version,
+            "maximum_jarvis_version": metadata.maximum_jarvis_version,
             "auto_start": metadata.auto_start,
             "requires_internet": metadata.requires_internet,
             "is_singleton": metadata.is_singleton,
@@ -129,9 +129,9 @@ class PluginRegistry:
     # ==================== Compatibility Checking ====================
 
     def check_compatibility(self, plugin_id: str,
-                            liuhao_version: str = "1.0.0") -> Tuple[bool, str]:
+                            jarvis_version: str = "1.0.0") -> Tuple[bool, str]:
         """
-        Check if a plugin is compatible with the current LiuHao OS version.
+        Check if a plugin is compatible with the current Jarvis OS version.
 
         Returns:
             (is_compatible, reason_message)
@@ -144,9 +144,9 @@ class PluginRegistry:
         # Simple version comparison
         # Parse versions as tuples for comparison
         try:
-            current_parts = [int(x) for x in liuhao_version.split(".")]
-            min_parts = [int(x) for x in plugin_info.get("minimum_liuhao_version", "1.0.0").split(".")]
-            max_parts = [int(x) for x in plugin_info.get("maximum_liuhao_version", "99.99.99").split(".")]
+            current_parts = [int(x) for x in jarvis_version.split(".")]
+            min_parts = [int(x) for x in plugin_info.get("minimum_jarvis_version", "1.0.0").split(".")]
+            max_parts = [int(x) for x in plugin_info.get("maximum_jarvis_version", "99.99.99").split(".")]
 
             # Check minimum version
             min_ok = current_parts >= min_parts
@@ -157,19 +157,19 @@ class PluginRegistry:
             if min_ok and max_ok:
                 return True, "Compatible"
             elif not min_ok:
-                return False, f"Plugin requires LiuHao OS v{plugin_info['minimum_liuhao_version']} or newer, "
+                return False, f"Plugin requires Jarvis OS v{plugin_info['minimum_jarvis_version']} or newer, "
             else:
-                return False, f"Plugin requires LiuHao OS v{plugin_info['minimum_liuhao_version']} or older, "
+                return False, f"Plugin requires Jarvis OS v{plugin_info['minimum_jarvis_version']} or older, "
 
         except (ValueError, IndexError):
             # If version parsing fails, assume compatible
             return True, "Version check could not be performed, assuming compatible"
 
-    def check_all_compatible(self, liuhao_version: str = "1.0.0") -> Dict[str, Tuple[bool, str]]:
+    def check_all_compatible(self, jarvis_version: str = "1.0.0") -> Dict[str, Tuple[bool, str]]:
         """Check compatibility for all registered plugins."""
         results = {}
         for plugin_id in self._registry:
-            results[plugin_id] = self.check_compatibility(plugin_id, liuhao_version)
+            results[plugin_id] = self.check_compatibility(plugin_id, jarvis_version)
         return results
 
     # ==================== Plugin Lookup ====================
@@ -282,6 +282,6 @@ def register_plugin(metadata: PluginMetadata,
 
 
 def check_plugin_compatibility(plugin_id: str,
-                               liuhao_version: str = "1.0.0") -> Tuple[bool, str]:
+                               jarvis_version: str = "1.0.0") -> Tuple[bool, str]:
     """Convenience function to check plugin compatibility."""
-    return get_plugin_registry().check_compatibility(plugin_id, liuhao_version)
+    return get_plugin_registry().check_compatibility(plugin_id, jarvis_version)

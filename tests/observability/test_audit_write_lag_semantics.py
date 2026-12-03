@@ -41,7 +41,7 @@ def _isolated(tmp_path, monkeypatch):
     """Per-test audit DB, alert store, rule manager and write-health state."""
     audit_db = tmp_path / "audit.db"
     monkeypatch.setenv("AUDIT_DB_PATH", str(audit_db))
-    monkeypatch.setenv("LIUHAO_ALERTS_STORE_PATH", str(tmp_path / "alerts.json"))
+    monkeypatch.setenv("JARVIS_ALERTS_STORE_PATH", str(tmp_path / "alerts.json"))
 
     import src.observability.alerts.store as store_mod
     import src.observability.alerts.models as models_mod

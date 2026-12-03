@@ -3,7 +3,7 @@
 > 注（2026-11-08）：文中 `python -m src.upgrade` 的 check/rollback 合并命令已拆成
 > 两条显式命令（各自单独写）；除此以外正文未改，归属线已知悉。
 
-- 审计对象：`d:\LiuHao-AI-OS`（当前工作树）
+- 审计对象：`d:\Jarvis-AI-OS`（当前工作树）
 - 审计日期：2026-11-08
 - 审计范围：启动/停止/重启、健康检查、配置管理、日志告警、数据备份、灾难恢复、升级回滚、文档操作一致性
 - 明确排除：安装器 Inno 脚本细节（安装器本体另有专人）；`src/desktop/**`、`packaging/**`、`installer/**` 只读，未写
@@ -11,11 +11,11 @@
 
 ## 0. 执行边界与污染声明（必须先读）
 
-1. **真实安装未被触碰**：`D:\LiuHao` 真实安装与真实数据目录全程未启停、未写入。仅对 `127.0.0.1:8080` 做过两次只读 `GET /v1/health`（返回 `service=liuhao-gateway, version=1.0.0, ai_provider=ollama/real`），用于确认本次实验未影响真实实例。
+1. **真实安装未被触碰**：`D:\Jarvis` 真实安装与真实数据目录全程未启停、未写入。仅对 `127.0.0.1:8080` 做过两次只读 `GET /v1/health`（返回 `service=jarvis-gateway, version=1.0.0, ai_provider=ollama/real`），用于确认本次实验未影响真实实例。
 2. **隔离方式**：独立数据目录 + 独立实例根 + 独立日志目录 + 独立端口 `18808`，全部位于
-   `%TEMP%\liuhao-ops-audit-20261108`（实测为 `D:\cache\temp\...`）。
-   变量：`LIUHAO_DATA_DIR`、`LIUHAO_LOG_DIR`、`LIUHAO_INSTANCE_ROOT`、`LIUHAO_WORKSPACE_ROOT`、`CONVERSATION_DB_PATH`、`AUDIT_DB_PATH`。
-3. **污染声明（诚实披露）**：第一轮按“只设 `LIUHAO_DATA_DIR`”的方式启动（23:56），验证了源码模式的真实缺陷 OPS-001：`conversation_store.db` 仍打开仓库根、员工/目标状态仍落仓库根。该轮对仓库根开发态数据文件只构成“打开/读取”，未删除、未改写既有业务内容；从 00:02 起全部改用 `LIUHAO_WORKSPACE_ROOT` + `CONVERSATION_DB_PATH` 完整隔离。**该现象本身就是 OPS-001 的现场证据。**
+   `%TEMP%\jarvis-ops-audit-20261108`（实测为 `D:\cache\temp\...`）。
+   变量：`JARVIS_DATA_DIR`、`JARVIS_LOG_DIR`、`JARVIS_INSTANCE_ROOT`、`JARVIS_WORKSPACE_ROOT`、`CONVERSATION_DB_PATH`、`AUDIT_DB_PATH`。
+3. **污染声明（诚实披露）**：第一轮按“只设 `JARVIS_DATA_DIR`”的方式启动（23:56），验证了源码模式的真实缺陷 OPS-001：`conversation_store.db` 仍打开仓库根、员工/目标状态仍落仓库根。该轮对仓库根开发态数据文件只构成“打开/读取”，未删除、未改写既有业务内容；从 00:02 起全部改用 `JARVIS_WORKSPACE_ROOT` + `CONVERSATION_DB_PATH` 完整隔离。**该现象本身就是 OPS-001 的现场证据。**
 4. 本机同一工作树有多个并发会话在编辑，运行期捕获的两条异常（OPS-025/OPS-026）已按“疑似并发瞬时态”单独标注，未当作稳定结论。
 
 ## 1. 方法与结论口径
@@ -44,20 +44,20 @@
 ### OPS-001 · 启动（源码模式） · 数据目录隔离
 
 - 文件:行号
-  - `scripts/start_liuhao.py:62`（`LOG_DIR = ROOT / "logs"`）
-  - `scripts/start_liuhao.py` 主流程（约 1005-1075）只透传 `LIUHAO_DATA_DIR`，**未设置** `LIUHAO_WORKSPACE_ROOT` / `CONVERSATION_DB_PATH` / `AUDIT_DB_PATH`
+  - `scripts/start_jarvis.py:62`（`LOG_DIR = ROOT / "logs"`）
+  - `scripts/start_jarvis.py` 主流程（约 1005-1075）只透传 `JARVIS_DATA_DIR`，**未设置** `JARVIS_WORKSPACE_ROOT` / `CONVERSATION_DB_PATH` / `AUDIT_DB_PATH`
   - `src/ai/conversation_store.py:52`（默认 `<repo_root>/conversation_store.db`）
-  - `src/ai/employee_store.py:112-125`（无 `LIUHAO_WORKSPACE_ROOT` 时 `<repo_root>/.liuhao_employees.json`）
-  - `src/gateway/ai_management.py:909-922`（无 `LIUHAO_WORKSPACE_ROOT` 时 `<repo_root>/.liuhao_goals.json`）
-- 表现：源码模式只设 `LIUHAO_DATA_DIR` 时，**对话库、员工名册、目标状态仍写仓库根**；日志却按数据目录规则解析到 `%LOCALAPPDATA%\LiuHao\data\logs`（`src/logging_config.py:125-160`）。一套“数据目录”实际被拆成多处。
-- 是否复现：**已复现**。隔离运行启动快照显示 `conversation=<本地路径>/conversation_store.db:open`，而数据目录中只有 `config/integrity.key`；仓库根 `conversation_store.db` / `.liuhao_*` 同时被打开。补设 `LIUHAO_WORKSPACE_ROOT` + `CONVERSATION_DB_PATH` 后，启动快照即指向隔离目录。
-- 旁证：单实例锁路径为 `InstanceLock(instance_root(ROOT))`（`scripts/start_liuhao.py` 约 748），源码模式不同数据目录仍共用同一个实例锁根，无法在同一源码树并行两个隔离实例（安装版由 `launch_installed.py` 设 `LIUHAO_INSTANCE_ROOT`，不受影响）。
+  - `src/ai/employee_store.py:112-125`（无 `JARVIS_WORKSPACE_ROOT` 时 `<repo_root>/.jarvis_employees.json`）
+  - `src/gateway/ai_management.py:909-922`（无 `JARVIS_WORKSPACE_ROOT` 时 `<repo_root>/.jarvis_goals.json`）
+- 表现：源码模式只设 `JARVIS_DATA_DIR` 时，**对话库、员工名册、目标状态仍写仓库根**；日志却按数据目录规则解析到 `%LOCALAPPDATA%\Jarvis\data\logs`（`src/logging_config.py:125-160`）。一套“数据目录”实际被拆成多处。
+- 是否复现：**已复现**。隔离运行启动快照显示 `conversation=<本地路径>/conversation_store.db:open`，而数据目录中只有 `config/integrity.key`；仓库根 `conversation_store.db` / `.jarvis_*` 同时被打开。补设 `JARVIS_WORKSPACE_ROOT` + `CONVERSATION_DB_PATH` 后，启动快照即指向隔离目录。
+- 旁证：单实例锁路径为 `InstanceLock(instance_root(ROOT))`（`scripts/start_jarvis.py` 约 748），源码模式不同数据目录仍共用同一个实例锁根，无法在同一源码树并行两个隔离实例（安装版由 `launch_installed.py` 设 `JARVIS_INSTANCE_ROOT`，不受影响）。
 - 根因：源码启动器只做了“半个隔离”，未把工作区根与各库路径一并重定向；各存储默认值以 `__file__` 推导仓库根。
 - 影响面：开发/排障/自建源码部署；测试实例会与仓库根开发数据混用，排障结论可能建立在别人的数据上。
-- 安全或数据风险：中。可能把隔离实例的写操作落到共享开发库；不会触碰 `D:\LiuHao` 安装版。
-- 修复方案：`start_liuhao.py` 在确定 `data_dir` 后统一设置 `LIUHAO_WORKSPACE_ROOT`、`CONVERSATION_DB_PATH`、`AUDIT_DB_PATH`、`LIUHAO_INSTANCE_ROOT`（与 `launch_installed.py` 完全对齐），并把提示里的 `LOG_DIR` 改为实际生效的 `resolve_log_file()` 结果。
-- 需要改的文件：`scripts/start_liuhao.py`（可选：统一抽到 `src/desktop/paths.py` 供两套启动器共用）。
-- 验证方法：仅设 `LIUHAO_DATA_DIR` 启动，断言启动快照中 conversation/audit/employees/goals 四个路径全部位于该数据目录；仓库根 dbo mtime 不变。
+- 安全或数据风险：中。可能把隔离实例的写操作落到共享开发库；不会触碰 `D:\Jarvis` 安装版。
+- 修复方案：`start_jarvis.py` 在确定 `data_dir` 后统一设置 `JARVIS_WORKSPACE_ROOT`、`CONVERSATION_DB_PATH`、`AUDIT_DB_PATH`、`JARVIS_INSTANCE_ROOT`（与 `launch_installed.py` 完全对齐），并把提示里的 `LOG_DIR` 改为实际生效的 `resolve_log_file()` 结果。
+- 需要改的文件：`scripts/start_jarvis.py`（可选：统一抽到 `src/desktop/paths.py` 供两套启动器共用）。
+- 验证方法：仅设 `JARVIS_DATA_DIR` 启动，断言启动快照中 conversation/audit/employees/goals 四个路径全部位于该数据目录；仓库根 dbo mtime 不变。
 - 等级：P1
 - 状态：OPEN
 
@@ -66,17 +66,17 @@
 - 文件:行号
   - `src/gateway/health.py:623-653`（`status` 初始即为 `healthy`；仅在 `armed && !installed` 才降级；`!armed` 只加 note）
   - `src/gateway/main.py:952`（`attach_default_executor_fence()`）
-  - `docs/known-gaps.md:204`、`docs/ci/2026-11-04-execution-record.md:153-156`（`LIUHAO_EXECUTOR_FENCE*` 属 `gate-var-never-set`）
+  - `docs/known-gaps.md:204`、`docs/ci/2026-11-04-execution-record.md:153-156`（`JARVIS_EXECUTOR_FENCE*` 属 `gate-var-never-set`）
   - 仅 `docker-compose.prod.yml:104-116` 设置该组变量
-- 表现：Windows 安装版/源码模式从不设置 `LIUHAO_EXECUTOR_FENCE=on`，于是默认拒绝的自主执行闸门**处于未武装状态**；`/v1/ready` 给 `executor_fence` 的 `status=healthy`、`user_message=执行隔离正常`。
+- 表现：Windows 安装版/源码模式从不设置 `JARVIS_EXECUTOR_FENCE=on`，于是默认拒绝的自主执行闸门**处于未武装状态**；`/v1/ready` 给 `executor_fence` 的 `status=healthy`、`user_message=执行隔离正常`。
 - 是否复现：**已复现**。`/v1/ready` 的 `executor_fence` 实测：
   `{"status":"healthy","armed":false,"installed":false,"backend":"InMemoryExecutorLease","note":"executor fence gate not armed ... the default-deny autonomous-action gate is inactive","user_message":"执行隔离正常"}`
 - 根因：把“未开启”定义为配置态而非故障，UI 文案又用“正常”概括；与 Windows 交付形态“从不开启”的事实叠加，形成系统性误导。
 - 影响面：所有非 Docker 部署；运维看绿即认为自主执行被拦截，实际没有。
 - 安全或数据风险：高（安全闸口形同虚设，且健康检查为其背书）。
-- 修复方案：`armed=false` 时 `status` 保持 `healthy` 可以，但 `user_message` 必须改为“未启用（自主执行未被拦截）”；或在安装版启动器显式开启并配置 `LIUHAO_EXECUTOR_FENCE_LEASE_DIR/MAX_EXECUTORS`。二者至少做其一。
-- 需要改的文件：`src/gateway/health.py`（文案/语义）、`scripts/launch_installed.py` + `scripts/start_liuhao.py`（若选择开启）。
-- 验证方法：未设 `LIUHAO_EXECUTOR_FENCE` 时 `/v1/ready` 文案明确“未启用/未拦截”；设为 `on` 且安装成功时 `installed=true`、`/v1/ready` 仍绿；设为 `on` 但审计库不可用时 `/v1/ready` 必须 503 且指名 `executor_fence`。
+- 修复方案：`armed=false` 时 `status` 保持 `healthy` 可以，但 `user_message` 必须改为“未启用（自主执行未被拦截）”；或在安装版启动器显式开启并配置 `JARVIS_EXECUTOR_FENCE_LEASE_DIR/MAX_EXECUTORS`。二者至少做其一。
+- 需要改的文件：`src/gateway/health.py`（文案/语义）、`scripts/launch_installed.py` + `scripts/start_jarvis.py`（若选择开启）。
+- 验证方法：未设 `JARVIS_EXECUTOR_FENCE` 时 `/v1/ready` 文案明确“未启用/未拦截”；设为 `on` 且安装成功时 `installed=true`、`/v1/ready` 仍绿；设为 `on` 但审计库不可用时 `/v1/ready` 必须 503 且指名 `executor_fence`。
 - 等级：P1
 - 状态：OPEN（与 `docs/known-gaps.md` 记录一致，但健康检查语义仍需修）
 
@@ -92,7 +92,7 @@
 - 影响面：审计合规、事后追责、自主执行安全。
 - 安全或数据风险：高。审计链断点 + 安全闸未装，但服务对外表现为“正常接收请求”。
 - 修复方案：至少做到“未配置审计库=启动失败”或“显式降级并拒绝自主执行动作”；不要只靠 `/v1/ready` 的 503 提醒。安装版启动器应无条件注入 `AUDIT_DB_PATH`。
-- 需要改的文件：`src/gateway/main.py`（启动策略）、`scripts/launch_installed.py`、`scripts/start_liuhao.py`。
+- 需要改的文件：`src/gateway/main.py`（启动策略）、`scripts/launch_installed.py`、`scripts/start_jarvis.py`。
 - 验证方法：删除/损坏审计库后启动，断言：(1) 自主执行入口被拒绝；或 (2) 进程拒绝启动并给出中文可执行指引；二者必居其一。当前实测是“继续服务且不拦截”。
 - 等级：P1
 - 状态：OPEN
@@ -137,7 +137,7 @@
 ### OPS-006 · 升级与回滚 · 发布包未签名且清单自述“冒烟未通过、产物未验证”
 
 - 文件:行号
-  - `dist/release/LIUHAO_RELEASE.json`（`releases[0].notes` 原文：“安装器未做代码签名。本次构建冒烟未通过，产物未验证。（打包扫描发现 2 处运行文件里的开发目录路径字面量…）”）
+  - `dist/release/JARVIS_RELEASE.json`（`releases[0].notes` 原文：“安装器未做代码签名。本次构建冒烟未通过，产物未验证。（打包扫描发现 2 处运行文件里的开发目录路径字面量…）”）
   - `python -m src.upgrade check --app-root . --release-dir dist\release` 输出 `signature=false`
   - `src/upgrade/downloader.py:137-165`（无签名时明确“仅哈希校验，无签名”，不会假装通过）
   - `src/upgrade/filemanifest.py:122-180`（逐文件 SHA256，缺失/重复即拒绝）
@@ -154,15 +154,15 @@
 
 ### OPS-007 · 启动 · 失败提示里的日志路径是错的
 
-- 文件:行号：`scripts/start_liuhao.py:62`（`LOG_DIR = ROOT/"logs"`）；提示打印处（约 500 行附近）；`src/logging_config.py:125-160`（实际日志目录按 `LIUHAO_LOG_DIR` > `LIUHAO_DATA_DIR` > `%LOCALAPPDATA%/LiuHao/data` 解析）
-- 表现：启动器提示 `日志：D:\LiuHao-AI-OS\logs\liuhao.log、D:\LiuHao-AI-OS\logs\error.log`，而本次实际日志写在 `%TEMP%\...\logs2\`；默认源码模式则写在 `%LOCALAPPDATA%\LiuHao\data\logs`。运维按提示去仓库根找日志，找不到。
-- 是否复现：**已复现**。设置 `LIUHAO_LOG_DIR` 的两次启动，控制台提示均为仓库根路径，而对应日志文件确实存在于隔离日志目录。
+- 文件:行号：`scripts/start_jarvis.py:62`（`LOG_DIR = ROOT/"logs"`）；提示打印处（约 500 行附近）；`src/logging_config.py:125-160`（实际日志目录按 `JARVIS_LOG_DIR` > `JARVIS_DATA_DIR` > `%LOCALAPPDATA%/Jarvis/data` 解析）
+- 表现：启动器提示 `日志：D:\Jarvis-AI-OS\logs\jarvis.log、D:\Jarvis-AI-OS\logs\error.log`，而本次实际日志写在 `%TEMP%\...\logs2\`；默认源码模式则写在 `%LOCALAPPDATA%\Jarvis\data\logs`。运维按提示去仓库根找日志，找不到。
+- 是否复现：**已复现**。设置 `JARVIS_LOG_DIR` 的两次启动，控制台提示均为仓库根路径，而对应日志文件确实存在于隔离日志目录。
 - 根因：提示字面量硬编码，未复用 `resolve_log_file()`。
 - 影响面：所有启动失败/降级场景的现场定位速度。
 - 安全或数据风险：低。
-- 修复方案：提示改用 `resolve_log_file("liuhao.log")` / `("error.log")` 的真实结果；`LOG_DIR.mkdir` 同步修正。
-- 需要改的文件：`scripts/start_liuhao.py`。
-- 验证方法：设 `LIUHAO_LOG_DIR` 启动，提示路径与磁盘实际文件逐字一致。
+- 修复方案：提示改用 `resolve_log_file("jarvis.log")` / `("error.log")` 的真实结果；`LOG_DIR.mkdir` 同步修正。
+- 需要改的文件：`scripts/start_jarvis.py`。
+- 验证方法：设 `JARVIS_LOG_DIR` 启动，提示路径与磁盘实际文件逐字一致。
 - 等级：P2
 - 状态：OPEN
 
@@ -182,42 +182,42 @@
 
 ### OPS-009 · 重启 · 源码模式重启后全员掉登录
 
-- 文件:行号：`scripts/start_liuhao.py` 不注入 `LIUHAO_JWT_SECRET`；`scripts/launch_installed.py:368/421` 生成并复用 `config/app.env` 的密钥
+- 文件:行号：`scripts/start_jarvis.py` 不注入 `JARVIS_JWT_SECRET`；`scripts/launch_installed.py:368/421` 生成并复用 `config/app.env` 的密钥
 - 表现：源码模式每次启动生成一次性 JWT 签名密钥，重启后旧令牌全部失效；安装版因 `app.env` 持久化不受影响。
 - 是否复现：**已复现**（每轮源码启动均出现警告：`no <环境变量> in the environment: signing keys are generated for this process only, so tokens do not survive a restart and are not shared across workers`）。
 - 根因：源码启动器缺少安装版已有的密钥自举步骤。
 - 影响面：源码/自建部署的可用性；重启=用户被登出。
 - 安全或数据风险：低（功能可用性）。
-- 修复方案：`start_liuhao.py` 复用安装版的 `app.env` 生成逻辑（同数据目录、同权限收紧）。
-- 需要改的文件：`scripts/start_liuhao.py`（或抽取公共 helper）。
+- 修复方案：`start_jarvis.py` 复用安装版的 `app.env` 生成逻辑（同数据目录、同权限收紧）。
+- 需要改的文件：`scripts/start_jarvis.py`（或抽取公共 helper）。
 - 验证方法：重启前后用同一令牌请求受保护接口，仍 200。
 - 等级：P2
 - 状态：OPEN
 
 ### OPS-010 · 灾难恢复 · 身份完整性密钥丢失后静默重建
 
-- 文件:行号：`src/common/integrity_key.py:35-75`（密钥落点 `config/integrity.key`，独立 DPAPI purpose）；`scripts/start_liuhao.py:1000`（启动前 `_ensure_identity_integrity_key()`）
+- 文件:行号：`src/common/integrity_key.py:35-75`（密钥落点 `config/integrity.key`，独立 DPAPI purpose）；`scripts/start_jarvis.py:1000`（启动前 `_ensure_identity_integrity_key()`）
 - 表现：删除密钥后重启，密钥被自动重建（487 字节、新 mtime），启动成功、无任何“密钥已重建/旧身份将失效”的日志或告警。
 - 是否复现：**已复现**。删除后重启，`data2/config/integrity.key` 重新出现，`/v1/ready` 的 `human_identity_registry` 仍是 healthy（本机 0 个人类身份，`not_applicable`），日志中无重建提示。
 - 根因：自举逻辑以“有无文件”为准，缺少“文件丢失=灾难事件”的判定与告警。
 - 影响面：已注册人类身份的签名校验（旧签名对新密钥必然失败→按 fail-closed 丢弃）；审批链可能整体失效。
 - 安全或数据风险：高（若已有身份/审批数据，等价于静默失去治理能力）。
 - 修复方案：重建时写 ERROR/WARN 并明确“旧身份签名将失效，请从备份恢复 `config/integrity.key`”；在 `/v1/ready` 暴露 `integrity_key_state=regenerated`。
-- 需要改的文件：`src/common/integrity_key.py`、`scripts/start_liuhao.py`、`scripts/launch_installed.py`。
+- 需要改的文件：`src/common/integrity_key.py`、`scripts/start_jarvis.py`、`scripts/launch_installed.py`。
 - 验证方法：先注册 1 个人类身份→删除密钥→重启，断言 (a) 明确告警；(b) 已注册身份不静默消失（要么拒绝启动，要么显式 fail-closed 并给出恢复步骤）。
 - 等级：P2
 - 状态：OPEN
 
 ### OPS-011 · 健康检查 · 对话库损坏时仍宣称“登录/对话/模型配置可用”
 
-- 文件:行号：`scripts/start_liuhao.py`（就绪提示文案，`核心就绪（登录/对话/模型配置可用）`）；`src/gateway/main.py` 的 `core_ready` 计算
+- 文件:行号：`scripts/start_jarvis.py`（就绪提示文案，`核心就绪（登录/对话/模型配置可用）`）；`src/gateway/main.py` 的 `core_ready` 计算
 - 表现：对话库被灌坏后，启动器仍说“核心就绪（含对话）”，而 `/v1/ready` 已 503、聊天接口报“无法打开对话历史库”。
 - 是否复现：**已复现**。损坏 `conversation_store.db` 后启动，控制台为上述文案，同时日志 `evt=startup.degraded subsystem=conversation ... ready=false`。
 - 根因：`core_ready` 的口径与文案不一致（文案把对话算进核心）。
 - 影响面：用户误以为可正常聊天。
 - 安全或数据风险：低。
 - 修复方案：文案按真实组件状态生成（对话不可用时应说“登录/模型配置可用，对话不可用”）。
-- 需要改的文件：`scripts/start_liuhao.py`、`src/desktop/startup.py`。
+- 需要改的文件：`scripts/start_jarvis.py`、`src/desktop/startup.py`。
 - 验证方法：损坏对话库启动，文案逐项与实际 `/v1/ready.checks` 一致。
 - 等级：P2
 - 状态：OPEN
@@ -227,7 +227,7 @@
 - 文件:行号
   - `src/ai/employee_store.py:158`（校验失败时抛错）；`:647`（单条损坏跳过，不拖垮整份名册）
   - `src/gateway/ai_management.py:669-675`（启动时 `_load_goals()`，异常被吞并“startup must still proceed”）
-- 表现：把 `.liuhao_employees.json` / `.liuhao_goals.json` 写成非法 JSON 后启动，网关正常起来、无告警；员工页会呈现“0 个员工/目标清空”的假象，直到用户执行写操作才可能报错。
+- 表现：把 `.jarvis_employees.json` / `.jarvis_goals.json` 写成非法 JSON 后启动，网关正常起来、无告警；员工页会呈现“0 个员工/目标清空”的假象，直到用户执行写操作才可能报错。
 - 是否复现：**已复现（半）**：损坏文件后启动未出现任何与员工/目标相关的 WARN/ERROR，`/v1/ready` 不涉及这两项；静态确证读取异常分支被吞。
 - 根因：可恢复数据被设计成“尽力而为”，但缺少“文件损坏 → 隔离副本 + 告警”的处理。
 - 影响面：名册/目标看似丢失，用户可能重建造成二次损坏。
@@ -299,28 +299,28 @@
 
 ### OPS-017 · 停止 · 硬杀启动器残留陈旧 instance.json
 
-- 文件:行号：`src/desktop/service.py:662-737`（优雅停止才 `cleanup_instance_files()`）；`scripts/start_liuhao.py` 的实例探测读取同文件
+- 文件:行号：`src/desktop/service.py:662-737`（优雅停止才 `cleanup_instance_files()`）；`scripts/start_jarvis.py` 的实例探测读取同文件
 - 表现：直接结束启动器/杀进程后，`instance.json`（旧 PID/URL）残留；下次启动可正常接续（实测），但 `status`/诊断会展示陈旧 PID。
 - 是否复现：**已复现**。杀掉启动器后 `inst/run/instance.json` 仍指向已退出 PID；8 秒内网关随之退出、端口释放；再次启动成功。
 - 根因：清理只挂在优雅退出路径。
 - 影响面：排障误判“还有实例在跑”。
 - 安全或数据风险：低。
 - 修复方案：启动时若探测到 PID 已不存在，先清理并记 INFO。
-- 需要改的文件：`scripts/start_liuhao.py`、`src/desktop/service.py`（只读参考，改动需在启动器侧）。
+- 需要改的文件：`scripts/start_jarvis.py`、`src/desktop/service.py`（只读参考，改动需在启动器侧）。
 - 验证方法：硬杀后重启，诊断输出不再展示陈旧 PID。
 - 等级：P3
 - 状态：OPEN
 
 ### OPS-018 · 启动 · 端口占用弹阻塞式 Tk 对话框，无人值守会挂起
 
-- 文件:行号：`scripts/start_liuhao.py:189-267`（`_ask_port_choice` 的 `tkinter` 主循环）；`:270-297`
+- 文件:行号：`scripts/start_jarvis.py:189-267`（`_ask_port_choice` 的 `tkinter` 主循环）；`:270-297`
 - 表现：CLI/脚本方式启动且端口被占、但当前会话有桌面时，会弹窗等待人工点击；在自动化/远程无人值守场景表现为“卡住不动”。实测默认 8080 被真实安装占用时，进程存活 12 秒无输出（弹窗等待）。
 - 是否复现：**已复现**（受控启动 14 秒进程仍存活，无任何子进程被拉起，未进入网关启动阶段）。
 - 根因：交互式错误处理未区分“有 TTY/无人值守”。
 - 影响面：脚本化部署、服务化托管、CI。
 - 安全或数据风险：低。
-- 修复方案：非交互（无 TTY、`--no-browser`/服务模式、`LIUHAO_NONINTERACTIVE=1`）时跳过 Tk，直接打印 `[FAIL]` 并返回非零。
-- 需要改的文件：`scripts/start_liuhao.py`。
+- 修复方案：非交互（无 TTY、`--no-browser`/服务模式、`JARVIS_NONINTERACTIVE=1`）时跳过 Tk，直接打印 `[FAIL]` 并返回非零。
+- 需要改的文件：`scripts/start_jarvis.py`。
 - 验证方法：重定向 stdin/stdout 启动且端口被占，5 秒内退出并输出中文原因与建议端口。
 - 等级：P3
 - 状态：OPEN
@@ -404,7 +404,7 @@
 - 影响面：首次源码启动者。
 - 安全或数据风险：无。
 - 修复方案：保持文档说明；启动器检测到缺 dist 时给出“npm run build”可复制命令。
-- 需要改的文件：`scripts/start_liuhao.py`（提示文案）。
+- 需要改的文件：`scripts/start_jarvis.py`（提示文案）。
 - 验证方法：删/移 dist 后启动，提示含可复制构建命令。
 - 等级：P4
 - 状态：ACCEPTED RISK
@@ -453,18 +453,18 @@
 
 1. **端口归属识别有效**：`src/desktop/probe.py` 的 `describe_port_owner()` 能给出占用 PID；`port_is_free(8080)=False`、`port_is_free(18808)=False`，未误判。
 2. **探针能区分“本家服务”**：伪造服务在 18809 上对 `/v1/startup` 返回 404、对其它 GET 返回 200 且无 `service` 字段；`probe_startup()` 返回 `reachable=False`（`legacy` 真/假都不被当作本家网关）。
-3. **`/v1/health` 可证明“是我们的进程且活着”**：返回 `{"status":"ok","service":"liuhao-gateway","version":"0.1.1","api_contract":"1",...}`，无鉴权也可用。
+3. **`/v1/health` 可证明“是我们的进程且活着”**：返回 `{"status":"ok","service":"jarvis-gateway","version":"0.1.1","api_contract":"1",...}`，无鉴权也可用。
 4. **`/v1/ready` 能证明依赖组件状态**：配置 `AUDIT_DB_PATH` 后返回 200/ready、审计 `verified`；缺审计库时返回 503/degraded 并点名 `audit_store=unhealthy`（证明能力合格，语义问题见 OPS-002）。
 5. **关闭启动器会带走网关**：强制结束启动器父进程后，8 秒内网关子进程退出、18808 端口释放，无孤儿。
 6. **重复启动有兜底**：同数据目录+同端口第二次启动命中实例锁，转入 handoff，不再拉起第二个网关。
 7. **停止后端口/子进程清理**：通过启动器正常停止时，网关进程退出、端口释放、实例锁释放；硬杀只残留 `instance.json`（见 OPS-017），下次启动可恢复。
 8. **备份恢复失败不破坏现有数据**：加密包恢复指向非空目录被拒绝——原文“目标目录里已经有一整套数据（已含 config），拒绝恢复，避免覆盖成一份拼接数据”；错误口令恢复失败且目标目录保持为空；被拒后原 `integrity.key`（487 字节、原 mtime）完好。
 9. **备份存放在数据目录之外**：默认备份根为数据目录的上一级 `backups`（`src/cli/backup_commands.py`），数据目录被删时备份仍在。
-10. **日志有轮转与上界**：`liuhao.log`/`error.log` 各 10 MiB×6 ≈ 60 MiB/通道，合计 ≤120 MiB；`desktop.log` 10 MiB×5 ≈ 60 MiB；另有 14 天 / 256 MiB 保留策略（`src/logging_config.py:451-543`）。单机日志稳态上界约 180–256 MiB。
+10. **日志有轮转与上界**：`jarvis.log`/`error.log` 各 10 MiB×6 ≈ 60 MiB/通道，合计 ≤120 MiB；`desktop.log` 10 MiB×5 ≈ 60 MiB；另有 14 天 / 256 MiB 保留策略（`src/logging_config.py:451-543`）。单机日志稳态上界约 180–256 MiB。
 11. **一次失败请求可只靠日志定位**：带 `X-Trace-ID` 发坏 JSON 得 422，响应头回传 `x-trace-id`；服务端日志按生成的 trace_id 检索到该请求（请求级字段完整）。注意：服务端不采用客户端传入的 trace_id。
 12. **升级校验链路存在且不装假**：`upgrade check` 可跑通；无签名时明确 `signature=false`；manifest 逐文件 SHA256；下载未完成立即失败且声明“程序未做任何改动”。
 13. **回滚不会在无记录时动文件**：`upgrade rollback --app-root <空目录>` 直接拒绝（“没有可回滚的升级记录”），未移动任何文件。
-14. **文档启动/停止命令与代码入口一致**：`python scripts/start_liuhao.py`（含 `--backend-only/--no-browser/--diagnose`）、`python scripts/liuhao_desktop.py stop|diagnose|status` 均在 `--help` 中真实存在；`python -m src.upgrade check` 与 `python -m src.upgrade rollback` 均可用；`docs/QUICKSTART-RUN.md:21` 对 `dist` 依赖有说明。
+14. **文档启动/停止命令与代码入口一致**：`python scripts/start_jarvis.py`（含 `--backend-only/--no-browser/--diagnose`）、`python scripts/jarvis_desktop.py stop|diagnose|status` 均在 `--help` 中真实存在；`python -m src.upgrade check` 与 `python -m src.upgrade rollback` 均可用；`docs/QUICKSTART-RUN.md:21` 对 `dist` 依赖有说明。
 
 ## 5. 最该先修的 5 条
 

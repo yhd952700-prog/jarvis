@@ -237,7 +237,7 @@ def main() -> int:
         # A2: the adjudicated actor is a return value now, not something the
         # caller must reconstruct. With no window it must be the service actor.
         check("no delegation -> adjudicated actor is the internal service",
-              actor == {"type": "service", "principal": "liuhao-internal-service"},
+              actor == {"type": "service", "principal": "jarvis-internal-service"},
               f"actor={actor}")
 
         with sov.human_sovereign(human.id, ["capability.retire"]):
@@ -250,7 +250,7 @@ def main() -> int:
               actor.get("type") == "human" and actor.get("principal") == human.id,
               f"actor={actor}")
 
-        with sov.human_sovereign("liuhao-internal-service", ["capability.retire"]):
+        with sov.human_sovereign("jarvis-internal-service", ["capability.retire"]):
             v, r, actor = xc._adjudicate("capability.retire", "CRITICAL")
         check("spoofed service-as-human rejected",
               v == "deny" and r == "default_deny", f"{v}/{r}")

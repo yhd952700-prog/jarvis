@@ -14,10 +14,10 @@
 仓库内部统一存 naive UTC（见 ``src/_time.py``）。用户说的"十点"是**本地**
 十点，因此这里先按本地时区解析，再换算成 naive UTC。
 
-本地时区优先级：``LIUHAO_TIMEZONE_OFFSET_HOURS`` → ``TZ``（IANA 名，
+本地时区优先级：``JARVIS_TIMEZONE_OFFSET_HOURS`` → ``TZ``（IANA 名，
 如 ``Asia/Shanghai``）→ 系统时区 → UTC。**不**再硬编码上海作默认
 （走查 F14：会让身在别处的用户说的“明天早上 8 点”提前 16 小时响）。
-注意 ``LIUHAO_TIMEZONE_OFFSET_HOURS`` 是**固定偏移**，不随夏令时（DST）
+注意 ``JARVIS_TIMEZONE_OFFSET_HOURS`` 是**固定偏移**，不随夏令时（DST）
 变化；需要 DST 语义时请用 ``TZ=America/New_York`` 这类 IANA 时区名。
 """
 
@@ -211,21 +211,21 @@ def _extract_lead(text: str) -> Tuple[int, str]:
 def local_timezone() -> tzinfo:
     """本地时区（优先 IANA ``ZoneInfo``，其次固定偏移，最后系统时区）。
 
-    ``LIUHAO_TIMEZONE_OFFSET_HOURS`` 是**固定偏移**，不随夏令时变化，主要
+    ``JARVIS_TIMEZONE_OFFSET_HOURS`` 是**固定偏移**，不随夏令时变化，主要
     给测试/无 tzdata 环境用；需要 DST 语义请设 ``TZ`` 为 IANA 时区名。
 
     注意：这里**不**再硬编码某个城市作默认——以前默认 ``Asia/Shanghai``
-    会让身在别处的用户（例如 Joseph 在 America/Tijuana）说的“明天早上
+    会让身在别处的用户（例如 Hughes 在 America/Tijuana）说的“明天早上
     8 点”被读成上海时间、提前 16 小时响（走查 F14）。没显式设置时就用
     本机系统时区（安装版就是用户电脑的时区），再退回 UTC。
     """
-    raw = os.environ.get("LIUHAO_TIMEZONE_OFFSET_HOURS")
+    raw = os.environ.get("JARVIS_TIMEZONE_OFFSET_HOURS")
     if raw:
         try:
             return timezone(timedelta(hours=float(raw)))
         except ValueError as exc:
             raise ValueError(
-                "LIUHAO_TIMEZONE_OFFSET_HOURS must be a number, "
+                "JARVIS_TIMEZONE_OFFSET_HOURS must be a number, "
                 f"got {raw!r}"
             ) from exc
     name = (os.environ.get("TZ") or "").strip()

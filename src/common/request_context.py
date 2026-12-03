@@ -43,7 +43,7 @@ class RequestOrigin:
 _DEFAULT = RequestOrigin()
 #: ``None`` 表示"这次调用不在一次 HTTP 请求里"（后台线程、内核自检、测试直接调用）。
 #: 只有中间件显式设置过才写来源字段，避免给所有历史审计事件都塞一个 ``local``。
-_origin: ContextVar[Optional[RequestOrigin]] = ContextVar("liuhao_request_origin", default=None)
+_origin: ContextVar[Optional[RequestOrigin]] = ContextVar("jarvis_request_origin", default=None)
 
 
 def set_origin(origin: RequestOrigin) -> Token:

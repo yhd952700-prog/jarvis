@@ -19,7 +19,7 @@
 
 ### 软件依赖
 
-- **Ollama**（本地 LLM 推理可选；但知识库向量化默认依赖本机 Ollama，不装会显示「向量模型未就绪」；要走云端需部署时设置 `LIUHAO_EMBEDDING_PROVIDER`）
+- **Ollama**（本地 LLM 推理可选；但知识库向量化默认依赖本机 Ollama，不装会显示「向量模型未就绪」；要走云端需部署时设置 `JARVIS_EMBEDDING_PROVIDER`）
 - **SQLite**（默认数据库，Python 内置）
 - **PostgreSQL 15+**（可选，生产环境推荐）
 - **Redis**（可选，缓存和消息队列）
@@ -36,8 +36,8 @@
 1. **克隆仓库**
 
 ```bash
-git clone https://github.com/your-org/LiuHao-AI-OS.git
-cd LiuHao-AI-OS
+git clone https://github.com/your-org/Jarvis-AI-OS.git
+cd Jarvis-AI-OS
 ```
 
 2. **安装 Ollama（知识库需要；只跑云端模型时可跳过）**
@@ -51,10 +51,10 @@ ollama pull nomic-embed-text
 
 3. **一键启动**
 
-双击仓库根目录的 `start-liuhao.bat`，或在命令行执行：
+双击仓库根目录的 `start-jarvis.bat`，或在命令行执行：
 
 ```bash
-.venv\Scripts\python.exe scripts\start_liuhao.py
+.venv\Scripts\python.exe scripts\start_jarvis.py
 ```
 
 启动器会等待健康探针通过后打印：
@@ -79,7 +79,7 @@ source .venv/bin/activate  # Linux/macOS
 .venv\Scripts\activate    # Windows
 
 # 安装 Jarvis
-pip install liuhao-ai-os
+pip install jarvis-ai-os
 
 # 初始化配置（本仓库没有 `init` 子命令，首次设置走向导）
 python scripts/first_run_wizard.py --skip
@@ -91,8 +91,8 @@ python scripts/first_run_wizard.py --skip
 
 ```bash
 # 克隆仓库
-git clone https://github.com/your-org/LiuHao-AI-OS.git
-cd LiuHao-AI-OS
+git clone https://github.com/your-org/Jarvis-AI-OS.git
+cd Jarvis-AI-OS
 
 # 使用 docker-compose 启动完整栈
 docker-compose -f docker-compose.yml -f docker-compose.infra.yml up -d
@@ -105,8 +105,8 @@ Docker 部署包含以下服务：
 
 | 服务 | 端口 | 说明 |
 |------|------|------|
-| liuhao-gateway | 8080 | API 网关 |
-| liuhao-console | 5173 | 驾驶舱前端 |
+| jarvis-gateway | 8080 | API 网关 |
+| jarvis-console | 5173 | 驾驶舱前端 |
 | postgres | 5432 | PostgreSQL 数据库 |
 | redis | 6379 | Redis 缓存 |
 | ollama | 11434 | Ollama 推理服务 |
@@ -115,8 +115,8 @@ Docker 部署包含以下服务：
 
 ```bash
 # 克隆仓库
-git clone https://github.com/your-org/LiuHao-AI-OS.git
-cd LiuHao-AI-OS
+git clone https://github.com/your-org/Jarvis-AI-OS.git
+cd Jarvis-AI-OS
 
 # 创建虚拟环境
 python -m venv .venv
@@ -152,11 +152,11 @@ cp .env.example .env
 
 | 变量 | 默认值 | 说明 |
 |------|--------|------|
-| `DATABASE_URL` | `sqlite:///./liuhao_ai_os.db` | 数据库连接 URL |
+| `DATABASE_URL` | `sqlite:///./jarvis_ai_os.db` | 数据库连接 URL |
 | `OLLAMA_BASE_URL` | `http://localhost:11434` | Ollama 服务地址 |
 | `DEFAULT_MODEL` | `qwen2.5:3b` | 默认使用的 LLM 模型 |
-| `LIUHAO_EMBEDDING_MODEL` | `nomic-embed-text` | 向量模型名称（代码只读这个变量；配置文件回退为 `long_term.embedding_model`） |
-| `LIUHAO_EMBEDDING_PROVIDER` | `auto` | `auto` 只探测本机 Ollama；生产建议显式写 `ollama`，云端需设为 `openai` / `openai_compatible` 并配凭据/地址 |
+| `JARVIS_EMBEDDING_MODEL` | `nomic-embed-text` | 向量模型名称（代码只读这个变量；配置文件回退为 `long_term.embedding_model`） |
+| `JARVIS_EMBEDDING_PROVIDER` | `auto` | `auto` 只探测本机 Ollama；生产建议显式写 `ollama`，云端需设为 `openai` / `openai_compatible` 并配凭据/地址 |
 | `MEMORY_BACKEND` | `sqlite` | 记忆存储后端 |
 | `GATEWAY_HOST` | `127.0.0.1` | 网关监听地址 |
 | `GATEWAY_PORT` | `8080` | 网关监听端口 |
@@ -187,7 +187,7 @@ curl http://127.0.0.1:8080/v1/health
 ```json
 {
   "status": "ok",
-  "service": "liuhao-gateway",
+  "service": "jarvis-gateway",
   "version": "0.1.1",
   "timestamp": 1762500000.0
 }
@@ -309,7 +309,7 @@ pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
 
 ```bash
 # 查看容器日志
-docker-compose logs liuhao-gateway
+docker-compose logs jarvis-gateway
 
 # 检查端口冲突
 docker-compose ps

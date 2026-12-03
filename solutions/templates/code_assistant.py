@@ -2,7 +2,7 @@
 Code Assistant Solution Template.
 
 A pre-configured solution template for building AI-powered code
-assistance and review systems on the LiuHao AI OS platform. Includes
+assistance and review systems on the Jarvis AI OS platform. Includes
 code reviewer, architect, and QA engineer roles with a structured
 code review workflow.
 
@@ -175,9 +175,9 @@ class CodeAssistantSolution(BaseSolution):
                 "multi-role analysis, best practices enforcement, "
                 "and automated quality checks."
             ),
-            author="LiuHao AI OS",
+            author="Jarvis AI OS",
             tags=["code-review", "code-quality", "devtools", "ai-coding"],
-            min_liuhao_version="1.0.0",
+            min_jarvis_version="1.0.0",
         )
 
     def _build_config_schema(self) -> None:

@@ -4,7 +4,7 @@
 import sqlite3
 import sys
 
-db_path = r'D:\LiuHao-AI-OS\audit_store.db'
+db_path = r'D:\Jarvis-AI-OS\audit_store.db'
 
 try:
     conn = sqlite3.connect(db_path)

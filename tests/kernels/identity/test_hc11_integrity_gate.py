@@ -19,7 +19,7 @@ REPO_ROOT = os.path.abspath(
     os.path.join(os.path.dirname(__file__), "..", "..", "..")
 )
 SCRIPT = os.path.join(REPO_ROOT, "scripts", "verify_hc11_identity_chain_integrity.py")
-KEY_ENV = "LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY"
+KEY_ENV = "JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY"
 
 
 def test_hc11_integrity_gate_passes():

@@ -1,5 +1,5 @@
 """
-Gateway Module for LiuHao AI OS
+Gateway Module for Jarvis AI OS
 
 FastAPI-based API Gateway serving as the unified entry point for all services.
 Provides REST + WebSocket endpoints, rate limiting, request validation,

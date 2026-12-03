@@ -1,5 +1,5 @@
 """
-Plugin Sandbox Module for LiuHao AI OS
+Plugin Sandbox Module for Jarvis AI OS
 
 Provides:
 - Sandbox execution context model

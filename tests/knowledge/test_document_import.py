@@ -416,15 +416,15 @@ class TestServicePageMetadata:
 # ---------------------------------------------------------------------------
 
 _PROVIDER_ENVS = (
-    "LIUHAO_EMBEDDING_PROVIDER",
-    "LIUHAO_EMBEDDING_MODEL",
-    "LIUHAO_EMBEDDING_API_KEY",
-    "LIUHAO_KNOWLEDGE_ALLOW_MOCK",
+    "JARVIS_EMBEDDING_PROVIDER",
+    "JARVIS_EMBEDDING_MODEL",
+    "JARVIS_EMBEDDING_API_KEY",
+    "JARVIS_KNOWLEDGE_ALLOW_MOCK",
     "OPENAI_API_KEY",
     "OPENAI_BASE_URL",
     "OLLAMA_BASE_URL",
-    "LIUHAO_OLLAMA_BASE_URL",
-    "LIUHAO_ENV",
+    "JARVIS_OLLAMA_BASE_URL",
+    "JARVIS_ENV",
     "APP_ENV",
 )
 
@@ -433,11 +433,11 @@ _PROVIDER_ENVS = (
 def client(monkeypatch, tmp_path):
     for name in _PROVIDER_ENVS:
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("LIUHAO_ENV", "development")
-    monkeypatch.setenv("LIUHAO_KNOWLEDGE_ALLOW_MOCK", "1")
-    monkeypatch.setenv("LIUHAO_EMBEDDING_PROVIDER", "mock")
-    monkeypatch.setenv("LIUHAO_HUMAN_IDENTITIES_BACKEND", "file")
-    monkeypatch.setenv("LIUHAO_HUMAN_IDENTITIES_FILE", str(tmp_path / "humans.json"))
+    monkeypatch.setenv("JARVIS_ENV", "development")
+    monkeypatch.setenv("JARVIS_KNOWLEDGE_ALLOW_MOCK", "1")
+    monkeypatch.setenv("JARVIS_EMBEDDING_PROVIDER", "mock")
+    monkeypatch.setenv("JARVIS_HUMAN_IDENTITIES_BACKEND", "file")
+    monkeypatch.setenv("JARVIS_HUMAN_IDENTITIES_FILE", str(tmp_path / "humans.json"))
     import src.kernels.identity as identity_module
 
     monkeypatch.setattr(identity_module, "_global_manager", None)

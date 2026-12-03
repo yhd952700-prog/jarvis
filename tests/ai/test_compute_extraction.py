@@ -132,8 +132,8 @@ def test_compute_runs_end_to_end_and_is_correct(tmp_path, goal, expected):
     """
     ws = os.path.join(str(tmp_path), "ws")
     os.makedirs(ws, exist_ok=True)
-    prev = os.environ.get("LIUHAO_WORKSPACE_ROOT")
-    os.environ["LIUHAO_WORKSPACE_ROOT"] = ws
+    prev = os.environ.get("JARVIS_WORKSPACE_ROOT")
+    os.environ["JARVIS_WORKSPACE_ROOT"] = ws
     try:
         lcore = LCore(scope="L1", register_local_tools=True)
         rt = AgentRuntime(scope="L1",
@@ -152,9 +152,9 @@ def test_compute_runs_end_to_end_and_is_correct(tmp_path, goal, expected):
             f"{goal!r} produced {out!r}, expected result {expected!r}")
     finally:
         if prev is None:
-            os.environ.pop("LIUHAO_WORKSPACE_ROOT", None)
+            os.environ.pop("JARVIS_WORKSPACE_ROOT", None)
         else:
-            os.environ["LIUHAO_WORKSPACE_ROOT"] = prev
+            os.environ["JARVIS_WORKSPACE_ROOT"] = prev
 
 
 def test_unsafe_code_is_still_rejected(tmp_path):
@@ -166,8 +166,8 @@ def test_unsafe_code_is_still_rejected(tmp_path):
     """
     ws = os.path.join(str(tmp_path), "ws2")
     os.makedirs(ws, exist_ok=True)
-    prev = os.environ.get("LIUHAO_WORKSPACE_ROOT")
-    os.environ["LIUHAO_WORKSPACE_ROOT"] = ws
+    prev = os.environ.get("JARVIS_WORKSPACE_ROOT")
+    os.environ["JARVIS_WORKSPACE_ROOT"] = ws
     try:
         lcore = LCore(scope="L1", register_local_tools=True)
         rt = AgentRuntime(scope="L1",
@@ -183,17 +183,17 @@ def test_unsafe_code_is_still_rejected(tmp_path):
             "a goal whose only task was rejected must not report completion")
     finally:
         if prev is None:
-            os.environ.pop("LIUHAO_WORKSPACE_ROOT", None)
+            os.environ.pop("JARVIS_WORKSPACE_ROOT", None)
         else:
-            os.environ["LIUHAO_WORKSPACE_ROOT"] = prev
+            os.environ["JARVIS_WORKSPACE_ROOT"] = prev
 
 
 def test_file_write_regression(tmp_path):
     """The file_write path must be untouched by the compute change."""
     ws = os.path.join(str(tmp_path), "ws3")
     os.makedirs(ws, exist_ok=True)
-    prev = os.environ.get("LIUHAO_WORKSPACE_ROOT")
-    os.environ["LIUHAO_WORKSPACE_ROOT"] = ws
+    prev = os.environ.get("JARVIS_WORKSPACE_ROOT")
+    os.environ["JARVIS_WORKSPACE_ROOT"] = ws
     try:
         lcore = LCore(scope="L1", register_local_tools=True)
         rt = AgentRuntime(scope="L1",
@@ -206,6 +206,6 @@ def test_file_write_regression(tmp_path):
             assert fh.read().strip() == "hello"
     finally:
         if prev is None:
-            os.environ.pop("LIUHAO_WORKSPACE_ROOT", None)
+            os.environ.pop("JARVIS_WORKSPACE_ROOT", None)
         else:
-            os.environ["LIUHAO_WORKSPACE_ROOT"] = prev
+            os.environ["JARVIS_WORKSPACE_ROOT"] = prev

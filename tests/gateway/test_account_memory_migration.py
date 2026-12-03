@@ -21,22 +21,22 @@ PASSWORD = "migrationpass123"
 def env(tmp_path, monkeypatch):
     base = tmp_path
     values = {
-        "LIUHAO_HUMAN_IDENTITIES_BACKEND": "file",
-        "LIUHAO_HUMAN_IDENTITIES_FILE": str(base / "identities.json"),
-        "LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY": "account-memory-migration-key",
-        "LIUHAO_AUTH_SECRETS_FILE": str(base / "auth_secrets.json"),
-        "LIUHAO_ACCOUNT_SETTINGS_FILE": str(base / "account_settings.json"),
-        "LIUHAO_ACCOUNT_MEMORY_DB": str(base / "account_memory.sqlite3"),
-        "LIUHAO_ACCOUNT_USAGE_DB": str(base / "account_usage.sqlite3"),
-        "LIUHAO_ALERTS_STORE_PATH": str(base / "alerts.json"),
+        "JARVIS_HUMAN_IDENTITIES_BACKEND": "file",
+        "JARVIS_HUMAN_IDENTITIES_FILE": str(base / "identities.json"),
+        "JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY": "account-memory-migration-key",
+        "JARVIS_AUTH_SECRETS_FILE": str(base / "auth_secrets.json"),
+        "JARVIS_ACCOUNT_SETTINGS_FILE": str(base / "account_settings.json"),
+        "JARVIS_ACCOUNT_MEMORY_DB": str(base / "account_memory.sqlite3"),
+        "JARVIS_ACCOUNT_USAGE_DB": str(base / "account_usage.sqlite3"),
+        "JARVIS_ALERTS_STORE_PATH": str(base / "alerts.json"),
         "AUDIT_DB_PATH": str(base / "audit_store.db"),
         "AUDIT_DB_BACKUP_PATH": str(base / "audit_store.db.backup"),
-        "LIUHAO_WORKSPACE_ROOT": str(base / "workspace"),
-        "LIUHAO_MODEL_CONFIG_DB": str(base / "model_config.sqlite3"),
-        "LIUHAO_MODEL_CONFIG_KEY_FILE": str(base / "model_config_key.bin"),
-        "LIUHAO_JWT_REVOCATION_DB": str(base / "jwt_revocation.db"),
-        "LIUHAO_DATA_DIR": str(base / "data"),
-        "LIUHAO_KNOWLEDGE_DB": str(base / "knowledge_vectors.sqlite3"),
+        "JARVIS_WORKSPACE_ROOT": str(base / "workspace"),
+        "JARVIS_MODEL_CONFIG_DB": str(base / "model_config.sqlite3"),
+        "JARVIS_MODEL_CONFIG_KEY_FILE": str(base / "model_config_key.bin"),
+        "JARVIS_JWT_REVOCATION_DB": str(base / "jwt_revocation.db"),
+        "JARVIS_DATA_DIR": str(base / "data"),
+        "JARVIS_KNOWLEDGE_DB": str(base / "knowledge_vectors.sqlite3"),
         "MEMORY_DB_PATH": str(base / "kernel_memory.db"),
         "PERSONAL_CONTEXT_DB_PATH": str(base / "personal_context.db"),
     }
@@ -119,23 +119,23 @@ def _seed_kernel_memory(path: str) -> None:
     rows = [
         (
             "m-1",
-            "turn:liuhao-member1-s1",
+            "turn:jarvis-member1-s1",
             '"成员自己的偏好"',
             "semantic",
             "user",
             "2026-11-07T10:00:00+00:00",
             None,
-            '["agent:liuhao-member1-s1", "preference"]',
+            '["agent:jarvis-member1-s1", "preference"]',
         ),
         (
             "m-2",
-            "turn:liuhao-root1-s1",
+            "turn:jarvis-root1-s1",
             '"根自己的记录"',
             "semantic",
             "user",
             "2026-11-07T10:00:01+00:00",
             None,
-            '["agent:liuhao-root1-s1"]',
+            '["agent:jarvis-root1-s1"]',
         ),
         (
             "m-3",
@@ -207,7 +207,7 @@ def test_migration_counts_and_unassigned_visibility(client, env):
     assert report["merged_into"] == []
 
     # ── 归属：能认出的落真实账号，认不出的落未归属 ─────────────────────────
-    connection = sqlite3.connect(env["LIUHAO_ACCOUNT_MEMORY_DB"])
+    connection = sqlite3.connect(env["JARVIS_ACCOUNT_MEMORY_DB"])
     owners = dict(
         connection.execute(
             "SELECT id, owner FROM account_memory_entries ORDER BY id"

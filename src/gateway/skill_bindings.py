@@ -1,4 +1,4 @@
-"""员工 ↔ 技能的真实绑定表（``liuhao_skill_bindings.json``）。
+"""员工 ↔ 技能的真实绑定表（``jarvis_skill_bindings.json``）。
 
 为什么单独一张表
 ----------------
@@ -71,8 +71,8 @@ class SkillBindingStore:
             os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         )
         return resolve_store_path(
-            "liuhao_skill_bindings.json",
-            os.path.join(repo_root, ".liuhao_skill_bindings.json"),
+            "jarvis_skill_bindings.json",
+            os.path.join(repo_root, ".jarvis_skill_bindings.json"),
             workspace=True,
         )
 

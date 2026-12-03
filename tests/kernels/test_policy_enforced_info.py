@@ -17,13 +17,13 @@ def _kernel_action_info_lines(caplog):
     return [
         record.getMessage()
         for record in caplog.records
-        if record.name == "liuhao.kernel.crosscutting"
+        if record.name == "jarvis.kernel.crosscutting"
         and record.getMessage().startswith("kernel_action=")
     ]
 
 
 def test_record_only_info_line_says_policy_not_enforced(caplog) -> None:
-    caplog.set_level(logging.INFO, logger="liuhao.kernel.crosscutting")
+    caplog.set_level(logging.INFO, logger="jarvis.kernel.crosscutting")
 
     @kernel_action("memory.store")
     def store() -> int:
@@ -50,7 +50,7 @@ def test_armed_info_line_says_policy_enforced(monkeypatch, caplog) -> None:
             {"type": "service", "principal": "test-service"},
         ),
     )
-    caplog.set_level(logging.INFO, logger="liuhao.kernel.crosscutting")
+    caplog.set_level(logging.INFO, logger="jarvis.kernel.crosscutting")
 
     @kernel_action("identity.grant_permission", enforce=True)
     def privileged() -> str:

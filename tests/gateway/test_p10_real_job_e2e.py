@@ -1,4 +1,4 @@
-"""P10 诚实端到端证明：LIUHAO 在无 LLM provider key 下完成真实 Job。
+"""P10 诚实端到端证明：JARVIS 在无 LLM provider key 下完成真实 Job。
 
 证明 `POST /v1/goals` 走完整真实链路，且没有任何伪造 / mock：
 
@@ -29,7 +29,7 @@ from src.gateway.main import get_app
 
 # 真实、可被确定性拆解器识别为 file_write 的目标短语。
 # _FILE_WRITE_B 正则：write '<content>' to file <path>
-EXPECTED_CONTENT = "LIUHAO real job proof: executed without an LLM provider key"
+EXPECTED_CONTENT = "JARVIS real job proof: executed without an LLM provider key"
 GOAL = "write '%s' to file proof.txt" % EXPECTED_CONTENT
 
 
@@ -54,14 +54,14 @@ def _isolate():
 
     saved = {}
     for key, val in (
-        ("LIUHAO_WORKSPACE_ROOT", ws),
-        ("LIUHAO_ALERTS_STORE_PATH", alerts),
+        ("JARVIS_WORKSPACE_ROOT", ws),
+        ("JARVIS_ALERTS_STORE_PATH", alerts),
         ("AUDIT_DB_PATH", audit),
         # 数据根也一并指向临时目录：POSIX 上 local_proof broker 的
         # local_proof.sock 落在 <数据根>/config/ 下；不隔离就会落在真实用户
         # 数据目录（仓库外、temp 根外），broker.stop() 的 unlink 会触发
         # conftest 删除护栏 fail-closed。Windows 命名管道不受影响。
-        ("LIUHAO_DATA_DIR", os.path.join(base, "data")),
+        ("JARVIS_DATA_DIR", os.path.join(base, "data")),
     ):
         saved[key] = os.environ.get(key)
         os.environ[key] = val

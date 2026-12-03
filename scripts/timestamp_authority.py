@@ -264,7 +264,7 @@ class TpmTimestampAuthority(TimestampAuthority):
 #: Env var holding a stable local signing key. Operators SHOULD set this so
 #: tokens remain verifiable across processes/runs. If unset, an ephemeral
 #: in-process key is used (verifiable within the same process only).
-LOCAL_TSA_KEY_ENV = "LIUHAO_LOCAL_TSA_KEY"
+LOCAL_TSA_KEY_ENV = "JARVIS_LOCAL_TSA_KEY"
 
 #: Optional on-disk key location; only consulted when the env var is unset and
 #: kept out of the repo (gitignored path under config/). If it does not exist,
@@ -296,7 +296,7 @@ class LocalTimestampAuthority(TimestampAuthority):
                 self._key = fh.read()
         else:
             # Ephemeral in-process key. Verifiable within this process only;
-            # operators should set LIUHAO_LOCAL_TSA_KEY for cross-run stability.
+            # operators should set JARVIS_LOCAL_TSA_KEY for cross-run stability.
             self._key = os.urandom(32)
 
     def _alg(self) -> str:

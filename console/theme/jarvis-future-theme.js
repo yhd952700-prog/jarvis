@@ -305,14 +305,14 @@
   function signOut() {
     var token = "", refresh = "";
     try {
-      var raw = localStorage.getItem("liuhao.session") || sessionStorage.getItem("liuhao.session.tab") || "";
+      var raw = localStorage.getItem("jarvis.session") || sessionStorage.getItem("jarvis.session.tab") || "";
       var s = raw ? JSON.parse(raw) : null;
       if (s) { token = s.token || ""; refresh = s.refreshToken || ""; }
     } catch (e) {}
     function finish() {
       try {
-        localStorage.removeItem("liuhao.session");
-        sessionStorage.removeItem("liuhao.session.tab");
+        localStorage.removeItem("jarvis.session");
+        sessionStorage.removeItem("jarvis.session.tab");
       } catch (e) {}
       location.reload();
     }
@@ -322,7 +322,7 @@
     fetch("/v1/auth/logout", {
       method: "POST",
       headers: { "Content-Type": "application/json",
-                 "X-Liuhao-Token": "Bearer " + token,
+                 "X-Jarvis-Token": "Bearer " + token,
                  "Authorization": "Bearer " + token },
       body: JSON.stringify(body)
     }).then(finish, finish);

@@ -14,8 +14,8 @@ approval channel has nobody who may approve. ``IdentityManager`` keeps
 identities in memory only, so registrations are persisted through the store
 layer in ``src/kernels/identity/_persistence.py``:
 
-    JSON seed file   LIUHAO_HUMAN_IDENTITIES_FILE=/path/to/human_identities.json
-    SQLite database  LIUHAO_HUMAN_IDENTITIES_DB=/path/to/human_identities.sqlite3
+    JSON seed file   JARVIS_HUMAN_IDENTITIES_FILE=/path/to/human_identities.json
+    SQLite database  JARVIS_HUMAN_IDENTITIES_DB=/path/to/human_identities.sqlite3
 
 The kernel reads those variables in ``IdentityManager.__init__``. Neither
 configured means **zero registered humans** -- deliberately fail-closed rather
@@ -25,7 +25,7 @@ Two different things, two different stores
 ------------------------------------------
 Registering an identity records **who may hold sovereignty**. It does not give
 anyone a way to sign in to the console -- that needs a credential, which lives
-in its own store (``LIUHAO_AUTH_SECRETS_FILE``, see ``src/gateway/auth.py``).
+in its own store (``JARVIS_AUTH_SECRETS_FILE``, see ``src/gateway/auth.py``).
 An identity without a credential can approve nothing from the UI, because it
 cannot log in to get a token.
 
@@ -118,11 +118,11 @@ DEFAULT_FILE = REPO_ROOT / "config" / "human_identities.json"
 
 #: Convenience variable so the credential can be piped in without appearing in
 #: the process list or shell history.
-PASSWORD_ENV = "LIUHAO_NEW_PASSWORD"
+PASSWORD_ENV = "JARVIS_NEW_PASSWORD"
 
 #: Refused outright: these are the kernel's own machine identities. Registering
 #: either as human would re-open the C-7 hole this script exists to close.
-MACHINE_PRINCIPALS = ("system", "liuhao-internal-service")
+MACHINE_PRINCIPALS = ("system", "jarvis-internal-service")
 
 
 # ---------------------------------------------------------------------------
@@ -258,7 +258,7 @@ def issue_root_recovery_code(store, principal: str) -> Optional[str]:
         if str(getattr(root, "recovery_hash", "") or ""):
             return None
         return manager.rotate_recovery_code(principal)
-    # nosemgrep: liuhao-swallow-exception-return-success -- 账号已创建成功，
+    # nosemgrep: jarvis-swallow-exception-return-success -- 账号已创建成功，
     # 恢复码生成失败不该回滚注册；降级为 stderr 警告，本机自救入口仍可用。
     except Exception as exc:  # noqa: BLE001
         print(
@@ -402,7 +402,7 @@ def cmd_register(store, secret_store, args: argparse.Namespace, principal: str,
     # exists -- no human identity can approve" warning. That warning exists to
     # alert an operator of a *running service*; during registration the record
     # is about to be created by this very command, so it is pure noise.
-    identity_logger = logging.getLogger("liuhao.kernel.identity")
+    identity_logger = logging.getLogger("jarvis.kernel.identity")
     previous_level = identity_logger.level
     identity_logger.setLevel(logging.ERROR)
     try:

@@ -370,7 +370,7 @@ class TestLiveness:
         body = response.json()
         assert body["status"] == "ok"
         # 来自 health.py 的 liveness 载荷（旧 trivial 版本没有 service 字段）。
-        assert body["service"] == "liuhao-gateway"
+        assert body["service"] == "jarvis-gateway"
 
 
 class TestReadiness:
@@ -653,7 +653,7 @@ class TestThreadPoolStartDoesNotStallLoop:
     实测（2026-11-07，宿主 CPU 100%，``rss8h``）：事件循环永久停在
     ``threading.Thread.start()`` 的 ``self._started.wait()``（无超时），
     ``/v1/health``、``/v1/metrics``、``/v1/ready`` 一起停摆 967 秒以上，
-    看门狗每 15 秒告警但无法自愈。同一时刻 ``liuhao-diag`` 线程也停在同一个
+    看门狗每 15 秒告警但无法自愈。同一时刻 ``jarvis-diag`` 线程也停在同一个
     ``Thread.start``（``ThreadingMixIn`` 每连接一个线程），证明这是进程级的
     "新线程跑不起来"，不是某一把业务锁。
 
@@ -732,7 +732,7 @@ class TestThreadPoolStartDoesNotStallLoop:
 
         from src.gateway import health
 
-        fresh = ThreadPoolExecutor(max_workers=4, thread_name_prefix="liuhao-probe-test")
+        fresh = ThreadPoolExecutor(max_workers=4, thread_name_prefix="jarvis-probe-test")
         monkeypatch.setattr(health, "_PROBE_POOL", fresh)
         try:
             assert health.warm_probe_pool() == 4

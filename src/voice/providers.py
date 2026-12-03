@@ -16,10 +16,10 @@ provider：
 供"整段录音转写再唤醒"的链路复用同一套唤醒词口径。
 
 配置口径（优先级：环境变量 > 语音设置文件 > 默认 local）：
-``LIUHAO_VOICE_STT_PROVIDER`` / ``LIUHAO_VOICE_TTS_PROVIDER``；
-云端连接：``LIUHAO_VOICE_OPENAI_BASE_URL`` / ``LIUHAO_VOICE_OPENAI_KEY`` /
-``LIUHAO_VOICE_STT_MODEL``（默认 whisper-1）/ ``LIUHAO_VOICE_TTS_MODEL``
-（默认 tts-1）/ ``LIUHAO_VOICE_TTS_VOICE``（默认 alloy）。
+``JARVIS_VOICE_STT_PROVIDER`` / ``JARVIS_VOICE_TTS_PROVIDER``；
+云端连接：``JARVIS_VOICE_OPENAI_BASE_URL`` / ``JARVIS_VOICE_OPENAI_KEY`` /
+``JARVIS_VOICE_STT_MODEL``（默认 whisper-1）/ ``JARVIS_VOICE_TTS_MODEL``
+（默认 tts-1）/ ``JARVIS_VOICE_TTS_VOICE``（默认 alloy）。
 """
 from __future__ import annotations
 
@@ -34,11 +34,11 @@ from .stt import TranscribeResult, stt_status, transcribe_audio
 from .tts import DEFAULT_VOICE, SynthResult, synthesize_speech, tts_status
 from .wake import WAKE_WORD, contains_wake_word, wake_status
 
-logger = logging.getLogger("liuhao.voice.providers")
+logger = logging.getLogger("jarvis.voice.providers")
 
 _CLOUD_HINT = (
-    "云端语音还没配好：设置 LIUHAO_VOICE_OPENAI_BASE_URL 与 "
-    "LIUHAO_VOICE_OPENAI_KEY 后重试；或把语音引擎切回本机（local）。"
+    "云端语音还没配好：设置 JARVIS_VOICE_OPENAI_BASE_URL 与 "
+    "JARVIS_VOICE_OPENAI_KEY 后重试；或把语音引擎切回本机（local）。"
 )
 
 
@@ -63,7 +63,7 @@ def _settings_file_providers() -> Dict[str, str]:
 
 def configured_provider(kind: str) -> str:
     """kind = 'stt' | 'tts' → 'local' | 'openai'（默认 local）。"""
-    env_name = f"LIUHAO_VOICE_{kind.upper()}_PROVIDER"
+    env_name = f"JARVIS_VOICE_{kind.upper()}_PROVIDER"
     raw = (os.environ.get(env_name) or "").strip().lower()
     if raw in {"local", "openai"}:
         return raw
@@ -75,11 +75,11 @@ def configured_provider(kind: str) -> str:
 
 def _cloud_config() -> Dict[str, str]:
     return {
-        "base_url": (os.environ.get("LIUHAO_VOICE_OPENAI_BASE_URL") or "").strip(),
-        "api_key": (os.environ.get("LIUHAO_VOICE_OPENAI_KEY") or "").strip(),
-        "stt_model": (os.environ.get("LIUHAO_VOICE_STT_MODEL") or "whisper-1").strip(),
-        "tts_model": (os.environ.get("LIUHAO_VOICE_TTS_MODEL") or "tts-1").strip(),
-        "tts_voice": (os.environ.get("LIUHAO_VOICE_TTS_VOICE") or "alloy").strip(),
+        "base_url": (os.environ.get("JARVIS_VOICE_OPENAI_BASE_URL") or "").strip(),
+        "api_key": (os.environ.get("JARVIS_VOICE_OPENAI_KEY") or "").strip(),
+        "stt_model": (os.environ.get("JARVIS_VOICE_STT_MODEL") or "whisper-1").strip(),
+        "tts_model": (os.environ.get("JARVIS_VOICE_TTS_MODEL") or "tts-1").strip(),
+        "tts_voice": (os.environ.get("JARVIS_VOICE_TTS_VOICE") or "alloy").strip(),
     }
 
 

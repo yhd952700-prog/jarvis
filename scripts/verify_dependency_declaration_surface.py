@@ -3,7 +3,7 @@
 
 Why this exists
 ===============
-LIUHAO has **three** places that can install Python packages, and until this
+JARVIS has **three** places that can install Python packages, and until this
 gate existed nothing checked that they agree:
 
   1. ``pyproject.toml``            -- the real declaration surface
@@ -724,7 +724,7 @@ def check_b_c() -> Tuple[List[str], List[str]]:
             # A job whose only pip call is `pip install bandit` has no project
             # dependencies at all, and collection aborts on the first src/
             # import -- a louder and more accurate diagnosis than "tests skip".
-            if not any(re.search(r"requirements\.txt|-e\s+\.|liuhao-ai-os|-e\s+\[\.", c) for c in installs):
+            if not any(re.search(r"requirements\.txt|-e\s+\.|jarvis-ai-os|-e\s+\[\.", c) for c in installs):
                 msg = (f"{label} runs pytest but never installs the project (only: "
                        f"{'; '.join(installs)[:70]!r}) -- collection aborts on the first "
                        f"src/ import, so the job cannot pass")

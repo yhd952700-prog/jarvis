@@ -21,7 +21,7 @@
 
 ## 2. 已验证（服务器侧）
 
-- 启动器默认只绑定 `127.0.0.1:8080`，手机访问必须显式加 `--host 0.0.0.0`（见 `scripts/start_liuhao.py:80-83`）。
+- 启动器默认只绑定 `127.0.0.1:8080`，手机访问必须显式加 `--host 0.0.0.0`（见 `scripts/start_jarvis.py:80-83`）。
 - 实测启动 `uvicorn src.gateway.main:app --host 0.0.0.0 --port 8080` 后：
   - `http://127.0.0.1:8080/v1/health` → **200**
   - `http://192.168.31.171:8080/v1/health` → **200**（即局域网地址可达，不是只听本机回环）
@@ -43,12 +43,12 @@
 历史现象（未自举时的开发库，本机复现）：
 
 ```
-REFUSING registry row 'liuhao' in 'data/human_identities.sqlite3':
-the row does not authenticate against LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY
+REFUSING registry row 'jarvis' in 'data/human_identities.sqlite3':
+the row does not authenticate against JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY
 ... no human is recognised until then.
 ```
 
-含义：未设置 `LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY` 时，已有的人类身份行
+含义：未设置 `JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY` 时，已有的人类身份行
 **全部被拒绝**——手机和换机场景会卡在「无人可登录」。
 
 现在的处理（`src/common/integrity_key.py`，安装版与源码启动器都会调用）：

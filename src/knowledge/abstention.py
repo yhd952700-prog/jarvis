@@ -88,7 +88,7 @@ The chosen point is ``0.08 / 0.05``: it keeps the highest answerable recall
 
 Hard rule -- thresholds belong to the embedding model, not to this module:
 
-* changing ``LIUHAO_EMBEDDING_PROVIDER`` / ``LIUHAO_EMBEDDING_MODEL`` (or the
+* changing ``JARVIS_EMBEDDING_PROVIDER`` / ``JARVIS_EMBEDDING_MODEL`` (or the
   model behind an OpenAI-compatible endpoint) **requires** re-running
   ``python -m src.knowledge.evaluation --provider <provider>`` and adopting its
   ``recommended`` thresholds;
@@ -133,7 +133,7 @@ embedder decides (``resolve_abstention_config``):
 
 To enable strict abstention for a new provider: run
 ``python -m src.knowledge.evaluation --provider <provider>``, then set
-``LIUHAO_KB_ABSTAIN_CALIBRATED_FOR=<provider>:<model>`` **and all three**
+``JARVIS_KB_ABSTAIN_CALIBRATED_FOR=<provider>:<model>`` **and all three**
 threshold env vars from the run's ``recommended.env``. A declaration whose
 identity does not match the live embedder, or that omits any threshold, stays
 uncalibrated -- a half-set calibration is worse than none. The retrieval
@@ -144,10 +144,10 @@ there is no evidence for this embedder.
 
 Environment overrides (all optional, checked per call so tests can pin them):
 
-* ``LIUHAO_KB_ABSTAIN_CALIBRATED_FOR`` (e.g. ``ollama:nomic-embed-text``)
-* ``LIUHAO_KB_ABSTAIN_MIN_SIMILARITY`` (default ``0.08``)
-* ``LIUHAO_KB_ABSTAIN_MIN_GAP`` (default ``0.05``)
-* ``LIUHAO_KB_ABSTAIN_STRONG_MATCH`` (default ``0.85``)
+* ``JARVIS_KB_ABSTAIN_CALIBRATED_FOR`` (e.g. ``ollama:nomic-embed-text``)
+* ``JARVIS_KB_ABSTAIN_MIN_SIMILARITY`` (default ``0.08``)
+* ``JARVIS_KB_ABSTAIN_MIN_GAP`` (default ``0.05``)
+* ``JARVIS_KB_ABSTAIN_STRONG_MATCH`` (default ``0.85``)
 
 The three numeric defaults only apply to the hashing profile (and to a
 declared calibration that completes all three); they are **not** reused for an
@@ -179,10 +179,10 @@ REASON_BELOW_THRESHOLD = "below_threshold"
 REASON_AMBIGUOUS = "ambiguous"
 REASON_EMPTY_CORPUS = "empty_corpus"
 
-ENV_MIN_SIMILARITY = "LIUHAO_KB_ABSTAIN_MIN_SIMILARITY"
-ENV_MIN_GAP = "LIUHAO_KB_ABSTAIN_MIN_GAP"
-ENV_STRONG_MATCH = "LIUHAO_KB_ABSTAIN_STRONG_MATCH"
-ENV_CALIBRATED_FOR = "LIUHAO_KB_ABSTAIN_CALIBRATED_FOR"
+ENV_MIN_SIMILARITY = "JARVIS_KB_ABSTAIN_MIN_SIMILARITY"
+ENV_MIN_GAP = "JARVIS_KB_ABSTAIN_MIN_GAP"
+ENV_STRONG_MATCH = "JARVIS_KB_ABSTAIN_STRONG_MATCH"
+ENV_CALIBRATED_FOR = "JARVIS_KB_ABSTAIN_CALIBRATED_FOR"
 
 
 def _env_float(name: str, default: float) -> float:
@@ -274,7 +274,7 @@ def resolve_abstention_config(
 
     1. ``pinned`` -- an explicit caller override (evaluation replay, tests).
        It is *not* evidence, so the metadata says ``thresholds_from="explicit"``.
-    2. ``LIUHAO_KB_ABSTAIN_CALIBRATED_FOR`` -- an operator declaration. It only
+    2. ``JARVIS_KB_ABSTAIN_CALIBRATED_FOR`` -- an operator declaration. It only
        counts when it names the live embedder **and** all three threshold env
        vars are set; otherwise the embedder stays uncalibrated.
     3. A built-in profile with in-repo evidence (hashing, nomic).

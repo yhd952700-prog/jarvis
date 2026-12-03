@@ -32,7 +32,7 @@ def _raise_no_key(*args, **kwargs):
 @pytest.fixture()
 def patched(monkeypatch):
     monkeypatch.setattr(chat_module, "provider_for_task", _raise_no_key)
-    monkeypatch.setattr(chat_module, "LiuHaoAssistant", _StubAssistant)
+    monkeypatch.setattr(chat_module, "JarvisAssistant", _StubAssistant)
     import src.gateway.a2a as a2a
 
     monkeypatch.setattr(a2a, "resolve_provider_with_fallback", _raise_no_key)

@@ -24,7 +24,7 @@ def _stub_exchange(payload):
 
 
 def test_oauth_full_chain_stub(center, monkeypatch):
-    monkeypatch.setenv("LIUHAO_GITHUB_OAUTH_CLIENT_ID", "stub-client")
+    monkeypatch.setenv("JARVIS_GITHUB_OAUTH_CLIENT_ID", "stub-client")
     start = center.begin_oauth("github", redirect_uri="http://127.0.0.1:8765/v1/connection-center/oauth/callback/github")
     assert "github.com/login/oauth/authorize" in start["authorize_url"]
     assert start["state"] in start["authorize_url"]
@@ -55,7 +55,7 @@ def test_oauth_full_chain_stub(center, monkeypatch):
 
 
 def test_oauth_state_fail_closed(center, monkeypatch):
-    monkeypatch.setenv("LIUHAO_GITHUB_OAUTH_CLIENT_ID", "stub-client")
+    monkeypatch.setenv("JARVIS_GITHUB_OAUTH_CLIENT_ID", "stub-client")
     center.begin_oauth("github", redirect_uri="http://127.0.0.1/cb")
     with pytest.raises(OAuthStateError):
         center.handle_oauth_callback("github", code="stub-code", state="bogus", token_exchange=_stub_exchange)
@@ -70,7 +70,7 @@ def test_empty_whitelist_fail_closed(center):
 
 def test_google_shares_single_vault_chain(center, monkeypatch):
     assert vault_id_for("google-drive") == "connctr/google"
-    monkeypatch.setenv("LIUHAO_GOOGLE_OAUTH_CLIENT_ID", "stub-g")
+    monkeypatch.setenv("JARVIS_GOOGLE_OAUTH_CLIENT_ID", "stub-g")
     start = center.begin_oauth("google-drive", redirect_uri="http://127.0.0.1/cb")
     entry = center.handle_oauth_callback("google-drive", code="stub-code", state=start["state"], token_exchange=lambda p: {"access_token": "g-token", "scope": "https://www.googleapis.com/auth/drive.readonly"}, visible_bots=["bot-a"])
     assert entry["credential_ref"] == "connctr/google"
@@ -126,7 +126,7 @@ def test_gateway_router_endpoints(center, monkeypatch):
     # R5-1：revoke / visible-bots 改走写角色门（require_write_account_principal），
     # 否则真实依赖会要求 bearer token 而返回 401。
     app.dependency_overrides[require_write_account_principal] = lambda: Ctx()
-    monkeypatch.setenv("LIUHAO_GITHUB_OAUTH_CLIENT_ID", "stub-client")
+    monkeypatch.setenv("JARVIS_GITHUB_OAUTH_CLIENT_ID", "stub-client")
     try:
         with TestClient(app) as client:
             r = client.post("/v1/connection-center/wordpress/connect", json={"site_url": "https://example.com", "username": "admin", "app_password": "pw", "visible_bots": ["bot-a"]})
@@ -156,8 +156,8 @@ def _gmail_exchange(payload):
 
 
 def _connect_gmail(center, monkeypatch):
-    monkeypatch.setenv("LIUHAO_GOOGLE_OAUTH_CLIENT_ID", "stub-g")
-    monkeypatch.setenv("LIUHAO_GOOGLE_OAUTH_CLIENT_SECRET", "stub-secret")
+    monkeypatch.setenv("JARVIS_GOOGLE_OAUTH_CLIENT_ID", "stub-g")
+    monkeypatch.setenv("JARVIS_GOOGLE_OAUTH_CLIENT_SECRET", "stub-secret")
     start = center.begin_oauth("gmail", redirect_uri="http://127.0.0.1/cb")
     return center.handle_oauth_callback("gmail", code="stub-code", state=start["state"], token_exchange=_gmail_exchange)
 
@@ -176,8 +176,8 @@ def test_gmail_callback_stores_refresh_and_expiry(center, monkeypatch):
 
 
 def test_begin_oauth_prompt_consent_only_google(center, monkeypatch):
-    monkeypatch.setenv("LIUHAO_GOOGLE_OAUTH_CLIENT_ID", "stub-g")
-    monkeypatch.setenv("LIUHAO_GITHUB_OAUTH_CLIENT_ID", "stub-client")
+    monkeypatch.setenv("JARVIS_GOOGLE_OAUTH_CLIENT_ID", "stub-g")
+    monkeypatch.setenv("JARVIS_GITHUB_OAUTH_CLIENT_ID", "stub-client")
     g = center.begin_oauth("gmail", redirect_uri="http://127.0.0.1/cb")
     g_url = urllib.parse.unquote(g["authorize_url"])
     assert "prompt=consent" in g_url and "access_type=offline" in g_url
@@ -273,8 +273,8 @@ def test_gateway_gmail_oauth_start_and_callback(center, monkeypatch):
     # 回调走单独的小路由（不挂 _require_human），与 main.py 挂载方式一致。
     app.include_router(gw.callback_router)
     app.dependency_overrides[require_account_principal] = lambda: Ctx()
-    monkeypatch.setenv("LIUHAO_GOOGLE_OAUTH_CLIENT_ID", "stub-g")
-    monkeypatch.setenv("LIUHAO_GOOGLE_OAUTH_CLIENT_SECRET", "stub-secret")
+    monkeypatch.setenv("JARVIS_GOOGLE_OAUTH_CLIENT_ID", "stub-g")
+    monkeypatch.setenv("JARVIS_GOOGLE_OAUTH_CLIENT_SECRET", "stub-secret")
     monkeypatch.setattr(ConnectionCenter, "_default_token_exchange", staticmethod(lambda url, payload: {"access_token": "gmail-access-1", "refresh_token": "gmail-refresh-1", "expires_in": 3600, "scope": "https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send"}))
     try:
         with TestClient(app) as client:

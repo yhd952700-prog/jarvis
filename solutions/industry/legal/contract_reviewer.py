@@ -342,9 +342,9 @@ class ContractReviewerSolution(BaseSolution):
                 "risk identification, compliance checking, and negotiation "
                 "support for legal teams and contract management."
             ),
-            author="LiuHao AI OS",
+            author="Jarvis AI OS",
             tags=["legal", "contracts", "risk", "compliance", "negotiation", "review"],
-            min_liuhao_version="1.0.0",
+            min_jarvis_version="1.0.0",
         )
 
     def _build_config_schema(self) -> None:

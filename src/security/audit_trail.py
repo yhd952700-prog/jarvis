@@ -1,5 +1,5 @@
 """
-Security audit trail for LiuHao AI OS.
+Security audit trail for Jarvis AI OS.
 
 Provides security event logging, tamper-evident logging (hash chain),
 audit log search/filtering, retention policies, compliance report

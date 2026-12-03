@@ -23,7 +23,7 @@ def _count_saves(monkeypatch):
 
 
 def test_second_install_writes_nothing(tmp_path, monkeypatch):
-    monkeypatch.setenv("LIUHAO_ALERTS_STORE_PATH", str(tmp_path / "alerts.json"))
+    monkeypatch.setenv("JARVIS_ALERTS_STORE_PATH", str(tmp_path / "alerts.json"))
     counter = _count_saves(monkeypatch)
 
     alerts_module.install_production_rules()
@@ -48,7 +48,7 @@ def test_second_install_writes_nothing(tmp_path, monkeypatch):
 
 
 def test_changed_rule_is_written(tmp_path, monkeypatch):
-    monkeypatch.setenv("LIUHAO_ALERTS_STORE_PATH", str(tmp_path / "alerts.json"))
+    monkeypatch.setenv("JARVIS_ALERTS_STORE_PATH", str(tmp_path / "alerts.json"))
     alerts_module.install_production_rules()
 
     store = AlertStore()

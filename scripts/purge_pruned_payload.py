@@ -120,7 +120,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     root = Path(args.root).expanduser().resolve()
-    if not ((root / "runtime").is_dir() or (root / "LiuHao.bat").is_file()):
+    if not ((root / "runtime").is_dir() or (root / "Jarvis.bat").is_file()):
         print(f"[prune-purge] 跳过：{root} 不像安装目录", file=sys.stderr)
         return 2
 

@@ -1,4 +1,4 @@
-# 《鎏灏全球开源能力数据库》—— 编程 / 安全执行能力
+# 《贾维斯全球开源能力数据库》—— 编程 / 安全执行能力
 # 对应基因：coding-capability
 # 缺口（来自 genebank/GENE-MAP.yaml）：
 #   ADA ComputeEngine 能真实起子进程，但**仅 Python 单一执行面**；
@@ -24,11 +24,11 @@ entries:
       因为是独立实现的解释器，天然没有 CPython 的 C 扩展攻击面，
       也没有文件系统、网络、系统调用这些隐式能力，宿主可精确授予权限。
       启动开销远低于容器，适合高频短小的代码片段。
-    enhances_liuhao: "yes"
+    enhances_jarvis: "yes"
     absorbable: >
       作为第二执行面接入，而非替代 ADA ComputeEngine。
       分层更合理：受信任且需要完整生态的任务继续走子进程 Python；
-      不可信的、来源外部的片段走受限解释器。这一点对鎏灏尤其重要 ——
+      不可信的、来源外部的片段走受限解释器。这一点对贾维斯尤其重要 ——
       Network 内核已改为真实投递，意味着外部输入终将增多，
       执行面不再是纯内部的事。
     needs_refactor: light
@@ -63,14 +63,14 @@ entries:
       与解释器隔离是不同档位：它隔离的是整台机器而非一个解释器，
       因而语言无关，可以跑完整 Python、Node 或任意二进制。
       代价是需要宿主支持虚拟化，且资源占用高于解释器方案。
-    enhances_liuhao: "partial"
+    enhances_jarvis: "partial"
     absorbable: >
       作为重量档隔离层，与上一条构成两档策略：轻量用解释器，重量用 microVM。
       真正可吸收的是这套按威胁级别选择隔离档位的决策框架。
     needs_refactor: heavy
     integration_plan: >
       本轮不引入。它要求运行环境具备虚拟化能力，
-      与鎏灏当前的单端口自服务部署形态存在冲突，需先确认宿主支持情况。
+      与贾维斯当前的单端口自服务部署形态存在冲突，需先确认宿主支持情况。
       先登记为备选，待 Resource 内核出现更强隔离需求时启用。
     license: Apache-2.0
     commercial_risk: low
@@ -82,7 +82,7 @@ entries:
     adoption_decision: watch
     decision_note: >
       技术方向正确但与当前部署形态冲突。判为 watch 而非 reject，
-      因为一旦鎏灏走向多租户，它就是必选项。
+      因为一旦贾维斯走向多租户，它就是必选项。
 
   - id: LHX-OSS-0012
     name: deer-flow
@@ -95,9 +95,9 @@ entries:
       价值不在单点算法，而在把研究流程显式化为可编排的阶段：
       规划、检索、执行、汇总，每阶段产物都可被检视。
       这是"智能体不是黑箱"的工程实践范例。
-    enhances_liuhao: "partial"
+    enhances_jarvis: "partial"
     absorbable: >
-      阶段划分与阶段间产物结构。但要注意：鎏灏 L-Core 已有
+      阶段划分与阶段间产物结构。但要注意：贾维斯 L-Core 已有
       Intent→Context→Goal→Plan→Policy→Exec→Verify→Response 完整链路，
       本条只在阶段产物格式上有参考价值，不构成能力缺口。
     needs_refactor: none
@@ -124,7 +124,7 @@ entries:
     technical_value: >
       把"接一个外部服务"的成本从写集成代码降为注册一个工具描述。
       代价是凭证需要托管给平台。
-    enhances_liuhao: "no"
+    enhances_jarvis: "no"
     absorbable: 无可吸收部分。
     needs_refactor: none
     integration_plan: 不集成。
@@ -139,4 +139,4 @@ entries:
     decision_note: >
       命中红线 R4-sovereignty-conflict：该模式要求将第三方凭证托管在外部平台，
       违反 MS:§143 人类主权最高原则下对凭证与审批权自主可控的要求。
-      MIT 许可虽无问题，但集成方式与鎏灏的定位冲突。
+      MIT 许可虽无问题，但集成方式与贾维斯的定位冲突。

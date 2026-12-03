@@ -1,5 +1,5 @@
 """
-Regex Toolkit Plugin for LiuHao AI OS
+Regex Toolkit Plugin for Jarvis AI OS
 
 Provides pattern matching, find all matches, replace with groups,
 pattern validation, common patterns library, and match explanation.
@@ -269,7 +269,7 @@ class RegexPlugin(BasePlugin):
             name="regex",
             version="1.0.0",
             description="Regular expression toolkit with patterns library",
-            author="LiuHao AI OS Team",
+            author="Jarvis AI OS Team",
             categories=["text", "utility", "validation"],
             keywords=["regex", "regular expression", "pattern", "match", "validate"],
             requires_internet=False,

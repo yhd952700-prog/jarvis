@@ -3,8 +3,8 @@
 # 不依赖 signtool / Windows SDK，只用 PowerShell 内置的签名与证书接口。
 # 证书来源优先级：
 #   1) signing\signing.json 记录的指纹 → Cert:\CurrentUser\My
-#   2) signing\private\liuhao-codesign.pfx（口令由 DPAPI 保护，或环境变量
-#      LIUHAO_SIGNING_PFX_PASSWORD）
+#   2) signing\private\jarvis-codesign.pfx（口令由 DPAPI 保护，或环境变量
+#      JARVIS_SIGNING_PFX_PASSWORD）
 # 两者都没有时：明确打印「本次未签名」，退出码 3（绝不静默跳过）。
 #
 # 用法：
@@ -31,9 +31,9 @@ $Root = Split-Path -Parent $PSScriptRoot
 if (-not $SigningDir) { $SigningDir = Join-Path $Root "signing" }
 
 $ConfigPath = Join-Path $SigningDir "signing.json"
-$PfxPath = Join-Path $SigningDir "private\liuhao-codesign.pfx"
-$PwdBlobPath = Join-Path $SigningDir "private\liuhao-codesign.pfx.dpapi"
-$DpapiEntropy = [System.Text.Encoding]::UTF8.GetBytes("liuhao-code-signing-pfx-v1")
+$PfxPath = Join-Path $SigningDir "private\jarvis-codesign.pfx"
+$PwdBlobPath = Join-Path $SigningDir "private\jarvis-codesign.pfx.dpapi"
+$DpapiEntropy = [System.Text.Encoding]::UTF8.GetBytes("jarvis-code-signing-pfx-v1")
 
 function Say([string]$Message, [string]$Color = "Gray") {
     if (-not $Quiet) { Write-Host $Message -ForegroundColor $Color }
@@ -48,10 +48,10 @@ function Get-PfxPassword {
             [System.Security.Cryptography.DataProtectionScope]::CurrentUser)
         return [System.Text.Encoding]::UTF8.GetString($plain)
     }
-    if ($env:LIUHAO_SIGNING_PFX_PASSWORD) {
-        return $env:LIUHAO_SIGNING_PFX_PASSWORD
+    if ($env:JARVIS_SIGNING_PFX_PASSWORD) {
+        return $env:JARVIS_SIGNING_PFX_PASSWORD
     }
-    throw "私钥口令不可用：$PwdBlobPath 不存在，且未设置 LIUHAO_SIGNING_PFX_PASSWORD。"
+    throw "私钥口令不可用：$PwdBlobPath 不存在，且未设置 JARVIS_SIGNING_PFX_PASSWORD。"
 }
 
 function Resolve-Cert {

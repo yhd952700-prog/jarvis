@@ -56,7 +56,7 @@ Measured facts carried over from prior cycles (do not re-derive, but DO re-measu
 ### The order-dependence lesson (why you can trust a green run)
 
 `tests/test_policy_approval_http.py::test_enforcement_reports_the_real_arming`
-previously assigned `os.environ[LIUHAO_KERNEL_POLICY_ENFORCE] = "CRITICAL"`
+previously assigned `os.environ[JARVIS_KERNEL_POLICY_ENFORCE] = "CRITICAL"`
 directly **without restoring it**. The value leaked into
 `tests/test_policy_approval_api.py::test_default_is_off`, which asserted that
 enforcement is **off by default**. Under whole-suite ordering that module could

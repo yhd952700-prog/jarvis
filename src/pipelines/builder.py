@@ -1,5 +1,5 @@
 """
-Pipeline builder with fluent API for LiuHao AI OS pipelines.
+Pipeline builder with fluent API for Jarvis AI OS pipelines.
 
 Provides a declarative, chainable interface for constructing pipelines.
 Supports linear pipelines, branching, merging, conditional stages,

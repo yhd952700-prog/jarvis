@@ -1,5 +1,5 @@
 """
-Enigma Machine Plugin for LiuHao AI OS
+Enigma Machine Plugin for Jarvis AI OS
 
 Provides Enigma M3 machine simulation with rotor configuration,
 plugboard settings, reflector configuration, ring settings,
@@ -112,7 +112,7 @@ class EnigmaPlugin(BasePlugin):
             name="enigma",
             version="1.0.0",
             description="Enigma M3 machine simulator with configurable rotors, reflector, and plugboard",
-            author="LiuHao AI OS Team",
+            author="Jarvis AI OS Team",
             categories=["cryptography", "cipher", "historical"],
             keywords=["enigma", "cipher", "machine", "rotor", "world war", "crypto"],
             requires_internet=False,

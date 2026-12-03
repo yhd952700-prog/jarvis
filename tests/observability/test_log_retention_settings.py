@@ -38,9 +38,9 @@ def _touch(path: Path, size: int, age_days: float) -> None:
 @pytest.fixture
 def settings_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     target = tmp_path / "settings" / "log_retention_settings.json"
-    monkeypatch.setenv("LIUHAO_LOG_RETENTION_SETTINGS_FILE", str(target))
-    monkeypatch.delenv("LIUHAO_LOG_RETENTION_DAYS", raising=False)
-    monkeypatch.delenv("LIUHAO_LOG_RETENTION_BYTES", raising=False)
+    monkeypatch.setenv("JARVIS_LOG_RETENTION_SETTINGS_FILE", str(target))
+    monkeypatch.delenv("JARVIS_LOG_RETENTION_DAYS", raising=False)
+    monkeypatch.delenv("JARVIS_LOG_RETENTION_BYTES", raising=False)
     return target
 
 
@@ -60,8 +60,8 @@ def test_env_still_wins_over_saved_limits(
     settings_file: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     save_retention_limits(7, 100 * MIB)
-    monkeypatch.setenv("LIUHAO_LOG_RETENTION_DAYS", "3")
-    monkeypatch.setenv("LIUHAO_LOG_RETENTION_BYTES", str(64 * MIB))
+    monkeypatch.setenv("JARVIS_LOG_RETENTION_DAYS", "3")
+    monkeypatch.setenv("JARVIS_LOG_RETENTION_BYTES", str(64 * MIB))
     assert retention_limits() == (3, 64 * MIB)
     assert logging_config.retention_env_overrides() == {
         "retention_days": True,

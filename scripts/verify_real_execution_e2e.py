@@ -1,12 +1,12 @@
 #!/usr/bin/env python
-"""Standalone E2E proof: the LIUHAO real-execution closed loop is HONEST and REAL.
+"""Standalone E2E proof: the JARVIS real-execution closed loop is HONEST and REAL.
 
 What this proves (the user's full-chain requirement):
   用户高层目标 -> AI Employee 自主规划 -> 任务执行 -> 权限控制
   -> WorldInterface/local tool -> 真实执行(真实副作用) -> Verification
   -> Audit -> Recovery -> Result -> 用户可见反馈
 
-Specifically, with NO simulated-execution opt-in (LIUHAO_ALLOW_SIMULATED_EXECUTION
+Specifically, with NO simulated-execution opt-in (JARVIS_ALLOW_SIMULATED_EXECUTION
 unset), this verifies:
   1. A natural-language FILE-WRITE goal produces a REAL on-disk side effect
      inside the (redirected) workspace — not a simulation.
@@ -19,7 +19,7 @@ unset), this verifies:
   4. Every real action leaves a REAL audit trail (no fake success entries).
 
 CRITICAL: never touches the frozen HC-01 evidence. AUDIT_DB_PATH and
-LIUHAO_WORKSPACE_ROOT are redirected to a temp dir before importing src.
+JARVIS_WORKSPACE_ROOT are redirected to a temp dir before importing src.
 """
 from __future__ import annotations
 
@@ -30,12 +30,12 @@ import tempfile
 import traceback
 
 # ---- redirect before importing src (HC-01 safety) -------------------------
-_TMP = tempfile.mkdtemp(prefix="liuhao_e2e_")
-os.environ["LIUHAO_WORKSPACE_ROOT"] = os.path.join(_TMP, "workspace")
+_TMP = tempfile.mkdtemp(prefix="jarvis_e2e_")
+os.environ["JARVIS_WORKSPACE_ROOT"] = os.path.join(_TMP, "workspace")
 os.environ["AUDIT_DB_PATH"] = os.path.join(_TMP, "audit_store.db")
 # Ensure simulated path is OFF (fail-closed is the default; be explicit).
-os.environ.pop("LIUHAO_ALLOW_SIMULATED_EXECUTION", None)
-os.makedirs(os.environ["LIUHAO_WORKSPACE_ROOT"], exist_ok=True)
+os.environ.pop("JARVIS_ALLOW_SIMULATED_EXECUTION", None)
+os.makedirs(os.environ["JARVIS_WORKSPACE_ROOT"], exist_ok=True)
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if REPO_ROOT not in sys.path:
@@ -59,8 +59,8 @@ def main() -> int:
     runtime = AgentRuntime(scope="L1", capability_executor=lcore.capability_executor())
 
     # ---- Test 1: REAL file write from natural language -------------------
-    gw = os.environ["LIUHAO_WORKSPACE_ROOT"]
-    goal1 = 'create a file named e2e_proof.txt containing "hello world from liuhao e2e"'
+    gw = os.environ["JARVIS_WORKSPACE_ROOT"]
+    goal1 = 'create a file named e2e_proof.txt containing "hello world from jarvis e2e"'
     res1 = runtime.run_goal(goal_text=goal1, goal_id="t1", scope="L1")
     written = os.path.join(gw, "e2e_proof.txt")
     file_exists = os.path.exists(written)
@@ -71,7 +71,7 @@ def main() -> int:
     check("T1 file side-effect actually happened", file_exists,
           f"path={written}")
     check("T1 file content matches intent", content.strip() ==
-          "hello world from liuhao e2e", f"content={content!r}")
+          "hello world from jarvis e2e", f"content={content!r}")
     t1_done = bool(res1.context and res1.context.completed_tasks)
     check("T1 goal reported real completion", t1_done,
           f"state={res1.state.value} failed={sorted(res1.context.failed_tasks) if res1.context else None}")

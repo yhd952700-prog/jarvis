@@ -142,7 +142,7 @@ def extract_zip_members(
 def read_package_version(directory: str | Path) -> str:
     """Read a version from a staged package, without falling back to metadata."""
     root = Path(directory)
-    marker = root / "LIUHAO_RELEASE.json"
+    marker = root / "JARVIS_RELEASE.json"
     if marker.is_file():
         try:
             value = json.loads(marker.read_text(encoding="utf-8")).get("version")
@@ -161,5 +161,5 @@ def read_package_version(directory: str | Path) -> str:
         if isinstance(value, str) and value.strip():
             return value.strip()
     raise PackageValidationError(
-        "发布包无法确定版本：缺少 LIUHAO_RELEASE.json 或带 version 的 pyproject.toml"
+        "发布包无法确定版本：缺少 JARVIS_RELEASE.json 或带 version 的 pyproject.toml"
     )

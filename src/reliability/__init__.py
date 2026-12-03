@@ -1,4 +1,4 @@
-"""LIUHAO reliability & SRE observability scaffolding (stdlib-only).
+"""JARVIS reliability & SRE observability scaffolding (stdlib-only).
 
 This package provides dependency-free reliability signals that *complement* (never
 replace) the existing ``src.observability`` Prometheus/OTel stack. It is

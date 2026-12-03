@@ -319,7 +319,7 @@ def register_into_registry(registry: Any, server_cfg: Dict[str, Any],
 def chat_tools_from_discovered(principal: str = "") -> List[Any]:
     """聊天工具面：只读已启用 server 的发现缓存，只暴露读类工具。
 
-    门槛：适配开关开（LIUHAO_MCP_ADAPTER_ENABLED）+ server 在配置里 enabled +
+    门槛：适配开关开（JARVIS_MCP_ADAPTER_ENABLED）+ server 在配置里 enabled +
     有发现缓存。任一不满足返回空——空配置冷启不报错、不拖慢聊天。
     """
     from src.adapters.mcp.mcp_adapter import is_adapter_enabled

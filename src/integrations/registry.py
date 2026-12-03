@@ -1,5 +1,5 @@
 """
-Integration Registry for LiuHao AI OS.
+Integration Registry for Jarvis AI OS.
 
 Manages registration, discovery, and lifecycle of integration adapters,
 including connection pooling and health checks.
@@ -51,7 +51,7 @@ class RegistryHealthReport:
 
 class IntegrationRegistry:
     """
-    Central registry for integration adapters in LiuHao AI OS.
+    Central registry for integration adapters in Jarvis AI OS.
 
     Provides:
     - Registration and discovery of adapters by name

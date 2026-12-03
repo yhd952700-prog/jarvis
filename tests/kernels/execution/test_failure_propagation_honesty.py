@@ -29,10 +29,10 @@ import tempfile
 import pytest
 
 # REDIR all data to temp BEFORE any module resolves workspace/audit paths.
-_TMP = tempfile.mkdtemp(prefix="liuhao_failprop_")
-os.environ["LIUHAO_WORKSPACE_ROOT"] = _TMP
+_TMP = tempfile.mkdtemp(prefix="jarvis_failprop_")
+os.environ["JARVIS_WORKSPACE_ROOT"] = _TMP
 os.environ.setdefault("AUDIT_DB_PATH", os.path.join(_TMP, "audit_store.db"))
-os.environ.setdefault("LIUHAO_AUDIT_DB_PATH", os.path.join(_TMP, "audit_store.db"))
+os.environ.setdefault("JARVIS_AUDIT_DB_PATH", os.path.join(_TMP, "audit_store.db"))
 
 from src.ai.agent_runtime import AgentRuntime, AgentRunState  # noqa: E402
 

@@ -1,6 +1,6 @@
 # 开源技术雷达 · 第 4 路：数据、存储与网络
 
-> 调研对象：D:\LiuHao-AI-OS（鎏灏 LIUHAO AI OS）
+> 调研对象：D:\Jarvis-AI-OS（贾维斯 JARVIS AI OS）
 > 调研时间：2026-11-06
 > 口径：先读本仓库代码，再看外部仓库；仓库 star / 最近提交 / 许可证来自 GitHub API 与 LICENSE 文件；Windows + Python 3.13 的 wheel 可用性来自 PyPI JSON 实时查询；安全公告来自 OSV API。
 > 边界：本文件只做调研，不改代码、不提交、不跑测试、不启动服务；不复制第三方源码进仓库。
@@ -80,7 +80,7 @@
 | 审计持久化 | `src/kernels/audit/__init__.py`、`durability.py` | 🟢 | SQLite 哈希链、`synchronous=FULL`、`VACUUM INTO` 快照、修复重试 |
 | 日志 | `src/logging_config.py:12–59` | 🔴 | `logging.FileHandler` 无轮转；`app.log` / `operations.log` / error 日志会无限增长 |
 | 可观测存储 | `src/observability/store.py:44–113` | 🔴 | 每次保存全量重写 JSON，并重建哈希链；随 span/metric 增长 O(n²) |
-| 进程/OS 接口 | `scripts/start_liuhao.py` | 🟡 | 有端口探测；无 Windows 命名互斥体单实例保护 |
+| 进程/OS 接口 | `scripts/start_jarvis.py` | 🟡 | 有端口探测；无 Windows 命名互斥体单实例保护 |
 | 大文件/附件 | 无 | 🔴 | 无流式上传、无 blob 表、无配额/回收 |
 | 时序/列式 | 无 | 🔴 | metrics 仍在 JSON/SQLite 行存；无列式分析 |
 
@@ -109,7 +109,7 @@
 
 #### 候选 1：SQLite 官方（sqlite/sqlite）
 
-1. 鎏灏是否已有同类功能：有。`src/storage/backends.py`、`src/knowledge/vector_store.py`、`src/kernels/execution/_journal.py`、`src/kernels/audit/`、`alembic/versions/` 全部基于 SQLite。
+1. 贾维斯是否已有同类功能：有。`src/storage/backends.py`、`src/knowledge/vector_store.py`、`src/kernels/execution/_journal.py`、`src/kernels/audit/`、`alembic/versions/` 全部基于 SQLite。
 2. 当前不足：备份绕开 SQLite 备份 API；JSON 后端非原子；WAL 无统一 checkpoint/回收；普通库启动不做完整性检查。
 3. 候选能解决：事务一致快照、WAL 边界处理、损坏检测/恢复、FTS5 全文检索、维护型 PRAGMA。
 4. 值得借鉴的源码：`src/backup.c`（在线备份 API）、`src/wal.c` / `src/pager.c`（WAL 与 checkpoint）、`ext/fts5/`（FTS5）、`tool/recover.c`（损坏恢复）、`tool/sqlite3_rsync.c`（增量拷贝）、`src/pragma.c`。

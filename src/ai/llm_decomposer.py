@@ -29,7 +29,7 @@ from .llm_support import (
     parse_json_payload,
 )
 
-logger = logging.getLogger("liuhao.ai.llm_decomposer")
+logger = logging.getLogger("jarvis.ai.llm_decomposer")
 
 #: Capabilities this layer may propose when the registry cannot be introspected.
 #: Mirrors the capabilities the local tool set can execute today; the live

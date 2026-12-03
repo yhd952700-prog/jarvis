@@ -41,4 +41,4 @@ def test_portable_assets_written(tmp_path):
     assert (tmp_path / "start.bat").is_file()
     bat = (tmp_path / "start.bat").read_text(encoding="utf-8")
     assert "first_run_wizard.py" in bat
-    assert "start_liuhao.py" in bat
+    assert "start_jarvis.py" in bat

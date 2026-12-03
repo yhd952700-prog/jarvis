@@ -1,6 +1,6 @@
 blueprint:
   definition_lock_version: "v3.0"
-  title: "LIUHAO X v3.0 — Human-Sovereign Agent Operating System"
+  title: "JARVIS X v3.0 — Human-Sovereign Agent Operating System"
   total_requirements: 122
   by_phase:
     phase_0: 15

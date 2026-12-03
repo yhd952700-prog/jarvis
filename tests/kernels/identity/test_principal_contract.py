@@ -26,13 +26,13 @@ def isolated_manager(tmp_path, monkeypatch):
     """A fresh IdentityManager bound to an isolated store + integrity key."""
     for name in (
         "AUDIT_DB_PATH",
-        "LIUHAO_HUMAN_IDENTITIES_FILE",
-        "LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY",
+        "JARVIS_HUMAN_IDENTITIES_FILE",
+        "JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY",
     ):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("AUDIT_DB_PATH", str(tmp_path / "audit.sqlite3"))
-    monkeypatch.setenv("LIUHAO_HUMAN_IDENTITIES_FILE", str(tmp_path / "humans.json"))
-    monkeypatch.setenv("LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY", "k" * 64)
+    monkeypatch.setenv("JARVIS_HUMAN_IDENTITIES_FILE", str(tmp_path / "humans.json"))
+    monkeypatch.setenv("JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY", "k" * 64)
     # The autouse conftest fixture already nulls _global_manager; reconstruct.
     return get_identity_manager()
 

@@ -33,15 +33,15 @@ OWNER = "boss"
 def env(tmp_path, monkeypatch):
     base = tmp_path
     values = {
-        "LIUHAO_HUMAN_IDENTITIES_BACKEND": "file",
-        "LIUHAO_HUMAN_IDENTITIES_FILE": str(base / "identities.json"),
-        "LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY": "todo-counts-test-key",
-        "LIUHAO_AUTH_SECRETS_FILE": str(base / "auth_secrets.json"),
-        "LIUHAO_DATA_DIR": str(base / "data"),
-        "LIUHAO_REMINDERS_DB": str(base / "reminders.db"),
-        "LIUHAO_WORKFLOW_DB": str(base / "workflow.db"),
-        "LIUHAO_WORKFLOW_SCHEDULER": "0",
-        "LIUHAO_A2A_STATE_FILE": str(base / "a2a_state.json"),
+        "JARVIS_HUMAN_IDENTITIES_BACKEND": "file",
+        "JARVIS_HUMAN_IDENTITIES_FILE": str(base / "identities.json"),
+        "JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY": "todo-counts-test-key",
+        "JARVIS_AUTH_SECRETS_FILE": str(base / "auth_secrets.json"),
+        "JARVIS_DATA_DIR": str(base / "data"),
+        "JARVIS_REMINDERS_DB": str(base / "reminders.db"),
+        "JARVIS_WORKFLOW_DB": str(base / "workflow.db"),
+        "JARVIS_WORKFLOW_SCHEDULER": "0",
+        "JARVIS_A2A_STATE_FILE": str(base / "a2a_state.json"),
     }
     for key, value in values.items():
         monkeypatch.setenv(key, value)
@@ -96,7 +96,7 @@ def _seed(env) -> Dict[str, object]:
     from src.tasks.reminder_time import ReminderSpec
 
     now = utc_now()
-    store = ReminderStore(env["LIUHAO_REMINDERS_DB"])
+    store = ReminderStore(env["JARVIS_REMINDERS_DB"])
 
     def _mk(reminder_id: str, run_at, title: str) -> None:
         spec = ReminderSpec(

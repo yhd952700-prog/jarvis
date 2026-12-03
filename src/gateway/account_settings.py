@@ -26,7 +26,7 @@ from src.common.atomic_write import (
 DEFAULT_ALLOW_SELF_REGISTRATION = True
 
 #: 显式覆盖路径；测试用隔离实例时指向临时目录，避免污染仓库数据。
-SETTINGS_FILE_ENV = "LIUHAO_ACCOUNT_SETTINGS_FILE"
+SETTINGS_FILE_ENV = "JARVIS_ACCOUNT_SETTINGS_FILE"
 _KEY = "allow_self_registration"
 
 _lock = threading.Lock()

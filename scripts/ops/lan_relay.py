@@ -49,7 +49,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 #: 中继写入的数据（设备表、管理令牌、运行状态）。开发态落在平台数据目录，
 #: 不往仓库里写文件。
-DATA_DIR_ENV = "LIUHAO_DATA_DIR"
+DATA_DIR_ENV = "JARVIS_DATA_DIR"
 RELAY_DIR_REL = Path("mobile_access")
 DEVICE_FILE = "devices.json"
 ADMIN_TOKEN_FILE = "admin.token"
@@ -104,7 +104,7 @@ _HOP_BY_HOP = {
 _BLOCKED_PREFIXES = ("/docs", "/redoc", "/openapi.json")
 _BLOCKED_EXACT = {"/v1/ready"}
 
-COOKIE_NAME = "liuhao_relay_device"
+COOKIE_NAME = "jarvis_relay_device"
 
 
 def _data_dir() -> Path:
@@ -113,9 +113,9 @@ def _data_dir() -> Path:
         return Path(raw).expanduser()
     if os.name == "nt":
         base = Path(os.environ.get("LOCALAPPDATA") or Path.home())
-        return base / "LiuHao" / "data"
+        return base / "Jarvis" / "data"
     base = Path(os.environ.get("XDG_DATA_HOME") or (Path.home() / ".local" / "share"))
-    return base / "liuhao"
+    return base / "jarvis"
 
 
 def _relay_dir() -> Path:
@@ -605,7 +605,7 @@ class RelayState:
 
 
 class AdminHandler(BaseHTTPRequestHandler):
-    server_version = "LiuHaoRelayAdmin/1.0"
+    server_version = "JarvisRelayAdmin/1.0"
     protocol_version = "HTTP/1.1"
 
     def log_message(self, *args) -> None:  # 静默
@@ -722,7 +722,7 @@ def _revoke_tokens(relay: RelayState, record: Dict[str, Any]) -> None:
                     "Host": f"127.0.0.1:{relay.backend_port}",
                     # 私有头与标准头一样要求 ``Bearer <token>``：网关只认这个格式，
                     # 裸令牌会被当成"没提供令牌"，注销静默失败而令牌仍然可用。
-                    "X-Liuhao-Token": f"Bearer {token}",
+                    "X-Jarvis-Token": f"Bearer {token}",
                 },
             )
             connection.getresponse().read()
@@ -797,7 +797,7 @@ class QuietHTTPServer(ThreadingHTTPServer):
 
 
 class RelayHandler(BaseHTTPRequestHandler):
-    server_version = "LiuHaoRelay/1.0"
+    server_version = "JarvisRelay/1.0"
     protocol_version = "HTTP/1.1"
 
     def log_message(self, *args) -> None:  # 静默，避免把配对码写进日志
@@ -1107,7 +1107,7 @@ class RelayHandler(BaseHTTPRequestHandler):
             headers[name] = self.headers[name]
         port = self.relay.backend_port
         # 关键：让网关看到「本机回环来源」。Origin 已在入口校验后剥掉——
-        # 安装版网关是 production 模式，回环放行依赖 LIUHAO_LISTEN_PORT，
+        # 安装版网关是 production 模式，回环放行依赖 JARVIS_LISTEN_PORT，
         # 而该变量在桌面壳里不一定存在；不带 Origin 的写请求不会被守卫拦。
         # 跨站写已经在 _origin_is_own 处拒绝，这一层就是新的信任边界。
         headers["Host"] = f"127.0.0.1:{port}"
@@ -1116,14 +1116,14 @@ class RelayHandler(BaseHTTPRequestHandler):
             if token:
                 # 覆盖手机自己带的令牌：手机只持有设备 Cookie，业务令牌由中继代持。
                 # 两个头都按 ``Bearer <token>`` 写：网关私有头优先，格式不对会退回标准头。
-                headers["X-Liuhao-Token"] = f"Bearer {token}"
+                headers["X-Jarvis-Token"] = f"Bearer {token}"
                 headers["Authorization"] = f"Bearer {token}"
         if device is not None:
-            headers["X-Liuhao-Channel"] = "lan"
-            headers["X-Liuhao-Device"] = str(device.get("id") or "")
-            headers["X-Liuhao-Client-IP"] = self._client_ip()
+            headers["X-Jarvis-Channel"] = "lan"
+            headers["X-Jarvis-Device"] = str(device.get("id") or "")
+            headers["X-Jarvis-Client-IP"] = self._client_ip()
         # 共享密钥：网关只在「回环 + 密钥匹配」时采信上面的来源头。
-        headers["X-Liuhao-Relay"] = _relay_secret()
+        headers["X-Jarvis-Relay"] = _relay_secret()
         return headers
 
     # ---- 设备会话 ---------------------------------------------------------
@@ -1160,7 +1160,7 @@ class RelayHandler(BaseHTTPRequestHandler):
                     "Host": f"127.0.0.1:{self.relay.backend_port}",
                     "Content-Type": "application/json",
                     "Content-Length": str(len(body)),
-                    "X-Liuhao-Relay": _relay_secret(),
+                    "X-Jarvis-Relay": _relay_secret(),
                 },
             )
             response = connection.getresponse()
@@ -1243,10 +1243,10 @@ class RelayHandler(BaseHTTPRequestHandler):
         # 防止账号昵称里出现 "</script>" 把注入脚本提前闭合。
         payload = payload.replace("<", "\\u003c")
         script = (
-            "<script>window.__LIUHAO_LAN__=true;try{"
+            "<script>window.__JARVIS_LAN__=true;try{"
             "var s=" + payload + ";"
-            "sessionStorage.setItem('liuhao.session.tab',JSON.stringify(s));"
-            "sessionStorage.setItem('liuhao.session',JSON.stringify(s));"
+            "sessionStorage.setItem('jarvis.session.tab',JSON.stringify(s));"
+            "sessionStorage.setItem('jarvis.session',JSON.stringify(s));"
             "}catch(e){}</script>"
         )
         lowered = html.lower()

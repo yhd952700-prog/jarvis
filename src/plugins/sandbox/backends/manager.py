@@ -1,5 +1,5 @@
 """
-Sandbox Backend Manager for LiuHao AI OS
+Sandbox Backend Manager for Jarvis AI OS
 
 Manages multiple sandbox backends with fallback chain.
 Prioritizes gVisor > Docker > Subprocess.
@@ -311,12 +311,12 @@ class SandboxBackendManager:
             requires_untrusted_code: 该动作执行的是**不可信 / AI 生成的代码**。
                 为 True 时启用 UBX-002 隔离保证：若没有任何"真正的"隔离后端
                 （gVisor / Docker / Monty / RestrictedPython），且态势已武装
-                （enforce_isolation 或 LIUHAO_SANDBOX_ENFORCE=on）且风险为
+                （enforce_isolation 或 JARVIS_SANDBOX_ENFORCE=on）且风险为
                 HIGH/CRITICAL，则**拒绝**（fail-closed），绝不落到宿主 subprocess。
                 默认 False：保持历史行为（不强制隔离），因此现有调用点不受影响。
             risk_tier: "LOW"/"MEDIUM"/"HIGH"/"CRITICAL"；仅 HIGH/CRITICAL 在武装时
                 触发 fail-closed；LOW/MEDIUM 即使武装也仅降级继续（与审计证据闸门的分级一致）。
-            enforce_isolation: 强制隔离态势。默认读取 LIUHAO_SANDBOX_ENFORCE。
+            enforce_isolation: 强制隔离态势。默认读取 JARVIS_SANDBOX_ENFORCE。
 
         Returns:
             ExecutionResult

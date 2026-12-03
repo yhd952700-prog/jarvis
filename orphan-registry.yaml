@@ -2,7 +2,7 @@
 #
 # Enforced by scripts/verify_no_undocumented_orphans.py (CI guardrails job).
 # Contract: every src/ module with zero references in code (src/ tests/ scripts/
-# apps/ LiuHao-AI-OS LiuHao-O/ configs/ alembic/) must appear below WITH a reason.
+# apps/ Jarvis-AI-OS Jarvis-O/ configs/ alembic/) must appear below WITH a reason.
 # A module that becomes referenced again must be REMOVED from here (the script
 # warns about stale entries so this file cannot rot).
 #
@@ -123,6 +123,6 @@ acknowledged:
   # 补缺口轮曾登记为 legacy-not-wired（零引用）。完善第二轮 A4 裁决为
   # 「接线」：poll_gmail_once 经 src.integrations.google_workspace 的
   # GmailClient（官方 API）拉未读喂规则引擎，本地排程器任务
-  # liuhao.email.poll（src/tasks/local_handlers.py）周期调用，开关
-  # LIUHAO_EMAIL_RULES_ENABLED 默认关。模块已被 src/tasks 引用，按本
+  # jarvis.email.poll（src/tasks/local_handlers.py）周期调用，开关
+  # JARVIS_EMAIL_RULES_ENABLED 默认关。模块已被 src/tasks 引用，按本
   # 文件顶部契约从 acknowledged 移除；此处仅留历史说明。

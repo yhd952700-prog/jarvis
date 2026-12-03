@@ -7,7 +7,7 @@
 * 收到消息能回：Owner 的消息进聊天（复用 ``deliver_inbound``，
   同一条聊天链路、同一审批、同一审计）；
 * 收到消息能办事：Owner 发 ``任务：<内容>`` 时记一条待办草稿
-  （``TaskDraftStore``，等 Joseph 在操作台确认后才变正式任务）；
+  （``TaskDraftStore``，等 Hughes 在操作台确认后才变正式任务）；
   别人发来的永远只作参考，不建任务、不点审批（防诱导第 0 关）；
 * 发消息：复用 ``TwilioWhatsAppSender``（Twilio Messages API）。
   24 小时会话窗口外 WhatsApp 只允许发**模板消息**：本模块不假装
@@ -15,12 +15,12 @@
   模板要在 Twilio 控制台另配 Content SID（见状态字段）。
 
 凭证只认环境变量（``src/ai/channels.py`` 同款，不在这里另起一套）：
-``LIUHAO_TWILIO_ACCOUNT_SID``、``LIUHAO_TWILIO_AUTH_TOKEN``、
-``LIUHAO_TWILIO_WHATSAPP_NUMBER``、``LIUHAO_WHATSAPP_OWNER_NUMBER``；
-模板（可选）：``LIUHAO_TWILIO_WHATSAPP_TEMPLATE_SID``。
+``JARVIS_TWILIO_ACCOUNT_SID``、``JARVIS_TWILIO_AUTH_TOKEN``、
+``JARVIS_TWILIO_WHATSAPP_NUMBER``、``JARVIS_WHATSAPP_OWNER_NUMBER``；
+模板（可选）：``JARVIS_TWILIO_WHATSAPP_TEMPLATE_SID``。
 只判断“配了没有”，不读出、不记录、不返回任何凭证本身。
 
-红线（Joseph 2026-11-14 08:07 亲口定）：账号不能被风控搞没。
+红线（Hughes 2026-11-14 08:07 亲口定）：账号不能被风控搞没。
 所以绝不用非官方办法：不用个人号机器人、不扒 WhatsApp 私有协议、
 不批量自动群发。见 ``docs/connections-routes.md``。
 """
@@ -34,7 +34,7 @@ from typing import Any, Callable, Dict, Optional
 TASK_PREFIXES = ("任务：", "任务:", "记一下：", "记一下:")
 
 #: 模板消息 Content SID（可选；只判断配了没有）。
-WHATSAPP_TEMPLATE_SID_ENV = "LIUHAO_TWILIO_WHATSAPP_TEMPLATE_SID"
+WHATSAPP_TEMPLATE_SID_ENV = "JARVIS_TWILIO_WHATSAPP_TEMPLATE_SID"
 
 
 def _env(name: str) -> str:
@@ -48,14 +48,14 @@ def whatsapp_status() -> Dict[str, Any]:
     configured = is_configured("whatsapp")
     template_configured = bool(_env(WHATSAPP_TEMPLATE_SID_ENV))
     missing = []
-    if not _env("LIUHAO_TWILIO_ACCOUNT_SID"):
-        missing.append("LIUHAO_TWILIO_ACCOUNT_SID")
-    if not _env("LIUHAO_TWILIO_AUTH_TOKEN"):
-        missing.append("LIUHAO_TWILIO_AUTH_TOKEN")
-    if not _env("LIUHAO_TWILIO_WHATSAPP_NUMBER"):
-        missing.append("LIUHAO_TWILIO_WHATSAPP_NUMBER")
-    if not _env("LIUHAO_WHATSAPP_OWNER_NUMBER"):
-        missing.append("LIUHAO_WHATSAPP_OWNER_NUMBER")
+    if not _env("JARVIS_TWILIO_ACCOUNT_SID"):
+        missing.append("JARVIS_TWILIO_ACCOUNT_SID")
+    if not _env("JARVIS_TWILIO_AUTH_TOKEN"):
+        missing.append("JARVIS_TWILIO_AUTH_TOKEN")
+    if not _env("JARVIS_TWILIO_WHATSAPP_NUMBER"):
+        missing.append("JARVIS_TWILIO_WHATSAPP_NUMBER")
+    if not _env("JARVIS_WHATSAPP_OWNER_NUMBER"):
+        missing.append("JARVIS_WHATSAPP_OWNER_NUMBER")
     return {
         "configured": configured,
         "enabled": is_enabled("whatsapp"),
@@ -73,7 +73,7 @@ def whatsapp_status() -> Dict[str, Any]:
         "template_note": (
             "24 小时会话窗口内可直接回文字消息；窗口外只能发模板消息，"
             "模板要在 Twilio 控制台配好 Content SID 再填进 "
-            "LIUHAO_TWILIO_WHATSAPP_TEMPLATE_SID，没配时窗口外不发、不假装发了。"
+            "JARVIS_TWILIO_WHATSAPP_TEMPLATE_SID，没配时窗口外不发、不假装发了。"
             if not template_configured
             else "模板 SID 已配（只显示配了没有，不显示 SID 本身）。"
         ),
@@ -95,7 +95,7 @@ def send_whatsapp_message(
             "reason": "template_required",
             "message": (
                 "对方 24 小时没回过消息，WhatsApp 只允许发模板消息；"
-                "模板还没配（LIUHAO_TWILIO_WHATSAPP_TEMPLATE_SID），"
+                "模板还没配（JARVIS_TWILIO_WHATSAPP_TEMPLATE_SID），"
                 "这次没发。请在 Twilio 控制台配好模板再发，或等对方先发消息。"
             ),
         }

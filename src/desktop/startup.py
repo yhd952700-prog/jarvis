@@ -67,7 +67,7 @@ def probe_startup(base_url: str, timeout: float = 2.0) -> dict[str, Any]:
         if (
             health.get("ok")
             and isinstance(body, dict)
-            and body.get("service") == "liuhao-gateway"
+            and body.get("service") == "jarvis-gateway"
         ):
             return {"reachable": True, "state": "ready", "body": None, "error": None, "legacy": True}
         return {
@@ -97,7 +97,7 @@ def _errors_text(errors: list[dict[str, Any]]) -> str:
 
 def _log_hint(log_dir: Path | str | None, hint: str | None = None) -> str:
     # 不同壳的日志文件名不同（桌面壳是 desktop*.log，安装版启动器是
-    # liuhao.log/error.log），所以允许调用方自带提示，避免指到不存在的文件。
+    # jarvis.log/error.log），所以允许调用方自带提示，避免指到不存在的文件。
     if hint:
         return hint
     if log_dir:

@@ -1,9 +1,9 @@
 """
-Tests for ORM/Storage integration in LiuHao AI OS
+Tests for ORM/Storage integration in Jarvis AI OS
 
 Tests the 46 model classes (30 original + 16 added to mirror migrations 003-005)
 and StorageManager repository pattern.
-All tests use the existing SQLite database (liuhao_ai_os.db) with data cleanup.
+All tests use the existing SQLite database (jarvis_ai_os.db) with data cleanup.
 """
 
 import pytest
@@ -29,7 +29,7 @@ from src.integrations.storage import get_storage, StorageManager, Repository, re
 def ensure_schema():
     """Create ORM tables before each test runs.
 
-    Default engine points at the per-test ``LIUHAO_DATA_DIR`` (see
+    Default engine points at the per-test ``JARVIS_DATA_DIR`` (see
     ``tests/conftest.py`` / ``src.common.data_paths``), so the schema must be
     created for that test's database. A session-scoped engine would cache the
     first test's database and every later CRUD case would fail with

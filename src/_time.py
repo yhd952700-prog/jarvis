@@ -34,7 +34,7 @@ from datetime import datetime, timezone
 #: 系统墙钟与单调时钟偏差超过这个阈值，就认定为「时间跳变」（手动改时间、
 #: 虚拟机恢复快照、NTP 大幅校正），此后按单调时钟推进，不再跟随墙钟。
 CLOCK_JUMP_THRESHOLD_SECONDS = float(
-    os.environ.get("LIUHAO_CLOCK_JUMP_THRESHOLD_SECONDS", "60")
+    os.environ.get("JARVIS_CLOCK_JUMP_THRESHOLD_SECONDS", "60")
 )
 
 _anchor_lock = threading.Lock()

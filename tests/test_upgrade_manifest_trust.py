@@ -37,7 +37,7 @@ TOOL_PATH = REPO_ROOT / "scripts" / "ops" / "sign_release_manifest.py"
 
 @pytest.fixture(scope="module")
 def tool():
-    spec = importlib.util.spec_from_file_location("liuhao_sign_release_manifest", TOOL_PATH)
+    spec = importlib.util.spec_from_file_location("jarvis_sign_release_manifest", TOOL_PATH)
     module = importlib.util.module_from_spec(spec)
     assert spec.loader is not None
     spec.loader.exec_module(module)
@@ -59,7 +59,7 @@ def release_server(tmp_path: Path):
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
-        yield releases, f"http://127.0.0.1:{server.server_port}/LIUHAO_RELEASE.json"
+        yield releases, f"http://127.0.0.1:{server.server_port}/JARVIS_RELEASE.json"
     finally:
         server.shutdown()
         server.server_close()
@@ -70,23 +70,23 @@ def _write_app_root(tmp_path: Path, version: str = "0.1.1") -> Path:
     root = tmp_path / "app"
     root.mkdir(parents=True, exist_ok=True)
     (root / "pyproject.toml").write_text(
-        f'[project]\nname = "liuhao-ai-os"\nversion = "{version}"\n', encoding="utf-8"
+        f'[project]\nname = "jarvis-ai-os"\nversion = "{version}"\n', encoding="utf-8"
     )
     (root / "data").mkdir(exist_ok=True)
     return root
 
 
 def _make_release(release_dir: Path, version: str, *, notes: str = "") -> tuple[Path, Path]:
-    artifact = release_dir / f"liuhao-{version}.zip"
+    artifact = release_dir / f"jarvis-{version}.zip"
     with zipfile.ZipFile(artifact, "w", zipfile.ZIP_DEFLATED) as archive:
         archive.writestr(
             "pyproject.toml",
-            f'[project]\nname = "liuhao-ai-os"\nversion = "{version}"\n',
+            f'[project]\nname = "jarvis-ai-os"\nversion = "{version}"\n',
         )
         archive.writestr("src/app.py", f"VERSION = {version!r}\n")
-    manifest_path = release_dir / "LIUHAO_RELEASE.json"
+    manifest_path = release_dir / "JARVIS_RELEASE.json"
     manifest = {
-        "schema": "liuhao.release-manifest/1",
+        "schema": "jarvis.release-manifest/1",
         "channel": "stable",
         "releases": [
             {

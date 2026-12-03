@@ -5,7 +5,7 @@
 
 - **B** — Alembic `upgrade head` then `downgrade base` on a **throw-away TEMP
   sqlite database** (freeze boundary honored: never the live `audit_store.db`
-  or `liuhao_ai_os.db`), and that after `downgrade base` only `alembic_version`
+  or `jarvis_ai_os.db`), and that after `downgrade base` only `alembic_version`
   remains. It also runs `verify_orm_vs_db.py` (ORM↔schema sync) and
   `verify_persistence.py` (cross-session persistence) against the migrated db.
 - **A** — Docker CLI availability.
@@ -14,7 +14,7 @@
 
 > **HARD BOUNDARY:** the migration checks run **only** against a temp db under
 > the OS temp dir. The script refuses any path containing `audit_store.db` or
-> `liuhao_ai_os.db`. Do not point alembic at a live database.
+> `jarvis_ai_os.db`. Do not point alembic at a live database.
 
 ---
 
@@ -42,7 +42,7 @@ Confirmed invocation facts (read from the script):
 ## B. Manual equivalent — migration upgrade → verify → rollback
 
 ```bash
-# 1) Point alembic at a TEMP database (NEVER the live audit_store.db / liuhao_ai_os.db)
+# 1) Point alembic at a TEMP database (NEVER the live audit_store.db / jarvis_ai_os.db)
 TMPDB="$(mktemp -d)/g9_temp_migration.db"
 export DATABASE_URL="sqlite:///${TMPDB}"
 export PYTHONPATH="$PWD"
@@ -71,7 +71,7 @@ PY
 rm -rf "$(dirname "$TMPDB")"
 ```
 
-`verify_orm_vs_db.py` uses `DATABASE_URL` (default `sqlite:///./liuhao_ai_os.db`
+`verify_orm_vs_db.py` uses `DATABASE_URL` (default `sqlite:///./jarvis_ai_os.db`
 if unset — **always set it to your temp db** so you never touch the live one).
 It exits `1` on any divergence, `0` if none.
 
@@ -84,9 +84,9 @@ contract. To roll the *application* back to a known-good image:
 
 ```bash
 # Re-pin the staging image to a previous digest/tag, then recreate:
-#   (edit infra/staging/docker-compose.yml `image: liuhao-ai-os:staging`
-#    to the prior digest, e.g. liuhao-ai-os@sha256:<prev>, OR re-tag)
-docker tag liuhao-ai-os:<prev-digest> liuhao-ai-os:staging
+#   (edit infra/staging/docker-compose.yml `image: jarvis-ai-os:staging`
+#    to the prior digest, e.g. jarvis-ai-os@sha256:<prev>, OR re-tag)
+docker tag jarvis-ai-os:<prev-digest> jarvis-ai-os:staging
 
 # Recreate the staging stack from the re-pinned image:
 docker compose -f infra/staging/docker-compose.yml up -d

@@ -18,11 +18,11 @@
 | 自检 | `src/upgrade/selfcheck.py`：落盘后校验安装目录 console 与后端一致，并把**真实启动的服务** `/v1/health` 返回的 `api_contract` 与签章比对 | 装完才发现错配也能自动回滚，而不是“升级成功” |
 | 采集 | `src/upgrade/startup_probe.py` 解析 `/v1/health` JSON 正文，把 `health_body` 带进报告与 ledger | 契约比对有据可查，不靠日志猜 |
 
-签章文件 `console/console-contract.json`（schema `liuhao.console-contract/1`）内容：
+签章文件 `console/console-contract.json`（schema `jarvis.console-contract/1`）内容：
 
 ```json
 {
-  "schema": "liuhao.console-contract/1",
+  "schema": "jarvis.console-contract/1",
   "api_contract": "1",
   "frontend_version": "0.1.2",
   "console_fingerprint": "7dc9741d12380940b2c1aca05d4cb7bf9bcb1fd57effbe05f8bede40413596f6",
@@ -38,7 +38,7 @@
 
 两个包都来自同一条本地发布目录流程，**同一份源码**，差别只在安装树有没有 `console/`。
 
-| 指标 | 旧包 `liuhao-0.1.1.zip`（缺陷包） | 新包 `liuhao-0.1.2.zip`（修复后） |
+| 指标 | 旧包 `jarvis-0.1.1.zip`（缺陷包） | 新包 `jarvis-0.1.2.zip`（修复后） |
 |---|---|---|
 | ZIP 成员数 | **662** | **685** |
 | 其中 `console/` 成员 | **0** | **12**（11 个构建产物 + 1 个签章） |
@@ -52,7 +52,7 @@
 
 ## 3. 证据：拒绝旧包（零改动）
 
-安装树 `D:\copilot-worktrees\liuhao-c9-installed-20261106`（版本标记 `0.1.0`，
+安装树 `D:\copilot-worktrees\jarvis-c9-installed-20261106`（版本标记 `0.1.0`，
 `console/` 10 文件 / 496,026 字节，`index.html` SHA256 `B6CCEB84…E5DAB8`）。
 
 `check` 正常识别到 0.1.1（[c9b-check-old-0.1.1.json](c9b-check-old-0.1.1.json)，675 字节），
@@ -104,7 +104,7 @@
 重启日志：[c9b-restart-0.1.2.err.log](c9b-restart-0.1.2.err.log)（1,599 字节）、
 [c9b-restart-0.1.2.out.log](c9b-restart-0.1.2.out.log)（62 字节）。
 
-> 说明：重启用 `LIUHAO_CONSOLE_DIST=<tree>\console` 指向安装树产物，等同于
+> 说明：重启用 `JARVIS_CONSOLE_DIST=<tree>\console` 指向安装树产物，等同于
 > `scripts/launch_installed.py:263-264` 在真实启动器里做的事。不设该变量时
 > 网关会回落到仓库路径 `apps/console/console/dist`，在安装树上自然找不到——
 > 这是探测方式的差异，不是产品缺陷。
@@ -140,14 +140,14 @@
 ```powershell
 # 构建（安装树模式；缺 console/index.html 会直接失败）
 .venv\Scripts\python.exe packaging\make_release.py `
-  --app-root D:\copilot-worktrees\liuhao-c9b-payloadsrc `
-  --version 0.1.2 --out D:\copilot-worktrees\liuhao-c9b-release `
+  --app-root D:\copilot-worktrees\jarvis-c9b-payloadsrc `
+  --version 0.1.2 --out D:\copilot-worktrees\jarvis-c9b-release `
   --released-at 2026-11-06T06:30:00Z --no-cli-check
 
 # 升级 / 回滚（仓库 venv 跑升级器，app-root 指向真实安装树）
-$t = "D:\copilot-worktrees\liuhao-c9-installed-20261106"
-$env:LIUHAO_DATA_DIR = "$t\data"
+$t = "D:\copilot-worktrees\jarvis-c9-installed-20261106"
+$env:JARVIS_DATA_DIR = "$t\data"
 $env:AUDIT_DB_PATH   = "$t\data\audit_store.db"
-.venv\Scripts\python.exe -m src.upgrade upgrade  --app-root $t --release-dir D:\copilot-worktrees\liuhao-c9b-release
+.venv\Scripts\python.exe -m src.upgrade upgrade  --app-root $t --release-dir D:\copilot-worktrees\jarvis-c9b-release
 .venv\Scripts\python.exe -m src.upgrade rollback --app-root $t
 ```

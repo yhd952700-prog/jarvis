@@ -41,7 +41,7 @@ import uuid
 from functools import wraps
 from typing import Any, Callable, Dict, Optional
 
-logger = logging.getLogger("liuhao.ai.audit")
+logger = logging.getLogger("jarvis.ai.audit")
 
 _LAYER = "capability"
 

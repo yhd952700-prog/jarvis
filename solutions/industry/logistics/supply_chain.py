@@ -268,9 +268,9 @@ class SupplyChainOptimizationSolution(BaseSolution):
                 "AI-powered supply chain optimization solution with demand forecasting, "
                 "inventory management, route optimization, and supplier analysis."
             ),
-            author="LiuHao AI OS",
+            author="Jarvis AI OS",
             tags=["supply-chain", "logistics", "demand-forecasting", "inventory", "optimization"],
-            min_liuhao_version="1.0.0",
+            min_jarvis_version="1.0.0",
         )
 
     def _build_config_schema(self) -> None:

@@ -1,5 +1,5 @@
 """
-Role-Based Access Control (RBAC) for LiuHao AI OS
+Role-Based Access Control (RBAC) for Jarvis AI OS
 
 Provides:
 - Role/permission hierarchy (roles inherit from other roles)
@@ -27,6 +27,7 @@ from src.common.atomic_write import (
     read_text_with_retry,
 )
 from src.common.data_paths import resolve_store_path
+from src.common.env_compat import legacy_home_subdir, platform_data_dir
 
 #: 同进程内多个 RBAC manager 实例（以及多 worker 进程）的写入串行锁。
 _PROCESS_WRITE_LOCK = threading.Lock()
@@ -39,19 +40,15 @@ def _platform_default_store_path(filename: str) -> Path:
 
     与安装版启动器、身份库
     （``src.common.integrity_key.default_data_dir``）保持同一口径：
-    Windows 为 ``%LOCALAPPDATA%\\LiuHao\\data``，其它平台为
-    ``$XDG_DATA_HOME/liuhao``（缺省 ``~/.local/share/liuhao``）。
+    Windows 为 ``%LOCALAPPDATA%\\Jarvis\\data``，其它平台为
+    ``$XDG_DATA_HOME/jarvis``（缺省 ``~/.local/share/jarvis``）。
 
-    这里刻意**不再**回落到 ``~/.liuhao``：那是 QA-006 记录的真实用户目录
+    这里刻意**不再**回落到 ``~/.jarvis``：那是 QA-006 记录的真实用户目录
     污染位置，未配置数据根时也不该把权限库写进用户主目录的隐藏目录。
+
+    改名兼容：见 :mod:`common.env_compat` —— 新目录优先、旧目录回退。
     """
-    if os.name == "nt":
-        base = Path(os.environ.get("LOCALAPPDATA") or Path.home())
-        return (base / "LiuHao" / "data" / filename).resolve()
-    base = Path(
-        os.environ.get("XDG_DATA_HOME") or (Path.home() / ".local" / "share")
-    )
-    return (base / "liuhao" / filename).resolve()
+    return (platform_data_dir() / filename).resolve()
 
 
 def _legacy_store_path() -> Path:
@@ -60,14 +57,14 @@ def _legacy_store_path() -> Path:
     只作为**迁移来源**和**迁移失败时的回退读取位置**存在；默认写入位置不再
     回落到这里。单独抽成函数是为了让测试能把旧位置指到 tmp，而不碰真实用户目录。
     """
-    return Path.home() / ".liuhao" / "rbac.json"
+    return legacy_home_subdir("rbac.json")
 
 
 def resolve_rbac_store_path(store_path: Optional[str] = None) -> str:
     """解析权限库落盘路径，必要时把旧位置的库迁移过来。
 
     顺序：显式 ``store_path``（调用方注入，完全信任、不做迁移）→ 统一数据根
-    （``LIUHAO_DATA_DIR``）或平台默认数据目录 → 旧 ``~/.liuhao/rbac.json``。
+    （``JARVIS_DATA_DIR``）或平台默认数据目录 → 旧 ``~/.jarvis/rbac.json``。
 
     迁移规则（与主密钥/队列存储一致，不能以空库启动）：
     * 新位置已有 → 用新位置，旧文件不删不改；
@@ -492,8 +489,8 @@ class RBACManager:
         Args:
             store_path: Path to JSON store for persistence
         """
-        # 默认落盘位置走统一数据根：``LIUHAO_DATA_DIR`` 优先，未配置时用平台
-        # 默认数据目录（安装版口径），不再写 ``~/.liuhao``。旧位置的库会在首次
+        # 默认落盘位置走统一数据根：``JARVIS_DATA_DIR`` 优先，未配置时用平台
+        # 默认数据目录（安装版口径），不再写 ``~/.jarvis``。旧位置的库会在首次
         # 解析时迁移过来（失败则回退读旧位置，绝不以空库启动）。调用时求值，
         # 导入期不缓存路径；测试由 ``tests/conftest.py`` 的 autouse fixture 把
         # 数据根与旧位置指向 tmp，并复位进程级单例。

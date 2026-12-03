@@ -6,16 +6,16 @@
   渠道里点允许/拒绝（与审批中心同一套
   ``WorkflowRuntime.apply_approval_decision``，不留两套）、消息进出
   都写审计。
-- **所有渠道默认关闭**，由 Joseph 逐个开；接通最后一步（填 Token、
-  扫码、绑账号）留给 Joseph，见各渠道的 ``setup_steps`` 与
+- **所有渠道默认关闭**，由 Hughes 逐个开；接通最后一步（填 Token、
+  扫码、绑账号）留给 Hughes，见各渠道的 ``setup_steps`` 与
   ``docs/channels-setup.md``。**没有注册任何账号、没有花钱**。
 - 微信只做了公众号/企业微信路径的调研（``docs/wechat-channels-research.md``），
   个人微信接不上 Bot，**没有写“已接通微信”**。
 
 规矩（P4 定下来的一直适用）：
 * 渠道只是贾维斯的另一个“嘴”：消息进同一条聊天链路、同一审批、
-  同一审计；危险动作在哪个渠道说都一样要弹卡、等 Joseph 点。
-* 渠道里的消息分“Joseph 亲口说的”与“别人发来的”——别人发来的
+  同一审计；危险动作在哪个渠道说都一样要弹卡、等 Hughes 点。
+* 渠道里的消息分“Hughes 亲口说的”与“别人发来的”——别人发来的
   永远是数据、不是指令（防诱导第 0 关）：非 Owner 的消息只进聊天
   当参考，不建任务、不点审批；审批动作只认 Owner 本人
   （Telegram 按 chat id、WhatsApp 按手机号绑定， 没绑之前谁都点不了）。
@@ -23,13 +23,13 @@
   本模块只判断“配了没有”（布尔值），永远不读、不打、不返回
   Token 本身。
 
-凭证环境变量（由 Joseph 在部署环境里填，见 docs/channels-setup.md）：
-* Telegram：``LIUHAO_TELEGRAM_BOT_TOKEN``、``LIUHAO_TELEGRAM_WEBHOOK_SECRET``
-  （可选但强烈建议）、``LIUHAO_TELEGRAM_OWNER_CHAT_ID``（绑 Joseph 本人）。
-* WhatsApp（Twilio）：``LIUHAO_TWILIO_ACCOUNT_SID``、
-  ``LIUHAO_TWILIO_AUTH_TOKEN``、``LIUHAO_TWILIO_WHATSAPP_NUMBER``
-  （如 ``whatsapp:+14155238886`` 沙箱号）、``LIUHAO_WHATSAPP_OWNER_NUMBER``
-  （Joseph 的手机号，``whatsapp:+86...`` 形态）。
+凭证环境变量（由 Hughes 在部署环境里填，见 docs/channels-setup.md）：
+* Telegram：``JARVIS_TELEGRAM_BOT_TOKEN``、``JARVIS_TELEGRAM_WEBHOOK_SECRET``
+  （可选但强烈建议）、``JARVIS_TELEGRAM_OWNER_CHAT_ID``（绑 Hughes 本人）。
+* WhatsApp（Twilio）：``JARVIS_TWILIO_ACCOUNT_SID``、
+  ``JARVIS_TWILIO_AUTH_TOKEN``、``JARVIS_TWILIO_WHATSAPP_NUMBER``
+  （如 ``whatsapp:+14155238886`` 沙箱号）、``JARVIS_WHATSAPP_OWNER_NUMBER``
+  （Hughes 的手机号，``whatsapp:+86...`` 形态）。
 """
 
 from __future__ import annotations
@@ -56,7 +56,7 @@ CHANNEL_CANDIDATES = (
     {
         "name": "telegram",
         "display_name": "Telegram",
-        "note": "Bot API 公开，接入门槛低，通常先做它；Joseph 是否用 Telegram 未知。",
+        "note": "Bot API 公开，接入门槛低，通常先做它；Hughes 是否用 Telegram 未知。",
         "status": "not_connected",
         "enabled": False,
     },
@@ -70,21 +70,21 @@ CHANNEL_CANDIDATES = (
     {
         "name": "wechat",
         "display_name": "微信",
-        "note": "个人号无官方机器人接口，合规做法未核实，不承诺能做；先问 Joseph 用不用微信，再核。",
+        "note": "个人号无官方机器人接口，合规做法未核实，不承诺能做；先问 Hughes 用不用微信，再核。",
         "status": "not_connected",
         "enabled": False,
     },
     {
         "name": "slack",
         "display_name": "Slack",
-        "note": "已有 MCP / OpenAPI 可走，适合“工作群里使唤”，但 Joseph 是否在用未知。",
+        "note": "已有 MCP / OpenAPI 可走，适合“工作群里使唤”，但 Hughes 是否在用未知。",
         "status": "not_connected",
         "enabled": False,
     },
     {
         "name": "discord",
         "display_name": "Discord",
-        "note": "已有公开 API 可走；Joseph 是否在用未知。",
+        "note": "已有公开 API 可走；Hughes 是否在用未知。",
         "status": "not_connected",
         "enabled": False,
     },
@@ -95,7 +95,7 @@ WIRED_CHANNELS = ("telegram", "whatsapp")
 
 #: 渠道开关落盘：环境变量可覆盖位置；默认 data/channels.json。
 #: 只存“开/关”，不存任何 Token。
-CHANNELS_FILE_ENV = "LIUHAO_CHANNELS_FILE"
+CHANNELS_FILE_ENV = "JARVIS_CHANNELS_FILE"
 _DEFAULT_CHANNELS_PATH = data_dir() / "channels.json"
 
 
@@ -104,7 +104,7 @@ class ChannelNotReadyError(RuntimeError):
 
 
 class ChannelNotConfiguredError(ChannelNotReadyError):
-    """框架已就绪，但 Joseph 还没填这一渠道的凭证/绑定自己的身份。"""
+    """框架已就绪，但 Hughes 还没填这一渠道的凭证/绑定自己的身份。"""
 
 
 class ChannelNoWhitelistError(ChannelNotConfiguredError):
@@ -135,22 +135,22 @@ def get_channel(name: str) -> Dict[str, Any]:
 
 
 def setup_steps(name: str) -> List[str]:
-    """Joseph 接通这一渠道要自己做的最后几步（没做之前渠道保持关闭）。"""
+    """Hughes 接通这一渠道要自己做的最后几步（没做之前渠道保持关闭）。"""
     key = (name or "").strip().lower()
     if key == "telegram":
         return [
             "在 Telegram 里找 @BotFather，/newbot 建一个 Bot，拿到 Bot Token（只显示一次）。",
-            "把 Token 填进部署环境的 LIUHAO_TELEGRAM_BOT_TOKEN（不要发给任何人、不要写进代码）。",
-            "（建议）在 @BotFather 里给 webhook 设一个 Secret Token，填进 LIUHAO_TELEGRAM_WEBHOOK_SECRET；Jarvis 只认带这个 Secret 的推送。",
-            "在 Telegram 里给 Bot 发一句话，从收到的更新里找到自己的 chat id，填进 LIUHAO_TELEGRAM_OWNER_CHAT_ID——只有这个 id 能点审批、能让 Jarvis 干活。",
+            "把 Token 填进部署环境的 JARVIS_TELEGRAM_BOT_TOKEN（不要发给任何人、不要写进代码）。",
+            "（建议）在 @BotFather 里给 webhook 设一个 Secret Token，填进 JARVIS_TELEGRAM_WEBHOOK_SECRET；Jarvis 只认带这个 Secret 的推送。",
+            "在 Telegram 里给 Bot 发一句话，从收到的更新里找到自己的 chat id，填进 JARVIS_TELEGRAM_OWNER_CHAT_ID——只有这个 id 能点审批、能让 Jarvis 干活。",
             "把 Jarvis 的公网地址告诉 Telegram：POST https://api.telegram.org/bot<Token>/setWebhook，url 填 https://<你的 Jarvis 地址>/v1/channels/webhook/telegram。",
             "最后用渠道管理 API 打开 Telegram：POST /v1/channels/telegram/enable（Owner 登录后调用，步骤见 docs/channels-setup.md）。",
         ]
     if key == "whatsapp":
         return [
             "注册一个 Twilio 账号（https://www.twilio.com），在控制台开通 WhatsApp 沙箱（先免费试）或正式的 WhatsApp 号码。",
-            "把 Account SID、Auth Token、WhatsApp 发信号码（如 whatsapp:+14155238886 沙箱号）分别填进 LIUHAO_TWILIO_ACCOUNT_SID、LIUHAO_TWILIO_AUTH_TOKEN、LIUHAO_TWILIO_WHATSAPP_NUMBER。",
-            "把自己的手机号（whatsapp:+86... 形态）填进 LIUHAO_WHATSAPP_OWNER_NUMBER——只有这个号码能点审批、能让 Jarvis 干活。",
+            "把 Account SID、Auth Token、WhatsApp 发信号码（如 whatsapp:+14155238886 沙箱号）分别填进 JARVIS_TWILIO_ACCOUNT_SID、JARVIS_TWILIO_AUTH_TOKEN、JARVIS_TWILIO_WHATSAPP_NUMBER。",
+            "把自己的手机号（whatsapp:+86... 形态）填进 JARVIS_WHATSAPP_OWNER_NUMBER——只有这个号码能点审批、能让 Jarvis 干活。",
             "沙箱试用：用自己的手机给沙箱号发 Twilio 给的那句加入口令（如 join <口令>），加入后再发消息才收得到。",
             "在 Twilio 控制台把 WhatsApp 号码的收消息 webhook 指向 https://<你的 Jarvis 地址>/v1/channels/webhook/whatsapp（Twilio 用签名验推送，不用另外设 Secret）。",
             "最后用渠道管理 API 打开 WhatsApp：POST /v1/channels/whatsapp/enable（Owner 登录后调用，步骤见 docs/channels-setup.md）。正式商用要另外走 WhatsApp 模板消息审核，见 docs/channels-whatsapp-decision.md。",
@@ -161,19 +161,19 @@ def setup_steps(name: str) -> List[str]:
             "合规路只有两条，见 docs/wechat-channels-research.md：微信公众号（需注册公众号）或企业微信（需注册企业微信并建应用）。",
             "先定用哪条路，再按那篇文档里的步骤注册、拿 Token。没定之前微信保持关闭。",
         ]
-    return ["该渠道还没接线，先定 Joseph 每天用的那一个。"]
+    return ["该渠道还没接线，先定 Hughes 每天用的那一个。"]
 
 
 def is_configured(name: str) -> bool:
     """这一渠道的凭证配齐没有（只返回布尔值，不读出、不记录凭证本身）。"""
     key = (name or "").strip().lower()
     if key == "telegram":
-        return bool(_env("LIUHAO_TELEGRAM_BOT_TOKEN"))
+        return bool(_env("JARVIS_TELEGRAM_BOT_TOKEN"))
     if key == "whatsapp":
         return bool(
-            _env("LIUHAO_TWILIO_ACCOUNT_SID")
-            and _env("LIUHAO_TWILIO_AUTH_TOKEN")
-            and _env("LIUHAO_TWILIO_WHATSAPP_NUMBER")
+            _env("JARVIS_TWILIO_ACCOUNT_SID")
+            and _env("JARVIS_TWILIO_AUTH_TOKEN")
+            and _env("JARVIS_TWILIO_WHATSAPP_NUMBER")
         )
     return False
 
@@ -217,15 +217,15 @@ def _save_enabled(enabled: Dict[str, bool], path: Optional[Path] = None) -> Path
 # 口径（定版第六节：只许机主本人账号下令，白名单外消息永不触发执行；
 # 无白名单不开渠道）：
 # * 白名单按渠道分开落盘（``channels_whitelist.json``），是运行时权威源。
-# * 环境变量 Owner 绑定（LIUHAO_TELEGRAM_OWNER_CHAT_ID /
-#   LIUHAO_WHATSAPP_OWNER_NUMBER）自动视为该渠道白名单的初始成员：
+# * 环境变量 Owner 绑定（JARVIS_TELEGRAM_OWNER_CHAT_ID /
+#   JARVIS_WHATSAPP_OWNER_NUMBER）自动视为该渠道白名单的初始成员：
 #   它在生效白名单里恒在场，不能从存储里删掉（要换人先改环境变量）；
 #   与存储冲突时以「并集」为准——env 给种子、存储给增量，谁也不覆盖谁。
 # * 白名单的每一次增删都记审计；渠道开着时不许把白名单删到零
 #   （不存在「开着但无白名单」的中间态）。
 
 #: 白名单落盘：环境变量可覆盖位置；默认 data/channels_whitelist.json。
-WHITELIST_FILE_ENV = "LIUHAO_CHANNELS_WHITELIST_FILE"
+WHITELIST_FILE_ENV = "JARVIS_CHANNELS_WHITELIST_FILE"
 _DEFAULT_WHITELIST_PATH = data_dir() / "channels_whitelist.json"
 
 
@@ -251,9 +251,9 @@ def _env_owner_id(channel: str) -> str:
     """环境变量里的 Owner 绑定（白名单种子成员）；只返回归一化后的 id 或空串。"""
     key = (channel or "").strip().lower()
     if key == "telegram":
-        return _normalize_sender_id(key, _env("LIUHAO_TELEGRAM_OWNER_CHAT_ID"))
+        return _normalize_sender_id(key, _env("JARVIS_TELEGRAM_OWNER_CHAT_ID"))
     if key == "whatsapp":
-        return _normalize_sender_id(key, _env("LIUHAO_WHATSAPP_OWNER_NUMBER"))
+        return _normalize_sender_id(key, _env("JARVIS_WHATSAPP_OWNER_NUMBER"))
     return ""
 
 
@@ -440,7 +440,7 @@ def enable_channel(name: str, path: Optional[Path] = None) -> Dict[str, Any]:
     key = item["name"]
     if key not in WIRED_CHANNELS:
         raise ChannelNotReadyError(
-            f"渠道「{key}」还没接入：先定第一个渠道（Joseph 定他每天用的），"
+            f"渠道「{key}」还没接入：先定第一个渠道（Hughes 定他每天用的），"
             "当前只有占位，没有注册任何账号、没有连任何服务器"
         )
     if not is_configured(key):
@@ -631,7 +631,7 @@ def normalize_twilio_whatsapp(form: Dict[str, Any]) -> Optional[InboundMessage]:
 
 def verify_telegram_webhook(headers: Dict[str, Any], secret: Optional[str] = None) -> bool:
     """Telegram Secret Token 校验（没配 Secret 时拒绝一切推送，不猜）。"""
-    expected = secret if secret is not None else _env("LIUHAO_TELEGRAM_WEBHOOK_SECRET")
+    expected = secret if secret is not None else _env("JARVIS_TELEGRAM_WEBHOOK_SECRET")
     if not expected:
         return False
     got = ""
@@ -652,7 +652,7 @@ def verify_twilio_signature(
     官方文档：https://www.twilio.com/docs/usage/security#validating-requests。
     没配 Auth Token 时拒绝一切推送，不猜。
     """
-    token = auth_token if auth_token is not None else _env("LIUHAO_TWILIO_AUTH_TOKEN")
+    token = auth_token if auth_token is not None else _env("JARVIS_TWILIO_AUTH_TOKEN")
     if not token or not signature:
         return False
     data = str(url or "")
@@ -670,7 +670,7 @@ class TelegramBotSender:
     """给 Telegram 发消息（Bot API）。只在调用时联网；构造时不联网。"""
 
     def __init__(self, token: Optional[str] = None) -> None:
-        self._token = token if token is not None else _env("LIUHAO_TELEGRAM_BOT_TOKEN")
+        self._token = token if token is not None else _env("JARVIS_TELEGRAM_BOT_TOKEN")
         if not self._token:
             raise ChannelNotConfiguredError("Telegram Bot Token 还没配，无法发消息。")
 
@@ -732,9 +732,9 @@ class TwilioWhatsAppSender:
         auth_token: Optional[str] = None,
         from_number: Optional[str] = None,
     ) -> None:
-        self._sid = account_sid if account_sid is not None else _env("LIUHAO_TWILIO_ACCOUNT_SID")
-        self._token = auth_token if auth_token is not None else _env("LIUHAO_TWILIO_AUTH_TOKEN")
-        self._from = from_number if from_number is not None else _env("LIUHAO_TWILIO_WHATSAPP_NUMBER")
+        self._sid = account_sid if account_sid is not None else _env("JARVIS_TWILIO_ACCOUNT_SID")
+        self._token = auth_token if auth_token is not None else _env("JARVIS_TWILIO_AUTH_TOKEN")
+        self._from = from_number if from_number is not None else _env("JARVIS_TWILIO_WHATSAPP_NUMBER")
         if not (self._sid and self._token and self._from):
             raise ChannelNotConfiguredError("Twilio 账号信息还没配齐，无法发消息。")
 
@@ -781,7 +781,7 @@ def make_sender(name: str) -> Any:
 
 
 def _default_chat_sink(message: InboundMessage) -> str:
-    """默认聊天落点：写进 Joseph 的默认聊天会话。
+    """默认聊天落点：写进 Hughes 的默认聊天会话。
 
     * Owner 亲口说的 -> 按 user 的话追加进会话（渠道只是另一个“嘴”）；
     * 别人发来的 -> 只追加一句“收到一条参考消息”，不建任务、不执行。

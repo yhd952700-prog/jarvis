@@ -1,5 +1,5 @@
 """
-链式思维 (Chain of Thought) - LiuHao AI OS 高级示例
+链式思维 (Chain of Thought) - Jarvis AI OS 高级示例
 
 本示例演示高级链式思维推理：
 1. 逐步推理过程
@@ -435,7 +435,7 @@ def demo_confidence_tracking():
 def main():
     """运行所有链式思维示例。"""
     print("\n" + "█" * 60)
-    print("  LiuHao AI OS - 高级链式思维推理")
+    print("  Jarvis AI OS - 高级链式思维推理")
     print("█" * 60)
 
     try:

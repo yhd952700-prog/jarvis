@@ -29,6 +29,8 @@ from typing import Any, Dict, Optional
 
 from ..common.local_proof_ipc import (  # noqa: F401  re-export: src/gateway/accounts.py 按属性引用
     HANDOFF_HEADER,
+    LEGACY_HANDOFF_HEADER,
+    LEGACY_RESET_HEADER,
     RESET_HEADER,
     TRUSTED_LAUNCH_ENV,
     channel_name,
@@ -42,7 +44,7 @@ from ..common.windows_acl import (
 logger = logging.getLogger(__name__)
 
 #: 令牌默认有效期；足够用户从桌面端打开控制台、走完一次忘记密码流程。
-PROOF_TTL_ENV = "LIUHAO_LOCAL_PROOF_TTL_SECONDS"
+PROOF_TTL_ENV = "JARVIS_LOCAL_PROOF_TTL_SECONDS"
 DEFAULT_PROOF_TTL_SECONDS = 15 * 60
 
 SCOPE_HANDOFF = "handoff"
@@ -323,9 +325,13 @@ def consume_token(raw: str) -> None:
         _tokens.pop(_digest(raw), None)
 
 
-def request_token(request: Any, header: str) -> str:
+def request_token(request: Any, header: str, legacy_header: Optional[str] = None) -> str:
     try:
-        return str(request.headers.get(header) or "").strip()
+        return str(
+            request.headers.get(header)
+            or (request.headers.get(legacy_header) if legacy_header else "")
+            or ""
+        ).strip()
     except Exception:  # noqa: BLE001
         return ""
 
@@ -378,7 +384,7 @@ class _Broker:
         if self._thread is not None and self._thread.is_alive():
             return
         self._thread = threading.Thread(
-            target=self._run, name="liuhao-local-proof", daemon=True
+            target=self._run, name="jarvis-local-proof", daemon=True
         )
         self._thread.start()
 

@@ -4,8 +4,8 @@ rem Offline diagnostics: works even when the gateway is not running.
 cd /d "%~dp0.."
 set "APP_DIR=%CD%"
 
-if not defined LIUHAO_DATA_DIR if exist "%APP_DIR%\data-dir.txt" (
-  for /f "usebackq delims=" %%D in ("%APP_DIR%\data-dir.txt") do set "LIUHAO_DATA_DIR=%%D"
+if not defined JARVIS_DATA_DIR if exist "%APP_DIR%\data-dir.txt" (
+  for /f "usebackq delims=" %%D in ("%APP_DIR%\data-dir.txt") do set "JARVIS_DATA_DIR=%%D"
 )
 
 set "PY=%APP_DIR%\runtime\python.exe"
@@ -13,7 +13,7 @@ if not exist "%PY%" set "PY=python"
 
 set "OUT=%USERPROFILE%\Desktop"
 if not exist "%OUT%" set "OUT=%TEMP%"
-set "TMPOUT=%TEMP%\liuhao_diag_out.txt"
+set "TMPOUT=%TEMP%\jarvis_diag_out.txt"
 
 echo.
 echo Collecting offline diagnostics (gateway does not need to be running)...

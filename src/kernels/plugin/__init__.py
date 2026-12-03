@@ -1,4 +1,4 @@
-"""Plugin Registry — Central plugin management for LiuHao AI OS · 鎏灏智能中枢 v3.0
+"""Plugin Registry — Central plugin management for Jarvis AI OS · 贾维斯智能中枢 v3.0
 
 The Plugin Kernel provides a centralized registry for discovering, loading,
 and managing kernel plugins. Supports hot-loading, version compatibility,
@@ -46,8 +46,8 @@ def _default_registry_dir() -> str:
     这是**运行时状态**，不是源码：旧实现用 cwd 相对的 ``"./plugins"``，于是
     一次运行就会在共享开发目录 / 源码目录里写下未跟踪的
     ``registry_index.json``（以及归档的 ``registry_index.retired.json``），
-    只设 ``LIUHAO_DATA_DIR`` 也拦不住。现统一按数据根解析：
-    ``LIUHAO_WORKSPACE_ROOT`` > ``LIUHAO_DATA_DIR`` > ``<repo>/plugins``。
+    只设 ``JARVIS_DATA_DIR`` 也拦不住。现统一按数据根解析：
+    ``JARVIS_WORKSPACE_ROOT`` > ``JARVIS_DATA_DIR`` > ``<repo>/plugins``。
     """
     return resolve_store_path(
         "plugins",
@@ -83,7 +83,7 @@ def _check_plugin_kernel_compat(info: "PluginInfo") -> Optional[str]:
         return None
     import os
 
-    current = (os.environ.get("LIUHAO_KERNEL_VERSION") or "").strip()
+    current = (os.environ.get("JARVIS_KERNEL_VERSION") or "").strip()
     if not current:
         try:
             from src.version import APP_VERSION
@@ -132,10 +132,10 @@ def _json_default(obj: Any) -> Any:
 def _prune_placeholders_enabled() -> bool:
     """是否在启动时剔除无入口的历史占位行（默认开启）。
 
-    置 ``LIUHAO_PLUGIN_PRUNE_PLACEHOLDERS=0`` 即为回滚开关：保留原注册表，
+    置 ``JARVIS_PLUGIN_PRUNE_PLACEHOLDERS=0`` 即为回滚开关：保留原注册表，
     占位行重新可被读取（但仍不可激活，列表也不会显示）。
     """
-    raw = (os.environ.get("LIUHAO_PLUGIN_PRUNE_PLACEHOLDERS") or "1").strip().lower()
+    raw = (os.environ.get("JARVIS_PLUGIN_PRUNE_PLACEHOLDERS") or "1").strip().lower()
     return raw not in {"0", "false", "no", "off"}
 
 
@@ -269,7 +269,7 @@ class PluginRegistry:
                 # 没有入口的历史占位行永远不会激活成功：不再载入内存，
                 # 并从 registry_index.json 中剔除（归档到 retired 文件以便回滚）。
                 # 内置能力（builtin）不需要外部模块入口，绝不能当成占位行剔除。
-                # 回滚模式（LIUHAO_PLUGIN_PRUNE_PLACEHOLDERS=0）下保留它们，
+                # 回滚模式（JARVIS_PLUGIN_PRUNE_PLACEHOLDERS=0）下保留它们，
                 # 便于排查，列表仍然只显示可加载项。
                 if not info.module_path and not info.is_builtin:
                     if prune_placeholders:
@@ -316,7 +316,7 @@ class PluginRegistry:
             "reason": "历史占位条目没有可加载的模块入口，已从启用注册表移除。",
             "restore": (
                 "把 entries 追加回 registry_index.json 的 plugins 数组，"
-                "并设置环境变量 LIUHAO_PLUGIN_PRUNE_PLACEHOLDERS=0 后重启即可恢复"
+                "并设置环境变量 JARVIS_PLUGIN_PRUNE_PLACEHOLDERS=0 后重启即可恢复"
                 "（这些条目仍然不可激活）。"
             ),
             "entries": entries,

@@ -1,5 +1,5 @@
 """
-Advanced rate limiting for LiuHao AI OS.
+Advanced rate limiting for Jarvis AI OS.
 
 Provides multiple rate limiting strategies (token bucket, sliding window,
 fixed window), per-user/per-IP/per-endpoint limits, Redis/memory backend

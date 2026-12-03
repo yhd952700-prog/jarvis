@@ -9,10 +9,10 @@ you exactly where the pipeline broke.
 
 | Failing link | Meaning | Likely cause / next step |
 |--------------|---------|--------------------------|
-| **L1_EXPORTER** | App isn't exposing metrics at all | Confirm the app is actually running and `LIUHAO_PROMETHEUS_METRICS` is enabled (the route 404s when disabled) |
+| **L1_EXPORTER** | App isn't exposing metrics at all | Confirm the app is actually running and `JARVIS_PROMETHEUS_METRICS` is enabled (the route 404s when disabled) |
 | **L2_RULE_HYGIENE** | An alert rule references a metric that is never emitted | A **dead rule**. Either add the real emit site, or delete the rule. `scripts/verify_alert_rules.py` pinpoints which |
 | **L3_COLLECTOR** | Prometheus isn't scraping successfully | Wrong target/port in the Prometheus config, or DNS/networking. The production config targets `api:8080`, which only resolves inside the compose network |
-| **L4_STORAGE** | No sample for `liuhao_executor_fence_installed` | The executor fence did not install at startup, or the scrape hasn't happened yet (allow ≥ the 15s scrape interval) |
+| **L4_STORAGE** | No sample for `jarvis_executor_fence_installed` | The executor fence did not install at startup, or the scrape hasn't happened yet (allow ≥ the 15s scrape interval) |
 | **L5_FIRING** | Rule loaded but never fired | The forced condition didn't actually occur: too few 404s, `for:` duration not elapsed, or the expression is unsatisfiable. Re-check `--force-count` and allow ≥ one evaluation interval (15s) after the burst |
 | **L6_VISIBILITY** | Fired but Alertmanager didn't route it, or the sink received nothing | Alertmanager not pointed at by Prometheus, sink port wrong/firewalled, or the production config's email-only route silently dropped it |
 
@@ -37,7 +37,7 @@ you exactly where the pipeline broke.
 
 2. **Port mismatch (a real gotcha already found in this repo).**
    `configs/observability/prometheus.yml` previously scraped
-   `metrics_path: '/metrics'` at `liuhao-ai-os:8000`, while the real route is
+   `metrics_path: '/metrics'` at `jarvis-ai-os:8000`, while the real route is
    `/v1/metrics/prometheus` and the container listens on **8080**
    (`Dockerfile` sets `ENV PORT=8080`). Symptom: target `DOWN` / HTTP 404.
    That misconfiguration was corrected; verify your deployment matches.

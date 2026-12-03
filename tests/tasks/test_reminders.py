@@ -347,15 +347,15 @@ def test_needs_clarification_is_a_value_error():
 def test_console_outbox_is_durable_and_visible(tmp_path):
     outbox = tmp_path / "outbox.jsonl"
     notifier = ConsoleOutboxNotifier(str(outbox))
-    results = notifier.notify("鎏灏提醒", "喝水")
+    results = notifier.notify("贾维斯提醒", "喝水")
     assert results[0].ok is True
     record = json.loads(outbox.read_text(encoding="utf-8").splitlines()[0])
-    assert record["title"] == "鎏灏提醒"
+    assert record["title"] == "贾维斯提醒"
     assert record["body"] == "喝水"
 
 
 def test_default_notifier_console_only_when_os_channel_disabled(tmp_path, monkeypatch):
-    monkeypatch.setenv("LIUHAO_REMINDER_OS_NOTIFY", "0")
+    monkeypatch.setenv("JARVIS_REMINDER_OS_NOTIFY", "0")
     notifier = build_default_notifier(str(tmp_path / "outbox.jsonl"))
     # V2(c) 契约更新：链尾多一条 WebPushNotifier——它自带总开关（默认关，
     # 在 webpush 存储里），关着时 notify 如实报失败、不冒充送达，所以
@@ -438,7 +438,7 @@ async def test_digest_is_not_fired_in_the_middle_of_the_night(tmp_path):
     # 摘要 job 3 秒后执行，仍处于静默期 → 自己延后到 07:00（UTC 23:00）。
     clock.advance(3.1)
     digest_deferred = lambda: any(  # noqa: E731
-        job["job_name"] == "liuhao.reminder.digest"
+        job["job_name"] == "jarvis.reminder.digest"
         and job["payload"].get("user_id") == "u1"
         and job["run_at"].startswith("2026-01-01T23:00")
         for job in scheduler.list_jobs(PENDING, 20)
@@ -528,7 +528,7 @@ async def test_cancel_during_quiet_prevents_deferred_delivery(tmp_path):
     fire_jobs = [
         job
         for job in scheduler.list_jobs(PENDING, 20)
-        if job["job_name"] == "liuhao.reminder.fire"
+        if job["job_name"] == "jarvis.reminder.fire"
     ]
     assert fire_jobs == [], "取消后不应再有待发的提醒"
     scheduler.close()
@@ -702,7 +702,7 @@ def test_tool_exposes_settings_done_and_snooze(tmp_path):
 def test_windows_balloon_is_a_real_os_channel():
     """真实弹一次托盘气泡（不是 mock）：返回 BALLOON_OK 才算用户看得到。"""
     results = WindowsBalloonNotifier(timeout_seconds=30.0).notify(
-        "鎏灏提醒测试", "这是一条真实的托盘气泡通知"
+        "贾维斯提醒测试", "这是一条真实的托盘气泡通知"
     )
     assert any(item.ok for item in results), results
 

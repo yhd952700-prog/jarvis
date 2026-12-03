@@ -1,5 +1,5 @@
 # =============================================================================
-# LiuHao AI OS — 生产环境配置 (production.yaml)
+# Jarvis AI OS — 生产环境配置 (production.yaml)
 # =============================================================================
 # 用途：
 #   生产环境（APP_ENV=production）加载本文件，深度合并覆盖 default.yaml。
@@ -13,8 +13,8 @@
 #   5. 熔断/限流/舱壁参数按生产容量标定
 #
 # 重要：本文件仍然不包含任何真实密钥。以下值必须通过环境变量注入：
-#   DATABASE_URL / REDIS_PASSWORD / LIUHAO_JWT_SECRET /
-#   LIUHAO_ENCRYPTION_MASTER_KEY / 各 provider 的 *_API_KEY
+#   DATABASE_URL / REDIS_PASSWORD / JARVIS_JWT_SECRET /
+#   JARVIS_ENCRYPTION_MASTER_KEY / 各 provider 的 *_API_KEY
 # =============================================================================
 
 app:
@@ -28,7 +28,7 @@ server:
   workers: 4                        # 建议 = vCPU 核数；多 worker 必须配置共享 JWT 密钥
   cors:
     allow_origins:
-      - "https://ai.liuhao.example.com"   # 生产域名，禁止 *
+      - "https://ai.jarvis.example.com"   # 生产域名，禁止 *
   timeouts:
     read_seconds: 15
     write_seconds: 30
@@ -44,7 +44,7 @@ server:
 # 数据库：PostgreSQL + 大连接池
 # -----------------------------------------------------------------------------
 database:
-  url: postgresql://liuhao:CHANGE_ME@postgres:5432/liuhao
+  url: postgresql://jarvis:CHANGE_ME@postgres:5432/jarvis
   pool_size: 20
   max_overflow: 40
   pool_timeout_seconds: 10
@@ -62,7 +62,7 @@ redis:
   password: ""                      # REDIS_PASSWORD 注入
   ssl: true
   max_connections: 100
-  key_prefix: "liuhao:prod:"
+  key_prefix: "jarvis:prod:"
 
 # -----------------------------------------------------------------------------
 # 日志：JSON 到文件，供日志管道采集
@@ -72,7 +72,7 @@ logging:
   format: json
   output: both
   file:
-    path: /var/log/liuhao/app.log
+    path: /var/log/jarvis/app.log
     max_size_mb: 200
     backup_count: 30
     compress_rotated: true
@@ -89,9 +89,9 @@ security:
     rotation_grace_days: 3
   tls:
     enabled: true
-    cert_path: /etc/liuhao/certs/server.crt
-    key_path: /etc/liuhao/certs/server.key
-    ca_path: /etc/liuhao/certs/ca.crt
+    cert_path: /etc/jarvis/certs/server.crt
+    key_path: /etc/jarvis/certs/server.key
+    ca_path: /etc/jarvis/certs/ca.crt
     mtls_enabled: true              # 内部服务间 mTLS
   audit:
     enabled: true
@@ -162,7 +162,7 @@ agents:
 # -----------------------------------------------------------------------------
 memory:
   backend: postgres
-  store_url: postgresql://liuhao:CHANGE_ME@postgres:5432/liuhao_memory
+  store_url: postgresql://jarvis:CHANGE_ME@postgres:5432/jarvis_memory
   long_term:
     embedding_provider: openai
     embedding_model: text-embedding-3-small
@@ -173,7 +173,7 @@ memory:
 knowledge:
   vector_store:
     type: pgvector
-    url: postgresql://liuhao:CHANGE_ME@postgres:5432/liuhao_knowledge
+    url: postgresql://jarvis:CHANGE_ME@postgres:5432/jarvis_knowledge
     dim: 1536
   retrieval:
     top_k: 8
@@ -212,14 +212,14 @@ observability:
 backup:
   enabled: true
   schedule_cron: "30 3 * * *"
-  output_dir: /var/backups/liuhao
+  output_dir: /var/backups/jarvis
   retention_days: 90
   compress: gzip
   encrypt: true
   remote:
     enabled: true
     type: s3
-    bucket: liuhao-prod-backups
+    bucket: jarvis-prod-backups
     prefix: daily/
 
 # -----------------------------------------------------------------------------

@@ -70,13 +70,13 @@ from .vector_store import (
     weighted_reciprocal_rank_fusion,
 )
 
-logger = logging.getLogger("liuhao.knowledge.qdrant_store")
+logger = logging.getLogger("jarvis.knowledge.qdrant_store")
 
 QDRANT_HOST_ENV = "QDRANT_HOST"
 QDRANT_PORT_ENV = "QDRANT_PORT"
 QDRANT_API_KEY_ENV = "QDRANT_API_KEY"
-QDRANT_COLLECTION_ENV = "LIUHAO_QDRANT_COLLECTION"
-QDRANT_TIMEOUT_ENV = "LIUHAO_QDRANT_TIMEOUT"
+QDRANT_COLLECTION_ENV = "JARVIS_QDRANT_COLLECTION"
+QDRANT_TIMEOUT_ENV = "JARVIS_QDRANT_TIMEOUT"
 DEFAULT_COLLECTION = "jarvis_knowledge"
 DEFAULT_HOST = "localhost"
 DEFAULT_PORT = 6333
@@ -114,7 +114,7 @@ def qdrant_base_url(host: Optional[str] = None, port: Optional[int] = None) -> s
 
 def _probe_timeout() -> float:
     try:
-        return max(0.2, min(float(os.environ.get("LIUHAO_QDRANT_PROBE_TIMEOUT", "1") or 1), 5.0))
+        return max(0.2, min(float(os.environ.get("JARVIS_QDRANT_PROBE_TIMEOUT", "1") or 1), 5.0))
     except ValueError:
         return 1.0
 

@@ -1,4 +1,4 @@
-# LIUHAO X v3.0 — MASTER SPEC（合并版）
+# Jarvis v3.0 — MASTER SPEC（合并版）
 
 > **来源**：《TEN INTELLIGENCE SYSTEMS COMPLETE REAL-IMPLEMENTABLE ENGINEERING MASTER SPEC v3.0》（221 节 + Codex 执行指令）
 > **本文件结构（合并版 v1.1）**：
@@ -17,7 +17,7 @@
 
 ## 0. 使命（§0-1）
 
-**LIUHAO X = A Human-Sovereign Operating System for Autonomous Agent Systems**
+**Jarvis = A Human-Sovereign Operating System for Autonomous Agent Systems**
 
 十源能力体系（ULTRON / VISION / ADA / EDITH / FRIDAY / JARVIS / JOCaSTA / KAREN / ENOCH / ZOON）
 提取为现实可工程化能力 → 去重 → 统一 → 一个系统。
@@ -68,7 +68,7 @@ R4 = 虚构能力                    → Never Claim（AGI/意识/全知/无限�
 ```text
 HUMAN
   └→ L-CORE（§19-21，人类主接口）
-       └→ LIUHAO KERNEL（§6）
+       └→ JARVIS KERNEL（§6）
             ├→ INTELLIGENCE  (Perception/Reasoning/Memory/Context/Analysis/WorldModel)
             ├→ AGENCY        (Runtime/Planning/Execution/Spawning/Scheduling/Orchestration)
             └→ SOVEREIGNTY   (Identity/Permission/Policy/Security/Trust/Governance)
@@ -77,7 +77,7 @@ HUMAN
        └→ WORLD INTERFACE（§36-37）→ DIGITAL / INTERNET / PHYSICAL
 ```
 
-最终产品栈（§145）：L-CORE → INTELLIGENCE FABRIC → LIUHAO KERNEL → AGENT RUNTIME → AGENT FACTORY → SPECIALIZED AGENTS → MULTI-AGENT ORCHESTRATION → AI ORGANIZATION → AGENT NETWORK → WORLD INTERFACE → REAL SYSTEMS
+最终产品栈（§145）：L-CORE → INTELLIGENCE FABRIC → JARVIS KERNEL → AGENT RUNTIME → AGENT FACTORY → SPECIALIZED AGENTS → MULTI-AGENT ORCHESTRATION → AI ORGANIZATION → AGENT NETWORK → WORLD INTERFACE → REAL SYSTEMS
 
 ---
 
@@ -95,7 +95,7 @@ HUMAN
 ## 6. 目标仓库结构（§7 精简）
 
 ```text
-liuhao-x/
+jarvis-x/
 ├── apps/        api / worker / scheduler / runtime / lcore / web
 ├── packages/    kernel + 34 个领域包（identity…evolution，见 GAP-MIGRATION-MATRIX 表 2）
 ├── infrastructure/  postgres / redis / qdrant / redpanda / minio / vault / otel / prometheus / grafana / loki / tempo
@@ -196,8 +196,8 @@ Release 前：Source Coverage / Atomic Mapping / Critical Policy / Critical Audi
 
 ```text
 VHL = Verified Value Output / Human Active Minutes
-对比基准：Human Only / Copilot / Single Agent / Multi-Agent / LIUHAO X
-目标：VHL_Liuhao / VHL_Baseline ≥ 10,000（仅在质量/安全/可靠性/授权/成本门槛满足时才有意义）
+对比基准：Human Only / Copilot / Single Agent / Multi-Agent / Jarvis
+目标：VHL_Jarvis / VHL_Baseline ≥ 10,000（仅在质量/安全/可靠性/授权/成本门槛满足时才有意义）
 反作弊（§116）：禁止靠加 Agent/加 Token/做简单任务/重复任务/降质量/忽略人类时间刷指标
 Benchmark 必须：Fixed / Weighted / Held-out / Reproducible / Auditable
 ```
@@ -278,7 +278,7 @@ Benchmark 必须：Fixed / Weighted / Held-out / Reproducible / Auditable
 
 ---
 
-# LIUHAO X
+# Jarvis
 
 # TEN INTELLIGENCE SYSTEMS
 
@@ -286,13 +286,13 @@ Benchmark 必须：Fixed / Weighted / Held-out / Reproducible / Auditable
 
 ## ULTRON + VISION + ADA + EDITH + FRIDAY + JARVIS + JOCaSTA + KAREN + ENOCH + ZOON
 
-## = LIUHAO X
+## = Jarvis
 
 ---
 
 # 0. DOCUMENT STATUS
 
-**Project:** 鎏灏 / LIUHAO X
+**Project:** 贾维斯 / Jarvis
 **Specification:** Complete Real-Implementable Engineering Master Spec
 **Version:** v3.0
 **Base Architecture:** 63827
@@ -306,7 +306,7 @@ Benchmark 必须：Fixed / Weighted / Held-out / Reproducible / Auditable
 
 这是：
 
-> **LIUHAO X 的工程总规格、代码边界、Runtime 边界、安全边界、数据边界、测试边界与验收边界。**
+> **Jarvis 的工程总规格、代码边界、Runtime 边界、安全边界、数据边界、测试边界与验收边界。**
 
 ---
 
@@ -329,7 +329,7 @@ ZOON
 
 提取为现实可工程化能力，去除重复，实现统一，并形成：
 
-# LIUHAO X
+# Jarvis
 
 > **A Human-Sovereign Operating System for Autonomous Agent Systems**
 
@@ -499,7 +499,7 @@ ZOON
                        L-CORE
                           │
                           ▼
-                  LIUHAO KERNEL
+                  JARVIS KERNEL
                           │
           ┌───────────────┼────────────────┐
           │               │                │
@@ -562,13 +562,13 @@ Evaluation Kernel
 目标仓库：
 
 ```text
-liuhao-x/
+jarvis-x/
 ```
 
 结构：
 
 ```text
-liuhao-x/
+jarvis-x/
 
 ├── apps/
 │   ├── api/
@@ -1016,7 +1016,7 @@ TraceID
 
 # 19. JARVIS / L-CORE
 
-L-Core 是人类与 LIUHAO X 的主智能接口。
+L-Core 是人类与 Jarvis 的主智能接口。
 
 能力：
 
@@ -1169,7 +1169,7 @@ Organization → Organization Memory
 System → System Memory
 ```
 
-Liuhao 负责：
+Jarvis 负责：
 
 ```text
 Storage
@@ -1181,7 +1181,7 @@ Audit
 Federation
 ```
 
-Liuhao 不自动拥有所有人的 Memory。
+Jarvis 不自动拥有所有人的 Memory。
 
 ---
 
@@ -3626,13 +3626,13 @@ Human Only
 Copilot
 Single Agent
 Multi-Agent
-LIUHAO X
+Jarvis
 ```
 
 目标：
 
 ```text
-VHL_Liuhao
+VHL_Jarvis
 ----------------
 VHL_Baseline
 
@@ -4198,7 +4198,7 @@ Audit
 
 # 137. THE UNIFIED INTELLIGENCE LOOP
 
-LIUHAO X 最终核心循环：
+Jarvis 最终核心循环：
 
 ```text
 PERCEIVE
@@ -4502,7 +4502,7 @@ L-CORE
      ↓
 INTELLIGENCE FABRIC
      ↓
-LIUHAO KERNEL
+JARVIS KERNEL
      ↓
 AGENT RUNTIME
      ↓
@@ -4760,7 +4760,7 @@ Audit
 
 # 152. REALITY BOUNDARY
 
-LIUHAO X 可以真实实现：
+Jarvis 可以真实实现：
 
 ```text
 AI Employee OS
@@ -6206,7 +6206,7 @@ digital life
 # 214. FINAL ARCHITECTURE FORMULA
 
 ```text
-LIUHAO X
+Jarvis
 
 =
 JARVIS
@@ -6257,7 +6257,7 @@ Specialized Intelligence
 最终统一为：
 
 ```text
-LIUHAO KERNEL
+JARVIS KERNEL
 +
 AGENT RUNTIME
 +
@@ -6337,7 +6337,7 @@ Budget
 Final Decision
 ```
 
-LIUHAO 负责：
+JARVIS 负责：
 
 ```text
 Understanding
@@ -6354,7 +6354,7 @@ Reporting
 
 ---
 
-# 218. FINAL LIUHAO LOOP
+# 218. FINAL JARVIS LOOP
 
 ```text
 HUMAN INTENT
@@ -6456,7 +6456,7 @@ REVOCATION
 
 你正在实现：
 
-# LIUHAO X v3.0
+# Jarvis v3.0
 
 不要把它理解为一个普通 Agent Chat App。
 
@@ -6468,7 +6468,7 @@ REVOCATION
 
 # Human-Sovereign Agent Operating System
 
-基础架构继承并保留 LIUHAO X 63827。
+基础架构继承并保留 Jarvis 63827。
 
 本版本 v3.0 在其基础上扩展完整十源能力体系：
 
@@ -6488,7 +6488,7 @@ ZOON
 将这些能力去重后统一进入：
 
 ```text
-LIUHAO KERNEL
+JARVIS KERNEL
 ```
 
 ---
@@ -6800,7 +6800,7 @@ ONE HUMAN
         ↓
 L-CORE
         ↓
-LIUHAO KERNEL
+JARVIS KERNEL
         ↓
 AGENT FACTORY
         ↓
@@ -6819,13 +6819,13 @@ REAL DIGITAL / PHYSICAL SYSTEMS
 
 目标是：
 
-> **把这十个能力体系中所有能够现实工程化的能力，变成一个统一、真实、可运行、可验证、可治理的 LIUHAO X。**
+> **把这十个能力体系中所有能够现实工程化的能力，变成一个统一、真实、可运行、可验证、可治理的 Jarvis。**
 
 ---
 
 # FINAL CODEX COMMAND
 
-BUILD LIUHAO X v3.0.
+BUILD Jarvis v3.0.
 
 Preserve the valid architecture inherited from 63827.
 
@@ -6952,9 +6952,9 @@ Keep metrics explicit.
 
 Keep capability coverage explicit.
 
-Build LIUHAO X.
+Build Jarvis.
 
-# LIUHAO X
+# Jarvis
 
 ## One Kernel.
 

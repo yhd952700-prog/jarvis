@@ -76,18 +76,18 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="贾维斯真实网关端到端验收")
     parser.add_argument(
         "--model",
-        default=os.environ.get("LIUHAO_ACCEPTANCE_MODEL", DEFAULT_MODEL),
+        default=os.environ.get("JARVIS_ACCEPTANCE_MODEL", DEFAULT_MODEL),
         help=f"Ollama 模型名（默认 {DEFAULT_MODEL}）",
     )
     parser.add_argument(
         "--ollama-url",
-        default=os.environ.get("LIUHAO_ACCEPTANCE_OLLAMA_URL", DEFAULT_OLLAMA_URL),
+        default=os.environ.get("JARVIS_ACCEPTANCE_OLLAMA_URL", DEFAULT_OLLAMA_URL),
         help="Ollama 地址",
     )
     parser.add_argument(
         "--timeout-seconds",
         type=float,
-        default=float(os.environ.get("LIUHAO_ACCEPTANCE_TIMEOUT_SECONDS", "420")),
+        default=float(os.environ.get("JARVIS_ACCEPTANCE_TIMEOUT_SECONDS", "420")),
         help="单次模型调用超时（默认 420s）",
     )
     parser.add_argument("--keep-workdir", action="store_true", help="保留临时目录")
@@ -118,18 +118,18 @@ def prepare_environment(workdir: Path) -> None:
     workspace.mkdir(parents=True, exist_ok=True)
     os.environ.update(
         {
-            "LIUHAO_DATA_DIR": str(data),
-            "LIUHAO_WORKSPACE_ROOT": str(workspace),
-            "LIUHAO_MODEL_CONFIG_DB": str(data / "model_registry.sqlite3"),
-            "LIUHAO_MODEL_CONFIG_KEY_FILE": str(data / "model_config.key"),
-            "LIUHAO_MODEL_CONFIG_MIGRATE": "0",
+            "JARVIS_DATA_DIR": str(data),
+            "JARVIS_WORKSPACE_ROOT": str(workspace),
+            "JARVIS_MODEL_CONFIG_DB": str(data / "model_registry.sqlite3"),
+            "JARVIS_MODEL_CONFIG_KEY_FILE": str(data / "model_config.key"),
+            "JARVIS_MODEL_CONFIG_MIGRATE": "0",
             "AUDIT_DB_PATH": str(data / "audit_store.db"),
-            "LIUHAO_BUTLER_MODEL": "1",
-            "LIUHAO_JWT_SECRET": f"butler-acceptance-{uuid.uuid4().hex}",
-            "LIUHAO_HUMAN_IDENTITIES_FILE": str(data / "human_identities.json"),
-            "LIUHAO_LLM_TIMEOUT_SECONDS": str(max(60.0, 420.0)),
-            "LIUHAO_LLM_TOOL_TIMEOUT_SECONDS": str(max(60.0, 420.0)),
-            "LIUHAO_WEB_RESEARCH": "1",
+            "JARVIS_BUTLER_MODEL": "1",
+            "JARVIS_JWT_SECRET": f"butler-acceptance-{uuid.uuid4().hex}",
+            "JARVIS_HUMAN_IDENTITIES_FILE": str(data / "human_identities.json"),
+            "JARVIS_LLM_TIMEOUT_SECONDS": str(max(60.0, 420.0)),
+            "JARVIS_LLM_TOOL_TIMEOUT_SECONDS": str(max(60.0, 420.0)),
+            "JARVIS_WEB_RESEARCH": "1",
         }
     )
 
@@ -198,7 +198,7 @@ def http_json(
 ) -> Tuple[int, Dict[str, Any]]:
     data = None
     headers = {
-        "X-Liuhao-Token": f"Bearer {token}",
+        "X-Jarvis-Token": f"Bearer {token}",
         "Authorization": f"Bearer {token}",
         "Accept": "application/json",
     }
@@ -644,7 +644,7 @@ def _frontend_linkify_wired() -> bool:
 # ────────────────────────────────────────────────────────────── 主流程
 def main() -> int:
     args = parse_args()
-    workdir = Path(tempfile.mkdtemp(prefix="liuhao-butler-gateway-"))
+    workdir = Path(tempfile.mkdtemp(prefix="jarvis-butler-gateway-"))
     prepare_environment(workdir)
 
     try:

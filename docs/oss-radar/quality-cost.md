@@ -8,7 +8,7 @@
 
 ## 0. 结论先行
 
-1. **先补“度量”，再谈“优化”。** 鎏灏现在没有“换模型后功能掉了多少”的回归评测，也没有请求级 token/费用账本。这两件事不依赖任何新框架，应该先做。
+1. **先补“度量”，再谈“优化”。** 贾维斯现在没有“换模型后功能掉了多少”的回归评测，也没有请求级 token/费用账本。这两件事不依赖任何新框架，应该先做。
 2. **评测最小闭环 = 固定数据集 + 固定基线 + 三类指标 + 门禁。** 外部只建议引入 promptfoo（dev-only，跑模型对比）和 DeepEval（Python CI，跑工具调用/RAG 指标）。不建议把评测框架接进生产请求链路。
 3. **成本计量的关键不是“算钱”，而是“记录真实 usage”。** 当前链路用的是字符数估算 + 最大输出预算，且配额在内存里，重启即归零。应先做 SQLite 账本与真实 usage 采集，再接价格表。
 4. **可撤销要分三类，不能一概而论。** 文件/DB 可做快照与补偿；模型调用本身不可撤销（只能丢弃输出、回滚下游、保留审计）；外部副作用（发邮件、付款、调用第三方 API）只能审批前置 + 补偿，做不到真正 undo。
@@ -24,7 +24,7 @@
 |---|---|---|---|
 | 模型/提示词回归评测 | `src/evaluation/benchmark_runner.py`、`src/evaluation/metrics.py`、`src/ai/eval_report.py`、`src/ai/vhl_benchmark.py`、`src/mlops/experiment_tracker.py` | PARTIAL。BenchmarkRunner 可跑数据集并写单条结果 JSON；`ExperimentTracker` 以内存 dict 保存；CLI 是假数据 | 没有接真实 Provider 的适配层；没有“baseline vs candidate”模型切换对比；没有工具调用成功率、RAG 忠实度、检索命中率；没有评测结果 SQLite；`src/cli/benchmark_commands.py:63-95` 种入假 run，`:128-141` 用 `hash(name)` 生成分数，不可用于验收 |
 | 推理性能 / 首字延迟 | `src/ai/providers.py` 的 `chat_stream()`；`src/performance/cache.py` 的 `LRUCache/DiskCache/MultiTierCache/BatchCache` | PARTIAL。流式输出存在；缓存层未接主链路（仅测试/基准引用） | 没有 TTFT、tokens/s、首包时间、排队时间指标；没有记录 Ollama 返回的 `prompt_eval_count/eval_count`；没有 `num_ctx`、`keep_alive`、KV cache 类型、并行度配置；没有量化后质量回归 |
-| 成本 / token / 预算 | `src/ai/liuhao.py`（估算 + 预留 + `account_spend`）、`src/ai/economy.py`、`src/kernels/resource/__init__.py`、`src/cost/cost_tracker.py`、`src/sre/cost/cost_manager.py`、`src/api/cost_api.py`、`config/default.yaml` 的 cost 段、`docs/QUOTA-ACCOUNTING-DESIGN.md` | PARTIAL。聊天入口会按“字符数/4 + 最大输出 token”估算并预扣；资源配额是内存 dict；CostTracker/BudgetEngine/cost_api 均零生产引用；cost 配置段未接线 | 没有真实 usage；没有请求级账本；没有价格快照；没有输入/输出分开计价；中文按 chars/4 明显低估；按最大输出预扣会高估且不结算差额；重启后配额归零；无成本 UI |
+| 成本 / token / 预算 | `src/ai/jarvis.py`（估算 + 预留 + `account_spend`）、`src/ai/economy.py`、`src/kernels/resource/__init__.py`、`src/cost/cost_tracker.py`、`src/sre/cost/cost_manager.py`、`src/api/cost_api.py`、`config/default.yaml` 的 cost 段、`docs/QUOTA-ACCOUNTING-DESIGN.md` | PARTIAL。聊天入口会按“字符数/4 + 最大输出 token”估算并预扣；资源配额是内存 dict；CostTracker/BudgetEngine/cost_api 均零生产引用；cost 配置段未接线 | 没有真实 usage；没有请求级账本；没有价格快照；没有输入/输出分开计价；中文按 chars/4 明显低估；按最大输出预扣会高估且不结算差额；重启后配额归零；无成本 UI |
 | 可解释性 | `src/kernels/audit/`（哈希链审计）、`src/gateway/policy.py`（策略决策）、`src/observability/tracing.py`（OTel，默认关闭）、`docs/POLICY-RULE-OBSERVABILITY-DESIGN.md` | PARTIAL。审计与策略拒绝理由存在；追踪默认关闭 | 没有记录“本次回答用了哪个 prompt 版本、哪些检索文档、哪个工具 schema、模型路由原因”；没有面向用户的“为什么这么做”视图；审计是事后账本，不是决策解释 |
 | 可撤销 | `src/model_registry_mlops.py`（模型版本 promote/rollback）、`src/ai/evolution.py`（仅状态流转）、`src/workflow/checkpoint.py`（SQLite CheckpointManager，零引用）、`src/kernels/execution/_journal.py`（执行日志，已接目标恢复）、`src/kernels/execution/__init__.py:1633-1647`（`create_checkpoint()` 仅内存 dict） | NOT DONE（通用撤销）；PARTIAL（目标级恢复） | 没有文件写入前快照、没有 DB 补偿事务、没有工具副作用逆操作、没有“撤销本次自动化动作”的入口；`create_checkpoint()` 注释声称 for rollback，但全文件没有 rollback |
 | 多设备同步 | `apps/console/console/public/sw.js`、PWA manifest、手机 HTTPS 启动脚本 | NOT DONE | 没有设备配对、设备注册/吊销、增量同步、冲突解决、二维码配对；没有明确“哪些数据可同步”的边界 |
@@ -86,7 +86,7 @@
 
 #### #7 llama.cpp
 
-- **Q1 鎏灏是否已有**：有本地推理链路，`src/ai/providers.py` 的 `OllamaProvider` 调 `/api/chat`、`/api/generate`、`/api/embeddings`；但没有直接打包 llama.cpp，也没有量化/KV cache 参数。
+- **Q1 贾维斯是否已有**：有本地推理链路，`src/ai/providers.py` 的 `OllamaProvider` 调 `/api/chat`、`/api/generate`、`/api/embeddings`；但没有直接打包 llama.cpp，也没有量化/KV cache 参数。
 - **Q2 当前不足**：Ollama 默认参数不透明；没有记录 `eval_count`/`prompt_eval_count`；没有 TTFT；没有量化等级与质量回归；没有并发/上下文配置基线。
 - **Q3 候选能解决什么**：提供 CPU 推理、GGUF 量化（Q4/Q5/Q8、K-quants）、KV cache 类型/量化、`llama-bench` 可复现吞吐测量、OpenAI 兼容 server、prompt cache。
 - **Q4 值得借鉴模块**：`src/llama-kv-cache.cpp`（KV cache 行为）、`src/llama-quant.cpp`（量化）、`tools/llama-bench/`（pp/tg 指标）、`tools/server/`（流式与 usage 返回）、`tools/quantize/`。
@@ -230,7 +230,7 @@
 
 #### #19 tiktoken
 
-- **Q1 已有**：`src/ai/liuhao.py` 用 `chars/4` 估算，没有 tokenizer。
+- **Q1 已有**：`src/ai/jarvis.py` 用 `chars/4` 估算，没有 tokenizer。
 - **Q2 不足**：字符估算对中文严重失真；无法区分模型 tokenizer。
 - **Q3 解决什么**：OpenAI 系模型的精确 token 计数。
 - **Q4 借鉴模块**：`tiktoken/core.py`、`tiktoken/registry.py`。
@@ -248,7 +248,7 @@
 
 **仓库字段**：`promptfoo/promptfoo`；26,880 star；最近提交 2026-11-05；TypeScript/Node；MIT；活跃，929 open issues；npm 包 OSV 0 条；核心目录 `src/assertions/`、`src/evaluator/`、`src/providers/`、`src/redteam/`；有 `test/` 与 CI。
 
-**为什么排第一**：它用声明式 YAML 把“同一组用例 × 多个模型/提示词”跑成对比矩阵，并且内置了工具调用、轨迹、成本、延迟断言。对“把 deepseek-chat 换成另一个模型，掉了多少”这个问题，promptfoo 是最短路径，不需要先把评测框架写进鎏灏代码。
+**为什么排第一**：它用声明式 YAML 把“同一组用例 × 多个模型/提示词”跑成对比矩阵，并且内置了工具调用、轨迹、成本、延迟断言。对“把 deepseek-chat 换成另一个模型，掉了多少”这个问题，promptfoo 是最短路径，不需要先把评测框架写进贾维斯代码。
 
 **九问**：
 
@@ -317,7 +317,7 @@
 
 **九问**：
 
-1. **已有同类**：`src/ai/economy.py` 有 `BillingEngine/BudgetEngine` 和价格表；`config/model_pricing.json` 有价格配置；`src/ai/liuhao.py` 有估算与预扣；`src/cost/cost_tracker.py` 有预算/告警/预测。
+1. **已有同类**：`src/ai/economy.py` 有 `BillingEngine/BudgetEngine` 和价格表；`config/model_pricing.json` 有价格配置；`src/ai/jarvis.py` 有估算与预扣；`src/cost/cost_tracker.py` 有预算/告警/预测。
 2. **当前不足**：价格是单一 blended 费率；没有输入/输出分开；没有价格版本/生效日期；没有币种；没有缓存命中价；没有真实 token 数；没有持久账本。
 3. **候选解决**：`genai-prices` 提供结构化价格（输入/输出/缓存等）与多语言访问；`tokenizers` 提供真实分词计数。两者组合能替代 `chars/4` 估算。
 4. **值得借鉴模块**：`prices/` 的价格 schema 与模型映射；`packages/python/` 的查询 API；`tokenizers/` 的 `Tokenizer.from_file` 与 encode；`bindings/python/` 的批量计数。
@@ -346,7 +346,7 @@
 
 **仓库字段**：`dbos-inc/dbos-transact-py`；1,666 star；最近提交 2026-11-04；Python + SQLite/Postgres；MIT；活跃，9 open issues；PyPI OSV 0 条；核心目录 `dbos/_core.py`、`dbos/_recovery.py`、`dbos/_queue.py`、`dbos/_sys_db_sqlite.py`；有 `tests/`。
 
-**为什么值得**：鎏灏已经有 `src/kernels/execution/_journal.py` 做目标级恢复，但明确不做副作用去重，也没有通用后台队列。DBOS 用“工作流 + 步骤”的持久化执行模型，天然提供：步骤结果落库、崩溃恢复、幂等重放、队列、定时器。对“长任务跑到一半进程挂了”和“自动化动作做错了能不能补偿”都是直接能力。
+**为什么值得**：贾维斯已经有 `src/kernels/execution/_journal.py` 做目标级恢复，但明确不做副作用去重，也没有通用后台队列。DBOS 用“工作流 + 步骤”的持久化执行模型，天然提供：步骤结果落库、崩溃恢复、幂等重放、队列、定时器。对“长任务跑到一半进程挂了”和“自动化动作做错了能不能补偿”都是直接能力。
 
 **九问**：
 
@@ -461,7 +461,7 @@
 7. **UI**：本次请求、今日/本月、预算进度、未知价格标记、失败请求也计入；不要显示“0 元”当未知。
 8. **回归测试**：单测覆盖输入/输出分开计价、缓存价、未知模型、币种、价格版本、预扣/结算差额、并发写入、重启后配额恢复；集成测试用假 provider 注入固定 usage，断言账本行与聚合值。
 
-**现状差距（必须承认）**：`src/ai/liuhao.py` 目前按 `chars/4 + max_output` 估算并预扣，不是真实 usage；`src/kernels/resource` 配额是内存 dict；`src/cost/cost_tracker.py` 与 `src/cost/cost_api.py` 未接线；`config/default.yaml` 的 cost 段是死配置。详见 `docs/QUOTA-ACCOUNTING-DESIGN.md`。
+**现状差距（必须承认）**：`src/ai/jarvis.py` 目前按 `chars/4 + max_output` 估算并预扣，不是真实 usage；`src/kernels/resource` 配额是内存 dict；`src/cost/cost_tracker.py` 与 `src/cost/cost_api.py` 未接线；`config/default.yaml` 的 cost 段是死配置。详见 `docs/QUOTA-ACCOUNTING-DESIGN.md`。
 
 ---
 
@@ -476,7 +476,7 @@
 | 代码自改 | 可回滚（如果先快照） | git 分支/快照提交 + patch + revert；构建产物回滚 | 已部署到外部环境、已发送的版本、已执行的数据迁移 | L3（本仓库目前没有真实自改） |
 | 审计日志 | 不可删除，只能追加更正 | 哈希链 + 追加纠正事件 | 不能“撤销”审计本身；否则失去可追溯性 | 必须 |
 
-**鎏灏现状**：
+**贾维斯现状**：
 - `src/model_registry_mlops.py` 有模型版本 promote/rollback；这是配置级撤销。
 - `src/ai/evolution.py` 只做状态流转，没有真实代码自改。
 - `src/kernels/execution/__init__.py:1633-1647` 的 `create_checkpoint()` 是内存 dict，没有消费方，不能当撤销能力。
@@ -632,7 +632,7 @@
 
 **仓库字段**：`EleutherAI/lm-evaluation-harness`；14,408 star；最近提交 2026-09-14；Python；MIT；1,298 open issues；OSV 0 条；核心目录 `lm_eval/evaluator.py`、`models/`、`tasks/`。
 
-**不建议原因**：它回答“模型 MMLU/HellaSwag 多少分”，不回答“鎏灏的工具调用/知识库回答有没有变差”。可以偶尔跑基础能力参考，但不能作为产品回归门禁。
+**不建议原因**：它回答“模型 MMLU/HellaSwag 多少分”，不回答“贾维斯的工具调用/知识库回答有没有变差”。可以偶尔跑基础能力参考，但不能作为产品回归门禁。
 
 ### 4.9 Temporal Python SDK（能力强但单机过重）
 

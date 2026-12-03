@@ -14,7 +14,7 @@ The three claims under test:
    comes from the resource kernel's ``COST`` quota. When either is genuinely
    unknown the input is *omitted* -- passing 0 would be a lie that silences the
    rule, since 0 is always within budget.
-3. **Wired at the production gate.** ``LiuHaoAssistant.chat`` supplies the
+3. **Wired at the production gate.** ``JarvisAssistant.chat`` supplies the
    inputs, and an unaffordable turn really is refused.
 4. **The gate itself is safe.** The estimator runs before every chat over
    history loaded from external storage, so it must not raise on malformed
@@ -195,18 +195,18 @@ class TestDegradationIsLoud:
 class TestChatGate:
     @pytest.fixture(autouse=True)
     def _isolate(self, tmp_path, monkeypatch):
-        from src.ai import liuhao as liuhao_module
+        from src.ai import jarvis as jarvis_module
         from src.ai.conversation_store import ConversationStore
 
         store = ConversationStore(db_path=str(tmp_path / "conv.db"))
-        monkeypatch.setattr(liuhao_module, "get_conversation_store", lambda: store)
+        monkeypatch.setattr(jarvis_module, "get_conversation_store", lambda: store)
 
     def _assistant(self, name):
         from src.ai.providers import MockProvider
 
-        from src.ai.liuhao import LiuHaoAssistant
+        from src.ai.jarvis import JarvisAssistant
 
-        return LiuHaoAssistant(name=name, provider=MockProvider(name="t", model="mock-model"))
+        return JarvisAssistant(name=name, provider=MockProvider(name="t", model="mock-model"))
 
     def test_the_gate_collects_cost_and_budget(self, monkeypatch):
         _patch_prices(monkeypatch, {"mock-model": 0.5})
@@ -259,18 +259,18 @@ class _EstimatorHarness:
 
     @pytest.fixture(autouse=True)
     def _isolate(self, tmp_path, monkeypatch):
-        from src.ai import liuhao as liuhao_module
+        from src.ai import jarvis as jarvis_module
         from src.ai.conversation_store import ConversationStore
 
         store = ConversationStore(db_path=str(tmp_path / "conv.db"))
-        monkeypatch.setattr(liuhao_module, "get_conversation_store", lambda: store)
+        monkeypatch.setattr(jarvis_module, "get_conversation_store", lambda: store)
 
     def _assistant(self, name="quota-estimator"):
         from src.ai.providers import MockProvider
 
-        from src.ai.liuhao import LiuHaoAssistant
+        from src.ai.jarvis import JarvisAssistant
 
-        return LiuHaoAssistant(
+        return JarvisAssistant(
             name=name, provider=MockProvider(name="t", model="mock-model")
         )
 
@@ -326,7 +326,7 @@ class TestTheEstimatorCannotCrashTheGate(_EstimatorHarness):
 
     def test_a_well_formed_history_is_still_counted(self):
         """Hardening must not silently stop counting real prompt text."""
-        from src.ai.liuhao import _history_token_count
+        from src.ai.jarvis import _history_token_count
 
         n = _history_token_count(
             [{"role": "user", "content": "abcd"}, {"content": "ef"}]
@@ -335,7 +335,7 @@ class TestTheEstimatorCannotCrashTheGate(_EstimatorHarness):
         assert n == 2
 
     def test_a_non_dict_entry_still_contributes_conservatively(self):
-        from src.ai.liuhao import _history_token_count
+        from src.ai.jarvis import _history_token_count
 
         # Raw text in the list is still prompt material -- counted, not dropped.
         assert _history_token_count(["abcd"]) == 1
@@ -357,7 +357,7 @@ class TestAnImplausibleOutputDeclarationCannotFabricateADenial(_EstimatorHarness
         assert MAX_OUTPUT_TOKENS_CEILING >= 8192
 
     def test_a_real_declaration_passes_through(self):
-        from src.ai.liuhao import _declared_max_output_tokens
+        from src.ai.jarvis import _declared_max_output_tokens
 
         provider = mock.Mock()
         provider.capabilities = mock.Mock(max_output_tokens=8192)
@@ -365,7 +365,7 @@ class TestAnImplausibleOutputDeclarationCannotFabricateADenial(_EstimatorHarness
 
     def test_a_huge_declaration_is_clamped_to_the_ceiling(self):
         from src.ai.agent_factory import MAX_OUTPUT_TOKENS_CEILING
-        from src.ai.liuhao import _declared_max_output_tokens
+        from src.ai.jarvis import _declared_max_output_tokens
 
         provider = mock.Mock()
         provider.capabilities = mock.Mock(max_output_tokens=12_000_000)
@@ -374,14 +374,14 @@ class TestAnImplausibleOutputDeclarationCannotFabricateADenial(_EstimatorHarness
     @pytest.mark.parametrize("bad", ["abc", None, 0, -1])
     def test_a_malformed_declaration_degrades_to_the_default(self, bad):
         from src.ai.agent_factory import DEFAULT_MAX_OUTPUT_TOKENS
-        from src.ai.liuhao import _declared_max_output_tokens
+        from src.ai.jarvis import _declared_max_output_tokens
 
         provider = mock.Mock()
         provider.capabilities = mock.Mock(max_output_tokens=bad)
         assert _declared_max_output_tokens(provider) == DEFAULT_MAX_OUTPUT_TOKENS
 
     def test_the_clamp_warns_instead_of_silently_swallowing(self, caplog):
-        from src.ai.liuhao import _declared_max_output_tokens
+        from src.ai.jarvis import _declared_max_output_tokens
 
         provider = mock.Mock()
         provider.capabilities = mock.Mock(max_output_tokens=12_000_000)

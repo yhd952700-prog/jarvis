@@ -81,7 +81,7 @@ _PATTERNS: List[tuple] = [
     ),
     (
         "本机 DPAPI 密文",
-        re.compile(r"LIUHAO-DPAPI-1:"),
+        re.compile(r"JARVIS-DPAPI-1:"),
     ),
     (
         "加密 Key 字段（api_key_enc）",

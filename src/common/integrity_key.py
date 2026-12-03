@@ -2,7 +2,7 @@
 
 为什么需要这个模块
 ------------------
-身份内核在 ``LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY`` 未设置时会**拒绝**
+身份内核在 ``JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY`` 未设置时会**拒绝**
 登记表里的每一行（fail-closed，HC-11 / U6）。对普通用户来说，这意味着
 「装好了、进去了、却一个人都登不上」——不是错误提示不够好，而是根本
 没有可用身份。把「生成密钥」压在运维身上，等于把首次使用变成一次配置
@@ -32,19 +32,20 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, Union
 
+from .env_compat import get_env, platform_data_dir
 from .fs_permissions import restrict_to_current_user
 from ..security.encryption import (
     read_machine_bound_text,
     wrap_machine_bound,
 )
 
-logger = logging.getLogger("liuhao.common.integrity_key")
+logger = logging.getLogger("jarvis.common.integrity_key")
 
-INTEGRITY_KEY_ENV = "LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY"
-DATA_DIR_ENV = "LIUHAO_DATA_DIR"
-IDENTITY_FILE_ENV = "LIUHAO_HUMAN_IDENTITIES_FILE"
-IDENTITY_BACKEND_ENV = "LIUHAO_HUMAN_IDENTITIES_BACKEND"
-IDENTITY_DB_ENV = "LIUHAO_HUMAN_IDENTITIES_DB"
+INTEGRITY_KEY_ENV = "JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY"
+DATA_DIR_ENV = "JARVIS_DATA_DIR"
+IDENTITY_FILE_ENV = "JARVIS_HUMAN_IDENTITIES_FILE"
+IDENTITY_BACKEND_ENV = "JARVIS_HUMAN_IDENTITIES_BACKEND"
+IDENTITY_DB_ENV = "JARVIS_HUMAN_IDENTITIES_DB"
 
 KEY_FILE_REL = Path("config") / "integrity.key"
 REGISTRY_FILE_REL = Path("config") / "human_identities.json"
@@ -56,17 +57,19 @@ _SQLITE_BACKEND = "sqlite"
 
 
 def default_data_dir() -> Path:
-    """平台默认数据目录（与 ``scripts/launch_installed.py`` 保持一致）。"""
-    if os.name == "nt":
-        base = Path(os.environ.get("LOCALAPPDATA") or Path.home())
-        return base / "LiuHao" / "data"
-    base = Path(os.environ.get("XDG_DATA_HOME") or (Path.home() / ".local" / "share"))
-    return base / "liuhao"
+    """平台默认数据目录（与 ``scripts/launch_installed.py`` 保持一致）。
+
+    改名兼容：见 :mod:`common.env_compat` —— 新目录优先、旧目录回退。
+    """
+    return platform_data_dir()
 
 
 def resolve_data_dir() -> Path:
-    """``LIUHAO_DATA_DIR`` 优先，否则平台默认数据目录。"""
-    raw = (os.environ.get(DATA_DIR_ENV) or "").strip()
+    """``JARVIS_DATA_DIR`` 优先，否则平台默认数据目录。
+
+    改名兼容：新名（``JARVIS_DATA_DIR``）优先，旧名回退。
+    """
+    raw = (get_env(DATA_DIR_ENV) or "").strip()
     return Path(raw).expanduser().resolve() if raw else default_data_dir().resolve()
 
 
@@ -300,7 +303,7 @@ def ensure_integrity_key(
     """返回可用的注册表签名密钥，需要时生成并落盘到数据目录。
 
     优先级：显式环境变量 > 数据目录里的密钥文件 > 新生成。
-    密钥文件统一是带 ``LIUHAO-DPAPI-1:`` 版本头的机器绑定形态；历史明文在
+    密钥文件统一是带 ``JARVIS-DPAPI-1:`` 版本头的机器绑定形态；历史明文在
     读取时自动迁移。换机解不开时按中文步骤提示，并把旧文件改名保留，绝不
     静默覆盖。
     """

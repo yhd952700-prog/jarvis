@@ -16,17 +16,17 @@
 
 ## 默认不依赖 Redis
 
-`LIUHAO_TASK_BROKER` 取值：
+`JARVIS_TASK_BROKER` 取值：
 
 * `sqlite`（默认）—— 单机多进程可用，不需要 Redis/Postgres，落盘在
-  `LIUHAO_TASK_DB`（默认按 `LIUHAO_DATA_DIR/queue` → `LIUHAO_WORKSPACE_ROOT/queue`
-  → `~/.liuhao/queue` 的顺序解析；旧位置已有数据时会先迁移并校验，见
+  `JARVIS_TASK_DB`（默认按 `JARVIS_DATA_DIR/queue` → `JARVIS_WORKSPACE_ROOT/queue`
+  → `~/.jarvis/queue` 的顺序解析；旧位置已有数据时会先迁移并校验，见
   `src/tasks/_queue_paths.py`）。
 * `memory` —— 进程内执行（`InMemoryBroker`），只适合单进程开发/测试；
   跨进程的 worker 看不到它。
-* `redis` —— **可选且默认关闭**。需要显式设置 `LIUHAO_TASK_BROKER=redis`
+* `redis` —— **可选且默认关闭**。需要显式设置 `JARVIS_TASK_BROKER=redis`
   且安装 `taskiq-redis`（`pip install -e ".[taskiq-redis]"`），连接串取
-  `LIUHAO_REDIS_URL`。未安装时抛明确错误，不做静默降级。
+  `JARVIS_REDIS_URL`。未安装时抛明确错误，不做静默降级。
 """
 
 from __future__ import annotations
@@ -46,10 +46,10 @@ _BROKERS = ("sqlite", "memory", "redis")
 
 
 def broker_mode() -> str:
-    mode = (os.environ.get("LIUHAO_TASK_BROKER") or "sqlite").strip().lower()
+    mode = (os.environ.get("JARVIS_TASK_BROKER") or "sqlite").strip().lower()
     if mode not in _BROKERS:
         raise ValueError(
-            f"unknown LIUHAO_TASK_BROKER={mode!r}; expected one of {_BROKERS}"
+            f"unknown JARVIS_TASK_BROKER={mode!r}; expected one of {_BROKERS}"
         )
     return mode
 
@@ -57,7 +57,7 @@ def broker_mode() -> str:
 def default_queue_db() -> str:
     from src.tasks._queue_paths import resolve_queue_file
 
-    return resolve_queue_file("tasks.db", env_var="LIUHAO_TASK_DB")
+    return resolve_queue_file("tasks.db", env_var="JARVIS_TASK_DB")
 
 
 def build_broker(mode: Optional[str] = None, db_path: Optional[str] = None) -> AsyncBroker:
@@ -73,7 +73,7 @@ def build_broker(mode: Optional[str] = None, db_path: Optional[str] = None) -> A
     if selected == "sqlite":
         return SqliteTaskBroker(
             db_path or default_queue_db(),
-            queue=os.environ.get("LIUHAO_TASK_QUEUE") or "default",
+            queue=os.environ.get("JARVIS_TASK_QUEUE") or "default",
         )
 
     if selected == "redis":
@@ -81,14 +81,14 @@ def build_broker(mode: Optional[str] = None, db_path: Optional[str] = None) -> A
             from taskiq_redis import ListQueueBroker
         except ImportError as exc:  # pragma: no cover - 取决于可选依赖
             raise RuntimeError(
-                "LIUHAO_TASK_BROKER=redis requires the optional 'taskiq-redis' "
+                "JARVIS_TASK_BROKER=redis requires the optional 'taskiq-redis' "
                 "package; install with pip install -e '.[taskiq-redis]' or "
-                "use LIUHAO_TASK_BROKER=sqlite (no Redis needed)."
+                "use JARVIS_TASK_BROKER=sqlite (no Redis needed)."
             ) from exc
-        url = os.environ.get("LIUHAO_REDIS_URL")
+        url = os.environ.get("JARVIS_REDIS_URL")
         if not url:
             raise RuntimeError(
-                "LIUHAO_TASK_BROKER=redis requires LIUHAO_REDIS_URL to be set."
+                "JARVIS_TASK_BROKER=redis requires JARVIS_REDIS_URL to be set."
             )
         return ListQueueBroker(url=url)
 

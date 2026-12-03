@@ -41,7 +41,7 @@ def _broker(tmp_path, **kwargs) -> SqliteConfirmationBroker:
 
 def _open_session(
     *,
-    principal: str = "liuhao",
+    principal: str = "jarvis",
     principal_kind: str = "human",
     allowlist=("notepad",),
     guard: Guard | None = None,
@@ -69,23 +69,23 @@ def _run(session, action: str, **plan_kwargs):
 
 # ---------------------------------------------------------------- 闸门
 def test_default_gate_registers_zero_tools(monkeypatch):
-    monkeypatch.delenv("LIUHAO_AUTOMATION_ENABLED", raising=False)
-    monkeypatch.delenv("LIUHAO_AUTOMATION_BACKEND", raising=False)
-    tools = build_automation_tools("liuhao", metadata={"kind": "human"})
+    monkeypatch.delenv("JARVIS_AUTOMATION_ENABLED", raising=False)
+    monkeypatch.delenv("JARVIS_AUTOMATION_BACKEND", raising=False)
+    tools = build_automation_tools("jarvis", metadata={"kind": "human"})
     assert tools == []
 
 
 @pytest.mark.parametrize(
     "env",
     [
-        {"LIUHAO_AUTOMATION_ENABLED": "0", "LIUHAO_AUTOMATION_BACKEND": "fake"},
-        {"LIUHAO_AUTOMATION_ENABLED": "1"},
-        {"LIUHAO_AUTOMATION_BACKEND": "fake"},
+        {"JARVIS_AUTOMATION_ENABLED": "0", "JARVIS_AUTOMATION_BACKEND": "fake"},
+        {"JARVIS_AUTOMATION_ENABLED": "1"},
+        {"JARVIS_AUTOMATION_BACKEND": "fake"},
     ],
 )
 def test_each_gate_closed_keeps_tools_empty(env):
     gate = AutomationGate(env=env)
-    tools = build_automation_tools("liuhao", metadata={"kind": "human"}, gate=gate)
+    tools = build_automation_tools("jarvis", metadata={"kind": "human"}, gate=gate)
     assert tools == []
 
 
@@ -93,15 +93,15 @@ def test_native_backend_is_supported_since_046():
     """0.4.6 起 native（Windows 真后端）已接入，不再是关闭的闸：
     ENABLED=1 + BACKEND=native 应给出工具（与 fake 同口径）。"""
     gate = AutomationGate(
-        env={"LIUHAO_AUTOMATION_ENABLED": "1", "LIUHAO_AUTOMATION_BACKEND": "native"}
+        env={"JARVIS_AUTOMATION_ENABLED": "1", "JARVIS_AUTOMATION_BACKEND": "native"}
     )
-    tools = build_automation_tools("liuhao", metadata={"kind": "human"}, gate=gate)
+    tools = build_automation_tools("jarvis", metadata={"kind": "human"}, gate=gate)
     assert tools != []
 
 
 def test_service_identity_keeps_tools_empty():
     gate = AutomationGate(
-        env={"LIUHAO_AUTOMATION_ENABLED": "1", "LIUHAO_AUTOMATION_BACKEND": "fake"}
+        env={"JARVIS_AUTOMATION_ENABLED": "1", "JARVIS_AUTOMATION_BACKEND": "fake"}
     )
     tools = build_automation_tools("svc", metadata={"kind": "service"}, gate=gate)
     assert tools == []
@@ -109,10 +109,10 @@ def test_service_identity_keeps_tools_empty():
 
 def test_all_gates_open_registers_only_control_tools(tmp_path):
     gate = AutomationGate(
-        env={"LIUHAO_AUTOMATION_ENABLED": "1", "LIUHAO_AUTOMATION_BACKEND": "fake"}
+        env={"JARVIS_AUTOMATION_ENABLED": "1", "JARVIS_AUTOMATION_BACKEND": "fake"}
     )
     tools = build_automation_tools(
-        "liuhao",
+        "jarvis",
         metadata={"kind": "human"},
         gate=gate,
         broker=_broker(tmp_path),
@@ -130,12 +130,12 @@ def test_all_gates_open_registers_only_control_tools(tmp_path):
 
 
 def test_make_tools_does_not_register_automation_when_default_closed(monkeypatch):
-    monkeypatch.delenv("LIUHAO_AUTOMATION_ENABLED", raising=False)
-    monkeypatch.delenv("LIUHAO_AUTOMATION_BACKEND", raising=False)
+    monkeypatch.delenv("JARVIS_AUTOMATION_ENABLED", raising=False)
+    monkeypatch.delenv("JARVIS_AUTOMATION_BACKEND", raising=False)
 
     from src.ai.tools.kernel_tools import make_tools
 
-    names = [t.name for t in make_tools("liuhao")]
+    names = [t.name for t in make_tools("jarvis")]
     assert not any(name.startswith("automation.") for name in names)
 
 
@@ -158,7 +158,7 @@ def test_ticket_expiry_blocks_execution(tmp_path):
     now = [1000.0]
     broker = _broker(tmp_path, clock=lambda: now[0])
     ticket = broker.issue(
-        principal="liuhao",
+        principal="jarvis",
         principal_kind="human",
         session_id="s-1",
         step_no=1,
@@ -169,7 +169,7 @@ def test_ticket_expiry_blocks_execution(tmp_path):
     now[0] += 6.0
     result = broker.consume(
         ticket=ticket.ticket,
-        principal="liuhao",
+        principal="jarvis",
         session_id="s-1",
         step_no=1,
         action_fingerprint="fp-1",
@@ -181,7 +181,7 @@ def test_ticket_expiry_blocks_execution(tmp_path):
 def test_ticket_concurrent_consumption_has_exactly_one_winner(tmp_path):
     broker = _broker(tmp_path)
     ticket = broker.issue(
-        principal="liuhao",
+        principal="jarvis",
         principal_kind="human",
         session_id="s-1",
         step_no=1,
@@ -196,7 +196,7 @@ def test_ticket_concurrent_consumption_has_exactly_one_winner(tmp_path):
         barrier.wait()
         res = broker.consume(
             ticket=ticket.ticket,
-            principal="liuhao",
+            principal="jarvis",
             session_id="s-1",
             step_no=1,
             action_fingerprint="fp-1",
@@ -217,7 +217,7 @@ def test_ticket_concurrent_consumption_has_exactly_one_winner(tmp_path):
 def test_fingerprint_change_requires_new_confirmation(tmp_path):
     broker = _broker(tmp_path)
     ticket = broker.issue(
-        principal="liuhao",
+        principal="jarvis",
         principal_kind="human",
         session_id="s-1",
         step_no=1,
@@ -226,7 +226,7 @@ def test_fingerprint_change_requires_new_confirmation(tmp_path):
     )
     changed = broker.consume(
         ticket=ticket.ticket,
-        principal="liuhao",
+        principal="jarvis",
         session_id="s-1",
         step_no=1,
         action_fingerprint="fp-changed",
@@ -236,7 +236,7 @@ def test_fingerprint_change_requires_new_confirmation(tmp_path):
 
     original = broker.consume(
         ticket=ticket.ticket,
-        principal="liuhao",
+        principal="jarvis",
         session_id="s-1",
         step_no=1,
         action_fingerprint="fp-original",

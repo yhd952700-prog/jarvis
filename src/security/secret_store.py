@@ -1,4 +1,4 @@
-"""Fail-closed secret storage subsystem for LiuHao AI OS (SEC-04/05/06).
+"""Fail-closed secret storage subsystem for Jarvis AI OS (SEC-04/05/06).
 
 This module is the *authoritative* secret backend for the OS. It replaces the
 previous "silently cache plaintext in memory / sha256-as-encrypt" behaviour with
@@ -10,14 +10,14 @@ Design guarantees
 * ``SecretStore`` is the backend abstraction (get/set/delete/list + health).
 * ``LocalEncryptedSecretStore`` encrypts every secret with AES-GCM
   (``cryptography.hazmat``). The data-encryption key (DEK) is wrapped under a
-  key-encryption key (KEK) derived from ``LIUHAO_SECRET_MASTER_PASSPHRASE``
+  key-encryption key (KEK) derived from ``JARVIS_SECRET_MASTER_PASSPHRASE``
   (Argon2id, PBKDF2 fallback) or, when no passphrase is given, a generated KEK
   that is written to disk exactly once. All on-disk artefacts are ``chmod 0600``
   and survive reload; rotation/re-key is recoverable.
 * ``require_secret_backend()`` is the fail-closed gate. With no usable backend
   configured it raises ``SecretBackendUnavailable`` -- it NEVER falls back to an
   in-memory plaintext store in a production context. An explicit dev-only
-  ephemeral backend is available behind ``LIUHAO_SECRET_DEV_EPHEMERAL`` and is
+  ephemeral backend is available behind ``JARVIS_SECRET_DEV_EPHEMERAL`` and is
   clearly marked non-production.
 """
 
@@ -37,6 +37,11 @@ from typing import Dict, List, Optional
 
 from src.common.atomic_write import atomic_write_bytes, exclusive_file_lock
 from src.common.data_paths import resolve_store_path
+from src.common.env_compat import (
+    get_env,
+    legacy_home_subdir,
+    platform_data_dir,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -57,12 +62,12 @@ class SecretBackendUnavailable(RuntimeError):
 # --------------------------------------------------------------------------- #
 # Environment helpers (posture — single source of truth)
 # --------------------------------------------------------------------------- #
-# Production-posture detection used to read only ``LIUHAO_ENV`` (see
+# Production-posture detection used to read only ``JARVIS_ENV`` (see
 # ``secret_store:49`` in history). Nothing in the deployment ever set that
 # variable, so ``is_production()`` was ALWAYS False in production and every
 # safety branch silently took the non-production path. The canonical, unified
 # resolver now lives in ``src/security/posture.py`` and reads
-# ``LIUHAO_ENV`` > ``ENVIRONMENT`` > ``APP_ENV``. We re-export from there so
+# ``JARVIS_ENV`` > ``ENVIRONMENT`` > ``APP_ENV``. We re-export from there so
 # existing imports of ``is_production`` keep working unchanged.
 from .posture import (  # noqa: E402,F401  (re-export; SoT is posture.py)
     PostureUndeterminable,
@@ -73,38 +78,35 @@ from .posture import (  # noqa: E402,F401  (re-export; SoT is posture.py)
 
 
 def _env_secret_passphrase() -> Optional[str]:
-    return os.environ.get("LIUHAO_SECRET_MASTER_PASSPHRASE") or None
+    # 改名兼容：新名优先，旧名回退（见 common.env_compat）。
+    return get_env("JARVIS_SECRET_MASTER_PASSPHRASE") or None
 
 
-_STORE_DIR_ENV = "LIUHAO_SECRET_STORE_DIR"
+_STORE_DIR_ENV = "JARVIS_SECRET_STORE_DIR"
 
 
 def _platform_default_store_dir() -> Path:
     """所有覆盖变量都未配置时的默认密钥库目录。
 
     与 ``src.security.rbac`` 保持同一口径：Windows 为
-    ``%LOCALAPPDATA%\\LiuHao\\data\\secrets``，其它平台为
-    ``$XDG_DATA_HOME/liuhao/secrets``。不回落到 ``~/.liuhao``。
+    ``%LOCALAPPDATA%\\Jarvis\\data\\secrets``，其它平台为
+    ``$XDG_DATA_HOME/jarvis/secrets``。不回落到 ``~/.jarvis``。
+
+    改名兼容：见 :mod:`common.env_compat` —— 新目录优先、旧目录回退。
     """
-    if os.name == "nt":
-        base = Path(os.environ.get("LOCALAPPDATA") or Path.home())
-        return (base / "LiuHao" / "data" / "secrets").resolve()
-    base = Path(
-        os.environ.get("XDG_DATA_HOME") or (Path.home() / ".local" / "share")
-    )
-    return (base / "liuhao" / "secrets").resolve()
+    return (platform_data_dir() / "secrets").resolve()
 
 
 def _legacy_store_dir() -> Path:
-    """历史默认落点（只作为迁移来源与失败回退）：``~/.liuhao/secrets``。"""
-    return Path.home() / ".liuhao" / "secrets"
+    """历史默认落点（只作为迁移来源与失败回退）：``~/.jarvis/secrets``。"""
+    return legacy_home_subdir("secrets")
 
 
 def resolve_secret_store_dir() -> str:
     """解析本地加密密钥库目录，必要时把旧目录整体迁移过来。
 
-    解析顺序：显式 ``LIUHAO_SECRET_STORE_DIR``（完全信任、不迁移）→
-    ``LIUHAO_DATA_DIR``/平台默认数据根 → 旧 ``~/.liuhao/secrets``。
+    解析顺序：显式 ``JARVIS_SECRET_STORE_DIR``（完全信任、不迁移）→
+    ``JARVIS_DATA_DIR``/平台默认数据根 → 旧 ``~/.jarvis/secrets``。
 
     迁移规则与 RBAC/主密钥一致：新目录已有 → 用新目录、旧目录保留；新目录缺失、
     旧目录存在 → 锁内双重检查 → 复制到带 pid+随机后缀的同目录 staging →
@@ -114,7 +116,7 @@ def resolve_secret_store_dir() -> str:
     注意：本模块 2026-11 时还没有运行时调用方，但一旦接线就会成为持久密钥落点；
     先把位置收进统一数据根，避免"以后接上就悄悄写 C 盘"。
     """
-    explicit = (os.environ.get(_STORE_DIR_ENV) or "").strip()
+    explicit = (get_env(_STORE_DIR_ENV) or "").strip()
     if explicit:
         return explicit
     target = Path(resolve_store_path("secrets", _platform_default_store_dir()))
@@ -367,7 +369,7 @@ class InMemorySecretStore(SecretStore):
     """Explicitly dev-only, non-persistent, ephemeral backend.
 
     NEVER returned by the production path of ``require_secret_backend`` unless
-    ``LIUHAO_SECRET_DEV_EPHEMERAL`` is set. Secrets live only for the process
+    ``JARVIS_SECRET_DEV_EPHEMERAL`` is set. Secrets live only for the process
     lifetime.
     """
 
@@ -404,7 +406,7 @@ class LocalEncryptedSecretStore(SecretStore):
         (the DEK wrapped under the KEK; chmod 0600)
       * ``<b64url(name)>.bin`` -- {nonce, ct} per secret (chmod 0600)
 
-    The KEK is derived from ``LIUHAO_SECRET_MASTER_PASSPHRASE`` when given, else
+    The KEK is derived from ``JARVIS_SECRET_MASTER_PASSPHRASE`` when given, else
     from a generated KEK persisted once as ``master.key`` (chmod 0600).
     """
 
@@ -511,7 +513,7 @@ class LocalEncryptedSecretStore(SecretStore):
             if not self._passphrase:
                 raise SecretBackendUnavailable(
                     "master key is passphrase-protected; "
-                    "LIUHAO_SECRET_MASTER_PASSPHRASE is required to unlock it"
+                    "JARVIS_SECRET_MASTER_PASSPHRASE is required to unlock it"
                 )
             kek = _derive_kek(self._passphrase, salt, payload.get("kdf", self._kdf))
         else:
@@ -645,7 +647,7 @@ class VaultSecretStore(SecretStore):
     """
 
     backend_name = "vault"
-    _PREFIX = "liuhao/secrets/"
+    _PREFIX = "liuhao/secrets/"  # RENAME-KEEP: Vault KV 持久命名空间，改名会丢旧密钥，待协调员裁定
 
     def __init__(self, client) -> None:
         self._client = client
@@ -697,10 +699,10 @@ def require_secret_backend() -> SecretStore:
     """Return a usable secret backend, or fail closed.
 
     Resolution order:
-      1. ``LIUHAO_SECRET_MASTER_PASSPHRASE`` -> encrypted local store.
-      2. ``LIUHAO_SECRET_KEY_FILE`` (exists) -> encrypted local store.
+      1. ``JARVIS_SECRET_MASTER_PASSPHRASE`` -> encrypted local store.
+      2. ``JARVIS_SECRET_KEY_FILE`` (exists) -> encrypted local store.
       3. Vault configured & reachable -> Vault store.
-      4. ``LIUHAO_SECRET_DEV_EPHEMERAL`` -> explicit dev-only in-memory store.
+      4. ``JARVIS_SECRET_DEV_EPHEMERAL`` -> explicit dev-only in-memory store.
       5. otherwise -> raise ``SecretBackendUnavailable`` (NEVER in-memory).
 
     In production (``is_production()``) only (1)-(3) are acceptable; the dev
@@ -710,10 +712,10 @@ def require_secret_backend() -> SecretStore:
     if passphrase:
         return LocalEncryptedSecretStore(_default_store_dir(), passphrase=passphrase)
 
-    key_file = os.environ.get("LIUHAO_SECRET_KEY_FILE")
+    key_file = get_env("JARVIS_SECRET_KEY_FILE")
     if key_file and os.path.exists(key_file):
         return LocalEncryptedSecretStore(
-            os.environ.get("LIUHAO_SECRET_STORE_DIR") or _default_store_dir(),
+            get_env("JARVIS_SECRET_STORE_DIR") or _default_store_dir(),
             key_file=key_file,
         )
 
@@ -724,7 +726,7 @@ def require_secret_backend() -> SecretStore:
         except Exception as exc:
             logger.warning("Vault backend unavailable: %s", exc)
 
-    if os.environ.get("LIUHAO_SECRET_DEV_EPHEMERAL"):
+    if get_env("JARVIS_SECRET_DEV_EPHEMERAL"):
         if is_production():
             raise SecretBackendUnavailable(
                 "dev ephemeral backend is not permitted in production"
@@ -732,9 +734,9 @@ def require_secret_backend() -> SecretStore:
         return InMemorySecretStore()
 
     raise SecretBackendUnavailable(
-        "no usable secret backend configured: set LIUHAO_SECRET_MASTER_PASSPHRASE "
-        "(or LIUHAO_SECRET_KEY_FILE) for an encrypted local store, configure Vault, "
-        "or set LIUHAO_SECRET_DEV_EPHEMERAL for an explicit dev-only ephemeral store. "
+        "no usable secret backend configured: set JARVIS_SECRET_MASTER_PASSPHRASE "
+        "(or JARVIS_SECRET_KEY_FILE) for an encrypted local store, configure Vault, "
+        "or set JARVIS_SECRET_DEV_EPHEMERAL for an explicit dev-only ephemeral store. "
         "Refusing to run without a real backend."
     )
 

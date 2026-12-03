@@ -57,7 +57,7 @@ def test_a_legal_hold_does_not_survive_a_fresh_registry() -> None:
     before_restart = LegalHoldRegistry()
     hold = before_restart.place(
         reason="litigation hold ACME-2026-11",
-        placed_by="counsel@liuhao",
+        placed_by="counsel@jarvis",
         scope="audit-1",
     )
     assert hold.hold_id

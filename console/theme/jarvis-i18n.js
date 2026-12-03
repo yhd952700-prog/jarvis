@@ -72,7 +72,7 @@
     "确认密码": "Confirm password",
     "同时配置模型 Key（可选，可跳过，之后也能补）": "Also set up a model key (optional — skip now and add it later)",
     "创建并进入系统": "Create account & enter",
-    "字母或数字，如 liuhao": "Letters or digits, e.g. liuhao",
+    "字母或数字，如 jarvis": "Letters or digits, e.g. jarvis",
     "界面上显示的名字": "The name shown in the interface",
     "至少 8 位，建议 12 位以上": "At least 8 characters, 12+ recommended",
     "我是贾维斯，查资料、写东西、记个事、建个 Bot，一句话就行。先花一分钟把这台机器设置好。": "I'm Jarvis — look things up, write, remember things, build a Bot, all in one sentence. Take a minute to set up this machine first.",

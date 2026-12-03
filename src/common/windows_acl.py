@@ -16,7 +16,7 @@ import stat
 from pathlib import Path
 from typing import Any, Optional
 
-logger = logging.getLogger("liuhao.common.windows_acl")
+logger = logging.getLogger("jarvis.common.windows_acl")
 
 
 def current_user_sid() -> Any:

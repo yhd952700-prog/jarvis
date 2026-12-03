@@ -262,9 +262,9 @@ class InsuranceAdvisorSolution(BaseSolution):
                 "risk assessment, quote generation, policy underwriting, "
                 "and claims processing with built-in fraud detection."
             ),
-            author="LiuHao AI OS",
+            author="Jarvis AI OS",
             tags=["insurance", "underwriting", "claims", "risk-assessment", "fraud-detection"],
-            min_liuhao_version="1.0.0",
+            min_jarvis_version="1.0.0",
         )
 
     def _build_config_schema(self) -> None:

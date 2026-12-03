@@ -22,13 +22,13 @@ import logging
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
 
-logger = logging.getLogger("liuhao.observability.production")
+logger = logging.getLogger("jarvis.observability.production")
 
 #: Prometheus 文本格式的 Content-Type（0.0.4 是 prometheus_client 现行版本）。
 PROMETHEUS_CONTENT_TYPE = "text/plain; version=0.0.4; charset=utf-8"
 
-#: 端点开关：``LIUHAO_PROMETHEUS_METRICS=0/false/off/no`` 时关闭暴露。
-PROMETHEUS_ENV = "LIUHAO_PROMETHEUS_METRICS"
+#: 端点开关：``JARVIS_PROMETHEUS_METRICS=0/false/off/no`` 时关闭暴露。
+PROMETHEUS_ENV = "JARVIS_PROMETHEUS_METRICS"
 _FALSY = frozenset({"0", "false", "off", "no", "disable", "disabled"})
 
 
@@ -234,17 +234,17 @@ PLACEHOLDER_SECRETS_MIRROR = frozenset({
 _PRODUCTION_ENVS = frozenset({"production", "prod"})
 
 JWT_SECRET_ENVS: Tuple[str, ...] = (
-    "LIUHAO_JWT_SECRET",
+    "JARVIS_JWT_SECRET",
     "JWT_SECRET_KEY",
     "JWT_SECRET",
-    "LIUHAO_JWT_PRIVATE_KEY",
+    "JARVIS_JWT_PRIVATE_KEY",
 )
 
 SECRET_KEY_ENV = "SECRET_KEY"
 APP_ENV_ENV = "APP_ENV"
 DATABASE_URL_ENV = "DATABASE_URL"
 LOG_LEVEL_ENV = "LOG_LEVEL"
-POLICY_ENFORCE_ENV = "LIUHAO_KERNEL_POLICY_ENFORCE"
+POLICY_ENFORCE_ENV = "JARVIS_KERNEL_POLICY_ENFORCE"
 
 
 @dataclass
@@ -329,9 +329,9 @@ def validate_production_config(
     placeholders = _placeholder_set()
 
     # Production posture is resolved through the single source of truth
-    # (src.security.posture), which honors LIUHAO_ENV > ENVIRONMENT > APP_ENV —
+    # (src.security.posture), which honors JARVIS_ENV > ENVIRONMENT > APP_ENV —
     # NOT just APP_ENV. The old direct read masked a production deployment that
-    # set LIUHAO_ENV/ENVIRONMENT but not APP_ENV, silently downgrading the
+    # set JARVIS_ENV/ENVIRONMENT but not APP_ENV, silently downgrading the
     # critical findings below to "non-production" (fail-open). strict=False so
     # the preflight never raises on an undeterminable posture — it reports
     # findings, it does not decide process-wide posture.
@@ -374,7 +374,7 @@ def validate_production_config(
             ))
         else:
             findings.append(ConfigFinding(
-                "LIUHAO_JWT_SECRET", SEVERITY_CRITICAL, "jwt_secret_missing",
+                "JARVIS_JWT_SECRET", SEVERITY_CRITICAL, "jwt_secret_missing",
                 "未配置持久 JWT 签名密钥：进程重启即全端登出，多 worker 令牌互斥。",
             ))
 

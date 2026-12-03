@@ -1,5 +1,5 @@
 """
-Notes Plugin for LiuHao AI OS
+Notes Plugin for Jarvis AI OS
 
 Provides note CRUD, tagging, full-text search, note linking,
 version history, and export capabilities.
@@ -83,7 +83,7 @@ class NotesPlugin(BasePlugin):
             name="notes",
             version="1.0.0",
             description="Notes management with search and version history",
-            author="LiuHao AI OS Team",
+            author="Jarvis AI OS Team",
             categories=["productivity", "notes", "writing"],
             keywords=["notes", "notebook", "search", "tags", "wiki"],
             requires_internet=False,

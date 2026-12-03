@@ -1,7 +1,7 @@
 # 账号层级体系规格（ACCOUNT HIERARCHY SPEC）
 
 > 状态：**规格已部分落地，以代码为准**。成员、权限矩阵、角色模板、Key 共享均已有接口与控制台页面（`/v1/accounts*`、`apps/console/console/src/pages/`）；本文标注为“要求/目标”的条目仍未全部实现，**不再把它当作纯规格文档**。
-> 适用对象：贾维斯 LIUHAO AI OS 的主账号 / 子账号 / 孙账号体系。
+> 适用对象：贾维斯 JARVIS AI OS 的主账号 / 子账号 / 孙账号体系。
 > 本文所有"现状"均指本仓当前代码（路径 + 行号可核对）；"要求"是目标行为，未落地部分以代码为准。
 
 ---
@@ -327,7 +327,7 @@
 | 记忆 | `memory_entries.owner_account_id`；`key_hash = H(account_id \|\| key)` | **无 owner 列**；`key_hash` 仅哈希 key（`src/kernels/memory/store.py:65`） | 加列；旧条目挂根账号并标 `legacy=true`；按 `account_id+key` **重算哈希**（重算前先备份） |
 | 文件 / 工作区 | 物理分区 `<workspace>/accounts/<account_id>/…`；所有 API 先解析账号分区再 `resolve_in_workspace` | 全局单根（`src/gateway/files.py:45-57`） | 旧文件整体迁入 `<workspace>/accounts/<root>/legacy/`，仅根可读 |
 | 任务 / 目标 | 目标与任务持久化记录每条加 `owner_account_id`；查询先过滤（`src/gateway/ai_management.py:1517+`） | 无 owner | 旧条目挂根并标 `legacy=true` |
-| 向量库 | Qdrant 单集合 `liuhao_memories` + payload 必带 `account_id`，检索**强制** `filter(account_id)`；或每账号独立集合 `liuhao_memories_<account_id>` | 单集合全局（`src/knowledge/memory.py:198-201`），现有 `user_id` 参数未强制 | 按账号回填 payload；无主旧向量挂根 `legacy` |
+| 向量库 | Qdrant 单集合 `jarvis_memories` + payload 必带 `account_id`，检索**强制** `filter(account_id)`；或每账号独立集合 `jarvis_memories_<account_id>` | 单集合全局（`src/knowledge/memory.py:198-201`），现有 `user_id` 参数未强制 | 按账号回填 payload；无主旧向量挂根 `legacy` |
 | 用量 / 费用 | `payer_account_id`、`attribution_account_id`、`key_owner_account_id` | `record_cost` 无 principal（`src/cost/cost_tracker.py:245`） | 旧记录统一挂根 `payer`，`attribution=legacy` |
 | 审计 | `principal_id`（= actor_account_id）+ `details.actor_path/target_path` | 已有 `principal_id`（`src/gateway/audit.py:105`） | 旧事件按 `principal_id` 兜底映射，不改写哈希链 |
 | AI 员工 | `owner_account_id` + 复合键 `(owner_account_id, name)` | 单文件按 `name` 索引（`src/ai/employee_store.py:41`） | 旧员工挂根；重名者改键为 `<name>@legacy`，不覆盖 |
@@ -463,8 +463,8 @@
 | `ACCOUNT_RECOVERY_LOCKED` | 429 | 尝试次数过多，请稍后再试。 | 恢复码失败锁定 |
 | `ACCOUNT_RECOVERY_UNAVAILABLE` | 403 | 恢复凭据不可用，请按引导重建身份体系。 | 两者皆失；本机自救入口在已有恢复码时也用它（不得作废用户手上的码） |
 | `ACCOUNT_RECOVERY_WRITE_FAILED` | 500 | 恢复码未能写入本机数据目录，请重试。 | 本机自救入口写盘/权限收紧失败；服务端同时撤销刚生成的码 |
-| `ACCOUNT_RECOVERY_LOCAL_ONLY` | 403 | 恢复码只在本机交接/重置。 | 非回环来源；远程重置需显式 `LIUHAO_ALLOW_REMOTE_RECOVERY=1` |
-| `ACCOUNT_BACKUP_EXPORT_LOCAL_ONLY` | 403 | 备份导出只允许在本机操作。 | 非回环来源；远程导出需显式 `LIUHAO_ALLOW_REMOTE_BACKUP_EXPORT=1` |
+| `ACCOUNT_RECOVERY_LOCAL_ONLY` | 403 | 恢复码只在本机交接/重置。 | 非回环来源；远程重置需显式 `JARVIS_ALLOW_REMOTE_RECOVERY=1` |
+| `ACCOUNT_BACKUP_EXPORT_LOCAL_ONLY` | 403 | 备份导出只允许在本机操作。 | 非回环来源；远程导出需显式 `JARVIS_ALLOW_REMOTE_BACKUP_EXPORT=1` |
 | `ACCOUNT_MIGRATION_PACKAGE_INVALID` | 400 | 迁移包无效、损坏或不属于本系统。 | 认领 |
 | `ACCOUNT_MIGRATION_PASSPHRASE_REQUIRED` | 400 | 请输入备份口令。 | 认领 |
 | `ACCOUNT_MIGRATION_CONFLICT` | 409 | 本机已有身份数据，无法直接认领。 | 冲突 |
@@ -548,7 +548,7 @@
 1. 该账号 `status = deleting`，立即**吊销其全部 Key**（模型 Key + 平台 Key），并从模型中移除可用性；同时给操作者一条**Key 解绑提示**：列出被吊销的 Key 名称与数量，明确"如需继续使用该供应商凭据，请在当前工作区重新创建"。
 2. **仅叶子可删**：非叶子账号（存在任一子节点）一律拒绝 `ACCOUNT_DELETE_HAS_CHILDREN`；必须先"移交"（改 `parent_account_id` 到删除者的上级）或"级联停用"（子树 `status=suspended`，可恢复，需二次确认；**不是**级联删除）。
 3. Key **不可转移给上级**。如上级确实需要该上游供应商凭据，只能用自己的账号重新创建一份；旧 Key 永不复活。
-4. **删除连锁**：审计**不随账号级联删除**（含 `key_owner_account_id`），但**不是永久留存**——审计库按保留策略裁剪，默认保留 **90 天**（`LIUHAO_AUDIT_RETENTION_DAYS`），超过保留期的最旧记录会被删除；若写入量触发 10 万行 / 100MB 应急上限，裁剪可能早于 90 天。界面“操作记录”会显示当前生效的保留期。记忆**归档**（`archived_at`，默认保留 30 天，仅根可读、不可再写入）；会话与文件转入只读归档；用量与费用记录保留。归档期内可恢复，超期后物理清理需再次确认。
+4. **删除连锁**：审计**不随账号级联删除**（含 `key_owner_account_id`），但**不是永久留存**——审计库按保留策略裁剪，默认保留 **90 天**（`JARVIS_AUDIT_RETENTION_DAYS`），超过保留期的最旧记录会被删除；若写入量触发 10 万行 / 100MB 应急上限，裁剪可能早于 90 天。界面“操作记录”会显示当前生效的保留期。记忆**归档**（`archived_at`，默认保留 30 天，仅根可读、不可再写入）；会话与文件转入只读归档；用量与费用记录保留。归档期内可恢复，超期后物理清理需再次确认。
 5. 账号标记 `deleted` 后，其个人数据仅根可读；原账号无法再登录（令牌立即失效）。
 6. 主账号删除自身：禁止（`ACCOUNT_DELETE_ROOT_FORBIDDEN`）；"主账号转移"不在 v1 范围，换机走 §9.10 备份认领。
 
@@ -859,7 +859,7 @@ can_see_skill(A, S) :=
 **路径 B · 主账号创建 + 激活码（保留）**
 
 1. 创建者在「成员管理」→「新建成员」：填登录账号、显示名、选择**角色预设模板**（§7.5）、初始权限（只能是创建者权限子集）、勾选"**允许团队共享我的 Key**"（建议默认勾选，可取消）。
-2. 系统生成**一次性激活码**：默认 **24 小时**有效（代码 `DEFAULT_ACTIVATION_TTL_SECONDS`，可用 `LIUHAO_ACCOUNT_ACTIVATION_TTL_SECONDS` 调整）、一次性、只显示一次、可复制；同一账号重新生成时**旧码立即失效**。
+2. 系统生成**一次性激活码**：默认 **24 小时**有效（代码 `DEFAULT_ACTIVATION_TTL_SECONDS`，可用 `JARVIS_ACCOUNT_ACTIVATION_TTL_SECONDS` 调整）、一次性、只显示一次、可复制；同一账号重新生成时**旧码立即失效**。
 3. 被创建人打开同一登录页 → S2a：输入账号 + 激活码。
 4. 开通成功后跳转**强制改密页**（不能跳过、不能返回、不能进侧栏）；页面文案："首次登录必须设置你自己的密码，之后激活码作废。"
 5. 改密成功 → 签发令牌 → 进入控制台（界面按能力裁剪，**不显示任何层级信息**）。
@@ -1022,7 +1022,7 @@ can_see_skill(A, S) :=
 
 `/recovery/local` 的安全前提仍是**必须能访问本机数据目录**（同一目录里的凭据库与身份库本来就可被该用户改写）；现在额外要求**回环来源**，对端回环时整条 `X-Forwarded-For` 也必须回环。仅当根**确实没有恢复码**、或本机已有未取走的加密交接文件时开放（否则任何请求都能作废用户手上的有效码）；同一限次窗口内超过 5 次返回 429 `ACCOUNT_RECOVERY_LOCKED`；写盘/权限收紧失败返回 500 `ACCOUNT_RECOVERY_WRITE_FAILED`，并**撤销刚生成的码**，否则账号会停在"服务端有码、用户没有码"的死角。
 
-`POST /v1/accounts/recovery/reset` 默认同样只接受回环来源；远程重置必须由管理员显式设置 `LIUHAO_ALLOW_REMOTE_RECOVERY=1`（默认关闭），打开时启动日志必须记录“已允许非本机恢复”。
+`POST /v1/accounts/recovery/reset` 默认同样只接受回环来源；远程重置必须由管理员显式设置 `JARVIS_ALLOW_REMOTE_RECOVERY=1`（默认关闭），打开时启动日志必须记录“已允许非本机恢复”。
 
 **旧明文交接文件（0.1.0 及更早）**：升级/启动时识别 `<数据目录>/config/recovery_code.txt` 的明文格式，**保留码的有效性、不追溯失效**，原地转成加密格式（同一路径覆盖，不保留双份）；转换成功后旧明文文件内容随之消失。若加密写盘或 ACL 收紧失败，则保留原文件并记录错误、下次启动重试（此时启动自检持续告警）。迁移完成后 `/v1/auth/config` 与登录响应给出 `recovery.rotate_recommended=true`，提示用户登录后重新生成恢复码。
 
@@ -1061,7 +1061,7 @@ can_see_skill(A, S) :=
 3. 包格式：`*.lhbak`；AES-256-GCM 加密；KDF 用 scrypt/PBKDF2；头部含版本、创建时间、manifest（成员清单、各域条目数、总体积、摘要）。
 4. **Key 边界**：`scope=all` 导出整棵子树的模型 Key 行（空归属的历史模型视同根所有），但 Key 清单只以**口令保险箱密文**入包：随机 DEK 加密清单，DEK 再由备份口令派生的 KEK 包裹，包内不出现任何明文 API Key。导入时用同一口令解封，再用目标机主密钥重新加密，**换机后成员 Key 开箱即用**。模型主密钥 `key_material` 仍一律不出机（它能解开所有 `api_key_enc`）。`scope=self` 只带本人。回执/manifest 用 `key_scope=subtree`、`member_keys_included=true`、`key_material_included=false` 如实标注；口令错误时保险箱按"未携带"降级，不报错、不泄露。
 5. **永不打包**：`config/recovery_code.txt`（含 DPAPI 密文副本）、凭据文件 `auth_secrets.json`、密钥文件 `model_config_key.bin`。升级备份与 `export-snapshot` 在复制层过滤，并在打包后断言目标目录不含这些文件；已生成的旧备份不追溯。
-6. **来源限制**：导出接口默认只接受本机回环来源（判定口径与恢复码一致：对端回环时整条 `X-Forwarded-For` 也必须回环）。非本机来源返回 403 `ACCOUNT_BACKUP_EXPORT_LOCAL_ONLY`。远程导出必须显式设置 `LIUHAO_ALLOW_REMOTE_BACKUP_EXPORT=1`，启动日志明确记录"已允许非本机备份导出"，并写入下方审计；默认关闭。
+6. **来源限制**：导出接口默认只接受本机回环来源（判定口径与恢复码一致：对端回环时整条 `X-Forwarded-For` 也必须回环）。非本机来源返回 403 `ACCOUNT_BACKUP_EXPORT_LOCAL_ONLY`。远程导出必须显式设置 `JARVIS_ALLOW_REMOTE_BACKUP_EXPORT=1`，启动日志明确记录"已允许非本机备份导出"，并写入下方审计；默认关闭。
 7. 导出完成写 `BACKUP_EXPORTED`（actor、时间、`scope`、`issued_at`、`member_ids`、成员数、各域计数、总体积、`key_material_included`、`member_keys_included`、`remote_source`、结果）；被来源限制拒绝时同样写审计（`outcome=denied` + 错误码）。**不含口令**。
 8. 下载完成后提示"这是完整备份，含全部成员个人数据，请离线保存"。
 
@@ -1244,7 +1244,7 @@ can_see_skill(A, S) :=
 | 会话按 principal 隔离（复合键） | `src/gateway/chat.py:73-88`、`conversation_turns.principal_id` | 已具备基础，只需补"根账号只读"接口 |
 | 审计有 `principal_id + scope`，L0 可跨主体读 | `src/gateway/audit.py:91-100,105` | 是最接近账户模型的存量表，可承载 §8 字段 |
 | JWT 吊销预检已存在（fail-closed） | `src/security/jwt_handler.py:576-601`（`_revocations.contains(jti)`）；吊销表 `jwt_handler.py:162-205` | 可直接支撑"降权/停用下一次请求即拒"（定稿 18），无需新增机制 |
-| 向量库单集合全局、`user_id` 未强制 | `src/knowledge/memory.py:175-201`（`collection_name="liuhao_memories"`） | 检索必须强制 `account_id` 过滤，否则串数据 |
+| 向量库单集合全局、`user_id` 未强制 | `src/knowledge/memory.py:175-201`（`collection_name="jarvis_memories"`） | 检索必须强制 `account_id` 过滤，否则串数据 |
 | 文件工作区全局单根 | `src/gateway/files.py:45-57` | 横向隔离无法成立 |
 | 身份列表仅要求"是 human" | `src/gateway/identity.py:261-322` | 任何人类可列全站主体，属现状缺陷 |
 | 费用记录无 principal/payer | `src/cost/cost_tracker.py:245` | 无法按账号结算 |

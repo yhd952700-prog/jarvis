@@ -39,7 +39,7 @@
   （仓库里真实形态见 ``src/ai/domain_templates.py:220`` 的 ``read:security``）。
   ``permission`` 原串永远在场，派生字段永远带着 ``derived: true`` 标签。
 
-注册表状态也是真实答案的一部分：缺 ``LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY``
+注册表状态也是真实答案的一部分：缺 ``JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY``
 时注册表**拒绝每一行**（fail-closed, HC-11/U6），此时"零个人类"是拒绝的结果，
 不是人类不存在 —— 那种情况下响应里一定有 ``warnings`` 说明原因。
 """
@@ -158,7 +158,7 @@ def _registry_report(manager) -> Tuple[Dict[str, Any], List[str]]:
     last_load = integrity.get("last_load") or {}
     rows_refused = [str(row) for row in (last_load.get("rejected") or [])]
     rows_admitted = last_load.get("admitted")
-    key_env = integrity.get("integrity_key_env") or "LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY"
+    key_env = integrity.get("integrity_key_env") or "JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY"
 
     registry: Dict[str, Any] = {
         "backend": store.get("backend"),

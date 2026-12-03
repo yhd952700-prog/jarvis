@@ -129,8 +129,8 @@ def test_capability_entries_valid_enums():
         for entry in yaml.safe_load(f.read_text(encoding="utf-8")).get("entries", []):
             d = entry.get("adoption_decision")
             assert d in decisions, f"{f.name}:{entry.get('id')} adoption_decision={d} 不在 {decisions}"
-            assert entry.get("enhances_liuhao") in {"yes", "partial", "no"}, \
-                f"{f.name}:{entry.get('id')} enhances_liuhao 取值非法"
+            assert entry.get("enhances_jarvis") in {"yes", "partial", "no"}, \
+                f"{f.name}:{entry.get('id')} enhances_jarvis 取值非法"
             assert entry.get("needs_refactor") in {"none", "light", "heavy"}, \
                 f"{f.name}:{entry.get('id')} needs_refactor 取值非法"
 

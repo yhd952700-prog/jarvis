@@ -1,4 +1,4 @@
-# G7 Performance & Scale Baseline — 2026-10-01 (LIUHAO autonomous-OS audit store)
+# G7 Performance & Scale Baseline — 2026-10-01 (JARVIS autonomous-OS audit store)
 
 **Author:** g7-scale · **Date:** 2026-10-01 · **Branch:** p36
 **Harness:** `scripts/bench_audit_scale.py` (single-shot `--scale` mode, enhanced this turn)
@@ -12,7 +12,7 @@ This work respects the hard freeze boundary:
 
 - **No file under `src/` was modified.** `scripts/bench_audit_scale.py` (under `scripts/`, not `src/`) was *extended* (a new `--scale` single-shot mode + environment evidence). `scripts/bench_audit_append.py` was *run*, not edited.
 - **The repo-root `audit_store.db` (and its `-wal`/`-shm` sidecars) was NEVER opened read-write.** Every benchmark uses an isolated throwaway database in a temp directory (`tempfile.mkdtemp` / a temp `--workdir`). The frozen HC-01 evidence store is untouched.
-- The venv used to run benchmarks: `D:/LiuHao-Data/UserRoot/.workbuddy/binaries/python/envs/default/Scripts/python.exe`.
+- The venv used to run benchmarks: `D:/Jarvis-Data/UserRoot/.workbuddy/binaries/python/envs/default/Scripts/python.exe`.
 
 ---
 
@@ -27,7 +27,7 @@ This work respects the hard freeze boundary:
 | CPU model | Intel64 Family 6 Model 63 Stepping 2, GenuineIntel |
 | Total RAM | ~31.9 GB (avail ~19.0 GB) |
 | Disk type | **undetermined** — `wmic.exe` is blocked by the sandbox program blacklist, so the physical-media probe could not run. Reported honestly as `undetermined (PermissionError)`; the harness degrades gracefully. |
-| Durability default | **FULL** (`_DEFAULT_SYNCHRONOUS = "FULL"` in `src/kernels/audit/__init__.py:94`; effective `LIUHAO_AUDIT_SYNCHRONOUS` → `FULL`) |
+| Durability default | **FULL** (`_DEFAULT_SYNCHRONOUS = "FULL"` in `src/kernels/audit/__init__.py:94`; effective `JARVIS_AUDIT_SYNCHRONOUS` → `FULL`) |
 
 > All scale numbers below were measured at the **shipping FULL durability** grade (fsync-per-transaction). This is the honest, conservative configuration the store opens with.
 

@@ -10,9 +10,9 @@ from typing import Any, Dict, Optional
 
 from src.kernels.audit import AuditEventType, AuditScope, log_event
 
-logger = logging.getLogger("liuhao.worker")
+logger = logging.getLogger("jarvis.worker")
 
-PRINCIPAL = "liuhao-worker"
+PRINCIPAL = "jarvis-worker"
 
 
 def require_audit_env() -> None:

@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""Audit event store — 1M / 10M / 100M synthetic scale-test harness (LIUHAO-AI-OS).
+"""Audit event store — 1M / 10M / 100M synthetic scale-test harness (JARVIS-AI-OS).
 
 WHY THIS EXISTS
 ---------------
@@ -238,7 +238,7 @@ def scale_label(n: int) -> str:
 # Helpers
 # --------------------------------------------------------------------------- #
 def make_store(db_path: str, sync: str, autockpt: "int | None" = None) -> "AuditStore":
-    os.environ["LIUHAO_AUDIT_SYNCHRONOUS"] = sync
+    os.environ["JARVIS_AUDIT_SYNCHRONOUS"] = sync
     store = AuditStore(db_path=db_path)
     store.initialize()
     # autockpt=None leaves SQLite's default (1000-page) WAL auto-checkpoint.
@@ -286,7 +286,7 @@ def make_event(idx: int, tag: str) -> "AuditEvent":
 # --------------------------------------------------------------------------- #
 def measure_rate_on_store(store, batch, tag, reservoir_full_single,
                           target=RATE_TARGET_EVENTS, cap=RATE_TIME_CAP_SEC):
-    is_full = os.environ.get("LIUHAO_AUDIT_SYNCHRONOUS") == "FULL"
+    is_full = os.environ.get("JARVIS_AUDIT_SYNCHRONOUS") == "FULL"
     done = 0
     t0 = time.perf_counter()
     while done < target:
@@ -547,7 +547,7 @@ def do_multiprocess(state: dict, processes=4, per_process=250_000, batch=SCALE_B
         procs.append(subprocess.Popen(
             [sys.executable, "-c", src, db, str(per_process), str(batch), f"mp{p}"],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-            env=dict(os.environ, PYTHONPATH=str(ROOT), LIUHAO_AUDIT_SYNCHRONOUS="FULL"),
+            env=dict(os.environ, PYTHONPATH=str(ROOT), JARVIS_AUDIT_SYNCHRONOUS="FULL"),
         ))
     errs = []
     child_secs = []

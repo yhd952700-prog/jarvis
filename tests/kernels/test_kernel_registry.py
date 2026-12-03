@@ -192,7 +192,7 @@ def test_kernels_endpoint_requires_human_token_live(monkeypatch):
     """
     # Use monkeypatch (not os.environ.setdefault) so the JWT secret is reverted
     # at teardown and never leaks into the shared process for later tests.
-    monkeypatch.setenv("LIUHAO_JWT_SECRET", "test-secret-kernel-registry-e2e", prepend=False)
+    monkeypatch.setenv("JARVIS_JWT_SECRET", "test-secret-kernel-registry-e2e", prepend=False)
     # 只有「导入/构造客户端」失败才算环境不足；断言失败（包括 403）必须真红。
     try:
         from fastapi.testclient import TestClient
@@ -220,7 +220,7 @@ def test_kernels_endpoint_requires_human_token_live(monkeypatch):
         )
         r200 = client.get(
             "/v1/kernels",
-            headers={"X-Liuhao-Token": f"Bearer {token}"},
+            headers={"X-Jarvis-Token": f"Bearer {token}"},
         )
         assert r200.status_code == 200, (
             f"有效人类令牌应放行(200)，实际 {r200.status_code}: {r200.text}"

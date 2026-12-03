@@ -1,5 +1,5 @@
 """
-RSS/Atom Feed Plugin for LiuHao AI OS
+RSS/Atom Feed Plugin for Jarvis AI OS
 
 Provides feed parsing, feed discovery, new items detection,
 feed aggregation, and OPML support.
@@ -78,7 +78,7 @@ class RSSPlugin(BasePlugin):
             name="rss",
             version="1.0.0",
             description="RSS/Atom feed parsing and management plugin",
-            author="LiuHao AI OS Team",
+            author="Jarvis AI OS Team",
             categories=["web", "rss", "feed", "utility"],
             keywords=["rss", "atom", "feed", "syndication", "opml"],
             requires_internet=True,

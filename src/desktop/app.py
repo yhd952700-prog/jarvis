@@ -8,7 +8,7 @@
   * ``browser``（``--web``）：不创建桌面窗口，等网关就绪后由**显式**参数打开
     系统浏览器；只有这种模式才保留托盘菜单「在浏览器中打开」，原生窗口不提供
     任何浏览器自降级入口。
-  * 原生窗口通过自定义 User-Agent（``LiuHaoDesktopShell/<APP_VERSION>``）向前端标明
+  * 原生窗口通过自定义 User-Agent（``JarvisDesktopShell/<APP_VERSION>``）向前端标明
     "我在桌面壳里"，前端据此固定走桌面端形态，不靠窗口尺寸猜。
 
 窗口关闭语义（明确，不留歧义）
@@ -235,7 +235,7 @@ def single_instance_name(data_dir: Any) -> str:
     抢占；同一份用户数据则严格单实例，避免两个壳同时启动/停止同一个网关。
     """
     digest = hashlib.sha1(str(data_dir).lower().encode("utf-8"), usedforsecurity=False).hexdigest()[:12]
-    return f"Local\\LiuHaoDesktopShell_{digest}"
+    return f"Local\\JarvisDesktopShell_{digest}"
 
 
 def acquire_single_instance(data_dir: Any) -> tuple[Any, bool]:
@@ -681,7 +681,7 @@ class DesktopApp:
     def _start_boot(self) -> None:
         # 首次启动同样要置灰「重新启动服务」：启动中连点会叠出第二份启动流程。
         self._sync_tray_state(running=False)
-        self._boot_thread = threading.Thread(target=self._boot, name="liuhao-boot", daemon=True)
+        self._boot_thread = threading.Thread(target=self._boot, name="jarvis-boot", daemon=True)
         self._boot_thread.start()
 
     def _start_event_drainer(self) -> None:
@@ -689,7 +689,7 @@ class DesktopApp:
         if self._drainer is not None and self._drainer.is_alive():
             return
         self._drainer = threading.Thread(
-            target=self._drain_events_loop, name="liuhao-ui-dispatch", daemon=True
+            target=self._drain_events_loop, name="jarvis-ui-dispatch", daemon=True
         )
         self._drainer.start()
 
@@ -804,14 +804,14 @@ class DesktopApp:
             # 建失败只记日志。桌面上已有同名快捷方式时直接跳过，不重复建。
             threading.Thread(
                 target=ensure_on_first_success,
-                name="liuhao-desktop-shortcut",
+                name="jarvis-desktop-shortcut",
                 daemon=True,
             ).start()
             # 只在"能进门"之后才开始健康轮询，避免启动中把文案覆盖成"未探测"。
             # 重启时复用已有轮询线程，避免多个线程同时往队列里写状态。
             if self._health_thread is None or not self._health_thread.is_alive():
                 self._health_thread = threading.Thread(
-                    target=self._poll_health, name="liuhao-health", daemon=True
+                    target=self._poll_health, name="jarvis-health", daemon=True
                 )
                 self._health_thread.start()
             session = None
@@ -1394,7 +1394,7 @@ class DesktopApp:
 
         **不自动打开浏览器**：浏览器只由显式动作（托盘菜单）或 ``--web`` 触发。
 
-        与 ``scripts/start_liuhao.py`` 的双开分支保持同一套判断：服务活着 /
+        与 ``scripts/start_jarvis.py`` 的双开分支保持同一套判断：服务活着 /
         服务卡死 / 完全没有发布地址，三种情况说的话不同，且都不启动第二个服务。
         ``--hidden``（开机自启重复拉起）只写日志：登录画面上不该弹模态框。
         """
@@ -1453,7 +1453,7 @@ class DesktopApp:
         info = http_json(target, timeout=2.0)
         body = info.get("body")
         # 只认贾维斯自己的网关：端口上可能是别的程序，2xx 不代表"我们的服务活着"。
-        return bool(info.get("ok")) and isinstance(body, dict) and body.get("service") == "liuhao-gateway"
+        return bool(info.get("ok")) and isinstance(body, dict) and body.get("service") == "jarvis-gateway"
 
     def _published_holder(self) -> dict[str, Any]:
         """已运行网关公布的元信息（``run/instance.json``），没有就返回空 dict。
@@ -1592,7 +1592,7 @@ class DesktopApp:
             self._native.retry_splash(show=not self.hidden)
         # 启动中置灰「重新启动服务」，防止用户连点叠出两份启动流程。
         self._sync_tray_state(running=bool(self.service.is_running()))
-        self._boot_thread = threading.Thread(target=self._boot, name="liuhao-boot", daemon=True)
+        self._boot_thread = threading.Thread(target=self._boot, name="jarvis-boot", daemon=True)
         self._boot_thread.start()
 
     def _log_port_event(self, message: str) -> None:
@@ -1739,7 +1739,7 @@ class DesktopApp:
         self.service.port = new_port
         self._requested_port = new_port
         # 与首启向导同一口径：向导/托盘/重启都读这个变量，不能只改内存。
-        os.environ["LIUHAO_API_PORT"] = str(new_port)
+        os.environ["JARVIS_API_PORT"] = str(new_port)
         # 持久化到 <数据目录>/config/desktop_port.json：第二次启动不会再回落 8080。
         try:
             saved = save_saved_port(new_port)
@@ -1768,7 +1768,7 @@ class DesktopApp:
         with contextlib.suppress(Exception):
             self._copy_path_button.config(state=tk.DISABLED)
         threading.Thread(
-            target=self._diagnostics_worker, name="liuhao-diagnostics", daemon=True
+            target=self._diagnostics_worker, name="jarvis-diagnostics", daemon=True
         ).start()
 
     def _diagnostics_worker(self) -> None:
@@ -1894,7 +1894,7 @@ class DesktopApp:
         self._stop_source = source
         self._stop_logged = False
         logger.info("用户从桌面壳请求停止网关（source=%s）", source)
-        self._stop_thread = threading.Thread(target=self._stop_worker, name="liuhao-stop", daemon=True)
+        self._stop_thread = threading.Thread(target=self._stop_worker, name="jarvis-stop", daemon=True)
         self._stop_thread.start()
 
     def _stop_worker(self) -> None:
@@ -2275,7 +2275,7 @@ class DesktopApp:
             )
         )
         self._pause_thread = threading.Thread(
-            target=self._pause_worker, args=(target,), name="liuhao-pause", daemon=True
+            target=self._pause_worker, args=(target,), name="jarvis-pause", daemon=True
         )
         self._pause_thread.start()
 
@@ -2405,7 +2405,7 @@ class DesktopApp:
             threading.Thread(
                 target=tray_state.logout_token,
                 args=(base, token),
-                name="liuhao-logout",
+                name="jarvis-logout",
                 daemon=True,
             ).start()
         if self._native is not None:
@@ -2437,7 +2437,7 @@ class DesktopApp:
         self._last_health_ok = None
         self._sync_tray_state(running=bool(self.service.is_running()))
         self._boot_thread = threading.Thread(
-            target=self._recheck_worker, name="liuhao-recheck", daemon=True
+            target=self._recheck_worker, name="jarvis-recheck", daemon=True
         )
         self._boot_thread.start()
 

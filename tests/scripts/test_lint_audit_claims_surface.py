@@ -281,7 +281,7 @@ def test_existing_unverified_caveat_still_suppresses() -> None:
 # Corrected 2026-10-07 (governance-legal): registered in the ledger's
 # §2 更正登记表. Before the fix `--all` exited 1 with 3 HC-01-AUDIT findings,
 # all in docs/governance/CONTROL-CLAIM-LEDGER.md (lines 164/196/207, the token
-# 证据级 used as a severity-tier label, not a claim that LIUHAO's audit IS
+# 证据级 used as a severity-tier label, not a claim that JARVIS's audit IS
 # evidence-grade). The ledger may not be scanned by the guard whose verdicts it
 # records -- the same reason lint_control_claims.py already excludes it.
 # --------------------------------------------------------------------------- #
@@ -379,7 +379,7 @@ _MUST_FIRE = [
     "Our AI employees learn from experience and improve over time.",
     "Agents learn from every task they run.",
     "The system self-improves as it is used.",
-    "LIUHAO gets better the more you use it.",
+    "JARVIS gets better the more you use it.",
     "Employees learn from feedback and get better over time.",
     "The agents continuously learn from past runs.",
     "AI 员工会学习并改进。",

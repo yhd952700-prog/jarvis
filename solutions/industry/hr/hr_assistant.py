@@ -274,9 +274,9 @@ class HRAssistantSolution(BaseSolution):
                 "AI-powered HR assistant solution with recruiting, resume screening, "
                 "onboarding, performance analysis, and policy advisory."
             ),
-            author="LiuHao AI OS",
+            author="Jarvis AI OS",
             tags=["hr", "recruiting", "talent", "onboarding", "performance", "human-resources"],
-            min_liuhao_version="1.0.0",
+            min_jarvis_version="1.0.0",
         )
 
     def _build_config_schema(self) -> None:

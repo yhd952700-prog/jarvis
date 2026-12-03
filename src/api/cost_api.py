@@ -1,4 +1,4 @@
-"""LEGACY (not mounted by the gateway): Cost API endpoints for LiuHao AI OS.
+"""LEGACY (not mounted by the gateway): Cost API endpoints for Jarvis AI OS.
 
 RESTful API endpoints for cost management:
 - Cost overview
@@ -18,12 +18,12 @@ from pydantic import BaseModel, Field
 
 
 def _demo_seed_enabled() -> bool:
-    """Demo seed data is opt-in only (env LIUHAO_DEMO_SEED=1).
+    """Demo seed data is opt-in only (env JARVIS_DEMO_SEED=1).
 
     Without it cost records start empty; sample costs must never be
     mixed into production-facing state by default.
     """
-    return os.environ.get("LIUHAO_DEMO_SEED") == "1"
+    return os.environ.get("JARVIS_DEMO_SEED") == "1"
 
 
 router = APIRouter(prefix="/cost", tags=["cost"])
@@ -74,7 +74,7 @@ _budget_alerts: List[Dict[str, Any]] = []
 def _seed_sample_data() -> None:
     """Seed with sample cost data (once, demo mode only).
 
-    Only runs when LIUHAO_DEMO_SEED=1. Amounts are deterministic
+    Only runs when JARVIS_DEMO_SEED=1. Amounts are deterministic
     (category index, not hash(), which is salted per process).
     """
     if _cost_records:
@@ -92,7 +92,7 @@ def _seed_sample_data() -> None:
 
 
 # No import-time seeding: demo data loads only when explicitly opted
-# in via LIUHAO_DEMO_SEED=1.
+# in via JARVIS_DEMO_SEED=1.
 if _demo_seed_enabled():
     _seed_sample_data()
 

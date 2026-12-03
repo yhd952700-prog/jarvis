@@ -33,7 +33,7 @@ red gate — most reds are seed/config problems, not product bugs.
 | Failure | Meaning |
 |---|---|
 | `.approval-posture` not visible | Not authenticated on the approval surface, or `/v1/policy/enforcement` requires a token you don't have. |
-| `enforced_actions.length == 0` / pill not `已武装` | Kernel policy **not armed** — `LIUHAO_KERNEL_POLICY_ENFORCE` not set to `CRITICAL` (or misconfigured). This is a seed/config issue, not a bug. |
+| `enforced_actions.length == 0` / pill not `已武装` | Kernel policy **not armed** — `JARVIS_KERNEL_POLICY_ENFORCE` not set to `CRITICAL` (or misconfigured). This is a seed/config issue, not a bug. |
 | Chip count mismatch | Frontend posture snapshot out of sync with `/v1/policy/enforcement` (should match). |
 | Grant not in list after "记录授权" | Issue flow / `POST /v1/policy/approvals` failing (non-human token → 400, or backend error). |
 | **Honest-boundary assertion fails** (enforcement no longer armed after grant) | This would be a REAL product regression — the grant must NEVER disarm the kernel. Investigate immediately. |
@@ -47,7 +47,7 @@ red gate — most reds are seed/config problems, not product bugs.
 
 | Failure | Meaning |
 |---|---|
-| `total_principals == 0` | Registry empty or `LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY` unset → registry refuses all rows ("0 admitted humans"). Set the integrity key. |
+| `total_principals == 0` | Registry empty or `JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY` unset → registry refuses all rows ("0 admitted humans"). Set the integrity key. |
 | Principals table has no rows | `GET /v1/identity/principals` empty or endpoint changed. |
 | Unknown-id lookup does **not** show `主体不存在或已被清除` | Frontend not surfacing the real 404 (would be a product bug — honesty regression). Also assert `GET .../{id}` returns 404. |
 | A forbidden button IS found (`授权/创建/删除/保存授权`) | The page gained a write/grant control — violates the read-only contract. Product bug. |

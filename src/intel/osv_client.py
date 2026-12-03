@@ -195,7 +195,7 @@ class OsvClient:
             response = self._client.post(
                 self._base_url,
                 json=body,
-                headers={"User-Agent": "liuhao-osi/0.1", "Accept": "application/json"},
+                headers={"User-Agent": "jarvis-osi/0.1", "Accept": "application/json"},
             )
         except httpx.HTTPError as exc:
             return OsvQueryResult(

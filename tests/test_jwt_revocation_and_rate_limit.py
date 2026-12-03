@@ -20,7 +20,7 @@ from src.security.jwt_handler import JWTHandler, RevocationStore
 @pytest.fixture()
 def revocation_db(tmp_path, monkeypatch):
     path = str(tmp_path / "revoked.sqlite3")
-    monkeypatch.setenv("LIUHAO_JWT_REVOCATION_DB", path)
+    monkeypatch.setenv("JARVIS_JWT_REVOCATION_DB", path)
     return path
 
 
@@ -96,8 +96,8 @@ def test_rate_limit_keys_logged_in_users_by_principal(tmp_path, monkeypatch):
     from src.gateway.rate_limiter import RateLimiter
     from src.security.jwt_handler import create_access_token
 
-    monkeypatch.setenv("LIUHAO_JWT_REVOCATION_DB", str(tmp_path / "revoked.sqlite3"))
-    monkeypatch.setenv("LIUHAO_JWT_SECRET", "unit-secret-" + "z" * 32)
+    monkeypatch.setenv("JARVIS_JWT_REVOCATION_DB", str(tmp_path / "revoked.sqlite3"))
+    monkeypatch.setenv("JARVIS_JWT_SECRET", "unit-secret-" + "z" * 32)
     monkeypatch.setattr(jwt_module, "_default_handler", None)
 
     def key_for(principal: str) -> str:
@@ -123,8 +123,8 @@ def test_chat_and_control_plane_have_separate_buckets(tmp_path, monkeypatch):
     from src.gateway.rate_limiter import RateLimiter
     from src.security.jwt_handler import create_access_token
 
-    monkeypatch.setenv("LIUHAO_JWT_REVOCATION_DB", str(tmp_path / "revoked.sqlite3"))
-    monkeypatch.setenv("LIUHAO_JWT_SECRET", "unit-secret-" + "q" * 32)
+    monkeypatch.setenv("JARVIS_JWT_REVOCATION_DB", str(tmp_path / "revoked.sqlite3"))
+    monkeypatch.setenv("JARVIS_JWT_SECRET", "unit-secret-" + "q" * 32)
     monkeypatch.setattr(jwt_module, "_default_handler", None)
 
     token, _payload = create_access_token(subject="root", scopes=["console"])
@@ -162,8 +162,8 @@ def test_jwt_requests_skip_the_api_key_table(tmp_path, monkeypatch):
     from src.gateway.rate_limiter import RateLimiter
     from src.security.jwt_handler import create_access_token
 
-    monkeypatch.setenv("LIUHAO_JWT_REVOCATION_DB", str(tmp_path / "revoked.sqlite3"))
-    monkeypatch.setenv("LIUHAO_JWT_SECRET", "unit-secret-" + "w" * 32)
+    monkeypatch.setenv("JARVIS_JWT_REVOCATION_DB", str(tmp_path / "revoked.sqlite3"))
+    monkeypatch.setenv("JARVIS_JWT_SECRET", "unit-secret-" + "w" * 32)
     monkeypatch.setattr(jwt_module, "_default_handler", None)
 
     calls = []

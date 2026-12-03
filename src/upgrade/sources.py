@@ -28,13 +28,13 @@ from .filemanifest import normalize_entries
 from .models import ReleaseInfo
 
 _HEX64 = re.compile(r"^[0-9a-f]{64}$")
-_MANIFEST_SCHEMA = "liuhao.release-manifest/1"
+_MANIFEST_SCHEMA = "jarvis.release-manifest/1"
 _MANIFEST_SIGNATURE_FIELD = "manifest_signature"
 _MANIFEST_SIGNATURE_ALGORITHM_FIELD = "manifest_signature_algorithm"
 _MANIFEST_SEQUENCE_FIELD = "sequence"
 #: 文件级清单要给每个文件记一行路径/哈希/大小，完整安装树约 100KB 量级。
 _MAX_MANIFEST_BYTES = 4 * 1024 * 1024
-_USER_AGENT = "LiuHao-AI-OS-Updater/1.0"
+_USER_AGENT = "Jarvis-AI-OS-Updater/1.0"
 
 _PRIVATE_ADDRESS_FLAGS = (
     "is_private",
@@ -250,13 +250,13 @@ class ReleaseSource:
 
 
 class LocalDirectorySource(ReleaseSource):
-    """A directory containing ``LIUHAO_RELEASE.json`` and the artifact.
+    """A directory containing ``JARVIS_RELEASE.json`` and the artifact.
 
     ``release-manifest.json`` is accepted as a legacy alias so already-built
     release directories keep working after the 2026-11 file-name finalisation.
     """
 
-    MANIFEST_NAMES = ("LIUHAO_RELEASE.json", "release-manifest.json")
+    MANIFEST_NAMES = ("JARVIS_RELEASE.json", "release-manifest.json")
 
     def __init__(
         self, directory: str | Path, manifest_name: Optional[str] = None
@@ -316,7 +316,7 @@ class LocalManifestFileSource(ReleaseSource):
     explicit file instead of a directory listing. It lets users run the
     documented command::
 
-        python -m src.upgrade check --manifest dist/release/LIUHAO_RELEASE.json
+        python -m src.upgrade check --manifest dist/release/JARVIS_RELEASE.json
     """
 
     def __init__(self, path: str | Path) -> None:

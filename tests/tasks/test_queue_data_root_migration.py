@@ -39,26 +39,26 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 
 @pytest.fixture
 def queue_env(monkeypatch, tmp_path):
-    """隔离 ``~/.liuhao`` 与数据根，并清掉单项覆盖变量。"""
+    """隔离 ``~/.jarvis`` 与数据根，并清掉单项覆盖变量。"""
     home = tmp_path / "home"
     home.mkdir()
     monkeypatch.setenv("USERPROFILE", str(home))
     monkeypatch.setenv("HOME", str(home))
     data = tmp_path / "data"
-    monkeypatch.setenv("LIUHAO_DATA_DIR", str(data))
-    monkeypatch.delenv("LIUHAO_WORKSPACE_ROOT", raising=False)
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(data))
+    monkeypatch.delenv("JARVIS_WORKSPACE_ROOT", raising=False)
     for var in (
-        "LIUHAO_TASK_DB",
-        "LIUHAO_TASK_JOURNAL",
-        "LIUHAO_REMINDERS_DB",
-        "LIUHAO_REMINDER_OUTBOX",
+        "JARVIS_TASK_DB",
+        "JARVIS_TASK_JOURNAL",
+        "JARVIS_REMINDERS_DB",
+        "JARVIS_REMINDER_OUTBOX",
     ):
         monkeypatch.delenv(var, raising=False)
     return home, data
 
 
 def _legacy_dir(home: Path) -> Path:
-    return home / ".liuhao" / "queue"
+    return home / ".jarvis" / "queue"
 
 
 def _make_legacy_tasks_db(path: Path) -> None:
@@ -251,7 +251,7 @@ def test_explicit_variable_wins_and_skips_migration(queue_env, tmp_path):
     legacy = _legacy_dir(home) / "tasks.db"
     _make_legacy_tasks_db(legacy)
     explicit = tmp_path / "explicit" / "tasks.db"
-    os.environ["LIUHAO_TASK_DB"] = str(explicit)
+    os.environ["JARVIS_TASK_DB"] = str(explicit)
 
     assert Path(default_queue_db()) == explicit
     assert not explicit.exists()
@@ -499,17 +499,17 @@ def _child_env(home: Path, data: Path) -> dict:
         {
             "USERPROFILE": str(home),
             "HOME": str(home),
-            "LIUHAO_DATA_DIR": str(data),
+            "JARVIS_DATA_DIR": str(data),
             "PYTHONIOENCODING": "utf-8",
         }
     )
     for var in (
-        "LIUHAO_WORKSPACE_ROOT",
-        "LIUHAO_TASK_DB",
-        "LIUHAO_TASK_JOURNAL",
-        "LIUHAO_REMINDERS_DB",
-        "LIUHAO_REMINDER_OUTBOX",
-        "LIUHAO_LOCAL_SCHEDULER_DB",
+        "JARVIS_WORKSPACE_ROOT",
+        "JARVIS_TASK_DB",
+        "JARVIS_TASK_JOURNAL",
+        "JARVIS_REMINDERS_DB",
+        "JARVIS_REMINDER_OUTBOX",
+        "JARVIS_LOCAL_SCHEDULER_DB",
     ):
         env.pop(var, None)
     # 子进程脚本放在 tmp 里，sys.path[0] 是脚本目录，必须显式给出仓库根。

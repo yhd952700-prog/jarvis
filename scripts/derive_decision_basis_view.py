@@ -273,7 +273,7 @@ def self_test():
     tmp = tempfile.mkdtemp(prefix="basis_selftest_")
     db = os.path.join(tmp, "audit.db")
     os.environ["AUDIT_DB_PATH"] = db
-    os.environ["LIUHAO_WORKSPACE_ROOT"] = tmp
+    os.environ["JARVIS_WORKSPACE_ROOT"] = tmp
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
     from src.kernels.audit import get_audit_store

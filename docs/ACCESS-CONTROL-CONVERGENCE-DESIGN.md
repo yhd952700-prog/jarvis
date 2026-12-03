@@ -44,7 +44,7 @@ B 认识 A 的**动作名**，但**不认识 A 的权限名**。这不是真正�
 1. **规则全内存**：`_rbac_rules`(:177) 在进程内。12 条种子规则(:188-213) 重启后由代码重建，
    但**通过 `set_abac_rule`(:492) 新增的自定义规则会随重启丢失**——除非另有持久化（本轮未发现）。
 2. **生产调用点只有 1 处**（`src/ai/governance.py:323`，经
-   `LiuHao-O/packages/governance/__init__.py:8 → SecurityChain`）。
+   `Jarvis-O/packages/governance/__init__.py:8 → SecurityChain`）。
    ⇒ A 的实际覆盖面远小于它的规则数量，收敛的紧迫性低于"看起来"的程度。
 
 ## 4. 孤儿文件（grep 实测引用数，**不是**数 import）

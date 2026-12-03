@@ -19,7 +19,7 @@
 
 ## 前置条件
 
-- LiuHao AI OS 服务运行中
+- Jarvis AI OS 服务运行中
 - Python SDK 已安装
 - 待审查的代码（本地文件或 Git 仓库）
 
@@ -43,9 +43,9 @@
 """
 代码审查员 AI 员工
 """
-from liuhao import LiuHaoClient
+from jarvis import JarvisClient
 
-client = LiuHaoClient(base_url="http://127.0.0.1:8080")
+client = JarvisClient(base_url="http://127.0.0.1:8080")
 
 system_prompt = """你是一名资深软件工程师和代码审查专家，名叫"CodeReviewer"。
 
@@ -175,9 +175,9 @@ with open("code_reviewer_id.txt", "w") as f:
 代码审查工作流
 """
 import os
-from liuhao import LiuHaoClient
+from jarvis import JarvisClient
 
-client = LiuHaoClient(base_url="http://127.0.0.1:8080")
+client = JarvisClient(base_url="http://127.0.0.1:8080")
 
 with open("code_reviewer_id.txt", "r") as f:
     agent_id = f.read().strip()
@@ -377,9 +377,9 @@ python code_review.py ./src/
 Git 提交审查
 """
 import subprocess
-from liuhao import LiuHaoClient
+from jarvis import JarvisClient
 
-client = LiuHaoClient(base_url="http://127.0.0.1:8080")
+client = JarvisClient(base_url="http://127.0.0.1:8080")
 
 with open("code_reviewer_id.txt", "r") as f:
     agent_id = f.read().strip()
@@ -583,12 +583,12 @@ jobs:
       
       - name: Install dependencies
         run: |
-          pip install liuhao
+          pip install jarvis
       
       - name: Run AI Code Review
         env:
-          LIUHAO_BASE_URL: ${{ secrets.LIUHAO_BASE_URL }}
-          LIUHAO_API_KEY: ${{ secrets.LIUHAO_API_KEY }}
+          JARVIS_BASE_URL: ${{ secrets.JARVIS_BASE_URL }}
+          JARVIS_API_KEY: ${{ secrets.JARVIS_API_KEY }}
         run: |
           python scripts/code_review.py .
       

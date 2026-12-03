@@ -80,7 +80,7 @@ import uuid
 from dataclasses import dataclass
 from typing import Dict, FrozenSet, Iterable, List, Optional
 
-logger = logging.getLogger("liuhao.kernel.sovereignty")
+logger = logging.getLogger("jarvis.kernel.sovereignty")
 
 #: Default lifetime of an approval grant (seconds).
 DEFAULT_GRANT_TTL_SECONDS = 300.0
@@ -94,7 +94,7 @@ MAX_GRANT_TTL_SECONDS = 3600.0
 WILDCARD_TARGET = "*"
 
 #: Principal recorded on grant lifecycle audit events.
-SOVEREIGNTY_AUDIT_PRINCIPAL = "liuhao.sovereignty"
+SOVEREIGNTY_AUDIT_PRINCIPAL = "jarvis.sovereignty"
 
 
 class SovereigntyDeniedError(PermissionError):
@@ -237,7 +237,7 @@ class SovereigntyGrant:
 # Context-local: the delegation lives only for the dynamic extent (e.g. one
 # user-approved operation) and is invisible to other concurrent tasks.
 _active: contextvars.ContextVar[Optional[ActiveSovereignty]] = contextvars.ContextVar(
-    "liuhao_sovereignty", default=None
+    "jarvis_sovereignty", default=None
 )
 
 

@@ -1,4 +1,4 @@
-# OpenTelemetry Collector Configuration for LiuHao AI OS
+# OpenTelemetry Collector Configuration for Jarvis AI OS
 receivers:
   otlp:
     protocols:
@@ -40,7 +40,7 @@ processors:
 exporters:
   prometheus:
     endpoint: "0.0.0.0:8889"
-    namespace: "liuhao_ai_os"
+    namespace: "jarvis_ai_os"
     send_timestamps: true
 
   otlp:

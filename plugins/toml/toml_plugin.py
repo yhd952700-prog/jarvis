@@ -1,5 +1,5 @@
 """
-TOML Processing Plugin for LiuHao AI OS
+TOML Processing Plugin for Jarvis AI OS
 
 Provides TOML parsing, generation, validation, conversion,
 table manipulation, and comment preservation.
@@ -89,7 +89,7 @@ class TomlPlugin(BasePlugin):
             name="toml",
             version="1.0.0",
             description="TOML parsing, generation, validation, and manipulation",
-            author="LiuHao AI OS Team",
+            author="Jarvis AI OS Team",
             categories=["data", "text", "utility"],
             keywords=["toml", "config", "parse", "serialize", "conversion"],
             requires_internet=False,

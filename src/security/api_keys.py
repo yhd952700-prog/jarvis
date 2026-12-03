@@ -1,4 +1,4 @@
-"""API key lifecycle management for LiuHao AI OS (SEC-04/05/06).
+"""API key lifecycle management for Jarvis AI OS (SEC-04/05/06).
 
 Design:
 - Keys are identified by an opaque ``lhao_``-prefixed id; the raw secret is a
@@ -386,9 +386,9 @@ def get_api_key_manager() -> APIKeyManager:
     global _api_key_manager
     if _api_key_manager is None:
         # Production persists the (hash-only) registry to disk via
-        # LIUHAO_API_KEY_STORE. When unset we stay in-memory (dev/test); the
+        # JARVIS_API_KEY_STORE. When unset we stay in-memory (dev/test); the
         # fail-closed secret backend gate governs durable secret storage.
-        storage_path = os.environ.get("LIUHAO_API_KEY_STORE")
+        storage_path = os.environ.get("JARVIS_API_KEY_STORE")
         _api_key_manager = APIKeyManager(storage_path=storage_path)
     return _api_key_manager
 

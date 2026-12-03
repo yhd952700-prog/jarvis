@@ -7,7 +7,7 @@ Windows host). The gate timed out first, the JUnit document was never written,
 and a healthy run could only surface as ERROR. These tests pin:
 
 1. the subprocess cap is comfortably above the measured runtime,
-2. ``LIUHAO_READINESS_FULL_TIMEOUT_S`` overrides it for slow environments
+2. ``JARVIS_READINESS_FULL_TIMEOUT_S`` overrides it for slow environments
    (and a bad override falls back to the default),
 3. a gate-killed run (rc=124, no JUnit, no summary) is ERROR -- never PASS,
 4. a printed pytest completion summary still counts as a verdict even under
@@ -68,7 +68,7 @@ def test_execute_full_suite_passes_the_cap_to_run(monkeypatch) -> None:
         captured["timeout"] = k.get("timeout")
         return 0, "1 passed\n"
 
-    monkeypatch.delenv("LIUHAO_READINESS_FULL_TIMEOUT_S", raising=False)
+    monkeypatch.delenv("JARVIS_READINESS_FULL_TIMEOUT_S", raising=False)
     monkeypatch.setattr(MODULE, "_run", fake_run)
     MODULE._execute_full_suite()
     assert captured["timeout"] == MODULE._FULL_SUITE_TIMEOUT_S
@@ -82,15 +82,15 @@ def test_full_suite_timeout_env_override(monkeypatch) -> None:
         return 0, ""
 
     monkeypatch.setattr(MODULE, "_run", fake_run)
-    monkeypatch.setenv("LIUHAO_READINESS_FULL_TIMEOUT_S", "7200")
+    monkeypatch.setenv("JARVIS_READINESS_FULL_TIMEOUT_S", "7200")
     MODULE._execute_full_suite()
     assert captured["timeout"] == 7200
 
 
 def test_full_suite_timeout_bad_override_falls_back(monkeypatch) -> None:
-    monkeypatch.setenv("LIUHAO_READINESS_FULL_TIMEOUT_S", "not-a-number")
+    monkeypatch.setenv("JARVIS_READINESS_FULL_TIMEOUT_S", "not-a-number")
     assert MODULE._full_suite_timeout() == MODULE._FULL_SUITE_TIMEOUT_S
-    monkeypatch.setenv("LIUHAO_READINESS_FULL_TIMEOUT_S", "-30")
+    monkeypatch.setenv("JARVIS_READINESS_FULL_TIMEOUT_S", "-30")
     assert MODULE._full_suite_timeout() == MODULE._FULL_SUITE_TIMEOUT_S
 
 
@@ -181,7 +181,7 @@ def test_full_suite_per_test_timeout_floor(monkeypatch) -> None:
         captured["cmd"] = list(cmd)
         return 0, ""
 
-    monkeypatch.delenv("LIUHAO_READINESS_FULL_TIMEOUT_S", raising=False)
+    monkeypatch.delenv("JARVIS_READINESS_FULL_TIMEOUT_S", raising=False)
     monkeypatch.setattr(MODULE, "_run", fake_run)
     MODULE._execute_full_suite()
     per_test = [a for a in captured["cmd"] if a.startswith("--timeout=")]
@@ -201,7 +201,7 @@ def test_full_suite_output_is_persisted_to_disk(monkeypatch) -> None:
     def fake_run(cmd, *a, **k):
         return 1, "FAKE-OUTPUT-MARKER\n+++ Timeout +++\n"
 
-    monkeypatch.delenv("LIUHAO_READINESS_FULL_TIMEOUT_S", raising=False)
+    monkeypatch.delenv("JARVIS_READINESS_FULL_TIMEOUT_S", raising=False)
     monkeypatch.setattr(MODULE, "_run", fake_run)
     run = MODULE._execute_full_suite()
     assert run["log"], "run dict must carry the persisted log path"

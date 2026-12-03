@@ -60,7 +60,7 @@ def old_data_dir(tmp_path, monkeypatch):
     monkeypatch.delenv("DATABASE_URL", raising=False)
     data = tmp_path / "data"
     data.mkdir(exist_ok=True)
-    db = data / "liuhao_ai_os.db"
+    db = data / "jarvis_ai_os.db"
     _alembic(db, "upgrade", "006")
     assert sm.revision_of(db) == "006"
     _seed(db)
@@ -73,7 +73,7 @@ def test_product_startup_migrates_old_form_to_head(old_data_dir):
     outcome = sm.ensure_data_migrated(old_data_dir)
     assert outcome.action == "migrated"
     assert outcome.from_revision == "006"
-    db = old_data_dir / "liuhao_ai_os.db"
+    db = old_data_dir / "jarvis_ai_os.db"
     assert sm.revision_of(db) == outcome.to_revision == "007"
     assert sm.integrity_ok(db)
     con = sqlite3.connect(str(db))
@@ -91,7 +91,7 @@ def test_product_startup_migrates_old_form_to_head(old_data_dir):
     # 备份在数据目录之外，且含归档 + 快照 + 日志
     backup = Path(outcome.backup_dir)
     assert backup.parent.parent == old_data_dir.parent
-    assert (backup / "snapshot" / "liuhao_ai_os.db").exists()
+    assert (backup / "snapshot" / "jarvis_ai_os.db").exists()
     assert (backup / "migration.log").exists()
     assert (backup / "manifest-before.json").exists()
 
@@ -129,13 +129,13 @@ def test_failed_migration_rolls_back_hash_identical(old_data_dir, monkeypatch):
     man_after = sm.manifest(old_data_dir)
     assert {k: v["sha256"] for k, v in man_after.items()} == \
         {k: v["sha256"] for k, v in man_before.items()}
-    assert sm.revision_of(old_data_dir / "liuhao_ai_os.db") == "006"
+    assert sm.revision_of(old_data_dir / "jarvis_ai_os.db") == "006"
     # 失败现场已改名留存
     assert list(old_data_dir.parent.glob("data.failed-*"))
 
 
 def test_unknown_revision_aborts_without_touching_data(old_data_dir):
-    db = old_data_dir / "liuhao_ai_os.db"
+    db = old_data_dir / "jarvis_ai_os.db"
     con = sqlite3.connect(str(db))
     con.execute("UPDATE alembic_version SET version_num='999_unknown'")
     con.commit()
@@ -164,4 +164,4 @@ def test_concurrent_startup_lock_blocks_second_migration(old_data_dir):
         assert "正在" in str(ei.value)
     finally:
         held.release()
-    assert sm.revision_of(old_data_dir / "liuhao_ai_os.db") == "006"
+    assert sm.revision_of(old_data_dir / "jarvis_ai_os.db") == "006"

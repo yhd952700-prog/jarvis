@@ -1,5 +1,5 @@
 """
-黑板协作 - LiuHao AI OS 高级示例
+黑板协作 - Jarvis AI OS 高级示例
 
 本示例演示黑板架构模式的多智能体协作：
 1. 多个 Agent 共享黑板
@@ -503,7 +503,7 @@ def demo_versioning_and_editing():
 def main():
     """运行所有黑板协作示例。"""
     print("\n" + "█" * 60)
-    print("  LiuHao AI OS - 黑板协作模式")
+    print("  Jarvis AI OS - 黑板协作模式")
     print("█" * 60)
 
     try:

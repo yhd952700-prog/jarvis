@@ -1,5 +1,5 @@
 # =============================================================================
-# LiuHao AI OS — 测试环境配置 (testing.yaml)
+# Jarvis AI OS — 测试环境配置 (testing.yaml)
 # =============================================================================
 # 用途：
 #   单元测试 / 集成测试 / CI（APP_ENV=testing）加载本文件。
@@ -58,7 +58,7 @@ redis:
   db: 15                            # 真实 Redis 场景下使用最高编号 db，避免污染
   password: ""
   max_connections: 5
-  key_prefix: "liuhao:test:"
+  key_prefix: "jarvis:test:"
   socket_timeout_seconds: 1
   ttl:
     session_seconds: 60
@@ -79,7 +79,7 @@ logging:
 # -----------------------------------------------------------------------------
 security:
   jwt:
-    # 不随包携带固定签名密钥；测试请显式注入 LIUHAO_JWT_SECRET。
+    # 不随包携带固定签名密钥；测试请显式注入 JARVIS_JWT_SECRET。
     secret: ""
     access_token_expire_minutes: 5
     refresh_token_expire_days: 1

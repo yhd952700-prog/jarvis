@@ -259,7 +259,7 @@ def test_chat_binds_profile_principal_from_token(client, monkeypatch):
                 "agent": self.principal,
             }
 
-    monkeypatch.setattr(chat_mod, "LiuHaoAssistant", FakeAssistant)
+    monkeypatch.setattr(chat_mod, "JarvisAssistant", FakeAssistant)
     r = client.post(
         "/v1/chat",
         json={"message": "hi", "session_id": "s9", "user_id": "carol"},
@@ -267,7 +267,7 @@ def test_chat_binds_profile_principal_from_token(client, monkeypatch):
     assert r.status_code == 200
     # user_id=carol 被忽略：画像主体仍是令牌主体。
     assert seen["profile_principal"] == _principal()
-    assert seen["principal"] == "liuhao-test-human-s9"  # 历史键含主体，跨用户隔离
+    assert seen["principal"] == "jarvis-test-human-s9"  # 历史键含主体，跨用户隔离
 
 
 def test_chat_without_user_id_backward_compatible(client, monkeypatch):
@@ -299,7 +299,7 @@ def test_chat_without_user_id_backward_compatible(client, monkeypatch):
                 "correlation_id": "c1", "agent": self.principal,
             }
 
-    monkeypatch.setattr(chat_mod, "LiuHaoAssistant", FakeAssistant)
+    monkeypatch.setattr(chat_mod, "JarvisAssistant", FakeAssistant)
     client.post("/v1/chat", json={"message": "hi", "session_id": "s8"})
     assert seen["profile_principal"] == _principal()
 
@@ -329,7 +329,7 @@ def test_sessions_exposes_token_owner(client, monkeypatch):
                 "correlation_id": "c", "agent": self.principal,
             }
 
-    monkeypatch.setattr(chat_mod, "LiuHaoAssistant", FakeAssistant)
+    monkeypatch.setattr(chat_mod, "JarvisAssistant", FakeAssistant)
     client.post("/v1/chat", json={"message": "hi", "session_id": "sa", "user_id": "dave"})
     d = client.get("/v1/chat/sessions").json()
     assert "sa" in d["sessions"]

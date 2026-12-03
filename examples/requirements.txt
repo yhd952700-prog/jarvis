@@ -1,4 +1,4 @@
-# LiuHao AI OS 示例依赖
+# Jarvis AI OS 示例依赖
 #
 # 安装方式: pip install -r examples/requirements.txt
 #

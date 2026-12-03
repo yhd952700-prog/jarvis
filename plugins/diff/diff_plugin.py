@@ -1,5 +1,5 @@
 """
-Diff & Patch Plugin for LiuHao AI OS
+Diff & Patch Plugin for Jarvis AI OS
 
 Provides text diff (unified, context, side-by-side), diff statistics,
 patch application, three-way merge interface, word-level diff,
@@ -85,7 +85,7 @@ class DiffPlugin(BasePlugin):
             name="diff",
             version="1.0.0",
             description="Text diff, patch application, and three-way merge",
-            author="LiuHao AI OS Team",
+            author="Jarvis AI OS Team",
             categories=["text", "utility", "development"],
             keywords=["diff", "patch", "merge", "compare", "unified", "text"],
             requires_internet=False,

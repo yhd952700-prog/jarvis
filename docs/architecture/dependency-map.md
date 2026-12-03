@@ -2,7 +2,7 @@
 
 > ⚠️ **Kernel 计数漂移**：本文 §3 基于 **12 Kernels × 10 DNA**。当前权威为 **14 Kernel**，以 [`spec/KERNEL-CANON.md`](../spec/KERNEL-CANON.md) 为准；本图为 Phase 1 时点扫描快照。
 
-> **生成方式**: Hermes 实跑扫描 `D:/LiuHao-AI-OS/` 当前代码库
+> **生成方式**: Hermes 实跑扫描 `D:/Jarvis-AI-OS/` 当前代码库
 > **Commit**: 4e967467
 > **范围**: 138 个 Python 源文件 + 6 个 lib 模块 + 39 个目录
 
@@ -76,7 +76,7 @@ src/                          # 138 .py files
 └── infra/                    # 基础设施
 
 libs/
-└── liuhao-core/              # 内部基础库 (6 modules)
+└── jarvis-core/              # 内部基础库 (6 modules)
     ├── circuit_breaker.py
     ├── retry.py
     ├── health.py
@@ -118,7 +118,7 @@ apps/
 | K07 插件沙箱 (Plugin Sandbox) | plugins/sandbox/ | JOCaSTA | 🟢 70% |
 | K08 RBAC + ABAC | security/{rbac,abac}.py | KAREN | 🟢 75% |
 | K09 审计 (Audit) | audit/ + security/audit_logger.py | ENOCH | 🟢 65% |
-| K10 可观测性 (Observability) | observability/ + libs/liuhao-core/metrics.py | ZOON | 🟡 40% |
+| K10 可观测性 (Observability) | observability/ + libs/jarvis-core/metrics.py | ZOON | 🟡 40% |
 | K11 灾备 (Disaster Recovery) | sre/disaster/ | (DNA 外) | 🔴 15% |
 | K12 弹性扩展 (Scaling) | sre/scaling/ | (DNA 外) | 🔴 20% |
 

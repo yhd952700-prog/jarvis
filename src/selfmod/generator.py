@@ -33,9 +33,9 @@ from .models import FileEdit
 from .patcher import generate_diff, read_text
 from .paths import PathPolicy
 
-CANDIDATE_SCHEMA = "liuhao.self-improve.candidate/1"
-UNFIXABLE_SCHEMA = "liuhao.self-improve.unfixable/1"
-RUN_SCHEMA = "liuhao.self-improve.generate-run/1"
+CANDIDATE_SCHEMA = "jarvis.self-improve.candidate/1"
+UNFIXABLE_SCHEMA = "jarvis.self-improve.unfixable/1"
+RUN_SCHEMA = "jarvis.self-improve.generate-run/1"
 
 #: Findings are untrusted input (they come from scanned comments and docs), so a
 #: finding id may never decide where a file is written.

@@ -6,7 +6,7 @@
    （``skill_import`` 解析、``skill_store`` 落盘）在这里收敛成展示口径，
    并提供纯函数筛选，HTTP 列表与目录面共用一份语义。
 2. **本地目录（catalog）**：机主把技能包（目录或 .zip）放进本地目录
-   ``<data>/skill_catalog/``（可用 ``LIUHAO_SKILL_CATALOG_DIR`` 覆盖），
+   ``<data>/skill_catalog/``（可用 ``JARVIS_SKILL_CATALOG_DIR`` 覆盖），
    这里扫描并用既有 ``inspect_path`` 预览解析——目录就是「库里有什么」，
    不连任何远程市场，不虚构远程版本。
 3. **更新提醒**：已装版本 vs 本地目录里同名包的版本，目录版本更高才
@@ -34,7 +34,7 @@ from .skill_store import SkillStore
 
 def catalog_dir() -> str:
     """本地技能库目录：库里可装的包就放在这里（目录或 .zip）。"""
-    override = os.environ.get("LIUHAO_SKILL_CATALOG_DIR")
+    override = os.environ.get("JARVIS_SKILL_CATALOG_DIR")
     if override:
         return override
     return os.path.join(data_root(), "skill_catalog")

@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import os
 
-os.environ.setdefault("LIUHAO_WORKSPACE_ROOT", os.environ.get("LIUHAO_WORKSPACE_ROOT", ""))
+os.environ.setdefault("JARVIS_WORKSPACE_ROOT", os.environ.get("JARVIS_WORKSPACE_ROOT", ""))
 
 import pytest
 from fastapi.testclient import TestClient
@@ -59,8 +59,8 @@ def _isolate(tmp_path, monkeypatch):
     monkeypatch.setattr(_plugin_mod, "_global_plugin_registry", _tmp_reg)
 
     # 重定向其他业务面依赖的环境变量（与 projects 测试一致）。
-    monkeypatch.setenv("LIUHAO_WORKSPACE_ROOT", str(tmp_path / "ws"))
-    monkeypatch.setenv("LIUHAO_ALERTS_STORE_PATH", str(tmp_path / "alerts.json"))
+    monkeypatch.setenv("JARVIS_WORKSPACE_ROOT", str(tmp_path / "ws"))
+    monkeypatch.setenv("JARVIS_ALERTS_STORE_PATH", str(tmp_path / "alerts.json"))
     monkeypatch.setenv("AUDIT_DB_PATH", str(tmp_path / "audit.db"))
     monkeypatch.setenv("HTTP_PROXY", "")
     monkeypatch.setenv("HTTPS_PROXY", "")

@@ -1,5 +1,5 @@
 """
-Performance Benchmark Framework for LiuHao AI OS
+Performance Benchmark Framework for Jarvis AI OS
 
 Provides:
 - Benchmark runner for throughput, latency, and concurrency testing

@@ -317,9 +317,9 @@ class FlightPlannerSolution(BaseSolution):
                 "weather analysis, fuel planning, safety checks, and "
                 "flight plan filing capabilities."
             ),
-            author="LiuHao AI OS",
+            author="Jarvis AI OS",
             tags=["aviation", "flight-planning", "weather", "fuel-optimization", "safety"],
-            min_liuhao_version="1.0.0",
+            min_jarvis_version="1.0.0",
         )
 
     def _build_config_schema(self) -> None:

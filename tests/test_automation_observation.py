@@ -177,16 +177,16 @@ def test_throttle_rejects_excess_captures_and_recovers():
     observer = _observer()
     service = ObservationService(observer, policy=policy)
 
-    assert service.observe(principal="liuhao", now=0.0).backend == "fake"
-    assert service.observe(principal="liuhao", now=1.0).backend == "fake"
+    assert service.observe(principal="jarvis", now=0.0).backend == "fake"
+    assert service.observe(principal="jarvis", now=1.0).backend == "fake"
     with pytest.raises(AutomationError) as excinfo:
-        service.observe(principal="liuhao", now=2.0)
+        service.observe(principal="jarvis", now=2.0)
     assert excinfo.value.reason == "observation_rate_limited"
     # 被节流拒绝时不应真的去采一次。
     assert observer.calls == 2
 
     # 窗口滑过后恢复。
-    assert service.observe(principal="liuhao", now=6.0).backend == "fake"
+    assert service.observe(principal="jarvis", now=6.0).backend == "fake"
     assert observer.calls == 3
 
 
@@ -205,16 +205,16 @@ def test_disable_and_enable_observation():
     policy = ObservationPolicy(enabled=True)
     service = ObservationService(_observer(), policy=policy)
 
-    assert service.observe(principal="liuhao", now=0.0) is not None
+    assert service.observe(principal="jarvis", now=0.0) is not None
     policy.disable("privacy")
     assert policy.enabled is False
     with pytest.raises(AutomationError) as excinfo:
-        service.observe(principal="liuhao", now=1.0)
+        service.observe(principal="jarvis", now=1.0)
     assert excinfo.value.reason == "observation_disabled"
 
     policy.enable()
     assert policy.enabled is True
-    assert service.observe(principal="liuhao", now=2.0) is not None
+    assert service.observe(principal="jarvis", now=2.0) is not None
 
 
 # ---------------------------------------------------------------- 隐私审计
@@ -227,7 +227,7 @@ def test_audit_stores_only_length_and_hash(tmp_path):
     )
 
     observation = service.observe(
-        principal="liuhao", scope=TargetScope.SCREEN, now=0.0
+        principal="jarvis", scope=TargetScope.SCREEN, now=0.0
     )
     events = store.query_events(event_type=AuditEventType.AUTOMATION_OBSERVATION)
 
@@ -256,7 +256,7 @@ def test_observation_audit_is_a_separate_event_type(tmp_path):
     service = ObservationService(
         _observer(), policy=ObservationPolicy(enabled=True), audit=audit
     )
-    service.observe(principal="liuhao", now=0.0)
+    service.observe(principal="jarvis", now=0.0)
 
     assert len(store.query_events(event_type=AuditEventType.AUTOMATION_OBSERVATION)) == 1
     assert store.query_events(event_type=AuditEventType.AUTOMATION_ACTION) == []
@@ -281,7 +281,7 @@ def test_audit_caps_detail_rows_but_keeps_true_counts(tmp_path):
         audit=audit,
         max_windows=25,
     )
-    service.observe(principal="liuhao", scope=TargetScope.SCREEN, now=0.0)
+    service.observe(principal="jarvis", scope=TargetScope.SCREEN, now=0.0)
 
     details = store.query_events(
         event_type=AuditEventType.AUTOMATION_OBSERVATION
@@ -301,7 +301,7 @@ def test_tools_gate_on_human_principal_and_admin_switch(tmp_path):
     policy = ObservationPolicy(enabled=True)
 
     tools = build_observation_tools(
-        "liuhao",
+        "jarvis",
         metadata={"kind": "human"},
         policy=policy,
         observer=_observer(),
@@ -330,7 +330,7 @@ def test_tools_gate_on_human_principal_and_admin_switch(tmp_path):
     admin_off = ObservationPolicy(env={OBSERVE_ENV: "0"})
     assert (
         build_observation_tools(
-            "liuhao",
+            "jarvis",
             metadata={"kind": "human"},
             policy=admin_off,
             observer=_observer(),
@@ -344,7 +344,7 @@ def test_tools_capture_disable_enable_flow(tmp_path):
     audit, _store = _audit(tmp_path)
     policy = ObservationPolicy(enabled=True)
     tools = build_observation_tools(
-        "liuhao",
+        "jarvis",
         metadata={"kind": "human"},
         policy=policy,
         observer=_observer(),
@@ -374,7 +374,7 @@ def test_tools_capture_disable_enable_flow(tmp_path):
 def test_capture_rejects_unknown_scope(tmp_path):
     audit, _store = _audit(tmp_path)
     tools = build_observation_tools(
-        "liuhao",
+        "jarvis",
         metadata={"kind": "human"},
         policy=ObservationPolicy(enabled=True),
         observer=_observer(),
@@ -529,7 +529,7 @@ def test_windows_observer_real_smoke():
 
 
 # ---------------------------------------------------------------- 内核工具表接线
-_KERNEL_PRINCIPAL_BASE = "liuhao-kernel-observation"
+_KERNEL_PRINCIPAL_BASE = "jarvis-kernel-observation"
 
 _READ_ONLY_OBSERVATION_TOOLS = {
     "automation.observation.capture",

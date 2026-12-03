@@ -1,4 +1,4 @@
-"""Solution template CLI commands for LiuHao AI OS.
+"""Solution template CLI commands for Jarvis AI OS.
 
 Provides command-line interface for solution template management:
 - solution list, solution info, solution deploy
@@ -19,13 +19,13 @@ from typing import Any, Dict, List, Optional
 
 
 def _demo_seed_enabled() -> bool:
-    """Demo seed data is opt-in only (env LIUHAO_DEMO_SEED=1).
+    """Demo seed data is opt-in only (env JARVIS_DEMO_SEED=1).
 
     Without it no solution templates or deployments exist; sample
     solutions must never be mixed into production-facing state by
     default.
     """
-    return os.environ.get("LIUHAO_DEMO_SEED") == "1"
+    return os.environ.get("JARVIS_DEMO_SEED") == "1"
 
 
 def _uptime_seconds(deployed_at: Optional[str]) -> Optional[float]:
@@ -97,7 +97,7 @@ class SolutionManager:
     def _seed_sample_data(self) -> None:
         """Seed with sample solution data (demo mode only).
 
-        Only runs when LIUHAO_DEMO_SEED=1. The templates/deployment
+        Only runs when JARVIS_DEMO_SEED=1. The templates/deployment
         below are fictional demo data, never production state.
         """
         templates = [
@@ -107,7 +107,7 @@ class SolutionManager:
                 "Automated customer support with AI agents",
                 "customer_service",
                 "1.2.0",
-                "liuhao",
+                "jarvis",
                 ["support", "customer", "chat"],
                 ["executor", "analyst"],
                 ["plugin-slack"],
@@ -118,7 +118,7 @@ class SolutionManager:
                 "Automated code review and quality analysis",
                 "development",
                 "2.0.0",
-                "liuhao",
+                "jarvis",
                 ["code-review", "devops", "quality"],
                 ["critic", "analyst"],
                 ["plugin-github"],
@@ -129,7 +129,7 @@ class SolutionManager:
                 "AI-powered research and literature review",
                 "research",
                 "1.0.0",
-                "liuhao",
+                "jarvis",
                 ["research", "analysis", "writing"],
                 ["researcher", "analyst", "writer"],
                 [],

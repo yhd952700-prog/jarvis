@@ -22,10 +22,10 @@
 | `4951f6ec` | fix(launcher) | 原生启动未加载仓库根 `.env`，`SECRET_KEY`/`APP_ENV` 对网关不可见；新增 `_load_dotenv(override=False)` |
 | `c416386d` | fix(security) | Bandit HIGH 6→0（`usedforsecurity=False` ×5，`# nosec B602` ×1） |
 | `ed60038d` | fix(guardrails) | C-2 的 HIGH 动作强制审计证据，缺 `AUDIT_DB_PATH` 时 `AuditStore()` 拒绝回落冻结的 HC-01 库；脚本自带临时审计库。P4 越界断言改走 `ActionExecutor`（`capability_executor` 失败即 raise，不会返回结果字典） |
-| `e98e81ea` | fix(auth) | 令牌 `sub` 是身份 id（`human:liuhao`），`/v1/auth/me` 只按 principal 查 → `still_human=false`；改为双键空间解析 |
+| `e98e81ea` | fix(auth) | 令牌 `sub` 是身份 id（`human:jarvis`），`/v1/auth/me` 只按 principal 查 → `still_human=false`；改为双键空间解析 |
 | `b330d539` | fix(deps) | 门禁同时扫 `scripts/`，`dotenv` 能 import 但未在 `pyproject.toml` 声明 |
 | `f588006b` | fix(observability) | `AlertStore._save` 先截断再多次 dump，并发写留下空文件/半截 JSON，`_load` 解析失败后整库重置（CI 3.11 的 `/v1/alerts/rules` count=0）；改 `RLock` + `mkstemp` + `os.replace` |
-| `5118743e` | fix(guardrails) | 守卫 job 无审计通道 → C-3 评估阶段 fail-closed 成 `verdict=error`；把 `LIUHAO_WORKSPACE_ROOT`/`AUDIT_DB_PATH`/`LIUHAO_ALERTS_STORE_PATH` 钉到 `RUNNER_TEMP`。P6 接受 `unauthorized_success`（C-1 记录态的诚实标记） |
+| `5118743e` | fix(guardrails) | 守卫 job 无审计通道 → C-3 评估阶段 fail-closed 成 `verdict=error`；把 `JARVIS_WORKSPACE_ROOT`/`AUDIT_DB_PATH`/`JARVIS_ALERTS_STORE_PATH` 钉到 `RUNNER_TEMP`。P6 接受 `unauthorized_success`（C-1 记录态的诚实标记） |
 | `0f4dcbda` | docs | KERNEL-CANON §1 十行 + 合计按 HEAD 复算（12375→13201 / 20253→21118）；修 4 条死链；索引 125→187，补 59 篇与 4 个目录 |
 
 ## 3. CI 运行序列（真实查询，`gh run view`）
@@ -79,8 +79,8 @@ scripts/verify_p6_real_execution.py -> RESULT: PASS, exit=0
 启动命令（`.env` 已由 `4951f6ec` 加载；JWT 密钥来自本机环境变量，不写入仓库）：
 
 ```powershell
-$env:LIUHAO_JWT_SECRET = '<本机密钥>'
-.venv\Scripts\python.exe -u scripts/start_liuhao.py --single-port --api-port 8099
+$env:JARVIS_JWT_SECRET = '<本机密钥>'
+.venv\Scripts\python.exe -u scripts/start_jarvis.py --single-port --api-port 8099
 ```
 
 启动器输出：
@@ -104,7 +104,7 @@ SUMMARY: 15 passed / 0 failed
 | `/v1/health` | 200，status=ok，provider=ollama/real/simulated=False |
 | `/v1/auth/config` | 200 |
 | `/v1/auth/login`（错密码） | 401（拒绝，不崩） |
-| `/v1/auth/me` | 200，principal=`human:liuhao`，display_name=`Liu Hao`，scope=`L0`，status=`active`，`still_human=true` |
+| `/v1/auth/me` | 200，principal=`human:jarvis`，display_name=`Liu Hao`，scope=`L0`，status=`active`，`still_human=true` |
 | `/v1/dashboard/summary` | 200，status=ready，model=qwen2.5:3b |
 | `/v1/dashboard/roster` | 200，8 层 |
 | `/v1/identity/summary` | 200，19 principals（agent 1 / service 1 / human 17） |
@@ -120,9 +120,9 @@ SUMMARY: 15 passed / 0 failed
 
 - 启动时路由层打印两条 `REFUSING registry row ... integrity tag` 警告：
   `data/human_identities.sqlite3` 里有测试遗留行（`audit.operator`、
-  `persist1-human`）未带 `LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY` 完整性标签，
+  `persist1-human`）未带 `JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY` 完整性标签，
   因此被拒绝计入身份总数（19 而非 21）。这是**本地数据**问题，干净 checkout
-  的 CI 不触发；真实人类行 `human:liuhao` 校验通过（`/v1/auth/me` 的
+  的 CI 不触发；真实人类行 `human:jarvis` 校验通过（`/v1/auth/me` 的
   `still_human=true` 即为证据）。
 - 本地告警：`[ALERT][HIGH] Audit Log Sync Lag 60-68s`、`[ALERT][MEDIUM]
   High P99 Latency 3.3s`（单机 3B 模型 + 无外部审计同步），非阻断。
@@ -150,13 +150,13 @@ verify_doc_links.py          -> 0 dangling（689 条相对链接）
 
 `scripts/verify_deployment_gate_vars.py` 在 CI 中会报 11 条 findings：
 
-- 8 × `gate-var-never-set`：`LIUHAO_EXECUTOR_FENCE`、
-  `LIUHAO_REQUIRE_EXECUTOR_FENCE`、`LIUHAO_POSTURE_STRICT`、
-  `AUDIT_DB_BACKUP_PATH`、`LIUHAO_EXECUTOR_FENCE_LEASE_DIR`、
-  `LIUHAO_SANDBOX_ENFORCE`、`LIUHAO_EXECUTOR_FENCE_MAX_EXECUTORS`、
-  `LIUHAO_API_KEY_STORE`
-- 3 × `unclassified-gate-candidate`：`LIUHAO_ALLOW_SIMULATED_EXECUTION`、
-  `LIUHAO_CONSOLE_DIST`、`LIUHAO_WORKSPACE_ROOT`
+- 8 × `gate-var-never-set`：`JARVIS_EXECUTOR_FENCE`、
+  `JARVIS_REQUIRE_EXECUTOR_FENCE`、`JARVIS_POSTURE_STRICT`、
+  `AUDIT_DB_BACKUP_PATH`、`JARVIS_EXECUTOR_FENCE_LEASE_DIR`、
+  `JARVIS_SANDBOX_ENFORCE`、`JARVIS_EXECUTOR_FENCE_MAX_EXECUTORS`、
+  `JARVIS_API_KEY_STORE`
+- 3 × `unclassified-gate-candidate`：`JARVIS_ALLOW_SIMULATED_EXECUTION`、
+  `JARVIS_CONSOLE_DIST`、`JARVIS_WORKSPACE_ROOT`
 
 仓库自身在 `ci.yml:738` 注释与 `docs/ci/gate-exemptions.md` 明确写明这是
 **open human adjudication / task #250**、「honest repository verdict, not a
@@ -190,7 +190,7 @@ wiring gap」。按硬边界（不得改验收标准造假绿、不得擅自武�
 | `afd67c3a` | test(chat) | 离线桩改打 `resolve_provider` 接缝（热加载后旧的 `get_provider` 名已不参与网关路径） |
 | `f70c953c` | chore | `.gitignore` 忽略本地 `*.gguf` 权重（防止 1.8 GB 二进制误提交） |
 | `cd7c9fd3` | docs(ci) | 补本文件 §7 |
-| `4384059d` | test(auth) | 令牌脚本用例同时隔离 `LIUHAO_AUTH_SECRETS_FILE` |
+| `4384059d` | test(auth) | 令牌脚本用例同时隔离 `JARVIS_AUTH_SECRETS_FILE` |
 | `2b1ce894` | fix(api) | 用 `verify_openapi_contract.py --write` 同步 openapi.yaml（58 → 64 paths） |
 | `33145002` | test(audit) | 伪造签名用例改为"必然与原文不同"，修掉 1/64 概率的偶发失败 |
 | `401b7d59` | test(identity) | R-15b 运行时探针与 HC-11 / U6 的"强制密钥"语义对齐（16/22 → 24/24） |
@@ -202,8 +202,8 @@ wiring gap」。按硬边界（不得改验收标准造假绿、不得擅自武�
   `data/model_registry.sqlite3`（`data/` 已 gitignore）；不引入 ORM 迁移框架，
   与既有 `ConversationStore` 同款约定。
 - **密钥**：`AesGcmCipher`（AES-256-GCM），AAD=`ai-model:{id}`，密文
-  `enc:v1:<b64 nonce>:<b64 ct>`；密钥来源 `LIUHAO_MODEL_CONFIG_KEY`（SHA-256 派生）
-  或 `LIUHAO_MODEL_CONFIG_KEY_FILE`（默认 `data/model_config.key`，自动生成）。
+  `enc:v1:<b64 nonce>:<b64 ct>`；密钥来源 `JARVIS_MODEL_CONFIG_KEY`（SHA-256 派生）
+  或 `JARVIS_MODEL_CONFIG_KEY_FILE`（默认 `data/model_config.key`，自动生成）。
   拿不到密钥时**拒绝保存**（fail-closed），不以明文落盘。接口响应只返回
   `api_key_masked`；非 `enc:v1:` 前缀的存量值拒绝按明文使用。
 - **热加载**：`resolve_provider(model_id)` 每次请求重新从注册表解析并即时构造
@@ -227,7 +227,7 @@ POST /v1/models/{id}/test                ok, latency=3343ms（真实最小请求
 POST /v1/chat/completions                '5'（保存后立即生效）
 POST /v1/models (mock + 假密钥)          -> 响应 sk-e…9876，无 enc:v1: 前缀
 sqlite api_key_enc                       密文，且整行不含明文
-同一会话即时切默认 → mock                 reply 以 "LiuHao AI OS status:" 开头
+同一会话即时切默认 → mock                 reply 以 "Jarvis AI OS status:" 开头
 model_id 指定 ollama                      '你好！有什么可以帮助你的吗？'
 DELETE 默认 mock → 提升 e2b958b7be12      对话即时回落 ollama '5'
 GET  /v1/health                          type=ollama mode=real simulated=false source=model_config
@@ -266,7 +266,7 @@ WCAG-AA 审计（本地 Chrome + demo 人类 `ceo`，3 种视口 × 19 页）真
 
 ### 7.5 全量本地回归（最终树 `401b7d59`）
 
-先清除外部注入的身份环境变量（`LIUHAO_HUMAN_IDENTITIES_DB/_BACKEND/_INTEGRITY_KEY`），
+先清除外部注入的身份环境变量（`JARVIS_HUMAN_IDENTITIES_DB/_BACKEND/_INTEGRITY_KEY`），
 再跑 `python -m pytest tests/ -q --tb=short`：
 
 ```
@@ -289,8 +289,8 @@ CI 3.11 / 3.12 两腿该用例   均通过
 
 上一轮 `guardrails` / `guardrails-extended` 里被更早的失败步挡住、从未真正执行到的
 脚本，这次全部本地跑了一遍（Windows 原生、`.venv`、按 CI 的隔离环境变量：
-`LIUHAO_WORKSPACE_ROOT` / `AUDIT_DB_PATH` / `LIUHAO_ALERTS_STORE_PATH` 指向临时目录，
-并清除本机 Trae shell 注入的 `LIUHAO_HUMAN_IDENTITIES_*`，以复现 CI 的无密钥姿态）。
+`JARVIS_WORKSPACE_ROOT` / `AUDIT_DB_PATH` / `JARVIS_ALERTS_STORE_PATH` 指向临时目录，
+并清除本机 Trae shell 注入的 `JARVIS_HUMAN_IDENTITIES_*`，以复现 CI 的无密钥姿态）。
 
 **三个探针漂移（代码已正确，探针过期）—— 已修并提交 `7149a540`：**
 
@@ -317,17 +317,17 @@ HC-09 / HC-10 的 durability 仍按设计记为 **UNVERIFIED（记录项，不�
 （写入 `SEED_GATES` 还是带理由的 `ALLOWLIST`）：
 
 ```
-LIUHAO_EXECUTOR_FENCE                     gate-var-never-set
-LIUHAO_REQUIRE_EXECUTOR_FENCE              gate-var-never-set
-LIUHAO_POSTURE_STRICT                      seed-entry-read-indirectly
+JARVIS_EXECUTOR_FENCE                     gate-var-never-set
+JARVIS_REQUIRE_EXECUTOR_FENCE              gate-var-never-set
+JARVIS_POSTURE_STRICT                      seed-entry-read-indirectly
 AUDIT_DB_BACKUP_PATH                       gate-var-never-set
-LIUHAO_EXECUTOR_FENCE_LEASE_DIR            gate-var-never-set
-LIUHAO_SANDBOX_ENFORCE                     gate-var-never-set
-LIUHAO_EXECUTOR_FENCE_MAX_EXECUTORS        gate-var-never-set
-LIUHAO_API_KEY_STORE                       gate-var-never-set
-LIUHAO_ALLOW_SIMULATED_EXECUTION           unclassified-gate-candidate
-LIUHAO_CONSOLE_DIST                        unclassified-gate-candidate
-LIUHAO_WORKSPACE_ROOT                      unclassified-gate-candidate
+JARVIS_EXECUTOR_FENCE_LEASE_DIR            gate-var-never-set
+JARVIS_SANDBOX_ENFORCE                     gate-var-never-set
+JARVIS_EXECUTOR_FENCE_MAX_EXECUTORS        gate-var-never-set
+JARVIS_API_KEY_STORE                       gate-var-never-set
+JARVIS_ALLOW_SIMULATED_EXECUTION           unclassified-gate-candidate
+JARVIS_CONSOLE_DIST                        unclassified-gate-candidate
+JARVIS_WORKSPACE_ROOT                      unclassified-gate-candidate
 ```
 
 这 11 条是**人工决策项**：等于替产品决定"未设置时这个开关意味着开还是关"，

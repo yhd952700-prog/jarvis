@@ -470,7 +470,7 @@ def get_audit_kernel() -> AuditKernel:
 
     The production singleton is the ONLY construction that writes the HWM
     telemetry file: it resolves a real path from ``AUDIT_KERNEL_HWM_PATH`` or a
-    default under the ``~/.liuhao`` data dir (distinct from the crypto logger's
+    default under the ``~/.jarvis`` data dir (distinct from the crypto logger's
     ``audit_hwm.json`` to avoid counter collision). Direct constructions keep
     ``hwm_path=None`` (file writing disabled) unless they opt in explicitly.
     """
@@ -487,7 +487,7 @@ def get_audit_kernel() -> AuditKernel:
         else:
             hwm_path = resolve_store_path(
                 "audit_kernel_hwm.json",
-                os.path.join(os.path.expanduser("~"), ".liuhao", "audit_kernel_hwm.json"),
+                os.path.join(os.path.expanduser("~"), ".jarvis", "audit_kernel_hwm.json"),
             )
         try:
             os.makedirs(os.path.dirname(hwm_path), exist_ok=True)

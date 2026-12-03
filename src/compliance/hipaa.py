@@ -1,5 +1,5 @@
 """
-HIPAA compliance module for LiuHao AI OS.
+HIPAA compliance module for Jarvis AI OS.
 
 Implements HIPAA (Health Insurance Portability and Accountability Act)
 compliance features including PHI handling, access controls, audit

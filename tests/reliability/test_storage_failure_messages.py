@@ -126,17 +126,17 @@ def _configure_offline_gateway(monkeypatch, tmp_path):
     base = tmp_path / "instance"
     base.mkdir(parents=True, exist_ok=True)
     values = {
-        "LIUHAO_HUMAN_IDENTITIES_BACKEND": "file",
-        "LIUHAO_HUMAN_IDENTITIES_FILE": str(base / "identities.json"),
-        "LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY": "reliability-integrity-key",
-        "LIUHAO_AUTH_SECRETS_FILE": str(base / "auth_secrets.json"),
-        "LIUHAO_ACCOUNT_SETTINGS_FILE": str(base / "account_settings.json"),
-        "LIUHAO_ACCOUNT_USAGE_DB": str(base / "account_usage.sqlite3"),
+        "JARVIS_HUMAN_IDENTITIES_BACKEND": "file",
+        "JARVIS_HUMAN_IDENTITIES_FILE": str(base / "identities.json"),
+        "JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY": "reliability-integrity-key",
+        "JARVIS_AUTH_SECRETS_FILE": str(base / "auth_secrets.json"),
+        "JARVIS_ACCOUNT_SETTINGS_FILE": str(base / "account_settings.json"),
+        "JARVIS_ACCOUNT_USAGE_DB": str(base / "account_usage.sqlite3"),
         "CONVERSATION_DB_PATH": str(base / "conversation_store.db"),
-        "LIUHAO_WORKSPACE_ROOT": str(base / "workspace"),
-        "LIUHAO_MODEL_CONFIG_DB": str(base / "model_config.sqlite3"),
-        "LIUHAO_MODEL_CONFIG_KEY_FILE": str(base / "model_config_key.bin"),
-        "LIUHAO_CHAT_DEDUP_WINDOW_SECONDS": "8",
+        "JARVIS_WORKSPACE_ROOT": str(base / "workspace"),
+        "JARVIS_MODEL_CONFIG_DB": str(base / "model_config.sqlite3"),
+        "JARVIS_MODEL_CONFIG_KEY_FILE": str(base / "model_config_key.bin"),
+        "JARVIS_CHAT_DEDUP_WINDOW_SECONDS": "8",
     }
     for key, value in values.items():
         monkeypatch.setenv(key, value)

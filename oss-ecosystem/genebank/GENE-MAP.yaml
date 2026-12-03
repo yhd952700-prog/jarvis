@@ -1,4 +1,4 @@
-# 《鎏灏开源能力基因库》—— 12 类基因的能力地图
+# 《贾维斯开源能力基因库》—— 12 类基因的能力地图
 #
 # 这份文件不是"想要的能力清单"，而是**账单**：
 #   每一类都说清楚「今天谁在承担、处在什么水位、缺的到底是什么」。
@@ -41,7 +41,7 @@ genebank:
   # ---------------------------------------------------------------- 4
   - slug: data-capability
     name: 数据能力
-    carrier: "运行时 sqlite（liuhao_ai_os.db / memory_store.db / audit_store.db）+ alembic"
+    carrier: "运行时 sqlite（jarvis_ai_os.db / memory_store.db / audit_store.db）+ alembic"
     level: THIN
     gap: "两套互不相干的链路（业务数据不走 alembic）；audit_store.db 已逾 33MB。缺列式查询与跨进程共享状态层（无 Redis）。"
     target_sources: [27, 29, 32, 33, 34]
@@ -51,7 +51,7 @@ genebank:
     name: 搜索能力
     carrier: "UNKNOWN —— capability-registry.yaml 中未见专用搜索条目"
     level: UNKNOWN
-    gap: "需补一轮代码事实核查确认是否已存在检索实现。**在核定前，不对外声称鎏灏有搜索能力。** 若确为空白，则 BM25+向量的混合检索是 RAG 的必备地基。"
+    gap: "需补一轮代码事实核查确认是否已存在检索实现。**在核定前，不对外声称贾维斯有搜索能力。** 若确为空白，则 BM25+向量的混合检索是 RAG 的必备地基。"
     target_sources: [30, 16]
 
   # ---------------------------------------------------------------- 6

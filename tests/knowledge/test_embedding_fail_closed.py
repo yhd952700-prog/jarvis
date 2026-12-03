@@ -18,7 +18,7 @@
 ------------------------
 * 未 opt-in：``embed()`` 必须把 ``ProviderNotConfiguredError`` **原样抛出**，绝不
   返回全零向量；
-* opt-in 模拟（``LIUHAO_ALLOW_SIMULATED_EXECUTION=1``，复用仓库既有契约）：允许返回
+* opt-in 模拟（``JARVIS_ALLOW_SIMULATED_EXECUTION=1``，复用仓库既有契约）：允许返回
   provider 标注的模拟向量；
 * 显式声明的 ``mock`` provider 仍按契约返回零向量——那是**诚实契约**，不是吞错，
   其行为不得改变。
@@ -31,7 +31,7 @@ import pytest
 from src.knowledge.embedding import EmbeddingPipeline, embed_text
 from src.providers.llm_base import ProviderNotConfiguredError
 
-_OPT_IN = "LIUHAO_ALLOW_SIMULATED_EXECUTION"
+_OPT_IN = "JARVIS_ALLOW_SIMULATED_EXECUTION"
 
 
 @pytest.fixture(autouse=True)

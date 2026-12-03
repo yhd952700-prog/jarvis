@@ -40,8 +40,8 @@ def ws(tmp_path, monkeypatch):
     """隔离工作区（goals/journal/产物都落在临时目录）。"""
     root = tmp_path / "ws"
     (root / "notes").mkdir(parents=True)
-    monkeypatch.setenv("LIUHAO_WORKSPACE_ROOT", str(root))
-    monkeypatch.setenv("LIUHAO_BUTLER_MODEL", "0")
+    monkeypatch.setenv("JARVIS_WORKSPACE_ROOT", str(root))
+    monkeypatch.setenv("JARVIS_BUTLER_MODEL", "0")
     monkeypatch.setenv("AUDIT_DB_PATH", str(tmp_path / "audit.db"))
     ai_management.AIStateManager._instance = None
     yield root
@@ -49,7 +49,7 @@ def ws(tmp_path, monkeypatch):
 
 
 def _seed(ws: Path, entry: dict) -> None:
-    (ws / "liuhao_goals.json").write_text(
+    (ws / "jarvis_goals.json").write_text(
         json.dumps({entry["goal_id"]: entry}, ensure_ascii=False),
         encoding="utf-8",
     )
@@ -157,7 +157,7 @@ class TestBootReconciliation:
             _task("t2", "第二步", "running"),
         ]))
         _boot(ws)
-        goals_path = ws / "liuhao_goals.json"
+        goals_path = ws / "jarvis_goals.json"
         first_bytes = goals_path.read_bytes()
         first_entry = json.loads(first_bytes)["g-crash"]
         assert first_entry["state"] == "interrupted"
@@ -284,7 +284,7 @@ CHILD_TEMPLATE = Template(r'''
 import json, os, sys, time
 sys.path.insert(0, $REPO_PATH)
 MODE = os.environ["CRASH_MODE"]
-WS = os.environ["LIUHAO_WORKSPACE_ROOT"]
+WS = os.environ["JARVIS_WORKSPACE_ROOT"]
 GOALS = {
     "before": "write a file notes/crash-before.txt containing 'before content'",
     "mid": "write a file notes/crash-mid.txt containing '$MID_CONTENT'",
@@ -352,8 +352,8 @@ def _spawn_crash_child(ws: Path, mode: str) -> subprocess.Popen:
     )
     env = dict(os.environ)
     env.update({
-        "LIUHAO_WORKSPACE_ROOT": str(ws),
-        "LIUHAO_BUTLER_MODEL": "0",
+        "JARVIS_WORKSPACE_ROOT": str(ws),
+        "JARVIS_BUTLER_MODEL": "0",
         "AUDIT_DB_PATH": str(ws.parent / "audit.db"),
         "CRASH_MODE": mode,
         "PYTHONPATH": str(REPO_ROOT),
@@ -384,7 +384,7 @@ def _child_output(proc: subprocess.Popen) -> str:
 
 
 def _read_goals(ws: Path) -> dict:
-    path = ws / "liuhao_goals.json"
+    path = ws / "jarvis_goals.json"
     try:
         return json.loads(path.read_text(encoding="utf-8"))
     except Exception:
@@ -556,7 +556,7 @@ class TestRealKillRecovery:
             _shutdown(proc)
 
         _boot(ws)
-        goals_path = ws / "liuhao_goals.json"
+        goals_path = ws / "jarvis_goals.json"
         first_bytes = goals_path.read_bytes()
         first_entry = _single_entry(json.loads(first_bytes))
         assert first_entry["state"] == "interrupted"

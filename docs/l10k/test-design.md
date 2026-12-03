@@ -1,7 +1,7 @@
 # L10K Baseline Test Design — Verified Human Leverage (VHL)
 
 > **Date**: 2026-09-05
-> **Standard**: LIUHAO X v3.0 — Phase 21 Acceptance（原文引用 "Definition Lock §141"；该节号**命名空间不可判定**，见文末「附录 A · 节号溯源说明」）
+> **Standard**: Jarvis v3.0 — Phase 21 Acceptance（原文引用 "Definition Lock §141"；该节号**命名空间不可判定**，见文末「附录 A · 节号溯源说明」）
 > **Owner**: Hermes / MVP Development Expert Team PM (大湾区靓仔)
 
 ---
@@ -23,9 +23,9 @@
 |----------|-------------|-------------|
 | **Human Only** | 人类单独完成任务 | 计时器 + 专家评估 |
 | **Copilot** | GitHub Copilot / Cursor 等 IDE 助手 | 标准化任务 + 计时 |
-| **Single Agent** | 单一 LIUHAO Agent 完成 | Agent Runtime + 计时 |
+| **Single Agent** | 单一 JARVIS Agent 完成 | Agent Runtime + 计时 |
 | **Multi-Agent** | 多 Agent 协作完成 | Agent Factory + 计时 |
-| **LIUHAO X** | 完整 LIUHAO X 系统 | Full Stack + 计时 |
+| **Jarvis** | 完整 Jarvis 系统 | Full Stack + 计时 |
 
 ---
 
@@ -106,7 +106,7 @@ Overall VHL = Σ(Verified_Value_Output_i) / Σ(Human_Active_Minutes_i)
 
 ## 6. Reporting Template
 
-| Metric | Human Only | Copilot | Single Agent | Multi-Agent | LIUHAO X |
+| Metric | Human Only | Copilot | Single Agent | Multi-Agent | Jarvis |
 |--------|------------|---------|--------------|-------------|----------|
 | T1 VHL |  |  |  |  |  |
 | T2 VHL |  |  |  |  |  |
@@ -122,7 +122,7 @@ Overall VHL = Σ(Verified_Value_Output_i) / Σ(Human_Active_Minutes_i)
 
 ## 7. Execution Procedure
 
-1. **Environment Setup**: Clean LIUHAO X deployment (Phase 22 complete)
+1. **Environment Setup**: Clean Jarvis deployment (Phase 22 complete)
 2. **Expert Recruitment**: 3 domain experts (procurement, finance, legal)
 3. **Calibration Run**: All 5 baselines on T1 (warm-up)
 4. **Official Run**: Each baseline completes T1-T5 sequentially
@@ -136,10 +136,10 @@ Overall VHL = Σ(Verified_Value_Output_i) / Σ(Human_Active_Minutes_i)
 
 | Criterion | Threshold |
 |-----------|-----------|
-| LIUHAO X VHL > Human Only VHL | ≥ 2.0x |
-| LIUHAO X VHL > Copilot VHL | ≥ 1.5x |
-| LIUHAO X VHL > Single Agent VHL | ≥ 1.3x |
-| LIUHAO X VHL > Multi-Agent VHL | ≥ 1.1x |
+| Jarvis VHL > Human Only VHL | ≥ 2.0x |
+| Jarvis VHL > Copilot VHL | ≥ 1.5x |
+| Jarvis VHL > Single Agent VHL | ≥ 1.3x |
+| Jarvis VHL > Multi-Agent VHL | ≥ 1.1x |
 | Verification Rate | ≥ 90% |
 | Security Incidents | 0 Critical |
 | Cost per VHL | < Human Only cost |
@@ -157,7 +157,7 @@ from src.l10k.tasks import T1_SIMPLE, T2_STANDARD, T3_COMPLEX, T4_LONG_HORIZON, 
 class TestL10KBaseline:
     """L10K VHL Baseline Tests"""
     
-    @pytest.mark.parametrize("baseline", ["human_only", "copilot", "single_agent", "multi_agent", "liuhao_x"])
+    @pytest.mark.parametrize("baseline", ["human_only", "copilot", "single_agent", "multi_agent", "jarvis_x"])
     @pytest.mark.parametrize("task", [T1_SIMPLE, T2_STANDARD, T3_COMPLEX, T4_LONG_HORIZON, T5_ORG])
     def test_vhl_baseline(self, baseline, task):
         runner = VHLRunner(baseline=baseline)
@@ -170,17 +170,17 @@ class TestL10KBaseline:
         self.record_metrics(baseline, task, result)
     
     def test_overall_vhl_superiority(self):
-        """LIUHAO X must outperform all baselines"""
-        liuhao_vhl = self.get_overall_vhl("liuhao_x")
+        """Jarvis must outperform all baselines"""
+        jarvis_vhl = self.get_overall_vhl("jarvis_x")
         human_vhl = self.get_overall_vhl("human_only")
         copilot_vhl = self.get_overall_vhl("copilot")
         single_vhl = self.get_overall_vhl("single_agent")
         multi_vhl = self.get_overall_vhl("multi_agent")
         
-        assert liuhao_vhl >= 2.0 * human_vhl
-        assert liuhao_vhl >= 1.5 * copilot_vhl
-        assert liuhao_vhl >= 1.3 * single_vhl
-        assert liuhao_vhl >= 1.1 * multi_vhl
+        assert jarvis_vhl >= 2.0 * human_vhl
+        assert jarvis_vhl >= 1.5 * copilot_vhl
+        assert jarvis_vhl >= 1.3 * single_vhl
+        assert jarvis_vhl >= 1.1 * multi_vhl
 ```
 
 ---
@@ -189,7 +189,7 @@ class TestL10KBaseline:
 
 | Component | Requirement |
 |-----------|-------------|
-| LIUHAO X | Phase 22 Production Hardening complete |
+| Jarvis | Phase 22 Production Hardening complete |
 | Verification Gates | All 6 gates operational |
 | Cost Tracking | Token usage + model pricing |
 | Audit | Full audit trail per task |

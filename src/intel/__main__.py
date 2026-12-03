@@ -1,7 +1,7 @@
 """OSI 命令行入口：``python -m src.intel --repos ...``。
 
 真实网络默认关闭；显式 ``--allow-network`` 或环境变量
-``LIUHAO_INTEL_ALLOW_NETWORK=1`` 才会发起 GitHub 与 OSV 请求。``GITHUB_TOKEN``
+``JARVIS_INTEL_ALLOW_NETWORK=1`` 才会发起 GitHub 与 OSV 请求。``GITHUB_TOKEN``
 只在内存中用于本次请求头，绝不落盘、不写日志、不进入任何记录。
 """
 
@@ -51,7 +51,7 @@ def _build_parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
     allow_network = args.allow_network or os.environ.get(
-        "LIUHAO_INTEL_ALLOW_NETWORK", ""
+        "JARVIS_INTEL_ALLOW_NETWORK", ""
     ) == "1"
 
     budget = ScanBudget(

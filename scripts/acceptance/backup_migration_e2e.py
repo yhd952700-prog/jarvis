@@ -86,20 +86,20 @@ def request(
 def data_path_env(data_dir: Path) -> Dict[str, str]:
     """与 ``scripts/launch_installed.data_path_env`` 保持同构。"""
     return {
-        "LIUHAO_DATA_DIR": str(data_dir),
-        "LIUHAO_WORKSPACE_ROOT": str(data_dir / "workspace"),
-        "LIUHAO_HUMAN_IDENTITIES_FILE": str(data_dir / "config" / "human_identities.json"),
-        "LIUHAO_AUTH_SECRETS_FILE": str(data_dir / "config" / "auth_secrets.json"),
-        "LIUHAO_MODEL_CONFIG_DB": str(data_dir / "data" / "model_registry.sqlite3"),
-        "LIUHAO_MODEL_CONFIG_KEY_FILE": str(data_dir / "data" / "model_config.key"),
+        "JARVIS_DATA_DIR": str(data_dir),
+        "JARVIS_WORKSPACE_ROOT": str(data_dir / "workspace"),
+        "JARVIS_HUMAN_IDENTITIES_FILE": str(data_dir / "config" / "human_identities.json"),
+        "JARVIS_AUTH_SECRETS_FILE": str(data_dir / "config" / "auth_secrets.json"),
+        "JARVIS_MODEL_CONFIG_DB": str(data_dir / "data" / "model_registry.sqlite3"),
+        "JARVIS_MODEL_CONFIG_KEY_FILE": str(data_dir / "data" / "model_config.key"),
         "CONVERSATION_DB_PATH": str(data_dir / "conversation_store.db"),
         "AUDIT_DB_PATH": str(data_dir / "audit_store.db"),
         "AUDIT_DB_BACKUP_PATH": str(data_dir / "audit_store.db.backup"),
-        "LIUHAO_JWT_REVOCATION_DB": str(data_dir / "liuhao_jwt_revocation.db"),
+        "JARVIS_JWT_REVOCATION_DB": str(data_dir / "jarvis_jwt_revocation.db"),
         "MEMORY_DB_PATH": str(data_dir / "memory_store.db"),
         "PERSONAL_CONTEXT_DB_PATH": str(data_dir / "personal_context.db"),
-        "LIUHAO_KNOWLEDGE_DB": str(data_dir / "data" / "knowledge_vectors.sqlite3"),
-        "LIUHAO_ALERTS_STORE_PATH": str(data_dir / "data" / "observability" / "alerts.json"),
+        "JARVIS_KNOWLEDGE_DB": str(data_dir / "data" / "knowledge_vectors.sqlite3"),
+        "JARVIS_ALERTS_STORE_PATH": str(data_dir / "data" / "observability" / "alerts.json"),
     }
 
 
@@ -107,7 +107,7 @@ def clean_env_base() -> Dict[str, str]:
     env = {
         key: value
         for key, value in os.environ.items()
-        if not key.startswith("LIUHAO_")
+        if not key.startswith("JARVIS_")
         and key
         not in {
             "CONVERSATION_DB_PATH", "AUDIT_DB_PATH", "AUDIT_DB_BACKUP_PATH",
@@ -115,11 +115,11 @@ def clean_env_base() -> Dict[str, str]:
         }
     }
     env.update({
-        "LIUHAO_ENV": "development",
-        "LIUHAO_EMBEDDING_PROVIDER": "mock",
-        "LIUHAO_KNOWLEDGE_ALLOW_MOCK": "1",
-        "LIUHAO_ALLOW_REMOTE_RECOVERY": "0",
-        "LIUHAO_SECRET_KEY": "e2e-fixed-secret-key-for-backup-migration",
+        "JARVIS_ENV": "development",
+        "JARVIS_EMBEDDING_PROVIDER": "mock",
+        "JARVIS_KNOWLEDGE_ALLOW_MOCK": "1",
+        "JARVIS_ALLOW_REMOTE_RECOVERY": "0",
+        "JARVIS_SECRET_KEY": "e2e-fixed-secret-key-for-backup-migration",
         "PYTHONUTF8": "1",
     })
     return env
@@ -139,8 +139,8 @@ class Instance:
         self.cwd = cwd or REPO
         self.env = clean_env_base()
         self.env.update(data_path_env(self.data_dir))
-        self.env["LIUHAO_INSTANCE_DIR"] = str(root)
-        self.env["LIUHAO_LOG_DIR"] = str(root / "logs")
+        self.env["JARVIS_INSTANCE_DIR"] = str(root)
+        self.env["JARVIS_LOG_DIR"] = str(root / "logs")
         if pythonpath_extra:
             existing = self.env.get("PYTHONPATH") or ""
             self.env["PYTHONPATH"] = os.pathsep.join(
@@ -159,7 +159,7 @@ class Instance:
         from src.common.integrity_key import ensure_integrity_key
 
         self.integrity_key = ensure_integrity_key(data_dir=self.data_dir)
-        self.env["LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY"] = self.integrity_key
+        self.env["JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY"] = self.integrity_key
         self.log_path = root / "server.log"
         self.port = 0
         self.base = ""
@@ -467,7 +467,7 @@ class Table:
 # --------------------------------------------------------------------------- #
 
 def main() -> int:
-    tmp = Path(tempfile.mkdtemp(prefix="liuhao-backup-migration-"))
+    tmp = Path(tempfile.mkdtemp(prefix="jarvis-backup-migration-"))
     table = Table()
     failures: List[str] = []
     checks: Dict[str, bool] = {}
@@ -644,8 +644,8 @@ def main() -> int:
               == {"root-migration-key", "member-migration-key"},
               str(root_model_rows))
 
-        b_root_key_path = Path(data_path_env(b.data_dir)["LIUHAO_MODEL_CONFIG_KEY_FILE"])
-        a_root_key_path = Path(data_path_env(a.data_dir)["LIUHAO_MODEL_CONFIG_KEY_FILE"])
+        b_root_key_path = Path(data_path_env(b.data_dir)["JARVIS_MODEL_CONFIG_KEY_FILE"])
+        a_root_key_path = Path(data_path_env(a.data_dir)["JARVIS_MODEL_CONFIG_KEY_FILE"])
         check("新机使用自己的模型主密钥",
               b_root_key_path.read_bytes() != a_root_key_path.read_bytes())
         # 根自己的 Key：包内是「口令保险箱」里的密文，导入时用同一口令解封、
@@ -815,7 +815,7 @@ _sqlite3.connect = connect
         for inst in (a, b, c, d, e):
             if inst is not None:
                 inst.stop(cleanup=False)
-        if os.environ.get("LIUHAO_KEEP_E2E_DIR") != "1":
+        if os.environ.get("JARVIS_KEEP_E2E_DIR") != "1":
             shutil.rmtree(tmp, ignore_errors=True)
         else:
             print(f"保留临时目录：{tmp}")

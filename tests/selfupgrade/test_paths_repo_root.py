@@ -42,23 +42,23 @@ def fake_tree(tmp_path: Path) -> Path:
 
 def test_repo_root_follows_file_location(fake_tree: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """没有环境变量时，REPO_ROOT 必须跟着文件位置走，而不是写死某个盘符。"""
-    monkeypatch.delenv("LIUHAO_REPO_ROOT", raising=False)
+    monkeypatch.delenv("JARVIS_REPO_ROOT", raising=False)
     module = _load_paths_module(fake_tree / "src" / "selfupgrade" / "paths.py", "_paths_probe")
     assert module.REPO_ROOT == fake_tree.resolve()
     assert module.LOCK_DIR == fake_tree.resolve() / "release-lock"
 
 
 def test_env_override_still_wins(fake_tree: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """``LIUHAO_REPO_ROOT`` 的优先级不变：设置了就以它为准。"""
+    """``JARVIS_REPO_ROOT`` 的优先级不变：设置了就以它为准。"""
     custom = fake_tree / "custom-root"
-    monkeypatch.setenv("LIUHAO_REPO_ROOT", str(custom))
+    monkeypatch.setenv("JARVIS_REPO_ROOT", str(custom))
     module = _load_paths_module(fake_tree / "src" / "selfupgrade" / "paths.py", "_paths_probe_env")
     assert module.REPO_ROOT == custom
 
 
 def test_live_module_points_at_this_repo() -> None:
     """真实模块在本仓库里必须解析到仓库根，release-lock 就在那里。"""
-    if os.environ.get("LIUHAO_REPO_ROOT"):
+    if os.environ.get("JARVIS_REPO_ROOT"):
         pytest.skip("环境变量已覆盖，推导语义由 fake_tree 两条用例覆盖")
     assert paths.REPO_ROOT == REPO_ROOT
     assert paths.LOCK_DIR.is_dir()

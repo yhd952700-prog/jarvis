@@ -1,4 +1,4 @@
-"""Cost management CLI commands for LiuHao AI OS.
+"""Cost management CLI commands for Jarvis AI OS.
 
 Provides command-line interface for cost tracking and budgeting:
 - cost overview, cost breakdown
@@ -19,12 +19,12 @@ from typing import Any, Dict, List, Optional
 
 
 def _demo_seed_enabled() -> bool:
-    """Demo seed data is opt-in only (env LIUHAO_DEMO_SEED=1).
+    """Demo seed data is opt-in only (env JARVIS_DEMO_SEED=1).
 
     Without it cost records start empty; sample costs must never be
     mixed into production-facing state by default.
     """
-    return os.environ.get("LIUHAO_DEMO_SEED") == "1"
+    return os.environ.get("JARVIS_DEMO_SEED") == "1"
 
 
 class CostCategory(str, Enum):
@@ -72,7 +72,7 @@ class CostManager:
     def _seed_sample_data(self) -> None:
         """Seed with sample cost data for demonstration (demo mode only).
 
-        Only runs when LIUHAO_DEMO_SEED=1. Amounts are deterministic
+        Only runs when JARVIS_DEMO_SEED=1. Amounts are deterministic
         (category index, not hash(), which is salted per process).
         """
         now = datetime.utcnow()

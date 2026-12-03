@@ -1,4 +1,4 @@
-# LIUHAO X —— 生产运行手册（Production Runbook）
+# Jarvis —— 生产运行手册（Production Runbook）
 
 > **本文件取代了此前的通用模板。** 旧版描述的是「负载均衡 + API 网关 + Redis + Postgres +
 > Prometheus/Grafana + K8s」的泛化架构，**与本仓库真实形态不符**（网关不依赖 Redis/Postgres，
@@ -22,7 +22,7 @@
                  ┌──────────────────┼───────────────────────────┐
                  ▼                  ▼                           ▼
         SQLite 审计/会话      身份持久化(JSON/SQLite)      14 内核 / 能力层
-        (*.db，文件)          (LIUHAO_HUMAN_IDENTITIES_*)   (进程内)
+        (*.db，文件)          (JARVIS_HUMAN_IDENTITIES_*)   (进程内)
 ```
 
 **关键事实（与旧模板的差异）**：
@@ -32,7 +32,7 @@
 | 需要 Redis (6379) | **不需要**。网关不连 Redis。 |
 | 需要 Postgres (5432) | **不需要**。运行时用 SQLite 文件；`alembic`(47 表) 是另一条互不相干的链路。 |
 | `/health`、`/ready`（无前缀） | 真实路径带前缀：**`/v1/health`**、**`/v1/ready`**。 |
-| 前端独立部署 | 前端由网关**自服务**（`console/` 或 `LIUHAO_CONSOLE_DIST`），同源。 |
+| 前端独立部署 | 前端由网关**自服务**（`console/` 或 `JARVIS_CONSOLE_DIST`），同源。 |
 | K8s 集群 | 三种部署形态（§2），K8s 不是默认。 |
 
 ---
@@ -61,13 +61,13 @@ cd deploy/cloud && PORT=8080 python serve.py
 docker compose -f docker-compose.prod.yml up -d
 ```
 
-> ⚠️ 生产清单会**默认武装 `LIUHAO_KERNEL_POLICY_ENFORCE=CRITICAL`**（见 §4；D24 已由 HIGH,CRITICAL 收窄为 CRITICAL）。
+> ⚠️ 生产清单会**默认武装 `JARVIS_KERNEL_POLICY_ENFORCE=CRITICAL`**（见 §4；D24 已由 HIGH,CRITICAL 收窄为 CRITICAL）。
 
 ### 2.3 本机（开发/自托管）
 
 ```bash
-.venv/Scripts/python.exe scripts/start_liuhao.py                     # 单端口（默认，网关同时托管驾驶舱）
-.venv/Scripts/python.exe scripts/start_liuhao.py --https             # 叠加本地 TLS
+.venv/Scripts/python.exe scripts/start_jarvis.py                     # 单端口（默认，网关同时托管驾驶舱）
+.venv/Scripts/python.exe scripts/start_jarvis.py --https             # 叠加本地 TLS
 ```
 
 ---
@@ -99,10 +99,10 @@ curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8080/   # 驾驶舱：
 python scripts/register_human_identity.py ...
 
 # 相关环境变量
-LIUHAO_HUMAN_IDENTITIES_FILE=<path>        # file 后端（默认）
-LIUHAO_HUMAN_IDENTITIES_BACKEND=file|sqlite
-LIUHAO_HUMAN_IDENTITIES_DB=<path>          # sqlite 后端
-LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY=<key>  # 行级校验密钥（HMAC-SHA256）
+JARVIS_HUMAN_IDENTITIES_FILE=<path>        # file 后端（默认）
+JARVIS_HUMAN_IDENTITIES_BACKEND=file|sqlite
+JARVIS_HUMAN_IDENTITIES_DB=<path>          # sqlite 后端
+JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY=<key>  # 行级校验密钥（HMAC-SHA256）
 ```
 
 > **身份表已 fail-closed（2026-09-25 起，HC-11 / U6）**：缺少上面那行 KEY 时校验无法进行，
@@ -113,7 +113,7 @@ LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY=<key>  # 行级校验密钥（HMAC-SHA256�
 
 **内核层策略执法的默认与开关**：
 
-- `LIUHAO_KERNEL_POLICY_ENFORCE`（**默认空 = 不拦截**，只记录 / L1）。
+- `JARVIS_KERNEL_POLICY_ENFORCE`（**默认空 = 不拦截**，只记录 / L1）。
   取值形如 `HIGH,CRITICAL` 或具体动作名。**只有 HIGH/CRITICAL 层可被武装**；LOW/MEDIUM
   不在执法切割线内。typo 会**大声失败**，不会静默变成「未武装」。
 - 44 个生产 `@kernel_action` 调用点**一律 `enforce=False`**（由 AST 护栏锁定，不许散开写死）。
@@ -127,19 +127,19 @@ LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY=<key>  # 行级校验密钥（HMAC-SHA256�
 | 变量 | 作用 | 默认 |
 |---|---|---|
 | `PORT` | 单端口监听端口 | `8080` |
-| `LIUHAO_CONSOLE_DIST` | 驾驶舱静态产物目录 | 包内 `console/` |
-| `LIUHAO_HUMAN_IDENTITIES_FILE` | 身份表文件（file 后端） | — |
-| `LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY` | 身份表行级校验密钥；**未设 ⇒ 每行被拒 ⇒ 承认的人类数为 0**（见 §4 的 fail-closed 说明） | — |
-| `LIUHAO_KERNEL_POLICY_ENFORCE` | 内核层真拦截层选择 | 空（L1 记录） |
+| `JARVIS_CONSOLE_DIST` | 驾驶舱静态产物目录 | 包内 `console/` |
+| `JARVIS_HUMAN_IDENTITIES_FILE` | 身份表文件（file 后端） | — |
+| `JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY` | 身份表行级校验密钥；**未设 ⇒ 每行被拒 ⇒ 承认的人类数为 0**（见 §4 的 fail-closed 说明） | — |
+| `JARVIS_KERNEL_POLICY_ENFORCE` | 内核层真拦截层选择 | 空（L1 记录） |
 | `AI_PROVIDER_TYPE` / `*_API_KEY` | LLM provider 与密钥（默认 `mock`） | `mock` |
-| `LIUHAO_JWT_SECRET` | JWT 签名密钥（HS256）。**不设则每进程现生成** | 未设（构建器**设计上**会在构建期把密钥写进发布包的 `serve.py`；⚠️ 2026-09-21 实测：磁盘上的当前产物**不含**该变量，见 `LAUNCH-CRITERIA.md` §4 第 12 条） |
+| `JARVIS_JWT_SECRET` | JWT 签名密钥（HS256）。**不设则每进程现生成** | 未设（构建器**设计上**会在构建期把密钥写进发布包的 `serve.py`；⚠️ 2026-09-21 实测：磁盘上的当前产物**不含**该变量，见 `LAUNCH-CRITERIA.md` §4 第 12 条） |
 | `JWT_SECRET_KEY` / `JWT_SECRET` | 同上密钥的兼容旧名（生产 compose 用前者） | 未设 |
-| `LIUHAO_JWT_PRIVATE_KEY` / `_PUBLIC_KEY` | 改用 RS256 时的 PEM 对（两者必须同时给） | 未设 |
-| `LIUHAO_JWT_ALGORITHM` | 显式指定算法（默认：有 secret 走 HS256，有 PEM 对走 RS256） | — |
+| `JARVIS_JWT_PRIVATE_KEY` / `_PUBLIC_KEY` | 改用 RS256 时的 PEM 对（两者必须同时给） | 未设 |
+| `JARVIS_JWT_ALGORITHM` | 显式指定算法（默认：有 secret 走 HS256，有 PEM 对走 RS256） | — |
 
 ### 5.1 JWT 签名密钥（**必须设**）
 
-不配 `LIUHAO_JWT_SECRET` 时，`JWTHandler` 在进程启动时**现生成**一把密钥。后果：
+不配 `JARVIS_JWT_SECRET` 时，`JWTHandler` 在进程启动时**现生成**一把密钥。后果：
 
 - **重启即全端登出** —— 旧令牌全部失效，用户看不到任何原因；
 - **多 worker 直接坏掉** —— 登录在 A 进程签发、下一个请求落到 B 进程校验 ⇒ 新登录立刻 401，
@@ -147,18 +147,18 @@ LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY=<key>  # 行级校验密钥（HMAC-SHA256�
 
 两种都不是崩溃，是静默的可用性缺陷，所以**未配置时会打 WARNING**（不再沉默）。
 
-发布包（§2.1）在构建期就把 `LIUHAO_JWT_SECRET` 烘焙进 `serve.py`，所以云发布形态默认是对的。
+发布包（§2.1）在构建期就把 `JARVIS_JWT_SECRET` 烘焙进 `serve.py`，所以云发布形态默认是对的。
 Docker / 手工部署则要显式设置，例如：
 
 ```bash
-export LIUHAO_JWT_SECRET="$(python -c 'import secrets;print(secrets.token_urlsafe(48))')"
+export JARVIS_JWT_SECRET="$(python -c 'import secrets;print(secrets.token_urlsafe(48))')"
 ```
 
 **占位值会被拒绝**：`replace-me` / `change-me` / `changeme` / `secret` / `***` 等已知占位串**不会**被
 当作密钥（已知密钥比随机密钥更危险 —— 读过仓库的人都能伪造令牌）；此时会打 WARNING 并退回
 逐进程密钥，而不是拿占位串去签。
 
-**轮换**：换掉 `LIUHAO_JWT_SECRET` 并重启 ⇒ 所有已签发令牌立即失效（用户需重新登录）。这是
+**轮换**：换掉 `JARVIS_JWT_SECRET` 并重启 ⇒ 所有已签发令牌立即失效（用户需重新登录）。这是
 预期的，也是唯一的撤销手段（除单令牌 logout 的 blocklist）。
 
 ---
@@ -178,7 +178,7 @@ export LIUHAO_JWT_SECRET="$(python -c 'import secrets;print(secrets.token_urlsaf
 - **状态备份**：备份 SQLite 文件（审计 `*.db`、会话、身份表 JSON/SQLite）。这些都是**普通文件**，
   直接 `cp` 即可。
 - **配置回滚**：改 `.env` / compose 变量后重启进程即可；无迁移脚本依赖。
-- **策略开关回滚**：把 `LIUHAO_KERNEL_POLICY_ENFORCE` 置空并重启 → 立即回到 L1（记录）。
+- **策略开关回滚**：把 `JARVIS_KERNEL_POLICY_ENFORCE` 置空并重启 → 立即回到 L1（记录）。
 - **发布包回滚**：保留上一版 `deploy/cloud/` 目录，切回即可。
 
 ---
@@ -201,7 +201,7 @@ export LIUHAO_JWT_SECRET="$(python -c 'import secrets;print(secrets.token_urlsaf
 
 | 版本 | 日期 | 说明 |
 |---|---|---|
-| 2.1.0 | 2026-09-14 | 新增 §5.1 JWT 签名密钥运维（`LIUHAO_JWT_SECRET` + 兼容旧名 + 拒绝占位值 + 轮换）；OPEN-001（Context 内核默认空转）已修，从已知限制中移除。 |
+| 2.1.0 | 2026-09-14 | 新增 §5.1 JWT 签名密钥运维（`JARVIS_JWT_SECRET` + 兼容旧名 + 拒绝占位值 + 轮换）；OPEN-001（Context 内核默认空转）已修，从已知限制中移除。 |
 | 2.0.0 | 2026-09-13 | 按**真实单端口架构**重写；移除 Redis/Postgres/K8s 假设与占位联系方式；补身份表与策略执法开关说明。 |
 | 1.0.0 | 2024-01-15 | 通用模板（**已废弃**：与本仓库真实形态不符）。 |
 

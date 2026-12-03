@@ -237,7 +237,7 @@ class TestServerSurfaceCopy:
             # 运维面：内核/实例属于实现词，换成「模块」。
             ("gateway/kernels.py", "内核已登记", "该模块已登记但尚未启用"),
             # 对话回复：主体 -> 账号。
-            ("ai/liuhao.py", "当前主体未被授权", "当前账号未被授权"),
+            ("ai/jarvis.py", "当前主体未被授权", "当前账号未被授权"),
             # 审计校验：英文异常不再拼进 failures。
             ("gateway/audit.py", "pinpoint scan failed", "定位失败位置时没有运行成功"),
             ("gateway/health.py", "arming self-check failed", "安全策略自检暂时无法运行"),
@@ -289,9 +289,9 @@ class TestErrorLogRedaction:
 
     def _record(self, message: str, exc_info=None) -> logging.LogRecord:
         return logging.LogRecord(
-            name="liuhao.test",
+            name="jarvis.test",
             level=logging.ERROR,
-            pathname=r"D:\LiuHao-AI-OS\src\gateway\main.py",
+            pathname=r"D:\Jarvis-AI-OS\src\gateway\main.py",
             lineno=42,
             msg=message,
             args=(),
@@ -302,13 +302,13 @@ class TestErrorLogRedaction:
         formatter = RedactingFormatter(format="%(levelname)s | %(message)s")
         output = formatter.format(
             self._record(
-                r"denied at D:\LiuHao-AI-OS\src\kernels\_sovereignty.py "
+                r"denied at D:\Jarvis-AI-OS\src\kernels\_sovereignty.py "
                 r"and D:\temp\run.ps1, policy OD-010 / LHX-C-010"
             )
         )
         assert "OD-010" not in output
         assert "LHX-C-010" not in output
-        assert "D:\\LiuHao-AI-OS" not in output
+        assert "D:\\Jarvis-AI-OS" not in output
         assert "D:\\temp" not in output
         # 文件名还在，排障线索不丢。
         assert "_sovereignty.py" in output
@@ -324,7 +324,7 @@ class TestErrorLogRedaction:
             output = formatter.format(
                 self._record("unhandled", exc_info=sys.exc_info())
             )
-        assert "D:\\LiuHao-AI-OS" not in output
+        assert "D:\\Jarvis-AI-OS" not in output
         assert "RuntimeError" in output
         assert "db_writer exploded" in output
 

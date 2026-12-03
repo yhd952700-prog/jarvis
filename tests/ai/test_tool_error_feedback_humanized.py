@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 
-from src.ai.liuhao import _tool_feedback_text
+from src.ai.jarvis import _tool_feedback_text
 
 
 def test_error_result_becomes_human_instruction():

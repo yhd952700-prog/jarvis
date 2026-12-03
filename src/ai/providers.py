@@ -1,4 +1,4 @@
-"""Provider configuration for LiuHao AI OS.
+"""Provider configuration for Jarvis AI OS.
 
 This module provides configuration and instantiation of AI providers.
 Supports both MockProvider for development and real providers
@@ -30,7 +30,7 @@ from .net_guard import (
 )
 from .observability import observe
 
-logger = logging.getLogger("liuhao.ai.providers")
+logger = logging.getLogger("jarvis.ai.providers")
 
 
 #: 机器信号：判定"额度耗尽"要看上游错误码/关键词，而给用户看的文案必须是中性
@@ -274,7 +274,7 @@ DEFAULT_FIRST_TOKEN_TIMEOUT = 180.0
 #: 5 秒以上的配置还留有一次冷启动重试的余地，这才是重试想救的场景。
 DEFAULT_RETRY_MIN_TIMEOUT = 5.0
 #: 覆盖上面阈值的环境变量（秒）。设为 0 表示"任何超时都照常重试"。
-RETRY_MIN_TIMEOUT_ENV = "LIUHAO_RETRY_MIN_TIMEOUT_SECONDS"
+RETRY_MIN_TIMEOUT_ENV = "JARVIS_RETRY_MIN_TIMEOUT_SECONDS"
 
 
 def _retry_min_timeout_from_env() -> float:
@@ -616,7 +616,7 @@ def user_facing_failure(exc: BaseException, model: Optional[str] = None) -> str:
     if isinstance(exc, ProviderTimeoutError):
         # 首字慢与"出字后卡住"两种超时给不同建议：前者再等等，后者重试。
         actual = model or exc.model
-        attempts = getattr(exc, "_liuhao_retry_attempts", None)
+        attempts = getattr(exc, "_jarvis_retry_attempts", None)
         if isinstance(attempts, int) and attempts > 1:
             # 已经等过两轮：说清"等待超时 + 重试次数"，不再只让用户继续等。
             return _with_model(
@@ -631,7 +631,7 @@ def user_facing_failure(exc: BaseException, model: Optional[str] = None) -> str:
             STALLED_RESPONSE_MESSAGE.format(timeout=exc.timeout), actual
         )
     if isinstance(exc, TimeoutError):
-        attempts = getattr(exc, "_liuhao_retry_attempts", None)
+        attempts = getattr(exc, "_jarvis_retry_attempts", None)
         if isinstance(attempts, int) and attempts > 1:
             timeout = getattr(exc, "timeout", None)
             if isinstance(timeout, (int, float)):
@@ -665,14 +665,14 @@ def user_facing_failure(exc: BaseException, model: Optional[str] = None) -> str:
     if is_connect:
         # 代理把"本机端口没开"包装成连接失败/5xx 时，普通文案会让用户去
         # "稍后重试/联系提供方"；回环与本机地址必须直说启动本地服务。
-        if getattr(exc, "_liuhao_local_target", False):
+        if getattr(exc, "_jarvis_local_target", False):
             return _with_model(LOCAL_CONNECTION_FAILURE_MESSAGE, model)
         return _with_model(CONNECTION_FAILURE_MESSAGE, model)
     # SDK 会把"请求阶段超时"包成 APITimeoutError（既不是内建 TimeoutError，
     # 也不是 ProviderTimeoutError）。漏掉它就会掉进通用文案，重新引导用户
     # 去查 Key —— 正是 P0 要消除的误导。
     if "timeout" in name:
-        attempts = getattr(exc, "_liuhao_retry_attempts", None)
+        attempts = getattr(exc, "_jarvis_retry_attempts", None)
         timeout = getattr(exc, "timeout", None)
         if isinstance(attempts, int) and attempts > 1 and isinstance(timeout, (int, float)):
             return _with_model(
@@ -1016,7 +1016,7 @@ def _neutralize_http_error(
         if local_target:
             # 没有状态码的失败（连接被拒绝/代理不可达）：标成本地目标，
             # 让 user_facing_failure 给出"连不上本地服务"，而不是通用网络话术。
-            setattr(exc, "_liuhao_local_target", True)
+            setattr(exc, "_jarvis_local_target", True)
         return
     kind = classify_upstream_error(exc, status=status)
     detail = ""
@@ -1849,13 +1849,13 @@ def _iter_ndjson_text(
 
 
 #: 演示模式开关（与成本/插件/组织等演示种子同一口径）：只有
-#: ``LIUHAO_DEMO_SEED=1`` 时才允许把"未配置模型"说成演示数据。默认
+#: ``JARVIS_DEMO_SEED=1`` 时才允许把"未配置模型"说成演示数据。默认
 #: （未设置/非 1）下 MockProvider 绝不编造回复，只返回未配置提示。
-DEMO_SEED_ENV = "LIUHAO_DEMO_SEED"
+DEMO_SEED_ENV = "JARVIS_DEMO_SEED"
 
 
 def demo_mode_enabled() -> bool:
-    """True 当且仅当显式开启演示模式（``LIUHAO_DEMO_SEED=1``）。
+    """True 当且仅当显式开启演示模式（``JARVIS_DEMO_SEED=1``）。
 
     每次调用都重读环境变量：测试可用 monkeypatch 切换，进程也无需重启
     就能区分"演示"与"生产未配置"两种行为。
@@ -1872,7 +1872,7 @@ MODEL_NOT_CONFIGURED_MESSAGE = (
     "请到「系统设置 → 模型与 Key」填写密钥并选择模型服务，然后重新发送这条消息。"
 )
 
-#: 演示模式（``LIUHAO_DEMO_SEED=1``）下的同一提示：与默认文案同一含义，
+#: 演示模式（``JARVIS_DEMO_SEED=1``）下的同一提示：与默认文案同一含义，
 #: 但明确标注 "[演示数据]"，让人一眼看出这不是真实模型回答。
 DEMO_MODEL_NOT_CONFIGURED_MESSAGE = (
     "[演示数据] 还没有配置模型，因此无法生成真实回答。"
@@ -2249,7 +2249,7 @@ class BaseProvider:
                 if attempt >= 1 or not self._retry_allowed(exc):
                     # 带上实际尝试次数：超时文案要说清"已重试几次"，
                     # 否则用户无法判断是冷启动慢还是网络一直不通。
-                    setattr(exc, "_liuhao_retry_attempts", attempt + 1)
+                    setattr(exc, "_jarvis_retry_attempts", attempt + 1)
                     # SDK 的 APITimeoutError 不带 ``timeout`` 属性；不补上的话
                     # 文案拿不到秒数，会退回"首次加载较慢"那句旧话。
                     if getattr(exc, "timeout", None) is None:
@@ -2291,7 +2291,7 @@ class BaseProvider:
                 if cancel_token is not None and cancel_token.cancelled:
                     raise TurnCancelled(cancel_token.mode or "client_disconnected")
                 if produced or attempt >= 1 or not self._retry_allowed(exc):
-                    setattr(exc, "_liuhao_retry_attempts", attempt + 1)
+                    setattr(exc, "_jarvis_retry_attempts", attempt + 1)
                     if getattr(exc, "timeout", None) is None:
                         setattr(exc, "timeout", self.first_token_timeout)
                     raise
@@ -2342,7 +2342,7 @@ class MockProvider(BaseProvider):
         internal state, so the user-visible text states the situation and the
         next action.
 
-        Demo vs. production split (``LIUHAO_DEMO_SEED``):
+        Demo vs. production split (``JARVIS_DEMO_SEED``):
 
         * demo (``=1``): the notice is explicitly labelled "[演示数据]";
         * otherwise: the same notice **without** the demo label -- the
@@ -2500,10 +2500,10 @@ class ProviderHealthRegistry:
         clock: Optional[Any] = None,
     ) -> None:
         self._threshold = failure_threshold or _env_int(
-            "LIUHAO_FAILOVER_FAILURE_THRESHOLD", 3
+            "JARVIS_FAILOVER_FAILURE_THRESHOLD", 3
         )
         self._base_cooldown = base_cooldown_seconds or float(
-            _env_int("LIUHAO_FAILOVER_COOLDOWN_SECONDS", 60, minimum=1)
+            _env_int("JARVIS_FAILOVER_COOLDOWN_SECONDS", 60, minimum=1)
         )
         self._max_cooldown = max_cooldown_seconds
         self._clock = clock or time.monotonic
@@ -4332,7 +4332,7 @@ def ai_provider_status() -> Dict[str, Any]:
     The default is ``mock`` (a safe development default -- no network, no fake
     key). Anything other than ``mock`` is a REAL provider. We also surface
     whether the execution kernel's *simulated* capability path is opted in
-    (``LIUHAO_ALLOW_SIMULATED_EXECUTION=1``), so a reader can tell at a glance
+    (``JARVIS_ALLOW_SIMULATED_EXECUTION=1``), so a reader can tell at a glance
     whether outcomes are real executions or explicitly-requested simulations.
     Never silently pretends a simulation is real.
     """
@@ -4343,7 +4343,7 @@ def ai_provider_status() -> Dict[str, Any]:
     if cfg is not None:
         ptype = str(cfg.get("provider") or "").lower()
         source = "model_config"
-    simulated = (os.environ.get("LIUHAO_ALLOW_SIMULATED_EXECUTION") or "").strip().lower() in {
+    simulated = (os.environ.get("JARVIS_ALLOW_SIMULATED_EXECUTION") or "").strip().lower() in {
         "1", "true", "yes", "on",
     }
     # 非法类型如实标记为 invalid：旧实现会在此处因 provider_mode_for() 只判断
@@ -4610,7 +4610,7 @@ def get_provider() -> BaseProvider:
 
     # Required args for all providers: name and model
     # Use sensible defaults; override with env vars if needed
-    name = _provider_env("AI_PROVIDER_NAME", "liuhao-assistant")
+    name = _provider_env("AI_PROVIDER_NAME", "jarvis-assistant")
     model = _provider_env("AI_PROVIDER_MODEL", "mock-model")
     api_key = _resolve_provider_api_key(provider_type)
 
@@ -4692,7 +4692,7 @@ def provider_from_config(cfg: Dict[str, Any]) -> BaseProvider:
     if provider_type not in ProviderFactory._providers:
         raise ValueError(f"Unknown provider type: {provider_type}")
     kwargs: Dict[str, Any] = {
-        "name": cfg.get("name") or "liuhao-assistant",
+        "name": cfg.get("name") or "jarvis-assistant",
         "model": cfg.get("model") or "default",
         "api_key": cfg.get("api_key") or "[REDACTED]",
     }

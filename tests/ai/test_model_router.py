@@ -64,7 +64,7 @@ def test_no_candidate_raises_not_silent():
 
 
 def test_router_off_transparently_returns_default_provider(monkeypatch):
-    monkeypatch.delenv("LIUHAO_MODEL_ROUTER", raising=False)
+    monkeypatch.delenv("JARVIS_MODEL_ROUTER", raising=False)
     reset_provider()
     try:
         assert mr.get_provider_for_task("reasoning") is get_provider()
@@ -73,7 +73,7 @@ def test_router_off_transparently_returns_default_provider(monkeypatch):
 
 
 def test_router_on_same_provider_reuses_singleton(monkeypatch):
-    monkeypatch.setenv("LIUHAO_MODEL_ROUTER", "on")
+    monkeypatch.setenv("JARVIS_MODEL_ROUTER", "on")
     monkeypatch.setenv("AI_PROVIDER_TYPE", ProviderType.OLLAMA)
     reset_provider()
     try:

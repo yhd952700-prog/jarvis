@@ -30,9 +30,9 @@ CHILD = Path(__file__).resolve().parent / "_crash_child.py"
 def _env(scratch: Path) -> dict:
     env = dict(os.environ)
     # 子进程模拟"另一台机器上的独立实例"：清掉 pytest conftest 注入的
-    # LIUHAO_* / *_DB_PATH，避免与父测试进程共享日志锁/实例目录。
+    # JARVIS_* / *_DB_PATH，避免与父测试进程共享日志锁/实例目录。
     for key in list(env):
-        if key.startswith("LIUHAO_"):
+        if key.startswith("JARVIS_"):
             env.pop(key, None)
     for key in ("MEMORY_DB_PATH", "AUDIT_DB_PATH", "MEMORY_PERSIST_DIR",
                 "CONVERSATION_DB_PATH", "PYTEST_CURRENT_TEST"):
@@ -40,8 +40,8 @@ def _env(scratch: Path) -> dict:
     env["PYTHONPATH"] = str(REPO_ROOT)
     env["PYTHONUNBUFFERED"] = "1"
     env["APP_ENV"] = "test"
-    env["LIUHAO_DATA_DIR"] = str(scratch / "child_data")
-    env["LIUHAO_LOG_DIR"] = str(scratch / "child_logs")
+    env["JARVIS_DATA_DIR"] = str(scratch / "child_data")
+    env["JARVIS_LOG_DIR"] = str(scratch / "child_logs")
     # 交叉审计等旁路必须落到 tmp，否则每次写入都会因"拒绝写仓库审计库"而重试。
     env["AUDIT_DB_PATH"] = str(scratch / "child_audit.db")
     env["MEMORY_DB_PATH"] = str(scratch / "child_memory.db")
@@ -279,14 +279,14 @@ def test_json_atomic_replace_never_leaves_half_written_file(tmp_path: Path) -> N
 def test_log_rotation_hard_kill_leaves_no_torn_lines(tmp_path: Path) -> None:
     log_dir = tmp_path / "logs"
     log_dir.mkdir()
-    target = log_dir / "liuhao.log"
+    target = log_dir / "jarvis.log"
     acked = _run_and_hard_kill("log", target, minimum=50)
 
     rotated = sorted(
         p
         for p in log_dir.iterdir()
-        if p.name == "liuhao.log"
-        or (p.name.startswith("liuhao.log.") and p.name.rsplit(".", 1)[-1].isdigit())
+        if p.name == "jarvis.log"
+        or (p.name.startswith("jarvis.log.") and p.name.rsplit(".", 1)[-1].isdigit())
     )
     assert rotated, "至少应存在当前日志文件"
     assert target.exists(), "当前日志文件必须存在"

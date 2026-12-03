@@ -262,9 +262,9 @@ class GameDesignerSolution(BaseSolution):
                 "AI-powered game design assistant solution with concept design, "
                 "narrative, level design, balancing, and playtesting support."
             ),
-            author="LiuHao AI OS",
+            author="Jarvis AI OS",
             tags=["gaming", "game-design", "narrative", "level-design", "balance"],
-            min_liuhao_version="1.0.0",
+            min_jarvis_version="1.0.0",
         )
 
     def _build_config_schema(self) -> None:

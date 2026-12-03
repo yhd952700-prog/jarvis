@@ -20,7 +20,7 @@ Jarvis · 贾维斯
 任何安装器、快捷方式、安装目录说明、控制台、PWA、关于页、诊断包、`/docs`、
 Nginx、云打包脚本都必须引用上述常量；**禁止另写一份主名**。
 
-工作台名字可改（2026-11-12 用户要求：Joseph 这份叫“贾维斯”，别人用的时候
+工作台名字可改（2026-11-12 用户要求：Hughes 这份叫“贾维斯”，别人用的时候
 自己起名字）：`src/brand.json` 只提供**出厂默认值**；运行时生效的名字存在
 数据目录的 `workspace_settings.json`（后端 `src/brand.py` 的 `resolve_brand()` /
 `set_workspace_name()`，端点 `GET /v1/workspace/name` 公开读、`PUT /v1/workspace/name`
@@ -54,7 +54,7 @@ Nginx、云打包脚本都必须引用上述常量；**禁止另写一份主名*
 
 | 渲染点 | 读取方式 | 期望文本 |
 | --- | --- | --- |
-| 安装器 `AppName` / 快捷方式 / 卸载显示名 | `installer/liuhao.iss` 的 `AppName` | `Jarvis · 贾维斯` |
+| 安装器 `AppName` / 快捷方式 / 卸载显示名 | `installer/jarvis.iss` 的 `AppName` | `Jarvis · 贾维斯` |
 | `START-HERE.txt` | `packaging/stage_payload.py` | `Jarvis · 贾维斯 <版本> —— 先看这里` |
 | `BEFORE-INSTALL.txt` | `installer/assets/BEFORE-INSTALL.txt` | `Jarvis · 贾维斯 —— 安装前请先读这 7 条` |
 | `THIRD-PARTY-NOTICES.txt` | `packaging/third-party-notices.template.txt` | `Jarvis · 贾维斯 —— 第三方软件许可声明（THIRD-PARTY-NOTICES）` |
@@ -74,7 +74,7 @@ Nginx、云打包脚本都必须引用上述常量；**禁止另写一份主名*
 ### 5.1 构建期硬门禁（推荐，编译安装器前自动执行）
 
 ```powershell
-.venv\Scripts\python.exe packaging\brand_guard.py --payload dist\payload\app --iss dist\installer\build\liuhao.iss
+.venv\Scripts\python.exe packaging\brand_guard.py --payload dist\payload\app --iss dist\installer\build\jarvis.iss
 ```
 
 出现旧主名、错字、死域名、`1.0.0`，或主名/版本不一致时，退出码为 `1`，构建中止。
@@ -85,7 +85,7 @@ Nginx、云打包脚本都必须引用上述常量；**禁止另写一份主名*
 - **仓库全量**（`installer/`、`docs/`、`apps/console/`、`src/`、`packaging/`）逐行扫描禁止项，
   输出 `文件:行号`；命中即红。`node_modules/`、`dist/`、`__pycache__/`、`.venv/` 不扫。
 - **固定产物**逐字核对主名与版本：`START-HERE.txt`、`THIRD-PARTY-NOTICES.txt`、
-  `console/index.html`、`manifest.webmanifest`、`sw.js`、编译用 `liuhao.iss`、`openapi.yaml`。
+  `console/index.html`、`manifest.webmanifest`、`sw.js`、编译用 `jarvis.iss`、`openapi.yaml`。
 - **payload 全量文本**扫描禁止项（`.py/.txt/.md/.yaml/.json/.html/.js/.css/.bat/.toml/...`，
   跳过 `runtime/`、`assets/` 等第三方与二进制目录），旧主名与错字不能藏在源码、脚本或文档里。
 - `*.egg-info` 不进入 payload（生成元数据，可能残留旧字面），由 `stage_payload.py` 的忽略规则保证。

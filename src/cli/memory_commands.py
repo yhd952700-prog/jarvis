@@ -1,4 +1,4 @@
-"""Memory management CLI commands for LiuHao AI OS.
+"""Memory management CLI commands for Jarvis AI OS.
 
 Provides command-line interface for memory system operations:
 - memory add, memory get, memory search, memory delete
@@ -316,7 +316,7 @@ class MemoryManager:
                 "metadata": entry.metadata,
             })
         return {
-            "format": "liuhao-memory-v1",
+            "format": "jarvis-memory-v1",
             "exported_at": datetime.utcnow().isoformat(),
             "count": len(entries),
             "memories": entries,

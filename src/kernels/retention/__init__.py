@@ -2,7 +2,7 @@
 
 Builds a retention architecture that **never deletes, overwrites, or destroys
 original immutable history** by default, with every final rule reachable through
-a single reserved switch (``LIUHAO_RETENTION_POLICY``) so the owner can set the
+a single reserved switch (``JARVIS_RETENTION_POLICY``) so the owner can set the
 real policy later without code changes. The legal retention period is a sovereign
 decision and is NOT decided here.
 
@@ -87,7 +87,7 @@ def get_retention_manager() -> RetentionManager:
     subsystem with no health probe.
 
     Default posture is unchanged: ``RetentionManager`` loads ``NO_DELETE`` unless
-    ``LIUHAO_RETENTION_POLICY`` says otherwise, and never destroys an
+    ``JARVIS_RETENTION_POLICY`` says otherwise, and never destroys an
     ``IMMUTABLE_ORIGINAL``.
     """
     global _global_manager

@@ -874,7 +874,7 @@ class TestWebResearchTool:
         assert tool.name == "web_search"
 
     def test_disabled_research_is_an_honest_failure(self, monkeypatch):
-        monkeypatch.delenv("LIUHAO_WEB_RESEARCH", raising=False)
+        monkeypatch.delenv("JARVIS_WEB_RESEARCH", raising=False)
         tool = WebResearchTool()
         result = tool.execute(query="python")
         assert not result.ok

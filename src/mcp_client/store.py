@@ -1,7 +1,7 @@
 """MCP server 配置存储（S3-3）：原子写 + 人话校验。
 
 配置仍是既有 ``configs/mcp/servers.json``（``{"servers": [...]}``），不换格式。
-路径可用 ``LIUHAO_MCP_CONFIG_PATH`` 覆盖（测试/多实例用），默认仓库根下的
+路径可用 ``JARVIS_MCP_CONFIG_PATH`` 覆盖（测试/多实例用），默认仓库根下的
 ``configs/mcp/servers.json``。发现缓存 ``discovered.json`` 与配置同目录：
 网关 discover 端点写入，聊天主循环只读它构建工具面（不在聊天热路径上联网）。
 
@@ -22,7 +22,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-CONFIG_ENV = "LIUHAO_MCP_CONFIG_PATH"
+CONFIG_ENV = "JARVIS_MCP_CONFIG_PATH"
 _NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.\-]{0,63}$")
 
 
@@ -134,7 +134,7 @@ def validate_server(raw: Dict[str, Any], *, existing_names: Optional[set] = None
             raise MCPConfigError(
                 f"server「{name}」的命令「{_command_basename(command)}」不在允许名单内"
                 "（只允许 python/python3/node/npx/uv/uvx/docker 等解释器与包运行器；"
-                "可用环境变量 LIUHAO_MCP_STDIO_ALLOWED_COMMANDS 调整）。"
+                "可用环境变量 JARVIS_MCP_STDIO_ALLOWED_COMMANDS 调整）。"
             )
         args = raw.get("args") or []
         if not isinstance(args, list) or not all(isinstance(a, str) for a in args):

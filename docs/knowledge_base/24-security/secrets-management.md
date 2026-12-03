@@ -70,7 +70,7 @@ class SecretProvider:
             url=settings.vault_addr,
             token=None)
         self._client.auth.kubernetes.authenticate(
-            role="liuhao-app",
+            role="jarvis-app",
             jwt=open("/var/run/secrets/kubernetes.io/serviceaccount/token").read())
         self._cache: dict[str, tuple[str, float]] = {}
 
@@ -86,7 +86,7 @@ class SecretProvider:
 
 # 使用：LLM key 每 5 分钟从 Vault 刷新，轮换无需重启
 secrets = SecretProvider()
-llm_key = secrets.get("liuhao/llm", "provider_api_key")
+llm_key = secrets.get("jarvis/llm", "provider_api_key")
 ```
 
 ### 防泄露编码规范
@@ -124,25 +124,25 @@ spec:
   provider:
     vault:
       server: https://vault.example.com
-      path: liuhao
+      path: jarvis
       auth:
         kubernetes:
           mountPath: kubernetes
-          role: liuhao-app
+          role: jarvis-app
 ---
 apiVersion: external-secrets.io/v1beta1
 kind: ExternalSecret
-metadata: { name: liuhao-secrets, namespace: liuhao }
+metadata: { name: jarvis-secrets, namespace: jarvis }
 spec:
   refreshInterval: 1h                  # Vault 轮换后 1h 内同步到集群
   secretStoreRef: { name: vault, kind: ClusterSecretStore }
   target:
-    name: liuhao-secrets
+    name: jarvis-secrets
   data:
     - secretKey: POSTGRES_PASSWORD
-      remoteRef: { key: liuhao/db, property: password }
+      remoteRef: { key: jarvis/db, property: password }
     - secretKey: LLM_PROVIDER_API_KEY
-      remoteRef: { key: liuhao/llm, property: api_key }
+      remoteRef: { key: jarvis/llm, property: api_key }
 ```
 
 配合 [Reloader](https://github.com/stakater/Reloader) 在 Secret 更新后自动滚动重启：
@@ -180,7 +180,7 @@ class KeyRing:
         if key is None:
             raise InvalidKeyError(kid)
         return jwt.decode(token, key, algorithms=["EdDSA"],
-                          audience="liuhao-api")
+                          audience="jarvis-api")
 
 # 轮换窗口 = access token TTL（15min）+ 缓冲；refresh token 用另一套密钥
 ```
@@ -190,8 +190,8 @@ class KeyRing:
 ```python
 # 提供商支持多 key 并存：新 key 生效 → 观察 24h → 撤销旧 key
 async def rotate_llm_key(new_key: str) -> None:
-    await vault.write("liuhao/llm", api_key=new_key)
-    await invalidate_secret_cache("liuhao/llm:api_key")
+    await vault.write("jarvis/llm", api_key=new_key)
+    await invalidate_secret_cache("jarvis/llm:api_key")
     await wait_and_verify(no_errors_with_new_key, hours=24)
     await provider_console.revoke(old_key)
 ```
@@ -260,13 +260,13 @@ secrets:
   vault:
     addr: https://vault.example.com
     auth: kubernetes
-    role: liuhao-app
+    role: jarvis-app
     cache_ttl_s: 300
 
   paths:
-    postgres_password: liuhao/db#password
-    jwt_signing_key:   liuhao/jwt#signing_key
-    llm_api_key:       liuhao/llm#provider_api_key
+    postgres_password: jarvis/db#password
+    jwt_signing_key:   jarvis/jwt#signing_key
+    llm_api_key:       jarvis/llm#provider_api_key
 
   rotation:
     jwt_signing_key_days: 90
@@ -289,7 +289,7 @@ secrets:
 
 ## 最佳实践
 
-1. **密钥即代码引用，非代码内容**：配置里写 `path: liuhao/llm#api_key`，运行时解析，git 中永无明文。
+1. **密钥即代码引用，非代码内容**：配置里写 `path: jarvis/llm#api_key`，运行时解析，git 中永无明文。
 2. **轮换必须常态化演练**：没轮换过的密钥等于不能轮换；每季度至少真实轮换一次全部 L2+ 密钥。
 3. **动态密钥优先**：Vault 动态数据库凭据（每次签发短 TTL 专属账号）消灭长期口令。
 4. **明文只在内存，用完即弃**：密钥变量作用域最小化，避免传入日志/异常/上下文对象。

@@ -1934,7 +1934,7 @@ wheels = [
 ]
 
 [[package]]
-name = "liuhao-ai-os"
+name = "jarvis-ai-os"
 version = "0.1.1"
 source = { editable = "." }
 dependencies = [

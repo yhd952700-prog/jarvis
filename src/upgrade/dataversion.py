@@ -32,7 +32,7 @@ from .errors import DataSchemaError
 #: 当前代码能安全读写的数据 schema 版本。改数据库结构时必须同步 +1。
 DATA_SCHEMA_VERSION = 2
 DATA_SCHEMA_FILENAME = "data-schema.json"
-_SCHEMA_NAME = "liuhao.data-schema/1"
+_SCHEMA_NAME = "jarvis.data-schema/1"
 
 
 @dataclass(frozen=True)

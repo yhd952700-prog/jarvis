@@ -1,5 +1,5 @@
 """
-Figma Integration Adapter for LiuHao AI OS.
+Figma Integration Adapter for Jarvis AI OS.
 
 Provides integration with Figma API for accessing file data, images, comments,
 team projects, component/style libraries, and webhooks.
@@ -159,7 +159,7 @@ class FigmaWebhook:
 
 class FigmaAdapter(BaseIntegrationAdapter):
     """
-    Figma integration adapter for LiuHao AI OS.
+    Figma integration adapter for Jarvis AI OS.
 
     Supports:
     - Getting file data and nodes

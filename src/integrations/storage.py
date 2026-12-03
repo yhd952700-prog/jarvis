@@ -1,5 +1,5 @@
 """
-ORM-based Storage for LiuHao AI OS
+ORM-based Storage for Jarvis AI OS
 
 Provides repository pattern access to database-backed storage,
 replacing JSON file storage with SQLAlchemy ORM.

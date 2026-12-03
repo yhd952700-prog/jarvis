@@ -1,4 +1,4 @@
-"""Base tool framework for LiuHao AI OS.
+"""Base tool framework for Jarvis AI OS.
 
 Provides the abstract base class for tools, parameter schema validation
 (using dataclasses in a Pydantic-style), tool result types, and a

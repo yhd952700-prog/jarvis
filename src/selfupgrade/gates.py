@@ -26,8 +26,8 @@ class GateSpec:
 
 def resolve_python() -> str:
     for candidate in (
-        os.environ.get("LIUHAO_RELEASE_PYTHON", ""),
-        r"D:\cache\venvs\liuhao-release-20261108\Scripts\python.exe",
+        os.environ.get("JARVIS_RELEASE_PYTHON", ""),
+        r"D:\cache\venvs\jarvis-release-20261108\Scripts\python.exe",
         str(Path(sys.executable)),
     ):
         if candidate and Path(candidate).is_file():

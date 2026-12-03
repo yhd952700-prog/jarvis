@@ -264,9 +264,9 @@ class FarmingAdvisorSolution(BaseSolution):
                 "AI-powered smart farming advisor solution with crop management, "
                 "soil analysis, pest detection, and yield forecasting."
             ),
-            author="LiuHao AI OS",
+            author="Jarvis AI OS",
             tags=["agriculture", "farming", "precision-ag", "yield-forecasting", "pest-detection"],
-            min_liuhao_version="1.0.0",
+            min_jarvis_version="1.0.0",
         )
 
     def _build_config_schema(self) -> None:

@@ -43,7 +43,7 @@ print("ACQUIRED")
 
 def _env(root: Path) -> dict:
     env = dict(os.environ)
-    env["LIUHAO_INSTANCE_DIR"] = str(root)
+    env["JARVIS_INSTANCE_DIR"] = str(root)
     env["PYTHONPATH"] = str(REPO_ROOT)
     return env
 
@@ -155,7 +155,7 @@ def test_tray_refuses_when_cli_instance_holds_lock(tmp_path: Path, monkeypatch) 
     from src.common.instance_lock import InstanceLock
     from src.desktop.service import GatewayService
 
-    monkeypatch.setenv("LIUHAO_INSTANCE_ROOT", str(tmp_path))
+    monkeypatch.setenv("JARVIS_INSTANCE_ROOT", str(tmp_path))
     holder = InstanceLock(tmp_path)
     holder.acquire()
     holder.publish(

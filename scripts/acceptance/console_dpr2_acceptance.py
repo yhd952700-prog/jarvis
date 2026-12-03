@@ -14,7 +14,7 @@ Windows 200% 缩放下，浏览器把 ``devicePixelRatio`` 报成 2：CSS 像素
 只读验证
 --------
 * 不改前端源码、不写 ``dist\\``；
-* 优先复用已经在跑的控制台 dev server（``LIUHAO_CONSOLE_URL`` 或 5173），
+* 优先复用已经在跑的控制台 dev server（``JARVIS_CONSOLE_URL`` 或 5173），
   没有才临时起一个，跑完关掉自己起的那一个。
 
 用法
@@ -344,7 +344,7 @@ def main(argv: list[str] | None = None) -> int:
 
     proc: subprocess.Popen[str] | None = None
     port = args.port
-    url = (args.url or os.environ.get("LIUHAO_CONSOLE_URL") or "").strip()
+    url = (args.url or os.environ.get("JARVIS_CONSOLE_URL") or "").strip()
     if not url:
         url = f"http://127.0.0.1:{port}/"
         if not _reachable(url):

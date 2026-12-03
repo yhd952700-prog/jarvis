@@ -1,5 +1,5 @@
 """
-Durable EmployeeStore for LiuHao AI-OS.
+Durable EmployeeStore for Jarvis AI-OS.
 
 Persists ``Employee`` + its agents + tasks to a single JSON file using ONLY the
 stdlib ``json`` module (no third-party dependency is introduced). This is the
@@ -10,7 +10,7 @@ restart (flagged in the P1 readiness doc as the single biggest gap).
 Design mirrors the existing planner persistence in
 ``src/ai/goal_task_graph.py`` (``save_state`` / ``load_state``):
 
-  * REDIR-able store path via ``LIUHAO_WORKSPACE_ROOT`` so isolation verifiers
+  * REDIR-able store path via ``JARVIS_WORKSPACE_ROOT`` so isolation verifiers
     never touch the real workspace.
   * An unserializable ``result`` falls back to
     ``{"__unserializable__": str(result)}`` so the dump never raises mid
@@ -85,11 +85,11 @@ class EmployeeStore:
     Usage::
 
         store = EmployeeStore()                       # path auto-resolved
-        emp = store.create_employee("liuhao-default") # seeds OR loads
+        emp = store.create_employee("jarvis-default") # seeds OR loads
         emp.add_task("...")
         store.save(emp)                               # persist
-        emp2 = store.load("liuhao-default")            # recover after restart
-        store.remove("liuhao-default")
+        emp2 = store.load("jarvis-default")            # recover after restart
+        store.remove("jarvis-default")
     """
 
     VERSION = 1
@@ -113,16 +113,16 @@ class EmployeeStore:
     def _default_store_path() -> str:
         """Default location of the employee store.
 
-        ``LIUHAO_WORKSPACE_ROOT/liuhao_employees.json`` when set (isolation
+        ``JARVIS_WORKSPACE_ROOT/jarvis_employees.json`` when set (isolation
         verifiers, and the installed launcher's ``<data>/workspace``), then
-        ``LIUHAO_DATA_DIR/liuhao_employees.json``, else the repo root.
+        ``JARVIS_DATA_DIR/jarvis_employees.json``, else the repo root.
         """
         repo_root = os.path.dirname(
             os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         )
         return resolve_store_path(
-            "liuhao_employees.json",
-            os.path.join(repo_root, ".liuhao_employees.json"),
+            "jarvis_employees.json",
+            os.path.join(repo_root, ".jarvis_employees.json"),
             workspace=True,
         )
 
@@ -279,7 +279,7 @@ class EmployeeStore:
             return memory
         # 归属是管理面的事实，不是执行期的派生物：长驻进程在启动时把员工读进
         # 内存，之后任何一次 save 都会把内存里的旧 owner 写回去，把刚完成的
-        # 归属迁移静默回滚（实测：迁到 liuhao 后派一次活，owner 又变回原账号）。
+        # 归属迁移静默回滚（实测：迁到 jarvis 后派一次活，owner 又变回原账号）。
         # 规则：只有**本实例加载后主动改过**（内存 != 基线）才采信内存，
         # 其余情况（含没有基线的跨实例 save）一律以磁盘为准。
         disk_owner = str(disk.get("owner_account_id") or "")

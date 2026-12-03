@@ -7,8 +7,8 @@
 * ``PUT    /v1/settings/logs``        保存保留天数 / 总量上限（重启仍生效）
 * ``POST   /v1/settings/logs/prune``  立即清理一轮，并返回本次保留/删除清单
 
-环境变量仍然优先于界面保存值：``LIUHAO_LOG_RETENTION_DAYS`` /
-``LIUHAO_LOG_RETENTION_BYTES``。被环境变量覆盖时，界面会收到 ``env_override``
+环境变量仍然优先于界面保存值：``JARVIS_LOG_RETENTION_DAYS`` /
+``JARVIS_LOG_RETENTION_BYTES``。被环境变量覆盖时，界面会收到 ``env_override``
 标记并提示「改了不生效」。
 """
 from __future__ import annotations
@@ -39,7 +39,7 @@ _MAX_BYTES = 1024 * 1024 * 1024 * 1024
 
 
 def _log_dir() -> Path:
-    return resolve_log_file(Path("logs") / "liuhao.log").parent
+    return resolve_log_file(Path("logs") / "jarvis.log").parent
 
 
 def _state() -> dict[str, Any]:

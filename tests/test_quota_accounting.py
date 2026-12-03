@@ -12,7 +12,7 @@ The claim under test has three parts:
    moves ``used`` upward and only upward, so it can never be used to grant
    capacity (it is strictly more conservative than the already-approved
    ``resource.release``, which moves ``used`` downward).
-2. **A completed turn records it.** ``LiuHaoAssistant`` charges exactly the
+2. **A completed turn records it.** ``JarvisAssistant`` charges exactly the
    number the gate evaluated -- not a fresh estimate, so authorization and
    accounting cannot disagree.
 3. **Accounting is best-effort and honest.** A turn that failed or was denied
@@ -151,17 +151,17 @@ class TestAccountSpend:
 class TestTheTurnIsCharged:
     @pytest.fixture(autouse=True)
     def _isolate(self, tmp_path, monkeypatch):
-        from src.ai import liuhao as liuhao_module
+        from src.ai import jarvis as jarvis_module
         from src.ai.conversation_store import ConversationStore
 
         store = ConversationStore(db_path=str(tmp_path / "conv.db"))
-        monkeypatch.setattr(liuhao_module, "get_conversation_store", lambda: store)
+        monkeypatch.setattr(jarvis_module, "get_conversation_store", lambda: store)
 
     def _assistant(self, name):
-        from src.ai.liuhao import LiuHaoAssistant
+        from src.ai.jarvis import JarvisAssistant
         from src.ai.providers import MockProvider
 
-        return LiuHaoAssistant(
+        return JarvisAssistant(
             name=name, provider=MockProvider(name="t", model="mock-model")
         )
 

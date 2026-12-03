@@ -1,4 +1,4 @@
-# LIUHAO X v3.0 — Architect Architecture Document
+# Jarvis v3.0 — Architect Architecture Document
 
 > ⚠️ **Kernel 计数漂移**：本文 §4 等处基于 **12 Kernel**。当前权威为 **14 Kernel**（新增 security / audit / plugin），以 [`spec/KERNEL-CANON.md`](../spec/KERNEL-CANON.md) 为准。
 
@@ -11,7 +11,7 @@
 
 ## 1. System Overview
 
-**LIUHAO X v3.0** = Human-Sovereign Agent Operating System
+**Jarvis v3.0** = Human-Sovereign Agent Operating System
 
 Architecture follows **8 Workstreams** with defined module boundaries, data flows, and convergence points.
 
@@ -130,7 +130,7 @@ Architecture follows **8 Workstreams** with defined module boundaries, data flow
 | K07 Plugin Sandbox | `plugins/sandbox/` | JOCaSTA | 70% | Phase 2 |
 | K08 RBAC+ABAC | `security/{rbac,abac}.py` | KAREN | 75% | Phase 1 ✅ |
 | K09 Audit | `audit/` + `security/audit_logger.py` | ENOCH | 65% | Phase 1 ✅ |
-| K10 Observability | `observability/` + `libs/liuhao-core/metrics.py` | ZOON | 40% | Phase 2 |
+| K10 Observability | `observability/` + `libs/jarvis-core/metrics.py` | ZOON | 40% | Phase 2 |
 | K11 Disaster Recovery | `sre/disaster/` | (extra) | 15% | Phase 2 |
 | K12 Scaling | `sre/scaling/` | (extra) | 20% | Phase 2 |
 
@@ -288,7 +288,7 @@ Human-Sovereign              同上                    Federated + Mobile
 
 ## 12. Formal Acceptance
 
-**This Architecture Document is formally accepted as LIUHAO X v3.0 Architecture.**
+**This Architecture Document is formally accepted as Jarvis v3.0 Architecture.**
 
 Promoted from Draft based on:
 - Real codebase scan evidence (138 .py files, 6 lib modules)
@@ -300,7 +300,7 @@ Promoted from Draft based on:
 
 **Sign-off**: Auto-verified by Hermes Autonomous Execution Controller
 **Date**: 2026-09-05
-**Evidence**: All source documents in `/d/LiuHao-AI-OS/docs/architecture/`
+**Evidence**: All source documents in `/d/Jarvis-AI-OS/docs/architecture/`
 
 ---
 
@@ -310,7 +310,7 @@ Promoted from Draft based on:
 
 ### 概述
 
-LiuHao AI OS · 鎏灏智能中枢 的权限系统采用 **RBAC + ABAC 混合模型**，支持主/子账号分离、业务角色分工、数据范围控制和细粒度权限覆盖。
+Jarvis AI OS · 贾维斯智能中枢 的权限系统采用 **RBAC + ABAC 混合模型**，支持主/子账号分离、业务角色分工、数据范围控制和细粒度权限覆盖。
 
 核心原则：
 - **主账号 = 老板 / 总指挥**，拥有租户内全部权限和数据
@@ -583,11 +583,11 @@ sub.data_scope = "department"
 
 | 文件 | 作用 |
 |------|------|
-| [src/identity/models.py](file:///d:/LiuHao-AI-OS/src/identity/models.py) | User 模型定义，含 account_type、business_role、data_scope 等字段 |
-| [src/identity/rbac.py](file:///d:/LiuHao-AI-OS/src/identity/rbac.py) | 权限枚举、业务角色预设、has_permission 检查逻辑 |
-| [src/identity/visibility.py](file:///d:/LiuHao-AI-OS/src/identity/visibility.py) | DataScopeFilter 数据范围过滤器 |
-| [src/identity/auth.py](file:///d:/LiuHao-AI-OS/src/identity/auth.py) | 认证工具（密码哈希、Token 生成/验证） |
-| [tests/identity/test_visibility_data_scope.py](file:///d:/LiuHao-AI-OS/tests/identity/test_visibility_data_scope.py) | 数据范围过滤单元测试 |
-| [tests/identity/test_business_roles_permissions.py](file:///d:/LiuHao-AI-OS/tests/identity/test_business_roles_permissions.py) | 业务角色权限单元测试 |
-| [tests/integration/test_account_system.py](file:///d:/LiuHao-AI-OS/tests/integration/test_account_system.py) | 账号系统集成测试 |
-| [tests/integration/test_data_scope_permissions.py](file:///d:/LiuHao-AI-OS/tests/integration/test_data_scope_permissions.py) | 数据范围 + 权限集成测试 |
+| [src/identity/models.py](file:///d:/Jarvis-AI-OS/src/identity/models.py) | User 模型定义，含 account_type、business_role、data_scope 等字段 |
+| [src/identity/rbac.py](file:///d:/Jarvis-AI-OS/src/identity/rbac.py) | 权限枚举、业务角色预设、has_permission 检查逻辑 |
+| [src/identity/visibility.py](file:///d:/Jarvis-AI-OS/src/identity/visibility.py) | DataScopeFilter 数据范围过滤器 |
+| [src/identity/auth.py](file:///d:/Jarvis-AI-OS/src/identity/auth.py) | 认证工具（密码哈希、Token 生成/验证） |
+| [tests/identity/test_visibility_data_scope.py](file:///d:/Jarvis-AI-OS/tests/identity/test_visibility_data_scope.py) | 数据范围过滤单元测试 |
+| [tests/identity/test_business_roles_permissions.py](file:///d:/Jarvis-AI-OS/tests/identity/test_business_roles_permissions.py) | 业务角色权限单元测试 |
+| [tests/integration/test_account_system.py](file:///d:/Jarvis-AI-OS/tests/integration/test_account_system.py) | 账号系统集成测试 |
+| [tests/integration/test_data_scope_permissions.py](file:///d:/Jarvis-AI-OS/tests/integration/test_data_scope_permissions.py) | 数据范围 + 权限集成测试 |

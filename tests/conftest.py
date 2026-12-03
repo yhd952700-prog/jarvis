@@ -1,5 +1,5 @@
 """
-pytest configuration for LiuHao AI OS
+pytest configuration for Jarvis AI OS
 
 Configures pytest with custom options, markers, and fixtures.
 """
@@ -11,7 +11,7 @@ from pathlib import Path
 # 网关默认关闭 /docs、/openapi.json（它们会暴露完整路由与参数面）。测试需要
 # 读取 live schema 的用例（console 单端口防遮蔽、gzip 反向用例）显式打开，
 # 等同于本地开发开关；生产判定仍会强制关闭（见 get_app 的 http_docs 计算）。
-os.environ.setdefault("LIUHAO_HTTP_DOCS", "1")
+os.environ.setdefault("JARVIS_HTTP_DOCS", "1")
 
 # Add src to Python path for test imports
 SRC_PATH = Path(__file__).parent.parent / "src"
@@ -112,7 +112,7 @@ import tempfile as _hyp_tempfile  # noqa: E402
 
 _hyp_env.environ.setdefault(
     "HYPOTHESIS_STORAGE_DIRECTORY",
-    _hyp_tempfile.mkdtemp(prefix="liuhao_hypothesis_"),
+    _hyp_tempfile.mkdtemp(prefix="jarvis_hypothesis_"),
 )
 
 # The butler path may call the configured default model for decomposition and
@@ -121,12 +121,12 @@ _hyp_env.environ.setdefault(
 # suite network-dependent and non-deterministic. Product default stays ON;
 # tests opt out globally and opt back in explicitly when they exercise the
 # model-backed layers with an injected generator.
-_hyp_env.environ.setdefault("LIUHAO_BUTLER_MODEL", "0")
+_hyp_env.environ.setdefault("JARVIS_BUTLER_MODEL", "0")
 # Live web retrieval is ON in the product. Tests must never reach the internet:
 # that would make them slow, flaky and dependent on the developer's network.
 # Tests that exercise retrieval enable it explicitly (with a fake provider or
 # a local HTTP server).
-_hyp_env.environ.setdefault("LIUHAO_WEB_RESEARCH", "0")
+_hyp_env.environ.setdefault("JARVIS_WEB_RESEARCH", "0")
 
 
 @pytest_asyncio.fixture
@@ -142,7 +142,7 @@ def _reset_identity_global_manager(monkeypatch):
     """隔离 identity 全局单例 ``_global_manager`` 的跨测试污染。
 
     ``src.kernels.identity.get_identity_manager()`` 是一个模块级单例：它只在
-    第一次调用时按*当时*的环境变量（``LIUHAO_HUMAN_IDENTITIES_FILE`` 等）构造
+    第一次调用时按*当时*的环境变量（``JARVIS_HUMAN_IDENTITIES_FILE`` 等）构造
     一个 ``IdentityManager``，之后永不重新解析这些变量。后果是：如果排在前面
     的测试（例如 ``tests/kernels/identity`` 下的用例）已经构造过该单例并把它绑定
     到它们自己的 store，随后跑到的测试即便用 monkeypatch 改了环境变量，拿到的仍是
@@ -201,7 +201,7 @@ def _reset_kernel_singletons(monkeypatch):
 def _isolate_memory_kernel(tmp_path_factory):
     """隔离 memory kernel 全局单例的持久化后端。
 
-    memory kernel 现已支持 SQLite 落盘（默认 ``D:/LiuHao-AI-OS/memory_store.db``），
+    memory kernel 现已支持 SQLite 落盘（默认 ``D:/Jarvis-AI-OS/memory_store.db``），
     全局单例 ``get_memory_kernel()`` 若连真实库会污染用户记忆数据。本 fixture 把
     ``MEMORY_DB_PATH`` 重定向到 pytest 临时目录，使测试只读写临时库。
     """
@@ -310,7 +310,7 @@ def _isolate_audit_store(tmp_path_factory):
 
 @pytest.fixture(autouse=True)
 def _isolate_alert_store(tmp_path, monkeypatch):
-    """隔离告警 store 单例，使每个用例的 ``LIUHAO_ALERTS_STORE_PATH`` 真正生效。
+    """隔离告警 store 单例，使每个用例的 ``JARVIS_ALERTS_STORE_PATH`` 真正生效。
 
     这是 F3 的根因修复。此前只有 3 个测试文件复位了告警单例，另外 8 处
     （``test_alerts_surface`` / ``test_events_surface`` / ``test_plugins_surface`` /
@@ -384,8 +384,8 @@ def _isolate_human_identity_store_env(monkeypatch, tmp_path):
     """不让开发者本机的身份库环境变量泄漏进测试。
 
     根因（2026-11-06 实测）：外层 shell 设了
-    ``LIUHAO_HUMAN_IDENTITIES_DB=D:\\LiuHao-AI-OS\\data\\human_identities.sqlite3``
-    与 ``LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY``，而
+    ``JARVIS_HUMAN_IDENTITIES_DB=D:\\Jarvis-AI-OS\\data\\human_identities.sqlite3``
+    与 ``JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY``，而
     ``resolve_human_identity_store()``（src/kernels/identity/_persistence.py:822）
     在**每次调用时**读环境：只设置 ``..._FILE`` 的用例照样被选中 SQLite 后端，
     于是打开真实的用户身份库。密钥不匹配的行被拒（`test_seeded_humans_are_loaded`
@@ -400,29 +400,29 @@ def _isolate_human_identity_store_env(monkeypatch, tmp_path):
     import src.kernels.identity as identity_module
 
     for var in (
-        "LIUHAO_HUMAN_IDENTITIES_BACKEND",
-        "LIUHAO_HUMAN_IDENTITIES_DB",
-        "LIUHAO_HUMAN_IDENTITIES_FILE",
-        "LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY",
+        "JARVIS_HUMAN_IDENTITIES_BACKEND",
+        "JARVIS_HUMAN_IDENTITIES_DB",
+        "JARVIS_HUMAN_IDENTITIES_FILE",
+        "JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY",
     ):
         monkeypatch.delenv(var, raising=False)
     # 默认数据目录（身份库/日志）指向用例的 tmp，避免默认路径落到开发者真实
-    # 的 %LOCALAPPDATA%\LiuHao\data 或仓库 data/。
-    monkeypatch.setenv("LIUHAO_DATA_DIR", str(tmp_path / "data"))
-    # 桌面壳的用户级配置（desktop.json）与日志目录**不跟随 LIUHAO_DATA_DIR**：
-    # 它们的默认值直接拼 %LOCALAPPDATA%\LiuHao，测试若碰 desktop.repair /
+    # 的 %LOCALAPPDATA%\Jarvis\data 或仓库 data/。
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path / "data"))
+    # 桌面壳的用户级配置（desktop.json）与日志目录**不跟随 JARVIS_DATA_DIR**：
+    # 它们的默认值直接拼 %LOCALAPPDATA%\Jarvis，测试若碰 desktop.repair /
     # desktop.app 就会写进真实目录（现场实测：真实 desktop.json 的 data_dir
     # 被写成 D:\cache\temp\pytest-of-Administrator\...，安装版启动后按它找数据，
     # 用户看到的就是「账号全没了」）。这里显式改成用例 tmp。
     monkeypatch.setenv(
-        "LIUHAO_DESKTOP_CONFIG", str(tmp_path / "localapp" / "LiuHao" / "desktop.json")
+        "JARVIS_DESKTOP_CONFIG", str(tmp_path / "localapp" / "Jarvis" / "desktop.json")
     )
-    monkeypatch.setenv("LIUHAO_LOG_DIR", str(tmp_path / "data" / "logs"))
+    monkeypatch.setenv("JARVIS_LOG_DIR", str(tmp_path / "data" / "logs"))
     monkeypatch.setattr(identity_module, "_global_manager", None)
     # RBAC 也有两个进程级单例：``src.security.rbac._default_rbac``（安全包门面
     # ``get_rbac_manager``）与 ``src.security.rbac_store._rbac_store``（RBAC 内核）。
     # 两者都在**首次调用时**绑定 ``store_path``，并一直服务到进程结束；只要在
-    # 数据根生效前（或某个用例清空 ``LIUHAO_DATA_DIR`` 后）触发过一次首次调用，
+    # 数据根生效前（或某个用例清空 ``JARVIS_DATA_DIR`` 后）触发过一次首次调用，
     # 余下所有用例都会沿用那条路径写盘。按用例复位，等于把“调用时求值”落到
     # 每一个用例，而不是全进程只求值一次。
     import src.security.rbac as rbac_module
@@ -431,13 +431,13 @@ def _isolate_human_identity_store_env(monkeypatch, tmp_path):
     monkeypatch.setattr(rbac_module, "_default_rbac", None)
     monkeypatch.setattr(rbac_store_module, "_rbac_store", None)
     # 会话存储也是模块级单例：``src.ai.conversation_store._conversation_store``
-    # 在首次 ``get_conversation_store()`` 时按当时的 ``LIUHAO_DATA_DIR`` 绑定
+    # 在首次 ``get_conversation_store()`` 时按当时的 ``JARVIS_DATA_DIR`` 绑定
     # 库路径，之后永不重解析。若不按用例复位，先跑用例创建的 store 会一直
     # 服务后续用例，``read_history`` 就从错误的库读（断言 0 == N）。
     import src.ai.conversation_store as conversation_store_module
 
     monkeypatch.setattr(conversation_store_module, "_conversation_store", None)
-    # 首次解析会把旧位置 ``~/.liuhao/rbac.json`` 迁移到数据根；测试若让它指向
+    # 首次解析会把旧位置 ``~/.jarvis/rbac.json`` 迁移到数据根；测试若让它指向
     # 真实用户目录，每个用例都会把开发者机器上那份真实库复制进 tmp，并带着真实
     # 角色运行（既污染断言结果，也把真实库当测试夹具）。这里按用例指到 tmp。
     monkeypatch.setattr(
@@ -527,7 +527,7 @@ def _isolate_knowledge_memory_dir(tmp_path, monkeypatch):
     ``_load_from_file()``（:382）读 ``os.getenv('MEMORY_PERSIST_DIR', 'memory_data')``。
     这个环境变量**全仓库只有这两处出现**——没有任何测试设置过它。于是兜底值
     ``memory_data`` 生效，而它是 **CWD 相对**的：进程 CWD 是仓库根，所以测试把
-    记忆数据写进了 ``D:\\LiuHao-AI-OS\\memory_data\\``。
+    记忆数据写进了 ``D:\\Jarvis-AI-OS\\memory_data\\``。
 
     后果分两层，第二层是本 fixture 存在的主要理由
     ----------------------------------------------
@@ -563,7 +563,7 @@ def _isolate_knowledge_memory_dir(tmp_path, monkeypatch):
 # ----------------------
 # 2026-10-04 实测事故：``tests/test_knowledge_memory.py`` 的 setup/teardown 用
 # **CWD 相对路径** ``os.path.join('memory_data', 'xxx.json')`` 调 ``os.remove``。
-# 进程 CWD 是仓库根，所以它删的是 ``D:/LiuHao-AI-OS/memory_data/`` 里的真实文件。
+# 进程 CWD 是仓库根，所以它删的是 ``D:/Jarvis-AI-OS/memory_data/`` 里的真实文件。
 # 后果不是"那个测试挂了"，而是**间接因果**：
 #
 #   1. 本机有个 sitecustomize shim 会 patch os.remove/os.unlink/shutil.rmtree，
@@ -1245,7 +1245,7 @@ def _isolate_knowledge_vector_store(tmp_path, monkeypatch):
 
 @pytest.fixture(scope="session", autouse=True)
 def _reap_localappdata_test_copies():
-    """兜底清理测试期间新造在 ``%LOCALAPPDATA%\\LiuHao`` 下的数据目录副本。
+    """兜底清理测试期间新造在 ``%LOCALAPPDATA%\\Jarvis`` 下的数据目录副本。
 
     这些 ``data.after-smoke-*`` / ``data.bak-*`` 目录是整目录复制出来的数据，
     里面可能同时含凭据库、身份库与模型主密钥。测试不应该把这类明文留在
@@ -1257,7 +1257,7 @@ def _reap_localappdata_test_copies():
     import shutil
 
     base = os.environ.get("LOCALAPPDATA")
-    root = Path(base) / "LiuHao" if base else None
+    root = Path(base) / "Jarvis" if base else None
     before: set = set()
     if root is not None and root.is_dir():
         before = {p.name for p in root.iterdir() if p.is_dir()}

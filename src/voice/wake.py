@@ -25,7 +25,7 @@
 
 诚实口径（面板上原样写，不藏着）：
 - 正样本 24 句全是 **合成语音**（Matcha 中文单音色 × 8 句 × 语速
-  0.9/1.0/1.1），不是真人声；**真人声验证还没做**，要 Joseph 在他
+  0.9/1.0/1.1），不是真人声；**真人声验证还没做**，要 Hughes 在他
   机器上说几遍“贾维斯”，用设置里的“验证一下”当场测。
 - 负样本 31 条里 16 条是真人声（声纹固件 6 条 + 模型自带测试录音
   10 条），15 条是合成无关句；误唤 0 次。
@@ -63,7 +63,7 @@ except ImportError:  # pragma: no cover - 缺 numpy 的环境
 
 logger = logging.getLogger(__name__)
 
-#: 唤醒词（写死：Joseph 定的就是“贾维斯”）。
+#: 唤醒词（写死：Hughes 定的就是“贾维斯”）。
 WAKE_WORD = "贾维斯"
 
 #: Vosk 小模型：44MB，2026-11-15 实测可下载、可加载。
@@ -123,7 +123,7 @@ KWS_VALIDATION: Dict[str, Any] = {
 }
 
 #: 测试用：用已解压好的模型目录代替 <数据目录>/voice/wake/<模型名>。
-WAKE_KWS_MODEL_ENV = "LIUHAO_WAKE_KWS_MODEL_DIR"
+WAKE_KWS_MODEL_ENV = "JARVIS_WAKE_KWS_MODEL_DIR"
 
 #: 自检录音（设置里“验证一下”）：最短 0.5 秒（单说“贾维斯”约 1 秒），
 #: 最长 30 秒（与声纹同口径）；太轻的录音直接报原因，不拿去判定。

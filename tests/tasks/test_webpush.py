@@ -17,7 +17,7 @@ from src.tasks import webpush
 
 @pytest.fixture(autouse=True)
 def _data_dir(tmp_path, monkeypatch):
-    monkeypatch.setenv("LIUHAO_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path))
     return tmp_path
 
 

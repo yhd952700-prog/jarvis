@@ -61,8 +61,8 @@ def _run(tmp_path, tag, agent_ids=None, memory=None, poison=False, goal=GOAL):
     """
     ws = os.path.join(str(tmp_path), tag)
     os.makedirs(ws, exist_ok=True)
-    prev = os.environ.get("LIUHAO_WORKSPACE_ROOT")
-    os.environ["LIUHAO_WORKSPACE_ROOT"] = ws
+    prev = os.environ.get("JARVIS_WORKSPACE_ROOT")
+    os.environ["JARVIS_WORKSPACE_ROOT"] = ws
     try:
         mem = memory or MemoryKernel()
         if poison:
@@ -90,9 +90,9 @@ def _run(tmp_path, tag, agent_ids=None, memory=None, poison=False, goal=GOAL):
         }
     finally:
         if prev is None:
-            os.environ.pop("LIUHAO_WORKSPACE_ROOT", None)
+            os.environ.pop("JARVIS_WORKSPACE_ROOT", None)
         else:
-            os.environ["LIUHAO_WORKSPACE_ROOT"] = prev
+            os.environ["JARVIS_WORKSPACE_ROOT"] = prev
 
 
 def test_outcome_metric_is_real(tmp_path):

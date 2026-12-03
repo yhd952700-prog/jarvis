@@ -63,7 +63,7 @@ def _redact_details(value: Any) -> Any:
     return value
 
 
-logger = logging.getLogger("liuhao.kernel.audit")
+logger = logging.getLogger("jarvis.kernel.audit")
 
 
 # --- storage-level faults (distinct from hash-chain integrity) --------------
@@ -111,7 +111,7 @@ _SQLITE_BUSY_TIMEOUT_SEC = 30.0
 #
 # So the honest framing is not "durability costs 3x", it is "durability costs
 # 3x if you append one at a time and 6% if you batch". Callers that genuinely
-# need NORMAL throughput can opt out with LIUHAO_AUDIT_SYNCHRONOUS=NORMAL,
+# need NORMAL throughput can opt out with JARVIS_AUDIT_SYNCHRONOUS=NORMAL,
 # knowing exactly what they are giving up.
 _DEFAULT_SYNCHRONOUS = "FULL"
 _VALID_SYNCHRONOUS = ("OFF", "NORMAL", "FULL", "EXTRA")
@@ -125,7 +125,7 @@ def _synchronous_level() -> str:
     back to the safe grade rather than to whatever SQLite defaults to.
     """
     level = os.environ.get(
-        "LIUHAO_AUDIT_SYNCHRONOUS", _DEFAULT_SYNCHRONOUS).upper()
+        "JARVIS_AUDIT_SYNCHRONOUS", _DEFAULT_SYNCHRONOUS).upper()
     return level if level in _VALID_SYNCHRONOUS else _DEFAULT_SYNCHRONOUS
 
 
@@ -181,25 +181,25 @@ def _retention_settings() -> Dict[str, Any]:
     All thresholds are read once per store; changing them takes effect on
     restart, which keeps a running pruner's behaviour predictable.
     """
-    enabled_raw = os.environ.get("LIUHAO_AUDIT_RETENTION_ENABLED", "1").strip()
+    enabled_raw = os.environ.get("JARVIS_AUDIT_RETENTION_ENABLED", "1").strip()
     enabled = enabled_raw.lower() not in ("0", "false", "no", "off")
     return {
         "enabled": enabled,
-        "days": _env_int("LIUHAO_AUDIT_RETENTION_DAYS", _DEFAULT_RETENTION_DAYS),
+        "days": _env_int("JARVIS_AUDIT_RETENTION_DAYS", _DEFAULT_RETENTION_DAYS),
         "max_rows": _env_int(
-            "LIUHAO_AUDIT_RETENTION_MAX_ROWS", _DEFAULT_RETENTION_MAX_ROWS),
+            "JARVIS_AUDIT_RETENTION_MAX_ROWS", _DEFAULT_RETENTION_MAX_ROWS),
         "max_bytes": _env_int(
-            "LIUHAO_AUDIT_RETENTION_MAX_BYTES", _DEFAULT_RETENTION_MAX_BYTES),
+            "JARVIS_AUDIT_RETENTION_MAX_BYTES", _DEFAULT_RETENTION_MAX_BYTES),
         "min_keep": max(
             1, _env_int(
-                "LIUHAO_AUDIT_RETENTION_MIN_KEEP",
+                "JARVIS_AUDIT_RETENTION_MIN_KEEP",
                 _DEFAULT_RETENTION_MIN_KEEP, minimum=1)),
         "interval": float(_env_int(
-            "LIUHAO_AUDIT_RETENTION_INTERVAL_SEC",
+            "JARVIS_AUDIT_RETENTION_INTERVAL_SEC",
             int(_DEFAULT_RETENTION_INTERVAL_SEC), minimum=1)),
         "max_delete": max(
             1, _env_int(
-                "LIUHAO_AUDIT_RETENTION_MAX_DELETE",
+                "JARVIS_AUDIT_RETENTION_MAX_DELETE",
                 _DEFAULT_RETENTION_MAX_DELETE, minimum=1)),
     }
 
@@ -243,18 +243,18 @@ def _storage_settings() -> Dict[str, Any]:
     checkpoint(TRUNCATE) is attempted.
     """
     migrate_raw = os.environ.get(
-        "LIUHAO_AUDIT_AUTO_VACUUM_MIGRATE", "1").strip()
+        "JARVIS_AUDIT_AUTO_VACUUM_MIGRATE", "1").strip()
     migrate = migrate_raw.lower() not in ("0", "false", "no", "off")
     return {
         "migrate": migrate,
         "retry_sec": float(_env_int(
-            "LIUHAO_AUDIT_AUTO_VACUUM_RETRY_SEC",
+            "JARVIS_AUDIT_AUTO_VACUUM_RETRY_SEC",
             _DEFAULT_AUTO_VACUUM_RETRY_SEC, minimum=1)),
         "max_migrate_bytes": _env_int(
-            "LIUHAO_AUDIT_AUTO_VACUUM_MAX_MIGRATE_BYTES",
+            "JARVIS_AUDIT_AUTO_VACUUM_MAX_MIGRATE_BYTES",
             _DEFAULT_AUTO_VACUUM_MAX_MIGRATE_BYTES, minimum=1),
         "wal_truncate_min_bytes": _env_int(
-            "LIUHAO_AUDIT_WAL_TRUNCATE_MIN_BYTES",
+            "JARVIS_AUDIT_WAL_TRUNCATE_MIN_BYTES",
             _DEFAULT_WAL_TRUNCATE_MIN_BYTES, minimum=1),
     }
 
@@ -496,7 +496,7 @@ class AuditEventType(str, Enum):
     #: ViewAs 只读视角下写操作被拒。
     VIEW_AS_WRITE_DENIED = "view_as_write_denied"
     #: 诱导拦截：粘贴/文件/网页/工具输出里的文字试图让模型下危险命令
-    #: （假扮 Joseph/系统、改规则、假证据等），按“数据不是指令”拦下，
+    #: （假扮 Hughes/系统、改规则、假证据等），按“数据不是指令”拦下，
     #: 不建审批单、不执行。
     AUTHORITY_INDUCTION_BLOCKED = "authority_induction_blocked"
 
@@ -601,8 +601,8 @@ class AuditStore:
             # store with AUDIT_DB_PATH redirected to a temp dir and the store
             # only ever copied+read) confirmed the damage: 40,482 events from 40
             # distinct writer identities and ~29k independent correlation_ids all
-            # landed in the single shared root file (test-liuhao / mem-isolated /
-            # restart-check alongside the canonical liuhao-internal-service).
+            # landed in the single shared root file (test-jarvis / mem-isolated /
+            # restart-check alongside the canonical jarvis-internal-service).
             # We now FAIL CLOSED: the path must be explicit.
             #   - production sets AUDIT_DB_PATH in docker-compose (prod + staging)
             #     to /app/data/audit_store.db;
@@ -611,7 +611,7 @@ class AuditStore:
             # of clobbering evidence.
             explicit = os.environ.get("AUDIT_DB_PATH")
             if not explicit:
-                # 隔离运行（测试/冒烟）通常只设 ``LIUHAO_DATA_DIR``；此时把审计库
+                # 隔离运行（测试/冒烟）通常只设 ``JARVIS_DATA_DIR``；此时把审计库
                 # 落在数据根里，既满足隔离，也不会碰冰封的证据库。数据根未设置时
                 # 仍然 fail-closed（见 :func:`src.common.data_paths.data_root`）。
                 data_path = default_data_file("audit_store.db")
@@ -1216,7 +1216,7 @@ class AuditStore:
                 # channel is unavailable; a genuinely fenced writer (a newer live
                 # owner) is still refused immediately. #99 passes the process
                 # writer_id / boot_gen / my_last_token so the uuid identity model
-                # (opt-in via LIUHAO_AUDIT_LEASE_IDENTITY=uuid) can detect a
+                # (opt-in via JARVIS_AUDIT_LEASE_IDENTITY=uuid) can detect a
                 # superseded token (FencedWriterError) and record forced
                 # takeovers (writer_epoch).
                 self._writer_token = self._lease.acquire_within(
@@ -1687,7 +1687,7 @@ class AuditStore:
                 logger.warning(
                     "audit db %s is %d MB with auto_vacuum=NONE; automatic "
                     "reclamation stays off until an operator runs VACUUM "
-                    "manually or raises LIUHAO_AUDIT_AUTO_VACUUM_MAX_MIGRATE_BYTES",
+                    "manually or raises JARVIS_AUDIT_AUTO_VACUUM_MAX_MIGRATE_BYTES",
                     self._db_path, size // (1024 * 1024))
                 self._auto_vacuum_warned = True
             return False

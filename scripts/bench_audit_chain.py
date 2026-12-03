@@ -1,4 +1,4 @@
-"""Audit-chain throughput & sizing benchmark harness (LIUHAO reliability).
+"""Audit-chain throughput & sizing benchmark harness (JARVIS reliability).
 
 OWNS the benchmarking/sizing design (U9). Measures, against an ISOLATED temp
 SQLite DB (never the production audit store):
@@ -109,7 +109,7 @@ def bench_verify_extrapolate(store: AuditStore, n: int, target_rows: int = 1_000
 
 
 def run_benchmark(quick: bool = False) -> dict:
-    workdir = tempfile.mkdtemp(prefix="liuhao-bench-")
+    workdir = tempfile.mkdtemp(prefix="jarvis-bench-")
     per_event_db = os.path.join(workdir, "per_event.db")
     batch_db = os.path.join(workdir, "batch.db")
     try:
@@ -138,7 +138,7 @@ def run_benchmark(quick: bool = False) -> dict:
 
 
 def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(description="LIUHAO audit-chain benchmark")
+    parser = argparse.ArgumentParser(description="JARVIS audit-chain benchmark")
     parser.add_argument("--quick", action="store_true", help="small N for CI")
     parser.add_argument("--json", metavar="PATH", help="write report JSON to PATH")
     args = parser.parse_args(argv)

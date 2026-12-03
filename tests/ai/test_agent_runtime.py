@@ -26,9 +26,9 @@ def _allow_simulated_execution(monkeypatch):
     # These offline engine tests intentionally run with NO real capability
     # executor and rely on the engine's built-in *simulated* executor (the
     # docstring states: "全部离线、使用引擎内置模拟执行器"). Simulation is now
-    # opt-in (LIUHAO_ALLOW_SIMULATED_EXECUTION); we opt in explicitly rather
+    # opt-in (JARVIS_ALLOW_SIMULATED_EXECUTION); we opt in explicitly rather
     # than relying on a silent default, so the simulation contract stays honest.
-    monkeypatch.setenv("LIUHAO_ALLOW_SIMULATED_EXECUTION", "1")
+    monkeypatch.setenv("JARVIS_ALLOW_SIMULATED_EXECUTION", "1")
 
 
 def _runtime() -> AgentRuntime:

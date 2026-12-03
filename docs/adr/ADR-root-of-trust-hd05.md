@@ -5,7 +5,7 @@
 | **Status** | LOCKED (decision D27; HD-05 reserved) |
 | **Decision** | HD-05 (human-sovereign) — see `docs/autonomous/HUMAN-DECISION-BACKLOG.md` |
 | **Date** | 2026-09-28 |
-| **Owner** | Human (LIUHAO owner / boss) |
+| **Owner** | Human (JARVIS owner / boss) |
 | **Supersedes** | — |
 | **Related** | `src/security/evidence` (provider-neutral subsystem), `scripts/timestamp_authority.py` (DEV-ONLY mock), `docs/autonomous/HUMAN-DECISION-BACKLOG.md` HD-05 |
 
@@ -13,7 +13,7 @@
 
 ## 1. Context
 
-The LIUHAO platform needs a trusted-timestamp / platform-root-of-trust mechanism
+The JARVIS platform needs a trusted-timestamp / platform-root-of-trust mechanism
 so that evidence artifacts (audit views, deployment digests, safeguard MANIFESTs)
 carry a verifiable "this was produced at time T by authority A" proof. HD-05 in
 the human-decision backlog reserves the *choice of the final provider* to the
@@ -103,7 +103,7 @@ be documented as such.
 Selecting the production provider (real RFC 3161 TSA / TPM / quorum), configuring
 its trust root, and performing any irreversible key ceremony are **human
 decisions**. The code stays provider-neutral and config-driven
-(`LIUHAO_TSA_PROVIDER`); the default remains the local self-attested mock until the
+(`JARVIS_TSA_PROVIDER`); the default remains the local self-attested mock until the
 owner chooses otherwise. Irreversible actions (paid/external account, hardware
 provisioning, key ceremony) remain blocked behind the human decision.
 

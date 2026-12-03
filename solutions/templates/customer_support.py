@@ -2,7 +2,7 @@
 Customer Support AI Solution Template.
 
 A pre-configured solution template for building AI-powered customer
-support systems on the LiuHao AI OS platform. Includes support agent
+support systems on the Jarvis AI OS platform. Includes support agent
 roles, ticket triage workflows, knowledge base integration, and
 quality checks.
 
@@ -158,9 +158,9 @@ class CustomerSupportSolution(BaseSolution):
                 "ticket triage, knowledge base integration, and "
                 "response quality assurance."
             ),
-            author="LiuHao AI OS",
+            author="Jarvis AI OS",
             tags=["customer-support", "helpdesk", "tickets", "knowledge-base"],
-            min_liuhao_version="1.0.0",
+            min_jarvis_version="1.0.0",
         )
 
     def _build_config_schema(self) -> None:

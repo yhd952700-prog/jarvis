@@ -1,5 +1,5 @@
 """
-Trello Integration Adapter for LiuHao AI OS.
+Trello Integration Adapter for Jarvis AI OS.
 
 Provides integration with Trello for boards, lists, cards,
 card CRUD, checklists, labels, members, actions/activity, and webhooks.
@@ -194,7 +194,7 @@ class TrelloWebhook:
 
 class TrelloAdapter(BaseIntegrationAdapter):
     """
-    Trello integration adapter for LiuHao AI OS.
+    Trello integration adapter for Jarvis AI OS.
 
     Supports Trello REST API v1 with:
     - Boards, lists, and cards management
@@ -1145,7 +1145,7 @@ class TrelloAdapter(BaseIntegrationAdapter):
         headers = {
             "Content-Type": "application/json",
             "Accept": "application/json",
-            "User-Agent": "LiuHao-AI-OS",
+            "User-Agent": "Jarvis-AI-OS",
         }
 
         body_str = json.dumps(json_body) if json_body else ""

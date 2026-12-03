@@ -1,5 +1,5 @@
 """
-Production Configuration for LiuHao AI OS
+Production Configuration for Jarvis AI OS
 
 Centralized production configuration with environment-specific overrides.
 """
@@ -141,12 +141,12 @@ class PerformanceConfig:
 class DeploymentConfig:
     """Deployment configuration."""
     # Docker
-    docker_image: str = "liuhao-ai-os"
+    docker_image: str = "jarvis-ai-os"
     docker_tag: str = "latest"
     docker_registry: Optional[str] = None
     
     # Kubernetes
-    k8s_namespace: str = "liuhao-ai-os"
+    k8s_namespace: str = "jarvis-ai-os"
     k8s_replicas: int = 3
     k8s_cpu_request: str = "500m"
     k8s_memory_request: str = "1Gi"
@@ -206,7 +206,7 @@ class MonitoringConfig:
 class ProductionConfig:
     """Complete production configuration."""
     environment: Environment = Environment.PRODUCTION
-    app_name: str = "LiuHao AI OS"
+    app_name: str = "Jarvis AI OS"
     app_version: str = "1.0.0"
     debug: bool = False
     
@@ -365,8 +365,8 @@ def get_config(environment: Optional[str] = None) -> ProductionConfig:
 
     When no explicit ``environment`` is given, the production decision is routed
     through the unified posture resolver (``src.security.posture``, honoring
-    LIUHAO_ENV > ENVIRONMENT > APP_ENV) rather than reading ENVIRONMENT alone —
-    otherwise a deployment that sets LIUHAO_ENV/APP_ENV but not ENVIRONMENT would
+    JARVIS_ENV > ENVIRONMENT > APP_ENV) rather than reading ENVIRONMENT alone —
+    otherwise a deployment that sets JARVIS_ENV/APP_ENV but not ENVIRONMENT would
     silently fall through to a development config. An explicit ``environment``
     string still wins (e.g. staging), and an unset ENVIRONMENT falls back to
     development.

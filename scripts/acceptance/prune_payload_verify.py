@@ -206,7 +206,7 @@ def try_import(name):
 def http_json(base, method, path, token, body=None, timeout=600.0):
     data = None
     headers = {
-        "X-Liuhao-Token": f"Bearer {token}",
+        "X-Jarvis-Token": f"Bearer {token}",
         "Authorization": f"Bearer {token}",
         "Accept": "application/json",
     }
@@ -234,7 +234,7 @@ def http_upload(base, path, token, filename, payload_bytes, timeout=600.0):
         f'filename="{filename}"\r\nContent-Type: application/octet-stream\r\n\r\n'
     ).encode("utf-8") + payload_bytes + f"\r\n--{boundary}--\r\n".encode("utf-8")
     headers = {
-        "X-Liuhao-Token": f"Bearer {token}",
+        "X-Jarvis-Token": f"Bearer {token}",
         "Authorization": f"Bearer {token}",
         "Content-Type": f"multipart/form-data; boundary={boundary}",
         "Content-Length": str(len(body)),
@@ -532,27 +532,27 @@ def _runner_env(app_root: Path, work_dir: Path, port: int) -> Dict[str, str]:
             "PYTHONPATH": str(app_root),
             "PYTHONDONTWRITEBYTECODE": "1",
             "PYTHONUNBUFFERED": "1",
-            "LIUHAO_DATA_DIR": str(data),
-            "LIUHAO_WORKSPACE_ROOT": str(data / "workspace"),
-            "LIUHAO_MODEL_CONFIG_DB": str(data / "model_registry.sqlite3"),
-            "LIUHAO_MODEL_CONFIG_KEY_FILE": str(data / "model_config.key"),
-            "LIUHAO_MODEL_CONFIG_MIGRATE": "0",
+            "JARVIS_DATA_DIR": str(data),
+            "JARVIS_WORKSPACE_ROOT": str(data / "workspace"),
+            "JARVIS_MODEL_CONFIG_DB": str(data / "model_registry.sqlite3"),
+            "JARVIS_MODEL_CONFIG_KEY_FILE": str(data / "model_config.key"),
+            "JARVIS_MODEL_CONFIG_MIGRATE": "0",
             "AUDIT_DB_PATH": str(data / "audit_store.db"),
             "AUDIT_DB_BACKUP_PATH": str(data / "audit_store.db.backup"),
             "CONVERSATION_DB_PATH": str(data / "conversation_store.db"),
-            "LIUHAO_JWT_REVOCATION_DB": str(data / "liuhao_jwt_revocation.db"),
+            "JARVIS_JWT_REVOCATION_DB": str(data / "jarvis_jwt_revocation.db"),
             "MEMORY_DB_PATH": str(data / "memory_store.db"),
             "PERSONAL_CONTEXT_DB_PATH": str(data / "personal_context.db"),
-            "LIUHAO_KNOWLEDGE_DB": str(data / "knowledge_vectors.sqlite3"),
-            "LIUHAO_ALERTS_STORE_PATH": str(data / "observability" / "alerts.json"),
-            "LIUHAO_HUMAN_IDENTITIES_FILE": str(data / "human_identities.json"),
-            "LIUHAO_AUTH_SECRETS_FILE": str(data / "auth_secrets.json"),
-            "LIUHAO_JWT_SECRET": "prune-acceptance-fixed-secret",
-            "LIUHAO_STARTUP_PROFILE": "0",
+            "JARVIS_KNOWLEDGE_DB": str(data / "knowledge_vectors.sqlite3"),
+            "JARVIS_ALERTS_STORE_PATH": str(data / "observability" / "alerts.json"),
+            "JARVIS_HUMAN_IDENTITIES_FILE": str(data / "human_identities.json"),
+            "JARVIS_AUTH_SECRETS_FILE": str(data / "auth_secrets.json"),
+            "JARVIS_JWT_SECRET": "prune-acceptance-fixed-secret",
+            "JARVIS_STARTUP_PROFILE": "0",
             "PRUNE_IMPORT_LIST": json.dumps(IMPORT_GUARDS),
         }
     )
-    env.pop("LIUHAO_STARTUP_PROFILE_OUT", None)
+    env.pop("JARVIS_STARTUP_PROFILE_OUT", None)
     return env
 
 

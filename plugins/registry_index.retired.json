@@ -1,7 +1,7 @@
 {
   "archived_at": "2026-11-08T08:05:58.642958+00:00",
   "reason": "历史占位条目没有可加载的模块入口，已从启用注册表移除。",
-  "restore": "把 entries 追加回 registry_index.json 的 plugins 数组，并设置环境变量 LIUHAO_PLUGIN_PRUNE_PLACEHOLDERS=0 后重启即可恢复（这些条目仍然不可激活）。",
+  "restore": "把 entries 追加回 registry_index.json 的 plugins 数组，并设置环境变量 JARVIS_PLUGIN_PRUNE_PLACEHOLDERS=0 后重启即可恢复（这些条目仍然不可激活）。",
   "entries": [
     {
       "plugin_id": "identity:identity-impl:1.0.0",

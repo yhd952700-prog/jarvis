@@ -16,11 +16,11 @@ contained here so ``src/model_gateway`` stays untouched and independently usable
 
 Two entry points:
 
-* ``get_provider_for_task()`` — legacy opt-in path (``LIUHAO_MODEL_ROUTER``
+* ``get_provider_for_task()`` — legacy opt-in path (``JARVIS_MODEL_ROUTER``
   truthy), routed over the static catalog; unchanged.
 * ``provider_for_task()`` — the **live path** used by ``/v1/chat``. It routes
   over the enabled models saved in model management and falls back to the
-  configured default model on any miss; ``LIUHAO_MODEL_ROUTER=off`` is the
+  configured default model on any miss; ``JARVIS_MODEL_ROUTER=off`` is the
   rollout kill switch. Both paths log every decision with its reason.
 """
 from __future__ import annotations
@@ -50,7 +50,7 @@ from src.model_gateway import (
     RouteResult,
 )
 
-logger = logging.getLogger("liuhao.ai.model_router")
+logger = logging.getLogger("jarvis.ai.model_router")
 
 
 class ModelTier(str, Enum):
@@ -195,7 +195,7 @@ def get_profile(model_id: str) -> Optional[ModelProfile]:
     return _CATALOG_BY_ID.get(model_id)
 
 
-class LiuhaoModelRouter(ModelRouter):
+class JarvisModelRouter(ModelRouter):
     """A ``ModelRouter`` that actually enforces cost/latency and prefers a tier."""
 
     def __init__(
@@ -290,16 +290,16 @@ def build_default_registry() -> ModelRegistry:
 
 
 _router_lock = threading.RLock()
-_router_instance: Optional[LiuhaoModelRouter] = None
+_router_instance: Optional[JarvisModelRouter] = None
 
 
-def get_model_router() -> LiuhaoModelRouter:
+def get_model_router() -> JarvisModelRouter:
     """Get or create the process-wide model router (built from DEFAULT_CATALOG)."""
     global _router_instance
     if _router_instance is None:
         with _router_lock:
             if _router_instance is None:
-                _router_instance = LiuhaoModelRouter(
+                _router_instance = JarvisModelRouter(
                     build_default_registry(), dict(_CATALOG_BY_ID)
                 )
     return _router_instance
@@ -458,7 +458,7 @@ def catalog_from_store(
     return profiles
 
 
-def _router_for(profiles: Dict[str, ModelProfile]) -> LiuhaoModelRouter:
+def _router_for(profiles: Dict[str, ModelProfile]) -> JarvisModelRouter:
     registry = ModelRegistry()
     for profile in profiles.values():
         registry.register(
@@ -469,7 +469,7 @@ def _router_for(profiles: Dict[str, ModelProfile]) -> LiuhaoModelRouter:
                 capabilities=profile.capabilities,
             )
         )
-    return LiuhaoModelRouter(registry, dict(profiles))
+    return JarvisModelRouter(registry, dict(profiles))
 
 
 def route_task_from_store(
@@ -507,14 +507,14 @@ def provider_type_for(result: RouteResult) -> str:
 
 
 def _router_enabled() -> bool:
-    return os.environ.get("LIUHAO_MODEL_ROUTER", "").strip().lower() in {
+    return os.environ.get("JARVIS_MODEL_ROUTER", "").strip().lower() in {
         "1", "on", "true", "yes", "enabled"
     }
 
 
 def _routing_disabled() -> bool:
     """Explicit kill switch. Absent means "route" on the live path."""
-    raw = os.environ.get("LIUHAO_MODEL_ROUTER")
+    raw = os.environ.get("JARVIS_MODEL_ROUTER")
     if not raw or not raw.strip():
         return False
     return raw.strip().lower() in {"0", "off", "false", "no", "disabled"}
@@ -798,7 +798,7 @@ def _build_sensitive_local_provider(status, *, visible_to=None, allow_unowned=Fa
         if prof.tier == ModelTier.LOCAL and str(prof.provider).lower() == ProviderType.OLLAMA:
             return resolve_provider(prof.model_id, visible_to=visible_to, allow_unowned=allow_unowned, allow_owners=allow_owners, allow_env_fallback=allow_env_fallback)
     model = status.models[0] if status.models else "qwen2.5:3b"
-    return ProviderFactory.create_provider(ProviderType.OLLAMA, name="liuhao-assistant", model=model, api_key="[REDACTED]")
+    return ProviderFactory.create_provider(ProviderType.OLLAMA, name="jarvis-assistant", model=model, api_key="[REDACTED]")
 
 
 def provider_for_task(
@@ -826,7 +826,7 @@ def provider_for_task(
     ``visible_to`` / ``allow_owners`` 是 Key 归属视角（见 ``catalog_from_store``）；
     给定后未命中不再回退到 ``.env`` 的机器级 Key，而是明确 409。
 
-    Every branch logs its decision and reason; ``LIUHAO_MODEL_ROUTER=off``
+    Every branch logs its decision and reason; ``JARVIS_MODEL_ROUTER=off``
     remains available as a rollout rollback.
     """
     # S3-3: sensitive rule outranks explicit/cost(V9 light_first)/default routing.
@@ -849,7 +849,7 @@ def provider_for_task(
         )
 
     if _routing_disabled():
-        logger.info("model routing disabled by LIUHAO_MODEL_ROUTER; using default model")
+        logger.info("model routing disabled by JARVIS_MODEL_ROUTER; using default model")
         return resolve_provider(
             visible_to=visible_to,
             allow_unowned=allow_unowned,
@@ -1002,7 +1002,7 @@ def get_provider_for_task(task_type: Optional[str] = None, **overrides: Any) -> 
                 f"model router selected provider {provider!r} but no API key is "
                 f"configured; set AI_PROVIDER_{provider.upper()}_KEY (fail-closed)."
             )
-    name = os.environ.get("AI_PROVIDER_NAME", "liuhao-assistant")
+    name = os.environ.get("AI_PROVIDER_NAME", "jarvis-assistant")
     return ProviderFactory.create_provider(
         provider, name=name, model=model, api_key=key or "[REDACTED]"
     )

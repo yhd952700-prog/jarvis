@@ -3,7 +3,7 @@
 为什么单独测这一层
 ------------------
 上一轮加固把 ``model_config.key``、``integrity.key`` 和 ``app.env`` 里的
-``LIUHAO_JWT_SECRET`` 变成了 DPAPI 本机密文。直接把数据目录拷到别的机器
+``JARVIS_JWT_SECRET`` 变成了 DPAPI 本机密文。直接把数据目录拷到别的机器
 确实解不开；但如果口令加密的迁移包原样封进这些密文，换机恢复后同样解不开
 ——「能换机」这条产品承诺就被加固悄悄破坏了。
 
@@ -55,7 +55,7 @@ def _seed_source(data_dir: Path) -> None:
     )
     (config / "app.env").write_text(
         "APP_ENV=production\n"
-        f"LIUHAO_JWT_SECRET={wrapped_jwt.decode('ascii')}\n"
+        f"JARVIS_JWT_SECRET={wrapped_jwt.decode('ascii')}\n"
         f"SECRET_KEY={wrapped_secret_key.decode('ascii')}\n",
         encoding="utf-8",
     )
@@ -67,7 +67,7 @@ def _seed_source(data_dir: Path) -> None:
 
     workspace = data_dir / "workspace"
     workspace.mkdir()
-    (workspace / "liuhao_employees.json").write_text(
+    (workspace / "jarvis_employees.json").write_text(
         '{"employees": [{"id": "emp-1"}]}', encoding="utf-8"
     )
 
@@ -78,7 +78,7 @@ def _seed_source(data_dir: Path) -> None:
     (data_dir / "memory_store.db-wal").write_bytes(b"stale-wal-bytes")
 
     (data_dir / "logs").mkdir()
-    (data_dir / "logs" / "liuhao.log").write_text("old path", encoding="utf-8")
+    (data_dir / "logs" / "jarvis.log").write_text("old path", encoding="utf-8")
     (data_dir / "diagnostics").mkdir()
     (data_dir / "diagnostics" / "diag.zip").write_bytes(b"PK")
     (data_dir / "notes.txt").write_text("keep me", encoding="utf-8")
@@ -132,14 +132,14 @@ def test_export_contains_raw_key_material_not_dpapi_ciphertext(manager):
     assert integrity_entry["machine_bound"] == {"file": "integrity.key"}
 
     app_env = _content(_entry(payload, "config/app.env")).decode("utf-8")
-    assert f"LIUHAO_JWT_SECRET={JWT_SECRET}" in app_env
+    assert f"JARVIS_JWT_SECRET={JWT_SECRET}" in app_env
     assert f"SECRET_KEY={SECRET_KEY_VALUE}" in app_env
     assert _entry(payload, "config/app.env")["machine_bound"] == {
-        "env": ["LIUHAO_JWT_SECRET", "SECRET_KEY"]
+        "env": ["JARVIS_JWT_SECRET", "SECRET_KEY"]
     }
 
     # 包里绝不出现的运行痕迹与 SQLite sidecar。
-    assert "logs/liuhao.log" not in text
+    assert "logs/jarvis.log" not in text
     assert "diagnostics/diag.zip" not in text
     assert "memory_store.db-wal" not in text
     assert created["excluded_runtime_files"] >= 2
@@ -184,7 +184,7 @@ def test_cross_machine_restore_rewraps_with_target_dpapi(manager, tmp_path, monk
 
     app_env = (target / "config" / "app.env").read_text(encoding="utf-8")
     line = next(
-        item for item in app_env.splitlines() if item.startswith("LIUHAO_JWT_SECRET=")
+        item for item in app_env.splitlines() if item.startswith("JARVIS_JWT_SECRET=")
     )
     value = line.split("=", 1)[1]
     assert encryption.is_machine_bound_payload(value)
@@ -207,7 +207,7 @@ def test_cross_machine_restore_rewraps_with_target_dpapi(manager, tmp_path, monk
     # 登录/身份/员工数据随包恢复，换机后能接着用。
     assert (target / "config" / "auth_secrets.json").is_file()
     assert (target / "config" / "human_identities.json").is_file()
-    assert (target / "workspace" / "liuhao_employees.json").is_file()
+    assert (target / "workspace" / "jarvis_employees.json").is_file()
 
 
 def test_restore_failure_leaves_existing_files_untouched(

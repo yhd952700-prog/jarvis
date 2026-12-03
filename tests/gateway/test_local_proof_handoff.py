@@ -38,20 +38,20 @@ WINDOWS_ONLY = pytest.mark.skipif(os.name != "nt", reason="DACL 只在 Windows �
 def env(tmp_path, monkeypatch):
     base = tmp_path
     values = {
-        "LIUHAO_HUMAN_IDENTITIES_BACKEND": "file",
-        "LIUHAO_HUMAN_IDENTITIES_FILE": str(base / "identities.json"),
-        "LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY": "local-proof-test-key",
-        "LIUHAO_AUTH_SECRETS_FILE": str(base / "auth_secrets.json"),
-        "LIUHAO_ACCOUNT_SETTINGS_FILE": str(base / "account_settings.json"),
-        "LIUHAO_ALERTS_STORE_PATH": str(base / "alerts.json"),
+        "JARVIS_HUMAN_IDENTITIES_BACKEND": "file",
+        "JARVIS_HUMAN_IDENTITIES_FILE": str(base / "identities.json"),
+        "JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY": "local-proof-test-key",
+        "JARVIS_AUTH_SECRETS_FILE": str(base / "auth_secrets.json"),
+        "JARVIS_ACCOUNT_SETTINGS_FILE": str(base / "account_settings.json"),
+        "JARVIS_ALERTS_STORE_PATH": str(base / "alerts.json"),
         "AUDIT_DB_PATH": str(base / "audit_store.db"),
         "AUDIT_DB_BACKUP_PATH": str(base / "audit_store.db.backup"),
-        "LIUHAO_WORKSPACE_ROOT": str(base / "workspace"),
-        "LIUHAO_MODEL_CONFIG_DB": str(base / "model_config.sqlite3"),
-        "LIUHAO_MODEL_CONFIG_KEY_FILE": str(base / "model_config_key.bin"),
-        "LIUHAO_JWT_REVOCATION_DB": str(base / "jwt_revocation.db"),
-        "LIUHAO_DATA_DIR": str(base / "data"),
-        "LIUHAO_ALLOW_REMOTE_RECOVERY": "0",
+        "JARVIS_WORKSPACE_ROOT": str(base / "workspace"),
+        "JARVIS_MODEL_CONFIG_DB": str(base / "model_config.sqlite3"),
+        "JARVIS_MODEL_CONFIG_KEY_FILE": str(base / "model_config_key.bin"),
+        "JARVIS_JWT_REVOCATION_DB": str(base / "jwt_revocation.db"),
+        "JARVIS_DATA_DIR": str(base / "data"),
+        "JARVIS_ALLOW_REMOTE_RECOVERY": "0",
     }
     for key, value in values.items():
         monkeypatch.setenv(key, value)
@@ -77,7 +77,7 @@ def _handoff() -> dict[str, str]:
     from src.gateway import local_proof
 
     return {
-        "X-LiuHao-Local-Proof": local_proof.issue_token(
+        "X-Jarvis-Local-Proof": local_proof.issue_token(
             scope=local_proof.SCOPE_HANDOFF
         )
     }
@@ -87,7 +87,7 @@ def _reset_proof() -> dict[str, str]:
     from src.gateway import local_proof
 
     return {
-        "X-LiuHao-Reset-Proof": local_proof.issue_token(scope=local_proof.SCOPE_RESET)
+        "X-Jarvis-Reset-Proof": local_proof.issue_token(scope=local_proof.SCOPE_RESET)
     }
 
 
@@ -167,7 +167,7 @@ def test_forged_expired_and_dead_pid_tokens_are_rejected(env, monkeypatch):
     with TestClient(get_app()) as client:
         forged = client.post(
             "/v1/accounts/recovery/local",
-            headers={"X-LiuHao-Local-Proof": "forged-token"},
+            headers={"X-Jarvis-Local-Proof": "forged-token"},
         )
         assert forged.status_code == 403, forged.text
 
@@ -181,7 +181,7 @@ def test_forged_expired_and_dead_pid_tokens_are_rejected(env, monkeypatch):
         )
         refused = client.post(
             "/v1/accounts/recovery/local",
-            headers={"X-LiuHao-Local-Proof": dead},
+            headers={"X-Jarvis-Local-Proof": dead},
         )
         assert refused.status_code == 403, refused.text
 
@@ -207,7 +207,7 @@ def test_token_bound_to_another_windows_user_is_rejected(env, monkeypatch):
     with TestClient(get_app()) as client:
         refused = client.post(
             "/v1/accounts/recovery/local",
-            headers={"X-LiuHao-Local-Proof": token},
+            headers={"X-Jarvis-Local-Proof": token},
         )
         assert refused.status_code == 403, refused.text
         assert refused.json()["code"] == "ACCOUNT_RECOVERY_PROOF_REQUIRED"
@@ -371,7 +371,7 @@ def test_dev_mode_first_registration_warns_but_allows(env, monkeypatch, caplog):
 
     from src.gateway.main import get_app
 
-    monkeypatch.delenv("LIUHAO_TRUSTED_LAUNCH", raising=False)
+    monkeypatch.delenv("JARVIS_TRUSTED_LAUNCH", raising=False)
     with caplog.at_level(logging.WARNING, logger="src.gateway.accounts"):
         with TestClient(get_app()) as client:
             created = client.post(
@@ -435,7 +435,7 @@ def test_named_pipe_acl_is_current_user_only(env):
     from src.gateway.main import get_app
 
     with TestClient(get_app()):
-        data_dir = Path(env["LIUHAO_DATA_DIR"])
+        data_dir = Path(env["JARVIS_DATA_DIR"])
         assert local_proof.wait_for_broker(data_dir), "证明通道未能启动"
         assert local_proof.pipe_acl_is_current_user_only(data_dir) is True
 
@@ -510,7 +510,7 @@ def test_model_key_file_acl_and_secure_delete(env, monkeypatch):
     store = ModelConfigStore()
     key = store._encryption_key()
     assert len(key) == 32
-    path = Path(env["LIUHAO_MODEL_CONFIG_KEY_FILE"])
+    path = Path(env["JARVIS_MODEL_CONFIG_KEY_FILE"])
     assert path.exists()
     assert acl_is_current_user_only(path), "模型密钥文件必须只有当前用户可读"
 

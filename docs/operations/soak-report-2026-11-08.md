@@ -1,9 +1,9 @@
-# LiuHao AI OS 长稳与恢复能力复测报告（2026-11-08）
+# Jarvis AI OS 长稳与恢复能力复测报告（2026-11-08）
 
 > 承接 [2026-11-07 报告](./soak-report-2026-11-07.md)。前半程只做测量与登记；后半程按用户点名的
 > 四条缺陷（D-1/D-2/D-4 + 保留策略与 RSS）修复了**被点名模块与测试**，改动与证据集中在 §12，
 > 未改 `dist\`、未跑 `setup.exe`。
-> 数据与脚本全部在 `D:\cache\temp\liuhao-fix\`（隔离 run 目录，独立端口 40001-40021 / 诊断口 39991-39999）。
+> 数据与脚本全部在 `D:\cache\temp\jarvis-fix\`（隔离 run 目录，独立端口 40001-40021 / 诊断口 39991-39999）。
 
 ## 0. 结论速览
 
@@ -76,7 +76,7 @@
 
 ### 1.1 装置
 
-- 同构 harness：`D:\cache\temp\liuhao-fix\harness_head.py`，`--run-id / --minutes / --crashes 0 / --port`；`LIUHAO_HARNESS_REPO` 指定源码快照；`LIUHAO_DIAG_PORT` 进程内诊断口；`LIUHAO_LOG_DIR` 指向隔离日志目录；数据目录每次新建（harness 启动时 `rmtree`）。
+- 同构 harness：`D:\cache\temp\jarvis-fix\harness_head.py`，`--run-id / --minutes / --crashes 0 / --port`；`JARVIS_HARNESS_REPO` 指定源码快照；`JARVIS_DIAG_PORT` 进程内诊断口；`JARVIS_LOG_DIR` 指向隔离日志目录；数据目录每次新建（harness 启动时 `rmtree`）。
 - 采样：每 60 s 一条 `sample` 事件（`handles`、`root_handles`、`rss_mb`、`private_mb`、`db_bytes`、`wal_bytes`、`goals_json_bytes`、`logs_bytes`、`proc_count`、`threads`、`handle_types` 逐类型计数）。
 - 延迟口径：`requests.csv` 每请求一行；百分位取排序后 `k=round((n-1)p)`；窗口 0-10/10-20/20-30 分钟对齐，便于与 60 分钟基线的头 30 分钟直接比。
 - 斜率：最小二乘，单位"每小时"；RSS 取 `rss_mb`；审计库取 `db_bytes+wal_bytes+shm_bytes`（单看 db 会被 WAL 周期掩盖）。
@@ -85,15 +85,15 @@
 
 - `base60`：改前基线（60 分钟）。
 - `head60b`：HEAD 快照（60 分钟），用于隔离出"指标端点归一化"这一项的收益。
-- `p36short`：`p36tipsrc` 快照（30 分钟，完整），含三项修复：指标端点归一化（2948e69e）、审计库回收（110b5ccd）、指标基数修复。**注意**：该 run 的进程环境沿用了上一轮遗留的 `LIUHAO_AUDIT_RETENTION_MAX_ROWS≈6000`，因此审计库在最后一刻（10:54:11）触发过一次裁剪（floor 7042、rows 6011）。
-- `wt30p` / `wt30p2`：`p36tipsrc` + **默认保留策略**（显式清除 `LIUHAO_AUDIT_RETENTION_*`）的 30 分钟复测两次；两次都在 6-8 分钟僵死（D-1），未产出可用窗口。
+- `p36short`：`p36tipsrc` 快照（30 分钟，完整），含三项修复：指标端点归一化（2948e69e）、审计库回收（110b5ccd）、指标基数修复。**注意**：该 run 的进程环境沿用了上一轮遗留的 `JARVIS_AUDIT_RETENTION_MAX_ROWS≈6000`，因此审计库在最后一刻（10:54:11）触发过一次裁剪（floor 7042、rows 6011）。
+- `wt30p` / `wt30p2`：`p36tipsrc` + **默认保留策略**（显式清除 `JARVIS_AUDIT_RETENTION_*`）的 30 分钟复测两次；两次都在 6-8 分钟僵死（D-1），未产出可用窗口。
 - 启动方式：`pythonw.exe`、`Start-Process`、`schtasks` 在本环境都会被终端管理器在命令结束时连带杀掉（`schtasks` Last Result=`-1073741510` = `STATUS_CONTROL_C_EXIT`）。**唯一可跨命令存活的宿主是 WMI `Win32_Process.Create`**，全部长跑均以该方式拉起。
-- **隔离快照的取法（踩坑记录）**：用 `LIUHAO_HARNESS_REPO` 指向隔离目录时，只拷 `src/` + `config/` 不够——`src/knowledge/embedding.py` 直接 `from error_types import ProviderError`，漏掉仓库根的 `error_types.py` 会在 import 期 `ModuleNotFoundError` 退出（`fix30` 第一次启动即如此）。**复制仓库做快照必须带上根目录的 `*.py`**（以及 `core/libs/plugins/skills/configs`），拷完先跑一次 `import src.gateway.main` 冒烟再开窗口。
+- **隔离快照的取法（踩坑记录）**：用 `JARVIS_HARNESS_REPO` 指向隔离目录时，只拷 `src/` + `config/` 不够——`src/knowledge/embedding.py` 直接 `from error_types import ProviderError`，漏掉仓库根的 `error_types.py` 会在 import 期 `ModuleNotFoundError` 退出（`fix30` 第一次启动即如此）。**复制仓库做快照必须带上根目录的 `*.py`**（以及 `core/libs/plugins/skills/configs`），拷完先跑一次 `import src.gateway.main` 冒烟再开窗口。
 
 ### 1.3 宿主状态（必须随数字一起读）
 
 - `Win32_Processor.LoadPercentage` 全程 **100%**；24 核。
-- 主要占用者：`llama-server`（2.4 GB，CPU 推理，我的压测与其它会话共用）、`edpnotify`（11681 s）、`HrAppStoreAppOM`（10519 s）、`Trae CN`、`QQPYUserCenter`，以及其它会话的压测网关（`D:\_LH_W2`、`D:\_LH_WALK3`、`D:\_LH_ACCEPT`、`liuhao-perf-20261108`）。
+- 主要占用者：`llama-server`（2.4 GB，CPU 推理，我的压测与其它会话共用）、`edpnotify`（11681 s）、`HrAppStoreAppOM`（10519 s）、`Trae CN`、`QQPYUserCenter`，以及其它会话的压测网关（`D:\_LH_W2`、`D:\_LH_WALK3`、`D:\_LH_ACCEPT`、`jarvis-perf-20261108`）。
 - 影响：**本机无法提供稳定算力，所有延迟分位数（尤其模型相关）都被宿主争用污染**；只有"句柄/库体积/RSS"这类与算力无关的量可信度较高。
 
 ---
@@ -115,7 +115,7 @@
 
 要点：
 - **句柄**：p36 树上指标 label 组合在启动后 5.5 分钟即枚举完，Semaphore 569→586 后**完全平**（27.8 分钟处一次瞬态 +10 又回落）；非 Semaphore 类型（Event/Thread/File）在 2.5 分钟后也全部走平。→ 指标基数泄漏被治住。
-- **goals 热文件**：129 KB→654 KB 封顶（`LIUHAO_GOALS_MAX_ACTIVE=128`）→ 已收敛。
+- **goals 热文件**：129 KB→654 KB 封顶（`JARVIS_GOALS_MAX_ACTIVE=128`）→ 已收敛。
 - **审计库**：p36short 的 10-30 分钟段为 +2.97 MB/h，但**非零**；且它的下降主要是 6000 行裁剪在起作用（默认策略不触发）。→ 默认口径下判定"未解决"。
 - **verify**：p36 树在 10-30 分钟窗口稳定在 ~390 ms（HEAD 同口径 61-112 ms，劣化 3.5-6 倍，见 D-4）。但同一棵树在 `p36long5` 的前 10 分钟只有 **74/142 ms**（此时审计 5,063 行），说明劣化**随审计行数增长而显现**（O(rows)），不是固定倍数；`p36short` 的 392 ms 对应 13,053 行。
 
@@ -297,17 +297,17 @@
 
 ```powershell
 # 30 分钟窗口（当前树，默认保留策略）
-$env:LIUHAO_HARNESS_REPO='D:\cache\temp\liuhao-fix\p36tipsrc'
-$env:LIUHAO_DIAG_PORT='39992'
-$env:LIUHAO_LOG_DIR='D:\cache\temp\liuhao-fix\wt30p3\data\logs'
-D:\LiuHao-AI-OS\.venv\Scripts\python.exe D:\cache\temp\liuhao-fix\harness_head.py `
+$env:JARVIS_HARNESS_REPO='D:\cache\temp\jarvis-fix\p36tipsrc'
+$env:JARVIS_DIAG_PORT='39992'
+$env:JARVIS_LOG_DIR='D:\cache\temp\jarvis-fix\wt30p3\data\logs'
+D:\Jarvis-AI-OS\.venv\Scripts\python.exe D:\cache\temp\jarvis-fix\harness_head.py `
   --run-id wt30p3 --minutes 30 --crashes 0 --port 40022
 # 必须用 WMI 拉起才能在终端命令结束后存活：
 # Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{CommandLine="..."}
 
 # 分析
-D:\LiuHao-AI-OS\.venv\Scripts\python.exe D:\cache\temp\liuhao-fix\cmp30.py wt30p3
-D:\LiuHao-AI-OS\.venv\Scripts\python.exe D:\cache\temp\liuhao-fix\hdelta.py wt30p3
+D:\Jarvis-AI-OS\.venv\Scripts\python.exe D:\cache\temp\jarvis-fix\cmp30.py wt30p3
+D:\Jarvis-AI-OS\.venv\Scripts\python.exe D:\cache\temp\jarvis-fix\hdelta.py wt30p3
 ```
 
 - 句柄逐类斜率：`hdelta.py <run>`（按 NT 类型首末/斜率）
@@ -324,7 +324,7 @@ D:\LiuHao-AI-OS\.venv\Scripts\python.exe D:\cache\temp\liuhao-fix\hdelta.py wt30
 
 **配置**：run-id `p36long6`，网关端口 40023 / 诊断端口 39993（启动前确认无监听）；代码快照 `p36tipsrc`（与 `p36long5` 同一冻结 tip）；模型 `qwen2.5:3b`。
 
-**监控修正**（`D:\cache\temp\liuhao-fix\watch_health.py`、`hourly_probe.py`）：
+**监控修正**（`D:\cache\temp\jarvis-fix\watch_health.py`、`hourly_probe.py`）：
 - 端口不再硬编码：每轮从 `<run>/data/run/instance.json` 读取 `port/pid`，回退 `meta.json`；同端口重启后自动跟随新 pid。
 - 健康探测统一 `GET /v1/health`，按 HTTP 状态 + pid 存活区分 `ok / not_ready / hung / dead`：连接拒绝且 pid 不在 = `dead`；5xx 或 pid 存活但未就绪 = `not_ready`；可连接但超时且 pid 存活 = `hung`。
 
@@ -368,7 +368,7 @@ D:\LiuHao-AI-OS\.venv\Scripts\python.exe D:\cache\temp\liuhao-fix\hdelta.py wt30
 
 **修复**（`src/gateway/health.py`、`main.py`、`observability.py`）：
 
-1. **探针隔离池**：`ThreadPoolExecutor(max_workers=4, thread_name_prefix="liuhao-probe")`，
+1. **探针隔离池**：`ThreadPoolExecutor(max_workers=4, thread_name_prefix="jarvis-probe")`，
    采集一律 `run_in_executor` + `asyncio.wait_for(asyncio.shield(...), 2.0s)`。
    超时返回 `503` + **四字段**（`code:"PROBE_BUSY"` / 中文 `message`（含"探针繁忙"）/
    `correlation_id` / `retry_after:1`）+ `Retry-After: 1` + `X-Correlation-ID`，与业务
@@ -377,7 +377,7 @@ D:\LiuHao-AI-OS\.venv\Scripts\python.exe D:\cache\temp\liuhao-fix\hdelta.py wt30
    `ai_provider.type="unknown"` 仍返回 200。存活语义 = "进程还能响应"。
 3. **子系统/生产预检**移入同一探针池（10 s / 8 s 预算），不再在循环上 import 内核。
 4. **快速失败闸** `OverloadGuardMiddleware`（纯 ASGI，最外层）：在途业务请求超过
-   `LIUHAO_MAX_INFLIGHT`（默认 150）立即 `503` + 中文原因；`/v1/health`、`/v1/ready`、
+   `JARVIS_MAX_INFLIGHT`（默认 150）立即 `503` + 中文原因；`/v1/health`、`/v1/ready`、
    `/v1/metrics`、`/v1/metrics/prometheus` 与 `OPTIONS` 豁免。
 5. **停滞看门狗** `LoopStallWatchdog`：事件循环 >15 s 无心跳即 ERROR，并在前 3 次
    `faulthandler.dump_traceback(all_threads=True)` 落全线程栈（下一次僵死可直接定位）。
@@ -431,7 +431,7 @@ checkpoint 之间产生的事件数"；事件产生速率越高、窗口越长�
 不能采样、不能丢行。实测单行约 **1.39KB**（`retention_bench`：110,000 行 → 153.6MB，
 33.0s），按合成强负载 ~7 条/s 折合约 **35MB/h**，与长跑观测的 20.5MB/h（~4 条/s）同源。
 
-**默认策略（不设任何 `LIUHAO_AUDIT_RETENTION_*` 环境变量）已生效**：
+**默认策略（不设任何 `JARVIS_AUDIT_RETENTION_*` 环境变量）已生效**：
 90 天 / 100,000 行 / 100MB，`enabled` 默认 true。110,000 行实测触顶后连续裁剪：
 
 | pass | retention floor | 行数 | db | -wal |
@@ -517,7 +517,7 @@ checkpoint 之间产生的事件数"；事件产生速率越高、窗口越长�
 |---|---|
 | 17:22:34 | 事件循环最后一次心跳 |
 | 17:23:03 | `LoopStallWatchdog` 首次告警（30.4 s 无心跳），此后每 15 s 一条，直到 **17:38:41（967 s）仍无恢复** |
-| 17:22 起 | `liuhao-diag` 端口连接被拒（探针拿不到 `/stacks`、`/memory`，RSS 采样全为 null） |
+| 17:22 起 | `jarvis-diag` 端口连接被拒（探针拿不到 `/stacks`、`/memory`，RSS 采样全为 null） |
 | 全程 | 进程仍在运行（看门狗线程每 15 s 正常写日志），CPU 累计只 18.9 s/14 min → **不是 GIL 饥饿、不是忙等** |
 | 17:39 | 人工 `taskkill`（与 D-1 历史表现一致：只能重启） |
 
@@ -530,9 +530,9 @@ Thread (idle) MainThread
         worker.start()                          ← 在事件循环线程上同步创建 worker
   File "starlette/concurrency.py", line 40 in run_in_threadpool
   File "fastapi/dependencies/utils.py", line 676 in solve_dependencies
-        kwargs: {"x_liuhao_token": None, ...}   ← 同步 auth 依赖，每个请求都占一个 worker
+        kwargs: {"x_jarvis_token": None, ...}   ← 同步 auth 依赖，每个请求都占一个 worker
 
-Thread (idle) liuhao-diag
+Thread (idle) jarvis-diag
   File "threading.py", line 999 in start        ← 同一行
   File "socketserver.py", line 372 in process_request_thread
   File "socketserver.py", line 597 in process_request   ← ThreadingMixIn 每连接一个线程
@@ -542,12 +542,12 @@ Thread (idle) liuhao-diag
 
 1. **不是业务锁**：`verify`/审计/模型都不在这条链上；卡点是"创建新线程并在事件循环里
    **无超时**等它真正跑起来"。
-2. **是进程级的线程创建停滞**：`liuhao-diag` 与事件循环**同时**卡在同一行，说明新线程
+2. **是进程级的线程创建停滞**：`jarvis-diag` 与事件循环**同时**卡在同一行，说明新线程
    在 bootstrap 阶段不再推进（既有线程照常调度，所以看门狗还活着）。
 3. **不可自愈**：事件循环就停在那一行，后续每个请求都在等同一个卡住的 `Thread.start`，
    重启是唯一出口 —— 这正是用户描述的"死"。
 
-**修复**（[main.py](file:///d:/LiuHao-AI-OS/src/gateway/main.py) 的
+**修复**（[main.py](file:///d:/Jarvis-AI-OS/src/gateway/main.py) 的
 `install_nonblocking_worker_start()`，在 lifespan 起跑时安装）：
 
 - 只替换 anyio 自己的 `WorkerThread.start`：线程照常创建、任务照常入队，**唯独省掉
@@ -565,12 +565,12 @@ Thread (idle) liuhao-diag
   `test_default_executor_threads_are_created_before_first_to_thread` 现场变红，
   错误信息正是"默认线程池没有被预热：运行期第一次 submit 会在事件循环里建线程（D-1）"，
   说明这条护栏不是空转。
-- 探针池预热（[health.py](file:///d:/LiuHao-AI-OS/src/gateway/health.py) 的
+- 探针池预热（[health.py](file:///d:/Jarvis-AI-OS/src/gateway/health.py) 的
   `warm_probe_pool()`）：`ThreadPoolExecutor` 是"第一次 submit 才建线程"，而
   `_run_probe` 走 `loop.run_in_executor(_PROBE_POOL, ...)`，所以**第一个** `/v1/health`
   也会在事件循环里现场 `Thread.start`。启动时预热 4 条线程后，探针路径上不再有任何
   运行期线程创建。
-- 默认线程池预热（[main.py](file:///d:/LiuHao-AI-OS/src/gateway/main.py) 的
+- 默认线程池预热（[main.py](file:///d:/Jarvis-AI-OS/src/gateway/main.py) 的
   `warm_default_executor()`）：`asyncio.to_thread`（知识库文档解析）用的是
   `loop.run_in_executor(None, ...)` 的默认执行器，**同一类"首次 submit 才建线程"**。
   `ThreadPoolExecutor` 的线程数不会超过 `max_workers`，所以启动时（CPU 空闲）用栅栏把
@@ -627,7 +627,7 @@ Thread (idle) liuhao-diag
 ### 12.10 修复后验收（二）：`rss8h4` 前 30 分钟（18:34:50–19:05）——**19:08 复现，本轮作废**
 
 > **先读 §12.11**：这一窗 30 分钟全绿，但在 **19:08**（第 33 分钟）整站再次僵死——
-> 探针池预热只建出 2 条线程（`liuhao-probe_0/1`），第三个并发探针又在事件循环里
+> 探针池预热只建出 2 条线程（`jarvis-probe_0/1`），第三个并发探针又在事件循环里
 > 现场 `Thread.start`。所以下表**不能**作为 D-1 的验收证据，只保留为"修复前"的对照。
 
 
@@ -674,7 +674,7 @@ Thread (idle) liuhao-diag
 | 19:07:30 左右 | 最后一次正常探活 |
 | 19:08:13 | 起连续探活失败（HTTP 3 s 超时 → 记 `hung`），共 **16 次**（19:08–19:13） |
 | 19:09 / 19:13 | `LoopStallWatchdog` 告警："事件循环已停滞 264.4 秒（阈值 15s）" |
-| 19:13:48 | py-spy 对活进程 22692 取样（证据：`D:\cache\temp\liuhao-fix\stacks\gw22692-1913.dump.txt`） |
+| 19:13:48 | py-spy 对活进程 22692 取样（证据：`D:\cache\temp\jarvis-fix\stacks\gw22692-1913.dump.txt`） |
 
 **py-spy 现场（与修复前同一个卡点）**
 
@@ -690,7 +690,7 @@ Thread 520 (idle): "MainThread"
     liveness_probe (src\gateway\health.py:182)
 ```
 
-同一份 dump 里探针线程**只有 2 条**：`liuhao-probe_0`、`liuhao-probe_1`（另有预热成功的
+同一份 dump 里探针线程**只有 2 条**：`jarvis-probe_0`、`jarvis-probe_1`（另有预热成功的
 `asyncio_0…27` 共 28 条默认线程池线程）。即：anyio 护栏与默认线程池预热都生效了，唯独
 **探针池预热是假成功**。
 
@@ -700,7 +700,7 @@ Thread 520 (idle): "MainThread"
 （超时用 `asyncio.shield`，上一发不会被取消，会继续占着线程）一旦超过 2 条，第三次
 submit 就在事件循环线程里现场 `Thread.start` → 满载时永不自愈。
 
-**修复**（[health.py](file:///d:/LiuHao-AI-OS/src/gateway/health.py)）：改成与
+**修复**（[health.py](file:///d:/Jarvis-AI-OS/src/gateway/health.py)）：改成与
 `warm_default_executor()` 相同的栅栏法 —— 提交 N 个任务，每个都卡在
 `threading.Barrier(N)` 上，逼迫执行器真的建出 N 条线程，再一起放行；返回值改为
 **实际线程数**（`len(_PROBE_POOL._threads)`），不再硬编码 4。
@@ -708,7 +708,7 @@ submit 就在事件循环线程里现场 `Thread.start` → 满载时永不自�
 **护栏（可证伪）**：`test_probe_pool_threads_are_created_before_the_first_probe` 改用
 **独立的新池**（避免被前面 TestClient 用例提前"喂饱"而假绿），断言预热后 `_threads == 4`，
 并让 4 个任务同时站在 4 方栅栏上。反证：用旧的 map 预热法 + 一个已空闲 worker，实测只
-建出 **2** 条线程，上述断言必然失败（`D:\cache\temp\liuhao-fix\red_probe_pool.py`，输出
+建出 **2** 条线程，上述断言必然失败（`D:\cache\temp\jarvis-fix\red_probe_pool.py`，输出
 "旧预热法建出的线程数: 2"）。
 
 ### 12.12 本轮收尾：繁忙报文统一为四字段 + 30 分钟满载复测（`fix30b`，23:28–23:58）
@@ -734,7 +734,7 @@ submit 就在事件循环线程里现场 `Thread.start` → 满载时永不自�
 > 用户只能拿到 503 的兜底文案。不要把繁忙报文改回旧形状；`status=busy` 的语义
 > 已保留在 `code=PROBE_BUSY` 和中文 `message` 里。
 
-护栏：[test_production.py](file:///d:/LiuHao-AI-OS/tests/observability/test_production.py)
+护栏：[test_production.py](file:///d:/Jarvis-AI-OS/tests/observability/test_production.py)
 的 `TestHttpEndpoints::test_probe_timeout_503_uses_four_fields` 参数化覆盖
 `/v1/ready/subsystems` 与 `/v1/production/preflight`，断言
 `set(body) == {code, message, correlation_id, retry_after}`、`code=PROBE_BUSY`、
@@ -747,7 +747,7 @@ submit 就在事件循环线程里现场 `Thread.start` → 满载时永不自�
 是端口占用探测结果，`src/ai/employee.py` 的 `BUSY` 与 `apps/console/.../employees.ts`
 的 `'busy'` 是员工运行态。
 
-**残留（未改，如实登记）**：[main.py](file:///d:/LiuHao-AI-OS/src/gateway/main.py#L536-L548)
+**残留（未改，如实登记）**：[main.py](file:///d:/Jarvis-AI-OS/src/gateway/main.py#L536-L548)
 里的 `OverloadGuardMiddleware` 在"在途请求超过上限"时仍回旧的五字段形状
 （`status` / `reason:"too_many_in_flight"` / `status_label` / `user_message` /
 `max_in_flight`）。它没有走 `_busy_response`，本轮只统一了**探针超时**这一类；

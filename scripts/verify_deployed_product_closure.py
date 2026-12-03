@@ -51,7 +51,7 @@ Docker daemon and a browser binary on the machine that runs it.
 
 The browser is resolved, never hardcoded:
 
-  1. ``--browser-binary`` / ``$LIUHAO_BROWSER_BINARY`` (explicit override);
+  1. ``--browser-binary`` / ``$JARVIS_BROWSER_BINARY`` (explicit override);
   2. auto-detection of well-known locations (Linux chromium/chrome first, then
      Windows Edge/Chrome, then macOS);
   3. Playwright's own bundled chromium, when the ``playwright`` extra is
@@ -133,7 +133,7 @@ def set_host_port(port: int) -> None:
 # on the container filesystem, so it must be unusual enough that nothing else
 # could have produced it.
 ARTIFACT_NAME = "deploy_closure_proof.txt"
-ARTIFACT_CONTENT = "LIUHAO-DEPLOY-CLOSURE-%s"
+ARTIFACT_CONTENT = "JARVIS-DEPLOY-CLOSURE-%s"
 GOAL_TEXT = (
     "在工作区根目录创建文件 %s，文件内容恰好是 %s，不要加任何其他内容。"
 )
@@ -238,7 +238,7 @@ def http_json(method: str, path: str, token: Optional[str] = None,
     if token:
         # The console sends the private header first (see lib/auth.ts
         # TOKEN_HEADER) because a hosted edge gateway rewrites Authorization.
-        req.add_header("X-Liuhao-Token", token)
+        req.add_header("X-Jarvis-Token", token)
         req.add_header("Authorization", "Bearer " + token)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
@@ -281,7 +281,7 @@ BROWSER_CANDIDATES: List[Tuple[str, str]] = [
 
 def configured_binary(explicit: Optional[str] = None) -> Optional[str]:
     """The operator's explicit choice, if any (flag wins over env var)."""
-    return explicit or os.environ.get("LIUHAO_BROWSER_BINARY") or None
+    return explicit or os.environ.get("JARVIS_BROWSER_BINARY") or None
 
 
 def resolve_browser_binary(explicit: Optional[str] = None
@@ -290,7 +290,7 @@ def resolve_browser_binary(explicit: Optional[str] = None
 
     Resolution order (first hit wins):
 
-      1. ``--browser-binary`` / ``$LIUHAO_BROWSER_BINARY`` -- **authoritative**;
+      1. ``--browser-binary`` / ``$JARVIS_BROWSER_BINARY`` -- **authoritative**;
       2. auto-detection over :data:`BROWSER_CANDIDATES` (Linux/CI first);
       3. Playwright's bundled chromium (handled by the caller, not here).
 
@@ -406,7 +406,7 @@ class Browser(object):
 
         raise BrowserUnavailable(
             "could not start a headless browser (tried: %s). Set "
-            "--browser-binary or $LIUHAO_BROWSER_BINARY, or install the "
+            "--browser-binary or $JARVIS_BROWSER_BINARY, or install the "
             "'deploy-closure' extra for Playwright's bundled chromium."
             % " | ".join(errors))
 
@@ -544,7 +544,7 @@ def preflight_browser(rep: Report, binary: Optional[str]) -> bool:
             rep.block("browser binary resolvable",
                       "explicitly configured browser binary does NOT exist: %s "
                       "(not falling back to a different browser). Fix "
-                      "--browser-binary / $LIUHAO_BROWSER_BINARY."
+                      "--browser-binary / $JARVIS_BROWSER_BINARY."
                       % chosen)
             return False
         try:
@@ -557,7 +557,7 @@ def preflight_browser(rep: Report, binary: Optional[str]) -> bool:
                 "no browser binary found and playwright is not installed. "
                 "Install the 'deploy-closure' extra "
                 "(pip install -e '.[deploy-closure]') or set --browser-binary "
-                "/ $LIUHAO_BROWSER_BINARY. The click-through is NOT VERIFIED "
+                "/ $JARVIS_BROWSER_BINARY. The click-through is NOT VERIFIED "
                 "(the deployed stack itself was not disproven).")
             return False
 
@@ -594,8 +594,8 @@ def write_env(tmp: Path, password: str) -> Path:
         "API_KEY_MASTER_KEY=%s" % secrets.token_urlsafe(32),
         # Without this the identity registry refuses every row (fail-closed by
         # design), so a fresh deployment has zero recognised humans.
-        "LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY=%s" % secrets.token_urlsafe(32),
-        "LIUHAO_KERNEL_POLICY_ENFORCE=CRITICAL",
+        "JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY=%s" % secrets.token_urlsafe(32),
+        "JARVIS_KERNEL_POLICY_ENFORCE=CRITICAL",
     ]
     env_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return env_file
@@ -680,9 +680,9 @@ def bootstrap_first_human(rep: Report, project: str, env_file: Path,
     """The documented operator step: register the first human credential."""
     cmd = ["docker", "compose", "-p", project, "-f", COMPOSE_FILE,
            "--env-file", str(env_file), "exec", "-T",
-           "-e", "LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY=%s" % integrity_key,
-           "-e", "LIUHAO_HUMAN_IDENTITIES_DB=/app/data/human_identities.sqlite3",
-           "-e", "LIUHAO_AUTH_SECRETS_FILE=/app/data/auth_secrets.json",
+           "-e", "JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY=%s" % integrity_key,
+           "-e", "JARVIS_HUMAN_IDENTITIES_DB=/app/data/human_identities.sqlite3",
+           "-e", "JARVIS_AUTH_SECRETS_FILE=/app/data/auth_secrets.json",
            SERVICE, "python", "scripts/register_human_identity.py",
            "--principal", BOOTSTRAP_PRINCIPAL,
            "--display-name", "Deploy Closure Operator",
@@ -965,16 +965,16 @@ def main(argv: Optional[List[str]] = None) -> int:
                              % (DEFAULT_HOST_PORT, COMPOSE_FILE))
     parser.add_argument("--browser-binary", default=None,
                         help="path to a chromium/edge binary; overrides "
-                             "$LIUHAO_BROWSER_BINARY and auto-detection")
+                             "$JARVIS_BROWSER_BINARY and auto-detection")
     args = parser.parse_args(argv)
 
     set_host_port(args.host_port)
-    if os.environ.get("LIUHAO_BROWSER_BINARY") and not args.browser_binary:
-        args.browser_binary = os.environ["LIUHAO_BROWSER_BINARY"]
+    if os.environ.get("JARVIS_BROWSER_BINARY") and not args.browser_binary:
+        args.browser_binary = os.environ["JARVIS_BROWSER_BINARY"]
 
     rep = Report()
     print("=" * 74)
-    print("LIUHAO deployed-product closure")
+    print("JARVIS deployed-product closure")
     print("host port   : %d" % HOST_PORT)
     print("browser     : %s" % (args.browser_binary or "auto-detect"))
     print("=" * 74)
@@ -988,14 +988,14 @@ def main(argv: Optional[List[str]] = None) -> int:
     # Prerequisite: a browser, checked before we spend minutes booting a stack.
     browser_ok = preflight_browser(rep, args.browser_binary)
 
-    tmp = Path(tempfile.mkdtemp(prefix="liuhao-deploy-closure-"))
-    project = "liuhao-closure-%s" % secrets.token_hex(4)
+    tmp = Path(tempfile.mkdtemp(prefix="jarvis-deploy-closure-"))
+    project = "jarvis-closure-%s" % secrets.token_hex(4)
     password = "closure-" + secrets.token_urlsafe(16)
     artifact_content = ARTIFACT_CONTENT % secrets.token_hex(6).upper()
     env_file = write_env(tmp, password)
     integrity_key = ""
     for line in env_file.read_text(encoding="utf-8").splitlines():
-        if line.startswith("LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY="):
+        if line.startswith("JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY="):
             integrity_key = line.split("=", 1)[1]
     shots = tmp / "shots"
     shots.mkdir(exist_ok=True)

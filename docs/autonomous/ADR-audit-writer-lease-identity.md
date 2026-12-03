@@ -5,7 +5,7 @@ below — `writer_id` (per-process uuid4) + `boot_gen` (host uptime) +
 `writer_epoch` (takeover counter) replacing the PID decision, plus
 `FencedWriterError` for explicit super-admin fencing — is now realised in
 `src/kernels/audit/fencing.py` and wired through `src/kernels/audit/__init__.py`.
-Default `LIUHAO_AUDIT_LEASE_IDENTITY=pid` is **unchanged** (the change is purely
+Default `JARVIS_AUDIT_LEASE_IDENTITY=pid` is **unchanged** (the change is purely
 additive and rolls back safely — ADR §6.5). Verification:
 `tests/kernels/audit/test_lease_identity.py` (13 cases, all green) and the full
 audit suite (159 passed, 0 failed). Design baseline was HEAD `008ae92e`; the
@@ -401,7 +401,7 @@ if alive is not False:              # True AND None both refuse
   format (or a test/ops row that writes a non-`prefix:int` owner) cannot
   silently turn into a self-lock. It must never be described as a current bug.
 
-  **MEASURED** (throwaway DB, `LIUHAO_AUDIT_LEASE_IDENTITY=uuid` writer, then a
+  **MEASURED** (throwaway DB, `JARVIS_AUDIT_LEASE_IDENTITY=uuid` writer, then a
   `pid`-mode writer on the same file):
 
   ```
@@ -651,9 +651,9 @@ is never deleted.**
 
 Two flags, both defaulting to the *old* behaviour until the new path is proven:
 
-* `LIUHAO_AUDIT_LEASE_IDENTITY=pid|uuid` (default `pid` on first release, `uuid`
+* `JARVIS_AUDIT_LEASE_IDENTITY=pid|uuid` (default `pid` on first release, `uuid`
   after the test plan in §7 is green).
-* `LIUHAO_AUDIT_LEASE_HEARTBEAT=off|on` (default `off`; v1 does not need it).
+* `JARVIS_AUDIT_LEASE_HEARTBEAT=off|on` (default `off`; v1 does not need it).
 
 ---
 
@@ -849,7 +849,7 @@ default `pid` mode. Recorded here so the ADR and the code do not drift.
   process-global last-token. `FencedWriterError(StaleWriterError)` carries
   `fenced_epoch`/`fenced_holder`/`fenced_token`; all existing
   `except StaleWriterError` sites are preserved. `acquire_within()` routes by
-  `LIUHAO_AUDIT_LEASE_IDENTITY` (`pid` default | `uuid` opt-in) to
+  `JARVIS_AUDIT_LEASE_IDENTITY` (`pid` default | `uuid` opt-in) to
   `_acquire_within_pid` / `_acquire_within_uuid`; the uuid path implements the
   §4 decision table exactly (install / renew / `FencedWriterError` / refuse /
   take-over-with-epoch+1), with `_lease_is_live()` using `_SKEW_BUDGET_SEC=5.0`
@@ -881,5 +881,5 @@ default `pid` mode. Recorded here so the ADR and the code do not drift.
   the durable fencing record.
 
 **Residual risk carried forward:** the uuid identity model is opt-in and
-unexercised in production until an operator sets `LIUHAO_AUDIT_LEASE_IDENTITY=
+unexercised in production until an operator sets `JARVIS_AUDIT_LEASE_IDENTITY=
 uuid`; the default `pid` path is the only one with live coverage today.

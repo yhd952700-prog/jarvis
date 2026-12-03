@@ -54,7 +54,7 @@ from .documents import (
 from .extractors import ExtractionCancelled, ExtractionError, LowQualityText
 from .extractors import extract_document
 
-logger = logging.getLogger("liuhao.knowledge.ingest_jobs")
+logger = logging.getLogger("jarvis.knowledge.ingest_jobs")
 
 _TERMINAL = frozenset({"succeeded", "failed", "cancelled"})
 _MAX_RETAINED_JOBS = 200
@@ -67,7 +67,7 @@ _PARTIAL_POLICY = "all-or-nothing（取消后不写入任何分块，不会留�
 
 
 def _max_queued_jobs() -> int:
-    raw = (os.environ.get("LIUHAO_INGEST_MAX_QUEUED") or "").strip()
+    raw = (os.environ.get("JARVIS_INGEST_MAX_QUEUED") or "").strip()
     try:
         return max(1, int(raw)) if raw else _MAX_QUEUED_JOBS
     except ValueError:

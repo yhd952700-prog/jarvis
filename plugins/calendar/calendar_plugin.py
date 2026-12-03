@@ -1,5 +1,5 @@
 """
-Calendar Management Plugin for LiuHao AI OS
+Calendar Management Plugin for Jarvis AI OS
 
 Provides event creation and management, recurring events,
 free/busy checking, conflict detection, and reminder management.
@@ -90,7 +90,7 @@ class CalendarPlugin(BasePlugin):
             name="calendar",
             version="1.0.0",
             description="Calendar management with events and reminders",
-            author="LiuHao AI OS Team",
+            author="Jarvis AI OS Team",
             categories=["productivity", "calendar", "scheduling"],
             keywords=["calendar", "event", "schedule", "reminder", "meeting"],
             requires_internet=False,

@@ -1,6 +1,6 @@
 """身份完整性密钥自举回归：全新安装 / 旧数据升级 / 密钥丢失但身份库仍在。
 
-背景：``LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY`` 未设置时，身份内核会拒绝
+背景：``JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY`` 未设置时，身份内核会拒绝
 登记表里的每一行（fail-closed）。普通用户装好后会卡在「无人可登录」。
 本文件锁住三条路径的行为与可读性，以及密钥落盘位置/权限。
 """
@@ -46,10 +46,10 @@ def test_fresh_install_generates_key_in_data_dir(tmp_path, capsys, monkeypatch):
     assert key_file.is_file()
     assert ik.read_key_file(key_file) == key
     if os.name == "nt":
-        assert key_file.read_bytes().startswith(b"LIUHAO-DPAPI-1:")
+        assert key_file.read_bytes().startswith(b"JARVIS-DPAPI-1:")
     else:
         # POSIX 无 DPAPI：RAW 形态 + 下方 0600 权限就是本平台的落盘形态。
-        assert key_file.read_bytes().startswith(b"LIUHAO-RAW-1:")
+        assert key_file.read_bytes().startswith(b"JARVIS-RAW-1:")
     # 密钥值本身绝不打印到控制台。
     captured = capsys.readouterr()
     assert key not in captured.out and key not in captured.err
@@ -85,7 +85,7 @@ def test_legacy_untagged_rows_are_signed_on_upgrade(tmp_path, capsys, monkeypatc
     """已有数据升级：旧版无签名行补签后能真正被人身份内核接纳。"""
     monkeypatch.delenv(ik.INTEGRITY_KEY_ENV, raising=False)
     registry = _write_registry(
-        tmp_path / "config" / "human_identities.json", [_row("liuhao")]
+        tmp_path / "config" / "human_identities.json", [_row("jarvis")]
     )
 
     key = ik.ensure_integrity_key(data_dir=tmp_path)
@@ -97,7 +97,7 @@ def test_legacy_untagged_rows_are_signed_on_upgrade(tmp_path, capsys, monkeypatc
     monkeypatch.setenv(ik.INTEGRITY_KEY_ENV, key)
     store = JsonFileStore(str(registry))
     admitted = store.load_all()
-    assert [row["principal"] for row in admitted] == ["liuhao"]
+    assert [row["principal"] for row in admitted] == ["jarvis"]
     assert store.last_load_report["rejected"] == []
 
 
@@ -107,7 +107,7 @@ def test_missing_key_with_signed_registry_is_explicit_not_silent(
     """密钥丢失但身份库仍有已签名行：给出可读恢复步骤，旧行仍被拒绝。"""
     monkeypatch.delenv(ik.INTEGRITY_KEY_ENV, raising=False)
     old_key = "lost-key"
-    row = _row("liuhao")
+    row = _row("jarvis")
     row[FIELD_INTEGRITY] = compute_row_tag(row, old_key)
     registry = _write_registry(
         tmp_path / "config" / "human_identities.json", [row]
@@ -123,7 +123,7 @@ def test_missing_key_with_signed_registry_is_explicit_not_silent(
     monkeypatch.setenv(ik.INTEGRITY_KEY_ENV, new_key)
     store = JsonFileStore(str(registry))
     assert store.load_all() == []
-    assert store.last_load_report["rejected"] == ["liuhao"]
+    assert store.last_load_report["rejected"] == ["jarvis"]
 
 
 def test_unreadable_registry_warns_but_still_bootstraps(tmp_path, capsys, monkeypatch):
@@ -138,11 +138,11 @@ def test_unreadable_registry_warns_but_still_bootstraps(tmp_path, capsys, monkey
 
 
 def test_launcher_bootstraps_key_when_env_is_absent(tmp_path, monkeypatch, capsys):
-    """源码/自用版直接跑 start_liuhao.py 时同样会自举密钥。"""
-    from scripts import start_liuhao as sl
+    """源码/自用版直接跑 start_jarvis.py 时同样会自举密钥。"""
+    from scripts import start_jarvis as sl
 
     monkeypatch.delenv(ik.INTEGRITY_KEY_ENV, raising=False)
-    monkeypatch.setenv("LIUHAO_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setattr(sl, "ROOT", tmp_path)
 
     assert sl._ensure_identity_integrity_key() is True
@@ -173,7 +173,7 @@ def test_gateway_main_bootstraps_key_when_env_is_absent(tmp_path, monkeypatch, c
 
     data_dir = tmp_path / "data"
     monkeypatch.delenv(ik.INTEGRITY_KEY_ENV, raising=False)
-    monkeypatch.setenv("LIUHAO_DATA_DIR", str(data_dir))
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(data_dir))
 
     assert gateway_main._ensure_identity_integrity_key() is True
     key_file = data_dir / "config" / "integrity.key"
@@ -198,7 +198,7 @@ def test_gateway_main_keeps_explicit_env_key(tmp_path, monkeypatch):
     from src.gateway import __main__ as gateway_main
 
     monkeypatch.setenv(ik.INTEGRITY_KEY_ENV, "operator-provided-key")
-    monkeypatch.setenv("LIUHAO_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path / "data"))
 
     assert gateway_main._ensure_identity_integrity_key() is True
     assert os.environ[ik.INTEGRITY_KEY_ENV] == "operator-provided-key"
@@ -214,7 +214,7 @@ def test_gateway_bootstrapped_key_admits_signed_rows_after_restart(
     data_dir = tmp_path / "data"
     registry = data_dir / "config" / "human_identities.json"
     monkeypatch.delenv(ik.INTEGRITY_KEY_ENV, raising=False)
-    monkeypatch.setenv("LIUHAO_DATA_DIR", str(data_dir))
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(data_dir))
 
     assert gateway_main._ensure_identity_integrity_key() is True
     store = JsonFileStore(str(registry))

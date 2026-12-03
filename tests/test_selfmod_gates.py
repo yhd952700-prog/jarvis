@@ -203,7 +203,7 @@ def test_g6_passes_console_build_when_provenance_matches(tmp_path: Path) -> None
             encoding="utf-8"
         )
     )
-    assert meta["schema"] == "liuhao.console-build/1"
+    assert meta["schema"] == "jarvis.console-build/1"
     assert meta["source_sha256"]
     assert meta["files_sha256"]
     assert meta["command"] == "npm --prefix apps/console/console run build"
@@ -242,7 +242,7 @@ def test_g7_rejects_packaging_and_installer_changes() -> None:
 
 
 def test_g7_rejects_packaging_artifact_paths() -> None:
-    for path in ("release/liuhao.iss", "build/setup.nsi", "dist/installer.wxs"):
+    for path in ("release/jarvis.iss", "build/setup.nsi", "dist/installer.wxs"):
         assert packaging_dry_run_gate([path]).status == "fail", path
 
 

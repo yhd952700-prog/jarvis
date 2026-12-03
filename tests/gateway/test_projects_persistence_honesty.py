@@ -59,7 +59,7 @@ def test_create_reports_persisted_true_on_healthy_store(tmp_path, monkeypatch):
     """正常路径：真实落盘成功 -> 响应 persisted=true（且原有字段不变）。"""
     ws = tmp_path / "ws"
     ws.mkdir()
-    monkeypatch.setenv("LIUHAO_WORKSPACE_ROOT", str(ws))
+    monkeypatch.setenv("JARVIS_WORKSPACE_ROOT", str(ws))
 
     body = create_project(
         ProjectCreateRequest(name="ok", description="demo"), viewer=_Viewer()
@@ -73,7 +73,7 @@ def test_create_reports_persisted_true_on_healthy_store(tmp_path, monkeypatch):
     # 账号归属由已核验令牌决定，而不是请求体。
     assert body["owner_account_id"] == "test-human"
     # 确实落到了工作区内的 JSON（不是只改了内存）。
-    assert (ws / "liuhao_projects.json").exists()
+    assert (ws / "jarvis_projects.json").exists()
 
 
 def test_create_survives_but_reports_persisted_false_when_disk_fails(
@@ -81,13 +81,13 @@ def test_create_survives_but_reports_persisted_false_when_disk_fails(
 ):
     """负向对照：注入**真实**落盘失败 -> 请求仍成功，但 persisted 如实为 false。
 
-    注入方式：把 ``LIUHAO_WORKSPACE_ROOT`` 指向一个"是文件不是目录"的路径，
+    注入方式：把 ``JARVIS_WORKSPACE_ROOT`` 指向一个"是文件不是目录"的路径，
     使 ``_save()`` 的 ``os.makedirs`` 抛错（等价于磁盘/权限故障）。这证明
     ``persisted=false`` 分支**可达**，而不是又一个恒真字段。
     """
     blocker = tmp_path / "not_a_dir"
     blocker.write_text("x")  # 占位文件：其下的路径无法建目录
-    monkeypatch.setenv("LIUHAO_WORKSPACE_ROOT", str(blocker))
+    monkeypatch.setenv("JARVIS_WORKSPACE_ROOT", str(blocker))
 
     # 可用性保留：调用不抛异常（等价于 HTTP 不 500）。
     body = create_project(
@@ -103,7 +103,7 @@ def test_delete_reports_persisted_true_on_healthy_store(tmp_path, monkeypatch):
     """删除路径同样如实标注 persisted。"""
     ws = tmp_path / "ws"
     ws.mkdir()
-    monkeypatch.setenv("LIUHAO_WORKSPACE_ROOT", str(ws))
+    monkeypatch.setenv("JARVIS_WORKSPACE_ROOT", str(ws))
 
     created = create_project(
         ProjectCreateRequest(name="x", description=""), viewer=_Viewer()
@@ -115,5 +115,5 @@ def test_delete_reports_persisted_true_on_healthy_store(tmp_path, monkeypatch):
     # 删除是真的从磁盘消失，不只是内存里的标记。
     import json
 
-    with open(ws / "liuhao_projects.json", encoding="utf-8") as handle:
+    with open(ws / "jarvis_projects.json", encoding="utf-8") as handle:
         assert created["project_id"] not in json.load(handle)

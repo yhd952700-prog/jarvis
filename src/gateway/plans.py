@@ -1,6 +1,6 @@
 """分步计划审批视图（任务 3）。
 
-派活前贾维斯先出分步计划，Joseph 能改、能批、能叫停。状态机：
+派活前贾维斯先出分步计划，Hughes 能改、能批、能叫停。状态机：
 
     draft → pending_approval → approved → running → completed / failed
                  │                 │           │
@@ -11,7 +11,7 @@
 计划本身一张表（workflow_plans）；计划的“审批”复用 workflow_approvals
 （kind='plan'、ref_id=plan_id），不另起第二套审批。审批中心点通过/拒绝
 与计划页点通过/拒绝走同一个 store.decide_approval，状态双向同步。
-执行中某步失败两次，计划停下（failed），问 Joseph。
+执行中某步失败两次，计划停下（failed），问 Hughes。
 叫停 = 不再开始新步骤，正在跑的跑到安全点再停；叫停报告与审计记录
 用同一个 plan_id 对上。已对外发出的消息、已花掉的钱回滚不了，
 如实写进叫停报告；已创建文件的回滚要再走危险动作卡片确认，不擅自删。
@@ -246,7 +246,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     def _stop_report(plan: Dict[str, Any], *, reason: str) -> Dict[str, Any]:
         """叫停报告：做到第几步、每步结果、哪些已回滚、哪些回滚不了、下一步建议。
 
-        回滚本身不擅自执行：已创建文件的留/删要 Joseph 在报告里选，删文件
+        回滚本身不擅自执行：已创建文件的留/删要 Hughes 在报告里选，删文件
         另走危险动作卡片确认；已对外发出的消息、已花掉的钱回滚不了，如实写明。
         """
         steps = plan.get("steps") or []
@@ -606,7 +606,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             "running": {"done", "failed", "skipped", "blocked"},
             # 失败过的步骤可以重试（再跑一次）或跳过；再失败一次就按“失败两次”停下。
             "failed": {"running", "failed", "skipped"},
-            # 卡住的步骤不是失败：等 Joseph 回话后继续（running）或跳过；
+            # 卡住的步骤不是失败：等 Hughes 回话后继续（running）或跳过；
             # 不能直接标 done——没干完的事不能算干完了。
             "blocked": {"running", "skipped"},
         }
@@ -625,7 +625,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         if new_status == "failed":
             target["fail_count"] = int(target.get("fail_count") or 0) + 1
             if target["fail_count"] >= 2:
-                # 某步失败两次，停下问 Joseph：不再开始新步骤。
+                # 某步失败两次，停下问 Hughes：不再开始新步骤。
                 plan_status = "failed"
                 finished_at = time.time()
                 for other in steps:
@@ -701,7 +701,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                     "message": f"只有执行中的计划能叫停，现在是 {plan['status']}",
                 },
             )
-        reason = str((payload or {}).get("reason") or "Joseph 叫停").strip()
+        reason = str((payload or {}).get("reason") or "Hughes 叫停").strip()
         steps: List[Dict[str, Any]] = list(plan.get("steps") or [])
         for step in steps:
             if step.get("status") in ("pending", "running"):

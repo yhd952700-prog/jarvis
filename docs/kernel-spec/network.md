@@ -125,7 +125,7 @@ Network Kernel 是 Human-Sovereign Agent OS 的**协议适配与通信路由内�
   **修法**：`HTTPAdapter.__init__` 只置 `self._client = None`；新增 `_ensure_client()`，
   首次 `send()` 时才 `import httpx` 并建 `httpx.Client(timeout=...)`；捕获 `ImportError`
   转为 `RuntimeError`，由 `send()` 落进 `message.metadata["error"]` 并返回 `False`
-  （消息变 FAILED，**不逃逸异常**）。另加 `logger = logging.getLogger("liuhao.kernel.network")`，
+  （消息变 FAILED，**不逃逸异常**）。另加 `logger = logging.getLogger("jarvis.kernel.network")`，
   `close()` 不再无条件触碰未建客户端。
 
   **回归**：`TestHttpxIsLazy`（3 条：模块无顶层 httpx / 客户端首次发送才建 / 缺 httpx 时诚实失败）。

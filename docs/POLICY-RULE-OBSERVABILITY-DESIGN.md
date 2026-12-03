@@ -159,7 +159,7 @@ scope 过滤」。改动如下。
 只保留 `rule.scope <= 请求 scope` 的规则 ⇒ 声明 L2 的规则在**唯一可能用到它的路径上**
 被整个滤掉。资源配额是与 `capability_required`（已 L1）并列的**逐动作护栏**，L1 是它
 该在的位置。`precedence=150` 保持不变 —— 它必须压过应用层
-`liuhao_agent_low_risk_allow`（precedence 50），否则"低风险"会掩盖"超预算"。
+`jarvis_agent_low_risk_allow`（precedence 50），否则"低风险"会掩盖"超预算"。
 
 ### 6.2 让规则**有真数据**：`agent_factory.economy_inputs()`
 
@@ -179,7 +179,7 @@ scope 过滤」。改动如下。
 取源失败**降级为省略 + WARNING**，不向授权路径抛异常：价目表损坏不该让助手整体倒下，
 但也不能静默。
 
-### 6.3 接到生产闸门：`LiuHaoAssistant.chat` / `chat_stream`
+### 6.3 接到生产闸门：`JarvisAssistant.chat` / `chat_stream`
 
 两处 `authorize("chat", ...)` 改为 splat `self._quota_authorize_kwargs(message)`，它用
 prompt（system + 历史 + 本轮）+ 模型声明的 `max_output_tokens` 估**最坏情况**成本，再交给
@@ -194,13 +194,13 @@ prompt（system + 历史 + 本轮）+ 模型声明的 `max_output_tokens` 估**�
 | 预算内不打扰 | 同上但 `available=100` → 不 DENY |
 | 缺输入仍 fail-open 且可观测 | `NOT_APPLICABLE` + `unapplied_deny_rules` 含该规则 |
 | 未定价模型不当作免费 | `economy_inputs(..., "no-such-model", ...)` **无** `estimated_cost` 键 |
-| 生产闸门真拦 | 把 `COST` 可用额压到 0 → `LiuHaoAssistant.chat()` 返回 `status="denied"` |
+| 生产闸门真拦 | 把 `COST` 可用额压到 0 → `JarvisAssistant.chat()` 返回 `status="denied"` |
 | 回归 | `tests/kernels/policy` + assistant + agent_factory + ai-layer + runtime_loop **208 passed**（随后在本轮加固后为 **179 passed / 整个 policy 目录**，见 §6.6） |
 
 新测试 `tests/kernels/policy/test_quota_enforcement.py`（18 项，复核加固后 **39 项**）。上一轮的
 `tests/kernels/policy/test_policy_rule_observability.py` 里**断言"规则不可达"的测试已被反转**
 （`TestQuotaIsUnreachableInProduction` → `TestQuotaIsNowReachable`）；两条 AST 绊线也改为
-断言"闸门确实在喂数据"—— 其中一条原本会**假装通过**（`liuhao` 用 `**splat` 传参，扫字面
+断言"闸门确实在喂数据"—— 其中一条原本会**假装通过**（`jarvis` 用 `**splat` 传参，扫字面
 `estimated_cost=` 关键字永远扫不到），已改成结构性断言。
 
 ### 6.5 仍然诚实的边界（**重要**）
@@ -216,13 +216,13 @@ prompt（system + 历史 + 本轮）+ 模型声明的 `max_output_tokens` 估**�
    `@kernel_action("resource.commit")` 且**不在** internal-service 白名单）⇒ 默认系统 `COST`
    配额（$100）恒 `available=100` ⇒ 护栏只在配额被人为设紧时才拦。
    **Round 98 已闭合**：新增 `resource.account_spend`（LOW、进白名单，只把 `used` 往上推，
-   比已放行的 `resource.release` 更保守），由 `LiuHaoAssistant._commit_turn` 在
+   比已放行的 `resource.release` 更保守），由 `JarvisAssistant._commit_turn` 在
    `status == "completed"` 时按**放行时评估的同一个数**记账（`_turn_estimated_cost`），
    主体自己有 `COST` 配额就记自己的，否则回落系统级。
    **仍然诚实的边界**：① 记的是**预估**成本（最坏情况输出），不是 provider 回传的真实
    token 用量 —— 用量回传要新增 provider 接口，未做；② 只覆盖 `chat`/`chat_stream`，
    §6.5 第 3 条的 `runtime_loop` / `network_gateway.delegate` **依然未接**。
-3. **护栏只覆盖"真花 LLM 钱"的那条路。** 生产链路 `src/gateway/chat.py → LiuHaoAssistant.chat/
+3. **护栏只覆盖"真花 LLM 钱"的那条路。** 生产链路 `src/gateway/chat.py → JarvisAssistant.chat/
    chat_stream` 是用户实际让 OS 花钱的路径，已被覆盖。**未**覆盖：
    `runtime_loop.py:102`（agent 总线循环，`authorize(action="msg:<kind>")` 不传成本）与
    `network_gateway.delegate`（agent 间委派，`evaluate_simple(resource=params)` 不传成本）。

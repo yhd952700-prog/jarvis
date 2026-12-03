@@ -60,7 +60,7 @@ from .keyformat import (
     required_min_build,
 )
 
-logger = logging.getLogger("liuhao.upgrade.compat")
+logger = logging.getLogger("jarvis.upgrade.compat")
 
 #: 这些组件的新形态都由 0.1.2 引入；低于它读不懂。
 COMPONENT_MIN_BUILD = "0.1.2"
@@ -71,8 +71,8 @@ APP_ENV_REL = Path("config") / "app.env"
 AUDIT_DB_REL = Path("audit_store.db")
 VECTOR_DB_REL = Path("data") / "knowledge_vectors.sqlite3"
 
-#: ``app.env`` 里会被包裹的键；值一旦变成 ``LIUHAO-DPAPI-1:`` 旧版就读错。
-_SECRET_ENV_KEYS = ("LIUHAO_JWT_SECRET", "SECRET_KEY")
+#: ``app.env`` 里会被包裹的键；值一旦变成 ``JARVIS-DPAPI-1:`` 旧版就读错。
+_SECRET_ENV_KEYS = ("JARVIS_JWT_SECRET", "SECRET_KEY")
 
 
 class CompatLevel(str, Enum):  # noqa: UP042 - 与仓库其它判据枚举保持一致
@@ -167,7 +167,7 @@ class CompatReport:
             "\n       下一步（任选其一）：\n"
             "       1) 不降级，继续使用当前（较新）版本；\n"
             "       2) 先完整备份数据目录，再设置 "
-            "LIUHAO_ALLOW_DATA_DOWNGRADE=1 重试（接受降级后的能力损失）；\n"
+            "JARVIS_ALLOW_DATA_DOWNGRADE=1 重试（接受降级后的能力损失）；\n"
             "       3) 若只是误装旧版，请用新版重新启动，数据会保持可读。"
         )
         return head + body + tail
@@ -511,7 +511,7 @@ def _check_vector_index(data_dir: Path) -> CompatFinding:
 def _target_is_legacy(target_version: str | None) -> bool:
     if not target_version:
         return True
-    # nosemgrep: liuhao-swallow-exception-return-success
+    # nosemgrep: jarvis-swallow-exception-return-success
     try:
         return Version(str(target_version)) < Version(COMPONENT_MIN_BUILD)
     except InvalidVersion:
@@ -603,7 +603,7 @@ def _downgrade_app_env(data_dir: Path) -> dict[str, Any]:
             continue
         purpose = (
             JWT_SECRET_DPAPI_PURPOSE
-            if key == "LIUHAO_JWT_SECRET"
+            if key == "JARVIS_JWT_SECRET"
             else b"secret-key-v1"
         )
         plain, _mode = unwrap_machine_bound(value, purpose=purpose)

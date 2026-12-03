@@ -1,4 +1,4 @@
-"""性能基准测试脚本 for LiuHao AI OS.
+"""性能基准测试脚本 for Jarvis AI OS.
 
 测试项目:
 1. Provider生成延迟
@@ -15,7 +15,7 @@ import asyncio
 import argparse
 from datetime import datetime
 
-project_dir = r'D:\LiuHao-AI-OS'
+project_dir = r'D:\Jarvis-AI-OS'
 sys.path.insert(0, project_dir)
 
 def benchmark_provider_generation():

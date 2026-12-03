@@ -5,7 +5,7 @@
 - ``daily``：每天固定 ``HH:MM``（按本机时区）
 - ``event``：订阅现有事件总线，事件名与触发器配置一致时启动一次运行
 
-扫描线程默认 5 秒一拍；设置了 ``LIUHAO_WORKFLOW_SCHEDULER=0`` 时只保留手动
+扫描线程默认 5 秒一拍；设置了 ``JARVIS_WORKFLOW_SCHEDULER=0`` 时只保留手动
 ``tick()``（测试与"我不想让它自己跑"的场景都用这个开关）。
 """
 
@@ -21,7 +21,7 @@ from .store import WorkflowStore, get_workflow_store
 
 logger = logging.getLogger(__name__)
 
-SCHEDULER_ENV_VAR = "LIUHAO_WORKFLOW_SCHEDULER"
+SCHEDULER_ENV_VAR = "JARVIS_WORKFLOW_SCHEDULER"
 DEFAULT_INTERVAL_SECONDS = 5.0
 
 

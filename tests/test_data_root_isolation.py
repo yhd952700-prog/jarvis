@@ -1,8 +1,8 @@
-"""代码根零新增：只设 ``LIUHAO_DATA_DIR`` 时，运行时不得污染仓库目录。
+"""代码根零新增：只设 ``JARVIS_DATA_DIR`` 时，运行时不得污染仓库目录。
 
 背景见 ``docs/test-isolation-gap.md``：七个存储各自只认一部分环境变量（会话库只认
-``CONVERSATION_DB_PATH``、员工/目标只认 ``LIUHAO_WORKSPACE_ROOT`` …），一次冒烟就会把
-``conversation_store.db``、``.liuhao_goals.json`` 写进共享开发目录。修完之后还需要一条
+``CONVERSATION_DB_PATH``、员工/目标只认 ``JARVIS_WORKSPACE_ROOT`` …），一次冒烟就会把
+``conversation_store.db``、``.jarvis_goals.json`` 写进共享开发目录。修完之后还需要一条
 **结构性**断言，否则下一个新存储又会悄悄写回代码根。
 
 两条用例分工：
@@ -27,14 +27,14 @@ WATCHED = (
     "conversation_store.db",
     "memory_store.db",
     "personal_context.db",
-    ".liuhao_employees.json",
-    ".liuhao_goals.json",
+    ".jarvis_employees.json",
+    ".jarvis_goals.json",
     ".planner_state.json",
-    ".liuhao_projects.json",
-    ".liuhao_execution.journal",
-    ".liuhao_artifacts.db",
-    ".liuhao_jwt_revocation.db",
-    "liuhao_ai_os.db",
+    ".jarvis_projects.json",
+    ".jarvis_execution.journal",
+    ".jarvis_artifacts.db",
+    ".jarvis_jwt_revocation.db",
+    "jarvis_ai_os.db",
     "account_settings.json",
     "audit_store.db",
     "auth_secrets.json",
@@ -82,36 +82,36 @@ def client():
 
 
 def test_stores_follow_the_data_root(monkeypatch, tmp_path):
-    """每一个"有默认落盘位置"的存储都必须服从 ``LIUHAO_DATA_DIR``。"""
+    """每一个"有默认落盘位置"的存储都必须服从 ``JARVIS_DATA_DIR``。"""
     data = tmp_path / "data"
     home = tmp_path / "home"
     home.mkdir()
-    monkeypatch.setenv("LIUHAO_DATA_DIR", str(data))
-    # 队列/主密钥的旧位置是 ``~/.liuhao``，隔离掉真实用户目录，避免用例把开发机上的
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(data))
+    # 队列/主密钥的旧位置是 ``~/.jarvis``，隔离掉真实用户目录，避免用例把开发机上的
     # 真实队列复制进临时数据根。
     monkeypatch.setenv("USERPROFILE", str(home))
     monkeypatch.setenv("HOME", str(home))
     # conftest 为并行隔离显式设过这些变量；这里统一清掉，才能证明"只设数据根"也够。
     for var in (
-        "LIUHAO_WORKSPACE_ROOT",
+        "JARVIS_WORKSPACE_ROOT",
         "AUDIT_DB_PATH",
         "DUAL_SIGNATURE_DB_PATH",
         "AUDIT_KERNEL_HWM_PATH",
         "AUDIT_HWM_PATH",
-        "LIUHAO_MASTER_KEY_FILE",
-        "LIUHAO_TASK_DB",
-        "LIUHAO_TASK_JOURNAL",
-        "LIUHAO_REMINDERS_DB",
-        "LIUHAO_REMINDER_OUTBOX",
-        "LIUHAO_ALERTS_STORE_PATH",
-        "LIUHAO_HUMAN_IDENTITIES_FILE",
-        "LIUHAO_HUMAN_IDENTITIES_DB",
-        "LIUHAO_HUMAN_IDENTITIES_BACKEND",
-        "LIUHAO_AUTH_SECRETS_FILE",
-        "LIUHAO_JWT_REVOCATION_DB",
-        "LIUHAO_MODEL_REGISTRY_FILE",
-        "LIUHAO_PRIVACY_SETTINGS_FILE",
-        "LIUHAO_ACCOUNT_SETTINGS_FILE",
+        "JARVIS_MASTER_KEY_FILE",
+        "JARVIS_TASK_DB",
+        "JARVIS_TASK_JOURNAL",
+        "JARVIS_REMINDERS_DB",
+        "JARVIS_REMINDER_OUTBOX",
+        "JARVIS_ALERTS_STORE_PATH",
+        "JARVIS_HUMAN_IDENTITIES_FILE",
+        "JARVIS_HUMAN_IDENTITIES_DB",
+        "JARVIS_HUMAN_IDENTITIES_BACKEND",
+        "JARVIS_AUTH_SECRETS_FILE",
+        "JARVIS_JWT_REVOCATION_DB",
+        "JARVIS_MODEL_REGISTRY_FILE",
+        "JARVIS_PRIVACY_SETTINGS_FILE",
+        "JARVIS_ACCOUNT_SETTINGS_FILE",
         "DATABASE_URL",
         "OSI_DB_PATH",
     ):
@@ -199,7 +199,7 @@ def test_new_sqlite_stores_migrate_from_legacy(monkeypatch, tmp_path):
     data = tmp_path / "data"
     legacy = tmp_path / "legacy" / "automation_tickets.db"
     legacy.parent.mkdir(parents=True)
-    monkeypatch.setenv("LIUHAO_DATA_DIR", str(data))
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(data))
 
     conn = sqlite3.connect(legacy)
     conn.execute("CREATE TABLE tickets (id INTEGER PRIMARY KEY)")
@@ -253,8 +253,8 @@ def test_metrics_legacy_db_is_found_after_cwd_changes(monkeypatch, tmp_path):
     launch_dir = tmp_path / "launch"
     launch_dir.mkdir()
     monkeypatch.chdir(launch_dir)
-    monkeypatch.setenv("LIUHAO_APP_ROOT", str(install_root))
-    monkeypatch.setenv("LIUHAO_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("JARVIS_APP_ROOT", str(install_root))
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path / "data"))
 
     target = ProviderMetricsRepository._resolve_sqlite_path(
         default_metrics_database_url()

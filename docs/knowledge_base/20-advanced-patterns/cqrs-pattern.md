@@ -306,7 +306,7 @@ def read_own_write(self, agent_id: str, expected_version: int,
 # config/cqrs.yaml
 command_side:
   repository: postgres
-  dsn: postgresql://liuhao:***@db-primary:5432/liuhao
+  dsn: postgresql://jarvis:***@db-primary:5432/jarvis
   middlewares:
     - validation
     - audit

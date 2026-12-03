@@ -88,7 +88,7 @@ Each is a recorded improvement, not a silent gap.
 
 | file:line | claim | falsification basis | status |
 |---|---|---|---|
-| `docs/adr/ADR-HOLD-SCOPE.md` §2.1 | "the code-level freeze" is the authoritative guarantee | No `src/` code reads `LIUHAO_HOLD`; only machine enforcement is `check_hold_gate.py`. | **FALSIFIED → FIXED** — doc rewritten in `6922c8a5`; the guarantee is now described as human discipline outside the CI release path. |
+| `docs/adr/ADR-HOLD-SCOPE.md` §2.1 | "the code-level freeze" is the authoritative guarantee | No `src/` code reads `JARVIS_HOLD`; only machine enforcement is `check_hold_gate.py`. | **FALSIFIED → FIXED** — doc rewritten in `6922c8a5`; the guarantee is now described as human discipline outside the CI release path. |
 | `apps/console/console/src/lib/errorMessage.ts:32-33` | "回退到响应头 `X-Trace-ID`，跨域部署下也能拿到" (cross-layer) | On the **pre-fix HEAD** `expose_headers` was ABSENT in `src/gateway/main.py` → CORS exposes only simple response headers → browser JS could not read `X-Trace-ID`; the backend half was missing. | **FALSIFIED → PASS (re-verified)** — backend half landed in `1bc3418e` (reachable from HEAD): `expose_headers=["X-Trace-ID"]` (`src/gateway/main.py:536`), `request.state.trace_id` (`:558`), response header set (`:564`); behaviour test `tests/gateway/test_error_surface_and_boot_truth.py` (**6 passed**) pins both halves. **Both sides of the cross-layer claim now have a basis.** |
 
 Textbook sample for the cross-layer rule: this claim was true on **neither** side
@@ -162,7 +162,7 @@ not as a permanent guarantee — re-check when the cited artefact changes.
 
 **告知（分层）**：① 伪件的 **layer owner**；② **交叉层 owner**——沿*声明依赖图*（非组织架构）
 找所有依赖该假信号的下游；③ **老板（人类）**：当信号是**证据级**、**对外面**、或更正需改范围/决策时；
-④ **外部**：仅当假陈述已**发布到仓外**（已发布文档/公开契约）——目前 LIUHAO **无确认的对外发布通道，
+④ **外部**：仅当假陈述已**发布到仓外**（已发布文档/公开契约）——目前 JARVIS **无确认的对外发布通道，
 此层未触发**，但规则必须存在。诚实点：**当前"通知"＝人发消息 + 本台账，没有任何自动通知机制。**
 
 **时限**：**当前不存在任何时限。** 建议值（纯纪律，仓内无时钟可强制）：遏制 ≤ 1 个工作日；
@@ -272,7 +272,7 @@ C2/C3/C6/C8/C9 的运行时失败 → `ERROR`（**exit 2**），而"跑了但没
 
 **案例 8 亲验修正（两环境实测；2026-10-07 更正计数过读）**：`scripts/verify_readiness.py` 的关键子进程**全部走
 `sys.executable`**，⇒ `--timeout` 是否合法参数**取决于用哪个解释器跑它**。全机实测**两个环境、两种结果**：
-① **仓库自带 venv** `D:\LiuHao-AI-OS\.venv`（Python **3.12.14**）：`pytest_timeout` **不存在**（`import` → ModuleNotFoundError）
+① **仓库自带 venv** `D:\Jarvis-AI-OS\.venv`（Python **3.12.14**）：`pytest_timeout` **不存在**（`import` → ModuleNotFoundError）
 → `--timeout` **unrecognized** → **EXIT=4**；② **受管 venv** `C:\Users\Administrator\.workbuddy\binaries\python\envs\default`
 （Python **3.13.14**）：`pytest_timeout 2.4.0` **已装** → `--timeout` **合法**（实测 6 collected / EXIT=0）。
 （`envs/` 下 `find` 仅 `default` 一个 ⇒ 全机**两环境**。）

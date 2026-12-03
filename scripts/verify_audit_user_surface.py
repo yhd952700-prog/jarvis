@@ -28,9 +28,9 @@ the surface added by ``src/gateway/audit.py`` is real and usable:
 Auth is bootstrapped exactly as the gateway requires: register a human identity
 (``scripts/register_human_identity.py``) against the temp workspace, mint a
 token (``scripts/issue_console_token.py --principal <id>``), present it in the
-``X-Liuhao-Token`` header.
+``X-Jarvis-Token`` header.
 
-Persistence is redirected to temp (LIUHAO_WORKSPACE_ROOT + AUDIT_DB_PATH +
+Persistence is redirected to temp (JARVIS_WORKSPACE_ROOT + AUDIT_DB_PATH +
 identity/secret/JWT env) BEFORE any import, so the frozen HC-01 production
 audit evidence is never touched.
 
@@ -52,25 +52,25 @@ import time
 import uuid
 
 # --- Redirect ALL persistence to temp BEFORE importing anything that reads it.
-_TMP_ROOT = tempfile.mkdtemp(prefix="liuhao_audit_ux_")
+_TMP_ROOT = tempfile.mkdtemp(prefix="jarvis_audit_ux_")
 _TMP_WS = os.path.join(_TMP_ROOT, "workspace")
 _TMP_AUDIT_DIR = os.path.join(_TMP_ROOT, "audit")
 _TMP_AUDIT_DB = os.path.join(_TMP_AUDIT_DIR, "audit_store.db")
 os.makedirs(_TMP_WS, exist_ok=True)
 os.makedirs(_TMP_AUDIT_DIR, exist_ok=True)
 
-os.environ["LIUHAO_WORKSPACE_ROOT"] = _TMP_WS
+os.environ["JARVIS_WORKSPACE_ROOT"] = _TMP_WS
 os.environ["AUDIT_DB_PATH"] = _TMP_AUDIT_DB
-os.environ["LIUHAO_HUMAN_IDENTITIES_FILE"] = os.path.join(
+os.environ["JARVIS_HUMAN_IDENTITIES_FILE"] = os.path.join(
     _TMP_ROOT, "human_identities.json")
-os.environ["LIUHAO_AUTH_SECRETS_FILE"] = os.path.join(_TMP_ROOT, "auth_secrets.json")
+os.environ["JARVIS_AUTH_SECRETS_FILE"] = os.path.join(_TMP_ROOT, "auth_secrets.json")
 # A durable signing key shared by the token-minting subprocess and the gateway.
-os.environ["LIUHAO_JWT_SECRET"] = secrets.token_hex(32)
+os.environ["JARVIS_JWT_SECRET"] = secrets.token_hex(32)
 # The registry is fail-closed: without a row-authentication key every stored
 # human is REFUSED at load (PHASE 3.6 / A3). A real deployment sets this; the
 # test pins a throwaway one so registration can actually be verified.
-os.environ["LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY"] = secrets.token_hex(32)
-os.environ.pop("LIUHAO_ALLOW_SIMULATED_EXECUTION", None)
+os.environ["JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY"] = secrets.token_hex(32)
+os.environ.pop("JARVIS_ALLOW_SIMULATED_EXECUTION", None)
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if REPO_ROOT not in sys.path:
@@ -84,7 +84,7 @@ import uvicorn  # noqa: E402
 from src.ai.workspace import resolve_in_workspace  # noqa: E402
 from src.kernels.execution import ExecutionEngine, Goal, Task  # noqa: E402
 
-WORKSPACE = os.environ["LIUHAO_WORKSPACE_ROOT"]
+WORKSPACE = os.environ["JARVIS_WORKSPACE_ROOT"]
 AUDIT_DB = os.environ["AUDIT_DB_PATH"]
 
 PRINCIPAL = "audit.operator"
@@ -271,7 +271,7 @@ def get(base_url, path, token=None, **params):
     if token:
         # The gateway's private header (policy.TOKEN_HEADER) wins over
         # Authorization, matching what the console sends.
-        headers["X-Liuhao-Token"] = f"Bearer {token}"
+        headers["X-Jarvis-Token"] = f"Bearer {token}"
     url = base_url + path
     with httpx.Client(timeout=120.0) as client:
         return client.get(url, params=params, headers=headers)
@@ -280,7 +280,7 @@ def get(base_url, path, token=None, **params):
 def post(base_url, path, token=None):
     headers = {}
     if token:
-        headers["X-Liuhao-Token"] = f"Bearer {token}"
+        headers["X-Jarvis-Token"] = f"Bearer {token}"
     with httpx.Client(timeout=120.0) as client:
         return client.post(base_url + path, headers=headers)
 

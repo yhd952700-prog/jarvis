@@ -1,4 +1,4 @@
-# 鎏灏 AI OS · 装甲形象资产说明（无角纯机甲版）
+# 贾维斯 AI OS · 装甲形象资产说明（无角纯机甲版）
 
 > 版本：2026-11-11 · 纯机甲定案版（不使用鹿角，此版为唯一版本）
 > 输出根目录：`c:\Users\Administrator\.trae-cn\assistant\2026-11-11\armor-mascot\outputs\`
@@ -142,70 +142,70 @@
 
 | 文件 | 字节 | 说明 |
 | --- | --- | --- |
-| `ico\liuhao-armor-app.ico` | 75,558 | 7 帧：16/20/24/32/48/64/256 |
-| `svg\liuhao-armor-app-full.svg` | 11,186 | 48/64/128/256 母版 |
-| `svg\liuhao-armor-app-mid.svg` | 10,746 | 32 母版 |
-| `svg\liuhao-armor-app-mini.svg` | 8,128 | 16/20/24 母版 |
-| `png\liuhao-armor-app-16.png` | 853 | 16×16 |
-| `png\liuhao-armor-app-20.png` | 1,141 | 20×20 |
-| `png\liuhao-armor-app-24.png` | 1,462 | 24×24 |
-| `png\liuhao-armor-app-32.png` | 2,713 | 32×32 |
-| `png\liuhao-armor-app-48.png` | 5,206 | 48×48 |
-| `png\liuhao-armor-app-64.png` | 8,241 | 64×64 |
-| `png\liuhao-armor-app-128.png` | 24,456 | 128×128 |
-| `png\liuhao-armor-app-256.png` | 71,721 | 256×256 |
+| `ico\jarvis-armor-app.ico` | 75,558 | 7 帧：16/20/24/32/48/64/256 |
+| `svg\jarvis-armor-app-full.svg` | 11,186 | 48/64/128/256 母版 |
+| `svg\jarvis-armor-app-mid.svg` | 10,746 | 32 母版 |
+| `svg\jarvis-armor-app-mini.svg` | 8,128 | 16/20/24 母版 |
+| `png\jarvis-armor-app-16.png` | 853 | 16×16 |
+| `png\jarvis-armor-app-20.png` | 1,141 | 20×20 |
+| `png\jarvis-armor-app-24.png` | 1,462 | 24×24 |
+| `png\jarvis-armor-app-32.png` | 2,713 | 32×32 |
+| `png\jarvis-armor-app-48.png` | 5,206 | 48×48 |
+| `png\jarvis-armor-app-64.png` | 8,241 | 64×64 |
+| `png\jarvis-armor-app-128.png` | 24,456 | 128×128 |
+| `png\jarvis-armor-app-256.png` | 71,721 | 256×256 |
 
 ### 7.2 托盘图标 `02-tray/`
 
 | ICO | 字节 | 帧 |
 | --- | --- | --- |
-| `ico\liuhao-tray-idle.ico` | 75,594 | 16/20/24/32/48/64/256（7 帧） |
-| `ico\liuhao-tray-working.ico` | 77,533 | 16/20/24/32/48/64/256（7 帧） |
-| `ico\liuhao-tray-waiting.ico` | 78,867 | 16/20/24/32/48/64/256（7 帧） |
-| `ico\liuhao-tray-error.ico` | 75,083 | 16/20/24/32/48/64/256（7 帧） |
-| `ico\liuhao-tray-stopped.ico` | 60,283 | 16/20/24/32/48/64/256（7 帧） |
+| `ico\jarvis-tray-idle.ico` | 75,594 | 16/20/24/32/48/64/256（7 帧） |
+| `ico\jarvis-tray-working.ico` | 77,533 | 16/20/24/32/48/64/256（7 帧） |
+| `ico\jarvis-tray-waiting.ico` | 78,867 | 16/20/24/32/48/64/256（7 帧） |
+| `ico\jarvis-tray-error.ico` | 75,083 | 16/20/24/32/48/64/256（7 帧） |
+| `ico\jarvis-tray-stopped.ico` | 60,283 | 16/20/24/32/48/64/256（7 帧） |
 
 | PNG | 16 | 20 | 24 | 32 | 48 | 64 | 256 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `liuhao-tray-idle-*.png` | 938 | 1,321 | 1,741 | 2,823 | 5,451 | 8,641 | 75,466 |
-| `liuhao-tray-working-*.png` | 939 | 1,327 | 1,737 | 2,840 | 5,507 | 8,795 | 77,602 |
-| `liuhao-tray-waiting-*.png` | 943 | 1,331 | 1,755 | 2,847 | 5,527 | 8,863 | 78,848 |
-| `liuhao-tray-error-*.png` | 931 | 1,318 | 1,728 | 2,825 | 5,435 | 8,625 | 74,928 |
-| `liuhao-tray-stopped-*.png` | 818 | 1,163 | 1,542 | 2,460 | 4,694 | 7,285 | 60,855 |
+| `jarvis-tray-idle-*.png` | 938 | 1,321 | 1,741 | 2,823 | 5,451 | 8,641 | 75,466 |
+| `jarvis-tray-working-*.png` | 939 | 1,327 | 1,737 | 2,840 | 5,507 | 8,795 | 77,602 |
+| `jarvis-tray-waiting-*.png` | 943 | 1,331 | 1,755 | 2,847 | 5,527 | 8,863 | 78,848 |
+| `jarvis-tray-error-*.png` | 931 | 1,318 | 1,728 | 2,825 | 5,435 | 8,625 | 74,928 |
+| `jarvis-tray-stopped-*.png` | 818 | 1,163 | 1,542 | 2,460 | 4,694 | 7,285 | 60,855 |
 
 | SVG 母版 | 字节 | SVG 母版 | 字节 |
 | --- | --- | --- | --- |
-| `svg\liuhao-tray-idle-full.svg` | 11,921 | `svg\liuhao-tray-idle-mini.svg` | 8,791 |
-| `svg\liuhao-tray-working-full.svg` | 11,840 | `svg\liuhao-tray-working-mini.svg` | 8,782 |
-| `svg\liuhao-tray-waiting-full.svg` | 11,967 | `svg\liuhao-tray-waiting-mini.svg` | 8,878 |
-| `svg\liuhao-tray-error-full.svg` | 11,922 | `svg\liuhao-tray-error-mini.svg` | 8,801 |
-| `svg\liuhao-tray-stopped-full.svg` | 10,946 | `svg\liuhao-tray-stopped-mini.svg` | 8,015 |
+| `svg\jarvis-tray-idle-full.svg` | 11,921 | `svg\jarvis-tray-idle-mini.svg` | 8,791 |
+| `svg\jarvis-tray-working-full.svg` | 11,840 | `svg\jarvis-tray-working-mini.svg` | 8,782 |
+| `svg\jarvis-tray-waiting-full.svg` | 11,967 | `svg\jarvis-tray-waiting-mini.svg` | 8,878 |
+| `svg\jarvis-tray-error-full.svg` | 11,922 | `svg\jarvis-tray-error-mini.svg` | 8,801 |
+| `svg\jarvis-tray-stopped-full.svg` | 10,946 | `svg\jarvis-tray-stopped-mini.svg` | 8,015 |
 
 ### 7.3 宠物 `03-pet/`
 
 | SVG 母版 | 字节 | SVG 母版 | 字节 |
 | --- | --- | --- | --- |
-| `svg\liuhao-pet-idle-f0.svg` | 12,281 | `svg\liuhao-pet-idle-f1.svg` | 12,287 |
-| `svg\liuhao-pet-working-f0.svg` | 12,345 | `svg\liuhao-pet-working-f1.svg` | 12,350 |
-| `svg\liuhao-pet-happy-f0.svg` | 11,642 | `svg\liuhao-pet-happy-f1.svg` | 11,642 |
-| `svg\liuhao-pet-waiting-f0.svg` | 12,365 | `svg\liuhao-pet-waiting-f1.svg` | 12,323 |
-| `svg\liuhao-pet-failed-f0.svg` | 12,269 | `svg\liuhao-pet-failed-f1.svg` | 12,286 |
-| `svg\liuhao-pet-sleep-f0.svg` | 11,310 | `svg\liuhao-pet-sleep-f1.svg` | 11,336 |
+| `svg\jarvis-pet-idle-f0.svg` | 12,281 | `svg\jarvis-pet-idle-f1.svg` | 12,287 |
+| `svg\jarvis-pet-working-f0.svg` | 12,345 | `svg\jarvis-pet-working-f1.svg` | 12,350 |
+| `svg\jarvis-pet-happy-f0.svg` | 11,642 | `svg\jarvis-pet-happy-f1.svg` | 11,642 |
+| `svg\jarvis-pet-waiting-f0.svg` | 12,365 | `svg\jarvis-pet-waiting-f1.svg` | 12,323 |
+| `svg\jarvis-pet-failed-f0.svg` | 12,269 | `svg\jarvis-pet-failed-f1.svg` | 12,286 |
+| `svg\jarvis-pet-sleep-f0.svg` | 11,310 | `svg\jarvis-pet-sleep-f1.svg` | 11,336 |
 
 | PNG | 256 | 128 |
 | --- | --- | --- |
-| `png\liuhao-pet-idle-f0-*.png` | 54,123 | 18,223 |
-| `png\liuhao-pet-idle-f1-*.png` | 54,417 | 18,625 |
-| `png\liuhao-pet-working-f0-*.png` | 56,678 | 18,969 |
-| `png\liuhao-pet-working-f1-*.png` | 56,951 | 19,301 |
-| `png\liuhao-pet-happy-f0-*.png` | 55,324 | 18,720 |
-| `png\liuhao-pet-happy-f1-*.png` | 55,568 | 18,933 |
-| `png\liuhao-pet-waiting-f0-*.png` | 56,616 | 19,038 |
-| `png\liuhao-pet-waiting-f1-*.png` | 56,731 | 19,180 |
-| `png\liuhao-pet-failed-f0-*.png` | 50,978 | 17,349 |
-| `png\liuhao-pet-failed-f1-*.png` | 52,055 | 17,681 |
-| `png\liuhao-pet-sleep-f0-*.png` | 42,472 | 14,986 |
-| `png\liuhao-pet-sleep-f1-*.png` | 42,623 | 15,119 |
+| `png\jarvis-pet-idle-f0-*.png` | 54,123 | 18,223 |
+| `png\jarvis-pet-idle-f1-*.png` | 54,417 | 18,625 |
+| `png\jarvis-pet-working-f0-*.png` | 56,678 | 18,969 |
+| `png\jarvis-pet-working-f1-*.png` | 56,951 | 19,301 |
+| `png\jarvis-pet-happy-f0-*.png` | 55,324 | 18,720 |
+| `png\jarvis-pet-happy-f1-*.png` | 55,568 | 18,933 |
+| `png\jarvis-pet-waiting-f0-*.png` | 56,616 | 19,038 |
+| `png\jarvis-pet-waiting-f1-*.png` | 56,731 | 19,180 |
+| `png\jarvis-pet-failed-f0-*.png` | 50,978 | 17,349 |
+| `png\jarvis-pet-failed-f1-*.png` | 52,055 | 17,681 |
+| `png\jarvis-pet-sleep-f0-*.png` | 42,472 | 14,986 |
+| `png\jarvis-pet-sleep-f1-*.png` | 42,623 | 15,119 |
 
 ### 7.4 预览图 `04-preview/`
 
@@ -230,7 +230,7 @@
 
 - 未使用任何影视角色截图、贴图、字体图标或第三方图片作为底稿或参照层；
 - 未复制任何现有角色的面罩分线、胸甲形状或配色比例；
-- 若后续对外传播，建议在文案中使用「鎏灏装甲管家 / 贾维斯机体」等自有称呼，不借用漫威角色名。
+- 若后续对外传播，建议在文案中使用「贾维斯装甲管家 / 贾维斯机体」等自有称呼，不借用漫威角色名。
 
 ---
 
@@ -246,12 +246,12 @@ ICO / PNG，SVG 母版与预览图留在交付目录，不进仓库。
 
 | 仓库路径 | 交付源 | 说明 |
 | --- | --- | --- |
-| `packaging/assets/liuhao-app.ico` | `01-app-icon/ico/liuhao-armor-app.ico` | 应用图标，7 帧 16/20/24/32/48/64/256，安装包与快捷方式共用 |
-| `src/desktop/assets/tray/idle.ico` | `02-tray/ico/liuhao-tray-idle.ico` | 托盘空闲 |
-| `src/desktop/assets/tray/working.ico` | `02-tray/ico/liuhao-tray-working.ico` | 托盘执行中 |
-| `src/desktop/assets/tray/waiting.ico` | `02-tray/ico/liuhao-tray-waiting.ico` | 托盘等你确认 |
-| `src/desktop/assets/tray/error.ico` | `02-tray/ico/liuhao-tray-error.ico` | 托盘出错 |
-| `src/desktop/assets/tray/stopped.ico` | `02-tray/ico/liuhao-tray-stopped.ico` | 托盘已停止 |
+| `packaging/assets/jarvis-app.ico` | `01-app-icon/ico/jarvis-armor-app.ico` | 应用图标，7 帧 16/20/24/32/48/64/256，安装包与快捷方式共用 |
+| `src/desktop/assets/tray/idle.ico` | `02-tray/ico/jarvis-tray-idle.ico` | 托盘空闲 |
+| `src/desktop/assets/tray/working.ico` | `02-tray/ico/jarvis-tray-working.ico` | 托盘执行中 |
+| `src/desktop/assets/tray/waiting.ico` | `02-tray/ico/jarvis-tray-waiting.ico` | 托盘等你确认 |
+| `src/desktop/assets/tray/error.ico` | `02-tray/ico/jarvis-tray-error.ico` | 托盘出错 |
+| `src/desktop/assets/tray/stopped.ico` | `02-tray/ico/jarvis-tray-stopped.ico` | 托盘已停止 |
 | `src/desktop/assets/pet/*.png` | `03-pet/png/*.png` | 宠物六态 × 两帧 × 256/128，共 24 个文件；本轮只落文件，界面尚未接入 |
 
 托盘五个 `*.ico` 与源文件**字节完全一致**，没有二次压缩或重新编码。
@@ -259,12 +259,12 @@ ICO / PNG，SVG 母版与预览图留在交付目录，不进仓库。
 ### 10.3 代码侧约定
 
 * `packaging/stage_payload.py::_write_ico()` 只做**原样拷贝**：把现成的多帧 ICO
-  搬进安装树 `app/assets/liuhao.ico`，不再拿单张位图缩放拼帧。
+  搬进安装树 `app/assets/jarvis.ico`，不再拿单张位图缩放拼帧。
 * `src/desktop/tray.py::_ICON_SIZES` 必须与 ICO 帧清单一致
   （`16, 20, 24, 32, 48, 64, 256`）。它只服务**占位圆点**：资产缺失时
   `tray_icons.placeholder()` 用同尺寸清单手写圆点兜底。
 * 托盘取图优先级（`src/desktop/tray_icons.py`）：
-  `LIUHAO_TRAY_ICON_DIR` → `<DATA_DIR>/desktop/tray-icons` → 包内
+  `JARVIS_TRAY_ICON_DIR` → `<DATA_DIR>/desktop/tray-icons` → 包内
   `src/desktop/assets/tray`，文件名 `<state>.ico` 或 `tray-<state>.ico`。
 * 状态位与文件名一一对应：`idle` / `working` / `waiting` / `error` / `stopped`。
 
@@ -275,7 +275,7 @@ ICO / PNG，SVG 母版与预览图留在交付目录，不进仓库。
    `tests/desktop/test_desktop_system_layer.py::test_shipped_icon_assets_are_seven_frame_ico`
    （该测试锁住 6 个成品 ICO 的帧数、帧序与正方形约束）。
 3. 宠物图新增状态时，文件名沿用
-   `liuhao-pet-<state>-f<帧>-<尺寸>.png`，状态词与界面状态机对齐。
+   `jarvis-pet-<state>-f<帧>-<尺寸>.png`，状态词与界面状态机对齐。
 
 ### 10.5 校验口径
 

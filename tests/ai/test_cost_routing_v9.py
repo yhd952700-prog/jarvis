@@ -7,7 +7,7 @@
 - 映射状态与价格护栏（省档不便宜/未定价 → 不生效且如实报原因）；
 - 省档优先链：轻活先打省档、省档失败自动升档回原链（Failover 语义）；
 - 账号开关默认开（第三季 S3-1）+ 往返 + 显式值尊重；
-- LIUHAO_MODEL_ROUTER=off 急停优先于默认开。
+- JARVIS_MODEL_ROUTER=off 急停优先于默认开。
 """
 
 from __future__ import annotations
@@ -82,7 +82,7 @@ def test_grade_light_keyword_but_mid_context_is_hard():
 
 @pytest.fixture()
 def usage_db(tmp_path, monkeypatch):
-    monkeypatch.setenv("LIUHAO_ACCOUNT_USAGE_DB", str(tmp_path / "usage.sqlite3"))
+    monkeypatch.setenv("JARVIS_ACCOUNT_USAGE_DB", str(tmp_path / "usage.sqlite3"))
     account_usage._initialised.clear()
     yield
     account_usage._initialised.clear()
@@ -254,7 +254,7 @@ def test_light_chain_escalates_on_failure(monkeypatch):
 
 def test_provider_for_task_light_first_only_when_asked(monkeypatch):
     _install_fake_chain(monkeypatch, prices={"strong": 5.0, "cheap": 1.0})
-    monkeypatch.delenv("LIUHAO_MODEL_ROUTER", raising=False)
+    monkeypatch.delenv("JARVIS_MODEL_ROUTER", raising=False)
     plain = mr.provider_for_task("chat")
     assert plain.generate("hi") == "answer-by-strong"
     light = mr.provider_for_task("chat", light_first=True)
@@ -318,9 +318,9 @@ def test_route_decision_default_on_and_explicit_toggle(monkeypatch):
 
 
 def test_env_off_kill_switch_overrides_default_on(monkeypatch):
-    # LIUHAO_MODEL_ROUTER=off 急停最高优先级：即便账号默认开，
+    # JARVIS_MODEL_ROUTER=off 急停最高优先级：即便账号默认开，
     # provider_for_task 也必须跳过省档链、直接走默认模型解析。
-    monkeypatch.setenv("LIUHAO_MODEL_ROUTER", "off")
+    monkeypatch.setenv("JARVIS_MODEL_ROUTER", "off")
     assert mr._routing_disabled() is True
     sentinel = object()
     monkeypatch.setattr(mr, "resolve_provider", lambda *a, **k: sentinel)
@@ -331,5 +331,5 @@ def test_env_off_kill_switch_overrides_default_on(monkeypatch):
     monkeypatch.setattr(mr, "resolve_light_first_chain", _must_not_call)
     assert mr.provider_for_task("chat", light_first=True) is sentinel
     # env 未设置时急停不触发（与新默认开不冲突）
-    monkeypatch.delenv("LIUHAO_MODEL_ROUTER", raising=False)
+    monkeypatch.delenv("JARVIS_MODEL_ROUTER", raising=False)
     assert mr._routing_disabled() is False

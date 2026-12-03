@@ -11,7 +11,7 @@
 Google Meet 没有官方 Bot 进会聊天的接口，Teams/Zoom 的 Bot 也要
 另走各自的官方 Bot 框架注册、且不能假装“进了会聊天”。所以本模块
 **没有“Bot 进会”这个能力**：不伪造“我进了会”的记录、不伪造
-会中发言。替代路：会后按 Joseph 给的记录/纪要整理决策、落跟进任务
+会中发言。替代路：会后按 Hughes 给的记录/纪要整理决策、落跟进任务
 （``POST /v1/meetings/{id}/wrap-up``），跟进任务是真实的小队任务。
 
 平台限制说明见 ``docs/meeting-platform-limits.md``，
@@ -112,7 +112,7 @@ PLATFORM_LIMITS: List[Dict[str, Any]] = [
         ),
         "what_we_do": [
             "会前：从日历读会议，给提醒、进会链接、议程。",
-            "会后：按 Joseph 给的记录/纪要整理决策、落跟进任务。",
+            "会后：按 Hughes 给的记录/纪要整理决策、落跟进任务。",
         ],
         "alternative": "会后整理（本模块已做）；实时转录要另接 Meet 录制 + 转录服务，本轮不做。",
     },
@@ -123,7 +123,7 @@ PLATFORM_LIMITS: List[Dict[str, Any]] = [
         "why": (
             "Teams 有官方 Bot 框架（Bot Framework），但那是“在 Teams 里"
             "加一个机器人应用、走企业租户注册与管理员审批”，不是“随便一个"
-            "Bot 就能进任意会议聊天”。Joseph 的 Teams 租户、管理员审批"
+            "Bot 就能进任意会议聊天”。Hughes 的 Teams 租户、管理员审批"
             "都没走过，本轮不假装接通。"
         ),
         "what_we_do": ["会前：日程里的 Teams 链接能识别、能给进会入口。"],
@@ -154,7 +154,7 @@ def _wrapups_path() -> str:
     return resolve_store_path(
         "meeting_wrapups.db",
         repo_root / "data" / "meeting_wrapups.db",
-        env_var="LIUHAO_MEETING_WRAPUPS_DB",
+        env_var="JARVIS_MEETING_WRAPUPS_DB",
     )
 
 
@@ -331,9 +331,9 @@ def wrap_up_meeting(
     body: WrapUpIn,
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
-    """会后整理：Joseph 给的决策 + 跟进任务（跟进任务是真实的小队任务）。
+    """会后整理：Hughes 给的决策 + 跟进任务（跟进任务是真实的小队任务）。
 
-    ``bot_attended`` 恒为 False：Bot 没进会，整理依据是 Joseph 这次
+    ``bot_attended`` 恒为 False：Bot 没进会，整理依据是 Hughes 这次
     提交的记录/纪要，不是会里听来的——绝不伪造“我进了会”。
     """
     event = _calendar_store().get(event_id)

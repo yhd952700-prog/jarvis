@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Employee persistence verification (LIUHAO AI-OS).
+"""Employee persistence verification (JARVIS AI-OS).
 
 Proves (with NO network call) that the new durable ``EmployeeStore`` survives a
 process restart for employees / agents / tasks:
@@ -27,8 +27,8 @@ sys.path.insert(0, REPO_ROOT)
 import tempfile
 
 # --- isolate from the real workspace: REDIRECT employee store + workspace -----
-_TMP = tempfile.mkdtemp(prefix="liuhao_employee_persist_")
-os.environ["LIUHAO_WORKSPACE_ROOT"] = _TMP
+_TMP = tempfile.mkdtemp(prefix="jarvis_employee_persist_")
+os.environ["JARVIS_WORKSPACE_ROOT"] = _TMP
 
 from src.ai.employee_store import EmployeeStore
 from src.ai.employee import TaskStatus

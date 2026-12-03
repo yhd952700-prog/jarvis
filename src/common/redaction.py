@@ -11,7 +11,7 @@
 覆盖的泄漏类别（脱敏与自检各自实现一遍）：
 
 * 路径里的用户名（``C:\\Users\\张三`` / ``/home/zhangsan`` / ``/root``）；
-* 环境变量名（``LIUHAO_*`` / ``APP_ENV`` / ``AI_*`` / 全大写三段式常量名）；
+* 环境变量名（``JARVIS_*`` / ``APP_ENV`` / ``AI_*`` / 全大写三段式常量名）；
 * 脚本与安装路径（``scripts/`` / ``packaging/`` / ``installer/`` /
   ``Program Files`` / 仓库名）；
 * 层级字段（``parent_id`` / ``root_id`` / ``depth`` / ``ancestor``）；
@@ -87,15 +87,15 @@ def mask_user_path(text: str) -> str:
 # --------------------------------------------------------------------------- #
 
 _ENV_NAME_PATTERNS: Tuple[re.Pattern[str], ...] = (
-    # 必须带下划线后缀：裸 ``LIUHAO`` 是产品名（"Jarvis · 贾维斯"），不是变量名。
-    re.compile(r"\bLIUHAO_[A-Z0-9_]+\b"),
+    # 必须带下划线后缀：裸 ``JARVIS`` 是产品名（"Jarvis · 贾维斯"），不是变量名。
+    re.compile(r"\bJARVIS_[A-Z0-9_]+\b"),
     re.compile(r"\bAPP_ENV\b"),
     re.compile(r"\bAI_[A-Z0-9_]+\b"),
     re.compile(
         r"\b(?:OPENAI|ANTHROPIC|MOONSHOT|DEEPSEEK|OLLAMA|GEMINI|GOOGLE|GROQ|MISTRAL)"
         r"_[A-Z0-9_]+\b"
     ),
-    # 通用兜底：三段以上的全大写常量名（LIUHAO_AUTH_TTL_SECONDS 之类）。
+    # 通用兜底：三段以上的全大写常量名（JARVIS_AUTH_TTL_SECONDS 之类）。
     re.compile(r"\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+){2,}\b"),
 )
 
@@ -115,7 +115,7 @@ _PATH_PATTERNS: Tuple[Tuple[re.Pattern[str], str], ...] = (
         re.compile(r"(?i)[A-Za-z]:[\\/]+Program Files(?: \(x86\))?[\\/][^\s\"'<>|]*"),
         PATH_PLACEHOLDER,
     ),
-    (re.compile(r"(?i)[A-Za-z]:[\\/][^\s\"'<>|]*LiuHao-AI-OS[^\s\"'<>|]*"), APP_PLACEHOLDER),
+    (re.compile(r"(?i)[A-Za-z]:[\\/][^\s\"'<>|]*Jarvis-AI-OS[^\s\"'<>|]*"), APP_PLACEHOLDER),
 )
 
 #: 任意本机绝对路径。``_PATH_PATTERNS`` 只认安装/脚本目录，日志里的 traceback
@@ -301,7 +301,7 @@ _LEAK_FEATURES: Tuple[Tuple[str, re.Pattern[str]], ...] = (
         ),
     ),
     # 环境变量名
-    ("环境变量名", re.compile(r"\bLIUHAO_[A-Z0-9_]+\b")),
+    ("环境变量名", re.compile(r"\bJARVIS_[A-Z0-9_]+\b")),
     ("环境变量名", re.compile(r"\bAPP_ENV\b")),
     ("环境变量名", re.compile(r"\bAI_[A-Z0-9_]+\b")),
     ("环境变量名", re.compile(r"\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+){2,}\b")),
@@ -318,7 +318,7 @@ _LEAK_FEATURES: Tuple[Tuple[str, re.Pattern[str]], ...] = (
         "脚本或安装路径",
         re.compile(r"(?i)\b[A-Za-z]:[\\/]+Program Files(?: \(x86\))?[\\/]"),
     ),
-    ("脚本或安装路径", re.compile(r"(?i)LiuHao-AI-OS[\\/][^\s\"'<>|]+")),
+    ("脚本或安装路径", re.compile(r"(?i)Jarvis-AI-OS[\\/][^\s\"'<>|]+")),
     # 层级字段
     (
         "层级字段",

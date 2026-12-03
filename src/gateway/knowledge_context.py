@@ -48,7 +48,7 @@ from typing import Any, Dict, List, Optional
 
 from ..ai.context_budget import estimate_tokens
 
-logger = logging.getLogger("liuhao.gateway.knowledge_context")
+logger = logging.getLogger("jarvis.gateway.knowledge_context")
 
 #: 注入提示词的上下文上限（token，与全项目统一的 ``estimate_tokens`` 同口径）。
 KNOWLEDGE_MAX_CONTEXT_TOKENS = 600
@@ -66,11 +66,11 @@ _DEFAULT_TOP_K = 4
 
 #: 网关侧兜底门槛：**只在检索侧没有权威判定时**使用（兼容旧实现）。
 #: 知识库侧 ``retrieval.status`` 存在时以它为准，见模块 docstring。
-_MIN_SCORE_ENV = "LIUHAO_CHAT_KNOWLEDGE_MIN_SCORE"
+_MIN_SCORE_ENV = "JARVIS_CHAT_KNOWLEDGE_MIN_SCORE"
 _DEFAULT_MIN_SCORE = 0.25
 
 #: 最高分与亚军分的最小差距（同上，仅兼容旧实现）。
-_MIN_MARGIN_ENV = "LIUHAO_CHAT_KNOWLEDGE_MIN_MARGIN"
+_MIN_MARGIN_ENV = "JARVIS_CHAT_KNOWLEDGE_MIN_MARGIN"
 _DEFAULT_MIN_MARGIN = 0.02
 
 #: 知识库弃答契约（``src.knowledge.abstention`` 定稿字段）。
@@ -249,7 +249,7 @@ def _score_anomaly(hits: List[Dict[str, Any]]) -> bool:
         return True
     for hit in hits:
         # 注意：这里的 True 是「检测到异常」，不是「成功」。仍然不把 return
-        # 放进 except 分支——门禁 liuhao-swallow-exception-return-success 无法
+        # 放进 except 分支——门禁 jarvis-swallow-exception-return-success 无法
         # 区分两者，而放宽规则等于给真正的「谎报成功」开口子。
         value = None
         try:
@@ -618,7 +618,7 @@ def _prompt_lock(assistant: Any):
 def knowledge_prompt(assistant: Any, knowledge: Dict[str, Any]):
     """在调用期间把知识上下文临时追加到 assistant 的 system prompt。
 
-    ``LiuHaoAssistant`` 的 system prompt 是实例属性；本模块只能在网关侧拼接，
+    ``JarvisAssistant`` 的 system prompt 是实例属性；本模块只能在网关侧拼接，
     因此调用前后恢复原值，避免污染后续轮次。测试替身没有该属性时直接透传。
     """
     # ``used=False`` 但有 context 的情况是“弃答指令”：知识库没找到时要让模型

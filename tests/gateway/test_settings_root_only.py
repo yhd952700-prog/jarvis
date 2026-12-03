@@ -28,20 +28,20 @@ _ABS_PATH = re.compile(r"(?<![A-Za-z])[A-Za-z]:[\\/]")
 @pytest.fixture()
 def _isolate(tmp_path, monkeypatch):
     """身份库/凭据/日志/联网偏好都落到临时目录，绝不碰真实数据。"""
-    monkeypatch.setenv("LIUHAO_HUMAN_IDENTITIES_BACKEND", "file")
-    monkeypatch.setenv("LIUHAO_HUMAN_IDENTITIES_FILE", str(tmp_path / "identities.json"))
-    monkeypatch.setenv("LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY", "settings-root-test-key")
-    monkeypatch.setenv("LIUHAO_AUTH_SECRETS_FILE", str(tmp_path / "auth_secrets.json"))
-    monkeypatch.setenv("LIUHAO_ACCOUNT_SETTINGS_FILE", str(tmp_path / "account_settings.json"))
-    monkeypatch.setenv("LIUHAO_ALERTS_STORE_PATH", str(tmp_path / "alerts.json"))
-    monkeypatch.setenv("LIUHAO_LOG_DIR", str(tmp_path / "logs"))
+    monkeypatch.setenv("JARVIS_HUMAN_IDENTITIES_BACKEND", "file")
+    monkeypatch.setenv("JARVIS_HUMAN_IDENTITIES_FILE", str(tmp_path / "identities.json"))
+    monkeypatch.setenv("JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY", "settings-root-test-key")
+    monkeypatch.setenv("JARVIS_AUTH_SECRETS_FILE", str(tmp_path / "auth_secrets.json"))
+    monkeypatch.setenv("JARVIS_ACCOUNT_SETTINGS_FILE", str(tmp_path / "account_settings.json"))
+    monkeypatch.setenv("JARVIS_ALERTS_STORE_PATH", str(tmp_path / "alerts.json"))
+    monkeypatch.setenv("JARVIS_LOG_DIR", str(tmp_path / "logs"))
     monkeypatch.setenv(
-        "LIUHAO_LOG_RETENTION_SETTINGS_FILE", str(tmp_path / "log_retention_settings.json")
+        "JARVIS_LOG_RETENTION_SETTINGS_FILE", str(tmp_path / "log_retention_settings.json")
     )
-    monkeypatch.setenv("LIUHAO_PRIVACY_SETTINGS_FILE", str(tmp_path / "privacy_settings.json"))
-    monkeypatch.delenv("LIUHAO_WEB_RESEARCH", raising=False)
-    monkeypatch.delenv("LIUHAO_LOG_RETENTION_DAYS", raising=False)
-    monkeypatch.delenv("LIUHAO_LOG_RETENTION_BYTES", raising=False)
+    monkeypatch.setenv("JARVIS_PRIVACY_SETTINGS_FILE", str(tmp_path / "privacy_settings.json"))
+    monkeypatch.delenv("JARVIS_WEB_RESEARCH", raising=False)
+    monkeypatch.delenv("JARVIS_LOG_RETENTION_DAYS", raising=False)
+    monkeypatch.delenv("JARVIS_LOG_RETENTION_BYTES", raising=False)
     yield
 
 

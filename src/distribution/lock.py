@@ -1,4 +1,4 @@
-"""Distributed Lock for LiuHao AI OS Distribution — UBX-005 重写。
+"""Distributed Lock for Jarvis AI OS Distribution — UBX-005 重写。
 
 本文件曾是一个**假**实现：``_try_acquire_memory`` 把锁记在实例属性 dict 里，
 ``node_addrs`` 存下后从未使用，真正的 Redis 连接被注释掉。后果是任意两个

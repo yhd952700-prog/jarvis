@@ -1,1 +1,1 @@
-"""LiuHao-AI-OS core package."""
+"""Jarvis-AI-OS core package."""

@@ -6,7 +6,7 @@
 
 - 监听 <LISTEN_HOST>:<PORT>（默认 127.0.0.1:8443），TLS 终止。
   默认只绑回环，不额外放大暴露面；需要手机/局域网访问时显式设置
-  ``LIUHAO_TLS_HOST=0.0.0.0``（或指定网卡地址），启动时会打印醒目警告。
+  ``JARVIS_TLS_HOST=0.0.0.0``（或指定网卡地址），启动时会打印醒目警告。
 - 反向代理到 http://127.0.0.1:<BACKEND_PORT>（默认 8099，即控制台）。
 - 证书为自签（SAN 含局域网 IP / 127.0.0.1 / localhost）；
   手机端需先信任该证书（见交付说明），否则会报安全警告且安装提示不出现。
@@ -15,11 +15,11 @@
 
 证书路径解析顺序（跨平台，不再硬编码 Windows 路径）
 -------------------------------------------------
-1. ``LIUHAO_TLS_CERT`` / ``LIUHAO_TLS_KEY``：直接指定证书与私钥文件，优先级最高；
-2. 否则落到 ``<证书目录>/liuhao-local.pem`` 与 ``<证书目录>/liuhao-local.key``，
-   其中 ``<证书目录>`` 由 ``LIUHAO_TLS_CERT_DIR`` 指定；
-3. 否则默认 ``<系统临时目录>/liuhao-ui/certs``（``tempfile.gettempdir()``）。
-   此前默认值是硬编码的 ``D:/cache/temp/liuhao-ui/certs``，在 Ubuntu/CI 上必然
+1. ``JARVIS_TLS_CERT`` / ``JARVIS_TLS_KEY``：直接指定证书与私钥文件，优先级最高；
+2. 否则落到 ``<证书目录>/jarvis-local.pem`` 与 ``<证书目录>/jarvis-local.key``，
+   其中 ``<证书目录>`` 由 ``JARVIS_TLS_CERT_DIR`` 指定；
+3. 否则默认 ``<系统临时目录>/jarvis-ui/certs``（``tempfile.gettempdir()``）。
+   此前默认值是硬编码的 ``D:/cache/temp/jarvis-ui/certs``，在 Ubuntu/CI 上必然
    指向不存在的目录。
 
 未配置时的行为（fail-closed）
@@ -40,19 +40,19 @@ import urllib.error
 import urllib.request
 
 # Cross-platform default (see module docstring). Overridable via
-# LIUHAO_TLS_CERT_DIR; individual files overridable via LIUHAO_TLS_CERT / _KEY.
+# JARVIS_TLS_CERT_DIR; individual files overridable via JARVIS_TLS_CERT / _KEY.
 DEFAULT_CERT_DIR = os.environ.get(
-    "LIUHAO_TLS_CERT_DIR",
-    os.path.join(tempfile.gettempdir(), "liuhao-ui", "certs"),
+    "JARVIS_TLS_CERT_DIR",
+    os.path.join(tempfile.gettempdir(), "jarvis-ui", "certs"),
 )
-BACKEND_HOST = os.environ.get("LIUHAO_PROXY_BACKEND_HOST", "127.0.0.1")
-BACKEND_PORT = int(os.environ.get("LIUHAO_PROXY_BACKEND_PORT", "8099"))
+BACKEND_HOST = os.environ.get("JARVIS_PROXY_BACKEND_HOST", "127.0.0.1")
+BACKEND_PORT = int(os.environ.get("JARVIS_PROXY_BACKEND_PORT", "8099"))
 #: 默认只监听回环：这个代理会终止 TLS 并把请求转发给控制台，默认对外等于
-#: 凭空多开一个局域网入口。对外暴露必须是显式选择（LIUHAO_TLS_HOST）。
-LISTEN_HOST = os.environ.get("LIUHAO_TLS_HOST", "127.0.0.1").strip() or "127.0.0.1"
-LISTEN_PORT = int(os.environ.get("LIUHAO_TLS_PORT", "8443"))
-CERT = os.environ.get("LIUHAO_TLS_CERT", os.path.join(DEFAULT_CERT_DIR, "liuhao-local.pem"))
-KEY = os.environ.get("LIUHAO_TLS_KEY", os.path.join(DEFAULT_CERT_DIR, "liuhao-local.key"))
+#: 凭空多开一个局域网入口。对外暴露必须是显式选择（JARVIS_TLS_HOST）。
+LISTEN_HOST = os.environ.get("JARVIS_TLS_HOST", "127.0.0.1").strip() or "127.0.0.1"
+LISTEN_PORT = int(os.environ.get("JARVIS_TLS_PORT", "8443"))
+CERT = os.environ.get("JARVIS_TLS_CERT", os.path.join(DEFAULT_CERT_DIR, "jarvis-local.pem"))
+KEY = os.environ.get("JARVIS_TLS_KEY", os.path.join(DEFAULT_CERT_DIR, "jarvis-local.key"))
 
 # 不应透传给后端的逐跳头
 _HOP_BY_HOP = {"host", "connection", "content-length", "transfer-encoding", "upgrade", "proxy-authorization", "proxy-connection"}

@@ -6,22 +6,22 @@
 
 当前注册三个真实作业：
 
-* `liuhao.local.heartbeat` —— 周期性心跳，写审计、并把下一次心跳按
+* `jarvis.local.heartbeat` —— 周期性心跳，写审计、并把下一次心跳按
   「下一次运行时刻」为 `job_key` 重新入队（重试不会产生重复心跳）。
-* `liuhao.reminder.fire` —— 定时提醒到点触发（`src/tasks/reminders.py`），
+* `jarvis.reminder.fire` —— 定时提醒到点触发（`src/tasks/reminders.py`），
   通知走托盘气泡/控制台，失败由排程器重试并最终进死信。
-* `liuhao.backup.daily` —— 每日自动备份（`src/backup/auto_backup.py`），
+* `jarvis.backup.daily` —— 每日自动备份（`src/backup/auto_backup.py`），
   每天本地时间 03:00 跑一次，留最近 7 天；跑完按日期重新入队下一天。
-* `liuhao.retention.daily` —— 每日自动清理（R5-24a，
+* `jarvis.retention.daily` —— 每日自动清理（R5-24a，
   `src/data_retention.py`），每天本地时间 03:30 按保留期清理对话 /
   知识 / 工作流 / 简报四类过期数据，缺文件跳过；跑完自续排下一天。
-* `liuhao.email.poll` —— 邮件规则轮询（`src/ai/email_rules.py`），
+* `jarvis.email.poll` —— 邮件规则轮询（`src/ai/email_rules.py`），
   周期拉 Gmail 未读按规则建草稿计划；开关默认关、Google 没接通时
   如实跳过，只按间隔重新入队自己。
-* `liuhao.morning_brief.daily` —— 晨间简报（S3-2 试点 Bot，
+* `jarvis.morning_brief.daily` —— 晨间简报（S3-2 试点 Bot，
   `src/tasks/morning_brief.py`），每天早上把邮箱/日历/热点/今日待办
   只读汇总成一页简报投递到默认聊天会话并按日存档；跑完自续排下一天。
-* `liuhao.content_patrol.daily` —— 内容巡检（S3-4 试点 Bot，
+* `jarvis.content_patrol.daily` —— 内容巡检（S3-4 试点 Bot，
   `src/tasks/content_patrol.py`），每天只读巡检内容生产台账与进度，
   异常即报投递到默认聊天会话并按日存档；跑完自续排下一天。
 """
@@ -54,52 +54,52 @@ AuditSink = Callable[[str, str, Dict[str, Any]], None]
 
 logger = logging.getLogger(__name__)
 
-LOCAL_HEARTBEAT_JOB = "liuhao.local.heartbeat"
-HEARTBEAT_KEY_PREFIX = "liuhao.local.heartbeat"
+LOCAL_HEARTBEAT_JOB = "jarvis.local.heartbeat"
+HEARTBEAT_KEY_PREFIX = "jarvis.local.heartbeat"
 DEFAULT_HEARTBEAT_SECONDS = 300.0
 MIN_HEARTBEAT_SECONDS = 10.0
 
-DAILY_BACKUP_JOB = "liuhao.backup.daily"
-BACKUP_JOB_KEY_PREFIX = "liuhao.backup.daily"
+DAILY_BACKUP_JOB = "jarvis.backup.daily"
+BACKUP_JOB_KEY_PREFIX = "jarvis.backup.daily"
 
 #: R5-24a 每日自动清理：每天本地时间 03:30 跑一次（避开 03:00 备份）。
-RETENTION_JOB = "liuhao.retention.daily"
-RETENTION_JOB_KEY_PREFIX = "liuhao.retention.daily"
+RETENTION_JOB = "jarvis.retention.daily"
+RETENTION_JOB_KEY_PREFIX = "jarvis.retention.daily"
 RETENTION_HOUR = 3
 RETENTION_MINUTE = 30
 
-EMAIL_POLL_JOB = "liuhao.email.poll"
-EMAIL_POLL_KEY_PREFIX = "liuhao.email.poll"
+EMAIL_POLL_JOB = "jarvis.email.poll"
+EMAIL_POLL_KEY_PREFIX = "jarvis.email.poll"
 DEFAULT_EMAIL_POLL_SECONDS = 900.0
 MIN_EMAIL_POLL_SECONDS = 60.0
 
 #: S3-2 例程邮件/日历触发轮询（src/tasks/routines.py 的 poll_*_triggers）。
-ROUTINE_TRIGGERS_JOB = "liuhao.routines.triggers"
-ROUTINE_TRIGGERS_KEY_PREFIX = "liuhao.routines.triggers"
+ROUTINE_TRIGGERS_JOB = "jarvis.routines.triggers"
+ROUTINE_TRIGGERS_KEY_PREFIX = "jarvis.routines.triggers"
 DEFAULT_ROUTINE_TRIGGERS_SECONDS = 300.0
 MIN_ROUTINE_TRIGGERS_SECONDS = 30.0
 
 #: S3-4 Bot 巡检（src/ai/bot_patrol.py：停摆判定 + 带护栏自动拉起）。
-BOT_PATROL_JOB = "liuhao.bot.patrol"
-BOT_PATROL_KEY_PREFIX = "liuhao.bot.patrol"
+BOT_PATROL_JOB = "jarvis.bot.patrol"
+BOT_PATROL_KEY_PREFIX = "jarvis.bot.patrol"
 DEFAULT_BOT_PATROL_SECONDS = 300.0
 MIN_BOT_PATROL_SECONDS = 30.0
 
 
 def heartbeat_interval_seconds() -> float:
-    """``LIUHAO_LOCAL_HEARTBEAT_INTERVAL`` in seconds (default 300, min 10)."""
-    raw = os.environ.get("LIUHAO_LOCAL_HEARTBEAT_INTERVAL")
+    """``JARVIS_LOCAL_HEARTBEAT_INTERVAL`` in seconds (default 300, min 10)."""
+    raw = os.environ.get("JARVIS_LOCAL_HEARTBEAT_INTERVAL")
     if not raw:
         return DEFAULT_HEARTBEAT_SECONDS
     try:
         value = float(raw)
     except ValueError as exc:
         raise ValueError(
-            f"LIUHAO_LOCAL_HEARTBEAT_INTERVAL must be a number, got {raw!r}"
+            f"JARVIS_LOCAL_HEARTBEAT_INTERVAL must be a number, got {raw!r}"
         ) from exc
     if value < MIN_HEARTBEAT_SECONDS:
         raise ValueError(
-            f"LIUHAO_LOCAL_HEARTBEAT_INTERVAL must be >= {MIN_HEARTBEAT_SECONDS:g}s"
+            f"JARVIS_LOCAL_HEARTBEAT_INTERVAL must be >= {MIN_HEARTBEAT_SECONDS:g}s"
         )
     return value
 
@@ -262,19 +262,19 @@ async def retention_daily(
 
 
 def email_poll_interval_seconds() -> float:
-    """``LIUHAO_EMAIL_POLL_INTERVAL`` in seconds (default 900, min 60)."""
-    raw = os.environ.get("LIUHAO_EMAIL_POLL_INTERVAL")
+    """``JARVIS_EMAIL_POLL_INTERVAL`` in seconds (default 900, min 60)."""
+    raw = os.environ.get("JARVIS_EMAIL_POLL_INTERVAL")
     if not raw:
         return DEFAULT_EMAIL_POLL_SECONDS
     try:
         value = float(raw)
     except ValueError as exc:
         raise ValueError(
-            f"LIUHAO_EMAIL_POLL_INTERVAL must be a number, got {raw!r}"
+            f"JARVIS_EMAIL_POLL_INTERVAL must be a number, got {raw!r}"
         ) from exc
     if value < MIN_EMAIL_POLL_SECONDS:
         raise ValueError(
-            f"LIUHAO_EMAIL_POLL_INTERVAL must be >= {MIN_EMAIL_POLL_SECONDS:g}s"
+            f"JARVIS_EMAIL_POLL_INTERVAL must be >= {MIN_EMAIL_POLL_SECONDS:g}s"
         )
     return value
 
@@ -318,19 +318,19 @@ async def email_poll(
 
 
 def bot_patrol_interval_seconds() -> float:
-    """``LIUHAO_BOT_PATROL_INTERVAL`` in seconds (default 300, min 30)."""
-    raw = os.environ.get("LIUHAO_BOT_PATROL_INTERVAL")
+    """``JARVIS_BOT_PATROL_INTERVAL`` in seconds (default 300, min 30)."""
+    raw = os.environ.get("JARVIS_BOT_PATROL_INTERVAL")
     if not raw:
         return DEFAULT_BOT_PATROL_SECONDS
     try:
         value = float(raw)
     except ValueError as exc:
         raise ValueError(
-            f"LIUHAO_BOT_PATROL_INTERVAL must be a number, got {raw!r}"
+            f"JARVIS_BOT_PATROL_INTERVAL must be a number, got {raw!r}"
         ) from exc
     if value < MIN_BOT_PATROL_SECONDS:
         raise ValueError(
-            f"LIUHAO_BOT_PATROL_INTERVAL must be >= {MIN_BOT_PATROL_SECONDS:g}s"
+            f"JARVIS_BOT_PATROL_INTERVAL must be >= {MIN_BOT_PATROL_SECONDS:g}s"
         )
     return value
 
@@ -378,19 +378,19 @@ async def bot_patrol(
 
 
 def routine_triggers_interval_seconds() -> float:
-    """``LIUHAO_ROUTINE_TRIGGERS_INTERVAL`` in seconds (default 300, min 30)."""
-    raw = os.environ.get("LIUHAO_ROUTINE_TRIGGERS_INTERVAL")
+    """``JARVIS_ROUTINE_TRIGGERS_INTERVAL`` in seconds (default 300, min 30)."""
+    raw = os.environ.get("JARVIS_ROUTINE_TRIGGERS_INTERVAL")
     if not raw:
         return DEFAULT_ROUTINE_TRIGGERS_SECONDS
     try:
         value = float(raw)
     except ValueError as exc:
         raise ValueError(
-            f"LIUHAO_ROUTINE_TRIGGERS_INTERVAL must be a number, got {raw!r}"
+            f"JARVIS_ROUTINE_TRIGGERS_INTERVAL must be a number, got {raw!r}"
         ) from exc
     if value < MIN_ROUTINE_TRIGGERS_SECONDS:
         raise ValueError(
-            f"LIUHAO_ROUTINE_TRIGGERS_INTERVAL must be >= {MIN_ROUTINE_TRIGGERS_SECONDS:g}s"
+            f"JARVIS_ROUTINE_TRIGGERS_INTERVAL must be >= {MIN_ROUTINE_TRIGGERS_SECONDS:g}s"
         )
     return value
 
@@ -639,7 +639,7 @@ def _register_daily_summary_jobs(scheduler: LocalScheduler) -> bool:
 def build_local_scheduler(audit_sink: Optional[AuditSink] = None) -> LocalScheduler:
     """Configured local scheduler: handlers registered, first heartbeat queued.
 
-    Used by `liuhao-worker` and `liuhao-scheduler` entrypoints. Only **one**
+    Used by `jarvis-worker` and `jarvis-scheduler` entrypoints. Only **one**
     process may run it against a given database (see the module docstring of
     `src/tasks/local_scheduler.py`); supervisor disables it on the 2-process
     worker group and enables it on the single-instance scheduler.

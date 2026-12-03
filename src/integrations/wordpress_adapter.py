@@ -1,5 +1,5 @@
 """
-WordPress Integration Adapter for LiuHao AI OS.
+WordPress Integration Adapter for Jarvis AI OS.
 
 Provides integration with WordPress via REST API for posts, pages,
 media upload, categories, tags, comments, and users.
@@ -193,7 +193,7 @@ class WPUser:
 
 class WordPressAdapter(BaseIntegrationAdapter):
     """
-    WordPress integration adapter for LiuHao AI OS.
+    WordPress integration adapter for Jarvis AI OS.
 
     Supports WordPress REST API with:
     - Posts CRUD (create, list, update, delete)
@@ -584,7 +584,7 @@ class WordPressAdapter(BaseIntegrationAdapter):
             url += f"?post={post_id}"
 
         # Build multipart form data
-        boundary = f"----LiuHaoBoundary{int(time.time())}"
+        boundary = f"----JarvisBoundary{int(time.time())}"
         body_parts: List[bytes] = []
 
         # File part
@@ -1149,7 +1149,7 @@ class WordPressAdapter(BaseIntegrationAdapter):
             "Authorization": self._get_auth_token(),
             "Content-Type": "application/json",
             "Accept": "application/json",
-            "User-Agent": "LiuHao-AI-OS",
+            "User-Agent": "Jarvis-AI-OS",
         }
 
         body_str = json.dumps(json_body) if json_body else ""

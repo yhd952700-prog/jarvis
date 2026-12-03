@@ -32,11 +32,11 @@ from typing import Any, Dict, List, Optional
 
 from .workspace import WorkspaceViolation, is_inside, resolve_in_workspace
 
-logger = logging.getLogger("liuhao.ai.preview_server")
+logger = logging.getLogger("jarvis.ai.preview_server")
 
 #: 空闲多久自动停（秒）。<=0 表示关闭空闲回收（仍会在任务结束时停）。
 DEFAULT_IDLE_SECONDS = 600.0
-_IDLE_ENV = "LIUHAO_PREVIEW_IDLE_SECONDS"
+_IDLE_ENV = "JARVIS_PREVIEW_IDLE_SECONDS"
 
 _TITLE_RE = re.compile(r"<title[^>]*>(.*?)</title>", re.IGNORECASE | re.DOTALL)
 _MAX_CHECK_BYTES = 4 * 1024 * 1024
@@ -206,7 +206,7 @@ class PreviewServerManager:
         thread = threading.Thread(
             target=httpd.serve_forever,
             kwargs={"poll_interval": 0.1},
-            name=f"liuhao-preview-{preview_id}",
+            name=f"jarvis-preview-{preview_id}",
             daemon=True,
         )
         idle = _idle_seconds() if idle_seconds is None else float(idle_seconds)
@@ -334,7 +334,7 @@ class PreviewServerManager:
                     self.stop(preview_id, reason="idle_timeout")
 
         thread = threading.Thread(
-            target=_loop, name="liuhao-preview-watchdog", daemon=True
+            target=_loop, name="jarvis-preview-watchdog", daemon=True
         )
         self._watchdog = thread
         thread.start()

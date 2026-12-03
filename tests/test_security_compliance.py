@@ -1,5 +1,5 @@
 """
-Comprehensive tests for LiuHao AI OS security and compliance modules.
+Comprehensive tests for Jarvis AI OS security and compliance modules.
 
 Covers:
 - Encryption (symmetric, asymmetric, hashing, HMAC, KDF, key management)
@@ -150,7 +150,7 @@ class TestAesGcmCipher:
     def test_encrypt_decrypt_roundtrip(self):
         key = os.urandom(32)
         cipher = AesGcmCipher(key)
-        plaintext = b"Hello, LiuHao AI OS!"
+        plaintext = b"Hello, Jarvis AI OS!"
         encrypted = cipher.encrypt(plaintext)
         decrypted = cipher.decrypt(encrypted)
         assert decrypted == plaintext

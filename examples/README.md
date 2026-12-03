@@ -1,6 +1,6 @@
-# LiuHao AI OS 示例集
+# Jarvis AI OS 示例集
 
-本目录包含 LiuHao AI OS 的完整示例代码，涵盖从入门到高级的各种使用场景。
+本目录包含 Jarvis AI OS 的完整示例代码，涵盖从入门到高级的各种使用场景。
 
 ## 目录结构
 
@@ -41,14 +41,14 @@ examples/
 ### 前置条件
 
 - Python 3.10+
-- LiuHao AI OS 项目源码
+- Jarvis AI OS 项目源码
 - （可选）AI 模型 API Key
 
 ### 安装依赖
 
 ```bash
 # 进入项目根目录
-cd LiuHao-AI-OS
+cd Jarvis-AI-OS
 
 # 安装项目依赖
 pip install -r requirements.txt

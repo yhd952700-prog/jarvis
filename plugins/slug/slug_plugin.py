@@ -1,5 +1,5 @@
 """
-Slug Generation Plugin for LiuHao AI OS
+Slug Generation Plugin for Jarvis AI OS
 
 Provides text to URL slug conversion with multi-language support,
 custom separators, case options, stop word removal, and max length control.
@@ -173,7 +173,7 @@ class SlugPlugin(BasePlugin):
             name="slug",
             version="1.0.0",
             description="URL slug generation with multi-language support",
-            author="LiuHao AI OS Team",
+            author="Jarvis AI OS Team",
             categories=["text", "utility", "web"],
             keywords=["slug", "url", "permalink", "seo", "text"],
             requires_internet=False,

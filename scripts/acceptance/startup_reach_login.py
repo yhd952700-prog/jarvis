@@ -13,7 +13,7 @@
 * T0 = 本脚本 spawn ``scripts/launch_installed.py`` 的那一刻（模拟双击）；
 * 启动器 stdout 的里程碑行（``正在启动…`` / ``[1/2]`` / ``网关就绪`` /
   ``[2/2]`` / ``贾维斯已就绪``）按到达时间打点，分段由相邻打点相减得到；
-* 网关内部阶段（包导入 / lifespan 各段）来自 ``LIUHAO_STARTUP_PROFILE_OUT``
+* 网关内部阶段（包导入 / lifespan 各段）来自 ``JARVIS_STARTUP_PROFILE_OUT``
   落盘的 ``startup_profile`` JSON，T0' 是进程内"进入 src.gateway 包"；
 * 浏览器段用 Playwright 真实启动 Chromium、导航到 ``/``，等到 ``#os-principal``
   可见；这代理的是生产里"启动器调 webbrowser.open + 默认浏览器冷启动"。
@@ -76,7 +76,7 @@ import os, sys
 ROOT = {root!r}
 DATA = {data!r}
 sys.path.insert(0, ROOT)
-os.environ["LIUHAO_DATA_DIR"] = DATA
+os.environ["JARVIS_DATA_DIR"] = DATA
 from scripts.launch_installed import prepare_environment
 prepare_environment()
 sys.argv = [
@@ -154,7 +154,7 @@ def _seed_identity(data_dir: Path, principal: str, password: str) -> None:
     data_dir.mkdir(parents=True, exist_ok=True)
     code = SEED_CODE.format(root=str(REPO_ROOT), data=str(data_dir), principal=principal)
     env = dict(os.environ)
-    env.pop("LIUHAO_ALLOW_ENV_OVERRIDE", None)
+    env.pop("JARVIS_ALLOW_ENV_OVERRIDE", None)
     proc = subprocess.run(
         [str(_python()), "-c", code],
         input=password + "\n",
@@ -232,12 +232,12 @@ def _run_once(
         profile_out.unlink()
 
     env = dict(os.environ)
-    env.pop("LIUHAO_ALLOW_ENV_OVERRIDE", None)
-    env.pop("LIUHAO_STARTUP_PROFILE", None)
+    env.pop("JARVIS_ALLOW_ENV_OVERRIDE", None)
+    env.pop("JARVIS_STARTUP_PROFILE", None)
     env["PYTHONUNBUFFERED"] = "1"
-    env["LIUHAO_DATA_DIR"] = str(data_dir)
-    env["LIUHAO_CONSOLE_DIST"] = str(console_dist)
-    env["LIUHAO_STARTUP_PROFILE_OUT"] = str(profile_out)
+    env["JARVIS_DATA_DIR"] = str(data_dir)
+    env["JARVIS_CONSOLE_DIST"] = str(console_dist)
+    env["JARVIS_STARTUP_PROFILE_OUT"] = str(profile_out)
 
     cmd = [
         str(_python()),

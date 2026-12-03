@@ -27,7 +27,7 @@ PRICES = {"alpha": 0.002, "beta": 0.005}
 
 @pytest.fixture()
 def usage_db(tmp_path, monkeypatch):
-    monkeypatch.setenv("LIUHAO_ACCOUNT_USAGE_DB", str(tmp_path / "usage.sqlite3"))
+    monkeypatch.setenv("JARVIS_ACCOUNT_USAGE_DB", str(tmp_path / "usage.sqlite3"))
     monkeypatch.setattr(
         account_usage, "_price_table", lambda models: dict(PRICES)
     )

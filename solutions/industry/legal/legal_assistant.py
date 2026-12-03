@@ -254,9 +254,9 @@ class LegalAssistantSolution(BaseSolution):
                 "AI-powered legal assistant solution with legal research, "
                 "contract analysis, compliance checking, and case summarization."
             ),
-            author="LiuHao AI OS",
+            author="Jarvis AI OS",
             tags=["legal", "law", "contracts", "compliance", "research", "legal-tech"],
-            min_liuhao_version="1.0.0",
+            min_jarvis_version="1.0.0",
         )
 
     def _build_config_schema(self) -> None:

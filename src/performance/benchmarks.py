@@ -1,4 +1,4 @@
-"""Performance Benchmarks for liuhao AI OS
+"""Performance Benchmarks for jarvis AI OS
 
 Provides comprehensive benchmarking suites for:
 - Model latency and throughput

@@ -1,4 +1,4 @@
-"""Lifecycle protocol verification for the 14 LIUHAO X kernels.
+"""Lifecycle protocol verification for the 14 Jarvis kernels.
 
 These assertions back the contract added alongside ``src/kernels/_base.py``:
 

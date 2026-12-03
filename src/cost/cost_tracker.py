@@ -1,4 +1,4 @@
-"""Cost tracking system for LiuHao AI OS.
+"""Cost tracking system for Jarvis AI OS.
 
 Provides comprehensive cost management including:
 - Cost categorisation (API calls, compute, storage, network, third-party)

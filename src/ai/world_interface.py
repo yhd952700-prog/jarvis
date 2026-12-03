@@ -15,7 +15,7 @@ GENUINE enforcement (as of p36-wi-safety)
 -----------------------------------------
 * **Shell actions are NOT executed by a direct ``subprocess.run``.** They are
   routed through the ``HostCommandBroker`` pipeline, which applies the global
-  default-DENY enablement gate (``LIUHAO_HOST_COMMAND_ENABLED``), the capability
+  default-DENY enablement gate (``JARVIS_HOST_COMMAND_ENABLED``), the capability
   / policy, human approval escalation, and fail-closed audit *before* any command
   runs. This closes the gap where ``ShellAdapter.execute`` bypassed the safe
   pipeline.
@@ -24,7 +24,7 @@ GENUINE enforcement (as of p36-wi-safety)
   denied (full-disk exposure); a bounded ``root`` (or a human/legacy actor) keeps
   the historical behaviour, with ``resolve_in_workspace`` enforcing the boundary.
 * The executor fence wrapper around non-shell actions provides EXECUTOR-IDENTITY
-  fencing (anti-replay / anti-stale) when ``LIUHAO_EXECUTOR_FENCE`` is armed. It
+  fencing (anti-replay / anti-stale) when ``JARVIS_EXECUTOR_FENCE`` is armed. It
   is intentionally NOT a world-action capability gate (``capabilities=()``); world
   authorization is enforced by ``authorize`` / the broker, not the fence.
 """
@@ -67,7 +67,7 @@ class _ShellBrokerDelegatePolicy:
     ``authorize`` policy (a human-in-the-loop policy), preserving the actor model:
     an autonomous interface stays default-deny unless its policy explicitly permits
     the shell action; a human interface is default-allow. The global enablement gate
-    (``LIUHAO_HOST_COMMAND_ENABLED``) is enforced by the broker BEFORE this policy is
+    (``JARVIS_HOST_COMMAND_ENABLED``) is enforced by the broker BEFORE this policy is
     consulted, so this policy can never override the gate.
     """
 
@@ -283,7 +283,7 @@ class ShellAdapter(WorldAdapter):
     路径上还应再过一层人工授权（见 ``WorldInterface`` 的 ``authorize`` 回调）。
 
     注意：``WorldInterface`` 自 p36-wi-safety 起不再直接调用本方法执行命令，而是
-    经由 ``HostCommandBroker`` 管线（全局默认-DENY 的 ``LIUHAO_HOST_COMMAND_ENABLED``
+    经由 ``HostCommandBroker`` 管线（全局默认-DENY 的 ``JARVIS_HOST_COMMAND_ENABLED``
     闸门 + 策略 + 人工审批 + fail-closed 审计）派发；本 ``ShellAdapter.execute`` 仅作为
     该管线内部 executor 的真实执行体。也就是说，裸 ``ShellAdapter.execute`` 仍会直接
     跑命令（单测可用），但任何经 ``WorldInterface`` 的 shell 动作都先过闸门。
@@ -376,7 +376,7 @@ class WorldInterface:
 
         Shell actions (global default-DENY host-command gate)
         ------------------------------------------------------
-        Shell requires the global enablement gate ``LIUHAO_HOST_COMMAND_ENABLED``
+        Shell requires the global enablement gate ``JARVIS_HOST_COMMAND_ENABLED``
         to be armed — the SAME gate the ``HostCommandBroker`` uses. When the gate
         is OFF the shell action is denied regardless of actor. When ON, the
         decision follows the injected policy:
@@ -461,7 +461,7 @@ class WorldInterface:
         executor fence below.
 
         The executor fence wrapper around non-shell actions provides EXECUTOR-IDENTITY
-        fencing (anti-replay / anti-stale) when ``LIUHAO_EXECUTOR_FENCE`` is armed. It
+        fencing (anti-replay / anti-stale) when ``JARVIS_EXECUTOR_FENCE`` is armed. It
         is intentionally NOT a world-action capability gate: ``capabilities=()`` is an
         empty grant, so the lease's capability check is a no-op (``set(()) ⊆ set(())``
         is always True). World-action authorization is enforced by ``authorize`` / the
@@ -531,7 +531,7 @@ class WorldInterface:
         """Route a shell action through the HostCommandBroker pipeline.
 
         The broker enforces the global default-DENY enablement gate
-        (``LIUHAO_HOST_COMMAND_ENABLED``), the capability/policy, human approval
+        (``JARVIS_HOST_COMMAND_ENABLED``), the capability/policy, human approval
         escalation, and fail-closed audit BEFORE any command runs. This replaces
         the previous direct ``subprocess.run`` path in ``ShellAdapter`` that
         bypassed the safe pipeline. The action's audit record is produced by this

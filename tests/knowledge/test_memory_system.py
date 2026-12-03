@@ -52,11 +52,11 @@ async def env():
 
 async def test_store_returns_persisted_memory(env):
     service, user, _rbac, _audit = env
-    mem = await service.store(user, MemoryType.SHORT_TERM, "project", "LiuHao OS")
+    mem = await service.store(user, MemoryType.SHORT_TERM, "project", "Jarvis OS")
     assert isinstance(mem, Memory)
     assert mem.id
     assert mem.key == "project"
-    assert mem.value == "LiuHao OS"
+    assert mem.value == "Jarvis OS"
     assert mem.memory_type == MemoryType.SHORT_TERM
     # Short-term memories get a ~1h expiration
     assert mem.expires_at is not None

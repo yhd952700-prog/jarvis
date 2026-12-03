@@ -467,7 +467,7 @@ def ollama_base_url(base_url: Optional[str] = None) -> str:
     return (
         (base_url or "").strip()
         or _env("OLLAMA_BASE_URL")
-        or _env("LIUHAO_OLLAMA_BASE_URL")
+        or _env("JARVIS_OLLAMA_BASE_URL")
         or DEFAULT_OLLAMA_BASE_URL
     )
 
@@ -497,7 +497,7 @@ def _model_present(models: Sequence[str], model: str) -> bool:
 def openai_api_key(api_key: Optional[str] = None) -> str:
     return (
         (api_key or "").strip()
-        or (_env("LIUHAO_EMBEDDING_API_KEY") or "")
+        or (_env("JARVIS_EMBEDDING_API_KEY") or "")
         or (_env("OPENAI_API_KEY") or "")
     )
 
@@ -551,7 +551,7 @@ def build_provider(
 
     if key == "ollama":
         base = ollama_base_url(base_url)
-        resolved = model or _env("LIUHAO_EMBEDDING_MODEL") or DEFAULT_OLLAMA_MODEL
+        resolved = model or _env("JARVIS_EMBEDDING_MODEL") or DEFAULT_OLLAMA_MODEL
         return ProviderSpec(
             "ollama",
             OllamaEmbedder(model=resolved, base_url=base),
@@ -561,7 +561,7 @@ def build_provider(
         )
 
     if key in {"openai", "openai_compatible"}:
-        resolved = model or _env("LIUHAO_EMBEDDING_MODEL") or DEFAULT_OPENAI_MODEL
+        resolved = model or _env("JARVIS_EMBEDDING_MODEL") or DEFAULT_OPENAI_MODEL
         base = (
             (base_url or "").strip()
             or _env("OPENAI_BASE_URL")
@@ -570,7 +570,7 @@ def build_provider(
         secret = openai_api_key(api_key)
         if not secret:
             raise EmbeddingUnavailableError(
-                "provider 'openai' 需要 API key：设置 LIUHAO_EMBEDDING_API_KEY "
+                "provider 'openai' 需要 API key：设置 JARVIS_EMBEDDING_API_KEY "
                 "或 OPENAI_API_KEY，或用 --api-key 传入"
             )
         return ProviderSpec(
@@ -613,7 +613,7 @@ def detect_providers(base_url: Optional[str] = None) -> Dict[str, Dict[str, Any]
 
     base = ollama_base_url(base_url)
     models = probe_ollama(base)
-    ollama_model = _env("LIUHAO_EMBEDDING_MODEL") or DEFAULT_OLLAMA_MODEL
+    ollama_model = _env("JARVIS_EMBEDDING_MODEL") or DEFAULT_OLLAMA_MODEL
     key = openai_api_key()
     local_reason = local_embedding_unavailable_reason()
     return {
@@ -646,11 +646,11 @@ def detect_providers(base_url: Optional[str] = None) -> Dict[str, Dict[str, Any]
         },
         "openai": {
             "available": bool(key),
-            "model": _env("LIUHAO_EMBEDDING_MODEL") or DEFAULT_OPENAI_MODEL,
+            "model": _env("JARVIS_EMBEDDING_MODEL") or DEFAULT_OPENAI_MODEL,
             "base_url": _env("OPENAI_BASE_URL") or DEFAULT_OPENAI_BASE_URL,
             "source": "env",
             "semantic": True,
-            "reason": None if key else "未配置 LIUHAO_EMBEDDING_API_KEY / OPENAI_API_KEY",
+            "reason": None if key else "未配置 JARVIS_EMBEDDING_API_KEY / OPENAI_API_KEY",
         },
     }
 
@@ -874,7 +874,7 @@ def run_evaluation(
     embedder = embedder if embedder is not None else HashingEmbedder()
     config = config or AbstentionConfig.from_env()
     raw_rows: List[Dict[str, Any]] = []
-    with tempfile.TemporaryDirectory(prefix="liuhao-kb-eval-") as workdir:
+    with tempfile.TemporaryDirectory(prefix="jarvis-kb-eval-") as workdir:
         store = PersistentVectorStore(str(f"{workdir}/eval.sqlite3"))
         service = KnowledgeDocumentService(vector_store=store, embedder=embedder)
         try:

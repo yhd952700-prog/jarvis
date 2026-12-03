@@ -63,7 +63,7 @@ def download_zip(url: str, token: str, payload: Optional[dict] = None) -> Tuple[
 
 def seed_goals(inst: Instance) -> None:
     """在服务启动前写入 goals 文件：目标创建会真的跑执行链，压测不需要那条路径。"""
-    path = os.path.join(inst.env["LIUHAO_WORKSPACE_ROOT"], "liuhao_goals.json")
+    path = os.path.join(inst.env["JARVIS_WORKSPACE_ROOT"], "jarvis_goals.json")
     tasks = [
         {"task_id": "t1", "status": "completed", "capability": "research",
          "owner_account_id": "root1"},
@@ -110,7 +110,7 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     configure_harness(port_base=args.port_base)
     report = Report()
-    inst = Instance("liuhao-readable-", start=False)
+    inst = Instance("jarvis-readable-", start=False)
     seed_goals(inst)
     inst.start()
     workdir = os.path.join(inst.root, "exported")

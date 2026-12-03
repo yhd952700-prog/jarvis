@@ -67,7 +67,7 @@ ACTION_SHOW_PET = "show_pet"
 ACTION_HIDE_PET = "hide_pet"
 
 #: 第二个桌面实例唤起已有窗口用的注册消息（跨进程，按类名找隐藏窗口）。
-SHOW_MESSAGE_NAME = "LiuHao.ShowStatusWindow"
+SHOW_MESSAGE_NAME = "Jarvis.ShowStatusWindow"
 
 #: Explorer 重启后由 Shell 向所有顶层窗口广播的消息名。
 #: 图标属于 Explorer 的通知区，外壳重启会把它一起清掉；不处理这条消息，
@@ -80,7 +80,7 @@ _RETRY_INITIAL_MS = 1000
 _RETRY_MAX_MS = 30000
 
 #: 托盘窗口类名前缀；完整类名由 :func:`tray_class_name` 按实例键派生。
-TRAY_CLASS_PREFIX = "LiuHaoTray"
+TRAY_CLASS_PREFIX = "JarvisTray"
 
 #: 菜单文案的唯一定义处。状态窗口的按钮直接复用这些常量：同一个功能在托盘
 #: 与界面里必须写同一句话，改一处两边同时生效，不会再出现"停服务"和"停止
@@ -283,9 +283,9 @@ def _load_win32() -> tuple[Any, Any, Any]:
 
 def state_icon_path(state: str) -> Path:
     """状态图标文件落点（临时目录，跨进程复用；只含颜色，不含任何用户数据）。"""
-    base = Path(tempfile.gettempdir()) / "liuhao-tray-icons"
+    base = Path(tempfile.gettempdir()) / "jarvis-tray-icons"
     base.mkdir(parents=True, exist_ok=True)
-    return base / f"liuhao-{state}.ico"
+    return base / f"jarvis-{state}.ico"
 
 
 def _small_icon_size() -> int:
@@ -411,7 +411,7 @@ class SystemTray:
         self._running = True
         self._ready.clear()
         self._ready_deadline = time.monotonic() + max(0.0, timeout)
-        self._thread = threading.Thread(target=self._run, name="liuhao-tray", daemon=True)
+        self._thread = threading.Thread(target=self._run, name="jarvis-tray", daemon=True)
         self._thread.start()
         self._ready.wait(timeout)
         return self._icon_added and self._error is None
@@ -690,7 +690,7 @@ class SystemTray:
             self._class_name = (
                 tray_class_name(self._instance_key)
                 if self._instance_key
-                else f"LiuHaoTray_{uuid.uuid4().hex[:10]}"
+                else f"JarvisTray_{uuid.uuid4().hex[:10]}"
             )
 
             wc = win32gui.WNDCLASS()
@@ -699,7 +699,7 @@ class SystemTray:
             wc.lpfnWndProc = self._wndproc
             win32gui.RegisterClass(wc)
             self._hwnd = win32gui.CreateWindow(
-                self._class_name, "LiuHaoTray", 0, 0, 0, 0, 0, 0, 0, wc.hInstance, None
+                self._class_name, "JarvisTray", 0, 0, 0, 0, 0, 0, 0, wc.hInstance, None
             )
 
             hicon = 0

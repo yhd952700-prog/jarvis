@@ -251,7 +251,7 @@ def build_reminder_tool(
             return _dumps({"status": "error", "error": f"{type(exc).__name__}: {exc}"})
 
     return Tool(
-        tool_id="liuhao.reminder.manage",
+        tool_id="jarvis.reminder.manage",
         name="manage_reminders",
         version="1.0.0",
         description=(

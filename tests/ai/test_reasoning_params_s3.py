@@ -306,7 +306,7 @@ def test_meter_snapshot_distinguishes_reasoning_calls(monkeypatch):
 @pytest.fixture
 def usage_db(tmp_path, monkeypatch):
     db = tmp_path / "usage.sqlite3"
-    monkeypatch.setenv("LIUHAO_ACCOUNT_USAGE_DB", str(db))
+    monkeypatch.setenv("JARVIS_ACCOUNT_USAGE_DB", str(db))
     account_usage._initialised.clear()
     return db
 

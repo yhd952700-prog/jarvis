@@ -36,7 +36,7 @@ from src.tasks.teach import redact_text
 
 logger = logging.getLogger(__name__)
 
-DISTILL_ENV_VAR = "LIUHAO_DISTILL_DB"
+DISTILL_ENV_VAR = "JARVIS_DISTILL_DB"
 
 # ── 数据分级 ─────────────────────────────────────────────────────
 LEVEL_PUBLIC = "public"

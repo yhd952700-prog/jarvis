@@ -1,5 +1,5 @@
 """
-Model Registry for LiuHao AI OS
+Model Registry for Jarvis AI OS
 
 Provides MLflow-style model version management with:
 - Model version tracking and URI addressing
@@ -36,13 +36,13 @@ _PROCESS_WRITE_LOCK = threading.Lock()
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 
 #: Override for the registry's persistent state file.
-MODEL_REGISTRY_FILE_ENV = "LIUHAO_MODEL_REGISTRY_FILE"
+MODEL_REGISTRY_FILE_ENV = "JARVIS_MODEL_REGISTRY_FILE"
 
 #: Override for the version-controlled model pricing file.
 #: Pricing lives under ``config/`` (which the release bundle copies) and **not**
 #: under ``data/`` -- ``data/`` is gitignored, so prices placed there would
 #: never be committed and never ship.
-MODEL_PRICING_FILE_ENV = "LIUHAO_MODEL_PRICING_FILE"
+MODEL_PRICING_FILE_ENV = "JARVIS_MODEL_PRICING_FILE"
 
 DEFAULT_MODEL_REGISTRY_FILE = _REPO_ROOT / "data" / "model_registry.json"
 DEFAULT_MODEL_PRICING_FILE = _REPO_ROOT / "config" / "model_pricing.json"
@@ -126,11 +126,11 @@ class ModelRegistry:
 
         Args:
             storage_path: Path to model metadata storage file. Falls back to
-                ``$LIUHAO_MODEL_REGISTRY_FILE``, then to a path relative to the
+                ``$JARVIS_MODEL_REGISTRY_FILE``, then to a path relative to the
                 repository root (portable -- the previous hard-coded Windows
                 path does not exist inside the Linux release bundle).
             pricing_path: Path to the version-controlled pricing file. Falls
-                back to ``$LIUHAO_MODEL_PRICING_FILE``, then to
+                back to ``$JARVIS_MODEL_PRICING_FILE``, then to
                 ``config/model_pricing.json``.
         """
         from src.common.data_paths import resolve_store_path

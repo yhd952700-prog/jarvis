@@ -1,4 +1,4 @@
-# 《鎏灏全球开源能力数据库》—— 单条记录的字段契约
+# 《贾维斯全球开源能力数据库》—— 单条记录的字段契约
 #
 # 目的：让"每个发现的项目都必须分析"变成**可校验**的事，而不是一段随性的散文。
 # 校验器：pipeline/validate_entries.py（缺失必填字段或写成套话即报错）
@@ -14,7 +14,7 @@ required_fields:
   - url               # 地址
   - function          # 它做什么（≤2 句，说清输入输出）
   - technical_value   # 技术价值：具体机制，不许空泛
-  - enhances_liuhao   # yes | partial | no  —— 必须给理由
+  - enhances_jarvis   # yes | partial | no  —— 必须给理由
   - absorbable        # 可吸收部分：要重构/移植的**具体模块或算法**，不是整体
   - needs_refactor    # none | light | heavy  以及改什么
   - integration_plan  # 落地路径：进哪个包/内核、怎么接、怎么回滚
@@ -40,7 +40,7 @@ reject_rules:
   - id: R2-unmaintained-with-cve
     desc: "last_commit_days > 365 且存在未修复的可远程利用 CVE —— reject。"
   - id: R3-duplicates-owned-capability
-    desc: "鎏灏已有同等实现且无可观增量（例：工作流引擎已裁定自研 goal_task_graph 为主）—— reject，避免双权威。"
+    desc: "贾维斯已有同等实现且无可观增量（例：工作流引擎已裁定自研 goal_task_graph 为主）—— reject，避免双权威。"
   - id: R4-sovereignty-conflict
     desc: "需把决策权、人类审批或凭证托管给外部服务 —— reject。违反 MS:§143 人类主权最高原则。"
 
@@ -53,10 +53,10 @@ decision_legend:
   reject:   "触碰红线或重复造轮子，记录理由后不再跟踪"
 
 # --------------------------------------------------------------------------
-# 吸收后的归属：必须落到鎏灏已有挂载点，不允许新起一套并行实现
+# 吸收后的归属：必须落到贾维斯已有挂载点，不允许新起一套并行实现
 ownership_targets:
   - { path: "src/kernels/<kernel>/",        use_for: "内核级能力，需过 DoD 七维" }
-  - { path: "LiuHao-O/packages/<pkg>/",     use_for: "对外 facade，仅 re-export" }
+  - { path: "Jarvis-O/packages/<pkg>/",     use_for: "对外 facade，仅 re-export" }
   - { path: "src/ai/",                      use_for: "推理/规划/工作流，注意别绕过引擎权威" }
   - { path: "src/tools/",                   use_for: "工具路由，经 ToolRouter 注入" }
   - { path: "oss-ecosystem/pipeline/",      use_for: "扫描与评估工具自身" }

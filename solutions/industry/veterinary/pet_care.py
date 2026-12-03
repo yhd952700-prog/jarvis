@@ -326,9 +326,9 @@ class PetCareSolution(BaseSolution):
                 "assessment, diagnostic triage, treatment planning, and "
                 "client education for companion animals."
             ),
-            author="LiuHao AI OS",
+            author="Jarvis AI OS",
             tags=["veterinary", "pet-care", "diagnostics", "treatment", "animal-health", "triage"],
-            min_liuhao_version="1.0.0",
+            min_jarvis_version="1.0.0",
         )
 
     def _build_config_schema(self) -> None:

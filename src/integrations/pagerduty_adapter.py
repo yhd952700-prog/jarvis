@@ -1,5 +1,5 @@
 """
-PagerDuty Integration Adapter for LiuHao AI OS.
+PagerDuty Integration Adapter for Jarvis AI OS.
 
 Provides integration with PagerDuty incident management for incidents,
 services, escalation policies, schedules, on-call, users and teams,
@@ -220,7 +220,7 @@ class PagerDutyWebhook:
 
 class PagerDutyAdapter(BaseIntegrationAdapter):
     """
-    PagerDuty integration adapter for LiuHao AI OS.
+    PagerDuty integration adapter for Jarvis AI OS.
 
     Supports:
     - Incidents (trigger, acknowledge, resolve, list)

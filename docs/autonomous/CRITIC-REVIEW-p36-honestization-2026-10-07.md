@@ -15,7 +15,7 @@
 ## 0. 独立复核结论（先于批判）
 
 ### 声明 A —「HC-01 冻结证据已当场验证（4 份吻合）」→ **VERIFIED（附一处措辞过读）**
-自算 SHA-256（`sha256sum`，证据目录 `D:\WorkBuddyFiles\LIUHAO-Phase3.6-Evidence\`）：
+自算 SHA-256（`sha256sum`，证据目录 `D:\WorkBuddyFiles\JARVIS-Phase3.6-Evidence\`）：
 
 | 文件 | 实算 sha256 | 与 memory 记录前缀 |
 |---|---|---|

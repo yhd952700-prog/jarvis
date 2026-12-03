@@ -1,5 +1,5 @@
 """
-Markdown Table Plugin for LiuHao AI OS
+Markdown Table Plugin for Jarvis AI OS
 
 Provides markdown table generation from data, parsing markdown tables,
 formatting/alignment, adding/removing rows and columns, sorting,
@@ -78,7 +78,7 @@ class MarkdownTablePlugin(BasePlugin):
             name="markdown_table",
             version="1.0.0",
             description="Markdown table generation, parsing, and manipulation",
-            author="LiuHao AI OS Team",
+            author="Jarvis AI OS Team",
             categories=["text", "utility", "markdown"],
             keywords=["markdown", "table", "csv", "format", "data"],
             requires_internet=False,

@@ -43,11 +43,11 @@ from .probe import http_json, port_is_free
 
 logger = logging.getLogger(__name__)
 
-#: 用户选择的补丁会写在这里；``LIUHAO_DESKTOP_CONFIG`` 供演练/测试隔离。
-CONFIG_ENV = "LIUHAO_DESKTOP_CONFIG"
-DATA_DIR_ENV = "LIUHAO_DATA_DIR"
-LOG_DIR_ENV = "LIUHAO_LOG_DIR"
-CONSOLE_DIST_ENV = "LIUHAO_CONSOLE_DIST"
+#: 用户选择的补丁会写在这里；``JARVIS_DESKTOP_CONFIG`` 供演练/测试隔离。
+CONFIG_ENV = "JARVIS_DESKTOP_CONFIG"
+DATA_DIR_ENV = "JARVIS_DATA_DIR"
+LOG_DIR_ENV = "JARVIS_LOG_DIR"
+CONSOLE_DIST_ENV = "JARVIS_CONSOLE_DIST"
 
 REPAIR_LOG_NAME = "repair.log"
 REPAIR_LOG_MAX_BYTES = 5 * 1024 * 1024
@@ -69,7 +69,7 @@ START_TIMEOUT = 90.0
 # 日志（脱敏 + 轮转，不依赖全局 logging 配置）
 # ---------------------------------------------------------------------- #
 def repair_log_path(log_dir: str | Path | None = None) -> Path:
-    """``repair.log`` 的位置：显式目录 > ``LIUHAO_LOG_DIR`` > 桌面壳默认日志目录。"""
+    """``repair.log`` 的位置：显式目录 > ``JARVIS_LOG_DIR`` > 桌面壳默认日志目录。"""
     base = log_dir or os.environ.get(LOG_DIR_ENV) or LOG_DIR
     return Path(base) / REPAIR_LOG_NAME
 
@@ -171,13 +171,13 @@ def _err(exc: BaseException) -> str:
 # 配置：数据目录的持久化与启动时应用
 # ---------------------------------------------------------------------- #
 def desktop_config_path() -> Path:
-    """桌面壳的用户级配置（默认 ``%LOCALAPPDATA%\\LiuHao\\desktop.json``）。"""
+    """桌面壳的用户级配置（默认 ``%LOCALAPPDATA%\\Jarvis\\desktop.json``）。"""
     override = (os.environ.get(CONFIG_ENV) or "").strip()
     if override:
         return Path(override).expanduser()
     local = (os.environ.get("LOCALAPPDATA") or "").strip()
     base = Path(local) if local else Path.home()
-    return base / "LiuHao" / "desktop.json"
+    return base / "Jarvis" / "desktop.json"
 
 
 def _read_config() -> dict[str, Any]:
@@ -213,7 +213,7 @@ def saved_data_dir() -> Path | None:
 def apply_saved_data_dir(log_dir: str | Path | None = None) -> dict[str, Any]:
     """启动时应用用户改过的数据目录。
 
-    显式环境变量优先：``LIUHAO_DATA_DIR`` 已被调用方设置（安装版启动器、演练脚本）
+    显式环境变量优先：``JARVIS_DATA_DIR`` 已被调用方设置（安装版启动器、演练脚本）
     时不再覆盖，避免"修复动作把别人的隔离实例改回真实目录"。
     保存的目录若已不可写，不硬套 —— 记日志并退回默认目录，保证还能启动。
     """
@@ -432,7 +432,7 @@ def change_data_dir(
             evidence=evidence,
             revert=(
                 f"把数据目录改回 {mask_user_path(str(previous))}"
-                "（设置 LIUHAO_DATA_DIR，或再次执行「改数据目录」选原目录）。"
+                "（设置 JARVIS_DATA_DIR，或再次执行「改数据目录」选原目录）。"
             ),
             log_dir=log_dir,
         )

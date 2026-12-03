@@ -294,12 +294,12 @@ def _count(conn, sql, params=()):
 # ------------------------------------------------------------------ #
 def test_settings_defaults(monkeypatch):
     for var in (
-        "LIUHAO_RETENTION_ENABLED",
-        "LIUHAO_RETENTION_CONVERSATION_DAYS",
-        "LIUHAO_RETENTION_KNOWLEDGE_DAYS",
-        "LIUHAO_RETENTION_WORKFLOW_DAYS",
-        "LIUHAO_RETENTION_BRIEF_DAYS",
-        "LIUHAO_RETENTION_MAX_DELETE",
+        "JARVIS_RETENTION_ENABLED",
+        "JARVIS_RETENTION_CONVERSATION_DAYS",
+        "JARVIS_RETENTION_KNOWLEDGE_DAYS",
+        "JARVIS_RETENTION_WORKFLOW_DAYS",
+        "JARVIS_RETENTION_BRIEF_DAYS",
+        "JARVIS_RETENTION_MAX_DELETE",
     ):
         monkeypatch.delenv(var, raising=False)
     cfg = retention_settings()
@@ -311,12 +311,12 @@ def test_settings_defaults(monkeypatch):
 
 
 def test_settings_env_override(monkeypatch):
-    monkeypatch.setenv("LIUHAO_RETENTION_ENABLED", "0")
-    monkeypatch.setenv("LIUHAO_RETENTION_CONVERSATION_DAYS", "30")
-    monkeypatch.setenv("LIUHAO_RETENTION_KNOWLEDGE_DAYS", "90")
-    monkeypatch.setenv("LIUHAO_RETENTION_WORKFLOW_DAYS", "7")
-    monkeypatch.setenv("LIUHAO_RETENTION_BRIEF_DAYS", "180")
-    monkeypatch.setenv("LIUHAO_RETENTION_MAX_DELETE", "5")
+    monkeypatch.setenv("JARVIS_RETENTION_ENABLED", "0")
+    monkeypatch.setenv("JARVIS_RETENTION_CONVERSATION_DAYS", "30")
+    monkeypatch.setenv("JARVIS_RETENTION_KNOWLEDGE_DAYS", "90")
+    monkeypatch.setenv("JARVIS_RETENTION_WORKFLOW_DAYS", "7")
+    monkeypatch.setenv("JARVIS_RETENTION_BRIEF_DAYS", "180")
+    monkeypatch.setenv("JARVIS_RETENTION_MAX_DELETE", "5")
     cfg = retention_settings()
     assert cfg == {
         "enabled": False,
@@ -329,10 +329,10 @@ def test_settings_env_override(monkeypatch):
 
 
 def test_settings_invalid_days_rejected(monkeypatch):
-    monkeypatch.setenv("LIUHAO_RETENTION_CONVERSATION_DAYS", "0")
+    monkeypatch.setenv("JARVIS_RETENTION_CONVERSATION_DAYS", "0")
     with pytest.raises(ValueError):
         retention_settings()
-    monkeypatch.setenv("LIUHAO_RETENTION_CONVERSATION_DAYS", "abc")
+    monkeypatch.setenv("JARVIS_RETENTION_CONVERSATION_DAYS", "abc")
     with pytest.raises(ValueError):
         retention_settings()
 
@@ -411,7 +411,7 @@ def test_prune_knowledge_enterprise_never_deletes_active(tmp_path):
 # 工作流
 # ------------------------------------------------------------------ #
 def test_prune_workflows(tmp_path):
-    db = tmp_path / "liuhao_workflows.db"
+    db = tmp_path / "jarvis_workflows.db"
     _workflows_db(db)
     res = prune_workflows(db, (NOW - timedelta(days=365)).timestamp())
     assert res == {"skipped": False, "runs": 1, "steps": 1, "approvals": 1}
@@ -455,7 +455,7 @@ def test_prune_all_end_to_end(tmp_path):
     _conversation_db(tmp_path / "conversation_store.db")
     _vectors_db(tmp_path / "knowledge_vectors.sqlite3")
     _enterprise_db(tmp_path / "knowledge_enterprise.sqlite3")
-    _workflows_db(tmp_path / "liuhao_workflows.db")
+    _workflows_db(tmp_path / "jarvis_workflows.db")
     _briefs_dir(tmp_path / "morning_briefs")
     res = prune_all(tmp_path, settings=dict(DAYS_365), now=NOW)
     assert res["enabled"] is True

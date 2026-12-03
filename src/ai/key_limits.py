@@ -16,7 +16,7 @@
   ``spend_pricing_status="unknown"``，不假装已受控。
 
 存储：独立 SQLite 文件 ``key_limits.sqlite3``（数据根下），
-可用 ``LIUHAO_KEY_LIMITS_DB`` 覆盖。只存 config_id 与限额数字，
+可用 ``JARVIS_KEY_LIMITS_DB`` 覆盖。只存 config_id 与限额数字，
 没有任何凭据材料，因此可以随普通数据备份走。
 """
 
@@ -33,7 +33,7 @@ from src.common.data_paths import resolve_store_path
 
 logger = logging.getLogger(__name__)
 
-ENV_DB = "LIUHAO_KEY_LIMITS_DB"
+ENV_DB = "JARVIS_KEY_LIMITS_DB"
 
 STATUS_ACTIVE = "active"
 STATUS_LIMIT_EXCEEDED = "limit_exceeded"

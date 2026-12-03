@@ -1,5 +1,5 @@
 """
-Plugin Registry for LiuHao AI OS Plugins
+Plugin Registry for Jarvis AI OS Plugins
 
 Provides:
 - Plugin registration and unregistration

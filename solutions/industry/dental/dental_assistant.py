@@ -341,9 +341,9 @@ class DentalAssistantSolution(BaseSolution):
                 "AI-powered dental care assistant with oral health assessment, "
                 "treatment planning, patient education, and insurance coordination."
             ),
-            author="LiuHao AI OS",
+            author="Jarvis AI OS",
             tags=["dental", "oral-health", "treatment-planning", "patient-education", "insurance"],
-            min_liuhao_version="1.0.0",
+            min_jarvis_version="1.0.0",
         )
 
     def _build_config_schema(self) -> None:

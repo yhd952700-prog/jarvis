@@ -19,7 +19,7 @@ python scripts/acceptance/butler_real_model_acceptance.py
 
 ```bash
 # 或用跨 provider 的统一变量
-LIUHAO_ACCEPTANCE_API_KEY=sk-xxxx python scripts/acceptance/butler_real_model_acceptance.py
+JARVIS_ACCEPTANCE_API_KEY=sk-xxxx python scripts/acceptance/butler_real_model_acceptance.py
 ```
 
 默认 `provider=deepseek`、`model=deepseek-chat`、三个场景全跑、联网检索开启、单次模型调用超时 150s。
@@ -39,11 +39,11 @@ Key 环境变量按 provider 读取（前一个优先）：
 
 | provider | 环境变量 |
 |---|---|
-| deepseek | `LIUHAO_ACCEPTANCE_API_KEY` / `DEEPSEEK_API_KEY` |
-| openai | `LIUHAO_ACCEPTANCE_API_KEY` / `OPENAI_API_KEY` |
-| moonshot | `LIUHAO_ACCEPTANCE_API_KEY` / `MOONSHOT_API_KEY` |
-| anthropic | `LIUHAO_ACCEPTANCE_API_KEY` / `ANTHROPIC_API_KEY` |
-| google | `LIUHAO_ACCEPTANCE_API_KEY` / `GOOGLE_API_KEY` |
+| deepseek | `JARVIS_ACCEPTANCE_API_KEY` / `DEEPSEEK_API_KEY` |
+| openai | `JARVIS_ACCEPTANCE_API_KEY` / `OPENAI_API_KEY` |
+| moonshot | `JARVIS_ACCEPTANCE_API_KEY` / `MOONSHOT_API_KEY` |
+| anthropic | `JARVIS_ACCEPTANCE_API_KEY` / `ANTHROPIC_API_KEY` |
+| google | `JARVIS_ACCEPTANCE_API_KEY` / `GOOGLE_API_KEY` |
 | ollama | 无需 Key（本地模型） |
 
 ## 关闭检索
@@ -90,7 +90,7 @@ python scripts/acceptance/butler_real_model_acceptance.py --no-web
 
 ## 环境隔离
 
-脚本把所有持久化状态指向系统临时目录（`liuhao-acceptance-*`），跑完自动删除；`--keep-workdir` 可保留用于排查。Key 只在该临时模型配置库里以加密形式短暂存在。
+脚本把所有持久化状态指向系统临时目录（`jarvis-acceptance-*`），跑完自动删除；`--keep-workdir` 可保留用于排查。Key 只在该临时模型配置库里以加密形式短暂存在。
 
 不会写入仓库 `data/`，也不依赖任何预置临时目录，换机器 / 换工作区可直接复跑。
 

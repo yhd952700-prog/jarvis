@@ -194,7 +194,7 @@ def apply_data_env(data_dir: Path) -> None:
     env = e2e.clean_env_base()
     env.update(e2e.data_path_env(data_dir))
     for key in list(os.environ):
-        if key.startswith("LIUHAO_") or key in {
+        if key.startswith("JARVIS_") or key in {
             "CONVERSATION_DB_PATH", "AUDIT_DB_PATH", "AUDIT_DB_BACKUP_PATH",
             "MEMORY_DB_PATH", "PERSONAL_CONTEXT_DB_PATH", "PORT",
         }:
@@ -274,7 +274,7 @@ def seed_employees() -> int:
             employees[name] = _employee_record(index, name, owner)
             index += 1
     store = EmployeeStore()
-    # 保留网关可能已经种下的基础设施员工（liuhao-default），只追加业务员工。
+    # 保留网关可能已经种下的基础设施员工（jarvis-default），只追加业务员工。
     existing = store._load_store(strict=True)  # noqa: SLF001
     existing.setdefault("employees", {}).update(employees)
     # 批量造数只需一次原子写；产品导入路径仍走 import_employees。
@@ -353,7 +353,7 @@ def seed_knowledge() -> Tuple[int, int]:
     from src.knowledge.documents import KnowledgeDocumentService
     from src.knowledge.vector_store import PersistentVectorStore
 
-    store = PersistentVectorStore(os.environ["LIUHAO_KNOWLEDGE_DB"])
+    store = PersistentVectorStore(os.environ["JARVIS_KNOWLEDGE_DB"])
     service = KnowledgeDocumentService(
         vector_store=store, embedder=_DeterministicEmbedder()
     )
@@ -421,7 +421,7 @@ def db_facts(data_dir: Path) -> Dict[str, Any]:
     """直接读存储层的真实行数（产品视图之外的第二份证据）。"""
     employees_all = 0
     employees_business = 0
-    employees_path = data_dir / "workspace" / "liuhao_employees.json"
+    employees_path = data_dir / "workspace" / "jarvis_employees.json"
     if employees_path.is_file():
         names = (
             (json.loads(employees_path.read_text(encoding="utf-8")) or {}).get("employees")
@@ -429,7 +429,7 @@ def db_facts(data_dir: Path) -> Dict[str, Any]:
         )
         employees_all = len(names)
         # 网关自带的种子员工属于基础设施，不计入"我的员工"。
-        employees_business = employees_all - (1 if "liuhao-default" in names else 0)
+        employees_business = employees_all - (1 if "jarvis-default" in names else 0)
 
     memory: Dict[str, int] = {}
     memory_path = data_dir / "workspace" / "account_memory.sqlite3"
@@ -625,7 +625,7 @@ def _bottleneck_hint(step: str, seconds: float, manifest: Dict[str, Any]) -> Non
 # --------------------------------------------------------------------------- #
 
 def main() -> int:
-    tmp = Path(tempfile.mkdtemp(prefix="liuhao-scale-bench-"))
+    tmp = Path(tempfile.mkdtemp(prefix="jarvis-scale-bench-"))
     source = tmp / "source"
     target = tmp / "target"
     a: Optional[e2e.Instance] = None
@@ -672,7 +672,7 @@ def main() -> int:
         a.start()
         tokens = login_all(a)
         # 先在源侧触发一次员工列表：网关会在此路径种下基础设施员工
-        # ``liuhao-default``。先让它落库，导出/导入两边的"含种子"口径才可比。
+        # ``jarvis-default``。先让它落库，导出/导入两边的"含种子"口径才可比。
         before = http_view(a, tokens, list_employees=True)
 
         sampler = RssSampler(a.proc.pid)
@@ -884,8 +884,8 @@ def main() -> int:
                     instance.stop()
                 except Exception:  # noqa: BLE001
                     pass
-        if os.environ.get("LIUHAO_KEEP_SCALE_DIR") == "1":
-            print(f"按 LIUHAO_KEEP_SCALE_DIR=1 保留临时目录：{tmp}")
+        if os.environ.get("JARVIS_KEEP_SCALE_DIR") == "1":
+            print(f"按 JARVIS_KEEP_SCALE_DIR=1 保留临时目录：{tmp}")
         else:
             shutil.rmtree(tmp, ignore_errors=True)
             print(f"已清理临时目录：{tmp}")

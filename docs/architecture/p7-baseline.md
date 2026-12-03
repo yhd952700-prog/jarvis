@@ -1,4 +1,4 @@
-# P7 Architecture Baseline — LIUHAO X v3.0 Phase 2 Entry Requirement
+# P7 Architecture Baseline — Jarvis v3.0 Phase 2 Entry Requirement
 
 > **Definition Lock Reference**: §102, §112 Phase Entry Check
 > **Status**: AUTO-VERIFIED from repository evidence
@@ -116,7 +116,7 @@ The baseline exists in the repository as documented evidence. No human decision 
 After P7 Baseline confirmed, remaining Phase 2 Entry blockers:
 
 1. **Three Documents** — PM PRD, Architect Architecture, Designer UIUX (files missing)
-2. **Interface Freeze** — liuhao-x-kernels-interface.md DRAFT → FINALIZED (depends on #1 approval)
+2. **Interface Freeze** — jarvis-x-kernels-interface.md DRAFT → FINALIZED (depends on #1 approval)
 
 ---
 

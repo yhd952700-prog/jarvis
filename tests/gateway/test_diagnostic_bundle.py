@@ -54,7 +54,7 @@ def fake_probes(monkeypatch):
     monkeypatch.setattr(
         bundle,
         "_health_payload",
-        lambda: {"status": "ok", "service": "liuhao-gateway", "version": "1.0.0"},
+        lambda: {"status": "ok", "service": "jarvis-gateway", "version": "1.0.0"},
     )
     monkeypatch.setattr(
         bundle,
@@ -107,8 +107,8 @@ def test_no_secret_and_no_username_anywhere(tmp_path, fake_probes):
                 "api_key=sk-live-ABCDEF1234567890",
                 "Authorization: Bearer abcdefghijklmnop",
                 "password=hunter2",
-                r"C:\Users\张三\AppData\Roaming\liuhao\data",
-                "/home/alice/liuhao/logs",
+                r"C:\Users\张三\AppData\Roaming\jarvis\data",
+                "/home/alice/jarvis/logs",
             ]
         ),
         encoding="utf-8",
@@ -179,14 +179,14 @@ def test_summary_reports_runtime_data_dir_not_the_repo_default(
     """``data_dir`` 必须取运行期生效的目录，并与 ``log_dir`` 同源。
 
     安装版的数据目录在用户目录下，仓库里的 ``data/`` 只是开发默认值；把开发机
-    路径写进诊断包会把排查带偏。这里用 ``LIUHAO_DATA_DIR`` 模拟真实运行目录，
+    路径写进诊断包会把排查带偏。这里用 ``JARVIS_DATA_DIR`` 模拟真实运行目录，
     顺便覆盖"路径含中文/空格时用户名仍被遮罩"。
     """
     data_dir = tmp_path / getpass.getuser() / "张三 数据"
     data_dir.mkdir(parents=True)
-    monkeypatch.setenv("LIUHAO_DATA_DIR", str(data_dir))
-    monkeypatch.delenv("LIUHAO_LOG_DIR", raising=False)
-    monkeypatch.delenv("LIUHAO_LOG_CONFIG", raising=False)
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(data_dir))
+    monkeypatch.delenv("JARVIS_LOG_DIR", raising=False)
+    monkeypatch.delenv("JARVIS_LOG_CONFIG", raising=False)
 
     members = _members(build_bundle(root=tmp_path))
     summary = json.loads(members["summary.json"].decode("utf-8"))
@@ -242,9 +242,9 @@ def test_leak_violations_members_are_omitted_not_fatal(tmp_path, fake_probes, mo
     [
         (r"C:\Users\alice\data", r"C:\Users\<用户>\data"),
         (r"D:/Users/bob/work", r"D:/Users/<用户>/work"),
-        ("/home/carol/liuhao", "/home/<用户>/liuhao"),
+        ("/home/carol/jarvis", "/home/<用户>/jarvis"),
         ("/Users/dave/Library", "/Users/<用户>/Library"),
-        ("/root/liuhao", "/<用户>/liuhao"),
+        ("/root/jarvis", "/<用户>/jarvis"),
         # 中文与空格路径：用户名段照样要遮，空格不能被吃掉
         (r"C:\Users\张 三\我的 数据", r"C:\Users\<用户>\我的 数据"),
     ],
@@ -255,7 +255,7 @@ def test_mask_user_path(raw, expected):
 
 def test_bundle_filename_is_timestamped_and_ascii():
     name = bundle.bundle_filename()
-    assert name.startswith("liuhao-diagnostics-")
+    assert name.startswith("jarvis-diagnostics-")
     assert name.endswith(".zip")
     assert name.isascii()
 
@@ -272,7 +272,7 @@ def test_endpoint_returns_a_zip_with_declared_filename(fake_probes):
 
     assert response.status_code == 200
     assert response.headers["content-type"] == "application/zip"
-    assert response.headers["x-liuhao-diagnostics-filename"].endswith(".zip")
+    assert response.headers["x-jarvis-diagnostics-filename"].endswith(".zip")
     assert response.content[:2] == b"PK"
 
 
@@ -351,7 +351,7 @@ def test_build_bundle_omits_half_redacted_log_and_keeps_the_rest(tmp_path, fake_
     (log_dir / "gateway.log").write_text(
         "Authorization: Bearer sk-***REDACTED***abc123\n", encoding="utf-8"
     )
-    (log_dir / "liuhao.log").write_text("hello\n", encoding="utf-8")
+    (log_dir / "jarvis.log").write_text("hello\n", encoding="utf-8")
 
     build = build_bundle(root=tmp_path, log_dir=log_dir)
     members = _members(build)
@@ -359,7 +359,7 @@ def test_build_bundle_omits_half_redacted_log_and_keeps_the_rest(tmp_path, fake_
     assert build.omitted_names == (f"{LOG_MEMBER_PREFIX}gateway.log.txt",)
     assert build.omitted[0]["total"] >= 1
     assert f"{LOG_MEMBER_PREFIX}gateway.log.txt" not in members
-    assert f"{LOG_MEMBER_PREFIX}liuhao.log.txt" in members
+    assert f"{LOG_MEMBER_PREFIX}jarvis.log.txt" in members
     assert "REDACTED-MEMBERS.txt" in members
 
     redacted = members["REDACTED-MEMBERS.txt"].decode("utf-8")
@@ -395,8 +395,8 @@ def test_renamed_log_backup_is_not_recollected_or_omitted(tmp_path, fake_probes)
     log_dir.mkdir()
     leaky = log_dir / "error.log"
     leaky.write_text("Authorization: Bearer sk-***REDACTED***abc123\n", encoding="utf-8")
-    (log_dir / "liuhao.log").write_text("hello\n", encoding="utf-8")
-    (log_dir / "liuhao.log.1").write_text("rotated\n", encoding="utf-8")
+    (log_dir / "jarvis.log").write_text("hello\n", encoding="utf-8")
+    (log_dir / "jarvis.log.1").write_text("rotated\n", encoding="utf-8")
 
     first = build_bundle(root=tmp_path, log_dir=log_dir)
 
@@ -406,7 +406,7 @@ def test_renamed_log_backup_is_not_recollected_or_omitted(tmp_path, fake_probes)
         word in name.lower() for name in _members(first) for word in ("error", "blocked", "failed")
     )
     # 网关只收 *.log，轮转文件本来就不进包。
-    assert "logs/liuhao.log.1.txt" not in _members(first)
+    assert "logs/jarvis.log.1.txt" not in _members(first)
 
     leaky.rename(leaky.with_name("error.log.bak-20261108"))
 
@@ -417,7 +417,7 @@ def test_renamed_log_backup_is_not_recollected_or_omitted(tmp_path, fake_probes)
     assert "logs/issue.log.txt" not in members
     assert "REDACTED-MEMBERS.txt" not in members
     assert not any(".bak-" in name for name in members)
-    assert "logs/liuhao.log.txt" in members
+    assert "logs/jarvis.log.txt" in members
     # 改名备份仍留在磁盘上，只是不再进包（证据没丢）。
     assert leaky.with_name("error.log.bak-20261108").is_file()
 
@@ -441,7 +441,7 @@ def test_endpoint_downgrades_and_reports_omitted_members(tmp_path, fake_probes, 
 
     assert response.status_code == 200
     assert response.content[:2] == b"PK"
-    assert json.loads(response.headers["x-liuhao-diagnostics-omitted-members"]) == [
+    assert json.loads(response.headers["x-jarvis-diagnostics-omitted-members"]) == [
         f"{LOG_MEMBER_PREFIX}gateway.log.txt"
     ]
     members = _members(response.content)
@@ -460,7 +460,7 @@ def test_endpoint_returns_409_only_when_nothing_can_be_saved(
     (log_dir / "gateway.log").write_text("hello\n", encoding="utf-8")
     monkeypatch.setattr(bundle, "_log_dir", lambda: log_dir)
     monkeypatch.setattr(bundle, "contains_secret", lambda _text: True)
-    caplog.set_level(logging.ERROR, logger="liuhao.audit")
+    caplog.set_level(logging.ERROR, logger="jarvis.audit")
 
     app = FastAPI()
     app.include_router(bundle.router)

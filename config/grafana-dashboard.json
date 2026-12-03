@@ -1,5 +1,5 @@
 {
-  "__comment__": "LiuHao AI OS — Grafana 主仪表盘。导入方式：Grafana → Dashboards → Import → 上传本文件。数据源选择 Prometheus（默认 UID: prometheus）。覆盖：HTTP 流量、LLM 调用与成本、Agent 运行时、数据库/Redis、宿主机资源、备份与安全。",
+  "__comment__": "Jarvis AI OS — Grafana 主仪表盘。导入方式：Grafana → Dashboards → Import → 上传本文件。数据源选择 Prometheus（默认 UID: prometheus）。覆盖：HTTP 流量、LLM 调用与成本、Agent 运行时、数据库/Redis、宿主机资源、备份与安全。",
   "annotations": {
     "list": [
       {
@@ -14,14 +14,14 @@
       {
         "datasource": { "type": "prometheus", "uid": "prometheus" },
         "enable": true,
-        "expr": "changes(process_start_time_seconds{job=\"liuhao-app\"}[15m]) > 0",
+        "expr": "changes(process_start_time_seconds{job=\"jarvis-app\"}[15m]) > 0",
         "iconColor": "orange",
         "name": "Deployments",
         "titleFormat": "App restart/deploy"
       }
     ]
   },
-  "description": "LiuHao AI OS 核心运行状况：流量、延迟、LLM、成本、Agent、基础设施",
+  "description": "Jarvis AI OS 核心运行状况：流量、延迟、LLM、成本、Agent、基础设施",
   "editable": true,
   "fiscalYearStartMonth": 0,
   "graphTooltip": 1,
@@ -32,7 +32,7 @@
       "icon": "external link",
       "includeVars": true,
       "keepTime": true,
-      "tags": ["liuhao"],
+      "tags": ["jarvis"],
       "title": "相关仪表盘",
       "type": "dashboards"
     }
@@ -61,7 +61,7 @@
       "id": 1,
       "options": { "colorMode": "background", "graphMode": "none", "justifyMode": "auto", "orientation": "auto", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "textMode": "auto" },
       "pluginVersion": "10.4.0",
-      "targets": [ { "expr": "up{job=\"liuhao-app\"}", "refId": "A" } ],
+      "targets": [ { "expr": "up{job=\"jarvis-app\"}", "refId": "A" } ],
       "title": "应用状态",
       "type": "stat"
     },
@@ -75,7 +75,7 @@
       "id": 2,
       "options": { "colorMode": "value", "graphMode": "area", "justifyMode": "auto", "orientation": "auto", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "textMode": "auto" },
       "pluginVersion": "10.4.0",
-      "targets": [ { "expr": "sum(rate(http_requests_total{job=\"liuhao-app\"}[5m]))", "refId": "A" } ],
+      "targets": [ { "expr": "sum(rate(http_requests_total{job=\"jarvis-app\"}[5m]))", "refId": "A" } ],
       "title": "请求速率",
       "type": "stat"
     },
@@ -89,7 +89,7 @@
       "id": 3,
       "options": { "colorMode": "value", "graphMode": "area", "justifyMode": "auto", "orientation": "auto", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "textMode": "auto" },
       "pluginVersion": "10.4.0",
-      "targets": [ { "expr": "sum(rate(http_requests_total{job=\"liuhao-app\", status=~\"5..\"}[5m])) / sum(rate(http_requests_total{job=\"liuhao-app\"}[5m]))", "refId": "A" } ],
+      "targets": [ { "expr": "sum(rate(http_requests_total{job=\"jarvis-app\", status=~\"5..\"}[5m])) / sum(rate(http_requests_total{job=\"jarvis-app\"}[5m]))", "refId": "A" } ],
       "title": "5xx 错误率",
       "type": "stat"
     },
@@ -103,7 +103,7 @@
       "id": 4,
       "options": { "colorMode": "value", "graphMode": "area", "justifyMode": "auto", "orientation": "auto", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "textMode": "auto" },
       "pluginVersion": "10.4.0",
-      "targets": [ { "expr": "histogram_quantile(0.99, sum(rate(http_request_duration_seconds_bucket{job=\"liuhao-app\"}[5m])) by (le))", "refId": "A" } ],
+      "targets": [ { "expr": "histogram_quantile(0.99, sum(rate(http_request_duration_seconds_bucket{job=\"jarvis-app\"}[5m])) by (le))", "refId": "A" } ],
       "title": "P99 延迟",
       "type": "stat"
     },
@@ -153,7 +153,7 @@
       "options": { "legend": { "calcs": ["mean", "lastNotNull"], "displayMode": "table", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi", "sort": "desc" } },
       "pluginVersion": "10.4.0",
       "targets": [
-        { "expr": "sum(rate(http_requests_total{job=\"liuhao-app\"}[5m])) by (status)", "legendFormat": "{{ status }}", "refId": "A" }
+        { "expr": "sum(rate(http_requests_total{job=\"jarvis-app\"}[5m])) by (status)", "legendFormat": "{{ status }}", "refId": "A" }
       ],
       "title": "请求速率（按状态码）",
       "type": "timeseries"
@@ -169,10 +169,10 @@
       "options": { "legend": { "calcs": ["lastNotNull"], "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi", "sort": "desc" } },
       "pluginVersion": "10.4.0",
       "targets": [
-        { "expr": "histogram_quantile(0.50, sum(rate(http_request_duration_seconds_bucket{job=\"liuhao-app\"}[5m])) by (le))", "legendFormat": "P50", "refId": "A" },
-        { "expr": "histogram_quantile(0.90, sum(rate(http_request_duration_seconds_bucket{job=\"liuhao-app\"}[5m])) by (le))", "legendFormat": "P90", "refId": "B" },
-        { "expr": "histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket{job=\"liuhao-app\"}[5m])) by (le))", "legendFormat": "P95", "refId": "C" },
-        { "expr": "histogram_quantile(0.99, sum(rate(http_request_duration_seconds_bucket{job=\"liuhao-app\"}[5m])) by (le))", "legendFormat": "P99", "refId": "D" }
+        { "expr": "histogram_quantile(0.50, sum(rate(http_request_duration_seconds_bucket{job=\"jarvis-app\"}[5m])) by (le))", "legendFormat": "P50", "refId": "A" },
+        { "expr": "histogram_quantile(0.90, sum(rate(http_request_duration_seconds_bucket{job=\"jarvis-app\"}[5m])) by (le))", "legendFormat": "P90", "refId": "B" },
+        { "expr": "histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket{job=\"jarvis-app\"}[5m])) by (le))", "legendFormat": "P95", "refId": "C" },
+        { "expr": "histogram_quantile(0.99, sum(rate(http_request_duration_seconds_bucket{job=\"jarvis-app\"}[5m])) by (le))", "legendFormat": "P99", "refId": "D" }
       ],
       "title": "延迟分位数",
       "type": "timeseries"
@@ -392,7 +392,7 @@
   ],
   "refresh": "30s",
   "schemaVersion": 39,
-  "tags": ["liuhao", "ai-os", "production"],
+  "tags": ["jarvis", "ai-os", "production"],
   "templating": {
     "list": [
       {
@@ -411,14 +411,14 @@
       {
         "current": { "selected": false, "text": "All", "value": "$__all" },
         "datasource": { "type": "prometheus", "uid": "prometheus" },
-        "definition": "label_values(up{job=\"liuhao-app\"}, instance)",
+        "definition": "label_values(up{job=\"jarvis-app\"}, instance)",
         "hide": 0,
         "includeAll": true,
         "label": "实例",
         "multi": true,
         "name": "instance",
         "options": [],
-        "query": { "qryType": 1, "query": "label_values(up{job=\"liuhao-app\"}, instance)", "refId": "PrometheusVariableQueryEditor-VariableQuery" },
+        "query": { "qryType": 1, "query": "label_values(up{job=\"jarvis-app\"}, instance)", "refId": "PrometheusVariableQueryEditor-VariableQuery" },
         "refresh": 2,
         "regex": "",
         "sort": 1,
@@ -432,8 +432,8 @@
     "time_options": ["1h", "3h", "6h", "12h", "24h", "2d", "7d", "30d"]
   },
   "timezone": "browser",
-  "title": "LiuHao AI OS — 总览",
-  "uid": "liuhao-ai-os-overview",
+  "title": "Jarvis AI OS — 总览",
+  "uid": "jarvis-ai-os-overview",
   "version": 1,
   "weekStart": ""
 }

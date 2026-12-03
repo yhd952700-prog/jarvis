@@ -1,6 +1,6 @@
 # 开源技术雷达 · 第 5 路：界面、交互与多模态
 
-> 调研对象：D:\LiuHao-AI-OS（鎏灏 LIUHAO AI OS）
+> 调研对象：D:\Jarvis-AI-OS（贾维斯 JARVIS AI OS）
 > 调研日期：2026-11-06
 > 本路范围：前端框架与组件、状态管理、桌面壳（托盘/自启/原生通知）、数据可视化、无障碍与适老化、国际化、多设备同步、语音/图像/视频/多模态、可解释与可撤销的人机协作界面。
 > 证据边界：仓库元数据取自 GitHub API（`pushed_at` 为最近推送时间，含任意分支）；许可证以 LICENSE 文件正文为准，无 LICENSE 文件时单独标注；安全公告用 OSV 对“当前最新版本”逐包查询；未运行任何候选项目、未下载模型、未启动服务、未改其他文件。
@@ -25,7 +25,7 @@
 | # | 能力 | 状态 | 现状与证据（文件路径） | 缺口 |
 |---|---|---|---|---|
 | 1 | 前端框架 | 已有 | `apps/console/console/package.json`：React 19.2 + Vite 8.2 + TypeScript 6，依赖只有 react/react-dom/ws | 无路由库、无请求库、无 UI 库，全部手写 |
-| 2 | 第二套前端 | 部分 | `frontend/package.json`：`@liuhao-ai-os/frontend`，React 18 组件库 | console 未引用（React 版本也不同），属死资产 |
+| 2 | 第二套前端 | 部分 | `frontend/package.json`：`@jarvis-ai-os/frontend`，React 18 组件库 | console 未引用（React 版本也不同），属死资产 |
 | 3 | 组件体系 | 部分 | `apps/console/console/src/components/ui.tsx`（Card/Dot/Empty/Guard 等） | 无 Dialog/Dropdown/Tabs/Tooltip 等交互原语；无焦点管理 |
 | 4 | 样式与主题 | 已有 | `apps/console/console/src/os.css`（CSS 变量、深浅主题、断点） | 仅 1 处 `prefers-reduced-motion`；2 处 `outline: none`（`.os-search input`、`.os-input input`） |
 | 5 | 三端形态 | 已有 | `apps/console/console/src/lib/mode.ts`：`<768` mobile / `<1280` web / `>=1280` desktop，localStorage 覆盖 | 形态只是布局，未做真机手势/安全区专项 |
@@ -38,8 +38,8 @@
 | 12 | 事件流 | 部分 | `apps/console/console/src/pages/Events.tsx`：`GET /v1/events?limit=50`，15s 轮询，扁平表格 | 事件未按会话/目标分组；不是“可读的一条线” |
 | 13 | 审批与可解释性 | 部分 | `apps/console/console/src/components/ApprovalCenter.tsx`：签发/撤销授权、通配二次确认、审计化 | 不能解释“为什么这一步被拦”；没有“撤销已执行动作”的能力 |
 | 14 | PWA | 部分 | `apps/console/console/public/manifest.webmanifest`、`public/sw.js`、`index.html` | 无推送、无应用角标、无后台同步、无离线草稿 |
-| 15 | 桌面壳 | 缺失 | 仅 `start-liuhao.bat` + `scripts/start_liuhao.py`（启动网关并开浏览器；`--https` 走本地 TLS 代理，打印局域网 URL） | 无窗口、无托盘、无开机自启、无原生通知 |
-| 16 | 多设备同步 | 部分 | 同一服务单端口（`src/gateway/console_static.py` 由网关托管 console dist）；`start_liuhao.py --https` 提供局域网 HTTPS | 手机/电脑同一账号无冲突问题（服务端唯一真相），但无离线队列、无跨设备会话续接 |
+| 15 | 桌面壳 | 缺失 | 仅 `start-jarvis.bat` + `scripts/start_jarvis.py`（启动网关并开浏览器；`--https` 走本地 TLS 代理，打印局域网 URL） | 无窗口、无托盘、无开机自启、无原生通知 |
+| 16 | 多设备同步 | 部分 | 同一服务单端口（`src/gateway/console_static.py` 由网关托管 console dist）；`start_jarvis.py --https` 提供局域网 HTTPS | 手机/电脑同一账号无冲突问题（服务端唯一真相），但无离线队列、无跨设备会话续接 |
 | 17 | 语音（ASR/TTS/唤醒） | 缺失 | 仓库内无 ASR/TTS/唤醒词代码；输入仅文本 | 中文语音输入、朗读、唤醒词全缺 |
 | 18 | 图像/视频 | 缺失 | 无上传/预览/多模态消息 | 不能发图、不能看图、不能处理视频 |
 | 19 | 国际化 | 缺失 | 文案硬编码中文；`index.html` `lang="zh-CN"`；日期用 `toLocaleString()`（`src/pages/Events.tsx`），数字格式在 `src/lib/format.ts` | 无字符串资源、无 locale 切换、无复数/性别规则 |
@@ -86,7 +86,7 @@
 - 仓库：`https://github.com/TanStack/query`｜50,526 star｜最近推送 2026-11-05｜TypeScript
 - 许可证：MIT（`LICENSE`）｜维护：活跃，changeset 发布流程｜测试：未获取（本轮只读顶层）｜安全：OSV 最新 `@tanstack/react-query@5.106.1` 0 条
 - 核心源码目录：`packages/query-core`（QueryCache/QueryObserver/Mutation）、`packages/react-query`、`packages/query-tests`（未展开）
-1) 鎏灏已有同类：`apps/console/console/src/lib/api.ts` 的 `apiFetch` + `useApi`。
+1) 贾维斯已有同类：`apps/console/console/src/lib/api.ts` 的 `apiFetch` + `useApi`。
 2) 不足：逐页轮询；审批/执行后其它页不失效；SSE 与列表状态无合并；并发重复请求。
 3) 候选解决：共享缓存、请求去重、`staleTime`、`invalidateQueries`、失败重试，一处更新全站一致。
 4) 值得借鉴：`query-core` 的 cache/observer 分层，正好可套在现有 `useApi` 外层。
@@ -158,11 +158,11 @@
 - 许可证：BSD-3-Clause（`LICENSE`）｜维护：活跃｜测试：`tests/`（含 `run.ps1`、DOM/JS/下载等用例，已核验）｜安全：OSV 最新 `pywebview@6.2.1` 0 条
 - 核心源码：`webview/platforms/`（`edgechromium.py`、`webview2core.py`、`winforms.py`、`winui3.py`）、`webview/window.py`、`webview/menu.py`、`webview/dom/`、`webview/event.py`
 - 兼容性：`requires-python >= 3.10`，与项目 `>= 3.11` 兼容
-1) 已有：`start-liuhao.bat` + `scripts/start_liuhao.py`，启动后开浏览器。
+1) 已有：`start-jarvis.bat` + `scripts/start_jarvis.py`，启动后开浏览器。
 2) 不足：没有“应用”形态；不能常驻；没有托盘与原生通知；关掉浏览器即“消失”。
 3) 解决：用系统 WebView2 承载同一 URL，Python 进程内管理网关生命周期。
 4) 值得借鉴：`platforms/edgechromium.py` 的 WebView2 初始化与用户数据目录；`window.py` 的尺寸/置顶/最小化；`menu.py` 的上下文菜单。
-5) 独立封装：是，新增 `scripts/desktop_shell.py`，`start-liuhao.bat` 增加 `--desktop` 分支，不动现有启动路径。
+5) 独立封装：是，新增 `scripts/desktop_shell.py`，`start-jarvis.bat` 增加 `--desktop` 分支，不动现有启动路径。
 6) 破坏接口：否。窗口只是容器，仍走同源单端口，令牌/Cookie 行为不变。
 7) 许可：BSD-3-Clause，可商用可修改，保留版权与免责声明。
 8) 风险：依赖 WebView2 Runtime（Win10 22H2/Win11 通常预装，旧机器需 bootstrapper）；pywebview 6.x 仍是 6.x 演进；托盘要另配 pywin32（LGPL 的 pystray 不用）。
@@ -442,7 +442,7 @@
 
 **结论**：用 pywebview 承载现有单端口控制台；托盘用 pywin32；通知用 pywinrt；自启用 HKCU Run。不引入 Electron，也不在当前阶段引入 Tauri。
 
-**为什么适合鎏灏**
+**为什么适合贾维斯**
 - 项目本身是 Python 服务 + 单端口静态控制台（`src/gateway/console_static.py`），桌面壳只需要“一个窗口 + 生命周期 + 系统集成”，不需要第二套前端运行时。
 - Electron 会再带一个 Chromium（安装包 100MB+），与“用户只是下载安装来用”的目标冲突；Tauri 需要 Rust 工具链，且仍要打包 Python sidecar。
 - pywebview 在 Windows 的 `edgechromium/webview2core/winui3` 后端复用系统 WebView2；`requires-python >= 3.10` 与本项目兼容；BSD-3 许可干净。
@@ -463,7 +463,7 @@
 - CI（Windows）：`desktop_shell.py --hidden` 启动 → 轮询 `/v1/ready` → 断言进程存活 → 发送退出信号 → 断言无残留进程。
 - 注册表：写入/读取/删除各一条，测试结束清理；断言默认关闭。
 - 通知：发送成功返回码 + 无 AUMID 时的错误提示；手工清单覆盖托盘菜单。
-- 回归：桌面模式与 `start-liuhao.bat` 浏览器模式共用同一网关，两路径都要跑一次登录/对话。
+- 回归：桌面模式与 `start-jarvis.bat` 浏览器模式共用同一网关，两路径都要跑一次登录/对话。
 
 ### 3.3 sherpa-onnx：中文本地 ASR 的可行方案与代价
 
@@ -483,7 +483,7 @@
 **代价（必须写进验收）**
 - 模型体积：百 MB 级，随安装包分发会让下载变大；可做“首次启用时下载 + 校验哈希”。
 - 内存与首包：首次加载模型有明显延迟；需要预热或懒加载 + 进度提示。
-- 准确率：中文普通话可用性需实测；口音、噪声、专业术语（“鎏灏”“知识库”“审批”）需自定义热词。
+- 准确率：中文普通话可用性需实测；口音、噪声、专业术语（“贾维斯”“知识库”“审批”）需自定义热词。
 - 隐私：本地推理不经过云，是优势；但麦克风权限、录音临时文件清理要写进实现。
 - 许可：代码 Apache-2.0；模型权重许可必须逐个核对，不能默认“代码许可=模型许可”。
 

@@ -1,5 +1,5 @@
 """
-Color Manipulation Plugin for LiuHao AI OS
+Color Manipulation Plugin for Jarvis AI OS
 
 Provides color format conversion (HEX, RGB, HSL, HSV, CMYK),
 color mixing, palette generation, complementary colors,
@@ -240,7 +240,7 @@ class ColorPlugin(BasePlugin):
             name="color",
             version="1.0.0",
             description="Color format conversion, mixing, palettes, and accessibility",
-            author="LiuHao AI OS Team",
+            author="Jarvis AI OS Team",
             categories=["utility", "design", "visual"],
             keywords=["color", "rgb", "hex", "hsl", "cmyk", "palette", "accessibility"],
             requires_internet=False,

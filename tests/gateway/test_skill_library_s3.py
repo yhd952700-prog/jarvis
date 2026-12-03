@@ -38,9 +38,9 @@ from src.gateway.skills import router as skills_router
 def _isolate(tmp_path, monkeypatch):
     workspace = tmp_path / "ws"
     workspace.mkdir(parents=True, exist_ok=True)
-    monkeypatch.setenv("LIUHAO_WORKSPACE_ROOT", str(workspace))
-    monkeypatch.setenv("LIUHAO_DATA_DIR", str(tmp_path / "data"))
-    monkeypatch.setenv("LIUHAO_SKILL_CATALOG_DIR", str(tmp_path / "catalog"))
+    monkeypatch.setenv("JARVIS_WORKSPACE_ROOT", str(workspace))
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("JARVIS_SKILL_CATALOG_DIR", str(tmp_path / "catalog"))
     return tmp_path
 
 
@@ -266,7 +266,7 @@ def test_sandbox_blocks_network_and_outside_write(tmp_path):
 def test_sandbox_allows_write_inside_run_dir(tmp_path):
     script = (
         "import os\n"
-        "path = os.path.join(os.environ['LIUHAO_RUN_DIR'], 'note.txt')\n"
+        "path = os.path.join(os.environ['JARVIS_RUN_DIR'], 'note.txt')\n"
         "open(path, 'w').write('hi')\n"
         "print('{\"wrote\": true}')\n"
     )

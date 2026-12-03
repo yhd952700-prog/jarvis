@@ -29,9 +29,9 @@ from src.gateway.knowledge_enterprise import require_viewer
 
 @pytest.fixture(autouse=True)
 def isolated_store(tmp_path, monkeypatch):
-    monkeypatch.setenv("LIUHAO_KNOWLEDGE_ENTERPRISE_DB", str(tmp_path / "kb.sqlite3"))
-    monkeypatch.setenv("LIUHAO_KNOWLEDGE_MEMORY_DB", str(tmp_path / "memory.sqlite3"))
-    monkeypatch.setenv("LIUHAO_KNOWLEDGE_FILES_DIR", str(tmp_path / "files"))
+    monkeypatch.setenv("JARVIS_KNOWLEDGE_ENTERPRISE_DB", str(tmp_path / "kb.sqlite3"))
+    monkeypatch.setenv("JARVIS_KNOWLEDGE_MEMORY_DB", str(tmp_path / "memory.sqlite3"))
+    monkeypatch.setenv("JARVIS_KNOWLEDGE_FILES_DIR", str(tmp_path / "files"))
     return tmp_path
 
 
@@ -42,7 +42,7 @@ ROOT = Viewer("root", ("root", "alice", "bob"), True)
 
 def _ingest(
     viewer: Viewer = ALICE,
-    text: str = "鎏灏企业知识库支持中文全文检索、分类归档与版本对比。",
+    text: str = "贾维斯企业知识库支持中文全文检索、分类归档与版本对比。",
     **overrides,
 ):
     params = {
@@ -106,7 +106,7 @@ def test_ingest_list_detail_and_fts_search():
 
     detail = service.get_document(ALICE, created["id"])
     assert detail["versions"][0]["version"] == 1
-    assert "鎏灏企业知识库" in detail["text"]
+    assert "贾维斯企业知识库" in detail["text"]
     assert detail["can_write"] is True
 
 

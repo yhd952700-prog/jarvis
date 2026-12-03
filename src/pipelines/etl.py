@@ -1,5 +1,5 @@
 """
-ETL Pipeline for LiuHao AI OS
+ETL Pipeline for Jarvis AI OS
 
 Provides ETL/ELT pipeline abstractions with:
 - Incremental processing support

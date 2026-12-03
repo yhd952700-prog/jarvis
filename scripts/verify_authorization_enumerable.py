@@ -85,7 +85,7 @@ def part_a_host_command() -> bool:
     # A different directory must NOT reuse the grant.
     other_dir = HostCommandRequest(
         command="rm report.txt", adapter="shell", use_shell=False,
-        actor="autonomous", cwd="/etc/liuhao", capabilities_required=["fs.delete"],
+        actor="autonomous", cwd="/etc/jarvis", capabilities_required=["fs.delete"],
     )
     all_ok &= _check("grant does NOT transfer to another directory",
                      iface.granted_id_for(other_dir) is None)

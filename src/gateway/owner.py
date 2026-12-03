@@ -52,7 +52,7 @@ Owner 总览。本模块把这层显式化，**不替换**账号树与 RBAC，�
 空态
 ----
 成员、任务、审计都没有真实数据时返回空列表/零计数，不放任何演示数据。
-种子假数据只在 ``LIUHAO_DEMO_SEED=1`` 时出现 —— 本模块不读该变量，
+种子假数据只在 ``JARVIS_DEMO_SEED=1`` 时出现 —— 本模块不读该变量，
 也不产生任何种子数据。
 """
 from __future__ import annotations
@@ -424,7 +424,7 @@ class OwnerInviteRequest(BaseModel):
     display_name: Optional[str] = Field(None, max_length=80)
     role: Optional[str] = Field(None, description="角色预设：viewer / operator / manager")
     permissions: Optional[List[str]] = None
-    # Key 不共用（Joseph 2026-11-14 亲口定，2026-11-15 彻底移除开关）：
+    # Key 不共用（Hughes 2026-11-14 亲口定，2026-11-15 彻底移除开关）：
     # 邀请成员不再接受任何共享授权字段；请求体里即使带上也被忽略。
 
 

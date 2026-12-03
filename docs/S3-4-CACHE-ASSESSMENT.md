@@ -42,7 +42,7 @@
 
 ### 1.3 接线断点在哪（为什么是零）
 
-真实模型调用路径是 `src/ai/liuhao.py`（`_build_messages` L1598 起组装 messages）→ `src/ai/providers.py` 的各 Provider（`OpenAIProvider` L2725、`AnthropicProvider` L3108、`GoogleProvider` L3268、`OllamaProvider` L3393、`MoonshotProvider` L3617、`DeepSeekProvider` L3731，Failover 在 L2394）。断点共四处：
+真实模型调用路径是 `src/ai/jarvis.py`（`_build_messages` L1598 起组装 messages）→ `src/ai/providers.py` 的各 Provider（`OpenAIProvider` L2725、`AnthropicProvider` L3108、`GoogleProvider` L3268、`OllamaProvider` L3393、`MoonshotProvider` L3617、`DeepSeekProvider` L3731，Failover 在 L2394）。断点共四处：
 
 1. **没有拦截点**：providers 的 `generate/generate_with_retry` 前后没有任何 cache 查询/回填钩子；`src/ai/model_router.py`（V9 路由）与 Failover 链也不查缓存。
 2. **两套缓存不在同一层**：`model_gateway/` 是与 `src/ai/` 平行的另一套网关代码（provider_adapter 把 messages 格式化成 prompt 字符串，L288），主聊天路径根本不经过它——prompt_cache 接的是一个非生产网关。
@@ -59,8 +59,8 @@
 
 | 块 | 出处 | 字符 | est. tokens |
 |---|---|---|---|
-| 基础系统提示 | `liuhao.py` L101 `_SYSTEM_PROMPT_TEMPLATE` / `build_system_prompt()` L118 | 342 | **312** |
-| 工具描述段（45 个工具） | `kernel_tools.py` `build_tool_prompt` L2408，经 `liuhao.py` L776 拼到 system prompt 尾部 | 5,792 | **3,418** |
+| 基础系统提示 | `jarvis.py` L101 `_SYSTEM_PROMPT_TEMPLATE` / `build_system_prompt()` L118 | 342 | **312** |
+| 工具描述段（45 个工具） | `kernel_tools.py` `build_tool_prompt` L2408，经 `jarvis.py` L776 拼到 system prompt 尾部 | 5,792 | **3,418** |
 | **静态前缀合计** | 每轮 `_build_messages` 必发、逐字不变 | 6,134 | **3,729** |
 | 规划器系统提示 | `planner/prompts.py` L30 | 1,024 | 483（单独低于全部厂商门槛，只能随其请求体其他固定段合并看） |
 

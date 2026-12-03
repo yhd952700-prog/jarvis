@@ -45,7 +45,7 @@ R4  A token, when present (``DOCKERHUB_USERNAME`` / ``DOCKERHUB_TOKEN``), is use
 
 LOCAL BUILDS ARE NOT PROBED
 ===========================
-An image this repository builds itself (``liuhao-ai-os``) is ``LOCAL_BUILD``:
+An image this repository builds itself (``jarvis-ai-os``) is ``LOCAL_BUILD``:
 pulling it from a registry is not what the deployment does, so probing it would
 invent a failure. See :data:`LOCAL_BUILD_REPOS`.
 
@@ -119,7 +119,7 @@ SKIP_PARTS = (".venv", "node_modules", ".git", "__pycache__")
 #: Images this repository BUILDS. Probing them for a registry manifest would
 #: invent a failure (they are not pulled -- they are built from the local
 #: Dockerfile), so they are reported LOCAL_BUILD and never probed.
-LOCAL_BUILD_REPOS = ("liuhao-ai-os",)
+LOCAL_BUILD_REPOS = ("jarvis-ai-os",)
 
 #: Verdict vocabulary. See the module docstring.
 ALIVE = "ALIVE"
@@ -377,7 +377,7 @@ class Probe:
         import base64
         url = ("https://auth.docker.io/token?service=registry.docker.io"
                "&scope=repository:%s:pull" % repository)
-        headers = {"Accept": "application/json", "User-Agent": "liuhao-mirror-liveness"}
+        headers = {"Accept": "application/json", "User-Agent": "jarvis-mirror-liveness"}
         if self._token:
             user, secret = self._token
             raw = ("%s:%s" % (user, secret)).encode()
@@ -403,7 +403,7 @@ class Probe:
                 url = realm + "?" + urllib.parse.urlencode(
                     {k: v for k, v in query.items() if v})
                 resp = self._transport(url, {"Accept": "application/json",
-                                             "User-Agent": "liuhao-mirror-liveness"})
+                                             "User-Agent": "jarvis-mirror-liveness"})
                 if resp.status == 200:
                     try:
                         self._bearer_cache[challenge] = json.loads(resp.body).get("token", "")
@@ -418,7 +418,7 @@ class Probe:
                            "unknown registry host %r -- not probed (R3)" % ref.registry)
 
         url = "https://%s/v2/%s/manifests/%s" % (ref.host, ref.repository, ref.reference)
-        headers = {"Accept": _ACCEPT, "User-Agent": "liuhao-mirror-liveness"}
+        headers = {"Accept": _ACCEPT, "User-Agent": "jarvis-mirror-liveness"}
 
         if ref.auth == "dockerhub":
             token = self._dockerhub_token(ref.repository)

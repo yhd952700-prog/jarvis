@@ -1,6 +1,6 @@
 # 开源技术雷达 · 第 1 路：智能体与编排
 
-> 调研对象：`D:\LiuHao-AI-OS`（鎏灏 LIUHAO AI OS）
+> 调研对象：`D:\Jarvis-AI-OS`（贾维斯 JARVIS AI OS）
 > 调研范围：AI Agent / 多智能体协作 / 任务编排与执行引擎 / Agent Runtime / AI 工作流与自动化 / 任务调度与分布式作业 / 进程与长时任务断点续跑
 > 数据抓取时间：2026-11-06（Asia/Shanghai）
 > 数据口径：star 数、最近提交时间来自 GitHub REST API / GitHub MCP 当日抓取；许可证以仓库根目录 `LICENSE` 文件正文为准，GitHub 元数据仅作交叉参考；源码目录以实际目录列表为准。
@@ -12,7 +12,7 @@
 
 ### 0.1 本路核心判断
 
-**明确倾向：先把鎏灏已有的计划器接线，比接入外部智能体框架更划算。**
+**明确倾向：先把贾维斯已有的计划器接线，比接入外部智能体框架更划算。**
 
 不是一个"感觉上更轻"的判断，而是由当前代码结构决定的：
 
@@ -26,7 +26,7 @@
 ### 0.2 本路优先级最高的五个候选项
 
 1. **DBOS Transact Python**（MIT）——直接命中 `_journal.py` 自述的三个缺口：副作用去重/幂等键、计划版本化、恢复扫描。
-2. **APScheduler**（MIT）——鎏灏当前**完全没有**定时/周期/延迟调度运行时，这是真缺口。
+2. **APScheduler**（MIT）——贾维斯当前**完全没有**定时/周期/延迟调度运行时，这是真缺口。
 3. **Taskiq**（MIT）——补 broker 抽象、worker、middleware、result backend；但要避免与现有 Redis Streams 事件总线重复。
 4. **OpenAI Agents SDK**（MIT）——最值得借鉴的是 run loop、handoff、guardrail、tracing 的"薄"实现方式。
 5. **LangGraph**（MIT）——已是现有依赖且有实验模块；只建议作为参考实现/可选后端，不建议升格为主引擎。
@@ -38,7 +38,7 @@
 - **n8n**：Sustainable Use License，非 OSI，限制商业分发/托管。
 - **AutoGen**：代码 MIT 但文档 CC-BY-4.0；最近提交是"archive caution"，维护收缩信号明确。
 - **MetaGPT**：近 9 个多月无提交（2026-01-21 之后），维护风险高。
-- **Temporal / Prefect / Hatchet**：技术上强，但对当前单机/单进程为主的鎏灏属于"用服务器换能力"，运维成本与收益不匹配；只借鉴语义。
+- **Temporal / Prefect / Hatchet**：技术上强，但对当前单机/单进程为主的贾维斯属于"用服务器换能力"，运维成本与收益不匹配；只借鉴语义。
 
 ---
 
@@ -52,7 +52,7 @@
 | 2 | LLM 规划 | 部分（未接线） | `src/ai/planner/llm_planner.py`、`multi_strategy.py`、`validator.py`、`parser.py`、`optimizer.py`、`plan_memory.py`、`prompts.py` | 模块齐全、有 6 个测试（`tests/ai/planner/test_llm_planner.py` 等），但 `src/` 生产路径零引用；`PlannerContract` 只包了关键词分解器 |
 | 3 | 计划可执行性校验（Plan ↔ Capability 契约） | 已有 | `src/ai/planner_contract.py`；`src/ai/agent_runtime.py#L227-L242`；`src/gateway/ai_management.py#L226` | 在计划阶段就拒绝"需要不存在能力"的目标，避免先产生真实副作用再失败；已接入生产 |
 | 4 | 计划依赖构建 | 已有 | `src/kernels/execution/__init__.py#L659-L704`（`PlanBuilder`） | `sequential` / `parallel` / `auto` 三种模式；`auto` 的依赖推断只是"输出 key 与输入 key 求交集"（L699-L704），不是真正的数据流分析 |
-| 5 | 执行内核（唯一 SSOT） | 已有 | `src/kernels/execution/__init__.py#L1213+`（`ExecutionEngine`）；`ActionExecutor` L707+；`Verifier` | 覆盖：分解→计划→动作→验证；动作前有 capability scope 检查；未注入真实 executor 时 fail-closed，模拟路径需显式 `LIUHAO_ALLOW_SIMULATED_EXECUTION=1` |
+| 5 | 执行内核（唯一 SSOT） | 已有 | `src/kernels/execution/__init__.py#L1213+`（`ExecutionEngine`）；`ActionExecutor` L707+；`Verifier` | 覆盖：分解→计划→动作→验证；动作前有 capability scope 检查；未注入真实 executor 时 fail-closed，模拟路径需显式 `JARVIS_ALLOW_SIMULATED_EXECUTION=1` |
 | 6 | 崩溃恢复 / 断点续跑 | 部分 | `src/kernels/execution/_journal.py` | SQLite append-only journal；恢复按**任务名**匹配（跨进程稳定）。自述缺口：无副作用去重/幂等键、无计划版本化重建、无压缩归档（L29-L31） |
 | 7 | 跨进程协调（租约/围栏/选主） | 已有 | `src/distribution/coordination.py`（`FencingToken`/`FileLockLease`/`RedisLease`/`DistributedExecutorLease`）；`src/distribution/election.py`；`src/distribution/msg_bus.py` | 失败即闭、不静默降级；Redis Streams 事件总线；这是很多同类项目没有的基础 |
 | 8 | 任务调度（cron / 周期 / 延迟） | 缺失 | 无 | `src/` 中无 `APScheduler`/`croniter`/`schedule` 等调度运行时；`src/tasks/models.py` 只有最小 Task 数据类；没有 waiting/scheduled 状态 |
@@ -116,9 +116,9 @@
 
 **九问**
 
-1. **鎏灏是否已有同类功能？** 部分。已有 `src/kernels/execution/_journal.py`（SQLite append-only 记录）与 `AgentRuntime.recover()`；已有 `src/distribution/coordination.py` 的租约/围栏。
+1. **贾维斯是否已有同类功能？** 部分。已有 `src/kernels/execution/_journal.py`（SQLite append-only 记录）与 `AgentRuntime.recover()`；已有 `src/distribution/coordination.py` 的租约/围栏。
 2. **当前实现有什么不足？** journal 自述三个缺口（`_journal.py#L29-L31`）：不做副作用去重（没有幂等键）、不做计划结构版本化、没有压缩归档；恢复按任务名匹配，计划本身重新跑一遍。跨进程执行没有统一的任务状态库。
-3. **候选能解决什么问题？** 数据库支撑的 durable workflow：工作流/步骤状态落在系统库；恢复扫描；事务性入队；幂等结果记录；调度与 debounce。正好对应鎏灏 journal 的三个缺口。
+3. **候选能解决什么问题？** 数据库支撑的 durable workflow：工作流/步骤状态落在系统库；恢复扫描；事务性入队；幂等结果记录；调度与 debounce。正好对应贾维斯 journal 的三个缺口。
 4. **哪些具体源码目录值得借鉴？**
    - `dbos/_workflow_commands.py`：步骤级状态/命令的持久化与状态迁移写法
    - `dbos/_recovery.py`：启动时恢复扫描与"未完成步骤"重新驱动
@@ -152,7 +152,7 @@
 
 **九问**
 
-1. **鎏灏是否已有同类功能？** 缺失。`src/` 内没有调度器运行时；`src/tasks/models.py` 只有最小 `Task/TaskResult`。没有 cron/interval/date 触发器。
+1. **贾维斯是否已有同类功能？** 缺失。`src/` 内没有调度器运行时；`src/tasks/models.py` 只有最小 `Task/TaskResult`。没有 cron/interval/date 触发器。
 2. **当前实现有什么不足？** 无法表达"每天 9 点执行"、"30 分钟后重试"、"错过触发后补跑"；`state_machine.py` 也没有 `waiting/scheduled` 状态。
 3. **候选能解决什么问题？** 提供成熟的触发器模型（cron/interval/date）、job store、executor、错过触发合并（misfire grace）、暂停/恢复/改期。
 4. **哪些具体源码目录值得借鉴？**
@@ -187,7 +187,7 @@
 
 **九问**
 
-1. **鎏灏是否已有同类功能？** 部分。`src/distribution/msg_bus.py` 有 Redis Streams 事件总线，`coordination.py` 有租约/围栏；但没有统一的任务 broker/worker/ack/重试/结果后端。
+1. **贾维斯是否已有同类功能？** 部分。`src/distribution/msg_bus.py` 有 Redis Streams 事件总线，`coordination.py` 有租约/围栏；但没有统一的任务 broker/worker/ack/重试/结果后端。
 2. **当前实现有什么不足？** 任务投递与事件广播混在一起；没有 middleware 管道（重试、超时、指标、日志可统一切面）；没有标准 result backend；worker 进程模型缺失。
 3. **候选能解决什么问题？** 全异步 broker 抽象、scheduler、middleware、result backend、worker 启动/关闭生命周期；让"任务"从事件里独立出来。
 4. **哪些具体源码目录值得借鉴？**
@@ -220,7 +220,7 @@
 
 **九问**
 
-1. **鎏灏是否已有同类功能？** 部分。`src/ai/employee.py`、`agent_factory.py`、`runtime_loop.py`、`collaboration.py`、`committee.py` 已有 Agent 与协作结构。
+1. **贾维斯是否已有同类功能？** 部分。`src/ai/employee.py`、`agent_factory.py`、`runtime_loop.py`、`collaboration.py`、`committee.py` 已有 Agent 与协作结构。
 2. **当前实现有什么不足？** 多智能体是装饰性的（PRODUCT-READINESS 标 P3 BLOCKED）；没有标准的 handoff 语义、输入/输出 guardrail 拦截层、统一 trace/span；`runtime_loop.py` 是同步轮询。
 3. **候选能解决什么问题？** 极薄的 agent run loop：工具调用规划、回合解析、handoff 历史、guardrail、tracing、session/memory；代码量小，易读。
 4. **哪些具体源码目录值得借鉴？**
@@ -256,7 +256,7 @@
 
 **九问**
 
-1. **鎏灏是否已有同类功能？** 已有实验实现 `src/ai/langgraph_workflow.py`（`ENGINE_AUTHORITY = "experimental"`，L47），且 `langgraph` 已是 `pyproject.toml` 依赖；但该文件在 `src/` 内无引用，测试明确声明它不是 SSOT。
+1. **贾维斯是否已有同类功能？** 已有实验实现 `src/ai/langgraph_workflow.py`（`ENGINE_AUTHORITY = "experimental"`，L47），且 `langgraph` 已是 `pyproject.toml` 依赖；但该文件在 `src/` 内无引用，测试明确声明它不是 SSOT。
 2. **当前实现有什么不足？** 实验模块未接线；现有 `ExecutionEngine` 已自带 journal/fence/audit，LangGraph 若接管会重复；checkpoint 的反序列化有已知安全公告。
 3. **候选能解决什么问题？** Pregel/BSP 超步调度、channel 合并、中断/恢复、checkpoint serde、跨 checkpoint 实现的一致性测试套件。
 4. **哪些具体源码目录值得借鉴？**
@@ -269,7 +269,7 @@
 7. **许可证是否允许使用与修改？** MIT。
 8. **安全风险与维护成本？** 已有 2 条安全公告（其中 checkpoint msgpack 反序列化需配置 allowlist/安全加载）；框架版本演进快；若引入 checkpoint 需要额外的序列化白名单与依赖审计。
 9. **集成测试与回归测试怎么写？**
-   - 借鉴 `checkpoint-conformance` 的思路，为鎏灏 journal 写一套"写入→崩溃→恢复→终态一致"的一致性测试
+   - 借鉴 `checkpoint-conformance` 的思路，为贾维斯 journal 写一套"写入→崩溃→恢复→终态一致"的一致性测试
    - 中断/恢复：在图中间 interrupt，恢复后不重复执行已完成节点
    - 安全：恶意 msgpack payload 必须被拒绝
    - 对照：同目标分别走 `ExecutionEngine` 与 LangGraph 旁路，比较任务数与副作用次数
@@ -432,7 +432,7 @@
 | n8n | Sustainable Use License，非 OSI，限制商业分发/托管 | 不引入 |
 | AutoGen | 代码 MIT 但文档 CC-BY-4.0；最近提交为 "archive caution"；生态向 Agent Framework 迁移 | 不引入，仅读设计 |
 | MetaGPT | 约 9.5 个月无提交，维护风险高 | 不引入 |
-| Temporal | 运维最重（多服务 + 数据库），当前鎏灏以单机/单进程为主，收益不匹配 | 不引入，仅借鉴重放/activity 语义 |
+| Temporal | 运维最重（多服务 + 数据库），当前贾维斯以单机/单进程为主，收益不匹配 | 不引入，仅借鉴重放/activity 语义 |
 | Prefect | 服务端 + DB + 多组件，和现有 `ExecutionEngine` 职责重叠 | 不引入整包，仅借鉴状态模型 |
 | Hatchet | 需要 Go 服务 + Postgres + Redis，运维成本高 | 不引入，仅借鉴队列语义 |
 | CrewAI | 会引入第二套 Agent/Task/Flow 模型，与 `employee.py`、`ExecutionEngine` 冲突；遥测需关闭 | 不引入整包，仅借鉴 Flow |
@@ -447,8 +447,8 @@
 | 仓库 | Stars | 最近提交 | LICENSE（核验情况） | 不列入候选的原因 |
 |------|-------|----------|----------------------|------------------|
 | `agentscope-ai/agentscope` | 35,430 | 2026-11-04 | Apache-2.0（已核验正文） | 多智能体框架完整，但与 `employee.py`/`committee.py` 能力重叠；引入会形成第二套消息模型 |
-| `huggingface/smolagents` | 30,220 | 2026-11-03 | Apache-2.0（已核验正文） | Code-agent 定位；鎏灏已有工具路由与沙箱，增量有限 |
-| `celery/celery` | 25,455 | 2026-11-05 | BSD-3-Clause（已核验正文，非 GitHub 元数据） | 同步/重运维的经典队列；鎏灏已有 Redis Streams + 租约，整包引入过重 |
+| `huggingface/smolagents` | 30,220 | 2026-11-03 | Apache-2.0（已核验正文） | Code-agent 定位；贾维斯已有工具路由与沙箱，增量有限 |
+| `celery/celery` | 25,455 | 2026-11-05 | BSD-3-Clause（已核验正文，非 GitHub 元数据） | 同步/重运维的经典队列；贾维斯已有 Redis Streams + 租约，整包引入过重 |
 | `agno-agi/agno` | 25,213 | 2026-11-05 | LICENSE 正文为 Apache-2.0，GitHub 元数据为 MPL-2.0（**不一致，需复核**） | Memory/Knowledge 与现有 Kernel 重叠；许可证口径不一致 |
 | `langgenius/dify` | 未获取 | 未获取 | modified Apache-2.0（已核验首段，含额外限制） | 平台型产品，非可嵌入库；许可有附加条件 |
 | `FlowiseAI/Flowise` | 55,553 | 2026-08-13 | Apache-2.0 + enterprise 目录单独商业许可 | 可视化平台，与后端架构不匹配；存在商业 carve-out |
@@ -462,7 +462,7 @@
 
 ### 5.1 结论
 
-**接自家计划器。** 外部框架不是"更成熟所以更好"，而是"会把鎏灏已经做对的部分重新做一遍，并且做得更差"。
+**接自家计划器。** 外部框架不是"更成熟所以更好"，而是"会把贾维斯已经做对的部分重新做一遍，并且做得更差"。
 
 ### 5.2 证据链（全部来自当前代码）
 
@@ -477,7 +477,7 @@
 ### 5.3 为什么外部框架不划算
 
 - **会产生第二个 SSOT。** LangGraph/CrewAI/AutoGen 都有自己的 state、checkpoint、memory、retry。只要它们接管执行，`ExecutionEngine` 的 capability scope、审计 correlation、fence/lease、journal 就不再是唯一真相。
-- **会丢掉最难重建的部分。** 审计哈希链与 goal→action 关联（`kernel_action_correlation_id`，L1255）是鎏灏特有的；外部框架没有等价物。
+- **会丢掉最难重建的部分。** 审计哈希链与 goal→action 关联（`kernel_action_correlation_id`，L1255）是贾维斯特有的；外部框架没有等价物。
 - **会把"计划质量问题"误当成"引擎问题"。** 当前失败大多是关键词分解覆盖不足（`planner_contract.py` 的注释直接点名：`search`/`memory`/`plan` 三类目标因能力不存在而在计划阶段失败），不是执行引擎不够强。换引擎不解决这个。
 - **迁移成本远高于接线成本。** 接线只需要一个 `PlanSource` 适配层；换引擎要重写 104 个内核测试覆盖的行为与网关 E2E。
 
@@ -533,6 +533,6 @@
 9. **未做法务复核**：尤其 AutoGen 的 `LICENSE` 与 `LICENSE-CODE` 边界、Agno 的 LICENSE 正文（Apache-2.0）与 GitHub 元数据（MPL-2.0）不一致、Windmill 的 AGPL/专有边界。
 10. **未做 PoC**：没有安装、运行或调用任何候选项目；本报告只基于源码目录与许可证文件。
 11. **n8n 核心目录未获取**：根目录列表被截断，未能确认 `packages/` 结构。
-12. **依赖兼容性未验证**：未检查候选与鎏灏当前 Python 版本、pydantic、redis 客户端的冲突。
+12. **依赖兼容性未验证**：未检查候选与贾维斯当前 Python 版本、pydantic、redis 客户端的冲突。
 13. **未检查 SBOM / pip-audit**：仅查询 GitHub Advisory，未做依赖树漏洞扫描。
 14. **star 数为时点值**：2026-11-06 抓取，之后会变化。

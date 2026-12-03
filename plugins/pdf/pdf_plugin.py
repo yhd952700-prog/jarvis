@@ -1,5 +1,5 @@
 """
-PDF Processing Plugin for LiuHao AI OS
+PDF Processing Plugin for Jarvis AI OS
 
 Provides PDF text extraction, metadata extraction, page range extraction,
 PDF info, and text search within PDF files.
@@ -92,7 +92,7 @@ class PDFPlugin(BasePlugin):
             name="pdf",
             version="1.0.0",
             description="PDF processing and text extraction plugin",
-            author="LiuHao AI OS Team",
+            author="Jarvis AI OS Team",
             categories=["document", "pdf", "utility"],
             keywords=["pdf", "extract", "text", "document", "search"],
             requires_internet=False,

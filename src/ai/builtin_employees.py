@@ -2,7 +2,7 @@
 
 验收项三要求「AI 全栈工程师」在仓库里 grep 得到，并且它的能力清单与
 ``set_agent_resolver`` 的 agent→执行器映射都来自这份定义。之前这条员工只在
-沙箱 ``liuhao_employees.json`` 里临时建过，仓库里没有出处，任务因此可能记成
+沙箱 ``jarvis_employees.json`` 里临时建过，仓库里没有出处，任务因此可能记成
 “完成但没有归属”（``COMPLETED_UNATTRIBUTED``）。
 
 这里提供四件事：
@@ -24,7 +24,7 @@ from typing import Any, Callable, Dict, List, Optional
 
 from .employee import Employee
 
-logger = logging.getLogger("liuhao.ai.builtin_employees")
+logger = logging.getLogger("jarvis.ai.builtin_employees")
 
 #: 内置「AI 全栈工程师」的能力清单。执行器必须真的存在，否则任务会在
 #: 计划校验阶段被拒，而不是跑一半再失败。

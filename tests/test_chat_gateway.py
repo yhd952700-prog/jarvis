@@ -13,7 +13,7 @@ import weakref
 
 import pytest
 
-from src.ai import liuhao as lh_module
+from src.ai import jarvis as lh_module
 from src.ai.conversation_store import ConversationStore
 from src.ai.providers import MockProvider
 from src.gateway import chat as chat_module
@@ -47,8 +47,8 @@ def test_get_assistant_isolated_by_session():
     a = chat_module.get_assistant("alice")
     b = chat_module.get_assistant("bob")
     assert a is not b
-    assert a.principal == "liuhao-alice"
-    assert b.principal == "liuhao-bob"
+    assert a.principal == "jarvis-alice"
+    assert b.principal == "jarvis-bob"
 
 
 def test_session_history_isolated():
@@ -124,7 +124,7 @@ def test_concurrent_tabs_same_session_have_unique_turns(tmp_path, monkeypatch):
                 chat_module.ChatRequest(
                     message=f"tab-{index}", session_id="shared", use_knowledge=False
                 ),
-                principal="liuhao-tabs",
+                principal="jarvis-tabs",
             )
             with lock:
                 turns.append(response.turn)
@@ -142,7 +142,7 @@ def test_concurrent_tabs_same_session_have_unique_turns(tmp_path, monkeypatch):
     assert sorted(turns) == list(range(1, count + 1))
     assert len(recorded) == count  # 每个成功轮次各记一行用量
 
-    assistant = chat_module.get_assistant("shared", "liuhao-tabs")
+    assistant = chat_module.get_assistant("shared", "jarvis-tabs")
     assert assistant.turn == count
     with sqlite3.connect(str(tmp_path / "conv.db")) as connection:
         rows = connection.execute(
@@ -157,14 +157,14 @@ def test_concurrent_tabs_same_session_have_unique_turns(tmp_path, monkeypatch):
 def test_concurrent_cold_requests_construct_session_once(monkeypatch):
     """同一会话的并发冷请求只构造一次（按会话粒度串行，不重复造实例）。"""
     constructions = []
-    real = chat_module.LiuHaoAssistant
+    real = chat_module.JarvisAssistant
 
     def slow_build(*args, **kwargs):
         constructions.append(kwargs.get("name"))
         time.sleep(0.05)
         return real(*args, **kwargs)
 
-    monkeypatch.setattr(chat_module, "LiuHaoAssistant", slow_build)
+    monkeypatch.setattr(chat_module, "JarvisAssistant", slow_build)
 
     count = 8
     barrier = threading.Barrier(count)
@@ -195,7 +195,7 @@ def test_concurrent_cold_requests_construct_session_once(monkeypatch):
 
 def test_cold_construction_of_different_sessions_can_overlap(monkeypatch):
     """不同会话的冷构造可并行：构造不得被一把全局锁串行化。"""
-    real = chat_module.LiuHaoAssistant
+    real = chat_module.JarvisAssistant
     state = {"active": 0, "peak": 0}
     state_lock = threading.Lock()
 
@@ -210,7 +210,7 @@ def test_cold_construction_of_different_sessions_can_overlap(monkeypatch):
             with state_lock:
                 state["active"] -= 1
 
-    monkeypatch.setattr(chat_module, "LiuHaoAssistant", tracked_build)
+    monkeypatch.setattr(chat_module, "JarvisAssistant", tracked_build)
 
     count = 4
     barrier = threading.Barrier(count)
@@ -274,7 +274,7 @@ def _isolate_provider_counts(monkeypatch) -> None:
 def test_failed_construction_closes_provider_and_retry_succeeds(monkeypatch):
     """构造失败不能漏 provider，也不能留下构造锁/半成品会话。"""
     _isolate_provider_counts(monkeypatch)
-    real = chat_module.LiuHaoAssistant
+    real = chat_module.JarvisAssistant
     failures = {"left": 1}
 
     def flaky(*args, **kwargs):
@@ -283,7 +283,7 @@ def test_failed_construction_closes_provider_and_retry_succeeds(monkeypatch):
             raise RuntimeError("boom")
         return real(*args, **kwargs)
 
-    monkeypatch.setattr(chat_module, "LiuHaoAssistant", flaky)
+    monkeypatch.setattr(chat_module, "JarvisAssistant", flaky)
     key = chat_module._session_key("user-retry", "retry")
 
     with pytest.raises(RuntimeError):
@@ -303,7 +303,7 @@ def test_failed_construction_closes_provider_and_retry_succeeds(monkeypatch):
 def test_discarded_duplicate_construction_hands_provider_to_winner(monkeypatch):
     """「构造期间别人已写入」的丢弃路径：provider 交给胜者、自己这份被回收。"""
     _isolate_provider_counts(monkeypatch)
-    real = chat_module.LiuHaoAssistant
+    real = chat_module.JarvisAssistant
     key = chat_module._session_key("user-race", "race")
     captured: dict = {}
 
@@ -318,7 +318,7 @@ def test_discarded_duplicate_construction_hands_provider_to_winner(monkeypatch):
             chat_module._session_last_used[key] = time.monotonic()
         return built
 
-    monkeypatch.setattr(chat_module, "LiuHaoAssistant", racing)
+    monkeypatch.setattr(chat_module, "JarvisAssistant", racing)
 
     assistant = chat_module.get_assistant("race", "user-race")
     assert assistant is captured["winner"], "并发胜者必须被复用"
@@ -333,7 +333,7 @@ def test_discarded_duplicate_construction_hands_provider_to_winner(monkeypatch):
     built_ref = weakref.ref(captured["built"])
     del captured["built"]
     gc.collect()
-    assert built_ref() is None, "被丢弃的 LiuHaoAssistant 仍被引用，存在泄漏"
+    assert built_ref() is None, "被丢弃的 JarvisAssistant 仍被引用，存在泄漏"
 
     chat_module._sessions.clear()
     assistant.close()
@@ -368,7 +368,7 @@ def test_second_tab_queues_behind_session_lock_without_error(monkeypatch):
                 chat_module.ChatRequest(
                     message=f"tab-{name}", session_id="queue", use_knowledge=False
                 ),
-                principal="liuhao-queue",
+                principal="jarvis-queue",
             )
             with _CountingProvider.lock:
                 timings[name] = time.monotonic() - started
@@ -409,7 +409,7 @@ def test_same_message_concurrent_tabs_bill_once(monkeypatch):
                 chat_module.ChatRequest(
                     message="同一句话连点八次", session_id="once", use_knowledge=False
                 ),
-                principal="liuhao-once",
+                principal="jarvis-once",
             )
             with lock:
                 responses.append(response)
@@ -429,5 +429,5 @@ def test_same_message_concurrent_tabs_bill_once(monkeypatch):
     assert len({item.correlation_id for item in responses}) == 1, (
         "去重复用的结果必须带同一个 correlation_id"
     )
-    assert chat_module.get_assistant("once", "liuhao-once").turn == 1
+    assert chat_module.get_assistant("once", "jarvis-once").turn == 1
 

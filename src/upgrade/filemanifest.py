@@ -24,7 +24,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence
 from .archive import safe_relpath
 from .errors import PackageValidationError
 
-FILE_MANIFEST_SCHEMA = "liuhao.file-manifest/1"
+FILE_MANIFEST_SCHEMA = "jarvis.file-manifest/1"
 _HEX64 = re.compile(r"^[0-9a-f]{64}$")
 
 

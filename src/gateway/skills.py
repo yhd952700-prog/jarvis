@@ -16,7 +16,7 @@
    与 ``src/gateway/plugins.py`` 完全一致。
 3. 风险/权限/占用：由**现有数据**推导，不采信前端与导入清单的自报 ——
    风险与所需权限来自已 ACTIVE 执行器工具的 ``risk`` / ``permission``；
-   "被哪些员工绑定"来自真实绑定表 ``liuhao_skill_bindings.json``（读不到就
+   "被哪些员工绑定"来自真实绑定表 ``jarvis_skill_bindings.json``（读不到就
    返回 ``null``，前端据此显示"未提供"，绝不假装"没人用"）。旧的"能力交集"
    只保留为 ``related_employees``，并明确标注是推导。
 
@@ -657,7 +657,7 @@ def list_chat_tools(
 def _invalidate_chat_tool_cache() -> None:
     """开关变化后清掉按画像主体缓存的工具集（失败只记日志，不拦开关）。"""
     try:
-        from src.ai.liuhao import invalidate_tool_cache
+        from src.ai.jarvis import invalidate_tool_cache
 
         invalidate_tool_cache()
     except Exception as exc:  # noqa: BLE001 - 缓存失效失败不能反噬开关本身
@@ -674,7 +674,7 @@ def enable_chat_tool(
 
     C 档（操控电脑 / 看屏幕）必须正式确认：``confirm=true`` 且
     ``acknowledge_risk`` 复述档位（``"C"``），否则 409。停用永远不需要确认。
-    联网检索（``liuhao.web.search``）的开关本体在设置页的隐私设置里，
+    联网检索（``jarvis.web.search``）的开关本体在设置页的隐私设置里，
     这里只是同一个开关的另一处入口，不会做出第二套。
     """
     from src.gateway import chat_tool_settings as cts
@@ -1417,7 +1417,7 @@ def create_learn_draft(
     """从一次完成的任务提炼 SKILL.md 草稿，进审核队列（默认关、调不到）。
 
     草稿只提炼做法，不抄对话原文、不抄 Key；含危险做法的自动分级为 D，
-    永不上线。启用要 Joseph 在技能页点一次（POST /learn/{id}/approve）。
+    永不上线。启用要 Hughes 在技能页点一次（POST /learn/{id}/approve）。
     """
     from src.ai.skill_learn import draft_from_task
 
@@ -1478,7 +1478,7 @@ def approve_learn_draft(
     skill_id: str,
     principal: str = Depends(require_admin_principal),
 ) -> Dict[str, Any]:
-    """Joseph 点启用：D 级永不上线；只有草稿能批；批了才生效。"""
+    """Hughes 点启用：D 级永不上线；只有草稿能批；批了才生效。"""
     from src.ai.skill_learn import approve_draft
     from src.gateway.skill_store import SkillNotFound
 
@@ -1507,7 +1507,7 @@ def reject_learn_draft(
     skill_id: str,
     principal: str = Depends(require_admin_principal),
 ) -> Dict[str, Any]:
-    """Joseph 点拒绝：草稿留痕（不删除，不断审计链），永不启用。"""
+    """Hughes 点拒绝：草稿留痕（不删除，不断审计链），永不启用。"""
     from src.ai.skill_learn import reject_draft
     from src.gateway.skill_store import SkillNotFound
 

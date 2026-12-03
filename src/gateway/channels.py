@@ -1,7 +1,7 @@
 """多渠道接入的网关入口（七家合并 P4 → C-额外任务 3）。
 
 * ``GET /v1/channels`` — 渠道状态（Owner 可见）：是否接线、凭证配了
-  没有、开关、Joseph 自己接通的步骤。
+  没有、开关、Hughes 自己接通的步骤。
 * ``POST /v1/channels/{name}/enable|disable`` — Owner 开关渠道；
   没配凭证时 409（不假装连上了）。
 * ``POST /v1/channels/webhook/telegram`` — Telegram 推送入口：

@@ -41,7 +41,7 @@ from src.upgrade.startup_probe import (
 )
 
 # The sandbox writes must stay in the sandbox: a relative write follows the
-# sandbox cwd, and LIUHAO_DATA_DIR is redirected there.
+# sandbox cwd, and JARVIS_DATA_DIR is redirected there.
 HEALTHY_SERVICE = """
 import os
 from contextlib import asynccontextmanager
@@ -53,7 +53,7 @@ from fastapi import FastAPI
 @asynccontextmanager
 async def lifespan(app):
     Path("cwd_marker.txt").write_text("started", encoding="utf-8")
-    Path(os.environ["LIUHAO_DATA_DIR"], "data_marker.txt").write_text(
+    Path(os.environ["JARVIS_DATA_DIR"], "data_marker.txt").write_text(
         "started", encoding="utf-8"
     )
     yield
@@ -92,7 +92,7 @@ from fastapi import FastAPI
 
 @asynccontextmanager
 async def lifespan(app):
-    raise ValueError("configuration missing: LIUHAO_MODE is not set")
+    raise ValueError("configuration missing: JARVIS_MODE is not set")
     yield
 
 
@@ -113,7 +113,7 @@ from fastapi import FastAPI
 
 app = FastAPI()
 
-_pointer = os.environ.get("LIUHAO_SELF_CHECK_PROBE_DB")
+_pointer = os.environ.get("JARVIS_SELF_CHECK_PROBE_DB")
 if _pointer:
     Path(_pointer).write_text("written-by-check", encoding="utf-8")
 
@@ -320,7 +320,7 @@ def _make_app(
 ) -> Path:
     root.mkdir(parents=True, exist_ok=True)
     (root / "pyproject.toml").write_text(
-        f'[project]\nname = "liuhao-ai-os"\nversion = "{version}"\n',
+        f'[project]\nname = "jarvis-ai-os"\nversion = "{version}"\n',
         encoding="utf-8",
     )
     (root / "src").mkdir(exist_ok=True)
@@ -343,12 +343,12 @@ def _release(
 ) -> dict:
     release_dir.mkdir(parents=True, exist_ok=True)
     files = {
-        "pyproject.toml": f'[project]\nname = "liuhao-ai-os"\nversion = "{version}"\n',
+        "pyproject.toml": f'[project]\nname = "jarvis-ai-os"\nversion = "{version}"\n',
         "src/app.py": "VALUE = 2\n",
     }
     if service is not None:
         files["src/gateway/main.py"] = service
-    artifact = f"liuhao-{version}.zip"
+    artifact = f"jarvis-{version}.zip"
     zip_path = release_dir / artifact
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as archive:
         for name, content in files.items():
@@ -361,8 +361,8 @@ def _release(
         "files": build_file_manifest_for_zip(zip_path),
         "data_schema_version": DATA_SCHEMA_VERSION,
     }
-    (release_dir / "LIUHAO_RELEASE.json").write_text(
-        json.dumps({"schema": "liuhao.release-manifest/1", "releases": [release]}),
+    (release_dir / "JARVIS_RELEASE.json").write_text(
+        json.dumps({"schema": "jarvis.release-manifest/1", "releases": [release]}),
         encoding="utf-8",
     )
     return release
@@ -496,7 +496,7 @@ def test_inherited_absolute_app_paths_are_redirected_to_the_sandbox(
     app_root = _make_app(tmp_path / "app", service=ENV_POINTER_SERVICE)
     real_db = app_root / "data" / "inherited.sqlite3"
     # This is how deployments configure data: an absolute path into the install.
-    monkeypatch.setenv("LIUHAO_SELF_CHECK_PROBE_DB", str(real_db))
+    monkeypatch.setenv("JARVIS_SELF_CHECK_PROBE_DB", str(real_db))
 
     report = run_self_check(app_root, [app_root / "data"])
 
@@ -510,16 +510,16 @@ def test_rewrite_app_root_paths_keeps_unrelated_values(
     app_root = tmp_path / "app"
     sandbox = tmp_path / "sandbox"
     env = {
-        "LIUHAO_HUMAN_IDENTITIES_DB": str(app_root / "data" / "humans.sqlite3"),
-        "LIUHAO_AUTH_SECRETS_FILE": (app_root / "config" / "auth_secrets.json").as_posix(),
+        "JARVIS_HUMAN_IDENTITIES_DB": str(app_root / "data" / "humans.sqlite3"),
+        "JARVIS_AUTH_SECRETS_FILE": (app_root / "config" / "auth_secrets.json").as_posix(),
         "UNRELATED": "C:/somewhere/else/file.db",
         "EMPTY": "",
     }
 
     _rewrite_app_root_paths(env, app_root, sandbox)
 
-    assert env["LIUHAO_HUMAN_IDENTITIES_DB"].startswith(str(sandbox))
-    assert env["LIUHAO_AUTH_SECRETS_FILE"].startswith(sandbox.as_posix())
+    assert env["JARVIS_HUMAN_IDENTITIES_DB"].startswith(str(sandbox))
+    assert env["JARVIS_AUTH_SECRETS_FILE"].startswith(sandbox.as_posix())
     assert env["UNRELATED"] == "C:/somewhere/else/file.db"
     assert env["EMPTY"] == ""
 
@@ -591,9 +591,9 @@ def test_lifespan_exception_is_named_as_lifespan(tmp_path: Path) -> None:
     assert startup.failure_kind == LIFESPAN_FAILED
     assert "lifespan 启动异常" in startup.reason
     # 环境变量名本身也是泄漏面：报告里只能出现占位符。
-    assert "LIUHAO_MODE" not in startup.reason
+    assert "JARVIS_MODE" not in startup.reason
     assert "<环境变量>" in startup.reason
-    assert "LIUHAO_MODE" not in startup.log_tail
+    assert "JARVIS_MODE" not in startup.log_tail
 
 
 def test_service_that_never_becomes_ready_is_named_as_timeout(tmp_path: Path) -> None:
@@ -728,7 +728,7 @@ def test_application_records_a_passed_startup_self_check(tmp_path: Path) -> None
     manager = UpgradeManager(
         UpgradeConfig(
             app_root=app_root,
-            # 显式钉到应用自己的 data/：测试内的 LIUHAO_DATA_DIR 被隔离到别处，
+            # 显式钉到应用自己的 data/：测试内的 JARVIS_DATA_DIR 被隔离到别处，
             # 这里要断言的是"升级状态落在应用数据目录"，不是环境变量。
             data_dir=app_root / "data",
             source=LocalDirectorySource(release_dir),
@@ -767,7 +767,7 @@ def test_migration_failure_rolls_back_and_keeps_a_redacted_log(tmp_path: Path) -
     manager = UpgradeManager(
         UpgradeConfig(
             app_root=app_root,
-            # 显式钉到应用自己的 data/：测试内的 LIUHAO_DATA_DIR 被隔离到别处，
+            # 显式钉到应用自己的 data/：测试内的 JARVIS_DATA_DIR 被隔离到别处，
             # 这里要断言的是"升级状态落在应用数据目录"，不是环境变量。
             data_dir=app_root / "data",
             source=LocalDirectorySource(release_dir),

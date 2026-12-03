@@ -1,5 +1,5 @@
 """
-Resilience patterns for LiuHao AI OS.
+Resilience patterns for Jarvis AI OS.
 
 Provides production-grade resilience patterns including:
 - Circuit Breaker: Prevents cascading failures

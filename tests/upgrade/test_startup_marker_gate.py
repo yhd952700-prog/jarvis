@@ -39,7 +39,7 @@ def _write(path, payload) -> None:
 
 def _schema_marker(version: int) -> dict:
     return {
-        "schema": "liuhao.data-schema/1",
+        "schema": "jarvis.data-schema/1",
         "version": version,
         "written_by": "0.1.2",
         "updated_at": "2026-11-09T00:00:00Z",
@@ -138,7 +138,7 @@ def test_wrapped_key_blocks_legacy_binary(tmp_path, monkeypatch):
     # 物理格式优先于标记：即使 data-format.json 缺失，包裹密钥也必须拦住旧版。
     key = tmp_path / "config" / "integrity.key"
     key.parent.mkdir(parents=True, exist_ok=True)
-    key.write_text("LIUHAO-DPAPI-1:AAAA", encoding="utf-8")
+    key.write_text("JARVIS-DPAPI-1:AAAA", encoding="utf-8")
     monkeypatch.setattr(startup_guard, "APP_VERSION", "0.1.1")
 
     gate = check_startup_data(tmp_path, allow_downgrade=False)
@@ -152,7 +152,7 @@ def test_wrapped_key_blocks_legacy_binary(tmp_path, monkeypatch):
 def test_stamp_writes_both_markers_with_provenance(tmp_path):
     key = tmp_path / "config" / "integrity.key"
     key.parent.mkdir(parents=True, exist_ok=True)
-    key.write_text("LIUHAO-DPAPI-1:AAAA", encoding="utf-8")
+    key.write_text("JARVIS-DPAPI-1:AAAA", encoding="utf-8")
 
     format_marker = stamp_key_format(tmp_path, "0.1.2")
     schema_marker = stamp_data_schema(tmp_path, app_version="0.1.2")

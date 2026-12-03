@@ -2,7 +2,7 @@
 
 Reproduces the cycle-2 evidence behind PRODUCT-READINESS.md P6 / P5. It never
 reads the frozen HC-01 evidence store: AUDIT_DB_PATH is redirected to a temp
-file, and LIUHAO_WORKSPACE_ROOT to temp workspaces.
+file, and JARVIS_WORKSPACE_ROOT to temp workspaces.
 
 Checks:
   1. REAL_EXECUTION_OK      — real executor -> goal actually writes the file.
@@ -21,13 +21,13 @@ import tempfile
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO)
 
-WS1 = tempfile.mkdtemp(prefix="liuhao_ws1_")
-WS2 = tempfile.mkdtemp(prefix="liuhao_ws2_")  # separate workspace for no-executor run
-AUDIT_DIR = tempfile.mkdtemp(prefix="liuhao_audit_")
+WS1 = tempfile.mkdtemp(prefix="jarvis_ws1_")
+WS2 = tempfile.mkdtemp(prefix="jarvis_ws2_")  # separate workspace for no-executor run
+AUDIT_DIR = tempfile.mkdtemp(prefix="jarvis_audit_")
 AUDIT = os.path.join(AUDIT_DIR, "audit_store.db")
-os.environ["LIUHAO_WORKSPACE_ROOT"] = WS1
+os.environ["JARVIS_WORKSPACE_ROOT"] = WS1
 os.environ["AUDIT_DB_PATH"] = AUDIT
-os.environ.setdefault("LIUHAO_AUDIT_SYNCHRONOUS", "FULL")
+os.environ.setdefault("JARVIS_AUDIT_SYNCHRONOUS", "FULL")
 
 import src.kernels._crosscutting as xc  # noqa: E402
 
@@ -50,14 +50,14 @@ def with_capture(fn):
         xc._call_audit = orig
 
 
-GOAL = 'create a file named report.txt containing "Hello World from LIUHAO real execution"'
+GOAL = 'create a file named report.txt containing "Hello World from JARVIS real execution"'
 
 # ===== 1 + 2: real execution vs fail-closed =====
 from src.ai.lcore import LCore  # noqa: E402
 from src.ai.agent_runtime import AgentRuntime  # noqa: E402
 
 # Run 1: real executor
-os.environ["LIUHAO_WORKSPACE_ROOT"] = WS1
+os.environ["JARVIS_WORKSPACE_ROOT"] = WS1
 lcore = LCore(scope="L1", register_local_tools=True)
 rt = AgentRuntime(scope="L1", capability_executor=lcore.capability_executor())
 r1 = rt.run_goal(goal_text=GOAL, goal_id="real1", scope="L1", persist=False)
@@ -65,13 +65,13 @@ c1 = r1.context
 real_file = os.path.join(WS1, "report.txt")
 real_ok = (
     os.path.exists(real_file)
-    and open(real_file, encoding="utf-8").read() == "Hello World from LIUHAO real execution"
+    and open(real_file, encoding="utf-8").read() == "Hello World from JARVIS real execution"
     and any((r.output or {}).get("status") == "executed" for r in (c1.task_results or {}).values())
     and (r1.state.value if hasattr(r1.state, "value") else r1.state) == "completed"
 )
 
 # Run 2: NO executor, separate workspace -> must NOT write a file
-os.environ["LIUHAO_WORKSPACE_ROOT"] = WS2
+os.environ["JARVIS_WORKSPACE_ROOT"] = WS2
 rt2 = AgentRuntime(scope="L1")  # no executor
 r2 = rt2.run_goal(goal_text=GOAL, goal_id="noexec1", scope="L1", persist=False)
 c2 = r2.context

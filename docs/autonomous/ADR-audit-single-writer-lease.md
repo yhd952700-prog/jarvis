@@ -44,7 +44,7 @@ property is deliberate and correct (CRIT-1C, D17 Option C).
 obtain evidence, so the fail-closed gate denies **every** HIGH/CRITICAL action in
 it. The failure is not graceful: it happens during bootstrap.
 
-Measured (reproducible, `D:\cache\temp\liuhao_xproc_test.py`):
+Measured (reproducible, `D:\cache\temp\jarvis_xproc_test.py`):
 
 ```
 PARENT wrote OK. lease row = (1, 'audit-store:20952', ...)   # parent pid 20952

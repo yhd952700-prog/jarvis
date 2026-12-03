@@ -40,8 +40,8 @@ from src.gateway.skills import router as skills_router
 def _isolate(tmp_path, monkeypatch):
     workspace = tmp_path / "ws"
     workspace.mkdir(parents=True, exist_ok=True)
-    monkeypatch.setenv("LIUHAO_WORKSPACE_ROOT", str(workspace))
-    monkeypatch.setenv("LIUHAO_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("JARVIS_WORKSPACE_ROOT", str(workspace))
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path / "data"))
     yield workspace
 
 

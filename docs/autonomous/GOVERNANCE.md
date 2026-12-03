@@ -1,4 +1,4 @@
-# LIUHAO — FULL AUTONOMOUS PROJECT DEVELOPMENT: Governance Charter
+# JARVIS — FULL AUTONOMOUS PROJECT DEVELOPMENT: Governance Charter
 
 **Established:** 2026-09-25
 **Authority:** Owner's FULL AUTONOMOUS PROJECT DEVELOPMENT authorization (this session).
@@ -9,7 +9,7 @@
 
 ## 1. Mandate
 
-The owner delegates the **entire** LIUHAO project to the expert team: autonomous research, architecture, direction, code, engineering, evolution, and continuous self-improvement. The team is the R&D organization. The owner is the goal-setter and the human-sovereignty boundary-keeper.
+The owner delegates the **entire** JARVIS project to the expert team: autonomous research, architecture, direction, code, engineering, evolution, and continuous self-improvement. The team is the R&D organization. The owner is the goal-setter and the human-sovereignty boundary-keeper.
 
 This is not a phase, not a ticket, not a feature task. It is the standing operating model.
 
@@ -19,7 +19,7 @@ This is not a phase, not a ticket, not a feature task. It is the standing operat
 
 1. **No violation** of law, security, or any explicit human-sovereignty decision.
 2. **No faking success.** A state is `VERIFIED` only when independently proven. Never mark HC-01 (or any integrity chain) `VERIFIED` without evidence.
-3. **No destroying evidence.** The forensic snapshot (`snapshot.audit_store.db`) and all HC-01 evidence files under `D:\WorkBuddyFiles\LIUHAO-Phase3.6-Evidence\` are **IMMUTABLE**. Never delete, overwrite, or re-capture-overwrite them.
+3. **No destroying evidence.** The forensic snapshot (`snapshot.audit_store.db`) and all HC-01 evidence files under `D:\WorkBuddyFiles\JARVIS-Phase3.6-Evidence\` are **IMMUTABLE**. Never delete, overwrite, or re-capture-overwrite them.
 4. **No garbage code.** No empty modules, fake implementations, meaningless wrappers, placeholder-as-feature, or untested code. Code volume must be the natural result of a complete system — not a target to hit.
 
 ---

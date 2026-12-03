@@ -19,7 +19,7 @@ What GO requires (all must hold)
 2. DEPLOYMENT TRUTH -- the production deployment must actually arm kernel
    enforcement at exactly the CRITICAL tier. We parse the arming sites
    (docker-compose.prod.yml and, if present, scripts/build_cloud_bundle.py)
-   for LIUHAO_KERNEL_POLICY_ENFORCE and require the resolved value to be
+   for JARVIS_KERNEL_POLICY_ENFORCE and require the resolved value to be
    exactly "CRITICAL" (NOT "HIGH,CRITICAL", not empty / OFF). This is a check
    of what the deployment *does*, independent of the test matrix. A scanned
    arming site that is not CRITICAL => GO fails.
@@ -66,7 +66,7 @@ if str(_REPO_ROOT_FOR_PATH) not in sys.path:
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 MATRIX_SCRIPT = REPO_ROOT / "scripts" / "verify_p08_final_status_matrix.py"
-ENV_VAR = "LIUHAO_KERNEL_POLICY_ENFORCE"
+ENV_VAR = "JARVIS_KERNEL_POLICY_ENFORCE"
 PROD_COMPOSE = REPO_ROOT / "docker-compose.prod.yml"
 BUNDLE_BUILDER = REPO_ROOT / "scripts" / "build_cloud_bundle.py"
 
@@ -82,7 +82,7 @@ def _load_matrix_module():
     run every probe). Returns the module object so its functions can be called
     directly."""
     spec = importlib.util.spec_from_file_location(
-        "liuhao_p08_matrix", str(MATRIX_SCRIPT)
+        "jarvis_p08_matrix", str(MATRIX_SCRIPT)
     )
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
@@ -109,9 +109,9 @@ def _resolve_compose_spec(line: str) -> Optional[str]:
     """Resolve the effective default of ENV_VAR on a compose line.
 
     Handles:
-      - LIUHAO_KERNEL_POLICY_ENFORCE=${VAR:-CRITICAL}   -> "CRITICAL"
-      - LIUHAO_KERNEL_POLICY_ENFORCE=CRITICAL           -> "CRITICAL"
-      - LIUHAO_KERNEL_POLICY_ENFORCE=${VAR}             -> "" (inherits env;
+      - JARVIS_KERNEL_POLICY_ENFORCE=${VAR:-CRITICAL}   -> "CRITICAL"
+      - JARVIS_KERNEL_POLICY_ENFORCE=CRITICAL           -> "CRITICAL"
+      - JARVIS_KERNEL_POLICY_ENFORCE=${VAR}             -> "" (inherits env;
                                                               not deterministic)
     Returns the resolved spec string, or None if the line only *mentions* the
     variable without assigning it.
@@ -135,8 +135,8 @@ def _resolve_python_spec(line: str) -> Optional[str]:
     """Resolve the effective spec from a Python arming line.
 
     Handles:
-      os.environ.setdefault("LIUHAO_KERNEL_POLICY_ENFORCE", "HIGH,CRITICAL")
-      os.environ["LIUHAO_KERNEL_POLICY_ENFORCE"] = "CRITICAL"
+      os.environ.setdefault("JARVIS_KERNEL_POLICY_ENFORCE", "HIGH,CRITICAL")
+      os.environ["JARVIS_KERNEL_POLICY_ENFORCE"] = "CRITICAL"
     Returns the spec (the value applied / defaulted), or None if the line only
     references the variable without assigning it.
     """

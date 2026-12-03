@@ -6,9 +6,9 @@
 ## 1. 结论
 
 - 本轮全量回归的基线：`bb6b654c16265cb78a0f247253517d949990bbaf`
-  （干净 detached worktree `D:\copilot-worktrees\liuhao-final-bb6b654c`，在 temp 根之外，
+  （干净 detached worktree `D:\copilot-worktrees\jarvis-final-bb6b654c`，在 temp 根之外，
   `git status` 为空）。
-- 解释器：`d:\LiuHao-AI-OS\.venv\Scripts\python.exe`（py3.12.14）；
+- 解释器：`d:\Jarvis-AI-OS\.venv\Scripts\python.exe`（py3.12.14）；
   命令 `python -u scripts/verify_readiness.py --full`，进程退出码 `0`。
 - 结果：`7458 tests` → `0 failed, 0 errors, 58 skipped`；
   `PASS=9 FAIL=0 BLOCKED=1 NOT_VERIFIED=2 ERROR=0`，`RELEASE READY = False`。
@@ -51,11 +51,11 @@
 | 项目 | 值 |
 |---|---|
 | 基线提交 | `bb6b654c16265cb78a0f247253517d949990bbaf` |
-| worktree | `D:\copilot-worktrees\liuhao-final-bb6b654c`（temp 根之外，`git status` 为空） |
-| 解释器 | `d:\LiuHao-AI-OS\.venv\Scripts\python.exe`（py3.12.14） |
+| worktree | `D:\copilot-worktrees\jarvis-final-bb6b654c`（temp 根之外，`git status` 为空） |
+| 解释器 | `d:\Jarvis-AI-OS\.venv\Scripts\python.exe`（py3.12.14） |
 | 原始日志 | `D:\cache\temp\verify-full-bb6b654c.log`（2,303 字节，退出码 0） |
 | 仓库内副本 | [regression-bb6b654c.txt](regression-bb6b654c.txt)（2,303 字节，逐字节复制） |
-| 逐关报告 | `D:\copilot-worktrees\liuhao-final-bb6b654c\scripts\readiness_report.json`（`release_ready: false`，`PASS/FAIL/BLOCKED/NOT_VERIFIED/ERROR = 9/0/1/2/0`） |
+| 逐关报告 | `D:\copilot-worktrees\jarvis-final-bb6b654c\scripts\readiness_report.json`（`release_ready: false`，`PASS/FAIL/BLOCKED/NOT_VERIFIED/ERROR = 9/0/1/2/0`） |
 
 ## 4. 增量核验（`bb6b654c` 上，**只作快速核验，不替代全量**）
 
@@ -73,7 +73,7 @@ tasks/reminders、automation、intel、selfmod、cli、gateway。
 
 | 项目 | 值 |
 |---|---|
-| 基线 | `d2a62b0e`（worktree `D:\copilot-worktrees\liuhao-delta-d2a62b0e`，temp 根之外） |
+| 基线 | `d2a62b0e`（worktree `D:\copilot-worktrees\jarvis-delta-d2a62b0e`，temp 根之外） |
 | 测试 | `python -m pytest tests/artifacts -q --timeout=120` → `30 passed in 5.15s`（退出码 0） |
 | 门禁脚本 | `python scripts/verify_policy_c1.py` → `RESULT: ALL GREEN`（退出码 0；47 个装饰动作，allow-list 24+23 无重叠/无未分类/无过期） |
 | 日志 | [regression-delta-d2a62b0e.txt](regression-delta-d2a62b0e.txt)（104 字节）、[regression-c1-d2a62b0e.txt](regression-c1-d2a62b0e.txt)（8,356 字节） |
@@ -102,7 +102,7 @@ tasks/reminders、automation、intel、selfmod、cli、gateway。
 
 ### 7.1 C7：从「无基线只能 SKIP」到「有基线可判定」
 
-- 采集：worktree `D:\copilot-worktrees\liuhao-final-bb6b654c`（temp 根之外，clean），
+- 采集：worktree `D:\copilot-worktrees\jarvis-final-bb6b654c`（temp 根之外，clean），
   仓库 venv py3.12.14，`bench_audit_append.py --quick` **6 次取中位数**（异常样本未丢弃）。
 - 写入：`scripts/bench_baseline.json` 新增 profile
   `Windows|py3.12.14|Intel64_Family_6_Model_63_Stepping_2,_GenuineIntel|t24|quick`（保留旧 py3.13 条目）。
@@ -134,7 +134,7 @@ tasks/reminders、automation、intel、selfmod、cli、gateway。
 - 数据保全：哨兵 `c9-sentinel.txt` SHA256 `051F79B9…A4A9` 升级与回滚后不变；
   用户库行 `(1, 'keep-across-upgrade-and-rollback')` 全程在。
 - 披露：回滚是**覆盖恢复**不是字节级还原（备份后新建的 `audit_store.db*` 会保留）。
-- 边界：载荷 `liuhao-0.1.1.zip`（662 文件 / 2,741,388 字节 / sha256 `1a56e7a8…9c10`）**不含前端 `console/`**
+- 边界：载荷 `jarvis-0.1.1.zip`（662 文件 / 2,741,388 字节 / sha256 `1a56e7a8…9c10`）**不含前端 `console/`**
   ——该缺陷已单独修复（下一条）；升级只校验 SHA256、无签名；未覆盖真实 CD。
 - **不合并**：把安装树验证写成 C9 PASS 会掩盖「镜像未构建 / CD 不存在」；
   把原口径写成覆盖了升级链会掩盖本轮真做过的安装树验证。
@@ -150,7 +150,7 @@ tasks/reminders、automation、intel、selfmod、cli、gateway。
 - 修复：`console/` + 签章 `console/console-contract.json` 随包；升级前门禁
   （缺 index / 签章不符 / 契约不符 / 版本不符 → 拒绝并给中文原因，零改动）；
   自检比对真实 `/v1/health.api_contract`；构建期缺前端直接拒绝产出。
-- 数字：新包 `liuhao-0.1.2.zip` **685 成员**（`console/` **12**）/ **2,961,979 字节** /
+- 数字：新包 `jarvis-0.1.2.zip` **685 成员**（`console/` **12**）/ **2,961,979 字节** /
   解压 **10,047,927** / sha256 `ca46fc76…5D0A`，同参数复跑逐字节相同；
   旧包被拒绝（退出码 1，`console/` 保持 10 文件 / 496,026 字节 / `B6CCEB84…`，新增备份 0）；
   升级 18.72s / 安装 685 文件 / 自检启动 5.75s + health 200 / `console/` 变 **12 文件 / 496,344 字节**、
@@ -191,9 +191,9 @@ tasks/reminders、automation、intel、selfmod、cli、gateway。
 | 项目 | 值 |
 |---|---|
 | 冻结 hash | `72fd9b178492b909396848a3214fabbce048151c`（`origin/p36` tip） |
-| worktree | `D:\copilot-worktrees\liuhao-delivery-72fd9b17`（不在 temp 根；跑前 `git status` clean） |
+| worktree | `D:\copilot-worktrees\jarvis-delivery-72fd9b17`（不在 temp 根；跑前 `git status` clean） |
 | 基线写死 | `git log -1` = `72fd9b17`，`2026-11-06 17:33 +08:00` 起跑 |
-| 解释器 | `D:\LiuHao-AI-OS\.venv\Scripts\python.exe`，py3.12.14 |
+| 解释器 | `D:\Jarvis-AI-OS\.venv\Scripts\python.exe`，py3.12.14 |
 | 命令 | `scripts/verify_readiness.py --full` |
 | 日志 | `D:\cache\temp\verify-full-72fd9b17.log` |
 | JSON | `<worktree>\scripts\readiness_report.json`，`generated_at=2026-11-06T10:41:23Z` |

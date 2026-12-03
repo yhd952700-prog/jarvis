@@ -1,5 +1,5 @@
 """
-Pronounceable Word Generator Plugin for LiuHao AI OS
+Pronounceable Word Generator Plugin for Jarvis AI OS
 
 Provides pronounceable word generation with custom length,
 multiple languages, syllable count control, word list filtering,
@@ -110,7 +110,7 @@ class PronounceablePlugin(BasePlugin):
             name="pronounceable",
             version="1.0.0",
             description="Pronounceable word generator with syllable control and naming options",
-            author="LiuHao AI OS Team",
+            author="Jarvis AI OS Team",
             categories=["text", "utility", "generator"],
             keywords=["pronounceable", "word", "generator", "syllable", "username", "naming"],
             requires_internet=False,

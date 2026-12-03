@@ -1,5 +1,5 @@
 """
-Bulkhead Pattern Implementation for LiuHao AI OS.
+Bulkhead Pattern Implementation for Jarvis AI OS.
 
 Implements the bulkhead (isolation) pattern to prevent cascading failures
 by isolating different services into separate concurrency pools. If one

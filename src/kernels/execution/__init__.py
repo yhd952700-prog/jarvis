@@ -40,7 +40,7 @@ from src.kernels.resource import get_resource_manager, ResourceType, allocate_re
 from src.kernels._crosscutting import kernel_action, kernel_action_correlation_id, task_attribution
 from ._journal import ExecutionJournal, JournalEvent, new_execution_id  # noqa: F401
 
-logger = logging.getLogger("liuhao.kernel.execution")
+logger = logging.getLogger("jarvis.kernel.execution")
 
 #: 执行器接线错误（resolver 返回了非 callable，如员工名字符串）时，任务结果里
 #: 只给人能照着做的提示；Python 异常原文只写日志，不写进用户可见的任务结果。
@@ -498,7 +498,7 @@ def reset_dedupe_advisories() -> None:
 #: benchmark / unit tests, but only when this env var is explicitly set, and the
 #: result still carries ``status="simulated"`` / ``simulated=True`` so it can never
 #: be mistaken for a real execution.
-SIMULATION_OPT_IN_ENV = "LIUHAO_ALLOW_SIMULATED_EXECUTION"
+SIMULATION_OPT_IN_ENV = "JARVIS_ALLOW_SIMULATED_EXECUTION"
 
 _TRUTHY_ENV_VALUES = frozenset({"1", "true", "yes", "on"})
 
@@ -1687,7 +1687,7 @@ class ActionExecutor:
         """Simulate capability execution -- **never** a real side effect.
 
         Only reachable when the caller explicitly opted in via
-        ``LIUHAO_ALLOW_SIMULATED_EXECUTION=1`` (see :meth:`execute`). The output
+        ``JARVIS_ALLOW_SIMULATED_EXECUTION=1`` (see :meth:`execute`). The output
         is labelled ``status="simulated"`` *and* ``simulated=True`` so that no
         consumer can mistake it for a real execution.
         """
@@ -2103,13 +2103,13 @@ class ExecutionEngine:
             # Budget guard (per goal): wall-clock deadline + total attempt cap.
             # Without these, 8 tasks × 4 retries × a 300s tool can run for hours.
             try:
-                budget_seconds = float(os.environ.get("LIUHAO_GOAL_MAX_SECONDS", "600"))
+                budget_seconds = float(os.environ.get("JARVIS_GOAL_MAX_SECONDS", "600"))
             except (TypeError, ValueError):
                 budget_seconds = 600.0
             ctx.deadline_monotonic = time.monotonic() + max(1.0, budget_seconds)
             try:
                 ctx.max_total_attempts = max(
-                    1, int(os.environ.get("LIUHAO_GOAL_MAX_ATTEMPTS", "16"))
+                    1, int(os.environ.get("JARVIS_GOAL_MAX_ATTEMPTS", "16"))
                 )
             except (TypeError, ValueError):
                 ctx.max_total_attempts = 16
@@ -2285,11 +2285,11 @@ class ExecutionEngine:
                 break
 
             # Execute the ready wave concurrently. Tasks with no dependency run
-            # at the same time (bounded by LIUHAO_EXECUTION_MAX_PARALLEL), while
+            # at the same time (bounded by JARVIS_EXECUTION_MAX_PARALLEL), while
             # dependent tasks still wait for their predecessors -- the plan's DAG
             # semantics are unchanged.
             try:
-                max_parallel = int(os.environ.get("LIUHAO_EXECUTION_MAX_PARALLEL", "4"))
+                max_parallel = int(os.environ.get("JARVIS_EXECUTION_MAX_PARALLEL", "4"))
             except (TypeError, ValueError):
                 max_parallel = 4
             max_parallel = max(1, max_parallel)
@@ -2537,7 +2537,7 @@ class ExecutionEngine:
             return
         try:
             # 内核层不得反向 import AI 应用层（分层门禁 B1，
-            # `.semgrep/liuhao.yml` 的 liuhao-kernel-imports-ai-layer；
+            # `.semgrep/jarvis.yml` 的 jarvis-kernel-imports-ai-layer；
             # 文本护栏 tests/test_execution_tool_bridge.py 同禁）。工作区根的
             # 解析由索引模块自己完成（``workspace=None`` 时它自己取），
             # 内核只传事实（output/ids），不把应用层依赖带进来。

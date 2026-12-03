@@ -3,7 +3,7 @@
 Builds the host-command capability as a safe, config-gated subsystem:
 
   * production default is DENY at every layer (gate OFF, empty catalog, no grants);
-  * the global enablement gate (``LIUHAO_HOST_COMMAND_ENABLED``) is OFF by
+  * the global enablement gate (``JARVIS_HOST_COMMAND_ENABLED``) is OFF by
     default, mirroring the kernel enforcement control point -- flipping it ON later
     is a safe config/policy change, not a rebuild;
   * even when ON, the capability model stays default-DENY: only explicitly granted

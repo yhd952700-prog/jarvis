@@ -1,6 +1,6 @@
 """日志多进程安全与数据目录隔离的回归测试（P1-7）。
 
-真实缺陷：``config/logging.yaml`` 用相对路径 ``logs/liuhao.log``，两个网关从
+真实缺陷：``config/logging.yaml`` 用相对路径 ``logs/jarvis.log``，两个网关从
 同一仓库根启动时写同一个文件；stdlib ``RotatingFileHandler`` 一直持有句柄，
 Windows 上另一进程持有该文件时 ``doRollover`` 的改名必然
 ``PermissionError [WinError 32]``，该条记录被丢弃，文件继续超过 10 MiB
@@ -61,7 +61,7 @@ def _write_runtime_config(tmp_path: Path, log_path: Path, max_bytes: int, backup
 def test_two_processes_share_one_file_without_losing_records(tmp_path):
     logs = tmp_path / "logs"
     logs.mkdir()
-    log_path = logs / "liuhao.log"
+    log_path = logs / "jarvis.log"
     max_bytes = 32_768
     backups = 12
     per_process = 1_500
@@ -113,12 +113,12 @@ def test_two_processes_share_one_file_without_losing_records(tmp_path):
 def test_three_processes_with_background_task_keep_every_record(tmp_path):
     """网关 + 桌面壳 + 后台任务同时写一个文件：不丢、不重、不留半行。
 
-    这是用户现场的真实组合：网关进程写 ``liuhao.log``，桌面壳与后台任务
+    这是用户现场的真实组合：网关进程写 ``jarvis.log``，桌面壳与后台任务
     也会写同一个数据目录下的日志。断言与双进程用例一致，但并发度更高。
     """
     logs = tmp_path / "logs"
     logs.mkdir()
-    log_path = logs / "liuhao.log"
+    log_path = logs / "jarvis.log"
     max_bytes = 32_768
     backups = 12
     per_process = 1_000
@@ -163,12 +163,12 @@ def test_three_processes_with_background_task_keep_every_record(tmp_path):
 def test_error_channel_rotates_without_mixing_info(tmp_path):
     """``error.log`` 单独轮转：多进程并发时 ERROR 不丢，也不能混进 INFO。
 
-    ``error.log`` 是用户排障的"第一站"，但它和 ``liuhao.log`` 是两个独立的
+    ``error.log`` 是用户排障的"第一站"，但它和 ``jarvis.log`` 是两个独立的
     handler；只测 INFO 通道不能证明 ERROR 通道的上限与级别过滤也成立。
     """
     logs = tmp_path / "logs"
     logs.mkdir()
-    log_path = logs / "liuhao.log"
+    log_path = logs / "jarvis.log"
     max_bytes = 16_384
     backups = 12
     per_process = 800
@@ -215,8 +215,8 @@ def test_error_channel_rotates_without_mixing_info(tmp_path):
 
 
 def test_data_dir_relative_filenames_never_resolve_to_repo(monkeypatch, tmp_path):
-    monkeypatch.setenv("LIUHAO_DATA_DIR", str(tmp_path))
-    monkeypatch.delenv("LIUHAO_LOG_DIR", raising=False)
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path))
+    monkeypatch.delenv("JARVIS_LOG_DIR", raising=False)
     config = load_uvicorn_log_config(DEFAULT_LOG_CONFIG)
 
     for name in ("app_file", "error_file"):
@@ -232,19 +232,19 @@ def test_data_dir_relative_filenames_never_resolve_to_repo(monkeypatch, tmp_path
 
 
 def test_log_dir_env_isolates_instances(monkeypatch, tmp_path):
-    monkeypatch.setenv("LIUHAO_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path / "data"))
     instance = tmp_path / "instance-a"
-    monkeypatch.setenv("LIUHAO_LOG_DIR", str(instance))
+    monkeypatch.setenv("JARVIS_LOG_DIR", str(instance))
     config = load_uvicorn_log_config(DEFAULT_LOG_CONFIG)
     filename = Path(config["handlers"]["app_file"]["filename"])
-    assert filename == (instance / "liuhao.log").resolve()
+    assert filename == (instance / "jarvis.log").resolve()
 
 
 def test_absolute_filename_is_rebased_into_isolated_data_dir(monkeypatch, tmp_path):
     """安装包的绝对日志路径不得让隔离实例污染真实数据目录（回归断言）。
 
     soak 证据里的缺陷：``filename`` 写死为真实数据目录绝对路径时，
-    ``resolve_log_file`` 直接原样返回，即使设置了 ``LIUHAO_DATA_DIR``。
+    ``resolve_log_file`` 直接原样返回，即使设置了 ``JARVIS_DATA_DIR``。
     """
     real_data = tmp_path / "real-data"
     config_path = tmp_path / "logging.yaml"
@@ -254,7 +254,7 @@ def test_absolute_filename_is_rebased_into_isolated_data_dir(monkeypatch, tmp_pa
         "handlers:\n"
         "  app_file:\n"
         "    class: src.logging_config.MultiProcessRotatingFileHandler\n"
-        f"    filename: {real_data / 'logs' / 'liuhao.log'}\n"
+        f"    filename: {real_data / 'logs' / 'jarvis.log'}\n"
         "    maxBytes: 10485760\n"
         "    backupCount: 5\n"
         "root:\n"
@@ -263,22 +263,22 @@ def test_absolute_filename_is_rebased_into_isolated_data_dir(monkeypatch, tmp_pa
         encoding="utf-8",
     )
     isolated = tmp_path / "isolated"
-    monkeypatch.setenv("LIUHAO_DATA_DIR", str(isolated))
-    monkeypatch.delenv("LIUHAO_LOG_DIR", raising=False)
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(isolated))
+    monkeypatch.delenv("JARVIS_LOG_DIR", raising=False)
 
     filename = Path(
         load_uvicorn_log_config(config_path)["handlers"]["app_file"]["filename"]
     )
-    assert filename == (isolated / "logs" / "liuhao.log").resolve()
+    assert filename == (isolated / "logs" / "jarvis.log").resolve()
     assert real_data not in filename.parents
 
-    # 显式 LIUHAO_LOG_DIR 优先级更高，同样必须压过配置里的绝对路径。
+    # 显式 JARVIS_LOG_DIR 优先级更高，同样必须压过配置里的绝对路径。
     instance = tmp_path / "instance"
-    monkeypatch.setenv("LIUHAO_LOG_DIR", str(instance))
+    monkeypatch.setenv("JARVIS_LOG_DIR", str(instance))
     filename = Path(
         load_uvicorn_log_config(config_path)["handlers"]["app_file"]["filename"]
     )
-    assert filename == (instance / "liuhao.log").resolve()
+    assert filename == (instance / "jarvis.log").resolve()
     assert real_data not in filename.parents
 
 
@@ -291,7 +291,7 @@ def test_old_installed_config_is_upgraded_at_load_time(monkeypatch, tmp_path):
         "handlers:\n"
         "  app_file:\n"
         "    class: logging.handlers.RotatingFileHandler\n"
-        "    filename: logs/liuhao.log\n"
+        "    filename: logs/jarvis.log\n"
         "    maxBytes: 10485760\n"
         "    backupCount: 5\n"
         "root:\n"
@@ -299,10 +299,10 @@ def test_old_installed_config_is_upgraded_at_load_time(monkeypatch, tmp_path):
         "  handlers: [app_file]\n",
         encoding="utf-8",
     )
-    monkeypatch.setenv("LIUHAO_DATA_DIR", str(tmp_path))
-    monkeypatch.delenv("LIUHAO_LOG_DIR", raising=False)
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path))
+    monkeypatch.delenv("JARVIS_LOG_DIR", raising=False)
 
     config = load_uvicorn_log_config(old)
     handler = config["handlers"]["app_file"]
     assert handler["class"] == "src.logging_config.MultiProcessRotatingFileHandler"
-    assert Path(handler["filename"]) == (tmp_path / "logs" / "liuhao.log").resolve()
+    assert Path(handler["filename"]) == (tmp_path / "logs" / "jarvis.log").resolve()

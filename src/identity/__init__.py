@@ -1,7 +1,7 @@
 """
     ⚠️  NON-AUTHORITATIVE ARCHIVE — DO NOT IMPORT (PHASE 3.6 / T-M)
     =============================================================
-    This module is **not** the identity implementation LIUHAO uses. It is an
+    This module is **not** the identity implementation JARVIS uses. It is an
     archived, unaudited, zero-reference copy kept in place only so that the
     historical references to it (see below) do not dangle. It must not gain
     importers.

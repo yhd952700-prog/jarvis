@@ -31,7 +31,7 @@ Bot 记录落点
 本体一起持久化，不另建第二张表：
 
 - 员工（``src/ai/employee.py`` 的 ``Employee``）：字段 ``probation``，
-  经 ``EmployeeStore`` 序列化进 ``liuhao_employees.json``。
+  经 ``EmployeeStore`` 序列化进 ``jarvis_employees.json``。
 - 工作台 Bot（``src/workbench/store.py`` 的 bots 表）：字段
   ``probation``（TEXT 列存 JSON），经 ``create_bot`` 写入、
   ``set_bot_probation`` 更新。
@@ -69,7 +69,7 @@ import logging
 import time
 from typing import Any, Callable, Dict, Optional
 
-logger = logging.getLogger("liuhao.ai.probation")
+logger = logging.getLogger("jarvis.ai.probation")
 
 # ─── 状态与口径常量 ─────────────────────────────────────────────
 

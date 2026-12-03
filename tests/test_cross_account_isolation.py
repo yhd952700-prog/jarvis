@@ -29,15 +29,15 @@ import pytest
 from fastapi.testclient import TestClient
 
 _PROVIDER_ENVS = (
-    "LIUHAO_EMBEDDING_PROVIDER",
-    "LIUHAO_EMBEDDING_MODEL",
-    "LIUHAO_EMBEDDING_API_KEY",
-    "LIUHAO_KNOWLEDGE_ALLOW_MOCK",
+    "JARVIS_EMBEDDING_PROVIDER",
+    "JARVIS_EMBEDDING_MODEL",
+    "JARVIS_EMBEDDING_API_KEY",
+    "JARVIS_KNOWLEDGE_ALLOW_MOCK",
     "OPENAI_API_KEY",
     "OPENAI_BASE_URL",
     "OLLAMA_BASE_URL",
-    "LIUHAO_OLLAMA_BASE_URL",
-    "LIUHAO_ENV",
+    "JARVIS_OLLAMA_BASE_URL",
+    "JARVIS_ENV",
     "APP_ENV",
 )
 
@@ -69,12 +69,12 @@ def _make_tree(root: str = "boss", members=("alice", "bob")) -> None:
 def client(tmp_path, monkeypatch):
     for name in _PROVIDER_ENVS:
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("LIUHAO_ENV", "development")
-    monkeypatch.setenv("LIUHAO_KNOWLEDGE_ALLOW_MOCK", "1")
-    monkeypatch.setenv("LIUHAO_EMBEDDING_PROVIDER", "mock")
-    monkeypatch.setenv("LIUHAO_WORKSPACE_ROOT", str(tmp_path))
-    monkeypatch.setenv("LIUHAO_HUMAN_IDENTITIES_BACKEND", "file")
-    monkeypatch.setenv("LIUHAO_HUMAN_IDENTITIES_FILE", str(tmp_path / "humans.json"))
+    monkeypatch.setenv("JARVIS_ENV", "development")
+    monkeypatch.setenv("JARVIS_KNOWLEDGE_ALLOW_MOCK", "1")
+    monkeypatch.setenv("JARVIS_EMBEDDING_PROVIDER", "mock")
+    monkeypatch.setenv("JARVIS_WORKSPACE_ROOT", str(tmp_path))
+    monkeypatch.setenv("JARVIS_HUMAN_IDENTITIES_BACKEND", "file")
+    monkeypatch.setenv("JARVIS_HUMAN_IDENTITIES_FILE", str(tmp_path / "humans.json"))
 
     import src.kernels.identity as identity_module
     from src.gateway.ai_management import AIStateManager
@@ -582,7 +582,7 @@ def _spawn_project_writer(
         f"    store.create(f'项目-{tag}-{{i}}', '', creator='proc', owner_account_id='proc')\n"
     )
     env = dict(os.environ)
-    env["LIUHAO_WORKSPACE_ROOT"] = workspace
+    env["JARVIS_WORKSPACE_ROOT"] = workspace
     return subprocess.Popen(
         [sys.executable, "-c", script],
         cwd=repo_root,
@@ -604,7 +604,7 @@ def test_concurrent_multiprocess_project_creation_does_not_lose_records(tmp_path
         stdout, stderr = proc.communicate(timeout=120)
         assert proc.returncode == 0, stderr.decode("utf-8", errors="replace")
 
-    data_path = os.path.join(workspace, "liuhao_projects.json")
+    data_path = os.path.join(workspace, "jarvis_projects.json")
     with open(data_path, "r", encoding="utf-8") as handle:
         data = json.load(handle)
 

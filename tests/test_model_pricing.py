@@ -8,8 +8,8 @@ to be stuck in two ways at once:
 * even when set, the registry lives under ``data/``, which is gitignored --
   so any price written there was never committed and never shipped.
 
-This module pins the fix: paths are overridable (``$LIUHAO_MODEL_REGISTRY_FILE``
-/ ``$LIUHAO_MODEL_PRICING_FILE``) and default to the **repository root**, and
+This module pins the fix: paths are overridable (``$JARVIS_MODEL_REGISTRY_FILE``
+/ ``$JARVIS_MODEL_PRICING_FILE``) and default to the **repository root**, and
 prices come from ``config/model_pricing.json`` -- version-controlled, and copied
 into the release bundle because ``config/`` is in ``SOURCE_DIRS``.
 

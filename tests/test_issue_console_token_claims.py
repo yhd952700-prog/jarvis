@@ -3,7 +3,7 @@
 背景（真实缺陷，非假设）：脚本头部一直打印 ``scope=identity.scope``，但旧实现
 只传 ``subject``，于是签出的令牌 ``roles=[] / permissions=[] / metadata={}``。
 后果是"提示一套、读取一套"：``/v1/auth/me`` 读不到 scope，``/v1/models`` 的
-管理员闸门（admin 权限或 L0 主权）也读不到，本地唯一人类 ``liuhao``
+管理员闸门（admin 权限或 L0 主权）也读不到，本地唯一人类 ``jarvis``
 （``permissions=[]`` + ``scope=L0``）用它做写操作会被 403。
 
 这些用例锁住的是"脚本与登录路径同源"：声明直接取自身份记录，并断言该令牌
@@ -25,15 +25,15 @@ SCRIPT_PATH = REPO_ROOT / "scripts" / "issue_console_token.py"
 @pytest.fixture
 def script(monkeypatch, tmp_path):
     """独立的身份库 + 固定的 JWT 密钥，避免读到本机真实状态。"""
-    monkeypatch.setenv("LIUHAO_HUMAN_IDENTITIES_FILE", str(tmp_path / "humans.json"))
+    monkeypatch.setenv("JARVIS_HUMAN_IDENTITIES_FILE", str(tmp_path / "humans.json"))
     # 凭据文件也隔离：注册人类会写密码哈希，不能让用例碰本机真实文件。
-    monkeypatch.setenv("LIUHAO_AUTH_SECRETS_FILE", str(tmp_path / "auth_secrets.json"))
+    monkeypatch.setenv("JARVIS_AUTH_SECRETS_FILE", str(tmp_path / "auth_secrets.json"))
     # 身份注册表的完整性密钥是强制的：没有它，行无法被认证。
-    monkeypatch.setenv("LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY", "test-integrity-key")
-    monkeypatch.delenv("LIUHAO_HUMAN_IDENTITIES_BACKEND", raising=False)
-    monkeypatch.delenv("LIUHAO_HUMAN_IDENTITIES_DB", raising=False)
+    monkeypatch.setenv("JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY", "test-integrity-key")
+    monkeypatch.delenv("JARVIS_HUMAN_IDENTITIES_BACKEND", raising=False)
+    monkeypatch.delenv("JARVIS_HUMAN_IDENTITIES_DB", raising=False)
     # >=32 字节，避免 pyjwt 的 InsecureKeyLengthWarning 噪音（与正确性无关）。
-    monkeypatch.setenv("LIUHAO_JWT_SECRET", "unit-test-jwt-secret-0123456789ab")
+    monkeypatch.setenv("JARVIS_JWT_SECRET", "unit-test-jwt-secret-0123456789ab")
 
     import src.kernels.identity as identity_module
     monkeypatch.setattr(identity_module, "_global_manager", None)

@@ -192,7 +192,7 @@ def test_running_alembic_does_not_silence_loggers_created_before_it(db_path):
     """
     import logging
 
-    sentinel = logging.getLogger("liuhao.tests.migration_logging_sentinel")
+    sentinel = logging.getLogger("jarvis.tests.migration_logging_sentinel")
     sentinel.disabled = False
 
     _upgrade(db_path)

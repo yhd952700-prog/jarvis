@@ -60,7 +60,7 @@ class TestBuildProvider:
         assert isinstance(spec.embedder, HashingEmbedder)
 
     def test_openai_without_key_is_unavailable_not_faked(self, monkeypatch):
-        monkeypatch.delenv("LIUHAO_EMBEDDING_API_KEY", raising=False)
+        monkeypatch.delenv("JARVIS_EMBEDDING_API_KEY", raising=False)
         monkeypatch.delenv("OPENAI_API_KEY", raising=False)
         with pytest.raises(EmbeddingUnavailableError):
             evaluation.build_provider("openai")
@@ -165,7 +165,7 @@ class TestSearchConfigInjection:
 
 class TestHonestUnavailable:
     def test_auto_without_any_source_says_so(self, monkeypatch):
-        monkeypatch.delenv("LIUHAO_EMBEDDING_API_KEY", raising=False)
+        monkeypatch.delenv("JARVIS_EMBEDDING_API_KEY", raising=False)
         monkeypatch.delenv("OPENAI_API_KEY", raising=False)
         monkeypatch.setattr(evaluation, "probe_ollama", lambda *a, **k: None)
         report = evaluation.compare_providers(["auto"])
@@ -179,7 +179,7 @@ class TestHonestUnavailable:
 
 class TestComparisonTable:
     def test_hashing_row_is_reported_with_its_three_groups(self, monkeypatch):
-        monkeypatch.delenv("LIUHAO_EMBEDDING_API_KEY", raising=False)
+        monkeypatch.delenv("JARVIS_EMBEDDING_API_KEY", raising=False)
         monkeypatch.delenv("OPENAI_API_KEY", raising=False)
         monkeypatch.setattr(evaluation, "probe_ollama", lambda *a, **k: None)
         report = evaluation.compare_providers(["hashing"])

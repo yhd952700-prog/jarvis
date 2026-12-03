@@ -301,8 +301,8 @@
 
 三个闸是**独立故障域**，必须同时打开才注册工具：
 
-- `LIUHAO_AUTOMATION_ENABLED`（装配闸）：决定这个部署是否装配自动化能力。
-- `LIUHAO_AUTOMATION_BACKEND`（后端闸）：只接受本轮明确支持的后端名；当前仅 `fake`。
+- `JARVIS_AUTOMATION_ENABLED`（装配闸）：决定这个部署是否装配自动化能力。
+- `JARVIS_AUTOMATION_BACKEND`（后端闸）：只接受本轮明确支持的后端名；当前仅 `fake`。
 - 主体闸：`metadata.kind` 必须是 `human`；`service`、`unknown` 或解析失败一律关闭。
 
 决策理由：

@@ -207,8 +207,8 @@ SCAN_RULE_HIT_NAME = "scan_rule_hit.json"
 #: 内部审计事件名：诊断包因扫描规则命中而**整体**拒绝导出。
 BLOCKED_EVENT = "diagnostic.bundle.blocked"
 
-#: 审计事件写内部日志（liuhao.log / error.log），不返回给用户、不进诊断包。
-audit_log = logging.getLogger("liuhao.audit")
+#: 审计事件写内部日志（jarvis.log / error.log），不返回给用户、不进诊断包。
+audit_log = logging.getLogger("jarvis.audit")
 
 #: 包内日志成员的重命名表：避免把 "error" 这类词直接摆到用户面前，
 #: 让人误以为软件坏了。本机源文件名不变（仍是 ``error.log``），只改压缩包里的成员名。
@@ -312,8 +312,8 @@ def omitted_members_text(omitted) -> str:
     lines.append("")
     lines.append(
         "下一步：先退出贾维斯，把数据目录 logs 下的日志改名备份——"
-        "liuhao.log、error.log、desktop-gateway.log 都改，"
-        "例如把 .log 改成 .log.bak-日期（liuhao.log 变成 liuhao.log.bak-20261108）；"
+        "jarvis.log、error.log、desktop-gateway.log 都改，"
+        "例如把 .log 改成 .log.bak-日期（jarvis.log 变成 jarvis.log.bak-20261108）；"
         "不要直接删除，这些日志是排查证据。"
         "轮转文件（.log.1）建议一起改名：网关导出不收它，桌面导出会收。"
     )

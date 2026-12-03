@@ -9,7 +9,7 @@
    若将来有人把 passphrase 改为可空，本测试失败，提醒其会破坏
    加密设计与导入往返（导入侧同样必填口令解密）。
 2. 带 passphrase 的同一请求必须返回 200 且为合法备份
-   （bundle.format 为 liuhao.account.bundle.v1），即修复后前端
+   （bundle.format 为 jarvis.account.bundle.v1），即修复后前端
    发送的请求形是可用的。
 """
 from __future__ import annotations
@@ -49,5 +49,5 @@ def test_export_without_passphrase_is_422(_env):
         )
         assert resp2.status_code == 200, resp2.text
         body = resp2.json()
-        assert body["bundle"]["format"] == "liuhao.account.bundle.v1"
+        assert body["bundle"]["format"] == "jarvis.account.bundle.v1"
         assert body["scope"] == "all"

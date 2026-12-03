@@ -340,9 +340,9 @@ class MarineNavigationSolution(BaseSolution):
                 "weather routing, safety monitoring, and port arrival "
                 "optimization."
             ),
-            author="LiuHao AI OS",
+            author="Jarvis AI OS",
             tags=["marine", "navigation", "shipping", "weather-routing", "safety", "voyage-planning"],
-            min_liuhao_version="1.0.0",
+            min_jarvis_version="1.0.0",
         )
 
     def _build_config_schema(self) -> None:

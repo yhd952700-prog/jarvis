@@ -68,7 +68,7 @@ Slack ──(HTTPS webhook)──▶ Slack Adapter (api-gateway 插件)
 **Event Subscriptions** → Enable Events → Request URL 填：
 
 ```
-https://api.liuhao.example.com/integrations/slack/events
+https://api.jarvis.example.com/integrations/slack/events
 ```
 
 订阅 Bot Events：`app_mention`、`message.im`。
@@ -160,7 +160,7 @@ async def handle_mention(event: dict) -> None:
 | 字段 | 值 |
 |------|-----|
 | Command | `/agent` |
-| Request URL | `https://api.liuhao.example.com/integrations/slack/commands` |
+| Request URL | `https://api.jarvis.example.com/integrations/slack/commands` |
 | Short Description | 与智能体交互 |
 
 处理器：
@@ -308,7 +308,7 @@ blocks = [
 
 1. **签名验证**（上文 `verify_slack_signature`）：HMAC-SHA256 + 5 分钟时间窗防重放
 2. **事件去重**：`event_id` 幂等，Slack 重试不产生重复任务
-3. **权限映射**：Slack user_id → LiuHao 账号，未绑定用户只能使用只读命令
+3. **权限映射**：Slack user_id → Jarvis 账号，未绑定用户只能使用只读命令
 4. **频道白名单**：敏感操作（审批、配额调整）限定在私有频道
 
 频道到智能体的映射配置见下节。

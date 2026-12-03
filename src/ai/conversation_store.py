@@ -5,7 +5,7 @@
 还记得上一段对话"这件事此前不成立。
 
 本模块提供一个最小、诚实的会话存储：把「谁(principal)在第几轮(turn)说了什么
-(role/content)」落盘，让 ``LiuHaoAssistant`` 重启后能恢复多轮上下文。
+(role/content)」落盘，让 ``JarvisAssistant`` 重启后能恢复多轮上下文。
 
 设计对齐 audit kernel 的 ``AuditStore``：SQLite + WAL + 全局单例 + D 盘默认路径，
 不另起一套存储约定。principal 即隔离维度，天然支持后续多用户/session 隔离。
@@ -50,7 +50,7 @@ _PROJECT_ROOT = os.path.dirname(
 # 保证已经返回成功的轮次在断电后仍可恢复；可用环境变量降级。
 _SYNC_LEVELS = {"OFF", "NORMAL", "FULL", "EXTRA"}
 _CONVERSATION_SYNCHRONOUS = (
-    os.environ.get("LIUHAO_CONVERSATION_SYNCHRONOUS") or "FULL"
+    os.environ.get("JARVIS_CONVERSATION_SYNCHRONOUS") or "FULL"
 ).strip().upper()
 if _CONVERSATION_SYNCHRONOUS not in _SYNC_LEVELS:
     _CONVERSATION_SYNCHRONOUS = "FULL"
@@ -59,17 +59,17 @@ _LEGACY_DB_PATH = os.path.join(_PROJECT_ROOT, "conversation_store.db")
 # 并发写入：读-改-写冲突是「数据库正忙」的瞬时状态，必须显式等待而不是
 # 依赖 sqlite3.connect 的隐式 5s；再叠加有界重试覆盖备份/导入等长写者。
 _CONVERSATION_BUSY_TIMEOUT_MS = int(
-    os.environ.get("LIUHAO_CONVERSATION_BUSY_TIMEOUT_MS") or "15000"
+    os.environ.get("JARVIS_CONVERSATION_BUSY_TIMEOUT_MS") or "15000"
 )
 _CONVERSATION_LOCK_RETRY_ATTEMPTS = 3
 _CONVERSATION_LOCK_RETRY_BASE_SECONDS = 1.5
 
 
 def _default_db_path() -> str:
-    """会话库落盘路径：``CONVERSATION_DB_PATH`` > ``LIUHAO_DATA_DIR`` > 历史默认。
+    """会话库落盘路径：``CONVERSATION_DB_PATH`` > ``JARVIS_DATA_DIR`` > 历史默认。
 
     必须按调用时求值：测试/隔离脚本常常在模块导入之后才设置环境变量，若在
-    导入期算成常量，再设 ``LIUHAO_DATA_DIR`` 也回不到数据目录。
+    导入期算成常量，再设 ``JARVIS_DATA_DIR`` 也回不到数据目录。
     """
     return resolve_store_path(
         "conversation_store.db",
@@ -168,14 +168,14 @@ def _snippet(content: str, query: str, width: int = 60) -> str:
 
 
 def _session_id_from_key(principal_id: str, principal: Optional[str]) -> str:
-    """把持久化键还原成会话名（新键 liuhao-{principal}-{session}，旧键 liuhao-{session}）。"""
+    """把持久化键还原成会话名（新键 jarvis-{principal}-{session}，旧键 jarvis-{session}）。"""
     raw = str(principal_id or "")
     if principal:
-        prefix = f"liuhao-{principal}-"
+        prefix = f"jarvis-{principal}-"
         if raw.startswith(prefix):
             return raw[len(prefix):]
-    if raw.startswith("liuhao-"):
-        return raw[len("liuhao-"):]
+    if raw.startswith("jarvis-"):
+        return raw[len("jarvis-"):]
     return raw
 
 
@@ -792,13 +792,13 @@ class ConversationStore:
 
         键口径兼容两代：
 
-        * 新键 ``liuhao-{principal}-{session}``（当前版本）；
-        * 旧键 ``liuhao-{session}``（0.1.0；``session`` 往往自带 ``liuhao-``
-          前缀，故旧行形如 ``liuhao-liuhao-session-xxx``）。
+        * 新键 ``jarvis-{principal}-{session}``（当前版本）；
+        * 旧键 ``jarvis-{session}``（0.1.0；``session`` 往往自带 ``jarvis-``
+          前缀，故旧行形如 ``jarvis-jarvis-session-xxx``）。
 
         ``allow_legacy`` 只对根主体/全局视图开放：旧键没有主体段，无法区分
         归属；把它开放给普通成员会暴露别人的会话名。``known_principals`` 用于
-        排除"其实是别人新键"的行（例如 ``liuhao-alice-chat``）。
+        排除"其实是别人新键"的行（例如 ``jarvis-alice-chat``）。
         """
         with self._lock:
             rows = self._conn.execute(
@@ -811,9 +811,9 @@ class ConversationStore:
         ]
         for (raw,) in rows:
             principal_id = str(raw or "")
-            if not principal_id.startswith("liuhao-"):
+            if not principal_id.startswith("jarvis-"):
                 continue
-            rest = principal_id[len("liuhao-"):]
+            rest = principal_id[len("jarvis-"):]
             if not rest:
                 continue
             if principal is None:
@@ -986,13 +986,13 @@ class ConversationStore:
     ) -> str:
         """从会话键解析账号归属：按**已知账号最长匹配**，不按前缀猜测。
 
-        ``liuhao-prefix-child-s1`` 同时以 ``liuhao-prefix-`` 开头，但已知账号里
+        ``jarvis-prefix-child-s1`` 同时以 ``jarvis-prefix-`` 开头，但已知账号里
         有更长的 ``prefix-child``，因此归属是 ``prefix-child`` 而不是 ``prefix``。
         """
         pid = str(principal_id or "")
-        if not pid.startswith("liuhao-"):
+        if not pid.startswith("jarvis-"):
             return pid
-        rest = pid[len("liuhao-"):]
+        rest = pid[len("jarvis-"):]
         for candidate in sorted(
             {str(item) for item in known_principals if item}, key=len, reverse=True
         ):

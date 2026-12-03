@@ -32,30 +32,30 @@ def _write(path: Path, data: bytes) -> None:
 def _make_lock(root: Path, *, isc_content: bytes | None = None) -> Path:
     lock = root / "release-lock"
     isc = isc_content or b'#define AppVersion "@VERSION@"\nDefaultDirName={code:GetDefaultDir}\n'
-    _write(lock / "installer" / "liuhao.iss", isc)
+    _write(lock / "installer" / "jarvis.iss", isc)
     spec = {
-        "schema": "liuhao.release-lock.files/1",
+        "schema": "jarvis.release-lock.files/1",
         "files": [
             {
-                "target": "installer/liuhao.iss",
-                "source": "installer/liuhao.iss",
+                "target": "installer/jarvis.iss",
+                "source": "installer/jarvis.iss",
                 "mode": "normalized",
             }
         ],
     }
     _write(lock / "FILES.json", json.dumps(spec, ensure_ascii=False).encode("utf-8"))
 
-    normalized = normalize_content("installer/liuhao.iss", "normalized", isc)
+    normalized = normalize_content("installer/jarvis.iss", "normalized", isc)
     manifest = {
-        "schema": "liuhao.release-lock/1",
+        "schema": "jarvis.release-lock/1",
         "seq": 1,
         "source_commit": "0" * 40,
         "stamped_at": "2026-11-11T00:00:00+00:00",
         "git_author": "test",
         "entries": [
             {
-                "target": "installer/liuhao.iss",
-                "source": "installer/liuhao.iss",
+                "target": "installer/jarvis.iss",
+                "source": "installer/jarvis.iss",
                 "mode": "normalized",
                 "sha256": sha256_bytes(normalized),
                 "size": len(normalized),
@@ -76,23 +76,23 @@ def _make_lock(root: Path, *, isc_content: bytes | None = None) -> Path:
 
 @pytest.mark.skipif(os.name != "nt", reason="安装目标白名单是 Windows 安装布局（D:\\ 盘符），非 Windows 上无意义")
 def test_install_target_guard_accepts_test_and_rejects_live():
-    install, data = paths.assert_safe_test_target(r"D:\LiuHaoTest", r"D:\LiuHaoTestData")
-    assert install.name == "LiuHaoTest"
-    assert data.name == "LiuHaoTestData"
+    install, data = paths.assert_safe_test_target(r"D:\JarvisTest", r"D:\JarvisTestData")
+    assert install.name == "JarvisTest"
+    assert data.name == "JarvisTestData"
 
     with pytest.raises(paths.UnsafeTargetError):
-        paths.assert_safe_test_target(r"D:\LiuHao", r"D:\LiuHaoTestData")
+        paths.assert_safe_test_target(r"D:\Jarvis", r"D:\JarvisTestData")
     with pytest.raises(paths.UnsafeTargetError):
-        paths.assert_safe_test_target(r"D:\LiuHaoTest", r"D:\LiuHaoData")
+        paths.assert_safe_test_target(r"D:\JarvisTest", r"D:\JarvisData")
     with pytest.raises(paths.UnsafeTargetError):
-        paths.assert_safe_test_target(r"D:\LiuHaoTest\..\LiuHao", r"D:\LiuHaoTestData")
+        paths.assert_safe_test_target(r"D:\JarvisTest\..\Jarvis", r"D:\JarvisTestData")
     with pytest.raises(paths.UnsafeTargetError):
-        paths.assert_safe_test_target(r"D:\Temp\Elsewhere", r"D:\LiuHaoTestData")
+        paths.assert_safe_test_target(r"D:\Temp\Elsewhere", r"D:\JarvisTestData")
 
 
 def test_normalize_version_line_only():
     raw = b'#define AppVersion "0.2.2"\r\nOther=1\r\n'
-    out = normalize_content("installer/liuhao.iss", "normalized", raw)
+    out = normalize_content("installer/jarvis.iss", "normalized", raw)
     assert b'"@VERSION@"' in out
     assert b"Other=1" in out
     assert normalize_content("src/version.py", "exact", raw) == raw
@@ -116,15 +116,15 @@ def test_verify_manifest_pass(tmp_path: Path):
 
 def test_verify_manifest_reports_expected_actual_and_lines(tmp_path: Path):
     lock = _make_lock(tmp_path)
-    tampered = b'#define AppVersion "@VERSION@"\nDefaultDirName=C:\\Users\\Public\\LiuHao\n'
-    _write(lock / "installer" / "liuhao.iss", tampered)
+    tampered = b'#define AppVersion "@VERSION@"\nDefaultDirName=C:\\Users\\Public\\Jarvis\n'
+    _write(lock / "installer" / "jarvis.iss", tampered)
 
     result = verify_manifest(tmp_path, lock)
     assert result.ok is False
     assert result.exit_code == 1
     assert len(result.failures) == 1
     failure = result.failures[0]
-    assert failure.target == "installer/liuhao.iss"
+    assert failure.target == "installer/jarvis.iss"
     assert failure.expected_sha256 != failure.actual_sha256
     assert failure.diff_unavailable is True  # 测试仓库没有对应提交
 
@@ -178,8 +178,8 @@ def test_policy_requires_refusal_list_and_test_targets(tmp_path: Path):
     lock.mkdir()
     policy = {
         "max_consecutive_failures": 3,
-        "target_install_dir": r"D:\LiuHaoTest",
-        "target_data_dir": r"D:\LiuHaoTestData",
+        "target_install_dir": r"D:\JarvisTest",
+        "target_data_dir": r"D:\JarvisTestData",
         "package_refusal": {"lock_files": ["release-lock/scripts/release/package-frozen.ps1"]},
     }
     (lock / "policy.json").write_text(json.dumps(policy), encoding="utf-8")
@@ -192,7 +192,7 @@ def test_policy_requires_refusal_list_and_test_targets(tmp_path: Path):
         load_policy(lock)
 
     policy["package_refusal"] = {"lock_files": ["x"]}
-    policy["target_install_dir"] = r"D:\LiuHao"
+    policy["target_install_dir"] = r"D:\Jarvis"
     (lock / "policy.json").write_text(json.dumps(policy), encoding="utf-8")
     with pytest.raises(paths.UnsafeTargetError):
         load_policy(lock)
@@ -201,13 +201,13 @@ def test_policy_requires_refusal_list_and_test_targets(tmp_path: Path):
 @pytest.mark.skipif(os.name != "nt", reason="卸载/停服守卫的白名单断言基于 Windows 安装布局（D:\\ 盘符）")
 def test_uninstall_and_stop_installed_reject_live_targets():
     """卸载/停服同样只许落测试目录：碰到线上目录必须在动手之前就拒绝。"""
-    for live in (r"D:\LiuHao", r"D:\LiuHaoData", r"D:\LiuHao\logs", r"D:\LiuHaoSmoke\..\LiuHao"):
+    for live in (r"D:\Jarvis", r"D:\JarvisData", r"D:\Jarvis\logs", r"D:\JarvisSmoke\..\Jarvis"):
         with pytest.raises(paths.UnsafeTargetError):
             install.uninstall(Path(live))
         with pytest.raises(paths.UnsafeTargetError):
             install.stop_installed(Path(live))
 
     # 测试目录放行：该目录没装过，两个函数都只做一次存在性检查后直接返回。
-    probe = Path(r"D:\LiuHaoSmoke\guard-probe-not-installed")
+    probe = Path(r"D:\JarvisSmoke\guard-probe-not-installed")
     assert install.uninstall(probe) is None
     assert install.stop_installed(probe) is None

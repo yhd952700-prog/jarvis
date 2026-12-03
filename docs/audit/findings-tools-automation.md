@@ -4,8 +4,8 @@
 - 范围：工具注册/调用、MCP 与插件接口、任务调度、工作流恢复、权限边界、审计留痕
 - 不包含：插件页 UI 列表（另有专人）、`src/desktop/**`、`packaging/**`、`installer/**` 的写操作
 - 约束：未修改任何产品代码，未 commit，未 git stash；所有真实调用均在独立临时数据目录执行
-- 证据目录：`%LOCALAPPDATA%\Temp\liuhao-audit`（临时探针脚本与隔离 SQLite，不在仓库内）
-- 环境：Windows；`.venv` Python；`AUDIT_DB_PATH` / `MEMORY_DB_PATH` / `PERSONAL_CONTEXT_DB_PATH` / `LIUHAO_REMINDERS_DB` / `LIUHAO_LOCAL_SCHEDULER_DB` 全部指向临时目录；`LIUHAO_MCP_ADAPTER_ENABLED=0`
+- 证据目录：`%LOCALAPPDATA%\Temp\jarvis-audit`（临时探针脚本与隔离 SQLite，不在仓库内）
+- 环境：Windows；`.venv` Python；`AUDIT_DB_PATH` / `MEMORY_DB_PATH` / `PERSONAL_CONTEXT_DB_PATH` / `JARVIS_REMINDERS_DB` / `JARVIS_LOCAL_SCHEDULER_DB` 全部指向临时目录；`JARVIS_MCP_ADAPTER_ENABLED=0`
 
 ## 结论摘要
 
@@ -53,7 +53,7 @@
 
 - **编号**：TOOL-01
 - **模块**：工具注册表 / 智能体工具调用 / 审计
-- **文件:行号**：`src/ai/tool_registry.py:124-153`（`execute` 只有 `@observe`）；`src/ai/tools_local.py:777,801,830,855,881,902`（6 个工具声明 `audit_policy="p9.tool.execute"`）；`src/ai/liuhao.py:1029-1042,1124-1136,1139-1205`（智能体调用工具后直接回填结果，不写审计）；`src/ai/observability.py:131-235`（ENTER 的 args 只在 DEBUG，ERROR 只记异常类名，phase 固定为 `tool_registry.execute`）
+- **文件:行号**：`src/ai/tool_registry.py:124-153`（`execute` 只有 `@observe`）；`src/ai/tools_local.py:777,801,830,855,881,902`（6 个工具声明 `audit_policy="p9.tool.execute"`）；`src/ai/jarvis.py:1029-1042,1124-1136,1139-1205`（智能体调用工具后直接回填结果，不写审计）；`src/ai/observability.py:131-235`（ENTER 的 args 只在 DEBUG，ERROR 只记异常类名，phase 固定为 `tool_registry.execute`）
 - **表现**：
   - 工具的注册/审批/激活/停用/吊销都有 `@audited("p9.tool.*")`，唯独真正执行没有。
   - 声明在 `Tool.audit_policy` 上的 `p9.tool.execute` 从未被读取，纯装饰。
@@ -70,7 +70,7 @@
   2. 审计 details 只写“参数摘要”：字段名 + 类型 + 长度 + sha256；敏感字段（path、query、content、token）不写明文，复用 `src/automation/audit.py:76-104` 的摘要策略。
   3. 记录 `tool_id`、`capability`、`outcome`、`error_class`、`error_summary`、`duration_ms`、`turn_id/task_id`；失败也写（当前 `ActionResult(success=False)` 要在返回前落审计）。
   4. `model` 的 `permission` 要么执行、要么删字段，避免形成“声明了管控但没人执行”的假安全。
-- **需要改的文件**：`src/ai/tool_registry.py`、`src/ai/liuhao.py`、相关单测；可选 `src/ai/observability.py` 把工具名放进 phase。
+- **需要改的文件**：`src/ai/tool_registry.py`、`src/ai/jarvis.py`、相关单测；可选 `src/ai/observability.py` 把工具名放进 phase。
 - **验证方法**：隔离审计库 → 调一次成功工具、一次必失败工具、一次越权工具 → 审计库应新增 3 条 `p9.tool.execute`，含 principal、tool_id、参数摘要哈希、outcome 与错误摘要；用 `audit_query` 能按失败过滤出来。
 - **等级**：P1
 - **状态**：OPEN
@@ -79,7 +79,7 @@
 
 - **编号**：TOOL-02
 - **模块**：智能体文件工具 / WorldInterface
-- **文件:行号**：`src/ai/world_interface.py:150-180`（`read_file` 直接 `open()` + `read_text`，无 timeout）；`src/ai/tool_registry.py:124-153`（执行层无超时）；`src/ai/liuhao.py:1029-1042`（同步调用发生在 async 生成器内）
+- **文件:行号**：`src/ai/world_interface.py:150-180`（`read_file` 直接 `open()` + `read_text`，无 timeout）；`src/ai/tool_registry.py:124-153`（执行层无超时）；`src/ai/jarvis.py:1029-1042`（同步调用发生在 async 生成器内）
 - **表现**：`read_file(path="CON")` 或 `"COM1"` 会打开 Windows 控制台/串口设备并一直等待，不会返回；`NUL` 立即返回空串。由于调用是同步的，单个工具调用会卡住整个后端事件循环。
 - **是否复现**：已复现。
   - 命令：`python probe_devices.py`（子进程 + 5s 超时保护，避免卡死审计进程）。
@@ -92,7 +92,7 @@
   2. `ToolRegistry.execute` 增加受控超时（例如 30s）并在线程池执行：`asyncio.to_thread` + `wait_for`，避免阻塞事件循环。
   3. 对文件读取使用 `os.stat` 上限 + 分块读取；命名管道/FIFO 直接拒绝。
   4. 同时给 `python_compute` 的 `timeout` 参数 clamp（如 1–60s），禁止模型传 3600。
-- **需要改的文件**：`src/ai/world_interface.py`、`src/ai/tool_registry.py`、`src/ai/liuhao.py`、`src/ai/tools_local.py`（timeout clamp）。
+- **需要改的文件**：`src/ai/world_interface.py`、`src/ai/tool_registry.py`、`src/ai/jarvis.py`、`src/ai/tools_local.py`（timeout clamp）。
 - **验证方法**：`read_file("CON")` / `read_file("COM1")` 在 1s 内返回中文“不支持的设备路径”；并发发起一个聊天请求，确认不被阻塞；`python_compute(timeout=3600)` 被 clamp 或直接拒绝。
 - **等级**：P2
 - **状态**：OPEN
@@ -101,7 +101,7 @@
 
 - **编号**：TOOL-03
 - **模块**：工具调用结果 / 智能体上下文
-- **文件:行号**：`src/ai/tools_local.py:84-140`（python_compute 直接返回完整 stdout/result，无截断）；`src/ai/liuhao.py:394-423`（`_tool_output_text` 不做长度限制）；对照 `src/ai/tools/kernel_tools.py:296-318`（`read_file` 有 20000 字符截断）
+- **文件:行号**：`src/ai/tools_local.py:84-140`（python_compute 直接返回完整 stdout/result，无截断）；`src/ai/jarvis.py:394-423`（`_tool_output_text` 不做长度限制）；对照 `src/ai/tools/kernel_tools.py:296-318`（`read_file` 有 20000 字符截断）
 - **表现**：`python_compute` 打印 20 万字符时，工具结果 `result_chars=200002`、`stdout_chars=400004`、序列化后 `600075` 字符，全部原样拼进模型消息。
 - **是否复现**：已复现。
   - 命令：`python probe_tools.py`。
@@ -114,7 +114,7 @@
   1. 在 `ToolRegistry.execute` 或 `_tool_output_text` 增加统一上限（建议 32k–64k 字符），超出部分截断并加“已截断，完整结果见文件”提示。
   2. 大结果落盘到工作区临时文件，工具结果只回路径 + 摘要 + 前 N 行。
   3. 对 `python_compute` 限制 stdout/result 总量，超限直接返回“输出过大”而不是继续。
-- **需要改的文件**：`src/ai/tool_registry.py`（统一策略）、`src/ai/liuhao.py`、`src/ai/tools_local.py`。
+- **需要改的文件**：`src/ai/tool_registry.py`（统一策略）、`src/ai/jarvis.py`、`src/ai/tools_local.py`。
 - **验证方法**：同一输出 20 万字符，工具反馈长度 ≤ 64k；模型消息里出现截断标记；完整内容可在工作区文件找到。
 - **等级**：P2
 - **状态**：OPEN
@@ -202,7 +202,7 @@
 
 - **编号**：TOOL-07
 - **模块**：智能体工具结果呈现
-- **文件:行号**：`src/ai/liuhao.py:394-423`（空串直接返回）；`src/ai/world_interface.py:172-180`（`read_text` 固定 UTF-8，异常原样上抛）；`src/ai/liuhao.py:1139-1205`（异常 `str(exc)` 直接进 tool result）
+- **文件:行号**：`src/ai/jarvis.py:394-423`（空串直接返回）；`src/ai/world_interface.py:172-180`（`read_text` 固定 UTF-8，异常原样上抛）；`src/ai/jarvis.py:1139-1205`（异常 `str(exc)` 直接进 tool result）
 - **表现**：
   - 读 0 字节文件 → 工具反馈长度 0，模型只看到 `[工具 read_file 结果]` 后没有内容。
   - 读二进制/GBK 文件 → `读取失败：'utf-8' codec can't decode byte 0xff in position 0: invalid start byte`。
@@ -216,7 +216,7 @@
   1. 空结果统一回“工具返回空结果（文件 0 字节）”，并附文件大小/类型。
   2. 读取前用 `chardet`/字节嗅探判断文本/二进制；二进制拒绝并提示“这不是文本文件”。
   3. 非 UTF-8 中文可试 `GB18030`，失败再报“文件编码不支持，请转成 UTF-8”。
-- **需要改的文件**：`src/ai/world_interface.py`、`src/ai/liuhao.py`、`src/ai/tools/kernel_tools.py`。
+- **需要改的文件**：`src/ai/world_interface.py`、`src/ai/jarvis.py`、`src/ai/tools/kernel_tools.py`。
 - **验证方法**：同一组探针文件：空文件有明确提示；二进制返回中文“非文本”；GBK 正常读出或给出可操作建议。
 - **等级**：P3
 - **状态**：OPEN
@@ -324,7 +324,7 @@
 
 - **编号**：TOOL-12
 - **模块**：工具接口契约
-- **文件:行号**：`src/ai/tools_local.py:762-780`（L-Core schema 是 `{"path":"str"}` 旧格式）；`src/ai/tools/kernel_tools.py:341-345`（智能体 schema 是标准 JSON Schema）；`src/ai/liuhao.py:394-423`（返回 str/JSON/中文 prose 混合）
+- **文件:行号**：`src/ai/tools_local.py:762-780`（L-Core schema 是 `{"path":"str"}` 旧格式）；`src/ai/tools/kernel_tools.py:341-345`（智能体 schema 是标准 JSON Schema）；`src/ai/jarvis.py:394-423`（返回 str/JSON/中文 prose 混合）
 - **表现**：
   - 两套工具面 schema 格式不同：一套是 JSON Schema，一套是“字段名→类型字符串”。
   - 返回值有的为原始文本（`read_file`），有的为 JSON 字符串（`python_compute/system_status/manage_reminders`），有的为中文 prose（`search_memory` 缺参提示）。
@@ -383,7 +383,7 @@
 3. **自动化观察/点击工具未真调**：三重闸门默认关闭，非 human principal 下 `build_observation_tools` 返回空；强行开启会触碰真实桌面/窗口，超出“只读隔离”边界。已通过能力清单确认智能体面无自动化工具。
 4. **`src/desktop/**`、`packaging/**`、`installer/**` 未读写**，插件页 UI 列表未查。
 5. **DST 未真实跨时钟验证**：仅验证本地 tz 为固定 offset（`datetime.timezone`）且 1 月/7 月偏移相同，据此判断无 DST 规则；未改系统时钟。
-6. **密钥扫描范围**：工具/MCP/插件/调度相关源码；未读取用户真实配置文件（`~/.liuhao/config` 等），因此“无明文密钥”结论只覆盖仓库代码与测试桩。
+6. **密钥扫描范围**：工具/MCP/插件/调度相关源码；未读取用户真实配置文件（`~/.jarvis/config` 等），因此“无明文密钥”结论只覆盖仓库代码与测试桩。
 
 ## 最该先修的 5 条
 

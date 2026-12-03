@@ -80,35 +80,35 @@ class _CloudStub:
 @pytest.fixture()
 def cloud(monkeypatch):
     stub = _CloudStub()
-    monkeypatch.setenv("LIUHAO_VOICE_OPENAI_BASE_URL", stub.base_url)
-    monkeypatch.setenv("LIUHAO_VOICE_OPENAI_KEY", "sk-test-secret-key")
+    monkeypatch.setenv("JARVIS_VOICE_OPENAI_BASE_URL", stub.base_url)
+    monkeypatch.setenv("JARVIS_VOICE_OPENAI_KEY", "sk-test-secret-key")
     yield stub
     stub.close()
 
 
 class TestProviderSelection:
     def test_default_is_local(self, monkeypatch):
-        monkeypatch.delenv("LIUHAO_VOICE_STT_PROVIDER", raising=False)
-        monkeypatch.delenv("LIUHAO_VOICE_TTS_PROVIDER", raising=False)
+        monkeypatch.delenv("JARVIS_VOICE_STT_PROVIDER", raising=False)
+        monkeypatch.delenv("JARVIS_VOICE_TTS_PROVIDER", raising=False)
         assert voice_providers.configured_provider("stt") == "local"
         assert voice_providers.configured_provider("tts") == "local"
         assert isinstance(voice_providers.get_stt_provider(), voice_providers.LocalSttProvider)
 
     def test_env_selects_cloud(self, monkeypatch, cloud):
-        monkeypatch.setenv("LIUHAO_VOICE_STT_PROVIDER", "openai")
+        monkeypatch.setenv("JARVIS_VOICE_STT_PROVIDER", "openai")
         assert isinstance(voice_providers.get_stt_provider(), voice_providers.OpenAiSttProvider)
 
     def test_cloud_without_config_is_honest(self, monkeypatch):
-        monkeypatch.setenv("LIUHAO_VOICE_STT_PROVIDER", "openai")
-        monkeypatch.delenv("LIUHAO_VOICE_OPENAI_BASE_URL", raising=False)
-        monkeypatch.delenv("LIUHAO_VOICE_OPENAI_KEY", raising=False)
+        monkeypatch.setenv("JARVIS_VOICE_STT_PROVIDER", "openai")
+        monkeypatch.delenv("JARVIS_VOICE_OPENAI_BASE_URL", raising=False)
+        monkeypatch.delenv("JARVIS_VOICE_OPENAI_KEY", raising=False)
         with pytest.raises(EngineUnavailableError):
             voice_providers.get_stt_provider().transcribe(b"x", "a.webm")
 
 
 class TestCloudProviders:
     def test_stt_round_trip(self, monkeypatch, cloud):
-        monkeypatch.setenv("LIUHAO_VOICE_STT_PROVIDER", "openai")
+        monkeypatch.setenv("JARVIS_VOICE_STT_PROVIDER", "openai")
         result = voice_providers.get_stt_provider().transcribe(b"fake-audio", "rec.webm", "zh")
         assert result.text == "贾维斯，帮我记个事"
         assert result.engine == "openai-audio"
@@ -117,7 +117,7 @@ class TestCloudProviders:
         assert b"whisper-1" in call["body"]
 
     def test_tts_round_trip_and_voice_fallback(self, monkeypatch, cloud):
-        monkeypatch.setenv("LIUHAO_VOICE_TTS_PROVIDER", "openai")
+        monkeypatch.setenv("JARVIS_VOICE_TTS_PROVIDER", "openai")
         # 传本机 Kokoro 音色名 → 必须回落到云端默认音色，不许原样发出去
         result = voice_providers.get_tts_provider().synthesize("你好", voice="zm_010")
         assert result.wav_bytes == b"RIFF-fake-wav-bytes"
@@ -127,8 +127,8 @@ class TestCloudProviders:
 
     def test_cloud_failure_is_neutral_and_key_free(self, monkeypatch):
         stub = _CloudStub(fail=True)
-        monkeypatch.setenv("LIUHAO_VOICE_OPENAI_BASE_URL", stub.base_url)
-        monkeypatch.setenv("LIUHAO_VOICE_OPENAI_KEY", "sk-test-secret-key")
+        monkeypatch.setenv("JARVIS_VOICE_OPENAI_BASE_URL", stub.base_url)
+        monkeypatch.setenv("JARVIS_VOICE_OPENAI_KEY", "sk-test-secret-key")
         try:
             with pytest.raises(RuntimeError) as info:
                 voice_providers.OpenAiSttProvider().transcribe(b"x", "a.webm")

@@ -14,7 +14,7 @@ Two things are asserted:
    degradation is Linux-only (the precision direction -- a misattributed
    limitation is how a gap gets filed under the wrong owner and never fixed).
 
-Also covered: the ``LIUHAO_BENCH_PROFILE`` override, which forces the profile
+Also covered: the ``JARVIS_BENCH_PROFILE`` override, which forces the profile
 key and can therefore make a numeric comparison across hardware that was never
 baselined. That stays a PASS -- turning it red would be a false red for teams
 that legitimately pin a self-hosted runner -- but the reason must say so.

@@ -1,4 +1,4 @@
-"""Agent management CLI commands for LiuHao AI OS.
+"""Agent management CLI commands for Jarvis AI OS.
 
 Provides command-line interface for managing AI agents including:
 - agent list, agent create, agent get, agent delete

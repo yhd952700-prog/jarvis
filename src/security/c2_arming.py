@@ -3,7 +3,7 @@
 The gap this closes
 -------------------
 C-2 (the blocking gate for HIGH/CRITICAL kernel actions) is armed by exactly
-one control point: the ``LIUHAO_KERNEL_POLICY_ENFORCE`` environment variable
+one control point: the ``JARVIS_KERNEL_POLICY_ENFORCE`` environment variable
 (``docker-compose.prod.yml`` sets it to ``CRITICAL`` per D24). Every one of the
 ~43 production decoration points deliberately passes ``enforce=False`` -- that
 is the C-4 "single control point" design, and it is correct.
@@ -217,7 +217,7 @@ def evaluate_c2_arming(
     full_mode = authority_mode == "full"
     #: 全权模式下必须说清"闸本身还武装着"，否则运维会误以为闸被清空了。
     full_note = (
-        "完全授权模式（LIUHAO_AUTHORITY_MODE=full）：闸仍然武装，但对所有执行"
+        "完全授权模式（JARVIS_AUTHORITY_MODE=full）：闸仍然武装，但对所有执行"
         "主体（用户手动派活、AI 员工、定时任务、自主接活、多级委派）一律放行，"
         "改为完整审计留痕。收回全权立即生效，无需重启。"
     )
@@ -231,7 +231,7 @@ def evaluate_c2_arming(
             enforced_actions=(),
             config_error=config_error,
             error=(
-                f"{snapshot.get('env_var', 'LIUHAO_KERNEL_POLICY_ENFORCE')} is invalid "
+                f"{snapshot.get('env_var', 'JARVIS_KERNEL_POLICY_ENFORCE')} is invalid "
                 f"({config_error}) -- it resolved to ZERO armed actions, so HIGH/CRITICAL "
                 "kernel actions are RECORD-ONLY, not blocked"
             ),
@@ -247,7 +247,7 @@ def evaluate_c2_arming(
             enforced_actions=(),
             config_error=None,
             error=(
-                f"{snapshot.get('env_var', 'LIUHAO_KERNEL_POLICY_ENFORCE')} resolved to "
+                f"{snapshot.get('env_var', 'JARVIS_KERNEL_POLICY_ENFORCE')} resolved to "
                 "nothing enforced: HIGH/CRITICAL kernel actions are RECORD-ONLY, not "
                 "blocked. This deployment declares production, which is expected to arm "
                 "at least CRITICAL (D24)"
@@ -277,7 +277,7 @@ def evaluate_c2_arming(
         config_error=None,
         error=None,
         note=(
-            f"{snapshot.get('env_var', 'LIUHAO_KERNEL_POLICY_ENFORCE')} is unset/empty and "
+            f"{snapshot.get('env_var', 'JARVIS_KERNEL_POLICY_ENFORCE')} is unset/empty and "
             "this deployment does not declare production: kernel actions are record-only "
             "by configuration choice. Set it (e.g. CRITICAL) to arm the blocking gate"
             + (f" {full_note}" if full_mode else "")

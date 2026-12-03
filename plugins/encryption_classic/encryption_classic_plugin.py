@@ -1,5 +1,5 @@
 """
-Classic Ciphers Collection Plugin for LiuHao AI OS
+Classic Ciphers Collection Plugin for Jarvis AI OS
 
 Provides multiple classic ciphers: Atbash, Rail Fence,
 Columnar Transposition, Playfair, Hill cipher interface,
@@ -60,7 +60,7 @@ class EncryptionClassicPlugin(BasePlugin):
             name="encryption-classic",
             version="1.0.0",
             description="Collection of classic ciphers: Atbash, Rail Fence, Columnar, Playfair, Hill, One-Time Pad",
-            author="LiuHao AI OS Team",
+            author="Jarvis AI OS Team",
             categories=["cryptography", "cipher", "historical"],
             keywords=["cipher", "atbash", "rail fence", "playfair", "hill", "one-time pad", "transposition"],
             requires_internet=False,

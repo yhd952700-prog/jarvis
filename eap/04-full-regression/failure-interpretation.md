@@ -15,7 +15,7 @@ mean "the environment is insufficient", not "the code regressed".
 | `tests root does not exist: ...` | `--repo-root`/`--tests-root` are wrong. | Pass `--repo-root` explicitly |
 | `collect-only run: nothing was executed` | You asked for `--collect-only`. This is intentional. | Drop `--collect-only` to actually execute |
 
-Do **not** report exit `2` as a failure of LIUHAO. It means "we do not know".
+Do **not** report exit `2` as a failure of JARVIS. It means "we do not know".
 
 ---
 

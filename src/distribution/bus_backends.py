@@ -22,7 +22,7 @@ from urllib.parse import urlsplit, urlunsplit
 if TYPE_CHECKING:  # pragma: no cover - 仅类型检查期
     from .msg_bus import Message
 
-logger = logging.getLogger("liuhao.distribution.bus_backends")
+logger = logging.getLogger("jarvis.distribution.bus_backends")
 
 
 class BusUnavailableError(RuntimeError):
@@ -233,7 +233,7 @@ class RedisStreamsBusBackend:
     name = "redis"
 
     DEFAULT_URL = "redis://localhost:6379/0"
-    DEFAULT_PREFIX = "liuhao:bus:"
+    DEFAULT_PREFIX = "jarvis:bus:"
 
     def __init__(
         self,

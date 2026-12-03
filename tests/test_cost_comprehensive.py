@@ -1,4 +1,4 @@
-"""Comprehensive cost tracker tests for LiuHao AI OS.
+"""Comprehensive cost tracker tests for Jarvis AI OS.
 
 Covers:
 - Cost record creation

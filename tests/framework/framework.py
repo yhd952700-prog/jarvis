@@ -1,5 +1,5 @@
 """
-Test Framework for LiuHao AI OS
+Test Framework for Jarvis AI OS
 
 Provides:
 - Base test classes and utilities
@@ -56,7 +56,7 @@ class BaseTestCase:
     
     def setup_method(self):
         """Setup before each test method."""
-        self.temp_dir = tempfile.mkdtemp(prefix="liuhao_test_")
+        self.temp_dir = tempfile.mkdtemp(prefix="jarvis_test_")
         self.created_files: List[str] = []
     
     def teardown_method(self):
@@ -346,7 +346,7 @@ class TestUtils:
         """Create a test configuration dict."""
         config = {
             "app": {
-                "name": "LiuHao AI OS Test",
+                "name": "Jarvis AI OS Test",
                 "version": "1.0.0-test",
             },
             "api": {
@@ -382,7 +382,7 @@ class TestUtils:
 @pytest.fixture
 def temp_dir():
     """Provide a temporary directory for tests."""
-    temp_dir = tempfile.mkdtemp(prefix="liuhao_test_")
+    temp_dir = tempfile.mkdtemp(prefix="jarvis_test_")
     yield Path(temp_dir)
     shutil.rmtree(temp_dir, ignore_errors=True)
 
@@ -550,11 +550,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build Docker image
-        run: docker build -t liuhao-ai-os:${{ github.sha }} .
+        run: docker build -t jarvis-ai-os:${{ github.sha }} .
       - name: Push to registry
         run: |
           echo ${{ secrets.DOCKER_PASSWORD }} | docker login -u ${{ secrets.DOCKER_USERNAME }} --password-stdin
-          docker push liuhao-ai-os:${{ github.sha }}
+          docker push jarvis-ai-os:${{ github.sha }}
 """
 
     @staticmethod

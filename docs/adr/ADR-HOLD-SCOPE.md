@@ -5,7 +5,7 @@
 | **Status** | LOCKED (decision D27) |
 | **Decision** | D27 |
 | **Date** | 2026-09-24 |
-| **Owner** | Human (LIUHAO owner / boss) |
+| **Owner** | Human (JARVIS owner / boss) |
 | **Supersedes** | — |
 | **Related** | D22 (derived audit view + red line on `audit_store.db`), D17 (risk-graded audit enforcement), `human_sovereignty_override` |
 
@@ -13,7 +13,7 @@
 
 ## 1. Context
 
-LIUHAO needs a single, well-understood operational switch — `HOLD` — that can
+JARVIS needs a single, well-understood operational switch — `HOLD` — that can
 stop the system from *moving itself forward* (deploying, auto-editing code,
 releasing through CI) while an incident, investigation, or human review is in
 progress. Without a precisely-scoped definition, `HOLD` risks either being too
@@ -55,7 +55,7 @@ enforcement guarantee):** §2.1 states HOLD's *scope*, **not** a separate
 enforcement mechanism. The **only** machine enforcement of `HOLD` in this
 repository is `scripts/check_hold_gate.py`, invoked as a release-gate step in the
 CI release path (§2.4). There is **no** product code (`src/`) that reads
-`LIUHAO_HOLD`. In particular:
+`JARVIS_HOLD`. In particular:
 * **F1 (deployment)** is enforced only insofar as the CI release job that performs
   the deploy consults the gate; there is no independent deploy-time check.
 * **F2 (automatic agent code-changes)** is **not** blocked by any code. The
@@ -96,17 +96,17 @@ promotion step** (C1, STEP 11 expert review). The gate is no longer optional
 human discipline — it is a machine-verifiable control that fails the job
 before `docker/build-push-action` runs:
 
-* **Env var:** `LIUHAO_HOLD=1` (or any non-empty truthy value) activates HOLD;
-  `LIUHAO_HOLD=0|false|off` leaves it inactive. **At the script level** an
+* **Env var:** `JARVIS_HOLD=1` (or any non-empty truthy value) activates HOLD;
+  `JARVIS_HOLD=0|false|off` leaves it inactive. **At the script level** an
   *unset* variable also leaves HOLD inactive (the gate prints `HOLD inactive
-  (LIUHAO_HOLD=unset): release may proceed (default)`) — but **in CI this
+  (JARVIS_HOLD=unset): release may proceed (default)`) — but **in CI this
   script-level default is overridden to fail-safe**: `.github/workflows/ci-cd.yml`
-  sets `LIUHAO_HOLD: ${{ vars.LIUHAO_HOLD || '1' }}`, so with the repo variable
+  sets `JARVIS_HOLD: ${{ vars.JARVIS_HOLD || '1' }}`, so with the repo variable
   unset the gate receives `1` and HOLD is **armed by default**. Lifting the
   freeze is therefore a *platform* action (set the GitHub repo variable
-  `LIUHAO_HOLD=0`, which is audit-logged) — not a code edit.
-* **Behaviour:** if `LIUHAO_HOLD` is truthy, `check_hold_gate.py` prints
-  `HOLD active (LIUHAO_HOLD=<value>): release blocked` and exits **2**
+  `JARVIS_HOLD=0`, which is audit-logged) — not a code edit.
+* **Behaviour:** if `JARVIS_HOLD` is truthy, `check_hold_gate.py` prints
+  `HOLD active (JARVIS_HOLD=<value>): release blocked` and exits **2**
   (non-zero), which fails the CI job *before* the push step, so no image is
   pushed and no promotion occurs. Automatic code-change agents (F2) MUST also
   check this gate and stop.
@@ -120,8 +120,8 @@ before `docker/build-push-action` runs:
   and the workflow executed **zero** times — `gh run list --workflow=ci-cd.yml`
   => `[]`; both were corrected in commit `2eb15d35`, dropping the pins and
   moving to manual dispatch + version tags.) Because the `build` job's `env`
-  sets `LIUHAO_HOLD: ${{ vars.LIUHAO_HOLD || '1' }}`, HOLD is **armed by
-  default**: unless a human sets the repo variable `LIUHAO_HOLD=0`,
+  sets `JARVIS_HOLD: ${{ vars.JARVIS_HOLD || '1' }}`, HOLD is **armed by
+  default**: unless a human sets the repo variable `JARVIS_HOLD=0`,
   `check_hold_gate.py` exits **2** and the job fails at that step, *before*
   `Build and push` — so no image is pushed and no promotion occurs. **Honesty
   boundary:** the default-armed property is verified only at the *code/config*
@@ -131,7 +131,7 @@ before `docker/build-push-action` runs:
   there is no separate "code-level freeze" backing it.
 * **Not a security boundary:** the env gate is an operational safeguard, not an
   authorization control. It is the **only** machine enforcement of `HOLD` on the
-  release path (see §2.1 — no code in `src/` reads `LIUHAO_HOLD`); it does **not**
+  release path (see §2.1 — no code in `src/` reads `JARVIS_HOLD`); it does **not**
   back a separate "code-level freeze", and off the release path the freeze is
   human discipline.
 * **Human override still passes:** a job that is blocked by `HOLD` MUST still
@@ -157,7 +157,7 @@ authorizations, not a GO authorization**:
   triggered only by `workflow_dispatch` / `v*` tags — see §2.4). Ordering
   matters: the `check_hold_gate.py` step runs **before** `verify_go_readiness.py`
   and the job fails on the first non-zero exit, so if `verify_go_readiness.py`
-  ever runs, `HOLD` must already have been lifted (`LIUHAO_HOLD=0`). With HC-01
+  ever runs, `HOLD` must already have been lifted (`JARVIS_HOLD=0`). With HC-01
   `UNVERIFIED` the GO gate exits non-zero, so in the default (HOLD armed) state a
   release is blocked at the `HOLD` step and the GO gate is never reached — the
   release path is fail-closed on **both** controls by default.

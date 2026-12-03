@@ -14,7 +14,7 @@ venv/
 env/
 
 # ===== 路径错误创建的目录（Definition Lock OD-005） =====
-D:LiuHao-AI-OSsrc*/
+D:Jarvis-AI-OSsrc*/
 AppData/
 
 # ===== 敏感信息 =====
@@ -34,9 +34,9 @@ secrets/
 *.sqlite
 *.sqlite3
 verify_metrics.db
-liuhao_ai_os.db
+jarvis_ai_os.db
 # 目标存储的进程锁（运行期文件，不该进仓库）
-.liuhao_goals.json.lock
+.jarvis_goals.json.lock
 
 # ===== 运行时 / 测试产物（测试生成的记忆/审计/密钥数据，不纳入版本管理） =====
 .pytest-tmp/
@@ -50,11 +50,11 @@ backup_*.sql
 bandit-report.json
 
 # ===== 员工/目标存储（运行态）=====
-# EmployeeStore 在 LIUHAO_WORKSPACE_ROOT 未设置时把运行态写进仓库根
+# EmployeeStore 在 JARVIS_WORKSPACE_ROOT 未设置时把运行态写进仓库根
 # （见 src/ai/employee_store.py 的 _default_store_path）。它是运行数据、
 # 随本机而变，入库只会带来"神秘的 diff"。仓库根的其他临时产物
 # （.tmp_audit_*.db / *.log）已被上面的 *.db 与 *.log 覆盖，这一族是缺口。
-.liuhao_*.json
+.jarvis_*.json
 
 # ===== 本地工作数据（记忆 / 诊断截图） =====
 .workbuddy/
@@ -72,7 +72,7 @@ Thumbs.db
 *.log
 *.tmp
 logs/*.log
-# 轮转日志（liuhao.log.1 … .5）：上面的 *.log 只匹配到 .log 结尾，轮转副本漏网。
+# 轮转日志（jarvis.log.1 … .5）：上面的 *.log 只匹配到 .log 结尾，轮转副本漏网。
 logs/*.log.*
 
 # ===== CI/CD / 构建产物 =====
@@ -88,12 +88,12 @@ build/
 =1.0.0
 
 # ===== 独立子项目（2026-09-06 并入，含各自的 git/配置，不纳入本仓库版本管理） =====
-LIUHAO_AI_TEAM_V1.0/
+JARVIS_AI_TEAM_V1.0/
 # 十源 packages 层是本项目核心架构层（三层骨架之二），纳入本仓库；
-# 其余 LiuHao-O 脚手架（docker-compose/infrastructure/migrations 等空壳）仍忽略。
-LiuHao-O/*
-!LiuHao-O/pyproject.toml
-!LiuHao-O/packages/
+# 其余 Jarvis-O 脚手架（docker-compose/infrastructure/migrations 等空壳）仍忽略。
+Jarvis-O/*
+!Jarvis-O/pyproject.toml
+!Jarvis-O/packages/
 # ===== 人类身份登记表（Policy C-7）=====
 # 含真实人员姓名，且随部署主机而变 —— 属运维数据，不入库。
 # 样例见 config/human_identities.example.json

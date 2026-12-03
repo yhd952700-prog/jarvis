@@ -1,4 +1,4 @@
-# LIUHAO X - Production Acceptance Checklist
+# JARVIS X - Production Acceptance Checklist
 
 ## Overview
 This checklist must be completed before declaring the system production-ready.

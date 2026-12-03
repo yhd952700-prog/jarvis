@@ -35,11 +35,11 @@ def isolated_env(tmp_path, monkeypatch):
     """与 test_first_run_wizard 同款隔离：身份/凭据/模型配置全部落临时目录。"""
     data_dir = tmp_path / "data"
     monkeypatch.setattr(gui, "DATA_DIR_MARKER", tmp_path / "data-dir.txt")
-    monkeypatch.setenv("LIUHAO_DATA_DIR", str(data_dir))
-    monkeypatch.setenv("LIUHAO_HUMAN_IDENTITIES_FILE", str(data_dir / "config" / "human_identities.json"))
-    monkeypatch.setenv("LIUHAO_AUTH_SECRETS_FILE", str(data_dir / "config" / "auth_secrets.json"))
-    monkeypatch.setenv("LIUHAO_MODEL_CONFIG_DB", str(data_dir / "data" / "model_registry.sqlite3"))
-    monkeypatch.setenv("LIUHAO_MODEL_CONFIG_KEY_FILE", str(data_dir / "data" / "model_config.key"))
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(data_dir))
+    monkeypatch.setenv("JARVIS_HUMAN_IDENTITIES_FILE", str(data_dir / "config" / "human_identities.json"))
+    monkeypatch.setenv("JARVIS_AUTH_SECRETS_FILE", str(data_dir / "config" / "auth_secrets.json"))
+    monkeypatch.setenv("JARVIS_MODEL_CONFIG_DB", str(data_dir / "data" / "model_registry.sqlite3"))
+    monkeypatch.setenv("JARVIS_MODEL_CONFIG_KEY_FILE", str(data_dir / "data" / "model_config.key"))
     monkeypatch.setenv(HUMAN_IDENTITIES_INTEGRITY_KEY_ENV, "test-integrity-key-0123456789")
     reset_model_config_store()
     snapshot = dict(os.environ)
@@ -54,10 +54,10 @@ def isolated_env(tmp_path, monkeypatch):
 def _values(data_dir: Path, **overrides):
     values = {
         "data_dir": str(data_dir),
-        "principal": "liuhao",
-        "display": "鎏灏管理员",
-        "password": "liuhao2026",
-        "confirm": "liuhao2026",
+        "principal": "jarvis",
+        "display": "贾维斯管理员",
+        "password": "jarvis2026",
+        "confirm": "jarvis2026",
         "model": "skip",
         "model_name": "",
         "base_url": "",
@@ -99,8 +99,8 @@ def test_no_interactive_display_reports_chinese_error_and_log(isolated_env, caps
     assert "日志：" in output
     assert "first_run.log" in output
     # 没有账号，也没有启动控制台。
-    assert not (Path(os.environ["LIUHAO_HUMAN_IDENTITIES_FILE"])).exists()
-    assert not (Path(os.environ["LIUHAO_DATA_DIR"]) / "config" / "current_url.txt").exists()
+    assert not (Path(os.environ["JARVIS_HUMAN_IDENTITIES_FILE"])).exists()
+    assert not (Path(os.environ["JARVIS_DATA_DIR"]) / "config" / "current_url.txt").exists()
 
 
 def test_no_interactive_stdio_still_does_not_touch_stdin(monkeypatch):
@@ -136,7 +136,7 @@ def test_cancel_leaves_no_account_and_no_console(isolated_env, capsys):
     assert code == gui.EXIT_CANCELED
     assert "已取消首次设置" in capsys.readouterr().out
     assert frw._has_loginable_human() is False
-    assert not (Path(os.environ["LIUHAO_DATA_DIR"]) / "config" / "current_url.txt").exists()
+    assert not (Path(os.environ["JARVIS_DATA_DIR"]) / "config" / "current_url.txt").exists()
 
 
 def test_launcher_does_not_expose_console_when_wizard_cancelled(isolated_env, monkeypatch):
@@ -149,7 +149,7 @@ def test_launcher_does_not_expose_console_when_wizard_cancelled(isolated_env, mo
 
     started = {"gateway": False}
 
-    from scripts import start_liuhao as sl
+    from scripts import start_jarvis as sl
 
     monkeypatch.setattr(sl, "main", lambda: started.__setitem__("gateway", True) or 0)
 
@@ -181,7 +181,7 @@ def test_validate_password_rejects_weak_values(password, hint):
 
 
 def test_validate_password_accepts_compliant_value():
-    assert gui.validate_password("liuhao2026") is None
+    assert gui.validate_password("jarvis2026") is None
 
 
 def test_commit_refuses_noncompliant_password(isolated_env):
@@ -252,15 +252,15 @@ def test_first_run_log_masks_principal_and_keeps_fingerprint(isolated_env):
     assert len(done) == 1
     assert "principal=li***" in done[0]
     assert "principal_hash=" in done[0]
-    assert "liuhao" not in done[0]
+    assert "jarvis" not in done[0]
     # 指纹必须是可复算的 sha256 前 8 位，否则"同一台机器上对账"无从核起。
-    expected = hashlib.sha256(b"liuhao").hexdigest()[:8]
+    expected = hashlib.sha256(b"jarvis").hexdigest()[:8]
     assert f"principal_hash={expected}" in done[0]
 
 
 @pytest.mark.parametrize(
     ("principal", "expected"),
-    [("liuhao", "li***"), ("ab", "***"), ("a", "***"), ("", "***")],
+    [("jarvis", "li***"), ("ab", "***"), ("a", "***"), ("", "***")],
 )
 def test_mask_principal_never_reveals_short_names(principal, expected):
     """不足 3 个字符时全掩：留两位就等于把整个名字给出去了。"""
@@ -305,13 +305,13 @@ def test_installed_app_env_is_production_and_upgrades_staging(tmp_path):
 
     legacy = tmp_path / "legacy.env"
     legacy.write_text(
-        "APP_ENV=staging\nLOG_LEVEL=info\nLIUHAO_JWT_SECRET=keep-me\n",
+        "APP_ENV=staging\nLOG_LEVEL=info\nJARVIS_JWT_SECRET=keep-me\n",
         encoding="utf-8",
     )
     li._ensure_app_env(legacy)
     upgraded = legacy.read_text(encoding="utf-8")
     assert "APP_ENV=production" in upgraded
-    assert "LIUHAO_JWT_SECRET=keep-me" in upgraded
+    assert "JARVIS_JWT_SECRET=keep-me" in upgraded
 
 
 # ---------------------------------------------------------------------------

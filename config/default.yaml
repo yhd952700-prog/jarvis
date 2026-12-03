@@ -1,12 +1,12 @@
 # =============================================================================
-# LiuHao AI OS — 系统默认配置 (default.yaml)
+# Jarvis AI OS — 系统默认配置 (default.yaml)
 # =============================================================================
 # 用途：
 #   本文件定义系统所有模块的「默认值」。环境特定配置（development.yaml /
 #   testing.yaml / production.yaml）通过深度合并（deep-merge）方式覆盖本文件。
 #
 # 加载顺序（后者覆盖前者）：
-#   default.yaml  →  {APP_ENV}.yaml  →  环境变量（LIUHAO_* 前缀） →  命令行参数
+#   default.yaml  →  {APP_ENV}.yaml  →  环境变量（JARVIS_* 前缀） →  命令行参数
 #
 # 重要参数说明：
 #   - server.port          应用 HTTP 服务端口（默认 8080，与 Dockerfile 对应）
@@ -23,7 +23,7 @@
 # 应用元信息
 # -----------------------------------------------------------------------------
 app:
-  name: liuhao-ai-os
+  name: jarvis-ai-os
   version: "1.0.0"
   environment: development          # development / staging / production / testing
   debug: false
@@ -46,18 +46,20 @@ server:
       - "http://localhost:3000"
       - "http://localhost:5173"
     allow_methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
-    # 控制台跨域时必须显式允许它实际携带的令牌头（X-Liuhao-Token 优先，
+    # 控制台跨域时必须显式允许它实际携带的令牌头（X-Jarvis-Token 优先，
     # Authorization 兜底），否则浏览器预检会拦掉登录后的所有请求。
     allow_headers:
       [
         "Authorization",
         "Content-Type",
         "X-Request-Id",
-        "X-Liuhao-Token",
-        "X-Liuhao-View-As",
+        "X-Jarvis-Token",
+        "X-Jarvis-View-As",
+        "X-Liuhao-Token",  # 旧头回退
+        "X-Liuhao-View-As",  # 旧头回退
         "X-Trace-ID",
-        "X-LiuHao-Local-Proof",
-        "X-LiuHao-Reset-Proof",
+        "X-Jarvis-Local-Proof",
+        "X-Jarvis-Reset-Proof",
       ]
     allow_credentials: true
     max_age: 600
@@ -86,7 +88,7 @@ server:
 # -----------------------------------------------------------------------------
 database:
   # 默认 SQLite，便于零依赖启动；生产必须改为 postgresql://...
-  url: sqlite:///./liuhao_ai_os.db
+  url: sqlite:///./jarvis_ai_os.db
   pool_size: 10
   max_overflow: 20
   pool_timeout_seconds: 30
@@ -114,7 +116,7 @@ redis:
   socket_timeout_seconds: 5
   socket_connect_timeout_seconds: 5
   retry_on_timeout: true
-  key_prefix: "liuhao:"
+  key_prefix: "jarvis:"
   ttl:
     session_seconds: 86400
     cache_default_seconds: 300
@@ -147,19 +149,19 @@ logging:
 # -----------------------------------------------------------------------------
 security:
   jwt:
-    secret: ""                      # 必填；经 LIUHAO_JWT_SECRET 注入，占位串被拒绝
+    secret: ""                      # 必填；经 JARVIS_JWT_SECRET 注入，占位串被拒绝
     algorithm: HS256
     access_token_expire_minutes: 30
     refresh_token_expire_days: 7
-    issuer: liuhao-ai-os
-    audience: liuhao-clients
+    issuer: jarvis-ai-os
+    audience: jarvis-clients
   api_keys:
     storage_path: data/security
     default_expiry_days: 90
     rotation_grace_days: 7
   encryption:
     algorithm: AES-256-GCM
-    master_key_env: LIUHAO_ENCRYPTION_MASTER_KEY
+    master_key_env: JARVIS_ENCRYPTION_MASTER_KEY
   rbac:
     enabled: true
     storage_path: data/security/rbac.json
@@ -380,7 +382,7 @@ backup:
     enabled: false
     type: s3                        # s3 / sftp / local
     bucket: ""
-    prefix: liuhao-backups/
+    prefix: jarvis-backups/
 
 # -----------------------------------------------------------------------------
 # 韧性（重试 / 熔断 / 限流 / 降级）

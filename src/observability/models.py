@@ -1,4 +1,4 @@
-"""Observability Models for LiuHao AI OS"""
+"""Observability Models for Jarvis AI OS"""
 
 from dataclasses import dataclass, field
 from typing import Dict, Any, List, Optional
@@ -193,7 +193,7 @@ class Resource:
     def __post_init__(self):
         if not self.attributes:
             self.attributes = {
-                "service.name": "liuhao-ai-os",
+                "service.name": "jarvis-ai-os",
                 "service.version": "1.0.0",
             }
 

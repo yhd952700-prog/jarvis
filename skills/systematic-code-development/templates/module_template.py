@@ -1,4 +1,4 @@
-"""Module template for LiuHao AI OS phase development.
+"""Module template for Jarvis AI OS phase development.
 
 Always follow these conventions:
 1. Use dataclasses for model definitions

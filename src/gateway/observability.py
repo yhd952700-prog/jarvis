@@ -48,12 +48,12 @@ from .display import (
 )
 from .policy import require_admin_principal, require_human_principal
 
-logger = logging.getLogger("liuhao.gateway.observability")
+logger = logging.getLogger("jarvis.gateway.observability")
 
 router = APIRouter(prefix="/v1", tags=["observability"])
 
 #: Shared secret for Prometheus scrapes (mandatory).
-METRICS_TOKEN_ENV = "LIUHAO_METRICS_TOKEN"
+METRICS_TOKEN_ENV = "JARVIS_METRICS_TOKEN"
 
 
 def _metrics_token() -> str:
@@ -63,7 +63,7 @@ def _metrics_token() -> str:
 def _authorize_metrics(request: Request) -> None:
     """Minimal auth for the scrape endpoint.
 
-    ``LIUHAO_METRICS_TOKEN`` is **mandatory**. There is deliberately no
+    ``JARVIS_METRICS_TOKEN`` is **mandatory**. There is deliberately no
     "private network is trusted" fallback any more: metrics describe internals
     (subsystem names, error counters), and a private source address is
     attacker-controllable in several deployment topologies (proxies, shared
@@ -84,7 +84,7 @@ def _authorize_metrics(request: Request) -> None:
     if supplied.lower().startswith("bearer "):
         supplied = supplied[7:]
     if not supplied:
-        supplied = request.headers.get("x-liuhao-metrics-token", "")
+        supplied = request.headers.get("x-jarvis-metrics-token", "")
     if not hmac.compare_digest(supplied.strip(), token):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -96,7 +96,7 @@ def _authorize_metrics(request: Request) -> None:
 async def prometheus_metrics(request: Request) -> Response:
     """Prometheus 文本格式指标。
 
-    ``LIUHAO_PROMETHEUS_METRICS=0`` 时端点关闭（404），便于运维显式关闭导出。
+    ``JARVIS_PROMETHEUS_METRICS=0`` 时端点关闭（404），便于运维显式关闭导出。
     导出不可用时**如实**返回 503 + 原因，绝不返回空串假装成功。
     鉴权/来源限制见 :func:`_authorize_metrics`。
     """

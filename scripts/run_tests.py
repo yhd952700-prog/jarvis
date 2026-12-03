@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 """
-Test Runner for LiuHao AI OS
+Test Runner for Jarvis AI OS
 
 Provides command-line interface for running tests with various options.
 """
@@ -88,7 +88,7 @@ def run_tests(
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Test runner for LiuHao AI OS",
+        description="Test runner for Jarvis AI OS",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:

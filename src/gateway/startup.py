@@ -7,7 +7,7 @@
 
 * **仅限本机回环访问** —— 前端/启动器都在同一台机器轮询；对外监听时远端
   请求拿不到启动阶段、耗时与降级组件名（避免把内部启动拓扑变成侦察面）；
-  可用 ``LIUHAO_STARTUP_STATUS=0`` 显式关闭整条接口。**同机反向代理后面
+  可用 ``JARVIS_STARTUP_STATUS=0`` 显式关闭整条接口。**同机反向代理后面
   所有请求都会被当成回环**，生产必须在代理层屏蔽该路径（见
   ``docs/startup-profile.md``）；
 * **只读、无副作用** —— 可以随意轮询；
@@ -54,11 +54,11 @@ _LOOPBACK_HOSTS = {"127.0.0.1", "::1", "localhost", "0.0.0.0"}
 _LOCAL_CLIENT_HOSTS = {"127.0.0.1", "::1", "localhost", "::ffff:127.0.0.1",
                        "testclient", "testserver"}
 
-#: 显式关闭开关：``LIUHAO_STARTUP_STATUS=0`` 时连本机回环也一律 404。
-#: 默认不设 = 仅回环可读（桌面启动器 ``scripts/start_liuhao.py`` 依赖它判定
+#: 显式关闭开关：``JARVIS_STARTUP_STATUS=0`` 时连本机回环也一律 404。
+#: 默认不设 = 仅回环可读（桌面启动器 ``scripts/start_jarvis.py`` 依赖它判定
 #: ready，所以不默认整条关闭；反代部署建议显式置 0 并在代理层屏蔽，
 #: 见 ``docs/startup-profile.md`` 的"安全边界"）。
-_STARTUP_STATUS_ENV = "LIUHAO_STARTUP_STATUS"
+_STARTUP_STATUS_ENV = "JARVIS_STARTUP_STATUS"
 _DISABLED_VALUES = {"0", "false", "off", "no", "disabled"}
 
 
@@ -97,7 +97,7 @@ def get_startup_status(request: Request) -> JSONResponse:
     """返回真实的启动阶段快照（见模块文档中的契约）。
 
     仅回环客户端可读：启动阶段/耗时/降级组件名是内部拓扑，不应在对外监听
-    时向远端匿名暴露。远端统一按"资源不存在"处理。``LIUHAO_STARTUP_STATUS=0``
+    时向远端匿名暴露。远端统一按"资源不存在"处理。``JARVIS_STARTUP_STATUS=0``
     可显式关闭整条接口（连回环也 404）。
 
     注意：回环判定依赖 ASGI 对端（``request.client``）。若部署在同机反向

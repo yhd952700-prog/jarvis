@@ -3,13 +3,13 @@
 为什么可以迁移
 --------------
 当前代码库里 ``SECRET_KEY`` **没有任何签名/加密消费者**：登录令牌由
-``LIUHAO_JWT_SECRET`` 签发（见 ``src/security/jwt_handler.py``），下载与重置
+``JARVIS_JWT_SECRET`` 签发（见 ``src/security/jwt_handler.py``），下载与重置
 链接走 Bearer/独立随机令牌（见 ``src/gateway/local_proof.py``）。因此把它
 从明文换成机器绑定密文，不会让任何已签发的凭据失效。
 
 运行时仍把**明文**注入进程环境（``os.environ``）：任何按环境变量读取
 ``SECRET_KEY`` 的代码（包括将来接入的插件）行为与以前完全一致；落盘时才
-是 ``LIUHAO-DPAPI-1:`` 密文。换机器时解不开就**不注入**，只留中文告警，
+是 ``JARVIS-DPAPI-1:`` 密文。换机器时解不开就**不注入**，只留中文告警，
 原文件不覆盖——预检会因此显示「缺少会话加密密钥」，不会静默复用一份
 别人的密钥。
 """
@@ -57,7 +57,7 @@ def _env_value_parts(body: str) -> tuple[str, str]:
 
 
 def _migrate_plain_line(path: Path, name: str, plain: str) -> bool:
-    """把明文行原子替换成 ``LIUHAO-DPAPI-1:`` 形态；失败绝不覆盖原文件。"""
+    """把明文行原子替换成 ``JARVIS-DPAPI-1:`` 形态；失败绝不覆盖原文件。"""
     if os.name != "nt":
         return False
     try:

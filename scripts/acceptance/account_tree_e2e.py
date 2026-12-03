@@ -40,7 +40,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 _VENV_PY = os.path.join(REPO, ".venv", "Scripts", "python.exe")
 #: CI 里可能没有仓库内 venv：允许显式指定解释器，否则用当前解释器。
-PY = os.environ.get("LIUHAO_ACCEPTANCE_PY") or (
+PY = os.environ.get("JARVIS_ACCEPTANCE_PY") or (
     _VENV_PY if os.path.exists(_VENV_PY) else sys.executable
 )
 sys.path.insert(0, REPO)
@@ -116,8 +116,8 @@ def local_proof_headers(data_dir: str) -> Dict[str, str]:
 
     bundle = request_token_bundle(data_dir=Path(data_dir))
     return {
-        "X-LiuHao-Local-Proof": str(bundle["handoff_token"]),
-        "X-LiuHao-Reset-Proof": str(bundle["reset_token"]),
+        "X-Jarvis-Local-Proof": str(bundle["handoff_token"]),
+        "X-Jarvis-Reset-Proof": str(bundle["reset_token"]),
     }
 
 
@@ -154,8 +154,8 @@ def request(
 class Instance:
     """一台隔离的"真机"：独立端口 + 临时目录内的独立数据目录。
 
-    数据目录必须显式落进临时根（``LIUHAO_DATA_DIR``），否则恢复码交接文件
-    与升级快照会落到仓库 ``data/`` 或 ``%LOCALAPPDATA%\\LiuHao`` —— 验收
+    数据目录必须显式落进临时根（``JARVIS_DATA_DIR``），否则恢复码交接文件
+    与升级快照会落到仓库 ``data/`` 或 ``%LOCALAPPDATA%\\Jarvis`` —— 验收
     不允许碰真实用户数据。``root=`` / ``start=False`` 支持"停机 → 写入旧版
     明文 → 重新启动"的迁移场景。
     """
@@ -176,40 +176,40 @@ class Instance:
         self.integrity_key = f"isolated-integrity-{secrets.token_hex(16)}"
         self.data_dir = os.path.join(self.root, "data")
         self.env = os.environ.copy()
-        for name in ("LIUHAO_HUMAN_IDENTITIES_DB", "LIUHAO_DATA_DIR"):
+        for name in ("JARVIS_HUMAN_IDENTITIES_DB", "JARVIS_DATA_DIR"):
             self.env.pop(name, None)
         self.env.update(
             {
                 "HOST": "127.0.0.1",
                 "APP_ENV": "development",
-                "LIUHAO_HUMAN_IDENTITIES_BACKEND": "file",
-                "LIUHAO_HUMAN_IDENTITIES_FILE": os.path.join(self.root, "identities.json"),
-                "LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY": self.integrity_key,
-                "LIUHAO_AUTH_SECRETS_FILE": os.path.join(self.root, "auth_secrets.json"),
-                "LIUHAO_JWT_SECRET": self.jwt_secret,
+                "JARVIS_HUMAN_IDENTITIES_BACKEND": "file",
+                "JARVIS_HUMAN_IDENTITIES_FILE": os.path.join(self.root, "identities.json"),
+                "JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY": self.integrity_key,
+                "JARVIS_AUTH_SECRETS_FILE": os.path.join(self.root, "auth_secrets.json"),
+                "JARVIS_JWT_SECRET": self.jwt_secret,
                 "AUDIT_DB_PATH": os.path.join(self.root, "audit_store.db"),
-                "LIUHAO_MODEL_CONFIG_DB": os.path.join(self.root, "models.sqlite3"),
-                "LIUHAO_MODEL_CONFIG_KEY": "isolated-model-key",
-                "LIUHAO_WORKSPACE_ROOT": os.path.join(self.root, "workspace"),
+                "JARVIS_MODEL_CONFIG_DB": os.path.join(self.root, "models.sqlite3"),
+                "JARVIS_MODEL_CONFIG_KEY": "isolated-model-key",
+                "JARVIS_WORKSPACE_ROOT": os.path.join(self.root, "workspace"),
                 "PERSONAL_CONTEXT_DB_PATH": os.path.join(self.root, "personal_context.sqlite3"),
                 "CONVERSATION_DB_PATH": os.path.join(self.root, "conversations.sqlite3"),
-                "LIUHAO_LOG_DIR": os.path.join(self.root, "logs"),
-                "LIUHAO_ACCOUNT_USAGE_DB": os.path.join(self.root, "usage.sqlite3"),
-                "LIUHAO_ACCOUNT_MEMORY_DB": os.path.join(self.root, "memory.sqlite3"),
-                "LIUHAO_ACCOUNT_BACKUP_DB": os.path.join(self.root, "backup.sqlite3"),
-                "LIUHAO_ACCOUNT_SETTINGS_FILE": os.path.join(self.root, "account_settings.json"),
+                "JARVIS_LOG_DIR": os.path.join(self.root, "logs"),
+                "JARVIS_ACCOUNT_USAGE_DB": os.path.join(self.root, "usage.sqlite3"),
+                "JARVIS_ACCOUNT_MEMORY_DB": os.path.join(self.root, "memory.sqlite3"),
+                "JARVIS_ACCOUNT_BACKUP_DB": os.path.join(self.root, "backup.sqlite3"),
+                "JARVIS_ACCOUNT_SETTINGS_FILE": os.path.join(self.root, "account_settings.json"),
                 # 恢复码交接/升级快照都按这个目录走：验收只动临时目录。
-                "LIUHAO_DATA_DIR": self.data_dir,
+                "JARVIS_DATA_DIR": self.data_dir,
                 # 默认关；需要验证远程开关的实例用 env_extra 覆盖为 "1"。
-                "LIUHAO_ALLOW_REMOTE_RECOVERY": "0",
-                "LIUHAO_RECOVERY_HANDOFF_TTL_SECONDS": "600",
+                "JARVIS_ALLOW_REMOTE_RECOVERY": "0",
+                "JARVIS_RECOVERY_HANDOFF_TTL_SECONDS": "600",
                 # 隔离单实例锁：否则第二/第三个实例会被第一实例的锁挡住。
-                "LIUHAO_INSTANCE_DIR": self.root,
+                "JARVIS_INSTANCE_DIR": self.root,
             }
         )
         if env_extra:
             self.env.update({str(k): str(v) for k, v in env_extra.items()})
-        os.makedirs(self.env["LIUHAO_WORKSPACE_ROOT"], exist_ok=True)
+        os.makedirs(self.env["JARVIS_WORKSPACE_ROOT"], exist_ok=True)
         os.makedirs(self.data_dir, exist_ok=True)
         # 必须写文件而不是 PIPE：PIPE 没人读，日志填满 64KB 缓冲后子进程会
         # 阻塞在写日志上，表现为"请求永远不返回"。文件同时供明文扫描。
@@ -1006,7 +1006,7 @@ def backup_roundtrip(
     # ---- 「换电脑怎么办」说明书三步：导出 → 拷过去 → 导入 ----------------- #
     # 按用户可见的操作落成真实文件，第三步再从拷贝后的文件导入；说明书写的
     # 路径与实际接口一致，才能保证照着做不会卡住。
-    export_file = os.path.join(inst.root, "liuhao-backup-all.json")
+    export_file = os.path.join(inst.root, "jarvis-backup-all.json")
     with open(export_file, "w", encoding="utf-8") as handle:
         # 与界面「导出并下载」一致：存整个响应（bundle + manifest），不是只存 bundle。
         json.dump(exported, handle, ensure_ascii=False)
@@ -1036,14 +1036,14 @@ def backup_roundtrip(
     a_account = a_root.get("account") or {}
 
     second = Instance(
-        "liuhao-acct-import-",
+        "jarvis-acct-import-",
         # 目标机用自己的模型主密钥（与真实换机一致）：只有把 Key 用包口令
         # 重新封装，导入后原 Key 才能继续解密使用。
-        env_extra={"LIUHAO_MODEL_CONFIG_KEY": "isolated-model-key-target"},
+        env_extra={"JARVIS_MODEL_CONFIG_KEY": "isolated-model-key-target"},
     )
     try:
         # 第 2 步：把导出的文件拷到新机器（此处用真实文件拷贝模拟 U 盘）。
-        usb_copy = os.path.join(second.root, "from-usb-liuhao-backup-all.json")
+        usb_copy = os.path.join(second.root, "from-usb-jarvis-backup-all.json")
         shutil.copyfile(export_file, usb_copy)
         report.check(item, "换电脑第2步 文件可拷到新机",
                      os.path.getsize(usb_copy) == os.path.getsize(export_file), True, usb_copy)
@@ -1239,7 +1239,7 @@ def backup_roundtrip(
         )
         report.check(item, "重放被拒 409", (status, replay.get("code")), (409, "ACCOUNT_BACKUP_REPLAYED"))
 
-        third = Instance("liuhao-acct-lock-")
+        third = Instance("jarvis-acct-lock-")
         try:
             statuses = []
             for _ in range(6):
@@ -2292,7 +2292,7 @@ def legacy_recovery_migration(report: Report) -> None:
 def remote_recovery_switch(report: Report) -> None:
     """远程开关：默认关（见 recovery_handoff_chain），打开后行为变化且日志留痕。"""
     item = "远程恢复开关"
-    switch = Instance("liuhao-acct-switch-", env_extra={"LIUHAO_ALLOW_REMOTE_RECOVERY": "1"})
+    switch = Instance("jarvis-acct-switch-", env_extra={"JARVIS_ALLOW_REMOTE_RECOVERY": "1"})
     try:
         status, registed = request(
             "POST", switch.base + "/v1/accounts/register",
@@ -2449,7 +2449,7 @@ REQUIREMENT_ITEMS: Dict[str, Tuple[str, ...]] = {
 def run() -> Report:
     """跑完整套验收并返回结果（不打印汇总，供 CI 包装器复用）。"""
     report = Report()
-    inst = Instance("liuhao-acct-main-")
+    inst = Instance("jarvis-acct-main-")
     dirs = [inst.root]
     export_files: List[str] = []
     try:

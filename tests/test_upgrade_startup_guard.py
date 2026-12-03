@@ -55,7 +55,7 @@ def test_newer_data_is_refused_with_actionable_message(tmp_path: Path) -> None:
     # 三条可行动信息：备份、放行开关、升级程序路径。
     assert "备份" in message
     assert "--allow-data-downgrade" in message
-    assert "LiuHao.bat" in message
+    assert "Jarvis.bat" in message
     assert str(data_dir) in message
 
 
@@ -103,9 +103,9 @@ def test_corrupt_marker_refuses_with_actionable_message(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     "raw",
     [
-        json.dumps({"schema": "liuhao.data-schema/1"}),  # 缺 version
+        json.dumps({"schema": "jarvis.data-schema/1"}),  # 缺 version
         json.dumps({"schema": "other", "version": 99}),  # schema 名不对
-        json.dumps({"schema": "liuhao.data-schema/1", "version": "3"}),  # 类型不对
+        json.dumps({"schema": "jarvis.data-schema/1", "version": "3"}),  # 类型不对
     ],
 )
 def test_incomplete_marker_refuses(tmp_path: Path, raw: str) -> None:
@@ -153,7 +153,7 @@ def test_launcher_refuses_before_writing_anything(
 ) -> None:
     """真实启动路径：安装版入口在写入任何运行数据之前拒绝。"""
     data_dir = _data_dir(tmp_path, schema_version=DATA_SCHEMA_VERSION + 1)
-    monkeypatch.setenv("LIUHAO_DATA_DIR", str(data_dir))
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(data_dir))
     monkeypatch.delenv(ALLOW_ENV, raising=False)
 
     with pytest.raises(StartupDataBlocked):
@@ -168,7 +168,7 @@ def test_launcher_main_returns_actionable_failure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     data_dir = _data_dir(tmp_path, schema_version=DATA_SCHEMA_VERSION + 1)
-    monkeypatch.setenv("LIUHAO_DATA_DIR", str(data_dir))
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(data_dir))
     monkeypatch.delenv(ALLOW_ENV, raising=False)
 
     code = installed.main(["--skip-wizard"])
@@ -189,7 +189,7 @@ def test_gateway_lifespan_refuses_to_start(
     from src.gateway.main import get_app
 
     data_dir = _data_dir(tmp_path, schema_version=DATA_SCHEMA_VERSION + 1)
-    monkeypatch.setenv("LIUHAO_DATA_DIR", str(data_dir))
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(data_dir))
     monkeypatch.delenv(ALLOW_ENV, raising=False)
 
     with pytest.raises(StartupDataBlocked):
@@ -206,7 +206,7 @@ def test_gateway_starts_when_downgrade_explicitly_allowed(
     from src.gateway.main import get_app
 
     data_dir = _data_dir(tmp_path, schema_version=DATA_SCHEMA_VERSION + 1)
-    monkeypatch.setenv("LIUHAO_DATA_DIR", str(data_dir))
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(data_dir))
     monkeypatch.setenv(ALLOW_ENV, "1")
 
     with TestClient(get_app()) as client:

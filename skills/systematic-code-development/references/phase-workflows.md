@@ -1,4 +1,4 @@
-# Phase Workflows for LiuHao AI OS
+# Phase Workflows for Jarvis AI OS
 
 ## Phase 1: Security Foundation
 - Core: SEC-01 to SEC-06 (202/202 tests)

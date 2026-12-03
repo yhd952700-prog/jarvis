@@ -57,8 +57,8 @@ PROVIDERS: Dict[str, Dict[str, Any]] = {
         "authorize_url": "https://github.com/login/oauth/authorize",
         "token_url": "https://github.com/login/oauth/access_token",
         "default_scopes": ["repo", "read:org"],
-        "client_id_env": "LIUHAO_GITHUB_OAUTH_CLIENT_ID",
-        "client_secret_env": "LIUHAO_GITHUB_OAUTH_CLIENT_SECRET",
+        "client_id_env": "JARVIS_GITHUB_OAUTH_CLIENT_ID",
+        "client_secret_env": "JARVIS_GITHUB_OAUTH_CLIENT_SECRET",
         # GitHub OAuth App 的 token 默认不过期、无 refresh_token：
         # valid_access_token 见此标志时，无 expires_at 即按“不过期”处理，
         # 不判过期、不置 invalid（Gmail/Google 路无此标志，行为不动）。
@@ -69,8 +69,8 @@ PROVIDERS: Dict[str, Dict[str, Any]] = {
         "authorize_url": "https://accounts.google.com/o/oauth2/v2/auth",
         "token_url": "https://oauth2.googleapis.com/token",
         "default_scopes": ["https://www.googleapis.com/auth/drive.readonly"],
-        "client_id_env": "LIUHAO_GOOGLE_OAUTH_CLIENT_ID",
-        "client_secret_env": "LIUHAO_GOOGLE_OAUTH_CLIENT_SECRET",
+        "client_id_env": "JARVIS_GOOGLE_OAUTH_CLIENT_ID",
+        "client_secret_env": "JARVIS_GOOGLE_OAUTH_CLIENT_SECRET",
         "vault_id": GOOGLE_VAULT_ID,
     },
     "gmail": {
@@ -78,8 +78,8 @@ PROVIDERS: Dict[str, Dict[str, Any]] = {
         "authorize_url": "https://accounts.google.com/o/oauth2/v2/auth",
         "token_url": "https://oauth2.googleapis.com/token",
         "default_scopes": ["https://www.googleapis.com/auth/gmail.readonly", "https://www.googleapis.com/auth/gmail.send"],
-        "client_id_env": "LIUHAO_GOOGLE_OAUTH_CLIENT_ID",
-        "client_secret_env": "LIUHAO_GOOGLE_OAUTH_CLIENT_SECRET",
+        "client_id_env": "JARVIS_GOOGLE_OAUTH_CLIENT_ID",
+        "client_secret_env": "JARVIS_GOOGLE_OAUTH_CLIENT_SECRET",
     },
     "wordpress": {
         "display_name": "WordPress", "auth_method": "application_password",
@@ -140,9 +140,9 @@ def _default_db_path() -> str:
     try:
         from src.common.data_paths import resolve_store_path
         root = Path(__file__).resolve().parents[2]
-        return resolve_store_path("connection_center.db", root / "data" / "connection_center.db", env_var="LIUHAO_CONNECTION_CENTER_DB")
+        return resolve_store_path("connection_center.db", root / "data" / "connection_center.db", env_var="JARVIS_CONNECTION_CENTER_DB")
     except Exception:
-        return os.environ.get("LIUHAO_CONNECTION_CENTER_DB") or str(Path(__file__).resolve().parents[2] / "data" / "connection_center.db")
+        return os.environ.get("JARVIS_CONNECTION_CENTER_DB") or str(Path(__file__).resolve().parents[2] / "data" / "connection_center.db")
 
 
 class BotNotVisibleError(PermissionError):

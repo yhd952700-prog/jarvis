@@ -1,5 +1,5 @@
 """
-Tests for Vault integration in LiuHao AI OS
+Tests for Vault integration in Jarvis AI OS
 
 Tests the VaultClient and SecretManager in offline mode
 (no Vault server required). Also tests connection logic.

@@ -34,7 +34,7 @@ while True:
 def _env() -> dict:
     env = dict(os.environ)
     for key in list(env):
-        if key.startswith("LIUHAO_"):
+        if key.startswith("JARVIS_"):
             env.pop(key, None)
     for key in ("MEMORY_DB_PATH", "AUDIT_DB_PATH", "PYTEST_CURRENT_TEST"):
         env.pop(key, None)

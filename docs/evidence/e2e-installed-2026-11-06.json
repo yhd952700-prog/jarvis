@@ -56,8 +56,8 @@
   "errors": [],
   "total_seconds": 33.2,
   "artifacts": {
-    "gateway_log": "D:\\cache\\temp\\liuhao-e2e\\gateway.log",
-    "stub_log": "D:\\cache\\temp\\liuhao-e2e\\stub_hits.log",
-    "data_dir": "D:\\cache\\temp\\liuhao-e2e\\data"
+    "gateway_log": "D:\\cache\\temp\\jarvis-e2e\\gateway.log",
+    "stub_log": "D:\\cache\\temp\\jarvis-e2e\\stub_hits.log",
+    "data_dir": "D:\\cache\\temp\\jarvis-e2e\\data"
   }
 }

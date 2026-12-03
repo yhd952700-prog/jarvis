@@ -1,9 +1,9 @@
 """小队网关（0.4.6，Muse+Grok 融合后端）。
 
-Joseph 只跟一个 Jarvis 说话：``POST /v1/team/tasks`` 交一句话任务，
+Hughes 只跟一个 Jarvis 说话：``POST /v1/team/tasks`` 交一句话任务，
 Jarvis 拆成子任务派给内部 worker；``GET /v1/team/tasks/{id}`` 看每
 个子任务的进度（读的时候先把审批中心的结论同步回来）；需要拍板的子
-任务在审批中心（``/v1/approvals``）里等 Joseph 点，点完再读本接口就
+任务在审批中心（``/v1/approvals``）里等 Hughes 点，点完再读本接口就
 能看到结论。
 
 没有「Bot 列表」接口：worker 不对外设入口，不能被一个一个指派。

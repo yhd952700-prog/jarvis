@@ -7,7 +7,7 @@
 2. 员工与账号的归属：子账号只能看到/管理自己名下的员工，主账号可见全部子树；
 3. 员工记忆归属：员工产生的记忆归其所属账号，主账号可见，子账号不可见他支；
 4. 状态显示：空闲/执行中/出错/完成 + "最后一次做什么、什么时候"，且不含
-   ``planner-0`` / ``liuhao-default`` 这类内部标识；
+   ``planner-0`` / ``jarvis-default`` 这类内部标识；
 5. 并发派活：同一员工同时被派两个任务时固定为**拒绝**（409），不丢任务、不串结果。
 
 全部走真实 FastAPI + 真实 JWT + 真实员工库文件；执行层用受控 stub（本文件验证
@@ -24,7 +24,7 @@ import time
 from types import SimpleNamespace
 
 os.environ.setdefault(
-    "LIUHAO_WORKSPACE_ROOT", tempfile.mkdtemp(prefix="liuhao-emp-closure-")
+    "JARVIS_WORKSPACE_ROOT", tempfile.mkdtemp(prefix="jarvis-emp-closure-")
 )
 
 import pytest
@@ -95,8 +95,8 @@ class _BlockingRuntime(_StubRuntime):
 
 @pytest.fixture(autouse=True)
 def _isolate(tmp_path, monkeypatch):
-    monkeypatch.setenv("LIUHAO_WORKSPACE_ROOT", str(tmp_path))
-    monkeypatch.delenv("LIUHAO_DEFAULT_ACCOUNT_ID", raising=False)
+    monkeypatch.setenv("JARVIS_WORKSPACE_ROOT", str(tmp_path))
+    monkeypatch.delenv("JARVIS_DEFAULT_ACCOUNT_ID", raising=False)
     AIStateManager._instance = None
     yield
     AIStateManager._instance = None

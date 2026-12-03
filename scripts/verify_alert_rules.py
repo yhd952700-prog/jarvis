@@ -6,7 +6,7 @@ Exit 0 = green, exit 1 = at least one rule is keyed to a metric nothing produces
 
 Why this exists
 ---------------
-``configs/observability/rules/liuhao-ai-os-alerts.yml`` used to fire on
+``configs/observability/rules/jarvis-ai-os-alerts.yml`` used to fire on
 ``provider_up``, ``task_queue_depth`` and ``agent_coordination_failures_total``.
 All three are *declared* in ``src/observability/metrics.py`` and none of them is
 ever incremented or set anywhere under ``src/``, so those alerts could not fire

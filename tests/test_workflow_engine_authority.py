@@ -1,6 +1,6 @@
 """工作流引擎权威归属护栏（2026-09-13 裁决）。
 
-背景：能力层 SSOT 是 ``LiuHao-O/packages/MAPPING.md``。仓库里曾同时存在两套
+背景：能力层 SSOT 是 ``Jarvis-O/packages/MAPPING.md``。仓库里曾同时存在两套
 「目标 → 任务」工作流实现：
 
 - ``src/ai/goal_task_graph.py``    —— 手写 DAG，**SSOT 权威**
@@ -18,7 +18,7 @@ import re
 from pathlib import Path
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
-_MAPPING = _REPO_ROOT / "LiuHao-O" / "packages" / "MAPPING.md"
+_MAPPING = _REPO_ROOT / "Jarvis-O" / "packages" / "MAPPING.md"
 
 #: SSOT 里指向工作流实现的三行，全部必须落在手写 DAG 上。
 _AUTHORITATIVE_PACKAGES = ("goal", "planning", "task")

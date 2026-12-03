@@ -36,7 +36,7 @@ Scope and honesty about it
 The hot-path list is a *sample*, not a proof of the negative. It is
 deliberately broad (every kernel singleton bootstrap + the app factory +
 unauthenticated GET routes) and it is backed by the app-level suite
-(``tests/test_profile_api.py``, ``tests/test_liuhao_assistant.py``,
+(``tests/test_profile_api.py``, ``tests/test_jarvis_assistant.py``,
 ``tests/test_runtime_loop.py``, ``tests/test_ai_layer_dod_delegation.py``,
 ``tests/security/``) run once with the *full* manifest spec armed -- a subset
 run proves the whole set, because arming one action never affects another.
@@ -75,7 +75,7 @@ MANIFEST = REPO_ROOT / "docker-compose.prod.yml"
 #: blocked when an action is armed and prove nothing about production.
 APP_LEVEL_TESTS: Tuple[str, ...] = (
     "tests/test_profile_api.py",
-    "tests/test_liuhao_assistant.py",
+    "tests/test_jarvis_assistant.py",
     "tests/test_runtime_loop.py",
     "tests/test_ai_layer_dod_delegation.py",
     "tests/security/",
@@ -89,7 +89,7 @@ GET_ROUTES: Tuple[str, ...] = (
 )
 
 _MANIFEST_RE = re.compile(
-    r"LIUHAO_KERNEL_POLICY_ENFORCE=\$\{[^:}]*:-([^}]*)\}"
+    r"JARVIS_KERNEL_POLICY_ENFORCE=\$\{[^:}]*:-([^}]*)\}"
 )
 
 #: Marker prefix for the probe's machine-readable result line.
@@ -109,7 +109,7 @@ def manifest_spec() -> str:
     match = _MANIFEST_RE.search(text)
     if match is None:
         raise RuntimeError(
-            "no LIUHAO_KERNEL_POLICY_ENFORCE=<default> declaration in "
+            "no JARVIS_KERNEL_POLICY_ENFORCE=<default> declaration in "
             f"{MANIFEST.name}: the deployment arms nothing, or the guard is "
             "reading the wrong file"
         )
@@ -226,7 +226,7 @@ def _exercise_hot_paths() -> Tuple[List[str], Optional[int]]:
 
 def run_probe(action: str) -> int:
     """Arm ``action`` alone, exercise the hot paths, report; 0 = inert."""
-    os.environ["LIUHAO_KERNEL_POLICY_ENFORCE"] = action
+    os.environ["JARVIS_KERNEL_POLICY_ENFORCE"] = action
 
     from src.kernels._enforcement import ENV_VAR, enforced_actions, reload
 
@@ -243,8 +243,8 @@ def run_probe(action: str) -> int:
             if message.startswith("POLICY ENFORCED"):
                 blocks.append(message)
 
-    logging.getLogger("liuhao.kernel.crosscutting").addHandler(_BlockCapture())
-    logging.getLogger("liuhao.kernel.crosscutting").setLevel(logging.WARNING)
+    logging.getLogger("jarvis.kernel.crosscutting").addHandler(_BlockCapture())
+    logging.getLogger("jarvis.kernel.crosscutting").setLevel(logging.WARNING)
 
     config_error = None
     armed: List[str] = []
@@ -318,7 +318,7 @@ def run_full_spec_subset(spec: str, failures: List[str]) -> Dict[str, int]:
     armed proves every subset is green -- this is the breadth half of the guard.
     """
     env = dict(os.environ)
-    env["LIUHAO_KERNEL_POLICY_ENFORCE"] = spec
+    env["JARVIS_KERNEL_POLICY_ENFORCE"] = spec
     proc = subprocess.run(
         [sys.executable, "-m", "pytest", *APP_LEVEL_TESTS, "-q", "-p", "no:cacheprovider"],
         cwd=str(REPO_ROOT),

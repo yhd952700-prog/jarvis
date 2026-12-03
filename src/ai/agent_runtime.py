@@ -529,13 +529,13 @@ class AgentRuntime:
 
                 stopped = stop_all_previews(reason=f"goal_{goal_id}_finished")
                 if stopped:
-                    logging.getLogger("liuhao.ai.agent_runtime").info(
+                    logging.getLogger("jarvis.ai.agent_runtime").info(
                         "evt=previews_stopped_on_goal_end goal_id=%s count=%d",
                         goal_id,
                         len(stopped),
                     )
             except Exception as exc:  # noqa: BLE001 - 清理失败不能吞掉主结果
-                logging.getLogger("liuhao.ai.agent_runtime").debug(
+                logging.getLogger("jarvis.ai.agent_runtime").debug(
                     "preview cleanup failed for goal %s: %s", goal_id, exc
                 )
             observer.unsubscribe()

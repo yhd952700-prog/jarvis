@@ -3,8 +3,8 @@ version: '3.8'
 services:
   redis-master-1:
     image: redis:7-alpine
-    container_name: liuhao-redis-master-1
-    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:-liuhao_dev_redis_pass} --maxmemory 2gb --maxmemory-policy allkeys-lru --cluster-enabled yes --cluster-config-file nodes.conf
+    container_name: jarvis-redis-master-1
+    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:-jarvis_dev_redis_pass} --maxmemory 2gb --maxmemory-policy allkeys-lru --cluster-enabled yes --cluster-config-file nodes.conf
     volumes:
       - redis-master-1-data:/data
     ports:
@@ -24,12 +24,12 @@ services:
           memory: 512M
           cpus: '0.25'
     networks:
-      - liuhao-network
+      - jarvis-network
 
   redis-master-2:
     image: redis:7-alpine
-    container_name: liuhao-redis-master-2
-    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:-liuhao_dev_redis_pass} --maxmemory 2gb --maxmemory-policy allkeys-lru --cluster-enabled yes --cluster-config-file nodes.conf
+    container_name: jarvis-redis-master-2
+    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:-jarvis_dev_redis_pass} --maxmemory 2gb --maxmemory-policy allkeys-lru --cluster-enabled yes --cluster-config-file nodes.conf
     volumes:
       - redis-master-2-data:/data
     healthcheck:
@@ -47,12 +47,12 @@ services:
           memory: 512M
           cpus: '0.25'
     networks:
-      - liuhao-network
+      - jarvis-network
 
   redis-master-3:
     image: redis:7-alpine
-    container_name: liuhao-redis-master-3
-    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:-liuhao_dev_redis_pass} --maxmemory 2gb --maxmemory-policy allkeys-lru --cluster-enabled yes --cluster-config-file nodes.conf
+    container_name: jarvis-redis-master-3
+    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:-jarvis_dev_redis_pass} --maxmemory 2gb --maxmemory-policy allkeys-lru --cluster-enabled yes --cluster-config-file nodes.conf
     volumes:
       - redis-master-3-data:/data
     healthcheck:
@@ -70,12 +70,12 @@ services:
           memory: 512M
           cpus: '0.25'
     networks:
-      - liuhao-network
+      - jarvis-network
 
   redis-replica-1:
     image: redis:7-alpine
-    container_name: liuhao-redis-replica-1
-    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:-liuhao_dev_redis_pass} --maxmemory 2gb --maxmemory-policy allkeys-lru --cluster-enabled yes
+    container_name: jarvis-redis-replica-1
+    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:-jarvis_dev_redis_pass} --maxmemory 2gb --maxmemory-policy allkeys-lru --cluster-enabled yes
     volumes:
       - redis-replica-1-data:/data
     healthcheck:
@@ -93,12 +93,12 @@ services:
           memory: 512M
           cpus: '0.25'
     networks:
-      - liuhao-network
+      - jarvis-network
 
   redis-replica-2:
     image: redis:7-alpine
-    container_name: liuhao-redis-replica-2
-    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:-liuhao_dev_redis_pass} --maxmemory 2gb --maxmemory-policy allkeys-lru --cluster-enabled yes
+    container_name: jarvis-redis-replica-2
+    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:-jarvis_dev_redis_pass} --maxmemory 2gb --maxmemory-policy allkeys-lru --cluster-enabled yes
     volumes:
       - redis-replica-2-data:/data
     healthcheck:
@@ -116,12 +116,12 @@ services:
           memory: 512M
           cpus: '0.25'
     networks:
-      - liuhao-network
+      - jarvis-network
 
   redis-replica-3:
     image: redis:7-alpine
-    container_name: liuhao-redis-replica-3
-    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:-liuhao_dev_redis_pass} --maxmemory 2gb --maxmemory-policy allkeys-lru --cluster-enabled yes
+    container_name: jarvis-redis-replica-3
+    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:-jarvis_dev_redis_pass} --maxmemory 2gb --maxmemory-policy allkeys-lru --cluster-enabled yes
     volumes:
       - redis-replica-3-data:/data
     healthcheck:
@@ -139,7 +139,7 @@ services:
           memory: 512M
           cpus: '0.25'
     networks:
-      - liuhao-network
+      - jarvis-network
 
 volumes:
   redis-master-1-data:
@@ -150,5 +150,5 @@ volumes:
   redis-replica-3-data:
 
 networks:
-  liuhao-network:
+  jarvis-network:
     driver: bridge

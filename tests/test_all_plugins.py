@@ -1,5 +1,5 @@
 """
-Tests for all LiuHao AI OS plugins (plugins/).
+Tests for all Jarvis AI OS plugins (plugins/).
 
 For every plugin module this verifies:
 - the module imports cleanly,

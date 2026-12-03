@@ -10,11 +10,11 @@
 
 怎么开启
 --------
-* ``LIUHAO_STARTUP_PROFILE=1``（或 ``true`` / ``yes`` / ``on``）
+* ``JARVIS_STARTUP_PROFILE=1``（或 ``true`` / ``yes`` / ``on``）
 * 命令行 ``python -m src.gateway --profile-startup``
 
 开启后，启动末尾会向 stdout 与日志输出阶段表；设置
-``LIUHAO_STARTUP_PROFILE_OUT=<path>`` 还能落一份 JSON（便于 CI / 对比）。
+``JARVIS_STARTUP_PROFILE_OUT=<path>`` 还能落一份 JSON（便于 CI / 对比）。
 
 没有开启时也照常记录（只是几十次 list.append，成本可忽略），因为
 ``GET /v1/startup`` 需要随时能读到真实的阶段信息，而不是等运维先开开关。
@@ -33,7 +33,7 @@ from typing import Any, Dict, List, Optional
 #: 会先导入本模块，因此 T0 ≈ 解释器完成启动 + 进入本包的时刻。
 T0 = time.perf_counter()
 
-logger = logging.getLogger("liuhao.startup")
+logger = logging.getLogger("jarvis.startup")
 
 _LOCK = threading.Lock()
 _MARKS: List[Dict[str, Any]] = []
@@ -84,9 +84,9 @@ def _truthy(value: Optional[str]) -> bool:
 
 
 def enable_from_env() -> None:
-    """按 ``LIUHAO_STARTUP_PROFILE`` 决定是否打印阶段表。"""
+    """按 ``JARVIS_STARTUP_PROFILE`` 决定是否打印阶段表。"""
     global _ENABLED
-    if _truthy(os.environ.get("LIUHAO_STARTUP_PROFILE")):
+    if _truthy(os.environ.get("JARVIS_STARTUP_PROFILE")):
         _ENABLED = True
 
 
@@ -219,7 +219,7 @@ def report(path: Optional[str] = None) -> str:
         # 想在终端立刻看到这张表，因此额外直接打印一份（flush 保证顺序）。
         print(text, flush=True)
 
-    out = path or os.environ.get("LIUHAO_STARTUP_PROFILE_OUT")
+    out = path or os.environ.get("JARVIS_STARTUP_PROFILE_OUT")
     if out:
         try:
             payload = snapshot()

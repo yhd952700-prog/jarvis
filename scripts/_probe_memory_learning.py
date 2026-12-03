@@ -29,9 +29,9 @@ import tempfile
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 _TMP = tempfile.mkdtemp(prefix="probe_memlearn_")
-os.environ["LIUHAO_WORKSPACE_ROOT"] = _TMP
+os.environ["JARVIS_WORKSPACE_ROOT"] = _TMP
 os.environ["AUDIT_DB_PATH"] = os.path.join(_TMP, "audit.db")
-os.environ["LIUHAO_MEMORY_DB_PATH"] = os.path.join(_TMP, "memory.db")
+os.environ["JARVIS_MEMORY_DB_PATH"] = os.path.join(_TMP, "memory.db")
 
 from src.kernels.execution import ExecutionEngine, Goal  # noqa: E402
 from src.kernels.memory import MemoryKernel, MemoryTier, MemoryScope  # noqa: E402

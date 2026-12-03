@@ -1,4 +1,4 @@
-"""Health check CLI commands for LiuHao AI OS.
+"""Health check CLI commands for Jarvis AI OS.
 
 Provides command-line interface for system health operations:
 - health check, health status

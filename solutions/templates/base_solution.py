@@ -1,7 +1,7 @@
 """
 Base Solution Template.
 
-Defines the abstract base class for all LiuHao AI OS solution templates.
+Defines the abstract base class for all Jarvis AI OS solution templates.
 Solutions follow a standardized lifecycle and provide consistent
 interfaces for configuration, deployment, monitoring, and metrics.
 """
@@ -81,15 +81,15 @@ class SolutionMetadata:
         description: Human-readable solution description.
         author: Solution author/organization.
         tags: Categorization tags.
-        min_liuhao_version: Minimum LiuHao OS version required.
+        min_jarvis_version: Minimum Jarvis OS version required.
     """
     name: str
     version: str = "1.0.0"
     industry: str = "general"
     description: str = ""
-    author: str = "LiuHao AI OS"
+    author: str = "Jarvis AI OS"
     tags: List[str] = field(default_factory=list)
-    min_liuhao_version: str = "1.0.0"
+    min_jarvis_version: str = "1.0.0"
 
 
 @dataclass
@@ -206,7 +206,7 @@ class SolutionConfigSchema:
 
 
 class BaseSolution(ABC):
-    """Abstract base class for all LiuHao AI OS solution templates.
+    """Abstract base class for all Jarvis AI OS solution templates.
 
     Solutions follow a standardized lifecycle:
         initialize -> configure -> deploy -> run -> monitor -> teardown
@@ -352,7 +352,7 @@ class BaseSolution(ABC):
         self.status = SolutionStatus.CONFIGURED
 
     def deploy(self) -> None:
-        """Deploy the solution onto the LiuHao platform.
+        """Deploy the solution onto the Jarvis platform.
 
         Creates required agents, knowledge bases, workflows, and
         other resources.

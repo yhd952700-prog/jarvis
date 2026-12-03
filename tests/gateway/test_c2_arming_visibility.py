@@ -3,7 +3,7 @@
 The gap this closes
 -------------------
 C-2 (the blocking gate for HIGH/CRITICAL kernel actions) is armed by exactly one
-control point: ``LIUHAO_KERNEL_POLICY_ENFORCE`` (``docker-compose.prod.yml`` sets
+control point: ``JARVIS_KERNEL_POLICY_ENFORCE`` (``docker-compose.prod.yml`` sets
 it to ``CRITICAL`` per D24), while the ~43 production decoration points
 deliberately pass ``enforce=False`` (pinned by ``verify_c2_enforcement.py``).
 That is the C-4 "single control point" design and it is correct.
@@ -46,7 +46,7 @@ from src.security.c2_arming import (
     evaluate_c2_arming,
 )
 
-ENV_VAR = "LIUHAO_KERNEL_POLICY_ENFORCE"
+ENV_VAR = "JARVIS_KERNEL_POLICY_ENFORCE"
 
 
 def _snapshot(**over):
@@ -273,7 +273,7 @@ class TestWiringContract:
         from src.kernels import _enforcement as enforcement_module
 
         monkeypatch.setenv(ENV_VAR, "CRITICAL")
-        monkeypatch.setenv("LIUHAO_ENV", "production")
+        monkeypatch.setenv("JARVIS_ENV", "production")
         monkeypatch.delenv("ENVIRONMENT", raising=False)
         monkeypatch.delenv("APP_ENV", raising=False)
         enforcement_module.reload()

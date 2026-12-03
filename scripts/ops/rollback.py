@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 """
-Rollback Script for LiuHao AI OS
+Rollback Script for Jarvis AI OS
 
 Provides safe rollback capabilities for deployments and configurations.
 """

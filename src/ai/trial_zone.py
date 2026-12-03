@@ -7,7 +7,7 @@
 --------------------------------
 - 每个 Bot 一个目录 ``<trial_root>/<bot_key>/``，每次试跑一个子目录
   ``runs/<run_id>/``；试跑的员工库是该目录里的独立
-  ``liuhao_employees.json``（独立 ``EmployeeStore`` 实例），工作文件
+  ``jarvis_employees.json``（独立 ``EmployeeStore`` 实例），工作文件
   只许写进 ``runs/<run_id>/work/``。
 - 执行器（``executor``）只拿到试跑上下文（试跑 store + 试跑工作目录），
   拿不到正式 store 的句柄；本模块自身在放行前绝不写正式面。
@@ -43,7 +43,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional
 
-logger = logging.getLogger("liuhao.ai.trial_zone")
+logger = logging.getLogger("jarvis.ai.trial_zone")
 
 _SAFE_KEY_RE = re.compile(r"[^A-Za-z0-9_.-]+")
 
@@ -130,7 +130,7 @@ class TrialZone:
         run_dir = self.run_dir(bot_key, run_id)
         workdir = run_dir / "work"
         workdir.mkdir(parents=True, exist_ok=True)
-        trial_store = EmployeeStore(path=str(run_dir / "liuhao_employees.json"))
+        trial_store = EmployeeStore(path=str(run_dir / "jarvis_employees.json"))
         # 试跑 Bot 只存在于试跑库里，正式名册查不到它。
         trial_store.create_employee(
             name=bot_key,

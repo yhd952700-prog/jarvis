@@ -36,10 +36,10 @@ def _sha256(path: Path) -> str:
 @pytest.fixture
 def key_env(monkeypatch, tmp_path):
     """数据根 + 隔离后的旧主密钥位置（不碰真实 ~/.liuhao）。"""
-    monkeypatch.delenv("LIUHAO_MASTER_KEY_FILE", raising=False)
-    monkeypatch.delenv("LIUHAO_SECRET_DEV_EPHEMERAL", raising=False)
+    monkeypatch.delenv("JARVIS_MASTER_KEY_FILE", raising=False)
+    monkeypatch.delenv("JARVIS_SECRET_DEV_EPHEMERAL", raising=False)
     data_dir = tmp_path / "data"
-    monkeypatch.setenv("LIUHAO_DATA_DIR", str(data_dir))
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(data_dir))
     legacy = tmp_path / "home" / ".liuhao" / "master.key"
     monkeypatch.setattr(encryption, "_legacy_master_key_file", lambda: legacy)
     return SimpleNamespace(
@@ -96,7 +96,7 @@ class TestMasterKeyResolution:
         explicit_key = _write_key(key_env.tmp_path / "explicit.key", os.urandom(32))
         _write_key(key_env.legacy, os.urandom(32))
         _write_key(key_env.target, os.urandom(32))
-        monkeypatch.setenv("LIUHAO_MASTER_KEY_FILE", str(key_env.tmp_path / "explicit.key"))
+        monkeypatch.setenv("JARVIS_MASTER_KEY_FILE", str(key_env.tmp_path / "explicit.key"))
 
         manager = EncryptionManager()
 
@@ -147,7 +147,7 @@ class TestMasterKeyResolution:
     def test_without_a_data_root_the_legacy_location_is_unchanged(
         self, key_env, monkeypatch
     ):
-        monkeypatch.delenv("LIUHAO_DATA_DIR", raising=False)
+        monkeypatch.delenv("JARVIS_DATA_DIR", raising=False)
         old_key = _write_key(key_env.legacy, os.urandom(32))
 
         manager = EncryptionManager()
@@ -194,13 +194,13 @@ class TestMasterKeyConcurrency:
         env = os.environ.copy()
         env.update(
             {
-                "LIUHAO_DATA_DIR": str(key_env.data_dir),
+                "JARVIS_DATA_DIR": str(key_env.data_dir),
                 "USERPROFILE": str(key_env.tmp_path / "home"),
                 "HOME": str(key_env.tmp_path / "home"),
                 "PYTHONPATH": str(_PROJECT_ROOT),
             }
         )
-        env.pop("LIUHAO_MASTER_KEY_FILE", None)
+        env.pop("JARVIS_MASTER_KEY_FILE", None)
 
         go = key_env.tmp_path / "key-go"
         procs = []
@@ -249,7 +249,7 @@ class TestAuditHwmPaths:
     def test_audit_kernel_hwm_follows_the_data_root(self, monkeypatch, tmp_path):
         import src.security.audit_policy as audit_policy
 
-        monkeypatch.setenv("LIUHAO_DATA_DIR", str(tmp_path / "data"))
+        monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path / "data"))
         monkeypatch.delenv("AUDIT_KERNEL_HWM_PATH", raising=False)
         monkeypatch.setattr(audit_policy, "_global_audit_kernel", None)
 
@@ -260,7 +260,7 @@ class TestAuditHwmPaths:
     def test_crypto_audit_hwm_follows_the_data_root(self, monkeypatch, tmp_path):
         import src.security.audit_logger as audit_logger
 
-        monkeypatch.setenv("LIUHAO_DATA_DIR", str(tmp_path / "data"))
+        monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path / "data"))
         monkeypatch.delenv("AUDIT_HWM_PATH", raising=False)
         monkeypatch.setattr(audit_logger, "_default_logger", None)
 
@@ -272,7 +272,7 @@ class TestAuditHwmPaths:
         import src.security.audit_policy as audit_policy
         import src.security.audit_logger as audit_logger
 
-        monkeypatch.setenv("LIUHAO_DATA_DIR", str(tmp_path / "data"))
+        monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path / "data"))
         monkeypatch.setenv("AUDIT_KERNEL_HWM_PATH", str(tmp_path / "kernel.json"))
         monkeypatch.setenv("AUDIT_HWM_PATH", str(tmp_path / "crypto.json"))
         monkeypatch.setattr(audit_policy, "_global_audit_kernel", None)

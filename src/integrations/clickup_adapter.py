@@ -1,5 +1,5 @@
 """
-ClickUp Integration Adapter for LiuHao AI OS.
+ClickUp Integration Adapter for Jarvis AI OS.
 
 Provides integration with ClickUp task management for tasks, lists, folders,
 spaces, workspaces, comments, attachments, time tracking, checklists,
@@ -189,7 +189,7 @@ class ClickUpCustomField:
 
 class ClickUpAdapter(BaseIntegrationAdapter):
     """
-    ClickUp integration adapter for LiuHao AI OS.
+    ClickUp integration adapter for Jarvis AI OS.
 
     Supports:
     - Tasks (CRUD)
@@ -714,7 +714,7 @@ class ClickUpAdapter(BaseIntegrationAdapter):
         self._mark_request()
 
         url = self._build_url(f"task/{task_id}/attachment")
-        boundary = "----LiuHaoBoundary7MA4YWxkTrZu0gW"
+        boundary = "----JarvisBoundary7MA4YWxkTrZu0gW"
         body_lines = []
         body_lines.append(f"--{boundary}")
         body_lines.append(

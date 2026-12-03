@@ -186,7 +186,7 @@ class WebResearchTool(BaseTool):
     Queries the public, key-free providers (Hacker News / GitHub / arXiv)
     and returns real sources with real URLs and publication timestamps.
     Every result carries its source site and ``published_at``; nothing is
-    invented. When live research is disabled (``LIUHAO_WEB_RESEARCH`` /
+    invented. When live research is disabled (``JARVIS_WEB_RESEARCH`` /
     settings toggle, default off) or every provider fails, the tool raises
     an honest error instead of returning canned text.
     """
@@ -223,7 +223,7 @@ class WebResearchTool(BaseTool):
         if not web_research.enabled():
             raise ValueError(
                 "联网检索未开启：请在设置里打开联网检索（只发送提炼后的关键词，"
-                "不发送对话内容），或设置 LIUHAO_WEB_RESEARCH=1。"
+                "不发送对话内容），或设置 JARVIS_WEB_RESEARCH=1。"
             )
         report = web_research.search(query, limit=max_results)
         if not report.ok:
@@ -839,7 +839,7 @@ class FileTool(BaseTool):
         else:
             import tempfile
             self._base_dir = Path(
-                tempfile.mkdtemp(prefix=f"liuhao_filetool_{os.getpid()}_")
+                tempfile.mkdtemp(prefix=f"jarvis_filetool_{os.getpid()}_")
             ).resolve()
 
         # Ensure base directory exists

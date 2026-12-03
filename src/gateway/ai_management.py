@@ -99,10 +99,10 @@ def _butler_model_planning_enabled() -> bool:
     """Whether the butler path may call the configured default model.
 
     Product default is ON. Tests/offline environments set
-    ``LIUHAO_BUTLER_MODEL=0`` so the deterministic keyword planner and
+    ``JARVIS_BUTLER_MODEL=0`` so the deterministic keyword planner and
     deterministic summaries are used without any network dependency.
     """
-    raw = os.environ.get("LIUHAO_BUTLER_MODEL", "1").strip().lower()
+    raw = os.environ.get("JARVIS_BUTLER_MODEL", "1").strip().lower()
     return raw not in ("0", "false", "off", "no", "disabled")
 
 
@@ -421,7 +421,7 @@ def _http_from_goal_error(exc: GoalWorkError) -> HTTPException:
 
 
 def _verified_principal(
-    x_liuhao_token: Optional[str] = Header(None),
+    x_jarvis_token: Optional[str] = Header(None),
     authorization: Optional[str] = Header(None),
 ) -> str:
     """已校验令牌的 ``sub``（审计与归属用），复用策略模块那**同一道**校验。
@@ -432,7 +432,7 @@ def _verified_principal(
     """
     from src.gateway.policy import _human_claims, require_bearer_payload
 
-    payload = require_bearer_payload(x_liuhao_token, authorization)
+    payload = require_bearer_payload(x_jarvis_token, authorization)
     subject, _metadata = _human_claims(payload)
     return subject
 
@@ -455,7 +455,7 @@ def _verified_principal(
 # 自己的目标（只读汇总），所以根账号也不是"随便替人重试"。
 
 #: 显式覆盖本机默认账号名的环境变量（单机部署可用）。
-DEFAULT_ACCOUNT_ENV = "LIUHAO_DEFAULT_ACCOUNT_ID"
+DEFAULT_ACCOUNT_ENV = "JARVIS_DEFAULT_ACCOUNT_ID"
 
 #: 取不到任何账号信息时的兜底归属（不是提权，只是"本机这份数据归本机"）。
 _FALLBACK_ACCOUNT_ID = "local-default"
@@ -591,13 +591,13 @@ def viewer_from_payload(payload) -> GoalViewer:
 
 
 def _goal_viewer(
-    x_liuhao_token: Optional[str] = Header(None),
+    x_jarvis_token: Optional[str] = Header(None),
     authorization: Optional[str] = Header(None),
 ) -> GoalViewer:
     """FastAPI 依赖：经核验令牌 -> 账号视角（懒导入，保持本模块可独立加载）。"""
     from src.gateway.policy import require_bearer_payload
 
-    return viewer_from_payload(require_bearer_payload(x_liuhao_token, authorization))
+    return viewer_from_payload(require_bearer_payload(x_jarvis_token, authorization))
 
 
 def _as_viewer(value: Any) -> Optional[GoalViewer]:
@@ -860,7 +860,7 @@ class AIStateManager:
                     journal=journal,
                     artifact_index=artifact_index,
                     # Model-first decomposition + summary synthesis. Disable via
-                    # LIUHAO_BUTLER_MODEL=0 for hermetic tests/offline runs.
+                    # JARVIS_BUTLER_MODEL=0 for hermetic tests/offline runs.
                     enable_model_planning=_butler_model_planning_enabled(),
                 )
                 logger.info("AIStateManager: AgentRuntime initialized (real executor wired, journal=%s)", journal_path)
@@ -1136,15 +1136,15 @@ class AIStateManager:
     def _default_goals_path() -> str:
         """Default location of the persisted goals dict.
 
-        ``LIUHAO_WORKSPACE_ROOT`` > ``LIUHAO_DATA_DIR`` > repo-root fallback
+        ``JARVIS_WORKSPACE_ROOT`` > ``JARVIS_DATA_DIR`` > repo-root fallback
         (see ``src.common.data_paths``).
         """
         repo_root = os.path.dirname(
             os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         )
         return resolve_store_path(
-            "liuhao_goals.json",
-            os.path.join(repo_root, ".liuhao_goals.json"),
+            "jarvis_goals.json",
+            os.path.join(repo_root, ".jarvis_goals.json"),
             workspace=True,
         )
 
@@ -1157,7 +1157,7 @@ class AIStateManager:
 
     def _goals_active_limit(self) -> int:
         """Hot-set cap. Env override for operators/tests; never below 16."""
-        raw = os.environ.get("LIUHAO_GOALS_MAX_ACTIVE", "128")
+        raw = os.environ.get("JARVIS_GOALS_MAX_ACTIVE", "128")
         try:
             value = int(raw)
         except (TypeError, ValueError):
@@ -1237,7 +1237,7 @@ class AIStateManager:
         self._compress_stale_archive_shards()
 
     def _archive_shard_limit_bytes(self) -> int:
-        raw = os.environ.get("LIUHAO_GOALS_ARCHIVE_SHARD_BYTES", "33554432")
+        raw = os.environ.get("JARVIS_GOALS_ARCHIVE_SHARD_BYTES", "33554432")
         try:
             return max(1048576, int(raw))
         except (TypeError, ValueError):
@@ -2031,7 +2031,7 @@ class AIStateManager:
     ) -> Dict[str, Any]:
         """创建并执行一个 Goal，返回执行结果。
 
-        - 真实绑定到默认 Employee（``liuhao-default``）：提交时记 goal 归属、
+        - 真实绑定到默认 Employee（``jarvis-default``）：提交时记 goal 归属、
           把该员工的 agent 标 BUSY，结束时标回 IDLE 并汇总 goal 计数，使
           roster / KPI 反映真实执行。
         - ``owner_account_id``：提交者的账号（由端点从**已核验**上下文取得）。
@@ -3649,7 +3649,7 @@ class AIStateManager:
 
     # ── 按名员工生命周期（by-name hire / list / remove） ──
 
-    _SEED_DEFAULT_NAME = "liuhao-default"
+    _SEED_DEFAULT_NAME = "jarvis-default"
 
     def _store(self) -> "EmployeeStore":
         """返回（懒初始化的）EmployeeStore 单例句柄。"""
@@ -4199,7 +4199,7 @@ class AIStateManager:
     ) -> bool:
         """移除一名员工。
 
-        硬保护：拒绝删除 seed 默认员工 ``liuhao-default``（网关
+        硬保护：拒绝删除 seed 默认员工 ``jarvis-default``（网关
         ``_ensure_employee`` 依赖它，删掉会让后续请求 500）。返回 ``True``
         表示删除成功；``False`` 表示该员工本就不存在（或不在当前可见范围，
         与"不存在"同响应，不暴露存在与否）。
@@ -4984,7 +4984,7 @@ def list_employee_capabilities() -> Dict[str, Any]:
 # ─── 团队视图（任务 6 / 7-3 §9）：只读，看情况，不是指挥台 ─────────
 #
 # 队员是贾维斯的“手下”（5 个角色，按需出现，没派过活时列表为空），
-# Joseph 只跟贾维斯一个人说话；这里没有任何“给某队员派活”的入口，
+# Hughes 只跟贾维斯一个人说话；这里没有任何“给某队员派活”的入口，
 # 派活只走聊天主循环里的队长拆解（C 组接线时调 MultiAgentTeam.delegate_async）。
 # 队员任务与进度数字的唯一来源是 src/ai/team_store.py，前端只展示。
 
@@ -5072,7 +5072,7 @@ def cancel_team_task(
     from src.ai.team_service import get_team_service
 
     result = get_team_service().cancel_task(
-        task_id, viewer.principal if viewer is not None else "root", "Joseph 叫停"
+        task_id, viewer.principal if viewer is not None else "root", "Hughes 叫停"
     )
     if result.get("status") != "cancelled":
         raise HTTPException(
@@ -5109,7 +5109,7 @@ def delegate_team_task(
     payload: TeamDelegateRequest,
     viewer: Optional[GoalViewer] = Depends(_goal_viewer),
 ) -> Dict[str, Any]:
-    """队长派活（7-3 Step 2）：Joseph 一句话进来，队长拆给队员。
+    """队长派活（7-3 Step 2）：Hughes 一句话进来，队长拆给队员。
 
     队员没有独立入口，派活只走这里（或聊天里的队长拆解）；同一队员
     已有在跑任务时 409、不并行抢占；含危险动作（approval_required）
@@ -5169,7 +5169,7 @@ def recover_team_tasks(
 ) -> Dict[str, Any]:
     """重启恢复：上次中断前还在跑的任务标失败并写清原因，待批的保留。
 
-    显式调用（重启后由 Joseph 或启动流程点一次）：全量恢复。
+    显式调用（重启后由 Hughes 或启动流程点一次）：全量恢复。
     """
     viewer = _as_viewer(viewer)
     _team_viewer_or_404(viewer)
@@ -5183,7 +5183,7 @@ def approve_team_task(
     task_id: str,
     viewer: Optional[GoalViewer] = Depends(_goal_viewer),
 ) -> Dict[str, Any]:
-    """Joseph 批了待批任务：开始执行（7-3 Step 4）。"""
+    """Hughes 批了待批任务：开始执行（7-3 Step 4）。"""
     viewer = _as_viewer(viewer)
     _team_viewer_or_404(viewer)
     from src.ai.team_service import get_team_service
@@ -5204,7 +5204,7 @@ def reject_team_task(
     payload: TeamRejectRequest,
     viewer: Optional[GoalViewer] = Depends(_goal_viewer),
 ) -> Dict[str, Any]:
-    """Joseph 拒了待批任务：标 rejected，什么都没执行。"""
+    """Hughes 拒了待批任务：标 rejected，什么都没执行。"""
     viewer = _as_viewer(viewer)
     _team_viewer_or_404(viewer)
     from src.ai.team_service import get_team_service
@@ -5260,7 +5260,7 @@ def set_team_member_model(
     """给一名队员配模型（P6）：只认设置里已保存的模型配置 id。
 
     不接受直传 provider/model/base_url：队员不直接存 Key，Key 只由
-    Joseph 在设置 → 模型管理里填一次。空 id = 清掉，回到共用默认模型。
+    Hughes 在设置 → 模型管理里填一次。空 id = 清掉，回到共用默认模型。
     """
     viewer = _as_viewer(viewer)
     _team_viewer_or_404(viewer)
@@ -5521,7 +5521,7 @@ def remove_employee(
 ) -> Dict[str, Any]:
     """移除一名按名员工（只能删自己的）。
 
-    - 删除 seed 默认 ``liuhao-default`` → 403（保护网关依赖）；
+    - 删除 seed 默认 ``jarvis-default`` → 403（保护网关依赖）；
     - 不存在/不可见/别人的员工 → 404；成功 → 200。
     """
     viewer = _as_viewer(viewer)

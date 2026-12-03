@@ -93,7 +93,7 @@
 - [侧边栏导航](../SIDENAV.md) - 完整的文档导航结构
 - [项目 README](../../README.md) - 项目概览和状态
 - [架构文档](../../docs/ARCHITECTURE.md) - 权威架构规格
-- [GitHub 仓库](https://github.com/LiuHao-AI-OS/LiuHao-AI-OS) - 源代码
+- [GitHub 仓库](https://github.com/Jarvis-AI-OS/Jarvis-AI-OS) - 源代码
 - [更新日志](CHANGELOG.md) - 版本变更历史
 
 ---

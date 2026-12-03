@@ -19,7 +19,7 @@ import uuid
 
 import pytest
 
-from src.ai.liuhao import LiuHaoAssistant
+from src.ai.jarvis import JarvisAssistant
 from src.ai.providers import BaseProvider, TurnCancelToken
 from src.gateway.chat import _stream_with_cancel
 
@@ -56,8 +56,8 @@ class _SlowStreamProvider(BaseProvider):
 async def test_disconnect_releases_turn_lock_immediately(monkeypatch):
     account = f"acct-lock-{uuid.uuid4().hex[:8]}"
     provider = _SlowStreamProvider()
-    assistant = LiuHaoAssistant(
-        name=f"liuhao-{account}-s1", audit_principal=account, provider=provider
+    assistant = JarvisAssistant(
+        name=f"jarvis-{account}-s1", audit_principal=account, provider=provider
     )
     monkeypatch.setattr(assistant.policy, "authorize", lambda *a, **k: _Allow())
 

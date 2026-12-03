@@ -24,7 +24,7 @@ from src.upgrade.filemanifest import build_file_manifest_for_zip
 def _setup_app(root: Path, version: str = "0.1.0") -> Path:
     root.mkdir(parents=True, exist_ok=True)
     (root / "pyproject.toml").write_text(
-        f'[project]\nname = "liuhao-ai-os"\nversion = "{version}"\n',
+        f'[project]\nname = "jarvis-ai-os"\nversion = "{version}"\n',
         encoding="utf-8",
     )
     (root / "src").mkdir(exist_ok=True)
@@ -50,10 +50,10 @@ def _setup_app(root: Path, version: str = "0.1.0") -> Path:
 def _release(release_dir: Path, *, version: str = "0.2.0", bad_hash: bool = False) -> None:
     release_dir.mkdir(parents=True, exist_ok=True)
     files = {
-        "pyproject.toml": f'[project]\nname = "liuhao-ai-os"\nversion = "{version}"\n',
+        "pyproject.toml": f'[project]\nname = "jarvis-ai-os"\nversion = "{version}"\n',
         "src/app.py": "VALUE = 2\n",
     }
-    artifact = f"liuhao-{version}.zip"
+    artifact = f"jarvis-{version}.zip"
     zip_path = release_dir / artifact
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as archive:
         for name, content in files.items():
@@ -69,7 +69,7 @@ def _release(release_dir: Path, *, version: str = "0.2.0", bad_hash: bool = Fals
         "files": build_file_manifest_for_zip(zip_path),
         "data_schema_version": DATA_SCHEMA_VERSION,
     }
-    manifest = {"schema": "liuhao.release-manifest/1", "releases": [release]}
+    manifest = {"schema": "jarvis.release-manifest/1", "releases": [release]}
     (release_dir / "release-manifest.json").write_text(
         json.dumps(manifest), encoding="utf-8"
     )
@@ -80,9 +80,9 @@ class TestDefaultSource:
         from src.upgrade import update_check
 
         for name in (
-            "LIUHAO_UPGRADE_RELEASE_DIR",
-            "LIUHAO_UPGRADE_MANIFEST_URL",
-            "LIUHAO_UPGRADE_NO_DEFAULT_SOURCE",
+            "JARVIS_UPGRADE_RELEASE_DIR",
+            "JARVIS_UPGRADE_MANIFEST_URL",
+            "JARVIS_UPGRADE_NO_DEFAULT_SOURCE",
         ):
             monkeypatch.delenv(name, raising=False)
         assert update_check.effective_manifest_url() == update_check.DEFAULT_MANIFEST_URL
@@ -97,9 +97,9 @@ class TestDefaultSource:
     def test_opt_out_removes_default_source(self, monkeypatch):
         from src.upgrade import update_check
 
-        monkeypatch.delenv("LIUHAO_UPGRADE_RELEASE_DIR", raising=False)
-        monkeypatch.delenv("LIUHAO_UPGRADE_MANIFEST_URL", raising=False)
-        monkeypatch.setenv("LIUHAO_UPGRADE_NO_DEFAULT_SOURCE", "1")
+        monkeypatch.delenv("JARVIS_UPGRADE_RELEASE_DIR", raising=False)
+        monkeypatch.delenv("JARVIS_UPGRADE_MANIFEST_URL", raising=False)
+        monkeypatch.setenv("JARVIS_UPGRADE_NO_DEFAULT_SOURCE", "1")
         assert update_check.effective_manifest_url() is None
         assert update_check.source_configured() is False
 
@@ -109,11 +109,11 @@ def chat_env(tmp_path: Path, monkeypatch):
     app_root = _setup_app(tmp_path / "app")
     release_dir = tmp_path / "releases"
     _release(release_dir)
-    monkeypatch.setenv("LIUHAO_APP_ROOT", str(app_root))
-    monkeypatch.setenv("LIUHAO_DATA_DIR", str(app_root / "data"))
-    monkeypatch.setenv("LIUHAO_UPGRADE_RELEASE_DIR", str(release_dir))
-    monkeypatch.setenv("LIUHAO_UPGRADE_STATE_DIR", str(tmp_path / "state"))
-    monkeypatch.delenv("LIUHAO_UPGRADE_MANIFEST_URL", raising=False)
+    monkeypatch.setenv("JARVIS_APP_ROOT", str(app_root))
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(app_root / "data"))
+    monkeypatch.setenv("JARVIS_UPGRADE_RELEASE_DIR", str(release_dir))
+    monkeypatch.setenv("JARVIS_UPGRADE_STATE_DIR", str(tmp_path / "state"))
+    monkeypatch.delenv("JARVIS_UPGRADE_MANIFEST_URL", raising=False)
     return app_root
 
 
@@ -159,10 +159,10 @@ class TestChatUpgradeChain:
         app_root = _setup_app(tmp_path / "app")
         release_dir = tmp_path / "releases"
         _release(release_dir, bad_hash=True)
-        monkeypatch.setenv("LIUHAO_APP_ROOT", str(app_root))
-        monkeypatch.setenv("LIUHAO_DATA_DIR", str(app_root / "data"))
-        monkeypatch.setenv("LIUHAO_UPGRADE_RELEASE_DIR", str(release_dir))
-        monkeypatch.setenv("LIUHAO_UPGRADE_STATE_DIR", str(tmp_path / "state"))
+        monkeypatch.setenv("JARVIS_APP_ROOT", str(app_root))
+        monkeypatch.setenv("JARVIS_DATA_DIR", str(app_root / "data"))
+        monkeypatch.setenv("JARVIS_UPGRADE_RELEASE_DIR", str(release_dir))
+        monkeypatch.setenv("JARVIS_UPGRADE_STATE_DIR", str(tmp_path / "state"))
 
         tools = _tools()
         applied = json.loads(tools["apply_update"].fn(confirm=True))

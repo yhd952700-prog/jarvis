@@ -69,11 +69,11 @@ from .account_context import (
 logger = logging.getLogger(__name__)
 
 #: 快照元数据（sidecar）格式标记；信封本体沿用凭据包格式，不新造。
-SNAPSHOT_META_FORMAT = "liuhao.cloud.snapshot.meta.v1"
+SNAPSHOT_META_FORMAT = "jarvis.cloud.snapshot.meta.v1"
 #: 快照目录环境变量（测试/迁移可覆盖）；缺省在数据目录下 cloud-backups/。
-SNAPSHOT_DIR_ENV = "LIUHAO_CLOUD_BACKUP_DIR"
+SNAPSHOT_DIR_ENV = "JARVIS_CLOUD_BACKUP_DIR"
 #: 保留份数环境变量，优先级高于 settings 文件。
-RETENTION_ENV = "LIUHAO_CLOUD_BACKUP_RETENTION"
+RETENTION_ENV = "JARVIS_CLOUD_BACKUP_RETENTION"
 #: 默认保留份数。理由：每份快照是全量包（工作区文件也随包，体积可达数十
 #: MB），5 份够覆盖「最近一周内若干个回滚点」又不至于把磁盘吃满；本机文件
 #: 级自动备份（保留 7 天）是第一层，云备份快照是可带走的第二层，不需要密。

@@ -32,27 +32,27 @@
 
 | 项目 | 值 |
 |---|---|
-| 安装树副本 | `D:\copilot-worktrees\liuhao-c9-installed-20261106`（由 `D:\cache\temp\liuhao-e2e\installed` robocopy 而来，**在 temp 根之外**） |
+| 安装树副本 | `D:\copilot-worktrees\jarvis-c9-installed-20261106`（由 `D:\cache\temp\jarvis-e2e\installed` robocopy 而来，**在 temp 根之外**） |
 | 文件/字节 | **10,769 个文件 / 204,834,804 字节**（含 `runtime/`、`__pycache__`） |
 | 运行解释器 | `<tree>\runtime\python.exe` → **CPython 3.12.14**（安装器自带 runtime，非仓库 venv） |
-| 版本标记 | `<tree>\LIUHAO_RELEASE.json`：`{"schema":"liuhao.release-manifest/1","version":"0.1.0","channel":"installed-test","build":"2026-11-05T13:43:02"}` |
+| 版本标记 | `<tree>\JARVIS_RELEASE.json`：`{"schema":"jarvis.release-manifest/1","version":"0.1.0","channel":"installed-test","build":"2026-11-05T13:43:02"}` |
 | 数据哨兵 | `<tree>\data\c9-sentinel.txt` = `sentinel-20261105-211139`（29 字节），SHA256 `051F79B9F45934E70C67EBC25FBD10318C016B231FB5EDA1F656DBCBADD8A4A9` |
 | 用户数据 | `<tree>\data\c9-userdata.sqlite3`（8192 字节），表 `note`，行 `(1, 'keep-across-upgrade-and-rollback')` |
 
-> 安装树原本既没有 `pyproject.toml` 也没有 `LIUHAO_RELEASE.json`，
+> 安装树原本既没有 `pyproject.toml` 也没有 `JARVIS_RELEASE.json`，
 > `src/upgrade/versioning.py` 只能回落到 installed metadata，版本不确定。
-> 本轮补写 `LIUHAO_RELEASE.json` 只是为了得到确定的 `0.1.0`，不改产品代码。
+> 本轮补写 `JARVIS_RELEASE.json` 只是为了得到确定的 `0.1.0`，不改产品代码。
 
 ### 2.2 升级包（本地发布目录）
 
 | 项目 | 值 |
 |---|---|
-| 发布目录 | `D:\copilot-worktrees\liuhao-c9-release`（含 `LIUHAO_RELEASE.json` 指向 zip） |
-| 载荷 | `liuhao-0.1.1.zip`，**662 个文件 / 2,741,388 字节** |
+| 发布目录 | `D:\copilot-worktrees\jarvis-c9-release`（含 `JARVIS_RELEASE.json` 指向 zip） |
+| 载荷 | `jarvis-0.1.1.zip`，**662 个文件 / 2,741,388 字节** |
 | SHA256 | `1a56e7a83991841921c8b3496344fa0d5ce9ac425744b4e1691f5d6ca3af9c10` |
-| 来源 | clean worktree `D:\copilot-worktrees\liuhao-delta-d2a62b0e`（commit `d2a62b0e`） |
+| 来源 | clean worktree `D:\copilot-worktrees\jarvis-delta-d2a62b0e`（commit `d2a62b0e`） |
 | 签名 | `signature=false`；工作树只做 **SHA256 校验**（`signature_verified=false`，ledger 记「仅哈希校验，无签名」） |
-| 载荷边界 | 含 `src/`、`config/`、`scripts/`、`requirements.txt`、`oss-registry.yaml`、`capability-registry.yaml`、`error_types.py`；**不含 `console/`、`assets/`、`LiuHao.bat`、`START-HERE.txt`**（这些路径在该 worktree 布局里不存在，组装时被跳过）。所以升级只覆盖后端，不覆盖前端 |
+| 载荷边界 | 含 `src/`、`config/`、`scripts/`、`requirements.txt`、`oss-registry.yaml`、`capability-registry.yaml`、`error_types.py`；**不含 `console/`、`assets/`、`Jarvis.bat`、`START-HERE.txt`**（这些路径在该 worktree 布局里不存在，组装时被跳过）。所以升级只覆盖后端，不覆盖前端 |
 
 ### 2.3 两轮完整循环（真实数字）
 
@@ -90,7 +90,7 @@
 
 > 第 1 轮自检的日志里出现过一次「`REFUSING registry row ...`」与
 > 「`AUDIT_DB_PATH is not set ...`」——原因是自检子进程继承了本机 ambient 环境变量
-> （`LIUHAO_HUMAN_IDENTITIES_DB`、`AUDIT_DB_PATH`）指向仓库根数据。
+> （`JARVIS_HUMAN_IDENTITIES_DB`、`AUDIT_DB_PATH`）指向仓库根数据。
 > 这是**测试环境的污染**，不是产品缺陷；重启前清空这些变量、显式指向安装树数据目录后，
 > 0.1.1 干净重启 5.34 s、health 200、checkpoint 正常。如实记录在此。
 
@@ -163,8 +163,8 @@
 ## 5. 复现命令
 
 ```powershell
-$t = "D:\copilot-worktrees\liuhao-c9-installed-20261106"
-$env:LIUHAO_DATA_DIR = "$t\data"
+$t = "D:\copilot-worktrees\jarvis-c9-installed-20261106"
+$env:JARVIS_DATA_DIR = "$t\data"
 $env:AUDIT_DB_PATH   = "$t\data\audit_store.db"
 
 & "$t\runtime\python.exe" -m src.upgrade check  --app-root $t

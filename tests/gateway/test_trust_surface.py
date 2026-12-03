@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import os
 
-os.environ.setdefault("LIUHAO_WORKSPACE_ROOT", os.environ.get("LIUHAO_WORKSPACE_ROOT", ""))
+os.environ.setdefault("JARVIS_WORKSPACE_ROOT", os.environ.get("JARVIS_WORKSPACE_ROOT", ""))
 
 import pytest
 from fastapi.testclient import TestClient
@@ -46,8 +46,8 @@ def _auth_headers(scope: str = "L0", subject: str = "test-human") -> dict:
 @pytest.fixture(autouse=True)
 def _isolate(tmp_path, monkeypatch):
     """每用例独立临时环境；绝不会碰真实 workspace / 告警 / 审计库。"""
-    monkeypatch.setenv("LIUHAO_WORKSPACE_ROOT", str(tmp_path / "ws"))
-    monkeypatch.setenv("LIUHAO_ALERTS_STORE_PATH", str(tmp_path / "alerts.json"))
+    monkeypatch.setenv("JARVIS_WORKSPACE_ROOT", str(tmp_path / "ws"))
+    monkeypatch.setenv("JARVIS_ALERTS_STORE_PATH", str(tmp_path / "alerts.json"))
     monkeypatch.setenv("AUDIT_DB_PATH", str(tmp_path / "audit.db"))
     yield
 

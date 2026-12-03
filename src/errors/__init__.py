@@ -1,5 +1,5 @@
 """
-Unified error code system for LiuHao AI OS.
+Unified error code system for Jarvis AI OS.
 
 Provides a comprehensive error code registry with categories,
 severity levels, and factory functions for creating consistent
@@ -10,7 +10,7 @@ from src.errors.error_codes import (
     ErrorCategory,
     ErrorSeverity,
     ErrorDefinition,
-    LiuHaoErrorCodeError,
+    JarvisErrorCodeError,
     ErrorCodeRegistry,
     DEFAULT_ERROR_DEFINITIONS,
     get_default_registry,
@@ -22,7 +22,7 @@ __all__ = [
     "ErrorCategory",
     "ErrorSeverity",
     "ErrorDefinition",
-    "LiuHaoErrorCodeError",
+    "JarvisErrorCodeError",
     "ErrorCodeRegistry",
     "DEFAULT_ERROR_DEFINITIONS",
     "get_default_registry",

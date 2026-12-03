@@ -41,8 +41,8 @@ class _AuditRecorder:
 def isolated_stores(monkeypatch, tmp_path):
     memory_path = tmp_path / "account_memory.sqlite3"
     usage_path = tmp_path / "account_usage.sqlite3"
-    monkeypatch.setenv("LIUHAO_ACCOUNT_MEMORY_DB", str(memory_path))
-    monkeypatch.setenv("LIUHAO_ACCOUNT_USAGE_DB", str(usage_path))
+    monkeypatch.setenv("JARVIS_ACCOUNT_MEMORY_DB", str(memory_path))
+    monkeypatch.setenv("JARVIS_ACCOUNT_USAGE_DB", str(usage_path))
     store = ConversationStore(str(tmp_path / "conversations.db"))
     monkeypatch.setattr(
         "src.ai.conversation_store._conversation_store", store
@@ -116,18 +116,18 @@ def test_export_archive_is_readable_and_private(isolated_stores):
         store._conn.execute(
             "INSERT INTO conversation_turns (principal_id, turn, role, content, created_at) "
             "VALUES (?, ?, ?, ?, ?)",
-            ("liuhao-owner1-conv1", 1, "user", "帮我写一个导出脚本", 1793000000.0),
+            ("jarvis-owner1-conv1", 1, "user", "帮我写一个导出脚本", 1793000000.0),
         )
         store._conn.execute(
             "INSERT INTO conversation_turns (principal_id, turn, role, content, created_at) "
             "VALUES (?, ?, ?, ?, ?)",
-            ("liuhao-owner1-conv1", 1, "assistant", "好的，先从会话开始。", 1793000003.0),
+            ("jarvis-owner1-conv1", 1, "assistant", "好的，先从会话开始。", 1793000003.0),
         )
         # 别人的会话同样不能被带走。
         store._conn.execute(
             "INSERT INTO conversation_turns (principal_id, turn, role, content, created_at) "
             "VALUES (?, ?, ?, ?, ?)",
-            ("liuhao-other-conv1", 1, "user", "别人的秘密", 1793000000.0),
+            ("jarvis-other-conv1", 1, "user", "别人的秘密", 1793000000.0),
         )
         store._conn.commit()
 
@@ -210,12 +210,12 @@ def test_root_export_does_not_take_members_conversations(isolated_stores):
         store._conn.execute(
             "INSERT INTO conversation_turns (principal_id, turn, role, content, created_at) "
             "VALUES (?, ?, ?, ?, ?)",
-            ("liuhao-root1-own", 1, "user", "根自己的对话", 1793000000.0),
+            ("jarvis-root1-own", 1, "user", "根自己的对话", 1793000000.0),
         )
         store._conn.execute(
             "INSERT INTO conversation_turns (principal_id, turn, role, content, created_at) "
             "VALUES (?, ?, ?, ?, ?)",
-            ("liuhao-member1-private", 1, "user", "成员的私密对话", 1793000000.0),
+            ("jarvis-member1-private", 1, "user", "成员的私密对话", 1793000000.0),
         )
         store._conn.commit()
 

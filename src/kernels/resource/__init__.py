@@ -32,7 +32,7 @@ _log = logging.getLogger(__name__)
 # and "edit the source" is not an operator interface. The default value is
 # unchanged so nothing moves until someone sets the variable.
 DEFAULT_SYSTEM_COST_QUOTA = 100.0
-COST_QUOTA_ENV = "LIUHAO_DEFAULT_COST_QUOTA"
+COST_QUOTA_ENV = "JARVIS_DEFAULT_COST_QUOTA"
 
 
 def default_system_cost_quota() -> float:

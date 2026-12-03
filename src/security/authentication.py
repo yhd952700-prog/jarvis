@@ -1,5 +1,5 @@
 """
-Authentication system for LiuHao AI OS.
+Authentication system for Jarvis AI OS.
 
 Provides API key authentication, token-based auth (JWT interface), session
 management, MFA interface, password hashing/verification, login attempt
@@ -268,7 +268,7 @@ class JwtManager:
         algorithm: str = "HS256",
         access_token_ttl: int = 3600,  # 1 hour
         refresh_token_ttl: int = 604800,  # 7 days
-        issuer: str = "liuhao-ai-os",
+        issuer: str = "jarvis-ai-os",
     ) -> None:
         """Initialize JWT manager.
 
@@ -678,7 +678,7 @@ class MfaManager:
             secrets.token_hex(4).upper() for _ in range(10)
         ]
 
-        uri = provider.get_provisioning_uri(secret, user_id, "LiuHao AI OS")
+        uri = provider.get_provisioning_uri(secret, user_id, "Jarvis AI OS")
         return secret, uri
 
     def verify(self, user_id: str, code: str, method: MfaMethod = MfaMethod.TOTP) -> bool:

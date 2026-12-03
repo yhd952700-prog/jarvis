@@ -20,7 +20,7 @@
 - 安装包：`dist/installer/` 下 `Jarvis-Setup-<版本>.exe`——文件名、体积、SHA256 以同目录 `SHA256SUMS.txt` / `README-DELIVERY.txt` 为准，本文不写死
 - 校验值：`dist/installer/SHA256SUMS.txt`（安装包与升级包两行同表）
 - 升级包（只给已安装的机器）：`dist/release/` 下与安装包同版本的 `jarvis-<版本>-upgrade.zip`
-- 发布清单：`dist/release/LIUHAO_RELEASE.json`（`version`、`releases[].signature`、`files_count` 在这里；`python -m src.upgrade check --manifest <文件>` 可直接读）
+- 发布清单：`dist/release/JARVIS_RELEASE.json`（`version`、`releases[].signature`、`files_count` 在这里；`python -m src.upgrade check --manifest <文件>` 可直接读）
 
 > 安装包仅支持 Windows（`Jarvis-Setup-<版本>.exe`）；Linux/macOS 没有安装包，请用源码启动方式（见下文「5 分钟跑起来」）。
 
@@ -30,7 +30,7 @@
 > * 本项目按**单机自用工具**维护：安装包只用于本人机器，不对外发布、不更新发布页；
 > * `0.1.2` 及更早的交付物、发布页内容、`docs/DELIVERY-*.md` 均为历史记录，不再随版本同步。
 >
-> **冒烟状态（旧说法"唯一冒烟记录为登录 FAIL"已作废）**：`dist/smoke-report.json`（2026-11-08 04:22）里 `login=PASS`、`chat=PASS`；`chat_detail` 是 `[演示数据] 还没有配置模型…`，因为干净安装默认没有 provider，PASS 表示网关确实返回了回复（mock 内容），**不是失败**。安装级真实链路在 2026-11-08 04:26–04:40 用用户提供的真实 DeepSeek Key 把 S-06/S-07/S-08 从 SKIP 转 PASS，证据 `dist/release-gate/smoke/20261108-real-key/CONCLUSION.md`；`liuhao-0.1.1-upgrade.zip` 的 `signature=true`（ed25519）也已由 `python -m src.upgrade check --manifest` 实测。
+> **冒烟状态（旧说法"唯一冒烟记录为登录 FAIL"已作废）**：`dist/smoke-report.json`（2026-11-08 04:22）里 `login=PASS`、`chat=PASS`；`chat_detail` 是 `[演示数据] 还没有配置模型…`，因为干净安装默认没有 provider，PASS 表示网关确实返回了回复（mock 内容），**不是失败**。安装级真实链路在 2026-11-08 04:26–04:40 用用户提供的真实 DeepSeek Key 把 S-06/S-07/S-08 从 SKIP 转 PASS，证据 `dist/release-gate/smoke/20261108-real-key/CONCLUSION.md`；`jarvis-0.1.1-upgrade.zip` 的 `signature=true`（ed25519）也已由 `python -m src.upgrade check --manifest` 实测。
 >
 > **`dist/smoke-report.json` 的处置：保留，不删、不改写。** 它是 0.1.1 构建的 payload 冒烟证据（删了就销毁证据）；`chat_note` 里「FAIL 属预期」是给**未配模型**场景写的说明，不是本次结果——本次 `login`、`chat` 均为 `PASS`。安装级验收不看这份文件，看上面的 `CONCLUSION.md`。
 >
@@ -73,16 +73,16 @@
 
 ## 5 分钟跑起来（Windows 原生，不需要 Docker）
 
-**最简单的办法**：双击仓库根目录的 `start-liuhao.bat`。它会起服务并自动打开浏览器；
+**最简单的办法**：双击仓库根目录的 `start-jarvis-gateway.bat`。它会起服务并自动打开浏览器；
 关掉窗口（或在窗口里按 `Ctrl+C`）即停止。这是**源码仓库的命令行启动方式**；
 安装版的桌面快捷方式走托盘常驻形态：关窗只是隐藏到托盘，退出用托盘菜单（见 `docs/END-USER-GUIDE.md`）。
-Linux/macOS 用 `./start-liuhao.sh`（与上面 Windows 命令等价，参数同样透传给 `scripts/start_liuhao.py`）。
+Linux/macOS 用 `./start-jarvis-gateway.sh`（与上面 Windows 命令等价，参数同样透传给 `scripts/start_jarvis.py`）。
 
 命令行等价：
 
 ```bash
 # 1) 一键启动：网关与控制台同端口（默认 8080），并自动打开浏览器
-.venv\Scripts\python.exe scripts\start_liuhao.py
+.venv\Scripts\python.exe scripts\start_jarvis.py
 ```
 
 启动器会**等健康探针真正通过**才返回，并打印：
@@ -101,7 +101,7 @@ Linux/macOS 用 `./start-liuhao.sh`（与上面 Windows 命令等价，参数同
 ### 只起后端
 
 ```bash
-.venv\Scripts\python.exe scripts\start_liuhao.py --backend-only
+.venv\Scripts\python.exe scripts\start_jarvis.py --backend-only
 ```
 
 ### 手动启动（开发模式，等价于 `--vite`）
@@ -122,7 +122,7 @@ node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 5173
 - **Ollama**（本机 LLM，可选）。默认模型口径：**首启向导默认 `qwen2.5:7b`**，
   **源码冒烟脚本默认 `qwen2.5:3b`**（见 `src/ai/chat.py`）；两者都可在界面/环境变量里改。
   安装包本身不包含任何模型权重，需要时自行 `ollama pull qwen2.5:7b`。
-- 数据库：**默认 SQLite**（`sqlite:///./liuhao_ai_os.db`），不需要 Postgres。
+- 数据库：**默认 SQLite**（`sqlite:///./jarvis_ai_os.db`），不需要 Postgres。
   Postgres / Redis 仅在 `docker-compose.infra.yml` 里作为可选基础设施。
 
 ---
@@ -150,7 +150,7 @@ curl --noproxy '*' -X POST http://127.0.0.1:8080/v1/chat \
 ```
 规格层   docs/spec/          MASTER-SPEC v3.0 / UNIFIED-BLUEPRINT / KERNEL-CANON
 内核层   src/kernels/        14 个内核
-能力层   src/ai/  +  LiuHao-O/packages/
+能力层   src/ai/  +  Jarvis-O/packages/
 场景层   /v1/*  网关（FastAPI, 8080，单端口直接服务控制台 dist）  +  控制台（vite, 5173，仅 --vite 开发模式）
 ```
 
@@ -170,9 +170,9 @@ memory、network、plugin、policy、resource、security、trust。
 | `src/kernels/` | 14 个内核（权威定义见 `docs/spec/KERNEL-CANON.md`） |
 | `src/gateway/` | FastAPI 网关与路由 |
 | `src/ai/` | 能力层 |
-| `LiuHao-O/packages/` | 十源 packages 层（SSOT = `LiuHao-O/packages/MAPPING.md`） |
+| `Jarvis-O/packages/` | 十源 packages 层（SSOT = `Jarvis-O/packages/MAPPING.md`） |
 | `apps/console/console/` | 控制台前端（vite + React + TS） |
-| `scripts/` | `verify_*.py` 护栏（数量以 `scripts/` 实际文件为准，当前 79 个）+ `start_liuhao.py` + `smoke_mvp.py` |
+| `scripts/` | `verify_*.py` 护栏（数量以 `scripts/` 实际文件为准，当前 79 个）+ `start_jarvis.py` + `smoke_mvp.py` |
 | `docs/spec/` | 全部规格文档 |
 | `capability-registry.yaml` | 能力注册表 |
 
@@ -199,6 +199,6 @@ memory、network、plugin、policy、resource、security、trust。
 4. **审批通道默认是关闭的（fail-closed）** —— 自 Policy C-7 起人类身份改为
    **正向白名单**，未登记任何人类身份 ⇒ 无人可审批。登记方式：
    `scripts/register_human_identity.py --principal <name>`。
-   生产环境需挂载 `config/human_identities.json` 并设置 `LIUHAO_HUMAN_IDENTITIES_FILE`。
+   生产环境需挂载 `config/human_identities.json` 并设置 `JARVIS_HUMAN_IDENTITIES_FILE`。
 5. **`implementation-status.UNRELIABLE.yaml` 不可信** —— 文件名即结论，
    请以上述实测与 `capability-registry.yaml` 为准。

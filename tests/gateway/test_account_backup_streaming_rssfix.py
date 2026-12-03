@@ -33,21 +33,21 @@ def _env(monkeypatch, tmp_path):
         base = tmp_path / prefix
         base.mkdir(parents=True, exist_ok=True)
         values = {
-            "LIUHAO_HUMAN_IDENTITIES_BACKEND": "file",
-            "LIUHAO_HUMAN_IDENTITIES_FILE": str(base / "identities.json"),
-            "LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY": f"{prefix}-integrity-key",
-            "LIUHAO_AUTH_SECRETS_FILE": str(base / "auth_secrets.json"),
-            "LIUHAO_ACCOUNT_SETTINGS_FILE": str(base / "account_settings.json"),
-            "LIUHAO_ACCOUNT_BACKUP_DB": str(base / "account_backup.sqlite3"),
-            "LIUHAO_ACCOUNT_MEMORY_DB": str(base / "account_memory.sqlite3"),
-            "LIUHAO_ACCOUNT_USAGE_DB": str(base / "account_usage.sqlite3"),
+            "JARVIS_HUMAN_IDENTITIES_BACKEND": "file",
+            "JARVIS_HUMAN_IDENTITIES_FILE": str(base / "identities.json"),
+            "JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY": f"{prefix}-integrity-key",
+            "JARVIS_AUTH_SECRETS_FILE": str(base / "auth_secrets.json"),
+            "JARVIS_ACCOUNT_SETTINGS_FILE": str(base / "account_settings.json"),
+            "JARVIS_ACCOUNT_BACKUP_DB": str(base / "account_backup.sqlite3"),
+            "JARVIS_ACCOUNT_MEMORY_DB": str(base / "account_memory.sqlite3"),
+            "JARVIS_ACCOUNT_USAGE_DB": str(base / "account_usage.sqlite3"),
             "CONVERSATION_DB_PATH": str(base / "conversation_store.db"),
-            "LIUHAO_WORKSPACE_ROOT": str(base / "workspace"),
-            "LIUHAO_MODEL_CONFIG_DB": str(base / "model_config.sqlite3"),
-            "LIUHAO_MODEL_CONFIG_KEY_FILE": str(base / "model_config_key.bin"),
+            "JARVIS_WORKSPACE_ROOT": str(base / "workspace"),
+            "JARVIS_MODEL_CONFIG_DB": str(base / "model_config.sqlite3"),
+            "JARVIS_MODEL_CONFIG_KEY_FILE": str(base / "model_config_key.bin"),
             "MEMORY_DB_PATH": str(base / "kernel_memory.db"),
             "PERSONAL_CONTEXT_DB_PATH": str(base / "personal_context.db"),
-            "LIUHAO_KNOWLEDGE_DB": str(base / "knowledge_vectors.sqlite3"),
+            "JARVIS_KNOWLEDGE_DB": str(base / "knowledge_vectors.sqlite3"),
         }
         for key, value in values.items():
             monkeypatch.setenv(key, value)
@@ -95,10 +95,10 @@ def _seed_mixed_fixture(_env):
     from src.ai.conversation_store import get_conversation_store
 
     store = get_conversation_store()
-    store.append("liuhao-member1-sess", 1, "user", "帮我看看这段代码")
-    store.append("liuhao-member1-sess", 1, "assistant", "先给结论：问题在边界判断")
-    store.append("liuhao-member2-sess", 1, "user", "member2 的问题")
-    store.append("liuhao-root1-sess", 1, "user", "根的问题")
+    store.append("jarvis-member1-sess", 1, "user", "帮我看看这段代码")
+    store.append("jarvis-member1-sess", 1, "assistant", "先给结论：问题在边界判断")
+    store.append("jarvis-member2-sess", 1, "user", "member2 的问题")
+    store.append("jarvis-root1-sess", 1, "user", "根的问题")
     store.append("other-principal", 1, "user", "不归属任何人的会话")
 
     # 内核记忆行：键里带账号的归该账号；无账号标记的只在 all 导出出现。
@@ -118,7 +118,7 @@ def _seed_mixed_fixture(_env):
             "last_accessed, provenance) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
             [
                 ("h1", "k1", "member1:note-1", "v1", "MID_TERM", "user", "2026-11-07", None, "[]", None, 0, None, None),
-                ("h2", "k2", "liuhao-member2-note", "v2", "MID_TERM", "user", "2026-11-07", None, "[]", None, 0, None, None),
+                ("h2", "k2", "jarvis-member2-note", "v2", "MID_TERM", "user", "2026-11-07", None, "[]", None, 0, None, None),
                 ("h3", "k3", "public-note", "v3", "MID_TERM", "user", "2026-11-07", None, "[]", None, 0, None, None),
             ],
         )
@@ -262,7 +262,7 @@ def test_streaming_collect_peak_far_below_legacy(_env):
             [
                 (
                     100000 + i,
-                    "liuhao-member1-bulk",
+                    "jarvis-member1-bulk",
                     1,
                     "user" if i % 2 == 0 else "assistant",
                     "批量轮次内容 " + "填充文本" * 40 + f" #{i} 🧭",

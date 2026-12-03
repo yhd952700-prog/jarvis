@@ -1,6 +1,6 @@
 """按模型上下文窗口规划历史裁剪（纯函数，无 I/O、无模型调用）。
 
-背景：``LiuHaoAssistant`` 过去只按固定条数（20 条）截断历史，与模型真实
+背景：``JarvisAssistant`` 过去只按固定条数（20 条）截断历史，与模型真实
 窗口无关——长对话在 128k 模型上被过早丢掉，短窗口模型又会把必然 400 的
 超长 prompt 直接发给上游。这里把"留多少历史"改成按 token 预算计算：
 
@@ -13,7 +13,7 @@
 窗口预算 = ``window - output_reserve - system - current``。输出预留默认
 ``max(1024, 10% 窗口)``，避免把窗口全部塞给输入、导致模型没有空间回答。
 
-窗口来源优先级：环境变量 ``LIUHAO_CONTEXT_WINDOW`` > 模型配置显式值 >
+窗口来源优先级：环境变量 ``JARVIS_CONTEXT_WINDOW`` > 模型配置显式值 >
 内置模型家族表 > 保守 8192。环境变量只接受 2048–1,000,000 的整数，非法值
 回落并打 warn（不影响启动）。
 """
@@ -26,12 +26,12 @@ import re
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
-logger = logging.getLogger("liuhao.ai.context_budget")
+logger = logging.getLogger("jarvis.ai.context_budget")
 
 #: 未知模型时的保守窗口：宁可早一点摘要，也不要发一个必然 400 的 prompt。
 DEFAULT_WINDOW_TOKENS = 8192
 #: 环境变量覆盖（启动前设置即可吃到更大的上下文，不必等配置字段落地）。
-CONTEXT_WINDOW_ENV = "LIUHAO_CONTEXT_WINDOW"
+CONTEXT_WINDOW_ENV = "JARVIS_CONTEXT_WINDOW"
 #: 环境变量允许范围：低于 2048 连输出预留都放不下，高于 1M 基本是手误。
 MIN_CONTEXT_WINDOW_TOKENS = 2048
 MAX_CONTEXT_WINDOW_TOKENS = 1_000_000
@@ -185,7 +185,7 @@ def resolve_context_window(
 ) -> tuple[int, str]:
     """解析模型窗口，返回 ``(窗口, 来源)``。
 
-    来源顺序：``env``（``LIUHAO_CONTEXT_WINDOW``，唯一能"不改代码就调大"的入口）
+    来源顺序：``env``（``JARVIS_CONTEXT_WINDOW``，唯一能"不改代码就调大"的入口）
     → ``config``（用户/模型配置显式值，且 > 0）→ ``known``（内置家族表）
     → ``default``（保守 8192）。环境变量是覆盖语义，优先级高于配置；
     ModelConfig 目前没有 ``context_window`` 字段，调用方可先传 ``None``。

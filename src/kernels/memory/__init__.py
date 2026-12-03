@@ -219,7 +219,7 @@ class MemoryKernel:
     """Complete Memory Kernel implementation.
 
     持久化：``db_path=None`` 时走默认落盘路径（env ``MEMORY_DB_PATH``，兜底
-    ``data/memory_store.db``；安装版为 ``%LOCALAPPDATA%\\LiuHao\\data``），
+    ``data/memory_store.db``；安装版为 ``%LOCALAPPDATA%\\Jarvis\\data``），
     跨进程重启保留记忆；传 ``":memory:"`` 为纯内存（测试隔离用）。
     """
 

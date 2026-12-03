@@ -5,9 +5,9 @@ Five defects found by adversarial review: two (A, C) of the stage-1 fix
 ``TestABound...`` classes below) of the stage-2 fix itself. They are about the
 *claim*, never about whether the wrapped body runs: this suite runs record-only
 -- the library default (``enforce`` is ``False`` and
-``LIUHAO_KERNEL_POLICY_ENFORCE`` is unset) -- so the verdict path is deliberately
+``JARVIS_KERNEL_POLICY_ENFORCE`` is unset) -- so the verdict path is deliberately
 untouched here. That is the configuration *these tests run in*, not a deployment
-fact: ``docker-compose.prod.yml:59`` defaults ``LIUHAO_KERNEL_POLICY_ENFORCE``
+fact: ``docker-compose.prod.yml:59`` defaults ``JARVIS_KERNEL_POLICY_ENFORCE``
 to ``HIGH,CRITICAL``.
 
 One exception to "never about whether the body runs": D-2 is tested *armed* in a
@@ -207,7 +207,7 @@ class TestRefusedClaimGetsNoHumanAttribution:
         mgr._identities[human.id].status = IdentityStatus.ACTIVE
 
     @pytest.mark.parametrize(
-        "bogus", ["totally-unknown-principal", "", "liuhao-internal-service"]
+        "bogus", ["totally-unknown-principal", "", "jarvis-internal-service"]
     )
     def test_a_bare_window_whose_principal_is_not_a_human(self, humans, bogus):
         """The bare C-3 channel still cannot manufacture a human approver."""
@@ -370,7 +370,7 @@ class TestAGrantIsBoundToItsOwnHuman:
         root = pathlib.Path(__file__).resolve().parents[2]
         code = _ARMED_CHILD.replace("__ROOT__", str(root)).replace("__ACTION__", ACTION)
         env = dict(os.environ)
-        env["LIUHAO_KERNEL_POLICY_ENFORCE"] = "HIGH,CRITICAL"
+        env["JARVIS_KERNEL_POLICY_ENFORCE"] = "HIGH,CRITICAL"
         env["AUDIT_DB_PATH"] = str(tmp_path / "armed_audit.db")
         proc = subprocess.run(
             [sys.executable, "-c", code],
@@ -395,7 +395,7 @@ class TestABoundSubjectKeepsTheRefusalReason:
     def test_a_bound_actor_still_carries_the_sovereignty_claim(self, humans):
         policy_actor = {
             "type": "service",
-            "principal": "liuhao-internal-service",
+            "principal": "jarvis-internal-service",
             "sovereignty_claim": "grant-revoked",
         }
         token = _ACTING_PRINCIPAL.set(
@@ -416,7 +416,7 @@ class TestABoundSubjectKeepsTheRefusalReason:
         )
         try:
             resolved = _resolve_audit_actor(
-                {"type": "service", "principal": "liuhao-internal-service"}
+                {"type": "service", "principal": "jarvis-internal-service"}
             )
         finally:
             _ACTING_PRINCIPAL.reset(token)

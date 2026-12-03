@@ -74,7 +74,7 @@ EXPECTED = {
 #: defect. The two facts have different owners and different remedies:
 #:
 #:   * mechanism  -> the code in src/kernels/identity/_persistence.py
-#:   * posture    -> whether LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY is set here
+#:   * posture    -> whether JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY is set here
 #:
 #: A key-less host is a SOVEREIGNTY OUTAGE, not a hole: nobody can approve a
 #: HIGH/CRITICAL action, and nobody can impersonate one either. It is reported

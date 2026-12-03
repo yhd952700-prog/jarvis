@@ -6,12 +6,12 @@
 围栏（``src/kernels/execution/fence.py``）容易被**过度宣称**。历史上就出现过一次
 错误推论：「``_FENCE_ACTIONS`` 是空集 ⇒ 什么都没武装」。实测是错的——
 ``src/kernels/_crosscutting.py:717-721`` 的 ``_fence_enabled_for`` **先查环境变量**
-（``LIUHAO_EXECUTOR_FENCE`` ∈ on/1/true/yes ⇒ 全动作 True），再查白名单。
+（``JARVIS_EXECUTOR_FENCE`` ∈ on/1/true/yes ⇒ 全动作 True），再查白名单。
 空集合 ≠ 未武装。
 
 反过来还有一处容易被**少宣称**：围栏提供的是「身份 + 审计 + 无上下文即拒绝」，
 **不自动提供执行者互斥**。互斥来自 ``max_executors``（N+1 上限），而它默认是
-``None`` —— 未设 ``LIUHAO_EXECUTOR_FENCE_MAX_EXECUTORS`` 时，第二个执行者会被放行。
+``None`` —— 未设 ``JARVIS_EXECUTOR_FENCE_MAX_EXECUTORS`` 时，第二个执行者会被放行。
 本门禁把这两件事都变成**运行时可执行的事实**，而不是文档里的措辞。
 
 四组检查
@@ -47,10 +47,10 @@ if str(REPO_ROOT) not in sys.path:
 # repo-relative path) is used deliberately: a repo-relative scratch dir would be
 # untracked-but-not-ignored noise that can be committed by accident, and this
 # repository has a standing rule against `git add -A`.
-_PROBE_DIR = Path(tempfile.mkdtemp(prefix="liuhao_fence_gate_"))
+_PROBE_DIR = Path(tempfile.mkdtemp(prefix="jarvis_fence_gate_"))
 atexit.register(shutil.rmtree, _PROBE_DIR, True)
 os.environ.setdefault("AUDIT_DB_PATH", str(_PROBE_DIR / "audit.db"))
-os.environ.setdefault("LIUHAO_WORKSPACE_ROOT", str(_PROBE_DIR / "ws"))
+os.environ.setdefault("JARVIS_WORKSPACE_ROOT", str(_PROBE_DIR / "ws"))
 
 FAILURES: list[str] = []
 
@@ -72,7 +72,7 @@ def probe_bug(label: str, detail: str = "") -> None:
 def reload_fence_env() -> None:
     """Re-import the module under test so env changes take effect.
 
-    ``_crosscutting`` reads ``LIUHAO_EXECUTOR_FENCE`` on every call, but the
+    ``_crosscutting`` reads ``JARVIS_EXECUTOR_FENCE`` on every call, but the
     allow-list and the armed action set are module state; a fresh import keeps
     this probe honest about what it is measuring.
     """
@@ -86,7 +86,7 @@ def reload_fence_env() -> None:
 # --------------------------------------------------------------------------- #
 def group_a_arming() -> None:
     print("\n[A] arming semantics -- env beats the allow-list")
-    os.environ.pop("LIUHAO_EXECUTOR_FENCE", None)
+    os.environ.pop("JARVIS_EXECUTOR_FENCE", None)
     reload_fence_env()
     from src.kernels._crosscutting import _FENCE_ACTIONS, _fence_enabled_for
 
@@ -97,22 +97,22 @@ def group_a_arming() -> None:
           _FENCE_ACTIONS == set(),
           "populated: %s" % sorted(_FENCE_ACTIONS))
 
-    os.environ["LIUHAO_EXECUTOR_FENCE"] = "on"
+    os.environ["JARVIS_EXECUTOR_FENCE"] = "on"
     from src.kernels import _crosscutting as cc
 
     cc = importlib.reload(cc)
     armed = cc._fence_enabled_for("probe.fence.unlisted")
-    check("with LIUHAO_EXECUTOR_FENCE=on, an EMPTY allow-list still arms everything",
+    check("with JARVIS_EXECUTOR_FENCE=on, an EMPTY allow-list still arms everything",
           armed is True,
           "this is the exact misreading that produced the earlier false claim "
           "('_FENCE_ACTIONS is empty => nothing is armed')")
     for spelling in ("1", "true", "yes", "ON", "True"):
-        os.environ["LIUHAO_EXECUTOR_FENCE"] = spelling
+        os.environ["JARVIS_EXECUTOR_FENCE"] = spelling
         cc = importlib.reload(cc)
         if not check("spelling %r also arms" % spelling,
                      cc._fence_enabled_for("probe.fence.unlisted") is True):
             break
-    os.environ["LIUHAO_EXECUTOR_FENCE"] = "off"
+    os.environ["JARVIS_EXECUTOR_FENCE"] = "off"
     cc = importlib.reload(cc)
     check("spelling 'off' does NOT arm (the env check is a real allow-list, not a parse)",
           cc._fence_enabled_for("probe.fence.unlisted") is False)
@@ -123,7 +123,7 @@ def group_a_arming() -> None:
 # --------------------------------------------------------------------------- #
 def group_b_fail_closed() -> None:
     print("\n[B] fail-closed -- armed + no fence context must DENY")
-    os.environ["LIUHAO_EXECUTOR_FENCE"] = "on"
+    os.environ["JARVIS_EXECUTOR_FENCE"] = "on"
     reload_fence_env()
     from src.kernels._crosscutting import PolicyDeniedError, kernel_action
 
@@ -165,7 +165,7 @@ def group_b_fail_closed() -> None:
 # --------------------------------------------------------------------------- #
 def group_c_exclusion() -> None:
     print("\n[C] mutual exclusion -- only max_executors provides it")
-    os.environ["LIUHAO_EXECUTOR_FENCE"] = "on"
+    os.environ["JARVIS_EXECUTOR_FENCE"] = "on"
     reload_fence_env()
     from src.kernels.execution.fence import (
         ExecutorFence,
@@ -189,7 +189,7 @@ def group_c_exclusion() -> None:
           admitted == "admitted",
           "the fence gives identity + audit + deny-without-context, NOT "
           "exclusion. Claiming exclusion without setting "
-          "LIUHAO_EXECUTOR_FENCE_MAX_EXECUTORS would be a false claim."
+          "JARVIS_EXECUTOR_FENCE_MAX_EXECUTORS would be a false claim."
           if admitted == "admitted" else "got %s (%s)" % (admitted, detail))
 
     refused, detail = _try_second(1)
@@ -200,12 +200,12 @@ def group_c_exclusion() -> None:
     # And prove the env var is what production reads.
     from src.kernels.execution.fence import attach_default_executor_fence
 
-    os.environ["LIUHAO_EXECUTOR_FENCE_MAX_EXECUTORS"] = "1"
+    os.environ["JARVIS_EXECUTOR_FENCE_MAX_EXECUTORS"] = "1"
     installed = attach_default_executor_fence()
-    check("LIUHAO_EXECUTOR_FENCE_MAX_EXECUTORS=1 reaches the installed fence",
+    check("JARVIS_EXECUTOR_FENCE_MAX_EXECUTORS=1 reaches the installed fence",
           installed.max_executors == 1,
           "installed fence max_executors=%r" % (installed.max_executors,))
-    os.environ.pop("LIUHAO_EXECUTOR_FENCE_MAX_EXECUTORS", None)
+    os.environ.pop("JARVIS_EXECUTOR_FENCE_MAX_EXECUTORS", None)
     reload_fence_env()
 
 
@@ -223,7 +223,7 @@ def group_d_scope() -> None:
 
     # The deployment-time default must remain OFF -- arming everything by
     # default would be a behaviour change, and this gate must not smuggle one in.
-    os.environ.pop("LIUHAO_EXECUTOR_FENCE", None)
+    os.environ.pop("JARVIS_EXECUTOR_FENCE", None)
     reload_fence_env()
     from src.kernels import _crosscutting as cc
 
@@ -255,7 +255,7 @@ def main() -> int:
             print("   - %s" % item)
         return 1
     print("FENCE GATE PASS: arming and fail-closed verified; mutual exclusion is "
-          "correctly reported as absent unless LIUHAO_EXECUTOR_FENCE_MAX_EXECUTORS is set")
+          "correctly reported as absent unless JARVIS_EXECUTOR_FENCE_MAX_EXECUTORS is set")
     return 0
 
 

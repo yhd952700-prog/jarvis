@@ -42,7 +42,7 @@ logger = logging.getLogger(__name__)
 #: 单轮训练费上限（美元，定版裁定；超限才报 Hughes，本期不产生超限费用）。
 MAX_TRAINING_COST_USD = 50.0
 
-FINETUNE_ENV_VAR = "LIUHAO_DISTILL_FINETUNE_DB"
+FINETUNE_ENV_VAR = "JARVIS_DISTILL_FINETUNE_DB"
 
 # ── 通道核实结论（2026-11-22 开工现查官方文档） ─────────────────
 #: 每条：official_url / checked_on / finetuning_offered /

@@ -1,5 +1,5 @@
 """
-Salesforce Integration Adapter for LiuHao AI OS.
+Salesforce Integration Adapter for Jarvis AI OS.
 
 Provides integration with Salesforce for object CRUD (Accounts, Contacts,
 Opportunities, Cases), SOQL queries, bulk operations, Chatter,
@@ -150,7 +150,7 @@ class ChatterFeedItem:
 
 class SalesforceAdapter(BaseIntegrationAdapter):
     """
-    Salesforce integration adapter for LiuHao AI OS.
+    Salesforce integration adapter for Jarvis AI OS.
 
     Supports Salesforce REST API v59.0 with:
     - Standard object CRUD (Accounts, Contacts, Opportunities, Cases, etc.)
@@ -893,7 +893,7 @@ class SalesforceAdapter(BaseIntegrationAdapter):
             "Authorization": f"Bearer {token}",
             "Content-Type": content_type,
             "Accept": "application/json",
-            "User-Agent": "LiuHao-AI-OS",
+            "User-Agent": "Jarvis-AI-OS",
         }
 
         if raw_body:

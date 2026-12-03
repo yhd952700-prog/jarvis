@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 """
-Backup Script for LiuHao AI OS
+Backup Script for Jarvis AI OS
 
 Performs automated backups of critical data with encryption and verification.
 
@@ -52,7 +52,7 @@ def _reject_traversal(names: List[str], target_dir: Path) -> None:
 
 
 class BackupManager:
-    """Manages backup operations for LiuHao AI OS."""
+    """Manages backup operations for Jarvis AI OS."""
     
     def __init__(self, config: ProductionConfig):
         self.config = config
@@ -97,7 +97,7 @@ class BackupManager:
         backup_path = self.backup_dir / f"{name}.tar.gz"
         # NOT /tmp: that path assumes POSIX and silently lands somewhere else
         # on Windows, where this project actually runs.
-        temp_dir = Path(tempfile.mkdtemp(prefix="liuhao_backup_"))
+        temp_dir = Path(tempfile.mkdtemp(prefix="jarvis_backup_"))
         
         try:
             # Define paths to backup

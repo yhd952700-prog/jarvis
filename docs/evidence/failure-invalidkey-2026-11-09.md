@@ -1,7 +1,7 @@
 # invalid_key「测试连接」失败路径复现结论（CONCLUSION）
 
 - 日期：2026-11-09
-- 仓库：D:\LiuHao-AI-OS（只读，未做任何修改；未动 dist/）
+- 仓库：D:\Jarvis-AI-OS（只读，未做任何修改；未动 dist/）
 - 复现时 HEAD：`8450009b74f37ef81ee29da7295d876b02b4edf9`（分支 p36；任务给定 ef1d8b21，HEAD 已被其他线推进）
 - 证据文件：[failure-invalidkey-2026-11-09.json](failure-invalidkey-2026-11-09.json)（含请求/响应原文、端口、时间戳、审计事件、Key 全量扫描、断言明细）
 
@@ -12,7 +12,7 @@
 | 项 | 值 |
 | --- | --- |
 | 上游桩 | `stub_server.py` 监听 `127.0.0.1:11434`（SSRF 白名单端口，探测后确认空闲），对 `/v1/chat/completions` 固定返回 HTTP 401，响应体仿 OpenAI 文案并**故意回显 Bearer Key**（探针设计：原文含 Key 才能验证脱敏） |
-| 网关实例 | `.venv` python `-m src.gateway`，env `LIUHAO_DATA_DIR=outputs\data`、`PORT=18760`、`HOST=127.0.0.1`，独立数据目录与端口，未杀任何既有进程 |
+| 网关实例 | `.venv` python `-m src.gateway`，env `JARVIS_DATA_DIR=outputs\data`、`PORT=18760`、`HOST=127.0.0.1`，独立数据目录与端口，未杀任何既有进程 |
 | 夹具 Key | `sk-invalid-TESTKEY9f2c8b1a4d6e`（非真实凭据） |
 | 调用链 | 真实 HTTP：`POST /v1/accounts/register` → `POST /v1/auth/login` → `POST /v1/models/test`（provider=openai, model=gpt-4o-mini, base_url=http://127.0.0.1:11434/v1） |
 
@@ -33,7 +33,7 @@
 - **如实记录**：`technical_detail`（界面可展开的「技术详情」）为 `"Incorrect API key provided: sk-*** You can find your API key at https://platform.openai.com/account/api-keys."`——Key 已被 `sanitize_upstream_detail` 掩成 `sk-***`，但保留了脱敏后的上游句子与 OpenAI 官网链接。这是产品显式设计（`src/gateway/models.py::_probe` 注释："上游原文只进可展开的「技术详情」（只 message、已脱敏、≤120 字）；主文案必须是可行动的中文"）。若验收口径要求**任何**可见字段均不得回显上游原文，则该项需产品侧裁决；按主文案口径判定为 ✓。
 
 ### (c) 数据目录无 Key 明文 —— ✓
-- 扫描范围：`LIUHAO_DATA_DIR` 全部 21 个文件（含 `logs/liuhao.log`、`audit_store.db` 及其 `-wal`/`-shm`、`model_registry.sqlite3`、`rbac.json`、`auth_secrets.json` 等），按原始字节匹配 Key 的 UTF-8 与 UTF-16LE 两种形态。
+- 扫描范围：`JARVIS_DATA_DIR` 全部 21 个文件（含 `logs/jarvis.log`、`audit_store.db` 及其 `-wal`/`-shm`、`model_registry.sqlite3`、`rbac.json`、`auth_secrets.json` 等），按原始字节匹配 Key 的 UTF-8 与 UTF-16LE 两种形态。
 - 结果（`key_scan`）：`key_plaintext_hits=[]`，`utf8_count` 全为 0；运行期被网关持有的 `run/instance.lock` 在网关关停后补扫（1 字节，0 命中），无未解决文件。
 - 上游 401 原文（含 Key）只存在于**网关进程内存**与**桩的日志/内存**（本探针自建），未落产品数据目录。
 
@@ -52,4 +52,4 @@
 - `outputs/scripts/run_case.py` —— 端到端驱动（启动网关/断言/落盘证据）
 - `outputs/scripts/inspect_audit.py` —— 审计库只读检查
 - `outputs/data/` —— 本实例独立临时数据目录（网关关停后原样保留作为证据）
-- 未改动 D:\LiuHao-AI-OS 任何文件；未杀任何既有进程；未占用其他线端口。
+- 未改动 D:\Jarvis-AI-OS 任何文件；未杀任何既有进程；未占用其他线端口。

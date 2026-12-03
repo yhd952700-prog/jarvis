@@ -1,4 +1,4 @@
-"""Interactive shell / REPL CLI commands for LiuHao AI OS.
+"""Interactive shell / REPL CLI commands for Jarvis AI OS.
 
 Provides an interactive shell with:
 - Shell commands for exploring the system
@@ -30,7 +30,7 @@ class ShellCommand:
 
 
 class ShellSession:
-    """Interactive shell session for LiuHao AI OS.
+    """Interactive shell session for Jarvis AI OS.
 
     Provides a REPL environment with commands for exploring the system.
     """
@@ -290,10 +290,10 @@ class ShellSession:
             return {
                 "subcommands": ["list", "create", "get", "delete", "run", "status", "stop", "metrics", "logs"],
                 "usage": "agent <subcommand> [options...]",
-                "note": "Full agent management available via CLI: liuhao-cli agent ...",
+                "note": "Full agent management available via CLI: jarvis-cli agent ...",
             }
         return {
-            "error": f"agent {args[0]} is not implemented in this shell: no agent manager is wired here; use 'liuhao-cli agent ...'",
+            "error": f"agent {args[0]} is not implemented in this shell: no agent manager is wired here; use 'jarvis-cli agent ...'",
             "status": "not_implemented",
             "agent_command": args[0],
             "args": args[1:],
@@ -310,10 +310,10 @@ class ShellSession:
             return {
                 "subcommands": ["add", "get", "search", "delete", "list", "stats", "clear", "export", "import"],
                 "usage": "memory <subcommand> [options...]",
-                "note": "Full memory management available via CLI: liuhao-cli memory ...",
+                "note": "Full memory management available via CLI: jarvis-cli memory ...",
             }
         return {
-            "error": f"memory {args[0]} is not implemented in this shell: no memory manager is wired here; use 'liuhao-cli memory ...'",
+            "error": f"memory {args[0]} is not implemented in this shell: no memory manager is wired here; use 'jarvis-cli memory ...'",
             "status": "not_implemented",
             "memory_command": args[0],
             "args": args[1:],
@@ -330,10 +330,10 @@ class ShellSession:
             return {
                 "subcommands": ["check", "status", "components", "history", "liveness", "readiness"],
                 "usage": "health <subcommand> [options...]",
-                "note": "Full health checks available via CLI: liuhao-cli health ...",
+                "note": "Full health checks available via CLI: jarvis-cli health ...",
             }
         return {
-            "error": f"health {args[0]} is not implemented in this shell: no health checker is wired here; use 'liuhao-cli health ...'",
+            "error": f"health {args[0]} is not implemented in this shell: no health checker is wired here; use 'jarvis-cli health ...'",
             "status": "not_implemented",
             "health_command": args[0],
             "args": args[1:],
@@ -386,7 +386,7 @@ class ShellSession:
 
         while self._running:
             try:
-                line = input("liuhao> ")
+                line = input("jarvis> ")
             except (EOFError, KeyboardInterrupt):
                 print()
                 break

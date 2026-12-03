@@ -26,7 +26,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
-logger = logging.getLogger("liuhao.ai.skill_prompt")
+logger = logging.getLogger("jarvis.ai.skill_prompt")
 
 #: 单次模型调用允许注入的技能正文字符上限（含分隔标记与声明）。
 SKILL_TEXT_BUDGET = 8000
@@ -60,7 +60,7 @@ _BLOCK_END = "<<<技能资料 结束 id={sid}>>>"
 _BEGIN_FORGERY_RE = re.compile(r"<<<\s*技能资料")
 
 #: 当前这次调用要注入的块。默认空串 = 不注入（聊天/普通调用不受影响）。
-_SKILL_BLOCK: ContextVar[str] = ContextVar("liuhao_skill_block", default="")
+_SKILL_BLOCK: ContextVar[str] = ContextVar("jarvis_skill_block", default="")
 
 
 @dataclass

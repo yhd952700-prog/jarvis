@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""鎏灏全球开源生态雷达（OSS Radar）
+"""贾维斯全球开源生态雷达（OSS Radar）
 
 定位：oss-ecosystem/ 的执行引擎。**发现候选**，不做决策。
   sources.yaml  = 平台源（哪里去找）
@@ -38,7 +38,7 @@ SOURCES_YAML = ROOT / "sources.yaml"
 INTENTS_YAML = ROOT / "intents.yaml"
 STATE_DIR = ROOT / "state"
 
-USER_AGENT = "LiuHao-OSS-Radar/0.1 (+https://github.com/yhd952700-prog/YHD)"
+USER_AGENT = "Jarvis-OSS-Radar/0.1 (+https://github.com/yhd952700-prog/YHD)"
 
 # 状态字面量 —— 全部显式，禁止用空列表表达失败
 OK = "ok"
@@ -555,12 +555,12 @@ def print_plan(sources: dict, intents: list[dict]) -> None:
     horizons = [i for i in intents if i.get("kind") == "horizon"]
     print(f"\n本轮明确不扫描的 horizon 类（{len(horizons)}）：")
     for i in horizons:
-        print(f"  [{i.get('id')}] {i.get('label')} —— {(i.get('liuhao_gap') or '')[:60]}")
+        print(f"  [{i.get('id')}] {i.get('label')} —— {(i.get('jarvis_gap') or '')[:60]}")
 
 
 # --------------------------------------------------------------------------- CLI
 def main() -> int:
-    ap = argparse.ArgumentParser(description="鎏灏全球开源生态雷达")
+    ap = argparse.ArgumentParser(description="贾维斯全球开源生态雷达")
     ap.add_argument("--probe", action="store_true", help="健康检查所有源")
     ap.add_argument("--plan", action="store_true", help="打印 72 类覆盖统计")
     ap.add_argument("--scan", action="store_true", help="执行发现扫描")

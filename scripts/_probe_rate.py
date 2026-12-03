@@ -1,17 +1,17 @@
 import http.client, os, socket, sqlite3, subprocess, sys, tempfile, threading, time
-sys.path.insert(0, r"d:\LiuHao-AI-OS")
+sys.path.insert(0, r"d:\Jarvis-AI-OS")
 SECRET = "repro-realapp-jwt-secret-" + "0" * 32
-os.environ["LIUHAO_JWT_SECRET"] = SECRET
+os.environ["JARVIS_JWT_SECRET"] = SECRET
 d = tempfile.mkdtemp(); db = os.path.join(d, "audit.db")
 env = dict(os.environ); env.update({
-    "PYTHONPATH": r"d:\LiuHao-AI-OS", "AUDIT_DB_PATH": db, "LIUHAO_DATA_DIR": d,
-    "LIUHAO_AUDIT_RETENTION_ENABLED": "1",
-    "LIUHAO_AUDIT_RETENTION_MAX_ROWS": "2000",
-    "LIUHAO_AUDIT_RETENTION_INTERVAL_SEC": "0.5",
-    "LIUHAO_AUDIT_RETENTION_MAX_DELETE": "100000",
+    "PYTHONPATH": r"d:\Jarvis-AI-OS", "AUDIT_DB_PATH": db, "JARVIS_DATA_DIR": d,
+    "JARVIS_AUDIT_RETENTION_ENABLED": "1",
+    "JARVIS_AUDIT_RETENTION_MAX_ROWS": "2000",
+    "JARVIS_AUDIT_RETENTION_INTERVAL_SEC": "0.5",
+    "JARVIS_AUDIT_RETENTION_MAX_DELETE": "100000",
 })
 s = socket.socket(); s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]; s.close()
-p = subprocess.Popen([r"d:\LiuHao-AI-OS\.venv\Scripts\python.exe", "-m", "uvicorn", "--factory", "src.gateway.main:get_app", "--host", "127.0.0.1", "--port", str(port), "--log-level", "error"], env=env, cwd=r"d:\LiuHao-AI-OS", stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+p = subprocess.Popen([r"d:\Jarvis-AI-OS\.venv\Scripts\python.exe", "-m", "uvicorn", "--factory", "src.gateway.main:get_app", "--host", "127.0.0.1", "--port", str(port), "--log-level", "error"], env=env, cwd=r"d:\Jarvis-AI-OS", stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 for _ in range(100):
     try:
         cw = http.client.HTTPConnection("127.0.0.1", port, timeout=1); cw.request("GET", "/v1/health"); cw.getresponse().read(); cw.close(); break

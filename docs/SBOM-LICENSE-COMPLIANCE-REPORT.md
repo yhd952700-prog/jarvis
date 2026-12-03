@@ -1,10 +1,10 @@
-# SBOM 与许可证合规报告 —— 鎏灏 LiuHao AI OS 0.1.1
+# SBOM 与许可证合规报告 —— 贾维斯 Jarvis AI OS 0.1.1
 
 > 审计日期：2026-11-08T07:16:07+08:00
-> 审计脚本：[sbom_audit.py](file:///D:/LiuHao-AI-OS/dist/release-gate/sbom_audit.py)
-> SBOM：[sbom-cyclonedx.json](file:///D:/LiuHao-AI-OS/dist/release-gate/sbom-cyclonedx.json)
-> 机器证据：[license-audit.json](file:///D:/LiuHao-AI-OS/dist/release-gate/license-audit.json)
-> 逐包清单：[license-inventory.csv](file:///D:/LiuHao-AI-OS/dist/release-gate/license-inventory.csv)
+> 审计脚本：[sbom_audit.py](file:///D:/Jarvis-AI-OS/dist/release-gate/sbom_audit.py)
+> SBOM：[sbom-cyclonedx.json](file:///D:/Jarvis-AI-OS/dist/release-gate/sbom-cyclonedx.json)
+> 机器证据：[license-audit.json](file:///D:/Jarvis-AI-OS/dist/release-gate/license-audit.json)
+> 逐包清单：[license-inventory.csv](file:///D:/Jarvis-AI-OS/dist/release-gate/license-inventory.csv)
 
 ## 1. 结论
 
@@ -34,10 +34,10 @@
 |---|---|
 | 安装器 | `未指定（本轮只审计 payload；dist/installer 无正式成品）` |
 | 安装器 SHA256 | `未计算` |
-| 实装树 | `D:\LiuHao-AI-OS\dist\payload\app`（本轮审计对象为 payload 本体；dist/installer 无正式成品） |
+| 实装树 | `D:\Jarvis-AI-OS\dist\payload\app`（本轮审计对象为 payload 本体；dist/installer 无正式成品） |
 | Python 发行包数量 | 70（`runtime/Lib/site-packages/*.dist-info`） |
 | Python 版本 | 3.12.14 |
-| THIRD-PARTY-NOTICES | `D:\LiuHao-AI-OS\dist\payload\app\THIRD-PARTY-NOTICES.txt`（26139 字节，SHA256 `32dbe72a7a092be44cc4eb7bfddf7c80372f76f5e70db84ac8a9d46c9a95acc6`） |
+| THIRD-PARTY-NOTICES | `D:\Jarvis-AI-OS\dist\payload\app\THIRD-PARTY-NOTICES.txt`（26139 字节，SHA256 `32dbe72a7a092be44cc4eb7bfddf7c80372f76f5e70db84ac8a9d46c9a95acc6`） |
 | 生成器核对 | 逐字节一致 |
 
 > 说明：仓库里没有 `packaging/third-party-notices` 目录或静态清单文件；实际可核对对象是
@@ -181,22 +181,22 @@
 
 ```powershell
 # 1) 重新生成 SBOM、证据与报告（只读被审计目录）
-D:\LiuHao-AI-OS\.venv\Scripts\python.exe D:\LiuHao-AI-OS\dist\release-gate\sbom_audit.py --app "D:\LiuHao-AI-OS\dist\payload\app"
+D:\Jarvis-AI-OS\.venv\Scripts\python.exe D:\Jarvis-AI-OS\dist\release-gate\sbom_audit.py --app "D:\Jarvis-AI-OS\dist\payload\app"
 
 # 2) 单独核对 THIRD-PARTY-NOTICES 是否仍与实装一致
-D:\LiuHao-AI-OS\.venv\Scripts\python.exe D:\LiuHao-AI-OS\packaging\third_party_notices.py `
-  --app "D:\LiuHao-AI-OS\dist\payload\app" --check "D:\LiuHao-AI-OS\dist\payload\app\THIRD-PARTY-NOTICES.txt"
+D:\Jarvis-AI-OS\.venv\Scripts\python.exe D:\Jarvis-AI-OS\packaging\third_party_notices.py `
+  --app "D:\Jarvis-AI-OS\dist\payload\app" --check "D:\Jarvis-AI-OS\dist\payload\app\THIRD-PARTY-NOTICES.txt"
 
 # 2b) 构建门禁：清单 ↔ 实装 ↔ 许可证文本三方一致（不一致退出码 1）
-D:\LiuHao-AI-OS\.venv\Scripts\python.exe D:\LiuHao-AI-OS\dist\release-gate\sbom_audit.py `
-  --app "D:\LiuHao-AI-OS\dist\payload\app" --check
+D:\Jarvis-AI-OS\.venv\Scripts\python.exe D:\Jarvis-AI-OS\dist\release-gate\sbom_audit.py `
+  --app "D:\Jarvis-AI-OS\dist\payload\app" --check
 
 # 2c) 成品包校验：许可证文本 / SBOM 覆盖 / 缺项（exe 或 payload 均可）
-D:\LiuHao-AI-OS\.venv\Scripts\python.exe D:\LiuHao-AI-OS\dist\release-gate\verify_package_compliance.py --payload "D:\LiuHao-AI-OS\dist\payload\app"
-# 安装器：把 --payload 换成 --exe "<LiuHao-Setup-版本.exe>"；只读解包，不执行 setup.exe
+D:\Jarvis-AI-OS\.venv\Scripts\python.exe D:\Jarvis-AI-OS\dist\release-gate\verify_package_compliance.py --payload "D:\Jarvis-AI-OS\dist\payload\app"
+# 安装器：把 --payload 换成 --exe "<Jarvis-Setup-版本.exe>"；只读解包，不执行 setup.exe
 
 # 3) 查看 SBOM 组件总数
-D:\LiuHao-AI-OS\.venv\Scripts\python.exe -c "import json;d=json.load(open(r'D:\LiuHao-AI-OS\dist\release-gate\sbom-cyclonedx.json',encoding='utf-8'));print(len(d['components']))"
+D:\Jarvis-AI-OS\.venv\Scripts\python.exe -c "import json;d=json.load(open(r'D:\Jarvis-AI-OS\dist\release-gate\sbom-cyclonedx.json',encoding='utf-8'));print(len(d['components']))"
 ```
 
 ## 10. 口径与限制

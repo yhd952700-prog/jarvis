@@ -35,12 +35,12 @@ lxml 6.1.3 的 Windows 二进制 wheel 内置 GNU libiconv（LGPL-2.1），
    - 动态方案（推荐，义务最轻）：将 libiconv-2.dll 与重建后的 etree.pyd 放入
      runtime/Lib/site-packages/lxml/，用户可直接替换 libiconv-2.dll。
 4. 用重建产物替换 runtime/Lib/site-packages/lxml/etree.cp312-win_amd64.pyd。
-5. 运行安装目录下的 LiuHao.bat 与 lxml 自检，确认 XML/XSLT 功能正常。
+5. 运行安装目录下的 Jarvis.bat 与 lxml 自检，确认 XML/XSLT 功能正常。
 
 书面要约与承诺
 --------------
 本文件即 LGPL-2.1 第 6 条意义上的书面要约：任何收到本二进制产品的接收方，
-均可通过本产品发布渠道（项目公开联络地址 team@liuhao.ai）索取上述
+均可通过本产品发布渠道（项目公开联络地址 team@jarvis.ai）索取上述
 lxml 6.1.3 与 libiconv 1.17 完整源码包及本构建说明。
 上述源码包与构建说明自二进制分发之日起至少保留 3 年；提供源码不收取
 超过实际分发成本的费用。该承诺不改变 LGPL-2.1 赋予接收方的法定权利。

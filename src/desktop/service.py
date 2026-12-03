@@ -2,7 +2,7 @@
 
 与主服务的边界（说清楚，不留半截）
 ---------------------------------
-  * 桌面壳**拥有**网关子进程：``start_liuhao.py`` 是交互式启动器，托盘需要
+  * 桌面壳**拥有**网关子进程：``start_jarvis.py`` 是交互式启动器，托盘需要
     精确控制端口与停止动作，所以这里直接拉起 ``uvicorn src.gateway.main:app``，
     并且不复制任何网关代码。
   * 环境契约与启动器一致：先载入仓库根 ``.env``（不覆盖已导出变量），再把
@@ -71,8 +71,8 @@ from .probe import http_json, lan_addresses, pick_port, port_is_free, port_owner
 
 logger = logging.getLogger(__name__)
 
-IDENTITY_ENV = "LIUHAO_HUMAN_IDENTITIES_FILE"
-SECRETS_ENV = "LIUHAO_AUTH_SECRETS_FILE"
+IDENTITY_ENV = "JARVIS_HUMAN_IDENTITIES_FILE"
+SECRETS_ENV = "JARVIS_AUTH_SECRETS_FILE"
 #: 默认只绑回环：托盘壳拉起的网关不该默认对局域网开放。
 #: 需要手机/其它电脑访问时必须显式指定非回环地址，并在日志里告警。
 DEFAULT_HOST = "127.0.0.1"
@@ -121,9 +121,9 @@ def _probe_directory_writable(path: Path) -> dict[str, Any]:
     except OSError as exc:
         result["error"] = f"{type(exc).__name__}: {exc}"
         return result
-    probe = path / f".liuhao-start-{os.getpid()}.tmp"
+    probe = path / f".jarvis-start-{os.getpid()}.tmp"
     try:
-        probe.write_bytes(b"liuhao startup writable probe")
+        probe.write_bytes(b"jarvis startup writable probe")
         result["writable"] = True
     except OSError as exc:
         result["error"] = f"{type(exc).__name__}: {exc}"
@@ -134,13 +134,13 @@ def _probe_directory_writable(path: Path) -> dict[str, Any]:
 
 
 def _env_port() -> int | None:
-    """首启向导选过的端口（``LIUHAO_API_PORT``）；没设/非法时返回 None。
+    """首启向导选过的端口（``JARVIS_API_PORT``）；没设/非法时返回 None。
 
-    向导与托盘壳跑在同一个进程里（``liuhao_desktop.py app``），向导选端口
+    向导与托盘壳跑在同一个进程里（``jarvis_desktop.py app``），向导选端口
     后写入这个环境变量；这里把它当默认值，避免"向导里选了 9000、托盘却
     仍去占 8080"的两套行为。显式 ``--port`` 始终优先。
     """
-    raw = (os.environ.get("LIUHAO_API_PORT") or "").strip()
+    raw = (os.environ.get("JARVIS_API_PORT") or "").strip()
     if not raw:
         return None
     try:
@@ -151,7 +151,7 @@ def _env_port() -> int | None:
 
 
 #: 持久化端口配置的落点覆盖变量（测试/演练用来隔离真实用户目录）。
-PORT_FILE_ENV = "LIUHAO_DESKTOP_PORT_FILE"
+PORT_FILE_ENV = "JARVIS_DESKTOP_PORT_FILE"
 
 
 def desktop_port_file() -> Path:
@@ -203,7 +203,7 @@ def save_saved_port(port: int) -> Path:
 
 
 def effective_port(explicit: int | None = None) -> int:
-    """端口优先级：显式 ``--port`` > ``LIUHAO_API_PORT`` > 持久化配置 > 8080。"""
+    """端口优先级：显式 ``--port`` > ``JARVIS_API_PORT`` > 持久化配置 > 8080。"""
     if explicit is not None:
         return explicit
     return _env_port() or load_saved_port() or DEFAULT_PORT
@@ -230,12 +230,12 @@ RUNNER_FILE_CHAIN: tuple[str, ...] = (
 #: PYTHONPATH 也被忽略——所以 ``-m src.desktop._runner`` 在真机上永远报
 #: ``No module named 'src'``（v9 真机 code=1 的根因；沙箱用 ``-I`` 逐字
 #: 复现过，见 tests/desktop/test_gateway_code1.py）。
-#: 这里先把程序根（由 ``LIUHAO_APP_ROOT`` 传入）插进 sys.path 再跑模块，
+#: 这里先把程序根（由 ``JARVIS_APP_ROOT`` 传入）插进 sys.path 再跑模块，
 #: 不依赖 cwd、不依赖 PYTHONPATH。``sys.argv[0]`` 会是 ``-c``，_runner
 #: 只用 ``argv[1:]`` 解析 ``--host``/``--port``，不受影响。
 _GATEWAY_BOOTSTRAP = (
     "import os, sys, runpy; "
-    "sys.path.insert(0, os.environ['LIUHAO_APP_ROOT']); "
+    "sys.path.insert(0, os.environ['JARVIS_APP_ROOT']); "
     "runpy.run_module('src.desktop._runner', run_name='__main__')"
 )
 
@@ -401,7 +401,7 @@ class _GatewayLogCapture:
 
     def start(self, stream: Any) -> None:
         self._thread = threading.Thread(
-            target=self._pump, args=(stream,), name="liuhao-gateway-log", daemon=True
+            target=self._pump, args=(stream,), name="jarvis-gateway-log", daemon=True
         )
         self._thread.start()
 
@@ -479,7 +479,7 @@ def stop_process(
     且**没有**在途任务被取消。任一不满足时，调用方必须如实展示对应原因。
 
     ``extra_logs`` 用于补充「关闭记录实际落盘位置」：网关的应用日志按
-    ``config/logging.yaml`` 写进数据目录的 ``liuhao.log``，控制台抓取文件只承接
+    ``config/logging.yaml`` 写进数据目录的 ``jarvis.log``，控制台抓取文件只承接
     WARNING 及以上。只看抓取文件会把一次真实优雅退出误报成"未确认"。
 
     ``drain`` 在读取日志**之前**调用：抓取文件由后台泵线程异步写入，不先等它
@@ -624,7 +624,7 @@ class GatewayService:
     def _retention_dirs(self) -> list[Path]:
         directories = [LOG_DIR]
         try:
-            data_logs = resolve_log_file(Path("logs") / "liuhao.log").parent
+            data_logs = resolve_log_file(Path("logs") / "jarvis.log").parent
         except Exception as exc:  # noqa: BLE001 - 数据目录解析失败不影响桌面日志清理
             logger.warning(
                 "数据目录日志位置解析失败（%s）：本轮只清理桌面日志目录，数据目录日志不会被裁剪",
@@ -677,7 +677,7 @@ class GatewayService:
             return
         self._retention_stop.clear()
         self._retention_thread = threading.Thread(
-            target=self._retention_loop, name="liuhao-log-retention", daemon=True
+            target=self._retention_loop, name="jarvis-log-retention", daemon=True
         )
         self._retention_thread.start()
 
@@ -771,7 +771,7 @@ class GatewayService:
                 reason = (
                     f"数据目录不可写：{shown}（{detail}）。"
                     "请给当前用户写权限，或把数据目录换到可写的位置"
-                    "（例如 %LOCALAPPDATA%\\LiuHao\\data），再重新打开贾维斯。"
+                    "（例如 %LOCALAPPDATA%\\Jarvis\\data），再重新打开贾维斯。"
                 )
             action = (
                 "给当前用户数据目录的写权限，或把数据目录换到可写的位置；"
@@ -804,10 +804,10 @@ class GatewayService:
             self.last_error = (
                 f"端口 {requested} 无效：桌面壳需要固定端口（书签 / 托盘 / 局域网入口都依赖地址不变），"
                 "不支持 0（系统随机分配）；请指定 1-65535 之间的端口，"
-                "或用 LIUHAO_API_PORT 指定。"
+                "或用 JARVIS_API_PORT 指定。"
                 if requested == 0
                 else f"端口 {requested} 超出合法范围（1-65535），"
-                "请用 --port 或 LIUHAO_API_PORT 指定其他端口。"
+                "请用 --port 或 JARVIS_API_PORT 指定其他端口。"
             )
             logger.error(self.last_error)
             return False
@@ -898,7 +898,7 @@ class GatewayService:
                 )
                 log_config_arg = None
 
-        # 预检 3：解释器。LIUHAO_DESKTOP_PYTHON 指到不存在 / 不可执行的路径，
+        # 预检 3：解释器。JARVIS_DESKTOP_PYTHON 指到不存在 / 不可执行的路径，
         # 或 venv 里的 python 损坏时，Popen 会直接抛错；这两种都回退到默认
         # 解释器并记日志，而不是报"拉起网关失败"。
         python = self._resolve_python()
@@ -1019,14 +1019,14 @@ class GatewayService:
         """网关子进程的环境：程序根显式传入，干扰项去掉。"""
         child_env = dict(os.environ)
         # 托盘被强杀时，别把网关留成孤儿继续占端口/持锁。
-        child_env["LIUHAO_PARENT_PID"] = str(os.getpid())
+        child_env["JARVIS_PARENT_PID"] = str(os.getpid())
         # 桌面壳是可信本机入口：首次注册/取码/重置都要求桌面端证明，
         # 且 HTTP 对端必须与网关同属一个 Windows 用户。
-        child_env["LIUHAO_TRUSTED_LAUNCH"] = "1"
+        child_env["JARVIS_TRUSTED_LAUNCH"] = "1"
         # 程序根：-c 引导从这里读（隔离模式下 -m 与 PYTHONPATH 都不认，
         # 但环境变量照常传）；非隔离解释器（开发 venv）也靠 PYTHONPATH 兜底。
         root_str = str(self._root)
-        child_env["LIUHAO_APP_ROOT"] = root_str
+        child_env["JARVIS_APP_ROOT"] = root_str
         existing = (child_env.get("PYTHONPATH") or "").strip()
         child_env["PYTHONPATH"] = (
             root_str if not existing else os.pathsep.join([root_str, existing])
@@ -1115,13 +1115,13 @@ class GatewayService:
     def _resolve_python(self) -> str:
         """网关子进程的解释器：显式指定 / venv 损坏时回退，不直接抛错。
 
-        ``LIUHAO_DESKTOP_PYTHON`` 指到不存在 / 不可执行的路径时，旧代码把原值
+        ``JARVIS_DESKTOP_PYTHON`` 指到不存在 / 不可执行的路径时，旧代码把原值
         原样传给 ``Popen``，直接以 ``FileNotFoundError`` 失败；venv 里的
         ``python`` 被删或损坏时，``_venv_python`` 同样原样返回坏路径。
         两种情况都回退到当前解释器并记一条 warning —— 桌面壳自己的解释器
         就是能跑网关的那个，启动不该卡在这里。
         """
-        override = (os.environ.get("LIUHAO_DESKTOP_PYTHON") or "").strip()
+        override = (os.environ.get("JARVIS_DESKTOP_PYTHON") or "").strip()
         if override:
             candidate = Path(override)
             if candidate.is_file() and _is_executable(candidate):
@@ -1170,7 +1170,7 @@ class GatewayService:
             info = http_json(f"{base}/v1/health", timeout=2.0)
             body = info.get("body")
             # 只看 2xx 会把端口上别人的服务当成就绪；必须核对我们自己的身份。
-            if info["ok"] and isinstance(body, dict) and body.get("service") == "liuhao-gateway":
+            if info["ok"] and isinstance(body, dict) and body.get("service") == "jarvis-gateway":
                 # 身份对上后再确认进程没死：进程刚好退出时，不能报"已就绪"。
                 with self._lock:
                     proc = self._proc
@@ -1210,7 +1210,7 @@ class GatewayService:
         self._retention_stop.set()
         # 关闭记录写在应用日志里（config/logging.yaml 指向数据目录），抓取文件
         # 只承接 WARNING 及以上；两处都要看，否则会把优雅退出误判成"未确认"。
-        app_log = LOG_DIR / "liuhao.log"
+        app_log = LOG_DIR / "jarvis.log"
         try:
             app_log_offset = app_log.stat().st_size
         except OSError:

@@ -28,21 +28,24 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, Optional
 
+from .env_compat import get_env
+
 #: 显式指定实例根（启动器会把它指向数据目录）。
-INSTANCE_ROOT_ENV = "LIUHAO_INSTANCE_ROOT"
+INSTANCE_ROOT_ENV = "JARVIS_INSTANCE_ROOT"
 
 #: 测试/排障时用这个变量把锁放到临时目录，避免和真实实例互斥。
-INSTANCE_DIR_ENV = "LIUHAO_INSTANCE_DIR"
+INSTANCE_DIR_ENV = "JARVIS_INSTANCE_DIR"
 
 
 def instance_root(default: str | os.PathLike[str]) -> Path:
     """解析「实例归属」的根目录。
 
-    优先级：``LIUHAO_INSTANCE_ROOT`` > ``LIUHAO_DATA_DIR`` > 调用方给的默认值。
+    优先级：``JARVIS_INSTANCE_ROOT`` > ``JARVIS_DATA_DIR`` > 调用方给的默认值。
     归一化到绝对路径，保证从不同 cwd 启动的两个进程算出同一个锁。
     """
-    for name in (INSTANCE_ROOT_ENV, "LIUHAO_DATA_DIR"):
-        raw = (os.environ.get(name) or "").strip()
+    for name in (INSTANCE_ROOT_ENV, "JARVIS_DATA_DIR"):
+        # 改名兼容：新名优先，旧名回退（见 env_compat）。
+        raw = (get_env(name) or "").strip()
         if raw:
             return Path(raw).expanduser().resolve()
     return Path(default).expanduser().resolve()

@@ -1,4 +1,4 @@
-"""Regression tests for the real "鎏灏管家" chain.
+"""Regression tests for the real "贾维斯管家" chain.
 
 Covers the defects that were verified against HEAD d2a62b0e:
 
@@ -145,7 +145,7 @@ class TestLLMDecomposition:
         )
         goal = _goal(goal_id="goal-backfill")
 
-        with caplog.at_level(logging.WARNING, logger="liuhao.ai.llm_decomposer"):
+        with caplog.at_level(logging.WARNING, logger="jarvis.ai.llm_decomposer"):
             tasks = decomposer.decompose(goal)
 
         assert len(tasks) == 3, "one missing input must not discard the whole plan"
@@ -173,7 +173,7 @@ class TestLLMDecomposition:
             generator=lambda prompt: plan,
             capability_provider=lambda: {"network_bus", "execution_pipeline"},
         )
-        with caplog.at_level(logging.WARNING, logger="liuhao.ai.llm_decomposer"):
+        with caplog.at_level(logging.WARNING, logger="jarvis.ai.llm_decomposer"):
             tasks = decomposer.decompose(_goal(goal_id="goal-backfill-name"))
 
         assert tasks[0].inputs["instruction"] == "整理三条要点"
@@ -245,7 +245,7 @@ class TestLLMDecomposition:
             capability_provider=lambda: {"file_write"},
         )
 
-        with caplog.at_level(logging.WARNING, logger="liuhao.ai.llm_decomposer"):
+        with caplog.at_level(logging.WARNING, logger="jarvis.ai.llm_decomposer"):
             decomposer.decompose(_goal(goal_id="goal-raw-log"))
 
         text = caplog.text
@@ -450,7 +450,7 @@ class TestSummaryAndTools:
     def test_abstract_capabilities_have_real_executors(self, tmp_path, monkeypatch):
         import src.ai.tools_local as tools_local
 
-        monkeypatch.setenv("LIUHAO_WEB_RESEARCH", "0")
+        monkeypatch.setenv("JARVIS_WEB_RESEARCH", "0")
         monkeypatch.setattr(
             tools_local,
             "default_generate",

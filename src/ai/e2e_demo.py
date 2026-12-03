@@ -84,7 +84,7 @@ def run_e2e_demo(
         output_dir: where the report is persisted (default: a fresh temp dir).
         provider: deterministic provider (default: ``_DeterministicProvider``).
     """
-    output_dir = output_dir or tempfile.mkdtemp(prefix="liuhao_e2e_")
+    output_dir = output_dir or tempfile.mkdtemp(prefix="jarvis_e2e_")
     provider = provider or _DeterministicProvider()
     # 账本与报告都落在这个目录；调用方可能只给了路径、还没建目录。
     os.makedirs(output_dir, exist_ok=True)

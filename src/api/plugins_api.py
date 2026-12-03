@@ -1,4 +1,4 @@
-"""LEGACY (not mounted by the gateway): Plugins API endpoints for LiuHao AI OS.
+"""LEGACY (not mounted by the gateway): Plugins API endpoints for Jarvis AI OS.
 
 RESTful API endpoints for plugin management:
 - Plugin listing (installed and registry)
@@ -18,13 +18,13 @@ from pydantic import BaseModel, Field
 
 
 def _demo_seed_enabled() -> bool:
-    """Demo seed data is opt-in only (env LIUHAO_DEMO_SEED=1).
+    """Demo seed data is opt-in only (env JARVIS_DEMO_SEED=1).
 
     Without it no plugins are reported as installed; sample plugins
     and registry entries must never be mixed into production-facing
     state by default.
     """
-    return os.environ.get("LIUHAO_DEMO_SEED") == "1"
+    return os.environ.get("JARVIS_DEMO_SEED") == "1"
 
 
 router = APIRouter(prefix="/plugins", tags=["plugins"])
@@ -95,7 +95,7 @@ _registry: Dict[str, Dict[str, Any]] = {}
 def _seed_sample_data() -> None:
     """Seed with sample plugin data (once, demo mode only).
 
-    Only runs when LIUHAO_DEMO_SEED=1. The entries below are fictional
+    Only runs when JARVIS_DEMO_SEED=1. The entries below are fictional
     demo data, never production state.
     """
     if _installed:
@@ -105,11 +105,11 @@ def _seed_sample_data() -> None:
         # Slack 没有插件实现（只有适配器 + 连接中心 + 网关入口 + 入站接收端），
         # 演示数据也不得把它标成已启用（2026-12-03 Slack 合树修正，与 Notion 口径一致）。
         ("plugin-slack", "Slack Integration", "1.2.0", "Integrate with Slack for notifications",
-         "liuhao", "notification", ["slack", "messaging"], "disabled"),
+         "jarvis", "notification", ["slack", "messaging"], "disabled"),
         ("plugin-github", "GitHub Integration", "2.0.1", "GitHub repository and PR management",
-         "liuhao", "devops", ["github", "git", "devops"], "enabled"),
+         "jarvis", "devops", ["github", "git", "devops"], "enabled"),
         ("plugin-jira", "JIRA Integration", "1.5.0", "JIRA issue tracking integration",
-         "liuhao", "project", ["jira", "issues", "tickets"], "disabled"),
+         "jarvis", "project", ["jira", "issues", "tickets"], "disabled"),
         # Notion 没有插件实现（只有适配器 + 连接中心 + 网关只读入口），
         # 演示数据也不得把它标成已安装（2026-12-02 Notion 小建造诚实性修正）。
         ("plugin-notion", "Notion Integration", "0.9.3", "Notion workspace integration",
@@ -137,9 +137,9 @@ def _seed_sample_data() -> None:
         ("plugin-discord", "Discord Integration", "0.8.0", "Discord bot integration",
          "community", "notification", ["discord", "chat"], 5100, 4.5),
         ("plugin-sentry", "Sentry Integration", "1.1.0", "Error tracking with Sentry",
-         "liuhao", "monitoring", ["sentry", "errors", "monitoring"], 2800, 4.7),
+         "jarvis", "monitoring", ["sentry", "errors", "monitoring"], 2800, 4.7),
         ("plugin-grafana", "Grafana Integration", "2.0.0", "Grafana dashboards integration",
-         "liuhao", "monitoring", ["grafana", "dashboards", "metrics"], 4500, 4.8),
+         "jarvis", "monitoring", ["grafana", "dashboards", "metrics"], 4500, 4.8),
     ]
     for pid, name, ver, desc, author, cat, tags, downloads, rating in registry_plugins:
         _registry[pid] = {
@@ -156,7 +156,7 @@ def _seed_sample_data() -> None:
 
 
 # No import-time seeding: demo data loads only when explicitly opted
-# in via LIUHAO_DEMO_SEED=1.
+# in via JARVIS_DEMO_SEED=1.
 if _demo_seed_enabled():
     _seed_sample_data()
 

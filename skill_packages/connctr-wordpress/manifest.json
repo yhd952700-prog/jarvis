@@ -1,7 +1,7 @@
 {
   "name": "connctr-wordpress",
   "version": "1.0.0",
-  "author": "LIUHAO CONNCTR (S3-3)",
+  "author": "JARVIS CONNCTR (S3-3)",
   "description": "WordPress 连接器（连接中心首批）：应用密码/站点令牌口径（Basic Auth），复用 wordpress_adapter 存量适配器，不走 OAuth、不收登录密码。",
   "capabilities": [
     "wordpress:posts:read",

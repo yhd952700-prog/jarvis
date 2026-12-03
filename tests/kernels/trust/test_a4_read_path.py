@@ -31,7 +31,7 @@ Measured Before/After (identical file, both trees, clean AUDIT_DB_PATH):
     containment/p36-p0       -> 5 passed
 
 Run:
-    cd D:/LiuHao-AI-OS && .venv/Scripts/python.exe -m pytest tests/kernels/trust/test_a4_read_path.py -q
+    cd D:/Jarvis-AI-OS && .venv/Scripts/python.exe -m pytest tests/kernels/trust/test_a4_read_path.py -q
 """
 from datetime import timedelta
 

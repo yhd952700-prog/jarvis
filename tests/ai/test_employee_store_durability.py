@@ -19,7 +19,7 @@ from src.ai.employee_store import EmployeeStore
 
 
 def _make_store(tmp_path):
-    path = os.path.join(str(tmp_path), "liuhao_employees.json")
+    path = os.path.join(str(tmp_path), "jarvis_employees.json")
     return EmployeeStore(path=path)
 
 

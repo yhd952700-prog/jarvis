@@ -1,5 +1,5 @@
 """
-Vault Transit Crypto Integration for LiuHao AI OS
+Vault Transit Crypto Integration for Jarvis AI OS
 
 Wraps the Vault Transit secrets engine to provide:
 - Sign/verify (asymmetric) for JWT signing
@@ -7,7 +7,7 @@ Wraps the Vault Transit secrets engine to provide:
 - Encrypt/decrypt (envelope) for sensitive data at rest
 - Fallback to EncryptionManager when Vault is offline
 
-Author: LiuHao OS Security Module
+Author: Jarvis OS Security Module
 """
 
 import hashlib
@@ -187,7 +187,7 @@ class VaultTransitCrypto:
         """
         if self._offline:
             return False
-        try:  # nosemgrep: liuhao-swallow-exception-return-success
+        try:  # nosemgrep: jarvis-swallow-exception-return-success
             self._vault._client.secrets.transit.create_key(
                 name=key_name,
                 type=key_type,
@@ -197,7 +197,7 @@ class VaultTransitCrypto:
             logger.info(f"Created Vault Transit key: {key_name} (type={key_type})")
             return True
         except Exception as exc:
-            # nosemgrep: liuhao-swallow-exception-return-success
+            # nosemgrep: jarvis-swallow-exception-return-success
             # 此处的 return True **不是**谎报成功 —— 静态图案识别不出前面那道
             # read_key 校验，故显式结辩：
             #   走到下面 return True 的唯一路径 = read_key(key_name) 成功，

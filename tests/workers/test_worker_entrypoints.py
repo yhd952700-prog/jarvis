@@ -26,13 +26,13 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 
 def _worker_env(tmp_path: Path) -> dict:
     env = os.environ.copy()
-    env["LIUHAO_TASK_BROKER"] = "sqlite"
-    env["LIUHAO_TASK_DB"] = str(tmp_path / "queue.db")
-    env["LIUHAO_TASK_JOURNAL"] = str(tmp_path / "tasks.journal")
-    env["LIUHAO_WORKSPACE_ROOT"] = str(tmp_path / "workspace")
+    env["JARVIS_TASK_BROKER"] = "sqlite"
+    env["JARVIS_TASK_DB"] = str(tmp_path / "queue.db")
+    env["JARVIS_TASK_JOURNAL"] = str(tmp_path / "tasks.journal")
+    env["JARVIS_WORKSPACE_ROOT"] = str(tmp_path / "workspace")
     env["AUDIT_DB_PATH"] = str(tmp_path / "audit.db")
     env["PYTHONPATH"] = str(REPO_ROOT)
-    Path(env["LIUHAO_WORKSPACE_ROOT"]).mkdir(parents=True, exist_ok=True)
+    Path(env["JARVIS_WORKSPACE_ROOT"]).mkdir(parents=True, exist_ok=True)
     return env
 
 
@@ -57,9 +57,9 @@ def test_supervisor_targets_exist():
 
 async def test_worker_entrypoint_consumes_sqlite_queue_in_separate_process(tmp_path):
     env = _worker_env(tmp_path)
-    db = env["LIUHAO_TASK_DB"]
+    db = env["JARVIS_TASK_DB"]
     marker = tmp_path / "probe-marker.txt"
-    journal = env["LIUHAO_TASK_JOURNAL"]
+    journal = env["JARVIS_TASK_JOURNAL"]
 
     producer = SqliteTaskBroker(db)
     tasks = register_tasks(producer, recovery_interval=60)
@@ -81,7 +81,7 @@ async def test_worker_entrypoint_consumes_sqlite_queue_in_separate_process(tmp_p
 
     # 审计没有被绕过：worker 进程把自己的启停写进了审计库。
     store = AuditStore(env["AUDIT_DB_PATH"])
-    events = store.query_events(principal_id="liuhao-worker")
+    events = store.query_events(principal_id="jarvis-worker")
     actions = {
         (event.get("details") or {}).get("action")
         for event in events
@@ -96,10 +96,10 @@ async def test_worker_entrypoint_consumes_sqlite_queue_in_separate_process(tmp_p
 
 async def test_scheduler_enqueues_periodic_task_into_real_queue(tmp_path):
     env = _worker_env(tmp_path)
-    env["LIUHAO_RECOVERY_SCAN_INTERVAL"] = "5"
+    env["JARVIS_RECOVERY_SCAN_INTERVAL"] = "5"
 
     proc = _spawn("src.workers.scheduler", "--poll-interval", "0.2", env=env)
-    broker = SqliteTaskBroker(env["LIUHAO_TASK_DB"])
+    broker = SqliteTaskBroker(env["JARVIS_TASK_DB"])
     try:
         deadline = time.monotonic() + 30
         while time.monotonic() < deadline:
@@ -124,7 +124,7 @@ async def test_scheduler_enqueues_periodic_task_into_real_queue(tmp_path):
         deadline = time.monotonic() + 15
         actions: set = set()
         while time.monotonic() < deadline:
-            events = store.query_events(principal_id="liuhao-worker")
+            events = store.query_events(principal_id="jarvis-worker")
             actions = {
                 (event.get("details") or {}).get("action")
                 for event in events

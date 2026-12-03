@@ -1,5 +1,5 @@
 /**
- * JavaScript SDK 使用示例 - LiuHao AI OS
+ * JavaScript SDK 使用示例 - Jarvis AI OS
  *
  * 本示例演示 JavaScript/Node.js SDK 的使用：
  * 1. 客户端初始化
@@ -16,12 +16,12 @@
  */
 
 // ======================================================================
-// LiuHao JavaScript SDK 客户端
+// Jarvis JavaScript SDK 客户端
 // ======================================================================
 
-class LiuHaoClient {
+class JarvisClient {
   /**
-   * LiuHao AI OS JavaScript SDK 客户端。
+   * Jarvis AI OS JavaScript SDK 客户端。
    *
    * @param {Object} options - 配置选项
    * @param {string} options.apiKey - API 密钥
@@ -29,8 +29,8 @@ class LiuHaoClient {
    * @param {number} options.timeout - 请求超时（毫秒）
    */
   constructor(options = {}) {
-    this.apiKey = options.apiKey || process.env.LIUHAO_API_KEY || '';
-    this.baseUrl = options.baseUrl || process.env.LIUHAO_BASE_URL || 'http://localhost:8000/api/v1';
+    this.apiKey = options.apiKey || process.env.JARVIS_API_KEY || '';
+    this.baseUrl = options.baseUrl || process.env.JARVIS_BASE_URL || 'http://localhost:8000/api/v1';
     this.timeout = options.timeout || 30000;
 
     // 模拟模式
@@ -326,9 +326,9 @@ function demoInitialization() {
 
   // 方式 1：直接传参
   console.log('方式 1：直接传入参数');
-  const client1 = new LiuHaoClient({
+  const client1 = new JarvisClient({
     apiKey: 'your-api-key-here',
-    baseUrl: 'https://api.liuhao.example.com/v1',
+    baseUrl: 'https://api.jarvis.example.com/v1',
     timeout: 30000,
   });
   console.log(`  Base URL: ${client1.baseUrl}`);
@@ -338,11 +338,11 @@ function demoInitialization() {
   // 方式 2：环境变量
   console.log('方式 2：使用环境变量');
   console.log('  设置环境变量:');
-  console.log('    LIUHAO_API_KEY=your-api-key');
-  console.log('    LIUHAO_BASE_URL=https://api.liuhao.example.com/v1');
+  console.log('    JARVIS_API_KEY=your-api-key');
+  console.log('    JARVIS_BASE_URL=https://api.jarvis.example.com/v1');
   console.log();
 
-  const client2 = new LiuHaoClient();
+  const client2 = new JarvisClient();
   console.log(`  模式: ${client2._mockMode ? '模拟' : '真实API'}`);
   console.log();
 
@@ -470,7 +470,7 @@ async function demoKnowledgeOperations(client) {
   // 添加文档
   console.log('[1/2] 添加文档...');
   const docs = [
-    { title: '产品介绍', content: 'LiuHao AI OS 是一个多智能体操作系统...', source: '官网' },
+    { title: '产品介绍', content: 'Jarvis AI OS 是一个多智能体操作系统...', source: '官网' },
     { title: '快速入门', content: '第一步：安装 SDK。第二步：配置 API Key...', source: '文档' },
     { title: '常见问题', content: 'Q: 如何获取 API Key？A: 在控制台的设置页面...', source: 'FAQ' },
   ];
@@ -562,7 +562,7 @@ async function demoPromiseAndErrorHandling(client) {
 
 async function main() {
   console.log('\n' + '█'.repeat(60));
-  console.log('  LiuHao AI OS - JavaScript SDK 使用示例');
+  console.log('  Jarvis AI OS - JavaScript SDK 使用示例');
   console.log('█'.repeat(60));
   console.log();
 
@@ -607,4 +607,4 @@ if (require.main === module) {
   main();
 }
 
-module.exports = { LiuHaoClient };
+module.exports = { JarvisClient };

@@ -1,5 +1,5 @@
 """
-Sentiment Analysis Plugin for LiuHao AI OS
+Sentiment Analysis Plugin for Jarvis AI OS
 
 Provides sentiment analysis with positive/negative/neutral classification,
 confidence scores, emotion detection, and aspect-based sentiment analysis.
@@ -196,7 +196,7 @@ class SentimentPlugin(BasePlugin):
             name="sentiment",
             version="1.0.0",
             description="Sentiment analysis plugin with emotion detection",
-            author="LiuHao AI OS Team",
+            author="Jarvis AI OS Team",
             categories=["nlp", "analysis", "text"],
             keywords=["sentiment", "emotion", "analysis", "nlp", "text"],
             requires_internet=False,

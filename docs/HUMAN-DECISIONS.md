@@ -1,7 +1,7 @@
 # 人类决定记录（Human Decision Record）—— 指针
 
 > **为什么有这个文件**：权威的《人类决策包》存放于仓库之外
-> （`D:\WorkBuddyFiles\LIUHAO-Phase3.6-Evidence\LIUHAO-Human-Decision-Packet-v0.1.md`）。
+> （`D:\WorkBuddyFiles\JARVIS-Phase3.6-Evidence\JARVIS-Human-Decision-Packet-v0.1.md`）。
 > 实测 **仓库内 `grep -rn "D17"` = 0 命中**，而决策包内 D17 命中 14 处。
 > ⇒ **任何只在仓库内检索的 agent / CI / 复核者，都会得出结论「boss 没决定过 D17」。**
 > 对一个以人类主权为核心的系统，「boss 已决定什么」在仓库内不可证是**地基级**问题。
@@ -9,7 +9,7 @@
 
 | 项 | 值 |
 |---|---|
-| 权威文件 | `D:\WorkBuddyFiles\LIUHAO-Phase3.6-Evidence\LIUHAO-Human-Decision-Packet-v0.1.md` |
+| 权威文件 | `D:\WorkBuddyFiles\JARVIS-Phase3.6-Evidence\JARVIS-Human-Decision-Packet-v0.1.md` |
 | 版本 | v0.2（PARTIALLY DECIDED），D1–D18 |
 | 决策归属 | **Human（所有权人 / boss）** |
 | 记录时间 | 2026-09-21T10:41 local（2026-09-21T17:41:22Z UTC） |

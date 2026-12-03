@@ -68,9 +68,9 @@ from .abstention import (
 from ..common.data_paths import resolve_store_path
 from ..common.input_guard import ensure_json_serializable
 
-logger = logging.getLogger("liuhao.knowledge.vector_store")
+logger = logging.getLogger("jarvis.knowledge.vector_store")
 
-KNOWLEDGE_DB_ENV = "LIUHAO_KNOWLEDGE_DB"
+KNOWLEDGE_DB_ENV = "JARVIS_KNOWLEDGE_DB"
 
 _CJK_RUN_RE = re.compile(r"[\u4e00-\u9fff]+")
 _ASCII_WORD_RE = re.compile(r"[a-z0-9_]+")
@@ -604,7 +604,7 @@ class VectorStore:
 def default_db_path() -> Path:
     """SQLite file for knowledge vectors.
 
-    ``LIUHAO_KNOWLEDGE_DB`` > ``LIUHAO_DATA_DIR/knowledge_vectors.sqlite3`` >
+    ``JARVIS_KNOWLEDGE_DB`` > ``JARVIS_DATA_DIR/knowledge_vectors.sqlite3`` >
     ``<repo>/data/knowledge_vectors.sqlite3`` (see ``src.common.data_paths``).
     """
     return Path(
@@ -1395,9 +1395,9 @@ class PersistentVectorStore(VectorStore):
 _STORE: Optional[VectorStore] = None
 _STORE_LOCK = threading.Lock()
 
-#: Which vector backend to use (``LIUHAO_VECTOR_BACKEND``):
+#: Which vector backend to use (``JARVIS_VECTOR_BACKEND``):
 #: ``auto`` (default) / ``local`` / ``sqlite`` / ``qdrant``.
-VECTOR_BACKEND_ENV = "LIUHAO_VECTOR_BACKEND"
+VECTOR_BACKEND_ENV = "JARVIS_VECTOR_BACKEND"
 
 #: Cached Qdrant probe result (``{"at": float, "reachable": bool}``) so the
 #: status endpoint does not open a TCP connection on every call. The cache is
@@ -1434,7 +1434,7 @@ def probe_qdrant_cached() -> bool:
 def select_vector_backend() -> str:
     """``"qdrant"`` / ``"local_sqlite"`` / ``"auto"`` from env + reachability.
 
-    * ``LIUHAO_VECTOR_BACKEND=qdrant`` -- Qdrant is mandatory: unreachable
+    * ``JARVIS_VECTOR_BACKEND=qdrant`` -- Qdrant is mandatory: unreachable
       raises instead of silently falling back to SQLite.
     * ``local`` / ``sqlite`` -- always the SQLite store.
     * ``auto`` (default) -- decided by :func:`get_vector_store`: Qdrant only
@@ -1451,9 +1451,9 @@ def select_vector_backend() -> str:
             from .qdrant_store import qdrant_base_url
 
             raise RuntimeError(
-                "LIUHAO_VECTOR_BACKEND=qdrant，但 Qdrant 服务不可达 "
+                "JARVIS_VECTOR_BACKEND=qdrant，但 Qdrant 服务不可达 "
                 f"({qdrant_base_url()})：请启动 Qdrant，或改回 "
-                "LIUHAO_VECTOR_BACKEND=local"
+                "JARVIS_VECTOR_BACKEND=local"
             )
         return "qdrant"
     if choice != "auto":

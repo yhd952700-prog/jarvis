@@ -5,7 +5,7 @@ rollback contract (§6). These tests NEVER touch the production audit_store.db o
 any Evidence file; they use :memory: connections or tmp_path.
 
 Default mode stays "pid" (the legacy owner/PID model, unchanged). The uuid model
-is exercised by setting LIUHAO_AUDIT_LEASE_IDENTITY=uuid. Every test is
+is exercised by setting JARVIS_AUDIT_LEASE_IDENTITY=uuid. Every test is
 discriminating: it must fail if the change is reverted.
 """
 
@@ -30,10 +30,10 @@ from src.kernels.audit.fencing import (
 @pytest.fixture
 def uuid_mode(monkeypatch):
     """Run the uuid identity model and reset process-global fence state."""
-    monkeypatch.setenv("LIUHAO_AUDIT_LEASE_IDENTITY", "uuid")
+    monkeypatch.setenv("JARVIS_AUDIT_LEASE_IDENTITY", "uuid")
     _set_last_token(None)
     yield
-    monkeypatch.delenv("LIUHAO_AUDIT_LEASE_IDENTITY", raising=False)
+    monkeypatch.delenv("JARVIS_AUDIT_LEASE_IDENTITY", raising=False)
     _set_last_token(None)
 
 

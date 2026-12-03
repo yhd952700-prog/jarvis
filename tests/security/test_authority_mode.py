@@ -2,7 +2,7 @@
 
 2026-11-11 的决定（老板拍板，后续不许被改松的地方）：
 
-* **A**：全权是一个**被识别的运行模式**，不是"把 ``LIUHAO_KERNEL_POLICY_ENFORCE``
+* **A**：全权是一个**被识别的运行模式**，不是"把 ``JARVIS_KERNEL_POLICY_ENFORCE``
   清空"。清空会让 ``/v1/ready`` 判 ``UNARMED_PRODUCTION`` 并 503，托盘一直报错。
 * **B**：全权模式下**所有执行主体**都继承 —— 用户手动派活、AI 员工、定时触发、
   自主接活、多级委派。不再有"仅手动派活才继承"的限制（旧的
@@ -41,11 +41,11 @@ def _purge() -> str:
     def _run(prefix: str) -> str:
         return f"purged:{prefix}"
 
-    return _run("liuhao")
+    return _run("jarvis")
 
 
 def _arm(monkeypatch, spec: str = "HIGH") -> None:
-    monkeypatch.setenv("LIUHAO_KERNEL_POLICY_ENFORCE", spec)
+    monkeypatch.setenv("JARVIS_KERNEL_POLICY_ENFORCE", spec)
 
 
 # --------------------------------------------------------------------------- #
@@ -65,7 +65,7 @@ def test_env_full_is_recognised_and_snapshot_does_not_hot_switch(monkeypatch):
 def test_enabling_full_writes_pending_and_needs_restart():
     assert authority_mode.is_full() is False
 
-    info = authority_mode.set_stored_mode("full", updated_by="liuhao")
+    info = authority_mode.set_stored_mode("full", updated_by="jarvis")
     assert info["mode"] == "standard"  # 本进程没变
     assert info["next_mode"] == "full"
     assert info["restart_required"] is True
@@ -87,7 +87,7 @@ def test_revoke_takes_effect_immediately_without_restart(monkeypatch):
     monkeypatch.setenv(ENV_VAR, "full")
     _arm(monkeypatch)
     authority_mode.reload()
-    assert _purge() == "purged:liuhao"  # 全权下可执行
+    assert _purge() == "purged:jarvis"  # 全权下可执行
 
     authority_mode.revoke_now(reason="test kill switch")
     assert authority_mode.is_full() is False
@@ -107,7 +107,7 @@ def test_full_mode_employee_inherits_even_without_correlation_id(monkeypatch):
     authority_mode.reload()
 
     with task_attribution(employee="emp-7", task_id="t-1", goal_id="g-1"):
-        assert _purge() == "purged:liuhao"
+        assert _purge() == "purged:jarvis"
 
 
 def test_full_mode_scheduled_task_inherits(monkeypatch):
@@ -117,7 +117,7 @@ def test_full_mode_scheduled_task_inherits(monkeypatch):
     authority_mode.reload()
 
     with task_attribution(employee="scheduler", task_id="t-9", goal_id="g-9"):
-        assert _purge() == "purged:liuhao"
+        assert _purge() == "purged:jarvis"
 
 
 def test_standard_mode_still_defers_the_same_action(monkeypatch):
@@ -136,7 +136,7 @@ def test_full_mode_leaves_employee_attribution_in_the_audit_chain(monkeypatch):
     authority_mode.reload()
 
     with task_attribution(employee="emp-7", task_id="t-1", goal_id="g-1"):
-        assert _purge() == "purged:liuhao"
+        assert _purge() == "purged:jarvis"
 
     rows = [
         row
@@ -165,7 +165,7 @@ def test_settings_endpoint_records_the_switch_and_revokes_for_standard(monkeypat
     authority_mode.reload()
 
     result = set_authority_mode(
-        AuthorityModeRequest(mode="standard", reason="test: 收回全权"), principal="liuhao"
+        AuthorityModeRequest(mode="standard", reason="test: 收回全权"), principal="jarvis"
     )
     assert result["mode"] == "standard"
     assert result["effective"] == "now"
@@ -178,7 +178,7 @@ def test_settings_endpoint_records_the_switch_and_revokes_for_standard(monkeypat
     details = rows[0]["details"]
     assert details["current_mode"] == "standard"
     assert details["previous_mode"] == "full"
-    assert rows[0]["principal_id"] == "liuhao"
+    assert rows[0]["principal_id"] == "jarvis"
 
 
 def test_health_check_recognises_full_mode_as_healthy():

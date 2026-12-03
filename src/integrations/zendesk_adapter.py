@@ -1,5 +1,5 @@
 """
-Zendesk Integration Adapter for LiuHao AI OS.
+Zendesk Integration Adapter for Jarvis AI OS.
 
 Provides integration with Zendesk for tickets (create, list, update, solve),
 users and organizations, comments, attachments, search,
@@ -208,7 +208,7 @@ class ZendeskSatisfactionRating:
 
 class ZendeskAdapter(BaseIntegrationAdapter):
     """
-    Zendesk integration adapter for LiuHao AI OS.
+    Zendesk integration adapter for Jarvis AI OS.
 
     Supports Zendesk REST API v2 with:
     - Ticket management (create, list, update, solve, delete)
@@ -1119,7 +1119,7 @@ class ZendeskAdapter(BaseIntegrationAdapter):
             "Authorization": self._get_auth_header(),
             "Content-Type": "application/json",
             "Accept": "application/json",
-            "User-Agent": "LiuHao-AI-OS",
+            "User-Agent": "Jarvis-AI-OS",
         }
 
         body_str = json.dumps(json_body) if json_body else ""

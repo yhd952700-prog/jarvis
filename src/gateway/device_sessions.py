@@ -40,10 +40,10 @@ from .auth import issue_token_for
 
 router = APIRouter(prefix="/v1", tags=["auth"])
 
-RELAY_HEADER = "x-liuhao-relay"
-CHANNEL_HEADER = "x-liuhao-channel"
-DEVICE_HEADER = "x-liuhao-device"
-CLIENT_IP_HEADER = "x-liuhao-client-ip"
+RELAY_HEADER = "x-jarvis-relay"
+CHANNEL_HEADER = "x-jarvis-channel"
+DEVICE_HEADER = "x-jarvis-device"
+CLIENT_IP_HEADER = "x-jarvis-client-ip"
 
 RELAY_DIR_REL = Path("mobile_access")
 SECRET_FILE = "relay.secret"
@@ -63,14 +63,14 @@ _issue_history: Dict[str, Deque[float]] = {}
 
 def _data_dir() -> Path:
     """与 ``scripts/ops/lan_relay.py`` 完全一致的解析顺序（两处必须指向同一目录）。"""
-    raw = (os.environ.get("LIUHAO_DATA_DIR") or "").strip()
+    raw = (os.environ.get("JARVIS_DATA_DIR") or "").strip()
     if raw:
         return Path(raw).expanduser()
     if os.name == "nt":
         base = Path(os.environ.get("LOCALAPPDATA") or Path.home())
-        return base / "LiuHao" / "data"
+        return base / "Jarvis" / "data"
     base = Path(os.environ.get("XDG_DATA_HOME") or (Path.home() / ".local" / "share"))
-    return base / "liuhao"
+    return base / "jarvis"
 
 
 def relay_dir() -> Path:
@@ -160,7 +160,7 @@ def install_origin_middleware(app) -> None:
     """把"这次请求来自本机还是手机"写进 ContextVar，供审计与策略读取。
 
     只有「回环 + 中继共享密钥」的请求才被标记为 ``lan``。手机可以直接伪造
-    ``X-Liuhao-Channel: lan``，但拿不到 ``relay.secret``，因此不会被采信。
+    ``X-Jarvis-Channel: lan``，但拿不到 ``relay.secret``，因此不会被采信。
     """
 
     @app.middleware("http")

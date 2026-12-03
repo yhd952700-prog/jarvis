@@ -1,9 +1,9 @@
-# KERNEL PRODUCT-CAPABILITY AUDIT — LIUHAO `p36`
+# KERNEL PRODUCT-CAPABILITY AUDIT — JARVIS `p36`
 
 **Branch:** `p36` (audit snapshot pinned at `eeef0d4b`, 2026-10-02; all subsequent builds on `p36`)
 **Date:** 2026-10-02 (snapshot) — updated through 2026-10-21
 **Scope:** read-only audit. No `src/` file was modified. No test was run against the
-frozen HC-01 evidence (`AUDIT_DB_PATH` / `LIUHAO_WORKSPACE_ROOT` were not touched).
+frozen HC-01 evidence (`AUDIT_DB_PATH` / `JARVIS_WORKSPACE_ROOT` were not touched).
 
 ---
 
@@ -254,7 +254,7 @@ traceability; explicitly states enforcement is deployment-controlled.
 `ENV_VAR` defined at `src/kernels/_enforcement.py:75`.
 
 **Confirmed: production arms CRITICAL.** `docker-compose.prod.yml:78`
-`- LIUHAO_KERNEL_POLICY_ENFORCE=${LIUHAO_KERNEL_POLICY_ENFORCE:-CRITICAL}`.
+`- JARVIS_KERNEL_POLICY_ENFORCE=${JARVIS_KERNEL_POLICY_ENFORCE:-CRITICAL}`.
 Also `infra/staging/docker-compose.yml:66`.
 
 **Confirmed: the three arming surfaces are the same three the verifier asserts.**
@@ -262,7 +262,7 @@ Also `infra/staging/docker-compose.yml:66`.
 `allowed_arming = {PROD_MANIFEST, STAGING_MANIFEST, BUNDLE_LAUNCHER}` and asserts each
 "arms exactly CRITICAL". The three are `docker-compose.prod.yml`,
 `infra/staging/docker-compose.yml`, and `scripts/build_cloud_bundle.py:163`
-(`os.environ.setdefault("LIUHAO_KERNEL_POLICY_ENFORCE", "CRITICAL")`).
+(`os.environ.setdefault("JARVIS_KERNEL_POLICY_ENFORCE", "CRITICAL")`).
 The docstring at `:446-450` states this intent explicitly.
 
 **Single most important gap:** enforcement is armed only in deployment manifests.
@@ -370,7 +370,7 @@ quotas, allocation, "enforce limits", real-time usage metrics.
 - The purpose is documented at `src/ai/agent_factory.py:258-260`: the built-in
   `quota_enforcement` policy rule "denies an action when `resource.available` is less
   than `action.estimated_cost`"
-- `src/ai/liuhao.py:487-498` `manager.account_spend(ResourceType.COST, ...)` — real
+- `src/ai/jarvis.py:487-498` `manager.account_spend(ResourceType.COST, ...)` — real
   per-turn spend accounting on the chat path
 
 **Honest limitation:**
@@ -613,7 +613,7 @@ This corrects the "only console/file" assumption:
 - `src/observability/alerts/sinks.py:45` `ConsoleLogSink` — always on
 - `src/observability/alerts/sinks.py:60` `WebhookSink` — **real HTTP POST** (`:85`
   `poster(self.url, json=payload, timeout=self.timeout)`)
-- enabled only when `LIUHAO_ALERT_WEBHOOK` is set (`sinks.py:33`, `:109`)
+- enabled only when `JARVIS_ALERT_WEBHOOK` is set (`sinks.py:33`, `:109`)
 - fail-closed: a failed POST is logged and swallowed, never raised (`:94-99`)
 
 **So the honest answer is:** a real webhook sink exists, but **no webhook is
@@ -629,7 +629,7 @@ route.** No console page lists alerts (the notifications panel in
 `Shell`, which is not the alert store).
 
 **Single most important gap:** emit the six metrics (or delete the six rules), then
-call `install_production_rules()` at startup, then set `LIUHAO_ALERT_WEBHOOK`. Today
+call `install_production_rules()` at startup, then set `JARVIS_ALERT_WEBHOOK`. Today
 "production alerting" means "a log line when a goal fails".
 
 ---
@@ -843,7 +843,7 @@ PluginInterface subclass), and a plugin marketplace/manifest is a later incremen
   (`main.py`) drives `collect_snapshot()` → `AlertManager.evaluate_all()`. A real breach
   produces a real persisted alert. The earlier alert-storm bug (`Alert.id` was random per
   evaluation) was fixed: id is now deterministic, dispatch is de-duplicated, and alerts
-  auto-resolve on recovery. `WebhookSink` still activates only when `LIUHAO_ALERT_WEBHOOK`
+  auto-resolve on recovery. `WebhookSink` still activates only when `JARVIS_ALERT_WEBHOOK`
   is set (not by default) — an operator-facing config choice, not a code defect.
 
 *Why #3 was downgraded:* the system now genuinely alerts on its own health, not just on

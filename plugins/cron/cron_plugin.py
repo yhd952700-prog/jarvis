@@ -1,5 +1,5 @@
 """
-Cron Expression Parser Plugin for LiuHao AI OS
+Cron Expression Parser Plugin for Jarvis AI OS
 
 Provides cron expression parsing, next run time calculation,
 human-readable description, validation, schedule listing,
@@ -106,7 +106,7 @@ class CronPlugin(BasePlugin):
             name="cron",
             version="1.0.0",
             description="Cron expression parser, next run calculator, and schedule generator",
-            author="LiuHao AI OS Team",
+            author="Jarvis AI OS Team",
             categories=["scheduling", "utility", "time"],
             keywords=["cron", "schedule", "cronjob", "expression", "timer", "automation"],
             requires_internet=False,

@@ -1,4 +1,4 @@
-# LIUHAO X v3.0 — Designer UIUX Document
+# Jarvis v3.0 — Designer UIUX Document
 
 > **Version**: v3.0
 > **Date**: 2026-09-05
@@ -9,7 +9,7 @@
 
 ## 1. Design Vision
 
-**LIUHAO X Console** = Control center for Human-Sovereign Agent Operating System
+**Jarvis Console** = Control center for Human-Sovereign Agent Operating System
 
 **Design Principles**:
 - **Human Sovereignty First** — Every screen shows human control points
@@ -25,7 +25,7 @@
 
 ```css
 :root {
-  /* Primary — LIUHAO X Brand */
+  /* Primary — Jarvis Brand */
   --color-primary-50:  #f0f4f8;
   --color-primary-100: #d9e2ec;
   --color-primary-200: #bcccdc;
@@ -219,7 +219,7 @@
 **Layout**:
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│ Header: LIUHAO X | User | Sovereignty Status | Notifications │
+│ Header: Jarvis | User | Sovereignty Status | Notifications │
 ├─────────────┬───────────────────────────────────────────────┤
 │ Sidebar     │ ┌─────────┐ ┌─────────┐ ┌─────────┐ ┌──────┐ │
 │  Navigation │ │ Agents  │ │ Workflows│ │ Memory  │ │ Sec  │ │

@@ -233,7 +233,7 @@
 ### 2026-12-01 · 第三季收官 R5 · 修复批 Fix-C（console：英文 + 美学 + 老化 + UI）
 
 - **来源**：R5 排名 R5-12/R5-13/R5-17/R5-18/R5-20/R5-23/R5-24a——英文轮 B-01 18 条卡内未译串、美学红线 5 项（R-03/R-02/R-12/R-20/R-13）、英文校对余项（B-12/B-17/B-08/A-01/A-03/A-07/A-12/A-13/A-19）、触控三宽度与主题切换单向（R5-20）、UI 缺失三项（F08/F09/F10）、四类数据无自动清理（R5-24a）。证据在仓库外 `upgrade3-evidence/closing/r5/`。
-- **变更**：仅 `console-src/` 源码 + 主题资产 + 保留后端，经 stage 管线重建——i18n 字典补 18 条 + toast/Pattern 兜底；登录 tab 选中态与提交钮同一强调色渐变（双主题各一色）；空面 13 键中文标签 + 内部值整行隐藏 + 句中 /v1/… 脱敏；空态带刷新/返回工作台；审批卡四态标签（待批/已批准/已拒绝/已过期）+ 决定后按钮禁用；加载面骨架屏（App/States/StateView 三处）；知识搜索改 POST + 上传入口；用量页补 layer0/unit-cost；时区 SELECT ≥44px；未来主题开关挂进页签行（双向可见可点）+ 我的空间页脚退出登录/打印；工作台历史滚动加载（首屏 50 条 + IntersectionObserver 续取）+ 打印钮；截断工具类 + 作者列不换行 + 长 token 断行 + @media print。后端新增 `src/data_retention.py`（四类按保留期清理，默认各 365 天，环境变量可配；企业库只硬删已软删文档）与每日 03:30 作业 `liuhao.retention.daily`。内容级对账（去哈希名比对）：抽查 About/OpsPage 两 chunk 逐字相同，Workbench 仅含新实现；theme 目录仅四处改动文件有差。
+- **变更**：仅 `console-src/` 源码 + 主题资产 + 保留后端，经 stage 管线重建——i18n 字典补 18 条 + toast/Pattern 兜底；登录 tab 选中态与提交钮同一强调色渐变（双主题各一色）；空面 13 键中文标签 + 内部值整行隐藏 + 句中 /v1/… 脱敏；空态带刷新/返回工作台；审批卡四态标签（待批/已批准/已拒绝/已过期）+ 决定后按钮禁用；加载面骨架屏（App/States/StateView 三处）；知识搜索改 POST + 上传入口；用量页补 layer0/unit-cost；时区 SELECT ≥44px；未来主题开关挂进页签行（双向可见可点）+ 我的空间页脚退出登录/打印；工作台历史滚动加载（首屏 50 条 + IntersectionObserver 续取）+ 打印钮；截断工具类 + 作者列不换行 + 长 token 断行 + @media print。后端新增 `src/data_retention.py`（四类按保留期清理，默认各 365 天，环境变量可配；企业库只硬删已软删文档）与每日 03:30 作业 `jarvis.retention.daily`。内容级对账（去哈希名比对）：抽查 About/OpsPage 两 chunk 逐字相同，Workbench 仅含新实现；theme 目录仅四处改动文件有差。
 - **签章**：随变更重签（58 文件，指纹 `fa309e7689a2060b…`），`api_contract=1`、`frontend_version=0.6.0-a3` 沿用。注：基线 7df13d9d 的签章自 4963cc6e 起未刷新（签 3d168a02… vs 7df13d9d 实际指纹 40ddefc8…），R4 rebuild 未重签；本次重签一并纠正。另：验证中发现 B-01 属性翻转（工作台品牌钮 aria-label/title 被主题 tick 反复写回中文，见本节补记），只改 `console/theme/jarvis-theme.js` 一处（fixBrandButton 缺失时才填），stage 重建后 vite 产物字节一致、仅主题文件有差，随本次重签（指纹 ed9c2a43… → fa309e76…）。
 - **验证**：构建产物 grep——wb-skeleton / window.print / wb-approval-status / wb-load-more / @media print 均在位；保留测试 `tests/test_data_retention.py` 12/12 通过；排程器既有测试 29/29 通过；护栏五项全 PASS；网关/浏览器验证（英文轮抽查、美学重拍、触控复查）待点火门开后补。
 
@@ -276,3 +276,16 @@
 - **变更**：`console-src/src/pages/ConnectionsPage.tsx` 合并冲突已手工消解——Notion 与 Slack 两表单并存（三 `connect*` 函数：WordPress / Notion / Slack；合树时 `connectNotion` 与 `connectSlack` 共用尾行曾被误作共享上下文，逐函数补全 `reload()` + `catch` + 闭合，括号 96/96 平衡）；`src/integrations/connection_center.py` 的 PROVIDERS 合并时 Notion 条目曾丢关闭行（两条目共用 `token_non_expiring` 尾行被 diff 认作公共上下文），已补回；`openapi.yaml` 按脚本维护模式从合树后运行时重生成（694 paths，Notion 3 路 + Slack 5 路全在）；faq「预置集成」行按合树后实态重写（Slack、GitHub、Notion 均经连接中心接通）。
 - **签章**：随变更重签（59 文件，指纹 `4d693107eefb234f…`，原 `0d499b86db55df63…`），`api_contract=1`、`frontend_version=0.6.0-a3` 沿用。
 - **验证**：构建产物 ConnectionsPage chunk 含「连接 Notion」与「连接 Slack」双入口；`check_frontend_guardrails.py all --strict` 五项全 PASS；`verify_openapi_contract.py` PASS（694 paths，0 ghosts，0 missing）。
+
+### 2026-12-03 · 改名 B 线：产品名 → Jarvis（console-src + 根文件 + 主题资产）
+
+- **来源**：重建总协调员改名派单（工人 B 分片：console-src/** + 仓库根文件；分支 jarvis-v1-rebuild，父级 e84ac172）。
+- **变更**：机械改名 459 处 / 43 文件——console-src 仅 `src/auth.ts` 8 处（会话键与令牌头）；根文件 37 个 425 处（环境变量、配置键、路径、产品名）；`nginx.conf` 内站点配置 6 处；主题叠加层（`console/theme/` 三文件 17 处）与 `console/sw.js`（3 处）同步改名（会话键与令牌头须与 `auth.ts` 一致，缓存命名空间同步）；另 `pyproject.toml` 一处机主占位名 Joseph → Hughes。文件名两处随改名调整（根启动器 .bat 与 nginx 站点配置各一）。源码树网关启动器 .bat/.sh 两文件因与已存在的 `start-jarvis.bat`（另一启动器：桌面壳入口）重名而保留文件名，其引用一并保留（17 处残留，待协调员裁定）。其余构建产物由 stage 管线重建（30 个 assets 全量换哈希名，文件数 59 不变）。
+- **签章**：随变更重签（59 文件，指纹 `4db179d226df7083…`，原 `4d693107eefb234f…`），`api_contract=1`、`frontend_version=0.6.0-a3` 沿用；签章 schema 沿用旧值（`src/upgrade/console_contract.py` 的 CONTRACT_SCHEMA 属 src 分片，待该线改名）。
+- **验证**：构建产物 `index-DA7ui9Uv.js` 含新令牌头（旧 chunk 0 处）；`console-next/` 改后旧名字符零命中；`check_frontend_guardrails.py all --strict` 五项全 PASS；`verify_openapi_contract.py` PASS（694 paths，0 ghosts，0 missing；系统 Python 缺 fastapi，改用既有测试 venv `/home/hatch/.venv-c1613-test/bin/python` 运行）。
+
+### 2026-12-03 · 改名汇总：重签（CONTRACT_SCHEMA → jarvis.console-contract/1）
+
+- **来源**：重建总协调员改名汇总（分支 jarvis-v1-rebuild，父级 e84ac172）。
+- **变更**：仅签章 schema 改名——`src/upgrade/console_contract.py` 的 CONTRACT_SCHEMA 由工人 A 从 `liuhao.console-contract/1` 改为 `jarvis.console-contract/1`；控制台资产本身自 B 线重建后未动（59 文件），故指纹不变（仍为 `4db179d226df7083…`），`api_contract=1`、`frontend_version=0.6.0-a3`、`built_at=2026-12-03T14:23:38Z` 沿用。另：网关令牌头改名 X-Jarvis-Token，旧头 X-Liuhao-Token 保留为回退（policy.py LEGACY_TOKEN_HEADER），openapi.yaml 已重生成（694 paths）。
+- **验证**：重签脚本复算指纹与 B 线一致；`verify_openapi_contract.py` 重生成 694 paths。

@@ -234,7 +234,7 @@ class TestCriticalSpecNoBootstrapDeadlock:
 
     EXEMPT_ACTIONS (``capability.register``) keeps the registry bootstrap off the
     enforcement cut line, so a fresh capability-kernel initialisation with
-    ``LIUHAO_KERNEL_POLICY_ENFORCE=CRITICAL`` must not raise
+    ``JARVIS_KERNEL_POLICY_ENFORCE=CRITICAL`` must not raise
     ``PolicyDeferredError``. This is the regression gate for "narrowing the
     deployment to CRITICAL only": if an exempted startup action were ever dropped
     from ``EXEMPT_ACTIONS``, this proves it would self-lock at bootstrap.

@@ -266,7 +266,7 @@ def run(quick: bool = False) -> dict:
     count = 500 if quick else 2000
     batch_sizes = [10, 100] if quick else [1, 10, 50, 100, 250]
 
-    tmpdir = tempfile.mkdtemp(prefix="liuhao_bench_")
+    tmpdir = tempfile.mkdtemp(prefix="jarvis_bench_")
     try:
         db = os.path.join(tmpdir, "bench.db")
         store = AuditStore(db_path=db)
@@ -459,16 +459,16 @@ def check_invariants(current: dict) -> list:
 # never pretends to pass) when the current profile does not match the baseline.
 # ---------------------------------------------------------------------------
 
-BASELINE_SCHEMA = "liuhao-bench-baseline/v1"
+BASELINE_SCHEMA = "jarvis-bench-baseline/v1"
 
 
 def detect_profile(quick: bool) -> str:
     """Machine/profile fingerprint used to key performance baselines.
 
     Two runs only compare when their profiles match. Override with the
-    LIUHAO_BENCH_PROFILE env var for reproducible CI runs (e.g. pin a runner).
+    JARVIS_BENCH_PROFILE env var for reproducible CI runs (e.g. pin a runner).
     """
-    override = os.environ.get("LIUHAO_BENCH_PROFILE")
+    override = os.environ.get("JARVIS_BENCH_PROFILE")
     if override:
         return override
     os_name = platform.system()

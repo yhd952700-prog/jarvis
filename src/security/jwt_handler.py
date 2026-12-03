@@ -1,5 +1,5 @@
 """
-JWT Token Handler for LiuHao AI OS
+JWT Token Handler for Jarvis AI OS
 
 Provides:
 - JWT issuance and validation
@@ -111,8 +111,8 @@ class TokenPayload:
     """JWT Token payload structure"""
     # Standard claims
     sub: str                                    # Subject (user ID)
-    iss: str = "liuhao-ai-os"                   # Issuer
-    aud: Union[str, List[str]] = "liuhao-api"   # Audience
+    iss: str = "jarvis-ai-os"                   # Issuer
+    aud: Union[str, List[str]] = "jarvis-api"   # Audience
     exp: int = 0                                # Expiration timestamp
     iat: int = field(default_factory=lambda: int(stable_now_epoch()))  # Issued at
     nbf: int = 0                                # Not before
@@ -164,8 +164,8 @@ class TokenPayload:
         """Create from decoded JWT payload"""
         return cls(
             sub=data.get("sub", ""),
-            iss=data.get("iss", "liuhao-ai-os"),
-            aud=data.get("aud", "liuhao-api"),
+            iss=data.get("iss", "jarvis-ai-os"),
+            aud=data.get("aud", "jarvis-api"),
             exp=data.get("exp", 0),
             iat=data.get("iat", int(stable_now_epoch())),
             nbf=data.get("nbf", 0),
@@ -193,7 +193,7 @@ class TokenPayload:
 
 #: Durable revocation blocklist location. Env-overridable so tests/containers
 #: never touch the repo-root default.
-JWT_REVOCATION_DB_ENV = "LIUHAO_JWT_REVOCATION_DB"
+JWT_REVOCATION_DB_ENV = "JARVIS_JWT_REVOCATION_DB"
 
 
 def _default_revocation_path() -> str:
@@ -203,8 +203,8 @@ def _default_revocation_path() -> str:
         os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     )
     return resolve_store_path(
-        "liuhao_jwt_revocation.db",
-        os.path.join(repo_root, ".liuhao_jwt_revocation.db"),
+        "jarvis_jwt_revocation.db",
+        os.path.join(repo_root, ".jarvis_jwt_revocation.db"),
         workspace=True,
     )
 
@@ -405,8 +405,8 @@ class JWTHandler:
     DEFAULT_ALGORITHM = "RS256"
     DEFAULT_ACCESS_TTL = 900      # 15 minutes
     DEFAULT_REFRESH_TTL = 604800  # 7 days
-    DEFAULT_ISSUER = "liuhao-ai-os"
-    DEFAULT_AUDIENCE = "liuhao-api"
+    DEFAULT_ISSUER = "jarvis-ai-os"
+    DEFAULT_AUDIENCE = "jarvis-api"
 
     def __init__(
         self,
@@ -1013,27 +1013,28 @@ _default_handler: Optional[JWTHandler] = None
 #:     very next request. Login "works" and the console is still unusable.
 #:
 #: A key supplied through the environment makes every process share the same
-#: one, which is the whole requirement. ``LIUHAO_JWT_SECRET`` covers the
+#: one, which is the whole requirement. ``JARVIS_JWT_SECRET`` covers the
 #: symmetric case (HS256/HS512); the PEM pair covers the asymmetric one
 #: (RS256/RS512), where only the public key is ever needed to verify.
-JWT_SECRET_ENV = "LIUHAO_JWT_SECRET"
+JWT_SECRET_ENV = "JARVIS_JWT_SECRET"
 
 #: Names older deployments already use for the same secret. ``docker-compose
 #: .yml`` sets ``JWT_SECRET`` and ``docker-compose.prod.yml`` sets
 #: ``JWT_SECRET_KEY``; until now the code read neither, so those declarations
 #: were silently ignored and every process still minted its own key. Honouring
 #: them lets an existing deployment stop being broken by editing nothing.
-JWT_SECRET_ENV_ALIASES = ("JWT_SECRET_KEY", "JWT_SECRET")
+#: 旧名回退：已安装的旧部署仍设 LIUHAO_JWT_SECRET，照收（新名优先）。
+JWT_SECRET_ENV_ALIASES = ("LIUHAO_JWT_SECRET", "JWT_SECRET_KEY", "JWT_SECRET")
 
-JWT_PRIVATE_KEY_ENV = "LIUHAO_JWT_PRIVATE_KEY"
-JWT_PUBLIC_KEY_ENV = "LIUHAO_JWT_PUBLIC_KEY"
-JWT_ALGORITHM_ENV = "LIUHAO_JWT_ALGORITHM"
+JWT_PRIVATE_KEY_ENV = "JARVIS_JWT_PRIVATE_KEY"
+JWT_PUBLIC_KEY_ENV = "JARVIS_JWT_PUBLIC_KEY"
+JWT_ALGORITHM_ENV = "JARVIS_JWT_ALGORITHM"
 
 #: JWT 签名密钥的 DPAPI 熵；与模型/身份密钥不可互换。
 JWT_SECRET_DPAPI_PURPOSE = b"jwt-signing-secret-v1"
 
 #: 允许显式指定 app.env 路径（安装器/测试用）。未设置时按数据目录发现。
-APP_ENV_FILE_ENV = "LIUHAO_APP_ENV_FILE"
+APP_ENV_FILE_ENV = "JARVIS_APP_ENV_FILE"
 
 #: Values that are plainly not secrets. A *known* signing key is worse than a
 #: random one -- anyone who has read this repository could mint tokens -- so a
@@ -1058,17 +1059,17 @@ class _UnreadableJwtSecret(Exception):
 
 
 def _app_env_candidates() -> List[Path]:
-    """可能承载 ``LIUHAO_JWT_SECRET`` 的 app.env 路径（去重、保持优先级）。"""
+    """可能承载 ``JARVIS_JWT_SECRET`` 的 app.env 路径（去重、保持优先级）。"""
     explicit = (os.environ.get(APP_ENV_FILE_ENV) or "").strip()
     if explicit:
         return [Path(explicit)]
     candidates: List[Path] = []
-    data_dir = (os.environ.get("LIUHAO_DATA_DIR") or "").strip()
+    data_dir = (os.environ.get("JARVIS_DATA_DIR") or "").strip()
     if data_dir:
         candidates.append(Path(data_dir) / "config" / "app.env")
     local = (os.environ.get("LOCALAPPDATA") or "").strip()
     if local:
-        candidates.append(Path(local) / "LiuHao" / "data" / "config" / "app.env")
+        candidates.append(Path(local) / "Jarvis" / "data" / "config" / "app.env")
     repo_root = Path(__file__).resolve().parents[2]
     candidates.append(repo_root / "config" / "app.env")
     seen: Set[str] = set()
@@ -1155,7 +1156,7 @@ def _configured_secret() -> Optional[tuple]:
     quietly ignored is how the deployment got here). Returns ``None`` when no
     variable supplies a usable secret.
 
-    值可以带 ``LIUHAO-DPAPI-1:`` 版本头（第一启动时由本函数把明文迁移成
+    值可以带 ``JARVIS-DPAPI-1:`` 版本头（第一启动时由本函数把明文迁移成
     这种形态）。带版本头但本机解不开时抛 :class:`_UnreadableJwtSecret`，
     调用方据此给中文提示，而不是把底层 traceback 甩给用户。
     """

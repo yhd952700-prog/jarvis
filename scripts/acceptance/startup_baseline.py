@@ -15,7 +15,7 @@
 1. 冷启动：全新数据目录，进程创建 → ``GET /v1/ready`` 返回 200 的墙钟时间；
 2. 热启动 ×3：复用同一数据目录，各跑一次，取中位；
 3. 冷 import 图：``python -X importtime -c "import src.gateway.main"``，按累计排序；
-4. 体积对账：遍历指定根目录（默认已安装 ``D:\\LiuHao``），给总量与分桶。
+4. 体积对账：遍历指定根目录（默认已安装 ``D:\\Jarvis``），给总量与分桶。
 
 产物：``<out>/baseline.json`` + ``<out>/summary.txt``（一页摘要）+ 每次启动的
 profile JSON / stdout / stderr。
@@ -28,7 +28,7 @@ profile JSON / stdout / stderr。
 退出码：0 采集完成；1 采集过程失败；2 窗口不干净（未开跑）。
 
 口径提醒：本脚本自己只测「进程创建 → /v1/ready 200」，内部阶段耗时来自
-``src/gateway/startup_profile.py`` 写出的 JSON（``LIUHAO_STARTUP_PROFILE``）。
+``src/gateway/startup_profile.py`` 写出的 JSON（``JARVIS_STARTUP_PROFILE``）。
 两者分母不同，报告里要分开写，不要混着引用。
 """
 from __future__ import annotations
@@ -51,8 +51,8 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_RUNTIME = Path(r"D:\LiuHao\runtime\python.exe")
-DEFAULT_SIZE_ROOT = Path(r"D:\LiuHao")
+DEFAULT_RUNTIME = Path(r"D:\Jarvis\runtime\python.exe")
+DEFAULT_SIZE_ROOT = Path(r"D:\Jarvis")
 DEFAULT_OUT_ROOT = Path(r"D:\_audit\startup-baseline")
 
 try:
@@ -211,7 +211,7 @@ def wait_for_window(args: argparse.Namespace) -> Dict[str, Any]:
 # ─────────────────────────────────────────────────────────── 启动测量
 def _base_env(data_dir: Path, port: int, args: argparse.Namespace) -> Dict[str, str]:
     env = dict(os.environ)
-    # 与安装版启动器（scripts/start_liuhao.py）一致：所有业务库都落在数据目录。
+    # 与安装版启动器（scripts/start_jarvis.py）一致：所有业务库都落在数据目录。
     # 不设这些变量时，冷启动会在审计库检查上返回 503，readiness 永远等不到 200，
     # 那不是启动慢，而是"没有审计库路径"——属于采集环境缺陷，必须在这里补齐。
     data = data_dir / "data"
@@ -219,30 +219,30 @@ def _base_env(data_dir: Path, port: int, args: argparse.Namespace) -> Dict[str, 
         (data / sub).mkdir(parents=True, exist_ok=True)
     env.update(
         {
-            "LIUHAO_DATA_DIR": str(data_dir),
-            "LIUHAO_WORKSPACE_ROOT": str(data_dir / "workspace"),
+            "JARVIS_DATA_DIR": str(data_dir),
+            "JARVIS_WORKSPACE_ROOT": str(data_dir / "workspace"),
             "PYTHONPATH": str(getattr(args, "app_root", REPO_ROOT)),
             "PYTHONDONTWRITEBYTECODE": "1",
             "PYTHONUNBUFFERED": "1",
             "HOST": "127.0.0.1",
             "PORT": str(port),
-            "LIUHAO_STARTUP_PROFILE": "1",
+            "JARVIS_STARTUP_PROFILE": "1",
             "CONVERSATION_DB_PATH": str(data_dir / "conversation_store.db"),
             "AUDIT_DB_PATH": str(data_dir / "audit_store.db"),
             "AUDIT_DB_BACKUP_PATH": str(data_dir / "audit_store.db.backup"),
-            "LIUHAO_JWT_REVOCATION_DB": str(data_dir / "liuhao_jwt_revocation.db"),
+            "JARVIS_JWT_REVOCATION_DB": str(data_dir / "jarvis_jwt_revocation.db"),
             "MEMORY_DB_PATH": str(data_dir / "memory_store.db"),
             "PERSONAL_CONTEXT_DB_PATH": str(data_dir / "personal_context.db"),
-            "LIUHAO_KNOWLEDGE_DB": str(data / "knowledge_vectors.sqlite3"),
-            "LIUHAO_ALERTS_STORE_PATH": str(data / "observability" / "alerts.json"),
-            "LIUHAO_MODEL_CONFIG_DB": str(data / "model_registry.sqlite3"),
-            "LIUHAO_MODEL_CONFIG_KEY_FILE": str(data / "model_config.key"),
-            "LIUHAO_HUMAN_IDENTITIES_FILE": str(data_dir / "config" / "human_identities.json"),
-            "LIUHAO_AUTH_SECRETS_FILE": str(data_dir / "config" / "auth_secrets.json"),
+            "JARVIS_KNOWLEDGE_DB": str(data / "knowledge_vectors.sqlite3"),
+            "JARVIS_ALERTS_STORE_PATH": str(data / "observability" / "alerts.json"),
+            "JARVIS_MODEL_CONFIG_DB": str(data / "model_registry.sqlite3"),
+            "JARVIS_MODEL_CONFIG_KEY_FILE": str(data / "model_config.key"),
+            "JARVIS_HUMAN_IDENTITIES_FILE": str(data_dir / "config" / "human_identities.json"),
+            "JARVIS_AUTH_SECRETS_FILE": str(data_dir / "config" / "auth_secrets.json"),
         }
     )
     if args.console_dist and Path(args.console_dist).is_dir():
-        env["LIUHAO_CONSOLE_DIST"] = str(args.console_dist)
+        env["JARVIS_CONSOLE_DIST"] = str(args.console_dist)
     # 数据目录里已生成过配置时沿用；冷启动第一次没有这些文件，交给应用自举。
     app_env = data_dir / "config" / "app.env"
     if app_env.is_file():
@@ -252,7 +252,7 @@ def _base_env(data_dir: Path, port: int, args: argparse.Namespace) -> Dict[str, 
                 env[match.group(1)] = match.group(2).strip()
     key_file = data_dir / "config" / "integrity.key"
     if key_file.is_file():
-        env["LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY"] = key_file.read_text(
+        env["JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY"] = key_file.read_text(
             encoding="utf-8", errors="replace"
         ).strip()
     return env
@@ -320,7 +320,7 @@ def run_once(
     """启动一次网关，量到 /v1/ready 200 为止，然后杀掉。"""
     profile_path = out_dir / f"profile-{label}.json"
     env = _base_env(data_dir, args.port, args)
-    env["LIUHAO_STARTUP_PROFILE_OUT"] = str(profile_path)
+    env["JARVIS_STARTUP_PROFILE_OUT"] = str(profile_path)
     if profile_path.exists():
         profile_path.unlink()
     stdout_path = out_dir / f"{label}.out.log"
@@ -400,8 +400,8 @@ def run_once(
 # ─────────────────────────────────────────────────────────── import 图
 def import_graph(args: argparse.Namespace, out_dir: Path, data_dir: Path) -> Dict[str, Any]:
     env = _base_env(data_dir, args.port, args)
-    env.pop("LIUHAO_STARTUP_PROFILE", None)
-    env.pop("LIUHAO_STARTUP_PROFILE_OUT", None)
+    env.pop("JARVIS_STARTUP_PROFILE", None)
+    env.pop("JARVIS_STARTUP_PROFILE_OUT", None)
     log_path = out_dir / "importtime-cold.log"
     code = "import src.gateway.main"
     started = time.perf_counter()

@@ -8,7 +8,7 @@ Why this module exists
 
 * 主账号（根）管整棵树；成员只能管自己的直接下级；
 * 越级/横向操作一律拒绝，且拒绝文案中性（不暴露层级结构）；
-* Key 不共用（Joseph 2026-11-14 新规矩，取代旧的“向下借用”口径）：
+* Key 不共用（Hughes 2026-11-14 新规矩，取代旧的“向下借用”口径）：
   每个账号只用自己的 Key；``allow_superior_key_use`` 开关已彻底移除
   （2026-11-15：后端接口、前端开关、文档口径一并清掉），见
   :func:`can_borrow_key`；历史库里的旧值是惰性字段，不再被任何判定读取。
@@ -22,12 +22,12 @@ Why this module exists
 设计取舍
 --------
 * 层级上限出厂 ``max_depth = 2``（即 3 层：根 -> 成员 -> 成员的下级），可用
-  ``LIUHAO_ACCOUNT_MAX_DEPTH`` 调整（允许 0-7，调整需写审计）。
+  ``JARVIS_ACCOUNT_MAX_DEPTH`` 调整（允许 0-7，调整需写审计）。
 * 根账号**隐式持有**全部可授予作用域（否则一个"没有任何 permission"的老账号
   无法管理成员）。成员默认只拿一组非敏感作用域（看子树、建下级、读审计/用量、
   用自己的 Key）。
 * ``account:key_borrow`` 是**结构性特权**，任何账号都不能把它授予别人；它也不
-  属于任何祖先——:func:`can_borrow_key` 只认自己（Joseph 2026-11-14 定：Key
+  属于任何祖先——:func:`can_borrow_key` 只认自己（Hughes 2026-11-14 定：Key
   不共用，主账号也不能用子账号的 Key）。
 """
 from __future__ import annotations
@@ -107,18 +107,18 @@ ROOT_IMPLICIT_SCOPES: Tuple[str, ...] = GRANTABLE_SCOPES
 ACCOUNT_STATUS_ACTIVE = "active"
 ACCOUNT_STATUS_SUSPENDED = "suspended"
 ACCOUNT_STATUS_DELETED = "deleted"
-#: 注册后等主账号批准的状态（Joseph 2026-11-14 新规矩：自助注册不再直接
+#: 注册后等主账号批准的状态（Hughes 2026-11-14 新规矩：自助注册不再直接
 #: 开通）。该状态的账号登录即被拒（``gateway/auth.py`` 只放行 active），
 #: 任何业务接口也过不了 ``require_account_principal`` 的 active 检查。
 ACCOUNT_STATUS_PENDING = "pending_approval"
 
-ACCOUNT_MAX_DEPTH_ENV = "LIUHAO_ACCOUNT_MAX_DEPTH"
+ACCOUNT_MAX_DEPTH_ENV = "JARVIS_ACCOUNT_MAX_DEPTH"
 #: 出厂值 2 = 3 层（根 0 层、成员 1 层、成员的下级 2 层）。可配置 0-7。
 DEFAULT_MAX_DEPTH = 2
 MAX_CONFIGURABLE_DEPTH = 7
 
 #: 激活码 / 恢复码的有效期与尝试次数。
-ACTIVATION_TTL_ENV = "LIUHAO_ACCOUNT_ACTIVATION_TTL_SECONDS"
+ACTIVATION_TTL_ENV = "JARVIS_ACCOUNT_ACTIVATION_TTL_SECONDS"
 DEFAULT_ACTIVATION_TTL_SECONDS = 24 * 3600
 MAX_ACTIVATION_ATTEMPTS = 5
 MAX_RECOVERY_ATTEMPTS = 5
@@ -409,7 +409,7 @@ def can_read(nodes: Dict[str, AccountNode], viewer: str, target: str) -> bool:
 def can_borrow_key(nodes: Dict[str, AccountNode], actor: str, owner: str) -> bool:
     """谁能使用 ``owner`` 的 Key。
 
-    新规矩（Joseph 2026-11-14 亲口定，取代旧的“主账号可借用子账号 Key”
+    新规矩（Hughes 2026-11-14 亲口定，取代旧的“主账号可借用子账号 Key”
     口径，见 ``docs/account-master-sub.md``）：**Key 不共用，任何账号
     只能用自己的 Key**。主账号也不能用子账号的 Key，子账号也不能用主
     账号的 Key。旧的 ``allow_superior_key_use`` 开关已彻底移除
@@ -531,9 +531,9 @@ def is_expired(stamp: Optional[str]) -> bool:
         return True
     # 这里的 return True 是**fail-closed**，不是「谎报成功」：时间戳解析不出来
     # 就无法证明它还新鲜，只能按已过期处理（要求重新激活），调用方不会因此拿到
-    # 一个本不该有效的码。Semgrep 的 liuhao-swallow-exception-return-success 只能
+    # 一个本不该有效的码。Semgrep 的 jarvis-swallow-exception-return-success 只能
     # 看到「except 分支 return True」这个形状，故显式结辩。
-    try:  # nosemgrep: liuhao-swallow-exception-return-success
+    try:  # nosemgrep: jarvis-swallow-exception-return-success
         parsed = datetime.fromisoformat(str(stamp).replace("Z", "+00:00"))
     except ValueError:
         return True
@@ -592,7 +592,7 @@ limiter = AttemptLimiter()
 def public_member(node: AccountNode) -> Dict[str, object]:
     """成员列表条目：**不含** parent/depth/root 等结构字段。
 
-    Key 不共用（Joseph 2026-11-14 亲口定，2026-11-15 彻底移除开关）：
+    Key 不共用（Hughes 2026-11-14 亲口定，2026-11-15 彻底移除开关）：
     不再返回任何 Key 共享授权字段；每个账号的 Key 归属只体现在模型配置层。
     """
     payload: Dict[str, object] = {

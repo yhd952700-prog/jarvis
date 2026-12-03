@@ -24,7 +24,7 @@ CONSOLE_SRC = REPO_ROOT / "apps" / "console" / "console" / "src"
 
 
 def test_desktop_ua_token_is_declared_and_appended() -> None:
-    assert native_window.DESKTOP_UA_TOKEN.startswith("LiuHaoDesktopShell/")
+    assert native_window.DESKTOP_UA_TOKEN.startswith("JarvisDesktopShell/")
     assert native_window.DESKTOP_UA_TOKEN in native_window.DESKTOP_USER_AGENT
     # 保留常规 Windows UA 外形，避免被当成手机/爬虫。
     assert "Windows NT" in native_window.DESKTOP_USER_AGENT
@@ -39,8 +39,8 @@ def test_native_window_passes_user_agent_to_webview() -> None:
             captured.update(kwargs)
 
     window = native_window.NativeWindow(
-        title="鎏灏",
-        storage_dir=Path("/tmp/liuhao-test-webview"),
+        title="贾维斯",
+        storage_dir=Path("/tmp/jarvis-test-webview"),
         js_api=None,
     )
     window._webview = FakeWebview()
@@ -56,7 +56,7 @@ def test_native_window_has_minimum_size() -> None:
 
 
 def test_error_page_waits_with_eta_and_retry_but_no_browser_fallback() -> None:
-    page = native_window.error_page("鎏灏启动超时", "等待 60s 仍未就绪（最后阶段：启动网关）。")
+    page = native_window.error_page("贾维斯启动超时", "等待 60s 仍未就绪（最后阶段：启动网关）。")
     assert "重试检查" in page
     assert "10–30 秒" in page and "60 秒" in page
     assert "本地服务（网关）就绪" in page

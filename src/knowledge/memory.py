@@ -195,7 +195,7 @@ class Mem0Backend(MemoryBackend):
         self._memory = mem0_class.from_config(self.config)
 
     def _default_config(self) -> Dict[str, Any]:
-        """Default Mem0 configuration for LiuHao"""
+        """Default Mem0 configuration for Jarvis"""
         openai_key = os.getenv("OPENAI_API_KEY", "[REDACTED]")
         return {
             "llm": {
@@ -216,7 +216,7 @@ class Mem0Backend(MemoryBackend):
             "vector_store": {
                 "provider": "qdrant",
                 "config": {
-                    "collection_name": "liuhao_memories",
+                    "collection_name": "jarvis_memories",
                     "host": os.getenv("QDRANT_HOST", "localhost"),
                     "port": int(os.getenv("QDRANT_PORT", "6333")),
                     "api_key": os.getenv("QDRANT_API_KEY"),

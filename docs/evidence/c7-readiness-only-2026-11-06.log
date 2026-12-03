@@ -6,4 +6,4 @@ RELEASE-READINESS verdict
   PASS=1  FAIL=0  BLOCKED=0  NOT_VERIFIED=0  ERROR=0
   RELEASE READY = True
 ========================================================================
-  report written: D:\LiuHao-AI-OS\scripts\readiness_report.json
+  report written: D:\Jarvis-AI-OS\scripts\readiness_report.json

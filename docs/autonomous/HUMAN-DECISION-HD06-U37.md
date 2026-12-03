@@ -15,14 +15,14 @@
   1. Define retention windows **per data class** (human-identity vs audit-evidence vs operational telemetry).
   2. Define **erasure / right-to-be-forgotten** handling (urgent given PII in the pipeline + audit trail — see U36).
   3. Define **legal-hold / forensic-snapshot preservation** rules.
-     - **Note:** the forensic snapshot `snapshot.audit_store.db` and all `D:\WorkBuddyFiles\LIUHAO-Phase3.6-Evidence\` files are **IMMUTABLE evidence** and must **never** be deleted or overwritten, even under a retention/erasure policy.
+     - **Note:** the forensic snapshot `snapshot.audit_store.db` and all `D:\WorkBuddyFiles\JARVIS-Phase3.6-Evidence\` files are **IMMUTABLE evidence** and must **never** be deleted or overwritten, even under a retention/erasure policy.
 - **Team position:** the team can *implement* whatever policy the owner sets, but must **NOT** pick the policy.
 
 ---
 
 ## U37 — Legal liability / accountability for autonomous-agent actions
 
-- **What:** LIUHAO agents execute bounded autonomous authority. There is **no framework assigning legal liability** when an autonomous action causes harm, nor any mapping of authorization/attribution records to external (human / contractual) responsibility.
+- **What:** JARVIS agents execute bounded autonomous authority. There is **no framework assigning legal liability** when an autonomous action causes harm, nor any mapping of authorization/attribution records to external (human / contractual) responsibility.
 - **Why it is a HUMAN DECISION:** `external contracts/liability` is explicitly a HUMAN DECISION REQUIRED boundary (EXECUTION-QUEUE §Standing). The owner's delegation of *engineering* to the team does **not** transfer *legal liability*.
 - **Options for owner to choose:**
   1. Affirm the owner (individual/entity) bears ultimate liability for autonomous actions, and set a **human-oversight / approval threshold** for high-impact actions.

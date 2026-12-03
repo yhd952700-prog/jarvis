@@ -21,7 +21,7 @@ def _launcher(monkeypatch):
 def test_marker_utf8_bom_with_chinese_and_space_path(monkeypatch, tmp_path):
     launcher = _launcher(monkeypatch)
     marker = tmp_path / "data-dir.txt"
-    expected = Path("D:/验收 测试/LiuHaoData")
+    expected = Path("D:/验收 测试/JarvisData")
     marker.write_bytes("\ufeff".encode("utf-8") + str(expected).encode("utf-8") + b"\r\n")
     monkeypatch.setattr(launcher, "DATA_DIR_MARKER", marker)
 
@@ -42,7 +42,7 @@ def test_marker_utf8_bom_with_chinese_and_space_path(monkeypatch, tmp_path):
 def test_marker_without_bom_falls_back_to_ansi(monkeypatch, tmp_path):
     launcher = _launcher(monkeypatch)
     marker = tmp_path / "data-dir.txt"
-    expected = r"C:\Users\Test\AppData\Local\LiuHao\data"
+    expected = r"C:\Users\Test\AppData\Local\Jarvis\data"
     marker.write_bytes(expected.encode("mbcs") + b"\r\n")
     monkeypatch.setattr(launcher, "DATA_DIR_MARKER", marker)
 

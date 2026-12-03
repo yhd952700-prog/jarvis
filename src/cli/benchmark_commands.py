@@ -1,4 +1,4 @@
-"""Benchmark CLI commands for LiuHao AI OS.
+"""Benchmark CLI commands for Jarvis AI OS.
 
 Provides command-line interface for benchmarking operations:
 - benchmark run, benchmark list

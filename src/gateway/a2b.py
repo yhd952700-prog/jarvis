@@ -1,13 +1,13 @@
 """A2b：后端第二批（追加十点＋日常十条后端＋规矩＋A1 遗留＋A2a 缺口）。
 
 与 ``a2a.py`` 同款做法：本批新增的小状态统一存在一份 ``a2b_state.json``
-（``LIUHAO_A2B_STATE_FILE`` 可覆盖），写时用 ``atomic_write_text`` +
+（``JARVIS_A2B_STATE_FILE`` 可覆盖），写时用 ``atomic_write_text`` +
 文件锁；凡是“没配好、没接通、没数据”的情况一律返回老实空状态，绝不
 编数字、绝不把“没检查”写成“通过”。
 
 包含（与任务书一一对应）：
 A1. 多人对话理解记录（群聊/多人会话：谁参与了什么、谁说了什么、谁负责哪部分）
-A2. 搁置任务/缺失材料主动承接（台账检测＋通知 Joseph，缺材料不瞎猜）
+A2. 搁置任务/缺失材料主动承接（台账检测＋通知 Hughes，缺材料不瞎猜）
 A3. 任意 Bot 协调别的 Bot（向下分派子任务，仍走审批流程）
 A4. 人类判断拉人进流程（带着上下文问，等答复再继续；等时标“等你确认”）
 A5. 网页/电脑操作更快更可靠（重试上限 3 次、超时、失败说人话、每步留记录）
@@ -100,7 +100,7 @@ A2B_PUSH_EVENTS = [
 #: 动真格的操作清单（第 6 项核查的范围）。
 SENSITIVE_OPERATIONS = ("send_message", "delete_file", "spend_money", "modify_code", "system_change")
 
-_STATE_ENV = "LIUHAO_A2B_STATE_FILE"
+_STATE_ENV = "JARVIS_A2B_STATE_FILE"
 _state_lock = threading.Lock()
 
 
@@ -301,7 +301,7 @@ def detect_stalled_tasks(
 
 def takeover_stalled(task_id: str, bot_id: str, *, owner: str = "") -> Dict[str, Any]:
     """Bot 主动把搁置任务接过来推进：记一条承接记录，并推一条“卡住了”
-    的结果通知给 Joseph（只报结果，不推过程）。
+    的结果通知给 Hughes（只报结果，不推过程）。
 
     注意：这里只记“谁接了、什么时候接的”，不碰台账的负责人字段——
     台账接管（``TaskLedger.takeover``）是把任务转给人类操作员用的，
@@ -324,7 +324,7 @@ def takeover_stalled(task_id: str, bot_id: str, *, owner: str = "") -> Dict[str,
 
 
 def report_missing_material(task_id: str, missing: str, *, owner: str = "") -> Dict[str, Any]:
-    """缺材料先通知 Joseph：缺什么、缺了就停下来等他补，补上了再继续，
+    """缺材料先通知 Hughes：缺什么、缺了就停下来等他补，补上了再继续，
     不要闷头瞎猜。走 A2a 的结果通知（要他拍板那类）。"""
     from .a2a import report_needs_decision
 
@@ -343,7 +343,7 @@ def report_missing_material(task_id: str, missing: str, *, owner: str = "") -> D
     })
     save_state(state)
     return {"task_id": str(task_id), "missing": what, "notice_id": notice.get("id"),
-            "message": "已经告诉 Joseph 缺什么了，等他补上再继续，不会自己猜着干。"}
+            "message": "已经告诉 Hughes 缺什么了，等他补上再继续，不会自己猜着干。"}
 
 
 # ---------------------------------------------------------------------------
@@ -362,7 +362,7 @@ def delegate_subtask(
     """成员 Bot 协调别的 Bot：向下分派子任务，仍走审批流程。
 
     队长派活之外，成员 Bot 也能分派——但分派本身要先进审批中心：
-    建一条 ``team.subtask`` 审批待办，等 Joseph 点了通过再真正派下去，
+    建一条 ``team.subtask`` 审批待办，等 Hughes 点了通过再真正派下去，
     不批不派。执行仍走小队派活，不在这里另起一套执行器。
     """
     from .decision_approval import TEAM_DEF_ID, create_decision_approval
@@ -408,7 +408,7 @@ def delegation_status(approval_id: str) -> Dict[str, Any]:
     return {"approval_id": str(approval_id),
             "status": str(approval.get("status") or ""),
             "operation": str(approval.get("operation") or ""),
-            "message": {"pending": "还在等 Joseph 点确认，通过了才真正派下去。",
+            "message": {"pending": "还在等 Hughes 点确认，通过了才真正派下去。",
                         "approved": "已经通过，可以派下去了。",
                         "rejected": "被拒绝了，这次不派。",
                         "expired": "过期了，没批就作废了，这次不派。"}.get(
@@ -907,7 +907,7 @@ def build_migration_export(owner: str, *, context: Any = None) -> Dict[str, Any]
         sessions = list_sessions(str(owner), known_principals=[str(owner)], allow_legacy=False)
         for session_id in sessions:
             key = None
-            for candidate in (f"liuhao-{owner}-{session_id}", f"liuhao-{session_id}"):
+            for candidate in (f"jarvis-{owner}-{session_id}", f"jarvis-{session_id}"):
                 try:
                     if store.has_rows(candidate):
                         key = candidate
@@ -1040,7 +1040,7 @@ def import_migration(payload: Dict[str, Any], owner: str) -> Dict[str, Any]:
             turns = chat.get("turns") or []
             if not session_id or not turns:
                 continue
-            key = f"liuhao-{owner}-migrated-{session_id}"
+            key = f"jarvis-{owner}-migrated-{session_id}"
             try:
                 if store.has_rows(key):
                     skipped_sessions += 1

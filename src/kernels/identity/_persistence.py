@@ -3,7 +3,7 @@
 Why this module exists
 ----------------------
 ``IdentityManager`` holds identities in memory. Until now the only reason a
-registration survived a restart was ``LIUHAO_HUMAN_IDENTITIES_FILE``: a JSON
+registration survived a restart was ``JARVIS_HUMAN_IDENTITIES_FILE``: a JSON
 seed file re-read in ``__init__``. That is enough for exactly one process on
 exactly one machine -- and nothing more:
 
@@ -52,7 +52,7 @@ from src._time import utc_now
 from src.common.atomic_write import atomic_write_text, exclusive_file_lock
 from src.common.data_paths import default_data_file
 
-logger = logging.getLogger("liuhao.kernel.identity")
+logger = logging.getLogger("jarvis.kernel.identity")
 
 #: JSON 身份库的写事务在**进程内所有 JsonFileStore 实例**之间串行。
 #: 每个调用方都会 new 一个 store；实例级锁挡不住同一份文件上的并发覆盖。
@@ -71,10 +71,10 @@ _SQLITE_WRITE_ATTEMPTS = 5
 _SQLITE_WRITE_RETRY_DELAY = 0.02
 
 #: Which backend to use: ``"file"`` (default) or ``"sqlite"``.
-HUMAN_IDENTITIES_BACKEND_ENV = "LIUHAO_HUMAN_IDENTITIES_BACKEND"
+HUMAN_IDENTITIES_BACKEND_ENV = "JARVIS_HUMAN_IDENTITIES_BACKEND"
 
 #: Path to the SQLite database, used when the backend is ``sqlite``.
-HUMAN_IDENTITIES_DB_ENV = "LIUHAO_HUMAN_IDENTITIES_DB"
+HUMAN_IDENTITIES_DB_ENV = "JARVIS_HUMAN_IDENTITIES_DB"
 
 #: Path to the JSON seed file, used when the backend is ``file``.
 #:
@@ -84,7 +84,7 @@ HUMAN_IDENTITIES_DB_ENV = "LIUHAO_HUMAN_IDENTITIES_DB"
 #: this at a JSON file is what used to make registration durable. Unset means
 #: **no humans are registered**: fail-closed and honest, rather than falling
 #: back to a machine identity.
-HUMAN_IDENTITIES_FILE_ENV = "LIUHAO_HUMAN_IDENTITIES_FILE"
+HUMAN_IDENTITIES_FILE_ENV = "JARVIS_HUMAN_IDENTITIES_FILE"
 
 BACKEND_FILE = "file"
 BACKEND_SQLITE = "sqlite"
@@ -148,7 +148,7 @@ INTEGRITY_VERIFIED = "verified"
 INTEGRITY_UNVERIFIED = "unverified"
 
 #: Env var holding the key used to authenticate registry rows.
-HUMAN_IDENTITIES_INTEGRITY_KEY_ENV = "LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY"
+HUMAN_IDENTITIES_INTEGRITY_KEY_ENV = "JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY"
 
 #: Fields covered by the tag, in the canonical order :func:`_canonical_row`
 #: serialises them. ``registered_at`` is deliberately excluded: it is bookkeeping
@@ -189,35 +189,40 @@ DEFAULT_TRUST_SCORE_SENTINEL = "default"
 #: Default location for the SQLite backend when only the backend is chosen.
 #:
 #: Anchored to the **user data directory**, not the repository: an installed
-#: build runs from ``%LOCALAPPDATA%\\LiuHao\\app`` and its launcher points
-#: ``LIUHAO_DATA_DIR`` at ``%LOCALAPPDATA%\\LiuHao\\data``
+#: build runs from ``%LOCALAPPDATA%\\Jarvis\\app`` and its launcher points
+#: ``JARVIS_DATA_DIR`` at ``%LOCALAPPDATA%\\Jarvis\\data``
 #: (see ``scripts/launch_installed.py``). Resolving against
 #: ``Path(__file__).parents[3]`` wrote the identity database into
 #: ``<repo>/data/human_identities.sqlite3``, which is the one place an installed
 #: build is not allowed to keep durable state (it gets deleted on uninstall and
 #: overwritten on upgrade).
-DATA_DIR_ENV = "LIUHAO_DATA_DIR"
+DATA_DIR_ENV = "JARVIS_DATA_DIR"
 
 
 def default_data_dir() -> Path:
     """Resolve the user data directory at **call time** (explicit env wins).
 
-    ``LIUHAO_DATA_DIR``（安装版启动器会设置）> ``%LOCALAPPDATA%\\LiuHao\\data``
-    > ``~/LiuHao/data``。求值发生在调用时，而不是 import 时：启动器是先设
+    ``JARVIS_DATA_DIR``（安装版启动器会设置）> ``%LOCALAPPDATA%\\Jarvis\\data``
+    > ``~/Jarvis/data``。求值发生在调用时，而不是 import 时：启动器是先设
     环境变量再 import ``src`` 的，import-time 求值会读到旧值。
+
+    改名兼容：见 :mod:`common.env_compat` —— 新名优先，旧名/旧目录回退。
+    本函数体内不直接 import ``common``（本模块保持 stdlib-only），
+    故用函数内延迟导入。
     """
-    raw = (os.environ.get(DATA_DIR_ENV) or "").strip()
+    from ...common.env_compat import app_data_dir, get_env
+
+    raw = (get_env(DATA_DIR_ENV) or "").strip()
     if raw:
         return Path(raw).expanduser().resolve()
-    base = Path(os.environ.get("LOCALAPPDATA") or Path.home())
-    return (base / "LiuHao" / "data").resolve()
+    return app_data_dir()
 
 
 def default_sqlite_path() -> Path:
     """Default SQLite identity database, matching the installed layout.
 
     The launcher puts it at ``<data_dir>/config/human_identities.sqlite3``；
-    ``LIUHAO_HUMAN_IDENTITIES_DB`` still overrides this entirely.
+    ``JARVIS_HUMAN_IDENTITIES_DB`` still overrides this entirely.
     """
     return default_data_dir() / "config" / "human_identities.sqlite3"
 
@@ -225,7 +230,7 @@ def default_sqlite_path() -> Path:
 def default_file_path() -> str:
     """``file`` 后端身份/账号树的默认 JSON 文件。
 
-    只有显式设置了 ``LIUHAO_DATA_DIR`` 才返回路径（``<data>/config/human_identities.json``）；
+    只有显式设置了 ``JARVIS_DATA_DIR`` 才返回路径（``<data>/config/human_identities.json``）；
     没有数据根时返回 ``""``，保持既有语义：**未配置即不落盘（fail-closed）**，
     绝不把身份数据偷偷写进 ``%LOCALAPPDATA%`` 或仓库根。
     """
@@ -1613,8 +1618,8 @@ def resolve_human_identity_store() -> JsonFileStore | SqliteHumanIdentityStore:
     Resolution order, designed so that adding the new backend cannot change the
     behaviour of an existing deployment:
 
-    1. ``LIUHAO_HUMAN_IDENTITIES_BACKEND`` names the backend explicitly.
-    2. Otherwise, merely *setting* ``LIUHAO_HUMAN_IDENTITIES_DB`` selects
+    1. ``JARVIS_HUMAN_IDENTITIES_BACKEND`` names the backend explicitly.
+    2. Otherwise, merely *setting* ``JARVIS_HUMAN_IDENTITIES_DB`` selects
        SQLite -- configuring a database path is an unambiguous intent.
     3. Otherwise the original JSON seed file, exactly as before.
     """

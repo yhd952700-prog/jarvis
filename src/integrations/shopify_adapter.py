@@ -1,5 +1,5 @@
 """
-Shopify Integration Adapter for LiuHao AI OS.
+Shopify Integration Adapter for Jarvis AI OS.
 
 Provides integration with Shopify for products, variants, collections,
 orders, customers, inventory, discounts, fulfillment, and webhooks.
@@ -202,7 +202,7 @@ class ShopifyDiscountCode:
 
 class ShopifyAdapter(BaseIntegrationAdapter):
     """
-    Shopify integration adapter for LiuHao AI OS.
+    Shopify integration adapter for Jarvis AI OS.
 
     Supports Shopify Admin REST API with:
     - Products and variants management
@@ -1134,7 +1134,7 @@ class ShopifyAdapter(BaseIntegrationAdapter):
             "X-Shopify-Access-Token": token,
             "Content-Type": "application/json",
             "Accept": "application/json",
-            "User-Agent": "LiuHao-AI-OS",
+            "User-Agent": "Jarvis-AI-OS",
         }
 
         self._check_rate_limit()
@@ -1233,7 +1233,7 @@ class ShopifyAdapter(BaseIntegrationAdapter):
             "X-Shopify-Access-Token": token,
             "Content-Type": "application/json",
             "Accept": "application/json",
-            "User-Agent": "LiuHao-AI-OS",
+            "User-Agent": "Jarvis-AI-OS",
         }
 
         body_str = json.dumps(json_body) if json_body else ""

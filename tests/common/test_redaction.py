@@ -16,10 +16,10 @@ def test_clean_chinese_text_has_no_violations():
 @pytest.mark.parametrize(
     "raw",
     [
-        r"C:\Users\张三\AppData\Local\LiuHao\data",
-        "D:/Users/zhangsan/LiuHao/data",
-        "/home/zhangsan/.local/share/liuhao",
-        "/Users/zhangsan/Library/Logs/liuhao.log",
+        r"C:\Users\张三\AppData\Local\Jarvis\data",
+        "D:/Users/zhangsan/Jarvis/data",
+        "/home/zhangsan/.local/share/jarvis",
+        "/Users/zhangsan/Library/Logs/jarvis.log",
         "https://example.com/home/zhangsan/data",
     ],
 )
@@ -34,8 +34,8 @@ def test_username_paths_are_masked_and_detected(raw: str):
 @pytest.mark.parametrize(
     "raw",
     [
-        "LIUHAO_AUTH_TTL_SECONDS=43200",
-        "LIUHAO_MODEL_ROUTER=fast",
+        "JARVIS_AUTH_TTL_SECONDS=43200",
+        "JARVIS_MODEL_ROUTER=fast",
         "APP_ENV=production",
         "AI_PROVIDER_KEY=value",
     ],
@@ -43,7 +43,7 @@ def test_username_paths_are_masked_and_detected(raw: str):
 def test_environment_variable_names_are_removed(raw: str):
     cleaned = redact_text(raw)
     assert "<环境变量>" in cleaned
-    assert "LIUHAO_" not in cleaned
+    assert "JARVIS_" not in cleaned
     assert "APP_ENV" not in cleaned
     assert leak_violations(cleaned) == []
 
@@ -53,8 +53,8 @@ def test_environment_variable_names_are_removed(raw: str):
     [
         "python scripts/register_human_identity.py --principal root",
         "运行 packaging/make_release.py 打包",
-        r"安装目录 D:\LiuHao-AI-OS\installer\liuhao.iss",
-        r"C:\Program Files\LiuHao\liuhao.exe",
+        r"安装目录 D:\Jarvis-AI-OS\installer\jarvis.iss",
+        r"C:\Program Files\Jarvis\jarvis.exe",
     ],
 )
 def test_script_and_install_paths_are_removed(raw: str):
@@ -120,7 +120,7 @@ def test_verify_bundle_rejects_injected_leaks(tmp_path):
         archive.writestr(
             "about.json",
             '{"api_key": "sk-live-0123456789abcdef", '
-            '"data_dir": "C:\\\\Users\\\\张三\\\\AppData\\\\Local\\\\LiuHao"}',
+            '"data_dir": "C:\\\\Users\\\\张三\\\\AppData\\\\Local\\\\Jarvis"}',
         )
         archive.writestr(
             "environment.json",

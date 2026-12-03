@@ -27,17 +27,17 @@ from src.knowledge.embedding import (
 )
 
 _PROVIDER_ENVS = (
-    "LIUHAO_EMBEDDING_PROVIDER",
-    "LIUHAO_EMBEDDING_MODEL",
-    "LIUHAO_EMBEDDING_API_KEY",
-    "LIUHAO_KNOWLEDGE_ALLOW_MOCK",
+    "JARVIS_EMBEDDING_PROVIDER",
+    "JARVIS_EMBEDDING_MODEL",
+    "JARVIS_EMBEDDING_API_KEY",
+    "JARVIS_KNOWLEDGE_ALLOW_MOCK",
     "OPENAI_API_KEY",
     "OPENAI_BASE_URL",
     "OLLAMA_BASE_URL",
-    "LIUHAO_OLLAMA_BASE_URL",
-    "LIUHAO_ENV",
+    "JARVIS_OLLAMA_BASE_URL",
+    "JARVIS_ENV",
     "APP_ENV",
-    "LIUHAO_KB_ABSTAIN_CALIBRATED_FOR",
+    "JARVIS_KB_ABSTAIN_CALIBRATED_FOR",
 )
 
 
@@ -50,7 +50,7 @@ def clean_env(monkeypatch):
 
 @pytest.fixture
 def tmp_data_dir(monkeypatch, tmp_path):
-    monkeypatch.setenv("LIUHAO_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path))
     return tmp_path
 
 
@@ -110,7 +110,7 @@ def test_unavailable_reason_names_missing_model(monkeypatch, tmp_data_dir):
 
 
 def test_provider_local_choice_fails_honestly(clean_env, tmp_data_dir):
-    clean_env.setenv("LIUHAO_EMBEDDING_PROVIDER", "local")
+    clean_env.setenv("JARVIS_EMBEDDING_PROVIDER", "local")
     with pytest.raises(EmbeddingUnavailableError) as info:
         build_embedding_provider()
     # 引擎缺失或模型缺失都行，但必须是本地引擎的人话原因，不是假向量。
@@ -118,8 +118,8 @@ def test_provider_local_choice_fails_honestly(clean_env, tmp_data_dir):
 
 
 def test_provider_local_choice_rejects_unknown_model(clean_env, tmp_data_dir):
-    clean_env.setenv("LIUHAO_EMBEDDING_PROVIDER", "local")
-    clean_env.setenv("LIUHAO_EMBEDDING_MODEL", "some-other-model")
+    clean_env.setenv("JARVIS_EMBEDDING_PROVIDER", "local")
+    clean_env.setenv("JARVIS_EMBEDDING_MODEL", "some-other-model")
     with pytest.raises(EmbeddingUnavailableError) as info:
         build_embedding_provider()
     assert "只支持" in str(info.value)
@@ -201,15 +201,15 @@ def test_downloader_rejects_corrupted_file(monkeypatch, fake_manifest):
 
 
 def test_fallback_chain_uses_hashing_when_local_unavailable(clean_env, tmp_data_dir):
-    clean_env.setenv("LIUHAO_EMBEDDING_PROVIDER", "openai")  # 无 key，必失败
+    clean_env.setenv("JARVIS_EMBEDDING_PROVIDER", "openai")  # 无 key，必失败
     embedder = build_embedding_provider_with_local_fallback()
     assert isinstance(embedder, LocalHashingEmbedder)
     assert embedder.semantic is False
 
 
 def test_fallback_chain_can_be_disabled(clean_env, tmp_data_dir):
-    clean_env.setenv("LIUHAO_EMBEDDING_PROVIDER", "openai")
-    clean_env.setenv("LIUHAO_KNOWLEDGE_LOCAL_FALLBACK", "0")
+    clean_env.setenv("JARVIS_EMBEDDING_PROVIDER", "openai")
+    clean_env.setenv("JARVIS_KNOWLEDGE_LOCAL_FALLBACK", "0")
     with pytest.raises(EmbeddingUnavailableError):
         build_embedding_provider_with_local_fallback()
 
@@ -344,7 +344,7 @@ def _real_model_dir(tmp_path: Path) -> Path:
 
 
 def test_real_engine_semantic_gap(tmp_path, monkeypatch):
-    monkeypatch.setenv("LIUHAO_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path))
     _real_model_dir(tmp_path)
     embedder = local_embedding.build_local_embedder()
     texts = [
@@ -362,7 +362,7 @@ def test_real_engine_semantic_gap(tmp_path, monkeypatch):
 
 
 def test_real_engine_service_roundtrip(tmp_path, monkeypatch):
-    monkeypatch.setenv("LIUHAO_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path))
     _real_model_dir(tmp_path)
     from src.knowledge.documents import KnowledgeDocumentService
     from src.knowledge.vector_store import PersistentVectorStore

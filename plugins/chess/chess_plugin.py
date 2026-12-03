@@ -1,5 +1,5 @@
 """
-Chess Utilities Plugin for LiuHao AI OS
+Chess Utilities Plugin for Jarvis AI OS
 
 Provides FEN parsing/generation, basic move validation,
 board representation, game state tracking, PGN parsing,
@@ -83,7 +83,7 @@ class ChessPlugin(BasePlugin):
             name="chess",
             version="1.0.0",
             description="Chess utilities: FEN, move validation, board representation, PGN",
-            author="LiuHao AI OS Team",
+            author="Jarvis AI OS Team",
             categories=["games", "chess", "utility"],
             keywords=["chess", "fen", "pgn", "board", "moves", "checkmate"],
             requires_internet=False,

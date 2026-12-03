@@ -1,7 +1,7 @@
 {
   "meta": {
     "run_time": "2026-11-09T05:34:43",
-    "repo": "D:\\LiuHao-AI-OS",
+    "repo": "D:\\Jarvis-AI-OS",
     "head": "8450009b74f37ef81ee29da7295d876b02b4edf9",
     "gateway_port": 18760,
     "stub_port": 11434,
@@ -121,21 +121,21 @@
           "utf8_count": 0
         },
         {
-          "file": "C:\\Users\\Administrator\\.trae-cn\\assistant\\2026-11-09\\failure-invalidkey\\outputs\\data\\liuhao_jwt_revocation.db",
+          "file": "C:\\Users\\Administrator\\.trae-cn\\assistant\\2026-11-09\\failure-invalidkey\\outputs\\data\\jarvis_jwt_revocation.db",
           "readable": true,
           "size": 16384,
           "key_plaintext_hits": [],
           "utf8_count": 0
         },
         {
-          "file": "C:\\Users\\Administrator\\.trae-cn\\assistant\\2026-11-09\\failure-invalidkey\\outputs\\data\\logs\\liuhao.log",
+          "file": "C:\\Users\\Administrator\\.trae-cn\\assistant\\2026-11-09\\failure-invalidkey\\outputs\\data\\logs\\jarvis.log",
           "readable": true,
           "size": 8808,
           "key_plaintext_hits": [],
           "utf8_count": 0
         },
         {
-          "file": "C:\\Users\\Administrator\\.trae-cn\\assistant\\2026-11-09\\failure-invalidkey\\outputs\\data\\logs\\liuhao.log.lock",
+          "file": "C:\\Users\\Administrator\\.trae-cn\\assistant\\2026-11-09\\failure-invalidkey\\outputs\\data\\logs\\jarvis.log.lock",
           "readable": true,
           "size": 1,
           "key_plaintext_hits": [],
@@ -273,21 +273,21 @@
         "utf8_count": 0
       },
       {
-        "file": "C:\\Users\\Administrator\\.trae-cn\\assistant\\2026-11-09\\failure-invalidkey\\outputs\\data\\liuhao_jwt_revocation.db",
+        "file": "C:\\Users\\Administrator\\.trae-cn\\assistant\\2026-11-09\\failure-invalidkey\\outputs\\data\\jarvis_jwt_revocation.db",
         "readable": true,
         "size": 16384,
         "key_plaintext_hits": [],
         "utf8_count": 0
       },
       {
-        "file": "C:\\Users\\Administrator\\.trae-cn\\assistant\\2026-11-09\\failure-invalidkey\\outputs\\data\\logs\\liuhao.log",
+        "file": "C:\\Users\\Administrator\\.trae-cn\\assistant\\2026-11-09\\failure-invalidkey\\outputs\\data\\logs\\jarvis.log",
         "readable": true,
         "size": 8808,
         "key_plaintext_hits": [],
         "utf8_count": 0
       },
       {
-        "file": "C:\\Users\\Administrator\\.trae-cn\\assistant\\2026-11-09\\failure-invalidkey\\outputs\\data\\logs\\liuhao.log.lock",
+        "file": "C:\\Users\\Administrator\\.trae-cn\\assistant\\2026-11-09\\failure-invalidkey\\outputs\\data\\logs\\jarvis.log.lock",
         "readable": true,
         "size": 1,
         "key_plaintext_hits": [],
@@ -410,7 +410,7 @@
       "scanned_files": 21,
       "key_plaintext_hit_files": [],
       "unresolved_files": [],
-      "note": "覆盖 <LIUHAO_DATA_DIR> 全部文件的原始字节(UTF-8/UTF-16LE)；运行期被锁文件在网关关停后补扫"
+      "note": "覆盖 <JARVIS_DATA_DIR> 全部文件的原始字节(UTF-8/UTF-16LE)；运行期被锁文件在网关关停后补扫"
     },
     "summary": {
       "a": true,
@@ -418,7 +418,7 @@
       "c": true
     }
   },
-  "gateway_output_tail": "server.timeouts.read_seconds/write_seconds are socket-level deadlines not exposed by uvicorn; they are NOT enforced by this process -- configure them at the reverse proxy / socket layer if required\n鎏灏网关启动： http://127.0.0.1:18760  (log_level=info)\n2026-11-09 05:34:46 | WARNING  | src.security.posture | Deployment posture UNDETERMINABLE: none of ('<环境变量>', 'ENVIRONMENT', '<环境变量>') are set to a non-empty value. Falling back to NON-production semantics for compatibility, but this is NOT a verified non-production deployment. Set one of ('<环境变量>', 'ENVIRONMENT', '<环境变量>') explicitly, or set <环境变量>=1 to make an unknown posture a hard failure.\n2026-11-09 05:34:46 | WARNING  | src.security.jwt_handler | no <环境变量> in the environment: signing keys are generated for this process only, so tokens do not survive a restart and are not shared across workers. Set <环境变量> for a durable deployment.\n2026-11-09 05:34:47 | WARNING  | liuhao.kernel.identity | human identity registry 'C:\\\\Users\\\\<用户>\\\\.trae-cn\\\\assistant\\\\2026-11-09\\\\failure-invalidkey\\\\outputs\\\\data\\\\config\\\\human_identities.json' is NOT authenticated: <环境变量> is unset, so every stored row is refused at load (fail-closed) and the registry holds no admitted humans. Anything that can write that store can otherwise create or edit the rows that decide who holds sovereignty (PHASE 3.6 / A3). Set the variable to enable row authentication and admit the registered humans.\n2026-11-09 05:34:47 | WARNING  | liuhao.kernel.identity | <环境变量> is set to 'C:\\\\Users\\\\<用户>\\\\.trae-cn\\\\assistant\\\\2026-11-09\\\\failure-invalidkey\\\\outputs\\\\data\\\\config\\\\human_identities.json' but no such file exists -- no human identity can approve. Create it with <程序文件>\n2026-11-09 05:34:47 | WARNING  | src.gateway.main | Human identity store: file @ <本地路径>\\human_identities.json -- 0 registered humans, so NOBODY CAN APPROVE a HIGH/CRITICAL action (fail-closed, 内部编号). Register one with <程序文件>\n2026-11-09 05:34:47 | WARNING  | src.gateway.main | 开发模式：未设置 <环境变量>=1，首次注册不要求桌面端证明，也不会校验 HTTP 对端是否与网关同用户。请从桌面壳/启动器进入生产使用。\n!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!\n!! 警告：开发模式（未设置 LIUHAO_TRUSTED_LAUNCH=1）。\n!! 首次注册不要求桌面端一次性证明，也不校验调用者与本机是否同一\n!! Windows 账户 —— 本机任何进程都可能抢先注册掉第一个账号。\n!! 正式使用请从鎏灏桌面窗口/启动器进入。\n!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!\n2026-11-09 05:34:47 | WARNING  | src.gateway.main | AUDIT CHECKPOINTER SKIPPED -- <环境变量> is not set. The audit chain will NOT be checkpointed, so /v1/ready evidence_status stays 'unverified'. Set <环境变量> to a volume path to enable it (the default project-root store is frozen evidence and is never written by this background thread).\n2026-11-09 05:34:47 | WARNING  | src.gateway.accounts | 开发模式：首次注册未校验桌面端证明（设置 <环境变量>=1 可强制启用）\n",
+  "gateway_output_tail": "server.timeouts.read_seconds/write_seconds are socket-level deadlines not exposed by uvicorn; they are NOT enforced by this process -- configure them at the reverse proxy / socket layer if required\n贾维斯网关启动： http://127.0.0.1:18760  (log_level=info)\n2026-11-09 05:34:46 | WARNING  | src.security.posture | Deployment posture UNDETERMINABLE: none of ('<环境变量>', 'ENVIRONMENT', '<环境变量>') are set to a non-empty value. Falling back to NON-production semantics for compatibility, but this is NOT a verified non-production deployment. Set one of ('<环境变量>', 'ENVIRONMENT', '<环境变量>') explicitly, or set <环境变量>=1 to make an unknown posture a hard failure.\n2026-11-09 05:34:46 | WARNING  | src.security.jwt_handler | no <环境变量> in the environment: signing keys are generated for this process only, so tokens do not survive a restart and are not shared across workers. Set <环境变量> for a durable deployment.\n2026-11-09 05:34:47 | WARNING  | jarvis.kernel.identity | human identity registry 'C:\\\\Users\\\\<用户>\\\\.trae-cn\\\\assistant\\\\2026-11-09\\\\failure-invalidkey\\\\outputs\\\\data\\\\config\\\\human_identities.json' is NOT authenticated: <环境变量> is unset, so every stored row is refused at load (fail-closed) and the registry holds no admitted humans. Anything that can write that store can otherwise create or edit the rows that decide who holds sovereignty (PHASE 3.6 / A3). Set the variable to enable row authentication and admit the registered humans.\n2026-11-09 05:34:47 | WARNING  | jarvis.kernel.identity | <环境变量> is set to 'C:\\\\Users\\\\<用户>\\\\.trae-cn\\\\assistant\\\\2026-11-09\\\\failure-invalidkey\\\\outputs\\\\data\\\\config\\\\human_identities.json' but no such file exists -- no human identity can approve. Create it with <程序文件>\n2026-11-09 05:34:47 | WARNING  | src.gateway.main | Human identity store: file @ <本地路径>\\human_identities.json -- 0 registered humans, so NOBODY CAN APPROVE a HIGH/CRITICAL action (fail-closed, 内部编号). Register one with <程序文件>\n2026-11-09 05:34:47 | WARNING  | src.gateway.main | 开发模式：未设置 <环境变量>=1，首次注册不要求桌面端证明，也不会校验 HTTP 对端是否与网关同用户。请从桌面壳/启动器进入生产使用。\n!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!\n!! 警告：开发模式（未设置 JARVIS_TRUSTED_LAUNCH=1）。\n!! 首次注册不要求桌面端一次性证明，也不校验调用者与本机是否同一\n!! Windows 账户 —— 本机任何进程都可能抢先注册掉第一个账号。\n!! 正式使用请从贾维斯桌面窗口/启动器进入。\n!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!\n2026-11-09 05:34:47 | WARNING  | src.gateway.main | AUDIT CHECKPOINTER SKIPPED -- <环境变量> is not set. The audit chain will NOT be checkpointed, so /v1/ready evidence_status stays 'unverified'. Set <环境变量> to a volume path to enable it (the default project-root store is frozen evidence and is never written by this background thread).\n2026-11-09 05:34:47 | WARNING  | src.gateway.accounts | 开发模式：首次注册未校验桌面端证明（设置 <环境变量>=1 可强制启用）\n",
   "probe_log_lines": [
     "2026-11-09 05:34:52 | INFO     | src.gateway.models | model probe failed provider=openai model=gpt-4o-mini reason=invalid_key detail=ProviderHTTPError: 模型服务返回 HTTP 401，详情已记录到服务端日志。"
   ]

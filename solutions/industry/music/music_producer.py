@@ -327,9 +327,9 @@ class MusicProducerSolution(BaseSolution):
                 "arrangement, mixing, and mastering capabilities for "
                 "professional-quality audio production."
             ),
-            author="LiuHao AI OS",
+            author="Jarvis AI OS",
             tags=["music", "production", "composition", "mixing", "mastering", "audio"],
-            min_liuhao_version="1.0.0",
+            min_jarvis_version="1.0.0",
         )
 
     def _build_config_schema(self) -> None:

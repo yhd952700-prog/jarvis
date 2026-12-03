@@ -323,10 +323,10 @@ jobs:
       # 缺陷，实际是"没有审计库"。把根钉到 runner temp，后续每个 run 步骤继承。
       - name: Pin workspace/audit/alerts roots to runner temp
         run: |
-          echo "LIUHAO_WORKSPACE_ROOT=$RUNNER_TEMP/liuhao-ws" >> "$GITHUB_ENV"
-          echo "AUDIT_DB_PATH=$RUNNER_TEMP/liuhao-audit/audit.db" >> "$GITHUB_ENV"
-          echo "LIUHAO_ALERTS_STORE_PATH=$RUNNER_TEMP/liuhao-alerts.json" >> "$GITHUB_ENV"
-          mkdir -p "$RUNNER_TEMP/liuhao-ws" "$RUNNER_TEMP/liuhao-audit"
+          echo "JARVIS_WORKSPACE_ROOT=$RUNNER_TEMP/jarvis-ws" >> "$GITHUB_ENV"
+          echo "AUDIT_DB_PATH=$RUNNER_TEMP/jarvis-audit/audit.db" >> "$GITHUB_ENV"
+          echo "JARVIS_ALERTS_STORE_PATH=$RUNNER_TEMP/jarvis-alerts.json" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/jarvis-ws" "$RUNNER_TEMP/jarvis-audit"
 
       - name: Install Dependencies
         run: |
@@ -859,11 +859,11 @@ jobs:
   #
   # WHAT verify_deployment_gate_vars REPORTS HERE: now a per-push gate, and its
   # exit 1 is a TRUE verdict, not a host gap. Measured 2026-10-07: 11 findings --
-  # unclassified gate-variable candidates (LIUHAO_CONSOLE_DIST,
-  # LIUHAO_WORKSPACE_ROOT) plus unarmed seed gates. They are open human
+  # unclassified gate-variable candidates (JARVIS_CONSOLE_DIST,
+  # JARVIS_WORKSPACE_ROOT) plus unarmed seed gates. They are open human
   # decisions about that script's SEED_GATES/ALLOWLIST tables; moving them there
   # is the fix, not loosening this job. Gitignored local artifacts (.env,
-  # LiuHao-O/docker-compose.yml) are surfaced as INFO, not findings, so the
+  # Jarvis-O/docker-compose.yml) are surfaced as INFO, not findings, so the
   # verdict does not depend on the machine that runs it.
   #
   guardrails-extended:
@@ -913,9 +913,9 @@ jobs:
       # runs. $GITHUB_ENV propagates to all later steps in this job.
       - name: Pin workspace/audit/alerts roots to runner temp
         run: |
-          echo "LIUHAO_WORKSPACE_ROOT=$RUNNER_TEMP/liuhao-ws" >> "$GITHUB_ENV"
-          echo "AUDIT_DB_PATH=$RUNNER_TEMP/liuhao-audit/audit.db" >> "$GITHUB_ENV"
-          echo "LIUHAO_ALERTS_STORE_PATH=$RUNNER_TEMP/liuhao-alerts.json" >> "$GITHUB_ENV"
+          echo "JARVIS_WORKSPACE_ROOT=$RUNNER_TEMP/jarvis-ws" >> "$GITHUB_ENV"
+          echo "AUDIT_DB_PATH=$RUNNER_TEMP/jarvis-audit/audit.db" >> "$GITHUB_ENV"
+          echo "JARVIS_ALERTS_STORE_PATH=$RUNNER_TEMP/jarvis-alerts.json" >> "$GITHUB_ENV"
 
       - name: Install Dependencies
         run: |
@@ -926,9 +926,9 @@ jobs:
 
       - name: Create the isolated workspace / audit roots
         run: |
-          mkdir -p "$LIUHAO_WORKSPACE_ROOT"
+          mkdir -p "$JARVIS_WORKSPACE_ROOT"
           mkdir -p "$(dirname "$AUDIT_DB_PATH")"
-          echo "workspace root: $LIUHAO_WORKSPACE_ROOT"
+          echo "workspace root: $JARVIS_WORKSPACE_ROOT"
           echo "audit db path:  $AUDIT_DB_PATH"
 
       # ── Audit truthfulness & traceability ──────────────────────────────
@@ -994,7 +994,7 @@ jobs:
       # empty _FENCE_ACTIONS does NOT mean "nothing is armed" -- that misreading
       # already produced one false claim. Conversely the fence provides
       # identity + audit + deny-without-context, and NOT mutual exclusion:
-      # without LIUHAO_EXECUTOR_FENCE_MAX_EXECUTORS a second executor is
+      # without JARVIS_EXECUTOR_FENCE_MAX_EXECUTORS a second executor is
       # admitted. This gate pins both halves so neither claim can drift.
       - name: Verify executor-fence arming semantics and the exclusion boundary
         run: python scripts/verify_executor_fence_armed.py
@@ -1399,13 +1399,13 @@ jobs:
   # `--exit-code 0` 或 `|| true`，意味着它们从不阻断任何一次推送 ——
   # "声明了检查" 与 "检查拦得住" 是两件事。本作业刻意严格：任何一条命中都失败。
   #
-  # 为什么它敢严格：规则集 `.semgrep/liuhao.yml` 在当前代码树上**实测 0 命中**
+  # 为什么它敢严格：规则集 `.semgrep/jarvis.yml` 在当前代码树上**实测 0 命中**
   # 并由本作业持续钉住。做不到 0 命中的规则必须放进 advisory 而非这里 ——
   # 一个从第一天就红着的门禁，等于没有门禁。
   #
   # 许可证边界（重要，勿改）：Semgrep 自身是 **LGPL-2.1**。允许**以独立工具
   # 在 CI 进程里调用**（mere aggregation，不触发 copyleft）；**禁止** fork、
-  # 内置或以任何形式放进鎏灏的分发物 —— 那会让我们的改动承担 LGPL 开源义务。
+  # 内置或以任何形式放进贾维斯的分发物 —— 那会让我们的改动承担 LGPL 开源义务。
   # 因此 semgrep **不写进** pyproject/requirements（它不是运行时依赖，也不是
   # 测试依赖），只在 CI 这一步临时安装。
   architecture-gate:
@@ -1437,7 +1437,7 @@ jobs:
       - name: Run Semgrep (blocking)
         run: |
           set -o pipefail
-          semgrep --config .semgrep/liuhao.yml \
+          semgrep --config .semgrep/jarvis.yml \
                   --metrics=off \
                   --disable-version-check \
                   --error \
@@ -1527,24 +1527,24 @@ jobs:
           # refused, so without this key the seeded CEO would be silently
           # dropped and the real login below would 401. It is a throwaway CI
           # value: nothing outside this job is protected by it.
-          LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY: ci-ephemeral-integrity-key
-          LIUHAO_HUMAN_IDENTITIES_FILE: ${{ runner.temp }}/liuhao/human_identities.json
-          LIUHAO_AUTH_SECRETS_FILE: ${{ runner.temp }}/liuhao/ci_auth_secrets.json
+          JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY: ci-ephemeral-integrity-key
+          JARVIS_HUMAN_IDENTITIES_FILE: ${{ runner.temp }}/jarvis/human_identities.json
+          JARVIS_AUTH_SECRETS_FILE: ${{ runner.temp }}/jarvis/ci_auth_secrets.json
         run: |
-          mkdir -p "${{ runner.temp }}/liuhao"
+          mkdir -p "${{ runner.temp }}/jarvis"
           python scripts/register_human_identity.py \
             --principal ceo \
             --display-name "CEO" \
             --password "Boss-Console-Demo-2026" \
-            --file "${{ runner.temp }}/liuhao/human_identities.json" \
-            --secrets-file "${{ runner.temp }}/liuhao/ci_auth_secrets.json"
+            --file "${{ runner.temp }}/jarvis/human_identities.json" \
+            --secrets-file "${{ runner.temp }}/jarvis/ci_auth_secrets.json"
 
       - name: Start gateway (loopback only — serves built SPA + auth API)
         env:
-          LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY: ci-ephemeral-integrity-key
-          LIUHAO_HUMAN_IDENTITIES_FILE: ${{ runner.temp }}/liuhao/human_identities.json
-          LIUHAO_AUTH_SECRETS_FILE: ${{ runner.temp }}/liuhao/ci_auth_secrets.json
-          LIUHAO_CONSOLE_DIST: apps/console/console/dist
+          JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY: ci-ephemeral-integrity-key
+          JARVIS_HUMAN_IDENTITIES_FILE: ${{ runner.temp }}/jarvis/human_identities.json
+          JARVIS_AUTH_SECRETS_FILE: ${{ runner.temp }}/jarvis/ci_auth_secrets.json
+          JARVIS_CONSOLE_DIST: apps/console/console/dist
         run: |
           python -m uvicorn src.gateway.main:app --host 127.0.0.1 --port 8099 --log-level warning &
           echo $! > /tmp/gw.pid
@@ -1562,16 +1562,16 @@ jobs:
 
       - name: Run readability audit (fails on WCAG-AA violation)
         env:
-          LIUHAO_AUDIT_BASE: http://127.0.0.1:8099/
-          LIUHAO_AUDIT_PRINCIPAL: ceo
-          LIUHAO_AUDIT_SECRET: Boss-Console-Demo-2026
-          LIUHAO_AUDIT_CDP_PORT: "9344"
-          LIUHAO_AUDIT_BROWSER: ${{ steps.chromium.outputs.path }}
-          LIUHAO_AUDIT_OUT: /tmp/audit-out
-          LIUHAO_AUDIT_PROFILE: /tmp/cdp-profile
+          JARVIS_AUDIT_BASE: http://127.0.0.1:8099/
+          JARVIS_AUDIT_PRINCIPAL: ceo
+          JARVIS_AUDIT_SECRET: Boss-Console-Demo-2026
+          JARVIS_AUDIT_CDP_PORT: "9344"
+          JARVIS_AUDIT_BROWSER: ${{ steps.chromium.outputs.path }}
+          JARVIS_AUDIT_OUT: /tmp/audit-out
+          JARVIS_AUDIT_PROFILE: /tmp/cdp-profile
           # CI runner 上解除沙箱：ubuntu-latest 默认 unprivileged userns 受限，
           # Chrome 起不来即「无法连接 CDP」。本地默认不加（保持沙箱）。
-          LIUHAO_AUDIT_NO_SANDBOX: "1"
+          JARVIS_AUDIT_NO_SANDBOX: "1"
         run: python scripts/ops/audit_console_readability.py
 
       - name: Stop gateway

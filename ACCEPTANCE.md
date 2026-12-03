@@ -1,8 +1,8 @@
-# 鎏灏 可用性验收报告（ACCEPTANCE.md）
+# 贾维斯 可用性验收报告（ACCEPTANCE.md）
 
 - 验收时间：2026-09-15（会话内实测）
 - 验收人：可用性验收组（general-purpose-3）
-- 目标：判定运行中的鎏灏「什么能用 / 什么不能用」，以认证其**可部署测试**状态。
+- 目标：判定运行中的贾维斯「什么能用 / 什么不能用」，以认证其**可部署测试**状态。
 - 探针环境：`.venv/Scripts/python.exe`；所有本地 HTTP 调用均显式绕过代理
   （`NO_PROXY=127.0.0.1,localhost` 或 `curl --noproxy '*'`），否则 localhost 会被环境代理拦截。
 
@@ -23,7 +23,7 @@
 ## 2. 可用项（PASS）
 
 1. **网关存活探针 `/v1/health`** → 200，返回真实结构
-   `{"status":"ok","service":"liuhao-gateway","timestamp":...,"version":"1.0.0"}`。
+   `{"status":"ok","service":"jarvis-gateway","timestamp":...,"version":"1.0.0"}`。
 2. **网关就绪探针 `/v1/ready`** → 200，且是**真实依赖检查**（非恒 `ready` 假探针）：
    `api_key_manager / jwt_handler / rbac_manager / encryption_manager / rate_limiter` 五项全部 `healthy`。
 3. **前端加载与代理正确**：
@@ -49,7 +49,7 @@
    `src/knowledge/rag_pipeline.py` 为**本地未提交改动**（129 增 / 132 删），
    其顶部 `from src.knowledge.embedding import EmbeddingService`，
    但 `embedding.py` 当前只导出 `EmbeddingPipeline` / `embed_text` → `ImportError`。
-   后果：若按**当前源码**重启网关，`/v1/chat` 及所有依赖 `liuhao` 的路由将**挂载失败**。
+   后果：若按**当前源码**重启网关，`/v1/chat` 及所有依赖 `jarvis` 的路由将**挂载失败**。
 2. **当前工作树无法导入安全包**
    `import src.security` 触发 `src/security/__init__.py` → `vault_crypto` →
    `src.integrations.vault.client` → `import src.integrations.models`，
@@ -66,14 +66,14 @@
 
 1. **身份存储为空 → 无人可登录**
    - 运行网关的身份内核存储 `data/human_identities.sqlite3` **不存在**，
-     且未设置 `LIUHAO_HUMAN_IDENTITIES_FILE` / `LIUHAO_HUMAN_IDENTITIES_BACKEND`。
+     且未设置 `JARVIS_HUMAN_IDENTITIES_FILE` / `JARVIS_HUMAN_IDENTITIES_BACKEND`。
    - `scripts/issue_console_token.py --list` 实测报告：`No identity may currently approve: no registered human exists.`
    - 尽管 `config/human_identities.json` 里有 `boss`，但该文件**未被身份内核读取**（内核默认后端是 `file` 且路径未指向它）。
    - 影响：`/v1/auth/login` 对任意主体都失败（密码错→401；即便密码对，内核 store 无该人类→403）。
      所有受保护路由（chat / dashboard / profile / kernels / policy）在本次验收中**无法用真实身份打通**。
 2. **无法签发网关可接受的令牌**
    - 网关 JWT 签名密钥是 **per-process 随机值**：`.env` 的 `JWT_SECRET=***` 是占位符（被 `jwt_handler` 拒绝），
-     且本次会话**未把 `LIUHAO_JWT_SECRET` 注入本 shell**，故本会话无法 mint 出网关会验签通过的令牌。
+     且本次会话**未把 `JARVIS_JWT_SECRET` 注入本 shell**，故本会话无法 mint 出网关会验签通过的令牌。
    - 实测：本进程 self-mint 的令牌被网关以 `invalid bearer token` 拒收（密钥不匹配）。
    - 影响：「经网关发 chat 拿到真实回复」这条路**本次会话走不通** —— 这是配置/密钥缺口，不是 mock 能补的。
 3. **Ollama 中途宕机**
@@ -99,10 +99,10 @@
 1. **HTTP 代理破坏 localhost**：环境代理会拦截/破坏对 `127.0.0.1` 的调用。
    所有本地探测必须 `NO_PROXY=127.0.0.1,localhost` 或 `curl --noproxy '*'` 或直连 socket，
    否则 `:11434`/`:8080` 会返回 `000`/异常。这也是 Ollama 首次 `000` 的排查入口。
-2. **令牌头是 `X-Liuhao-Token`**：受保护路由认 `X-Liuhao-Token: Bearer <jwt>`（**不是** `Authorization`，
-   因为托管前置网关会改写 `Authorization`）。实测 `Authorization` 仍被作为兜底接受，但本机/直连必须用 `X-Liuhao-Token`。
+2. **令牌头是 `X-Jarvis-Token`**：受保护路由认 `X-Jarvis-Token: Bearer <jwt>`（**不是** `Authorization`，
+   因为托管前置网关会改写 `Authorization`）。实测 `Authorization` 仍被作为兜底接受，但本机/直连必须用 `X-Jarvis-Token`。
 3. **本地需要真实 JWT 签名密钥**：`.env` 的 `JWT_SECRET=***` 是占位符，会被应用拒绝并 per-process 随机生成，
-   导致多 worker / 重启即全端登出且互不可验。必须设 `LIUHAO_JWT_SECRET`（或 `JWT_SECRET`）为真实随机串。
+   导致多 worker / 重启即全端登出且互不可验。必须设 `JARVIS_JWT_SECRET`（或 `JWT_SECRET`）为真实随机串。
    本次网关密钥未与本 shell 共享，故无法签发令牌。
 4. **Ollama 启动依赖 Windows 原生环境**：在 Git Bash 下直接 `ollama serve` 会 `panic: %userprofile% is not defined`；
    必须在 PowerShell / 原生 Windows env（或显式 `USERPROFILE`）下启动。且 Ollama 进程非持久（本次中途消失），
@@ -118,13 +118,13 @@
 
 - ✅ 已验证可用：公开面（health / ready / openapi / 前端代理）、模型后端真实推理、鉴权门生效。
 - ❌ 阻塞项（不解决则受保护功能无法在部署测试中走通）：
-  1. 身份存储未配置 → 无人类可登录（`LIUHAO_HUMAN_IDENTITIES_FILE` 未指向 `config/human_identities.json`，且 store 文件缺失）；
-  2. 网关 JWT 密钥未与本环境共享 → 无法签发令牌（`.env` 占位符 + 本 shell 无 `LIUHAO_JWT_SECRET`）；
+  1. 身份存储未配置 → 无人类可登录（`JARVIS_HUMAN_IDENTITIES_FILE` 未指向 `config/human_identities.json`，且 store 文件缺失）；
+  2. 网关 JWT 密钥未与本环境共享 → 无法签发令牌（`.env` 占位符 + 本 shell 无 `JARVIS_JWT_SECRET`）；
   3. 当前源码有未提交破坏导入改动（`rag_pipeline.py` → `EmbeddingService`；`src.integrations.models` 缺失）→ 重启即崩；
   4. Ollama 依赖不稳定（中途宕机）。
 
 **建议（部署测试前必做）**：
-- 设置 `LIUHAO_HUMAN_IDENTITIES_FILE=config/human_identities.json`（已含 `boss`），并为 `boss` 设置/确认 `config/auth_secrets.json` 凭据；
-- 固化 `LIUHAO_JWT_SECRET` 为真实随机串（写 `.env`，勿用 `***`/`replace-me`）；
+- 设置 `JARVIS_HUMAN_IDENTITIES_FILE=config/human_identities.json`（已含 `boss`），并为 `boss` 设置/确认 `config/auth_secrets.json` 凭据；
+- 固化 `JARVIS_JWT_SECRET` 为真实随机串（写 `.env`，勿用 `***`/`replace-me`）；
 - 修复 §3 两处断链：回退或修正 `rag_pipeline.py` 的 `EmbeddingService` 引用、补回 `src/integrations/models`；
 - 将 Ollama 设为持久服务（或容器化），并在验收脚本中带 `NO_PROXY`/重试。

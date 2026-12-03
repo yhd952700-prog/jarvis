@@ -20,7 +20,7 @@ GATE_PATH = REPO_ROOT / "scripts" / "release" / "freeze_checks.py"
 
 @pytest.fixture()
 def gate():
-    spec = importlib.util.spec_from_file_location("liuhao_freeze_checks", GATE_PATH)
+    spec = importlib.util.spec_from_file_location("jarvis_freeze_checks", GATE_PATH)
     module = importlib.util.module_from_spec(spec)
     assert spec.loader is not None
     spec.loader.exec_module(module)

@@ -6,7 +6,7 @@
 
 规矩：
 
-* 只有 Owner 能调（``_is_root``）；开关 ``LIUHAO_MCP_ADAPTER_ENABLED``
+* 只有 Owner 能调（``_is_root``）；开关 ``JARVIS_MCP_ADAPTER_ENABLED``
   默认关闭，关闭时 503、不静默、不回假结果。
 * 白名单之外一律 422，不接受任意工具名；外部 MCP Server 不在这里接，
   仍默认不启用。
@@ -146,7 +146,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 status_code=503,
                 detail={
                     "code": "mcp_disabled",
-                    "message": "MCP 未启用（LIUHAO_MCP_ADAPTER_ENABLED 默认关闭）。"
+                    "message": "MCP 未启用（JARVIS_MCP_ADAPTER_ENABLED 默认关闭）。"
                     "打开开关后才能调内部只读工具。",
                 },
             ) from exc
@@ -181,7 +181,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
 
     # ------------------------------------------------ S3-3：server 管理面
     # 增/删/查/启停 + 发现 + 外部调用。全部 Owner-only；配置写
-    # configs/mcp/servers.json（LIUHAO_MCP_CONFIG_PATH 可覆盖），原子写；
+    # configs/mcp/servers.json（JARVIS_MCP_CONFIG_PATH 可覆盖），原子写；
     # 每次增删/启停/发现/调用都记审计。坏配置给人话（422），不给堆栈。
 
     def _store():

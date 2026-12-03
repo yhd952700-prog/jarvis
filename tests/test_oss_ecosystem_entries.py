@@ -36,7 +36,7 @@ _ENTRY = """  - id: {eid}
     url: https://example.com/probe
     function: 探针
     technical_value: 探针
-    enhances_liuhao: "partial"
+    enhances_jarvis: "partial"
     absorbable: 探针
     needs_refactor: light
     integration_plan: 探针
@@ -123,7 +123,7 @@ def _probe(case: str) -> str:
             extra=extra,
         )
         if "enhances" in over:
-            body = body.replace('enhances_liuhao: "partial"', f"enhances_liuhao: {over['enhances']}")
+            body = body.replace('enhances_jarvis: "partial"', f"enhances_jarvis: {over['enhances']}")
         return body
 
     if case == "missing-field":
@@ -144,7 +144,7 @@ def _probe(case: str) -> str:
     [
         ("missing-field", "缺必填字段"),
         ("nonspdx-low-risk", "非标准 SPDX"),
-        ("bad-enum", "enhances_liuhao"),
+        ("bad-enum", "enhances_jarvis"),
         ("cliche", "套话"),
         ("untracked-evidence", "git 跟踪"),
     ],

@@ -1,5 +1,5 @@
 """
-Plugin Dependencies Store for LiuHao AI OS
+Plugin Dependencies Store for Jarvis AI OS
 
 Provides:
 - Dependency specification persistence

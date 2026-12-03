@@ -29,7 +29,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional
 
-logger = logging.getLogger("liuhao.alert_push")
+logger = logging.getLogger("jarvis.alert_push")
 
 #: 事件种类（台账 kind 口径）。
 KIND_BOT_ANOMALY = "bot_anomaly"

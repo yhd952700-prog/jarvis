@@ -307,10 +307,10 @@
 
 ### 11.1 先盘点现状（避免凭空设计）
 
-- 外壳：[Shell.tsx](file:///d:/LiuHao-AI-OS/apps/console/console/src/components/Shell.tsx) 是「侧栏 + 顶栏 + 移动端底部导航」三形态；桌面端侧栏分为「业务 / 治理 / 系统设置」。
-- 导航清单：[nav.ts](file:///d:/LiuHao-AI-OS/apps/console/console/src/lib/nav.ts) 现有 19 项：业务 10 项、治理 8 项、设置 1 项；移动端只保留总览、我AI员工、审批中心、系统设置四项。
-- 首屏现状：[Overview.tsx](file:///d:/LiuHao-AI-OS/apps/console/console/src/pages/Overview.tsx) 已是「四 KPI + 图表 + 活动流」，数据来自 `/v1/dashboard/summary`、`/v1/dashboard/activity`、`/v1/dashboard/roster`、`/v1/dashboard/analytics`、`/v1/ready`。
-- 已有写操作：[operator.ts](file:///d:/LiuHao-AI-OS/apps/console/console/src/lib/operator.ts) 已封装 `createGoal`（支持 `background`）、`stopGoal`、`replanGoal`、`hireEmployee`、`pauseAgent`、`resumeAgent`、`deleteEmployee`。
+- 外壳：[Shell.tsx](file:///d:/Jarvis-AI-OS/apps/console/console/src/components/Shell.tsx) 是「侧栏 + 顶栏 + 移动端底部导航」三形态；桌面端侧栏分为「业务 / 治理 / 系统设置」。
+- 导航清单：[nav.ts](file:///d:/Jarvis-AI-OS/apps/console/console/src/lib/nav.ts) 现有 19 项：业务 10 项、治理 8 项、设置 1 项；移动端只保留总览、我AI员工、审批中心、系统设置四项。
+- 首屏现状：[Overview.tsx](file:///d:/Jarvis-AI-OS/apps/console/console/src/pages/Overview.tsx) 已是「四 KPI + 图表 + 活动流」，数据来自 `/v1/dashboard/summary`、`/v1/dashboard/activity`、`/v1/dashboard/roster`、`/v1/dashboard/analytics`、`/v1/ready`。
+- 已有写操作：[operator.ts](file:///d:/Jarvis-AI-OS/apps/console/console/src/lib/operator.ts) 已封装 `createGoal`（支持 `background`）、`stopGoal`、`replanGoal`、`hireEmployee`、`pauseAgent`、`resumeAgent`、`deleteEmployee`。
 - 已有对话能力：`ChatPanel.tsx` 已有流式会话、会话历史、快捷指令，但它与 Goal/员工编排尚未合并成一条链路。
 
 **结论：不新增第 20 个一级入口，不发起导航重构；把现有 `overview` 升级为「管家主面板」，作为默认首页。** 其余页面保持原路径，作为主面板的下钻目标。
@@ -501,8 +501,8 @@
 
 **我方现状**
 
-- [Shell.tsx](file:///d:/LiuHao-AI-OS/apps/console/console/src/components/Shell.tsx)
-- [nav.ts](file:///d:/LiuHao-AI-OS/apps/console/console/src/lib/nav.ts)
-- [Overview.tsx](file:///d:/LiuHao-AI-OS/apps/console/console/src/pages/Overview.tsx)
-- [operator.ts](file:///d:/LiuHao-AI-OS/apps/console/console/src/lib/operator.ts)
-- [ChatPanel.tsx](file:///d:/LiuHao-AI-OS/apps/console/console/src/components/ChatPanel.tsx)
+- [Shell.tsx](file:///d:/Jarvis-AI-OS/apps/console/console/src/components/Shell.tsx)
+- [nav.ts](file:///d:/Jarvis-AI-OS/apps/console/console/src/lib/nav.ts)
+- [Overview.tsx](file:///d:/Jarvis-AI-OS/apps/console/console/src/pages/Overview.tsx)
+- [operator.ts](file:///d:/Jarvis-AI-OS/apps/console/console/src/lib/operator.ts)
+- [ChatPanel.tsx](file:///d:/Jarvis-AI-OS/apps/console/console/src/components/ChatPanel.tsx)

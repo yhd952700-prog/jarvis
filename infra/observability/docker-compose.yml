@@ -1,5 +1,5 @@
 # =============================================================================
-# LIUHAO AI OS — Observability Closed-Loop Verification Stack
+# JARVIS AI OS — Observability Closed-Loop Verification Stack
 # =============================================================================
 #
 # PURPOSE
@@ -36,7 +36,7 @@
 services:
   prometheus:
     image: prom/prometheus:v2.53.3
-    container_name: liuhao-loop-prometheus
+    container_name: jarvis-loop-prometheus
     ports:
       - "9090:9090"
     volumes:
@@ -56,7 +56,7 @@ services:
 
   alertmanager:
     image: prom/alertmanager:v0.27.0
-    container_name: liuhao-loop-alertmanager
+    container_name: jarvis-loop-alertmanager
     ports:
       - "9093:9093"
     volumes:

@@ -1,5 +1,5 @@
 """
-Audio Processing Plugin for LiuHao AI OS
+Audio Processing Plugin for Jarvis AI OS
 
 Provides audio processing including format conversion, trimming,
 volume adjustment, info extraction, and speech-to-text interface.
@@ -68,7 +68,7 @@ class AudioPlugin(BasePlugin):
             name="audio",
             version="1.0.0",
             description="Audio processing and analysis plugin",
-            author="LiuHao AI OS Team",
+            author="Jarvis AI OS Team",
             categories=["media", "audio", "utility"],
             keywords=["audio", "sound", "music", "convert", "trim", "speech"],
             requires_internet=False,

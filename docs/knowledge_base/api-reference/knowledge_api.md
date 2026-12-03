@@ -468,7 +468,7 @@ nomic 加 `search_query:` / `search_document:` 前缀”都实测无效并已回
 
 `min_top_score` / `min_score_gap` / `strong_match_similarity` 是针对**某一个
 embedding 模型的分数分布**调出来的，不是检索代码的固定属性。更换
-`LIUHAO_EMBEDDING_PROVIDER` 或 `LIUHAO_EMBEDDING_MODEL`（包括更换 OpenAI 兼容
+`JARVIS_EMBEDDING_PROVIDER` 或 `JARVIS_EMBEDDING_MODEL`（包括更换 OpenAI 兼容
 服务背后的模型）后，**必须先重跑评测并更新阈值**，否则检索可能静默变差：
 
 ```bash
@@ -477,7 +477,7 @@ python -m src.knowledge.evaluation --provider all    # hashing + 所有已检测
 ```
 
 报告里的 `providers[].recommended.env` 给出可直接使用的四个环境变量值（三个阈值
-加上 `LIUHAO_KB_ABSTAIN_CALIBRATED_FOR`）；对比表
+加上 `JARVIS_KB_ABSTAIN_CALIBRATED_FOR`）；对比表
 输出到 stderr，JSON 报告输出到 stdout。若本机没有任何真实 embedding 源，报告会
 明确写出“本机无可用 embedding 源，真实模型下阈值未验证”，并把
 `real_provider_available` / `real_model_verified` 置为 `false`，不会用伪造数字
@@ -508,7 +508,7 @@ python -m src.knowledge.evaluation --provider all    # hashing + 所有已检测
 ```
 
 启用严格弃答必须完成一次校准：运行评测后，同时设置
-`LIUHAO_KB_ABSTAIN_CALIBRATED_FOR=<provider>:<model>` 和三个阈值环境变量。
+`JARVIS_KB_ABSTAIN_CALIBRATED_FOR=<provider>:<model>` 和三个阈值环境变量。
 声明身份与当前 embedder 不匹配、或三个阈值缺任何一个，都会**保持**
 uncalibrated（半个校准比没有更危险）。`thresholds_from` 只会是
 `<provider>:<model>`（有证据）、`uncalibrated`（无证据）或 `explicit`

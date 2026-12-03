@@ -1,4 +1,4 @@
-"""Backup and restore system for LiuHao AI OS.
+"""Backup and restore system for Jarvis AI OS.
 
 Provides comprehensive backup management including:
 - Multiple backup types: full, incremental, differential
@@ -152,7 +152,7 @@ _NEVER_ARCHIVE_BASENAMES = frozenset(
 
 def _read_sqlite_snapshot(path: Path) -> bytes:
     """Return a transaction-consistent copy of a SQLite DB as bytes."""
-    with tempfile.TemporaryDirectory(prefix="liuhao_backup_snapshot_") as tmp:
+    with tempfile.TemporaryDirectory(prefix="jarvis_backup_snapshot_") as tmp:
         dst = Path(tmp) / "snapshot.db"
         vacuum_into(str(path), str(dst))
         return dst.read_bytes()
@@ -165,7 +165,7 @@ def _read_sqlite_snapshot(path: Path) -> bytes:
 # 换机迁移包必须能跨机器恢复，而 DPAPI 密文只有原机/原用户能解。因此：
 #
 # * **导出**：把 ``integrity.key`` 与 ``app.env`` 里的 JWT 密钥解包成原始材料
-#   再封进口令加密包——包里不再出现 ``LIUHAO-DPAPI-1:`` 密文；模型 Key 文件
+#   再封进口令加密包——包里不再出现 ``JARVIS-DPAPI-1:`` 密文；模型 Key 文件
 #   （``model_config.key``、``model_registry.sqlite3``）**不进任何备份包**
 #   （2026-11-15 起的规矩；换机后 Key 到「设置 → 模型与 Key」重新填），
 #   走查时直接跳过，不进 ``extract_machine_bound_material``；
@@ -174,7 +174,7 @@ def _read_sqlite_snapshot(path: Path) -> bytes:
 
 #: app.env 里可能承载 JWT 签名密钥的变量名（与 jwt_handler 保持同源）。
 _JWT_SECRET_ENV_NAMES_FALLBACK = (
-    "LIUHAO_JWT_SECRET", "JWT_SECRET_KEY", "JWT_SECRET",
+    "JARVIS_JWT_SECRET", "JWT_SECRET_KEY", "JWT_SECRET",
 )
 
 _RESTORE_DPAPI_UNAVAILABLE_TEXT = (
@@ -599,7 +599,7 @@ class BackupStatistics:
 
 @dataclass
 class BackupManager:
-    """Backup and restore manager for LiuHao AI OS.
+    """Backup and restore manager for Jarvis AI OS.
 
     Handles creating, managing, verifying, and restoring backups of
     various data sources.  Supports compression, encryption flags,

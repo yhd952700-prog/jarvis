@@ -1,4 +1,4 @@
-# 鎏灏全球开源生态雷达 —— 信号源清单（machine-readable）
+# 贾维斯全球开源生态雷达 —— 信号源清单（machine-readable）
 #
 # 定位说明（重要，防止与 oss-registry.yaml 混淆）：
 #   oss-registry.yaml      = **已引入**依赖的许可证登记册（防守：不能违规）
@@ -247,7 +247,7 @@ sources:
 
 # -------------------------------------------------------------------- 扫描查询词
 # query 不是项目名而是**能力意图**，`{query}` 会注入各源的 discover.params。
-# 这一节是整个雷达的"需求侧"：鎏灏缺什么，就往这里加什么词。
+# 这一节是整个雷达的"需求侧"：贾维斯缺什么，就往这里加什么词。
 intents:
   - id: agent-orchestration
     target_kernels: [execution, capability]

@@ -1,5 +1,5 @@
 """
-PCI DSS compliance module for LiuHao AI OS.
+PCI DSS compliance module for Jarvis AI OS.
 
 Implements PCI DSS (Payment Card Industry Data Security Standard)
 compliance features including cardholder data environment definition,

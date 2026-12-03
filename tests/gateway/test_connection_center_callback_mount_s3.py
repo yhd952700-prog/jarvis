@@ -66,42 +66,42 @@ def _env(monkeypatch, tmp_path):
         base = tmp_path / prefix
         base.mkdir(parents=True, exist_ok=True)
         values = {
-            "LIUHAO_HUMAN_IDENTITIES_BACKEND": "file",
-            "LIUHAO_HUMAN_IDENTITIES_FILE": str(base / "identities.json"),
-            "LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY": f"{prefix}-integrity-key",
-            "LIUHAO_AUTH_SECRETS_FILE": str(base / "auth_secrets.json"),
-            "LIUHAO_ACCOUNT_SETTINGS_FILE": str(base / "account_settings.json"),
-            "LIUHAO_ACCOUNT_BACKUP_DB": str(base / "account_backup.sqlite3"),
-            "LIUHAO_ACCOUNT_MEMORY_DB": str(base / "account_memory.sqlite3"),
-            "LIUHAO_ACCOUNT_USAGE_DB": str(base / "account_usage.sqlite3"),
+            "JARVIS_HUMAN_IDENTITIES_BACKEND": "file",
+            "JARVIS_HUMAN_IDENTITIES_FILE": str(base / "identities.json"),
+            "JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY": f"{prefix}-integrity-key",
+            "JARVIS_AUTH_SECRETS_FILE": str(base / "auth_secrets.json"),
+            "JARVIS_ACCOUNT_SETTINGS_FILE": str(base / "account_settings.json"),
+            "JARVIS_ACCOUNT_BACKUP_DB": str(base / "account_backup.sqlite3"),
+            "JARVIS_ACCOUNT_MEMORY_DB": str(base / "account_memory.sqlite3"),
+            "JARVIS_ACCOUNT_USAGE_DB": str(base / "account_usage.sqlite3"),
             "CONVERSATION_DB_PATH": str(base / "conversation_store.db"),
-            "LIUHAO_WORKSPACE_ROOT": str(base / "workspace"),
-            "LIUHAO_MODEL_CONFIG_DB": str(base / "model_config.sqlite3"),
-            "LIUHAO_MODEL_CONFIG_KEY_FILE": str(base / "model_config_key.bin"),
+            "JARVIS_WORKSPACE_ROOT": str(base / "workspace"),
+            "JARVIS_MODEL_CONFIG_DB": str(base / "model_config.sqlite3"),
+            "JARVIS_MODEL_CONFIG_KEY_FILE": str(base / "model_config_key.bin"),
             "MEMORY_DB_PATH": str(base / "kernel_memory.db"),
             "PERSONAL_CONTEXT_DB_PATH": str(base / "personal_context.db"),
-            "LIUHAO_KNOWLEDGE_DB": str(base / "knowledge_vectors.sqlite3"),
-            "LIUHAO_WORKBENCH_DB": str(base / "workbench.sqlite3"),
-            "LIUHAO_KNOWLEDGE_ENTERPRISE_DB": str(
+            "JARVIS_KNOWLEDGE_DB": str(base / "knowledge_vectors.sqlite3"),
+            "JARVIS_WORKBENCH_DB": str(base / "workbench.sqlite3"),
+            "JARVIS_KNOWLEDGE_ENTERPRISE_DB": str(
                 base / "knowledge_enterprise.sqlite3"
             ),
-            "LIUHAO_KNOWLEDGE_MEMORY_DB": str(base / "knowledge_memory.sqlite3"),
-            "LIUHAO_KNOWLEDGE_FILES_DIR": str(base / "knowledge_files"),
-            "LIUHAO_DATA_DIR": str(base / "data"),
+            "JARVIS_KNOWLEDGE_MEMORY_DB": str(base / "knowledge_memory.sqlite3"),
+            "JARVIS_KNOWLEDGE_FILES_DIR": str(base / "knowledge_files"),
+            "JARVIS_DATA_DIR": str(base / "data"),
             "AUDIT_DB_PATH": str(base / "audit_store.db"),
             "AUDIT_DB_BACKUP_PATH": str(base / "audit_store.db.backup"),
-            "LIUHAO_ALERTS_STORE_PATH": str(base / "alerts.json"),
-            "LIUHAO_JWT_REVOCATION_DB": str(base / "jwt_revocation.db"),
-            "LIUHAO_ALLOW_REMOTE_BACKUP_EXPORT": "0",
-            "LIUHAO_GITHUB_OAUTH_CLIENT_ID": _FAKE_GH_CLIENT_ID,
-            "LIUHAO_GITHUB_OAUTH_CLIENT_SECRET": _FAKE_GH_CLIENT_SECRET,
-            "LIUHAO_GOOGLE_OAUTH_CLIENT_ID": _FAKE_GOOGLE_CLIENT_ID,
-            "LIUHAO_GOOGLE_OAUTH_CLIENT_SECRET": _FAKE_GOOGLE_CLIENT_SECRET,
-            "LIUHAO_CONNECTION_CENTER_DB": str(base / "connection_center.db"),
+            "JARVIS_ALERTS_STORE_PATH": str(base / "alerts.json"),
+            "JARVIS_JWT_REVOCATION_DB": str(base / "jwt_revocation.db"),
+            "JARVIS_ALLOW_REMOTE_BACKUP_EXPORT": "0",
+            "JARVIS_GITHUB_OAUTH_CLIENT_ID": _FAKE_GH_CLIENT_ID,
+            "JARVIS_GITHUB_OAUTH_CLIENT_SECRET": _FAKE_GH_CLIENT_SECRET,
+            "JARVIS_GOOGLE_OAUTH_CLIENT_ID": _FAKE_GOOGLE_CLIENT_ID,
+            "JARVIS_GOOGLE_OAUTH_CLIENT_SECRET": _FAKE_GOOGLE_CLIENT_SECRET,
+            "JARVIS_CONNECTION_CENTER_DB": str(base / "connection_center.db"),
         }
         for key, value in values.items():
             monkeypatch.setenv(key, value)
-        monkeypatch.delenv("LIUHAO_GITHUB_TOKEN", raising=False)
+        monkeypatch.delenv("JARVIS_GITHUB_TOKEN", raising=False)
         monkeypatch.setattr(identity_module, "_global_manager", None)
         monkeypatch.setattr(
             conversation_module,

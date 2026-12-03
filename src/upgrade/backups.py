@@ -33,12 +33,12 @@ from .archive import _atomic_stream_copy, atomic_copy_file, safe_relpath, valida
 from .dataguard import check_sqlite, is_sqlite_file, iter_files
 from .errors import BackupCorrupt, BackupNotFound, RollbackError, SnapshotError
 
-_DATA_BACKUP_SCHEMA = "liuhao.data-backup/1"
-_CODE_BACKUP_SCHEMA = "liuhao.code-backup/1"
-_SNAPSHOT_EXPORT_SCHEMA = "liuhao.snapshot-export/1"
+_DATA_BACKUP_SCHEMA = "jarvis.data-backup/1"
+_CODE_BACKUP_SCHEMA = "jarvis.code-backup/1"
+_SNAPSHOT_EXPORT_SCHEMA = "jarvis.snapshot-export/1"
 _SQLITE_SIDECARS = ("-wal", "-shm", "-journal")
 
-logger = logging.getLogger("liuhao.upgrade.backups")
+logger = logging.getLogger("jarvis.upgrade.backups")
 
 #: 数据目录下的运行期目录。里面的文件（实例锁、端口/心跳标记）由正在运行的
 #: 进程独占打开，备份时读取会直接 Permission denied；它们也不是用户数据，
@@ -58,7 +58,7 @@ _RUNTIME_LOCK_SUFFIX = ".lock"
 _PROTECTED_BASENAME_PREFIXES = (
     "recovery_code",
     "recovery_handoff",
-    # JWT 签名密钥（DPAPI 包裹后的 LIUHAO_JWT_SECRET=... 就写在 app.env 里）。
+    # JWT 签名密钥（DPAPI 包裹后的 JARVIS_JWT_SECRET=... 就写在 app.env 里）。
     "app.env",
     # 模型主密钥：明文裸文件、DPAPI 包裹文件、迁移临时文件都不能进备份。
     "model_config.key",
@@ -175,7 +175,7 @@ def _declares_secrets_excluded(backup_dir: Path) -> bool:
 
 
 def _allow_new_master_key() -> bool:
-    value = os.environ.get("LIUHAO_RESTORE_ALLOW_NEW_KEY", "")
+    value = os.environ.get("JARVIS_RESTORE_ALLOW_NEW_KEY", "")
     return value.strip().lower() in ("1", "true", "yes", "on")
 
 
@@ -625,7 +625,7 @@ def assert_restore_preconditions(data_dir: Path, backup_dir: Path) -> None:
         "启动时不会报错。\n"
         f"下一步：从原机复制 <原数据目录>\\master.key 到 {master_key_path} 后重试；\n"
         "若确认要把这份备份当作全新实例（放弃旧密文），设置 "
-        "LIUHAO_RESTORE_ALLOW_NEW_KEY=1 后重试。"
+        "JARVIS_RESTORE_ALLOW_NEW_KEY=1 后重试。"
     )
 
 

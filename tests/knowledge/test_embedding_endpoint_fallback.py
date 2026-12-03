@@ -88,8 +88,8 @@ class TestOllamaEndpointFallback:
 
     def test_unreachable_local_ollama_reports_how_to_enable(self, monkeypatch):
         monkeypatch.delenv("OLLAMA_BASE_URL", raising=False)
-        monkeypatch.delenv("LIUHAO_OLLAMA_BASE_URL", raising=False)
-        monkeypatch.setenv("LIUHAO_EMBEDDING_PROVIDER", "ollama")
+        monkeypatch.delenv("JARVIS_OLLAMA_BASE_URL", raising=False)
+        monkeypatch.setenv("JARVIS_EMBEDDING_PROVIDER", "ollama")
         # 纯安装会自动探测 config 声明的本机 Ollama；这里显式模拟"没启动"，
         # 让提示保持可复现，而不是依赖跑测试的机器上 Ollama 是否在运行。
         monkeypatch.setattr(

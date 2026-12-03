@@ -57,19 +57,19 @@ def test_only_dead_and_old_product_artifacts_are_removed(tmp_path, monkeypatch):
 
     # 第一组：死掉的旧残留 —— 唯一应当被清的。
     removed_names = [
-        f"liuhao-upgrade-stage-{dead_pid}-dead1",
-        f"liuhao_reminder_balloon_{dead_pid}.ps1",
-        f"liuhao_reminder_{dead_pid}_payload.json",
-        f"liuhao-selfmod-test-{dead_pid}-run.log",
+        f"jarvis-upgrade-stage-{dead_pid}-dead1",
+        f"jarvis_reminder_balloon_{dead_pid}.ps1",
+        f"jarvis_reminder_{dead_pid}_payload.json",
+        f"jarvis-selfmod-test-{dead_pid}-run.log",
     ]
     _make_dir(temp_dir, removed_names[0])
     for name in removed_names[1:]:
         _make_file(temp_dir, name)
 
     # 第二组：pid 仍存活（即使 mtime 很旧）、或已死但还很新 —— 都保留。
-    live_name = f"liuhao-selfcheck-{live_pid}-live1"
+    live_name = f"jarvis-selfcheck-{live_pid}-live1"
     _make_dir(temp_dir, live_name)
-    fresh_name = f"liuhao-restore-stage-{dead_pid}-fresh1"
+    fresh_name = f"jarvis-restore-stage-{dead_pid}-fresh1"
     fresh_dir = temp_dir / fresh_name
     fresh_dir.mkdir()
 
@@ -78,10 +78,10 @@ def test_only_dead_and_old_product_artifacts_are_removed(tmp_path, monkeypatch):
     foreign_dir.mkdir()
     _age(foreign_dir)
     _make_file(temp_dir, "notes.txt")
-    _make_dir(temp_dir, "liuhao-upgrade-stage-nopid")
-    _make_file(temp_dir, "liuhao_reminder_backup.json")
+    _make_dir(temp_dir, "jarvis-upgrade-stage-nopid")
+    _make_file(temp_dir, "jarvis_reminder_backup.json")
     # 目录模式的文件：名字像目录但没有 pid 段，也不该被当成目录删掉。
-    _make_file(temp_dir, f"liuhao-restore-stage-{dead_pid}-looks-like-dir.txt")
+    _make_file(temp_dir, f"jarvis-restore-stage-{dead_pid}-looks-like-dir.txt")
 
     stats = temp_sweep.sweep_stale_temp_artifacts(directory=str(temp_dir))
 
@@ -91,9 +91,9 @@ def test_only_dead_and_old_product_artifacts_are_removed(tmp_path, monkeypatch):
     assert (temp_dir / fresh_name).is_dir(), "未到保留期的产物必须保留"
     assert foreign_dir.is_dir()
     assert (temp_dir / "notes.txt").is_file()
-    assert (temp_dir / "liuhao-upgrade-stage-nopid").is_dir()
-    assert (temp_dir / "liuhao_reminder_backup.json").is_file()
-    assert (temp_dir / f"liuhao-restore-stage-{dead_pid}-looks-like-dir.txt").is_file()
+    assert (temp_dir / "jarvis-upgrade-stage-nopid").is_dir()
+    assert (temp_dir / "jarvis_reminder_backup.json").is_file()
+    assert (temp_dir / f"jarvis-restore-stage-{dead_pid}-looks-like-dir.txt").is_file()
 
     assert stats["removed"] == len(removed_names)
     assert stats["kept"] >= 2
@@ -105,7 +105,7 @@ def test_scan_is_bounded_by_candidate_limit(tmp_path, monkeypatch):
     temp_dir.mkdir()
     dead_pid = _exited_pid()
     for index in range(6):
-        _make_dir(temp_dir, f"liuhao-restore-stage-{dead_pid}-bounded{index}")
+        _make_dir(temp_dir, f"jarvis-restore-stage-{dead_pid}-bounded{index}")
 
     stats = temp_sweep.sweep_stale_temp_artifacts(
         directory=str(temp_dir), max_candidates=2
@@ -220,7 +220,7 @@ def test_killed_cli_residue_is_swept_by_next_cli_run(tmp_path):
     scratch.mkdir()
     dead_pid = _exited_pid()
 
-    residue = scratch / f"liuhao-upgrade-stage-{dead_pid}-killed"
+    residue = scratch / f"jarvis-upgrade-stage-{dead_pid}-killed"
     (residue / "payload").mkdir(parents=True)
     (residue / "payload" / "artifact.bin").write_text("x", encoding="utf-8")
     _age(residue)
@@ -237,8 +237,8 @@ def test_killed_cli_residue_is_swept_by_next_cli_run(tmp_path):
     env["TEMP"] = str(scratch)
     env["TMP"] = str(scratch)
     env["TMPDIR"] = str(scratch)
-    env["LIUHAO_TEMP_SWEEP_MIN_AGE_SECONDS"] = "3600"
-    env["LIUHAO_DATA_DIR"] = str(tmp_path / "data")
+    env["JARVIS_TEMP_SWEEP_MIN_AGE_SECONDS"] = "3600"
+    env["JARVIS_DATA_DIR"] = str(tmp_path / "data")
 
     completed = subprocess.run(
         [sys.executable, "-m", "src.cli", "backup", "list"],
@@ -256,7 +256,7 @@ def test_killed_cli_residue_is_swept_by_next_cli_run(tmp_path):
     assert foreign_file.is_file(), "别人家的文件一根不动"
 
 
-# ── 取证沙箱（liuhao-maintenance-evidence）────────────────────────────────
+# ── 取证沙箱（jarvis-maintenance-evidence）────────────────────────────────
 #
 # 它没有 pid，判据必须更严：完全同名 + 本产品内容指纹 + 30 天保留期 +
 # 人工保留标记 + 删除前改名隔离。以下逐条验证"宁可不删"。
@@ -415,7 +415,7 @@ def test_full_sweep_includes_evidence_sandboxes(tmp_path, monkeypatch):
     """启动清扫（``sweep_stale_temp_artifacts``）必须把取证沙箱一并纳入。"""
     monkeypatch.setenv(temp_sweep.MIN_AGE_ENV, "3600")
     monkeypatch.setenv(temp_sweep.EVIDENCE_MIN_AGE_ENV, "3600")
-    monkeypatch.setenv("LIUHAO_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path / "data"))
     temp_dir = tmp_path / "temp"
     temp_dir.mkdir()
     sandbox = _make_evidence_sandbox(temp_dir)
@@ -432,7 +432,7 @@ def test_cached_sweep_still_tightens_evidence_key(tmp_path, monkeypatch):
     """临时目录没变化（命中缓存）时，取证沙箱的 ACL 收紧仍要执行。"""
     from src.common.fs_permissions import is_restricted_to_current_user
 
-    monkeypatch.setenv("LIUHAO_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setattr(temp_sweep, "_sweep_is_redundant", lambda *_args: True)
     temp_dir = tmp_path / "temp"
     temp_dir.mkdir()
@@ -535,7 +535,7 @@ def test_cached_sweep_still_tightens_all_credentials(tmp_path, monkeypatch):
     """命中 24h 缓存时，凭据收紧照旧执行（凭证不能因缓存而跳过）。"""
     from src.common.fs_permissions import is_restricted_to_current_user
 
-    monkeypatch.setenv("LIUHAO_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setattr(temp_sweep, "_sweep_is_redundant", lambda *_args: True)
     temp_dir = tmp_path / "temp"
     temp_dir.mkdir()

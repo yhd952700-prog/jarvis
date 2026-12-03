@@ -99,12 +99,12 @@ def test_cross_instance_restore(tmp_path):
     db = tmp_path / "conv.db"
     s1 = ConversationStore(db_path=str(db))
     s1.append("alice", 1, "user", "who are you")
-    s1.append("alice", 1, "assistant", "I am liuhao")
+    s1.append("alice", 1, "assistant", "I am jarvis")
 
     s2 = ConversationStore(db_path=str(db))
     assert s2.load("alice") == [
         {"role": "user", "content": "who are you"},
-        {"role": "assistant", "content": "I am liuhao"},
+        {"role": "assistant", "content": "I am jarvis"},
     ]
     assert s2.get_last_turn("alice") == 1
 

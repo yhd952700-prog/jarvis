@@ -3,12 +3,12 @@
 模型文件**不在代码仓里**：默认模型 ``small``（中文够用，约 466MB），
 第一次转写时 faster-whisper 自动从 Hugging Face 下载到
 ``<数据目录>/voice/models/``，之后完全离线。嫌大可用
-``LIUHAO_STT_MODEL=tiny``（约 75MB，中文准确率明显下降）或
+``JARVIS_STT_MODEL=tiny``（约 75MB，中文准确率明显下降）或
 ``base``（约 145MB）；模型名就是 faster-whisper / Whisper 官方的
 模型名（tiny/base/small/medium/large-v3）。
 
 whisper.cpp 后路：本机装好 ``whisper-cli``（或旧名 ``main``）且
-``LIUHAO_WHISPER_CPP_MODEL`` 指向 ``.bin`` 模型文件时才可用；
+``JARVIS_WHISPER_CPP_MODEL`` 指向 ``.bin`` 模型文件时才可用；
 faster-whisper 可用时永远不走这条路。
 """
 
@@ -39,11 +39,11 @@ DEFAULT_MODEL = "small"
 _FASTER_WHISPER_HINT = (
     "语音识别还没装好：先装 faster-whisper（pip install faster-whisper），"
     "首次使用会自动下载 small 模型（约 466MB，需联网一次，之后离线可用）；"
-    "也可以改用更小的模型：设置环境变量 LIUHAO_STT_MODEL=tiny。"
+    "也可以改用更小的模型：设置环境变量 JARVIS_STT_MODEL=tiny。"
 )
 _WHISPER_CPP_HINT = (
     "语音识别还没装好：装 faster-whisper（pip install faster-whisper），"
-    "或在本机装 whisper.cpp 并把 LIUHAO_WHISPER_CPP_MODEL 指向模型文件。"
+    "或在本机装 whisper.cpp 并把 JARVIS_WHISPER_CPP_MODEL 指向模型文件。"
 )
 
 
@@ -58,7 +58,7 @@ class TranscribeResult:
 
 
 def stt_model_name() -> str:
-    return (os.environ.get("LIUHAO_STT_MODEL") or DEFAULT_MODEL).strip() or DEFAULT_MODEL
+    return (os.environ.get("JARVIS_STT_MODEL") or DEFAULT_MODEL).strip() or DEFAULT_MODEL
 
 
 def stt_model_dir() -> Path:
@@ -220,11 +220,11 @@ def _transcribe_wav_array(model, wav_path: str, language: str) -> tuple:
 def _transcribe_whisper_cpp(
     data: bytes, suffix: str, language: str, binary: str
 ) -> TranscribeResult:
-    model_path = (os.environ.get("LIUHAO_WHISPER_CPP_MODEL") or "").strip()
+    model_path = (os.environ.get("JARVIS_WHISPER_CPP_MODEL") or "").strip()
     if not model_path or not Path(model_path).is_file():
         raise EngineUnavailableError(
             "找到 whisper.cpp，但没找到模型文件。",
-            "把 LIUHAO_WHISPER_CPP_MODEL 指向 whisper.cpp 的 .bin 模型文件"
+            "把 JARVIS_WHISPER_CPP_MODEL 指向 whisper.cpp 的 .bin 模型文件"
             "（例如 ggml-small.bin，约 466MB）。",
         )
     with tempfile.TemporaryDirectory() as tmpdir:

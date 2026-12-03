@@ -1,4 +1,4 @@
-# LIUHAO — PRODUCT READINESS GATE (P1–P10)
+# JARVIS — PRODUCT READINESS GATE (P1–P10)
 
 > Generated: 2026-10-02 (cycle 3) · Branch `p36` · Evidence date: 2026-10-02
 >
@@ -35,7 +35,7 @@
 
 > **Cycle-4 change (2026-10-02, autonomous hardening):** five more measured
 > hardenings landed on `p36` and were integrated (all verifiers REDIR
-> `AUDIT_DB_PATH` / `LIUHAO_WORKSPACE_ROOT` to temp; frozen HC-01 untouched):
+> `AUDIT_DB_PATH` / `JARVIS_WORKSPACE_ROOT` to temp; frozen HC-01 untouched):
 > (1) the console now ships a real **operator control panel**
 > (`apps/console/console/src/components/OperatorControls.tsx` + `lib/operator.ts`,
 > wired into `pages/Directory.tsx`) with hire / create-goal / pause / resume /
@@ -63,7 +63,7 @@
 
 > **Cycle-5 change (2026-10-02, HTTP closure + audit UX):** the single largest
 > honesty gap in this document is now closed: **a real registered human can hand
-> LIUHAO a real goal over real HTTP and get a real result** — proven by
+> JARVIS a real goal over real HTTP and get a real result** — proven by
 > `tests/gateway/test_p10_real_job_e2e.py` (**3/3**, real FastAPI app via TestClient — the same middleware/auth/lifespan the `uvicorn` server runs —
 > real bearer token, real artifact on disk, audit rows carrying the goal's correlation
 > id, no-token → 401). Proving it **exposed four real
@@ -142,7 +142,7 @@ the user.
 
 **Evidence:**
 - `src/gateway/ai_management.py:141-156` `_ensure_employee()` **hardcodes** the
-  only employee: `Employee(name="liuhao-default", agent_count=3,
+  only employee: `Employee(name="jarvis-default", agent_count=3,
   agent_types=["planner","executor","critic"])`. Synthesised, not persisted.
   This seed default is now kept **only for backward compat** (the gateway still
   seeds it on first run so `_ensure_employee` keeps working); it is no longer the
@@ -152,7 +152,7 @@ the user.
   `already_existed` marker instead of silently overwriting), `list_all_employees()`
   (iterates `EmployeeStore.list_employees()` — ALL stored employees, not just the
   default) and `remove_employee(name)` (refuses to delete the seed default
-  `liuhao-default` so the gateway keeps booting). REST: `POST /v1/employees` (201 on
+  `jarvis-default` so the gateway keeps booting). REST: `POST /v1/employees` (201 on
   create, 409 on duplicate name), `GET /v1/employees` (returns `employees[]` — the
   full real roster), `DELETE /v1/employees/{name}` (200 / 404 missing / 403 default).
   Agent ids are now **globally unique** (`<employee>-a<i>`, see `src/ai/employee.py`)
@@ -161,7 +161,7 @@ the user.
   `/v1` routes. Measured by `tests/gateway/test_employee_lifecycle.py` (PASS):
   hire → list → pause one of its agents → resume → remove → no longer listed; the
   seed default still seeds and deleting it returns 403; duplicate name returns 409.
-  Data is REDIR'd to a temp dir via `LIUHAO_WORKSPACE_ROOT`.
+  Data is REDIR'd to a temp dir via `JARVIS_WORKSPACE_ROOT`.
 - An `EmployeeStore` (`src/ai/employee_store.py`, commit 187291d6) now persists
   `Employee`/agents/tasks **and** the gateway's `_goals` across restart; the
   gateway seeds/loads the default employee from it. The roster now surfaces those
@@ -257,7 +257,7 @@ agent must change the result.
 **Status (re-assessed 2026-10-05, agent-science):** the previously-recorded PASS
 rested on **labels, not behaviour**. A file-write goal does emit two `file_write`
 tasks (`WriteFile` + `WriteChecksum` sidecar) assigned to two distinct agent
-ids (`liuhao-default-a0` / `-a1`), and both artifacts are observable on disk.
+ids (`jarvis-default-a0` / `-a1`), and both artifacts are observable on disk.
 That satisfies *a* reading of the bar (≥2 agents assigned, ≥2 artifacts). But it
 does **not** satisfy the causal reading the bar actually demands:
 
@@ -347,14 +347,14 @@ system fails closed when they do not.
 The earlier "unchanged blockers" were written when these mechanisms were believed
 absent or unarmed. Direct inspection of the code plus the *already-existing*
 verifiers proves otherwise. Corrected below (each claim is backed by a running
-verifier, all of which REDIR `AUDIT_DB_PATH` / `LIUHAO_WORKSPACE_ROOT` to temp so
+verifier, all of which REDIR `AUDIT_DB_PATH` / `JARVIS_WORKSPACE_ROOT` to temp so
 the frozen HC-01 store is never touched):
 
 - ~~"`@kernel_action` is still record-only by default (`enforce=False`)"~~ — TRUE
   that the **local/dev** default is record-only, and that is *intentional and
   proven*: it keeps dev/CI in the L1 contract so the verifiers themselves run
   un-armed. It is **not** the production posture. In the shipped product the switch
-  `LIUHAO_KERNEL_POLICY_ENFORCE` is armed to **CRITICAL** by
+  `JARVIS_KERNEL_POLICY_ENFORCE` is armed to **CRITICAL** by
   `docker-compose.prod.yml`, `infra/staging/docker-compose.yml` and
   `scripts/build_cloud_bundle.py`, asserted by `verify_c4_approval_channel.py`
   (57/57 GREEN). When armed, every HIGH/CRITICAL `@kernel_action` is genuinely
@@ -365,11 +365,11 @@ the frozen HC-01 store is never touched):
   boot (`identity.create_identity` → 0/24 checks, RC=1)"~~ — **FALSE as of
   commit `771e6911`.** The gateway now installs the fence object AND binds a
   process-wide executor lease *before* any in-process fenced call (identity
-  seeding, kernel init), so arming `LIUHAO_EXECUTOR_FENCE=on` **survives boot**.
+  seeding, kernel init), so arming `JARVIS_EXECUTOR_FENCE=on` **survives boot**.
   Proven by `scripts/verify_fence_boot_survival.py` (7/7 GREEN): it reproduces the
   pre-fix boot-crash denial, proves boot survives post-fix, and asserts
   fail-closed is preserved (rogue no-lease executor denied, capability escalation
-  denied, legitimate leased + covered executor allowed). `LIUHAO_REQUIRE_EXECUTOR_FENCE=1`
+  denied, legitimate leased + covered executor allowed). `JARVIS_REQUIRE_EXECUTOR_FENCE=1`
   converts an install-failure fail-open into fail-closed (startup aborts).
 - ~~"`POST /v1/policy/approvals` still records inert approvals — zero enforcement
   effect"~~ — **FALSE.** The C-4 sovereignty channel in `src/gateway/policy.py`
@@ -430,14 +430,14 @@ the frozen HC-01 store is never touched):
   a regression guard asserts no event anywhere has `(decision=deny AND
   outcome=success)`.
 - **First persistence layer in the product.** `GoalTaskGraph.save_state` /
-  `load_state` (stdlib `json`, REDIR-able via `LIUHAO_WORKSPACE_ROOT`) round-trip
+  `load_state` (stdlib `json`, REDIR-able via `JARVIS_WORKSPACE_ROOT`) round-trip
   goals, tasks, statuses and dependency edges across a process restart — closing
   "no persistence at all" for the planning state. (Employee/agent persistence is
   a separate, still-open item — see P1.)
 - **Employee/agent/goal persistence now exists.** `EmployeeStore`
   (`src/ai/employee_store.py`, commit 187291d6) persists `Employee` + agents +
   tasks + aggregate counters to a JSON file (stdlib only, REDIR-able via
-  `LIUHAO_WORKSPACE_ROOT`, atomic write, corrupt-safe), and `AIStateManager`
+  `JARVIS_WORKSPACE_ROOT`, atomic write, corrupt-safe), and `AIStateManager`
   seeds/loads the default employee from it and persists `pause`/`resume` + goal
   history across restart. Proven by `scripts/verify_employee_persistence.py`
   (PASS): seed→save→restart→load recovers agent counts, task status and counters.
@@ -481,7 +481,7 @@ half of P5 is built and wired, not absent. Two items remain, both environmental,
 not capability: (1) a real **browser click-through** of the approve/revoke + stop
 flow (no headless browser here), and (2) the *local/dev* default stays
 record-only (L1) by design — operators opt into real enforcement per environment
-via the `LIUHAO_KERNEL_POLICY_ENFORCE` switch, and `LIUHAO_REQUIRE_EXECUTOR_FENCE=1`
+via the `JARVIS_KERNEL_POLICY_ENFORCE` switch, and `JARVIS_REQUIRE_EXECUTOR_FENCE=1`
 makes a fence-install failure fail-closed rather than fail-open. The dev-default
 is fail-loud with opt-in fail-closed, **not** an unaddressed gap.
 
@@ -507,7 +507,7 @@ executor made it execute for real.
 **What changed (this cycle — measured):**
 - **Fail-closed, not silent.** `src/kernels/execution/__init__.py` now fails
   closed: with no executor wired and simulation not explicitly opted in
-  (`LIUHAO_ALLOW_SIMULATED_EXECUTION`), `ActionExecutor.execute` returns
+  (`JARVIS_ALLOW_SIMULATED_EXECUTION`), `ActionExecutor.execute` returns
   `status="unwired", success=False` — it can no longer masquerade as success.
   Verified by `scripts/verify_p6_real_execution.py` → `FAIL_CLOSED_OK: True` and by
   the regression test `tests/kernels/execution/test_execution.py::
@@ -536,7 +536,7 @@ That gap is now closed, and closing it **exposed four real defects** that were
 invisible to in-process testing (see "Cycle 5"). Measured by
 `tests/gateway/test_p10_real_job_e2e.py` — **3/3 PASS** (real FastAPI app via
 TestClient, the same code the `uvicorn` server runs): a real registered human
-identity, a real JWT bearer token (`X-Liuhao-Token`), `POST /v1/goals` → poll to
+identity, a real JWT bearer token (`X-Jarvis-Token`), `POST /v1/goals` → poll to
 terminal → **the file exists on
 disk with the exact expected content**, the goal is bound to a real employee, the
 temp audit store has rows carrying the goal's correlation id, `POST
@@ -701,9 +701,9 @@ a valid human token.
   (branch `p36-identity-ux`): the gateway really does authenticate.
   `src/gateway/policy.py:83 require_bearer_payload` verifies a JWT **signature**
   through `src.security.get_jwt_handler().validate_access_token`
-  (HS256/RS256 keyed from `LIUHAO_JWT_SECRET`; configured federation needed for
+  (HS256/RS256 keyed from `JARVIS_JWT_SECRET`; configured federation needed for
   more than one worker; production refuses to boot without it), reading
-  `X-Liuhao-Token` first and `Authorization: Bearer` second; every business
+  `X-Jarvis-Token` first and `Authorization: Bearer` second; every business
   router is mounted behind that dependency in `src/gateway/main.py`.
   `POST /v1/auth/login` (`src/gateway/auth.py:415`) checks a real
   PBKDF2-HMAC-SHA256 credential record with throttling and issues a JWT, and
@@ -714,10 +714,10 @@ a valid human token.
 - Default config leaves both persistence env vars unset ⇒ human registrations are
   **memory-only and vanish on restart**. **Measured, not assumed** (two processes
   sharing one temp registry, see `scripts/verify_identity_user_surface.py`):
-  with `LIUHAO_HUMAN_IDENTITIES_FILE` unset the write is an explicit no-op
+  with `JARVIS_HUMAN_IDENTITIES_FILE` unset the write is an explicit no-op
   (`src/kernels/identity/_persistence.py:524`) and the registration is gone in
   the next process; with the file **and**
-  `LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY` set it survives the restart; with the
+  `JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY` set it survives the restart; with the
   file set but no key the row is written to disk and then **refused** at load
   (fail-closed, HC-11 / U6). Three different failures behind one "there are no
   humans" symptom — which is why the new endpoints report the reason.
@@ -905,7 +905,7 @@ demonstrable step.
 ## Cycle 3 — 2026-10-02 closed-loop hardening (measured)
 
 Three autonomous hardenings this cycle, all measured, none touching the frozen
-HC-01 evidence (every verifier REDIRs `AUDIT_DB_PATH` / `LIUHAO_WORKSPACE_ROOT` to
+HC-01 evidence (every verifier REDIRs `AUDIT_DB_PATH` / `JARVIS_WORKSPACE_ROOT` to
 temp):
 
 1. **Real-execution closed loop proven end to end** — `scripts/
@@ -932,7 +932,7 @@ temp):
    Default rules: any `task_failed` → HIGH; CRITICAL `action_failed` → CRITICAL;
    plan completed with failures → HIGH. 5/5 tests pass
    (`tests/observability/test_execution_alert_loop.py`). Store path REDIR-able via
-   `LIUHAO_ALERTS_STORE_PATH`. Previously this subsystem was a stub —
+   `JARVIS_ALERTS_STORE_PATH`. Previously this subsystem was a stub —
    `evaluate_alerts` was never driven and execution events never reached it.
 
 3. **ShellAdapter fail-closed safety gate + threat model** — `src/ai/
@@ -956,7 +956,7 @@ recovery + `execute_replan` re-execution + `retry_dead_letter` honest reporting 
 ## Cycle 4 — 2026-10-02 operator UX + honesty hardening (measured)
 
 Five autonomous hardenings this cycle, all measured, none touching the frozen
-HC-01 evidence (every verifier REDIRs `AUDIT_DB_PATH` / `LIUHAO_WORKSPACE_ROOT` to
+HC-01 evidence (every verifier REDIRs `AUDIT_DB_PATH` / `JARVIS_WORKSPACE_ROOT` to
 temp). All merged into `p36` and pushed; the shared test suite (`tests/ai` +
 `tests/kernels/execution`) is **151 passed**, no regressions.
 
@@ -988,7 +988,7 @@ temp). All merged into `p36` and pushed; the shared test suite (`tests/ai` +
      against an unbounded root is denied (human/legacy bounded-root path
      unchanged);
    - routes shell execution through the default-DENY `HostCommandBroker`
-     (`LIUHAO_HOST_COMMAND_ENABLED` + capability policy + human approval), so
+     (`JARVIS_HOST_COMMAND_ENABLED` + capability policy + human approval), so
      `subprocess.run` is no longer bypassed;
    - replaces the misleading `capabilities=()` executor-fence *no-op* (which is
      always-allow per `fence.py:426/661`) with an honest statement that world /
@@ -1037,7 +1037,7 @@ PASS this cycle** — P4/P6/P7 stay PASS.
 
 Two hardenings this cycle, both measured with real servers and real credentials,
 none touching the frozen HC-01 evidence (every verifier REDIRs `AUDIT_DB_PATH` /
-`LIUHAO_WORKSPACE_ROOT` to a fresh temp tree). Regression: **168 passed**
+`JARVIS_WORKSPACE_ROOT` to a fresh temp tree). Regression: **168 passed**
 (`tests/ai` + `tests/kernels/execution` + `tests/gateway`).
 
 ### 1. Real HTTP closed loop — and the four defects it exposed
@@ -1046,7 +1046,7 @@ none touching the frozen HC-01 evidence (every verifier REDIRs `AUDIT_DB_PATH` /
 FastAPI app (via TestClient — the identical middleware, lifespan and auth
 dependency the `uvicorn` server runs) as a **real registered human**: identity
 registered via `register_human_identity.py`, JWT minted via `issue_console_token.py`,
-carried in the `X-Liuhao-Token` header. This proves a genuine HTTP round-trip
+carried in the `X-Jarvis-Token` header. This proves a genuine HTTP round-trip
 including middleware, lifespan and the real auth dependency — not an in-process call.
 
 It confirms: `POST /v1/goals` → poll to terminal → **the file exists on disk with
@@ -1121,7 +1121,7 @@ over a real server with real auth.
 Honesty details that matter: the kernel stores permissions as a flat `Set[str]` and
 does **not** retain per-grant scope, so rows report the identity's scope ceiling with
 that limitation stated rather than inventing a per-grant scope. Over-flat filters
-narrow server-side. An unset `LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY` yields a 200 with
+narrow server-side. An unset `JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY` yields a 200 with
 explicit `warnings` / `registry.rows_refused` instead of an empty list that would read
 as "there are no humans" — the empty-vs-unknown lie is avoided on purpose.
 
@@ -1229,7 +1229,7 @@ booted it for real (no daemon) and recorded the evidence in `docs/product/LOCAL-
 - authenticated `GET /v1/kernels` → 200, **14 kernels** reported; **no-token**
   `GET /v1/kernels` → **401** — the human-sovereignty gate is real, not decorative.
 - frontend builds standalone: `tsc -b` clean + `vite build` → `dist/` (323 KB JS / 43 KB CSS).
-- `Makefile` gains additive `run` / `run-backend` targets invoking `scripts/start_liuhao.py`.
+- `Makefile` gains additive `run` / `run-backend` targets invoking `scripts/start_jarvis.py`.
 
 This is a HONEST partial closure: it proves the service is runnable and serves real,
 measurable state, and that human-sovereignty gates fire. It does **not** substitute for
@@ -1264,7 +1264,7 @@ was weakened to green a gate.
    `sha256` integrity **sidecar**, content = `sha256(primary content)`) — with an
    explicit dependency so the checksum runs after the file exists. Each task is
    assigned to a **distinct real agent** from the persisted `Employee` (gateway
-   injects `liuhao-default-a0` / `-a1` into the decomposer in
+   injects `jarvis-default-a0` / `-a1` into the decomposer in
    `src/gateway/ai_management.py:_ensure_runtime`; absent that, deterministic
    synthetic ids). The goal-detail response already surfaces `assigned_agent`, and
    `_collect_artifacts` collects both real `file_write` artifacts. Measured by
@@ -1385,7 +1385,7 @@ undelegable `HUMAN DECISION REQUIRED`. Evidence:
   read-only identity/permission surface.
 
 **Bug fixed (test isolation):** `test_policy_approval_http.py::
-test_enforcement_reports_the_real_arming` mutated `os.environ[LIUHAO_KERNEL_POLICY_ENFORCE]`
+test_enforcement_reports_the_real_arming` mutated `os.environ[JARVIS_KERNEL_POLICY_ENFORCE]`
 directly and never restored it, leaking into `test_policy_approval_api.py`'s
 `test_default_is_off` and making that assertion **order-dependent** — a broken
 "default off" could pass after an armed test. Replaced with

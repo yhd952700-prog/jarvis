@@ -292,9 +292,9 @@ class RecipeDeveloperSolution(BaseSolution):
                 "AI-powered culinary recipe developer with nutrition analysis, "
                 "cost calculation, plating guidance, and dietary accommodation."
             ),
-            author="LiuHao AI OS",
+            author="Jarvis AI OS",
             tags=["culinary", "recipe", "nutrition", "food", "cooking", "cost-analysis"],
-            min_liuhao_version="1.0.0",
+            min_jarvis_version="1.0.0",
         )
 
     def _build_config_schema(self) -> None:

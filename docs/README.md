@@ -1,4 +1,4 @@
-# LIUHAO — 文档索引
+# JARVIS — 文档索引
 
 > **本文件是`docs/` 树的地图**：它回答两个问题 —— **按什么顺序读**，以及
 > **每篇文档是"现状"还是"目标态/历史"**。
@@ -169,7 +169,7 @@ docs/
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | 架构导航门户 · 读者顺序表 |
 | [`quickstart.md`](quickstart.md) | 快速上手 |
 | [`faq.md`](faq.md) | 常见问题（面向用户，Windows 安装版 0.1.1 实测行为） |
-| [`test-isolation-gap.md`](test-isolation-gap.md) | 缺陷说明：`LIUHAO_DATA_DIR` 不足以隔离测试数据（待打包线处理） |
+| [`test-isolation-gap.md`](test-isolation-gap.md) | 缺陷说明：`JARVIS_DATA_DIR` 不足以隔离测试数据（待打包线处理） |
 
 ### 4.2 根级设计与决策（55）
 

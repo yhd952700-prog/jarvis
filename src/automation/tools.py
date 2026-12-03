@@ -21,7 +21,7 @@ from .gate import AutomationGate, GateDecision
 from .guard import Guard
 from .sessions import AutomationSessionRegistry, get_session_registry
 
-TICKET_DB_ENV = "LIUHAO_AUTOMATION_TICKET_DB"
+TICKET_DB_ENV = "JARVIS_AUTOMATION_TICKET_DB"
 
 _broker_lock = threading.Lock()
 _brokers: Dict[str, SqliteConfirmationBroker] = {}
@@ -151,7 +151,7 @@ def build_automation_tools(
 
     return [
         Tool(
-            tool_id="liuhao.automation.session.open",
+            tool_id="jarvis.automation.session.open",
             name="automation.session.open",
             version="1.0.0",
             description="打开自动化会话（fake / native 后端，默认无允许目标）",
@@ -164,7 +164,7 @@ def build_automation_tools(
             risk="MEDIUM",
         ),
         Tool(
-            tool_id="liuhao.automation.session.close",
+            tool_id="jarvis.automation.session.close",
             name="automation.session.close",
             version="1.0.0",
             description="关闭自动化会话（不传 session_id 时关闭全部）",
@@ -177,7 +177,7 @@ def build_automation_tools(
             risk="MEDIUM",
         ),
         Tool(
-            tool_id="liuhao.automation.session.status",
+            tool_id="jarvis.automation.session.status",
             name="automation.session.status",
             version="1.0.0",
             description="查询自动化会话、急停与闸门状态",
@@ -187,7 +187,7 @@ def build_automation_tools(
             risk="LOW",
         ),
         Tool(
-            tool_id="liuhao.automation.emergency_stop",
+            tool_id="jarvis.automation.emergency_stop",
             name="automation.emergency_stop",
             version="1.0.0",
             description="立即触发急停并冻结全部自动化会话",

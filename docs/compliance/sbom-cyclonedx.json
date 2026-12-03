@@ -7,15 +7,15 @@
     "timestamp": "2026-11-10T21:37:19+00:00",
     "tools": [
       {
-        "vendor": "LiuHao AI OS",
+        "vendor": "Jarvis AI OS",
         "name": "sbom_audit.py",
         "version": "1.0.0"
       }
     ],
     "component": {
       "type": "application",
-      "bom-ref": "pkg:generic/liuhao-ai-os@0.2.0",
-      "name": "鎏灏 LiuHao AI OS",
+      "bom-ref": "pkg:generic/jarvis-ai-os@0.2.0",
+      "name": "贾维斯 Jarvis AI OS",
       "version": "0.2.0",
       "licenses": [
         {
@@ -26,34 +26,34 @@
       ],
       "properties": [
         {
-          "name": "liuhao:audit-source-tree",
+          "name": "jarvis:audit-source-tree",
           "value": "."
         },
         {
-          "name": "liuhao:installer-sha256",
+          "name": "jarvis:installer-sha256",
           "value": ""
         },
         {
-          "name": "liuhao:python-distributions",
+          "name": "jarvis:python-distributions",
           "value": "94"
         },
         {
-          "name": "liuhao:embedded-components",
+          "name": "jarvis:embedded-components",
           "value": "22"
         },
         {
-          "name": "liuhao:frontend-components",
+          "name": "jarvis:frontend-components",
           "value": "3"
         }
       ]
     },
     "properties": [
       {
-        "name": "liuhao:notices-sha256",
+        "name": "jarvis:notices-sha256",
         "value": "89bf4eeb98466210a4c429f97c38f89ffcc827f9d65296e221832eb529aed2ba"
       },
       {
-        "name": "liuhao:notices-exact-match",
+        "name": "jarvis:notices-exact-match",
         "value": "true"
       }
     ]
@@ -80,19 +80,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "aiohappyeyeballs-2.7.1.dist-info/licenses/LICENSE"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "aiohappyeyeballs-2.7.1.dist-info"
         }
       ]
@@ -116,19 +116,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "aiohttp-3.14.4.dist-info/licenses/LICENSE.txt, aiohttp-3.14.4.dist-info/licenses/vendor/llhttp/LICENSE"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "aiohttp-3.14.4.dist-info"
         }
       ]
@@ -154,19 +154,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "aiosignal-1.4.0.dist-info/licenses/LICENSE"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "aiosignal-1.4.0.dist-info"
         }
       ]
@@ -192,19 +192,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "aiosqlite-0.22.1.dist-info/licenses/LICENSE"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "aiosqlite-0.22.1.dist-info"
         }
       ]
@@ -230,19 +230,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "annotated_doc-0.0.5.dist-info/licenses/LICENSE"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "annotated_doc-0.0.5.dist-info"
         }
       ]
@@ -268,19 +268,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "annotated_types-0.8.0.dist-info/licenses/LICENSE"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "annotated_types-0.8.0.dist-info"
         }
       ]
@@ -306,19 +306,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "anthropic-1.3.0.dist-info/licenses/LICENSE"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "anthropic-1.3.0.dist-info"
         }
       ]
@@ -344,19 +344,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "anyio-4.15.1.dist-info/licenses/LICENSE"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "anyio-4.15.1.dist-info"
         }
       ]
@@ -382,19 +382,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "attrs-26.1.0.dist-info/licenses/LICENSE"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "attrs-26.1.0.dist-info"
         }
       ]
@@ -420,19 +420,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "bcrypt-5.0.0.dist-info/LICENSE"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "bcrypt-5.0.0.dist-info"
         }
       ]
@@ -458,19 +458,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "bottle-0.13.4.dist-info/licenses/LICENSE"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "bottle-0.13.4.dist-info"
         }
       ]
@@ -496,19 +496,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "weak-copyleft"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "certifi-2026.10.23.dist-info/licenses/LICENSE"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "certifi-2026.10.23.dist-info"
         }
       ]
@@ -534,19 +534,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "cffi-2.1.1.dist-info/licenses/LICENSE"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "cffi-2.1.1.dist-info"
         }
       ]
@@ -572,19 +572,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "charset_normalizer-3.5.1.dist-info/licenses/LICENSE"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "charset_normalizer-3.5.1.dist-info"
         }
       ]
@@ -610,19 +610,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "click-8.5.0.dist-info/licenses/LICENSE.txt"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "click-8.5.0.dist-info"
         }
       ]
@@ -648,19 +648,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "clr_loader-0.3.1.dist-info/licenses/LICENSE"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "clr_loader-0.3.1.dist-info"
         }
       ]
@@ -684,19 +684,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "cryptography-50.0.1.dist-info/licenses/LICENSE, cryptography-50.0.1.dist-info/licenses/LICENSE.APACHE, cryptography-50.0.1.dist-info/licenses/LICENSE.BSD"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "cryptography-50.0.1.dist-info"
         }
       ]
@@ -722,19 +722,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "docstring_parser-0.18.0.dist-info/licenses/LICENSE.md"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "docstring_parser-0.18.0.dist-info"
         }
       ]
@@ -760,19 +760,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "email_validator-2.3.0.dist-info/licenses/LICENSE"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "email_validator-2.3.0.dist-info"
         }
       ]
@@ -798,19 +798,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "fastapi-0.141.1.dist-info/licenses/LICENSE"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "fastapi-0.141.1.dist-info"
         }
       ]
@@ -836,19 +836,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "fastmcp_slim-4.0.3.dist-info/licenses/fastmcp-slim-Apache-2.0.txt"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "fastmcp_slim-4.0.3.dist-info"
         }
       ]
@@ -874,19 +874,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "frozenlist-1.8.0.dist-info/licenses/LICENSE"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "frozenlist-1.8.0.dist-info"
         }
       ]
@@ -912,19 +912,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "google_auth-2.57.1.dist-info/licenses/LICENSE"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "google_auth-2.57.1.dist-info"
         }
       ]
@@ -950,19 +950,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "google_genai-2.22.0.dist-info/licenses/LICENSE"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "google_genai-2.22.0.dist-info"
         }
       ]
@@ -988,19 +988,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "googleapis_common_protos-1.75.3.dist-info/licenses/LICENSE"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "googleapis_common_protos-1.75.3.dist-info"
         }
       ]
@@ -1024,19 +1024,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "greenlet-3.5.5.dist-info/licenses/LICENSE, greenlet-3.5.5.dist-info/licenses/LICENSE.PSF"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "greenlet-3.5.5.dist-info"
         }
       ]
@@ -1062,19 +1062,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "h11-0.16.0.dist-info/licenses/LICENSE.txt"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "h11-0.16.0.dist-info"
         }
       ]
@@ -1100,19 +1100,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "h2-4.4.1.dist-info/licenses/LICENSE"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "h2-4.4.1.dist-info"
         }
       ]
@@ -1138,19 +1138,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "hpack-4.2.0.dist-info/licenses/LICENSE"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "hpack-4.2.0.dist-info"
         }
       ]
@@ -1176,19 +1176,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "httpcore-1.0.9.dist-info/licenses/LICENSE.md"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "httpcore-1.0.9.dist-info"
         }
       ]
@@ -1214,19 +1214,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "httpcore2-2.12.0.dist-info/licenses/LICENSE.md"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "httpcore2-2.12.0.dist-info"
         }
       ]
@@ -1252,19 +1252,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "httpx-0.28.1.dist-info/licenses/LICENSE.md"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "httpx-0.28.1.dist-info"
         }
       ]
@@ -1290,19 +1290,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "httpx2-2.12.0.dist-info/licenses/LICENSE.md"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "httpx2-2.12.0.dist-info"
         }
       ]
@@ -1328,19 +1328,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "hyperframe-6.1.0.dist-info/LICENSE"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "hyperframe-6.1.0.dist-info"
         }
       ]
@@ -1366,19 +1366,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "idna-3.19.dist-info/licenses/LICENSE.md"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "idna-3.19.dist-info"
         }
       ]
@@ -1404,19 +1404,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "jiter-0.16.0.dist-info/licenses/LICENSE"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "jiter-0.16.0.dist-info"
         }
       ]
@@ -1442,19 +1442,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "lxml-6.1.3.dist-info/licenses/LICENSE.txt, lxml-6.1.3.dist-info/licenses/LICENSES.txt"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "lxml-6.1.3.dist-info"
         }
       ]
@@ -1480,19 +1480,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "mcp-2.2.0.dist-info/licenses/LICENSE"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "mcp-2.2.0.dist-info"
         }
       ]
@@ -1518,19 +1518,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "mcp_types-2.2.0.dist-info/licenses/LICENSE"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "mcp_types-2.2.0.dist-info"
         }
       ]
@@ -1556,19 +1556,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "multidict-6.9.1.dist-info/licenses/LICENSE"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "multidict-6.9.1.dist-info"
         }
       ]
@@ -1594,19 +1594,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "openai-3.13.0.dist-info/licenses/LICENSE"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "openai-3.13.0.dist-info"
         }
       ]
@@ -1632,19 +1632,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "opentelemetry_api-1.44.0.dist-info/licenses/LICENSE"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "opentelemetry_api-1.44.0.dist-info"
         }
       ]
@@ -1670,19 +1670,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "opentelemetry_exporter_otlp-1.44.0.dist-info/licenses/LICENSE"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "opentelemetry_exporter_otlp-1.44.0.dist-info"
         }
       ]
@@ -1708,19 +1708,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "opentelemetry_exporter_otlp_proto_common-1.44.0.dist-info/licenses/LICENSE"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "opentelemetry_exporter_otlp_proto_common-1.44.0.dist-info"
         }
       ]
@@ -1746,19 +1746,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "opentelemetry_exporter_otlp_proto_grpc-1.44.0.dist-info/licenses/LICENSE"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "opentelemetry_exporter_otlp_proto_grpc-1.44.0.dist-info"
         }
       ]
@@ -1784,19 +1784,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "opentelemetry_exporter_otlp_proto_http-1.44.0.dist-info/licenses/LICENSE"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "opentelemetry_exporter_otlp_proto_http-1.44.0.dist-info"
         }
       ]
@@ -1822,19 +1822,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "opentelemetry_instrumentation-0.65b0.dist-info/licenses/LICENSE"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "opentelemetry_instrumentation-0.65b0.dist-info"
         }
       ]
@@ -1860,19 +1860,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "opentelemetry_instrumentation_asgi-0.65b0.dist-info/licenses/LICENSE"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "opentelemetry_instrumentation_asgi-0.65b0.dist-info"
         }
       ]
@@ -1898,19 +1898,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "opentelemetry_instrumentation_fastapi-0.65b0.dist-info/licenses/LICENSE"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "opentelemetry_instrumentation_fastapi-0.65b0.dist-info"
         }
       ]
@@ -1936,19 +1936,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "opentelemetry_proto-1.44.0.dist-info/licenses/LICENSE"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "opentelemetry_proto-1.44.0.dist-info"
         }
       ]
@@ -1974,19 +1974,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "opentelemetry_sdk-1.44.0.dist-info/licenses/LICENSE"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "opentelemetry_sdk-1.44.0.dist-info"
         }
       ]
@@ -2012,19 +2012,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "opentelemetry_semantic_conventions-0.65b0.dist-info/licenses/LICENSE"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "opentelemetry_semantic_conventions-0.65b0.dist-info"
         }
       ]
@@ -2050,19 +2050,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "opentelemetry_util_http-0.65b0.dist-info/licenses/opentelemetry-util-http-Apache-2.0.txt"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "opentelemetry_util_http-0.65b0.dist-info"
         }
       ]
@@ -2086,19 +2086,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "weak-copyleft"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "orjson-3.12.0.dist-info/licenses/LICENSE-APACHE, orjson-3.12.0.dist-info/licenses/LICENSE-MIT, orjson-3.12.0.dist-info/licenses/LICENSE-MPL-2.0"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "orjson-3.12.0.dist-info"
         }
       ]
@@ -2122,19 +2122,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "packaging-26.3.dist-info/licenses/LICENSE, packaging-26.3.dist-info/licenses/LICENSE.APACHE, packaging-26.3.dist-info/licenses/LICENSE.BSD"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "packaging-26.3.dist-info"
         }
       ]
@@ -2160,19 +2160,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "platformdirs-4.11.7.dist-info/licenses/LICENSE"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "platformdirs-4.11.7.dist-info"
         }
       ]
@@ -2196,19 +2196,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "prometheus_client-0.26.0.dist-info/licenses/LICENSE, prometheus_client-0.26.0.dist-info/licenses/NOTICE"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "prometheus_client-0.26.0.dist-info"
         }
       ]
@@ -2234,19 +2234,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "propcache-0.5.2.dist-info/licenses/LICENSE, propcache-0.5.2.dist-info/licenses/NOTICE"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "propcache-0.5.2.dist-info"
         }
       ]
@@ -2272,19 +2272,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "protobuf-6.33.6.dist-info/LICENSE"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "protobuf-6.33.6.dist-info"
         }
       ]
@@ -2310,19 +2310,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "proxy_tools-0.1.0.dist-info/licenses/proxy_tools-BSD.txt"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "proxy_tools-0.1.0.dist-info"
         }
       ]
@@ -2348,19 +2348,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "psutil-7.2.2.dist-info/LICENSE"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "psutil-7.2.2.dist-info"
         }
       ]
@@ -2386,19 +2386,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "pycparser-3.0.dist-info/licenses/LICENSE"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "pycparser-3.0.dist-info"
         }
       ]
@@ -2424,19 +2424,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "pydantic-2.13.5.dist-info/licenses/LICENSE"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "pydantic-2.13.5.dist-info"
         }
       ]
@@ -2462,19 +2462,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "pydantic_settings-2.15.0.dist-info/licenses/LICENSE"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "pydantic_settings-2.15.0.dist-info"
         }
       ]
@@ -2500,19 +2500,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "pydantic_core-2.46.5.dist-info/licenses/LICENSE"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "pydantic_core-2.46.5.dist-info"
         }
       ]
@@ -2538,19 +2538,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "pygments-2.21.0.dist-info/licenses/AUTHORS, pygments-2.21.0.dist-info/licenses/LICENSE"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "pygments-2.21.0.dist-info"
         }
       ]
@@ -2576,19 +2576,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "pyjwt-2.15.1.dist-info/licenses/AUTHORS.rst, pyjwt-2.15.1.dist-info/licenses/LICENSE"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "pyjwt-2.15.1.dist-info"
         }
       ]
@@ -2614,19 +2614,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "pypdf-6.21.4.dist-info/licenses/LICENSE"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "pypdf-6.21.4.dist-info"
         }
       ]
@@ -2652,19 +2652,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "python_docx-1.2.0.dist-info/licenses/LICENSE"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "python_docx-1.2.0.dist-info"
         }
       ]
@@ -2690,19 +2690,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "python_dotenv-1.2.3.dist-info/licenses/LICENSE"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "python_dotenv-1.2.3.dist-info"
         }
       ]
@@ -2728,19 +2728,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "python_multipart-0.0.32.dist-info/licenses/LICENSE.txt"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "python_multipart-0.0.32.dist-info"
         }
       ]
@@ -2766,19 +2766,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "pythonnet-3.2.1.dist-info/licenses/AUTHORS.md, pythonnet-3.2.1.dist-info/licenses/LICENSE"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "pythonnet-3.2.1.dist-info"
         }
       ]
@@ -2804,19 +2804,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "unknown"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "pywebview-6.2.1.dist-info/licenses/LICENSE"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "pywebview-6.2.1.dist-info"
         }
       ]
@@ -2842,19 +2842,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "win32/license.txt, win32com/License.txt"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "pywin32-311.dist-info"
         }
       ]
@@ -2880,19 +2880,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "pyyaml-6.0.3.dist-info/licenses/LICENSE"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "pyyaml-6.0.3.dist-info"
         }
       ]
@@ -2918,19 +2918,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "requests-2.34.2.dist-info/licenses/LICENSE, requests-2.34.2.dist-info/licenses/NOTICE"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "requests-2.34.2.dist-info"
         }
       ]
@@ -2956,19 +2956,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "restrictedpython-8.5.dist-info/licenses/LICENSE.txt"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "restrictedpython-8.5.dist-info"
         }
       ]
@@ -2994,19 +2994,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "rich-15.0.0.dist-info/licenses/LICENSE"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "rich-15.0.0.dist-info"
         }
       ]
@@ -3030,19 +3030,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "sniffio-1.3.1.dist-info/LICENSE, sniffio-1.3.1.dist-info/LICENSE.APACHE2, sniffio-1.3.1.dist-info/LICENSE.MIT"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "sniffio-1.3.1.dist-info"
         }
       ]
@@ -3068,19 +3068,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "sqlalchemy-2.0.52.dist-info/licenses/LICENSE"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "sqlalchemy-2.0.52.dist-info"
         }
       ]
@@ -3106,19 +3106,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "sse_starlette-3.4.11.dist-info/licenses/AUTHORS, sse_starlette-3.4.11.dist-info/licenses/LICENSE"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "sse_starlette-3.4.11.dist-info"
         }
       ]
@@ -3144,19 +3144,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "starlette-1.6.0.dist-info/licenses/LICENSE.md"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "starlette-1.6.0.dist-info"
         }
       ]
@@ -3182,19 +3182,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "taskiq-0.13.0.dist-info/licenses/LICENSE"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "taskiq-0.13.0.dist-info"
         }
       ]
@@ -3220,19 +3220,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "taskiq_dependencies-1.5.7.dist-info/LICENSE"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "taskiq_dependencies-1.5.7.dist-info"
         }
       ]
@@ -3258,19 +3258,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "tenacity-9.1.4.dist-info/licenses/LICENSE"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "tenacity-9.1.4.dist-info"
         }
       ]
@@ -3296,19 +3296,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "truststore-0.10.4.dist-info/licenses/LICENSE"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "truststore-0.10.4.dist-info"
         }
       ]
@@ -3334,19 +3334,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "typing_inspection-0.4.4.dist-info/licenses/LICENSE"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "typing_inspection-0.4.4.dist-info"
         }
       ]
@@ -3372,19 +3372,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "typing_extensions-4.16.0.dist-info/licenses/LICENSE"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "typing_extensions-4.16.0.dist-info"
         }
       ]
@@ -3410,19 +3410,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "urllib3-2.8.0.dist-info/licenses/LICENSE.txt"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "urllib3-2.8.0.dist-info"
         }
       ]
@@ -3448,19 +3448,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "uvicorn-0.52.4.dist-info/licenses/LICENSE.md"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "uvicorn-0.52.4.dist-info"
         }
       ]
@@ -3486,19 +3486,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "watchfiles-1.2.0.dist-info/licenses/LICENSE"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "watchfiles-1.2.0.dist-info"
         }
       ]
@@ -3524,19 +3524,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "websockets-16.1.1.dist-info/licenses/LICENSE"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "websockets-16.1.1.dist-info"
         }
       ]
@@ -3562,19 +3562,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "yarl-1.25.1.dist-info/licenses/LICENSE, yarl-1.25.1.dist-info/licenses/NOTICE"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "yarl-1.25.1.dist-info"
         }
       ]
@@ -3600,19 +3600,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "zstandard-0.25.0.dist-info/licenses/LICENSE"
         },
         {
-          "name": "liuhao:dist-info",
+          "name": "jarvis:dist-info",
           "value": "zstandard-0.25.0.dist-info"
         }
       ]
@@ -3637,23 +3637,23 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "runtime/LICENSE.txt"
         },
         {
-          "name": "liuhao:embedded-in",
+          "name": "jarvis:embedded-in",
           "value": "runtime"
         },
         {
-          "name": "liuhao:evidence",
+          "name": "jarvis:evidence",
           "value": "runtime/LICENSE.txt 第 326 行起含 bzip2 1.0.8 全文"
         }
       ]
@@ -3678,23 +3678,23 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "runtime/LICENSE.txt"
         },
         {
-          "name": "liuhao:embedded-in",
+          "name": "jarvis:embedded-in",
           "value": "runtime"
         },
         {
-          "name": "liuhao:evidence",
+          "name": "jarvis:evidence",
           "value": "runtime/python.exe 的 PE FileVersion；runtime/LICENSE.txt 为 PSF License v2"
         }
       ]
@@ -3719,23 +3719,23 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "runtime/Lib/site-packages/anthropic/_vendor/httpx_aiohttp/LICENSE"
         },
         {
-          "name": "liuhao:embedded-in",
+          "name": "jarvis:embedded-in",
           "value": "anthropic 1.3.0"
         },
         {
-          "name": "liuhao:evidence",
+          "name": "jarvis:evidence",
           "value": "NOTICE.md 声明 0.2.0 / BSD-3-Clause，LICENSE 随包"
         }
       ]
@@ -3760,23 +3760,23 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "licenses/expat-MIT.txt"
         },
         {
-          "name": "liuhao:embedded-in",
+          "name": "jarvis:embedded-in",
           "value": "runtime"
         },
         {
-          "name": "liuhao:evidence",
+          "name": "jarvis:evidence",
           "value": "pyexpat.EXPAT_VERSION=expat_2.8.3；全文已补齐到 licenses/expat-MIT.txt"
         }
       ]
@@ -3801,23 +3801,23 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "licenses/libffi-MIT.txt"
         },
         {
-          "name": "liuhao:embedded-in",
+          "name": "jarvis:embedded-in",
           "value": "runtime"
         },
         {
-          "name": "liuhao:evidence",
+          "name": "jarvis:evidence",
           "value": "runtime/DLLs/libffi-8.dll 存在；无 FileVersion"
         }
       ]
@@ -3842,23 +3842,23 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "false"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "(none)"
         },
         {
-          "name": "liuhao:embedded-in",
+          "name": "jarvis:embedded-in",
           "value": "runtime"
         },
         {
-          "name": "liuhao:evidence",
+          "name": "jarvis:evidence",
           "value": "liblzma 主体为公版；无许可证文本随包，公版不强制署名"
         }
       ]
@@ -3883,23 +3883,23 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "licenses/libmpdec-BSD-2-Clause.txt"
         },
         {
-          "name": "liuhao:embedded-in",
+          "name": "jarvis:embedded-in",
           "value": "runtime"
         },
         {
-          "name": "liuhao:evidence",
+          "name": "jarvis:evidence",
           "value": "decimal.__libmpdec_version__=2.5.1；全文已补齐到 licenses/libmpdec-BSD-2-Clause.txt"
         }
       ]
@@ -3924,23 +3924,23 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "runtime/Lib/site-packages/lxml-6.1.3.dist-info/licenses/LICENSES.txt"
         },
         {
-          "name": "liuhao:embedded-in",
+          "name": "jarvis:embedded-in",
           "value": "runtime"
         },
         {
-          "name": "liuhao:evidence",
+          "name": "jarvis:evidence",
           "value": "etree.LIBXML_COMPILED_VERSION 已实测；LICENSES.txt 含 MIT 全文"
         }
       ]
@@ -3965,23 +3965,23 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "runtime/Lib/site-packages/lxml-6.1.3.dist-info/licenses/LICENSES.txt"
         },
         {
-          "name": "liuhao:embedded-in",
+          "name": "jarvis:embedded-in",
           "value": "runtime"
         },
         {
-          "name": "liuhao:evidence",
+          "name": "jarvis:evidence",
           "value": "etree.LIBXSLT_COMPILED_VERSION 已实测；LICENSES.txt 含 MIT 全文"
         }
       ]
@@ -4006,23 +4006,23 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "runtime/Lib/site-packages/aiohttp-3.14.4.dist-info/licenses/vendor/llhttp/LICENSE"
         },
         {
-          "name": "liuhao:embedded-in",
+          "name": "jarvis:embedded-in",
           "value": "aiohttp 3.14.4"
         },
         {
-          "name": "liuhao:evidence",
+          "name": "jarvis:evidence",
           "value": "vendor/llhttp/LICENSE 为 MIT 全文；版本未标注"
         }
       ]
@@ -4047,23 +4047,23 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "licenses/Microsoft-VC-Runtime.txt"
         },
         {
-          "name": "liuhao:embedded-in",
+          "name": "jarvis:embedded-in",
           "value": "runtime"
         },
         {
-          "name": "liuhao:evidence",
+          "name": "jarvis:evidence",
           "value": "PE FileVersion 14.44.35211.0；可再发行组件声明随包"
         }
       ]
@@ -4088,23 +4088,23 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "licenses/Apache-2.0.txt"
         },
         {
-          "name": "liuhao:embedded-in",
+          "name": "jarvis:embedded-in",
           "value": "runtime"
         },
         {
-          "name": "liuhao:evidence",
+          "name": "jarvis:evidence",
           "value": "PE FileVersion 3.5.8；ssl.OPENSSL_VERSION=OpenSSL 3.5.8"
         }
       ]
@@ -4129,23 +4129,23 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "licenses/SQLite-Public-Domain.txt"
         },
         {
-          "name": "liuhao:embedded-in",
+          "name": "jarvis:embedded-in",
           "value": "runtime"
         },
         {
-          "name": "liuhao:evidence",
+          "name": "jarvis:evidence",
           "value": "sqlite3.sqlite_version 与 PE FileVersion 均为 3.53.1；公版声明随包"
         }
       ]
@@ -4170,23 +4170,23 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "licenses/Tcl-Tk-license.terms, runtime/tcl/tk8.6/license.terms"
         },
         {
-          "name": "liuhao:embedded-in",
+          "name": "jarvis:embedded-in",
           "value": "runtime"
         },
         {
-          "name": "liuhao:evidence",
+          "name": "jarvis:evidence",
           "value": "tcl86t.dll FileVersion=8.6.12；Tcl/Tk license.terms 随包"
         }
       ]
@@ -4211,23 +4211,23 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "licenses/Tcl-Tk-license.terms"
         },
         {
-          "name": "liuhao:embedded-in",
+          "name": "jarvis:embedded-in",
           "value": "runtime"
         },
         {
-          "name": "liuhao:evidence",
+          "name": "jarvis:evidence",
           "value": "随 Tcl 发行版；license.terms 覆盖"
         }
       ]
@@ -4252,23 +4252,23 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "licenses/Tix-License.txt"
         },
         {
-          "name": "liuhao:embedded-in",
+          "name": "jarvis:embedded-in",
           "value": "runtime"
         },
         {
-          "name": "liuhao:evidence",
+          "name": "jarvis:evidence",
           "value": "runtime/tcl/tix8.4.3/tix84.dll 随包；全文取自上游 Tix 8.4.3 源码包 license.terms"
         }
       ]
@@ -4293,23 +4293,23 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "licenses/Tcl-Tk-license.terms, runtime/tcl/tk8.6/license.terms"
         },
         {
-          "name": "liuhao:embedded-in",
+          "name": "jarvis:embedded-in",
           "value": "runtime"
         },
         {
-          "name": "liuhao:evidence",
+          "name": "jarvis:evidence",
           "value": "tk86t.dll FileVersion=8.6.12；license.terms 随包"
         }
       ]
@@ -4334,23 +4334,23 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "licenses/Unicode-License.txt"
         },
         {
-          "name": "liuhao:embedded-in",
+          "name": "jarvis:embedded-in",
           "value": "runtime"
         },
         {
-          "name": "liuhao:evidence",
+          "name": "jarvis:evidence",
           "value": "unicodedata.unidata_version 已实测；全文已补齐到 licenses/Unicode-License.txt"
         }
       ]
@@ -4375,23 +4375,23 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "licenses/zlib-License.txt"
         },
         {
-          "name": "liuhao:embedded-in",
+          "name": "jarvis:embedded-in",
           "value": "runtime"
         },
         {
-          "name": "liuhao:evidence",
+          "name": "jarvis:evidence",
           "value": "zlib.ZLIB_RUNTIME_VERSION 已实测；全文已补齐到 licenses/zlib-License.txt"
         }
       ]
@@ -4416,23 +4416,23 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "licenses/zlib-License.txt, runtime/Lib/site-packages/lxml-6.1.3.dist-info/licenses/LICENSES.txt"
         },
         {
-          "name": "liuhao:embedded-in",
+          "name": "jarvis:embedded-in",
           "value": "lxml 6.1.3"
         },
         {
-          "name": "liuhao:evidence",
+          "name": "jarvis:evidence",
           "value": "LICENSES.txt 声明 **zlib**: zlib-license；全文已补齐到 licenses/zlib-License.txt"
         }
       ]
@@ -4457,23 +4457,23 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "weak-copyleft"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "licenses/adodbapi-LGPL-2.1.txt, licenses/LGPL-2.1.txt"
         },
         {
-          "name": "liuhao:embedded-in",
+          "name": "jarvis:embedded-in",
           "value": "pywin32 311"
         },
         {
-          "name": "liuhao:evidence",
+          "name": "jarvis:evidence",
           "value": "adodbapi/adodbapi.py __version__=2.6.2.0；license.txt 首行为 GNU LGPL v2.1；19 个 .py 源文件随包"
         }
       ]
@@ -4498,23 +4498,23 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "weak-copyleft"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "licenses/LGPL-2.1.txt, licenses/libiconv-NOTICE.txt, licenses/LGPL-SOURCE-OFFER.txt"
         },
         {
-          "name": "liuhao:embedded-in",
+          "name": "jarvis:embedded-in",
           "value": "lxml 6.1.3"
         },
         {
-          "name": "liuhao:evidence",
+          "name": "jarvis:evidence",
           "value": "LICENSES.txt 声明 **iconv**: LGPL 2.1；etree.pyd 内含 libiconv 字符串，随包无 libiconv DLL，判定静态链接；LGPL 全文 + 源码要约 + 重链接步骤已随包"
         }
       ]
@@ -4540,19 +4540,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "licenses/React-MIT.txt"
         },
         {
-          "name": "liuhao:bundle",
+          "name": "jarvis:bundle",
           "value": "console/assets/index-*.js"
         }
       ]
@@ -4578,19 +4578,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "licenses/React-MIT.txt"
         },
         {
-          "name": "liuhao:bundle",
+          "name": "jarvis:bundle",
           "value": "console/assets/index-*.js"
         }
       ]
@@ -4616,19 +4616,19 @@
       ],
       "properties": [
         {
-          "name": "liuhao:license-class",
+          "name": "jarvis:license-class",
           "value": "permissive"
         },
         {
-          "name": "liuhao:license-text-present",
+          "name": "jarvis:license-text-present",
           "value": "true"
         },
         {
-          "name": "liuhao:license-files",
+          "name": "jarvis:license-files",
           "value": "licenses/React-MIT.txt"
         },
         {
-          "name": "liuhao:bundle",
+          "name": "jarvis:bundle",
           "value": "console/assets/index-*.js"
         }
       ]
@@ -4636,7 +4636,7 @@
   ],
   "dependencies": [
     {
-      "ref": "pkg:generic/liuhao-ai-os@0.2.0",
+      "ref": "pkg:generic/jarvis-ai-os@0.2.0",
       "dependsOn": [
         "pkg:pypi/aiohappyeyeballs@2.7.1",
         "pkg:pypi/aiohttp@3.14.4",

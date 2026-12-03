@@ -64,9 +64,9 @@ Jarvis 支持多种预定义角色，每种角色有不同的能力倾向和行�
 除了内置角色，你还可以通过配置创建自定义角色：
 
 ```python
-from liuhao import LiuHaoClient
+from jarvis import JarvisClient
 
-client = LiuHaoClient()
+client = JarvisClient()
 
 agent = client.agents.create(
     name="财务分析师",

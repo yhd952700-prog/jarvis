@@ -95,7 +95,7 @@ BANNED_TERMS = {
     "凭据无效": {"reason": "实际错误文案是「账号或密码不正确」"},
     "本地 LLM 推理，必需": {"reason": "Ollama 是可选项，也可走云端"},
     ":8000": {"reason": "默认端口是 8080"},
-    "鎏灏 X": {
+    "贾维斯": {
         "reason": "旧品牌已收敛为「贾维斯」",
         "allow_line_contains": ["旧称", "历史名称"],
     },
@@ -209,7 +209,7 @@ DIAG_FIELD_SECTIONS = [
 ]
 DIAG_FIELD_SOURCES = [
     BACKEND_SRC / "desktop" / "diagnostics.py",   # diagnosis.json / ports.json / installation.json / db_check.json / static_assets.json
-    BACKEND_SRC / "ai" / "liuhao.py",             # error.log: error_class / errno / dns_host / key_fp / timeout_s
+    BACKEND_SRC / "ai" / "jarvis.py",             # error.log: error_class / errno / dns_host / key_fp / timeout_s
     BACKEND_SRC / "observability" / "boot_report.py",  # bootstrap.log: sqlite_msg / free_bytes / winerror
     BACKEND_SRC / "bootstrap_log.py",             # bootstrap.log: evt
 ]

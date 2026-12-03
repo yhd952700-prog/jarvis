@@ -1,6 +1,6 @@
-"""Structured (JSON-line) logging helpers for LIUHAO reliability signals.
+"""Structured (JSON-line) logging helpers for JARVIS reliability signals.
 
-NON-INTRUSIVE: creates its own logger namespace ``liuhao.reliability`` and does
+NON-INTRUSIVE: creates its own logger namespace ``jarvis.reliability`` and does
 NOT replace or reconfigure the application's root logging. Each record is emitted
 as a single-line JSON object so downstream log shippers / Loki / ES can parse
 fields directly.
@@ -13,7 +13,7 @@ import sys
 import time
 from typing import Any, Dict
 
-_DEFAULT_LOGGER = "liuhao.reliability"
+_DEFAULT_LOGGER = "jarvis.reliability"
 
 
 class _JsonFormatter(logging.Formatter):

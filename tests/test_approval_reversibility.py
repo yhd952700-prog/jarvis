@@ -25,8 +25,8 @@ from src.workflow.engine import WorkflowRuntime
 
 @pytest.fixture()
 def env(monkeypatch, tmp_path):
-    monkeypatch.setenv("LIUHAO_WORKFLOW_DB", str(tmp_path / "workflow_rev.db"))
-    monkeypatch.setenv("LIUHAO_WORKFLOW_SCHEDULER", "0")
+    monkeypatch.setenv("JARVIS_WORKFLOW_DB", str(tmp_path / "workflow_rev.db"))
+    monkeypatch.setenv("JARVIS_WORKFLOW_SCHEDULER", "0")
     store_module.reset_workflow_stores()
     engine_module.reset_workflow_runtime()
     scheduler_module.reset_workflow_scheduler()

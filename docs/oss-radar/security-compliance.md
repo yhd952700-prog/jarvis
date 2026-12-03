@@ -1,6 +1,6 @@
 # 开源技术雷达 · 第 3 路：安全、合规与隔离
 
-- 调研对象：鎏灏 LIUHAO AI OS（`D:\LiuHao-AI-OS`）
+- 调研对象：贾维斯 JARVIS AI OS（`D:\Jarvis-AI-OS`）
 - 调研日期：2026-11-06（GitHub star / 最近提交均为当日快照）
 - 方法：先读本仓库源码建立能力清单 → 在 GitHub 检索候选 → 逐个打开仓库源码目录、读取 LICENSE 文件原文、用 OSV 查询已公开漏洞
 - 证据口径：只写实际读到的内容。查不到的写"未获取"，不做推断式断言
@@ -38,7 +38,7 @@
 | 23 | 隔离保证裁决（fail-closed） | 有 | `src/plugins/sandbox/assurance.py`（`GENUINE_ISOLATION_BACKENDS`、HIGH/CRITICAL 硬拒） | 依赖后端可用性，Windows 上常退化为 subprocess |
 | 24 | 许可证门禁 | 有（CI 中阻断） | `scripts/verify_oss_licenses.py` + `oss-registry.yaml`（allow / restricted / acknowledged 三档）；`ci.yml:375` 直接执行、无 `\|\| true` | 是否为分支保护的 required check 未验证 |
 | 25 | 依赖漏洞扫描 | 有（非阻断） | `.github/workflows/ci.yml`（Trivy `--exit-code 0`、pip-audit `|| true`） | HIGH/CRITICAL 不阻断 |
-| 26 | 静态安全扫描 | 有（仅 Semgrep 阻断） | CI：Bandit `--severity-level high` 仅产出 SARIF；Semgrep `.semgrep/liuhao.yml` 带 `--error` 才真正阻断（Semgrep 为 LGPL-2.1，作为独立工具使用，不入依赖） | Bandit findings 不阻断发布 |
+| 26 | 静态安全扫描 | 有（仅 Semgrep 阻断） | CI：Bandit `--severity-level high` 仅产出 SARIF；Semgrep `.semgrep/jarvis.yml` 带 `--error` 才真正阻断（Semgrep 为 LGPL-2.1，作为独立工具使用，不入依赖） | Bandit findings 不阻断发布 |
 | 27 | SBOM | 无 | 检索 `cyclonedx/syft/spdx/sbom` 仅命中 `oss-ecosystem/` 调研管线与 `plugins/license/license_plugin.py`，**无生成脚本** | 完全缺位 |
 | 28 | 构建可复现 / 产物签名 / 溯源 | 无 | 检索 `cosign` / `sigstore` / `slsa` 无构建签名实现；`provenance` / `attest` 命中均为审计链或告警配置的无关注释 | 完全缺位 |
 | 29 | 依赖锁定 | 有文件 | `uv.lock`（约 1.18 MB）、`requirements.txt` | CI 用 `pip install -e .`，未 `--require-hashes` / `uv sync --frozen`，锁文件未参与校验 |
@@ -488,7 +488,7 @@ Go/Rust 仓库（rekor、syft、gvisor、trillian、wasmtime、nsjail）的 Rust
 
 ### 3.1 sigstore/rekor + transparency-dev/merkle —— 审计链"第三方可验证"的关键拼图
 
-**为什么是它**：鎏灏的 `external_anchor.py` 已经把 RFC 6962 的树、包含证明、签名树头（STH）验签写完了，缺的不是数学，而是**运营方之外的锚**和**不依赖本仓库代码的验证器**。rekor 提供"签名条目 + SET + 包含/一致性证明"的成熟协议形态，`transparency-dev/merkle` 提供可作对照的 proof 实现。
+**为什么是它**：贾维斯的 `external_anchor.py` 已经把 RFC 6962 的树、包含证明、签名树头（STH）验签写完了，缺的不是数学，而是**运营方之外的锚**和**不依赖本仓库代码的验证器**。rekor 提供"签名条目 + SET + 包含/一致性证明"的成熟协议形态，`transparency-dev/merkle` 提供可作对照的 proof 实现。
 
 **值得借鉴的具体源码**
 - `rekor/pkg/api/entries.go`：`signEntry()` 对**规范化后的 `LogEntryAnon`** 签名（即 SET / Signed Entry Timestamp 语义），把"条目已入日志"变成可离线验证的签名事实；`logEntryFromLeaf()` 展示了从日志叶子重建可验证条目（含 `LogIndex`、`IntegratedTime`、签名根）的完整流程。
@@ -519,7 +519,7 @@ Go/Rust 仓库（rekor、syft、gvisor、trillian、wasmtime、nsjail）的 Rust
 
 对照本仓库 `src/plugins/sandbox/backends/gvisor.py` 的 `_build_runsc_cmd`：它把 `--platform`、`--network=none`、`--rootless`、`--rlimit=...` 放在 `run` 之后，并以 `-- <command>` 结尾 —— **子命令选错、全局 flag 位置错、命令传参方式错**。因此"大概率跑不通"可以升级为"确定跑不通"，且在 Windows 上 `is_available()` 恒为 False。
 
-**关键连带风险**：`src/plugins/sandbox/assurance.py` 把 `GVISOR`/`DOCKER` 视为"真隔离"，而 `manager.py` 的默认顺序是 `GVISOR > SUBPROCESS`。在 Windows 桌面上，两者都不可用时，HIGH/CRITICAL 只能 fail-closed（拒绝执行）或按 `LIUHAO_SANDBOX_ENFORCE` 降级到 `subprocess`（已自述"不是隔离"）。也就是说：**桌面端的不可信代码，目前没有真正的隔离后端**。
+**关键连带风险**：`src/plugins/sandbox/assurance.py` 把 `GVISOR`/`DOCKER` 视为"真隔离"，而 `manager.py` 的默认顺序是 `GVISOR > SUBPROCESS`。在 Windows 桌面上，两者都不可用时，HIGH/CRITICAL 只能 fail-closed（拒绝执行）或按 `JARVIS_SANDBOX_ENFORCE` 降级到 `subprocess`（已自述"不是隔离"）。也就是说：**桌面端的不可信代码，目前没有真正的隔离后端**。
 
 **wasmtime 能补上什么**
 - 跨平台（Windows/macOS/Linux 同一套语义）；WASI 能力白名单（不给 socket/文件就不给）；

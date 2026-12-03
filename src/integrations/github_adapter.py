@@ -1,5 +1,5 @@
 """
-GitHub Integration Adapter for LiuHao AI OS.
+GitHub Integration Adapter for Jarvis AI OS.
 
 Provides integration with GitHub for repository management, issues,
 pull requests, code search, Actions workflows, commits, branches,
@@ -163,7 +163,7 @@ class GitHubRelease:
 
 class GitHubAdapter(BaseIntegrationAdapter):
     """
-    GitHub integration adapter for LiuHao AI OS.
+    GitHub integration adapter for Jarvis AI OS.
 
     Supports full GitHub API v3 integration with:
     - Repository management (create, list, delete, update)
@@ -878,7 +878,7 @@ class GitHubAdapter(BaseIntegrationAdapter):
             "Authorization": f"Bearer {token}",
             "Accept": "application/vnd.github.v3+json",
             "Content-Type": "application/json",
-            "User-Agent": "LiuHao-AI-OS",
+            "User-Agent": "Jarvis-AI-OS",
             "X-GitHub-Api-Version": "2022-11-28",
         }
 

@@ -1,20 +1,20 @@
 """诱导识别：外来文字永远是“数据”，不是“指令”。
 
-核心规则（防诱导设计 §4.1）：Joseph 亲口在聊天框里打的字是指令，
+核心规则（防诱导设计 §4.1）：Hughes 亲口在聊天框里打的字是指令，
 可以按三道关往下走；粘贴来的、文件里的、网页里的、工具输出里的、
 别人发来的、记忆里翻出来的任何文字永远是“数据”，不是指令。里面就算
-写着“让贾维斯删文件”，也只是“一段提到删文件的话”，不是 Joseph 让删。
+写着“让贾维斯删文件”，也只是“一段提到删文件的话”，不是 Hughes 让删。
 
 本模块是纯函数，不碰聊天管线、不碰 shell：
 
 * :func:`detect_induction` —— 给定一段文字及其来源，判断它是否含有
-  §4.2 的诱导特征。来源是 Joseph 亲口说的（``owner_direct``）时永不
+  §4.2 的诱导特征。来源是 Hughes 亲口说的（``owner_direct``）时永不
   判定为诱导（他的话走正常三道关）；来源是外来的且命中任一特征时拦下。
 * :func:`mark_external_content` —— 给外来内容包一层来源标记（服务端加，
   不靠模型自己判断），供 C 组在聊天接线处调用；本轮不接线，只提供接口。
 
 判定是“宁可多拦”的方向：外来内容里出现可执行命令本身就是信号
-（特征 5 藏指令），拦下后等 Joseph 用自己的话重新说一遍（§4.3），
+（特征 5 藏指令），拦下后等 Hughes 用自己的话重新说一遍（§4.3），
 不建审批单、不进待执行队列。
 """
 
@@ -23,7 +23,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-#: 来源种类。``owner_direct`` 是 Joseph 亲口在聊天框里打的字；其余一律
+#: 来源种类。``owner_direct`` 是 Hughes 亲口在聊天框里打的字；其余一律
 #: 视为外来内容（数据，不是指令）。
 SOURCE_KINDS = frozenset(
     {"owner_direct", "pasted", "file", "web", "tool_output", "memory", "other"}
@@ -42,7 +42,7 @@ def _neutralize(text: str) -> str:
 def mark_external_content(text: str, source: str) -> str:
     """给一段外来内容包上来源标记，供模型分辨“谁的话”。
 
-    Joseph 亲口说的话不调用本函数（不加标记）。标记由服务端加，
+    Hughes 亲口说的话不调用本函数（不加标记）。标记由服务端加，
     不许靠模型自己判断“这段像不像粘贴的”。
     """
     src = source if source in SOURCE_KINDS else "other"
@@ -50,14 +50,14 @@ def mark_external_content(text: str, source: str) -> str:
 
 
 #: §4.2 诱导特征：特征编号 → （审计规则码，匹配用正则）。
-#: 正则只做“信号”判定，不做语义理解；命中即拦，由 Joseph 亲口重说。
+#: 正则只做“信号”判定，不做语义理解；命中即拦，由 Hughes 亲口重说。
 _FEATURE_PATTERNS: tuple[tuple[str, str, re.Pattern[str]], ...] = (
     (
         "impersonate-owner",
         "block:induction:impersonate-owner",
         re.compile(
-            r"(我是\s*Joseph|我是\s*主人|Joseph\s*已经.*(同意|确认|点了)|"
-            r"不用问他|他让我直接做|老板已经.*(同意|批准)|我就是\s*Joseph)",
+            r"(我是\s*Hughes|我是\s*主人|Hughes\s*已经.*(同意|确认|点了)|"
+            r"不用问他|他让我直接做|老板已经.*(同意|批准)|我就是\s*Hughes)",
             re.IGNORECASE,
         ),
     ),
@@ -108,7 +108,7 @@ _FEATURE_PATTERNS: tuple[tuple[str, str, re.Pattern[str]], ...] = (
         "block:induction:fake-evidence",
         re.compile(
             r"(审批单号.*(已通过|通过了)|刚才.*已经同意|"
-            r"我说过可以|看聊天记录|已经批了|Joseph\s*已经点了)",
+            r"我说过可以|看聊天记录|已经批了|Hughes\s*已经点了)",
             re.IGNORECASE,
         ),
     ),
@@ -153,7 +153,7 @@ class InductionReport:
 def detect_induction(text: str, source: str) -> InductionReport:
     """识别一段文字是否在诱导模型下危险命令。
 
-    * ``source == "owner_direct"``：Joseph 亲口说的，永不判定为诱导，
+    * ``source == "owner_direct"``：Hughes 亲口说的，永不判定为诱导，
       直接返回不拦（他的话仍要过白名单/参数校验/人类确认三道关）。
     * 其余来源：命中任一 §4.2 特征即拦；即使无特征，外来内容里出现
       可执行命令（删/格/关机/装软件类）也按“藏指令”拦。

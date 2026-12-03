@@ -27,12 +27,12 @@ PASSWORD = "<redacted>"
 def env(tmp_path, monkeypatch):
     base = tmp_path
     values = {
-        "LIUHAO_HUMAN_IDENTITIES_BACKEND": "file",
-        "LIUHAO_HUMAN_IDENTITIES_FILE": str(base / "identities.json"),
-        "LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY": "workbench-groups-test-key",
-        "LIUHAO_AUTH_SECRETS_FILE": str(base / "auth_secrets.json"),
-        "LIUHAO_WORKBENCH_DB": str(base / "workbench.db"),
-        "LIUHAO_DATA_DIR": str(base / "data"),
+        "JARVIS_HUMAN_IDENTITIES_BACKEND": "file",
+        "JARVIS_HUMAN_IDENTITIES_FILE": str(base / "identities.json"),
+        "JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY": "workbench-groups-test-key",
+        "JARVIS_AUTH_SECRETS_FILE": str(base / "auth_secrets.json"),
+        "JARVIS_WORKBENCH_DB": str(base / "workbench.db"),
+        "JARVIS_DATA_DIR": str(base / "data"),
     }
     for key, value in values.items():
         monkeypatch.setenv(key, value)

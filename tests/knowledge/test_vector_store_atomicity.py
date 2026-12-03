@@ -12,14 +12,14 @@ from src.knowledge.documents import KnowledgeDocumentService
 from src.knowledge.vector_store import PersistentVectorStore, VectorStore
 
 _PROVIDER_ENVS = (
-    "LIUHAO_EMBEDDING_PROVIDER",
-    "LIUHAO_EMBEDDING_MODEL",
-    "LIUHAO_EMBEDDING_API_KEY",
-    "LIUHAO_KNOWLEDGE_ALLOW_MOCK",
+    "JARVIS_EMBEDDING_PROVIDER",
+    "JARVIS_EMBEDDING_MODEL",
+    "JARVIS_EMBEDDING_API_KEY",
+    "JARVIS_KNOWLEDGE_ALLOW_MOCK",
     "OPENAI_API_KEY",
     "OPENAI_BASE_URL",
     "OLLAMA_BASE_URL",
-    "LIUHAO_OLLAMA_BASE_URL",
+    "JARVIS_OLLAMA_BASE_URL",
 )
 
 
@@ -27,9 +27,9 @@ _PROVIDER_ENVS = (
 def dev_mock_env(monkeypatch):
     for name in _PROVIDER_ENVS:
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("LIUHAO_ENV", "development")
-    monkeypatch.setenv("LIUHAO_KNOWLEDGE_ALLOW_MOCK", "1")
-    monkeypatch.setenv("LIUHAO_EMBEDDING_PROVIDER", "mock")
+    monkeypatch.setenv("JARVIS_ENV", "development")
+    monkeypatch.setenv("JARVIS_KNOWLEDGE_ALLOW_MOCK", "1")
+    monkeypatch.setenv("JARVIS_EMBEDDING_PROVIDER", "mock")
     return monkeypatch
 
 
@@ -45,7 +45,7 @@ class _SlowEmbedder:
 
 def _long_text() -> str:
     # 2000 字符 -> 5 个 512 字符窗口（步长 462）；尾部标记只存在于长版本。
-    body = ("鎏灏知识库旧版本内容。" * 200) + "旧版本尾部秘密标记"
+    body = ("贾维斯知识库旧版本内容。" * 200) + "旧版本尾部秘密标记"
     return body
 
 

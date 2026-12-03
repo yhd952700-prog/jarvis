@@ -1,4 +1,4 @@
-# 《鎏灏全球开源能力数据库》—— 安全能力（权限策略 + 代码扫描）
+# 《贾维斯全球开源能力数据库》—— 安全能力（权限策略 + 代码扫描）
 # 对应基因：safety-capability
 # 缺口（来自 genebank/GENE-MAP.yaml）：
 #   1) Network 内核改为真实投递后，**出向管控成为新的空白**；
@@ -24,10 +24,10 @@ entries:
       关键在 **policy 与 enforcement 分离**：matcher 是一段可被解释的表达式，
       因此同一套引擎能表达 ACL、RBAC、ABAC、RESTful 等多种模型，改权限不用改代码。
       这正好是"策略可被审查"这件事的最小可行形态。
-    enhances_liuhao: "partial"
+    enhances_jarvis: "partial"
     absorbable: >
       不是引入 casbin 替换 Policy Kernel —— 那会破坏已实现的 ABAC 语义。
-      可吸收的是 **PERM 分层本身**：若鎏灏的策略定义能被表达为「匹配器 + 效应」的配置文件，
+      可吸收的是 **PERM 分层本身**：若贾维斯的策略定义能被表达为「匹配器 + 效应」的配置文件，
       Policy Controlled 维度（DoD 七维之一）就从"代码里有 if"变成"有一条可列举的规则"。
     needs_refactor: light
     integration_plan: >
@@ -55,9 +55,9 @@ entries:
     technical_value: >
       Rego 是声明式、可部分求值的查询语言 —— 同一份策略既能做「允许/拒绝」判断，
       也能反查「哪些输入会命中某规则」，后者对审计与解释性极有价值。
-    enhances_liuhao: "partial"
+    enhances_jarvis: "partial"
     absorbable: >
-      「策略可反查」的能力。鎏灏当前策略只能正向判定；
+      「策略可反查」的能力。贾维斯当前策略只能正向判定；
       若能做到"列出满足某策略的所有 agent"，治理层（LHX-L-009）会多出一个真抓手。
     needs_refactor: heavy
     integration_plan: >
@@ -83,16 +83,16 @@ entries:
     technical_value: >
       规则写成"看起来像目标代码"的匹配式，因此规则可读、可版本化、可由安全团队独立维护，
       不必为每种语言写 AST walker。适合把"本项目禁止哪些写法"固化成可执行规则。
-    enhances_liuhao: "yes"
+    enhances_jarvis: "yes"
     absorbable: >
       **以外部进程方式调用即可，不要 fork。** 真正要落地的是规则集本身：
-      把鎏灏的架构约束写成 semgrep 规则 —— 例如禁止内核层 import src.ai、
+      把贾维斯的架构约束写成 semgrep 规则 —— 例如禁止内核层 import src.ai、
       禁止新增 API 前缀逃出 RESERVED_PREFIXES、禁止 ExecutionEngine 直连具体工具实现。
       现有这些约束若只存在于文档里，就不是约束；写成规则才能在 CI 里拦住。
     needs_refactor: none
     integration_plan: >
       独立进程调用（不经由 import），因此 **不触发 LGPL 的同进程分发条款**：
-      在 CI 增加一个 lint job 跑 semgrep --config <鎏灏规则集>，失败即阻断。
+      在 CI 增加一个 lint job 跑 semgrep --config <贾维斯规则集>，失败即阻断。
       规则集落 oss-ecosystem/pipeline/semgrep-rules/。首次上线先用 warn 模式跑一轮，
       统计误报后再转 error，避免一次性 tc 红。
     license: LGPL-2.1
@@ -117,7 +117,7 @@ entries:
     language: Python
     function: Python 专用的 AST 安全缺陷扫描器，检测硬编码凭证、eval、不安全反序列化等。
     technical_value: 针对 Python 标准库危险用法的检测规则库成熟，接入成本低。
-    enhances_liuhao: "yes"
+    enhances_jarvis: "yes"
     absorbable: >
       无需吸收代码 —— 工具本身早已在用（本地产物 bandit-report.json 一度存在），
       缺的从来不是工具而是流程：把 bandit 从"偶尔跑一次"变成"每次提交必跑且失败即阻断"。

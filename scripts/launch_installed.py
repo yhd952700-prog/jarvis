@@ -3,10 +3,10 @@
 
 为什么单独一个入口
 ------------------
-仓库里直接跑 ``start-liuhao.bat`` 时，所有运行数据都落在仓库根（身份登记表、
+仓库里直接跑 ``start-jarvis.bat`` 时，所有运行数据都落在仓库根（身份登记表、
 登录凭据、模型配置 SQLite、对话库、审计库、JWT 吊销库……）。装到
-``%LOCALAPPDATA%\\LiuHao\\app`` 之后，这些文件必须改落到
-``%LOCALAPPDATA%\\LiuHao\\data``，否则：
+``%LOCALAPPDATA%\\Jarvis\\app`` 之后，这些文件必须改落到
+``%LOCALAPPDATA%\\Jarvis\\data``，否则：
 
 * 升级覆盖 ``app`` 时会顺带把用户数据一起换掉；
 * 卸载时无法把「程序」和「我的数据」分开处理；
@@ -14,13 +14,13 @@
 
 本入口只做三件事，不改任何业务代码：
 
-1. 创建并锁定用户数据目录（可用 ``LIUHAO_DATA_DIR`` 覆盖，便于测试隔离）；
+1. 创建并锁定用户数据目录（可用 ``JARVIS_DATA_DIR`` 覆盖，便于测试隔离）；
 2. 首次生成并持久化机器级密钥（JWT 签名密钥、人类身份注册表完整性密钥），
    之后每次启动原样复用；
-3. 先跑首次运行向导（已配置则秒退），再由 ``scripts/start_liuhao.py`` 拉起
+3. 先跑首次运行向导（已配置则秒退），再由 ``scripts/start_jarvis.py`` 拉起
    网关 + 驾驶舱并打开浏览器。
 
-除 ``--skip-wizard`` / ``--console`` 外的参数全部原样转交给 ``start_liuhao.py``
+除 ``--skip-wizard`` / ``--console`` 外的参数全部原样转交给 ``start_jarvis.py``
 （例如 ``--no-browser``、``--backend-only``、``--https``）。
 
 首启默认走**图形化向导**（``scripts/first_run_gui.py``，tkinter）：不读 stdin，
@@ -53,9 +53,9 @@ from src.upgrade.startup_guard import (  # noqa: E402
     check_startup_data,
 )
 
-#: 用户数据根。测试/排障可用 ``LIUHAO_DATA_DIR`` 指到临时目录。
-DATA_DIR_ENV = "LIUHAO_DATA_DIR"
-DEFAULT_DATA_DIR = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "LiuHao" / "data"
+#: 用户数据根。测试/排障可用 ``JARVIS_DATA_DIR`` 指到临时目录。
+DATA_DIR_ENV = "JARVIS_DATA_DIR"
+DEFAULT_DATA_DIR = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "Jarvis" / "data"
 
 #: 安装包里的驾驶舱构建产物（网关单端口直接服务它）。
 CONSOLE_DIST = APP_ROOT / "console"
@@ -75,7 +75,7 @@ DATA_DIR_MARKER = APP_ROOT / "data-dir.txt"
 def _marker_data_dir() -> Path | None:
     """读取安装器写下的 ``data-dir.txt``，返回数据目录。
 
-    编码规则（与 installer\\liuhao.iss 的写入端一一对应）：
+    编码规则（与 installer\\jarvis.iss 的写入端一一对应）：
 
     * 新版（0.1.1 起）：UTF-8 **带 BOM**。BOM 是"这是 UTF-8"的确证，避免把
       UTF-8 中文路径误按系统 ANSI（GBK/cp1252）解码成另一个目录。
@@ -133,7 +133,7 @@ def _app_version() -> str:
         return "unknown"
 
 
-#: 启动器自己的日志。和网关日志（``logs/liuhao.log``）分开：这一份专门记录
+#: 启动器自己的日志。和网关日志（``logs/jarvis.log``）分开：这一份专门记录
 #: "首启向导有没有跑完、卡在哪、为什么退出"，即使网关一次都没起来也要有。
 LAUNCHER_LOG_NAME = "logs/launcher.log"
 
@@ -151,10 +151,10 @@ _LOG_HANDLE: TextIO | None = None
 #:
 #: 为什么默认关闭：安装版把身份登记表/凭据/审计库全部钉在数据目录，但
 #: ``setdefault`` 会让**机器级**环境变量悄悄改写这些位置——实测一台机器上
-#: 残留的 ``LIUHAO_HUMAN_IDENTITIES_DB`` 能把已安装产品指回开发仓库，
+#: 残留的 ``JARVIS_HUMAN_IDENTITIES_DB`` 能把已安装产品指回开发仓库，
 #: 结果向导以为"已有账号"、用户却一个都登不进去。必须显式 opt-in 才让
 #: 外部变量覆盖，否则一律回到数据目录并打印被忽略的值。
-ALLOW_ENV_OVERRIDE = "LIUHAO_ALLOW_ENV_OVERRIDE"
+ALLOW_ENV_OVERRIDE = "JARVIS_ALLOW_ENV_OVERRIDE"
 
 
 class _Tee:
@@ -208,7 +208,7 @@ def start_launcher_log(data_dir: Path) -> Path:
         _RAW_STDOUT = open(os.devnull, "w", encoding="utf-8")
         # 子进程（网关 / node）据此加 CREATE_NO_WINDOW 并把输出写进日志，
         # 否则从 pythonw 拉起 console 子系统的 python.exe 会再弹一个黑窗。
-        os.environ["LIUHAO_HEADLESS"] = "1"
+        os.environ["JARVIS_HEADLESS"] = "1"
     if sys.stderr is None:
         sys.stderr = sys.stdout
     raw_out = _RAW_STDOUT if _RAW_STDOUT is not None else sys.stdout
@@ -256,7 +256,7 @@ _LEGACY_FILES = (
     ("personal_context.db", "personal_context.db"),
     ("personal_context.db-wal", "personal_context.db-wal"),
     ("personal_context.db-shm", "personal_context.db-shm"),
-    (".liuhao_jwt_revocation.db", "liuhao_jwt_revocation.db"),
+    (".jarvis_jwt_revocation.db", "jarvis_jwt_revocation.db"),
     ("config/auth_secrets.json", "config/auth_secrets.json"),
     ("config/human_identities.json", "config/human_identities.json"),
 )
@@ -414,14 +414,14 @@ def _ensure_app_env(path: Path) -> None:
         _tighten_private_file(path)
         return
     body = (
-        "# 由 LiuHao 安装版首次启动生成；升级不会覆盖本文件。\n"
+        "# 由 Jarvis 安装版首次启动生成；升级不会覆盖本文件。\n"
         "# 修改后重启应用生效。\n"
         "APP_ENV=production\n"
         "LOG_LEVEL=info\n"
         "# 安装形态默认启用内核策略闸（生产至少武装 CRITICAL，见 D24）。\n"
-        "# 临时退回记录模式时把值留空后重启：LIUHAO_KERNEL_POLICY_ENFORCE=\n"
-        "LIUHAO_KERNEL_POLICY_ENFORCE=CRITICAL\n"
-        f"LIUHAO_JWT_SECRET={secrets.token_urlsafe(48)}\n"
+        "# 临时退回记录模式时把值留空后重启：JARVIS_KERNEL_POLICY_ENFORCE=\n"
+        "JARVIS_KERNEL_POLICY_ENFORCE=CRITICAL\n"
+        f"JARVIS_JWT_SECRET={secrets.token_urlsafe(48)}\n"
         f"SECRET_KEY={secrets.token_urlsafe(32)}\n"
     )
     path.write_text(body, encoding="utf-8")
@@ -554,41 +554,41 @@ def data_path_env(data_dir: Path) -> dict[str, Path]:
     return {
         # 数据目录本身：子进程（网关 / 升级器 / 向导）必须与启动器解析到同一处，
         # 否则安装版升级会去 %LOCALAPPDATA% 找数据。
-        "LIUHAO_DATA_DIR": data_dir,
+        "JARVIS_DATA_DIR": data_dir,
         # 员工、目标、项目、工作区文件、JWT 吊销库
-        "LIUHAO_WORKSPACE_ROOT": data_dir / "workspace",
+        "JARVIS_WORKSPACE_ROOT": data_dir / "workspace",
         # 人类身份登记表 + 登录凭据
-        "LIUHAO_HUMAN_IDENTITIES_FILE": data_dir / "config" / "human_identities.json",
-        "LIUHAO_AUTH_SECRETS_FILE": data_dir / "config" / "auth_secrets.json",
+        "JARVIS_HUMAN_IDENTITIES_FILE": data_dir / "config" / "human_identities.json",
+        "JARVIS_AUTH_SECRETS_FILE": data_dir / "config" / "auth_secrets.json",
         # 模型配置（API Key 以 AES-256-GCM 加密落盘）
-        "LIUHAO_MODEL_CONFIG_DB": data_dir / "data" / "model_registry.sqlite3",
-        "LIUHAO_MODEL_CONFIG_KEY_FILE": data_dir / "data" / "model_config.key",
+        "JARVIS_MODEL_CONFIG_DB": data_dir / "data" / "model_registry.sqlite3",
+        "JARVIS_MODEL_CONFIG_KEY_FILE": data_dir / "data" / "model_config.key",
         # 对话历史 / 审计证据 / JWT 吊销
         "CONVERSATION_DB_PATH": data_dir / "conversation_store.db",
         "AUDIT_DB_PATH": data_dir / "audit_store.db",
         "AUDIT_DB_BACKUP_PATH": data_dir / "audit_store.db.backup",
-        "LIUHAO_JWT_REVOCATION_DB": data_dir / "liuhao_jwt_revocation.db",
+        "JARVIS_JWT_REVOCATION_DB": data_dir / "jarvis_jwt_revocation.db",
         # 记忆 / 个人上下文 / 知识库向量 / 告警
         "MEMORY_DB_PATH": data_dir / "memory_store.db",
         "PERSONAL_CONTEXT_DB_PATH": data_dir / "personal_context.db",
-        "LIUHAO_KNOWLEDGE_DB": data_dir / "data" / "knowledge_vectors.sqlite3",
-        "LIUHAO_ALERTS_STORE_PATH": data_dir / "data" / "observability" / "alerts.json",
+        "JARVIS_KNOWLEDGE_DB": data_dir / "data" / "knowledge_vectors.sqlite3",
+        "JARVIS_ALERTS_STORE_PATH": data_dir / "data" / "observability" / "alerts.json",
     }
 
 
 def _configure_paths(data_dir: Path) -> None:
     """把内核与网关的持久化位置全部指向数据目录。
 
-    默认**强制**落在数据目录：机器级/用户级残留的 ``LIUHAO_*`` 变量不得把
+    默认**强制**落在数据目录：机器级/用户级残留的 ``JARVIS_*`` 变量不得把
     已安装产品指回开发仓库（见 :data:`ALLOW_ENV_OVERRIDE`）。运维/测试若确实
-    需要重定向，显式设置 ``LIUHAO_ALLOW_ENV_OVERRIDE=1`` 后原变量优先。
+    需要重定向，显式设置 ``JARVIS_ALLOW_ENV_OVERRIDE=1`` 后原变量优先。
     """
     for key, value in data_path_env(data_dir).items():
         _pin_path(key, value)
     # 网关单端口模式需要显式指向驾驶舱产物，否则会去找仓库里的
     # apps/console/console/dist。
     if CONSOLE_DIST.is_dir():
-        os.environ.setdefault("LIUHAO_CONSOLE_DIST", str(CONSOLE_DIST))
+        os.environ.setdefault("JARVIS_CONSOLE_DIST", str(CONSOLE_DIST))
 
 
 def _ensure_identity_registry(data_dir: Path) -> None:
@@ -610,7 +610,7 @@ def _ensure_identity_registry(data_dir: Path) -> None:
 def _ensure_logging_config(data_dir: Path) -> Path:
     """在数据目录生成运行时日志配置，把两个日志文件钉在数据目录。
 
-    仓库里的 ``config/logging.yaml`` 用相对路径 ``logs/liuhao.log`` 与
+    仓库里的 ``config/logging.yaml`` 用相对路径 ``logs/jarvis.log`` 与
     ``logs/error.log``。安装版若原样使用，日志会落进程序目录（卸载时被删、
     升级时被覆盖），所以复制一份并把路径替换为数据目录的绝对路径。
     """
@@ -624,7 +624,7 @@ def _ensure_logging_config(data_dir: Path) -> Path:
     # 再包一层双引号，生成的是合法 YAML 标量而不是裸字符串。
     log_root = str(data_dir / "logs").replace("\\", "/").replace('"', '\\"')
     text = text.replace(
-        "filename: logs/liuhao.log", f'filename: "{log_root}/liuhao.log"'
+        "filename: logs/jarvis.log", f'filename: "{log_root}/jarvis.log"'
     ).replace(
         "filename: logs/error.log", f'filename: "{log_root}/error.log"'
     )
@@ -702,7 +702,7 @@ def prepare_environment() -> tuple[Path, Path]:
             f"内部最深文件还要再占用 {DATA_REL_MAX} 个字符）。"
             "Windows 单条路径上限为 "
             f"{MAX_PATH_LIMIT + 1} 个字符，首次启动就无法写入。"
-            f"请改用更短的目录（例如 D:\\LiuHaoData），或用环境变量 {DATA_DIR_ENV} 指定。"
+            f"请改用更短的目录（例如 D:\\JarvisData），或用环境变量 {DATA_DIR_ENV} 指定。"
         )
 
     # 启动门禁：数据目录由更高 schema 写入时拒绝启动。必须跑在任何写入
@@ -729,7 +729,7 @@ def prepare_environment() -> tuple[Path, Path]:
     # 目录"存在"不等于"可写"：父目录被 ACL 拒绝、设了只读或磁盘满时，
     # mkdir(exist_ok=True) 会成功，真正写 app.env/密钥时才炸。这里先在数据
     # 目录本身写一个探针文件，把失败提前成一条中文可行动提示（fail-closed）。
-    probe = data_dir / ".liuhao-write-probe.tmp"
+    probe = data_dir / ".jarvis-write-probe.tmp"
     try:
         probe.write_text("probe", encoding="utf-8")
         probe.unlink()
@@ -778,28 +778,28 @@ def prepare_environment() -> tuple[Path, Path]:
             f"或用环境变量 {DATA_DIR_ENV} 指向另一个可写目录。"
         ) from exc
 
-    inherited_key = (os.environ.get("LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY") or "").strip()
+    inherited_key = (os.environ.get("JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY") or "").strip()
     if inherited_key and inherited_key != integrity_key and not _env_override_allowed():
         print(
-            "[config] 忽略外部设置的 LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY"
+            "[config] 忽略外部设置的 JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY"
             f"（与数据目录 {data_dir / INTEGRITY_KEY_FILE} 内的密钥不一致），"
             f"改用数据目录密钥；确需覆盖请设置 {ALLOW_ENV_OVERRIDE}=1。",
             file=sys.stderr,
         )
     if not inherited_key or not _env_override_allowed():
-        os.environ["LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY"] = integrity_key
+        os.environ["JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY"] = integrity_key
     os.environ.setdefault("APP_ENV", "production")
     os.environ.setdefault("LOG_LEVEL", "info")
-    # 安装版只有一个网关进程、没有独立的 liuhao-scheduler 进程：生产环境默认
+    # 安装版只有一个网关进程、没有独立的 jarvis-scheduler 进程：生产环境默认
     # 不托管排程器，会让提醒 / 例程 / 每天 03:00 自动备份在安装版里永远不触
     # 发（走查 F15：网关日志三次“按配置不在网关内托管”，到点提醒 3 分钟后
     # 仍未触发）。显式让网关在进程内托管排程器；外部已显式设置时 setdefault
     # 不覆盖，保留回退开关。supervisor 多 worker 部署不用这个启动器，不受影响。
-    os.environ.setdefault("LIUHAO_GATEWAY_SCHEDULER", "1")
+    os.environ.setdefault("JARVIS_GATEWAY_SCHEDULER", "1")
     # 安装形态就是生产形态：D24 要求生产至少武装 CRITICAL 级内核动作。
     # 旧版 app.env 没有这一行，因此不能只改模板，必须在启动器兜底；
     # 外部显式设置为空/其他级别时 setdefault 不覆盖，保留回退开关。
-    os.environ.setdefault("LIUHAO_KERNEL_POLICY_ENFORCE", "CRITICAL")
+    os.environ.setdefault("JARVIS_KERNEL_POLICY_ENFORCE", "CRITICAL")
 
     _configure_paths(data_dir)
     _ensure_identity_registry(data_dir)
@@ -813,19 +813,19 @@ def prepare_environment() -> tuple[Path, Path]:
             f"无法写入运行日志配置：{data_dir / 'config' / 'logging.yaml'}（{exc}）"
         ) from exc
 
-    backend = (os.environ.get("LIUHAO_HUMAN_IDENTITIES_BACKEND") or "").strip().lower()
+    backend = (os.environ.get("JARVIS_HUMAN_IDENTITIES_BACKEND") or "").strip().lower()
     if backend == "sqlite":
         # 该后端下 DB 路径优先于 JSON 登记表：必须钉住，否则机器上残留的
-        # LIUHAO_HUMAN_IDENTITIES_DB 会让向导去读开发仓库里的身份库。
+        # JARVIS_HUMAN_IDENTITIES_DB 会让向导去读开发仓库里的身份库。
         _pin_path(
-            "LIUHAO_HUMAN_IDENTITIES_DB",
+            "JARVIS_HUMAN_IDENTITIES_DB",
             data_dir / "config" / "human_identities.sqlite3",
         )
     else:
         # 未显式选后端时，内核只要看到 DB 路径就会切到 sqlite（"配置了数据库
         # 路径 = 明确意图"）。安装版默认是 JSON 登记表，因此继承来的 DB 路径
         # 必须清掉——既防止误切后端，也防止指向程序目录/开发仓库。
-        _drop_path_env("LIUHAO_HUMAN_IDENTITIES_DB")
+        _drop_path_env("JARVIS_HUMAN_IDENTITIES_DB")
 
     # uvicorn 子进程以程序目录为 cwd 启动时，`-m src.gateway.main` 需要能
     # 找到 src；显式补 PYTHONPATH，避免依赖调用方的环境。
@@ -837,7 +837,7 @@ def prepare_environment() -> tuple[Path, Path]:
     # 托盘壳拉起网关子进程时用它，避免解析到开发机的 .venv 或裸 python。
     installed_python = APP_ROOT / "runtime" / "python.exe"
     if installed_python.is_file():
-        os.environ.setdefault("LIUHAO_DESKTOP_PYTHON", str(installed_python))
+        os.environ.setdefault("JARVIS_DESKTOP_PYTHON", str(installed_python))
 
     return data_dir, logging_config
 
@@ -880,7 +880,7 @@ def report_launch_failure(exc: BaseException) -> int:
         f"       原因：{type(exc).__name__}: {exc}\n"
         "       修复：重新运行安装包，选择「修复安装」；或重新安装到同一位置"
         "（账号与数据会保留，不会被覆盖）。\n"
-        f'       命令："{APP_ROOT / "LiuHao.bat"}"\n'
+        f'       命令："{APP_ROOT / "Jarvis.bat"}"\n'
         f"       日志：{log_path}\n"
     )
     print(message, file=sys.stderr)
@@ -942,7 +942,7 @@ def _arg_api_port(args: list[str]) -> int:
             except ValueError:
                 break
     try:
-        return int((os.environ.get("LIUHAO_API_PORT") or "").strip() or 8080)
+        return int((os.environ.get("JARVIS_API_PORT") or "").strip() or 8080)
     except ValueError:
         return 8080
 
@@ -986,7 +986,7 @@ def _run(data_dir: Path, logging_config: Path, args: list[str]) -> int:
             print("[FAIL] 首次运行需要在命令行窗口里完成向导，但当前没有可交互的终端。")
             print("       请从开始菜单/桌面快捷方式启动（会打开命令行窗口），")
             print("       或在「命令提示符」里执行：")
-            print(f'       "{APP_ROOT / "LiuHao.bat"}" --console')
+            print(f'       "{APP_ROOT / "Jarvis.bat"}" --console')
             print(f"       日志：{LAUNCHER_LOG}")
             return 2
 
@@ -1068,7 +1068,7 @@ def _run(data_dir: Path, logging_config: Path, args: list[str]) -> int:
         else:
             print("已初始化：浏览器会自动打开登录页。")
 
-        # 端口冲突的处理统一由 start_liuhao 负责：有桌面就弹「关掉占用程序再试 /
+        # 端口冲突的处理统一由 start_jarvis 负责：有桌面就弹「关掉占用程序再试 /
         # 换一个端口继续」，没有桌面就打印明确中文。这里只把向导里选过的端口
         # 透传过去（绝不自动顺延）。
         chosen_port = gui.chosen_api_port()
@@ -1076,7 +1076,7 @@ def _run(data_dir: Path, logging_config: Path, args: list[str]) -> int:
             forwarded = _forwarded_with_port(forwarded, chosen_port)
         print(f"日志：{LAUNCHER_LOG}")
 
-    import scripts.start_liuhao as launcher
+    import scripts.start_jarvis as launcher
 
     # 只把「日志 / 子进程 cwd」指向数据目录。``launcher.ROOT`` 必须保持程序目录：
     # ``-m src.gateway`` 的模块导入、``runtime/python.exe``、``console/`` 都靠它。
@@ -1086,7 +1086,7 @@ def _run(data_dir: Path, logging_config: Path, args: list[str]) -> int:
     launcher.LOG_DIR = data_dir / "logs"
     launcher.GATEWAY_CWD = data_dir
 
-    sys.argv = [str(APP_ROOT / "scripts" / "start_liuhao.py"), *forwarded]
+    sys.argv = [str(APP_ROOT / "scripts" / "start_jarvis.py"), *forwarded]
     return launcher.main()
 
 

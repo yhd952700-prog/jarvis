@@ -46,9 +46,9 @@ def _headers() -> dict:
 
 @pytest.fixture(autouse=True)
 def _isolate(tmp_path, monkeypatch):
-    monkeypatch.setenv("LIUHAO_WORKSPACE_ROOT", str(tmp_path))
-    monkeypatch.setenv("LIUHAO_DATA_DIR", str(tmp_path / "data"))
-    monkeypatch.delenv("LIUHAO_DEFAULT_ACCOUNT_ID", raising=False)
+    monkeypatch.setenv("JARVIS_WORKSPACE_ROOT", str(tmp_path))
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.delenv("JARVIS_DEFAULT_ACCOUNT_ID", raising=False)
     AIStateManager._instance = None
     # 目标/员工接口有分钟级限流；这里验的是注入语义，不是限流，重置限流桶。
     import src.gateway.rate_limiter as rate_limiter_module

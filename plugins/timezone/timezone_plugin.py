@@ -1,5 +1,5 @@
 """
-Timezone Handling Plugin for LiuHao AI OS
+Timezone Handling Plugin for Jarvis AI OS
 
 Provides timezone conversion, timezone list, current time in timezone,
 UTC offset info, DST info, and timezone abbreviation lookup.
@@ -205,7 +205,7 @@ class TimezonePlugin(BasePlugin):
             name="timezone",
             version="1.0.0",
             description="Timezone conversion, DST info, and world clock",
-            author="LiuHao AI OS Team",
+            author="Jarvis AI OS Team",
             categories=["time", "utility", "world"],
             keywords=["timezone", "time", "dst", "utc", "conversion", "clock"],
             requires_internet=False,

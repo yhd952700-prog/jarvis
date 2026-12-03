@@ -37,7 +37,7 @@ from src.kernels.memory.backends import (
 )
 from src.kernels.memory import MemoryKernel, MemoryScope, MemoryTier
 
-UNREACHABLE_PG = "postgresql://liuhao:topsecretpw@127.0.0.1:6399/liuhao"
+UNREACHABLE_PG = "postgresql://jarvis:topsecretpw@127.0.0.1:6399/jarvis"
 
 
 def _row(**overrides) -> dict:
@@ -299,11 +299,11 @@ class TestPostgresDialect:
 
 class TestHonestFailure:
     def test_factory_requires_a_dsn(self, monkeypatch):
-        monkeypatch.delenv("LIUHAO_POSTGRES_URL", raising=False)
+        monkeypatch.delenv("JARVIS_POSTGRES_URL", raising=False)
         monkeypatch.delenv("DATABASE_URL", raising=False)
         with pytest.raises(BackendUnavailableError) as exc:
             get_memory_backend("postgres")
-        assert "LIUHAO_POSTGRES_URL" in str(exc.value)
+        assert "JARVIS_POSTGRES_URL" in str(exc.value)
 
     def test_factory_rejects_a_non_postgres_dsn(self):
         """防"声称 postgres 实际跑 sqlite"的静默谎言。"""
@@ -318,7 +318,7 @@ class TestHonestFailure:
     def test_error_message_redacts_the_password(self):
         with pytest.raises(BackendUnavailableError) as exc:
             get_memory_backend(
-                "postgres", "postgresql://liuhao:supersecret@127.0.0.1:6399/liuhao"
+                "postgres", "postgresql://jarvis:supersecret@127.0.0.1:6399/jarvis"
             )
         assert "supersecret" not in str(exc.value)
         assert "***" in str(exc.value)
@@ -329,7 +329,7 @@ class TestHonestFailure:
         assert "DSN" in str(exc.value)
 
     def test_capability_probe_reports_missing_dsn(self, monkeypatch):
-        monkeypatch.delenv("LIUHAO_POSTGRES_URL", raising=False)
+        monkeypatch.delenv("JARVIS_POSTGRES_URL", raising=False)
         monkeypatch.delenv("DATABASE_URL", raising=False)
         ok, reason = postgres_available()
         assert ok is False
@@ -346,14 +346,14 @@ class TestHonestFailure:
         ok, reason = postgres_available(UNREACHABLE_PG)
         assert ok is False
         assert reason  # 必须有原因，不能静默报可用
-        assert "liuhao" in reason  # 指向的库/主机有信息量，便于排查
+        assert "jarvis" in reason  # 指向的库/主机有信息量，便于排查
         assert "topsecretpw" not in reason  # 密码已脱敏，绝不出现在探针输出
 
     def test_dsn_env_precedence(self, monkeypatch):
         monkeypatch.setenv("DATABASE_URL", "postgresql://from-database/db")
-        monkeypatch.setenv("LIUHAO_POSTGRES_URL", "postgresql://from-liuhao/db")
-        assert postgres_url_from_env() == "postgresql://from-liuhao/db"
-        monkeypatch.delenv("LIUHAO_POSTGRES_URL")
+        monkeypatch.setenv("JARVIS_POSTGRES_URL", "postgresql://from-jarvis/db")
+        assert postgres_url_from_env() == "postgresql://from-jarvis/db"
+        monkeypatch.delenv("JARVIS_POSTGRES_URL")
         assert postgres_url_from_env() == "postgresql://from-database/db"
 
 

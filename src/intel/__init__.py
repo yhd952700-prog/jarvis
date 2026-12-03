@@ -1,6 +1,6 @@
-"""鎏灏 · 开源技术情报中心（LIUHAO Open Source Intelligence, OSI）。
+"""贾维斯 · 开源技术情报中心（JARVIS Open Source Intelligence, OSI）。
 
-定位：让鎏灏持续发现、跟踪、评估开源技术。
+定位：让贾维斯持续发现、跟踪、评估开源技术。
 
 铁律：
 

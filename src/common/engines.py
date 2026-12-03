@@ -11,22 +11,20 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+from .env_compat import platform_data_dir
+
 
 def data_dir() -> Path:
     """Jarvis 本机数据目录（与 ``src/gateway/lan_access.py`` 一致的顺序）。
 
-    ``LIUHAO_DATA_DIR`` 优先；Windows 用 ``%LOCALAPPDATA%\\LiuHao\\data``；
-    其余用 ``$XDG_DATA_HOME/liuhao`` 或 ``~/.local/share/liuhao``。
+    ``JARVIS_DATA_DIR`` 优先；Windows 用 ``%LOCALAPPDATA%\\Jarvis\\data``；
+    其余用 ``$XDG_DATA_HOME/jarvis`` 或 ``~/.local/share/jarvis``。
     语音/OCR 模型文件、日历与记账库都落在这里，**不在代码仓里**。
+
+    改名兼容：见 :mod:`common.env_compat` —— 新名（``JARVIS_DATA_DIR`` /
+    ``%LOCALAPPDATA%\\Jarvis\\data``）优先，旧名/旧目录回退。
     """
-    raw = (os.environ.get("LIUHAO_DATA_DIR") or "").strip()
-    if raw:
-        return Path(raw).expanduser()
-    if os.name == "nt":
-        base = Path(os.environ.get("LOCALAPPDATA") or Path.home())
-        return base / "LiuHao" / "data"
-    base = Path(os.environ.get("XDG_DATA_HOME") or (Path.home() / ".local" / "share"))
-    return base / "liuhao"
+    return platform_data_dir()
 
 
 class EngineUnavailableError(RuntimeError):

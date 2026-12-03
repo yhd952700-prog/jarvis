@@ -121,7 +121,7 @@ EXCLUDE_GLOBS = (
     # The ledger is this guard's own rulebook + adjudication registry: it must
     # quote control language to DEFINE the criterion and to record already-
     # adjudicated claims, so scanning it is guaranteed self-noise. It is the
-    # place truth is decided, not a document asserting controls about LIUHAO.
+    # place truth is decided, not a document asserting controls about JARVIS.
     "docs/governance/CONTROL-CLAIM-LEDGER.md",
 )
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

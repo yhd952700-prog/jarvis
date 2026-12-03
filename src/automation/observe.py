@@ -6,7 +6,7 @@
 * **节流**：每 ``OBSERVATION_RATE_LIMIT_WINDOW_SECONDS`` 秒最多采
   ``OBSERVATION_RATE_LIMIT_MAX`` 次，超限直接拒绝，不返回旧数据伪装成新数据；
 * **一键关闭**：``ObservationPolicy.disable()`` 立即关闭，``enable()`` 恢复；
-  环境变量 ``LIUHAO_AUTOMATION_OBSERVE_ENABLED`` 显式设为假值时，进程启动
+  环境变量 ``JARVIS_AUTOMATION_OBSERVE_ENABLED`` 显式设为假值时，进程启动
   就不注册任何观察工具（管理员级硬开关）。
 
 隐私：窗口标题、进程名、可执行路径允许回显给人类，但落审计时只写长度与
@@ -33,7 +33,7 @@ from .contracts import (
 )
 from .gate import AutomationGate
 
-OBSERVE_ENV = "LIUHAO_AUTOMATION_OBSERVE_ENABLED"
+OBSERVE_ENV = "JARVIS_AUTOMATION_OBSERVE_ENABLED"
 
 #: 默认节流：10 秒内最多采 4 次（约 24 次/分钟），足以看当前状态，
 #: 又不至于变成截图式轮询。
@@ -597,7 +597,7 @@ def build_observation_tools(
 
     return [
         Tool(
-            tool_id="liuhao.automation.observation.capture",
+            tool_id="jarvis.automation.observation.capture",
             name="automation.observation.capture",
             version="1.0.0",
             description="只读观察前台窗口（标题/进程/路径/全屏）与元素清单，不注入任何输入",
@@ -617,7 +617,7 @@ def build_observation_tools(
             risk="LOW",
         ),
         Tool(
-            tool_id="liuhao.automation.observation.disable",
+            tool_id="jarvis.automation.observation.disable",
             name="automation.observation.disable",
             version="1.0.0",
             description="一键关闭只读观察（立即生效）",
@@ -630,7 +630,7 @@ def build_observation_tools(
             risk="LOW",
         ),
         Tool(
-            tool_id="liuhao.automation.observation.enable",
+            tool_id="jarvis.automation.observation.enable",
             name="automation.observation.enable",
             version="1.0.0",
             description="重新打开只读观察",
@@ -640,7 +640,7 @@ def build_observation_tools(
             risk="LOW",
         ),
         Tool(
-            tool_id="liuhao.automation.observation.status",
+            tool_id="jarvis.automation.observation.status",
             name="automation.observation.status",
             version="1.0.0",
             description="查询只读观察的开关、节流配额与准入状态",

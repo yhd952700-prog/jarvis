@@ -1,5 +1,5 @@
 """
-Python SDK 高级使用 - LiuHao AI OS SDK 示例
+Python SDK 高级使用 - Jarvis AI OS SDK 示例
 
 本示例演示 Python SDK 的高级功能：
 1. 异步操作
@@ -23,34 +23,34 @@ from enum import Enum
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "src"))
 
-from python_basic_usage import LiuHaoClient
+from python_basic_usage import JarvisClient
 
 
 # ======================================================================
 # 错误类型
 # ======================================================================
 
-class LiuHaoError(Exception):
-    """LiuHao API 错误基类。"""
+class JarvisError(Exception):
+    """Jarvis API 错误基类。"""
     def __init__(self, message: str, code: str = None, status_code: int = None):
         super().__init__(message)
         self.code = code
         self.status_code = status_code
 
 
-class AuthenticationError(LiuHaoError):
+class AuthenticationError(JarvisError):
     """认证错误。"""
     pass
 
 
-class RateLimitError(LiuHaoError):
+class RateLimitError(JarvisError):
     """速率限制错误。"""
     def __init__(self, message: str, retry_after: int = 60):
         super().__init__(message, code="rate_limit_exceeded", status_code=429)
         self.retry_after = retry_after
 
 
-class NotFoundError(LiuHaoError):
+class NotFoundError(JarvisError):
     """资源不存在错误。"""
     def __init__(self, resource: str, resource_id: str):
         super().__init__(f"{resource} '{resource_id}' not found",
@@ -59,7 +59,7 @@ class NotFoundError(LiuHaoError):
         self.resource_id = resource_id
 
 
-class ValidationError(LiuHaoError):
+class ValidationError(JarvisError):
     """验证错误。"""
     def __init__(self, message: str, details: List[Dict[str, Any]] = None):
         super().__init__(message, code="validation_error", status_code=400)
@@ -103,9 +103,9 @@ def with_retry(max_retries: int = 3, base_delay: float = 1.0,
 # 高级客户端
 # ======================================================================
 
-class LiuHaoAdvancedClient(LiuHaoClient):
+class JarvisAdvancedClient(JarvisClient):
     """
-    LiuHao AI OS 高级 Python SDK 客户端。
+    Jarvis AI OS 高级 Python SDK 客户端。
 
     在基础客户端的基础上增加：
     - 异步操作支持
@@ -345,16 +345,16 @@ class LiuHaoAdvancedClient(LiuHaoClient):
 # 异步客户端
 # ======================================================================
 
-class AsyncLiuHaoClient:
+class AsyncJarvisClient:
     """
-    异步版本的 LiuHao 客户端。
+    异步版本的 Jarvis 客户端。
 
     使用 async/await 语法进行异步操作，
     支持并发请求，提高效率。
     """
 
     def __init__(self, api_key: str = None, base_url: str = None):
-        self.api_key = api_key or os.environ.get("LIUHAO_API_KEY", "")
+        self.api_key = api_key or os.environ.get("JARVIS_API_KEY", "")
         self.base_url = base_url or "http://localhost:8000/api/v1"
         self._mock_mode = not self.api_key
         self._mock_agents = {}
@@ -412,7 +412,7 @@ def demo_batch_operations():
     print("=" * 60)
     print()
 
-    client = LiuHaoAdvancedClient()
+    client = JarvisAdvancedClient()
 
     # 批量创建 Agent
     print("批量创建 Agent:")
@@ -473,7 +473,7 @@ def demo_pagination():
     print("=" * 60)
     print()
 
-    client = LiuHaoAdvancedClient()
+    client = JarvisAdvancedClient()
 
     # 先创建一些 Agent
     print("准备数据: 创建 25 个 Agent...")
@@ -526,7 +526,7 @@ def demo_error_handling():
     print("=" * 60)
     print()
 
-    client = LiuHaoAdvancedClient(max_retries=3)
+    client = JarvisAdvancedClient(max_retries=3)
 
     print("错误类型:")
     print()
@@ -580,7 +580,7 @@ def demo_webhooks():
     print("=" * 60)
     print()
 
-    client = LiuHaoAdvancedClient()
+    client = JarvisAdvancedClient()
 
     # 注册事件处理器
     def on_agent_task_completed(payload):
@@ -609,7 +609,7 @@ def demo_webhooks():
     # 创建 Webhook 订阅
     print("创建 Webhook 订阅:")
     webhook = client.create_webhook(
-        url="https://your-app.example.com/webhooks/liuhao",
+        url="https://your-app.example.com/webhooks/jarvis",
         events=["agent.task_completed", "memory.updated", "system.error"],
         secret="your-webhook-secret",
     )
@@ -658,7 +658,7 @@ async def demo_async_operations():
     print("=" * 60)
     print()
 
-    client = AsyncLiuHaoClient()
+    client = AsyncJarvisClient()
 
     # 顺序创建
     print("顺序创建 3 个 Agent:")
@@ -716,7 +716,7 @@ async def demo_async_operations():
 def main():
     """运行所有高级 SDK 示例。"""
     print("\n" + "█" * 60)
-    print("  LiuHao AI OS - Python SDK 高级使用")
+    print("  Jarvis AI OS - Python SDK 高级使用")
     print("█" * 60)
 
     try:

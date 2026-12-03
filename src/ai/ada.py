@@ -1,5 +1,5 @@
 """
-ADA Compute Intelligence for LiuHao AI OS (MASTER-SPEC 33-35).
+ADA Compute Intelligence for Jarvis AI OS (MASTER-SPEC 33-35).
 
 §33 ADA: computational intelligence - Data / SQL / Python / Statistics / Anomaly ...
 §34 Compute Engine pipeline: Question -> Data Discovery -> Permission ->

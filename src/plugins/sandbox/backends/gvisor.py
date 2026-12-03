@@ -1,5 +1,5 @@
 """
-gVisor Sandbox Backend for LiuHao AI OS
+gVisor Sandbox Backend for Jarvis AI OS
 
 Uses Google gVisor (runsc) for kernel-level sandboxing.
 Provides container isolation without full Docker overhead.
@@ -43,7 +43,7 @@ class GVisorBackend(SandboxBackendBase):
         self._runsc_path = shutil.which(runsc_path) or runsc_path
         self._platform = platform
         self._version_cache: Optional[str] = None
-        self._root_dir = Path(tempfile.gettempdir()) / "liuhao_gvisor_sandbox"
+        self._root_dir = Path(tempfile.gettempdir()) / "jarvis_gvisor_sandbox"
 
     @property
     def backend_type(self) -> SandboxBackendType:
@@ -228,7 +228,7 @@ class GVisorBackend(SandboxBackendBase):
             cmd.extend(["--rlimit=nproc=" + str(limits.max_pids)])
 
         # Container ID
-        cmd.append(f"liuhao_{execution_id[:12]}")
+        cmd.append(f"jarvis_{execution_id[:12]}")
 
         # The actual command to run inside the sandbox
         cmd.append("--")
@@ -240,7 +240,7 @@ class GVisorBackend(SandboxBackendBase):
         """Clean up sandbox resources for an execution."""
         try:
             # Kill any lingering runsc process for this execution
-            container_id = f"liuhao_{execution_id[:12]}"
+            container_id = f"jarvis_{execution_id[:12]}"
             subprocess.run(
                 [self._runsc_path, "delete", "--force", container_id],
                 capture_output=True, timeout=5,
@@ -252,7 +252,7 @@ class GVisorBackend(SandboxBackendBase):
     def cleanup_all(self) -> None:
         """Clean up all sandbox resources."""
         try:
-            # Kill all lingering runsc containers with liuhao_ prefix
+            # Kill all lingering runsc containers with jarvis_ prefix
             subprocess.run(
                 [self._runsc_path, "delete", "--all"],
                 capture_output=True, timeout=10,

@@ -2,7 +2,7 @@
 
 三条硬规则：
 
-1. **默认关闭**：环境变量 ``LIUHAO_AUTOMATION_SHELL_ENABLED`` 显式为真
+1. **默认关闭**：环境变量 ``JARVIS_AUTOMATION_SHELL_ENABLED`` 显式为真
    才开；不开时任何 shell 命令都拒绝，不分是谁。
 2. **仅 Owner 可开**：开着也不等于谁都能用 —— 调用方必须是账号树根
    （Owner）。非 Owner 一律拒绝，哪怕全权模式也不放行（全权放的是
@@ -10,7 +10,7 @@
 3. **危险命令单独确认进审批中心**：提权命令一律拒绝（复用
    ``host_command.danger.classify`` 的提权规则，全权也不提权）；危险
    命令（格式化、删库、关机等）不直接执行，先在审批中心建一条待办，
-   Joseph 点了才执行；没点之前命令只停在「待确认」状态。
+   Hughes 点了才执行；没点之前命令只停在「待确认」状态。
 
 本模块只做「判定」，不执行命令、不建审批（建审批由调用方经
 ``src/gateway/decision_approval.py`` 走工作流审批库，保证待办真的
@@ -23,7 +23,7 @@ import os
 from dataclasses import dataclass
 from typing import Optional
 
-SHELL_ENV = "LIUHAO_AUTOMATION_SHELL_ENABLED"
+SHELL_ENV = "JARVIS_AUTOMATION_SHELL_ENABLED"
 
 _TRUTHY = frozenset({"1", "true", "yes", "on"})
 
@@ -46,7 +46,7 @@ def describe_shell() -> dict:
 @dataclass(frozen=True)
 class ShellDecision:
     """Shell 判定：``allowed`` 为 True 才能执行；``deferred`` 为 True 表示
-    已（或应）进审批中心等 Joseph 点确认；其余一律拒绝。"""
+    已（或应）进审批中心等 Hughes 点确认；其余一律拒绝。"""
 
     allowed: bool
     deferred: bool

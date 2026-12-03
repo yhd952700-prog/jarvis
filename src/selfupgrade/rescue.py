@@ -1,7 +1,7 @@
 """救援：在失败路径结束后，保证机器上还能启动一个 known-good。
 
-生成的 ``Rescue-LiuHao.cmd`` 只做三件事：停当前实例、静默重装 known-good、拉起应用。
-它落在 ``D:\\LiuHaoSelfUpgrade\\rescue\\``（测试期）或 ``D:\\LiuHaoData\\upgrade\\rescue\\``
+生成的 ``Rescue-Jarvis.cmd`` 只做三件事：停当前实例、静默重装 known-good、拉起应用。
+它落在 ``D:\\JarvisSelfUpgrade\\rescue\\``（测试期）或 ``D:\\JarvisData\\upgrade\\rescue\\``
 （真机期，需 Boss 授权后由安装流程写）。
 """
 
@@ -29,16 +29,16 @@ def write_rescue(
         raise FileNotFoundError(f"known-good 安装包不存在：{installer}")
 
     runtime = Path(install_dir) / "runtime" / "python.exe"
-    desktop = Path(install_dir) / "scripts" / "liuhao_desktop.py"
-    cmd_path = target_dir / "Rescue-LiuHao.cmd"
+    desktop = Path(install_dir) / "scripts" / "jarvis_desktop.py"
+    cmd_path = target_dir / "Rescue-Jarvis.cmd"
     lines = [
         "@echo off",
         "chcp 65001 >nul",
-        "echo [LiuHao rescue] 安装 known-good ...",
+        "echo [Jarvis rescue] 安装 known-good ...",
         f'if exist "{runtime}" "{runtime}" -m src.desktop stop --root "{install_dir}" --timeout 30',
         f'"{installer}" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR="{install_dir}" /DATA="{data_dir}"',
         f'if exist "{runtime}" start "" "{runtime}" "{desktop}" app',
-        "echo [LiuHao rescue] 完成。",
+        "echo [Jarvis rescue] 完成。",
     ]
     cmd_path.write_text("\r\n".join(lines) + "\r\n", encoding="utf-8-sig")
     (target_dir / "known-good.json").write_text(

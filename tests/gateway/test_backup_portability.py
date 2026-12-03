@@ -23,9 +23,9 @@ def test_model_key_portable_across_different_master_keys(monkeypatch, tmp_path):
     import src.ai.model_config as model_config
 
     source_db = tmp_path / "source.sqlite3"
-    monkeypatch.setenv("LIUHAO_MODEL_CONFIG_KEY", "source-master-key")
-    monkeypatch.setenv("LIUHAO_MODEL_CONFIG_DB", str(source_db))
-    monkeypatch.delenv("LIUHAO_MODEL_CONFIG_KEY_FILE", raising=False)
+    monkeypatch.setenv("JARVIS_MODEL_CONFIG_KEY", "source-master-key")
+    monkeypatch.setenv("JARVIS_MODEL_CONFIG_DB", str(source_db))
+    monkeypatch.delenv("JARVIS_MODEL_CONFIG_KEY_FILE", raising=False)
 
     source = model_config.ModelConfigStore()
     created = source.create(
@@ -40,8 +40,8 @@ def test_model_key_portable_across_different_master_keys(monkeypatch, tmp_path):
     assert secrets == {created["id"]: SOURCE_KEY}
 
     target_db = tmp_path / "target.sqlite3"
-    monkeypatch.setenv("LIUHAO_MODEL_CONFIG_KEY", "target-master-key")
-    monkeypatch.setenv("LIUHAO_MODEL_CONFIG_DB", str(target_db))
+    monkeypatch.setenv("JARVIS_MODEL_CONFIG_KEY", "target-master-key")
+    monkeypatch.setenv("JARVIS_MODEL_CONFIG_DB", str(target_db))
     target = model_config.ModelConfigStore()
     target.import_encrypted_rows(rows)
     # 主密钥不同：原密文在新机解不开，导入端会丢弃这段无效密文
@@ -65,10 +65,10 @@ def test_model_key_portable_across_different_master_keys(monkeypatch, tmp_path):
 def test_employees_survive_cross_machine(monkeypatch, tmp_path):
     from src.ai.employee_store import EmployeeStore
 
-    monkeypatch.setenv("LIUHAO_MODEL_CONFIG_DB", str(tmp_path / "models.sqlite3"))
-    monkeypatch.setenv("LIUHAO_MODEL_CONFIG_KEY", "unit-test-master-key")
+    monkeypatch.setenv("JARVIS_MODEL_CONFIG_DB", str(tmp_path / "models.sqlite3"))
+    monkeypatch.setenv("JARVIS_MODEL_CONFIG_KEY", "unit-test-master-key")
 
-    monkeypatch.setenv("LIUHAO_WORKSPACE_ROOT", str(tmp_path / "source" / "workspace"))
+    monkeypatch.setenv("JARVIS_WORKSPACE_ROOT", str(tmp_path / "source" / "workspace"))
     source = EmployeeStore()
     source.create_employee(
         "member-writer", owner_account_id="member1", role_description="成员负责整理日报"
@@ -82,9 +82,9 @@ def test_employees_survive_cross_machine(monkeypatch, tmp_path):
     assert "other-writer" not in exported_names
     assert {item.get("owner_account_id") for item in exported} == {"member1"}
 
-    monkeypatch.setenv("LIUHAO_WORKSPACE_ROOT", str(tmp_path / "target" / "workspace"))
+    monkeypatch.setenv("JARVIS_WORKSPACE_ROOT", str(tmp_path / "target" / "workspace"))
     target = EmployeeStore()
-    target.create_employee("liuhao-default")  # 新机启动会先种一个默认员工
+    target.create_employee("jarvis-default")  # 新机启动会先种一个默认员工
     assert target.import_employees(exported) == {"restored": len(exported), "skipped": 0}
     restored = target.load("member-writer")
     assert restored is not None

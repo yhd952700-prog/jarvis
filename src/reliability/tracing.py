@@ -1,4 +1,4 @@
-"""Lightweight tracing / span hooks for LIUHAO reliability.
+"""Lightweight tracing / span hooks for JARVIS reliability.
 
 NON-INTRUSIVE: spans are emitted as structured log records (via
 ``structured_log``) and their durations are recorded into a Histogram metric.
@@ -21,11 +21,11 @@ from .metrics import histogram
 from .structured_log import get_struct_logger
 
 _span_duration = histogram(
-    "liuhao_span_duration_seconds",
+    "jarvis_span_duration_seconds",
     "Duration of traced spans in seconds.",
     "seconds",
 )
-_tracer_logger = get_struct_logger("liuhao.reliability.tracing")
+_tracer_logger = get_struct_logger("jarvis.reliability.tracing")
 
 
 class Span:

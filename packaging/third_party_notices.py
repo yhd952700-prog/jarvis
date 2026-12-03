@@ -188,7 +188,7 @@ def collect(site_packages: Path) -> List[Distribution]:
         headers = _parse_headers(metadata.read_text(encoding="utf-8", errors="replace"))
         name = (headers.get("Name") or [dist_info.name.split("-")[0]])[0]
         version = (headers.get("Version") or ["?"])[0]
-        if name.lower() in ("liuhao", "liuhao-ai-os"):
+        if name.lower() in ("jarvis", "jarvis-ai-os"):
             continue
         license_files = _license_files(dist_info, site_packages)
         home = _home_page(headers)

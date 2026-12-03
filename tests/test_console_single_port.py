@@ -590,7 +590,7 @@ class TestClientModesAgreeAcrossTheWire:
 
 def test_api_docs_are_closed_by_default_and_open_only_with_dev_switch(monkeypatch):
     """/docs 与 /openapi.json 默认按生产处理，只有显式开发开关才开放。"""
-    monkeypatch.delenv("LIUHAO_HTTP_DOCS", raising=False)
+    monkeypatch.delenv("JARVIS_HTTP_DOCS", raising=False)
     monkeypatch.delenv("APP_ENV", raising=False)
     with TestClient(
         get_app(), base_url="http://127.0.0.1:8080", client=("127.0.0.1", 50000)
@@ -598,7 +598,7 @@ def test_api_docs_are_closed_by_default_and_open_only_with_dev_switch(monkeypatc
         assert default_app.get("/docs").status_code == 404
         assert default_app.get("/openapi.json").status_code == 404
 
-    monkeypatch.setenv("LIUHAO_HTTP_DOCS", "1")
+    monkeypatch.setenv("JARVIS_HTTP_DOCS", "1")
     with TestClient(
         get_app(), base_url="http://127.0.0.1:8080", client=("127.0.0.1", 50000)
     ) as dev_app:

@@ -1,5 +1,5 @@
 """
-LiuHao AI OS Integration Adapters.
+Jarvis AI OS Integration Adapters.
 
 This package provides integration adapters for various external services,
 all extending the BaseIntegrationAdapter abstract base class.

@@ -97,9 +97,9 @@ class SyncAdapter:
             store = self.conversations
             for name in store.list_session_ids(self.owner, allow_legacy=True):
                 # list_session_ids 返回会话名；实体 id 用完整存储键，两台
-                # 设备才能对上同一会话（新键 liuhao-{owner}-{name}，
-                # 旧键 liuhao-{name}，按有数据的那个为准）。
-                for key in (f"liuhao-{self.owner}-{name}", f"liuhao-{name}"):
+                # 设备才能对上同一会话（新键 jarvis-{owner}-{name}，
+                # 旧键 jarvis-{name}，按有数据的那个为准）。
+                for key in (f"jarvis-{self.owner}-{name}", f"jarvis-{name}"):
                     entity = self._session_entity(key)
                     if entity is not None:
                         entities.append(entity)
@@ -231,7 +231,7 @@ class SyncAdapter:
                 metadata={
                     "source": str(payload.get("source") or "sync"),
                     "title": str(payload.get("title") or ""),
-                    "imported_from": "liuhao.sync.v1",
+                    "imported_from": "jarvis.sync.v1",
                 },
                 owner_account_id=scope.write_owner,
             )

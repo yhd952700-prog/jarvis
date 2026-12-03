@@ -20,13 +20,13 @@ D:\Jarvis\                    程序目录（升级时整体替换，不含用�
 ├─ capability-registry.yaml
 ├─ error_types.py
 ├─ THIRD-PARTY-NOTICES.txt   第三方软件清单与许可证索引
-├─ assets\liuhao.ico
-├─ LiuHao.bat                命令行排障入口（需显式 --console；失败时 pause 留住窗口），不是快捷方式目标
+├─ assets\jarvis.ico
+├─ Jarvis.bat                命令行排障入口（需显式 --console；失败时 pause 留住窗口），不是快捷方式目标
 ├─ START-HERE.txt
 └─ data-dir.txt               安装器写入的实际数据目录（UTF-8 带 BOM）
 
-D:\LiuHaoData\                用户数据（卸载默认保留）
-│                             D 盘不可用 → %LOCALAPPDATA%\LiuHao\data
+D:\JarvisData\                用户数据（卸载默认保留）
+│                             D 盘不可用 → %LOCALAPPDATA%\Jarvis\data
 │                             实际位置以程序目录 data-dir.txt 为准
 ├─ config\                    human_identities.json / auth_secrets.json / app.env / integrity.key
 ├─ data\                      model_registry.sqlite3 / model_config.key
@@ -37,9 +37,9 @@ D:\LiuHaoData\                用户数据（卸载默认保留）
 ```
 
 > 桌面 / 开始菜单快捷方式与安装完成页「立即启动」的目标是
-> `runtime\pythonw.exe` + `scripts\liuhao_desktop.py app`（见 `installer\liuhao.iss`
-> 的 `[Icons]` / `[Run]`），不是 `LiuHao.bat`；即便命令行里出现 `--open-browser`
-> （历史参数）也不会切换到浏览器模式，网页模式一律用 `--web`。`LiuHao.bat` 只作命令行排障入口。
+> `runtime\pythonw.exe` + `scripts\jarvis_desktop.py app`（见 `installer\jarvis.iss`
+> 的 `[Icons]` / `[Run]`），不是 `Jarvis.bat`；即便命令行里出现 `--open-browser`
+> （历史参数）也不会切换到浏览器模式，网页模式一律用 `--web`。`Jarvis.bat` 只作命令行排障入口。
 
 ## 包含 ✅
 
@@ -47,7 +47,7 @@ D:\LiuHaoData\                用户数据（卸载默认保留）
 | --- | --- |
 | Python 3.12 运行时 | 构建机的完整 CPython 安装（标准库 + DLL），收件人无需装 Python |
 | 第三方依赖 | 按网关/桌面壳真实 import 图命中的发行包（数量以构建日志为准；清单见安装目录 `THIRD-PARTY-NOTICES.txt`，由 `packaging/third_party_notices.py` 按实装现场生成；含 cryptography、pydantic、uvicorn、**pywin32** 等） |
-| 桌面壳与托盘 | `src\desktop\**`、`scripts\liuhao_desktop.py`，以及 tkinter + `tcl/tk8.6` 数据目录（托盘与状态窗口依赖） |
+| 桌面壳与托盘 | `src\desktop\**`、`scripts\jarvis_desktop.py`，以及 tkinter + `tcl/tk8.6` 数据目录（托盘与状态窗口依赖） |
 | 驾驶舱静态产物 | `npm run build` 输出，单端口由网关直接服务 |
 | 首次运行向导 | 建管理员、选 Provider、连通性自检 |
 | 身份 / 密钥生成逻辑 | 首次启动在**用户数据目录**生成 JWT 密钥与身份完整性密钥 |
@@ -76,14 +76,14 @@ D:\LiuHaoData\                用户数据（卸载默认保留）
 
 ## 升级发布包（与安装包不同）
 
-`dist\release\liuhao-<版本>.zip` 是升级器用的**源码整包**，只含
+`dist\release\jarvis-<版本>.zip` 是升级器用的**源码整包**，只含
 `src/`、`docs/`、`pyproject.toml`、`requirements.txt`、`oss-registry.yaml`
-与包根 `LIUHAO_RELEASE.json`；不含运行时、驾驶舱产物、用户数据与任何密钥。
-同目录的 `LIUHAO_RELEASE.json` 是发布清单（整包 SHA256 + 字节数），
+与包根 `JARVIS_RELEASE.json`；不含运行时、驾驶舱产物、用户数据与任何密钥。
+同目录的 `JARVIS_RELEASE.json` 是发布清单（整包 SHA256 + 字节数），
 规范见 [docs/self-upgrade.md](../docs/self-upgrade.md) §2.2。
 
 本轮打包扫描：运行文件命中 0（0.1.1 曾命中 2 处；本轮修掉了
 `scripts/collect_diagnostics.bat` 的 `.venv\Scripts` 兜底，`src/plugins/registry.py`、
-`src/workflow/checkpoint.py` 的默认落盘路径此前已改为按 `LIUHAO_WORKSPACE_ROOT` / 仓库
+`src/workflow/checkpoint.py` 的默认落盘路径此前已改为按 `JARVIS_WORKSPACE_ROOT` / 仓库
 `data` 解析）；`docs/` 中的历史开发机链接单独归类（本轮 490 个文档文件命中），
 不影响安装与升级，详见 `dist\release\dev-path-report.txt`。

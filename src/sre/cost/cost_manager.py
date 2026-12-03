@@ -1,4 +1,4 @@
-"""Cost management for LiuHao AI OS — SRE Phase 6 (COST).
+"""Cost management for Jarvis AI OS — SRE Phase 6 (COST).
 
 Tracks model-usage cost and enforces per-provider budget policies.
 

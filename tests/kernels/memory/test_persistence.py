@@ -18,7 +18,7 @@ def test_persist_and_reload_across_instances(tmp_path):
 
     k1 = MemoryKernel(db_path=db)
     k1.store(
-        "name", "liuhao",
+        "name", "jarvis",
         tier=MemoryTier.PERSISTENT, scope=MemoryScope.L1, tags={"identity"},
     )
 
@@ -26,7 +26,7 @@ def test_persist_and_reload_across_instances(tmp_path):
     k2 = MemoryKernel(db_path=db)
     got = k2.recall("name", scope=MemoryScope.L1)
     assert got is not None
-    assert got.value == "liuhao"
+    assert got.value == "jarvis"
     assert got.tier is MemoryTier.PERSISTENT
     assert "identity" in got.tags
 

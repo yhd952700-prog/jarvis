@@ -5,7 +5,7 @@
 * 模式是**启动期快照**，不做运行中热切。热切会在一次任务的中途产生
   「半套权限」窗口：同一任务前半段需要确认、后半段又不需要，审计也无法
   把这次任务归到单一模式下。
-* 模式**不通过清空** ``LIUHAO_KERNEL_POLICY_ENFORCE`` 实现。清空会让
+* 模式**不通过清空** ``JARVIS_KERNEL_POLICY_ENFORCE`` 实现。清空会让
   ``/v1/ready`` 判 ``UNARMED_PRODUCTION``（``src/gateway/health.py``），
   桌面壳/托盘会一直显示出错。模式是另一根轴：武装保持不变，闸对「用户自己
   手动派出的任务」不再生效，但对系统主体、定时任务、自主接活的调用仍然生效。
@@ -13,7 +13,7 @@
 
 来源优先级：
 
-1. ``LIUHAO_AUTHORITY_MODE`` 环境变量（``full`` / ``standard``）；
+1. ``JARVIS_AUTHORITY_MODE`` 环境变量（``full`` / ``standard``）；
 2. 数据目录 ``authority_mode.json``（设置页写入）；
 3. 缺省 ``standard``。
 
@@ -42,10 +42,10 @@ from ..common.atomic_write import atomic_write_text, read_text_with_retry
 logger = logging.getLogger(__name__)
 
 #: 环境变量名：显式声明运行模式（最高优先级，运维/测试用）。
-ENV_VAR = "LIUHAO_AUTHORITY_MODE"
+ENV_VAR = "JARVIS_AUTHORITY_MODE"
 
 #: 设置页写入的落盘文件的显式覆盖变量。
-SETTINGS_FILE_ENV = "LIUHAO_AUTHORITY_MODE_FILE"
+SETTINGS_FILE_ENV = "JARVIS_AUTHORITY_MODE_FILE"
 
 #: 标准模式（默认）：现有策略闸与确认流程原样生效。
 MODE_STANDARD = "standard"

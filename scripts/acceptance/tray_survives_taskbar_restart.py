@@ -67,7 +67,7 @@ def _interactive_session() -> bool:
 
 def _explorer_running() -> bool:
     """通知区由 Explorer 提供；没有它就无法判断图标是否恢复。"""
-    # nosemgrep: liuhao-swallow-exception-return-success
+    # nosemgrep: jarvis-swallow-exception-return-success
     try:
         result = subprocess.run(
             ["tasklist", "/FI", "IMAGENAME eq explorer.exe", "/NH"],

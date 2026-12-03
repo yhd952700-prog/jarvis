@@ -1,7 +1,7 @@
 """
-Infra Helm Charts for LiuHao AI OS
+Infra Helm Charts for Jarvis AI OS
 
-Provides Helm Charts for all LiuHao AI OS components:
+Provides Helm Charts for all Jarvis AI OS components:
 - API Gateway
 - Message Bus
 - Model Registry
@@ -18,14 +18,14 @@ Each chart includes:
 
 # Chart metadata
 chart_version = "1.0.0"
-app_name = "liuhao-ai-os"
-app_description = "LiuHao AI Operating System"
-app_icon = "https://liuhao-ai-os.example.com/icon.png"
+app_name = "jarvis-ai-os"
+app_description = "Jarvis AI Operating System"
+app_icon = "https://jarvis-ai-os.example.com/icon.png"
 app_kind = "application"
 app_category = "AI OS"
 app_annotations = {
     "metadata.ibm.com/alb-ingress-enabled": "true",
-    "app.kubernetes.io/part-of": "liuhao-ai-os",
+    "app.kubernetes.io/part-of": "jarvis-ai-os",
     "app.kubernetes.io/managed-by": "helm",
 }
 
@@ -85,23 +85,23 @@ gateway_chart = {
     "apiVersion": "v2",
     "name": f"{app_name}-gateway",
     "type": "application",
-    "description": "LiuHao AI OS API Gateway - Unified entry point for all services",
+    "description": "Jarvis AI OS API Gateway - Unified entry point for all services",
     "version": chart_version,
     "appVersion": "1.0.0",
     "keywords": ["ai", "os", "gateway", "api"],
-    "home": "https://liuhao-ai-os.example.com",
+    "home": "https://jarvis-ai-os.example.com",
     "icon": app_icon,
     "annotations": app_annotations,
 
     "maintainers": [
         {
-            "name": "LiuHao AI OS Team",
-            "email": "team@liuhao-ai-os.example.com",
+            "name": "Jarvis AI OS Team",
+            "email": "team@jarvis-ai-os.example.com",
         },
     ],
 
     "sources": [
-        "https://charts.liuhao-ai-os.example.com",
+        "https://charts.jarvis-ai-os.example.com",
     ],
 
     "dependencies": [
@@ -121,7 +121,7 @@ gateway_chart = {
         "replicaCount": 2,
 
         "image": {
-            "repository": "liuhao-ai-os/gateway",
+            "repository": "jarvis-ai-os/gateway",
             "pullPolicy": "IfNotPresent",
             "tag": "latest",
         },
@@ -192,11 +192,11 @@ message_bus_chart = {
     "apiVersion": "v2",
     "name": f"{app_name}-message-bus",
     "type": "application",
-    "description": "LiuHao AI OS Message Bus - Redis Streams based Pub/Sub",
+    "description": "Jarvis AI OS Message Bus - Redis Streams based Pub/Sub",
     "version": chart_version,
     "appVersion": "1.0.0",
     "keywords": ["ai", "os", "messaging", "pub-sub"],
-    "home": "https://liuhao-ai-os.example.com",
+    "home": "https://jarvis-ai-os.example.com",
     "icon": app_icon,
     "annotations": app_annotations,
 
@@ -244,7 +244,7 @@ message_bus_chart = {
 
 # ==================== GitOps Workflow (as text) ====================
 
-gitops_workflow_yaml = """name: liuhao-ai-os-deploy
+gitops_workflow_yaml = """name: jarvis-ai-os-deploy
 on:
   push:
     branches:
@@ -273,8 +273,8 @@ jobs:
           password: "${{ secrets.DOCKER_HUB_TOKEN }}"
       - name: Build and Push
         run: |
-          docker build -t liuhao-ai-os/gateway:${{ github.sha }} .
-          docker push liuhao-ai-os/gateway:${{ github.sha }}
+          docker build -t jarvis-ai-os/gateway:${{ github.sha }} .
+          docker push jarvis-ai-os/gateway:${{ github.sha }}
   test:
     name: Run Tests
     runs-on: ubuntu-latest
@@ -295,20 +295,20 @@ jobs:
         uses: jakewharley/kubectl-install@v2
       - name: Deploy with Helm
         run: |
-          helm upgrade --install liuhao-ai-os \\
+          helm upgrade --install jarvis-ai-os \\
             ./infra/helm/gateway \\
-            --namespace liuhao-ai-os \\
+            --namespace jarvis-ai-os \\
             --create-namespace \\
-            --set image.repository=liuhao-ai-os/gateway \\
+            --set image.repository=jarvis-ai-os/gateway \\
             --set image.tag=${{ github.sha }}
 """
 
 # ==================== CLI Scaffold ====================
 
 cli_scaffold = {
-    "name": "liuhao-init",
-    "description": "Initialize a new LiuHao AI OS project",
-    "usage": "liuhao-init [options]",
+    "name": "jarvis-init",
+    "description": "Initialize a new Jarvis AI OS project",
+    "usage": "jarvis-init [options]",
 
     "options": [
         {
@@ -334,17 +334,17 @@ cli_scaffold = {
     "template_minimal": {
         "files": [
             "README.md",
-            "liuhao_config.yaml",
+            "jarvis_config.yaml",
             "src/core/__init__.py",
             "src/config_manager.py",
         ],
-        "description": "Minimal LiuHao AI OS project template",
+        "description": "Minimal Jarvis AI OS project template",
     },
 
     "template_full": {
         "files": [
             "README.md",
-            "liuhao_config.yaml",
+            "jarvis_config.yaml",
             "src/core/__init__.py",
             "src/config_manager.py",
             "src/security/__init__.py",
@@ -360,19 +360,19 @@ cli_scaffold = {
             "helm/Chart.yaml",
             "infra/gitops/workflow.yaml",
         ],
-        "description": "Full LiuHao AI OS project template",
+        "description": "Full Jarvis AI OS project template",
     },
 
     "template_plugin": {
         "files": [
             "README.md",
-            "liuhao_config.yaml",
+            "jarvis_config.yaml",
             "src/plugins/__init__.py",
             "src/plugins/base.py",
             "src/plugins/manager.py",
             "src/plugins/registry.py",
         ],
-        "description": "LiuHao AI OS plugin project template",
+        "description": "Jarvis AI OS plugin project template",
     },
 }
 
@@ -380,8 +380,8 @@ cli_scaffold = {
 # ==================== Documentation Site ====================
 
 docsite_config = {
-    "name": "liuhao-docs",
-    "description": "LiuHao AI OS Documentation Site",
+    "name": "jarvis-docs",
+    "description": "Jarvis AI OS Documentation Site",
     "generator": "mkdocs",
     "theme": "mkdocs-material",
 
@@ -390,7 +390,7 @@ docsite_config = {
             "name": "Home",
             "url": ".",
             "sections": [
-                "Welcome to LiuHao AI OS",
+                "Welcome to Jarvis AI OS",
                 "Getting Started",
                 "Quick Start Guide",
             ],

@@ -1,5 +1,5 @@
 """
-Code Formatter Plugin for LiuHao AI OS
+Code Formatter Plugin for Jarvis AI OS
 
 Provides code formatting, linting, and complexity analysis
 for multiple programming languages.
@@ -103,7 +103,7 @@ class CodeFormatterPlugin(BasePlugin):
             name="code_formatter",
             version="1.0.0",
             description="Code formatting and analysis plugin",
-            author="LiuHao AI OS Team",
+            author="Jarvis AI OS Team",
             categories=["development", "code", "utility"],
             keywords=["format", "lint", "code", "beautify", "complexity"],
             requires_internet=False,

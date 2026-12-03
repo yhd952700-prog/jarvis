@@ -253,9 +253,9 @@ class ContentStudioSolution(BaseSolution):
                 "AI-powered content creation studio solution with strategy, "
                 "writing, editing, multimedia production, and analytics."
             ),
-            author="LiuHao AI OS",
+            author="Jarvis AI OS",
             tags=["content", "media", "copywriting", "content-creation", "publishing"],
-            min_liuhao_version="1.0.0",
+            min_jarvis_version="1.0.0",
         )
 
     def _build_config_schema(self) -> None:

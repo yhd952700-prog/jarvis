@@ -1,5 +1,5 @@
 """
-Plugin Marketplace Store for LiuHao AI OS
+Plugin Marketplace Store for Jarvis AI OS
 
 Provides:
 - Plugin metadata persistence

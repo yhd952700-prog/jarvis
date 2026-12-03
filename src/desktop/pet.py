@@ -7,11 +7,11 @@
 
 形象与十条标准
 --------------
-* 底图就是 Joseph 原图抠图（``apps/console/console/public/
+* 底图就是 Hughes 原图抠图（``apps/console/console/public/
   xiaotie-original-cut.webp``，943×943），桌宠用的两帧 PNG 由它转来，
   见 ``src/desktop/assets/pet/README.md``：f0 是原图等比缩放，f1 只做
   2.5° 微转＋上抬 3px（走路的另一只脚），不重画、不改色、不改身形。
-  旧的 ``liuhao-pet-*.png`` 是以前的卡通图，不是 Joseph 的原图，不用。
+  旧的 ``jarvis-pet-*.png`` 是以前的卡通图，不是 Hughes 的原图，不用。
 * 原图是单张平面抠图，没有分开的手脚图层，所以手脚没法像 SVG 那样逐
   根转：桌宠和操作台头像用的是同一套已批准的做法——整图按走路节拍
   起伏（f0/f1 两帧交替）＋脚下淡影跟着缩胀＋位置真的在桌面上移动；

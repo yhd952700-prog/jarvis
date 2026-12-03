@@ -38,8 +38,8 @@ def _doc(**overrides):
         diff_stat=diff_stat("--- a/docs/guide.md\n+++ b/docs/guide.md\n@@ -1 +1 @@\n-a\n+b\n"),
         gate_report={"gates": _gates(), "summary": {"pass": 15, "fail": 0, "skip": 0}},
         test={"command": "python -m pytest", "exit_code": 0, "passed": True, "counts": {"passed": 12}},
-        approvals={"test": {"approver": "liuhao", "at": "2026-11-09T00:00:00+00:00"}},
-        approver="liuhao",
+        approvals={"test": {"approver": "jarvis", "at": "2026-11-09T00:00:00+00:00"}},
+        approver="jarvis",
     )
     base.update(overrides)
     return build_evidence(**base)
@@ -109,5 +109,5 @@ def test_missing_test_exit_code_is_rejected() -> None:
 def test_evidence_survives_new_process(tmp_path: Path) -> None:
     write_evidence(tmp_path / "state", _doc())
     raw = evidence_path(tmp_path / "state", "p-0001").read_text(encoding="utf-8")
-    assert '"schema": "liuhao.selfevolution.evidence/1"' in raw
+    assert '"schema": "jarvis.selfevolution.evidence/1"' in raw
     assert '"rollback_command"' in raw

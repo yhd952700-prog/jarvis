@@ -52,8 +52,8 @@ HOW TO RUN:
   Optional env / flags:
     G9B_HOST_PORT        host port to publish      (default 18000)
     G9B_CONTAINER_PORT   container-side port       (default 8000)
-    G9B_IMAGE            image tag                 (default liuhao-ai-os:staging)
-    G9B_CONTAINER        container name            (default liuhao-staging-verify)
+    G9B_IMAGE            image tag                 (default jarvis-ai-os:staging)
+    G9B_CONTAINER        container name            (default jarvis-staging-verify)
     G9B_BUILD_TIMEOUT    build timeout, seconds    (default 1800)
     G9B_HEALTH_TIMEOUT   health wait, seconds      (default 180)
     G9B_KEEP_CONTAINER   1 = do not remove the container afterwards
@@ -368,20 +368,20 @@ def check_boot(image: str, container: str, host_port: int,
     env_args = [
         "-e", f"PORT={container_port}",
         "-e", "APP_ENV=staging",
-        "-e", "LIUHAO_ENV=staging",
+        "-e", "JARVIS_ENV=staging",
         "-e", "ENVIRONMENT=staging",
-        "-e", "LIUHAO_KERNEL_POLICY_ENFORCE=CRITICAL",
+        "-e", "JARVIS_KERNEL_POLICY_ENFORCE=CRITICAL",
         "-e", "AUDIT_DB_PATH=/app/data/audit_store.db",
-        # The revocation store defaults to <bundle_root>/.liuhao_jwt_revocation.db
+        # The revocation store defaults to <bundle_root>/.jarvis_jwt_revocation.db
         # (/app/…), which the non-root process cannot open => boot-time
         # sqlite3.OperationalError. Same fix and same reasoning as the compose
         # contract: keep it inside the writable state directory.
-        "-e", "LIUHAO_JWT_REVOCATION_DB=/app/data/jwt_revocations.db",
-        "-e", "DATABASE_URL=sqlite:////app/data/liuhao_ai_os.db",
+        "-e", "JARVIS_JWT_REVOCATION_DB=/app/data/jwt_revocations.db",
+        "-e", "DATABASE_URL=sqlite:////app/data/jarvis_ai_os.db",
         # /v1/metrics/prometheus is fail-closed without this token, and this
         # verifier is a legitimate scraper -- it must authenticate rather than
         # ask the gateway to weaken its gate. Dev-only value; NOT a credential.
-        "-e", f"LIUHAO_METRICS_TOKEN={METRICS_TOKEN}",
+        "-e", f"JARVIS_METRICS_TOKEN={METRICS_TOKEN}",
         # dev-only placeholder, identical to the staging compose contract.
         # NOT a credential.
         "-e", "JWT_SECRET_KEY=staging-dev-only-insecure",
@@ -534,9 +534,9 @@ def main() -> int:
     ap.add_argument("--container-port", type=int,
                     default=int(os.environ.get("G9B_CONTAINER_PORT", "8000")))
     ap.add_argument("--image", default=os.environ.get("G9B_IMAGE",
-                                                      "liuhao-ai-os:staging"))
+                                                      "jarvis-ai-os:staging"))
     ap.add_argument("--container", default=os.environ.get(
-        "G9B_CONTAINER", "liuhao-staging-verify"))
+        "G9B_CONTAINER", "jarvis-staging-verify"))
     ap.add_argument("--build-timeout", type=int,
                     default=int(os.environ.get("G9B_BUILD_TIMEOUT", "1800")))
     ap.add_argument("--health-timeout", type=int,

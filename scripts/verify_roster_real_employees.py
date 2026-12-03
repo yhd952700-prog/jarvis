@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Roster "real employees" verification (LIUHAO AI-OS).
+"""Roster "real employees" verification (JARVIS AI-OS).
 
 Proves (NO network call) that the dashboard roster endpoint:
 
@@ -35,8 +35,8 @@ if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 
 # --- isolate from the real workspace: REDIRECT employee store + workspace -----
-_TMP = tempfile.mkdtemp(prefix="liuhao_roster_verify_")
-os.environ["LIUHAO_WORKSPACE_ROOT"] = _TMP
+_TMP = tempfile.mkdtemp(prefix="jarvis_roster_verify_")
+os.environ["JARVIS_WORKSPACE_ROOT"] = _TMP
 
 from src.ai.roster_payload import build_roster_payload
 from src.ai.employee_store import EmployeeStore

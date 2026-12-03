@@ -1,5 +1,5 @@
 """
-Deployment Models for LiuHao AI OS
+Deployment Models for Jarvis AI OS
 
 Defines the data model for deployment configurations, Docker images, and release pipelines.
 Provides standardized interfaces for different deployment targets and strategies.

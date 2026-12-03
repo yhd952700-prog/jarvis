@@ -1,4 +1,4 @@
-# LIUHAO X v3.0 — 能力层可观测性实施说明
+# Jarvis v3.0 — 能力层可观测性实施说明
 
 > 版本：v1.0 · 建立日期：2026-09-09
 > 关联：[`AI-LAYER-DOD-AUDIT.md`](AI-LAYER-DOD-AUDIT.md)（第 12 轮七维复验，本增强即其推荐项 ①）
@@ -18,7 +18,7 @@
 
 | 符号 | 用途 |
 |---|---|
-| `get_logger(name)` | 返回 `liuhao.<name>` 标准 `logging.Logger`，自动挂 `_TraceFilter`，每条日志带 `tid` / `cid` 字段 |
+| `get_logger(name)` | 返回 `jarvis.<name>` 标准 `logging.Logger`，自动挂 `_TraceFilter`，每条日志带 `tid` / `cid` 字段 |
 | `TraceContext.set(trace_id=, correlation_id=)` | 用 `contextvars` 在当前调用链上设置 trace / correlation id（跨函数透传，无需显式传参） |
 | `TraceContext.current()` / `new_trace_id()` / `reset()` | 读取 / 生成 / 清除上下文 |
 | `@observe("Phase.method")` | 装饰函数/方法：记录 `ENTER`(DEBUG) / `EXIT`(INFO，含耗时与 outcome) / `ERROR`（异常原样抛出）；写入环形缓冲。不入参生成器 |
@@ -32,7 +32,7 @@
 
 | 模块 | 接入点 |
 |---|---|
-| `src/ai/liuhao.py` | `LiuHaoAssistant.chat`（@observe）+ `chat_stream`（手动 ENTER/EXIT + `TraceContext.set(correlation_id)` 透传回话 id） |
+| `src/ai/jarvis.py` | `JarvisAssistant.chat`（@observe）+ `chat_stream`（手动 ENTER/EXIT + `TraceContext.set(correlation_id)` 透传回话 id） |
 | `src/ai/lcore.py` | `LCore.handle_intent`（@observe） |
 | `src/ai/collaboration.py` | `MultiAgentTeam.delegate` / `pipeline` / `broadcast`（@observe） |
 | `src/ai/runtime_loop.py` | `RuntimeLoop.step` / `run`（@observe） |
@@ -53,8 +53,8 @@ for t in recent_traces(limit=20):
 
 日志样例（stderr，INFO 级仅 EXIT/ERROR，DEBUG 级含 ENTER）：
 ```
-2026-09-09 23:00:01 INFO liuhao.liuhao [tid=abc123 cid=corr99] EXIT LiuHaoAssistant.chat ok=completed elapsed_ms=842.3
-2026-09-09 23:00:01 INFO liuhao.lcore [tid=abc123 cid=-] EXIT LCore.handle_intent ok=completed elapsed_ms=12.1
+2026-09-09 23:00:01 INFO jarvis.jarvis [tid=abc123 cid=corr99] EXIT JarvisAssistant.chat ok=completed elapsed_ms=842.3
+2026-09-09 23:00:01 INFO jarvis.lcore [tid=abc123 cid=-] EXIT LCore.handle_intent ok=completed elapsed_ms=12.1
 ```
 
 ---

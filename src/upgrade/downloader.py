@@ -36,7 +36,7 @@ from .sources import (
     validate_remote_url,
 )
 
-_USER_AGENT = "LiuHao-AI-OS-Updater/1.0"
+_USER_AGENT = "Jarvis-AI-OS-Updater/1.0"
 _CHUNK = 1024 * 1024
 # Ed25519 verification needs the whole message in memory. Refuse to pretend to
 # verify artifacts larger than this instead of risking an OOM.
@@ -56,9 +56,9 @@ def _artifact_filename(release: ReleaseInfo, location: str) -> str:
         location.split("?", 1)[0]
     ).name
     if not name or name in (".", ".."):
-        name = f"liuhao-{release.version}.zip"
+        name = f"jarvis-{release.version}.zip"
     name = "".join(ch for ch in name if ch.isalnum() or ch in "._-")
-    return name or f"liuhao-{release.version}.zip"
+    return name or f"jarvis-{release.version}.zip"
 
 
 def _is_http(location: str) -> bool:
@@ -193,14 +193,14 @@ def download_release(
             )
         if not public_key:
             raise SignatureError(
-                "远端发布包必须配置可信 Ed25519 公钥（LIUHAO_UPGRADE_PUBLIC_KEY），"
+                "远端发布包必须配置可信 Ed25519 公钥（JARVIS_UPGRADE_PUBLIC_KEY），"
                 "否则无法验证来源，已拒绝下载。"
             )
     if target_dir is None:
         # 名字带 pid：进程被强杀时留下的目录可被启动清扫判定归属
         # （见 ``src/common/temp_sweep.py``）。
         temp_root = Path(
-            tempfile.mkdtemp(prefix=f"liuhao-upgrade-download-{os.getpid()}-")
+            tempfile.mkdtemp(prefix=f"jarvis-upgrade-download-{os.getpid()}-")
         )
     else:
         temp_root = Path(target_dir)

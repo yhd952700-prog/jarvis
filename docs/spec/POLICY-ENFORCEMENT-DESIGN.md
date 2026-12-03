@@ -13,7 +13,7 @@
 
 ## 0. TL;DR
 
-1. **纠正一个关键误解**：**"真拦截"在能力层（`src/ai/`）早已存在**，不是空白。`LiuHaoAssistant.chat` / `RuntimeLoop.step` / `NetworkGateway` / `WorldInterface` 四处都在拿到 `deny`/非 allow 后**真的不执行**，且采用 **default-deny** 语义（实测 `chat` 放行、`msg:*` 拒绝）。
+1. **纠正一个关键误解**：**"真拦截"在能力层（`src/ai/`）早已存在**，不是空白。`JarvisAssistant.chat` / `RuntimeLoop.step` / `NetworkGateway` / `WorldInterface` 四处都在拿到 `deny`/非 allow 后**真的不执行**，且采用 **default-deny** 语义（实测 `chat` 放行、`msg:*` 拒绝）。
 2. **真正"只记录、不拦截、且判决无信息"的只有内核层** —— `src/kernels/_crosscutting.py::@kernel_action` 装饰的 **43 个内核动作**（原提案误记为 48，2026-09-11 实测更正）：修复前判决恒为 `deny`（四档风险等级均如此），且装饰器 additive，`deny` 没有任何执行效果。
 3. 所以真实议题不是"要不要真拦截"，而是两个更窄的问题：
    - **Q1**：要不要把**内核横切装饰器**也变成控制点？
@@ -32,7 +32,7 @@
 | 层 | 判定点 | 判决来源 | **是否真拦截** | 判决是否携带信息 |
 |---|---|---|---|---|
 | 内核层（43 个动作） | `@kernel_action`（`_crosscutting.py`） | `evaluate_policy_simple(service actor)` | ❌ **从不拦截**（additive） | ✅ **白名单驱动**（C-1 后；修复前为恒 deny） |
-| 能力层 · 对话 | `LiuHaoAssistant.chat` / `.chat_stream` | `AgentPolicy.authorize` | ✅ `if not is_allowed: return denied` | ✅ allow/deny |
+| 能力层 · 对话 | `JarvisAssistant.chat` / `.chat_stream` | `AgentPolicy.authorize` | ✅ `if not is_allowed: return denied` | ✅ allow/deny |
 | 能力层 · 运行环 | `RuntimeLoop.step` | `AgentPolicy.authorize` | ✅ 拒绝执行、不落记忆 | ✅ default-deny |
 | 能力层 · 网络 | `NetworkGateway`（`network_gateway.py:370`） | `AgentPolicy.authorize` | ✅ `return denied`，不路由 | ✅ |
 | 能力层 · 世界接口 | `WorldInterface.observe/execute` | 注入的 `authorize_fn` | ✅ `return denied/error` | ✅（默认可注入，无注入=allow） |
@@ -68,7 +68,7 @@
 > 的规则在**唯一可能用到它的路径上**被整个滤掉；L1 才是它与同为逐动作护栏的
 > `capability_required` 对齐的位置。`precedence=150` 不变（须压过应用层低风险 ALLOW 的 50）。
 > ② `agent_factory.economy_inputs()` 把**真实**成本（`BillingEngine` × 模型注册表定价）与
-> **真实**预算（resource 内核 `COST` 配额）喂给规则；`liuhao.chat` / `chat_stream` 已在生产
+> **真实**预算（resource 内核 `COST` 配额）喂给规则；`jarvis.chat` / `chat_stream` 已在生产
 > 闸门接线。**未定价的模型省略成本**（绝不传 0 冒充"免费"）⇒ 规则不适用，但由上一轮的
 > `unapplied_deny_rules` / `unresolved_operands` **如实报出**。
 >
@@ -99,7 +99,7 @@ risk=CRITICAL -> deny   trace=['RULE:default_deny:deny']
 
 → **判决与动作、风险完全无关**，是一个常量。装饰器又 additive，故该 `deny` 无执行效果。审计事件已显式标注 `policy_enforced: false` 以避免误读。
 
-> ⚠️ **口径边界（2026-09-21 补）：** 本句描述的是**代码默认**（44 个装饰点 `enforce=False` + 开关默认空），即「记录型 / L1」。**部署面不等于代码默认**：`docker-compose.prod.yml:69` 以 `LIUHAO_KERNEL_POLICY_ENFORCE=${LIUHAO_KERNEL_POLICY_ENFORCE:-CRITICAL}` 武装，被武装的 CRITICAL 动作上 `deny` **会**产生执行效果（抛 `PolicyDeniedError` / `PolicyDeferredError`）。云发布包的启动器在**源码侧**同样渲染该 setdefault（`scripts/build_cloud_bundle.py:161`，无条件），但磁盘上当前那一份 `deploy/cloud/serve.py` **不含**该行、且它晚于最后一次发布 ⇒ **线上当刻是否武装，本工作区不可判定**。读本句与部署清单时请勿互推。
+> ⚠️ **口径边界（2026-09-21 补）：** 本句描述的是**代码默认**（44 个装饰点 `enforce=False` + 开关默认空），即「记录型 / L1」。**部署面不等于代码默认**：`docker-compose.prod.yml:69` 以 `JARVIS_KERNEL_POLICY_ENFORCE=${JARVIS_KERNEL_POLICY_ENFORCE:-CRITICAL}` 武装，被武装的 CRITICAL 动作上 `deny` **会**产生执行效果（抛 `PolicyDeniedError` / `PolicyDeferredError`）。云发布包的启动器在**源码侧**同样渲染该 setdefault（`scripts/build_cloud_bundle.py:161`，无条件），但磁盘上当前那一份 `deploy/cloud/serve.py` **不含**该行、且它晚于最后一次发布 ⇒ **线上当刻是否武装，本工作区不可判定**。读本句与部署清单时请勿互推。
 
 > **⚠️ 本节为"修复前"基线。** C-1 已实施（2026-09-11）：actor 改为经核验的内部
 > service 主体，内置规则 `internal_service_allow`（白名单 14 项）使判决变为
@@ -111,10 +111,10 @@ risk=CRITICAL -> deny   trace=['RULE:default_deny:deny']
 
 ### 1.3 能力层实证（真拦截 + default-deny）
 
-注册 `LiuHaoAssistant._ensure_chat_policy()` 的 `liuhao_agent_low_risk_allow`（`actor.type==agent ∧ action.name=="chat"` → ALLOW，precedence 50）后，以 `actor=agent, scope=L1` 逐动作实测：
+注册 `JarvisAssistant._ensure_chat_policy()` 的 `jarvis_agent_low_risk_allow`（`actor.type==agent ∧ action.name=="chat"` → ALLOW，precedence 50）后，以 `actor=agent, scope=L1` 逐动作实测：
 
 ```
-chat                 -> allow           allowed=True   trace=['RULE:liuhao_agent_low_risk_allow:allow']
+chat                 -> allow           allowed=True   trace=['RULE:jarvis_agent_low_risk_allow:allow']
 msg:task             -> not_applicable  allowed=False  trace=[]
 msg:query            -> not_applicable  allowed=False  trace=[]
 p15.world.execute    -> not_applicable  allowed=False  trace=[]
@@ -365,7 +365,7 @@ def kernel_action(action, *, risk_level="LOW", enforce=None, audit=True, observa
   1. **凭据化**：`SovereigntyGrant`（grant_id / principal / 动作集 / 理由 / TTL / 撤销者），
      签发与撤销各写一条 `HUMAN_SOVEREIGNTY_OVERRIDE` 审计事件；动作执行时的内核审计带
      `sovereignty_grant` 字段，闭合「内核动作 ← 审批凭据 ← 授权人」因果链。
-  2. **单一开关**：`src/kernels/_enforcement.py`（env `LIUHAO_KERNEL_POLICY_ENFORCE`，
+  2. **单一开关**：`src/kernels/_enforcement.py`（env `JARVIS_KERNEL_POLICY_ENFORCE`，
      默认**空 = 不开启**）—— 43 个生产点依旧 `enforce=False`，"开启真拦截"变成**一处
      可回滚的运维决策**，而不是编辑 43 个调用点；非法 token（拼错的动作名、LOW/MEDIUM
      动作、非 gated 层级）**大声报错**，不会静默不生效。
@@ -377,7 +377,7 @@ def kernel_action(action, *, risk_level="LOW", enforce=None, audit=True, observa
 **已裁决（2026-09-12 Round 73，用户授权"剩余的剩余裁决也交给你"）**：
 
 ① **生产开启内核层真拦截 = 是。** 落地在**生产部署清单**，而不是代码：
-`docker-compose.prod.yml` 的 `LIUHAO_KERNEL_POLICY_ENFORCE=${LIUHAO_KERNEL_POLICY_ENFORCE:-CRITICAL}`。
+`docker-compose.prod.yml` 的 `JARVIS_KERNEL_POLICY_ENFORCE=${JARVIS_KERNEL_POLICY_ENFORCE:-CRITICAL}`。
 
   Round 73 只开了 `CRITICAL`（2 个），前置条件是「HIGH 待调用点审计」。**Round 75（C-6）
   完成该审计并把武装面扩到 16 个**（全部 HIGH/CRITICAL 减去 1 个实测有活调用点的豁免项
@@ -414,7 +414,7 @@ CRITICAL 动作，审计记为「system 批准」。不构成越权（需本机�
 
 | 文件 | 变更 |
 |---|---|
-| `src/kernels/identity/__init__.py` | 新增常量 `INTERNAL_SERVICE_PRINCIPAL = "liuhao-internal-service"`；在 `IdentityManager.__init__` 中与内置 `system` 身份并列**种子化**该身份（`scope=L0`、`permissions=set()`、`metadata={"kind": "service"}`）。放位置于身份内核而非策略内核，是因为**身份内核才是"存在哪些身份"的权威**（`_is_verified_human` 沿用的信任模型） |
+| `src/kernels/identity/__init__.py` | 新增常量 `INTERNAL_SERVICE_PRINCIPAL = "jarvis-internal-service"`；在 `IdentityManager.__init__` 中与内置 `system` 身份并列**种子化**该身份（`scope=L0`、`permissions=set()`、`metadata={"kind": "service"}`）。放位置于身份内核而非策略内核，是因为**身份内核才是"存在哪些身份"的权威**（`_is_verified_human` 沿用的信任模型） |
 | `src/kernels/policy/__init__.py` | 新增 `INTERNAL_SERVICE_ALLOWED_ACTIONS`（14）/ `INTERNAL_SERVICE_DENIED_ACTIONS`（29）；新增内置规则 `internal_service_allow`；新增 `_compute_verified()`（按 actor 类型分派）与 `_is_verified_service()`；`evaluate()` / `evaluate_simple()` 改用 `_compute_verified` |
 | `src/kernels/_crosscutting.py` | `_adjudicate` 改用 `{"type": "service", "principal": INTERNAL_SERVICE_PRINCIPAL}` 并返回 `(decision, rule_id)`；审计 `details` 新增 `policy_rule`；docstring 的 `.. warning::` 重写为实施后的诚实描述 |
 
@@ -443,7 +443,7 @@ CRITICAL 动作，审计记为「system 批准」。不构成越权（需本机�
 | 5 | 装饰器运行时可解析（82 个被包裹可调用对象，签名全部可取得） | 通过 |
 | 6 | `scripts/verify_policy_c1.py` 六重断言 | **ALL GREEN**（退出码 0） |
 | — | `pytest tests/kernels/` | **494 passed** |
-| — | `pytest tests/kernels tests/test_ai_layer_dod_delegation.py tests/test_liuhao_assistant.py tests/test_runtime_loop.py tests/security/` | **595 passed / 1 skipped** |
+| — | `pytest tests/kernels tests/test_ai_layer_dod_delegation.py tests/test_jarvis_assistant.py tests/test_runtime_loop.py tests/security/` | **595 passed / 1 skipped** |
 
 ### 10.4 未做的事（明确边界）
 
@@ -498,7 +498,7 @@ CRITICAL 动作，审计记为「system 批准」。不构成越权（需本机�
 | 2 | importlib 全量导入 `src/` 下 **195** 个模块 | FAILED: 0 |
 | 3 | `scripts/verify_d8_risk_classification.py` 五重断言（第 4 项为**正交主权不变量**，非 `LOW==allow-list`） | **ALL GREEN** |
 | 4 | 装饰器端到端：CRITICAL 动作审计 `risk_level=CRITICAL`、LOW 动作 `=LOW`；verdict 不变（仍 record-only） | 通过 |
-| 5 | `pytest tests/kernels tests/test_ai_layer_dod_delegation.py tests/test_liuhao_assistant.py tests/test_runtime_loop.py tests/security/` | **610 passed / 1 skipped / 0 failed** |
+| 5 | `pytest tests/kernels tests/test_ai_layer_dod_delegation.py tests/test_jarvis_assistant.py tests/test_runtime_loop.py tests/security/` | **610 passed / 1 skipped / 0 failed** |
 
 > **注（第 3 项口径，verify_d8）**：第 4 项断言现为**正交主权不变量**
 > （`ALLOW ∩ ENFORCED_TIERS == ∅`、allow 中无 destructive 动作、且 allow-list 中
@@ -559,7 +559,7 @@ CRITICAL 动作，审计记为「system 批准」。不构成越权（需本机�
 | 2 | importlib 全量导入 `src/` 下 **98** 个被测包内模块（含全部 kernels） | FAILED: 0 |
 | 3 | `scripts/verify_c2_enforcement.py` 11 项断言 | **ALL GREEN**（退出码 0） |
 | 4 | `pytest tests/kernels/test_enforcement_c2.py` | **13 passed** |
-| 5 | `pytest tests/kernels tests/test_ai_layer_dod_delegation.py tests/test_liuhao_assistant.py tests/test_runtime_loop.py tests/security/` | **623 passed / 1 skipped / 0 failed**（C-2 默认 off，零回归） |
+| 5 | `pytest tests/kernels tests/test_ai_layer_dod_delegation.py tests/test_jarvis_assistant.py tests/test_runtime_loop.py tests/security/` | **623 passed / 1 skipped / 0 failed**（C-2 默认 off，零回归） |
 
 ### 10.6.4 未做的事（明确边界）
 
@@ -615,7 +615,7 @@ C-3 的 `human_sovereign(principal, actions)` 上下文管理器提供**动态 h
 | 4 | `scripts/verify_c2_enforcement.py` 11 项断言 | **ALL GREEN**（退出码 0） |
 | 5 | `pytest tests/kernels/test_sovereignty_c3.py` | **12 passed** |
 | 6 | `pytest tests/kernels/test_enforcement_c2.py` | **13 passed** |
-| 7 | `pytest tests/kernels tests/test_ai_layer_dod_delegation.py tests/test_liuhao_assistant.py tests/test_runtime_loop.py tests/security/` | **635 passed / 1 skipped / 0 failed**（C-3 默认 off，零回归） |
+| 7 | `pytest tests/kernels tests/test_ai_layer_dod_delegation.py tests/test_jarvis_assistant.py tests/test_runtime_loop.py tests/security/` | **635 passed / 1 skipped / 0 failed**（C-3 默认 off，零回归） |
 
 ### 10.7.4 未做的事（明确边界）
 
@@ -651,7 +651,7 @@ C-4 的职责就是把它补完。
 | 文件 | 变更 | 风险 |
 |---|---|---|
 | `src/kernels/_sovereignty.py` | 新增 `SovereigntyGrant`（grant_id/principal/actions/reason/issued_by/granted_at/expires_at/revoked_at）+ `issue_grant` / `revoke_grant` / `get_grant` / `list_grants` / `grant_window` / `clear_grants`；`ActiveSovereignty` 增 `grant_id` / `reason`（有默认值，向后兼容）；`human_sovereign` 增 `grant_id` / `reason` / `granted_at` 关键字参数 | 低（纯新增） |
-| `src/kernels/_enforcement.py` | **新增**：单一执行开关。`parse_spec` 把层级名/动作名解析为动作集，非法 token 抛 `ValueError`；`enforced_actions` / `is_enforced` / `describe` / `reload`；env `LIUHAO_KERNEL_POLICY_ENFORCE`，**默认空 = 不开启** | 低（默认关闭） |
+| `src/kernels/_enforcement.py` | **新增**：单一执行开关。`parse_spec` 把层级名/动作名解析为动作集，非法 token 抛 `ValueError`；`enforced_actions` / `is_enforced` / `describe` / `reload`；env `JARVIS_KERNEL_POLICY_ENFORCE`，**默认空 = 不开启** | 低（默认关闭） |
 | `src/kernels/_crosscutting.py` | 拦截门条件改为 `enforce or is_enforced(action, risk_level)`；审计 `details` 新增 `sovereignty_grant`；模块 docstring 补 C-4 | 低（默认配置下逐字节一致） |
 | `src/gateway/policy.py` | **新增**：`POST /v1/policy/approvals`（签发）、`GET /v1/policy/approvals`（列表 + 开关快照）、`GET /v1/policy/approvals/{id}`、`DELETE /v1/policy/approvals/{id}`（撤销）、`GET /v1/policy/enforcement`（只读快照）；`require_human_principal` 从 JWT 解主体 | 低（新端点） |
 | `src/gateway/main.py` | 挂载 `policy_router` | 无 |
@@ -673,7 +673,7 @@ C-4 的职责就是把它补完。
 4. **凭据不是能力。** 持有 `SovereigntyGrant` 对象对策略引擎**毫无意义** —— 引擎始终
    从身份内核重算 `verified`。凭据的价值是**问责**，不是授权。
 5. **开启收敛为一处。** 43 个生产点保持 `enforce=False`（AST 护栏继续断言）；运维通过
-   `LIUHAO_KERNEL_POLICY_ENFORCE` 选择性武装某个动作或某一层，**随时可回滚**。
+   `JARVIS_KERNEL_POLICY_ENFORCE` 选择性武装某个动作或某一层，**随时可回滚**。
 
 ### 10.8.4 验证结果
 
@@ -683,7 +683,7 @@ C-4 的职责就是把它补完。
 | 2 | importlib 全量导入 `src/` 下 **199** 个模块 | **FAILED: 0** |
 | 3 | `scripts/verify_c4_approval_channel.py` | **ALL GREEN（44 项）** |
 | 4 | `verify_policy_c1` / `verify_d8_risk_classification`（正交主权不变量，见 §10.5.3 注）/ `verify_c2_enforcement`(11) / `verify_c3_sovereignty`(15) | 全部 **ALL GREEN**（零回归） |
-| 5 | `pytest tests/kernels tests/test_ai_layer_dod_delegation.py tests/test_liuhao_assistant.py tests/test_runtime_loop.py tests/security/ tests/test_policy_approval_api.py` | **697 passed / 1 skipped / 0 failed**（Round 68 基线 635 + 新增 62，零回归） |
+| 5 | `pytest tests/kernels tests/test_ai_layer_dod_delegation.py tests/test_jarvis_assistant.py tests/test_runtime_loop.py tests/security/ tests/test_policy_approval_api.py` | **697 passed / 1 skipped / 0 failed**（Round 68 基线 635 + 新增 62，零回归） |
 
 ### 10.8.5 未做的事（明确边界）
 
@@ -695,9 +695,9 @@ C-4 的职责就是把它补完。
 
 ```bash
 # 例：只把两个 CRITICAL 动作纳入真拦截
-export LIUHAO_KERNEL_POLICY_ENFORCE=CRITICAL
+export JARVIS_KERNEL_POLICY_ENFORCE=CRITICAL
 # 或逐动作精确开启
-export LIUHAO_KERNEL_POLICY_ENFORCE=capability.retire
+export JARVIS_KERNEL_POLICY_ENFORCE=capability.retire
 ```
 
 开启后：无人工审批 → HIGH/CRITICAL 动作抛 `PolicyDeferredError`（待审批）；
@@ -750,7 +750,7 @@ export LIUHAO_KERNEL_POLICY_ENFORCE=capability.retire
 
 ```yaml
 # docker-compose.prod.yml (api service)
-- LIUHAO_KERNEL_POLICY_ENFORCE=${LIUHAO_KERNEL_POLICY_ENFORCE:-CRITICAL}
+- JARVIS_KERNEL_POLICY_ENFORCE=${JARVIS_KERNEL_POLICY_ENFORCE:-CRITICAL}
 ```
 
 - 43 个生产装饰点**一行未改**，`enforce=False` 保持（AST 护栏继续断言）。
@@ -810,7 +810,7 @@ CI 里跑）。
 
 ### 10.9.8 回滚
 
-清空 `LIUHAO_KERNEL_POLICY_ENFORCE` 并重启即可（无需改代码、无需发版）。
+清空 `JARVIS_KERNEL_POLICY_ENFORCE` 并重启即可（无需改代码、无需发版）。
 `GET /v1/policy/enforcement` 与启动日志均可即时确认当前状态。
 
 ## 10.10 护栏接入 CI（2026-09-12 Round 74）
@@ -863,7 +863,7 @@ CI 里跑）。
 
 ### 10.11.2 审计方法（静态 + 动态 + 对抗，四层）
 
-1. **AST 调用点扫描（全仓）**：对 15 个 HIGH 动作的方法名，在 `src/`、`LiuHao-O/`、
+1. **AST 调用点扫描（全仓）**：对 15 个 HIGH 动作的方法名，在 `src/`、`Jarvis-O/`、
    仓库根、`libs/`、`core/` 做属性调用扫描 → **生产代码外部调用点 = 0**。
    注意一个陷阱：`src/identity/__init__.py`、`src/plugins/registry.py`、
    `src/kernels/*/__init__.py` 里确实存在**同名调用**，但它们全在**门面包装函数体内**，
@@ -878,7 +878,7 @@ CI 里跑）。
    | 惰性 | 其余 **16** 个 |
 
 3. **应用层套件对照**（补齐探测覆盖面）：以**完整 spec 武装**运行
-   `tests/test_profile_api.py`、`tests/test_liuhao_assistant.py`、
+   `tests/test_profile_api.py`、`tests/test_jarvis_assistant.py`、
    `tests/test_runtime_loop.py`、`tests/test_ai_layer_dod_delegation.py`、`tests/security/`。
 
    | 组 | 进度字符统计 |
@@ -913,7 +913,7 @@ CI 里跑）。
 - `describe()` 增加 `exempt_actions`，因此 `GET /v1/policy/enforcement` 可见。
 
 生产清单：`docker-compose.prod.yml` →
-`LIUHAO_KERNEL_POLICY_ENFORCE=${LIUHAO_KERNEL_POLICY_ENFORCE:-CRITICAL}`。
+`JARVIS_KERNEL_POLICY_ENFORCE=${JARVIS_KERNEL_POLICY_ENFORCE:-CRITICAL}`。
 
 ### 10.11.5 把「惰性」变成 CI 门禁（本轮最重要的交付）
 
@@ -1014,7 +1014,7 @@ retry inside its window」。**这句话对 HTTP 调用方是假的。** 实测�
 | 主体 | 身份 metadata | 以 `type:"human"` 判决 | 规则 |
 |---|---|---|---|
 | `system`（自动创建，L0，`admin`） | `{}`（**无 kind**） | **`allowed=True`** | `human_sovereignty:allow` |
-| `liuhao-internal-service` | `{"kind": "service"}` | `allowed=False` | `default_deny` |
+| `jarvis-internal-service` | `{"kind": "service"}` | `allowed=False` | `default_deny` |
 
 端到端：`issue_grant("system", ["capability.retire"])` **成功**；武装后在该凭据窗口内
 `capability.retire` **真的执行了**。审计会把这次 CRITICAL 放行记成「**system** 批准」。
@@ -1096,7 +1096,7 @@ retry inside its window」。**这句话对 HTTP 调用方是假的。** 实测�
 |---|---|
 | 内核 | `src/kernels/identity/__init__.py`：`HUMAN_KIND` / `METADATA_KIND_KEY` 常量、`is_human_identity()`（**正向白名单**）、`create_human_identity()`（唯一被认可的登记入口） |
 | 内核 | `policy._is_verified_human` 与 `_sovereignty._validated_principal` 两处**反向排除 → 正向白名单**（fail-closed） |
-| 内核 | `IdentityManager` 启动时按 `LIUHAO_HUMAN_IDENTITIES_FILE` 装载已登记人类（**解决内存态无法持久化**） |
+| 内核 | `IdentityManager` 启动时按 `JARVIS_HUMAN_IDENTITIES_FILE` 装载已登记人类（**解决内存态无法持久化**） |
 | 脚本 | `scripts/register_human_identity.py`（`--list` / `--principal` / `--revoke`），写入种子文件并**验证闭环** |
 | 测试 | `tests/kernels/identity/test_human_identity_c7.py`（20 项）+ `test_policy.py` 新增 2 项回归 |
 | 配置 | `config/human_identities.example.json`；真实登记表 `config/human_identities.json` 已加入 `.gitignore`（含真实姓名，属运维数据） |
@@ -1104,7 +1104,7 @@ retry inside its window」。**这句话对 HTTP 调用方是假的。** 实测�
 ### 10.14.2 为什么必须同时做登记路径（否则就是假修复）
 
 实测：身份内核**纯内存**（`self._identities: Dict`，无 ORM 表、无 load/save），
-运行时只有 2 个身份，`system`（`metadata={}`）与 `liuhao-internal-service`（`kind=service`）。
+运行时只有 2 个身份，`system`（`metadata={}`）与 `jarvis-internal-service`（`kind=service`）。
 **0 个**能通过 `kind=="human"` 白名单。
 
 若只改判据而不给持久化登记路径，结果就是审批通道**没有任何可用主体** ——
@@ -1139,8 +1139,8 @@ retry inside its window」。**这句话对 HTTP 调用方是假的。** 实测�
 
 - ~~**未做 DB 持久化**~~ → **已补齐（Round 79）**：`src/kernels/identity/_persistence.py` 提供
   双后端 `file`（默认，字节级等价原 JSON）/ `sqlite`（stdlib sqlite3 + WAL + 单语句 upsert，
-  并发安全）。后端选择顺序：显式 `LIUHAO_HUMAN_IDENTITIES_BACKEND` → 仅设
-  `LIUHAO_HUMAN_IDENTITIES_DB` 即选 sqlite → 否则回落到原 `LIUHAO_HUMAN_IDENTITIES_FILE`。
+  并发安全）。后端选择顺序：显式 `JARVIS_HUMAN_IDENTITIES_BACKEND` → 仅设
+  `JARVIS_HUMAN_IDENTITIES_DB` 即选 sqlite → 否则回落到原 `JARVIS_HUMAN_IDENTITIES_FILE`。
   运维入口 `scripts/register_human_identity.py`（`--backend` / `--db` / `--list`）。
   刻意不引 SQLAlchemy（避免反转分层 + 不把 ORM 拖进每个内核消费者）。
   *（原文：「种子是 JSON 文件，不是数据库表…已记录为技术债」——该债已关闭。）*

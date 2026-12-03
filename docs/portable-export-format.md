@@ -1,4 +1,4 @@
-# 数据导出包格式（liuhao.portable-export v1）
+# 数据导出包格式（jarvis.portable-export v1）
 
 > S3-4「数据可携带补齐」交付：记忆、文件、Bot 配置、台账一键导出为
 > 开放格式，不被本程序锁死——任何人用文本编辑器、表格软件或任意
@@ -15,17 +15,17 @@
 
 ## 1. 包结构
 
-导出产物有两种等价形态：目录 `liuhao-portable-export-<YYYYMMDD-HHMMSS>/`
+导出产物有两种等价形态：目录 `jarvis-portable-export-<YYYYMMDD-HHMMSS>/`
 与同名 `.zip`（ZIP 内路径与目录内相对路径完全一致）。
 
 ```
-liuhao-portable-export-20261122-120000/
+jarvis-portable-export-20261122-120000/
 ├── manifest.json            机器可读清单（见第 3 节）
 ├── README.md                人读说明：包含什么、不包含什么
 ├── memory/
-│   ├── memories.json        记忆条目（schema 同 liuhao.memory.export.v1）
+│   ├── memories.json        记忆条目（schema 同 jarvis.memory.export.v1）
 │   ├── memories.md          记忆的人读版
-│   ├── knowledge.json       知识库文档全文（schema 同 liuhao.knowledge.export.v1）
+│   ├── knowledge.json       知识库文档全文（schema 同 jarvis.knowledge.export.v1）
 │   └── knowledge/
 │       └── 001-<标题>.md    每篇知识库文档一份 Markdown（供阅读）
 ├── files/
@@ -51,7 +51,7 @@ liuhao-portable-export-20261122-120000/
 
 ```json
 {
-  "format": "liuhao.memory.export.v1",
+  "format": "jarvis.memory.export.v1",
   "principal": "<账号标识>",
   "entries": [
     {"id": "…", "text": "…", "source": "…", "tags": ["…"],
@@ -67,7 +67,7 @@ liuhao-portable-export-20261122-120000/
 
 ```json
 {
-  "format": "liuhao.knowledge.export.v1",
+  "format": "jarvis.knowledge.export.v1",
   "principal": "<账号标识>",
   "documents": [
     {"document_id": "…", "title": "…", "source": "…",
@@ -88,7 +88,7 @@ liuhao-portable-export-20261122-120000/
 
 ```json
 {
-  "format": "liuhao.bots.export.v1",
+  "format": "jarvis.bots.export.v1",
   "principal": "<账号标识>",
   "bots": [ <Bot 定义对象，字段与员工/Bot 实体一致> ],
   "secret_fields_stripped": 0
@@ -105,7 +105,7 @@ Bot 定义包含名称、角色描述、状态、能力（`default_capabilities`
 
 ```json
 {
-  "format": "liuhao.ledger.tasks.v1",
+  "format": "jarvis.ledger.tasks.v1",
   "executions": [
     {
       "journal": "execution | task",
@@ -138,7 +138,7 @@ CSV 文本以 `= + - @` 开头时前置 `'` 防公式注入。
 
 ```json
 {
-  "format": "liuhao.ledger.audit.v1",
+  "format": "jarvis.ledger.audit.v1",
   "stats": { "<审计链 get_stats() 的计数结构>" },
   "events": [
     {"event_id": "…", "event_type": "…", "timestamp": 1760000000.0,
@@ -154,7 +154,7 @@ CSV 文本以 `= + - @` 开头时前置 `'` 防公式注入。
 
 ```json
 {
-  "format": "liuhao.portable-export",
+  "format": "jarvis.portable-export",
   "format_version": 1,
   "exported_at": "2026-11-22T12:00:00+00:00",
   "principal": "<账号标识>",

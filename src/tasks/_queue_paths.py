@@ -2,19 +2,19 @@
 
 为什么单独一个模块
 ==================
-这五处此前各自拼路径，且默认写 ``~/.liuhao/queue``：只设 ``LIUHAO_DATA_DIR`` 时
+这五处此前各自拼路径，且默认写 ``~/.jarvis/queue``：只设 ``JARVIS_DATA_DIR`` 时
 任务队列、幂等 journal、提醒库、出站队列仍然落在用户主目录。改路径不难，难的是
 **迁移不能丢数据**：新位置没有、旧位置有时，直接以空库启动会让正在排队/正在跑的
 任务消失。所以这里把「解析 + 迁移 + 校验」收成一个入口，五处调用同一个函数。
 
 解析顺序（调用时求值，不要在导入时求值）
 --------------------------------------
-1. 该存储的显式环境变量（``LIUHAO_TASK_DB`` 等）；
-2. ``LIUHAO_DATA_DIR`` → ``<data>/queue/<filename>``；
-3. ``LIUHAO_WORKSPACE_ROOT`` → ``<workspace>/queue/<filename>``（安装版既有契约）；
-4. 历史默认 ``~/.liuhao/queue/<filename>``。
+1. 该存储的显式环境变量（``JARVIS_TASK_DB`` 等）；
+2. ``JARVIS_DATA_DIR`` → ``<data>/queue/<filename>``；
+3. ``JARVIS_WORKSPACE_ROOT`` → ``<workspace>/queue/<filename>``（安装版既有契约）；
+4. 历史默认 ``~/.jarvis/queue/<filename>``。
 
-``LIUHAO_DATA_DIR`` 排在 workspace 之前：数据根是这套隔离的单一根，安装版启动器
+``JARVIS_DATA_DIR`` 排在 workspace 之前：数据根是这套隔离的单一根，安装版启动器
 本来就把 workspace 放在 ``<data>/workspace`` 下，所以两者都设时队列落在
 ``<data>/queue``；只设 workspace（老部署）时行为逐字不变。
 
@@ -44,7 +44,7 @@
 ``-wal/-shm/-journal``。这些残留由持锁方在每次迁移前做一次**有界**清理：只删
 「命名完全匹配本模块模式 + pid 已不存在 + mtime 超过
 ``ORPHAN_STAGING_MIN_AGE_SECONDS``（默认 1 小时，可用
-``LIUHAO_QUEUE_STAGING_MIN_AGE_SECONDS`` 覆盖）」的文件；pid 仍存活的、刚创建
+``JARVIS_QUEUE_STAGING_MIN_AGE_SECONDS`` 覆盖）」的文件；pid 仍存活的、刚创建
 的、以及目标库本身及其 sidecar 一律不碰。判不准 pid 是否存活时按存活处理。
 """
 
@@ -59,6 +59,8 @@ import sqlite3
 import time
 from pathlib import Path
 from typing import Dict, Optional
+
+from src.common.env_compat import get_env
 
 from src.common.atomic_write import _fsync_directory, _replace_with_retry, exclusive_file_lock
 from src.common.data_paths import PathLike, data_root, resolve_store_path
@@ -77,9 +79,9 @@ MIGRATION_LOCK_TIMEOUT_SECONDS = 30.0
 
 #: 孤儿 staging 的最小年龄（秒）。持锁清理只删比这更旧的残留，避免把另一个
 #: 进程刚创建、仍在写的临时文件当垃圾。可用环境变量
-#: ``LIUHAO_QUEUE_STAGING_MIN_AGE_SECONDS`` 覆盖（保守默认 1 小时）。
+#: ``JARVIS_QUEUE_STAGING_MIN_AGE_SECONDS`` 覆盖（保守默认 1 小时）。
 ORPHAN_STAGING_MIN_AGE_SECONDS = 3600.0
-_ORPHAN_STAGING_ENV = "LIUHAO_QUEUE_STAGING_MIN_AGE_SECONDS"
+_ORPHAN_STAGING_ENV = "JARVIS_QUEUE_STAGING_MIN_AGE_SECONDS"
 
 #: 单次清理最多检查的匹配项数：异常目录（成千上万个残留）不会拖死启动。
 _ORPHAN_SCAN_LIMIT = 64
@@ -91,7 +93,7 @@ def legacy_queue_dir() -> Path:
 
 
 def _workspace_queue_dir() -> Optional[Path]:
-    raw = (os.environ.get("LIUHAO_WORKSPACE_ROOT") or "").strip()
+    raw = (get_env("JARVIS_WORKSPACE_ROOT") or "").strip()
     if not raw:
         return None
     return Path(raw).expanduser().resolve() / QUEUE_DIRNAME
@@ -136,7 +138,7 @@ def resolve_sqlite_store(
 
     供 ``automation_tickets.db`` / ``verify_metrics.db`` / 工作流检查点 /
     双签证据库这类**单文件数据库**使用：它们此前各自拼 ``cwd`` 或仓库根目录，
-    设置了 ``LIUHAO_DATA_DIR`` 也照写不误。这里统一走
+    设置了 ``JARVIS_DATA_DIR`` 也照写不误。这里统一走
     ``resolve_store_path``，并复用 :func:`_migrate_if_needed` 的
     「锁内双重检查 → backup API 复制 → 表集合/行数校验 → 原子落位 → 旧文件保留 →
     失败退回旧位置」流程。

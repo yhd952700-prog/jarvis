@@ -22,18 +22,18 @@ def _make(path: Path, size: int, age_days: float) -> None:
 
 
 def test_prune_deletes_old_backups_but_never_active_log(tmp_path: Path) -> None:
-    _make(tmp_path / "liuhao.log", 10, 30)
-    _make(tmp_path / "liuhao.log.1", 10, 20)
-    _make(tmp_path / "liuhao.log.2", 10, 1)
+    _make(tmp_path / "jarvis.log", 10, 30)
+    _make(tmp_path / "jarvis.log.1", 10, 20)
+    _make(tmp_path / "jarvis.log.2", 10, 1)
 
     report = prune_log_retention(tmp_path, retention_days=14, max_total_bytes=10**9)
 
-    assert (tmp_path / "liuhao.log").exists()
-    assert not (tmp_path / "liuhao.log.1").exists()
-    assert (tmp_path / "liuhao.log.2").exists()
-    assert [item["name"] for item in report["deleted"]] == ["liuhao.log.1"]
+    assert (tmp_path / "jarvis.log").exists()
+    assert not (tmp_path / "jarvis.log.1").exists()
+    assert (tmp_path / "jarvis.log.2").exists()
+    assert [item["name"] for item in report["deleted"]] == ["jarvis.log.1"]
     assert "超过保留天数" in report["deleted"][0]["reason"]
-    assert {item["name"] for item in report["kept"]} == {"liuhao.log", "liuhao.log.2"}
+    assert {item["name"] for item in report["kept"]} == {"jarvis.log", "jarvis.log.2"}
 
 
 def test_prune_enforces_total_size_from_oldest_backup(tmp_path: Path) -> None:
@@ -67,20 +67,20 @@ def test_retention_report_is_written_and_has_no_absolute_path(tmp_path: Path) ->
 
 def test_retention_ignores_non_log_files(tmp_path: Path) -> None:
     _make(tmp_path / "keep.db", 10, 30)
-    _make(tmp_path / "liuhao.log.1", 10, 30)
+    _make(tmp_path / "jarvis.log.1", 10, 30)
 
     prune_log_retention(tmp_path, retention_days=1, max_total_bytes=0)
 
     assert (tmp_path / "keep.db").exists()
-    assert not (tmp_path / "liuhao.log.1").exists()
+    assert not (tmp_path / "jarvis.log.1").exists()
 
 
 def test_retention_limits_come_from_env(monkeypatch) -> None:
-    monkeypatch.setenv("LIUHAO_LOG_RETENTION_DAYS", "3")
-    monkeypatch.setenv("LIUHAO_LOG_RETENTION_BYTES", "1024")
+    monkeypatch.setenv("JARVIS_LOG_RETENTION_DAYS", "3")
+    monkeypatch.setenv("JARVIS_LOG_RETENTION_BYTES", "1024")
     assert retention_limits() == (3, 1024)
 
-    monkeypatch.setenv("LIUHAO_LOG_RETENTION_DAYS", "not-a-number")
+    monkeypatch.setenv("JARVIS_LOG_RETENTION_DAYS", "not-a-number")
     assert retention_limits()[0] == DEFAULT_RETENTION_DAYS
 
 

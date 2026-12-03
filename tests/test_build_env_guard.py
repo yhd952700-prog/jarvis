@@ -1,7 +1,7 @@
 """构建环境闸与冒烟隔离的回归测试。
 
 两条历史故障都在这里钉死：
-* 构建机残留 ``LIUHAO_*`` / ``AUDIT_DB_*`` 指向源码仓库 → 构建必须中止；
+* 构建机残留 ``JARVIS_*`` / ``AUDIT_DB_*`` 指向源码仓库 → 构建必须中止；
 * 冒烟脚本继承当前 shell 的环境 → 注册与启动命中不同库 → 登录 403。
 """
 import importlib.util
@@ -22,7 +22,7 @@ def _declared_temp_root() -> Path:
     """
     if os.name == "nt":
         return Path(r"D:\cache\temp")
-    return Path(tempfile.gettempdir()) / "liuhao-env-guard-temp"
+    return Path(tempfile.gettempdir()) / "jarvis-env-guard-temp"
 
 
 def _load(name: str, relative: str):
@@ -39,12 +39,12 @@ smoke = _load("smoke_payload_under_test", "packaging/smoke_payload.py")
 
 def test_repo_path_in_process_env_is_flagged():
     findings = guard.scan(
-        {"LIUHAO_HUMAN_IDENTITIES_DB": str(REPO / "data" / "human_identities.sqlite3")},
+        {"JARVIS_HUMAN_IDENTITIES_DB": str(REPO / "data" / "human_identities.sqlite3")},
         REPO,
         [Path(r"D:\cache\temp")],
     )
     assert len(findings) == 1
-    assert findings[0]["name"] == "LIUHAO_HUMAN_IDENTITIES_DB"
+    assert findings[0]["name"] == "JARVIS_HUMAN_IDENTITIES_DB"
     assert "源码仓库" in findings[0]["reason"]
 
 
@@ -61,7 +61,7 @@ def test_temp_dir_path_is_flagged():
 
 def test_non_path_value_is_ignored():
     findings = guard.scan(
-        {"LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY": "local-test-integrity-key-2026"},
+        {"JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY": "local-test-integrity-key-2026"},
         REPO,
         [Path(r"D:\cache\temp")],
     )
@@ -70,14 +70,14 @@ def test_non_path_value_is_ignored():
 
 def test_clean_env_has_no_findings():
     if os.name == "nt":
-        data_dir_value = r"E:\Somewhere\LiuHaoData"
+        data_dir_value = r"E:\Somewhere\JarvisData"
         path_env = r"C:\Windows"
     else:
         # POSIX 样例：仓库之外、系统临时目录之外的用户目录路径。
-        data_dir_value = str(Path.home() / "Somewhere" / "LiuHaoData")
+        data_dir_value = str(Path.home() / "Somewhere" / "JarvisData")
         path_env = "/usr/bin"
     findings = guard.scan(
-        {"LIUHAO_DATA_DIR": data_dir_value, "PATH": path_env},
+        {"JARVIS_DATA_DIR": data_dir_value, "PATH": path_env},
         REPO,
         [_declared_temp_root()],
     )
@@ -85,12 +85,12 @@ def test_clean_env_has_no_findings():
 
 
 def test_url_value_is_not_treated_as_path():
-    # LIUHAO_UPGRADE_MANIFEST_URL 是 https 地址，不是本地路径；曾因按路径解析
+    # JARVIS_UPGRADE_MANIFEST_URL 是 https 地址，不是本地路径；曾因按路径解析
     # 相对当前目录，被误判成「指向源码仓库」而卡死出包。
     findings = guard.scan(
         {
-            "LIUHAO_UPGRADE_MANIFEST_URL": (
-                "https://yhd952700-prog.github.io/liuhao-release/updates/LIUHAO_RELEASE.json"
+            "JARVIS_UPGRADE_MANIFEST_URL": (
+                "https://yhd952700-prog.github.io/jarvis-release/updates/JARVIS_RELEASE.json"
             )
         },
         REPO,
@@ -101,7 +101,7 @@ def test_url_value_is_not_treated_as_path():
 
 def test_cli_exits_nonzero_when_env_is_dirty():
     env = dict(os.environ)
-    env["LIUHAO_HUMAN_IDENTITIES_DB"] = str(REPO / "data" / "human_identities.sqlite3")
+    env["JARVIS_HUMAN_IDENTITIES_DB"] = str(REPO / "data" / "human_identities.sqlite3")
     result = subprocess.run(
         [sys.executable, str(REPO / "packaging" / "env_guard.py"), "--repo", str(REPO)],
         capture_output=True,
@@ -109,21 +109,21 @@ def test_cli_exits_nonzero_when_env_is_dirty():
         env=env,
     )
     assert result.returncode == 2, result.stdout + result.stderr
-    assert "LIUHAO_HUMAN_IDENTITIES_DB" in result.stdout
+    assert "JARVIS_HUMAN_IDENTITIES_DB" in result.stdout
     assert "构建/冒烟必须中止" in result.stdout
 
 
 def test_smoke_child_env_strips_inherited_variables(monkeypatch):
     monkeypatch.setenv(
-        "LIUHAO_HUMAN_IDENTITIES_DB", str(REPO / "data" / "human_identities.sqlite3")
+        "JARVIS_HUMAN_IDENTITIES_DB", str(REPO / "data" / "human_identities.sqlite3")
     )
     monkeypatch.setenv("AUDIT_DB_PATH", str(REPO / "data" / "audit_store.db"))
-    monkeypatch.setenv("LIUHAO_AUTH_SECRETS_FILE", str(REPO / "config" / "auth_secrets.json"))
+    monkeypatch.setenv("JARVIS_AUTH_SECRETS_FILE", str(REPO / "config" / "auth_secrets.json"))
     child = smoke._isolated_env(Path(r"D:\cache\temp\smoke-data"))
-    assert "LIUHAO_HUMAN_IDENTITIES_DB" not in child
+    assert "JARVIS_HUMAN_IDENTITIES_DB" not in child
     assert "AUDIT_DB_PATH" not in child
-    assert "LIUHAO_AUTH_SECRETS_FILE" not in child
-    assert child["LIUHAO_DATA_DIR"] == r"D:\cache\temp\smoke-data"
+    assert "JARVIS_AUTH_SECRETS_FILE" not in child
+    assert child["JARVIS_DATA_DIR"] == r"D:\cache\temp\smoke-data"
 
 
 def test_smoke_register_check_reads_data_dir(tmp_path):

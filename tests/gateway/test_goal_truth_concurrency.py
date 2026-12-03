@@ -24,7 +24,7 @@ from src.gateway.main import get_app
 
 @pytest.fixture
 def manager(tmp_path, monkeypatch):
-    monkeypatch.setenv("LIUHAO_WORKSPACE_ROOT", str(tmp_path))
+    monkeypatch.setenv("JARVIS_WORKSPACE_ROOT", str(tmp_path))
     AIStateManager._instance = None
     mgr = AIStateManager()
     yield mgr
@@ -33,7 +33,7 @@ def manager(tmp_path, monkeypatch):
 
 @pytest.fixture
 def client(tmp_path, monkeypatch):
-    monkeypatch.setenv("LIUHAO_WORKSPACE_ROOT", str(tmp_path))
+    monkeypatch.setenv("JARVIS_WORKSPACE_ROOT", str(tmp_path))
     AIStateManager._instance = None
     yield TestClient(get_app())
     AIStateManager._instance = None
@@ -111,7 +111,7 @@ class _GatedRuntime:
 def test_p0_2_goal_persist_failure_is_visible(manager, tmp_path, monkeypatch):
     """goals 路径变成目录后，POST /v1/goals 必须报错而不是 200 running。"""
     # 让 goals 路径不可写：同名目录会让临时文件 os.replace 失败。
-    (tmp_path / "liuhao_goals.json").mkdir()
+    (tmp_path / "jarvis_goals.json").mkdir()
 
     fake_employee = _FakeEmployee()
     monkeypatch.setattr(manager, "_ensure_employee", lambda: fake_employee)
@@ -136,7 +136,7 @@ def test_p0_2_goal_persist_failure_is_visible(manager, tmp_path, monkeypatch):
 def test_p0_2_http_endpoint_does_not_report_running(client, tmp_path, auth_headers):
     """真实 HTTP：持久化失败时端点必须给出非 2xx 与明确 code。"""
     manager = AIStateManager()
-    (tmp_path / "liuhao_goals.json").mkdir()
+    (tmp_path / "jarvis_goals.json").mkdir()
 
     resp = client.post(
         "/v1/goals",
@@ -154,7 +154,7 @@ def test_p0_2_http_endpoint_does_not_report_running(client, tmp_path, auth_heade
 
 def test_p1_13_unserializable_entry_keeps_disk_copy(manager, tmp_path):
     """内存里有不可序列化条目时，磁盘上原目标必须原样保留。"""
-    path = tmp_path / "liuhao_goals.json"
+    path = tmp_path / "jarvis_goals.json"
     original = {
         "goal_id": "g1",
         "state": "completed",

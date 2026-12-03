@@ -10,7 +10,7 @@
   避免把同一条规则写两遍后互相漂移。
 
 存储约定与 ``EmployeeStore`` 一致：路径经 ``resolve_store_path`` 解析（优先
-``LIUHAO_WORKSPACE_ROOT``，其次 ``LIUHAO_DATA_DIR``，最后仓库根），写入先写
+``JARVIS_WORKSPACE_ROOT``，其次 ``JARVIS_DATA_DIR``，最后仓库根），写入先写
 同目录临时文件再 ``os.replace``，读不出来时**不做空库假象**（``strict=True``
 直接抛 ``SkillStoreError``）。
 """
@@ -157,8 +157,8 @@ class SkillStore:
             os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         )
         return resolve_store_path(
-            "liuhao_skills.json",
-            os.path.join(repo_root, ".liuhao_skills.json"),
+            "jarvis_skills.json",
+            os.path.join(repo_root, ".jarvis_skills.json"),
             workspace=True,
         )
 

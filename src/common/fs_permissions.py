@@ -31,7 +31,7 @@ from pathlib import Path
 
 from .windows_acl import dacl_is_current_user_only
 
-logger = logging.getLogger("liuhao.common.fs_permissions")
+logger = logging.getLogger("jarvis.common.fs_permissions")
 
 
 def restrict_to_current_user(path: Path) -> bool:

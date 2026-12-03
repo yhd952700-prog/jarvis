@@ -176,7 +176,7 @@ PostgreSQL (max_connections=200)
 ```ini
 ; pgbouncer.ini
 [databases]
-liuhao = host=postgres port=5432 dbname=liuhao
+jarvis = host=postgres port=5432 dbname=jarvis
 
 [pgbouncer]
 pool_mode = transaction          ; 事务级复用，连接利用率最高
@@ -309,7 +309,7 @@ ALTER TABLE agents DROP COLUMN name;
 ```yaml
 # config/database.yaml
 postgres:
-  dsn: postgresql://liuhao:***@pgbouncer:6432/liuhao
+  dsn: postgresql://jarvis:***@pgbouncer:6432/jarvis
   pool:
     min_size: 2
     max_size: 10

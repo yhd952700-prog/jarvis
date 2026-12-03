@@ -396,7 +396,7 @@ def test_provider_timeout_env_applied(monkeypatch):
 
 def test_provider_timeout_env_invalid_keeps_default(monkeypatch, caplog):
     """非法值不静默改行为：回落类默认超时，并在日志里留下提示（不抛异常）。"""
-    caplog.set_level("WARNING", logger="liuhao.ai.providers")
+    caplog.set_level("WARNING", logger="jarvis.ai.providers")
     _isolate(
         monkeypatch,
         env={

@@ -50,8 +50,8 @@ from .keyformat import (
     key_format_needs_downgrade,
 )
 
-JOURNAL_SCHEMA = "liuhao.upgrade-orchestration/1"
-REQUEST_SCHEMA = "liuhao.upgrade-orchestration-request/1"
+JOURNAL_SCHEMA = "jarvis.upgrade-orchestration/1"
+REQUEST_SCHEMA = "jarvis.upgrade-orchestration-request/1"
 JOURNAL_NAME = "orchestration.json"
 REQUEST_NAME = "orchestration-request.json"
 AGENT_LOCK_NAME = "upgrade-agent"
@@ -322,7 +322,7 @@ def _pid_alive(pid: int) -> bool:
             return bool(psutil.pid_exists(pid))
         except Exception:
             return False
-    # nosemgrep: liuhao-swallow-exception-return-success
+    # nosemgrep: jarvis-swallow-exception-return-success
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -555,9 +555,9 @@ def spawn_supervisor(
     env.update(
         {
             "PYTHONPATH": str(runtime_dir),
-            "LIUHAO_APP_ROOT": str(root),
-            "LIUHAO_DATA_DIR": str(data),
-            "LIUHAO_INSTANCE_ROOT": str(data),
+            "JARVIS_APP_ROOT": str(root),
+            "JARVIS_DATA_DIR": str(data),
+            "JARVIS_INSTANCE_ROOT": str(data),
         }
     )
     if port:
@@ -661,9 +661,9 @@ def start_gateway(
     env.pop("PYTHONPATH", None)
     env.update(
         {
-            "LIUHAO_APP_ROOT": str(app_root),
-            "LIUHAO_DATA_DIR": str(data_dir),
-            "LIUHAO_INSTANCE_ROOT": str(data_dir),
+            "JARVIS_APP_ROOT": str(app_root),
+            "JARVIS_DATA_DIR": str(data_dir),
+            "JARVIS_INSTANCE_ROOT": str(data_dir),
             "PORT": str(port),
         }
     )
@@ -730,7 +730,7 @@ def probe_gateway_health(
 # 编排主流程
 # ----------------------------------------------------------------------
 def _default_data_dir(app_root: Path) -> Path:
-    raw = (os.environ.get("LIUHAO_DATA_DIR") or "").strip()
+    raw = (os.environ.get("JARVIS_DATA_DIR") or "").strip()
     if raw:
         return Path(raw).expanduser().resolve()
     from .manager import resolve_data_dir
@@ -739,9 +739,9 @@ def _default_data_dir(app_root: Path) -> Path:
 
 
 def _reset_env(app_root: Path, data_dir: Path, port: Optional[int]) -> None:
-    os.environ["LIUHAO_APP_ROOT"] = str(app_root)
-    os.environ["LIUHAO_DATA_DIR"] = str(data_dir)
-    os.environ["LIUHAO_INSTANCE_ROOT"] = str(data_dir)
+    os.environ["JARVIS_APP_ROOT"] = str(app_root)
+    os.environ["JARVIS_DATA_DIR"] = str(data_dir)
+    os.environ["JARVIS_INSTANCE_ROOT"] = str(data_dir)
     if port:
         os.environ["PORT"] = str(port)
 

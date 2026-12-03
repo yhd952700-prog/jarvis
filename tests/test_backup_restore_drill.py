@@ -33,7 +33,7 @@ def _log_events(store: AuditStore, count: int) -> None:
     for i in range(count):
         store.log_event(
             event_type=AuditEventType.STATE_CHANGE,
-            principal_id="test-liuhao",
+            principal_id="test-jarvis",
             scope=AuditScope.L1,
             outcome="allow",
             details={"sequence": i},

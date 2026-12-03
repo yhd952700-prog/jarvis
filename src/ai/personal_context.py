@@ -75,7 +75,7 @@ _LEGACY_DB_PATH = os.path.join(_PROJECT_ROOT, "personal_context.db")
 
 
 def _default_db_path() -> str:
-    """画像库落盘路径：``PERSONAL_CONTEXT_DB_PATH`` > ``LIUHAO_DATA_DIR`` > 历史默认。"""
+    """画像库落盘路径：``PERSONAL_CONTEXT_DB_PATH`` > ``JARVIS_DATA_DIR`` > 历史默认。"""
     return resolve_store_path(
         "personal_context.db",
         _LEGACY_DB_PATH,

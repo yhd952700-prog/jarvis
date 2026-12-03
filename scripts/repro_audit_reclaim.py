@@ -47,15 +47,15 @@ PRUNE_TARGET = 2_000
 
 
 def _configure_retention() -> None:
-    os.environ["LIUHAO_AUDIT_RETENTION_ENABLED"] = "1"
-    os.environ["LIUHAO_AUDIT_RETENTION_DAYS"] = "0"  # disable age-based cut
-    os.environ["LIUHAO_AUDIT_RETENTION_MAX_ROWS"] = str(PRUNE_TARGET)
-    os.environ["LIUHAO_AUDIT_RETENTION_MAX_BYTES"] = "0"
-    os.environ["LIUHAO_AUDIT_RETENTION_MIN_KEEP"] = "1"
-    os.environ["LIUHAO_AUDIT_RETENTION_MAX_DELETE"] = "5000"
+    os.environ["JARVIS_AUDIT_RETENTION_ENABLED"] = "1"
+    os.environ["JARVIS_AUDIT_RETENTION_DAYS"] = "0"  # disable age-based cut
+    os.environ["JARVIS_AUDIT_RETENTION_MAX_ROWS"] = str(PRUNE_TARGET)
+    os.environ["JARVIS_AUDIT_RETENTION_MAX_BYTES"] = "0"
+    os.environ["JARVIS_AUDIT_RETENTION_MIN_KEEP"] = "1"
+    os.environ["JARVIS_AUDIT_RETENTION_MAX_DELETE"] = "5000"
     # Large interval keeps the append path from shrinking the store mid-fill,
     # so the measured "before prune" really holds all appended rows.
-    os.environ["LIUHAO_AUDIT_RETENTION_INTERVAL_SEC"] = "3600"
+    os.environ["JARVIS_AUDIT_RETENTION_INTERVAL_SEC"] = "3600"
 
 
 _OPEN_STORES: list = []
@@ -216,7 +216,7 @@ def legacy_store_check(tmp: str) -> bool:
 def main() -> int:
     _configure_retention()
     ok_fresh = ok_legacy = False
-    with tempfile.TemporaryDirectory(prefix="liuhao-audit-reclaim-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="jarvis-audit-reclaim-") as tmp:
         try:
             ok_fresh = fresh_store_check(tmp)
             ok_legacy = legacy_store_check(tmp)

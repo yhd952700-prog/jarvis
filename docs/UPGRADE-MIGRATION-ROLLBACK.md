@@ -7,8 +7,8 @@
 
 ## 0. 名词与版本识别
 
-- **数据目录**：用户数据根，由 `LIUHAO_DATA_DIR` 指定；未指定时为平台默认
-  （Windows `%LOCALAPPDATA%\LiuHao\data`）。升级/回滚的一切操作只针对数据
+- **数据目录**：用户数据根，由 `JARVIS_DATA_DIR` 指定；未指定时为平台默认
+  （Windows `%LOCALAPPDATA%\Jarvis\data`）。升级/回滚的一切操作只针对数据
   目录，**绝不**针对仓库工作树或开发机数据。
 - **程序版本**：包版本（如 0.6.0），见包内版本文件。
 - **数据版本**：主数据库的 alembic 修订号，存于库内 `alembic_version` 表；

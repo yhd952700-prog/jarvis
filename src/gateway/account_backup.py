@@ -76,9 +76,9 @@ _STREAM_CHUNK_ROWS = 1000
 #: arena 滞留致 RSS 持续爬升直至 OOM。串行化后峰值恒为单次导出量。
 _EXPORT_LOCK = threading.Lock()
 
-_ATTEMPTS_DB_ENV = "LIUHAO_ACCOUNT_BACKUP_DB"
+_ATTEMPTS_DB_ENV = "JARVIS_ACCOUNT_BACKUP_DB"
 #: 备份导出默认只允许本机来源；远程导出必须显式打开并写启动日志。
-REMOTE_EXPORT_ENV = "LIUHAO_ALLOW_REMOTE_BACKUP_EXPORT"
+REMOTE_EXPORT_ENV = "JARVIS_ALLOW_REMOTE_BACKUP_EXPORT"
 _attempt_lock = threading.Lock()
 
 
@@ -97,7 +97,7 @@ def _attempts_db_path() -> str:
     explicit = (os.environ.get(_ATTEMPTS_DB_ENV) or "").strip()
     if explicit:
         return explicit
-    root = (os.environ.get("LIUHAO_WORKSPACE_ROOT") or "").strip()
+    root = (os.environ.get("JARVIS_WORKSPACE_ROOT") or "").strip()
     if root:
         return os.path.join(root, "account_backup.sqlite3")
     return os.path.join("data", "account_backup.sqlite3")
@@ -346,8 +346,8 @@ _KB_MEMORY_TABLES: Dict[str, Tuple[str, ...]] = {
 #: 工作区根下的内部状态文件：由结构化恢复负责（或刻意不迁移），
 #: 不能让它们作为"普通产物"被原样拷贝，否则 SQLite 会带着撕裂的 -wal 快照。
 _WORKSPACE_STATE_FILES = frozenset({
-    "liuhao_employees.json",
-    "liuhao_goals.json",
+    "jarvis_employees.json",
+    "jarvis_goals.json",
     "account_memory.sqlite3",
     "account_backup.sqlite3",
 })
@@ -356,7 +356,7 @@ _WORKSPACE_STATE_FILES = frozenset({
 def _knowledge_db_path() -> str:
     from ..knowledge.vector_store import default_db_path
 
-    return os.environ.get("LIUHAO_KNOWLEDGE_DB") or str(default_db_path())
+    return os.environ.get("JARVIS_KNOWLEDGE_DB") or str(default_db_path())
 
 
 def _goals_store_path() -> str:
@@ -437,7 +437,7 @@ def _kernel_row_owner(row: Dict[str, Any], allowed: Sequence[str]) -> Optional[s
     """内核记忆行没有账号列：键里带账号就归该账号，否则归根（仅整树导出）。"""
     key = str(row.get("key") or "")
     for owner in allowed:
-        if owner and (f"liuhao-{owner}" in key or f"{owner}:" in key or f"user-{owner}" in key):
+        if owner and (f"jarvis-{owner}" in key or f"{owner}:" in key or f"user-{owner}" in key):
             return owner
     return None
 
@@ -533,12 +533,12 @@ def _iter_snapshot_rows(
 def _conversation_owner(principal_id: str, allowed: Sequence[str]) -> Optional[str]:
     """把会话行主体映射回账号。
 
-    网关的会话主体是 ``liuhao-{账号}-{会话名}``（见 ``chat.read_history``），
+    网关的会话主体是 ``jarvis-{账号}-{会话名}``（见 ``chat.read_history``），
     不是裸账号名；直接按账号名过滤会把真实对话全部漏掉。
     """
     if principal_id in allowed:
         return principal_id
-    prefix = "liuhao-"
+    prefix = "jarvis-"
     if not principal_id.startswith(prefix):
         return None
     rest = principal_id[len(prefix):]
@@ -573,7 +573,7 @@ def _collect_goals(
     *,
     legacy_owner: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """目标（``liuhao_goals.json``）：按 ``owner_account_id`` 过滤；空归属视同根账号。"""
+    """目标（``jarvis_goals.json``）：按 ``owner_account_id`` 过滤；空归属视同根账号。"""
     allowed = set(principals)
     legacy = legacy_owner if legacy_owner in allowed else None
     goals_doc = _read_json_store(_goals_store_path(), label="目标库")
@@ -1359,7 +1359,7 @@ def _stream_files_value(fh, *, principals, include_public):
             try:
                 if _is_sqlite_file(Path(absolute)):
                     snap_tmp = tempfile.TemporaryDirectory(
-                        prefix="liuhao_backup_snapshot_"
+                        prefix="jarvis_backup_snapshot_"
                     )
                     snap_path = os.path.join(snap_tmp.name, "snapshot.db")
                     vacuum_into(str(absolute), snap_path)
@@ -2001,14 +2001,14 @@ def _export_bundle_locked(
         str(item.get("principal") or "") for item in identity_part["accounts"]
     )
     # 包内的执行日志/迁移标记把路径写进了 JSON 文本；记下源机根目录，导入端
-    # 才能像 CLI 一样把 "D:\\LiuHaoData" 类的绝对路径改到新机。这些信息在
+    # 才能像 CLI 一样把 "D:\\JarvisData" 类的绝对路径改到新机。这些信息在
     # 口令加密信封内，包外看不到。
     from src.ai.workspace import workspace_root
 
     source_workspace = workspace_root()
     source_paths = {
         "workspace": source_workspace,
-        "data_dir": os.environ.get("LIUHAO_DATA_DIR")
+        "data_dir": os.environ.get("JARVIS_DATA_DIR")
         or os.path.dirname(source_workspace),
     }
     issued_at = _now_iso()
@@ -2114,7 +2114,7 @@ def _export_bundle_locked(
                     "personal_context": profile_manifest,
                 },
             }
-            _write_payload_item(fh, "format", "liuhao.account.backup.v1")
+            _write_payload_item(fh, "format", "jarvis.account.backup.v1")
             _write_payload_item(fh, "issued_at", issued_at)
             _write_payload_item(fh, "scope", wanted)
             _write_payload_item(fh, "exported_by", actor)
@@ -2258,7 +2258,7 @@ def _restore_employees(payload: Any) -> Dict[str, int]:
 
 
 def _restore_goals(payload: Any) -> Dict[str, int]:
-    """把目标写回 ``liuhao_goals.json``：按 goal_id 合并，已存在的不覆盖。"""
+    """把目标写回 ``jarvis_goals.json``：按 goal_id 合并，已存在的不覆盖。"""
     report = {"restored": 0, "skipped": 0}
     if not isinstance(payload, dict) or not payload:
         return report
@@ -2898,7 +2898,7 @@ def _rewrite_restored_source_paths(source: Any) -> int:
     old_workspace = str(source.get("workspace") or "")
     old_data = str(source.get("data_dir") or "")
     new_workspace = workspace_root()
-    new_data = os.environ.get("LIUHAO_DATA_DIR") or os.path.dirname(new_workspace)
+    new_data = os.environ.get("JARVIS_DATA_DIR") or os.path.dirname(new_workspace)
     changed = 0
     try:
         if old_workspace:
@@ -3178,10 +3178,10 @@ def _restore_personal_context(personal_context: Any) -> Dict[str, int]:
 def import_bundle(*, bundle: Dict[str, Any], passphrase: str) -> Dict[str, Any]:
     """口令校验 → 防重放 → 限次 → 恢复 → 写回执与审计。"""
     manager = get_identity_manager()
-    # 命令行导出的 .lhbak 包是另一种格式（liuhao.cli-backup.encrypted/1），
+    # 命令行导出的 .lhbak 包是另一种格式（jarvis.cli-backup.encrypted/1），
     # 不是这里认的账号备份包：登录页的文件选择器以前也接受 .lhbak，选了只会
     # 得到一句“凭据包无效或口令错误”。格式不对就是格式不对，别让人去猜口令。
-    if isinstance(bundle, dict) and bundle.get("format") == "liuhao.cli-backup.encrypted/1":
+    if isinstance(bundle, dict) and bundle.get("format") == "jarvis.cli-backup.encrypted/1":
         raise _account_error(
             400,
             "BUNDLE_CLI_FORMAT",
@@ -3410,7 +3410,7 @@ def import_bundle(*, bundle: Dict[str, Any], passphrase: str) -> Dict[str, Any]:
 # --------------------------------------------------------------------------- #
 #
 # 与 ``import_bundle``（全新实例认领）不同：这里调用方已经登录、账号树早
-# 已存在。规矩（Joseph 2026-11-15 拍板 + 总原则）：
+# 已存在。规矩（Hughes 2026-11-15 拍板 + 总原则）：
 # * 身份核对：包里 identity.accounts 的每个账号都必须是导入人本人（或导出
 #   者就是导入人），否则拒绝；主账号什么都能导；没有身份信息的旧包，子账
 #   号拒绝（大白话提示），主账号仍可导；
@@ -3477,7 +3477,7 @@ def _merge_filter_memory(memory: Any, allowed: Sequence[str] | None) -> Any:
 def _merge_filter_conversations(
     conversations: Any, allowed: Sequence[str] | None
 ) -> Any:
-    """会话库：只留能映射回 allowed 的主体（``liuhao-{账号}-{会话名}``）。"""
+    """会话库：只留能映射回 allowed 的主体（``jarvis-{账号}-{会话名}``）。"""
     if allowed is None or not isinstance(conversations, dict):
         return conversations
     return {
@@ -3689,7 +3689,7 @@ def import_bundle_for_account(
         )
     is_root = bool(node.is_root)
 
-    if isinstance(bundle, dict) and bundle.get("format") == "liuhao.cli-backup.encrypted/1":
+    if isinstance(bundle, dict) and bundle.get("format") == "jarvis.cli-backup.encrypted/1":
         raise _account_error(
             400,
             "BUNDLE_CLI_FORMAT",

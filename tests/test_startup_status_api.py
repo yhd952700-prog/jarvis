@@ -99,8 +99,8 @@ def test_startup_endpoint_refuses_remote_client():
 
 
 def test_startup_endpoint_can_be_explicitly_disabled(monkeypatch):
-    """``LIUHAO_STARTUP_STATUS=0``：连本机回环也 404（反代部署的进程层兜底）。"""
-    monkeypatch.setenv("LIUHAO_STARTUP_STATUS", "0")
+    """``JARVIS_STARTUP_STATUS=0``：连本机回环也 404（反代部署的进程层兜底）。"""
+    monkeypatch.setenv("JARVIS_STARTUP_STATUS", "0")
     with TestClient(get_app()) as local:
         response = local.get("/v1/startup")
     assert response.status_code == 404
@@ -180,8 +180,8 @@ def test_scheduler_start_failure_is_visible_in_startup_errors(monkeypatch):
 
     monkeypatch.setattr(HostedLocalScheduler, "start", _fail_start)
     # 不等首屏：把这个失败尽快推到 /v1/startup，避免用例空等。
-    monkeypatch.setenv("LIUHAO_SCHEDULER_GRACE_S", "0")
-    monkeypatch.setenv("LIUHAO_WARMUP_GRACE_S", "0")
+    monkeypatch.setenv("JARVIS_SCHEDULER_GRACE_S", "0")
+    monkeypatch.setenv("JARVIS_WARMUP_GRACE_S", "0")
 
     with TestClient(get_app()) as test_client:
         deadline = time.time() + 10

@@ -16,9 +16,9 @@ from src.kernels.identity import IdentityManager
 def isolated_identity_env(monkeypatch):
     """Pin every test to "no human registry configured" (same as test_identity.py)."""
     for name in (
-        "LIUHAO_HUMAN_IDENTITIES_FILE",
-        "LIUHAO_HUMAN_IDENTITIES_DB",
-        "LIUHAO_HUMAN_IDENTITIES_BACKEND",
+        "JARVIS_HUMAN_IDENTITIES_FILE",
+        "JARVIS_HUMAN_IDENTITIES_DB",
+        "JARVIS_HUMAN_IDENTITIES_BACKEND",
     ):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(identity_module, "_global_manager", None)

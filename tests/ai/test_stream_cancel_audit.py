@@ -20,7 +20,7 @@ import uuid
 
 import pytest
 
-from src.ai.liuhao import LiuHaoAssistant
+from src.ai.jarvis import JarvisAssistant
 from src.ai.providers import BaseProvider, TurnCancelToken
 from src.kernels.audit import audit_query
 
@@ -51,8 +51,8 @@ class _SlowStreamProvider(BaseProvider):
 async def test_client_disconnect_records_single_interrupted_audit(monkeypatch):
     account = f"acct-cancel-{uuid.uuid4().hex[:8]}"
     provider = _SlowStreamProvider()
-    assistant = LiuHaoAssistant(
-        name=f"liuhao-{account}-s1", audit_principal=account, provider=provider
+    assistant = JarvisAssistant(
+        name=f"jarvis-{account}-s1", audit_principal=account, provider=provider
     )
     monkeypatch.setattr(assistant.policy, "authorize", lambda *a, **k: _Allow())
 

@@ -15,8 +15,8 @@
     .venv\\Scripts\\python.exe scripts/acceptance/cli_backup_restore_e2e.py
 
 可选环境变量：
-    LIUHAO_E2E_BIG_MB=32   在源工作区额外写入多少 MB 随机文件（默认 32）
-    LIUHAO_KEEP_E2E_DIR=1  保留临时目录（默认结束时清理）
+    JARVIS_E2E_BIG_MB=32   在源工作区额外写入多少 MB 随机文件（默认 32）
+    JARVIS_KEEP_E2E_DIR=1  保留临时目录（默认结束时清理）
 """
 from __future__ import annotations
 
@@ -90,9 +90,9 @@ def run_cli(env: Dict[str, str], *args: str) -> Tuple[int, Dict[str, Any], str]:
 
 def cli_env(data_dir: Path, backup_dir: Path, base) -> Dict[str, str]:
     env = base.clean_env_base()
-    env["LIUHAO_DATA_DIR"] = str(data_dir)
-    env["LIUHAO_BACKUP_DIR"] = str(backup_dir)
-    env.pop("LIUHAO_BACKUP_PASSWORD", None)
+    env["JARVIS_DATA_DIR"] = str(data_dir)
+    env["JARVIS_BACKUP_DIR"] = str(backup_dir)
+    env.pop("JARVIS_BACKUP_PASSWORD", None)
     env["PYTHONUTF8"] = "1"
     return env
 
@@ -131,10 +131,10 @@ def file_hashes(paths: List[Path]) -> Dict[str, str]:
 
 def main() -> int:
     base = _load_base()
-    tmp = Path(tempfile.mkdtemp(prefix="liuhao-cli-backup-e2e-"))
+    tmp = Path(tempfile.mkdtemp(prefix="jarvis-cli-backup-e2e-"))
     a = b = None
     try:
-        total_mb = int(os.environ.get("LIUHAO_E2E_BIG_MB", "32") or 0)
+        total_mb = int(os.environ.get("JARVIS_E2E_BIG_MB", "32") or 0)
         backups = tmp / "backups"
         target = tmp / "new-machine" / "data"
 
@@ -146,7 +146,7 @@ def main() -> int:
         before_member = base.snapshot(a, tokens_a["member"])
         artifacts = seed_workspace_artifacts(a.data_dir, total_mb)
         artifact_hashes = file_hashes(artifacts)
-        employee_file = a.data_dir / "workspace" / "liuhao_employees.json"
+        employee_file = a.data_dir / "workspace" / "jarvis_employees.json"
         # 顺带记录导出前主账号模型状态，用来区分"迁移坏了"和"本来就要重填"。
         status_a, models_a = base.request("GET", a.base + "/v1/models", token=tokens_a["root"])
         model_status_before = (models_a.get("models") or [{}])[0].get("api_key_status")
@@ -198,7 +198,7 @@ def main() -> int:
               and (target / "data" / "model_registry.sqlite3").is_file()
               and (target / "memory_store.db").is_file()
               and (target / "conversation_store.db").is_file()
-              and (target / "workspace" / "liuhao_employees.json").is_file(),
+              and (target / "workspace" / "jarvis_employees.json").is_file(),
               str(sorted(p.name for p in target.iterdir())) if target.exists() else "missing")
         check("没有 user_data/memory_data 套壳目录",
               not (target / "user_data").exists()
@@ -207,7 +207,7 @@ def main() -> int:
               file_hashes(artifacts) == artifact_hashes,
               "工件数量不一致" if target.exists() else "target missing")
         check("员工库文件原样恢复",
-              (target / "workspace" / "liuhao_employees.json").read_bytes()
+              (target / "workspace" / "jarvis_employees.json").read_bytes()
               == employee_file.read_bytes(),
               f"源 {employee_file.stat().st_size if employee_file.exists() else 'missing'} B")
         check("模型主密钥原样恢复",
@@ -355,7 +355,7 @@ def main() -> int:
         for inst in (a, b):
             if inst is not None:
                 inst.stop(cleanup=False)
-        if os.environ.get("LIUHAO_KEEP_E2E_DIR") != "1":
+        if os.environ.get("JARVIS_KEEP_E2E_DIR") != "1":
             # Windows 上网关子进程刚退出时文件句柄可能还没释放，删一次失败
             # 不代表真的删不掉；重试几次，仍失败就如实提示，不静默留垃圾。
             removed = False

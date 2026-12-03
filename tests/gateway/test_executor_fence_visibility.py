@@ -16,10 +16,10 @@
 
 设计约束（不要为了通过测试而破坏它们）
 --------------------------------------
-* fence 只在「自主动作强制开启」（``LIUHAO_EXECUTOR_FENCE=on``，即
+* fence 只在「自主动作强制开启」（``JARVIS_EXECUTOR_FENCE=on``，即
   ``executor_fence_armed()``）时才有意义。gate 合法未武装的部署**不得**被标
   降级 —— :class:`TestUnarmedDeploymentIsUnchanged` 守着这条。
-* ``LIUHAO_REQUIRE_EXECUTOR_FENCE=1`` 是 opt-in 硬失败，默认关闭；本文件只验证
+* ``JARVIS_REQUIRE_EXECUTOR_FENCE=1`` 是 opt-in 硬失败，默认关闭；本文件只验证
   它在开启时会中止启动，不改变默认值。
 """
 
@@ -32,8 +32,8 @@ import src.kernels.execution.fence as fence_module
 from src.gateway.main import get_app
 from src.observability.metrics import REGISTRY
 
-INSTALLED_GAUGE = "liuhao_executor_fence_installed"
-FAILURE_COUNTER = "liuhao_executor_fence_install_failures_total"
+INSTALLED_GAUGE = "jarvis_executor_fence_installed"
+FAILURE_COUNTER = "jarvis_executor_fence_install_failures_total"
 
 
 def _sample(name: str) -> float:
@@ -75,7 +75,7 @@ def broken_attach(monkeypatch):
 @pytest.fixture
 def armed(monkeypatch):
     """打开自主动作强制（fence 此时才是「必需」的）。"""
-    monkeypatch.setenv("LIUHAO_EXECUTOR_FENCE", "on")
+    monkeypatch.setenv("JARVIS_EXECUTOR_FENCE", "on")
 
 
 def _boot():
@@ -101,11 +101,11 @@ class TestFailedInstallIsRecorded:
         # 初始值 —— 那样这条断言就是空的。置 1 后必须被**主动**改回 0。
         from src.observability import metrics as metrics_module
 
-        metrics_module.liuhao_executor_fence_installed.set(1)
+        metrics_module.jarvis_executor_fence_installed.set(1)
         with _boot():
             pass
         assert _sample(INSTALLED_GAUGE) == 0.0, (
-            "fence 没装上，但 liuhao_executor_fence_installed 不是 0 —— "
+            "fence 没装上，但 jarvis_executor_fence_installed 不是 0 —— "
             "这个 gauge 说谎就等于没有 gauge"
         )
 
@@ -133,13 +133,13 @@ class TestFailedInstallIsRecorded:
         )
 
     def test_require_flag_aborts_startup(self, broken_attach, armed, monkeypatch):
-        monkeypatch.setenv("LIUHAO_REQUIRE_EXECUTOR_FENCE", "1")
+        monkeypatch.setenv("JARVIS_REQUIRE_EXECUTOR_FENCE", "1")
         with pytest.raises(Exception) as excinfo:
             with _boot():
                 pass
         message = str(excinfo.value)
         assert "EXECUTOR FENCE REQUIRED" in message, message
-        assert "LIUHAO_REQUIRE_EXECUTOR_FENCE" in message, message
+        assert "JARVIS_REQUIRE_EXECUTOR_FENCE" in message, message
         # 中止前也必须把失败状态记录下来（供 crash-loop 后的取证）。
         assert fence_module.get_default_fence_status()["attached"] is False
 
@@ -149,7 +149,7 @@ class TestFailedInstallIsRecorded:
         这条比注入假函数更有价值：它证明真实代码路径的失败确实会落到记录 /
         指标 / 就绪三条链路上，而不是只证明「我们新写的 recorder 能用」。
         """
-        monkeypatch.setenv("LIUHAO_DISTRIBUTED_LEASE_BACKEND", "__not_a_backend__")
+        monkeypatch.setenv("JARVIS_DISTRIBUTED_LEASE_BACKEND", "__not_a_backend__")
         with _boot() as client:
             body = client.get("/v1/ready").json()
 
@@ -178,7 +178,7 @@ class TestHealthyInstall:
         # 同上：先置 0，证明健康启动会**主动**把它改成 1，而不是碰巧没被改过。
         from src.observability import metrics as metrics_module
 
-        metrics_module.liuhao_executor_fence_installed.set(0)
+        metrics_module.jarvis_executor_fence_installed.set(0)
         with _boot():
             pass
         assert _sample(INSTALLED_GAUGE) == 1.0

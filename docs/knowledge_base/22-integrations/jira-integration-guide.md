@@ -38,7 +38,7 @@ Jira Cloud ──(webhook)──▶ Jira Adapter
 
 | 模式 | 说明 | 适用 |
 |------|------|------|
-| Webhook 驱动 | Jira 事件实时推送到 LiuHao | 自动化响应（推荐） |
+| Webhook 驱动 | Jira 事件实时推送到 Jarvis | 自动化响应（推荐） |
 | 轮询驱动 | 定时调 API 拉取变更 | Webhook 不可达的内网环境 |
 
 ---
@@ -62,7 +62,7 @@ client = httpx.AsyncClient(
 
 Token 获取：Atlassian Account → Security → **Create and manage API tokens**。
 
-> ⚠️ API Token 挂在个人账号下，权限即该用户权限。建议创建专用机器人账号（`liuhao-bot@your-domain.com`），按需授权项目。
+> ⚠️ API Token 挂在个人账号下，权限即该用户权限。建议创建专用机器人账号（`jarvis-bot@your-domain.com`），按需授权项目。
 
 ### 方式二：OAuth 2.0 (3LO) App（多租户/市场应用）
 
@@ -259,7 +259,7 @@ async def create_issue_from_alert(alert: dict) -> str:
 
 ## 双向状态同步
 
-场景：LiuHao 任务与 Jira 工单联动——任务完成 → 工单 Done；工单 Reopen → 任务重启。
+场景：Jarvis 任务与 Jira 工单联动——任务完成 → 工单 Done；工单 Reopen → 任务重启。
 
 ```python
 class JiraTaskSync:
@@ -299,7 +299,7 @@ class JiraTaskSync:
 jira:
   enabled: true
   base_url: https://your-domain.atlassian.net
-  email: liuhao-bot@your-domain.com
+  email: jarvis-bot@your-domain.com
   api_token: ${JIRA_API_TOKEN}
 
   webhook:

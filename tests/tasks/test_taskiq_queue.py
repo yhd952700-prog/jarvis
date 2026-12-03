@@ -58,7 +58,7 @@ async def test_inmemory_broker_really_executes_task(tmp_path):
     assert result.return_value["deduplicated"] is False
     assert marker.read_text(encoding="utf-8").splitlines() == [result.return_value["task_id"]]
 
-    events = audit_query(principal_id="liuhao-worker", limit=50)
+    events = audit_query(principal_id="jarvis-worker", limit=50)
     assert _find_action(events, "worker_probe.completed")
 
 
@@ -81,7 +81,7 @@ async def test_redelivery_of_same_task_id_is_deduplicated(tmp_path):
     await broker.wait_all()
 
     assert marker.read_text(encoding="utf-8").splitlines() == ["fixed-task-id"]
-    events = audit_query(principal_id="liuhao-worker", limit=50)
+    events = audit_query(principal_id="jarvis-worker", limit=50)
     assert _find_action(events, "worker_probe.deduplicated")
 
 
@@ -168,16 +168,16 @@ async def test_label_schedule_and_on_ready_enqueue_real_row(tmp_path):
 
 
 def test_default_broker_is_sqlite_without_redis(monkeypatch, tmp_path):
-    monkeypatch.delenv("LIUHAO_TASK_BROKER", raising=False)
-    monkeypatch.delenv("LIUHAO_TASK_DB", raising=False)
-    monkeypatch.setenv("LIUHAO_WORKSPACE_ROOT", str(tmp_path))
+    monkeypatch.delenv("JARVIS_TASK_BROKER", raising=False)
+    monkeypatch.delenv("JARVIS_TASK_DB", raising=False)
+    monkeypatch.setenv("JARVIS_WORKSPACE_ROOT", str(tmp_path))
     assert broker_mode() == "sqlite"
     assert default_queue_db().endswith("tasks.db")
 
 
 def test_redis_mode_fails_loudly_when_package_missing(monkeypatch):
-    monkeypatch.setenv("LIUHAO_TASK_BROKER", "redis")
-    monkeypatch.setenv("LIUHAO_REDIS_URL", "redis://localhost:6379/0")
+    monkeypatch.setenv("JARVIS_TASK_BROKER", "redis")
+    monkeypatch.setenv("JARVIS_REDIS_URL", "redis://localhost:6379/0")
     try:
         build_broker()
     except RuntimeError as exc:

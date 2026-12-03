@@ -1,8 +1,8 @@
 """
-LiuHao AI OS Industry Solutions Package.
+Jarvis AI OS Industry Solutions Package.
 
 Provides pre-built, industry-specific AI solution templates for
-various verticals built on the LiuHao AI OS platform.
+various verticals built on the Jarvis AI OS platform.
 
 Each industry solution extends the BaseSolution template with
 domain-specific roles, workflows, metrics, and configuration.

@@ -21,16 +21,16 @@
 .\.venv\Scripts\python.exe -m src.gateway --profile-startup
 
 # 2) 落 JSON（便于对比两次构建）
-$env:LIUHAO_STARTUP_PROFILE = "1"
-$env:LIUHAO_STARTUP_PROFILE_OUT = "D:\cache\startup.json"
+$env:JARVIS_STARTUP_PROFILE = "1"
+$env:JARVIS_STARTUP_PROFILE_OUT = "D:\cache\startup.json"
 .\.venv\Scripts\python.exe -m src.gateway
 
 # 3) 安装版 / 桌面入口：桌面外壳（src/desktop/_runner.py）不是用 __main__，
 #    因此用环境变量开启，而不是命令行参数：
-#    LIUHAO_STARTUP_PROFILE=1 启动网关子进程即可（环境变量会被继承）。
+#    JARVIS_STARTUP_PROFILE=1 启动网关子进程即可（环境变量会被继承）。
 ```
 
-阶段表同时写入 `logs/` 下日志（logger `liuhao.startup`，INFO）。
+阶段表同时写入 `logs/` 下日志（logger `jarvis.startup`，INFO）。
 
 ## 阶段分解（本机，空数据目录，单位 ms）
 
@@ -42,7 +42,7 @@ $env:LIUHAO_STARTUP_PROFILE_OUT = "D:\cache\startup.json"
 | 中间件注册 | 12.7 | 7.8 |
 | 路由：health / observability | 116.4 | 103.0 |
 | 路由：knowledge | 130.7 | 148.7 |
-| **路由：chat（导入 `src.ai.liuhao`）** | **4389.1** | **21.4** |
+| **路由：chat（导入 `src.ai.jarvis`）** | **4389.1** | **21.4** |
 | 路由：ai_management / dashboard / roster / profile / kernels | 117.7 | 238.0 |
 | 路由：models | 105.0 | 102.3 |
 | 全部路由 + 静态驾驶舱挂载完成 | 12.4 | 15.3 |
@@ -61,14 +61,14 @@ $env:LIUHAO_STARTUP_PROFILE_OUT = "D:\cache\startup.json"
 
 ### 1. `chat` 路由不再在启动期导入 AI 重依赖（最大单项，−4.4 s）
 
-`src/gateway/chat.py` 顶层曾 `from ..ai.liuhao import LiuHaoAssistant`，而
-`src.ai.liuhao` → `src.ai.employee` → `src/knowledge/memory.py` → **mem0**，
+`src/gateway/chat.py` 顶层曾 `from ..ai.jarvis import JarvisAssistant`，而
+`src.ai.jarvis` → `src.ai.employee` → `src/knowledge/memory.py` → **mem0**，
 mem0 又连带导入 `qdrant_client` / `openai` / `opentelemetry` / `grpc` / `numpy`。
 这些只在"真的要对话"时才需要，与登录 / 健康检查 / 模型配置无关。
 
-现在 `chat.py` 保留同名模块级函数（`LiuHaoAssistant` / `provider_for_task` /
+现在 `chat.py` 保留同名模块级函数（`JarvisAssistant` / `provider_for_task` /
 `get_conversation_store`）作为**惰性接缝**：只有真正调用时才导入实现。保留
-同名可替换对象是为了不破坏把 `chat_module.LiuHaoAssistant` 当 monkeypatch
+同名可替换对象是为了不破坏把 `chat_module.JarvisAssistant` 当 monkeypatch
 接缝的既有测试。
 
 ### 2. 对话链与追踪改到后台预热（不阻塞就绪，失败必须可见）
@@ -117,7 +117,7 @@ lifespan 在标记核心就绪后启动一个 daemon 线程：
   耗时与降级组件名属于内部拓扑，不向远端匿名暴露。
 * 只读、无副作用，可任意轮询；响应头 `Cache-Control: no-store`。
 * 回环请求 HTTP 200（状态在 body 里，而不是用 5xx 让前端猜）；非回环 404。
-* `LIUHAO_STARTUP_STATUS=0`（或 `false/off/no/disabled`）显式关闭整条接口：
+* `JARVIS_STARTUP_STATUS=0`（或 `false/off/no/disabled`）显式关闭整条接口：
   连回环也返回 404。默认未设置 = 仅回环可读。
 * 结构：
 
@@ -164,14 +164,14 @@ lifespan 在标记核心就绪后启动一个 daemon 线程：
 1. **在代理层屏蔽该路径**，例如 nginx：
    `location = /v1/startup { return 404; }`；Caddy：
    `@startup path /v1/startup` + `respond @startup 404`。
-2. **进程层显式关闭**：`LIUHAO_STARTUP_STATUS=0`，接口对任何来源都返回 404。
+2. **进程层显式关闭**：`JARVIS_STARTUP_STATUS=0`，接口对任何来源都返回 404。
 
-**为什么没有默认整条关闭**：启动器（`scripts/start_liuhao.py` 控制台路径、
+**为什么没有默认整条关闭**：启动器（`scripts/start_jarvis.py` 控制台路径、
 `src/desktop/startup.py` 桌面壳路径）用 `/v1/startup` 的 `ready/degraded` 决定何时
 进入控制台（控制台路径随后在浏览器打开，桌面壳在原生窗口加载）；默认关闭会让本机
 启动流程退化成"等到超时"。因此默认保持"仅回环"，把关闭权做成显式开关；
 如果某类纯服务端安装版不需要启动页，可在安装配置里直接写
-`LIUHAO_STARTUP_STATUS=0`。若未来要改成"默认关闭"，只需把
+`JARVIS_STARTUP_STATUS=0`。若未来要改成"默认关闭"，只需把
 `_endpoint_enabled()` 的默认值反过来，并同步修改启动器等所有调用方，
 不能只改网关。
 

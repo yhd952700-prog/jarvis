@@ -289,7 +289,7 @@ audit:
     enabled: true
     schedule: "0 1 * * *"             # 每日 01:00
     backend: s3_cross_account
-    bucket: liuhao-audit-anchors
+    bucket: jarvis-audit-anchors
 
   storage:
     hot:
@@ -299,7 +299,7 @@ audit:
       retain_days: 90
     warm:
       backend: s3
-      bucket: liuhao-audit-worm
+      bucket: jarvis-audit-worm
       object_lock: { mode: COMPLIANCE, retain_days: 365 }
     cold:
       backend: glacier

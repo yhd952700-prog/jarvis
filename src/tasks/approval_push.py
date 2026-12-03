@@ -34,7 +34,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Optional
 from urllib.parse import quote
 
-logger = logging.getLogger("liuhao.approval_push")
+logger = logging.getLogger("jarvis.approval_push")
 
 #: 审批种类（台账与深链的 kind 口径）。
 KIND_WORKFLOW = "workflow"

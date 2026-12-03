@@ -1,5 +1,5 @@
 # =============================================================================
-# LiuHao AI OS — 开发环境配置 (development.yaml)
+# Jarvis AI OS — 开发环境配置 (development.yaml)
 # =============================================================================
 # 用途：
 #   本地开发（APP_ENV=development）加载本文件，覆盖 default.yaml。
@@ -41,7 +41,7 @@ server:
 # 数据库：本地 SQLite，可打印 SQL
 # -----------------------------------------------------------------------------
 database:
-  url: sqlite:///./liuhao_ai_os.db
+  url: sqlite:///./jarvis_ai_os.db
   pool_size: 5
   max_overflow: 5
   echo: false                       # 排查 ORM 问题时改为 true
@@ -57,7 +57,7 @@ redis:
   db: 1                             # 与测试/生产隔离 db 编号
   password: ""
   ssl: false
-  key_prefix: "liuhao:dev:"
+  key_prefix: "jarvis:dev:"
 
 # -----------------------------------------------------------------------------
 # 日志：DEBUG 级别，人类可读格式
@@ -75,7 +75,7 @@ logging:
 # -----------------------------------------------------------------------------
 security:
   jwt:
-    # 不留固定密钥：开发环境同样必须显式注入 LIUHAO_JWT_SECRET。
+    # 不留固定密钥：开发环境同样必须显式注入 JARVIS_JWT_SECRET。
     # 空值不会被替换成默认密钥；运行时未注入时只生成进程内临时密钥并告警
     # （生产环境则直接拒绝启动，见 src/security/jwt_handler.py）。
     secret: ""

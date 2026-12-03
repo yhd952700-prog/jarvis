@@ -3,7 +3,7 @@
 
 WHY THIS EXISTS
 ---------------
-The deployed ``audit_store.db`` is the system of record for the LIUHAO audit
+The deployed ``audit_store.db`` is the system of record for the JARVIS audit
 chain. Several containment decisions (D22 red line, P0-8 hash-chain discipline)
 require that the original database is **never deleted, reordered, or overwritten**
 by any tool. This script produces a *derived* view that can be re-sorted and

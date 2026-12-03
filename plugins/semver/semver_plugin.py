@@ -1,5 +1,5 @@
 """
-Semantic Versioning Plugin for LiuHao AI OS
+Semantic Versioning Plugin for Jarvis AI OS
 
 Provides SemVer parsing, version comparison, version bumping,
 prerelease and build metadata, range checking, and constraint parsing.
@@ -78,7 +78,7 @@ class SemverPlugin(BasePlugin):
             name="semver",
             version="1.0.0",
             description="Semantic Versioning parser, comparator, bumper, and range checker",
-            author="LiuHao AI OS Team",
+            author="Jarvis AI OS Team",
             categories=["version", "utility", "development"],
             keywords=["semver", "version", "semantic", "bump", "compare", "release"],
             requires_internet=False,

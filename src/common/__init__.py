@@ -1,1 +1,1 @@
-"""Shared, dependency-free utilities for LIUHAO-AI-OS."""
+"""Shared, dependency-free utilities for JARVIS-AI-OS."""

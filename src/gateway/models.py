@@ -57,7 +57,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/v1", tags=["models"])
 
 #: Same override the model registry uses, so the UI and the cost guard agree.
-PRICING_FILE_ENV = "LIUHAO_MODEL_PRICING_FILE"
+PRICING_FILE_ENV = "JARVIS_MODEL_PRICING_FILE"
 _DEFAULT_PRICING_FILE = Path(__file__).resolve().parents[2] / "config" / "model_pricing.json"
 
 _ADMIN_ROLES = {"admin", "administrator", "owner"}
@@ -85,7 +85,7 @@ def require_model_admin(payload=Depends(require_bearer_payload)):
     """写操作闸门：``admin`` 角色/权限，或 L0 人类主权范围。
 
     为什么接受 L0：L0 是身份内核里的最高人类主权范围（本地唯一人类
-    ``liuhao`` 的种子记录就是 ``permissions=[]`` + ``scope=L0``）。只看
+    ``jarvis`` 的种子记录就是 ``permissions=[]`` + ``scope=L0``）。只看
     "admin 角色"会把本机唯一合法管理员挡在门外，而 L0 本身就是"可以管理
     整个系统"的语义。
     """

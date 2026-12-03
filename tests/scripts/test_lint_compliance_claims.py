@@ -48,7 +48,7 @@ def _fires(text: str) -> bool:
 
 # --- HIT: un-caveated affirmative compliance/liability claims ---
 def test_gdpr_compliant_fires() -> None:
-    assert _fires("LIUHAO is fully GDPR compliant and PII protected.\n") is True
+    assert _fires("JARVIS is fully GDPR compliant and PII protected.\n") is True
 
 
 def test_ccpa_compliant_fires() -> None:
@@ -72,7 +72,7 @@ def test_authorized_by_law_fires() -> None:
 
 
 def test_authorized_to_act_on_your_behalf_fires() -> None:
-    assert _fires("LIUHAO is authorized to act on your behalf.\n") is True
+    assert _fires("JARVIS is authorized to act on your behalf.\n") is True
 
 
 def test_iso_27001_certified_fires() -> None:

@@ -1,5 +1,5 @@
 """
-LeetCode-Style Problem Tools Plugin for LiuHao AI OS
+LeetCode-Style Problem Tools Plugin for Jarvis AI OS
 
 Provides problem template generation, test case generation,
 complexity analysis helper, code templates for different languages,
@@ -197,7 +197,7 @@ public:
             name="leetcode",
             version="1.0.0",
             description="LeetCode-style problem templates and tools",
-            author="LiuHao AI OS Team",
+            author="Jarvis AI OS Team",
             categories=["development", "education", "coding"],
             keywords=["leetcode", "algorithm", "coding", "interview", "problem"],
             requires_internet=False,

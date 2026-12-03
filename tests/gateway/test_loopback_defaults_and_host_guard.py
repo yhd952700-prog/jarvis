@@ -56,14 +56,14 @@ def test_desktop_entrypoints_default_to_loopback():
 
 
 def test_start_launcher_defaults_to_loopback():
-    module = _load_script("liuhao_start_under_test", "scripts/start_liuhao.py")
+    module = _load_script("jarvis_start_under_test", "scripts/start_jarvis.py")
     assert module.DEFAULT_API_HOST == "127.0.0.1"
     assert module._is_loopback("127.0.0.1") is True
     assert module._is_loopback("0.0.0.0") is False
 
 
 def test_https_proxy_defaults_to_loopback(monkeypatch):
-    monkeypatch.delenv("LIUHAO_TLS_HOST", raising=False)
+    monkeypatch.delenv("JARVIS_TLS_HOST", raising=False)
     module = _load_script("https_proxy_under_test", "scripts/ops/https_proxy.py")
     assert module.LISTEN_HOST == "127.0.0.1"
 
@@ -99,7 +99,7 @@ def test_explicit_wildcard_bind_enables_ip_literal_access(monkeypatch):
     # 但域名仍必须进白名单（陌生域名 Host 依然 400）。
     from src.gateway.main import load_runtime_config
 
-    monkeypatch.setenv("LIUHAO_LISTEN_HOST", "0.0.0.0")
+    monkeypatch.setenv("JARVIS_LISTEN_HOST", "0.0.0.0")
     runtime = load_runtime_config()
     assert runtime["host_guard_allow_ip_literals"] is True
 
@@ -110,10 +110,10 @@ def test_explicit_wildcard_bind_enables_ip_literal_access(monkeypatch):
 @pytest.fixture
 def client(monkeypatch, tmp_path):
     """隔离身份库后启动真实 app（非生产，Host=testserver 属于放行名单）。"""
-    monkeypatch.setenv("LIUHAO_HUMAN_IDENTITIES_BACKEND", "file")
-    monkeypatch.setenv("LIUHAO_HUMAN_IDENTITIES_FILE", str(tmp_path / "humans.json"))
+    monkeypatch.setenv("JARVIS_HUMAN_IDENTITIES_BACKEND", "file")
+    monkeypatch.setenv("JARVIS_HUMAN_IDENTITIES_FILE", str(tmp_path / "humans.json"))
     monkeypatch.setenv(
-        "LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY", "loopback-guard-test-key"
+        "JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY", "loopback-guard-test-key"
     )
     import src.kernels.identity as identity_module
 
@@ -178,13 +178,13 @@ def test_ip_origin_with_https_scheme_is_403(client):
 
 def test_configured_domain_origin_is_exact_match(monkeypatch, tmp_path):
     """配置的域名按完整来源放行；换端口或换协议必须 403。"""
-    monkeypatch.setenv("LIUHAO_CORS_ALLOW_ORIGINS", "https://console.example.com")
-    monkeypatch.setenv("LIUHAO_HUMAN_IDENTITIES_BACKEND", "file")
+    monkeypatch.setenv("JARVIS_CORS_ALLOW_ORIGINS", "https://console.example.com")
+    monkeypatch.setenv("JARVIS_HUMAN_IDENTITIES_BACKEND", "file")
     monkeypatch.setenv(
-        "LIUHAO_HUMAN_IDENTITIES_FILE", str(tmp_path / "humans.json")
+        "JARVIS_HUMAN_IDENTITIES_FILE", str(tmp_path / "humans.json")
     )
     monkeypatch.setenv(
-        "LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY", "origin-exact-test-key"
+        "JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY", "origin-exact-test-key"
     )
     import src.kernels.identity as identity_module
 
@@ -221,7 +221,7 @@ def test_read_with_unknown_origin_is_not_blocked(client):
 
 def _production_app(monkeypatch, tmp_path):
     monkeypatch.setenv("APP_ENV", "production")
-    monkeypatch.delenv("LIUHAO_CORS_ALLOW_ORIGINS", raising=False)
+    monkeypatch.delenv("JARVIS_CORS_ALLOW_ORIGINS", raising=False)
     import src.kernels.identity as identity_module
 
     monkeypatch.setattr(identity_module, "_global_manager", None)
@@ -241,7 +241,7 @@ def test_production_disables_docs_and_keeps_health(monkeypatch, tmp_path):
 
 def test_production_cors_has_no_localhost_dev_origins(monkeypatch, tmp_path):
     monkeypatch.setenv("APP_ENV", "production")
-    monkeypatch.delenv("LIUHAO_CORS_ALLOW_ORIGINS", raising=False)
+    monkeypatch.delenv("JARVIS_CORS_ALLOW_ORIGINS", raising=False)
     from src.gateway.main import load_runtime_config
 
     origins = load_runtime_config()["cors"]["allow_origins"]
@@ -259,13 +259,13 @@ def test_development_docs_are_still_available(client):
 def _production_loopback_app(monkeypatch, tmp_path):
     """production + 本次监听端口 8137（模拟安装版随机端口）。"""
     monkeypatch.setenv("APP_ENV", "production")
-    monkeypatch.delenv("LIUHAO_CORS_ALLOW_ORIGINS", raising=False)
+    monkeypatch.delenv("JARVIS_CORS_ALLOW_ORIGINS", raising=False)
     monkeypatch.delenv("PORT", raising=False)
-    monkeypatch.setenv("LIUHAO_LISTEN_PORT", "8137")
-    monkeypatch.setenv("LIUHAO_HUMAN_IDENTITIES_BACKEND", "file")
-    monkeypatch.setenv("LIUHAO_HUMAN_IDENTITIES_FILE", str(tmp_path / "humans.json"))
+    monkeypatch.setenv("JARVIS_LISTEN_PORT", "8137")
+    monkeypatch.setenv("JARVIS_HUMAN_IDENTITIES_BACKEND", "file")
+    monkeypatch.setenv("JARVIS_HUMAN_IDENTITIES_FILE", str(tmp_path / "humans.json"))
     monkeypatch.setenv(
-        "LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY", "production-loopback-origin-key"
+        "JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY", "production-loopback-origin-key"
     )
     import src.kernels.identity as identity_module
 
@@ -342,14 +342,14 @@ def test_production_loopback_origin_from_remote_peer_is_403(monkeypatch, tmp_pat
 def _production_lan_app(monkeypatch, tmp_path, host="0.0.0.0"):
     """production + 显式对外绑定 + 本次监听端口 8137（模拟手机/局域网访问）。"""
     monkeypatch.setenv("APP_ENV", "production")
-    monkeypatch.delenv("LIUHAO_CORS_ALLOW_ORIGINS", raising=False)
+    monkeypatch.delenv("JARVIS_CORS_ALLOW_ORIGINS", raising=False)
     monkeypatch.delenv("PORT", raising=False)
-    monkeypatch.setenv("LIUHAO_LISTEN_HOST", host)
-    monkeypatch.setenv("LIUHAO_LISTEN_PORT", "8137")
-    monkeypatch.setenv("LIUHAO_HUMAN_IDENTITIES_BACKEND", "file")
-    monkeypatch.setenv("LIUHAO_HUMAN_IDENTITIES_FILE", str(tmp_path / "humans.json"))
+    monkeypatch.setenv("JARVIS_LISTEN_HOST", host)
+    monkeypatch.setenv("JARVIS_LISTEN_PORT", "8137")
+    monkeypatch.setenv("JARVIS_HUMAN_IDENTITIES_BACKEND", "file")
+    monkeypatch.setenv("JARVIS_HUMAN_IDENTITIES_FILE", str(tmp_path / "humans.json"))
     monkeypatch.setenv(
-        "LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY", "production-lan-origin-key"
+        "JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY", "production-lan-origin-key"
     )
     import src.kernels.identity as identity_module
 
@@ -429,8 +429,8 @@ def test_loopback_bind_does_not_open_lan_origin(monkeypatch, tmp_path):
 
 def test_lan_write_origins_never_wildcard(monkeypatch):
     """自动放行的 LAN 来源是精确 URL 集合，永远不含 ``*``。"""
-    monkeypatch.setenv("LIUHAO_LISTEN_HOST", "0.0.0.0")
-    monkeypatch.setenv("LIUHAO_LISTEN_PORT", "8137")
+    monkeypatch.setenv("JARVIS_LISTEN_HOST", "0.0.0.0")
+    monkeypatch.setenv("JARVIS_LISTEN_PORT", "8137")
     from src.gateway.main import lan_write_origins
 
     origins = lan_write_origins(8137)
@@ -575,9 +575,9 @@ def test_gateway_websocket_handshake_is_denied_and_the_channel_is_legacy_only(cl
 @pytest.fixture
 def live_gateway(monkeypatch, tmp_path):
     """真实 uvicorn 监听 127.0.0.1 的临时端口（不用 TestClient）。"""
-    monkeypatch.setenv("LIUHAO_HUMAN_IDENTITIES_BACKEND", "file")
-    monkeypatch.setenv("LIUHAO_HUMAN_IDENTITIES_FILE", str(tmp_path / "humans.json"))
-    monkeypatch.setenv("LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY", "ws-live-key")
+    monkeypatch.setenv("JARVIS_HUMAN_IDENTITIES_BACKEND", "file")
+    monkeypatch.setenv("JARVIS_HUMAN_IDENTITIES_FILE", str(tmp_path / "humans.json"))
+    monkeypatch.setenv("JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY", "ws-live-key")
     import src.kernels.identity as identity_module
 
     monkeypatch.setattr(identity_module, "_global_manager", None)

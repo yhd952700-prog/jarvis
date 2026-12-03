@@ -47,12 +47,12 @@ def _assert_neutral(body) -> None:
 @pytest.fixture()
 def _isolate(tmp_path, monkeypatch):
     """身份库/凭据/开关都落到临时目录，绝不碰真实数据。"""
-    monkeypatch.setenv("LIUHAO_HUMAN_IDENTITIES_BACKEND", "file")
-    monkeypatch.setenv("LIUHAO_HUMAN_IDENTITIES_FILE", str(tmp_path / "identities.json"))
-    monkeypatch.setenv("LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY", "wording-test-key")
-    monkeypatch.setenv("LIUHAO_AUTH_SECRETS_FILE", str(tmp_path / "auth_secrets.json"))
-    monkeypatch.setenv("LIUHAO_ACCOUNT_SETTINGS_FILE", str(tmp_path / "account_settings.json"))
-    monkeypatch.setenv("LIUHAO_ALERTS_STORE_PATH", str(tmp_path / "alerts.json"))
+    monkeypatch.setenv("JARVIS_HUMAN_IDENTITIES_BACKEND", "file")
+    monkeypatch.setenv("JARVIS_HUMAN_IDENTITIES_FILE", str(tmp_path / "identities.json"))
+    monkeypatch.setenv("JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY", "wording-test-key")
+    monkeypatch.setenv("JARVIS_AUTH_SECRETS_FILE", str(tmp_path / "auth_secrets.json"))
+    monkeypatch.setenv("JARVIS_ACCOUNT_SETTINGS_FILE", str(tmp_path / "account_settings.json"))
+    monkeypatch.setenv("JARVIS_ALERTS_STORE_PATH", str(tmp_path / "alerts.json"))
     yield
 
 
@@ -208,7 +208,7 @@ def test_registry_warnings_are_plain_chinese_when_integrity_key_is_unset() -> No
     """首启未配置完整性密钥时，身份页拿到的警告必须是给人看的话。
 
     真实证据（2026-11-07，临时数据目录 + TestClient，未设置
-    ``LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY``）：旧实现返回的 warnings 里含
+    ``JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY``）：旧实现返回的 warnings 里含
     环境变量名、绝对路径、``fail-closed`` / ``HC-11`` 代号和登记脚本路径；
     控制台又会把"整段英文"替换成与密钥无关的权限串说明，等于对用户说了
     一句错话。这里直接盯住后端产出，任何机器串都算回归。
@@ -220,17 +220,17 @@ def test_registry_warnings_are_plain_chinese_when_integrity_key_is_unset() -> No
                 "store": {
                     "backend": "file",
                     # 中文用户名 + 空格路径，正是本轮回测的目标环境。
-                    "location": r"C:\Users\张三\AppData\Local\LiuHao AI OS\config\human_identities.json",
+                    "location": r"C:\Users\张三\AppData\Local\Jarvis AI OS\config\human_identities.json",
                     "configured": True,
                 },
                 "registry_integrity": {
                     "integrity_enforced": False,
-                    "integrity_key_env": "LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY",
+                    "integrity_key_env": "JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY",
                     "last_load": {"admitted": 0, "rejected": ["alice"]},
                 },
                 "registry_refusals": [
                     "Traceback (most recent call last): "
-                    "LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY is unset"
+                    "JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY is unset"
                 ],
             }
 
@@ -240,7 +240,7 @@ def test_registry_warnings_are_plain_chinese_when_integrity_key_is_unset() -> No
     assert len(warnings) == 3
     joined = "".join(warnings)
     forbidden = (
-        "LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY",
+        "JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY",
         "fail-closed",
         "HC-11",
         "U6",

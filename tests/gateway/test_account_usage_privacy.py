@@ -12,7 +12,7 @@ import pytest
 @pytest.fixture()
 def usage_db(monkeypatch, tmp_path):
     path = tmp_path / "account_usage.sqlite3"
-    monkeypatch.setenv("LIUHAO_ACCOUNT_USAGE_DB", str(path))
+    monkeypatch.setenv("JARVIS_ACCOUNT_USAGE_DB", str(path))
     return path
 
 

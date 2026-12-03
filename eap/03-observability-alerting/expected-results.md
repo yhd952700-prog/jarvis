@@ -22,8 +22,8 @@ Confirmed flags were read from `scripts/verify_observability_loop.py` itself —
 |------|-------|----------------|
 | **L1_EXPORTER** | `GET {app}/v1/metrics/prometheus` | HTTP 200 **and** body parses as Prometheus text |
 | **L2_RULE_HYGIENE** | every metric referenced by a rule actually appears in a live scrape | no dead rules |
-| **L3_COLLECTOR** | Prometheus `GET /api/v1/targets` | target `job="liuhao-ai-os"` has `health == "up"` |
-| **L4_STORAGE** | `GET /api/v1/query?query=liuhao_executor_fence_installed` | a real sample is returned |
+| **L3_COLLECTOR** | Prometheus `GET /api/v1/targets` | target `job="jarvis-ai-os"` has `health == "up"` |
+| **L4_STORAGE** | `GET /api/v1/query?query=jarvis_executor_fence_installed` | a real sample is returned |
 | **L5_FIRING** | Prometheus `GET /api/v1/alerts` | the target alert's `state == "firing"` |
 | **L6_VISIBILITY** | Alertmanager `GET /api/v2/alerts` (+ webhook sink) | Alertmanager holds the alert **and** the sink received real bytes |
 
@@ -103,7 +103,7 @@ prove an operator would see it in production. Disclosed, real gaps:
    production config.
 3. **The app does not push alerts itself**; Alertmanager pull-scrapes Prometheus.
    The in-app `AlertStore` engine has an optional webhook that is **off by
-   default** (`LIUHAO_ALERT_WEBHOOK` unset). No retry queue exists — the alert
+   default** (`JARVIS_ALERT_WEBHOOK` unset). No retry queue exists — the alert
    JSON file is effectively its own dead letter.
 4. **Two independent alerting chains exist** and their metric names do not
    overlap (Prometheus external vs. the in-app `AlertManager` engine). Do not

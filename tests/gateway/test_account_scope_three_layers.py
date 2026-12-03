@@ -47,22 +47,22 @@ def env(tmp_path, monkeypatch):
     """把身份库 / 凭据 / 模型 / 记忆 / 用量 / 会话全部落到临时目录。"""
     base = tmp_path
     values = {
-        "LIUHAO_HUMAN_IDENTITIES_BACKEND": "file",
-        "LIUHAO_HUMAN_IDENTITIES_FILE": str(base / "identities.json"),
-        "LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY": "account-scope-three-layers-key",
-        "LIUHAO_AUTH_SECRETS_FILE": str(base / "auth_secrets.json"),
-        "LIUHAO_ACCOUNT_SETTINGS_FILE": str(base / "account_settings.json"),
-        "LIUHAO_ACCOUNT_MEMORY_DB": str(base / "account_memory.sqlite3"),
-        "LIUHAO_ACCOUNT_USAGE_DB": str(base / "account_usage.sqlite3"),
-        "LIUHAO_ALERTS_STORE_PATH": str(base / "alerts.json"),
+        "JARVIS_HUMAN_IDENTITIES_BACKEND": "file",
+        "JARVIS_HUMAN_IDENTITIES_FILE": str(base / "identities.json"),
+        "JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY": "account-scope-three-layers-key",
+        "JARVIS_AUTH_SECRETS_FILE": str(base / "auth_secrets.json"),
+        "JARVIS_ACCOUNT_SETTINGS_FILE": str(base / "account_settings.json"),
+        "JARVIS_ACCOUNT_MEMORY_DB": str(base / "account_memory.sqlite3"),
+        "JARVIS_ACCOUNT_USAGE_DB": str(base / "account_usage.sqlite3"),
+        "JARVIS_ALERTS_STORE_PATH": str(base / "alerts.json"),
         "AUDIT_DB_PATH": str(base / "audit_store.db"),
         "AUDIT_DB_BACKUP_PATH": str(base / "audit_store.db.backup"),
-        "LIUHAO_WORKSPACE_ROOT": str(base / "workspace"),
-        "LIUHAO_MODEL_CONFIG_DB": str(base / "model_config.sqlite3"),
-        "LIUHAO_MODEL_CONFIG_KEY_FILE": str(base / "model_config_key.bin"),
-        "LIUHAO_JWT_REVOCATION_DB": str(base / "jwt_revocation.db"),
-        "LIUHAO_DATA_DIR": str(base / "data"),
-        "LIUHAO_ACCOUNT_MAX_DEPTH": "3",
+        "JARVIS_WORKSPACE_ROOT": str(base / "workspace"),
+        "JARVIS_MODEL_CONFIG_DB": str(base / "model_config.sqlite3"),
+        "JARVIS_MODEL_CONFIG_KEY_FILE": str(base / "model_config_key.bin"),
+        "JARVIS_JWT_REVOCATION_DB": str(base / "jwt_revocation.db"),
+        "JARVIS_DATA_DIR": str(base / "data"),
+        "JARVIS_ACCOUNT_MAX_DEPTH": "3",
     }
     for key, value in values.items():
         monkeypatch.setenv(key, value)
@@ -379,7 +379,7 @@ def test_employee_scope_follows_subtree(tree, client):
     # 员工按 owner 归属），根账号的期望集合必须包含它。成员视图看不到它，
     # 说明没有跨账号串数据。
     assert _employee_names(client, tree.root) == {
-        "liuhao-default",  # 网关自带的 seed 员工，归属根账号
+        "jarvis-default",  # 网关自带的 seed 员工，归属根账号
         "AI 全栈工程师",  # 产品内置员工，归属首次雇佣的账号（这里是根）
         "emp-root",
         "emp-child1",
@@ -462,7 +462,7 @@ def _create_model(
 
 
 def test_model_key_scope_and_borrowing(tree, client):
-    """0.4.6 新规矩（Joseph 2026-11-14）：Key 不共用。
+    """0.4.6 新规矩（Hughes 2026-11-14）：Key 不共用。
 
     模型只对主人本人可见可用：根账号的列表里不再出现成员的模型，
     也不存在任何共享开关端点（PATCH /v1/accounts/{id}/key-sharing 已删）。
@@ -767,7 +767,7 @@ def _write_workspace_file(owner: str, relative: str, content: str) -> None:
     import os
     from pathlib import Path
 
-    root = Path(os.environ["LIUHAO_WORKSPACE_ROOT"])
+    root = Path(os.environ["JARVIS_WORKSPACE_ROOT"])
     target = root / "accounts" / owner / relative
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(content, encoding="utf-8")

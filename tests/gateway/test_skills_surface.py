@@ -32,8 +32,8 @@ def _isolate(tmp_path, monkeypatch):
     """技能库与员工库都落在用例临时目录，绝不碰真实工作区数据。"""
     workspace = tmp_path / "ws"
     workspace.mkdir(parents=True, exist_ok=True)
-    monkeypatch.setenv("LIUHAO_WORKSPACE_ROOT", str(workspace))
-    monkeypatch.setenv("LIUHAO_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("JARVIS_WORKSPACE_ROOT", str(workspace))
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path / "data"))
     yield workspace
 
 
@@ -440,7 +440,7 @@ def test_no_bulk_enable_endpoint(client):
 # 员工占用：读取真实员工库，删除不静默级联
 # ---------------------------------------------------------------------- #
 def _write_employees(workspace, rows: dict) -> None:
-    (workspace / "liuhao_employees.json").write_text(
+    (workspace / "jarvis_employees.json").write_text(
         json.dumps({"version": 1, "employees": rows}, ensure_ascii=False),
         encoding="utf-8",
     )
@@ -553,7 +553,7 @@ def test_binding_survives_store_write_and_lists_by_employee(client, _isolate):
 
 def test_corrupt_store_is_reported_not_empty(client, _isolate):
     workspace = _isolate
-    (workspace / "liuhao_skills.json").write_text("{not json", encoding="utf-8")
+    (workspace / "jarvis_skills.json").write_text("{not json", encoding="utf-8")
     response = client.get("/v1/skills", headers=_headers())
     assert response.status_code == 503, response.text
     assert "技能库" in response.json()["detail"]

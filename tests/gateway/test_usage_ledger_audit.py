@@ -1,7 +1,7 @@
 """用量账本 ↔ 审计一致性回归。
 
 背景（真实缺陷，已修）：
-* 会话主体是 gateway 拼出的 ``liuhao-{账号}-{session}``，而审计页按账号主体
+* 会话主体是 gateway 拼出的 ``jarvis-{账号}-{session}``，而审计页按账号主体
   读取。此前 ``_commit_turn`` / 权限拒绝事件都写 ``principal_id=会话主体``，
   导致同一条调用在用量页有账、在账号审计页查不到 —— 账本与审计对不上。
 * ``chat`` 的权限拒绝分支返回体没有 ``agent`` 字段，网关直接取
@@ -18,8 +18,8 @@ import uuid
 import pytest
 from fastapi.testclient import TestClient
 
-from src.ai import liuhao as liuhao_module
-from src.ai.liuhao import LiuHaoAssistant
+from src.ai import jarvis as jarvis_module
+from src.ai.jarvis import JarvisAssistant
 from src.ai.providers import BaseProvider
 from src.gateway import chat as chat_module
 from src.gateway.main import get_app
@@ -82,8 +82,8 @@ def test_denied_turn_returns_403_and_is_audited_under_account(
     monkeypatch, auth_headers
 ):
     account = f"acct-deny-{uuid.uuid4().hex[:8]}"
-    assistant = LiuHaoAssistant(
-        name=f"liuhao-{account}-s1", audit_principal=account, provider=_OkProvider()
+    assistant = JarvisAssistant(
+        name=f"jarvis-{account}-s1", audit_principal=account, provider=_OkProvider()
     )
     monkeypatch.setattr(
         assistant.policy, "authorize", lambda *a, **k: _DenyDecision()
@@ -107,7 +107,7 @@ def test_denied_turn_returns_403_and_is_audited_under_account(
     assert body["code"] == "permission_denied"
     assert "权限不足" in body["message"]
     assert body["correlation_id"], "失败调用必须能带回 correlation_id"
-    assert resp.headers["X-LiuHao-Correlation-Id"] == body["correlation_id"]
+    assert resp.headers["X-Jarvis-Correlation-Id"] == body["correlation_id"]
     assert recorded == [], "被拒绝的轮次不得写入用量账本"
 
     corr = body["correlation_id"]
@@ -124,8 +124,8 @@ def test_denied_turn_returns_403_and_is_audited_under_account(
 
 def test_budget_denial_returns_402_with_budget_copy(monkeypatch, auth_headers):
     account = f"acct-budget-{uuid.uuid4().hex[:8]}"
-    assistant = LiuHaoAssistant(
-        name=f"liuhao-{account}-s1", audit_principal=account, provider=_OkProvider()
+    assistant = JarvisAssistant(
+        name=f"jarvis-{account}-s1", audit_principal=account, provider=_OkProvider()
     )
     monkeypatch.setattr(
         assistant.policy, "authorize", lambda *a, **k: _BudgetDenyDecision()
@@ -161,8 +161,8 @@ def test_completed_turn_ledger_and_audit_share_account_and_correlation(
     child = f"{account}-child"
     provider = _OkProvider()
     provider.owner_principal = child
-    assistant = LiuHaoAssistant(
-        name=f"liuhao-{account}-s1", audit_principal=account, provider=provider
+    assistant = JarvisAssistant(
+        name=f"jarvis-{account}-s1", audit_principal=account, provider=provider
     )
 
     result = assistant.chat("hello")
@@ -205,8 +205,8 @@ def test_completed_turn_ledger_and_audit_share_account_and_correlation(
 
 def test_quota_inputs_use_account_principal(monkeypatch):
     account = f"acct-quota-{uuid.uuid4().hex[:8]}"
-    assistant = LiuHaoAssistant(
-        name=f"liuhao-{account}-s1", audit_principal=account, provider=_OkProvider()
+    assistant = JarvisAssistant(
+        name=f"jarvis-{account}-s1", audit_principal=account, provider=_OkProvider()
     )
     seen: list = []
 
@@ -214,7 +214,7 @@ def test_quota_inputs_use_account_principal(monkeypatch):
         seen.append(dict(kwargs))
         return {}
 
-    monkeypatch.setattr(liuhao_module, "economy_inputs", capture)
+    monkeypatch.setattr(jarvis_module, "economy_inputs", capture)
     result = assistant.chat("hello")
     assert result["status"] == "completed"
     assert seen, "配额护栏必须真的评估成本"
@@ -240,8 +240,8 @@ def test_stream_denial_is_physical_before_sse(
     200，再看事件里说"被拒绝"。现在响应码本身就是拒绝，且模型完全没被调用。
     """
     account = f"acct-stream-deny-{uuid.uuid4().hex[:8]}"
-    assistant = LiuHaoAssistant(
-        name=f"liuhao-{account}-s1",
+    assistant = JarvisAssistant(
+        name=f"jarvis-{account}-s1",
         audit_principal=account,
         provider=_MustNotGenerateProvider(),
     )
@@ -273,7 +273,7 @@ def test_stream_denial_is_physical_before_sse(
     assert body["code"] == expected_code
     assert must_have in body["message"] and must_not_have not in body["message"]
     assert body["correlation_id"]
-    assert resp.headers["X-LiuHao-Correlation-Id"] == body["correlation_id"]
+    assert resp.headers["X-Jarvis-Correlation-Id"] == body["correlation_id"]
 
     events = audit_query(principal_id=account, correlation_id=body["correlation_id"])
     assert len(events) == 1
@@ -292,8 +292,8 @@ def test_in_stream_fallback_denial_still_uses_done_frame(monkeypatch, auth_heade
     此时 HTTP 200 已经发出，改不了状态码，只能在事件流里如实说明。
     """
     account = f"acct-stream-fallback-{uuid.uuid4().hex[:8]}"
-    assistant = LiuHaoAssistant(
-        name=f"liuhao-{account}-s1", audit_principal=account, provider=_OkProvider()
+    assistant = JarvisAssistant(
+        name=f"jarvis-{account}-s1", audit_principal=account, provider=_OkProvider()
     )
     calls = {"count": 0}
 

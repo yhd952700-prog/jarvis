@@ -10,7 +10,7 @@ from src.core.lifecycle import LifecycleManager
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="LiuHao-AI-OS metrics runtime")
+    parser = argparse.ArgumentParser(description="Jarvis-AI-OS metrics runtime")
     parser.add_argument("command", choices=["health", "ready", "startup", "record"], help="Command to execute")
     parser.add_argument(
         "--database-url",

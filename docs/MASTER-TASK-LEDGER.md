@@ -33,7 +33,7 @@
 
 | 编号 | 用户要求（原话口径） | 归属流 | 状态 | 证据 / 还差什么 |
 |---|---|---|---|---|
-| A-01 | 下载、安装、填 Key 就能用（无管理员权限，装到用户目录） | 安装器 | **待做**（无流在跑） | `installer/liuhao.iss`、`packaging/*` 已由 git 跟踪（`git ls-files` 实测命中）；2026-11-06 15:05 复查：**无任何打包/python 进程在跑**，`_precheck` worktree 最后写入 13:07:59、`liuhao-pkg-0be49e1d` 13:17:28，`dist/installer/` 仍为 **0 个文件**。见 E-13 |
+| A-01 | 下载、安装、填 Key 就能用（无管理员权限，装到用户目录） | 安装器 | **待做**（无流在跑） | `installer/jarvis.iss`、`packaging/*` 已由 git 跟踪（`git ls-files` 实测命中）；2026-11-06 15:05 复查：**无任何打包/python 进程在跑**，`_precheck` worktree 最后写入 13:07:59、`jarvis-pkg-0be49e1d` 13:17:28，`dist/installer/` 仍为 **0 个文件**。见 E-13 |
 | A-02 | 首次运行向导：建主账号 → 选模型 → 填 Key | 安装器 | **待做**（未验证） | `scripts/first_run_wizard.py` + `tests/test_first_run_wizard.py` 已提交；快照时无安装器进程在跑，未在命令行窗口逐字键入（E-9） |
 | A-03 | 运行中填 Key，**不重启后端**即生效 | 网关 / 模型管理 | **待做**（未验证） | `src/gateway/models.py:1` 自述「保存即生效」；`src/ai/providers.py:907,979` 按配置逐次构造；单测在；快照时无网关流进程，**未用真实厂商 Key 重跑端到端** |
 | A-04 | 真实厂商 Key 能真实对话 | 网关 / 安装器 | **待做** | 本机无 Key，只用 OpenAI 兼容桩验证 HTTP 路径；E-5 未关闭 |
@@ -54,7 +54,7 @@
 
 | 编号 | 用户要求（原话口径） | 归属流 | 状态 | 证据 / 还差什么 |
 |---|---|---|---|---|
-| B-01 | 「鎏灏管家」：一句话吩咐 → 自行安排员工 → 汇总结果 | 控制台 + 网关 | **待做**（未验证） | `94003942` 建管家面板、`3510cab3` 接线点名派工/失败重试/增量进度/待办审批；`Butler.tsx` 链路为 `POST /v1/goals(background) → GET /v1/goals/{id} → 汇总`；快照时无管家流进程，**未跑真实一句话 E2E** |
+| B-01 | 「贾维斯管家」：一句话吩咐 → 自行安排员工 → 汇总结果 | 控制台 + 网关 | **待做**（未验证） | `94003942` 建管家面板、`3510cab3` 接线点名派工/失败重试/增量进度/待办审批；`Butler.tsx` 链路为 `POST /v1/goals(background) → GET /v1/goals/{id} → 汇总`；快照时无管家流进程，**未跑真实一句话 E2E** |
 | B-02 | 也可单独指派某个员工 | 控制台 + 网关 | **待做**（未验证） | `POST /v1/goals/{id}/assign` 与 `_assign_agents`（`src/kernels/execution/__init__.py:634`）；快照时无管家流进程，真实执行未验 |
 | B-03 | AI 员工可创建、可管理 | 网关 / 员工管理 | **待做**（未验证） | 员工管理 API 在 `src/gateway/ai_management.py:710-767`，`EmployeeStore` 已入库；快照时无对应流进程，真实运行未验 |
 | B-04 | 员工接到任务后真实执行并回报 | 执行内核 | **待做**（未验证） | `AgentRuntime`/Goal 执行链有真实代码与单测（`31e66269` 补齐接线）；快照时无执行内核流进程，未见端到端员工执行证据 |
@@ -98,7 +98,7 @@
 | D-04 | 「下一阶段 9」方向（2、5、7、9、16、17、20、24、29） | 各方向流 | **明确延后**（排期） | 依赖「现在」项或外部 Provider/资产；见 `strategy-priority-matrix.md` §0 |
 | D-05 | 「不现在做 13」（不做 8 + 仅设计 5） | 战略 | **明确延后** | 矩阵 §2；不做 8：6、10、11、12、14、15、18、19；仅设计 5：4、13、21、25、27 |
 | D-06 | 六类明确不做（电脑自主操作/任意仓库改码提 PR/金融交易/外部 KYC/全网常驻采集/机器人 IoT 工业执行） | 战略（决策） | **明确延后**（不做） | `strategy-30-directions.md:188-220`；重新捡起须先改本节并给安全/合规前提 |
-| D-07 | LIUHAO 开源情报：发现分类/跟踪版本/许可证与依赖漏洞/找缺口/生成方案/自动测试/记录来源 | 情报 | **待做**（未验证） | `src/intel/` 已入库 `0535d321`，CLI `src/intel/__main__.py`；**漏洞查询未接线**（`scanner.py:298,428`）；快照时无 intel 流进程，未用真实 GitHub API 跑完整扫描 |
+| D-07 | JARVIS 开源情报：发现分类/跟踪版本/许可证与依赖漏洞/找缺口/生成方案/自动测试/记录来源 | 情报 | **待做**（未验证） | `src/intel/` 已入库 `0535d321`，CLI `src/intel/__main__.py`；**漏洞查询未接线**（`scanner.py:298,428`）；快照时无 intel 流进程，未用真实 GitHub API 跑完整扫描 |
 | D-08 | 每个候选回答九问 | 情报 | **待做** | `src/intel/proposals.py:13-14` 只有免责声明；九问是否逐条落表未验证 |
 | D-09 | 全量开源资源研究：地址/版本/许可证/依赖/维护/安全，未验证必须标注 | 情报 | **已完成**（文档） | `docs/oss-radar/` 8 份约 395 KB + `oss-registry.yaml`；逐项版本/许可证/维护状态**未人工抽查** |
 | D-10 | 情报中心后续：漏洞查询、缺口对照、更新提醒 | 情报 | **明确延后**（D-6） | 依赖 advisory 配额与调度/通知；关掉标准见 known-gaps D-6 |
@@ -122,7 +122,7 @@
 | E-13 | 产物索引 + 目标→文件回溯 | 执行/文件 | **待做**（未验证） | `c14ab20c` 索引 CLI、`82f95450` 接入执行链（`31e66269` 补齐执行接线）；快照时无 artifacts 流进程；缺权限过滤、控制台入口、回放界面（D-10） |
 | E-14 | HC-01 基线裁决（可证/不可证分离） | 证据/裁决 | **已完成**（裁决） | [ADR-HC01-baseline-binding.md](adr/ADR-HC01-baseline-binding.md) 记录 owner 5 项裁决；C11 状态由「`BLOCKED — HUMAN DECISION PENDING`」改为「**已裁决（ADR-HC01）**」；机器门 `check_hc01` 仍按冻结人类主权门打印 `BLOCKED`（不改口径，不是「裁决未做」） |
 | E-15 | 交叉验证 `3fa88be0` 的 C3/C12 FAIL（29 条）逐条归因并修掉 | 账号/知识/执行 | **已完成** | 根因：实现留在工作区、测试先提交。收口提交 `24fca472`（`model_router.visible_to`、`GoalViewer`、结构化错误体）、`31e66269`（执行/规划运行时接线）、`1e1855dc`（控制台请求字段）、`662ad816`（部署门 refs / 审计断言 / fault 补丁）、`d9797c2a`（测试加载器 `sys.modules`）。复核：`5a11baa0` 7620/0/0、`ae7935a7` 7620/0/0、`72fd9b17` 7639/0/0 |
-| E-16 | 最终冻结 HEAD 的交付级全量凭证 | 交付 | **已完成** | 冻结 hash `72fd9b17`（`origin/p36` tip），干净 worktree `D:\copilot-worktrees\liuhao-delivery-72fd9b17`，`.venv` py3.12.14，`--full` 于 2026-11-06 18:41:23 完成：`PASS=10 FAIL=0 BLOCKED=1(C11) NOT_VERIFIED=1(C9) ERROR=0`，C3/C12 = 7639 collected / 0 failed / 0 errors / 61 skipped，C7 首跑 PASS（未重跑）。**裁决前** `RELEASE READY=False` 的两个原因是 C9（无真实 CD）+ C11（人工裁决未定）；**ADR-HC01 记录后** C11 已裁决，False 的理由**只剩 C9**——桌面分发形态没有真实 CD 环境可验，是**形态差异**不是缺陷；安装树的真实升级/回滚（`c9b-*` 证据）已覆盖交付需求，但**不等于「真实 CD 已验过」**。机器 `check_hc01` 仍打印 `BLOCKED`（冻结门设计，不改口径、不重跑）。证据：`docs/evidence/regression-baseline-coverage-2026-11-06.md` §8、`D:\cache\temp\verify-full-72fd9b17.log` |
+| E-16 | 最终冻结 HEAD 的交付级全量凭证 | 交付 | **已完成** | 冻结 hash `72fd9b17`（`origin/p36` tip），干净 worktree `D:\copilot-worktrees\jarvis-delivery-72fd9b17`，`.venv` py3.12.14，`--full` 于 2026-11-06 18:41:23 完成：`PASS=10 FAIL=0 BLOCKED=1(C11) NOT_VERIFIED=1(C9) ERROR=0`，C3/C12 = 7639 collected / 0 failed / 0 errors / 61 skipped，C7 首跑 PASS（未重跑）。**裁决前** `RELEASE READY=False` 的两个原因是 C9（无真实 CD）+ C11（人工裁决未定）；**ADR-HC01 记录后** C11 已裁决，False 的理由**只剩 C9**——桌面分发形态没有真实 CD 环境可验，是**形态差异**不是缺陷；安装树的真实升级/回滚（`c9b-*` 证据）已覆盖交付需求，但**不等于「真实 CD 已验过」**。机器 `check_hc01` 仍打印 `BLOCKED`（冻结门设计，不改口径、不重跑）。证据：`docs/evidence/regression-baseline-coverage-2026-11-06.md` §8、`D:\cache\temp\verify-full-72fd9b17.log` |
 | E-17 | 打包白名单必须覆盖方法体内延迟导入的依赖 | 打包 | **已完成** | `3ec7d755`、`b5ee295c`；`_MEASURE_CODE` / `EXPLICIT_DISTS` / `_validate_runtime` 三处同步；运行期自检 58→63→72 个发行包；`httpx`/`sqlalchemy`/`anthropic` 离线可 import |
 | E-18 | `src/upgrade/startup_probe.py` 把 `/openapi.json` 当健康兜底 | upgrade | **待做**（已登记，不修） | 每路径只探一次、超时 1.0s、采纳首条 2xx 不回头；冷启动首连慢时会误采纳 static JSON，服务其实健康。**关闭条件**见 `docs/known-gaps.md` E-18（优先路径多轮重试 + `health_path_is_fallback` 标注 + 断言改为 `ok + http_status==200 + health_path ∈ 配置集合` + 冷启动慢响应用例） |
 
@@ -159,7 +159,7 @@
 | I-6 | 全量回归是否代表最终 HEAD | DELIVERY §2 #16 写「已完成（基线 bb6b654c）」 | 交叉验证 `3fa88be0`：`PASS=7 FAIL=2 BLOCKED=1 NOT_VERIFIED=2`，C3/C12 **FAIL**，31 failed | **改 §2 #16** 为「基线已完成；最终 HEAD 未通过」；新增 §5.9 引用交叉验证 |
 | I-7 | 「下一阶段 9」算不算延后 | known-gaps 四类统计把 30 方向写成「22 = 下一阶段 9 + 不现在做 13」并计入「决定延后」 | 矩阵把 9 项列为 **planned-next（计划做）**，不是 decided-deferred；且原表合计 `2+3+22=27` 却写 `24`（算术错误） | **改四类统计**：明确延后 = 2 主条目 + 3 子项 + 13 不现在做 = **18**；9 项 planned-next 记「待做」，合计 0/16/18/0 |
 | I-8 | 方向 25/16/29 到底是「真有」还是「不做/下一阶段」 | T-11 把 25、16、29 列为「真有 8」；known-gaps 30 方向表把 25 记 design-only、16/29 记 planned-next；矩阵把 25 记「不现在做（仅设计）」 | 两者是**不同轴**：T-11「真有」= 静态存在实现；矩阵「现在/下一阶段/不现在做」= 排期优先级。25 静态有 CLI 但优先级为 design-only | **两处加口径说明**：两轴不可相加；「真有 8」≠「现在 8」（集合不同：现在 8 = 1、3、8、22、23、26、28、30） |
-| I-9 | 手机端未验证是否登记 | T-17、`mobile-access.md`、`capability-map.md` 都写「手机侧未验证」；known-gaps 自称登记所有未验证项，却**没有**这条 | 服务侧已验证、手机侧无设备；且未设 `LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY` 时身份行全被拒 ⇒「无人可登录」 | **新增 known-gaps E-14**（手机真机未验证 + 登录阻塞事实） |
+| I-9 | 手机端未验证是否登记 | T-17、`mobile-access.md`、`capability-map.md` 都写「手机侧未验证」；known-gaps 自称登记所有未验证项，却**没有**这条 | 服务侧已验证、手机侧无设备；且未设 `JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY` 时身份行全被拒 ⇒「无人可登录」 | **新增 known-gaps E-14**（手机真机未验证 + 登录阻塞事实） |
 | I-10 | 交叉验证失败是否进缺口登记 | `docs/evidence/cross-verify-3fa88be0.md` 记录 C3/C12 FAIL、31 failed；known-gaps 无对应条目 | 27 条失败 + 1 条采集错误同根因：账号/知识切片提交了测试与调用方，把 `model_router.visible_to`、`ai_management.GoalViewer`/结构化错误体留在工作区 | **新增 known-gaps E-15**（归属账号/知识切片；提交后必须重跑） |
 | I-11 | 四类统计合计算术 | known-gaps 四类表写「合计 24」，但同行解释是「2 主条目 + 3 子项 + 22 方向」= 27 | 27 才对；且 22 里混入了 9 项 planned-next | 与 I-7 一并修正为 18 + 9（待做） |
 
@@ -177,7 +177,7 @@
 
 | # | 还差什么 | 为什么是阻塞 | 关掉的可验证标准 | 对应条目 |
 |---|---|---|---|---|
-| 1 | **没有可交付的最终安装包（有包，但不是这一版）** | `dist/installer/` 现有 0.1.0 四件套（34,731,647 字节 / `01BE18BB…64DA2`，`DELIVERY.txt` 绑定 `f74fa14e`），但**不是 0.1.1、也不是候选 `416f7109` 的产物**；0.1.1 包还卡在 ISCC 编译修复上 | 产出 `LiuHao-Setup-0.1.1.exe` + `SHA256SUMS.txt` + `DELIVERY.txt`，`DELIVERY.txt` 的源码提交 = 冻结 hash；回填 `DELIVERY-CHECKLIST` §0（见 §7 P-2） | A-01、A-07、P-2 |
+| 1 | **没有可交付的最终安装包（有包，但不是这一版）** | `dist/installer/` 现有 0.1.0 四件套（34,731,647 字节 / `01BE18BB…64DA2`，`DELIVERY.txt` 绑定 `f74fa14e`），但**不是 0.1.1、也不是候选 `416f7109` 的产物**；0.1.1 包还卡在 ISCC 编译修复上 | 产出 `Jarvis-Setup-0.1.1.exe` + `SHA256SUMS.txt` + `DELIVERY.txt`，`DELIVERY.txt` 的源码提交 = 冻结 hash；回填 `DELIVERY-CHECKLIST` §0（见 §7 P-2） | A-01、A-07、P-2 |
 | 2 | **没有在干净 Windows 机器上逐字走完** | 历史 E2E 用的是临时构建、`--skip-wizard`、复用向导函数；安装器无法从任何提交复现 | 干净机：双击安装 → 命令行逐字建号/填 Key → 控制台自动打开（默认原生窗口，网页模式才是浏览器） → 首条消息成功；全程录屏/日志 | A-02、A-11、E-13 |
 | 3 | **真实厂商 Key 未端到端验证** | 现只有本地 OpenAI 兼容桩；`invalid_key/key_revoked/quota_exhausted` 分类没在真实云 Key 上复现 | 用真实 DeepSeek（或等价）Key 跑 `scripts/verify_first_run_e2e.py`，保存原始输出 | A-04 |
 | 4 | **安装包内的前端可能过期** | 前端仍在改；不重建 `console/dist` 就会出现「后端新、界面旧」的静默失败 | 前端冻结后重建 dist，跑升级前门禁（缺 `index.html`/签章不符即拒绝） | A-10、E-10 |
@@ -227,12 +227,12 @@
 | R-07 | 日志多进程轮转丢记录 | `src/logging_config.py`、`config/logging.yaml`、`src/gateway/audit.py`、`src/gateway/health.py` | 多进程安全轮转与独立日志文件，避免轮转窗口丢/重记录 | `tests/observability/test_logging_multiprocess.py`（双进程真实写）、`test_logging_rotation.py` | `6a2e361e`、`fd396351` | **已验证** |
 | R-08 | 备份不携带记忆/会话，成员可见借用关系 | `src/gateway/account_backup.py`、`src/gateway/account_memory.py`、`src/ai/conversation_store.py`、`src/gateway/account_usage.py` | 备份同时导出内核记忆与会话；成员用量隐藏借用来源；根账号接管路径 | `tests/gateway/test_account_backup_stores.py`、`test_account_usage_privacy.py`、`test_account_adoption.py` | `eaf53a0b` | **已完成** |
 | R-09 | 目标/聊天失败被静默吞掉、并发执行串台 | `src/gateway/chat.py`、`src/gateway/ai_management.py`、`src/kernels/execution/__init__.py`、`src/knowledge/ingest_jobs.py` | 持久化/流式失败改为显式错误事件；并发目标事件按执行隔离 | `tests/gateway/test_goal_truth_concurrency.py`、`test_chat_failure_truth.py`、`tests/kernels/execution/test_concurrent_goal_event_isolation.py` | `301eded5` | **已验证** |
-| R-10 | 聊天失败文案中性化、演示 mock 显式化、工具结果结构化 | `src/gateway/chat.py`、`src/ai/liuhao.py`、`src/ai/providers.py` | 不再回显上游英文原文；演示模式明确标注；工具结果结构统一 | `tests/gateway/test_chat_failure_truth.py`、`tests/test_liuhao_tools.py`；**但新增 `assistant.provider` 直取打挂 3 个 profile 用例，见 §10.2 F-02** | `b4d4052b` | **待验证** |
+| R-10 | 聊天失败文案中性化、演示 mock 显式化、工具结果结构化 | `src/gateway/chat.py`、`src/ai/jarvis.py`、`src/ai/providers.py` | 不再回显上游英文原文；演示模式明确标注；工具结果结构统一 | `tests/gateway/test_chat_failure_truth.py`、`tests/test_jarvis_tools.py`；**但新增 `assistant.provider` 直取打挂 3 个 profile 用例，见 §10.2 F-02** | `b4d4052b` | **待验证** |
 | R-11 | 越权：项目/知识库/产物未按账号隔离 | `src/gateway/projects.py`、`src/gateway/files.py`、`src/gateway/chat.py`、`src/knowledge/documents.py`、`src/knowledge/vector_store.py`、`src/api/routes/knowledge.py` | 全部读写按账号作用域过滤；文档删除改 scope 判定而非管理员门槛 | `tests/test_cross_account_isolation.py`、`tests/knowledge/test_documents_admin_api.py`、`tests/gateway/test_projects_persistence_honesty.py` | `913e9b5a`、`682ddb06` | **已验证** |
 | R-12 | 老记忆未迁移、会话键不兼容、会话列表重启为空 | `src/gateway/account_memory.py`、`src/ai/conversation_store.py`、`src/gateway/chat.py`、`src/gateway/main.py` | 0.1.0 老记忆幂等迁移；会话键双向兼容；重启后会话列表仍可列出 | 实现已入库；全量顺序下 `test_chat_history_endpoint_reads_persisted` 失败（单跑通过），且新增 `PERSONAL_CONTEXT_DB_PATH` 未登记门禁变量，见 §10.2 F-03/F-04 | `e474b562` | **待验证** |
 | R-13 | 摘要断字：全角标点链接边界、兜底截断切半句 | `src/ai/llm_support.py` | 按全角标点切分链接边界；兜底摘要按句子边界截断 | `tests/ai/test_llm_support_summary_guards.py` | `f8f5d73b` | **已完成** |
 | R-14 | 失败暴露英文异常/内部术语 | `src/gateway/models.py`、`src/gateway/diagnostic_bundle.py`、`src/gateway/identity.py`、`apps/console/console/src/lib/errorMessage.ts`、`apps/console/console/src/pages/*` | 失败路径改中性中文；新增一键诊断包；控制台文案去内部术语并加文案门禁 | `tests/gateway/test_failure_copy.py`、`tests/gateway/test_diagnostic_bundle.py`、`tests/gateway/test_account_wording.py`、`uiCopyGate.test.ts` | `1c802f17`、`8c04bbcc`、`b4406497` | **已完成** |
-| R-15 | 安装器 D2–D5 与 D 盘默认路径 | `installer/liuhao.iss`、`installer/ChineseSimplified.isl`、`installer/assets/BEFORE-INSTALL.txt`、`packaging/stage_payload.py`、`src/upgrade/manager.py` | D 盘默认与不可用时回退、中文向导、未签名说明、D2 备份嵌套目录 | `tests/test_upgrade_apply_rollback.py`；**0.1.0 安装包构建于 11-06 17:29，早于本提交，未用新包复验** | `9e537633` | **待验证** |
+| R-15 | 安装器 D2–D5 与 D 盘默认路径 | `installer/jarvis.iss`、`installer/ChineseSimplified.isl`、`installer/assets/BEFORE-INSTALL.txt`、`packaging/stage_payload.py`、`src/upgrade/manager.py` | D 盘默认与不可用时回退、中文向导、未签名说明、D2 备份嵌套目录 | `tests/test_upgrade_apply_rollback.py`；**0.1.0 安装包构建于 11-06 17:29，早于本提交，未用新包复验** | `9e537633` | **待验证** |
 | R-16 | 交付面文案与许可证随包 | `packaging/licenses/*`、`packaging/THIRD-PARTY-NOTICES.txt`、`packaging/make_release.py`、`docs/INSTALL-WINDOWS.md`、`docs/END-USER-GUIDE.md`、`installer/assets/BEFORE-INSTALL.txt` | 许可证随包、向导脚本名与路径口径统一、Key 指引与发布数字回填 | 许可证文件与 `packaging/stage_payload.py` 白名单核对；文档链接门禁 | `f54c14b1`、`013afd67`、`0e80117d`、`beffaf05` | **已完成** |
 | R-17 | 长跑治理：审计增量校验与保留、目标归档、连接回收 | `src/kernels/audit/verification.py`、`src/kernels/audit/__init__.py`、`src/gateway/audit.py`、`src/gateway/ai_management.py`、`src/ai/providers.py` | 审计校验增量锚定、保留水位、终态目标迁 append-only 分片、provider 连接回收 | `tests/kernels/audit/test_audit_retention.py`、`tests/gateway/test_goals_archive.py`、`tests/test_ready_audit_evidence_consistency.py`；**修复后未重跑 2h soak** | `fd396351` | **待验证** |
 | R-18 | 首启自检探针误判（E-18） | `src/upgrade/startup_probe.py`、`src/upgrade/selfcheck.py`、`src/upgrade/cli.py` | 健康路径多轮重试，兜底 `/openapi.json` 显式标记而非静默 | `tests/test_upgrade_selfcheck.py`（23 passed，自检沙箱） | `22c2e867` | **待验证** |
@@ -260,10 +260,10 @@
 
 | 编号 | 失败面 | 用例数 | 根因提交 | 根因（已定位到行级） | 修复方向（超出本轮 docs-only 边界） |
 |---|---|---|---|---|---|
-| F-01 | 升级状态/备份/自检落点 | 9 | `6a2e361e` | `tests/conftest.py` autouse fixture 无条件 `setenv("LIUHAO_DATA_DIR", tmp_path/data)`，升级器 `resolve_data_dir()` 优先读该变量，导致 `<app>/data/upgrade-state|upgrade-backups` 不再创建 | fixture 不应覆盖升级用例；升级测试应显式传入 data_dir，或 fixture 放行 `test_upgrade_*` |
+| F-01 | 升级状态/备份/自检落点 | 9 | `6a2e361e` | `tests/conftest.py` autouse fixture 无条件 `setenv("JARVIS_DATA_DIR", tmp_path/data)`，升级器 `resolve_data_dir()` 优先读该变量，导致 `<app>/data/upgrade-state|upgrade-backups` 不再创建 | fixture 不应覆盖升级用例；升级测试应显式传入 data_dir，或 fixture 放行 `test_upgrade_*` |
 | F-02 | profile API | 3 | `b4d4052b` | `src/gateway/chat.py:376/397/398` 直取 `assistant.provider.owner_principal/model`，测试 `FakeAssistant` 无该属性 | 改为 `getattr(..., None)` 兜底，或给 Fake 补 `provider` |
 | F-03 | 会话列表全量顺序为空 | 1 | `e474b562` | 全量顺序下 `test_chat_history_endpoint_reads_persisted` 断言 `0 == 4`；单跑通过 → 用例间数据目录/会话键状态污染 | 迁移应幂等且按用例隔离；补重启后会话列用例 |
-| F-04 | 部署门禁变量判定 | 2 | `e474b562` | 新增 `PERSONAL_CONTEXT_DB_PATH`（`src/gateway/account_memory.py:437`）未登记 `SEED_GATES`/`ALLOWLIST`；另有 `AUDIT_DB_PATH`/`LIUHAO_API_KEY_STORE`/`LIUHAO_ALLOW_SIMULATED_EXECUTION`/`LIUHAO_WORKSPACE_ROOT` 的 `SEED_GATES` 引用行号漂移 | 登记新变量并更新 `SEED_GATES` 引用行 |
+| F-04 | 部署门禁变量判定 | 2 | `e474b562` | 新增 `PERSONAL_CONTEXT_DB_PATH`（`src/gateway/account_memory.py:437`）未登记 `SEED_GATES`/`ALLOWLIST`；另有 `AUDIT_DB_PATH`/`JARVIS_API_KEY_STORE`/`JARVIS_ALLOW_SIMULATED_EXECUTION`/`JARVIS_WORKSPACE_ROOT` 的 `SEED_GATES` 引用行号漂移 | 登记新变量并更新 `SEED_GATES` 引用行 |
 | F-05 | 依赖诚实性 | 1 | `6a2e361e` | `tests/gateway/test_account_root_init_recovery.py` 以 UTF-8 BOM 开头（`EF BB BF`），`ast.parse` 报 `U+FEFF` | 去掉 BOM 重新保存 |
 
 > 结论：**这是真回归，不是 CI 环境问题**。在 docs-only 边界内无法转绿；必须先修 F-01～F-05（涉及 `tests/`、`src/`），
@@ -306,8 +306,8 @@ G-3/G-4/G-6/G-11/G-12 属**环境/形态缺口**。两类都在 §11.1 C 的「�
 
 | 编号 | 前置项 | 什么算完成（一句话） | 状态（2026-11-10 更新） |
 |---|---|---|---|
-| P-1 | 版本号 0.1.1 全链一致 | 源码/pyproject/frontend/iss 全是 0.1.1，版本一致性用例绿，**包名与 `/v1/health` 自报也是 0.1.1** | 「包是 0.1.0」已过时（2026-11-09 实测）：`dist/installer` 顶层现有 `LiuHao-Setup-0.1.1.exe`（29,567,136 字节）+ `liuhao-0.1.1-upgrade.zip`（2026-11-08 构建）。目标口径本身已推进：源码三处（`pyproject.toml:3`、`src/version.py:8`、`installer/liuhao.iss:25`）均已是 0.1.2，当前真实矛盾是「源码 0.1.2 vs 产物/清单 0.1.1」（`SHA256SUMS.txt`/`LIUHAO_RELEASE.json` 仍 0.1.1），0.1.2 包待 r6 出包 |
-| P-2 | 安装包重打并绑定源码提交 | `LiuHao-Setup-0.1.2.exe` 四件套齐、SHA256 实测一致、`DELIVERY.txt` 的源码提交 = 冻结 hash、装一次首启 ready | 未完成（2026-11-09 复核）：`dist/` 下无任何 `*0.1.2*` 产物；installer 顶层无 `DELIVERY.txt`、未绑定源码提交；上一轮 r5 重打在发布包步骤失败（构建日志存于仓外 `D:\cache\temp\release-build\freeze-0.1.2-r5\build.log`，仓内无副本、无法随仓复核：`--strict-dev-paths` 命中 `scripts/issue_console_token.py:3-4` 两处字面量，exit 1；根因修复已入库——HEAD 上 `scripts/issue_console_token.py:3-4` 已无 `.venv/Scripts` 字面量，此前「r6 前须先入库」已解除）。**2026-11-10 复验条件补充**：绿闸已达成（`3e3beaaa` 全量 pytest 9442 collected = 9358 passed / 82 skipped / 2 xfailed / 0F / 0E，零 page error），r6 重打待 CI 确认后执行 |
+| P-1 | 版本号 0.1.1 全链一致 | 源码/pyproject/frontend/iss 全是 0.1.1，版本一致性用例绿，**包名与 `/v1/health` 自报也是 0.1.1** | 「包是 0.1.0」已过时（2026-11-09 实测）：`dist/installer` 顶层现有 `Jarvis-Setup-0.1.1.exe`（29,567,136 字节）+ `jarvis-0.1.1-upgrade.zip`（2026-11-08 构建）。目标口径本身已推进：源码三处（`pyproject.toml:3`、`src/version.py:8`、`installer/jarvis.iss:25`）均已是 0.1.2，当前真实矛盾是「源码 0.1.2 vs 产物/清单 0.1.1」（`SHA256SUMS.txt`/`JARVIS_RELEASE.json` 仍 0.1.1），0.1.2 包待 r6 出包 |
+| P-2 | 安装包重打并绑定源码提交 | `Jarvis-Setup-0.1.2.exe` 四件套齐、SHA256 实测一致、`DELIVERY.txt` 的源码提交 = 冻结 hash、装一次首启 ready | 未完成（2026-11-09 复核）：`dist/` 下无任何 `*0.1.2*` 产物；installer 顶层无 `DELIVERY.txt`、未绑定源码提交；上一轮 r5 重打在发布包步骤失败（构建日志存于仓外 `D:\cache\temp\release-build\freeze-0.1.2-r5\build.log`，仓内无副本、无法随仓复核：`--strict-dev-paths` 命中 `scripts/issue_console_token.py:3-4` 两处字面量，exit 1；根因修复已入库——HEAD 上 `scripts/issue_console_token.py:3-4` 已无 `.venv/Scripts` 字面量，此前「r6 前须先入库」已解除）。**2026-11-10 复验条件补充**：绿闸已达成（`3e3beaaa` 全量 pytest 9442 collected = 9358 passed / 82 skipped / 2 xfailed / 0F / 0E，零 page error），r6 重打待 CI 确认后执行 |
 | P-3 | 真 Key 对话验收 | 真实厂商 Key 首条消息成功 + 错误 Key 复现 401 且文案中性，原始输出入库 | 已完成（2026-11-08 安装版实测，2026-11-09 复核）：真实 DeepSeek Key 不重启即用，`POST /v1/chat` 200/1.90s，回环三写 `SECURITY_REJECTED=0`，10,018 文件 Key 明文扫描 0 命中（`dist/release-gate/smoke/20261108-real-key/CONCLUSION.md` S-06/S-07/S-08 全 PASS）；错误 Key 401 文案中性另有 2026-11-06 四类失败实测（`docs/evidence/failure-modes-2026-11-06.json`），2026-11-09 补「测试连接」`invalid_key` 分类本机桩复现（`docs/evidence/failure-invalidkey-2026-11-09.md`：归类/中性主文案/数据目录 Key 明文 0 命中三断言全过；该复现绑定 HEAD `8450009b`，仅覆盖 provider=openai 的 401，当前 HEAD `0c3d70ba` 未复跑），原始输出均已入库 |
 | P-4 | 任意模型接入 | 自定义 `base_url` + 任意 `model` 保存即生效、能对话；非法地址报错可读 | 部分完成（2026-11-09 更新）：「在跑（工作区未提交）」前提已不成立（工作区未提交项实测 7 个）；保存即生效有安装级实证（real-key CONCLUSION §二，同 PID 不重启）；网关级自定义 ollama 配置 `qwen2.5:3b` 走真实 HTTP PASS（`docs/acceptance/butler-gateway-acceptance-2026-11-08.json`）；G-10 SSRF 书面结论已出（`docs/evidence/g10-ssrf-2026-11-09.md`：私网/链路本地实测 400、带 Key 必须 https、回环白名单放行、跨域重定向拒绝），但「DNS 重绑定被拒」只有代码级证据（线程钉住解析），真实 DNS 层实测仍缺，**按 §10.3 G-10 口径风险未消除** |
 | P-5 | 管家页可用化 | 真实一句话 → 派工 → 汇总，失败分支中性可重试，有 goal id + 事件序列证据 | 已完成（网关级真模型，2026-11-08）：`docs/acceptance/butler-gateway-acceptance-2026-11-08.json` `verdict=PASS`，5 场景全 PASS——一句话派活（goal `c4c63683`，2 任务 completed，723 字结论带 4 条真实来源）、单独指派（192 落到指定员工）、并发峰值 2、失败如实（路径越界报错中性、artifacts 空）、结果格式；复跑文档 `docs/ACCEPTANCE-BUTLER-REAL-MODEL.md` |
@@ -315,7 +315,7 @@ G-3/G-4/G-6/G-11/G-12 属**环境/形态缺口**。两类都在 §11.1 C 的「�
 | P-7 | `--full` 在冻结 hash 的 clean worktree 上重跑 | 跑前 `git status` 干净，逐关数字与日志/JUnit 落盘，C7 若红单独 `--only C7` 定性 | 未完成（对象未定），**绿闸前置已达成（2026-11-10）**：主仓 HEAD `3e3beaaa` 全量 pytest 绿——9442 collected = 9358 passed / 82 skipped / 2 xfailed / 0 failed / 0 error，零 page error，物理盘 Event 51/153=0，耗时 1:44:55；日志仓外 `c:\Users\Administrator\.trae-cn\assistant\2026-11-10\regression-final\outputs\run-3e3beaaa.log`（仓内无副本，如实标注）。校准口径与依据：物理盘 Event 51/153 以 0 为准（Windows 事件日志计物理磁盘重置事件）；VHD 夹具噪音豁免——历史多轮全量跑的 page error 污染最终根因是 VHD 夹具异常引用环拖住 WAL 连接跨用例存活、dismount 后 GC 触碰 0xC0000006，已由 `66f20b9f`（证据指针按测试自身文档重指 `providers.py:3625`，原 3472）与 `3e3beaaa`（显式 close + `gc.collect`，修复后 3 轮零 page error）处置。判定对象仍须等 0.1.2 冻结 hash，绿闸数字只绑定 `3e3beaaa`，不得外推为冻结 hash 已通过 |
 | P-8 | 前端 dist 与源码同源 | 冻结 hash 上重建 `console/dist`，包内引用 hash 一致，登录首屏在 1280×720/1366×768 可见 | 部分（2026-11-09 复核）：0.1.2 包尚未产出（见 P-2），冻结 hash 上重建 `console/dist` 并核对包内引用 hash 的凭证本轮未取得 |
 
-> **2026-11-10 实测事实**：主仓全量 pytest 已于 2026-11-10 收口为**绿**（HEAD `3e3beaaa`：9442 collected = 9358 passed / 82 skipped / 2 xfailed / 0F / 0E，零 page error，物理盘 Event 51/153=0，1:44:55；日志仓外 `c:\Users\Administrator\.trae-cn\assistant\2026-11-10\regression-final\outputs\run-3e3beaaa.log`，仓内无副本）。**测试卫生两提交**是历史多轮全量跑 page error 污染的最终根因处置：`66f20b9f` 按 `LIUHAO_ALLOW_SIMULATED_EXECUTION` 门禁测试自身文档把证据指针重指 `providers.py:3625`（原 3472）；`3e3beaaa` 根治 VHD 夹具——异常引用环拖住 WAL 连接跨用例存活，dismount 后 GC 触碰 0xC0000006，修复为显式 close + `gc.collect`，修复后 3 轮零 page error。P-6/P-7 的判定对象仍须等 0.1.2 新冻结 hash；绿闸数字只绑定 `3e3beaaa`，**不得外推写成冻结 hash 已通过**。
+> **2026-11-10 实测事实**：主仓全量 pytest 已于 2026-11-10 收口为**绿**（HEAD `3e3beaaa`：9442 collected = 9358 passed / 82 skipped / 2 xfailed / 0F / 0E，零 page error，物理盘 Event 51/153=0，1:44:55；日志仓外 `c:\Users\Administrator\.trae-cn\assistant\2026-11-10\regression-final\outputs\run-3e3beaaa.log`，仓内无副本）。**测试卫生两提交**是历史多轮全量跑 page error 污染的最终根因处置：`66f20b9f` 按 `JARVIS_ALLOW_SIMULATED_EXECUTION` 门禁测试自身文档把证据指针重指 `providers.py:3625`（原 3472）；`3e3beaaa` 根治 VHD 夹具——异常引用环拖住 WAL 连接跨用例存活，dismount 后 GC 触碰 0xC0000006，修复为显式 close + `gc.collect`，修复后 3 轮零 page error。P-6/P-7 的判定对象仍须等 0.1.2 新冻结 hash；绿闸数字只绑定 `3e3beaaa`，**不得外推写成冻结 hash 已通过**。
 
 ## 11.1 宣布 `RELEASE READY=True` 还差什么（必须 / 可以带缺口发布）
 
@@ -359,7 +359,7 @@ P-5 管家页可用化、P-6 两腿 + CI 绿、P-7 `--full` 凭证绑定 hash。
 | 项 | 事实 |
 |---|---|
 | 判定对象 | `416f7109`（代码 tip；`origin/p36` 在合并前的 tip） |
-| worktree | `D:\copilot-worktrees\liuhao-delivery-416f7109`（pin 到 `416f7109`，跑前 `git status --porcelain` 为空） |
+| worktree | `D:\copilot-worktrees\jarvis-delivery-416f7109`（pin 到 `416f7109`，跑前 `git status --porcelain` 为空） |
 | 解释器 / 命令 | `.venv` Python 3.12.14 / `python -u scripts/verify_readiness.py --only C1,C2,C4,C5,C6,C7,C8,C9,C10,C11` |
 | 机器 verdict | `PASS=7  FAIL=0  BLOCKED=1  NOT_VERIFIED=2  ERROR=0` → **`RELEASE READY = False`** |
 | 逐关数字 | [DELIVERY-CHECKLIST §5.12](DELIVERY-CHECKLIST.md#512-新-tip-416f7109-的就绪凭证2026-11-08) 与 [evidence/verify-full-416f7109-2026-11-08.md](evidence/verify-full-416f7109-2026-11-08.md) |
@@ -409,7 +409,7 @@ $ git diff --name-only 416f7109..HEAD -- src/ apps/ contracts/ installer/ packag
 
 | 归属 | 项数 | 文件 |
 |---|---|---|
-| 流式线 `a81d1ecb` | 24 | 生产：`App.css`、`ChatPanel.tsx`、`chatClient.ts`、`src/ai/liuhao.py`、`src/ai/providers.py`、`src/ai/tools/kernel_tools.py`、`src/gateway/chat.py`、`src/tasks/reminder_tool.py`；既有测试 8 个（`test_execution_loop_e2e`、`test_conversation_store`、`test_economy`、`test_liuhao_assistant`、`test_liuhao_tools`、`test_local_tool_execution`、`test_model_config`、`test_providers`）；新增测试 8 个（`test_stream_cancel_audit`、`test_tool_error_feedback_humanized`、`test_tool_prompt_contract`、`test_sse_bypasses_gzip`、`test_stream_disconnect_releases_lock`、`test_stream_done_frame_on_error`、`test_reminder_fire_chain`、`test_reminder_tool_contract`） |
+| 流式线 `a81d1ecb` | 24 | 生产：`App.css`、`ChatPanel.tsx`、`chatClient.ts`、`src/ai/jarvis.py`、`src/ai/providers.py`、`src/ai/tools/kernel_tools.py`、`src/gateway/chat.py`、`src/tasks/reminder_tool.py`；既有测试 8 个（`test_execution_loop_e2e`、`test_conversation_store`、`test_economy`、`test_jarvis_assistant`、`test_jarvis_tools`、`test_local_tool_execution`、`test_model_config`、`test_providers`）；新增测试 8 个（`test_stream_cancel_audit`、`test_tool_error_feedback_humanized`、`test_tool_prompt_contract`、`test_sse_bypasses_gzip`、`test_stream_disconnect_releases_lock`、`test_stream_done_frame_on_error`、`test_reminder_fire_chain`、`test_reminder_tool_contract`） |
 | 软测线 | 4 | `src/gateway/health.py`、`src/gateway/main.py`、`tests/test_gateway_health_wiring.py`、`docs/operations/soak-report-2026-11-08.md` |
 | 一致性 | 1 | `tests/consistency/`（内含 `test_crash_consistency.py`、`_crash_child.py`） |
 

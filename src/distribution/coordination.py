@@ -118,7 +118,7 @@ __all__ = [
 
 
 #: 选择协调后端的环境变量（形状对齐 ``bus_backends.get_bus_backend(mode=...)``）。
-BACKEND_ENV = "LIUHAO_DISTRIBUTED_LEASE_BACKEND"
+BACKEND_ENV = "JARVIS_DISTRIBUTED_LEASE_BACKEND"
 SUPPORTED_BACKENDS = ("file", "redis", "etcd")
 DEFAULT_BACKEND = "file"
 DEFAULT_LEASE_NAME = "default"
@@ -722,7 +722,7 @@ class FileLockLease(DistributedLease):
     :class:`RedisLease`。过期时间用 wall clock（同主机内无偏差问题）。
     """
 
-    DEFAULT_DIRNAME = "liuhao-coordination"
+    DEFAULT_DIRNAME = "jarvis-coordination"
     DEFAULT_TTL_SEC = 30.0
 
     def __init__(
@@ -950,7 +950,7 @@ class RedisLease(DistributedLease):
     """
 
     DEFAULT_URL = "redis://localhost:6379/0"
-    DEFAULT_PREFIX = "liuhao:lease:"
+    DEFAULT_PREFIX = "jarvis:lease:"
 
     #: KEYS[1]=lease, KEYS[2]=global token; ARGV[1]=owner, ARGV[2]=ttl_ms,
     #: ARGV[3]=era ("" if none), ARGV[4]=capabilities json
@@ -1375,7 +1375,7 @@ class _EtcdHttpAdapter:
 
     def ping(self) -> bool:
         try:
-            self._post("/kv/range", {"key": self._enc(b"__liuhao_ping__")})
+            self._post("/kv/range", {"key": self._enc(b"__jarvis_ping__")})
         except CoordinationUnavailableError:
             return False
         return True
@@ -1493,7 +1493,7 @@ class EtcdLease(DistributedLease):
     """
 
     DEFAULT_ENDPOINTS = ("localhost:2379",)
-    DEFAULT_PREFIX = "liuhao:lease:"
+    DEFAULT_PREFIX = "jarvis:lease:"
 
     #: 已消费 correlation_id 记录的存活时间（秒）。仓库既有实现是永久保留；
     #: etcd 版为不无限膨胀给一个长 TTL（必须 ≥ 任何真实重放窗口；24h 足够）。

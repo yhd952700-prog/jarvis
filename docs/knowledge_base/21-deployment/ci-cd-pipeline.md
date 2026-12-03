@@ -98,8 +98,8 @@ jobs:
       - name: Deploy to kind
         run: |
           docker compose build
-          helm install liuhao charts/liuhao-ai-os \
-            -f charts/liuhao-ai-os/values-dev.yaml --wait --timeout 5m
+          helm install jarvis charts/jarvis-ai-os \
+            -f charts/jarvis-ai-os/values-dev.yaml --wait --timeout 5m
       - run: pytest tests/integration -q --timeout=300
 
   e2e-smoke:
@@ -148,7 +148,7 @@ jobs:
         id: meta
         uses: docker/metadata-action@v5
         with:
-          images: registry.example.com/liuhao/${{ matrix.component }}
+          images: registry.example.com/jarvis/${{ matrix.component }}
           tags: |
             type=sha,prefix=
             type=semver,pattern={{version}}
@@ -171,12 +171,12 @@ jobs:
         uses: sigstore/cosign-installer@v3
       - run: |
           cosign sign --yes \
-            registry.example.com/liuhao/${{ matrix.component }}@${{ steps.build.outputs.digest }}
+            registry.example.com/jarvis/${{ matrix.component }}@${{ steps.build.outputs.digest }}
 
       - name: Vulnerability scan
         uses: aquasecurity/trivy-action@master
         with:
-          image-ref: registry.example.com/liuhao/${{ matrix.component }}:${{ github.sha }}
+          image-ref: registry.example.com/jarvis/${{ matrix.component }}:${{ github.sha }}
           severity: CRITICAL,HIGH
           exit-code: "1"            # 高危漏洞阻断
 ```
@@ -212,7 +212,7 @@ CD 流水线只更新 deploy-repo 中的镜像 tag：
     git clone https://x-access-token:${{ secrets.DEPLOY_TOKEN }}@github.com/org/deploy-repo
     cd deploy-repo/environments/staging
     kustomize edit set image \
-      registry.example.com/liuhao/api-gateway=registry.example.com/liuhao/api-gateway:${{ github.sha }}
+      registry.example.com/jarvis/api-gateway=registry.example.com/jarvis/api-gateway:${{ github.sha }}
     git commit -am "deploy: ${{ github.sha }} to staging"
     git push
 ```
@@ -223,14 +223,14 @@ ArgoCD Application：
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
-  name: liuhao-staging
+  name: jarvis-staging
 spec:
   source:
     repoURL: https://github.com/org/deploy-repo
     path: environments/staging
   destination:
     server: https://kubernetes.default.svc
-    namespace: liuhao-staging
+    namespace: jarvis-staging
   syncPolicy:
     automated: { prune: true, selfHeal: true }
     syncOptions: [CreateNamespace=true]
@@ -247,7 +247,7 @@ apiVersion: argoproj.io/v1alpha1
 kind: Rollout
 metadata:
   name: api-gateway
-  namespace: liuhao-prod
+  namespace: jarvis-prod
 spec:
   replicas: 10
   strategy:
@@ -273,7 +273,7 @@ spec:
     spec:
       containers:
         - name: gateway
-          image: registry.example.com/liuhao/api-gateway:sha-abc123
+          image: registry.example.com/jarvis/api-gateway:sha-abc123
 ---
 apiVersion: argoproj.io/v1alpha1
 kind: AnalysisTemplate
@@ -318,10 +318,10 @@ spec:
 
 ```bash
 # K8s 原生
-kubectl -n liuhao-prod rollout undo deployment/api-gateway
+kubectl -n jarvis-prod rollout undo deployment/api-gateway
 
 # Helm
-helm rollback liuhao 5 -n liuhao-prod
+helm rollback jarvis 5 -n jarvis-prod
 
 # GitOps（推荐：保持 git 为唯一事实源）
 git revert <deploy-commit> && git push    # ArgoCD 自动收敛
@@ -365,9 +365,9 @@ CI 中的迁移检查：
 部署顺序：
 
 ```bash
-helm upgrade liuhao ./charts --set image.tag=$SHA \
+helm upgrade jarvis ./charts --set image.tag=$SHA \
   --set migrations.enabled=true        # Job 先跑 migration（pre-upgrade hook）
-helm test liuhao                       # 通过后流量才切过来
+helm test jarvis                       # 通过后流量才切过来
 ```
 
 ---

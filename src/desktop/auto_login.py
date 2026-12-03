@@ -38,7 +38,7 @@ logger = logging.getLogger(__name__)
 #: 密文格式版本：以后改结构时据此判断能否解密。
 CREDENTIAL_VERSION = 1
 #: DPAPI 附加熵：同一 Windows 用户下的其它程序即使拿到密文也不能解开。
-_ENTROPY = b"LiuHaoDesktopAutoLogin:v1"
+_ENTROPY = b"JarvisDesktopAutoLogin:v1"
 #: 凭据与同意状态的文件名（放在 ``<DATA_DIR>/desktop`` 下）。
 CREDENTIAL_FILE = "auto-login.bin"
 CONSENT_FILE = "auto-login-consent.json"
@@ -100,7 +100,7 @@ def _crypt(data: bytes, *, protect: bool) -> bytes:
     if protect:
         ok = library.CryptProtectData(
             ctypes.byref(data_blob),
-            "LiuHao desktop auto-login",
+            "Jarvis desktop auto-login",
             ctypes.byref(entropy_blob),
             None,
             None,

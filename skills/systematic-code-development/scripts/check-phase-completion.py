@@ -1,4 +1,4 @@
-"""Check which phases have 100% test pass for LiuHao AI OS."""
+"""Check which phases have 100% test pass for Jarvis AI OS."""
 
 import subprocess
 import sys
@@ -74,7 +74,7 @@ def main():
     ]
     
     print("=" * 60)
-    print("LiuHao AI OS Phase Test Completion Report")
+    print("Jarvis AI OS Phase Test Completion Report")
     print("=" * 60)
     
     all_healthy = True
@@ -97,7 +97,7 @@ def main():
     
     print("\n" + "=" * 60)
     if all_healthy:
-        print("🎉 ALL PHASES AT 100% - LiuHao AI OS Y1 Complete!")
+        print("🎉 ALL PHASES AT 100% - Jarvis AI OS Y1 Complete!")
     else:
         print("⚠ SOME PHASES NEED ATTENTION")
     print("=" * 60)

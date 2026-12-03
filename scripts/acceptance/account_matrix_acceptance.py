@@ -23,7 +23,7 @@
 
 约束：
 * 只读：不修改 ``src/``、``apps/``、``installer/``、``packaging/``；
-* 不触碰 ``D:\\LiuHaoData``，不运行 ``setup.exe``；
+* 不触碰 ``D:\\JarvisData``，不运行 ``setup.exe``；
 * 所有数据落在 ``D:\\_audit\\account-matrix-2`` 下的本脚本自建子目录。
 
 退出码：0 全部通过；1 有失败；2 环境不满足（端口占用 / Playwright 缺失 /
@@ -352,33 +352,33 @@ class Instance:
         self.jwt_secret = f"isolated-jwt-{secrets.token_hex(16)}"
         self.integrity_key = f"isolated-integrity-{secrets.token_hex(16)}"
         env = os.environ.copy()
-        for name in ("LIUHAO_HUMAN_IDENTITIES_DB", "LIUHAO_DATA_DIR", "PORT"):
+        for name in ("JARVIS_HUMAN_IDENTITIES_DB", "JARVIS_DATA_DIR", "PORT"):
             env.pop(name, None)
         env.update(
             {
                 "HOST": "127.0.0.1",
                 "PORT": str(port),
                 "APP_ENV": "development",
-                "LIUHAO_HUMAN_IDENTITIES_BACKEND": "file",
-                "LIUHAO_HUMAN_IDENTITIES_FILE": str(root / "identities.json"),
-                "LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY": self.integrity_key,
-                "LIUHAO_AUTH_SECRETS_FILE": str(root / "auth_secrets.json"),
-                "LIUHAO_JWT_SECRET": self.jwt_secret,
+                "JARVIS_HUMAN_IDENTITIES_BACKEND": "file",
+                "JARVIS_HUMAN_IDENTITIES_FILE": str(root / "identities.json"),
+                "JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY": self.integrity_key,
+                "JARVIS_AUTH_SECRETS_FILE": str(root / "auth_secrets.json"),
+                "JARVIS_JWT_SECRET": self.jwt_secret,
                 "AUDIT_DB_PATH": str(root / "audit_store.db"),
-                "LIUHAO_MODEL_CONFIG_DB": str(root / "models.sqlite3"),
-                "LIUHAO_MODEL_CONFIG_KEY": "isolated-model-key",
-                "LIUHAO_WORKSPACE_ROOT": str(self.workspace),
+                "JARVIS_MODEL_CONFIG_DB": str(root / "models.sqlite3"),
+                "JARVIS_MODEL_CONFIG_KEY": "isolated-model-key",
+                "JARVIS_WORKSPACE_ROOT": str(self.workspace),
                 "PERSONAL_CONTEXT_DB_PATH": str(root / "personal_context.sqlite3"),
                 "CONVERSATION_DB_PATH": str(root / "conversations.sqlite3"),
-                "LIUHAO_LOG_DIR": str(root / "logs"),
-                "LIUHAO_ACCOUNT_USAGE_DB": str(root / "usage.sqlite3"),
-                "LIUHAO_ACCOUNT_MEMORY_DB": str(root / "memory.sqlite3"),
-                "LIUHAO_ACCOUNT_BACKUP_DB": str(root / "backup.sqlite3"),
-                "LIUHAO_ACCOUNT_SETTINGS_FILE": str(root / "account_settings.json"),
-                "LIUHAO_DATA_DIR": str(self.data_dir),
-                "LIUHAO_ALLOW_REMOTE_RECOVERY": "0",
-                "LIUHAO_RECOVERY_HANDOFF_TTL_SECONDS": "600",
-                "LIUHAO_INSTANCE_DIR": str(root),
+                "JARVIS_LOG_DIR": str(root / "logs"),
+                "JARVIS_ACCOUNT_USAGE_DB": str(root / "usage.sqlite3"),
+                "JARVIS_ACCOUNT_MEMORY_DB": str(root / "memory.sqlite3"),
+                "JARVIS_ACCOUNT_BACKUP_DB": str(root / "backup.sqlite3"),
+                "JARVIS_ACCOUNT_SETTINGS_FILE": str(root / "account_settings.json"),
+                "JARVIS_DATA_DIR": str(self.data_dir),
+                "JARVIS_ALLOW_REMOTE_RECOVERY": "0",
+                "JARVIS_RECOVERY_HANDOFF_TTL_SECONDS": "600",
+                "JARVIS_INSTANCE_DIR": str(root),
                 "AI_PROVIDER_TYPE": "mock",
                 "AI_PROVIDER_MODEL": "mock-model",
             }
@@ -444,7 +444,7 @@ def proof_headers(instance: Instance, *, reset: bool = False) -> Dict[str, str]:
     from src.common import local_proof_ipc
 
     bundle = local_proof_ipc.request_token_bundle(data_dir=instance.data_dir, timeout=10)
-    header = "X-LiuHao-Reset-Proof" if reset else "X-LiuHao-Local-Proof"
+    header = "X-Jarvis-Reset-Proof" if reset else "X-Jarvis-Local-Proof"
     return {header: bundle["reset_token" if reset else "handoff_token"]}
 
 
@@ -1533,8 +1533,8 @@ def _login_through_ui(page, base: str, principal: str, password: str, timeout: i
     page.fill("#os-secret", password)
     page.click("form button[type='submit']")
     page.wait_for_function(
-        "() => !!window.localStorage.getItem('liuhao.session') "
-        "|| !!window.sessionStorage.getItem('liuhao.session.tab')",
+        "() => !!window.localStorage.getItem('jarvis.session') "
+        "|| !!window.sessionStorage.getItem('jarvis.session.tab')",
         timeout=timeout,
     )
 
@@ -1639,7 +1639,7 @@ def run_ui_suite(ev: Evidence, data_root: Path, state: Dict[str, Any], port: int
         storage_keys = storage_struct_hits(storage)
         storage_preview = {}
         try:
-            session_blob = storage["local"].get("liuhao.session") or storage["session"].get("liuhao.session.tab") or ""
+            session_blob = storage["local"].get("jarvis.session") or storage["session"].get("jarvis.session.tab") or ""
             parsed = json.loads(session_blob) if session_blob else {}
             storage_preview = {
                 "parentAccountId": parsed.get("parentAccountId"),
@@ -1724,8 +1724,8 @@ def run_ui_suite(ev: Evidence, data_root: Path, state: Dict[str, Any], port: int
         registered = False
         try:
             page.wait_for_function(
-                "() => !!window.localStorage.getItem('liuhao.session') "
-                "|| !!window.sessionStorage.getItem('liuhao.session.tab')",
+                "() => !!window.localStorage.getItem('jarvis.session') "
+                "|| !!window.sessionStorage.getItem('jarvis.session.tab')",
                 timeout=15000,
             )
             registered = True
@@ -1735,7 +1735,7 @@ def run_ui_suite(ev: Evidence, data_root: Path, state: Dict[str, Any], port: int
         ev.check(
             "8", "控制台自助注册：提交后进入主界面",
             "浏览器注册提交后检查会话存储",
-            "存在 liuhao.session", "存在" if registered else "不存在",
+            "存在 jarvis.session", "存在" if registered else "不存在",
             ok=registered, response=register_body,
         )
 

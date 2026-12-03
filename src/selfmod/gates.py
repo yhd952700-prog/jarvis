@@ -34,7 +34,7 @@ from .evidence import validate_evidence
 from .models import FileEdit, ResourceLimits
 from .sandbox import run_isolated
 
-SCHEMA = "liuhao.se-gate/1"
+SCHEMA = "jarvis.se-gate/1"
 
 GATE_ORDER: Tuple[str, ...] = (
     "G0",

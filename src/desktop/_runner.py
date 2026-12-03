@@ -45,7 +45,7 @@ from .service import GRACEFUL_INSIDE
 #: 父进程管道里可接受的停止指令（大小写不敏感）。
 SHUTDOWN_WORDS = frozenset({"shutdown", "stop", "quit"})
 
-#: 默认 ASGI 入口（与 ``scripts/start_liuhao.py`` 相同）。
+#: 默认 ASGI 入口（与 ``scripts/start_jarvis.py`` 相同）。
 DEFAULT_APP = "src.gateway.main:app"
 
 
@@ -108,15 +108,15 @@ def main(argv: list[str] | None = None) -> int:
             "手机在外面经 Tailscale 虚拟局域网可达；未暴露公网端口、未做端口转发。",
             flush=True,
         )
-    os.environ["LIUHAO_REMOTE_MODE_ACTIVE"] = remote_mode
+    os.environ["JARVIS_REMOTE_MODE_ACTIVE"] = remote_mode
 
     # 让网关应用层（Host 白名单）知道真实绑定地址：显式对外时该地址必须
     # 被允许，否则启动成功但每个请求都会因 Host 校验被 400。
-    os.environ["LIUHAO_LISTEN_HOST"] = args.host
+    os.environ["JARVIS_LISTEN_HOST"] = args.host
     os.environ["HOST"] = args.host
     # 端口同样要告诉应用层：安装版从 http://127.0.0.1:<随机端口> 打开控制台，
     # 生产环境的写请求 Origin 放行必须按"本次实际监听端口"判定。
-    os.environ["LIUHAO_LISTEN_PORT"] = str(args.port)
+    os.environ["JARVIS_LISTEN_PORT"] = str(args.port)
 
     ensure_utf8_streams()
 
@@ -145,7 +145,7 @@ def main(argv: list[str] | None = None) -> int:
         threading.Thread(
             target=_watch_stdin,
             args=(server,),
-            name="liuhao-shutdown-watch",
+            name="jarvis-shutdown-watch",
             daemon=True,
         ).start()
         # 托盘壳崩溃/被强杀时，网关随之优雅退出（否则孤儿进程会一直占着端口）。

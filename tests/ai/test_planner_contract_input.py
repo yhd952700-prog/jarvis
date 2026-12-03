@@ -46,8 +46,8 @@ def lcore(tmp_path, monkeypatch):
     # Redirect every side-effecting path into tmp_path: workspace (file_write
     # binds its root at registration), memory DB, audit DB. Keeps the repo
     # clean and the test hermetic.
-    monkeypatch.setenv("LIUHAO_WORKSPACE_ROOT", str(tmp_path))
-    monkeypatch.setenv("LIUHAO_MEMORY_DB_PATH", str(tmp_path / "mem.db"))
+    monkeypatch.setenv("JARVIS_WORKSPACE_ROOT", str(tmp_path))
+    monkeypatch.setenv("JARVIS_MEMORY_DB_PATH", str(tmp_path / "mem.db"))
     monkeypatch.setenv("AUDIT_DB_PATH", str(tmp_path / "audit.db"))
     return LCore(scope="L1", register_local_tools=True)
 

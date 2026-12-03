@@ -1,5 +1,5 @@
 """
-Data transformation stages for LiuHao AI OS pipelines.
+Data transformation stages for Jarvis AI OS pipelines.
 
 Provides functional-style transformation stages that operate on lists
 of records (dicts). Each transform is a pipeline stage that takes

@@ -320,9 +320,9 @@ class ArchitecturalDesignSolution(BaseSolution):
                 "design generation, structural analysis, MEP systems design, "
                 "and sustainability optimization."
             ),
-            author="LiuHao AI OS",
+            author="Jarvis AI OS",
             tags=["architecture", "design", "structural", "MEP", "sustainability", "green-building"],
-            min_liuhao_version="1.0.0",
+            min_jarvis_version="1.0.0",
         )
 
     def _build_config_schema(self) -> None:

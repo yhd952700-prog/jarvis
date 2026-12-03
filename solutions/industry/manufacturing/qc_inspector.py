@@ -255,9 +255,9 @@ class QCInspectorSolution(BaseSolution):
                 "defect detection, root cause analysis, process improvement, "
                 "and compliance auditing."
             ),
-            author="LiuHao AI OS",
+            author="Jarvis AI OS",
             tags=["manufacturing", "quality-control", "defect-detection", "qc", "six-sigma"],
-            min_liuhao_version="1.0.0",
+            min_jarvis_version="1.0.0",
         )
 
     def _build_config_schema(self) -> None:

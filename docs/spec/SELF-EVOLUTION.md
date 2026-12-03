@@ -1,8 +1,8 @@
-# 鎏灏自进化规格（SELF-EVOLUTION）
+# 贾维斯自进化规格（SELF-EVOLUTION）
 
 > 状态：目标规格，未实施。本文只定义规则与判定方式，不修改任何代码、门禁脚本或打包流程。
 > 日期：2026-11-08
-> 适用范围：源码树 `D:\LiuHao-AI-OS` 与安装版（`%LOCALAPPDATA%\LiuHao`）。
+> 适用范围：源码树 `D:\Jarvis-AI-OS` 与安装版（`%LOCALAPPDATA%\Jarvis`）。
 > 相关现状文档：[self-upgrade.md](../self-upgrade.md)（自改/自升级模块的真实能力与已知缺口）、[upgrade-api-contract.md](../upgrade-api-contract.md)、[RELEASE-READINESS-CONTRACT.md](../../RELEASE-READINESS-CONTRACT.md)、[MASTER-TASK-LEDGER.md](../MASTER-TASK-LEDGER.md)、[known-gaps.md](../known-gaps.md)。
 >
 > 状态口径：🟢 DONE = 已实际验证；🟡 PARTIAL = 部分完成；🔴 NOT DONE = 未完成；⚫ BLOCKED = 外部条件阻塞。
@@ -33,7 +33,7 @@
 | T1 | 出补丁供人工合并 | 人工发起；缺陷台账中有编号的缺陷 | 非禁区路径；`tests/**` 仅允许人工审阅的追加 | §3 的 G0–G5、G8–G11、G13；前端改动加 G6/G7；应用后 G12 冒烟 | 提案 REJECTED，不写真实工作树；`finalize` 失败自动还原；应用后门禁失败立即回滚 | 仓库所有者，测试与合入两次 token | ON（仅生成提案） | OFF（无人批准） |
 | T2 | 夜间自动修非核心区 | 夜间窗口 02:00–05:00；开关=auto-fix；白名单非空；工作树干净；无 FREEZE 标记；每晚最多 1 个补丁 | 仅白名单内、已有测试覆盖的**既有文件**；禁止新增文件；禁止删除文件 | §3 的 G0–G12、G13（策略批准）；首次上线前 14 天只出补丁不应用 | 自动回滚；连续 2 次失败熔断 7 天；保留现场并通知所有者 | 所有者一次性批准策略与白名单；单补丁无人工 | OFF | OFF |
 | T3 | 全自动自升级 | 发布源出现更高版本；用户开启自动更新；签名校验通过 | 只允许通过 `src/upgrade` 替换发布产物；禁止自生成补丁进入此档 | §3 的 G14：签名、SHA256、版本单调、数据兼容、快照、安装包合规、升级后自检 | 自动回滚到上一版本与升级前数据快照；失败后 24 小时内不重试；回滚失败进入安全模式并提示重装 | 发布者签署发布包；设备用户开启自动更新 | OFF | OFF |
-| — | 全局关闭 | `LIUHAO_SELF_EVOLUTION=off` | 无 | 不适用 | 不适用 | 用户/所有者 | 可随时关闭 | 可随时关闭 |
+| — | 全局关闭 | `JARVIS_SELF_EVOLUTION=off` | 无 | 不适用 | 不适用 | 用户/所有者 | 可随时关闭 | 可随时关闭 |
 
 ### 1.2 T0 只读自查
 
@@ -99,7 +99,7 @@
 | 密钥与凭据 | `.env*`、`config/auth_secrets.json`、`config/docker.env`、`*.pem`、`*.key`、`*.pfx`、`*.crt`、`*.p12`、`*.jks`；`src/security/secret_store.py`、`encryption.py`、`vault_crypto.py`、`api_keys.py`、`jwt_handler.py`、`rotation.py` | 补丁可能把密钥写进代码、日志或证据；也可能改密钥读取路径造成泄露。密钥路径属于安全边界，不是普通代码。 |
 | 数据库 schema 与迁移 | `alembic/**`、`migrations/**`、`init-scripts/**`；`src/integrations/orm_models.py`、`src/knowledge/db.py`；以及任何文件新增的 DDL 语句 | schema 变更不可逆；回滚代码不等于回滚数据。自改若同时改代码与 schema，会让“回滚后可用”的验证失效。 |
 | schema 属主文件 | `src/knowledge/vector_store.py`、`src/gateway/account_memory.py`、`src/gateway/account_backup.py`、`src/gateway/account_usage.py`、`src/gateway/data_portability.py`、`src/kernels/audit/**`、`src/kernels/memory/**`、`src/artifacts/index.py`、`src/ai/conversation_store.py`、`src/ai/model_config.py`、`src/tasks/local_scheduler.py`、`src/tasks/reminders.py`、`src/tasks/sqlite_broker.py`、`src/workflow/checkpoint.py`、`src/intel/store.py`、`src/automation/confirm.py`、`src/upgrade/ledger.py`、`src/selfmod/ledger.py` | 这些文件内含 `CREATE TABLE` 或其他持久化结构；改一行就可能改变落盘格式、破坏旧数据或让回滚不可用。 |
-| 安装与打包 | `installer/**`、`packaging/**`、`scripts/launch_installed.py`、`scripts/start_liuhao.py`、`scripts/first_run_gui.py`、`scripts/first_run_wizard.py`、`scripts/liuhao_desktop.py`、根目录 `*.bat`、根目录 `*.ps1` | 安装器决定文件落盘位置、卸载、提权与更新入口。改它可以把自改代码带进下一次安装，或让卸载/回滚失效。 |
+| 安装与打包 | `installer/**`、`packaging/**`、`scripts/launch_installed.py`、`scripts/start_jarvis.py`、`scripts/first_run_gui.py`、`scripts/first_run_wizard.py`、`scripts/jarvis_desktop.py`、根目录 `*.bat`、根目录 `*.ps1` | 安装器决定文件落盘位置、卸载、提权与更新入口。改它可以把自改代码带进下一次安装，或让卸载/回滚失效。 |
 | 依赖清单 | `requirements.txt`、`requirements-dev.txt`、`pyproject.toml`、`apps/console/console/package.json`、`apps/console/console/package-lock.json`、`uv.lock`、`oss-registry.yaml`、`.nvmrc`、`.python-version` | 新依赖是供应链入口，且许可证/SBOM 门禁需要人审。自动加依赖等于绕过供应链审查。 |
 | 发布门禁脚本 | `scripts/release/**`、`dist/release-gate/**`、`scripts/verify_*.py`、`scripts/lint_*.py`、`scripts/check_docs_commands.py`、`scripts/check_docs_ui_terms.py`、`scripts/verify_doc_*.py`、`.github/workflows/**`、`.github/actions/**`、`pytest.ini`、`tox.ini`、`setup.cfg`、`.coveragerc` | 门禁与被检对象必须在变更集上分离。同一补丁既改代码又改门禁时，绿色结果不再是证据；改门禁等于取消门禁。详见 §2.3。 |
 | 文档索引与治理台账 | `docs/README.md`、`docs/MASTER-TASK-LEDGER.md`、`docs/known-gaps.md`、`RELEASE-READINESS-CONTRACT.md`、`RELEASE-RUNBOOK.md`、`docs/spec/SELF-EVOLUTION.md` | 索引与台账是门禁输入，也是“哪些缺口已关闭”的唯一记录。自改若能改台账，就能把自己的缺口标成完成。 |
@@ -154,7 +154,7 @@ for path in changed:
 
 ### 3.1 通用门禁矩阵
 
-所有命令在仓库根目录 `D:\LiuHao-AI-OS` 执行；退出码非 0 即 FAIL。工具缺失、命令无法运行、输出无法解析，一律记为 FAIL，不允许记为 SKIP。
+所有命令在仓库根目录 `D:\Jarvis-AI-OS` 执行；退出码非 0 即 FAIL。工具缺失、命令无法运行、输出无法解析，一律记为 FAIL，不允许记为 SKIP。
 
 | ID | 规则 | 判定命令 / 判定式 | PASS 条件 |
 |---|---|---|---|
@@ -170,9 +170,9 @@ for path in changed:
 | G9 | 快照 | 证据目录存在 `manifest.json`、`backup.json`、`repo.bundle`；`backup.json` 覆盖全部 changed 文件且 SHA256 可复算 | 全部存在且哈希一致 |
 | G10 | 证据完整 | 按 §5.1 字段表逐项存在；测试/门禁输出为完整日志文件，不是截断摘要 | 无缺失字段；日志 SHA256 与 manifest 一致 |
 | G11 | 防诱导隔离 | `input_manifest.json` 只含白名单字段；无 `message/chat/conversation/transcript/prompt/memory` 键；`test_command` 在允许清单内；无 shell 元字符 | 全部满足 |
-| G12 | 应用后验证 | `python -m pytest tests/test_import_integrity.py -q`；`python -m compileall -q src`；安装版另加 `python -m src.upgrade selfcheck --app-root "D:\LiuHao" --json` | 全部退出 0；状态不是 `applying`/`testing` |
+| G12 | 应用后验证 | `python -m pytest tests/test_import_integrity.py -q`；`python -m compileall -q src`；安装版另加 `python -m src.upgrade selfcheck --app-root "D:\Jarvis" --json` | 全部退出 0；状态不是 `applying`/`testing` |
 | G13 | 批准记录 | `python -m src.selfmod list --json` 中该提案有 test/promote 两次 `confirm` 事件且 `approver` 非空；T2 另需策略文件与白名单哈希；T3 另需用户设置值 | 记录齐全且与证据 manifest 一致 |
-| G14 | 升级包（T3） | `python -m src.upgrade check --app-root "D:\LiuHao" --release-dir "D:\releases" --public-key <public-key>`；`python dist/release-gate/verify_package_compliance.py --exe <setup-exe> --sbom <sbom-json>` | 签名校验为真；SHA256 与 manifest 一致；版本单调；合规检查 PASS |
+| G14 | 升级包（T3） | `python -m src.upgrade check --app-root "D:\Jarvis" --release-dir "D:\releases" --public-key <public-key>`；`python dist/release-gate/verify_package_compliance.py --exe <setup-exe> --sbom <sbom-json>` | 签名校验为真；SHA256 与 manifest 一致；版本单调；合规检查 PASS |
 
 #### 3.1.1 G7 干跑命令
 
@@ -213,7 +213,7 @@ powershell -ExecutionPolicy Bypass -File scripts/release/package-frozen.ps1 -Dry
 
 ```json
 {
-  "schema": "liuhao.selfevolution.evidence/1",
+  "schema": "jarvis.selfevolution.evidence/1",
   "proposal_id": "sm-20261108-001",
   "tier": "T1",
   "result": "PASS",
@@ -263,8 +263,8 @@ powershell -ExecutionPolicy Bypass -File scripts/release/package-frozen.ps1 -Dry
   - 仓库 bundle（至少包含 `HEAD`）；
   - `git status --porcelain` 快照（用于识破并发会话的改动）。
 - **位置**：
-  - 源码树：`<state-dir>/backups/<proposal-id>-<uuid>/`（现有 `src/selfmod` 的备份目录）；外部副本必须放在工作树之外，例如 `D:\LiuHaoBackups\selfmod\<proposal-id>\`。
-  - 安装版：`<backup-root>/<backup-id>/`（现有 `src/upgrade` 目录；默认优先另一块固定盘，缺省在 `%LOCALAPPDATA%\LiuHao\backups`）。
+  - 源码树：`<state-dir>/backups/<proposal-id>-<uuid>/`（现有 `src/selfmod` 的备份目录）；外部副本必须放在工作树之外，例如 `D:\JarvisBackups\selfmod\<proposal-id>\`。
+  - 安装版：`<backup-root>/<backup-id>/`（现有 `src/upgrade` 目录；默认优先另一块固定盘，缺省在 `%LOCALAPPDATA%\Jarvis\backups`）。
 - **当前差距**：现有 `src/selfmod` 只做文件级备份，未自动生成 repo bundle 或外部副本；默认 state dir 在 `.selfmod-state`，而 `.selfmod-state` 未写进 `.gitignore`，会以未跟踪目录形式弄脏工作树。详见 §9 C-01/C-11。
 
 ### 4.2 源码树回滚命令序列（T1/T2）
@@ -291,13 +291,13 @@ python -m pytest tests/ -q
 ### 4.3 安装版回滚命令序列（T3）
 
 ```powershell
-python -m src.upgrade status --app-root "D:\LiuHao" --json
-python -m src.upgrade snapshots --app-root "D:\LiuHao" --json
-python -m src.upgrade rollback --app-root "D:\LiuHao" --backup-id <backup-id>
-python -m src.upgrade selfcheck --app-root "D:\LiuHao" --json
-python -m src.upgrade data-version --app-root "D:\LiuHao" --json
-python -m src.upgrade history --app-root "D:\LiuHao" --limit 20 --json
-python -m src.upgrade status --app-root "D:\LiuHao" --json
+python -m src.upgrade status --app-root "D:\Jarvis" --json
+python -m src.upgrade snapshots --app-root "D:\Jarvis" --json
+python -m src.upgrade rollback --app-root "D:\Jarvis" --backup-id <backup-id>
+python -m src.upgrade selfcheck --app-root "D:\Jarvis" --json
+python -m src.upgrade data-version --app-root "D:\Jarvis" --json
+python -m src.upgrade history --app-root "D:\Jarvis" --limit 20 --json
+python -m src.upgrade status --app-root "D:\Jarvis" --json
 ```
 
 判定“已退回可用状态”：
@@ -382,7 +382,7 @@ python -m src.upgrade status --app-root "D:\LiuHao" --json
 | 角色 | 能看到什么 | 当前是否可用 |
 |---|---|---|
 | 所有者/维护者 | 提案列表、diff、测试原文、门禁结果、快照、回滚记录 | 可用 CLI：`python -m src.selfmod list --json`、`python -m src.selfmod show --proposal-id <proposal-id>` |
-| 所有者/维护者（安装版） | 升级/回滚历史、上次检查结果、自检日志 | 可用 CLI：`python -m src.upgrade history --app-root "D:\LiuHao" --limit 20 --json` |
+| 所有者/维护者（安装版） | 升级/回滚历史、上次检查结果、自检日志 | 可用 CLI：`python -m src.upgrade history --app-root "D:\Jarvis" --limit 20 --json` |
 | 终端用户 | T0 无；T1 无；T2 应看到“本地自维护”通知与回滚入口；T3 应看到更新/回滚结果 | 当前无控制台页面；T2/T3 的用户面未接 |
 
 ### 5.4 当前差距
@@ -411,7 +411,7 @@ python -m src.upgrade status --app-root "D:\LiuHao" --json
 
 ```json
 {
-  "schema": "liuhao.selfevolution.input/1",
+  "schema": "jarvis.selfevolution.input/1",
   "defect_ref": "A-01",
   "failure": {
     "kind": "test_failure",
@@ -494,7 +494,7 @@ python -m src.upgrade status --app-root "D:\LiuHao" --json
 目标开关（当前未实现统一入口）：
 
 ```text
-LIUHAO_SELF_EVOLUTION = off | readonly | propose | auto-fix | auto-update
+JARVIS_SELF_EVOLUTION = off | readonly | propose | auto-fix | auto-update
 ```
 
 | 值 | 含义 | 默认 |

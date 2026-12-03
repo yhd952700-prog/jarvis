@@ -2,7 +2,7 @@
 
 为什么要单独写这一支：仓库现有的 ``scripts/acceptance/a11y_console_acceptance.py``
 用 ``root / acceptance-pass`` 这套 dev 夹具登录，并且只读仓库、不在本轮文件域；
-自升级测试目录装出来的实例，管理员是冒烟脚本新建的 ``liuhao-smoke``。这里用
+自升级测试目录装出来的实例，管理员是冒烟脚本新建的 ``jarvis-smoke``。这里用
 Playwright 走同一套登录选择器（``#os-principal`` / ``#os-secret``），只验证
 「登录后六个页面都在、点得进、点完不白屏」，不重复做无障碍专项。
 
@@ -37,8 +37,8 @@ def _launch(playwright):  # noqa: ANN001 - playwright 类型不便在此处导�
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="六个页面存在性检查")
     parser.add_argument("--base", required=True, help="例如 http://127.0.0.1:18080/")
-    parser.add_argument("--principal", default="liuhao-smoke")
-    parser.add_argument("--password-env", default="LIUHAO_PAGES_PASSWORD")
+    parser.add_argument("--principal", default="jarvis-smoke")
+    parser.add_argument("--password-env", default="JARVIS_PAGES_PASSWORD")
     args = parser.parse_args(argv)
 
     password = os.environ.get(args.password_env, "")

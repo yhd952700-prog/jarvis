@@ -6,7 +6,7 @@
 | **Decision** | HC-01（human-sovereign）— 5 项裁决见 §2 |
 | **Machine gate** | `check_hc01` 仍返回 `BLOCKED`（冻结人类主权门；状态不变，2026-11-08 仅修正证据文案为「决定已记录」，人端已裁决） |
 | **Date** | 2026-11-06 |
-| **Owner** | Human（LIUHAO owner） |
+| **Owner** | Human（JARVIS owner） |
 | **Supersedes** | — |
 | **Related** | `docs/evidence/hc01-pending-decisions-2026-11-06.md`、`docs/evidence/hc01-status.md`、`docs/adr/ADR-root-of-trust-hd05.md`、`scripts/verify_readiness.py::check_hc01`（C11） |
 
@@ -165,4 +165,4 @@ HC-01 要回答的是「审计主链的历史基线与迁移源绑到哪个对�
 
 ---
 
-**裁决人**：LIUHAO owner（人类）　**记录时间**：2026-11-06　**落地人**：主控工程
+**裁决人**：JARVIS owner（人类）　**记录时间**：2026-11-06　**落地人**：主控工程

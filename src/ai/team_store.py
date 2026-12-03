@@ -4,19 +4,19 @@
 整理/提醒/写代码，按需出现，没派过活时列表为空）、派给队员的
 任务、队内消息记录。全部落 SQLite，重启后还在。
 
-空白开局（Joseph 2026-11-14 ~14:33 定，前台不预摆）：全新库不
+空白开局（Hughes 2026-11-14 ~14:33 定，前台不预摆）：全新库不
 再播种 5 名固定队员；队员记录只在派活（create_task /
 create_held_task）或雇佣（ensure_member）时按需建一条。已种下的
 旧库不悄悄清——删数据是大事，要先问他。
 
-队员是贾维斯的“手下”，不是 Joseph 雇佣的 AI Employee（那是
+队员是贾维斯的“手下”，不是 Hughes 雇佣的 AI Employee（那是
 ``EmployeeStore`` 里按名雇佣的另一套），也不人类组织的
 ``organization.py``——三套不要混用。
 
 状态机（任务）：
     pending → running → done / failed / cancelled
     awaiting_approval → running（批了）/ rejected（拒了）/ cancelled（叫停）
-失败计数按队员累计：连续失败 2 次标“已升级问 Joseph”（escalated=1），
+失败计数按队员累计：连续失败 2 次标“已升级问 Hughes”（escalated=1），
 成功一次清零。进度数字（第几步 / 共几步）只在这里算，前端只展示。
 """
 
@@ -49,11 +49,11 @@ TASK_RUNNING = "running"
 TASK_DONE = "done"
 TASK_FAILED = "failed"
 TASK_CANCELLED = "cancelled"
-# 7-3 Step 4：含危险动作的派活先挂起，等 Joseph 批了才跑。
+# 7-3 Step 4：含危险动作的派活先挂起，等 Hughes 批了才跑。
 TASK_AWAITING_APPROVAL = "awaiting_approval"
 TASK_REJECTED = "rejected"
 #: 队员执行回来的是“没配模型”的老实话：活根本没干，不能记 done。
-#: 卡住的原因写进 error，队员回空闲，等 Joseph 配好模型再派。
+#: 卡住的原因写进 error，队员回空闲，等 Hughes 配好模型再派。
 TASK_NEEDS_MODEL = "needs_model"
 
 TERMINAL_TASK_STATUSES = (
@@ -64,7 +64,7 @@ TERMINAL_TASK_STATUSES = (
     TASK_NEEDS_MODEL,
 )
 
-# 连续失败几次升级问 Joseph（7-3 §6）。
+# 连续失败几次升级问 Hughes（7-3 §6）。
 ESCALATE_AFTER_FAILURES = 2
 
 #: 本进程最早可能建任务的时间点（重启恢复的判定线，team_service 用它
@@ -130,9 +130,9 @@ CREATE INDEX IF NOT EXISTS idx_team_messages_corr
 
 def default_team_db() -> str:
     return resolve_store_path(
-        "liuhao_team.db",
-        Path(__file__).resolve().parents[2] / "liuhao_team.db",
-        env_var="LIUHAO_TEAM_DB",
+        "jarvis_team.db",
+        Path(__file__).resolve().parents[2] / "jarvis_team.db",
+        env_var="JARVIS_TEAM_DB",
     )
 
 
@@ -420,7 +420,7 @@ class TeamStore:
             return self.get_task(task_id)
 
     def reject_task(self, task_id: str, reason: str = "") -> Dict[str, Any]:
-        """Joseph 拒绝：任务标 rejected，什么都没执行；队员回空闲。"""
+        """Hughes 拒绝：任务标 rejected，什么都没执行；队员回空闲。"""
         now = time.time()
         with self._lock:
             task = self.get_task(task_id)
@@ -429,7 +429,7 @@ class TeamStore:
             self._conn.execute(
                 "UPDATE team_tasks SET status = 'rejected',"
                 " error = ?, ended_at = ? WHERE task_id = ?",
-                (reason or "Joseph 拒绝了", now, task_id),
+                (reason or "Hughes 拒绝了", now, task_id),
             )
             self._conn.execute(
                 "UPDATE team_members SET status = 'idle', updated_at = ? WHERE role = ?",
@@ -592,7 +592,7 @@ class TeamStore:
         用于“没配模型”：队员执行回来的是未配置提示，活根本没干，
         状态记 ``needs_model`` 而不是 ``done``，结果原文照样留着，
         让人一眼看出是卡住了、不是干完了。队员回空闲；这不算队员
-        失败，不计连续失败次数、不升级问 Joseph（配模型是 Joseph
+        失败，不计连续失败次数、不升级问 Hughes（配模型是 Hughes
         在设置里做的事，不是队员的错）。
         """
         now = time.time()
@@ -621,7 +621,7 @@ class TeamStore:
             return self.get_task(task_id)
 
     def fail_task(self, task_id: str, error: str) -> Dict[str, Any]:
-        """失败：写清真实原因；连续失败 2 次标“已升级问 Joseph”。"""
+        """失败：写清真实原因；连续失败 2 次标“已升级问 Hughes”。"""
         now = time.time()
         with self._lock:
             task = self.get_task(task_id)
@@ -754,7 +754,7 @@ def get_team_store() -> TeamStore:
 
 
 def reset_team_store() -> None:
-    """测试用：丢掉单例（调用方负责删库文件或换 LIUHAO_TEAM_DB）。"""
+    """测试用：丢掉单例（调用方负责删库文件或换 JARVIS_TEAM_DB）。"""
     global _store
     with _store_lock:
         if _store is not None:

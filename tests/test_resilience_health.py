@@ -1,5 +1,5 @@
 """
-Comprehensive tests for LiuHao AI OS resilience, health, and error systems.
+Comprehensive tests for Jarvis AI OS resilience, health, and error systems.
 
 Covers:
 - Circuit Breaker pattern
@@ -63,7 +63,7 @@ from src.errors.error_codes import (
     ErrorCategory,
     ErrorSeverity,
     ErrorDefinition,
-    LiuHaoErrorCodeError,
+    JarvisErrorCodeError,
     ErrorCodeRegistry,
     DEFAULT_ERROR_DEFINITIONS,
     get_default_registry,
@@ -763,7 +763,7 @@ class TestErrorCodes:
             details={"retry_after": 30},
         )
 
-        assert isinstance(error, LiuHaoErrorCodeError)
+        assert isinstance(error, JarvisErrorCodeError)
         assert error.error_code == "RATE_LIMIT_TEST"
         assert error.category == ErrorCategory.RATE_LIMIT
         assert error.http_status == 429
@@ -791,14 +791,14 @@ class TestErrorCodes:
             "AUTH_TOKEN_EXPIRED",
             details={"token_id": "abc123"},
         )
-        assert isinstance(error, LiuHaoErrorCodeError)
+        assert isinstance(error, JarvisErrorCodeError)
         assert error.error_code == "AUTH_TOKEN_EXPIRED"
         assert error.category == ErrorCategory.AUTH
         assert error.http_status == 401
 
     def test_error_to_dict_serialization(self):
         """Test that errors can be serialized to dictionaries."""
-        error = LiuHaoErrorCodeError(
+        error = JarvisErrorCodeError(
             error_code="TEST",
             message="test message",
             category=ErrorCategory.SYSTEM,

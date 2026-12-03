@@ -1,7 +1,7 @@
 """产物索引 —— 独立验收测试。
 
 这个文件只测 ``src/artifacts``：不依赖真实工作区、不依赖网关、不读全局
-``LIUHAO_WORKSPACE_ROOT``（每个用例都显式给根），全部数据落在 ``tmp_path``。
+``JARVIS_WORKSPACE_ROOT``（每个用例都显式给根），全部数据落在 ``tmp_path``。
 
 验收的核心是两个方向，而不是「表建出来了」：
 
@@ -252,7 +252,7 @@ def test_record_from_task_output_uses_kernel_contract(
 # ---------------------------------------------------------------------- #
 def test_goal_file_adapter(idx: ArtifactIndex, workspace: str, tmp_path: Path) -> None:
     _write(workspace, "notes/a.md", "v1")
-    goal_file = tmp_path / "liuhao_goals.json"
+    goal_file = tmp_path / "jarvis_goals.json"
     goal_file.write_text(
         json.dumps(
             {

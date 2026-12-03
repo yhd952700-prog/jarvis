@@ -1,5 +1,5 @@
 """
-Linear Integration Adapter for LiuHao AI OS.
+Linear Integration Adapter for Jarvis AI OS.
 
 Provides integration with Linear issue tracking for managing issues, projects,
 teams, cycles, milestones, comments, attachments, workflow states, and search.
@@ -180,7 +180,7 @@ class LinearWorkflowState:
 
 class LinearAdapter(BaseIntegrationAdapter):
     """
-    Linear integration adapter for LiuHao AI OS.
+    Linear integration adapter for Jarvis AI OS.
 
     Supports:
     - Issues (create, list, update, delete)

@@ -1,5 +1,5 @@
 """
-AI Employee Module for LiuHao AI OS
+AI Employee Module for Jarvis AI OS
 
 Provides multi-agent coordination framework for complex task execution.
 Supports agent pools, task distribution, result aggregation, and KPI reporting.

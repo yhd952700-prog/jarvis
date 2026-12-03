@@ -30,14 +30,14 @@ from src.ai.channels import (
 )
 
 _ENV_KEYS = (
-    "LIUHAO_TELEGRAM_BOT_TOKEN",
-    "LIUHAO_TELEGRAM_WEBHOOK_SECRET",
-    "LIUHAO_TELEGRAM_OWNER_CHAT_ID",
-    "LIUHAO_TWILIO_ACCOUNT_SID",
-    "LIUHAO_TWILIO_AUTH_TOKEN",
-    "LIUHAO_TWILIO_WHATSAPP_NUMBER",
-    "LIUHAO_WHATSAPP_OWNER_NUMBER",
-    "LIUHAO_CHANNELS_FILE",
+    "JARVIS_TELEGRAM_BOT_TOKEN",
+    "JARVIS_TELEGRAM_WEBHOOK_SECRET",
+    "JARVIS_TELEGRAM_OWNER_CHAT_ID",
+    "JARVIS_TWILIO_ACCOUNT_SID",
+    "JARVIS_TWILIO_AUTH_TOKEN",
+    "JARVIS_TWILIO_WHATSAPP_NUMBER",
+    "JARVIS_WHATSAPP_OWNER_NUMBER",
+    "JARVIS_CHANNELS_FILE",
 )
 
 
@@ -53,15 +53,15 @@ def channels_file(tmp_path):
 
 
 def _configure_telegram(monkeypatch):
-    monkeypatch.setenv("LIUHAO_TELEGRAM_BOT_TOKEN", "fake-bot-token")
-    monkeypatch.setenv("LIUHAO_TELEGRAM_OWNER_CHAT_ID", "4242")
+    monkeypatch.setenv("JARVIS_TELEGRAM_BOT_TOKEN", "fake-bot-token")
+    monkeypatch.setenv("JARVIS_TELEGRAM_OWNER_CHAT_ID", "4242")
 
 
 def _configure_whatsapp(monkeypatch):
-    monkeypatch.setenv("LIUHAO_TWILIO_ACCOUNT_SID", "AC-fake")
-    monkeypatch.setenv("LIUHAO_TWILIO_AUTH_TOKEN", "fake-auth-token")
-    monkeypatch.setenv("LIUHAO_TWILIO_WHATSAPP_NUMBER", "whatsapp:+14155238886")
-    monkeypatch.setenv("LIUHAO_WHATSAPP_OWNER_NUMBER", "whatsapp:+8613800000000")
+    monkeypatch.setenv("JARVIS_TWILIO_ACCOUNT_SID", "AC-fake")
+    monkeypatch.setenv("JARVIS_TWILIO_AUTH_TOKEN", "fake-auth-token")
+    monkeypatch.setenv("JARVIS_TWILIO_WHATSAPP_NUMBER", "whatsapp:+14155238886")
+    monkeypatch.setenv("JARVIS_WHATSAPP_OWNER_NUMBER", "whatsapp:+8613800000000")
 
 
 # --------------------------------------------------------------------------- #
@@ -108,10 +108,10 @@ def test_channel_statuses_with_no_file_and_corrupt_file(channels_file):
 
 def test_setup_steps_mention_env_vars_and_unknown_channel():
     telegram_steps = "\n".join(channels.setup_steps("telegram"))
-    assert "LIUHAO_TELEGRAM_BOT_TOKEN" in telegram_steps
-    assert "LIUHAO_TELEGRAM_OWNER_CHAT_ID" in telegram_steps
+    assert "JARVIS_TELEGRAM_BOT_TOKEN" in telegram_steps
+    assert "JARVIS_TELEGRAM_OWNER_CHAT_ID" in telegram_steps
     whatsapp_steps = "\n".join(channels.setup_steps("whatsapp"))
-    assert "LIUHAO_TWILIO_AUTH_TOKEN" in whatsapp_steps
+    assert "JARVIS_TWILIO_AUTH_TOKEN" in whatsapp_steps
     wechat_steps = "\n".join(channels.setup_steps("wechat"))
     assert "个人微信" in wechat_steps  # 老实话：个人号接不上
     assert len(channels.setup_steps("slack")) == 1  # 未接线只给一句方向
@@ -146,7 +146,7 @@ def test_enable_disable_roundtrip_requires_config(channels_file, monkeypatch):
     assert status["telegram"]["status"] == "ready"
 
     # 开关还在盘上，但凭证被撤走后就不算 enabled（不假装连着）
-    monkeypatch.delenv("LIUHAO_TELEGRAM_BOT_TOKEN")
+    monkeypatch.delenv("JARVIS_TELEGRAM_BOT_TOKEN")
     assert channels.is_enabled("telegram", channels_file) is False
     status = {s["name"]: s for s in channels.channel_statuses(channels_file)}
     assert status["telegram"]["status"] == "not_connected"
@@ -163,10 +163,10 @@ def test_enable_disable_roundtrip_requires_config(channels_file, monkeypatch):
 
 def test_whatsapp_configuration_needs_all_three_values(monkeypatch):
     assert channels.is_configured("whatsapp") is False
-    monkeypatch.setenv("LIUHAO_TWILIO_ACCOUNT_SID", "AC-fake")
-    monkeypatch.setenv("LIUHAO_TWILIO_AUTH_TOKEN", "fake")
+    monkeypatch.setenv("JARVIS_TWILIO_ACCOUNT_SID", "AC-fake")
+    monkeypatch.setenv("JARVIS_TWILIO_AUTH_TOKEN", "fake")
     assert channels.is_configured("whatsapp") is False  # 还差发信号码
-    monkeypatch.setenv("LIUHAO_TWILIO_WHATSAPP_NUMBER", "whatsapp:+14155238886")
+    monkeypatch.setenv("JARVIS_TWILIO_WHATSAPP_NUMBER", "whatsapp:+14155238886")
     assert channels.is_configured("whatsapp") is True
     assert channels.is_configured("wechat") is False  # 未接线恒 False
     assert channels.is_configured("nope") is False
@@ -268,7 +268,7 @@ def test_verify_telegram_webhook(monkeypatch):
     assert channels.verify_telegram_webhook(
         {"x-telegram-bot-api-secret-token": "s3cret"}
     ) is False
-    monkeypatch.setenv("LIUHAO_TELEGRAM_WEBHOOK_SECRET", "s3cret")
+    monkeypatch.setenv("JARVIS_TELEGRAM_WEBHOOK_SECRET", "s3cret")
     assert channels.verify_telegram_webhook(
         {"X-Telegram-Bot-Api-Secret-Token": "s3cret"}  # 头名大小写不敏感
     ) is True
@@ -304,7 +304,7 @@ def test_verify_twilio_signature(monkeypatch):
     assert channels.verify_twilio_signature(url, params, "") is False
     # 没配 Auth Token 时拒绝（环境里也没有）
     assert channels.verify_twilio_signature(url, params, good) is False
-    monkeypatch.setenv("LIUHAO_TWILIO_AUTH_TOKEN", "auth-token-1")
+    monkeypatch.setenv("JARVIS_TWILIO_AUTH_TOKEN", "auth-token-1")
     assert channels.verify_twilio_signature(url, params, good) is True
 
 
@@ -323,7 +323,7 @@ def test_make_sender_gates(monkeypatch):
 
     _configure_telegram(monkeypatch)
     assert isinstance(channels.make_sender("telegram"), channels.TelegramBotSender)
-    monkeypatch.setenv("LIUHAO_TWILIO_ACCOUNT_SID", "AC-fake")
+    monkeypatch.setenv("JARVIS_TWILIO_ACCOUNT_SID", "AC-fake")
     with pytest.raises(ChannelNotConfiguredError):
         channels.make_sender("whatsapp")  # 只配一部分仍不行
     _configure_whatsapp(monkeypatch)

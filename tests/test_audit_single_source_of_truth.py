@@ -2,7 +2,7 @@
 
 Background
 ----------
-Project LiuHao AI OS had TWO audit implementations:
+Project Jarvis AI OS had TWO audit implementations:
 
 * ``src/audit``  — legacy compatibility layer. Writes plain JSON
   (``data/audit/events.json``). Events here are NOT part of the

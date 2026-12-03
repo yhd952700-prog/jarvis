@@ -1,4 +1,4 @@
-"""Evaluation Framework for LiuHao AI OS.
+"""Evaluation Framework for Jarvis AI OS.
 
 Provides comprehensive evaluation capabilities:
 - Evaluation metrics across multiple domains (text, code, classification, retrieval, reasoning, safety, cost)

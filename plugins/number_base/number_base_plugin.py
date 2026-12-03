@@ -1,5 +1,5 @@
 """
-Number Base Conversion Plugin for LiuHao AI OS
+Number Base Conversion Plugin for Jarvis AI OS
 
 Provides conversion between bases (2-36), binary/octal/decimal/hex,
 arbitrary base conversion, fractional numbers, base arithmetic,
@@ -72,7 +72,7 @@ class NumberBasePlugin(BasePlugin):
             name="number-base",
             version="1.0.0",
             description="Number base conversion (2-36), fractions, arithmetic, and formatting",
-            author="LiuHao AI OS Team",
+            author="Jarvis AI OS Team",
             categories=["math", "conversion", "utility"],
             keywords=["base", "binary", "hex", "octal", "decimal", "conversion", "number"],
             requires_internet=False,

@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence
 
-logger = logging.getLogger("liuhao.ai.sensitive_routing")
+logger = logging.getLogger("jarvis.ai.sensitive_routing")
 SENSITIVE = "sensitive"
 
 def _truthy(v: Any) -> bool:

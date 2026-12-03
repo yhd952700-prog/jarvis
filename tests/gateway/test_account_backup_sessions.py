@@ -11,7 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 PASSPHRASE = "backup-passphrase-123"
-SESSION_KEY = "liuhao-member1-ui-history"
+SESSION_KEY = "jarvis-member1-ui-history"
 
 
 @pytest.fixture()
@@ -25,18 +25,18 @@ def _env(monkeypatch, tmp_path):
         base = tmp_path / prefix
         base.mkdir(parents=True, exist_ok=True)
         values = {
-            "LIUHAO_HUMAN_IDENTITIES_BACKEND": "file",
-            "LIUHAO_HUMAN_IDENTITIES_FILE": str(base / "identities.json"),
-            "LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY": f"{prefix}-integrity-key",
-            "LIUHAO_AUTH_SECRETS_FILE": str(base / "auth_secrets.json"),
-            "LIUHAO_ACCOUNT_SETTINGS_FILE": str(base / "account_settings.json"),
-            "LIUHAO_ACCOUNT_BACKUP_DB": str(base / "account_backup.sqlite3"),
-            "LIUHAO_ACCOUNT_MEMORY_DB": str(base / "account_memory.sqlite3"),
-            "LIUHAO_ACCOUNT_USAGE_DB": str(base / "account_usage.sqlite3"),
+            "JARVIS_HUMAN_IDENTITIES_BACKEND": "file",
+            "JARVIS_HUMAN_IDENTITIES_FILE": str(base / "identities.json"),
+            "JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY": f"{prefix}-integrity-key",
+            "JARVIS_AUTH_SECRETS_FILE": str(base / "auth_secrets.json"),
+            "JARVIS_ACCOUNT_SETTINGS_FILE": str(base / "account_settings.json"),
+            "JARVIS_ACCOUNT_BACKUP_DB": str(base / "account_backup.sqlite3"),
+            "JARVIS_ACCOUNT_MEMORY_DB": str(base / "account_memory.sqlite3"),
+            "JARVIS_ACCOUNT_USAGE_DB": str(base / "account_usage.sqlite3"),
             "CONVERSATION_DB_PATH": str(base / "conversation_store.db"),
-            "LIUHAO_WORKSPACE_ROOT": str(base / "workspace"),
-            "LIUHAO_MODEL_CONFIG_DB": str(base / "model_config.sqlite3"),
-            "LIUHAO_MODEL_CONFIG_KEY_FILE": str(base / "model_config_key.bin"),
+            "JARVIS_WORKSPACE_ROOT": str(base / "workspace"),
+            "JARVIS_MODEL_CONFIG_DB": str(base / "model_config.sqlite3"),
+            "JARVIS_MODEL_CONFIG_KEY_FILE": str(base / "model_config_key.bin"),
         }
         for key, value in values.items():
             monkeypatch.setenv(key, value)
@@ -113,7 +113,7 @@ def test_imported_sessions_are_listed_readable_continuable_and_deletable(_env):
 
     # 3) 能继续对话：历史被载入，下一轮编号从 3 开始。
     monkeypatch_provider = MockProvider(name="mock", model="mock-model")
-    a = chat_module.LiuHaoAssistant(
+    a = chat_module.JarvisAssistant(
         name=chat_module._resolve_history_principal("member1", "ui-history"),
         profile_principal="user-member1",
         provider=monkeypatch_provider,

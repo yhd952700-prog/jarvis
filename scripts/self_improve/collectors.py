@@ -733,7 +733,7 @@ def collect_security(report_path: Path) -> Tuple[List[Gap], Dict[str, Any]]:
                     auto_eligible=auto,
                     reason=reason,
                     merge_key="depgroup:sdk-dev",
-                    paths=["sdk/javascript/liuhao-sdk/package-lock.json"],
+                    paths=["sdk/javascript/jarvis-sdk/package-lock.json"],
                 )
             )
 

@@ -1,1 +1,1 @@
-"""Cost management package for LiuHao AI OS."""
+"""Cost management package for Jarvis AI OS."""

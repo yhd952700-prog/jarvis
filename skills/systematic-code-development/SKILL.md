@@ -1,14 +1,14 @@
 ---
 name: systematic-code-development
-description: "Systematic code development workflow for LiuHao AI OS phases. Follow 4-phase review + D:\\ drive placement + Chinese responses."
+description: "Systematic code development workflow for Jarvis AI OS phases. Follow 4-phase review + D:\\ drive placement + Chinese responses."
 category: development
 ---
 
-# Systematic Code Development for LiuHao AI OS
+# Systematic Code Development for Jarvis AI OS
 
 ## Always-On Rules
 
-1. **D:\\ drive constraint**: All files must be placed on D:\\ drive. Construct paths using POSIX-style forward slashes for native tools. Primary delivery goes to `D:\LiuHao-AI-OS`.
+1. **D:\\ drive constraint**: All files must be placed on D:\\ drive. Construct paths using POSIX-style forward slashes for native tools. Primary delivery goes to `D:\Jarvis-AI-OS`.
 
 2. **4-phase review cycle**: Every code change follows: (1) Understand existing code, (2) Review against blueprints, (3) Propose modifications, (4) Refine with verification.
 
@@ -32,11 +32,11 @@ category: development
 **Fix**: Always check existing test calls for the symbol before modifying helper signatures. Accept both `str` and `AuditSeverity` enum using `isinstance(severity, str)` guard.
 
 ### Pitfall: Import path mismatches between test and source
-**Rule**: When tests fail with import errors, verify the exact Python path structure. Use `sys.path.insert(0, 'src')` pattern consistently. Module structures like `src/sre/scaling/` require `PYTHONPATH=/d/LiuHao-AI-OS/src` for imports to resolve.
+**Rule**: When tests fail with import errors, verify the exact Python path structure. Use `sys.path.insert(0, 'src')` pattern consistently. Module structures like `src/sre/scaling/` require `PYTHONPATH=/d/Jarvis-AI-OS/src` for imports to resolve.
 
 **Why**: Test collection failures occurred because `from src.xxx.yyy` paths didn't resolve until `PYTHONPATH` was set correctly or `sys.path` was manually managed in test files.
 
-**Fix**: Always add `sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src'))` at test file top, or ensure `PYTHONPATH=/d/LiuHao-AI-OS/src` is set before running pytest.
+**Fix**: Always add `sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src'))` at test file top, or ensure `PYTHONPATH=/d/Jarvis-AI-OS/src` is set before running pytest.
 
 ### Pitfall: Enum vs string mismatch in function parameters
 **Rule**: Function parameters accepting enums should also accept strings via `isinstance(severity, str)` guard, OR tests should always pass the enum type. Mixed usage causes `AttributeError: 'str' object has no attribute 'value'`.
@@ -89,7 +89,7 @@ category: development
 
 ```bash
 # 1. Understand existing code
-cd /d/LiuHao-AI-OS
+cd /d/Jarvis-AI-OS
 ls src/sre/  # Check current state
 
 # 2. Create new module directory
@@ -102,7 +102,7 @@ write_file content=new_module.py
 write_file path=tests/xxx.py content=test_new_module.py
 
 # 5. Run tests with correct path
-PYTHONPATH=/d/LiuHao-AI-OS/src python -m pytest tests/xxx.py -v
+PYTHONPATH=/d/Jarvis-AI-OS/src python -m pytest tests/xxx.py -v
 
 # 6. Fix any import/syntax errors iteratively
 # 7. Verify 100% pass before marking complete

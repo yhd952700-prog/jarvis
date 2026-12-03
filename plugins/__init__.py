@@ -1,7 +1,7 @@
 """
-LiuHao AI OS Plugin System
+Jarvis AI OS Plugin System
 
-This package provides a collection of utility plugins for the LiuHao AI OS,
+This package provides a collection of utility plugins for the Jarvis AI OS,
 including translation, summarization, sentiment analysis, code formatting,
 PDF processing, Excel handling, image processing, audio/video tools,
 web scraping, RSS feeds, calendar management, todo lists, notes,

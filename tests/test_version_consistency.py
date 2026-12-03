@@ -45,7 +45,7 @@ def test_frontend_package_versions_match():
 
 
 def test_installer_default_version_matches():
-    iss = _read(REPO / "installer" / "liuhao.iss")
+    iss = _read(REPO / "installer" / "jarvis.iss")
     matches = re.findall(r'#define AppVersion "([^"]+)"', iss)
     assert matches == [APP_VERSION], matches
     assert f"OutputBaseFilename=Jarvis-Setup-{{#AppVersion}}" in iss
@@ -92,7 +92,7 @@ def test_launcher_log_records_version():
 def test_upgrade_version_reader_prefers_src_version():
     """单一真源：升级检查优先读 src/version.py，而不是另一份投影。
 
-    pyproject.toml / LIUHAO_RELEASE.json 只是打包投影；仓库与安装包里
+    pyproject.toml / JARVIS_RELEASE.json 只是打包投影；仓库与安装包里
     src/version.py 都在，运行期版本判定必须收敛到这一处。
     """
     from src.upgrade.versioning import read_current_version

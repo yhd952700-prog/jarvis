@@ -19,7 +19,7 @@ import tempfile
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 _TMP = tempfile.mkdtemp(prefix="probe_multiagent_")
-os.environ["LIUHAO_WORKSPACE_ROOT"] = _TMP
+os.environ["JARVIS_WORKSPACE_ROOT"] = _TMP
 os.environ["AUDIT_DB_PATH"] = os.path.join(_TMP, "audit.db")
 
 from src.kernels.execution import ExecutionEngine, Goal  # noqa: E402

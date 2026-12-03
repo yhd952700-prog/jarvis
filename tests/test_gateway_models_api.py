@@ -24,8 +24,8 @@ class APIConnectionError(Exception):
 @pytest.fixture
 def client(monkeypatch, tmp_path):
     """隔离身份库后启动真实 app（JWT 校验走真实 handler，不 stub）。"""
-    monkeypatch.setenv("LIUHAO_HUMAN_IDENTITIES_BACKEND", "file")
-    monkeypatch.setenv("LIUHAO_HUMAN_IDENTITIES_FILE", str(tmp_path / "humans.json"))
+    monkeypatch.setenv("JARVIS_HUMAN_IDENTITIES_BACKEND", "file")
+    monkeypatch.setenv("JARVIS_HUMAN_IDENTITIES_FILE", str(tmp_path / "humans.json"))
     import src.kernels.identity as identity_module
 
     monkeypatch.setattr(identity_module, "_global_manager", None)

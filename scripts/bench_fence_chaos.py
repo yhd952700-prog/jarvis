@@ -6,7 +6,7 @@ PASS / FAIL / SKIP report per scenario.  Each scenario asserts the fail-closed
 behaviour with a real check -- it is not a "runs without error" smoke test.
 
 Run:
-    D:/LiuHao-Data/UserRoot/.workbuddy/binaries/python/envs/default/Scripts/python.exe \
+    D:/Jarvis-Data/UserRoot/.workbuddy/binaries/python/envs/default/Scripts/python.exe \
         scripts/bench_fence_chaos.py
 
 Exit code is 0 only if every non-skipped scenario PASSED.

@@ -3,7 +3,7 @@
 为什么需要
 ----------
 升级/降级入口的守卫（``dataversion.ensure_data_readable``）只能拦住"通过
-升级器换版本"这一条路。用户完全可以直接双击旧版 ``LiuHao.bat`` —— 旧代码
+升级器换版本"这一条路。用户完全可以直接双击旧版 ``Jarvis.bat`` —— 旧代码
 起来后照常打开更高版本写过的数据目录，把新表/新字段当成不存在（会话列表
 为空），看起来像丢数据。启动门禁补的就是这一条：**真正启动时**先读
 ``data-schema.json``，数据版本高于本二进制支持的 ``DATA_SCHEMA_VERSION``
@@ -17,7 +17,7 @@
 
 显式放行
 --------
-``--allow-data-downgrade``（启动器会转成 ``LIUHAO_ALLOW_DATA_DOWNGRADE=1``，
+``--allow-data-downgrade``（启动器会转成 ``JARVIS_ALLOW_DATA_DOWNGRADE=1``，
 子进程继承）或直接设置该环境变量。放行只表示"允许本次运行"，不会回退
 标记版本，也不会掩盖告警。
 """
@@ -44,7 +44,7 @@ from .keyformat import (
 )
 
 #: 显式放行开关。启动器把 ``--allow-data-downgrade`` 映射成它，网关子进程继承。
-ALLOW_ENV = "LIUHAO_ALLOW_DATA_DOWNGRADE"
+ALLOW_ENV = "JARVIS_ALLOW_DATA_DOWNGRADE"
 _TRUTHY = frozenset({"1", "true", "yes", "on"})
 
 
@@ -90,8 +90,8 @@ def allow_downgrade_requested() -> bool:
 def _launch_command(app_root: Optional[Union[str, Path]]) -> str:
     """给用户的启动命令；有安装目录时用绝对路径，避免"在哪个目录双击"的歧义。"""
     root = Path(app_root) if app_root else Path(__file__).resolve().parents[2]
-    bat = root / "LiuHao.bat"
-    return f'"{bat}"' if bat.is_file() else '"LiuHao.bat"'
+    bat = root / "Jarvis.bat"
+    return f'"{bat}"' if bat.is_file() else '"Jarvis.bat"'
 
 
 def _blocked_message(
@@ -103,7 +103,7 @@ def _blocked_message(
     writer = state.written_by or "更新版本"
     command = _launch_command(app_root)
     return (
-        "[FAIL] 数据目录由更新版本的 LiuHao 写入，已拒绝启动。\n"
+        "[FAIL] 数据目录由更新版本的 Jarvis 写入，已拒绝启动。\n"
         f"       数据 schema：v{state.version}（写入者 {writer}）；"
         f"当前程序只支持 v{DATA_SCHEMA_VERSION}。\n"
         "       继续运行会让旧代码静默读取新数据（典型表现：会话列表为空、"

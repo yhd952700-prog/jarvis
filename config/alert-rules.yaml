@@ -1,5 +1,5 @@
 # =============================================================================
-# LiuHao AI OS — Prometheus 告警规则 (alert-rules.yaml)
+# Jarvis AI OS — Prometheus 告警规则 (alert-rules.yaml)
 # =============================================================================
 # 用途：
 #   Prometheus 加载本文件（prometheus.yml 的 rule_files），周期性评估以下
@@ -21,19 +21,19 @@ groups:
   # ---------------------------------------------------------------------------
   # 应用可用性
   # ---------------------------------------------------------------------------
-  - name: liuhao.availability
+  - name: jarvis.availability
     interval: 15s
     rules:
 
       - alert: AppDown
-        expr: up{job="liuhao-app"} == 0
+        expr: up{job="jarvis-app"} == 0
         for: 1m
         labels:
           severity: critical
           team: platform
         annotations:
           summary: "应用实例下线：{{ $labels.instance }}"
-          description: "liuhao-app 实例 {{ $labels.instance }} 已连续 1 分钟无法抓取指标。检查容器状态与健康检查日志。"
+          description: "jarvis-app 实例 {{ $labels.instance }} 已连续 1 分钟无法抓取指标。检查容器状态与健康检查日志。"
 
       - alert: AppReadinessFailing
         expr: probe_success{job="blackbox-http", instance=~".*readyz.*"} == 0
@@ -47,9 +47,9 @@ groups:
 
       - alert: HighHttp5xxRate
         expr: |
-          sum(rate(http_requests_total{job="liuhao-app", status=~"5.."}[5m]))
+          sum(rate(http_requests_total{job="jarvis-app", status=~"5.."}[5m]))
           /
-          sum(rate(http_requests_total{job="liuhao-app"}[5m])) > 0.05
+          sum(rate(http_requests_total{job="jarvis-app"}[5m])) > 0.05
         for: 5m
         labels:
           severity: critical
@@ -60,9 +60,9 @@ groups:
 
       - alert: HighHttp4xxRate
         expr: |
-          sum(rate(http_requests_total{job="liuhao-app", status=~"4.."}[15m]))
+          sum(rate(http_requests_total{job="jarvis-app", status=~"4.."}[15m]))
           /
-          sum(rate(http_requests_total{job="liuhao-app"}[15m])) > 0.30
+          sum(rate(http_requests_total{job="jarvis-app"}[15m])) > 0.30
         for: 15m
         labels:
           severity: warning
@@ -74,14 +74,14 @@ groups:
   # ---------------------------------------------------------------------------
   # 延迟
   # ---------------------------------------------------------------------------
-  - name: liuhao.latency
+  - name: jarvis.latency
     interval: 15s
     rules:
 
       - alert: HttpP99LatencyHigh
         expr: |
           histogram_quantile(0.99,
-            sum(rate(http_request_duration_seconds_bucket{job="liuhao-app"}[5m])) by (le)
+            sum(rate(http_request_duration_seconds_bucket{job="jarvis-app"}[5m])) by (le)
           ) > 2
         for: 10m
         labels:
@@ -107,7 +107,7 @@ groups:
   # ---------------------------------------------------------------------------
   # LLM 提供方与成本
   # ---------------------------------------------------------------------------
-  - name: liuhao.llm
+  - name: jarvis.llm
     interval: 30s
     rules:
 
@@ -157,7 +157,7 @@ groups:
   # ---------------------------------------------------------------------------
   # Agent 运行时
   # ---------------------------------------------------------------------------
-  - name: liuhao.agents
+  - name: jarvis.agents
     interval: 30s
     rules:
 
@@ -197,7 +197,7 @@ groups:
   # ---------------------------------------------------------------------------
   # 基础设施：数据库 / Redis / 宿主机
   # ---------------------------------------------------------------------------
-  - name: liuhao.infra
+  - name: jarvis.infra
     interval: 30s
     rules:
 
@@ -300,7 +300,7 @@ groups:
   # ---------------------------------------------------------------------------
   # 备份与安全
   # ---------------------------------------------------------------------------
-  - name: liuhao.ops
+  - name: jarvis.ops
     interval: 60s
     rules:
 

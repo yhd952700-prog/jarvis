@@ -1,6 +1,6 @@
 # 构建你的第一个 AI 员工
 
-本教程将手把手带你创建、配置并运行你的第一个 LiuHao AI OS AI 员工。
+本教程将手把手带你创建、配置并运行你的第一个 Jarvis AI OS AI 员工。
 
 ---
 
@@ -9,8 +9,8 @@
 在开始之前，请确保你已经：
 
 - 完成了 [安装指南](../knowledge_base/getting-started/installation.md)
-- LiuHao AI OS 服务正在运行（`http://127.0.0.1:8080`）
-- 已安装 Python SDK：`pip install liuhao`
+- Jarvis AI OS 服务正在运行（`http://127.0.0.1:8080`）
+- 已安装 Python SDK：`pip install jarvis`
 - 有一个 API Key（如果启用了认证的话）
 
 ---
@@ -27,10 +27,10 @@
 """
 创建你的第一个 AI 员工
 """
-from liuhao import LiuHaoClient
+from jarvis import JarvisClient
 
 # 1. 初始化客户端
-client = LiuHaoClient(
+client = JarvisClient(
     base_url="http://127.0.0.1:8080",
     # api_key="your-api-key"  # 如果启用了认证
 )
@@ -125,9 +125,9 @@ curl http://127.0.0.1:8080/v1/employees/agent-abc123def456
 """
 和 AI 员工对话
 """
-from liuhao import LiuHaoClient
+from jarvis import JarvisClient
 
-client = LiuHaoClient(base_url="http://127.0.0.1:8080")
+client = JarvisClient(base_url="http://127.0.0.1:8080")
 
 # 读取之前保存的 AI 员工 ID
 with open("agent_id.txt", "r") as f:
@@ -196,9 +196,9 @@ python chat_with_agent.py
 """
 教 AI 员工记住你的偏好
 """
-from liuhao import LiuHaoClient
+from jarvis import JarvisClient
 
-client = LiuHaoClient(base_url="http://127.0.0.1:8080")
+client = JarvisClient(base_url="http://127.0.0.1:8080")
 
 with open("agent_id.txt", "r") as f:
     agent_id = f.read().strip()
@@ -343,10 +343,10 @@ agent = client.agents.create(
 ```bash
 # 会直接改动数据，执行前先备份
 # 安装天气插件
-python -m src.cli plugin install liuhao-weather-plugin
+python -m src.cli plugin install jarvis-weather-plugin
 
 # 安装网页搜索插件
-python -m src.cli plugin install liuhao-web-search-plugin
+python -m src.cli plugin install jarvis-web-search-plugin
 ```
 
 然后在 AI 员工配置中启用：

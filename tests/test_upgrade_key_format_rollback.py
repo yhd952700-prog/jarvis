@@ -71,11 +71,11 @@ def _make_legacy_data_dir(root: Path, count: int = 3, key: str = PLAINTEXT_KEY) 
 @pytest.fixture()
 def clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in (
-        "LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY",
-        "LIUHAO_HUMAN_IDENTITIES_FILE",
-        "LIUHAO_HUMAN_IDENTITIES_BACKEND",
-        "LIUHAO_HUMAN_IDENTITIES_DB",
-        "LIUHAO_DATA_DIR",
+        "JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY",
+        "JARVIS_HUMAN_IDENTITIES_FILE",
+        "JARVIS_HUMAN_IDENTITIES_BACKEND",
+        "JARVIS_HUMAN_IDENTITIES_DB",
+        "JARVIS_DATA_DIR",
     ):
         monkeypatch.delenv(name, raising=False)
 
@@ -136,7 +136,7 @@ def test_downgrade_refuses_when_key_cannot_be_unwrapped(
 ) -> None:
     data_dir = _make_legacy_data_dir(tmp_path)
     # 冒充"换机后解不开"的密文：带版本头，但本机没有对应明文。
-    (data_dir / KEY_FILE_REL).write_text("LIUHAO-DPAPI-1:AAAA\n", encoding="utf-8")
+    (data_dir / KEY_FILE_REL).write_text("JARVIS-DPAPI-1:AAAA\n", encoding="utf-8")
     monkeypatch.setattr(
         "src.upgrade.keyformat.read_key_file_status",
         lambda _path: ("", "undecryptable"),

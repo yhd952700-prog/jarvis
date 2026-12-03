@@ -338,9 +338,9 @@ class QualityAssuranceSolution(BaseSolution):
                 "root cause analysis, process improvement, and verification "
                 "for manufacturing and production environments."
             ),
-            author="LiuHao AI OS",
+            author="Jarvis AI OS",
             tags=["quality", "qa", "defect-detection", "six-sigma", "process-improvement", "manufacturing"],
-            min_liuhao_version="1.0.0",
+            min_jarvis_version="1.0.0",
         )
 
     def _build_config_schema(self) -> None:

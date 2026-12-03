@@ -85,7 +85,7 @@ PROBE_EXEMPT_PATHS: Tuple[str, ...] = (
 #:   并发 6~9 个请求属于常态，旧实现"立即 503"把这种微突发误报成身份服务
 #:   故障；等待只让出事件循环（不占线程、不排队堆积），预算耗尽仍 503。
 #:
-#: lane 数量可配：``LIUHAO_IDENTITY_LANES``（**启动前**设置，导入期起线程）。
+#: lane 数量可配：``JARVIS_IDENTITY_LANES``（**启动前**设置，导入期起线程）。
 #: 默认 16 是按真实场景留的余量：单成员首屏约 6 路并发，2~3 个成员
 #: （桌面端 + 网页端 + 手机端）同时刷新约 12~18 路；解析本身毫秒级，
 #: 槽位数才是并发上限。实测 16 lane 下 16 路同时解析 96/96 全部成功。
@@ -96,7 +96,7 @@ _IDENTITY_LANE_MAX = 32
 
 def _configured_identity_lane_count() -> int:
     """读取 lane 数量；非法/越界值退回默认 16，并钳在 [1, 32]。"""
-    raw = os.environ.get("LIUHAO_IDENTITY_LANES")
+    raw = os.environ.get("JARVIS_IDENTITY_LANES")
     if raw:
         try:
             value = int(raw)
@@ -142,7 +142,7 @@ _IDENTITY_QUEUE_POLL_SECONDS = 0.004
 
 def identity_timeout_seconds() -> float:
     """读取请求级身份解析超时；非法值退回默认 2 秒。"""
-    raw = os.environ.get("LIUHAO_IDENTITY_TIMEOUT_SECONDS")
+    raw = os.environ.get("JARVIS_IDENTITY_TIMEOUT_SECONDS")
     if raw:
         try:
             value = float(raw)
@@ -155,7 +155,7 @@ def identity_timeout_seconds() -> float:
 
 def identity_queue_wait_seconds() -> float:
     """读取池满时的有界等待预算；0 表示退回旧的"立即 503"。"""
-    raw = os.environ.get("LIUHAO_IDENTITY_QUEUE_WAIT_SECONDS")
+    raw = os.environ.get("JARVIS_IDENTITY_QUEUE_WAIT_SECONDS")
     if raw:
         try:
             value = float(raw)
@@ -207,7 +207,7 @@ _identity_check_recovered_total = 0
 _identity_check_rejected_total = 0
 
 #: 同一请求里 Global 与业务限流各解析一次身份：用 scope 缓存把 DB 读降为一次。
-_IDENTITY_SCOPE_KEY = "liuhao.identity"
+_IDENTITY_SCOPE_KEY = "jarvis.identity"
 
 
 #: 生成类路径单独成桶。控制面（``/v1/models``、``/v1/accounts`` 等）与聊天
@@ -431,10 +431,10 @@ class RateLimiter:
         再在 ``check_rate_limit`` 里为了拿 scopes 又查一次，Bearer 请求
         等于付两遍 O(n) 扫描。
         """
-        from .policy import TOKEN_HEADER
+        from .policy import LEGACY_TOKEN_HEADER, TOKEN_HEADER
 
         # Try to get from headers/api key first
-        auth_header = request.headers.get(TOKEN_HEADER) or request.headers.get("Authorization", "")
+        auth_header = request.headers.get(TOKEN_HEADER) or request.headers.get(LEGACY_TOKEN_HEADER) or request.headers.get("Authorization", "")
         if auth_header.startswith("Bearer "):
             token = auth_header[7:]
             # 形态判断：JWT 不可能是 API Key，没必要查表。
@@ -666,7 +666,7 @@ def _start_identity_lane(slot: int) -> Optional[_IdentityLane]:
     thread = threading.Thread(
         target=_identity_lane_worker,
         args=(lane, _READY_FLAGS[slot]),
-        name=f"liuhao-identity-{slot}",
+        name=f"jarvis-identity-{slot}",
         daemon=True,
     )
     if not _start_daemon_thread(thread):
@@ -878,7 +878,7 @@ def _ensure_identity_probe_thread() -> None:
         _probe_thread_started = True
     thread = threading.Thread(
         target=_identity_probe_loop,
-        name="liuhao-identity-probe",
+        name="jarvis-identity-probe",
         daemon=True,
     )
     if not _start_daemon_thread(thread):

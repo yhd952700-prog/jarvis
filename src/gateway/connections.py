@@ -15,7 +15,7 @@
 * Slack：``POST /slack/send`` 发消息到频道（官方 Web API；写操作，
   须带已批准的审批单号）；``GET /slack/history`` 读频道历史（只读）。
 
-所有写操作只在 Joseph 明确调用时发生；没配凭证一律 409。
+所有写操作只在 Hughes 明确调用时发生；没配凭证一律 409。
 """
 
 from __future__ import annotations
@@ -166,7 +166,7 @@ def confirm_gmail_draft(
     draft_id: str,
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
-    """确认一条 Gmail 待办草稿 → 正式建成小队任务（Joseph 点了才建）。"""
+    """确认一条 Gmail 待办草稿 → 正式建成小队任务（Hughes 点了才建）。"""
     from src.team.store import TeamStore
 
     store = _draft_store()
@@ -342,7 +342,7 @@ def get_github_digest(
             status_code=409,
             detail={
                 "code": "not_configured",
-                "message": "GitHub 还没接通：请先把个人访问令牌填进 LIUHAO_GITHUB_TOKEN，或在连接中心连 GitHub（OAuth）。",
+                "message": "GitHub 还没接通：请先把个人访问令牌填进 JARVIS_GITHUB_TOKEN，或在连接中心连 GitHub（OAuth）。",
             },
         )
     return github_digest(repos or None, center=center)

@@ -1,14 +1,14 @@
-"""统一错误类体系 for LiuHao AI OS."""
+"""统一错误类体系 for Jarvis AI OS."""
 
-class LiuHaoError(Exception):
-    """LiuHao AI OS 基础异常"""
+class JarvisError(Exception):
+    """Jarvis AI OS 基础异常"""
     def __init__(self, message: str, error_code: str = "UNKNOWN", severity: str = "medium"):
         self.message = message
         self.error_code = error_code
         self.severity = severity  # low, medium, high, critical
         super().__init__(self.message)
 
-class ProviderError(LiuHaoError):
+class ProviderError(JarvisError):
     """Provider基础异常"""
     def __init__(self, message: str, provider: str = "unknown", error_code: str = "PROVIDER_ERROR", severity: str = "medium"):
         self.provider = provider
@@ -67,13 +67,13 @@ class ProviderEmptyResponseError(ProviderError):
         )
 
 
-class ConfigurationError(LiuHaoError):
+class ConfigurationError(JarvisError):
     """配置错误"""
     def __init__(self, message: str, config_key: str = None):
         self.config_key = config_key
         super().__init__(f"Configuration error: {message}", "CONFIG_ERROR")
 
-class MemoryError(LiuHaoError):
+class MemoryError(JarvisError):
     """Memory系统错误"""
     def __init__(self, message: str, backend: str = "unknown"):
         self.backend = backend

@@ -37,7 +37,7 @@ from src.upgrade import (
 def _write_pyproject(root: Path, version: str) -> None:
     root.mkdir(parents=True, exist_ok=True)
     (root / "pyproject.toml").write_text(
-        f'[project]\nname = "liuhao-ai-os"\nversion = "{version}"\n',
+        f'[project]\nname = "jarvis-ai-os"\nversion = "{version}"\n',
         encoding="utf-8",
     )
 
@@ -68,7 +68,7 @@ def _make_release(
     declared_sha: str | None = None,
 ) -> dict:
     release_dir.mkdir(parents=True, exist_ok=True)
-    artifact = f"liuhao-{version}.zip"
+    artifact = f"jarvis-{version}.zip"
     zip_path = release_dir / artifact
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as archive:
         for name, content in files.items():
@@ -84,7 +84,7 @@ def _make_release(
     if signature:
         release["signature"] = signature
         release["signature_algorithm"] = signature_algorithm or "ed25519"
-    manifest = {"schema": "liuhao.release-manifest/1", "channel": "stable", "releases": [release]}
+    manifest = {"schema": "jarvis.release-manifest/1", "channel": "stable", "releases": [release]}
     (release_dir / "release-manifest.json").write_text(
         json.dumps(manifest, ensure_ascii=False), encoding="utf-8"
     )
@@ -121,7 +121,7 @@ def test_check_reports_available_update(app_root: Path, tmp_path: Path) -> None:
         releases,
         version="0.2.0",
         files={
-            "pyproject.toml": '[project]\nname = "liuhao-ai-os"\nversion = "0.2.0"\n',
+            "pyproject.toml": '[project]\nname = "jarvis-ai-os"\nversion = "0.2.0"\n',
             "src/app.py": "VALUE = 2\n",
         },
     )
@@ -141,7 +141,7 @@ def test_check_reports_up_to_date_only_for_a_real_manifest(app_root: Path, tmp_p
     _make_release(
         releases,
         version="0.1.0",
-        files={"pyproject.toml": '[project]\nname = "liuhao-ai-os"\nversion = "0.1.0"\n'},
+        files={"pyproject.toml": '[project]\nname = "jarvis-ai-os"\nversion = "0.1.0"\n'},
     )
     manager = _manager(app_root, LocalDirectorySource(releases))
     try:
@@ -224,7 +224,7 @@ def http_release_server(tmp_path: Path):
         releases,
         version="0.2.0",
         files={
-            "pyproject.toml": '[project]\nname = "liuhao-ai-os"\nversion = "0.2.0"\n',
+            "pyproject.toml": '[project]\nname = "jarvis-ai-os"\nversion = "0.2.0"\n',
             "src/app.py": "VALUE = 2\n",
         },
     )

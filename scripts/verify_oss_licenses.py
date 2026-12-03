@@ -223,7 +223,7 @@ def load_distributions(dist_path: Path | None, use_env: bool) -> tuple[list[Dist
         dists = [
             _dist_from_env(d)
             for d in md.distributions()
-            if normalise_name(d.metadata["Name"]) != "liuhao-ai-os"
+            if normalise_name(d.metadata["Name"]) != "jarvis-ai-os"
         ]
         return (
             dists,

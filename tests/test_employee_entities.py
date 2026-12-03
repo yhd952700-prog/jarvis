@@ -46,8 +46,8 @@ def _make_tree(root: str = "boss", members=("alice", "bob")) -> None:
 
 @pytest.fixture(autouse=True)
 def _isolated(tmp_path, monkeypatch):
-    monkeypatch.setenv("LIUHAO_WORKSPACE_ROOT", str(tmp_path))
-    monkeypatch.delenv("LIUHAO_DEFAULT_ACCOUNT_ID", raising=False)
+    monkeypatch.setenv("JARVIS_WORKSPACE_ROOT", str(tmp_path))
+    monkeypatch.delenv("JARVIS_DEFAULT_ACCOUNT_ID", raising=False)
     AIStateManager._instance = None
     yield
     AIStateManager._instance = None
@@ -211,7 +211,7 @@ def test_delete_employee_and_seed_protection(client):
     assert client.delete("/v1/employees/temp", headers=headers).status_code == 404
 
     # seed 默认员工必须受保护，否则网关自身会坏掉。
-    resp = client.delete("/v1/employees/liuhao-default", headers=headers)
+    resp = client.delete("/v1/employees/jarvis-default", headers=headers)
     assert resp.status_code == 403, resp.text
 
 

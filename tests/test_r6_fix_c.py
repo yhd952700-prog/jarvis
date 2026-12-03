@@ -23,8 +23,8 @@ ROOT2 = GoalViewer(principal="root2", subtree=("root2",), is_root=True)
 
 @pytest.fixture()
 def env(monkeypatch, tmp_path):
-    monkeypatch.setenv("LIUHAO_WORKFLOW_DB", str(tmp_path / "workflow_r6c.db"))
-    monkeypatch.setenv("LIUHAO_ROUTINES_DB", str(tmp_path / "routines_r6c.db"))
+    monkeypatch.setenv("JARVIS_WORKFLOW_DB", str(tmp_path / "workflow_r6c.db"))
+    monkeypatch.setenv("JARVIS_ROUTINES_DB", str(tmp_path / "routines_r6c.db"))
     store_module.reset_workflow_stores()
     engine_module.reset_workflow_runtime()
     scheduler_module.reset_workflow_scheduler()

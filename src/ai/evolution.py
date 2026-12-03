@@ -1,5 +1,5 @@
 """
-Evolution engine for LiuHao AI OS (MASTER-SPEC 80).
+Evolution engine for Jarvis AI OS (MASTER-SPEC 80).
 
 §80 EVOLUTION ENGINE lifecycle:
 

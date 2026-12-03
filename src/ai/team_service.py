@@ -1,15 +1,15 @@
 """贾维斯的一队：队长单例（7-3 Step 2/3/4，七家合并 P5/P6）。
 
-Joseph 只跟一个贾维斯说话——这里是队长（贾维斯本体）建队、派活、汇总、
+Hughes 只跟一个贾维斯说话——这里是队长（贾维斯本体）建队、派活、汇总、
 拍板、急停的唯一入口：
 
 * 建队：队长 + 查资料 / 整理 / 提醒 / 写代码 4 个固定角色，各 1 名队员；
   队员拿角色提示词（``collaboration.ROLE_SYSTEM_PROMPTS``），没有独立
-  聊天入口、不直接接 Joseph 的消息。
+  聊天入口、不直接接 Hughes 的消息。
 * 派活：经 ``MultiAgentTeam.delegate_async``（异步、120 秒超时、
   超时/连接失败重试 1 次、同一队员已有在跑任务时 409、不并行抢占），
   任务与消息落 ``team_store``（SQLite，重启后还在）。
-* 拍板：含危险动作的派活先挂为 awaiting_approval，Joseph 批了才跑、
+* 拍板：含危险动作的派活先挂为 awaiting_approval，Hughes 批了才跑、
   拒了标 rejected；没批之前队员一个字也不执行。
 * 急停：``stop_all`` 一次取消全部在跑与待批任务（只做 DB 写 + 标志位，
   5 秒内完成）；后台晚归的结果不再采用。
@@ -17,9 +17,9 @@ Joseph 只跟一个贾维斯说话——这里是队长（贾维斯本体）建�
   标失败并写清原因，待批任务原样保留（审批不丢）。
 * 成品（P5）：队员完成时产物先落盘为真实文件（队员工作区
   ``agents/<agent_id>/workspace/<task_id>.md``），再记完成；写失败
-  不谎称已交付。队员只能读写自己工作区里的文件（路径校验），Joseph
+  不谎称已交付。队员只能读写自己工作区里的文件（路径校验），Hughes
   与队长能看到全部。
-* 换模型（P6）：每名队员可配不同模型——配的是 Joseph 在设置 → 模型管理
+* 换模型（P6）：每名队员可配不同模型——配的是 Hughes 在设置 → 模型管理
   里已保存的模型配置 id（Key 只存在模型配置中心，队员表里不存 Key）；
   没配就与贾维斯共用默认模型；配的模型找不到了老实报错、不静默换人。
 
@@ -226,7 +226,7 @@ class TeamService:
         return result
 
     def approve_task(self, task_id: str, principal: str) -> Dict[str, Any]:
-        """Joseph 批了：开始执行。"""
+        """Hughes 批了：开始执行。"""
         team = self._ensure_team()
         result = team.approve_and_run(task_id)
         _audit(
@@ -239,17 +239,17 @@ class TeamService:
         return result
 
     def reject_task(self, task_id: str, principal: str, reason: str = "") -> Dict[str, Any]:
-        """Joseph 拒了：任务标 rejected，什么都没执行。"""
+        """Hughes 拒了：任务标 rejected，什么都没执行。"""
         team = self._ensure_team()
         team._mark_final(task_id)
         try:
-            record = self._store.reject_task(task_id, reason or "Joseph 拒绝了")
+            record = self._store.reject_task(task_id, reason or "Hughes 拒绝了")
         except KeyError:
             return {"status": "failed", "error": f"unknown team task {task_id}"}
         _audit(
             "team.reject", principal_id=principal, outcome="success",
             details={"task_id": task_id, "role": record["role"],
-                     "reason": reason or "Joseph 拒绝了"},
+                     "reason": reason or "Hughes 拒绝了"},
             correlation_id=str(record.get("correlation_id") or task_id),
         )
         return {"status": "rejected", "task_id": task_id, "record": record}
@@ -257,11 +257,11 @@ class TeamService:
     def cancel_task(self, task_id: str, principal: str, reason: str = "") -> Dict[str, Any]:
         """叫停一条队员任务（记录标已取消；晚归结果不再采用）。"""
         team = self._ensure_team()
-        result = team.cancel_team_task(task_id, reason or "Joseph 叫停")
+        result = team.cancel_team_task(task_id, reason or "Hughes 叫停")
         if result.get("status") == "cancelled":
             _audit(
                 "team.cancel", principal_id=principal, outcome="success",
-                details={"task_id": task_id, "reason": reason or "Joseph 叫停"},
+                details={"task_id": task_id, "reason": reason or "Hughes 叫停"},
                 correlation_id=task_id,
             )
         return result
@@ -471,12 +471,12 @@ class TeamService:
     def set_member_model(
         self, role: str, *, model_config_id: str = ""
     ) -> Dict[str, Any]:
-        """给一名队员配模型：只认 Joseph 在设置里已保存的模型配置 id。
+        """给一名队员配模型：只认 Hughes 在设置里已保存的模型配置 id。
 
         空 id = 清掉，队员回到与贾维斯共用默认模型。配置不存在/已禁用
         时 404 语义的 ValueError，不静默换人、不编一个默认模型顶上。
         传 provider/model/base_url 直配是不接受的：队员不直接存 Key，
-        Key 只由 Joseph 在设置 → 模型管理里填一次。
+        Key 只由 Hughes 在设置 → 模型管理里填一次。
         """
         role_key = (role or "").strip().lower()
         if role_key not in ROLE_BY_NAME or role_key == "manager":

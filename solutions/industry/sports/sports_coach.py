@@ -343,9 +343,9 @@ class SportsCoachSolution(BaseSolution):
                 "AI-powered sports coaching assistant with tactical analysis, "
                 "training design, opponent scouting, and performance tracking."
             ),
-            author="LiuHao AI OS",
+            author="Jarvis AI OS",
             tags=["sports", "coaching", "tactics", "training", "scouting", "performance"],
-            min_liuhao_version="1.0.0",
+            min_jarvis_version="1.0.0",
         )
 
     def _build_config_schema(self) -> None:

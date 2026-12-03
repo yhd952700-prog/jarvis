@@ -29,7 +29,7 @@ ARCHIVE = (
     / "installer"
     / "_archive"
     / "20261107-mixed-0.1.0-and-0.1.1"
-    / "liuhao-0.1.0.zip"
+    / "jarvis-0.1.0.zip"
 )
 
 
@@ -89,8 +89,8 @@ def _db_facts(data_dir: Path) -> Dict[str, Any]:
         json.loads(marker.read_text(encoding="utf-8")) if marker.is_file() else None
     )
     for rel in (
-        "workspace/liuhao_employees.json",
-        "workspace/liuhao_goals.json",
+        "workspace/jarvis_employees.json",
+        "workspace/jarvis_goals.json",
     ):
         path = data_dir / rel
         facts[rel] = {"exists": path.is_file()}
@@ -119,7 +119,7 @@ def _legacy_kernel_rows(data_dir: Path) -> Dict[str, int]:
         values = [str(item) for item in parsed if isinstance(item, str)]
         if "conversation" in values:
             stats["conversation"] += 1
-        elif any(value.startswith("agent:liuhao-") for value in values):
+        elif any(value.startswith("agent:jarvis-") for value in values):
             stats["attributable"] += 1
         else:
             stats["unowned"] += 1
@@ -153,7 +153,7 @@ def main() -> int:
     if not ARCHIVE.is_file():
         print(f"缺少 0.1.0 交付包：{ARCHIVE}")
         return 1
-    temp_root = Path(tempfile.mkdtemp(prefix="liuhao-cross-version-"))
+    temp_root = Path(tempfile.mkdtemp(prefix="jarvis-cross-version-"))
     old: Optional[e2e.Instance] = None
     current: Optional[e2e.Instance] = None
     checks: List[Dict[str, Any]] = []
@@ -300,7 +300,7 @@ def main() -> int:
             current.stop()
         if old is not None:
             old.stop()
-        if os.environ.get("LIUHAO_KEEP_CROSS_VERSION_DIR"):
+        if os.environ.get("JARVIS_KEEP_CROSS_VERSION_DIR"):
             print(f"保留临时目录（调试）：{temp_root}")
         else:
             shutil.rmtree(temp_root, ignore_errors=True)

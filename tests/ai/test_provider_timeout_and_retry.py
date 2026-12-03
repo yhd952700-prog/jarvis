@@ -106,7 +106,7 @@ class TestTimeoutCopy:
         assert "gpt-4o-mini" in text
 
     def test_failure_reasons_are_machine_distinguishable(self):
-        from src.ai.liuhao import _turn_failure_reason
+        from src.ai.jarvis import _turn_failure_reason
 
         assert (
             _turn_failure_reason(

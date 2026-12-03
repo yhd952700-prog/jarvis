@@ -221,8 +221,8 @@ def test_spawn_supervisor_runs_from_a_copy_outside_the_install_tree(
     assert (runtime_dir / "src" / "upgrade" / "orchestrator.py").exists()
     assert captured["kwargs"]["cwd"] == str(runtime_dir)
     assert captured["kwargs"]["env"]["PYTHONPATH"] == str(runtime_dir)
-    assert captured["kwargs"]["env"]["LIUHAO_APP_ROOT"] == str(app_root)
-    assert captured["kwargs"]["env"]["LIUHAO_DATA_DIR"] == str(data_dir)
+    assert captured["kwargs"]["env"]["JARVIS_APP_ROOT"] == str(app_root)
+    assert captured["kwargs"]["env"]["JARVIS_DATA_DIR"] == str(data_dir)
     assert Path(info["log"]) == runtime_dir / "supervisor.log"
     assert info["pid"] == 4321
 

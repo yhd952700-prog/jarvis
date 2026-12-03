@@ -2,7 +2,7 @@
 Industry Solution Registry.
 
 Provides a central registry for discovering, registering, and
-retrieving industry-specific AI solutions within the LiuHao AI OS
+retrieving industry-specific AI solutions within the Jarvis AI OS
 platform. Supports listing all solutions, getting specific ones
 by name, and searching by industry category.
 """

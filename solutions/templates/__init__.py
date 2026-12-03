@@ -1,8 +1,8 @@
 """
-LiuHao AI OS Solution Templates Package.
+Jarvis AI OS Solution Templates Package.
 
 Provides pre-built, extensible solution templates for common
-industry use cases built on the LiuHao AI OS platform.
+industry use cases built on the Jarvis AI OS platform.
 """
 
 from solutions.templates.base_solution import (

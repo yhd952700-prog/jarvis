@@ -1,5 +1,5 @@
 """
-Base64 Tool Plugin for LiuHao AI OS
+Base64 Tool Plugin for Jarvis AI OS
 
 Provides Base64 encode/decode, Base64URL variant, file to base64,
 base64 to file, and multiple variant support.
@@ -79,7 +79,7 @@ class Base64Plugin(BasePlugin):
             name="base64",
             version="1.0.0",
             description="Base64 encode/decode with URL-safe variant and file support",
-            author="LiuHao AI OS Team",
+            author="Jarvis AI OS Team",
             categories=["encoding", "utility", "security"],
             keywords=["base64", "encode", "decode", "base64url", "encoding"],
             requires_internet=False,

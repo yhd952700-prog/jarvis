@@ -11,7 +11,7 @@
 
   四条历史踩坑在这里是**硬失败**，不靠人记：
     1. `_MEASURE_CODE` 传递依赖遗漏  → `freeze_checks.py deps`（真跑 import 图）
-    2. 机器级 LIUHAO_* 污染冒烟      → `freeze_checks.py env` + 子进程环境清洗
+    2. 机器级 JARVIS_* 污染冒烟      → `freeze_checks.py env` + 子进程环境清洗
     3. 旧工作树打包致前端模块数不一致 → 前端源码指纹/模块数基线 + payload 同源校验
     4. 许可证/SBOM 不齐却已出包      → `verify_package_compliance.py --exe`；不 PASS 不写 `SHA256SUMS.txt`
 
@@ -140,10 +140,10 @@ $ChecksPy = Join-Path $RepoRoot "scripts\release\freeze_checks.py"
 if (-not (Test-Path $ChecksPy)) { throw "找不到门禁脚本 $ChecksPy" }
 
 if (-not $PythonExe) {
-    if ($env:LIUHAO_RELEASE_PYTHON) {
-        $PythonExe = $env:LIUHAO_RELEASE_PYTHON
-    } elseif (Test-Path "D:\cache\venvs\liuhao-release-20261108\Scripts\python.exe") {
-        $PythonExe = "D:\cache\venvs\liuhao-release-20261108\Scripts\python.exe"
+    if ($env:JARVIS_RELEASE_PYTHON) {
+        $PythonExe = $env:JARVIS_RELEASE_PYTHON
+    } elseif (Test-Path "D:\cache\venvs\jarvis-release-20261108\Scripts\python.exe") {
+        $PythonExe = "D:\cache\venvs\jarvis-release-20261108\Scripts\python.exe"
     } else {
         $PythonExe = Join-Path $RepoRoot ".venv\Scripts\python.exe"
     }
@@ -158,7 +158,7 @@ if (-not $Version) {
 if (-not $OutRoot) { $OutRoot = Join-Path $RepoRoot ("dist\freeze-" + $Version) }
 
 Write-Host ""
-Write-Host "LiuHao AI OS · 冻结后一键打包" -ForegroundColor Cyan
+Write-Host "Jarvis AI OS · 冻结后一键打包" -ForegroundColor Cyan
 Write-Host "  模式    $(if ($DryRun) { 'DRY-RUN（只校验，不写 dist、不编译）' } else { '真实构建' })"
 Write-Host "  版本    $Version"
 Write-Host "  仓库    $RepoRoot"
@@ -249,13 +249,13 @@ $pyVersion = (Select-String -Path (Join-Path $RepoRoot "pyproject.toml") -Patter
     Select-Object -First 1).Matches[0].Groups[1].Value
 $srcVersion = (Select-String -Path (Join-Path $RepoRoot "src\version.py") -Pattern 'APP_VERSION\s*=\s*"([^"]+)"' |
     Select-Object -First 1).Matches[0].Groups[1].Value
-$issVersion = (Select-String -Path (Join-Path $RepoRoot "installer\liuhao.iss") -Pattern '#define AppVersion "([^"]+)"' |
+$issVersion = (Select-String -Path (Join-Path $RepoRoot "installer\jarvis.iss") -Pattern '#define AppVersion "([^"]+)"' |
     Select-Object -First 1).Matches[0].Groups[1].Value
 $versionSet = @(@($pyVersion, $srcVersion, $issVersion) | Select-Object -Unique)
 if ($versionSet.Count -eq 1 -and $versionSet[0] -eq $Version) {
-    Add-Check "版本一致" "PASS" "$Version（pyproject / src/version.py / liuhao.iss）"
+    Add-Check "版本一致" "PASS" "$Version（pyproject / src/version.py / jarvis.iss）"
 } else {
-    Add-Check "版本一致" "FAIL" ("pyproject=$pyVersion，src/version.py=$srcVersion，liuhao.iss=$issVersion，脚本=$Version")
+    Add-Check "版本一致" "FAIL" ("pyproject=$pyVersion，src/version.py=$srcVersion，jarvis.iss=$issVersion，脚本=$Version")
 }
 
 # 1.4 解释器：存在且为 3.12（随包运行时的来源）。
@@ -430,12 +430,12 @@ if (Test-Path $tsCache) {
     Get-ChildItem $tsCache -Filter "*.tsbuildinfo" -Force -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
 }
 
-# 子进程环境清洗：即使有人在构建中途设了 LIUHAO_*，也不让它进入 npm/uvicorn/冒烟。
+# 子进程环境清洗：即使有人在构建中途设了 JARVIS_*，也不让它进入 npm/uvicorn/冒烟。
 $watchedExact = @("AUDIT_DB_PATH", "AUDIT_DB_BACKUP_PATH", "CONVERSATION_DB_PATH",
                   "MEMORY_DB_PATH", "PERSONAL_CONTEXT_DB_PATH", "WORKSPACE_ROOT")
 $savedEnv = @{}
 foreach ($item in @(Get-ChildItem Env:)) {
-    if ($item.Name -like "LIUHAO_*" -or $watchedExact -contains $item.Name) {
+    if ($item.Name -like "JARVIS_*" -or $watchedExact -contains $item.Name) {
         $savedEnv[$item.Name] = $item.Value
         Remove-Item ("Env:" + $item.Name) -ErrorAction SilentlyContinue
     }
@@ -543,7 +543,7 @@ if (-not (Test-Path $setupExe)) { throw "编译结束但找不到 Jarvis-Setup-$
 $exeHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $setupExe).Hash
 $exeBytes = (Get-Item $setupExe).Length
 $exeSizeMb = [math]::Round($exeBytes / 1MB, 1)
-$releaseZip = Join-Path $OutRoot ("release\liuhao-$Version-upgrade.zip")
+$releaseZip = Join-Path $OutRoot ("release\jarvis-$Version-upgrade.zip")
 $zipHash = if (Test-Path $releaseZip) { (Get-FileHash -Algorithm SHA256 -LiteralPath $releaseZip).Hash } else { "" }
 $zipBytes = if (Test-Path $releaseZip) { (Get-Item $releaseZip).Length } else { 0 }
 $zipSizeMb = if (Test-Path $releaseZip) { [math]::Round($zipBytes / 1MB, 1) } else { 0 }
@@ -552,15 +552,15 @@ if (-not (Test-Path $releaseZip)) { Add-Check "升级包" "FAIL" "缺少 $releas
 # --------------------------------------- 9.1 成品包合规（硬门禁，先于 SHA256SUMS）
 Write-Step "成品包合规校验（不 PASS 不写 SHA256SUMS.txt）"
 if (-not $ReleaseGateDir) {
-    if ($env:LIUHAO_RELEASE_GATE) {
-        $ReleaseGateDir = $env:LIUHAO_RELEASE_GATE
+    if ($env:JARVIS_RELEASE_GATE) {
+        $ReleaseGateDir = $env:JARVIS_RELEASE_GATE
     } elseif (Test-Path (Join-Path $RepoRoot "dist\release-gate")) {
         $ReleaseGateDir = Join-Path $RepoRoot "dist\release-gate"
     }
 }
 $verifyScript = if ($ReleaseGateDir) { Join-Path $ReleaseGateDir "verify_package_compliance.py" } else { "" }
 if (-not $verifyScript -or -not (Test-Path $verifyScript)) {
-    Add-Check "合规校验器" "FAIL" "找不到 verify_package_compliance.py；请用 -ReleaseGateDir 指向合规线目录（dist\release-gate），或设置 LIUHAO_RELEASE_GATE"
+    Add-Check "合规校验器" "FAIL" "找不到 verify_package_compliance.py；请用 -ReleaseGateDir 指向合规线目录（dist\release-gate），或设置 JARVIS_RELEASE_GATE"
 }
 
 # 本次构建专属 SBOM：不复用基线，避免“用旧 SBOM 验新包”。
@@ -646,9 +646,9 @@ if ($zipComplianceCode -eq 0) {
 
 # ------------------------------- 9.2 包内自检（入口 / 关键文件 / 清单计数）
 # 三条历史缺口都在这里钉死：
-#   * 0.1.2 早期包缺 LiuHao.bat / START-HERE.txt / assets\liuhao.ico → 升级会删掉旧版对应文件；
+#   * 0.1.2 早期包缺 Jarvis.bat / START-HERE.txt / assets\jarvis.ico → 升级会删掉旧版对应文件；
 #   * 0.1.1 包内 rate_limiter.py 还是 11-05 旧版 → 修了没进包，等于没修；
-#   * 包内文件数与 LIUHAO_RELEASE.json 的 files 条数不一致 → 升级误删或多装。
+#   * 包内文件数与 JARVIS_RELEASE.json 的 files 条数不一致 → 升级误删或多装。
 Write-Step "包内自检：入口文件、关键文件内容哈希、文件清单计数"
 $innounp = if ($ReleaseGateDir) { Join-Path $ReleaseGateDir "tools\innounp-2\innounp.exe" } else { "" }
 $extractDir = Join-Path $OutRoot "installer-extract"
@@ -674,7 +674,7 @@ if ($unpackOk) {
     # 9.2.1 入口文件：缺一个都会让升级删掉用户还能用的文件。
     $appTreeRootFiles = @(
         "capability-registry.yaml", "pyproject.toml", "requirements.txt",
-        "oss-registry.yaml", "LiuHao.bat", "START-HERE.txt", "assets\liuhao.ico"
+        "oss-registry.yaml", "Jarvis.bat", "START-HERE.txt", "assets\jarvis.ico"
     )
     $missingEntries = @()
     foreach ($rel in $appTreeRootFiles) {
@@ -684,7 +684,7 @@ if ($unpackOk) {
         $missingEntries | ForEach-Object { Write-Host "  !! 包内缺失 $_" -ForegroundColor Red }
         Add-Check "包内入口文件" "FAIL" ("缺：" + ($missingEntries -join "、"))
     } else {
-        Add-Check "包内入口文件" "PASS" ("{0} 项齐全（含 assets\liuhao.ico）" -f $appTreeRootFiles.Count)
+        Add-Check "包内入口文件" "PASS" ("{0} 项齐全（含 assets\jarvis.ico）" -f $appTreeRootFiles.Count)
     }
 
     # 9.2.2 关键文件内容哈希：包内文件必须与源码 HEAD 内容一致，不看日期/大小。
@@ -735,7 +735,7 @@ if ($unpackOk) {
     } else {
         $pm = Get-Content -Raw -Encoding UTF8 -LiteralPath $payloadManifest | ConvertFrom-Json
         $entryBad = @()
-        foreach ($name in @("LiuHao.bat", "START-HERE.txt", "assets/liuhao.ico")) {
+        foreach ($name in @("Jarvis.bat", "START-HERE.txt", "assets/jarvis.ico")) {
             if (-not $pm.entry_files -or $pm.entry_files.$name -ne $true) { $entryBad += $name }
         }
         if ($entryBad.Count -gt 0) {
@@ -754,8 +754,8 @@ if ($unpackOk) {
         Add-Check "成品包含裁剪台账" "PASS" ("{0}（{1} 字节）" -f $extractLedger, (Get-Item $extractLedger).Length)
     }
 
-    # 9.2.5 升级包文件数必须等于 LIUHAO_RELEASE.json 的 files 清单条数。
-    $releaseManifestPath = Join-Path $OutRoot "release\LIUHAO_RELEASE.json"
+    # 9.2.5 升级包文件数必须等于 JARVIS_RELEASE.json 的 files 清单条数。
+    $releaseManifestPath = Join-Path $OutRoot "release\JARVIS_RELEASE.json"
     if (-not (Test-Path $releaseManifestPath)) {
         Add-Check "升级包清单计数" "FAIL" "缺少 $releaseManifestPath"
     } elseif (-not (Test-Path $releaseZip)) {
@@ -926,7 +926,7 @@ if ((Resolve-Path $OutRoot).Path -ne (Resolve-Path $distRoot).Path) {
     Copy-Item -LiteralPath $recordPath -Destination (Join-Path $distInstaller "FREEZE-RECORD-$Version.json") -Force
     if ($zipHash) {
         Copy-Item -LiteralPath $releaseZip -Destination $distRelease -Force
-        foreach ($doc in @("LIUHAO_RELEASE.json", "dev-path-report.txt")) {
+        foreach ($doc in @("JARVIS_RELEASE.json", "dev-path-report.txt")) {
             $srcDoc = Join-Path $OutRoot "release\$doc"
             if (Test-Path $srcDoc) { Copy-Item -LiteralPath $srcDoc -Destination $distRelease -Force }
         }
@@ -942,7 +942,7 @@ if ((Resolve-Path $OutRoot).Path -ne (Resolve-Path $distRoot).Path) {
 
 # ---------------------- 11.1 dist 同名产物冲突：同名不同哈希即失败
 # 历史事实：dist\freeze-0.1.2\installer\ 与 dist\installer\ 可以各躺一份
-# LiuHao-Setup-0.1.2.exe，内容不同，没有任何检查吭声。谁是要发的那份只能靠猜。
+# Jarvis-Setup-0.1.2.exe，内容不同，没有任何检查吭声。谁是要发的那份只能靠猜。
 # 这里不看版本号，只看「同名文件是否唯一」：多一份不同字节的同名 exe 就失败。
 Write-Step "dist 同名产物冲突检查"
 $distSetupExes = @(Get-ChildItem (Join-Path $RepoRoot "dist") -Recurse -Filter "Jarvis-Setup-*.exe" -File -ErrorAction SilentlyContinue |

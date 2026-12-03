@@ -16,7 +16,7 @@ embedding service is reachable the service falls back to deterministic local
 hash vectors and says so in ``GET /v1/knowledge/status`` (``embedding_mode`` /
 ``semantic`` / ``vector_backend``) -- the fallback is lexical, not semantic,
 and its scores are real token-overlap cosines, never placeholders. Set
-``LIUHAO_KNOWLEDGE_LOCAL_FALLBACK=0`` to restore the old behaviour: no
+``JARVIS_KNOWLEDGE_LOCAL_FALLBACK=0`` to restore the old behaviour: no
 provider -> the endpoints answer 503 with "未启用". They never return
 fabricated vectors or a mock-written answer.
 
@@ -213,13 +213,14 @@ def _knowledge_scope(request: Request) -> KnowledgeScope:
     """Per-request knowledge scope derived from the *verified* token only."""
     from src.gateway.account_context import require_account_principal
     from src.gateway.policy import (
+        LEGACY_TOKEN_HEADER,
         STANDARD_TOKEN_HEADER,
         TOKEN_HEADER,
         require_bearer_payload,
     )
 
     payload = require_bearer_payload(
-        x_liuhao_token=request.headers.get(TOKEN_HEADER),
+        x_jarvis_token=request.headers.get(TOKEN_HEADER) or request.headers.get(LEGACY_TOKEN_HEADER),
         authorization=request.headers.get(STANDARD_TOKEN_HEADER),
     )
     return _scope_from_account_context(require_account_principal(payload=payload))
@@ -234,6 +235,7 @@ def _knowledge_write_scope(request: Request) -> KnowledgeScope:
     """
     from src.gateway.account_context import require_account_principal
     from src.gateway.policy import (
+        LEGACY_TOKEN_HEADER,
         STANDARD_TOKEN_HEADER,
         TOKEN_HEADER,
         require_bearer_payload,
@@ -241,7 +243,7 @@ def _knowledge_write_scope(request: Request) -> KnowledgeScope:
     )
 
     payload = require_bearer_payload(
-        x_liuhao_token=request.headers.get(TOKEN_HEADER),
+        x_jarvis_token=request.headers.get(TOKEN_HEADER) or request.headers.get(LEGACY_TOKEN_HEADER),
         authorization=request.headers.get(STANDARD_TOKEN_HEADER),
     )
     require_write_principal(payload=payload)
@@ -367,7 +369,7 @@ _upload_limiters: "weakref.WeakKeyDictionary[Any, asyncio.Semaphore]" = (
     weakref.WeakKeyDictionary()
 )
 
-_TEMP_UPLOAD_PREFIX = "liuhao-kb-upload-"
+_TEMP_UPLOAD_PREFIX = "jarvis-kb-upload-"
 
 
 def _upload_limiter() -> asyncio.Semaphore:

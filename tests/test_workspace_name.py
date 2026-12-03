@@ -1,4 +1,4 @@
-"""工作台名字配置（2026-11-12 G 组：产品改名 鎏灏 → 贾维斯，且名字可改）。
+"""工作台名字配置（2026-11-12 G 组：产品改名 贾维斯 → 贾维斯，且名字可改）。
 
 唯一事实源：``src/brand.py`` 的 ``resolve_brand`` / ``set_workspace_name``；
 出厂默认值来自 ``src/brand.json``（Jarvis · 贾维斯），用户改名后存在
@@ -25,7 +25,7 @@ from src.brand import (
 @pytest.fixture
 def isolated_settings(tmp_path, monkeypatch):
     settings_file = tmp_path / "workspace_settings.json"
-    monkeypatch.setenv("LIUHAO_WORKSPACE_SETTINGS_FILE", str(settings_file))
+    monkeypatch.setenv("JARVIS_WORKSPACE_SETTINGS_FILE", str(settings_file))
     return settings_file
 
 
@@ -74,7 +74,7 @@ def test_set_name_rejects_empty_and_too_long(isolated_settings):
 def test_corrupt_settings_file_falls_back_to_default(tmp_path, monkeypatch):
     settings_file = tmp_path / "workspace_settings.json"
     settings_file.write_text("{ not json", encoding="utf-8")
-    monkeypatch.setenv("LIUHAO_WORKSPACE_SETTINGS_FILE", str(settings_file))
+    monkeypatch.setenv("JARVIS_WORKSPACE_SETTINGS_FILE", str(settings_file))
     assert load_workspace_settings() == {}
     assert resolve_brand()["name_zh"] == "贾维斯"
 
@@ -107,11 +107,11 @@ def _root_client(tmp_path, monkeypatch):
     """真实网关 + 临时数据目录 + 首个注册账号（即根账号）。"""
     base = tmp_path
     for key, value in {
-        "LIUHAO_HUMAN_IDENTITIES_BACKEND": "file",
-        "LIUHAO_HUMAN_IDENTITIES_FILE": str(base / "identities.json"),
-        "LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY": "workspace-name-test-key",
-        "LIUHAO_AUTH_SECRETS_FILE": str(base / "auth_secrets.json"),
-        "LIUHAO_DATA_DIR": str(base / "data"),
+        "JARVIS_HUMAN_IDENTITIES_BACKEND": "file",
+        "JARVIS_HUMAN_IDENTITIES_FILE": str(base / "identities.json"),
+        "JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY": "workspace-name-test-key",
+        "JARVIS_AUTH_SECRETS_FILE": str(base / "auth_secrets.json"),
+        "JARVIS_DATA_DIR": str(base / "data"),
     }.items():
         monkeypatch.setenv(key, value)
     import src.kernels.identity as identity_module

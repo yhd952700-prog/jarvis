@@ -6,7 +6,7 @@
 用法::
 
     python packaging/brand_guard.py --payload dist/payload/app \
-        --iss dist/installer/build/liuhao.iss
+        --iss dist/installer/build/jarvis.iss
 
 退出码 0 表示通过；1 表示有违规项（逐条打印）。
 """
@@ -28,7 +28,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 #: 仓库内参与品牌门禁的文本（历史文档/证据不参与，避免把真实历史改成假历史）。
 REPO_SURFACES = (
     "LICENSE",
-    "installer/liuhao.iss",
+    "installer/jarvis.iss",
     "installer/assets/BEFORE-INSTALL.txt",
     "packaging/third-party-notices.template.txt",
     "pyproject.toml",
@@ -60,6 +60,9 @@ PAYLOAD_TEXT_SUFFIXES = (
 )
 
 #: 旧主名、错字、死域名。出现在任何受检文本里都直接失败。
+#: 注意：这里必须列旧名（LIUHAO X / 鎏灏 X / api.liuhao-ai-os.com），
+#: 门禁的职责是拦旧名；新品牌本无 X，绝不能把新名列进来——机械改名
+#: 曾把这张表改反（禁新名、放旧名），已按主线裁定恢复原值。
 FORBIDDEN = (
     "LIUHAO X",
     "鎏灏 X",
@@ -221,20 +224,20 @@ def scan(
         violations += _check_forbidden(rel, text)
         if rel in (
             "LICENSE",
-            "installer/liuhao.iss",
+            "installer/jarvis.iss",
             "installer/assets/BEFORE-INSTALL.txt",
             "packaging/third-party-notices.template.txt",
             "openapi.yaml",
         ):
             violations += _check_lockup(rel, text, lockup)
-        if rel in ("installer/liuhao.iss", "openapi.yaml"):
+        if rel in ("installer/jarvis.iss", "openapi.yaml"):
             violations += _check_version(rel, text, version)
 
     if not skip_repo:
         # 全仓逐行扫描：任何旧主名/错字/死域名都不能留在 installer/docs/前端/后端/打包脚本里。
         violations += _scan_repo_tree(repo_root)
 
-    iss_path = iss or (repo_root / "installer" / "liuhao.iss")
+    iss_path = iss or (repo_root / "installer" / "jarvis.iss")
     if iss_path.is_file():
         rel = str(iss_path)
         text = _read(iss_path)
@@ -282,7 +285,7 @@ def scan(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="品牌字面构建期硬门禁")
     parser.add_argument("--payload", default="", help="payload 的 app 根目录")
-    parser.add_argument("--iss", default="", help="本次实际编译的 liuhao.iss 副本")
+    parser.add_argument("--iss", default="", help="本次实际编译的 jarvis.iss 副本")
     parser.add_argument("--skip-repo", action="store_true", help="只查 payload（自测用）")
     args = parser.parse_args(argv)
 

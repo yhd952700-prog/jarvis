@@ -1,4 +1,4 @@
-"""Tests for the minimal LIUHAO developer CLI scaffold (src/cli).
+"""Tests for the minimal JARVIS developer CLI scaffold (src/cli).
 
 Read-only subcommands only. Tests build a throwaway synthetic audit DB and
 assert the CLI returns 0 and emits parseable JSON. Never touches the
@@ -63,7 +63,7 @@ def _make_audit_db(path: str, *, forked: bool = False) -> None:
 def test_build_parser_returns_parser():
     p = build_parser()
     assert p is not None
-    assert p.prog == "liuhao-cli"
+    assert p.prog == "jarvis-cli"
 
 
 def test_cli_audit_detect_clean(capsys):

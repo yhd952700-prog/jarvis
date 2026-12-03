@@ -1,4 +1,4 @@
-"""Stdlib-only reliability metric primitives for LIUHAO.
+"""Stdlib-only reliability metric primitives for JARVIS.
 
 Why stdlib-only: the existing ``src.observability.metrics`` already exports
 HTTP/provider/agent metrics to Prometheus via ``prometheus_client``. This module is a

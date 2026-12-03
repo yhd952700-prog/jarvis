@@ -1,5 +1,5 @@
 """
-Monday.com Integration Adapter for LiuHao AI OS.
+Monday.com Integration Adapter for Jarvis AI OS.
 
 Provides integration with Monday.com for boards management, items (CRUD),
 columns and column values, groups, workspaces, users, updates/comments,
@@ -194,7 +194,7 @@ class MondayBoardView:
 
 class MondayAdapter(BaseIntegrationAdapter):
     """
-    Monday.com integration adapter for LiuHao AI OS.
+    Monday.com integration adapter for Jarvis AI OS.
 
     Supports:
     - Boards management (create, list, get, delete)

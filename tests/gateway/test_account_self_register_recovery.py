@@ -28,19 +28,19 @@ NEW_PASSWORD = "selfreset456"
 def env(tmp_path, monkeypatch):
     base = tmp_path
     values = {
-        "LIUHAO_HUMAN_IDENTITIES_BACKEND": "file",
-        "LIUHAO_HUMAN_IDENTITIES_FILE": str(base / "identities.json"),
-        "LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY": "self-register-recovery-test-key",
-        "LIUHAO_AUTH_SECRETS_FILE": str(base / "auth_secrets.json"),
-        "LIUHAO_ACCOUNT_SETTINGS_FILE": str(base / "account_settings.json"),
-        "LIUHAO_ALERTS_STORE_PATH": str(base / "alerts.json"),
+        "JARVIS_HUMAN_IDENTITIES_BACKEND": "file",
+        "JARVIS_HUMAN_IDENTITIES_FILE": str(base / "identities.json"),
+        "JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY": "self-register-recovery-test-key",
+        "JARVIS_AUTH_SECRETS_FILE": str(base / "auth_secrets.json"),
+        "JARVIS_ACCOUNT_SETTINGS_FILE": str(base / "account_settings.json"),
+        "JARVIS_ALERTS_STORE_PATH": str(base / "alerts.json"),
         "AUDIT_DB_PATH": str(base / "audit_store.db"),
         "AUDIT_DB_BACKUP_PATH": str(base / "audit_store.db.backup"),
-        "LIUHAO_WORKSPACE_ROOT": str(base / "workspace"),
-        "LIUHAO_MODEL_CONFIG_DB": str(base / "model_config.sqlite3"),
-        "LIUHAO_MODEL_CONFIG_KEY_FILE": str(base / "model_config_key.bin"),
-        "LIUHAO_JWT_REVOCATION_DB": str(base / "jwt_revocation.db"),
-        "LIUHAO_DATA_DIR": str(base / "data"),
+        "JARVIS_WORKSPACE_ROOT": str(base / "workspace"),
+        "JARVIS_MODEL_CONFIG_DB": str(base / "model_config.sqlite3"),
+        "JARVIS_MODEL_CONFIG_KEY_FILE": str(base / "model_config_key.bin"),
+        "JARVIS_JWT_REVOCATION_DB": str(base / "jwt_revocation.db"),
+        "JARVIS_DATA_DIR": str(base / "data"),
     }
     for key, value in values.items():
         monkeypatch.setenv(key, value)
@@ -113,7 +113,7 @@ def _reset_headers() -> dict:
     from src.gateway import local_proof
 
     return {
-        "X-LiuHao-Reset-Proof": local_proof.issue_token(scope=local_proof.SCOPE_RESET)
+        "X-Jarvis-Reset-Proof": local_proof.issue_token(scope=local_proof.SCOPE_RESET)
     }
 
 
@@ -181,7 +181,7 @@ def test_self_registered_account_can_reissue_and_reset_own_password(env, caplog)
         registered = _self_register(client)
         assert registered.status_code == 200, registered.text
         first_code = registered.json()["recovery_code"]
-        # 0.4.6 新规矩（Joseph 2026-11-14）：自助注册后是 pending_approval，
+        # 0.4.6 新规矩（Hughes 2026-11-14）：自助注册后是 pending_approval，
         # 不再发登录令牌；须根账号在 a3m 批准后才能登录。
         assert "token" not in registered.json()
         approved = client.post(

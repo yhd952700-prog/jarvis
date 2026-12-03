@@ -204,7 +204,7 @@ def test_run_with_missing_ledger_reports_unreadable(tmp_path):
 
 
 def test_run_without_configured_ledger_reports_unconfigured(tmp_path, monkeypatch):
-    monkeypatch.delenv("LIUHAO_CONTENT_PATROL_LEDGER", raising=False)
+    monkeypatch.delenv("JARVIS_CONTENT_PATROL_LEDGER", raising=False)
     sent = []
     record = run_content_patrol(
         None,

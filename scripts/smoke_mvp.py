@@ -6,7 +6,7 @@
 
 前置：
     1. 本机 Ollama 已运行且已拉取 `.env` 指定的模型（默认 ``qwen2.5:3b``）。
-    2. gateway 已启动（最简单的方式是 ``scripts/start_liuhao.py``）：
+    2. gateway 已启动（最简单的方式是 ``scripts/start_jarvis.py``）：
        ``.venv/Scripts/python.exe -m uvicorn src.gateway.main:app --port 8080``
 
 用法：

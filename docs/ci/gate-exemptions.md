@@ -103,7 +103,7 @@ recording them here would be a stale entry:
   was `pending-owner`). Wired into `ci.yml:guardrails-extended`, which runs on
   every push; it needs no Docker and no browser. Its own verdict is still
   non-zero while the 11 findings (gate-variable candidates such as
-  `LIUHAO_CONSOLE_DIST`, plus unarmed seed gates) are unadjudicated — that is an
+  `JARVIS_CONSOLE_DIST`, plus unarmed seed gates) are unadjudicated — that is an
   honest repository verdict, not a wiring gap, so it does not belong here.
 - `verify_zero_caller_decision_functions.py` — report-only but has a non-zero
   path, so it was **wired** into `guardrails-extended`, not allowlisted.

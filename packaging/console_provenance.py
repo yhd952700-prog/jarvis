@@ -23,7 +23,7 @@ import shutil
 import subprocess
 
 BUILD_META_RELPATH = "console/console-build.json"
-BUILD_META_SCHEMA = "liuhao.console-build/1"
+BUILD_META_SCHEMA = "jarvis.console-build/1"
 
 #: 来源记录的两种口径。``source-build`` 是历史口径：控制台由 apps 前端源码
 #: 构建，记录锚 = 源码指纹。``canonical-dist`` 是前端两代对齐裁决（见

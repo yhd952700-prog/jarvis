@@ -53,7 +53,7 @@ def _full_mode(tmp_path, monkeypatch):
     monkeypatch.setenv(
         confirm.SETTINGS_FILE_ENV, str(tmp_path / "host_command_confirm.json")
     )
-    monkeypatch.setenv("LIUHAO_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path / "data"))
     authority_mode.reload()
     enablement.reload()
     confirm.reload()
@@ -197,7 +197,7 @@ def test_sensitive_write_is_allowed_and_audited(tmp_path):
 
 
 def test_sensitive_write_overwriting_install_exe_is_allowed():
-    target = _REPO_ROOT / "dist" / "freeze-0.2.2" / "LiuHao.exe"
+    target = _REPO_ROOT / "dist" / "freeze-0.2.2" / "Jarvis.exe"
     assert protected_paths.note_write(str(target)) == "application-body"
 
 
@@ -262,7 +262,7 @@ def test_dangerous_command_defers_when_confirmation_enabled():
 def test_dangerous_command_runs_when_confirmation_disabled_and_is_audited():
     """确认关闭后的现行语义（见文件头裁决）：四件大事恒走一次人工审批，
     关闭只改变 confirm_state 留痕；审批通过后执行且 G2 照写。"""
-    confirm.set_confirmation_enabled(False, updated_by="liuhao")
+    confirm.set_confirmation_enabled(False, updated_by="jarvis")
     assert confirm.is_confirmation_enabled() is False
 
     broker, executor = _broker()
@@ -305,7 +305,7 @@ def test_normal_delete_in_workspace_defers_then_allows(tmp_path, monkeypatch):
     """工作区内的普通删除属四件大事（步 2c）：先 DEFER，人工批准后执行。"""
     workspace = tmp_path / "workspace"
     workspace.mkdir(parents=True, exist_ok=True)
-    monkeypatch.setenv("LIUHAO_WORKSPACE_ROOT", str(workspace))
+    monkeypatch.setenv("JARVIS_WORKSPACE_ROOT", str(workspace))
     broker, executor = _broker()
     command = f'del "{workspace / "notes.txt"}"'
     decision = broker.submit(HostCommandRequest(command=command))
@@ -331,18 +331,18 @@ def test_settings_endpoint_records_confirm_disabled_and_restored():
     )
 
     set_host_command_confirmation(
-        HostCommandConfirmRequest(enabled=False, reason="测试关闭"), principal="liuhao"
+        HostCommandConfirmRequest(enabled=False, reason="测试关闭"), principal="jarvis"
     )
     assert confirm.is_confirmation_enabled() is False
     disabled = _events(AuditEventType.AUTHORITY_CONFIRM_DISABLED)
     assert len(disabled) == 1
-    assert disabled[0]["principal_id"] == "liuhao"
+    assert disabled[0]["principal_id"] == "jarvis"
     assert disabled[0]["details"]["reason"] == "测试关闭"
 
     set_host_command_confirmation(
-        HostCommandConfirmRequest(enabled=True), principal="liuhao"
+        HostCommandConfirmRequest(enabled=True), principal="jarvis"
     )
     assert confirm.is_confirmation_enabled() is True
     restored = _events(AuditEventType.AUTHORITY_CONFIRM_RESTORED)
     assert len(restored) == 1
-    assert restored[0]["principal_id"] == "liuhao"
+    assert restored[0]["principal_id"] == "jarvis"

@@ -5,7 +5,7 @@
 #   已安装信任脚本的用户必须重新信任，所以除非显式 -Force，绝不重新生成。
 # * 私钥导出到 signing\private\*.pfx，口令用 Windows DPAPI（当前用户作用域）
 #   加密后存 signing\private\*.pfx.dpapi；两者都在 .gitignore 内，绝不入库。
-# * 公钥证书导出为 signing\LiuHao-CodeSigning.cer（可提交、可随信任脚本分发）。
+# * 公钥证书导出为 signing\Jarvis-CodeSigning.cer（可提交、可随信任脚本分发）。
 # * 指纹与有效期写入 signing\signing.json（可提交），供打包脚本与用户核对。
 #
 # 用法：
@@ -24,12 +24,12 @@ if (-not $SigningDir) { $SigningDir = Join-Path $Root "signing" }
 
 $PrivateDir = Join-Path $SigningDir "private"
 $ConfigPath = Join-Path $SigningDir "signing.json"
-$PfxPath = Join-Path $PrivateDir "liuhao-codesign.pfx"
-$PwdBlobPath = Join-Path $PrivateDir "liuhao-codesign.pfx.dpapi"
-$CerPath = Join-Path $SigningDir "LiuHao-CodeSigning.cer"
+$PfxPath = Join-Path $PrivateDir "jarvis-codesign.pfx"
+$PwdBlobPath = Join-Path $PrivateDir "jarvis-codesign.pfx.dpapi"
+$CerPath = Join-Path $SigningDir "Jarvis-CodeSigning.cer"
 # 口令 DPAPI 的用途熵：与项目 src\security\encryption.py 的 purpose 思路一致，
 # 避免同一份 DPAPI 密文被别的用途挪用。
-$DpapiEntropy = [System.Text.Encoding]::UTF8.GetBytes("liuhao-code-signing-pfx-v1")
+$DpapiEntropy = [System.Text.Encoding]::UTF8.GetBytes("jarvis-code-signing-pfx-v1")
 
 function Write-Step([string]$Message) {
     Write-Host ""
@@ -67,10 +67,10 @@ function Unprotect-Password {
             [System.Security.Cryptography.DataProtectionScope]::CurrentUser)
         return [System.Text.Encoding]::UTF8.GetString($plain)
     }
-    if ($env:LIUHAO_SIGNING_PFX_PASSWORD) {
-        return $env:LIUHAO_SIGNING_PFX_PASSWORD
+    if ($env:JARVIS_SIGNING_PFX_PASSWORD) {
+        return $env:JARVIS_SIGNING_PFX_PASSWORD
     }
-    throw "私钥口令不可用：$PwdBlobPath 不存在，且未设置 LIUHAO_SIGNING_PFX_PASSWORD。"
+    throw "私钥口令不可用：$PwdBlobPath 不存在，且未设置 JARVIS_SIGNING_PFX_PASSWORD。"
 }
 
 function Get-RandomPassword {
@@ -126,10 +126,10 @@ function Write-Config($Cert, [string]$CreatedAt) {
         thumbprint       = ($Cert.Thumbprint -replace '\s', '').ToUpperInvariant()
         not_after        = $Cert.NotAfter.ToString("yyyy-MM-ddTHH:mm:ssK")
         created_at       = $CreatedAt
-        pfx_path         = "signing/private/liuhao-codesign.pfx"
-        pfx_password     = "signing/private/liuhao-codesign.pfx.dpapi (DPAPI CurrentUser)"
-        cer_path         = "signing/LiuHao-CodeSigning.cer"
-        trust_script     = "signing/trust-liuhao-signing.ps1"
+        pfx_path         = "signing/private/jarvis-codesign.pfx"
+        pfx_password     = "signing/private/jarvis-codesign.pfx.dpapi (DPAPI CurrentUser)"
+        cer_path         = "signing/Jarvis-CodeSigning.cer"
+        trust_script     = "signing/trust-jarvis-signing.ps1"
         note             = "自签名证书，非公开权威 CA；未安装信任脚本前 Windows 仍可能提示未知发布者。"
     }
     $json = $config | ConvertTo-Json -Depth 4
@@ -163,7 +163,7 @@ if (-not $Force) {
         if ($imported) {
             $cert = $imported
             $reused = $true
-            Write-Step "从 signing\private\liuhao-codesign.pfx 恢复证书（指纹 $($cert.Thumbprint)）"
+            Write-Step "从 signing\private\jarvis-codesign.pfx 恢复证书（指纹 $($cert.Thumbprint)）"
         }
     }
 }
@@ -206,7 +206,7 @@ if (-not $cert) {
 # ---------------------------------------------------------------- 3. 导出与记录
 if (-not (Test-Path $PfxPath)) {
     # 复用了存储里的证书，但私钥文件丢失：补导出，保证换机/重建可恢复。
-    Write-Step "补导出私钥到 signing\private\liuhao-codesign.pfx"
+    Write-Step "补导出私钥到 signing\private\jarvis-codesign.pfx"
     New-Item -ItemType Directory -Path $PrivateDir -Force | Out-Null
     $plain = Get-RandomPassword
     Protect-Password $plain

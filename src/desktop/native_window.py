@@ -32,8 +32,8 @@ from src.version import APP_VERSION
 logger = logging.getLogger(__name__)
 
 #: 前端会话在 localStorage 里的键名（必须与 apps/console 的 auth.ts 一致）。
-SESSION_STORAGE_KEY = "liuhao.session"
-LAST_PRINCIPAL_KEY = "liuhao.last_principal"
+SESSION_STORAGE_KEY = "jarvis.session"
+LAST_PRINCIPAL_KEY = "jarvis.last_principal"
 
 
 def session_bootstrap_js(session: dict[str, Any]) -> str:
@@ -60,13 +60,13 @@ def auth_hook_js() -> str:
     * 登录/自助注册成功 → ``pywebview.api.remember_login(principal, secret, token)``；
     * 任意退出登录 → ``pywebview.api.signed_out()``。
     钩子不改前端代码，只在桌面窗口内包裹 ``window.fetch``；页面刷新后重新安装，
-    用 ``__liuhaoDesktopAuthHook`` 防重复。凭据只随本次请求交给本机 Python，
+    用 ``__jarvisDesktopAuthHook`` 防重复。凭据只随本次请求交给本机 Python，
     不写 console、不写 localStorage 的额外键。
     """
     return r"""
 (function(){
-  if (window.__liuhaoDesktopAuthHook) return true;
-  window.__liuhaoDesktopAuthHook = true;
+  if (window.__jarvisDesktopAuthHook) return true;
+  window.__jarvisDesktopAuthHook = true;
   var original = window.fetch;
   if (!original) return true;
   window.fetch = function(input, init){
@@ -132,7 +132,7 @@ def clear_session_js() -> str:
 #:
 #: 版本号取自 ``src/version.py`` 的 ``APP_VERSION``：升级版本时自动跟随，
 #: 不在 UA 里写死一个和产品版本对不上的数字（旧实现写死 ``/1.0``）。
-DESKTOP_UA_TOKEN = f"LiuHaoDesktopShell/{APP_VERSION}"
+DESKTOP_UA_TOKEN = f"JarvisDesktopShell/{APP_VERSION}"
 #: 保留 Windows + WebView2 的常规 UA 外形，只在末尾追加身份标记。
 DESKTOP_USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "

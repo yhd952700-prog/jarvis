@@ -131,11 +131,11 @@ def test_gateway_entry_passes_a_mapping_to_uvicorn(
     monkeypatch.setattr(entry.uvicorn, "Server", _NoRunServer)
     monkeypatch.setattr(entry, "resolve_timeout_options", lambda: {})
     monkeypatch.setattr(entry, "LOG_DIR", tmp_path)
-    monkeypatch.setenv("LIUHAO_LOG_CONFIG", str(DEFAULT_LOG_CONFIG))
+    monkeypatch.setenv("JARVIS_LOG_CONFIG", str(DEFAULT_LOG_CONFIG))
     monkeypatch.setenv("HOST", "127.0.0.1")
     monkeypatch.setenv("PORT", "8080")
     # 单实例锁按数据目录生效：用临时目录，避免与同机真实/并行实例抢锁。
-    monkeypatch.setenv("LIUHAO_INSTANCE_ROOT", str(tmp_path / "instance"))
+    monkeypatch.setenv("JARVIS_INSTANCE_ROOT", str(tmp_path / "instance"))
 
     assert entry.main() == 0
     assert isinstance(captured.get("log_config"), dict)
@@ -143,7 +143,7 @@ def test_gateway_entry_passes_a_mapping_to_uvicorn(
 
 def test_env_override_points_at_the_installed_copy(monkeypatch, tmp_path) -> None:
     installed = tmp_path / "config" / "logging.yaml"
-    monkeypatch.setenv("LIUHAO_LOG_CONFIG", str(installed))
+    monkeypatch.setenv("JARVIS_LOG_CONFIG", str(installed))
     assert resolve_log_config_path(DEFAULT_LOG_CONFIG) == installed
 
 
@@ -152,7 +152,7 @@ def test_launcher_does_not_hand_the_path_to_uvicorn_cli() -> None:
 
     那样做等于把 cp936 读取重新引回真实入口；改走 ``python -m src.gateway``。
     """
-    source = (REPO_ROOT / "scripts" / "start_liuhao.py").read_text(encoding="utf-8")
+    source = (REPO_ROOT / "scripts" / "start_jarvis.py").read_text(encoding="utf-8")
     child_block = source.split("gateway_env = dict(os.environ)")[1].split(
         "_wait_gateway_ready"
     )[0]

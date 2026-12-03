@@ -10,7 +10,7 @@
 
 扫描对象
 --------
-* ``liuhao.log`` / ``error.log`` / ``desktop-gateway.log``（含 ``.1`` 等轮转备份）；
+* ``jarvis.log`` / ``error.log`` / ``desktop-gateway.log``（含 ``.1`` 等轮转备份）；
 * 诊断包 ``*.zip``（逐个成员读取，白名单外也一样扫）；
 * ``audit_store.db`` 的 ``audit_events.details``（审计库是证据库，不能藏明文）。
 
@@ -62,9 +62,9 @@ if str(_REPO_ROOT) not in sys.path:
 from src.common.leak_scan import format_hits, scan_text  # noqa: E402
 
 #: 只扫这三类应用日志（与用户实际会转发的文件一致）。
-LOG_NAMES = ("liuhao.log", "error.log", "desktop-gateway.log")
+LOG_NAMES = ("jarvis.log", "error.log", "desktop-gateway.log")
 
-#: 轮转备份命名：``liuhao.log.1`` / ``error.log.3``。
+#: 轮转备份命名：``jarvis.log.1`` / ``error.log.3``。
 _BACKUP_SUFFIX = re.compile(r"^\.\d+$")
 
 
@@ -94,22 +94,22 @@ class Result:
 
 
 def _default_data_dir() -> Path:
-    raw = (os.environ.get("LIUHAO_DATA_DIR") or "").strip()
+    raw = (os.environ.get("JARVIS_DATA_DIR") or "").strip()
     if raw:
         return Path(raw).expanduser().resolve()
     base = os.environ.get("LOCALAPPDATA") or str(Path.home())
-    return (Path(base) / "LiuHao" / "data").resolve()
+    return (Path(base) / "Jarvis" / "data").resolve()
 
 
 def _diagnostics_dirs() -> list[Path]:
     dirs: list[Path] = []
-    override = (os.environ.get("LIUHAO_DIAGNOSTICS_DIR") or "").strip()
+    override = (os.environ.get("JARVIS_DIAGNOSTICS_DIR") or "").strip()
     if override:
         dirs.append(Path(override).expanduser())
     local = (os.environ.get("LOCALAPPDATA") or "").strip()
     if local:
-        dirs.append(Path(local) / "LiuHao" / "diagnostics")
-    dirs.append(Path.home() / "LiuHao" / "diagnostics")
+        dirs.append(Path(local) / "Jarvis" / "diagnostics")
+    dirs.append(Path.home() / "Jarvis" / "diagnostics")
     return dirs
 
 
@@ -374,7 +374,7 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--data-dir",
         type=Path,
         default=None,
-        help="数据目录（默认 LIUHAO_DATA_DIR 或 %%LOCALAPPDATA%%\\LiuHao\\data）。",
+        help="数据目录（默认 JARVIS_DATA_DIR 或 %%LOCALAPPDATA%%\\Jarvis\\data）。",
     )
     parser.add_argument(
         "--no-data-dir",
@@ -400,7 +400,7 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         type=Path,
         action="append",
         default=[],
-        help="诊断包所在目录（默认 %%LOCALAPPDATA%%\\LiuHao\\diagnostics）。",
+        help="诊断包所在目录（默认 %%LOCALAPPDATA%%\\Jarvis\\diagnostics）。",
     )
     parser.add_argument(
         "--extra",

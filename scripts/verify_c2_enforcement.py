@@ -42,7 +42,7 @@ sys.path.insert(0, str(REPO_ROOT))
 # the suite. The gate semantics are untouched: this only supplies the audit
 # channel a real deployment supplies via ``AUDIT_DB_PATH``.
 if not os.environ.get("AUDIT_DB_PATH"):
-    _audit_dir = tempfile.mkdtemp(prefix="liuhao_c2_audit_")
+    _audit_dir = tempfile.mkdtemp(prefix="jarvis_c2_audit_")
     os.environ["AUDIT_DB_PATH"] = os.path.join(_audit_dir, "audit.db")
 
 SRC_DIR = REPO_ROOT / "src"

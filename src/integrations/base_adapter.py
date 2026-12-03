@@ -1,5 +1,5 @@
 """
-Base Integration Adapter for LiuHao AI OS.
+Base Integration Adapter for Jarvis AI OS.
 
 Provides the abstract base class that all integration adapters must extend,
 along with common utilities for authentication, rate limiting, error handling,
@@ -176,7 +176,7 @@ def _wrap_write_method(method_name: str, fn: Any) -> Any:
 
 class BaseIntegrationAdapter(ABC):
     """
-    Abstract base class for all integration adapters in LiuHao AI OS.
+    Abstract base class for all integration adapters in Jarvis AI OS.
 
     Provides common interface methods, authentication handling,
     rate limiting, error handling, and request/response logging.
@@ -205,7 +205,7 @@ class BaseIntegrationAdapter(ABC):
         self._rate_limit_hits: int = 0
         self._last_error: Optional[str] = None
         self._logger = logging.getLogger(
-            f"liuhao.integrations.{config.name}"
+            f"jarvis.integrations.{config.name}"
         )
         self._session: Optional[Any] = None
 

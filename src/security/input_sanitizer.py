@@ -1,5 +1,5 @@
 """
-Input sanitization and validation for LiuHao AI OS.
+Input sanitization and validation for Jarvis AI OS.
 
 Provides SQL injection prevention, XSS prevention, command injection
 prevention, path traversal prevention, input validation (type, length,

@@ -12,7 +12,7 @@
   1. 每条记录必须齐备 `required_fields`（14 项）且非空；
   2. `id` 形如 LHX-OSS-#### 且**全库唯一**（跨文件）；
   3. `source_platform` 必须存在于 `sources.yaml` 的 id 集合；
-  4. 枚举字段合法：`enhances_liuhao` ∈ yes|partial|no、`needs_refactor` 以 none|light|heavy 起头、
+  4. 枚举字段合法：`enhances_jarvis` ∈ yes|partial|no、`needs_refactor` 以 none|light|heavy 起头、
      `adoption_decision` ∈ 四值；
   5. `commercial_risk`、`security_risk` 必须以 low|medium|high 起头；
   6. `license` 必须可判定：命中 SPDX 清单（或 SPDX 表达式）即通过；
@@ -215,8 +215,8 @@ def main(cap_dir: Path = None) -> int:
                     f"{where}: source_platform={entry.get('source_platform')!r} 不在 sources.yaml"
                 )
 
-            if _normalise_bool(entry.get("enhances_liuhao")) not in ENHANCES:
-                failures.append(f"{where}: enhances_liuhao={entry.get('enhances_liuhao')!r} 非法")
+            if _normalise_bool(entry.get("enhances_jarvis")) not in ENHANCES:
+                failures.append(f"{where}: enhances_jarvis={entry.get('enhances_jarvis')!r} 非法")
 
             nr = str(entry.get("needs_refactor"))
             if not nr.startswith(NEEDS_REFACTOR):

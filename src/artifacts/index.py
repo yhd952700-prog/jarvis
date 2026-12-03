@@ -12,7 +12,7 @@
 * **目标历史**：``src/gateway/ai_management.py:1004`` 的 ``_collect_artifacts``
   把 ``capability_id == "file_write"`` 的已完成任务汇总成
   ``goal_entry["artifacts"]``（去重后的工作区相对路径字符串），随目标一起
-  落 ``.liuhao_goals.json``。它丢掉了任务级归属，也没有哈希/版本。
+  落 ``.jarvis_goals.json``。它丢掉了任务级归属，也没有哈希/版本。
 * **文件面**：``src/gateway/files.py`` 只读浏览目录与文件内容，没有索引。
 
 因此当前能回答「这次执行产出了什么吗？」只能靠反序列化目标 JSON 的一段
@@ -107,15 +107,15 @@ CREATE INDEX IF NOT EXISTS idx_artifact_path
 def default_index_path() -> str:
     """未显式指定时的索引库位置。
 
-    ``LIUHAO_WORKSPACE_ROOT`` > ``LIUHAO_DATA_DIR`` > ``<repo_root>``
+    ``JARVIS_WORKSPACE_ROOT`` > ``JARVIS_DATA_DIR`` > ``<repo_root>``
     （与执行 journal / 目标历史同一套解析，见 ``src.common.data_paths``）。
     """
     repo_root = os.path.dirname(
         os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     )
     return resolve_store_path(
-        "liuhao_artifacts.db",
-        os.path.join(repo_root, ".liuhao_artifacts.db"),
+        "jarvis_artifacts.db",
+        os.path.join(repo_root, ".jarvis_artifacts.db"),
         workspace=True,
     )
 
@@ -400,7 +400,7 @@ class ArtifactIndex:
                 root = reported
         if not root:
             # 调用方（内核层）不许反向 import src.ai，产物索引是本层模块，
-            # 由这里解析默认工作区根即可（与 LIUHAO_WORKSPACE_ROOT 同一口径）。
+            # 由这里解析默认工作区根即可（与 JARVIS_WORKSPACE_ROOT 同一口径）。
             from src.ai.workspace import workspace_root
 
             root = workspace_root()
@@ -469,7 +469,7 @@ class ArtifactIndex:
         workspace_root: Optional[str] = None,
         source: str = "goal_json",
     ) -> Dict[str, int]:
-        """把 ``.liuhao_goals.json`` 里每条目标的 ``artifacts`` 灌进索引。
+        """把 ``.jarvis_goals.json`` 里每条目标的 ``artifacts`` 灌进索引。
 
         这份 JSON 的顶层是 ``{goal_id: entry}``（见
         ``src/gateway/ai_management.py:325`` 的 ``_save_goals``）。goal 级产物

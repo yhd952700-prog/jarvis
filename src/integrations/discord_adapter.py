@@ -1,5 +1,5 @@
 """
-Discord Integration Adapter for LiuHao AI OS.
+Discord Integration Adapter for Jarvis AI OS.
 
 Provides integration with Discord for sending/receiving messages,
 embeds and rich content, slash commands, server/user management,
@@ -175,7 +175,7 @@ class DiscordGuild:
 
 class DiscordAdapter(BaseIntegrationAdapter):
     """
-    Discord integration adapter for LiuHao AI OS.
+    Discord integration adapter for Jarvis AI OS.
 
     Supports:
     - Sending messages to channels and DMs
@@ -762,7 +762,7 @@ class DiscordAdapter(BaseIntegrationAdapter):
         headers = {
             "Authorization": f"Bot {token}",
             "Content-Type": "application/json",
-            "User-Agent": "LiuHao-AI-OS (https://liuhao.ai, 1.0)",
+            "User-Agent": "Jarvis-AI-OS (https://jarvis.ai, 1.0)",
         }
 
         body_str = json.dumps(json_body) if json_body else ""

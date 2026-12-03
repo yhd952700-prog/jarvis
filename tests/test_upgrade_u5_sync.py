@@ -25,15 +25,15 @@ OWNER = "sync-owner"
 
 @contextmanager
 def data_dir(path):
-    old = os.environ.get("LIUHAO_DATA_DIR")
-    os.environ["LIUHAO_DATA_DIR"] = str(path)
+    old = os.environ.get("JARVIS_DATA_DIR")
+    os.environ["JARVIS_DATA_DIR"] = str(path)
     try:
         yield
     finally:
         if old is None:
-            os.environ.pop("LIUHAO_DATA_DIR", None)
+            os.environ.pop("JARVIS_DATA_DIR", None)
         else:
-            os.environ["LIUHAO_DATA_DIR"] = old
+            os.environ["JARVIS_DATA_DIR"] = old
 
 
 class FakeKnowledge:
@@ -105,8 +105,8 @@ def _seed_side_a(a: Side) -> None:
         "id": "bot-1", "name": "小销", "job": "销售助理", "group_id": "group-1",
         "created_at": "2026-01-01T09:00:00+00:00", "updated_at": "2026-01-01T09:00:00+00:00",
     })
-    a.conversations.append("liuhao-sync-owner-s1", 1, "user", "你好", owner_principal=OWNER)
-    a.conversations.append("liuhao-sync-owner-s1", 1, "assistant", "你好，请问需要什么帮助？", owner_principal=OWNER)
+    a.conversations.append("jarvis-sync-owner-s1", 1, "user", "你好", owner_principal=OWNER)
+    a.conversations.append("jarvis-sync-owner-s1", 1, "assistant", "你好，请问需要什么帮助？", owner_principal=OWNER)
     a.knowledge.docs["doc-1"] = {
         "title": "报价须知", "source": "manual", "text": "报价有效期 7 天。",
         "updated_at": "2026-01-01T09:00:00+00:00",
@@ -132,7 +132,7 @@ def test_a_to_b_full_sync(sides):
     assert bot is not None and bot["name"] == "小销" and bot["group_id"] == "group-1"
     group = b.workbench.get_group([OWNER], "group-1")
     assert group is not None and group["name"] == "销售组"
-    turns = b.conversations.load_turns("liuhao-sync-owner-s1")
+    turns = b.conversations.load_turns("jarvis-sync-owner-s1")
     assert [t["content"] for t in turns] == ["你好", "你好，请问需要什么帮助？"]
     assert b.knowledge.docs["doc-1"]["text"] == "报价有效期 7 天。"
     with data_dir(b.root):
@@ -149,11 +149,11 @@ def test_b_edit_flows_back_to_a(sides):
         "id": "bot-1", "name": "小销 Pro", "job": "销售助理", "group_id": "group-1",
         "created_at": "2026-01-01T09:00:00+00:00", "updated_at": "2026-01-02T09:00:00+00:00",
     })
-    b.conversations.append("liuhao-sync-owner-s1", 2, "user", "再帮我查一下库存", owner_principal=OWNER)
+    b.conversations.append("jarvis-sync-owner-s1", 2, "user", "再帮我查一下库存", owner_principal=OWNER)
     report = a.apply(b.bundle())
     assert report["applied"] >= 1
     assert a.workbench.get_bot([OWNER], "bot-1")["name"] == "小销 Pro"
-    contents = [t["content"] for t in a.conversations.load_turns("liuhao-sync-owner-s1")]
+    contents = [t["content"] for t in a.conversations.load_turns("jarvis-sync-owner-s1")]
     assert "再帮我查一下库存" in contents and len(contents) == 3
 
 
@@ -195,11 +195,11 @@ def test_conversation_divergent_turn_conflicts_not_overwritten(sides):
     _seed_side_a(a)
     b.apply(a.bundle())
     # B 在同一 (turn, role) 写了不同内容（分叉）→ A 合并时只留痕不覆盖。
-    b.conversations.append("liuhao-sync-owner-s1", 1, "user", "被改掉的问题", owner_principal=OWNER)
+    b.conversations.append("jarvis-sync-owner-s1", 1, "user", "被改掉的问题", owner_principal=OWNER)
     # append 是追加语义：B 本地会出现两条 (1, user)；同步包按 B 的 load_turns
     # 顺序携带，A 侧同 key 已有不同内容 → 冲突留痕。
     report = a.apply(b.bundle())
-    a_contents = [t["content"] for t in a.conversations.load_turns("liuhao-sync-owner-s1")]
+    a_contents = [t["content"] for t in a.conversations.load_turns("jarvis-sync-owner-s1")]
     assert a_contents[0] == "你好"
     assert any(c["kind"] == "conversations" for c in report["conflicts"])
 

@@ -1,5 +1,5 @@
 """
-反思循环 (Reflection Loop) - LiuHao AI OS 高级示例
+反思循环 (Reflection Loop) - Jarvis AI OS 高级示例
 
 本示例演示反思与自我改进机制：
 1. 迭代式精炼
@@ -535,7 +535,7 @@ def demo_reflection_journal():
 def main():
     """运行所有反思循环示例。"""
     print("\n" + "█" * 60)
-    print("  LiuHao AI OS - 反思循环与自我改进")
+    print("  Jarvis AI OS - 反思循环与自我改进")
     print("█" * 60)
 
     try:

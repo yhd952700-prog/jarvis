@@ -19,7 +19,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence
 
 from src.common.atomic_write import atomic_write_text
 
-SCHEMA = "liuhao.selfevolution.evidence/1"
+SCHEMA = "jarvis.selfevolution.evidence/1"
 
 REQUIRED_FIELDS: Sequence[str] = (
     "schema",

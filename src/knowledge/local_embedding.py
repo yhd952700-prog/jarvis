@@ -40,7 +40,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 from ..common.engines import data_dir
 from .embedding import EmbeddingUnavailableError
 
-logger = logging.getLogger("liuhao.knowledge.local_embedding")
+logger = logging.getLogger("jarvis.knowledge.local_embedding")
 
 #: 对外身份（abstention 校准与索引台账都按 ``name:model`` 认它）。
 PROVIDER_NAME = "local"

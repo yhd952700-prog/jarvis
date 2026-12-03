@@ -28,7 +28,7 @@ from http.server import BaseHTTPRequestHandler
 import pytest
 from fastapi.testclient import TestClient
 
-from src.ai.liuhao import LiuHaoAssistant
+from src.ai.jarvis import JarvisAssistant
 from src.ai.providers import OpenAIProvider
 from src.gateway import chat as chat_module
 from src.gateway.main import get_app
@@ -132,7 +132,7 @@ def _retry_short_timeouts(monkeypatch):
 
     ``providers.py`` 默认阈值 5 秒（用户把超时压短就是明确要求"别让我等"），
     0.6 秒下重试路径根本不会被走到。这里用产品自带的官方开关
-    ``LIUHAO_RETRY_MIN_TIMEOUT_SECONDS=0``（"任何超时都照常重试"）开启重试，
+    ``JARVIS_RETRY_MIN_TIMEOUT_SECONDS=0``（"任何超时都照常重试"）开启重试，
     产品默认值与断言都不动。
     """
     from src.ai.providers import RETRY_MIN_TIMEOUT_ENV
@@ -174,7 +174,7 @@ def _run_stream(
     if setup is not None:
         # 让 stub 能在"刚好开始处理某次上游请求"时读取当时的用量行数。
         setup(server, recorded)
-    assistant = LiuHaoAssistant(name="liuhao-test", provider=_provider(server))
+    assistant = JarvisAssistant(name="jarvis-test", provider=_provider(server))
     monkeypatch.setattr(chat_module, "get_assistant", lambda *a, **k: assistant)
     monkeypatch.setattr(
         chat_module, "record_usage", lambda **kwargs: recorded.append(kwargs) or True

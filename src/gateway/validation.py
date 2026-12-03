@@ -1,5 +1,5 @@
 """
-Request Validation for LiuHao AI OS Gateway
+Request Validation for Jarvis AI OS Gateway
 
 Provides:
 - Pydantic models for all request/response validation

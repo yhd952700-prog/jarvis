@@ -1,5 +1,5 @@
 """
-QR Code Generation Plugin for LiuHao AI OS
+QR Code Generation Plugin for Jarvis AI OS
 
 Provides QR code generation from text/URL, configurable size and error
 correction, multiple output formats, and QR code reading interface.
@@ -66,7 +66,7 @@ class QRCodePlugin(BasePlugin):
             name="qrcode",
             version="1.0.0",
             description="QR code generation and reading plugin",
-            author="LiuHao AI OS Team",
+            author="Jarvis AI OS Team",
             categories=["utility", "image", "qrcode"],
             keywords=["qrcode", "qr", "barcode", "generate", "scan"],
             requires_internet=False,

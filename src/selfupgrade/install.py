@@ -28,7 +28,7 @@ from .models import SmokeResult
 
 def resolve_pwsh() -> str:
     for candidate in (
-        os.environ.get("LIUHAO_PWSH", ""),
+        os.environ.get("JARVIS_PWSH", ""),
         r"D:\cache\pwsh\pwsh.exe",
         shutil.which("pwsh.exe") or "",
         shutil.which("powershell.exe") or "",
@@ -107,8 +107,8 @@ def start_installed(
     if not runtime or not launcher.is_file():
         return None
     env = dict(os.environ)
-    env["LIUHAO_ALLOW_ENV_OVERRIDE"] = "1"
-    env["LIUHAO_DATA_DIR"] = str(data_dir)
+    env["JARVIS_ALLOW_ENV_OVERRIDE"] = "1"
+    env["JARVIS_DATA_DIR"] = str(data_dir)
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     proc = subprocess.Popen(
         [str(runtime), "-u", str(launcher), "--skip-wizard", "--api-port", str(port)],
@@ -151,7 +151,7 @@ def check_console_pages(
         if started_here is None:
             return "not_verified", f"端口 {port} 实例未能拉起，六页面未验证"
     env = dict(os.environ)
-    env["LIUHAO_PAGES_PASSWORD"] = password
+    env["JARVIS_PAGES_PASSWORD"] = password
     try:
         proc = subprocess.run(
             [

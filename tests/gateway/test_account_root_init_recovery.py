@@ -27,18 +27,18 @@ NEW_PASSWORD = "resetpass456"
 def env(tmp_path, monkeypatch):
     base = tmp_path
     values = {
-        "LIUHAO_HUMAN_IDENTITIES_BACKEND": "file",
-        "LIUHAO_HUMAN_IDENTITIES_FILE": str(base / "identities.json"),
-        "LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY": "root-init-test-key",
-        "LIUHAO_AUTH_SECRETS_FILE": str(base / "auth_secrets.json"),
-        "LIUHAO_ACCOUNT_SETTINGS_FILE": str(base / "account_settings.json"),
-        "LIUHAO_ALERTS_STORE_PATH": str(base / "alerts.json"),
+        "JARVIS_HUMAN_IDENTITIES_BACKEND": "file",
+        "JARVIS_HUMAN_IDENTITIES_FILE": str(base / "identities.json"),
+        "JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY": "root-init-test-key",
+        "JARVIS_AUTH_SECRETS_FILE": str(base / "auth_secrets.json"),
+        "JARVIS_ACCOUNT_SETTINGS_FILE": str(base / "account_settings.json"),
+        "JARVIS_ALERTS_STORE_PATH": str(base / "alerts.json"),
         "AUDIT_DB_PATH": str(base / "audit_store.db"),
         "AUDIT_DB_BACKUP_PATH": str(base / "audit_store.db.backup"),
-        "LIUHAO_WORKSPACE_ROOT": str(base / "workspace"),
-        "LIUHAO_MODEL_CONFIG_DB": str(base / "model_config.sqlite3"),
-        "LIUHAO_MODEL_CONFIG_KEY_FILE": str(base / "model_config_key.bin"),
-        "LIUHAO_JWT_REVOCATION_DB": str(base / "jwt_revocation.db"),
+        "JARVIS_WORKSPACE_ROOT": str(base / "workspace"),
+        "JARVIS_MODEL_CONFIG_DB": str(base / "model_config.sqlite3"),
+        "JARVIS_MODEL_CONFIG_KEY_FILE": str(base / "model_config_key.bin"),
+        "JARVIS_JWT_REVOCATION_DB": str(base / "jwt_revocation.db"),
     }
     for key, value in values.items():
         monkeypatch.setenv(key, value)
@@ -51,12 +51,12 @@ def _proof_headers(kind: str = "handoff") -> dict:
 
     if kind == "handoff":
         return {
-            "X-LiuHao-Local-Proof": local_proof.issue_token(
+            "X-Jarvis-Local-Proof": local_proof.issue_token(
                 scope=local_proof.SCOPE_HANDOFF
             )
         }
     return {
-        "X-LiuHao-Reset-Proof": local_proof.issue_token(scope=local_proof.SCOPE_RESET)
+        "X-Jarvis-Reset-Proof": local_proof.issue_token(scope=local_proof.SCOPE_RESET)
     }
 
 
@@ -102,8 +102,8 @@ def test_failed_credential_write_persists_nothing_and_retry_completes(env, monke
         manager = get_identity_manager()
         assert manager.account_root() is None
         assert manager.get_identity_by_principal("alice") is None
-        assert not Path(env["LIUHAO_HUMAN_IDENTITIES_FILE"]).exists()
-        assert not Path(env["LIUHAO_AUTH_SECRETS_FILE"]).exists()
+        assert not Path(env["JARVIS_HUMAN_IDENTITIES_FILE"]).exists()
+        assert not Path(env["JARVIS_AUTH_SECRETS_FILE"]).exists()
 
         # /v1/auth/config 必须仍允许初始化（旧实现这里会报已初始化）。
         config = client.get("/v1/auth/config").json()
@@ -250,8 +250,8 @@ def test_remote_cannot_claim_uninitialized_instance(env):
 
         # 抢注没有发生：账号树为空，身份库/凭据库文件一个都没创建。
         assert get_identity_manager().account_root() is None
-        assert not Path(env["LIUHAO_HUMAN_IDENTITIES_FILE"]).exists()
-        assert not Path(env["LIUHAO_AUTH_SECRETS_FILE"]).exists()
+        assert not Path(env["JARVIS_HUMAN_IDENTITIES_FILE"]).exists()
+        assert not Path(env["JARVIS_AUTH_SECRETS_FILE"]).exists()
 
 
 def test_remote_cannot_complete_half_initialized_root_or_learn_name(env):

@@ -98,7 +98,7 @@ def _default_db_path() -> str:
     return resolve_store_path(
         "workbench.db",
         Path(__file__).resolve().parents[2] / "data" / "workbench.db",
-        env_var="LIUHAO_WORKBENCH_DB",
+        env_var="JARVIS_WORKBENCH_DB",
     )
 
 

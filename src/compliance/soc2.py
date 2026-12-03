@@ -1,5 +1,5 @@
 """
-SOC 2 compliance module for LiuHao AI OS.
+SOC 2 compliance module for Jarvis AI OS.
 
 Implements SOC 2 (Service Organization Control 2) compliance features
 including trust services criteria mapping, security/availability/

@@ -208,7 +208,7 @@ class TestUsageReportTool:
     def test_usage_report_tool_answers_monthly_summary(self, tmp_path, monkeypatch):
         from src.gateway import account_usage
 
-        monkeypatch.setenv("LIUHAO_DATA_DIR", str(tmp_path))
+        monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path))
         # account_usage.db_path() 走 data_dir 解析；直接打桩到 tmp 库更稳。
         db_file = str(tmp_path / "usage.db")
         monkeypatch.setattr(account_usage, "db_path", lambda: db_file)

@@ -25,10 +25,10 @@ def journal_env(monkeypatch, tmp_path):
     monkeypatch.setenv("USERPROFILE", str(home))
     monkeypatch.setenv("HOME", str(home))
     data = tmp_path / "data"
-    monkeypatch.setenv("LIUHAO_DATA_DIR", str(data))
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(data))
     workspace = tmp_path / "workspace"
     workspace.mkdir()
-    monkeypatch.setenv("LIUHAO_WORKSPACE_ROOT", str(workspace))
+    monkeypatch.setenv("JARVIS_WORKSPACE_ROOT", str(workspace))
     monkeypatch.delenv(journal.EXECUTION_JOURNAL_ENV, raising=False)
     return home, data, workspace
 
@@ -114,7 +114,7 @@ def test_legacy_workspace_journal_migrates_to_data_root(journal_env, monkeypatch
 
 def test_repo_root_legacy_is_migrated_when_data_root_set(journal_env, monkeypatch, tmp_path):
     _home, data, _workspace = journal_env
-    monkeypatch.delenv("LIUHAO_WORKSPACE_ROOT", raising=False)
+    monkeypatch.delenv("JARVIS_WORKSPACE_ROOT", raising=False)
     fake_repo = tmp_path / "fake-repo"
     monkeypatch.setattr(journal, "repo_root", lambda: fake_repo)
     legacy = fake_repo / ".liuhao_execution.journal"
@@ -145,7 +145,7 @@ def test_explicit_variable_wins_and_skips_migration(journal_env, tmp_path):
 
 def test_source_mode_keeps_legacy_location(journal_env, monkeypatch):
     _home, _data, workspace = journal_env
-    monkeypatch.delenv("LIUHAO_DATA_DIR", raising=False)
+    monkeypatch.delenv("JARVIS_DATA_DIR", raising=False)
     legacy = workspace / "liuhao_execution.journal"
 
     assert Path(journal.execution_journal_path()) == legacy

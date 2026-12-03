@@ -6,14 +6,14 @@
 
 - Python 3.12
 - Jarvis · 贾维斯 已安装
-- D:\\LiuHao-AI-OS 目录权限
+- D:\\Jarvis-AI-OS 目录权限
 
 ### 安装步骤
 
 ```bash
 # 1. 克隆项目
 git clone <repository-url>
-cd LiuHao-AI-OS
+cd Jarvis-AI-OS
 
 # 2. 创建虚拟环境
 python -m venv venv
@@ -71,7 +71,7 @@ metadata = PluginMetadata(
     version="1.0.0",
     description="我的第一个插件",
     plugin_type="extension",
-    author="LiuHao",
+    author="Jarvis",
     tags=["demo", "example"]
 )
 
@@ -157,7 +157,7 @@ from src.integrations import init_models, Base, create_storage_config, create_fu
 # 创建存储配置
 storage_cfg = create_storage_config(
     provider="s3",
-    bucket="liuhao-bucket",
+    bucket="jarvis-bucket",
     region="ap-north-1",
     access_key="AKID...",
     secret_key="secret..."
@@ -189,7 +189,7 @@ print("配置创建成功")
 ### 项目结构
 
 ```
-LiuHao-AI-OS/
+Jarvis-AI-OS/
 ├── src/
 │   ├── audit/          # 安全审计
 │   ├── observability/  # 观测性

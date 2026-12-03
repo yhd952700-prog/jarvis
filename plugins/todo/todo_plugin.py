@@ -1,5 +1,5 @@
 """
-Todo/Task Management Plugin for LiuHao AI OS
+Todo/Task Management Plugin for Jarvis AI OS
 
 Provides task CRUD, priority management, due dates, category/tag support,
 progress tracking, and task dependencies.
@@ -85,7 +85,7 @@ class TodoPlugin(BasePlugin):
             name="todo",
             version="1.0.0",
             description="Task and todo management plugin",
-            author="LiuHao AI OS Team",
+            author="Jarvis AI OS Team",
             categories=["productivity", "tasks", "utility"],
             keywords=["todo", "task", "gtd", "productivity", "reminder"],
             requires_internet=False,

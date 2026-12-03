@@ -1,5 +1,5 @@
 """
-YAML Processing Plugin for LiuHao AI OS
+YAML Processing Plugin for Jarvis AI OS
 
 Provides YAML parsing, generation, validation, conversion to/from JSON,
 YAML merge, and basic schema validation.
@@ -77,7 +77,7 @@ class YamlPlugin(BasePlugin):
             name="yaml",
             version="1.0.0",
             description="YAML parsing, generation, validation, and conversion",
-            author="LiuHao AI OS Team",
+            author="Jarvis AI OS Team",
             categories=["data", "conversion", "utility", "serialization"],
             keywords=["yaml", "yml", "parse", "serialize", "json", "config"],
             requires_internet=False,

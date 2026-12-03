@@ -319,7 +319,7 @@ def _detect_content_root(root: str) -> Tuple[str, str, str]:
     """
     for name in _MANIFEST_NAMES:
         if os.path.isfile(os.path.join(root, name)):
-            fmt = "agent-skill" if name.lower() == "skill.md" else "liuhao-json"
+            fmt = "agent-skill" if name.lower() == "skill.md" else "jarvis-json"
             return root, name, fmt
     children = [
         child for child in os.listdir(root)
@@ -333,7 +333,7 @@ def _detect_content_root(root: str) -> Tuple[str, str, str]:
         inner = os.path.join(root, children[0])
         for name in _MANIFEST_NAMES:
             if os.path.isfile(os.path.join(inner, name)):
-                fmt = "agent-skill" if name.lower() == "skill.md" else "liuhao-json"
+                fmt = "agent-skill" if name.lower() == "skill.md" else "jarvis-json"
                 return inner, name, fmt
     names = " / ".join(_MANIFEST_NAMES)
     _fail(f"技能包里没有找到 {names}，无法识别为一个技能，拒绝安装。")
@@ -363,7 +363,7 @@ def _stage_single_file(filename: str, data: bytes) -> StagedPackage:
         staged = StagedPackage(
             staging,
             filename or main,
-            "agent-skill" if suffix == ".md" else "liuhao-json",
+            "agent-skill" if suffix == ".md" else "jarvis-json",
             main,
             hint=hint,
         )

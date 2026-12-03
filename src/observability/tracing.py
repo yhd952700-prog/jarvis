@@ -1,4 +1,4 @@
-"""OpenTelemetry 链路追踪模块 for liuhao AI OS
+"""OpenTelemetry 链路追踪模块 for jarvis AI OS
 
 Provides OpenTelemetry tracing setup with graceful degradation
 when optional dependencies are not fully available.
@@ -156,13 +156,13 @@ def track_ai_operation(operation_type: str, model: Optional[str] = None,
         logger.debug(f"OTel not available, skipping AI operation tracking: {operation_type}")
         return
 
-    meter = get_meter("liuhao-ai-os")
+    meter = get_meter("jarvis-ai-os")
     if meter is None:
         return
 
     # Record model call count
     model_count = meter.create_counter(
-        "liuhao_model_calls_total",
+        "jarvis_model_calls_total",
         description="模型调用计数",
         unit="1",
     )
@@ -171,7 +171,7 @@ def track_ai_operation(operation_type: str, model: Optional[str] = None,
     # Record latency if provided
     if duration_ms is not None:
         model_latency = meter.create_histogram(
-            "liuhao_model_call_latency_ms",
+            "jarvis_model_call_latency_ms",
             description="模型调用延迟 (ms)",
             unit="ms",
         )
@@ -192,7 +192,7 @@ class _NoopTracer:
         return _NoopSpanContextmanager(name, kwargs.get("attributes", {}))
 
 
-def get_tracer(name: str = "liuhao-ai-os"):
+def get_tracer(name: str = "jarvis-ai-os"):
     """Get a Tracer instance (no-op fallback if OTel is unavailable)."""
     if not _OTEL_AVAILABLE:
         logger.debug("OpenTelemetry not available, returning no-op tracer")
@@ -200,7 +200,7 @@ def get_tracer(name: str = "liuhao-ai-os"):
     return trace.get_tracer(name)
 
 
-def get_meter(name: str = "liuhao-ai-os"):
+def get_meter(name: str = "jarvis-ai-os"):
     """Get a Meter instance (None fallback if OTel is unavailable)."""
     if not _OTEL_AVAILABLE:
         logger.debug("OpenTelemetry not available, returning no meter")
@@ -209,7 +209,7 @@ def get_meter(name: str = "liuhao-ai-os"):
 
 
 def setup_tracing(
-    service_name: str = "liuhao-ai-os",
+    service_name: str = "jarvis-ai-os",
     otlp_endpoint: str = "http://localhost:4317",
 ) -> None:
     """Set up OpenTelemetry tracing (graceful no-op if unavailable)."""
@@ -224,7 +224,7 @@ def setup_tracing(
 
 
 def setup_metrics(
-    service_name: str = "liuhao-ai-os",
+    service_name: str = "jarvis-ai-os",
     otlp_endpoint: str = "http://localhost:4317",
 ) -> None:
     """Set up OpenTelemetry metrics (graceful no-op if unavailable)."""

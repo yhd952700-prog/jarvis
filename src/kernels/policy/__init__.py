@@ -6,14 +6,14 @@ engine and receives an ALLOW / DENY verdict with full traceability.
 
 ENFORCEMENT (hard-deny) is a SEPARATE, deployment-controlled concern:
   * The engine itself only *records* the verdict unless enforcement is armed.
-  * Arming is controlled by the env var ``LIUHAO_KERNEL_POLICY_ENFORCE``
+  * Arming is controlled by the env var ``JARVIS_KERNEL_POLICY_ENFORCE``
     (see ``src/kernels/_enforcement.py``). With it UNSET (the library default),
     the engine runs and records decisions but does NOT hard-deny -- posture is
     record-only (L1).
   * The production manifest arms ``CRITICAL``
     (``docker-compose.prod.yml``), so production hard-denies at CRITICAL.
   * This kernel must NOT be described as "always enforcing". It enforces
-    exactly the actions selected by ``LIUHAO_KERNEL_POLICY_ENFORCE``; otherwise
+    exactly the actions selected by ``JARVIS_KERNEL_POLICY_ENFORCE``; otherwise
     it is record-only.
 
 依据 Definition Lock §112: Policy Kernel 必须能够
@@ -21,7 +21,7 @@ ENFORCEMENT (hard-deny) is a SEPARATE, deployment-controlled concern:
 - Evaluate access decisions (ALLOW/DENY)
 - Support policy precedence and conflict resolution
 - (Scope-based permissions L0-L7 are EVALUATED; whether they HARD-DENY depends
-  on ``LIUHAO_KERNEL_POLICY_ENFORCE`` -- not always-on)
+  on ``JARVIS_KERNEL_POLICY_ENFORCE`` -- not always-on)
 - Provide audit trail for all decisions
 """
 from __future__ import annotations
@@ -38,7 +38,7 @@ import re
 import logging
 import uuid
 
-logger = logging.getLogger("liuhao.kernel.policy")
+logger = logging.getLogger("jarvis.kernel.policy")
 
 #: The canonical protected-rule set is ``_PROTECTED_RULE_IDS`` (defined near the
 #: rule dataclasses, module level). It is the source of truth used by
@@ -192,7 +192,7 @@ INTERNAL_SERVICE_ALLOWED_ACTIONS: frozenset = frozenset({
     "policy.evaluate",
     "policy.unregister_rule",
     # identity: the kernel creates working identities for agents it spawns
-    # (agent_factory / liuhao / network_gateway) and seeds child identities.
+    # (agent_factory / jarvis / network_gateway) and seeds child identities.
     # Operational identity lifecycle, NOT a permission grant -- the created
     # identity carries only the scope the caller assigns; the service's own
     # authority still comes solely from this allow-list (grant/revoke
@@ -578,7 +578,7 @@ class PolicyEngine:
     This engine evaluates registered rules and returns an ALLOW/DENY verdict
     with traceability. It does NOT, by itself, hard-deny kernel actions: the
     kernel layer records the verdict unless enforcement is armed via
-    ``LIUHAO_KERNEL_POLICY_ENFORCE`` (see ``src/kernels/_enforcement.py``).
+    ``JARVIS_KERNEL_POLICY_ENFORCE`` (see ``src/kernels/_enforcement.py``).
     """
     lifecycle: KernelLifecycle = KernelLifecycle.UNINITIALIZED
 
@@ -716,7 +716,7 @@ class PolicyEngine:
             # where it belongs.
             #
             # Precedence 150 is deliberate: it must outrank the app-level
-            # low-risk ALLOW (``liuhao_agent_low_risk_allow``, precedence 50)
+            # low-risk ALLOW (``jarvis_agent_low_risk_allow``, precedence 50)
             # so that an over-budget action is denied rather than waved
             # through as "low risk".
             PolicyRule(

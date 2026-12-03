@@ -8,7 +8,7 @@
 匹配条件（三条同时满足，避免误杀）：
   * 可执行文件位于 ``root`` 之下；
   * 文件名是 ``python.exe`` / ``pythonw.exe``；
-  * 命令行包含贾维斯入口标记（``liuhao_desktop.py`` / ``launch_installed.py`` /
+  * 命令行包含贾维斯入口标记（``jarvis_desktop.py`` / ``launch_installed.py`` /
     ``https_proxy.py`` / ``-m src.desktop`` / ``-m src.gateway``）。
 
 ``node.exe`` 只在命令行同时出现 ``--vite`` 与本安装根时才算（开发/便携模式的
@@ -34,7 +34,7 @@ from typing import Any, List
 logger = logging.getLogger(__name__)
 
 _MARKERS = (
-    "liuhao_desktop.py",
+    "jarvis_desktop.py",
     "launch_installed.py",
     # HTTPS 反代由 ``scripts/ops/https_proxy.py --https`` 拉起，旧清单漏了它，
     # 卸载后 8443 仍在 LISTEN。

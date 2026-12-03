@@ -5,7 +5,7 @@
 ``tests/gateway/test_alerts_surface.py::test_alerts_honest_empty_when_no_failures``
 断言 ``/v1/alerts`` 的 ``count == 0``。修复 F3 之前，这个断言**永远不可能失败**：
 ``src/observability/alerts/store.py`` 的 ``get_alert_store()`` 是模块级单例
-``_default_store``，只在第一次调用时解析 ``LIUHAO_ALERTS_STORE_PATH``。只要会话里
+``_default_store``，只在第一次调用时解析 ``JARVIS_ALERTS_STORE_PATH``。只要会话里
 任何一个先跑的测试构造过它，后续测试即便把路径指向 ``tmp_path``，读面与写面拿到的
 仍是那份绑定到默认路径的 store —— 于是 ``count == 0`` 反映的是"我被隔离了"，
 而不是"真的没有告警"。

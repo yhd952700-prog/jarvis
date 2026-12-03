@@ -11,7 +11,7 @@ unavailable too does the service fall back to deterministic local
 hash vectors and say so in :meth:`KnowledgeDocumentService.status`
 (``embedding_mode`` / ``semantic`` / ``vector_backend``) -- the hashing
 fallback is lexical, not semantic, and must never be presented as a
-semantic model. Set ``LIUHAO_KNOWLEDGE_LOCAL_FALLBACK=0`` to restore the
+semantic model. Set ``JARVIS_KNOWLEDGE_LOCAL_FALLBACK=0`` to restore the
 old fail-closed behaviour (no provider -> "未启用").
 """
 
@@ -35,7 +35,7 @@ from .embedding import (
 from .vector_store import get_vector_store
 from . import vector_store as vector_store_module
 
-logger = logging.getLogger("liuhao.knowledge.documents")
+logger = logging.getLogger("jarvis.knowledge.documents")
 
 _ID_SAFE = re.compile(r"[^A-Za-z0-9_.:-]+")
 

@@ -27,8 +27,8 @@ webhook sink receives real bytes).
 | `--am-url` | `http://127.0.0.1:9093` | Alertmanager base URL |
 | `--bin-dir` | `""` | **required for `--mode local`**: dir holding `prometheus.exe`/`alertmanager.exe` |
 | `--rules` | `configs/observability/alert_rules.yml` | the closed-loop probe rule file |
-| `--job` | `liuhao-ai-os` | Prometheus scrape job name to assert `up` |
-| `--probe-metric` | `liuhao_executor_fence_installed` | metric used for the storage link |
+| `--job` | `jarvis-ai-os` | Prometheus scrape job name to assert `up` |
+| `--probe-metric` | `jarvis_executor_fence_installed` | metric used for the storage link |
 | `--force` | `404` | `404` (app UP, fire `LoopProbeHttp404Burst`) · `down` (app stopped, fire `ServiceDown`/`LiuhaoServiceDown`) |
 | `--force-count` | `10` | 404 requests issued when `--force 404` (the rule fires at ≥5 in 2m) |
 | `--sink-port` | `18010` | webhook sink port (the `.local.yml` routes to `127.0.0.1:18010`) |
@@ -76,7 +76,7 @@ python scripts/verify_observability_loop.py \
   --force down \
   --json eap/05-final-readiness-battery/obs_loop_down_report.json
 ```
-- Expects `up{job="liuhao-ai-os"} == 0` → `LoopProbeServiceDown` and
+- Expects `up{job="jarvis-ai-os"} == 0` → `LoopProbeServiceDown` and
   `LiuhaoServiceDown` reach `firing`.
 
 > **Port note.** `infra/observability/prometheus.local.yml` hardcodes the app
@@ -111,8 +111,8 @@ The **production** Alertmanager config is `configs/alertmanager/alertmanager.yml
 It has **no deliverable sink**:
 
 - Its only receivers are `email_config` to **fake `.local` domains**
-  (`alerts@liuhao-ai-os.local`, `dev-team@liuhao-ai-os.local`,
-  `on-call@liuhao-ai-os.local`) — these never deliver anywhere real.
+  (`alerts@jarvis-ai-os.local`, `dev-team@jarvis-ai-os.local`,
+  `on-call@jarvis-ai-os.local`) — these never deliver anywhere real.
 - It carries an **invalid top-level `alerts:` block** (an Alertmanager config
   has no such key; Alertmanager silently ignores it). So the "alerts" defined
   there (`ProviderFailure`, `HighLatency`, `ErrorRateHigh`) are inert dead

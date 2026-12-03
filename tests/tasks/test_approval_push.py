@@ -43,9 +43,9 @@ class _RecordingAudit:
 
 @pytest.fixture(autouse=True)
 def _data_dir(tmp_path, monkeypatch):
-    monkeypatch.setenv("LIUHAO_DATA_DIR", str(tmp_path / "data"))
-    monkeypatch.setenv("LIUHAO_WORKFLOW_DB", str(tmp_path / "workflow.db"))
-    monkeypatch.setenv("LIUHAO_WORKFLOW_SCHEDULER", "0")
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("JARVIS_WORKFLOW_DB", str(tmp_path / "workflow.db"))
+    monkeypatch.setenv("JARVIS_WORKFLOW_SCHEDULER", "0")
     store_module.reset_workflow_stores()
     engine_module.reset_workflow_runtime()
     scheduler_module.reset_workflow_scheduler()

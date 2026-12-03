@@ -174,7 +174,7 @@ export function outcomeLabel(outcome: string): string {
 /**
  * 主体标识 → 人能看懂的名字。
  *
- * 审计事件里的 `principal` 可能是 `service.liuhao-internal-service` 这类内部服务
+ * 审计事件里的 `principal` 可能是 `service.jarvis-internal-service` 这类内部服务
  * 标识。把原字符串直接铺到卡片上，等于把工程命名暴露给用户。这里只做**展示层**
  * 翻译：内部服务统一显示「系统服务」，其余主体原样显示（不能替用户改名）。
  */

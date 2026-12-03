@@ -24,23 +24,23 @@ import uuid
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO)
 
-# 未设置 LIUHAO_WORKSPACE_ROOT 时自建临时工作区：原先直接 os.environ[...] 会在
+# 未设置 JARVIS_WORKSPACE_ROOT 时自建临时工作区：原先直接 os.environ[...] 会在
 # 变量缺失时抛 KeyError，令这个门禁**根本无法独立运行**（因而也无法被 CI 执行）。
 # 与同族 verify_e2e_real_execution.py 自备考古临时工作区的行为对齐；
 # 环境变量仍优先，便于需要时指向真实工作区取证。
-WS = os.environ.get("LIUHAO_WORKSPACE_ROOT") or tempfile.mkdtemp(
-    prefix="liuhao_p6_ws_"
+WS = os.environ.get("JARVIS_WORKSPACE_ROOT") or tempfile.mkdtemp(
+    prefix="jarvis_p6_ws_"
 )
 os.makedirs(WS, exist_ok=True)
 
 # 关键（根因）：只算出 WS 是不够的，必须**导出**给进程环境。
 # file_write 的路径判定走 ``src/ai/workspace.py::workspace_root()``：
-# 环境变量优先，为空时回落到 Windows 默认根 ``D:\LiuHao-Workspace``。
+# 环境变量优先，为空时回落到 Windows 默认根 ``D:\Jarvis-Workspace``。
 # 本脚本原先只算不导出，于是文件被真实写进**生产工作区**，而断言却盯着
 # 临时目录 —— 门禁必然假失败，且顺带污染真实工作区。这里不改变任何产品
 # 行为，只是让校验台把它断言的那个根声明出来。导出必须先于任何可能捕获
 # 工作区根的 src 导入。
-os.environ["LIUHAO_WORKSPACE_ROOT"] = WS
+os.environ["JARVIS_WORKSPACE_ROOT"] = WS
 
 TARGET = os.path.join(WS, "report.txt")
 EXPECTED = "hello world"
@@ -56,7 +56,7 @@ from src.kernels.execution import Action, ActionExecutor  # noqa: E402
 
 # 刻意**不**绑定 acting principal。
 #
-# 曾一度以为必须 bind_acting_principal("liuhao-internal-service") 才能让
+# 曾一度以为必须 bind_acting_principal("jarvis-internal-service") 才能让
 # capability.register 不被默认拒绝。A/B 探针证伪了这个判断：绑定与不绑定，
 # 文件都真实落盘（state=completed / exists=True / content 正确）。原因是
 # capability.register 的 deny 判决在 record-only 姿态下本就不阻断执行

@@ -1,5 +1,5 @@
 """
-JSON Toolkit Plugin for LiuHao AI OS
+JSON Toolkit Plugin for Jarvis AI OS
 
 Provides JSON validation, formatting, minification, diff,
 JSONPath query, schema validation, and conversion to CSV/YAML/XML.
@@ -84,7 +84,7 @@ class JsonToolPlugin(BasePlugin):
             name="json_tool",
             version="1.0.0",
             description="JSON validation, formatting, diff, query, and conversion",
-            author="LiuHao AI OS Team",
+            author="Jarvis AI OS Team",
             categories=["data", "utility", "serialization", "development"],
             keywords=["json", "validate", "format", "diff", "jsonpath", "schema"],
             requires_internet=False,

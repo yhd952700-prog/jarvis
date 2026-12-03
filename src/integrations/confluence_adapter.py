@@ -1,5 +1,5 @@
 """
-Confluence Integration Adapter for LiuHao AI OS.
+Confluence Integration Adapter for Jarvis AI OS.
 
 Provides integration with Confluence wiki for pages (CRUD), spaces management,
 content search, attachments, comments, labels, templates, and users/groups.
@@ -198,7 +198,7 @@ class ConfluenceSearchResult:
 
 class ConfluenceAdapter(BaseIntegrationAdapter):
     """
-    Confluence integration adapter for LiuHao AI OS.
+    Confluence integration adapter for Jarvis AI OS.
 
     Supports:
     - Pages (create, read, update, delete)
@@ -633,7 +633,7 @@ class ConfluenceAdapter(BaseIntegrationAdapter):
         self._mark_request()
 
         url = self._build_url(f"content/{container_id}/child/attachment")
-        boundary = "----LiuHaoConfluenceBoundary7MA4YWxkTrZu0gW"
+        boundary = "----JarvisConfluenceBoundary7MA4YWxkTrZu0gW"
 
         # Build multipart body
         parts = []

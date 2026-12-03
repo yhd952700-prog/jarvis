@@ -1,4 +1,4 @@
-# 《鎏灏全球开源能力数据库》—— 自动化 / 持久化工作流
+# 《贾维斯全球开源能力数据库》—— 自动化 / 持久化工作流
 # 对应基因：automation-capability
 # 缺口（来自 genebank/GENE-MAP.yaml）：ENOCH 有 checkpoint 与调度，
 #   **但无持久化工作流与事件重放 → 进程崩溃后任务无法续跑。**
@@ -23,12 +23,12 @@ entries:
       （不准直接读时钟、随机数、IO），所有外部副作用收敛到 activity。
       因此"工作流执行到哪一步"这件事变成了可序列化的事件日志，而非进程内存状态。
       这使「长时间运行、可崩溃、可恢复、可审计」同时成立。
-    enhances_liuhao: "partial"
+    enhances_jarvis: "partial"
     absorbable: >
       **吸收的是范式，不是这个仓库。** 引入 Temporal 意味着要运维一整套集群 + Cassandra/PostgreSQL，
-      对鎏灏当前部署形态（单端口自服务）过重。真正要拿的是三件事：
+      对贾维斯当前部署形态（单端口自服务）过重。真正要拿的是三件事：
       (1) workflow 确定性约束与其 static-analysis 检查器思路；
-      (2) 「副作用必须走 activity」这条边界，正好对应鎏灏 ActionExecutor 的接缝；
+      (2) 「副作用必须走 activity」这条边界，正好对应贾维斯 ActionExecutor 的接缝；
       (3) 事件历史作为唯一真源的审计语义，可直接并入 Audit Kernel 的 hash-chain。
     needs_refactor: heavy
     integration_plan: >
@@ -46,7 +46,7 @@ entries:
     adoption_decision: evaluate
     decision_note: >
       命中自动化基因最明确的缺口。定为 evaluate 而非 adopt：必须先证明「不加集群也能拿到续跑能力」，
-      否则等于给鎏灏背上运维负担换取一个不是必须的能力。
+      否则等于给贾维斯背上运维负担换取一个不是必须的能力。
 
   - id: LHX-OSS-0002
     name: Hatchet
@@ -57,12 +57,12 @@ entries:
     technical_value: >
       相比 Temporal，它以「任务队列 + DAG」的最小形态提供编排，依赖 Postgres 即可运行，
       没有重放语义，因而实现复杂度低得多。适合作为**轻量对照实现**而非终极方案。
-    enhances_liuhao: "partial"
+    enhances_jarvis: "partial"
     absorbable: DAG 调度器与 worker 注册/心跳的最小实现；Python worker 侧 SDK 形态。
     needs_refactor: light
     integration_plan: >
       作为 ExecutionJournal 的参考实现来读，不建议直接依赖。
-      若后续证明鎏灏只需 DAG 调度而无需重放，它比 Temporal 更接近目标形态。
+      若后续证明贾维斯只需 DAG 调度而无需重放，它比 Temporal 更接近目标形态。
     license: MIT
     commercial_risk: low
     security_risk: low
@@ -82,9 +82,9 @@ entries:
     technical_value: >
       把工作流定义**外置为 JSON 而非代码**，因此工作流可以在运行时被生成、审查与替换。
       这与 Temporal 的「代码即工作流」是相反取向 —— 前者更好治理，后者更好表达。
-    enhances_liuhao: "partial"
+    enhances_jarvis: "partial"
     absorbable: >
-      JSON DSL 的 schema 设计经验。这一点对鎏灏有价值在于：
+      JSON DSL 的 schema 设计经验。这一点对贾维斯有价值在于：
       Policy Kernel 若要审核「一个 plan 长什么样」，可被解析的 plan 表示形式 >> 代码。
     needs_refactor: light
     integration_plan: >
@@ -109,8 +109,8 @@ entries:
     upstream_stars: 46843
     function: 以 DAG 定义的数据流水线编排调度系统。
     technical_value: 调度器 + executor 分离、backfill/重跑语义成熟，运维生态完整。
-    enhances_liuhao: "no"
-    absorbable: 无可吸收部分 —— 形态与鎏灏的执行内核重复且更重。
+    enhances_jarvis: "no"
+    absorbable: 无可吸收部分 —— 形态与贾维斯的执行内核重复且更重。
     needs_refactor: none
     integration_plan: 不集成。
     license: Apache-2.0
@@ -122,7 +122,7 @@ entries:
     evidence: "scan-20260913T203529Z.json intent=52"
     adoption_decision: reject
     decision_note: >
-      命中红线 R3-duplicates-owned-capability：鎏灏已有自研执行内核与 ENOCH，
+      命中红线 R3-duplicates-owned-capability：贾维斯已有自研执行内核与 ENOCH，
       Airflow 面向的是批处理数据流水线，引入只会制造第二套编排权威。
 
   - id: LHX-OSS-0005
@@ -134,7 +134,7 @@ entries:
     technical_value: >
       关键差别：它编排的对象是**资产（Asset）而非任务（Task）** —— 关心的是"产出物该是什么状态"，
       而非"先跑哪步"。这让增量物化与血缘追溯成为内生能力。
-    enhances_liuhao: "partial"
+    enhances_jarvis: "partial"
     absorbable: >
       资产视角作为一种建模 Option 记录在案。Resource 内核若要描述「某资源应处于什么状态」而非
       「执行某动作」，这种声明式表达值得参考。
@@ -148,4 +148,4 @@ entries:
     gene: automation-capability
     evidence: "scan-20260913T203529Z.json intent=52"
     adoption_decision: watch
-    decision_note: 与鎏灏当前的执行语义不同，属建模层面的长期参考，不占本轮工作量。
+    decision_note: 与贾维斯当前的执行语义不同，属建模层面的长期参考，不占本轮工作量。

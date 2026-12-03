@@ -1,5 +1,5 @@
 """
-Data source stages for LiuHao AI OS pipelines.
+Data source stages for Jarvis AI OS pipelines.
 
 Provides various data source implementations that can be used as the
 entry point of a pipeline. Each source supports both batch and

@@ -1,4 +1,4 @@
-# LiuHao AI OS · 鎏灏智能中枢 — PM PRD（v3.0）
+# Jarvis AI OS · 贾维斯智能中枢 — PM PRD（v3.0）
 
 > **Version**: v3.0
 > **Date**: 2026-09-05
@@ -151,7 +151,7 @@
 - [ ] Deployment/gray release working
 
 ### Phase 21 Exit (M4 Complete = FINAL ACCEPTANCE)
-- [ ] LIUHAO X v3.0 FINAL ACCEPTANCE = PASS
+- [ ] Jarvis v3.0 FINAL ACCEPTANCE = PASS
 - [ ] Human sovereignty verified
 - [ ] Production ready
 

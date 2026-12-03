@@ -1,5 +1,5 @@
 """
-Barcode Generation Plugin for LiuHao AI OS
+Barcode Generation Plugin for Jarvis AI OS
 
 Provides barcode generation for EAN-13, UPC-A, Code 128,
 with validation, encoding, and output format options.
@@ -101,7 +101,7 @@ class BarcodePlugin(BasePlugin):
             name="barcode",
             version="1.0.0",
             description="Barcode generation for EAN-13, UPC-A, Code 128 with validation",
-            author="LiuHao AI OS Team",
+            author="Jarvis AI OS Team",
             categories=["encoding", "utility", "graphics"],
             keywords=["barcode", "ean", "upc", "code128", "qr", "generator", "scanner"],
             requires_internet=False,

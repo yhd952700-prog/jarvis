@@ -14,7 +14,7 @@ Why this module exists
 格式（JSON，utf-8）::
 
     {
-      "format": "liuhao.account.bundle.v1",
+      "format": "jarvis.account.bundle.v1",
       "bundle_id": "...",
       "issued_at": "...",
       "kdf": {"algo": "pbkdf2-sha256", "iterations": 200000, "salt": "<b64>"},
@@ -42,7 +42,7 @@ from cryptography.hazmat.primitives import hashes
 
 from src._time import utc_now
 
-BUNDLE_FORMAT = "liuhao.account.bundle.v1"
+BUNDLE_FORMAT = "jarvis.account.bundle.v1"
 KDF_ALGO = "pbkdf2-sha256"
 KDF_ITERATIONS = 200_000
 CIPHER = "aes-256-gcm"

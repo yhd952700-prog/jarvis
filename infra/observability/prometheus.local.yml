@@ -8,7 +8,7 @@ global:
   scrape_timeout: 8s
   evaluation_interval: 10s
   external_labels:
-    cluster: 'liuhao-ai-os'
+    cluster: 'jarvis-ai-os'
     environment: 'closed-loop-verification'
     verifier: 'obs-loop'
 
@@ -25,12 +25,12 @@ scrape_configs:
     static_configs:
       - targets: ['127.0.0.1:9090']
 
-  - job_name: 'liuhao-ai-os'
+  - job_name: 'jarvis-ai-os'
     metrics_path: '/v1/metrics/prometheus'
     scrape_interval: 10s
     static_configs:
       - targets: ['127.0.0.1:8010']
         labels:
-          service: 'liuhao-ai-os'
+          service: 'jarvis-ai-os'
           component: 'api'
           probe: 'closed-loop'

@@ -1,5 +1,5 @@
 """
-ORM Integration Models for LiuHao AI OS
+ORM Integration Models for Jarvis AI OS
 
 Defines the data model for ORM integration with SQLAlchemy.
 Provides model base classes, session management, and migration utilities.
@@ -950,8 +950,8 @@ def default_database_url() -> str:
 
     root = data_root()
     if root is not None:
-        return "sqlite:///" + str(root / "liuhao_ai_os.db")
-    return "sqlite:///./liuhao_ai_os.db"
+        return "sqlite:///" + str(root / "jarvis_ai_os.db")
+    return "sqlite:///./jarvis_ai_os.db"
 
 
 def _ensure_sqlite_parent(db_url: str) -> None:

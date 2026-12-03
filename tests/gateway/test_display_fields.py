@@ -1,6 +1,6 @@
 """界面可读字段回归：模型清单、事件列表、告警三条链路。
 
-产品反馈：界面出现 ``provider=ollama``、``service.liuhao-internal-service.success``
+产品反馈：界面出现 ``provider=ollama``、``service.jarvis-internal-service.success``
 这类机器值，根因是接口只给机器字段。修复约定是**只增字段**：
 
 * 模型/服务商 → ``display_name`` / ``display_status`` / ``provider_display_name``；
@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import os
 
-os.environ.setdefault("LIUHAO_WORKSPACE_ROOT", os.environ.get("LIUHAO_WORKSPACE_ROOT", ""))
+os.environ.setdefault("JARVIS_WORKSPACE_ROOT", os.environ.get("JARVIS_WORKSPACE_ROOT", ""))
 
 import pytest
 from fastapi.testclient import TestClient
@@ -38,9 +38,9 @@ def _auth_headers() -> dict:
 @pytest.fixture(autouse=True)
 def _isolate(tmp_path, monkeypatch):
     """告警库与模型库都落到临时目录，绝不碰真实数据。"""
-    monkeypatch.setenv("LIUHAO_ALERTS_STORE_PATH", str(tmp_path / "alerts.json"))
-    monkeypatch.setenv("LIUHAO_MODEL_CONFIG_DB", str(tmp_path / "models.sqlite3"))
-    monkeypatch.setenv("LIUHAO_MODEL_CONFIG_KEY", "display-fields-test-key")
+    monkeypatch.setenv("JARVIS_ALERTS_STORE_PATH", str(tmp_path / "alerts.json"))
+    monkeypatch.setenv("JARVIS_MODEL_CONFIG_DB", str(tmp_path / "models.sqlite3"))
+    monkeypatch.setenv("JARVIS_MODEL_CONFIG_KEY", "display-fields-test-key")
     yield
 
 

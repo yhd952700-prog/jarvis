@@ -11,16 +11,16 @@
 
 | 来源 | 路径 | 记了什么 | 缺什么 |
 |---|---|---|---|
-| 执行 journal | [\_journal.py](file:///d:/LiuHao-AI-OS/src/kernels/execution/_journal.py)（表 `journal_events` / `journal_idempotency`，行 74/84） | `execution_started`、`task_started`、`task_completed`、`task_failed`、`execution_completed`、`execution_cancelled`；`task_completed` 的 payload 只有 **一个** `artifact_path` | 无版本、无哈希；一个任务写多个文件时只留一个；无“文件 → 执行”反查 |
-| 产物路径提取 | [\_\_init\_\_.py:936](file:///d:/LiuHao-AI-OS/src/kernels/execution/__init__.py#L936) `artifact_path_from_output` | 从输出字典的 `written` / `path` / `file` 取**第一个**非空值 | 多产物只取一个；这是执行内核的既定契约，本原型不另立标准 |
-| journal 落盘点 | [\_\_init\_\_.py:1568-1574](file:///d:/LiuHao-AI-OS/src/kernels/execution/__init__.py#L1568-L1574) | 任务标为 `COMPLETED` 后立刻写 `task_completed`（含 `artifact_path`） | 写完 journal 后没有第二个消费者 |
-| 执行身份 | [\_\_init\_\_.py:1277-1285](file:///d:/LiuHao-AI-OS/src/kernels/execution/__init__.py#L1277-L1285) | `execution_id = goal.id`，仅在 `journal is not None` 时设置 | 不接 journal 时 `_execution_id` 为 `None` |
-| 目标历史 | [ai_management.py:1004](file:///d:/LiuHao-AI-OS/src/gateway/ai_management.py#L1004) `_collect_artifacts` | 汇总 `capability_id == "file_write"` 的已完成任务，得到**去重后的相对路径字符串列表** `goal_entry["artifacts"]` | 丢失任务归属；无哈希/版本；只覆盖 `file_write` |
-| 目标 JSON 落盘 | [ai_management.py:316](file:///d:/LiuHao-AI-OS/src/gateway/ai_management.py#L316) `_save_goals` → `.liuhao_goals.json`（`LIUHAO_WORKSPACE_ROOT` 可改向） | 顶层是 `{goal_id: entry}` | 同上 |
-| 文件浏览 | [files.py](file:///d:/LiuHao-AI-OS/src/gateway/files.py) | 只读列目录 / 读文件 | 没有索引、没有“谁写的” |
+| 执行 journal | [\_journal.py](file:///d:/Jarvis-AI-OS/src/kernels/execution/_journal.py)（表 `journal_events` / `journal_idempotency`，行 74/84） | `execution_started`、`task_started`、`task_completed`、`task_failed`、`execution_completed`、`execution_cancelled`；`task_completed` 的 payload 只有 **一个** `artifact_path` | 无版本、无哈希；一个任务写多个文件时只留一个；无“文件 → 执行”反查 |
+| 产物路径提取 | [\_\_init\_\_.py:936](file:///d:/Jarvis-AI-OS/src/kernels/execution/__init__.py#L936) `artifact_path_from_output` | 从输出字典的 `written` / `path` / `file` 取**第一个**非空值 | 多产物只取一个；这是执行内核的既定契约，本原型不另立标准 |
+| journal 落盘点 | [\_\_init\_\_.py:1568-1574](file:///d:/Jarvis-AI-OS/src/kernels/execution/__init__.py#L1568-L1574) | 任务标为 `COMPLETED` 后立刻写 `task_completed`（含 `artifact_path`） | 写完 journal 后没有第二个消费者 |
+| 执行身份 | [\_\_init\_\_.py:1277-1285](file:///d:/Jarvis-AI-OS/src/kernels/execution/__init__.py#L1277-L1285) | `execution_id = goal.id`，仅在 `journal is not None` 时设置 | 不接 journal 时 `_execution_id` 为 `None` |
+| 目标历史 | [ai_management.py:1004](file:///d:/Jarvis-AI-OS/src/gateway/ai_management.py#L1004) `_collect_artifacts` | 汇总 `capability_id == "file_write"` 的已完成任务，得到**去重后的相对路径字符串列表** `goal_entry["artifacts"]` | 丢失任务归属；无哈希/版本；只覆盖 `file_write` |
+| 目标 JSON 落盘 | [ai_management.py:316](file:///d:/Jarvis-AI-OS/src/gateway/ai_management.py#L316) `_save_goals` → `.jarvis_goals.json`（`JARVIS_WORKSPACE_ROOT` 可改向） | 顶层是 `{goal_id: entry}` | 同上 |
+| 文件浏览 | [files.py](file:///d:/Jarvis-AI-OS/src/gateway/files.py) | 只读列目录 / 读文件 | 没有索引、没有“谁写的” |
 | 审计链 | `audit_store.db`（`src/kernels/audit/`） | principal / action / outcome / 哈希链 | 不记产物路径，不能当产物索引 |
 
-**结论**：现在能回答的第一问只能靠解析 `.liuhao_goals.json` 的一段字符串；第二问（文件 → 执行）**当前无任何实现**。
+**结论**：现在能回答的第一问只能靠解析 `.jarvis_goals.json` 的一段字符串；第二问（文件 → 执行）**当前无任何实现**。
 
 ---
 
@@ -36,7 +36,7 @@
 
 ## 3. 索引结构
 
-模块：[src/artifacts/index.py](file:///d:/LiuHao-AI-OS/src/artifacts/index.py)，表 `artifact_writes`。
+模块：[src/artifacts/index.py](file:///d:/Jarvis-AI-OS/src/artifacts/index.py)，表 `artifact_writes`。
 
 ### 3.1 主键与唯一约束
 
@@ -94,7 +94,7 @@ execution_id  ←  journal 的 execution_id（当前 = Goal.id）
 
 ### 3.5 路径安全与诚实性
 
-- 所有路径先过 [resolve_in_workspace](file:///d:/LiuHao-AI-OS/src/ai/workspace.py)（realpath 消解 `..`、符号链接），越界抛 `WorkspaceViolation`，**fail-closed**。
+- 所有路径先过 [resolve_in_workspace](file:///d:/Jarvis-AI-OS/src/ai/workspace.py)（realpath 消解 `..`、符号链接），越界抛 `WorkspaceViolation`，**fail-closed**。
 - 文件不在盘上仍然记账（`content_sha256 = NULL`），`verify()` 如实返回 `missing`，不假装成功。
 - 不上传、不复制文件内容；索引只存路径 + 哈希。
 
@@ -145,7 +145,7 @@ index.verify(artifact_id)
 
 ```python
 index.index_journal(journal, workspace_root=ws)       # 读 journal_events
-index.index_goal_file(".liuhao_goals.json", workspace_root=ws)  # 读目标历史
+index.index_goal_file(".jarvis_goals.json", workspace_root=ws)  # 读目标历史
 ```
 
 适用：启动时补账、历史回溯。局限：只能看到**现在还在盘上**的文件内容哈希；已经被覆盖多次的旧内容无法还原（旧记录仍会以 `present_changed` 暴露差异）。
@@ -245,7 +245,7 @@ except Exception as exc:
 self._runtime = AgentRuntime(..., journal=journal, artifact_index=artifact_index)
 ```
 
-`default_index_path()` 已按现有约定实现：`LIUHAO_WORKSPACE_ROOT/liuhao_artifacts.db` 优先，否则 `<repo_root>/.liuhao_artifacts.db`。历史账仍可用对账入口补：`index_journal(journal)` / `index_goal_file(...)`。
+`default_index_path()` 已按现有约定实现：`JARVIS_WORKSPACE_ROOT/jarvis_artifacts.db` 优先，否则 `<repo_root>/.jarvis_artifacts.db`。历史账仍可用对账入口补：`index_journal(journal)` / `index_goal_file(...)`。
 
 ### 6.4 读接口（可选，下一轮）
 
@@ -257,7 +257,7 @@ self._runtime = AgentRuntime(..., journal=journal, artifact_index=artifact_index
 
 ### 7.1 索引单元测试
 
-文件：[tests/artifacts/test_artifact_index.py](file:///d:/LiuHao-AI-OS/tests/artifacts/test_artifact_index.py)。13 条，全部通过：
+文件：[tests/artifacts/test_artifact_index.py](file:///d:/Jarvis-AI-OS/tests/artifacts/test_artifact_index.py)。13 条，全部通过：
 
 ```
 python -m pytest tests/artifacts/test_artifact_index.py -q
@@ -277,14 +277,14 @@ python -m pytest tests/artifacts/test_artifact_index.py -q
 | `test_missing_file_is_recorded_but_verifiable_as_missing` | 文件不在也记账，校验如实报 `missing` |
 | `test_verify_detects_external_change` | 被人改过 → `present_changed` |
 | `test_record_from_task_output_uses_kernel_contract` | 复用执行内核的“什么算产物”判定；无产物不造记录 |
-| `test_goal_file_adapter` | 读 `.liuhao_goals.json`；任务归属如实为 `None` |
+| `test_goal_file_adapter` | 读 `.jarvis_goals.json`；任务归属如实为 `None` |
 | `test_journal_adapter_end_to_end` | **真实 ExecutionEngine + 真实 journal + 真实落盘** → 双向反查 + 校验一致 |
 
 最后一条是这套设计的关键证据：它先断言 `journal.completed_task_artifacts("goal-e2e") == {"write-report": abs}`，再断言索引能从同一份 journal 反查出 `["report.md"]`，因此索引读的不是测试自造的 JSON 结构。
 
 ### 7.2 接线验收
 
-文件：[tests/artifacts/test_artifact_wiring.py](file:///d:/LiuHao-AI-OS/tests/artifacts/test_artifact_wiring.py)。7 条，全部通过：
+文件：[tests/artifacts/test_artifact_wiring.py](file:///d:/Jarvis-AI-OS/tests/artifacts/test_artifact_wiring.py)。7 条，全部通过：
 
 ```
 python -m pytest tests/artifacts/test_artifact_index.py tests/artifacts/test_artifact_wiring.py -q

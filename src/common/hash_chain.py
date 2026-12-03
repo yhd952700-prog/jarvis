@@ -1,6 +1,6 @@
 """Explicit hash-algorithm registry for hash-chain integrity (P0-8b).
 
-Every hash chain in LIUHAO must (1) *declare* which algorithm was used to
+Every hash chain in JARVIS must (1) *declare* which algorithm was used to
 compute each link, and (2) verify by *dispatching* on that declared name with
 **fail-closed** semantics — an unknown algorithm must NEVER silently fall back
 to a default. This mirrors the already-compliant A5 audit chain

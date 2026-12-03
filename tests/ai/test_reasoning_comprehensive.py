@@ -1,4 +1,4 @@
-"""Comprehensive reasoning tests for LiuHao AI OS.
+"""Comprehensive reasoning tests for Jarvis AI OS.
 
 Covers:
 - Chain of Thought: multi-step reasoning, confidence scoring,

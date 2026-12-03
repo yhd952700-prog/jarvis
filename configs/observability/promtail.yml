@@ -1,4 +1,4 @@
-# Promtail configuration for LiuHao AI OS
+# Promtail configuration for Jarvis AI OS
 server:
   http_listen_port: 9080
   grpc_listen_port: 0
@@ -10,10 +10,10 @@ clients:
   - url: http://loki:3100/loki/api/v1/push
 
 scrape_configs:
-  - job_name: liuhao-ai-os-logs
+  - job_name: jarvis-ai-os-logs
     static_configs:
       - targets:
           - localhost
         labels:
-          job: liuhao-ai-os
-          __path__: /var/log/liuhao-ai-os/*.log
+          job: jarvis-ai-os
+          __path__: /var/log/jarvis-ai-os/*.log

@@ -2,7 +2,7 @@
 
 被修的真实缺陷
 --------------
-``AIStateManager`` 此前只硬编码了单个默认员工 ``liuhao-default``，没有任何按名
+``AIStateManager`` 此前只硬编码了单个默认员工 ``jarvis-default``，没有任何按名
 雇佣/移除的入口；agent id 也是每个员工内部的 ``agent_0``，多员工下同名 id 会
 撞车，导致 pause/resume-by-id 无法指向某个具体员工的 agent。本测试覆盖：
 
@@ -13,7 +13,7 @@
 
 隔离约定
 --------
-- ``LIUHAO_WORKSPACE_ROOT`` 在**导入时**即重定向到临时目录（题目要求），且每个用例
+- ``JARVIS_WORKSPACE_ROOT`` 在**导入时**即重定向到临时目录（题目要求），且每个用例
   再用 ``tmp_path`` 隔离到独立子目录，确保绝不会写真实 workspace。
 - ``AIStateManager`` 是进程级单例，每个用例前重置，使其重新 seed 到新的临时目录。
 - 鉴权走真实的 bearer 令牌（与网关 ``require_human_principal`` 同一签发/校验路径），
@@ -26,7 +26,7 @@ import os
 import tempfile
 
 # REDIR 数据到临时目录（导入时即生效，题目要求）。
-os.environ.setdefault("LIUHAO_WORKSPACE_ROOT", tempfile.mkdtemp(prefix="liuhao-emp-lifecycle-"))
+os.environ.setdefault("JARVIS_WORKSPACE_ROOT", tempfile.mkdtemp(prefix="jarvis-emp-lifecycle-"))
 
 import pytest
 from fastapi.testclient import TestClient
@@ -48,7 +48,7 @@ def _auth_headers() -> dict:
 @pytest.fixture(autouse=True)
 def _isolate(tmp_path, monkeypatch):
     """每用例独立临时 workspace + 重置 manager 单例。"""
-    monkeypatch.setenv("LIUHAO_WORKSPACE_ROOT", str(tmp_path))
+    monkeypatch.setenv("JARVIS_WORKSPACE_ROOT", str(tmp_path))
     AIStateManager._instance = None
     yield
 
@@ -71,7 +71,7 @@ def test_by_name_employee_lifecycle(client):
     r = c.get("/v1/employees", headers=headers)
     assert r.status_code == 200, r.text
     body = r.json()
-    assert "liuhao-default" in _names(body), "default seed must be present"
+    assert "jarvis-default" in _names(body), "default seed must be present"
     assert body["employee_count"] >= 1
 
     # 按名雇佣一个员工 → 201。
@@ -136,12 +136,12 @@ def test_default_protection_and_missing(client):
     c, headers = client
 
     # 删除默认 seed 员工 → 403（保护网关依赖）。
-    r = c.delete("/v1/employees/liuhao-default", headers=headers)
+    r = c.delete("/v1/employees/jarvis-default", headers=headers)
     assert r.status_code == 403, r.text
 
     # 默认员工仍在。
     r = c.get("/v1/employees", headers=headers)
-    assert "liuhao-default" in _names(r.json())
+    assert "jarvis-default" in _names(r.json())
 
     # 移除不存在的员工 → 404。
     r = c.delete("/v1/employees/ghost", headers=headers)

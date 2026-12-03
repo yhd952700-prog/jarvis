@@ -247,7 +247,7 @@ def test_daily_summary_scheduler_registration(tmp_path, monkeypatch):
     from src.tasks.local_scheduler import LocalScheduler
     from src.tasks import daily_summary as ds
 
-    monkeypatch.setenv("LIUHAO_DAILY_SUMMARY_DIR", str(tmp_path))
+    monkeypatch.setenv("JARVIS_DAILY_SUMMARY_DIR", str(tmp_path))
     scheduler = LocalScheduler(db_path=str(tmp_path / "sched.db")) if False else None
     # LocalScheduler signature varies; use the registered-jobs surface via a stub.
     class Stub:

@@ -24,8 +24,8 @@
 1. 在 Google Cloud Console 建一个 OAuth 客户端（Web 应用类型），打开
    Gmail API；redirect_uri 按部署地址填。
 2. 把 client_id / client_secret 填进部署环境的
-   `LIUHAO_GOOGLE_OAUTH_CLIENT_ID` /
-   `LIUHAO_GOOGLE_OAUTH_CLIENT_SECRET`。
+   `JARVIS_GOOGLE_OAUTH_CLIENT_ID` /
+   `JARVIS_GOOGLE_OAUTH_CLIENT_SECRET`。
 3. 在 Jarvis 设置页 → 连接 → Gmail 点“连接”，浏览器里点“允许”
    （info@ 账号）。授权页强制 `prompt=consent`，Google 才会返
    refresh_token（只在首次授权或强制 re-consent 时返）。
@@ -36,7 +36,7 @@
 ### 后备
 
 也可以把 access token 直接填进部署环境的
-`LIUHAO_GOOGLE_ACCESS_TOKEN`，但它约 1 小时过期，长期用请走上面那条
+`JARVIS_GOOGLE_ACCESS_TOKEN`，但它约 1 小时过期，长期用请走上面那条
 连接中心路。
 
 ### 设计规则（不动）
@@ -52,15 +52,15 @@
   发消息走 Twilio Messages API）。发信号码用 Twilio 自己的号码
   （沙箱 `whatsapp:+14155238886` 或自有生产号），不动用主人自己的
   +852 号码；决策见 `docs/channels-whatsapp-decision.md`。
-- 凭据在部署环境变量：`LIUHAO_TWILIO_ACCOUNT_SID`、
-  `LIUHAO_TWILIO_AUTH_TOKEN`、`LIUHAO_TWILIO_WHATSAPP_NUMBER`；
-  Owner 身份绑定 `LIUHAO_WHATSAPP_OWNER_NUMBER`（`whatsapp:+86...` 形态）。
+- 凭据在部署环境变量：`JARVIS_TWILIO_ACCOUNT_SID`、
+  `JARVIS_TWILIO_AUTH_TOKEN`、`JARVIS_TWILIO_WHATSAPP_NUMBER`；
+  Owner 身份绑定 `JARVIS_WHATSAPP_OWNER_NUMBER`（`whatsapp:+86...` 形态）。
 
 ### 接入步骤（需主人动手的部分）
 
 1. 注册 Twilio 账号，在控制台开通 WhatsApp 沙箱（先免费试）或正式号码。
 2. 把 SID、Auth Token、发信号码填进上面三个环境变量；把自己手机号填进
-   `LIUHAO_WHATSAPP_OWNER_NUMBER`。
+   `JARVIS_WHATSAPP_OWNER_NUMBER`。
 3. 在 Twilio 控制台把收消息 webhook 指向
    `https://<Jarvis 公网地址>/v1/channels/webhook/whatsapp`。
 4. Owner 登录后调用 `POST /v1/channels/whatsapp/enable` 打开渠道。
@@ -84,13 +84,13 @@
 
 - 路：GitHub 官方 REST API（`https://api.github.com`），OAuth 2.0 授权码流 + 个人访问令牌两条凭据路。
 - 连接中心 OAuth App 路：provider `github`，authorize `github.com/login/oauth/authorize`，默认 scope `repo` + `read:org`（主线裁定保持 `repo`：适配器全功能开 Issue、合 PR、评审确实需要；写操作在产品层有审批门控，守门员是审批不是 scope）；凭据存 vault `connctr/github`。GitHub OAuth App 的 token 默认不过期、无 refresh_token，中心见此标志按“不过期”处理，不判过期、不置 invalid（Gmail 路无此标志，行为不动）。
-- 只读摘要 PAT 路：`GET /github/digest`，环境变量 `LIUHAO_GITHUB_TOKEN` 优先；PAT 未配时落到连接中心 github 连接。摘要只读：能查仓库、issue、PR 状态，不能代开 issue、合 PR、推代码。
+- 只读摘要 PAT 路：`GET /github/digest`，环境变量 `JARVIS_GITHUB_TOKEN` 优先；PAT 未配时落到连接中心 github 连接。摘要只读：能查仓库、issue、PR 状态，不能代开 issue、合 PR、推代码。
 - 接线：`GitHubAdapter`（967 行全功能）以前无生产调用方，唯一实例化点是只读摘要；本轮起摘要的默认客户端按 PAT → 中心 token 顺序取 token（vault 里存的是整段 token JSON，接线方一律先解析取 `access_token`，绝不直接当 Bearer 发）。
 
 ### 接入步骤（需主人动手的部分）
 
-1. （二选一，A 快）只读摘要先通：GitHub → Settings → Developer settings → Personal access tokens 建一个只读令牌（repo:read / issues:read），填进部署环境的 `LIUHAO_GITHUB_TOKEN`。
-2. （二选一，B 全）OAuth 全功能：GitHub → Settings → Developer settings → OAuth Apps → New OAuth App（Authorization callback URL 填 Jarvis 的回调地址），拿 Client ID 和 Client Secret 填进部署环境的 `LIUHAO_GITHUB_OAUTH_CLIENT_ID` / `LIUHAO_GITHUB_OAUTH_CLIENT_SECRET`。
+1. （二选一，A 快）只读摘要先通：GitHub → Settings → Developer settings → Personal access tokens 建一个只读令牌（repo:read / issues:read），填进部署环境的 `JARVIS_GITHUB_TOKEN`。
+2. （二选一，B 全）OAuth 全功能：GitHub → Settings → Developer settings → OAuth Apps → New OAuth App（Authorization callback URL 填 Jarvis 的回调地址），拿 Client ID 和 Client Secret 填进部署环境的 `JARVIS_GITHUB_OAUTH_CLIENT_ID` / `JARVIS_GITHUB_OAUTH_CLIENT_SECRET`。
 3. 在 Jarvis 设置页的连接中心点 GitHub 连接，点允许（B 路）。
 
 ### 设计规则（不动）
@@ -123,7 +123,7 @@
 ### 设计规则（不动）
 
 - Notion 不走 OAuth：全树无任何 Notion OAuth 代码，也不新建 OAuth 流；不要给它建 OAuth App。
-- 知识库插件指南与 FAQ 里“Notion 插件稳定/预置集成”的说法是未实现 aspiration：`liuhao-notion-plugin` 这个插件不存在，`notion.search_pages` 这个工具不存在，插件目录也不得把它标成已安装；实际接通走上面这条 API Key 路。
+- 知识库插件指南与 FAQ 里“Notion 插件稳定/预置集成”的说法是未实现 aspiration：`jarvis-notion-plugin` 这个插件不存在，`notion.search_pages` 这个工具不存在，插件目录也不得把它标成已安装；实际接通走上面这条 API Key 路。
 ## Slack（官方 Web API + Events API）
 
 - 路：Slack 官方 Web API（`https://slack.com/api`），Bot Token（`xoxb-`）Bearer 鉴权；入站走 Events API + 交互回调（`POST /v1/slack/events`、`POST /v1/slack/interactive`）。

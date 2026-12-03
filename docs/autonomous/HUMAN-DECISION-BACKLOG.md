@@ -1,4 +1,4 @@
-# HUMAN-DECISION-BACKLOG — LIUHAO Phase 3.6+
+# HUMAN-DECISION-BACKLOG — JARVIS Phase 3.6+
 
 **Mode:** FULL AUTONOMOUS PROJECT DEVELOPMENT is in effect (owner directive, 2026-09-25, §1–§17).
 Engineering work proceeds WITHOUT per-decision owner sign-off. Only **irreversible Human-sovereign**
@@ -101,20 +101,20 @@ Both architectures are implemented on branch `p36` (staged-pending per autonomou
 Safe fail-closed defaults are wired and unit-tested (58 new tests green).
 
 ### HD-06 — retention (built, policy-neutral)
-- Reserved switch: `LIUHAO_RETENTION_POLICY` (env). Default mode = `NO_DELETE`.
+- Reserved switch: `JARVIS_RETENTION_POLICY` (env). Default mode = `NO_DELETE`.
 - Hard guarantee: `RetentionManager` never deletes/overwrites/destroys `IMMUTABLE_ORIGINAL`; the guard
   fires (`immutable_protected` counter) even if an aggressive policy asks to delete an original.
 - Provider-neutral storage: local-FS cold storage now; `ObjectStorageArchiveTarget` adapter-ready
   (fail-closed if no backend injected). No legal retention period decided in code.
-- **Sovereign decision still required:** the final retention period / deletion rule — set `LIUHAO_RETENTION_POLICY`
+- **Sovereign decision still required:** the final retention period / deletion rule — set `JARVIS_RETENTION_POLICY`
   and (if `DELETE_AFTER_DAYS`) the day count when ready. Default stays no-delete until then.
 
 ### U1 — host-command (built, default-DENY)
-- Reserved switch: `LIUHAO_HOST_COMMAND_ENABLED` (env). Default = OFF (DENY).
+- Reserved switch: `JARVIS_HOST_COMMAND_ENABLED` (env). Default = OFF (DENY).
 - Broker pipeline: (1) enablement gate OFF→DENY; (2) capability policy (empty catalog = deny-all);
   (3) human-sovereign approval escalation (one-shot grant, `granted_id_for` correlation);
   (4) execute (or simulate / ERROR if no executor).
 - `WorldInterface` actor="autonomous" already flips default to DENY and blocks `shell=True`.
 - **Sovereign decision still required:** whether (and which capabilities) to ever flip
-  `LIUHAO_HOST_COMMAND_ENABLED` to ON. Until then production stays DENY; a future flip is a config
+  `JARVIS_HOST_COMMAND_ENABLED` to ON. Until then production stays DENY; a future flip is a config
   change, not a rebuild.

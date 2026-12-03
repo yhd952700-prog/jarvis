@@ -1,4 +1,4 @@
-"""Comprehensive error code tests for LiuHao AI OS.
+"""Comprehensive error code tests for Jarvis AI OS.
 
 Covers:
 - Error categories and codes
@@ -18,7 +18,7 @@ from src.errors.error_codes import (
     ErrorCategory,
     ErrorSeverity,
     ErrorDefinition,
-    LiuHaoErrorCodeError,
+    JarvisErrorCodeError,
     ErrorCodeRegistry,
     DEFAULT_ERROR_DEFINITIONS,
     get_default_registry,
@@ -216,15 +216,15 @@ class TestErrorDefinition:
 
 
 # ======================================================================
-# LiuHaoErrorCodeError Tests (6 tests)
+# JarvisErrorCodeError Tests (6 tests)
 # ======================================================================
 
-class TestLiuHaoErrorCodeError:
-    """Tests for LiuHaoErrorCodeError exception."""
+class TestJarvisErrorCodeError:
+    """Tests for JarvisErrorCodeError exception."""
 
     def test_error_creation(self):
-        """Test creating a LiuHaoErrorCodeError."""
-        err = LiuHaoErrorCodeError(
+        """Test creating a JarvisErrorCodeError."""
+        err = JarvisErrorCodeError(
             error_code="TEST_001",
             message="Something went wrong",
             category=ErrorCategory.SYSTEM,
@@ -237,8 +237,8 @@ class TestLiuHaoErrorCodeError:
         assert str(err) == "Something went wrong"
 
     def test_default_values(self):
-        """Test default values for LiuHaoErrorCodeError."""
-        err = LiuHaoErrorCodeError(error_code="DEFAULT_TEST")
+        """Test default values for JarvisErrorCodeError."""
+        err = JarvisErrorCodeError(error_code="DEFAULT_TEST")
         assert err.category == ErrorCategory.INTERNAL
         assert err.severity == ErrorSeverity.MEDIUM
         assert err.message == "An error occurred"
@@ -248,7 +248,7 @@ class TestLiuHaoErrorCodeError:
 
     def test_details_metadata(self):
         """Test error details/metadata."""
-        err = LiuHaoErrorCodeError(
+        err = JarvisErrorCodeError(
             error_code="DETAIL_TEST",
             message="Validation failed",
             details={
@@ -263,7 +263,7 @@ class TestLiuHaoErrorCodeError:
 
     def test_to_dict_serialization(self):
         """Test error to_dict serialization."""
-        err = LiuHaoErrorCodeError(
+        err = JarvisErrorCodeError(
             error_code="SERIALIZE_TEST",
             message="test error",
             category=ErrorCategory.VALIDATION,
@@ -283,7 +283,7 @@ class TestLiuHaoErrorCodeError:
 
     def test_repr_format(self):
         """Test error __repr__ format."""
-        err = LiuHaoErrorCodeError(
+        err = JarvisErrorCodeError(
             error_code="REPR_TEST",
             message="repr test",
             severity=ErrorSeverity.HIGH,
@@ -294,10 +294,10 @@ class TestLiuHaoErrorCodeError:
         assert "repr test" in r
 
     def test_is_exception(self):
-        """Test that LiuHaoErrorCodeError is a proper Exception."""
-        err = LiuHaoErrorCodeError(error_code="EXC_TEST", message="test")
+        """Test that JarvisErrorCodeError is a proper Exception."""
+        err = JarvisErrorCodeError(error_code="EXC_TEST", message="test")
         assert isinstance(err, Exception)
-        assert isinstance(err, LiuHaoErrorCodeError)
+        assert isinstance(err, JarvisErrorCodeError)
 
 
 # ======================================================================
@@ -403,7 +403,7 @@ class TestErrorCodeRegistry:
             message_params={"field": "username"},
             details={"value": None},
         )
-        assert isinstance(err, LiuHaoErrorCodeError)
+        assert isinstance(err, JarvisErrorCodeError)
         assert err.error_code == "CREATE_TEST"
         assert err.category == ErrorCategory.VALIDATION
         assert err.http_status == 400
@@ -452,7 +452,7 @@ class TestDefaultRegistry:
         if len(codes) > 0:
             first_code = codes[0]
             err = create_error(first_code)
-            assert isinstance(err, LiuHaoErrorCodeError)
+            assert isinstance(err, JarvisErrorCodeError)
             assert err.error_code == first_code
 
     def test_register_error_function(self):

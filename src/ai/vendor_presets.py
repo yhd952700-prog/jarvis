@@ -24,7 +24,7 @@
 
 预设收录原则（7-4，见 tests/test_vendor_presets.py）：只收实测通过
 的端点；例外（Grok / Muse Wonder / 杰夫AI）只做预设、未拿真 Key
-跑通 T1–T7，正式“已验证”仍需 Joseph 的真 Key 实测；预设永不带 Key、
+跑通 T1–T7，正式“已验证”仍需 Hughes 的真 Key 实测；预设永不带 Key、
 端点必须是 https（本地 Ollama 除外）。
 """
 
@@ -86,20 +86,20 @@ _PROVIDER_PRESETS: Dict[str, Dict[str, Optional[str]]] = {
 #: 回 401（端点存在、等 Bearer 鉴权），前后端厂商归属映射已有
 #:（``api.x.ai`` -> ``xai`` / “xAI（Grok）”），所以先以 OpenAI 兼容
 #: 预设进配置面。**这不是 T1–T7 通过**：没拿真 Key 跑过连接/回话/
-#: 计费/泄露/安全网关，正式“已验证”仍需 Joseph 的真 Key 实测。
+#: 计费/泄露/安全网关，正式“已验证”仍需 Hughes 的真 Key 实测。
 #: 另有两处故意没动：``TRUSTED_VENDOR_HOSTS`` 与 egress 登记表——
 #: 后者在 ``src/security``（禁区，本轮不动），缺一处同步测试就会变红，
 #: 所以这两处留给 D 组在禁区例外下一起补。在此之前 Grok 调用在本沙箱
 #: 会被 net_guard 拦在鉴权之前（沙箱 DNS 把 api.x.ai 解析到
-#: 198.18/15 保留段、域名又不在可信名单里）；在 Joseph 真实 Windows
+#: 198.18/15 保留段、域名又不在可信名单里）；在 Hughes 真实 Windows
 #: 上解析是公网地址可正常走到鉴权，或由 Owner 在设置白名单里加
 #: ``api.x.ai``（临时验证已证实该路能走到 401）。见
 #: ``docs/vendors-gpt-claude-grok.md``。
 #: Muse Wonder（Meta Model API）：只做预设，不填 Key、不调真实接口。
-#: Key 由 Joseph 自己去 dev.meta.ai 申请来填。价目（任务书给定）：
+#: Key 由 Hughes 自己去 dev.meta.ai 申请来填。价目（任务书给定）：
 #: 输入 $4/百万 tokens、输出 $20/百万 tokens、缓存输入 $0.20，
 #: 比 DeepSeek 贵不少。base_url 以 Meta 官方文档为准，如不通请按文档改。
-#: 未拿真 Key 实测过连接/回话/计费，正式“已验证”仍需 Joseph 的真 Key 实测。
+#: 未拿真 Key 实测过连接/回话/计费，正式“已验证”仍需 Hughes 的真 Key 实测。
 _OPENAI_COMPATIBLE_PRESETS: List[Dict[str, Optional[str]]] = [
     {
         "id": "muse_wonder",
@@ -119,7 +119,7 @@ _OPENAI_COMPATIBLE_PRESETS: List[Dict[str, Optional[str]]] = [
 #: 沙箱实测 jiefuai.cc 返回 401 Invalid token，jiefuai.vip 连不上
 #:（08:52 重测仍断开，连绕开假解析直连真 IP 38.76.161.209 后 TLS
 #: 握手也被拦）；但两个域名在沙箱都解析到内网段 198.18.x（跟之前
-#: DeepSeek 同样的问题），结论不一定准，需 Joseph 在真 Windows 电脑
+#: DeepSeek 同样的问题），结论不一定准，需 Hughes 在真 Windows 电脑
 #: 上再测一次，或在杰夫AI网站上查 Key 的状态（余额、是否启用、绑哪个
 #: 分组）；也可能是 Key 抄错、过期或未启用。正式“已验证”仍需他真机实测。
 #: 与 Grok / Muse Wonder 同例：只进预设 + 展示映射，不进
@@ -262,7 +262,7 @@ __all__ = [
 # 不改本文件的内置表；内置表仍是随版本发布的规范源。
 # --------------------------------------------------------------------------- #
 
-_CUSTOM_PRESETS_ENV = "LIUHAO_VENDOR_PRESETS_FILE"
+_CUSTOM_PRESETS_ENV = "JARVIS_VENDOR_PRESETS_FILE"
 
 
 def _custom_presets_path():

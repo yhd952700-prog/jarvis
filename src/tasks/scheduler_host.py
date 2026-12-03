@@ -4,7 +4,7 @@
 ------------
 ``LocalScheduler``（时间点任务 / 指数退避重试 / 死信）过去只在
 ``python -m src.workers.scheduler`` 里 ``run()``。而用户实际启动产品的两条路
-——双击桌面向导（``src/desktop``）与 ``scripts/start_liuhao.py`` ——都只拉起
+——双击桌面向导（``src/desktop``）与 ``scripts/start_jarvis.py`` ——都只拉起
 网关和前端，**没有任何进程调用 ``LocalScheduler.run()``**。结果是：
 
 * 聊天里创建的提醒会正常写进 ``reminders.db`` 并往 ``local_scheduler.db``
@@ -21,7 +21,7 @@ force=True)`` 会回收所有仍标记 running 的行）。编码为多进程运
 ``<实例根>/run/local_scheduler.lock``：
 
 * 桌面单进程：网关拿到锁并运行 —— 这正是要修的那条断链；
-* supervisor 部署：``liuhao-scheduler`` 与网关都会尝试，先到者运行，另一个
+* supervisor 部署：``jarvis-scheduler`` 与网关都会尝试，先到者运行，另一个
   记一条 INFO 后跳过，不会双跑；
 * 进程被杀：内核自动释放锁，不会留下僵尸锁。
 """
@@ -53,7 +53,7 @@ logger = logging.getLogger(__name__)
 LOCK_NAME = "local_scheduler"
 
 #: ``1`` 强制在网关进程内托管，``0`` 强制关闭；不设置时按环境默认。
-SCHEDULER_HOST_ENV = "LIUHAO_GATEWAY_SCHEDULER"
+SCHEDULER_HOST_ENV = "JARVIS_GATEWAY_SCHEDULER"
 
 _TRUTHY = {"1", "true", "yes", "on", "enabled"}
 _FALSY = {"0", "false", "no", "off", "disabled"}
@@ -66,24 +66,24 @@ START_HANDSHAKE_SECONDS = 2.0
 #: 数秒，2s 一到就取消是 9081/9084/B3-F3 三次静默失败的直接原因：协程
 #: 明明已排进循环，只因循环一时没空跑它就被取消。单次提交改为等满本
 #: 预算，每过一个 2s 窗口记一条 WARNING（降级看得见，不静默等），预算
-#: 耗尽仍未启动才取消并重提。可用 ``LIUHAO_SCHEDULER_HANDSHAKE_TOTAL_S`` 覆盖。
+#: 耗尽仍未启动才取消并重提。可用 ``JARVIS_SCHEDULER_HANDSHAKE_TOTAL_S`` 覆盖。
 START_HANDSHAKE_TOTAL_SECONDS = 15.0
 
 #: R4 F-SCHED：握手提交的最大次数。首提在启动阶段即异常结束（循环已停 /
 #: 首轮 tick 直接抛错）时，用全新协程重提；超过次数才报失败。
-#: 可用 ``LIUHAO_SCHEDULER_HANDSHAKE_ATTEMPTS`` 覆盖。
+#: 可用 ``JARVIS_SCHEDULER_HANDSHAKE_ATTEMPTS`` 覆盖。
 START_HANDSHAKE_ATTEMPTS = 3
 
 
 def _handshake_total_seconds() -> float:
     """单次握手提交的总预算（秒），环境变量可覆盖（非法值回默认并告警）。"""
-    raw = (os.environ.get("LIUHAO_SCHEDULER_HANDSHAKE_TOTAL_S") or "").strip()
+    raw = (os.environ.get("JARVIS_SCHEDULER_HANDSHAKE_TOTAL_S") or "").strip()
     if raw:
         try:
             return max(1.0, float(raw))
         except ValueError:
             logger.warning(
-                "LIUHAO_SCHEDULER_HANDSHAKE_TOTAL_S=%r 不是数字，按默认 %.0fs",
+                "JARVIS_SCHEDULER_HANDSHAKE_TOTAL_S=%r 不是数字，按默认 %.0fs",
                 raw,
                 START_HANDSHAKE_TOTAL_SECONDS,
             )
@@ -92,13 +92,13 @@ def _handshake_total_seconds() -> float:
 
 def _handshake_attempts() -> int:
     """握手提交的最大次数，环境变量可覆盖（非法值回默认并告警）。"""
-    raw = (os.environ.get("LIUHAO_SCHEDULER_HANDSHAKE_ATTEMPTS") or "").strip()
+    raw = (os.environ.get("JARVIS_SCHEDULER_HANDSHAKE_ATTEMPTS") or "").strip()
     if raw:
         try:
             return max(1, int(raw))
         except ValueError:
             logger.warning(
-                "LIUHAO_SCHEDULER_HANDSHAKE_ATTEMPTS=%r 不是数字，按默认 %d 次",
+                "JARVIS_SCHEDULER_HANDSHAKE_ATTEMPTS=%r 不是数字，按默认 %d 次",
                 raw,
                 START_HANDSHAKE_ATTEMPTS,
             )
@@ -121,7 +121,7 @@ def hosting_enabled() -> bool:
     """网关是否应在自己进程里托管排程器。
 
     默认值必须是"本地开、生产关"：supervisor 部署里网关是 ``--workers 4``，
-    而排程器由独立的 ``liuhao-scheduler``（numprocs=1）负责；若每个网关
+    而排程器由独立的 ``jarvis-scheduler``（numprocs=1）负责；若每个网关
     worker 都托管一份，会变成 5 个运行者抢同一个 SQLite 库。显式设置该变量
     可覆盖默认。
     """
@@ -140,7 +140,7 @@ def hosting_enabled() -> bool:
     if os.environ.get("PYTEST_CURRENT_TEST"):
         return False
     env = (
-        os.environ.get("LIUHAO_ENV") or os.environ.get("APP_ENV") or ""
+        os.environ.get("JARVIS_ENV") or os.environ.get("APP_ENV") or ""
     ).strip().lower()
     return env not in {"production", "prod"}
 
@@ -225,7 +225,7 @@ class HostedLocalScheduler:
                 logger.info("本地排程器未启动：%s", self.reason)
                 return False
             if not local_scheduler_enabled():
-                self.reason = "已按配置关闭本地排程器（LIUHAO_LOCAL_SCHEDULER）"
+                self.reason = "已按配置关闭本地排程器（JARVIS_LOCAL_SCHEDULER）"
                 logger.info("本地排程器未启动：%s", self.reason)
                 return False
         except ValueError as exc:

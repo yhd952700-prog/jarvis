@@ -11,7 +11,7 @@ during iteration``，被 fail-closed 成 507（没丢数据）。本脚本用明
 
 用法（先起一个开发模式网关，再另开终端跑本脚本）：
 
-    LIUHAO_DATA_DIR=/tmp/stress-d python -m src.gateway   # 终端 1
+    JARVIS_DATA_DIR=/tmp/stress-d python -m src.gateway   # 终端 1
     python scripts/stress_goals_concurrency.py \
         --base http://127.0.0.1:8000 --rounds 5 --workers 20
 

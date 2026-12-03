@@ -1,6 +1,6 @@
 # 记忆与知识系统域 · 只读深度体检（MEM）
 
-- 审计对象：`d:\LiuHao-AI-OS`（当前工作树）
+- 审计对象：`d:\Jarvis-AI-OS`（当前工作树）
 - 审计日期：2026-11-08
 - 审计范围：短期会话记忆、长期记忆（内核/记忆页/画像）、读写一致性、纠错与删除、知识库 RAG 全链路、检索准确度、更新/重建索引、重复入库与数据污染
 - 明确排除：`src/knowledge/**`、`src/api/routes/knowledge.py`、`src/gateway/knowledge_context.py` 只读不写（其他线可能仍在改动）；未改任何代码、未 commit、未 `git stash`
@@ -8,12 +8,12 @@
 
 ## 0. 执行边界与污染声明（先读）
 
-1. **真实进程、真实请求**：在独立数据目录 `D:\cache\temp\liuhao-memkb-audit-20261108000636`、独立端口 `8899` 上，由同一 Python 托管进程拉起真实 `uvicorn`，用 `httpx` 发真实 HTTP 请求；随后按会话轮次重启进程复验持久化。
+1. **真实进程、真实请求**：在独立数据目录 `D:\cache\temp\jarvis-memkb-audit-20261108000636`、独立端口 `8899` 上，由同一 Python 托管进程拉起真实 `uvicorn`，用 `httpx` 发真实 HTTP 请求；随后按会话轮次重启进程复验持久化。
 2. **真实依赖**：检索主实验使用本机 Ollama `nomic-embed-text`（768 维）；另起一个 OpenAI 兼容的 8 维 stub（端口 8898）专门做“向量维度漂移”实验。所有向量均落盘在隔离的 `knowledge_vectors.sqlite3`，实验结束核验库内维度分布：27 条 768 维 + 1 条 8 维。
-3. **隔离变量**：`LIUHAO_DATA_DIR`、`LIUHAO_WORKSPACE_ROOT`、`CONVERSATION_DB_PATH`、`AUDIT_DB_PATH`、`MEMORY_DB_PATH`、`LIUHAO_KNOWLEDGE_DB`、`LIUHAO_HUMAN_IDENTITIES_FILE`、`LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY`、`LIUHAO_EMBEDDING_PROVIDER/MODEL` 全部指向隔离目录；真实安装 `D:\LiuHao` 未启停、未读写。
+3. **隔离变量**：`JARVIS_DATA_DIR`、`JARVIS_WORKSPACE_ROOT`、`CONVERSATION_DB_PATH`、`AUDIT_DB_PATH`、`MEMORY_DB_PATH`、`JARVIS_KNOWLEDGE_DB`、`JARVIS_HUMAN_IDENTITIES_FILE`、`JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY`、`JARVIS_EMBEDDING_PROVIDER/MODEL` 全部指向隔离目录；真实安装 `D:\Jarvis` 未启停、未读写。
 4. **并发改码披露**：审计期间工作树存在其他线未提交的 `M src/gateway/main.py`，00:36 后该文件一度启动报 `NameError: name 'asyncio' is not defined`（main.py:1642 调用处），使部分 HTTP 用例转静态判断/BLOCKED；该文件当前已重新出现 `import asyncio`（main.py:11、36），不属于本域缺陷，也未由本域修改。
 5. **密钥**：本域源码未发现硬编码明文密钥；实验使用的 JWT 签名密钥与身份完整性密钥仅存在于隔离进程的环境变量（类型：HMAC 共享密钥 / JWT HS256 密钥），报告不落值。仓库内若存在同类密钥文件，本域未主动扫描，不在本次结论内。
-6. **行号基准**：本报告所有 `文件:行号` 均指 2026-11-08 审计时的**工作树快照**。当时 `src/knowledge/**`、`src/api/routes/knowledge.py`、`src/gateway/knowledge_context.py`、`src/ai/conversation_store.py`、`src/ai/liuhao.py`、`src/ai/personal_context.py`、`src/gateway/account_memory.py` 等均为 `M`（其他线未提交改动）。若其他线继续改动，行号可能漂移，复现请以函数名/代码片段定位。
+6. **行号基准**：本报告所有 `文件:行号` 均指 2026-11-08 审计时的**工作树快照**。当时 `src/knowledge/**`、`src/api/routes/knowledge.py`、`src/gateway/knowledge_context.py`、`src/ai/conversation_store.py`、`src/ai/jarvis.py`、`src/ai/personal_context.py`、`src/gateway/account_memory.py` 等均为 `M`（其他线未提交改动）。若其他线继续改动，行号可能漂移，复现请以函数名/代码片段定位。
 
 ## 1. 方法与结论口径
 
@@ -91,11 +91,11 @@
 - 根因：内核把“作用域 L0–L7”当成隔离维度，但 L1 是全局层级而非租户；账号隔离只靠调用方在 key 里手工拼 principal，检索端没有对称校验。
 - 影响面：所有启用记忆工具的多账号部署；员工/成员私密事实可被其他账号的助手读出。
 - 安全或数据风险：**高**（跨租户隐私泄漏）。记忆页 `/v1/memory/entries` 的隔离是过的（见 §5），但聊天工具绕过了它。
-- 修复方案：`search_memory` 读取时按 `key` 前缀 `profile:{principal}:` / `turn:{principal}:` 或 tags 里的 `agent:liuhao-{principal}-` 做二次过滤；更好的做法是 MemoryKernel 增加 `owner` 字段并在 `scope_filter` 内强制过滤，principal 由工具闭包注入。
+- 修复方案：`search_memory` 读取时按 `key` 前缀 `profile:{principal}:` / `turn:{principal}:` 或 tags 里的 `agent:jarvis-{principal}-` 做二次过滤；更好的做法是 MemoryKernel 增加 `owner` 字段并在 `scope_filter` 内强制过滤，principal 由工具闭包注入。
 - 需要改的文件：`src/ai/tools/kernel_tools.py`、`src/kernels/memory/__init__.py`、`src/kernels/memory/store.py`（如需加列）
 - 验证方法：A、B 两账号各写一条 PERSISTENT fact，A 调 `search_memory("机密")`，断言只返回 A 的条目；再断言 B 的 fact 在 A 的 `recall` 中不可见。
 - 等级：P1
-- 状态：CONFIRMED FIXED（2026-11-08 修复线）。`search_memory` 默认 `accounts={当前账号}`，按 `profile:{principal}:` / `turn:liuhao-{account}-` / `agent:liuhao-*` 正向归属白名单过滤，无归属标记一律不可见；仅主账号显式 `scope="subtree"` 才聚合。证据：`visible_alice=['A 的对话事实','A 的机密']`、`visible_bob=['B 的对话事实','B 的机密']`，互不返回。
+- 状态：CONFIRMED FIXED（2026-11-08 修复线）。`search_memory` 默认 `accounts={当前账号}`，按 `profile:{principal}:` / `turn:jarvis-{account}-` / `agent:jarvis-*` 正向归属白名单过滤，无归属标记一律不可见；仅主账号显式 `scope="subtree"` 才聚合。证据：`visible_alice=['A 的对话事实','A 的机密']`、`visible_bob=['B 的对话事实','B 的机密']`，互不返回。
 
 ### MEM-004 · 长期记忆（记忆页） · 无删除/纠正接口 · P1
 
@@ -121,13 +121,13 @@
 ### MEM-005 · 短期记忆 · 上下文裁剪丢早期意图 · P1
 
 - 文件:行号
-  - `src/ai/liuhao.py:81`（`CONTEXT_SOURCE_MESSAGES = 240`）
-  - `src/ai/liuhao.py:599-601`（`load_recent(self.principal, CONTEXT_SOURCE_MESSAGES)`）
+  - `src/ai/jarvis.py:81`（`CONTEXT_SOURCE_MESSAGES = 240`）
+  - `src/ai/jarvis.py:599-601`（`load_recent(self.principal, CONTEXT_SOURCE_MESSAGES)`）
   - `src/ai/conversation_store.py:539-548`（`load_recent ... ORDER BY seq DESC LIMIT ?`，只取最近 N 条）
   - `src/ai/context_budget.py:44`（`SUMMARY_MAX_CHARS = 800`）
   - `src/ai/context_budget.py:245-269`（`deterministic_summary`：每消息只取**首句**，超长截尾）
   - `src/ai/context_budget.py:292`（`trim_history`）
-  - `src/ai/liuhao.py:1289`（实际裁剪调用点）
+  - `src/ai/jarvis.py:1289`（实际裁剪调用点）
 - 表现：会话超过 240 条后，**最早的消息不会被加载，也没有摘要**；即使进入摘要的消息，也只保留首句。用户的早期约束（预算、偏好、否定条件）因此消失。
 - 是否复现：**已复现**（真实 `ConversationStore` + 真实 `trim_history`）：
   - 灌入 244 条消息，`loaded=240`、`dropped_messages=232`、`dropped_turns=116`
@@ -138,7 +138,7 @@
 - 影响面：长会话用户；早期目标/预算/禁用词丢失后会给出自相矛盾的答复，用户往往感知为“助手失忆”。
 - 安全或数据风险：中。若早期消息含拒绝指令/安全约束（“不要动生产库”），裁剪后会失效。
 - 修复方案：把摘要持久化到会话行（每轮增量更新），并在 `load_recent` 时同时加载“历史摘要”作为系统消息；摘要改为“抽取约束/决策/未完成项”而非每消息首句；对用户显式约束打 tag 永不被裁（关键事实单独存储）。
-- 需要改的文件：`src/ai/liuhao.py`、`src/ai/context_budget.py`、`src/ai/conversation_store.py`（schema 增加 summary 列）
+- 需要改的文件：`src/ai/jarvis.py`、`src/ai/context_budget.py`、`src/ai/conversation_store.py`（schema 增加 summary 列）
 - 验证方法：构造“第1轮设定预算三百元 + 后续 300 轮闲聊”，在第 301 轮问“我的预算是多少”，断言回答含 300；再断言 `load_recent` 返回带 `history_summary`。
 - 等级：P1
 - 状态：CONFIRMED FIXED（2026-11-08 修复线）。新增 `conversation_summaries`（按 principal 持久化、`last_seq` 增量滚动）+ `summarize_overflow`；`deterministic_summary` 改为「关键事实层（预算/金额/禁止/必须/截止等提示词逐句扫描，带 `[#seq]`）+ 对话要点层（每条首句）」，不再 800 字截尾丢事实。证据：摘要含 `【关键事实】[#1] 预算只有三百元`；灌入 301 轮后 `trim_history` 仍保留「预算」。
@@ -166,18 +166,18 @@
 ### MEM-007 · 短期记忆检索 · 会话搜索跨账号前缀泄漏 · P1
 
 - 文件:行号
-  - `src/ai/conversation_store.py:731`（`scope_prefix = f"liuhao-{principal}-"`）
+  - `src/ai/conversation_store.py:731`（`scope_prefix = f"jarvis-{principal}-"`）
   - `src/ai/conversation_store.py:754-755`（`instr(t.principal_id, ?) = 1`，参数是前缀）
   - `src/ai/conversation_store.py:769-770`、`804-807`（降级扫描同样用 `instr(..., 前缀)=1`）
   - `src/gateway/chat.py:1486-1517`（`_search_in_scope`：单 owner 直接 `store.search(owners[0], ...)`，见 1493）
-- 表现：`principal="prefix"` 的会话搜索会命中 `principal="prefix-child"` 的会话，因为 `principal_id` 拼接为 `liuhao-prefix-child-s1`，包含 `liuhao-prefix-`。返回片段直接带出他人对话正文。
+- 表现：`principal="prefix"` 的会话搜索会命中 `principal="prefix-child"` 的会话，因为 `principal_id` 拼接为 `jarvis-prefix-child-s1`，包含 `jarvis-prefix-`。返回片段直接带出他人对话正文。
 - 是否复现：**已复现**（直接调用生产 `ConversationStore.search`，绕过被并发改坏的 main.py）：
   - `store.search("prefix", "紫罗兰")` → `total=2`
   - 命中 `session_id="child-s1"`，`snippet="受害者私密对话：暗号紫罗兰，预算三十万。"`
 - 根因：用“字符串包含”做租户边界，而不是精确 `principal_id = ?`；账号名互为前缀时必然越界（`a`/`ab`、`root`/`root2`、`test`/`test-child` 都中招）。
 - 影响面：所有存在前缀关系的账号；根账号与 `root2` 类命名尤其常见。
 - 安全或数据风险：**高**（跨账号对话内容泄漏）。搜索是产品功能，不需要特殊权限即可触发。
-- 修复方案：`principal_id` 按账号**精确等值**过滤；若历史行以 `liuhao-{principal}-{session}` 编码，应反解出 principal 后比较，或新增 `owner` 列并在写入时落库。子树聚合必须显式传 owner 列表（逐个 `=`），不得用前缀。
+- 修复方案：`principal_id` 按账号**精确等值**过滤；若历史行以 `jarvis-{principal}-{session}` 编码，应反解出 principal 后比较，或新增 `owner` 列并在写入时落库。子树聚合必须显式传 owner 列表（逐个 `=`），不得用前缀。
 - 需要改的文件：`src/ai/conversation_store.py`（`search` 三处 where）、`src/gateway/chat.py`（`_search_in_scope`）
 - 验证方法：建 `prefix` 与 `prefix-child` 两会话，`search("prefix","紫罗兰")` 断言只返回 `prefix` 自己的会话；再测 `root`/`root2`。
 - 等级：P1
@@ -349,7 +349,7 @@
   - `src/kernels/memory/__init__.py:237-262`（tier 默认 TTL：SHORT 5m / MID 1h / LONG 1d / PERSISTENT 无过期）
   - `src/kernels/memory/__init__.py:551-577`（`auto_cleanup` 实际可删内存+持久化）
   - 全 `src` 搜索 `auto_cleanup` → 仅定义、风险分类、策略表，**无运行时调用者**
-  - `src/ai/liuhao.py:1167-1171`（每轮 `memory.store("turn:...")` 未指定 tier → 默认 MID_TERM，1 小时 TTL）
+  - `src/ai/jarvis.py:1167-1171`（每轮 `memory.store("turn:...")` 未指定 tier → 默认 MID_TERM，1 小时 TTL）
 - 表现：对话轮次镜像记忆 1 小时后“读不到”，但行仍在 SQLite；库随时间无限膨胀，`auto_cleanup` 从不执行。
 - 是否复现：**静态判断 + 部分动态**（重启后过期条目不再返回，但库行数未减少；`auto_cleanup` 无调用点可用 grep 证明）。
 - 根因：读路径有 TTL 过滤，写路径没有周期性清理任务；`auto_cleanup` 只被风险/策略表引用。

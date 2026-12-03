@@ -83,7 +83,7 @@ def run_vhl_benchmark(
         dict with keys: ``outcomes``, ``verdicts``, ``seams``, ``baseline``,
         ``vhl``, ``human_minutes``, ``target``, ``reached``.
     """
-    output_dir = output_dir or tempfile.mkdtemp(prefix="liuhao_vhl_")
+    output_dir = output_dir or tempfile.mkdtemp(prefix="jarvis_vhl_")
     provider = _DeterministicProvider()
     registry = L10KRegistry()
     os.makedirs(output_dir, exist_ok=True)
@@ -170,7 +170,7 @@ def run_vhl_benchmark(
 
         # ------------------------------------------------------ T4 ENOCH
         mission = create_mission("研究 14 kernel 架构并产出结论", required_capability="research")
-        store = MissionStore(directory=tempfile.mkdtemp(prefix="liuhao_mission_"))
+        store = MissionStore(directory=tempfile.mkdtemp(prefix="jarvis_mission_"))
         store.save(mission)
         runner = MissionRunner(
             store,

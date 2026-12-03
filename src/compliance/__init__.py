@@ -1,5 +1,5 @@
 """
-Compliance module for LiuHao AI OS.
+Compliance module for Jarvis AI OS.
 
 Provides comprehensive compliance framework support including:
 - GDPR (gdpr.py) - EU General Data Protection Regulation

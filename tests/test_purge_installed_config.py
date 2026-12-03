@@ -34,7 +34,7 @@ def test_purge_list_matches_packaging_excludes_minus_user_secrets():
 
 
 def test_purge_removes_excluded_but_keeps_secrets_and_new_files(tmp_path):
-    app = tmp_path / "LiuHao"
+    app = tmp_path / "Jarvis"
     (app / "runtime").mkdir(parents=True)
     config = app / "config"
     config.mkdir()
@@ -72,6 +72,6 @@ def test_purge_refuses_unknown_root(tmp_path):
     assert (target / "config" / "production.yaml").is_file()
 
     # 正常安装根：退出码 0，并清掉 production.yaml。
-    (target / "LiuHao.bat").write_text("@echo off\n", encoding="ascii")
+    (target / "Jarvis.bat").write_text("@echo off\n", encoding="ascii")
     assert purge_module.main(["--root", str(target)]) == 0
     assert not (target / "config" / "production.yaml").exists()

@@ -61,4 +61,4 @@ def test_parse_delete_after_days_without_horizon_raises():
 
 
 def test_env_var_name_is_reserved_and_stable():
-    assert RETENTION_POLICY_ENV == "LIUHAO_RETENTION_POLICY"
+    assert RETENTION_POLICY_ENV == "JARVIS_RETENTION_POLICY"

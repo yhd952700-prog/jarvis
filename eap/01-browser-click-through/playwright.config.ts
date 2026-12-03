@@ -1,7 +1,7 @@
 import { defineConfig, devices } from '@playwright/test'
 
 /**
- * LIUHAO AI OS — EAP browser click-through.
+ * JARVIS AI OS — EAP browser click-through.
  *
  * Point this at the running single-port gateway with BASE_URL:
  *   BASE_URL=http://<host>:8080 npx playwright test

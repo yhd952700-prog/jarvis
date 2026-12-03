@@ -1,4 +1,4 @@
-# 鎏灏 OSS 候选分级 —— tier1 清单（一次性脚本产出）
+# 贾维斯 OSS 候选分级 —— tier1 清单（一次性脚本产出）
 # 生成: 2026-09-13 | 脚本: D:/cache/temp/triage.py | 数据: scan-20260913T210132Z.json
 # 全部 stars / license / last_push 来自 api.github.com/repos/<repo> 二次核实，非凭记忆。
 # ---- 数量漏斗 ----
@@ -8,7 +8,7 @@
 #   二次核实：白名单+github 选 50 个（stars 倒序前 50），成功 49 个；第 50 个请求触发 GitHub 匿名 403 限流，已停（未假装全跑完）。
 #   通过全筛(白名单+核实+active): 48
 #   最终 tier1    : 12
-# 体例照 automation.yaml(entries 列表)。enhances_liuhao/verdict 等已加引号防 YAML1.1 布尔误判。
+# 体例照 automation.yaml(entries 列表)。enhances_jarvis/verdict 等已加引号防 YAML1.1 布尔误判。
 # 人工筛选纪律：库而非重型平台；不托管凭证给外部 SaaS；排除 capabilities/*.yaml 已深度分析项目。
 # 注：本批为候选分级（轻量条目），下列按 capability-entry 契约补齐必填字段以满足 entries 层校验；
 #     id 用 01xx 段与 s2-s5-landed 的 00xx/03xx 段区分，避免撞号。
@@ -22,7 +22,7 @@ entries:
   stars: 40900
   last_push: '2026-09-13'
   solves: Memory 内核缺工业级向量检索；FAISS 是向量索引/相似度搜索的事实标准，可对标检索层。
-  enhances_liuhao: 'yes'
+  enhances_jarvis: 'yes'
   target_kernel: memory
   verdict: adopt
   adoption_decision: adopt
@@ -44,7 +44,7 @@ entries:
   stars: 18636
   last_push: '2026-09-13'
   solves: Security/Execution 缺安全的第二执行面；WASM 沙箱是安全执行性价比最高的路线（intent 46 明指）。
-  enhances_liuhao: 'yes'
+  enhances_jarvis: 'yes'
   target_kernel: security
   verdict: adopt
   adoption_decision: adopt
@@ -66,7 +66,7 @@ entries:
   stars: 17104
   last_push: '2026-09-12'
   solves: 跨进程零拷贝数据传递缺标准格式；Arrow 列式内存格式是现成答案。
-  enhances_liuhao: 'yes'
+  enhances_jarvis: 'yes'
   target_kernel: resource
   verdict: adopt
   adoption_decision: adopt
@@ -88,7 +88,7 @@ entries:
   stars: 128112
   last_push: '2026-09-13'
   solves: Execution 内核需本地推理能力，避免把推理托管给外部 SaaS（人类主权红线）。
-  enhances_liuhao: 'yes'
+  enhances_jarvis: 'yes'
   target_kernel: execution
   verdict: adopt
   adoption_decision: adopt
@@ -110,7 +110,7 @@ entries:
   stars: 52149
   last_push: '2026-09-11'
   solves: Context 内核空转，缺分块/重排/节点索引策略。
-  enhances_liuhao: 'partial'
+  enhances_jarvis: 'partial'
   target_kernel: context
   verdict: evaluate
   adoption_decision: evaluate
@@ -131,7 +131,7 @@ entries:
   stars: 89442
   last_push: '2026-07-22'
   solves: Perception/Context 缺文档图像前置解析器（intent 66）。
-  enhances_liuhao: 'yes'
+  enhances_jarvis: 'yes'
   target_kernel: perception
   verdict: adopt
   adoption_decision: adopt
@@ -153,7 +153,7 @@ entries:
   stars: 25380
   last_push: '2025-11-19'
   solves: Perception 缺本地语音识别入口（intent 67），且不依赖外部 ASR SaaS。
-  enhances_liuhao: 'yes'
+  enhances_jarvis: 'yes'
   target_kernel: perception
   verdict: adopt
   adoption_decision: adopt
@@ -175,7 +175,7 @@ entries:
   stars: 109021
   last_push: '2026-08-31'
   solves: 同上语音识别，作为 torch 实现的参考基线。
-  enhances_liuhao: 'partial'
+  enhances_jarvis: 'partial'
   target_kernel: perception
   verdict: evaluate
   adoption_decision: evaluate
@@ -196,7 +196,7 @@ entries:
   stars: 42503
   last_push: '2026-09-13'
   solves: Execution 缺作用于真实世界的浏览器动作面（intent 53）。
-  enhances_liuhao: 'partial'
+  enhances_jarvis: 'partial'
   target_kernel: execution
   verdict: evaluate
   adoption_decision: evaluate
@@ -217,7 +217,7 @@ entries:
   stars: 37336
   last_push: '2026-09-13'
   solves: Experience（驾驶舱前端）缺 Copilot 交互范式参考（intent 39）。
-  enhances_liuhao: 'partial'
+  enhances_jarvis: 'partial'
   target_kernel: experience
   verdict: evaluate
   adoption_decision: evaluate
@@ -238,7 +238,7 @@ entries:
   stars: 21610
   last_push: '2026-09-09'
   solves: Security 缺编码识别/可回退的本地加密工具（intent 55）。
-  enhances_liuhao: 'partial'
+  enhances_jarvis: 'partial'
   target_kernel: security
   verdict: evaluate
   adoption_decision: evaluate
@@ -259,16 +259,16 @@ entries:
   stars: 41579
   last_push: '2026-09-13'
   solves: Execution 工作流编排参考（intent 47），权威已裁定自研 goal_task_graph 为主。
-  enhances_liuhao: 'partial'
+  enhances_jarvis: 'partial'
   target_kernel: execution
   verdict: evaluate
   adoption_decision: evaluate
   function: "工作流编排框架（DAG 状态机）。"
-  technical_value: "只取抽象不换引擎；鎏灏侧 goal_task_graph 已裁定为主，langgraph 标 experimental。"
+  technical_value: "只取抽象不换引擎；贾维斯侧 goal_task_graph 已裁定为主，langgraph 标 experimental。"
   absorbable: "状态机编排抽象，不换引擎"
   needs_refactor: light
   integration_plan: "仅评估对照，不引入依赖；回滚即移除。"
   commercial_risk: "low —— MIT；未做 CVE 扫描，待测。"
   security_risk: "low —— 编排库，不执行业务代码；未做 CVE 扫描，待测。"
   performance_impact: "待测"
-  why: 只取抽象不换引擎；langgraph_workflow 在鎏灏侧标 experimental，故 evaluate。
+  why: 只取抽象不换引擎；langgraph_workflow 在贾维斯侧标 experimental，故 evaluate。

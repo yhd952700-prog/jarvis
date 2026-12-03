@@ -417,17 +417,17 @@ def growth_and_retention(report: Report) -> None:
     item = "200 次操作"
     import tempfile
 
-    root = tempfile.mkdtemp(prefix="liuhao-audit-retention-")
+    root = tempfile.mkdtemp(prefix="jarvis-audit-retention-")
     inst = Instance(
-        "liuhao-audit-retention-",
+        "jarvis-audit-retention-",
         root=root,
         env_extra={
-            "LIUHAO_AUDIT_RETENTION_ENABLED": "1",
-            "LIUHAO_AUDIT_RETENTION_DAYS": "30",
-            "LIUHAO_AUDIT_RETENTION_MAX_ROWS": "30",
-            "LIUHAO_AUDIT_RETENTION_MIN_KEEP": "20",
-            "LIUHAO_AUDIT_RETENTION_INTERVAL_SEC": "1",
-            "LIUHAO_AUDIT_RETENTION_MAX_DELETE": "10000",
+            "JARVIS_AUDIT_RETENTION_ENABLED": "1",
+            "JARVIS_AUDIT_RETENTION_DAYS": "30",
+            "JARVIS_AUDIT_RETENTION_MAX_ROWS": "30",
+            "JARVIS_AUDIT_RETENTION_MIN_KEEP": "20",
+            "JARVIS_AUDIT_RETENTION_INTERVAL_SEC": "1",
+            "JARVIS_AUDIT_RETENTION_MAX_DELETE": "10000",
         },
     )
     try:
@@ -475,13 +475,13 @@ def main() -> int:
     import tempfile
 
     report = Report()
-    root = tempfile.mkdtemp(prefix="liuhao-audit-trace-")
+    root = tempfile.mkdtemp(prefix="jarvis-audit-trace-")
     inst = Instance(
-        "liuhao-audit-trace-",
+        "jarvis-audit-trace-",
         root=root,
         env_extra={
-            "LIUHAO_KNOWLEDGE_DB": os.path.join(root, "knowledge.sqlite3"),
-            "LIUHAO_KNOWLEDGE_ALLOW_MOCK": "1",
+            "JARVIS_KNOWLEDGE_DB": os.path.join(root, "knowledge.sqlite3"),
+            "JARVIS_KNOWLEDGE_ALLOW_MOCK": "1",
         },
     )
     try:

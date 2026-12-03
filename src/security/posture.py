@@ -3,7 +3,7 @@
 Why this module exists
 ----------------------
 ``src/security/secret_store.py:49`` used to answer "am I in production?" by
-reading exactly one environment variable, ``LIUHAO_ENV``. Nothing in this
+reading exactly one environment variable, ``JARVIS_ENV``. Nothing in this
 repository ever set that variable:
 
 * ``docker-compose.prod.yml`` sets ``ENVIRONMENT=production``
@@ -19,20 +19,20 @@ This module collapses the three aliases into one resolution order and makes an
 
 Resolution order (highest priority first)
 ----------------------------------------
-1. ``LIUHAO_ENV``   — explicit, LIUHAO-native override always wins.
+1. ``JARVIS_ENV``   — explicit, JARVIS-native override always wins.
 2. ``ENVIRONMENT``  — what ``docker-compose.prod.yml`` actually sets.
 3. ``APP_ENV``      — what ``docker-compose.yml`` (staging) actually sets.
 
-Priority rationale: an operator who explicitly sets ``LIUHAO_ENV=production``
+Priority rationale: an operator who explicitly sets ``JARVIS_ENV=production``
 on a box must not be silently overridden by a stale ``ENVIRONMENT=staging``
 shipped by the base image — the explicit, app-namespaced variable is the
 strongest signal and is what the existing test-suite simulates production with.
 
 A set-and-non-blank value other than ``production``/``prod`` is a *determined*
-non-production posture (no warning). When **all three are unset or blank** the
+non-production posture (no warning). When **all are unset or blank** the
 posture is *undeterminable*:
 
-* strict mode (``LIUHAO_POSTURE_STRICT`` truthy, default **OFF**) raises
+* strict mode (``JARVIS_POSTURE_STRICT`` truthy, default **OFF**) raises
   :class:`PostureUndeterminable`;
 * otherwise this module logs a WARNING and answers ``False`` (a compatibility
   default for dev/test harnesses, **not** a verified non-production claim).
@@ -41,9 +41,9 @@ posture is *undeterminable*:
    *fail-open by compatibility*, not fail-closed. It is only safe because the
    deployment (compose files) now sets one of the three variables, and because
    the warning makes the misconfiguration discoverable. Any deployment that
-   relies on these gates MUST set one of the three variables explicitly, or turn
+   relies on these gates MUST set one of the variables explicitly, or turn
    strict mode on. An attacker with full control of the environment can clear
-   all three variables to force the non-strict default — strict mode is the only
+   all variables to force the non-strict default — strict mode is the only
    defense against that, so production deployments should enable it.
 """
 
@@ -55,17 +55,24 @@ from typing import NamedTuple, Optional
 
 logger = logging.getLogger(__name__)
 
-LIUHAO_ENV = "LIUHAO_ENV"
+JARVIS_ENV = "JARVIS_ENV"
+
+#: 旧名回退：已安装的旧部署仍设 LIUHAO_ENV，照收（新名优先）。
+LEGACY_LIUHAO_ENV = "LIUHAO_ENV"
 ENVIRONMENT_ENV = "ENVIRONMENT"
 APP_ENV_ENV = "APP_ENV"
 
-#: Resolution priority: explicit LIUHAO-native override wins, then the var the
-#: production compose sets, then the var the staging compose sets.
-POSTURE_ENV_VARS = (LIUHAO_ENV, ENVIRONMENT_ENV, APP_ENV_ENV)
+#: Resolution priority: explicit JARVIS-native override wins, then the legacy
+#: LIUHAO name, then the var the production compose sets, then the var the
+#: staging compose sets.
+POSTURE_ENV_VARS = (JARVIS_ENV, LEGACY_LIUHAO_ENV, ENVIRONMENT_ENV, APP_ENV_ENV)
 
 PRODUCTION_VALUES = frozenset({"production", "prod"})
 
-STRICT_ENV = "LIUHAO_POSTURE_STRICT"
+STRICT_ENV = "JARVIS_POSTURE_STRICT"
+
+#: 旧名回退：已安装的旧部署仍设 LIUHAO_POSTURE_STRICT，照收。
+LEGACY_STRICT_ENV = "LIUHAO_POSTURE_STRICT"
 _TRUTHY = frozenset({"1", "true", "yes", "on", "enabled"})
 _FALSY = frozenset({"0", "false", "no", "off", "disabled", ""})
 
@@ -120,7 +127,7 @@ def _strict_enabled(source: "object") -> bool:
     Any other non-empty value is treated as ENABLED (fail-closed toward
     protection) and warned, so a typo'd opt-in cannot silently weaken posture.
     """
-    raw = (source.get(STRICT_ENV) if hasattr(source, "get") else None) or ""  # type: ignore[union-attr]
+    raw = ((source.get(STRICT_ENV) or source.get(LEGACY_STRICT_ENV)) if hasattr(source, "get") else None) or ""  # type: ignore[union-attr]
     value = raw.strip().lower()
     if value in _FALSY:
         return False
@@ -141,7 +148,7 @@ def deployment_posture(env: Optional["object"] = None) -> Posture:
     :param env: mapping to read from (defaults to ``os.environ``); accepting an
         explicit mapping keeps this testable without mutating the process env.
     :returns: a :class:`Posture` describing the resolved posture and its
-        provenance. ``determinable`` is ``False`` iff all three vars are blank.
+        provenance. ``determinable`` is ``False`` iff all listed vars are blank.
     """
     source = env if env is not None else os.environ
 
@@ -191,7 +198,7 @@ def is_production(
 
     :param env: mapping to read (defaults to ``os.environ``).
     :param strict: force strict behaviour. ``None`` defers to the
-        ``LIUHAO_POSTURE_STRICT`` opt-in (default OFF).
+        ``JARVIS_POSTURE_STRICT`` opt-in (default OFF).
     :raises PostureUndeterminable: when posture is undeterminable and strict is
         enabled.
     """

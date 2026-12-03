@@ -1,5 +1,5 @@
 """
-Plugin Dependencies Models for LiuHao AI OS
+Plugin Dependencies Models for Jarvis AI OS
 
 Defines the data model for plugin dependency management.
 Provides models for dependency specification, resolution, and conflict detection.

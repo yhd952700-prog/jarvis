@@ -2087,7 +2087,7 @@ class TestEtcdLeaseWiring:
         lease = EtcdLease("res", client=client)
         lease.consume("exec-1", FencingToken(7), "c1")
         # key 确实写进了后端，且编码了 (name, token, correlation_id)
-        key = "liuhao:lease:consumed:res:7:c1"
+        key = "jarvis:lease:consumed:res:7:c1"
         assert client.get(key) == b"1"
 
     def test_consume_dedups_a_replay_cross_node(self):
@@ -2138,8 +2138,8 @@ class TestEtcdLeaseWiring:
         lease = EtcdLease("cnt", client=client)
         lease.acquire("o1", 30.0)
         # 额外塞一个"已消费"键和一个 epoch 键，确认 count_live 不计它们
-        client.put("liuhao:lease:consumed:cnt:7:c1", b"1")
-        client.put("liuhao:lease:cnt:epoch", b"3")
+        client.put("jarvis:lease:consumed:cnt:7:c1", b"1")
+        client.put("jarvis:lease:cnt:epoch", b"3")
         assert lease.count_live() == 1
 
     def test_expiry_allows_takeover_with_a_greater_token(self):
@@ -2318,16 +2318,16 @@ class TestEtcdHttpAdapter:
         gateway = _RecordingEtcdGateway({
             _ETCD_BASE + "/v3/kv/range": {
                 "kvs": [
-                    {"key": _b64(b"liuhao:lease:a"), "value": _b64(b"1")},
-                    {"key": _b64(b"liuhao:lease:b"), "value": _b64(b"2")},
+                    {"key": _b64(b"jarvis:lease:a"), "value": _b64(b"1")},
+                    {"key": _b64(b"jarvis:lease:b"), "value": _b64(b"2")},
                 ],
             },
         })
         adapter = self._adapter(gateway)
-        assert adapter.get_prefix("liuhao:lease:") == {
-            "liuhao:lease:a": b"1", "liuhao:lease:b": b"2",
+        assert adapter.get_prefix("jarvis:lease:") == {
+            "jarvis:lease:a": b"1", "jarvis:lease:b": b"2",
         }
-        assert gateway.path_calls("/v3/kv/range")[0]["range_end"] == _b64(b"liuhao:lease;")
+        assert gateway.path_calls("/v3/kv/range")[0]["range_end"] == _b64(b"jarvis:lease;")
 
     def test_transport_error_fails_closed_and_ping_is_false(self):
         gateway = _RecordingEtcdGateway(raise_error=ConnectionError("boom"))

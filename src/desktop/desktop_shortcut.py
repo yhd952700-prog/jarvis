@@ -6,13 +6,13 @@
 只能由程序自己在第一次启动成功时建。图标用小铁桌宠本人的样子
 （``src/desktop/assets/xiaotie.ico``，由桌宠原图帧转来，见
 ``scripts/make_xiaotie_ico.py``），不是品牌线那张扁平机器人头
-（``assets/liuhao.ico``，那是安装器/应用图标）。
+（``assets/jarvis.ico``，那是安装器/应用图标）。
 
 触发点（两个真实启动入口都接，缺一不可）：
   * 桌面壳：``src/desktop/app.py`` —— ``_apply_boot_result`` 在启动门
     ``console_ok`` 之后调用（后台线程，不卡界面）；
-  * 命令行启动器：``scripts/start_liuhao.py`` —— 网关 ``/v1/startup``
-    就绪且自己的网关子进程还活着之后调用（``LiuHao.bat`` 排障入口也
+  * 命令行启动器：``scripts/start_jarvis.py`` —— 网关 ``/v1/startup``
+    就绪且自己的网关子进程还活着之后调用（``Jarvis.bat`` 排障入口也
     走这条路）。
 
 只建一次：桌面上已有同名 ``贾维斯.lnk`` 就跳过；用户删掉后下次启动
@@ -40,7 +40,7 @@ from . import REPO_ROOT
 
 logger = logging.getLogger(__name__)
 
-#: 桌面快捷方式的名字（Joseph 定：就叫“贾维斯”）。
+#: 桌面快捷方式的名字（Hughes 定：就叫“贾维斯”）。
 SHORTCUT_NAME = "贾维斯"
 SHORTCUT_FILENAME = f"{SHORTCUT_NAME}.lnk"
 
@@ -50,7 +50,7 @@ TARGET_BAT = "start-jarvis.bat"
 #: 小铁桌宠图标（随 ``src`` 一起进包，见 ``packaging/stage_payload.py`` 的
 #: SOURCE_DIRS）；找不到时退回品牌 ICO，再没有就建无图标快捷方式。
 XIAOTIE_ICON = Path("src") / "desktop" / "assets" / "xiaotie.ico"
-FALLBACK_ICON = Path("assets") / "liuhao.ico"
+FALLBACK_ICON = Path("assets") / "jarvis.ico"
 
 #: 建快捷方式的 PowerShell 超时（秒）：建一个 .lnk 是毫秒级操作，
 #: 超时只防 PowerShell 被安全软件挂住拖垮启动。

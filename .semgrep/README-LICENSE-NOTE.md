@@ -9,7 +9,7 @@ Semgrep 本体是 **LGPL-2.1**（弱 copyleft）。本项目对它的使用方�
 范畴，**不触发** LGPL-2.1 的 copyleft 义务：
 
 - ✅ 允许：在 CI 里 `pip install semgrep` 后作为独立 CLI 进程扫描代码树；
-- ❌ 禁止：**fork、内置、或以任何形式把 Semgrep 代码打进鎏灏的分发物**
+- ❌ 禁止：**fork、内置、或以任何形式把 Semgrep 代码打进贾维斯的分发物**
   （包括但不限于 `pyproject.toml` / `requirements.txt` 依赖、打包进 wheel、
   作为库 `import semgrep` 调用）。一旦这么做，我们的改动就可能被要求开源。
 

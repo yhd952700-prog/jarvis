@@ -1,7 +1,7 @@
 """桌面层共用的本机探测工具（HTTP / 端口 / 局域网地址）。
 
 全部走标准库；本机常有 HTTP 代理，因此所有回环探测都显式绕开代理 ——
-这是 ``scripts/start_liuhao.py`` 里同一类坑的复用，否则 127.0.0.1 会被代理
+这是 ``scripts/start_jarvis.py`` 里同一类坑的复用，否则 127.0.0.1 会被代理
 拦成 "upstream connect failed"，看起来像服务没起来。
 """
 
@@ -283,7 +283,7 @@ def discover_service(ports: tuple[int, ...] | range = range(8080, 8090), timeout
     """探测本机正在运行的网关，返回 ``http://127.0.0.1:<port>`` 或 None。"""
     for port in ports:
         info = http_json(f"http://127.0.0.1:{port}/v1/health", timeout=timeout)
-        if info["ok"] and isinstance(info["body"], dict) and info["body"].get("service") == "liuhao-gateway":
+        if info["ok"] and isinstance(info["body"], dict) and info["body"].get("service") == "jarvis-gateway":
             return f"http://127.0.0.1:{port}"
     return None
 

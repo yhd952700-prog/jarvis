@@ -33,7 +33,7 @@
 | `BackendUnavailableError(RuntimeError)` | 后端不可用时的**诚实失败**（沿用 Phase 7b 的 `BusUnavailableError` 同一哲学） |
 | `SqlAlchemyBackend` | 基于 SQLAlchemy Core 的真实后端。`postgresql://` 是**目标**；同一套 CRUD 代码路径可用 `sqlite://` 驱动以便**离线验证** |
 | `postgres_available(url)` | 能力探针：`(可用, 原因)`，分别报告 ① SQLAlchemy 是否可导入 ② 该 URL 的 DBAPI 驱动是否可导入 ③ 连接是否可达。**不抛异常** |
-| `get_memory_backend` 的 postgres 分支 | 由"无条件抛 `NotImplementedError`"改为**返回真后端**；URL 取 `LIUHAO_POSTGRES_URL` > `DATABASE_URL`；缺 URL 时抛 `BackendUnavailableError`（仍 fail-closed，但原因可操作） |
+| `get_memory_backend` 的 postgres 分支 | 由"无条件抛 `NotImplementedError`"改为**返回真后端**；URL 取 `JARVIS_POSTGRES_URL` > `DATABASE_URL`；缺 URL 时抛 `BackendUnavailableError`（仍 fail-closed，但原因可操作） |
 
 **表结构**：与既有 `MemoryStore` 的 `memory_entries` **逐列一致**（13 列：
 `key_hash` PK / `entry_id` / `key` / `value` / `tier` / `scope` / `created_at` / `expires_at` /

@@ -1,9 +1,9 @@
 """Goal archive: the hot file stays bounded, archived goals stay readable.
 
-Soak evidence: ``liuhao_goals.json`` grew 0.17 -> 4.96 MB (+2.42 MB/h) and
+Soak evidence: ``jarvis_goals.json`` grew 0.17 -> 4.96 MB (+2.42 MB/h) and
 every save rewrote the whole file, so ``POST /v1/goals`` p50 grew with history.
 Terminal goals now move to append-only JSONL shards (gzipped when stale/oversized)
-while the hot file keeps at most ``LIUHAO_GOALS_MAX_ACTIVE`` entries.
+while the hot file keeps at most ``JARVIS_GOALS_MAX_ACTIVE`` entries.
 Read paths (list / detail) must keep returning them.
 """
 
@@ -31,14 +31,14 @@ def _entry(index: int, state: str = "completed") -> dict:
 
 
 def _manager(tmp_path, monkeypatch, limit: int = 16):
-    monkeypatch.setenv("LIUHAO_WORKSPACE_ROOT", str(tmp_path))
-    monkeypatch.setenv("LIUHAO_GOALS_MAX_ACTIVE", str(limit))
+    monkeypatch.setenv("JARVIS_WORKSPACE_ROOT", str(tmp_path))
+    monkeypatch.setenv("JARVIS_GOALS_MAX_ACTIVE", str(limit))
     AIStateManager._instance = None
     return AIStateManager()
 
 
 def _goals_path(tmp_path) -> str:
-    return str(tmp_path / "liuhao_goals.json")
+    return str(tmp_path / "jarvis_goals.json")
 
 
 def test_hot_file_is_bounded_and_archived_goals_remain_listable(

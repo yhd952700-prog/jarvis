@@ -138,16 +138,16 @@ class TestMemoryManager:
 
     def test_remember_and_recall(self):
         mem_id = self.mm.remember(
-            "Important fact: User's name is LiuHao",
+            "Important fact: User's name is Jarvis",
             tier=MemoryTier.SEMANTIC,
             importance=0.95,
             tags=["identity", "critical"]
         )
         assert mem_id is not None
 
-        results = self.mm.recall("LiuHao", limit=5)
+        results = self.mm.recall("Jarvis", limit=5)
         assert len(results) >= 1
-        assert any("LiuHao" in r.content for r in results)
+        assert any("Jarvis" in r.content for r in results)
 
     def test_tier_operations(self):
         # Add to different tiers

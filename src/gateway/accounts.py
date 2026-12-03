@@ -88,7 +88,7 @@ class CreateMemberRequest(BaseModel):
     display_name: Optional[str] = Field(None, max_length=80)
     role: Optional[str] = Field(None, description="角色预设：viewer / operator / manager")
     permissions: Optional[List[str]] = None
-    # Key 不共用（Joseph 2026-11-14 亲口定，2026-11-15 彻底移除开关）：
+    # Key 不共用（Hughes 2026-11-14 亲口定，2026-11-15 彻底移除开关）：
     # 创建成员不再接受任何共享授权字段；请求体里即使带上也被忽略。
 
 
@@ -305,7 +305,7 @@ def _require_same_user(request: Request) -> None:
     Windows 账户拿着它就能发 HTTP。这里用 TCP 表反查对端 PID，再比对进程
     令牌里的用户 SID，把“同一台机器”收紧成“同一个 Windows 账户”。
 
-    开发模式（未设置 ``LIUHAO_TRUSTED_LAUNCH``）不阻断，只告警；非 Windows
+    开发模式（未设置 ``JARVIS_TRUSTED_LAUNCH``）不阻断，只告警；非 Windows
     无法解析 TCP 对端身份，返回 ``None``，同样按运行模式处理。
     """
     if not local_proof.trusted_launch():
@@ -331,12 +331,12 @@ def _require_bootstrap_source(request: Request) -> str:
 
     可信启动（桌面壳/启动器）下，首次注册等同于“认领这台机器上的唯一根”，
     必须同时满足：回环 + 与网关同一 Windows 用户 + 桌面端一次性证明。
-    直接 ``python -m src.gateway`` 的开发用法不设置 ``LIUHAO_TRUSTED_LAUNCH``，
+    直接 ``python -m src.gateway`` 的开发用法不设置 ``JARVIS_TRUSTED_LAUNCH``，
     只打印醒目告警并放行，避免把本地开发锁死。
     """
     _require_local_for_initialization(request)
     _require_same_user(request)
-    raw = local_proof.request_token(request, local_proof.HANDOFF_HEADER)
+    raw = local_proof.request_token(request, local_proof.HANDOFF_HEADER, local_proof.LEGACY_HANDOFF_HEADER)
     if raw and local_proof.claim_token(raw, scope=local_proof.SCOPE_HANDOFF):
         return raw
     if not local_proof.trusted_launch():
@@ -362,7 +362,7 @@ def _require_local_proof(request: Request) -> None:
     恢复”的断层；令牌仍然有效，但不再是唯一入口。
     """
     _require_same_user(request)
-    raw = local_proof.request_token(request, local_proof.HANDOFF_HEADER)
+    raw = local_proof.request_token(request, local_proof.HANDOFF_HEADER, local_proof.LEGACY_HANDOFF_HEADER)
     if raw:
         if local_proof.redeem_token(raw, scope=local_proof.SCOPE_HANDOFF):
             return
@@ -384,9 +384,9 @@ def _recovery_http_scope() -> str:
     数据根，避免一个用例耗尽另一个用例的桶。绝不用于放宽任何来源判定。
     """
     return (
-        os.environ.get("LIUHAO_DATA_DIR")
+        os.environ.get("JARVIS_DATA_DIR")
         or os.environ.get("AUDIT_DB_PATH")
-        or os.environ.get("LIUHAO_WORKSPACE_ROOT")
+        or os.environ.get("JARVIS_WORKSPACE_ROOT")
         or "-"
     )
 
@@ -498,7 +498,7 @@ def _require_initialization_proof(request: Request) -> str:
     因此“知道名字”不再等于“能接管”。
     """
     _require_same_user(request)
-    raw = local_proof.request_token(request, local_proof.HANDOFF_HEADER)
+    raw = local_proof.request_token(request, local_proof.HANDOFF_HEADER, local_proof.LEGACY_HANDOFF_HEADER)
     if raw and local_proof.claim_token(raw, scope=local_proof.SCOPE_HANDOFF):
         return raw
     raise deny(
@@ -537,7 +537,7 @@ def _require_recovery_source(request: Request) -> str:
 
     # 可信启动下，本机也要是“同一个 Windows 用户”，否则拿泄露的令牌也没用。
     _require_same_user(request)
-    token = local_proof.request_token(request, local_proof.RESET_HEADER)
+    token = local_proof.request_token(request, local_proof.RESET_HEADER, local_proof.LEGACY_RESET_HEADER)
     if token:
         if local_proof.claim_token(token, scope=local_proof.SCOPE_RESET):
             return token
@@ -724,7 +724,7 @@ def recovery_reset(payload: RecoveryResetRequest, request: Request) -> Dict[str,
 
     来源契约：默认只接受本机回环请求（本机浏览器直接重置即可，不再强制
     桌面端一次性令牌）；可信启动下仍校验调用者与网关是同一个 Windows 账户。
-    远程重置必须显式开启 ``LIUHAO_ALLOW_REMOTE_RECOVERY``（默认关闭；开启后
+    远程重置必须显式开启 ``JARVIS_ALLOW_REMOTE_RECOVERY``（默认关闭；开启后
     任何能访问服务端口、且持有恢复码的来源都可重置根密码，风险自担）。
     """
     actor = "anonymous"
@@ -801,7 +801,7 @@ def recovery_reset(payload: RecoveryResetRequest, request: Request) -> Dict[str,
 def self_register(payload: SelfRegisterRequest) -> Dict[str, Any]:
     """自助注册：用户名 + 密码即可，无需邀请码；但**要等批准才开通**。
 
-    新规矩（Joseph 2026-11-14 亲口定，取代旧的“注册即开通”口径）：
+    新规矩（Hughes 2026-11-14 亲口定，取代旧的“注册即开通”口径）：
 
     * 上级恒为本机根账号的第 1 层（不接受请求体里的父子/深度字段）；
     * 作用域恒为最小集合（不能建下级、不能授权、不能借 Key）；
@@ -958,7 +958,7 @@ def backup_export(
     """导出加密凭据包；``scope=all`` 仅根账号可用，且默认只接受本机来源。
 
     凭据包能解开身份与全部成员数据，把入口暴露给网络等于把整棵树交出去；
-    远程导出必须显式设置 ``LIUHAO_ALLOW_REMOTE_BACKUP_EXPORT=1``。
+    远程导出必须显式设置 ``JARVIS_ALLOW_REMOTE_BACKUP_EXPORT=1``。
 
     响应为流式回传（R1 端点流式响应修复）：整包响应 JSON 写进临时文件后
     以 ``FileResponse`` 分块返回，不再把 base64 回串攒在内存里；响应体

@@ -1,5 +1,5 @@
 """
-Plugin Marketplace Module for LiuHao AI OS
+Plugin Marketplace Module for Jarvis AI OS
 
 Provides:
 - Plugin metadata model

@@ -12,7 +12,7 @@
 ## 2. Decision（决策）
 根信任改为 **provider-neutral** 抽象：
 1. 定义 `RootOfTrustProvider` 接口：`local`（默认，自签名 dev/placement 桩）、`rfc3161`（外部 TSA）、`tpm`（硬件根）、`external-ca`。
-2. 通过配置 `LIUHAO_TSA_PROVIDER` 选择；默认 `local` 但**明确标注为不可采信**。
+2. 通过配置 `JARVIS_TSA_PROVIDER` 选择；默认 `local` 但**明确标注为不可采信**。
 3. 任何"对外声称可信"的证据封印，**默认 local 下必须打 `self_attested: true` 标记**，禁止伪称第三方可信。
 4. **最终生产 provider（TSA/TPM/CA 选型与采购）属 HC-01 级人类主权决策**，保留 HUMAN DECISION，团队不得自动落地。
 

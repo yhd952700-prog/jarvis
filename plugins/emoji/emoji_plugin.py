@@ -1,5 +1,5 @@
 """
-Emoji Toolkit Plugin for LiuHao AI OS
+Emoji Toolkit Plugin for Jarvis AI OS
 
 Provides text to emoji, emoji to text, emoji search, categories,
 skin tone variations, and emoji extraction from text.
@@ -245,7 +245,7 @@ class EmojiPlugin(BasePlugin):
             name="emoji",
             version="1.0.0",
             description="Emoji search, conversion, extraction, and manipulation",
-            author="LiuHao AI OS Team",
+            author="Jarvis AI OS Team",
             categories=["text", "utility", "fun"],
             keywords=["emoji", "emoticon", "smiley", "search", "reaction"],
             requires_internet=False,

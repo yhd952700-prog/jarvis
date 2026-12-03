@@ -36,8 +36,8 @@ if TYPE_CHECKING:  # pragma: no cover - type checking only
 # before the first request would undo the startup work done in 4c6a7eb0.
 
 SOURCE_NOT_CONFIGURED = (
-    "未配置更新源：请设置 LIUHAO_UPGRADE_RELEASE_DIR（本地发布目录）或 "
-    "LIUHAO_UPGRADE_MANIFEST_URL（HTTP 清单地址）"
+    "未配置更新源：请设置 JARVIS_UPGRADE_RELEASE_DIR（本地发布目录）或 "
+    "JARVIS_UPGRADE_MANIFEST_URL（HTTP 清单地址）"
 )
 SYNC_WARNING = (
     "同步执行，可能耗时数分钟；请前端延长请求超时，并通过 GET /v1/upgrade/status 查看进度。"
@@ -82,7 +82,7 @@ class RollbackRequest(BaseModel):
 
 
 def _bearer_payload(
-    x_liuhao_token: Optional[str] = Header(None),
+    x_jarvis_token: Optional[str] = Header(None),
     authorization: Optional[str] = Header(None),
 ):
     """Defer ``src.gateway.policy`` import until a request actually arrives.
@@ -93,7 +93,7 @@ def _bearer_payload(
     """
     from ..gateway.policy import require_bearer_payload
 
-    return require_bearer_payload(x_liuhao_token, authorization)
+    return require_bearer_payload(x_jarvis_token, authorization)
 
 
 def _is_admin_payload(payload: Any) -> bool:

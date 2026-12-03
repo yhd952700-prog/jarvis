@@ -1,4 +1,4 @@
-"""Benchmarking / sizing harness for the LIUHAO audit chain (Q3.3, os-systems).
+"""Benchmarking / sizing harness for the JARVIS audit chain (Q3.3, os-systems).
 
 Answers the scalability questions raised by discovery (U11 / U14):
 
@@ -184,7 +184,7 @@ def harness_temp_db() -> Tuple[str, sqlite3.Connection]:
 
     Caller is responsible for closing the connection and removing the file.
     """
-    fd, path = tempfile.mkstemp(suffix=".db", prefix="liuhao_bench_")
+    fd, path = tempfile.mkstemp(suffix=".db", prefix="jarvis_bench_")
     os.close(fd)
     conn = sqlite3.connect(path)
     build_schema(conn)

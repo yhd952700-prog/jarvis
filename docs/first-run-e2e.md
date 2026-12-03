@@ -10,7 +10,7 @@
 # 真实 Key 只从参数或环境变量取，不写进仓库
 python scripts/verify_first_run_e2e.py --api-key sk-xxxx
 # 或
-LIUHAO_E2E_API_KEY=sk-xxxx python scripts/verify_first_run_e2e.py
+JARVIS_E2E_API_KEY=sk-xxxx python scripts/verify_first_run_e2e.py
 ```
 
 附加参数：`--model` 覆盖预设模型名；`--keep` 保留临时数据目录用于排查（否则跑完删除）。
@@ -36,7 +36,7 @@ LIUHAO_E2E_API_KEY=sk-xxxx python scripts/verify_first_run_e2e.py
 
 脚本把所有持久化状态指向临时目录，等价于新机器：
 
-`LIUHAO_MODEL_CONFIG_DB`、`LIUHAO_MODEL_CONFIG_KEY_FILE`、`LIUHAO_HUMAN_IDENTITIES_BACKEND/FILE`、`LIUHAO_AUTH_SECRETS_FILE`、`CONVERSATION_DB_PATH`、`PERSONAL_CONTEXT_DB_PATH`、`LIUHAO_KNOWLEDGE_DB`、`AUDIT_DB_PATH`、`LIUHAO_JWT_REVOCATION_DB`。
+`JARVIS_MODEL_CONFIG_DB`、`JARVIS_MODEL_CONFIG_KEY_FILE`、`JARVIS_HUMAN_IDENTITIES_BACKEND/FILE`、`JARVIS_AUTH_SECRETS_FILE`、`CONVERSATION_DB_PATH`、`PERSONAL_CONTEXT_DB_PATH`、`JARVIS_KNOWLEDGE_DB`、`AUDIT_DB_PATH`、`JARVIS_JWT_REVOCATION_DB`。
 
 全程不手工改配置文件、不手工写数据库。
 

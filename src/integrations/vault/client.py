@@ -1,5 +1,5 @@
 """
-Vault Integration for LiuHao AI OS
+Vault Integration for Jarvis AI OS
 
 Provides a Vault client with KV and Transit secrets engines.
 Supports local development mode and production Vault clusters.
@@ -156,7 +156,7 @@ class VaultClient:
             raise SecretBackendUnavailable(
                 "Vault is offline and the in-memory offline cache is forbidden "
                 "in production. Configure a real secret backend (Vault, or "
-                "LIUHAO_SECRET_MASTER_PASSPHRASE) before autonomous execution."
+                "JARVIS_SECRET_MASTER_PASSPHRASE) before autonomous execution."
             )
         return False
 

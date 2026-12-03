@@ -38,11 +38,11 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 def _cfg_env(monkeypatch, tmp_path):
     cfg = tmp_path / "servers.json"
     monkeypatch.setenv(store.CONFIG_ENV, str(cfg))
-    monkeypatch.setenv("LIUHAO_MCP_ADAPTER_ENABLED", "1")
+    monkeypatch.setenv("JARVIS_MCP_ADAPTER_ENABLED", "1")
     return cfg
 
 
-def _ref_cfg(name="liuhao-reference", enabled=True):
+def _ref_cfg(name="jarvis-reference", enabled=True):
     return {
         "name": name, "transport": "stdio", "command": sys.executable,
         "args": ["-m", "src.mcp_client.reference_server"],
@@ -55,8 +55,8 @@ def test_store_crud_atomic_and_human_errors(_cfg_env):
     entry = store.add_server(_ref_cfg(enabled=False))
     assert entry["enabled"] is False
     raw = json.loads(Path(_cfg_env).read_text(encoding="utf-8"))
-    assert raw["servers"][0]["name"] == "liuhao-reference"
-    assert store.set_enabled("liuhao-reference", True)["enabled"] is True
+    assert raw["servers"][0]["name"] == "jarvis-reference"
+    assert store.set_enabled("jarvis-reference", True)["enabled"] is True
     with pytest.raises(store.MCPConfigError, match="已经有一个叫"):
         store.add_server(_ref_cfg())
     with pytest.raises(store.MCPConfigError, match="不在允许名单"):
@@ -65,12 +65,12 @@ def test_store_crud_atomic_and_human_errors(_cfg_env):
         store.add_server({"name": "bad2", "transport": "http"})
     with pytest.raises(store.MCPConfigError, match="没有叫"):
         store.set_enabled("ghost", True)
-    assert store.remove_server("liuhao-reference") is True
+    assert store.remove_server("jarvis-reference") is True
     assert store.load_servers() == []
 
 
 def test_empty_config_cold_start(_cfg_env, monkeypatch):
-    monkeypatch.delenv("LIUHAO_MCP_ADAPTER_ENABLED", raising=False)
+    monkeypatch.delenv("JARVIS_MCP_ADAPTER_ENABLED", raising=False)
     assert store.load_servers() == []
     assert chat_tools_from_discovered("boss") == []
     from src.ai.tools.kernel_tools import make_tools
@@ -157,10 +157,10 @@ async def test_register_and_execute_via_tool_registry(_cfg_env):
     summary = register_into_registry(registry, cfg, tool_dicts)
     assert len(summary["activated"]) == 3
     assert summary["pending_approval"] == []
-    tid = "mcp.liuhao-reference.calculate"
+    tid = "mcp.jarvis-reference.calculate"
     assert registry.status(tid) == ToolStatus.ACTIVE
     tool = registry.get(tid)
-    assert "来源 server：liuhao-reference" in tool.description
+    assert "来源 server：jarvis-reference" in tool.description
     result = registry.execute(tid, {"expression": "6*7"}, principal_id="boss")
     assert result.success, result.error
     assert "42" in str(result.output)
@@ -176,9 +176,9 @@ def test_write_tools_registered_but_not_activated(_cfg_env):
          "inputSchema": {"type": "object", "properties": {}}, "annotations": {}},
     ])
     assert summary["activated"] == []
-    assert summary["pending_approval"] == ["mcp.liuhao-reference.delete_file"]
-    assert registry.status("mcp.liuhao-reference.delete_file") == ToolStatus.APPROVED
-    result = registry.execute("mcp.liuhao-reference.delete_file", {}, principal_id="boss")
+    assert summary["pending_approval"] == ["mcp.jarvis-reference.delete_file"]
+    assert registry.status("mcp.jarvis-reference.delete_file") == ToolStatus.APPROVED
+    result = registry.execute("mcp.jarvis-reference.delete_file", {}, principal_id="boss")
     assert result.success is False  # 未激活，执行层拒绝
 
 
@@ -193,8 +193,8 @@ async def test_chat_surface_reaches_mcp_tool(_cfg_env):
 
     tools = make_tools("boss")
     mcp_tools = {t.tool_id: t for t in tools if t.tool_id.startswith("mcp.")}
-    assert "mcp.liuhao-reference.calculate" in mcp_tools
-    out = mcp_tools["mcp.liuhao-reference.calculate"].fn(expression="3+4")
+    assert "mcp.jarvis-reference.calculate" in mcp_tools
+    out = mcp_tools["mcp.jarvis-reference.calculate"].fn(expression="3+4")
     assert "7" in str(out)
 
 
@@ -218,38 +218,38 @@ def test_gateway_full_chain(_cfg_env):
     assert client.get("/v1/mcp/servers").json()["count"] == 0
 
     r = client.post("/v1/mcp/servers", json={
-        "name": "liuhao-reference", "transport": "stdio", "command": sys.executable,
+        "name": "jarvis-reference", "transport": "stdio", "command": sys.executable,
         "args": ["-m", "src.mcp_client.reference_server"],
         "env": {"PYTHONPATH": str(REPO_ROOT)}, "enabled": False})
     assert r.status_code == 200, r.text
     # 重名给人话
     r = client.post("/v1/mcp/servers", json={
-        "name": "liuhao-reference", "transport": "stdio", "command": sys.executable})
+        "name": "jarvis-reference", "transport": "stdio", "command": sys.executable})
     assert r.status_code == 422 and "已经有一个叫" in r.text
     # 坏命令给人话
     r = client.post("/v1/mcp/servers", json={
         "name": "bad", "transport": "stdio", "command": "curl"})
     assert r.status_code == 422 and "不在允许名单" in r.text
     # 未启用不能发现
-    r = client.post("/v1/mcp/servers/liuhao-reference/discover")
+    r = client.post("/v1/mcp/servers/jarvis-reference/discover")
     assert r.status_code == 409
     # 启用 → 发现 → 清单 → 调用
-    assert client.post("/v1/mcp/servers/liuhao-reference/enable").status_code == 200
-    r = client.post("/v1/mcp/servers/liuhao-reference/discover")
+    assert client.post("/v1/mcp/servers/jarvis-reference/enable").status_code == 200
+    r = client.post("/v1/mcp/servers/jarvis-reference/discover")
     assert r.status_code == 200, r.text
     assert "calculate" in {t["name"] for t in r.json()["tools"]}
     assert r.json()["manifest"]["format"] == "v7-skill-package"
-    r = client.post("/v1/mcp/servers/liuhao-reference/call",
+    r = client.post("/v1/mcp/servers/jarvis-reference/call",
                     json={"tool": "calculate", "arguments": {"expression": "10/4"}})
     assert r.status_code == 200, r.text
     assert "2.5" in r.json()["result"]
-    assert r.json()["source"] == "mcp:liuhao-reference"
+    assert r.json()["source"] == "mcp:jarvis-reference"
     # 未发现工具拒绝
-    r = client.post("/v1/mcp/servers/liuhao-reference/call",
+    r = client.post("/v1/mcp/servers/jarvis-reference/call",
                     json={"tool": "nope", "arguments": {}})
     assert r.status_code == 422
     # 停用 → 删除
-    assert client.post("/v1/mcp/servers/liuhao-reference/disable").status_code == 200
-    assert client.delete("/v1/mcp/servers/liuhao-reference").status_code == 200
+    assert client.post("/v1/mcp/servers/jarvis-reference/disable").status_code == 200
+    assert client.delete("/v1/mcp/servers/jarvis-reference").status_code == 200
     assert client.get("/v1/mcp/servers").json()["count"] == 0
-    assert client.delete("/v1/mcp/servers/liuhao-reference").status_code == 404
+    assert client.delete("/v1/mcp/servers/jarvis-reference").status_code == 404

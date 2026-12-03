@@ -21,7 +21,7 @@ Helm 是 Kubernetes 的包管理器。Jarvis 提供官方 Helm Chart，把 [Kube
 ## Chart 结构
 
 ```
-charts/liuhao-ai-os/
+charts/jarvis-ai-os/
 ├── Chart.yaml                  # Chart 元数据
 ├── values.yaml                 # 默认配置
 ├── values-dev.yaml             # 开发环境覆盖
@@ -52,14 +52,14 @@ charts/liuhao-ai-os/
 
 ```yaml
 apiVersion: v2
-name: liuhao-ai-os
+name: jarvis-ai-os
 description: Jarvis - Human-Sovereign Agent Operating System
 type: application
 version: 1.4.2              # Chart 版本（模板变更递增）
 appVersion: "1.4.2"         # 应用版本（镜像 tag 默认值）
 keywords: [ai, agents, llm]
 maintainers:
-  - name: LiuHao Platform Team
+  - name: Jarvis Platform Team
 dependencies:
   - name: postgresql
     version: "15.x.x"
@@ -83,7 +83,7 @@ global:
   storageClass: ""            # 空 = 集群默认
 
 image:
-  repository: liuhao/api-gateway
+  repository: jarvis/api-gateway
   tag: ""                     # 空 = 使用 appVersion
   pullPolicy: IfNotPresent
 
@@ -110,26 +110,26 @@ agentRuntime:
 postgresql:
   enabled: true               # false = 用外部数据库
   auth:
-    database: liuhao
-    existingSecret: liuhao-db-credentials
+    database: jarvis
+    existingSecret: jarvis-db-credentials
   primary:
     persistence: { size: 50Gi }
 externalDatabase:             # postgresql.enabled=false 时使用
   host: ""
   port: 5432
-  database: liuhao
+  database: jarvis
 
 redis:
   enabled: true
-  auth: { existingSecret: liuhao-redis-credentials }
+  auth: { existingSecret: jarvis-redis-credentials }
 
 ingress:
   enabled: true
   className: nginx
-  host: api.liuhao.example.com
+  host: api.jarvis.example.com
   tls:
     enabled: true
-    secretName: liuhao-tls
+    secretName: jarvis-tls
   annotations:
     cert-manager.io/cluster-issuer: letsencrypt-prod
 
@@ -152,22 +152,22 @@ observability:
 ### _helpers.tpl
 
 ```yaml
-{{- define "liuhao.name" -}}
+{{- define "jarvis.name" -}}
 {{- .Chart.Name | trunc 63 | trimSuffix "-" }}
 {{- end }}
 
-{{- define "liuhao.fullname" -}}
-{{- printf "%s-%s" .Release.Name (include "liuhao.name" .) | trunc 63 | trimSuffix "-" }}
+{{- define "jarvis.fullname" -}}
+{{- printf "%s-%s" .Release.Name (include "jarvis.name" .) | trunc 63 | trimSuffix "-" }}
 {{- end }}
 
-{{- define "liuhao.labels" -}}
-app.kubernetes.io/name: {{ include "liuhao.name" . }}
+{{- define "jarvis.labels" -}}
+app.kubernetes.io/name: {{ include "jarvis.name" . }}
 app.kubernetes.io/instance: {{ .Release.Name }}
 app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
 app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- end }}
 
-{{- define "liuhao.image" -}}
+{{- define "jarvis.image" -}}
 {{- $tag := .tag | default .ctx.Chart.AppVersion -}}
 {{- printf "%s/%s:%s" .ctx.Values.global.imageRegistry .repository $tag }}
 {{- end }}
@@ -179,9 +179,9 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ include "liuhao.fullname" . }}-api-gateway
+  name: {{ include "jarvis.fullname" . }}-api-gateway
   labels:
-    {{- include "liuhao.labels" . | nindent 4 }}
+    {{- include "jarvis.labels" . | nindent 4 }}
     app.kubernetes.io/component: api-gateway
 spec:
   {{- if not .Values.apiGateway.autoscaling.enabled }}
@@ -201,7 +201,7 @@ spec:
     spec:
       containers:
         - name: gateway
-          image: {{ include "liuhao.image" (dict "repository" .Values.image.repository "tag" .Values.image.tag "ctx" .) }}
+          image: {{ include "jarvis.image" (dict "repository" .Values.image.repository "tag" .Values.image.tag "ctx" .) }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           ports:
             - { name: http, containerPort: 8080 }
@@ -221,7 +221,7 @@ spec:
 apiVersion: v1
 kind: Pod
 metadata:
-  name: {{ include "liuhao.fullname" . }}-smoke-test
+  name: {{ include "jarvis.fullname" . }}-smoke-test
   annotations:
     "helm.sh/hook": test
 spec:
@@ -233,7 +233,7 @@ spec:
       args:
         - |
           curl -fsS --retry 10 --retry-delay 3 \
-            http://{{ include "liuhao.fullname" . }}-api-gateway/health/ready
+            http://{{ include "jarvis.fullname" . }}-api-gateway/health/ready
 ```
 
 ---
@@ -242,32 +242,32 @@ spec:
 
 ```bash
 # 添加依赖
-helm dependency build charts/liuhao-ai-os
+helm dependency build charts/jarvis-ai-os
 
 # 渲染检查（不写集群）
-helm template liuhao charts/liuhao-ai-os -f values-prod.yaml | less
+helm template jarvis charts/jarvis-ai-os -f values-prod.yaml | less
 
 # dry-run 安装
-helm install liuhao charts/liuhao-ai-os -n liuhao --create-namespace \
+helm install jarvis charts/jarvis-ai-os -n jarvis --create-namespace \
   -f values-prod.yaml --dry-run=server
 
 # 正式安装
-helm install liuhao charts/liuhao-ai-os -n liuhao --create-namespace \
+helm install jarvis charts/jarvis-ai-os -n jarvis --create-namespace \
   -f values-prod.yaml --timeout 10m
 
 # 测试
-helm test liuhao -n liuhao
+helm test jarvis -n jarvis
 
 # 升级（带原子性与超时）
-helm upgrade liuhao charts/liuhao-ai-os -n liuhao \
+helm upgrade jarvis charts/jarvis-ai-os -n jarvis \
   -f values-prod.yaml --atomic --cleanup-on-fail --timeout 10m
 
 # 历史与回滚
-helm history liuhao -n liuhao
-helm rollback liuhao 3 -n liuhao
+helm history jarvis -n jarvis
+helm rollback jarvis 3 -n jarvis
 
 # 查看实际生效的 values（排查配置漂移）
-helm get values liuhao -n liuhao --all
+helm get values jarvis -n jarvis --all
 ```
 
 ---
@@ -277,8 +277,8 @@ helm get values liuhao -n liuhao --all
 推荐**一个 Chart + 多份 values** 而非多个 Chart：
 
 ```bash
-helm upgrade liuhao charts/liuhao-ai-os -n liuhao-dev  -f values-dev.yaml
-helm upgrade liuhao charts/liuhao-ai-os -n liuhao-prod -f values-prod.yaml
+helm upgrade jarvis charts/jarvis-ai-os -n jarvis-dev  -f values-dev.yaml
+helm upgrade jarvis charts/jarvis-ai-os -n jarvis-prod -f values-prod.yaml
 ```
 
 values 分层（后者覆盖前者）：
@@ -288,7 +288,7 @@ values 分层（后者覆盖前者）：
 3. `--set` —— CI 注入的动态值（镜像 tag）
 
 ```bash
-helm upgrade liuhao ./charts/liuhao-ai-os \
+helm upgrade jarvis ./charts/jarvis-ai-os \
   -f values-prod.yaml \
   --set image.tag=$GIT_SHA        # CI 中注入
 ```
@@ -324,7 +324,7 @@ git add Chart.lock charts/*.tgz # lock 与 tgz 都提交，保证可重现
 
 三层测试：
 
-1. **静态检查**：`helm lint charts/liuhao-ai-os`
+1. **静态检查**：`helm lint charts/jarvis-ai-os`
 2. **渲染快照**：`helm template` 输出与基线 diff（CI 中执行，防止模板改坏）
 3. **集群内测试**：`helm test` 运行 hook Pod（上文 smoke-test.yaml）
 
@@ -333,19 +333,19 @@ CI 流水线示例（GitHub Actions 片段）：
 ```yaml
 - name: Lint and render
   run: |
-    helm lint charts/liuhao-ai-os
+    helm lint charts/jarvis-ai-os
     for env in dev prod; do
-      helm template liuhao charts/liuhao-ai-os \
-        -f charts/liuhao-ai-os/values-$env.yaml \
+      helm template jarvis charts/jarvis-ai-os \
+        -f charts/jarvis-ai-os/values-$env.yaml \
         --set image.tag=test > /tmp/render-$env.yaml
     done
 
 - name: Kind cluster smoke test
   run: |
     kind create cluster
-    helm install liuhao charts/liuhao-ai-os -f charts/liuhao-ai-os/values-dev.yaml \
+    helm install jarvis charts/jarvis-ai-os -f charts/jarvis-ai-os/values-dev.yaml \
       --wait --timeout 5m
-    helm test liuhao
+    helm test jarvis
 ```
 
 ---
@@ -374,7 +374,7 @@ CI 流水线示例（GitHub Actions 片段）：
 
 ### Q3: 如何给同一集群装两套（蓝绿）？
 
-release 名不同 + 命名空间不同：`helm install liuhao-blue ... -n liuhao-blue`。共享组件（PG）通过 `postgresql.enabled=false` 指向同一外部实例。
+release 名不同 + 命名空间不同：`helm install jarvis-blue ... -n jarvis-blue`。共享组件（PG）通过 `postgresql.enabled=false` 指向同一外部实例。
 
 ### Q4: 子 Chart 的 values 覆盖不生效？
 

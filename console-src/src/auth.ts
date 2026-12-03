@@ -1,13 +1,13 @@
 // Auth session handling, copied from the shipped wb bundle contract
 // (console/assets/api-*.js, programmatic extraction — see the A3 fix
 // line evidence for the full transcript):
-// - Storage keys: localStorage "liuhao.session" (remembered) or
-//   sessionStorage "liuhao.session.tab" (tab-only); the stored value is
+// - Storage keys: localStorage "jarvis.session" (remembered) or
+//   sessionStorage "jarvis.session.tab" (tab-only); the stored value is
 //   a JSON session object {token, refreshToken, principal, displayName,
 //   scope, permissions, expiresAt, client, isRoot, isOwner,
-//   canRotateRecovery}. Last principal is kept at "liuhao.last_principal".
+//   canRotateRecovery}. Last principal is kept at "jarvis.last_principal".
 // - Every authenticated request carries BOTH headers:
-//   "X-Liuhao-Token: Bearer <token>" and "Authorization: Bearer <token>".
+//   "X-Jarvis-Token: Bearer <token>" and "Authorization: Bearer <token>".
 // - Login: POST /v1/auth/login {principal, secret, client}
 //   -> {access_token, refresh_token, principal, display_name, scope,
 //   permissions, expires_at, client, is_root, is_owner,
@@ -37,10 +37,10 @@ export interface Session {
   canRotateRecovery: boolean;
 }
 
-export const SESSION_LOCAL_KEY = "liuhao.session";
-export const SESSION_TAB_KEY = "liuhao.session.tab";
-export const LAST_PRINCIPAL_KEY = "liuhao.last_principal";
-export const TOKEN_HEADER = "X-Liuhao-Token";
+export const SESSION_LOCAL_KEY = "jarvis.session";
+export const SESSION_TAB_KEY = "jarvis.session.tab";
+export const LAST_PRINCIPAL_KEY = "jarvis.last_principal";
+export const TOKEN_HEADER = "X-Jarvis-Token";
 export const CLIENT = "web";
 
 function parseSession(raw: string | null): Session | null {

@@ -3,7 +3,7 @@
 为什么需要它
 ------------
 0.1.2 起，``config/integrity.key`` 从**明文**迁移为带版本头的机器绑定格式
-（Windows 上为 ``LIUHAO-DPAPI-1:...``，非 Windows 为 ``LIUHAO-RAW-1:...``）。
+（Windows 上为 ``JARVIS-DPAPI-1:...``，非 Windows 为 ``JARVIS-RAW-1:...``）。
 0.1.1 及更早版本的 ``read_key_file()`` 只会 ``read_text().strip()``，没有
 任何格式判断，于是它把**整段包裹文本**当作签名密钥，导致
 ``human_identities.json`` 里每一条已签名记录都通不过完整性校验（fail-closed）
@@ -62,11 +62,11 @@ from .errors import UpgradeError
 
 #: 数据格式标记文件（与 ``data-schema.json`` 同级，互不替代）。
 KEY_FORMAT_FILENAME = "data-format.json"
-KEY_FORMAT_SCHEMA = "liuhao.data-format/1"
+KEY_FORMAT_SCHEMA = "jarvis.data-format/1"
 
 #: 旧版可读：``integrity.key`` 是明文密钥文本。
 KEY_FORMAT_PLAINTEXT = "plaintext-v0"
-#: 新版落盘：带 ``LIUHAO-DPAPI-1:`` / ``LIUHAO-RAW-1:`` 版本头的包裹格式。
+#: 新版落盘：带 ``JARVIS-DPAPI-1:`` / ``JARVIS-RAW-1:`` 版本头的包裹格式。
 KEY_FORMAT_WRAPPED = "wrapped-v1"
 
 #: 第一个能读懂包裹格式的发布版本。低于它的版本读到包裹密钥会 0 账号。
@@ -252,7 +252,7 @@ def _target_is_legacy(target_version: Optional[str]) -> bool:
     if not target_version:
         # 版本未知时按"可能读不懂"处理：回滚场景下宁可多降级一次。
         return True
-    # nosemgrep: liuhao-swallow-exception-return-success
+    # nosemgrep: jarvis-swallow-exception-return-success
     try:
         return Version(str(target_version)) < Version(KEY_FORMAT_MIN_BUILD)
     except InvalidVersion:

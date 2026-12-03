@@ -23,7 +23,7 @@
 #   dist\payload\manifest.json     内容清单
 #   dist\smoke-report.json         冒烟结果
 #   dist\release\jarvis-<版本>-upgrade.zip 升级用发布包
-#   dist\release\LIUHAO_RELEASE.json  升级发布清单（规范见 docs/self-upgrade.md §2.2）
+#   dist\release\JARVIS_RELEASE.json  升级发布清单（规范见 docs/self-upgrade.md §2.2）
 #   dist\installer\Jarvis-Setup-*.exe   安装包（仅在 ISCC 可用时）
 #   dist\installer\SHA256SUMS.txt  校验和
 
@@ -35,13 +35,13 @@ param(
     # requirements.txt 装好的独立 venv，避免随包版本与受审锁漂移。
     [string]$PythonExe = "",
     # 升级信任配置（开箱自动升级用）：客户端只需「公钥 + 清单地址」两项即可自举，
-    # 不再要求每次发布下发 LIUHAO_UPGRADE_MANIFEST_SHA256。取值由发布线给定时
+    # 不再要求每次发布下发 JARVIS_UPGRADE_MANIFEST_SHA256。取值由发布线给定时
     # 通过这两个参数注入安装器，写入 HKCU\Environment；不传则整段预处理剔除，
     # 安装后 source_configured=false、检查更新如实返回 409（绝不写占位地址）。
     [string]$UpgradeManifestUrl = "",
     [string]$UpgradePublicKey = "",
-    # 备份根：由安装器显式下发（写 LIUHAO_UPGRADE_BACKUP_ROOT）。不传时安装器
-    # 按「数据目录所在盘 + \LiuHaoBackups」推导（本项目即 D:\LiuHaoBackups）；
+    # 备份根：由安装器显式下发（写 JARVIS_UPGRADE_BACKUP_ROOT）。不传时安装器
+    # 按「数据目录所在盘 + \JarvisBackups」推导（本项目即 D:\JarvisBackups）；
     # 推导结果落系统盘时安装器直接拒绝，不会静默装到 C 盘、也不退回数据目录。
     [string]$UpgradeBackupRoot = "",
     [switch]$SkipFrontend,
@@ -133,13 +133,13 @@ Write-Host "  输出  $OutRoot"
 Write-Host "  Python $Python"
 if ($UpgradeManifestUrl) { Write-Host "  更新源  $UpgradeManifestUrl（公钥随装写入 HKCU\Environment）" }
 else { Write-Host "  更新源  未注入（安装后 source_configured=false，检查更新如实返回 409）" }
-if ($UpgradeBackupRoot) { Write-Host "  备份根  $UpgradeBackupRoot（随装写入 LIUHAO_UPGRADE_BACKUP_ROOT）" }
-else { Write-Host "  备份根  未指定（安装器按数据目录所在盘推导，本项目为 D:\LiuHaoBackups）" }
+if ($UpgradeBackupRoot) { Write-Host "  备份根  $UpgradeBackupRoot（随装写入 JARVIS_UPGRADE_BACKUP_ROOT）" }
+else { Write-Host "  备份根  未指定（安装器按数据目录所在盘推导，本项目为 D:\JarvisBackups）" }
 
 # ---------------------------------------------------------------- 0. 环境闸
-# 构建机与开发机同机时，残留的 LIUHAO_* / AUDIT_DB_* 会让注册写进仓库、启动
+# 构建机与开发机同机时，残留的 JARVIS_* / AUDIT_DB_* 会让注册写进仓库、启动
 # 读数据目录，冒烟表现为莫名的 403。开跑前发现即中止，别靠人记得。
-Write-Step "前置环境检查（LIUHAO_* / AUDIT_DB_*）"
+Write-Step "前置环境检查（JARVIS_* / AUDIT_DB_*）"
 $guardText = (& $Python (Join-Path $PSScriptRoot "env_guard.py") --repo $Root 2>&1 | Out-String)
 Write-Host $guardText.TrimEnd()
 if ($LASTEXITCODE -ne 0) {
@@ -197,7 +197,7 @@ Write-Step "组装 payload（源码 + 配置 + 驾驶舱 + 离线运行时）"
 if ($LASTEXITCODE -ne 0) { throw "payload 组装失败（exit $LASTEXITCODE）" }
 
 Write-Step "安装树入口完整性（升级会删掉新版缺失的旧文件）"
-$requiredEntries = @("LiuHao.bat", "START-HERE.txt", "assets\liuhao.ico")
+$requiredEntries = @("Jarvis.bat", "START-HERE.txt", "assets\jarvis.ico")
 $missingEntries = @()
 foreach ($rel in $requiredEntries) {
     if (-not (Test-Path (Join-Path $PayloadApp $rel) -PathType Leaf)) { $missingEntries += $rel }
@@ -300,7 +300,7 @@ if ($SkipRelease) {
     if ($LASTEXITCODE -ne 0) { throw "发布包生成失败（exit $LASTEXITCODE）" }
     $releaseZip = Get-ChildItem (Join-Path $releaseDir "jarvis-*-upgrade.zip") |
         Sort-Object LastWriteTime | Select-Object -Last 1
-    $releaseManifest = Join-Path $releaseDir "LIUHAO_RELEASE.json"
+    $releaseManifest = Join-Path $releaseDir "JARVIS_RELEASE.json"
 }
 
 # --------------------------------------------------------- 6. 安装器编译
@@ -338,34 +338,34 @@ if (Test-Path $buildDir) { Remove-Item $buildDir -Recurse -Force }
 New-Item -ItemType Directory -Path $buildDir -Force | Out-Null
 Copy-Item (Join-Path $Root "installer\*") $buildDir -Recurse -Force
 
-$iconSource = Join-Path $PayloadApp "assets\liuhao.ico"
+$iconSource = Join-Path $PayloadApp "assets\jarvis.ico"
 if (Test-Path $iconSource) {
     New-Item -ItemType Directory -Path (Join-Path $buildDir "assets") -Force | Out-Null
-    Copy-Item $iconSource (Join-Path $buildDir "assets\liuhao.ico") -Force
+    Copy-Item $iconSource (Join-Path $buildDir "assets\jarvis.ico") -Force
 }
 
 # 生成编译用的副本：只替换版本号与 payload 绝对路径，其余原样。
-$iss = Join-Path $buildDir "liuhao.iss"
+$iss = Join-Path $buildDir "jarvis.iss"
 $content = Get-Content -Raw -Encoding UTF8 -LiteralPath $iss
 # 用正则替换，而不是匹配固定版本字面量：.iss 的默认版本一旦升版，
 # 按旧字面量替换会静默不命中，编出旧版本号的包。
 $content = [regex]::Replace($content, '#define AppVersion "[^"]*"', '#define AppVersion "' + $Version + '"')
 if ($content -notmatch [regex]::Escape('#define AppVersion "' + $Version + '"')) {
-    throw "安装脚本版本号替换失败：liuhao.iss 里没有 #define AppVersion 声明。"
+    throw "安装脚本版本号替换失败：jarvis.iss 里没有 #define AppVersion 声明。"
 }
 $content = $content.Replace('#define PayloadDir "..\dist\payload\app"', '#define PayloadDir "' + $PayloadApp + '"')
 # 注入本次 payload 的实测深度；连同默认值一起替换，避免手工编译和构建产物用两套数。
 $content = $content.Replace('#define MaxPayloadPathLen "160"', '#define MaxPayloadPathLen "' + $maxRel + '"')
 if ($content -notmatch [regex]::Escape('#define MaxPayloadPathLen "' + $maxRel + '"')) {
-    throw "安装脚本 MAX_PATH 预检参数注入失败：liuhao.iss 里没有 #define MaxPayloadPathLen 声明。"
+    throw "安装脚本 MAX_PATH 预检参数注入失败：jarvis.iss 里没有 #define MaxPayloadPathLen 声明。"
 }
 # 编译副本在 dist\installer\build 下，相对的 OutputDir 会解析错位，改成绝对路径。
-# liuhao.iss 的 OutputDir 走 #define SetupOutputDir（默认 ..\dist\installer），
+# jarvis.iss 的 OutputDir 走 #define SetupOutputDir（默认 ..\dist\installer），
 # 既保证这里注入绝对路径，也允许沙箱验证用 /DSetupOutputDir=<临时目录> 编译，
 # 不会在 dist\installer 里留下任何验证产物。
 $content = $content.Replace('#define SetupOutputDir "..\dist\installer"', '#define SetupOutputDir "' + $InstallerOut + '"')
 if ($content -notmatch [regex]::Escape('#define SetupOutputDir "' + $InstallerOut + '"')) {
-    throw "安装脚本输出目录注入失败：liuhao.iss 里没有 #define SetupOutputDir 声明。"
+    throw "安装脚本输出目录注入失败：jarvis.iss 里没有 #define SetupOutputDir 声明。"
 }
 # Inno Setup 6 是 Unicode 版；显式写 UTF-8 BOM，保证中文界面文案不乱码。
 $utf8Bom = New-Object System.Text.UTF8Encoding($true)
@@ -461,7 +461,7 @@ if ($SkipSigning) {
 }
 
 # 把信任脚本与公钥证书随安装包一起放到产物目录，方便交付后一步信任。
-foreach ($name in @("LiuHao-CodeSigning.cer", "trust-liuhao-signing.ps1", "信任签名证书.cmd")) {
+foreach ($name in @("Jarvis-CodeSigning.cer", "trust-jarvis-signing.ps1", "信任签名证书.cmd")) {
     $source = Join-Path $Root "signing\$name"
     if (Test-Path $source) {
         Copy-Item -LiteralPath $source -Destination $InstallerOut -Force

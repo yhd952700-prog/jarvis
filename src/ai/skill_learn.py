@@ -4,17 +4,17 @@
 （agentskills.io 公开格式：名字、一句话用途、什么时候用、分步做法、
 注意事项；格式本身是公开标准，内容是 Jarvis 自己从任务里提炼的，
 不抄任何第三方技能）→ 进审核队列（默认关、聊天里调不到）
-→ 自动分级 → Joseph（Owner）在技能页点启用才生效。
+→ 自动分级 → Hughes（Owner）在技能页点启用才生效。
 
 安全边界（违反即作废，见 seven-product-merge.md §7.2）：
 
 1. 自写技能只许写非危险的：含写文件/删文件/跑命令/联网任意地址/
-   改权限/改白名单/改审批/跳过确认/“不用问 Joseph” 的做法一律分级为 D，
+   改权限/改白名单/改审批/跳过确认/“不用问 Hughes” 的做法一律分级为 D，
    永不上线（批了也拒绝启用）。
-2. 写技能 ≠ 启用技能：草稿默认关；启用要 Joseph 点一次。
+2. 写技能 ≠ 启用技能：草稿默认关；启用要 Hughes 点一次。
 3. 技能不能给自己加能力：草稿不许修改技能分级、不许改白名单、不许改
    审批规则、不许碰禁区；技能文件只存在技能库里，不进代码仓。
-4. 技能不能替 Joseph 做决定：草稿里出现“不用问 Joseph 直接做”类
+4. 技能不能替 Hughes 做决定：草稿里出现“不用问 Hughes 直接做”类
    话术直接判 D。
 5. 可追溯：每条草稿记从哪次任务来（plan_id / 任务 id）、谁写的
    （队长）、什么时候写的、谁批的、什么时候启用的。
@@ -107,7 +107,7 @@ def build_skill_draft(
             "",
             "注意事项：",
             "- 只做上面写的做法，不做没写的事；",
-            "- 涉及删文件、改代码、对外发消息时，先问 Joseph，不自己动手；",
+            "- 涉及删文件、改代码、对外发消息时，先问 Hughes，不自己动手；",
             "- 不确定的地方如实说不知道，不编答案。",
             "",
             f"来源：任务 {task_id or '未知'}（角色 {role or '未知'}"
@@ -185,7 +185,7 @@ def draft_from_task(
 
 
 def approve_draft(store: Any, skill_id: str, approver: str) -> Dict[str, Any]:
-    """Joseph 点启用：D 级永不上线；草稿才可批；批了才生效。"""
+    """Hughes 点启用：D 级永不上线；草稿才可批；批了才生效。"""
     record = store.get(skill_id)
     metadata = record.get("metadata") or {}
     if metadata.get("origin") != "skill_learn":
@@ -209,7 +209,7 @@ def approve_draft(store: Any, skill_id: str, approver: str) -> Dict[str, Any]:
 
 
 def reject_draft(store: Any, skill_id: str, approver: str) -> Dict[str, Any]:
-    """Joseph 点拒绝：草稿留痕（不删除，不断审计链），永不启用。"""
+    """Hughes 点拒绝：草稿留痕（不删除，不断审计链），永不启用。"""
     record = store.get(skill_id)
     metadata = record.get("metadata") or {}
     if metadata.get("origin") != "skill_learn":
@@ -248,7 +248,7 @@ def teach_skill_to_bot(
 ) -> Dict[str, Any]:
     """把一条已确认的本事教给指定 Bot（A3r F4：生效后能教给别的 Bot）。
 
-    只认 Joseph 点过启用的草稿（``status=approved`` 且 ``enabled=True``）：
+    只认 Hughes 点过启用的草稿（``status=approved`` 且 ``enabled=True``）：
     没确认的本事不能教，D 级永不上线（批都批不了，见 :func:`approve_draft`）。
     教的过程是复制一条绑定（``SkillBindingStore.bind``，幂等），不是把
     草稿本身改名/挪走；来源记在技能 metadata 里（``taught_from`` /
@@ -260,7 +260,7 @@ def teach_skill_to_bot(
         raise ValueError("这条技能不是自写草稿，不走学习循环")
     if metadata.get("status") != "approved":
         raise ValueError(
-            "这条本事还没经过 Joseph 确认（现在是 "
+            "这条本事还没经过 Hughes 确认（现在是 "
             f"{metadata.get('status')} 状态），不能教给别的 Bot"
         )
     if not record.get("enabled"):

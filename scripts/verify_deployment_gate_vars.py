@@ -14,9 +14,9 @@ Four independent defects of the same shape were found in this repository
   * the test-suite passed anyway, because tests set the variable directly;
   * the readiness signal stayed green.
 
-The four were: ``LIUHAO_ENV`` (``is_production()`` was always False in the
-production container), ``LIUHAO_EXECUTOR_FENCE`` (the runtime default-deny gate
-never executes), ``LIUHAO_REQUIRE_EXECUTOR_FENCE`` (fence-install failure stays
+The four were: ``JARVIS_ENV`` (``is_production()`` was always False in the
+production container), ``JARVIS_EXECUTOR_FENCE`` (the runtime default-deny gate
+never executes), ``JARVIS_REQUIRE_EXECUTOR_FENCE`` (fence-install failure stays
 fail-open), and ``AUDIT_DB_BACKUP_PATH`` (corruption auto-restore is inert).
 Fixing the variable fixes one instance; this gate makes the *class* detectable.
 
@@ -56,7 +56,7 @@ NOTE (2026-10-07, unresolved): the candidate loop below does **not** honour
 in ``SEED_GATES`` or ``ALLOWLIST``, even when an artifact sets it (measured:
 ``AUDIT_DB_PATH`` is set at ``docker-compose.prod.yml:69`` and is still
 reported). The two readings are both defensible: honouring the artifact would
-clear ``LIUHAO_WORKSPACE_ROOT`` / ``LIUHAO_CONSOLE_DIST`` that only the *CI*
+clear ``JARVIS_WORKSPACE_ROOT`` / ``JARVIS_CONSOLE_DIST`` that only the *CI*
 workflow sets (not the deployment), which could green-light a real gap; not
 honouring it demands an explicit adjudication the code cannot infer. Left as-is
 rather than silently picking a side -- see task #250.
@@ -141,7 +141,7 @@ _CONDITIONAL_NODES = (ast.If, ast.While, ast.IfExp, ast.BoolOp, ast.UnaryOp, ast
 # --------------------------------------------------------------------------- #
 SEED_GATES: Tuple[Dict[str, object], ...] = (
     {
-        "var": "LIUHAO_EXECUTOR_FENCE",
+        "var": "JARVIS_EXECUTOR_FENCE",
         "expect": "set",
         "safe": "truthy",
         "aliases": (),
@@ -156,7 +156,7 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
         ),
     },
     {
-        "var": "LIUHAO_REQUIRE_EXECUTOR_FENCE",
+        "var": "JARVIS_REQUIRE_EXECUTOR_FENCE",
         "expect": "set",
         "safe": "truthy",
         "aliases": (),
@@ -168,7 +168,7 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
         "refs": ("docker-compose.prod.yml:106",),
     },
     {
-        "var": "LIUHAO_POSTURE_STRICT",
+        "var": "JARVIS_POSTURE_STRICT",
         "expect": "set",
         "safe": "truthy",
         "aliases": (),
@@ -180,13 +180,13 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
         "refs": ("src/security/posture.py:123", "src/security/posture.py:132"),
     },
     {
-        "var": "LIUHAO_ENV",
+        "var": "JARVIS_ENV",
         "expect": "set",
         "safe": "production",
         "aliases": ("ENVIRONMENT", "APP_ENV"),
         "why": (
             "production-posture primary alias; satisfied when ANY alias is set "
-            "because posture.py resolves LIUHAO_ENV > ENVIRONMENT > APP_ENV. "
+            "because posture.py resolves JARVIS_ENV > ENVIRONMENT > APP_ENV. "
             "Recorded here because the original single-variable read made "
             "is_production() permanently False in the production container"
         ),
@@ -253,7 +253,7 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
         ),
     },
     {
-        "var": "LIUHAO_EXECUTOR_FENCE_LEASE_DIR",
+        "var": "JARVIS_EXECUTOR_FENCE_LEASE_DIR",
         "expect": "set",
         "safe": "path_app_data",
         "aliases": (),
@@ -266,7 +266,7 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
         "refs": ("src/kernels/execution/fence.py:1180",),
     },
     {
-        "var": "LIUHAO_SANDBOX_ENFORCE",
+        "var": "JARVIS_SANDBOX_ENFORCE",
         "expect": "set",
         "safe": "truthy",
         "aliases": (),
@@ -277,7 +277,7 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
         "refs": ("src/plugins/sandbox/assurance.py:72",),
     },
     {
-        "var": "LIUHAO_EXECUTOR_FENCE_MAX_EXECUTORS",
+        "var": "JARVIS_EXECUTOR_FENCE_MAX_EXECUTORS",
         "expect": "set",
         "safe": "positive_int_leq_4",
         "aliases": (),
@@ -287,7 +287,7 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
         "refs": ("src/kernels/execution/fence.py:1152",),
     },
     {
-        "var": "LIUHAO_API_KEY_STORE",
+        "var": "JARVIS_API_KEY_STORE",
         "expect": "set",
         "safe": "path_app_data",
         "aliases": (),
@@ -299,7 +299,7 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
         "refs": ("src/security/api_keys.py:391",),
     },
     {
-        "var": "LIUHAO_ALLOW_SIMULATED_EXECUTION",
+        "var": "JARVIS_ALLOW_SIMULATED_EXECUTION",
         "expect": "set",
         "safe": "falsy",
         "aliases": (),
@@ -317,7 +317,7 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
         ),
     },
     {
-        "var": "LIUHAO_CONSOLE_DIST",
+        "var": "JARVIS_CONSOLE_DIST",
         "expect": "set",
         "safe": "console_dist",
         "aliases": (),
@@ -332,15 +332,15 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
         "refs": ("src/gateway/console_static.py:94",),
     },
     {
-        "var": "LIUHAO_WORKSPACE_ROOT",
+        "var": "JARVIS_WORKSPACE_ROOT",
         "expect": "set",
         "safe": "path_app_data",
         "aliases": (),
         "why": (
             "the allowed root for goal artifacts, project metadata, the employee "
             "store and every workspace-contained file write. Unset falls back to "
-            "a developer-chosen home/disk path (D:\\LiuHao-Workspace on Windows, "
-            "~/LiuHao-Workspace elsewhere), which inside a container is neither "
+            "a developer-chosen home/disk path (D:\\Jarvis-Workspace on Windows, "
+            "~/Jarvis-Workspace elsewhere), which inside a container is neither "
             "persisted nor auditable -- all four stores would then live outside "
             "the mounted volume and vanish on rebuild"
         ),
@@ -350,7 +350,7 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
         ),
     },
     {
-        "var": "LIUHAO_SECRET_DEV_EPHEMERAL",
+        "var": "JARVIS_SECRET_DEV_EPHEMERAL",
         "expect": "absent",
         "aliases": (),
         "why": (
@@ -374,7 +374,7 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
 ALLOWLIST: Dict[str, str] = {
     "AUDIT_HWM_PATH": (
         "path of the optional audit high-water-mark telemetry file; unset falls "
-        "back to ~/.liuhao/audit_hwm.json or disables HWM file writing. It "
+        "back to ~/.jarvis/audit_hwm.json or disables HWM file writing. It "
         "selects where optional telemetry is written, not whether a control "
         "applies."
     ),
@@ -387,41 +387,41 @@ ALLOWLIST: Dict[str, str] = {
         "loopback default. The published port (PORT) IS set in "
         "docker-compose.prod.yml, so absence does not change reachability."
     ),
-    "LIUHAO_EXECUTOR_FENCE_REDIS_URL": (
-        "only consulted when LIUHAO_DISTRIBUTED_LEASE_BACKEND=redis, which no "
+    "JARVIS_EXECUTOR_FENCE_REDIS_URL": (
+        "only consulted when JARVIS_DISTRIBUTED_LEASE_BACKEND=redis, which no "
         "artifact sets today; unset yields a localhost default. Becomes a real "
         "gate the moment redis is selected as the backend -- reclassify then."
     ),
-    "LIUHAO_DBOS_PILOT": (
+    "JARVIS_DBOS_PILOT": (
         "explicit opt-in for the DBOS crash-recovery pilot. Unset means the "
         "pilot is disabled and run_pilot() raises instead of running "
         "(fail-closed); only '1'/'true'/'yes'/'on' enables it, and nothing "
         "shipped selects it today."
     ),
-    "LIUHAO_INTEL_ALLOW_NETWORK": (
+    "JARVIS_INTEL_ALLOW_NETWORK": (
         "opt-in for outbound GitHub calls in the intel scanner. Unset means "
         "network access is disabled (fail-closed); only an explicit '1' enables "
         "it. The unset branch is the strict one."
     ),
-    "LIUHAO_MCP_ADAPTER_ENABLED": (
+    "JARVIS_MCP_ADAPTER_ENABLED": (
         "runtime switch for the MCP adapter layer. Unset means the adapter loads "
         "configuration but establishes NO connection and exposes no server "
         "(fail-closed); only an explicit truthy value starts connecting the "
         "servers listed in configs/mcp/servers.json. The unset branch is the "
         "strict one, so this switch cannot widen a safety control by omission."
     ),
-    "LIUHAO_MODEL_ROUTER": (
+    "JARVIS_MODEL_ROUTER": (
         "model-router strategy selection with a documented default strategy; "
         "absence changes routing behaviour, not whether a safety control "
         "applies."
     ),
-    "LIUHAO_REDIS_URL": (
-        "connection string read only when LIUHAO_TASK_BROKER=redis. Unset then "
+    "JARVIS_REDIS_URL": (
+        "connection string read only when JARVIS_TASK_BROKER=redis. Unset then "
         "raises an explicit configuration error instead of silently falling "
         "back to an in-process broker (fail-closed); no artifact selects redis "
         "today, so this is not a shipped gate."
     ),
-    "LIUHAO_TASK_QUEUE": (
+    "JARVIS_TASK_QUEUE": (
         "queue name for the sqlite/memory task broker; unset falls back to the "
         "literal 'default' queue. It labels a queue, not whether a control "
         "applies."
@@ -432,20 +432,20 @@ ALLOWLIST: Dict[str, str] = {
         "the unset branch only relocates the data directory; it never "
         "enables or disables a safety control."
     ),
-    "LIUHAO_STARTUP_PROFILE": (
+    "JARVIS_STARTUP_PROFILE": (
         "diagnostic-only switch for the startup stage profiler "
         "(src/gateway/startup_profile.py:89). Unset means no stage table is "
         "printed; only a truthy value enables timing logs. It changes what is "
         "logged, not whether a safety control applies."
     ),
-    "LIUHAO_SECRET_STORE_DIR": (
+    "JARVIS_SECRET_STORE_DIR": (
         "directory override for the encrypted local secret store with a "
-        "documented default (~/.liuhao/secrets). Durability of the store is "
+        "documented default (~/.jarvis/secrets). Durability of the store is "
         "governed by the fail-closed backend gate, which RAISES when no backend "
         "is configured, so this override is not the permissive path."
     ),
-    "LIUHAO_PARENT_PID": (
-        "runtime hint set by the desktop launcher (scripts/start_liuhao.py) so "
+    "JARVIS_PARENT_PID": (
+        "runtime hint set by the desktop launcher (scripts/start_jarvis.py) so "
         "the gateway can stop when the window that spawned it exits "
         "(src/common/parent_watch.py:37). Unset means no parent watch -- "
         "manual `python -m src.gateway`, tests and system services rely on "
@@ -453,20 +453,20 @@ ALLOWLIST: Dict[str, str] = {
         "disables a convenience shutdown path; it never enables or disables a "
         "safety control."
     ),
-    "LIUHAO_DATA_DIR": (
+    "JARVIS_DATA_DIR": (
         "data-directory override for local state (identity registry, account "
         "settings, upgrade data). Unset falls back to the platform default "
-        "(LOCALAPPDATA/LiuHao/data on Windows, XDG data home elsewhere) or the "
+        "(LOCALAPPDATA/Jarvis/data on Windows, XDG data home elsewhere) or the "
         "repo-relative 'data' folder in dev. Relocating local state does not "
         "enable or disable any safety control."
     ),
-    "LIUHAO_HUMAN_IDENTITIES_BACKEND": (
+    "JARVIS_HUMAN_IDENTITIES_BACKEND": (
         "storage-backend selector for the human identity registry "
         "(src/kernels/identity/_persistence.py). Unset selects the JSON-file "
         "backend; 'sqlite' is only used when explicitly set. Both backends "
         "enforce the same integrity-key check, so omission cannot widen trust."
     ),
-    "LIUHAO_LLM_TIMEOUT_SECONDS": (
+    "JARVIS_LLM_TIMEOUT_SECONDS": (
         "global tool/prose timeout override (src/ai/llm_support.py:66). Unset "
         "falls back to the documented DEFAULT_TOOL_TIMEOUT_SECONDS; only a "
         "timing value, never a safety switch."
@@ -500,47 +500,47 @@ ALLOWLIST: Dict[str, str] = {
         "(src/api/app.py:22, src/api/providers_metrics.py:94). Unset falls back "
         "to the data-dir default. A DB location override, not a safety switch."
     ),
-    "LIUHAO_ALLOW_DATA_DOWNGRADE": (
+    "JARVIS_ALLOW_DATA_DOWNGRADE": (
         "explicit opt-in for running an older binary against newer data "
         "(src/upgrade/startup_guard.py:80). Unset means downgrade is refused "
         "(fail-closed); only an explicit truthy value allows it. The unset "
         "branch is the strict one."
     ),
-    "LIUHAO_ALLOW_REMOTE_BACKUP_EXPORT": (
+    "JARVIS_ALLOW_REMOTE_BACKUP_EXPORT": (
         "explicit opt-in for exporting encrypted account backups to a remote "
         "destination (src/gateway/account_backup.py:62). Unset means remote "
         "export is disabled (fail-closed); only '1'/'true'/'yes'/'on' enables "
         "it. The unset branch is the strict one."
     ),
-    "LIUHAO_BACKUP_PASSWORD": (
+    "JARVIS_BACKUP_PASSWORD": (
         "passphrase for AES-256-GCM encrypted backup bundles "
         "(src/cli/backup_commands.py:479). When --encrypt is requested and "
         "this is unset, backup_commands raises ValueError (fail-closed, no "
         "plaintext fallback). A credential, not a safety-control switch."
     ),
-    "LIUHAO_EMBEDDING_API_KEY": (
+    "JARVIS_EMBEDDING_API_KEY": (
         "API key for the embedding provider (src/knowledge/embedding.py:501). "
         "Unset raises EmbeddingUnavailableError, so knowledge ingestion is "
         "fail-closed without a key. A credential; absence never widens trust."
     ),
-    "LIUHAO_HUMAN_IDENTITIES_FILE": (
+    "JARVIS_HUMAN_IDENTITIES_FILE": (
         "path override for the JSON-file human-identity store "
         "(src/kernels/identity/_persistence.py:1440). Unset falls back to the "
         "data-dir default. The integrity-key check applies regardless of path, "
         "so relocation cannot widen trust."
     ),
-    "LIUHAO_INSTANCE_DIR": (
+    "JARVIS_INSTANCE_DIR": (
         "path override for the per-instance runtime dir "
-        "(src/gateway/__main__.py:225). Unset falls back to LIUHAO_DATA_DIR or "
+        "(src/gateway/__main__.py:225). Unset falls back to JARVIS_DATA_DIR or "
         "LOG_DIR. Relocates runtime scratch; never enables a safety control."
     ),
-    "LIUHAO_MODEL_CONFIG_DB": (
+    "JARVIS_MODEL_CONFIG_DB": (
         "path override for the model-registry sqlite "
         "(src/gateway/main.py:1616). Unset falls back to "
         "<data_dir>/model_registry.sqlite3. A DB location override, not a "
         "safety switch."
     ),
-    "LIUHAO_SEARCH_INDEX_WARMUP": (
+    "JARVIS_SEARCH_INDEX_WARMUP": (
         "performance toggle for the background full-text search index warmup "
         "(src/gateway/chat.py:264). Unset defaults to '1' (warmup on); set to "
         "0 to skip. It changes CPU usage at startup, not whether a safety "
@@ -554,18 +554,18 @@ ALLOWLIST: Dict[str, str] = {
     ),
     "OLLAMA_BASE_URL": (
         "default base URL for the Ollama provider when none is configured "
-        "(src/ai/liuhao.py:194). Unset defaults to http://127.0.0.1:11434. A "
+        "(src/ai/jarvis.py:194). Unset defaults to http://127.0.0.1:11434. A "
         "connectivity default, not a safety switch."
     ),
     "OPENAI_API_KEY": (
         "fallback API key for OpenAI-compatible embedding when "
-        "LIUHAO_EMBEDDING_API_KEY is unset (src/knowledge/embedding.py:502). "
+        "JARVIS_EMBEDDING_API_KEY is unset (src/knowledge/embedding.py:502). "
         "Absence raises EmbeddingUnavailableError (fail-closed). A credential; "
         "never widens trust."
     ),
     "OPENAI_BASE_URL": (
         "default base URL for the OpenAI provider when none is configured "
-        "(src/ai/liuhao.py:196). Unset defaults to https://api.openai.com. A "
+        "(src/ai/jarvis.py:196). Unset defaults to https://api.openai.com. A "
         "connectivity default, not a safety switch."
     ),
     "PERSONAL_CONTEXT_DB_PATH": (
@@ -619,7 +619,7 @@ def _module_string_constants(tree: ast.AST) -> Dict[str, str]:
 
     Needed because a gate variable is often named by a constant rather than
     spelled inline -- ``src/security/posture.py`` reads
-    ``source.get(STRICT_ENV)`` where ``STRICT_ENV = "LIUHAO_POSTURE_STRICT"``.
+    ``source.get(STRICT_ENV)`` where ``STRICT_ENV = "JARVIS_POSTURE_STRICT"``.
     A scanner that only understood inline literals reported those gates as
     "no longer read", which is exactly the kind of false negative that lets a
     control disappear unnoticed.
@@ -687,7 +687,7 @@ def scan_literal_mentions(names: Sequence[str],
 
     Secondary evidence for "this variable is still part of the code" when the
     read goes through a constant (``src/security/posture.py`` iterates
-    ``POSTURE_ENV_VARS``, so no single ``os.environ.get("LIUHAO_ENV")`` call
+    ``POSTURE_ENV_VARS``, so no single ``os.environ.get("JARVIS_ENV")`` call
     exists). It is deliberately weaker than :func:`scan_env_reads` -- it proves
     the name is present, not that it is read -- and is used only to keep a seed
     entry from being misreported as stale.
@@ -931,9 +931,9 @@ def scan_artifact_vars(artifacts: Sequence[Path]) -> Dict[str, List[str]]:
         #   os.environ["NAME"] = ...        (subscript assignment)
         #   os.environ.setdefault("NAME", ...)
         # ``scripts/build_cloud_bundle.py`` ships its whole deployment contract
-        # through the second form (LIUHAO_CONSOLE_DIST at :128,
-        # LIUHAO_HUMAN_IDENTITIES_FILE at :142, LIUHAO_AUTH_SECRETS_FILE at :146,
-        # LIUHAO_KERNEL_POLICY_ENFORCE at :163), and it is a declared artifact
+        # through the second form (JARVIS_CONSOLE_DIST at :128,
+        # JARVIS_HUMAN_IDENTITIES_FILE at :142, JARVIS_AUTH_SECRETS_FILE at :146,
+        # JARVIS_KERNEL_POLICY_ENFORCE at :163), and it is a declared artifact
         # (``ARTIFACT_EXTRA_FILES``). Measured on 2026-10-07: without these two
         # scans the bundle builder looked like it set *nothing*, so a variable it
         # really sets would be reported "never set in a deployment artifact".
@@ -955,8 +955,8 @@ def scan_artifact_vars(artifacts: Sequence[Path]) -> Dict[str, List[str]]:
 # Safe-value lock
 #
 # "Set" is not the same as "set to the strict side". A deployment can arm
-# LIUHAO_ALLOW_SIMULATED_EXECUTION and still set it to 1, or set
-# LIUHAO_POSTURE_STRICT=0 -- both satisfy a presence-only check while
+# JARVIS_ALLOW_SIMULATED_EXECUTION and still set it to 1, or set
+# JARVIS_POSTURE_STRICT=0 -- both satisfy a presence-only check while
 # re-opening exactly the hole the variable was added to close. Each seed entry
 # that has a safe value carries a `safe` rule; anything a non-CI artifact sets
 # must satisfy that rule, so a future "just make CI green" edit to an unsafe
@@ -1048,7 +1048,7 @@ def value_is_safe(rule: str, value: str) -> bool:
 
 # The safe-value lock is a *production* claim. docker-compose.yml and
 # infra/staging/docker-compose.yml are allowed to run on the laxer side (staging
-# sets LIUHAO_ENV=staging by design); checking them here would demand production
+# sets JARVIS_ENV=staging by design); checking them here would demand production
 # posture from a dev file and turn a correct staging setup into a red gate.
 _PRODUCTION_ARTIFACTS = ("docker-compose.prod.yml",)
 
@@ -1135,7 +1135,7 @@ def drifted_refs(var: str, refs: Sequence[str],
     looks like evidence and is not. On 2026-10-04 every SEED ref was checked
     and 5 of them had drifted -- e.g. ``src/kernels/_crosscutting.py:676`` is
     now ``if len(parts) == 3 and parts[0] == "RULE":`` and says nothing about
-    ``LIUHAO_EXECUTOR_FENCE``.
+    ``JARVIS_EXECUTOR_FENCE``.
 
     Line-level matching is deliberately loose (substring of the var name, any
     alias, or any module-level CONSTANT that holds the var's name, anywhere on
@@ -1198,7 +1198,7 @@ def constant_aliases(names: Sequence[str], src_dir: Path = SRC_DIR) -> Dict[str,
     """Module-level CONSTANTS whose value is one of ``names``.
 
     A variable read through a constant is still a real read site: posture.py
-    defines ``STRICT_ENV = "LIUHAO_POSTURE_STRICT"`` and then calls
+    defines ``STRICT_ENV = "JARVIS_POSTURE_STRICT"`` and then calls
     ``source.get(STRICT_ENV)``. The line doing the reading mentions neither the
     env var's name nor any declared alias, so without this the ref check would
     report a perfectly good citation as drifted -- and a checker that cries wolf
@@ -1316,7 +1316,7 @@ def evaluate(artifact_vars: Dict[str, List[str]],
         deploy_setters = [lbl for lbl in all_setters if not _is_ci_artifact(lbl)]
         ci_setters = [lbl for lbl in all_setters if _is_ci_artifact(lbl)]
         # A var can be live while never appearing in a literal
-        # ``os.environ.get("LIUHAO_X")`` call -- ``src/security/posture.py``
+        # ``os.environ.get("JARVIS_X")`` call -- ``src/security/posture.py``
         # iterates a table of names, and ``fence.py`` builds some names. For
         # those, ``scan_env_reads`` finds nothing and the entry would be
         # misreported as stale. ``mentions`` (from ``scan_literal_mentions``)
@@ -1335,9 +1335,9 @@ def evaluate(artifact_vars: Dict[str, List[str]],
                 # Only worth saying when it changes what the reader should do.
                 #
                 # This finding was originally appended unconditionally, which
-                # made a false red out of a satisfied gate: `LIUHAO_ENV` is
+                # made a false red out of a satisfied gate: `JARVIS_ENV` is
                 # `expect="set"` and IS set -- `docker-compose.prod.yml:37` has
-                # `- LIUHAO_ENV=production` -- yet the entry was still reported
+                # `- JARVIS_ENV=production` -- yet the entry was still reported
                 # as "cannot be verified automatically", because whether the
                 # artifact satisfies `expect` is decidable and had already been
                 # decided a few lines below. The note is about the READ being
@@ -1542,7 +1542,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     artifacts = collect_artifacts(args.extra_artifacts)
     # Files no commit contains are not a description of the deployment. On
     # 2026-10-04 this excluded .env (gitignored, holds SECRET_KEY/JWT_SECRET)
-    # and a stray LiuHao-O/docker-compose.yml -- 2 of 21.
+    # and a stray Jarvis-O/docker-compose.yml -- 2 of 21.
     #
     # Since 2026-10-07 the untracked set is split by *why* it is untracked,
     # because the two causes warrant different verdicts (see `_is_git_ignored`):

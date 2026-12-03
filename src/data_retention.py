@@ -2,17 +2,17 @@
 
 背景：对话、知识、工作流、简报四类数据此前没有任何自动清理（约
 105 MB/年，无上限）。本模块提供按保留期删除过期数据的唯一入口，
-由每日作业 ``liuhao.retention.daily``（见 ``src/tasks/local_handlers.py``）
+由每日作业 ``jarvis.retention.daily``（见 ``src/tasks/local_handlers.py``）
 在本地时间 03:30 调用。
 
 保留期是配置，不是写死的口径（R5-24a 的保留期多长待主线裁定）：
-环境变量 ``LIUHAO_RETENTION_*_DAYS``（默认各 365 天）与
-``LIUHAO_RETENTION_ENABLED``（默认开）控制；实现读到的配置与实际
+环境变量 ``JARVIS_RETENTION_*_DAYS``（默认各 365 天）与
+``JARVIS_RETENTION_ENABLED``（默认开）控制；实现读到的配置与实际
 删除口径由 ``tests/test_data_retention.py`` 逐项核对（配置与实现一致）。
 
 安全边界（写死，不可配置）：
 * 缺文件时跳过，绝不为清理而创建空库（各 Store 都是懒创建）。
-* 每类每轮最多删 ``LIUHAO_RETENTION_MAX_DELETE``（默认 10000）条，
+* 每类每轮最多删 ``JARVIS_RETENTION_MAX_DELETE``（默认 10000）条，
   删不完留待次日，不一次清空。
 * 保留期必须 >= 1 天；0 天或负数直接报 ValueError，绝不全删。
 * 企业知识库（knowledge_enterprise.sqlite3）只硬删已经软删
@@ -44,19 +44,19 @@ DEFAULT_RETENTION_DAYS = 365
 #: 每类每轮删除上限（条/文件/行），删不完留待次日。
 DEFAULT_MAX_DELETE = 10_000
 
-ENV_ENABLED = "LIUHAO_RETENTION_ENABLED"
-ENV_CONVERSATION_DAYS = "LIUHAO_RETENTION_CONVERSATION_DAYS"
-ENV_KNOWLEDGE_DAYS = "LIUHAO_RETENTION_KNOWLEDGE_DAYS"
-ENV_WORKFLOW_DAYS = "LIUHAO_RETENTION_WORKFLOW_DAYS"
-ENV_BRIEF_DAYS = "LIUHAO_RETENTION_BRIEF_DAYS"
-ENV_MAX_DELETE = "LIUHAO_RETENTION_MAX_DELETE"
+ENV_ENABLED = "JARVIS_RETENTION_ENABLED"
+ENV_CONVERSATION_DAYS = "JARVIS_RETENTION_CONVERSATION_DAYS"
+ENV_KNOWLEDGE_DAYS = "JARVIS_RETENTION_KNOWLEDGE_DAYS"
+ENV_WORKFLOW_DAYS = "JARVIS_RETENTION_WORKFLOW_DAYS"
+ENV_BRIEF_DAYS = "JARVIS_RETENTION_BRIEF_DAYS"
+ENV_MAX_DELETE = "JARVIS_RETENTION_MAX_DELETE"
 
 #: 各 Store 认的环境变量（与 Store 本身的解析口径一致）。
 CONVERSATION_DB_ENV = "CONVERSATION_DB_PATH"
-KNOWLEDGE_DB_ENV = "LIUHAO_KNOWLEDGE_DB"
-KNOWLEDGE_ENTERPRISE_DB_ENV = "LIUHAO_KNOWLEDGE_ENTERPRISE_DB"
-WORKFLOW_DB_ENV = "LIUHAO_WORKFLOW_DB"
-BRIEF_DIR_ENV = "LIUHAO_MORNING_BRIEF_DIR"
+KNOWLEDGE_DB_ENV = "JARVIS_KNOWLEDGE_DB"
+KNOWLEDGE_ENTERPRISE_DB_ENV = "JARVIS_KNOWLEDGE_ENTERPRISE_DB"
+WORKFLOW_DB_ENV = "JARVIS_WORKFLOW_DB"
+BRIEF_DIR_ENV = "JARVIS_MORNING_BRIEF_DIR"
 
 
 def _env_flag(name: str, default: bool = True) -> bool:
@@ -325,7 +325,7 @@ def prune_knowledge_enterprise(
 
 
 # ------------------------------------------------------------------ #
-# 工作流：liuhao_workflows.db（created_at REAL epoch 秒）
+# 工作流：jarvis_workflows.db（created_at REAL epoch 秒）
 # ------------------------------------------------------------------ #
 def prune_workflows(
     db_path: Path, cutoff_epoch: float, max_delete: int = DEFAULT_MAX_DELETE
@@ -500,7 +500,7 @@ def prune_all(
         "enterprise_chunks": int(enterprise.get("chunks", 0)),
     }
     workflow = prune_workflows(
-        _resolve(data_root, WORKFLOW_DB_ENV, "liuhao_workflows.db"),
+        _resolve(data_root, WORKFLOW_DB_ENV, "jarvis_workflows.db"),
         epoch_cutoff(int(cfg.get("workflow_days", DEFAULT_RETENTION_DAYS))),
         max_delete,
     )

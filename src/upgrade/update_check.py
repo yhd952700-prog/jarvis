@@ -12,11 +12,11 @@ scheduler (the same one that runs heartbeats/reminders). The job:
 
 Update sources, in priority order:
 
-* ``LIUHAO_UPGRADE_RELEASE_DIR`` — local release directory
-* ``LIUHAO_UPGRADE_MANIFEST_URL`` — HTTP(S) manifest URL
+* ``JARVIS_UPGRADE_RELEASE_DIR`` — local release directory
+* ``JARVIS_UPGRADE_MANIFEST_URL`` — HTTP(S) manifest URL
 * neither set → the **default source**: the release manifest published with
   the project's GitHub releases (``DEFAULT_MANIFEST_URL``). Set
-  ``LIUHAO_UPGRADE_NO_DEFAULT_SOURCE=1`` to opt out entirely (then, with no
+  ``JARVIS_UPGRADE_NO_DEFAULT_SOURCE=1`` to opt out entirely (then, with no
   env source either, no job is seeded — there is nothing to check).
 
 Nothing here auto-installs. The notification only tells the user a newer
@@ -43,28 +43,28 @@ from .manager import (
 )
 from .sources import build_source
 
-UPDATE_CHECK_JOB = "liuhao.upgrade.weekly-check"
-UPDATE_CHECK_KEY_PREFIX = "liuhao.upgrade.weekly-check"
-CHECK_STATE_SCHEMA = "liuhao.update-check/1"
+UPDATE_CHECK_JOB = "jarvis.upgrade.weekly-check"
+UPDATE_CHECK_KEY_PREFIX = "jarvis.upgrade.weekly-check"
+CHECK_STATE_SCHEMA = "jarvis.update-check/1"
 
 DEFAULT_INTERVAL_SECONDS = 7 * 24 * 3600
 MIN_INTERVAL_SECONDS = 60.0
 
 
 def update_check_interval_seconds() -> float:
-    """``LIUHAO_UPDATE_CHECK_INTERVAL`` in seconds (default 7 days, min 60)."""
-    raw = os.environ.get("LIUHAO_UPDATE_CHECK_INTERVAL")
+    """``JARVIS_UPDATE_CHECK_INTERVAL`` in seconds (default 7 days, min 60)."""
+    raw = os.environ.get("JARVIS_UPDATE_CHECK_INTERVAL")
     if not raw:
         return float(DEFAULT_INTERVAL_SECONDS)
     try:
         value = float(raw)
     except ValueError as exc:
         raise ValueError(
-            f"LIUHAO_UPDATE_CHECK_INTERVAL must be a number, got {raw!r}"
+            f"JARVIS_UPDATE_CHECK_INTERVAL must be a number, got {raw!r}"
         ) from exc
     if value < MIN_INTERVAL_SECONDS:
         raise ValueError(
-            f"LIUHAO_UPDATE_CHECK_INTERVAL must be >= {MIN_INTERVAL_SECONDS:g}s"
+            f"JARVIS_UPDATE_CHECK_INTERVAL must be >= {MIN_INTERVAL_SECONDS:g}s"
         )
     return value
 
@@ -72,18 +72,18 @@ def update_check_interval_seconds() -> float:
 def default_app_root() -> Path:
     """程序根目录（安装树 / 源码仓库），不是用户工作区。
 
-    ``LIUHAO_APP_ROOT`` 可显式覆盖（测试与自定义安装用）。**不能**用
-    ``LIUHAO_WORKSPACE_ROOT``：安装版启动器把它指向 ``<data>/workspace``，
+    ``JARVIS_APP_ROOT`` 可显式覆盖（测试与自定义安装用）。**不能**用
+    ``JARVIS_WORKSPACE_ROOT``：安装版启动器把它指向 ``<data>/workspace``，
     拿它当程序根会让升级检查错目录。
     """
-    raw = os.environ.get("LIUHAO_APP_ROOT")
+    raw = os.environ.get("JARVIS_APP_ROOT")
     if raw:
         return Path(raw).expanduser().resolve()
     return Path(__file__).resolve().parents[2]
 
 
 def default_state_dir(app_root: Path | None = None) -> Path:
-    raw = os.environ.get("LIUHAO_UPGRADE_STATE_DIR")
+    raw = os.environ.get("JARVIS_UPGRADE_STATE_DIR")
     if raw:
         return Path(raw).resolve()
     # 与 CLI/管理器共用口径：状态落数据目录，程序目录只读。
@@ -100,14 +100,14 @@ DEFAULT_MANIFEST_URL = (
 
 
 def default_source_disabled() -> bool:
-    return os.environ.get("LIUHAO_UPGRADE_NO_DEFAULT_SOURCE", "").strip() in {
+    return os.environ.get("JARVIS_UPGRADE_NO_DEFAULT_SOURCE", "").strip() in {
         "1", "true", "yes", "on",
     }
 
 
 def effective_manifest_url() -> Optional[str]:
     """显式配置优先；都没有时用默认 GitHub 发布清单（可显式退出）。"""
-    configured = os.environ.get("LIUHAO_UPGRADE_MANIFEST_URL")
+    configured = os.environ.get("JARVIS_UPGRADE_MANIFEST_URL")
     if configured:
         return configured
     if default_source_disabled():
@@ -117,31 +117,31 @@ def effective_manifest_url() -> Optional[str]:
 
 def source_configured() -> bool:
     return bool(
-        os.environ.get("LIUHAO_UPGRADE_RELEASE_DIR")
+        os.environ.get("JARVIS_UPGRADE_RELEASE_DIR")
         or effective_manifest_url()
     )
 
 
 def build_manager_from_env() -> UpgradeManager:
     app_root = default_app_root()
-    release_dir = os.environ.get("LIUHAO_UPGRADE_RELEASE_DIR")
+    release_dir = os.environ.get("JARVIS_UPGRADE_RELEASE_DIR")
     # 优先级：本地发布目录 > 清单 URL（build_source 只许配一个源）。
     # 默认 URL 只在没有本地目录时才轮到，避免"目录 + 默认 URL"双源被拒。
     manifest_url = None if release_dir else effective_manifest_url()
     source = build_source(
         release_dir=Path(release_dir) if release_dir else None,
         manifest_url=manifest_url or None,
-        manifest_sha256=os.environ.get("LIUHAO_UPGRADE_MANIFEST_SHA256") or None,
+        manifest_sha256=os.environ.get("JARVIS_UPGRADE_MANIFEST_SHA256") or None,
     )
     config = UpgradeConfig(
         app_root=app_root,
-        # 与 CLI 共用同一套解析：显式参数 > LIUHAO_DATA_DIR > 安装树默认
-        # （%LOCALAPPDATA%\LiuHao\data）> 便携/开发 <app>/data。
+        # 与 CLI 共用同一套解析：显式参数 > JARVIS_DATA_DIR > 安装树默认
+        # （%LOCALAPPDATA%\Jarvis\data）> 便携/开发 <app>/data。
         data_dir=None,
-        backup_root=os.environ.get("LIUHAO_UPGRADE_BACKUP_ROOT") or None,
+        backup_root=os.environ.get("JARVIS_UPGRADE_BACKUP_ROOT") or None,
         state_dir=default_state_dir(app_root),
         source=source,
-        public_key=os.environ.get("LIUHAO_UPGRADE_PUBLIC_KEY") or None,
+        public_key=os.environ.get("JARVIS_UPGRADE_PUBLIC_KEY") or None,
     )
     return UpgradeManager(config)
 

@@ -10,11 +10,11 @@ Jarvis 提供多种编程语言的 SDK，方便开发者在不同环境中集成
 
 | 语言 | 包名 | 版本 | 状态 | 适用场景 |
 |------|------|------|------|---------|
-| Python | `liuhao` | v3.0.0 | 稳定 | 后端开发、数据分析、脚本自动化 |
-| JavaScript/TypeScript | `@liuhao/sdk` | v3.0.0 | 稳定 | 前端应用、Node.js 服务 |
-| Go | `github.com/liuhao-ai/liuhao-go-sdk` | v3.0.0 | 稳定 | 高性能服务、云原生开发 |
-| Java | `ai.liuhao:liuhao-sdk` | v1.0.0 | Beta | 企业级 Java 应用 |
-| Rust | `liuhao-sdk` | v0.5.0 | Beta | 高性能系统编程 |
+| Python | `jarvis` | v3.0.0 | 稳定 | 后端开发、数据分析、脚本自动化 |
+| JavaScript/TypeScript | `@jarvis/sdk` | v3.0.0 | 稳定 | 前端应用、Node.js 服务 |
+| Go | `github.com/jarvis-ai/jarvis-go-sdk` | v3.0.0 | 稳定 | 高性能服务、云原生开发 |
+| Java | `ai.jarvis:jarvis-sdk` | v1.0.0 | Beta | 企业级 Java 应用 |
+| Rust | `jarvis-sdk` | v0.5.0 | Beta | 高性能系统编程 |
 
 ### SDK 能力对比
 
@@ -37,23 +37,23 @@ Jarvis 提供多种编程语言的 SDK，方便开发者在不同环境中集成
 ### 安装
 
 ```bash
-pip install liuhao
+pip install jarvis
 ```
 
 ### 初始化客户端
 
 ```python
-from liuhao import LiuHaoClient
+from jarvis import JarvisClient
 
 # 基本初始化
-client = LiuHaoClient(
+client = JarvisClient(
     base_url="http://127.0.0.1:8080",
     api_key="your-api-key"  # 可选，根据安全配置
 )
 
 # 从环境变量初始化（推荐）
-# 环境变量: LIUHAO_BASE_URL, LIUHAO_API_KEY
-client = LiuHaoClient.from_env()
+# 环境变量: JARVIS_BASE_URL, JARVIS_API_KEY
+client = JarvisClient.from_env()
 ```
 
 ### 发送对话消息
@@ -116,10 +116,10 @@ for r in results:
 
 ```python
 import asyncio
-from liuhao import AsyncLiuHaoClient
+from jarvis import AsyncJarvisClient
 
 async def main():
-    client = AsyncLiuHaoClient.from_env()
+    client = AsyncJarvisClient.from_env()
     
     # 并行执行多个任务
     results = await asyncio.gather(
@@ -142,21 +142,21 @@ asyncio.run(main())
 
 ```bash
 # npm
-npm install @liuhao/sdk
+npm install @jarvis/sdk
 
 # yarn
-yarn add @liuhao/sdk
+yarn add @jarvis/sdk
 
 # pnpm
-pnpm add @liuhao/sdk
+pnpm add @jarvis/sdk
 ```
 
 ### 初始化客户端
 
 ```javascript
-import { LiuHaoClient } from '@liuhao/sdk';
+import { JarvisClient } from '@jarvis/sdk';
 
-const client = new LiuHaoClient({
+const client = new JarvisClient({
   baseUrl: 'http://127.0.0.1:8080',
   apiKey: 'your-api-key'
 });
@@ -166,7 +166,7 @@ const client = new LiuHaoClient({
 
 ```javascript
 // 简单对话
-const response = await client.chat.send('你好，LiuHao!');
+const response = await client.chat.send('你好，Jarvis!');
 console.log(response.content);
 
 // 流式输出
@@ -201,10 +201,10 @@ console.log(result.output);
 ### 在 React 中使用
 
 ```jsx
-import { useLiuHao } from '@liuhao/sdk/react';
+import { useJarvis } from '@jarvis/sdk/react';
 
 function ChatComponent() {
-  const { chat, isLoading } = useLiuHao({
+  const { chat, isLoading } = useJarvis({
     baseUrl: 'http://127.0.0.1:8080'
   });
 
@@ -240,7 +240,7 @@ function ChatComponent() {
 ### 安装
 
 ```bash
-go get github.com/liuhao-ai/liuhao-go-sdk
+go get github.com/jarvis-ai/jarvis-go-sdk
 ```
 
 ### 初始化客户端
@@ -251,18 +251,18 @@ package main
 import (
     "context"
     "fmt"
-    liuhao "github.com/liuhao-ai/liuhao-go-sdk"
+    jarvis "github.com/jarvis-ai/jarvis-go-sdk"
 )
 
 func main() {
     // 创建客户端
-    client := liuhao.NewClient(
-        liuhao.WithBaseURL("http://127.0.0.1:8080"),
-        liuhao.WithAPIKey("your-api-key"),
+    client := jarvis.NewClient(
+        jarvis.WithBaseURL("http://127.0.0.1:8080"),
+        jarvis.WithAPIKey("your-api-key"),
     )
 
     // 或从环境变量初始化
-    client, _ := liuhao.NewClientFromEnv()
+    client, _ := jarvis.NewClientFromEnv()
 }
 ```
 
@@ -270,7 +270,7 @@ func main() {
 
 ```go
 func main() {
-    client, _ := liuhao.NewClientFromEnv()
+    client, _ := jarvis.NewClientFromEnv()
     ctx := context.Background()
 
     // 简单对话
@@ -286,11 +286,11 @@ func main() {
 
 ```go
 func main() {
-    client, _ := liuhao.NewClientFromEnv()
+    client, _ := jarvis.NewClientFromEnv()
     ctx := context.Background()
 
     // 创建 AI 员工
-    agent, err := client.Agents.Create(ctx, &liuhao.CreateAgentRequest{
+    agent, err := client.Agents.Create(ctx, &jarvis.CreateAgentRequest{
         Name:        "数据分析助手",
         Role:        "analyst",
         Description: "专业数据分析师",
@@ -315,7 +315,7 @@ func main() {
 
 ```go
 func main() {
-    client, _ := liuhao.NewClientFromEnv()
+    client, _ := jarvis.NewClientFromEnv()
     ctx := context.Background()
 
     stream, err := client.Agents.Stream(ctx, "agent-abc123", 
@@ -390,24 +390,24 @@ func main() {
 # 不要每次请求都创建新客户端
 
 # Python
-from liuhao import LiuHaoClient
+from jarvis import JarvisClient
 
 # 在模块级别初始化一次
 _client = None
 
-def get_client() -> LiuHaoClient:
+def get_client() -> JarvisClient:
     global _client
     if _client is None:
-        _client = LiuHaoClient.from_env()
+        _client = JarvisClient.from_env()
     return _client
 ```
 
 ### 2. 错误处理
 
 ```python
-from liuhao import LiuHaoClient, errors
+from jarvis import JarvisClient, errors
 
-client = LiuHaoClient.from_env()
+client = JarvisClient.from_env()
 
 try:
     result = client.agents.execute("agent-id", "任务")
@@ -424,10 +424,10 @@ except Exception as e:
 ### 3. 重试机制
 
 ```python
-from liuhao import LiuHaoClient
-from liuhao.utils import RetryConfig
+from jarvis import JarvisClient
+from jarvis.utils import RetryConfig
 
-client = LiuHaoClient(
+client = JarvisClient(
     base_url="http://127.0.0.1:8080",
     retry_config=RetryConfig(
         max_retries=3,
@@ -442,7 +442,7 @@ client = LiuHaoClient(
 ### 4. 超时设置
 
 ```python
-client = LiuHaoClient(
+client = JarvisClient(
     base_url="http://127.0.0.1:8080",
     timeout=30,           # 全局超时（秒）
     connect_timeout=5,    # 连接超时
@@ -455,12 +455,12 @@ client = LiuHaoClient(
 
 ```python
 import logging
-from liuhao import LiuHaoClient
+from jarvis import JarvisClient
 
 # 启用调试日志
 logging.basicConfig(level=logging.DEBUG)
 
-client = LiuHaoClient(
+client = JarvisClient(
     base_url="http://127.0.0.1:8080",
     debug=True  # 启用详细请求/响应日志
 )

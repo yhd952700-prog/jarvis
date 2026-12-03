@@ -1,4 +1,4 @@
-"""配置管理器 for LiuHao AI OS.
+"""配置管理器 for Jarvis AI OS.
 
 提供统一的配置加载、验证和优先级管理。
 支持以下配置来源（优先级从高到低）:
@@ -12,6 +12,8 @@ import os
 import json
 from pathlib import Path
 from typing import Any, Dict
+
+from .common.env_compat import resolve_config_key
 
 # 项目根由本文件位置推导（src/config_manager.py -> 上级即根），不再写死某一台
 # 机器的绝对路径：写死会让 configs/ 与 .env 在其他机器/CI 上永远读不到，
@@ -60,12 +62,34 @@ class ConfigManager:
             self._load_env_file()
             self._load_environment_variables()
             self._load_config_files()
+            self._apply_legacy_aliases()
             self._merge_configs()
             self._validate_configs()
         except Exception as e:
             # 如果配置加载失败，使用最小化默认配置
             print(f"[ConfigManager] 配置加载警告: {e}")
             self._load_defaults()
+
+    def _apply_legacy_aliases(self):
+        """旧名回退：新名优先，旧名作别名（改名兼容，见 common.env_compat）。
+
+        - 环境变量 / .env 键：``LIUHAO_*`` 只有在 ``JARVIS_*`` 对应项未出现
+          时才抄一份到新名下；
+        - 配置键：``liuhao.*`` 同理抄到 ``jarvis.*`` 名下。
+        只补缺失项，绝不覆盖新名已有的值。
+        """
+        for store in [self._env_configs] + list(self._file_configs.values()):
+            if not isinstance(store, dict):
+                continue
+            for key in list(store.keys()):
+                if key.startswith("LIUHAO_"):
+                    new_key = "JARVIS_" + key[len("LIUHAO_"):]
+                    if new_key not in store and new_key not in os.environ:
+                        store[new_key] = store[key]
+                elif key.startswith("liuhao."):
+                    new_key = "jarvis." + key[len("liuhao."):]
+                    if new_key not in store:
+                        store[new_key] = store[key]
 
     def _load_env_file(self):
         """加载 .env 文件"""
@@ -81,7 +105,7 @@ class ConfigManager:
 
     def _load_environment_variables(self):
         """加载环境变量（优先级高于 .env 文件）"""
-        # 获取所有以 LIUHAO_ 或相关前缀开头的环境变量
+        # 获取所有以 JARVIS_ 或相关前缀开头的环境变量
         # 或者项目特定的环境变量
         relevant_vars = [
             'AI_PROVIDER_TYPE', 'AI_PROVIDER_KEY', 'AI_PROVIDER_MODEL',
@@ -174,8 +198,8 @@ class ConfigManager:
             raise ConfigError(f"缺少必要配置: {', '.join(missing)}")
 
     def get(self, key: str, default: Any = None) -> Any:
-        """获取配置值"""
-        return self._final_config.get(key, default)
+        """获取配置值（新键优先，旧键 ``liuhao.*`` 回退）。"""
+        return resolve_config_key(self._final_config, key, default)
 
     def get_all(self) -> Dict[str, Any]:
         """获取所有配置"""

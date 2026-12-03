@@ -52,7 +52,7 @@ def _matches(name: str, pattern: str) -> bool:
 
 
 def _looks_like_install_root(root: Path) -> bool:
-    return (root / "runtime").is_dir() or (root / "LiuHao.bat").is_file()
+    return (root / "runtime").is_dir() or (root / "Jarvis.bat").is_file()
 
 
 def purge(root: Path) -> List[str]:
@@ -87,7 +87,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     root = Path(args.root).expanduser().resolve()
     if not _looks_like_install_root(root):
         print(
-            f"[purge] 跳过：{root} 不像安装目录（找不到 runtime\\ 或 LiuHao.bat）",
+            f"[purge] 跳过：{root} 不像安装目录（找不到 runtime\\ 或 Jarvis.bat）",
             file=sys.stderr,
         )
         return 2

@@ -192,21 +192,21 @@ def _fixture_app_tree(root: Path, version: str) -> Path:
         encoding="utf-8",
     )
     (app / "pyproject.toml").write_text(
-        f'[project]\nname = "liuhao-ai-os"\nversion = "{version}"\n',
+        f'[project]\nname = "jarvis-ai-os"\nversion = "{version}"\n',
         encoding="utf-8",
     )
     for name in (
         "capability-registry.yaml",
         "requirements.txt",
         "oss-registry.yaml",
-        "LiuHao.bat",
+        "Jarvis.bat",
         "START-HERE.txt",
         "THIRD-PARTY-NOTICES.txt",
         "sbom-cyclonedx.json",
     ):
         (app / name).write_text("fixture\n", encoding="utf-8")
     (app / "assets").mkdir(parents=True, exist_ok=True)
-    (app / "assets" / "liuhao.ico").write_bytes(b"\x00\x00\x01\x00")
+    (app / "assets" / "jarvis.ico").write_bytes(b"\x00\x00\x01\x00")
     licenses = app / "licenses"
     licenses.mkdir(parents=True, exist_ok=True)
     make_release_mod = sys.modules["v5_make_release"]
@@ -241,7 +241,7 @@ def test_make_release_builds_signed_real_format_manifest(
     )
     assert make_release.build(args) == 0
     zip_path = out / f"jarvis-{version}-upgrade.zip"
-    manifest_path = out / "LIUHAO_RELEASE.json"
+    manifest_path = out / "JARVIS_RELEASE.json"
     assert zip_path.is_file() and manifest_path.is_file()
 
     from src.upgrade.sources import parse_manifest, select_latest
@@ -278,9 +278,9 @@ def test_installer_script_audit_guards():
     text = (REPO / "packaging" / "build_windows_installer.ps1").read_text(
         encoding="utf-8"
     )
-    # 发布包 glob 必须与 make_release 的实际产物名一致（旧 liuhao-*.zip 永不命中）
+    # 发布包 glob 必须与 make_release 的实际产物名一致（旧 jarvis-*.zip 永不命中）
     assert "jarvis-*-upgrade.zip" in text
-    assert "liuhao-*.zip" not in text
+    assert "jarvis-*.zip" not in text
     # 前端默认正典口径：源码重建必须是显式开关，且 stage 调用显式传来源
     assert "BuildFrontendFromSource" in text
     assert "--console-dist $ConsoleDistForStage" in text

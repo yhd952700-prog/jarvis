@@ -10,7 +10,7 @@
 
 全局参数写在子命令之前：``python -m src.artifacts --db ... usage``。
 默认值与执行链保持一致（``default_index_path()`` / ``workspace_root()`` /
-``LIUHAO_WORKSPACE_ROOT`` 下的 journal），因此日常使用不需要显式传。
+``JARVIS_WORKSPACE_ROOT`` 下的 journal），因此日常使用不需要显式传。
 """
 
 from __future__ import annotations
@@ -163,7 +163,7 @@ def _resolve_workspace(args: argparse.Namespace) -> str:
     if not os.path.isdir(real):
         raise ValueError(
             f"工作区不存在：{real}（用 --workspace 指定一个已存在的目录，"
-            "或设置 LIUHAO_WORKSPACE_ROOT）"
+            "或设置 JARVIS_WORKSPACE_ROOT）"
         )
     return real
 

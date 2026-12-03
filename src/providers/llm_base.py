@@ -28,7 +28,7 @@ class ProviderNotConfiguredError(ProviderError):
     A component that cannot perform an operation must fail closed, not fake
     success. Adapters raise this instead of fabricating, and reserve fabrication
     for the explicit repo-wide simulation opt-in
-    (``LIUHAO_ALLOW_SIMULATED_EXECUTION``), where payloads are labelled
+    (``JARVIS_ALLOW_SIMULATED_EXECUTION``), where payloads are labelled
     ``simulated=True``.
     """
 

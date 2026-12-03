@@ -4,16 +4,16 @@
 产物结构（``--out`` 默认 ``dist/payload``）::
 
     dist/payload/
-      app/                     ← 安装到 D:\\LiuHao（回退 %LOCALAPPDATA%\\Programs\\LiuHao）的全部内容
+      app/                     ← 安装到 D:\\Jarvis（回退 %LOCALAPPDATA%\\Programs\\Jarvis）的全部内容
         src/                   ← 网关 / 内核源码
         config/                ← 配置模板（已剔除任何凭据与密钥）
         console/               ← 驾驶舱构建产物（前端 build 输出）
         scripts/               ← 启动器 / 首次运行向导 / 身份注册
         runtime/               ← 离线 Python 运行时（含全部第三方依赖）
         capability-registry.yaml
-        LiuHao.bat             ← 快捷方式目标
+        Jarvis.bat             ← 快捷方式目标
         START-HERE.txt         ← 首次使用说明（中文）
-        assets/liuhao.ico      ← 安装器/快捷方式图标（由前端图标自动转换）
+        assets/jarvis.ico      ← 安装器/快捷方式图标（由前端图标自动转换）
       manifest.json            ← 本次构建的内容清单（不随安装复制）
 
 设计约束
@@ -50,7 +50,7 @@ CONSOLE_DIST = REPO_ROOT / "apps" / "console" / "console" / "dist"
 #: 现行发布口径：仓库根 ``console/`` 就是随包发布的 wb 世代正典 dist
 #: （含主题叠加层），组装时原样复制并写入 canonical-dist 来源记录。
 CANONICAL_CONSOLE_DIST = REPO_ROOT / "console"
-APP_ICON_ICO = REPO_ROOT / "packaging" / "assets" / "liuhao-app.ico"
+APP_ICON_ICO = REPO_ROOT / "packaging" / "assets" / "jarvis-app.ico"
 LICENSES_DIR = REPO_ROOT / "packaging" / "licenses"
 
 #: 上游 wheel **未随包**许可证文本的发行包：构建时把上游 LICENSE 原文补进
@@ -148,9 +148,9 @@ ROOT_METADATA_FILES: Tuple[str, ...] = (
 #: 开发机路径标记。仓库绝对路径出现在随包文件里属于打包缺陷（硬拦截）；
 #: ``.venv`` 相关的是布局探测常量/用法示例，安装目录永远不会命中，记录备查。
 DEV_PATH_MARKERS: Tuple[str, ...] = (
-    "D:/LiuHao-AI-OS",
-    "D:\\LiuHao-AI-OS",
-    "D:\\\\LiuHao-AI-OS",   # 源码里被转义后的写法（文件实际内容是两个反斜杠）
+    "D:/Jarvis-AI-OS",
+    "D:\\Jarvis-AI-OS",
+    "D:\\\\Jarvis-AI-OS",   # 源码里被转义后的写法（文件实际内容是两个反斜杠）
     ".venv/Scripts",
     ".venv\\Scripts",
     ".venv\\\\Scripts",
@@ -163,10 +163,10 @@ PAYLOAD_SCRIPTS: Tuple[str, ...] = (
     # 命令行首启（--console 回退）。
     "scripts/first_run_wizard.py",
     "scripts/register_human_identity.py",
-    "scripts/start_liuhao.py",
+    "scripts/start_jarvis.py",
     "scripts/launch_installed.py",
     # 托盘自启入口：HKCU Run 项直接指向它，缺了就只能拉起网关、没有托盘。
-    "scripts/liuhao_desktop.py",
+    "scripts/jarvis_desktop.py",
     "scripts/ops/https_proxy.py",
     "scripts/gen_local_cert.py",
     # 运行时错误提示里点名要用户去跑的脚本：不随包就等于给用户一条
@@ -276,10 +276,10 @@ def _is_test_artifact(relative: Path) -> bool:
 # 体积和首启杀软扫描面；一旦哪天真被 import 到，那是打包配置错了，必须当场炸掉。
 # 所以这里同时产出两样东西：
 #   * ``prune-manifest.json``（随包安装）：被删路径清单，供升级器清旧文件 + 运行期守卫读；
-#   * ``_liuhao_prune_guard.py`` + ``.pth``（随包安装）：site 启动即注册 meta_path
+#   * ``_jarvis_prune_guard.py`` + ``.pth``（随包安装）：site 启动即注册 meta_path
 #     查找器，命中清单模块时抛错，不让它退化成普通 ModuleNotFoundError 被吞掉。
 #
-# 开关：``--no-prune`` 或环境变量 ``LIUHAO_PAYLOAD_PRUNE=0``（默认开，重建即回滚）。
+# 开关：``--no-prune`` 或环境变量 ``JARVIS_PAYLOAD_PRUNE=0``（默认开，重建即回滚）。
 
 @dataclass(frozen=True)
 class PruneRule:
@@ -395,8 +395,8 @@ PRUNE_RULES: Tuple[PruneRule, ...] = (
 )
 
 PRUNE_MANIFEST_NAME = "prune-manifest.json"
-PRUNE_GUARD_MODULE = "_liuhao_prune_guard"
-PRUNE_GUARD_PTH = "liuhao_prune_guard.pth"
+PRUNE_GUARD_MODULE = "_jarvis_prune_guard"
+PRUNE_GUARD_PTH = "jarvis_prune_guard.pth"
 
 
 def _match_rule(rel: str) -> Tuple[PruneRule, str] | None:
@@ -980,11 +980,11 @@ def _write_installed_sbom(app_dir: Path) -> int:
     ``sbom_audit.py`` 针对**本次 payload**现算（不复制 ``dist/release-gate`` 的
     历史基线），写到临时目录后只搬运 ``sbom-cyclonedx.json`` 一个文件。
 
-    构建机绝对路径不能进安装目录：``liuhao:audit-source-tree`` 改写为 ``.``，
+    构建机绝对路径不能进安装目录：``jarvis:audit-source-tree`` 改写为 ``.``，
     并在落盘前按 ``DEV_PATH_MARKERS`` 复核一次（命中即中止）。
     """
     script = _compliance_script("sbom_audit.py")
-    with tempfile.TemporaryDirectory(prefix="liuhao-sbom-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="jarvis-sbom-") as tmp:
         out_dir = Path(tmp) / "sbom"
         report = Path(tmp) / "report.md"
         proc = subprocess.run(
@@ -1003,7 +1003,7 @@ def _write_installed_sbom(app_dir: Path) -> int:
             raise SystemExit(f"SBOM 生成未产出 sbom-cyclonedx.json：{out_dir}")
         payload = json.loads(source.read_text(encoding="utf-8"))
         for prop in _iter_properties(payload):
-            if prop.get("name") == "liuhao:audit-source-tree":
+            if prop.get("name") == "jarvis:audit-source-tree":
                 prop["value"] = "."
         text = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
         markers = [marker for marker in DEV_PATH_MARKERS if marker in text]
@@ -1084,7 +1084,7 @@ rem break the launcher on a path holding those characters (for example a
 rem temporary folder named a+b&c(1)#2 plus a caret).
 rem Keep the failure log bounded: retain only the previous failure as .1.
 if exist "!LH_DIR!bootstrap.log" move /y "!LH_DIR!bootstrap.log" "!LH_DIR!bootstrap.log.1" >nul 2>nul
-rem An explicit LIUHAO_DATA_DIR still wins.
+rem An explicit JARVIS_DATA_DIR still wins.
 if not exist "runtime\\python.exe" (
     echo [FAIL] 安装文件不完整：缺少 runtime\\python.exe，程序无法启动。
     echo        修复：重新运行安装包，选择「修复安装」；或重新安装到同一位置（账号与数据会保留）。
@@ -1115,7 +1115,7 @@ pause >nul
 exit /b %LH_CODE%
 endlocal
 """
-    (app_dir / "LiuHao.bat").write_text(bat, encoding="utf-8")
+    (app_dir / "Jarvis.bat").write_text(bat, encoding="utf-8")
 
 
 def _write_start_here(app_dir: Path, version: str) -> None:
@@ -1123,10 +1123,10 @@ def _write_start_here(app_dir: Path, version: str) -> None:
 
 1. 双击桌面 / 开始菜单里的快捷方式（托盘壳）。
    关闭窗口只会隐藏到托盘，服务继续运行；托盘菜单里可打开控制台 / 停止服务 / 退出。
-   只有排障时才用本目录下的 LiuHao.bat（会打开命令行并带上 --console）。
+   只有排障时才用本目录下的 Jarvis.bat（会打开命令行并带上 --console）。
 
 2. 首次启动会弹出一个图形化设置窗口，按五页完成即可（不需要在命令行输入）：
-   ① 第 1 步 · 数据目录：默认 D:\\LiuHaoData（没有 D 盘时预填 %LOCALAPPDATA%\\LiuHao\\data）；
+   ① 第 1 步 · 数据目录：默认 D:\\JarvisData（没有 D 盘时预填 %LOCALAPPDATA%\\Jarvis\\data）；
       重装或升级不会动它，换电脑时把整个目录复制过去；确认路径可写后点「下一步」。
    ② 第 2 步 · 管理员账号：填账号（英文）、显示名（可中文）、登录密码、确认密码；
       密码至少 8 位且同时包含字母和数字。请记下来——之后登录就是用它。点「下一步」。
@@ -1147,7 +1147,7 @@ def _write_start_here(app_dir: Path, version: str) -> None:
    任意一页点「取消」或直接关窗 = 放弃本次设置：不创建账号、不启动控制台；
    下次双击桌面快捷方式会重新从第 1 页开始。
    没有桌面会话的环境（计划任务 / 远程 shell）可在命令行改用：
-     LiuHao.bat --console
+     Jarvis.bat --console
 
 3. 向导结束后服务会继续启动，不需要关窗重开。默认会打开原生控制台窗口
    （网页模式 --web 才用浏览器）；
@@ -1158,28 +1158,28 @@ def _write_start_here(app_dir: Path, version: str) -> None:
 4. 在登录页用第 2 步刚建的账号和密码登录。登录后落在「总览」，
    聊天入口在左侧「自由对话」→「直接对话」，在输入框里说第一句话即可。
 
-程序目录：默认 D:\\LiuHao。D 盘不可用时会回退：普通双击安装退到
-          %LOCALAPPDATA%\\Programs\\LiuHao（当前用户目录，不需要管理员权限）；
-          只有你主动「以管理员身份运行」安装包时，才退到 C:\\Program Files\\LiuHao。
+程序目录：默认 D:\\Jarvis。D 盘不可用时会回退：普通双击安装退到
+          %LOCALAPPDATA%\\Programs\\Jarvis（当前用户目录，不需要管理员权限）；
+          只有你主动「以管理员身份运行」安装包时，才退到 C:\\Program Files\\Jarvis。
           实际位置见安装向导「准备安装」页；回退安装还会在程序目录生成
           「安装位置说明.txt」。
-数据目录：默认 D:\\LiuHaoData。安装向导会单独展示并让你确认/改选这个位置；
+数据目录：默认 D:\\JarvisData。安装向导会单独展示并让你确认/改选这个位置；
           D 盘不可用、或升级时读不到/写不进原来的数据目录时，安装器**不会**
           悄悄沿用原目录，而是说明原因并让你确认/改选。
           没有检测到可用非系统盘时，数据目录和备份目录都自动落到
-          %LOCALAPPDATA%\\LiuHao，安装继续、不会中断，向导会提示
+          %LOCALAPPDATA%\\Jarvis，安装继续、不会中断，向导会提示
           「没有检测到非系统盘，数据与备份都在 C 盘，建议预留空间」。
           实际位置见程序目录下的 data-dir.txt；卸载默认保留，连续两次确认才会删除。
-          升级备份目录：默认 <数据目录所在盘>:\\LiuHaoBackups（数据在 D 盘时
-          即 D:\\LiuHaoBackups；安装器显式下发，不落 C 盘、也不会退回数据目录）。
+          升级备份目录：默认 <数据目录所在盘>:\\JarvisBackups（数据在 D 盘时
+          即 D:\\JarvisBackups；安装器显式下发，不落 C 盘、也不会退回数据目录）。
           它只放升级前的自动备份，不是你的数据备份。没有可用非系统盘时随数据目录
-          一起落到 %LOCALAPPDATA%\\LiuHao；/BACKUPS= 显式指定优先于默认推导。
+          一起落到 %LOCALAPPDATA%\\Jarvis；/BACKUPS= 显式指定优先于默认推导。
           注意：备份与数据在同一块盘。磁盘损坏、分区丢失或勒索加密时备份会一起丢，
           无法用来恢复——这不是异地备份；要防灾请自己再复制到移动硬盘或另一台电脑。
           手动备份：退出后复制整个数据目录，必须同时带上 data\\model_config.key 与
           data\\model_registry.sqlite3，缺一个已存 Key 就解不开。
           已装在 C 盘的老用户覆盖安装时默认沿用原数据目录（保留数据），
-          但可以在向导的「数据目录」页显式改到 D:\\LiuHaoData（旧数据不会自动搬过去）。
+          但可以在向导的「数据目录」页显式改到 D:\\JarvisData（旧数据不会自动搬过去）。
 本安装包不含任何模型权重，也不含任何密钥。
 加密边界：只有 API Key 用 AES-256-GCM 加密后保存在数据目录；
           对话、知识库、审计是本地明文 SQLite，依赖 Windows 账号权限保护。
@@ -1275,7 +1275,7 @@ def _scrub_json_dev_metadata(path: Path) -> int:
 def _audit_dev_paths(app_dir: Path) -> List[str]:
     """扫描随包文本文件里的开发机路径，返回 ``相对路径:行号:标记``。
 
-    硬拦截只针对**仓库绝对路径**（``D:\\LiuHao-AI-OS``）出现在自有文件里；
+    硬拦截只针对**仓库绝对路径**（``D:\\Jarvis-AI-OS``）出现在自有文件里；
     ``src/**`` 归业务侧所有，只记录不拦截。``.venv\\Scripts`` 是安装版
     布局探测/用法示例（安装目录会先命中 ``runtime\\pythonw.exe``），
     同样记录到清单里供人工核对。
@@ -1466,7 +1466,7 @@ def _validate_runtime(app_dir: Path) -> None:
 def _write_ico(source: Path, out: Path) -> bool:
     """把成品多帧 ICO 原样写入安装树。
 
-    品牌线交付的 ``liuhao-app.ico`` 自带 16/20/24/32/48/64/256 七档，
+    品牌线交付的 ``jarvis-app.ico`` 自带 16/20/24/32/48/64/256 七档，
     Windows 会按 DPI 自选最合适的一帧；不再拿单张 192 PNG 缩放封单帧，
     否则高 DPI 下任务栏/开始菜单图标会发糊。
     """
@@ -1582,7 +1582,7 @@ def build(out_dir: Path, version: str, prune: bool = True,
           f"剔除上游测试文件 {test_skipped} 个）")
     if missing:
         print(f"      !! 未能复制：{missing}", file=sys.stderr)
-    prune_enabled = prune and os.environ.get("LIUHAO_PAYLOAD_PRUNE", "1").strip().lower() not in {
+    prune_enabled = prune and os.environ.get("JARVIS_PAYLOAD_PRUNE", "1").strip().lower() not in {
         "0", "false", "off", "no",
     }
     prune_report = _prune_payload(app_dir, enabled=prune_enabled, version=version)
@@ -1597,9 +1597,9 @@ def build(out_dir: Path, version: str, prune: bool = True,
     notices_count = _copy_notices(app_dir)
     sbom_bytes = _write_installed_sbom(app_dir)
     license_count = _copy_product_license(app_dir)
-    icon_ok = _write_ico(APP_ICON_ICO, app_dir / "assets" / "liuhao.ico")
-    print(f"      入口     -> LiuHao.bat / START-HERE.txt"
-          f"{' / assets/liuhao.ico' if icon_ok else ''}")
+    icon_ok = _write_ico(APP_ICON_ICO, app_dir / "assets" / "jarvis.ico")
+    print(f"      入口     -> Jarvis.bat / START-HERE.txt"
+          f"{' / assets/jarvis.ico' if icon_ok else ''}")
     print(f"      合规材料 -> THIRD-PARTY-NOTICES.txt / licenses（{notices_count} 个文件）"
           f" / sbom-cyclonedx.json（{sbom_bytes} 字节）"
           f"{' / LICENSE' if license_count else ' / LICENSE（缺，见上方警告）'}")
@@ -1611,7 +1611,7 @@ def build(out_dir: Path, version: str, prune: bool = True,
     dev_hits = _audit_dev_paths(app_dir)
     blocking = [
         hit for hit in dev_hits
-        if "LiuHao-AI-OS" in hit and not hit.startswith("src/")
+        if "Jarvis-AI-OS" in hit and not hit.startswith("src/")
     ]
     if blocking:
         raise SystemExit(
@@ -1633,7 +1633,7 @@ def build(out_dir: Path, version: str, prune: bool = True,
     # 缺一个入口文件，装完的桌面快捷方式就会断）。
     entry_files = {
         rel: (app_dir / rel).is_file()
-        for rel in ("LiuHao.bat", "START-HERE.txt", "assets/liuhao.ico")
+        for rel in ("Jarvis.bat", "START-HERE.txt", "assets/jarvis.ico")
     }
 
     manifest = {
@@ -1647,7 +1647,7 @@ def build(out_dir: Path, version: str, prune: bool = True,
         "entry_files": entry_files,
         "contains_model_weights": False,
         "contains_secrets": False,
-        "desktop_entry": "scripts/liuhao_desktop.py",
+        "desktop_entry": "scripts/jarvis_desktop.py",
         "desktop_runtime": "runtime/pythonw.exe",
         "dev_path_hits": dev_hits,
         "prune": {
@@ -1694,7 +1694,7 @@ def main(argv: List[str] | None = None) -> int:
         "--no-prune",
         action="store_true",
         help="关闭 A1–A13 剪枝（回滚用）：保留 pythonwin/rich/tests 等全部候选文件，"
-             "也不写导入守卫。等价于 LIUHAO_PAYLOAD_PRUNE=0。",
+             "也不写导入守卫。等价于 JARVIS_PAYLOAD_PRUNE=0。",
     )
     parser.add_argument(
         "--console-dist",

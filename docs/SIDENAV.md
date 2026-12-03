@@ -90,7 +90,7 @@ Jarvis 文档
     ├── 架构文档（权威）
     │   └── docs/ARCHITECTURE.md
     └── GitHub 仓库
-        └── https://github.com/LiuHao-AI-OS/LiuHao-AI-OS
+        └── https://github.com/Jarvis-AI-OS/Jarvis-AI-OS
 ```
 
 ---
@@ -238,11 +238,11 @@ footer:
   - title: 社区
     items:
       - label: GitHub
-        href: https://github.com/LiuHao-AI-OS/LiuHao-AI-OS
+        href: https://github.com/Jarvis-AI-OS/Jarvis-AI-OS
       - label: 讨论区
-        href: https://github.com/LiuHao-AI-OS/LiuHao-AI-OS/discussions
+        href: https://github.com/Jarvis-AI-OS/Jarvis-AI-OS/discussions
       - label: 提交 Issue
-        href: https://github.com/LiuHao-AI-OS/LiuHao-AI-OS/issues
+        href: https://github.com/Jarvis-AI-OS/Jarvis-AI-OS/issues
 ```
 
 ---

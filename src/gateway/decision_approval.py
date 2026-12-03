@@ -1,7 +1,7 @@
-"""把「需要 Joseph 拍板」的事送进审批中心（0.4.6 D 组）。
+"""把「需要 Hughes 拍板」的事送进审批中心（0.4.6 D 组）。
 
 电脑操控的危险 shell 命令、小队里需要拍板的子任务，都走这里：建一个
-最小的工作流 run（定义里只有一个审批节点），再建一条待办。Joseph 在
+最小的工作流 run（定义里只有一个审批节点），再建一条待办。Hughes 在
 审批中心（``GET /v1/approvals``）里能看到、能点通过/拒绝；点了通过，
 run 正常完成；点了拒绝，run 取消 —— 用的是工作流引擎现成的
 ``apply_approval_decision``，不是另起一套审批表，所以审批中心的通过/
@@ -21,7 +21,7 @@ DECISION_NODE_ID = "decision"
 DECISION_TIMEOUT_SECONDS = 7 * 24 * 3600
 #: 危险 shell 命令待办的过期时间：30 分钟（防诱导 §3.1）。
 #: 危险命令的上下文很快就过期（一周后谁还记得当时要删的是什么），
-#: 7 天太长——Joseph 应该在命令还新鲜的时候就决定，过期未决的待办
+#: 7 天太长——Hughes 应该在命令还新鲜的时候就决定，过期未决的待办
 #: 自动失效，不再能批。小队拍板（team.decision）仍用 7 天。
 SHELL_DANGEROUS_TIMEOUT_SECONDS = 30 * 60
 
@@ -30,7 +30,7 @@ def _definition(name: str) -> Dict[str, Any]:
     return {
         "name": name,
         "nodes": [
-            {"id": DECISION_NODE_ID, "type": "approval", "name": "等 Joseph 拍板"},
+            {"id": DECISION_NODE_ID, "type": "approval", "name": "等 Hughes 拍板"},
         ],
         "edges": [],
     }
@@ -85,7 +85,7 @@ def create_decision_approval(
     run_id = str(run["run_id"])
     step = store.begin_step(
         run_id,
-        node={"id": DECISION_NODE_ID, "type": "approval", "name": "等 Joseph 拍板"},
+        node={"id": DECISION_NODE_ID, "type": "approval", "name": "等 Hughes 拍板"},
         seq=1,
         inputs={"title": title, "operation": operation},
     )

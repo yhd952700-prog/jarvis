@@ -3,7 +3,7 @@
 ``src/version.py`` (``APP_VERSION``) is the single source of truth and wins
 whenever it exists in the application tree — source checkout and installed
 payload both ship it, so the running code and the upgrade logic cannot drift.
-``pyproject.toml`` and ``LIUHAO_RELEASE.json`` are packaging projections kept
+``pyproject.toml`` and ``JARVIS_RELEASE.json`` are packaging projections kept
 for older trees; installed distribution metadata is the last resort. It is
 never guessed: if all of them are missing the caller gets a
 ``VersionReadError`` and the user is told checking is impossible.
@@ -66,7 +66,7 @@ def _read_pyproject(version_file: Path) -> Optional[str]:
 
 
 def _read_release_marker(app_root: Path) -> Optional[str]:
-    marker = app_root / "LIUHAO_RELEASE.json"
+    marker = app_root / "JARVIS_RELEASE.json"
     if not marker.is_file():
         return None
     try:
@@ -98,15 +98,15 @@ def read_current_version(app_root: str | Path) -> Tuple[str, str]:
 
     value = _read_release_marker(root)
     if value:
-        parse_version(value, context="LIUHAO_RELEASE.json 版本号")
-        return value, "LIUHAO_RELEASE.json"
+        parse_version(value, context="JARVIS_RELEASE.json 版本号")
+        return value, "JARVIS_RELEASE.json"
 
     try:
-        value = metadata.version("liuhao-ai-os")
+        value = metadata.version("jarvis-ai-os")
     except metadata.PackageNotFoundError as exc:
         raise VersionReadError(
-            f"无法确定当前版本：{root} 下没有 pyproject.toml / LIUHAO_RELEASE.json，"
-            "且未安装 liuhao-ai-os 包"
+            f"无法确定当前版本：{root} 下没有 pyproject.toml / JARVIS_RELEASE.json，"
+            "且未安装 jarvis-ai-os 包"
         ) from exc
 
     parse_version(value, context="已安装包版本号")

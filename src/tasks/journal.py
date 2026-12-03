@@ -22,18 +22,19 @@ from pathlib import Path
 from typing import Dict, Optional
 
 from src.common.data_paths import data_root, repo_root, resolve_store_path
+from src.common.env_compat import get_env
 from src.kernels.execution._journal import ExecutionJournal
 
 _JOURNALS: Dict[str, ExecutionJournal] = {}
 _LOCK = threading.Lock()
 
 #: 执行 journal 的显式路径覆盖（最高优先级）。
-EXECUTION_JOURNAL_ENV = "LIUHAO_EXECUTION_JOURNAL_PATH"
+EXECUTION_JOURNAL_ENV = "JARVIS_EXECUTION_JOURNAL_PATH"
 
 
 def legacy_execution_journal_path() -> str:
     """历史落点：安装版 ``<workspace>/liuhao_execution.journal``，源码模式仓库根。"""
-    root = (os.environ.get("LIUHAO_WORKSPACE_ROOT") or "").strip()
+    root = (get_env("JARVIS_WORKSPACE_ROOT") or "").strip()
     if root:
         return os.path.join(root, "liuhao_execution.journal")
     return str(repo_root() / ".liuhao_execution.journal")
@@ -43,7 +44,7 @@ def execution_journal_path() -> str:
     """执行 journal 的落点（调用时求值；旧位置有数据时先迁移）。
 
     解析顺序：显式变量 → 数据根（``<data>/execution.journal``）→ 旧位置。
-    ``LIUHAO_DATA_DIR`` 优先于 ``LIUHAO_WORKSPACE_ROOT``：数据根是整套隔离的
+    ``JARVIS_DATA_DIR`` 优先于 ``JARVIS_WORKSPACE_ROOT``：数据根是整套隔离的
     单一根，安装版启动器本来就把 workspace 放在 ``<data>/workspace`` 下。
 
     迁移复用队列那份临界区（跨进程锁 + 双重检查 + staging 带 pid/随机 +
@@ -72,7 +73,7 @@ def task_journal_path() -> str:
     """
     from src.tasks._queue_paths import resolve_queue_file
 
-    return resolve_queue_file("tasks.journal", env_var="LIUHAO_TASK_JOURNAL")
+    return resolve_queue_file("tasks.journal", env_var="JARVIS_TASK_JOURNAL")
 
 
 def get_execution_journal(path: Optional[str] = None) -> ExecutionJournal:

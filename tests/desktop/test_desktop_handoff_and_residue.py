@@ -18,7 +18,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-import scripts.start_liuhao as launcher  # noqa: E402
+import scripts.start_jarvis as launcher  # noqa: E402
 from src.common.instance_lock import InstanceLock  # noqa: E402
 from src.desktop import app as desktop_app  # noqa: E402
 from src.desktop import tray  # noqa: E402
@@ -76,7 +76,7 @@ def test_stop_service_action_is_shared_by_tray_and_window() -> None:
 # --------------------------------------------------------------------------- #
 def _clear_instance_env(monkeypatch: pytest.MonkeyPatch) -> None:
     """去掉全局 conftest 注入的数据目录/实例目录重定向，按 tmp_path 断言。"""
-    for name in ("LIUHAO_DATA_DIR", "LIUHAO_INSTANCE_ROOT", "LIUHAO_INSTANCE_DIR"):
+    for name in ("JARVIS_DATA_DIR", "JARVIS_INSTANCE_ROOT", "JARVIS_INSTANCE_DIR"):
         monkeypatch.delenv(name, raising=False)
 
 
@@ -210,7 +210,7 @@ def test_handoff_when_service_is_stuck(
 def test_tray_instance_key_follows_data_dir(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("LIUHAO_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path))
     assert launcher._tray_instance_key() == str(tmp_path.resolve())
 
 
@@ -232,7 +232,7 @@ def test_foreign_gateway_lock_is_detected(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _clear_instance_env(monkeypatch)
-    monkeypatch.setenv("LIUHAO_INSTANCE_ROOT", str(tmp_path))
+    monkeypatch.setenv("JARVIS_INSTANCE_ROOT", str(tmp_path))
     instance = _bare_app(tmp_path)
 
     assert instance._foreign_gateway_holds_data() is False
@@ -250,7 +250,7 @@ def test_published_holder_matches_gateway_write_location(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _clear_instance_env(monkeypatch)
-    monkeypatch.setenv("LIUHAO_INSTANCE_ROOT", str(tmp_path))
+    monkeypatch.setenv("JARVIS_INSTANCE_ROOT", str(tmp_path))
     run = tmp_path / "run"
     run.mkdir()
     (run / "instance.json").write_text(

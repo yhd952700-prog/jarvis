@@ -23,7 +23,7 @@
 - D 组新增 `apps/console/console/src/components/SingleAssistant.test.tsx`（2 测）：渲染 ChatPanel，断言只出现一个助手身份（`贾维斯` 恰好 1 处，定位语为 `ASSISTANT_TAGLINE` 且含“沉稳”“活泼亲切”）；断言没有任何切换助手入口（无 `切换助手` group/button、无 Muse/小龙虾按钮、无“小龙虾”/“Muse”文本）。
 - 同一时段其他组并行加了两处同方向断言（非 D 组）：`apps/console/console/src/components/ChatPanel.test.tsx`（“界面上只有一个助手，没有 Muse / 小龙虾切换器”）与 `apps/console/console/src/lib/assistant.test.ts`（问候与快捷问题不含“小龙虾”，定位语同时点到 Muse 的能力与小龙虾的风格但不展开成两个人）。`assistant.ts` / `assistant.test.ts` 本身也是并行新建，非 D 组所建。
 - 切换器实际存在于已交付的两个单文件成品（`~/workspace/your_files/`，非仓库），D 组已把两者改成唯一结合版助手 Muse（能力像 Muse、风格融合小龙虾活泼亲切），并用断言脚本验证 14/14 通过；原文件备份在 `/tmp/d2_console_before_merge.html`、`/tmp/d2_aigongju_before_merge.html`，脚本在 `/tmp/d2_merge_console.py`、`/tmp/d2_merge_aigongju.py`、`/tmp/d2_single_assistant_check.js`。两成品的 `<script>` 提取后 `node --check` 均通过。
-- 后续跟进点（未列入 D 组范围，不做）：Joseph 要求工作台/助手名字可改、不是写死的；目前仓库里助手名是常量（`ASSISTANT_NAME` 取自 `WORKBENCH_NAME_ZH`），尚未做成可配置。
+- 后续跟进点（未列入 D 组范围，不做）：Hughes 要求工作台/助手名字可改、不是写死的；目前仓库里助手名是常量（`ASSISTANT_NAME` 取自 `WORKBENCH_NAME_ZH`），尚未做成可配置。
 
 ## 3. 验证结果（2026-11-12 实测）
 

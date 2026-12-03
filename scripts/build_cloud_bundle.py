@@ -106,7 +106,7 @@ CONFIG_EXCLUDES = (
 #: directories**. Measured: shipping it as ``apps/console/console/dist`` made
 #: the deployed link answer ``/`` with a 404 while every API route worked --
 #: the bundle was uploaded without its frontend. A plain name survives, and
-#: ``serve.py`` points the gateway at it via ``LIUHAO_CONSOLE_DIST``.
+#: ``serve.py`` points the gateway at it via ``JARVIS_CONSOLE_DIST``.
 CONSOLE_DIST_SRC = REPO_ROOT / "apps" / "console" / "console" / "dist"
 CONSOLE_DIST_REL = Path("console")
 
@@ -122,7 +122,7 @@ Why this file exists
 --------------------
 The publishing uploader drops conventional build-output directories, so the
 built console ships in a plain ``console/`` directory instead of ``dist/``.
-The gateway finds it through ``LIUHAO_CONSOLE_DIST`` -- set here rather than in
+The gateway finds it through ``JARVIS_CONSOLE_DIST`` -- set here rather than in
 a start command, because that does not depend on the host running the command
 through a shell.
 
@@ -137,7 +137,7 @@ sys.path.insert(0, BUNDLE_ROOT)
 
 _console = os.path.join(BUNDLE_ROOT, "console")
 if os.path.isdir(_console):
-    os.environ.setdefault("LIUHAO_CONSOLE_DIST", _console)
+    os.environ.setdefault("JARVIS_CONSOLE_DIST", _console)
 
 # Point the kernel at the bundled identity registry + credential store.
 #
@@ -151,11 +151,11 @@ if os.path.isdir(_console):
 # kernel loads nobody, i.e. the fail-closed default is unchanged.
 _IDENTITY_FILE = os.path.join(BUNDLE_ROOT, "config", "human_identities.json")
 if os.path.isfile(_IDENTITY_FILE):
-    os.environ.setdefault("LIUHAO_HUMAN_IDENTITIES_FILE", _IDENTITY_FILE)
+    os.environ.setdefault("JARVIS_HUMAN_IDENTITIES_FILE", _IDENTITY_FILE)
 
 _SECRETS_FILE = os.path.join(BUNDLE_ROOT, "config", "auth_secrets.json")
 if os.path.isfile(_SECRETS_FILE):
-    os.environ.setdefault("LIUHAO_AUTH_SECRETS_FILE", _SECRETS_FILE)
+    os.environ.setdefault("JARVIS_AUTH_SECRETS_FILE", _SECRETS_FILE)
 
 # Policy Controlled, level 2: the kernel really blocks CRITICAL actions
 # unless a verified human issued a grant for them (OD-010). Without this the
@@ -171,8 +171,8 @@ if os.path.isfile(_SECRETS_FILE):
 #
 # Disarm without a rebuild by exporting an *empty* value, which the parser
 # reads as "off":
-#     LIUHAO_KERNEL_POLICY_ENFORCE= ./serve.py
-os.environ.setdefault("LIUHAO_KERNEL_POLICY_ENFORCE", "CRITICAL")
+#     JARVIS_KERNEL_POLICY_ENFORCE= ./serve.py
+os.environ.setdefault("JARVIS_KERNEL_POLICY_ENFORCE", "CRITICAL")
 {{LLM_BLOCK}}{{JWT_BLOCK}}{{DEMO_BLOCK}}
 from src.gateway.__main__ import main  # noqa: E402
 
@@ -211,7 +211,7 @@ JWT_PLACEHOLDER = "{{JWT_BLOCK}}"
 
 #: Build-time source for the JWT signing secret. Same rule as the LLM key above:
 #: read from the build environment, never from ``.env``.
-JWT_SECRET_ENV = "LIUHAO_JWT_SECRET"
+JWT_SECRET_ENV = "JARVIS_JWT_SECRET"
 
 
 def _render_jwt_block() -> str:
@@ -225,7 +225,7 @@ def _render_jwt_block() -> str:
     a key removes that class of failure at build time, where it is cheap,
     instead of leaving it to be discovered in production.
 
-    If the operator supplies ``LIUHAO_JWT_SECRET`` it is honoured; otherwise a
+    If the operator supplies ``JARVIS_JWT_SECRET`` it is honoured; otherwise a
     strong one is generated for this bundle. Either way the value lives only
     inside this gitignored bundle directory, exactly like the LLM key.
     """
@@ -236,7 +236,7 @@ def _render_jwt_block() -> str:
         "\n# JWT signing key, pinned so tokens survive a restart and are shared\n"
         "# across workers. A per-process key would log everyone out on restart\n"
         "# and break any deployment running more than one worker. Generated here\n"
-        "# unless LIUHAO_JWT_SECRET was set in the build environment; the value\n"
+        "# unless JARVIS_JWT_SECRET was set in the build environment; the value\n"
         "# stays inside this gitignored bundle, like the LLM key.\n"
         f"os.environ.setdefault({JWT_SECRET_ENV!r}, {secret!r})\n"
     )
@@ -247,7 +247,7 @@ def _render_jwt_block() -> str:
 #: never derived from an operator's real registry or credential store.
 DEMO_PRINCIPAL = "demo"
 DEMO_DISPLAY_NAME = "演示账号"
-DEMO_PASSWORD_ENV = "LIUHAO_DEMO_PASSWORD"
+DEMO_PASSWORD_ENV = "JARVIS_DEMO_PASSWORD"
 DEMO_ACCOUNT_FILE = "DEMO-ACCOUNT.txt"
 
 #: Placeholder for the demo account block in ``serve.py`` (always consumed;
@@ -377,7 +377,7 @@ def _render_demo_block(demo: Dict[str, str] | None) -> str:
         "# kernel refuses every row fail-closed and the demo cannot be used.\n"
         "# Real operator identities/credentials are never copied into a bundle.\n"
         "os.environ.setdefault("
-        "'LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY', "
+        "'JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY', "
         f"{demo['integrity_key']!r})\n"
     )
 
@@ -554,11 +554,11 @@ def _floor(version: str) -> str:
 PORTABLE_SCRIPTS: Tuple[str, ...] = (
     "scripts/first_run_wizard.py",
     "scripts/register_human_identity.py",
-    "scripts/start_liuhao.py",
+    "scripts/start_jarvis.py",
     "scripts/ops/https_proxy.py",
     "scripts/gen_local_cert.py",
 )
-PORTABLE_ROOT_FILES: Tuple[str, ...] = ("start-liuhao.bat",)
+PORTABLE_ROOT_FILES: Tuple[str, ...] = ("start-jarvis.bat",)
 
 _PORTABLE_START_BAT = '''@echo off
 rem Jarvis · 贾维斯 自用版 — 双击启动。先跑首次运行向导，再起网关。
@@ -584,7 +584,7 @@ if not exist ".venv\\Scripts\\python.exe" (
 )
 "%PY%" scripts\\first_run_wizard.py
 if errorlevel 1 ( echo [FAIL] 向导未通过 ^& pause ^& exit /b 1 )
-"%PY%" scripts\\start_liuhao.py %*
+"%PY%" scripts\\start_jarvis.py %*
 set "LH_CODE=%ERRORLEVEL%"
 if not "%LH_CODE%"=="0" goto :lh_failed
 rem Exit code 0 also covers "already running" (a second double-click).

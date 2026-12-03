@@ -86,7 +86,7 @@ def store_env(monkeypatch, tmp_path):
     """数据根与旧位置都指到 tmp，绝不碰真实 ``~/.liuhao``。"""
     data = tmp_path / "data"
     legacy = tmp_path / "home" / ".liuhao" / "rbac.json"
-    monkeypatch.setenv("LIUHAO_DATA_DIR", str(data))
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(data))
     monkeypatch.setattr(rbac_module, "_legacy_store_path", lambda: legacy)
     return data, legacy
 
@@ -275,19 +275,19 @@ def test_explicit_store_path_skips_migration(store_env, tmp_path):
 
 def test_without_data_root_the_default_is_not_the_legacy_home(store_env, monkeypatch, tmp_path):
     _data, legacy = store_env
-    monkeypatch.delenv("LIUHAO_DATA_DIR", raising=False)
+    monkeypatch.delenv("JARVIS_DATA_DIR", raising=False)
     if os.name == "nt":
         monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "localapp"))
-        expected = (tmp_path / "localapp" / "LiuHao" / "data" / "rbac.json").resolve()
+        expected = (tmp_path / "localapp" / "Jarvis" / "data" / "rbac.json").resolve()
     else:
         monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "xdg"))
-        expected = (tmp_path / "xdg" / "liuhao" / "rbac.json").resolve()
+        expected = (tmp_path / "xdg" / "jarvis" / "rbac.json").resolve()
 
     manager = RBACManager()
 
     assert Path(manager.store_path) == expected
     assert Path(manager.store_path) != legacy
-    assert not legacy.exists(), "未配置数据根时也不得回落到 ~/.liuhao 写入"
+    assert not legacy.exists(), "未配置数据根时也不得回落到 ~/.jarvis 写入"
 
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -355,7 +355,7 @@ def _child_env(tmp_path: Path, data: Path, home: Path, **extra) -> dict:
     env = os.environ.copy()
     env.update(
         {
-            "LIUHAO_DATA_DIR": str(data),
+            "JARVIS_DATA_DIR": str(data),
             "USERPROFILE": str(home),
             "HOME": str(home),
             "PYTHONPATH": str(_PROJECT_ROOT),

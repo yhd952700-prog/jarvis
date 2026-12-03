@@ -3,7 +3,7 @@
 隔离规则
 ========
 
-* 独立库文件（``LIUHAO_KNOWLEDGE_MEMORY_DB``，默认 ``data/knowledge_memory.sqlite3``），
+* 独立库文件（``JARVIS_KNOWLEDGE_MEMORY_DB``，默认 ``data/knowledge_memory.sqlite3``），
   本模块的 SQL 只出现 ``lt_memories`` / ``lt_memory_revisions``，没有任何
   ``kb_documents`` 写入口。Agent 通过记忆接口**不可能覆盖企业资料**。
 * ``personal`` 记忆只有本人可见；``project`` / ``employee`` 记忆对记录者及其

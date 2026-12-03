@@ -1,5 +1,5 @@
 """
-Retry Pattern Implementation for LiuHao AI OS.
+Retry Pattern Implementation for Jarvis AI OS.
 
 Provides configurable retry logic with multiple backoff strategies,
 jitter support, and retry condition customization.

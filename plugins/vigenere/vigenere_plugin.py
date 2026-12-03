@@ -1,5 +1,5 @@
 """
-Vigenere Cipher Plugin for LiuHao AI OS
+Vigenere Cipher Plugin for Jarvis AI OS
 
 Provides Vigenere cipher encryption, decryption, key generation,
 Kasiski examination interface, frequency analysis, and autokey variant.
@@ -76,7 +76,7 @@ class VigenerePlugin(BasePlugin):
             name="vigenere",
             version="1.0.0",
             description="Vigenere cipher encryption, decryption, key generation, and frequency analysis",
-            author="LiuHao AI OS Team",
+            author="Jarvis AI OS Team",
             categories=["cryptography", "cipher", "utility"],
             keywords=["vigenere", "cipher", "polyalphabetic", "encryption", "decryption", "crypto"],
             requires_internet=False,

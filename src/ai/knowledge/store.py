@@ -28,8 +28,8 @@ from typing import Any, Dict, Iterable, List, Optional
 from src._time import utc_now
 from src.common.data_paths import resolve_store_path
 
-KNOWLEDGE_DB_ENV = "LIUHAO_KNOWLEDGE_ENTERPRISE_DB"
-MEMORY_DB_ENV = "LIUHAO_KNOWLEDGE_MEMORY_DB"
+KNOWLEDGE_DB_ENV = "JARVIS_KNOWLEDGE_ENTERPRISE_DB"
+MEMORY_DB_ENV = "JARVIS_KNOWLEDGE_MEMORY_DB"
 
 #: 企业知识库主库（元数据、版本正文、分块、FTS 索引）。
 KNOWLEDGE_LEGACY_DB = os.path.join("data", "knowledge_enterprise.sqlite3")
@@ -194,7 +194,7 @@ def memory_db_path() -> str:
 
 def knowledge_files_dir() -> Path:
     """原件落盘目录：默认与知识库主库同目录下的 ``knowledge_files``。"""
-    explicit = (os.environ.get("LIUHAO_KNOWLEDGE_FILES_DIR") or "").strip()
+    explicit = (os.environ.get("JARVIS_KNOWLEDGE_FILES_DIR") or "").strip()
     if explicit:
         return Path(explicit).expanduser().resolve()
     return Path(knowledge_db_path()).expanduser().resolve().parent / "knowledge_files"

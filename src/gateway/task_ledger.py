@@ -3,7 +3,7 @@
 背景
 ====
 * ``/v1/goals*``（``src/gateway/ai_management.py``）把目标写成
-  ``liuhao_goals.json``（热文件 + 归档 JSONL 分片）。它是**执行真源**：
+  ``jarvis_goals.json``（热文件 + 归档 JSONL 分片）。它是**执行真源**：
   AgentRuntime / journal / 多进程文件锁 / 损坏隔离 / 中断收敛都绑在这份
   数据上，但"按状态查、按负责人查、分页、执行记录、人工接管"这些台账能力
   它给不了。
@@ -17,7 +17,7 @@
 * 执行记录（Run）——状态迁移事件：created / started / finished / failed /
   cancelled / retried / takeover / status_change / migrated。
 
-与 ``liuhao_goals.json`` 的关系（本次定案）
+与 ``jarvis_goals.json`` 的关系（本次定案）
 ==========================================
 **并存 + 写穿透 + 一次性幂等迁移**，本次不替换 goals 的底层存储：
 
@@ -64,8 +64,8 @@ from src.common.data_paths import resolve_store_path
 
 logger = logging.getLogger(__name__)
 
-LEDGER_FILENAME = "liuhao_tasks.db"
-LEDGER_ENV_VAR = "LIUHAO_TASK_LEDGER_DB"
+LEDGER_FILENAME = "jarvis_tasks.db"
+LEDGER_ENV_VAR = "JARVIS_TASK_LEDGER_DB"
 SCHEMA_VERSION = 2
 
 
@@ -1521,7 +1521,7 @@ class TaskLedger:
     def migrate_from_goals(
         self, goals_path: str, *, force: bool = False, default_owner: str = "",
     ) -> Dict[str, Any]:
-        """把 ``liuhao_goals.json``（含归档分片）导入台账。可重复执行。
+        """把 ``jarvis_goals.json``（含归档分片）导入台账。可重复执行。
 
         * 同一份源指纹 + 已有成功迁移 → 直接返回 ``skipped``（不重复导入，
           也不重新解析归档分片）；

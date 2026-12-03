@@ -1,6 +1,6 @@
 # 测试与工程质量域 · 只读深度体检报告
 
-- 仓库：`d:\LiuHao-AI-OS`
+- 仓库：`d:\Jarvis-AI-OS`
 - 分支 / HEAD：`p36` / `2a4a681f`（读取时刻工作树有 236 项未提交变更；审计期间仍在变化）
 - 读取时刻：2026-11-08 00:30:56（基线）— 01:50（主统计落盘）— 02:05（复跑收尾）
 - 审计方式：只读。唯一写入是本文件。未改代码、未改测试、未 commit、未 stash、未删除测试、未 `git add`。
@@ -11,7 +11,7 @@
 
 ## 0. 结论摘要（先看这五句）
 
-1. **套件当前是红的：97 failed + 33 errors**，不是"全绿"；其中约 50 条红是测试写真实系统路径被安全护栏拦下（`C:\LiuHaoBackups`、`C:\Users\Administrator\.liuhao`），不是产品逻辑单测失败。
+1. **套件当前是红的：97 failed + 33 errors**，不是"全绿"；其中约 50 条红是测试写真实系统路径被安全护栏拦下（`C:\JarvisBackups`、`C:\Users\Administrator\.jarvis`），不是产品逻辑单测失败。
 2. **单进程跑不完全量套件**：两次在约 9% 处触发 Windows fatal exception（`0x80000003`），退出码 `-2147483645`，并留下一个杀不掉的僵尸 pytest 进程（PID 30672，00:17 创建，至今存活）。
 3. **`--basetemp` 复用是雷**：第二次带 `--basetemp` 运行得到 `0 passed / 8799 error / 63 skipped`，每个用例 setup 都被护栏 `fail-closed` 拒绝（可复现，见 QA-002）。
 4. **CI 的"绿"有结构性盲区**：前端 557 个 vitest 用例任何自动 CI 都不跑；37 个 slow 用例任何 CI 都不跑；主 CI 不构建前端 dist 导致 5 个单端口服务用例永久 skip；覆盖率 80% 阈值只存在于手动触发的工作流。
@@ -38,10 +38,10 @@
 
 | 分块 | failed | errors | 主要成因 |
 |---|---|---|---|
-| root | 46 | 8 | `C:\LiuHaoBackups` 探针（≈20）、console 单端口（5）、google-genai 环境（5）、其它红 14 |
+| root | 46 | 8 | `C:\JarvisBackups` 探针（≈20）、console 单端口（5）、google-genai 环境（5）、其它红 14 |
 | kernels | 4 | 25 | 25 error = 瞬时 `ImportError: is_address_rejected_error`（已自愈）；4 红 = 身份默认路径 ×2、未分类内核动作 ×2 |
 | gateway | 24 | 0 | 账号写入 503、handoff/recovery 码、https-only 拒绝本地 stub、文案断言 |
-| security | 22 | 0 | 21 个 RBAC 用例写真实 `~/.liuhao\rbac.json` 被护栏拦 + 1 个出站域名未登记 |
+| security | 22 | 0 | 21 个 RBAC 用例写真实 `~/.jarvis\rbac.json` 被护栏拦 + 1 个出站域名未登记 |
 | knowledge | 3 | 0 | 账号作用域文档名前缀断言 |
 | tenant | 3 | 0 | 同类真实路径被护栏拦 |
 | ai | 2 | 0 | 文案回归（"已取消"措辞、任务产出措辞） |
@@ -66,7 +66,7 @@ npx vitest run  →  52 files / 557 tests  |  557 passed, 0 failed, 0 skipped  |
 | `需要真实 redis-server` / `本地无 Redis` | 3 | `tests/distribution/test_bus_backends.py:522`、`test_coordination.py:1734`、`test_fence_coordination_chaos.py:226` | 是（分布式协调）；CI 起 redis 服务，会跑 |
 | `需要真实 etcd` | 2 | `tests/distribution/test_coordination.py:1871`、`:2349` | 是；CI 起 etcd |
 | `本机无 PostgreSQL` | 1 | `tests/kernels/memory/test_postgres_backend.py:438` | **关键**；任何 CI 都没有 PG（QA-025） |
-| `会临时修改系统时钟` | 1 | `tests/test_clock_consistency.py:32` | 中；需 `LIUHAO_ALLOW_CLOCK_CHANGE_TESTS=1` |
+| `会临时修改系统时钟` | 1 | `tests/test_clock_consistency.py:32` | 中；需 `JARVIS_ALLOW_CLOCK_CHANGE_TESTS=1` |
 | `audit_store.db 不在本次检出中` | 1 | `tests/test_cwd_delete_guard.py:134` | **是**（真实 DB 删除护栏），在 CI 永远不生效（QA-026） |
 | `Windows 不要求管理员即可绑定 <1024` | 1 | 桌面端口用例 | 低 |
 | `no untracked .env on this machine` | 1 | `tests/test_deployment_gate_vars_judgement.py:319` | 低 |
@@ -129,18 +129,18 @@ npx vitest run  →  52 files / 557 tests  |  557 passed, 0 failed, 0 skipped  |
 
 | 目标 | 证据 | 归属 |
 |---|---|---|
-| `C:\LiuHaoBackups\.liuhao-write-probe`（5 字节） | 01:00:15、01:44:03 两次写入并**残留至今** | 本审计的升级用例（`src/upgrade/manager.py:287-297`） |
-| `C:\Users\Administrator\.liuhao\rbac.json.<rand>.tmp` | 护栏报错原文：`删除接口: pathlib.Path.unlink 目录项: C:\Users\Administrator\.liuhao\rbac.json.5j_eltuj.tmp` | RBAC/tenant 用例（`src/security/rbac.py:314` 默认 `Path.home()/".liuhao"/"rbac.json"`） |
-| `%LOCALAPPDATA%\LiuHao\data`（目录 mtime） | 00:31–00:32（崩溃窗口内）、01:10:53（desktop 分块窗口内） | 桌面/安装类用例；另有 6+ 别的会话进程，无法 100% 归因，但时间点与分块吻合 |
-| 仓库根 DB/WAL | `data/knowledge_vectors.sqlite3-shm` 23:54:44、`.liuhao_artifacts.db` 23:54:45、`memory_store.db-shm` 23:54:45、`.liuhao_execution.journal-shm`、`.liuhao_projects.json.lock`、`.probe_tmp\slow_default.txt` 23:47:25 | 第一次全量 pytest（23:47–23:57）；模块默认回退到 CWD（QA-020） |
+| `C:\JarvisBackups\.jarvis-write-probe`（5 字节） | 01:00:15、01:44:03 两次写入并**残留至今** | 本审计的升级用例（`src/upgrade/manager.py:287-297`） |
+| `C:\Users\Administrator\.jarvis\rbac.json.<rand>.tmp` | 护栏报错原文：`删除接口: pathlib.Path.unlink 目录项: C:\Users\Administrator\.jarvis\rbac.json.5j_eltuj.tmp` | RBAC/tenant 用例（`src/security/rbac.py:314` 默认 `Path.home()/".jarvis"/"rbac.json"`） |
+| `%LOCALAPPDATA%\Jarvis\data`（目录 mtime） | 00:31–00:32（崩溃窗口内）、01:10:53（desktop 分块窗口内） | 桌面/安装类用例；另有 6+ 别的会话进程，无法 100% 归因，但时间点与分块吻合 |
+| 仓库根 DB/WAL | `data/knowledge_vectors.sqlite3-shm` 23:54:44、`.jarvis_artifacts.db` 23:54:45、`memory_store.db-shm` 23:54:45、`.jarvis_execution.journal-shm`、`.jarvis_projects.json.lock`、`.probe_tmp\slow_default.txt` 23:47:25 | 第一次全量 pytest（23:47–23:57）；模块默认回退到 CWD（QA-020） |
 
-`tests/conftest.py:1165-1195` 有一个 session 收尾的清道夫，专门删除 `%LOCALAPPDATA%\LiuHao\data.after-smoke-*` / `data.bak-*` 这类"测试期复制出来的真实数据目录"，注释自己承认**这些副本可能含凭据/身份/主密钥**。也就是说：写真实目录是设计内的，安全性只靠"跑完再删"；进程被杀（本审计就崩了两次）就会留下含密钥副本。
+`tests/conftest.py:1165-1195` 有一个 session 收尾的清道夫，专门删除 `%LOCALAPPDATA%\Jarvis\data.after-smoke-*` / `data.bak-*` 这类"测试期复制出来的真实数据目录"，注释自己承认**这些副本可能含凭据/身份/主密钥**。也就是说：写真实目录是设计内的，安全性只靠"跑完再删"；进程被杀（本审计就崩了两次）就会留下含密钥副本。
 
 ### 5.2 护栏（conftest 删除守卫）
 
 - 位置：`tests/conftest.py:987-1046`（`_check`、`_is_under`、`guarded_path_unlink` 在 `:1023`）。
 - 行为：任何 `unlink/rmtree` 目标必须"在 TEMP 之下，或在已登记的 scratch root 之下"，否则 `pytest.fail`（fail-closed）。
-- 正面价值：它**救下了真实数据**——21 个 RBAC 用例与 3 个 tenant 用例本会直接改写/删除真实 `~/.liuhao/rbac.json`，是护栏把它们变成红，而不是静默破坏。
+- 正面价值：它**救下了真实数据**——21 个 RBAC 用例与 3 个 tenant 用例本会直接改写/删除真实 `~/.jarvis/rbac.json`，是护栏把它们变成红，而不是静默破坏。
 - 缺陷：它抛的是 pytest `Failed`（`BaseException`）而不是 `OSError`，所以 `manager.py:299 except OSError` 吞不住，探针用例全红（QA-005）；且 `--basetemp` 复用场景会误杀整场（QA-002）。
 
 ### 5.3 残留进程 / 端口（收尾实测，02:00 快照）
@@ -154,7 +154,7 @@ npx vitest run  →  52 files / 557 tests  |  557 passed, 0 failed, 0 skipped  |
 | 端口 11434 / 11435、5173 / 5199、18080–18097 | 存活 | ollama / vite / 本地网关，多会话 |
 | `D:\_audit\provider-drift\mock_provider.py` (PID 18864, 16:08) | 存活 | 其它会话遗留 mock 服务 |
 
-**本审计自身遗留清单**：`C:\LiuHaoBackups\.liuhao-write-probe`（1 文件）、僵尸 PID 30672、`D:\cache\temp\qa-audit-20261108\`（仓库外临时产物，含 1.5 万+ pytest 临时目录）。仓库内未新增任何文件（除本报告）。
+**本审计自身遗留清单**：`C:\JarvisBackups\.jarvis-write-probe`（1 文件）、僵尸 PID 30672、`D:\cache\temp\qa-audit-20261108\`（仓库外临时产物，含 1.5 万+ pytest 临时目录）。仓库内未新增任何文件（除本报告）。
 
 ---
 
@@ -179,7 +179,7 @@ npx vitest run  →  52 files / 557 tests  |  557 passed, 0 failed, 0 skipped  |
 - `scripts/verify_readiness.py` 的 C3 "稳定测试"只跑**一次**套件（无重复跑），C4 只 grep CI YAML 里有没有 bandit/semgrep 字样，不执行工具。
 - `scripts/verify_readiness.py` 的 `***_NOT_VERIFIED` **不再**使整门变绿：有 NOT_VERIFIED / BLOCKED 时以**退出码 3** 收尾并打印显式 warning（`verify_readiness.py:1120-1124`），FAIL 或 checker 自身跑不起来是退出码 2。「没验证」与「通过」在退出码上已可区分。
 - `release-readiness.yml` 仅在分支 `p36` 的 push/PR 触发（当前分支正是 p36，所以会跑）；但它的全量套件**不传 `--run-slow`**，37 个 slow 用例依旧不跑。
-- `scripts/verify_persistence.py` / `verify_orm_vs_db.py` 会在**仓库根**创建 `liuhao_ai_os.db`（门禁自身污染工作树，QA-020）。
+- `scripts/verify_persistence.py` / `verify_orm_vs_db.py` 会在**仓库根**创建 `jarvis_ai_os.db`（门禁自身污染工作树，QA-020）。
 - `scripts/verify_test_collection.py:90-98` 每次用"全新 basetemp"规避陈旧目录——这是对 QA-002 的绕行（注释自称旧目录会让 pytest "伪装成整场灾难性失败"），没有修根因；`MIN_TESTS = 3550`（:67）远低于实际 8937，形同虚设（QA-028）。
 
 ---
@@ -282,25 +282,25 @@ npx vitest run  →  52 files / 557 tests  |  557 passed, 0 failed, 0 skipped  |
 - 等级：**P1**；状态：**OPEN**
 
 ### QA-005 / 升级模块 / `src/upgrade/manager.py:287-300`（`:262,373-394` 默认备份根）
-- 表现：`_probe_writable_dir()` 对默认备份根 `C:\LiuHaoBackups` 建目录 → 写 `.liuhao-write-probe` → `unlink()`；conftest 护栏在 `unlink` 处 `pytest.fail`，导致 **升级相关约 20 条用例红 + 8 个 setup error**；并在主机上留下真实 `C:\LiuHaoBackups\.liuhao-write-probe`。
-- 是否复现：**已复现**（`pytest tests/test_upgrade_api.py` = 3 failed / 1 passed / 8 errors；`C:\LiuHaoBackups\.liuhao-write-probe` 01:00:15 与 01:44:03 两次实测存在）
+- 表现：`_probe_writable_dir()` 对默认备份根 `C:\JarvisBackups` 建目录 → 写 `.jarvis-write-probe` → `unlink()`；conftest 护栏在 `unlink` 处 `pytest.fail`，导致 **升级相关约 20 条用例红 + 8 个 setup error**；并在主机上留下真实 `C:\JarvisBackups\.jarvis-write-probe`。
+- 是否复现：**已复现**（`pytest tests/test_upgrade_api.py` = 3 failed / 1 passed / 8 errors；`C:\JarvisBackups\.jarvis-write-probe` 01:00:15 与 01:44:03 两次实测存在）
 - 根因：`default_backup_root()` 会挑"另一块固定本地盘"（这里选到 C:），而用例没有注入 `backup_root=tmp_path`；护栏抛 `pytest.Failed`（非 OSError），`except OSError` 吞不住。
 - 影响面：升级/备份/回滚/版本源 20+ 用例长期红；测试写穿到 C 盘，污染主机。
 - 安全或数据风险：中（测试在外盘根目录创建/删除文件；崩溃时会留下探针文件）。
 - 修复方案：所有升级用例用 tmp 目录作为 `backup_root`；`_probe_writable_dir` 捕获 `BaseException` 前先判断路径是否受管；或把备份探针统一走 `launch_installed.py:711` 那种"数据目录内探针"。
 - 需要改的文件：`tests/test_upgrade_*.py`（夹具）、`src/upgrade/manager.py:287-300`。
-- 验证方法：`pytest tests/test_upgrade_api.py tests/test_upgrade_cli.py tests/test_upgrade_version_source.py -q` 全绿，且 `C:\LiuHaoBackups` 不再出现探针。
+- 验证方法：`pytest tests/test_upgrade_api.py tests/test_upgrade_cli.py tests/test_upgrade_version_source.py -q` 全绿，且 `C:\JarvisBackups` 不再出现探针。
 - 等级：**P1**；状态：**OPEN**
 
 ### QA-006 / 安全 RBAC / `src/security/rbac.py:314`、`tests/security/test_rbac.py`、`tests/security/test_rbac_kernel.py`、`tests/tenant/test_tenant_isolation.py`
-- 表现：21 个 RBAC 用例 + 3 个 tenant 用例在真实 home 下创建 `C:\Users\Administrator\.liuhao\rbac.json.*.tmp`，删除被护栏拒绝 → 全红（`security.xml` 22 failed、`tenant.xml` 3 failed）。
-- 是否复现：**已复现**（失败原文包含完整真实路径 `C:\Users\Administrator\.liuhao\rbac.json.5j_eltuj.tmp`）。
-- 根因：`RbacStore` 默认 `store_path = Path.home()/".liuhao"/"rbac.json"`，用例未注入 `store_path`/环境变量；conftest 没有把 RBAC 存储纳入按用例隔离。
+- 表现：21 个 RBAC 用例 + 3 个 tenant 用例在真实 home 下创建 `C:\Users\Administrator\.jarvis\rbac.json.*.tmp`，删除被护栏拒绝 → 全红（`security.xml` 22 failed、`tenant.xml` 3 failed）。
+- 是否复现：**已复现**（失败原文包含完整真实路径 `C:\Users\Administrator\.jarvis\rbac.json.5j_eltuj.tmp`）。
+- 根因：`RbacStore` 默认 `store_path = Path.home()/".jarvis"/"rbac.json"`，用例未注入 `store_path`/环境变量；conftest 没有把 RBAC 存储纳入按用例隔离。
 - 影响面：所有 RBAC/租户行为当前不可验证；且如果护栏失效（例如被别的会话改弱），这些用例会**直接改写真实 RBAC 数据库**（权限错乱、越权）。
 - 安全或数据风险：**高**（写真实权限库）。
 - 修复方案：conftest 统一把 RBAC/tenant 存储路径指向 per-test tmp；或用例显式 `RbacStore(store_path=tmp_path)`。
 - 需要改的文件：`tests/conftest.py`（新增 RBAC/tenant 隔离夹具）、`tests/security/*`、`tests/tenant/*`。
-- 验证方法：`pytest tests/security tests/tenant -q` 全绿且 `~/.liuhao/rbac.json*` mtime 不变。
+- 验证方法：`pytest tests/security tests/tenant -q` 全绿且 `~/.jarvis/rbac.json*` mtime 不变。
 - 等级：**P1**；状态：**OPEN**
 
 ### QA-007 / 知识库账号隔离 / `tests/test_cross_account_isolation.py:273`
@@ -438,16 +438,16 @@ npx vitest run  →  52 files / 557 tests  |  557 passed, 0 failed, 0 skipped  |
 ### QA-019 / 身份存储 / `tests/kernels/identity/test_human_identity_persistence.py`
 - 表现：未配置时后端 location 期望 `""`，实际为 `<basetemp>/data/config/human_identities.json`；"未配置不得建文件"断言发现 `data` 目录被创建。
 - 是否复现：**已复现 2 次**。
-- 根因：默认位置改为跟随 `LIUHAO_DATA_DIR`（好事），但测试仍按旧契约断言。
+- 根因：默认位置改为跟随 `JARVIS_DATA_DIR`（好事），但测试仍按旧契约断言。
 - 影响面：测试过期造成红；也说明 conftest 的数据目录隔离对身份库有效。
 - 安全或数据风险：低。
 - 修复方案：更新测试契约（明确"未配置时落在数据目录，但不建文件"或相反）。
 - 需要改的文件：`tests/kernels/identity/test_human_identity_persistence.py`（或实现）。
-- 验证方法：该文件绿，并断言 `~/.liuhao` 无新文件。
+- 验证方法：该文件绿，并断言 `~/.jarvis` 无新文件。
 - 等级：**P2**；状态：**OPEN**
 
 ### QA-020 / 隔离 / `src/artifacts/index.py:117-118`、`src/gateway/projects.py:99-100`、`src/tasks/journal.py:30-32`、`src/selfmod/paths.py`（`.probe_tmp`）
-- 表现：测试运行向**仓库根**写入真实文件：`.liuhao_artifacts.db`、`memory_store.db-shm`、`data/knowledge_vectors.sqlite3-shm`、`.liuhao_execution.journal-shm`、`.liuhao_projects.json.lock`、`.probe_tmp\slow_default.txt`（时间戳 23:47–23:57、00:29–00:32 实测）。
+- 表现：测试运行向**仓库根**写入真实文件：`.jarvis_artifacts.db`、`memory_store.db-shm`、`data/knowledge_vectors.sqlite3-shm`、`.jarvis_execution.journal-shm`、`.jarvis_projects.json.lock`、`.probe_tmp\slow_default.txt`（时间戳 23:47–23:57、00:29–00:32 实测）。
 - 是否复现：**已复现**（文件与 mtime 实测；`tests/test_ai_management_api.py` 的注释自认"这些文件会被本文件真的写出来（2026-10-4）"，说明是已知历史问题）。
 - 根因：多个模块在环境变量缺省时回退到 CWD；conftest 只覆盖了部分模块的变量，没有统一 chdir/根目录隔离。
 - 影响面：测试污染工作树；两个并发 pytest 会共享同一批 DB/WAL，制造锁竞争与假红。
@@ -458,7 +458,7 @@ npx vitest run  →  52 files / 557 tests  |  557 passed, 0 failed, 0 skipped  |
 - 等级：**P2**；状态：**OPEN**
 
 ### QA-021 / 隔离 / `tests/conftest.py:1165-1195`
-- 表现：desktop/安装类用例会向真实 `%LOCALAPPDATA%\LiuHao\data` 复制/写入（目录 mtime 00:31、01:10:53），session 收尾再删 `data.after-smoke-*`/`data.bak-*`。
+- 表现：desktop/安装类用例会向真实 `%LOCALAPPDATA%\Jarvis\data` 复制/写入（目录 mtime 00:31、01:10:53），session 收尾再删 `data.after-smoke-*`/`data.bak-*`。
 - 是否复现：**部分复现**（mtime 实测与分块窗口吻合；当前无 `after-smoke` 残留，说明清道夫正常；但本审计崩溃两次，若崩溃发生在该窗口即会残留含密钥副本——注释自己承认副本可能含凭据/主密钥）。
 - 根因：安装/升级链路按真实安装位置工作，测试未完全沙箱化，靠收尾删除兜底。
 - 影响面：被杀进程 → 真实用户目录中出现含密钥的数据副本。
@@ -561,8 +561,8 @@ npx vitest run  →  52 files / 557 tests  |  557 passed, 0 failed, 0 skipped  |
 | 位置 | 类型 | 版本管理 |
 |---|---|---|
 | `config/external_anchor/anchor_key.pem` | RSA 私钥 PEM（2484 字节） | 未跟踪，`.gitignore:25 *.pem` 已忽略 |
-| `deploy/cloud/certs/liuhao-local.key` | 私钥 PEM（1679 字节） | 未跟踪，`.gitignore:110 deploy/cloud/` 已忽略 |
-| `deploy/cloud/certs/liuhao-local.pem` | 证书 PEM | 同上 |
+| `deploy/cloud/certs/jarvis-local.key` | 私钥 PEM（1679 字节） | 未跟踪，`.gitignore:110 deploy/cloud/` 已忽略 |
+| `deploy/cloud/certs/jarvis-local.pem` | 证书 PEM | 同上 |
 | `tests/test_security_compliance.py:300` | 内嵌测试 PEM/JWT 常量 | 已跟踪（测试夹具，非真实密钥） |
 | `tests/desktop/test_desktop_system_layer.py:60,62,80` | 内嵌 Bearer JWT / PEM 常量 | 已跟踪（测试夹具） |
 
@@ -587,8 +587,8 @@ npx vitest run  →  52 files / 557 tests  |  557 passed, 0 failed, 0 skipped  |
 
 ## 11. 最该先修的 5 条
 
-1. **QA-005**：升级/备份探针写真实 `C:\LiuHaoBackups` → 约 28 条红 + 主机残留。注入 `backup_root` 到 tmp、探针捕获路径受管异常。
-2. **QA-006**：RBAC/tenant 写真实 `~/.liuhao\rbac.json` → 24 条红，且在护栏失效时会直接改真实权限库。conftest 增加 RBAC/tenant 路径隔离。
+1. **QA-005**：升级/备份探针写真实 `C:\JarvisBackups` → 约 28 条红 + 主机残留。注入 `backup_root` 到 tmp、探针捕获路径受管异常。
+2. **QA-006**：RBAC/tenant 写真实 `~/.jarvis\rbac.json` → 24 条红，且在护栏失效时会直接改真实权限库。conftest 增加 RBAC/tenant 路径隔离。
 3. **QA-007**：跨账号知识库列表暴露成员文档（boss 看到 2 篇）→ 数据机密性。先确认设计意图，再修过滤/契约。
 4. **QA-002**：`--basetemp` 复用导致 8799 setup error；修"CLI basetemp 未登记"的时序 bug，顺便删掉 `verify_test_collection.py` 的绕行。
 5. **QA-004**：3 个产品缺陷被 `xfail(strict=False)` 永久绿；至少改 `strict=True`，最好直接修 GAP A/B/C。

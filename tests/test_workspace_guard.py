@@ -152,20 +152,20 @@ class TestToolLayerIsConstrainedByWorkspace:
     """
 
     def _tools(self, root, monkeypatch):
-        monkeypatch.setenv("LIUHAO_WORKSPACE_ROOT", str(root))
+        monkeypatch.setenv("JARVIS_WORKSPACE_ROOT", str(root))
         from src.ai.tools import make_tools
 
         return {t.tool_id: t for t in make_tools("alice", status_fn=lambda: {"turn": 0}, include_disabled=True)}  # file.* 为 B 档默认关，本文件测其工作区约束故取全集
 
     def test_file_tools_are_exposed(self, tmp_path, monkeypatch):
         tools = self._tools(tmp_path, monkeypatch)
-        assert "liuhao.file.read" in tools
-        assert "liuhao.file.list" in tools
+        assert "jarvis.file.read" in tools
+        assert "jarvis.file.list" in tools
 
     def test_read_inside_workspace_returns_content(self, tmp_path, monkeypatch):
         (tmp_path / "hello.txt").write_text("你好", encoding="utf-8")
         tools = self._tools(tmp_path, monkeypatch)
-        assert "你好" in str(tools["liuhao.file.read"].fn(path="hello.txt"))
+        assert "你好" in str(tools["jarvis.file.read"].fn(path="hello.txt"))
 
     def test_absolute_read_outside_workspace_does_not_leak(self, tmp_path, monkeypatch):
         root = tmp_path / "root"
@@ -174,7 +174,7 @@ class TestToolLayerIsConstrainedByWorkspace:
         secret.write_text("TOPSECRET", encoding="utf-8")
 
         tools = self._tools(root, monkeypatch)
-        out = str(tools["liuhao.file.read"].fn(path=str(secret)))
+        out = str(tools["jarvis.file.read"].fn(path=str(secret)))
         assert "TOPSECRET" not in out
         assert "越界" in out
 
@@ -184,19 +184,19 @@ class TestToolLayerIsConstrainedByWorkspace:
         (tmp_path / "secret.txt").write_text("TOPSECRET", encoding="utf-8")
 
         tools = self._tools(root, monkeypatch)
-        out = str(tools["liuhao.file.read"].fn(path="../secret.txt"))
+        out = str(tools["jarvis.file.read"].fn(path="../secret.txt"))
         assert "TOPSECRET" not in out
 
     def test_list_outside_workspace_is_refused(self, tmp_path, monkeypatch):
         root = tmp_path / "root"
         root.mkdir()
         tools = self._tools(root, monkeypatch)
-        out = str(tools["liuhao.file.list"].fn(path=str(tmp_path)))
+        out = str(tools["jarvis.file.list"].fn(path=str(tmp_path)))
         assert "越界" in out
 
     def test_permission_is_declared_for_auditability(self, tmp_path, monkeypatch):
         tools = self._tools(tmp_path, monkeypatch)
-        for tool_id in ("liuhao.file.read", "liuhao.file.list"):
+        for tool_id in ("jarvis.file.read", "jarvis.file.list"):
             assert tools[tool_id].permission == "workspace.read"
 
 

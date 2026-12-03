@@ -1,5 +1,5 @@
 """
-Image Processing Plugin for LiuHao AI OS
+Image Processing Plugin for Jarvis AI OS
 
 Provides image manipulation including resize, crop, rotate, flip,
 format conversion, compression, EXIF extraction, thumbnail generation,
@@ -95,7 +95,7 @@ class ImagePlugin(BasePlugin):
             name="image",
             version="1.0.0",
             description="Image processing and manipulation plugin",
-            author="LiuHao AI OS Team",
+            author="Jarvis AI OS Team",
             categories=["media", "image", "utility"],
             keywords=["image", "photo", "resize", "crop", "filter", "exif"],
             requires_internet=False,

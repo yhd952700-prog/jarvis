@@ -20,7 +20,7 @@ from taskiq.context import Context
 from src.kernels.audit import AuditEventType, AuditScope, log_event
 from src.tasks.journal import get_execution_journal, get_task_journal
 
-_PRINCIPAL = "liuhao-worker"
+_PRINCIPAL = "jarvis-worker"
 
 
 def _audit(action: str, outcome: str, details: Dict[str, Any], correlation_id: Optional[str] = None) -> None:

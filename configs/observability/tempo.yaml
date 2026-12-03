@@ -1,4 +1,4 @@
-# Tempo configuration for LiuHao AI OS
+# Tempo configuration for Jarvis AI OS
 server:
   http_listen_port: 3200
   grpc_listen_port: 9096

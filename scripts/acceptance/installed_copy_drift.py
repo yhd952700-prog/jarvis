@@ -3,7 +3,7 @@
 
 为什么需要它
 ------------
-``D:\\LiuHao`` 这类安装目录是某个候选包展开后的副本。源码修好、但没重新出包
+``D:\\Jarvis`` 这类安装目录是某个候选包展开后的副本。源码修好、但没重新出包
 或重装时，装上去的 desktop 代码可能仍是旧的 —— 用户看到的现象与仓库里的修复
 对不上，验收也会给出与源码混淆的结论。靠人记"记得重新装"不可靠，这里用关键
 文件哈希直接回答。
@@ -17,8 +17,8 @@
 
 用法
 ----
-    python scripts/acceptance/installed_copy_drift.py --install-dir D:\\LiuHao
-    python scripts/acceptance/installed_copy_drift.py --install-dir D:\\LiuHao --repo .
+    python scripts/acceptance/installed_copy_drift.py --install-dir D:\\Jarvis
+    python scripts/acceptance/installed_copy_drift.py --install-dir D:\\Jarvis --repo .
 
 只读两侧文件，不改安装目录、不写 ``dist\\``、不运行 ``setup.exe``。
 
@@ -112,7 +112,7 @@ def _check(source_root: Path, install_root: Path) -> list[dict[str, str]]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="安装副本与当前源码的关键文件哈希对照")
-    parser.add_argument("--install-dir", required=True, help="安装目录（如 D:\\LiuHao）")
+    parser.add_argument("--install-dir", required=True, help="安装目录（如 D:\\Jarvis）")
     parser.add_argument("--repo", default=str(REPO), help="源码仓库根（默认当前仓库）")
     args = parser.parse_args(argv)
 

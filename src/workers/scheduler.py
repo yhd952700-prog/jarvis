@@ -1,4 +1,4 @@
-"""`liuhao-scheduler` 入口：`python -m src.workers.scheduler`。
+"""`jarvis-scheduler` 入口：`python -m src.workers.scheduler`。
 
 调度**用 taskiq 自带的 `TaskiqScheduler` + `LabelScheduleSource`**（任务在注册时
 通过 `schedule=[{"interval": N}]` label 声明周期）。taskiq 0.13 的核心包只提供
@@ -13,9 +13,9 @@ croniter（MIT）计算到点时刻（此前未装该依赖，遇到 cron 配置
 调度器只负责**投递**：把到期任务写进 broker 队列；真正执行在 worker 进程。
 
 同一个进程里还跑**本地排程器**（`src/tasks/local_scheduler.py`，默认启用，可用
-`LIUHAO_LOCAL_SCHEDULER=0` / `--no-local-scheduler` 关闭）：它负责单机的时间点
+`JARVIS_LOCAL_SCHEDULER=0` / `--no-local-scheduler` 关闭）：它负责单机的时间点
 执行、失败指数退避重试与死信。supervisor 里 worker 组是 `numprocs=2`，而本地
-排程器假设**单进程独占同一个 SQLite 库**，所以只在单实例的 liuhao-scheduler
+排程器假设**单进程独占同一个 SQLite 库**，所以只在单实例的 jarvis-scheduler
 进程里启用。
 """
 
@@ -38,7 +38,7 @@ from src.tasks.local_scheduler import LocalScheduler, local_scheduler_enabled
 from src.tasks.registry import register_tasks
 from src.workers._support import audit, install_stop_handlers, require_audit_env
 
-logger = logging.getLogger("liuhao.worker")
+logger = logging.getLogger("jarvis.worker")
 
 
 def _cron_delay_seconds(
@@ -206,7 +206,7 @@ async def _run(poll_interval: float, *, with_local_scheduler: bool = True) -> in
 
 
 def main(argv: Optional[list[str]] = None) -> int:
-    parser = argparse.ArgumentParser(prog="liuhao-scheduler", description=__doc__)
+    parser = argparse.ArgumentParser(prog="jarvis-scheduler", description=__doc__)
     parser.add_argument(
         "--poll-interval",
         type=float,

@@ -1,5 +1,5 @@
 """
-Morse Code Plugin for LiuHao AI OS
+Morse Code Plugin for Jarvis AI OS
 
 Provides Morse code encoding/decoding, timing information,
 validation, and audio generation interface.
@@ -111,7 +111,7 @@ class MorsePlugin(BasePlugin):
             name="morse",
             version="1.0.0",
             description="Morse code encoding, decoding, validation, and timing",
-            author="LiuHao AI OS Team",
+            author="Jarvis AI OS Team",
             categories=["encoding", "utility", "communication"],
             keywords=["morse", "code", "encode", "decode", "radio", "telegraph"],
             requires_internet=False,

@@ -251,9 +251,9 @@ class MedicalAssistantSolution(BaseSolution):
                 "differential diagnosis, patient education, and built-in "
                 "safety mechanisms including double-check and confidence thresholds."
             ),
-            author="LiuHao AI OS",
+            author="Jarvis AI OS",
             tags=["healthcare", "medical", "triage", "diagnosis", "patient-care", "safety"],
-            min_liuhao_version="1.0.0",
+            min_jarvis_version="1.0.0",
         )
 
     def _build_config_schema(self) -> None:

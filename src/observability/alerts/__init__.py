@@ -1,4 +1,4 @@
-"""Advanced alert module for LiuHao AI OS.
+"""Advanced alert module for Jarvis AI OS.
 
 Provides alert data models (Alert, AlertRule, AlertThreshold), enums,
 AlertStore persistence, and the AlertManager rule engine. Exposes convenience

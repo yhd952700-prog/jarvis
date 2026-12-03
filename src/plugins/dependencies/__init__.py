@@ -1,5 +1,5 @@
 """
-Plugin Dependencies Module for LiuHao AI OS
+Plugin Dependencies Module for Jarvis AI OS
 
 Provides:
 - Dependency specification model

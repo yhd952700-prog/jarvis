@@ -1,10 +1,10 @@
 # 桌宠图片资产说明（C-pet 组，0.4.6）
 
-## 在用的：Joseph 原图转来的两帧
+## 在用的：Hughes 原图转来的两帧
 
 | 文件 | 来源 | 做法 |
 | --- | --- | --- |
-| `xiaotie-original-256-f0.png` | `apps/console/console/public/xiaotie-original-cut.webp`（Joseph 发的 Q 版小铁原图抠图，943×943） | 等比缩到 256×256，透明底原样保留，不改色、不重画 |
+| `xiaotie-original-256-f0.png` | `apps/console/console/public/xiaotie-original-cut.webp`（Hughes 发的 Q 版小铁原图抠图，943×943） | 等比缩到 256×256，透明底原样保留，不改色、不重画 |
 | `xiaotie-original-256-f1.png` | 同上 | 同一张图整体微转 2.5°＋上抬 3px（走路的另一只脚），不重画、不改色、不改身形 |
 
 两帧交替＝走路节拍（桌宠档 0.45 秒一步，操作台框里是 CSS 的 0.9 秒），
@@ -18,6 +18,6 @@
 
 ## 不用的：旧卡通图
 
-`liuhao-pet-*.png`（idle/working/waiting/sleeping/happy/failed 各两帧）
-是以前的卡通宠物图，不是 Joseph 的原图，桌宠不再用。留着不动（删了
+`jarvis-pet-*.png`（idle/working/waiting/sleeping/happy/failed 各两帧）
+是以前的卡通宠物图，不是 Hughes 的原图，桌宠不再用。留着不动（删了
 怕别处有引用），不要拿它们当小铁。

@@ -9,7 +9,7 @@ from src.gateway import networks
 
 @pytest.fixture
 def isolated_settings(tmp_path, monkeypatch):
-    monkeypatch.setenv("LIUHAO_PRIVACY_SETTINGS_FILE", str(tmp_path / "privacy.json"))
+    monkeypatch.setenv("JARVIS_PRIVACY_SETTINGS_FILE", str(tmp_path / "privacy.json"))
     monkeypatch.delenv(web_research.ENABLE_ENV, raising=False)
     return tmp_path / "privacy.json"
 

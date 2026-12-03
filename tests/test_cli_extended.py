@@ -382,7 +382,7 @@ class TestBackupCommands:
         config = Path(manager._data_dir) / "config"
         config.mkdir()
         secrets = {
-            "app.env": "LIUHAO_JWT_SECRET=super-secret-jwt",
+            "app.env": "JARVIS_JWT_SECRET=super-secret-jwt",
             "auth_secrets.json": '{"root": "credential-hash"}',
             "human_identities.json": '{"humans": ["root"]}',
             "integrity.key": "identity-signing-key",
@@ -446,7 +446,7 @@ class TestBackupCommands:
         (data_dir / "memory_store.db").write_bytes(b"memory-db-bytes")
         workspace = data_dir / "workspace"
         workspace.mkdir(exist_ok=True)
-        (workspace / "liuhao_employees.json").write_text(
+        (workspace / "jarvis_employees.json").write_text(
             '{"employees": [{"id": "emp-1", "owner_account_id": "member1"}]}',
             encoding="utf-8",
         )
@@ -477,7 +477,7 @@ class TestBackupCommands:
             b"knowledge-bytes"
         )
         assert (target / "memory_store.db").read_bytes() == b"memory-db-bytes"
-        assert (target / "workspace" / "liuhao_employees.json").is_file()
+        assert (target / "workspace" / "jarvis_employees.json").is_file()
         # 旧实现会把它们塞进 memory_data/ 与 user_data/，程序读不到。
         assert not (target / "memory_data").exists()
         assert not (target / "user_data").exists()
@@ -517,7 +517,7 @@ class TestBackupCommands:
             created["backup_id"], target=str(target), password="pw"
         )
         assert result["status"] == "restored"
-        assert (target / "workspace" / "liuhao_employees.json").is_file()
+        assert (target / "workspace" / "jarvis_employees.json").is_file()
 
     def test_restore_rewrites_artifact_index_paths(self, manager, tmp_path):
         """工件索引的绝对路径必须改到新数据目录，否则新机"文件都在但打不开"。"""
@@ -525,7 +525,7 @@ class TestBackupCommands:
         workspace = data_dir / "workspace"
         (workspace / "reports").mkdir()
         (workspace / "reports" / "chart.png").write_bytes(b"png-bytes")
-        db = workspace / "liuhao_artifacts.db"
+        db = workspace / "jarvis_artifacts.db"
         with sqlite3.connect(db) as connection:
             connection.execute(
                 "CREATE TABLE artifact_writes ("
@@ -548,7 +548,7 @@ class TestBackupCommands:
             created["backup_id"], target=str(target), password="pw"
         )
         assert result["path_rewrites"] == 1
-        with sqlite3.connect(target / "workspace" / "liuhao_artifacts.db") as connection:
+        with sqlite3.connect(target / "workspace" / "jarvis_artifacts.db") as connection:
             workspace_value, abs_value = connection.execute(
                 "SELECT workspace, abs_path FROM artifact_writes"
             ).fetchone()
@@ -558,7 +558,7 @@ class TestBackupCommands:
         ).resolve()
 
     def test_wrong_password_leaves_target_untouched(self, manager, tmp_path, monkeypatch):
-        monkeypatch.delenv("LIUHAO_BACKUP_PASSWORD", raising=False)
+        monkeypatch.delenv("JARVIS_BACKUP_PASSWORD", raising=False)
         self._seed_real_layout(manager)
         created = manager.create_backup(encrypted=True, password="right-password")
         target = tmp_path / "wrong-password-target"
@@ -569,7 +569,7 @@ class TestBackupCommands:
         assert not target.exists()
 
     def test_missing_password_is_readable(self, manager, tmp_path, monkeypatch):
-        monkeypatch.delenv("LIUHAO_BACKUP_PASSWORD", raising=False)
+        monkeypatch.delenv("JARVIS_BACKUP_PASSWORD", raising=False)
         self._seed_real_layout(manager)
         created = manager.create_backup(encrypted=True, password="right-password")
         target = tmp_path / "no-password-target"
@@ -580,7 +580,7 @@ class TestBackupCommands:
     def test_truncated_archive_is_readable_and_leaves_target_untouched(
         self, manager, tmp_path, monkeypatch
     ):
-        monkeypatch.delenv("LIUHAO_BACKUP_PASSWORD", raising=False)
+        monkeypatch.delenv("JARVIS_BACKUP_PASSWORD", raising=False)
         self._seed_real_layout(manager)
         created = manager.create_backup(encrypted=True, password="pw")
         archive = Path(created["file_path"])
@@ -613,8 +613,8 @@ class TestBackupCommands:
 
         data_dir = self._seed_real_layout(manager)
         (data_dir / "logs").mkdir()
-        (data_dir / "logs" / "liuhao.log").write_text(
-            "old path D:\\LiuHaoData\\workspace", encoding="utf-8"
+        (data_dir / "logs" / "jarvis.log").write_text(
+            "old path D:\\JarvisData\\workspace", encoding="utf-8"
         )
         (data_dir / "diagnostics").mkdir()
         (data_dir / "diagnostics" / "diag.zip").write_bytes(b"PK")
@@ -632,7 +632,7 @@ class TestBackupCommands:
             gzip.decompress(_open_archive(Path(created["file_path"]), password="pw"))
         )
         raw = json.dumps(payload, ensure_ascii=False)
-        assert "liuhao.log" not in raw
+        assert "jarvis.log" not in raw
         assert "diagnostics/diag.zip" not in raw
         assert "uploads/manual.pdf" in raw
 

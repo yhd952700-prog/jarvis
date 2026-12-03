@@ -35,7 +35,7 @@ def test_g1_mode_changed_is_recorded():
     authority_audit.record_mode_changed(
         previous="standard",
         current="full",
-        actor="liuhao",
+        actor="jarvis",
         source="settings",
         reason="user enabled full authority",
     )
@@ -46,7 +46,7 @@ def test_g1_mode_changed_is_recorded():
     assert details["previous_mode"] == "standard"
     assert details["current_mode"] == "full"
     assert details["source_channel"] == "settings"
-    assert rows[0]["principal_id"] == "liuhao"
+    assert rows[0]["principal_id"] == "jarvis"
 
 
 def test_g2_only_in_full_mode_and_only_for_irreversible():
@@ -101,10 +101,10 @@ def test_g2_skips_non_irreversible_actions():
 
 def test_g3_g4_confirm_toggle_is_recorded():
     authority_audit.record_confirm_disabled(
-        categories=["bulk_delete", "command"], actor="liuhao", source="settings"
+        categories=["bulk_delete", "command"], actor="jarvis", source="settings"
     )
     authority_audit.record_confirm_restored(
-        categories=["bulk_delete", "command"], actor="liuhao", source="settings"
+        categories=["bulk_delete", "command"], actor="jarvis", source="settings"
     )
 
     disabled = _rows(AuditEventType.AUTHORITY_CONFIRM_DISABLED)
@@ -112,16 +112,16 @@ def test_g3_g4_confirm_toggle_is_recorded():
     assert len(disabled) == 1
     assert len(restored) == 1
     assert disabled[0]["details"]["categories"] == ["bulk_delete", "command"]
-    assert disabled[0]["principal_id"] == "liuhao"
+    assert disabled[0]["principal_id"] == "jarvis"
 
 
 def test_g5_host_command_keeps_full_command_line_redacted():
     authority_audit.record_host_command(
         command='powershell -NoProfile -Command "Get-ChildItem -Recurse" --token=abcd1234efgh',
-        cwd="D:\\LiuHao-Workspace",
+        cwd="D:\\Jarvis-Workspace",
         exit_code=0,
         duration_ms=12.5,
-        actor="liuhao",
+        actor="jarvis",
         dangerous=False,
     )
 
@@ -133,7 +133,7 @@ def test_g5_host_command_keeps_full_command_line_redacted():
     assert "abcd1234efgh" not in details["command"]
     assert "***" in details["command"]
     assert details["exit_code"] == 0
-    assert details["cwd"] == "D:\\LiuHao-Workspace"
+    assert details["cwd"] == "D:\\Jarvis-Workspace"
 
 
 def test_redact_keeps_plain_arguments():

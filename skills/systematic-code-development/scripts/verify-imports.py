@@ -1,4 +1,4 @@
-"""Verify all module imports resolve correctly for LiuHao AI OS."""
+"""Verify all module imports resolve correctly for Jarvis AI OS."""
 
 import sys
 import os

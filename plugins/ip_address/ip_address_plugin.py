@@ -1,5 +1,5 @@
 """
-IP Address Tools Plugin for LiuHao AI OS
+IP Address Tools Plugin for Jarvis AI OS
 
 Provides IP address validation (IPv4, IPv6), CIDR parsing,
 subnet calculation, IP range checking, IP to integer conversion,
@@ -88,7 +88,7 @@ class IPAddressPlugin(BasePlugin):
             name="ip-address",
             version="1.0.0",
             description="IP address tools: validation, CIDR, subnets, range checking, conversion",
-            author="LiuHao AI OS Team",
+            author="Jarvis AI OS Team",
             categories=["network", "utility", "validation"],
             keywords=["ip", "network", "cidr", "subnet", "ipv4", "ipv6", "address"],
             requires_internet=False,

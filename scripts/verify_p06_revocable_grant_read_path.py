@@ -42,8 +42,8 @@ _TMP = tempfile.mkdtemp(prefix="p06_probe_")
 _AUDIT_DB = os.path.join(_TMP, "audit_store.db")
 _REG_FILE = os.path.join(_TMP, "human_identities.json")
 os.environ["AUDIT_DB_PATH"] = _AUDIT_DB
-os.environ["LIUHAO_HUMAN_IDENTITIES_FILE"] = _REG_FILE
-os.environ.pop("LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY", None)
+os.environ["JARVIS_HUMAN_IDENTITIES_FILE"] = _REG_FILE
+os.environ.pop("JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY", None)
 
 from src.kernels._sovereignty import (  # noqa: E402
     clear_active_sovereignty,
@@ -56,7 +56,7 @@ from src.kernels.capability import get_capability_registry  # noqa: E402
 from src.kernels.identity import get_identity_manager  # noqa: E402
 
 _RESULTS: list[tuple[bool, str]] = []
-KERNEL_PRINCIPAL = "liuhao-internal-service"
+KERNEL_PRINCIPAL = "jarvis-internal-service"
 
 
 # Sovereignty grants are bound to a target (governance ruling 2026-10-05);

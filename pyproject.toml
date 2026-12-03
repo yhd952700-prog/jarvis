@@ -1,5 +1,5 @@
 [project]
-name = "liuhao-ai-os"
+name = "jarvis-ai-os"
 version = "0.6.0"
 description = "Jarvis · 贾维斯 - Y1 Implementation"
 readme = "README.md"
@@ -21,7 +21,7 @@ dependencies = [
     "pydantic-settings>=2.3.0",
     "structlog>=24.1.0",
     "python-json-logger>=2.0.7",
-    # 启动器 scripts/start_liuhao.py 用它把仓库根 .env 载入进程环境
+    # 启动器 scripts/start_jarvis.py 用它把仓库根 .env 载入进程环境
     # （SECRET_KEY / APP_ENV 对网关可见），失败时回退到已导出的环境变量。
     # requirements.txt 早已锁进该包，这里补齐声明，避免"能 import 却未声明"。
     "python-dotenv>=1.0.0",
@@ -107,7 +107,7 @@ dependencies = [
     # NO-GO 修复轮把它从 [security] extra 加回基础依赖——新包默认不含
     # bcrypt 时密码哈希只能走回退，见 packaging/dropped-packages.md。
     "bcrypt>=4.1.0",
-    # kernel foundation（LiuHao-O/packages/kernel）显式依赖：
+    # kernel foundation（Jarvis-O/packages/kernel）显式依赖：
     # redis 是 config 里的必填项；qdrant-client 此前只靠传递依赖"碰巧可 import"。
     "redis>=5.0.0",
     "qdrant-client>=1.9.0",
@@ -211,7 +211,7 @@ dependencies = [
     # sherpa-onnx：唤醒词“贾维斯”（KWS）与声纹认人（3D-Speaker）的引擎，
     #   Apache-2.0（含 onnxruntime MIT，由 sherpa-onnx-core 一并带走）。
     #   本来在 voice extra 里，但那两个功能已经是随包交付的正式功能：
-    #   引擎不在包里，Joseph 的 Windows 上永远接不通（只能 pip install，
+    #   引擎不在包里，Hughes 的 Windows 上永远接不通（只能 pip install，
     #   他不会、也不该让他弄；模型文件仍按需下载，不随包带走）。
     #   因此放运行期依赖而不是 extras（与 pywebview 同款道理）。
     "sherpa-onnx>=2.0.1",
@@ -252,7 +252,7 @@ tests = [
 # 完全没出现在任何声明面 —— 门禁 :193 `from playwright.sync_api import ...`
 # 只能靠"碰巧装了"才跑得起来，属于依赖声明面缺失（见 UNVERIFIED #4-a）。
 # 装上后仍需一个浏览器二进制：playwright 自带 chromium（`playwright install
-# chromium`），或用 --browser-binary / $LIUHAO_BROWSER_BINARY 指定系统 chromium。
+# chromium`），或用 --browser-binary / $JARVIS_BROWSER_BINARY 指定系统 chromium。
 deploy-closure = [
     "playwright>=1.44",
     "selenium>=4.20",
@@ -303,7 +303,7 @@ migrations = [
 ]
 # Redis 任务队列后端（**可选，默认关闭**）：默认 broker 是本地 SQLite
 # （src/tasks/sqlite_broker.py，不需要 Redis/Postgres）。只有显式设置
-# LIUHAO_TASK_BROKER=redis 时才需要此 extra；未安装时 build_broker() 抛
+# JARVIS_TASK_BROKER=redis 时才需要此 extra；未安装时 build_broker() 抛
 # 明确错误而不是静默降级。taskiq-redis 1.1.0 要求 redis>=6,<7。
 taskiq-redis = [
     "taskiq-redis>=1.1.0",
@@ -367,23 +367,23 @@ knowledge = [
 ]
 
 [project.scripts]
-# 安装后入口：`liuhao` 即网关（`python -m src.gateway` 的等价物）。
+# 安装后入口：`jarvis` 即网关（`python -m src.gateway` 的等价物）。
 # 注意包名用安装后的顶层名 `gateway` 而不是 `src.gateway`：wheel 按
 # src-layout 把 src/ 展平为顶层包（见下面 [tool.setuptools]），安装产物里
 # 没有 `src` 这个包，写 `src.gateway.__main__` 会在安装后 ImportError。
-# 仓库内直接跑仍用 `python -m src.gateway` / start-liuhao 脚本。
+# 仓库内直接跑仍用 `python -m src.gateway` / start-jarvis 脚本。
 #
-# ⚠ 已知限制（改动前就存在，非本次引入）：从安装好的 wheel 里跑 `liuhao`
+# ⚠ 已知限制（改动前就存在，非本次引入）：从安装好的 wheel 里跑 `jarvis`
 # 目前会在导入期失败 —— `gateway/main.py` 等模块用跨包相对导入
 # （`from ..security import ...`），只在 `src.gateway` 这种“src 是父包”
 # 的形态下成立；wheel 展平后 gateway 成了顶层包，相对导入越界。
 # 实测：改动前的 wheel 同样 `import gateway` 即 ImportError。支持的启动
-# 方式仍是仓库根 `python -m src.gateway`、start-liuhao 脚本与 Docker
+# 方式仍是仓库根 `python -m src.gateway`、start-jarvis 脚本与 Docker
 #（Docker 是 COPY src/ 后从 /app 跑 `python -m src.gateway`，不受影响）。
-# 要让 `liuhao` 真正可跑，需把 src/ 内跨包相对导入改成绝对导入，是另一轮
+# 要让 `jarvis` 真正可跑，需把 src/ 内跨包相对导入改成绝对导入，是另一轮
 # 的重构，不在本轮做。入口点先行声明，`pip install -e .` 已能识别并生成
-# `liuhao` 可执行文件。
-liuhao = "gateway.__main__:main"
+# `jarvis` 可执行文件。
+jarvis = "gateway.__main__:main"
 
 [tool.setuptools]
 # 显式声明 src-layout 包发现：与 setuptools 的自动探测结果一致（wheel

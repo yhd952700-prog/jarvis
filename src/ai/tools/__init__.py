@@ -1,4 +1,4 @@
-"""Tool framework for LiuHao AI OS.
+"""Tool framework for Jarvis AI OS.
 
 Provides a complete tool execution system with:
 
@@ -46,7 +46,7 @@ from .executor import (
 
 # Legacy kernel-backed tool surface (formerly ``src/ai/tools.py``; moved into
 # this package as ``kernel_tools.py`` because a same-named package shadows a
-# same-named module). ``liuhao.py`` imports these from the package root.
+# same-named module). ``jarvis.py`` imports these from the package root.
 from .kernel_tools import (
     build_tool_prompt,
     get_personal_context,

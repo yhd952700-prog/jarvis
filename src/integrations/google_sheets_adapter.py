@@ -2,7 +2,7 @@
 
 走 Google Sheets API v4 官方接口（``https://sheets.googleapis.com/v4``），
 凭据**复用** ``google_workspace.py`` 的既有 Google 凭据链：同一个 OAuth
-access token、同一个环境变量 ``LIUHAO_GOOGLE_ACCESS_TOKEN``，不另起
+access token、同一个环境变量 ``JARVIS_GOOGLE_ACCESS_TOKEN``，不另起
 凭据体系（token 需带 spreadsheets 作用域，由机主在设置页授权时一并授予）。
 
 能力：
@@ -97,7 +97,7 @@ class GoogleSheetsAdapter(BaseIntegrationAdapter):
         if not token:
             raise IntegrationError(
                 "Google 账号还没接通：请先在设置 → 连接里完成 Google 授权"
-                "（或填 LIUHAO_GOOGLE_ACCESS_TOKEN），再使用电子表格。",
+                "（或填 JARVIS_GOOGLE_ACCESS_TOKEN），再使用电子表格。",
                 adapter_name=self.config.name,
             )
         return token

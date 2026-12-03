@@ -3,10 +3,10 @@
 复用已有的 ``src.integrations.github_adapter.GitHubAdapter``（官方
 GitHub REST API，``https://api.github.com``），只做**读**：
 仓库动态、issue / PR 状态能查、能报。**不做写操作**（不开 issue、
-不合 PR、不推代码——写操作走 Joseph 自己在 GitHub 上的正常流程，
+不合 PR、不推代码——写操作走 Hughes 自己在 GitHub 上的正常流程，
 机器人代写要另立审批，本轮不做）。
 
-凭证优先认环境变量 ``LIUHAO_GITHUB_TOKEN``（Joseph 的个人访问令牌，
+凭证优先认环境变量 ``JARVIS_GITHUB_TOKEN``（Hughes 的个人访问令牌，
 建议只给 ``read-only`` 权限；只判断“配了没有”，不读出、不记录、
 不返回 token 本身）。PAT 未配时落到连接中心 github 连接（OAuth 路，
 ``owner_access_token`` 取裸 token；GitHub token 默认不过期）。
@@ -23,7 +23,7 @@ import os
 from typing import Any, Dict, List, Optional
 
 #: 凭证环境变量（只判断“配了没有”）。
-GITHUB_TOKEN_ENV = "LIUHAO_GITHUB_TOKEN"
+GITHUB_TOKEN_ENV = "JARVIS_GITHUB_TOKEN"
 
 
 def _env(name: str) -> str:
@@ -62,7 +62,7 @@ def github_status(center: Any = None) -> Dict[str, Any]:
         "setup_steps": [
             "在 GitHub → Settings → Developer settings → Personal access tokens"
             " 建一个令牌，建议只勾读权限（repo:read / issues:read），不要给写权限。",
-            "把令牌填进部署环境的 LIUHAO_GITHUB_TOKEN（不要发给任何人、不要写进代码）。",
+            "把令牌填进部署环境的 JARVIS_GITHUB_TOKEN（不要发给任何人、不要写进代码）。",
             "在设置 → 连接里填要看的仓库（形如 owner/repo），不填就只看自己的公开动态。",
             "摘要是只读的：能查仓库、issue、PR 的状态，不能代你开 issue、合 PR、推代码。",
         ],
@@ -90,12 +90,12 @@ def _default_client(center: Any = None) -> Any:
             token = center.owner_access_token("github")
         except Exception as exc:
             raise RuntimeError(
-                "GitHub 还没接通：请先把个人访问令牌填进 LIUHAO_GITHUB_TOKEN，"
+                "GitHub 还没接通：请先把个人访问令牌填进 JARVIS_GITHUB_TOKEN，"
                 "或在连接中心连 GitHub（OAuth）。"
             ) from exc
     if not token:
         raise RuntimeError(
-            "GitHub 还没接通：请先把个人访问令牌填进 LIUHAO_GITHUB_TOKEN。"
+            "GitHub 还没接通：请先把个人访问令牌填进 JARVIS_GITHUB_TOKEN。"
         )
     from .base_adapter import AuthType, IntegrationConfig
     from .github_adapter import GitHubAdapter

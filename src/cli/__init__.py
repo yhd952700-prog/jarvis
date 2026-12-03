@@ -1,4 +1,4 @@
-"""LiuHao AI OS developer CLI / SDK entry point.
+"""Jarvis AI OS developer CLI / SDK entry point.
 
 Expanded CLI with comprehensive command modules for agent management,
 memory operations, health checks, cost tracking, backup management,
@@ -78,7 +78,7 @@ def build_parser() -> argparse.ArgumentParser:
         Configured argparse.ArgumentParser instance.
     """
     parser = argparse.ArgumentParser(
-        prog="liuhao-cli",
+        prog="jarvis-cli",
         description="Jarvis · 贾维斯 Command Line Interface",
     )
     sub = parser.add_subparsers(dest="command", required=True)

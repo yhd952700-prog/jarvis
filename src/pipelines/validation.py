@@ -1,5 +1,5 @@
 """
-Data validation stages for LiuHao AI OS pipelines.
+Data validation stages for Jarvis AI OS pipelines.
 
 Provides validation stages that check data quality and produce
 validation reports with errors and warnings.

@@ -259,7 +259,7 @@ L3 能力域       "code-generation"      ──┘
 1. `gpt-5@provider-a`（首选）→ 熔断则
 2. `gpt-5@provider-b`（跨提供商同模型）→ 熔断则
 3. `claude-code@provider-c`（替代模型）→ 熔断则
-4. 本地小模型 `liuhao-code-mini`（兜底，能力降级但可用）→ 也挂则
+4. 本地小模型 `jarvis-code-mini`（兜底，能力降级但可用）→ 也挂则
 5. 返回缓存的相似历史结果 + 明确告知用户降级
 
 ```python
@@ -267,7 +267,7 @@ FALLBACK_CHAIN = [
     ("gpt-5", "provider-a"),
     ("gpt-5", "provider-b"),
     ("claude-code", "provider-c"),
-    ("liuhao-code-mini", "local"),
+    ("jarvis-code-mini", "local"),
 ]
 
 def routed_completion(prompt: str):
@@ -311,7 +311,7 @@ circuits:
     failure_rate_threshold: 0.9      # 本地兜底尽量不断
 
 fallback_chains:
-  code-generation: ["gpt-5@provider-a", "gpt-5@provider-b", "claude-code@provider-c", "liuhao-code-mini@local"]
+  code-generation: ["gpt-5@provider-a", "gpt-5@provider-b", "claude-code@provider-c", "jarvis-code-mini@local"]
   summarization:   ["gpt-5-mini@provider-a", "claude-haiku@provider-c"]
 
 metrics:

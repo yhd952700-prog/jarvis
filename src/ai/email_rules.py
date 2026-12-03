@@ -2,7 +2,7 @@
 
 链路（全部可离线测）：
 - 规则：发件人/主题/正文关键词或主题正则命中 -> 自动开任务；
-- 开任务：经 ``src.workflow.store`` 建一份**草稿计划**（等 Joseph 批了
+- 开任务：经 ``src.workflow.store`` 建一份**草稿计划**（等 Hughes 批了
   再执行，和例程建计划同一条路），标题带邮件主题，步骤里留痕；
 - 摘要：规则要求回摘要时才需要模型。没有模型（``summarizer=None``）
   就老实记 ``summary_status="unavailable_no_model"``，不编摘要；
@@ -10,12 +10,12 @@
 
 邮箱接入（完善第二轮 A4 已接线）：轮询器 :func:`poll_gmail_once` 经
 ``src.integrations.google_workspace.GmailClient``（Gmail 官方 API，
-OAuth token 只认 ``LIUHAO_GOOGLE_ACCESS_TOKEN`` 环境变量）拉未读邮件
-喂给 :func:`process_incoming_email`；本地排程器任务 ``liuhao.email.poll``
+OAuth token 只认 ``JARVIS_GOOGLE_ACCESS_TOKEN`` 环境变量）拉未读邮件
+喂给 :func:`process_incoming_email`；本地排程器任务 ``jarvis.email.poll``
 周期调用它。两道开关缺一不动：
 
 - Google token 没配 -> 如实报未接通，不拉邮件、不编状态；
-- ``LIUHAO_EMAIL_RULES_ENABLED`` 没开（默认关）-> 轮询直接跳过。
+- ``JARVIS_EMAIL_RULES_ENABLED`` 没开（默认关）-> 轮询直接跳过。
 
 接通状态见 :func:`mailbox_status`：它只转述 Google 接入层的真实状态，
 没接通之前，任何地方都不得写“已接通邮箱”。
@@ -39,7 +39,7 @@ from src.common.engines import data_dir
 logger = logging.getLogger(__name__)
 
 #: 规则落盘：环境变量可覆盖位置；默认 data/email_rules.json。
-RULES_FILE_ENV = "LIUHAO_EMAIL_RULES_FILE"
+RULES_FILE_ENV = "JARVIS_EMAIL_RULES_FILE"
 _DEFAULT_RULES_PATH = data_dir() / "email_rules.json"
 
 #: 邮箱还没接：配置入口只报状态，不编“已接通”。
@@ -50,7 +50,7 @@ MAILBOX_NOT_CONNECTED = (
 )
 
 #: 规则轮询开关的环境变量：默认关，开了才真的拉邮件建草稿计划。
-EMAIL_RULES_ENABLED_ENV = "LIUHAO_EMAIL_RULES_ENABLED"
+EMAIL_RULES_ENABLED_ENV = "JARVIS_EMAIL_RULES_ENABLED"
 
 
 def email_rules_enabled() -> bool:
@@ -345,7 +345,7 @@ def _audit_email(
 # ---------------------------------------------------------------------------
 
 #: 已处理过的 Gmail 消息 id 落盘：同一封未读邮件不能每轮都重建一遍计划。
-SEEN_FILE_ENV = "LIUHAO_EMAIL_RULES_SEEN_FILE"
+SEEN_FILE_ENV = "JARVIS_EMAIL_RULES_SEEN_FILE"
 _DEFAULT_SEEN_PATH = data_dir() / "email_rules_seen.json"
 _SEEN_CAP = 500
 
@@ -383,10 +383,10 @@ def poll_gmail_once(
     owner_account_id: str = "root",
     max_results: int = 10,
 ) -> Dict[str, Any]:
-    """轮询一次 Gmail 未读并按规则处理（排程器 ``liuhao.email.poll`` 调用）。
+    """轮询一次 Gmail 未读并按规则处理（排程器 ``jarvis.email.poll`` 调用）。
 
     两道开关缺一不动，且都如实回报原因，不假装跑过：
-    ``LIUHAO_EMAIL_RULES_ENABLED`` 没开 -> ``reason="disabled"``；
+    ``JARVIS_EMAIL_RULES_ENABLED`` 没开 -> ``reason="disabled"``；
     Google token 没配 -> ``reason="not_configured"``。
 
     只拉邮件头 + 摘要（GmailClient 的既有口径，不全文拉正文）；处理过

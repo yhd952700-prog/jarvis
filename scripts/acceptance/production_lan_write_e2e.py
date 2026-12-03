@@ -111,7 +111,7 @@ class ProductionLanInstance:
     """隔离的生产模式实例：临时数据目录 + 随机端口 + 显式对外绑定。"""
 
     def __init__(self, lan: str) -> None:
-        self.root = Path(tempfile.mkdtemp(prefix="liuhao-lan-e2e-"))
+        self.root = Path(tempfile.mkdtemp(prefix="jarvis-lan-e2e-"))
         self.port = allocate_port()
         self.lan = lan
         self.loopback_base = f"http://127.0.0.1:{self.port}"
@@ -121,12 +121,12 @@ class ProductionLanInstance:
         self._log = None
         self.env = os.environ.copy()
         for name in (
-            "LIUHAO_HUMAN_IDENTITIES_DB",
-            "LIUHAO_DATA_DIR",
-            "LIUHAO_INSTANCE_DIR",
-            "LIUHAO_LOG_DIR",
-            "LIUHAO_LISTEN_PORT",
-            "LIUHAO_LISTEN_HOST",
+            "JARVIS_HUMAN_IDENTITIES_DB",
+            "JARVIS_DATA_DIR",
+            "JARVIS_INSTANCE_DIR",
+            "JARVIS_LOG_DIR",
+            "JARVIS_LISTEN_PORT",
+            "JARVIS_LISTEN_HOST",
             "PORT",
             "HOST",
         ):
@@ -136,25 +136,25 @@ class ProductionLanInstance:
                 "APP_ENV": "production",
                 "HOST": "0.0.0.0",
                 "PORT": str(self.port),
-                "LIUHAO_HUMAN_IDENTITIES_BACKEND": "file",
-                "LIUHAO_HUMAN_IDENTITIES_FILE": str(self.root / "identities.json"),
-                "LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY": f"lan-e2e-{os.urandom(8).hex()}",
-                "LIUHAO_AUTH_SECRETS_FILE": str(self.root / "auth_secrets.json"),
-                "LIUHAO_JWT_SECRET": os.urandom(32).hex(),
+                "JARVIS_HUMAN_IDENTITIES_BACKEND": "file",
+                "JARVIS_HUMAN_IDENTITIES_FILE": str(self.root / "identities.json"),
+                "JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY": f"lan-e2e-{os.urandom(8).hex()}",
+                "JARVIS_AUTH_SECRETS_FILE": str(self.root / "auth_secrets.json"),
+                "JARVIS_JWT_SECRET": os.urandom(32).hex(),
                 "AUDIT_DB_PATH": str(self.root / "audit_store.db"),
-                "LIUHAO_MODEL_CONFIG_DB": str(self.root / "models.sqlite3"),
-                "LIUHAO_MODEL_CONFIG_KEY": "lan-e2e-model-key",
-                "LIUHAO_WORKSPACE_ROOT": str(self.root / "workspace"),
+                "JARVIS_MODEL_CONFIG_DB": str(self.root / "models.sqlite3"),
+                "JARVIS_MODEL_CONFIG_KEY": "lan-e2e-model-key",
+                "JARVIS_WORKSPACE_ROOT": str(self.root / "workspace"),
                 "PERSONAL_CONTEXT_DB_PATH": str(self.root / "personal_context.sqlite3"),
                 "CONVERSATION_DB_PATH": str(self.root / "conversations.sqlite3"),
-                "LIUHAO_LOG_DIR": str(self.root / "logs"),
-                "LIUHAO_ACCOUNT_USAGE_DB": str(self.root / "usage.sqlite3"),
-                "LIUHAO_ACCOUNT_MEMORY_DB": str(self.root / "memory.sqlite3"),
-                "LIUHAO_ACCOUNT_BACKUP_DB": str(self.root / "backup.sqlite3"),
-                "LIUHAO_ACCOUNT_SETTINGS_FILE": str(self.root / "account_settings.json"),
-                "LIUHAO_DATA_DIR": str(self.root / "data"),
-                "LIUHAO_INSTANCE_DIR": str(self.root),
-                "LIUHAO_ALLOW_REMOTE_RECOVERY": "0",
+                "JARVIS_LOG_DIR": str(self.root / "logs"),
+                "JARVIS_ACCOUNT_USAGE_DB": str(self.root / "usage.sqlite3"),
+                "JARVIS_ACCOUNT_MEMORY_DB": str(self.root / "memory.sqlite3"),
+                "JARVIS_ACCOUNT_BACKUP_DB": str(self.root / "backup.sqlite3"),
+                "JARVIS_ACCOUNT_SETTINGS_FILE": str(self.root / "account_settings.json"),
+                "JARVIS_DATA_DIR": str(self.root / "data"),
+                "JARVIS_INSTANCE_DIR": str(self.root),
+                "JARVIS_ALLOW_REMOTE_RECOVERY": "0",
                 "AI_PROVIDER_TYPE": "mock",
             }
         )

@@ -1,5 +1,5 @@
 """
-Test Coverage Configuration for LiuHao AI OS
+Test Coverage Configuration for Jarvis AI OS
 
 Defines coverage settings, exclusions, and reporting options.
 
@@ -49,7 +49,7 @@ coverage = {
     },
     "html": {
         "directory": "tests/output/coverage_html",
-        "title": "LiuHao AI OS Coverage Report",
+        "title": "Jarvis AI OS Coverage Report",
     },
     "xml": {
         "output": "tests/output/coverage.xml",

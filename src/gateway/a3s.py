@@ -2,13 +2,13 @@
 
 本模块集中实现 0.4.6-big 补齐七件的后端能力（B 组随后做界面），与
 ``a2a.py`` / ``a2b.py`` 同款做法：新增的小状态统一存在一份
-``a3s_state.json``（``LIUHAO_A3S_STATE_FILE`` 可覆盖，默认走数据根目录），
+``a3s_state.json``（``JARVIS_A3S_STATE_FILE`` 可覆盖，默认走数据根目录），
 写时用 ``atomic_write_text`` + 文件锁；凡是“没配好、没接通、没数据”的
 情况一律返回老实空状态，绝不编数字。
 
 七件（与任务书一一对应）：
-1. 自定义第三方模型地址：待确认 → Joseph 亲手确认 → 才写进模型配置库。
-   自定义地址只活在 Joseph 自己的配置里，绝不写进
+1. 自定义第三方模型地址：待确认 → Hughes 亲手确认 → 才写进模型配置库。
+   自定义地址只活在 Hughes 自己的配置里，绝不写进
    ``TRUSTED_VENDOR_HOSTS`` / 出站登记表代码（本模块不碰那两处）；
    Key 用模型配置库同款 AES-256-GCM 加密存放，永不显示全；
    备份/迁移导出时自定义端点整条剔除（见 ``custom_endpoints_backup_view``）。
@@ -24,7 +24,7 @@
    ``AUTO_ROLLBACK_GAP``。
 5. 每人用量封顶（已改口径）：子账号不设任何上限；只落主账号自己的总上限。
    复用 A2a 的用量口径（``account_usage`` 真实账本 + ``BillingEngine`` 定价），
-   超了就停并经 ``report_stuck`` 告诉 Joseph。本轮已接进聊天热路径：
+   超了就停并经 ``report_stuck`` 告诉 Hughes。本轮已接进聊天热路径：
    ``chat.py._enforce_usage_caps`` 在生成前调 ``owner_cap_allows_call``
    （主账号总上限）与 ``a2a.bot_cap_status``（per-Bot 上限），到上限返回
    429 拦截；判断一律用无副作用的状态函数，通知只由显式检查发。6. 声音认人：声纹已落地（见 ``VOICEPRINT_STATUS``：本机 sherpa-onnx
@@ -71,11 +71,11 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/v1/a3s", tags=["a3s"])
 
-_STATE_ENV = "LIUHAO_A3S_STATE_FILE"
+_STATE_ENV = "JARVIS_A3S_STATE_FILE"
 _state_lock = threading.Lock()
 
 #: 备份/迁移导出里自定义端点的处理：整条剔除（Key 与地址都不进包），
-#: 换机后 Joseph 在设置里重新添加、重新确认一次。
+#: 换机后 Hughes 在设置里重新添加、重新确认一次。
 CUSTOM_ENDPOINT_EXPORT_NOTE = (
     "自定义模型地址与 Key 不进备份/迁移包（整条剔除）：换机后请在设置 → "
     "模型与 Key 里重新添加一次地址和 Key，并点确认生效。"
@@ -118,7 +118,7 @@ VOICEPRINT_STATUS = {
     ),
 }
 
-#: 第 5 件：子账号不设上限的书面规矩（Joseph 2026-11-14 ~09:26 拍板）。
+#: 第 5 件：子账号不设上限的书面规矩（Hughes 2026-11-14 ~09:26 拍板）。
 CAP_POLICY = {
     "owner_total_cap": (
         "只对主账号自己设每月总花费上限（他自己的 Key、他自己的调用）。"
@@ -264,11 +264,11 @@ def _public_endpoint(record: Dict[str, Any]) -> Dict[str, Any]:
 
 def add_custom_endpoint(owner: str, name: str, base_url: str, model: str,
                         api_key: str, *, provider: str = "openai") -> Dict[str, Any]:
-    """新增自定义地址：先是“待确认”，Joseph 点确认才生效。
+    """新增自定义地址：先是“待确认”，Hughes 点确认才生效。
 
     Key 用模型配置库同款 AES-256-GCM（``ModelConfigStore._encrypt_secret``，
     AAD 绑本次记录 id）加密后才落盘；明文只在内存里停留这一调用。
-    自定义地址只活在 Joseph 自己的配置里：本函数不写
+    自定义地址只活在 Hughes 自己的配置里：本函数不写
     ``TRUSTED_VENDOR_HOSTS``、不出站登记表，什么代码名单都不动。
     """
     clean_name, url, clean_model, raw_key = _validate_custom_endpoint(
@@ -318,7 +318,7 @@ def list_custom_endpoints(owner: str) -> List[Dict[str, Any]]:
 
 
 def confirm_custom_endpoint(owner: str, endpoint_id: str) -> Dict[str, Any]:
-    """Joseph 亲手确认一次：才把地址 + Key 写进模型配置库，正式生效。
+    """Hughes 亲手确认一次：才把地址 + Key 写进模型配置库，正式生效。
 
     确认成功后，待确认记录里的 Key 密文立即删掉（Key 只留在模型配置库
     的加密字段里，不在两处各存一份）；确认失败（例如 Key 形态不对）
@@ -535,7 +535,7 @@ def _is_correction(entry: Dict[str, Any]) -> bool:
 
 
 def record_correction(owner: str, old_text: str, corrected_text: str) -> Dict[str, Any]:
-    """Joseph 说“你刚才说错了，应该是 X”：认错、记进记忆主线。
+    """Hughes 说“你刚才说错了，应该是 X”：认错、记进记忆主线。
 
     纠正本身是一条记忆（source=correction，tags 带 correction 与
     ``corrects:<原说法>``），正文就是纠正后的说法；原来那条旧说法
@@ -742,7 +742,7 @@ def remember_chat_note(
     """聊天里一句话值得记住：点“记一句”就写进记忆主线。
 
     只写**自己**的记忆。来源固定是 `conversation`，标签写清出处——
-    哪次聊天（对话名/群名）+ 谁说的（Joseph / Bot 名），不记没出处的
+    哪次聊天（对话名/群名）+ 谁说的（Hughes / Bot 名），不记没出处的
     假记忆；同一句（同账号、同正文、同来源）已经记过就不再造一条，
     老实返回已有的那条并说“这句已经记过了”。
 
@@ -754,7 +754,7 @@ def remember_chat_note(
 
     clean = normalize_required_text(text, "要记住的话", max_chars=8000).strip()
     chat = normalize_required_text(chat_name, "对话名", max_chars=128).strip() if str(chat_name or "").strip() else "贾维斯"
-    who = normalize_required_text(speaker, "说话人", max_chars=64).strip() if str(speaker or "").strip() else "Joseph"
+    who = normalize_required_text(speaker, "说话人", max_chars=64).strip() if str(speaker or "").strip() else "Hughes"
     kind = "群聊" if is_group else "对话"
     tags = [f"{kind}：{chat}", f"{who}说的"]
     with _connect() as connection:
@@ -858,8 +858,8 @@ _ROLLBACK_LOOP_GUARD_MINUTES = 10
 def _with_real_port_check(checks: List[Dict[str, Any]], listen_port: int) -> List[Dict[str, Any]]:
     """把自检里的端口项换成对真实监听端口的探测。
 
-    ``run_startup_checks`` 只认 ``LIUHAO_PORT`` / ``PORT`` / 8765，不知道
-    桌面壳实际监听的 ``LIUHAO_LISTEN_PORT``（如 8137）；开机自检跑在网关
+    ``run_startup_checks`` 只认 ``JARVIS_PORT`` / ``PORT`` / 8765，不知道
+    桌面壳实际监听的 ``JARVIS_LISTEN_PORT``（如 8137）；开机自检跑在网关
     已经监听之后，用真实端口重算才不会误判“网关没起来”。
     """
     import socket
@@ -896,7 +896,7 @@ def startup_self_check_and_rollback(*, listen_port: Optional[int] = None) -> Dic
     """开机自检 + 坏了自动回滚（接进 ``main._warm_chat_stack`` 的后台步）。
 
     调用点在网关已经开始监听、首屏发出去之后（后台预热线程），端口自检
-    用真实监听端口（main 传进来的 ``LIUHAO_LISTEN_PORT`` 优先）重算，不会
+    用真实监听端口（main 传进来的 ``JARVIS_LISTEN_PORT`` 优先）重算，不会
     在“还没开始监听”时误判成网关没起来。
 
     只有自检 ``fail`` 才回滚；``not_configured``（没配模型）不回滚。
@@ -1053,7 +1053,7 @@ def _owner_cap_evaluation(owner: str, *, month: Optional[str] = None) -> Dict[st
 
 
 def check_owner_monthly_cap(owner: str, *, month: Optional[str] = None) -> Dict[str, Any]:
-    """查主账号本月是否到了总上限：到了就停，并给 Joseph 一条“到上限停了”的通知。
+    """查主账号本月是否到了总上限：到了就停，并给 Hughes 一条“到上限停了”的通知。
 
     判断复用无副作用的 ``_owner_cap_evaluation``；本函数只在“到了”时多发
     一次通知。显式检查（设置 / 用量页）调本函数；聊天热路径调
@@ -1355,7 +1355,7 @@ class CustomEndpointBody(BaseModel):
 @router.post("/models/custom")
 def http_add_custom_endpoint(body: CustomEndpointBody,
                              context: AccountContext = Depends(_principal)) -> Dict[str, Any]:
-    """新增自定义第三方模型地址（待确认；Joseph 点确认才生效）。"""
+    """新增自定义第三方模型地址（待确认；Hughes 点确认才生效）。"""
     try:
         return add_custom_endpoint(context.principal, body.name, body.base_url,
                                    body.model, body.api_key)
@@ -1424,7 +1424,7 @@ class CorrectionUpdateBody(BaseModel):
 @router.post("/memory/corrections")
 def http_record_correction(body: CorrectionBody,
                            context: AccountContext = Depends(_principal)) -> Dict[str, Any]:
-    """记一次纠正：Joseph 说“你刚才说错了，应该是 X”。"""
+    """记一次纠正：Hughes 说“你刚才说错了，应该是 X”。"""
     try:
         return record_correction(context.principal, body.old_text, body.corrected_text)
     except ValueError as exc:

@@ -1,7 +1,7 @@
 {
   "_comment": [
     "示例文件：复制为 config/human_identities.json 后编辑，并把环境变量",
-    "LIUHAO_HUMAN_IDENTITIES_FILE 指向它。只有这里登记的人员才会被内核",
+    "JARVIS_HUMAN_IDENTITIES_FILE 指向它。只有这里登记的人员才会被内核",
     "视为已核验，并被允许批准 HIGH/CRITICAL 级别的高危动作。",
     "登记请用 scripts/register_human_identity.py —— 它会写入本文件并验证闭环。",
     "下面是一条占位记录，请在部署时替换为实际人员。"

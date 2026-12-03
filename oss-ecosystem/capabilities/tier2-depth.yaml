@@ -1,4 +1,4 @@
-# 《鎏灏全球开源能力数据库》—— tier2 深度分析（Oss-Thicken 任务产出）
+# 《贾维斯全球开源能力数据库》—— tier2 深度分析（Oss-Thicken 任务产出）
 # 对应基因见每条 gene 字段。数据来源：state/scan-20260913T210132Z.json（657 去重池）
 #          + api.github.com/repos/<repo> 实时二次核实（stars/license/pushed_at，2026-09-15 真发请求）
 # 核实时间：2026-09-15
@@ -24,7 +24,7 @@ entries:
       对比 tier1 已登记的 PaddleOCR（同样 adopt，偏中文与端到端检测+识别），
       tesseract 是更底层的引擎，二者可互为后备而非竞争。
       直接补 Perception 内核"文档图像前置解析"这道多模态输入的第一关。
-    enhances_liuhao: "yes"
+    enhances_jarvis: "yes"
     absorbable: >
       OCR 识别与版面分析引擎本体（含 LSTM 识别器与语言模型加载），
       不是把整个仓库 vendoring 进产品，而是作为 perception 内核的图像→文本解析后端接入。
@@ -56,10 +56,10 @@ entries:
     technical_value: >
       核心是 PagedAttention：把 KV cache 像操作系统虚拟内存一样分页，
       显存碎片近乎归零，同等 GPU 下并发比朴素实现高数倍。
-      这正好补 deployment 基因"缺 GPU/model serving 的部署形态"——鎏灏当前推理走本地
+      这正好补 deployment 基因"缺 GPU/model serving 的部署形态"——贾维斯当前推理走本地
       llama.cpp（tier1 adopt），但缺少高并发、显存受控的服务化形态。
       vllm 自托管、不托管外部，守人类主权红线。
-    enhances_liuhao: "yes"
+    enhances_jarvis: "yes"
     absorbable: >
       服务化推理的连续批处理与 KV cache 分页调度思想，
       可作为 execution 内核的本地推理后端（与 llama.cpp 分工：轻量本地 vs 高并发服务）。
@@ -91,9 +91,9 @@ entries:
       把向量检索直接做进已有的关系数据库，省去独立向量服务，
       并可与业务表的 SQL 过滤、事务、权限天然联动。
       这正好对应 data 基因"缺跨进程共享状态层（无 Redis）"的另一半——
-      若鎏灏未来引入 Postgres，pgvector 让 Memory 内核的向量检索与业务数据同库同事务，
+      若贾维斯未来引入 Postgres，pgvector 让 Memory 内核的向量检索与业务数据同库同事务，
       比 tier1 的 faiss（进程内库）更利于跨进程共享与一致性。
-    enhances_liuhao: "partial"
+    enhances_jarvis: "partial"
     absorbable: >
       向量索引（HNSW / IVFFlat）与相似度算子，作为 Memory 内核可选的检索后端，
       不是引入整套 Postgres 运维——仅当本仓确用 Postgres 时才成立。
@@ -125,8 +125,8 @@ entries:
     technical_value: >
       以反向代理 + 策略的方式在"真实投递"之前拦截未认证请求，
       正好补 safety 基因"Network 内核改为真实投递后，出向管控成为新空白"的认证侧。
-      关键：它是自托管、OpenID Certified、凭证留在鎏灏侧，不托管给外部 SaaS（R4 友好）。
-    enhances_liuhao: "partial"
+      关键：它是自托管、OpenID Certified、凭证留在贾维斯侧，不托管给外部 SaaS（R4 友好）。
+    enhances_jarvis: "partial"
     absorbable: >
       认证网关的接线模式与策略表达（谁能在什么条件下访问什么），
       可作为 security 内核出向/入向管控的对照，不是整体引入。
@@ -159,7 +159,7 @@ entries:
       正好补 automation 基因"浏览器/桌面侧执行面为空"——它的库生态（Selenium/Playwright 等）
       提供真实 GUI/浏览器动作面，且天然有步骤级日志与失败定位。
       与 tier1 的 agent-browser（仅浏览器）相比覆盖桌面与更完整的 RPA 编排。
-    enhances_liuhao: "partial"
+    enhances_jarvis: "partial"
     absorbable: >
       关键字驱动的执行编排与步骤级日志/回放机制，
       可作为 ActionExecutor 的真实世界动作面后端，不是引入整套 RPA 平台。

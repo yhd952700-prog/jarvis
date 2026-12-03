@@ -1,5 +1,5 @@
 # =============================================================================
-# LiuHao AI OS — Prometheus 监控配置 (prometheus.yml)
+# Jarvis AI OS — Prometheus 监控配置 (prometheus.yml)
 # =============================================================================
 # 用途：
 #   Prometheus 主配置：定义抓取目标、采集间隔、告警规则加载与 Alertmanager
@@ -7,7 +7,7 @@
 #   使用。
 #
 # 核心抓取目标：
-#   - liuhao-app      应用指标（默认 :9090/metrics，METRICS_PORT 可改）
+#   - jarvis-app      应用指标（默认 :9090/metrics，METRICS_PORT 可改）
 #   - node-exporter   宿主机 CPU/内存/磁盘/网络
 #   - postgres-exp.   PostgreSQL 连接数/慢查询/复制延迟
 #   - redis-exporter  Redis 内存/命中率/慢日志
@@ -25,9 +25,9 @@ global:
   scrape_timeout: 10s
   evaluation_interval: 15s          # 告警规则评估周期
   external_labels:
-    cluster: liuhao-prod
+    cluster: jarvis-prod
     environment: production
-    monitor: liuhao-prometheus
+    monitor: jarvis-prometheus
 
 # -----------------------------------------------------------------------------
 # 告警规则与 Alertmanager
@@ -50,7 +50,7 @@ alerting:
 scrape_configs:
 
   # --- 应用主服务：业务指标（请求延迟、LLM 调用、成本、agent 运行） ---
-  - job_name: liuhao-app
+  - job_name: jarvis-app
     scrape_interval: 15s
     metrics_path: /metrics
     scheme: http
@@ -58,7 +58,7 @@ scrape_configs:
       - targets:
           - app:9090                # docker-compose 服务名:METRICS_PORT
         labels:
-          service: liuhao-app
+          service: jarvis-app
           tier: backend
     relabel_configs:
       - source_labels: [__address__]
@@ -141,9 +141,9 @@ scrape_configs:
       module: [http_2xx]
     static_configs:
       - targets:
-          - https://ai.liuhao.example.com/healthz
-          - https://ai.liuhao.example.com/readyz
-          - https://ai.liuhao.example.com/
+          - https://ai.jarvis.example.com/healthz
+          - https://ai.jarvis.example.com/readyz
+          - https://ai.jarvis.example.com/
         labels:
           service: blackbox
     relabel_configs:

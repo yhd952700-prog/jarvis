@@ -15,7 +15,7 @@
 
 隔离约定
 --------
-``LIUHAO_ALERTS_STORE_PATH`` 经 monkeypatch 指向 ``tmp_path``，绝不会碰真实告警库。
+``JARVIS_ALERTS_STORE_PATH`` 经 monkeypatch 指向 ``tmp_path``，绝不会碰真实告警库。
 鉴权走真实 bearer 令牌（与网关 validator 同一签发/校验路径），不是 stub。
 """
 
@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import os
 
-os.environ.setdefault("LIUHAO_WORKSPACE_ROOT", os.environ.get("LIUHAO_WORKSPACE_ROOT", ""))
+os.environ.setdefault("JARVIS_WORKSPACE_ROOT", os.environ.get("JARVIS_WORKSPACE_ROOT", ""))
 
 import pytest
 from fastapi.testclient import TestClient
@@ -57,7 +57,7 @@ _BENIGN_SNAPSHOT = {
 @pytest.fixture(autouse=True)
 def _isolate(tmp_path, monkeypatch):
     """每用例独立临时告警库；绝不会写真实 store。"""
-    monkeypatch.setenv("LIUHAO_ALERTS_STORE_PATH", str(tmp_path / "alerts.json"))
+    monkeypatch.setenv("JARVIS_ALERTS_STORE_PATH", str(tmp_path / "alerts.json"))
     yield
 
 

@@ -4,7 +4,7 @@ Four independent gaps, each pinned by a real-behaviour test:
 
 1. ``/v1/metrics/prometheus`` and ``/v1/ready/subsystems`` were reachable with no
    auth at all. The metrics scrape now *always* requires the configured
-   ``LIUHAO_METRICS_TOKEN`` (no "private source is trusted" fallback); the
+   ``JARVIS_METRICS_TOKEN`` (no "private source is trusted" fallback); the
    subsystem report sits behind the same human-principal gate as every other
    read surface.
 2. ``/v1/events/history`` reads the durable audit store instead of pretending the
@@ -30,7 +30,7 @@ from src.gateway.models import pricing_status
 from src.gateway.observability import METRICS_TOKEN_ENV, _authorize_metrics
 from src.security.posture import (
     ENVIRONMENT_ENV,
-    LIUHAO_ENV,
+    JARVIS_ENV,
     STRICT_ENV,
     PostureUndeterminable,
     describe_posture,
@@ -40,8 +40,8 @@ from src.security.posture import (
 
 @pytest.fixture
 def client(monkeypatch, tmp_path):
-    monkeypatch.setenv("LIUHAO_HUMAN_IDENTITIES_BACKEND", "file")
-    monkeypatch.setenv("LIUHAO_HUMAN_IDENTITIES_FILE", str(tmp_path / "humans.json"))
+    monkeypatch.setenv("JARVIS_HUMAN_IDENTITIES_BACKEND", "file")
+    monkeypatch.setenv("JARVIS_HUMAN_IDENTITIES_FILE", str(tmp_path / "humans.json"))
     import src.kernels.identity as identity_module
 
     monkeypatch.setattr(identity_module, "_global_manager", None)
@@ -109,7 +109,7 @@ class TestMetricsScrapeRestriction:
         assert exc.value.status_code == 403
 
         _authorize_metrics(_request("8.8.8.8", {"authorization": "Bearer scrape-secret"}))
-        _authorize_metrics(_request("8.8.8.8", {"x-liuhao-metrics-token": "scrape-secret"}))
+        _authorize_metrics(_request("8.8.8.8", {"x-jarvis-metrics-token": "scrape-secret"}))
 
     def test_endpoint_rejects_unknown_client(self, client, monkeypatch):
         monkeypatch.delenv(METRICS_TOKEN_ENV, raising=False)
@@ -137,7 +137,7 @@ class TestDurableEventHistory:
             "seq": 7,
             "event_id": "e-7",
             "event_type": "execution.execute",
-            "principal_id": "liuhao",
+            "principal_id": "jarvis",
             "scope": "L0",
             "timestamp": 1700000000.0,
             "correlation_id": "c-1",
@@ -211,7 +211,7 @@ class TestModelPricingVisibility:
             "bad": "not-a-number",
             "negative": -1,
         }), encoding="utf-8")
-        monkeypatch.setenv("LIUHAO_MODEL_PRICING_FILE", str(path))
+        monkeypatch.setenv("JARVIS_MODEL_PRICING_FILE", str(path))
         assert pricing_status("local-model")["priced"] is True
         assert pricing_status("bad")["priced"] is False
         assert pricing_status("negative")["priced"] is False
@@ -242,7 +242,7 @@ class TestDescribePostureStrictMode:
         assert report["strict"] is True
         assert report["strict_raised"] is True
         assert report["is_production"] is False
-        assert report["vars"][LIUHAO_ENV] is None
+        assert report["vars"][JARVIS_ENV] is None
 
     def test_fail_closed_primitive_still_raises(self):
         with pytest.raises(PostureUndeterminable):

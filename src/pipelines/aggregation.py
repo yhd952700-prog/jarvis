@@ -1,5 +1,5 @@
 """
-Data aggregation stages for LiuHao AI OS pipelines.
+Data aggregation stages for Jarvis AI OS pipelines.
 
 Provides various aggregation stages that compute summary statistics
 and grouped aggregations over record sets.

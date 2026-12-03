@@ -352,7 +352,7 @@ class TrayStatePoller:
             return
         self._stop.clear()
         self._thread = threading.Thread(
-            target=self._run, name="liuhao-tray-state", daemon=True
+            target=self._run, name="jarvis-tray-state", daemon=True
         )
         self._thread.start()
 

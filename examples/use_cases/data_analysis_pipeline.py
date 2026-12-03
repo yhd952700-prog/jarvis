@@ -1,5 +1,5 @@
 """
-数据分析管道 - LiuHao AI OS 用例示例
+数据分析管道 - Jarvis AI OS 用例示例
 
 本示例演示如何构建一个数据分析 Agent 工作流，功能包括：
 1. 数据加载与预处理
@@ -871,7 +871,7 @@ def generate_sample_data(n_rows: int = 100) -> List[Dict[str, Any]]:
 def main():
     """运行数据分析管道示例。"""
     print("\n" + "█" * 60)
-    print("  LiuHao AI OS - 数据分析管道")
+    print("  Jarvis AI OS - 数据分析管道")
     print("█" * 60)
 
     # ---- 初始化 ----

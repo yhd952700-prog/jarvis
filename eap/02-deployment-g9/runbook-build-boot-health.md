@@ -25,8 +25,8 @@ Confirmed flags / env (grep of `argparse` + `os.environ` in the script):
 |------|--------------|---------|---------|
 | `--host-port` | `G9B_HOST_PORT` | `18000` | host port to publish |
 | `--container-port` | `G9B_CONTAINER_PORT` | `8000` | container-side port (script passes `-e PORT=<this>` explicitly) |
-| `--image` | `G9B_IMAGE` | `liuhao-ai-os:staging` | image tag (local only; never pushed) |
-| `--container` | `G9B_CONTAINER` | `liuhao-staging-verify` | container name |
+| `--image` | `G9B_IMAGE` | `jarvis-ai-os:staging` | image tag (local only; never pushed) |
+| `--container` | `G9B_CONTAINER` | `jarvis-staging-verify` | container name |
 | `--build-timeout` | `G9B_BUILD_TIMEOUT` | `1800` | build timeout (s) |
 | `--health-timeout` | `G9B_HEALTH_TIMEOUT` | `180` | health wait (s) |
 | `--keep-container` | `G9B_KEEP_CONTAINER=1` | off | keep container after run |
@@ -62,30 +62,30 @@ and its `CMD` is `python -m src.gateway`. The healthcheck hits `/v1/health`.
 
 ### 1) Build
 ```bash
-docker build -t liuhao-ai-os:staging -f Dockerfile .
+docker build -t jarvis-ai-os:staging -f Dockerfile .
 # Confirm:
-docker image inspect liuhao-ai-os:staging --format '{{.Id}}|{{.Size}}'
+docker image inspect jarvis-ai-os:staging --format '{{.Id}}|{{.Size}}'
 ```
 
 ### 2) Run on host port 18000, binding the container's 8080 explicitly
 ```bash
-docker run -d --name liuhao-staging-verify \
+docker run -d --name jarvis-staging-verify \
   -p 18000:8080 \
   -e PORT=8080 \
-  -e APP_ENV=staging -e LIUHAO_ENV=staging -e ENVIRONMENT=staging \
-  -e LIUHAO_KERNEL_POLICY_ENFORCE=CRITICAL \
+  -e APP_ENV=staging -e JARVIS_ENV=staging -e ENVIRONMENT=staging \
+  -e JARVIS_KERNEL_POLICY_ENFORCE=CRITICAL \
   -e AUDIT_DB_PATH=/app/data/audit_store.db \
-  -e DATABASE_URL=sqlite:////app/data/liuhao_ai_os.db \
+  -e DATABASE_URL=sqlite:////app/data/jarvis_ai_os.db \
   -e JWT_SECRET_KEY=staging-dev-only-insecure \
   -e LOG_LEVEL=INFO \
-  liuhao-ai-os:staging
+  jarvis-ai-os:staging
 ```
-*(The automated script passes the same env block plus `LIUHAO_ENV`/`ENVIRONMENT`
+*(The automated script passes the same env block plus `JARVIS_ENV`/`ENVIRONMENT`
 and a dev-only `JWT_SECRET_KEY`; the env above is the minimal faithful subset.)*
 
 ### 3) Wait for healthy
 ```bash
-docker inspect -f '{{.State.Health.Status}}' liuhao-staging-verify
+docker inspect -f '{{.State.Health.Status}}' jarvis-staging-verify
 # repeat until it prints "healthy" (give it up to ~60s; start-period 15s)
 ```
 
@@ -100,7 +100,7 @@ All three must return **HTTP 200 with a non-empty body**.
 
 ### 5) Cleanup
 ```bash
-docker stop -t 10 liuhao-staging-verify && docker rm -f liuhao-staging-verify
+docker stop -t 10 jarvis-staging-verify && docker rm -f jarvis-staging-verify
 ```
 
 ---

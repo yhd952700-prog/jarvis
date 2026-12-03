@@ -49,7 +49,7 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/v1/org/templates", tags=["org-templates"])
 
-TEMPLATE_KIND = "liuhao.org.template"
+TEMPLATE_KIND = "jarvis.org.template"
 TEMPLATE_SCHEMA_VERSION = 1
 BUILTIN_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "org_templates_builtin")
 

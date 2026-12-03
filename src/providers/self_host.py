@@ -24,7 +24,7 @@ Now (identical contract to the ``openai`` adapter):
 * the payload methods **fail closed** -- they raise
   :class:`~src.providers.llm_base.ProviderNotConfiguredError` unless the operator
   explicitly opts into simulation with the repo-wide
-  ``LIUHAO_ALLOW_SIMULATED_EXECUTION`` contract (the same switch read by
+  ``JARVIS_ALLOW_SIMULATED_EXECUTION`` contract (the same switch read by
   ``src/kernels/execution``, ``src/ai/providers.py``, ``src/gateway/dashboard.py``
   and the ``openai`` stub -- no second mechanism is invented here);
 * when opted in, the returned payload is labelled ``simulated=True`` and no
@@ -48,7 +48,7 @@ from src.providers.llm_base import LLMProvider, ProviderNotConfiguredError
 #: or demo can flip it for a single call -- the same semantics used by the
 #: ``openai`` stub and the kernel's ``simulated_execution_enabled()``. Kept as a
 #: literal (not imported) so this low-level adapter does not depend upward.
-_SIMULATION_OPT_IN_ENV = "LIUHAO_ALLOW_SIMULATED_EXECUTION"
+_SIMULATION_OPT_IN_ENV = "JARVIS_ALLOW_SIMULATED_EXECUTION"
 _TRUTHY_ENV_VALUES = frozenset({"1", "true", "yes", "on"})
 
 

@@ -1,13 +1,13 @@
 #!/usr/bin/env python
-"""Release manifest signing tool for LiuHao AI OS (Ed25519).
+"""Release manifest signing tool for Jarvis AI OS (Ed25519).
 
 维护者用它做三件事：
 
 * ``keygen``           生成 Ed25519 密钥对（私钥落本机、DPAPI 绑定，不进仓库）
-* ``sign``             给 ``LIUHAO_RELEASE.json`` 的每个发布项写 ``signature``，
+* ``sign``             给 ``JARVIS_RELEASE.json`` 的每个发布项写 ``signature``，
                        并写清单级 ``manifest_signature`` 与递增的 ``sequence``
 * ``export-public-key``导出公钥（PEM 或 base64），用于客户端
-                       ``LIUHAO_UPGRADE_PUBLIC_KEY`` 与公钥轮换记录
+                       ``JARVIS_UPGRADE_PUBLIC_KEY`` 与公钥轮换记录
 
 设计约束（与 ``src/upgrade/downloader.py`` 的校验口径一致）：
 
@@ -16,14 +16,14 @@
 * 签名前先核对清单里的 ``sha256`` / ``size`` 与实际文件一致：不一致就拒绝
   签名，绝不把"另一份文件"签成"这份清单"。
 * 私钥用项目既有的 machine-bound 封装（Windows DPAPI 用户级绑定；非 Windows
-  显式为 ``LIUHAO-RAW-1``），换机/换用户解不开是预期行为。
+  显式为 ``JARVIS-RAW-1``），换机/换用户解不开是预期行为。
 * 私钥目录必须位于仓库之外；工具从不打印私钥内容。
 
 示例::
 
     python scripts/ops/sign_release_manifest.py keygen
     python scripts/ops/sign_release_manifest.py sign \
-        --manifest dist/release/LIUHAO_RELEASE.json --artifact-dir dist/release
+        --manifest dist/release/JARVIS_RELEASE.json --artifact-dir dist/release
     python scripts/ops/sign_release_manifest.py export-public-key --format base64
 """
 
@@ -67,7 +67,7 @@ PUBLIC_B64_NAME = "release-signing.pub.b64"
 
 #: 与项目其它本机绑定密钥一样，用独立 purpose 做 DPAPI entropy：
 #: 同一台机器上的其它密钥解不开这把私钥。
-_KEY_PURPOSE = "liuhao-upgrade-release-signing-v1"
+_KEY_PURPOSE = "jarvis-upgrade-release-signing-v1"
 
 SIGNATURE_ALGORITHM = "ed25519"
 
@@ -80,8 +80,8 @@ def default_key_dir() -> Path:
     """默认私钥目录：用户本机数据目录，永远不在仓库内。"""
     local_app_data = (os.environ.get("LOCALAPPDATA") or "").strip()
     if os.name == "nt" and local_app_data:
-        return Path(local_app_data) / "LiuHao" / "upgrade-signing"
-    return Path.home() / ".config" / "liuhao" / "upgrade-signing"
+        return Path(local_app_data) / "Jarvis" / "upgrade-signing"
+    return Path.home() / ".config" / "jarvis" / "upgrade-signing"
 
 
 def _ensure_outside_repo(key_dir: Path) -> None:
@@ -102,7 +102,7 @@ def _load_private_key(key_path: Path) -> ed25519.Ed25519PrivateKey:
     payload = key_path.read_bytes()
     if not is_machine_bound_payload(payload):
         raise SigningError(
-            "私钥文件缺少本机绑定版本头（LIUHAO-DPAPI-1/LIUHAO-RAW-1），"
+            "私钥文件缺少本机绑定版本头（JARVIS-DPAPI-1/JARVIS-RAW-1），"
             "拒绝把它当成可信私钥使用。请用本工具重新生成。"
         )
     try:

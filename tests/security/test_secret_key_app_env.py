@@ -2,7 +2,7 @@
 
 验收口径
 --------
-1. 旧安装的明文 ``SECRET_KEY`` 在数据目录加载时自动迁移成 ``LIUHAO-DPAPI-1:``；
+1. 旧安装的明文 ``SECRET_KEY`` 在数据目录加载时自动迁移成 ``JARVIS-DPAPI-1:``；
 2. 迁移后进程环境里拿到的仍是**明文**（任何按环境变量读取的代码行为不变）；
 3. 换机器/换用户解不开时：不覆盖原文件、不注入密文冒充密钥、中文告警；
 4. 运维显式注入的不同值优先，不碰文件。
@@ -28,7 +28,7 @@ WINDOWS_ONLY = pytest.mark.skipif(
 
 def _write_env(path, value: str) -> None:
     path.write_text(
-        f"APP_ENV=production\nLIUHAO_JWT_SECRET=jwt-seed\n{SECRET_KEY_ENV}={value}\n",
+        f"APP_ENV=production\nJARVIS_JWT_SECRET=jwt-seed\n{SECRET_KEY_ENV}={value}\n",
         encoding="utf-8",
     )
 

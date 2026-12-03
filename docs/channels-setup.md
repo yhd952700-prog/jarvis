@@ -23,17 +23,17 @@
 ## Telegram
 
 1. 在 Telegram 里找 `@BotFather`，`/newbot` 建一个 Bot，拿到 Bot Token（只显示一次）。
-2. 把 Token 填进部署环境的 `LIUHAO_TELEGRAM_BOT_TOKEN`（不要发给任何人、不要写进代码）。
-3. （建议）在 `@BotFather` 里给 webhook 设一个 Secret Token，填进 `LIUHAO_TELEGRAM_WEBHOOK_SECRET`；Jarvis 只认带这个 Secret 的推送（没配 Secret 时拒绝一切推送）。
-4. 在 Telegram 里给 Bot 发一句话，从收到的更新里找到自己的 chat id，填进 `LIUHAO_TELEGRAM_OWNER_CHAT_ID`——只有这个 id 能点审批、能让 Jarvis 干活。
+2. 把 Token 填进部署环境的 `JARVIS_TELEGRAM_BOT_TOKEN`（不要发给任何人、不要写进代码）。
+3. （建议）在 `@BotFather` 里给 webhook 设一个 Secret Token，填进 `JARVIS_TELEGRAM_WEBHOOK_SECRET`；Jarvis 只认带这个 Secret 的推送（没配 Secret 时拒绝一切推送）。
+4. 在 Telegram 里给 Bot 发一句话，从收到的更新里找到自己的 chat id，填进 `JARVIS_TELEGRAM_OWNER_CHAT_ID`——只有这个 id 能点审批、能让 Jarvis 干活。
 5. 把 Jarvis 的公网地址告诉 Telegram：`POST https://api.telegram.org/bot<Token>/setWebhook`，url 填 `https://<你的 Jarvis 地址>/v1/channels/webhook/telegram`。
 6. Owner 登录后调用 `POST /v1/channels/telegram/enable` 打开 Telegram。
 
 ## WhatsApp（Twilio 路）
 
 1. 注册一个 Twilio 账号（https://www.twilio.com），在控制台开通 WhatsApp 沙箱（先免费试）或正式的 WhatsApp 号码。
-2. 把 Account SID、Auth Token、WhatsApp 发信号码（如 `whatsapp:+14155238886` 沙箱号）分别填进 `LIUHAO_TWILIO_ACCOUNT_SID`、`LIUHAO_TWILIO_AUTH_TOKEN`、`LIUHAO_TWILIO_WHATSAPP_NUMBER`。
-3. 把自己的手机号（`whatsapp:+86...` 形态）填进 `LIUHAO_WHATSAPP_OWNER_NUMBER`——只有这个号码能点审批、能让 Jarvis 干活。
+2. 把 Account SID、Auth Token、WhatsApp 发信号码（如 `whatsapp:+14155238886` 沙箱号）分别填进 `JARVIS_TWILIO_ACCOUNT_SID`、`JARVIS_TWILIO_AUTH_TOKEN`、`JARVIS_TWILIO_WHATSAPP_NUMBER`。
+3. 把自己的手机号（`whatsapp:+86...` 形态）填进 `JARVIS_WHATSAPP_OWNER_NUMBER`——只有这个号码能点审批、能让 Jarvis 干活。
 4. 沙箱试用：用自己的手机给沙箱号发 Twilio 给的那句加入口令（如 `join <口令>`），加入后再发消息才收得到。
 5. 在 Twilio 控制台把 WhatsApp 号码的收消息 webhook 指向 `https://<你的 Jarvis 地址>/v1/channels/webhook/whatsapp`（Twilio 用签名验推送，不用另外设 Secret；反向代理 Host 头须与 Twilio 配的地址一致，否则签名对不上）。
 6. Owner 登录后调用 `POST /v1/channels/whatsapp/enable` 打开 WhatsApp。正式商用要另外走 WhatsApp 模板消息审核，见 `docs/channels-whatsapp-decision.md`。

@@ -15,10 +15,10 @@ from src.gateway.ai_management import GoalViewer
 from src.gateway.channels import build_router
 
 _ENV_KEYS = (
-    "LIUHAO_TELEGRAM_BOT_TOKEN",
-    "LIUHAO_TELEGRAM_OWNER_CHAT_ID",
-    "LIUHAO_CHANNELS_FILE",
-    "LIUHAO_CHANNELS_WHITELIST_FILE",
+    "JARVIS_TELEGRAM_BOT_TOKEN",
+    "JARVIS_TELEGRAM_OWNER_CHAT_ID",
+    "JARVIS_CHANNELS_FILE",
+    "JARVIS_CHANNELS_WHITELIST_FILE",
 )
 
 
@@ -32,11 +32,11 @@ def _client(viewer):
 def _env(monkeypatch, tmp_path):
     for key in _ENV_KEYS:
         monkeypatch.delenv(key, raising=False)
-    monkeypatch.setenv("LIUHAO_CHANNELS_FILE", str(tmp_path / "channels.json"))
+    monkeypatch.setenv("JARVIS_CHANNELS_FILE", str(tmp_path / "channels.json"))
     monkeypatch.setenv(
-        "LIUHAO_CHANNELS_WHITELIST_FILE", str(tmp_path / "whitelist.json")
+        "JARVIS_CHANNELS_WHITELIST_FILE", str(tmp_path / "whitelist.json")
     )
-    monkeypatch.setenv("LIUHAO_TELEGRAM_BOT_TOKEN", "fake-bot-token")
+    monkeypatch.setenv("JARVIS_TELEGRAM_BOT_TOKEN", "fake-bot-token")
 
 
 def test_whitelist_api_requires_root():

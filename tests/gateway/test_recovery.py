@@ -1,6 +1,6 @@
 """Product-level recovery proof for ``replan_goal``.
 
-Sets LIUHAO_WORKSPACE_ROOT + AUDIT_DB_PATH to temp so no production data
+Sets JARVIS_WORKSPACE_ROOT + AUDIT_DB_PATH to temp so no production data
 (and never the frozen HC-01 audit_store.db) is touched.
 
 Proves: ``AIStateManager.replan_goal`` re-runs the FAILED goal through the real
@@ -12,8 +12,8 @@ from __future__ import annotations
 import os
 import tempfile
 
-_TMP = tempfile.mkdtemp(prefix="liuhao_gw_recovery_")
-os.environ["LIUHAO_WORKSPACE_ROOT"] = _TMP
+_TMP = tempfile.mkdtemp(prefix="jarvis_gw_recovery_")
+os.environ["JARVIS_WORKSPACE_ROOT"] = _TMP
 os.environ["AUDIT_DB_PATH"] = os.path.join(_TMP, "audit_store.db")
 
 from src.gateway.ai_management import AIStateManager  # noqa: E402

@@ -45,7 +45,7 @@ HEALTHY_SERVICE = (
 def _setup_app(root: Path, *, version: str = "0.1.0") -> Path:
     root.mkdir(parents=True, exist_ok=True)
     (root / "pyproject.toml").write_text(
-        f'[project]\nname = "liuhao-ai-os"\nversion = "{version}"\n', encoding="utf-8"
+        f'[project]\nname = "jarvis-ai-os"\nversion = "{version}"\n', encoding="utf-8"
     )
     (root / "src" / "gateway").mkdir(parents=True, exist_ok=True)
     (root / "src" / "gateway" / "main.py").write_text(HEALTHY_SERVICE, encoding="utf-8")
@@ -60,7 +60,7 @@ def _setup_app(root: Path, *, version: str = "0.1.0") -> Path:
 
 def _package_files(version: str = "0.2.0") -> dict[str, str]:
     return {
-        "pyproject.toml": f'[project]\nname = "liuhao-ai-os"\nversion = "{version}"\n',
+        "pyproject.toml": f'[project]\nname = "jarvis-ai-os"\nversion = "{version}"\n',
         "src/gateway/main.py": HEALTHY_SERVICE,
         "src/app.py": "VALUE = 2\n",
     }
@@ -75,7 +75,7 @@ def _write_release(
     data_schema_version: int | None = DATA_SCHEMA_VERSION,
 ) -> tuple[Path, dict]:
     release_dir.mkdir(parents=True, exist_ok=True)
-    artifact = f"liuhao-{version}.zip"
+    artifact = f"jarvis-{version}.zip"
     zip_path = release_dir / artifact
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as archive:
         for name, content in files.items():
@@ -91,7 +91,7 @@ def _write_release(
     if data_schema_version is not None:
         release["data_schema_version"] = data_schema_version
     (release_dir / "release-manifest.json").write_text(
-        json.dumps({"schema": "liuhao.release-manifest/1", "releases": [release]}),
+        json.dumps({"schema": "jarvis.release-manifest/1", "releases": [release]}),
         encoding="utf-8",
     )
     return zip_path, release
@@ -226,7 +226,7 @@ def test_stale_files_are_pruned_but_runtime_config_is_kept(tmp_path: Path) -> No
     (app_root / "config").mkdir()
     (app_root / "config" / "production.yaml").write_text("old: true\n", encoding="utf-8")
     # 启动器生成、必须保留的运行期文件。
-    (app_root / "config" / "app.env").write_text("LIUHAO_PORT=1\n", encoding="utf-8")
+    (app_root / "config" / "app.env").write_text("JARVIS_PORT=1\n", encoding="utf-8")
     (app_root / "config" / "auth_secrets.json").write_text("{}", encoding="utf-8")
 
     release_dir = tmp_path / "releases"

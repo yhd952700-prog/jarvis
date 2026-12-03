@@ -107,12 +107,12 @@ def test_invariants_pass_when_clean():
 
 
 def test_detect_profile_override_via_env(monkeypatch):
-    monkeypatch.setenv("LIUHAO_BENCH_PROFILE", "pinned-profile")
+    monkeypatch.setenv("JARVIS_BENCH_PROFILE", "pinned-profile")
     assert bench.detect_profile(quick=True) == "pinned-profile"
 
 
 def test_detect_profile_includes_quick_flag(monkeypatch):
-    monkeypatch.delenv("LIUHAO_BENCH_PROFILE", raising=False)
+    monkeypatch.delenv("JARVIS_BENCH_PROFILE", raising=False)
     full = bench.detect_profile(quick=False)
     quick = bench.detect_profile(quick=True)
     assert full.endswith("|full")

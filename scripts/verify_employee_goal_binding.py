@@ -4,7 +4,7 @@
 Prove the AI Employee is a REAL autonomous worker bound to the execution loop:
 
   1. EXECUTION BINDING  — a created goal belongs to the default Employee
-     (``liuhao-default``); while it runs, that employee's agents show BUSY,
+     (``jarvis-default``); while it runs, that employee's agents show BUSY,
      and after it ends they return to IDLE. Goal counts feed the employee KPI.
   2. REAL CANCELLATION  — ``POST /v1/goals/{id}/stop`` (the *real* endpoint
      handler) cleanly aborts a running goal: the execution loop raises
@@ -26,7 +26,7 @@ import tempfile
 
 # ── REDIR BEFORE importing any repo module (env is read at call/init time) ──
 _TMP = tempfile.mkdtemp(prefix="emp_bind_")
-os.environ["LIUHAO_WORKSPACE_ROOT"] = _TMP
+os.environ["JARVIS_WORKSPACE_ROOT"] = _TMP
 os.environ["AUDIT_DB_PATH"] = os.path.join(_TMP, "audit.db")
 os.environ.setdefault("AI_PROVIDER_TYPE", "mock")  # safe dev default
 
@@ -64,7 +64,7 @@ def main() -> int:
         time.sleep(1.2)
         return {"capability": capability_id, "status": "executed", "result": "ok", "executed": True}
 
-    journal = ExecutionJournal(os.path.join(_TMP, "liuhao_execution.journal"))
+    journal = ExecutionJournal(os.path.join(_TMP, "jarvis_execution.journal"))
     mgr._runtime = AgentRuntime(scope="L1", capability_executor=slow_executor, journal=journal)
 
     # Start from a clean, idle agent pool.
@@ -146,7 +146,7 @@ def main() -> int:
     print("              audited cancellation path.")
     print(f"  temp workspace : {_TMP}")
     print(f"  goal_id       : {goal_id}")
-    print(f"  employee      : liuhao-default  (goals_submitted={bound_emp.total_goals_submitted}, "
+    print(f"  employee      : jarvis-default  (goals_submitted={bound_emp.total_goals_submitted}, "
           f"completed={bound_emp.total_goals_completed}, failed={bound_emp.total_goals_failed})")
     return 0
 

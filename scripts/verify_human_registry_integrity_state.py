@@ -2,14 +2,14 @@
 """Deployment verification: human-identity registry integrity posture.
 
 PHASE 3.6 / P0-3 (boss decision 2026-09-22, ids 9c1k2m / 9r0n4s / 6t0p1h): when a
-human registry is in use but ``LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY`` is unset,
+human registry is in use but ``JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY`` is unset,
 the registry is DEGRADED / UNVERIFIED and must be observable, auditable and
 deployment-gate aware. The previous warn-only behaviour (missing key -> warning
 -> system appears fully sovereign) is forbidden.
 
 This script surfaces that posture. It exits 0 with a machine-readable report so a
 deployment gate can read it; it only exits non-zero when an operator has opted
-into a hard fail via ``LIUHAO_ENFORCE_HUMAN_REGISTRY_INTEGRITY=1`` -- that keeps
+into a hard fail via ``JARVIS_ENFORCE_HUMAN_REGISTRY_INTEGRITY=1`` -- that keeps
 existing deployments (which legitimately have no key yet) from being broken by
 the honesty requirement while still letting a strict gate enforce it.
 
@@ -26,7 +26,7 @@ Exit codes:
      integrity degraded but hard-fail was not requested -- the report itself is
      the deployment-gate signal.
   1  integrity degraded OR rows refused while
-     LIUHAO_ENFORCE_HUMAN_REGISTRY_INTEGRITY=1 (operator opted into hard-fail).
+     JARVIS_ENFORCE_HUMAN_REGISTRY_INTEGRITY=1 (operator opted into hard-fail).
 """
 from __future__ import annotations
 
@@ -90,8 +90,8 @@ def main() -> int:
             "tag. A row cannot be authenticated retroactively."
             % HUMAN_IDENTITIES_INTEGRITY_KEY_ENV
         )
-        if os.environ.get("LIUHAO_ENFORCE_HUMAN_REGISTRY_INTEGRITY") == "1":
-            print("  LIUHAO_ENFORCE_HUMAN_REGISTRY_INTEGRITY=1 -> hard-fail.")
+        if os.environ.get("JARVIS_ENFORCE_HUMAN_REGISTRY_INTEGRITY") == "1":
+            print("  JARVIS_ENFORCE_HUMAN_REGISTRY_INTEGRITY=1 -> hard-fail.")
             return 1
 
     if state == "degraded_unverified":
@@ -106,14 +106,14 @@ def main() -> int:
             "  Set the key (HMAC-SHA256, fail-closed) or accept the risk "
             "explicitly."
         )
-        if os.environ.get("LIUHAO_ENFORCE_HUMAN_REGISTRY_INTEGRITY") == "1":
+        if os.environ.get("JARVIS_ENFORCE_HUMAN_REGISTRY_INTEGRITY") == "1":
             print(
-                "  LIUHAO_ENFORCE_HUMAN_REGISTRY_INTEGRITY=1 -> hard-fail."
+                "  JARVIS_ENFORCE_HUMAN_REGISTRY_INTEGRITY=1 -> hard-fail."
             )
             return 1
     # 退出码 0 是刻意的，不是"伪装通过"：degraded 是**已披露的策略选择**，不是
     # 拿不到证据。默认不阻断用户现有部署；运维若要求 fail-closed，必须显式设置
-    # LIUHAO_ENFORCE_HUMAN_REGISTRY_INTEGRITY=1（上面的分支会 return 1）。
+    # JARVIS_ENFORCE_HUMAN_REGISTRY_INTEGRITY=1（上面的分支会 return 1）。
     return 0
 
 

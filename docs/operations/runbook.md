@@ -1,4 +1,4 @@
-# LIUHAO X v3.0 运维 Runbook（Phase 21 · `MS:§199`-`MS:§213`）
+# Jarvis v3.0 运维 Runbook（Phase 21 · `MS:§199`-`MS:§213`）
 
 > 状态：V3.0 收口版（2026-09-07）
 > 用途：生产化操作手册，覆盖急停、回滚、DR、事件响应、安全态势自检。
@@ -10,7 +10,7 @@
 任一发布前，运行加固套件验证 7 项安全不变量：
 
 ```bash
-cd D:/LiuHao-AI-OS && .venv/Scripts/python.exe -m pytest tests/test_hardening.py -q
+cd D:/Jarvis-AI-OS && .venv/Scripts/python.exe -m pytest tests/test_hardening.py -q
 ```
 
 7 项检查（`src/ai/hardening.py` `HardeningSuite`）：
@@ -90,11 +90,11 @@ engine.rollback(experiment_id)   # 状态 -> ROLLED_BACK，写入 history 审计
 
 ```bash
 # 生产默认（已写入 docker-compose.prod.yml，D24 收窄）：仅武装 CRITICAL；HIGH,CRITICAL 仍为可选值
-export LIUHAO_KERNEL_POLICY_ENFORCE=CRITICAL
+export JARVIS_KERNEL_POLICY_ENFORCE=CRITICAL
 # 逐动作精确开启
-export LIUHAO_KERNEL_POLICY_ENFORCE=capability.retire
+export JARVIS_KERNEL_POLICY_ENFORCE=capability.retire
 # 整体回滚为记录型（L1）
-export LIUHAO_KERNEL_POLICY_ENFORCE=
+export JARVIS_KERNEL_POLICY_ENFORCE=
 ```
 
 - **当前生产状态（2026-09-12 Round 75 / C-6 裁决）**：生产清单默认
@@ -143,7 +143,7 @@ export LIUHAO_KERNEL_POLICY_ENFORCE=
    写入 `config/human_identities.json`（已 gitignore，含真实姓名属运维数据；
    样例见 `config/human_identities.example.json`），并在服务环境设置：
    ```bash
-   LIUHAO_HUMAN_IDENTITIES_FILE=/app/config/human_identities.json
+   JARVIS_HUMAN_IDENTITIES_FILE=/app/config/human_identities.json
    ```
    **未设置 = 零个已登记人类**（fail-closed，审批通道没有可用主体）。
    脚本写完会**启动一个全新内核验证闭环**，验证失败则非零退出。

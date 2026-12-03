@@ -1,6 +1,6 @@
 """停摆 Bot 巡检与自动拉起（S3-4 巡检监督增量，定版第八节）。
 
-巡检作业挂既有 ``LocalScheduler``（作业名 ``liuhao.bot.patrol``，
+巡检作业挂既有 ``LocalScheduler``（作业名 ``jarvis.bot.patrol``，
 注册在 ``src/tasks/local_handlers.py``），不新造调度器。本模块是
 巡检的大脑：判定停摆 → 带护栏地拉起 → 记审计 + 通报。
 

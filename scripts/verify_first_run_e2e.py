@@ -4,13 +4,13 @@
 一条命令重跑（真实 Key 从参数或环境变量取，不写进仓库）::
 
     python scripts/verify_first_run_e2e.py --api-key sk-...
-    LIUHAO_E2E_API_KEY=sk-... python scripts/verify_first_run_e2e.py
+    JARVIS_E2E_API_KEY=sk-... python scripts/verify_first_run_e2e.py
 
 覆盖的步骤（与用户的实际顺序一致）：
 
 1. 全新空数据目录 + 不预置任何模型配置启动服务；
 2. 记录控制台首页是否可打开、构建产物里是否有“去配置模型”的指引；
-3. 登录（管理员身份由“安装阶段”创建，和 ``start-liuhao.bat`` 走同一函数）；
+3. 登录（管理员身份由“安装阶段”创建，和 ``start-jarvis.bat`` 走同一函数）；
 4. 通过 ``POST /v1/models`` 填 Key（选 deepseek 预设）并保存；
 5. ``POST /v1/models/{id}/test`` 真实测试连接；
 6. ``POST /v1/chat`` 立刻发起真实对话（不重启）；
@@ -117,24 +117,24 @@ def _fresh_env(data_dir: Path, port: int) -> Dict[str, str]:
             "HOST": "127.0.0.1",
             "PORT": str(port),
             "LOG_LEVEL": "warning",
-            "LIUHAO_HUMAN_IDENTITIES_BACKEND": "file",
-            "LIUHAO_HUMAN_IDENTITIES_FILE": str(data_dir / "human_identities.json"),
-            "LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY": secrets.token_hex(32),
-            "LIUHAO_AUTH_SECRETS_FILE": str(data_dir / "auth_secrets.json"),
-            "LIUHAO_MODEL_CONFIG_DB": str(data_dir / "model_registry.sqlite3"),
-            "LIUHAO_MODEL_CONFIG_KEY_FILE": str(data_dir / "model_key.bin"),
+            "JARVIS_HUMAN_IDENTITIES_BACKEND": "file",
+            "JARVIS_HUMAN_IDENTITIES_FILE": str(data_dir / "human_identities.json"),
+            "JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY": secrets.token_hex(32),
+            "JARVIS_AUTH_SECRETS_FILE": str(data_dir / "auth_secrets.json"),
+            "JARVIS_MODEL_CONFIG_DB": str(data_dir / "model_registry.sqlite3"),
+            "JARVIS_MODEL_CONFIG_KEY_FILE": str(data_dir / "model_key.bin"),
             "CONVERSATION_DB_PATH": str(data_dir / "conversation_store.sqlite3"),
             "PERSONAL_CONTEXT_DB_PATH": str(data_dir / "personal_context.sqlite3"),
-            "LIUHAO_KNOWLEDGE_DB": str(data_dir / "knowledge.sqlite3"),
+            "JARVIS_KNOWLEDGE_DB": str(data_dir / "knowledge.sqlite3"),
             "AUDIT_DB_PATH": str(data_dir / "audit.sqlite3"),
-            "LIUHAO_JWT_REVOCATION_DB": str(data_dir / "revocations.sqlite3"),
+            "JARVIS_JWT_REVOCATION_DB": str(data_dir / "revocations.sqlite3"),
         }
     )
     return env
 
 
 def _bootstrap_admin(env: Dict[str, str], checks: Checks) -> bool:
-    """安装阶段：和 ``start-liuhao.bat`` 调用的同一个 register_admin。"""
+    """安装阶段：和 ``start-jarvis.bat`` 调用的同一个 register_admin。"""
     os.environ.update(env)
     if str(REPO_ROOT) not in sys.path:
         sys.path.insert(0, str(REPO_ROOT))
@@ -147,7 +147,7 @@ def _bootstrap_admin(env: Dict[str, str], checks: Checks) -> bool:
         checks.fail("安装阶段创建管理员", f"{type(exc).__name__}: {exc}")
         return False
     checks.ok(
-        "安装阶段创建管理员（与 start-liuhao.bat 同一路径）",
+        "安装阶段创建管理员（与 start-jarvis.bat 同一路径）",
         f"principal={_ADMIN}",
         (time.monotonic() - started) * 1000,
     )
@@ -410,19 +410,19 @@ def _report(checks: Checks) -> int:
 def main(argv: Optional[Iterable[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--api-key", default=os.environ.get("LIUHAO_E2E_API_KEY", ""),
-        help="真实提供方 API Key（也可用环境变量 LIUHAO_E2E_API_KEY）",
+        "--api-key", default=os.environ.get("JARVIS_E2E_API_KEY", ""),
+        help="真实提供方 API Key（也可用环境变量 JARVIS_E2E_API_KEY）",
     )
     parser.add_argument("--model", default="", help="覆盖预设模型名")
     parser.add_argument("--keep", action="store_true", help="保留临时数据目录用于排查")
     args = parser.parse_args(list(argv) if argv is not None else None)
 
     if not args.api_key.strip():
-        print("需要 --api-key 或 LIUHAO_E2E_API_KEY", file=sys.stderr)
+        print("需要 --api-key 或 JARVIS_E2E_API_KEY", file=sys.stderr)
         return 2
 
     checks = Checks()
-    data_dir = Path(tempfile.mkdtemp(prefix="liuhao-first-run-"))
+    data_dir = Path(tempfile.mkdtemp(prefix="jarvis-first-run-"))
     port = _free_port()
     base = f"http://127.0.0.1:{port}"
     print(f"临时数据目录: {data_dir}\n服务地址: {base}\n")

@@ -21,7 +21,7 @@ def _load_script():
 
 @pytest.fixture
 def root(tmp_path):
-    base = tmp_path / "LiuHao"
+    base = tmp_path / "Jarvis"
     (base / "data.after-smoke-abc").mkdir(parents=True)
     (base / "data.after-smoke-abc" / "auth_secrets.json").write_text(
         "{}", encoding="utf-8"

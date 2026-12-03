@@ -1,9 +1,9 @@
 # G9 — Deployment / Upgrade / Rollback Contract
 
-**Repo:** `D:\LiuHao-AI-OS` · **Branch:** `p36`
+**Repo:** `D:\Jarvis-AI-OS` · **Branch:** `p36`
 **Status:** STAGING/TEST contract verified · PRODUCTION TARGET = **HUMAN DECISION REQUIRED**
 **Freeze boundary honored:** no file under `src/` was modified; `audit_store.db`
-(and its `-wal`/`-shm` sidecars) and `liuhao_ai_os.db` were never touched.
+(and its `-wal`/`-shm` sidecars) and `jarvis_ai_os.db` were never touched.
 
 ---
 
@@ -27,7 +27,7 @@ fabrication). Re-run anytime:
 ```bash
 # The repo's own .venv has alembic + sqlalchemy + pyyaml (the "managed" venv at
 # D:/.../default/Scripts/python.exe lacks alembic and CANNOT run these checks).
-/d/LiuHao-AI-OS/.venv/Scripts/python.exe scripts/verify_deploy_readiness.py
+/d/Jarvis-AI-OS/.venv/Scripts/python.exe scripts/verify_deploy_readiness.py
 ```
 
 | # | Check | Result | Evidence |
@@ -55,7 +55,7 @@ On a fresh TEMP database the script performed, in order:
 The contract pins a single-port, non-root runtime image and enforces:
 
 * **Built-image reference** — `build: {context: ., dockerfile: Dockerfile}` +
-  `image: liuhao-ai-os:staging`, so the running container is unambiguously the
+  `image: jarvis-ai-os:staging`, so the running container is unambiguously the
   artifact built from the repo Dockerfile.
 * **Resource limits + reservations** — `limits: memory 2G / cpus 1.5`,
   `reservations: memory 512M / cpus 0.5` (a staging run cannot starve the host).
@@ -63,9 +63,9 @@ The contract pins a single-port, non-root runtime image and enforces:
 * **No production secrets** — every secret env is EMPTY or a clearly-dev-only
   placeholder (`staging-dev-only-insecure`); a secret manager / CI secret store
   must inject real values before any non-staging use.
-* **Persistence on a volume** — `liuhao_staging_data:/app/data` holds the identity
+* **Persistence on a volume** — `jarvis_staging_data:/app/data` holds the identity
   db, app db, and `audit_store.db` so the audit hash-chain survives rebuilds.
-* **Fail-closed posture preserved** — `LIUHAO_KERNEL_POLICY_ENFORCE=CRITICAL` is
+* **Fail-closed posture preserved** — `JARVIS_KERNEL_POLICY_ENFORCE=CRITICAL` is
   kept in staging so the gate is exercised, not silently relaxed.
 
 Staging intentionally uses the default SQLite backend (the code does not require
@@ -80,7 +80,7 @@ Two independent, proven rollback mechanisms:
 1. **DB schema rollback** — `alembic downgrade base` reverses the full migration
    set (proven on a TEMP db in check B). Per-migration step-down also works
    (`alembic downgrade -1` loop).
-2. **App rollback** — re-pin `image: liuhao-ai-os:staging` to the previously known
+2. **App rollback** — re-pin `image: jarvis-ai-os:staging` to the previously known
    digest/tag and redeploy:
    `docker compose -f infra/staging/docker-compose.yml up -d`.
 

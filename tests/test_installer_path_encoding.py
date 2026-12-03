@@ -29,20 +29,20 @@ def marker(tmp_path, monkeypatch):
 
 
 def test_marker_utf8_bom_with_chinese_and_space(marker, tmp_path):
-    target = tmp_path / "数据 目录" / "鎏灏 数据"
+    target = tmp_path / "数据 目录" / "贾维斯 数据"
     marker.write_bytes(b"\xef\xbb\xbf" + str(target).encode("utf-8") + b"\r\n")
     assert entry._marker_data_dir() == target.resolve()
 
 
 def test_marker_utf8_without_bom_is_accepted(marker, tmp_path):
-    target = tmp_path / "LiuHao 测试" / "data"
+    target = tmp_path / "Jarvis 测试" / "data"
     marker.write_bytes(str(target).encode("utf-8") + b"\r\n")
     assert entry._marker_data_dir() == target.resolve()
 
 
 @pytest.mark.skipif(os.name != "nt", reason="旧版 marker 是 Windows 系统 ANSI 编码")
 def test_marker_legacy_ansi_falls_back_to_mbcs(marker, tmp_path):
-    target = tmp_path / "数据 目录" / "鎏灏 数据"
+    target = tmp_path / "数据 目录" / "贾维斯 数据"
     marker.write_bytes(str(target).encode("mbcs") + b"\r\n")
     assert entry._marker_data_dir() == target.resolve()
 
@@ -57,7 +57,7 @@ def test_marker_missing_file_returns_none(marker):
 
 
 def test_purge_pycache_handles_shell_meta_and_quote_paths(tmp_path):
-    root = tmp_path / "O'Brien 鎏灏 a+b&c(1)#2^z" / "app"
+    root = tmp_path / "O'Brien 贾维斯 a+b&c(1)#2^z" / "app"
     cache = root / "pkg" / "__pycache__"
     cache.mkdir(parents=True)
     (cache / "x.pyc").write_bytes(b"\x00")
@@ -76,17 +76,17 @@ def test_logging_yaml_quotes_absolute_path_with_hash_and_space(tmp_path, monkeyp
         "version: 1\n"
         "handlers:\n"
         "  app_file:\n"
-        "    filename: logs/liuhao.log\n"
+        "    filename: logs/jarvis.log\n"
         "  error_file:\n"
         "    filename: logs/error.log\n",
         encoding="utf-8",
     )
     monkeypatch.setattr(entry, "APP_ROOT", app_root)
-    data_dir = tmp_path / "数据 a #1 鎏灏"
+    data_dir = tmp_path / "数据 a #1 贾维斯"
     (data_dir / "config").mkdir(parents=True)
     conf = entry._ensure_logging_config(data_dir)
     loaded = yaml.safe_load(conf.read_text(encoding="utf-8"))
-    expected = str(data_dir / "logs").replace("\\", "/") + "/liuhao.log"
+    expected = str(data_dir / "logs").replace("\\", "/") + "/jarvis.log"
     assert loaded["handlers"]["app_file"]["filename"] == expected
     assert loaded["handlers"]["error_file"]["filename"].endswith("/error.log")
 
@@ -103,12 +103,12 @@ def test_logging_yaml_quotes_absolute_path_with_hash_and_space(tmp_path, monkeyp
     "path, expected",
     [
         (r"D:\CON\data", "保留设备名"),
-        (r"D:\liuhao\NUL", "保留设备名"),
-        (r"D:\liuhao\com1.v2\data", "保留设备名"),
-        (r"D:\liuhao\data.", "以点或空格结尾"),
-        (r"D:\liuhao\data ", "以点或空格结尾"),
-        (r"D:\鎏灏 智能 中枢\data", None),
-        (r"D:\LiuHao 测试\a+b&c(1)#2^z\data", None),
+        (r"D:\jarvis\NUL", "保留设备名"),
+        (r"D:\jarvis\com1.v2\data", "保留设备名"),
+        (r"D:\jarvis\data.", "以点或空格结尾"),
+        (r"D:\jarvis\data ", "以点或空格结尾"),
+        (r"D:\贾维斯 智能 中枢\data", None),
+        (r"D:\Jarvis 测试\a+b&c(1)#2^z\data", None),
         (r"D:\emoji 😀🔐\O'Brien [x]\data", None),
     ],
 )

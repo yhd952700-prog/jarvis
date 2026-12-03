@@ -1,4 +1,4 @@
-"""MLOps Module for LiuHao AI OS.
+"""MLOps Module for Jarvis AI OS.
 
 Provides MLOps capabilities including:
 - Experiment tracking and management

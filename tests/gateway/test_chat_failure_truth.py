@@ -1,4 +1,4 @@
-"""聊天链路缺陷回归（真实 HTTP + 真实 LiuHaoAssistant）：
+"""聊天链路缺陷回归（真实 HTTP + 真实 JarvisAssistant）：
 
 - P1-8 流式失败：done 帧必须带 status=error，失败不记用量，前端可区分
 - P1-9 失败的 provider 解析不留下空会话；会话数有上限且旧 provider 被关闭
@@ -14,7 +14,7 @@ import uuid
 import pytest
 from fastapi.testclient import TestClient
 
-from src.ai.liuhao import LiuHaoAssistant
+from src.ai.jarvis import JarvisAssistant
 from src.ai.model_config import ModelConfigError
 from src.ai.providers import (
     BaseProvider,
@@ -71,8 +71,8 @@ def _read_sse(text: str) -> list:
     return frames
 
 
-def _assistant(provider) -> LiuHaoAssistant:
-    return LiuHaoAssistant(name="liuhao-test", provider=provider)
+def _assistant(provider) -> JarvisAssistant:
+    return JarvisAssistant(name="jarvis-test", provider=provider)
 
 
 def test_p1_8_stream_failure_marks_done_and_skips_usage(monkeypatch, auth_headers):
@@ -178,7 +178,7 @@ def test_p1_9_failed_provider_resolution_leaves_no_empty_sessions(
 
 
 def test_p1_9_session_capacity_and_provider_close(monkeypatch):
-    monkeypatch.setenv("LIUHAO_CHAT_MAX_SESSIONS", "2")
+    monkeypatch.setenv("JARVIS_CHAT_MAX_SESSIONS", "2")
     providers: list = []
 
     def factory(*args, **kwargs):
@@ -216,7 +216,7 @@ def test_p1_16_usage_write_failure_is_visible_in_health_and_readiness(
     # 真实失败：把数据库路径变成一个目录，sqlite 无法打开。
     bad_db = tmp_path / "usage.sqlite3"
     bad_db.mkdir()
-    monkeypatch.setenv("LIUHAO_ACCOUNT_USAGE_DB", str(bad_db))
+    monkeypatch.setenv("JARVIS_ACCOUNT_USAGE_DB", str(bad_db))
 
     wrote = account_usage.record_usage(
         actor="alice", key_owner="alice", model="m", tokens_in=1, tokens_out=1
@@ -248,8 +248,8 @@ class _RecordingOkProvider(_OkProvider):
 
 def test_d3_failed_turn_is_neutral_and_never_enters_context():
     """D3：失败文案中性、无原始异常；失败轮次不进历史/下一轮上下文。"""
-    name = f"liuhao-d3-{uuid.uuid4().hex[:8]}"
-    assistant = LiuHaoAssistant(name=name, provider=_FailingProvider())
+    name = f"jarvis-d3-{uuid.uuid4().hex[:8]}"
+    assistant = JarvisAssistant(name=name, provider=_FailingProvider())
 
     first = assistant.chat("hello")
     assert first["status"] == "error"
@@ -283,7 +283,7 @@ def test_d4_mock_provider_is_explicit_not_internal_state(monkeypatch):
     "[演示数据]"前缀 —— 默认安装不是演示，贴演示标签本身就是假话；
     也不编造对问题的回答。
     """
-    monkeypatch.delenv("LIUHAO_DEMO_SEED", raising=False)
+    monkeypatch.delenv("JARVIS_DEMO_SEED", raising=False)
     provider = MockProvider(name="mock", model="mock-model")
     text = provider.generate("status")
     assert text == MODEL_NOT_CONFIGURED_MESSAGE
@@ -291,11 +291,11 @@ def test_d4_mock_provider_is_explicit_not_internal_state(monkeypatch):
     assert "请先配置模型密钥" in text
     assert "演示数据" not in text
     assert "系统设置 → 模型与 Key" in text and "密钥" in text
-    assert "LiuHao AI OS status" not in text
+    assert "Jarvis AI OS status" not in text
     assert "supports_streaming" not in text
 
-    name = f"liuhao-d4-{uuid.uuid4().hex[:8]}"
-    assistant = LiuHaoAssistant(
+    name = f"jarvis-d4-{uuid.uuid4().hex[:8]}"
+    assistant = JarvisAssistant(
         name=name, provider=MockProvider(name="mock-2", model="mock-model")
     )
     result = assistant.chat("status")
@@ -304,11 +304,11 @@ def test_d4_mock_provider_is_explicit_not_internal_state(monkeypatch):
 
 
 def test_d4_demo_seed_labels_mock_reply_as_demo(monkeypatch):
-    """D4-演示：``LIUHAO_DEMO_SEED=1`` 时同一提示明确标注演示数据。
+    """D4-演示：``JARVIS_DEMO_SEED=1`` 时同一提示明确标注演示数据。
 
     与默认模式分开断言：演示模式可以出现"[演示数据]"，默认模式不行。
     """
-    monkeypatch.setenv("LIUHAO_DEMO_SEED", "1")
+    monkeypatch.setenv("JARVIS_DEMO_SEED", "1")
     provider = MockProvider(name="mock", model="mock-model")
     text = provider.generate("status")
     assert text == DEMO_MODEL_NOT_CONFIGURED_MESSAGE

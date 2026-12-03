@@ -1,4 +1,4 @@
-"""Health API endpoints for LiuHao AI OS.
+"""Health API endpoints for Jarvis AI OS.
 
 RESTful API endpoints for health checks:
 - GET /health - Overall health status
@@ -222,7 +222,7 @@ async def health_overview() -> Dict[str, Any]:
     overall = _compute_overall_status(components)
     return {
         "status": overall,
-        "service": "liuhao-ai-os",
+        "service": "jarvis-ai-os",
         "version": APP_VERSION,
         "timestamp": datetime.utcnow().isoformat(),
         "uptime_seconds": round(time.time() - _PROCESS_START, 2),
@@ -273,7 +273,7 @@ async def health_live() -> Dict[str, Any]:
     """
     return {
         "status": "alive",
-        "service": "liuhao-ai-os",
+        "service": "jarvis-ai-os",
         "timestamp": datetime.utcnow().isoformat(),
         "uptime_seconds": round(time.time() - _PROCESS_START, 2),
     }

@@ -26,7 +26,7 @@ What this script proves:
      outside any goal), the correlation id is still a non-empty string (and is a
      fresh id, independent of the goal's).
 
-Persistence is redirected to temp (LIUHAO_WORKSPACE_ROOT + AUDIT_DB_PATH) so the
+Persistence is redirected to temp (JARVIS_WORKSPACE_ROOT + AUDIT_DB_PATH) so the
 production HC-01 audit evidence (audit_store.db real path) is never touched.
 
 Exits non-zero on any failure (prints PASS/FAIL per check).
@@ -38,13 +38,13 @@ import tempfile
 import uuid
 
 # --- Redirect persistence to temp BEFORE importing anything that reads it. ---
-_TMP_WS = tempfile.mkdtemp(prefix="liuhao_audit_corr_ws_")
-_TMP_AUDIT_DIR = tempfile.mkdtemp(prefix="liuhao_audit_corr_audit_")
+_TMP_WS = tempfile.mkdtemp(prefix="jarvis_audit_corr_ws_")
+_TMP_AUDIT_DIR = tempfile.mkdtemp(prefix="jarvis_audit_corr_audit_")
 _TMP_AUDIT_DB = os.path.join(_TMP_AUDIT_DIR, "audit_store.db")
-os.environ["LIUHAO_WORKSPACE_ROOT"] = _TMP_WS
+os.environ["JARVIS_WORKSPACE_ROOT"] = _TMP_WS
 os.environ["AUDIT_DB_PATH"] = _TMP_AUDIT_DB
 # Ensure the simulated path is OFF so the fail-closed contract is respected.
-os.environ.pop("LIUHAO_ALLOW_SIMULATED_EXECUTION", None)
+os.environ.pop("JARVIS_ALLOW_SIMULATED_EXECUTION", None)
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if REPO_ROOT not in sys.path:
@@ -63,7 +63,7 @@ from src.kernels._crosscutting import (  # noqa: E402
 from src.ai.workspace import resolve_in_workspace  # noqa: E402
 
 
-WORKSPACE = os.environ["LIUHAO_WORKSPACE_ROOT"]
+WORKSPACE = os.environ["JARVIS_WORKSPACE_ROOT"]
 AUDIT_DB = os.environ["AUDIT_DB_PATH"]
 
 

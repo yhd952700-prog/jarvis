@@ -1,5 +1,5 @@
 """
-Brainfuck Interpreter Plugin for LiuHao AI OS
+Brainfuck Interpreter Plugin for Jarvis AI OS
 
 Provides Brainfuck code execution, text-to-brainfuck encoding,
 brainfuck optimization, step-by-step execution, and memory visualization.
@@ -69,7 +69,7 @@ class BrainfuckPlugin(BasePlugin):
             name="brainfuck",
             version="1.0.0",
             description="Brainfuck interpreter, encoder, optimizer, and visualizer",
-            author="LiuHao AI OS Team",
+            author="Jarvis AI OS Team",
             categories=["language", "esoteric", "utility"],
             keywords=["brainfuck", "esoteric", "interpreter", "encoder", "optimizer"],
             requires_internet=False,

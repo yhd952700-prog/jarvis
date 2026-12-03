@@ -29,13 +29,13 @@ LOG_DIR = REPO_ROOT / "logs"
 CONSOLE_DIST = REPO_ROOT / "apps" / "console" / "console" / "dist"
 
 
-#: 诊断包与桌面日志的默认落点（可用 ``LIUHAO_DIAGNOSTICS_DIR`` 覆盖）。
+#: 诊断包与桌面日志的默认落点（可用 ``JARVIS_DIAGNOSTICS_DIR`` 覆盖）。
 def diagnostics_dir() -> Path:
-    """诊断包默认输出目录：``%LOCALAPPDATA%\\LiuHao\\diagnostics``。"""
-    override = (os.environ.get("LIUHAO_DIAGNOSTICS_DIR") or "").strip()
+    """诊断包默认输出目录：``%LOCALAPPDATA%\\Jarvis\\diagnostics``。"""
+    override = (os.environ.get("JARVIS_DIAGNOSTICS_DIR") or "").strip()
     if override:
         return Path(override).expanduser()
     local = (os.environ.get("LOCALAPPDATA") or "").strip()
     if os.name == "nt" and local:
-        return Path(local) / "LiuHao" / "diagnostics"
-    return Path.home() / "LiuHao" / "diagnostics"
+        return Path(local) / "Jarvis" / "diagnostics"
+    return Path.home() / "Jarvis" / "diagnostics"

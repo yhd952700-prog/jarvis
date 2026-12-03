@@ -29,7 +29,7 @@
 扫描逻辑（`scripts/verify_no_undocumented_orphans.py`）：
 
 1. 枚举 `src/**/*.py` 的每一个模块（排除 `__pycache__`/`.venv` 等）。
-2. 在 `src/ tests/ scripts/ apps/ LiuHao-O/ configs/ alembic/` 的
+2. 在 `src/ tests/ scripts/ apps/ Jarvis-O/ configs/ alembic/` 的
    `.py/.yml/.yaml/.json/.toml/.cfg/.ini` 语料里找三类引用：
    **完整点分路径**、**`from/import` 短名**、**引号包裹的点分路径**（动态加载）。
 3. 命中在生产语料 → 不是孤儿；只被 `tests/` 命中 → *test-only reachable*（**报告但不拦截**）；全无命中 → 孤儿。

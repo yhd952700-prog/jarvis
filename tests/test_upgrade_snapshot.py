@@ -24,7 +24,7 @@ from src.upgrade.filemanifest import build_file_manifest_for_zip
 def _make_app(root: Path, *, version: str = "0.1.0") -> Path:
     root.mkdir(parents=True, exist_ok=True)
     (root / "pyproject.toml").write_text(
-        f'[project]\nname = "liuhao-ai-os"\nversion = "{version}"\n',
+        f'[project]\nname = "jarvis-ai-os"\nversion = "{version}"\n',
         encoding="utf-8",
     )
     (root / "src").mkdir(exist_ok=True)
@@ -51,10 +51,10 @@ def _make_app(root: Path, *, version: str = "0.1.0") -> Path:
 def _release(release_dir: Path, *, version: str = "0.2.0") -> dict:
     release_dir.mkdir(parents=True, exist_ok=True)
     files = {
-        "pyproject.toml": f'[project]\nname = "liuhao-ai-os"\nversion = "{version}"\n',
+        "pyproject.toml": f'[project]\nname = "jarvis-ai-os"\nversion = "{version}"\n',
         "src/app.py": "VALUE = 2\n",
     }
-    artifact = f"liuhao-{version}.zip"
+    artifact = f"jarvis-{version}.zip"
     zip_path = release_dir / artifact
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as archive:
         for name, content in files.items():
@@ -67,8 +67,8 @@ def _release(release_dir: Path, *, version: str = "0.2.0") -> dict:
         "files": build_file_manifest_for_zip(zip_path),
         "data_schema_version": DATA_SCHEMA_VERSION,
     }
-    (release_dir / "LIUHAO_RELEASE.json").write_text(
-        json.dumps({"schema": "liuhao.release-manifest/1", "releases": [release]}),
+    (release_dir / "JARVIS_RELEASE.json").write_text(
+        json.dumps({"schema": "jarvis.release-manifest/1", "releases": [release]}),
         encoding="utf-8",
     )
     return release
@@ -83,7 +83,7 @@ def _rows(db: Path) -> list[str]:
 
 
 def _manager(app_root: Path, release_dir: Path) -> UpgradeManager:
-    # 显式指定数据目录：conftest 的 LIUHAO_DATA_DIR 指向 pytest tmp，
+    # 显式指定数据目录：conftest 的 JARVIS_DATA_DIR 指向 pytest tmp，
     # 跟随它会让备份/状态落在断言路径之外。
     return UpgradeManager(
         UpgradeConfig(
@@ -119,7 +119,7 @@ def test_exported_snapshot_contains_pre_upgrade_data(tmp_path: Path) -> None:
         assert exported["backup_id"] == result.backup_id
 
         snapshot = json.loads(Path(exported["manifest_path"]).read_text(encoding="utf-8"))
-        assert snapshot["schema"] == "liuhao.snapshot-export/1"
+        assert snapshot["schema"] == "jarvis.snapshot-export/1"
         assert snapshot["backup_id"] == result.backup_id
         assert snapshot["from_version"] == "0.1.0"
         assert snapshot["to_version"] == "0.2.0"

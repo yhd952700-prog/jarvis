@@ -58,8 +58,8 @@ class FakeBridge(ExecutionBridge):
 
 @pytest.fixture()
 def env(monkeypatch, tmp_path):
-    monkeypatch.setenv("LIUHAO_WORKFLOW_DB", str(tmp_path / "workflow_api.db"))
-    monkeypatch.setenv("LIUHAO_WORKFLOW_SCHEDULER", "0")
+    monkeypatch.setenv("JARVIS_WORKFLOW_DB", str(tmp_path / "workflow_api.db"))
+    monkeypatch.setenv("JARVIS_WORKFLOW_SCHEDULER", "0")
     store_module.reset_workflow_stores()
     engine_module.reset_workflow_runtime()
     scheduler_module.reset_workflow_scheduler()
@@ -140,7 +140,7 @@ def test_definition_crud_export_import(env):
         assert "副本" in duplicated.json()["definition"]["name"]
 
         exported = client.get(f"/v1/workflow/definitions/{def_id}/export").json()
-        assert exported["kind"] == "liuhao.workflow.definition"
+        assert exported["kind"] == "jarvis.workflow.definition"
         assert "owner_account_id" not in exported["definition"]
 
         imported = client.post("/v1/workflow/import", json=exported)

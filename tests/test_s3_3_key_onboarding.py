@@ -42,12 +42,12 @@ class StubProvider:
 
 @pytest.fixture
 def isolated(monkeypatch, tmp_path):
-    monkeypatch.setenv("LIUHAO_ACCOUNT_USAGE_DB", str(tmp_path / "usage.sqlite3"))
-    monkeypatch.setenv("LIUHAO_KEY_LIMITS_DB", str(tmp_path / "key_limits.sqlite3"))
+    monkeypatch.setenv("JARVIS_ACCOUNT_USAGE_DB", str(tmp_path / "usage.sqlite3"))
+    monkeypatch.setenv("JARVIS_KEY_LIMITS_DB", str(tmp_path / "key_limits.sqlite3"))
     monkeypatch.setenv(
-        "LIUHAO_VENDOR_PRESETS_FILE", str(tmp_path / "vendor_presets_custom.json")
+        "JARVIS_VENDOR_PRESETS_FILE", str(tmp_path / "vendor_presets_custom.json")
     )
-    monkeypatch.setenv("LIUHAO_MODEL_PRICING_FILE", str(tmp_path / "pricing.json"))
+    monkeypatch.setenv("JARVIS_MODEL_PRICING_FILE", str(tmp_path / "pricing.json"))
     (tmp_path / "pricing.json").write_text("{}", encoding="utf-8")
 
     import src.ai.key_limits as key_limits_module
@@ -96,8 +96,8 @@ def isolated(monkeypatch, tmp_path):
 
 @pytest.fixture
 def client(isolated, monkeypatch, tmp_path):
-    monkeypatch.setenv("LIUHAO_HUMAN_IDENTITIES_BACKEND", "file")
-    monkeypatch.setenv("LIUHAO_HUMAN_IDENTITIES_FILE", str(tmp_path / "humans.json"))
+    monkeypatch.setenv("JARVIS_HUMAN_IDENTITIES_BACKEND", "file")
+    monkeypatch.setenv("JARVIS_HUMAN_IDENTITIES_FILE", str(tmp_path / "humans.json"))
     import src.kernels.identity as identity_module
 
     monkeypatch.setattr(identity_module, "_global_manager", None)
@@ -173,7 +173,7 @@ def test_onboard_full_chain(client, admin_headers, isolated):
     # 明文不落盘：模型库文件全文无哨兵。
     import os
 
-    db_bytes = open(os.environ["LIUHAO_MODEL_CONFIG_DB"], "rb").read()
+    db_bytes = open(os.environ["JARVIS_MODEL_CONFIG_DB"], "rb").read()
     assert SENTINEL.encode() not in db_bytes
 
 
@@ -395,7 +395,7 @@ def test_zero_leak_across_endpoints_logs_and_backup(
 
     source = isolated / "backup_source"
     source.mkdir()
-    shutil.copy(os.environ["LIUHAO_MODEL_CONFIG_DB"], source / "model_registry.sqlite3")
+    shutil.copy(os.environ["JARVIS_MODEL_CONFIG_DB"], source / "model_registry.sqlite3")
     (source / "model_config.key").write_bytes(b"fake-master-key-material")
     (source / "master.key").write_bytes(b"fake-kek")
     (source / "master.kek").write_bytes(b"fake-kek-wrapped")

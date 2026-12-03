@@ -1,5 +1,5 @@
 """
-Cache Implementation for LiuHao AI OS
+Cache Implementation for Jarvis AI OS
 
 Provides:
 - In-memory cache with LRU/FIFO/LFU/TTL eviction policies
@@ -320,7 +320,7 @@ class RedisCacheTier:
         self,
         url: Optional[str] = None,
         client: Any = None,
-        prefix: str = "liuhao:cache:",
+        prefix: str = "jarvis:cache:",
         connect_timeout: float = 1.0,
     ):
         self.prefix = prefix
@@ -437,7 +437,7 @@ class MultiTierCache:
         disk_dir: Optional[str] = None,
         redis_url: Optional[str] = None,
         redis_client: Any = None,
-        redis_prefix: str = "liuhao:cache:",
+        redis_prefix: str = "jarvis:cache:",
     ):
         self.memory_cache = LRUCache(max_size=memory_max_size)
         self.redis_cache: Optional[RedisCacheTier] = None
@@ -581,7 +581,7 @@ def cache_tiers_available(
     if disk_dir:
         try:
             os.makedirs(disk_dir, exist_ok=True)
-            probe = os.path.join(disk_dir, ".liuhao_probe")
+            probe = os.path.join(disk_dir, ".jarvis_probe")
             with open(probe, "w", encoding="utf-8") as fh:
                 fh.write("ok")
             os.remove(probe)

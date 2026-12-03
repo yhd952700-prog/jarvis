@@ -1,7 +1,7 @@
 """会话分页 + 历史搜索极限基线：1000 会话 / 单会话 500 轮的真实 HTTP 耗时。
 
 不是单元测试，是"会不会卡住用户"的压测：起一台隔离实例（临时数据目录），
-按真实键口径 ``liuhao-{principal}-{session}`` 灌入 50 万行，然后测界面真正会发的
+按真实键口径 ``jarvis-{principal}-{session}`` 灌入 50 万行，然后测界面真正会发的
 请求：
 
 * 会话列表分页 —— ``GET /v1/chat/sessions?limit=50&offset=0/50``；
@@ -107,7 +107,7 @@ def _seed(db_path: str, principal: str, sessions: int, turns: int) -> Dict[str, 
     rows: List[Tuple[str, int, str, str, float]] = []
     base_ts = time.time() - sessions * turns
     for s in range(sessions):
-        key = f"liuhao-{principal}-session-{s:04d}"
+        key = f"jarvis-{principal}-session-{s:04d}"
         topic = TOPICS[s % len(TOPICS)]
         for turn in range(1, turns + 1):
             role = "user" if turn % 2 == 1 else "assistant"
@@ -194,7 +194,7 @@ def run(args: argparse.Namespace) -> int:
         REPO, ".acceptance", "session_scale", datetime.now().strftime("%m%d-%H%M%S")
     )
     # 索引由脚本自己建：网关预热若同时开工会和压测抢 CPU，测出的 p95 不干净。
-    os.environ["LIUHAO_SEARCH_INDEX_WARMUP"] = "0"
+    os.environ["JARVIS_SEARCH_INDEX_WARMUP"] = "0"
     configure_harness(port_base=args.port_base, data_root=root)
     report: Dict[str, Any] = {
         "started_at": _now_iso(),
@@ -204,7 +204,7 @@ def run(args: argparse.Namespace) -> int:
         "bottlenecks": [],
         "checks": [],
     }
-    inst = Instance("liuhao-scale-")
+    inst = Instance("jarvis-scale-")
     try:
         token = _register_root(inst)
         db_path = inst.env["CONVERSATION_DB_PATH"]

@@ -25,7 +25,7 @@
 ## 真实使用里的三种兜底
 
 * **错过合并** —— 到点后超过阈值（默认 6 小时）仍未响的，不单独弹；记成
-  ``missed`` 并触发一条 ``liuhao.reminder.digest`` 摘要（"你有 N 条错过的提醒
+  ``missed`` 并触发一条 ``jarvis.reminder.digest`` 摘要（"你有 N 条错过的提醒
   最近一条：…"），明细在 ``missed()`` 里逐条可查。关机几天后开机不会轰炸。
 * **勿扰时段** —— 默认 23:00–07:00（本地时间，可关闭/可改）。静默期内的提醒
   不丢弃，而是延后到静默结束投递；"延后"本身也记账（``status='deferred'``），
@@ -60,9 +60,9 @@ from src.tasks.reminder_time import (
     parse_reminder,
 )
 
-REMINDER_FIRE_JOB = "liuhao.reminder.fire"
+REMINDER_FIRE_JOB = "jarvis.reminder.fire"
 # 错过提醒合并成一条摘要（关机几天后开机不轰炸）。
-REMINDER_DIGEST_JOB = "liuhao.reminder.digest"
+REMINDER_DIGEST_JOB = "jarvis.reminder.digest"
 
 # 提醒的"下一次/这一次"全部用这个前缀做 job_key，取消时按前缀批量取消。
 REMINDER_KEY_PREFIX = "reminder"
@@ -182,14 +182,14 @@ class ReminderDeliveryError(RuntimeError):
 
 
 def default_reminders_db() -> str:
-    """提醒库落点：数据根 > 工作区根 > 历史 ``~/.liuhao/queue``。
+    """提醒库落点：数据根 > 工作区根 > 历史 ``~/.jarvis/queue``。
 
     旧位置已有提醒数据而新位置缺失时会先迁移（校验表与行数），
     见 :mod:`src.tasks._queue_paths`。
     """
     from src.tasks._queue_paths import resolve_queue_file
 
-    return resolve_queue_file("reminders.db", env_var="LIUHAO_REMINDERS_DB")
+    return resolve_queue_file("reminders.db", env_var="JARVIS_REMINDERS_DB")
 
 
 def reminder_job_key(reminder_id: str, version: int, occurrence: str) -> str:
@@ -2488,7 +2488,7 @@ def read_account_timezone(principal: str):
         path = resolve_store_path(
             "a2a_state.json",
             os.path.join("data", "a2a_state.json"),
-            env_var="LIUHAO_A2A_STATE_FILE",
+            env_var="JARVIS_A2A_STATE_FILE",
         )
         raw = json.loads(read_text_with_retry(path))
         name = str(

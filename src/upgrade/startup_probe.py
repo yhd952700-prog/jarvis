@@ -13,7 +13,7 @@ Isolation rules (the probe must never disturb the running installation):
   ``Path(__file__).parents[...]``-derived data directories point into the
   sandbox; copies (never hardlinks) keep the probe from ever mutating the
   live install, even if the app rewrites a file it loaded;
-* ``HOME``/``USERPROFILE`` and ``LIUHAO_DATA_DIR`` are redirected into the
+* ``HOME``/``USERPROFILE`` and ``JARVIS_DATA_DIR`` are redirected into the
   sandbox as well;
 * the port is an ephemeral free port (unless a test pins one on purpose);
 * the child writes its log to a sandbox file, and the sandbox is deleted
@@ -182,7 +182,7 @@ class StartupCheckConfig:
         "pyproject.toml",
         "requirements.txt",
         "oss-registry.yaml",
-        "LIUHAO_RELEASE.json",
+        "JARVIS_RELEASE.json",
     )
     env: Dict[str, str] = field(default_factory=dict)
 
@@ -314,7 +314,7 @@ def _rewrite_app_root_paths(env: Dict[str, str], app_root: Path, sandbox: Path) 
     """Relocate absolute paths that point into the live installation.
 
     Deployments configure databases by absolute path (e.g.
-    ``LIUHAO_HUMAN_IDENTITIES_DB=<app_root>/data/...sqlite3``). Inheriting
+    ``JARVIS_HUMAN_IDENTITIES_DB=<app_root>/data/...sqlite3``). Inheriting
     those would make the self-check read and write the user's real data,
     which is exactly what the probe must never do. Any value mentioning the
     app root is rewritten to the sandbox root, keeping its relative shape.
@@ -373,13 +373,13 @@ def _child_env(
             env.setdefault("PYTHONUSERBASE", site.getuserbase())
     except Exception:  # noqa: BLE001 - 拿不到用户基目录时不影响自检本身
         pass
-    env["LIUHAO_DATA_DIR"] = str(data_dir)
-    env["LIUHAO_SELF_CHECK"] = "1"
+    env["JARVIS_DATA_DIR"] = str(data_dir)
+    env["JARVIS_SELF_CHECK"] = "1"
     console_dir = sandbox / "console"
     if (console_dir / "index.html").is_file():
         # 安装树把前端放在 <app_root>/console；自检沙箱里也要让网关指向它，
         # 否则只会起 API，验证不到“升级后界面能打开”。
-        env["LIUHAO_CONSOLE_DIST"] = str(console_dir)
+        env["JARVIS_CONSOLE_DIST"] = str(console_dir)
     env.update({str(key): str(value) for key, value in config.env.items()})
     return env
 
@@ -577,7 +577,7 @@ def run_startup_check(
     config = config or StartupCheckConfig()
     root = Path(app_root)
     sandbox = Path(
-        tempfile.mkdtemp(prefix=f"liuhao-selfcheck-{os.getpid()}-")
+        tempfile.mkdtemp(prefix=f"jarvis-selfcheck-{os.getpid()}-")
     )
     process: Optional[subprocess.Popen] = None
     log_file = sandbox / ".startup.log"

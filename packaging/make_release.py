@@ -3,18 +3,18 @@
 产物（同一目录，默认 ``dist\\release``）：
 
     jarvis-<version>-upgrade.zip  升级包（安装树 ZIP；不能单独运行）
-    LIUHAO_RELEASE.json       发布清单（schema = liuhao.release-manifest/1）
+    JARVIS_RELEASE.json       发布清单（schema = jarvis.release-manifest/1）
     dev-path-report.txt       开发目录路径扫描结果（排障用，不参与升级）
 
 规范要点：
   * ZIP 只允许 ``src/``、``docs/``、``pyproject.toml``、``requirements.txt``、
-    ``oss-registry.yaml`` 与根目录包内清单 ``LIUHAO_RELEASE.json``；
+    ``oss-registry.yaml`` 与根目录包内清单 ``JARVIS_RELEASE.json``；
   * 禁止 ``data/``、``.git/``、``.venv/``、``.env``、``secrets/``、``*.pem``/``*.key``/``*.crt``；
   * ``sha256`` 对**整包字节**计算，``size`` 为字节数；
   * 清单内嵌 ``files`` 文件级清单（相对路径 + SHA256 + 字节数）与
     ``data_schema_version``：整包哈希证明不了包内文件齐全，安装端按文件级
     清单逐项校验后才允许落盘；
-  * 包内版本（包根 LIUHAO_RELEASE.json + pyproject.toml）必须与清单 ``version`` 完全相等；
+  * 包内版本（包根 JARVIS_RELEASE.json + pyproject.toml）必须与清单 ``version`` 完全相等；
   * 有签名私钥才写 ``signature`` / ``signature_algorithm``，没有就**不写**空值或假签名；
   * 自己产生清单、自己回读校验；任何不一致直接失败，不产出坏清单。
 
@@ -22,8 +22,8 @@
 
     .venv\\Scripts\\python.exe packaging\\make_release.py --app-root dist\\payload\\app
     .venv\\Scripts\\python.exe packaging\\make_release.py --app-root dist\\payload\\app --strict-dev-paths
-    $env:LIUHAO_UPGRADE_SIGNING_KEY = "D:\\keys\\liuhao-release-ed25519.pem"
-    .venv\\Scripts\\python.exe packaging\\make_release.py --app-root dist\\payload\\app --signing-key $env:LIUHAO_UPGRADE_SIGNING_KEY
+    $env:JARVIS_UPGRADE_SIGNING_KEY = "D:\\keys\\jarvis-release-ed25519.pem"
+    .venv\\Scripts\\python.exe packaging\\make_release.py --app-root dist\\payload\\app --signing-key $env:JARVIS_UPGRADE_SIGNING_KEY
 
 仓库根模式（不带 --app-root）已停用：它不会把根级 ``error_types.py`` /
 ``capability-registry.yaml`` 打进包，安装后自检会失败并回滚。安装树由
@@ -55,10 +55,10 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-MANIFEST_NAME = "LIUHAO_RELEASE.json"
-PACKAGE_SCHEMA = "liuhao.release-package/1"
-MANIFEST_SCHEMA = "liuhao.release-manifest/1"
-PRODUCT = "liuhao-ai-os"
+MANIFEST_NAME = "JARVIS_RELEASE.json"
+PACKAGE_SCHEMA = "jarvis.release-package/1"
+MANIFEST_SCHEMA = "jarvis.release-manifest/1"
+PRODUCT = "jarvis-ai-os"
 
 #: 旧「仓库根」模式的打包输入（仅在显式 ``--root <仓库>`` 时使用）。
 #: ``docs`` 不再整目录进包：用户文档由 ``DOC_ALLOWLIST`` 逐文件挑选。
@@ -74,7 +74,7 @@ APP_TREE_ROOT_FILES = (
     "pyproject.toml",
     "requirements.txt",
     "oss-registry.yaml",
-    "LiuHao.bat",
+    "Jarvis.bat",
     "START-HERE.txt",
     # 合规材料：安装树里位于包根，出升级包时由 _relocate_for_upgrade 挪到
     # docs/compliance/ —— 0.1.1 的升级校验只认它自己的 INSTALL_ROOTS。
@@ -85,7 +85,7 @@ APP_TREE_ROOT_GLOBS = ("*.py",)
 APP_TREE_SKIP_SUFFIXES = {
     ".pyc", ".pyo", ".db", ".db-wal", ".db-shm", ".sqlite3", ".sqlite3-wal", ".sqlite3-shm",
 }
-APP_TREE_SKIP_PREFIXES = ("unins", "upgrade-backups", "upgrade-state", ".liuhao")
+APP_TREE_SKIP_PREFIXES = ("unins", "upgrade-backups", "upgrade-state", ".jarvis")
 
 #: 升级包随包的用户文档白名单：**逐文件列出，不用通配**。
 #: 只允许普通用户真的会打开的文档；内部审计、spec、known-gaps、evidence 截图
@@ -134,7 +134,7 @@ REQUIRED_RELEASE_FILES = (
     "src/gateway/main.py",
     "src/gateway/chat.py",
     "src/upgrade/manager.py",
-    "assets/liuhao.ico",
+    "assets/jarvis.ico",
 )
 
 # 与 src/upgrade/manager.py 的默认 install_roots / protected_paths 保持一致。
@@ -179,7 +179,7 @@ TEXT_SUFFIXES = {
 }
 # 开发机绝对路径 / 开发虚拟环境路径（含转义写法 D:\\... 与 .venv\\Scripts）。
 DEV_PATH_RE = re.compile(
-    r"(?i)(?:D:(?:\\\\|\\|/)LiuHao-AI-OS|\.venv(?:\\\\|\\|/)(?:Scripts|bin))"
+    r"(?i)(?:D:(?:\\\\|\\|/)Jarvis-AI-OS|\.venv(?:\\\\|\\|/)(?:Scripts|bin))"
 )
 FIXED_ZIP_TIME = (1980, 1, 1, 0, 0, 0)
 MAX_ENTRIES = 100_000
@@ -435,7 +435,7 @@ def _verify_package(zip_path: Path, expected_version: str, *, require_console: b
         marker_version = str(marker.get("version") or "").strip()
         if marker_version != expected_version:
             raise BuildError(
-                f"包内 LIUHAO_RELEASE.json 版本 {marker_version!r} 与清单版本 {expected_version!r} 不一致"
+                f"包内 JARVIS_RELEASE.json 版本 {marker_version!r} 与清单版本 {expected_version!r} 不一致"
             )
         try:
             pyproject_version = _read_pyproject_version_from_bytes(zf.read("pyproject.toml"))
@@ -526,7 +526,7 @@ def _run_cli_check(root: Path, out_dir: Path) -> Tuple[int, str]:
     生成 ``.pyc``。否则构建流水线会把 ``upgrade-state/``、``__pycache__``
     直接打进安装包。
     """
-    state_dir = Path(tempfile.mkdtemp(prefix="liuhao-release-check-"))
+    state_dir = Path(tempfile.mkdtemp(prefix="jarvis-release-check-"))
     env = dict(os.environ)
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     env.pop("PYTHONPATH", None)
@@ -780,7 +780,7 @@ def build(args: argparse.Namespace) -> int:
     _log(f"  清单    {len(file_entries)} 个文件（逐文件 SHA256 已写入发布清单）")
 
     signature: str | None = None
-    key_path = args.signing_key or os.environ.get("LIUHAO_UPGRADE_SIGNING_KEY") or ""
+    key_path = args.signing_key or os.environ.get("JARVIS_UPGRADE_SIGNING_KEY") or ""
     if key_path:
         key_file = Path(key_path).expanduser()
         if not key_file.is_file():
@@ -851,7 +851,7 @@ def build(args: argparse.Namespace) -> int:
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python packaging/make_release.py",
-        description="生成升级发布包 ZIP 与 LIUHAO_RELEASE.json（规范见 docs/self-upgrade.md §2.2）",
+        description="生成升级发布包 ZIP 与 JARVIS_RELEASE.json（规范见 docs/self-upgrade.md §2.2）",
     )
     parser.add_argument("--root", default=str(REPO_ROOT), help="（保留参数；仓库根模式已停用，必须用 --app-root）")
     parser.add_argument(
@@ -861,7 +861,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--out", default=None, help="输出目录（默认仓库根 dist/release）")
     parser.add_argument("--version", default=None, help="发布版本号（默认读 pyproject.toml，必须一致）")
-    parser.add_argument("--signing-key", default=None, help="Ed25519 私钥 PEM；也可用环境变量 LIUHAO_UPGRADE_SIGNING_KEY")
+    parser.add_argument("--signing-key", default=None, help="Ed25519 私钥 PEM；也可用环境变量 JARVIS_UPGRADE_SIGNING_KEY")
     parser.add_argument("--notes", default=None, help="清单 notes（默认自动生成）")
     parser.add_argument("--channel", default="stable", help="清单 channel 字段（升级器忽略）")
     parser.add_argument("--released-at", default=None, help="released_at（默认当前 UTC 时间）")

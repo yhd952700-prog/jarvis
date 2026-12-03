@@ -100,10 +100,10 @@ _PROJECT_ROOT = Path(__file__).resolve().parents[2]
 _CONFIG_DIR = _PROJECT_ROOT / "config"
 
 #: Comma-separated override for ``server.cors.allow_origins``.
-CORS_ORIGINS_ENV = "LIUHAO_CORS_ALLOW_ORIGINS"
+CORS_ORIGINS_ENV = "JARVIS_CORS_ALLOW_ORIGINS"
 #: Comma-separated override for the Host allow-list (防 DNS rebinding)。
 #: 不设时按"回环 + 实际绑定地址 + CORS 白名单域名"推导，绝不含 ``*``。
-TRUSTED_HOSTS_ENV = "LIUHAO_TRUSTED_HOSTS"
+TRUSTED_HOSTS_ENV = "JARVIS_TRUSTED_HOSTS"
 
 _CORS_DEFAULT_ORIGINS = ["http://localhost:3000", "http://localhost:5173"]
 
@@ -170,12 +170,12 @@ def canonical_origin(origin: str) -> str:
 def resolve_listen_port() -> int | None:
     """本次进程真正监听的端口（用于放行同端口回环 Origin）。
 
-    端口来源按优先级：启动器写入的 ``LIUHAO_LISTEN_PORT``（桌面壳
+    端口来源按优先级：启动器写入的 ``JARVIS_LISTEN_PORT``（桌面壳
     ``--port 8137`` 走这里，``PORT`` 并不存在）、单端口平台的 ``PORT``、
-    以及旧的 ``LIUHAO_API_PORT``。读不到合法值就返回 ``None``：宁可不放行
+    以及旧的 ``JARVIS_API_PORT``。读不到合法值就返回 ``None``：宁可不放行
     回环写请求，也不猜一个端口给所有来源开口。
     """
-    for name in ("LIUHAO_LISTEN_PORT", "PORT", "LIUHAO_API_PORT"):
+    for name in ("JARVIS_LISTEN_PORT", "PORT", "JARVIS_API_PORT"):
         raw = (os.environ.get(name) or "").strip()
         if not raw:
             continue
@@ -237,9 +237,9 @@ def development_loopback_origins() -> list:
     """
     http_ports: list = []
     for candidate in (
-        (os.environ.get("LIUHAO_LISTEN_PORT") or "").strip(),
+        (os.environ.get("JARVIS_LISTEN_PORT") or "").strip(),
         (os.environ.get("PORT") or "").strip(),
-        (os.environ.get("LIUHAO_API_PORT") or "").strip(),
+        (os.environ.get("JARVIS_API_PORT") or "").strip(),
         "8080",
         "3000",
         "5173",
@@ -247,7 +247,7 @@ def development_loopback_origins() -> list:
         if candidate and candidate not in http_ports:
             http_ports.append(candidate)
     tls_ports: list = []
-    for candidate in ((os.environ.get("LIUHAO_TLS_PORT") or "").strip(), "8443"):
+    for candidate in ((os.environ.get("JARVIS_TLS_PORT") or "").strip(), "8443"):
         if candidate and candidate not in tls_ports:
             tls_ports.append(candidate)
 
@@ -309,9 +309,9 @@ def _lan_ipv4_addresses() -> list:
 
 
 def resolve_listen_host() -> str:
-    """本次进程真正绑定的地址（``__main__._run`` 会写 ``LIUHAO_LISTEN_HOST``）。"""
+    """本次进程真正绑定的地址（``__main__._run`` 会写 ``JARVIS_LISTEN_HOST``）。"""
     return (
-        os.environ.get("LIUHAO_LISTEN_HOST") or os.environ.get("HOST") or ""
+        os.environ.get("JARVIS_LISTEN_HOST") or os.environ.get("HOST") or ""
     ).strip().lower()
 
 
@@ -370,7 +370,7 @@ def resolve_trusted_hosts(allow_origins: list, production: bool) -> list:
     DNS rebinding 的手法是让恶意域名解析到 127.0.0.1，浏览器随后带着
     ``Host: evil.example.com`` 发请求。只允许本机名字即可挡住它；这里**不使用
     ``*``**。显式对外绑定（``HOST=0.0.0.0`` / 指定网卡）时把该地址与局域网
-    IPv4 加进来，避免"能启动但所有请求 400"。``LIUHAO_TRUSTED_HOSTS`` 可覆盖
+    IPv4 加进来，避免"能启动但所有请求 400"。``JARVIS_TRUSTED_HOSTS`` 可覆盖
     这份推导（例如自定义反代域名）。
     """
     raw = (os.environ.get(TRUSTED_HOSTS_ENV) or "").strip()
@@ -387,7 +387,7 @@ def resolve_trusted_hosts(allow_origins: list, production: bool) -> list:
             hosts.append(name)
 
     listen = (
-        os.environ.get("LIUHAO_LISTEN_HOST") or os.environ.get("HOST") or ""
+        os.environ.get("JARVIS_LISTEN_HOST") or os.environ.get("HOST") or ""
     ).strip().lower()
     if listen in ("0.0.0.0", "::", "*"):
         hosts.extend(_lan_ipv4_addresses())
@@ -452,9 +452,9 @@ def _runtime_config_cache_key() -> Any:
     return (
         os.environ.get("APP_ENV"),
         os.environ.get(CORS_ORIGINS_ENV),
-        os.environ.get("LIUHAO_HTTP_DOCS"),
+        os.environ.get("JARVIS_HTTP_DOCS"),
         os.environ.get(TRUSTED_HOSTS_ENV),
-        os.environ.get("LIUHAO_LISTEN_HOST"),
+        os.environ.get("JARVIS_LISTEN_HOST"),
         os.environ.get("HOST"),
         tuple(stamps),
     )
@@ -617,11 +617,11 @@ def _load_runtime_config_uncached() -> Dict[str, Any]:
     # 接口文档（/docs、/redoc、/openapi.json）是完整的路由与参数侦察面。
     # 默认按生产处理：没有**显式**开发开关时一律关闭。显式开关有两种：
     #   * APP_ENV=development / testing（环境变量显式声明）；
-    #   * LIUHAO_HTTP_DOCS=1（单独临时打开，不改变其他运行配置）。
+    #   * JARVIS_HTTP_DOCS=1（单独临时打开，不改变其他运行配置）。
     # 未设置 APP_ENV 时即使 config/default.yaml 写着 development，也不开会话
     # —— 安装版与源码直跑都默认关闭。
     explicit_env = (os.environ.get("APP_ENV") or "").strip().lower()
-    raw_docs = (os.environ.get("LIUHAO_HTTP_DOCS") or "").strip().lower()
+    raw_docs = (os.environ.get("JARVIS_HTTP_DOCS") or "").strip().lower()
     if raw_docs in {"1", "true", "yes", "on"}:
         http_docs = True
     elif raw_docs in {"0", "false", "no", "off"}:
@@ -654,7 +654,7 @@ def _load_runtime_config_uncached() -> Dict[str, Any]:
         ]
 
     listen = (
-        os.environ.get("LIUHAO_LISTEN_HOST") or os.environ.get("HOST") or ""
+        os.environ.get("JARVIS_LISTEN_HOST") or os.environ.get("HOST") or ""
     ).strip().lower()
     return {
         "environment": environment,
@@ -667,7 +667,7 @@ def _load_runtime_config_uncached() -> Dict[str, Any]:
         "trusted_hosts": resolve_trusted_hosts(allow_origins, production),
         # 显式对外绑 0.0.0.0 时无法枚举"所有可达域名"，但 IP 字面量访问必须
         # 放行（容器/局域网都靠 IP 访问）。DNS rebinding 用的是域名，所以放行
-        # IP 字面量不会削弱这道闸；域名仍需进白名单（LIUHAO_TRUSTED_HOSTS）。
+        # IP 字面量不会削弱这道闸；域名仍需进白名单（JARVIS_TRUSTED_HOSTS）。
         "host_guard_allow_ip_literals": listen in ("0.0.0.0", "::", "*"),
         "cors": {
             "enabled": bool(cors_cfg.get("enabled", True)),
@@ -682,11 +682,13 @@ def _load_runtime_config_uncached() -> Dict[str, Any]:
                     "Authorization",
                     "Content-Type",
                     "X-Request-Id",
-                    "X-Liuhao-Token",
-                    "X-Liuhao-View-As",
+                    "X-Jarvis-Token",
+                    "X-Jarvis-View-As",
+                    "X-Liuhao-Token",  # 旧头回退：已安装旧控制台仍发
+                    "X-Liuhao-View-As",  # 旧头回退
                     # 桌面端一次性证明（取恢复码 / 重置密码各一枚）
-                    "X-LiuHao-Local-Proof",
-                    "X-LiuHao-Reset-Proof",
+                    "X-Jarvis-Local-Proof",
+                    "X-Jarvis-Reset-Proof",
                 ]
             ),
             "allow_credentials": bool(cors_cfg.get("allow_credentials", True)),
@@ -917,7 +919,7 @@ class LoopStallWatchdog:
 
         self._task = asyncio.get_running_loop().create_task(self._heartbeat())
         self._thread = threading.Thread(
-            target=self._watch, name="liuhao-loop-watchdog", daemon=True
+            target=self._watch, name="jarvis-loop-watchdog", daemon=True
         )
         self._thread.start()
 
@@ -940,7 +942,7 @@ def install_nonblocking_worker_start() -> bool:
     ``Thread.start`` 里，``/v1/health``、``/v1/metrics``、``/v1/ready`` 全部
     停摆 967 秒以上，看门狗每 15 秒告警却无法自愈，只能重启。
 
-    同一时刻 ``liuhao-diag`` 线程也卡在**同一行**（``ThreadingMixIn`` 也是
+    同一时刻 ``jarvis-diag`` 线程也卡在**同一行**（``ThreadingMixIn`` 也是
     每个连接 ``Thread.start``），诊断口因此失联 —— 这不是某一把业务锁，
     而是**进程级的"新线程跑不起来"**。既有线程照常运行（看门狗一直在写日志），
     所以也不是 GIL 饥饿。
@@ -965,7 +967,7 @@ def install_nonblocking_worker_start() -> bool:
     if worker_cls is None:  # pragma: no cover - anyio 版本变化
         logger.warning("anyio WorkerThread 不存在，跳过非阻塞启动补丁")
         return False
-    if getattr(worker_cls, "_liuhao_nonblocking_start", False):
+    if getattr(worker_cls, "_jarvis_nonblocking_start", False):
         return True
 
     limbo_lock = getattr(threading, "_active_limbo_lock", None)
@@ -987,7 +989,7 @@ def install_nonblocking_worker_start() -> bool:
             raise
 
     worker_cls.start = _start
-    worker_cls._liuhao_nonblocking_start = True
+    worker_cls._jarvis_nonblocking_start = True
     logger.info("anyio 线程池已切换为“启动不阻塞事件循环”（D-1 护栏）")
     return True
 
@@ -1262,27 +1264,27 @@ def _scheduler_retry_budget_seconds() -> float:
     """排程器握手耗尽后换新实例重试的总预算（秒）。
 
     R6 Fix-S：默认 300s。单次 ``start()`` 本身最多 3 次 × 15s 握手预算，
-    预算内循环阻塞解除即成功，不必重拉网关。``LIUHAO_SCHEDULER_RETRY_S``
+    预算内循环阻塞解除即成功，不必重拉网关。``JARVIS_SCHEDULER_RETRY_S``
     可覆盖（0 = 不重试，保持 R4 行为：一次失败即报 unhealthy）。
     """
-    raw = (os.environ.get("LIUHAO_SCHEDULER_RETRY_S") or "").strip()
+    raw = (os.environ.get("JARVIS_SCHEDULER_RETRY_S") or "").strip()
     if raw:
         try:
             return max(0.0, float(raw))
         except ValueError:
-            logger.warning("LIUHAO_SCHEDULER_RETRY_S=%r 不是数字，按默认 300s", raw)
+            logger.warning("JARVIS_SCHEDULER_RETRY_S=%r 不是数字，按默认 300s", raw)
     return 300.0
 
 
 def _scheduler_retry_pause_seconds() -> float:
-    """两次重试启动之间的等待（秒），默认 5s。``LIUHAO_SCHEDULER_RETRY_PAUSE_S`` 可覆盖。"""
-    raw = (os.environ.get("LIUHAO_SCHEDULER_RETRY_PAUSE_S") or "").strip()
+    """两次重试启动之间的等待（秒），默认 5s。``JARVIS_SCHEDULER_RETRY_PAUSE_S`` 可覆盖。"""
+    raw = (os.environ.get("JARVIS_SCHEDULER_RETRY_PAUSE_S") or "").strip()
     if raw:
         try:
             return max(0.0, float(raw))
         except ValueError:
             logger.warning(
-                "LIUHAO_SCHEDULER_RETRY_PAUSE_S=%r 不是数字，按默认 5s", raw
+                "JARVIS_SCHEDULER_RETRY_PAUSE_S=%r 不是数字，按默认 5s", raw
             )
     return 5.0
 
@@ -1436,8 +1438,8 @@ async def lifespan(app: FastAPI):
     from ..common.data_paths import resolve_store_path as _resolve_store_path
 
     for _rbac_candidate in (
-        Path(_resolve_store_path("rbac.json", Path.home() / ".liuhao" / "rbac.json")),
-        Path.home() / ".liuhao" / "rbac.json",
+        Path(_resolve_store_path("rbac.json", Path.home() / ".jarvis" / "rbac.json")),
+        Path.home() / ".jarvis" / "rbac.json",
     ):
         if _rbac_candidate.exists():
             logger.info("检测到未使用的 rbac.json，已忽略（旧 RBAC 未参与任何判定）: %s", _rbac_candidate)
@@ -1512,7 +1514,7 @@ async def lifespan(app: FastAPI):
     # UBX-005: install the production executor fence AND bind a process-wide
     # executor lease *before* any in-process kernel action runs (identity
     # seeding, kernel lifecycle init below). This is the boot wiring that makes
-    # arming ``LIUHAO_EXECUTOR_FENCE=on`` survivable: without the bound lease,
+    # arming ``JARVIS_EXECUTOR_FENCE=on`` survivable: without the bound lease,
     # every fenced ``@kernel_action`` raised ``PolicyDeniedError`` at boot (the
     # old "0/24 checks, RC=1" crash) because bootstrap / service actions run with
     # no executor identity bound. Installing + binding here -- ahead of the first
@@ -1532,10 +1534,10 @@ async def lifespan(app: FastAPI):
         record_default_fence_success()
         logger.info(
             "Executor fence installed (backend=%s, max_executors=%s)",
-            os.environ.get("LIUHAO_DISTRIBUTED_LEASE_BACKEND", "sqlite"),
+            os.environ.get("JARVIS_DISTRIBUTED_LEASE_BACKEND", "sqlite"),
             getattr(_fence.lease, "max_executors", None),
         )
-        # Arm the gate only when the operator opted in (LIUHAO_EXECUTOR_FENCE=on);
+        # Arm the gate only when the operator opted in (JARVIS_EXECUTOR_FENCE=on);
         # when armed, bind one stable lease so in-process actions satisfy the
         # default-DENY gate. The gate stays un-armed (pass-through) otherwise, so
         # the boot behaviour is byte-identical to before for operators who do not
@@ -1553,7 +1555,7 @@ async def lifespan(app: FastAPI):
                 "执行器围栏未能安装：%s 当前降级运行，自主动作将在无围栏模式下执行"
                 "（有风险）。请清理磁盘空间或解除数据目录只读后重启网关。",
                 describe_storage_failure(
-                    _fence_exc, os.environ.get("LIUHAO_DATA_DIR", ".")
+                    _fence_exc, os.environ.get("JARVIS_DATA_DIR", ".")
                 ),
             )
         else:
@@ -1572,12 +1574,12 @@ async def lifespan(app: FastAPI):
                 _fence_exc, exc_info=True,
             )
         _require_fence = os.environ.get(
-            "LIUHAO_REQUIRE_EXECUTOR_FENCE", ""
+            "JARVIS_REQUIRE_EXECUTOR_FENCE", ""
         ).strip().lower()
         if _require_fence in ("1", "true", "yes", "on"):
             # fail-closed: refuse to serve autonomous actions un-fenced.
             raise RuntimeError(
-                "EXECUTOR FENCE REQUIRED (LIUHAO_REQUIRE_EXECUTOR_FENCE=1) "
+                "EXECUTOR FENCE REQUIRED (JARVIS_REQUIRE_EXECUTOR_FENCE=1) "
                 f"but the default executor fence could not be attached: "
                 f"{type(_fence_exc).__name__}: {_fence_exc}"
             ) from _fence_exc
@@ -1723,7 +1725,7 @@ async def lifespan(app: FastAPI):
             logger.error(
                 "老记忆迁移未完成：%s 迁移会在下次启动时自动重试，不影响本次启动。",
                 describe_storage_failure(
-                    _legacy_exc, os.environ.get("LIUHAO_DATA_DIR", ".")
+                    _legacy_exc, os.environ.get("JARVIS_DATA_DIR", ".")
                 ),
             )
         else:
@@ -1805,7 +1807,7 @@ async def lifespan(app: FastAPI):
 
     # NOTE: the executor fence is installed and the process lease is bound
     # EARLIER in this lifespan (before any in-process kernel action runs), so
-    # arming LIUHAO_EXECUTOR_FENCE=on is survivable at boot. A second install
+    # arming JARVIS_EXECUTOR_FENCE=on is survivable at boot. A second install
     # here would replace the fence object and invalidate the already-bound lease,
     # so the late install block was intentionally removed. See the UBX-005 block
     # near the top of this lifespan.
@@ -2043,7 +2045,7 @@ async def lifespan(app: FastAPI):
         from .console_static import resolve_console_dist
 
         _data_dir = resolve_data_dir()
-        _log_dir = resolve_log_file("logs/liuhao.log").parent
+        _log_dir = resolve_log_file("logs/jarvis.log").parent
         try:
             from ..ai.conversation_store import DEFAULT_DB_PATH as _conversation_db
         except Exception:  # noqa: BLE001 - 自检不能因导入失败而中断
@@ -2056,21 +2058,21 @@ async def lifespan(app: FastAPI):
                 "conversation": (os.environ.get("CONVERSATION_DB_PATH") or "").strip()
                 or _conversation_db,
                 "model_registry": (
-                    os.environ.get("LIUHAO_MODEL_CONFIG_DB") or ""
+                    os.environ.get("JARVIS_MODEL_CONFIG_DB") or ""
                 ).strip()
                 or str(_data_dir / "model_registry.sqlite3"),
             },
             host=(
-                os.environ.get("LIUHAO_LISTEN_HOST")
+                os.environ.get("JARVIS_LISTEN_HOST")
                 or os.environ.get("HOST")
                 or "127.0.0.1"
             ),
             # 实际监听端口：网关入口在端口被占时可能已自动顺延（见
-            # ``src/gateway/__main__.py``），``LIUHAO_LISTEN_PORT`` 是它写下
+            # ``src/gateway/__main__.py``），``JARVIS_LISTEN_PORT`` 是它写下
             # 的最终端口；只读 ``PORT`` 会把 8080 记成已启动端口，排障会走偏。
             port=int(
                 (
-                    os.environ.get("LIUHAO_LISTEN_PORT")
+                    os.environ.get("JARVIS_LISTEN_PORT")
                     or os.environ.get("PORT")
                     or "8080"
                 ).strip()
@@ -2126,7 +2128,7 @@ async def lifespan(app: FastAPI):
         """开机自检 + 坏了自动回滚（本轮 item 6 接进开机自检链）。
 
         跑在首屏发出去之后的后台线程里，网关已经在监听：端口自检按真实
-        监听端口（``resolve_listen_port()``，LIUHAO_LISTEN_PORT 优先）重算。
+        监听端口（``resolve_listen_port()``，JARVIS_LISTEN_PORT 优先）重算。
         只有 fail 才回滚；10 分钟内已有回滚记录就跳过（防回滚循环）。
         回滚了或回滚失败都大声记日志并进降级标记；自检本身跑不起来只记
         警告，绝不拖垮启动。
@@ -2181,15 +2183,15 @@ async def lifespan(app: FastAPI):
     # 首屏白等 1.1s，更差的时候 2~3s）。所以预热不再"到点就抢 CPU"，而是等
     # **首屏那一屏真的发出去之后**再开始：console 的 404 兜底在响应结束时
     # ``set()`` ``app.state.first_screen_served``，本线程等它，最多等
-    # ``LIUHAO_WARMUP_GRACE_S`` 秒（默认 10s，没有浏览器打开时兜底）。
+    # ``JARVIS_WARMUP_GRACE_S`` 秒（默认 10s，没有浏览器打开时兜底）。
     # 设为 0 恢复"就绪后立刻预热"的旧行为（用于 A/B）。
     def _warmup_grace_seconds() -> float:
-        raw = (os.environ.get("LIUHAO_WARMUP_GRACE_S") or "").strip()
+        raw = (os.environ.get("JARVIS_WARMUP_GRACE_S") or "").strip()
         if raw:
             try:
                 return max(0.0, float(raw))
             except ValueError:
-                logger.warning("LIUHAO_WARMUP_GRACE_S=%r 不是数字，按默认 10s", raw)
+                logger.warning("JARVIS_WARMUP_GRACE_S=%r 不是数字，按默认 10s", raw)
         return 10.0
 
     def _start_local_scheduler() -> None:
@@ -2263,15 +2265,15 @@ async def lifespan(app: FastAPI):
         ``local_scheduler`` 一整条链；实测（安装版冷启动）这一步在高负载下要
         2.4s，而且它和对话链预热都占 GIL——首屏的 ``/`` 请求会被饿住。
         这里给它一个比对话链更长的窗口，等登录框渲染完再起；提醒是分钟级
-        节奏，晚几秒无感。``LIUHAO_SCHEDULER_GRACE_S`` 可覆盖，0 = 旧行为。
+        节奏，晚几秒无感。``JARVIS_SCHEDULER_GRACE_S`` 可覆盖，0 = 旧行为。
         """
-        raw = (os.environ.get("LIUHAO_SCHEDULER_GRACE_S") or "").strip()
+        raw = (os.environ.get("JARVIS_SCHEDULER_GRACE_S") or "").strip()
         if raw:
             try:
                 return max(0.0, float(raw))
             except ValueError:
                 logger.warning(
-                    "LIUHAO_SCHEDULER_GRACE_S=%r 不是数字，按默认 8s", raw
+                    "JARVIS_SCHEDULER_GRACE_S=%r 不是数字，按默认 8s", raw
                 )
         return 8.0
 
@@ -2280,15 +2282,15 @@ async def lifespan(app: FastAPI):
 
         启动线程可能卡在导入/build 里而不抛异常，``/v1/ready`` 会一直显示
         "启动中"。超过本阈值即视为启动超时并报 unhealthy。
-        ``LIUHAO_SCHEDULER_START_TIMEOUT_S`` 可覆盖（秒，默认 60）。
+        ``JARVIS_SCHEDULER_START_TIMEOUT_S`` 可覆盖（秒，默认 60）。
         """
-        raw = (os.environ.get("LIUHAO_SCHEDULER_START_TIMEOUT_S") or "").strip()
+        raw = (os.environ.get("JARVIS_SCHEDULER_START_TIMEOUT_S") or "").strip()
         if raw:
             try:
                 return max(1.0, float(raw))
             except ValueError:
                 logger.warning(
-                    "LIUHAO_SCHEDULER_START_TIMEOUT_S=%r 不是数字，按默认 60s", raw
+                    "JARVIS_SCHEDULER_START_TIMEOUT_S=%r 不是数字，按默认 60s", raw
                 )
         return 60.0
 
@@ -2465,9 +2467,9 @@ async def lifespan(app: FastAPI):
     # S3-5: 工作流调度器在 lifespan 里拉起（构造即打开工作流库并建表）。
     # 此前它在 ``gateway.workflow.build_router`` 装配期急切构造，而 main
     # 在导入期就 ``app = get_app()``，导致任何首次导入 ``src.gateway``
-    # 的路径都会在当时的数据目录里新建 ``liuhao_workflows.db``（升级备份
+    # 的路径都会在当时的数据目录里新建 ``jarvis_workflows.db``（升级备份
     # 顺序依赖缺陷的根因）。只有应用真正启动才 materialize 存储；
-    # ``LIUHAO_WORKFLOW_SCHEDULER=0`` 时构造器不起线程，语义不变。
+    # ``JARVIS_WORKFLOW_SCHEDULER=0`` 时构造器不起线程，语义不变。
     try:
         from ..workflow.scheduler import get_workflow_scheduler as _get_wf_scheduler
 
@@ -2799,7 +2801,7 @@ def get_app() -> FastAPI:
         logger.warning(
             "Debug API surface ENABLED (APP_ENV=%s): /docs, /redoc, "
             "/openapi.json are readable on this listener -- set "
-            "LIUHAO_HTTP_DOCS=0 or APP_ENV=production to turn them off",
+            "JARVIS_HTTP_DOCS=0 or APP_ENV=production to turn them off",
             runtime["environment"],
         )
 
@@ -2857,7 +2859,7 @@ def get_app() -> FastAPI:
     app.add_middleware(BodyPreflightMiddleware, fastapi_app=app)
 
     # ViewAs 只读视角（权限统一第 6 步，方案 A）：请求带
-    # ``X-Liuhao-View-As`` 头时，写方法在路由前一律 403，读请求由
+    # ``X-Jarvis-View-As`` 头（旧头 ``X-Liuhao-View-As`` 亦可）时，写方法在路由前一律 403，读请求由
     # ``require_account_principal`` 换成目标账号视角。没有该头的请求零影响。
     # 纯 ASGI 中间件，不依赖 BaseHTTPMiddleware 的任务/上下文语义。
     from .view_as import ViewAsReadOnlyMiddleware
@@ -3044,9 +3046,9 @@ def get_app() -> FastAPI:
         return response
 
     # 满载快速失败闸：加在最后 = 最外层，慢请求还没进业务线程池就先被挡下并
-    # 返回 503；探针路径豁免（见类文档）。阈值可用 LIUHAO_MAX_INFLIGHT 覆盖。
+    # 返回 503；探针路径豁免（见类文档）。阈值可用 JARVIS_MAX_INFLIGHT 覆盖。
     try:
-        _max_in_flight = int((os.environ.get("LIUHAO_MAX_INFLIGHT") or "150").strip())
+        _max_in_flight = int((os.environ.get("JARVIS_MAX_INFLIGHT") or "150").strip())
     except ValueError:
         _max_in_flight = 150
     app.add_middleware(OverloadGuardMiddleware, max_in_flight=_max_in_flight)

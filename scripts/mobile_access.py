@@ -38,14 +38,14 @@ LOG_FILE = "relay.log"
 
 
 def _data_dir() -> Path:
-    raw = (os.environ.get("LIUHAO_DATA_DIR") or "").strip()
+    raw = (os.environ.get("JARVIS_DATA_DIR") or "").strip()
     if raw:
         return Path(raw).expanduser()
     if os.name == "nt":
         base = Path(os.environ.get("LOCALAPPDATA") or Path.home())
-        return base / "LiuHao" / "data"
+        return base / "Jarvis" / "data"
     base = Path(os.environ.get("XDG_DATA_HOME") or (Path.home() / ".local" / "share"))
-    return base / "liuhao"
+    return base / "jarvis"
 
 
 def _relay_dir() -> Path:

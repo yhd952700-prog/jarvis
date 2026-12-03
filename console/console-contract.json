@@ -1,8 +1,8 @@
 {
-  "schema": "liuhao.console-contract/1",
+  "schema": "jarvis.console-contract/1",
   "api_contract": "1",
   "frontend_version": "0.6.0-a3",
-  "console_fingerprint": "4d693107eefb234ff630326c6799f6d119d4135fc07857556c9861bccc0cf329",
+  "console_fingerprint": "4db179d226df7083e2f743d3bc8ebafe99eb7d7c03ef7df24655b6e1e1f7c82d",
   "console_files": 59,
-  "built_at": "2026-12-03T08:27:19Z"
+  "built_at": "2026-12-03T14:23:38Z"
 }

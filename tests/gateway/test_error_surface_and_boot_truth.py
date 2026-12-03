@@ -192,7 +192,7 @@ class TestTheTraceIdBreadcrumbIsActuallyFollowable:
         import pytest
 
         monkeypatch.setenv("APP_ENV", "production")
-        monkeypatch.setenv("LIUHAO_CORS_ALLOW_ORIGINS", "*")
+        monkeypatch.setenv("JARVIS_CORS_ALLOW_ORIGINS", "*")
         from src.gateway.main import get_app
 
         with pytest.raises(RuntimeError, match="allow_origins"):

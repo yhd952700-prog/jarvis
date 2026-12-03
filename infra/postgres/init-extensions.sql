@@ -1,4 +1,4 @@
--- LIUHAO AI OS PostgreSQL Init Extensions
+-- JARVIS AI OS PostgreSQL Init Extensions
 -- This file runs once on initial database creation.
 -- Add extensions and base configuration here.
 

@@ -10,7 +10,7 @@
 公钥"：
 
 * 清单自身带 ``manifest_signature``（签名覆盖除签名字段外的整份清单）；
-* 客户端只需配置公钥（``LIUHAO_UPGRADE_PUBLIC_KEY``），首次之后即可自动检查；
+* 客户端只需配置公钥（``JARVIS_UPGRADE_PUBLIC_KEY``），首次之后即可自动检查；
 * ``manifest_sha256`` 退化为**可选的首引导固定值**：配置了就额外校验，不配置
   则完全依赖清单签名。它不再需要每次发布重新下发。
 
@@ -48,7 +48,7 @@ MANIFEST_SIGNATURE_FIELD = "manifest_signature"
 MANIFEST_SIGNATURE_ALGORITHM_FIELD = "manifest_signature_algorithm"
 MANIFEST_SEQUENCE_FIELD = "sequence"
 
-TRUST_STATE_SCHEMA = "liuhao.upgrade-manifest-trust/1"
+TRUST_STATE_SCHEMA = "jarvis.upgrade-manifest-trust/1"
 TRUST_STATE_FILENAME = "manifest-trust.json"
 
 _SIGNATURE_FIELDS = (MANIFEST_SIGNATURE_FIELD, MANIFEST_SIGNATURE_ALGORITHM_FIELD)
@@ -120,7 +120,7 @@ def verify_manifest_signature(
         if require:
             raise SignatureError(
                 "发布清单带签名，但没有配置可信 Ed25519 公钥"
-                "（LIUHAO_UPGRADE_PUBLIC_KEY），无法验证来源。"
+                "（JARVIS_UPGRADE_PUBLIC_KEY），无法验证来源。"
             )
         return False
     key = _decode_public_key(public_key)

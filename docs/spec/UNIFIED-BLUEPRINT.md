@@ -1,8 +1,8 @@
-# LIUHAO X — 统一蓝图（UNIFIED BLUEPRINT）
+# Jarvis — 统一蓝图（UNIFIED BLUEPRINT）
 
 > **版本**：v1.0 · **建立日期**：2026-09-06
 > **定位**：宪法层的**单一入口**。承载文档分层、命名空间规则、冲突裁决、追溯索引。
-> **负责人**：鎏灏长期 Principal Engineer
+> **负责人**：贾维斯长期 Principal Engineer
 
 ---
 
@@ -209,7 +209,7 @@ OPEN-ENDED CAPABILITY  +  BOUNDED AUTONOMOUS AUTHORITY
 
 十源（ULTRON / VISION / ADA / EDITH / FRIDAY / JARVIS / JOCaSTA / KAREN / ENOCH / ZOON）**不是十个 AI**，
 而是**十组能力 DNA**，统一为：
-`十种 Archetype → 原子能力 → 统一工程原语 → LIUHAO Kernel → 统一 Runtime → LIUHAO X`
+`十种 Archetype → 原子能力 → 统一工程原语 → JARVIS Kernel → 统一 Runtime → Jarvis`
 
 ---
 
@@ -220,7 +220,7 @@ HUMAN
   ↓
 L-CORE                      ← 人类接口（JARVIS + KAREN + FRIDAY 汇入）
   ↓
-LIUHAO KERNEL               ← 14 个 kernel（UB-A1）
+JARVIS KERNEL               ← 14 个 kernel（UB-A1）
   ↓
 ┌──────────────┼──────────────┐
 INTELLIGENCE   AGENCY        SOVEREIGNTY
@@ -445,4 +445,4 @@ Parent Identity → Parent Authorization → Quota → Budget → Resource
 
 ---
 
-_本文件由鎏灏长期 Principal Engineer 建立。修改 §3 裁决表需代码事实或用户指令。_
+_本文件由贾维斯长期 Principal Engineer 建立。修改 §3 裁决表需代码事实或用户指令。_

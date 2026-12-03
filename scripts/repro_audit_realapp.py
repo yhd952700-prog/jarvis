@@ -63,18 +63,18 @@ def base_env(data_dir: str, db_path: str) -> dict:
     env.update({
         "PYTHONPATH": str(ROOT),
         "AUDIT_DB_PATH": db_path,
-        "LIUHAO_DATA_DIR": data_dir,
-        "LIUHAO_JWT_SECRET": JWT_SECRET,
+        "JARVIS_DATA_DIR": data_dir,
+        "JARVIS_JWT_SECRET": JWT_SECRET,
         # Keep every test self-contained: a short retention loop so a prune
         # really happens during the run, and a huge delete budget so one pass
         # reclaims everything above the ceiling (the shrinking case).
-        "LIUHAO_AUDIT_RETENTION_ENABLED": "1",
-        "LIUHAO_AUDIT_RETENTION_DAYS": "0",
-        "LIUHAO_AUDIT_RETENTION_MAX_ROWS": "2000",
-        "LIUHAO_AUDIT_RETENTION_MAX_BYTES": "0",
-        "LIUHAO_AUDIT_RETENTION_MIN_KEEP": "1",
-        "LIUHAO_AUDIT_RETENTION_MAX_DELETE": "100000",
-        "LIUHAO_AUDIT_RETENTION_INTERVAL_SEC": "0.5",
+        "JARVIS_AUDIT_RETENTION_ENABLED": "1",
+        "JARVIS_AUDIT_RETENTION_DAYS": "0",
+        "JARVIS_AUDIT_RETENTION_MAX_ROWS": "2000",
+        "JARVIS_AUDIT_RETENTION_MAX_BYTES": "0",
+        "JARVIS_AUDIT_RETENTION_MIN_KEEP": "1",
+        "JARVIS_AUDIT_RETENTION_MAX_DELETE": "100000",
+        "JARVIS_AUDIT_RETENTION_INTERVAL_SEC": "0.5",
     })
     return env
 
@@ -123,7 +123,7 @@ class Gateway:
 
 
 def mint_token() -> str:
-    os.environ["LIUHAO_JWT_SECRET"] = JWT_SECRET
+    os.environ["JARVIS_JWT_SECRET"] = JWT_SECRET
     from src.security import get_jwt_handler
 
     token, _ = get_jwt_handler().create_token("repro-human")
@@ -283,13 +283,13 @@ class Monitor(threading.Thread):
 # ---------------------------------------------------------------------------
 def part1() -> bool:
     print("\n=== PART 1: real gateway, retention prune, latency ===")
-    root = Path(tempfile.mkdtemp(prefix="liuhao-realapp-p1-"))
+    root = Path(tempfile.mkdtemp(prefix="jarvis-realapp-p1-"))
     db = str(root / "audit.db")
 
     # --- Phase A: same gateway workload with retention OFF (no pruning) ------
     env_a = base_env(str(root), db)
-    env_a["LIUHAO_AUDIT_RETENTION_ENABLED"] = "0"
-    env_a["LIUHAO_AUDIT_WAL_TRUNCATE_MIN_BYTES"] = "1"
+    env_a["JARVIS_AUDIT_RETENTION_ENABLED"] = "0"
+    env_a["JARVIS_AUDIT_WAL_TRUNCATE_MIN_BYTES"] = "1"
     gw = Gateway(env_a, root / "gateway-a.log")
     try:
         ready = gw.wait_ready()
@@ -323,8 +323,8 @@ def part1() -> bool:
 
     # --- Phase B: restart the SAME gateway/data with retention ON -----------
     env_b = base_env(str(root), db)
-    env_b["LIUHAO_AUDIT_RETENTION_MAX_ROWS"] = "1000"
-    env_b["LIUHAO_AUDIT_WAL_TRUNCATE_MIN_BYTES"] = "1"
+    env_b["JARVIS_AUDIT_RETENTION_MAX_ROWS"] = "1000"
+    env_b["JARVIS_AUDIT_WAL_TRUNCATE_MIN_BYTES"] = "1"
     gw = Gateway(env_b, root / "gateway-b.log")
     try:
         gw.wait_ready()
@@ -340,7 +340,7 @@ def part1() -> bool:
         elapsed_b = time.perf_counter() - started
         time.sleep(1.5)
         # One more write triggers the final throttled maintenance pass, which
-        # truncates the WAL (LIUHAO_AUDIT_WAL_TRUNCATE_MIN_BYTES=1) and leaves
+        # truncates the WAL (JARVIS_AUDIT_WAL_TRUNCATE_MIN_BYTES=1) and leaves
         # no freed pages behind.
         client.write()
         time.sleep(0.5)
@@ -384,7 +384,7 @@ def part1() -> bool:
 # ---------------------------------------------------------------------------
 def part2a() -> bool:
     print("\n=== PART 2a: concurrent writers while pruning ===")
-    root = Path(tempfile.mkdtemp(prefix="liuhao-realapp-p2a-"))
+    root = Path(tempfile.mkdtemp(prefix="jarvis-realapp-p2a-"))
     db = str(root / "audit.db")
     gw = Gateway(base_env(str(root), db), root / "gateway.log")
     try:
@@ -482,14 +482,14 @@ def _crash_child(db: str, ack_path: str) -> int:
 
 def part2b() -> bool:
     print("\n=== PART 2b: hard kill during reclamation, restart ===")
-    root = Path(tempfile.mkdtemp(prefix="liuhao-realapp-p2b-"))
+    root = Path(tempfile.mkdtemp(prefix="jarvis-realapp-p2b-"))
     db = str(root / "audit.db")
     ack = str(root / "ack.txt")
     env = base_env(str(root), db)
     env.update({
-        "LIUHAO_AUDIT_RETENTION_MAX_ROWS": "200",
-        "LIUHAO_AUDIT_RETENTION_MAX_DELETE": "100000",
-        "LIUHAO_AUDIT_RETENTION_INTERVAL_SEC": "0.05",
+        "JARVIS_AUDIT_RETENTION_MAX_ROWS": "200",
+        "JARVIS_AUDIT_RETENTION_MAX_DELETE": "100000",
+        "JARVIS_AUDIT_RETENTION_INTERVAL_SEC": "0.05",
     })
     child = subprocess.Popen(
         [PYTHON, str(Path(__file__)), "--crash-child", db, ack],
@@ -597,16 +597,16 @@ def _make_legacy_db(path: str, rows: int, retention_env: dict) -> None:
 
 def part3() -> bool:
     print("\n=== PART 3: legacy DB (auto_vacuum=0 + freelist) migration ===")
-    root = Path(tempfile.mkdtemp(prefix="liuhao-realapp-p3-"))
+    root = Path(tempfile.mkdtemp(prefix="jarvis-realapp-p3-"))
     legacy = str(root / "audit.db")
     _make_legacy_db(legacy, 12000, {
-        "LIUHAO_AUDIT_RETENTION_ENABLED": "1",
-        "LIUHAO_AUDIT_RETENTION_DAYS": "0",
-        "LIUHAO_AUDIT_RETENTION_MAX_ROWS": "2000",
-        "LIUHAO_AUDIT_RETENTION_MAX_BYTES": "0",
-        "LIUHAO_AUDIT_RETENTION_MIN_KEEP": "1",
-        "LIUHAO_AUDIT_RETENTION_MAX_DELETE": "100000",
-        "LIUHAO_AUDIT_RETENTION_INTERVAL_SEC": "0",
+        "JARVIS_AUDIT_RETENTION_ENABLED": "1",
+        "JARVIS_AUDIT_RETENTION_DAYS": "0",
+        "JARVIS_AUDIT_RETENTION_MAX_ROWS": "2000",
+        "JARVIS_AUDIT_RETENTION_MAX_BYTES": "0",
+        "JARVIS_AUDIT_RETENTION_MIN_KEEP": "1",
+        "JARVIS_AUDIT_RETENTION_MAX_DELETE": "100000",
+        "JARVIS_AUDIT_RETENTION_INTERVAL_SEC": "0",
     })
 
     legacy_before = db_snapshot(legacy)
@@ -665,27 +665,27 @@ def _part3_disk_full_failure(root: Path) -> bool:
     print("\n--- PART 3b: simulated disk-full during VACUUM migration ---")
     legacy = str(root / "diskfull.db")
     _make_legacy_db(legacy, 4000, {
-        "LIUHAO_AUDIT_RETENTION_ENABLED": "1",
-        "LIUHAO_AUDIT_RETENTION_DAYS": "0",
-        "LIUHAO_AUDIT_RETENTION_MAX_ROWS": "1000",
-        "LIUHAO_AUDIT_RETENTION_MAX_BYTES": "0",
-        "LIUHAO_AUDIT_RETENTION_MIN_KEEP": "1",
-        "LIUHAO_AUDIT_RETENTION_MAX_DELETE": "100000",
-        "LIUHAO_AUDIT_RETENTION_INTERVAL_SEC": "0",
+        "JARVIS_AUDIT_RETENTION_ENABLED": "1",
+        "JARVIS_AUDIT_RETENTION_DAYS": "0",
+        "JARVIS_AUDIT_RETENTION_MAX_ROWS": "1000",
+        "JARVIS_AUDIT_RETENTION_MAX_BYTES": "0",
+        "JARVIS_AUDIT_RETENTION_MIN_KEEP": "1",
+        "JARVIS_AUDIT_RETENTION_MAX_DELETE": "100000",
+        "JARVIS_AUDIT_RETENTION_INTERVAL_SEC": "0",
     })
     before = db_snapshot(legacy)
     print(f"legacy DB: rows={before['rows']} db={before['db']}B av={before['av']} "
           f"freelist={before['free']}")
 
     os.environ.update({
-        "LIUHAO_AUDIT_RETENTION_ENABLED": "1",
-        "LIUHAO_AUDIT_RETENTION_DAYS": "0",
-        "LIUHAO_AUDIT_RETENTION_MAX_ROWS": "1000",
-        "LIUHAO_AUDIT_RETENTION_MAX_BYTES": "0",
-        "LIUHAO_AUDIT_RETENTION_MIN_KEEP": "1",
-        "LIUHAO_AUDIT_RETENTION_MAX_DELETE": "100000",
-        "LIUHAO_AUDIT_RETENTION_INTERVAL_SEC": "0",
-        "LIUHAO_AUDIT_AUTO_VACUUM_RETRY_SEC": "3",
+        "JARVIS_AUDIT_RETENTION_ENABLED": "1",
+        "JARVIS_AUDIT_RETENTION_DAYS": "0",
+        "JARVIS_AUDIT_RETENTION_MAX_ROWS": "1000",
+        "JARVIS_AUDIT_RETENTION_MAX_BYTES": "0",
+        "JARVIS_AUDIT_RETENTION_MIN_KEEP": "1",
+        "JARVIS_AUDIT_RETENTION_MAX_DELETE": "100000",
+        "JARVIS_AUDIT_RETENTION_INTERVAL_SEC": "0",
+        "JARVIS_AUDIT_AUTO_VACUUM_RETRY_SEC": "3",
     })
     from src.kernels.audit import AuditEventType, AuditScope, AuditStore
 

@@ -37,7 +37,7 @@ from src.api import plugins_api
 
 def _build_test_app() -> FastAPI:
     """Build a FastAPI test app with all extended API routers."""
-    app = FastAPI(title="LiuHao AI OS API Tests")
+    app = FastAPI(title="Jarvis AI OS API Tests")
     app.include_router(agents_api.router)
     app.include_router(memory_api.router)
     app.include_router(knowledge_api.router)
@@ -60,7 +60,7 @@ def client():
 def _reset_plugin_state() -> None:
     """Clear the plugins API in-memory stores.
 
-    No demo seed data is loaded by default (LIUHAO_DEMO_SEED is unset),
+    No demo seed data is loaded by default (JARVIS_DEMO_SEED is unset),
     so every plugins test starts from the honest empty state.
     """
     plugins_api._installed.clear()

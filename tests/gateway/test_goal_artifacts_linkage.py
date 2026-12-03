@@ -44,7 +44,7 @@ def _isolate_workspace_and_audit(monkeypatch):
     aud_dir = tempfile.mkdtemp(prefix="lh_aud_art_")
     aud_path = os.path.join(aud_dir, "audit_store.db")
 
-    monkeypatch.setenv("LIUHAO_WORKSPACE_ROOT", ws)
+    monkeypatch.setenv("JARVIS_WORKSPACE_ROOT", ws)
     monkeypatch.setenv("AUDIT_DB_PATH", aud_path)
     monkeypatch.setenv("HTTP_PROXY", "")
     monkeypatch.setenv("HTTPS_PROXY", "")
@@ -86,7 +86,7 @@ def test_goal_that_writes_file_records_artifact_and_surfaces_via_api():
     # No absolute paths leak into the artifact list (must be workspace-relative).
     assert all(not os.path.isabs(a) for a in artifacts), artifacts
     # The real file actually exists on disk.
-    target = os.path.join(os.environ["LIUHAO_WORKSPACE_ROOT"], "hello.txt")
+    target = os.path.join(os.environ["JARVIS_WORKSPACE_ROOT"], "hello.txt")
     assert os.path.exists(target), f"expected real file at {target}"
 
     # 3) GET /v1/goals/{id} surfaces the same artifact list.

@@ -1,5 +1,5 @@
 """
-Attribute-Based Access Control (ABAC) for LiuHao AI OS.
+Attribute-Based Access Control (ABAC) for Jarvis AI OS.
 
 Provides:
 - Attribute-based permission evaluation

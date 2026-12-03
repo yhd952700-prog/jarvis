@@ -13,7 +13,7 @@ class EvidenceError(Exception):
 
 
 class UnknownProviderError(EvidenceError):
-    """Raised when ``LIUHAO_TSA_PROVIDER`` (or an explicit name) selects a
+    """Raised when ``JARVIS_TSA_PROVIDER`` (or an explicit name) selects a
     provider that is not registered. Fail-closed: an unconfigured provider is
     rejected, never silently defaulted to a working one."""
 

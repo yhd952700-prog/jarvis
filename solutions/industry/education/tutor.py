@@ -276,9 +276,9 @@ class AITutorSolution(BaseSolution):
                 "personalized lesson plans, interactive instruction, "
                 "and comprehensive progress tracking."
             ),
-            author="LiuHao AI OS",
+            author="Jarvis AI OS",
             tags=["education", "tutoring", "adaptive-learning", "assessment", "edtech"],
-            min_liuhao_version="1.0.0",
+            min_jarvis_version="1.0.0",
         )
 
     def _build_config_schema(self) -> None:

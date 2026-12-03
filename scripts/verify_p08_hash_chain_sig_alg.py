@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """P0-8b / P0-8c CI gate — hash-chain explicit algorithm + fail-closed verification.
 
-Ground-truth proof (not prose) for the LIUHAO hash-chain integrity containment:
+Ground-truth proof (not prose) for the JARVIS hash-chain integrity containment:
 
   * The shared registry (src/common/hash_chain.py) dispatches on a *declared*
     algorithm name and is fail-closed: an unknown algorithm returns
@@ -88,17 +88,17 @@ def _dump_raw(path: str, data: dict) -> None:
 
 def test_shared_registry() -> None:
     print("\n== Shared registry (src/common/hash_chain.py) ==")
-    digest = hashlib.sha256(b"liuhao").hexdigest()
+    digest = hashlib.sha256(b"jarvis").hexdigest()
     check(
         "compute_hash(sha256) == hashlib.sha256",
-        compute_hash("sha256", b"liuhao") == digest,
+        compute_hash("sha256", b"jarvis") == digest,
     )
-    ok, reason = verify_declared_hash("sha256", b"liuhao", digest)
+    ok, reason = verify_declared_hash("sha256", b"jarvis", digest)
     check("verify_declared_hash(sha256, correct) -> (True, 'ok')", ok and reason == "ok")
-    ok, reason = verify_declared_hash("sha256", b"liuhao", "deadbeef")
+    ok, reason = verify_declared_hash("sha256", b"jarvis", "deadbeef")
     check("verify_declared_hash(sha256, wrong) -> (False, 'mismatch')", (not ok) and reason == "mismatch")
     # The core P0-8b property: unknown algorithm is fail-closed, never a fallback.
-    ok, reason = verify_declared_hash("sha512-unknown", b"liuhao", digest)
+    ok, reason = verify_declared_hash("sha512-unknown", b"jarvis", digest)
     check(
         "verify_declared_hash(unknown) -> (False, 'unknown') [fail-closed]",
         (not ok) and reason == "unknown",

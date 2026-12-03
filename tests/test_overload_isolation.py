@@ -218,7 +218,7 @@ def test_identity_resolution_runs_off_the_event_loop(monkeypatch):
     assert identity == ("ip:127.0.0.1", None)
     # 事件循环在 0.3 秒阻塞期间持续跑：旧实现（同步 _identity）这里只会是 0-1。
     assert ticks["n"] >= 15, f"事件循环被身份解析占住了：只走了 {ticks['n']} 个 tick"
-    assert seen_thread and seen_thread[0].startswith("liuhao-identity"), (
+    assert seen_thread and seen_thread[0].startswith("jarvis-identity"), (
         f"身份解析没有跑到预热池线程：{seen_thread}"
     )
 
@@ -296,7 +296,7 @@ def test_first_request_creates_no_new_threads(monkeypatch):
         limiter, "_identity", lambda _r, _t=(): ("ip:127.0.0.1", None)
     )
     before = threading.active_count()
-    lane_before = [t.name for t in threading.enumerate() if t.name.startswith("liuhao-identity")]
+    lane_before = [t.name for t in threading.enumerate() if t.name.startswith("jarvis-identity")]
 
     scope = {"type": "http", "path": "/v1/chat", "headers": [], "client": ("127.0.0.1", 1)}
     from fastapi import Request
@@ -306,14 +306,14 @@ def test_first_request_creates_no_new_threads(monkeypatch):
 
     assert asyncio.run(scenario()) == ("ip:127.0.0.1", None)
     after = threading.active_count()
-    lane_after = [t.name for t in threading.enumerate() if t.name.startswith("liuhao-identity")]
+    lane_after = [t.name for t in threading.enumerate() if t.name.startswith("jarvis-identity")]
     assert after == before, f"首个请求新建了线程：{before} -> {after}"
     assert len(lane_after) == len(lane_before), "首个请求新建了身份 lane"
 
 
 def test_stuck_identity_store_returns_structured_503(monkeypatch):
     """撤销库挂住 -> 2 秒级超时 -> 结构化 503（带 Retry-After / correlation_id）。"""
-    monkeypatch.setenv("LIUHAO_IDENTITY_TIMEOUT_SECONDS", "0.2")
+    monkeypatch.setenv("JARVIS_IDENTITY_TIMEOUT_SECONDS", "0.2")
     limiter = rl.RateLimiter()
     monkeypatch.setattr(rl, "_default_limiter", limiter)
     monkeypatch.setattr(
@@ -342,11 +342,11 @@ def test_stuck_identity_store_returns_structured_503(monkeypatch):
 def test_identity_pool_full_fails_fast(monkeypatch):
     """全部 lane 都在忙时，第 N+1 个请求**有界等待**后 503，不无限排队。
 
-    lane 数量可配（``LIUHAO_IDENTITY_LANES``），所以这里按
+    lane 数量可配（``JARVIS_IDENTITY_LANES``），所以这里按
     ``rl._IDENTITY_LANE_COUNT`` 动态占满，而不是硬编码 4 —— 断言强度不变：
     多一个请求必须 503，且必须在等待预算内返回。
     """
-    monkeypatch.setenv("LIUHAO_IDENTITY_TIMEOUT_SECONDS", "5.0")
+    monkeypatch.setenv("JARVIS_IDENTITY_TIMEOUT_SECONDS", "5.0")
     limiter = rl.RateLimiter()
     monkeypatch.setattr(rl, "_default_limiter", limiter)
     monkeypatch.setattr(
@@ -429,7 +429,7 @@ def test_identity_store_unavailable_maps_to_503_not_401(monkeypatch):
 
     monkeypatch.setattr("src.security.get_jwt_handler", lambda: _BrokenHandler())
     with pytest.raises(HTTPException) as info:
-        policy.require_bearer_payload(x_liuhao_token="Bearer abc", authorization=None)
+        policy.require_bearer_payload(x_jarvis_token="Bearer abc", authorization=None)
     assert info.value.status_code == 503
     assert info.value.detail["code"] == "IDENTITY_UNAVAILABLE"
     assert "不是你密码的问题" in info.value.detail["message"]
@@ -442,7 +442,7 @@ def test_genuine_invalid_token_keeps_401_contract():
 
     with pytest.raises(HTTPException) as info:
         policy.require_bearer_payload(
-            x_liuhao_token="Bearer not-a-jwt", authorization=None
+            x_jarvis_token="Bearer not-a-jwt", authorization=None
         )
     assert info.value.status_code == 401
     assert info.value.detail["code"] == "AUTH_TOKEN_INVALID"
@@ -451,7 +451,7 @@ def test_genuine_invalid_token_keeps_401_contract():
 
 def test_stuck_threads_stay_within_cap_after_repeated_hangs(monkeypatch):
     """连续 20 次卡死/弃置后，线程总数仍 ≤ lane 数 + 4。"""
-    monkeypatch.setenv("LIUHAO_IDENTITY_TIMEOUT_SECONDS", "0.05")
+    monkeypatch.setenv("JARVIS_IDENTITY_TIMEOUT_SECONDS", "0.05")
     limiter = rl.RateLimiter()
     monkeypatch.setattr(
         limiter,
@@ -475,7 +475,7 @@ def test_stuck_threads_stay_within_cap_after_repeated_hangs(monkeypatch):
             peak = max(peak, len(rl._active_lanes) + rl._abandoned_running)
 
     assert peak <= rl._IDENTITY_LANE_COUNT + rl._IDENTITY_MAX_ABANDONED
-    lane_threads = [t for t in threading.enumerate() if t.name.startswith("liuhao-identity")]
+    lane_threads = [t for t in threading.enumerate() if t.name.startswith("jarvis-identity")]
     assert len(lane_threads) <= rl._IDENTITY_LANE_COUNT + rl._IDENTITY_MAX_ABANDONED
 
 

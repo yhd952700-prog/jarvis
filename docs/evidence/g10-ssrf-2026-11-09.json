@@ -6,9 +6,9 @@
     "gateway_port": 19077,
     "stub_port": 19099,
     "base_url": "http://127.0.0.1:19077",
-    "liuhao_data_dir": "D:\\cache\\temp\\g10-ssrf-20261109",
-    "python": "D:\\LiuHao-AI-OS\\.venv\\Scripts\\python.exe",
-    "repo": "D:\\LiuHao-AI-OS",
+    "jarvis_data_dir": "D:\\cache\\temp\\g10-ssrf-20261109",
+    "python": "D:\\Jarvis-AI-OS\\.venv\\Scripts\\python.exe",
+    "repo": "D:\\Jarvis-AI-OS",
     "read_only": true,
     "note": "网关以隔离数据目录+独立端口启动（APP_ENV=production，进程树用完即杀）；仓库内未修改任何文件；临时桩为本驱动进程内的 127.0.0.1:19099 http.server"
   },

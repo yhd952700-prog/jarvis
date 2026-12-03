@@ -1,5 +1,5 @@
 """
-Unit Conversion Plugin for LiuHao AI OS
+Unit Conversion Plugin for Jarvis AI OS
 
 Provides unit conversion for length, weight, temperature, volume,
 area, speed, time, and data size with 100+ units, precision control,
@@ -180,7 +180,7 @@ class UnitsPlugin(BasePlugin):
             name="units",
             version="1.0.0",
             description="Unit conversion for 100+ units across 8 categories",
-            author="LiuHao AI OS Team",
+            author="Jarvis AI OS Team",
             categories=["conversion", "utility", "measurement"],
             keywords=["unit", "convert", "measurement", "length", "weight", "temperature"],
             requires_internet=False,

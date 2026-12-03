@@ -2,7 +2,7 @@
 
 ## 为什么需要它
 
-在加这一层之前，鎏灏的执行状态**100% 只存在于内存**：
+在加这一层之前，贾维斯的执行状态**100% 只存在于内存**：
 
 - `Task.status` 是 dataclass 字段，进程没了就没了
 - `ExecutionEngine.create_checkpoint()` 构造的是**纯内存 dict**，且

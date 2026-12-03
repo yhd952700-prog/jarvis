@@ -25,10 +25,10 @@ def isolated_env(tmp_path, monkeypatch):
     model_db = tmp_path / "model_registry.sqlite3"
     model_key = tmp_path / "model_config.key"
 
-    monkeypatch.setenv("LIUHAO_HUMAN_IDENTITIES_FILE", str(identity_file))
-    monkeypatch.setenv("LIUHAO_AUTH_SECRETS_FILE", str(secrets_file))
-    monkeypatch.setenv("LIUHAO_MODEL_CONFIG_DB", str(model_db))
-    monkeypatch.setenv("LIUHAO_MODEL_CONFIG_KEY_FILE", str(model_key))
+    monkeypatch.setenv("JARVIS_HUMAN_IDENTITIES_FILE", str(identity_file))
+    monkeypatch.setenv("JARVIS_AUTH_SECRETS_FILE", str(secrets_file))
+    monkeypatch.setenv("JARVIS_MODEL_CONFIG_DB", str(model_db))
+    monkeypatch.setenv("JARVIS_MODEL_CONFIG_KEY_FILE", str(model_key))
     monkeypatch.setenv(HUMAN_IDENTITIES_INTEGRITY_KEY_ENV, "test-integrity-key-0123456789")
     # 重置模型配置单例，让它指向临时 db。
     reset_model_config_store()
@@ -43,7 +43,7 @@ def isolated_env(tmp_path, monkeypatch):
 
 def test_ensure_integrity_key_writes_data_dir_file(tmp_path, monkeypatch):
     monkeypatch.delenv(HUMAN_IDENTITIES_INTEGRITY_KEY_ENV, raising=False)
-    monkeypatch.setenv("LIUHAO_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setattr(frw, "REPO_ROOT", tmp_path)
 
     assert frw._ensure_integrity_key() is True
@@ -56,17 +56,17 @@ def test_ensure_integrity_key_writes_data_dir_file(tmp_path, monkeypatch):
         HUMAN_IDENTITIES_INTEGRITY_KEY_ENV
     )
     if os.name == "nt":
-        assert key_file.read_bytes().startswith(b"LIUHAO-DPAPI-1:")
+        assert key_file.read_bytes().startswith(b"JARVIS-DPAPI-1:")
     else:
         # POSIX 无 DPAPI：按设计降级为 RAW 形态落盘（读回校验已在上方断言）。
-        assert key_file.read_bytes().startswith(b"LIUHAO-RAW-1:")
+        assert key_file.read_bytes().startswith(b"JARVIS-RAW-1:")
     # 不再写进程序目录。
     assert not (tmp_path / ".env").exists()
 
 
 def test_ensure_integrity_key_is_idempotent(tmp_path, monkeypatch):
     monkeypatch.setenv(HUMAN_IDENTITIES_INTEGRITY_KEY_ENV, "already-set")
-    monkeypatch.setenv("LIUHAO_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setattr(frw, "REPO_ROOT", tmp_path)
 
     assert frw._ensure_integrity_key() is True
@@ -106,7 +106,7 @@ def test_configure_openai_compatible_encrypts_key(isolated_env):
     frw.configure_openai_compatible("https://api.example.com/v1", "gpt-test", plaintext)
 
     # 直接读 SQLite 行：api_key_enc 非空，且明文 key 不出现在库文件里。
-    db_path = os.environ["LIUHAO_MODEL_CONFIG_DB"]
+    db_path = os.environ["JARVIS_MODEL_CONFIG_DB"]
     conn = sqlite3.connect(db_path)
     conn.row_factory = sqlite3.Row
     row = conn.execute("SELECT api_key_enc FROM ai_model_configs").fetchone()
@@ -174,7 +174,7 @@ def test_wizard_saves_custom_workspace_name(isolated_env, monkeypatch):
     from src.brand import resolve_brand
 
     settings_file = isolated_env / "workspace_settings.json"
-    monkeypatch.setenv("LIUHAO_WORKSPACE_SETTINGS_FILE", str(settings_file))
+    monkeypatch.setenv("JARVIS_WORKSPACE_SETTINGS_FILE", str(settings_file))
     monkeypatch.setattr(frw, "_has_loginable_human", lambda: True)
     monkeypatch.setattr(frw, "_has_enabled_model", lambda: False)
     answers = {
@@ -202,7 +202,7 @@ def test_wizard_default_name_writes_no_settings_file(isolated_env, monkeypatch):
     from src.brand import resolve_brand
 
     settings_file = isolated_env / "workspace_settings.json"
-    monkeypatch.setenv("LIUHAO_WORKSPACE_SETTINGS_FILE", str(settings_file))
+    monkeypatch.setenv("JARVIS_WORKSPACE_SETTINGS_FILE", str(settings_file))
     monkeypatch.setattr(frw, "_has_loginable_human", lambda: True)
     monkeypatch.setattr(frw, "_has_enabled_model", lambda: False)
     monkeypatch.setattr(
@@ -222,7 +222,7 @@ def test_wizard_stops_when_integrity_key_unwritable(isolated_env, monkeypatch, t
     # 指向一个无法创建目录的位置（用文件当目录），密钥落盘必然失败。
     blocker = tmp_path / "blocker"
     blocker.write_text("x", encoding="utf-8")
-    monkeypatch.setenv("LIUHAO_DATA_DIR", str(blocker / "data"))
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(blocker / "data"))
 
     rc = frw.run_wizard(skip=False)
 

@@ -23,7 +23,7 @@ from datetime import datetime, time, timedelta, timezone
 from typing import Any, Callable, Dict, List, Optional
 from zoneinfo import ZoneInfo
 
-logger = logging.getLogger("liuhao.tasks.briefing")
+logger = logging.getLogger("jarvis.tasks.briefing")
 
 #: 简报例程动作（routines._execute 按此分发；字符串与模板共用一处定义）。
 ACTION_MORNING_BRIEFING = "morning_briefing"

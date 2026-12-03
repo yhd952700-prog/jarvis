@@ -25,7 +25,7 @@ def test_autonomous_interface_denies_shell_by_default(monkeypatch):
     # deterministically (the denial also holds when the gate is armed + policy denies).
     from src.ai.host_command.enablement import reload as _hc_reload
 
-    monkeypatch.delenv("LIUHAO_HOST_COMMAND_ENABLED", raising=False)
+    monkeypatch.delenv("JARVIS_HOST_COMMAND_ENABLED", raising=False)
     _hc_reload()
 
     def authorize(request):
@@ -55,7 +55,7 @@ def test_shell_true_requires_human_arm_token_at_build():
 def test_shell_true_with_token_but_unarmed_authorize_is_blocked(monkeypatch):
     from src.ai.host_command.enablement import reload as _hc_reload
 
-    monkeypatch.delenv("LIUHAO_HOST_COMMAND_ENABLED", raising=False)
+    monkeypatch.delenv("JARVIS_HOST_COMMAND_ENABLED", raising=False)
     _hc_reload()
 
     def authorize(request):
@@ -85,7 +85,7 @@ def test_shell_true_with_token_and_armed_authorize_is_logged_and_escalated(
 
     # Under p36-wi-safety shell is gated by the global host-command enablement
     # switch; arm it so the armed+tokened policy can actually execute.
-    monkeypatch.setenv("LIUHAO_HOST_COMMAND_ENABLED", "1")
+    monkeypatch.setenv("JARVIS_HOST_COMMAND_ENABLED", "1")
     _hc_reload()
 
     def authorize(request):

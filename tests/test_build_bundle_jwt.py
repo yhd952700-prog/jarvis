@@ -5,7 +5,7 @@
 「成功」而下一个请求 401。这是那种在本地单进程跑得好好的、一上线才发作的
 缺陷，所以在构建期就钉死：
 
-1. ``_render_jwt_block`` **永远**产出 ``os.environ.setdefault('LIUHAO_JWT_SECRET', ...)``；
+1. ``_render_jwt_block`` **永远**产出 ``os.environ.setdefault('JARVIS_JWT_SECRET', ...)``；
 2. 构建环境给了密钥就用它，没给就生成一把强的（非空、且每次都不同）；
 3. 完整渲染后两个占位符都被消费、产物是合法 Python；
 4. 产出的 ``serve.py`` 至少能被解析，且密钥确实进了环境变量赋值。
@@ -22,7 +22,7 @@ import pytest
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
 SCRIPT_PATH = REPO_ROOT / "scripts" / "build_cloud_bundle.py"
-SECRET_ENV = "LIUHAO_JWT_SECRET"
+SECRET_ENV = "JARVIS_JWT_SECRET"
 
 
 def _load_builder():
@@ -72,7 +72,7 @@ def test_generated_secret_is_random_and_strong(builder):
     # 至少 32 字符，避免把弱密钥烘进发布包。
     import re
 
-    value = re.search(r"setdefault\('LIUHAO_JWT_SECRET', '([^']+)'\)", first).group(1)
+    value = re.search(r"setdefault\('JARVIS_JWT_SECRET', '([^']+)'\)", first).group(1)
     assert len(value) >= 32
 
 

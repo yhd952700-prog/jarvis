@@ -7,7 +7,7 @@
 **默认值必须是开**：读不到配置、文件损坏、JSON 形状不对，一律按「要确认」
 处理。权限开关的失败方向只能更严。
 
-环境变量 ``LIUHAO_HOST_COMMAND_CONFIRM=off`` 可强制关闭（运维/测试用，优先级
+环境变量 ``JARVIS_HOST_COMMAND_CONFIRM=off`` 可强制关闭（运维/测试用，优先级
 最高）；除此之外由设置页写入的数据目录文件决定。
 
 两层确认（防诱导 §3.1，2026-11-13 起）：
@@ -15,7 +15,7 @@
 * **一般危险命令层**（:func:`is_confirmation_enabled`）：可关。关掉后
   一般危险命令不再走一次确认（关闭本身记 G3）。
 * **四件大事层**（:func:`is_big_action_confirmation_enabled`）：**恒为开，
-  没有任何开关能关**。删文件 / 改代码 / 装软件 / 动系统设置永远要 Joseph
+  没有任何开关能关**。删文件 / 改代码 / 装软件 / 动系统设置永远要 Hughes
   先点头——确认开关关掉也不例外，全权模式也不例外。
 
 注意：目前 ``danger.py`` 里的全部危险模式（format/diskpart/bcdedit/递归强删/
@@ -36,10 +36,10 @@ from typing import Any
 from ...common.atomic_write import atomic_write_text, read_text_with_retry
 
 #: 环境变量：``off`` / ``0`` / ``false`` / ``no`` 表示关闭确认。
-ENV_VAR = "LIUHAO_HOST_COMMAND_CONFIRM"
+ENV_VAR = "JARVIS_HOST_COMMAND_CONFIRM"
 
 #: 设置页落盘文件的显式覆盖变量（测试用）。
-SETTINGS_FILE_ENV = "LIUHAO_HOST_COMMAND_CONFIRM_FILE"
+SETTINGS_FILE_ENV = "JARVIS_HOST_COMMAND_CONFIRM_FILE"
 
 _DEFAULT_SETTINGS_PATH = (
     Path(__file__).resolve().parents[3] / "data" / "host_command_confirm.json"
@@ -49,7 +49,7 @@ _OFF_VALUES = frozenset({"off", "0", "false", "no", "disabled"})
 
 #: 读不到配置/文件损坏/JSON 形状不对时的缺省值。必须是「开」：
 #: 确认开关的失败方向只能更严（模块文档顶部有老板 2026-11-11 的拍板口径）。
-#: 具名常量而非字面量 —— 见 .semgrep/liuhao.yml B2（except 分支不得返回成功）。
+#: 具名常量而非字面量 —— 见 .semgrep/jarvis.yml B2（except 分支不得返回成功）。
 _DEFAULT_CONFIRM_ENABLED = True
 
 _lock = threading.RLock()
@@ -113,7 +113,7 @@ def is_confirmation_enabled() -> bool:
 def is_big_action_confirmation_enabled() -> bool:
     """四件大事是否需要确认——**恒为 True，没有任何开关能关掉**。
 
-    删文件 / 改代码 / 装软件 / 动系统设置永远要 Joseph 先点头（防诱导
+    删文件 / 改代码 / 装软件 / 动系统设置永远要 Hughes 先点头（防诱导
     §3.1）。这一层不读环境变量、不读设置文件、不接受参数——写死 True，
     就是为了让“关掉确认”这件事永远够不着四件大事。broker 的第 2c 步
     凭这一层强制 DEFER。

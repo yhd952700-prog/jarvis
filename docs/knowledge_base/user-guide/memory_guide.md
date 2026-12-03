@@ -20,9 +20,9 @@
 ### 手动管理工作记忆
 
 ```python
-from liuhao import LiuHaoClient
+from jarvis import JarvisClient
 
-client = LiuHaoClient()
+client = JarvisClient()
 
 # 添加工作记忆项
 client.memory.working.add(

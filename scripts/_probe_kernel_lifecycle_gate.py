@@ -27,10 +27,10 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 # The audit store reads AUDIT_DB_PATH and refuses to default to the frozen
 # project-root audit_store.db. Point it at a throwaway temp DB BEFORE importing
 # any kernel (the audit store is a lazily-created process singleton).
-_PROBE_DIR = tempfile.mkdtemp(prefix="liuhao_lifecycle_probe_")
+_PROBE_DIR = tempfile.mkdtemp(prefix="jarvis_lifecycle_probe_")
 os.environ["AUDIT_DB_PATH"] = os.path.join(_PROBE_DIR, "probe_audit_store.db")
-os.environ["LIUHAO_AUDIT_DB_PATH"] = os.environ["AUDIT_DB_PATH"]
-os.environ["LIUHAO_WORKSPACE_ROOT"] = _PROBE_DIR
+os.environ["JARVIS_AUDIT_DB_PATH"] = os.environ["AUDIT_DB_PATH"]
+os.environ["JARVIS_WORKSPACE_ROOT"] = _PROBE_DIR
 os.environ.pop("LIUHAO_AUDIT_DB", None)  # legacy name; must not shadow the real var
 
 from src.kernels._base import (  # noqa: E402

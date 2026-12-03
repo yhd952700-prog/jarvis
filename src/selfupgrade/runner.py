@@ -141,7 +141,7 @@ def run_candidate(
             pages_state, pages_detail = check_console_pages(
                 repo,
                 chosen_port,
-                "liuhao-smoke",
+                "jarvis-smoke",
                 admin_password,
                 evidence,
                 install_dir=install_dir,

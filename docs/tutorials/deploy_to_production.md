@@ -1,6 +1,6 @@
 # 部署到生产环境
 
-本教程将指导你将 LiuHao AI OS 部署到生产环境，包括配置、监控、备份和扩展等关键环节。
+本教程将指导你将 Jarvis AI OS 部署到生产环境，包括配置、监控、备份和扩展等关键环节。
 
 ---
 
@@ -8,7 +8,7 @@
 
 完成本教程后，你将拥有：
 
-- 一个生产级别的 LiuHao AI OS 部署
+- 一个生产级别的 Jarvis AI OS 部署
 - 完整的监控和告警体系
 - 数据备份和恢复机制
 - 可扩展的架构设计
@@ -55,7 +55,7 @@
 ┌─────────────────────────────────────┐
 │         应用服务器                   │
 │  ┌─────────┐  ┌─────────────────┐  │
-│  │  Nginx  │──│  LiuHao AI OS   │  │
+│  │  Nginx  │──│  Jarvis AI OS   │  │
 │  └─────────┘  │  (网关+驾驶舱)   │  │
 │               └────────┬────────┘  │
 │  ┌──────────────┐      │          │
@@ -108,12 +108,12 @@
 # docker-compose.prod.yml 概览
 services:
   gateway:
-    image: liuhao-ai-os/gateway:latest
+    image: jarvis-ai-os/gateway:latest
     deploy:
       replicas: 2
   
   console:
-    image: liuhao-ai-os/console:latest
+    image: jarvis-ai-os/console:latest
   
   postgres:
     image: postgres:15
@@ -147,7 +147,7 @@ GATEWAY_PORT=8080
 CONSOLE_PORT=5173
 
 # ===== 数据库配置 =====
-DATABASE_URL=postgresql://user:password@db.example.com:5432/liuhao
+DATABASE_URL=postgresql://user:password@db.example.com:5432/jarvis
 DATABASE_POOL_SIZE=20
 DATABASE_MAX_OVERFLOW=10
 
@@ -158,8 +158,8 @@ CACHE_TTL=3600
 # ===== 模型配置 =====
 OLLAMA_BASE_URL=http://ollama.example.com:11434
 DEFAULT_MODEL=qwen2.5:7b
-LIUHAO_EMBEDDING_PROVIDER=ollama
-LIUHAO_EMBEDDING_MODEL=nomic-embed-text
+JARVIS_EMBEDDING_PROVIDER=ollama
+JARVIS_EMBEDDING_MODEL=nomic-embed-text
 MODEL_TIMEOUT=120
 
 # ===== 安全配置 =====
@@ -216,18 +216,18 @@ METRICS_PORT=9090
 
 ```sql
 -- 创建数据库
-CREATE DATABASE liuhao
+CREATE DATABASE jarvis
   ENCODING 'UTF8'
   LC_COLLATE = 'en_US.UTF-8'
   LC_CTYPE = 'en_US.UTF-8'
   TEMPLATE template0;
 
 -- 创建用户
-CREATE USER liuhao WITH PASSWORD 'strong-password';
-GRANT ALL PRIVILEGES ON DATABASE liuhao TO liuhao;
+CREATE USER jarvis WITH PASSWORD 'strong-password';
+GRANT ALL PRIVILEGES ON DATABASE jarvis TO jarvis;
 
 -- 连接限制
-ALTER DATABASE liuhao SET CONNECTION LIMIT = 100;
+ALTER DATABASE jarvis SET CONNECTION LIMIT = 100;
 ```
 
 ### 3.2 PostgreSQL 性能调优
@@ -267,7 +267,7 @@ alembic upgrade head
 alembic current
 
 # 备份后再迁移（推荐）
-pg_dump liuhao > backup_before_migration.sql
+pg_dump jarvis > backup_before_migration.sql
 alembic upgrade head
 ```
 
@@ -281,7 +281,7 @@ alembic upgrade head
 
 ```nginx
 # Nginx 配置示例
-upstream liuhao_backend {
+upstream jarvis_backend {
     server app1:8080 max_fails=3 fail_timeout=30s;
     server app2:8080 max_fails=3 fail_timeout=30s;
 }
@@ -291,12 +291,12 @@ server {
     server_name api.yourdomain.com;
     
     location /v1/health {
-        proxy_pass http://liuhao_backend;
+        proxy_pass http://jarvis_backend;
         access_log off;
     }
     
     location / {
-        proxy_pass http://liuhao_backend;
+        proxy_pass http://jarvis_backend;
         health_check interval=10s fails=3 passes=2;
     }
 }
@@ -307,7 +307,7 @@ server {
 ```yaml
 # prometheus.yml 配置
 scrape_configs:
-  - job_name: 'liuhao-gateway'
+  - job_name: 'jarvis-gateway'
     static_configs:
       - targets: ['app1:9090', 'app2:9090']
     metrics_path: '/metrics'
@@ -333,7 +333,7 @@ scrape_configs:
 # 生产环境日志配置
 LOG_FORMAT = json  # 使用 JSON 格式，便于日志分析
 LOG_LEVEL = WARNING
-LOG_FILE = /var/log/liuhao/app.log
+LOG_FILE = /var/log/jarvis/app.log
 LOG_MAX_SIZE = 100MB
 LOG_BACKUP_COUNT = 30
 
@@ -364,20 +364,20 @@ LOG_BACKUP_COUNT = 30
 # backup.sh - 自动备份脚本
 
 DATE=$(date +%Y%m%d_%H%M%S)
-BACKUP_DIR="/backup/liuhao"
+BACKUP_DIR="/backup/jarvis"
 RETENTION_DAYS=30
 
 # 1. 数据库备份
-pg_dump -U liuhao liuhao | gzip > "$BACKUP_DIR/db_$DATE.sql.gz"
+pg_dump -U jarvis jarvis | gzip > "$BACKUP_DIR/db_$DATE.sql.gz"
 
 # 2. 配置文件备份
-tar -czf "$BACKUP_DIR/config_$DATE.tar.gz" /etc/liuhao/
+tar -czf "$BACKUP_DIR/config_$DATE.tar.gz" /etc/jarvis/
 
 # 3. 清理旧备份
 find "$BACKUP_DIR" -name "*.gz" -mtime +$RETENTION_DAYS -delete
 
 # 4. 上传到对象存储（可选）
-# aws s3 cp "$BACKUP_DIR/db_$DATE.sql.gz" s3://my-backups/liuhao/
+# aws s3 cp "$BACKUP_DIR/db_$DATE.sql.gz" s3://my-backups/jarvis/
 
 echo "备份完成: $DATE"
 ```
@@ -388,7 +388,7 @@ echo "备份完成: $DATE"
 
 ```bash
 # 恢复数据库
-gunzip -c db_20261001_020000.sql.gz | psql -U liuhao liuhao_restore
+gunzip -c db_20261001_020000.sql.gz | psql -U jarvis jarvis_restore
 
 # 验证数据完整性（本仓库未提供 verify_backup.py，用 gunzip 校验压缩包）
 gunzip -t db_20261001_020000.sql.gz
@@ -482,19 +482,19 @@ gunzip -t db_20261001_020000.sql.gz
 
 ```bash
 # 启动服务
-systemctl start liuhao
+systemctl start jarvis
 
 # 停止服务
-systemctl stop liuhao
+systemctl stop jarvis
 
 # 重启服务
-systemctl restart liuhao
+systemctl restart jarvis
 
 # 查看状态
-systemctl status liuhao
+systemctl status jarvis
 
 # 查看日志
-journalctl -u liuhao -f
+journalctl -u jarvis -f
 
 # 查看版本
 python -m src.desktop about
@@ -519,18 +519,18 @@ python -m src.cli health check
 
 ```bash
 # 1. 停止服务
-systemctl stop liuhao
+systemctl stop jarvis
 
 # 2. 恢复代码（根据部署方式）
 git checkout <previous-version>
 # 或
-docker pull liuhao-ai-os:previous-version
+docker pull jarvis-ai-os:previous-version
 
 # 3. 恢复数据库（如果有 schema 变更）
-pg_restore -d liuhao backup_before_upgrade.sql.gz
+pg_restore -d jarvis backup_before_upgrade.sql.gz
 
 # 4. 重启服务
-systemctl start liuhao
+systemctl start jarvis
 
 # 5. 验证服务
 python -m src.cli health check

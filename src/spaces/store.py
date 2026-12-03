@@ -5,7 +5,7 @@
 仍由 goals 同步，空间任务墙只记"这个空间里要做的事"）。
 
 可见范围（与账号树同口径）：
-* 根账号（Joseph）见子树内所有空间；
+* 根账号（Hughes）见子树内所有空间；
 * 普通用户只见自己创建的、或自己是成员的空间。
 """
 
@@ -60,7 +60,7 @@ def _default_db_path() -> str:
     return resolve_store_path(
         "spaces.db",
         repo_root / "data" / "spaces.db",
-        env_var="LIUHAO_SPACES_DB",
+        env_var="JARVIS_SPACES_DB",
     )
 
 

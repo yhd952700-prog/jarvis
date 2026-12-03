@@ -65,7 +65,7 @@
   }
   function sessionToken() {
     try {
-      var s = JSON.parse(localStorage.getItem("liuhao.session") || "{}");
+      var s = JSON.parse(localStorage.getItem("jarvis.session") || "{}");
       return s.token || s.access_token || "";
     } catch (e) { return ""; }
   }
@@ -74,7 +74,7 @@
     if (!t) return Promise.resolve(null);
     var o = opts || {};
     o.headers = { "Content-Type": "application/json",
-                  "X-Liuhao-Token": "Bearer " + t,
+                  "X-Jarvis-Token": "Bearer " + t,
                   "Authorization": "Bearer " + t };
     return fetch(path, o).then(function (r) {
       if (!r.ok) throw new Error("http " + r.status);
@@ -641,7 +641,7 @@
         if (tx === TEXT_SWAPS[i][0]) el.textContent = TEXT_SWAPS[i][1];
       }
     });
-    /* W10: 「Key 归属 · liuhao2 次」缺分隔符 → 「liuhao · 2 次」 */
+    /* W10: 「Key 归属 · jarvis2 次」缺分隔符 → 「jarvis · 2 次」 */
     document.querySelectorAll("span, div, td, li, p").forEach(function (el) {
       if (el.children.length) return;
       var tx = el.textContent || "";
@@ -1393,15 +1393,15 @@
          （退出全部设备只在 我的账号与安全 页内由用户自选）。 */
       var token = "", refresh = "";
       try {
-        var raw = localStorage.getItem("liuhao.session") ||
-                  sessionStorage.getItem("liuhao.session.tab") || "";
+        var raw = localStorage.getItem("jarvis.session") ||
+                  sessionStorage.getItem("jarvis.session.tab") || "";
         var s = raw ? JSON.parse(raw) : null;
         if (s) { token = s.token || ""; refresh = s.refreshToken || ""; }
       } catch (e) {}
       function finish() {
         try {
-          localStorage.removeItem("liuhao.session");
-          sessionStorage.removeItem("liuhao.session.tab");
+          localStorage.removeItem("jarvis.session");
+          sessionStorage.removeItem("jarvis.session.tab");
         } catch (e) {}
         closePanel();
         location.reload();
@@ -1412,7 +1412,7 @@
       fetch("/v1/auth/logout", {
         method: "POST",
         headers: { "Content-Type": "application/json",
-                   "X-Liuhao-Token": "Bearer " + token,
+                   "X-Jarvis-Token": "Bearer " + token,
                    "Authorization": "Bearer " + token },
         body: JSON.stringify(body)
       }).then(finish, finish);
@@ -1560,7 +1560,7 @@
   function bcFetchAudio(id, index) {
     var t = sessionToken();
     return fetch("/v1/briefing/broadcast/" + id + "/audio/" + index, {
-      headers: { "X-Liuhao-Token": "Bearer " + t, "Authorization": "Bearer " + t }
+      headers: { "X-Jarvis-Token": "Bearer " + t, "Authorization": "Bearer " + t }
     }).then(function (r) {
       if (!r.ok) throw new Error("http " + r.status);
       return r.blob();

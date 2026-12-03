@@ -316,7 +316,7 @@ def load_with_snapshot(store, snap_store, agent_id) -> AgentAggregate:
 # config/event_sourcing.yaml
 event_store:
   backend: postgres          # sqlite | postgres | eventstoredb
-  dsn: postgresql://liuhao:***@db:5432/events
+  dsn: postgresql://jarvis:***@db:5432/events
   pool_size: 20
   append_timeout_ms: 500
 
@@ -324,7 +324,7 @@ snapshots:
   enabled: true
   interval_events: 500       # 每 500 个事件拍快照
   backend: s3
-  bucket: liuhao-snapshots
+  bucket: jarvis-snapshots
   retention_days: 90
 
 projections:
@@ -334,7 +334,7 @@ projections:
 
 upcasting:
   enabled: true              # 旧版本事件在读取时自动升级
-  registry: liuhao.events.upcasters
+  registry: jarvis.events.upcasters
 ```
 
 ---

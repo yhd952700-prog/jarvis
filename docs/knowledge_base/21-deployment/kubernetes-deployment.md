@@ -68,9 +68,9 @@
 apiVersion: v1
 kind: Namespace
 metadata:
-  name: liuhao
+  name: jarvis
   labels:
-    app.kubernetes.io/part-of: liuhao-ai-os
+    app.kubernetes.io/part-of: jarvis-ai-os
     pod-security.kubernetes.io/enforce: restricted
 ```
 
@@ -80,15 +80,15 @@ metadata:
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: liuhao-config
-  namespace: liuhao
+  name: jarvis-config
+  namespace: jarvis
 data:
-  LIUHAO_ENV: "production"
-  LIUHAO_LOG_LEVEL: "info"
-  LIUHAO_LOG_FORMAT: "json"
+  JARVIS_ENV: "production"
+  JARVIS_LOG_LEVEL: "info"
+  JARVIS_LOG_FORMAT: "json"
   POSTGRES_HOST: "postgres"
   POSTGRES_PORT: "5432"
-  POSTGRES_DB: "liuhao"
+  POSTGRES_DB: "jarvis"
   REDIS_URL: "redis://redis:6379/0"
   NATS_URL: "nats://nats:4222"
   MODEL_GATEWAY_URL: "http://model-gateway:8080"
@@ -103,8 +103,8 @@ data:
 apiVersion: v1
 kind: Secret
 metadata:
-  name: liuhao-secrets
-  namespace: liuhao
+  name: jarvis-secrets
+  namespace: jarvis
 type: Opaque
 stringData:
   POSTGRES_PASSWORD: "change-me-in-production"
@@ -123,7 +123,7 @@ apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: postgres
-  namespace: liuhao
+  namespace: jarvis
 spec:
   serviceName: postgres
   replicas: 1
@@ -143,10 +143,10 @@ spec:
           env:
             - name: POSTGRES_DB
               valueFrom:
-                configMapKeyRef: { name: liuhao-config, key: POSTGRES_DB }
+                configMapKeyRef: { name: jarvis-config, key: POSTGRES_DB }
             - name: POSTGRES_PASSWORD
               valueFrom:
-                secretKeyRef: { name: liuhao-secrets, key: POSTGRES_PASSWORD }
+                secretKeyRef: { name: jarvis-secrets, key: POSTGRES_PASSWORD }
             - name: PGDATA
               value: /var/lib/postgresql/data/pgdata
           resources:
@@ -173,7 +173,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: postgres
-  namespace: liuhao
+  namespace: jarvis
 spec:
   clusterIP: None
   selector: { app: postgres }
@@ -188,7 +188,7 @@ apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: redis
-  namespace: liuhao
+  namespace: jarvis
 spec:
   serviceName: redis
   replicas: 1
@@ -226,7 +226,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: redis
-  namespace: liuhao
+  namespace: jarvis
 spec:
   clusterIP: None
   selector: { app: redis }
@@ -241,7 +241,7 @@ apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: nats
-  namespace: liuhao
+  namespace: jarvis
 spec:
   serviceName: nats
   replicas: 3                      # JetStream 需要 3 节点保证共识
@@ -254,7 +254,7 @@ spec:
       containers:
         - name: nats
           image: nats:2.10-alpine
-          command: ["nats-server", "-js", "--cluster_name", "liuhao-nats"]
+          command: ["nats-server", "-js", "--cluster_name", "jarvis-nats"]
           ports:
             - containerPort: 4222   # 客户端
             - containerPort: 6222   # 集群
@@ -277,7 +277,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: nats
-  namespace: liuhao
+  namespace: jarvis
 spec:
   clusterIP: None
   selector: { app: nats }
@@ -297,7 +297,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: api-gateway
-  namespace: liuhao
+  namespace: jarvis
 spec:
   replicas: 3
   revisionHistoryLimit: 5
@@ -318,13 +318,13 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: gateway
-          image: registry.example.com/liuhao/api-gateway:1.4.2
+          image: registry.example.com/jarvis/api-gateway:1.4.2
           ports:
             - { name: http,    containerPort: 8080 }
             - { name: metrics, containerPort: 9090 }
           envFrom:
-            - configMapRef: { name: liuhao-config }
-            - secretRef:    { name: liuhao-secrets }
+            - configMapRef: { name: jarvis-config }
+            - secretRef:    { name: jarvis-secrets }
           resources:
             requests: { cpu: 250m, memory: 256Mi }
             limits:   { cpu: "1",  memory: 1Gi }
@@ -363,7 +363,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: api-gateway
-  namespace: liuhao
+  namespace: jarvis
 spec:
   selector: { app: api-gateway }
   ports:
@@ -373,7 +373,7 @@ apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
 metadata:
   name: api-gateway
-  namespace: liuhao
+  namespace: jarvis
 spec:
   scaleTargetRef:
     apiVersion: apps/v1
@@ -395,7 +395,7 @@ apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
   name: api-gateway
-  namespace: liuhao
+  namespace: jarvis
 spec:
   minAvailable: 2
   selector:
@@ -409,7 +409,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: agent-runtime
-  namespace: liuhao
+  namespace: jarvis
 spec:
   replicas: 5
   selector:
@@ -420,13 +420,13 @@ spec:
     spec:
       containers:
         - name: runtime
-          image: registry.example.com/liuhao/agent-runtime:1.4.2
+          image: registry.example.com/jarvis/agent-runtime:1.4.2
           ports:
             - { name: grpc,    containerPort: 50051 }
             - { name: metrics, containerPort: 9090 }
           envFrom:
-            - configMapRef: { name: liuhao-config }
-            - secretRef:    { name: liuhao-secrets }
+            - configMapRef: { name: jarvis-config }
+            - secretRef:    { name: jarvis-secrets }
           env:
             - name: POD_NAME
               valueFrom: { fieldRef: { fieldPath: metadata.name } }
@@ -443,7 +443,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: agent-runtime
-  namespace: liuhao
+  namespace: jarvis
 spec:
   selector: { app: agent-runtime }
   ports:
@@ -458,8 +458,8 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
-  name: liuhao
-  namespace: liuhao
+  name: jarvis
+  namespace: jarvis
   annotations:
     cert-manager.io/cluster-issuer: letsencrypt-prod
     nginx.ingress.kubernetes.io/limit-rps: "100"
@@ -467,10 +467,10 @@ metadata:
 spec:
   ingressClassName: nginx
   tls:
-    - hosts: [api.liuhao.example.com]
-      secretName: liuhao-tls
+    - hosts: [api.jarvis.example.com]
+      secretName: jarvis-tls
   rules:
-    - host: api.liuhao.example.com
+    - host: api.jarvis.example.com
       http:
         paths:
           - path: /api
@@ -519,14 +519,14 @@ async def drain(signum, frame):
 
 ```bash
 # 升级
-kubectl -n liuhao set image deployment/api-gateway \
-  gateway=registry.example.com/liuhao/api-gateway:1.5.0
+kubectl -n jarvis set image deployment/api-gateway \
+  gateway=registry.example.com/jarvis/api-gateway:1.5.0
 
 # 观察
-kubectl -n liuhao rollout status deployment/api-gateway
+kubectl -n jarvis rollout status deployment/api-gateway
 
 # 回滚（保留 5 个历史版本）
-kubectl -n liuhao rollout undo deployment/api-gateway --to-revision=3
+kubectl -n jarvis rollout undo deployment/api-gateway --to-revision=3
 ```
 
 数据库迁移必须与部署解耦：先跑向后兼容的 migration（expand），全量升级完成后再跑清理 migration（contract）。详见[数据库优化](../23-performance/database-optimization.md)。

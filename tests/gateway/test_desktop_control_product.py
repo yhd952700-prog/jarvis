@@ -112,7 +112,7 @@ def test_gateway_unknown_session_404(client):
 def test_chat_tools_registered_c_grade_default_off():
     from src.gateway.chat_tool_settings import grade_for, is_chat_tool_enabled
 
-    for tid in ("liuhao.desktop_control.status", "liuhao.desktop_control.control"):
+    for tid in ("jarvis.desktop_control.status", "jarvis.desktop_control.control"):
         grade = grade_for(tid)
         assert grade["grade"] == "C" and grade["default_enabled"] is False
         assert grade["confirm"] == "formal"

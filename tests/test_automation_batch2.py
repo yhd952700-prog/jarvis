@@ -203,7 +203,7 @@ def _open_session(tmp_path, guard: Guard, backend=None, audit=None, estop=None):
     store.initialize()
     return (
         AutomationSessionRegistry().open(
-            principal="liuhao",
+            principal="jarvis",
             principal_kind="human",
             backend=backend or FakeAutomationBackend(),
             guard=guard,
@@ -491,11 +491,11 @@ def test_replay_rebuilds_session_from_cold_store(tmp_path):
     store.shutdown()
 
     replay = AuditReplay(db_path=db_path).rebuild(
-        principal="liuhao",
+        principal="jarvis",
         session_id=session.session_id,
     )
 
-    assert replay.principal == "liuhao"
+    assert replay.principal == "jarvis"
     assert replay.chain_verified is True
     assert replay.truncated is False
     assert replay.events == 6
@@ -533,7 +533,7 @@ def test_replay_unknown_session_returns_empty_trace(tmp_path):
     store.shutdown()
 
     replay = AuditReplay(db_path=str(tmp_path / "audit.db")).rebuild(
-        principal="liuhao",
+        principal="jarvis",
         session_id="not-a-real-session",
     )
     assert replay.events == 0
@@ -546,7 +546,7 @@ def test_replay_marks_truncated_queries(tmp_path):
     store.shutdown()
 
     replay = AuditReplay(db_path=str(tmp_path / "audit.db")).rebuild(
-        principal="liuhao",
+        principal="jarvis",
         session_id=session.session_id,
         limit=1,
     )
@@ -576,7 +576,7 @@ def test_replay_reports_broken_chain_honestly(tmp_path):
         conn.close()
 
     replay = AuditReplay(db_path=db_path).rebuild(
-        principal="liuhao",
+        principal="jarvis",
         session_id=session.session_id,
     )
     assert replay.chain_verified is False
@@ -630,8 +630,8 @@ class _FakeWin32Backend:
 def test_hotkeys_are_disabled_by_default(monkeypatch):
     estop = EmergencyStop()
     assert hotkey_windows.hotkey_enabled({}) is False
-    assert hotkey_windows.hotkey_enabled({"LIUHAO_AUTOMATION_HOTKEY_ENABLED": "0"}) is False
-    assert hotkey_windows.hotkey_enabled({"LIUHAO_AUTOMATION_HOTKEY_ENABLED": "yes"}) is True
+    assert hotkey_windows.hotkey_enabled({"JARVIS_AUTOMATION_HOTKEY_ENABLED": "0"}) is False
+    assert hotkey_windows.hotkey_enabled({"JARVIS_AUTOMATION_HOTKEY_ENABLED": "yes"}) is True
 
     assert hotkey_windows.configure_from_env(estop, env={}) is None
     assert estop.registration is None
@@ -723,7 +723,7 @@ def test_configure_from_env_uses_registrar_only_when_enabled(monkeypatch):
     estop = EmergencyStop()
     registration = hotkey_windows.configure_from_env(
         estop,
-        env={"LIUHAO_AUTOMATION_HOTKEY_ENABLED": "1"},
+        env={"JARVIS_AUTOMATION_HOTKEY_ENABLED": "1"},
     )
     assert registration.registered is True
     assert estop.registration.registered is True
@@ -739,7 +739,7 @@ def test_tools_do_not_touch_hotkeys_when_gate_is_closed(monkeypatch):
     )
     estop = EmergencyStop()
     tools = build_automation_tools(
-        "liuhao",
+        "jarvis",
         gate=AutomationGate(env={}),
         estop=estop,
     )

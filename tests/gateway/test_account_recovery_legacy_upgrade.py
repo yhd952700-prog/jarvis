@@ -58,6 +58,8 @@ def _reset_recovery_limits():
         _accounts.limiter.reset(key)
 
 
+# 旧头名是有意的：网关对 X-Liuhao-Local-Proof / X-Liuhao-Reset-Proof 保留回退，
+# 本用例即覆盖旧桌面端仍可走恢复流程。
 def _proof_headers(kind: str = "handoff") -> dict:
     """桌面端一次性证明的测试替身：直接向令牌库申请（等价于管道发放）。"""
     from src.gateway import local_proof

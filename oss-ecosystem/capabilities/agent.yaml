@@ -1,4 +1,4 @@
-# 《鎏灏全球开源能力数据库》—— Agent 能力
+# 《贾维斯全球开源能力数据库》—— Agent 能力
 # 对应基因：agent-capability
 # 缺口（来自 genebank/GENE-MAP.yaml）：
 #   自研为主且已裁定引擎权威（goal_task_graph.py）。真正缺的不是编排框架，
@@ -23,9 +23,9 @@ entries:
       最有价值的不是 planner，而是 **filter/拦截器与 planner 的解耦**：
       拦截点落在"函数调用前 / 后"这两个明确位置，因此安全策略不需要侵入规划逻辑本身。
       这与把权限检查硬编码进 planner 的常见做法是相反的取向。
-    enhances_liuhao: "partial"
+    enhances_jarvis: "partial"
     absorbable: >
-      拦截点的位置设计。对照鎏灏：Policy Kernel 是独立内核，
+      拦截点的位置设计。对照贾维斯：Policy Kernel 是独立内核，
       原则上已经做到了分离，本条的价值是验证"分离是否落在正确粒度上"——
       若某个策略必须在 plan 生成后才能判定，那拦截点就该在 plan→exec 之间而非更晚。
     needs_refactor: none
@@ -53,12 +53,12 @@ entries:
     technical_value: >
       协议本身已成为事实标准，对接成本低。机器可读索引已取代旧的 README 列表方式，
       便于自动发现与版本追踪。
-    enhances_liuhao: "yes"
+    enhances_jarvis: "yes"
     absorbable: >
       **协议对接能力可以吸收，但 registry 里的每一个 server 都不可默认可信。**
       独立审计显示约 52% 已停止维护、仅 17% 达生产级，
       2026 上半年已披露 30+ 个 CVE，其中约 43% 是命令注入。
-      因此鎏灏侧需要的是 Trust Gate：按维护度、漏洞历史、权限范围三档定级。
+      因此贾维斯侧需要的是 Trust Gate：按维护度、漏洞历史、权限范围三档定级。
     needs_refactor: light
     integration_plan: >
       已在 sources.yaml 标记该源为"默认不可信"。落地时要求：

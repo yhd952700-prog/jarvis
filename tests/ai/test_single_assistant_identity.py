@@ -7,7 +7,7 @@
 
 1. 唯一的助手定义只有一份（``DEFAULT_SYSTEM_PROMPT``）：能力像 Muse、
    说话风格融合小龙虾的活泼亲切，没有 persona 切换分支；
-2. ``LiuHaoAssistant`` 的构造签名里没有 ``persona`` 参数 —— 单助手
+2. ``JarvisAssistant`` 的构造签名里没有 ``persona`` 参数 —— 单助手
    配置不是"默认 persona + 可选切换"，而是根本没有切换入口；
 3. 未配置模型时 ``MockProvider`` 只返回一条未配置提示，不编两种风格
    （Muse 风 / 小龙虾风）的回复；演示模式与非演示模式的区别只在
@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import inspect
 
-from src.ai.liuhao import DEFAULT_SYSTEM_PROMPT, LiuHaoAssistant
+from src.ai.jarvis import DEFAULT_SYSTEM_PROMPT, JarvisAssistant
 from src.ai.providers import (
     DEMO_MODEL_NOT_CONFIGURED_MESSAGE,
     MODEL_NOT_CONFIGURED_MESSAGE,
@@ -42,7 +42,7 @@ def test_single_system_prompt_is_the_combined_assistant():
 
 def test_assistant_constructor_takes_no_persona():
     """构造签名里没有 persona 参数：切换入口不存在，不只是默认关掉。"""
-    params = inspect.signature(LiuHaoAssistant.__init__).parameters
+    params = inspect.signature(JarvisAssistant.__init__).parameters
     assert "persona" not in params
     assert "assistant_type" not in params
     assert "style" not in params
@@ -51,11 +51,11 @@ def test_assistant_constructor_takes_no_persona():
 def test_default_assistant_uses_the_single_prompt():
     """默认构造即用唯一 prompt，不按 persona 分流。
 
-    构造时会在 prompt 后追加一份工具调用说明（``liuhao.py`` 的工具提示），
+    构造时会在 prompt 后追加一份工具调用说明（``jarvis.py`` 的工具提示），
     所以断言"以唯一 prompt 开头"，而不是逐字相等。
     """
-    assistant = LiuHaoAssistant(
-        name="liuhao-single-identity",
+    assistant = JarvisAssistant(
+        name="jarvis-single-identity",
         provider=MockProvider(name="mock", model="mock-model"),
     )
     assert assistant.system_prompt.startswith(DEFAULT_SYSTEM_PROMPT)
@@ -66,7 +66,7 @@ def test_unconfigured_mock_has_one_reply_not_two_styles(monkeypatch):
     """未配 key 时只有一条未配置提示，不编两种风格的回复。"""
     provider = MockProvider(name="mock", model="mock-model")
 
-    monkeypatch.delenv("LIUHAO_DEMO_SEED", raising=False)
+    monkeypatch.delenv("JARVIS_DEMO_SEED", raising=False)
     text = provider.generate("你好")
     assert text == MODEL_NOT_CONFIGURED_MESSAGE
     assert "请先配置模型密钥" in text
@@ -75,7 +75,7 @@ def test_unconfigured_mock_has_one_reply_not_two_styles(monkeypatch):
     assert "小龙虾" not in text
     assert "演示数据" not in text
 
-    monkeypatch.setenv("LIUHAO_DEMO_SEED", "1")
+    monkeypatch.setenv("JARVIS_DEMO_SEED", "1")
     demo_text = provider.generate("你好")
     assert demo_text == DEMO_MODEL_NOT_CONFIGURED_MESSAGE
     assert "演示数据" in demo_text

@@ -1,5 +1,5 @@
 """
-Excel/Spreadsheet Plugin for LiuHao AI OS
+Excel/Spreadsheet Plugin for Jarvis AI OS
 
 Provides Excel file reading/writing, sheet manipulation,
 cell operations, formula evaluation, and data validation.
@@ -102,7 +102,7 @@ class ExcelPlugin(BasePlugin):
             name="excel",
             version="1.0.0",
             description="Excel spreadsheet processing plugin",
-            author="LiuHao AI OS Team",
+            author="Jarvis AI OS Team",
             categories=["document", "data", "utility"],
             keywords=["excel", "spreadsheet", "xlsx", "csv", "data"],
             requires_internet=False,

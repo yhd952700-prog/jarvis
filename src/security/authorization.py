@@ -1,5 +1,5 @@
 """
-Authorization / RBAC module for LiuHao AI OS.
+Authorization / RBAC module for Jarvis AI OS.
 
 Provides role-based access control (RBAC), permission definitions,
 role hierarchy (inheritance), resource-level permissions, ABAC interface,

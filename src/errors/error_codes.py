@@ -1,5 +1,5 @@
 """
-Unified Error Code System for LiuHao AI OS.
+Unified Error Code System for Jarvis AI OS.
 
 Provides a comprehensive error code registry with categories,
 severity levels, metadata, and factory functions for creating
@@ -111,10 +111,10 @@ class ErrorDefinition:
             return self.message_template
 
 
-class LiuHaoErrorCodeError(Exception):
+class JarvisErrorCodeError(Exception):
     """Exception base class with error code metadata.
 
-    All LiuHao AI OS errors should be created through this class
+    All Jarvis AI OS errors should be created through this class
     or its subclasses to ensure consistent error handling.
 
     Attributes:
@@ -296,7 +296,7 @@ class ErrorCodeRegistry:
         message_params: Optional[Dict[str, Any]] = None,
         details: Optional[Dict[str, Any]] = None,
         custom_message: Optional[str] = None,
-    ) -> LiuHaoErrorCodeError:
+    ) -> JarvisErrorCodeError:
         """Create an error instance from a registered error code.
 
         Args:
@@ -306,7 +306,7 @@ class ErrorCodeRegistry:
             custom_message: Override the default message template.
 
         Returns:
-            LiuHaoErrorCodeError instance.
+            JarvisErrorCodeError instance.
 
         Raises:
             KeyError: If the error code is not registered.
@@ -319,7 +319,7 @@ class ErrorCodeRegistry:
             **(message_params or {})
         )
 
-        return LiuHaoErrorCodeError(
+        return JarvisErrorCodeError(
             error_code=code,
             message=message,
             category=definition.category,
@@ -655,7 +655,7 @@ def create_error(
     message_params: Optional[Dict[str, Any]] = None,
     details: Optional[Dict[str, Any]] = None,
     custom_message: Optional[str] = None,
-) -> LiuHaoErrorCodeError:
+) -> JarvisErrorCodeError:
     """Create an error using the default registry.
 
     This is a convenience function that uses the global default registry.
@@ -667,7 +667,7 @@ def create_error(
         custom_message: Override the default message.
 
     Returns:
-        LiuHaoErrorCodeError instance.
+        JarvisErrorCodeError instance.
     """
     registry = get_default_registry()
     return registry.create_error(

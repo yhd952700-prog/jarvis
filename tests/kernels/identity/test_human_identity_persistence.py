@@ -116,11 +116,11 @@ class TestBackendResolution:
     def test_nothing_configured_is_the_json_backend_with_no_location(
         self, monkeypatch
     ):
-        # "Nothing configured" must mean *no data root either*: ``LIUHAO_DATA_DIR``
+        # "Nothing configured" must mean *no data root either*: ``JARVIS_DATA_DIR``
         # is set by ``tests/conftest.py`` for every test, and the data-root
         # contract says an identity file backend then lives under it. Deleting
         # it here keeps the fail-closed case honest instead of weakening it.
-        monkeypatch.delenv("LIUHAO_DATA_DIR", raising=False)
+        monkeypatch.delenv("JARVIS_DATA_DIR", raising=False)
         store = resolve_human_identity_store()
         assert store.backend_name == BACKEND_FILE
         assert store.location == ""
@@ -129,11 +129,11 @@ class TestBackendResolution:
     def test_a_data_root_alone_places_the_json_store_inside_it(
         self, monkeypatch, tmp_path
     ):
-        # The isolation contract: setting only ``LIUHAO_DATA_DIR`` must route the
+        # The isolation contract: setting only ``JARVIS_DATA_DIR`` must route the
         # identity/account-tree file into the data root, never the repo or
         # ``%LOCALAPPDATA%``.
         data_dir = tmp_path / "data"
-        monkeypatch.setenv("LIUHAO_DATA_DIR", str(data_dir))
+        monkeypatch.setenv("JARVIS_DATA_DIR", str(data_dir))
         store = resolve_human_identity_store()
         assert store.backend_name == BACKEND_FILE
         assert store.location == str(
@@ -497,7 +497,7 @@ class TestIdentityManagerUsesTheStore:
     def test_an_unconfigured_store_never_creates_a_file(self, monkeypatch, tmp_path):
         # Zero behaviour change for deployments that never opted in -- including
         # no data root (conftest always sets one; see the resolution test above).
-        monkeypatch.delenv("LIUHAO_DATA_DIR", raising=False)
+        monkeypatch.delenv("JARVIS_DATA_DIR", raising=False)
         before = set(os.listdir(tmp_path))
         manager = IdentityManager()
         created = manager.create_human_identity("transient")

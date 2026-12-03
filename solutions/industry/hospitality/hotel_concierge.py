@@ -263,9 +263,9 @@ class HotelConciergeSolution(BaseSolution):
                 "recommendations, booking management, event planning, and "
                 "guest relations management."
             ),
-            author="LiuHao AI OS",
+            author="Jarvis AI OS",
             tags=["hospitality", "hotel", "concierge", "guest-experience", "personalization"],
-            min_liuhao_version="1.0.0",
+            min_jarvis_version="1.0.0",
         )
 
     def _build_config_schema(self) -> None:

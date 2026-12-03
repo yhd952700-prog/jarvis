@@ -8,7 +8,7 @@
 SqliteExecutorLease / DistributedExecutorLease → 动作执行边界
 （WorldInterface.execute）→ audit → recovery → observability。
 
-默认（LIUHAO_EXECUTOR_FENCE 未设）行为必须字节级不变——本文件也显式断言这一点。
+默认（JARVIS_EXECUTOR_FENCE 未设）行为必须字节级不变——本文件也显式断言这一点。
 """
 
 from __future__ import annotations
@@ -64,8 +64,8 @@ def _reset_fence_state():
 @pytest.fixture
 def armed_env(monkeypatch):
     """武装执行围栏门（与部署一致的环境变量形状）。"""
-    monkeypatch.setenv("LIUHAO_EXECUTOR_FENCE", "on")
-    monkeypatch.setenv("LIUHAO_DISTRIBUTED_LEASE_BACKEND", "file")
+    monkeypatch.setenv("JARVIS_EXECUTOR_FENCE", "on")
+    monkeypatch.setenv("JARVIS_DISTRIBUTED_LEASE_BACKEND", "file")
     return monkeypatch
 
 
@@ -195,10 +195,10 @@ def test_two_processes_cannot_both_execute(tmp_path):
     ok_parent = tmp_path / "ok_parent"
 
     env = {
-        "LIUHAO_EXECUTOR_FENCE": "on",
-        "LIUHAO_DISTRIBUTED_LEASE_BACKEND": "file",
-        "LIUHAO_EXECUTOR_FENCE_LEASE_DIR": str(lease_dir),
-        "LIUHAO_EXECUTOR_FENCE_MAX_EXECUTORS": "1",
+        "JARVIS_EXECUTOR_FENCE": "on",
+        "JARVIS_DISTRIBUTED_LEASE_BACKEND": "file",
+        "JARVIS_EXECUTOR_FENCE_LEASE_DIR": str(lease_dir),
+        "JARVIS_EXECUTOR_FENCE_MAX_EXECUTORS": "1",
     }
 
     child = subprocess.Popen(

@@ -34,23 +34,23 @@ from ..kernels.identity import _accounts, _persistence
 logger = logging.getLogger(__name__)
 
 #: 交接文件格式（加密与降级两种保护方式共享同一个外层 JSON）。
-SCHEMA = "liuhao.recovery-handoff/1"
+SCHEMA = "jarvis.recovery-handoff/1"
 
 #: 文件与安装版布局一致：``<data>/config/recovery_code.txt``。
 LOCAL_RECOVERY_FILE_NAME = "recovery_code.txt"
 
 #: 旧明文迁移标记（不含任何密钥/码，仅用于“登录后建议重新生成”的提示）。
 LEGACY_NOTICE_FILE_NAME = "recovery_handoff_legacy.json"
-_LEGACY_NOTICE_SCHEMA = "liuhao.recovery-handoff-notice/1"
+_LEGACY_NOTICE_SCHEMA = "jarvis.recovery-handoff-notice/1"
 
 #: 降级模式的短 TTL；可用环境变量覆盖（测试用它验证过期即焚）。
-FALLBACK_TTL_ENV = "LIUHAO_RECOVERY_HANDOFF_TTL_SECONDS"
+FALLBACK_TTL_ENV = "JARVIS_RECOVERY_HANDOFF_TTL_SECONDS"
 DEFAULT_FALLBACK_TTL_SECONDS = 10 * 60
 
 #: 远程恢复开关：默认关闭；打开后启动日志必须明确记录。
-REMOTE_RECOVERY_ENV = "LIUHAO_ALLOW_REMOTE_RECOVERY"
+REMOTE_RECOVERY_ENV = "JARVIS_ALLOW_REMOTE_RECOVERY"
 
-_DPAPI_DESCRIPTION = "liuhao-recovery-handoff"
+_DPAPI_DESCRIPTION = "jarvis-recovery-handoff"
 _LEGACY_CODE_LINE = re.compile(r"^RC-[A-Z0-9-]{10,}$")
 
 #: 进程内仅记录“降级原因/擦除证据”，**从不**保存码本身。

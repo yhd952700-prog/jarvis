@@ -17,7 +17,7 @@ interface-only stubs (see :mod:`rfc3161_provider`, :mod:`tpm_provider`).
 FINAL PROVIDER SELECTION IS A RESERVED HUMAN DECISION (docs/autonomous/
 HUMAN-DECISION-BACKLOG.md HD-05). Until then it is a CONFIG knob:
 
-    LIUHAO_TSA_PROVIDER=local | rfc3161 | tpm   (default: local)
+    JARVIS_TSA_PROVIDER=local | rfc3161 | tpm   (default: local)
 
 Convention: the algorithm identifier travels INSIDE every token and verification
 dispatches on it; an unknown algorithm is rejected (fail-closed), never silently

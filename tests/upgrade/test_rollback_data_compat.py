@@ -38,7 +38,7 @@ def _write_schema(data_dir, version: int) -> None:
     import json
 
     payload = {
-        "schema": "liuhao.data-schema/1",
+        "schema": "jarvis.data-schema/1",
         "version": version,
         "written_by": "0.1.2",
         "updated_at": "2026-11-09T00:00:00Z",
@@ -128,22 +128,22 @@ def test_wrapped_app_env_secrets_become_plaintext(tmp_path):
     app_secret = "s" * 32
     (config / "app.env").write_text(
         "# comment\n"
-        f"LIUHAO_JWT_SECRET={_wrapped(jwt_secret.encode(), JWT_SECRET_DPAPI_PURPOSE)}\n"
+        f"JARVIS_JWT_SECRET={_wrapped(jwt_secret.encode(), JWT_SECRET_DPAPI_PURPOSE)}\n"
         f"SECRET_KEY={_wrapped(app_secret.encode(), b'secret-key-v1')}\n"
-        "LIUHAO_OTHER=keep-me\n",
+        "JARVIS_OTHER=keep-me\n",
         encoding="utf-8",
     )
 
     report = assess_rollback(tmp_path, target_version="0.1.1", target_schema=1)
     finding = _by_component(report, "app_env_secrets")
     assert finding.level is CompatLevel.DOWNGRADE
-    assert set(finding.data["wrapped_keys"]) == {"LIUHAO_JWT_SECRET", "SECRET_KEY"}
+    assert set(finding.data["wrapped_keys"]) == {"JARVIS_JWT_SECRET", "SECRET_KEY"}
 
     apply_rollback_downgrades(report, tmp_path)
     lines = (config / "app.env").read_text(encoding="utf-8").splitlines()
-    assert f"LIUHAO_JWT_SECRET={jwt_secret}" in lines
+    assert f"JARVIS_JWT_SECRET={jwt_secret}" in lines
     assert f"SECRET_KEY={app_secret}" in lines
-    assert "LIUHAO_OTHER=keep-me" in lines
+    assert "JARVIS_OTHER=keep-me" in lines
 
 
 def test_hmac_audit_chain_is_direct_but_degrades_loudly(tmp_path):

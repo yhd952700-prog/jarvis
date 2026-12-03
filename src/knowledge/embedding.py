@@ -29,14 +29,14 @@ Two layers live here:
 (``abstention``) is tuned against the cosine-score distribution of a specific
 embedding model; a lexical floor such as ``0.08`` is a near no-op under a real
 semantic model, so recall and abstention can degrade silently while every
-request still returns "ok". After changing ``LIUHAO_EMBEDDING_PROVIDER`` /
-``LIUHAO_EMBEDDING_MODEL`` (or the backend behind an OpenAI-compatible
+request still returns "ok". After changing ``JARVIS_EMBEDDING_PROVIDER`` /
+``JARVIS_EMBEDDING_MODEL`` (or the backend behind an OpenAI-compatible
 endpoint), re-run::
 
     python -m src.knowledge.evaluation --provider <provider>
 
-and set ``LIUHAO_KB_ABSTAIN_MIN_SIMILARITY`` / ``LIUHAO_KB_ABSTAIN_MIN_GAP`` /
-``LIUHAO_KB_ABSTAIN_STRONG_MATCH`` from that report's ``recommended.env``.
+and set ``JARVIS_KB_ABSTAIN_MIN_SIMILARITY`` / ``JARVIS_KB_ABSTAIN_MIN_GAP`` /
+``JARVIS_KB_ABSTAIN_STRONG_MATCH`` from that report's ``recommended.env``.
 Do not change the model without changing the thresholds.
 """
 
@@ -60,7 +60,7 @@ from .vector_store import tokenize_for_index
 #: up, instead of an empty index that says "未启用".
 DEFAULT_OLLAMA_BASE_URL = "http://localhost:11434"
 DEFAULT_OLLAMA_EMBEDDING_MODEL = "nomic-embed-text"
-OLLAMA_PROBE_TIMEOUT_ENV = "LIUHAO_EMBEDDING_PROBE_TIMEOUT_SECONDS"
+OLLAMA_PROBE_TIMEOUT_ENV = "JARVIS_EMBEDDING_PROBE_TIMEOUT_SECONDS"
 DEFAULT_PROBE_TIMEOUT = 2.0
 
 _CONFIG_DIR = Path(__file__).resolve().parents[2] / "config"
@@ -96,7 +96,7 @@ def local_ollama_settings() -> Tuple[str, str]:
     without the user exporting variables. Environment variables still win.
     """
     environment = (
-        os.environ.get("APP_ENV") or os.environ.get("LIUHAO_ENV") or "development"
+        os.environ.get("APP_ENV") or os.environ.get("JARVIS_ENV") or "development"
     ).strip().lower()
     document = _merge(
         _read_yaml(_CONFIG_DIR / "default.yaml"),
@@ -157,7 +157,7 @@ def _production() -> bool:
         return is_production()
     except Exception:  # noqa: BLE001 - never let posture break provider selection
         raw = (
-            os.environ.get("LIUHAO_ENV")
+            os.environ.get("JARVIS_ENV")
             or os.environ.get("ENVIRONMENT")
             or os.environ.get("APP_ENV")
             or ""
@@ -206,7 +206,7 @@ class EmbeddingPipeline:
         Failure is deliberately loud. A provider with no real backend (the
         ``openai`` / ``self_host`` stubs) raises
         :class:`~src.providers.llm_base.ProviderNotConfiguredError` when the
-        simulation opt-in (``LIUHAO_ALLOW_SIMULATED_EXECUTION``) is unset, and
+        simulation opt-in (``JARVIS_ALLOW_SIMULATED_EXECUTION``) is unset, and
         that error MUST reach the caller. The previous implementation wrapped
         the call in ``except Exception: pass`` and fell back to
         ``[0.0] * 1536``: an all-zero vector is indistinguishable from a real
@@ -292,10 +292,10 @@ class EmbeddingService:
 
 # ==================== 真实 embedding provider（知识库活链路） ====================
 
-EMBEDDING_PROVIDER_ENV = "LIUHAO_EMBEDDING_PROVIDER"
-EMBEDDING_MODEL_ENV = "LIUHAO_EMBEDDING_MODEL"
-KNOWLEDGE_ALLOW_MOCK_ENV = "LIUHAO_KNOWLEDGE_ALLOW_MOCK"
-EMBEDDING_TIMEOUT_ENV = "LIUHAO_EMBEDDING_TIMEOUT"
+EMBEDDING_PROVIDER_ENV = "JARVIS_EMBEDDING_PROVIDER"
+EMBEDDING_MODEL_ENV = "JARVIS_EMBEDDING_MODEL"
+KNOWLEDGE_ALLOW_MOCK_ENV = "JARVIS_KNOWLEDGE_ALLOW_MOCK"
+EMBEDDING_TIMEOUT_ENV = "JARVIS_EMBEDDING_TIMEOUT"
 
 _DEV_ENVIRONMENTS = frozenset({"development", "dev", "test", "local"})
 _TRUTHY = frozenset({"1", "true", "yes", "on"})
@@ -320,7 +320,7 @@ class EmbeddingEndpointError(EmbeddingUnavailableError):
 
 def _environment() -> str:
     return (
-        (os.environ.get("LIUHAO_ENV") or os.environ.get("APP_ENV") or "")
+        (os.environ.get("JARVIS_ENV") or os.environ.get("APP_ENV") or "")
         .strip()
         .lower()
     )
@@ -536,7 +536,7 @@ class LocalHashingEmbedder:
 #: (no embedding provider -> knowledge base reports "未启用"). Default is on:
 #: a plain install with no Ollama and no cloud key still gets a working,
 #: honestly labelled local knowledge base instead of an empty one.
-LOCAL_FALLBACK_ENV = "LIUHAO_KNOWLEDGE_LOCAL_FALLBACK"
+LOCAL_FALLBACK_ENV = "JARVIS_KNOWLEDGE_LOCAL_FALLBACK"
 
 
 def local_embedding_fallback_enabled() -> bool:
@@ -563,7 +563,7 @@ def build_embedding_provider_with_local_fallback() -> object:
     fallback; the ONNX engine carries ``local_model=True`` / ``semantic=True``.
     Status surfaces must surface those flags (see
     ``KnowledgeDocumentService.status``). Set
-    ``LIUHAO_KNOWLEDGE_LOCAL_FALLBACK=0`` to get the old fail-closed error
+    ``JARVIS_KNOWLEDGE_LOCAL_FALLBACK=0`` to get the old fail-closed error
     back instead.
     """
     try:
@@ -573,7 +573,7 @@ def build_embedding_provider_with_local_fallback() -> object:
             raise
         import logging
 
-        logger = logging.getLogger("liuhao.knowledge.embedding")
+        logger = logging.getLogger("jarvis.knowledge.embedding")
         try:
             from .local_embedding import build_local_embedder
 
@@ -598,7 +598,7 @@ def build_embedding_provider_with_local_fallback() -> object:
 def build_embedding_provider() -> object:
     """Build the real embedder from env, or raise ``EmbeddingUnavailableError``.
 
-    ``LIUHAO_EMBEDDING_PROVIDER`` selects explicitly (``openai`` / ``ollama`` /
+    ``JARVIS_EMBEDDING_PROVIDER`` selects explicitly (``openai`` / ``ollama`` /
     ``local`` / ``mock``). ``auto`` (the default) **never** goes to the cloud:
     it only uses a local Ollama or the in-process local ONNX engine, so merely
     having ``OPENAI_API_KEY`` in the environment can no longer ship
@@ -612,7 +612,7 @@ def build_embedding_provider() -> object:
         if not mock_embedding_allowed():
             raise EmbeddingUnavailableError(
                 "mock embeddings require explicit development mode: set "
-                "LIUHAO_ENV=development and LIUHAO_KNOWLEDGE_ALLOW_MOCK=1"
+                "JARVIS_ENV=development and JARVIS_KNOWLEDGE_ALLOW_MOCK=1"
             )
         return MockEmbedder()
 
@@ -623,7 +623,7 @@ def build_embedding_provider() -> object:
         if model and model != _LOCAL_MODEL_NAME:
             raise EmbeddingUnavailableError(
                 f"本地向量引擎目前只支持模型 {_LOCAL_MODEL_NAME}，"
-                f"当前 LIUHAO_EMBEDDING_MODEL={model}；请改回默认或换 provider"
+                f"当前 JARVIS_EMBEDDING_MODEL={model}；请改回默认或换 provider"
             )
         return build_local_embedder()
 
@@ -631,7 +631,7 @@ def build_embedding_provider() -> object:
         os.environ.get("OPENAI_BASE_URL") or "https://api.openai.com/v1"
     ).strip()
     ollama_base = (
-        os.environ.get("OLLAMA_BASE_URL") or os.environ.get("LIUHAO_OLLAMA_BASE_URL") or ""
+        os.environ.get("OLLAMA_BASE_URL") or os.environ.get("JARVIS_OLLAMA_BASE_URL") or ""
     ).strip()
 
     # 云端只在**显式选择**时启用。``auto`` 不再因为环境里恰好有
@@ -639,14 +639,14 @@ def build_embedding_provider() -> object:
     # 最隐蔽的一条外发路径，默认必须留在本机。
     if choice in {"openai", "openai_compatible"}:
         api_key = (
-            os.environ.get("LIUHAO_EMBEDDING_API_KEY")
+            os.environ.get("JARVIS_EMBEDDING_API_KEY")
             or os.environ.get("OPENAI_API_KEY")
             or ""
         ).strip()
         if not api_key:
             raise EmbeddingUnavailableError(
-                "LIUHAO_EMBEDDING_PROVIDER=openai but neither "
-                "LIUHAO_EMBEDDING_API_KEY nor OPENAI_API_KEY is set"
+                "JARVIS_EMBEDDING_PROVIDER=openai but neither "
+                "JARVIS_EMBEDDING_API_KEY nor OPENAI_API_KEY is set"
             )
         return OpenAICompatibleEmbedder(
             model=model or "text-embedding-3-small", base_url=openai_base, api_key=api_key
@@ -670,7 +670,7 @@ def build_embedding_provider() -> object:
             ollama_probe_error = EmbeddingUnavailableError(
                 "知识库未启用：没有可用的 embedding provider。本机 Ollama "
                 f"（{config_base}）未运行，无法自动启用；请启动 Ollama，或设置 "
-                "LIUHAO_EMBEDDING_PROVIDER 与对应凭据/地址"
+                "JARVIS_EMBEDDING_PROVIDER 与对应凭据/地址"
             )
             if choice == "ollama":
                 raise ollama_probe_error
@@ -679,7 +679,7 @@ def build_embedding_provider() -> object:
             ollama_probe_error = EmbeddingUnavailableError(
                 f"知识库未启用：本机 Ollama 缺少 embedding 模型 '{model_name}'"
                 f"（已安装：{available}）。请执行 `ollama pull {model_name}`，"
-                "或设置 LIUHAO_EMBEDDING_MODEL"
+                "或设置 JARVIS_EMBEDDING_MODEL"
             )
             if choice == "ollama":
                 raise ollama_probe_error
@@ -688,7 +688,7 @@ def build_embedding_provider() -> object:
 
     if choice == "ollama":
         raise EmbeddingUnavailableError(
-            "LIUHAO_EMBEDDING_PROVIDER=ollama but OLLAMA_BASE_URL is not set"
+            "JARVIS_EMBEDDING_PROVIDER=ollama but OLLAMA_BASE_URL is not set"
         )
 
     # 本地 ONNX 语义引擎：引擎组件与模型文件都已在本机时，``auto`` 直接
@@ -704,7 +704,7 @@ def build_embedding_provider() -> object:
 
     raise EmbeddingUnavailableError(
         "知识库未启用：没有可用的 embedding provider（设置 "
-        "LIUHAO_EMBEDDING_PROVIDER 与对应凭据/地址，或在开发模式显式允许 mock）"
+        "JARVIS_EMBEDDING_PROVIDER 与对应凭据/地址，或在开发模式显式允许 mock）"
     )
 
 

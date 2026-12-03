@@ -33,7 +33,7 @@ test('P5 sovereignty: posture, grant issue + revoke, and honest boundary', async
     enforced_actions: string[]
     count: number
   }
-  expect(snap.enabled, 'kernel policy enforcement must be armed (LIUHAO_KERNEL_POLICY_ENFORCE=CRITICAL)').toBe(true)
+  expect(snap.enabled, 'kernel policy enforcement must be armed (JARVIS_KERNEL_POLICY_ENFORCE=CRITICAL)').toBe(true)
   expect(snap.enforced_actions.length, 'expected at least one enforced action chip').toBeGreaterThan(0)
 
   // UI chips must reflect the same enforced_actions.
@@ -89,7 +89,7 @@ test('P5 sovereignty: posture, grant issue + revoke, and honest boundary', async
 })
 
 test('P5 negative: a machine-principal token cannot issue a grant (expect 400)', async ({ request }) => {
-  // Machine principals (system / liuhao-internal-service) are kernel-whitelisted OUT of sovereignty
+  // Machine principals (system / jarvis-internal-service) are kernel-whitelisted OUT of sovereignty
   // (policyClient.BUILTIN_MACHINE_PRINCIPALS); POST /v1/policy/approvals is rejected with 400.
   //
   // A valid JWT signed for a machine principal cannot be minted from the test harness (we do not have
@@ -102,7 +102,7 @@ test('P5 negative: a machine-principal token cannot issue a grant (expect 400)',
   const machineToken = process.env.EAP_MACHINE_TOKEN || ''
   const res = await (request as APIRequestContext).post('/v1/policy/approvals', {
     headers: {
-      'X-Liuhao-Token': `Bearer ${machineToken}`,
+      'X-Jarvis-Token': `Bearer ${machineToken}`,
       Authorization: `Bearer ${machineToken}`,
       'Content-Type': 'application/json',
     },

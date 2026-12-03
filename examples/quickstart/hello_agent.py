@@ -1,7 +1,7 @@
 """
-Hello Agent - LiuHao AI OS 快速入门示例
+Hello Agent - Jarvis AI OS 快速入门示例
 
-这是你的第一个 LiuHao AI OS 程序。本示例演示了：
+这是你的第一个 Jarvis AI OS 程序。本示例演示了：
 1. 如何创建一个基础的 Agent
 2. 如何执行一个简单任务
 3. 如何获取并打印结果
@@ -106,7 +106,7 @@ def run_simple_task(agent: Agent, task: str) -> dict:
 def main():
     """主函数：演示完整的 Agent 使用流程。"""
     print("=" * 60)
-    print("  LiuHao AI OS - Hello Agent 快速入门示例")
+    print("  Jarvis AI OS - Hello Agent 快速入门示例")
     print("=" * 60)
     print()
 
@@ -141,7 +141,7 @@ def main():
             print(f"Token 使用: {result['tokens_used']}")
 
         print("\n" + "=" * 60)
-        print("  恭喜！你已经成功运行了第一个 LiuHao AI OS 程序！")
+        print("  恭喜！你已经成功运行了第一个 Jarvis AI OS 程序！")
         print("  接下来可以查看 using_memory.py 了解记忆系统。")
         print("=" * 60)
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Delete smoke/backup test copies left under ``%LOCALAPPDATA%\\LiuHao``.
+"""Delete smoke/backup test copies left under ``%LOCALAPPDATA%\\Jarvis``.
 
 Why this exists
 ---------------
@@ -46,7 +46,7 @@ def _default_root() -> Path:
     base = os.environ.get("LOCALAPPDATA")
     if not base:
         raise SystemExit("LOCALAPPDATA is not set; pass --root explicitly")
-    return Path(base) / "LiuHao"
+    return Path(base) / "Jarvis"
 
 
 def _dir_size(path: Path) -> int:
@@ -103,9 +103,9 @@ def _describe(candidate: Path) -> str:
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Delete smoke/backup test copies under LOCALAPPDATA\\LiuHao"
+        description="Delete smoke/backup test copies under LOCALAPPDATA\\Jarvis"
     )
-    parser.add_argument("--root", default=None, help="Override the LiuHao directory")
+    parser.add_argument("--root", default=None, help="Override the Jarvis directory")
     parser.add_argument("--dry-run", action="store_true", help="Only list, never delete")
     parser.add_argument(
         "--yes",

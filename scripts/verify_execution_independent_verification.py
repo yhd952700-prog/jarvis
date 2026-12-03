@@ -18,14 +18,14 @@ import os
 import sys
 
 # --- Redirect persistence to temp BEFORE importing anything that reads it. ---
-os.environ.setdefault("LIUHAO_WORKSPACE_ROOT", "/tmp/liuhao_indep_verify_ws")
-os.environ.setdefault("AUDIT_DB_PATH", "/tmp/liuhao_indep_verify.db")
+os.environ.setdefault("JARVIS_WORKSPACE_ROOT", "/tmp/jarvis_indep_verify_ws")
+os.environ.setdefault("AUDIT_DB_PATH", "/tmp/jarvis_indep_verify.db")
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
-WORKSPACE = os.environ["LIUHAO_WORKSPACE_ROOT"]
+WORKSPACE = os.environ["JARVIS_WORKSPACE_ROOT"]
 os.makedirs(WORKSPACE, exist_ok=True)
 
 from src.kernels.execution import (  # noqa: E402

@@ -1,4 +1,4 @@
-# LIUHAO — Autonomous Roadmaps (LIVING DOCUMENT)
+# JARVIS — Autonomous Roadmaps (LIVING DOCUMENT)
 
 > These roadmaps evolve continuously as research progresses. They are the team's current best plan toward a production-grade, complete, evolvable large system — not a fixed contract.
 
@@ -6,7 +6,7 @@
 
 ## Vision
 
-LIUHAO becomes a production-grade **Human-Sovereign Operating System for autonomous agents**: integrity-first by construction, independently verifiable, recoverable by design, and evolvable to 10× / 100× / 1000× scale without architectural rewrite.
+JARVIS becomes a production-grade **Human-Sovereign Operating System for autonomous agents**: integrity-first by construction, independently verifiable, recoverable by design, and evolvable to 10× / 100× / 1000× scale without architectural rewrite.
 
 ---
 

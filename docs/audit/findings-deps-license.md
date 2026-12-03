@@ -1,10 +1,10 @@
 # 依赖与许可域深度体检（只读）
 
-- 目标仓库：`d:\LiuHao-AI-OS`
+- 目标仓库：`d:\Jarvis-AI-OS`
 - 体检时间：2026-11-08（Asia/Shanghai）
 - 代码基线：`HEAD = 2a4a681f`（工作树含其他并行任务的未提交修改，见“边界与前提”）
 - 环境：CPython 3.12.14（`.venv`，uv 管理的 cpython-3.12）/ 全局 CPython 3.13.15 / Node v26.7.0 / npm 11.19.0
-- 体检范围：`requirements.txt`、`pyproject.toml`（根 + `libs/liuhao-core`）、`uv.lock`、`apps/console/console`、`frontend`、`sdk/javascript/liuhao-sdk`、`eap/01-browser-click-through` 的 `package.json` / lockfile、`packaging/**`、`oss-registry.yaml`、`dist/payload/app` 实际随包内容。
+- 体检范围：`requirements.txt`、`pyproject.toml`（根 + `libs/jarvis-core`）、`uv.lock`、`apps/console/console`、`frontend`、`sdk/javascript/jarvis-sdk`、`eap/01-browser-click-through` 的 `package.json` / lockfile、`packaging/**`、`oss-registry.yaml`、`dist/payload/app` 实际随包内容。
 
 ## 边界与前提（重要）
 
@@ -40,16 +40,16 @@
 
 | 清单 | 路径 | 规模 |
 |---|---|---|
-| 直接声明 | [pyproject.toml](file:///d:/LiuHao-AI-OS/pyproject.toml#L14-L248) | 48 个运行期依赖；extras：tests(3)、deploy-closure(2)、ops(1)、security(3)、google(1)、migrations(1)、taskiq-redis(1)、dbos(1) |
-| 核心库声明 | [libs/liuhao-core/pyproject.toml](file:///d:/LiuHao-AI-OS/libs/liuhao-core/pyproject.toml) | tenacity、pybreaker、prometheus-client、structlog、pydantic-settings（其中 tenacity/pybreaker 未进入根锁） |
-| 锁定（实际使用） | [requirements.txt](file:///d:/LiuHao-AI-OS/requirements.txt) | 210 个 `==` pin，由 `uv pip compile pyproject.toml` 生成（文件头第 1-2 行） |
-| 锁定（已失效） | [uv.lock](file:///d:/LiuHao-AI-OS/uv.lock) | 223 条 entry / 221 个唯一名；缺 `pywebview`、`bcrypt`、`lxml`、`pycron`、`pypdf`、`python-docx`、`taskiq`、`taskiq-dependencies`，以及 9 个未进 requirements 的 extras（fakeredis/lupa/pytest-timeout/playwright/selenium/argon2-cffi/pyotp/taskiq-redis/dbos）；本机未安装 `uv` |
+| 直接声明 | [pyproject.toml](file:///d:/Jarvis-AI-OS/pyproject.toml#L14-L248) | 48 个运行期依赖；extras：tests(3)、deploy-closure(2)、ops(1)、security(3)、google(1)、migrations(1)、taskiq-redis(1)、dbos(1) |
+| 核心库声明 | [libs/jarvis-core/pyproject.toml](file:///d:/Jarvis-AI-OS/libs/jarvis-core/pyproject.toml) | tenacity、pybreaker、prometheus-client、structlog、pydantic-settings（其中 tenacity/pybreaker 未进入根锁） |
+| 锁定（实际使用） | [requirements.txt](file:///d:/Jarvis-AI-OS/requirements.txt) | 210 个 `==` pin，由 `uv pip compile pyproject.toml` 生成（文件头第 1-2 行） |
+| 锁定（已失效） | [uv.lock](file:///d:/Jarvis-AI-OS/uv.lock) | 223 条 entry / 221 个唯一名；缺 `pywebview`、`bcrypt`、`lxml`、`pycron`、`pypdf`、`python-docx`、`taskiq`、`taskiq-dependencies`，以及 9 个未进 requirements 的 extras（fakeredis/lupa/pytest-timeout/playwright/selenium/argon2-cffi/pyotp/taskiq-redis/dbos）；本机未安装 `uv` |
 | 开发环境实测 | `.venv` | 271 个分发 |
 | 随包实测 | `dist/payload/app/runtime/Lib/site-packages` | 93 个分发 |
 
 关键差异：
 
-- `pyproject.toml` 声明 48 个，`requirements.txt` 只漏了 **1 个运行期依赖**：`pywebview>=5.0.0`（[pyproject.toml:146](file:///d:/LiuHao-AI-OS/pyproject.toml#L146)），`uv.lock` 同样缺。
+- `pyproject.toml` 声明 48 个，`requirements.txt` 只漏了 **1 个运行期依赖**：`pywebview>=5.0.0`（[pyproject.toml:146](file:///d:/Jarvis-AI-OS/pyproject.toml#L146)），`uv.lock` 同样缺。
 - extras 共 **9 条**未进 `requirements.txt`（tests：fakeredis/lupa/pytest-timeout；deploy-closure：playwright/selenium；security：argon2-cffi/pyotp；taskiq-redis；dbos），`uv.lock` 这 9 条与 `pywebview` 全部缺。
 - `.venv` 与 `requirements.txt`：**39 个同名版本不一致**，另有 61 个已安装但不在锁里。典型：`numpy 2.5.2 vs 1.26.4`、`scipy 1.18.1 vs 1.13.1`、`protobuf 5.29.6 vs 6.33.6`、`wrapt 1.17.3 vs 2.4.0`、`click 8.4.2 vs 8.5.0`（完整列表见附录 A）。`.venv` 的 `pip check` 通过，只说明内部约束可满足，**不代表与锁一致**。
 - 随包与锁：**7 个版本漂移**（anyio 4.15.0/4.15.1、click 8.4.2/8.5.0、googleapis-common-protos 1.75.0/1.75.3、google-auth 2.58.0/2.57.1、google-genai 2.23.0/2.22.0、platformdirs 4.11.8/4.11.7、protobuf **5.29.6/6.33.6**）；122 个 pin 未随包、61 个随包不在锁里。
@@ -61,7 +61,7 @@
 |---|---|---|---|---|
 | `apps/console/console` | react 19.2.8、react-dom 19.2.8、ws 8.21.3 | vite 8.3.6、typescript ~6.0.2、vitest 5.1.0、jsdom 25.0.1、oxlint 等 11 个 | 165（prod 5） | 0 / 0 |
 | `frontend` | react 18.3.1、react-dom 18.3.1 | vite **5.4.x**、tailwindcss 3.4.x、typescript 5.6.x、postcss、autoprefixer 等 8 个 | 181（prod 6） | 3（1 high 2 moderate）；生产 0 |
-| `sdk/javascript/liuhao-sdk` | axios 1.21.0 | eslint **8.50**、@typescript-eslint **6.x**、jest 29、ts-jest 29、rimraf **5.x**、typescript 5.2 | 421（prod 28） | 15（6 high 2 moderate 7 low）；生产 0 |
+| `sdk/javascript/jarvis-sdk` | axios 1.21.0 | eslint **8.50**、@typescript-eslint **6.x**、jest 29、ts-jest 29、rimraf **5.x**、typescript 5.2 | 421（prod 28） | 15（6 high 2 moderate 7 low）；生产 0 |
 | `eap/01-browser-click-through` | 无 | @playwright/test | 3 | 0 |
 
 ### 1.3 重复依赖 / 多套同类库
@@ -97,8 +97,8 @@ MIT 28、Apache-2.0 23、BSD-3-Clause 15、Apache 2.0（写法差异）7、PSF-2
 - 登记册 **38 个组件**；随包 **93 个** → **68 个随包组件未登记**（含 `requests`、`pyjwt`、`python-dotenv`、`anyio`、`bcrypt`、`certifi`、`protobuf`、`google-genai`、`google-generativeai`、`aiohttp`、`opentelemetry-exporter-otlp` 全家桶、`taskiq-dependencies`、`tenacity`、`watchfiles`、`websockets` 等）。
 - 反向：登记册里 13 个组件未随包（`alembic`、`arize-phoenix`、`hvac`、`hypothesis`、`langchain`、`langfuse`、`langgraph`、`mem0ai`、`pytest`、`pytest-asyncio`、`qdrant-client`、`redis`、`structlog`）。
 - `pyproject.toml` 声明的 48 个直接依赖中有 **25 个未登记**（如 `pywebview`、`pyjwt`、`requests`、`anyio`、`opentelemetry-exporter-otlp`、`python-json-logger`、`langchain-core`、`pydantic-monty-client`，以及全部 extras 项）。
-- 校验逻辑只遍历登记册：`scripts/verify_oss_licenses.py:122` `for comp in components`，未安装的组件只 `[skip]`（[verify_oss_licenses.py:129-139](file:///d:/LiuHao-AI-OS/scripts/verify_oss_licenses.py#L129-L139)）。因此“实际随包/新引入的组件从来没被检查”，26 个 `[ok]` 只代表登记册自洽。
-- 登记册自身对受限许可有书面接受（`arize-phoenix` Elastic-2.0，见 [oss-registry.yaml:145-150](file:///d:/LiuHao-AI-OS/oss-registry.yaml#L145-L150)），这一点合规，但“声明为运行期依赖却从不随包”属清单不一致。
+- 校验逻辑只遍历登记册：`scripts/verify_oss_licenses.py:122` `for comp in components`，未安装的组件只 `[skip]`（[verify_oss_licenses.py:129-139](file:///d:/Jarvis-AI-OS/scripts/verify_oss_licenses.py#L129-L139)）。因此“实际随包/新引入的组件从来没被检查”，26 个 `[ok]` 只代表登记册自洽。
+- 登记册自身对受限许可有书面接受（`arize-phoenix` Elastic-2.0，见 [oss-registry.yaml:145-150](file:///d:/Jarvis-AI-OS/oss-registry.yaml#L145-L150)），这一点合规，但“声明为运行期依赖却从不随包”属清单不一致。
 
 ### 2.4 直接依赖许可表（实测；版本为随包或开发环境实测）
 
@@ -184,7 +184,7 @@ opentelemetry-api 1.44.0  CVE-2026-114603 / GHSA-xcq7-p3pf-p88h  fix=1.45.1
   opentelemetry-api 1.44.0 CVE-2026-114603 / GHSA-xcq7-p3pf-p88h               fix=1.45.1
   strawberry-graphql 0.327.0 PYSEC-2026-4302 / CVE-2026-107727 / GHSA-m952-2w3f-6r8h fix=0.327.2
   ```
-- 在 CPython 3.13 下解析失败：`pip-audit -r requirements.txt` 触发 `numpy==1.26.4` 源码构建，`meson` 报“Unknown compiler(s)”后 `metadata-generation-failed`；`pip download numpy==1.26.4 --only-binary=:all:` 在 3.13 下 “no matching distribution”。根因是 numpy 1.26.4/scipy 1.13.1 无 cp313 轮子，而 `requires-python = ">=3.11"`（[pyproject.toml:8](file:///d:/LiuHao-AI-OS/pyproject.toml#L8)）未限制上限。
+- 在 CPython 3.13 下解析失败：`pip-audit -r requirements.txt` 触发 `numpy==1.26.4` 源码构建，`meson` 报“Unknown compiler(s)”后 `metadata-generation-failed`；`pip download numpy==1.26.4 --only-binary=:all:` 在 3.13 下 “no matching distribution”。根因是 numpy 1.26.4/scipy 1.13.1 无 cp313 轮子，而 `requires-python = ">=3.11"`（[pyproject.toml:8](file:///d:/Jarvis-AI-OS/pyproject.toml#L8)）未限制上限。
 - 可触发性：`opentelemetry-api` 见 3.1（当前不可触发）；`pydantic-ai-slim` / `strawberry-graphql` 仅由 phoenix 链路带入、`src` 不 import、也不随包 → 不可触发（开发/CI 暴露）。
 
 ### 3.3 Python — 开发环境（`.venv`，非随包）
@@ -208,7 +208,7 @@ strawberry-graphql 0.327.0 1 条（GHSA-m952-2w3f-6r8h）
 | console | 0（prod 0 / dev 0） | — |
 | eap | 0 | — |
 | frontend | 3（1 high + 2 moderate）：`vite <=6.4.3`（8 条公告，含优化依赖 `.map` 路径穿越 GHSA-4w7w-66w2-5vf9、launch-editor Windows UNC/NTLM 系列、跨域中间件执行等）、`esbuild <=0.24.2`（GHSA-67mh-4wv8-2f99）、`postcss-selector-parser <6.1.5`（GHSA-rj75-hqrm-r3gf） | 全部 `direct=false`（除 vite 本身为开发依赖）→ 只在**本机开发服务器/构建期**暴露，不随包、不可被终端用户触发；但 Windows 开发机上的 launch-editor/UNC 公告属真实开发期风险 |
-| sdk | 15（6 high / 2 moderate / 7 low）：`@typescript-eslint/*` 6.16–7.5（minimatch ReDoS）、`minimatch 9.0.0–11.0.0`、`glob`、`rimraf 4.2–6.1.3`、`jest/ts-jest`、`deepmerge` | SDK `files` 只发布 `dist/**/*` + README（[package.json:7-10](file:///d:/LiuHao-AI-OS/sdk/javascript/liuhao-sdk/package.json#L7-L10)），全部为开发依赖；`npm audit --omit=dev` = 0，生产依赖仅 axios 1.21.0（无公告） |
+| sdk | 15（6 high / 2 moderate / 7 low）：`@typescript-eslint/*` 6.16–7.5（minimatch ReDoS）、`minimatch 9.0.0–11.0.0`、`glob`、`rimraf 4.2–6.1.3`、`jest/ts-jest`、`deepmerge` | SDK `files` 只发布 `dist/**/*` + README（[package.json:7-10](file:///d:/Jarvis-AI-OS/sdk/javascript/jarvis-sdk/package.json#L7-L10)），全部为开发依赖；`npm audit --omit=dev` = 0，生产依赖仅 axios 1.21.0（无公告） |
 
 ---
 
@@ -216,9 +216,9 @@ strawberry-graphql 0.327.0 1 条（GHSA-m952-2w3f-6r8h）
 
 | 组件 | 现状 | 证据 | 替代 | 替换成本 |
 |---|---|---|---|---|
-| google-generativeai 0.8.6 | 最后发布 2025-12-16，Google 已弃用；随包但与 protobuf>=6 冲突 | PyPI JSON；payload 实测；[pyproject.toml:202-206](file:///d:/LiuHao-AI-OS/pyproject.toml#L202-L206) 已声明移除 | google-genai 2.23.0（已随包、已使用） | **低**：删旧包 + 重建 payload |
+| google-generativeai 0.8.6 | 最后发布 2025-12-16，Google 已弃用；随包但与 protobuf>=6 冲突 | PyPI JSON；payload 实测；[pyproject.toml:202-206](file:///d:/Jarvis-AI-OS/pyproject.toml#L202-L206) 已声明移除 | google-genai 2.23.0（已随包、已使用） | **低**：删旧包 + 重建 payload |
 | ldap3 2.9.1 | 最后发布 2021-07-18（>5 年），LGPL v3 | PyPI JSON；仅 `.venv`（phoenix 传递） | python-ldap / bonsai；更优是移除 phoenix | **中**（若随 phoenix 一并移除则低） |
-| numpy 1.26.4 / scipy 1.13.1（锁内） | 约 2 年前的 pin；无 cp313 轮子；实际由 phoenix 链路引入 | [requirements.txt:342](file:///d:/LiuHao-AI-OS/requirements.txt#L342)、[:641](file:///d:/LiuHao-AI-OS/requirements.txt#L641) | 2.x 系列（若保留 phoenix）；更好是连同 phoenix 一起从运行期锁中剔除 | **中**（涉及 phoenix 取舍） |
+| numpy 1.26.4 / scipy 1.13.1（锁内） | 约 2 年前的 pin；无 cp313 轮子；实际由 phoenix 链路引入 | [requirements.txt:342](file:///d:/Jarvis-AI-OS/requirements.txt#L342)、[:641](file:///d:/Jarvis-AI-OS/requirements.txt#L641) | 2.x 系列（若保留 phoenix）；更好是连同 phoenix 一起从运行期锁中剔除 | **中**（涉及 phoenix 取舍） |
 | eslint 8（SDK dev） | 官方已 EOL（最新 10.14.0），@typescript-eslint 6（最新 8.72） | `npm view` | eslint 10 + typescript-eslint 8 + jest 30 + rimraf 6 | **中**（lint 规则迁移） |
 | arize-phoenix 20.8.0（锁内） | Elastic-2.0，最新 21.0.0，且从不随包 | PyPI JSON；registry acknowledged | 不随包即可；或整体移除 | 低（移除）/ 中（实际启用） |
 
@@ -231,17 +231,17 @@ strawberry-graphql 0.327.0 1 条（GHSA-m952-2w3f-6r8h）
 | 1 | cryptography 50.0.1 | 9.97 MB | 是（加密/JWT/密钥） | `src/security/` 主路径 |
 | 2 | SQLAlchemy 2.0.52 | 7.76 MB | 是（知识/记忆 ORM） | `src/knowledge`、`src/memory` |
 | 3 | openai 3.13.0 | 7.33 MB | 是（OpenAI provider） | `src/ai/providers.py` |
-| 4 | google-ai-generativelanguage 0.6.15 | **7.01 MB** | **否**：仅旧版 `google-generativeai` 的传递依赖，而业务已显式拒绝该 SDK | [providers.py:2058-2064](file:///d:/LiuHao-AI-OS/src/ai/providers.py#L2058-L2064) |
+| 4 | google-ai-generativelanguage 0.6.15 | **7.01 MB** | **否**：仅旧版 `google-generativeai` 的传递依赖，而业务已显式拒绝该 SDK | [providers.py:2058-2064](file:///d:/Jarvis-AI-OS/src/ai/providers.py#L2058-L2064) |
 | 5 | lxml 6.1.3 | 5.82 MB | 是（python-docx 解析 .docx） | python-docx 传递 |
 | 6 | pydantic_core 2.46.5 | 5.20 MB | 是 | pydantic 运行时 |
 | 7 | Pygments 2.21.0 | 4.41 MB | 间接（rich/fastmcp CLI 渲染） | rich 传递 |
 | 8 | pywin32 311 | 4.24 MB | 是（桌面托盘/服务） | `src/desktop` |
 | 9 | anthropic 1.3.0 | 3.93 MB | 是（Anthropic provider） | `src/ai/providers.py` |
-| 10 | google-genai 2.23.0 | 3.67 MB | 条件使用（配置 Gemini provider 时延迟导入） | [providers.py:2058](file:///d:/LiuHao-AI-OS/src/ai/providers.py#L2058) |
+| 10 | google-genai 2.23.0 | 3.67 MB | 条件使用（配置 Gemini provider 时延迟导入） | [providers.py:2058](file:///d:/Jarvis-AI-OS/src/ai/providers.py#L2058) |
 
 Top10 合计 59.34 MB = 随包 site-packages 的 65.4%。紧随其后：`fastmcp-slim 4.0.3` 2.90 MB、`pydantic 2.13.5` 1.81 MB、`pypdf 6.21.4` 1.70 MB、`protobuf 5.29.6` 1.55 MB、`python-docx 1.2.0` 1.48 MB。
 
-参考成品体积：`dist/installer/LiuHao-Setup-0.1.1.exe` = 28,866,678 bytes（约 27.5 MiB，压缩后）；其他历史构建在 28.6–43.7 MB 区间。注意当前 `dist/payload` 为 8/30 构建，与最新安装器不一定是同一输入。
+参考成品体积：`dist/installer/Jarvis-Setup-0.1.1.exe` = 28,866,678 bytes（约 27.5 MiB，压缩后）；其他历史构建在 28.6–43.7 MB 区间。注意当前 `dist/payload` 为 8/30 构建，与最新安装器不一定是同一输入。
 
 ---
 
@@ -268,7 +268,7 @@ Top10 合计 59.34 MB = 随包 site-packages 的 65.4%。紧随其后：`fastmcp
 
 ### DEP-01 锁定集对解释器次版本不可复现（numpy/scipy 无 cp313 轮子）
 - **模块**：Python 依赖 / 构建
-- **文件:行号**：[pyproject.toml:8](file:///d:/LiuHao-AI-OS/pyproject.toml#L8)（`requires-python = ">=3.11"` 无上限）；[requirements.txt:342](file:///d:/LiuHao-AI-OS/requirements.txt#L342)（`numpy==1.26.4`）；[requirements.txt:641](file:///d:/LiuHao-AI-OS/requirements.txt#L641)（`scipy==1.13.1`）
+- **文件:行号**：[pyproject.toml:8](file:///d:/Jarvis-AI-OS/pyproject.toml#L8)（`requires-python = ">=3.11"` 无上限）；[requirements.txt:342](file:///d:/Jarvis-AI-OS/requirements.txt#L342)（`numpy==1.26.4`）；[requirements.txt:641](file:///d:/Jarvis-AI-OS/requirements.txt#L641)（`scipy==1.13.1`）
 - **表现**：CPython 3.13 上 `pip install -r requirements.txt` 解析失败（numpy 走 sdist，meson 找不到编译器）；CPython 3.12 正常（轮子可下载）。仓库无 Python 版本固定文件。
 - **是否复现**：**已复现**。`pip-audit -r requirements.txt`（隔离 venv，3.13）→ `pip_audit._virtual_env: internal pip failure ... metadata-generation-failed`；`.venv\Scripts\python -m pip download numpy==1.26.4 --no-deps --only-binary=:all:` → Successfully downloaded；3.13 同命令 → no matching distribution。
 - **根因**：numpy 1.26.x 不支持 3.13；`requires-python` 未封顶；无 `.python-version`；锁里保留 2 年前的 numpy/scipy（由 phoenix 链路带入）。
@@ -281,7 +281,7 @@ Top10 合计 59.34 MB = 随包 site-packages 的 65.4%。紧随其后：`fastmcp
 
 ### DEP-02 锁定集与随包集严重漂移（protobuf 5 vs 6、122 缺 / 61 多）
 - **模块**：打包 / Python 依赖
-- **文件:行号**：[packaging/prepare_release_venv.ps1:63](file:///d:/LiuHao-AI-OS/packaging/prepare_release_venv.ps1#L63) 期望按 `requirements.txt` 建独立 venv；[packaging/stage_payload.py:788-807](file:///d:/LiuHao-AI-OS/packaging/stage_payload.py#L788-L807) `_measure_distributions()` 按“真实 import 图”在 `sys.executable` 环境里测包，[stage_payload.py:1330](file:///d:/LiuHao-AI-OS/packaging/stage_payload.py#L1330) 只复制测到的 dist
+- **文件:行号**：[packaging/prepare_release_venv.ps1:63](file:///d:/Jarvis-AI-OS/packaging/prepare_release_venv.ps1#L63) 期望按 `requirements.txt` 建独立 venv；[packaging/stage_payload.py:788-807](file:///d:/Jarvis-AI-OS/packaging/stage_payload.py#L788-L807) `_measure_distributions()` 按“真实 import 图”在 `sys.executable` 环境里测包，[stage_payload.py:1330](file:///d:/Jarvis-AI-OS/packaging/stage_payload.py#L1330) 只复制测到的 dist
 - **表现**：随包 93 个 vs 锁 210 个；122 个 pin 未随包、61 个随包不在锁内；7 个版本漂移，其中 `protobuf 5.29.6`（锁 6.33.6）、`click 8.4.2`（锁 8.5.0）；随包有 `google-generativeai`（锁里没有）；随包 runtime 时间戳 2026-08-30 早于锁更新。
 - **是否复现**：**已复现**（脚本比对 `requirements.txt` × `dist/payload/app/runtime/Lib/site-packages/*.dist-info`；`pip-audit --path` 也读到 93 个分发）。根因方向由“payload 不是从 requirements venv 构建”与“按 import 图测量”共同支撑；未逐次复跑构建脚本（只读边界）。
 - **根因**：构建用了仓库 `.venv`（含旧包/降级 protobuf）而非 `requirements` 独立 venv；`_measure_distributions` 只复现启动期 import 图，非全量安装集；构建产物未在锁变更后重建。
@@ -294,10 +294,10 @@ Top10 合计 59.34 MB = 随包 site-packages 的 65.4%。紧随其后：`fastmcp
 
 ### DEP-03 `pywebview` 声明为默认桌面后端但未锁定、未随包
 - **模块**：桌面端 / Python 依赖
-- **文件:行号**：[pyproject.toml:143-146](file:///d:/LiuHao-AI-OS/pyproject.toml#L143-L146)；`src/desktop/native_window.py:243` 延迟 `import webview`；`src/desktop/app.py` 捕获异常后回退浏览器
+- **文件:行号**：[pyproject.toml:143-146](file:///d:/Jarvis-AI-OS/pyproject.toml#L143-L146)；`src/desktop/native_window.py:243` 延迟 `import webview`；`src/desktop/app.py` 捕获异常后回退浏览器
 - **表现**：`dist/payload/app/runtime/python.exe -B -c "import webview"` → `ModuleNotFoundError: No module named 'webview'`；`requirements.txt` / `uv.lock` 均无 pywebview；随包 93 个中无 pywebview。
 - **是否复现**：**已复现**（payload 自带 python.exe 实测 ImportError，退出码 1）。
-- **根因**：`pyproject` 新增声明（工作树未提交改动）后未运行 `uv pip compile` 重生成锁；payload 从旧环境构建；`stage_payload._MEASURE_CODE`（[stage_payload.py:716-755](file:///d:/LiuHao-AI-OS/packaging/stage_payload.py#L716-L755)）未 `import webview`，即使装了也可能被 import 图剪掉。
+- **根因**：`pyproject` 新增声明（工作树未提交改动）后未运行 `uv pip compile` 重生成锁；payload 从旧环境构建；`stage_payload._MEASURE_CODE`（[stage_payload.py:716-755](file:///d:/Jarvis-AI-OS/packaging/stage_payload.py#L716-L755)）未 `import webview`，即使装了也可能被 import 图剪掉。
 - **影响面**：默认“原生窗口”形态失效；用户双击后回退到浏览器 + 警告，产品默认体验不成立。
 - **安全/数据风险**：低（有回退），但会误导验收（进程能起、模式不对）。
 - **修复方案**：把 `pywebview>=5.0.0` 写入 requirements/uv.lock；在 `_MEASURE_CODE` 显式 `import webview`（真实延迟导入依赖同 pycron 类问题）；重建 payload。
@@ -307,10 +307,10 @@ Top10 合计 59.34 MB = 随包 site-packages 的 65.4%。紧随其后：`fastmcp
 
 ### DEP-04 随包 taskiq 缺少其声明的 `pycron` 依赖
 - **模块**：任务排程 / 打包
-- **文件:行号**：[requirements.txt:504](file:///d:/LiuHao-AI-OS/requirements.txt#L504)（`pycron==3.3.0`）；payload `taskiq-0.13.0.dist-info/METADATA` 声明 `Requires-Dist: pycron>=3.0.0`；`taskiq/cli/scheduler/run.py:9` `import pycron`
+- **文件:行号**：[requirements.txt:504](file:///d:/Jarvis-AI-OS/requirements.txt#L504)（`pycron==3.3.0`）；payload `taskiq-0.13.0.dist-info/METADATA` 声明 `Requires-Dist: pycron>=3.0.0`；`taskiq/cli/scheduler/run.py:9` `import pycron`
 - **表现**：payload 内 `import pycron` → ModuleNotFoundError；`import taskiq` / `LabelScheduleSource` 仍可用（pycron 仅在 CLI scheduler 路径使用）。
 - **是否复现**：**已复现**（payload python 实测 `import pycron` 失败；METADATA 已核对）。
-- **根因**：`_measure_distributions` 只记录实际 import 到的模块，pycron 属 taskiq 的 CLI 延迟导入，未被测量 → 未复制；`_MEASURE_CODE` 已为同类延迟依赖手工补了 9 个 import，但漏了 pycron（[stage_payload.py:726-755](file:///d:/LiuHao-AI-OS/packaging/stage_payload.py#L726-L755)）。
+- **根因**：`_measure_distributions` 只记录实际 import 到的模块，pycron 属 taskiq 的 CLI 延迟导入，未被测量 → 未复制；`_MEASURE_CODE` 已为同类延迟依赖手工补了 9 个 import，但漏了 pycron（[stage_payload.py:726-755](file:///d:/Jarvis-AI-OS/packaging/stage_payload.py#L726-L755)）。
 - **影响面**：当前产品用 `src/tasks/local_scheduler`（非 taskiq CLI），**默认路径不触发**；一旦使用 `taskiq scheduler` / label schedule，运行即失败；发行包元数据不自洽（`pip check` 在 payload 内会报缺依赖）。
 - **安全/数据风险**：低；但“声明的依赖缺失”会污染依赖审计与 SBOM。
 - **修复方案**：`_MEASURE_CODE` 增加 `import pycron`（或改为“按 Requires-Dist 闭包补齐”而非仅 import 图）；重建后跑 `pip check`。
@@ -320,7 +320,7 @@ Top10 合计 59.34 MB = 随包 site-packages 的 65.4%。紧随其后：`fastmcp
 
 ### DEP-05 已弃用的 `google-generativeai` 随包，并把 protobuf 压到 5.x
 - **模块**：AI Provider / 打包 / 体积
-- **文件:行号**：`src/ai/providers.py:2058-2064`（只用 `google.genai`，显式拒绝 `google-generativeai`）；[pyproject.toml:202-206](file:///d:/LiuHao-AI-OS/pyproject.toml#L202-L206)（声明已移除）；随包 `google_generativeai-0.8.6.dist-info`、`google_ai_generativelanguage-0.6.15.dist-info`、`protobuf-5.29.6.dist-info`
+- **文件:行号**：`src/ai/providers.py:2058-2064`（只用 `google.genai`，显式拒绝 `google-generativeai`）；[pyproject.toml:202-206](file:///d:/Jarvis-AI-OS/pyproject.toml#L202-L206)（声明已移除）；随包 `google_generativeai-0.8.6.dist-info`、`google_ai_generativelanguage-0.6.15.dist-info`、`protobuf-5.29.6.dist-info`
 - **表现**：随包存在 0.8.6（PyPI 最后发布 2025-12-16）+ 0.6.15（7.01 MB），而锁 pin 是 `protobuf==6.33.6`、随包是 5.29.6；业务代码不 import 该 SDK。
 - **是否复现**：**已复现**（payload 分发列表 + 版本比对 + `src` 全局 import 检索）。
 - **根因**：payload 来自含旧 SDK 的 `.venv`（DEP-02 同源）；旧 SDK 要求 `protobuf<6`，其存在会迫使解析器降级 protobuf 或直接冲突（pyproject 注释已记录 ResolutionImpossible）。
@@ -333,7 +333,7 @@ Top10 合计 59.34 MB = 随包 site-packages 的 65.4%。紧随其后：`fastmcp
 
 ### DEP-06 随包 opentelemetry-api 1.44.0 的 ReDoS（CVE-2026-114603）
 - **模块**：可观测性 / Python 依赖
-- **文件:行号**：[requirements.txt:375](file:///d:/LiuHao-AI-OS/requirements.txt#L375)；随包 `opentelemetry_api-1.44.0.dist-info`
+- **文件:行号**：[requirements.txt:375](file:///d:/Jarvis-AI-OS/requirements.txt#L375)；随包 `opentelemetry_api-1.44.0.dist-info`
 - **表现**：`TraceState.from_header` 对超长/构造的 tracestate 头做回溯正则；存在 CPU 放大风险。修复版本 1.45.1。
 - **是否复现**：**已复现（扫描命中）**；`pip-audit --path payload/site-packages` 输出 1 vulnerability。**运行期利用未复现**：`src` 未接入入站上下文提取（无 `FastAPIInstrumentor` / `propagator.extract` / tracestate 解析）。
 - **根因**：版本落后一个补丁；随包环境与锁一致（1.44.0）。
@@ -346,7 +346,7 @@ Top10 合计 59.34 MB = 随包 site-packages 的 65.4%。紧随其后：`fastmcp
 
 ### DEP-07 开发环境漏洞（pip / pydantic-ai-slim / strawberry），不随包
 - **模块**：开发/CI 依赖
-- **文件:行号**：[requirements.txt:531](file:///d:/LiuHao-AI-OS/requirements.txt#L531)、[:674](file:///d:/LiuHao-AI-OS/requirements.txt#L674)；`.venv` 实测 pip 25.0.1
+- **文件:行号**：[requirements.txt:531](file:///d:/Jarvis-AI-OS/requirements.txt#L531)、[:674](file:///d:/Jarvis-AI-OS/requirements.txt#L674)；`.venv` 实测 pip 25.0.1
 - **表现**：`pip-audit --path .venv` → 19 条（去重 13）；锁内同样命中 pydantic-ai-slim 2.40.0 与 strawberry 0.327.0（由 phoenix 带入）。
 - **是否复现**：**已复现**（扫描输出，见 3.3）。
 - **根因**：phoenix 的观测/评测依赖长期未升级；构建工具 pip 非运行期但被扫描。
@@ -359,7 +359,7 @@ Top10 合计 59.34 MB = 随包 site-packages 的 65.4%。紧随其后：`fastmcp
 
 ### DEP-08 frontend 构建链漏洞（vite 5 / esbuild / postcss-selector-parser）
 - **模块**：前端构建
-- **文件:行号**：[frontend/package.json:39](file:///d:/LiuHao-AI-OS/frontend/package.json#L39)（`vite ^5.4.10`）、[:37](file:///d:/LiuHao-AI-OS/frontend/package.json#L37)（tailwind 3）
+- **文件:行号**：[frontend/package.json:39](file:///d:/Jarvis-AI-OS/frontend/package.json#L39)（`vite ^5.4.10`）、[:37](file:///d:/Jarvis-AI-OS/frontend/package.json#L37)（tailwind 3）
 - **表现**：`npm audit` → 3 条（1 high、2 moderate）：vite ≤6.4.3 含 8 个公告（路径穿越、`server.fs.deny` 绕过、launch-editor/UNC、任意命令执行等），esbuild ≤0.24.2，postcss-selector-parser <6.1.5。
 - **是否复现**：**已复现**（`npm audit --json`，见 3.4）。
 - **根因**：组件库工程停留在 vite 5（console 已用 8.3.6）。
@@ -372,20 +372,20 @@ Top10 合计 59.34 MB = 随包 site-packages 的 65.4%。紧随其后：`fastmcp
 
 ### DEP-09 SDK 开发工具链 15 条漏洞 + eslint 8 EOL
 - **模块**：JS SDK 工程
-- **文件:行号**：[sdk/javascript/liuhao-sdk/package.json:45-54](file:///d:/LiuHao-AI-OS/sdk/javascript/liuhao-sdk/package.json#L45-L54)
+- **文件:行号**：[sdk/javascript/jarvis-sdk/package.json:45-54](file:///d:/Jarvis-AI-OS/sdk/javascript/jarvis-sdk/package.json#L45-L54)
 - **表现**：`npm audit` 15 条（6 high：@typescript-eslint 6.16–7.5 的 minimatch ReDoS；moderate：glob/rimraf；low：jest/deepmerge）；生产依赖 `axios 1.21.0` 0 命中。eslint 8 已 EOL（最新 10.14）。
 - **是否复现**：**已复现**（`npm audit --json`；`npm audit --omit=dev` 0）。
 - **根因**：SDK 工程工具链约 2023 年的版本，未升级。
 - **影响面**：开发者 lint/test 环境；发布物 `dist/` 不含 devDeps（`files` 白名单）。
 - **安全/数据风险**：低（不随发布物）。
 - **修复方案**：eslint 10 + @typescript-eslint 8 + jest 30 + rimraf 6；`engines.node` 从 >=14 提到 >=18。
-- **需要改的文件**：`sdk/javascript/liuhao-sdk/package.json`、lockfile
+- **需要改的文件**：`sdk/javascript/jarvis-sdk/package.json`、lockfile
 - **验证方法**：`npm audit` 0；`npm test` / `npm run lint` / `npm run build` 通过。
 - **等级**：P3 **状态**：OPEN
 
 ### DEP-10 `oss-registry.yaml` 覆盖率 38/93，许可门禁存在系统性盲区
 - **模块**：许可合规门禁
-- **文件:行号**：[oss-registry.yaml](file:///d:/LiuHao-AI-OS/oss-registry.yaml)（38 条 components）；[verify_oss_licenses.py:122-139](file:///d:/LiuHao-AI-OS/scripts/verify_oss_licenses.py#L122-L139)（只遍历登记册、未安装即 skip）
+- **文件:行号**：[oss-registry.yaml](file:///d:/Jarvis-AI-OS/oss-registry.yaml)（38 条 components）；[verify_oss_licenses.py:122-139](file:///d:/Jarvis-AI-OS/scripts/verify_oss_licenses.py#L122-L139)（只遍历登记册、未安装即 skip）
 - **表现**：68 个随包组件未登记；25 个 pyproject 直接依赖未登记；13 个登记但未随包（含 Elastic-2.0 的 phoenix）。`verify_oss_licenses.py` 只输出 26 个 `[ok]` + 1 个 `[review]`，不会发现未登记/未安装项。
 - **是否复现**：**已复现**（脚本比对 registry × payload dist-info；实跑 verify 仅遍历 registry，见附录 B）。
 - **根因**：登记册由“人工按需添加”维护，门禁以登记册为输入；没有“实际分发集必须全部登记”的反向校验。
@@ -398,7 +398,7 @@ Top10 合计 59.34 MB = 随包 site-packages 的 65.4%。紧随其后：`fastmcp
 
 ### DEP-11 Elastic-2.0（arize-phoenix）声明为运行期依赖但从不随包
 - **模块**：可观测性 / 许可
-- **文件:行号**：[pyproject.toml:44](file:///d:/LiuHao-AI-OS/pyproject.toml#L44)；[requirements.txt:41](file:///d:/LiuHao-AI-OS/requirements.txt#L41)；[oss-registry.yaml:145-150](file:///d:/LiuHao-AI-OS/oss-registry.yaml#L145-L150)（已 acknowledged）；`src/adapters/observability/observability_adapter.py:34-41`（`try: import phoenix`，缺失则 `PHOENIX_AVAILABLE=False`，导出静默跳过）
+- **文件:行号**：[pyproject.toml:44](file:///d:/Jarvis-AI-OS/pyproject.toml#L44)；[requirements.txt:41](file:///d:/Jarvis-AI-OS/requirements.txt#L41)；[oss-registry.yaml:145-150](file:///d:/Jarvis-AI-OS/oss-registry.yaml#L145-L150)（已 acknowledged）；`src/adapters/observability/observability_adapter.py:34-41`（`try: import phoenix`，缺失则 `PHOENIX_AVAILABLE=False`，导出静默跳过）
 - **表现**：锁里是 Elastic-2.0 的 phoenix 20.8.0（且 2 条 Phoenix 相关弃用说明），随包没有；启用导出时只打印“Phoenix not available, skipping export”。
 - **是否复现**：**已复现**（registry 比对 + payload 缺失 + 代码分支阅读）。
 - **根因**：依赖声明面未与“实际随包白名单”对齐；构建按 import 图剪枝恰好把它剪掉。
@@ -411,7 +411,7 @@ Top10 合计 59.34 MB = 随包 site-packages 的 65.4%。紧随其后：`fastmcp
 
 ### DEP-12 LGPL-3.0 / LGPL v3 仅存在于开发环境
 - **模块**：许可
-- **文件:行号**：`.venv` 实测 `ldap3 2.9.1`（LGPL v3）、`psycopg 3.x` 与 `psycopg-binary`（LGPL-3.0-only，来自 `[dbos]`）；[packaging/licenses/LGPL-2.1.txt](file:///d:/LiuHao-AI-OS/packaging/licenses/LGPL-2.1.txt)、[LGPL-SOURCE-OFFER.txt](file:///d:/LiuHao-AI-OS/packaging/licenses/LGPL-SOURCE-OFFER.txt) 覆盖随包的 libiconv/adodbapi
+- **文件:行号**：`.venv` 实测 `ldap3 2.9.1`（LGPL v3）、`psycopg 3.x` 与 `psycopg-binary`（LGPL-3.0-only，来自 `[dbos]`）；[packaging/licenses/LGPL-2.1.txt](file:///d:/Jarvis-AI-OS/packaging/licenses/LGPL-2.1.txt)、[LGPL-SOURCE-OFFER.txt](file:///d:/Jarvis-AI-OS/packaging/licenses/LGPL-SOURCE-OFFER.txt) 覆盖随包的 libiconv/adodbapi
 - **表现**：随包无 LGPL/GPL/AGPL；开发环境有 3 个 LGPL 分发。
 - **是否复现**：**已复现**（`.venv` 元数据扫描）。
 - **根因**：`[dbos]` extra 与 phoenix 链路只在开发机安装。
@@ -437,7 +437,7 @@ Top10 合计 59.34 MB = 随包 site-packages 的 65.4%。紧随其后：`fastmcp
 
 ### DEP-14 重复依赖 / 多套同类库
 - **模块**：依赖结构
-- **文件:行号**：[uv.lock:2934](file:///d:/LiuHao-AI-OS/uv.lock#L2934)、[:3018](file:///d:/LiuHao-AI-OS/uv.lock#L3018)（numpy 双版本）；[:4825](file:///d:/LiuHao-AI-OS/uv.lock#L4825)、[:4901](file:///d:/LiuHao-AI-OS/uv.lock#L4901)（scipy 双版本）；随包 HTTP 栈 8 个；[frontend/package.json:28](file:///d:/LiuHao-AI-OS/frontend/package.json#L28)（React 18）vs console React 19
+- **文件:行号**：[uv.lock:2934](file:///d:/Jarvis-AI-OS/uv.lock#L2934)、[:3018](file:///d:/Jarvis-AI-OS/uv.lock#L3018)（numpy 双版本）；[:4825](file:///d:/Jarvis-AI-OS/uv.lock#L4825)、[:4901](file:///d:/Jarvis-AI-OS/uv.lock#L4901)（scipy 双版本）；随包 HTTP 栈 8 个；[frontend/package.json:28](file:///d:/Jarvis-AI-OS/frontend/package.json#L28)（React 18）vs console React 19
 - **表现**：见 1.3。
 - **是否复现**：**已复现**（锁/随包/工程文件扫描）。
 - **根因**：上游 SDK 分裂（openai→httpx2；phoenix→旧 Google/评测栈）+ 两个前端工程各自维护 React/Vite/TS 版本。
@@ -450,7 +450,7 @@ Top10 合计 59.34 MB = 随包 site-packages 的 65.4%。紧随其后：`fastmcp
 
 ### DEP-15 `uv.lock` 已失效且本机无 `uv`
 - **模块**：版本锁定
-- **文件:行号**：[uv.lock](file:///d:/LiuHao-AI-OS/uv.lock)（223 entries；缺 pywebview / bcrypt / lxml / pycron / pypdf / python-docx / taskiq / taskiq-dependencies 与全部 extras；numpy/scipy 各 2 个版本）
+- **文件:行号**：[uv.lock](file:///d:/Jarvis-AI-OS/uv.lock)（223 entries；缺 pywebview / bcrypt / lxml / pycron / pypdf / python-docx / taskiq / taskiq-dependencies 与全部 extras；numpy/scipy 各 2 个版本）
 - **表现**：`uv --version` 不存在；`uv.lock` 的内容与当前 `pyproject`/`requirements` 均不一致；CI 未使用它。
 - **是否复现**：**已复现**（`uv --version` 失败；lock 解析比对）。
 - **根因**：锁未随依赖变更重生成；团队实际用 requirements，但旧 uv.lock 未删除。
@@ -463,7 +463,7 @@ Top10 合计 59.34 MB = 随包 site-packages 的 65.4%。紧随其后：`fastmcp
 
 ### DEP-16 开发环境 `.venv` 与锁漂移（39 处）
 - **模块**：开发环境
-- **文件:行号**：`.venv`（271 个分发）vs [requirements.txt](file:///d:/LiuHao-AI-OS/requirements.txt)（210 pin）
+- **文件:行号**：`.venv`（271 个分发）vs [requirements.txt](file:///d:/Jarvis-AI-OS/requirements.txt)（210 pin）
 - **表现**：39 个版本不一致（numpy、scipy、protobuf、wrapt、click、alembic、langchain-core、langfuse、jsonschema、boto3 等），61 个未登记进锁的分发（多为 dev 工具/旧包）；`pip check` 通过。
 - **是否复现**：**已复现**（importlib.metadata × requirements 比对，附录 A）。
 - **根因**：`.venv` 长期原地升级/安装 extras，未按锁重建；payload 又复用了它（DEP-02）。
@@ -496,7 +496,7 @@ Top10 合计 59.34 MB = 随包 site-packages 的 65.4%。紧随其后：`fastmcp
 
 ### DEP-19 18 个“运行期直接依赖”未随包（声明面 ≠ 分发面）
 - **模块**：依赖声明 / 打包
-- **文件:行号**：[pyproject.toml:14-248](file:///d:/LiuHao-AI-OS/pyproject.toml#L14-L248)；实测脚本比对 `pyproject.dependencies` × payload `*.dist-info`
+- **文件:行号**：[pyproject.toml:14-248](file:///d:/Jarvis-AI-OS/pyproject.toml#L14-L248)；实测脚本比对 `pyproject.dependencies` × payload `*.dist-info`
 - **表现**：未随包清单 = `arize-phoenix`、`hvac`、`hypothesis`、`langchain`、`langchain-community`、`langchain-core`、`langchain-openai`、`langfuse`、`langgraph`、`mem0ai`、`pydantic-monty-client`、`pytest`、`pytest-asyncio`、`python-json-logger`、`pywebview`、`qdrant-client`、`redis`、`structlog`（18/48）。
 - **是否复现**：**已复现**（比对脚本输出；`import pywebview` 实测失败；`src/ai/langgraph_workflow.py:27-29` 有 `LANGGRAPH_AVAILABLE` 降级开关、`src/knowledge/memory.py:48` 有 `mem0_available()` 降级开关）。
 - **根因**：`stage_payload` 按启动 import 图取包（DEP-02 同根因）；`pyproject` 把“可选集成”和“桌面后端”全部写进主依赖，而不是 extras，导致声明面远大于实际分发面。另有 4 个测试类依赖（pytest/pytest-asyncio/hypothesis）本不该出现在主依赖。
@@ -610,7 +610,7 @@ yarl 1.24.0, zstandard 0.26.0
 
 ### 9.1 门禁：输入从「登记册」改成「实际分发集」
 
-改动文件：[scripts/verify_oss_licenses.py](file:///d:/LiuHao-AI-OS/scripts/verify_oss_licenses.py)
+改动文件：[scripts/verify_oss_licenses.py](file:///d:/Jarvis-AI-OS/scripts/verify_oss_licenses.py)
 
 - 输入三选一，脚本第一行打印实际使用的输入，杜绝「不知道在验什么」：
   - `--dist-path <site-packages|venv>`：**发布门禁**模式，逐项读 `*.dist-info/METADATA`；
@@ -646,7 +646,7 @@ removed 'certifi'; components=111
 EXIT=1
 ```
 
-CI 同步：[ci.yml](file:///d:/LiuHao-AI-OS/.github/workflows/ci.yml) 的许可证步骤显式写成
+CI 同步：[ci.yml](file:///d:/Jarvis-AI-OS/.github/workflows/ci.yml) 的许可证步骤显式写成
 `--env`，并在注释里写清「CI 只有开发环境，不是随包集；发布门禁必须 `--dist-path`」。
 
 ### 9.2 登记册补齐（来源全是实测）

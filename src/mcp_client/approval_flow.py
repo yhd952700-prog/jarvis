@@ -27,7 +27,7 @@ import logging
 import threading
 from typing import Any, Callable, Dict, Optional
 
-logger = logging.getLogger("liuhao.mcp_client.approval_flow")
+logger = logging.getLogger("jarvis.mcp_client.approval_flow")
 
 MCP_WRITE_DEF_ID = "jarvis-mcp-write"
 _CLAIM_KEY = "mcp_write_claim"

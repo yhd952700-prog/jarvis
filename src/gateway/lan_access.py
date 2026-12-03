@@ -30,6 +30,7 @@ from typing import Any, Dict, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
+from ..common.env_compat import platform_data_dir
 from ..common.fs_permissions import restrict_to_current_user
 from ..common.request_context import current_origin
 from .policy import require_admin_principal
@@ -58,7 +59,7 @@ def _load_relay() -> ModuleType:
         path = Path(__file__).resolve().parents[2] / "scripts" / "ops" / "lan_relay.py"
         if not path.is_file():
             raise RuntimeError(f"找不到局域网中继脚本：{path}")
-        spec = importlib.util.spec_from_file_location("liuhao_lan_relay", path)
+        spec = importlib.util.spec_from_file_location("jarvis_lan_relay", path)
         if spec is None or spec.loader is None:
             raise RuntimeError("局域网中继脚本无法加载。")
         module = importlib.util.module_from_spec(spec)
@@ -74,15 +75,11 @@ def _relay_dir() -> Path:
 
 
 def _relay_module_data_dir() -> Path:
-    """与中继/设备会话完全一致的解析顺序。"""
-    raw = (os.environ.get("LIUHAO_DATA_DIR") or "").strip()
-    if raw:
-        return Path(raw).expanduser()
-    if os.name == "nt":
-        base = Path(os.environ.get("LOCALAPPDATA") or Path.home())
-        return base / "LiuHao" / "data"
-    base = Path(os.environ.get("XDG_DATA_HOME") or (Path.home() / ".local" / "share"))
-    return base / "liuhao"
+    """与中继/设备会话完全一致的解析顺序。
+
+    改名兼容：见 :mod:`common.env_compat` —— 新名优先，旧名/旧目录回退。
+    """
+    return platform_data_dir()
 
 
 def _load_settings() -> Dict[str, Any]:

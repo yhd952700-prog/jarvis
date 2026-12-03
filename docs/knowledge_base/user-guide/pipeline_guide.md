@@ -42,7 +42,7 @@ Source → Transform → Validate → Sink
 ### 使用构建器（Builder）模式
 
 ```python
-from liuhao.pipelines import PipelineBuilder
+from jarvis.pipelines import PipelineBuilder
 
 pipeline = (
     PipelineBuilder(name="数据处理流水线")
@@ -106,7 +106,7 @@ sinks:
 
 ```python
 # 从 YAML 加载流水线
-from liuhao.pipelines import Pipeline
+from jarvis.pipelines import Pipeline
 
 pipeline = Pipeline.from_yaml("pipeline.yaml")
 result = pipeline.run()

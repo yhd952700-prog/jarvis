@@ -186,7 +186,7 @@ class TestWindowsScratchDirectory:
     def test_create_backup_does_not_hardcode_posix_tmp(self, ops_backup):
         source = _SCRIPT.read_text(encoding="utf-8")
 
-        assert '/tmp/liuhao_backup_' not in source
+        assert '/tmp/jarvis_backup_' not in source
         assert "tempfile.mkdtemp" in source
 
 

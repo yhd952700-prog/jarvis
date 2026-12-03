@@ -36,11 +36,11 @@ TZ = timezone(timedelta(hours=8))
 
 
 def _use_temp_db(tmp_path: Path, monkeypatch) -> None:
-    monkeypatch.setenv("LIUHAO_REMINDERS_DB", str(tmp_path / "reminders.db"))
+    monkeypatch.setenv("JARVIS_REMINDERS_DB", str(tmp_path / "reminders.db"))
     monkeypatch.setenv(
-        "LIUHAO_LOCAL_SCHEDULER_DB", str(tmp_path / "local_scheduler.db")
+        "JARVIS_LOCAL_SCHEDULER_DB", str(tmp_path / "local_scheduler.db")
     )
-    monkeypatch.setenv("LIUHAO_TIMEZONE_OFFSET_HOURS", "8")
+    monkeypatch.setenv("JARVIS_TIMEZONE_OFFSET_HOURS", "8")
 
 
 def _store(tmp_path: Path) -> ReminderStore:
@@ -408,11 +408,11 @@ def test_exact_module_command_works(tmp_path, monkeypatch):
 
 
 def test_missing_database_is_reported_without_creating_it(tmp_path, monkeypatch, capsys):
-    monkeypatch.setenv("LIUHAO_REMINDERS_DB", str(tmp_path / "nope.db"))
+    monkeypatch.setenv("JARVIS_REMINDERS_DB", str(tmp_path / "nope.db"))
     monkeypatch.setenv(
-        "LIUHAO_LOCAL_SCHEDULER_DB", str(tmp_path / "nope_sched.db")
+        "JARVIS_LOCAL_SCHEDULER_DB", str(tmp_path / "nope_sched.db")
     )
-    monkeypatch.setenv("LIUHAO_TIMEZONE_OFFSET_HOURS", "8")
+    monkeypatch.setenv("JARVIS_TIMEZONE_OFFSET_HOURS", "8")
 
     assert main(["list"]) == 0
     out = capsys.readouterr().out

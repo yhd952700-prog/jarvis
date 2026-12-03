@@ -501,8 +501,8 @@ class TestAuditWriteFailureIsExplicit:
         _assert_no_contradiction(body)
 
     async def test_unarmed_fence_is_never_labelled_normal(self, monkeypatch):
-        """Windows never sets ``LIUHAO_EXECUTOR_FENCE``; claiming "正常" lies."""
-        monkeypatch.delenv("LIUHAO_EXECUTOR_FENCE", raising=False)
+        """Windows never sets ``JARVIS_EXECUTOR_FENCE``; claiming "正常" lies."""
+        monkeypatch.delenv("JARVIS_EXECUTOR_FENCE", raising=False)
         _resp, body = await _probe(monkeypatch, VERIFIED)
         fence = body["checks"]["executor_fence"]
 

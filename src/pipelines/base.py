@@ -1,5 +1,5 @@
 """
-Base pipeline components for LiuHao AI OS.
+Base pipeline components for Jarvis AI OS.
 
 Provides the foundational abstractions for building data pipelines:
 - Pipeline base class with DAG support

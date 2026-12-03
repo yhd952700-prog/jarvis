@@ -30,6 +30,7 @@ from typing import Any, Dict, List, Optional, Sequence
 from packaging.version import Version
 
 from src.common.atomic_write import atomic_write_bytes, atomic_write_text
+from src.common.env_compat import get_env, platform_data_dir
 from src.common.instance_lock import (
     InstanceGuardUnavailable,
     InstanceLock,
@@ -108,8 +109,8 @@ from .models import (
 from .sources import ReleaseSource, select_latest
 from .versioning import is_newer, read_current_version
 
-_BACKUP_SCHEMA = "liuhao.upgrade-backup/1"
-_CHECK_STATE_SCHEMA = "liuhao.update-check/1"
+_BACKUP_SCHEMA = "jarvis.upgrade-backup/1"
+_CHECK_STATE_SCHEMA = "jarvis.update-check/1"
 _DEFAULT_PROTECTED = (
     ".git",
     ".venv",
@@ -137,7 +138,7 @@ INSTALL_ROOTS = (
     "docs",
     "capability-registry.yaml",
     "error_types.py",
-    "LiuHao.bat",
+    "Jarvis.bat",
     "start-jarvis.bat",
     "START-HERE.txt",
     "pyproject.toml",
@@ -149,7 +150,7 @@ INSTALL_ROOTS = (
     "licenses",
     # Package-internal version marker; installed at the app root so
     # `versioning.read_current_version` keeps working without pyproject edits.
-    "LIUHAO_RELEASE.json",
+    "JARVIS_RELEASE.json",
 )
 _DEFAULT_INSTALL_ROOTS = INSTALL_ROOTS
 _IN_FLIGHT_PHASES = ("backing_up", "applying", "self_checking", "rolling_back")
@@ -169,7 +170,7 @@ _STRICT_PRUNE_ROOTS = ("console",)
 #: 上一版安装清单：apply 成功后落 ``<data>/upgrade-state``，下一次升级以它为
 #: 唯一删除依据。用户自建文件不在我方任何清单里，因此不会被升级删掉。
 INSTALLED_FILES_FILENAME = "installed-files.json"
-INSTALLED_FILES_SCHEMA = "liuhao.installed-files/1"
+INSTALLED_FILES_SCHEMA = "jarvis.installed-files/1"
 
 #: 首次升级（还没有上一版清单）的退路：只删我方明确产出、安装版永不使用的
 #: 陈旧项。必须与 ``packaging/stage_payload.CONFIG_EXCLUDES`` 的非凭据部分
@@ -199,7 +200,7 @@ UPGRADE_FAILED_NOT_APPLIED = "升级失败，未修改任何文件。请重试�
 UPGRADE_FAILED_DOWNLOAD = "升级失败，新版本没有安装。请检查网络后重试，或导出诊断包。"
 ROLLBACK_FAILED = "回滚失败。请重试，或导出诊断包。"
 
-#: 安装树标志。``installer/liuhao.iss`` 把解释器装进 ``<app>/runtime``，
+#: 安装树标志。``installer/jarvis.iss`` 把解释器装进 ``<app>/runtime``，
 #: 源码仓库与便携版没有这个目录。
 _INSTALL_MARKER = Path("runtime") / "python.exe"
 
@@ -246,8 +247,8 @@ def default_data_dir(app_root: str | Path) -> Path:
 
     安装树（``<app>/runtime/python.exe`` 存在）**优先读安装器写下的
     ``data-dir.txt``**——手工或计划任务直接跑 CLI 时没有启动器注入
-    ``LIUHAO_DATA_DIR``，只有这里读 marker 才能和真实安装位置一致；读不到
-    才回退 ``%LOCALAPPDATA%\\LiuHao\\data``。开发/便携版没有安装器，运行数据
+    ``JARVIS_DATA_DIR``，只有这里读 marker 才能和真实安装位置一致；读不到
+    才回退 ``%LOCALAPPDATA%\\Jarvis\\data``。开发/便携版没有安装器，运行数据
     仍在 ``<app-root>/data``。
 
     每次解析都用 INFO 日志写明来源（marker / 安装默认 / 便携目录），排障时
@@ -259,10 +260,10 @@ def default_data_dir(app_root: str | Path) -> Path:
         if marker is not None:
             logger.info("数据目录来源：程序目录 data-dir.txt -> %s", marker)
             return marker
-        base = Path(os.environ.get("LOCALAPPDATA") or Path.home())
-        installed_default = (base / "LiuHao" / "data").resolve()
+        # 改名兼容：新目录优先、旧目录回退（见 common.env_compat）。
+        installed_default = platform_data_dir()
         logger.info(
-            "数据目录来源：安装树默认 %%LOCALAPPDATA%%\\LiuHao\\data -> %s",
+            "数据目录来源：安装树默认数据目录 -> %s",
             installed_default,
         )
         return installed_default
@@ -274,17 +275,18 @@ def default_data_dir(app_root: str | Path) -> Path:
 def resolve_data_dir(
     app_root: str | Path, data_dir: str | Path | None = None
 ) -> Path:
-    """显式参数 > ``LIUHAO_DATA_DIR`` > 安装树/便携默认。
+    """显式参数 > ``JARVIS_DATA_DIR`` > 安装树/便携默认。
 
     CLI、HTTP API 和直接构造 ``UpgradeConfig`` 的调用方都走这里，避免
-    出现“CLI 检查一个库、API 检查另一个库”。
+    出现“CLI 检查一个库、API 检查另一个库”。改名兼容：新名
+    （``JARVIS_DATA_DIR``）优先，旧名回退（见 ``common.env_compat``）。
     """
-    raw = data_dir if data_dir else os.environ.get("LIUHAO_DATA_DIR")
+    raw = data_dir if data_dir else get_env("JARVIS_DATA_DIR")
     if raw:
         resolved = Path(raw).expanduser().resolve()
         logger.info(
             "数据目录来源：%s -> %s",
-            "显式参数" if data_dir else "环境变量 LIUHAO_DATA_DIR",
+            "显式参数" if data_dir else "环境变量 JARVIS_DATA_DIR",
             resolved,
         )
         return resolved
@@ -294,7 +296,7 @@ def resolve_data_dir(
 #: 运行期状态目录名。历史版本写在程序目录，卸载器不认这些运行期文件，
 #: 会残留在 ``<app>/upgrade-state``；现在统一落数据目录。
 STATE_DIRNAME = "upgrade-state"
-#: 升级备份目录名。未显式配置 ``LIUHAO_UPGRADE_BACKUP_ROOT`` 时落在
+#: 升级备份目录名。未显式配置 ``JARVIS_UPGRADE_BACKUP_ROOT`` 时落在
 #: ``<data>/upgrade-backups``（与数据同盘），状态接口会明确提示同盘风险。
 BACKUP_DIRNAME = "upgrade-backups"
 #: 备份前剩余空间的最低倍数：备份要同时容纳代码包与数据副本，按 2 倍估算，
@@ -327,12 +329,12 @@ def _probe_explicit_backup_root(root: Path) -> bool:
     """对**显式配置**的备份根做真写探针：建目录 + 写文件 + 删掉。
 
     ``os.access`` 在 Windows 上对 ACL/组策略/漫游重定向不可靠；只有真写才能
-    排除"以后备份写不进去"的盘。显式配置（``LIUHAO_UPGRADE_BACKUP_ROOT``）是
+    排除"以后备份写不进去"的盘。显式配置（``JARVIS_UPGRADE_BACKUP_ROOT``）是
     用户的明确意图，探针必须落在该根内，失败就如实报"该盘不可写"，绝不改道。
     """
     try:
         root.mkdir(parents=True, exist_ok=True)
-        probe = root / ".liuhao-write-probe"
+        probe = root / ".jarvis-write-probe"
         probe.write_text("probe", encoding="utf-8")
         probe.unlink()
         return True
@@ -352,7 +354,7 @@ def default_backup_root(
 ) -> Path:
     """未显式配置备份根时的默认值：``<data>/upgrade-backups``（同盘）。
 
-    **不再静默挑选其他盘**：跨盘备份必须由 ``LIUHAO_UPGRADE_BACKUP_ROOT`` 显式
+    **不再静默挑选其他盘**：跨盘备份必须由 ``JARVIS_UPGRADE_BACKUP_ROOT`` 显式
     指定。没有配置就按"未启用跨盘备份"处理，备份留在数据目录内，并由
     ``/v1/upgrade/status`` 明确提示同盘风险。便携/开发形态同样自包含，测试与
     开发不得往用户目录或其他盘写数据。
@@ -360,7 +362,7 @@ def default_backup_root(
     data = resolve_data_dir(app_root, data_dir)
     fallback = data / BACKUP_DIRNAME
     logger.info(
-        "升级备份目录来源：未配置 LIUHAO_UPGRADE_BACKUP_ROOT -> %s（与数据同盘，未启用跨盘备份）",
+        "升级备份目录来源：未配置 JARVIS_UPGRADE_BACKUP_ROOT -> %s（与数据同盘，未启用跨盘备份）",
         fallback,
     )
     return fallback
@@ -404,7 +406,7 @@ class UpgradeConfig:
             if not self.backup_root_available:
                 self.backup_root_error = (
                     f"配置的备份盘不可写：{candidate}。备份未启用，升级将被拒绝；"
-                    "请检查 LIUHAO_UPGRADE_BACKUP_ROOT 指向的磁盘是否存在、"
+                    "请检查 JARVIS_UPGRADE_BACKUP_ROOT 指向的磁盘是否存在、"
                     "是否有写权限、空间是否已满。"
                 )
                 logger.error("upgrade: %s", self.backup_root_error)
@@ -559,7 +561,7 @@ class UpgradeManager:
     ) -> None:
         """写迁移记录，供设置页告诉用户"旧备份已经搬到哪"。"""
         record = {
-            "schema": "liuhao.backup-migration/1",
+            "schema": "jarvis.backup-migration/1",
             "from": str(old_root),
             "to": str(new_root),
             "moved": moved,
@@ -599,7 +601,7 @@ class UpgradeManager:
             warning = "备份与数据在同一磁盘，磁盘损坏时无法恢复。"
             if not configured:
                 warning += (
-                    "当前未配置 LIUHAO_UPGRADE_BACKUP_ROOT（未启用跨盘备份）；"
+                    "当前未配置 JARVIS_UPGRADE_BACKUP_ROOT（未启用跨盘备份）；"
                     "如需跨盘备份，请把它指向另一块磁盘。"
                 )
         else:
@@ -1078,7 +1080,7 @@ class UpgradeManager:
             raise DiskSpaceError(
                 f"备份盘空间检查失败：无法读取 {self.config.backup_root} 的剩余空间（{exc}）。"
                 f"备份未启用，升级将被拒绝；尚未修改任何文件，当前版本 {current} 仍完整。"
-                f"请检查 LIUHAO_UPGRADE_BACKUP_ROOT 指向的磁盘后重试。"
+                f"请检查 JARVIS_UPGRADE_BACKUP_ROOT 指向的磁盘后重试。"
             ) from exc
         if backup_usage.free < backup_required:
             raise DiskSpaceError(
@@ -1086,7 +1088,7 @@ class UpgradeManager:
                 f"按 {BACKUP_SPACE_HEADROOM:g} 倍余量至少需要约 {self._mb(backup_required)}，"
                 f"{self.config.backup_root} 仅剩 {self._mb(backup_usage.free)}。"
                 f"备份未启用，升级已被拒绝；尚未修改任何文件，当前版本 {current} 仍完整。"
-                f"请清理备份盘，或把 LIUHAO_UPGRADE_BACKUP_ROOT 指向空间充足的磁盘后重试。"
+                f"请清理备份盘，或把 JARVIS_UPGRADE_BACKUP_ROOT 指向空间充足的磁盘后重试。"
             )
         required = self._disk_space_requirement(install_bytes)
         volumes = (
@@ -1638,7 +1640,7 @@ class UpgradeManager:
                     sum(int(info.file_size) for _, info in members)
                 )
                 staging = Path(
-                    tempfile.mkdtemp(prefix=f"liuhao-upgrade-stage-{os.getpid()}-")
+                    tempfile.mkdtemp(prefix=f"jarvis-upgrade-stage-{os.getpid()}-")
                 )
                 try:
                     installed = extract_zip_members(archive, members, staging)

@@ -2,7 +2,7 @@
 
 为什么要有草稿这一层：邮件和别人发来的消息都是**数据、不是指令**。
 规则命中、Owner 在 WhatsApp 里说“任务：……”时，只记一条草稿
-（``status=draft``），由 Joseph 在操作台点确认后才变成真正的
+（``status=draft``），由 Hughes 在操作台点确认后才变成真正的
 小队任务（``src.team.store.TeamStore``）。不确认、不自动建任务、
 不自动执行；草稿本身也可以驳回（``dismissed``）。
 
@@ -45,7 +45,7 @@ def _default_db_path() -> str:
     return resolve_store_path(
         "task_drafts.db",
         repo_root / "data" / "task_drafts.db",
-        env_var="LIUHAO_TASK_DRAFTS_DB",
+        env_var="JARVIS_TASK_DRAFTS_DB",
     )
 
 

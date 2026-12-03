@@ -1,5 +1,5 @@
 """
-Document Parser for LiuHao AI OS
+Document Parser for Jarvis AI OS
 
 Provides multi-format document parsing with:
 - Support for PDF, DOCX, HTML, TXT, and other formats

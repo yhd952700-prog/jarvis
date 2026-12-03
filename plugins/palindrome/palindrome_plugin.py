@@ -1,5 +1,5 @@
 """
-Palindrome Tools Plugin for LiuHao AI OS
+Palindrome Tools Plugin for Jarvis AI OS
 
 Provides palindrome checking, generation, longest palindromic substring,
 palindrome phrases, number palindromes, and palindrome permutation check.
@@ -98,7 +98,7 @@ class PalindromePlugin(BasePlugin):
             name="palindrome",
             version="1.0.0",
             description="Palindrome checking, generation, and analysis tools",
-            author="LiuHao AI OS Team",
+            author="Jarvis AI OS Team",
             categories=["text", "word", "utility"],
             keywords=["palindrome", "reverse", "word", "phrase", "string", "puzzle"],
             requires_internet=False,

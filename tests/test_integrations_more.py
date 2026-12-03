@@ -1,5 +1,5 @@
 """
-Tests for LiuHao AI OS Additional Integration Adapters.
+Tests for Jarvis AI OS Additional Integration Adapters.
 
 Tests cover all 15 NEW adapters beyond the original 12.
 Each adapter has at least 3 test cases.

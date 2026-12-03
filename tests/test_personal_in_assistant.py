@@ -14,7 +14,7 @@ import json
 
 import pytest
 
-from src.ai import liuhao as lh_module
+from src.ai import jarvis as lh_module
 from src.ai import personal_context as pc_module
 from src.ai.conversation_store import ConversationStore
 from src.ai.providers import MockProvider
@@ -42,9 +42,9 @@ def isolate_state(tmp_path, monkeypatch):
 
 
 def make_assistant(name: str = "karen-test", provider=None):
-    from src.ai.liuhao import LiuHaoAssistant
+    from src.ai.jarvis import JarvisAssistant
 
-    return LiuHaoAssistant(
+    return JarvisAssistant(
         name=name,
         provider=provider or MockProvider(name="test", model="mock-model"),
     )

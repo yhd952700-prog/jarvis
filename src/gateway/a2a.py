@@ -30,7 +30,7 @@
 （account_usage sqlite）、备份（BackupManager）各自原有存储外，
 本批新增的小状态（设置/通知/邀请/异地/演练记录/同步记录/上限/
 插件加载状态/派活溢出队列）统一存在一份 ``a2a_state.json``
-（``LIUHAO_A2A_STATE_FILE`` 可覆盖，默认走数据根目录），写时用
+（``JARVIS_A2A_STATE_FILE`` 可覆盖，默认走数据根目录），写时用
 ``atomic_write_text`` + 文件锁，与 ``account_settings.py`` 同款做法。
 """
 
@@ -72,7 +72,7 @@ WONDER_PRICING = {
     "input_per_million_tokens_usd": 4.0,
     "output_per_million_tokens_usd": 20.0,
     "cached_input_per_million_tokens_usd": 0.20,
-    "note": "比 DeepSeek 贵不少；Key 由 Joseph 自己去 dev.meta.ai 申请来填。",
+    "note": "比 DeepSeek 贵不少；Key 由 Hughes 自己去 dev.meta.ai 申请来填。",
 }
 
 #: 推送事件合同（第 5 项；前端订阅由 B 组接线）。
@@ -159,7 +159,7 @@ _MISSED_RULE_TEXT = (
     "绝不悄悄攒一堆补做；全局暂停期间到点的也记跳过、不补跑。"
 )
 
-_STATE_ENV = "LIUHAO_A2A_STATE_FILE"
+_STATE_ENV = "JARVIS_A2A_STATE_FILE"
 _state_lock = threading.Lock()
 
 
@@ -895,7 +895,7 @@ def bot_cap_status(bot_id: str, *, month: Optional[str] = None) -> Dict[str, Any
 
 
 def check_monthly_cap(bot_id: str, *, month: Optional[str] = None) -> Dict[str, Any]:
-    """查某 Bot 本月是否到上限：到了就停，并给 Joseph 一条“到上限停了”的通知。
+    """查某 Bot 本月是否到上限：到了就停，并给 Hughes 一条“到上限停了”的通知。
 
     B 组补预警：到上限 80% 就提前说一声（``warning=True`` + ``usage_ratio``），
     别等月底才吓一跳。预警阈值 ``WARNING_RATIO = 0.8``。
@@ -1127,8 +1127,8 @@ def run_startup_checks() -> List[Dict[str, Any]]:
         checks.append({"name": "models", "label": "模型配置", "status": "fail",
                        "detail": f"模型配置读不出来：{exc}"})
 
-    # 端口：本机网关端口能不能连上（默认 8765，LIUHAO_PORT 可覆盖）。
-    port = int(os.environ.get("LIUHAO_PORT") or os.environ.get("PORT") or 8765)
+    # 端口：本机网关端口能不能连上（默认 8765，JARVIS_PORT 可覆盖）。
+    port = int(os.environ.get("JARVIS_PORT") or os.environ.get("PORT") or 8765)
     try:
         with socket.create_connection(("127.0.0.1", port), timeout=2):
             checks.append({"name": "port", "label": "本机网关端口", "status": "pass",
@@ -1154,7 +1154,7 @@ def run_startup_checks() -> List[Dict[str, Any]]:
 # ---------------------------------------------------------------------------
 
 def humanize_error(text: str) -> Dict[str, Any]:
-    """把面向 Joseph 的报错翻成人话。只做文案映射，不改鉴权逻辑。
+    """把面向 Hughes 的报错翻成人话。只做文案映射，不改鉴权逻辑。
 
     注意：src/gateway/accounts.py:324 与 src/gateway/local_proof.py:161
     的 403 文案是禁区，本函数不碰它们；这里只翻译调用方传进来的文本。
@@ -1886,7 +1886,7 @@ def post_offsite_trigger(context=Depends(_principal)) -> Dict[str, Any]:
 
 @router.post("/invites")
 def post_invite(body: InviteBody, context=Depends(_principal)) -> Dict[str, Any]:
-    """邀请链接入口已停用（Joseph 2026-11-14 新规矩：注册改走自助注册＋
+    """邀请链接入口已停用（Hughes 2026-11-14 新规矩：注册改走自助注册＋
     主账号批准，不再发邀请链接）。
 
     只关 HTTP 入口：底层的 ``create_invite`` / ``invite_status`` /

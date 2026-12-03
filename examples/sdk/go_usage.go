@@ -1,4 +1,4 @@
-// Go SDK 使用示例 - LiuHao AI OS
+// Go SDK 使用示例 - Jarvis AI OS
 //
 // 本示例演示 Go SDK 的使用：
 // 1. 客户端创建与选项
@@ -105,29 +105,29 @@ func (e *APIError) Error() string {
 }
 
 // ======================================================================
-// LiuHao 客户端
+// Jarvis 客户端
 // ======================================================================
 
 // ClientOption 是客户端配置选项。
-type ClientOption func(*LiuHaoClient)
+type ClientOption func(*JarvisClient)
 
 // WithAPIKey 设置 API Key。
 func WithAPIKey(apiKey string) ClientOption {
-	return func(c *LiuHaoClient) {
+	return func(c *JarvisClient) {
 		c.apiKey = apiKey
 	}
 }
 
 // WithBaseURL 设置基础 URL。
 func WithBaseURL(baseURL string) ClientOption {
-	return func(c *LiuHaoClient) {
+	return func(c *JarvisClient) {
 		c.baseURL = baseURL
 	}
 }
 
 // WithTimeout 设置超时时间。
 func WithTimeout(timeout time.Duration) ClientOption {
-	return func(c *LiuHaoClient) {
+	return func(c *JarvisClient) {
 		c.timeout = timeout
 	}
 }
@@ -135,13 +135,13 @@ func WithTimeout(timeout time.Duration) ClientOption {
 // WithHTTPClient 设置自定义 HTTP 客户端。
 // （此处简化，仅作演示）
 func WithHTTPClient(client interface{}) ClientOption {
-	return func(c *LiuHaoClient) {
+	return func(c *JarvisClient) {
 		// c.httpClient = client
 	}
 }
 
-// LiuHaoClient 是 LiuHao AI OS 的 Go SDK 客户端。
-type LiuHaoClient struct {
+// JarvisClient 是 Jarvis AI OS 的 Go SDK 客户端。
+type JarvisClient struct {
 	apiKey  string
 	baseURL string
 	timeout time.Duration
@@ -155,8 +155,8 @@ type LiuHaoClient struct {
 }
 
 // NewClient 创建一个新的客户端。
-func NewClient(opts ...ClientOption) *LiuHaoClient {
-	client := &LiuHaoClient{
+func NewClient(opts ...ClientOption) *JarvisClient {
+	client := &JarvisClient{
 		baseURL:       "http://localhost:8000/api/v1",
 		timeout:       30 * time.Second,
 		mockAgents:    make(map[string]*Agent),
@@ -183,7 +183,7 @@ func NewClient(opts ...ClientOption) *LiuHaoClient {
 // ==================================================================
 
 // CreateAgent 创建一个新的 Agent。
-func (c *LiuHaoClient) CreateAgent(ctx context.Context, name, role string, opts ...AgentOption) (*Agent, error) {
+func (c *JarvisClient) CreateAgent(ctx context.Context, name, role string, opts ...AgentOption) (*Agent, error) {
 	config := &agentConfig{
 		role:        role,
 		temperature: 0.7,
@@ -237,7 +237,7 @@ func WithTemperature(temp float64) AgentOption {
 }
 
 // GetAgent 获取 Agent 详情。
-func (c *LiuHaoClient) GetAgent(ctx context.Context, agentID string) (*Agent, error) {
+func (c *JarvisClient) GetAgent(ctx context.Context, agentID string) (*Agent, error) {
 	if c.mockMode {
 		agent, ok := c.mockAgents[agentID]
 		if !ok {
@@ -253,7 +253,7 @@ func (c *LiuHaoClient) GetAgent(ctx context.Context, agentID string) (*Agent, er
 }
 
 // ListAgents 列出 Agent。
-func (c *LiuHaoClient) ListAgents(ctx context.Context, limit, offset int, role string) (*ListResponse[*Agent], error) {
+func (c *JarvisClient) ListAgents(ctx context.Context, limit, offset int, role string) (*ListResponse[*Agent], error) {
 	if c.mockMode {
 		items := make([]*Agent, 0, len(c.mockAgents))
 		for _, agent := range c.mockAgents {
@@ -280,7 +280,7 @@ func (c *LiuHaoClient) ListAgents(ctx context.Context, limit, offset int, role s
 }
 
 // ExecuteTask 执行任务。
-func (c *LiuHaoClient) ExecuteTask(ctx context.Context, agentID, task string) (*ExecuteResult, error) {
+func (c *JarvisClient) ExecuteTask(ctx context.Context, agentID, task string) (*ExecuteResult, error) {
 	// 检查 context 是否已取消
 	select {
 	case <-ctx.Done():
@@ -327,7 +327,7 @@ func (c *LiuHaoClient) ExecuteTask(ctx context.Context, agentID, task string) (*
 }
 
 // DeleteAgent 删除 Agent。
-func (c *LiuHaoClient) DeleteAgent(ctx context.Context, agentID string) error {
+func (c *JarvisClient) DeleteAgent(ctx context.Context, agentID string) error {
 	if c.mockMode {
 		if _, ok := c.mockAgents[agentID]; !ok {
 			return &APIError{
@@ -347,7 +347,7 @@ func (c *LiuHaoClient) DeleteAgent(ctx context.Context, agentID string) error {
 // ==================================================================
 
 // AddMemory 添加记忆。
-func (c *LiuHaoClient) AddMemory(ctx context.Context, content, memType string, tags []string) (*Memory, error) {
+func (c *JarvisClient) AddMemory(ctx context.Context, content, memType string, tags []string) (*Memory, error) {
 	if c.mockMode {
 		id := fmt.Sprintf("mem-%04d", len(c.mockMemories)+1)
 		mem := &Memory{
@@ -365,7 +365,7 @@ func (c *LiuHaoClient) AddMemory(ctx context.Context, content, memType string, t
 }
 
 // SearchMemory 搜索记忆。
-func (c *LiuHaoClient) SearchMemory(ctx context.Context, query string, limit int) (*SearchResult[*Memory], error) {
+func (c *JarvisClient) SearchMemory(ctx context.Context, query string, limit int) (*SearchResult[*Memory], error) {
 	if c.mockMode {
 		results := make([]ScoredResult[*Memory], 0)
 
@@ -393,7 +393,7 @@ func (c *LiuHaoClient) SearchMemory(ctx context.Context, query string, limit int
 }
 
 // ListMemories 列出记忆。
-func (c *LiuHaoClient) ListMemories(ctx context.Context, limit, offset int) (*ListResponse[*Memory], error) {
+func (c *JarvisClient) ListMemories(ctx context.Context, limit, offset int) (*ListResponse[*Memory], error) {
 	if c.mockMode {
 		total := len(c.mockMemories)
 		end := offset + limit
@@ -415,7 +415,7 @@ func (c *LiuHaoClient) ListMemories(ctx context.Context, limit, offset int) (*Li
 // ==================================================================
 
 // AddDocument 添加文档。
-func (c *LiuHaoClient) AddDocument(ctx context.Context, title, content, source string, tags []string) (*Document, error) {
+func (c *JarvisClient) AddDocument(ctx context.Context, title, content, source string, tags []string) (*Document, error) {
 	if c.mockMode {
 		id := fmt.Sprintf("doc-%04d", len(c.mockKnowledge)+1)
 		doc := &Document{
@@ -434,7 +434,7 @@ func (c *LiuHaoClient) AddDocument(ctx context.Context, title, content, source s
 }
 
 // SearchKnowledge 语义搜索知识库。
-func (c *LiuHaoClient) SearchKnowledge(ctx context.Context, query string, limit int) (*SearchResult[*Document], error) {
+func (c *JarvisClient) SearchKnowledge(ctx context.Context, query string, limit int) (*SearchResult[*Document], error) {
 	if c.mockMode {
 		results := make([]ScoredResult[*Document], 0)
 
@@ -476,7 +476,7 @@ func min(a, b int) int {
 // 示例 1：客户端创建
 // ======================================================================
 
-func demoClientCreation() *LiuHaoClient {
+func demoClientCreation() *JarvisClient {
 	fmt.Println("=" + stringsRepeat("=", 58))
 	fmt.Println("  示例 1：客户端创建与选项模式")
 	fmt.Println("=" + stringsRepeat("=", 58))
@@ -493,7 +493,7 @@ func demoClientCreation() *LiuHaoClient {
 	fmt.Println("方式 2：选项模式配置")
 	client2 := NewClient(
 		WithAPIKey("your-api-key-here"),
-		WithBaseURL("https://api.liuhao.example.com/v1"),
+		WithBaseURL("https://api.jarvis.example.com/v1"),
 		WithTimeout(60*time.Second),
 	)
 	fmt.Printf("  Base URL: %s\n", client2.baseURL)
@@ -502,8 +502,8 @@ func demoClientCreation() *LiuHaoClient {
 
 	// 方式 3：从环境变量读取
 	fmt.Println("方式 3：环境变量配置")
-	apiKey := os.Getenv("LIUHAO_API_KEY")
-	baseURL := os.Getenv("LIUHAO_BASE_URL")
+	apiKey := os.Getenv("JARVIS_API_KEY")
+	baseURL := os.Getenv("JARVIS_BASE_URL")
 	if apiKey != "" {
 		opts := []ClientOption{WithAPIKey(apiKey)}
 		if baseURL != "" {
@@ -511,7 +511,7 @@ func demoClientCreation() *LiuHaoClient {
 		}
 		_ = NewClient(opts...)
 	}
-	fmt.Println("  环境变量: LIUHAO_API_KEY, LIUHAO_BASE_URL")
+	fmt.Println("  环境变量: JARVIS_API_KEY, JARVIS_BASE_URL")
 	fmt.Println()
 
 	return client1
@@ -521,7 +521,7 @@ func demoClientCreation() *LiuHaoClient {
 // 示例 2：Context 使用
 // ======================================================================
 
-func demoContextUsage(client *LiuHaoClient) {
+func demoContextUsage(client *JarvisClient) {
 	fmt.Println("=" + stringsRepeat("=", 58))
 	fmt.Println("  示例 2：Context 上下文使用")
 	fmt.Println("=" + stringsRepeat("=", 58))
@@ -586,7 +586,7 @@ func demoContextUsage(client *LiuHaoClient) {
 // 示例 3：Agent 操作
 // ======================================================================
 
-func demoAgentOperations(client *LiuHaoClient) {
+func demoAgentOperations(client *JarvisClient) {
 	fmt.Println("=" + stringsRepeat("=", 58))
 	fmt.Println("  示例 3：Agent 操作")
 	fmt.Println("=" + stringsRepeat("=", 58))
@@ -681,7 +681,7 @@ func demoAgentOperations(client *LiuHaoClient) {
 // 示例 4：记忆操作
 // ======================================================================
 
-func demoMemoryOperations(client *LiuHaoClient) {
+func demoMemoryOperations(client *JarvisClient) {
 	fmt.Println("=" + stringsRepeat("=", 58))
 	fmt.Println("  示例 4：记忆操作")
 	fmt.Println("=" + stringsRepeat("=", 58))
@@ -744,7 +744,7 @@ func demoMemoryOperations(client *LiuHaoClient) {
 // 示例 5：错误处理
 // ======================================================================
 
-func demoErrorHandling(client *LiuHaoClient) {
+func demoErrorHandling(client *JarvisClient) {
 	fmt.Println("=" + stringsRepeat("=", 58))
 	fmt.Println("  示例 5：错误处理")
 	fmt.Println("=" + stringsRepeat("=", 58))
@@ -834,7 +834,7 @@ func splitLines(s string) []string {
 func main() {
 	fmt.Println()
 	fmt.Println("█" + stringsRepeat("█", 58) + "█")
-	fmt.Println("  LiuHao AI OS - Go SDK 使用示例")
+	fmt.Println("  Jarvis AI OS - Go SDK 使用示例")
 	fmt.Println("█" + stringsRepeat("█", 58) + "█")
 	fmt.Println()
 

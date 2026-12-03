@@ -59,7 +59,7 @@ from typing import Any, Callable, Dict, Optional
 
 from .structured_log import get_struct_logger
 
-_log = get_struct_logger("liuhao.reliability.checkpointer")
+_log = get_struct_logger("jarvis.reliability.checkpointer")
 
 # Measured on this repo; see module docstring. Exposed so operators and tests
 # can reason about the budget instead of guessing.
@@ -280,7 +280,7 @@ class BackgroundVerifier:
                 return False
             t = threading.Thread(
                 target=self._run,
-                name="liuhao-audit-checkpointer",
+                name="jarvis-audit-checkpointer",
                 daemon=self.daemon,
             )
             self._thread = t

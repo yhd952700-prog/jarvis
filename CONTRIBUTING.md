@@ -1,8 +1,8 @@
-# Contributing to LIUHAO
+# Contributing to JARVIS
 
 ## Pre-commit hook (recommended)
 
-LIUHAO enforces honest audit-subsystem claims in documentation via a lightweight
+JARVIS enforces honest audit-subsystem claims in documentation via a lightweight
 lint guard (`scripts/lint_audit_claims.py`). Install the local pre-commit hook so
 it runs automatically on every commit:
 
@@ -74,14 +74,14 @@ Run this before touching `config/docker.env`, `.env.example`,
 It verifies, read-only (exit 1 = drift found):
 
 1. Every variable in `config/docker.env` and `.env.example` is referenced
-   by real code (`src/`, `scripts/`, `LiuHao-O/packages/kernel/`),
+   by real code (`src/`, `scripts/`, `Jarvis-O/packages/kernel/`),
    a `docker-compose*.yml`, or the other env file. A name nothing reads
    is either dead config (comment it out with a `⚠ 未接线` note, or delete
    it) or a rename where the wrong side must be fixed to the name the code
-   actually reads (e.g. `ALERT_WEBHOOK_URL` → `LIUHAO_ALERT_WEBHOOK`,
+   actually reads (e.g. `ALERT_WEBHOOK_URL` → `JARVIS_ALERT_WEBHOOK`,
    `TRACING_OTLP_ENDPOINT` → `OTEL_EXPORTER_OTLP_ENDPOINT`).
-   `LHX_*` variables are read by `LiuHao-O/packages/kernel/config.py`
-   (`env_prefix="LHX_"`), not by `src/`.
+   `JRX_*` variables (legacy `LHX_*` still read as fallback) are read by `Jarvis-O/packages/kernel/config.py`
+   (`env_prefix="JRX_"`), not by `src/`.
 2. Every `[project] dependencies` entry in `pyproject.toml` is pinned in
    `requirements.txt` (`requirements.txt` is the `uv pip compile`
    default-deps lockfile; transitive pins without a pyproject declaration

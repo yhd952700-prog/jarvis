@@ -37,9 +37,9 @@ from src.gateway.task_ledger import (
 
 @pytest.fixture(autouse=True)
 def _isolated(tmp_path, monkeypatch):
-    monkeypatch.setenv("LIUHAO_WORKSPACE_ROOT", str(tmp_path))
-    monkeypatch.delenv("LIUHAO_TASK_LEDGER_DB", raising=False)
-    monkeypatch.delenv("LIUHAO_DEFAULT_ACCOUNT_ID", raising=False)
+    monkeypatch.setenv("JARVIS_WORKSPACE_ROOT", str(tmp_path))
+    monkeypatch.delenv("JARVIS_TASK_LEDGER_DB", raising=False)
+    monkeypatch.delenv("JARVIS_DEFAULT_ACCOUNT_ID", raising=False)
     AIStateManager._instance = None
     reset_task_ledger_instances()
     yield
@@ -49,7 +49,7 @@ def _isolated(tmp_path, monkeypatch):
 
 @pytest.fixture
 def db_path(tmp_path) -> str:
-    return str(tmp_path / "liuhao_tasks.db")
+    return str(tmp_path / "jarvis_tasks.db")
 
 
 @pytest.fixture
@@ -224,7 +224,7 @@ class TestLedgerProjection:
 # ─── 迁移演练（真实形态：热文件 + 全量分片 + 索引分片）──────────
 
 def _write_production_shaped_source(directory) -> str:
-    hot = directory / "liuhao_goals.json"
+    hot = directory / "jarvis_goals.json"
     hot.write_text(json.dumps({
         "G-HOT-RUN": _goal("G-HOT-RUN", "running", tasks=[
             {"id": "hot-1", "name": "拆解", "status": "completed",
@@ -237,7 +237,7 @@ def _write_production_shaped_source(directory) -> str:
                                     "error": "写文件失败", "completed_at": 2001.0}]),
     }), encoding="utf-8")
 
-    full = directory / "liuhao_goals.json.archive-20260101.jsonl"
+    full = directory / "jarvis_goals.json.archive-20260101.jsonl"
     full.write_text("\n".join(json.dumps(item) for item in [
         _goal("G-ARCH-1", "completed", created_at=500.0, tasks=[
             {"id": "a1", "name": "a1", "status": "completed"},
@@ -251,7 +251,7 @@ def _write_production_shaped_source(directory) -> str:
         {"state": "completed", "natural_language": "没有 goal_id 的坏记录"},
     ]) + "\n", encoding="utf-8")
 
-    index = directory / "liuhao_goals.json.archive-index-20260101.jsonl"
+    index = directory / "jarvis_goals.json.archive-index-20260101.jsonl"
     index.write_text("\n".join(json.dumps(item) for item in [
         {"goal_id": "G-IDX-1", "state": "completed",
          "natural_language": "归档索引目标 1", "created_at": 10.0},

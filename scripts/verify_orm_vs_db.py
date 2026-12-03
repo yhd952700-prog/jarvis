@@ -14,7 +14,7 @@ if str(ROOT) not in sys.path:
 from sqlalchemy import create_engine, inspect  # noqa: E402
 from src.integrations.orm_models import Base  # noqa: E402
 
-DB_URL = os.environ.get("DATABASE_URL", "sqlite:///./liuhao_ai_os.db")
+DB_URL = os.environ.get("DATABASE_URL", "sqlite:///./jarvis_ai_os.db")
 engine = create_engine(DB_URL)
 insp = inspect(engine)
 

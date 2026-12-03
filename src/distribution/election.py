@@ -1,4 +1,4 @@
-"""Leader Election for LiuHao AI OS Distribution — UBX-005 重写。
+"""Leader Election for Jarvis AI OS Distribution — UBX-005 重写。
 
 本文件曾是一个**假**实现：leader 由 ``self._candidates`` 这个实例 dict 的
 **插入顺序**裁决（"first contestant wins"），``is_leader()`` 不查 TTL，

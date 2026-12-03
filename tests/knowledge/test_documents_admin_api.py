@@ -14,15 +14,15 @@ from src.knowledge.documents import KnowledgeDocumentService, KnowledgeScope
 from src.knowledge.ingest_jobs import IngestJobManager, reset_ingest_job_manager
 
 _PROVIDER_ENVS = (
-    "LIUHAO_EMBEDDING_PROVIDER",
-    "LIUHAO_EMBEDDING_MODEL",
-    "LIUHAO_EMBEDDING_API_KEY",
-    "LIUHAO_KNOWLEDGE_ALLOW_MOCK",
+    "JARVIS_EMBEDDING_PROVIDER",
+    "JARVIS_EMBEDDING_MODEL",
+    "JARVIS_EMBEDDING_API_KEY",
+    "JARVIS_KNOWLEDGE_ALLOW_MOCK",
     "OPENAI_API_KEY",
     "OPENAI_BASE_URL",
     "OLLAMA_BASE_URL",
-    "LIUHAO_OLLAMA_BASE_URL",
-    "LIUHAO_ENV",
+    "JARVIS_OLLAMA_BASE_URL",
+    "JARVIS_ENV",
     "APP_ENV",
 )
 
@@ -275,16 +275,16 @@ def clean_env(monkeypatch):
 
 @pytest.fixture
 def dev_mock_env(clean_env):
-    clean_env.setenv("LIUHAO_ENV", "development")
-    clean_env.setenv("LIUHAO_KNOWLEDGE_ALLOW_MOCK", "1")
-    clean_env.setenv("LIUHAO_EMBEDDING_PROVIDER", "mock")
+    clean_env.setenv("JARVIS_ENV", "development")
+    clean_env.setenv("JARVIS_KNOWLEDGE_ALLOW_MOCK", "1")
+    clean_env.setenv("JARVIS_EMBEDDING_PROVIDER", "mock")
     yield clean_env
 
 
 @pytest.fixture
 def client(dev_mock_env, monkeypatch, tmp_path):
-    monkeypatch.setenv("LIUHAO_HUMAN_IDENTITIES_BACKEND", "file")
-    monkeypatch.setenv("LIUHAO_HUMAN_IDENTITIES_FILE", str(tmp_path / "humans.json"))
+    monkeypatch.setenv("JARVIS_HUMAN_IDENTITIES_BACKEND", "file")
+    monkeypatch.setenv("JARVIS_HUMAN_IDENTITIES_FILE", str(tmp_path / "humans.json"))
     import src.kernels.identity as identity_module
 
     monkeypatch.setattr(identity_module, "_global_manager", None)

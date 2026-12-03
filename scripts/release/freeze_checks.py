@@ -4,7 +4,7 @@
 六个子命令，全部「通过退出 0、不通过退出 2」：
 
 ``deps``            运行时依赖链完整性（``_MEASURE_CODE`` 传递依赖遗漏）
-``env``             机器级/用户级 ``LIUHAO_*`` 环境变量污染 + 冒烟隔离回归
+``env``             机器级/用户级 ``JARVIS_*`` 环境变量污染 + 冒烟隔离回归
 ``frontend-source`` 前端源码指纹与模块数基线（旧工作树 → 模块数不一致）
 ``frontend-payload`` payload 内控制台与当前构建产物是否同源
 ``log-leak``        日志 / 诊断包 / 审计库里的明文凭据（泄露即失败）
@@ -17,7 +17,7 @@
     python scripts/release/freeze_checks.py frontend-source --repo . --module-count 80
     python scripts/release/freeze_checks.py frontend-payload --repo . --payload dist\\freeze\\payload\\app --version 0.1.1
     python scripts/release/freeze_checks.py log-leak --repo .
-    python scripts/release/freeze_checks.py log-leak --repo . --data-dir D:\\LiuHaoData
+    python scripts/release/freeze_checks.py log-leak --repo . --data-dir D:\\JarvisData
     python scripts/release/freeze_checks.py runbook --repo .
     python scripts/release/freeze_checks.py runbook --repo . --sync
 
@@ -42,7 +42,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 STAGE_PAYLOAD = Path("packaging/stage_payload.py")
 SMOKE_PAYLOAD = Path("packaging/smoke_payload.py")
-BASELINE_ENV = "LIUHAO_FREEZE_BASELINE"
+BASELINE_ENV = "JARVIS_FREEZE_BASELINE"
 
 #: ``_MEASURE_CODE`` 必须显式导入的模块。少一行，离线运行时就会漏掉它和它的
 #: 传递依赖，实机表现是「对话一按就 ModuleNotFoundError」。这里的清单与
@@ -383,7 +383,7 @@ def _load_module_by_path(path: Path, name: str):
 
 def check_env(repo: Path) -> int:
     tag = "gate-env"
-    guard = _load_module_by_path(repo / "packaging/env_guard.py", "liuhao_env_guard")
+    guard = _load_module_by_path(repo / "packaging/env_guard.py", "jarvis_env_guard")
 
     findings = guard.collect(repo, guard.default_temp_roots(repo))
     if findings:
@@ -391,7 +391,7 @@ def check_env(repo: Path) -> int:
         return _fail(tag, "环境里存在指向源码仓库/开发临时目录的变量，构建与冒烟都会错位。按上面的提示清除后重试。")
 
     # env_guard 只看「值是否指向仓库/临时目录」；这里再加一条更硬的：
-    # 用户级/机器级**存在**任何 LIUHAO_*/AUDIT_DB_* 就停，因为它们会被
+    # 用户级/机器级**存在**任何 JARVIS_*/AUDIT_DB_* 就停，因为它们会被
     # 子进程（npm、uvicorn、安装版冒烟）继承，表现为只在别人机器上复现的 403。
     watched_scopes: List[str] = []
     for scope in ("user", "machine"):
@@ -420,13 +420,13 @@ def check_env(repo: Path) -> int:
                 target = node.value.args[0] if isinstance(node.value, ast.Call) else node.value
                 if isinstance(target, (ast.Set, ast.Tuple, ast.List)):
                     exact = [e.value for e in target.elts if isinstance(e, ast.Constant)]
-    if "LIUHAO_" not in prefixes:
-        return _fail(tag, "smoke_payload._ISOLATED_PREFIXES 不再包含 'LIUHAO_'：冒烟会被机器级变量污染（历史故障：登录 403）。")
+    if "JARVIS_" not in prefixes:
+        return _fail(tag, "smoke_payload._ISOLATED_PREFIXES 不再包含 'JARVIS_'：冒烟会被机器级变量污染（历史故障：登录 403）。")
     missing_exact = [name for name in REQUIRED_SMOKE_EXACT if name not in exact]
     if missing_exact:
         return _fail(tag, "smoke_payload._ISOLATED_EXACT 缺少：" + "、".join(missing_exact))
 
-    return _ok(tag, "进程/用户/机器三级环境干净；冒烟隔离仍按 LIUHAO_* 前缀整体剥离")
+    return _ok(tag, "进程/用户/机器三级环境干净；冒烟隔离仍按 JARVIS_* 前缀整体剥离")
 
 
 # ----------------------------------------------------------------------- frontend
@@ -464,7 +464,7 @@ def _baseline_path() -> Path:
     if override:
         return Path(override)
     base = os.environ.get("LOCALAPPDATA") or str(Path.home())
-    return Path(base) / "LiuHaoBuild" / "frontend-baseline.json"
+    return Path(base) / "JarvisBuild" / "frontend-baseline.json"
 
 
 def _load_baseline() -> Dict[str, Any]:

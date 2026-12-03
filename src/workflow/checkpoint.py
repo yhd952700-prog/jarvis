@@ -1,5 +1,5 @@
 """
-Checkpoint Manager for LiuHao AI OS Workflow
+Checkpoint Manager for Jarvis AI OS Workflow
 
 Manages LangGraph checkpoint persistence with:
 - SQLite storage for checkpoint data
@@ -105,7 +105,7 @@ class CheckpointManager:
         except OSError as exc:
             raise RuntimeError(
                 f"无法创建检查点数据库目录 {self.db_path.parent}：{exc}。"
-                "请设置 LIUHAO_WORKSPACE_ROOT 指向可写目录后重试。"
+                "请设置 JARVIS_WORKSPACE_ROOT 指向可写目录后重试。"
             ) from exc
         self.expiration_days = expiration_days
 
@@ -123,11 +123,11 @@ class CheckpointManager:
         历史默认写 ``<workspace>/workflow_checkpoints.db``，未设 workspace 时落到
         仓库的 ``data/workflow_checkpoints.db``——那是程序目录，升级/卸载会把它
         连同任务进度一起清掉。现在由 ``resolve_sqlite_store`` 统一解析：
-        ``LIUHAO_WORKFLOW_CHECKPOINT_DB`` > ``LIUHAO_WORKSPACE_ROOT`` >
-        ``LIUHAO_DATA_DIR`` > 旧位置；旧库存在时复制 + 校验 + 原子落位，
+        ``JARVIS_WORKFLOW_CHECKPOINT_DB`` > ``JARVIS_WORKSPACE_ROOT`` >
+        ``JARVIS_DATA_DIR`` > 旧位置；旧库存在时复制 + 校验 + 原子落位，
         迁移失败继续用旧库，绝不以空检查点启动。
         """
-        root = (os.environ.get("LIUHAO_WORKSPACE_ROOT") or "").strip()
+        root = (os.environ.get("JARVIS_WORKSPACE_ROOT") or "").strip()
         if root:
             legacy = Path(root) / "workflow_checkpoints.db"
         else:
@@ -136,7 +136,7 @@ class CheckpointManager:
             resolve_sqlite_store(
                 "workflow_checkpoints.db",
                 legacy,
-                env_var="LIUHAO_WORKFLOW_CHECKPOINT_DB",
+                env_var="JARVIS_WORKFLOW_CHECKPOINT_DB",
                 workspace=True,
                 label="工作流检查点库",
             )

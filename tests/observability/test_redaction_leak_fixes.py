@@ -5,7 +5,7 @@
 1. 独立语料：``leak_violations(redact_text(corpus)) == []`` —— 脱敏与自检
    必须同时认识裸 ``key``、URL query 凭据、各家新前缀与多段 Cookie；
 2. stdout 通道：观测性兜底 handler 必须走 ``RedactingFormatter``，且全局
-   日志已配置时不再往 ``liuhao`` 上挂第二个 handler（消除明文副本）；
+   日志已配置时不再往 ``jarvis`` 上挂第二个 handler（消除明文副本）；
 3. 桌面壳抓取：``desktop-gateway.log`` 逐行脱敏后落盘，轮转文件同样干净。
 """
 from __future__ import annotations
@@ -81,13 +81,13 @@ def _reset_observability(monkeypatch):
 def test_observability_fallback_handler_redacts(monkeypatch, capsys):
     obs = _reset_observability(monkeypatch)
     root = logging.getLogger()
-    liuhao = logging.getLogger("liuhao")
+    jarvis = logging.getLogger("jarvis")
     saved_root = list(root.handlers)
-    saved_liuhao = list(liuhao.handlers)
+    saved_jarvis = list(jarvis.handlers)
     for handler in saved_root:
         root.removeHandler(handler)
-    for handler in saved_liuhao:
-        liuhao.removeHandler(handler)
+    for handler in saved_jarvis:
+        jarvis.removeHandler(handler)
     try:
         capsys.readouterr()
         logger = obs.get_logger("leaktest")
@@ -98,10 +98,10 @@ def test_observability_fallback_handler_redacts(monkeypatch, capsys):
             root.removeHandler(handler)
         for handler in saved_root:
             root.addHandler(handler)
-        for handler in list(liuhao.handlers):
-            liuhao.removeHandler(handler)
-        for handler in saved_liuhao:
-            liuhao.addHandler(handler)
+        for handler in list(jarvis.handlers):
+            jarvis.removeHandler(handler)
+        for handler in saved_jarvis:
+            jarvis.addHandler(handler)
 
     assert "sk-LHLEAK-1234567890abcdef" not in err
     assert "SECRET-123456" not in err
@@ -111,24 +111,24 @@ def test_observability_fallback_handler_redacts(monkeypatch, capsys):
 def test_no_duplicate_handler_when_root_is_configured(monkeypatch):
     obs = _reset_observability(monkeypatch)
     root = logging.getLogger()
-    liuhao = logging.getLogger("liuhao")
+    jarvis = logging.getLogger("jarvis")
     sentinel = logging.NullHandler()
     saved_root = list(root.handlers)
-    saved_liuhao = list(liuhao.handlers)
+    saved_jarvis = list(jarvis.handlers)
     for handler in saved_root:
         root.removeHandler(handler)
-    for handler in saved_liuhao:
-        liuhao.removeHandler(handler)
+    for handler in saved_jarvis:
+        jarvis.removeHandler(handler)
     root.addHandler(sentinel)
     try:
         obs.get_logger("dup-check")
-        assert list(liuhao.handlers) == []
+        assert list(jarvis.handlers) == []
     finally:
         root.removeHandler(sentinel)
         for handler in saved_root:
             root.addHandler(handler)
-        for handler in saved_liuhao:
-            liuhao.addHandler(handler)
+        for handler in saved_jarvis:
+            jarvis.addHandler(handler)
 
 
 def test_gateway_capture_redacts_and_rotates(tmp_path):
@@ -192,7 +192,7 @@ def test_scrub_legacy_log_leaks_covers_backups_and_runs_once(tmp_path):
 
     log_dir = tmp_path / "logs"
     log_dir.mkdir()
-    for name in ("liuhao.log", "liuhao.log.1", "desktop-gateway.log"):
+    for name in ("jarvis.log", "jarvis.log.1", "desktop-gateway.log"):
         (log_dir / name).write_text("key=PLAINSECRET-ABCDEF123456\n", encoding="utf-8")
     outsider = log_dir / "keep.db"
     outsider.write_text("key=PLAINSECRET-ABCDEF123456\n", encoding="utf-8")
@@ -200,11 +200,11 @@ def test_scrub_legacy_log_leaks_covers_backups_and_runs_once(tmp_path):
     rewritten = scrub_legacy_log_leaks(log_dir)
 
     assert {item.name for item in rewritten} == {
-        "liuhao.log",
-        "liuhao.log.1",
+        "jarvis.log",
+        "jarvis.log.1",
         "desktop-gateway.log",
     }
-    for name in ("liuhao.log", "liuhao.log.1", "desktop-gateway.log"):
+    for name in ("jarvis.log", "jarvis.log.1", "desktop-gateway.log"):
         text = (log_dir / name).read_text(encoding="utf-8")
         assert "PLAINSECRET-ABCDEF123456" not in text
         assert leak_violations(text) == []
@@ -213,9 +213,9 @@ def test_scrub_legacy_log_leaks_covers_backups_and_runs_once(tmp_path):
     assert (log_dir / f"{LEGACY_SCRUB_MARKER_PREFIX}{REDACTION_VERSION}").is_file()
 
     # marker 生效后不再扫第二轮。
-    (log_dir / "liuhao.log").write_text("key=NEWLEAK-ABCDEF123456\n", encoding="utf-8")
+    (log_dir / "jarvis.log").write_text("key=NEWLEAK-ABCDEF123456\n", encoding="utf-8")
     assert scrub_legacy_log_leaks(log_dir) == []
-    assert "NEWLEAK-ABCDEF123456" in (log_dir / "liuhao.log").read_text(encoding="utf-8")
+    assert "NEWLEAK-ABCDEF123456" in (log_dir / "jarvis.log").read_text(encoding="utf-8")
 
 
 def test_log_config_load_scrubs_legacy_logs(tmp_path, monkeypatch):
@@ -223,7 +223,7 @@ def test_log_config_load_scrubs_legacy_logs(tmp_path, monkeypatch):
     from src.logging_config import DEFAULT_LOG_CONFIG, load_uvicorn_log_config
 
     data_dir = tmp_path / "data"
-    monkeypatch.setenv("LIUHAO_DATA_DIR", str(data_dir))
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(data_dir))
     log_dir = data_dir / "logs"
     log_dir.mkdir(parents=True)
     leak = log_dir / "desktop-gateway.log"

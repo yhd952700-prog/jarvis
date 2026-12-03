@@ -1,6 +1,6 @@
 """Windows 侧真实全局热键注册器（pywin32），**默认不启用**。
 
-开关是 ``LIUHAO_AUTOMATION_HOTKEY_ENABLED``，缺省/非真值一律视为关闭：
+开关是 ``JARVIS_AUTOMATION_HOTKEY_ENABLED``，缺省/非真值一律视为关闭：
 不允许因为"模块被 import 了"就偷偷占用用户的全局热键。
 
 诚实性要求：
@@ -17,7 +17,7 @@ import threading
 import time
 from typing import Dict, Optional, Sequence, Tuple
 
-HOTKEY_ENV = "LIUHAO_AUTOMATION_HOTKEY_ENABLED"
+HOTKEY_ENV = "JARVIS_AUTOMATION_HOTKEY_ENABLED"
 _TRUE_VALUES = {"1", "true", "yes", "on"}
 
 # Win32 常量（避免在模块 import 时就依赖 pywin32）。
@@ -174,7 +174,7 @@ class WindowsHotkeyRegistrar:
         thread = threading.Thread(
             target=self._loop,
             args=(stop, ready, modifiers, virtual_key),
-            name="liuhao-automation-hotkey",
+            name="jarvis-automation-hotkey",
             daemon=True,
         )
         with self._lock:

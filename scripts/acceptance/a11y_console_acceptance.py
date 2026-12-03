@@ -961,7 +961,7 @@ def run_zoom_200(browser: Any, base: str, results: Results) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="控制台可访问性真浏览器验收")
-    parser.add_argument("--url", default=os.environ.get("LIUHAO_CONSOLE_URL", ""))
+    parser.add_argument("--url", default=os.environ.get("JARVIS_CONSOLE_URL", ""))
     parser.add_argument("--port", type=int, default=int(os.environ.get("A11Y_CONSOLE_PORT", DEFAULT_PORT)))
     args = parser.parse_args(argv)
 

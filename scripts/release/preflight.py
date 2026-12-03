@@ -194,12 +194,12 @@ def gate_head_pushed(repo: Path) -> Result:
 
 
 def gate_import_gateway(repo: Path, python: str) -> Result:
-    with tempfile.TemporaryDirectory(prefix="liuhao-preflight-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="jarvis-preflight-") as tmp:
         env = {
             "AUDIT_DB_PATH": str(Path(tmp) / "audit_store.db"),
-            "LIUHAO_DATA_DIR": tmp,
-            "LIUHAO_LOG_DIR": str(Path(tmp) / "logs"),
-            "LIUHAO_ENV": "preflight",
+            "JARVIS_DATA_DIR": tmp,
+            "JARVIS_LOG_DIR": str(Path(tmp) / "logs"),
+            "JARVIS_ENV": "preflight",
         }
         started = time.time()
         code, out = _run([python, "-c", "import src.gateway.main"], repo, timeout=300, env=env)
@@ -347,7 +347,7 @@ def gate_sbom(repo: Path, python: str) -> List[Result]:
         results.append(Result("SBOM（本次 payload）", "SKIP",
                               "payload 未组装；stage_payload 会在组装时强制生成"))
     else:
-        with tempfile.TemporaryDirectory(prefix="liuhao-sbom-") as tmp:
+        with tempfile.TemporaryDirectory(prefix="jarvis-sbom-") as tmp:
             code, out = _run(
                 [python, "-u", str(audit), "--app", str(payload),
                  "--out", tmp, "--report", str(Path(tmp) / "report.md")],
@@ -381,7 +381,7 @@ SBOM_CANDIDATES: Tuple[str, ...] = (
 )
 
 #: SBOM 里不允许出现的构建机路径特征。SBOM 会随安装包/升级包分发，
-#: ``liuhao:audit-source-tree`` 之类的字段一旦带上盘符，就把打包机目录结构泄露出去了。
+#: ``jarvis:audit-source-tree`` 之类的字段一旦带上盘符，就把打包机目录结构泄露出去了。
 #: 只看**解析后的字符串值**，不在原始 JSON 文本上匹配 —— 否则 ``https://`` 里的
 #: ``s:/`` 和转义反斜杠 ``\\`` 会造成大量误报。
 SBOM_ABS_PATH_PATTERNS: Tuple[Tuple[str, str], ...] = (
@@ -403,9 +403,9 @@ def _iter_json_strings(node) -> Iterable[str]:
 
 
 def _audit_source_tree_values(node) -> Iterable[str]:
-    """取所有 ``liuhao:audit-source-tree`` 属性的值（应为 ``.``）。"""
+    """取所有 ``jarvis:audit-source-tree`` 属性的值（应为 ``.``）。"""
     if isinstance(node, dict):
-        if node.get("name") == "liuhao:audit-source-tree" and isinstance(node.get("value"), str):
+        if node.get("name") == "jarvis:audit-source-tree" and isinstance(node.get("value"), str):
             yield node["value"]
         for value in node.values():
             yield from _audit_source_tree_values(value)
@@ -436,7 +436,7 @@ def gate_sbom_paths(repo: Path) -> Result:
             continue
         for value in _audit_source_tree_values(payload):
             if value.strip() not in (".", ""):
-                hits.append(f"[{rel}] liuhao:audit-source-tree 未脱敏：{value[:80]}")
+                hits.append(f"[{rel}] jarvis:audit-source-tree 未脱敏：{value[:80]}")
         for value in _iter_json_strings(payload):
             for label, pattern in SBOM_ABS_PATH_PATTERNS:
                 match = re.search(pattern, value)
@@ -510,15 +510,15 @@ ChecklistRow = Tuple[str, str, str, Optional[object], str]
 CHECKLIST: Tuple[ChecklistRow, ...] = (
     ("桌面壳", "DPI 自适应", "src/desktop/dpi.py", None, "高 DPI 下界面不糊"),
     ("桌面壳", "首启图形向导", "scripts/first_run_gui.py", None, "非黑窗口的首启向导"),
-    ("桌面壳", "托盘入口（iss 三处图标）", "installer/liuhao.iss", ("pythonw.exe", 3),
+    ("桌面壳", "托盘入口（iss 三处图标）", "installer/jarvis.iss", ("pythonw.exe", 3),
      "开始菜单/桌面/运行三处都指向 pythonw 托盘壳"),
     ("桌面壳", "端口被占二选一", "scripts/first_run_gui.py", ("换一个端口",),
      "首启向导给「重试 / 换一个端口」；日常启动仍只报 last_error（无二选一）"),
-    ("网关", "回环同端口放行", "src/gateway/main.py", ("LIUHAO_LISTEN_PORT",),
+    ("网关", "回环同端口放行", "src/gateway/main.py", ("JARVIS_LISTEN_PORT",),
      "启动器写入端口，网关按该端口监听"),
     ("网关", "回环地址一律放行", "src/gateway/models.py", ("allow_loopback",),
      "本地模型服务在回环任意端口可用"),
-    ("网关", "serialized_turn 串行回合", "src/ai/liuhao.py", ("serialized_turn",),
+    ("网关", "serialized_turn 串行回合", "src/ai/jarvis.py", ("serialized_turn",),
      "同一助手并发回合串行化"),
     ("网关", "限流分桶", "src/gateway/rate_limiter.py", ("生成类路径单独成桶",),
      "控制面与聊天不共用 principal 桶"),

@@ -20,7 +20,7 @@ from ..common.data_paths import resolve_store_path
 
 logger = logging.getLogger(__name__)
 
-_ENV_DB = "LIUHAO_ACCOUNT_USAGE_DB"
+_ENV_DB = "JARVIS_ACCOUNT_USAGE_DB"
 #: 页面/API 共用一句人话，避免"未定价 = 0 元"的误读。
 BUDGET_GUARD_NOTE = (
     "未定价模型只统计用量、不参与预算拦截：成本未知，既不会被当成 0 元放行，"
@@ -85,8 +85,8 @@ def usage_health() -> Dict[str, Any]:
 
 
 def db_path() -> str:
-    """用量账本落盘路径：``LIUHAO_ACCOUNT_USAGE_DB`` > ``LIUHAO_WORKSPACE_ROOT``
-    > ``LIUHAO_DATA_DIR`` > ``data/account_usage.sqlite3``。"""
+    """用量账本落盘路径：``JARVIS_ACCOUNT_USAGE_DB`` > ``JARVIS_WORKSPACE_ROOT``
+    > ``JARVIS_DATA_DIR`` > ``data/account_usage.sqlite3``。"""
     return resolve_store_path(
         "account_usage.sqlite3",
         os.path.join("data", "account_usage.sqlite3"),

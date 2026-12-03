@@ -1,5 +1,5 @@
 """
-Circuit Breaker Pattern Implementation for LiuHao AI OS.
+Circuit Breaker Pattern Implementation for Jarvis AI OS.
 
 Implements the circuit breaker pattern to prevent cascading failures
 in distributed systems. The circuit breaker monitors failures and

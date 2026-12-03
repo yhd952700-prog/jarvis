@@ -1,4 +1,4 @@
-# 鎏灏开源能力数据库 —— S2/S3/S4/S5 落地批次（2026-09-13）
+# 贾维斯开源能力数据库 —— S2/S3/S4/S5 落地批次（2026-09-13）
 #
 # 这一批与前三批最大的不同：**这些条目不再是分析结论，而是已经进了仓的代码**。
 # 因此每条都带 `landed_in`（改了哪些文件）与 `acceptance`（怎么证明它真起作用）。
@@ -23,12 +23,12 @@ entries:
     decision_note: "已落地为 CI architecture-gate 作业，实测全仓 0 命中、注入违规退出码 2，证明是真实门禁而非装饰。"
     license: LGPL-2.1
     license_class: weak-copyleft
-    enhances_liuhao: "yes"
-    function: "以独立进程运行 Semgrep CLI，对代码树按 .semgrep/liuhao.yml 规则集扫描；输出违规项与退出码（命中非零、0 命中为 0）。"
+    enhances_jarvis: "yes"
+    function: "以独立进程运行 Semgrep CLI，对代码树按 .semgrep/jarvis.yml 规则集扫描；输出违规项与退出码（命中非零、0 命中为 0）。"
     technical_value: "用 Semgrep 的 pattern 语法在 AST 层匹配危险结构（如 subprocess shell=True、except 后无条件 return True），命中即让 CI 的 architecture-gate 作业以非 0 退出码失败，把架构纪律变成提交时强制检查而非文档声明。"
     absorbable: "规则表达形态（pattern + paths + message），不是任何一行 Semgrep 代码"
     needs_refactor: "none"
-    integration_plan: "仅以独立工具在 CI 进程内调用，不写入 pyproject/requirements；新增 .semgrep/liuhao.yml 与 .github/workflows/ci.yml 的 architecture-gate 作业；回滚即删除该作业与规则文件。"
+    integration_plan: "仅以独立工具在 CI 进程内调用，不写入 pyproject/requirements；新增 .semgrep/jarvis.yml 与 .github/workflows/ci.yml 的 architecture-gate 作业；回滚即删除该作业与规则文件。"
     commercial_risk: "low —— 以独立进程调用属 mere aggregation，LGPL-2.1 copyleft 不触发；禁止 fork 或内置进分发物，否则改动需开源。"
     security_risk: "low —— 不执行业务代码，本身为静态扫描工具；未做 CVE 扫描，待测。"
     performance_impact: "实测 —— 当前代码树规则集 0 命中（exit 0）、注入违规带 --error 后退出码 1；完整全仓（src/ + scripts/，233 文件）扫描约数秒，耗时未精确量化。"
@@ -43,10 +43,10 @@ entries:
       它不是运行时依赖，也不是测试依赖 —— 这样它能清楚地留在分发物之外。
     license_boundary: >-
       LGPL-2.1 允许 mere aggregation（独立进程调用）不触发 copyleft；
-      **禁止** fork 或内置进鎏灏分发物，否则改动需开源。已写进 CI job 注释。
+      **禁止** fork 或内置进贾维斯分发物，否则改动需开源。已写进 CI job 注释。
     integration_difficulty: low
     landed_in:
-      - .semgrep/liuhao.yml
+      - .semgrep/jarvis.yml
       - .github/workflows/ci.yml（新增 architecture-gate 作业）
     acceptance: >-
       规则集在当前代码树实测 0 命中；注入三条违规后退出码非 0 且全部命中 ——
@@ -64,7 +64,7 @@ entries:
     verdict: partially-absorbed      # ← 明确区别于 adopt：吸收范式，不引入实现
     adoption_decision: watch
     license: MIT
-    enhances_liuhao: "partial"
+    enhances_jarvis: "partial"
     function: "定位长任务持久化执行引擎；输入任务流与事件历史，输出可重放的确定性执行与失败恢复。本项目未引入其实现，仅取范式。"
     technical_value: "吸收「事件历史即唯一真源」范式：用 SQLite append-only 记录每个任务完成事件，进程崩溃重启后按已记录事件跳过已完成任务、仅补跑未完成项，并以 restored_from_journal 显式标注恢复来源，不伪装成一次真实执行。"
     absorbable: "确定性约束 + 事件历史作为唯一真源（append-only event log + replay）的范式，已由自研 ExecutionJournal 实现"
@@ -75,10 +75,10 @@ entries:
     security_risk: "low —— 自研轻量层不引入 Temporal 集群；未做 CVE 扫描，待测。"
     performance_impact: "待测 —— 实测断点恢复：子进程跑第 2 个任务 SIGTERM 硬杀，换进程重启后已完成 1 个未重跑、剩余 2 个补跑完成；journal 体积增长未量化。"
     solves: >-
-      鎏灏的真实短板：长任务跑到一半进程崩溃，只能从头再跑，且已完成的副作用
+      贾维斯的真实短板：长任务跑到一半进程崩溃，只能从头再跑，且已完成的副作用
       会被执行第二次。
     why_not_direct_integration: >-
-      Temporal 要求运维一整套集群加数据库，与鎏灏「单端口自服务」部署形态冲突。
+      Temporal 要求运维一整套集群加数据库，与贾维斯「单端口自服务」部署形态冲突。
     absorbs:
       - "确定性约束 + 事件历史作为唯一真源（append-only event log + replay）"
       - "显式 regenerating「失败要有可解释的原因」，而不是统一的 retry"
@@ -110,7 +110,7 @@ entries:
     adoption_decision: reject
     decision_note: "PyPI 裸 monty 是 materialyzeai/monty 另一项目（装错包会静默装到别人的包）；pydantic-monty 0.0.23 实测 Monty('1+2') 抛 TypeError: __new__() takes 0 positional arguments，binding 未成型，现在根本接不上。"
     license: MIT
-    enhances_liuhao: "no"
+    enhances_jarvis: "no"
     function: "目标为给 AI 生成代码提供受限第二执行面（沙箱解释器而非容器/子进程）；当前版本实测无法构造实例。"
     technical_value: "判定其不可用时，落地 select_backend(..., required=True)：当调用方显式要求某受限后端而它不可用时，宁可抛错也不静默降级到更弱后端，堵死「要求隔离却以宿主完整权限跑完并返回 success=True」的谎报成功路径。"
     absorbable: "无 —— 当前版本 Monty 不可构造（Monty.__new__ 不接受位置参数），暂无可吸收模块"
@@ -160,13 +160,13 @@ entries:
   - name: 既有代码中的谎报成功（本轮顺带消除 4 处）
     source: 本仓库
     source_platform: github
-    url: "internal://repo/LiuHao-AI-OS（本仓库内部整改，无外链）"
+    url: "internal://repo/Jarvis-AI-OS（本仓库内部整改，无外链）"
     id: LHX-OSS-0034
     verdict: remediated
     adoption_decision: adopt
     decision_note: "4 处修复已随本轮提交落地并通过各自测试，是已采纳的内部质量整改而非外部能力选型。"
     license: "内部代码（非 OSS，属本仓自有实现）"
-    enhances_liuhao: "yes"
+    enhances_jarvis: "yes"
     function: "顺带修复本仓既有 4 处谎报成功：ShellAdapter 命令注入面改 argv、vault_crypto.ensure_key 真假成功、gVisor/Kata 空壳恒成功、select_backend 静默降级到全权限后端。"
     technical_value: "把 4 处「接口报告成功、实际什么也没做」的静默谎报改成诚实失败语义：ShellAdapter 默认 shell=False(argv)；ensure_key 必须 read_key 读到才返回 True；gVisor/Kata 空壳改 exit_code 127 + executed=False；select_backend 指定受限后端不可用时加 required=True 抛错而非降级。"
     absorbable: "无需吸收外部模块 —— 修补对象为本仓既有代码自身"
@@ -212,7 +212,7 @@ entries:
     decision_note: "已落地为受限执行后端，实测编译期拦截 import/eval/dunder、CPU 3s 超时由子进程 kill 生效（3052ms 被终止）；定位是能力隔离而非资源隔离（内存上限明确不做），作为 AI 生成代码的受限第二执行面。"
     license: ZPL-2.1
     license_class: weak-copyleft
-    enhances_liuhao: "yes"
+    enhances_jarvis: "yes"
     function: "以受限 Python 解释器在编译期禁用 import/eval/危险属性访问，作为 AI 生成代码的受限第二执行面（能力隔离层）。"
     technical_value: "在 AST 编译阶段拒绝 import 语句、eval/exec 与 dunder 属性访问（__ 开头），使受限代码触发 ImportError/NameError/AttributeError 而非执行；open 因名字在受限命名空间不可达被拒；CPU 超时由外层子进程 kill 兜底（实测 3s 超时生效，3052ms 被终止）。"
     absorbable: "编译期名字过滤机制（限制 __builtins__ 与属性访问的守卫），不是整个解释器"

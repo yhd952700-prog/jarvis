@@ -8,7 +8,7 @@
 用同一个 scheduler 实例续排下一周，绝不另起一个 scheduler 去抢同一个库。
 
 真实网络默认关闭（与阶段一一致）；周报要真正联网，需要显式设置
-``LIUHAO_INTEL_ALLOW_NETWORK=1``，否则本轮会如实记为「未获取」。
+``JARVIS_INTEL_ALLOW_NETWORK=1``，否则本轮会如实记为「未获取」。
 """
 
 from __future__ import annotations
@@ -27,8 +27,8 @@ from src.intel.osv_client import OsvClient
 from src.intel.scanner import IntelScanner, ScanResult
 from src.intel.store import IntelStore
 
-WEEKLY_SCAN_JOB = "liuhao.intel.weekly_scan"
-WEEKLY_JOB_KEY_PREFIX = "liuhao.intel.weekly_scan"
+WEEKLY_SCAN_JOB = "jarvis.intel.weekly_scan"
+WEEKLY_JOB_KEY_PREFIX = "jarvis.intel.weekly_scan"
 DEFAULT_INTERVAL_DAYS = 7
 DEFAULT_MAX_REPOS = 20
 DEFAULT_MAX_API_CALLS = 150
@@ -111,7 +111,7 @@ def scheduler_now(scheduler: Any) -> datetime:
 def _allow_network(explicit: bool | None) -> bool:
     if explicit is not None:
         return explicit
-    return os.environ.get("LIUHAO_INTEL_ALLOW_NETWORK", "").strip().lower() in {
+    return os.environ.get("JARVIS_INTEL_ALLOW_NETWORK", "").strip().lower() in {
         "1",
         "true",
         "yes",

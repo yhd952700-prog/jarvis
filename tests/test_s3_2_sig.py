@@ -224,7 +224,7 @@ def _mk_email_routine(store):
 
 
 def test_email_trigger_fires_once_and_survives_restart(tmp_path, monkeypatch):
-    monkeypatch.setenv("LIUHAO_EMAIL_RULES_ENABLED", "1")
+    monkeypatch.setenv("JARVIS_EMAIL_RULES_ENABLED", "1")
     monkeypatch.setattr("src.tasks.routines.notify_chat", lambda text: True)
     db = str(tmp_path / "routines.db")
     store = RoutineStore(db_path=db)
@@ -248,7 +248,7 @@ def test_email_trigger_fires_once_and_survives_restart(tmp_path, monkeypatch):
 
 
 def test_email_trigger_disabled_switch_reports_honestly(store, monkeypatch):
-    monkeypatch.delenv("LIUHAO_EMAIL_RULES_ENABLED", raising=False)
+    monkeypatch.delenv("JARVIS_EMAIL_RULES_ENABLED", raising=False)
     out = poll_email_triggers(store, RoutineRunner(store), messages=[])
     assert out["ran"] is False and out["reason"] == "disabled"
     assert out["status"]["listening"] is False

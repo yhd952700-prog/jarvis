@@ -28,7 +28,7 @@ baseline captured on the **same** profile:
   re-baseline. This is what keeps CI numbers honest instead of comparing a
   shared runner against a workstation.
 
-Override the fingerprint with `LIUHAO_BENCH_PROFILE` to pin a CI runner. The
+Override the fingerprint with `JARVIS_BENCH_PROFILE` to pin a CI runner. The
 machine-independent **invariants** (no lost appends, contiguous seq, chain
 intact after a kill, chain verifies) are the always-blocking check, on every
 profile.

@@ -3,8 +3,8 @@
 为什么需要这个入口
 ==================
 此前每个 store 各自读环境变量，而且各自只认其中一部分（``CONVERSATION_DB_PATH``
-/ ``MEMORY_DB_PATH`` / ``LIUHAO_WORKSPACE_ROOT`` / ``LIUHAO_MODEL_CONFIG_DB``
-/ ``LIUHAO_KNOWLEDGE_DB`` …）。于是只设 ``LIUHAO_DATA_DIR`` 时，会话库、记忆库、
+/ ``MEMORY_DB_PATH`` / ``JARVIS_WORKSPACE_ROOT`` / ``JARVIS_MODEL_CONFIG_DB``
+/ ``JARVIS_KNOWLEDGE_DB`` …）。于是只设 ``JARVIS_DATA_DIR`` 时，会话库、记忆库、
 员工名册、目标状态仍然写回仓库根目录：一套"数据目录"被拆成好几处，隔离脚本
 以为已经干净，实际仍在污染共享开发目录。
 
@@ -14,9 +14,9 @@
 优先级（从高到低）
 ------------------
 1. 单个存储的显式环境变量（``env_var``，例如 ``CONVERSATION_DB_PATH``）；
-2. ``LIUHAO_WORKSPACE_ROOT``（仅工作区类存储，``workspace=True``；安装版启动器
+2. ``JARVIS_WORKSPACE_ROOT``（仅工作区类存储，``workspace=True``；安装版启动器
    把它指向 ``<data>/workspace``，这是既有契约）；
-3. ``LIUHAO_DATA_DIR``（数据根）；
+3. ``JARVIS_DATA_DIR``（数据根）；
 4. 各存储的历史默认值（源码模式不设置任何变量时，维持现有位置不变）。
 """
 
@@ -26,8 +26,10 @@ import os
 from pathlib import Path
 from typing import Optional, Union
 
-DATA_DIR_ENV = "LIUHAO_DATA_DIR"
-WORKSPACE_ROOT_ENV = "LIUHAO_WORKSPACE_ROOT"
+from .env_compat import get_env
+
+DATA_DIR_ENV = "JARVIS_DATA_DIR"
+WORKSPACE_ROOT_ENV = "JARVIS_WORKSPACE_ROOT"
 
 PathLike = Union[str, "os.PathLike[str]"]
 
@@ -40,14 +42,15 @@ def repo_root() -> Path:
 def _env_path(name: Optional[str]) -> Optional[Path]:
     if not name:
         return None
-    raw = (os.environ.get(name) or "").strip()
+    # 改名兼容：新名（JARVIS_*）优先，旧名（JARVIS_*）回退（见 env_compat）。
+    raw = (get_env(name) or "").strip()
     if not raw:
         return None
     return Path(raw).expanduser().resolve()
 
 
 def data_root() -> Optional[Path]:
-    """显式设置的 ``LIUHAO_DATA_DIR``；未设置时返回 ``None``。
+    """显式设置的 ``JARVIS_DATA_DIR``；未设置时返回 ``None``。
 
     与 :func:`resolve_store_path` 的区别：这里不提供任何回退。适用于"没有数据根
     就必须保持 fail-closed（不落盘）"的存储，例如身份 JSON 库 —— 它的历史语义
@@ -82,7 +85,7 @@ def resolve_store_path(
         legacy_default: 所有覆盖都未设置时使用的历史默认路径。
         env_var: 该存储自身的显式覆盖变量（最高优先级）。
         workspace: 该存储是否属于工作区域（员工/目标/产物/执行日志）。
-            为 ``True`` 时 ``LIUHAO_WORKSPACE_ROOT`` 优先于 ``LIUHAO_DATA_DIR``，
+            为 ``True`` 时 ``JARVIS_WORKSPACE_ROOT`` 优先于 ``JARVIS_DATA_DIR``，
             与安装版启动器的既有行为保持一致。
     """
     explicit = _env_path(env_var)

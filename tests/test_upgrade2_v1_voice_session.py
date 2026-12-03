@@ -180,7 +180,7 @@ def test_session_status_in_pipeline(monkeypatch):
 
 def test_overrun_flagged_not_hidden(monkeypatch):
     # 把转写预算压到 0.5ms 的等效口径：用环境变量覆盖成 1ms，慢假 STT 必超
-    monkeypatch.setenv("LIUHAO_VOICE_BUDGET_TRANSCRIBE_MS", "1")
+    monkeypatch.setenv("JARVIS_VOICE_BUDGET_TRANSCRIBE_MS", "1")
 
     class SlowStt(FakeStt):
         def transcribe(self, data, filename, language="zh"):

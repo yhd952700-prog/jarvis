@@ -1,5 +1,5 @@
 """
-HubSpot Integration Adapter for LiuHao AI OS.
+HubSpot Integration Adapter for Jarvis AI OS.
 
 Provides integration with HubSpot for contacts, companies, deals,
 CRM objects, deals pipeline, email campaigns, tickets, analytics, and forms.
@@ -210,7 +210,7 @@ class HubSpotCRMObject:
 
 class HubSpotAdapter(BaseIntegrationAdapter):
     """
-    HubSpot integration adapter for LiuHao AI OS.
+    HubSpot integration adapter for Jarvis AI OS.
 
     Supports HubSpot API v3 / CRM API with:
     - Contacts, companies, deals management
@@ -1227,7 +1227,7 @@ class HubSpotAdapter(BaseIntegrationAdapter):
             "Authorization": f"Bearer {token}",
             "Content-Type": "application/json",
             "Accept": "application/json",
-            "User-Agent": "LiuHao-AI-OS",
+            "User-Agent": "Jarvis-AI-OS",
         }
 
         body_str = json.dumps(json_body) if json_body else ""

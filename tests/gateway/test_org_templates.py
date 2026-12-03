@@ -16,15 +16,15 @@ import pytest
 from fastapi.testclient import TestClient
 
 _PROVIDER_ENVS = (
-    "LIUHAO_EMBEDDING_PROVIDER",
-    "LIUHAO_EMBEDDING_MODEL",
-    "LIUHAO_EMBEDDING_API_KEY",
-    "LIUHAO_KNOWLEDGE_ALLOW_MOCK",
+    "JARVIS_EMBEDDING_PROVIDER",
+    "JARVIS_EMBEDDING_MODEL",
+    "JARVIS_EMBEDDING_API_KEY",
+    "JARVIS_KNOWLEDGE_ALLOW_MOCK",
     "OPENAI_API_KEY",
     "OPENAI_BASE_URL",
     "OLLAMA_BASE_URL",
-    "LIUHAO_OLLAMA_BASE_URL",
-    "LIUHAO_ENV",
+    "JARVIS_OLLAMA_BASE_URL",
+    "JARVIS_ENV",
     "APP_ENV",
 )
 
@@ -42,13 +42,13 @@ def _headers(subject: str = "boss", *, kind: str = "human", scope: str = "L0") -
 def client(tmp_path, monkeypatch):
     for name in _PROVIDER_ENVS:
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("LIUHAO_ENV", "development")
-    monkeypatch.setenv("LIUHAO_KNOWLEDGE_ALLOW_MOCK", "1")
-    monkeypatch.setenv("LIUHAO_EMBEDDING_PROVIDER", "mock")
-    monkeypatch.setenv("LIUHAO_WORKSPACE_ROOT", str(tmp_path))
-    monkeypatch.setenv("LIUHAO_ORG_DB", str(tmp_path / "data" / "org_store.db"))
-    monkeypatch.setenv("LIUHAO_HUMAN_IDENTITIES_BACKEND", "file")
-    monkeypatch.setenv("LIUHAO_HUMAN_IDENTITIES_FILE", str(tmp_path / "humans.json"))
+    monkeypatch.setenv("JARVIS_ENV", "development")
+    monkeypatch.setenv("JARVIS_KNOWLEDGE_ALLOW_MOCK", "1")
+    monkeypatch.setenv("JARVIS_EMBEDDING_PROVIDER", "mock")
+    monkeypatch.setenv("JARVIS_WORKSPACE_ROOT", str(tmp_path))
+    monkeypatch.setenv("JARVIS_ORG_DB", str(tmp_path / "data" / "org_store.db"))
+    monkeypatch.setenv("JARVIS_HUMAN_IDENTITIES_BACKEND", "file")
+    monkeypatch.setenv("JARVIS_HUMAN_IDENTITIES_FILE", str(tmp_path / "humans.json"))
     monkeypatch.setenv("AUDIT_DB_PATH", str(tmp_path / "audit.db"))
     monkeypatch.setenv("HTTP_PROXY", "")
     monkeypatch.setenv("HTTPS_PROXY", "")

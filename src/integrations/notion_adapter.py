@@ -1,5 +1,5 @@
 """
-Notion Integration Adapter for LiuHao AI OS.
+Notion Integration Adapter for Jarvis AI OS.
 
 Provides integration with Notion for database query and manipulation,
 page creation and editing, block operations, search, users and workspaces,
@@ -168,7 +168,7 @@ class DatabaseQueryFilter:
 
 class NotionAdapter(BaseIntegrationAdapter):
     """
-    Notion integration adapter for LiuHao AI OS.
+    Notion integration adapter for Jarvis AI OS.
 
     Supports:
     - Database querying with filters, sorts, and pagination
@@ -923,7 +923,7 @@ class NotionAdapter(BaseIntegrationAdapter):
             "Authorization": f"Bearer {token}",
             "Notion-Version": self._notion_version,
             "Content-Type": "application/json",
-            "User-Agent": "LiuHao-AI-OS",
+            "User-Agent": "Jarvis-AI-OS",
         }
 
         body_str = json.dumps(json_body) if json_body else ""

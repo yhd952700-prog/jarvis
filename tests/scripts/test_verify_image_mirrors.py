@@ -29,7 +29,7 @@ SCRIPT = REPO_ROOT / "scripts" / "verify_image_mirrors.py"
 
 
 def _load():
-    spec = importlib.util.spec_from_file_location("_liuhao_image_mirrors", SCRIPT)
+    spec = importlib.util.spec_from_file_location("_jarvis_image_mirrors", SCRIPT)
     assert spec and spec.loader, "cannot load %s" % SCRIPT
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
@@ -252,7 +252,7 @@ class TestDiscovery:
         assert gate.extract_images([text]) == ["redis:7-alpine", "nginx:1.25-alpine"]
 
     def test_local_builds_are_recognised(self, gate):
-        assert gate.is_local_build("liuhao-ai-os:latest")
+        assert gate.is_local_build("jarvis-ai-os:latest")
         assert not gate.is_local_build("redis:7-alpine")
 
     def test_scratch_is_not_an_image(self, gate):

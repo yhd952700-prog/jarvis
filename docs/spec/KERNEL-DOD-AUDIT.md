@@ -57,13 +57,13 @@ Policy Controlled 与 Audited 达 13/14。剩余唯一缺口是**两个「引擎
 >   （无人类授权 → 待人工审批；经 OD-010 核验的 human 授权 → 执行）。
 > - **C-4 已实施**（Round 71）：把"开窗口"变成**审计化凭据**（`SovereigntyGrant`，
 >   TTL / 可撤销 / 限 HIGH/CRITICAL）+ **单一执行开关** `src/kernels/_enforcement.py`
->   （env `LIUHAO_KERNEL_POLICY_ENFORCE`，默认空 = 关闭）+ **JWT 认证的真实审批入口**
+>   （env `JARVIS_KERNEL_POLICY_ENFORCE`，默认空 = 关闭）+ **JWT 认证的真实审批入口**
 >   `POST /v1/policy/approvals`（主体只取自令牌，请求体无法指定）。动作审计新增
 >   `sovereignty_grant` 字段，闭合「动作 ← 凭据 ← 授权人」因果链。
 >
 > 因此内核层 **L2（判决已执行）已具备完整可运营路径**：机制（C-2）+ 通道（C-3）
 > + 凭据与入口（C-4）。**默认仍为 L1（记录型）** —— 是否开启由运维用
-> `LIUHAO_KERNEL_POLICY_ENFORCE` 决定，**不是本审计的缺口**。
+> `JARVIS_KERNEL_POLICY_ENFORCE` 决定，**不是本审计的缺口**。
 >
 > **C-5 裁决已落地（2026-09-12 Round 73）：生产清单默认武装 `CRITICAL`。**
 > 实测依据：两个 CRITICAL 动作（`capability.retire` / `security.set_abac_rule`）
@@ -71,7 +71,7 @@ Policy Controlled 与 Audited 达 13/14。剩余唯一缺口是**两个「引擎
 > **当前零行为变更**，但门已就位。因此本审计现在可以断言：**CRITICAL 层已达到
 > L2（判决已执行）**；**HIGH 层仍为 L1**（待逐动作调用点审计后单独开启）。
 > 落地位置：`docker-compose.prod.yml` 的
-> `LIUHAO_KERNEL_POLICY_ENFORCE=${LIUHAO_KERNEL_POLICY_ENFORCE:-CRITICAL}`。
+> `JARVIS_KERNEL_POLICY_ENFORCE=${JARVIS_KERNEL_POLICY_ENFORCE:-CRITICAL}`。
 >
 > **C-6 裁决已落地（2026-09-12 Round 75）：武装面扩到 16 个，HIGH 层一并达到 L2。**
 > 逐动作实测（全仓 AST 调用点扫描 + 逐动作单独特武装跑 10 条生产热路径 + 应用层套件

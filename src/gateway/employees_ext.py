@@ -11,7 +11,7 @@
 * **导入/导出**：导出为可读 JSON，导入分两步——先 dry-run 预览（校验 + 冲突 +
   会做什么），确认后才落盘。导出路径上做递归密钥剔除，且导出内容本身只取自
   配置白名单，不拼任何凭据。
-* **质量评估**：全部来自 ``liuhao_tasks.sqlite`` 的真实行（状态、起止时间、
+* **质量评估**：全部来自 ``jarvis_tasks.sqlite`` 的真实行（状态、起止时间、
   人工重试/接管记录），不做模型打分；没有数据或字段缺失时返回 null 并说明原因。
 * **预算**：判定与拦截在 ``src/ai/budget.py`` + ``AIStateManager`` 派活闸门，
   这里只提供读写接口。超限返回 402（不是提示条）。
@@ -31,7 +31,7 @@ from pydantic import BaseModel, Field
 
 logger = logging.getLogger(__name__)
 
-EXPORT_FORMAT = "liuhao.employee-config"
+EXPORT_FORMAT = "jarvis.employee-config"
 EXPORT_VERSION = 1
 _NAME_LIMIT = 128
 _PROMPT_LIMIT = 20000
@@ -574,7 +574,7 @@ def _quality_for(name: str) -> Dict[str, Any]:
     base: Dict[str, Any] = {
         "employee": name,
         "available": False,
-        "source": "liuhao_tasks.sqlite",
+        "source": "jarvis_tasks.sqlite",
         "generated_at": _now_iso(),
         "definitions": {
             "terminal": "已完成 / 失败 / 已取消",

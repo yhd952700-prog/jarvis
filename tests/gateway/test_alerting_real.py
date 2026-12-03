@@ -62,7 +62,7 @@ def _redirect_stores(tmp_path, monkeypatch):
     """
     alerts_path = tmp_path / "alerts.json"
     audit_path = tmp_path / "audit.db"
-    monkeypatch.setenv("LIUHAO_ALERTS_STORE_PATH", str(alerts_path))
+    monkeypatch.setenv("JARVIS_ALERTS_STORE_PATH", str(alerts_path))
     monkeypatch.setenv("AUDIT_DB_PATH", str(audit_path))
 
     # Reset singletons so they reconstruct against the redirected env vars.

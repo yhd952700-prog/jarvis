@@ -1,5 +1,5 @@
 """
-Key Rotation Policy for LiuHao AI OS.
+Key Rotation Policy for Jarvis AI OS.
 
 Provides:
 - 90-day default rotation cadence for JWT signing keys and API keys

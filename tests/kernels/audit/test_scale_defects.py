@@ -132,14 +132,14 @@ def test_evidence_store_opens_power_loss_durable_by_default(tmp_path, monkeypatc
     A store whose promise is "the record exists" must not carry that hole by
     default. Pinned here so the grade cannot silently slip back.
     """
-    monkeypatch.delenv("LIUHAO_AUDIT_SYNCHRONOUS", raising=False)
+    monkeypatch.delenv("JARVIS_AUDIT_SYNCHRONOUS", raising=False)
     store = _store(tmp_path, "e.db")
     assert _applied_sync(store) == SYNC_FULL
 
 
 def test_durability_grade_can_be_chosen_per_deployment(tmp_path, monkeypatch):
     """...and the opt-out is explicit, not accidental."""
-    monkeypatch.setenv("LIUHAO_AUDIT_SYNCHRONOUS", "NORMAL")
+    monkeypatch.setenv("JARVIS_AUDIT_SYNCHRONOUS", "NORMAL")
     store = _store(tmp_path, "f.db")
     assert _applied_sync(store) == SYNC_NORMAL
 
@@ -147,7 +147,7 @@ def test_durability_grade_can_be_chosen_per_deployment(tmp_path, monkeypatch):
 def test_an_unknown_durability_value_falls_back_to_the_safe_grade(
         tmp_path, monkeypatch):
     """A typo must not silently downgrade the evidence store."""
-    monkeypatch.setenv("LIUHAO_AUDIT_SYNCHRONOUS", "not-a-level")
+    monkeypatch.setenv("JARVIS_AUDIT_SYNCHRONOUS", "not-a-level")
     store = _store(tmp_path, "g.db")
     assert _applied_sync(store) == SYNC_FULL
 

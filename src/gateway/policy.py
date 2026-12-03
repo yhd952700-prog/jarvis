@@ -64,7 +64,10 @@ router = APIRouter(prefix="/v1", tags=["policy"])
 #: the infrastructure rewrites is not something to authenticate against
 #: anyway. ``Authorization`` is still honoured so local and Docker
 #: deployments are unchanged.
-TOKEN_HEADER = "X-Liuhao-Token"
+TOKEN_HEADER = "X-Jarvis-Token"
+
+#: 旧名回退：已安装的旧控制台 / 旧客户端仍发 X-Liuhao-Token，照收。
+LEGACY_TOKEN_HEADER = "X-Liuhao-Token"
 
 #: ``Authorization`` remains accepted as the fallback for non-proxied hosts.
 STANDARD_TOKEN_HEADER = "Authorization"
@@ -77,7 +80,10 @@ def extract_bearer_token(*values: Optional[str]) -> Optional[str]:
     ``Authorization`` can never shadow a token the client actually sent.
     """
     for value in values:
-        if not value:
+        # 直调兼容：本函数既是 FastAPI 依赖（Header 注入字符串），又被路由
+        # 直接调用；直调时未传的参数取 Header(...) 默认对象（truthy），须按
+        # 非字符串跳过，否则 .partition 会炸（fix4 加 x_liuhao_token 后暴露）。
+        if not isinstance(value, str) or not value:
             continue
         scheme, _, token = value.partition(" ")
         if scheme.lower() != "bearer" or not token.strip():
@@ -87,13 +93,14 @@ def extract_bearer_token(*values: Optional[str]) -> Optional[str]:
 
 
 def require_bearer_payload(
+    x_jarvis_token: Optional[str] = Header(None),
     x_liuhao_token: Optional[str] = Header(None),
     authorization: Optional[str] = Header(None),
 ):
     """Validate a bearer token and return the verified payload.
 
-    The token is read from :data:`TOKEN_HEADER` first and ``Authorization``
-    second -- see that constant for why the private header has to win.
+    The token is read from :data:`TOKEN_HEADER` first, :data:`LEGACY_TOKEN_HEADER`
+    second, and ``Authorization`` third -- see that constant for why the private header has to win.
 
     This is the **single** implementation of "bearer token -> verified claims"
     in the gateway. ``/v1/auth/*`` depends on it too, so there is exactly one
@@ -109,7 +116,7 @@ def require_bearer_payload(
     downgrades and suspensions therefore bite on the very next request instead
     of waiting for the token to expire.
     """
-    token = extract_bearer_token(x_liuhao_token, authorization)
+    token = extract_bearer_token(x_jarvis_token or x_liuhao_token, authorization)
     if token is None:
         raise HTTPException(
             status_code=401,
@@ -142,6 +149,7 @@ def require_bearer_payload(
 
 
 def optional_bearer_payload(
+    x_jarvis_token: Optional[str] = Header(None),
     x_liuhao_token: Optional[str] = Header(None),
     authorization: Optional[str] = Header(None),
 ):
@@ -150,10 +158,10 @@ def optional_bearer_payload(
     A *present but invalid* token is still rejected: silently treating it as
     anonymous would widen visibility exactly when someone is probing.
     """
-    token = extract_bearer_token(x_liuhao_token, authorization)
+    token = extract_bearer_token(x_jarvis_token or x_liuhao_token, authorization)
     if token is None:
         return None
-    return require_bearer_payload(x_liuhao_token, authorization)
+    return require_bearer_payload(x_jarvis_token or x_liuhao_token, authorization)
 
 
 def _account_revocation_precheck(payload) -> None:

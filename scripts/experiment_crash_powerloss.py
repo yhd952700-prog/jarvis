@@ -8,7 +8,7 @@ touches THROWAWAY databases in the OS temp directory.
 WHY THIS EXISTS
 ---------------
 The audit store promises "the record exists". That promise has two durability
-grades, set by ``LIUHAO_AUDIT_SYNCHRONOUS``:
+grades, set by ``JARVIS_AUDIT_SYNCHRONOUS``:
 
   * FULL   (default) -- fsync at every commit -> survives power loss for
     COMMITTED data.
@@ -32,7 +32,7 @@ applied PRAGMA grade -- and (b) confirm the power-loss asymmetry at the
 configuration + SQLite-contract level rather than by a reproduced power event.
 
 Run with the managed venv python:
-  D:/LiuHao-Data/UserRoot/.workbuddy/binaries/python/envs/default/Scripts/python.exe \\
+  D:/Jarvis-Data/UserRoot/.workbuddy/binaries/python/envs/default/Scripts/python.exe \\
       scripts/experiment_crash_powerloss.py
 
 Exit code 0 = all experiments ran (verdicts may include N/A / EXPECTED-LOSS).
@@ -82,7 +82,7 @@ def _child_main(argv) -> int:
     ap.add_argument("--ready", required=True)
     args = ap.parse_args(argv)
 
-    os.environ["LIUHAO_AUDIT_SYNCHRONOUS"] = args.mode
+    os.environ["JARVIS_AUDIT_SYNCHRONOUS"] = args.mode
     store = AuditStore(db_path=args.db_path)
     store.initialize()
 
@@ -434,7 +434,7 @@ def exp_unclean_shutdown(run_dir: str, mode: str, fault: str) -> dict:
     # The child opened under ``mode``; the reopened connection must be measured
     # under the same grade (PRAGMA synchronous is a per-connection setting, not
     # stored in the DB file), so adopt the child's env for the reopen.
-    os.environ["LIUHAO_AUDIT_SYNCHRONOUS"] = mode
+    os.environ["JARVIS_AUDIT_SYNCHRONOUS"] = mode
     ok, total, seqs, applied = _reopen_count_and_verify(db_path)
 
     if mode == "NORMAL":
@@ -499,7 +499,7 @@ def exp_unclean_shutdown(run_dir: str, mode: str, fault: str) -> dict:
 # --------------------------------------------------------------------------- #
 def main() -> int:
     results = []
-    with tempfile.TemporaryDirectory(prefix="liuhao_crash_") as base:
+    with tempfile.TemporaryDirectory(prefix="jarvis_crash_") as base:
         # 1
         results.append(exp_process_kill_mid_transaction(
             os.path.join(base, "f1")))

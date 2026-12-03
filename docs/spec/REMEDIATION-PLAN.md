@@ -1,4 +1,4 @@
-# LIUHAO X — 完善修复清单（REMEDIATION PLAN）
+# Jarvis — 完善修复清单（REMEDIATION PLAN）
 
 > **建立日期**：2026-09-06 · **配套文档**：[`UNIFIED-BLUEPRINT.md`](UNIFIED-BLUEPRINT.md)
 > **状态**：**待用户批准后才执行**。本文档只列缺陷、方案、风险，未改动任何生产文件。
@@ -338,4 +338,4 @@ grep -rn "implementation-status\|implementation_status" --include=*.py --include
 
 ---
 
-_本清单由鎏灏长期 Principal Engineer 提出。**等用户批准后执行**。_
+_本清单由贾维斯长期 Principal Engineer 提出。**等用户批准后执行**。_

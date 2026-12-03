@@ -53,10 +53,10 @@ from .trusted_timestamp import (
 )
 
 #: Path (PEM private key) that, when set, arms the Root of Trust. Opt-in.
-ROOT_TRUST_KEY_ENV = "LIUHAO_AUDIT_ROT_KEY"
+ROOT_TRUST_KEY_ENV = "JARVIS_AUDIT_ROT_KEY"
 #: Path (PEM public key) used to verify attestations. Defaults to the private
 #: key's sibling logic; explicit override is ``<PRIVATE>_PUB``.
-ROOT_TRUST_PUBKEY_ENV = "LIUHAO_AUDIT_ROT_KEY_PUB"
+ROOT_TRUST_PUBKEY_ENV = "JARVIS_AUDIT_ROT_KEY_PUB"
 
 
 @dataclass(frozen=True)
@@ -173,10 +173,10 @@ class KeyRing:
 
     @classmethod
     def from_env(cls) -> "KeyRing":
-        ring_dir = os.environ.get("LIUHAO_AUDIT_ROT_PUBRING")
+        ring_dir = os.environ.get("JARVIS_AUDIT_ROT_PUBRING")
         if ring_dir and os.path.isdir(ring_dir):
             return cls.from_directory(ring_dir)
-        single = os.environ.get("LIUHAO_AUDIT_ROT_KEY_PUB")
+        single = os.environ.get("JARVIS_AUDIT_ROT_KEY_PUB")
         if single and os.path.exists(single):
             with open(single, "rb") as fh:
                 return cls.from_pem(fh.read())

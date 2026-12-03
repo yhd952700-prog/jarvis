@@ -30,10 +30,10 @@
 
 对安装副本跑同一套用例（确认装出来的 desktop 代码是否落后于源码）：
 
-    set LIUHAO_DPI_TARGET_ROOT=D:\\LiuHao
+    set JARVIS_DPI_TARGET_ROOT=D:\\Jarvis
     python scripts/acceptance/dpi_scaling_acceptance.py
 
-此时只把 ``D:\\LiuHao`` 放进 ``sys.path``（不回退到源码），证据图统一加
+此时只把 ``D:\\Jarvis`` 放进 ``sys.path``（不回退到源码），证据图统一加
 ``installed-`` 前缀，报告写到 ``docs/dpi-evidence/installed-copy-report.json``。
 
 证据：截图按组合命名写入 ``docs/dpi-evidence/``，机器可读汇总写入
@@ -62,9 +62,9 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 EVIDENCE_DIR = REPO / "docs" / "dpi-evidence"
 
-#: 被测代码的根目录。默认源码仓库；设 ``LIUHAO_DPI_TARGET_ROOT=D:\LiuHao``
+#: 被测代码的根目录。默认源码仓库；设 ``JARVIS_DPI_TARGET_ROOT=D:\Jarvis``
 #: 时改为对**安装副本**跑同一套用例（用于确认装出来的 desktop 代码是否落后）。
-TARGET_ROOT = Path(os.environ.get("LIUHAO_DPI_TARGET_ROOT") or REPO).expanduser().resolve()
+TARGET_ROOT = Path(os.environ.get("JARVIS_DPI_TARGET_ROOT") or REPO).expanduser().resolve()
 IS_INSTALLED = TARGET_ROOT != REPO
 
 #: 安装副本的证据单独命名，避免和源码结论混在一起。
@@ -440,7 +440,7 @@ def _open_wizard(env: _Env):
     log_dir = Path(tempfile.gettempdir()) / "lh-dpi-acceptance"
     log_dir.mkdir(parents=True, exist_ok=True)
     window = _WizardWindow(
-        Path("D:/LiuHaoData"),
+        Path("D:/JarvisData"),
         lambda values: (False, "预览模式，不提交"),
         log_dir / "first_run.log",
         port=8080,

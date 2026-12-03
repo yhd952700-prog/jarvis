@@ -1,5 +1,5 @@
 """
-Plugin Sandbox Store for LiuHao AI OS
+Plugin Sandbox Store for Jarvis AI OS
 
 Provides:
 - Sandbox execution context persistence

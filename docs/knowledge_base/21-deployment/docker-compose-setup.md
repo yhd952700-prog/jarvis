@@ -38,7 +38,7 @@ Docker Compose 是 Jarvis 推荐的**单机部署**方式，适用于开发环�
 
 ```yaml
 # docker-compose.yml
-name: liuhao-ai-os
+name: jarvis-ai-os
 
 x-default-logging: &default-logging
   driver: json-file
@@ -50,11 +50,11 @@ services:
   # ---------- 基础设施 ----------
   postgres:
     image: postgres:15-alpine
-    container_name: liuhao-postgres
+    container_name: jarvis-postgres
     restart: unless-stopped
     environment:
-      POSTGRES_DB: ${POSTGRES_DB:-liuhao}
-      POSTGRES_USER: ${POSTGRES_USER:-liuhao}
+      POSTGRES_DB: ${POSTGRES_DB:-jarvis}
+      POSTGRES_USER: ${POSTGRES_USER:-jarvis}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
       PGDATA: /var/lib/postgresql/data/pgdata
     volumes:
@@ -63,7 +63,7 @@ services:
     ports:
       - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"   # 只绑本机，不暴露公网
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-liuhao}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-jarvis}"]
       interval: 5s
       timeout: 3s
       retries: 20
@@ -74,7 +74,7 @@ services:
 
   redis:
     image: redis:7-alpine
-    container_name: liuhao-redis
+    container_name: jarvis-redis
     restart: unless-stopped
     command:
       - redis-server
@@ -98,7 +98,7 @@ services:
 
   nats:
     image: nats:2.10-alpine
-    container_name: liuhao-nats
+    container_name: jarvis-nats
     restart: unless-stopped
     command: ["nats-server", "-js", "-sd", "/data", "-m", "8222"]
     volumes:
@@ -115,8 +115,8 @@ services:
 
   # ---------- 应用层 ----------
   model-gateway:
-    image: registry.example.com/liuhao/model-gateway:${LIUHAO_VERSION:-latest}
-    container_name: liuhao-model-gateway
+    image: registry.example.com/jarvis/model-gateway:${JARVIS_VERSION:-latest}
+    container_name: jarvis-model-gateway
     restart: unless-stopped
     env_file: .env
     environment:
@@ -131,12 +131,12 @@ services:
     logging: *default-logging
 
   agent-runtime:
-    image: registry.example.com/liuhao/agent-runtime:${LIUHAO_VERSION:-latest}
-    container_name: liuhao-agent-runtime
+    image: registry.example.com/jarvis/agent-runtime:${JARVIS_VERSION:-latest}
+    container_name: jarvis-agent-runtime
     restart: unless-stopped
     env_file: .env
     environment:
-      POSTGRES_URL: postgres://${POSTGRES_USER:-liuhao}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-liuhao}
+      POSTGRES_URL: postgres://${POSTGRES_USER:-jarvis}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-jarvis}
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
       NATS_URL: nats://nats:4222
       MODEL_GATEWAY_URL: http://model-gateway:8080
@@ -152,13 +152,13 @@ services:
     logging: *default-logging
 
   api-gateway:
-    image: registry.example.com/liuhao/api-gateway:${LIUHAO_VERSION:-latest}
-    container_name: liuhao-api-gateway
+    image: registry.example.com/jarvis/api-gateway:${JARVIS_VERSION:-latest}
+    container_name: jarvis-api-gateway
     restart: unless-stopped
     env_file: .env
     environment:
       AGENT_RUNTIME_URL: http://agent-runtime:8080
-      POSTGRES_URL: postgres://${POSTGRES_USER:-liuhao}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-liuhao}
+      POSTGRES_URL: postgres://${POSTGRES_USER:-jarvis}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-jarvis}
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
     ports:
       - "${API_PORT:-8080}:8080"       # 唯一对外端口
@@ -176,8 +176,8 @@ services:
     logging: *default-logging
 
   console-ui:
-    image: registry.example.com/liuhao/console-ui:${LIUHAO_VERSION:-latest}
-    container_name: liuhao-console
+    image: registry.example.com/jarvis/console-ui:${JARVIS_VERSION:-latest}
+    container_name: jarvis-console
     restart: unless-stopped
     ports:
       - "${CONSOLE_PORT:-3000}:80"
@@ -188,7 +188,7 @@ services:
   # ---------- 可观测（可选 profile） ----------
   prometheus:
     image: prom/prometheus:v2.53.0
-    container_name: liuhao-prometheus
+    container_name: jarvis-prometheus
     restart: unless-stopped
     profiles: ["observability"]
     volumes:
@@ -200,7 +200,7 @@ services:
 
   grafana:
     image: grafana/grafana:11.1.0
-    container_name: liuhao-grafana
+    container_name: jarvis-grafana
     restart: unless-stopped
     profiles: ["observability"]
     environment:
@@ -223,7 +223,7 @@ volumes:
 
 networks:
   default:
-    name: liuhao-net
+    name: jarvis-net
 ```
 
 ---
@@ -232,11 +232,11 @@ networks:
 
 ```bash
 # .env —— 勿提交到 git，见 secrets-management.md
-LIUHAO_VERSION=1.4.2
+JARVIS_VERSION=1.4.2
 
 # 数据库
-POSTGRES_DB=liuhao
-POSTGRES_USER=liuhao
+POSTGRES_DB=jarvis
+POSTGRES_USER=jarvis
 POSTGRES_PASSWORD=生成一个32位随机串
 
 # Redis
@@ -299,27 +299,27 @@ docker compose logs -f agent-runtime
 #!/usr/bin/env bash
 # deploy/backup.sh —— 每日备份，保留 14 天
 set -euo pipefail
-BACKUP_DIR="/var/backups/liuhao/$(date +%F)"
+BACKUP_DIR="/var/backups/jarvis/$(date +%F)"
 mkdir -p "$BACKUP_DIR"
 
 # PostgreSQL：逻辑备份
-docker exec liuhao-postgres pg_dump -U liuhao -Fc liuhao \
+docker exec jarvis-postgres pg_dump -U jarvis -Fc jarvis \
   > "$BACKUP_DIR/postgres.dump"
 
 # Redis：触发 AOF 重写后拷贝
-docker exec liuhao-redis redis-cli -a "$REDIS_PASSWORD" BGREWRITEAOF
+docker exec jarvis-redis redis-cli -a "$REDIS_PASSWORD" BGREWRITEAOF
 sleep 5
-docker cp liuhao-redis:/data/appendonlydir "$BACKUP_DIR/redis-aof"
+docker cp jarvis-redis:/data/appendonlydir "$BACKUP_DIR/redis-aof"
 
 # NATS JetStream：快照
-docker exec liuhao-nats nats stream backup "$BACKUP_DIR/nats" 2>/dev/null || true
+docker exec jarvis-nats nats stream backup "$BACKUP_DIR/nats" 2>/dev/null || true
 
 # 保留策略
-find /var/backups/liuhao -maxdepth 1 -mtime +14 -exec rm -rf {} +
+find /var/backups/jarvis -maxdepth 1 -mtime +14 -exec rm -rf {} +
 echo "backup completed: $BACKUP_DIR"
 ```
 
-crontab：`0 3 * * * REDIS_PASSWORD=xxx /opt/liuhao/deploy/backup.sh`
+crontab：`0 3 * * * REDIS_PASSWORD=xxx /opt/jarvis/deploy/backup.sh`
 
 ### 恢复
 
@@ -328,8 +328,8 @@ crontab：`0 3 * * * REDIS_PASSWORD=xxx /opt/liuhao/deploy/backup.sh`
 docker compose stop api-gateway agent-runtime model-gateway
 
 # 恢复 PG
-cat postgres.dump | docker exec -i liuhao-postgres \
-  pg_restore -U liuhao -d liuhao --clean --if-exists
+cat postgres.dump | docker exec -i jarvis-postgres \
+  pg_restore -U jarvis -d jarvis --clean --if-exists
 
 docker compose start model-gateway agent-runtime api-gateway
 ```
@@ -360,20 +360,20 @@ docker compose start model-gateway agent-runtime api-gateway
 ./deploy/backup.sh
 
 # 2. 拉新镜像
-LIUHAO_VERSION=1.5.0 docker compose pull
+JARVIS_VERSION=1.5.0 docker compose pull
 
 # 3. 数据库迁移（向后兼容的 expand migration 先跑）
-docker compose run --rm api-gateway liuhao-migrate up
+docker compose run --rm api-gateway jarvis-migrate up
 
 # 4. 滚动重启（有短暂停机）
-LIUHAO_VERSION=1.5.0 docker compose up -d
+JARVIS_VERSION=1.5.0 docker compose up -d
 
 # 5. 验证
 curl -fsS http://localhost:8080/health/ready
 docker compose logs --tail=100 agent-runtime | grep -i error
 
 # 6. 出问题则回滚
-LIUHAO_VERSION=1.4.2 docker compose up -d
+JARVIS_VERSION=1.4.2 docker compose up -d
 # 若 migration 是 expand-only，回滚安全；contract 需等全量稳定后单独执行
 ```
 
@@ -385,7 +385,7 @@ LIUHAO_VERSION=1.4.2 docker compose up -d
 2. **数据库端口只绑 127.0.0.1**，对外只暴露 api-gateway。
 3. **所有服务配 healthcheck + restart: unless-stopped**，宿主机重启后自动恢复。
 4. **日志限额**（max-size/max-file），否则磁盘会被 LLM 调用日志写满。
-5. **版本号锁定**：`LIUHAO_VERSION` 固定具体 tag，升级是显式动作。
+5. **版本号锁定**：`JARVIS_VERSION` 固定具体 tag，升级是显式动作。
 6. **备份即演练**：每季度做一次恢复演练，没恢复过的备份等于没有。
 7. **`docker compose config` 校验**：改完 yml 先渲染检查再 up。
 

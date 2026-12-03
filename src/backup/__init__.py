@@ -1,1 +1,1 @@
-"""Backup and restore package for LiuHao AI OS."""
+"""Backup and restore package for Jarvis AI OS."""

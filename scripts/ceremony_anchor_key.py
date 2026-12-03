@@ -65,7 +65,7 @@ DEFAULT_CEREMONY_DIR = REPO / "config" / "external_anchor"
 
 def _demo_root(i: int) -> str:
     return hashlib.sha256(
-        ("liuhao-u51-ceremony-demo-%d" % i).encode("utf-8")
+        ("jarvis-u51-ceremony-demo-%d" % i).encode("utf-8")
     ).hexdigest()
 
 

@@ -26,12 +26,12 @@
   已有同 key 的 running 行。不同 `concurrency_key` 的同名任务互不阻塞（提醒按
   `reminder:<id>` 分组，一条提醒慢不会拖住其他提醒）。
 * 进程内并发上限：`max_concurrency` 在领任务前按空槽计数（默认 4，env
-  `LIUHAO_LOCAL_SCHEDULER_CONCURRENCY`）。
+  `JARVIS_LOCAL_SCHEDULER_CONCURRENCY`）。
 * 每条任务硬超时：`asyncio.wait_for`（默认 300s，env
-  `LIUHAO_LOCAL_SCHEDULER_JOB_TIMEOUT`，也可按任务 `timeout_seconds` 覆盖），
+  `JARVIS_LOCAL_SCHEDULER_JOB_TIMEOUT`，也可按任务 `timeout_seconds` 覆盖），
   超时按失败走重试/死信，不会永远停在 running。
 * 队列上限：活动行（pending/running/retry_wait）达到 `max_queue`（默认 5000，
-  env `LIUHAO_LOCAL_SCHEDULER_MAX_QUEUE`）时 `enqueue` 抛 `QueueFull`。
+  env `JARVIS_LOCAL_SCHEDULER_MAX_QUEUE`）时 `enqueue` 抛 `QueueFull`。
 * 租约（lease）心跳：**只在 handler 显式调用 `heartbeat()` 时续期**，不再每 tick
   全量刷新；本进程正在执行的 job 不会被自己的周期回收误判为崩溃。
 * 幂等入队：同一 `job_key` 在 active 状态（pending/running/retry_wait）内唯一；
@@ -66,7 +66,7 @@ logger = logging.getLogger(__name__)
 
 # 当前正在执行的 job id（handler 调 ``scheduler.heartbeat()`` 时用来续租）。
 _CURRENT_JOB_ID: contextvars.ContextVar[Optional[int]] = contextvars.ContextVar(
-    "liuhao_local_job_id", default=None
+    "jarvis_local_job_id", default=None
 )
 
 PENDING = "pending"
@@ -98,7 +98,7 @@ class QueueFull(RuntimeError):
     def __init__(self, active: int, limit: int) -> None:
         super().__init__(
             f"local scheduler queue is full ({active}/{limit}); "
-            "increase LIUHAO_LOCAL_SCHEDULER_MAX_QUEUE or drain the queue"
+            "increase JARVIS_LOCAL_SCHEDULER_MAX_QUEUE or drain the queue"
         )
         self.active = active
         self.limit = limit
@@ -158,62 +158,62 @@ _NEW_COLUMNS: Dict[str, str] = {
 def default_scheduler_db() -> str:
     """调度库落点：与 tasks.db / reminders.db / outbox 共用同一套解析。
 
-    优先级 ``LIUHAO_LOCAL_SCHEDULER_DB`` → ``LIUHAO_DATA_DIR`` →
-    ``LIUHAO_WORKSPACE_ROOT`` → ``~/.liuhao/queue``；旧位置有数据时由
+    优先级 ``JARVIS_LOCAL_SCHEDULER_DB`` → ``JARVIS_DATA_DIR`` →
+    ``JARVIS_WORKSPACE_ROOT`` → ``~/.jarvis/queue``；旧位置有数据时由
     ``resolve_queue_file`` 用 SQLite backup API 迁移到数据根并校验行数，
     迁移失败继续用旧库，绝不以空库启动。
     """
     from src.tasks._queue_paths import resolve_queue_file
 
     return resolve_queue_file(
-        "local_scheduler.db", env_var="LIUHAO_LOCAL_SCHEDULER_DB"
+        "local_scheduler.db", env_var="JARVIS_LOCAL_SCHEDULER_DB"
     )
 
 
 def default_max_concurrency() -> int:
-    raw = os.environ.get("LIUHAO_LOCAL_SCHEDULER_CONCURRENCY")
+    raw = os.environ.get("JARVIS_LOCAL_SCHEDULER_CONCURRENCY")
     if not raw:
         return DEFAULT_MAX_CONCURRENCY
     try:
         value = int(raw)
     except ValueError as exc:
         raise ValueError(
-            f"LIUHAO_LOCAL_SCHEDULER_CONCURRENCY must be an integer, got {raw!r}"
+            f"JARVIS_LOCAL_SCHEDULER_CONCURRENCY must be an integer, got {raw!r}"
         ) from exc
     if value < 1:
-        raise ValueError("LIUHAO_LOCAL_SCHEDULER_CONCURRENCY must be >= 1")
+        raise ValueError("JARVIS_LOCAL_SCHEDULER_CONCURRENCY must be >= 1")
     return value
 
 
 def default_max_queue() -> int:
-    """``LIUHAO_LOCAL_SCHEDULER_MAX_QUEUE`` (default 5000, min 1)."""
-    raw = os.environ.get("LIUHAO_LOCAL_SCHEDULER_MAX_QUEUE")
+    """``JARVIS_LOCAL_SCHEDULER_MAX_QUEUE`` (default 5000, min 1)."""
+    raw = os.environ.get("JARVIS_LOCAL_SCHEDULER_MAX_QUEUE")
     if not raw:
         return DEFAULT_MAX_QUEUE
     try:
         value = int(raw)
     except ValueError as exc:
         raise ValueError(
-            f"LIUHAO_LOCAL_SCHEDULER_MAX_QUEUE must be an integer, got {raw!r}"
+            f"JARVIS_LOCAL_SCHEDULER_MAX_QUEUE must be an integer, got {raw!r}"
         ) from exc
     if value < 1:
-        raise ValueError("LIUHAO_LOCAL_SCHEDULER_MAX_QUEUE must be >= 1")
+        raise ValueError("JARVIS_LOCAL_SCHEDULER_MAX_QUEUE must be >= 1")
     return value
 
 
 def default_job_timeout_seconds() -> float:
-    """``LIUHAO_LOCAL_SCHEDULER_JOB_TIMEOUT`` (seconds, default 300, min 0.1)."""
-    raw = os.environ.get("LIUHAO_LOCAL_SCHEDULER_JOB_TIMEOUT")
+    """``JARVIS_LOCAL_SCHEDULER_JOB_TIMEOUT`` (seconds, default 300, min 0.1)."""
+    raw = os.environ.get("JARVIS_LOCAL_SCHEDULER_JOB_TIMEOUT")
     if not raw:
         return DEFAULT_JOB_TIMEOUT_SECONDS
     try:
         value = float(raw)
     except ValueError as exc:
         raise ValueError(
-            f"LIUHAO_LOCAL_SCHEDULER_JOB_TIMEOUT must be a number, got {raw!r}"
+            f"JARVIS_LOCAL_SCHEDULER_JOB_TIMEOUT must be a number, got {raw!r}"
         ) from exc
     if value <= 0:
-        raise ValueError("LIUHAO_LOCAL_SCHEDULER_JOB_TIMEOUT must be > 0")
+        raise ValueError("JARVIS_LOCAL_SCHEDULER_JOB_TIMEOUT must be > 0")
     return value
 
 
@@ -222,14 +222,14 @@ _FALSY = {"0", "false", "no", "off", "disabled"}
 
 
 def local_scheduler_enabled() -> bool:
-    """``LIUHAO_LOCAL_SCHEDULER`` (default on). Unknown values fail loudly."""
-    raw = (os.environ.get("LIUHAO_LOCAL_SCHEDULER") or "1").strip().lower()
+    """``JARVIS_LOCAL_SCHEDULER`` (default on). Unknown values fail loudly."""
+    raw = (os.environ.get("JARVIS_LOCAL_SCHEDULER") or "1").strip().lower()
     if raw in _TRUTHY:
         return True
     if raw in _FALSY:
         return False
     raise ValueError(
-        f"LIUHAO_LOCAL_SCHEDULER must be one of {sorted(_TRUTHY | _FALSY)}, got {raw!r}"
+        f"JARVIS_LOCAL_SCHEDULER must be one of {sorted(_TRUTHY | _FALSY)}, got {raw!r}"
     )
 
 
@@ -261,7 +261,7 @@ def _default_audit(action: str, outcome: str, details: Dict[str, Any]) -> None:
 
         log_event(
             AuditEventType.STATE_CHANGE,
-            "liuhao-scheduler",
+            "jarvis-scheduler",
             AuditScope.L1,
             outcome,
             details={"action": action, **details},

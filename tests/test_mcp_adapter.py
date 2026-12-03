@@ -331,9 +331,9 @@ class TestSecretRedaction:
 
 
 class TestMCPServerMode:
-    """把鎏灏现有工具反向暴露为 MCP Server。"""
+    """把贾维斯现有工具反向暴露为 MCP Server。"""
 
-    async def test_server_lists_and_calls_liuhao_tools(self):
+    async def test_server_lists_and_calls_jarvis_tools(self):
         server = build_mcp_server("tester", status_fn=lambda: {"provider": "test-provider"})
         tools = await server.list_tools()
         names = {t.name for t in tools}

@@ -153,7 +153,7 @@ class GitHubClient:
 
         headers = {
             "Accept": "application/vnd.github+json",
-            "User-Agent": "liuhao-osi/0.1",
+            "User-Agent": "jarvis-osi/0.1",
         }
         if self._token:
             headers["Authorization"] = f"Bearer {self._token}"

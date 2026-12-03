@@ -1,5 +1,5 @@
 """
-Sandbox Backend Abstract Interface for LiuHao AI OS
+Sandbox Backend Abstract Interface for Jarvis AI OS
 
 Defines the contract all sandbox backends must implement.
 Supports: gVisor (runsc), Docker, subprocess fallback.
@@ -28,7 +28,7 @@ class ExecutionStatus(str, Enum):
     """一次执行的**结果性质** —— `success: bool` 表达不了的那部分。
 
     `success` 只有两个值，于是「被拒绝」「不支持」「后端没装」全都被压成 False，
-    与「真的跑了但失败」无法区分。鎏灏要的不是"执行失败"，而是"我们明确地、有
+    与「真的跑了但失败」无法区分。贾维斯要的不是"执行失败"，而是"我们明确地、有
     理由地不执行" —— 这两件事的下游处理完全不同，压成一个布尔就是谎报。
     """
     SUCCESS = "success"              # 真的执行了，并成功

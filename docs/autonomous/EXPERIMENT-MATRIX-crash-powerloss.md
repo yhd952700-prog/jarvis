@@ -6,12 +6,12 @@
 touches `src/` or `audit_store.db`).
 **Environment (MEASURED):**
 - Windows 10 Pro, Python 3.13.14 (managed venv
-  `D:/LiuHao-Data/UserRoot/.workbuddy/binaries/python/envs/default`),
+  `D:/Jarvis-Data/UserRoot/.workbuddy/binaries/python/envs/default`),
   SQLite 3.53.1.
 - Every experiment uses a THROWAWAY database in the OS temp directory
-  (`tempfile.TemporaryDirectory`, prefix `liuhao_crash_`). Nothing in the repo
+  (`tempfile.TemporaryDirectory`, prefix `jarvis_crash_`). Nothing in the repo
   or any evidence file was read or written.
-- The durability grade is set by `LIUHAO_AUDIT_SYNCHRONOUS` (FULL default;
+- The durability grade is set by `JARVIS_AUDIT_SYNCHRONOUS` (FULL default;
   NORMAL = WAL, fsync only at checkpoint — a KNOWN, DOCUMENTED trade-off, not a
   bug).
 
@@ -180,7 +180,7 @@ measurement of a real power cut.
 ## 4. Reproduce
 
 ```bat
-D:\LiuHao-Data\UserRoot\.workbuddy\binaries\python\envs\default\Scripts\python.exe ^
+D:\Jarvis-Data\UserRoot\.workbuddy\binaries\python\envs\default\Scripts\python.exe ^
     scripts/experiment_crash_powerloss.py
 ```
 

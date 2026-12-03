@@ -26,7 +26,7 @@ branch), with a grant issued for ``rm report.txt`` in
   re-submitted command        differs from what the human saw        verdict
   ==========================  ===================================  ======
   identical                                              (control)  allow
-  same command, cwd=/etc/liuhao                       different dir  ALLOW
+  same command, cwd=/etc/jarvis                       different dir  ALLOW
   same command, cwd=/                                          root      ALLOW
   same command, cwd=None                                     no dir      ALLOW
   + requires ['fs.delete','net.admin']                 MORE power    ALLOW

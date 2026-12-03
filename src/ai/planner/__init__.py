@@ -1,4 +1,4 @@
-"""LLM-Powered Planning Engine for LiuHao AI OS.
+"""LLM-Powered Planning Engine for Jarvis AI OS.
 
 This module replaces the regex-based GoalDecomposer with a true LLM-powered
 planning system that can:

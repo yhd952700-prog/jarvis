@@ -1,4 +1,4 @@
-# LIUHAO X v3.0 — 12 Kernel 接口定义
+# Jarvis v3.0 — 12 Kernel 接口定义
 
 > ⚠️ **Kernel 计数漂移**：本文撰写时基于 **12 Kernel**。当前权威为 **14 Kernel**（新增 security / audit / plugin），以 [`spec/KERNEL-CANON.md`](../spec/KERNEL-CANON.md) 为准。文中出现的 "12 Kernel" 属历史快照，不作为现状依据。
 
@@ -361,7 +361,7 @@ verified = logger.verify_integrity(
 
 ## 5. 签字
 
-**起草人**：LiuHao AI OS Development Team  
+**起草人**：Jarvis AI OS Development Team  
 **日期**：2026-09-05  
 **状态**：DRAFT - 待用户确认后进入 REVIEW  
 **下一步**：用户确认 → 进入 REVIEW → 最终确认 → Integration

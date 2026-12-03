@@ -33,7 +33,7 @@ from typing import Any, Dict, Mapping, Optional, Tuple
 
 from .errors import UpgradeError
 
-CONTRACT_SCHEMA = "liuhao.console-contract/1"
+CONTRACT_SCHEMA = "jarvis.console-contract/1"
 CONTRACT_RELPATH = "console/console-contract.json"
 INDEX_RELPATH = "console/index.html"
 BACKEND_SOURCE_RELPATH = "src/gateway/contract.py"

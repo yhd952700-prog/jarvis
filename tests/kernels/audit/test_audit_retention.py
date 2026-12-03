@@ -18,13 +18,13 @@ from src.kernels.audit import verification as _verification
 
 
 def _store(tmp_path, monkeypatch, **env):
-    monkeypatch.setenv("LIUHAO_AUDIT_RETENTION_ENABLED", "1")
+    monkeypatch.setenv("JARVIS_AUDIT_RETENTION_ENABLED", "1")
     # Small, deterministic policy so a test can reach the floor quickly.
-    monkeypatch.setenv("LIUHAO_AUDIT_RETENTION_DAYS", "0")
-    monkeypatch.setenv("LIUHAO_AUDIT_RETENTION_MAX_ROWS", "50")
-    monkeypatch.setenv("LIUHAO_AUDIT_RETENTION_MAX_BYTES", "0")
-    monkeypatch.setenv("LIUHAO_AUDIT_RETENTION_MIN_KEEP", "10")
-    monkeypatch.setenv("LIUHAO_AUDIT_RETENTION_MAX_DELETE", "50")
+    monkeypatch.setenv("JARVIS_AUDIT_RETENTION_DAYS", "0")
+    monkeypatch.setenv("JARVIS_AUDIT_RETENTION_MAX_ROWS", "50")
+    monkeypatch.setenv("JARVIS_AUDIT_RETENTION_MAX_BYTES", "0")
+    monkeypatch.setenv("JARVIS_AUDIT_RETENTION_MIN_KEEP", "10")
+    monkeypatch.setenv("JARVIS_AUDIT_RETENTION_MAX_DELETE", "50")
     for key, value in env.items():
         monkeypatch.setenv(key, value)
     return AuditStore(str(tmp_path / "audit.db"))
@@ -85,7 +85,7 @@ def test_prefix_prune_keeps_retained_suffix_verifiable(tmp_path, monkeypatch):
 
 
 def test_prune_requires_cut_row_anchor_and_respects_min_keep(tmp_path, monkeypatch):
-    store = _store(tmp_path, monkeypatch, LIUHAO_AUDIT_RETENTION_MIN_KEEP="30")
+    store = _store(tmp_path, monkeypatch, JARVIS_AUDIT_RETENTION_MIN_KEEP="30")
     _log(store, 80)
     store._prune_once()
     floor, _, _ = store._retention_state(store._conn)
@@ -112,12 +112,12 @@ def test_tampering_with_retained_event_is_detected(tmp_path, monkeypatch):
 
 def test_default_policy_does_not_prune_small_history(tmp_path, monkeypatch):
     for name in (
-        "LIUHAO_AUDIT_RETENTION_ENABLED",
-        "LIUHAO_AUDIT_RETENTION_DAYS",
-        "LIUHAO_AUDIT_RETENTION_MAX_ROWS",
-        "LIUHAO_AUDIT_RETENTION_MAX_BYTES",
-        "LIUHAO_AUDIT_RETENTION_MIN_KEEP",
-        "LIUHAO_AUDIT_RETENTION_MAX_DELETE",
+        "JARVIS_AUDIT_RETENTION_ENABLED",
+        "JARVIS_AUDIT_RETENTION_DAYS",
+        "JARVIS_AUDIT_RETENTION_MAX_ROWS",
+        "JARVIS_AUDIT_RETENTION_MAX_BYTES",
+        "JARVIS_AUDIT_RETENTION_MIN_KEEP",
+        "JARVIS_AUDIT_RETENTION_MAX_DELETE",
     ):
         monkeypatch.delenv(name, raising=False)
     store = AuditStore(str(tmp_path / "audit.db"))

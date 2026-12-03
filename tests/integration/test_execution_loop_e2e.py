@@ -1,4 +1,4 @@
-"""End-to-end proof: a human goal really executes through the LIUHAO AI OS.
+"""End-to-end proof: a human goal really executes through the JARVIS AI OS.
 
 Honesty principle: this test proves REAL side effects. No mocks, no fakes.
 
@@ -50,7 +50,7 @@ from src.kernels.audit import get_audit_store
 def _isolate_workspace_and_audit(monkeypatch):
     """Redirect the workspace and the audit DB to throwaway temp paths.
 
-    Both are REDIR-able via env vars (LIUHAO_WORKSPACE_ROOT for the workspace,
+    Both are REDIR-able via env vars (JARVIS_WORKSPACE_ROOT for the workspace,
     AUDIT_DB_PATH for the audit store — see src/kernels/audit/__init__.py:387).
     We also reset the two module-level singletons so a fresh run reads the new
     env (these are lazy globals created on first use).
@@ -59,7 +59,7 @@ def _isolate_workspace_and_audit(monkeypatch):
     aud_dir = tempfile.mkdtemp(prefix="lh_aud_e2e_")
     aud_path = os.path.join(aud_dir, "audit_store.db")
 
-    monkeypatch.setenv("LIUHAO_WORKSPACE_ROOT", ws)
+    monkeypatch.setenv("JARVIS_WORKSPACE_ROOT", ws)
     monkeypatch.setenv("AUDIT_DB_PATH", aud_path)
     # Be explicit about a no-proxy environment so no network call is attempted.
     monkeypatch.setenv("HTTP_PROXY", "")

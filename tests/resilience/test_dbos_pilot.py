@@ -23,9 +23,9 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 def _run(db_dir: Path, *args: str, enabled: bool) -> subprocess.CompletedProcess:
     env = os.environ.copy()
     env["PYTHONPATH"] = str(REPO_ROOT)
-    env.pop("LIUHAO_DBOS_PILOT", None)
+    env.pop("JARVIS_DBOS_PILOT", None)
     if enabled:
-        env["LIUHAO_DBOS_PILOT"] = "1"
+        env["JARVIS_DBOS_PILOT"] = "1"
     return subprocess.run(
         [sys.executable, "-m", "src.resilience.dbos_pilot", "--db-dir", str(db_dir), *args],
         cwd=str(REPO_ROOT),

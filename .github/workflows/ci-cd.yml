@@ -100,17 +100,17 @@ jobs:
     if: always()
     env:
       # C1 HOLD — DEFAULT ARMED, and deliberately NOT hardcoded to "1".
-      # scripts/check_hold_gate.py reads LIUHAO_HOLD: UNSET => exit 0 (HOLD
+      # scripts/check_hold_gate.py reads JARVIS_HOLD: UNSET => exit 0 (HOLD
       # inactive), so a release could proceed with no freeze actually in force
       # (that was the real state: the variable was never set anywhere in
       # .github/). The repo variable wins when present; otherwise default to "1"
       # so the freeze is ON (fail-safe, matching the standing `# HOLD`).
       # Why not a bare "1": lifting the freeze must be a PLATFORM action (set the
-      # repo variable LIUHAO_HOLD=0 in GitHub, which is audit-logged), not a code
+      # repo variable JARVIS_HOLD=0 in GitHub, which is audit-logged), not a code
       # change + deploy. Hardcoding "1" would make lifting the freeze heavier
       # than imposing it and would invite "edit the workflow" as a bypass.
       # Do NOT simplify this to a constant.
-      LIUHAO_HOLD: ${{ vars.LIUHAO_HOLD || '1' }}
+      JARVIS_HOLD: ${{ vars.JARVIS_HOLD || '1' }}
     steps:
       - uses: actions/checkout@v4
       # CRITICAL-5 watchdog: fail loudly if a required upstream did not succeed.
@@ -147,7 +147,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
       - name: Release gate — HOLD control (C1)
-        # C1: LIUHAO_HOLD must hard-abort any release. A truthy value exits
+        # C1: JARVIS_HOLD must hard-abort any release. A truthy value exits
         # non-zero (2) and fails THIS job before the push step below runs, so
         # no image is ever pushed / promoted while HOLD is active.
         run: python scripts/check_hold_gate.py
@@ -155,9 +155,9 @@ jobs:
         # UU-01: separates "P0-8 matrix green" from "GO-ready". Fails (no push)
         # when HC-01 is not COMPLIANT or the deployment does not arm CRITICAL.
         # ORDERING NOTE: the HOLD control above exits 2 while the freeze is armed,
-        # failing the job BEFORE this step. With LIUHAO_HOLD defaulting to armed,
+        # failing the job BEFORE this step. With JARVIS_HOLD defaulting to armed,
         # this GO gate therefore only actually EXECUTES once the freeze is lifted
-        # (LIUHAO_HOLD=0). That is intended — a frozen system should not even
+        # (JARVIS_HOLD=0). That is intended — a frozen system should not even
         # reach the GO decision — but it means "GO ran" implies "HOLD was off".
         run: python scripts/verify_go_readiness.py
       - name: Build and push

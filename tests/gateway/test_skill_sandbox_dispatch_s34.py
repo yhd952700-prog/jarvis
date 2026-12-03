@@ -32,9 +32,9 @@ from src.gateway.skill_store import SkillStore
 def _isolate(tmp_path, monkeypatch):
     workspace = tmp_path / "ws"
     workspace.mkdir(parents=True, exist_ok=True)
-    monkeypatch.setenv("LIUHAO_WORKSPACE_ROOT", str(workspace))
-    monkeypatch.setenv("LIUHAO_DATA_DIR", str(tmp_path / "data"))
-    monkeypatch.setenv("LIUHAO_SKILL_CATALOG_DIR", str(tmp_path / "catalog"))
+    monkeypatch.setenv("JARVIS_WORKSPACE_ROOT", str(workspace))
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("JARVIS_SKILL_CATALOG_DIR", str(tmp_path / "catalog"))
     return tmp_path
 
 

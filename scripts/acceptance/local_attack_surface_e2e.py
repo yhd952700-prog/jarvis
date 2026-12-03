@@ -37,10 +37,10 @@
 
     .\\.venv\\Scripts\\python.exe scripts/acceptance/local_attack_surface_e2e.py
 
-安装副本不在默认 ``%LOCALAPPDATA%\\LiuHao\\data`` 时::
+安装副本不在默认 ``%LOCALAPPDATA%\\Jarvis\\data`` 时::
 
     .\\.venv\\Scripts\\python.exe scripts/acceptance/local_attack_surface_e2e.py \\
-        --installed-data-dir "D:\\somewhere\\LiuHao\\data"
+        --installed-data-dir "D:\\somewhere\\Jarvis\\data"
 
 打包前置门禁（安装副本可能尚未存在）::
 
@@ -893,7 +893,7 @@ def _make_test_pipe(sid_string: str) -> Tuple[str, Any]:
     import win32pipe
     import win32security
 
-    name = rf"\\.\pipe\liuhao-attack-surface-neg-{os.getpid()}-{int(time.time() * 1000)}"
+    name = rf"\\.\pipe\jarvis-attack-surface-neg-{os.getpid()}-{int(time.time() * 1000)}"
     sid = win32security.ConvertStringSidToSid(sid_string)
     dacl = win32security.ACL()
     dacl.AddAccessAllowedAce(
@@ -930,15 +930,15 @@ def _connect_quietly(handle: Any) -> None:
 @contextlib.contextmanager
 def _data_dir_env(data_dir: Path):
     """让本进程的 ``recovery_handoff`` 指向隔离实例的数据目录。"""
-    old = os.environ.get("LIUHAO_DATA_DIR")
-    os.environ["LIUHAO_DATA_DIR"] = str(data_dir)
+    old = os.environ.get("JARVIS_DATA_DIR")
+    os.environ["JARVIS_DATA_DIR"] = str(data_dir)
     try:
         yield
     finally:
         if old is None:
-            os.environ.pop("LIUHAO_DATA_DIR", None)
+            os.environ.pop("JARVIS_DATA_DIR", None)
         else:
-            os.environ["LIUHAO_DATA_DIR"] = old
+            os.environ["JARVIS_DATA_DIR"] = old
 
 
 def _write_handoff(data_dir: Path, principal: str, code: str) -> Path:
@@ -1183,7 +1183,7 @@ def _scan_secret_text(text: str) -> List[str]:
 def _backup_negative_control(report: Report, item: str) -> None:
     """故意造一份含密钥的 payload，扫描器必须全部命中。"""
     bad = {
-        "format": "liuhao.account.backup.v1",
+        "format": "jarvis.account.backup.v1",
         "files": [{"path": "data/model_config.key", "content": ""}],
         "identity": "config/human_identities.json",
         "integrity": "data/integrity.key",
@@ -1299,7 +1299,7 @@ def case_backup_no_secrets(report: Report, inst: Instance, token: str) -> None:
 # ⑧ 卸载残留：受控模拟卸载（不跑 setup.exe）
 # --------------------------------------------------------------------------- #
 
-AUTOSTART_VALUE_NAME = "LiuHaoAIOS"
+AUTOSTART_VALUE_NAME = "JarvisAIOS"
 
 
 def _reg_set(path: str, name: str, value: str) -> None:
@@ -1349,7 +1349,7 @@ def _reg_delete_value(path: str, name: str) -> None:
 
 
 def _reg_delete_tree(path: str) -> None:
-    """递归删除探针自建的注册表根；只用于 ``LiuHaoAcceptance`` 测试键。"""
+    """递归删除探针自建的注册表根；只用于 ``JarvisAcceptance`` 测试键。"""
     import winreg
 
     subs: List[str] = []
@@ -1421,7 +1421,7 @@ class _UninstallFixture:
 
     * **不运行** ``setup.exe`` / ``unins000.exe``，也不碰用户真实的
       ``HKCU\\...\\CurrentVersion\\Run``、真实开始菜单/桌面；
-    * 自启项写在探针专属的 ``HKCU\\Software\\LiuHaoAcceptance\\<token>\\Run``，
+    * 自启项写在探针专属的 ``HKCU\\Software\\JarvisAcceptance\\<token>\\Run``，
       快捷方式写在临时“桌面/开始菜单”目录，进程是探针自起的回环监听进程；
     * 检查逻辑与真实卸载相同：看目录、``data-dir.txt``、快捷方式、卸载键、
       自启值、进程存活、端口占用。真实安装器是否具备等价清理步骤，另由
@@ -1430,12 +1430,12 @@ class _UninstallFixture:
 
     def __init__(self) -> None:
         token = os.urandom(6).hex()
-        self.root = Path(tempfile.mkdtemp(prefix="liuhao-uninstall-"))
-        self.install = self.root / "LiuHao"
-        self.data = self.root / "LiuHaoData"
+        self.root = Path(tempfile.mkdtemp(prefix="jarvis-uninstall-"))
+        self.install = self.root / "Jarvis"
+        self.data = self.root / "JarvisData"
         self.desktop = self.root / "Desktop"
         self.start_menu = self.root / "StartMenu"
-        self.reg_root = rf"Software\LiuHaoAcceptance\{token}"
+        self.reg_root = rf"Software\JarvisAcceptance\{token}"
         self.run_key = self.reg_root + r"\Run"
         self.uninstall_key = self.reg_root + r"\Uninstall"
         self.value_name = AUTOSTART_VALUE_NAME
@@ -1445,9 +1445,9 @@ class _UninstallFixture:
     @property
     def shortcuts(self) -> List[Path]:
         return [
-            self.desktop / "LiuHao.lnk",
-            self.start_menu / "LiuHao.lnk",
-            self.start_menu / "卸载 LiuHao.lnk",
+            self.desktop / "Jarvis.lnk",
+            self.start_menu / "Jarvis.lnk",
+            self.start_menu / "卸载 Jarvis.lnk",
         ]
 
     def setup(self) -> None:
@@ -1455,7 +1455,7 @@ class _UninstallFixture:
         (self.install / "scripts").mkdir()
         (self.install / "assets").mkdir()
         for rel in ("runtime/python.exe", "runtime/pythonw.exe",
-                    "scripts/liuhao_desktop.py", "assets/liuhao.ico"):
+                    "scripts/jarvis_desktop.py", "assets/jarvis.ico"):
             (self.install / rel).write_text("stub", encoding="utf-8")
         (self.install / "data-dir.txt").write_text(str(self.data), encoding="utf-8")
 
@@ -1475,7 +1475,7 @@ class _UninstallFixture:
 
         command = (
             f'"{self.install / "runtime" / "pythonw.exe"}" '
-            f'"{self.install / "scripts" / "liuhao_desktop.py"}" app --open-browser'
+            f'"{self.install / "scripts" / "jarvis_desktop.py"}" app --open-browser'
         )
         _reg_set(self.run_key, self.value_name, command)
         _reg_set(self.uninstall_key, "InstallLocation", str(self.install))
@@ -1585,7 +1585,7 @@ def _residue_problems(
 
 def _installer_spec_text() -> str:
     """读取安装器脚本原文；读不到返回空串（随后所有规格断言判 FAIL）。"""
-    iss = Path(REPO) / "installer" / "liuhao.iss"
+    iss = Path(REPO) / "installer" / "jarvis.iss"
     try:
         return iss.read_text(encoding="utf-8", errors="replace")
     except OSError:
@@ -1633,7 +1633,7 @@ def _installer_spec_audit(text: str) -> Dict[str, bool]:
         )
         is not None,
         "no_manual_reg": "currentversion\\run" not in clean
-        and "liuhaoaios" not in clean,
+        and "jarvisaios" not in clean,
     }
 
 
@@ -1800,7 +1800,7 @@ def run_negative_controls() -> int:
             handle.Close()
 
     leaky = {
-        "format": "liuhao.account.backup.v1",
+        "format": "jarvis.account.backup.v1",
         "files": [{"path": "data/model_config.key", "content": "MIIB..."}],
         "identity": "config/human_identities.json",
         "integrity": "data/integrity.key",
@@ -1848,15 +1848,15 @@ def run_negative_controls() -> int:
 
 def default_installed_data_dir() -> Path:
     base = os.environ.get("LOCALAPPDATA") or str(Path.home())
-    return Path(base) / "LiuHao" / "data"
+    return Path(base) / "Jarvis" / "data"
 
 
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="本机攻击面回归探针")
     parser.add_argument(
         "--installed-data-dir",
-        default=os.environ.get("LIUHAO_INSTALLED_DATA_DIR") or str(default_installed_data_dir()),
-        help="安装副本数据目录（默认 %%LOCALAPPDATA%%\\LiuHao\\data）",
+        default=os.environ.get("JARVIS_INSTALLED_DATA_DIR") or str(default_installed_data_dir()),
+        help="安装副本数据目录（默认 %%LOCALAPPDATA%%\\Jarvis\\data）",
     )
     parser.add_argument(
         "--allow-missing-installed",
@@ -1874,7 +1874,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         return run_negative_controls()
 
     report = Report()
-    inst = Instance("liuhao-attack-surface-")
+    inst = Instance("jarvis-attack-surface-")
     legit: Optional[MockUpstream] = None
     attacker: Optional[MockUpstream] = None
     other: Optional[MockUpstream] = None

@@ -10,7 +10,7 @@
 本向导把同一套首启动作放进一个原生窗口，共五页
 （数据目录 → 管理员账号 → 选择模型 → 完成前请确认 → 自检结果）：
 
-1. 选数据目录（默认 ``D:\\LiuHaoData``，D 盘不可用时回退 ``%LOCALAPPDATA%``）；
+1. 选数据目录（默认 ``D:\\JarvisData``，D 盘不可用时回退 ``%LOCALAPPDATA%``）；
 2. 创建管理员账号与登录密码；
 3. 选择模型：跳过 / 本机 Ollama / 云端 API Key（Key 仍由
    ``src.ai.model_config`` 以 AES-256-GCM 加密落盘，不写明文）；
@@ -21,7 +21,7 @@
    默认模型真的发一次最小请求；必要项通过（模型选「跳过」时标注稍后配置）后
    点「进入控制台」，由启动器拉起网关并打开浏览器。
    （控制台地址显示在状态窗口底部的「控制台：」一行；``config\\current_url.txt``
-   只有源码启动器 ``scripts/start_liuhao.py`` 会写，安装版不生成。）
+   只有源码启动器 ``scripts/start_jarvis.py`` 会写，安装版不生成。）
 
 约束
 ----
@@ -60,19 +60,19 @@ EXIT_OK = 0
 EXIT_CANCELED = 1
 EXIT_UNAVAILABLE = 3
 
-#: 工作台名字出厂默认值（Joseph 这份：贾维斯 / Jarvis）。向导里改了名字
+#: 工作台名字出厂默认值（Hughes 这份：贾维斯 / Jarvis）。向导里改了名字
 #: 就不再是默认值；改完顶栏 / 登录页 / 助手名全都跟着变（见 src/brand.py）。
 from src.brand import BRAND_NAME_EN, BRAND_NAME_ZH  # noqa: E402
 
-DATA_DIR_ENV = "LIUHAO_DATA_DIR"
+DATA_DIR_ENV = "JARVIS_DATA_DIR"
 DATA_DIR_MARKER = APP_ROOT / "data-dir.txt"
 
-DEFAULT_D_DATA_DIR = Path("D:/LiuHaoData")
+DEFAULT_D_DATA_DIR = Path("D:/JarvisData")
 #: D 盘根。单独提出来，验收脚本可以注入一个"不存在 / 不可写"的临时目录，
 #: 不必真的删盘符（见 ``scripts/acceptance/install_no_d_drive_e2e.py``）。
 D_DRIVE_ROOT = Path("D:/")
 
-#: Win32 ``GetDriveTypeW`` 的返回值，与 ``installer/liuhao.iss`` 的可用性判定同义。
+#: Win32 ``GetDriveTypeW`` 的返回值，与 ``installer/jarvis.iss`` 的可用性判定同义。
 DRIVE_REMOVABLE = 2
 DRIVE_REMOTE = 4
 
@@ -101,7 +101,7 @@ CHECK_TIMEOUT_HINT = "自检超时，可以先进入，稍后在系统状态里�
 
 def _local_appdata_data_dir() -> Path:
     base = Path(os.environ.get("LOCALAPPDATA") or (Path.home() / "AppData" / "Local"))
-    return (base / "LiuHao" / "data").resolve()
+    return (base / "Jarvis" / "data").resolve()
 
 
 def _probe_writable(path: Path) -> bool:
@@ -112,7 +112,7 @@ def _probe_writable(path: Path) -> bool:
     """
     try:
         path.mkdir(parents=True, exist_ok=True)
-        probe = path / ".liuhao_write_probe"
+        probe = path / ".jarvis_write_probe"
         probe.write_text("ok", encoding="utf-8")
         probe.unlink()
         return True
@@ -124,12 +124,12 @@ def _fallback_data_dirs() -> list[Path]:
     """D 盘不可用时的候选顺序：用户目录 → 用户主目录 → 公共目录 → 临时目录。"""
     candidates = [_local_appdata_data_dir()]
     home = Path(os.environ.get("USERPROFILE") or Path.home())
-    candidates.append((home / "LiuHaoData").resolve())
+    candidates.append((home / "JarvisData").resolve())
     public = os.environ.get("PUBLIC")
     if public:
-        candidates.append((Path(public) / "LiuHaoData").resolve())
+        candidates.append((Path(public) / "JarvisData").resolve())
     temp = Path(os.environ.get("TEMP") or tempfile.gettempdir())
-    candidates.append((temp / "LiuHao" / "data").resolve())
+    candidates.append((temp / "Jarvis" / "data").resolve())
     return candidates
 
 
@@ -145,12 +145,12 @@ def _d_drive_usable() -> bool:
 
 
 def default_data_dir() -> Path:
-    """首启默认数据目录：D 盘可写就 ``D:\\LiuHaoData``，否则回退用户目录。
+    """首启默认数据目录：D 盘可写就 ``D:\\JarvisData``，否则回退用户目录。
 
-    与 ``installer/liuhao.iss`` 的默认值一致；D 盘不存在（或不可写）时不能让
+    与 ``installer/jarvis.iss`` 的默认值一致；D 盘不存在（或不可写）时不能让
     用户以为数据在 D 盘、实际却失败了。回退到 ``%LOCALAPPDATA%`` 之前会先用
     真写探针确认它可写；如果连它也被组策略/漫游重定向锁住，继续尝试
-    ``%USERPROFILE%\\LiuHaoData``、``%PUBLIC%\\LiuHaoData``、临时目录，
+    ``%USERPROFILE%\\JarvisData``、``%PUBLIC%\\JarvisData``、临时目录，
     保证第一页一定有一个**能写**的预填值，用户不会卡死在起跑线。
     返回值是规范化的**完整绝对路径**，界面直接显示它，用户仍可改选。
     """
@@ -216,7 +216,7 @@ def mask_principal(principal: str) -> str:
     """把用户名收敛成可辨认、但不足以还原身份的写法。
 
     这份日志会随诊断包一起转给外人，用户名属于真实身份信息；排查只需要
-    "看到像谁"和"是不是同一个人"，不需要全文。``liuhao`` -> ``li***``。
+    "看到像谁"和"是不是同一个人"，不需要全文。``jarvis`` -> ``li***``。
     不足 3 个字符时整体掩掉——只留两位就等于把名字全给出去了。
     """
     text = (principal or "").strip()
@@ -362,9 +362,9 @@ def validate_data_dir(raw: str) -> tuple[Path | None, str]:
     text = os.path.expandvars(text)
     candidate = Path(text).expanduser()
     if not candidate.is_absolute():
-        return None, "请填写完整路径（例如 D:\\LiuHaoData）。"
+        return None, "请填写完整路径（例如 D:\\JarvisData）。"
     # 先在"原始输入"上查形式问题：``resolve`` 会把已存在目录的末尾点/空格
-    # 归一化掉（``D:\LiuHaoData.`` 变成 ``D:\LiuHaoData``），那时就查不出来了。
+    # 归一化掉（``D:\JarvisData.`` 变成 ``D:\JarvisData``），那时就查不出来了。
     form_error = _path_form_error(candidate)
     if form_error:
         return None, form_error
@@ -377,7 +377,7 @@ def validate_data_dir(raw: str) -> tuple[Path | None, str]:
         return None, (
             f"路径太长（{len(str(resolved))} 个字符）。Windows 默认只支持 260 个字符"
             "以内的路径（实际可用 259），请把数据目录放到更浅的位置，"
-            "例如 D:\\LiuHaoData。"
+            "例如 D:\\JarvisData。"
         )
     form_error = _path_form_error(resolved)
     if form_error:
@@ -385,8 +385,8 @@ def validate_data_dir(raw: str) -> tuple[Path | None, str]:
     if _inside_program_files(resolved):
         return None, (
             "数据目录不能放在 Program Files / Program Files (x86) 里：系统会做"
-            "写入虚拟化或直接拒绝，装完必然打不开。请改到 D:\\LiuHaoData 或用户"
-            "目录（例如 %LOCALAPPDATA%\\LiuHao\\data）。"
+            "写入虚拟化或直接拒绝，装完必然打不开。请改到 D:\\JarvisData 或用户"
+            "目录（例如 %LOCALAPPDATA%\\Jarvis\\data）。"
         )
 
     try:
@@ -404,7 +404,7 @@ def validate_data_dir(raw: str) -> tuple[Path | None, str]:
 
     try:
         resolved.mkdir(parents=True, exist_ok=True)
-        probe = resolved / ".liuhao_write_probe"
+        probe = resolved / ".jarvis_write_probe"
         probe.write_text("ok", encoding="utf-8")
         probe.unlink()
     except OSError as exc:
@@ -420,7 +420,7 @@ def sync_uninstall_data_dir(data_dir: Path) -> str | None:
 
     安装器在安装结束时会写这个值；用户在首启向导里改了目录，如果不同步，
     下一次覆盖安装就会按旧值回落到旧目录，用户看到的是「升级完东西全没了」。
-    只在真实安装布局下生效（标记文件位于程序目录、且 ``LiuHao.bat`` 存在），
+    只在真实安装布局下生效（标记文件位于程序目录、且 ``Jarvis.bat`` 存在），
     测试/源码模式改写了 ``DATA_DIR_MARKER`` 时不会触碰注册表。
     """
     if os.name != "nt":
@@ -431,7 +431,7 @@ def sync_uninstall_data_dir(data_dir: Path) -> str | None:
             return None
     except OSError:
         return None
-    if not (APP_ROOT / "LiuHao.bat").exists():
+    if not (APP_ROOT / "Jarvis.bat").exists():
         return None
     target = str(Path(data_dir))
     app_root = str(APP_ROOT).rstrip("\\/").lower()
@@ -519,7 +519,7 @@ def check_port(host: str, port: int) -> str | None:
     用 ``port_is_free`` 同时探 IPv4 通配、回环与 IPv6：只绑 ``127.0.0.1``
     的探测会把监听 ``0.0.0.0`` 的占用者误判成空闲。
     """
-    from scripts import start_liuhao as launcher
+    from scripts import start_jarvis as launcher
     from src.desktop.probe import port_is_free
 
     if port_is_free(port, host):
@@ -534,8 +534,8 @@ def check_port(host: str, port: int) -> str | None:
 
 
 def chosen_api_port() -> int | None:
-    """向导里确定的服务端口（``commit`` 成功后会写进 ``LIUHAO_API_PORT``）。"""
-    raw = (os.environ.get("LIUHAO_API_PORT") or "").strip()
+    """向导里确定的服务端口（``commit`` 成功后会写进 ``JARVIS_API_PORT``）。"""
+    raw = (os.environ.get("JARVIS_API_PORT") or "").strip()
     if not raw:
         return None
     try:
@@ -558,7 +558,7 @@ def prepare_store_env(data_dir: Path) -> Path:
     for key, value in installed.data_path_env(Path(data_dir)).items():
         os.environ[key] = str(value)
     key = ensure_integrity_key(data_dir=Path(data_dir))
-    os.environ["LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY"] = key
+    os.environ["JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY"] = key
     return Path(data_dir)
 
 
@@ -589,9 +589,9 @@ def _same_dir(left: Path, right: Path) -> bool:
 
 
 def _env_api_port() -> int:
-    """默认端口：允许运维用 ``LIUHAO_API_PORT`` 覆盖（与启动器保持一致）。"""
+    """默认端口：允许运维用 ``JARVIS_API_PORT`` 覆盖（与启动器保持一致）。"""
     try:
-        return int((os.environ.get("LIUHAO_API_PORT") or "").strip() or 8080)
+        return int((os.environ.get("JARVIS_API_PORT") or "").strip() or 8080)
     except ValueError:
         return 8080
 
@@ -695,7 +695,7 @@ def commit(
     # 换目录时旧密钥不能带过去：新目录要生成自己的密钥，否则两份数据共用一把。
     same_dir = current is not None and _same_dir(current, dir_value)
     if not same_dir:
-        os.environ.pop("LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY", None)
+        os.environ.pop("JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY", None)
 
     try:
         # 程序目录可能只读（装在 Program Files）：目录没变就不要写 marker，
@@ -711,7 +711,7 @@ def commit(
         )
 
     # 工作台改名（只在用户真的起了新名字时写；默认贾维斯不写文件）。
-    # prepare_store_env 已把 LIUHAO_DATA_DIR 指到本次数据目录，所以
+    # prepare_store_env 已把 JARVIS_DATA_DIR 指到本次数据目录，所以
     # workspace_settings.json 正好落在该目录里，随数据目录一起备份/迁移。
     if rename:
         from src.brand import set_workspace_name
@@ -780,7 +780,7 @@ def commit(
     # 让启动器后续使用的正是这次校验通过的端口（不自动顺延）。0 = 由系统挑，
     # 只出现在测试/显式要求里，不往环境变量里写。
     if api_port:
-        os.environ["LIUHAO_API_PORT"] = str(api_port)
+        os.environ["JARVIS_API_PORT"] = str(api_port)
         _persist_api_port(dir_value, api_port)
     clear_current_url(dir_value)
     _write_log(
@@ -849,7 +849,7 @@ def check_port_ready(host: str, port: int) -> CheckResult:
         )
     info = http_json(f"http://{host}:{port}/v1/health", timeout=0.8)
     body = info.get("body") if isinstance(info.get("body"), dict) else {}
-    if info.get("ok") and body.get("service") == "liuhao-gateway":
+    if info.get("ok") and body.get("service") == "jarvis-gateway":
         return CheckResult(
             key="port",
             title="网关端口",
@@ -1079,7 +1079,7 @@ def self_check_log_line(
     data_dir_ok = by_key["data_dir"].ok if "data_dir" in by_key else False
     log_ok, _ = probe_writable(log_dir)
     summary = provider_summary()
-    console_dist = (os.environ.get("LIUHAO_CONSOLE_DIST") or "").strip()
+    console_dist = (os.environ.get("JARVIS_CONSOLE_DIST") or "").strip()
     console_index = str(Path(console_dist) / "index.html") if console_dist else ""
     tray_ok = by_key["tray"].ok if "tray" in by_key else False
     model_state = by_key["model"].code if "model" in by_key else "unknown"
@@ -1177,7 +1177,7 @@ class _WizardWindow:
         self.root.after(400, lambda: self.root.attributes("-topmost", False))
 
         self.dir_var = tk.StringVar(value=str(default_dir))
-        self.principal_var = tk.StringVar(value="liuhao")
+        self.principal_var = tk.StringVar(value="jarvis")
         self.display_var = tk.StringVar(value="")
         self.password_var = tk.StringVar()
         self.confirm_var = tk.StringVar()
@@ -1377,7 +1377,7 @@ class _WizardWindow:
             frame,
             text=(
                 "提示：如果这台电脑没有 D 盘，上面已预填当前用户的目录"
-                "（%LOCALAPPDATA%\\LiuHao\\data）；确认无误可直接点「下一步」，"
+                "（%LOCALAPPDATA%\\Jarvis\\data）；确认无误可直接点「下一步」，"
                 "也可以改成别的可写目录。"
             ),
             fg="#555555", anchor="w", justify="left", wraplength=620,
@@ -1818,7 +1818,7 @@ class _WizardWindow:
                 continue
             self.port = int(value)
             self.port_var.set(str(value))
-            os.environ["LIUHAO_API_PORT"] = str(value)
+            os.environ["JARVIS_API_PORT"] = str(value)
             self._hide_actions()
             if self.committed:
                 # 设置已落盘，只需要把新端口交给启动器，然后重新检测。
@@ -2341,7 +2341,7 @@ def run_wizard(
         message = (
             "无法打开设置窗口。请在正常登录的 Windows 桌面上运行贾维斯；"
             "如果这台电脑没有桌面（例如计划任务 / 远程无桌面会话），"
-            f"请改用命令行方式：\"{APP_ROOT / 'LiuHao.bat'}\" --console\n"
+            f"请改用命令行方式：\"{APP_ROOT / 'Jarvis.bat'}\" --console\n"
             f"日志：{log_path}"
         )
         _emit(message)

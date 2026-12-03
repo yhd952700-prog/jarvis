@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""PROVE that a REAL user can hand LIUHAO real work over REAL HTTP and get a REAL result.
+"""PROVE that a REAL user can hand JARVIS real work over REAL HTTP and get a REAL result.
 
 This is the P6 (End-to-End Execution) operational-closure proof that the
 product-readiness doc could not yet make honestly: it recorded PASS while
@@ -66,7 +66,7 @@ from typing import Any, Dict, List, Optional, Tuple
 # and JWT handler are lazily-constructed singletons that would otherwise latch
 # onto the production paths on first use).
 # --------------------------------------------------------------------------
-_TMP_ROOT = tempfile.mkdtemp(prefix="liuhao_http_closure_")
+_TMP_ROOT = tempfile.mkdtemp(prefix="jarvis_http_closure_")
 WORKSPACE = os.path.join(_TMP_ROOT, "workspace")
 AUDIT_DIR = os.path.join(_TMP_ROOT, "audit")
 AUDIT_DB = os.path.join(AUDIT_DIR, "audit_store.db")
@@ -79,14 +79,14 @@ PRINCIPAL = "http.closure.operator"
 os.makedirs(WORKSPACE, exist_ok=True)
 os.makedirs(AUDIT_DIR, exist_ok=True)
 
-os.environ["LIUHAO_WORKSPACE_ROOT"] = WORKSPACE
+os.environ["JARVIS_WORKSPACE_ROOT"] = WORKSPACE
 os.environ["AUDIT_DB_PATH"] = AUDIT_DB
-os.environ["LIUHAO_HUMAN_IDENTITIES_FILE"] = HUMAN_IDENTITIES_FILE
-os.environ["LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY"] = HUMAN_IDENTITIES_KEY
-os.environ["LIUHAO_AUTH_SECRETS_FILE"] = AUTH_SECRETS_FILE
-os.environ["LIUHAO_JWT_SECRET"] = JWT_SECRET
+os.environ["JARVIS_HUMAN_IDENTITIES_FILE"] = HUMAN_IDENTITIES_FILE
+os.environ["JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY"] = HUMAN_IDENTITIES_KEY
+os.environ["JARVIS_AUTH_SECRETS_FILE"] = AUTH_SECRETS_FILE
+os.environ["JARVIS_JWT_SECRET"] = JWT_SECRET
 # Ensure the simulated path is OFF so the fail-closed contract is exercised.
-os.environ.pop("LIUHAO_ALLOW_SIMULATED_EXECUTION", None)
+os.environ.pop("JARVIS_ALLOW_SIMULATED_EXECUTION", None)
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if REPO_ROOT not in sys.path:
@@ -311,13 +311,13 @@ def check_auth_gate(client: httpx.Client, token: str) -> Dict[str, str]:
           f"status={bare.status_code} body={bare.text[:180]}")
 
     bogus = client.post(
-        "/v1/goals", json=body, headers={"X-Liuhao-Token": "Bearer not-a-real-token"}
+        "/v1/goals", json=body, headers={"X-Jarvis-Token": "Bearer not-a-real-token"}
     )
     check("AUTH: POST /v1/goals with a garbage token is rejected with 401",
           bogus.status_code == 401,
           f"status={bogus.status_code} body={bogus.text[:180]}")
 
-    headers = {"X-Liuhao-Token": f"Bearer {token}"}
+    headers = {"X-Jarvis-Token": f"Bearer {token}"}
     probe = client.post("/v1/goals", json=body, headers=headers)
     check("AUTH: the same request WITH the minted token is accepted (not 401)",
           probe.status_code == 200,
@@ -506,7 +506,7 @@ def check_replan_honesty(client: httpx.Client, headers: Dict[str, str]) -> None:
 
 def main() -> int:
     print("=" * 78)
-    print("LIUHAO P6 -- REAL HTTP END-TO-END CLOSURE")
+    print("JARVIS P6 -- REAL HTTP END-TO-END CLOSURE")
     print("=" * 78)
     print(f"python        : {PYTHON}")
     print(f"temp root     : {_TMP_ROOT}")

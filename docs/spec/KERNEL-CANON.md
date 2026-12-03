@@ -1,4 +1,4 @@
-# LIUHAO X v3.0 — Kernel 权威清单（KERNEL CANON）
+# Jarvis v3.0 — Kernel 权威清单（KERNEL CANON）
 
 > **本文件是 Kernel 的唯一权威来源。任何文档与本文件冲突时，以本文件为准。**
 > 依据：`src/kernels/` 实际代码
@@ -20,7 +20,7 @@
 | `src/kernels/` **注册表**（运行时 `KERNEL_ENTRIES`） | **14** | ← 唯一真实来源 |
 | `src/kernels/` **目录数**（`ls -d src/kernels/*/`） | **15** | 多出 `retention/`（HD-06 子系统，**非注册内核**，见 §0.5） |
 | `implementation-status.UNRELIABLE.yaml` | 13（声明 14） | 漏 plugin |
-| `liuhao-x-kernels-interface.md` | 12 | 漏 security、plugin；多列了 audit 进 12 个 |
+| `jarvis-x-kernels-interface.md` | 12 | 漏 security、plugin；多列了 audit 进 12 个 |
 | MS:§6 | 12 | 漏 audit、plugin |
 | `capability-registry.yaml` | 14（2026-09-06 已同步） | ✅ 现已含 security/audit/plugin |
 | `Architect-Architecture-v3.0.md` §4 | 12 | **完全不同的命名体系**（K01–K12） |
@@ -135,7 +135,7 @@ DL:§115  →  Plugin Registry（第 14 个）
 
 ### 由此解释两份文档为何各错一半
 
-- `liuhao-x-kernels-interface.md` 把 **audit 算进十二**，漏了 security 与 plugin
+- `jarvis-x-kernels-interface.md` 把 **audit 算进十二**，漏了 security 与 plugin
 - MS:§6 把 **security 算进十二**，漏了 audit 与 plugin
 - 两者都漏了 **plugin**（因为 §115 在更后面，容易被忽略）
 
@@ -241,7 +241,7 @@ v1.0 用的是那组失真数字，导致"`execution` 是最大模块"这一结�
 1. **新增 kernel**：必须先在本文件登记，并说明它不归属于现有 14 个中的任何一个。
    登记的同时必须把它加进 `src/kernels/_registry.py` 的 `KERNEL_ENTRIES`；**只加目录
    不加注册表**就会重演`retention/` 造成的"目录数 ≠ 内核数"歧义（本文件 §0.5）。
-2. **修改 kernel 接口**：同步更新 `liuhao-x-kernels-interface.md` 与 `capability-registry.yaml`。
+2. **修改 kernel 接口**：同步更新 `jarvis-x-kernels-interface.md` 与 `capability-registry.yaml`。
 3. **引用 kernel**：代码内一律用 `src/kernels/<name>` 路径，不要用 K01–K12 编号。
 4. **文档引用**：其他文档提到 kernel 时，链接到本文件，不要各自维护清单。
 5. **行数不是身份**：本文件 §1 的行数列是**证据**，不是定义，且会随代码变动过时。

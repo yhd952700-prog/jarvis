@@ -13,9 +13,9 @@ imperative form:
 Before this file *neither* existed:
 
   * ``tests/test_check_hold_gate.py`` proves the gate's own truth table
-    (``LIUHAO_HOLD=1`` -> non-zero) but never exercises the override channel;
+    (``JARVIS_HOLD=1`` -> non-zero) but never exercises the override channel;
   * ``tests/scripts/test_derive_audit_view.py`` proves the D22 tool on a
-    synthetic source but never under an active ``LIUHAO_HOLD``;
+    synthetic source but never under an active ``JARVIS_HOLD``;
   * ``tests/scripts/test_verify_critical5_hold_arming.py`` grades CI wiring,
     not the freeze's interaction with the human-sovereignty channel.
 
@@ -78,13 +78,13 @@ def _load_script_module(tag: str, path: Path):
 
 @pytest.fixture
 def hold_active(monkeypatch):
-    """Put the whole process under an ACTIVE HOLD (``LIUHAO_HOLD=1``).
+    """Put the whole process under an ACTIVE HOLD (``JARVIS_HOLD=1``).
 
     A value of ``1`` is truthy for ``check_hold_gate.evaluate`` and therefore
     means "release blocked" -- the freeze is genuinely in force for the duration
     of the test. ``monkeypatch`` restores the environment afterwards.
     """
-    monkeypatch.setenv("LIUHAO_HOLD", "1")
+    monkeypatch.setenv("JARVIS_HOLD", "1")
     return "1"
 
 
@@ -123,7 +123,7 @@ def test_hold_active_blocks_release(hold_active):
     """
     proc = subprocess.run(
         [sys.executable, str(GATE)],
-        env={**os.environ, "LIUHAO_HOLD": "1"},
+        env={**os.environ, "JARVIS_HOLD": "1"},
         capture_output=True,
         text=True,
     )

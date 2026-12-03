@@ -45,7 +45,7 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))  # required by tests/test_guardrail_scripts.py
 
 # Deterministic: test the DEFAULT (pid) identity model, the production posture.
-os.environ["LIUHAO_AUDIT_LEASE_IDENTITY"] = "pid"
+os.environ["JARVIS_AUDIT_LEASE_IDENTITY"] = "pid"
 
 from src.kernels.audit import AuditEventType, AuditScope, AuditStore  # noqa: E402
 from src.kernels.audit.fencing import (  # noqa: E402
@@ -116,7 +116,7 @@ def run_fence_check(db_path: str) -> None:
 
 
 def main() -> int:
-    with tempfile.TemporaryDirectory(prefix="liuhao-fence-gate-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="jarvis-fence-gate-") as tmp:
         db_path = str(Path(tmp) / "audit.db")
         try:
             run_fence_check(db_path)

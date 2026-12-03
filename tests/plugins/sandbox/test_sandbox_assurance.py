@@ -102,7 +102,7 @@ def test_assure_skips_when_trusted_code():
 
 def test_assure_env_arming(monkeypatch):
     mgr = _FakeManager(available=set())
-    monkeypatch.setenv("LIUHAO_SANDBOX_ENFORCE", "on")
+    monkeypatch.setenv("JARVIS_SANDBOX_ENFORCE", "on")
     try:
         assure_sandbox_isolation(mgr, risk_tier="HIGH")  # enforce from env
         assert False, "env-armed HIGH must deny"

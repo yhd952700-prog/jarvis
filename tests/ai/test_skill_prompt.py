@@ -170,8 +170,8 @@ def test_reads_real_stores_when_records_not_passed(tmp_path, monkeypatch):
     之前模块误用 ``SkillStore.list()``（不存在），被 try/except 吞掉后表现为
     "永远没有技能"。这条测试走真实存储层，防止再退化。
     """
-    monkeypatch.setenv("LIUHAO_WORKSPACE_ROOT", str(tmp_path))
-    monkeypatch.setenv("LIUHAO_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("JARVIS_WORKSPACE_ROOT", str(tmp_path))
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path / "data"))
     from src.gateway.skill_bindings import SkillBindingStore
     from src.gateway.skill_store import SkillStore
 

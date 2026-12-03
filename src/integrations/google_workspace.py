@@ -4,15 +4,15 @@
 * Gmail REST API v1（``https://gmail.googleapis.com/gmail/v1``），
   OAuth 2.0 Bearer 鉴权；
 * Google Calendar API v3（``https://www.googleapis.com/calendar/v3``），
-  同一个 OAuth 令牌、同一套 Google 账号（跟 Joseph 的 Gmail/日历一套）。
+  同一个 OAuth 令牌、同一套 Google 账号（跟 Hughes 的 Gmail/日历一套）。
 
 凭证（Gmail，见 ``docs/connections-routes.md``）：
 * 首选连接中心 gmail 连接：设置页 → 连接 → Gmail 点连接、浏览器点
   允许之后，refresh token 由连接中心保管，access token 过期自动刷新，
   长期可用，不用手动贴 token。本模块不存 refresh token、不代他登录。
-* 后备环境变量 ``LIUHAO_GOOGLE_ACCESS_TOKEN`` — Google OAuth access token
+* 后备环境变量 ``JARVIS_GOOGLE_ACCESS_TOKEN`` — Google OAuth access token
   （部署环境里填；access token 会过期，长期用请走上面那条连接中心路）。
-* ``LIUHAO_GOOGLE_CALENDAR_ID`` — 日历 ID，默认 ``primary``。
+* ``JARVIS_GOOGLE_CALENDAR_ID`` — 日历 ID，默认 ``primary``。
   （日历仍只认环境变量，不走连接中心 gmail 凭据——gmail scope 调不了
   Calendar API。）
 
@@ -35,8 +35,8 @@ GMAIL_BASE = "https://gmail.googleapis.com/gmail/v1"
 CALENDAR_BASE = "https://www.googleapis.com/calendar/v3"
 
 #: 凭证环境变量（只判断“配了没有”，永远不读出、不记录、不返回 token 本身）。
-GOOGLE_ACCESS_TOKEN_ENV = "LIUHAO_GOOGLE_ACCESS_TOKEN"
-GOOGLE_CALENDAR_ID_ENV = "LIUHAO_GOOGLE_CALENDAR_ID"
+GOOGLE_ACCESS_TOKEN_ENV = "JARVIS_GOOGLE_ACCESS_TOKEN"
+GOOGLE_CALENDAR_ID_ENV = "JARVIS_GOOGLE_CALENDAR_ID"
 
 
 class NotConfiguredError(RuntimeError):
@@ -103,13 +103,13 @@ def google_status(center: Any = None) -> Dict[str, Any]:
         "setup_steps": [
             "在 Google Cloud 控制台建一个 OAuth 客户端（Web 应用类型），"
             "打开 Gmail API；把 client_id / client_secret 填进部署环境的 "
-            "LIUHAO_GOOGLE_OAUTH_CLIENT_ID / LIUHAO_GOOGLE_OAUTH_CLIENT_SECRET。",
+            "JARVIS_GOOGLE_OAUTH_CLIENT_ID / JARVIS_GOOGLE_OAUTH_CLIENT_SECRET。",
             "在设置页 → 连接 → Gmail 点“连接”，浏览器里点“允许”"
             "（info@ 账号）；refresh token 由连接中心保管、过期自动续，"
             "长期可用。",
             "（后备）也可以把 access token 直接填进部署环境的 "
-            "LIUHAO_GOOGLE_ACCESS_TOKEN，但它约 1 小时过期，长期用请走上面那条。",
-            "（可选）要读的不是主日历时，把日历 ID 填进 LIUHAO_GOOGLE_CALENDAR_ID，默认 primary。",
+            "JARVIS_GOOGLE_ACCESS_TOKEN，但它约 1 小时过期，长期用请走上面那条。",
+            "（可选）要读的不是主日历时，把日历 ID 填进 JARVIS_GOOGLE_CALENDAR_ID，默认 primary。",
         ],
     }
 
@@ -127,7 +127,7 @@ def _require_token(token: Optional[str], center: Any = None, service_id: Optiona
             return value
         raise NotConfiguredError(
             "Google 账号还没接通：请先在设置 → 连接里完成 Google 授权"
-            "（或填 LIUHAO_GOOGLE_ACCESS_TOKEN），再读邮件/日历。"
+            "（或填 JARVIS_GOOGLE_ACCESS_TOKEN），再读邮件/日历。"
         )
     if service_id:
         center_token = _center_token(service_id, center)
@@ -137,7 +137,7 @@ def _require_token(token: Optional[str], center: Any = None, service_id: Optiona
     if not value:
         raise NotConfiguredError(
             "Google 账号还没接通：请先在设置 → 连接里完成 Google 授权"
-            "（或填 LIUHAO_GOOGLE_ACCESS_TOKEN），再读邮件/日历。"
+            "（或填 JARVIS_GOOGLE_ACCESS_TOKEN），再读邮件/日历。"
         )
     return value
 
@@ -158,7 +158,7 @@ class GmailClient:
     """Gmail API v1 的最小客户端：读新邮件、发邮件（都走官方接口）。
 
     token 顺序：显式传入 > 连接中心 gmail 连接（过期自动 refresh）>
-    环境变量 LIUHAO_GOOGLE_ACCESS_TOKEN（后备）。``center`` 供测试注入；
+    环境变量 JARVIS_GOOGLE_ACCESS_TOKEN（后备）。``center`` 供测试注入；
     不传时用默认连接中心。
     """
 
@@ -231,7 +231,7 @@ class GmailClient:
 
 
 #: 默认进待办规则：主题或发件人命中关键词 → 记一条待办草稿（等确认才建任务）。
-#: 规则只“认出来”，不自动执行、不自动回信；回信永远要 Joseph 自己点。
+#: 规则只“认出来”，不自动执行、不自动回信；回信永远要 Hughes 自己点。
 DEFAULT_MAIL_RULES: List[Dict[str, Any]] = [
     {
         "id": "todo-keywords",

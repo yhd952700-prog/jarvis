@@ -13,7 +13,7 @@
 * **不编数字**：台账读不到、版式对不上时如实报「读不到」，进度与
   异常只来自真实读数；无异常时如实报平安，绝不凑数。
 * **不新造调度器**：每日作业走既有 ``LocalScheduler``
-  （``liuhao.content_patrol.daily``），处理器跑完按日自续排。
+  （``jarvis.content_patrol.daily``），处理器跑完按日自续排。
 
 ## 台账数据源接口与真台账接驳口径（配置项，如实标注）
 
@@ -30,7 +30,7 @@
 
 真台账（``~/workspace/goals/`` 下的发布台账类 Excel）版式各异
 （标题行在前、列名随表而变），**接驳为配置项**：把台账路径写进
-环境变量 ``LIUHAO_CONTENT_PATROL_LEDGER``（或构造时传 ``path``）
+环境变量 ``JARVIS_CONTENT_PATROL_LEDGER``（或构造时传 ``path``）
 即可巡检；某张表列名不在关键词表内时，本 Bot 会如实报「版式未
 映射」而不是猜数字——扩关键词表即可接驳，不改引擎。
 
@@ -38,7 +38,7 @@
 
 1. **停摆 stalled**：条目未完成（已完成数 < 计划数，或状态不是
    完成类），且最后活动时间距巡检时刻超过 ``stall_days`` 天
-   （默认 2 天，``LIUHAO_CONTENT_PATROL_STALL_DAYS`` 可调）。
+   （默认 2 天，``JARVIS_CONTENT_PATROL_STALL_DAYS`` 可调）。
    证据 = 最后活动日期 + 已停摆天数 + 该条目完成/计划数。
    没有最后活动时间的条目不判停摆（无证据不判）。
 2. **计数不符 count_mismatch**，三条子判据任一命中即报：
@@ -79,21 +79,21 @@ from zoneinfo import ZoneInfo
 from src.common.engines import data_dir
 from src.tasks.briefing import BRIEFING_TIMEZONE
 
-logger = logging.getLogger("liuhao.tasks.content_patrol")
+logger = logging.getLogger("jarvis.tasks.content_patrol")
 
 #: 本地排程器作业名（local_handlers 注册；与晨间简报同一命名先例）。
-CONTENT_PATROL_JOB = "liuhao.content_patrol.daily"
-CONTENT_PATROL_KEY_PREFIX = "liuhao.content_patrol.daily"
+CONTENT_PATROL_JOB = "jarvis.content_patrol.daily"
+CONTENT_PATROL_KEY_PREFIX = "jarvis.content_patrol.daily"
 
 #: 台账路径覆盖变量（配置项：真台账接驳只改这一处）。
-LEDGER_PATH_ENV = "LIUHAO_CONTENT_PATROL_LEDGER"
+LEDGER_PATH_ENV = "JARVIS_CONTENT_PATROL_LEDGER"
 #: 存档目录覆盖变量；默认 data/content_patrols。
-ARCHIVE_DIR_ENV = "LIUHAO_CONTENT_PATROL_DIR"
+ARCHIVE_DIR_ENV = "JARVIS_CONTENT_PATROL_DIR"
 #: 每日巡检时刻（本地时区整点）覆盖变量；默认上午 9 点（晨间简报之后）。
-PATROL_HOUR_ENV = "LIUHAO_CONTENT_PATROL_HOUR"
+PATROL_HOUR_ENV = "JARVIS_CONTENT_PATROL_HOUR"
 DEFAULT_PATROL_HOUR = 9
 #: 停摆判据阈值（天）覆盖变量；默认 2 天。
-STALL_DAYS_ENV = "LIUHAO_CONTENT_PATROL_STALL_DAYS"
+STALL_DAYS_ENV = "JARVIS_CONTENT_PATROL_STALL_DAYS"
 DEFAULT_STALL_DAYS = 2
 
 STATUS_OK = "ok"
@@ -528,7 +528,7 @@ ExcelLedgerSource = FileLedgerSource
 
 
 def default_ledger_path() -> Optional[Path]:
-    """台账路径配置项：``LIUHAO_CONTENT_PATROL_LEDGER``；未配置返回 None。"""
+    """台账路径配置项：``JARVIS_CONTENT_PATROL_LEDGER``；未配置返回 None。"""
     raw = (os.environ.get(LEDGER_PATH_ENV) or "").strip()
     return Path(raw).expanduser() if raw else None
 

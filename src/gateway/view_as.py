@@ -3,7 +3,7 @@
 以前 ViewAs 只是前端模拟：``App.tsx`` 把写按钮禁掉，但 Owner 的令牌本身
 仍是 Owner 的，直接调接口照样能写。本模块让只读在后端成立：
 
-* 前端开着 ViewAs 时，所有请求带 ``X-Liuhao-View-As: <目标账号>`` 头
+* 前端开着 ViewAs 时，所有请求带 ``X-Jarvis-View-As: <目标账号>`` 头
   （``apps/console/console/src/lib/auth.ts`` 的 ``tokenHeaders`` 统一带）；
 * :class:`ViewAsReadOnlyMiddleware`（挂在 ``main.py``）在路由之前拦截：
   写方法（非 GET/HEAD/OPTIONS）一律 403 ``VIEW_AS_READ_ONLY`` + 审计；
@@ -25,7 +25,7 @@ from typing import Any, Callable, Dict, Optional
 
 from fastapi import HTTPException
 
-from .account_context import VIEW_AS_HEADER, validate_view_as, view_as_target_var
+from .account_context import LEGACY_VIEW_AS_HEADER, VIEW_AS_HEADER, validate_view_as, view_as_target_var
 from .policy import _human_claims, extract_bearer_token
 
 logger = logging.getLogger(__name__)
@@ -78,7 +78,7 @@ def _caller_from_token(request_headers: Dict[str, str]) -> Optional[str]:
     ``require_bearer_payload`` 按原口径返回，这里不抢先定性。
     """
     token = extract_bearer_token(
-        request_headers.get("x-liuhao-token"), request_headers.get("authorization")
+        request_headers.get("x-jarvis-token"), request_headers.get("authorization")
     )
     if not token:
         return None
@@ -114,7 +114,7 @@ async def _send_json_error(
 class ViewAsReadOnlyMiddleware:
     """ViewAs 只读中间件（纯 ASGI，挂在路由之前）。
 
-    只在 ``X-Liuhao-View-As`` 请求头出现时生效；没有该头的请求原样放行，
+    只在 ``X-Jarvis-View-As`` 请求头（旧头 ``X-Liuhao-View-As`` 亦可）出现时生效；没有该头的请求原样放行，
     ViewAs 关闭时零影响。
     """
 
@@ -129,7 +129,7 @@ class ViewAsReadOnlyMiddleware:
             k.decode("latin-1").lower(): v.decode("latin-1")
             for k, v in scope.get("headers") or []
         }
-        target = (headers.get(VIEW_AS_HEADER.lower()) or "").strip()
+        target = (headers.get(VIEW_AS_HEADER.lower()) or headers.get(LEGACY_VIEW_AS_HEADER.lower()) or "").strip()
         if not target:
             await self.app(scope, receive, send)
             return

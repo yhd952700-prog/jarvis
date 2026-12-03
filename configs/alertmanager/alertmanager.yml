@@ -1,4 +1,4 @@
-# AlertManager Configuration for LiuHao AI OS
+# AlertManager Configuration for Jarvis AI OS
 global:
   resolve_timeout: 5m
 
@@ -19,14 +19,14 @@ route:
 receivers:
 - name: 'default'
   email_config:
-    from: 'alerts@liuhao-ai-os.local'
-    to: 'dev-team@liuhao-ai-os.local'
+    from: 'alerts@jarvis-ai-os.local'
+    to: 'dev-team@jarvis-ai-os.local'
 - name: 'critical-alerts'
   email_config:
-    from: 'alerts@liuhao-ai-os.local'
-    to: 'on-call@liuhao-ai-os.local'
+    from: 'alerts@jarvis-ai-os.local'
+    to: 'on-call@jarvis-ai-os.local'
 
-# LiuHao AI OS specific alerts
+# Jarvis AI OS specific alerts
 alerts:
   # Provider failure alert
   - alert: ProviderFailure

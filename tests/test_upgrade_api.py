@@ -27,7 +27,7 @@ from src.upgrade.filemanifest import build_file_manifest_for_zip
 def _setup_app(root: Path, version: str = "0.1.0") -> Path:
     root.mkdir(parents=True, exist_ok=True)
     (root / "pyproject.toml").write_text(
-        f'[project]\nname = "liuhao-ai-os"\nversion = "{version}"\n',
+        f'[project]\nname = "jarvis-ai-os"\nversion = "{version}"\n',
         encoding="utf-8",
     )
     (root / "src").mkdir(exist_ok=True)
@@ -60,10 +60,10 @@ def _release(
 ) -> dict:
     release_dir.mkdir(parents=True, exist_ok=True)
     files = files or {
-        "pyproject.toml": f'[project]\nname = "liuhao-ai-os"\nversion = "{version}"\n',
+        "pyproject.toml": f'[project]\nname = "jarvis-ai-os"\nversion = "{version}"\n',
         "src/app.py": "VALUE = 2\n",
     }
-    artifact = f"liuhao-{version}.zip"
+    artifact = f"jarvis-{version}.zip"
     zip_path = release_dir / artifact
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as archive:
         for name, content in files.items():
@@ -76,7 +76,7 @@ def _release(
         "files": build_file_manifest_for_zip(zip_path),
         "data_schema_version": DATA_SCHEMA_VERSION,
     }
-    manifest = {"schema": "liuhao.release-manifest/1", "releases": [release]}
+    manifest = {"schema": "jarvis.release-manifest/1", "releases": [release]}
     (release_dir / "release-manifest.json").write_text(
         json.dumps(manifest), encoding="utf-8"
     )
@@ -178,11 +178,11 @@ def test_manager_from_env_reads_the_documented_variables(
     app_root = _setup_app(tmp_path / "app")
     release_dir = tmp_path / "releases"
     _release(release_dir, version="0.2.0")
-    monkeypatch.setenv("LIUHAO_APP_ROOT", str(app_root))
-    monkeypatch.setenv("LIUHAO_UPGRADE_STATE_DIR", str(tmp_path / "state"))
-    monkeypatch.setenv("LIUHAO_UPGRADE_BACKUP_ROOT", str(tmp_path / "backups"))
-    monkeypatch.setenv("LIUHAO_UPGRADE_RELEASE_DIR", str(release_dir))
-    monkeypatch.delenv("LIUHAO_DATA_DIR", raising=False)
+    monkeypatch.setenv("JARVIS_APP_ROOT", str(app_root))
+    monkeypatch.setenv("JARVIS_UPGRADE_STATE_DIR", str(tmp_path / "state"))
+    monkeypatch.setenv("JARVIS_UPGRADE_BACKUP_ROOT", str(tmp_path / "backups"))
+    monkeypatch.setenv("JARVIS_UPGRADE_RELEASE_DIR", str(release_dir))
+    monkeypatch.delenv("JARVIS_DATA_DIR", raising=False)
 
     manager = build_manager_from_env()
     try:
@@ -430,12 +430,12 @@ def test_gateway_mounts_upgrade_router_behind_the_human_gate(
 
     # 生产 manager 从环境变量构建；把安装根/状态/备份都指到临时目录，
     # 避免用例在仓库 ``data/`` 里留下真实升级状态。
-    monkeypatch.setenv("LIUHAO_APP_ROOT", str(tmp_path / "app"))
-    monkeypatch.setenv("LIUHAO_DATA_DIR", str(tmp_path / "data"))
-    monkeypatch.setenv("LIUHAO_UPGRADE_STATE_DIR", str(tmp_path / "state"))
-    monkeypatch.setenv("LIUHAO_UPGRADE_BACKUP_ROOT", str(tmp_path / "backups"))
-    monkeypatch.delenv("LIUHAO_UPGRADE_RELEASE_DIR", raising=False)
-    monkeypatch.delenv("LIUHAO_UPGRADE_MANIFEST_URL", raising=False)
+    monkeypatch.setenv("JARVIS_APP_ROOT", str(tmp_path / "app"))
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("JARVIS_UPGRADE_STATE_DIR", str(tmp_path / "state"))
+    monkeypatch.setenv("JARVIS_UPGRADE_BACKUP_ROOT", str(tmp_path / "backups"))
+    monkeypatch.delenv("JARVIS_UPGRADE_RELEASE_DIR", raising=False)
+    monkeypatch.delenv("JARVIS_UPGRADE_MANIFEST_URL", raising=False)
 
     app = get_app()
     paths = app.openapi().get("paths", {})

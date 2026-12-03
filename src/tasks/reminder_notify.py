@@ -13,7 +13,7 @@
 ``MultiNotifier`` 会依次尝试所有通道，任一通道成功即视为"用户看到了"，
 并逐通道记录结果，失败原因写进投递记录（可在"失败提醒"里查到）。
 
-测试与无桌面环境可用 ``LIUHAO_REMINDER_OS_NOTIFY=0`` 关掉托盘气泡，
+测试与无桌面环境可用 ``JARVIS_REMINDER_OS_NOTIFY=0`` 关掉托盘气泡，
 只保留控制台通道（不影响产品默认行为）。
 """
 
@@ -61,13 +61,13 @@ class Notifier(Protocol):
 def maybe_test_crash(point: str) -> None:
     """仅测试/冒烟：在指定投递阶段模拟进程硬死。
 
-    ``LIUHAO_TEST_FAULT_FILE`` 指向一个文本文件，内容是要命中的点
+    ``JARVIS_TEST_FAULT_FILE`` 指向一个文本文件，内容是要命中的点
     （``before_notify`` / ``during_notify`` / ``after_notify``）。命中后先打印
     ``FAULT_READY`` 再卡住，等外部 ``kill -9``（超时则硬退出）。未设置该环境
     变量或内容不匹配时**什么都不做**，生产行为零变化。
     """
 
-    path = os.environ.get("LIUHAO_TEST_FAULT_FILE")
+    path = os.environ.get("JARVIS_TEST_FAULT_FILE")
     if not path:
         return
     try:
@@ -90,7 +90,7 @@ def default_reminder_outbox() -> str:
 
     return resolve_queue_file(
         "reminders_outbox.jsonl",
-        env_var="LIUHAO_REMINDER_OUTBOX",
+        env_var="JARVIS_REMINDER_OUTBOX",
         kind="text",
     )
 
@@ -215,7 +215,7 @@ class WindowsBalloonNotifier:
         if self._script_path and os.path.exists(self._script_path):
             return self._script_path
         directory = tempfile.gettempdir()
-        path = os.path.join(directory, f"liuhao_reminder_balloon_{os.getpid()}.ps1")
+        path = os.path.join(directory, f"jarvis_reminder_balloon_{os.getpid()}.ps1")
         self._sweep_stale_scripts(directory, keep=path)
         with open(path, "w", encoding="utf-8") as handle:
             handle.write(_PS_SCRIPT)
@@ -230,7 +230,7 @@ class WindowsBalloonNotifier:
         except OSError:
             return
         for name in candidates:
-            if not name.startswith("liuhao_reminder_balloon_") or not name.endswith(
+            if not name.startswith("jarvis_reminder_balloon_") or not name.endswith(
                 ".ps1"
             ):
                 continue
@@ -271,7 +271,7 @@ class WindowsBalloonNotifier:
                 return
             self._worker = threading.Thread(
                 target=self._drain,
-                name="liuhao-reminder-balloon",
+                name="jarvis-reminder-balloon",
                 daemon=True,
             )
             self._worker.start()
@@ -310,7 +310,7 @@ class WindowsBalloonNotifier:
         # 气泡标题/正文有长度限制，超长会被系统截断甚至拒绝。
         payload = {"title": str(title)[:63], "body": str(body)[:255]}
         handle, payload_path = tempfile.mkstemp(
-            prefix=f"liuhao_reminder_{os.getpid()}_", suffix=".json"
+            prefix=f"jarvis_reminder_{os.getpid()}_", suffix=".json"
         )
         os.close(handle)
         try:
@@ -425,7 +425,7 @@ def build_default_notifier(outbox_path: Optional[str] = None) -> MultiNotifier:
 
 
 def _os_notify_enabled() -> bool:
-    raw = (os.environ.get("LIUHAO_REMINDER_OS_NOTIFY") or "1").strip().lower()
+    raw = (os.environ.get("JARVIS_REMINDER_OS_NOTIFY") or "1").strip().lower()
     return raw in _TRUTHY
 
 

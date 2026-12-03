@@ -1,4 +1,4 @@
-"""Model Gateway for LiuHao AI OS — Phase 4
+"""Model Gateway for Jarvis AI OS — Phase 4
 
 Implements:
 - Provider Adapter: Wraps various AI model providers

@@ -1,5 +1,5 @@
 """
-Perception / Observation / World Model for LiuHao AI OS (MASTER-SPEC 29-31).
+Perception / Observation / World Model for Jarvis AI OS (MASTER-SPEC 29-31).
 
 §29 Perception ("ADA eyes"): turns Vision/Image/Video/Audio/Document/Browser/Screen
     input into a uniform understanding signal.

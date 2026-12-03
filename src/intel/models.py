@@ -37,7 +37,7 @@ class FetchStatus(StrEnum):
 
 
 class GapStatus(StrEnum):
-    """候选仓库能力 vs 鎏灏现有能力。
+    """候选仓库能力 vs 贾维斯现有能力。
 
     四态与 ``docs/capability-map.md`` 一一对应：真接线 / 半成品 / 假实现 /
     完全没有。``FAKE`` 是阶段二新增的第四态，不能并入 ``MISSING``：假实现
@@ -182,7 +182,7 @@ class AdvisoryRecord:
 
 @dataclass
 class GapRecord:
-    """osi_gap_analysis：候选 → 鎏灏现有能力对照（附真实文件路径）。"""
+    """osi_gap_analysis：候选 → 贾维斯现有能力对照（附真实文件路径）。"""
 
     repo_url: str
     capability: str

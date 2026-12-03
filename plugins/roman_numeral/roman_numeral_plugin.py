@@ -1,5 +1,5 @@
 """
-Roman Numeral Plugin for LiuHao AI OS
+Roman Numeral Plugin for Jarvis AI OS
 
 Provides integer to Roman numeral conversion, Roman to integer,
 validation, arithmetic, extended numerals, and year conversion.
@@ -109,7 +109,7 @@ class RomanNumeralPlugin(BasePlugin):
             name="roman-numeral",
             version="1.0.0",
             description="Roman numeral conversion, validation, arithmetic, and year conversion",
-            author="LiuHao AI OS Team",
+            author="Jarvis AI OS Team",
             categories=["math", "conversion", "historical"],
             keywords=["roman", "numeral", "conversion", "number", "ancient", "year"],
             requires_internet=False,

@@ -1,5 +1,5 @@
 """
-Changelog Management Plugin for LiuHao AI OS
+Changelog Management Plugin for Jarvis AI OS
 
 Provides Keep a Changelog format support, version bumping (semver),
 adding entries, releasing new versions, and changelog validation.
@@ -107,7 +107,7 @@ class ChangelogPlugin(BasePlugin):
             name="changelog",
             version="1.0.0",
             description="Changelog management with Keep a Changelog format and semver",
-            author="LiuHao AI OS Team",
+            author="Jarvis AI OS Team",
             categories=["development", "utility", "versioning"],
             keywords=["changelog", "semver", "version", "release", "keepachangelog"],
             requires_internet=False,

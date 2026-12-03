@@ -22,10 +22,10 @@ from src.security.jwt_handler import MAX_ACCESS_TTL_SECONDS
 @pytest.fixture
 def client(monkeypatch, tmp_path):
     """隔离身份库后启动真实 app。"""
-    monkeypatch.setenv("LIUHAO_HUMAN_IDENTITIES_BACKEND", "file")
-    monkeypatch.setenv("LIUHAO_HUMAN_IDENTITIES_FILE", str(tmp_path / "humans.json"))
+    monkeypatch.setenv("JARVIS_HUMAN_IDENTITIES_BACKEND", "file")
+    monkeypatch.setenv("JARVIS_HUMAN_IDENTITIES_FILE", str(tmp_path / "humans.json"))
     monkeypatch.setenv(
-        "LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY", "gateway-hardening-test-key"
+        "JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY", "gateway-hardening-test-key"
     )
     import src.kernels.identity as identity_module
 

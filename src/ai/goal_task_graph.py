@@ -1,5 +1,5 @@
 """
-Goal → Task Graph Module for LiuHao AI OS
+Goal → Task Graph Module for Jarvis AI OS
 
 Provides goal decomposition, task chain generation, and execution workflow management.
 Supports dependency resolution, circular dependency detection, and parallel execution.
@@ -42,7 +42,7 @@ from ..knowledge.memory import create_memory_manager, MemoryTier
 from .observability import observe
 # The kernel layer is audited via @kernel_action (Policy Controlled + Audited +
 # Observable). Importing it here follows the existing src/ai -> src/kernels
-# dependency pattern (src/ai/agent_runtime.py, src/ai/liuhao.py already do so).
+# dependency pattern (src/ai/agent_runtime.py, src/ai/jarvis.py already do so).
 from src.kernels._crosscutting import kernel_action
 
 
@@ -925,7 +925,7 @@ Example output format:
     def _default_state_path() -> str:
         """Default location for the persisted planner state.
 
-        ``LIUHAO_WORKSPACE_ROOT`` > ``LIUHAO_DATA_DIR`` > repo-root fallback
+        ``JARVIS_WORKSPACE_ROOT`` > ``JARVIS_DATA_DIR`` > repo-root fallback
         (see ``src.common.data_paths``), so isolation runs never write to the
         shared development tree.
         """

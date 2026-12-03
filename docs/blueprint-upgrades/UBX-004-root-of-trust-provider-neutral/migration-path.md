@@ -3,7 +3,7 @@
 ## 1. Rollout Steps
 1. 抽象 `RootOfTrustProvider` 接口，落地 `local` 默认实现。
 2. 在所有封印路径加 `provider` + `self_attested` 字段（local ⇒ `true`）。
-3. 接入 `LIUHAO_TSA_PROVIDER` 配置；`rfc3161/tpm` 留骨架。
+3. 接入 `JARVIS_TSA_PROVIDER` 配置；`rfc3161/tpm` 留骨架。
 4. 触发 HUMAN DECISION：最终生产 provider 选型（GOVERNANCE §3）。
 
 ## 2. Compatibility

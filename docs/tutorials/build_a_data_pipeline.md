@@ -1,6 +1,6 @@
 # 构建数据流水线
 
-本教程将带你使用 LiuHao AI OS 的流水线系统构建一个完整的数据处理流水线。
+本教程将带你使用 Jarvis AI OS 的流水线系统构建一个完整的数据处理流水线。
 
 ---
 
@@ -18,7 +18,7 @@
 
 ## 前置条件
 
-- LiuHao AI OS 服务运行中
+- Jarvis AI OS 服务运行中
 - Python SDK 已安装
 - 一些示例数据（CSV/JSON 文件）
 
@@ -65,7 +65,7 @@ date,product,category,region,sales,quantity,profit
 """
 简单数据流水线：读取 CSV → 清洗 → 验证 → 输出 JSON
 """
-from liuhao.pipelines import PipelineBuilder
+from jarvis.pipelines import PipelineBuilder
 
 # 构建流水线
 pipeline = (
@@ -181,7 +181,7 @@ python simple_pipeline.py
 """
 AI 增强流水线：产品描述自动生成
 """
-from liuhao.pipelines import PipelineBuilder
+from jarvis.pipelines import PipelineBuilder
 
 # 产品数据
 products = [
@@ -262,7 +262,7 @@ print(f"⏱️  总耗时: {result.duration_seconds:.2f}s")
 """
 分支流水线：按产品类别分别处理
 """
-from liuhao.pipelines import PipelineBuilder
+from jarvis.pipelines import PipelineBuilder
 
 pipeline = (
     PipelineBuilder(name="分类处理流水线")
@@ -298,7 +298,7 @@ pipeline = (
 """
 聚合流水线：合并多份数据
 """
-from liuhao.pipelines import PipelineBuilder
+from jarvis.pipelines import PipelineBuilder
 
 pipeline = (
     PipelineBuilder(name="数据合并流水线")
@@ -346,7 +346,7 @@ pipeline = (
 ### 5.1 错误处理策略
 
 ```python
-from liuhao.pipelines import PipelineBuilder
+from jarvis.pipelines import PipelineBuilder
 
 pipeline = (
     PipelineBuilder(name="错误处理示例")

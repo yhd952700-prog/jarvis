@@ -1,5 +1,5 @@
 {
-  "schema": "liuhao-bench-baseline/v1",
+  "schema": "jarvis-bench-baseline/v1",
   "default_profile": "Windows|py3.12.14|Intel64_Family_6_Model_63_Stepping_2,_GenuineIntel|t24|quick",
   "profiles": {
     "Windows|py3.12.14|Intel64_Family_6_Model_63_Stepping_2,_GenuineIntel|t24|quick": {

@@ -139,14 +139,14 @@ _KEY_REQUIRED_PROVIDERS = frozenset(
 )
 
 #: 驾驶舱构建产物目录的覆盖变量（与网关 ``console_static`` 同一契约）。
-_CONSOLE_DIST_ENV = "LIUHAO_CONSOLE_DIST"
+_CONSOLE_DIST_ENV = "JARVIS_CONSOLE_DIST"
 
 #: 每条故障结论给非开发者的下一步动作。只对 detected / inconclusive 输出，
 #: 让"看不懂 evidence 的人"也知道该点什么、该找谁。
 _NEXT_STEPS = {
     "service_not_running": "点托盘菜单的「重新启动服务」；仍失败就点「生成诊断包」，把 zip 发给技术支持。",
     "installation_incomplete": "用同一个安装包重新安装（或重新解压）补齐缺失文件；若杀毒软件隔离了文件，先从隔离区恢复。",
-    "directory_not_writable": "把数据目录改到当前用户可写的位置（例如 %LOCALAPPDATA%\\LiuHao\\data），或让管理员给该目录写权限。",
+    "directory_not_writable": "把数据目录改到当前用户可写的位置（例如 %LOCALAPPDATA%\\Jarvis\\data），或让管理员给该目录写权限。",
     "port_conflict": "在任务管理器结束占用该端口的程序后重试；不确定是哪个程序时，生成诊断包，ports.json 会写明进程名和 PID。",
     "model_key_invalid": "打开「系统设置 → 模型与 Key」，重新填写 Key 并点「测试」。",
     "model_network_unreachable": "检查网络、代理和防火墙，确认能访问模型服务地址后重试。",
@@ -169,7 +169,7 @@ _CORE_REQUIRED_ENTRIES = (
     ("config/logging.yaml", "file"),
 )
 _INSTALLED_REQUIRED_ENTRIES = (
-    ("LiuHao.bat", "file"),
+    ("Jarvis.bat", "file"),
     ("runtime/python.exe", "file"),
     ("console/index.html", "file"),
 )
@@ -240,13 +240,13 @@ _LOG_TEXT_SIGNALS = (
         ),
     ),
 )
-#: 进程命令行里出现这些入口才算是本产品进程（避免把路径里带 liuhao 的无关进程也算进来）。
+#: 进程命令行里出现这些入口才算是本产品进程（避免把路径里带 jarvis 的无关进程也算进来）。
 _APP_PROCESS_MARKERS = (
     "src.gateway",
     "src.desktop",
-    "liuhao_desktop",
+    "jarvis_desktop",
     "launch_installed",
-    "start_liuhao",
+    "start_jarvis",
     "first_run_wizard",
 )
 
@@ -320,7 +320,7 @@ def _collect_log_retention(log_dir: Path) -> dict[str, Any]:
 
 
 def _collect_logs(log_dir: Path) -> dict[str, str]:
-    """收集最近日志（含 ``liuhao.log.1`` 之类的轮转文件），并附截断说明。
+    """收集最近日志（含 ``jarvis.log.1`` 之类的轮转文件），并附截断说明。
 
     ``*.log.bak-*`` 是用户按提示留下的改名备份：它是证据，但不能再被收进包，
     否则"改名后复导"会失败。``error.log`` 在包内显示为 ``issue.log``，
@@ -405,7 +405,7 @@ def _listening_owners() -> dict[int, dict[str, Any]]:
             "process": name,
             "command": command[:200],
             # 是贾维斯自己占的端口就不是"冲突"，诊断结论必须能区分这两件事。
-            "app_related": name.lower().startswith("liuhao")
+            "app_related": name.lower().startswith("jarvis")
             or any(marker in haystack for marker in _APP_PROCESS_MARKERS),
         }
     return owners
@@ -517,7 +517,7 @@ def _collect_processes(expected_port: int | None = None) -> dict[str, Any]:
             except (psutil.NoSuchProcess, psutil.AccessDenied):
                 continue
             haystack = f"{name} {command}".lower()
-            if not name.lower().startswith("liuhao") and not any(
+            if not name.lower().startswith("jarvis") and not any(
                 marker in haystack for marker in _APP_PROCESS_MARKERS
             ):
                 continue
@@ -724,10 +724,10 @@ def _probe_directory_writable(path: Path) -> dict[str, Any]:
         except OSError as exc:
             payload["error"] = {**_probe_error(exc, path, "create_directory"), "missing": True}
             return payload
-    probe = path / f".liuhao-diag-{os.getpid()}-{time.time_ns()}.tmp"
+    probe = path / f".jarvis-diag-{os.getpid()}-{time.time_ns()}.tmp"
     try:
         with open(probe, "wb") as handle:
-            handle.write(b"liuhao diagnostics writable probe")
+            handle.write(b"jarvis diagnostics writable probe")
         payload["writable"] = True
     except OSError as exc:
         payload["error"] = _probe_error(exc, path, "write_temp_file")
@@ -743,8 +743,8 @@ def probe_directory_writable(path: str | Path) -> dict[str, Any]:
 
 
 def _install_mode(base: Path) -> str:
-    """安装版看 ``LiuHao.bat`` / ``runtime``；源码树两者都没有。"""
-    if (base / "LiuHao.bat").is_file() or (base / "runtime").is_dir():
+    """安装版看 ``Jarvis.bat`` / ``runtime``；源码树两者都没有。"""
+    if (base / "Jarvis.bat").is_file() or (base / "runtime").is_dir():
         return "installed"
     return "source"
 
@@ -808,7 +808,7 @@ def _collect_installation(
         "logs_dir_write_probe": logs_write,
         "launcher_log_present": _safe_is_file(log_dir / "launcher.log"),
         "key_files": {
-            "launcher_bat": (base / "LiuHao.bat").is_file(),
+            "launcher_bat": (base / "Jarvis.bat").is_file(),
             "data_dir_marker": (base / "data-dir.txt").is_file(),
             "console_index": (base / "console" / "index.html").is_file(),
         },
@@ -819,7 +819,7 @@ def _collect_installation(
 def _read_providers() -> dict[str, Any]:
     """只读打开模型配置库，**只取名称/类型/模型/地址与"有没有填 Key"**，从不解密密钥。"""
     db_path = Path(
-        os.environ.get("LIUHAO_MODEL_CONFIG_DB")
+        os.environ.get("JARVIS_MODEL_CONFIG_DB")
         or resolve_data_dir() / "model_registry.sqlite3"
     )
     if not _safe_is_file(db_path):
@@ -1125,7 +1125,7 @@ def _collect_db_check(data_dir: Path) -> dict[str, Any]:
 
 def _configured_api_port(default: int = 8080) -> int:
     """与 ``GatewayService`` 同一优先级：环境变量 > 持久化配置 > 默认端口。"""
-    raw = (os.environ.get("LIUHAO_API_PORT") or "").strip()
+    raw = (os.environ.get("JARVIS_API_PORT") or "").strip()
     if raw:
         try:
             return int(raw)
@@ -1143,7 +1143,7 @@ def _configured_api_port(default: int = 8080) -> int:
 def _error_text(exc: BaseException | None) -> str | None:
     if exc is None:
         return None
-    stage = getattr(exc, "liuhao_probe_step", None)
+    stage = getattr(exc, "jarvis_probe_step", None)
     detail = f"{type(exc).__name__}: {exc}"
     if stage:
         detail += f"（停在这一步：{stage}）"
@@ -1158,13 +1158,13 @@ def _exc_detail(exc: BaseException | None) -> dict[str, Any] | None:
         "type": type(exc).__name__,
         "errno": getattr(exc, "errno", None),
         "winerror": getattr(exc, "winerror", None),
-        "stage": getattr(exc, "liuhao_probe_step", None),
+        "stage": getattr(exc, "jarvis_probe_step", None),
         "message": _mask_drive_paths(f"{type(exc).__name__}: {exc}")[:200],
     }
 
 
 def _free_bytes_with_seam(path: Path) -> int | None:
-    """数据目录所在卷的剩余字节；``LIUHAO_DIAG_FREE_BYTES`` 仅供演练注入。
+    """数据目录所在卷的剩余字节；``JARVIS_DIAG_FREE_BYTES`` 仅供演练注入。
 
     "磁盘满"无法在用户机器上真造（要先把盘写满），所以加一个**只影响读数**的
     演练开关：注入后 ``startup_check.json.data_free_bytes`` 就是该值，结论仍然
@@ -1173,7 +1173,7 @@ def _free_bytes_with_seam(path: Path) -> int | None:
     """
     from ..observability.boot_report import free_bytes
 
-    injected = (os.environ.get("LIUHAO_DIAG_FREE_BYTES") or "").strip()
+    injected = (os.environ.get("JARVIS_DIAG_FREE_BYTES") or "").strip()
     if injected:
         try:
             return max(0, int(injected))
@@ -1250,7 +1250,7 @@ def _collect_startup_check(
     if not data_ok:
         actions.append(
             "数据目录不可写：授予写权限，或把数据目录改到 "
-            "%LOCALAPPDATA%\\LiuHao\\data，并检查安全软件拦截"
+            "%LOCALAPPDATA%\\Jarvis\\data，并检查安全软件拦截"
         )
     if not log_ok:
         actions.append(
@@ -1575,7 +1575,7 @@ def service_guidance(
             "service": "网关：启动失败（数据目录不可写）",
             "next": (
                 "数据目录需要写入权限。请换到当前用户可写的位置"
-                "（例如 %LOCALAPPDATA%\\LiuHao\\data），或让管理员授予写权限，"
+                "（例如 %LOCALAPPDATA%\\Jarvis\\data），或让管理员授予写权限，"
                 "然后点「重新启动服务」。"
             ),
         }
@@ -1640,7 +1640,7 @@ def _build_diagnosis(
         for probe in probes
         if probe.get("reachable")
         and isinstance(probe.get("body"), dict)
-        and probe["body"].get("service") == "liuhao-gateway"
+        and probe["body"].get("service") == "jarvis-gateway"
     ]
     reachable = [probe for probe in probes if probe.get("reachable")]
     if expected_port and "gateway_for_port" in processes:
@@ -2157,7 +2157,7 @@ def _build_summary(
             + "，程序无法保存数据或日志"
         )
         if "数据目录" in failed_labels:
-            action = "把数据目录改到 %LOCALAPPDATA%\\LiuHao\\data，然后重启贾维斯。"
+            action = "把数据目录改到 %LOCALAPPDATA%\\Jarvis\\data，然后重启贾维斯。"
         else:
             action = "把日志目录改到当前用户可写的位置，然后重启贾维斯。"
         extra_actions.extend(
@@ -2252,7 +2252,7 @@ def _build_summary(
     elif status("service_not_running") == "detected":
         port = startup_check.get("port") or "候选端口"
         conclusion = f"网关没有启动：端口 {port} 上没有 /v1/health 响应，也没有发现网关进程"
-        action = "打开 logs/liuhao.log 与 logs/launcher.log 的末尾 50 行，找最后一个 evt= 事件。"
+        action = "打开 logs/jarvis.log 与 logs/launcher.log 的末尾 50 行，找最后一个 evt= 事件。"
         extra_actions.extend(
             [
                 "点托盘菜单的「重新启动服务」试一次",
@@ -2268,13 +2268,13 @@ def _build_summary(
             titles = "、".join(str(item.get("title") or item.get("id")) for item in inconclusive[:3])
             conclusion = (
                 f"无法确定：未发现确定故障，但有 {len(inconclusive)} 项无法判定（{titles}）；"
-                "需要人工看 logs/liuhao.log 与 logs/error.log 最近的 evt= 事件"
+                "需要人工看 logs/jarvis.log 与 logs/error.log 最近的 evt= 事件"
             )
             action = "按 diagnosis.json 里对应 check 的 next_step 补做一次验证。"
         else:
             conclusion = (
                 "本地检查一切正常（端口、目录、数据库、静态资源、模型配置都通过），"
-                "但无法确定具体原因：需要人工看 logs/liuhao.log 最近的 evt=llm.call.failed 与 logs/error.log"
+                "但无法确定具体原因：需要人工看 logs/jarvis.log 最近的 evt=llm.call.failed 与 logs/error.log"
             )
             action = "复现一次问题后立刻重新生成诊断包（日志里会出现失败事件）。"
 
@@ -2348,9 +2348,9 @@ _README = BRAND_LOCKUP + """ · 一键诊断包
 结论判不出来时会明确写"无法确定，需要人工看 logs/ 里的哪个文件"。
 
 `<数据目录>` / `<日志目录>` 就是你机器上正在使用的两个目录：默认
-`%LOCALAPPDATA%\\LiuHao\\data`（日志在其下的 `logs` 子目录），安装时改过目录的
-以「关于」页显示的数据目录为准。例如 `<日志目录>/liuhao.log` 就是该目录下真实
-存在的 `liuhao.log`，可以直接打开。其它路径写成 `<本地路径>/<最后两段>`，
+`%LOCALAPPDATA%\\Jarvis\\data`（日志在其下的 `logs` 子目录），安装时改过目录的
+以「关于」页显示的数据目录为准。例如 `<日志目录>/jarvis.log` 就是该目录下真实
+存在的 `jarvis.log`，可以直接打开。其它路径写成 `<本地路径>/<最后两段>`，
 按最后两段在你自己的磁盘上查找即可；相对写法（如 `logs/error.log`）同理。
 
 这是由 `python -m src.desktop diagnose` 生成的排查材料，**服务未启动时同样可用**，仅包含：
@@ -2389,7 +2389,7 @@ __COMPLETENESS__
 N 是包内文件数，M 是被剔除的数量；N + M 就是本次计划收集的文件总数。
 
 日志上限：最多 8 份、每份只保留尾部 200 行且不超过 200KB，轮转文件
-（如 liuhao.log.1）一并采集；超出部分不会进入诊断包，完整原文仍留在本机。
+（如 jarvis.log.1）一并采集；超出部分不会进入诊断包，完整原文仍留在本机。
 
 明确**不包含**（这是设计而非承诺）：
   * 任何数据库文件（.db / .sqlite / .sqlite3）及其 WAL/SHM
@@ -2463,10 +2463,10 @@ def create_bundle(
     """
     base = Path(root or REPO_ROOT)
     runtime_data_dir = resolve_data_dir()
-    # 日志目录与运行期日志落点保持同一契约：显式 ``LIUHAO_LOG_DIR`` 优先，
+    # 日志目录与运行期日志落点保持同一契约：显式 ``JARVIS_LOG_DIR`` 优先，
     # 否则 ``<data>/logs``。以前写死 ``<data>/logs``，隔离实例里诊断包会去探测
     # 一个根本没在用的目录，给出错误的"日志目录可写"结论。
-    logs = Path(log_dir) if log_dir is not None else resolve_log_file("logs/liuhao.log").parent
+    logs = Path(log_dir) if log_dir is not None else resolve_log_file("logs/jarvis.log").parent
     checked_ports = list(ports or DEFAULT_PORTS)
     service = _collect_service_snapshot(base_url)
     expected_port: int | None = None
@@ -2597,7 +2597,7 @@ def create_bundle(
         raise RuntimeError(
             f"诊断包内所有文件都未通过密钥自检（{names}），没有可安全转发的文件。"
             "这是罕见兜底（通常是扫描规则误判或日志残留无法自动脱敏的片段），不是常见故障。"
-            "下一步：先退出贾维斯，把数据目录 logs 下的 liuhao.log、error.log、"
+            "下一步：先退出贾维斯，把数据目录 logs 下的 jarvis.log、error.log、"
             "desktop-gateway.log（以及 .log.1 轮转文件）改名备份——把 .log 改成 "
             ".log.bak-日期，不要直接删除，它们是排查证据；再重新打开并导出。"
             "如果仍被拦，请把这条提示截图发给技术支持。"
@@ -2667,11 +2667,11 @@ def create_bundle(
 def _resolve_output(out_path: str | Path | None) -> Path:
     if out_path is None:
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-        return diagnostics_dir() / f"liuhao-diagnostics-{stamp}.zip"
+        return diagnostics_dir() / f"jarvis-diagnostics-{stamp}.zip"
     candidate = Path(out_path).expanduser()
     if candidate.is_dir():
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-        return candidate / f"liuhao-diagnostics-{stamp}.zip"
+        return candidate / f"jarvis-diagnostics-{stamp}.zip"
     return candidate
 
 
@@ -2684,13 +2684,13 @@ _ABS_DRIVE_PATH_RE = re.compile(r"(?<![\w/])[A-Za-z]:[\\/][^\s\"'，,；;）)\]]
 def _path_anchors() -> list[tuple[str, str]]:
     """当前实例正在使用的数据/日志目录，长的在前（先匹配更具体的）。
 
-    这样 ``D:\\LiuHaoData\\data\\logs\\liuhao.log`` 会折成
-    ``<日志目录>/liuhao.log`` 而不是笼统的 ``<本地路径>/logs/liuhao.log``：
+    这样 ``D:\\JarvisData\\data\\logs\\jarvis.log`` 会折成
+    ``<日志目录>/jarvis.log`` 而不是笼统的 ``<本地路径>/logs/jarvis.log``：
     用户从「关于」页或默认位置就能直接打开，不需要再猜中间层级。
     """
     try:
         data = os.path.abspath(str(resolve_data_dir()))
-        logs = os.path.abspath(str(resolve_log_file("logs/liuhao.log").parent))
+        logs = os.path.abspath(str(resolve_log_file("logs/jarvis.log").parent))
     except Exception:  # noqa: BLE001 - 取不到锚点时退回"只保留末两段"
         return []
     items = [("<日志目录>", logs), ("<数据目录>", data)]
@@ -2700,7 +2700,7 @@ def _path_anchors() -> list[tuple[str, str]]:
 def _drive_path_replacement(match: re.Match[str]) -> str:
     """折成本地占位路径，去掉盘符与用户目录，但保留用户能对上文件的线索。
 
-    - 命中当前数据目录 / 日志目录：``<数据目录>/audit.db``、``<日志目录>/liuhao.log``；
+    - 命中当前数据目录 / 日志目录：``<数据目录>/audit.db``、``<日志目录>/jarvis.log``；
     - 其它绝对路径：``<本地路径>/<最后两段>``（只留文件名会把 ``data/audit.db``
       与 ``logs/audit.db`` 折成同一个，反而让"打开哪个文件"失去意义）。
     """

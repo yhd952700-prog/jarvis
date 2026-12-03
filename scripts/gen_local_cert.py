@@ -6,7 +6,7 @@
 PWA 可安装性要求「安全上下文」——即 HTTPS 或 localhost。局域网内用手机访问
 桌面的 HTTP 地址不是安全上下文，浏览器不会弹「添加到主屏幕」。所以在网关
 之上套一层本地 TLS 反向代理（``scripts/ops/https_proxy.py``，由
-``start-liuhao.bat --https`` 拉起）。
+``start-jarvis.bat --https`` 拉起）。
 
 本脚本生成一张自签证书，SAN 包含：
 - ``localhost`` / ``127.0.0.1`` / ``::1``
@@ -15,7 +15,7 @@ PWA 可安装性要求「安全上下文」——即 HTTPS 或 localhost。局�
   或未登录时这一项为空，不影响局域网 SAN——出门想用 PWA 安装时，
   请在装好 Tailscale 之后重新生成一次证书）
 
-证书写到 ``deploy/cloud/certs/liuhao-local.pem`` + ``.key``（启动器默认找这里）。
+证书写到 ``deploy/cloud/certs/jarvis-local.pem`` + ``.key``（启动器默认找这里）。
 
 自用限制（如实标注）
 ---------------------
@@ -38,8 +38,8 @@ from typing import List, Optional
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_CERT_DIR = REPO_ROOT / "deploy" / "cloud" / "certs"
-DEFAULT_CERT = DEFAULT_CERT_DIR / "liuhao-local.pem"
-DEFAULT_KEY = DEFAULT_CERT_DIR / "liuhao-local.key"
+DEFAULT_CERT = DEFAULT_CERT_DIR / "jarvis-local.pem"
+DEFAULT_KEY = DEFAULT_CERT_DIR / "jarvis-local.key"
 
 
 def lan_ipv4_addresses() -> List[str]:
@@ -125,8 +125,8 @@ def generate_certificate(cert_path: Path, key_path: Path,
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 
     subject = issuer = x509.Name([
-        x509.NameAttribute(NameOID.COMMON_NAME, "LiuHao Local Self-Signed"),
-        x509.NameAttribute(NameOID.ORGANIZATION_NAME, "LiuHao AI OS (self-use)"),
+        x509.NameAttribute(NameOID.COMMON_NAME, "Jarvis Local Self-Signed"),
+        x509.NameAttribute(NameOID.ORGANIZATION_NAME, "Jarvis AI OS (self-use)"),
     ])
     now = datetime.now(timezone.utc)
     san_list = []
@@ -185,7 +185,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     print(f"  SAN : {', '.join(result['sans'])}")
     print()
     print("下一步：")
-    print("  1) 双击 start-liuhao.bat --https  （或 .venv  python scripts/start_liuhao.py --https）")
+    print("  1) 双击 start-jarvis.bat --https  （或 .venv  python scripts/start_jarvis.py --https）")
     print("  2) 手机浏览器打开 https://<局域网IP>:8443/")
     print("  3) 首次会提示「不受信任」— 点高级/继续访问；")
     print("     iOS: 设置 → 通用 → 关于本机 → 证书信任设置 → 启用该证书；")

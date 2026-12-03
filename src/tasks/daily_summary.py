@@ -3,7 +3,7 @@
 Sources = audit chain + usage ledger only (spec section 8: no new
 statistics system). The archive follows the morning-brief pattern:
 ``YYYY-MM-DD.md`` per day plus ``runs.jsonl`` under
-``data/daily_summaries`` (override LIUHAO_DAILY_SUMMARY_DIR).
+``data/daily_summaries`` (override JARVIS_DAILY_SUMMARY_DIR).
 Scheduled daily via LocalScheduler (register/seed below, wired in
 local_handlers with failure isolation) and available on demand via
 the ops-console gateway.
@@ -21,12 +21,12 @@ from typing import Any, Callable, Dict, List, Optional
 
 from src.common.engines import data_dir
 
-logger = logging.getLogger("liuhao.tasks.daily_summary")
+logger = logging.getLogger("jarvis.tasks.daily_summary")
 
-DAILY_SUMMARY_JOB = "liuhao.daily_summary.daily"
-DAILY_SUMMARY_KEY_PREFIX = "liuhao.daily_summary.daily"
-ARCHIVE_DIR_ENV = "LIUHAO_DAILY_SUMMARY_DIR"
-HOUR_ENV = "LIUHAO_DAILY_SUMMARY_HOUR"
+DAILY_SUMMARY_JOB = "jarvis.daily_summary.daily"
+DAILY_SUMMARY_KEY_PREFIX = "jarvis.daily_summary.daily"
+ARCHIVE_DIR_ENV = "JARVIS_DAILY_SUMMARY_DIR"
+HOUR_ENV = "JARVIS_DAILY_SUMMARY_HOUR"
 DEFAULT_HOUR = 21
 
 

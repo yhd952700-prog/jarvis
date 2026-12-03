@@ -298,9 +298,9 @@ class FashionDesignerSolution(BaseSolution):
                 "AI-powered fashion design assistant with trend forecasting, "
                 "design concepts, pattern making, and quality assurance."
             ),
-            author="LiuHao AI OS",
+            author="Jarvis AI OS",
             tags=["fashion", "design", "trends", "pattern-making", "quality", "sustainability"],
-            min_liuhao_version="1.0.0",
+            min_jarvis_version="1.0.0",
         )
 
     def _build_config_schema(self) -> None:

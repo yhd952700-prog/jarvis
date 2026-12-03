@@ -46,15 +46,15 @@ REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
 # --- isolate from the frozen HC-01 live store: redirect audit + workspace ----
-_TMP = tempfile.mkdtemp(prefix="liuhao_identity_denial_")
+_TMP = tempfile.mkdtemp(prefix="jarvis_identity_denial_")
 AUDIT_DB = os.path.join(_TMP, "audit_store.db")
 os.environ["AUDIT_DB_PATH"] = AUDIT_DB
-os.environ["LIUHAO_WORKSPACE_ROOT"] = _TMP
-os.environ["LIUHAO_AUDIT_SYNCHRONOUS"] = "FULL"
+os.environ["JARVIS_WORKSPACE_ROOT"] = _TMP
+os.environ["JARVIS_AUDIT_SYNCHRONOUS"] = "FULL"
 # Deterministic posture: this script is about *record truthfulness*, so neither
 # the C-2 enforcement gate nor the executor fence may block/reclassify here.
-os.environ.pop("LIUHAO_KERNEL_POLICY_ENFORCE", None)
-os.environ.pop("LIUHAO_EXECUTOR_FENCE", None)
+os.environ.pop("JARVIS_KERNEL_POLICY_ENFORCE", None)
+os.environ.pop("JARVIS_EXECUTOR_FENCE", None)
 
 from src.kernels._crosscutting import kernel_action_correlation_id  # noqa: E402
 from src.kernels._sovereignty import human_sovereign  # noqa: E402

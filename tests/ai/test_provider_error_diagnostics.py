@@ -499,7 +499,7 @@ class _TruncatedProvider(providers_mod.BaseProvider):
 
 @pytest.fixture
 def isolated_store(tmp_path, monkeypatch):
-    from src.ai import liuhao as lh_module
+    from src.ai import jarvis as lh_module
     from src.ai.conversation_store import ConversationStore
 
     store = ConversationStore(db_path=str(tmp_path / "conv.db"))
@@ -507,11 +507,11 @@ def isolated_store(tmp_path, monkeypatch):
     return store
 
 
-def test_h2_liuhao_reports_truncated_status(isolated_store):
+def test_h2_jarvis_reports_truncated_status(isolated_store):
     """上层状态机：截断轮次必须是 truncated，正文保留，不能记 completed。"""
-    from src.ai.liuhao import LiuHaoAssistant
+    from src.ai.jarvis import JarvisAssistant
 
-    assistant = LiuHaoAssistant(name="trunc-assistant", provider=_TruncatedProvider())
+    assistant = JarvisAssistant(name="trunc-assistant", provider=_TruncatedProvider())
     result = assistant.chat("写一个很长的回答")
     assert result["status"] == "truncated"
     assert result["reply"] == "被截断的"

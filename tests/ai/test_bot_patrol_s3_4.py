@@ -279,7 +279,7 @@ def test_patrol_job_registered_and_seeded_on_local_scheduler(tmp_path):
     rows = scheduler.list_jobs() if hasattr(scheduler, "list_jobs") else None
     if rows is not None:
         assert any(r.get("job_name") == BOT_PATROL_JOB for r in rows)
-        assert any(r.get("job_name") == "liuhao.retention.daily" for r in rows)
+        assert any(r.get("job_name") == "jarvis.retention.daily" for r in rows)
 
 
 def test_patrol_restarts_real_pump_end_to_end(tmp_path):

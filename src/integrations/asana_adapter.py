@@ -1,5 +1,5 @@
 """
-Asana Integration Adapter for LiuHao AI OS.
+Asana Integration Adapter for Jarvis AI OS.
 
 Provides integration with Asana project management for tasks, projects,
 sections, workspaces, teams, users, attachments, comments, tags,
@@ -198,7 +198,7 @@ class AsanaTag:
 
 class AsanaAdapter(BaseIntegrationAdapter):
     """
-    Asana integration adapter for LiuHao AI OS.
+    Asana integration adapter for Jarvis AI OS.
 
     Supports:
     - Tasks (CRUD)

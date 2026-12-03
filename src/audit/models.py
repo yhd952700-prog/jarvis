@@ -1,5 +1,5 @@
 """
-Audit Event Models for LiuHao AI OS
+Audit Event Models for Jarvis AI OS
 
 Defines the data model for audit events with:
 - Event type enumeration

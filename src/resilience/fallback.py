@@ -1,5 +1,5 @@
 """
-Fallback/Degradation Pattern Implementation for LiuHao AI OS.
+Fallback/Degradation Pattern Implementation for Jarvis AI OS.
 
 Provides graceful degradation with multiple fallback strategies,
 fallback caching, and circuit breaker integration.

@@ -38,10 +38,10 @@ from contextlib import contextmanager
 from typing import Any, Dict, Iterator, Optional
 
 _CURRENT: contextvars.ContextVar[Optional["UsageMeter"]] = contextvars.ContextVar(
-    "liuhao_usage_meter", default=None
+    "jarvis_usage_meter", default=None
 )
 _LABEL: contextvars.ContextVar[str] = contextvars.ContextVar(
-    "liuhao_usage_label", default=""
+    "jarvis_usage_label", default=""
 )
 
 #: 没有 task label 的模型调用（例如目标拆解、总结）归到这个键。

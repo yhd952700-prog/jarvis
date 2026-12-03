@@ -45,7 +45,7 @@
 
 ## 安装插件
 
-> **注意（2026-12-02 标注）：** `liuhao-slack-plugin` 不是可安装的包——Slack 没有插件安装路径，适配器随主树发布、在适配器注册表里，连接走设置 → 连接中心（Bot Token + Signing Secret 存 vault `connctr/slack`），见 `docs/connections-routes.md` 的 Slack 一节。下例的 `plugin install liuhao-slack-plugin` 是通用命令示例，不是可用的 Slack 接通步骤。
+> **注意（2026-12-02 标注）：** `jarvis-slack-plugin` 不是可安装的包——Slack 没有插件安装路径，适配器随主树发布、在适配器注册表里，连接走设置 → 连接中心（Bot Token + Signing Secret 存 vault `connctr/slack`），见 `docs/connections-routes.md` 的 Slack 一节。下例的 `plugin install jarvis-slack-plugin` 是通用命令示例，不是可用的 Slack 接通步骤。
 
 ### 方式一：使用随包提供的插件
 
@@ -58,10 +58,10 @@
 python -m src.cli plugin search "slack"
 
 # 安装插件
-python -m src.cli plugin install liuhao-slack-plugin
+python -m src.cli plugin install jarvis-slack-plugin
 
 # 安装指定版本（用 --version，不支持 pip 风格的 ==）
-python -m src.cli plugin install liuhao-slack-plugin --version 1.2.0
+python -m src.cli plugin install jarvis-slack-plugin --version 1.2.0
 
 # 从本地文件安装：本仓库的 plugin install 只认插件标识，不认本地 zip
 ```
@@ -69,7 +69,7 @@ python -m src.cli plugin install liuhao-slack-plugin --version 1.2.0
 ### 方式二：通过 Python pip 安装
 
 ```bash
-pip install liuhao-plugin-slack
+pip install jarvis-plugin-slack
 ```
 
 ### 方式三：手动安装
@@ -78,8 +78,8 @@ pip install liuhao-plugin-slack
 
 ```bash
 # 默认插件目录
-# Linux/Mac: ~/.liuhao/plugins/
-# Windows: %APPDATA%\liuhao\plugins\
+# Linux/Mac: ~/.jarvis/plugins/
+# Windows: %APPDATA%\jarvis\plugins\
 
 # 或项目本地插件目录
 ./plugins/
@@ -92,20 +92,20 @@ pip install liuhao-plugin-slack
 python -m src.cli plugin list
 
 # 查看插件详情
-python -m src.cli plugin info liuhao-slack-plugin
+python -m src.cli plugin info jarvis-slack-plugin
 ```
 
 输出示例：
 
 ```
 已安装插件 (4):
-  - liuhao-slack-plugin v1.2.0 [integration] Slack 消息平台集成
-  - liuhao-github-plugin v2.0.1 [integration] GitHub 代码托管集成
-  - liuhao-weather-plugin v0.5.0 [tool] 天气查询工具
+  - jarvis-slack-plugin v1.2.0 [integration] Slack 消息平台集成
+  - jarvis-github-plugin v2.0.1 [integration] GitHub 代码托管集成
+  - jarvis-weather-plugin v0.5.0 [tool] 天气查询工具
   - my-custom-plugin v0.1.0 [tool] 我的自定义插件
 ```
 
-> 注意：Notion 没有插件（`liuhao-notion-plugin` 不存在）。Notion 只通过适配器 + 连接中心 + 网关只读入口接通（搜索/取页），不要在插件列表里找它。
+> 注意：Notion 没有插件（`jarvis-notion-plugin` 不存在）。Notion 只通过适配器 + 连接中心 + 网关只读入口接通（搜索/取页），不要在插件列表里找它。
 
 ---
 
@@ -121,16 +121,16 @@ python -m src.cli plugin info liuhao-slack-plugin
 
 ### 环境变量配置
 
-> **注意（2026-12-02 标注）：** `LIUHAO_PLUGIN_SLACK_BOT_TOKEN` / `LIUHAO_PLUGIN_SLACK_SIGNING_SECRET` 这两个环境变量当前版本不读取——Slack 的 Bot Token 与 Signing Secret 请填进设置 → 连接中心 → 连接 Slack（存 vault `connctr/slack`），不要写进环境变量。`config/plugins.json` 里的 `slack.enabled` 同样不驱动任何实际连接。
+> **注意（2026-12-02 标注）：** `JARVIS_PLUGIN_SLACK_BOT_TOKEN` / `JARVIS_PLUGIN_SLACK_SIGNING_SECRET` 这两个环境变量当前版本不读取——Slack 的 Bot Token 与 Signing Secret 请填进设置 → 连接中心 → 连接 Slack（存 vault `connctr/slack`），不要写进环境变量。`config/plugins.json` 里的 `slack.enabled` 同样不驱动任何实际连接。
 
 ```bash
 # Slack 插件配置（当前版本不读取，见上）
-LIUHAO_PLUGIN_SLACK_BOT_TOKEN=xoxb-your-token
-LIUHAO_PLUGIN_SLACK_SIGNING_SECRET=your-secret
+JARVIS_PLUGIN_SLACK_BOT_TOKEN=xoxb-your-token
+JARVIS_PLUGIN_SLACK_SIGNING_SECRET=your-secret
 
 # GitHub 插件配置
-LIUHAO_PLUGIN_GITHUB_TOKEN=ghp-your-token
-LIUHAO_PLUGIN_GITHUB_ORG=your-org
+JARVIS_PLUGIN_GITHUB_TOKEN=ghp-your-token
+JARVIS_PLUGIN_GITHUB_ORG=your-org
 ```
 
 ### 配置文件配置
@@ -176,7 +176,7 @@ python -m src.cli plugin enable slack
 python -m src.cli plugin disable slack
 
 # 卸载插件（会直接改动数据，执行前先备份）
-python -m src.cli plugin uninstall liuhao-slack-plugin
+python -m src.cli plugin uninstall jarvis-slack-plugin
 ```
 
 ---
@@ -192,9 +192,9 @@ python -m src.cli plugin uninstall liuhao-slack-plugin
 创建 AI 员工时指定可用的工具：
 
 ```python
-from liuhao import LiuHaoClient
+from jarvis import JarvisClient
 
-client = LiuHaoClient()
+client = JarvisClient()
 
 agent = client.agents.create(
     name="运营助手",
@@ -271,7 +271,7 @@ result = client.agents.execute(
 插件可以提供新的数据源类型：
 
 ```python
-from liuhao.pipelines import PipelineBuilder
+from jarvis.pipelines import PipelineBuilder
 
 # 使用 Slack 数据源（从 Slack 频道获取消息）
 pipeline = (
@@ -279,7 +279,7 @@ pipeline = (
     .source("slack", 
             channel="#support",
             since="24h",
-            plugin="liuhao-slack-plugin")
+            plugin="jarvis-slack-plugin")
     .transform("filter", condition="reactions contains ':bug:'")
     .transform("ai_transform", 
                prompt="分析这个 bug 报告，提取问题描述和严重程度",
@@ -287,7 +287,7 @@ pipeline = (
     .sink("jira", 
           project="SUPPORT",
           issue_type="Bug",
-          plugin="liuhao-jira-plugin")
+          plugin="jarvis-jira-plugin")
     .build()
 )
 ```
@@ -303,7 +303,7 @@ pipeline = (
     .sink("feishu",                    # 飞书机器人
           webhook_url="https://open.feishu.cn/...",
           template="weekly_report",
-          plugin="liuhao-feishu-plugin")
+          plugin="jarvis-feishu-plugin")
     .build()
 )
 ```
@@ -318,18 +318,18 @@ pipeline = (
 
 | 插件名称 | 类型 | 说明 | 状态 |
 |---------|------|------|------|
-| `liuhao-slack-plugin` | integration | Slack 消息平台集成 | 稳定 |
-| `liuhao-github-plugin` | integration | GitHub 代码托管集成 | 稳定 |
-| `liuhao-gitlab-plugin` | integration | GitLab 代码托管集成 | 稳定 |
-| `liuhao-jira-plugin` | integration | Jira 项目管理集成 | 稳定 |
-| `liuhao-notion-plugin` | integration | Notion 知识库集成 | 未实现 |
+| `jarvis-slack-plugin` | integration | Slack 消息平台集成 | 稳定 |
+| `jarvis-github-plugin` | integration | GitHub 代码托管集成 | 稳定 |
+| `jarvis-gitlab-plugin` | integration | GitLab 代码托管集成 | 稳定 |
+| `jarvis-jira-plugin` | integration | Jira 项目管理集成 | 稳定 |
+| `jarvis-notion-plugin` | integration | Notion 知识库集成 | 未实现 |
 
-> 注意：上表里 Notion 一行之前错标「稳定」。实情：`liuhao-notion-plugin` 这个插件不存在；Notion 只有适配器（`NotionAdapter`）+ 连接中心 provider + 网关只读入口（搜索/取页），建页等写操作随审批门控后通。不要按插件方式找它。
-| `liuhao-feishu-plugin` | integration | 飞书办公平台集成 | 稳定 |
-| `liuhao-salesforce-plugin` | integration | Salesforce CRM 集成 | Beta |
-| `liuhao-weather-plugin` | tool | 天气查询工具 | 稳定 |
-| `liuhao-web-search-plugin` | tool | 网页搜索工具 | 稳定 |
-| `liuhao-calculator-plugin` | tool | 科学计算工具 | 稳定 |
+> 注意：上表里 Notion 一行之前错标「稳定」。实情：`jarvis-notion-plugin` 这个插件不存在；Notion 只有适配器（`NotionAdapter`）+ 连接中心 provider + 网关只读入口（搜索/取页），建页等写操作随审批门控后通。不要按插件方式找它。
+| `jarvis-feishu-plugin` | integration | 飞书办公平台集成 | 稳定 |
+| `jarvis-salesforce-plugin` | integration | Salesforce CRM 集成 | Beta |
+| `jarvis-weather-plugin` | tool | 天气查询工具 | 稳定 |
+| `jarvis-web-search-plugin` | tool | 网页搜索工具 | 稳定 |
+| `jarvis-calculator-plugin` | tool | 科学计算工具 | 稳定 |
 
 ### 社区插件
 
@@ -343,7 +343,7 @@ pipeline = (
 
 ```python
 # my_plugin/__init__.py
-from liuhao.plugins import Plugin, tool
+from jarvis.plugins import Plugin, tool
 
 class MyPlugin(Plugin):
     name = "my-plugin"
@@ -388,7 +388,7 @@ type: tool
 entry_point: my_plugin:MyPlugin
 
 dependencies:
-  - liuhao >= 3.0.0
+  - jarvis >= 3.0.0
 
 permissions:
   - network:outbound     # 允许网络请求
@@ -417,7 +417,7 @@ config_schema:
 # 查看插件详细状态（本仓库没有 plugin status 子命令，info 即详情）
 python -m src.cli plugin info <plugin-name>
 
-# 加载日志：<数据目录>\logs\liuhao.log 里搜插件名（本仓库没有 plugin logs 子命令）
+# 加载日志：<数据目录>\logs\jarvis.log 里搜插件名（本仓库没有 plugin logs 子命令）
 
 # 检查依赖
 pip check
@@ -442,7 +442,7 @@ pip check
 
 ```bash
 # 本仓库没有 tool call 子命令：在控制台「自由对话 → 直接对话」里触发工具，
-# 或看 <数据目录>\logs\liuhao.log 里的工具调用记录
+# 或看 <数据目录>\logs\jarvis.log 里的工具调用记录
 ```
 
 ### 问题：插件版本冲突

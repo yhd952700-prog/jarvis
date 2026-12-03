@@ -47,14 +47,14 @@ from typing import Any, Callable, Dict, List, Optional, Sequence
 from . import audit as _audit
 from ..common.atomic_write import atomic_write_text, read_text_with_retry
 
-logger = logging.getLogger("liuhao.ai.web_research")
+logger = logging.getLogger("jarvis.ai.web_research")
 
-ENABLE_ENV = "LIUHAO_WEB_RESEARCH"
-PROVIDERS_ENV = "LIUHAO_WEB_RESEARCH_PROVIDERS"
-TIMEOUT_ENV = "LIUHAO_WEB_RESEARCH_TIMEOUT_SECONDS"
-#: 界面开关的落盘位置（与 ``LIUHAO_WEB_RESEARCH`` 环境变量相互独立：
+ENABLE_ENV = "JARVIS_WEB_RESEARCH"
+PROVIDERS_ENV = "JARVIS_WEB_RESEARCH_PROVIDERS"
+TIMEOUT_ENV = "JARVIS_WEB_RESEARCH_TIMEOUT_SECONDS"
+#: 界面开关的落盘位置（与 ``JARVIS_WEB_RESEARCH`` 环境变量相互独立：
 #: 环境变量显式设置了值就以它为准，没设置才读这里的用户选择）。
-SETTINGS_FILE_ENV = "LIUHAO_PRIVACY_SETTINGS_FILE"
+SETTINGS_FILE_ENV = "JARVIS_PRIVACY_SETTINGS_FILE"
 _DEFAULT_SETTINGS_PATH = Path(__file__).resolve().parents[2] / "data" / "privacy_settings.json"
 
 #: 每个提供者对外连接的域名 —— 开启前要如实告诉用户"词会发到哪三个站点"。
@@ -67,7 +67,7 @@ PROVIDER_HOSTS: Dict[str, str] = {
 DEFAULT_PROVIDERS = ("hackernews", "github", "arxiv")
 DEFAULT_TIMEOUT_SECONDS = 8.0
 MAX_SOURCES = 12
-_USER_AGENT = "LiuHaoAIOS/1.0 (read-only research)"
+_USER_AGENT = "JarvisAIOS/1.0 (read-only research)"
 
 _TRUTHY = frozenset({"1", "true", "yes", "on", "enable", "enabled"})
 _FALSY = frozenset({"0", "false", "no", "off", "disable", "disabled"})

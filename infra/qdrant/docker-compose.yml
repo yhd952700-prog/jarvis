@@ -3,7 +3,7 @@ version: '3.8'
 services:
   qdrant:
     image: qdrant/qdrant:v1.8.0
-    container_name: liuhao-qdrant
+    container_name: jarvis-qdrant
     ports:
       - "6333:6333"      # HTTP API
       - "6334:6334"      # gRPC API
@@ -28,11 +28,11 @@ services:
           memory: 1G
           cpus: '0.5'
     networks:
-      - liuhao-network
+      - jarvis-network
 
 volumes:
   qdrant-data:
 
 networks:
-  liuhao-network:
+  jarvis-network:
     driver: bridge

@@ -35,10 +35,10 @@ SMOKE_PRINCIPAL = "smoke"
 SMOKE_PASSWORD = "Smoke-Only-Passw0rd!"
 
 #: 冒烟环境严禁把构建机的仓库配置带进来，否则测的就不是 payload 自己了。
-#: 不逐个枚举：任何 ``LIUHAO_*`` 与常见的直接路径变量一律先从子进程环境里剥掉，
+#: 不逐个枚举：任何 ``JARVIS_*`` 与常见的直接路径变量一律先从子进程环境里剥掉，
 #: 再由冒烟显式设置它需要的少数几个（数据目录、完整性密钥）。逐个枚举曾经漏掉
-#: ``LIUHAO_HUMAN_IDENTITIES_DB``，导致"注册写进仓库、启动读数据目录"→ 登录 403。
-_ISOLATED_PREFIXES = ("LIUHAO_",)
+#: ``JARVIS_HUMAN_IDENTITIES_DB``，导致"注册写进仓库、启动读数据目录"→ 登录 403。
+_ISOLATED_PREFIXES = ("JARVIS_",)
 _ISOLATED_EXACT = frozenset({
     "AUDIT_DB_PATH", "AUDIT_DB_BACKUP_PATH",
     "CONVERSATION_DB_PATH", "MEMORY_DB_PATH", "PERSONAL_CONTEXT_DB_PATH",
@@ -55,7 +55,7 @@ def _isolated_env(data_dir: Path) -> Dict[str, str]:
     """构造子进程环境：剥掉所有可疑变量，只由冒烟显式注入需要的值。"""
     env = {key: value for key, value in os.environ.items() if not _is_isolated(key)}
     env.update({
-        "LIUHAO_DATA_DIR": str(data_dir),
+        "JARVIS_DATA_DIR": str(data_dir),
         "NO_PROXY": "localhost,127.0.0.1",
         "no_proxy": "localhost,127.0.0.1",
         "PYTHONDONTWRITEBYTECODE": "1",
@@ -146,8 +146,8 @@ def _register(payload: Path, data_dir: Path, log_path: Path) -> int:
         raise SystemExit(
             f"首次启动没有生成 {integrity_path} —— 启动器的数据目录初始化有缺陷"
         )
-    # integrity.key 落盘形态是机器绑定密文（LIUHAO-DPAPI-1:...），**不是**明文密钥。
-    # 直接把文件内容塞进 LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY 会让注册脚本拿密文
+    # integrity.key 落盘形态是机器绑定密文（JARVIS-DPAPI-1:...），**不是**明文密钥。
+    # 直接把文件内容塞进 JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY 会让注册脚本拿密文
     # 当签名密钥写行，而网关启动时 ensure_integrity_key 解封出明文密钥来校验 →
     # 行上的 integrity 标签对不上 → 登录 403。这里按产品同一条路径解封：
     # read_machine_bound_text 与 ensure_integrity_key 用的是同一个 DPAPI 熵。
@@ -293,7 +293,7 @@ def smoke(payload: Path) -> Tuple[Dict[str, Any], int]:
         report["steps"]["runtime_present"] = False
         return report, 1
 
-    data_dir = Path(tempfile.mkdtemp(prefix="liuhao-smoke-"))
+    data_dir = Path(tempfile.mkdtemp(prefix="jarvis-smoke-"))
     log_path = data_dir / "smoke.log"
     port = _free_port()
     base = f"http://127.0.0.1:{port}"

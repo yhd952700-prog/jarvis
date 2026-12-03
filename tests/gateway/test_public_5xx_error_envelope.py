@@ -28,10 +28,10 @@ from src.gateway.display import (
 
 @pytest.fixture
 def app_client(monkeypatch, tmp_path):
-    monkeypatch.setenv("LIUHAO_HUMAN_IDENTITIES_BACKEND", "file")
-    monkeypatch.setenv("LIUHAO_HUMAN_IDENTITIES_FILE", str(tmp_path / "humans.json"))
+    monkeypatch.setenv("JARVIS_HUMAN_IDENTITIES_BACKEND", "file")
+    monkeypatch.setenv("JARVIS_HUMAN_IDENTITIES_FILE", str(tmp_path / "humans.json"))
     monkeypatch.setenv(
-        "LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY", "public-5xx-test-key"
+        "JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY", "public-5xx-test-key"
     )
     import src.kernels.identity as identity_module
 
@@ -69,7 +69,7 @@ def test_knowledge_unconfigured_503_detail_is_user_readable(
         def embed(self, texts):
             raise EmbeddingUnavailableError(
                 "没有可用的 embedding provider。请启动本机 Ollama"
-                "（http://127.0.0.1:11434），或设置 LIUHAO_EMBEDDING_PROVIDER。"
+                "（http://127.0.0.1:11434），或设置 JARVIS_EMBEDDING_PROVIDER。"
             )
 
     service = KnowledgeDocumentService(
@@ -144,15 +144,15 @@ def test_marked_5xx_with_safe_detail_is_passed_through(app_client):
 # 运维类 5xx：逐条判定"可操作"后显式透传；含内部细节的继续掩码
 # --------------------------------------------------------------------------- #
 _PROVIDER_ENVS = (
-    "LIUHAO_EMBEDDING_PROVIDER",
-    "LIUHAO_EMBEDDING_MODEL",
-    "LIUHAO_EMBEDDING_API_KEY",
-    "LIUHAO_KNOWLEDGE_ALLOW_MOCK",
+    "JARVIS_EMBEDDING_PROVIDER",
+    "JARVIS_EMBEDDING_MODEL",
+    "JARVIS_EMBEDDING_API_KEY",
+    "JARVIS_KNOWLEDGE_ALLOW_MOCK",
     "OPENAI_API_KEY",
     "OPENAI_BASE_URL",
     "OLLAMA_BASE_URL",
-    "LIUHAO_OLLAMA_BASE_URL",
-    "LIUHAO_ENV",
+    "JARVIS_OLLAMA_BASE_URL",
+    "JARVIS_ENV",
     "APP_ENV",
 )
 
@@ -162,14 +162,14 @@ def account_client(monkeypatch, tmp_path):
     """真实网关 + 独立临时工作区 + 已注册主账号，供业务面端点使用。"""
     for name in _PROVIDER_ENVS:
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("LIUHAO_ENV", "development")
-    monkeypatch.setenv("LIUHAO_KNOWLEDGE_ALLOW_MOCK", "1")
-    monkeypatch.setenv("LIUHAO_EMBEDDING_PROVIDER", "mock")
-    monkeypatch.setenv("LIUHAO_WORKSPACE_ROOT", str(tmp_path))
-    monkeypatch.setenv("LIUHAO_HUMAN_IDENTITIES_BACKEND", "file")
-    monkeypatch.setenv("LIUHAO_HUMAN_IDENTITIES_FILE", str(tmp_path / "humans.json"))
+    monkeypatch.setenv("JARVIS_ENV", "development")
+    monkeypatch.setenv("JARVIS_KNOWLEDGE_ALLOW_MOCK", "1")
+    monkeypatch.setenv("JARVIS_EMBEDDING_PROVIDER", "mock")
+    monkeypatch.setenv("JARVIS_WORKSPACE_ROOT", str(tmp_path))
+    monkeypatch.setenv("JARVIS_HUMAN_IDENTITIES_BACKEND", "file")
+    monkeypatch.setenv("JARVIS_HUMAN_IDENTITIES_FILE", str(tmp_path / "humans.json"))
     monkeypatch.setenv(
-        "LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY", "public-5xx-test-key"
+        "JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY", "public-5xx-test-key"
     )
     monkeypatch.setenv("AUDIT_DB_PATH", str(tmp_path / "audit.db"))
     monkeypatch.setenv("CONVERSATION_DB_PATH", str(tmp_path / "conversation.db"))
@@ -435,13 +435,13 @@ def test_ai_management_operational_503s_are_user_readable(
 def test_sanitize_user_copy_keeps_closing_quote_after_path():
     """带路径 + 中文引号：替换路径本体，``」`` 与句末 ``。`` 都要在。"""
     text = (
-        "无法写入「D:\\LiuHao-AI-OS\\data\\conversation.db」：磁盘已满。"
+        "无法写入「D:\\Jarvis-AI-OS\\data\\conversation.db」：磁盘已满。"
         "请清理磁盘可用空间后重试。"
     )
     out = sanitize_user_copy(text)
     assert "相关位置」：" in out, out
     assert "conversation.db" not in out
-    assert "LiuHao-AI-OS" not in out
+    assert "Jarvis-AI-OS" not in out
     assert out.endswith("。"), out
 
 

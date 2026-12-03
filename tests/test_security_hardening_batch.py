@@ -113,9 +113,9 @@ def test_trailing_dot_is_normalized_not_silently_aliased(tmp_path: Path) -> None
 def gateway_client(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     from fastapi.testclient import TestClient
 
-    monkeypatch.setenv("LIUHAO_HUMAN_IDENTITIES_BACKEND", "file")
+    monkeypatch.setenv("JARVIS_HUMAN_IDENTITIES_BACKEND", "file")
     monkeypatch.setenv(
-        "LIUHAO_HUMAN_IDENTITIES_FILE", str(tmp_path / "humans.json")
+        "JARVIS_HUMAN_IDENTITIES_FILE", str(tmp_path / "humans.json")
     )
     import src.kernels.identity as identity_module
 
@@ -337,18 +337,18 @@ class _ArtifactSource:
     description = "test"
 
     def resolve_artifact(self, release: ReleaseInfo) -> str:
-        return "https://93.184.216.34/liuhao.zip"
+        return "https://93.184.216.34/jarvis.zip"
 
 
 def test_remote_download_requires_signature_and_public_key(tmp_path: Path) -> None:
     base = ReleaseInfo(
-        version="1.0.0", artifact="liuhao.zip", sha256="0" * 64, size=1
+        version="1.0.0", artifact="jarvis.zip", sha256="0" * 64, size=1
     )
     with pytest.raises(SignatureError, match="签名"):
         download_release(_ArtifactSource(), base, target_dir=tmp_path)
     signed = ReleaseInfo(
         version="1.0.0",
-        artifact="liuhao.zip",
+        artifact="jarvis.zip",
         sha256="0" * 64,
         size=1,
         signature="c2ln",

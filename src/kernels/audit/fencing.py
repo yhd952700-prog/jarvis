@@ -204,7 +204,7 @@ def _lease_identity_mode() -> str:
     The default is "pid" for this release so the new columns are purely additive
     and the fleet can be proven safe before the switch (ADR §6.5).
     """
-    return os.environ.get("LIUHAO_AUDIT_LEASE_IDENTITY", "pid").strip().lower() or "pid"
+    return os.environ.get("JARVIS_AUDIT_LEASE_IDENTITY", "pid").strip().lower() or "pid"
 
 
 # SKEW_BUDGET_SEC / BOOT_TOL_MS: tolerances for the liveness test. Every branch
@@ -439,7 +439,7 @@ class SqliteWriterLease(WriterLease):
         turned into a denial of every governed action (U39).
 
         #99: when ``writer_id`` is supplied AND the process opted into the uuid
-        identity model (``LIUHAO_AUDIT_LEASE_IDENTITY=uuid``), the decision uses
+        identity model (``JARVIS_AUDIT_LEASE_IDENTITY=uuid``), the decision uses
         writer_id / boot_gen / writer_epoch and can raise :class:`FencedWriterError`
         (ADR-audit-writer-lease-identity §4). Otherwise the legacy owner/PID model
         is used exactly as before; pid mode is the default for this release.

@@ -96,8 +96,8 @@ def client():
 
 @pytest.fixture(autouse=True)
 def _isolated(tmp_path, monkeypatch):
-    monkeypatch.setenv("LIUHAO_WORKSPACE_ROOT", str(tmp_path))
-    monkeypatch.delenv("LIUHAO_DEFAULT_ACCOUNT_ID", raising=False)
+    monkeypatch.setenv("JARVIS_WORKSPACE_ROOT", str(tmp_path))
+    monkeypatch.delenv("JARVIS_DEFAULT_ACCOUNT_ID", raising=False)
     AIStateManager._instance = None
     yield
     AIStateManager._instance = None
@@ -105,7 +105,7 @@ def _isolated(tmp_path, monkeypatch):
 
 @pytest.fixture
 def goals_path(tmp_path):
-    return tmp_path / "liuhao_goals.json"
+    return tmp_path / "jarvis_goals.json"
 
 
 def _seed_goal(
@@ -408,7 +408,7 @@ class TestLegacyData:
     def test_default_account_env_override_is_used_for_legacy_data(
         self, goals_path, monkeypatch
     ):
-        monkeypatch.setenv("LIUHAO_DEFAULT_ACCOUNT_ID", "machine-owner")
+        monkeypatch.setenv("JARVIS_DEFAULT_ACCOUNT_ID", "machine-owner")
         goals_path.write_text(
             json.dumps({"G-OLD": {"goal_id": "G-OLD", "state": "completed",
                                   "trace": [], "tasks": [], "artifacts": []}}),

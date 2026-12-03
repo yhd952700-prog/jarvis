@@ -1,5 +1,5 @@
 """
-插件使用 - LiuHao AI OS 高级示例
+插件使用 - Jarvis AI OS 高级示例
 
 本示例演示插件系统的使用：
 1. 加载和注册插件
@@ -50,7 +50,7 @@ class LoggingPlugin(Plugin):
             name="logging_plugin",
             version="1.0.0",
             description="提供统一的日志记录和管理功能",
-            author="LiuHao Team",
+            author="Jarvis Team",
             license="MIT",
             scopes=["logging", "observability"],
             resource_types=["log_entry"],
@@ -151,7 +151,7 @@ class CachePlugin(Plugin):
             name="cache_plugin",
             version="2.1.0",
             description="高性能内存缓存，支持 TTL 和 LRU 淘汰",
-            author="LiuHao Team",
+            author="Jarvis Team",
             license="Apache-2.0",
             scopes=["caching", "performance"],
             resource_types=["cache_entry"],
@@ -298,7 +298,7 @@ class NotificationPlugin(Plugin):
             name="notification_plugin",
             version="1.2.0",
             description="多渠道消息通知服务",
-            author="LiuHao Team",
+            author="Jarvis Team",
             license="MIT",
             scopes=["notification", "communication"],
             resource_types=["notification", "template"],
@@ -796,7 +796,7 @@ def demo_plugin_lifecycle():
 def main():
     """运行所有插件使用示例。"""
     print("\n" + "█" * 60)
-    print("  LiuHao AI OS - 插件系统使用")
+    print("  Jarvis AI OS - 插件系统使用")
     print("█" * 60)
 
     try:

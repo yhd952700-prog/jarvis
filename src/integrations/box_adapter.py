@@ -1,5 +1,5 @@
 """
-Box Integration Adapter for LiuHao AI OS.
+Box Integration Adapter for Jarvis AI OS.
 
 Provides integration with Box API for file upload/download, folder management,
 file versioning, sharing and collaboration, comments, tasks, search,
@@ -241,7 +241,7 @@ class BoxGroup:
 
 class BoxAdapter(BaseIntegrationAdapter):
     """
-    Box integration adapter for LiuHao AI OS.
+    Box integration adapter for Jarvis AI OS.
 
     Supports:
     - File upload and download
@@ -343,7 +343,7 @@ class BoxAdapter(BaseIntegrationAdapter):
         self._mark_request()
 
         url = f"{self._upload_url}/files/content"
-        boundary = "----LiuHaoBoxBoundary7MA4YWxkTrZu0gW"
+        boundary = "----JarvisBoxBoundary7MA4YWxkTrZu0gW"
 
         # Build multipart form body
         parts = []
@@ -410,7 +410,7 @@ class BoxAdapter(BaseIntegrationAdapter):
         self._mark_request()
 
         url = f"{self._upload_url}/files/{file_id}/content"
-        boundary = "----LiuHaoBoxBoundary7MA4YWxkTrZu0gW"
+        boundary = "----JarvisBoxBoundary7MA4YWxkTrZu0gW"
 
         parts = []
         if name:

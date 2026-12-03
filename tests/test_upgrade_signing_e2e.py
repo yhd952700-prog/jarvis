@@ -3,7 +3,7 @@
 These tests exercise the real Ed25519 implementation (no stubs):
 
 * keygen -> sign manifest -> download + verify accepted;
-* the same exported public key in PEM and base64 (``LIUHAO_UPGRADE_PUBLIC_KEY``
+* the same exported public key in PEM and base64 (``JARVIS_UPGRADE_PUBLIC_KEY``
   shape) both verify;
 * tampered manifest hash / tampered signature / wrong public key are rejected;
 * signing refuses an artifact whose bytes do not match the declared hash;
@@ -37,7 +37,7 @@ TOOL_PATH = REPO_ROOT / "scripts" / "ops" / "sign_release_manifest.py"
 
 @pytest.fixture(scope="module")
 def tool():
-    spec = importlib.util.spec_from_file_location("liuhao_sign_release_manifest", TOOL_PATH)
+    spec = importlib.util.spec_from_file_location("jarvis_sign_release_manifest", TOOL_PATH)
     module = importlib.util.module_from_spec(spec)
     assert spec.loader is not None
     spec.loader.exec_module(module)
@@ -48,7 +48,7 @@ def _write_app_root(tmp_path: Path) -> Path:
     root = tmp_path / "app"
     root.mkdir(parents=True, exist_ok=True)
     (root / "pyproject.toml").write_text(
-        '[project]\nname = "liuhao-ai-os"\nversion = "0.1.0"\n', encoding="utf-8"
+        '[project]\nname = "jarvis-ai-os"\nversion = "0.1.0"\n', encoding="utf-8"
     )
     (root / "data").mkdir(exist_ok=True)
     return root
@@ -57,16 +57,16 @@ def _write_app_root(tmp_path: Path) -> Path:
 def _write_release(tmp_path: Path, version: str = "0.2.0") -> tuple[Path, Path]:
     release_dir = tmp_path / "release"
     release_dir.mkdir(parents=True, exist_ok=True)
-    artifact = release_dir / f"liuhao-{version}.zip"
+    artifact = release_dir / f"jarvis-{version}.zip"
     with zipfile.ZipFile(artifact, "w", zipfile.ZIP_DEFLATED) as archive:
         archive.writestr(
             "pyproject.toml",
-            f'[project]\nname = "liuhao-ai-os"\nversion = "{version}"\n',
+            f'[project]\nname = "jarvis-ai-os"\nversion = "{version}"\n',
         )
         archive.writestr("src/app.py", "VALUE = 2\n")
     digest = hashlib.sha256(artifact.read_bytes()).hexdigest()
     manifest = {
-        "schema": "liuhao.release-manifest/1",
+        "schema": "jarvis.release-manifest/1",
         "channel": "stable",
         "releases": [
             {
@@ -78,7 +78,7 @@ def _write_release(tmp_path: Path, version: str = "0.2.0") -> tuple[Path, Path]:
             }
         ],
     }
-    manifest_path = release_dir / "LIUHAO_RELEASE.json"
+    manifest_path = release_dir / "JARVIS_RELEASE.json"
     manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
     return manifest_path, artifact
 
@@ -125,7 +125,7 @@ def test_signed_release_is_accepted_end_to_end(tool, tmp_path: Path) -> None:
 
 
 def test_exported_base64_public_key_is_accepted(tool, tmp_path: Path) -> None:
-    """``LIUHAO_UPGRADE_PUBLIC_KEY`` 可以直接用导出的 base64 原文。"""
+    """``JARVIS_UPGRADE_PUBLIC_KEY`` 可以直接用导出的 base64 原文。"""
     keys = tmp_path / "keys"
     tool.generate_keypair(keys)
     manifest_path, _ = _write_release(tmp_path)
@@ -230,7 +230,7 @@ def test_private_key_is_machine_bound_and_stays_outside_repo(tool, tmp_path: Pat
     keys = tmp_path / "keys"
     tool.generate_keypair(keys)
     raw = (keys / tool.PRIVATE_FILE_NAME).read_bytes()
-    assert raw.startswith((b"LIUHAO-DPAPI-1:", b"LIUHAO-RAW-1:"))
+    assert raw.startswith((b"JARVIS-DPAPI-1:", b"JARVIS-RAW-1:"))
     assert b"PRIVATE KEY" not in raw
 
     inside_repo = REPO_ROOT / "tests" / ".tmp-signing-keys"

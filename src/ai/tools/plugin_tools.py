@@ -45,7 +45,7 @@ from ..tool_registry import Tool
 #: 工具 id → 来源插件（前端技能页与文档共用同一张表）。
 PLUGIN_TOOL_CATALOG: List[Dict[str, Any]] = [
     {
-        "id": "liuhao.plugin.calculate",
+        "id": "jarvis.plugin.calculate",
         "name": "calculate",
         "source": "src/ai/tools/builtin.py:CalculatorTool",
         "description": "安全求值数学表达式（AST 求值，无 eval）",
@@ -57,7 +57,7 @@ PLUGIN_TOOL_CATALOG: List[Dict[str, Any]] = [
         "source_kind": "plugin",
     },
     {
-        "id": "liuhao.plugin.base64",
+        "id": "jarvis.plugin.base64",
         "name": "base64_text",
         "source": "plugins/base64:Base64Plugin",
         "description": "Base64 / Base64URL 编解码文本",
@@ -69,7 +69,7 @@ PLUGIN_TOOL_CATALOG: List[Dict[str, Any]] = [
         "source_kind": "plugin",
     },
     {
-        "id": "liuhao.plugin.hash",
+        "id": "jarvis.plugin.hash",
         "name": "hash_text",
         "source": "plugins/hash:HashPlugin",
         "description": "算文本的 MD5 / SHA-1 / SHA-256 / SHA-512 摘要",
@@ -81,7 +81,7 @@ PLUGIN_TOOL_CATALOG: List[Dict[str, Any]] = [
         "source_kind": "plugin",
     },
     {
-        "id": "liuhao.plugin.units",
+        "id": "jarvis.plugin.units",
         "name": "convert_units",
         "source": "plugins/units:UnitsPlugin",
         "description": "单位换算（长度/重量/温度/体积/面积/速度/时间/数据量）",
@@ -93,7 +93,7 @@ PLUGIN_TOOL_CATALOG: List[Dict[str, Any]] = [
         "source_kind": "plugin",
     },
     {
-        "id": "liuhao.plugin.timezone",
+        "id": "jarvis.plugin.timezone",
         "name": "timezone_time",
         "source": "plugins/timezone:TimezonePlugin",
         "description": "时区换算、报时（convert / now）",
@@ -105,7 +105,7 @@ PLUGIN_TOOL_CATALOG: List[Dict[str, Any]] = [
         "source_kind": "plugin",
     },
     {
-        "id": "liuhao.plugin.uuid",
+        "id": "jarvis.plugin.uuid",
         "name": "generate_uuid",
         "source": "plugins/uuid:UuidPlugin",
         "description": "生成 UUID（v1/v3/v4/v5/v7，默认 v4）",
@@ -117,7 +117,7 @@ PLUGIN_TOOL_CATALOG: List[Dict[str, Any]] = [
         "source_kind": "plugin",
     },
     {
-        "id": "liuhao.plugin.roman_numeral",
+        "id": "jarvis.plugin.roman_numeral",
         "name": "roman_numeral",
         "source": "plugins/roman_numeral:RomanNumeralPlugin",
         "description": "阿拉伯数字 ↔ 罗马数字（1–3999）",
@@ -129,7 +129,7 @@ PLUGIN_TOOL_CATALOG: List[Dict[str, Any]] = [
         "source_kind": "plugin",
     },
     {
-        "id": "liuhao.plugin.slug",
+        "id": "jarvis.plugin.slug",
         "name": "make_slug",
         "source": "plugins/slug:SlugPlugin",
         "description": "标题转 URL slug（去停用词、可限长度）",
@@ -141,7 +141,7 @@ PLUGIN_TOOL_CATALOG: List[Dict[str, Any]] = [
         "source_kind": "plugin",
     },
     {
-        "id": "liuhao.plugin.qrcode",
+        "id": "jarvis.plugin.qrcode",
         "name": "qrcode",
         "source": "plugins/qrcode:QRCodePlugin",
         "description": "生成二维码图片",
@@ -158,7 +158,7 @@ PLUGIN_TOOL_CATALOG: List[Dict[str, Any]] = [
         ),
     },
     {
-        "id": "liuhao.knowledge.search",
+        "id": "jarvis.knowledge.search",
         "name": "knowledge_search",
         "source": "src/ai/tools/builtin.py:KnowledgeSearchTool",
         "description": "搜本地知识库（向量检索）；没配 embedding 时诚实报错",
@@ -170,7 +170,7 @@ PLUGIN_TOOL_CATALOG: List[Dict[str, Any]] = [
         "source_kind": "builtin",
     },
     {
-        "id": "liuhao.knowledge.ingest",
+        "id": "jarvis.knowledge.ingest",
         "name": "knowledge_ingest",
         "source": "src/ai/tools/builtin.py:KnowledgeIngestTool",
         "description": "把一段文字存进本地知识库（分块+向量化+入库）；没配 embedding 时诚实报错",
@@ -182,7 +182,7 @@ PLUGIN_TOOL_CATALOG: List[Dict[str, Any]] = [
         "source_kind": "builtin",
     },
     {
-        "id": "liuhao.web.search",
+        "id": "jarvis.web.search",
         "name": "web_search",
         "source": "src/ai/tools/builtin.py:WebResearchTool",
         "description": "联网查东西（Hacker News / GitHub / arXiv，带来源与时间）",
@@ -201,11 +201,11 @@ _PLUGIN_SINGLETONS: Dict[str, Any] = {}
 #: 也在 sys.path 上，``src/plugins``（沙箱后端）会先占住 ``plugins`` 这个
 #: 顶层名，且一旦被别的模块 import 过就缓存在 ``sys.modules`` 里换不掉。
 #: 因此按文件位置把仓库根下的 ``plugins/`` 以别名
-#: ``liuhao_chat_plugins`` 单独挂成一个包再导入——插件模块里的相对导入
+#: ``jarvis_chat_plugins`` 单独挂成一个包再导入——插件模块里的相对导入
 #: （``from ..plugin_base import ...``）按 ``__package__`` 解析，别名下
 #: 一样能找到 ``plugin_base``，与 ``src.plugins`` 互不干扰。
 _REPO_ROOT = str(Path(__file__).resolve().parents[3])
-_ALIAS_PKG = "liuhao_chat_plugins"
+_ALIAS_PKG = "jarvis_chat_plugins"
 
 
 def _ensure_alias_package() -> None:
@@ -430,14 +430,14 @@ def build_plugin_tools() -> List[Tool]:
     """插件安全子集 + 知识库/联网检索的聊天工具（供 ``make_tools`` 注册）。"""
     specs = [
         (
-            "liuhao.plugin.calculate", "calculate", "1.0.0",
+            "jarvis.plugin.calculate", "calculate", "1.0.0",
             "安全求值数学表达式（AST 求值，无 eval）：如 2 + 3 * 4",
             "plugin.calculate",
             {"type": "object", "properties": {"expression": {"type": "string"}}, "required": ["expression"]},
             calculate,
         ),
         (
-            "liuhao.plugin.base64", "base64_text", "1.0.0",
+            "jarvis.plugin.base64", "base64_text", "1.0.0",
             "Base64 / Base64URL 编解码文本（来源插件 plugins/base64，只处理文本）",
             "plugin.base64",
             {"type": "object", "properties": {
@@ -448,7 +448,7 @@ def build_plugin_tools() -> List[Tool]:
             base64_text,
         ),
         (
-            "liuhao.plugin.hash", "hash_text", "1.0.0",
+            "jarvis.plugin.hash", "hash_text", "1.0.0",
             "算文本的哈希摘要 md5/sha1/sha256/sha512（来源插件 plugins/hash）",
             "plugin.hash",
             {"type": "object", "properties": {
@@ -458,7 +458,7 @@ def build_plugin_tools() -> List[Tool]:
             hash_text,
         ),
         (
-            "liuhao.plugin.units", "convert_units", "1.0.0",
+            "jarvis.plugin.units", "convert_units", "1.0.0",
             "单位换算（来源插件 plugins/units）：如 10 km → mi",
             "plugin.units",
             {"type": "object", "properties": {
@@ -469,7 +469,7 @@ def build_plugin_tools() -> List[Tool]:
             convert_units,
         ),
         (
-            "liuhao.plugin.timezone", "timezone_time", "1.0.0",
+            "jarvis.plugin.timezone", "timezone_time", "1.0.0",
             "时区换算或报时（来源插件 plugins/timezone）：operation=convert/now",
             "plugin.timezone",
             {"type": "object", "properties": {
@@ -481,7 +481,7 @@ def build_plugin_tools() -> List[Tool]:
             timezone_time,
         ),
         (
-            "liuhao.plugin.uuid", "generate_uuid", "1.0.0",
+            "jarvis.plugin.uuid", "generate_uuid", "1.0.0",
             "生成一个 UUID（来源插件 plugins/uuid；默认 v4）",
             "plugin.uuid",
             {"type": "object", "properties": {
@@ -490,7 +490,7 @@ def build_plugin_tools() -> List[Tool]:
             generate_uuid,
         ),
         (
-            "liuhao.plugin.roman_numeral", "roman_numeral", "1.0.0",
+            "jarvis.plugin.roman_numeral", "roman_numeral", "1.0.0",
             "阿拉伯数字 ↔ 罗马数字（来源插件 plugins/roman_numeral；1–3999）",
             "plugin.roman_numeral",
             {"type": "object", "properties": {
@@ -500,7 +500,7 @@ def build_plugin_tools() -> List[Tool]:
             roman_numeral,
         ),
         (
-            "liuhao.plugin.slug", "make_slug", "1.0.0",
+            "jarvis.plugin.slug", "make_slug", "1.0.0",
             "标题转 URL slug（来源插件 plugins/slug；纯文本处理）",
             "plugin.slug",
             {"type": "object", "properties": {
@@ -512,7 +512,7 @@ def build_plugin_tools() -> List[Tool]:
             make_slug,
         ),
         (
-            "liuhao.knowledge.search", "knowledge_search", "1.0.0",
+            "jarvis.knowledge.search", "knowledge_search", "1.0.0",
             "搜本地知识库（向量检索）；没配 embedding 时诚实报错，不编结果",
             "knowledge.search",
             {"type": "object", "properties": {
@@ -522,7 +522,7 @@ def build_plugin_tools() -> List[Tool]:
             knowledge_search,
         ),
         (
-            "liuhao.knowledge.ingest", "knowledge_ingest", "1.0.0",
+            "jarvis.knowledge.ingest", "knowledge_ingest", "1.0.0",
             "把一段文字存进本地知识库（分块+向量化+入库）；没配 embedding 时诚实报错，不假装存好",
             "knowledge.ingest",
             {"type": "object", "properties": {
@@ -532,7 +532,7 @@ def build_plugin_tools() -> List[Tool]:
             knowledge_ingest,
         ),
         (
-            "liuhao.web.search", "web_search", "1.0.0",
+            "jarvis.web.search", "web_search", "1.0.0",
             "联网查东西（Hacker News / GitHub / arXiv，返回带来源与时间的真实结果）；未开启时诚实报错",
             "web.search",
             {"type": "object", "properties": {

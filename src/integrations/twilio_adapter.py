@@ -1,5 +1,5 @@
 """
-Twilio Integration Adapter for LiuHao AI OS.
+Twilio Integration Adapter for Jarvis AI OS.
 
 Provides integration with Twilio for SMS/MMS sending, WhatsApp messages,
 voice calls, phone numbers management, account info, messaging services,
@@ -200,7 +200,7 @@ class TwilioRecording:
 
 class TwilioAdapter(BaseIntegrationAdapter):
     """
-    Twilio integration adapter for LiuHao AI OS.
+    Twilio integration adapter for Jarvis AI OS.
 
     Supports:
     - Send SMS/MMS messages

@@ -1,5 +1,5 @@
 """
-Economy layer for LiuHao AI OS (MASTER-SPEC 74-76).
+Economy layer for Jarvis AI OS (MASTER-SPEC 74-76).
 
 §74 Resource Kernel (quotas)  - hard resource quotas live in src.kernels.resource.
 §75 Budget Engine          - reserve / consume / release, with block/unblock freeze.

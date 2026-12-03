@@ -4,13 +4,13 @@
 ``apps/console/console/src/brand.ts`` 引用同一份 JSON。
 禁止在代码或文档里另写一套主名。
 
-工作台名字可改（2026-11-12 用户要求：Joseph 这份叫“贾维斯”，
+工作台名字可改（2026-11-12 用户要求：Hughes 这份叫“贾维斯”，
 别人用的时候自己起名字；改完整个界面都显示新名字）：
 ``src/brand.json`` 只提供**出厂默认值**（Jarvis · 贾维斯），运行时
 生效的名字存在数据目录的 ``workspace_settings.json`` 里
 （与 ``account_settings.json`` / ``privacy_settings.json`` 同一套
 小 JSON 配置机制：临时文件 + ``os.replace`` 原子写，环境变量
-``LIUHAO_WORKSPACE_SETTINGS_FILE`` 可覆盖路径、供测试隔离）。
+``JARVIS_WORKSPACE_SETTINGS_FILE`` 可覆盖路径、供测试隔离）。
 
 读取口径（全站唯一）：
 ``resolve_brand()`` —— 有用户改名就返回改后的名字，没有就返回
@@ -44,7 +44,7 @@ BRAND_LOCKUP: str = f"{BRAND_NAME_EN} · {BRAND_NAME_ZH}"
 BRAND_CATEGORY: str = str(_DATA["category"])
 
 #: 工作台名字配置文件的显式覆盖路径；测试用隔离实例时指向临时目录。
-WORKSPACE_SETTINGS_ENV = "LIUHAO_WORKSPACE_SETTINGS_FILE"
+WORKSPACE_SETTINGS_ENV = "JARVIS_WORKSPACE_SETTINGS_FILE"
 _WORKSPACE_SETTINGS_FILE = "workspace_settings.json"
 _NAME_ZH_KEY = "name_zh"
 _NAME_EN_KEY = "name_en"

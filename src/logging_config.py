@@ -38,19 +38,20 @@ from typing import Any
 import yaml
 
 from .common.atomic_write import atomic_write_text, exclusive_file_lock, read_text_with_retry
+from .common.env_compat import app_data_dir, get_env
 from .common.redaction import REDACTION_VERSION, redact_log_text
 
 #: Repo-root ``config/logging.yaml``. The installed build copies it into the
-#: user data directory and points ``LIUHAO_LOG_CONFIG`` at that copy.
+#: user data directory and points ``JARVIS_LOG_CONFIG`` at that copy.
 DEFAULT_LOG_CONFIG = Path(__file__).resolve().parents[1] / "config" / "logging.yaml"
 
 #: Lets a launcher point the gateway child at the installed copy without
 #: passing a uvicorn ``--log-config`` path (which uvicorn would read as cp936).
-LOG_CONFIG_ENV = "LIUHAO_LOG_CONFIG"
+LOG_CONFIG_ENV = "JARVIS_LOG_CONFIG"
 
 #: User data root -- the same contract ``scripts/launch_installed.py`` uses.
-DATA_DIR_ENV = "LIUHAO_DATA_DIR"
-LOG_DIR_ENV = "LIUHAO_LOG_DIR"
+DATA_DIR_ENV = "JARVIS_DATA_DIR"
+LOG_DIR_ENV = "JARVIS_LOG_DIR"
 
 #: stdlib handler the configs used before the multi-process fix; still rewritten
 #: at load time because installed data dirs keep their generated copy of the YAML
@@ -68,8 +69,8 @@ def load_uvicorn_log_config(path: str | os.PathLike[str] | None) -> dict[str, An
     The returned mapping is normalized for the runtime environment:
 
     * relative ``filename`` values resolve under the **user data directory**
-      (or ``LIUHAO_LOG_DIR``), never the repository/CWD -- otherwise every
-      process started from the repo root writes ``<repo>/logs/liuhao.log``;
+      (or ``JARVIS_LOG_DIR``), never the repository/CWD -- otherwise every
+      process started from the repo root writes ``<repo>/logs/jarvis.log``;
     * ``logging.handlers.RotatingFileHandler`` becomes
       :class:`MultiProcessRotatingFileHandler`, so an *old* installed config
       copy gets the multi-process-safe rotation without needing an upgrade.
@@ -102,7 +103,7 @@ def load_uvicorn_log_config(path: str | os.PathLike[str] | None) -> dict[str, An
             and isinstance(item.get("filename"), str)
             and item["filename"]
         }
-        for directory in log_dirs or [resolve_log_file(Path("logs") / "liuhao.log").parent]:
+        for directory in log_dirs or [resolve_log_file(Path("logs") / "jarvis.log").parent]:
             scrub_legacy_log_leaks(directory)
             # 启动先按「天数 + 总量」清一轮：长期运行由桌面壳的巡检线程兜底。
             prune_log_retention(directory)
@@ -110,36 +111,37 @@ def load_uvicorn_log_config(path: str | os.PathLike[str] | None) -> dict[str, An
 
 
 def resolve_data_dir() -> Path:
-    """用户数据目录：``LIUHAO_DATA_DIR`` 覆盖，否则与安装版一致的默认位置。
+    """用户数据目录：``JARVIS_DATA_DIR`` 覆盖，否则与安装版一致的默认位置。
 
     与 ``src/kernels/identity/_persistence.py::default_data_dir`` 同一契约；
     在这里按调用时求值，安装版启动器先设环境变量再导入网关。
+
+    改名兼容：见 :mod:`common.env_compat` —— 新名优先，旧名/旧目录回退。
     """
-    raw = (os.environ.get(DATA_DIR_ENV) or "").strip()
+    raw = (get_env(DATA_DIR_ENV) or "").strip()
     if raw:
         return Path(raw).expanduser().resolve()
-    base = Path(os.environ.get("LOCALAPPDATA") or Path.home())
-    return (base / "LiuHao" / "data").resolve()
+    return app_data_dir()
 
 
 def resolve_log_file(filename: str) -> Path:
     """把配置里的日志文件名钉到数据目录/实例目录，绝不落仓库根。
 
-    覆盖优先级：``LIUHAO_LOG_DIR``（显式实例目录）> ``LIUHAO_DATA_DIR``
+    覆盖优先级：``JARVIS_LOG_DIR``（显式实例目录）> ``JARVIS_DATA_DIR``
     （数据根）> 配置里的路径 > 平台默认数据目录。
 
     关键点：**绝对路径也必须接受覆盖**。安装包里的 logging 配置常把
-    ``filename`` 写死成真实数据目录（``%LOCALAPPDATA%/LiuHao/data/logs/...``）
-    的绝对路径；隔离实例只设置了 LIUHAO_DATA_DIR 时，旧实现看到绝对路径就直接
+    ``filename`` 写死成真实数据目录（``%LOCALAPPDATA%/Jarvis/data/logs/...``）
+    的绝对路径；隔离实例只设置了 JARVIS_DATA_DIR 时，旧实现看到绝对路径就直接
     返回，于是文件日志继续写进真实数据目录（soak 证据里就是这样污染的）。
     覆盖生效时只保留 basename/相对子路径，目录由覆盖根决定。
     """
     path = Path(filename).expanduser()
-    raw_log_dir = (os.environ.get(LOG_DIR_ENV) or "").strip()
-    data_override = (os.environ.get(DATA_DIR_ENV) or "").strip()
+    raw_log_dir = (get_env(LOG_DIR_ENV) or "").strip()
+    data_override = (get_env(DATA_DIR_ENV) or "").strip()
 
     if raw_log_dir:
-        # LIUHAO_LOG_DIR IS the log directory: place the file directly there,
+        # JARVIS_LOG_DIR IS the log directory: place the file directly there,
         # even if the config shipped a "logs/..." prefix for the default root.
         root = Path(raw_log_dir).expanduser().resolve()
         return root / path.name
@@ -148,9 +150,9 @@ def resolve_log_file(filename: str) -> Path:
         if not path.is_absolute():
             return root / path
         # Rebase an absolute filename while keeping its meaningful tail
-        # (``.../logs/liuhao.log`` -> ``<data>/logs/liuhao.log``) so installs
+        # (``.../logs/jarvis.log`` -> ``<data>/logs/jarvis.log``) so installs
         # that hard-code the real data dir cannot keep writing there under
-        # LIUHAO_DATA_DIR isolation.
+        # JARVIS_DATA_DIR isolation.
         parts = path.parts
         if "logs" in parts:
             return root.joinpath(*parts[parts.index("logs"):])
@@ -353,7 +355,7 @@ LEGACY_SCRUB_MARKER_PREFIX = ".redaction-scrub-v"
 
 #: 清理范围：只认日志文件（含 ``.1`` / ``.2`` 备份），不碰数据库与导出包。
 _SCRUB_LOG_NAMES = (
-    "liuhao.log",
+    "jarvis.log",
     "error.log",
     "launcher.log",
     "bootstrap.log",
@@ -411,13 +413,13 @@ def scrub_log_file(path: Path, *, max_bytes: int = _MAX_SCRUB_BYTES) -> bool:
 def scrub_legacy_log_leaks(log_dir: Path | None = None) -> list[Path]:
     """一次性清理历史日志里的明文；返回被就地改写的文件列表。
 
-    ``log_dir`` 省略时用 ``liuhao.log`` 的落点（即数据目录的日志目录）。
+    ``log_dir`` 省略时用 ``jarvis.log`` 的落点（即数据目录的日志目录）。
     目录不存在、或当前 ``REDACTION_VERSION`` 的 marker 已存在时直接返回。
     """
     directory = (
         Path(log_dir)
         if log_dir is not None
-        else resolve_log_file(Path("logs") / "liuhao.log").parent
+        else resolve_log_file(Path("logs") / "jarvis.log").parent
     )
     if not directory.is_dir():
         return []
@@ -453,8 +455,8 @@ def scrub_legacy_log_leaks(log_dir: Path | None = None) -> list[Path]:
 # --------------------------------------------------------------------------- #
 
 #: 可用环境变量覆盖；默认保守：14 天、每个日志目录最多 256 MiB。
-RETENTION_DAYS_ENV = "LIUHAO_LOG_RETENTION_DAYS"
-RETENTION_BYTES_ENV = "LIUHAO_LOG_RETENTION_BYTES"
+RETENTION_DAYS_ENV = "JARVIS_LOG_RETENTION_DAYS"
+RETENTION_BYTES_ENV = "JARVIS_LOG_RETENTION_BYTES"
 DEFAULT_RETENTION_DAYS = 14
 DEFAULT_RETENTION_BYTES = 256 * 1024 * 1024
 
@@ -462,7 +464,7 @@ DEFAULT_RETENTION_BYTES = 256 * 1024 * 1024
 RETENTION_REPORT_NAME = "retention.json"
 
 #: 界面上保存的保留偏好；与上面的 env 同时存在时 env 优先（界面会明示）。
-RETENTION_SETTINGS_ENV = "LIUHAO_LOG_RETENTION_SETTINGS_FILE"
+RETENTION_SETTINGS_ENV = "JARVIS_LOG_RETENTION_SETTINGS_FILE"
 RETENTION_SETTINGS_NAME = "log_retention_settings.json"
 
 _ACTIVE_LOG = re.compile(r".+\.log$")
@@ -548,7 +550,7 @@ def log_usage(log_dir: Path | None = None) -> dict[str, Any]:
     directory = (
         Path(log_dir)
         if log_dir is not None
-        else resolve_log_file(Path("logs") / "liuhao.log").parent
+        else resolve_log_file(Path("logs") / "jarvis.log").parent
     )
     active_bytes = backup_bytes = 0
     active_count = backup_count = 0
@@ -636,7 +638,7 @@ def prune_log_retention(
     directory = (
         Path(log_dir)
         if log_dir is not None
-        else resolve_log_file(Path("logs") / "liuhao.log").parent
+        else resolve_log_file(Path("logs") / "jarvis.log").parent
     )
     default_days, default_bytes = retention_limits()
     days = default_days if retention_days is None else max(0, retention_days)

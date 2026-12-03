@@ -1,6 +1,6 @@
 # 产品完整性审计（只读）
 
-- 审计对象：`d:\LiuHao-AI-OS`（鎏灏 AI OS，仓库版本 `0.1.1`）
+- 审计对象：`d:\Jarvis-AI-OS`（贾维斯 AI OS，仓库版本 `0.1.1`）
 - 审计时间：2026-11-08 00:00–00:45（Asia/Shanghai）
 - 审计方式：隔离数据目录起真实网关进程 + HTTP 请求取证 + 浏览器 UI 走查 + 代码行号/调用链核对
 - 只读边界：未改任何代码、未 commit、未 git stash；`src/desktop/**`、`packaging/**`、`installer/**`、`src/ai/providers.py` 只读；未运行 `setup.exe`
@@ -17,7 +17,7 @@
 | 18082 | `D:\cache\temp\prod-audit-firstrun-20261108` | 空实例 UI 首次创建账号 | 运行中 |
 | 18083 | `D:\cache\temp\prod-audit-schedcheck-20261108` | 当前工作树启动复测 | **启动失败（历史快照）** |
 | 18084 | `D:\cache\temp\prod-audit-current-20261108` | 当前工作树（00:39 之后）启动复测 | 运行中，`ready` |
-| 8080 | `D:\LiuHao`（安装版） | 只读健康检查 | 运行中，`version=1.0.0` |
+| 8080 | `D:\Jarvis`（安装版） | 只读健康检查 | 运行中，`version=1.0.0` |
 
 浏览器：page 16 = 18080 boss 已登录；page 17 = 18082 boss 已登录。
 
@@ -28,7 +28,7 @@
 ### PROD-001 当前工作树网关启动失败（历史 P0，已被并发修复）
 
 - 模块：网关启动 / 排程器托管
-- 文件:行号：[main.py](file:///d:/LiuHao-AI-OS/src/gateway/main.py#L1662)（当前）与历史失败点 [main.py:1642](file:///d:/LiuHao-AI-OS/src/gateway/main.py#L1642)
+- 文件:行号：[main.py](file:///d:/Jarvis-AI-OS/src/gateway/main.py#L1662)（当前）与历史失败点 [main.py:1642](file:///d:/Jarvis-AI-OS/src/gateway/main.py#L1642)
 - 表现：`00:36` 启动 18083 时抛出 `NameError: name 'asyncio' is not defined`，随后 `ERROR: Application startup failed. Exiting.`，整个网关无法启动；前端登录框打不开。
 - 是否复现：**已复现（历史快照）**。步骤：隔离数据目录执行 `.venv\Scripts\python.exe -m uvicorn src.gateway.main:app --host 127.0.0.1 --port 18083`；结果：`D:\cache\temp\prod-audit-schedcheck-20261108\gateway.log` 完整 traceback，最后一行 `ERROR: Application startup failed. Exiting.`。`00:41` 用当前工作树启动 18084 后 `/v1/startup` 返回 `state=ready core_ready=true`，排程器步骤 `ok=true`，证明已被并发会话修复。
 - 根因：`lifespan` 在 `_deferred_scheduler` 线程启动前调用 `asyncio.get_running_loop()`，但当时模块顶层未 `import asyncio`；并发会话先在 1642 行引入调用，后补了 `import asyncio`（当前第 11、36 行）。
@@ -45,12 +45,12 @@
 ### PROD-002 手机 / 局域网写请求被 Origin 白名单拦截，手机端开箱不可用
 
 - 模块：安全中间件 / 手机端 / 首次登录
-- 文件:行号：[main.py:847-862](file:///d:/LiuHao-AI-OS/src/gateway/main.py#L847-L862)（写方法 Origin 校验与 403 响应）、[main.py:198-221](file:///d:/LiuHao-AI-OS/src/gateway/main.py#L198-L221)（回环同端口放行）、[main.py:224-246](file:///d:/LiuHao-AI-OS/src/gateway/main.py#L224-L246)（开发态回环 Origin 名单）
+- 文件:行号：[main.py:847-862](file:///d:/Jarvis-AI-OS/src/gateway/main.py#L847-L862)（写方法 Origin 校验与 403 响应）、[main.py:198-221](file:///d:/Jarvis-AI-OS/src/gateway/main.py#L198-L221)（回环同端口放行）、[main.py:224-246](file:///d:/Jarvis-AI-OS/src/gateway/main.py#L224-L246)（开发态回环 Origin 名单）
 - 表现：同一局域网用 `Origin: http://192.168.31.171:18084` 调用 `POST /v1/auth/login` 返回 `403 origin_not_allowed`；同源回环 `Origin: http://127.0.0.1:18084` 通过 Origin 守卫（进入参数校验返回 422）。手机浏览器登录、发消息、扫码接管全部失败。
 - 是否复现：**已复现**。步骤：`curl -X POST http://127.0.0.1:18084/v1/auth/login -H "Origin: http://192.168.31.171:18084"` → 403；换回环 Origin → 422（说明是 Origin 判定而非账号问题）。旧实例 18080 亦同。
 - 根因：写方法只接受「精确白名单」或「本机回环 + 实际监听端口」；`development_loopback_origins()` 只列 `127.0.0.1/localhost/[::1]`，不包含局域网 IP。安装版默认只绑 `127.0.0.1`，手机必须显式 `--host 0.0.0.0`，此时局域网 Origin 仍不在名单。
 - 影响面：手机端/局域网协作全链路（登录、对话、派活、审批）；与「三端共用同一账号」的界面承诺直接冲突。
-- 安全或数据风险：防护本身正确（防跨站写），但默认策略让宣称的移动端不可用；若用户为绕过去设 `LIUHAO_CORS_ALLOW_ORIGINS=*`，会引入真实 CSRF 风险。
+- 安全或数据风险：防护本身正确（防跨站写），但默认策略让宣称的移动端不可用；若用户为绕过去设 `JARVIS_CORS_ALLOW_ORIGINS=*`，会引入真实 CSRF 风险。
 - 修复方案：绑非回环地址时，自动把「本机实际局域网 IP + 当前端口」加入写 Origin 白名单（仅限同端口、且 `Host` 校验通过）；同步在设置页给出「允许的手机来源」可视化配置与风险说明；文档明确手机必须走该配置。
 - 需要改的文件：`src/gateway/main.py`（Origin 推导）、`apps/console/console/src/pages/Settings.tsx`（入口/说明）、`docs/mobile-access.md`
 - 验证方法：`--host 0.0.0.0` 启动后用 `Origin: http://<LAN-IP>:<port>` 调登录应 200；非本机来源仍 403；用真实手机浏览器完成「登录 → 发消息」。
@@ -62,7 +62,7 @@
 ### PROD-003 总览「系统健康度 100% / 模型状态无异常」与生产预检、告警中心直接矛盾
 
 - 模块：总览 / 诊断 / 告警
-- 文件:行号：[Overview.tsx:258-265](file:///d:/LiuHao-AI-OS/apps/console/console/src/pages/Overview.tsx#L258-L265)（健康度取 `/v1/ready` 比例）、[Overview.tsx:151-155](file:///d:/LiuHao-AI-OS/apps/console/console/src/pages/Overview.tsx#L151-L155)（模型状态 chip）
+- 文件:行号：[Overview.tsx:258-265](file:///d:/Jarvis-AI-OS/apps/console/console/src/pages/Overview.tsx#L258-L265)（健康度取 `/v1/ready` 比例）、[Overview.tsx:151-155](file:///d:/Jarvis-AI-OS/apps/console/console/src/pages/Overview.tsx#L151-L155)（模型状态 chip）
 - 表现：同一时刻三处结论互斥：
   - `GET /v1/ready` → `status=ready`、`user_message="系统就绪，全部检查通过"`（总览据此显示 100%）；
   - `GET /v1/production/preflight` → `ok=false, critical_count=1`，`SECRET_KEY 未设置：会话/加密派生密钥为空`；
@@ -82,7 +82,7 @@
 ### PROD-004 总览/接口把真实 Ollama 报成 mock（provider 状态双源）
 
 - 模块：总览 / 模型配置 / 健康检查
-- 文件:行号：[dashboard.py:51-53](file:///d:/LiuHao-AI-OS/src/gateway/dashboard.py#L51-L53)（读 `AI_PROVIDER_TYPE` 默认 `mock`，不读已保存模型配置）
+- 文件:行号：[dashboard.py:51-53](file:///d:/Jarvis-AI-OS/src/gateway/dashboard.py#L51-L53)（读 `AI_PROVIDER_TYPE` 默认 `mock`，不读已保存模型配置）
 - 表现：`GET /v1/health` 返回 `ai_provider.type=ollama, mode=real, source=model_config, display_name=本地 Ollama`；同一实例 `GET /v1/dashboard/summary` 返回 `provider.type=mock, mode=mock`，但同响应里 `model=qwen2.5:3b, name=audit-ollama`。总览与能力注册表据此显示「模拟/需要配置密钥」。
 - 是否复现：**已复现**。步骤：18080 用 boss token 分别请求 `/v1/health` 与 `/v1/dashboard/summary`，响应矛盾如上。
 - 根因：dashboard 的 `_provider_info` 走环境变量 `AI_PROVIDER_TYPE`（未设置时默认 mock），而真实生效 provider 在模型配置库中；两套解析源未统一。
@@ -99,13 +99,13 @@
 ### PROD-005 会话轮次恒为 0；「审计事件」三处数字互不一致
 
 - 模块：总览 / 数据中心
-- 文件:行号：[dashboard.py:157](file:///d:/LiuHao-AI-OS/src/gateway/dashboard.py#L157)（`store.get_last_turn(f"liuhao-{sid}")` 前缀错误）
+- 文件:行号：[dashboard.py:157](file:///d:/Jarvis-AI-OS/src/gateway/dashboard.py#L157)（`store.get_last_turn(f"jarvis-{sid}")` 前缀错误）
 - 表现：
   - `GET /v1/chat/history?session_id=audit-s1` 返回 `count=2, total=2`（2 条真实消息）；
   - `GET /v1/dashboard/summary` 的 `sessions.detail[audit-s1].turns=0`；
   - 审计事件：`/v1/dashboard/summary.audit.total_events=24`、`/v1/ready.audit_store.total_events=372`、`/v1/dashboard/analytics?days=14` 当日 `total=9`（近 14 天 11 条）。
 - 是否复现：**已复现**。步骤：18080 同 token 请求三个端点，数字如上；UI 总览「审计事件 24」与「近 14 天真实事件数」图不一致。
-- 根因：会话键实际为 `liuhao-{principal}-{session}`，dashboard 只拼 `liuhao-{sid}`；审计计数分别来自子树过滤、全库就绪检查、分析窗口，未做口径说明。
+- 根因：会话键实际为 `jarvis-{principal}-{session}`，dashboard 只拼 `jarvis-{sid}`；审计计数分别来自子树过滤、全库就绪检查、分析窗口，未做口径说明。
 - 影响面：总览「运行中任务/会话轮次/审计事件」KPI 失真，用户无法据此判断活跃度。
 - 安全或数据风险：低。
 - 修复方案：用正确会话键或从会话存储直接取轮次；审计 KPI 统一口径并在脚注写清「当前账号子树 / 近 14 天 / 全库」。
@@ -119,7 +119,7 @@
 ### PROD-006 首次创建账号后「随后显示的恢复码」不即时显示，刷新才出现
 
 - 模块：首次设置 / 登录 / 恢复
-- 文件:行号：[Login.tsx:737](file:///d:/LiuHao-AI-OS/apps/console/console/src/components/Login.tsx#L737)（写入 localStorage）、[App.tsx:251](file:///d:/LiuHao-AI-OS/apps/console/console/src/App.tsx#L251)（state 只在挂载时读一次）、[App.tsx:846-863](file:///d:/LiuHao-AI-OS/apps/console/console/src/App.tsx#L846-L863)（恢复码横幅）、[Login.tsx:759](file:///d:/LiuHao-AI-OS/apps/console/console/src/components/Login.tsx#L759)（文案承诺「随后显示」）
+- 文件:行号：[Login.tsx:737](file:///d:/Jarvis-AI-OS/apps/console/console/src/components/Login.tsx#L737)（写入 localStorage）、[App.tsx:251](file:///d:/Jarvis-AI-OS/apps/console/console/src/App.tsx#L251)（state 只在挂载时读一次）、[App.tsx:846-863](file:///d:/Jarvis-AI-OS/apps/console/console/src/App.tsx#L846-L863)（恢复码横幅）、[Login.tsx:759](file:///d:/Jarvis-AI-OS/apps/console/console/src/components/Login.tsx#L759)（文案承诺「随后显示」）
 - 表现：18082 空实例首次创建 boss 成功后直接进入总览，页面**没有**恢复码；手动刷新后顶部出现 `RC-ZB6J-8CU3-UWRK-W93T-7RJ3-GR7M`。用户按页面提示「请务必妥善保存随后显示的恢复材料」时看不到任何材料。
 - 是否复现：**已复现**。步骤：空数据目录启动 18082 → UI 首次设置创建 boss/FirstRunPass123! → 进入总览无横幅 → 刷新后出现恢复码。
 - 根因：`savePendingRecovery` 只写 localStorage，React 的 `pendingRecovery` 由 `useState` 初始化器在挂载时读取，后续写入不触发状态更新。
@@ -136,7 +136,7 @@
 ### PROD-007 浏览器/手机无法自助重置密码（需桌面端一次性证明）
 
 - 模块：账号恢复
-- 文件:行号：[accounts.py:549-588](file:///d:/LiuHao-AI-OS/src/gateway/accounts.py#L549-L588)（`/v1/accounts/recovery/reset` 必须携带桌面命名管道发放的 proof；远程需 `LIUHAO_ALLOW_REMOTE_RECOVERY`）
+- 文件:行号：[accounts.py:549-588](file:///d:/Jarvis-AI-OS/src/gateway/accounts.py#L549-L588)（`/v1/accounts/recovery/reset` 必须携带桌面命名管道发放的 proof；远程需 `JARVIS_ALLOW_REMOTE_RECOVERY`）
 - 表现：浏览器登录页「忘记密码 → 重置」请求返回 `ACCOUNT_RECOVERY_PROOF_REQUIRED`；桌面端可完成。手机端无桌面壳，等于永远无法自助重置。
 - 是否复现：**已复现**。步骤：18082 浏览器调用 `/v1/accounts/recovery/reset`，响应码 `ACCOUNT_RECOVERY_PROOF_REQUIRED`；同机桌面端流程可用（文档描述）。
 - 根因：安全设计把「本机证明」绑定到 DACL 命名管道，网页/手机形态没有该通道；且界面未提前告知「此路只在桌面端可用」。
@@ -153,7 +153,7 @@
 ### PROD-008 开箱内置升级不可用；仓库版本与安装版不一致
 
 - 模块：升级 / 版本
-- 文件:行号：[manager.py](file:///d:/LiuHao-AI-OS/src/upgrade/manager.py)（需 `LIUHAO_UPGRADE_MANIFEST_URL` 或 `LIUHAO_UPGRADE_RELEASE_DIR`）、[version.py](file:///d:/LiuHao-AI-OS/src/version.py)（`APP_VERSION=0.1.1`）
+- 文件:行号：[manager.py](file:///d:/Jarvis-AI-OS/src/upgrade/manager.py)（需 `JARVIS_UPGRADE_MANIFEST_URL` 或 `JARVIS_UPGRADE_RELEASE_DIR`）、[version.py](file:///d:/Jarvis-AI-OS/src/version.py)（`APP_VERSION=0.1.1`）
 - 表现：
   - `GET /v1/upgrade/status` → `source_configured=false`，`message="未配置更新源..."`，`latest_version=null`；
   - `GET /v1/upgrade/check` → 405；`POST /v1/upgrade/check` → `409 source_not_configured`；
@@ -174,7 +174,7 @@
 ### PROD-009 本地排程器历史启动失败（提醒/定时不触发），当前已修复
 
 - 模块：后台任务 / 提醒
-- 文件:行号：[scheduler_host.py:171](file:///d:/LiuHao-AI-OS/src/tasks/scheduler_host.py#L171)（历史 `asyncio.create_task` 在无事件循环线程执行）；当前 [main.py:1594-1609](file:///d:/LiuHao-AI-OS/src/gateway/main.py#L1594-L1609)（显式传 loop 并上报失败）
+- 文件:行号：[scheduler_host.py:171](file:///d:/Jarvis-AI-OS/src/tasks/scheduler_host.py#L171)（历史 `asyncio.create_task` 在无事件循环线程执行）；当前 [main.py:1594-1609](file:///d:/Jarvis-AI-OS/src/gateway/main.py#L1594-L1609)（显式传 loop 并上报失败）
 - 表现：旧实例日志：
   - 18081/18080：`本地排程器启动失败：RuntimeError: no running event loop`，栈帧 `scheduler_host.py:171`；
   - 18082：`Exception in thread local-scheduler-host ... NameError: name 'scheduler_loop' is not defined`。
@@ -194,7 +194,7 @@
 ### PROD-010 知识中心同页文案自相矛盾（支持格式与大小上限）
 
 - 模块：知识库
-- 文件:行号：[Knowledge.tsx:769](file:///d:/LiuHao-AI-OS/apps/console/console/src/pages/Knowledge.tsx#L769)、[Knowledge.tsx:808](file:///d:/LiuHao-AI-OS/apps/console/console/src/pages/Knowledge.tsx#L808)（称支持 PDF/Word/网页/纯文本）、[Knowledge.tsx:1431](file:///d:/LiuHao-AI-OS/apps/console/console/src/pages/Knowledge.tsx#L1431)（称 PDF/Word/图片没有解析器，只收 UTF-8 ≤5MB）、[knowledge.ts:39-43](file:///d:/LiuHao-AI-OS/apps/console/console/src/lib/knowledge.ts#L39-L43)（`UPLOAD_MAX_BYTES=20MB`、`SYNC_UPLOAD_MAX_BYTES=5MB`、后缀含 pdf/docx/html/htm/txt/md）
+- 文件:行号：[Knowledge.tsx:769](file:///d:/Jarvis-AI-OS/apps/console/console/src/pages/Knowledge.tsx#L769)、[Knowledge.tsx:808](file:///d:/Jarvis-AI-OS/apps/console/console/src/pages/Knowledge.tsx#L808)（称支持 PDF/Word/网页/纯文本）、[Knowledge.tsx:1431](file:///d:/Jarvis-AI-OS/apps/console/console/src/pages/Knowledge.tsx#L1431)（称 PDF/Word/图片没有解析器，只收 UTF-8 ≤5MB）、[knowledge.ts:39-43](file:///d:/Jarvis-AI-OS/apps/console/console/src/lib/knowledge.ts#L39-L43)（`UPLOAD_MAX_BYTES=20MB`、`SYNC_UPLOAD_MAX_BYTES=5MB`、后缀含 pdf/docx/html/htm/txt/md）
 - 表现：同一页面一处说支持 PDF/Word，另一处说「没有解析器，不会假装解析」；一处 5MB 上限，另一处 20MB。
 - 是否复现：**已复现（实测能力 + 文案对照）**。步骤：18080 上传真实 `real.docx`、`test.html`、文本 md 均成功入库并可检索；空白 PDF 返回「无文本层」；无效 DOCX/PDF 被拒。说明 PDF/Word/HTML 支持真实存在，1431 行是过时错误文案。
 - 根因：上传能力升级后未清理旧文案；同步/异步两个阈值未在页面区分说明。
@@ -211,7 +211,7 @@
 ### PROD-011 「导出备份再导入」同机被拒，只有全新实例可导入
 
 - 模块：备份与迁移
-- 文件:行号：[Backup.tsx](file:///d:/LiuHao-AI-OS/apps/console/console/src/pages/Backup.tsx)（页面限制）、账号导入接口（仅全新实例）
+- 文件:行号：[Backup.tsx](file:///d:/Jarvis-AI-OS/apps/console/console/src/pages/Backup.tsx)（页面限制）、账号导入接口（仅全新实例）
 - 表现：18080 已创建账号后，同机 `POST` 备份导入被拒；18081 全新实例导入同一 726KB 备份包成功恢复 2 账号 / 4 员工 / 2 目标 / 32 chunks / 4 会话，原密码可登录。
 - 是否复现：**已复现**。步骤：18080 导出 → 18080 导入（拒）→ 18081 空实例导入（成功）。
 - 根因：导入流程要求「本机没有任何可登录身份」，且界面只在首次启动的登录页暴露入口；文档也明确此限制。
@@ -228,7 +228,7 @@
 ### PROD-012 工作区根目录直接暴露内部数据库文件
 
 - 模块：工作区 / 文件
-- 文件:行号：`workspace/` 目录内容（`account_memory.sqlite3`、`account_usage.sqlite3`、`liuhao_artifacts.db`、`employees.json`、`goals.json`、`execution.journal`、`queue/`）
+- 文件:行号：`workspace/` 目录内容（`account_memory.sqlite3`、`account_usage.sqlite3`、`jarvis_artifacts.db`、`employees.json`、`goals.json`、`execution.journal`、`queue/`）
 - 表现：文件页/工作区根目录能看到并访问内部实现库，而不是只看到用户产物。
 - 是否复现：**已复现（目录枚举）**。步骤：枚举隔离实例 `workspace/`，上述文件与 `queue/local_scheduler.db*` 均在根目录。
 - 根因：工作区与运行时数据目录未分离；内部状态直接落在用户可见区。
@@ -262,7 +262,7 @@
 ### PROD-014 「网络网关已具备」与 MCP/A2A/gRPC 无实现
 
 - 模块：业务中心 / 能力注册表 / 网络
-- 文件:行号：[mcp_adapter.py:51](file:///d:/LiuHao-AI-OS/src/adapters/mcp/mcp_adapter.py#L51)（`MCP_WIRING_STATUS = "adapter-only"`，默认关闭）、[capability-map.md:63](file:///d:/LiuHao-AI-OS/docs/capability-map.md#L63)（MCP 无运行时入口）
+- 文件:行号：[mcp_adapter.py:51](file:///d:/Jarvis-AI-OS/src/adapters/mcp/mcp_adapter.py#L51)（`MCP_WIRING_STATUS = "adapter-only"`，默认关闭）、[capability-map.md:63](file:///d:/Jarvis-AI-OS/docs/capability-map.md#L63)（MCP 无运行时入口）
 - 表现：能力注册表/业务页把「已具备」用于网络网关；实际 MCP 默认关闭且无调用方，A2A/gRPC 无实现，网络页只能看到 LLM 调用总线。
 - 是否复现：**代码行号 + 调用链证明**：`initialize_mcp()` 在全仓库除适配器自身外无调用；`MCP_WIRING_STATUS="adapter-only"`。
 - 根因：能力注册表以「代码存在」判定「已具备」，未区分「有实现 / 有入口 / 有消费方」。
@@ -313,7 +313,7 @@
 ### PROD-017 提醒/日程无界面入口
 
 - 模块：提醒 / 日程
-- 文件:行号：[kernel_tools.py:387-390](file:///d:/LiuHao-AI-OS/src/ai/tools/kernel_tools.py#L387-L390)（仅对话工具）、[reminders.py](file:///d:/LiuHao-AI-OS/src/reminders.py)（仅 CLI `python -m src.reminders`）
+- 文件:行号：[kernel_tools.py:387-390](file:///d:/Jarvis-AI-OS/src/ai/tools/kernel_tools.py#L387-L390)（仅对话工具）、[reminders.py](file:///d:/Jarvis-AI-OS/src/reminders.py)（仅 CLI `python -m src.reminders`）
 - 表现：控制台无「提醒」或「日程」页面；只有 AI 对话里能创建提醒，查看/取消只能走 CLI。
 - 是否复现：**已复现（全 UI 页面枚举 + 代码调用链）**：`apps/console/console/src/pages` 39 个页面中无提醒/日程页；`grep 提醒|日程` 仅命中测试与 Preflight 文案。
 - 根因：后端具备提醒工具与排程器，前端从未接入。
@@ -330,7 +330,7 @@
 ### PROD-018 手机端无扫码接管，三端共用会话承诺不成立
 
 - 模块：手机端 / 登录
-- 文件:行号：[App.tsx:4](file:///d:/LiuHao-AI-OS/apps/console/console/src/App.tsx#L4)（三端文案）、[Login.tsx:597](file:///d:/LiuHao-AI-OS/apps/console/console/src/components/Login.tsx#L597)（三端共用同一会话）、[mobile-access.md:16-35](file:///d:/LiuHao-AI-OS/docs/mobile-access.md#L16-L35)（只写手动 IP，手机侧未验证）
+- 文件:行号：[App.tsx:4](file:///d:/Jarvis-AI-OS/apps/console/console/src/App.tsx#L4)（三端文案）、[Login.tsx:597](file:///d:/Jarvis-AI-OS/apps/console/console/src/components/Login.tsx#L597)（三端共用同一会话）、[mobile-access.md:16-35](file:///d:/Jarvis-AI-OS/docs/mobile-access.md#L16-L35)（只写手动 IP，手机侧未验证）
 - 表现：全仓库控制台无二维码/扫码组件；`grep qrcode|二维码|扫码` 在 `apps/console` 0 命中（仅插件与文档字符串）。文档只给 `http://192.168.31.171:8080` 手动输入，且明确「手机侧未验证」。
 - 是否复现：**已复现（检索 + 实测）**：无二维码入口；LAN 写请求 403（见 PROD-002）。
 - 根因：移动端从未实现配对/扫码；文案先于能力上线。
@@ -347,7 +347,7 @@
 ### PROD-019 登录 403 一律显示「该账号当前不可用，无法登录」
 
 - 模块：登录 / 错误提示
-- 文件:行号：[auth.ts:426](file:///d:/LiuHao-AI-OS/apps/console/console/src/lib/auth.ts#L426)、[auth.ts:519](file:///d:/LiuHao-AI-OS/apps/console/console/src/lib/auth.ts#L519)
+- 文件:行号：[auth.ts:426](file:///d:/Jarvis-AI-OS/apps/console/console/src/lib/auth.ts#L426)、[auth.ts:519](file:///d:/Jarvis-AI-OS/apps/console/console/src/lib/auth.ts#L519)
 - 表现：Origin 不在白名单导致的 403 被显示为「该账号当前不可用，无法登录」，用户会反复检查密码/账号状态，永远找不到真正原因。
 - 是否复现：**已复现**：18080 浏览器 LAN 打开登录返回 403，前端显示该文案；服务端响应为 `origin_not_allowed`。
 - 根因：前端只按 HTTP 403 做账号可用性映射，未读错误码。
@@ -364,7 +364,7 @@
 ### PROD-020 总览「运行中任务」实际绑定活跃会话数
 
 - 模块：总览
-- 文件:行号：[Overview.tsx:245-248](file:///d:/LiuHao-AI-OS/apps/console/console/src/pages/Overview.tsx#L245-L248)
+- 文件:行号：[Overview.tsx:245-248](file:///d:/Jarvis-AI-OS/apps/console/console/src/pages/Overview.tsx#L245-L248)
 - 表现：标签「运行中任务」，值取 `summary.sessions.count`，脚注写「当前活跃会话」；2 条已完成目标仍显示 2。
 - 是否复现：**已复现（代码 + 响应）**：`/v1/dashboard/summary.sessions.count=2`，目标全部完成。
 - 根因：KPI 文案与数据源不一致，历史设计图遗留。
@@ -381,10 +381,10 @@
 ### PROD-021 启动自检报告的端口与实际监听不一致
 
 - 模块：诊断 / 启动自检
-- 文件:行号：[main.py:1502-1507](file:///d:/LiuHao-AI-OS/src/gateway/main.py#L1502-L1507)（只读 `PORT`，默认 8080）对比 [main.py:162-190](file:///d:/LiuHao-AI-OS/src/gateway/main.py#L162-L190)（`resolve_listen_port()` 支持 `LIUHAO_LISTEN_PORT`/`LIUHAO_API_PORT`）
+- 文件:行号：[main.py:1502-1507](file:///d:/Jarvis-AI-OS/src/gateway/main.py#L1502-L1507)（只读 `PORT`，默认 8080）对比 [main.py:162-190](file:///d:/Jarvis-AI-OS/src/gateway/main.py#L162-L190)（`resolve_listen_port()` 支持 `JARVIS_LISTEN_PORT`/`JARVIS_API_PORT`）
 - 表现：18084 实际监听 `127.0.0.1:18084`，`/v1/startup.startup_check.host=127.0.0.1, port=8080, port_bindable=false, port_state=serving`。
 - 是否复现：**已复现**。步骤：18084 启动后读 `/v1/startup`。
-- 根因：自检与 Origin 放行使用两套端口解析；自检漏读 `LIUHAO_LISTEN_PORT`/`LIUHAO_API_PORT`。
+- 根因：自检与 Origin 放行使用两套端口解析；自检漏读 `JARVIS_LISTEN_PORT`/`JARVIS_API_PORT`。
 - 影响面：诊断包给出错误端口，排障时误导。
 - 安全或数据风险：低。
 - 修复方案：自检改用 `resolve_listen_port()`。
@@ -398,15 +398,15 @@
 ### PROD-022 源码模式告警库/向量库落在仓库目录（安装版已修正）
 
 - 模块：数据布局 / 测试隔离
-- 文件:行号：[store.py](file:///d:/LiuHao-AI-OS/src/observability/alerts/store.py)（`DEFAULT_ALERTS_STORE_PATH="data/observability/alerts.json"` 相对 CWD）、[launch_installed.py:553](file:///d:/LiuHao-AI-OS/scripts/launch_installed.py#L553)（安装版重定向到数据目录）
-- 表现：源码模式实例告警写到 `d:\LiuHao-AI-OS\data\observability\alerts.json`；未设 `LIUHAO_KNOWLEDGE_DB` 时向量库共享仓库 `data/knowledge_vectors.sqlite3`，导致「文档 1 / 分块 1 / 向量 26」残留数。
+- 文件:行号：[store.py](file:///d:/Jarvis-AI-OS/src/observability/alerts/store.py)（`DEFAULT_ALERTS_STORE_PATH="data/observability/alerts.json"` 相对 CWD）、[launch_installed.py:553](file:///d:/Jarvis-AI-OS/scripts/launch_installed.py#L553)（安装版重定向到数据目录）
+- 表现：源码模式实例告警写到 `d:\Jarvis-AI-OS\data\observability\alerts.json`；未设 `JARVIS_KNOWLEDGE_DB` 时向量库共享仓库 `data/knowledge_vectors.sqlite3`，导致「文档 1 / 分块 1 / 向量 26」残留数。
 - 是否复现：**已复现**。步骤：源码模式不设对应 env 启动 → 告警与向量写仓库；设置 env 后正常。
 - 根因：默认路径相对 CWD；安装版启动器会设 env，源码模式不会。
 - 影响面：审计/测试互相污染；用户源码运行时数据与仓库混放。
 - 安全或数据风险：低（无跨用户泄露），但会误导统计与备份范围。
 - 修复方案：默认路径改为数据目录派生（与安装版一致），或源码启动器默认导出这些 env。
-- 需要改的文件：`src/observability/alerts/store.py`、`src/knowledge/vector_store.py`、`scripts/start_liuhao.py`
-- 验证方法：不设 env 启动，告警/向量都落在 `LIUHAO_DATA_DIR`。
+- 需要改的文件：`src/observability/alerts/store.py`、`src/knowledge/vector_store.py`、`scripts/start_jarvis.py`
+- 验证方法：不设 env 启动，告警/向量都落在 `JARVIS_DATA_DIR`。
 - 等级：P3
 - 状态：ACCEPTED RISK（安装版已修正；源码模式为测试隔离缺口）
 
@@ -415,7 +415,7 @@
 ### PROD-023 安装版 1.0.0 与仓库 0.1.1 无法互相验证
 
 - 模块：版本 / 发布
-- 文件:行号：[version.py](file:///d:/LiuHao-AI-OS/src/version.py)（`APP_VERSION=0.1.1`）；8080 安装版 `/v1/health` → `version=1.0.0`
+- 文件:行号：[version.py](file:///d:/Jarvis-AI-OS/src/version.py)（`APP_VERSION=0.1.1`）；8080 安装版 `/v1/health` → `version=1.0.0`
 - 表现：仓库审计结论不能直接外推到用户真正运行的安装版；安装版行为可能有差异（如数据目录重定向已修正）。
 - 是否复现：**已复现**（只读 health 对比）。
 - 根因：仓库未按安装包版本打 tag/同步版本常量。
@@ -449,7 +449,7 @@
 ### PROD-025 提醒/图像理解/知识图谱/反思链/委员会/自进化/反馈学习/PII/归档/GitHub 宣称与实现不符
 
 - 模块：能力注册表 / 全产品
-- 文件:行号：[capability-map.md:32-111](file:///d:/LiuHao-AI-OS/docs/capability-map.md#L32-L111)（逐项 grep 调用链证据）、[perception.py:165-171](file:///d:/LiuHao-AI-OS/src/ai/perception.py#L165-L171)（`NOT_IMPLEMENTED`）
+- 文件:行号：[capability-map.md:32-111](file:///d:/Jarvis-AI-OS/docs/capability-map.md#L32-L111)（逐项 grep 调用链证据）、[perception.py:165-171](file:///d:/Jarvis-AI-OS/src/ai/perception.py#L165-L171)（`NOT_IMPLEMENTED`）
 - 表现：注册表把它们列为能力项，实际无生产调用方或仅测试导入。
 - 是否复现：**代码行号 + 调用链证明**（capability-map 内附 `git grep` 结果）；图像理解另经 `perception.py` 复核。
 - 根因：能力注册以「模块存在」判定，不以「可达/有消费方」判定。
@@ -474,7 +474,7 @@
 | 3 | Key 加密存储 | 设置页/文档 | 真能用 | `data/model_config.key` DPAPI，无明文 |
 | 4 | 三端共用同一会话 | `App.tsx:4`、`Login.tsx:597` | 部分可用 | 界面同源；手机写请求 403 |
 | 5 | 手机同一 WiFi 打开控制台 | `mobile-access.md:16` | 部分可用 | 读 200，写 403 |
-| 6 | 手机扫码接管 | `start_liuhao.py:1216` 注释 | 根本没有 | 控制台 0 处二维码 |
+| 6 | 手机扫码接管 | `start_jarvis.py:1216` 注释 | 根本没有 | 控制台 0 处二维码 |
 | 7 | 首次设置创建管理员 | 首启页 | 真能用 | 18082 创建 boss 成功 |
 | 8 | 首登「随后显示恢复材料」 | `Login.tsx:759` | 部分可用 | 需刷新才出现 |
 | 9 | 首次设置不发恢复码 | `USER-GUIDE.md:29` | 部分可用 | 实际发了码，文案矛盾 |
@@ -630,7 +630,7 @@
 | 位置 | 类型 | 说明 |
 |---|---|---|
 | `D:\cache\temp\prod-audit-20261108\secrets.txt` | JWT secret + 身份完整性密钥（明文） | **审计实例自生成**的隔离凭据，非产品仓库泄漏 |
-| `d:\LiuHao-AI-OS\data\model_config.key` | DPAPI 包裹的主密钥（二进制） | 用于解密已保存模型 Key；不得随意外发 |
+| `d:\Jarvis-AI-OS\data\model_config.key` | DPAPI 包裹的主密钥（二进制） | 用于解密已保存模型 Key；不得随意外发 |
 | 模型配置库 `model_registry.sqlite3` | 加密后的 API Key 密文 | 未发现明文 API Key |
 | `config\app.env` | `SECRET_KEY`（当前为空/未设置） | 生产预检判为 critical |
 

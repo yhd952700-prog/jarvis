@@ -60,7 +60,7 @@ REPO_ROOT = KERNELS_DIR.parent.parent  # repo root
 #: Roots scanned for permission call sites.
 SCAN_ROOTS: Tuple[pathlib.Path, ...] = (
     REPO_ROOT / "src",
-    REPO_ROOT / "LiuHao-O" / "packages",
+    REPO_ROOT / "Jarvis-O" / "packages",
 )
 
 #: Calls whose second positional argument is a colon permission.

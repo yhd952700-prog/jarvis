@@ -1,5 +1,5 @@
 """
-Health Check Endpoints for LiuHao AI OS Gateway
+Health Check Endpoints for Jarvis AI OS Gateway
 
 Provides:
 - /health - 存活探针 (Kubernetes livenessProbe)
@@ -41,7 +41,7 @@ logger = logging.getLogger(__name__)
 # （anyio 的 40 个 token，被慢模型调用占满）**完全分离**，业务再忙也堵不住
 # 探针；真取不到数据就快速返回 503 + 中文原因，绝不把事件循环拖住。
 _PROBE_TIMEOUT_SECONDS = 2.0
-_PROBE_POOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix="liuhao-probe")
+_PROBE_POOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix="jarvis-probe")
 
 
 class ProbeTimeout(RuntimeError):
@@ -76,7 +76,7 @@ def warm_probe_pool(count: int = 4) -> int:
 
     注意（2026-11-08 19:08 实测）：不能只连续 submit 一组空任务。空闲的 worker
     会被 ``_adjust_thread_count`` 的 ``_idle_semaphore`` 复用，线程数根本涨不到 N
-    —— `rss8h4` 启动时这里只建出了 **2** 条（py-spy 里只剩 `liuhao-probe_0/1`），
+    —— `rss8h4` 启动时这里只建出了 **2** 条（py-spy 里只剩 `jarvis-probe_0/1`），
     随后第三个并发探针又在事件循环里现场建线程，19:08 整站再次僵死 4 分多钟。
     这里改成"N 个任务同时卡在栅栏上"，逼迫执行器真的建出 N 条线程，再一起放行。
     """
@@ -248,7 +248,7 @@ async def liveness_probe(request: Request) -> JSONResponse:
     return JSONResponse(
         content={
             "status": "ok",
-            "service": "liuhao-gateway",
+            "service": "jarvis-gateway",
             "timestamp": time.time(),
             "trace_id": trace_id,
             "version": APP_VERSION,
@@ -1221,7 +1221,7 @@ def _readiness_payload_sync(
                 "status": "degraded",
                 "integrity_state": state,
                 "detail": (
-                    "a human registry is in use but LIUHAO_HUMAN_IDENTITIES_"
+                    "a human registry is in use but JARVIS_HUMAN_IDENTITIES_"
                     "INTEGRITY_KEY is unset -- rows are attacker-writable"
                 ),
             }
@@ -1294,7 +1294,7 @@ def _readiness_payload_sync(
                 "请到诊断页查看技术细节。"
             )
             errors.append(
-                "Executor Fence: armed (LIUHAO_EXECUTOR_FENCE=on) but the "
+                "Executor Fence: armed (JARVIS_EXECUTOR_FENCE=on) but the "
                 f"default executor fence is NOT attached -- {reason}. "
                 "Autonomous actions may be running UN-FENCED."
             )
@@ -1305,14 +1305,14 @@ def _readiness_payload_sync(
             # the gate is never armed, so claiming normal here is a lie about
             # whether autonomous actions are fenced at all.
             checks["executor_fence"]["note"] = (
-                "executor fence gate not armed (LIUHAO_EXECUTOR_FENCE != on): "
+                "executor fence gate not armed (JARVIS_EXECUTOR_FENCE != on): "
                 "the default-deny autonomous-action gate is inactive"
             )
             checks["executor_fence"]["enforcement"] = "off"
             checks["executor_fence"]["display_status"] = "执行隔离未启用"
             checks["executor_fence"]["user_message"] = (
                 "执行隔离未启用：当前部署不拦截自主执行"
-                "（LIUHAO_EXECUTOR_FENCE 未开启）。这是配置状态，不是故障。"
+                "（JARVIS_EXECUTOR_FENCE 未开启）。这是配置状态，不是故障。"
             )
     except Exception as e:  # pragma: no cover - defensive
         errors.append(f"Executor Fence: {str(e)}")
@@ -1358,7 +1358,7 @@ def _readiness_payload_sync(
     # C-2 arming self-check (security domain owns the DECISION, this is wiring).
     #
     # C-2 -- the blocking gate for HIGH/CRITICAL kernel actions -- is armed by a
-    # single control point (LIUHAO_KERNEL_POLICY_ENFORCE; docker-compose.prod.yml
+    # single control point (JARVIS_KERNEL_POLICY_ENFORCE; docker-compose.prod.yml
     # sets CRITICAL per D24), while production decoration points pass
     # enforce=False (C-4 single-control-point design, correct). The cost is that
     # nothing in-process asserted the gate is REALLY armed: blank the variable and
@@ -1520,7 +1520,7 @@ def _readiness_payload_sync(
         "status": overall_status,
         "status_label": status_label(overall_status),
         "user_message": user_message,
-        "service": "liuhao-gateway",
+        "service": "jarvis-gateway",
         "timestamp": time.time(),
         "trace_id": trace_id,
         "checks": checks,
@@ -1649,7 +1649,7 @@ def _metrics_payload_sync(trace_id: str) -> Dict[str, Any]:
 
     by_status = key_stats.get("by_status") or {}
     metrics_data = {
-        "service": "liuhao-gateway",
+        "service": "jarvis-gateway",
         "version": APP_VERSION,
         "timestamp": time.time(),
         "trace_id": trace_id,

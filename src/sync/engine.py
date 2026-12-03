@@ -20,7 +20,7 @@ import json
 import time
 from typing import Any, Dict, List
 
-BUNDLE_FORMAT = "liuhao.sync.v1"
+BUNDLE_FORMAT = "jarvis.sync.v1"
 APPEND_ONLY_KINDS = {"conversations"}
 
 

@@ -354,9 +354,9 @@ class DemandForecasterSolution(BaseSolution):
                 "market factor integration, multi-method forecasting, "
                 "and accuracy tracking for supply chain optimization."
             ),
-            author="LiuHao AI OS",
+            author="Jarvis AI OS",
             tags=["demand-forecasting", "supply-chain", "inventory", "prediction", "analytics", "planning"],
-            min_liuhao_version="1.0.0",
+            min_jarvis_version="1.0.0",
         )
 
     def _build_config_schema(self) -> None:

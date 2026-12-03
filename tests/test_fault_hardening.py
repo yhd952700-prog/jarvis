@@ -54,7 +54,7 @@ def clock(monkeypatch):
 
 @pytest.fixture
 def jwt_handler(tmp_path, monkeypatch):
-    monkeypatch.setenv("LIUHAO_JWT_REVOCATION_DB", str(tmp_path / "revocation.db"))
+    monkeypatch.setenv("JARVIS_JWT_REVOCATION_DB", str(tmp_path / "revocation.db"))
     from src.security.jwt_handler import JWTHandler
 
     return JWTHandler(algorithm="HS256", secret_key="k" * 32)

@@ -225,7 +225,7 @@ EGRESS_REGISTRY: Dict[str, EgressEntry] = {
     # ── 运维可选功能（默认全部关闭） ─────────────────────────────────────
     "api.osv.dev": EgressEntry(
         feature="依赖漏洞情报（OSV）",
-        trigger="运维显式设置 LIUHAO_INTEL_ALLOW_NETWORK=1 后扫描依赖",
+        trigger="运维显式设置 JARVIS_INTEL_ALLOW_NETWORK=1 后扫描依赖",
         fields="包名、生态、版本号",
         personal_data="否",
         default_state="关闭",
@@ -437,7 +437,7 @@ EGRESS_REGISTRY: Dict[str, EgressEntry] = {
         fields="无（仅展示）", personal_data="否", default_state="仅链接",
         egress=False,
     ),
-    "liuhao.ai": EgressEntry(
+    "jarvis.ai": EgressEntry(
         feature="Discord 请求头里的产品主页标识", trigger="仅作为 User-Agent 文本，不发起请求",
         fields="无", personal_data="否", default_state="仅链接",
         egress=False,
@@ -457,12 +457,12 @@ EGRESS_REGISTRY: Dict[str, EgressEntry] = {
         fields="无", personal_data="否", default_state="仅链接",
         egress=False,
     ),
-    "liuhao-ai-os.example.com": EgressEntry(
+    "jarvis-ai-os.example.com": EgressEntry(
         feature="Helm 清单占位主页/图标", trigger="只写进生成的 chart 元数据，本进程不请求",
         fields="无", personal_data="否", default_state="仅链接",
         egress=False,
     ),
-    "charts.liuhao-ai-os.example.com": EgressEntry(
+    "charts.jarvis-ai-os.example.com": EgressEntry(
         feature="Helm 清单占位源地址", trigger="只写进生成的 chart 元数据，本进程不请求",
         fields="无", personal_data="否", default_state="仅链接",
         egress=False,
@@ -656,7 +656,7 @@ def lookup(host: str) -> EgressEntry | None:
     return EGRESS_REGISTRY.get(str(host or "").strip().lower())
 
 
-#: 永不登记的主机（Joseph 底线）：出现在代码里也不进 ``EGRESS_REGISTRY``，
+#: 永不登记的主机（Hughes 底线）：出现在代码里也不进 ``EGRESS_REGISTRY``，
 #: ``missing_hosts()`` 会跳过它们——不是放行，而是反过来：登记表是“允许出站”
 #: 的清单，把禁用的主机写进登记表本身就是错的。``api.x.ai`` 只在
 #: ``src/ai/vendor_presets.py`` 里以“未注册预设”出现（Grok 预设，见该文件

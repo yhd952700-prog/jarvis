@@ -18,8 +18,8 @@
 
 ## 前置条件
 
-- LiuHao AI OS 服务运行中
-- 已安装网页搜索插件（`liuhao-web-search-plugin`）
+- Jarvis AI OS 服务运行中
+- 已安装网页搜索插件（`jarvis-web-search-plugin`）
 - Python SDK 已安装
 
 ---
@@ -42,9 +42,9 @@
 """
 研究助手 AI 员工
 """
-from liuhao import LiuHaoClient
+from jarvis import JarvisClient
 
-client = LiuHaoClient(base_url="http://127.0.0.1:8080")
+client = JarvisClient(base_url="http://127.0.0.1:8080")
 
 # 研究助手系统提示词
 system_prompt = """你是一名专业的研究分析师，名叫"研究员小研"。
@@ -124,9 +124,9 @@ with open("research_agent_id.txt", "w") as f:
 """
 创建研究知识库
 """
-from liuhao import LiuHaoClient
+from jarvis import JarvisClient
 
-client = LiuHaoClient(base_url="http://127.0.0.1:8080")
+client = JarvisClient(base_url="http://127.0.0.1:8080")
 
 # 创建知识库
 kb = client.knowledge.create_base(
@@ -171,9 +171,9 @@ with open("research_kb_id.txt", "w") as f:
 研究工作流：从选题到生成报告
 """
 import json
-from liuhao import LiuHaoClient
+from jarvis import JarvisClient
 
-client = LiuHaoClient(base_url="http://127.0.0.1:8080")
+client = JarvisClient(base_url="http://127.0.0.1:8080")
 
 with open("research_agent_id.txt", "r") as f:
     agent_id = f.read().strip()
@@ -350,7 +350,7 @@ task = """请对比以下三个来源关于"AI 安全"的观点：
 ```python
 # 每周一自动生成行业动态报告
 # 使用定时任务调度器
-from liuhao.tasks import schedule
+from jarvis.tasks import schedule
 
 schedule.cron(
     func=do_research,

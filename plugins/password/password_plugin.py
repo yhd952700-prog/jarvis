@@ -1,5 +1,5 @@
 """
-Password/Secret Management Plugin for LiuHao AI OS
+Password/Secret Management Plugin for Jarvis AI OS
 
 Provides password generation, strength evaluation, secure storage
 interface (hashed), and password policy checking.
@@ -109,7 +109,7 @@ class PasswordPlugin(BasePlugin):
             name="password",
             version="1.0.0",
             description="Password generation and security evaluation",
-            author="LiuHao AI OS Team",
+            author="Jarvis AI OS Team",
             categories=["security", "utility", "passwords"],
             keywords=["password", "security", "hash", "generator", "strength"],
             requires_internet=False,

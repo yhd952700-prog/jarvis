@@ -57,8 +57,8 @@ def main() -> int:
         os.environ,
         HOST="127.0.0.1",
         PORT=str(args.port),
-        LIUHAO_DATA_DIR=data_dir,
-        LIUHAO_CONSOLE_DIST=str(ROOT / "console"),
+        JARVIS_DATA_DIR=data_dir,
+        JARVIS_CONSOLE_DIST=str(ROOT / "console"),
     )
     gateway_python = args.gateway_python if Path(args.gateway_python).exists() else sys.executable
     proc = subprocess.Popen(

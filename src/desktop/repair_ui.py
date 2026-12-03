@@ -181,7 +181,7 @@ class RepairDialog:
                 status = {"error": f"{type(exc).__name__}: {exc}"}
             self._queue.put(("status", status))
 
-        threading.Thread(target=worker, name="liuhao-repair-status", daemon=True).start()
+        threading.Thread(target=worker, name="jarvis-repair-status", daemon=True).start()
 
     def _set_all_status(self, text: str) -> None:
         for row in self._rows.values():
@@ -346,7 +346,7 @@ class RepairDialog:
                 }
             self._queue.put((key, result))
 
-        threading.Thread(target=worker, name=f"liuhao-repair-{key}", daemon=True).start()
+        threading.Thread(target=worker, name=f"jarvis-repair-{key}", daemon=True).start()
 
     def _drain(self) -> None:
         if self._closed:

@@ -22,7 +22,7 @@
   （全局 + 该 Bot 专属）渲染成上下文段，由执行上下文组装点注入：
   ``src/ai/employee.py`` 的 ``Agent.execute``（Bot 领活/生成时，动态
   读取——新增/撤销立即生效，不需重建 Agent）与
-  ``src/ai/liuhao.py`` 的 ``LiuHaoAssistant._build_messages``（主助手
+  ``src/ai/jarvis.py`` 的 ``JarvisAssistant._build_messages``（主助手
   注入全局规矩）。撤销后该规矩不再出现在任何上下文里。
 - **沉淀入口**：服务层函数 :func:`add_correction_rule` /
   :func:`list_correction_rules` / :func:`revoke_correction_rule`；
@@ -53,9 +53,9 @@ from src.common.atomic_write import (
 )
 from src.common.data_paths import resolve_store_path
 
-logger = logging.getLogger("liuhao.ai.correction_rules")
+logger = logging.getLogger("jarvis.ai.correction_rules")
 
-_FILENAME = "liuhao_correction_rules.json"
+_FILENAME = "jarvis_correction_rules.json"
 _VERSION = 1
 
 #: 全局作用域标记：bot 字段为此值 = 对所有 Bot 生效。
@@ -94,7 +94,7 @@ def default_path() -> str:
         _FILENAME,
         os.path.join(repo_root, f".{_FILENAME}"),
         workspace=True,
-        env_var="LIUHAO_CORRECTION_RULES_DB",
+        env_var="JARVIS_CORRECTION_RULES_DB",
     )
 
 

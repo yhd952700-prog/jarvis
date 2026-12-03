@@ -22,7 +22,7 @@ So the 43 production sites keep ``enforce=False`` (the AST guard in
 ``scripts/verify_c2_enforcement.py`` still asserts this, and still should), and
 this module provides the one explicit, reversible control point.
 
-Selection syntax (env ``LIUHAO_KERNEL_POLICY_ENFORCE``)
+Selection syntax (env ``JARVIS_KERNEL_POLICY_ENFORCE``)
 -------------------------------------------------------
 ===========================  ==========================================
 value                        effect
@@ -69,10 +69,10 @@ import os
 import threading
 from typing import Dict, FrozenSet, Optional, Tuple
 
-logger = logging.getLogger("liuhao.kernel.enforcement")
+logger = logging.getLogger("jarvis.kernel.enforcement")
 
 #: Environment variable holding the enforcement selection.
-ENV_VAR = "LIUHAO_KERNEL_POLICY_ENFORCE"
+ENV_VAR = "JARVIS_KERNEL_POLICY_ENFORCE"
 
 #: Actions that a tier expansion must NOT arm, with the measurement that put
 #: them here. Keyed by kernel action name; the value is the recorded reason.

@@ -4,7 +4,7 @@
 总开关 / 漫游 / 主动说话 / 动效。没配好、没连上时两边都显示
 “没配置”，绝不编一个默认值充数。
 
-存储：每账号一份，存在 ``pet_settings.json``（``LIUHAO_PET_SETTINGS_FILE``
+存储：每账号一份，存在 ``pet_settings.json``（``JARVIS_PET_SETTINGS_FILE``
 可覆盖），与 ``a2b_state.json`` 同款做法（``atomic_write_text``＋文件锁）。
 登录/权限/审计/备份核心逻辑一律不动；这里只是普通设置读写。
 """
@@ -19,7 +19,7 @@ from typing import Any, Dict
 
 logger = logging.getLogger(__name__)
 
-_STATE_ENV = "LIUHAO_PET_SETTINGS_FILE"
+_STATE_ENV = "JARVIS_PET_SETTINGS_FILE"
 _state_lock = threading.Lock()
 
 #: 桌宠设置的字段与默认值（与桌面 ``src/desktop/pet.py`` 的 PetSettings 一致）。

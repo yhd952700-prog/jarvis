@@ -238,9 +238,9 @@ class EnergyOptimizerSolution(BaseSolution):
                 "AI-powered energy optimization solution with consumption analysis, "
                 "cost reduction, efficiency improvements, and sustainability reporting."
             ),
-            author="LiuHao AI OS",
+            author="Jarvis AI OS",
             tags=["energy", "sustainability", "optimization", "efficiency", "carbon-reduction"],
-            min_liuhao_version="1.0.0",
+            min_jarvis_version="1.0.0",
         )
 
     def _build_config_schema(self) -> None:

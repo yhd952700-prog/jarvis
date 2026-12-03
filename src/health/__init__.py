@@ -1,5 +1,5 @@
 """
-Health check system for LiuHao AI OS.
+Health check system for Jarvis AI OS.
 
 Provides a comprehensive health check system with:
 - Multiple health statuses (HEALTHY, DEGRADED, UNHEALTHY, UNKNOWN)

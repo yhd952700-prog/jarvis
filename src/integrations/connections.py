@@ -1,10 +1,10 @@
 """连接路线总览（A3 集成与会议组）：七个平台各走哪条路、做到哪一步、
-还差 Joseph 哪一步、封号风险高低。
+还差 Hughes 哪一步、封号风险高低。
 
 本模块只做**状态聚合**（读各模块的 ``*_status()``，不联网、不读凭证
 本身）；每条路线的文字版在 ``docs/connections-routes.md``，两边口径
 一致：官方接口 → 官方企业版 → 操作官方客户端 → 人机接力。
-红线（Joseph 2026-11-14 08:07）：冒充官方客户端、扒私有协议、
+红线（Hughes 2026-11-14 08:07）：冒充官方客户端、扒私有协议、
 批量自动操作、绕登录和限流，全都不许用；宁可慢一点、绕远一点，
 也不用有封号风险的捷径。
 """
@@ -31,13 +31,13 @@ def jiefuai_status() -> Dict[str, Any]:
         "route": "official_api",
         "route_label": "OpenAI 兼容聚合平台（一个 Key 调多家模型，jiefuai.cc/v1）",
         "risk": "low",
-        "missing": ["杰夫AI 的 Key（Joseph 自己在杰夫AI网站上查状态、自己填）"],
+        "missing": ["杰夫AI 的 Key（Hughes 自己在杰夫AI网站上查状态、自己填）"],
         "verified": False,
         "verification_note": (
             "没验证可用：2026-11-14 沙箱实测 jiefuai.cc 返回 401 Invalid token，"
             "jiefuai.vip 连不上（08:52 重测仍断开，连绕开假解析直连真 IP 也被拦）；"
             "两个域名在沙箱都解析到内网段 198.18.x，结论不一定准，"
-            "需 Joseph 在真 Windows 电脑上再测一次，或在杰夫AI网站上查 Key 的状态"
+            "需 Hughes 在真 Windows 电脑上再测一次，或在杰夫AI网站上查 Key 的状态"
             "（余额、是否启用、绑哪个分组）；也可能是 Key 抄错、过期或未启用。"
         ),
         "setup_steps": [
@@ -63,11 +63,11 @@ def meet_status() -> Dict[str, Any]:
             "Meet 没有官方 Bot 进会聊天的接口，Bot 不进会、不假装进了会"
         ),
         "risk": "low",
-        "missing": [] if google["configured"] else [google["missing"][0] if google["missing"] else "LIUHAO_GOOGLE_ACCESS_TOKEN"],
+        "missing": [] if google["configured"] else [google["missing"][0] if google["missing"] else "JARVIS_GOOGLE_ACCESS_TOKEN"],
         "bot_joins_meeting": False,
         "bot_joins_note": (
             "Google Meet 没有官方 Bot 进会聊天的接口：Bot 进不了会、"
-            "不能在会里发言。替代路：会前给 Joseph 提醒 + 进会链接 + 议程；"
+            "不能在会里发言。替代路：会前给 Hughes 提醒 + 进会链接 + 议程；"
             "会后按他给的记录/纪要整理决策、落跟进任务。详见 docs/meeting-platform-limits.md。"
         ),
         "setup_steps": google["setup_steps"],

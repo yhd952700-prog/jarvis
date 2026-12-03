@@ -65,9 +65,9 @@ class IntegrationEvent:
 
 | 形态 | 触发方向 | 典型系统 | 实现要点 |
 |------|---------|---------|---------|
-| Webhook 接收型 | 外部 → LiuHao | Slack、GitHub、企业微信回调 | 签名验证、快速 ACK |
-| 轮询型 | LiuHao 定期拉取 | RSS、老 ERP、邮件（IMAP） | 水位线、增量拉取 |
-| 出站动作型 | LiuHao → 外部 | 发通知、调内部 API | 重试、熔断、幂等 |
+| Webhook 接收型 | 外部 → Jarvis | Slack、GitHub、企业微信回调 | 签名验证、快速 ACK |
+| 轮询型 | Jarvis 定期拉取 | RSS、老 ERP、邮件（IMAP） | 水位线、增量拉取 |
+| 出站动作型 | Jarvis → 外部 | 发通知、调内部 API | 重试、熔断、幂等 |
 
 一个集成插件可同时实现多种形态（如 Slack 集成既是接收型也是出站型）。
 
@@ -78,7 +78,7 @@ class IntegrationEvent:
 以对接企业微信为例，实现 `WebhookReceiver` 协议：
 
 ```python
-from liuhao.integrations.sdk import (
+from jarvis.integrations.sdk import (
     IntegrationPlugin, WebhookReceiver, IntegrationEvent,
     verify_hmac_signature, new_event_id,
 )
@@ -151,7 +151,7 @@ async def handle_wecom_text(event: dict) -> None:
 实现 `Poller` 协议，框架负责调度与水位线持久化：
 
 ```python
-from liuhao.integrations.sdk import Poller, IntegrationEvent
+from jarvis.integrations.sdk import Poller, IntegrationEvent
 
 class ErpOrderPoller(Poller):
     schedule = "*/2 * * * *"               # 每 2 分钟
@@ -191,7 +191,7 @@ class ErpOrderPoller(Poller):
 封装外部 API 为可供智能体调用的**动作（Action）**：
 
 ```python
-from liuhao.integrations.sdk import OutboundAdapter, action
+from jarvis.integrations.sdk import OutboundAdapter, action
 
 class ErpOutboundAdapter(OutboundAdapter):
     name = "erp"

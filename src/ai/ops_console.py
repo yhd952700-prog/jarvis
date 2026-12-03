@@ -39,7 +39,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional
 
-logger = logging.getLogger("liuhao.ai.ops_console")
+logger = logging.getLogger("jarvis.ai.ops_console")
 
 FORBIDDEN_OWNER_KEYS = frozenset({
     "latency", "latency_ms", "p50", "p95", "p99", "request_count",
@@ -47,7 +47,7 @@ FORBIDDEN_OWNER_KEYS = frozenset({
     "logs", "stack_trace", "traceback",
 })
 
-STATE_ENV = "LIUHAO_OPS_STATE"
+STATE_ENV = "JARVIS_OPS_STATE"
 DEFAULT_ALERT_RATIO = 0.85
 
 

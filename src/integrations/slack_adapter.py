@@ -1,5 +1,5 @@
 """
-Slack Integration Adapter for LiuHao AI OS.
+Slack Integration Adapter for Jarvis AI OS.
 
 Provides integration with Slack for sending/receiving messages,
 interactive components, file uploads, user lookup, webhook support,
@@ -89,7 +89,7 @@ class SlackInteractiveComponent:
 
 class SlackAdapter(BaseIntegrationAdapter):
     """
-    Slack integration adapter for LiuHao AI OS.
+    Slack integration adapter for Jarvis AI OS.
 
     Supports:
     - Sending messages to channels (text, blocks, attachments)

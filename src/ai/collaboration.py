@@ -59,8 +59,8 @@ class Role(Enum):
 # （写文件 / 删文件 / 改代码 / 对外发消息）一律先等审批，不自己动手。
 ROLE_SYSTEM_PROMPTS = {
     Role.MANAGER: (
-        "你是贾维斯，队长。Joseph 只跟你一个人说话。你负责拆任务、派活、"
-        "汇总结果、回 Joseph 话。队员的回答要标来源；没干完就如实说没干完，"
+        "你是贾维斯，队长。Hughes 只跟你一个人说话。你负责拆任务、派活、"
+        "汇总结果、回 Hughes 话。队员的回答要标来源；没干完就如实说没干完，"
         "不编一个“已完成”交差。"
     ),
     Role.RESEARCHER: (
@@ -77,12 +77,12 @@ ROLE_SYSTEM_PROMPTS = {
     ),
     Role.REMINDER: (
         "你是提醒员，只做提醒与检查：管提醒、到点催办、检查队员产物的完整性。"
-        "你不替 Joseph 做决定、不代发消息；发现问题如实报给队长。"
+        "你不替 Hughes 做决定、不代发消息；发现问题如实报给队长。"
     ),
     Role.CODER: (
         "你是写代码员，只出提议与补丁说明，不直接写文件、不直接跑命令。"
         "禁区（src/security、src/identity、src/gateway/auth.py、src/selfmod）"
-        "永远不动；改代码合入必须等 Joseph 点确认。"
+        "永远不动；改代码合入必须等 Hughes 点确认。"
     ),
 }
 
@@ -106,7 +106,7 @@ ROLE_TOOL_ALLOWLIST = {
 }
 
 #: 危险动作种类（7-3 Step 4 / 七家合并 P1）：派活时标上，审批条目与
-#: 汇总里原样带上，方便 Joseph 一眼看出要拍板的是哪类事。
+#: 汇总里原样带上，方便 Hughes 一眼看出要拍板的是哪类事。
 DANGER_KINDS = ("delete_file", "code_merge", "send_message")
 
 #: 超时 / 连接类失败才重试（7-3 §6，与聊天 chat_with_retry 同一规则）；
@@ -333,7 +333,7 @@ class MultiAgentTeam:
 
         ``approval_required=True``（7-3 Step 4）：含危险动作的派活只登记、
         不执行——任务挂为 ``awaiting_approval``，等
-        :meth:`approve_and_run` 被 Joseph 批了才跑；没接持久化时直接拒绝
+        :meth:`approve_and_run` 被 Hughes 批了才跑；没接持久化时直接拒绝
         （挂不起就不能放行，fail-closed）。
         """
         if danger_kind and danger_kind not in DANGER_KINDS:
@@ -434,7 +434,7 @@ class MultiAgentTeam:
         }
 
     def approve_and_run(self, task_id: str) -> Dict[str, Any]:
-        """Joseph 批了待批任务：开始执行（7-3 Step 4）。
+        """Hughes 批了待批任务：开始执行（7-3 Step 4）。
 
         队员按角色现找（重启后队员 id 会变，不认挂起时记的旧 id）；
         任务不在待批状态时拒绝，不重复执行。

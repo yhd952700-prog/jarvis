@@ -24,24 +24,24 @@ registry are real and persisted):
 
 | Env var | Purpose | Example |
 |---|---|---|
-| `LIUHAO_HUMAN_IDENTITIES_FILE` | Path (on the persisted volume) to the human identity registry file | `/data/human_identities.json` |
-| `LIUHAO_AUTH_SECRETS_FILE` | Path (on the persisted volume) to the credential/secrets store | `/data/auth_secrets.json` |
-| `LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY` | Integrity HMAC key for the human registry. **If unset**, the registry refuses all rows → `rows_refused` shows "0 admitted humans". | `openssl rand -hex 32` |
-| `LIUHAO_KERNEL_POLICY_ENFORCE` | Arms the Policy C-3 kernel interception for the given tiers (P5 needs this). | `CRITICAL` |
+| `JARVIS_HUMAN_IDENTITIES_FILE` | Path (on the persisted volume) to the human identity registry file | `/data/human_identities.json` |
+| `JARVIS_AUTH_SECRETS_FILE` | Path (on the persisted volume) to the credential/secrets store | `/data/auth_secrets.json` |
+| `JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY` | Integrity HMAC key for the human registry. **If unset**, the registry refuses all rows → `rows_refused` shows "0 admitted humans". | `openssl rand -hex 32` |
+| `JARVIS_KERNEL_POLICY_ENFORCE` | Arms the Policy C-3 kernel interception for the given tiers (P5 needs this). | `CRITICAL` |
 
-> P9 honesty note: with `LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY` unset, the identity registry
+> P9 honesty note: with `JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY` unset, the identity registry
 > fails closed and refuses every row — the UI then truthfully shows "0 admitted humans". This is
 > a seed/integrity issue, not a bug.
 
 ## 3. Obtain a token (two ways)
 
 - **UI login** (what the click-through uses): fill `#os-principal` / `#os-secret`, click
-  `button.os-btn`. The token is stored in `localStorage['liuhao.session']` and sent as
-  `X-Liuhao-Token: Bearer <jwt>` (also `Authorization`).
+  `button.os-btn`. The token is stored in `localStorage['jarvis.session']` and sent as
+  `X-Jarvis-Token: Bearer <jwt>` (also `Authorization`).
 - **Out-of-band token**: `python scripts/issue_console_token.py --principal eap_admin`
   (emits a JWT you can paste into the ApprovalCenter "token row", or use directly in API calls).
 
-> Machine principals `system` / `liuhao-internal-service` are **refused** by
+> Machine principals `system` / `jarvis-internal-service` are **refused** by
 > `register_human_identity.py` and cannot hold sovereignty — a token minted for them is
 > rejected with **400** on `POST /v1/policy/approvals`.
 
@@ -65,6 +65,6 @@ BASE_URL=http://<host>:8080 EAP_PRINCIPAL=eap_admin EAP_SECRET='<password>' npx 
 - Gateway reachable at `BASE_URL`, root `/` serves the SPA, `/v1` is the API.
 - SPA routing is query-string based: `/?p=overview|employees|approval|identity|goals|files`.
   There is **no** `/console` path prefix.
-- Seeded: ≥1 human principal (login-eligible), and `LIUHAO_KERNEL_POLICY_ENFORCE=CRITICAL`
+- Seeded: ≥1 human principal (login-eligible), and `JARVIS_KERNEL_POLICY_ENFORCE=CRITICAL`
   so P5 has an armed `enforced_actions` set.
 - An LLM provider is configured (P10 artifact generation needs execution to run).

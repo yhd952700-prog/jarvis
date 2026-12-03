@@ -49,7 +49,7 @@ from src.upgrade.filemanifest import build_file_manifest_for_zip
 def _setup_app(root: Path, version: str = "0.1.0") -> Path:
     root.mkdir(parents=True, exist_ok=True)
     (root / "pyproject.toml").write_text(
-        f'[project]\nname = "liuhao-ai-os"\nversion = "{version}"\n',
+        f'[project]\nname = "jarvis-ai-os"\nversion = "{version}"\n',
         encoding="utf-8",
     )
     (root / "src").mkdir(exist_ok=True)
@@ -81,10 +81,10 @@ def _release(
 ) -> dict:
     release_dir.mkdir(parents=True, exist_ok=True)
     files = files or {
-        "pyproject.toml": f'[project]\nname = "liuhao-ai-os"\nversion = "{version}"\n',
+        "pyproject.toml": f'[project]\nname = "jarvis-ai-os"\nversion = "{version}"\n',
         "src/app.py": "VALUE = 2\n",
     }
-    artifact = f"liuhao-{version}.zip"
+    artifact = f"jarvis-{version}.zip"
     zip_path = release_dir / artifact
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as archive:
         for name, content in files.items():
@@ -97,7 +97,7 @@ def _release(
         "files": build_file_manifest_for_zip(zip_path),
         "data_schema_version": DATA_SCHEMA_VERSION,
     }
-    manifest = {"schema": "liuhao.release-manifest/1", "releases": [release]}
+    manifest = {"schema": "jarvis.release-manifest/1", "releases": [release]}
     (release_dir / "release-manifest.json").write_text(
         json.dumps(manifest), encoding="utf-8"
     )
@@ -105,7 +105,7 @@ def _release(
 
 
 def _manager(app_root: Path, release_dir: Path) -> UpgradeManager:
-    # 显式指定数据目录：conftest 会把 LIUHAO_DATA_DIR 指到 pytest 的 tmp，
+    # 显式指定数据目录：conftest 会把 JARVIS_DATA_DIR 指到 pytest 的 tmp，
     # 若跟随环境变量，备份与状态会落在用例断言之外的目录。
     return UpgradeManager(
         UpgradeConfig(
@@ -485,7 +485,7 @@ def test_restore_code_failure_restores_the_complete_pre_rollback_tree(
 
     # 模拟“已经升到 0.2.0 的当前树”：内容改了、多了文件、少了文件。
     (app_root / "pyproject.toml").write_text(
-        '[project]\nname = "liuhao-ai-os"\nversion = "0.2.0"\n', encoding="utf-8"
+        '[project]\nname = "jarvis-ai-os"\nversion = "0.2.0"\n', encoding="utf-8"
     )
     (app_root / "src" / "app.py").write_text("VALUE = 2\n", encoding="utf-8")
     (app_root / "src" / "only_in_new.py").write_text("NEW = 1\n", encoding="utf-8")

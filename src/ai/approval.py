@@ -23,7 +23,7 @@ from typing import Any, Dict, List, Optional
 
 from .observability import observe
 
-logger = logging.getLogger("liuhao.ai.approval")
+logger = logging.getLogger("jarvis.ai.approval")
 
 
 class ApprovalStatus(str, Enum):

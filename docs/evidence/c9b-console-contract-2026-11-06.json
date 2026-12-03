@@ -1,5 +1,5 @@
 {
-  "schema": "liuhao.c9-console-contract/1",
+  "schema": "jarvis.c9-console-contract/1",
   "generated_at": "2026-11-06",
   "defect": "升级载荷不含前端 console/：后端被替换、前端保持旧版，/v1/health 仍 200，界面静默不更新",
   "fix": {
@@ -11,7 +11,7 @@
   },
   "packages": {
     "old_0.1.1_without_console": {
-      "zip": "liuhao-0.1.1.zip",
+      "zip": "jarvis-0.1.1.zip",
       "members": 662,
       "console_members": 0,
       "zip_bytes": 2741388,
@@ -19,7 +19,7 @@
       "sha256": "1a56e7a83991841921c8b3496344fa0d5ce9ac425744b4e1691f5d6ca3af9c10"
     },
     "new_0.1.2_with_console": {
-      "zip": "liuhao-0.1.2.zip",
+      "zip": "jarvis-0.1.2.zip",
       "members": 685,
       "console_members": 12,
       "zip_bytes": 2961979,

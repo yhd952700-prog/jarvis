@@ -1,5 +1,5 @@
 """
-Vault Integration for LiuHao AI OS
+Vault Integration for Jarvis AI OS
 
 Provides secure secret management via HashiCorp Vault.
 Supports KV secrets engine for API keys and Transit engine for encryption.

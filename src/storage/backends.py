@@ -1,5 +1,5 @@
 """
-Storage Backend Models for LiuHao AI OS
+Storage Backend Models for Jarvis AI OS
 
 Defines the data model for storage backends and data entries.
 Provides standardized interfaces for different storage types.

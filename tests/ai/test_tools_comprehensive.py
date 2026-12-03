@@ -1,4 +1,4 @@
-"""Comprehensive tool tests for LiuHao AI OS.
+"""Comprehensive tool tests for Jarvis AI OS.
 
 Covers:
 - BaseTool: registration, lookup, parameter validation, category filtering

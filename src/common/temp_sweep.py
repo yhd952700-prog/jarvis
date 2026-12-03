@@ -13,12 +13,12 @@ staging、提醒脚本都不会走到 ``finally`` 清理，于是永久留在 ``
   ``PRODUCT_FILE_PATTERNS``。通用临时目录里的其它文件一律不碰。
 * **pid 必须已退出**：模式里带 pid，探测交给 ``src.common.pid_probe``；无法证明
   已退出（权限不足、探测异常、pid 复用疑云）按**存活**处理，跳过。
-* **mtime 超过阈值**：默认 7 天（``LIUHAO_TEMP_SWEEP_MIN_AGE_SECONDS`` 可覆盖），
+* **mtime 超过阈值**：默认 7 天（``JARVIS_TEMP_SWEEP_MIN_AGE_SECONDS`` 可覆盖），
   避免把另一个进程刚刚创建、还在用的目录当垃圾。
 * **单次有上限**：最多处理 ``MAX_CANDIDATES`` 个匹配项，异常目录不会拖慢启动。
 * **只记日志**：单个删除记 ``debug``，汇总记 ``info``；任何异常都吞掉，启动
   流程不受影响。
-* **取证沙箱是唯一例外（没有 pid）**：``liuhao-maintenance-evidence`` 由人工/
+* **取证沙箱是唯一例外（没有 pid）**：``jarvis-maintenance-evidence`` 由人工/
   取证脚本创建，不是 ``mkdtemp``，因此用更严的判据——名字必须**完全一致**、
   目录里必须有本产品的内容指纹（``data/master.key`` + 至少一个取证脚本/密文
   条目）、默认保留 30 天、出现 ``KEEP`` / ``.keep`` / ``DO_NOT_DELETE`` /
@@ -79,6 +79,7 @@ import tempfile
 import time
 from typing import Iterator, Optional, Tuple
 
+from src.common.env_compat import platform_data_dir
 from src.common.pid_probe import pid_is_alive
 
 logger = logging.getLogger(__name__)
@@ -90,19 +91,19 @@ MAX_CANDIDATES = 64
 DEFAULT_MIN_AGE_SECONDS = 7 * 24 * 3600
 
 #: 覆盖保留期的环境变量（秒，必须为正数；非法值回落默认并记 warning）。
-MIN_AGE_ENV = "LIUHAO_TEMP_SWEEP_MIN_AGE_SECONDS"
+MIN_AGE_ENV = "JARVIS_TEMP_SWEEP_MIN_AGE_SECONDS"
 
 #: 取证/维护沙箱目录名：人工创建，没有 pid，只有**完全同名**才考虑。
-EVIDENCE_DIR_NAME = "liuhao-maintenance-evidence"
+EVIDENCE_DIR_NAME = "jarvis-maintenance-evidence"
 
 #: 取证沙箱默认保留期 30 天（审计留痕按月归档；比 pid 残留长得多）。
 DEFAULT_EVIDENCE_MIN_AGE_SECONDS = 30 * 24 * 3600
 
 #: 覆盖取证沙箱保留期的环境变量（秒，必须为正数）。
-EVIDENCE_MIN_AGE_ENV = "LIUHAO_EVIDENCE_SWEEP_MIN_AGE_SECONDS"
+EVIDENCE_MIN_AGE_ENV = "JARVIS_EVIDENCE_SWEEP_MIN_AGE_SECONDS"
 
 #: 置 0/off/false/no 可关闭取证沙箱清扫（只影响这一条规则）。
-EVIDENCE_SWEEP_ENV = "LIUHAO_EVIDENCE_SWEEP"
+EVIDENCE_SWEEP_ENV = "JARVIS_EVIDENCE_SWEEP"
 
 #: 目录里出现任一标记 → 永不自动删除（人工保留意愿优先）。
 _EVIDENCE_KEEP_MARKERS = ("KEEP", ".keep", "DO_NOT_DELETE", "keep-evidence")
@@ -149,7 +150,7 @@ _EVIDENCE_MAX_ENTRIES = 512
 _EVIDENCE_MAX_DEPTH = 4
 
 #: 本程序所有自产名称的公共前缀（快速过滤用，见 ``_match_pid``）。
-_FAST_PREFIX = "liuhao"
+_FAST_PREFIX = "jarvis"
 
 #: 扫描缓存：数据根下记录"临时目录 + 上次清扫时的 mtime"，据此判断能否整轮跳过。
 _STAMP_FILENAME = "temp-sweep.stamp.json"
@@ -161,12 +162,12 @@ _STAMP_MAX_AGE_SECONDS = 24 * 3600
 _PRODUCT_DIR_PATTERNS: Tuple[re.Pattern[str], ...] = tuple(
     re.compile(pattern)
     for pattern in (
-        r"^liuhao-upgrade-download-(\d+)-[A-Za-z0-9_]+$",
-        r"^liuhao-upgrade-stage-(\d+)-[A-Za-z0-9_]+$",
-        r"^liuhao-selfcheck-(\d+)-[A-Za-z0-9_]+$",
-        r"^liuhao-restore-stage-(\d+)-[A-Za-z0-9_]+$",
-        r"^liuhao-selfmod-copy-(\d+)-[A-Za-z0-9_]+$",
-        r"^liuhao_filetool_(\d+)_[A-Za-z0-9_]+$",
+        r"^jarvis-upgrade-download-(\d+)-[A-Za-z0-9_]+$",
+        r"^jarvis-upgrade-stage-(\d+)-[A-Za-z0-9_]+$",
+        r"^jarvis-selfcheck-(\d+)-[A-Za-z0-9_]+$",
+        r"^jarvis-restore-stage-(\d+)-[A-Za-z0-9_]+$",
+        r"^jarvis-selfmod-copy-(\d+)-[A-Za-z0-9_]+$",
+        r"^jarvis_filetool_(\d+)_[A-Za-z0-9_]+$",
     )
 )
 
@@ -174,9 +175,9 @@ _PRODUCT_DIR_PATTERNS: Tuple[re.Pattern[str], ...] = tuple(
 _PRODUCT_FILE_PATTERNS: Tuple[re.Pattern[str], ...] = tuple(
     re.compile(pattern)
     for pattern in (
-        r"^liuhao_reminder_balloon_(\d+)\.ps1$",
-        r"^liuhao_reminder_(\d+)_[A-Za-z0-9_]+\.json$",
-        r"^liuhao-selfmod-test-(\d+)-[A-Za-z0-9_]+\.log$",
+        r"^jarvis_reminder_balloon_(\d+)\.ps1$",
+        r"^jarvis_reminder_(\d+)_[A-Za-z0-9_]+\.json$",
+        r"^jarvis-selfmod-test-(\d+)-[A-Za-z0-9_]+\.log$",
     )
 )
 
@@ -226,7 +227,7 @@ def evidence_min_age_seconds() -> float:
 
 
 def evidence_sweep_enabled() -> bool:
-    """默认开启；``LIUHAO_EVIDENCE_SWEEP=0/off/false/no`` 可显式关闭。"""
+    """默认开启；``JARVIS_EVIDENCE_SWEEP=0/off/false/no`` 可显式关闭。"""
     raw = (os.environ.get(EVIDENCE_SWEEP_ENV) or "").strip().lower()
     return raw not in {"0", "off", "false", "no"}
 
@@ -249,7 +250,7 @@ def _has_keep_marker(path: str) -> bool:
     for name in _EVIDENCE_KEEP_MARKERS:
         if os.path.exists(os.path.join(path, name)):
             return True
-    # nosemgrep: liuhao-swallow-exception-return-success
+    # nosemgrep: jarvis-swallow-exception-return-success
     try:
         with os.scandir(path) as scanner:
             return any(
@@ -414,7 +415,7 @@ def sweep_stale_evidence_sandboxes(
     age_limit: Optional[float] = None,
     now: Optional[float] = None,
 ) -> dict[str, int]:
-    """清扫过期的 ``liuhao-maintenance-evidence``（判据见模块 docstring）。
+    """清扫过期的 ``jarvis-maintenance-evidence``（判据见模块 docstring）。
 
     不论是否删除，都会先尝试把沙箱里所有持密文件（见
     ``_EVIDENCE_SECRET_FILES``：主密钥、凭据库、身份库、抓取令牌、模型配置库
@@ -438,7 +439,7 @@ def sweep_stale_evidence_sandboxes(
 def _match_pid(name: str, patterns: Tuple[re.Pattern[str], ...]) -> Optional[int]:
     # 先用一次 C 级 startswith 挡掉绝大多数无关项：真实 %TEMP% 动辄三万条，
     # 直接对每条跑 9 个正则会让启动多花 100ms 以上（实测 117ms）。所有自产
-    # 模式都以 "liuhao" 开头，所以这一层过滤不改变语义。
+    # 模式都以 "jarvis" 开头，所以这一层过滤不改变语义。
     if not name.startswith(_FAST_PREFIX):
         return None
     for pattern in patterns:
@@ -455,20 +456,12 @@ def _stamp_path() -> Optional[str]:
     """缓存文件绝对路径：数据根下的 ``temp-sweep.stamp.json``。
 
     数据根按与 ``logging_config.resolve_data_dir`` 相同的契约解析
-    （``LIUHAO_DATA_DIR`` > ``%LOCALAPPDATA%/LiuHao/data``），但**不导入那个
+    （``JARVIS_DATA_DIR`` > ``%LOCALAPPDATA%/Jarvis/data``），但**不导入那个
     模块**：它会拖进 ``yaml``，让 CLI 启动多付一次不必要的导入成本。
     绝不回退到仓库根 —— 那是上一轮普查里明确要修掉的"写盘落到代码目录"。
+    改名兼容：见 :mod:`common.env_compat` —— 新名优先，旧名/旧目录回退。
     """
-    raw = (os.environ.get("LIUHAO_DATA_DIR") or "").strip()
-    if raw:
-        base = raw
-    else:
-        base = os.path.join(
-            os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"),
-            "LiuHao",
-            "data",
-        )
-    return os.path.join(os.path.abspath(base), _STAMP_FILENAME)
+    return os.path.join(str(platform_data_dir().resolve()), _STAMP_FILENAME)
 
 
 def _dir_mtime_ns(directory: str) -> Optional[int]:

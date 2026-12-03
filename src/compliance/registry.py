@@ -1,5 +1,5 @@
 """
-Compliance registry for LiuHao AI OS.
+Compliance registry for Jarvis AI OS.
 
 Provides a unified registry for compliance frameworks, tracking
 compliance status, generating reports, gap analysis, cross-framework

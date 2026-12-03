@@ -10,7 +10,7 @@ Run evidence is produced by `npx playwright test --reporter=json,list`.
 
 **Gate flips to PASS when ALL hold:**
 1. `GET /` loads the SPA; `.os-page-title` is visible and reads `总览`.
-2. UI login (`#os-principal` / `#os-secret` / `button.os-btn`) reaches the shell (`X-Liuhao-Token` issued).
+2. UI login (`#os-principal` / `#os-secret` / `button.os-btn`) reaches the shell (`X-Jarvis-Token` issued).
 3. `/?p=employees` renders `.os-page-title` = `我 AI 员工` and the **hire form** (`button "雇佣员工"`) is visible.
 4. `POST /v1/employees` returns 2xx; the name appears in `GET /v1/employees` → `employees[].name`.
 5. After hire, **pause/resume controls** exist (`button` matching `暂停|恢复` on the runtime tab).

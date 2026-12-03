@@ -252,7 +252,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             "calendar": {
                 "trigger": TRIGGER_CALENDAR,
                 "listening": True,
-                "note": "日历触发走本机日历库 + 本地排程器周期轮询（liuhao.routines.triggers）。",
+                "note": "日历触发走本机日历库 + 本地排程器周期轮询（jarvis.routines.triggers）。",
             },
         }
 
@@ -347,7 +347,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         owner = _require_root(viewer)
         routine = _require_routine(routine_id, viewer)
         try:
-            # 重新打开 = Joseph 看过了：失败计数与自动暂停一起清零，运行记录还在。
+            # 重新打开 = Hughes 看过了：失败计数与自动暂停一起清零，运行记录还在。
             updated = _store().update_routine(
                 routine_id, enabled=1, auto_paused=0, consecutive_failures=0
             )

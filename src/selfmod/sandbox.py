@@ -263,7 +263,7 @@ def run_isolated(
         )
 
     output_fd, output_name = tempfile.mkstemp(
-        prefix=f"liuhao-selfmod-test-{os.getpid()}-", suffix=".log"
+        prefix=f"jarvis-selfmod-test-{os.getpid()}-", suffix=".log"
     )
     output_path = Path(output_name)
     start = time.monotonic()

@@ -95,7 +95,7 @@ POLICY_ROUTER = REPO_ROOT / "src" / "gateway" / "policy.py"
 PROD_MANIFEST = "docker-compose.prod.yml"
 
 #: The second legitimate arming site: the cloud-bundle launcher template.
-#: ``scripts/build_cloud_bundle.py`` renders ``LIUHAO_KERNEL_POLICY_ENFORCE``
+#: ``scripts/build_cloud_bundle.py`` renders ``JARVIS_KERNEL_POLICY_ENFORCE``
 #: unconditionally into the generated ``serve.py`` (D24 requires it to be
 #: CRITICAL, matching the production manifest). It is scanned alongside the
 #: manifest and must resolve to exactly CRITICAL.
@@ -464,7 +464,7 @@ def _armed_specs() -> dict:
     to CRITICAL. Do not read a single hit here as "only one file in the
     repository arms this".
     """
-    var = "LIUHAO_KERNEL_POLICY_ENFORCE"
+    var = "JARVIS_KERNEL_POLICY_ENFORCE"
     config_suffixes = {".yml", ".yaml", ".env", ".toml", ".ini", ".cfg", ".sh", ".json"}
     # Enumerated rather than a bare directory skip, so the exclusion is visible
     # at the point it is applied -- and its consequence is recorded above.
@@ -639,7 +639,7 @@ def main() -> int:
         for bad, label in (
             ("does-not-exist", "unknown principal"),
             ("", "empty principal"),
-            ("liuhao-internal-service", "service identity"),
+            ("jarvis-internal-service", "service identity"),
         ):
             try:
                 sov.issue_grant(bad, ["capability.retire"], target=_TARGET)

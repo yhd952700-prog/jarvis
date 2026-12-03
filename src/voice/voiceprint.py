@@ -15,12 +15,12 @@
   ``min(同人两两相似度) - 0.05``，钳在 [0.30, 0.65]。
   沙箱实测（真人声，sherpa-onnx 发布页自带的 fangjun / leijun /
   liudehua 测试录音）：同人 0.647–0.824，异人 0.003–0.282，默认阈值
-  0.5 落在分离带中间。真人声标定仍要 Joseph 在他机器上录自己的声音
+  0.5 落在分离带中间。真人声标定仍要 Hughes 在他机器上录自己的声音
   再跑一遍——这里的数字是公开测试录音的，不是他的声音。
 * 不做登录时用声纹验身（没人提这个要求）：只做注册、验证（设置里
   “验证一下”）、状态、删除。登录联动是以后的一步。
 
-隐私规矩（Joseph 授权，写死，不可绕过）：
+隐私规矩（Hughes 授权，写死，不可绕过）：
 1. 只存本机（``<数据目录>/voice/voiceprint.json`` + ``voiceprint.key``）。
 2. 只有账号本人能看：记录按账号隔离，端点只认令牌主体；主账号也
    看不到子账号的声纹（ViewAs 视角下一律 403）；不给主账号加
@@ -100,9 +100,9 @@ MAX_AUDIO_BYTES = 25 * 1024 * 1024
 #: 建议注册句数（界面文案用；只 1 句也能注册，但阈值标定不了）。
 RECOMMENDED_SAMPLES = 3
 
-VOICEPRINT_STORE_ENV = "LIUHAO_VOICEPRINT_STORE_FILE"
-VOICEPRINT_KEY_ENV = "LIUHAO_VOICEPRINT_KEY_FILE"
-VOICEPRINT_MODEL_ENV = "LIUHAO_VOICEPRINT_MODEL_FILE"
+VOICEPRINT_STORE_ENV = "JARVIS_VOICEPRINT_STORE_FILE"
+VOICEPRINT_KEY_ENV = "JARVIS_VOICEPRINT_KEY_FILE"
+VOICEPRINT_MODEL_ENV = "JARVIS_VOICEPRINT_MODEL_FILE"
 
 #: 隐私规矩（写死进状态响应与界面，不可由设置改掉）。
 PRIVACY_RULES: Dict[str, Any] = {
@@ -180,7 +180,7 @@ def decode_audio(data: bytes, filename: str = "recording.wav") -> Any:
     """录音字节 -> 16kHz 单声道 float32 样本（[-1, 1]）。
 
     wav 直接用标准库解；mp3/m4a/webm/ogg/flac 等走本机 ffmpeg（沙箱与
-    多数 Linux 有；Joseph 的 Windows 若没装 ffmpeg，传 wav 就行，界面
+    多数 Linux 有；Hughes 的 Windows 若没装 ffmpeg，传 wav 就行，界面
     会明说）。太短、太长、太轻、太大的录音直接报原因，不拿去提特征。
     """
     npy = _require_numpy()

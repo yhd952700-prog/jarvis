@@ -1,5 +1,5 @@
 """
-Data sink (destination) stages for LiuHao AI OS pipelines.
+Data sink (destination) stages for Jarvis AI OS pipelines.
 
 Provides various output destinations for pipeline results.
 Each sink supports batch writing, flushing, and cleanup.

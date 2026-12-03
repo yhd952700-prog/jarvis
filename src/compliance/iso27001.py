@@ -1,5 +1,5 @@
 """
-ISO 27001 compliance module for LiuHao AI OS.
+ISO 27001 compliance module for Jarvis AI OS.
 
 Implements ISO/IEC 27001 compliance features including ISMS management,
 Annex A controls mapping, risk assessment framework, Statement of

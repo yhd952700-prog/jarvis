@@ -22,7 +22,7 @@
 | 核心/线程 | 12 核 / 24 线程（`t24`，profile key 的一部分） |
 | 内存 | 34,205,548,544 字节（31.9 GiB） |
 | 操作系统 | Windows 10.0.19045（`platform: win32`） |
-| 解释器 | 仓库 venv `d:\LiuHao-AI-OS\.venv\Scripts\python.exe`，CPython 3.12.14 |
+| 解释器 | 仓库 venv `d:\Jarvis-AI-OS\.venv\Scripts\python.exe`，CPython 3.12.14 |
 | 采集时段背景负载 | 系统 CPU 约 16%；另一个 pytest 进程（PID 20996）持续占用约 1 核并产生磁盘尖峰 |
 | 采集时段 | 2026-11-05 21:06 前后（本地时间 UTC+8） |
 
@@ -32,7 +32,7 @@
 
 ## 3. 采集方法
 
-- worktree：`D:\copilot-worktrees\liuhao-final-bb6b654c`（clean，detached 到 `bb6b654c`，
+- worktree：`D:\copilot-worktrees\jarvis-final-bb6b654c`（clean，detached 到 `bb6b654c`，
   **在 `%TEMP%` 根之外**，满足 E-10 的防护要求）。
 - 命令（每个样本一次，`--quick`）：
   `python scripts/bench_audit_append.py --quick --write D:\cache\temp\bench-run-<i>.json`
@@ -130,10 +130,10 @@
 
 ```powershell
 # 采集一个样本（worktree 内，用仓库 venv 解释器）
-d:\LiuHao-AI-OS\.venv\Scripts\python.exe scripts\bench_audit_append.py --quick --write D:\cache\temp\bench-run-1.json
+d:\Jarvis-AI-OS\.venv\Scripts\python.exe scripts\bench_audit_append.py --quick --write D:\cache\temp\bench-run-1.json
 
 # 直接用仓库根做一次 C7 判定（会写入 scripts/readiness_report.json，该文件不入库）
-d:\LiuHao-AI-OS\.venv\Scripts\python.exe scripts\verify_readiness.py --only C7
+d:\Jarvis-AI-OS\.venv\Scripts\python.exe scripts\verify_readiness.py --only C7
 ```
 
 ## 10. 产物

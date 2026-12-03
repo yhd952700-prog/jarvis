@@ -136,7 +136,7 @@ def test_diagnostics_bundle_is_whitelisted_and_redacted(tmp_path: Path, monkeypa
         json.dumps({"username": "owner", "password_hash": "pbkdf2:super-secret-hash"}),
         encoding="utf-8",
     )
-    (data_dir / "liuhao.db").write_bytes(b"SQLite format 3\x00fake-database-body")
+    (data_dir / "jarvis.db").write_bytes(b"SQLite format 3\x00fake-database-body")
 
     import sqlite3
 
@@ -163,9 +163,9 @@ def test_diagnostics_bundle_is_whitelisted_and_redacted(tmp_path: Path, monkeypa
     conn.close()
 
     monkeypatch.setattr(diagnostics, "discover_service", lambda *args, **kwargs: None)
-    monkeypatch.setenv("LIUHAO_MODEL_CONFIG_DB", str(db_path))
+    monkeypatch.setenv("JARVIS_MODEL_CONFIG_DB", str(db_path))
     # 数据目录也钉到临时目录：数据库 quick_check 不能去读本机真实数据库。
-    monkeypatch.setenv("LIUHAO_DATA_DIR", str(data_dir))
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(data_dir))
 
     bundle = create_bundle(
         tmp_path / "out",
@@ -208,13 +208,13 @@ def test_bundle_has_no_env_names_scripts_or_usernames(
     (fake_logs / "app.log").write_text(
         "\n".join(
             [
-                r"C:\Users\张三 三\AppData\Roaming\liuhao\data",
-                "LIUHAO_AUTH_TTL_SECONDS=3600",
-                "LIUHAO_MODEL_ROUTER=auto",
+                r"C:\Users\张三 三\AppData\Roaming\jarvis\data",
+                "JARVIS_AUTH_TTL_SECONDS=3600",
+                "JARVIS_MODEL_ROUTER=auto",
                 "APP_ENV=production",
-                r"D:\LiuHao-AI-OS\scripts\register_human_identity.py",
+                r"D:\Jarvis-AI-OS\scripts\register_human_identity.py",
                 "scripts/register_human_identity.py",
-                r"C:\Program Files\LiuHao\runtime\python.exe",
+                r"C:\Program Files\Jarvis\runtime\python.exe",
                 "parent_id=12 root_id=0 depth=3 ancestor=root",
             ]
         ),
@@ -222,10 +222,10 @@ def test_bundle_has_no_env_names_scripts_or_usernames(
     )
     monkeypatch.setattr(diagnostics, "discover_service", lambda *args, **kwargs: None)
     # 避免读到本机真实模型库 / 真实数据目录，保证包内容只由本用例决定。
-    monkeypatch.setenv("LIUHAO_MODEL_CONFIG_DB", str(tmp_path / "missing.sqlite3"))
+    monkeypatch.setenv("JARVIS_MODEL_CONFIG_DB", str(tmp_path / "missing.sqlite3"))
     empty_data = tmp_path / "data"
     empty_data.mkdir()
-    monkeypatch.setenv("LIUHAO_DATA_DIR", str(empty_data))
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(empty_data))
 
     bundle_path = create_bundle(
         tmp_path / "out",
@@ -243,8 +243,8 @@ def test_bundle_has_no_env_names_scripts_or_usernames(
 
     for leaked in (
         "张三",
-        "LIUHAO_AUTH_TTL_SECONDS",
-        "LIUHAO_MODEL_ROUTER",
+        "JARVIS_AUTH_TTL_SECONDS",
+        "JARVIS_MODEL_ROUTER",
         "APP_ENV",
         "register_human_identity.py",
         "Program Files",
@@ -285,8 +285,8 @@ def _bundle_logs_and_data(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     data_dir = tmp_path / "data"
     data_dir.mkdir()
     monkeypatch.setattr(diagnostics, "discover_service", lambda *args, **kwargs: None)
-    monkeypatch.setenv("LIUHAO_MODEL_CONFIG_DB", str(tmp_path / "no-models.sqlite3"))
-    monkeypatch.setenv("LIUHAO_DATA_DIR", str(data_dir))
+    monkeypatch.setenv("JARVIS_MODEL_CONFIG_DB", str(tmp_path / "no-models.sqlite3"))
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(data_dir))
     return logs, data_dir
 
 
@@ -296,7 +296,7 @@ def test_bundle_flags_incomplete_install_without_src_or_runtime(
     """缺 src / 缺 runtime 时，installation.json 的完整性清单必须点名缺失项。"""
     fake_root = tmp_path / "app"
     fake_root.mkdir()
-    (fake_root / "LiuHao.bat").write_text("@echo off\n", encoding="utf-8")
+    (fake_root / "Jarvis.bat").write_text("@echo off\n", encoding="utf-8")
     console = fake_root / "console"
     console.mkdir()
     (console / "index.html").write_text("<html></html>\n", encoding="utf-8")
@@ -367,8 +367,8 @@ def test_bundle_creates_missing_log_directory(
     data_dir = tmp_path / "data"
     data_dir.mkdir()
     monkeypatch.setattr(diagnostics, "discover_service", lambda *args, **kwargs: None)
-    monkeypatch.setenv("LIUHAO_MODEL_CONFIG_DB", str(tmp_path / "no-models.sqlite3"))
-    monkeypatch.setenv("LIUHAO_DATA_DIR", str(data_dir))
+    monkeypatch.setenv("JARVIS_MODEL_CONFIG_DB", str(tmp_path / "no-models.sqlite3"))
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(data_dir))
 
     bundle = create_bundle(
         tmp_path / "out",
@@ -415,8 +415,8 @@ def test_bundle_flags_log_directory_creation_failure(
 
     monkeypatch.setattr(Path, "mkdir", deny_mkdir)
     monkeypatch.setattr(diagnostics, "discover_service", lambda *args, **kwargs: None)
-    monkeypatch.setenv("LIUHAO_MODEL_CONFIG_DB", str(tmp_path / "no-models.sqlite3"))
-    monkeypatch.setenv("LIUHAO_DATA_DIR", str(data_dir))
+    monkeypatch.setenv("JARVIS_MODEL_CONFIG_DB", str(tmp_path / "no-models.sqlite3"))
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(data_dir))
 
     bundle = create_bundle(
         tmp_path / "out",
@@ -590,7 +590,7 @@ def test_bundle_flags_enabled_model_without_key(
     )
     conn.commit()
     conn.close()
-    monkeypatch.setenv("LIUHAO_MODEL_CONFIG_DB", str(registry))
+    monkeypatch.setenv("JARVIS_MODEL_CONFIG_DB", str(registry))
 
     bundle = create_bundle(
         tmp_path / "out",
@@ -781,7 +781,7 @@ def test_diagnosis_clears_service_when_gateway_health_answers() -> None:
                 {
                     "url": "http://127.0.0.1:8080/v1/health",
                     "reachable": True,
-                    "body": {"service": "liuhao-gateway", "status": "ok"},
+                    "body": {"service": "jarvis-gateway", "status": "ok"},
                 }
             ]
         },
@@ -833,7 +833,7 @@ def test_bundle_masks_real_username_and_recovery_code(
 ) -> None:
     logs, _ = _bundle_logs_and_data(tmp_path, monkeypatch)
     username = os.environ.get("USERNAME") or os.environ.get("USER") or "tester"
-    (logs / "liuhao.log").write_text(
+    (logs / "jarvis.log").write_text(
         f"path=C:\\Users\\{username}\\secret\nrecovery_code=ABCD-EFGH-1234\n",
         encoding="utf-8",
     )
@@ -1058,7 +1058,7 @@ def test_browser_mode_port_conflict_offers_switch_without_any_window(
     """P0-2：浏览器模式没有状态窗口时，冲突也必须给出可操作出路。"""
     app = _bare_desktop_app(18099)
     app._root = None
-    monkeypatch.setenv("LIUHAO_DESKTOP_PORT_FILE", str(tmp_path / "port.json"))
+    monkeypatch.setenv("JARVIS_DESKTOP_PORT_FILE", str(tmp_path / "port.json"))
     monkeypatch.setattr(app_mod, "ask_port_choice", lambda *a, **k: ("use", 18100))
 
     class _Holder:
@@ -1085,15 +1085,15 @@ def test_port_conflict_switch_restarts_in_place_with_new_address(
     """选「换一个端口继续」：改内存端口 + 环境变量 + 持久化并原地重启。"""
     app = _bare_desktop_app(18099)
     monkeypatch.setattr(app_mod, "ask_port_choice", lambda *a, **k: ("use", 18100))
-    monkeypatch.setenv("LIUHAO_API_PORT", "18099")
+    monkeypatch.setenv("JARVIS_API_PORT", "18099")
     port_file = tmp_path / "desktop_port.json"
-    monkeypatch.setenv("LIUHAO_DESKTOP_PORT_FILE", str(port_file))
+    monkeypatch.setenv("JARVIS_DESKTOP_PORT_FILE", str(port_file))
 
     app._prompt_port_conflict({"port": 18099, "description": "PID 1 python.exe"})
 
     assert app.service.port == 18100
     assert app._requested_port == 18100
-    assert os.environ["LIUHAO_API_PORT"] == "18100"
+    assert os.environ["JARVIS_API_PORT"] == "18100"
     # P0-3：用户选的端口必须落盘，否则第二次启动又回落到 8080/原端口。
     assert json.loads(port_file.read_text(encoding="utf-8"))["port"] == 18100
     assert any(kind == "boot" and "18100" in text for kind, text in app._port_events)
@@ -1206,7 +1206,7 @@ def test_gateway_service_uses_wizard_port_from_environment(
     """向导与托盘壳同进程：向导选过的端口不能被默默退回 8080。"""
     from src.desktop import service as service_mod
 
-    monkeypatch.setenv("LIUHAO_API_PORT", "18098")
+    monkeypatch.setenv("JARVIS_API_PORT", "18098")
     monkeypatch.setattr(service_mod, "port_is_free", lambda _port: False)
     svc = GatewayService(root=tmp_path)
 
@@ -1338,14 +1338,14 @@ def test_port_is_free_treats_time_wait_as_usable() -> None:
 @WINDOWS_ONLY
 def test_autostart_enable_writes_command_without_open_browser() -> None:
     """新写出的自启命令只含必要参数：不得再写 ``--open-browser``。"""
-    value_name = f"LiuHaoAIOS_pytest_{os.getpid()}"
+    value_name = f"JarvisAIOS_pytest_{os.getpid()}"
     assert autostart.read(value_name)["enabled"] is False
     try:
         enabled = autostart.enable(REPO_ROOT, value_name=value_name)
         assert enabled["enabled"] is True
         assert "--autostart" in enabled["command"]
         assert "--open-browser" not in enabled["command"]
-        assert "liuhao_desktop.py" in enabled["command"]
+        assert "jarvis_desktop.py" in enabled["command"]
         assert autostart.read(value_name)["open_browser"] is False
     finally:
         assert autostart.disable(value_name)["enabled"] is False
@@ -1363,7 +1363,7 @@ def test_autostart_legacy_value_with_open_browser_is_recognized_and_removed(
     plain = f"{legacy}_plain"
     control = f"OtherApp_pytest_{os.getpid()}"
     root = tmp_path / "LiuHaoLegacy"
-    entry = root / "scripts" / "liuhao_desktop.py"
+    entry = root / "scripts" / "jarvis_desktop.py"
     other_root = tmp_path / "OtherApp"
     with winreg.CreateKeyEx(
         winreg.HKEY_CURRENT_USER, autostart.RUN_KEY, 0, winreg.KEY_SET_VALUE
@@ -1434,12 +1434,12 @@ def test_autostart_command_quotes_pythonw_path(tmp_path: Path) -> None:
     repo = tmp_path / "repo with space"
     (repo / ".venv" / "Scripts").mkdir(parents=True)
     (repo / "scripts").mkdir()
-    (repo / "scripts" / "liuhao_desktop.py").touch()
+    (repo / "scripts" / "jarvis_desktop.py").touch()
     (repo / ".venv" / "Scripts" / "pythonw.exe").touch()
     command = autostart.build_command(repo)
     assert command.startswith('"')
     assert "--autostart" in command
-    assert f'"{repo / "scripts" / "liuhao_desktop.py"}"' in command
+    assert f'"{repo / "scripts" / "jarvis_desktop.py"}"' in command
 
 
 def test_autostart_command_uses_installed_runtime(tmp_path: Path) -> None:
@@ -1468,7 +1468,7 @@ def test_autostart_command_refuses_when_entry_missing(tmp_path: Path) -> None:
 
 #: 随包交付的成品 ICO：应用图标 + 托盘五态。换图只替换文件，帧结构由本测试锁住。
 SHIPPED_ICON_ASSETS = (
-    REPO_ROOT / "packaging" / "assets" / "liuhao-app.ico",
+    REPO_ROOT / "packaging" / "assets" / "jarvis-app.ico",
     *sorted((REPO_ROOT / "src" / "desktop" / "assets" / "tray").glob("*.ico")),
 )
 #: Windows 按 DPI 从 ICO 里挑一帧：缺 16/24/32 会糊，缺 256 大图标发虚。
@@ -1585,7 +1585,7 @@ def test_gateway_service_sweeps_log_retention(tmp_path: Path, monkeypatch: pytes
     stale.write_text("stale\n", encoding="utf-8")
     old = time.time() - 30 * 86400
     os.utime(stale, (old, old))
-    monkeypatch.setenv("LIUHAO_LOG_RETENTION_DAYS", "14")
+    monkeypatch.setenv("JARVIS_LOG_RETENTION_DAYS", "14")
 
     reports = GatewayService().sweep_log_retention()
 
@@ -1609,7 +1609,7 @@ def test_bundle_reports_log_retention_actions(
     stale.write_text("stale\n", encoding="utf-8")
     old = time.time() - 30 * 86400
     os.utime(stale, (old, old))
-    monkeypatch.setenv("LIUHAO_LOG_RETENTION_DAYS", "14")
+    monkeypatch.setenv("JARVIS_LOG_RETENTION_DAYS", "14")
 
     bundle = create_bundle(
         tmp_path / "out",
@@ -1669,7 +1669,7 @@ def test_stop_process_confirms_shutdown_recorded_in_application_log(tmp_path: Pa
     """关闭记录写在应用日志里时，不能因为抓取文件里没有就误报"未确认"。"""
     capture = tmp_path / "desktop-gateway.log"
     capture.write_text("", encoding="utf-8")
-    app_log = tmp_path / "liuhao.log"
+    app_log = tmp_path / "jarvis.log"
     app_log.write_text("2026-01-01 | INFO | uvicorn.error | Shutting down\n", encoding="utf-8")
     offset = app_log.stat().st_size
 
@@ -1768,7 +1768,7 @@ def test_runner_drains_inflight_request_and_refuses_new_ones(tmp_path: Path) -> 
     log_handle = log_path.open("wb")
     env = dict(os.environ)
     # 这里是"直接拉起一个网关"的替身：用独立实例目录，避免与本机真实实例抢锁。
-    env["LIUHAO_INSTANCE_ROOT"] = str(tmp_path / f"instance-{port}")
+    env["JARVIS_INSTANCE_ROOT"] = str(tmp_path / f"instance-{port}")
     proc = subprocess.Popen(
         [
             sys.executable,
@@ -2031,7 +2031,7 @@ def test_tray_class_name_is_stable_and_scoped() -> None:
     first = tray.tray_class_name(r"D:\data\a")
     assert first == tray.tray_class_name(r"D:\DATA\A")
     assert first != tray.tray_class_name(r"D:\data\b")
-    assert first.startswith("LiuHaoTray_")
+    assert first.startswith("JarvisTray_")
 
 
 def test_single_instance_name_is_stable_and_data_dir_scoped() -> None:
@@ -2040,7 +2040,7 @@ def test_single_instance_name_is_stable_and_data_dir_scoped() -> None:
     name = app_module.single_instance_name(r"D:\data\a")
     assert name == app_module.single_instance_name(r"D:\DATA\A")
     assert name != app_module.single_instance_name(r"D:\data\b")
-    assert name.startswith("Local\\LiuHaoDesktopShell_")
+    assert name.startswith("Local\\JarvisDesktopShell_")
 
 
 @WINDOWS_ONLY
@@ -2093,8 +2093,8 @@ def test_handoff_opens_published_console_when_window_missing(
     opened: list[str] = []
     monkeypatch.setattr(app_module, "DATA_DIR", tmp_path)
     # 新契约：发布地址写在 ``instance_root(服务的 root)`` 下；实例根由
-    # ``LIUHAO_INSTANCE_ROOT`` 决定，所以这里重定向实例根，而不是只改 DATA_DIR。
-    monkeypatch.setenv("LIUHAO_INSTANCE_ROOT", str(tmp_path))
+    # ``JARVIS_INSTANCE_ROOT`` 决定，所以这里重定向实例根，而不是只改 DATA_DIR。
+    monkeypatch.setenv("JARVIS_INSTANCE_ROOT", str(tmp_path))
     monkeypatch.setattr(app_module, "request_show", lambda *_a, **_k: False)
     monkeypatch.setattr(app_module.webbrowser, "open", opened.append)
     # 服务健康时才直接打开控制台；服务无响应时必须留在提示语，不能打开死页面。
@@ -2138,7 +2138,7 @@ def test_open_console_action_uses_service_url(monkeypatch: pytest.MonkeyPatch) -
 def test_open_is_blocked_when_port_is_owned_by_someone_else(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """P0-1：端口上不是鎏灏时，任何打开动作都必须被拦下。"""
+    """P0-1：端口上不是贾维斯时，任何打开动作都必须被拦下。"""
     from src.desktop import app as app_module
 
     opened: list[str] = []

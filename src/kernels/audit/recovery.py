@@ -9,7 +9,7 @@ leaving the original ``audit_events`` and ``chain_state`` tables byte-for-byte
 intact.
 
 Hard guarantees (I1..I10 from
-``LIUHAO-Phase3.6-HC01-Migration-Invariants.md``):
+``JARVIS-Phase3.6-HC01-Migration-Invariants.md``):
 
 * No DELETE and no UPDATE of existing ``audit_events`` rows
   (I1 no-delete / I2 no-reorder). The forked history is preserved as frozen,

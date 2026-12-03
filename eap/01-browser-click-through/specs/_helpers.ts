@@ -7,7 +7,7 @@
  *
  * Selectors used below are all VERIFIED against the real console source:
  *   - Login.tsx: input#os-principal, input#os-secret, button.os-btn (text 登录)
- *   - auth.ts: token persisted at localStorage['liuhao.session'] as { token }
+ *   - auth.ts: token persisted at localStorage['jarvis.session'] as { token }
  *   - App.tsx: unauthenticated state renders ONLY the Login card; on success
  *     the shell renders with `.os-page-title` (page title).
  */
@@ -44,7 +44,7 @@ export async function getToken(page: Page): Promise<string> {
         return null
       }
     }
-    return read('liuhao.session') || read('liuhao.session.tab') || ''
+    return read('jarvis.session') || read('jarvis.session.tab') || ''
   })
 }
 
@@ -52,7 +52,7 @@ export async function getToken(page: Page): Promise<string> {
 export async function authHeaders(page: Page): Promise<Record<string, string>> {
   const token = await getToken(page)
   return {
-    'X-Liuhao-Token': `Bearer ${token}`,
+    'X-Jarvis-Token': `Bearer ${token}`,
     Authorization: `Bearer ${token}`,
     'Content-Type': 'application/json',
   }

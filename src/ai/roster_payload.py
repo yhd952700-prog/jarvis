@@ -7,7 +7,7 @@
 职责（与 ``gateway/roster.py`` 的 NO-FAKE 契约一致）：
 1. ``capability-registry.yaml`` 仍是内核/能力层的唯一真实来源 —— 它们是**注册表信息**，
    不是"员工"。
-2. **真实持久化员工** 来自 ``EmployeeStore``（``LIUHAO_WORKSPACE_ROOT`` 可重定向），
+2. **真实持久化员工** 来自 ``EmployeeStore``（``JARVIS_WORKSPACE_ROOT`` 可重定向），
    作为 ``real_employees`` 透出；``totals.employees`` 只数真实员工，不再把模块算作员工。
 3. ``provider_status`` 仍取自 ``src.ai.providers`` 的真实类。
 

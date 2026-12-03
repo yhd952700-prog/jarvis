@@ -1,4 +1,4 @@
-"""Comprehensive health check tests for LiuHao AI OS.
+"""Comprehensive health check tests for Jarvis AI OS.
 
 Covers:
 - Health status transitions

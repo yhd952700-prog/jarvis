@@ -25,11 +25,11 @@
 
 环境变量
 --------
-``LIUHAO_AUDIT_CHAIN_KEY``
+``JARVIS_AUDIT_CHAIN_KEY``
     直接给密钥（hex / base64 / 32 字节原文）。用于容器与测试，避免落盘。
-``LIUHAO_AUDIT_CHAIN_KEY_FILE``
+``JARVIS_AUDIT_CHAIN_KEY_FILE``
     覆盖密钥文件路径；缺省取审计库同目录的 ``audit_chain.key``。
-``LIUHAO_AUDIT_CHAIN_KEY_MODE``
+``JARVIS_AUDIT_CHAIN_KEY_MODE``
     ``auto``（默认，生产开）/ ``on`` / ``off``。
 """
 from __future__ import annotations
@@ -45,17 +45,17 @@ from typing import Optional
 
 from src.common.hash_chain import DEFAULT_HASH_ALG, HASH_ALGORITHMS
 
-logger = logging.getLogger("liuhao.kernel.audit.chain_key")
+logger = logging.getLogger("jarvis.kernel.audit.chain_key")
 
 HMAC_ALG = "hmac-sha256"
 KEY_BYTES = 32
-_KEY_ENV = "LIUHAO_AUDIT_CHAIN_KEY"
-_KEY_FILE_ENV = "LIUHAO_AUDIT_CHAIN_KEY_FILE"
-_MODE_ENV = "LIUHAO_AUDIT_CHAIN_KEY_MODE"
-_ENV_MARKERS = ("APP_ENV", "LIUHAO_ENV", "ENV")
+_KEY_ENV = "JARVIS_AUDIT_CHAIN_KEY"
+_KEY_FILE_ENV = "JARVIS_AUDIT_CHAIN_KEY_FILE"
+_MODE_ENV = "JARVIS_AUDIT_CHAIN_KEY_MODE"
+_ENV_MARKERS = ("APP_ENV", "JARVIS_ENV", "ENV")
 
-_DPAPI_PREFIX = b"LIUHAO-AUDIT-CHAIN-KEY-DPAPI-1\n"
-_RAW_PREFIX = b"LIUHAO-AUDIT-CHAIN-KEY-RAW-1\n"
+_DPAPI_PREFIX = b"JARVIS-AUDIT-CHAIN-KEY-DPAPI-1\n"
+_RAW_PREFIX = b"JARVIS-AUDIT-CHAIN-KEY-RAW-1\n"
 
 _lock = threading.Lock()
 _cached_key: Optional[bytes] = None
@@ -89,7 +89,7 @@ def key_file_path() -> Path:
     if configured:
         return Path(configured)
     db = (os.environ.get("AUDIT_DB_PATH") or "").strip()
-    base = Path(db).parent if db else Path(os.environ.get("LIUHAO_DATA_DIR", "data"))
+    base = Path(db).parent if db else Path(os.environ.get("JARVIS_DATA_DIR", "data"))
     return base / "audit_chain.key"
 
 
@@ -104,7 +104,7 @@ def _dpapi_protect(data: bytes) -> Optional[bytes]:
         import win32crypt  # type: ignore
 
         return win32crypt.CryptProtectData(
-            data, "liuhao-audit-chain-key", None, None, None, 0
+            data, "jarvis-audit-chain-key", None, None, None, 0
         )
     except Exception:  # noqa: BLE001 - 无 pywin32 时退回原始字节 + ACL
         return None

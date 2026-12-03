@@ -165,7 +165,7 @@ MEMORY_COLUMNS: Tuple[Tuple[str, str, bool], ...] = (
 MEMORY_COLUMN_NAMES: Tuple[str, ...] = tuple(name for name, _t, _n in MEMORY_COLUMNS)
 TABLE_NAME = "memory_entries"
 
-POSTGRES_URL_ENV = "LIUHAO_POSTGRES_URL"
+POSTGRES_URL_ENV = "JARVIS_POSTGRES_URL"
 DATABASE_URL_ENV = "DATABASE_URL"
 
 #: 本后端支持 upsert 的方言（方言不同，UPSERT 语法不同）。
@@ -191,7 +191,7 @@ def _redact(url: str) -> str:
 
 
 def postgres_url_from_env() -> Optional[str]:
-    """按优先级取 PostgreSQL DSN：``LIUHAO_POSTGRES_URL`` > ``DATABASE_URL``。"""
+    """按优先级取 PostgreSQL DSN：``JARVIS_POSTGRES_URL`` > ``DATABASE_URL``。"""
     for name in (POSTGRES_URL_ENV, DATABASE_URL_ENV):
         raw = (os.environ.get(name) or "").strip()
         if raw:

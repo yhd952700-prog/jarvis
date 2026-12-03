@@ -1,5 +1,5 @@
 """
-Lorem Ipsum Generator Plugin for LiuHao AI OS
+Lorem Ipsum Generator Plugin for Jarvis AI OS
 
 Provides lorem ipsum text generation with words, sentences,
 paragraphs, multiple languages, HTML output, and word count control.
@@ -128,7 +128,7 @@ class LoremIpsumPlugin(BasePlugin):
             name="lorem-ipsum",
             version="1.0.0",
             description="Lorem ipsum text generator with multiple languages and formats",
-            author="LiuHao AI OS Team",
+            author="Jarvis AI OS Team",
             categories=["text", "utility", "content"],
             keywords=["lorem", "ipsum", "placeholder", "text", "generator", "filler"],
             requires_internet=False,

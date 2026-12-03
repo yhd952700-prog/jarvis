@@ -1,4 +1,4 @@
-# LIUHAO X v3.0 — `src/ai/` 能力层七维 DoD 复验
+# Jarvis v3.0 — `src/ai/` 能力层七维 DoD 复验
 
 > 版本：v1.0 · 建立日期：2026-09-09
 > 关联：[`GAP-MIGRATION-MATRIX.md` 表 3（21-Phase 重映射）](GAP-MIGRATION-MATRIX.md) · [`KERNEL-DOD-AUDIT.md`](KERNEL-DOD-AUDIT.md) · [`CAPABILITY-REGISTRY.md`](CAPABILITY-REGISTRY.md)
@@ -76,7 +76,7 @@
 ### 3.4 真实边界（不夸大）
 能力层**不独立具备** Observable 与 Audited 的层内 instrumentation。若生产环境要求**能力层粒度**的链路追踪（trace）与审计（而非仅 kernel action 粒度），则需补一层 orchestration-level 日志/审计埋点。这属于**可选增强**，不阻塞"端到端 IMPLEMENTED"结论。
 
-> **2026-09-09 更新**：核心编排层已补上能力层粒度可观测性——新增 `src/ai/observability.py`（`get_logger` + `TraceContext` 基于 contextvars 的 trace/correlation 透传 + `@observe` 装饰器记录 ENTER/EXIT/耗时/异常 + 进程内环形缓冲 `recent_traces`），并接入 `liuhao.chat`/`chat_stream`、`lcore.handle_intent`、`collaboration.delegate/pipeline/broadcast`、`runtime_loop.step/run`。剩余 16 个能力层模块仍以 kernel 边界下沉为主，属可选扩展。详见 `AI-LAYER-OBSERVABILITY.md`（实施说明）。
+> **2026-09-09 更新**：核心编排层已补上能力层粒度可观测性——新增 `src/ai/observability.py`（`get_logger` + `TraceContext` 基于 contextvars 的 trace/correlation 透传 + `@observe` 装饰器记录 ENTER/EXIT/耗时/异常 + 进程内环形缓冲 `recent_traces`），并接入 `jarvis.chat`/`chat_stream`、`lcore.handle_intent`、`collaboration.delegate/pipeline/broadcast`、`runtime_loop.step/run`。剩余 16 个能力层模块仍以 kernel 边界下沉为主，属可选扩展。详见 `AI-LAYER-OBSERVABILITY.md`（实施说明）。
 
 ---
 
@@ -166,7 +166,7 @@
 满足 DoD 字面要求（"有明确的策略判决记录"），但判决值**不携带信息**，实为"记录而非控制"。
 
 > ⚠️ **范围更正（2026-09-11，设计提案 §1 实证）**：上述"记录而非控制"**仅适用于内核层**。
-> **能力层（`src/ai/`）早已是真拦截**：`LiuHaoAssistant.chat/chat_stream`、
+> **能力层（`src/ai/`）早已是真拦截**：`JarvisAssistant.chat/chat_stream`、
 > `RuntimeLoop.step`、`NetworkGateway`、`WorldInterface` 四处均为
 > `if not is_allowed: return denied` 的**硬 gate**，且采用 default-deny
 > （实测 `chat` 放行、`msg:*` 拒绝）。详见 `POLICY-ENFORCEMENT-DESIGN.md` §1.1。
@@ -177,7 +177,7 @@
 
 | 变更 | 内容 |
 |---|---|
-| 内部主体 | 新增内置身份 `liuhao-internal-service`（`metadata.kind == "service"`，权限集为空），内核动作由它归因，取代 `{"type": "system"}` 裸声明 |
+| 内部主体 | 新增内置身份 `jarvis-internal-service`（`metadata.kind == "service"`，权限集为空），内核动作由它归因，取代 `{"type": "system"}` 裸声明 |
 | 核验 | 新增 `PolicyEngine._compute_verified()` 按 actor 类型分派；`_is_verified_service()` 要求身份**存在 + ACTIVE + kind 标记**三重成立，且 `verified` 一律由引擎重算、绝不采信调用方 |
 | 规则 | 新增内置规则 `internal_service_allow`（precedence 900，低于 `human_sovereignty` 1000、高于各 DENY），条件含 `action.name IN <显式白名单>`，**禁止通配** |
 | 白名单 | `INTERNAL_SERVICE_ALLOWED_ACTIONS` **14** 项（查询/计算/簿记类：`context.process`、`evaluation.evaluate`、`event.publish`、`execution.execute`、`memory.store`、`network.route`、`resource.release`、`security.decide_access` 等）；`INTERNAL_SERVICE_DENIED_ACTIONS` **29** 项（授权/破坏类：`identity.*`、`security.grant_rbac_role`、`plugin.*`、`trust.*`、`capability.register/retire`、`resource.allocate`、`memory.auto_cleanup` 等） |
@@ -291,7 +291,7 @@ l10k / hardening / conversation_store / tool_registry）一个内核动作都不
 
 - **能力层七维在端到端意义上全部满足**：Implemented/Tested/Documented 层内达标；Observable/Permissioned/Policy/Audited 由内核边界（14 kernel 七维收口）传递性覆盖。
 - **GAP-MIGRATION-MATRIX 表 3 的 `IMPLEMENTED` 结论维持有效**，其含义明确为"端到端（含下沉内核）七维达标"，而非"每个能力层独立七维达标"。
-- **唯一真实缺口（原）= 能力层粒度的可观测性（Observability）**：**已于 2026-09-09 在核心编排层闭合**（新增 `src/ai/observability.py` 并接入 liuhao/lcore/collaboration/runtime_loop，见 §3.4）。剩余 16 个能力层模块仍以 kernel 边界下沉为主，属可选扩展（见 §5）。
+- **唯一真实缺口（原）= 能力层粒度的可观测性（Observability）**：**已于 2026-09-09 在核心编排层闭合**（新增 `src/ai/observability.py` 并接入 jarvis/lcore/collaboration/runtime_loop，见 §3.4）。剩余 16 个能力层模块仍以 kernel 边界下沉为主，属可选扩展（见 §5）。
 
 ### 4.1 上述"传递性覆盖"的实证限定（2026-09-11 追加）
 
@@ -325,7 +325,7 @@ l10k / hardening / conversation_store / tool_registry）一个内核动作都不
    内核层判决**已携带信息**（白名单驱动 allow/deny，Round 65），但**仍未拦截**（§3.5.4 修复记录）。
    > ⚠️ **口径边界（2026-09-21 补）：** 上面两句里的「生产默认 / 仍未拦截」指的是**代码默认**
    > （44 个装饰点 `enforce=False` + 开关默认空）。**部署面不是这个默认** ——
-   > `docker-compose.prod.yml:69` 以 `LIUHAO_KERNEL_POLICY_ENFORCE=${LIUHAO_KERNEL_POLICY_ENFORCE:-CRITICAL}`
+   > `docker-compose.prod.yml:69` 以 `JARVIS_KERNEL_POLICY_ENFORCE=${JARVIS_KERNEL_POLICY_ENFORCE:-CRITICAL}`
    > 武装，被武装的 HIGH/CRITICAL 动作上判决**会**被执行。两者不可互推；云发布包那条路侧
    > 本工作区不可判定（见 `LAUNCH-CRITERIA.md` A4 行注）。
    > 📄 **方案与实施记录**：**`POLICY-ENFORCEMENT-DESIGN.md`** —— 三条路线对比

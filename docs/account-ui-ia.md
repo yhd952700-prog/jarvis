@@ -223,7 +223,7 @@
 
 ## 11. 运行时联调记录（2026-11-06）
 
-环境：`.venv` 启动 `python -m src.gateway`，`LIUHAO_INSTANCE_DIR/DATA_DIR/HUMAN_IDENTITIES_DB/AUDIT_DB_PATH/WORKSPACE_ROOT/ACCOUNT_USAGE_DB` 全部指向临时目录，随机端口；前端 `vite` 5173 → 代理 8080。账号树：rootia（depth 0）→ member-one / member-two（depth 1）→ deep-one（depth 2）。
+环境：`.venv` 启动 `python -m src.gateway`，`JARVIS_INSTANCE_DIR/DATA_DIR/HUMAN_IDENTITIES_DB/AUDIT_DB_PATH/WORKSPACE_ROOT/ACCOUNT_USAGE_DB` 全部指向临时目录，随机端口；前端 `vite` 5173 → 代理 8080。账号树：rootia（depth 0）→ member-one / member-two（depth 1）→ deep-one（depth 2）。
 
 | 链路 | 真实结果 | 前端偏差 | 处理 |
 |---|---|---|---|
@@ -272,8 +272,8 @@
 | 网关进程（8080） | 已停止 |
 | 前端 Vite（5173） | 已停止 |
 | 端口复核 | `Get-NetTCPConnection -LocalPort 8080,5173` → **无监听** |
-| 临时实例目录 `D:\cache\temp\liuhao-ia-runtime`（identities / audit / usage / workspace / run / port.txt） | 已删除，`Test-Path` = **False** |
-| 探针脚本与报告 `D:\cache\temp\liuhao-ia-probe` | 已删除，`Test-Path` = **False** |
+| 临时实例目录 `D:\cache\temp\jarvis-ia-runtime`（identities / audit / usage / workspace / run / port.txt） | 已删除，`Test-Path` = **False** |
+| 探针脚本与报告 `D:\cache\temp\jarvis-ia-probe` | 已删除，`Test-Path` = **False** |
 | 探针种子临时目录 `D:\cache\temp\tmp67iatbnb`（`ids.json`） | 已删除，`Test-Path` = **False** |
 
 > 回收后无遗留临时数据库、无遗留端口占用。B1–B6 待后端修复后再跑对应六条界面链路，本轮不重复执行。

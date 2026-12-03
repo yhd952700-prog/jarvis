@@ -54,7 +54,7 @@ from .patcher import apply_edits, generate_diff, hash_text, read_text, render
 from .paths import PathPolicy
 from .sandbox import command_from, run_isolated
 
-_BACKUP_SCHEMA = "liuhao.selfmod-backup/1"
+_BACKUP_SCHEMA = "jarvis.selfmod-backup/1"
 _COPY_IGNORE = (
     ".git",
     ".venv",
@@ -302,7 +302,7 @@ class SelfModService:
 
     def _copy_workspace(self) -> tuple[Path, Path]:
         temp_root = Path(
-            tempfile.mkdtemp(prefix=f"liuhao-selfmod-copy-{os.getpid()}-")
+            tempfile.mkdtemp(prefix=f"jarvis-selfmod-copy-{os.getpid()}-")
         )
         copy_root = temp_root / "workspace"
         shutil.copytree(

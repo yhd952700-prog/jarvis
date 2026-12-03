@@ -1,5 +1,5 @@
 """
-研究助手 (Research Assistant) - LiuHao AI OS 用例示例
+研究助手 (Research Assistant) - Jarvis AI OS 用例示例
 
 本示例演示如何构建一个研究助手 Agent，功能包括：
 1. 信息收集工作流
@@ -522,7 +522,7 @@ class ResearchAssistant:
 def main():
     """运行研究助手示例。"""
     print("\n" + "█" * 60)
-    print("  LiuHao AI OS - 研究助手 (Research Assistant)")
+    print("  Jarvis AI OS - 研究助手 (Research Assistant)")
     print("█" * 60)
 
     # ---- 初始化 ----

@@ -1,5 +1,5 @@
 """
-Plugin Base for LiuHao AI OS
+Plugin Base for Jarvis AI OS
 
 Defines the standard interface that all plugins must implement.
 Provides:
@@ -29,8 +29,8 @@ class PluginMetadata:
     resource_types: List[str] = field(default_factory=list)
 
     # Compatibility
-    minimum_liuhao_version: str = "1.0.0"
-    maximum_liuhao_version: str = "99.99.99"
+    minimum_jarvis_version: str = "1.0.0"
+    maximum_jarvis_version: str = "99.99.99"
 
     # Lifecycle
     auto_start: bool = True
@@ -66,7 +66,7 @@ class PluginStartError(PluginError):
 
 class Plugin(ABC):
     """
-    Abstract base class for all LiuHao AI OS plugins.
+    Abstract base class for all Jarvis AI OS plugins.
 
     All plugins must extend this class and implement the core lifecycle methods.
     """

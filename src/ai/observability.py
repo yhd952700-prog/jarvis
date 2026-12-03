@@ -4,7 +4,7 @@
 编排层几乎不打日志，横切关注点全下沉到 kernel action 边界（`@kernel_action`）。
 本模块在不改变任何既有行为的前提下，为能力层提供：
 
-- ``get_logger(name)``：返回 ``liuhao.*`` 命名空间下的标准 ``logging.Logger``，
+- ``get_logger(name)``：返回 ``jarvis.*`` 命名空间下的标准 ``logging.Logger``，
   自动注入 trace / correlation id 到每条日志记录（无需显式传参）。
 - ``TraceContext``：基于 ``contextvars`` 的调用链上下文，跨函数/协程透传
   ``trace_id`` 与 ``correlation_id``。
@@ -31,8 +31,8 @@ from typing import Any, Callable, List, Optional
 # ----------------------------------------------------------------------------
 # 1. 调用链上下文（跨调用透传 trace_id / correlation_id）
 # ----------------------------------------------------------------------------
-_trace_id: ContextVar[Optional[str]] = ContextVar("liuhao_trace_id", default=None)
-_correlation_id: ContextVar[Optional[str]] = ContextVar("liuhao_correlation_id", default=None)
+_trace_id: ContextVar[Optional[str]] = ContextVar("jarvis_trace_id", default=None)
+_correlation_id: ContextVar[Optional[str]] = ContextVar("jarvis_correlation_id", default=None)
 
 
 @dataclass
@@ -71,7 +71,7 @@ class TraceContext:
 # 2. 日志器（注入 trace / correlation id）
 # ----------------------------------------------------------------------------
 _CONFIGURED = False
-_ROOT_NAME = "liuhao"
+_ROOT_NAME = "jarvis"
 
 
 class _TraceFilter(logging.Filter):
@@ -91,7 +91,7 @@ def _ensure_configured() -> None:
     root = logging.getLogger(_ROOT_NAME)
     # 只有在"全局日志根本没配"（脚本 / 单测直接调用）时才补一个兜底
     # console。网关与桌面壳已经由 ``config/logging.yaml`` 给 root 配好
-    # handler：这时再往 ``liuhao`` 上挂一个，会让每条记录向 stdout 输出
+    # handler：这时再往 ``jarvis`` 上挂一个，会让每条记录向 stdout 输出
     # 两份（一份绕过 RedactingFormatter），桌面壳又把 stdout 原样写入
     # ``desktop-gateway.log`` —— 完整 API Key 就是这样变成明文的。
     # 兜底通道同样必须走 RedactingFormatter，否则只是把泄漏挪到脚本场景。
@@ -106,7 +106,7 @@ def _ensure_configured() -> None:
         )
         # 关键：把 _TraceFilter 挂到 handler 上（而不是仅 logger）—— 任何
         # propagate 路径走过的 record 都会被注入 trace_id/correlation_id，
-        # 避免根 Formatter 在非 liuhao.* logger（如 src.kernels.*）冒泡时抛
+        # 避免根 Formatter 在非 jarvis.* logger（如 src.kernels.*）冒泡时抛
         # Formatting field not found。
         handler.addFilter(_TraceFilter())
         root.addHandler(handler)
@@ -115,7 +115,7 @@ def _ensure_configured() -> None:
 
 
 def get_logger(name: str) -> logging.Logger:
-    """返回 ``liuhao.<name>`` 下的 logger，已挂 trace 注入 filter。"""
+    """返回 ``jarvis.<name>`` 下的 logger，已挂 trace 注入 filter。"""
     _ensure_configured()
     logger = logging.getLogger(f"{_ROOT_NAME}.{name}")
     if not any(isinstance(f, _TraceFilter) for f in logger.filters):

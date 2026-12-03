@@ -14,7 +14,7 @@ export default defineConfig(({ mode }) => {
       build: {
         lib: {
           entry: resolve(__dirname, 'src/index.ts'),
-          name: 'LiuHaoAIOSUI',
+          name: 'JarvisAIOSUI',
           formats: ['es'],
           fileName: () => 'index.js',
         },

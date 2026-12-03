@@ -116,7 +116,7 @@ def _store_path() -> Path:
         resolve_store_path(
             "ledger.db",
             data_dir() / "ledger.db",
-            env_var="LIUHAO_LEDGER_DB",
+            env_var="JARVIS_LEDGER_DB",
         )
     )
 

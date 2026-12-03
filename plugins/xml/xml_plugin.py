@@ -1,5 +1,5 @@
 """
-XML Processing Plugin for LiuHao AI OS
+XML Processing Plugin for Jarvis AI OS
 
 Provides XML parsing, generation, XPath query, XSLT interface,
 XML to JSON / JSON to XML, and XML validation (DTD/XSD interface).
@@ -82,7 +82,7 @@ class XmlPlugin(BasePlugin):
             name="xml",
             version="1.0.0",
             description="XML parsing, generation, XPath query, and conversion",
-            author="LiuHao AI OS Team",
+            author="Jarvis AI OS Team",
             categories=["data", "conversion", "utility", "serialization"],
             keywords=["xml", "parse", "xpath", "xslt", "json", "markup"],
             requires_internet=False,

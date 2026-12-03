@@ -1,5 +1,5 @@
 """
-Airtable Integration Adapter for LiuHao AI OS.
+Airtable Integration Adapter for Jarvis AI OS.
 
 Provides integration with Airtable API for bases and tables, records (CRUD),
 field types, views, formulas, attachments, and webhooks.
@@ -159,7 +159,7 @@ class AirtableSort:
 
 class AirtableAdapter(BaseIntegrationAdapter):
     """
-    Airtable integration adapter for LiuHao AI OS.
+    Airtable integration adapter for Jarvis AI OS.
 
     Supports:
     - Bases and tables management

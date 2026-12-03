@@ -1,5 +1,5 @@
 """
-Hash & Checksum Plugin for LiuHao AI OS
+Hash & Checksum Plugin for Jarvis AI OS
 
 Provides MD5, SHA-1, SHA-256, SHA-512 hashing, file hashing,
 HMAC generation, hash verification, and salted hashing.
@@ -111,7 +111,7 @@ class HashPlugin(BasePlugin):
             name="hash",
             version="1.0.0",
             description="Hash functions, checksums, HMAC, and file hashing",
-            author="LiuHao AI OS Team",
+            author="Jarvis AI OS Team",
             categories=["security", "utility", "cryptography"],
             keywords=["hash", "md5", "sha256", "sha512", "hmac", "checksum"],
             requires_internet=False,

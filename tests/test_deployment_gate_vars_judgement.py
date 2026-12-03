@@ -18,13 +18,13 @@ G2  ``scan_literal_mentions`` had a full implementation and a docstring
     promising it prevented a seed entry from being misreported as stale. It had
     zero callers. Its promise was documentation of a feature that never existed.
     Wiring it removed two false accusations against live security entries
-    (LIUHAO_POSTURE_STRICT, LIUHAO_ENV -- both read through constants in
+    (JARVIS_POSTURE_STRICT, JARVIS_ENV -- both read through constants in
     posture.py, so no literal ``os.environ.get`` exists for the scanner to find).
 
 G4  ``refs`` were emitted as evidence and never checked. 5 of them had drifted:
     e.g. ``src/kernels/_crosscutting.py:676`` now reads
     ``if len(parts) == 3 and parts[0] == "RULE":`` and says nothing about
-    LIUHAO_EXECUTOR_FENCE. A wrong pointer is worse than no pointer, because it
+    JARVIS_EXECUTOR_FENCE. A wrong pointer is worse than no pointer, because it
     looks checkable.
 
 What these tests deliberately do NOT assert: that the gate exits 0 for the
@@ -34,7 +34,7 @@ read-indirectly, 3 scan-detected variables unclassified); it was 16 before the
 two drifted-ref findings were fixed in ``2b8f802b``, then 13 after
 ``AUDIT_DB_PATH`` was adjudicated into SEED_GATES (dropping the unclassified
 count from 4 to 3), then 11 when the two gitignored untracked artifacts --
-``.env`` and ``LiuHao-O/docker-compose.yml`` -- stopped being findings. A
+``.env`` and ``Jarvis-O/docker-compose.yml`` -- stopped being findings. A
 gitignored path is local state by the repo's own declared intent, so letting it
 move the exit code made the verdict depend on which files a machine happens to
 have.
@@ -63,7 +63,7 @@ SCRIPT = REPO_ROOT / "scripts" / "verify_deployment_gate_vars.py"
 
 def _load():
     """Import the gate script as a module without installing it as a package."""
-    spec = importlib.util.spec_from_file_location("_liuhao_gate_vars", SCRIPT)
+    spec = importlib.util.spec_from_file_location("_jarvis_gate_vars", SCRIPT)
     assert spec and spec.loader, "cannot load %s" % SCRIPT
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
@@ -161,7 +161,7 @@ class TestLiteralMentionScannerIsLive:
         """A var read through a constant must not be reported as removed.
 
         This is the exact case that made the old output dangerous: it told the
-        reader that LIUHAO_POSTURE_STRICT had rotted, and acting on that would
+        reader that JARVIS_POSTURE_STRICT had rotted, and acting on that would
         mean deleting a live security entry.
         """
         monkeypatch.setattr(
@@ -195,11 +195,11 @@ class TestLiteralMentionScannerIsLive:
 # --------------------------------------------------------------------------- #
 class TestRefIntegrity:
     def test_correct_ref_is_accepted(self, gate):
-        assert gate.drifted_refs("LIUHAO_SANDBOX_ENFORCE",
+        assert gate.drifted_refs("JARVIS_SANDBOX_ENFORCE",
                                  ["src/plugins/sandbox/assurance.py:72"], ()) == []
 
     def test_ref_to_unrelated_line_is_reported(self, gate):
-        bad = gate.drifted_refs("LIUHAO_SANDBOX_ENFORCE",
+        bad = gate.drifted_refs("JARVIS_SANDBOX_ENFORCE",
                                 ["src/plugins/sandbox/assurance.py:1"], ())
         assert bad, "a line that never mentions the variable is drift"
 
@@ -217,12 +217,12 @@ class TestRefIntegrity:
         constant name is what keeps this checker from crying wolf -- a checker
         that cries wolf gets ignored, which is worse than not having one.
         """
-        consts = gate.constant_aliases(["LIUHAO_POSTURE_STRICT"])
-        assert "STRICT_ENV" in consts.get("LIUHAO_POSTURE_STRICT", []), (
+        consts = gate.constant_aliases(["JARVIS_POSTURE_STRICT"])
+        assert "STRICT_ENV" in consts.get("JARVIS_POSTURE_STRICT", []), (
             "constant_aliases must map the env var to the CONSTANT holding it")
-        assert gate.drifted_refs("LIUHAO_POSTURE_STRICT",
+        assert gate.drifted_refs("JARVIS_POSTURE_STRICT",
                                  ["src/security/posture.py:123"], (),
-                                 consts.get("LIUHAO_POSTURE_STRICT", ())) == []
+                                 consts.get("JARVIS_POSTURE_STRICT", ())) == []
 
     def test_drifted_finding_lists_only_the_still_valid_refs(self, gate, monkeypatch):
         """A drifted ref must not reappear under the finding's ``read at:`` list.
@@ -234,7 +234,7 @@ class TestRefIntegrity:
         reader then sees the bad ref twice: once condemned, once presented.
         """
         monkeypatch.setattr(gate, "SEED_GATES", gate.SEED_GATES + ({
-            "var": "LIUHAO_SANDBOX_ENFORCE",
+            "var": "JARVIS_SANDBOX_ENFORCE",
             "aliases": (),
             "expect": "set",
             "why": "probe: one drifted ref, one valid ref",
@@ -242,10 +242,10 @@ class TestRefIntegrity:
                      "src/plugins/sandbox/assurance.py:72"),   # valid
         },))
         findings = gate.evaluate(
-            {}, {"LIUHAO_SANDBOX_ENFORCE": [("src/plugins/sandbox/assurance.py", 72)]},
+            {}, {"JARVIS_SANDBOX_ENFORCE": [("src/plugins/sandbox/assurance.py", 72)]},
             {}, {})
         drift = [f for f in findings
-                 if f.var == "LIUHAO_SANDBOX_ENFORCE" and f.kind == "seed-ref-drifted"]
+                 if f.var == "JARVIS_SANDBOX_ENFORCE" and f.kind == "seed-ref-drifted"]
         assert len(drift) == 1, [f.kind for f in findings]
         assert drift[0].refs == ["src/plugins/sandbox/assurance.py:72"], (
             "the drifted ref must be excluded from the finding's evidence list; "
@@ -369,9 +369,9 @@ class TestEvidenceIsVersionControlled:
         """A deployment that ships its env via a Python setter must count.
 
         ``scripts/build_cloud_bundle.py`` sets its whole deployment contract with
-        ``os.environ.setdefault`` (LIUHAO_CONSOLE_DIST at :128,
-        LIUHAO_HUMAN_IDENTITIES_FILE at :142, LIUHAO_AUTH_SECRETS_FILE at :146,
-        LIUHAO_KERNEL_POLICY_ENFORCE at :163), and it is a declared artifact. The
+        ``os.environ.setdefault`` (JARVIS_CONSOLE_DIST at :128,
+        JARVIS_HUMAN_IDENTITIES_FILE at :142, JARVIS_AUTH_SECRETS_FILE at :146,
+        JARVIS_KERNEL_POLICY_ENFORCE at :163), and it is a declared artifact. The
         ``NAME=value`` / ``"NAME":`` regexes cannot see either Python form (a
         "(" or a "]" sits between the name and the "="), so before 2026-10-07 the
         cloud bundle looked like it set nothing and a variable it really sets
@@ -400,7 +400,7 @@ class TestEvidenceIsVersionControlled:
 class TestIgnoredPathsAreDeterministic:
     """A gitignored path is local state, not deployment, and must not gate.
 
-    Before 2026-10-07 the gate reported ``.env`` and ``LiuHao-O/docker-compose.yml``
+    Before 2026-10-07 the gate reported ``.env`` and ``Jarvis-O/docker-compose.yml``
     as findings, so its exit code answered "does this machine happen to have a
     .env?". That is the "passes on my box, fails on the runner" defect the gate
     exists to remove -- a locally-created file deciding a security verdict. The
@@ -417,7 +417,7 @@ class TestIgnoredPathsAreDeterministic:
         # exists, so this is stable across machines.
         assert gate._is_git_ignored(REPO_ROOT / ".env") is True
         assert gate._is_git_ignored(
-            REPO_ROOT / "LiuHao-O" / "docker-compose.yml") is True
+            REPO_ROOT / "Jarvis-O" / "docker-compose.yml") is True
 
     def test_partition_splits_ignored_from_genuinely_untracked(self, gate, monkeypatch):
         """The other half of the rule: untracked AND not ignored is STILL a finding."""
@@ -616,27 +616,27 @@ class TestAuditDbPathIsAdjudicated:
 #: inputs that decide what "production" means. Exact literals on purpose: a
 #: looser assertion would let a future edit quietly flip the value back.
 _PRODUCTION_SAFE_VALUES = {
-    "LIUHAO_ENV": "production",
-    "LIUHAO_EXECUTOR_FENCE": "on",
-    "LIUHAO_REQUIRE_EXECUTOR_FENCE": "1",
-    "LIUHAO_POSTURE_STRICT": "1",
-    "LIUHAO_EXECUTOR_FENCE_MAX_EXECUTORS": "4",
-    "LIUHAO_EXECUTOR_FENCE_LEASE_DIR": "/app/data/executor_fence_leases",
-    "LIUHAO_SANDBOX_ENFORCE": "on",
-    "LIUHAO_ALLOW_SIMULATED_EXECUTION": "0",
+    "JARVIS_ENV": "production",
+    "JARVIS_EXECUTOR_FENCE": "on",
+    "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+    "JARVIS_POSTURE_STRICT": "1",
+    "JARVIS_EXECUTOR_FENCE_MAX_EXECUTORS": "4",
+    "JARVIS_EXECUTOR_FENCE_LEASE_DIR": "/app/data/executor_fence_leases",
+    "JARVIS_SANDBOX_ENFORCE": "on",
+    "JARVIS_ALLOW_SIMULATED_EXECUTION": "0",
     "AUDIT_DB_PATH": "/app/data/audit_store.db",
     "AUDIT_DB_BACKUP_PATH": "/app/data/audit_store.db.backup",
-    "LIUHAO_API_KEY_STORE": "/app/data/api_keys.json",
-    "LIUHAO_CONSOLE_DIST": "/app/apps/console/console/dist",
-    "LIUHAO_WORKSPACE_ROOT": "/app/data/workspace",
+    "JARVIS_API_KEY_STORE": "/app/data/api_keys.json",
+    "JARVIS_CONSOLE_DIST": "/app/apps/console/console/dist",
+    "JARVIS_WORKSPACE_ROOT": "/app/data/workspace",
 }
 
 
 class TestSafeValueLock:
     """Pin the shipped defaults so a "make CI green" edit cannot flip them.
 
-    Presence-only arming was the original hole: ``LIUHAO_POSTURE_STRICT=0`` or
-    ``LIUHAO_ALLOW_SIMULATED_EXECUTION=1`` satisfies "the variable is set"
+    Presence-only arming was the original hole: ``JARVIS_POSTURE_STRICT=0`` or
+    ``JARVIS_ALLOW_SIMULATED_EXECUTION=1`` satisfies "the variable is set"
     while re-opening the exact branch the control was added to close. The gate
     now carries a ``safe`` rule per entry; these tests pin both the rule table
     and the concrete values in ``docker-compose.prod.yml``.
@@ -656,8 +656,8 @@ class TestSafeValueLock:
         """The safety switches default to the strict side, not to "unset=allow"."""
         values = gate.scan_artifact_values(
             [REPO_ROOT / "docker-compose.prod.yml"])
-        sim = [v for _, v in values.get("LIUHAO_ALLOW_SIMULATED_EXECUTION", [])]
-        fence = [v for _, v in values.get("LIUHAO_EXECUTOR_FENCE", [])]
+        sim = [v for _, v in values.get("JARVIS_ALLOW_SIMULATED_EXECUTION", [])]
+        fence = [v for _, v in values.get("JARVIS_EXECUTOR_FENCE", [])]
         assert sim == ["0"], sim
         assert fence == ["on"], fence
 
@@ -710,10 +710,10 @@ class TestSafeValueLock:
             "/app/data must be created in the image or every path variable "
             "below points at nothing")
         assert "apps/console/console/dist/" in dockerfile, (
-            "LIUHAO_CONSOLE_DIST must match the Dockerfile COPY target")
+            "JARVIS_CONSOLE_DIST must match the Dockerfile COPY target")
         for var in ("AUDIT_DB_PATH", "AUDIT_DB_BACKUP_PATH",
-                    "LIUHAO_EXECUTOR_FENCE_LEASE_DIR", "LIUHAO_API_KEY_STORE",
-                    "LIUHAO_WORKSPACE_ROOT"):
+                    "JARVIS_EXECUTOR_FENCE_LEASE_DIR", "JARVIS_API_KEY_STORE",
+                    "JARVIS_WORKSPACE_ROOT"):
             rule = {str(e["var"]): str(e.get("safe") or "")
                     for e in gate.SEED_GATES}.get(var)
             assert rule == "path_app_data", (var, rule)

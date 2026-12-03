@@ -94,6 +94,6 @@ def test_intel_failure_does_not_block_real_jobs(tmp_path, monkeypatch):
     register_local_jobs(scheduler)
 
     jobs = scheduler.registered_jobs()
-    for name in (LOCAL_HEARTBEAT_JOB, REMINDER_FIRE_JOB, "liuhao.reminder.digest"):
+    for name in (LOCAL_HEARTBEAT_JOB, REMINDER_FIRE_JOB, "jarvis.reminder.digest"):
         assert name in jobs
     scheduler.close()

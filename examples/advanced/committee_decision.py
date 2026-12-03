@@ -1,5 +1,5 @@
 """
-委员会决策 - LiuHao AI OS 高级示例
+委员会决策 - Jarvis AI OS 高级示例
 
 本示例演示多智能体委员会决策模式：
 1. 组建专家委员会
@@ -542,7 +542,7 @@ def demo_result_aggregation():
 def main():
     """运行所有委员会决策示例。"""
     print("\n" + "█" * 60)
-    print("  LiuHao AI OS - 委员会决策模式")
+    print("  Jarvis AI OS - 委员会决策模式")
     print("█" * 60)
 
     try:

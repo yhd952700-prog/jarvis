@@ -1,5 +1,5 @@
 """
-Rate Limiter Implementation for LiuHao AI OS.
+Rate Limiter Implementation for Jarvis AI OS.
 
 Implements the token bucket algorithm for rate limiting, supporting
 both blocking and non-blocking acquisition modes, and decorator support.

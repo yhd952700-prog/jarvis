@@ -65,7 +65,7 @@ def test_readme_model_claim_matches_installer_reality():
 
 
 def test_installer_and_desktop_use_the_lockup():
-    iss = _read(REPO / "installer" / "liuhao.iss")
+    iss = _read(REPO / "installer" / "jarvis.iss")
     assert re.findall(r'#define AppName "([^"]+)"', iss) == [BRAND_LOCKUP]
 
     about = _read(REPO / "src" / "desktop" / "about.py")

@@ -26,22 +26,22 @@ MEMBER_KEY = "member-super-secret-key-0002"
 def env(tmp_path, monkeypatch):
     base = tmp_path
     values = {
-        "LIUHAO_HUMAN_IDENTITIES_BACKEND": "file",
-        "LIUHAO_HUMAN_IDENTITIES_FILE": str(base / "identities.json"),
-        "LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY": "backup-key-isolation-test-key",
-        "LIUHAO_AUTH_SECRETS_FILE": str(base / "auth_secrets.json"),
-        "LIUHAO_ACCOUNT_SETTINGS_FILE": str(base / "account_settings.json"),
-        "LIUHAO_ACCOUNT_BACKUP_DB": str(base / "account_backup.sqlite3"),
-        "LIUHAO_ACCOUNT_MEMORY_DB": str(base / "account_memory.sqlite3"),
-        "LIUHAO_ALERTS_STORE_PATH": str(base / "alerts.json"),
+        "JARVIS_HUMAN_IDENTITIES_BACKEND": "file",
+        "JARVIS_HUMAN_IDENTITIES_FILE": str(base / "identities.json"),
+        "JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY": "backup-key-isolation-test-key",
+        "JARVIS_AUTH_SECRETS_FILE": str(base / "auth_secrets.json"),
+        "JARVIS_ACCOUNT_SETTINGS_FILE": str(base / "account_settings.json"),
+        "JARVIS_ACCOUNT_BACKUP_DB": str(base / "account_backup.sqlite3"),
+        "JARVIS_ACCOUNT_MEMORY_DB": str(base / "account_memory.sqlite3"),
+        "JARVIS_ALERTS_STORE_PATH": str(base / "alerts.json"),
         "AUDIT_DB_PATH": str(base / "audit_store.db"),
         "AUDIT_DB_BACKUP_PATH": str(base / "audit_store.db.backup"),
-        "LIUHAO_WORKSPACE_ROOT": str(base / "workspace"),
-        "LIUHAO_MODEL_CONFIG_DB": str(base / "model_config.sqlite3"),
-        "LIUHAO_MODEL_CONFIG_KEY_FILE": str(base / "model_config_key.bin"),
-        "LIUHAO_JWT_REVOCATION_DB": str(base / "jwt_revocation.db"),
-        "LIUHAO_DATA_DIR": str(base / "data"),
-        "LIUHAO_ALLOW_REMOTE_BACKUP_EXPORT": "0",
+        "JARVIS_WORKSPACE_ROOT": str(base / "workspace"),
+        "JARVIS_MODEL_CONFIG_DB": str(base / "model_config.sqlite3"),
+        "JARVIS_MODEL_CONFIG_KEY_FILE": str(base / "model_config_key.bin"),
+        "JARVIS_JWT_REVOCATION_DB": str(base / "jwt_revocation.db"),
+        "JARVIS_DATA_DIR": str(base / "data"),
+        "JARVIS_ALLOW_REMOTE_BACKUP_EXPORT": "0",
     }
     for key, value in values.items():
         monkeypatch.setenv(key, value)
@@ -181,7 +181,7 @@ def test_export_rejects_non_loopback_then_allows_with_switch(env, monkeypatch, c
         ]
         assert denied_audit and denied_audit[0]["details"]["remote_source"] is True
 
-        monkeypatch.setenv("LIUHAO_ALLOW_REMOTE_BACKUP_EXPORT", "1")
+        monkeypatch.setenv("JARVIS_ALLOW_REMOTE_BACKUP_EXPORT", "1")
         allowed = client.post(
             "/v1/accounts/backup/export",
             json={"scope": "all", "passphrase": PASSPHRASE},

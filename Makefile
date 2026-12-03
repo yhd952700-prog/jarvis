@@ -1,4 +1,4 @@
-# LIUHAO — developer convenience targets (additive; does not replace the
+# JARVIS — developer convenience targets (additive; does not replace the
 # pyproject.toml-based build). Requires GNU make.
 #
 #   make hooks       Install the local pre-commit doc-lint hook
@@ -15,13 +15,13 @@ PYTHON ?= python
 # --- OS selection (B组第二轮修复：此前 run/run-backend 把 Windows 路径
 # `.venv/Scripts/python.exe` 写死，Linux/macOS 下 make run 直接报错）---
 # Windows (nmake 不适用；Git Bash / MSYS2 下的 GNU make 会置 OS=Windows_NT)
-# 走 start-liuhao.bat；其它系统走已有的 start-liuhao.sh（不另造启动器）。
+# 走 start-jarvis-gateway.bat；其它系统走已有的 start-jarvis-gateway.sh（不另造启动器）。
 # 两个启动器都用仓库内 .venv 的 Python，不用系统 Python。
 ifeq ($(OS),Windows_NT)
-LAUNCHER := start-liuhao.bat
+LAUNCHER := start-jarvis-gateway.bat
 VENV_PY := .venv/Scripts/python.exe
 else
-LAUNCHER := ./start-liuhao.sh
+LAUNCHER := ./start-jarvis-gateway.sh
 VENV_PY := .venv/bin/python
 endif
 
@@ -31,7 +31,7 @@ PY := $(if $(wildcard $(VENV_PY)),$(VENV_PY),python3)
 .PHONY: hooks lint-docs run run-backend test
 
 hooks:
-	@ROOT=$$(git rev-parse --show-toplevel); ln -sf "$$ROOT/scripts/pre-commit-lint.sh" "$$ROOT/.git/hooks/pre-commit"; chmod +x "$$ROOT/scripts/pre-commit-lint.sh"; echo "Installed LIUHAO pre-commit doc-lint hook (lints staged *.md before each commit)."
+	@ROOT=$$(git rev-parse --show-toplevel); ln -sf "$$ROOT/scripts/pre-commit-lint.sh" "$$ROOT/.git/hooks/pre-commit"; chmod +x "$$ROOT/scripts/pre-commit-lint.sh"; echo "Installed JARVIS pre-commit doc-lint hook (lints staged *.md before each commit)."
 
 lint-docs:
 	$(PYTHON) scripts/lint_audit_claims.py --all

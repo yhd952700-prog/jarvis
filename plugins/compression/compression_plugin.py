@@ -1,5 +1,5 @@
 """
-Compression Tools Plugin for LiuHao AI OS
+Compression Tools Plugin for Jarvis AI OS
 
 Provides string compression/decompression (RLE, Huffman interface),
 compression ratio calculation, multiple algorithms, and statistics.
@@ -61,7 +61,7 @@ class CompressionPlugin(BasePlugin):
             name="compression",
             version="1.0.0",
             description="String compression with RLE, dictionary coding, and statistics",
-            author="LiuHao AI OS Team",
+            author="Jarvis AI OS Team",
             categories=["compression", "encoding", "utility"],
             keywords=["compression", "decompression", "rle", "huffman", "lzw", "encoding"],
             requires_internet=False,

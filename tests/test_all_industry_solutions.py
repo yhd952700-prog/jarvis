@@ -1,5 +1,5 @@
 """
-Tests for all LiuHao AI OS industry solutions (solutions/industry/).
+Tests for all Jarvis AI OS industry solutions (solutions/industry/).
 
 For every industry solution module this verifies:
 - the module imports cleanly,

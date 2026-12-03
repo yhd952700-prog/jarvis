@@ -2,7 +2,7 @@
 
 ## 1. Done Criteria
 - [ ] `local` 封印强制带 `self_attested: true`，不声称第三方可信。
-- [ ] 切换 `LIUHAO_TSA_PROVIDER` 能路由到对应 provider 骨架。
+- [ ] 切换 `JARVIS_TSA_PROVIDER` 能路由到对应 provider 骨架。
 - [ ] 最终生产 provider 已触发 HUMAN DECISION 工单（未自动落地）。
 
 ## 2. How to Prove

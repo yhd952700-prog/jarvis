@@ -25,7 +25,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 ROOT = tempfile.mkdtemp(prefix="verify_agent_coverage_")
 os.environ["AUDIT_DB_PATH"] = os.path.join(ROOT, "audit.db")
-os.environ["LIUHAO_MEMORY_DB_PATH"] = os.path.join(ROOT, "memory.db")
+os.environ["JARVIS_MEMORY_DB_PATH"] = os.path.join(ROOT, "memory.db")
 
 from src.ai.agent_runtime import AgentRuntime  # noqa: E402
 from src.ai.lcore import LCore  # noqa: E402
@@ -66,7 +66,7 @@ def _disk(ws):
 def _run(shape, arm, mem):
     ws = os.path.join(ROOT, f"{shape}__{arm}")
     os.makedirs(ws, exist_ok=True)
-    os.environ["LIUHAO_WORKSPACE_ROOT"] = ws
+    os.environ["JARVIS_WORKSPACE_ROOT"] = ws
     lcore = LCore(scope="L1", register_local_tools=True)
     rt = AgentRuntime(scope="L1", capability_executor=lcore.capability_executor(),
                       memory=mem)

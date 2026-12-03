@@ -1,5 +1,5 @@
 """
-Plugin Base for LiuHao AI OS Plugins
+Plugin Base for Jarvis AI OS Plugins
 
 Defines the standard interface that all plugins must implement.
 Provides:
@@ -87,7 +87,7 @@ class PluginExecutionError(PluginError):
 
 class BasePlugin(ABC):
     """
-    Abstract base class for all LiuHao AI OS plugins.
+    Abstract base class for all Jarvis AI OS plugins.
 
     All plugins must extend this class and implement the core lifecycle
     methods along with their specific functionality.
@@ -102,7 +102,7 @@ class BasePlugin(ABC):
                     name="my-plugin",
                     version="1.0.0",
                     description="Does cool stuff",
-                    author="LiuHao Team",
+                    author="Jarvis Team",
                     categories=["utility"],
                 ))
 

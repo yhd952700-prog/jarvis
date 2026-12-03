@@ -45,10 +45,10 @@ _SPEC_PROHIBITED = [
     "installer/setup.iss",
     "packaging/build_package.ps1",
     "scripts/launch_installed.py",
-    "scripts/start_liuhao.py",
+    "scripts/start_jarvis.py",
     "scripts/first_run_gui.py",
     "scripts/first_run_wizard.py",
-    "scripts/liuhao_desktop.py",
+    "scripts/jarvis_desktop.py",
     "start.bat",
     "install.ps1",
     # §2.5 Dependency manifests

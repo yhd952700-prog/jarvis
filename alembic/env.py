@@ -1,5 +1,5 @@
 # alembic/env.py
-# Alembic environment configuration for LiuHao AI OS
+# Alembic environment configuration for Jarvis AI OS
 
 import sys
 import os
@@ -34,6 +34,12 @@ from src.integrations.orm_models import Base
 target_metadata = Base.metadata
 
 # Get database URL from config manager
+#: 默认库名（改名后）。老版本默认库 ``liuhao_ai_os.db`` 只作回退：
+#: 新库文件不存在、旧库文件存在时用旧库（不丢数据），见下。
+_DEFAULT_DB_URL = 'sqlite:///./jarvis_ai_os.db'
+_LEGACY_DB_URL = 'sqlite:///./liuhao_ai_os.db'
+
+
 def get_database_url():
     """Get database URL from config manager with environment variable override."""
     config_manager = get_config()
@@ -41,7 +47,14 @@ def get_database_url():
     db_url = os.environ.get('DATABASE_URL')
     if db_url:
         return db_url
-    return config_manager.get('database_url', 'sqlite:///./liuhao_ai_os.db')
+    url = config_manager.get('database_url', _DEFAULT_DB_URL)
+    if (
+        url == _DEFAULT_DB_URL
+        and not os.path.exists('./jarvis_ai_os.db')
+        and os.path.exists('./liuhao_ai_os.db')
+    ):
+        return _LEGACY_DB_URL
+    return url
 
 # Set the database URL in alembic config
 config.set_main_option('sqlalchemy.url', get_database_url())

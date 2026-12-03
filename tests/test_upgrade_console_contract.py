@@ -38,7 +38,7 @@ def _package(tmp_path: Path, *, version: str = "0.2.0", console=CONSOLE, backend
     if stamp_patch:
         stamp.update(stamp_patch)
     files[CONTRACT_RELPATH] = json.dumps(stamp).encode("utf-8")
-    path = tmp_path / f"liuhao-{version}.zip"
+    path = tmp_path / f"jarvis-{version}.zip"
     with zipfile.ZipFile(path, "w") as zf:
         for name, data in files.items():
             zf.writestr(name, data)
@@ -138,7 +138,7 @@ def test_manager_refuses_package_without_console(tmp_path: Path) -> None:
     root = tmp_path / "app"
     root.mkdir()
     (root / "pyproject.toml").write_text(
-        '[project]\nname = "liuhao-ai-os"\nversion = "0.1.0"\n', encoding="utf-8"
+        '[project]\nname = "jarvis-ai-os"\nversion = "0.1.0"\n', encoding="utf-8"
     )
     (root / "src").mkdir()
     (root / "src" / "app.py").write_text("VALUE = 1\n", encoding="utf-8")
@@ -148,14 +148,14 @@ def test_manager_refuses_package_without_console(tmp_path: Path) -> None:
 
     releases = tmp_path / "releases"
     releases.mkdir()
-    zip_path = releases / "liuhao-0.2.0.zip"
+    zip_path = releases / "jarvis-0.2.0.zip"
     with zipfile.ZipFile(zip_path, "w") as zf:
         zf.writestr(
-            "pyproject.toml", '[project]\nname = "liuhao-ai-os"\nversion = "0.2.0"\n'
+            "pyproject.toml", '[project]\nname = "jarvis-ai-os"\nversion = "0.2.0"\n'
         )
         zf.writestr("src/app.py", "VALUE = 2\n")
     manifest = {
-        "schema": "liuhao.release-manifest/1",
+        "schema": "jarvis.release-manifest/1",
         "releases": [{
             "version": "0.2.0",
             "artifact": zip_path.name,

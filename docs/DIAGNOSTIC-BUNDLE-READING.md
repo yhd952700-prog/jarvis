@@ -3,7 +3,7 @@
 这份指南写给两类人：**拿到用户发来的 zip 的技术支持**，以及**想自己看懂一半的用户**。
 不需要会写代码，只需要会用记事本（或 WinRAR / 7-Zip）打开 zip。
 
-诊断包由 `python scripts/start_liuhao.py --diagnose` 生成，
+诊断包由 `python scripts/start_jarvis.py --diagnose` 生成，
 **服务没有启动也能生成**，因为它只做离线检查（不通过 HTTP、不依赖网关）。
 
 ---
@@ -16,7 +16,7 @@
 2. **结论里点名了哪个文件，就只打开那个文件。**
    例如 `结论说"数据目录/日志目录不可写"` → 打开 `startup_check.json` 看
    `data_writable` / `log_writable`；结论说"静态资源缺失" → 打开 `static_assets.json`。
-3. **只有当 `SUMMARY.txt` 第一行写着“无法确定”时**，才需要去翻 `logs/liuhao.log` 与
+3. **只有当 `SUMMARY.txt` 第一行写着“无法确定”时**，才需要去翻 `logs/jarvis.log` 与
    `logs/error.log` 的末尾——这表示本地一切正常，问题发生在模型调用或使用过程里。
 
 `SUMMARY.txt` 里“无法确定”的那句话一定会指名**看哪个文件**，不会只说“请检查日志”。
@@ -35,10 +35,10 @@
 | `scan_rule_hit.json` | **只在有文件被剔除时出现**：哪条规则在哪个文件上命中几次（不含任何命中内容），用于判断是用户数据还是扫描规则误判 | 怀疑“是不是误报” |
 | **`startup_check.json`** | 离线启动自检：数据/日志目录是否可写、端口能不能绑、每个库能不能打开、`console/index.html` 是否存在、模型与 Key 指纹，以及 `actions`（该做什么） | 结论提到“不可写 / 端口 / 库 / 白屏” |
 | **`diagnosis.json`** | 9 条固定检查的判定（`detected` / `clear` / `inconclusive`），每条带证据定位与 `next_step` | 想确认“到底查了哪几项” |
-| **`logs/liuhao.log.txt`** | 服务主日志的尾部（正常与失败都在这里） | 结论说“无法确定”时看最后 |
+| **`logs/jarvis.log.txt`** | 服务主日志的尾部（正常与失败都在这里） | 结论说“无法确定”时看最后 |
 | `logs/issue.log.txt` | 源文件是 `error.log` 的尾部（包内改名，避免“error”字样） | Key / 网络 / 模型名问题 |
 | `logs/launcher.log.txt` | 启动器日志：窗口拉起、端口选择、退出码 | 窗口一闪就没了 |
-| `bootstrap.log.txt` | **数据目录和日志目录都写不进去时**唯一留下的记录（放在 `%LOCALAPPDATA%\LiuHao\logs`） | 结论说“不可写”，或日志文件是空的 |
+| `bootstrap.log.txt` | **数据目录和日志目录都写不进去时**唯一留下的记录（放在 `%LOCALAPPDATA%\Jarvis\logs`） | 结论说“不可写”，或日志文件是空的 |
 | `recent_events.txt` | 最近 20 条 `evt=` 结构化事件（跨日志汇总） | 想快速看“最近发生了什么” |
 | `static_assets.json` | `index.html` 引用的 JS/CSS 是否存在、缺失清单 | 页面白屏 |
 | `installation.json` | 程序目录完整性（`src` / `runtime` / `console` 是否齐）、两个目录的写入探测结果 | 安装被删了一半 |
@@ -72,9 +72,9 @@
   唯一受影响的是“需要逐条看那份日志原文”的场景；`REDACTED-MEMBERS.txt` 会写明少了哪份，
   支持可以直接说明还需要它。
 - **需不需要额外提供什么？** 一般不需要，先把 zip 发出去。若支持明确要那份日志，
-  让用户**先退出贾维斯**，把数据目录 `logs\` 下的 `liuhao.log`、`error.log`、
+  让用户**先退出贾维斯**，把数据目录 `logs\` 下的 `jarvis.log`、`error.log`、
   `desktop-gateway.log` 都**改名备份**（把后缀 `.log` 改成 `.log.bak-日期`，
-  例如 `liuhao.log` → `liuhao.log.bak-20261108`）后再导出一次——**不要删掉**，
+  例如 `jarvis.log` → `jarvis.log.bak-20261108`）后再导出一次——**不要删掉**，
   删除等于销毁排查证据。改名后的文件不会再被收进诊断包。
   `.log.1` 这类轮转文件：网关（控制台）导出只收 `*.log`，本来就不会收；
   桌面「生成诊断包」会收，建议一并改名。
@@ -101,7 +101,7 @@
 | 网关没有启动：没有响应 | `ready_probe.json` 没有网关响应、`processes.json` 没有网关进程 |
 | 模型 Key 无效 / 额度耗尽 | `model_health.json → log_signals` 里的 `status=401` / `402`（`kind=invalid_key` / `quota_exhausted`） |
 | 模型服务连不上 | `model_health.json → endpoint_verdict=unreachable/partial`；日志里的 `10061` / `10060` / `11001` |
-| 无法确定 | 以上全部正常，或关键项是 `inconclusive`；此时会指名看 `logs/liuhao.log` 与 `logs/error.log` |
+| 无法确定 | 以上全部正常，或关键项是 `inconclusive`；此时会指名看 `logs/jarvis.log` 与 `logs/error.log` |
 
 优先级从上到下：**目录/磁盘 > 程序完整性 > 数据库 > 端口 > 模型**。
 理由是先修“根本写不了/根本没装全”，否则后面的结论都会变。
@@ -113,7 +113,7 @@
 1. **`data_writable=false` + `log_writable=false` + 主日志几乎是空的**
    → 目录被 ACL/安全软件挡住，日志自己都写不出来。
    证据在 `bootstrap.log.txt`（`evt=boot.data_dir.unwritable` / `evt=boot.log_dir.unwritable`）。
-   处理：换到 `%LOCALAPPDATA%\LiuHao\data` 或让管理员给写权限。
+   处理：换到 `%LOCALAPPDATA%\Jarvis\data` 或让管理员给写权限。
 
 2. **`data_free_bytes` 很小（< 64 MB）+ 写入探测报 `errno 28`**
    → 磁盘满。处理：清盘或换卷，重启。
@@ -146,7 +146,7 @@
 9. **`SUMMARY.txt` 说“无法确定”，但 `logs/issue.log.txt` 有 `HTTP 404 model_not_found`**
    → 模型名写错。处理：打开「系统设置 → 模型管理」，把模型名改成服务商列出的名字。
 
-10. **什么都不缺，但 `logs/liuhao.log.txt` 最新一条 `evt=startup.check` 之后就没动静**
+10. **什么都不缺，但 `logs/jarvis.log.txt` 最新一条 `evt=startup.check` 之后就没动静**
     → 服务卡在某一步（常见是安全软件扫描）。看 `logs/launcher.log.txt` 尾部与退出码。
 
 ---
@@ -167,7 +167,7 @@
 - installation.json · logs_dir_write_probe.writable = False（PermissionError，winerror=5，errno=13，stage=create_directory）
 - 其余动作（按需再做）：让管理员给当前目录授予写权限（右键属性 → 安全 → 编辑）；检查安全软件是否拦截写入；日志目录不可写时把它同样换到可写位置
 
-下一步：把数据目录改到 %LOCALAPPDATA%\LiuHao\data，然后重启贾维斯。
+下一步：把数据目录改到 %LOCALAPPDATA%\Jarvis\data，然后重启贾维斯。
 
 # 结论来源：directory_not_writable
 ```
@@ -212,7 +212,7 @@
 > 两份文件各说各话时这个包会被判失败。
 
 > 说明（诚实标注）：真实“磁盘写满”需要先把用户盘写满，不适合在用户机器上做。
-> 上述③使用 `LIUHAO_DIAG_FREE_BYTES=0` 这一**只改读数**的演练开关注入剩余空间；
+> 上述③使用 `JARVIS_DIAG_FREE_BYTES=0` 这一**只改读数**的演练开关注入剩余空间；
 > 结论仍然由 `startup_check.json → data_free_bytes` 推出，不存在“字段正常、结论说满”的错位。
 > 真实 ENOSPC（`errno 28` / `winerror 112`）走同一条判定分支，并会在结论后追加“写入已失败”。
 
@@ -221,7 +221,7 @@
 ## 六、用户自己能做的三步
 
 1. 打不开就先导包：程序目录命令行执行
-   `runtime\python.exe scripts\start_liuhao.py --diagnose`（源码目录用 `.venv\Scripts\python.exe`）。
+   `runtime\python.exe scripts\start_jarvis.py --diagnose`（源码目录用 `.venv\Scripts\python.exe`）。
    不需要服务在运行，最后会打印 `[OK] 诊断包已生成：<路径>` 与 `[结论] <第一行>`。
 2. 打开包里的 `SUMMARY.txt`，照“下一步”那一行做。
 3. 做完还是不行，把整个 zip 发给技术支持（不含密钥、不含聊天内容）。

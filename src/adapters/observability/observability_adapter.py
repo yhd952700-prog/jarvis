@@ -1,4 +1,4 @@
-"""[LEGACY / NOT WIRED] Observability adapter for LiuHao AI OS.
+"""[LEGACY / NOT WIRED] Observability adapter for Jarvis AI OS.
 
 ⚠️ 接线状态（2026-09-13 评审核实）：本模块**未接入运行时**。
 全仓没有任何 src/gateway/ 或 src/ai/ 模块 import 它；唯一的引用来自
@@ -183,7 +183,7 @@ def export_to_phoenix(trace_data: Dict[str, Any]) -> None:
 
 # OpenTelemetry integration
 def init_opentelemetry(
-    service_name: str = "liuhao-ai-os",
+    service_name: str = "jarvis-ai-os",
     endpoint: Optional[str] = None,
     headers: Optional[Dict[str, str]] = None,
 ) -> None:

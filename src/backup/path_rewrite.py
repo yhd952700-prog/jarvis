@@ -7,7 +7,7 @@
 改写，只能解析 JSON、逐字符串替换。
 
 替换规则是**前缀替换**，且要求前缀后面紧跟路径分隔符（或整串相等），避免
-把 ``D:\\LiuHaoData2`` 误当成 ``D:\\LiuHaoData``。只处理调用方点名的
+把 ``D:\\JarvisData2`` 误当成 ``D:\\JarvisData``。只处理调用方点名的
 ``(表, 列)``，不碰正文/记忆内容。
 """
 from __future__ import annotations

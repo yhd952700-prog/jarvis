@@ -40,7 +40,7 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/v1/memory", tags=["memory"])
 
-_ENV_DB = "LIUHAO_ACCOUNT_MEMORY_DB"
+_ENV_DB = "JARVIS_ACCOUNT_MEMORY_DB"
 
 #: 迁移时无法从旧数据判定归属的条目统一落到这里（MEM-016）。
 #: 它不是账号、不出现在任何人的 self/subtree 列表里，只有根账号能通过
@@ -212,8 +212,8 @@ _NOT_FOUND_RESPONSE: Dict[int, Dict[str, Any]] = {
 
 
 def db_path() -> str:
-    """账号记忆库落盘路径：``LIUHAO_ACCOUNT_MEMORY_DB`` > ``LIUHAO_WORKSPACE_ROOT``
-    > ``LIUHAO_DATA_DIR`` > ``data/account_memory.sqlite3``。"""
+    """账号记忆库落盘路径：``JARVIS_ACCOUNT_MEMORY_DB`` > ``JARVIS_WORKSPACE_ROOT``
+    > ``JARVIS_DATA_DIR`` > ``data/account_memory.sqlite3``。"""
     return resolve_store_path(
         "account_memory.sqlite3",
         os.path.join("data", "account_memory.sqlite3"),
@@ -937,7 +937,7 @@ def set_custody(
 #    只有根能通过 ``GET /v1/memory/unassigned`` 查看（``source`` 里标
 #    ``legacy:memory_store``，``tags`` 里保留 tier/scope/key/原 TTL）；
 # 3. TTL：**不静默删除**。已过期条目的 ``expires_at`` 刷新为"迁移时刻 +
-#    ``LIUHAO_LEGACY_MEMORY_TTL_DAYS``（默认 30 天）"，并在 tags 里同时保留
+#    ``JARVIS_LEGACY_MEMORY_TTL_DAYS``（默认 30 天）"，并在 tags 里同时保留
 #    ``legacy-expired-at:<原值>`` 与 ``legacy-ttl-refreshed``，原库不删行；
 # 4. 迁移完成写 ``account_memory_migrations`` 标记；失败回滚并保持可重试，
 #    源库文件始终原地保留；
@@ -1018,7 +1018,7 @@ def _legacy_sources_configured() -> bool:
 
 
 def _legacy_ttl_days() -> int:
-    raw = (os.environ.get("LIUHAO_LEGACY_MEMORY_TTL_DAYS") or "").strip()
+    raw = (os.environ.get("JARVIS_LEGACY_MEMORY_TTL_DAYS") or "").strip()
     try:
         days = int(raw) if raw else _LEGACY_TTL_DAYS_DEFAULT
     except ValueError:
@@ -1145,8 +1145,8 @@ def _refresh_expired(connection: sqlite3.Connection, ttl_days: int) -> int:
 def _owner_for_memory(key: str, old_tags: List[str], known: List[str]) -> str:
     """从内核记忆的 key/tags 里认出它属于哪个账号；认不出就落到未归属区。
 
-    内核库没有 owner 列，但写入方把账号编码进了 ``agent:liuhao-<principal>-<session>``
-    标签与 ``turn:liuhao-<principal>-...`` key。过去一律记到根，会让成员会话
+    内核库没有 owner 列，但写入方把账号编码进了 ``agent:jarvis-<principal>-<session>``
+    标签与 ``turn:jarvis-<principal>-...`` key。过去一律记到根，会让成员会话
     在导入/首次迁移后出现在根账号的记忆页；这里按已知账号逐个对前缀。
     **只有确实对不上任何账号时才返回 ``__unassigned__``**：猜不出归属不是
     根的错，不能把成员私密记忆塞进根的子树聚合（MEM-016）。
@@ -1156,14 +1156,14 @@ def _owner_for_memory(key: str, old_tags: List[str], known: List[str]) -> str:
         if not tag.startswith("agent:"):
             continue
         agent = tag[len("agent:"):]
-        if not agent.startswith("liuhao-"):
+        if not agent.startswith("jarvis-"):
             continue
-        rest = agent[len("liuhao-"):]
+        rest = agent[len("jarvis-"):]
         for principal in ordered:
             if rest == principal or rest.startswith(principal + "-"):
                 return principal
-    if key.startswith("turn:liuhao-"):
-        rest = key[len("turn:liuhao-"):]
+    if key.startswith("turn:jarvis-"):
+        rest = key[len("turn:jarvis-"):]
         for principal in ordered:
             if rest.startswith(principal + "-"):
                 return principal

@@ -15,7 +15,7 @@ import json
 import os
 import tempfile
 
-os.environ.setdefault("LIUHAO_WORKSPACE_ROOT", tempfile.mkdtemp(prefix="liuhao-emp-ext-"))
+os.environ.setdefault("JARVIS_WORKSPACE_ROOT", tempfile.mkdtemp(prefix="jarvis-emp-ext-"))
 
 import pytest
 from fastapi.testclient import TestClient
@@ -35,7 +35,7 @@ def _auth_headers() -> dict:
 
 @pytest.fixture(autouse=True)
 def _isolate(tmp_path, monkeypatch):
-    monkeypatch.setenv("LIUHAO_WORKSPACE_ROOT", str(tmp_path))
+    monkeypatch.setenv("JARVIS_WORKSPACE_ROOT", str(tmp_path))
     AIStateManager._instance = None
     yield
 
@@ -54,7 +54,7 @@ def test_budget_zero_calls_blocks_first_dispatch(client):
     """calls_limit=0：第一次派活就被 402 拦下，且没有任何执行痕迹。"""
     c, headers = client
     put = c.put(
-        "/v1/employees/liuhao-default/budget",
+        "/v1/employees/jarvis-default/budget",
         json={"calls_limit": 0, "period": "day"},
         headers=headers,
     )
@@ -70,7 +70,7 @@ def test_budget_zero_calls_blocks_first_dispatch(client):
     assert "调用次数" in detail["message"]
     print("BUDGET_BLOCK_LOG zero_limit:", r.status_code, json.dumps(detail, ensure_ascii=False))
 
-    view = c.get("/v1/employees/liuhao-default/budget", headers=headers).json()
+    view = c.get("/v1/employees/jarvis-default/budget", headers=headers).json()
     assert view["usage"]["calls"] == 0, "被拦下的派活不能记用量"
 
 
@@ -78,7 +78,7 @@ def test_budget_one_call_then_second_dispatch_blocked(client):
     """calls_limit=1：第一次完成任务，第二次派活 402（不依赖 provider 上报）。"""
     c, headers = client
     c.put(
-        "/v1/employees/liuhao-default/budget",
+        "/v1/employees/jarvis-default/budget",
         json={"calls_limit": 1, "period": "day", "reset_usage": True},
         headers=headers,
     )
@@ -87,7 +87,7 @@ def test_budget_one_call_then_second_dispatch_blocked(client):
     assert first.status_code == 200, first.text
     assert first.json()["state"] in ("completed", "failed")
 
-    view = c.get("/v1/employees/liuhao-default/budget", headers=headers).json()
+    view = c.get("/v1/employees/jarvis-default/budget", headers=headers).json()
     assert view["usage"]["calls"] >= 1
     assert view["remaining"]["calls"] == 0
     assert view["exceeded"] is True
@@ -105,7 +105,7 @@ def test_budget_weekly_period_and_clear(client):
     """周期可设周/月，展示下次重置时间；删除后回到不限。"""
     c, headers = client
     put = c.put(
-        "/v1/employees/liuhao-default/budget",
+        "/v1/employees/jarvis-default/budget",
         json={"calls_limit": 5, "tokens_limit": 1000, "cost_limit": 2.5, "period": "week"},
         headers=headers,
     )
@@ -115,11 +115,11 @@ def test_budget_weekly_period_and_clear(client):
     assert body["window"].count("W") == 1
     assert body["next_reset_at"]
 
-    removed = c.delete("/v1/employees/liuhao-default/budget", headers=headers)
+    removed = c.delete("/v1/employees/jarvis-default/budget", headers=headers)
     assert removed.status_code == 200, removed.text
     assert removed.json()["configured"] is False
 
-    view = c.get("/v1/employees/liuhao-default/budget", headers=headers).json()
+    view = c.get("/v1/employees/jarvis-default/budget", headers=headers).json()
     assert view["configured"] is False
     assert view["exceeded"] is False
 
@@ -157,7 +157,7 @@ def test_budget_rollover_clears_usage(tmp_path, monkeypatch):
 def test_budget_validation_errors(client):
     c, headers = client
     bad_period = c.put(
-        "/v1/employees/liuhao-default/budget",
+        "/v1/employees/jarvis-default/budget",
         json={"period": "year"},
         headers=headers,
     )
@@ -165,7 +165,7 @@ def test_budget_validation_errors(client):
     assert bad_period.json()["code"] == "invalid_budget"
 
     negative = c.put(
-        "/v1/employees/liuhao-default/budget",
+        "/v1/employees/jarvis-default/budget",
         json={"calls_limit": -1},
         headers=headers,
     )
@@ -252,7 +252,7 @@ def test_export_contains_config_without_secrets(client):
     r = c.get("/v1/employees/导出员工/export", headers=headers)
     assert r.status_code == 200, r.text
     doc = r.json()
-    assert doc["format"] == "liuhao.employee-config"
+    assert doc["format"] == "jarvis.employee-config"
     assert doc["employee"]["name"] == "导出员工"
     assert doc["employee"]["system_prompts"]["planner"] == "导出提示词"
     assert doc["employee"]["skills"] == [skill_id]
@@ -375,10 +375,10 @@ def test_import_invalid_json_400(client):
 
 def test_quality_without_history_says_unavailable(client):
     c, headers = client
-    r = c.get("/v1/employees/liuhao-default/quality", headers=headers)
+    r = c.get("/v1/employees/jarvis-default/quality", headers=headers)
     assert r.status_code == 200, r.text
     body = r.json()
-    assert body["source"] == "liuhao_tasks.sqlite"
+    assert body["source"] == "jarvis_tasks.sqlite"
     assert body["available"] is False
     assert body["completion_rate"] is None
     assert any("没有" in note or "无法" in note for note in body["notes"])
@@ -389,13 +389,13 @@ def test_quality_uses_real_ledger_rows(client):
     goal = c.post("/v1/goals", json={"natural_language": "python: result = 7*6"}, headers=headers)
     assert goal.status_code == 200, goal.text
 
-    r = c.get("/v1/employees/liuhao-default/quality", headers=headers)
+    r = c.get("/v1/employees/jarvis-default/quality", headers=headers)
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["sample"] >= 1, "真实跑过目标后台账应该至少有一行"
     assert sum(body["status_counts"].values()) == body["sample"]
     assert body["manual_rework_count"] == 0
-    assert body["source"] == "liuhao_tasks.sqlite"
+    assert body["source"] == "jarvis_tasks.sqlite"
     assert "completion_rate" in body["definitions"]
     # 有终态行时必须有可核对的比率；否则明确 null。
     if body["terminal"]:

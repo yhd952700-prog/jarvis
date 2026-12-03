@@ -1,4 +1,4 @@
-# OPEN-DECISIONS Register — LIUHAO X v3.0 演进悬而未决登记
+# OPEN-DECISIONS Register — Jarvis v3.0 演进悬而未决登记
 
 > **依据**：DL:§悬而未决登记册规范
 > **日期**：2026-09-05（最新关闭 2026-09-07）
@@ -30,7 +30,7 @@
 |------|----|
 | Date | 2026-09-05 |
 | Source | Phase 0 审计 |
-| Open Item | LIUHAO X v3.0 是否按 22 Phase 全量执行，还是按 3 个 Convergence Point 收敛（M1+M2 先做，M3 增量） |
+| Open Item | Jarvis v3.0 是否按 22 Phase 全量执行，还是按 3 个 Convergence Point 收敛（M1+M2 先做，M3 增量） |
 | Related Constraints | DL:§95-§115 Convergence Point、DL:§22 Ready/Blocked、§147 Global Final DoD（节号不可判定，见文末附录） |
 | Current Leaning | **倾向 B：按 Convergence Point 收敛**（M1+M2 完成后即获得"可演进的 v3.0 内核"，M3 增量推进，避免 9-13 个月单线风险） |
 | Blocked By | 等用户确认 |
@@ -60,7 +60,7 @@
 | Source | git status（14 modified + 15+ untracked） |
 | Open Item | `git status` 显示大量未提交改动（包括 ci.yml / observability 配置 / AI employee / langgraph workflow / knowledge/memory），处理策略？ |
 | Related Constraints | DL:§98 Code Parallelism（未提交共享变更需先 Impact Analysis）、DL:§23 KEEP 原则（不删除工作代码） |
-| Current Leaning | **倾向 A：先 commit 到 wip/liuhao-x-evolve 分支**（保留 Y1 当前主线 main/develop 不变，v3.0 演进开新分支 wip/liuhao-x-evolve，避免影响 Y1 Sprint） |
+| Current Leaning | **倾向 A：先 commit 到 wip/jarvis-x-evolve 分支**（保留 Y1 当前主线 main/develop 不变，v3.0 演进开新分支 wip/jarvis-x-evolve，避免影响 Y1 Sprint） |
 | Blocked By | 等用户确认分支策略 |
 | Resolves When | 用户答复 + git 操作执行 |
 | Status | **RESOLVED 2026-09-05**（详见下方已决区） |
@@ -86,9 +86,9 @@
 |------|----|
 | Date | 2026-09-05 |
 | Source | Phase 0 审计 |
-| Open Item | 仓库根目录有 3 个路径错误创建的目录（`D:LiuHao-AI-OSsrcintegrations`、`D:LiuHao-AI-OSsrcobservability`、`D:LiuHao-AI-OSsrcperformance`）+ `AppData/Local` |
+| Open Item | 仓库根目录有 3 个路径错误创建的目录（`D:Jarvis-AI-OSsrcintegrations`、`D:Jarvis-AI-OSsrcobservability`、`D:Jarvis-AI-OSsrcperformance`）+ `AppData/Local` |
 | Related Constraints | DL:§23 KEEP 原则（不无故删除）、DL:§23 REMOVE 原则（重复/废弃/正式替代） |
-| Current Leaning | **倾向清理**：这些是误创建（路径前缀 `D:\LiuHao-AI-OS` 被当成目录名），应在 Phase 1 启动前 `git rm` 并 commit |
+| Current Leaning | **倾向清理**：这些是误创建（路径前缀 `D:\Jarvis-AI-OS` 被当成目录名），应在 Phase 1 启动前 `git rm` 并 commit |
 | Blocked By | 等用户确认 |
 | Resolves When | 用户答复 + git 操作执行 |
 | Status | **RESOLVED 2026-09-05**（详见下方已决区） |
@@ -174,7 +174,7 @@
 |------|----|
 | Date | 2026-09-05 |
 | Source | Phase 0 审计 + 用户答复 |
-| Open Item | LIUHAO X v3.0 是否按 22 Phase 全量执行 |
+| Open Item | Jarvis v3.0 是否按 22 Phase 全量执行 |
 | Resolution | **按 Convergence Point 收敛**：M1 (Phase 0-2+3+7, Secure Control Foundation) + M2 (Phase 4+5+6+8, Executable Intelligence Core) 优先；M3 (Phase 9-20, Agent World OS) + M4 (Phase 21-22, L10K + Hardening) 增量推进 |
 | Resolved By | 用户（采纳推荐方案） |
 | Status | **RESOLVED 2026-09-05** |
@@ -197,10 +197,10 @@
 |------|----|
 | Date | 2026-09-05 |
 | Source | 用户答复 |
-| Resolution | **创建 wip/liuhao-x-evolve 分支并提交**：保留 main/develop 不变；v3.0 演进开新分支 wip/liuhao-x-evolve |
+| Resolution | **创建 wip/jarvis-x-evolve 分支并提交**：保留 main/develop 不变；v3.0 演进开新分支 wip/jarvis-x-evolve |
 | Resolved By | 用户（采纳推荐方案） |
 | Status | **RESOLVED 2026-09-05 — 等待执行** |
-| 影响范围 | git 操作执行中：git checkout -b wip/liuhao-x-evolve + git add + git commit |
+| 影响范围 | git 操作执行中：git checkout -b wip/jarvis-x-evolve + git add + git commit |
 
 ### OD-005 — 路径错误目录清理 ✅ RESOLVED
 
@@ -208,7 +208,7 @@
 |------|----|
 | Date | 2026-09-05 |
 | Source | 用户答复（合并 OD-003 决策） |
-| Resolution | **随 wip/liuhao-x-evolve 分支一并处理**：4 个路径错误目录（`D:LiuHao-AI-OSsrcintegrations`、`D:LiuHao-AI-OSsrcobservability`、`D:LiuHao-AI-OSsrcperformance`、`AppData/Local`）用 `git rm` 删除（如果已 track）或确认 untracked |
+| Resolution | **随 wip/jarvis-x-evolve 分支一并处理**：4 个路径错误目录（`D:Jarvis-AI-OSsrcintegrations`、`D:Jarvis-AI-OSsrcobservability`、`D:Jarvis-AI-OSsrcperformance`、`AppData/Local`）用 `git rm` 删除（如果已 track）或确认 untracked |
 | Resolved By | 用户（采纳推荐方案） |
 | Status | **RESOLVED 2026-09-05 — 等待执行** |
 
@@ -298,7 +298,7 @@
 
 **Owner**：Hermes / MVP 开发专家团项目总监（大湾区靓仔）
 **日期**：2026-09-05
-**下一步**：git 创建 wip/liuhao-x-evolve + 实跑 P1/P3/P4/P6 → 启动 Phase 1
+**下一步**：git 创建 wip/jarvis-x-evolve + 实跑 P1/P3/P4/P6 → 启动 Phase 1
 
 ---
 

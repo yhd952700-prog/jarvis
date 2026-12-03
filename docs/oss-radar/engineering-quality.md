@@ -2,7 +2,7 @@
 
 > 范围：监控 / 日志 / 告警 / 可观测性 / 分布式追踪；CI·CD 与运维；自动化测试；模型评测与回归；推理性能；成本与配额计量；搜索与文档解析；工具链；离线与弱网降级。
 >
-> 调研方法：先读鎏灏现有代码建立能力清单 → 在 GitHub / OSV 检索 → 对每个候选核对 **LICENSE 文件原文**、**仓库真实目录树**、**最近更新时间与 star**、**公开安全公告**。
+> 调研方法：先读贾维斯现有代码建立能力清单 → 在 GitHub / OSV 检索 → 对每个候选核对 **LICENSE 文件原文**、**仓库真实目录树**、**最近更新时间与 star**、**公开安全公告**。
 >
 > 核实时间：2026-11-05（本地时区 Asia/Shanghai）。star 数、更新时间来自 `ungh.cc` 代理读取的 GitHub 元数据；许可证逐仓库抓取 LICENSE 文件首段确认；安全公告来自 `api.osv.dev`。
 >
@@ -51,7 +51,7 @@
 |---|---|---|---|
 | D1 | 日志不轮转 | **两套日志配置模块都是死代码**：`src/observability/logging_utils.py:80` 的 `configure_logging()` 与 `src/logging_config.py:170` 的 `setup_logging()` 全仓无调用（`orphan-registry.yaml:70-83` 明确登记）；后者若接线，用的是裸 `logging.FileHandler`（L44-60），照样无轮转。当前日志实际只进 stdout；用户若重定向到文件，则无限增长 | **P0，用户可见**（长期运行撑爆磁盘） |
 | D2 | `server.limits.*` 是死配置 | `config/default.yaml:61-64` 定义 `max_body_bytes` / `max_upload_bytes` / `rate_limit_per_minute`，**`src/`、`scripts/`、`tests/` 三处全无引用**；同类死配置还有 `timeouts.*`（L57-60）、`trusted_proxies`（L65）、`compression.*`（L66-69），压缩实际硬编码在 `src/gateway/main.py:679`（`minimum_size=1000`） | **P1**（配置误导运维，上传/请求体无上限） |
-| D3 | metrics 用“来源是否私网”判可信 | `src/gateway/observability.py:53` 只看 `request.client.host`；反代（`config/nginx.conf` 的 `proxy_pass`）之后 `client.host` 恒为反代的私网地址，且 `trusted_proxies` 是死配置 → **只要未设 `LIUHAO_METRICS_TOKEN`，所有经反代的外部请求都被判为“内网可信”** | **P0，安全** |
+| D3 | metrics 用“来源是否私网”判可信 | `src/gateway/observability.py:53` 只看 `request.client.host`；反代（`config/nginx.conf` 的 `proxy_pass`）之后 `client.host` 恒为反代的私网地址，且 `trusted_proxies` 是死配置 → **只要未设 `JARVIS_METRICS_TOKEN`，所有经反代的外部请求都被判为“内网可信”** | **P0，安全** |
 | D4 | 限流只覆盖两条路径 | `src/gateway/main.py:638-643` 按配置前缀挂 `RateLimitMiddleware`；`config/default.yaml:56` 默认 `paths: ["/v1/chat", "/v1/goals"]`。登录、上传、知识库摄入、审计导出均无限流 | **P1** |
 | D5 | 全量回归有 15 个失败 | 上下文记录为 `4685 passed / 15 failed（14 既存）`（2026-11-05 会话）。**本轮未复跑**，无法确认修复状态 | **待复核**，不计入结论 |
 
@@ -119,7 +119,7 @@
 
 ## 3. 候选逐条九问
 
-> 每题均以“鎏灏当前代码”为参照，不引用未核实的宣传材料。
+> 每题均以“贾维斯当前代码”为参照，不引用未核实的宣传材料。
 
 ### 1) confident-ai/deepeval（Apache-2.0，高）
 
@@ -460,7 +460,7 @@ Provider.generate_with_retry()  <-- 唯一出口
 
 ### 5.2 日志轮转、磁盘上限、崩溃诊断包：可直接借鉴的成熟做法
 
-| 需求 | 成熟做法 | 来源（许可） | 对鎏灏的落地 |
+| 需求 | 成熟做法 | 来源（许可） | 对贾维斯的落地 |
 |---|---|---|---|
 | 轮转 | `RotatingFileHandler(maxBytes, backupCount)` / `TimedRotatingFileHandler(when, backupCount)` | Python 标准库 | **先调用已写好的 `configure_logging()`**；把 `configs/observability/logging.yml` 的坏 filter 修掉或删除该配置 |
 | 多进程安全 | 文件锁式 handler | `concurrent-log-handler`（Apache-2.0） | 仅当确认多 worker/多开时启用；单进程不必引入 |

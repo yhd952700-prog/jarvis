@@ -51,33 +51,33 @@ def _env(monkeypatch, tmp_path):
         base = tmp_path / prefix
         base.mkdir(parents=True, exist_ok=True)
         values = {
-            "LIUHAO_HUMAN_IDENTITIES_BACKEND": "file",
-            "LIUHAO_HUMAN_IDENTITIES_FILE": str(base / "identities.json"),
-            "LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY": f"{prefix}-integrity-key",
-            "LIUHAO_AUTH_SECRETS_FILE": str(base / "auth_secrets.json"),
-            "LIUHAO_ACCOUNT_SETTINGS_FILE": str(base / "account_settings.json"),
-            "LIUHAO_ACCOUNT_BACKUP_DB": str(base / "account_backup.sqlite3"),
-            "LIUHAO_ACCOUNT_MEMORY_DB": str(base / "account_memory.sqlite3"),
-            "LIUHAO_ACCOUNT_USAGE_DB": str(base / "account_usage.sqlite3"),
+            "JARVIS_HUMAN_IDENTITIES_BACKEND": "file",
+            "JARVIS_HUMAN_IDENTITIES_FILE": str(base / "identities.json"),
+            "JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY": f"{prefix}-integrity-key",
+            "JARVIS_AUTH_SECRETS_FILE": str(base / "auth_secrets.json"),
+            "JARVIS_ACCOUNT_SETTINGS_FILE": str(base / "account_settings.json"),
+            "JARVIS_ACCOUNT_BACKUP_DB": str(base / "account_backup.sqlite3"),
+            "JARVIS_ACCOUNT_MEMORY_DB": str(base / "account_memory.sqlite3"),
+            "JARVIS_ACCOUNT_USAGE_DB": str(base / "account_usage.sqlite3"),
             "CONVERSATION_DB_PATH": str(base / "conversation_store.db"),
-            "LIUHAO_WORKSPACE_ROOT": str(base / "workspace"),
-            "LIUHAO_MODEL_CONFIG_DB": str(base / "model_config.sqlite3"),
-            "LIUHAO_MODEL_CONFIG_KEY_FILE": str(base / "model_config_key.bin"),
+            "JARVIS_WORKSPACE_ROOT": str(base / "workspace"),
+            "JARVIS_MODEL_CONFIG_DB": str(base / "model_config.sqlite3"),
+            "JARVIS_MODEL_CONFIG_KEY_FILE": str(base / "model_config_key.bin"),
             "MEMORY_DB_PATH": str(base / "kernel_memory.db"),
             "PERSONAL_CONTEXT_DB_PATH": str(base / "personal_context.db"),
-            "LIUHAO_KNOWLEDGE_DB": str(base / "knowledge_vectors.sqlite3"),
-            "LIUHAO_WORKBENCH_DB": str(base / "workbench.sqlite3"),
-            "LIUHAO_KNOWLEDGE_ENTERPRISE_DB": str(
+            "JARVIS_KNOWLEDGE_DB": str(base / "knowledge_vectors.sqlite3"),
+            "JARVIS_WORKBENCH_DB": str(base / "workbench.sqlite3"),
+            "JARVIS_KNOWLEDGE_ENTERPRISE_DB": str(
                 base / "knowledge_enterprise.sqlite3"
             ),
-            "LIUHAO_KNOWLEDGE_MEMORY_DB": str(base / "knowledge_memory.sqlite3"),
-            "LIUHAO_KNOWLEDGE_FILES_DIR": str(base / "knowledge_files"),
-            "LIUHAO_DATA_DIR": str(base / "data"),
+            "JARVIS_KNOWLEDGE_MEMORY_DB": str(base / "knowledge_memory.sqlite3"),
+            "JARVIS_KNOWLEDGE_FILES_DIR": str(base / "knowledge_files"),
+            "JARVIS_DATA_DIR": str(base / "data"),
             "AUDIT_DB_PATH": str(base / "audit_store.db"),
             "AUDIT_DB_BACKUP_PATH": str(base / "audit_store.db.backup"),
-            "LIUHAO_ALERTS_STORE_PATH": str(base / "alerts.json"),
-            "LIUHAO_JWT_REVOCATION_DB": str(base / "jwt_revocation.db"),
-            "LIUHAO_ALLOW_REMOTE_BACKUP_EXPORT": "0",
+            "JARVIS_ALERTS_STORE_PATH": str(base / "alerts.json"),
+            "JARVIS_JWT_REVOCATION_DB": str(base / "jwt_revocation.db"),
+            "JARVIS_ALLOW_REMOTE_BACKUP_EXPORT": "0",
         }
         for key, value in values.items():
             monkeypatch.setenv(key, value)
@@ -111,7 +111,7 @@ def test_seal_bundle_to_file_roundtrip(tmp_path):
         assert info["bundle_id"]
         assert info["issued_at"]
         sealed = json.loads(sealed_path.read_text(encoding="utf-8"))
-        assert sealed["format"] == "liuhao.account.bundle.v1"
+        assert sealed["format"] == "jarvis.account.bundle.v1"
         opened = _backup.decrypt_bundle(sealed, "seal-file-pass")
         assert opened == doc, f"size={size} 往返不一致"
 
@@ -217,7 +217,7 @@ def test_backup_export_endpoint_returns_same_shape(_env):
         )
         assert resp.status_code == 200, resp.text
         body = resp.json()
-        assert body["bundle"]["format"] == "liuhao.account.bundle.v1"
+        assert body["bundle"]["format"] == "jarvis.account.bundle.v1"
         assert set(body) == {
             "bundle",
             "scope",
@@ -259,7 +259,7 @@ def test_streamed_export_peak_far_below_dict(_env, tmp_path):
             [
                 (
                     100000 + i,
-                    "liuhao-member1-bulk",
+                    "jarvis-member1-bulk",
                     1,
                     "user" if i % 2 == 0 else "assistant",
                     "批量轮次内容 " + "填充文本" * 40 + f" #{i} 🧭",

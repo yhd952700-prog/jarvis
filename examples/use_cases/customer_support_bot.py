@@ -1,5 +1,5 @@
 """
-客户支持机器人 - LiuHao AI OS 用例示例
+客户支持机器人 - Jarvis AI OS 用例示例
 
 本示例演示如何构建一个客户支持机器人，功能包括：
 1. 工单接收与分类 (Intake → Triage)
@@ -838,7 +838,7 @@ SAMPLE_TICKETS = [
 def main():
     """运行客户支持机器人示例。"""
     print("\n" + "█" * 60)
-    print("  LiuHao AI OS - 客户支持机器人")
+    print("  Jarvis AI OS - 客户支持机器人")
     print("█" * 60)
 
     # ---- 初始化 ----

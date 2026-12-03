@@ -1,5 +1,5 @@
 """
-GitLab Integration Adapter for LiuHao AI OS.
+GitLab Integration Adapter for Jarvis AI OS.
 
 Provides integration with GitLab for project management, issues,
 merge requests, CI/CD pipelines, repository operations, and user/group management.
@@ -191,7 +191,7 @@ class GitlabGroup:
 
 class GitlabAdapter(BaseIntegrationAdapter):
     """
-    GitLab integration adapter for LiuHao AI OS.
+    GitLab integration adapter for Jarvis AI OS.
 
     Supports full GitLab API v4 integration with:
     - Project management (create, list, update, delete)
@@ -1037,7 +1037,7 @@ class GitlabAdapter(BaseIntegrationAdapter):
         headers = {
             "PRIVATE-TOKEN": token,
             "Content-Type": "application/json",
-            "User-Agent": "LiuHao-AI-OS",
+            "User-Agent": "Jarvis-AI-OS",
         }
 
         body_str = json.dumps(json_body) if json_body else ""

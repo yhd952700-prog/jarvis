@@ -333,7 +333,7 @@ class TestRegistryRetirement:
         before = index_path.read_bytes()
 
         # 回滚开关：保留占位行、且不再改写注册表。
-        monkeypatch.setenv("LIUHAO_PLUGIN_PRUNE_PLACEHOLDERS", "0")
+        monkeypatch.setenv("JARVIS_PLUGIN_PRUNE_PLACEHOLDERS", "0")
         restored = PluginRegistry(registry_path=str(plugins_dir))
         info = restored.get_plugin("memory:ghostplugin:1.0.0")
         assert info is not None

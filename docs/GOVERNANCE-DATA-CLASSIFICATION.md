@@ -3,7 +3,7 @@
 > 定版规格第八节「治理成文三件」之二；凭据纪律见定版第十三节。
 > 机制实现在 `src/ai/governance_control.py`（`classify_dispatch` /
 > `scrub_credentials` / `sanitize_prompt_parts`），并接在主助手提示
-> 组装路径 `src/ai/liuhao.py::_build_messages` 上。
+> 组装路径 `src/ai/jarvis.py::_build_messages` 上。
 
 ## 三级分级
 

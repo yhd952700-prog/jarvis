@@ -2,7 +2,7 @@
 
 > 依据：`docs/strategy-30-directions.md`（只读引用，不改动其任何结论）。
 > 证据边界：该文与本表均**未运行服务、未跑测试、未启动 Docker、未做真实 E2E**；“可行”指非测试生产代码中存在真实实现或调用路径，**不等于运行时已验证通过**。
-> 主线口径：`start-liuhao.bat` 双击 → 填 Key → 能对话/能执行/数据可带走。
+> 主线口径：`start-jarvis.bat` 双击 → 填 Key → 能对话/能执行/数据可带走。
 > **口径区分（2026-11-06 补）**：本表的「现在 / 下一阶段 / 不现在做」是**排期优先级轴**；
 > `docs/requirements-traceability.md` T-11 的「真有 / 半成品 / 假实现 / 无实现」是**静态存在轴**。
 > 两者集合不同、不可相加：例如方向 25 静态「真有」（有 CLI）但在本表属「不现在做（仅设计）」。
@@ -20,9 +20,9 @@
 
 | # | 方向 | 能不能做（技术可行性） | 值不值得做（对“下载安装→填 Key→能用”主线的价值） | 依赖顺序（必须先完成什么） | 最早可开始 |
 |---|---|---|---|---|---|
-| 1 | 通用智能与认知架构 | 可行：`src/ai/liuhao.py`、`providers.py`、`model_router.py`、`planner/`、`reasoning/`、`AgentRuntime` 均在真实路径；所谓“统一认知架构”理论层不存在，也不新建 | 高：对话/工具/人格就是主线入口，只需加固 | 无前置；被 3、8、30 依赖 | 现在 |
+| 1 | 通用智能与认知架构 | 可行：`src/ai/jarvis.py`、`providers.py`、`model_router.py`、`planner/`、`reasoning/`、`AgentRuntime` 均在真实路径；所谓“统一认知架构”理论层不存在，也不新建 | 高：对话/工具/人格就是主线入口，只需加固 | 无前置；被 3、8、30 依赖 | 现在 |
 | 2 | 多智能体协作 | 有条件可行：`collaboration/committee/blackboard/organization` 存在，但生产侧只走 `EmployeeStore` + 单员工 resolver；`committee`/`blackboard` 无非测试引用 | 低：单人无“组织政治”场景；只保留 planner→executor→critic 三角色有复用价值 | 8（目标执行链）、24（评估）、3（上下文） | 下一阶段 |
-| 3 | 长期记忆与知识图谱 | 可行：`documents.py`→chunk→`embedding.py`→`vector_store.py` 是真链路；缺入库 UI 与对话注入；KG（`semantic_network.py`）仅测试引用 | 高：控制台“知识中心”现在只是 OpenAPI 端点清单，补 UI + 检索注入收益最大 | embedding provider 配置（当前仅 `LIUHAO_EMBEDDING_*` 环境变量，模型管理页无入口）；无其他方向前置 | 现在 |
+| 3 | 长期记忆与知识图谱 | 可行：`documents.py`→chunk→`embedding.py`→`vector_store.py` 是真链路；缺入库 UI 与对话注入；KG（`semantic_network.py`）仅测试引用 | 高：控制台“知识中心”现在只是 OpenAPI 端点清单，补 UI + 检索注入收益最大 | embedding provider 配置（当前仅 `JARVIS_EMBEDDING_*` 环境变量，模型管理页无入口）；无其他方向前置 | 现在 |
 | 4 | 自主研究与科学发现 | 有条件可行：仓库零实现，需常驻检索与外部论文源，均未验证 | 低：不是日常任务，产出依赖不可控的外部内容 | 3（知识检索）、9（采集）、28（长任务可靠性） | 不现在做（仅设计） |
 | 5 | 多模态智能 | 有条件可行：`perception.py` 只有文本，图像/音频/视频是显式 `not implemented`；`providers.py` 有 `supports_vision` 标志但 chat/agent 不收图 | 中：截图问答高频，但需要可用的 vision provider | 1（Provider 与对话主链接口）、3（文件/文档存储） | 下一阶段 |
 | 6 | 电脑自主操作 | 技术可做但不该做：授权管线、三重闸门、确认票据、急停、审计都真实；`automation/tools.py` 三闸未全开返回 `[]`，唯一后端是 `fake.py` | 低：放开 OS 级控制会把权限交给未验证执行器，风险大于收益 | 无（且不应解除闸门） | 不现在做（不做） |
@@ -39,10 +39,10 @@
 | 17 | 金融经济分析 | 有条件可行：`economy.py` 的 Budget/Billing 真实并接 `agent_factory.py`；无行情/持仓；`stripe_adapter.py` 无消费方 | 低：只保留 token 成本账本；交易与投资建议不做 | 16（员工成本口径）、23（账本持久化） | 下一阶段（仅成本账本） |
 | 18 | 个性化教育 | 有条件可行：`solutions/industry/education/tutor.py` 等 38 个模板仅被测试导入，无学生模型/课程/进度 | 低：做出来只是模板 Demo | 3（知识）、20（个人上下文） | 不现在做（不做） |
 | 19 | 创意生产 | 有条件可行：`plugins/{image,audio,video}` 只做本地文件处理且未加载；无 TTS/STT/图像生成执行路径，仅有 `IMAGE_GENERATION` 枚举 | 低：生成需 GPU/云 API，与成熟工具竞争无胜算 | 1（Provider）、5（多模态） | 不现在做（不做） |
-| 20 | 个人数字生活管理 | 可行：`personal_context.py`（KAREN SQLite 画像）真实，`liuhao.py:523` 注入画像摘要；`conversation_store.py` 真；无日历/待办/提醒运行时 | 中：补提醒/日程后“能用”感明显 | 8（排程）、3（记忆）、28（备份个人数据） | 下一阶段 |
+| 20 | 个人数字生活管理 | 可行：`personal_context.py`（KAREN SQLite 画像）真实，`jarvis.py:523` 注入画像摘要；`conversation_store.py` 真；无日历/待办/提醒运行时 | 中：补提醒/日程后“能用”感明显 | 8（排程）、3（记忆）、28（备份个人数据） | 下一阶段 |
 | 21 | 分布式系统 | 有条件可行：`coordination/lock/election/msg_bus` 存在，`kernels/execution/fence.py` 用 file backend；无多节点部署与集群调度 API | 低：产品是单机单进程 | 23、13 | 不现在做（仅设计） |
 | 22 | 网络安全与数字身份 | 可行：`src/security/` 20 个模块（JWT/RBAC/加密/审计）、`gateway/{identity,trust,audit,policy}.py`、`ApprovalCenter`；外部 IdP/KYC 无 | 高：填 Key、本地数据与审批的信任底座 | 无前置；被 16、30、3 依赖 | 现在 |
-| 23 | 数据基础设施 | 可行：6 个 Alembic 迁移 + 主库；另有审计/会话/记忆/画像/模型注册/人类身份/JWT 吊销/情报等 8 个 SQLite；目标历史落 `.liuhao_goals.json` | 高：路径收口 + 备份是数据可信前提；不做仓库 | 28（备份归档） | 现在 |
+| 23 | 数据基础设施 | 可行：6 个 Alembic 迁移 + 主库；另有审计/会话/记忆/画像/模型注册/人类身份/JWT 吊销/情报等 8 个 SQLite；目标历史落 `.jarvis_goals.json` | 高：路径收口 + 备份是数据可信前提；不做仓库 | 28（备份归档） | 现在 |
 | 24 | 自适应与持续优化 | 有条件可行：`kernels/evaluation/` 被 AgentRuntime 真实调用；`feedback_service.py` 是内存 `dict` 且 API 未挂载；`evolution.py` 仅测试引用；`src/mlops/` 无生产调用方 | 中：反馈不落盘就谈不上优化，先持久化才有意义 | 8（目标详情）、23（SQLite 持久化） | 下一阶段 |
 | 25 | 开源技术情报 | 可行：`src/intel/` CLI + `data/intel/osi_intel.db`、`oss_radar.py` 真实；无控制台/无调度，快照时间 2026-09 已过期 | 低：开发者低频工具，不进主线 | 8（若进控制台）、9 | 不现在做（仅设计，保留 CLI） |
 | 26 | 数字资产管理 | 可行：`gateway/files.py` 只读浏览、`workspace.py` 写入、`Files.tsx` 真实；无资产目录/版本/权限/检索 | 中：产物索引解决“目标→文件”反查，是执行可信度最后一公里；重型 DAM 不做 | 8（Goal 执行记录）、23（索引持久化） | 现在 |
@@ -88,8 +88,8 @@
 以下结论可在原报告中逐条复核，本表未新增事实：
 
 - **分档与文件路径**：30 个方向的实现路径、完成度、默认闸门、fake 后端、未加载插件数、仅测试导入模板数，均出自 `docs/strategy-30-directions.md` §1 与 §6；关键例证包括 `src/automation/backends/` 只有 `fake.py`、`src/automation/gate.py` 三闸默认全关且 `tools.py` 返回 `[]`、顶层 `plugins` 61 个 vs `src/plugins` 5 个、`solutions/industry` 只被 `tests/test_all_industry_solutions.py` 导入。
-- **知识闭环缺口**：知识中心是 `Directory.tsx:489` 的端点清单，`/v1/chat` 与 AgentRuntime 未注入检索结果；embedding 仅有 `LIUHAO_EMBEDDING_*` 环境变量入口（`src/knowledge/embedding.py:345`）。
-- **排程缺口**：全仓无 `taskiq/apscheduler/cron` 生产调用，`checkpointer.py` 只调度审计检查点，目标历史落 `.liuhao_goals.json`。
+- **知识闭环缺口**：知识中心是 `Directory.tsx:489` 的端点清单，`/v1/chat` 与 AgentRuntime 未注入检索结果；embedding 仅有 `JARVIS_EMBEDDING_*` 环境变量入口（`src/knowledge/embedding.py:345`）。
+- **排程缺口**：全仓无 `taskiq/apscheduler/cron` 生产调用，`checkpointer.py` 只调度审计检查点，目标历史落 `.jarvis_goals.json`。
 - **备份缺口**：`scripts/ops/backup.py` 文件头自述无生产调用方。
 - **数据面规模**：6 个 Alembic 迁移、至少 9 个 SQLite 文件、10 种 SDK 语言、20 个安全模块、433 个 `src/*.py`。
 - **五中心不拆**：原报告 §0.5 与 §2.3 的结论（一个运行时 + 五个信息架构分区），本表沿用，不单独列为方向项。

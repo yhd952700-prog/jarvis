@@ -1,5 +1,5 @@
 """
-UUID Generation Plugin for LiuHao AI OS
+UUID Generation Plugin for Jarvis AI OS
 
 Provides UUID generation for v1, v3, v4, v5, v7, batch generation,
 validation, and namespace UUID generation.
@@ -90,7 +90,7 @@ class UuidPlugin(BasePlugin):
             name="uuid",
             version="1.0.0",
             description="UUID generation (v1, v3, v4, v5, v7) and validation",
-            author="LiuHao AI OS Team",
+            author="Jarvis AI OS Team",
             categories=["utility", "identifier", "development"],
             keywords=["uuid", "guid", "identifier", "random", "unique"],
             requires_internet=False,

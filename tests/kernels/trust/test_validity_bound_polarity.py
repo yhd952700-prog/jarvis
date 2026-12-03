@@ -39,7 +39,7 @@ Measured (clean ``AUDIT_DB_PATH``, ``TrustManager()``), b6cf2b13:
         -> valid_until = None            <-- bound CLEARED
 
 Run:
-    cd D:/LiuHao-AI-OS && AUDIT_DB_PATH=D:/cache/temp/audit_x.db \
+    cd D:/Jarvis-AI-OS && AUDIT_DB_PATH=D:/cache/temp/audit_x.db \
         .venv/Scripts/python.exe -m pytest \
         tests/kernels/trust/test_validity_bound_polarity.py -q
 """

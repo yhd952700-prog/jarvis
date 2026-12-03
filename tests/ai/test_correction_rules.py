@@ -31,8 +31,8 @@ from src.ai.correction_rules import (
 @pytest.fixture(autouse=True)
 def _isolated_store(tmp_path, monkeypatch):
     """规矩库指向临时文件；审计/工作区根一并隔离，绝不碰真实数据。"""
-    monkeypatch.setenv("LIUHAO_WORKSPACE_ROOT", str(tmp_path))
-    monkeypatch.setenv("LIUHAO_CORRECTION_RULES_DB", str(tmp_path / "rules.json"))
+    monkeypatch.setenv("JARVIS_WORKSPACE_ROOT", str(tmp_path))
+    monkeypatch.setenv("JARVIS_CORRECTION_RULES_DB", str(tmp_path / "rules.json"))
     cr.reset_default_store()
     yield tmp_path
     cr.reset_default_store()
@@ -206,11 +206,11 @@ def test_employee_agents_carry_bot_key_and_rules(tmp_path):
 
 
 def test_assistant_system_prompt_contains_global_rules():
-    from src.ai.liuhao import LiuHaoAssistant
+    from src.ai.jarvis import JarvisAssistant
     from src.ai.providers import MockProvider
 
     add_correction_rule("", "称呼机主一律用 Boss")
-    assistant = LiuHaoAssistant(
+    assistant = JarvisAssistant(
         name="test-corr",
         provider=MockProvider(name="test", model="mock-model"),
     )

@@ -360,7 +360,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
 
         与工作流审批共用 workflow_approvals 一张表（kind='action_card'），
         决定走同一条 approve/reject，审批中心与聊天卡片看到同一条记录。
-        只有 Owner 能建卡；来源不是 Joseph 亲口说的（粘贴/文件/网页）
+        只有 Owner 能建卡；来源不是 Hughes 亲口说的（粘贴/文件/网页）
         一律不建卡——那是数据不是指令，防诱导第 0 关。
         """
         if not _is_root(viewer):
@@ -378,7 +378,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 details={
                     "source": source,
                     "action_text": payload.action_text,
-                    "reason": "动作来源不是 Joseph 亲口说的，不建卡、不执行",
+                    "reason": "动作来源不是 Hughes 亲口说的，不建卡、不执行",
                 },
                 correlation_id="",
             )

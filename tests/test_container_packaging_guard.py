@@ -175,7 +175,7 @@ def test_every_root_module_imported_by_src_is_shipped():
         )
         + "\n修法二选一：(a) 在 Dockerfile 加 COPY；"
           "(b) 把该模块移进 src/ 并改为包内导入"
-          "（注意移动会改变模块身份，先查 tests/test_liuhao_packages_facade.py "
+          "（注意移动会改变模块身份，先查 tests/test_jarvis_packages_facade.py "
           "这类 identity 断言）。"
     )
 

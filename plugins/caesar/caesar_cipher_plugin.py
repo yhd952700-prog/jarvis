@@ -1,5 +1,5 @@
 """
-Caesar Cipher Plugin for LiuHao AI OS
+Caesar Cipher Plugin for Jarvis AI OS
 
 Provides Caesar cipher encryption, decryption, brute force cracking,
 ROT13, custom shifts, and frequency analysis.
@@ -79,7 +79,7 @@ class CaesarCipherPlugin(BasePlugin):
             name="caesar-cipher",
             version="1.0.0",
             description="Caesar cipher encryption, decryption, brute force, and frequency analysis",
-            author="LiuHao AI OS Team",
+            author="Jarvis AI OS Team",
             categories=["cryptography", "cipher", "utility"],
             keywords=["caesar", "cipher", "rot13", "encryption", "decryption", "crypto"],
             requires_internet=False,

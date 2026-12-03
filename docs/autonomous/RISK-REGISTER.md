@@ -1,4 +1,4 @@
-# LIUHAO — Risk Register (LIVING)
+# JARVIS — Risk Register (LIVING)
 
 > **Indexed in UNIFIED-BLUEPRINT §9** (cross-reference index) — this register is the
 > authoritative risk companion to `UNKNOWN-TO-OWNER.md` and to every `UBX-*` upgrade.

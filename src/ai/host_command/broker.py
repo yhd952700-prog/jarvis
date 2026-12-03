@@ -2,7 +2,7 @@
 
 The broker is the single dispatch point for agent host commands. Its pipeline:
 
-    1. enablement gate  -- if ``LIUHAO_HOST_COMMAND_ENABLED`` is OFF, DENY
+    1. enablement gate  -- if ``JARVIS_HOST_COMMAND_ENABLED`` is OFF, DENY
                            (global default-DENY; no exception).
     1a. induction screen -- external content (pasted/file/web/tool output)
                            that tries to make the model run a dangerous
@@ -190,7 +190,7 @@ class HostCommandBroker:
 
     def submit(self, req: HostCommandRequest) -> HostCommandDecision:
         # Executor-identity fence wrapper (NOT a capability gate). When the executor
-        # fence gate (LIUHAO_EXECUTOR_FENCE) is ARMED, this wraps the command in an
+        # fence gate (JARVIS_EXECUTOR_FENCE) is ARMED, this wraps the command in an
         # executor lease so every action has a valid, non-stale, non-replayed
         # executor identity. The lease is granted ``capabilities=()`` -- an EMPTY grant --
         # so the lease's capability check is a deliberate no-op (``set(()) ⊆ set(())`` is
@@ -257,7 +257,7 @@ class HostCommandBroker:
         self._maybe_reload_allowlist()
 
         # 1a) 诱导识别（防诱导 §4）：外来内容（粘贴/文件/网页/工具输出）里
-        # 试图让模型下危险命令的，一律 DENY，不建审批单，不执行。Joseph
+        # 试图让模型下危险命令的，一律 DENY，不建审批单，不执行。Hughes
         # 亲口说的（source == "owner_direct"）永不走这一步。
         induction = detect_induction(req.command, req.source)
         if induction.blocked:
@@ -307,7 +307,7 @@ class HostCommandBroker:
         # “后面的参数不能是危险组合”。DENY 直接拒绝；needs_approval
         # 记下来，第 2c 步强制改走审批（即使策略 ALLOW、即使全权模式）。
         # 用户本人（actor="human"）不走这条校验——与 1c 的口径一致，
-        # Joseph 自己的命令他自己负责，broker 只管 AI 的命令。
+        # Hughes 自己的命令他自己负责，broker 只管 AI 的命令。
         is_human = (req.actor or "").strip().lower() == "human"
         needs_approval = False
         validation = None

@@ -1,5 +1,5 @@
 """
-Currency Conversion Plugin for LiuHao AI OS
+Currency Conversion Plugin for Jarvis AI OS
 
 Provides exchange rates, multiple currency support, rate history,
 conversion with formatting, and rate caching.
@@ -221,7 +221,7 @@ class CurrencyPlugin(BasePlugin):
             name="currency",
             version="1.0.0",
             description="Currency conversion and exchange rates",
-            author="LiuHao AI OS Team",
+            author="Jarvis AI OS Team",
             categories=["finance", "conversion", "utility"],
             keywords=["currency", "exchange", "money", "convert", "forex"],
             requires_internet=False,

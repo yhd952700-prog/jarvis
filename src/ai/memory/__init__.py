@@ -1,4 +1,4 @@
-"""Enhanced Memory System for LiuHao AI OS.
+"""Enhanced Memory System for Jarvis AI OS.
 
 Building on top of the kernel-level MemoryKernel, this module provides
 higher-level memory capabilities that make the system truly capable of

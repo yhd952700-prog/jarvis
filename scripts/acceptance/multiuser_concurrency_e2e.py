@@ -1,7 +1,7 @@
 """多用户并发压测（真实网关 + 内置 MockProvider，不 mock 网关本身）。
 
-隔离实例：独立端口 + 临时数据目录（`LIUHAO_DATA_DIR` / `AUDIT_DB_PATH` /
-`CONVERSATION_DB_PATH` / `LIUHAO_ACCOUNT_USAGE_DB` 等全部指到临时根），
+隔离实例：独立端口 + 临时数据目录（`JARVIS_DATA_DIR` / `AUDIT_DB_PATH` /
+`CONVERSATION_DB_PATH` / `JARVIS_ACCOUNT_USAGE_DB` 等全部指到临时根），
 所有请求都走真实 HTTP 栈，不调用内部函数。
 
 四个功能场景 + 一个持续压测：
@@ -63,8 +63,8 @@ _INSTANCE_MODULE = _load_instance_module()
 Instance = _INSTANCE_MODULE.Instance
 # 可选：用改名后的解释器启动网关，避免与并行会话里的 `taskkill /IM python.exe`
 # 之类的全局清理撞车。默认仍用仓库 venv 的 python.exe。
-if os.environ.get("LIUHAO_SOAK_PYTHON"):
-    _INSTANCE_MODULE.PY = os.environ["LIUHAO_SOAK_PYTHON"]
+if os.environ.get("JARVIS_SOAK_PYTHON"):
+    _INSTANCE_MODULE.PY = os.environ["JARVIS_SOAK_PYTHON"]
 
 
 # --------------------------------------------------------------------------- #
@@ -83,13 +83,13 @@ class GatewayUnavailable(RuntimeError):
 class IsolatedInstance(Instance):
     """支持用「中性启动脚本」拉起同一个真实网关。
 
-    ``LIUHAO_GATEWAY_BOOT=<path>`` 时改用该脚本启动：网关实现完全一致，
+    ``JARVIS_GATEWAY_BOOT=<path>`` 时改用该脚本启动：网关实现完全一致，
     但命令行里不再出现 ``src.gateway`` —— 并行会话的清理命令会按这个字样
     杀进程，20 分钟持续压测因此反复中断。未设置时行为与父类完全相同。
     """
 
     def start(self) -> None:  # noqa: D401 - 与父类语义一致
-        boot = os.environ.get("LIUHAO_GATEWAY_BOOT")
+        boot = os.environ.get("JARVIS_GATEWAY_BOOT")
         if not boot:
             return super().start()
         self.port = _INSTANCE_MODULE.free_port()
@@ -888,7 +888,7 @@ def phase_two_tabs(ctx: Context, rounds: int = 12) -> None:
                 "SELECT turn, COUNT(*) FROM conversation_turns "
                 "WHERE principal_id = ? GROUP BY turn HAVING COUNT(*) != 2 "
                 "ORDER BY turn",
-                (f"liuhao-{principal}-{session_id}",),
+                (f"jarvis-{principal}-{session_id}",),
             ).fetchall()
             duplicate_turns = [(int(row[0]), int(row[1])) for row in rows]
         if duplicate_turns:
@@ -1298,10 +1298,10 @@ def main() -> int:
 
     principals = [f"conc-user-{index + 1}" for index in range(args.accounts)]
     instance = IsolatedInstance(
-        "liuhao-concurrency-",
+        "jarvis-concurrency-",
         env_extra={
-            "LIUHAO_CHAT_MAX_SESSIONS": "256",
-            "LIUHAO_ALLOW_REMOTE_RECOVERY": "0",
+            "JARVIS_CHAT_MAX_SESSIONS": "256",
+            "JARVIS_ALLOW_REMOTE_RECOVERY": "0",
         },
     )
     ctx = Context(instance=instance, base=instance.base, principals=principals)

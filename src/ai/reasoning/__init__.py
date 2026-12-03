@@ -1,4 +1,4 @@
-"""Reasoning modules for LiuHao AI OS.
+"""Reasoning modules for Jarvis AI OS.
 
 Provides multi-strategy reasoning capabilities:
 

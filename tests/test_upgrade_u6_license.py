@@ -73,7 +73,7 @@ def test_missing_license_file(tmp_path):
 
 
 def test_default_off_and_enforce_never_blocks_self_use(monkeypatch):
-    monkeypatch.delenv("LIUHAO_LICENSE_REQUIRED", raising=False)
+    monkeypatch.delenv("JARVIS_LICENSE_REQUIRED", raising=False)
     assert lic.licensing_enabled() is False
     status = lic.license_status()
     assert status["enabled"] is False and status["status"] == "disabled"

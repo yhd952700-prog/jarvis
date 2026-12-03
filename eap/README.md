@@ -1,4 +1,4 @@
-# LIUHAO AI OS — External Acceptance Package (EAP)
+# JARVIS AI OS — External Acceptance Package (EAP)
 
 > Branch: `p36` · Authoring environment: Windows + Git-Bash, **no reachable Docker
 > daemon, no headless browser, no prometheus/alertmanager binaries**.
@@ -10,7 +10,7 @@
 
 ## 1. Purpose
 
-The EAP is a **self-contained, host-ready acceptance package** for the LIUHAO
+The EAP is a **self-contained, host-ready acceptance package** for the JARVIS
 AI OS. It collects the orchestration/runbook layer that proves the product can
 be:
 

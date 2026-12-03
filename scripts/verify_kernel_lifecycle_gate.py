@@ -66,7 +66,7 @@ sys.path.insert(0, str(REPO_ROOT))
 # 审计落盘必须离开工作树（conftest 同样的约束：工作树不能被测试写脏）。
 _TMP = Path(tempfile.mkdtemp(prefix="lh_lifecycle_gate_"))
 os.environ.setdefault("AUDIT_DB_PATH", str(_TMP / "audit_store.db"))
-os.environ.setdefault("LIUHAO_AUDIT_DB", str(_TMP / "audit_store.db"))
+os.environ.setdefault("JARVIS_AUDIT_DB", str(_TMP / "audit_store.db"))
 
 
 def _cleanup() -> None:

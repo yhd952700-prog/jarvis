@@ -11,7 +11,7 @@
 存储
 ----
 * 独立 SQLite 库 ``org_store.db``（``resolve_store_path(..., workspace=True)``，
-  可被 ``LIUHAO_ORG_DB`` 覆盖），与 ``account_usage.py`` 同构：模块内
+  可被 ``JARVIS_ORG_DB`` 覆盖），与 ``account_usage.py`` 同构：模块内
   ``org_meta.schema_version`` + 幂等迁移，**不新建第二套迁移框架**。
 * 四张表：``org_nodes`` / ``org_assignments`` / ``org_versions`` / ``org_meta``。
 * 写入走 ``BEGIN IMMEDIATE`` + 进程内可重入锁；版本快照在同一事务内落盘，
@@ -74,7 +74,7 @@ MAX_TITLE = 120
 MAX_IMPACT_ITEMS = 100
 MAX_DEPTH = 64
 
-_ENV_DB = "LIUHAO_ORG_DB"
+_ENV_DB = "JARVIS_ORG_DB"
 SCHEMA_VERSION = 2
 
 # ── 表结构与迁移 ──────────────────────────────────────────────
@@ -223,7 +223,7 @@ _WRITE_LOCK = threading.RLock()
 
 
 def db_path() -> str:
-    """组织库落盘路径：``LIUHAO_ORG_DB`` > ``LIUHAO_WORKSPACE_ROOT`` > ``LIUHAO_DATA_DIR`` > data/。"""
+    """组织库落盘路径：``JARVIS_ORG_DB`` > ``JARVIS_WORKSPACE_ROOT`` > ``JARVIS_DATA_DIR`` > data/。"""
     return resolve_store_path(
         "org_store.db",
         os.path.join("data", "org_store.db"),
@@ -431,14 +431,14 @@ def _audit(action: str, account_id: str, actor: str, target: str, details: Dict[
 
 
 def _org_viewer(
-    x_liuhao_token: Optional[str] = Header(None),
+    x_jarvis_token: Optional[str] = Header(None),
     authorization: Optional[str] = Header(None),
 ):
     """FastAPI 依赖：已核验令牌 -> 账号视角（复用 ai_management 的 GoalViewer）。"""
     from .ai_management import viewer_from_payload
 
     return viewer_from_payload(
-        require_bearer_payload(x_liuhao_token, authorization)
+        require_bearer_payload(x_jarvis_token, authorization)
     )
 
 

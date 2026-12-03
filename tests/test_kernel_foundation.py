@@ -21,7 +21,7 @@ import sys
 import pytest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-LHX_DIR = os.path.join(ROOT, "LiuHao-O")
+LHX_DIR = os.path.join(ROOT, "Jarvis-O")
 if LHX_DIR not in sys.path:
     sys.path.insert(0, LHX_DIR)
 

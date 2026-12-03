@@ -54,11 +54,11 @@ def test_shared_registry_fail_closed() -> None:
     """
     import hashlib
 
-    digest = hashlib.sha256(b"liuhao").hexdigest()
-    assert compute_hash("sha256", b"liuhao") == digest
-    assert verify_declared_hash("sha256", b"liuhao", digest) == (True, "ok")
-    assert verify_declared_hash("sha256", b"liuhao", "deadbeef") == (False, "mismatch")
-    assert verify_declared_hash("sha512-unknown", b"liuhao", digest) == (False, "unknown")
+    digest = hashlib.sha256(b"jarvis").hexdigest()
+    assert compute_hash("sha256", b"jarvis") == digest
+    assert verify_declared_hash("sha256", b"jarvis", digest) == (True, "ok")
+    assert verify_declared_hash("sha256", b"jarvis", "deadbeef") == (False, "mismatch")
+    assert verify_declared_hash("sha512-unknown", b"jarvis", digest) == (False, "unknown")
 
 
 def _roundtrip(cfg: dict) -> None:
@@ -108,7 +108,7 @@ def test_chain_roundtrip_and_fail_closed(cfg: dict) -> None:
 # ---------------------------------------------------------------------------
 def test_verify_by_canon_version_rejects_unknown_version() -> None:
     """A version label outside KNOWN_CANON_VERSIONS is refused."""
-    canonical = b"liuhao-payload"
+    canonical = b"jarvis-payload"
     expected = compute_hash("sha256", canonical)
     assert verify_by_canon_version("BOGUS", canonical, expected, "sha256") == (False, "unknown_version")
     assert verify_by_canon_version("", canonical, expected, "sha256") == (False, "unknown_version")
@@ -119,7 +119,7 @@ def test_verify_by_canon_version_rejects_unknown_version() -> None:
 
 def test_verify_by_canon_version_dispatches_known_versions() -> None:
     """Same payload verifies under LEGACY and CURRENT; both default to sha256."""
-    canonical = b"liuhao-payload"
+    canonical = b"jarvis-payload"
     expected = compute_hash("sha256", canonical)
     for version in ("LEGACY", "CURRENT"):
         assert verify_by_canon_version(version, canonical, expected, "sha256") == (True, "ok")
@@ -127,6 +127,6 @@ def test_verify_by_canon_version_dispatches_known_versions() -> None:
 
 def test_verify_by_canon_version_no_default_fallback_on_unknown_alg() -> None:
     """An unknown algorithm under a KNOWN version fails closed, never sha256."""
-    canonical = b"liuhao-payload"
+    canonical = b"jarvis-payload"
     expected = compute_hash("sha256", canonical)
     assert verify_by_canon_version("CURRENT", canonical, expected, "sha512-unknown") == (False, "unknown")

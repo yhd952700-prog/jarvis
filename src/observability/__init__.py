@@ -1,4 +1,4 @@
-"""Observability Module for LiuHao AI OS
+"""Observability Module for Jarvis AI OS
 
 Provides:
 - Span data model for distributed tracing
@@ -51,7 +51,7 @@ def emit_metric(metric: Metric) -> str:
 
 
 def setup_tracing(
-    service_name: str = "liuhao-ai-os",
+    service_name: str = "jarvis-ai-os",
     otlp_endpoint: str = "http://localhost:4317",
 ) -> None:
     """设置 OpenTelemetry 链路追踪"""
@@ -60,7 +60,7 @@ def setup_tracing(
 
 
 def setup_metrics(
-    service_name: str = "liuhao-ai-os",
+    service_name: str = "jarvis-ai-os",
     otlp_endpoint: str = "http://localhost:4317",
 ) -> None:
     """设置 OpenTelemetry 指标"""

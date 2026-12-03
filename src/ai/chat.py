@@ -14,7 +14,7 @@
     /quit    退出（或 Ctrl+C / Ctrl+D）
 
 provider 由环境变量 AI_PROVIDER_TYPE / AI_PROVIDER_MODEL 或命令行参数控制，
-显式构造后注入 LiuHaoAssistant（不依赖全局单例的 env 时序）。
+显式构造后注入 JarvisAssistant（不依赖全局单例的 env 时序）。
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ from __future__ import annotations
 import argparse
 import os
 
-from .liuhao import LiuHaoAssistant
+from .jarvis import JarvisAssistant
 from .providers import ProviderFactory
 from .observability import observe
 
@@ -34,7 +34,7 @@ def build_provider(provider_type: str, model: str):
     """构造 provider 实例（显式注入，避免全局单例 env 时序问题）。"""
     return ProviderFactory.create_provider(
         provider_type,
-        name="liuhao-assistant",
+        name="jarvis-assistant",
         model=model,
     )
 
@@ -60,7 +60,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 @observe("chat.repl")
-def repl(assistant: LiuHaoAssistant) -> int:
+def repl(assistant: JarvisAssistant) -> int:
     print("=" * 60)
     print("  Jarvis · 贾维斯 — AI 操作系统")
     st = assistant.stats()
@@ -105,7 +105,7 @@ def main() -> int:
         print("提示：本机 ollama 需先 `ollama serve` 并拉取模型；或用 --provider mock 兜底。")
         return 1
 
-    assistant = LiuHaoAssistant(provider=provider, system_prompt=args.system_prompt)
+    assistant = JarvisAssistant(provider=provider, system_prompt=args.system_prompt)
     return repl(assistant)
 
 

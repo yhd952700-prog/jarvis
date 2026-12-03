@@ -7,7 +7,7 @@ What this proves (and what it does NOT):
     + the independent Verifier + the hash-chain audit record are all checked.
   * HONEST: when NO real executor is injected, the kernel does NOT claim a real
     execution. It either fails closed (``status="unwired"``, success=False) or,
-    only when the operator explicitly opts in via LIUHAO_ALLOW_SIMULATED_EXECUTION=1,
+    only when the operator explicitly opts in via JARVIS_ALLOW_SIMULATED_EXECUTION=1,
     returns an honestly-labeled ``status="simulated"`` (``simulated=True``) with no
     real side effect on disk.
 
@@ -19,7 +19,7 @@ Deliberate, documented honesty note about the "planner":
   ASSERT that the real decomposer turns a natural-language goal into a file_write
   task, documenting that the planner is real-but-deterministic (not an LLM).
 
-Persistence is redirected to temp (LIUHAO_WORKSPACE_ROOT + AUDIT_DB_PATH) so the
+Persistence is redirected to temp (JARVIS_WORKSPACE_ROOT + AUDIT_DB_PATH) so the
 production HC-01 audit evidence is never touched.
 """
 
@@ -29,13 +29,13 @@ import tempfile
 import uuid
 
 # --- Redirect persistence to temp BEFORE importing anything that reads it. ---
-_TMP_WS = tempfile.mkdtemp(prefix="liuhao_e2e_ws_")
-_TMP_AUDIT_DIR = tempfile.mkdtemp(prefix="liuhao_e2e_audit_")
+_TMP_WS = tempfile.mkdtemp(prefix="jarvis_e2e_ws_")
+_TMP_AUDIT_DIR = tempfile.mkdtemp(prefix="jarvis_e2e_audit_")
 _TMP_AUDIT_DB = os.path.join(_TMP_AUDIT_DIR, "audit_store.db")
-os.environ["LIUHAO_WORKSPACE_ROOT"] = _TMP_WS
+os.environ["JARVIS_WORKSPACE_ROOT"] = _TMP_WS
 os.environ["AUDIT_DB_PATH"] = _TMP_AUDIT_DB
 # Ensure the simulated path is OFF by default so the fail-closed contract is tested.
-os.environ.pop("LIUHAO_ALLOW_SIMULATED_EXECUTION", None)
+os.environ.pop("JARVIS_ALLOW_SIMULATED_EXECUTION", None)
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if REPO_ROOT not in sys.path:
@@ -53,7 +53,7 @@ from src.kernels.audit import get_audit_store  # noqa: E402
 from src.ai.workspace import resolve_in_workspace  # noqa: E402
 
 
-WORKSPACE = os.environ["LIUHAO_WORKSPACE_ROOT"]
+WORKSPACE = os.environ["JARVIS_WORKSPACE_ROOT"]
 AUDIT_DB = os.environ["AUDIT_DB_PATH"]
 
 
@@ -208,8 +208,8 @@ def run_honesty_no_executor():
     """Prove the kernel does NOT mislabel a non-executing capability as real."""
     print("\n=== Scenario B: NO real executor injected -- honesty contract ===")
 
-    # (B1) Fail-closed default: LIUHAO_ALLOW_SIMULATED_EXECUTION unset.
-    os.environ.pop("LIUHAO_ALLOW_SIMULATED_EXECUTION", None)
+    # (B1) Fail-closed default: JARVIS_ALLOW_SIMULATED_EXECUTION unset.
+    os.environ.pop("JARVIS_ALLOW_SIMULATED_EXECUTION", None)
     engine = ExecutionEngine(scope="L1")  # no capability_executor -> None
     action = Action(
         id="a_unwired", task_id="t_unwired", capability_id="file_write",
@@ -225,8 +225,8 @@ def run_honesty_no_executor():
           status != "executed",
           detail=f"status={status}")
 
-    # (B2) Opt-in simulated path: LIUHAO_ALLOW_SIMULATED_EXECUTION=1.
-    os.environ["LIUHAO_ALLOW_SIMULATED_EXECUTION"] = "1"
+    # (B2) Opt-in simulated path: JARVIS_ALLOW_SIMULATED_EXECUTION=1.
+    os.environ["JARVIS_ALLOW_SIMULATED_EXECUTION"] = "1"
     sim_path = os.path.join(WORKSPACE, "simulated_only.txt")
     if os.path.exists(sim_path):
         os.remove(sim_path)
@@ -245,7 +245,7 @@ def run_honesty_no_executor():
           status2 != "executed", detail=f"status={status2}")
     check("opt-in simulated: NO real artifact written to disk",
           not os.path.exists(sim_path), detail=f"exists={os.path.exists(sim_path)}")
-    os.environ.pop("LIUHAO_ALLOW_SIMULATED_EXECUTION", None)
+    os.environ.pop("JARVIS_ALLOW_SIMULATED_EXECUTION", None)
 
 
 def run_decomposer_finding():

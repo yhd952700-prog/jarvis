@@ -11,7 +11,7 @@
    原插件源码近乎原样进包（只把 ``from ..plugin_base import`` 改写为
    包内 ``plugin_base``），另配一个通用分发脚本 ``run.py`` 作为唯一
    入口（按 ``op`` 调能力方法），SKILL.md 里如实声明来源分级
-   ``official``（旧插件均为 LiuHao AI OS Team 出品）、分类与能力。
+   ``official``（旧插件均为 Jarvis AI OS Team 出品）、分类与能力。
 
 分类口径（``classify``，S3-5 复核版，逐项源码实证）：
 - 真实联网调用点或 requires_internet 声明 → 可迁但入口声明
@@ -588,7 +588,7 @@ def _convert(value):
 
 
 def main() -> int:
-    params = json.loads(os.environ.get("LIUHAO_SKILL_PARAMS") or "{}")
+    params = json.loads(os.environ.get("JARVIS_SKILL_PARAMS") or "{}")
     op = str(params.get("op") or "")
     args = params.get("args") or {}
     if not isinstance(args, dict):
@@ -660,7 +660,7 @@ def convert_plugin(plugins_dir: str, plugin_name: str, out_root: str) -> Dict[st
         f"name: {plugin_name}",
         f"description: {json.dumps(row['description'] or plugin_name, ensure_ascii=False)}",
         f"version: {row['version'] or '1.0.0'}",
-        f"author: {json.dumps(row['author'] or 'LiuHao AI OS Team', ensure_ascii=False)}",
+        f"author: {json.dumps(row['author'] or 'Jarvis AI OS Team', ensure_ascii=False)}",
         "source_tier: official",
         "migrated_from: legacy-plugin",
         f"category: {category}",

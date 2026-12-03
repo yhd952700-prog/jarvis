@@ -49,10 +49,10 @@ def auth_env(monkeypatch, tmp_path):
     """
     humans_file = tmp_path / "human_identities.json"
     secrets_file = tmp_path / "auth_secrets.json"
-    monkeypatch.setenv("LIUHAO_HUMAN_IDENTITIES_FILE", str(humans_file))
-    monkeypatch.setenv("LIUHAO_HUMAN_IDENTITIES_BACKEND", "file")
-    monkeypatch.setenv("LIUHAO_AUTH_SECRETS_FILE", str(secrets_file))
-    monkeypatch.delenv("LIUHAO_AUTH_TTL_SECONDS", raising=False)
+    monkeypatch.setenv("JARVIS_HUMAN_IDENTITIES_FILE", str(humans_file))
+    monkeypatch.setenv("JARVIS_HUMAN_IDENTITIES_BACKEND", "file")
+    monkeypatch.setenv("JARVIS_AUTH_SECRETS_FILE", str(secrets_file))
+    monkeypatch.delenv("JARVIS_AUTH_TTL_SECONDS", raising=False)
 
     import src.kernels.identity as identity_module
 
@@ -391,7 +391,7 @@ class TestAuthEndpoints:
         """
         import time
 
-        monkeypatch.setenv("LIUHAO_LOGIN_TIMEOUT_SECONDS", "1")
+        monkeypatch.setenv("JARVIS_LOGIN_TIMEOUT_SECONDS", "1")
         monkeypatch.setattr(
             auth, "authenticate", lambda *args, **kwargs: time.sleep(3)
         )

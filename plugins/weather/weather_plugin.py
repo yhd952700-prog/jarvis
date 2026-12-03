@@ -1,5 +1,5 @@
 """
-Weather Data Plugin for LiuHao AI OS
+Weather Data Plugin for Jarvis AI OS
 
 Provides current weather, forecasts (daily and hourly),
 location search, weather alerts, and historical data interface.
@@ -136,7 +136,7 @@ class WeatherPlugin(BasePlugin):
             name="weather",
             version="1.0.0",
             description="Weather data and forecast plugin",
-            author="LiuHao AI OS Team",
+            author="Jarvis AI OS Team",
             categories=["weather", "utility", "data"],
             keywords=["weather", "forecast", "temperature", "rain", "wind"],
             requires_internet=True,

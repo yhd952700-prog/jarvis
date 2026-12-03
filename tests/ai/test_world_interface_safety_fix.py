@@ -10,7 +10,7 @@ Proves (p36-wi-safety):
   6. the denial comes from the policy gate (authorize / broker), NOT the
      executor fence wrapper (which is an identity fence with capabilities=()).
 
-These tests never touch production persistence: AUDIT_DB_PATH / LIUHAO_WORKSPACE_ROOT
+These tests never touch production persistence: AUDIT_DB_PATH / JARVIS_WORKSPACE_ROOT
 are redirected to temp (conftest redirects AUDIT_DB_PATH; we redirect the workspace
 root too). No destructive or network commands are run.
 """
@@ -33,20 +33,20 @@ from src.ai.host_command.enablement import reload as _hc_reload
 def _isolate_persistence(tmp_path, monkeypatch):
     """Never touch production audit/workspace; redirect to temp."""
     monkeypatch.setenv("AUDIT_DB_PATH", str(tmp_path / "audit_store.db"))
-    monkeypatch.setenv("LIUHAO_WORKSPACE_ROOT", str(tmp_path / "ws"))
+    monkeypatch.setenv("JARVIS_WORKSPACE_ROOT", str(tmp_path / "ws"))
     # The host-command gate must be explicit per-test; ensure it starts OFF.
-    monkeypatch.delenv("LIUHAO_HOST_COMMAND_ENABLED", raising=False)
+    monkeypatch.delenv("JARVIS_HOST_COMMAND_ENABLED", raising=False)
     _hc_reload()
     yield
 
 
 def _arm_gate(monkeypatch):
-    monkeypatch.setenv("LIUHAO_HOST_COMMAND_ENABLED", "1")
+    monkeypatch.setenv("JARVIS_HOST_COMMAND_ENABLED", "1")
     _hc_reload()
 
 
 def _disarm_gate(monkeypatch):
-    monkeypatch.delenv("LIUHAO_HOST_COMMAND_ENABLED", raising=False)
+    monkeypatch.delenv("JARVIS_HOST_COMMAND_ENABLED", raising=False)
     _hc_reload()
 
 
@@ -179,7 +179,7 @@ def test_denial_comes_from_policy_gate_not_fence(tmp_path, monkeypatch):
     # The executor fence wrapper grants capabilities=() (a no-op); it provides only
     # executor-identity fencing. Prove the deny comes from authorize()/the broker,
     # i.e. it happens with the fence DISARMED (so the fence cannot be the cause).
-    monkeypatch.delenv("LIUHAO_EXECUTOR_FENCE", raising=False)  # ensure disarmed
+    monkeypatch.delenv("JARVIS_EXECUTOR_FENCE", raising=False)  # ensure disarmed
     _disarm_gate(monkeypatch)
 
     wi = WorldInterface(actor="autonomous", adapters=[FilesystemAdapter()])

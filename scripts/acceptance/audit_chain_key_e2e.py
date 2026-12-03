@@ -4,7 +4,7 @@
 
 三段实验，全部对着真实进程和真实 SQLite 文件做：
 
-1. **改前（无密钥链）**：``LIUHAO_AUDIT_CHAIN_KEY_MODE=off``，停机后把所有行
+1. **改前（无密钥链）**：``JARVIS_AUDIT_CHAIN_KEY_MODE=off``，停机后把所有行
    重算成 SHA-256。重启后 ``/v1/audit/verify`` 仍然是 ``ok=true`` —— 这正是
    要压掉的弱点。
 2. **改后（带密钥链）**：
@@ -211,7 +211,7 @@ def main() -> int:
     # ---------------- 1. 改前：无密钥链，整链重算后仍“完好” ----------------
     unkeyed = Instance(
         "chain-unkeyed",
-        env_extra={"LIUHAO_AUDIT_CHAIN_KEY_MODE": "off"},
+        env_extra={"JARVIS_AUDIT_CHAIN_KEY_MODE": "off"},
     )
     cleanup.append(unkeyed)
     token = register_and_login(unkeyed)
@@ -242,8 +242,8 @@ def main() -> int:
         "chain-keyed",
         root=key_root,
         env_extra={
-            "LIUHAO_AUDIT_CHAIN_KEY_MODE": "on",
-            "LIUHAO_AUDIT_CHAIN_KEY_FILE": key_path,
+            "JARVIS_AUDIT_CHAIN_KEY_MODE": "on",
+            "JARVIS_AUDIT_CHAIN_KEY_FILE": key_path,
         },
     )
     cleanup.append(keyed)
@@ -314,8 +314,8 @@ def main() -> int:
         "chain-restore",
         root=restore_root,
         env_extra={
-            "LIUHAO_AUDIT_CHAIN_KEY_MODE": "on",
-            "LIUHAO_AUDIT_CHAIN_KEY_FILE": restore_key,
+            "JARVIS_AUDIT_CHAIN_KEY_MODE": "on",
+            "JARVIS_AUDIT_CHAIN_KEY_FILE": restore_key,
         },
     )
     cleanup.append(restored)
@@ -351,8 +351,8 @@ def main() -> int:
         "chain-upgrade",
         root=upgrade_root,
         env_extra={
-            "LIUHAO_AUDIT_CHAIN_KEY_MODE": "off",  # 0.1.0：还没有密钥
-            "LIUHAO_AUDIT_CHAIN_KEY_FILE": upgrade_key,
+            "JARVIS_AUDIT_CHAIN_KEY_MODE": "off",  # 0.1.0：还没有密钥
+            "JARVIS_AUDIT_CHAIN_KEY_FILE": upgrade_key,
         },
     )
     cleanup.append(upgraded)
@@ -367,7 +367,7 @@ def main() -> int:
                  bool(legacy.get("partial")), False)
 
     upgraded.stop(cleanup=False)
-    upgraded.env["LIUHAO_AUDIT_CHAIN_KEY_MODE"] = "on"  # 升级后：开启密钥
+    upgraded.env["JARVIS_AUDIT_CHAIN_KEY_MODE"] = "on"  # 升级后：开启密钥
     upgraded.start()
     token = login_only(upgraded)  # 升级后第一件事：登录（产生带密钥事件）
     mixed = verify(upgraded, token)
@@ -421,8 +421,8 @@ def main() -> int:
         "chain-broken",
         root=broken_root,
         env_extra={
-            "LIUHAO_AUDIT_CHAIN_KEY_MODE": "on",
-            "LIUHAO_AUDIT_CHAIN_KEY_FILE": broken_key,
+            "JARVIS_AUDIT_CHAIN_KEY_MODE": "on",
+            "JARVIS_AUDIT_CHAIN_KEY_FILE": broken_key,
         },
     )
     cleanup.append(broken)
@@ -431,7 +431,7 @@ def main() -> int:
     broken.stop(cleanup=False)
     # 模拟“用户配置损坏 / 换用户后 DPAPI 解不开”：文件在，但解不出密钥。
     with open(broken_key, "wb") as handle:
-        handle.write(b"LIUHAO-AUDIT-CHAIN-KEY-DPAPI-1\nnot-a-valid-blob")
+        handle.write(b"JARVIS-AUDIT-CHAIN-KEY-DPAPI-1\nnot-a-valid-blob")
     broken.start()
     health_status, health = request("GET", broken.base + "/v1/health")
     report.check("密钥损坏", "程序照常启动", health_status, 200,
@@ -468,7 +468,7 @@ def main() -> int:
         print("全部通过")
     print("=" * 72)
 
-    if os.environ.get("LIUHAO_KEEP_E2E_DATA") != "1":
+    if os.environ.get("JARVIS_KEEP_E2E_DATA") != "1":
         for inst in cleanup:
             inst.stop(cleanup=True)
         for path in (key_root, restore_root, upgrade_root, broken_root):

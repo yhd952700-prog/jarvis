@@ -947,7 +947,7 @@ def parse_json_manifest(filename: str, text: str) -> ImportedSkill:
         permissions=list(permissions) if isinstance(permissions, (list, tuple)) else [],
         declared_risk=declared_risk,
         content=None,
-        format="liuhao-json",
+        format="jarvis-json",
         origin=filename,
         license=license_text,
         allowed_tools=allowed_tools,

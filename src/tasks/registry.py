@@ -15,26 +15,26 @@ from taskiq.decor import AsyncTaskiqDecoratedTask
 
 from src.tasks import handlers
 
-PROBE_TASK = "liuhao.system.worker_probe"
-RECOVERY_SCAN_TASK = "liuhao.system.recovery_scan"
+PROBE_TASK = "jarvis.system.worker_probe"
+RECOVERY_SCAN_TASK = "jarvis.system.recovery_scan"
 
 DEFAULT_RECOVERY_INTERVAL_SECONDS = 300
 MIN_RECOVERY_INTERVAL_SECONDS = 5
 
 
 def recovery_interval_seconds() -> int:
-    raw = os.environ.get("LIUHAO_RECOVERY_SCAN_INTERVAL")
+    raw = os.environ.get("JARVIS_RECOVERY_SCAN_INTERVAL")
     if not raw:
         return DEFAULT_RECOVERY_INTERVAL_SECONDS
     try:
         interval = int(raw)
     except ValueError as exc:
         raise ValueError(
-            f"LIUHAO_RECOVERY_SCAN_INTERVAL must be an integer, got {raw!r}"
+            f"JARVIS_RECOVERY_SCAN_INTERVAL must be an integer, got {raw!r}"
         ) from exc
     if interval < MIN_RECOVERY_INTERVAL_SECONDS:
         raise ValueError(
-            f"LIUHAO_RECOVERY_SCAN_INTERVAL must be >= "
+            f"JARVIS_RECOVERY_SCAN_INTERVAL must be >= "
             f"{MIN_RECOVERY_INTERVAL_SECONDS}s, got {interval}"
         )
     return interval

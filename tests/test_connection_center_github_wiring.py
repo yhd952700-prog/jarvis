@@ -107,28 +107,28 @@ def test_access_token_for_bot_broken_vault_returns_none(center):
 
 def test_digest_default_client_prefers_pat(monkeypatch):
     """PAT 配了就用 PAT，不碰中心。"""
-    monkeypatch.setenv("LIUHAO_GITHUB_TOKEN", "ghp_pat-token")
+    monkeypatch.setenv("JARVIS_GITHUB_TOKEN", "ghp_pat-token")
     adapter = _default_client(center=_StubCenter(token="gho_center-token"))
     assert adapter.config.api_key == "ghp_pat-token"
 
 
 def test_digest_default_client_falls_back_to_center(monkeypatch):
     """PAT 未配时落到中心 token。"""
-    monkeypatch.delenv("LIUHAO_GITHUB_TOKEN", raising=False)
+    monkeypatch.delenv("JARVIS_GITHUB_TOKEN", raising=False)
     adapter = _default_client(center=_StubCenter(token="gho_center-token"))
     assert adapter.config.api_key == "gho_center-token"
 
 
 def test_digest_default_client_neither_raises(monkeypatch):
     """两路都没有时抛未接通，不编数据。"""
-    monkeypatch.delenv("LIUHAO_GITHUB_TOKEN", raising=False)
+    monkeypatch.delenv("JARVIS_GITHUB_TOKEN", raising=False)
     with pytest.raises(RuntimeError, match="还没接通"):
         _default_client(center=_StubCenter(entry=None, token=None))
 
 
 def test_is_github_configured_via_center(monkeypatch):
     """PAT 未配、中心 github 已连接时也算接通；两路都没有时不算。"""
-    monkeypatch.delenv("LIUHAO_GITHUB_TOKEN", raising=False)
+    monkeypatch.delenv("JARVIS_GITHUB_TOKEN", raising=False)
     assert is_github_configured(
         center=_StubCenter(entry={"status": "connected"})
     ) is True
@@ -142,7 +142,7 @@ def test_github_digest_uses_center_token(monkeypatch):
 
     from src.integrations.github_adapter import GitHubAdapter
 
-    monkeypatch.delenv("LIUHAO_GITHUB_TOKEN", raising=False)
+    monkeypatch.delenv("JARVIS_GITHUB_TOKEN", raising=False)
     seen: dict = {}
 
     def _fake_list_issues(self, repo, state=None):

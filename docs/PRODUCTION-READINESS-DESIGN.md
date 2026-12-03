@@ -43,7 +43,7 @@
 
 | 端点 | 鉴权 | 说明 |
 |------|------|------|
-| `GET /v1/metrics/prometheus` | **公开** | Prometheus 文本格式，接孤儿 `generate_metrics()`；`LIUHAO_PROMETHEUS_METRICS=0` 时 404 关闭 |
+| `GET /v1/metrics/prometheus` | **公开** | Prometheus 文本格式，接孤儿 `generate_metrics()`；`JARVIS_PROMETHEUS_METRICS=0` 时 404 关闭 |
 | `GET /v1/ready/subsystems` | **公开** | 14 内核逐条就绪；有 `unavailable` → 503。与既有 `/v1/ready` **并存不替换** |
 | `GET /v1/production/preflight` | **挂闸门** | 配置预检。**必须鉴权** —— "SECRET_KEY 是占位符"这类信息对攻击者价值极高 |
 

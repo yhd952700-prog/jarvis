@@ -1,6 +1,6 @@
 # Windows 桌面集成（托盘 / 自启 / 诊断包）
 
-> 系统层支撑，不含业务逻辑。实现位于 `src/desktop/**` 与 `scripts/liuhao_desktop.py`；
+> 系统层支撑，不含业务逻辑。实现位于 `src/desktop/**` 与 `scripts/jarvis_desktop.py`；
 > 不修改网关、知识库、自动化、情报、驾驶舱与安装脚本。
 
 ## 1. 模块与入口
@@ -15,7 +15,7 @@
 | `src/desktop/firewall.py` | 防火墙 / 局域网可达性**只读**检测 + 用户自助指引 |
 | `src/desktop/diagnostics.py` | 一键诊断 zip（白名单 + 强制脱敏 + 写入后自检） |
 | `src/desktop/about.py` | 版本 / 构建时间 / 数据目录读取入口（关于页数据源） |
-| `scripts/liuhao_desktop.py` | `pythonw.exe` 自启入口（显式设置仓库根到 `sys.path`） |
+| `scripts/jarvis_desktop.py` | `pythonw.exe` 自启入口（显式设置仓库根到 `sys.path`） |
 
 ```powershell
 # 日常使用（会启动网关、显示状态窗口、常驻托盘）
@@ -108,8 +108,8 @@ stdin 管道协议**：
 
 | 事件 | 通知 |
 |---|---|
-| 服务就绪 | 「鎏灏已就绪」+ 实际访问地址 |
-| 启动失败 | 「鎏灏启动失败」（警告图标，附原因摘要） |
+| 服务就绪 | 「贾维斯已就绪」+ 实际访问地址 |
+| 启动失败 | 「贾维斯启动失败」（警告图标，附原因摘要） |
 | 停止（优雅） | 「服务已停止」+ 用时 |
 | 停止（有任务被取消） | 「服务已停止（有任务被取消）」（警告） |
 | 停止（超时强杀） | 「服务已强制停止」（警告） |
@@ -165,7 +165,7 @@ stdin 管道协议**：
 | 探测结果 | 用户看到 | 是否进控制台 |
 |---|---|---|
 | 连接失败 / `state=starting` | 窗口「启动：端口尚未监听（已 Xs）」；托盘「正在启动…」 | 否，继续等 |
-| `state=ready` | 「启动：已就绪（Xs）」+ 气泡「鎏灏已就绪」 | 是 |
+| `state=ready` | 「启动：已就绪（Xs）」+ 气泡「贾维斯已就绪」 | 是 |
 | `state=degraded` | 「核心可用，但后台组件未就绪：<真实 errors>」+ 警告气泡 | **是**（核心可用，不卡门口） |
 | 到点未就绪 | 「等待 Xs 仍未就绪（最后阶段：…）」+ 日志路径与 `python -m src.desktop diagnose --verify` | 否 |
 | 网关进程中途退出 | 「网关进程在启动过程中退出」+ 同样的日志/诊断指引 | 否 |
@@ -185,40 +185,40 @@ stdin 管道协议**：
 
 | 入口 | 实际链路 | 可见反馈 | 启动门 |
 |---|---|---|---|
-| 桌面 / 开始菜单快捷方式、安装完成页「立即启动」 | `{app}\runtime\pythonw.exe` + `{app}\scripts\liuhao_desktop.py app` → `src.desktop app`（原生 WebView2 窗口 + 托盘） | **原生窗口**（无控制台黑窗；关窗最小化到托盘，服务继续） | 是（`/v1/startup`，ready/degraded 后才加载控制台） |
-| 托盘 / 开机自启 | `scripts/liuhao_desktop.py --autostart` → `src.desktop app`（`--hidden`） | 仅托盘图标，窗口隐藏 | 是（同一模块 `src/desktop/startup.py`） |
-| 命令行排障 | `{app}\LiuHao.bat --console` → `runtime\python.exe scripts\launch_installed.py` →（首跑向导）→ `scripts\start_liuhao.py` | **控制台窗口**（阶段与进度逐行打印；失败时 `pause` 留住窗口） | 是（`/v1/startup`，ready/degraded 才继续） |
+| 桌面 / 开始菜单快捷方式、安装完成页「立即启动」 | `{app}\runtime\pythonw.exe` + `{app}\scripts\jarvis_desktop.py app` → `src.desktop app`（原生 WebView2 窗口 + 托盘） | **原生窗口**（无控制台黑窗；关窗最小化到托盘，服务继续） | 是（`/v1/startup`，ready/degraded 后才加载控制台） |
+| 托盘 / 开机自启 | `scripts/jarvis_desktop.py --autostart` → `src.desktop app`（`--hidden`） | 仅托盘图标，窗口隐藏 | 是（同一模块 `src/desktop/startup.py`） |
+| 命令行排障 | `{app}\Jarvis.bat --console` → `runtime\python.exe scripts\launch_installed.py` →（首跑向导）→ `scripts\start_jarvis.py` | **控制台窗口**（阶段与进度逐行打印；失败时 `pause` 留住窗口） | 是（`/v1/startup`，ready/degraded 才继续） |
 
 证据（当前代码）：
 
-* `installer/liuhao.iss` 的 `[Icons]`（开始菜单）、桌面快捷方式与 `[Run]`
+* `installer/jarvis.iss` 的 `[Icons]`（开始菜单）、桌面快捷方式与 `[Run]`
   的「立即启动」三项都指向 `{app}\runtime\pythonw.exe` +
-  `{app}\scripts\liuhao_desktop.py app`；即便命令行里出现
+  `{app}\scripts\jarvis_desktop.py app`；即便命令行里出现
   `--open-browser`（历史参数）也不会切换到浏览器模式，网页模式一律用 `--web`（见 8.2）；
-* `packaging/stage_payload.py` 生成的 `LiuHao.bat` 内容是
+* `packaging/stage_payload.py` 生成的 `Jarvis.bat` 内容是
   `runtime\python.exe scripts\launch_installed.py %*`，只作 `--console` 排障入口，
   **不是**快捷方式目标；
 * `scripts/launch_installed.py` 的 `main()` 把参数原样交给
-  `scripts.start_liuhao.main()`（首次运行时先跑 `first_run_wizard`）；
-* `src/desktop/autostart.py` 的 `_entry()` 优先取 `scripts/liuhao_desktop.py`，
+  `scripts.start_jarvis.main()`（首次运行时先跑 `first_run_wizard`）；
+* `src/desktop/autostart.py` 的 `_entry()` 优先取 `scripts/jarvis_desktop.py`，
   该脚本已在 `PAYLOAD_SCRIPTS` 里，因此安装版自启也是托盘壳。
 
 三条入口共用 `src/desktop/startup.py` 里的同一套判定（连接失败=`starting`、
 250→500ms 退避、ready/degraded 才放行、超时给日志与诊断命令），不会出现
 "快捷方式正常、托盘报错页"的分裂。差异只在**外壳形态**：快捷方式与自启是
-原生窗口（自启隐藏），`LiuHao.bat` 是排障用的控制台窗口。
+原生窗口（自启隐藏），`Jarvis.bat` 是排障用的控制台窗口。
 
 日志文件名随外壳不同：桌面壳写 `logs/desktop.log`、`logs/desktop-gateway.log`；
-`LiuHao.bat --console` 写 `logs/liuhao.log`、`logs/error.log`。两者都在数据目录的
-`logs` 下（默认 `D:\LiuHaoData\logs`，回退 `%LOCALAPPDATA%\LiuHao\data\logs`，
+`Jarvis.bat --console` 写 `logs/jarvis.log`、`logs/error.log`。两者都在数据目录的
+`logs` 下（默认 `D:\JarvisData\logs`，回退 `%LOCALAPPDATA%\Jarvis\data\logs`，
 实际位置见程序目录 `data-dir.txt`）。诊断命令统一走
-`scripts\liuhao_desktop.py diagnose --verify`——该入口会先把日志目录切到安装版
+`scripts\jarvis_desktop.py diagnose --verify`——该入口会先把日志目录切到安装版
 布局，不会把用户指到空目录。
 
 ## 3. 开机自启
 
 * 只写 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`，
-  值名 `LiuHaoAIOS`；**不写 HKLM**，**不请求管理员权限**。
+  值名 `JarvisAIOS`；**不写 HKLM**，**不请求管理员权限**。
 * 默认**关闭**，由用户显式开启。
 * 默认「自启但不自动打开浏览器」，原生窗口隐藏；**app 入口**的 `--open-browser`
   仍被接受，但只作历史兼容、不再改变行为（自启始终静默、不弹浏览器）。
@@ -228,12 +228,12 @@ stdin 管道协议**：
 
   | 布局 | 解释器 | 入口 | 行为 |
   |---|---|---|---|
-  | 源码/开发目录 | `.venv\Scripts\pythonw.exe` | `scripts\liuhao_desktop.py` | 带 `--autostart`，常驻托盘，不弹浏览器 |
-  | 安装目录（无 `.venv`） | `runtime\pythonw.exe` | `scripts\liuhao_desktop.py` | 带 `--autostart`，常驻托盘（走启动门） |
+  | 源码/开发目录 | `.venv\Scripts\pythonw.exe` | `scripts\jarvis_desktop.py` | 带 `--autostart`，常驻托盘，不弹浏览器 |
+  | 安装目录（无 `.venv`） | `runtime\pythonw.exe` | `scripts\jarvis_desktop.py` | 带 `--autostart`，常驻托盘（走启动门） |
   | 旧载荷（缺桌面入口脚本） | `runtime\pythonw.exe` | `scripts\launch_installed.py` | 带 `--no-browser`，自启网关与控制台 |
   | 都找不到入口 | — | — | `autostart enable` **明确报错并拒绝写入**，不写一条注定失败的注册表命令 |
 
-  安装目录的 `runtime\pythonw.exe`、`scripts\liuhao_desktop.py` 与
+  安装目录的 `runtime\pythonw.exe`、`scripts\jarvis_desktop.py` 与
   `launch_installed.py` 已在构建产物 `dist-mid-20261106\payload\app` 实际存在；
   `build_command` 对两种布局都有单元测试（含路径带空格的引用）。
 
@@ -248,21 +248,21 @@ stdin 管道协议**：
 ```
 
 关闭方法除上面的 CLI，还可在「任务管理器 → 启动」或「设置 → 应用 → 启动」里
-禁用 `pythonw.exe` / `LiuHaoAIOS` 项。写入的命令形如：
+禁用 `pythonw.exe` / `JarvisAIOS` 项。写入的命令形如：
 
 ```
 # 源码目录
-"C:\...\.venv\Scripts\pythonw.exe" "C:\...\scripts\liuhao_desktop.py" --autostart
+"C:\...\.venv\Scripts\pythonw.exe" "C:\...\scripts\jarvis_desktop.py" --autostart
 
 # 安装目录（载荷已收录桌面入口：自启进托盘）
-"C:\...\app\runtime\pythonw.exe" "C:\...\app\scripts\liuhao_desktop.py" --autostart
+"C:\...\app\runtime\pythonw.exe" "C:\...\app\scripts\jarvis_desktop.py" --autostart
 
 # 旧载荷没有桌面入口脚本时的退路（自启网关 + 控制台，不弹浏览器）
 "C:\...\app\runtime\pythonw.exe" "C:\...\app\scripts\launch_installed.py" --no-browser
 ```
 
 **按安装目录批量清理**：`autostart disable --root "<安装目录>"` 除删默认值名
-`LiuHaoAIOS` 外，还会枚举 HKCU Run，删掉**命令行指向该安装根**的所有值——旧安装器、
+`JarvisAIOS` 外，还会枚举 HKCU Run，删掉**命令行指向该安装根**的所有值——旧安装器、
 手工登记或便携副本留下的别名也在内。枚举时同时申请
 `KEY_SET_VALUE | KEY_QUERY_VALUE`：旧实现只申请写权限，`EnumValue` 会报「拒绝访问」
 且异常被吞，批量清理等于没生效；现在双权限打开后实际可用，回归见
@@ -282,10 +282,10 @@ stdin 管道协议**：
 看到它们就按上表人工确认剩下的 Run 值。
 
 **安装版的入口选择**：`packaging/stage_payload.py` 的 `PAYLOAD_SCRIPTS` 已收录
-`scripts/liuhao_desktop.py`，`src/desktop/autostart.py` 的 `_entry()` 会优先选
+`scripts/jarvis_desktop.py`，`src/desktop/autostart.py` 的 `_entry()` 会优先选
 它，因此安装目录下自启走**托盘壳**（带启动门、不弹浏览器）；只有旧载荷缺这个
 脚本时才退回 `launch_installed.py`（控制台启动器）。构建产物已实测：
-`dist-mid-20261106\payload\app\scripts\liuhao_desktop.py` 与
+`dist-mid-20261106\payload\app\scripts\jarvis_desktop.py` 与
 `runtime\pythonw.exe` 都在，`autostart enable` 的前置校验（安装目录内解释器
 + 安装目录内入口）能通过。
 
@@ -312,9 +312,9 @@ stdin 管道协议**：
 .venv\Scripts\python.exe -m src.desktop diagnose --verify
 ```
 
-默认输出到数据目录下的 `diagnostics\liuhao-diagnostics-<时间戳>.zip`
-（默认 `D:\LiuHaoData`，回退时 `%LOCALAPPDATA%\LiuHao\data`，见程序目录 `data-dir.txt`）
-（可用 `LIUHAO_DIAGNOSTICS_DIR` 覆盖，或 `--out` 指定目录/文件）。
+默认输出到数据目录下的 `diagnostics\jarvis-diagnostics-<时间戳>.zip`
+（默认 `D:\JarvisData`，回退时 `%LOCALAPPDATA%\Jarvis\data`，见程序目录 `data-dir.txt`）
+（可用 `JARVIS_DIAGNOSTICS_DIR` 覆盖，或 `--out` 指定目录/文件）。
 
 **收录**：`manifest.json`（sha256）、`about.json`、`environment.json`（仅白名单环境
 变量摘要）、`ports.json`、`providers.json`（模型**名称/provider 类型/模型名/地址**）、
@@ -414,7 +414,7 @@ shutdown，**没有强杀**。但"就绪状态下停止所需的 `elapsed`/`exit
 * 气泡肉眼可见性：只能断言 `Shell_NotifyIcon(NIF_INFO)` 提交成功，系统通知设置
   可能吞掉气泡。
 * 安装目录整机自启：假安装布局单测覆盖 `runtime\pythonw.exe` + 两个入口；
-  构建产物已含 `scripts\liuhao_desktop.py`，托盘自启链路由 `autostart enable`
+  构建产物已含 `scripts\jarvis_desktop.py`，托盘自启链路由 `autostart enable`
   的写前校验兜住；真机开机自启仍需装一次实测。
 
 ### 8.1 CI 回归修复：`port_is_free` 把 TIME_WAIT 误判成"占用"（2026-11-06）
@@ -527,7 +527,7 @@ pytest tests/desktop -q        → 30 passed, 4 skipped in 16.17s
    `.\venv\Scripts\python.exe -m src.desktop app`
 2. 窗口应**立刻出现**并显示「启动：等待网关端口就绪…」，期间不应弹出浏览器；
 3. 「启动：已就绪（Xs）」出现后才在窗口内加载控制台，页面不是错误页；
-4. 托盘气泡依次为「鎏灏 · 正在启动…」（tooltip）→「鎏灏已就绪」。
+4. 托盘气泡依次为「贾维斯 · 正在启动…」（tooltip）→「贾维斯已就绪」。
 
 **桌面端与网页端不是两套页面。** 它们跑的是同一个网关、同一个地址
 `http://127.0.0.1:<端口>`、同一套控制台产物，区别只在**容器**：
@@ -537,7 +537,7 @@ pytest tests/desktop -q        → 30 passed, 4 skipped in 16.17s
 | 桌面端（默认） | `-m src.desktop app` | pywebview + Edge **WebView2 原生窗口** | `http://127.0.0.1:<端口>` |
 | 网页端 | `-m src.desktop app --web` | 系统默认**浏览器** | 同一地址，URL 额外带 `?mode=web` |
 
-快捷方式目标为 `runtime\pythonw.exe` + `scripts\liuhao_desktop.py app`；即便命令行里
+快捷方式目标为 `runtime\pythonw.exe` + `scripts\jarvis_desktop.py app`；即便命令行里
 出现 `--open-browser`（历史参数）也不会切换到浏览器模式，网页模式一律用 `--web`。
 保留这个空参数是为了兼容已经写进旧快捷方式与注册表自启项里的命令行。手动在浏览器里
 打开同一地址，看到的也是同一套控制台页面（只是没有 `?mode=web` 标识）。
@@ -552,20 +552,20 @@ degraded / 超时的真实窗口表现见上表（自动化已覆盖文案与"�
 
 | 入口 | 代码链路 | 修复前 | 修复后 |
 |---|---|---|---|
-| 桌面 / 开始菜单快捷方式、安装完成页「立即启动」 | `installer/liuhao.iss` → `{app}\LiuHao.bat` → `runtime\python.exe scripts\launch_installed.py` →（首跑向导）→ `scripts/start_liuhao.py` | 等 `/v1/health` 200 后开浏览器；degraded 的后台失败原因看不到；超时只说"详见上方进程输出" | 等 `/v1/startup`：连接失败=启动中，ready/degraded 才开浏览器，degraded 原样打印 `background.errors`，超时/退出给日志路径 + 诊断命令 |
-| 托盘 / 开机自启 | `scripts/liuhao_desktop.py` → `src.desktop app` | 已有启动门 | 不变（与上面共用 `src/desktop/startup.py`） |
+| 桌面 / 开始菜单快捷方式、安装完成页「立即启动」 | `installer/jarvis.iss` → `{app}\Jarvis.bat` → `runtime\python.exe scripts\launch_installed.py` →（首跑向导）→ `scripts/start_jarvis.py` | 等 `/v1/health` 200 后开浏览器；degraded 的后台失败原因看不到；超时只说"详见上方进程输出" | 等 `/v1/startup`：连接失败=启动中，ready/degraded 才开浏览器，degraded 原样打印 `background.errors`，超时/退出给日志路径 + 诊断命令 |
+| 托盘 / 开机自启 | `scripts/jarvis_desktop.py` → `src.desktop app` | 已有启动门 | 不变（与上面共用 `src/desktop/startup.py`） |
 
 > 注：本表是 2026-11-06 的中间态（当时快捷方式还是控制台启动器）。当前安装器
-> 快捷方式已改为桌面壳（`runtime\pythonw.exe` + `scripts\liuhao_desktop.py app`），
+> 快捷方式已改为桌面壳（`runtime\pythonw.exe` + `scripts\jarvis_desktop.py app`），
 > 以 §2.7 为准。
 
 **改动**
 
 * `src/desktop/startup.py`：`wait_until_ready()` / `unavailable_gate()` /
   `describe_startup()` 增加可选 `log_hint`、`diagnose_hint`。不同外壳日志文件名
-  不同（桌面壳 `desktop*.log`、安装版启动器 `liuhao.log/error.log`），否则会把
+  不同（桌面壳 `desktop*.log`、安装版启动器 `jarvis.log/error.log`），否则会把
   用户指到不存在的文件。默认值不变，桌面壳行为无改动。
-* `scripts/start_liuhao.py`：新增 `_wait_gateway_ready()`，用同一启动门；
+* `scripts/start_jarvis.py`：新增 `_wait_gateway_ready()`，用同一启动门；
   `main()` 从"等 `/v1/health`"改为"等 `/v1/startup`"，只有 ready/degraded 才
   继续走到开浏览器；超时/进程退出返回非零并打印终点提示。单端口驾驶舱检查
   失败时也补上日志路径。
@@ -575,7 +575,7 @@ degraded / 超时的真实窗口表现见上表（自动化已覆盖文案与"�
 **真实复验**（本机 Windows，跑真网关 / 真 uvicorn；脚本不进仓库）
 
 ```
-=== [1] installer 链路：launch_installed --skip-wizard → start_liuhao（真网关，端口 8125）===
+=== [1] installer 链路：launch_installed --skip-wizard → start_jarvis（真网关，端口 8125）===
   [..] 网关启动中：连接失败按「启动中」处理，就绪后才打开浏览器
        等待端口监听（已 2.0s）
        核心就绪（登录/对话/模型配置可用），对话链转入后台预热（已 3.4s）
@@ -591,8 +591,8 @@ degraded / 超时的真实窗口表现见上表（自动化已覆盖文案与"�
   → 超时/退出会返回 None（不开浏览器）并打印日志与诊断命令
 
 === [timeout] stuck 网关（启动门上限压到 3s）===
-  [FAIL] 等待 3s 仍未就绪（最后阶段：核心）。日志：…\logs\liuhao.log、…\logs\error.log
-         ；诊断包：<python> scripts\liuhao_desktop.py diagnose --verify
+  [FAIL] 等待 3s 仍未就绪（最后阶段：核心）。日志：…\logs\jarvis.log、…\logs\error.log
+         ；诊断包：<python> scripts\jarvis_desktop.py diagnose --verify
   wall=3.48s，返回 None
 
 === [exited] 网关进程中途退出 ===
@@ -602,17 +602,17 @@ degraded / 超时的真实窗口表现见上表（自动化已覆盖文案与"�
 自动化：
 
 ```
-pytest tests/desktop tests/test_start_liuhao.py -q  → 44 passed in 38.22s
-ruff check src/desktop scripts/start_liuhao.py tests/test_start_liuhao.py
+pytest tests/desktop tests/test_start_jarvis.py -q  → 44 passed in 38.22s
+ruff check src/desktop scripts/start_jarvis.py tests/test_start_jarvis.py
                                                     → All checks passed!
 ```
 
-新增 5 个启动器用例（`tests/test_start_liuhao.py`）：ready/degraded 才返回结果、
+新增 5 个启动器用例（`tests/test_start_jarvis.py`）：ready/degraded 才返回结果、
 degraded 原因原样打印、timeout/exited 返回 None 且打印终点、日志提示指向
-`liuhao.log/error.log` 而非 `desktop.log`、`describe_startup` 优先用调用方提示。
+`jarvis.log/error.log` 而非 `desktop.log`、`describe_startup` 优先用调用方提示。
 
 **分发流需重测**：安装包重新构建后，双击桌面快捷方式（或安装完成页「立即启动」）
-首启应看到控制台逐行进度、就绪后才打开控制台页面；`logs\liuhao.log` 与
+首启应看到控制台逐行进度、就绪后才打开控制台页面；`logs\jarvis.log` 与
 `logs\error.log` 出现在数据目录。托盘自启路径未改，但建议一并确认自启进托盘。
 
 ### 8.4 中文/空格路径安装实测 + 程序目录首启零残留（2026-11-06）
@@ -623,13 +623,13 @@ degraded 原因原样打印、timeout/exited 返回 None 且打印终点、日�
 
 | 项目 | 实测值 |
 |---|---|
-| 安装路径 | `D:\测试 路径\鎏灏`（同时含中文与空格） |
+| 安装路径 | `D:\测试 路径\贾维斯`（同时含中文与空格） |
 | 静默安装 | exit 0；7,684 个文件 / 134,200,920 B；24.3–25.3 s |
-| 数据目录 | `D:\LiuHaoData`（回退 `%LOCALAPPDATA%\LiuHao\data`，以 `data-dir.txt` 为准；程序目录内无 `data/`、`*.db`、`*.log`、`app.env`） |
+| 数据目录 | `D:\JarvisData`（回退 `%LOCALAPPDATA%\Jarvis\data`，以 `data-dir.txt` 为准；程序目录内无 `data/`、`*.db`、`*.log`、`app.env`） |
 | 首启启动门 | `state=ready`，网关就绪 3.58 s（应用自计 7,344.8 ms） |
 | 控制台首页 | `GET /` 200，1,628 B；浏览器在就绪后约 0.8 s 打开 |
 | 安装树 CLI | `up_to_date`（不是 `version_unknown`） |
-| 日志 | `liuhao.log` 按 UTF-8 写入，无乱码/`UnicodeDecodeError`（6,173 B；中文数据目录 4,723 B） |
+| 日志 | `jarvis.log` 按 UTF-8 写入，无乱码/`UnicodeDecodeError`（6,173 B；中文数据目录 4,723 B） |
 | 卸载 | exit 0；8.2–9.2 s；数据目录 27 个文件保全 |
 
 **B. 程序目录首启残留（本轮修复后重测）**
@@ -638,14 +638,14 @@ degraded 原因原样打印、timeout/exited 返回 None 且打印终点、日�
 
 * `scripts/launch_installed.py` 在导入应用模块之前直接置 `sys.dont_write_bytecode = True`
   （环境变量只对子进程生效，当前解释器必须就地关闭）；
-* 安装包生成的 `LiuHao.bat`（`packaging/stage_payload.py`）与仓库根
-  `start-liuhao.bat` 在 `setlocal` 后设置 `PYTHONDONTWRITEBYTECODE=1`；
+* 安装包生成的 `Jarvis.bat`（`packaging/stage_payload.py`）与仓库根
+  `start-jarvis.bat` 在 `setlocal` 后设置 `PYTHONDONTWRITEBYTECODE=1`；
 * `src/gateway/__main__.py` 新增 `resolve_log_dir()`：只 `mkdir` 日志配置里
   `handler.filename` 的真实父目录（安装版=数据目录），不再无条件创建程序目录
   `logs/`。
 
-重测流程：新构建安装到 `D:\修复 验证\鎏灏`（7,694 个文件 / 134,460,747 B，
-安装 exit 0）→ 记录文件清单 → 经 `LiuHao.bat` 真实首启到 `state=ready`
+重测流程：新构建安装到 `D:\修复 验证\贾维斯`（7,694 个文件 / 134,460,747 B，
+安装 exit 0）→ 记录文件清单 → 经 `Jarvis.bat` 真实首启到 `state=ready`
 （6,691.9 ms）→ 结束进程后再次对比清单：
 
 ```
@@ -659,14 +659,14 @@ degraded 原因原样打印、timeout/exited 返回 None 且打印终点、日�
 
 ```
 ==============================================================
-鎏灏 LiuHao AI OS — 安装版
-  程序目录  D:\修复 验证\鎏灏
-  数据目录  C:\Users\Administrator\AppData\Local\LiuHao\data
+贾维斯 Jarvis AI OS — 安装版
+  程序目录  D:\修复 验证\贾维斯
+  数据目录  C:\Users\Administrator\AppData\Local\Jarvis\data
 ==============================================================
-鎏灏网关启动： http://127.0.0.1:8080  (log_level=info)
+贾维斯网关启动： http://127.0.0.1:8080  (log_level=info)
 ```
 
-打印地址由实际绑定配置派生（`scripts/start_liuhao.py` 的 `_display_host()`、
+打印地址由实际绑定配置派生（`scripts/start_jarvis.py` 的 `_display_host()`、
 `src/gateway/__main__.py` 的 `display_host()`）：通配绑定 `0.0.0.0`/`::` 展示为
 `127.0.0.1`，真实监听地址不变（子进程 `HOST` 仍是用户显式选择的值），
 `已对外暴露` 警告路径保留。防硬编码断言：把 `--host` 换成 `10.9.8.7`，打印必须
@@ -675,7 +675,7 @@ degraded 原因原样打印、timeout/exited 返回 None 且打印终点、日�
 **D. 相关测试**
 
 ```
-pytest tests/test_start_liuhao.py tests/gateway/test_gateway_log_dir.py \
+pytest tests/test_start_jarvis.py tests/gateway/test_gateway_log_dir.py \
        tests/test_installed_launcher_hygiene.py \
        tests/gateway/test_loopback_defaults_and_host_guard.py \
        tests/test_gateway_logging_encoding.py -q
@@ -684,5 +684,5 @@ pytest tests/test_start_liuhao.py tests/gateway/test_gateway_log_dir.py \
 
 新增用例覆盖：默认/显式对外/任意网卡地址三种打印、`HOST` 环境变量与打印值分离、
 `resolve_log_dir` 取配置父目录且只建该目录、入口源码不得出现 `LOG_DIR.mkdir(`、
-导入 `launch_installed` 即关闭字节码、安装包 `LiuHao.bat` 含
+导入 `launch_installed` 即关闭字节码、安装包 `Jarvis.bat` 含
 `PYTHONDONTWRITEBYTECODE=1` 且仍为 ASCII。

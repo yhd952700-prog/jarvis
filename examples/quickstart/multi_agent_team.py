@@ -1,5 +1,5 @@
 """
-多智能体团队 - LiuHao AI OS 快速入门示例
+多智能体团队 - Jarvis AI OS 快速入门示例
 
 本示例演示如何创建和使用多智能体团队：
 1. 创建不同角色的 Agent 组成团队
@@ -356,7 +356,7 @@ def run_team_workflow(team: MultiAgentTeam, task: str):
 def main():
     """运行所有多智能体团队示例。"""
     print("\n" + "█" * 60)
-    print("  LiuHao AI OS - 多智能体团队快速入门")
+    print("  Jarvis AI OS - 多智能体团队快速入门")
     print("█" * 60)
     print()
 

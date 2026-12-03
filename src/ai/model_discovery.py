@@ -30,7 +30,7 @@ from .net_guard import (
 )
 from .providers import classify_upstream_error
 
-logger = logging.getLogger("liuhao.ai.model_discovery")
+logger = logging.getLogger("jarvis.ai.model_discovery")
 
 #: provider 未填 base_url 时使用的官方端点。
 DEFAULT_BASE_URLS: Dict[str, str] = {

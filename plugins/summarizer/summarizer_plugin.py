@@ -1,5 +1,5 @@
 """
-Summarizer Plugin for LiuHao AI OS
+Summarizer Plugin for Jarvis AI OS
 
 Provides text summarization with multiple styles, configurable length,
 key points extraction, and TL;DR generation.
@@ -75,7 +75,7 @@ class SummarizerPlugin(BasePlugin):
             name="summarizer",
             version="1.0.0",
             description="Text summarization plugin with multiple styles",
-            author="LiuHao AI OS Team",
+            author="Jarvis AI OS Team",
             categories=["nlp", "text", "utility"],
             keywords=["summarize", "summary", "text", "nlp", "tldr"],
             requires_internet=False,

@@ -6,7 +6,7 @@ Exit code 0 = all assertions green.
 What this proves
 ---------------
 The Agent-Safety Execution Fence (UBX-001 / D19-D21) is a default-DENY gate: a
-``@kernel_action`` armed by ``LIUHAO_EXECUTOR_FENCE=on`` raises
+``@kernel_action`` armed by ``JARVIS_EXECUTOR_FENCE=on`` raises
 ``PolicyDeniedError`` unless a valid executor identity (fence context) is bound
 on the call stack.
 
@@ -22,7 +22,7 @@ the fix (install the fence object AND bind a process-wide executor lease *before
 any in-process fenced call) lets boot survive, while the fence stays
 fail-closed for rogue / escalated executors.
 
-HC-01: every verifier REDIRs AUDIT_DB_PATH / LIUHAO_WORKSPACE_ROOT to temp, so the
+HC-01: every verifier REDIRs AUDIT_DB_PATH / JARVIS_WORKSPACE_ROOT to temp, so the
 frozen evidence store is never touched.
 """
 
@@ -47,13 +47,13 @@ def check(name: str, ok: bool, detail: str = "") -> None:
 
 def main() -> int:
     # --- REDIR audit + workspace so HC-01 evidence is untouched --------- #
-    tmp = tempfile.mkdtemp(prefix="liuhao_fence_boot_")
+    tmp = tempfile.mkdtemp(prefix="jarvis_fence_boot_")
     os.environ["AUDIT_DB_PATH"] = os.path.join(tmp, "audit_redir.db")
-    os.environ["LIUHAO_WORKSPACE_ROOT"] = os.path.join(tmp, "ws")
-    os.makedirs(os.environ["LIUHAO_WORKSPACE_ROOT"], exist_ok=True)
+    os.environ["JARVIS_WORKSPACE_ROOT"] = os.path.join(tmp, "ws")
+    os.makedirs(os.environ["JARVIS_WORKSPACE_ROOT"], exist_ok=True)
 
     # --- arm the fence gate (the boot-crash trigger) ------------------- #
-    os.environ["LIUHAO_EXECUTOR_FENCE"] = "on"
+    os.environ["JARVIS_EXECUTOR_FENCE"] = "on"
 
     import src.kernels.execution.fence as fence_mod
     from src.kernels.execution.fence import (

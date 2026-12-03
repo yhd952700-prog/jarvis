@@ -6,14 +6,14 @@
 此前没有任何"项目"概念能把目标归类、归属、呈现给人类。本测试证明这个面是真的：
 
 - 创建 / 列表 / 详情 / 删除 走真实 bearer 令牌闸门（未带令牌 → 401）；
-- 项目真实落盘（LIUHAO_WORKSPACE_ROOT 约束的 JSON），列表/详情返回真实数据；
+- 项目真实落盘（JARVIS_WORKSPACE_ROOT 约束的 JSON），列表/详情返回真实数据；
 - 目标在创建时挂到项目（project_id）后，真实写入两处：目标记录与项目 goal_ids；
 - 详情端点如实返回项目下的真实目标摘要，没有目标就返回 goal_count=0、goals=[]；
 - 不存在的项目 → 404；不存在的 project_id 挂到目标 → 404（诚实拒绝，不静默创建）。
 
 隔离约定
 --------
-LIUHAO_WORKSPACE_ROOT / LIUHAO_ALERTS_STORE_PATH / AUDIT_DB_PATH 经 monkeypatch 指向
+JARVIS_WORKSPACE_ROOT / JARVIS_ALERTS_STORE_PATH / AUDIT_DB_PATH 经 monkeypatch 指向
 临时目录；ProjectStore 与 AIStateManager 单例在用例前重置，绝不会碰真实数据。
 鉴权走真实 bearer 令牌（与网关 validator 同一签发/校验路径），不是 stub。
 """
@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import os
 
-os.environ.setdefault("LIUHAO_WORKSPACE_ROOT", os.environ.get("LIUHAO_WORKSPACE_ROOT", ""))
+os.environ.setdefault("JARVIS_WORKSPACE_ROOT", os.environ.get("JARVIS_WORKSPACE_ROOT", ""))
 
 import pytest
 from fastapi.testclient import TestClient
@@ -45,8 +45,8 @@ def _isolate(tmp_path, monkeypatch):
     """每用例独立临时工作区/告警库/审计库；重置单例。"""
     ws = tmp_path / "ws"
     ws.mkdir()
-    monkeypatch.setenv("LIUHAO_WORKSPACE_ROOT", str(ws))
-    monkeypatch.setenv("LIUHAO_ALERTS_STORE_PATH", str(tmp_path / "alerts.json"))
+    monkeypatch.setenv("JARVIS_WORKSPACE_ROOT", str(ws))
+    monkeypatch.setenv("JARVIS_ALERTS_STORE_PATH", str(tmp_path / "alerts.json"))
     monkeypatch.setenv("AUDIT_DB_PATH", str(tmp_path / "audit.db"))
     monkeypatch.setenv("HTTP_PROXY", "")
     monkeypatch.setenv("HTTPS_PROXY", "")

@@ -12,7 +12,7 @@ Saga 模式用一串**本地事务 + 补偿操作**替代跨服务的 ACID 分�
 - [Python 实现示例](#python-实现示例)
 - [隔离性问题与对策](#隔离性问题与对策)
 - [配置示例](#配置示例)
-- [在 Jarvis 中的应用](#在-liuhao-ai-os-中的应用)
+- [在 Jarvis 中的应用](#在-jarvis-ai-os-中的应用)
 - [最佳实践](#最佳实践)
 - [常见问题](#常见问题)
 
@@ -236,7 +236,7 @@ steps = [
          compensate=None),  # 枢纽步骤：通知已发出不可撤回
 ]
 
-ctx = orchestrator.run(steps, {"name": "researcher-01", "owner": "liuhao"})
+ctx = orchestrator.run(steps, {"name": "researcher-01", "owner": "jarvis"})
 assert ctx.status == SagaStatus.COMPLETED
 ```
 
@@ -267,7 +267,7 @@ Saga 放弃了 ACID 的隔离性（I），中间状态对其他事务可见。�
 saga:
   orchestrator:
     store: postgres
-    dsn: postgresql://liuhao:***@db:5432/sagas
+    dsn: postgresql://jarvis:***@db:5432/sagas
     heartbeat_interval_s: 10
     lease_ttl_s: 60              # 协调器租约，防双活
 

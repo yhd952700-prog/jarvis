@@ -1,5 +1,5 @@
 """
-Jira Integration Adapter for LiuHao AI OS.
+Jira Integration Adapter for Jarvis AI OS.
 
 Provides integration with Jira for issue management, JQL search,
 project info, user management, sprint and board management,
@@ -181,7 +181,7 @@ class JiraSearchResult:
 
 class JiraAdapter(BaseIntegrationAdapter):
     """
-    Jira integration adapter for LiuHao AI OS.
+    Jira integration adapter for Jarvis AI OS.
 
     Supports Jira Cloud REST API v3 with:
     - Issue management (create, update, transition, delete)
@@ -1093,7 +1093,7 @@ class JiraAdapter(BaseIntegrationAdapter):
         headers = {
             "Content-Type": "application/json",
             "Accept": "application/json",
-            "User-Agent": "LiuHao-AI-OS",
+            "User-Agent": "Jarvis-AI-OS",
         }
 
         # Add auth header based on auth type

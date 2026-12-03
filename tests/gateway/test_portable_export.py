@@ -109,7 +109,7 @@ def test_four_categories_counts_and_manifest_hashes(tmp_path):
     result = run_export(_context(), tmp_path, sources=_sources(), stamp="test1")
 
     manifest = json.loads((result.directory / "manifest.json").read_text("utf-8"))
-    assert manifest["format"] == "liuhao.portable-export"
+    assert manifest["format"] == "jarvis.portable-export"
     assert manifest["format_version"] == 1
     cats = manifest["categories"]
     # 记忆 = 2 条记忆 + 1 篇知识库；文件 2；Bot 2；台账 = 1 execution + 1 审计事件
@@ -226,7 +226,7 @@ def test_scan_bytes_detects_each_pattern_kind():
     assert scan_bytes(FAKE_PEM.encode())
     assert scan_bytes(FAKE_JWT.encode())
     assert scan_bytes(b"AKIAIOSFODNN7EXAMPLE")
-    assert scan_bytes(b'data = "LIUHAO-DPAPI-1:abcdef"')
+    assert scan_bytes(b'data = "JARVIS-DPAPI-1:abcdef"')
     assert scan_bytes(b'{"api_key_enc": "0123456789abcdef"}')
     assert scan_bytes(b'password = "hunter2hunter2"')
     assert scan_bytes("普通中文叙述，没有任何凭据。".encode("utf-8")) == []

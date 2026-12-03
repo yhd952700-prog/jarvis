@@ -25,7 +25,7 @@ def sync_dir() -> Path:
     root = data_root()
     if root is not None:
         return Path(root) / "sync"
-    return Path.home() / ".liuhao" / "sync"
+    return Path.home() / ".jarvis" / "sync"
 
 
 def _state_path() -> Path:

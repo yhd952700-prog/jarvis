@@ -1,4 +1,4 @@
-"""Backup CLI commands for LiuHao AI OS.
+"""Backup CLI commands for Jarvis AI OS.
 
 Provides command-line interface for backup operations:
 - backup create, backup list, backup info
@@ -93,17 +93,17 @@ class BackupRecord:
 
 
 def _default_data_dir() -> Path:
-    env = os.environ.get("LIUHAO_DATA_DIR")
+    env = os.environ.get("JARVIS_DATA_DIR")
     if env:
         return Path(env)
     local_app_data = os.environ.get("LOCALAPPDATA")
     if local_app_data:
-        return Path(local_app_data) / "LiuHao" / "data"
-    return Path.home() / ".liuhao" / "data"
+        return Path(local_app_data) / "Jarvis" / "data"
+    return Path.home() / ".jarvis" / "data"
 
 
 def _default_backup_dir(data_dir: Path) -> Path:
-    env = os.environ.get("LIUHAO_BACKUP_DIR")
+    env = os.environ.get("JARVIS_BACKUP_DIR")
     if env:
         return Path(env)
     # Sibling of the data dir, never inside it: a backup directory nested in
@@ -113,9 +113,9 @@ def _default_backup_dir(data_dir: Path) -> Path:
 
 #: 加密归档：明文 gzip 会被口令 AES-256-GCM 封装进同一个 `.lhbak` 文件。
 _ENCRYPTED_SUFFIX = ".lhbak"
-_ENCRYPTED_FORMAT = "liuhao.cli-backup.encrypted/1"
+_ENCRYPTED_FORMAT = "jarvis.cli-backup.encrypted/1"
 _KDF_ITERATIONS = 200_000
-_PASSWORD_ENV = "LIUHAO_BACKUP_PASSWORD"
+_PASSWORD_ENV = "JARVIS_BACKUP_PASSWORD"
 
 #: ``is_protected_state_file`` 之外的 CLI 专属禁打包项：``app.env`` 里有
 #: JWT/服务密钥，``model_registry.sqlite3`` 是 API Key 的密文派生数据。
@@ -702,7 +702,7 @@ class BackupManager:
             target_root = None
 
         stage_root = Path(
-            tempfile.mkdtemp(prefix=f"liuhao-restore-stage-{os.getpid()}-")
+            tempfile.mkdtemp(prefix=f"jarvis-restore-stage-{os.getpid()}-")
         )
         created_files: List[Path] = []
         created_dirs: List[Path] = []
@@ -917,12 +917,12 @@ class BackupManager:
         """把暂存工件索引里的源机绝对路径改到新数据目录。
 
         工件索引有两列绝对路径（``workspace`` 与 ``abs_path``）；新机不修的话，
-        文件明明随包带过来了，验证/打开时仍会去源机的 ``D:\\LiuHaoData`` 找。
+        文件明明随包带过来了，验证/打开时仍会去源机的 ``D:\\JarvisData`` 找。
         用 ``path_key``（工作区相对路径）重算是最低风险的做法，工件 id 不变。
         """
         workspace = (target_root / "workspace").resolve()
         wanted = os.path.normcase(
-            os.path.abspath(str(target_root / "workspace" / "liuhao_artifacts.db"))
+            os.path.abspath(str(target_root / "workspace" / "jarvis_artifacts.db"))
         )
         db_path: Optional[Path] = None
         for stage_path, final in staged:

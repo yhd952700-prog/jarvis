@@ -24,9 +24,9 @@ curl -X POST http://127.0.0.1:8080/v1/employees \
 ### 通过 Python SDK 创建
 
 ```python
-from liuhao import LiuHaoClient
+from jarvis import JarvisClient
 
-client = LiuHaoClient(base_url="http://127.0.0.1:8080")
+client = JarvisClient(base_url="http://127.0.0.1:8080")
 
 agent = client.agents.create(
     name="代码审查助手",

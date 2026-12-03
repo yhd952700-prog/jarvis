@@ -1,4 +1,4 @@
-"""Comprehensive backup manager tests for LiuHao AI OS.
+"""Comprehensive backup manager tests for Jarvis AI OS.
 
 Covers:
 - Backup creation (full/incremental/differential)

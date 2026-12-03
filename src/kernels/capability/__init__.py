@@ -496,7 +496,7 @@ def _register_builtin_capabilities(registry: CapabilityRegistry) -> None:
             namespace="kernel",
             name="Local Workspace File Write",
             description=(
-                "Write a file inside the LIUHAO workspace. Path containment is "
+                "Write a file inside the JARVIS workspace. Path containment is "
                 "enforced (realpath must stay inside the workspace root; traversal "
                 "is refused). Executable only when a local tool is wired; otherwise "
                 "fails with 'no active tool for capability'."

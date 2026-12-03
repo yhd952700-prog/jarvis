@@ -272,9 +272,9 @@ class MarketingAssistantSolution(BaseSolution):
                 "AI-powered marketing assistant solution with market research, "
                 "campaign design, content creation, A/B testing, and performance analysis."
             ),
-            author="LiuHao AI OS",
+            author="Jarvis AI OS",
             tags=["marketing", "advertising", "content", "campaigns", "ab-testing", "analytics"],
-            min_liuhao_version="1.0.0",
+            min_jarvis_version="1.0.0",
         )
 
     def _build_config_schema(self) -> None:

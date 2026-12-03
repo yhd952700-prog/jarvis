@@ -1,5 +1,5 @@
 """
-Advanced Alert Store for LiuHao AI OS
+Advanced Alert Store for Jarvis AI OS
 
 Provides:
 - Alert persistence with JSON storage
@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 
 # Tests redirect the alert store to a temp dir via this env var (REDIR). The
 # production default is unchanged; this only makes the path overridable.
-ALERTS_STORE_PATH_ENV = "LIUHAO_ALERTS_STORE_PATH"
+ALERTS_STORE_PATH_ENV = "JARVIS_ALERTS_STORE_PATH"
 DEFAULT_ALERTS_STORE_PATH = "data/observability/alerts.json"
 
 # 多个 AlertStore 实例（网关守护线程 / 读取面 / install_production_rules）
@@ -198,7 +198,7 @@ class AlertStore:
         The alert is first persisted to the JSON store (the fail-closed
         guarantee: the record always survives). It is then dispatched to the
         configured notification sink(s) — console log, and a webhook when
-        ``LIUHAO_ALERT_WEBHOOK`` is set. A sink failure is logged and swallowed;
+        ``JARVIS_ALERT_WEBHOOK`` is set. A sink failure is logged and swallowed;
         it can never lose the persisted record or break the caller.
 
         Args:

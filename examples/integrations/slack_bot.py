@@ -1,7 +1,7 @@
 """
-Slack 机器人集成 - LiuHao AI OS 集成示例
+Slack 机器人集成 - Jarvis AI OS 集成示例
 
-本示例演示如何将 LiuHao AI OS 集成到 Slack：
+本示例演示如何将 Jarvis AI OS 集成到 Slack：
 1. 设置 Slack 连接
 2. 接收消息并响应
 3. 交互式命令（斜杠命令）
@@ -10,7 +10,7 @@ Slack 机器人集成 - LiuHao AI OS 集成示例
 运行方式：
     python examples/integrations/slack_bot.py
 
-注意：这是一个示例文件，演示如何使用 Slack API 与 LiuHao AI OS 集成。
+注意：这是一个示例文件，演示如何使用 Slack API 与 Jarvis AI OS 集成。
 实际使用需要配置 Slack App 和 Bot Token。
 """
 
@@ -74,7 +74,7 @@ class SlackAttachment:
 
 class SlackBot:
     """
-    Slack 机器人 - 将 LiuHao AI OS 集成到 Slack。
+    Slack 机器人 - 将 Jarvis AI OS 集成到 Slack。
 
     功能：
     - 接收 Slack 消息
@@ -103,7 +103,7 @@ class SlackBot:
         self.app_token = app_token or os.environ.get("SLACK_APP_TOKEN", "")
         self.agent = agent
         self.bot_user_id = None
-        self.bot_name = "LiuHao AI Assistant"
+        self.bot_name = "Jarvis AI Assistant"
 
         # 命令处理器
         self._command_handlers: Dict[str, Callable] = {}
@@ -176,7 +176,7 @@ class SlackBot:
             title=f"🤖 {source}",
             text=response_text,
             color="#439FE0",  # blue
-            footer="LiuHao AI OS",
+            footer="Jarvis AI OS",
         )
 
     # ---- 消息处理 ----
@@ -254,7 +254,7 @@ class SlackBot:
             return True
 
         # 包含触发词
-        trigger_words = ["@ai", "@assistant", "liuhao", "鎏灏"]
+        trigger_words = ["@ai", "@assistant", "jarvis", "贾维斯"]
         if any(word.lower() in message.text.lower() for word in trigger_words):
             return True
 
@@ -295,7 +295,7 @@ class SlackBot:
     def _cmd_help(self, command: str, text: str, message: SlackMessage) -> str:
         """/help 命令 - 显示帮助信息。"""
         return """
-🤖 LiuHao AI Assistant - 帮助
+🤖 Jarvis AI Assistant - 帮助
 
 可用命令：
   /ask <问题>     - 向 AI 提问
@@ -504,7 +504,7 @@ def demo_multi_turn_conversation():
         def generate(self, prompt, **kwargs):
             self.count += 1
             responses = [
-                "我是 LiuHao AI 助手，有什么可以帮助您的吗？",
+                "我是 Jarvis AI 助手，有什么可以帮助您的吗？",
                 "当然可以！以下是一个简单的 Python 列表排序示例：\n\n"
                 "```python\nnums = [3, 1, 4, 1, 5, 9, 2, 6]\nnums.sort()\nprint(nums)\n```",
                 "如果想按降序排序，可以添加 reverse=True 参数：\n\n"
@@ -597,7 +597,7 @@ def demo_rich_messages():
             {"title": "耗时", "value": "2.3s", "short": True},
             {"title": "成功率", "value": "99.8%", "short": True},
         ],
-        footer="LiuHao AI OS",
+        footer="Jarvis AI OS",
     )
 
     print("  1. 成功通知 (绿色)")
@@ -659,7 +659,7 @@ def demo_rich_messages():
 def main():
     """运行所有 Slack 集成示例。"""
     print("\n" + "█" * 60)
-    print("  LiuHao AI OS - Slack 机器人集成")
+    print("  Jarvis AI OS - Slack 机器人集成")
     print("█" * 60)
 
     try:

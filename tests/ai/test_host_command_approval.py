@@ -106,7 +106,7 @@ def test_identical_resubmission_is_allowed():
 
 def test_grant_does_not_transfer_to_another_directory():
     """Same command, different directory => a different object acted on."""
-    assert _replay(cwd="/etc/liuhao") is False
+    assert _replay(cwd="/etc/jarvis") is False
     assert _replay(cwd="/") is False
     assert _replay(cwd=None) is False
 

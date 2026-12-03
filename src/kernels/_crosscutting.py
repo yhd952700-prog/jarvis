@@ -27,7 +27,7 @@ package (which has no ``__init__.py``).
 
    .. code-block:: python
 
-      actor={"type": "service", "principal": "liuhao-internal-service"}
+      actor={"type": "service", "principal": "jarvis-internal-service"}
 
    ``PolicyEngine`` 会用 ``_is_verified_service()`` 从 Identity Kernel
    **重算** ``verified``（绝不信任调用方传入的 ``verified``），因此内置规则
@@ -50,7 +50,7 @@ package (which has no ``__init__.py``).
    但 ``enforce`` **默认 ``False``**，且 43 个生产装饰点**无一开启** —— 因此**库的默认
    行为**与 C-1 一致（记录型）。⚠️ 这是**库默认**，不等于部署姿态：生产清单
    ``docker-compose.prod.yml:69`` 以
-   ``LIUHAO_KERNEL_POLICY_ENFORCE=${LIUHAO_KERNEL_POLICY_ENFORCE:-CRITICAL}``
+   ``JARVIS_KERNEL_POLICY_ENFORCE=${JARVIS_KERNEL_POLICY_ENFORCE:-CRITICAL}``
    武装，被武装的动作上判决**会**产生执行效果（见
    ``scripts/verify_armed_actions_are_inert.py``）。把某个 HIGH/CRITICAL 动作的
    ``enforce`` 翻为 ``True``
@@ -77,7 +77,7 @@ package (which has no ``__init__.py``).
    新增 :class:`SovereigntyGrant` 与 ``issue_grant`` / ``revoke_grant`` /
    ``list_grants`` / ``grant_window``，签发与撤销各写一条
    ``HUMAN_SOVEREIGNTY_OVERRIDE`` 审计事件。同时新增**单一执行开关**
-   ``src.kernels._enforcement``（env ``LIUHAO_KERNEL_POLICY_ENFORCE``，默认空
+   ``src.kernels._enforcement``（env ``JARVIS_KERNEL_POLICY_ENFORCE``，默认空
    = 不开启），使"生产开启真拦截"变成**一处可回滚的运维决策**，而不是改 43 个
    调用点。本装饰器据此把拦截门条件改为
    ``enforce or is_enforced(action, risk_level)``，并在审计 ``details`` 中新增
@@ -100,7 +100,7 @@ from typing import Any, Callable, Dict, Iterator, Optional
 from src.kernels._enforcement import is_enforced
 from src.kernels._risk_classification import ENFORCED_TIERS, RiskTier, get_kernel_action_risk
 
-logger = logging.getLogger("liuhao.kernel.crosscutting")
+logger = logging.getLogger("jarvis.kernel.crosscutting")
 
 
 # --------------------------------------------------------------------------- #
@@ -136,7 +136,7 @@ logger = logging.getLogger("liuhao.kernel.crosscutting")
 # which is *true*: kernel code, not an agent, performed the action. What is no
 # longer true is that the record **cannot** name an agent.
 _ACTING_PRINCIPAL: ContextVar[Optional[Dict[str, str]]] = ContextVar(
-    "liuhao_acting_principal", default=None
+    "jarvis_acting_principal", default=None
 )
 
 
@@ -224,7 +224,7 @@ def acting_principal() -> Optional[Dict[str, str]]:
 # outside any goal), it still falls back to a per-action random id, so behaviour
 # is backward compatible.
 KERNEL_ACTION_CORRELATION_ID: ContextVar[Optional[str]] = ContextVar(
-    "liuhao_kernel_action_correlation_id", default=None
+    "jarvis_kernel_action_correlation_id", default=None
 )
 
 
@@ -250,7 +250,7 @@ def kernel_action_correlation_id(cid: str) -> Iterator[None]:
 #: Set by :func:`mark_action_denied` to tell the decorator that the wrapped call
 #: is refusing by *returning* rather than raising.
 _DENIED_SIGNAL: ContextVar[Optional[str]] = ContextVar(
-    "liuhao_action_denial", default=None
+    "jarvis_action_denial", default=None
 )
 
 
@@ -286,7 +286,7 @@ def _consume_denial() -> Optional[str]:
 #: the audit must record ``outcome="failed"`` rather than masquerading it as
 #: ``outcome="success"``. Parallel to :data:`_DENIED_SIGNAL`.
 _FAILED_SIGNAL: ContextVar[Optional[str]] = ContextVar(
-    "liuhao_action_failure", default=None
+    "jarvis_action_failure", default=None
 )
 
 
@@ -323,7 +323,7 @@ def _service_actor() -> Dict[str, str]:
 
         return {"kind": "service", "principal": INTERNAL_SERVICE_PRINCIPAL}
     except Exception:  # pragma: no cover - defensive
-        return {"kind": "service", "principal": "liuhao-internal-service"}
+        return {"kind": "service", "principal": "jarvis-internal-service"}
 
 
 def _service_actor_policy_shape() -> Dict[str, str]:
@@ -853,7 +853,7 @@ def _evidence_mandatory(effective_risk: Any) -> bool:
 # --------------------------------------------------------------------------- #
 # The fence is opt-in so the existing 400+ tests keep their behaviour, exactly
 # like the audit single-writer fence was rolled out. It is ARMED by the
-# deployment (LIUHAO_EXECUTOR_FENCE=on) or by an explicit action allow-list.
+# deployment (JARVIS_EXECUTOR_FENCE=on) or by an explicit action allow-list.
 # When armed, EVERY fenced action WITHOUT a valid executor fence context is
 # denied (default-deny). See src/kernels/execution/fence.py + UBX-001.
 _FENCE_ACTIONS: set = set()
@@ -976,7 +976,7 @@ def _is_irreversible_action(action: str) -> bool:
 
 
 def _fence_enabled_for(action: str) -> bool:
-    env = os.environ.get("LIUHAO_EXECUTOR_FENCE", "").strip().lower()
+    env = os.environ.get("JARVIS_EXECUTOR_FENCE", "").strip().lower()
     if env in ("on", "1", "true", "yes"):
         return True
     return action in _FENCE_ACTIONS
@@ -1098,7 +1098,7 @@ def kernel_action(
 
             # --- Agent-Safety Execution Fence (P0 / D19-D21) ----------------- #
             # Default-DENY autonomous execution gate. When armed for this action
-            # (LIUHAO_EXECUTOR_FENCE=on or an explicit allow-list), an executor
+            # (JARVIS_EXECUTOR_FENCE=on or an explicit allow-list), an executor
             # fence context MUST be bound or the action is denied. Any fail-closed
             # condition (missing identity, unknown/stale/expired lease, replay,
             # capability escalation, audit unavailable) hard-denies here.
@@ -1151,7 +1151,7 @@ def kernel_action(
             # C-3 channel plus the C-4 audited grants are what make arming safe.
             #
             # C-4: arming is a *deployment* decision with ONE control point --
-            # ``src.kernels._enforcement`` (env ``LIUHAO_KERNEL_POLICY_ENFORCE``).
+            # ``src.kernels._enforcement`` (env ``JARVIS_KERNEL_POLICY_ENFORCE``).
             # Two separate facts, which must not be conflated:
             #   * no production call site passes ``enforce=True`` -- that is what
             #     the AST guard in ``scripts/verify_c2_enforcement.py`` asserts;

@@ -169,7 +169,7 @@ def selftest_detector() -> tuple[bool, str]:
     fails the self-test, which fails the gate (fail-closed).
     """
     try:
-        with tempfile.TemporaryDirectory(prefix="liuhao-nofork-selftest-") as tmp:
+        with tempfile.TemporaryDirectory(prefix="jarvis-nofork-selftest-") as tmp:
             clean = Path(tmp) / "clean.db"
             forked = Path(tmp) / "forked.db"
             _build_clean_store(str(clean), n=5)

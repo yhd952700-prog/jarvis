@@ -10,7 +10,7 @@
     开发目录用虚拟环境里的 ``pythonw.exe``；安装目录用
     ``runtime\\pythonw.exe``（安装包没有虚拟环境）；都没有时退回当前解释器
     同目录的 pythonw。
-  * 入口优先 ``scripts/liuhao_desktop.py``（带 ``--autostart``，起托盘，走
+  * 入口优先 ``scripts/jarvis_desktop.py``（带 ``--autostart``，起托盘，走
     启动门）；安装包载荷已收录该脚本，所以安装版自启同样是托盘链路。
     只有该脚本确实不存在（旧载荷）时才退回 ``scripts/launch_installed.py``
     （控制台启动器，安装版首次运行向导也由它负责）。
@@ -30,8 +30,8 @@ from . import REPO_ROOT
 logger = logging.getLogger(__name__)
 
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
-VALUE_NAME = "LiuHaoAIOS"
-DESKTOP_ENTRY = Path("scripts") / "liuhao_desktop.py"
+VALUE_NAME = "JarvisAIOS"
+DESKTOP_ENTRY = Path("scripts") / "jarvis_desktop.py"
 INSTALLED_ENTRY = Path("scripts") / "launch_installed.py"
 PYTHONW = Path(".venv") / "Scripts" / "pythonw.exe"
 INSTALLED_PYTHONW = Path("runtime") / "pythonw.exe"
@@ -61,7 +61,7 @@ def _entry(root: Path) -> Path:
     if installed.is_file():
         return installed
     raise RuntimeError(
-        "找不到桌面入口：源码目录需要 scripts/liuhao_desktop.py，"
+        "找不到桌面入口：源码目录需要 scripts/jarvis_desktop.py，"
         "安装目录需要 scripts/launch_installed.py；请重装或从完整目录登记自启。"
     )
 

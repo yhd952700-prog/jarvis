@@ -40,7 +40,7 @@
               "type": "mock"
             },
             "api_contract": "1",
-            "service": "liuhao-gateway",
+            "service": "jarvis-gateway",
             "status": "ok",
             "timestamp": 1793944284.1553104,
             "trace_id": "unknown",
@@ -48,7 +48,7 @@
           },
           "health_path": "/v1/health",
           "http_status": 200,
-          "log_tail": "Debug API surface ENABLED (APP_ENV=development): /docs, /redoc, /openapi.json are readable on this listener -- set APP_ENV=production to turn them off\nINFO:     Started server process [24352]\nINFO:     Waiting for application startup.\nDeployment posture UNDETERMINABLE: none of ('LIUHAO_ENV', 'ENVIRONMENT', 'APP_ENV') are set to a non-empty value. Falling back to NON-production semantics for compatibility, but this is NOT a verified non-production deployment. Set one of ('LIUHAO_ENV', 'ENVIRONMENT', 'APP_ENV') explicitly, or set LIUHAO_POSTURE_STRICT=1 to make an unknown posture a hard failure.\nno LIUHAO_JWT_SECRET in the environment: signing keys are generated for this process only, so tokens do not survive a restart and are not shared across workers. Set LIUHAO_JWT_SECRET for a durable deployment.\nHuman identity store: file @ (unconfigured) -- 0 registered humans, so NOBODY CAN APPROVE a HIGH/CRITICAL action (fail-closed, OD-010). Register one with scripts/register_human_identity.py\n{\"ts\": 1793944283.9304059, \"level\": \"INFO\", \"logger\": \"liuhao.reliability.checkpointer\", \"msg\": \"background_verifier_started\", \"segment_events\": 5000, \"incremental_interval_sec\": 300.0, \"rolling_every_n_ticks\": 12, \"predicted_seconds_per_tick\": 0.15}\n{\"ts\": 1793944283.9424815, \"level\": \"INFO\", \"logger\": \"liuhao.reliability.checkpointer\", \"msg\": \"checkpoint_tick_complete\", \"status\": \"ok\", \"checkpoints\": 1, \"uncovered\": 0, \"coverage_ratio\": 1.0, \"rooted_at_genesis\": true}\nINFO:     Application startup complete.\nINFO:     Uvicorn running on http://127.0.0.1:59223 (Press CTRL+C to quit)\nINFO:     Shutting down\nINFO:     Waiting for application shutdown.\n{\"ts\": 1793944284.364465, \"level\": \"INFO\", \"logger\": \"liuhao.reliability.checkpointer\", \"msg\": \"background_verifier_stopped\", \"stats\": {\"ticks\": 1, \"incremental_runs\": 1, \"rolling_runs\": 0, \"events_verified\": 12, \"events_reverified\": 0, \"checkpoints_written\": 1, \"segment_failures\": 0, \"tick_errors\": 0, \"last_tick_at\": 1793944283.9424815, \"last_error\": null, \"last_status\": \"ok\", \"status_counts\": {\"ok\": 1}, \"last_coverage\": {\"tail_seq\": 12, \"covered_through\": 12, \"uncovered_events\": 0, \"coverage_ratio\": 1.0, \"checkpoint_count\": 1, \"uncovered_ranges\": [], \"oldest_verified_at\": 1793944283.9329274, \"newest_verified_at\": 1793944283.9329274, \"rooted_at_genesis\": true}}}\nINFO:     Application shutdown complete.\nINFO:     Finished server process [24352]",
+          "log_tail": "Debug API surface ENABLED (APP_ENV=development): /docs, /redoc, /openapi.json are readable on this listener -- set APP_ENV=production to turn them off\nINFO:     Started server process [24352]\nINFO:     Waiting for application startup.\nDeployment posture UNDETERMINABLE: none of ('JARVIS_ENV', 'ENVIRONMENT', 'APP_ENV') are set to a non-empty value. Falling back to NON-production semantics for compatibility, but this is NOT a verified non-production deployment. Set one of ('JARVIS_ENV', 'ENVIRONMENT', 'APP_ENV') explicitly, or set JARVIS_POSTURE_STRICT=1 to make an unknown posture a hard failure.\nno JARVIS_JWT_SECRET in the environment: signing keys are generated for this process only, so tokens do not survive a restart and are not shared across workers. Set JARVIS_JWT_SECRET for a durable deployment.\nHuman identity store: file @ (unconfigured) -- 0 registered humans, so NOBODY CAN APPROVE a HIGH/CRITICAL action (fail-closed, OD-010). Register one with scripts/register_human_identity.py\n{\"ts\": 1793944283.9304059, \"level\": \"INFO\", \"logger\": \"jarvis.reliability.checkpointer\", \"msg\": \"background_verifier_started\", \"segment_events\": 5000, \"incremental_interval_sec\": 300.0, \"rolling_every_n_ticks\": 12, \"predicted_seconds_per_tick\": 0.15}\n{\"ts\": 1793944283.9424815, \"level\": \"INFO\", \"logger\": \"jarvis.reliability.checkpointer\", \"msg\": \"checkpoint_tick_complete\", \"status\": \"ok\", \"checkpoints\": 1, \"uncovered\": 0, \"coverage_ratio\": 1.0, \"rooted_at_genesis\": true}\nINFO:     Application startup complete.\nINFO:     Uvicorn running on http://127.0.0.1:59223 (Press CTRL+C to quit)\nINFO:     Shutting down\nINFO:     Waiting for application shutdown.\n{\"ts\": 1793944284.364465, \"level\": \"INFO\", \"logger\": \"jarvis.reliability.checkpointer\", \"msg\": \"background_verifier_stopped\", \"stats\": {\"ticks\": 1, \"incremental_runs\": 1, \"rolling_runs\": 0, \"events_verified\": 12, \"events_reverified\": 0, \"checkpoints_written\": 1, \"segment_failures\": 0, \"tick_errors\": 0, \"last_tick_at\": 1793944283.9424815, \"last_error\": null, \"last_status\": \"ok\", \"status_counts\": {\"ok\": 1}, \"last_coverage\": {\"tail_seq\": 12, \"covered_through\": 12, \"uncovered_events\": 0, \"coverage_ratio\": 1.0, \"checkpoint_count\": 1, \"uncovered_ranges\": [], \"oldest_verified_at\": 1793944283.9329274, \"newest_verified_at\": 1793944283.9329274, \"rooted_at_genesis\": true}}}\nINFO:     Application shutdown complete.\nINFO:     Finished server process [24352]",
           "ok": true,
           "port": 59223,
           "reason": "",
@@ -67,9 +67,9 @@
       "to_version": "0.1.2",
       "reason": "仅哈希校验，无签名",
       "backup_id": "20261106T055113Z-53a124b5",
-      "artifact_path": "D:\\cache\\temp\\liuhao-upgrade-download-gockcaef\\liuhao-0.1.2.zip",
+      "artifact_path": "D:\\cache\\temp\\jarvis-upgrade-download-gockcaef\\jarvis-0.1.2.zip",
       "detail": {
-        "backup_dir": "D:\\copilot-worktrees\\liuhao-c9-installed-20261106\\upgrade-backups\\20261106T055113Z-53a124b5",
+        "backup_dir": "D:\\copilot-worktrees\\jarvis-c9-installed-20261106\\upgrade-backups\\20261106T055113Z-53a124b5",
         "frontend_contract": {
           "api_contract": "1",
           "applicable": true,
@@ -80,7 +80,7 @@
         },
         "installed_files": 685,
         "key_tables": {
-          "d:\\copilot-worktrees\\liuhao-c9-installed-20261106\\data\\audit_store.db": [
+          "d:\\copilot-worktrees\\jarvis-c9-installed-20261106\\data\\audit_store.db": [
             "audit_events",
             "chain_state",
             "executor_fence",
@@ -89,7 +89,7 @@
             "verification_checkpoints",
             "writer_lease"
           ],
-          "d:\\copilot-worktrees\\liuhao-c9-installed-20261106\\data\\c9-userdata.sqlite3": [
+          "d:\\copilot-worktrees\\jarvis-c9-installed-20261106\\data\\c9-userdata.sqlite3": [
             "note"
           ]
         },
@@ -132,7 +132,7 @@
                 "type": "mock"
               },
               "api_contract": "1",
-              "service": "liuhao-gateway",
+              "service": "jarvis-gateway",
               "status": "ok",
               "timestamp": 1793944284.1553104,
               "trace_id": "unknown",
@@ -140,7 +140,7 @@
             },
             "health_path": "/v1/health",
             "http_status": 200,
-            "log_tail": "Debug API surface ENABLED (APP_ENV=development): /docs, /redoc, /openapi.json are readable on this listener -- set APP_ENV=production to turn them off\nINFO:     Started server process [24352]\nINFO:     Waiting for application startup.\nDeployment posture UNDETERMINABLE: none of ('LIUHAO_ENV', 'ENVIRONMENT', 'APP_ENV') are set to a non-empty value. Falling back to NON-production semantics for compatibility, but this is NOT a verified non-production deployment. Set one of ('LIUHAO_ENV', 'ENVIRONMENT', 'APP_ENV') explicitly, or set LIUHAO_POSTURE_STRICT=1 to make an unknown posture a hard failure.\nno LIUHAO_JWT_SECRET in the environment: signing keys are generated for this process only, so tokens do not survive a restart and are not shared across workers. Set LIUHAO_JWT_SECRET for a durable deployment.\nHuman identity store: file @ (unconfigured) -- 0 registered humans, so NOBODY CAN APPROVE a HIGH/CRITICAL action (fail-closed, OD-010). Register one with scripts/register_human_identity.py\n{\"ts\": 1793944283.9304059, \"level\": \"INFO\", \"logger\": \"liuhao.reliability.checkpointer\", \"msg\": \"background_verifier_started\", \"segment_events\": 5000, \"incremental_interval_sec\": 300.0, \"rolling_every_n_ticks\": 12, \"predicted_seconds_per_tick\": 0.15}\n{\"ts\": 1793944283.9424815, \"level\": \"INFO\", \"logger\": \"liuhao.reliability.checkpointer\", \"msg\": \"checkpoint_tick_complete\", \"status\": \"ok\", \"checkpoints\": 1, \"uncovered\": 0, \"coverage_ratio\": 1.0, \"rooted_at_genesis\": true}\nINFO:     Application startup complete.\nINFO:     Uvicorn running on http://127.0.0.1:59223 (Press CTRL+C to quit)\nINFO:     Shutting down\nINFO:     Waiting for application shutdown.\n{\"ts\": 1793944284.364465, \"level\": \"INFO\", \"logger\": \"liuhao.reliability.checkpointer\", \"msg\": \"background_verifier_stopped\", \"stats\": {\"ticks\": 1, \"incremental_runs\": 1, \"rolling_runs\": 0, \"events_verified\": 12, \"events_reverified\": 0, \"checkpoints_written\": 1, \"segment_failures\": 0, \"tick_errors\": 0, \"last_tick_at\": 1793944283.9424815, \"last_error\": null, \"last_status\": \"ok\", \"status_counts\": {\"ok\": 1}, \"last_coverage\": {\"tail_seq\": 12, \"covered_through\": 12, \"uncovered_events\": 0, \"coverage_ratio\": 1.0, \"checkpoint_count\": 1, \"uncovered_ranges\": [], \"oldest_verified_at\": 1793944283.9329274, \"newest_verified_at\": 1793944283.9329274, \"rooted_at_genesis\": true}}}\nINFO:     Application shutdown complete.\nINFO:     Finished server process [24352]",
+            "log_tail": "Debug API surface ENABLED (APP_ENV=development): /docs, /redoc, /openapi.json are readable on this listener -- set APP_ENV=production to turn them off\nINFO:     Started server process [24352]\nINFO:     Waiting for application startup.\nDeployment posture UNDETERMINABLE: none of ('JARVIS_ENV', 'ENVIRONMENT', 'APP_ENV') are set to a non-empty value. Falling back to NON-production semantics for compatibility, but this is NOT a verified non-production deployment. Set one of ('JARVIS_ENV', 'ENVIRONMENT', 'APP_ENV') explicitly, or set JARVIS_POSTURE_STRICT=1 to make an unknown posture a hard failure.\nno JARVIS_JWT_SECRET in the environment: signing keys are generated for this process only, so tokens do not survive a restart and are not shared across workers. Set JARVIS_JWT_SECRET for a durable deployment.\nHuman identity store: file @ (unconfigured) -- 0 registered humans, so NOBODY CAN APPROVE a HIGH/CRITICAL action (fail-closed, OD-010). Register one with scripts/register_human_identity.py\n{\"ts\": 1793944283.9304059, \"level\": \"INFO\", \"logger\": \"jarvis.reliability.checkpointer\", \"msg\": \"background_verifier_started\", \"segment_events\": 5000, \"incremental_interval_sec\": 300.0, \"rolling_every_n_ticks\": 12, \"predicted_seconds_per_tick\": 0.15}\n{\"ts\": 1793944283.9424815, \"level\": \"INFO\", \"logger\": \"jarvis.reliability.checkpointer\", \"msg\": \"checkpoint_tick_complete\", \"status\": \"ok\", \"checkpoints\": 1, \"uncovered\": 0, \"coverage_ratio\": 1.0, \"rooted_at_genesis\": true}\nINFO:     Application startup complete.\nINFO:     Uvicorn running on http://127.0.0.1:59223 (Press CTRL+C to quit)\nINFO:     Shutting down\nINFO:     Waiting for application shutdown.\n{\"ts\": 1793944284.364465, \"level\": \"INFO\", \"logger\": \"jarvis.reliability.checkpointer\", \"msg\": \"background_verifier_stopped\", \"stats\": {\"ticks\": 1, \"incremental_runs\": 1, \"rolling_runs\": 0, \"events_verified\": 12, \"events_reverified\": 0, \"checkpoints_written\": 1, \"segment_failures\": 0, \"tick_errors\": 0, \"last_tick_at\": 1793944283.9424815, \"last_error\": null, \"last_status\": \"ok\", \"status_counts\": {\"ok\": 1}, \"last_coverage\": {\"tail_seq\": 12, \"covered_through\": 12, \"uncovered_events\": 0, \"coverage_ratio\": 1.0, \"checkpoint_count\": 1, \"uncovered_ranges\": [], \"oldest_verified_at\": 1793944283.9329274, \"newest_verified_at\": 1793944283.9329274, \"rooted_at_genesis\": true}}}\nINFO:     Application shutdown complete.\nINFO:     Finished server process [24352]",
             "ok": true,
             "port": 59223,
             "reason": "",
@@ -173,7 +173,7 @@
         "data_total_bytes": 113182,
         "from_version": "0.1.0",
         "key_tables": {
-          "d:\\copilot-worktrees\\liuhao-c9-installed-20261106\\data\\audit_store.db": [
+          "d:\\copilot-worktrees\\jarvis-c9-installed-20261106\\data\\audit_store.db": [
             "audit_events",
             "chain_state",
             "executor_fence",
@@ -182,7 +182,7 @@
             "verification_checkpoints",
             "writer_lease"
           ],
-          "d:\\copilot-worktrees\\liuhao-c9-installed-20261106\\data\\c9-userdata.sqlite3": [
+          "d:\\copilot-worktrees\\jarvis-c9-installed-20261106\\data\\c9-userdata.sqlite3": [
             "note"
           ]
         },
@@ -195,7 +195,7 @@
           "sqlite_checked": 2,
           "yaml_checked": 0
         },
-        "schema": "liuhao.upgrade-backup/1",
+        "schema": "jarvis.upgrade-backup/1",
         "to_version": "0.1.2"
       }
     },
@@ -208,12 +208,12 @@
       "to_version": "0.1.2",
       "reason": "仅哈希校验，无签名",
       "backup_id": null,
-      "artifact_path": "D:\\cache\\temp\\liuhao-upgrade-download-gockcaef\\liuhao-0.1.2.zip",
+      "artifact_path": "D:\\cache\\temp\\jarvis-upgrade-download-gockcaef\\jarvis-0.1.2.zip",
       "detail": {
-        "path": "D:\\cache\\temp\\liuhao-upgrade-download-gockcaef\\liuhao-0.1.2.zip",
+        "path": "D:\\cache\\temp\\jarvis-upgrade-download-gockcaef\\jarvis-0.1.2.zip",
         "release": {
-          "artifact": "liuhao-0.1.2.zip",
-          "notes": "鎏灏 LiuHao AI OS 0.1.2：源码与文档整包；不含模型权重、不含任何密钥。安装器未做代码签名，Windows 首次运行需选择“仍要运行”。（打包扫描发现 35 处运行文件里的开发目录路径字面量，见 dev-path-report.txt）",
+          "artifact": "jarvis-0.1.2.zip",
+          "notes": "贾维斯 Jarvis AI OS 0.1.2：源码与文档整包；不含模型权重、不含任何密钥。安装器未做代码签名，Windows 首次运行需选择“仍要运行”。（打包扫描发现 35 处运行文件里的开发目录路径字面量，见 dev-path-report.txt）",
           "released_at": "2026-11-06T06:30:00Z",
           "sha256": "ca46fc7664bcea137b787adb3d88cd72c5d0c53dfe1fb3ed8b480c0033945d0a",
           "signature": false,
@@ -247,8 +247,8 @@
           "message": "发现新版本 0.1.2（当前 0.1.0）",
           "offline": false,
           "release": {
-            "artifact": "liuhao-0.1.2.zip",
-            "notes": "鎏灏 LiuHao AI OS 0.1.2：源码与文档整包；不含模型权重、不含任何密钥。安装器未做代码签名，Windows 首次运行需选择“仍要运行”。（打包扫描发现 35 处运行文件里的开发目录路径字面量，见 dev-path-report.txt）",
+            "artifact": "jarvis-0.1.2.zip",
+            "notes": "贾维斯 Jarvis AI OS 0.1.2：源码与文档整包；不含模型权重、不含任何密钥。安装器未做代码签名，Windows 首次运行需选择“仍要运行”。（打包扫描发现 35 处运行文件里的开发目录路径字面量，见 dev-path-report.txt）",
             "released_at": "2026-11-06T06:30:00Z",
             "sha256": "ca46fc7664bcea137b787adb3d88cd72c5d0c53dfe1fb3ed8b480c0033945d0a",
             "signature": false,
@@ -256,7 +256,7 @@
             "size": 2961979,
             "version": "0.1.2"
           },
-          "source": "本地发布目录 D:\\copilot-worktrees\\liuhao-c9b-release",
+          "source": "本地发布目录 D:\\copilot-worktrees\\jarvis-c9b-release",
           "status": "update_available"
         }
       }
@@ -284,11 +284,11 @@
       "to_version": "0.1.1",
       "reason": "仅哈希校验，无签名",
       "backup_id": null,
-      "artifact_path": "D:\\cache\\temp\\liuhao-upgrade-download-8rfd05j3\\liuhao-0.1.1.zip",
+      "artifact_path": "D:\\cache\\temp\\jarvis-upgrade-download-8rfd05j3\\jarvis-0.1.1.zip",
       "detail": {
-        "path": "D:\\cache\\temp\\liuhao-upgrade-download-8rfd05j3\\liuhao-0.1.1.zip",
+        "path": "D:\\cache\\temp\\jarvis-upgrade-download-8rfd05j3\\jarvis-0.1.1.zip",
         "release": {
-          "artifact": "liuhao-0.1.1.zip",
+          "artifact": "jarvis-0.1.1.zip",
           "notes": "C9 installed-tree upgrade drill; payload built from clean worktree at d2a62b0e",
           "released_at": null,
           "sha256": "1a56e7a83991841921c8b3496344fa0d5ce9ac425744b4e1691f5d6ca3af9c10",
@@ -323,7 +323,7 @@
           "message": "发现新版本 0.1.1（当前 0.1.0）",
           "offline": false,
           "release": {
-            "artifact": "liuhao-0.1.1.zip",
+            "artifact": "jarvis-0.1.1.zip",
             "notes": "C9 installed-tree upgrade drill; payload built from clean worktree at d2a62b0e",
             "released_at": null,
             "sha256": "1a56e7a83991841921c8b3496344fa0d5ce9ac425744b4e1691f5d6ca3af9c10",
@@ -332,7 +332,7 @@
             "size": 2741388,
             "version": "0.1.1"
           },
-          "source": "本地发布目录 D:\\copilot-worktrees\\liuhao-c9-release",
+          "source": "本地发布目录 D:\\copilot-worktrees\\jarvis-c9-release",
           "status": "update_available"
         }
       }

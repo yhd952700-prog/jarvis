@@ -25,11 +25,11 @@
 | 路由 | query-string `?p=<key>`，默认 `overview`，**无 `/console/` 前缀** |
 | 单端口 base | `http://<host>:8080`，根路径返回 `index.html`，API 前缀 `/v1` |
 | 登录元素 | `#os-principal` / `#os-secret` / `button.os-btn` |
-| 令牌头 | `X-Liuhao-Token: Bearer <jwt>`（同时写 `Authorization`） |
+| 令牌头 | `X-Jarvis-Token: Bearer <jwt>`（同时写 `Authorization`） |
 | 页面标题 | `.os-page-title`（由 `App.tsx` 渲染，文本取自 `PAGE_META[page].title`） |
 
 **已核验（2026-10-27，静态源码）**：以上五条与当前源码一致 —— `nav.ts` /
-`App.tsx` 无任何 `/console/` 字面量；`auth.ts:214` `TOKEN_HEADER='X-Liuhao-Token'`；
+`App.tsx` 无任何 `/console/` 字面量；`auth.ts:214` `TOKEN_HEADER='X-Jarvis-Token'`；
 `Login.tsx` 三个选择器齐全。由 `tests/test_console_invariants.py` 长期看守。
 
 ---

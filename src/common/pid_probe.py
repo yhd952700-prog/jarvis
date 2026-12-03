@@ -30,7 +30,7 @@ def pid_is_alive(pid: int) -> bool:
     if pid == os.getpid():
         return True
     if os.name == "nt":
-        # nosemgrep: liuhao-swallow-exception-return-success
+        # nosemgrep: jarvis-swallow-exception-return-success
         try:
             import ctypes
             from ctypes import wintypes
@@ -67,7 +67,7 @@ def pid_is_alive(pid: int) -> bool:
             # 「按存活处理（宁可不删）」的 fail-closed 保守默认（见 docstring），
             # 只有能证明退出才允许把 pid 当垃圾。
             return True
-    # nosemgrep: liuhao-swallow-exception-return-success
+    # nosemgrep: jarvis-swallow-exception-return-success
     try:
         os.kill(pid, 0)
     except ProcessLookupError:

@@ -46,7 +46,7 @@ from .display import UserReadableHTTPException
 logger = logging.getLogger(__name__)
 
 #: 网关启动时自带的种子员工：属于基础设施，不属于"我的数据"。
-_SEED_EMPLOYEE_NAME = "liuhao-default"
+_SEED_EMPLOYEE_NAME = "jarvis-default"
 
 accounts_router = APIRouter(prefix="/v1/accounts", tags=["accounts"])
 chat_router = APIRouter(prefix="/v1/chat", tags=["chat"])
@@ -208,7 +208,7 @@ def collect_employees(context: AccountContext) -> List[Dict[str, Any]]:
     return [
         row for row in rows
         if str(row.get("owner_account_id") or context.principal) == context.principal
-        # ``liuhao-default`` 是网关自带的种子员工，不是用户数据；放进个人
+        # ``jarvis-default`` 是网关自带的种子员工，不是用户数据；放进个人
         # 归档只会让用户以为"我雇了一个默认员工"。
         and str(row.get("name") or "") != _SEED_EMPLOYEE_NAME
     ]
@@ -482,7 +482,7 @@ def import_knowledge(
                 metadata={
                     "source": str(doc.get("source") or "import"),
                     "title": str(doc.get("title") or ""),
-                    "imported_from": "liuhao.knowledge.export.v1",
+                    "imported_from": "jarvis.knowledge.export.v1",
                 },
                 owner_account_id=scope.write_owner,
             )
@@ -687,7 +687,7 @@ def build_export_archive(
     )
 
     manifest = {
-        "format": "liuhao.personal-data.export.v1",
+        "format": "jarvis.personal-data.export.v1",
         "exported_at": _now_iso(),
         "principal": principal,
         "privacy": {
@@ -843,19 +843,19 @@ def build_export_archive(
         )
         archive.writestr(
             "memories.json",
-            _json_bytes({"format": "liuhao.memory.export.v1", "principal": principal, "entries": memories}),
+            _json_bytes({"format": "jarvis.memory.export.v1", "principal": principal, "entries": memories}),
         )
         archive.writestr("memories.md", _memory_markdown(principal, memories).encode("utf-8"))
         archive.writestr(
             "goals.json",
-            _json_bytes({"format": "liuhao.goals.export.v1", "principal": principal, "goals": goals}),
+            _json_bytes({"format": "jarvis.goals.export.v1", "principal": principal, "goals": goals}),
         )
         archive.writestr("goals.md", _goals_markdown(goals).encode("utf-8"))
         archive.writestr("employees.json", _json_bytes({"employees": employees}))
         archive.writestr("employees.md", _employees_markdown(employees).encode("utf-8"))
         archive.writestr(
             "knowledge.json",
-            _json_bytes({"format": "liuhao.knowledge.export.v1", "principal": principal, "documents": knowledge}),
+            _json_bytes({"format": "jarvis.knowledge.export.v1", "principal": principal, "documents": knowledge}),
         )
         for index, doc in enumerate(knowledge, start=1):
             name = _safe_name(doc.get("title") or doc.get("document_id"), f"document-{index}")
@@ -893,7 +893,7 @@ def _filename(principal: str) -> str:
     # 保存在磁盘上——用时间戳 + 去标识短哈希即可区分，不写用户名。
     digest = hashlib.sha256(str(principal or "").encode("utf-8")).hexdigest()[:6]
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
-    return f"liuhao-my-data-{stamp}-{digest}.zip"
+    return f"jarvis-my-data-{stamp}-{digest}.zip"
 
 
 # --------------------------------------------------------------------------- #
@@ -915,7 +915,7 @@ def export_all(
         media_type="application/zip",
         headers={
             "Content-Disposition": f'attachment; filename="{_filename(context.principal)}"',
-            "X-LiuHao-Contents": json.dumps(manifest["contents"], ensure_ascii=False),
+            "X-Jarvis-Contents": json.dumps(manifest["contents"], ensure_ascii=False),
         },
     )
 
@@ -981,7 +981,7 @@ def export_knowledge_endpoint(
     """导出自己的知识库为可回导 JSON（另附纯文本正文）。"""
     documents, manifest = export_knowledge(context)
     return {
-        "format": "liuhao.knowledge.export.v1",
+        "format": "jarvis.knowledge.export.v1",
         "exported_at": _now_iso(),
         "documents": documents,
         "count": manifest["documents"],

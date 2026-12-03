@@ -11,7 +11,7 @@ import os
 import tempfile
 
 os.environ.setdefault(
-    "LIUHAO_WORKSPACE_ROOT", tempfile.mkdtemp(prefix="liuhao-corr-gw-")
+    "JARVIS_WORKSPACE_ROOT", tempfile.mkdtemp(prefix="jarvis-corr-gw-")
 )
 
 import pytest
@@ -21,7 +21,7 @@ from src.ai import correction_rules as cr
 from src.gateway.ai_management import AIStateManager
 from src.gateway.main import get_app
 
-BOT = "liuhao-default"
+BOT = "jarvis-default"
 
 
 def _auth_headers() -> dict:
@@ -35,8 +35,8 @@ def _auth_headers() -> dict:
 
 @pytest.fixture(autouse=True)
 def _isolate(tmp_path, monkeypatch):
-    monkeypatch.setenv("LIUHAO_WORKSPACE_ROOT", str(tmp_path))
-    monkeypatch.setenv("LIUHAO_CORRECTION_RULES_DB", str(tmp_path / "rules.json"))
+    monkeypatch.setenv("JARVIS_WORKSPACE_ROOT", str(tmp_path))
+    monkeypatch.setenv("JARVIS_CORRECTION_RULES_DB", str(tmp_path / "rules.json"))
     cr.reset_default_store()
     AIStateManager._instance = None
     yield

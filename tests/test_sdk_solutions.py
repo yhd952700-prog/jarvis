@@ -1,5 +1,5 @@
 """
-Tests for LiuHao AI OS SDK and Solution Templates.
+Tests for Jarvis AI OS SDK and Solution Templates.
 
 Tests cover:
 - SDK exception hierarchy
@@ -31,13 +31,13 @@ if SOLUTIONS_PATH not in sys.path:
 # Exception Tests
 # ======================================================================
 
-class TestLiuHaoExceptions(unittest.TestCase):
+class TestJarvisExceptions(unittest.TestCase):
     """Test the SDK exception hierarchy."""
 
     def test_base_error_creation(self):
-        """Test that the base LiuHaoError can be created with defaults."""
-        from liuhao_sdk.exceptions import LiuHaoError
-        err = LiuHaoError()
+        """Test that the base JarvisError can be created with defaults."""
+        from jarvis_sdk.exceptions import JarvisError
+        err = JarvisError()
         self.assertIsInstance(err, Exception)
         self.assertIn("unexpected error", err.message)
         self.assertIsNone(err.code)
@@ -45,9 +45,9 @@ class TestLiuHaoExceptions(unittest.TestCase):
         self.assertEqual(err.details, {})
 
     def test_base_error_with_params(self):
-        """Test LiuHaoError with all parameters."""
-        from liuhao_sdk.exceptions import LiuHaoError
-        err = LiuHaoError(
+        """Test JarvisError with all parameters."""
+        from jarvis_sdk.exceptions import JarvisError
+        err = JarvisError(
             message="test error",
             code="E001",
             request_id="req-123",
@@ -60,22 +60,22 @@ class TestLiuHaoExceptions(unittest.TestCase):
 
     def test_base_error_str_representation(self):
         """Test string representation includes request_id."""
-        from liuhao_sdk.exceptions import LiuHaoError
-        err = LiuHaoError(message="fail", request_id="req-456")
+        from jarvis_sdk.exceptions import JarvisError
+        err = JarvisError(message="fail", request_id="req-456")
         s = str(err)
         self.assertIn("fail", s)
         self.assertIn("req-456", s)
 
     def test_authentication_error_is_liuhao_error(self):
-        """Test that AuthenticationError is a subclass of LiuHaoError."""
-        from liuhao_sdk.exceptions import LiuHaoError, AuthenticationError
+        """Test that AuthenticationError is a subclass of JarvisError."""
+        from jarvis_sdk.exceptions import JarvisError, AuthenticationError
         err = AuthenticationError()
-        self.assertIsInstance(err, LiuHaoError)
+        self.assertIsInstance(err, JarvisError)
         self.assertIsInstance(err, AuthenticationError)
 
     def test_not_found_error_has_resource_info(self):
         """Test that NotFoundError stores resource type and id."""
-        from liuhao_sdk.exceptions import NotFoundError
+        from jarvis_sdk.exceptions import NotFoundError
         err = NotFoundError(
             resource_type="agent",
             resource_id="agent-123",
@@ -85,13 +85,13 @@ class TestLiuHaoExceptions(unittest.TestCase):
 
     def test_rate_limit_error_has_retry_after(self):
         """Test that RateLimitError stores retry_after."""
-        from liuhao_sdk.exceptions import RateLimitError
+        from jarvis_sdk.exceptions import RateLimitError
         err = RateLimitError(retry_after=5.5)
         self.assertEqual(err.retry_after, 5.5)
 
     def test_validation_error_has_field_errors(self):
         """Test that ValidationError stores field_errors."""
-        from liuhao_sdk.exceptions import ValidationError
+        from jarvis_sdk.exceptions import ValidationError
         err = ValidationError(
             field_errors={"name": "required", "email": "invalid format"},
         )
@@ -100,13 +100,13 @@ class TestLiuHaoExceptions(unittest.TestCase):
 
     def test_timeout_error_has_timeout(self):
         """Test that TimeoutError stores timeout value."""
-        from liuhao_sdk.exceptions import TimeoutError
+        from jarvis_sdk.exceptions import TimeoutError
         err = TimeoutError(timeout=30.0)
         self.assertEqual(err.timeout, 30.0)
 
     def test_raise_for_status_200_no_error(self):
         """Test that raise_for_status doesn't raise for 2xx codes."""
-        from liuhao_sdk.exceptions import raise_for_status
+        from jarvis_sdk.exceptions import raise_for_status
         # Should not raise
         raise_for_status(200)
         raise_for_status(201)
@@ -114,32 +114,32 @@ class TestLiuHaoExceptions(unittest.TestCase):
 
     def test_raise_for_status_404(self):
         """Test that raise_for_status raises NotFoundError for 404."""
-        from liuhao_sdk.exceptions import raise_for_status, NotFoundError
+        from jarvis_sdk.exceptions import raise_for_status, NotFoundError
         with self.assertRaises(NotFoundError):
             raise_for_status(404)
 
     def test_raise_for_status_401(self):
         """Test that raise_for_status raises AuthenticationError for 401."""
-        from liuhao_sdk.exceptions import raise_for_status, AuthenticationError
+        from jarvis_sdk.exceptions import raise_for_status, AuthenticationError
         with self.assertRaises(AuthenticationError):
             raise_for_status(401)
 
     def test_raise_for_status_429(self):
         """Test that raise_for_status raises RateLimitError for 429."""
-        from liuhao_sdk.exceptions import raise_for_status, RateLimitError
+        from jarvis_sdk.exceptions import raise_for_status, RateLimitError
         with self.assertRaises(RateLimitError):
             raise_for_status(429, details={"retry_after": "10"})
 
     def test_raise_for_status_500(self):
         """Test that raise_for_status raises APIError for 500."""
-        from liuhao_sdk.exceptions import raise_for_status, APIError
+        from jarvis_sdk.exceptions import raise_for_status, APIError
         with self.assertRaises(APIError):
             raise_for_status(500)
 
     def test_all_exceptions_inherit_from_liuhao_error(self):
-        """Test all exception types inherit from LiuHaoError."""
-        from liuhao_sdk.exceptions import (
-            LiuHaoError,
+        """Test all exception types inherit from JarvisError."""
+        from jarvis_sdk.exceptions import (
+            JarvisError,
             AuthenticationError,
             APIError,
             NotFoundError,
@@ -153,8 +153,8 @@ class TestLiuHaoExceptions(unittest.TestCase):
         ]
         for cls in classes:
             err = cls(message="test")
-            self.assertIsInstance(err, LiuHaoError,
-                                f"{cls.__name__} should inherit from LiuHaoError")
+            self.assertIsInstance(err, JarvisError,
+                                f"{cls.__name__} should inherit from JarvisError")
 
 
 # ======================================================================
@@ -166,10 +166,10 @@ class TestConfig(unittest.TestCase):
 
     def test_default_config(self):
         """Test default configuration values."""
-        from liuhao_sdk.config import Config
+        from jarvis_sdk.config import Config
         config = Config()
         self.assertIsNone(config.api_key)
-        self.assertEqual(config.base_url, "https://api.liuhao.ai/v1")
+        self.assertEqual(config.base_url, "https://api.jarvis.ai/v1")
         self.assertEqual(config.timeout, 30.0)
         self.assertEqual(config.max_retries, 3)
         self.assertFalse(config.debug)
@@ -177,35 +177,35 @@ class TestConfig(unittest.TestCase):
 
     def test_config_from_env(self):
         """Test loading config from environment variables."""
-        from liuhao_sdk.config import Config
+        from jarvis_sdk.config import Config
         with patch.dict(os.environ, {
-            "LIUHAO_API_KEY": "test-key-env",
-            "LIUHAO_BASE_URL": "https://test.liuhao.ai",
-            "LIUHAO_TIMEOUT": "60",
-            "LIUHAO_DEBUG": "true",
+            "JARVIS_API_KEY": "test-key-env",
+            "JARVIS_BASE_URL": "https://test.jarvis.ai",
+            "JARVIS_TIMEOUT": "60",
+            "JARVIS_DEBUG": "true",
         }):
             config = Config.from_env()
             self.assertEqual(config.api_key, "test-key-env")
-            self.assertEqual(config.base_url, "https://test.liuhao.ai")
+            self.assertEqual(config.base_url, "https://test.jarvis.ai")
             self.assertEqual(config.timeout, 60.0)
             self.assertTrue(config.debug)
 
     def test_config_from_json_file(self):
         """Test loading config from a JSON file."""
-        from liuhao_sdk.config import Config
+        from jarvis_sdk.config import Config
         tmp_dir = tempfile.gettempdir()
         tmp_path = os.path.join(tmp_dir, "liuhao_test_config.json")
         try:
             with open(tmp_path, "w") as f:
                 json.dump({
                     "api_key": "json-test-key",
-                    "base_url": "https://json-test.liuhao.ai",
+                    "base_url": "https://json-test.jarvis.ai",
                     "timeout": 45.0,
                     "max_retries": 5,
                 }, f)
             config = Config.from_file(tmp_path)
             self.assertEqual(config.api_key, "json-test-key")
-            self.assertEqual(config.base_url, "https://json-test.liuhao.ai")
+            self.assertEqual(config.base_url, "https://json-test.jarvis.ai")
             self.assertEqual(config.timeout, 45.0)
             self.assertEqual(config.max_retries, 5)
         finally:
@@ -217,7 +217,7 @@ class TestConfig(unittest.TestCase):
 
     def test_config_validate_valid(self):
         """Test validation passes for valid config."""
-        from liuhao_sdk.config import Config
+        from jarvis_sdk.config import Config
         config = Config(api_key="test-key")
         issues = config.validate()
         self.assertEqual(len(issues), 0)
@@ -225,7 +225,7 @@ class TestConfig(unittest.TestCase):
 
     def test_config_validate_missing_api_key(self):
         """Test validation fails when API key is missing."""
-        from liuhao_sdk.config import Config
+        from jarvis_sdk.config import Config
         config = Config()
         issues = config.validate()
         self.assertTrue(any("api_key" in i for i in issues))
@@ -233,14 +233,14 @@ class TestConfig(unittest.TestCase):
 
     def test_config_validate_invalid_base_url(self):
         """Test validation fails for invalid base URL."""
-        from liuhao_sdk.config import Config
+        from jarvis_sdk.config import Config
         config = Config(api_key="key", base_url="not-a-url")
         issues = config.validate()
         self.assertTrue(any("base_url" in i for i in issues))
 
     def test_config_merge(self):
         """Test merging two configs."""
-        from liuhao_sdk.config import Config
+        from jarvis_sdk.config import Config
         base = Config(api_key="base-key", timeout=30.0)
         override = Config(timeout=60.0, max_retries=10)
         merged = base.merge(override)
@@ -250,7 +250,7 @@ class TestConfig(unittest.TestCase):
 
     def test_config_to_dict(self):
         """Test converting config to dictionary."""
-        from liuhao_sdk.config import Config
+        from jarvis_sdk.config import Config
         config = Config(api_key="test", timeout=25.0)
         d = config.to_dict()
         self.assertIsInstance(d, dict)
@@ -262,35 +262,35 @@ class TestConfig(unittest.TestCase):
 # Client Tests
 # ======================================================================
 
-class TestLiuHaoClient(unittest.TestCase):
+class TestJarvisClient(unittest.TestCase):
     """Test the main SDK client."""
 
     def test_client_creation_with_api_key(self):
         """Test creating a client with an explicit API key."""
-        from liuhao_sdk.client import LiuHaoClient
-        client = LiuHaoClient(api_key="test-api-key")
+        from jarvis_sdk.client import JarvisClient
+        client = JarvisClient(api_key="test-api-key")
         self.assertEqual(client.config.api_key, "test-api-key")
 
     def test_client_has_resources(self):
         """Test that client has all resource attributes."""
-        from liuhao_sdk.client import LiuHaoClient
-        client = LiuHaoClient(api_key="key")
+        from jarvis_sdk.client import JarvisClient
+        client = JarvisClient(api_key="key")
         self.assertIsNotNone(client.agents)
         self.assertIsNotNone(client.memory)
         self.assertIsNotNone(client.knowledge)
 
     def test_client_get_request(self):
         """Test that GET requests work through the stub client."""
-        from liuhao_sdk.client import LiuHaoClient
-        client = LiuHaoClient(api_key="key")
+        from jarvis_sdk.client import JarvisClient
+        client = JarvisClient(api_key="key")
         result = client.get("/test")
         self.assertIsInstance(result, dict)
         self.assertEqual(result["method"], "GET")
 
     def test_client_post_request(self):
         """Test that POST requests work through the stub client."""
-        from liuhao_sdk.client import LiuHaoClient
-        client = LiuHaoClient(api_key="key")
+        from jarvis_sdk.client import JarvisClient
+        client = JarvisClient(api_key="key")
         result = client.post("/test", json={"key": "value"})
         self.assertIsInstance(result, dict)
         self.assertEqual(result["method"], "POST")
@@ -298,25 +298,25 @@ class TestLiuHaoClient(unittest.TestCase):
 
     def test_client_build_url(self):
         """Test URL building from base and path."""
-        from liuhao_sdk.client import LiuHaoClient
-        client = LiuHaoClient(api_key="key", base_url="https://api.example.com/v1")
+        from jarvis_sdk.client import JarvisClient
+        client = JarvisClient(api_key="key", base_url="https://api.example.com/v1")
         url = client._build_url("/agents")
         self.assertEqual(url, "https://api.example.com/v1/agents")
 
     def test_client_build_headers_has_auth(self):
         """Test that request headers include auth bearer token."""
-        from liuhao_sdk.client import LiuHaoClient
-        client = LiuHaoClient(api_key="my-secret-key")
+        from jarvis_sdk.client import JarvisClient
+        client = JarvisClient(api_key="my-secret-key")
         headers = client._build_headers()
         self.assertIn("Authorization", headers)
         self.assertEqual(headers["Authorization"], "Bearer my-secret-key")
 
     def test_client_repr(self):
         """Test client string representation masks API key."""
-        from liuhao_sdk.client import LiuHaoClient
-        client = LiuHaoClient(api_key="secret123456")
+        from jarvis_sdk.client import JarvisClient
+        client = JarvisClient(api_key="secret123456")
         r = repr(client)
-        self.assertIn("LiuHaoClient", r)
+        self.assertIn("JarvisClient", r)
         self.assertNotIn("secret123456", r)
 
 
@@ -328,8 +328,8 @@ class TestAgentsResource(unittest.TestCase):
     """Test the Agents resource SDK."""
 
     def setUp(self):
-        from liuhao_sdk.client import LiuHaoClient
-        self.client = LiuHaoClient(api_key="test-key")
+        from jarvis_sdk.client import JarvisClient
+        self.client = JarvisClient(api_key="test-key")
         self.agents = self.client.agents
 
     def test_list_agents(self):
@@ -391,13 +391,13 @@ class TestAgentsResource(unittest.TestCase):
 
     def test_agent_status_enum(self):
         """Test AgentStatus enum values."""
-        from liuhao_sdk.resources.agents import AgentStatus
+        from jarvis_sdk.resources.agents import AgentStatus
         self.assertEqual(AgentStatus.ACTIVE.value, "active")
         self.assertEqual(AgentStatus.INACTIVE.value, "inactive")
 
     def test_agent_run_status_enum(self):
         """Test AgentRunStatus enum values."""
-        from liuhao_sdk.resources.agents import AgentRunStatus
+        from jarvis_sdk.resources.agents import AgentRunStatus
         self.assertEqual(AgentRunStatus.COMPLETED.value, "completed")
         self.assertEqual(AgentRunStatus.FAILED.value, "failed")
 
@@ -406,8 +406,8 @@ class TestMemoryResource(unittest.TestCase):
     """Test the Memory resource SDK."""
 
     def setUp(self):
-        from liuhao_sdk.client import LiuHaoClient
-        self.client = LiuHaoClient(api_key="test-key")
+        from jarvis_sdk.client import JarvisClient
+        self.client = JarvisClient(api_key="test-key")
         self.memory = self.client.memory
 
     def test_store_memory(self):
@@ -428,13 +428,13 @@ class TestMemoryResource(unittest.TestCase):
 
     def test_memory_category_enum(self):
         """Test MemoryCategory enum."""
-        from liuhao_sdk.resources.memory import MemoryCategory
+        from jarvis_sdk.resources.memory import MemoryCategory
         self.assertEqual(MemoryCategory.FACT.value, "fact")
         self.assertEqual(MemoryCategory.PREFERENCE.value, "preference")
 
     def test_memory_importance_enum(self):
         """Test MemoryImportance enum."""
-        from liuhao_sdk.resources.memory import MemoryImportance
+        from jarvis_sdk.resources.memory import MemoryImportance
         self.assertEqual(MemoryImportance.HIGH.value, "high")
         self.assertEqual(MemoryImportance.CRITICAL.value, "critical")
 
@@ -443,8 +443,8 @@ class TestKnowledgeResource(unittest.TestCase):
     """Test the Knowledge base resource SDK."""
 
     def setUp(self):
-        from liuhao_sdk.client import LiuHaoClient
-        self.client = LiuHaoClient(api_key="test-key")
+        from jarvis_sdk.client import JarvisClient
+        self.client = JarvisClient(api_key="test-key")
         self.knowledge = self.client.knowledge
 
     def test_create_base(self):
@@ -470,7 +470,7 @@ class TestKnowledgeResource(unittest.TestCase):
 
     def test_search_mode_enum(self):
         """Test SearchMode enum."""
-        from liuhao_sdk.resources.knowledge import SearchMode
+        from jarvis_sdk.resources.knowledge import SearchMode
         self.assertEqual(SearchMode.SEMANTIC.value, "semantic")
         self.assertEqual(SearchMode.HYBRID.value, "hybrid")
 
@@ -856,24 +856,24 @@ class TestSDKPackage(unittest.TestCase):
 
     def test_version_available(self):
         """Test that __version__ is available from the package."""
-        import liuhao_sdk
-        self.assertTrue(hasattr(liuhao_sdk, "__version__"))
-        self.assertIsInstance(liuhao_sdk.__version__, str)
+        import jarvis_sdk
+        self.assertTrue(hasattr(jarvis_sdk, "__version__"))
+        self.assertIsInstance(jarvis_sdk.__version__, str)
 
     def test_client_exported(self):
-        """Test that LiuHaoClient is exported from the package."""
-        from liuhao_sdk import LiuHaoClient
-        self.assertTrue(callable(LiuHaoClient))
+        """Test that JarvisClient is exported from the package."""
+        from jarvis_sdk import JarvisClient
+        self.assertTrue(callable(JarvisClient))
 
     def test_config_exported(self):
         """Test that Config is exported from the package."""
-        from liuhao_sdk import Config
+        from jarvis_sdk import Config
         self.assertTrue(callable(Config))
 
     def test_exceptions_exported(self):
         """Test that exception classes are exported."""
-        from liuhao_sdk import (
-            LiuHaoError,
+        from jarvis_sdk import (
+            JarvisError,
             AuthenticationError,
             APIError,
             NotFoundError,
@@ -881,12 +881,12 @@ class TestSDKPackage(unittest.TestCase):
             ValidationError,
             TimeoutError,
         )
-        self.assertTrue(issubclass(AuthenticationError, LiuHaoError))
-        self.assertTrue(issubclass(APIError, LiuHaoError))
-        self.assertTrue(issubclass(NotFoundError, LiuHaoError))
-        self.assertTrue(issubclass(RateLimitError, LiuHaoError))
-        self.assertTrue(issubclass(ValidationError, LiuHaoError))
-        self.assertTrue(issubclass(TimeoutError, LiuHaoError))
+        self.assertTrue(issubclass(AuthenticationError, JarvisError))
+        self.assertTrue(issubclass(APIError, JarvisError))
+        self.assertTrue(issubclass(NotFoundError, JarvisError))
+        self.assertTrue(issubclass(RateLimitError, JarvisError))
+        self.assertTrue(issubclass(ValidationError, JarvisError))
+        self.assertTrue(issubclass(TimeoutError, JarvisError))
 
 
 # ======================================================================

@@ -151,7 +151,7 @@
     - "Risk Reduction: Graceful degradation and error boundaries operational"
 
   traceability:
-    - "Blueprint: LIUHAO X v3.0 Definition Lock §3, §112, §19, §20"
+    - "Blueprint: JARVIS X v3.0 Definition Lock §3, §112, §19, §20"
     - "Phase Gates: Phase 2 completion → Phase 3 entry per Definition Lock"
     - "Workstream DAG: C → F → E serial; B, G, J parallel"
     - "Evidence: All state changes backed by tool output, not description"

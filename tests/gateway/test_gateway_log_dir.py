@@ -25,7 +25,7 @@ def test_display_host_maps_wildcards_but_keeps_real_addresses():
 
 def test_resolve_log_dir_reads_absolute_handler_filename(tmp_path):
     data_logs = tmp_path / "data" / "logs"
-    config = {"handlers": {"file": {"filename": str(data_logs / "liuhao.log")}}}
+    config = {"handlers": {"file": {"filename": str(data_logs / "jarvis.log")}}}
     assert entry.resolve_log_dir(config) == data_logs
 
 
@@ -74,13 +74,13 @@ def test_main_creates_only_the_configured_log_dir(monkeypatch, tmp_path):
 
     monkeypatch.setattr(entry.uvicorn, "Config", _NoopConfig)
     monkeypatch.setattr(entry.uvicorn, "Server", _NoRunServer)
-    monkeypatch.setenv("LIUHAO_LOG_CONFIG", str(config_path))
+    monkeypatch.setenv("JARVIS_LOG_CONFIG", str(config_path))
     monkeypatch.setenv("HOST", "127.0.0.1")
     monkeypatch.setenv("PORT", "18080")
     # 单实例锁按数据目录生效：这里用临时目录，避免与同机真实/并行测试的实例抢锁。
-    monkeypatch.setenv("LIUHAO_INSTANCE_ROOT", str(tmp_path / "instance"))
+    monkeypatch.setenv("JARVIS_INSTANCE_ROOT", str(tmp_path / "instance"))
     # 记录原值：main() 会直接写这个变量，避免泄漏到同进程的其它用例。
-    monkeypatch.setenv("LIUHAO_LISTEN_HOST", "sentinel")
+    monkeypatch.setenv("JARVIS_LISTEN_HOST", "sentinel")
 
     assert entry.main() == 0
     assert data_logs.is_dir()

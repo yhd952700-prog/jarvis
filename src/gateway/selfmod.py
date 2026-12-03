@@ -2,7 +2,7 @@
 
 把已有的 :class:`src.selfmod.service.SelfModService` 接进网关，Owner 专属：
 
-    提议 → 副本上跑测试 → Joseph 点确认 → 合入 → 备份 → 可回滚
+    提议 → 副本上跑测试 → Hughes 点确认 → 合入 → 备份 → 可回滚
 
 * **一次只改一个小地方**：一个提案只含一个文件、内容 ≤ 20KB；
 * **先只允许改前端文案/样式类非关键文件**（一期 allowlist，见
@@ -19,7 +19,7 @@
 * **合入前 Git 快照备份**：``git stash create``（只产生一个悬空提交
   对象，不改分支、不提交）+ 记 HEAD；合入本身先由服务做文件级备份，
   改坏自动回滚（G12 应用后校验不过即恢复）；
-* **默认状态是「等确认」**：Joseph 在睡觉，网关绝不自动合入 —— 没有
+* **默认状态是「等确认」**：Hughes 在睡觉，网关绝不自动合入 —— 没有
   任何定时/自动调用 finalize 的路径，合入只发生在他亲手点的那一次
   ``POST .../finalize`` 上。
 """
@@ -210,7 +210,7 @@ def _service() -> SelfModService:
     root = data_root()
     state_dir = (root / ".selfmod-state") if root is not None else (workspace / ".selfmod-state")
     # allow_promote=True 只是「合入端点能工作」的前提；合入本身仍要
-    # PASSED + promote token + 证据件三道关，且只由 Joseph 亲手触发。
+    # PASSED + promote token + 证据件三道关，且只由 Hughes 亲手触发。
     return SelfModService(workspace, state_dir=state_dir, allow_promote=True)
 
 
@@ -416,7 +416,7 @@ def finalize(
 ) -> Dict[str, Any]:
     """合入：Git 快照 → 文件备份 → 应用 → G12 校验（不过自动回滚）。
 
-    只有 Joseph 亲手调这一步才会合入；没有自动合入的路径。
+    只有 Hughes 亲手调这一步才会合入；没有自动合入的路径。
     """
     _require_owner(principal)
     workspace = Path(__file__).resolve().parents[2]

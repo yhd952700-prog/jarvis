@@ -124,7 +124,7 @@ def _guidance(port: int | None) -> list[str]:
         "当前网络的「网络配置文件」改为「专用网络」。",
         "仍不通时，用**你自己**打开的管理员 PowerShell 执行下面这条放行命令"
         "（本工具不会替你执行）：",
-        f'  New-NetFirewallRule -DisplayName "LiuHao LAN {port_text}" -Direction Inbound '
+        f'  New-NetFirewallRule -DisplayName "Jarvis LAN {port_text}" -Direction Inbound '
         f"-Protocol TCP -LocalPort {port_text} -Action Allow -Profile Private",
         "公司/学校网络可能做了客户端隔离（AP isolation），需联系网管放行同一网段互访。",
     ]

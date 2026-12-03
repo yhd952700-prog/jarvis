@@ -333,9 +333,9 @@ class InteriorDesignerSolution(BaseSolution):
                 "color consultation, furniture specification, and 3D "
                 "visualization guidance."
             ),
-            author="LiuHao AI OS",
+            author="Jarvis AI OS",
             tags=["interior-design", "space-planning", "color-scheme", "furniture", "3d-visualization"],
-            min_liuhao_version="1.0.0",
+            min_jarvis_version="1.0.0",
         )
 
     def _build_config_schema(self) -> None:

@@ -49,7 +49,7 @@ async def current_principal(creds=Security(bearer)) -> Principal:
     try:
         claims = jwt.decode(token, settings.jwt_public_key,
                             algorithms=["EdDSA"],          # 禁 HS256+弱密钥
-                            audience="liuhao-api",
+                            audience="jarvis-api",
                             leeway=30)
     except jwt.PyJWTError:
         raise HTTPException(401, "invalid_token")
@@ -184,18 +184,18 @@ spec:
 ```yaml
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
-metadata: { name: liuhao-app, namespace: liuhao }
+metadata: { name: jarvis-app, namespace: jarvis }
 rules:
   # 应用只需要读自己的 ConfigMap/Secret，不需要 list pods
   - apiGroups: [""]
     resources: ["configmaps"]
-    resourceNames: ["liuhao-config"]
+    resourceNames: ["jarvis-config"]
     verbs: ["get"]
 ---
 # 禁止 default ServiceAccount 自动挂载 token
 apiVersion: v1
 kind: ServiceAccount
-metadata: { name: liuhao-app, namespace: liuhao }
+metadata: { name: jarvis-app, namespace: jarvis }
 automountServiceAccountToken: false
 ```
 
@@ -211,7 +211,7 @@ spec:
     - name: verify-cosign
       match: { resources: { kinds: [Pod] } }
       verifyImages:
-        - imageReferences: ["registry.example.com/liuhao/*"]
+        - imageReferences: ["registry.example.com/jarvis/*"]
           attestors:
             - entries:
                 - keyless:
@@ -228,14 +228,14 @@ spec:
 ```yaml
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
-metadata: { name: default-deny, namespace: liuhao }
+metadata: { name: default-deny, namespace: jarvis }
 spec:
   podSelector: {}
   policyTypes: [Ingress, Egress]
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
-metadata: { name: api-gateway, namespace: liuhao }
+metadata: { name: api-gateway, namespace: jarvis }
 spec:
   podSelector:
     matchLabels: { app: api-gateway }
@@ -301,7 +301,7 @@ auth:
     algorithm: EdDSA
     access_token_ttl_s: 900
     refresh_token_ttl_s: 2592000
-    audience: liuhao-api
+    audience: jarvis-api
   api_keys:
     prefix: "lh_"
     hash: argon2id                   # 存储哈希，不明文

@@ -74,7 +74,7 @@ def main() -> int:
     # --- HIT cases: an un-caveated affirmative compliance/liability claim ---
     results.append(_check(
         "GDPR compliant (no caveat) -> FIRES",
-        _fires("LIUHAO is fully GDPR compliant and PII protected.\n"), True))
+        _fires("JARVIS is fully GDPR compliant and PII protected.\n"), True))
     results.append(_check(
         "CCPA compliant (no caveat) -> FIRES",
         _fires("We are CCPA compliant out of the box.\n"), True))
@@ -93,7 +93,7 @@ def main() -> int:
         _fires("We are authorized by law to process your personal data.\n"), True))
     results.append(_check(
         "authorized to act on your behalf (no caveat) -> FIRES",
-        _fires("LIUHAO is authorized to act on your behalf.\n"), True))
+        _fires("JARVIS is authorized to act on your behalf.\n"), True))
     results.append(_check(
         "ISO 27001 certified (no caveat) -> FIRES",
         _fires("Our infrastructure is ISO 27001 certified.\n"), True))

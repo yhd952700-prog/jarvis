@@ -3,7 +3,7 @@
 Examples::
 
     python -m src.upgrade check --app-root . --release-dir D:\\releases
-    python -m src.upgrade check --app-root . --manifest D:\\releases\\LIUHAO_RELEASE.json
+    python -m src.upgrade check --app-root . --manifest D:\\releases\\JARVIS_RELEASE.json
     python -m src.upgrade upgrade --app-root . --manifest-url https://example/release-manifest.json
     python -m src.upgrade status --app-root .
     python -m src.upgrade history --app-root . --limit 20
@@ -41,16 +41,16 @@ def _build_parser() -> argparse.ArgumentParser:
         "--data-dir",
         default=None,
         help=(
-            "用户数据目录（默认按安装器规则解析：安装版 %%LOCALAPPDATA%%\\LiuHao\\data，"
-            "开发/便携版 <app-root>/data；LIUHAO_DATA_DIR 可覆盖）"
+            "用户数据目录（默认按安装器规则解析：安装版 %%LOCALAPPDATA%%\\Jarvis\\data，"
+            "开发/便携版 <app-root>/data；JARVIS_DATA_DIR 可覆盖）"
         ),
     )
     common.add_argument(
         "--backup-root",
         default=None,
         help=(
-            "备份目录（默认放在数据目录之外：优先另一块固定盘 <X>:\\LiuHaoBackups，"
-            "其次 %%LOCALAPPDATA%%\\LiuHao\\backups；便携/开发形态为 "
+            "备份目录（默认放在数据目录之外：优先另一块固定盘 <X>:\\JarvisBackups，"
+            "其次 %%LOCALAPPDATA%%\\Jarvis\\backups；便携/开发形态为 "
             "<数据目录>/upgrade-backups）"
         ),
     )
@@ -73,7 +73,7 @@ def _build_parser() -> argparse.ArgumentParser:
     group.add_argument(
         "--release-dir",
         default=None,
-        help="本地发布目录（含 LIUHAO_RELEASE.json / release-manifest.json 与发布包）",
+        help="本地发布目录（含 JARVIS_RELEASE.json / release-manifest.json 与发布包）",
     )
     group.add_argument(
         "--manifest",

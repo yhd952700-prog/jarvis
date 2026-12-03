@@ -12,8 +12,8 @@ import types
 
 import pytest
 
-_TMP = tempfile.mkdtemp(prefix="liuhao_eval_reality_")
-os.environ.setdefault("LIUHAO_WORKSPACE_ROOT", _TMP)
+_TMP = tempfile.mkdtemp(prefix="jarvis_eval_reality_")
+os.environ.setdefault("JARVIS_WORKSPACE_ROOT", _TMP)
 os.environ.setdefault("AUDIT_DB_PATH", os.path.join(_TMP, "audit_store.db"))
 
 from src.ai.agent_runtime import AgentRuntime  # noqa: E402

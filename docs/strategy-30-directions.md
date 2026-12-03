@@ -1,8 +1,8 @@
-# 鎏灏 LIUHAO AI OS — 30 个方向 × 五大中心的战略架构研究
+# 贾维斯 JARVIS AI OS — 30 个方向 × 五大中心的战略架构研究
 
 > 证据口径：本报告只依据本仓库当前真实代码路径与静态检索结果。**未运行服务、未跑测试、未启动 Docker、未做真实 E2E**（遵守本次边界）。因此“已接线”指存在非测试代码的调用路径，不等于运行时已通过验收。
 >
-> 产品形态前提：`start-liuhao.bat` 双击启动、单进程单端口、网关直接服务 `apps/console/console/dist`、本地 SQLite 持久化、可接本地 Ollama。默认不要求 Docker、外部数据库、常驻云服务、用户运维。凡与此冲突的方向，矩阵中明确标注。
+> 产品形态前提：`start-jarvis.bat` 双击启动、单进程单端口、网关直接服务 `apps/console/console/dist`、本地 SQLite 持久化、可接本地 Ollama。默认不要求 Docker、外部数据库、常驻云服务、用户运维。凡与此冲突的方向，矩阵中明确标注。
 
 ---
 
@@ -21,7 +21,7 @@
 
 ### 0.2 现阶段做了能立刻提升可用性的（4 项）
 
-1. **知识闭环（方向 3）**：后端 `src/knowledge/documents.py` + `vector_store.py` + `embedding.py` 已是真实链路，但控制台“知识中心”只是 OpenAPI 端点列表（`apps/console/console/src/pages/Directory.tsx:489`），没有入库/检索界面；`/v1/chat` 与 AgentRuntime 也没有把知识检索结果注入上下文。补一块 UI + 一条检索注入，收益最大。依赖：可用了的 embedding provider（当前靠 `LIUHAO_EMBEDDING_*` 环境变量，模型管理页不配置 embedding，见 `src/knowledge/embedding.py:345`）。
+1. **知识闭环（方向 3）**：后端 `src/knowledge/documents.py` + `vector_store.py` + `embedding.py` 已是真实链路，但控制台“知识中心”只是 OpenAPI 端点列表（`apps/console/console/src/pages/Directory.tsx:489`），没有入库/检索界面；`/v1/chat` 与 AgentRuntime 也没有把知识检索结果注入上下文。补一块 UI + 一条检索注入，收益最大。依赖：可用了的 embedding provider（当前靠 `JARVIS_EMBEDDING_*` 环境变量，模型管理页不配置 embedding，见 `src/knowledge/embedding.py:345`）。
 2. **本地排程器（方向 8/20）**：目标执行链是真的，但除审计链 checkpoint 外没有通用任务调度（`src/reliability/checkpointer.py` 只调度审计检查点，不调度用户任务；全仓无 `taskiq/apscheduler/cron` 生产调用）。没有“每天/每周自动执行”，自动化工作流就只是手动触发。补一个进程内、SQLite 持久化的最小排程器即可复用现有 Goal 链。
 3. **备份/恢复/导出（方向 28/23）**：`scripts/ops/backup.py` 有真实加密归档能力，但文件头明确写 “a CLI but no production caller wired”；控制台无入口。对单机个人数据产品，这是信任底座。
 4. **产物索引与执行回溯（方向 26/7）**：`file_write` 真实写工作区，`src/gateway/files.py` 只读浏览已存在，但缺“按目标/按员工聚合产物”的索引；用户看得到文件，却难以从目标反查产物。
@@ -32,7 +32,7 @@
 
 ### 0.4 技术上做不到、或做了有法律/安全风险的
 
-- **电脑自主操作（6）**：仓库有两层：`src/ai/host_command/` 的授权管线与 `src/ai/world_interface_shell_gate.py`；以及 `src/automation/` 的三重闸门、确认票据（SQLite）、急停、守卫、审计。**接线点是真的**——`src/ai/tools/kernel_tools.py:369` 的 `build_automation_tools` 被 `src/ai/liuhao.py:202` 的 `make_tools` 调用；但 `src/automation/tools.py:59-65` 在三闸未全开时返回 `[]`（`gate.py:15-20` 的 `LIUHAO_AUTOMATION_ENABLED` / `LIUHAO_AUTOMATION_BACKEND`），且 `src/automation/backends/` 只有 `fake.py`（文件头写明“不接触真实屏幕/键鼠”）。所以准确说法是：**接了线，但默认可用工具数为 0，执行后端是假的**。真正开放 OS 级控制需要用户授权、持续权限与不可运维的故障面，安全上不可接受。
+- **电脑自主操作（6）**：仓库有两层：`src/ai/host_command/` 的授权管线与 `src/ai/world_interface_shell_gate.py`；以及 `src/automation/` 的三重闸门、确认票据（SQLite）、急停、守卫、审计。**接线点是真的**——`src/ai/tools/kernel_tools.py:369` 的 `build_automation_tools` 被 `src/ai/jarvis.py:202` 的 `make_tools` 调用；但 `src/automation/tools.py:59-65` 在三闸未全开时返回 `[]`（`gate.py:15-20` 的 `JARVIS_AUTOMATION_ENABLED` / `JARVIS_AUTOMATION_BACKEND`），且 `src/automation/backends/` 只有 `fake.py`（文件头写明“不接触真实屏幕/键鼠”）。所以准确说法是：**接了线，但默认可用工具数为 0，执行后端是假的**。真正开放 OS 级控制需要用户授权、持续权限与不可运维的故障面，安全上不可接受。
 - **AI 软件工厂（7）的“任意仓库自动改代码/跑测试/提 PR”**：当前只有受限 Python 计算与工作区写文件；放开等于供应链与任意代码执行风险。
 - **金融建议/交易（17）**：需要实时行情、券商接口与合规定位，产品形态与法律责任都不成立（法律责任边界为 HUMAN DECISION REQUIRED，本项目尚无已实现的责任/合规框架，TBD）。
 - **医疗/法律建议（18/行业模板）**：`solutions/industry/{healthcare,legal}` 只有测试可导入的模板，不能作为产品能力露出。
@@ -43,7 +43,7 @@
 
 ### 0.5 五大中心：应做信息架构，不应拆成五套系统
 
-**结论：只做 IA（信息架构）+ 命名 + 权限边界，不新建五套后端。** 理由：当前是一个进程、一个主库 `liuhao_ai_os.db` 加若干模块库、一套 JWT/审计、一套 SQLite；拆成五套意味着五套部署、五个库、五份迁移、五套备份、五个鉴权面，直接违反“不要求 Docker/外部数据库/运维”。五个中心之间的边界也不干净：知识会被执行链消费，安全要拦执行，进化要评估执行。
+**结论：只做 IA（信息架构）+ 命名 + 权限边界，不新建五套后端。** 理由：当前是一个进程、一个主库 `jarvis_ai_os.db` 加若干模块库、一套 JWT/审计、一套 SQLite；拆成五套意味着五套部署、五个库、五份迁移、五套备份、五个鉴权面，直接违反“不要求 Docker/外部数据库/运维”。五个中心之间的边界也不干净：知识会被执行链消费，安全要拦执行，进化要评估执行。
 
 ---
 
@@ -53,29 +53,29 @@
 
 | # | 方向 | 现有实现与真实路径 | 完成度 | 与单机产品形态冲突 | 建议 |
 |---|---|---|---|---|---|
-| 1 | 通用智能与认知架构 | `src/ai/liuhao.py`（人格助手/工具/画像注入）、`src/ai/providers.py`（真实 Provider）、`src/ai/model_router.py`（任务路由，接 `src/model_gateway`）、`src/ai/planner/`、`src/ai/reasoning/`、`src/ai/agent_runtime.py`、`src/kernels/context/` | 真有（工程能力）；“统一认知架构”理论层不存在 | 否 | 做（继续加固；不新造认知理论） |
+| 1 | 通用智能与认知架构 | `src/ai/jarvis.py`（人格助手/工具/画像注入）、`src/ai/providers.py`（真实 Provider）、`src/ai/model_router.py`（任务路由，接 `src/model_gateway`）、`src/ai/planner/`、`src/ai/reasoning/`、`src/ai/agent_runtime.py`、`src/kernels/context/` | 真有（工程能力）；“统一认知架构”理论层不存在 | 否 | 做（继续加固；不新造认知理论） |
 | 2 | 多智能体协作 | `src/ai/collaboration.py`、`committee.py`、`blackboard.py`、`organization.py`、`employee.py`、`agent_factory.py`；生产侧 `src/gateway/ai_management.py` 只用 `EmployeeStore` 与 AgentRuntime 的单员工 resolver。`committee`/`blackboard` 无任何非测试引用 | 半成品（单智能体真，多智能体编排未接线） | 否 | 缓（先做 2–3 角色审查链，不做组织仿真） |
 | 3 | 长期记忆与知识图谱 | `src/kernels/memory/`（SQLite、L1/L2、WAL）、`src/knowledge/documents.py`（真实 chunk→embedding→vector）、`src/knowledge/vector_store.py`、`src/ai/conversation_store.py`、`src/ai/personal_context.py`；KG 侧 `src/ai/memory/semantic_network.py` 仅测试引用 | 半成品（记忆/RAG 后端真，KG 未接线；无 UI；未注入对话） | 否 | 做（仅 RAG/记忆闭环；KG 只做设计） |
 | 4 | 自主研究与科学发现 | 无任何实现；全仓无 `arxiv`/论文/假设/实验闭环，只有 `scripts/verify_*` 验证脚本与 `oss-ecosystem/state/*.json` 扫描快照 | 无 | 是（需常驻检索与外部论文源） | 只做设计 |
 | 5 | 多模态智能 | `src/ai/perception.py` 只有文本感知；图像/音频/视频是显式“not implemented”占位（同文件注释 `modality understanding not implemented`）。`src/ai/providers.py` 有 `supports_vision` 标志，但 chat/agent 不接收图像。`plugins/{image,audio,video}` 只做本地文件处理且未加载 | 假实现 | 条件冲突（本地需 GPU；云端需外部 API） | 缓（先做截图→vision provider 的单向输入） |
-| 6 | 电脑自主操作 | `src/automation/`（gate/guard/confirm/estop/audit/tools + `backends/fake.py`；文件头明确“本轮只有 fake；真实后端在下一轮接入”，默认三重关闭）、`src/ai/host_command/{broker,policy,approval,harness}.py`、`src/ai/world_interface.py`、`world_interface_shell_gate.py`。接线点真实（`src/ai/tools/kernel_tools.py:369` ← `src/ai/liuhao.py:202` 的 `make_tools`），但 `src/automation/tools.py:59-65` 在三闸未全开时返回空列表，唯一后端是 `fake.py`；无 gateway 路由、无真实屏幕/浏览器控制 | 假实现（安全地基真，执行后端 fake） | 是（OS 级权限/不可运维/安全） | 不做（保留地基，不接真实后端） |
+| 6 | 电脑自主操作 | `src/automation/`（gate/guard/confirm/estop/audit/tools + `backends/fake.py`；文件头明确“本轮只有 fake；真实后端在下一轮接入”，默认三重关闭）、`src/ai/host_command/{broker,policy,approval,harness}.py`、`src/ai/world_interface.py`、`world_interface_shell_gate.py`。接线点真实（`src/ai/tools/kernel_tools.py:369` ← `src/ai/jarvis.py:202` 的 `make_tools`），但 `src/automation/tools.py:59-65` 在三闸未全开时返回空列表，唯一后端是 `fake.py`；无 gateway 路由、无真实屏幕/浏览器控制 | 假实现（安全地基真，执行后端 fake） | 是（OS 级权限/不可运维/安全） | 不做（保留地基，不接真实后端） |
 | 7 | AI 软件工厂 | `src/ai/tools_local.py`（受限 Python + 工作区写文件）、`src/plugins/sandbox/backends/restricted_python_backend.py`、`src/ai/workspace.py`、`src/gateway/files.py`；无仓库编辑/测试运行/git/PR；`src/integrations/github_adapter.py` 无实例化方 | 半成品（仅最小产物生成） | 否（限沙箱内可做；放开即风险） | 缓（只做“生成+校验”单文件工作流） |
 | 8 | 自动化工作流 | 真实引擎在 `src/ai/goal_task_graph.py` + `src/ai/agent_runtime.py`；`src/gateway/ai_management.py` 提供 goals 创建/停止/重规划与只读 workflows；控制台有 `CreateGoalForm`/`GoalActionButtons`（`OperatorControls.tsx`）。`src/workflow/workflow.py` 是显式占位；`langgraph_workflow.py` 未接生产；无通用任务调度器（仅 `src/reliability/checkpointer.py` 调度审计检查点） | 真有（手动执行链）；缺排程与工作流模板 | 否 | 做（补进程内排程 + 模板） |
 | 9 | 全球信息情报 | 顶层 `plugins/rss`、`plugins/web_scraper` 等 61 个插件目录**未被运行时加载**（`src/plugins/manager.py` 默认扫描 `src/plugins`）；无调度器、无持续采集；`oss-ecosystem` 是离线扫描，不是情报流 | 无（产品层） | 是（需常驻采集/云服务） | 缓（只做本地订阅摘要，不做情报平台） |
 | 10 | 数字孪生与仿真 | 无任何实现；全仓关键词仅命中 `docs/` 与 `oss-ecosystem/intents.yaml`、`state/*.json` 的扫描清单，`src/` 无仿真引擎 | 无 | 是（需物理模型/传感器/仿真环境） | 不做 |
 | 11 | 物联网 | 无任何实现；`src/` 无 MQTT/Modbus/OPC-UA/Zigbee 代码 | 无 | 是（需设备与现场运维） | 不做 |
 | 12 | 机器人与具身智能 | 无任何实现；无 ROS/`rclpy`/Gazebo/运动控制代码 | 无 | 是（需硬件、安全认证） | 不做 |
-| 13 | 云端与边缘计算 | `deploy/cloud/`（源码副本）、`docker-compose.yml`、`Dockerfile*`、部署脚本；`start-liuhao.bat` 默认完全不依赖 Docker | 半成品（部署物料） | 条件冲突（作为默认形态冲突；作为可选出口不冲突） | 只做设计 |
+| 13 | 云端与边缘计算 | `deploy/cloud/`（源码副本）、`docker-compose.yml`、`Dockerfile*`、部署脚本；`start-jarvis.bat` 默认完全不依赖 Docker | 半成品（部署物料） | 条件冲突（作为默认形态冲突；作为可选出口不冲突） | 只做设计 |
 | 14 | 空间智能 | 无任何实现；无 GIS/地图/点云/3D 场景代码 | 无 | 是（需空间数据/GPU/硬件） | 不做 |
 | 15 | 工业自动化 | 无任何实现；无 PLC/SCADA/OPC-UA/产线协议代码 | 无 | 是（需工业设备与安全认证） | 不做 |
 | 16 | 企业管理智能体 | 内部：`src/gateway/ai_management.py`（员工/目标/暂停/恢复）、`src/ai/employee_store.py`、`src/gateway/projects.py`、审批/审计。外部：`src/integrations/*_adapter.py` 无注册表消费方；控制台 `BusinessCenter` 明确写“没有接入真实账本数据源”（`Directory.tsx:477`） | 真有（内部运营）/半成品（外部系统） | 否（内部）；外部需 SaaS 账号 | 做（内部）；外部只做设计 |
 | 17 | 金融经济分析 | `src/ai/economy.py`（Budget/Billing/Economy，真实算术）接入 `src/ai/agent_factory.py` 做员工 token 成本；无行情/持仓/账本；`solutions/industry/financial/*` 仅测试；`src/integrations/stripe_adapter.py` 无消费方；控制台无财务页 | 半成品（仅 token 成本） | 条件冲突（行情/合规需外部服务） | 缓（只做成本账本） |
 | 18 | 个性化教育 | `solutions/industry/education/tutor.py` 等 38 个行业模板仅被 `tests/test_all_industry_solutions.py` 导入；`src/ai/domain_templates.py` 是权限域模板，不是教学模板；无学生模型/课程/进度 | 假实现 | 否 | 不做 |
 | 19 | 创意生产 | 顶层 `plugins/image`（缩放/裁剪/EXIF 等文件处理，非生成）、`plugins/audio`、`plugins/video`，均未加载；无 TTS/STT/图像生成执行路径（`src/model_gateway/model_registry_extended.py` 仅有 `IMAGE_GENERATION` 枚举） | 假实现 | 条件冲突（生成需 GPU/云 API） | 不做 |
-| 20 | 个人数字生活管理 | `src/ai/personal_context.py`（KAREN SQLite 画像，真实）、`src/ai/conversation_store.py`、`src/ai/liuhao.py:523` 注入画像摘要、`src/gateway/files.py`；无日历/待办/提醒运行时；`plugins/calendar` 等未加载；无排程 | 半成品 | 否 | 做（KAREN 已有，补提醒/日程） |
+| 20 | 个人数字生活管理 | `src/ai/personal_context.py`（KAREN SQLite 画像，真实）、`src/ai/conversation_store.py`、`src/ai/jarvis.py:523` 注入画像摘要、`src/gateway/files.py`；无日历/待办/提醒运行时；`plugins/calendar` 等未加载；无排程 | 半成品 | 否 | 做（KAREN 已有，补提醒/日程） |
 | 21 | 分布式系统 | `src/distribution/coordination.py`、`lock.py`、`election.py`、`msg_bus.py`、`bus_backends.py`；`src/kernels/execution/fence.py` 使用 file backend 做执行围栏。无多节点部署、无集群调度 API | 半成品（局部真，集群层无） | 是（多节点/外部协调服务） | 只做设计 |
 | 22 | 网络安全与数字身份 | `src/security/`（20 个模块：JWT/RBAC/加密/审计）、`src/kernels/{identity,trust,policy,security,audit}`、`src/gateway/{identity,trust,audit,policy}.py`、审批中心 `ApprovalCenter`；无外部 IdP/KYC | 真有（本地身份/权限/信任）；外部身份无 | 否 | 做 |
-| 23 | 数据基础设施 | `alembic/versions` 6 个迁移 + `liuhao_ai_os.db`；另有 `audit_store.db`、`conversation_store.db`、`memory_store.db`、`personal_context.db`、`data/model_registry.sqlite3`、`data/human_identities.sqlite3`、`.liuhao_jwt_revocation.db`，以及 `src/intel` 独立的 `data/intel/osi_intel.db`；`src/storage/`、`src/pipelines/` 为库；目标历史另落 JSON（`.liuhao_goals.json`），不在 SQLite | 真有（单机 SQLite）；无仓库/ETL/流式 | 条件冲突（数据仓库需外部 DB/运维） | 做（收口路径与备份，不做仓库） |
+| 23 | 数据基础设施 | `alembic/versions` 6 个迁移 + `jarvis_ai_os.db`；另有 `audit_store.db`、`conversation_store.db`、`memory_store.db`、`personal_context.db`、`data/model_registry.sqlite3`、`data/human_identities.sqlite3`、`.jarvis_jwt_revocation.db`，以及 `src/intel` 独立的 `data/intel/osi_intel.db`；`src/storage/`、`src/pipelines/` 为库；目标历史另落 JSON（`.jarvis_goals.json`），不在 SQLite | 真有（单机 SQLite）；无仓库/ETL/流式 | 条件冲突（数据仓库需外部 DB/运维） | 做（收口路径与备份，不做仓库） |
 | 24 | 自适应与持续优化 | `src/kernels/evaluation/` 被 AgentRuntime 调用（真实评估）；`src/feedback/feedback_service.py` 用内存 `dict` 且 API 未挂载；`src/ai/evolution.py` 仅测试引用；`src/mlops/` 无生产调用方 | 半成品（评估真，反馈/进化假） | 否 | 缓（先持久化反馈与评估集） |
 | 25 | 开源技术情报 | `src/intel/`（scanner/github_client/licenses/proposals/report/store，SQLite `data/intel/osi_intel.db`，CLI `python -m src.intel`，只给建议不自动动手）、`oss-ecosystem/pipeline/oss_radar.py`、`oss-ecosystem/state/scan-*.json`（快照时间 2026-09）、`oss-registry.yaml`、`docs/oss-radar/*`；无控制台/无调度 | 真有（CLI + SQLite） | 否（按需联网） | 缓（保留 CLI，不产品化） |
 | 26 | 数字资产管理 | `src/gateway/files.py` 只读浏览、`src/ai/workspace.py` 写文件、`apps/console/src/pages/Files.tsx`；无资产目录/版本/权限/检索 | 半成品（只读文件面） | 否 | 缓（只做产物索引，不做 DAM） |
@@ -92,7 +92,7 @@
 
 #### Intelligence Center（智能中枢）
 
-- **天然属于它的模块**：`src/ai/liuhao.py`、`src/ai/providers.py`、`src/ai/model_router.py`、`src/ai/planner/`、`src/ai/reasoning/`、`src/ai/agent_factory.py`、`src/ai/conversation_store.py`、`src/ai/personal_context.py`；网关 `src/gateway/chat.py`、`src/gateway/models.py`；控制台 `Workbench`、`Overview`、`Directory`、`ModelManager`。
+- **天然属于它的模块**：`src/ai/jarvis.py`、`src/ai/providers.py`、`src/ai/model_router.py`、`src/ai/planner/`、`src/ai/reasoning/`、`src/ai/agent_factory.py`、`src/ai/conversation_store.py`、`src/ai/personal_context.py`；网关 `src/gateway/chat.py`、`src/gateway/models.py`；控制台 `Workbench`、`Overview`、`Directory`、`ModelManager`。
 - **只做归位与命名能否成立**：**能**。它是一个真实的“对话 + 规划 + Provider + 人格”能力集合，改名不会掏空。
 - **真独立建设缺什么/成本/值不值**：缺统一多模态、模型生命周期管理、评测与路由策略；成本大，且会与现有 Provider 管理重复。**不值得独立成服务**。
 
@@ -155,11 +155,11 @@
 
 1. **知识闭环：入库 UI + 检索 + 对话注入（方向 3）**
    - 为什么：后端 `documents.py`→chunk→embedding→SQLite 向量库已是真实链路，只缺产品面与消费端；这是“知识中心”从空壳变可用的唯一捷径。
-   - 依赖：embedding provider 配置（当前仅 env：`LIUHAO_EMBEDDING_PROVIDER/MODEL`）；`/v1/knowledge/documents`、`/v1/knowledge/search`；`src/ai/liuhao.py` 的 system prompt 注入点。
+   - 依赖：embedding provider 配置（当前仅 env：`JARVIS_EMBEDDING_PROVIDER/MODEL`）；`/v1/knowledge/documents`、`/v1/knowledge/search`；`src/ai/jarvis.py` 的 system prompt 注入点。
 
 2. **进程内排程器：定时/循环 Goal（方向 8/20）**
    - 为什么：Goal 执行链真实，但除审计链 checkpoint 外没有通用任务调度（全仓无 taskiq/apscheduler 生产调用）；没有它，“自动化工作流/个人助理”都只能手动点。
-   - 依赖：`POST /v1/goals`、Goal 状态持久化（当前历史落 `.liuhao_goals.json`）、单进程生命周期；注意不要引入外部队列/Redis。
+   - 依赖：`POST /v1/goals`、Goal 状态持久化（当前历史落 `.jarvis_goals.json`）、单进程生命周期；注意不要引入外部队列/Redis。
 
 3. **备份/恢复/导出一键化（方向 28/23）**
    - 为什么：`scripts/ops/backup.py` 能力真实但无生产调用；单机个人数据产品必须有“可带走、可恢复”。
@@ -219,7 +219,7 @@
 
 - **HA 集群/多节点复制（28 的集群层）**：需要多机、外部协调与运维；单机只做备份/恢复。
 - **数据仓库/流式数据平台（23 的平台层）**：需要外部 DB/集群；单机 SQLite 足够。
-- **默认 Docker/云依赖（13 的默认形态）**：`start-liuhao.bat` 的单进程单端口是产品承诺；云部署只能作为可选出口。
+- **默认 Docker/云依赖（13 的默认形态）**：`start-jarvis.bat` 的单进程单端口是产品承诺；云部署只能作为可选出口。
 
 ---
 
@@ -236,7 +236,7 @@
 9. **审计证据链的外部锚定/防篡改强度未验证**：`audit_store.db` 真实存在且为 32MB，但 HC-01 外部锚定未在本轮核验。
 10. **`oss-ecosystem/state` 快照时间为 2026-09-13，相对当前 2026-11-06 已过期**；其结论不能当作当前开源生态事实。
 11. **SDK 10 种语言的构建/发布状态未验证**：只确认源码与测试存在，未执行各语言构建。
-12. **`src/automation` / `src/intel` / `src/desktop` 的运行时状态未验证**：`src/automation` 有真实接线点（`src/ai/tools/kernel_tools.py:369` ← `src/ai/liuhao.py:202`），但三闸默认关闭、只有 fake 后端，因此默认可用工具数为 0（未实跑确认）；`src/intel` 与 `src/desktop` 是 CLI（`python -m src.intel` / `python -m src.desktop`），未确认是否被 `start-liuhao.bat` 或托盘入口实际调用。静态检索未发现非测试导入。
+12. **`src/automation` / `src/intel` / `src/desktop` 的运行时状态未验证**：`src/automation` 有真实接线点（`src/ai/tools/kernel_tools.py:369` ← `src/ai/jarvis.py:202`），但三闸默认关闭、只有 fake 后端，因此默认可用工具数为 0（未实跑确认）；`src/intel` 与 `src/desktop` 是 CLI（`python -m src.intel` / `python -m src.desktop`），未确认是否被 `start-jarvis.bat` 或托盘入口实际调用。静态检索未发现非测试导入。
 13. **“无任何实现”的判断基于关键词与目录检索**：不排除以其他命名隐藏的实现；已尽量覆盖 `src/` 与仓库根，但未逐一人工通读 433 个 `src/*.py`。
 
 ---
@@ -291,9 +291,9 @@ Get-ChildItem src/automation/backends -Name      # 只有 fake.py
 ```
 
 再读 `src/automation/gate.py:15-20` 与 `tools.py:59-65`：三闸
-（`LIUHAO_AUTOMATION_ENABLED` / `LIUHAO_AUTOMATION_BACKEND` / 主体类型）默认全关，
+（`JARVIS_AUTOMATION_ENABLED` / `JARVIS_AUTOMATION_BACKEND` / 主体类型）默认全关，
 `build_automation_tools` 直接返回 `[]`。
-**判定：接线点真实（`src/ai/liuhao.py:202` 的 `make_tools` → `kernel_tools.py:369`），
+**判定：接线点真实（`src/ai/jarvis.py:202` 的 `make_tools` → `kernel_tools.py:369`），
 但默认可用工具数为 0，执行后端是假的。** 这属于“接了线但不可用”，
 不能写成“没有调用方”——两种说法的修复方向完全不同。
 

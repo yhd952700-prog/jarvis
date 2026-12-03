@@ -1,5 +1,5 @@
 """
-Python SDK 基础使用 - LiuHao AI OS SDK 示例
+Python SDK 基础使用 - Jarvis AI OS SDK 示例
 
 本示例演示 Python SDK 的基础使用：
 1. 客户端初始化
@@ -11,7 +11,7 @@ Python SDK 基础使用 - LiuHao AI OS SDK 示例
     python examples/sdk/python_basic_usage.py
 
 注意：这是 SDK 使用示例，展示 API 调用方式。
-实际使用需要运行 LiuHao AI OS 服务端。
+实际使用需要运行 Jarvis AI OS 服务端。
 """
 
 import sys
@@ -23,14 +23,14 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "src"))
 
 
 # ======================================================================
-# LiuHao 客户端（SDK 风格）
+# Jarvis 客户端（SDK 风格）
 # ======================================================================
 
-class LiuHaoClient:
+class JarvisClient:
     """
-    LiuHao AI OS Python SDK 客户端。
+    Jarvis AI OS Python SDK 客户端。
 
-    提供对 LiuHao AI OS API 的封装，支持：
+    提供对 Jarvis AI OS API 的封装，支持：
     - Agent 管理
     - 记忆系统操作
     - 知识库操作
@@ -47,8 +47,8 @@ class LiuHaoClient:
             base_url: API 基础 URL
             timeout: 请求超时时间（秒）
         """
-        self.api_key = api_key or os.environ.get("LIUHAO_API_KEY", "")
-        self.base_url = base_url or os.environ.get("LIUHAO_BASE_URL",
+        self.api_key = api_key or os.environ.get("JARVIS_API_KEY", "")
+        self.base_url = base_url or os.environ.get("JARVIS_BASE_URL",
                                                    "http://localhost:8000/api/v1")
         self.timeout = timeout
 
@@ -69,7 +69,7 @@ class LiuHaoClient:
     class AgentsAPI:
         """Agent 相关 API。"""
 
-        def __init__(self, client: "LiuHaoClient"):
+        def __init__(self, client: "JarvisClient"):
             self.client = client
 
         def create(self, name: str, role: str = "general",
@@ -216,7 +216,7 @@ class LiuHaoClient:
     class MemoryAPI:
         """记忆系统相关 API。"""
 
-        def __init__(self, client: "LiuHaoClient"):
+        def __init__(self, client: "JarvisClient"):
             self.client = client
 
         def add(self, content: str, memory_type: str = "semantic",
@@ -348,7 +348,7 @@ class LiuHaoClient:
     class KnowledgeAPI:
         """知识库相关 API。"""
 
-        def __init__(self, client: "LiuHaoClient"):
+        def __init__(self, client: "JarvisClient"):
             self.client = client
 
         def add_document(self, title: str, content: str,
@@ -490,9 +490,9 @@ def demo_client_init():
 
     # 方式 1: 直接传参
     print("方式 1：直接传入参数")
-    client1 = LiuHaoClient(
+    client1 = JarvisClient(
         api_key="your-api-key-here",
-        base_url="https://api.liuhao.example.com/v1",
+        base_url="https://api.jarvis.example.com/v1",
         timeout=30,
     )
     print(f"  Base URL: {client1.base_url}")
@@ -503,10 +503,10 @@ def demo_client_init():
     # 方式 2: 使用环境变量
     print("方式 2：使用环境变量")
     print("  设置环境变量:")
-    print("    LIUHAO_API_KEY=your-api-key")
-    print("    LIUHAO_BASE_URL=https://api.liuhao.example.com/v1")
+    print("    JARVIS_API_KEY=your-api-key")
+    print("    JARVIS_BASE_URL=https://api.jarvis.example.com/v1")
     print()
-    client2 = LiuHaoClient()
+    client2 = JarvisClient()
     print(f"  模式: {'模拟' if client2._mock_mode else '真实API'}")
 
     print()
@@ -517,7 +517,7 @@ def demo_client_init():
 # 示例 2: Agent 操作
 # ======================================================================
 
-def demo_agent_operations(client: LiuHaoClient):
+def demo_agent_operations(client: JarvisClient):
     """
     演示 Agent 相关操作。
     """
@@ -589,7 +589,7 @@ def demo_agent_operations(client: LiuHaoClient):
 # 示例 3: 记忆操作
 # ======================================================================
 
-def demo_memory_operations(client: LiuHaoClient):
+def demo_memory_operations(client: JarvisClient):
     """
     演示记忆系统相关操作。
     """
@@ -657,7 +657,7 @@ def demo_memory_operations(client: LiuHaoClient):
 # 示例 4: 知识库操作
 # ======================================================================
 
-def demo_knowledge_operations(client: LiuHaoClient):
+def demo_knowledge_operations(client: JarvisClient):
     """
     演示知识库相关操作。
     """
@@ -671,7 +671,7 @@ def demo_knowledge_operations(client: LiuHaoClient):
     docs = [
         ("产品使用手册", "本产品是一个 AI 助手平台，支持多智能体协作...",
          "产品文档", ["使用指南", "入门"]),
-        ("API 参考", "LiuHao AI OS 提供 RESTful API 接口...",
+        ("API 参考", "Jarvis AI OS 提供 RESTful API 接口...",
          "开发者文档", ["API", "开发"]),
         ("常见问题 FAQ", "Q: 如何重置密码？A: 在登录页点击忘记密码...",
          "帮助中心", ["FAQ", "常见问题"]),
@@ -722,7 +722,7 @@ def demo_knowledge_operations(client: LiuHaoClient):
 def main():
     """运行所有 SDK 基础示例。"""
     print("\n" + "█" * 60)
-    print("  LiuHao AI OS - Python SDK 基础使用")
+    print("  Jarvis AI OS - Python SDK 基础使用")
     print("█" * 60)
 
     try:

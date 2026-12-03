@@ -1,6 +1,6 @@
 """升级备份根的四态语义：显式跨盘、不可写、同盘、未配置。
 
-这组用例锁定 ``LIUHAO_UPGRADE_BACKUP_ROOT`` 的行为：
+这组用例锁定 ``JARVIS_UPGRADE_BACKUP_ROOT`` 的行为：
 - 显式配置的备份根只在该根内探针/落盘，失败时明确拒绝，不静默改道数据目录；
 - 未配置时按“未启用跨盘备份”处理，并在状态里给出中文警告；
 - 同盘配置照常可用，但状态必须标出磁盘损坏风险；
@@ -25,7 +25,7 @@ from src.upgrade.manager import (
 def _app(root: Path, version: str = "0.1.0") -> Path:
     root.mkdir(parents=True, exist_ok=True)
     (root / "pyproject.toml").write_text(
-        f'[project]\nname = "liuhao-ai-os"\nversion = "{version}"\n',
+        f'[project]\nname = "jarvis-ai-os"\nversion = "{version}"\n',
         encoding="utf-8",
     )
     (root / "src").mkdir(exist_ok=True)
@@ -97,7 +97,7 @@ def test_configured_same_volume_warns(tmp_path: Path) -> None:
 
 
 def test_unconfigured_marks_not_cross_disk(tmp_path: Path, monkeypatch) -> None:
-    monkeypatch.delenv("LIUHAO_UPGRADE_BACKUP_ROOT", raising=False)
+    monkeypatch.delenv("JARVIS_UPGRADE_BACKUP_ROOT", raising=False)
     manager = _manager(tmp_path, backup_root=None)
     summary = manager.backup_summary()
 

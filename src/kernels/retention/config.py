@@ -3,7 +3,7 @@
 The retention subsystem is *policy-neutral*: it ships with a hard SAFE DEFAULT of
 **never delete, overwrite, or destroy original immutable history**, and every
 final retention rule is configurable through a single reserved switch
-(``LIUHAO_RETENTION_POLICY``) so the owner can set the real policy later
+(``JARVIS_RETENTION_POLICY``) so the owner can set the real policy later
 **without code changes**.
 
 The legal retention period itself is a *sovereign* decision and is deliberately
@@ -19,9 +19,9 @@ from enum import Enum
 from typing import Any, Dict, Optional
 
 #: Environment variable carrying the retention policy selection. Mirrors the
-#: enforcement control-point pattern (``LIUHAO_KERNEL_POLICY_ENFORCE``): a single,
+#: enforcement control-point pattern (``JARVIS_KERNEL_POLICY_ENFORCE``): a single,
 #: reversible, deployment-side switch.
-RETENTION_POLICY_ENV = "LIUHAO_RETENTION_POLICY"
+RETENTION_POLICY_ENV = "JARVIS_RETENTION_POLICY"
 
 
 class RetentionMode(str, Enum):

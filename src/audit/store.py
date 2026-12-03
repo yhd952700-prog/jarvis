@@ -1,5 +1,5 @@
 """
-Audit Event Store for LiuHao AI OS
+Audit Event Store for Jarvis AI OS
 
 Provides:
 - Persistent storage of audit events using JSON

@@ -41,7 +41,7 @@ def _allow_simulated_execution(monkeypatch):
     # kernel fails closed instead of masquerading as success. Simulation is
     # opt-in (SIMULATION_OPT_IN_ENV); unit tests of the fallback opt in
     # explicitly rather than relying on the (now removed) silent default.
-    monkeypatch.setenv("LIUHAO_ALLOW_SIMULATED_EXECUTION", "1")
+    monkeypatch.setenv("JARVIS_ALLOW_SIMULATED_EXECUTION", "1")
 
 
 @pytest.fixture
@@ -322,7 +322,7 @@ class TestActionExecutor:
         # closed: it must not report success for work it never performed. The
         # autouse fixture opts these tests into the simulated fallback, so we
         # deliberately turn it off here to assert the safety net holds.
-        monkeypatch.delenv("LIUHAO_ALLOW_SIMULATED_EXECUTION", raising=False)
+        monkeypatch.delenv("JARVIS_ALLOW_SIMULATED_EXECUTION", raising=False)
         action = make_action()
         result = executor.execute(action)
         assert not result.success

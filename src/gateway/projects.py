@@ -3,7 +3,7 @@
 为什么要有这个模块
 ------------------
 内核审计（KERNEL-PRODUCT-CAPABILITY.md §19/§23）把 "Projects" 列为 Top-3 #1 产品缺口：
-LIUHAO 能下目标、AI 员工能跑任务，但**没有任何"项目"概念把这些目标归类、归属、呈现给
+JARVIS 能下目标、AI 员工能跑任务，但**没有任何"项目"概念把这些目标归类、归属、呈现给
 人类**。一个声称"AI OS"却连"我的项目"都没有的产品，谈不上可组织、可管理、可交付。
 
 这里补齐的正是那一层：
@@ -20,7 +20,7 @@ LIUHAO 能下目标、AI 员工能跑任务，但**没有任何"项目"概念把
 --------
 * 本模块只做"项目容器 + 目标归类"，不发明任何执行能力；目标的真实执行仍由
   src/gateway/ai_management.py 的执行内核负责。
-* 项目元数据存储为受 LIUHAO_WORKSPACE_ROOT 约束的 JSON（与 _goals 同源），fail-closed。
+* 项目元数据存储为受 JARVIS_WORKSPACE_ROOT 约束的 JSON（与 _goals 同源），fail-closed。
 """
 
 from __future__ import annotations
@@ -97,8 +97,8 @@ class ProjectStore:
             os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         )
         return resolve_store_path(
-            "liuhao_projects.json",
-            os.path.join(repo_root, ".liuhao_projects.json"),
+            "jarvis_projects.json",
+            os.path.join(repo_root, ".jarvis_projects.json"),
             workspace=True,
         )
 
@@ -335,14 +335,14 @@ def _visibility_entry(project: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _projects_viewer(
-    x_liuhao_token: Optional[str] = Header(None),
+    x_jarvis_token: Optional[str] = Header(None),
     authorization: Optional[str] = Header(None),
 ) -> Any:
     """FastAPI 依赖：经核验令牌 -> 账号视角（懒导入避免循环依赖）。"""
     from .ai_management import viewer_from_payload
 
     return viewer_from_payload(
-        require_bearer_payload(x_liuhao_token, authorization)
+        require_bearer_payload(x_jarvis_token, authorization)
     )
 
 

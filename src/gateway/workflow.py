@@ -191,12 +191,12 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     # 的构造会立刻打开工作流 SQLite 并建表，而 ``src.gateway.main`` 在模块
     # 导入期就 ``app = get_app()`` —— 于是任何首次导入 ``src.gateway`` 的
     # 代码路径（备份命令、测试夹具、脚本）都会以「当时的数据目录」为目标
-    # 新建 ``liuhao_workflows.db``，让数据目录在备份枚举前被装配副作用污染
+    # 新建 ``jarvis_workflows.db``，让数据目录在备份枚举前被装配副作用污染
     # （实测：升级备份用例单跑时清单多出该库，同文件内跑因单例已在别处
     # 绑定而通过 —— 顺序依赖潜伏缺陷）。
     # 调度器改由网关 ``lifespan`` 在应用真正启动时拉起、关停时停掉；
     # ``/triggers/tick`` 与 ``/triggers/fire`` 端点本身会按需构造调度器，
-    # 手动模式不受影响。`LIUHAO_WORKFLOW_SCHEDULER=0` 的语义不变。
+    # 手动模式不受影响。`JARVIS_WORKFLOW_SCHEDULER=0` 的语义不变。
 
     def _store():
         return get_workflow_store()
@@ -347,7 +347,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         for key in ("owner_account_id", "created_by"):
             definition.pop(key, None)
         return {
-            "kind": "liuhao.workflow.definition",
+            "kind": "jarvis.workflow.definition",
             "schema_version": definition.get("schema_version", 1),
             "exported_at": _iso(__import__("time").time()),
             "definition": definition,

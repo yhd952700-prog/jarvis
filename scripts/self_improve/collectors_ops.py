@@ -45,7 +45,7 @@ EXCLUDED_PREFIXES = (
     "packaging/licenses/",
     "frontend/node_modules/",
     "apps/console/console/node_modules/",
-    "LiuHao-O/node_modules/",
+    "Jarvis-O/node_modules/",
 )
 
 TEXT_SUFFIXES = {

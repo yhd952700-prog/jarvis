@@ -34,7 +34,7 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
-logger = logging.getLogger("liuhao.boot")
+logger = logging.getLogger("jarvis.boot")
 
 _DEGRADED: List[Dict[str, str]] = []
 _LOCK = threading.Lock()
@@ -88,7 +88,7 @@ def fold_local_paths(text: str, tail: int = 2) -> str:
     """把任意文本里的本机绝对路径折成 ``<本地路径>/尾段``。
 
     用于"异常原文"这类无法预先知道形状的字符串：保留最后 ``tail`` 段
-    （通常是 ``logs/liuhao.log`` 这种能对上自己文件的线索），丢掉盘符与用户名目录。
+    （通常是 ``logs/jarvis.log`` 这种能对上自己文件的线索），丢掉盘符与用户名目录。
     """
     def _replacement(match: "re.Match[str]") -> str:
         return display_path(match.group(0), tail=tail)
@@ -193,7 +193,7 @@ def _bounded(fn, seconds: float = 2.0, step: Optional[Dict[str, Any]] = None):
         # 真实异常往往在超时之后才返回（ACL 拒绝会被系统过滤驱动拖慢）：把工作线程
         # 交给调用方，等它真正结束后补一条带真实异常的后续事件，而不是永远吞掉。
         try:
-            setattr(timeout, "liuhao_probe_thread", worker)
+            setattr(timeout, "jarvis_probe_thread", worker)
         except Exception:  # noqa: BLE001 - 属性设置失败不影响超时语义
             pass
         raise timeout
@@ -262,7 +262,7 @@ def probe_writable(
 ) -> Tuple[bool, Optional[BaseException]]:
     """真的写一个临时文件再删掉——``os.access`` 在 Windows ACL 下并不可信。
 
-    失败时异常对象上会带上 ``liuhao_probe_step`` / ``liuhao_probe_error``，
+    失败时异常对象上会带上 ``jarvis_probe_step`` / ``jarvis_probe_error``，
     调用方据此把"卡在哪一步"和"真实异常"一起写进日志与 installation.json。
     超时后工作线程若继续跑完并抛错，会由 :func:`_report_late_probe` 补记。
     """
@@ -273,14 +273,14 @@ def probe_writable(
         return True, None
     except BaseException as exc:  # noqa: BLE001 - 任何失败都如实上报，且不能抛
         for name, value in (
-            ("liuhao_probe_step", step.get("at")),
-            ("liuhao_probe_error", step.get("error")),
+            ("jarvis_probe_step", step.get("at")),
+            ("jarvis_probe_error", step.get("error")),
         ):
             try:
                 setattr(exc, name, value)
             except Exception:  # noqa: BLE001 - 某些异常对象不允许设置属性
                 pass
-        worker = getattr(exc, "liuhao_probe_thread", None)
+        worker = getattr(exc, "jarvis_probe_thread", None)
         if isinstance(worker, threading.Thread) and worker.is_alive():
             _report_late_probe(directory, worker, step, started, label)
         return False, exc
@@ -306,7 +306,7 @@ def _write_probe(directory: Any, step: Optional[Dict[str, Any]] = None) -> bool:
         note(exc)
         raise
     mark("create_temp_file")
-    name = str(root / f".liuhao-startup-probe-{os.getpid()}-{time.time_ns()}.tmp")
+    name = str(root / f".jarvis-startup-probe-{os.getpid()}-{time.time_ns()}.tmp")
     try:
         # 不用 tempfile.mkstemp：在 Windows ACL 拒绝写的目录里它可能卡住数十秒
         # （系统过滤驱动），而 open("xb") 同一路径会**立刻**抛 PermissionError。
@@ -458,7 +458,7 @@ def record_db_open_failure(
     data_dir: Any = None,
 ) -> Dict[str, str]:
     """``evt=db.open.failed``：库打不开时唯一需要看的那一行。"""
-    base = data_dir if data_dir not in (None, "") else os.environ.get("LIUHAO_DATA_DIR")
+    base = data_dir if data_dir not in (None, "") else os.environ.get("JARVIS_DATA_DIR")
     shown = display_path(path, base)
     message = f"{type(exc).__name__}: {exc}"
     winerror, errno_v = _errno_fields(exc)
@@ -612,8 +612,8 @@ def emit_startup_check(
             continue
         winerror, errno_v = _errno_fields(exc)
         kind = path_kind(raw_path)
-        stage = getattr(exc, "liuhao_probe_step", None) or "-"
-        last_error = getattr(exc, "liuhao_probe_error", None) or ""
+        stage = getattr(exc, "jarvis_probe_step", None) or "-"
+        last_error = getattr(exc, "jarvis_probe_error", None) or ""
         action = (
             "授予写权限 / 更换到可写目录 / 关闭安全软件拦截 / 清理磁盘后重启"
         )

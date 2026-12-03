@@ -71,7 +71,7 @@ Jarvis 采用四层记忆模型，模拟人类记忆系统的工作方式。
 
 ```python
 # 工作记忆使用示例
-from liuhao.memory import WorkingMemory
+from jarvis.memory import WorkingMemory
 
 wm = WorkingMemory(capacity=20)
 

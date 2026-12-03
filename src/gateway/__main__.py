@@ -14,7 +14,7 @@ So the port (and host) come from the environment:
     PORT   port to bind          (default 8080)
     HOST   interface to bind     (default 127.0.0.1 -- loopback only)
     LOG_LEVEL  uvicorn log level (default info)
-    LIUHAO_LOG_CONFIG  path to the UTF-8 logging YAML (installed builds point
+    JARVIS_LOG_CONFIG  path to the UTF-8 logging YAML (installed builds point
                        this at their data directory; see ``logging_config``)
 
 ``127.0.0.1`` is the default because this is a desktop product first: the
@@ -23,7 +23,7 @@ A container or single-port platform that genuinely needs external reachability
 sets ``HOST=0.0.0.0`` **explicitly** (the Dockerfile does exactly that), and
 startup prints a loud warning when a non-loopback interface is bound.
 
-Both the Dockerfile and ``scripts/start_liuhao.py --single-port`` are thin
+Both the Dockerfile and ``scripts/start_jarvis.py --single-port`` are thin
 wrappers around this. The gateway serves the built console itself, so one
 process really is the whole product (see ``src/gateway/console_static.py``).
 """
@@ -58,11 +58,11 @@ _startup_profile.mark("入口模块导入完成（uvicorn 已导入）")
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8080
 
-#: 端口被占时自动顺延的开关：``LIUHAO_PORT_AUTO_SWITCH=0`` 关闭（单端口平台
+#: 端口被占时自动顺延的开关：``JARVIS_PORT_AUTO_SWITCH=0`` 关闭（单端口平台
 #: 必须死守注入的 ``PORT`` 时用）。默认开启：桌面双击场景下 8080 常被别的
 #: 程序占住，自动改用 8081 比"起不来、让用户自己改环境变量"更符合一键安装
 #: 的定位。最终端口一定写进数据目录的 ``gateway.port``，并打进启动日志。
-PORT_AUTO_SWITCH_ENV = "LIUHAO_PORT_AUTO_SWITCH"
+PORT_AUTO_SWITCH_ENV = "JARVIS_PORT_AUTO_SWITCH"
 #: 顺延时最多往上试多少个端口（8080 -> 8081 -> ... -> 8179）。
 PORT_AUTO_SWITCH_MAX_ATTEMPTS = 100
 #: 数据目录下记录实际监听端口的小文件（启动器/控制台据此找真实端口）。
@@ -124,7 +124,7 @@ def warn_if_exposed(host: str, port: int, remote_mode: str = "off") -> None:
     设备）都能访问这个网关。这不是默认行为，所以必须显式触发、显式告警，
     不能像以前那样"默认就对外、用户永远不知道"。
 
-    远程模式（``LIUHAO_REMOTE_MODE=tailscale``）下多打一行：只说明“经
+    远程模式（``JARVIS_REMOTE_MODE=tailscale``）下多打一行：只说明“经
     Tailscale 虚拟局域网可达、未暴露公网端口”，不改变警告本身。
     """
     if is_loopback_host(host):
@@ -281,13 +281,13 @@ def resolve_timeout_options() -> dict:
 def _ensure_identity_integrity_key() -> bool:
     """无环境变量时把身份注册表签名密钥自举到数据目录（P1-1 治本）。
 
-    身份内核在 ``LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY`` 未设置时拒绝加载
+    身份内核在 ``JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY`` 未设置时拒绝加载
     任何身份（fail-closed）。安装版由 ``launch_installed`` 注入、源码启动器
-    由 ``scripts/start_liuhao`` 自举，但 ``python -m src.gateway`` 直启路径
+    由 ``scripts/start_jarvis`` 自举，但 ``python -m src.gateway`` 直启路径
     此前从未调用：首启注册的行没有签名标签、同进程内存可用、重启后 100%
     被拒（``root_account_exists=false``、日志 REFUSING）。这里在建 app /
     身份内核加载注册表之前补齐同一自举，与实例一致地以
-    ``LIUHAO_DATA_DIR`` 解析数据目录；返回值只注入本进程环境变量供内核
+    ``JARVIS_DATA_DIR`` 解析数据目录；返回值只注入本进程环境变量供内核
     读取，密钥值绝不打印/入日志，只记录「已生成并自供给 / 已复用」事实。
     """
     from ..common.integrity_key import (
@@ -311,7 +311,7 @@ def _ensure_identity_integrity_key() -> bool:
         )
         print(
             "       已停止启动；请确认数据目录可写，"
-            "或用 LIUHAO_DATA_DIR 指向可写目录后重试。",
+            "或用 JARVIS_DATA_DIR 指向可写目录后重试。",
             file=sys.stderr,
             flush=True,
         )
@@ -349,11 +349,11 @@ def main() -> int:
             "未暴露公网端口、未做端口转发。",
             flush=True,
         )
-    os.environ["LIUHAO_REMOTE_MODE_ACTIVE"] = remote_mode
+    os.environ["JARVIS_REMOTE_MODE_ACTIVE"] = remote_mode
 
     # 端口被占自动顺延（默认开启）：8080 被占就试 8081、8082……直到找到空闲
     # 端口。顺延发生在抢单实例锁之前，这样实例锁里登记的 URL、应用层读到的
-    # LIUHAO_LISTEN_PORT、数据目录的 gateway.port 都是最终端口，不会各说各话。
+    # JARVIS_LISTEN_PORT、数据目录的 gateway.port 都是最终端口，不会各说各话。
     # 探测与真正绑定之间仍有竞态（别的进程恰好抢走），那一层由 _run 里的绑定
     # 失败分支兜底。
     port = requested_port
@@ -382,7 +382,7 @@ def main() -> int:
             )
     # 让应用层（Host 白名单 / 回环 Origin 放行 / 启动自检）知道真实的绑定
     # 端口：必须在建 app 之前设置，_run 里还会再设一次（幂等）。
-    os.environ["LIUHAO_LISTEN_PORT"] = str(port)
+    os.environ["JARVIS_LISTEN_PORT"] = str(port)
     write_gateway_port_file(host, port, requested_port)
 
     # 全局启用 faulthandler：原生崩溃（0xC0000005/0xC0000006）发生时把全线程
@@ -434,8 +434,8 @@ def _record_boot_instance_failure(exc: BaseException) -> str:
     最常见的成因是数据目录路径被同名**普通文件**挡住，光给错误码用户无从下手。
     """
     target = (
-        (os.environ.get("LIUHAO_INSTANCE_DIR") or "").strip()
-        or (os.environ.get("LIUHAO_DATA_DIR") or "").strip()
+        (os.environ.get("JARVIS_INSTANCE_DIR") or "").strip()
+        or (os.environ.get("JARVIS_DATA_DIR") or "").strip()
         or str(LOG_DIR)
     )
     cause = exc.__cause__ if isinstance(exc.__cause__, BaseException) else exc
@@ -490,7 +490,7 @@ def _record_boot_instance_failure(exc: BaseException) -> str:
 def _record_boot_logdir_failure(exc: BaseException, log_config: dict | None) -> None:
     """把「日志目录建不出来」写进与业务数据无关的 ``bootstrap.log``。
 
-    这是故障 2A 的唯一证据来源：数据目录与日志目录同时不可写时，``liuhao.log``
+    这是故障 2A 的唯一证据来源：数据目录与日志目录同时不可写时，``jarvis.log``
     根本不存在，只剩这条带 ``path/winerror/errno/free_bytes/action`` 的记录。
     """
     try:
@@ -531,7 +531,7 @@ def _record_boot_logdir_failure(exc: BaseException, log_config: dict | None) -> 
 
 def _record_boot_startup_failure() -> None:
     """核心启动阶段失败时，也留一条不依赖业务目录的记录。"""
-    data_dir = (os.environ.get("LIUHAO_DATA_DIR") or "").strip() or str(LOG_DIR.parent)
+    data_dir = (os.environ.get("JARVIS_DATA_DIR") or "").strip() or str(LOG_DIR.parent)
     try:
         from ..observability.boot_report import free_bytes, probe_writable
 
@@ -552,7 +552,7 @@ def _record_boot_startup_failure() -> None:
             errno=errno_v,
             free_bytes=remaining,
             action="数据目录不可写时：授予写权限 / 更换数据目录 / 清理磁盘；"
-            "其它原因见数据目录 logs/liuhao.log 的 ERROR 行",
+            "其它原因见数据目录 logs/jarvis.log 的 ERROR 行",
         )
     except Exception:  # noqa: BLE001
         written = ""
@@ -572,9 +572,9 @@ def _run(host: str, port: int, remote_mode: str = "off") -> int:
     logging.raiseExceptions = False
     # 让应用层（Host 白名单）知道真实的绑定地址：显式对外时把该地址加入
     # 允许的 Host，否则启动器"能启动、但每个请求都被 Host 校验 400"。
-    os.environ["LIUHAO_LISTEN_HOST"] = host
+    os.environ["JARVIS_LISTEN_HOST"] = host
     # 端口同样交给应用层：生产环境的回环写请求按"本次实际监听端口"放行。
-    os.environ["LIUHAO_LISTEN_PORT"] = str(port)
+    os.environ["JARVIS_LISTEN_PORT"] = str(port)
     log_level = (os.environ.get("LOG_LEVEL") or "info").strip().lower()
     # 读成映射：uvicorn 的 YAML 路径分支用 open() 不带 encoding，中文
     # Windows 下会按 cp936 解码 UTF-8 文件并直接崩（见 logging_config）。
@@ -649,7 +649,7 @@ def _print_bind_failure(host: str, port: int, exc: OSError | None = None) -> Non
     """端口不可用时的可读提示（不把裸 errno / 英文异常甩给用户）。
 
     走到这里说明端口在入口探测时空闲、真正绑定时已被抢走（竞态），或者自动
-    顺延已被 ``LIUHAO_PORT_AUTO_SWITCH=0`` 关掉：不要再建议"换一个端口"，因为
+    顺延已被 ``JARVIS_PORT_AUTO_SWITCH=0`` 关掉：不要再建议"换一个端口"，因为
     入口已经试过（或被要求不试）。
     """
     if exc is not None:
@@ -663,7 +663,7 @@ def _print_bind_failure(host: str, port: int, exc: OSError | None = None) -> Non
     )
     print(
         "       请关闭占用该端口的程序后重试；或设置环境变量 PORT 换一个端口"
-        "（自动换端口被关掉时：去掉 LIUHAO_PORT_AUTO_SWITCH=0 再启动）。",
+        "（自动换端口被关掉时：去掉 JARVIS_PORT_AUTO_SWITCH=0 再启动）。",
         file=sys.stderr,
         flush=True,
     )

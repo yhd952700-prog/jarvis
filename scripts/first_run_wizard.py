@@ -39,7 +39,7 @@ from src.kernels.identity._persistence import (  # noqa: E402
 )
 
 #: 登录凭据存储（与 register_human_identity 一致）。
-AUTH_SECRETS_FILE_ENV = "LIUHAO_AUTH_SECRETS_FILE"
+AUTH_SECRETS_FILE_ENV = "JARVIS_AUTH_SECRETS_FILE"
 DEFAULT_SECRETS_PATH = REPO_ROOT / "config" / "auth_secrets.json"
 DEFAULT_IDENTITY_FILE = REPO_ROOT / "config" / "human_identities.json"
 
@@ -79,8 +79,8 @@ def needs_setup() -> bool:
     return not (_has_loginable_human() and _has_model_or_skip())
 
 
-#: 模型跳过标记：放在数据目录里（``%LOCALAPPDATA%\\LiuHao\\data`` 或
-#: ``LIUHAO_DATA_DIR``）。用户在向导里跳过选模型后写下这个文件，
+#: 模型跳过标记：放在数据目录里（``%LOCALAPPDATA%\\Jarvis\\data`` 或
+#: ``JARVIS_DATA_DIR``）。用户在向导里跳过选模型后写下这个文件，
 #: 以后每次启动都不再追问；登录后在控制台「系统设置 → 模型管理」里再配。
 MODEL_SKIP_MARKER_NAME = "model_setup_skipped"
 
@@ -148,7 +148,7 @@ def _has_loginable_human() -> bool:
     principals.discard("")
     if not principals:
         return False
-    # nosemgrep: liuhao-swallow-exception-return-success
+    # nosemgrep: jarvis-swallow-exception-return-success
     try:
         from src.gateway.auth import resolve_secret_store
 
@@ -171,7 +171,7 @@ def _has_enabled_model() -> bool:
 
 
 def _ensure_integrity_key() -> bool:
-    """确保 ``LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY`` 有值。
+    """确保 ``JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY`` 有值。
 
     没有这个 key 时，注册表的每一行在加载时都会被内核拒绝（fail-closed，
     HC-11 / U6）—— 也就是说"注册成功"但内核一个人都不承认。
@@ -385,7 +385,7 @@ def _run_interactive_setup() -> int:
     else:
         print()
         print("[1/3] 先建一个管理员账号（以后就用它登录）。")
-        principal = _prompt("管理员账号（英文，如 liuhao）", default="liuhao")
+        principal = _prompt("管理员账号（英文，如 jarvis）", default="jarvis")
         display = _prompt("显示名（中文可）", default=principal)
         password = _prompt_new_password()
         try:
@@ -417,7 +417,7 @@ def _run_interactive_setup() -> int:
             # 名字存在本次数据目录的 workspace_settings.json 里：显式路径
             # 未设置时就按向导本次的数据目录算，与身份/模型配置落点一致。
             os.environ.setdefault(
-                "LIUHAO_WORKSPACE_SETTINGS_FILE",
+                "JARVIS_WORKSPACE_SETTINGS_FILE",
                 str(Path(resolve_data_dir()) / "workspace_settings.json"),
             )
             result = set_workspace_name(name_zh, name_en or None)

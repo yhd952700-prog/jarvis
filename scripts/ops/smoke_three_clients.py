@@ -102,7 +102,7 @@ def run(port: int) -> int:
               "   先执行：python scripts/build_cloud_bundle.py", file=sys.stderr)
         return 2
 
-    work = Path(tempfile.mkdtemp(prefix="liuhao-smoke-"))
+    work = Path(tempfile.mkdtemp(prefix="jarvis-smoke-"))
     identities = work / "human_identities.json"
     secrets = work / "auth_secrets.json"
     log_path = work / "serve.log"
@@ -110,8 +110,8 @@ def run(port: int) -> int:
 
     env = os.environ.copy()
     env["PORT"] = str(port)
-    env["LIUHAO_HUMAN_IDENTITIES_FILE"] = str(identities)
-    env["LIUHAO_AUTH_SECRETS_FILE"] = str(secrets)
+    env["JARVIS_HUMAN_IDENTITIES_FILE"] = str(identities)
+    env["JARVIS_AUTH_SECRETS_FILE"] = str(secrets)
     env["PYTHONIOENCODING"] = "utf-8"
 
     print("=" * 70)

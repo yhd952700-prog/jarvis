@@ -1,4 +1,4 @@
-"""Organization CLI commands for LiuHao AI OS.
+"""Organization CLI commands for Jarvis AI OS.
 
 Provides command-line interface for organization management:
 - org tree, org teams, org members
@@ -20,12 +20,12 @@ from typing import Any, Dict, List, Optional
 
 
 def _demo_seed_enabled() -> bool:
-    """Demo seed data is opt-in only (env LIUHAO_DEMO_SEED=1).
+    """Demo seed data is opt-in only (env JARVIS_DEMO_SEED=1).
 
     Without it the organization starts empty; sample employees must
     never be mixed into production-facing state by default.
     """
-    return os.environ.get("LIUHAO_DEMO_SEED") == "1"
+    return os.environ.get("JARVIS_DEMO_SEED") == "1"
 
 
 class OrgRole(str, Enum):
@@ -78,7 +78,7 @@ class OrgManager:
     def _seed_sample_data(self) -> None:
         """Seed with sample organization data (demo mode only).
 
-        Only called when LIUHAO_DEMO_SEED=1. Sample members are
+        Only called when JARVIS_DEMO_SEED=1. Sample members are
         fictional demo data, never production state.
         """
         # Teams

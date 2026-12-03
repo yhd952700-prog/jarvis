@@ -1,5 +1,5 @@
 """
-Message Bus for LiuHao AI OS Distribution
+Message Bus for Jarvis AI OS Distribution
 
 Provides a unified Publish/Subscribe interface with:
 - Redis Streams-backed queue/pub-sub, or in-memory for dev/test

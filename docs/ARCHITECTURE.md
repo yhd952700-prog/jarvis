@@ -1,4 +1,4 @@
-# LiuHao AI OS · 鎏灏智能中枢 — 架构总纲（v3.0）
+# Jarvis AI OS · 贾维斯智能中枢 — 架构总纲（v3.0）
 
 > **定位**：本项目架构的**导航入口（门户）**。所有架构决策、设计原则、系统边界在此定义；**宪法层单一入口为 [`spec/UNIFIED-BLUEPRINT.md`](spec/UNIFIED-BLUEPRINT.md)**。
 > **版本**：v3.0 · 建立日期：2026-09-06
@@ -33,7 +33,7 @@
 ```
 HUMAN
   └→ L-CORE（§19-21，人类主接口）
-       └→ LIUHAO KERNEL（14 个，16,044 行）
+       └→ JARVIS KERNEL（14 个，16,044 行）
             ├→ INTELLIGENCE  (Perception/Reasoning/Memory/Context/Analysis/WorldModel)
             ├→ AGENCY        (Runtime/Planning/Execution/Spawning/Scheduling/Orchestration)
             └→ SOVEREIGNTY   (Identity/Permission/Policy/Security/Trust/Governance)

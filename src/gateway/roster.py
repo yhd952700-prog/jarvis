@@ -21,7 +21,7 @@ NO-FAKE 契约
 
 - ``real_employees``：来自真实持久化层 ``EmployeeStore`` 的**真实员工**
   （网关首次启动会由 ``AIStateManager._ensure_employee`` 写入
-  ``liuhao-default``，因此真实员工数通常 ≥ 1）。
+  ``jarvis-default``，因此真实员工数通常 ≥ 1）。
 - ``totals.employees``：只数真实员工，不再把模块算作员工。
 - ``kernels`` / ``layers`` 仍原样透出，但语义上明确是**注册表信息**，不是员工。
 
@@ -55,7 +55,7 @@ def dashboard_roster(
 
     返回的每一条都能在仓库里定位到：
     - kernel/能力层 → ``capability-registry.yaml``；
-    - ``real_employees`` → ``EmployeeStore``（``LIUHAO_WORKSPACE_ROOT`` 重定向）；
+    - ``real_employees`` → ``EmployeeStore``（``JARVIS_WORKSPACE_ROOT`` 重定向）；
     - provider → ``src/ai/providers.py`` 的 ``ProviderFactory._providers``。
 
     账号过滤（2026-11-12）：``real_employees`` 只返回调用方子树内的员工；

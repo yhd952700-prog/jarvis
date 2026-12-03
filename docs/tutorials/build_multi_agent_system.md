@@ -18,7 +18,7 @@
 
 ## 前置条件
 
-- LiuHao AI OS 服务运行中
+- Jarvis AI OS 服务运行中
 - Python SDK 已安装
 - 对单个 AI 员工的使用有基本了解
 
@@ -66,9 +66,9 @@
 """
 创建内容创作团队
 """
-from liuhao import LiuHaoClient
+from jarvis import JarvisClient
 
-client = LiuHaoClient(base_url="http://127.0.0.1:8080")
+client = JarvisClient(base_url="http://127.0.0.1:8080")
 
 team = {}
 
@@ -260,9 +260,9 @@ print("团队成员已保存到 team_ids.json")
 内容创作团队工作流
 """
 import json
-from liuhao import LiuHaoClient
+from jarvis import JarvisClient
 
-client = LiuHaoClient(base_url="http://127.0.0.1:8080")
+client = JarvisClient(base_url="http://127.0.0.1:8080")
 
 # 加载团队成员 ID
 with open("team_ids.json", "r") as f:
@@ -424,7 +424,7 @@ def create_content(topic: str, content_type: str = "article",
         f.write(f"# {topic}\n\n")
         f.write(f"**类型**: {content_type}  \n")
         f.write(f"**目标读者**: {target_audience}  \n")
-        f.write(f"**创作团队**: LiuHao AI OS 内容团队  \n\n")
+        f.write(f"**创作团队**: Jarvis AI OS 内容团队  \n\n")
         f.write("---\n\n")
         f.write(final_content)
         f.write("\n\n---\n\n")
@@ -525,7 +525,7 @@ def committee_review(question: str, agent_ids: list,
 对于复杂的、探索性的问题，使用黑板模式：
 
 ```python
-from liuhao.ai.blackboard import Blackboard, KnowledgeSource
+from jarvis.ai.blackboard import Blackboard, KnowledgeSource
 
 # 创建黑板
 bb = Blackboard(

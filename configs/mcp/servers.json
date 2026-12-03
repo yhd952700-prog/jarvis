@@ -1,7 +1,7 @@
 {
   "servers": [
     {
-      "name": "liuhao-reference",
+      "name": "jarvis-reference",
       "transport": "stdio",
       "command": "python3",
       "args": ["-m", "src.mcp_client.reference_server"],

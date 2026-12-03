@@ -1,7 +1,7 @@
 """主机命令白名单（Owner 专属管理端点）。
 
 设计稿 anti-induction §1.3：白名单存在 ``data/host_command_allowlist.json``
-（数据目录，``LIUHAO_HOST_COMMAND_ALLOWLIST_FILE`` 可覆盖路径），出厂为空，
+（数据目录，``JARVIS_HOST_COMMAND_ALLOWLIST_FILE`` 可覆盖路径），出厂为空，
 只 Owner 能改；改动需二次确认（``confirm=true``），写后记审计（谁、何时、
 改了什么），每次保存留一份带时间戳的旧版本（只留最近 5 份），可一键回滚。
 改完下一次命令即生效（broker 对文件型能力目录做 mtime 热重载），不用重启。

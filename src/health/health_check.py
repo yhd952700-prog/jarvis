@@ -1,5 +1,5 @@
 """
-Health Check System for LiuHao AI OS.
+Health Check System for Jarvis AI OS.
 
 Provides a comprehensive health check system with multiple check types,
 component-level monitoring, aggregated health status, and history tracking.

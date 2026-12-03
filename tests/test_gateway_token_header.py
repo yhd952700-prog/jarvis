@@ -1,4 +1,4 @@
-"""私有令牌头（``X-Liuhao-Token``）的回归测试。
+"""私有令牌头（``X-Jarvis-Token``）的回归测试。
 
 托管平台的前置网关（``CloudStudio Gateway``）会在请求到达本应用前**改写**
 ``Authorization`` 成它自己的 JWT —— 实测：不带该头、带 17 字符假令牌、带 824
@@ -47,10 +47,10 @@ FOREIGN_TOKEN = (
 def auth_env(monkeypatch, tmp_path):
     humans_file = tmp_path / "human_identities.json"
     secrets_file = tmp_path / "auth_secrets.json"
-    monkeypatch.setenv("LIUHAO_HUMAN_IDENTITIES_FILE", str(humans_file))
-    monkeypatch.setenv("LIUHAO_HUMAN_IDENTITIES_BACKEND", "file")
-    monkeypatch.setenv("LIUHAO_AUTH_SECRETS_FILE", str(secrets_file))
-    monkeypatch.delenv("LIUHAO_AUTH_TTL_SECONDS", raising=False)
+    monkeypatch.setenv("JARVIS_HUMAN_IDENTITIES_FILE", str(humans_file))
+    monkeypatch.setenv("JARVIS_HUMAN_IDENTITIES_BACKEND", "file")
+    monkeypatch.setenv("JARVIS_AUTH_SECRETS_FILE", str(secrets_file))
+    monkeypatch.delenv("JARVIS_AUTH_TTL_SECONDS", raising=False)
 
     import src.kernels.identity as identity_module
 
@@ -127,7 +127,7 @@ class TestExtractBearerToken:
 
     def test_the_header_names_are_what_the_console_sends(self):
         # 前端 ``auth.TOKEN_HEADER`` 必须与后端一致；这条串是跨语言的契约。
-        assert TOKEN_HEADER == "X-Liuhao-Token"
+        assert TOKEN_HEADER == "X-Jarvis-Token"
         assert STANDARD_TOKEN_HEADER == "Authorization"
 
 

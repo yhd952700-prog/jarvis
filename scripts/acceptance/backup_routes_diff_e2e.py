@@ -21,8 +21,8 @@
     .venv\\Scripts\\python.exe scripts/acceptance/backup_routes_diff_e2e.py
 
 可选环境变量：
-    LIUHAO_DIFF_OVERSIZE_MB=66   界面导出单文件上限测试用的文件大小（默认 66）
-    LIUHAO_DIFF_KEEP_TMP=1       保留临时目录（默认结束清理）
+    JARVIS_DIFF_OVERSIZE_MB=66   界面导出单文件上限测试用的文件大小（默认 66）
+    JARVIS_DIFF_KEEP_TMP=1       保留临时目录（默认结束清理）
 """
 from __future__ import annotations
 
@@ -102,9 +102,9 @@ def run_cli(env: Dict[str, str], *args: str) -> Tuple[int, Dict[str, Any], str]:
 
 def cli_env(data_dir: Path, backup_dir: Path, base) -> Dict[str, str]:
     env = base.clean_env_base()
-    env["LIUHAO_DATA_DIR"] = str(data_dir)
-    env["LIUHAO_BACKUP_DIR"] = str(backup_dir)
-    env.pop("LIUHAO_BACKUP_PASSWORD", None)
+    env["JARVIS_DATA_DIR"] = str(data_dir)
+    env["JARVIS_BACKUP_DIR"] = str(backup_dir)
+    env.pop("JARVIS_BACKUP_PASSWORD", None)
     env["PYTHONUTF8"] = "1"
     return env
 
@@ -125,7 +125,7 @@ def _sqlite_temp(raw: bytes):
 
     @contextlib.contextmanager
     def _ctx():
-        fd, name = tempfile.mkstemp(suffix=".sqlite3", prefix="liuhao-diff-")
+        fd, name = tempfile.mkstemp(suffix=".sqlite3", prefix="jarvis-diff-")
         os.close(fd)
         Path(name).write_bytes(raw)
         try:
@@ -201,8 +201,8 @@ def _cli_file_bytes(payload: Dict[str, Any], rel: str) -> Optional[bytes]:
 # --------------------------------------------------------------------------- #
 
 SMALL_ATTACHMENTS = (
-    ("uploads/root-manual.pdf", b"%PDF-1.4 liuhao root manual\n" * 64),
-    ("artifacts/root1/chart.svg", b"<svg><text>LIUHAO-CHART</text></svg>\n" * 32),
+    ("uploads/root-manual.pdf", b"%PDF-1.4 jarvis root manual\n" * 64),
+    ("artifacts/root1/chart.svg", b"<svg><text>JARVIS-CHART</text></svg>\n" * 32),
     ("artifacts/root1/summary.md", "根账号生成的换机摘要\n".encode("utf-8") * 32),
     ("artifacts/member1/member-note.txt", "成员上传的说明\n".encode("utf-8") * 32),
 )
@@ -225,7 +225,7 @@ def seed_attachments(workspace: Path, oversize_mb: int) -> Dict[str, str]:
 
     under = workspace / UNDER_LIMIT
     under.parent.mkdir(parents=True, exist_ok=True)
-    chunk = b"LIUHAO-UNDER-LIMIT-1MB\n" * (1024 * 1024 // 23 + 1)
+    chunk = b"JARVIS-UNDER-LIMIT-1MB\n" * (1024 * 1024 // 23 + 1)
     with open(under, "wb") as handle:
         for _ in range(4):
             handle.write(chunk[: 1024 * 1024])
@@ -244,7 +244,7 @@ def seed_artifact_index(workspace: Path, rels: List[str]) -> None:
     """把附件登记进工件索引，索引里的绝对路径故意指向源机。"""
     from src.artifacts.index import ArtifactIndex
 
-    index = ArtifactIndex(str(workspace / "liuhao_artifacts.db"))
+    index = ArtifactIndex(str(workspace / "jarvis_artifacts.db"))
     try:
         for order, rel in enumerate(rels):
             index.record(
@@ -257,14 +257,14 @@ def seed_artifact_index(workspace: Path, rels: List[str]) -> None:
             )
     finally:
         index.close()
-    _checkpoint(workspace / "liuhao_artifacts.db")
+    _checkpoint(workspace / "jarvis_artifacts.db")
 
 
 def seed_execution_journal(workspace: Path, rel: str) -> None:
     """写一条"任务完成且声明了产物"的执行日志（绝对路径）。"""
     from src.kernels.execution._journal import ExecutionJournal
 
-    journal = ExecutionJournal(str(workspace / "liuhao_execution.journal"))
+    journal = ExecutionJournal(str(workspace / "jarvis_execution.journal"))
     try:
         journal.record(
             "e2e-diff-execution",
@@ -275,7 +275,7 @@ def seed_execution_journal(workspace: Path, rel: str) -> None:
         )
     finally:
         journal.close()
-    _checkpoint(workspace / "liuhao_execution.journal")
+    _checkpoint(workspace / "jarvis_execution.journal")
 
 
 def _checkpoint(db_path: Path) -> None:
@@ -294,7 +294,7 @@ def seed_runtime_traces(data_dir: Path) -> None:
     """日志与诊断包：新机会重新生成，两条路线都不该带走。"""
     logs = data_dir / "logs"
     logs.mkdir(parents=True, exist_ok=True)
-    (logs / "liuhao.log").write_text(
+    (logs / "jarvis.log").write_text(
         "2026-11-08 INFO 服务启动，源机路径 " + str(data_dir) + "\n",
         encoding="utf-8",
     )
@@ -326,7 +326,7 @@ def tree_inventory(root: Path) -> Dict[str, str]:
 
 
 def stage_residue() -> set:
-    pattern = "liuhao-restore-stage-*"
+    pattern = "jarvis-restore-stage-*"
     return {
         str(path)
         for directory in {tempfile.gettempdir(), str(Path.home())}
@@ -480,20 +480,20 @@ def _rmtree_with_retry(path: Path, rounds: int = 5) -> bool:
 
 def main() -> int:
     base = _load_base()
-    oversize_mb = int(os.environ.get("LIUHAO_DIFF_OVERSIZE_MB", "66") or 66)
-    keep = os.environ.get("LIUHAO_DIFF_KEEP_TMP") == "1"
+    oversize_mb = int(os.environ.get("JARVIS_DIFF_OVERSIZE_MB", "66") or 66)
+    keep = os.environ.get("JARVIS_DIFF_KEEP_TMP") == "1"
 
     home_base = _home_temp()
     source_root = Path(
-        tempfile.mkdtemp(prefix="liuhao-diff-src-", dir=str(home_base))
+        tempfile.mkdtemp(prefix="jarvis-diff-src-", dir=str(home_base))
         if home_base
-        else tempfile.mkdtemp(prefix="liuhao-diff-src-")
+        else tempfile.mkdtemp(prefix="jarvis-diff-src-")
     )
     target_base = _different_machine_base()
     target_root = Path(
-        tempfile.mkdtemp(prefix="liuhao-diff-new-machine-", dir=str(target_base))
+        tempfile.mkdtemp(prefix="jarvis-diff-new-machine-", dir=str(target_base))
         if target_base
-        else tempfile.mkdtemp(prefix="liuhao-diff-new-machine-")
+        else tempfile.mkdtemp(prefix="jarvis-diff-new-machine-")
     )
     print(f"源机数据：{source_root}")
     print(f"目标机数据：{target_root}")
@@ -655,9 +655,9 @@ def main() -> int:
         cli_accounts = len(human.get("accounts") or {})
         secrets = json.loads(_decode_entry(cli_cfg["auth_secrets.json"]))
         cli_credentials = len(secrets.get("credentials") or {})
-        employees_doc = json.loads(_decode_entry(cli_ud["workspace/liuhao_employees.json"]))
+        employees_doc = json.loads(_decode_entry(cli_ud["workspace/jarvis_employees.json"]))
         cli_employees = len(employees_doc.get("employees") or {})
-        goals_doc = json.loads(_decode_entry(cli_ud["workspace/liuhao_goals.json"]))
+        goals_doc = json.loads(_decode_entry(cli_ud["workspace/jarvis_goals.json"]))
         cli_goals = len(goals_doc)
         cli_account_memory = _count(
             _decode_entry(cli_ud["workspace/account_memory.sqlite3"]),
@@ -745,12 +745,12 @@ def main() -> int:
             (f"附件 >64MB（{oversize_mb}MB）",
              _fmt_no("列入 skipped，不随包") if ui_oversize_skipped else _fmt_no("缺失"),
              _fmt_ok("随包") if cli_oversize else _fmt_no("缺失")),
-            ("工件索引 liuhao_artifacts.db",
+            ("工件索引 jarvis_artifacts.db",
              _fmt_ok(f"随包并改写 {ui_path_rewrites} 行"),
              _fmt_ok(f"随包并改写 {cli_path_rewrites} 行")),
-            ("执行日志 liuhao_execution.journal",
-             _fmt_ok("随包") if "liuhao_execution.journal" in ui_files else _fmt_no("缺失"),
-             _fmt_ok("随包") if "workspace/liuhao_execution.journal" in cli_ud else _fmt_no("缺失")),
+            ("执行日志 jarvis_execution.journal",
+             _fmt_ok("随包") if "jarvis_execution.journal" in ui_files else _fmt_no("缺失"),
+             _fmt_ok("随包") if "workspace/jarvis_execution.journal" in cli_ud else _fmt_no("缺失")),
             ("日志 / 诊断包",
              _fmt_no("不随包"),
              _fmt_no(f"不随包（排除 {int(created.get('excluded_runtime_files') or 0)} 个文件）")),
@@ -841,7 +841,7 @@ def main() -> int:
         (full_target / "data").mkdir()
         (full_target / "data" / "model_registry.sqlite3").write_bytes(b"SQLite format 3\x00")
         (full_target / "workspace").mkdir()
-        (full_target / "workspace" / "liuhao_employees.json").write_text("[]", encoding="utf-8")
+        (full_target / "workspace" / "jarvis_employees.json").write_text("[]", encoding="utf-8")
         for name in ("memory_store.db", "conversation_store.db", "audit_store.db", "account_memory.sqlite3"):
             (full_target / name).write_text("existing", encoding="utf-8")
         (full_target / "keep.txt").write_text("另一套数据，不许覆盖", encoding="utf-8")
@@ -877,7 +877,7 @@ def main() -> int:
                 check(
                     f"{label}：数据落到目标目录",
                     (target / "config" / "human_identities.json").is_file()
-                    and (target / "workspace" / "liuhao_artifacts.db").is_file(),
+                    and (target / "workspace" / "jarvis_artifacts.db").is_file(),
                 )
             else:
                 check(f"{label}：被拒绝", code != 0, raw[-400:])
@@ -895,7 +895,7 @@ def main() -> int:
         base_needles = [
             str(a.data_dir),
             str(workspace),
-            "D:\\LiuHaoData",
+            "D:\\JarvisData",
         ]
         home_text = str(Path.home())
         if home_text.lower() in str(a.data_dir).lower() and home_text.lower() not in str(target_root).lower():

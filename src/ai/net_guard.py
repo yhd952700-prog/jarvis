@@ -85,7 +85,7 @@ TRUSTED_VENDOR_HOSTS = frozenset(
 
 #: Owner 白名单文件：文件名 + 覆盖环境变量（路径覆盖，不是名单覆盖）。
 ALLOWLIST_FILENAME = "net_guard_allowlist.json"
-ALLOWLIST_FILE_ENV = "LIUHAO_NET_GUARD_ALLOWLIST_FILE"
+ALLOWLIST_FILE_ENV = "JARVIS_NET_GUARD_ALLOWLIST_FILE"
 #: Owner 白名单上限条数（设计稿 §4.2）。
 ALLOWLIST_MAX_ENTRIES = 50
 
@@ -237,7 +237,7 @@ _ALLOWLIST_LOCK = threading.Lock()
 def allowlist_path() -> str:
     """Owner 白名单文件路径（数据目录；环境变量只覆盖路径）。
 
-    优先级：``LIUHAO_NET_GUARD_ALLOWLIST_FILE`` > ``LIUHAO_DATA_DIR`` >
+    优先级：``JARVIS_NET_GUARD_ALLOWLIST_FILE`` > ``JARVIS_DATA_DIR`` >
     仓库 ``data/``。与账号设置文件同一约定（``resolve_store_path``）。
     """
     from ..common.data_paths import repo_root, resolve_store_path
@@ -464,7 +464,7 @@ def request_uses_proxy(
 
 
 _PIN_STATE = threading.local()
-_REAL_GETADDRINFO = getattr(socket.getaddrinfo, "_liuhao_real", socket.getaddrinfo)
+_REAL_GETADDRINFO = getattr(socket.getaddrinfo, "_jarvis_real", socket.getaddrinfo)
 
 
 def _normalize(value: Optional[str]) -> str:
@@ -605,9 +605,9 @@ def _pinned_getaddrinfo(host, port, family=0, type=0, proto=0, flags=0):
     return _REAL_GETADDRINFO(host, port, family, type, proto, flags)
 
 
-_pinned_getaddrinfo._liuhao_real = _REAL_GETADDRINFO
-_pinned_getaddrinfo._liuhao_pinned = True
-if not getattr(socket.getaddrinfo, "_liuhao_pinned", False):
+_pinned_getaddrinfo._jarvis_real = _REAL_GETADDRINFO
+_pinned_getaddrinfo._jarvis_pinned = True
+if not getattr(socket.getaddrinfo, "_jarvis_pinned", False):
     socket.getaddrinfo = _pinned_getaddrinfo
 
 

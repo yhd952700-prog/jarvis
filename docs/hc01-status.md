@@ -64,7 +64,7 @@ persisted chain continuity not demonstrated
 ### 4.2 最终矩阵 exit 1 的原因不在 HC-01
 
 - 漂移项：`HC-11: expected UNVERIFIED, derived COMPLIANT`。
-- 实测原因：本机 `LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY` 已配置（安装版启动器 `scripts/launch_installed.py:167-250` 会生成并注入该密钥），`classify()` 因此认为“原始行可被接纳”，派生 `COMPLIANT`；而 `EXPECTED["HC-11"]` 仍写着“本机无密钥”。
+- 实测原因：本机 `JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY` 已配置（安装版启动器 `scripts/launch_installed.py:167-250` 会生成并注入该密钥），`classify()` 因此认为“原始行可被接纳”，派生 `COMPLIANT`；而 `EXPECTED["HC-11"]` 仍写着“本机无密钥”。
 - 影响：**这是声明期望与主机姿态不一致**，不是 HC-01 回归，也不是链实现回归。HC-11 的机制（篡改必被拒）在两种姿态下都实测为 `FAIL-CLOSED`。
 - 本轮**未修改**该声明：改它等于改断言，按红线留给产品负责人决定（更新期望为“姿态相关”，或固定测试姿态）。
 

@@ -1,5 +1,5 @@
 """
-Plugin Marketplace Models for LiuHao AI OS
+Plugin Marketplace Models for Jarvis AI OS
 
 Defines the data model for a plugin marketplace platform.
 Provides model classes for plugin metadata, versions, and marketplace operations.

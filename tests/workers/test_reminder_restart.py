@@ -19,13 +19,13 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 def _env(tmp_path: Path) -> dict:
     env = os.environ.copy()
     env["PYTHONPATH"] = str(REPO_ROOT)
-    env["LIUHAO_WORKSPACE_ROOT"] = str(tmp_path / "workspace")
-    env["LIUHAO_LOCAL_SCHEDULER"] = "1"
-    env["LIUHAO_LOCAL_SCHEDULER_DB"] = str(tmp_path / "local_scheduler.db")
-    env["LIUHAO_REMINDERS_DB"] = str(tmp_path / "reminders.db")
-    env["LIUHAO_REMINDER_OUTBOX"] = str(tmp_path / "reminders_outbox.jsonl")
-    env["LIUHAO_REMINDER_OS_NOTIFY"] = "0"
-    env["LIUHAO_TIMEZONE_OFFSET_HOURS"] = "0"
+    env["JARVIS_WORKSPACE_ROOT"] = str(tmp_path / "workspace")
+    env["JARVIS_LOCAL_SCHEDULER"] = "1"
+    env["JARVIS_LOCAL_SCHEDULER_DB"] = str(tmp_path / "local_scheduler.db")
+    env["JARVIS_REMINDERS_DB"] = str(tmp_path / "reminders.db")
+    env["JARVIS_REMINDER_OUTBOX"] = str(tmp_path / "reminders_outbox.jsonl")
+    env["JARVIS_REMINDER_OS_NOTIFY"] = "0"
+    env["JARVIS_TIMEZONE_OFFSET_HOURS"] = "0"
     env["AUDIT_DB_PATH"] = str(tmp_path / "audit.db")
     return env
 
@@ -52,7 +52,7 @@ from src.tasks.local_handlers import build_local_scheduler
 async def main():
     scheduler = build_local_scheduler()
     task = asyncio.create_task(scheduler.run())
-    outbox = os.environ["LIUHAO_REMINDER_OUTBOX"]
+    outbox = os.environ["JARVIS_REMINDER_OUTBOX"]
     deadline = time.monotonic() + 30
     fired = False
     while time.monotonic() < deadline:
@@ -104,7 +104,7 @@ def test_reminder_survives_process_restart_and_fires(tmp_path):
     record = json.loads(lines[0])
     assert "重启续跑" in record["body"]
 
-    store = ReminderStore(env["LIUHAO_REMINDERS_DB"])
+    store = ReminderStore(env["JARVIS_REMINDERS_DB"])
     try:
         reminder = store.get(reminder_id)
         deliveries = store.list_deliveries("user-restart", reminder_id=reminder_id)

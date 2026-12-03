@@ -275,7 +275,7 @@ def test_bundle_flags_summary_with_username_and_key(tmp_path: Path) -> None:
         tmp_path,
         {
             "SUMMARY.txt": (
-                r"数据目录不可写：C:\Users\张三\AppData\Local\LiuHao\data "
+                r"数据目录不可写：C:\Users\张三\AppData\Local\Jarvis\data "
                 "api_key=sk-abcdefgh12345678"
                 "\n\n下一步：检查权限\n\n# 结论来源：none\n"
             ),
@@ -287,12 +287,12 @@ def test_bundle_flags_summary_with_username_and_key(tmp_path: Path) -> None:
 
 
 def test_bundle_flags_summary_with_bare_absolute_path(tmp_path: Path) -> None:
-    """没有用户名、但仍是本机绝对路径（例如 D:\\LiuHaoData），也必须判失败。"""
+    """没有用户名、但仍是本机绝对路径（例如 D:\\JarvisData），也必须判失败。"""
     bundle = _zip(
         tmp_path,
         {
             "SUMMARY.txt": (
-                "数据目录：D:\\LiuHaoData\\data\n\n下一步：检查权限\n\n# 结论来源：none\n"
+                "数据目录：D:\\JarvisData\\data\n\n下一步：检查权限\n\n# 结论来源：none\n"
             ),
             "diagnosis.json": _diagnosis(),
         },

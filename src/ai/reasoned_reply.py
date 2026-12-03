@@ -18,7 +18,7 @@
    做结构化包装；``src/ai/collaboration.py`` 的 researcher 执行链路
    （``MultiAgentTeam.research``）走的就是它。
 4. **反驳机制**（§4–§6）：触发条件可测（事实冲突 / 明显损失风险），
-   触发时直说、给替代方案、等 Joseph 定（走现有审批/确认机制）；
+   触发时直说、给替代方案、等 Hughes 定（走现有审批/确认机制）；
    反驳记审计（``a3r.rebuttal``），群聊互驳只认真实冲突、不演假辩论。
 5. **能力上限自查**（§7）：:func:`audit_capability_gaps` 扫技能/工具/
    模型/渠道，列出“其实能做却被关掉”的地方与没打开的原因。
@@ -37,7 +37,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
 
-logger = logging.getLogger("liuhao.ai.reasoned_reply")
+logger = logging.getLogger("jarvis.ai.reasoned_reply")
 
 #: 没找到依据时写进 evidence 的固定文案（前端 B 组按它渲染“没依据”态）。
 NO_EVIDENCE_TEXT = "没找到依据"
@@ -100,7 +100,7 @@ def classify_difficulty(text: str) -> Dict[str, Any]:
     }
 
 
-#: 难度 → 目标模型（预设 id 与展示名；Key 由 Joseph 自己填，不在这里出现）。
+#: 难度 → 目标模型（预设 id 与展示名；Key 由 Hughes 自己填，不在这里出现）。
 _DIFFICULTY_TARGETS = {
     "hard": {
         "preset_id": "muse_wonder",
@@ -433,7 +433,7 @@ def evaluate_rebuttal(
 ) -> RebuttalDecision:
     """反驳判定：两个条件满足其一就触发，都不满足不触发、不没事反驳。
 
-    (a) Joseph 的说法和已核实的事实/数据冲突；
+    (a) Hughes 的说法和已核实的事实/数据冲突；
     (b) 他的决定按现有信息推断会带来明显损失、风险或走弯路
         （删重要文件、花超预算、走已知的错路）。
     """
@@ -533,7 +533,7 @@ def summarize_group_discussion(statements: Sequence[Dict[str, Any]]) -> Dict[str
 
     * 同一 subject、值不同，且只有一方有来源 → 有来源的一方反驳没来源的；
     * 同一 subject、值不同，双方都有来源或都没来源 → 记为“未定论的冲突”，
-      不判谁赢，等 Joseph 定；
+      不判谁赢，等 Hughes 定；
     * 没有冲突 → ``rebuttals`` 为空，结论写明“没有真实冲突，没有互相反驳”。
     """
     items = [dict(item) for item in (statements or []) if isinstance(item, dict)]
@@ -583,7 +583,7 @@ def summarize_group_discussion(statements: Sequence[Dict[str, Any]]) -> Dict[str
             for item in rebuttals
         )
     elif unresolved:
-        conclusion = "有冲突但没法定论，等 Joseph 定：" + "；".join(
+        conclusion = "有冲突但没法定论，等 Hughes 定：" + "；".join(
             f"{'和'.join(item['bots'])}在{item['subject']}上说法不同"
             for item in unresolved
         )
@@ -684,7 +684,7 @@ def audit_capability_gaps(*, plugins_dir: Optional[str] = None) -> Dict[str, Any
             constructible.add(str(getattr(tool, "capability", "") or ""))
         from .tools.kernel_tools import make_tools
 
-        # 真实聊天路径（src/ai/liuhao.py）传 status_fn，system.status 只有
+        # 真实聊天路径（src/ai/jarvis.py）传 status_fn，system.status 只有
         # 那时才造得出来；自查必须镜像真实路径，不能按无 status_fn 的
         # 列表路径判它“断裂”。
         for tool in make_tools(
@@ -710,7 +710,7 @@ def audit_capability_gaps(*, plugins_dir: Optional[str] = None) -> Dict[str, Any
     wired_ids = {str(entry.get("id") or "") for entry in PLUGIN_TOOL_CATALOG if entry.get("available")}
     not_opened: List[Dict[str, Any]] = []
     for plugin in plugins:
-        tool_id = f"liuhao.plugin.{plugin['id']}"
+        tool_id = f"jarvis.plugin.{plugin['id']}"
         if tool_id in wired_ids:
             continue
         if plugin["candidate"]:
@@ -733,7 +733,7 @@ def audit_capability_gaps(*, plugins_dir: Optional[str] = None) -> Dict[str, Any
         "default_off_by_design": default_off,
         "allowlist_broken": allowlist_broken,
         "preset_problems": preset_problems,
-        "opened_this_round": ["liuhao.plugin.uuid", "liuhao.plugin.roman_numeral", "liuhao.plugin.slug"],
+        "opened_this_round": ["jarvis.plugin.uuid", "jarvis.plugin.roman_numeral", "jarvis.plugin.slug"],
         "not_opened": not_opened,
         "note": (
             "B/C 档默认关是既定安全分档（Owner 在技能页开了才进聊天），"
@@ -749,9 +749,9 @@ def check_memory_export_portable(sample_entries: Optional[Sequence[Dict[str, Any
 
     查两处真实存在的导出格式，并用 ``parse_memory_import`` 做回导验证：
 
-    * 搬家包 ``memories.json``：``{"format": "liuhao.memory.export.v1",
+    * 搬家包 ``memories.json``：``{"format": "jarvis.memory.export.v1",
       "entries": [{"text", "source", "tags"}]}``（``src/gateway/data_portability.py``）；
-    * CLI ``memory export``：``{"format": "liuhao-memory-v1",
+    * CLI ``memory export``：``{"format": "jarvis-memory-v1",
       "memories": [{"content", "type", ...}]}``（``src/cli/memory_commands.py``）。
 
     两者都是明文 JSON、字段名通用（text/content、source、tags），
@@ -760,18 +760,18 @@ def check_memory_export_portable(sample_entries: Optional[Sequence[Dict[str, Any
     from ..gateway.a2a import parse_memory_import
 
     entries = list(sample_entries) if sample_entries else [
-        {"text": "Joseph 喜欢简约的操作台", "source": "test", "tags": ["偏好"]},
-        {"text": "贾维斯是 Joseph 的工作台", "source": "test", "tags": []},
+        {"text": "Hughes 喜欢简约的操作台", "source": "test", "tags": ["偏好"]},
+        {"text": "贾维斯是 Hughes 的工作台", "source": "test", "tags": []},
     ]
     import json as _json
 
     results: Dict[str, Any] = {"formats": {}, "generic": True, "notes": []}
     # 格式一：搬家包 memories.json。
     payload_v1 = _json.dumps(
-        {"format": "liuhao.memory.export.v1", "entries": entries}, ensure_ascii=False
+        {"format": "jarvis.memory.export.v1", "entries": entries}, ensure_ascii=False
     ).encode("utf-8")
     parsed, fmt, errors = parse_memory_import(payload_v1, "memories.json")
-    results["formats"]["liuhao.memory.export.v1"] = {
+    results["formats"]["jarvis.memory.export.v1"] = {
         "round_trips": len(parsed),
         "expected": len(entries),
         "format_detected": fmt,
@@ -785,10 +785,10 @@ def check_memory_export_portable(sample_entries: Optional[Sequence[Dict[str, Any
         for item in entries
     ]
     payload_cli = _json.dumps(
-        {"format": "liuhao-memory-v1", "memories": cli_entries}, ensure_ascii=False
+        {"format": "jarvis-memory-v1", "memories": cli_entries}, ensure_ascii=False
     ).encode("utf-8")
     parsed_cli, fmt_cli, errors_cli = parse_memory_import(payload_cli, "export.json")
-    results["formats"]["liuhao-memory-v1"] = {
+    results["formats"]["jarvis-memory-v1"] = {
         "round_trips": len(parsed_cli),
         "expected": len(entries),
         "format_detected": fmt_cli,

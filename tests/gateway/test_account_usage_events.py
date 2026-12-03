@@ -16,7 +16,7 @@ from src.gateway import account_usage
 
 @pytest.fixture()
 def usage_db(tmp_path, monkeypatch):
-    monkeypatch.setenv("LIUHAO_ACCOUNT_USAGE_DB", str(tmp_path / "usage.sqlite3"))
+    monkeypatch.setenv("JARVIS_ACCOUNT_USAGE_DB", str(tmp_path / "usage.sqlite3"))
     account_usage._initialised.clear()
     yield
     account_usage._initialised.clear()

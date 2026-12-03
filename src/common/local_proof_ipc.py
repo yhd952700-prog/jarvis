@@ -28,19 +28,25 @@ from typing import Any, Dict, Optional
 from .integrity_key import resolve_data_dir
 
 #: HTTP 头：交接令牌与重置令牌各一枚，前端按用途分别携带。
-HANDOFF_HEADER = "X-LiuHao-Local-Proof"
-RESET_HEADER = "X-LiuHao-Reset-Proof"
+HANDOFF_HEADER = "X-Jarvis-Local-Proof"
+
+#: 旧名回退：已安装的旧桌面端仍发 X-Liuhao-Local-Proof，照收。
+LEGACY_HANDOFF_HEADER = "X-Liuhao-Local-Proof"
+RESET_HEADER = "X-Jarvis-Reset-Proof"
+
+#: 旧名回退：已安装的旧桌面端仍发 X-Liuhao-Reset-Proof，照收。
+LEGACY_RESET_HEADER = "X-Liuhao-Reset-Proof"
 
 #: URL fragment 中的参数名（不会进入浏览器历史/服务器访问日志）。
-HANDOFF_FRAGMENT_KEY = "liuhao-local-proof"
-RESET_FRAGMENT_KEY = "liuhao-reset-proof"
+HANDOFF_FRAGMENT_KEY = "jarvis-local-proof"
+RESET_FRAGMENT_KEY = "jarvis-reset-proof"
 
 #: 由桌面壳/启动器注入：表示这个网关进程是“可信本机入口”，首次注册、取码、
 #: 重置都必须同时满足“回环 + 桌面端证明 + HTTP 对端与网关同用户”。
 #: 直接用 ``python -m src.gateway`` 开发启动时不设置，只放宽为告警。
-TRUSTED_LAUNCH_ENV = "LIUHAO_TRUSTED_LAUNCH"
+TRUSTED_LAUNCH_ENV = "JARVIS_TRUSTED_LAUNCH"
 
-_PIPE_PREFIX = "liuhao-local-proof"
+_PIPE_PREFIX = "jarvis-local-proof"
 _SOCKET_NAME = "local_proof.sock"
 _REQUEST = b"issue-local-proof\n"
 _MAX_REPLY = 16 * 1024

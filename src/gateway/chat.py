@@ -163,7 +163,7 @@ async def _stream_with_cancel(iterator, cancel_token):
         finally:
             deliver(_STREAM_END)
 
-    threading.Thread(target=pump, name="liuhao-sse-pump", daemon=True).start()
+    threading.Thread(target=pump, name="jarvis-sse-pump", daemon=True).start()
     completed = False
     try:
         while True:
@@ -211,18 +211,18 @@ def _done_payload(
 
 # ─── 重量级依赖的惰性接缝 ────────────────────────────────────
 #
-# 为什么**不能**在模块顶层 ``from ..ai.liuhao import LiuHaoAssistant``：
-# ``src.ai.liuhao`` → ``.employee`` → ``..knowledge.memory`` → ``mem0``，而
+# 为什么**不能**在模块顶层 ``from ..ai.jarvis import JarvisAssistant``：
+# ``src.ai.jarvis`` → ``.employee`` → ``..knowledge.memory`` → ``mem0``，而
 # mem0 会连带导入 qdrant_client / openai / opentelemetry / grpc / numpy。
 # 实测这一步在冷启动里占 **4.4 秒**（本机，空数据目录），但它只在"真的要
 # 对话"时才需要，与"登录 / 健康检查 / 模型配置"无关。把它留在启动路径上
 # 就是拿用户等待时间换模块整洁。
 #
 # 保留同名模块级函数而不是在端点内直接 import，是因为测试把
-# ``chat_module.LiuHaoAssistant`` / ``chat_module.get_conversation_store``
+# ``chat_module.JarvisAssistant`` / ``chat_module.get_conversation_store``
 # 当作真实接缝替换（monkeypatch）；这些名字必须继续可被替换、可被调用。
-def LiuHaoAssistant(*args, **kwargs):  # noqa: N802 - 保持原类名以兼容测试接缝
-    from ..ai.liuhao import LiuHaoAssistant as _impl
+def JarvisAssistant(*args, **kwargs):  # noqa: N802 - 保持原类名以兼容测试接缝
+    from ..ai.jarvis import JarvisAssistant as _impl
 
     return _impl(*args, **kwargs)
 
@@ -259,13 +259,13 @@ def warmup() -> None:
     出现，不会被拖到用户按下发送键才暴露。
     """
     from ..ai.conversation_store import get_conversation_store as _store  # noqa: F401
-    from ..ai.liuhao import LiuHaoAssistant as _assistant  # noqa: F401
+    from ..ai.jarvis import JarvisAssistant as _assistant  # noqa: F401
     from ..ai.model_router import provider_for_task as _router  # noqa: F401
 
     # 历史全文搜索索引：存量库（换机恢复 / 老数据）第一次启动时在后台建，
     # 建完之前搜索接口会如实返回进度，不阻塞首屏。可用
-    # LIUHAO_SEARCH_INDEX_WARMUP=0 关闭（压测需要干净 CPU 时用）。
-    if (os.environ.get("LIUHAO_SEARCH_INDEX_WARMUP") or "1").strip().lower() not in (
+    # JARVIS_SEARCH_INDEX_WARMUP=0 关闭（压测需要干净 CPU 时用）。
+    if (os.environ.get("JARVIS_SEARCH_INDEX_WARMUP") or "1").strip().lower() not in (
         "0",
         "false",
         "off",
@@ -288,7 +288,7 @@ def warmup() -> None:
 # 现在键里带上 **令牌主体**（``sub``），两个用户即使都用 ``session_id=default``
 # 也是两份互不可见实例。
 _SESSION_KEY_SEP = "\x00"
-_sessions: Dict[str, LiuHaoAssistant] = {}
+_sessions: Dict[str, JarvisAssistant] = {}
 # 复合键 -> 主体（供会话列表如实展示归属；历史隔离不依赖它）。
 _session_users: Dict[str, str] = {}
 # 会话容量上限：此前 _sessions 无上限，任何一次失败请求/大量 session_id
@@ -296,13 +296,13 @@ _session_users: Dict[str, str] = {}
 _MAX_SESSIONS_DEFAULT = 128
 _session_last_used: Dict[str, float] = {}
 _sessions_lock = threading.Lock()
-# 冷会话构造锁按会话粒度：``LiuHaoAssistant(...)``（历史加载 + 工具生命周期）
+# 冷会话构造锁按会话粒度：``JarvisAssistant(...)``（历史加载 + 工具生命周期）
 # 在全局锁**外**执行，不同会话可并发冷启动；同一会话仍严格只构造一次。
 _session_build_locks: Dict[str, threading.Lock] = {}
 
 
 def _max_sessions() -> int:
-    raw = (os.environ.get("LIUHAO_CHAT_MAX_SESSIONS") or "").strip()
+    raw = (os.environ.get("JARVIS_CHAT_MAX_SESSIONS") or "").strip()
     try:
         value = int(raw) if raw else _MAX_SESSIONS_DEFAULT
     except ValueError:
@@ -320,13 +320,13 @@ def _close_provider(provider) -> None:
             pass
 
 
-def _begin_turn(assistant: LiuHaoAssistant) -> None:
+def _begin_turn(assistant: JarvisAssistant) -> None:
     fn = getattr(assistant, "begin_turn", None)
     if callable(fn):
         fn()
 
 
-def _end_turn(assistant: LiuHaoAssistant) -> None:
+def _end_turn(assistant: JarvisAssistant) -> None:
     fn = getattr(assistant, "end_turn", None)
     if callable(fn):
         fn()
@@ -359,7 +359,7 @@ def _root_principal() -> Optional[str]:
 
 
 def _legacy_history_allowed(principal: Optional[str]) -> bool:
-    """旧会话键 ``liuhao-{session}`` 没有主体段，只允许根/全局视图读取。
+    """旧会话键 ``jarvis-{session}`` 没有主体段，只允许根/全局视图读取。
 
     否则普通成员只要猜中别人的会话名，就能读到根/他人的 0.1.0 历史。
     """
@@ -373,11 +373,11 @@ def _history_principal_candidates(
 ) -> List[str]:
     """历史主体候选：新键优先，根主体再回落旧键（0.1.0 兼容）。"""
     if not principal:
-        return [f"liuhao-{session_id}"]
-    primary = f"liuhao-{principal}-{session_id}"
+        return [f"jarvis-{session_id}"]
+    primary = f"jarvis-{principal}-{session_id}"
     if not _legacy_history_allowed(principal):
         return [primary]
-    legacy = f"liuhao-{session_id}"
+    legacy = f"jarvis-{session_id}"
     return [primary] if legacy == primary else [primary, legacy]
 
 
@@ -400,13 +400,13 @@ def get_assistant(
     sensitivity=None,
     metadata=None,
     bot_card=None,
-) -> LiuHaoAssistant:
+) -> JarvisAssistant:
     """获取或创建会话实例（线程安全，按主体隔离）。
 
     ``principal`` 必须来自 **身份令牌**（``require_human_principal``），绝不可取
     客户端请求体里的 ``user_id``。存在时：
 
-    * 会话历史主体为 ``liuhao-{principal}-{session_id}``（跨用户/跨会话均隔离）；
+    * 会话历史主体为 ``jarvis-{principal}-{session_id}``（跨用户/跨会话均隔离）；
     * 画像主体为 ``user-{principal}`` —— 同一主体的多个会话**共享画像**。
 
     ``model_id`` 为空时按模型配置中心**当前的默认模型**解析 —— 每次请求都
@@ -464,7 +464,7 @@ def get_assistant(
                 "serving the not-configured guidance reply (P2-3)",
                 principal,
             )
-            provider = MockProvider("liuhao-assistant", "mock-model")
+            provider = MockProvider("jarvis-assistant", "mock-model")
 
     # 快路径：命中缓存只更新 LRU，不进入构造锁。
     with _sessions_lock:
@@ -497,7 +497,7 @@ def get_assistant(
                 assistant = _sessions.get(key)
             if assistant is None:
                 try:
-                    built = LiuHaoAssistant(
+                    built = JarvisAssistant(
                         name=history_principal,
                         profile_principal=profile_principal,
                         audit_principal=principal,
@@ -806,7 +806,7 @@ def _distill_fewshot_block(
         logger.warning("distill few-shot build failed", exc_info=True)
         return unused
 
-def _assistant_for(req: "ChatRequest", principal: str) -> LiuHaoAssistant:
+def _assistant_for(req: "ChatRequest", principal: str) -> JarvisAssistant:
     """按账号 Key 作用域构造会话；越级/冒用在此转成稳定错误码。"""
     scope = key_scope_for(principal=principal)
     _grade, light_first = _route_decision(req, principal)
@@ -836,7 +836,7 @@ def _assistant_for(req: "ChatRequest", principal: str) -> LiuHaoAssistant:
         raise HTTPException(
             status_code=exc.status_code,
             detail=detail,
-            headers={"X-LiuHao-Correlation-Id": correlation_id},
+            headers={"X-Jarvis-Correlation-Id": correlation_id},
         )
     except _STORAGE_ERRORS as exc:
         # 会话历史库都打不开（磁盘满/只读/被占用）：明确 503，而不是英文 500。
@@ -874,7 +874,7 @@ def _assistant_for(req: "ChatRequest", principal: str) -> LiuHaoAssistant:
 
 
 def _record_chat_usage(
-    assistant: LiuHaoAssistant,
+    assistant: JarvisAssistant,
     principal: str,
     req: "ChatRequest",
     *,
@@ -948,7 +948,7 @@ def _is_mock_provider(provider) -> bool:
     return False
 
 
-def _mark_served_model_verified(assistant: LiuHaoAssistant, principal: str) -> None:
+def _mark_served_model_verified(assistant: JarvisAssistant, principal: str) -> None:
     """真实模型成功应答后回写「已验证」，让模型列表不再显示“未测试”。
 
     只在单次真实调用成功、且没有切到备用模型时回写：failover 后的主配置
@@ -996,7 +996,7 @@ def _mark_served_model_verified(assistant: LiuHaoAssistant, principal: str) -> N
 # * 显式幂等键（请求体 ``client_request_id`` 或 ``Idempotency-Key`` 头）：
 #   同一主体 + 同一键只执行一次，TTL 内重发直接拿到同一份回复；
 # * 无显式键：按「主体 + 会话 + 模型 + 知识开关 + 消息正文」指纹在短时间窗
-#   （默认 8 秒，``LIUHAO_CHAT_DEDUP_WINDOW_SECONDS`` 可调）内去重；
+#   （默认 8 秒，``JARVIS_CHAT_DEDUP_WINDOW_SECONDS`` 可调）内去重；
 # * 并发重发：后来者等待首个请求完成并复用结果，**不会**各自调用模型；
 # * 失败不缓存：只有 ``completed`` 的结果会被复用，失败后重试仍会真实执行。
 #
@@ -1028,7 +1028,7 @@ class _DedupEntry:
 
 
 def _dedup_window() -> float:
-    raw = (os.environ.get("LIUHAO_CHAT_DEDUP_WINDOW_SECONDS") or "").strip()
+    raw = (os.environ.get("JARVIS_CHAT_DEDUP_WINDOW_SECONDS") or "").strip()
     try:
         value = float(raw) if raw else _DEDUP_WINDOW_DEFAULT
     except ValueError:
@@ -1037,7 +1037,7 @@ def _dedup_window() -> float:
 
 
 def _dedup_idempotency_ttl() -> float:
-    raw = (os.environ.get("LIUHAO_CHAT_IDEMPOTENCY_TTL_SECONDS") or "").strip()
+    raw = (os.environ.get("JARVIS_CHAT_IDEMPOTENCY_TTL_SECONDS") or "").strip()
     try:
         value = float(raw) if raw else _DEDUP_IDEMPOTENCY_TTL_DEFAULT
     except ValueError:
@@ -1222,7 +1222,7 @@ def _denial_http_error(result: Dict[str, object]) -> HTTPException:
             "message": str(result.get("reply") or ""),
             "correlation_id": correlation_id,
         },
-        headers={"X-LiuHao-Correlation-Id": correlation_id},
+        headers={"X-Jarvis-Correlation-Id": correlation_id},
     )
 
 
@@ -1240,7 +1240,7 @@ def _enforce_usage_caps(req: "ChatRequest", principal: str) -> None:
 
     调在去重之后、生成之前（``chat`` / ``chat_stream`` 共用）。顺序：
     先 per-Bot 上限（工作台会话的 Bot），再主账号总上限（只对根主体；
-    子账号不设任何上限，Joseph 2026-11-14 ~09:26 拍板）。
+    子账号不设任何上限，Hughes 2026-11-14 ~09:26 拍板）。
 
     判断一律用无副作用的状态函数（``a2a.bot_cap_status`` /
     ``a3s.owner_cap_allows_call``）：会发通知的那两版（``check_monthly_cap`` /
@@ -1460,7 +1460,7 @@ def chat_stream(
     - ``{"type": "done", "turn": N, ...}``      结束帧（落盘/审计已完成）
 
     **预算/权限判定在建流之前完成**：拒绝时直接物理返回 ``402 budget_exceeded``
-    / ``403 permission_denied``（JSON + ``X-LiuHao-Correlation-Id``），不会
+    / ``403 permission_denied``（JSON + ``X-Jarvis-Correlation-Id``），不会
     建立 ``text/event-stream``。只有建流之后才发生的兜底拒绝（等会话锁期间
     额度被别的会话用光）才用 ``done`` 帧的 ``status=denied`` + ``reason``
     表达 —— 那时 HTTP 状态已发出，改不了。
@@ -1918,8 +1918,8 @@ def read_history(
 ) -> Dict[str, object]:
     """从持久化 store 读取某会话的历史（按主体+会话复合隔离）。
 
-    新旧键都兼容：优先当前键 ``liuhao-{principal}-{session}``，根主体在
-    新键无数据时回落到 0.1.0 的 ``liuhao-{session}``。
+    新旧键都兼容：优先当前键 ``jarvis-{principal}-{session}``，根主体在
+    新键无数据时回落到 0.1.0 的 ``jarvis-{session}``。
 
     ``offset`` 从**最近一条**往前数：``limit=200&offset=0`` 是最新 200 条，
     "加载更早"传 ``offset=已加载条数``。省略 ``limit`` 时保持旧的全量语义。

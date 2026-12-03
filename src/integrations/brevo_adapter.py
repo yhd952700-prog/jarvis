@@ -1,5 +1,5 @@
 """
-Brevo (Sendinblue) Integration Adapter for LiuHao AI OS.
+Brevo (Sendinblue) Integration Adapter for Jarvis AI OS.
 
 Provides integration with Brevo (formerly Sendinblue) for transactional email,
 email campaigns, contacts management, lists and folders, SMS sending,
@@ -231,7 +231,7 @@ class BrevoAccountStats:
 
 class BrevoAdapter(BaseIntegrationAdapter):
     """
-    Brevo (Sendinblue) integration adapter for LiuHao AI OS.
+    Brevo (Sendinblue) integration adapter for Jarvis AI OS.
 
     Supports:
     - Send transactional email

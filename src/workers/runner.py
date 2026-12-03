@@ -1,4 +1,4 @@
-"""`liuhao-worker` 入口：`python -m src.workers.runner`。
+"""`jarvis-worker` 入口：`python -m src.workers.runner`。
 
 `config/supervisor.conf` 之前指向这个不存在的模块（空指配置）。现在它是
 真实入口，职责：
@@ -10,7 +10,7 @@
 4. SIGTERM/SIGINT 优雅停机；退出码 0。
 
 另：进程内本地排程器（`src/tasks/local_scheduler.py`，默认启用，可用
-`LIUHAO_LOCAL_SCHEDULER=0` 或 `--no-local-scheduler` 关闭）在这里启动，
+`JARVIS_LOCAL_SCHEDULER=0` 或 `--no-local-scheduler` 关闭）在这里启动，
 负责单机的时间点执行 / 失败退避重试 / 死信；跨进程任务仍走上面的 taskiq 队列。
 """
 
@@ -31,7 +31,7 @@ from src.tasks.local_scheduler import LocalScheduler, local_scheduler_enabled
 from src.tasks.registry import register_tasks
 from src.workers._support import audit, install_stop_handlers, require_audit_env
 
-logger = logging.getLogger("liuhao.worker")
+logger = logging.getLogger("jarvis.worker")
 
 
 def _startup_execution_scan() -> int:
@@ -168,7 +168,7 @@ async def _run(
 
 
 def main(argv: Optional[list[str]] = None) -> int:
-    parser = argparse.ArgumentParser(prog="liuhao-worker", description=__doc__)
+    parser = argparse.ArgumentParser(prog="jarvis-worker", description=__doc__)
     parser.add_argument(
         "--concurrency",
         type=int,

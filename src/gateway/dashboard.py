@@ -157,8 +157,8 @@ def _session_details(
 ) -> List[Dict[str, Any]]:
     """会话明细：每个会话的真实对话轮次（来自持久化的 ConversationStore）。
 
-    键必须是 ``liuhao-{principal}-{session}``（新）或 ``liuhao-{session}``（0.1.0
-    旧键）。旧实现拼 ``liuhao-{sid}`` 却把「主体」漏掉，真实会话一行都命中
+    键必须是 ``jarvis-{principal}-{session}``（新）或 ``jarvis-{session}``（0.1.0
+    旧键）。旧实现拼 ``jarvis-{sid}`` 却把「主体」漏掉，真实会话一行都命中
     不到，驾驶舱的 ``turns`` 因此恒为 0。这里按 ``chat`` 的同一套候选键取最大轮次。
     """
     try:
@@ -171,7 +171,7 @@ def _session_details(
     try:
         from .chat import _history_principal_candidates
     except Exception:  # pragma: no cover - chat 模块异常时退回单键口径
-        _history_principal_candidates = lambda principal, sid: [f"liuhao-{sid}"]  # noqa: E731
+        _history_principal_candidates = lambda principal, sid: [f"jarvis-{sid}"]  # noqa: E731
 
     owners = owners or {}
     details: List[Dict[str, Any]] = []

@@ -241,7 +241,7 @@ def test_selftest_catches_a_broken_detector(tmp_path):
     assert healthy_ok, "detector self-test failed on an intact detector: %s" % (
         healthy_detail,)
 
-    with tempfile.TemporaryDirectory(prefix="liuhao-nofork-neg-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="jarvis-nofork-neg-") as tmp:
         path = str(Path(tmp) / "forked.db")
         gate._build_forked_store(path)
         conn = gate.open_read_only(path)

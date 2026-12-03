@@ -1,7 +1,7 @@
 # Windows 兼容性与高 DPI 审计报告
 
 > 审计日期：2026-11-08
-> 审计对象：`d:\LiuHao-AI-OS`（源码 + 当前 payload + 已有 0.1.1 测试安装包）
+> 审计对象：`d:\Jarvis-AI-OS`（源码 + 当前 payload + 已有 0.1.1 测试安装包）
 > 审计性质：只读审计，未修改任何产品代码
 > 审计范围：125% / 150% / 200% 缩放、多显示器混合 DPI、英文/日文系统、中文/空格/特殊字符用户名、32 位与 ARM 设备
 
@@ -29,15 +29,15 @@
 | --- | --- | --- |
 | 进程 DPI 感知级别 | 在安装版 `runtime\python.exe` 中调用 `GetProcessDpiAwareness`，并在创建 Tk 窗口后复测 | `0`（DPI_UNAWARE），Tk 初始化前后不变 |
 | 运行时清单 | 解析 PE 资源 `RT_MANIFEST` | `python.exe` 含 `longPathAware=true`，**无 `dpiAware` / `dpiAwareness`** |
-| 安装器清单/架构 | 解析 `LiuHao-Setup-0.1.1.exe` 的 PE 头与清单 | PE 机器 `0x014c`（32 位安装器，正常）；清单 `dpiAware=true`（System DPI Aware，非 PerMonitor） |
+| 安装器清单/架构 | 解析 `Jarvis-Setup-0.1.1.exe` 的 PE 头与清单 | PE 机器 `0x014c`（32 位安装器，正常）；清单 `dpiAware=true`（System DPI Aware，非 PerMonitor） |
 | 托盘图标规格 | 调用 `write_state_icon()` 生成 ICO 后解析目录项 | **仅 1 个条目，16×16**（150% 需要 24×24，200% 需要 32×32） |
 | 状态窗口内容高度 | 用安装版运行时真实构建 tkinter 界面，`winfo_reqheight()` 测量 | 固定 `500×360`，中文路径下内容需要 **494×434** |
 | 首启向导内容尺寸 | 实例化 `_WizardWindow` 并逐页 `winfo_req*` | 三步最大 **502×400**，窗口固定 `680×460` |
-| 中文/空格/特殊字符路径 | 静默安装到 `D:\tmp\lh-dpi-audit\安装 目录 & #1\LiuHao`，数据目录 `...\数据`，`/NOICONS`，随后静默卸载 | 安装/卸载 exit=0；标记文件 UTF-8 BOM 正确；launcher 成功创建 config/logs；日志 UTF-8 中文路径无损坏 |
+| 中文/空格/特殊字符路径 | 静默安装到 `D:\tmp\lh-dpi-audit\安装 目录 & #1\Jarvis`，数据目录 `...\数据`，`/NOICONS`，随后静默卸载 | 安装/卸载 exit=0；标记文件 UTF-8 BOM 正确；launcher 成功创建 config/logs；日志 UTF-8 中文路径无损坏 |
 | 非中文区域重定向输出 | `PYTHONIOENCODING=cp1252` + 重定向 stdout 打印中文 | `UnicodeEncodeError`（仅影响重定向场景，正常控制台用 `WriteConsoleW` 不受影响） |
 | Inno 架构标识语义 | 用本机 Inno Setup 6.7.1 编译 `ArchitecturesAllowed=x64` 的最小脚本 | ISCC 明确警告：`"x64" is deprecated. Substituting "x64os"` |
 
-临时安装目录、诊断包与探针脚本均已清理；测试安装器为 `dist\encpath\installer\LiuHao-Setup-0.1.1.exe`（路径编码专项测试包）。
+临时安装目录、诊断包与探针脚本均已清理；测试安装器为 `dist\encpath\installer\Jarvis-Setup-0.1.1.exe`（路径编码专项测试包）。
 
 ### 2.2 未执行、需真机目视的验证
 
@@ -96,7 +96,7 @@
 | 项目 | 英文 Windows | 日文 Windows | 判定 |
 | --- | --- | --- | --- |
 | Inno 向导框架 | 英文（`ShowLanguageDialog=no` 自动匹配 english） | 中文（无 ja 语言，回落第一个 chinesesimplified） | 🟡 混排/全中文，不是乱码 |
-| 安装任务文案 | 硬编码中文（`[Tasks]` 的“创建桌面快捷方式”“安装完成后立即启动鎏灏”） | 中文 | 🟡 英文框架 + 中文任务，观感割裂 |
+| 安装任务文案 | 硬编码中文（`[Tasks]` 的“创建桌面快捷方式”“安装完成后立即启动贾维斯”） | 中文 | 🟡 英文框架 + 中文任务，观感割裂 |
 | `[Code]` 错误提示 | 硬编码中文 | 中文 | 🟡 同上 |
 | 安装前说明 | 仅中文 `BEFORE-INSTALL.txt`（UTF-8 BOM） | 中文 | 🟡 |
 | 程序提示（托盘/状态窗/向导） | 中文（硬编码），字体 `Microsoft YaHei UI` | 中文 | 🟡 不乱码；若系统精简掉中文字体会出现方块 |
@@ -110,7 +110,7 @@
 
 | 场景 | 结果 | 证据 |
 | --- | --- | --- |
-| 安装到 `...\安装 目录 & #1\LiuHao` | 🟢 通过 | 静默安装 exit=0，文件齐全 |
+| 安装到 `...\安装 目录 & #1\Jarvis` | 🟢 通过 | 静默安装 exit=0，文件齐全 |
 | 数据目录 `...\安装 目录 & #1\数据` | 🟢 通过 | `config/`、`logs/`、`workspace/` 正常创建 |
 | `data-dir.txt` 标记 | 🟢 正确 | 首字节 `EF BB BF`，UTF-8 中文路径完整 |
 | launcher 读取标记并初始化 | 🟢 通过 | 安装版运行时执行 `prepare_environment()`，日志落在中文路径下 |
@@ -168,18 +168,18 @@
 
 - **现象**：150%/200% 托盘槽位为 24/32px，系统放大 16px 位图，图标发虚。
 - **证据**：[tray.py](../src/desktop/tray.py#L81)、`:158`；生成后 ICO 仅 1 条目。
-- **建议**：同 P1-01，输出多尺寸 ICO；品牌 `liuhao.ico` 也建议补 16/24/32/48/256 多尺寸（当前构建产物中仅 192×192 单条目）。
+- **建议**：同 P1-01，输出多尺寸 ICO；品牌 `jarvis.ico` 也建议补 16/24/32/48/256 多尺寸（当前构建产物中仅 192×192 单条目）。
 
 ### P2-03 ARM64 Windows 11 被安装器错误拒绝
 
 - **现象**：Inno 6.7.1 对 `ArchitecturesAllowed=x64` 给出弃用警告并替换为 `x64os`；`x64os` 不包含 ARM64，导致本可在 x64 模拟下运行的安装包被拒绝。
-- **证据**：ISCC 实测警告 `"x64" is deprecated. Substituting "x64os"`；[liuhao.iss](../installer/liuhao.iss#L63)、`:67`。
+- **证据**：ISCC 实测警告 `"x64" is deprecated. Substituting "x64os"`；[jarvis.iss](../installer/jarvis.iss#L63)、`:67`。
 - **影响**：ARM 设备用户完全无法安装，且提示只列 “x64”，看不出原因。
 - **建议**：改为 `x64compatible`（Inno ≥6.3 语义）并在 ARM64 实机验证；若决定不支持 ARM，至少给出明确说明与替代方案。
 
 ### P2-04 英文/日文系统下安装器语言混排
 
-- **现象**：`ShowLanguageDialog=no`（[liuhao.iss](../installer/liuhao.iss#L78)）+ `[Languages]` 先中文后英文：英文系统显示英文框架，但任务文案、`[Code]` 提示、安装前说明仍是中文；日文系统回落到中文向导。
+- **现象**：`ShowLanguageDialog=no`（[jarvis.iss](../installer/jarvis.iss#L78)）+ `[Languages]` 先中文后英文：英文系统显示英文框架，但任务文案、`[Code]` 提示、安装前说明仍是中文；日文系统回落到中文向导。
 - **证据**：`[Tasks]` 的 `Description` / `GroupDescription` 为中文硬编码；`[Code]` 的 `MsgBox` 为中文；`InfoBeforeFile` 仅中文。
 - **影响**：不是乱码（Unicode），但英文用户会看到中英混排，日文用户看到全中文；容易被误判为安装器损坏。
 - **建议**：把任务/提示抽到 `{cm:...}` 自定义消息并随语言切换；或明确声明“仅提供中文界面”，并在英文系统显示一行语言说明。
@@ -201,7 +201,7 @@
 ### P3-02 非中文区域重定向 stdout 时中文输出报错
 
 - **现象**：`PYTHONIOENCODING=cp1252` 且重定向时，打印中文触发 `UnicodeEncodeError`；正常控制台（`WriteConsoleW`）不受影响。
-- **证据**：实测 `print('鎏灏 AI OS 启动中')` 失败；`collect_diagnostics.bat` 存在 `> temp` 重定向。
+- **证据**：实测 `print('贾维斯 AI OS 启动中')` 失败；`collect_diagnostics.bat` 存在 `> temp` 重定向。
 - **影响**：英文系统上收集诊断/把输出重定向到文件时可能中断，普通双击使用不受影响。
 - **建议**：启动时 `sys.stdout.reconfigure(errors='backslashreplace')`，或在 `.bat` 中设置 `PYTHONIOENCODING=utf-8`。
 
@@ -234,7 +234,7 @@
    - 记录：是否出现尺寸跳变、模糊、菜单位置偏移。
 3. **语言**：英文与日文 Windows 各装一次（`/NOICONS`、临时目录）；
    - 记录：向导语言、任务文案语言、日期格式、中文是否显示为方块。
-4. **用户名**：新建本地用户 `张三 三`（或设置 `LIUHAO_DATA_DIR` 到含中文/空格/`&`/`#` 的目录）后安装；
+4. **用户名**：新建本地用户 `张三 三`（或设置 `JARVIS_DATA_DIR` 到含中文/空格/`&`/`#` 的目录）后安装；
    - 记录：`data-dir.txt`、`launcher.log`、卸载是否正常。
 5. **架构**：32 位虚拟机、ARM64 Win11 设备各跑一次安装包；
    - 记录：是否被拦截、提示文案是否可理解、是否能给出替代路径。
@@ -259,13 +259,13 @@
 runtime\python.exe -c "import ctypes; a=ctypes.c_int(); ctypes.windll.shcore.GetProcessDpiAwareness(None, ctypes.byref(a)); print(a.value)"
 
 # 2) 临时目录安装（含中文/空格/&/#）
-LiuHao-Setup-0.1.1.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /NOICONS `
-  /DIR="D:\tmp\lh-dpi-audit\安装 目录 & #1\LiuHao" `
+Jarvis-Setup-0.1.1.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /NOICONS `
+  /DIR="D:\tmp\lh-dpi-audit\安装 目录 & #1\Jarvis" `
   /DATA="D:\tmp\lh-dpi-audit\安装 目录 & #1\数据" `
   /LOG="D:\tmp\lh-dpi-audit\setup.log"
 
 # 3) 静默卸载
-"...\LiuHao\unins000.exe" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+"...\Jarvis\unins000.exe" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
 ```
 
 > 以上临时目录已删除；未修改注册表之外的系统状态，未改动产品源码。

@@ -18,7 +18,7 @@ from pathlib import Path
 
 from fastmcp.server import FastMCP
 
-mcp = FastMCP("liuhao-reference")
+mcp = FastMCP("jarvis-reference")
 
 
 @mcp.tool(name="current_time", annotations={"readOnlyHint": True})

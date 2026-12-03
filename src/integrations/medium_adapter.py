@@ -1,5 +1,5 @@
 """
-Medium Integration Adapter for LiuHao AI OS.
+Medium Integration Adapter for Jarvis AI OS.
 
 Provides integration with Medium API for publishing posts, retrieving user info,
 managing publications, uploading images, and post formatting.
@@ -101,7 +101,7 @@ class MediumUploadedImage:
 
 class MediumAdapter(BaseIntegrationAdapter):
     """
-    Medium integration adapter for LiuHao AI OS.
+    Medium integration adapter for Jarvis AI OS.
 
     Supports:
     - Publishing posts to user profile or publications

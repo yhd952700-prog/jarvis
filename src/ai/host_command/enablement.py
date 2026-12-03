@@ -1,6 +1,6 @@
 """U1 — future enablement gate (default OFF / DENY).
 
-Mirrors the kernel enforcement control point (``LIUHAO_KERNEL_POLICY_ENFORCE``):
+Mirrors the kernel enforcement control point (``JARVIS_KERNEL_POLICY_ENFORCE``):
 a single, reversible, deployment-side switch. With it unset the host-command
 subsystem is inert (the broker denies everything). Flipping it ON later is a
 config/policy change, NOT a rebuild -- and even when ON, the capability model
@@ -18,7 +18,7 @@ import threading
 from typing import Optional
 
 #: Environment variable controlling whether host-command execution is armed.
-ENV_VAR = "LIUHAO_HOST_COMMAND_ENABLED"
+ENV_VAR = "JARVIS_HOST_COMMAND_ENABLED"
 
 _lock = threading.RLock()
 _cache: tuple[tuple[str, bool], bool] | None = None
@@ -55,7 +55,7 @@ def reload() -> None:
 def is_enabled() -> bool:
     """Whether host-command execution is currently armed.
 
-    两个来源任一成立即为真：显式环境变量 ``LIUHAO_HOST_COMMAND_ENABLED``，或
+    两个来源任一成立即为真：显式环境变量 ``JARVIS_HOST_COMMAND_ENABLED``，或
     处于完全授权模式。后者**不改变**能力/审批管线的其余闸门 —— 全权模式下仍有
     提权拒绝、危险命令一次确认、敏感路径拦截。
     """

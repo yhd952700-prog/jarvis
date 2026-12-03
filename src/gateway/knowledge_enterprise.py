@@ -50,13 +50,14 @@ def require_viewer(request: Request) -> Viewer:
     """从经核验的令牌推导账号视角；测试可通过依赖覆盖注入。"""
     from src.gateway.account_context import require_account_principal
     from src.gateway.policy import (
+        LEGACY_TOKEN_HEADER,
         STANDARD_TOKEN_HEADER,
         TOKEN_HEADER,
         require_bearer_payload,
     )
 
     payload = require_bearer_payload(
-        x_liuhao_token=request.headers.get(TOKEN_HEADER),
+        x_jarvis_token=request.headers.get(TOKEN_HEADER) or request.headers.get(LEGACY_TOKEN_HEADER),
         authorization=request.headers.get(STANDARD_TOKEN_HEADER),
     )
     context = require_account_principal(payload=payload)

@@ -6,7 +6,7 @@ Run:
 What this proves:
   (a) Publishing a real ``action_failed`` / ``task_failed`` event on the
       EventBus results in a NEW alert written to the alerts store (REDIR'd to a
-      temp dir via ``LIUHAO_ALERTS_STORE_PATH``).
+      temp dir via ``JARVIS_ALERTS_STORE_PATH``).
   (b) The binding is fail-safe: a raising handler chained on the same event type
       does NOT propagate — the bus captures it as a DeadLetter and our binding
       still emits its alert.
@@ -33,14 +33,14 @@ from src.observability.alerts import execution_binding as eb
 def alerts_tmp_store(monkeypatch, tmp_path):
     """REDIR the alerts store to a temp file and reset the singleton.
 
-    The store path is controlled by ``LIUHAO_ALERTS_STORE_PATH`` (added in
+    The store path is controlled by ``JARVIS_ALERTS_STORE_PATH`` (added in
     src/observability/alerts/store.py). We set it to a temp file so no real
     ``data/observability/alerts.json`` is written during tests.
     """
     import src.observability.alerts.store as store_mod
 
     path = str(tmp_path / "alerts.json")
-    monkeypatch.setenv("LIUHAO_ALERTS_STORE_PATH", path)
+    monkeypatch.setenv("JARVIS_ALERTS_STORE_PATH", path)
     # Drop any singleton built against the real (or another test's) path so the
     # next get_alert_store() rebuilds against the REDIR path.
     monkeypatch.setattr(store_mod, "_default_store", None)

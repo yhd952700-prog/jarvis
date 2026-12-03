@@ -1,4 +1,4 @@
-"""Plugin management CLI commands for LiuHao AI OS.
+"""Plugin management CLI commands for Jarvis AI OS.
 
 Provides command-line interface for plugin management:
 - plugin list, plugin info, plugin install
@@ -19,13 +19,13 @@ from typing import Any, Dict, List, Optional
 
 
 def _demo_seed_enabled() -> bool:
-    """Demo seed data is opt-in only (env LIUHAO_DEMO_SEED=1).
+    """Demo seed data is opt-in only (env JARVIS_DEMO_SEED=1).
 
     Without it no plugins are reported as installed and the registry
     is empty; sample plugins must never be mixed into
     production-facing state by default.
     """
-    return os.environ.get("LIUHAO_DEMO_SEED") == "1"
+    return os.environ.get("JARVIS_DEMO_SEED") == "1"
 
 
 class PluginStatus(str, Enum):
@@ -69,7 +69,7 @@ class PluginManager:
     def _seed_sample_data(self) -> None:
         """Seed with sample plugins and registry data (demo mode only).
 
-        Only runs when LIUHAO_DEMO_SEED=1. Registry download/rating
+        Only runs when JARVIS_DEMO_SEED=1. Registry download/rating
         figures are deterministic demo values (registry index based,
         not hash(), which is salted per process).
         """
@@ -77,11 +77,11 @@ class PluginManager:
             # Slack 没有插件实现（只有适配器 + 连接中心 + 网关入口 + 入站接收端），
             # 演示数据也不得把它标成已启用（2026-12-03 Slack 合树修正，与 Notion 口径一致）。
             ("plugin-slack", "Slack Integration", "1.2.0", "Integrate with Slack for notifications",
-             "liuhao", "notification", ["slack", "messaging"], PluginStatus.DISABLED),
+             "jarvis", "notification", ["slack", "messaging"], PluginStatus.DISABLED),
             ("plugin-github", "GitHub Integration", "2.0.1", "GitHub repository and PR management",
-             "liuhao", "devops", ["github", "git", "devops"], PluginStatus.ENABLED),
+             "jarvis", "devops", ["github", "git", "devops"], PluginStatus.ENABLED),
             ("plugin-jira", "JIRA Integration", "1.5.0", "JIRA issue tracking integration",
-             "liuhao", "project", ["jira", "issues", "tickets"], PluginStatus.DISABLED),
+             "jarvis", "project", ["jira", "issues", "tickets"], PluginStatus.DISABLED),
             # Notion 没有插件实现（只有适配器 + 连接中心 + 网关只读入口），
             # 演示数据也不得把它标成已安装（2026-12-02 Notion 小建造诚实性修正）。
             ("plugin-notion", "Notion Integration", "0.9.3", "Notion workspace integration",
@@ -107,9 +107,9 @@ class PluginManager:
             ("plugin-discord", "Discord Integration", "0.8.0", "Discord bot integration",
              "community", "notification", ["discord", "chat"]),
             ("plugin-sentry", "Sentry Integration", "1.1.0", "Error tracking with Sentry",
-             "liuhao", "monitoring", ["sentry", "errors", "monitoring"]),
+             "jarvis", "monitoring", ["sentry", "errors", "monitoring"]),
             ("plugin-grafana", "Grafana Integration", "2.0.0", "Grafana dashboards integration",
-             "liuhao", "monitoring", ["grafana", "dashboards", "metrics"]),
+             "jarvis", "monitoring", ["grafana", "dashboards", "metrics"]),
         ]
         for idx, (pid, name, ver, desc, author, cat, tags) in enumerate(registry_plugins):
             self._registry[pid] = {

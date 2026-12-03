@@ -1,4 +1,4 @@
-"""Plugins 包 —— LIUHAO AI-OS 的插件实现集。
+"""Plugins 包 —— JARVIS AI-OS 的插件实现集。
 
 包含：
 - ``base``：所有插件必须实现的 ``Plugin`` 抽象基类（即内核层别名成的

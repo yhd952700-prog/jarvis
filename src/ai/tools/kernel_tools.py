@@ -1,4 +1,4 @@
-"""鎏灏内置工具集 — 把真实内核能力暴露为可被 LLM 调用的工具。
+"""贾维斯内置工具集 — 把真实内核能力暴露为可被 LLM 调用的工具。
 
 复用 ``src/ai/tool_registry.py`` 的 ``ToolRegistry``（MASTER-SPEC §40 生命周期
 REGISTER→VALIDATE→APPROVE→ACTIVE）。工具调用协议采用**提示词约束 + JSON 解析**
@@ -59,11 +59,11 @@ def is_root_account(account: str) -> bool:
 
 
 def _session_account(session_principal: str, known: Tuple[str, ...]) -> str:
-    """``liuhao-{account}-{session}`` -> account（已知账号最长匹配）。"""
+    """``jarvis-{account}-{session}`` -> account（已知账号最长匹配）。"""
     raw = str(session_principal or "")
-    if not raw.startswith("liuhao-"):
+    if not raw.startswith("jarvis-"):
         return raw
-    rest = raw[len("liuhao-"):]
+    rest = raw[len("jarvis-"):]
     for candidate in sorted({str(item) for item in known if item}, key=len, reverse=True):
         if rest == candidate or rest.startswith(f"{candidate}-"):
             return candidate
@@ -86,9 +86,9 @@ def _memory_visible_to(
         return _session_account(session_principal, known) in accounts
     tags = {str(tag) for tag in (getattr(entry, "tags", ()) or ())}
     for tag in tags:
-        if tag.startswith("agent:liuhao-"):
-            owner = tag[len("agent:liuhao-"):]
-            owner = _session_account(f"liuhao-{owner}", known) if "-" in owner else owner
+        if tag.startswith("agent:jarvis-"):
+            owner = tag[len("agent:jarvis-"):]
+            owner = _session_account(f"jarvis-{owner}", known) if "-" in owner else owner
             return owner in accounts
     # 没有归属标记的历史/全局条目：宁可检索不到，也不跨账号泄漏。
     return False
@@ -101,7 +101,7 @@ def make_tools(
     *,
     include_disabled: bool = False,
 ) -> List[Tool]:
-    """构建鎏灏内置工具集（绑定 principal 上下文）。
+    """构建贾维斯内置工具集（绑定 principal 上下文）。
 
     Args:
         principal: 主体 ID（审计/记忆归因）。
@@ -177,7 +177,7 @@ def make_tools(
 
     tools.append(
         Tool(
-            tool_id="liuhao.memory.search",
+            tool_id="jarvis.memory.search",
             name="search_memory",
             version="1.0.0",
             description="按关键词搜索记忆中的条目（key/value/tags）",
@@ -201,7 +201,7 @@ def make_tools(
     )
     tools.append(
         Tool(
-            tool_id="liuhao.audit.query",
+            tool_id="jarvis.audit.query",
             name="query_audit",
             version="1.0.0",
             description="查询最近的审计事件（可审计留痕）",
@@ -222,7 +222,7 @@ def make_tools(
 
         tools.append(
             Tool(
-                tool_id="liuhao.system.status",
+                tool_id="jarvis.system.status",
                 name="system_status",
                 version="1.0.0",
                 description="查询当前系统运行状态",
@@ -246,7 +246,7 @@ def make_tools(
 
     tools.append(
         Tool(
-            tool_id="liuhao.python.compute",
+            tool_id="jarvis.python.compute",
             name="python_compute",
             version="1.0.0",
             description=(
@@ -316,7 +316,7 @@ def make_tools(
 
     tools.append(
         Tool(
-            tool_id="liuhao.personal.set_preference",
+            tool_id="jarvis.personal.set_preference",
             name="personal_set_preference",
             version="1.0.0",
             description="记录用户偏好（key/value/confidence）",
@@ -336,7 +336,7 @@ def make_tools(
     )
     tools.append(
         Tool(
-            tool_id="liuhao.personal.add_fact",
+            tool_id="jarvis.personal.add_fact",
             name="personal_add_fact",
             version="1.0.0",
             description="记录用户背景事实（key/value）",
@@ -355,7 +355,7 @@ def make_tools(
     )
     tools.append(
         Tool(
-            tool_id="liuhao.personal.set_display_name",
+            tool_id="jarvis.personal.set_display_name",
             name="personal_set_display_name",
             version="1.0.0",
             description="设置用户称呼",
@@ -434,7 +434,7 @@ def make_tools(
 
     tools.append(
         Tool(
-            tool_id="liuhao.file.read",
+            tool_id="jarvis.file.read",
             name="read_file",
             version="1.0.0",
             description=(
@@ -454,7 +454,7 @@ def make_tools(
     )
     tools.append(
         Tool(
-            tool_id="liuhao.file.list",
+            tool_id="jarvis.file.list",
             name="list_files",
             version="1.0.0",
             description="列出工作区内某个目录的条目（path 用相对路径，默认工作区根）。",
@@ -565,7 +565,7 @@ def make_tools(
 
     tools.append(
         Tool(
-            tool_id="liuhao.correction_rules.list",
+            tool_id="jarvis.correction_rules.list",
             name="list_correction_rules",
             version="1.0.0",
             description="查询机主纠错规矩：bot 留空查全局规矩，给 Bot 名查对该 Bot 生效的全部规矩（全局+专属）",
@@ -583,7 +583,7 @@ def make_tools(
     )
     tools.append(
         Tool(
-            tool_id="liuhao.correction_rules.manage",
+            tool_id="jarvis.correction_rules.manage",
             name="manage_correction_rules",
             version="1.0.0",
             description="沉淀或撤销机主纠错规矩：机主明确纠正 Bot 并要求记住时用 action=add 把纠正存成常驻规矩（bot=Bot 名，留空/全局=对所有 Bot 生效；content=规矩内容；source=纠正原话摘要）；action=revoke 按 rule_id 撤销",
@@ -671,7 +671,7 @@ def make_tools(
 
     tools.append(
         Tool(
-            tool_id="liuhao.workbench.bots",
+            tool_id="jarvis.workbench.bots",
             name="manage_bots",
             version="1.0.0",
             description=(
@@ -717,7 +717,7 @@ def make_tools(
 
     tools.append(
         Tool(
-            tool_id="liuhao.backup.now",
+            tool_id="jarvis.backup.now",
             name="backup_now",
             version="1.0.0",
             description=(
@@ -874,7 +874,7 @@ def make_tools(
 
     tools.append(
         Tool(
-            tool_id="liuhao.backup.cloud",
+            tool_id="jarvis.backup.cloud",
             name="cloud_backup",
             version="1.0.0",
             description=(
@@ -1083,7 +1083,7 @@ def make_tools(
 
     tools.append(
         Tool(
-            tool_id="liuhao.team.orchestrate",
+            tool_id="jarvis.team.orchestrate",
             name="team_orchestrate",
             version="1.0.0",
             description=(
@@ -1480,7 +1480,7 @@ def make_tools(
 
     tools.append(
         Tool(
-            tool_id="liuhao.briefing.now",
+            tool_id="jarvis.briefing.now",
             name="morning_briefing",
             version="1.0.0",
             description=(
@@ -1495,7 +1495,7 @@ def make_tools(
     )
     tools.append(
         Tool(
-            tool_id="liuhao.briefing.broadcast",
+            tool_id="jarvis.briefing.broadcast",
             name="briefing_broadcast",
             version="1.0.0",
             description=(
@@ -1518,7 +1518,7 @@ def make_tools(
     )
     tools.append(
         Tool(
-            tool_id="liuhao.push.notifications",
+            tool_id="jarvis.push.notifications",
             name="push_notifications",
             version="1.0.0",
             description=(
@@ -1545,7 +1545,7 @@ def make_tools(
     )
     tools.append(
         Tool(
-            tool_id="liuhao.routine.templates",
+            tool_id="jarvis.routine.templates",
             name="routine_templates",
             version="1.0.0",
             description=(
@@ -1615,7 +1615,7 @@ def make_tools(
 
     tools.append(
         Tool(
-            tool_id="liuhao.sync.manage",
+            tool_id="jarvis.sync.manage",
             name="device_sync",
             version="1.0.0",
             description=(
@@ -1643,7 +1643,7 @@ def make_tools(
 
     tools.append(
         Tool(
-            tool_id="liuhao.voice.status",
+            tool_id="jarvis.voice.status",
             name="voice_status",
             version="1.0.0",
             description=(
@@ -1659,7 +1659,7 @@ def make_tools(
 
     tools.append(
         Tool(
-            tool_id="liuhao.twa.status",
+            tool_id="jarvis.twa.status",
             name="android_app_status",
             version="1.0.0",
             description=(
@@ -1677,7 +1677,7 @@ def make_tools(
 
     tools.append(
         Tool(
-            tool_id="liuhao.upgrade.check",
+            tool_id="jarvis.upgrade.check",
             name="check_update",
             version="1.0.0",
             description=(
@@ -1692,7 +1692,7 @@ def make_tools(
     )
     tools.append(
         Tool(
-            tool_id="liuhao.upgrade.apply",
+            tool_id="jarvis.upgrade.apply",
             name="apply_update",
             version="1.0.0",
             description=(
@@ -1718,7 +1718,7 @@ def make_tools(
 
     tools.append(
         Tool(
-            tool_id="liuhao.usage.report",
+            tool_id="jarvis.usage.report",
             name="usage_report",
             version="1.0.0",
             description=(
@@ -1796,7 +1796,7 @@ def make_tools(
 
     tools.append(
         Tool(
-            tool_id="liuhao.cost.routing",
+            tool_id="jarvis.cost.routing",
             name="cost_routing",
             version="1.0.0",
             description=(
@@ -1873,13 +1873,13 @@ def make_tools(
 
     tools.append(
         Tool(
-            tool_id="liuhao.team.delegate",
+            tool_id="jarvis.team.delegate",
             name="delegate_to_team",
             version="1.0.0",
             description=(
                 "把子任务派给贾维斯底下的队员（researcher 查资料 / analyst 整理 / "
                 "reminder 提醒 / coder 写代码），异步执行，返回任务 id 与状态；"
-                "含危险动作时 approval_required=true，先挂起等 Joseph 批了才跑"
+                "含危险动作时 approval_required=true，先挂起等 Hughes 批了才跑"
             ),
             capability="team.delegate",
             schema={
@@ -1953,7 +1953,7 @@ def make_tools(
         )
         _skill_description = (
             "运行一个已安装并启用的技能（脚本入口）。只能运行下面列出的技能；"
-            "未启用、未安装、没有入口的技能一律拒绝。首次运行需要 Joseph 在"
+            "未启用、未安装、没有入口的技能一律拒绝。首次运行需要 Hughes 在"
             "技能页确认，确认前只返回审批单、不会执行。"
             f"已启用的技能：{_skill_catalog}。"
             "没有列出的技能不要编 id，先回用户说没装/没启用。"
@@ -2026,7 +2026,7 @@ def make_tools(
                     "skill_name": body.get("skill_name"),
                     "entrypoint": body.get("entrypoint"),
                     "message": (
-                        "首次运行需要 Joseph 在技能页确认，确认前不会执行。"
+                        "首次运行需要 Hughes 在技能页确认，确认前不会执行。"
                         "请把审批单转告用户，等他确认后再跑。"
                     ),
                 }
@@ -2035,7 +2035,7 @@ def make_tools(
 
     tools.append(
         Tool(
-            tool_id="liuhao.skill.run",
+            tool_id="jarvis.skill.run",
             name="run_skill",
             version="1.0.0",
             description=_skill_description,
@@ -2227,7 +2227,7 @@ def make_tools(
 
     tools.append(
         Tool(
-            tool_id="liuhao.skill.list_packages",
+            tool_id="jarvis.skill.list_packages",
             name="list_skill_packages",
             version="1.0.0",
             description=(
@@ -2242,7 +2242,7 @@ def make_tools(
     )
     tools.append(
         Tool(
-            tool_id="liuhao.skill.inspect_package",
+            tool_id="jarvis.skill.inspect_package",
             name="inspect_skill_package",
             version="1.0.0",
             description=(
@@ -2262,7 +2262,7 @@ def make_tools(
     )
     tools.append(
         Tool(
-            tool_id="liuhao.skill.install_package",
+            tool_id="jarvis.skill.install_package",
             name="install_skill_package",
             version="1.0.0",
             description=(
@@ -2288,7 +2288,7 @@ def make_tools(
     )
     tools.append(
         Tool(
-            tool_id="liuhao.skill.upgrade_package",
+            tool_id="jarvis.skill.upgrade_package",
             name="upgrade_skill_package",
             version="1.0.0",
             description=(
@@ -2315,7 +2315,7 @@ def make_tools(
     )
     tools.append(
         Tool(
-            tool_id="liuhao.skill.uninstall_package",
+            tool_id="jarvis.skill.uninstall_package",
             name="uninstall_skill_package",
             version="1.0.0",
             description=(
@@ -2387,7 +2387,7 @@ def make_tools(
 
     tools.append(
         Tool(
-            tool_id='liuhao.desktop_control.status',
+            tool_id='jarvis.desktop_control.status',
             name='desktop_control_status',
             version='1.0.0',
             description='查询电脑操控会话状态与审计：不给 session_id 列全部会话，给了查该会话状态+审计记录。只读。',
@@ -2399,7 +2399,7 @@ def make_tools(
     )
     tools.append(
         Tool(
-            tool_id='liuhao.desktop_control.control',
+            tool_id='jarvis.desktop_control.control',
             name='control_desktop',
             version='1.0.0',
             description=('操控电脑（高危类别「电脑操控」）：action=start 发起会话（须 bot_key 已在白名单授予本类别，否则拒绝）；'

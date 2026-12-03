@@ -41,13 +41,13 @@
    调用方 (chat / agent_runtime / …)
         │  get_provider_for_task(task_type=...)
         ▼
-   env LIUHAO_MODEL_ROUTER == off/未设 ──▶  get_provider()   （历史路径，逐字节不变）
+   env JARVIS_MODEL_ROUTER == off/未设 ──▶  get_provider()   （历史路径，逐字节不变）
         │ on
         ▼
    src/ai/model_router.py   (新增 bridge)
         │  TASK_PROFILES[task_type] → RouteProfile
         ▼
-   LiuhaoModelRouter(ModelRouter)  ← 复用 src/model_gateway/model_router.py
+   JarvisModelRouter(ModelRouter)  ← 复用 src/model_gateway/model_router.py
         │  覆写 _get_candidates：capability + context + **cost** + **latency** + prefer_tier
         ▼
    ModelRegistry (填自 DEFAULT_CATALOG：cloud/local/special)
@@ -58,8 +58,8 @@
 ```
 
 **关键决策**
-- **默认 OFF**（`LIUHAO_MODEL_ROUTER` 未设 = off）→ `get_provider()` 行为与现在完全一致（可回滚、零风险）。
-- **成本/时延根因修复**：不修改 `src/model_gateway`（保持其可独立使用），而是在子类 `LiuhaoModelRouter` 覆写
+- **默认 OFF**（`JARVIS_MODEL_ROUTER` 未设 = off）→ `get_provider()` 行为与现在完全一致（可回滚、零风险）。
+- **成本/时延根因修复**：不修改 `src/model_gateway`（保持其可独立使用），而是在子类 `JarvisModelRouter` 覆写
   `_get_candidates`，用 side-table（`{model_id: ModelProfile}`）真正过滤 `max_cost_per_token` / `max_latency_ms`，
   并支持 `prefer_tier`。→ 可回滚 = 删除 bridge。
 - **fail-closed**：路由到某 provider 但该 provider 需要的 key 缺失/是占位符时**抛错**，不静默换 key。
@@ -90,12 +90,12 @@ class ModelTier(str, Enum): CLOUD / LOCAL / SPECIAL
 DEFAULT_CATALOG: List[ModelProfile]
 @dataclass TaskProfile: required_capabilities, min_context, max_cost_per_token, max_latency_ms, prefer_tier
 TASK_PROFILES: Dict[str, TaskProfile]
-class LiuhaoModelRouter(ModelRouter):
+class JarvisModelRouter(ModelRouter):
     def __init__(self, registry, profiles: Dict[str, ModelProfile])
     def route(*, task_type=None, prefer_tier=None, **kwargs) -> RouteResult   # 覆写，注入 tier
     def _get_candidates(...)  # 覆写：capability+context+cost+latency+prefer_tier
 def build_default_registry() -> ModelRegistry
-def get_model_router() -> LiuhaoModelRouter
+def get_model_router() -> JarvisModelRouter
 def route_task(task_type=None, **overrides) -> RouteResult
 def provider_type_for(result: RouteResult) -> str
 def get_provider_for_task(task_type=None, **overrides) -> BaseProvider   # 桥到 providers.py，默认透传 get_provider()
@@ -105,7 +105,7 @@ def get_provider_for_task(task_type=None, **overrides) -> BaseProvider   # 桥�
 
 ## 6. 回滚方案
 - `src/ai/model_router.py` 纯新增 → `git rm` 即回滚；无既有调用方（除本阶段测试）。
-- 不改 `src/model_gateway/*`、不改 `src/ai/providers.py` 任何签名；`LIUHAO_MODEL_ROUTER` 默认 off ⇒ 主链路零变化。
+- 不改 `src/model_gateway/*`、不改 `src/ai/providers.py` 任何签名；`JARVIS_MODEL_ROUTER` 默认 off ⇒ 主链路零变化。
 
 ---
 
@@ -116,7 +116,7 @@ def get_provider_for_task(task_type=None, **overrides) -> BaseProvider   # 桥�
 4. `test_latency_constraint_enforced`：`max_latency_ms` 生效。
 5. `test_capability_and_context_filter`：`vision` 只落到支持 vision 的模型；`min_context` 过滤小窗口。
 6. `test_no_candidate_raises`：不可能约束 → 抛错（不静默）。
-7. `test_router_off_returns_default_provider`：未开 `LIUHAO_MODEL_ROUTER` → `get_provider_for_task()` 返回 `get_provider()`（同一实例）。
+7. `test_router_off_returns_default_provider`：未开 `JARVIS_MODEL_ROUTER` → `get_provider_for_task()` 返回 `get_provider()`（同一实例）。
 
 运行：`tests/ai/` 子集，离线（mock/ollama 目录项，无网络）。
 

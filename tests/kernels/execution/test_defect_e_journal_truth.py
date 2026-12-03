@@ -17,10 +17,10 @@ from __future__ import annotations
 import os
 import tempfile
 
-_TMP = tempfile.mkdtemp(prefix="liuhao_defect_e_")
-os.environ["LIUHAO_WORKSPACE_ROOT"] = _TMP
+_TMP = tempfile.mkdtemp(prefix="jarvis_defect_e_")
+os.environ["JARVIS_WORKSPACE_ROOT"] = _TMP
 os.environ.setdefault("AUDIT_DB_PATH", os.path.join(_TMP, "audit_store.db"))
-os.environ.setdefault("LIUHAO_AUDIT_DB_PATH", os.path.join(_TMP, "audit_store.db"))
+os.environ.setdefault("JARVIS_AUDIT_DB_PATH", os.path.join(_TMP, "audit_store.db"))
 
 from src.kernels.execution import (  # noqa: E402
     ActionResult,

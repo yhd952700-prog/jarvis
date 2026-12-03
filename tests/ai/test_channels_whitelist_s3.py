@@ -23,15 +23,15 @@ from src.ai.channels import (
 )
 
 _ENV_KEYS = (
-    "LIUHAO_TELEGRAM_BOT_TOKEN",
-    "LIUHAO_TELEGRAM_WEBHOOK_SECRET",
-    "LIUHAO_TELEGRAM_OWNER_CHAT_ID",
-    "LIUHAO_TWILIO_ACCOUNT_SID",
-    "LIUHAO_TWILIO_AUTH_TOKEN",
-    "LIUHAO_TWILIO_WHATSAPP_NUMBER",
-    "LIUHAO_WHATSAPP_OWNER_NUMBER",
-    "LIUHAO_CHANNELS_FILE",
-    "LIUHAO_CHANNELS_WHITELIST_FILE",
+    "JARVIS_TELEGRAM_BOT_TOKEN",
+    "JARVIS_TELEGRAM_WEBHOOK_SECRET",
+    "JARVIS_TELEGRAM_OWNER_CHAT_ID",
+    "JARVIS_TWILIO_ACCOUNT_SID",
+    "JARVIS_TWILIO_AUTH_TOKEN",
+    "JARVIS_TWILIO_WHATSAPP_NUMBER",
+    "JARVIS_WHATSAPP_OWNER_NUMBER",
+    "JARVIS_CHANNELS_FILE",
+    "JARVIS_CHANNELS_WHITELIST_FILE",
 )
 
 
@@ -39,9 +39,9 @@ _ENV_KEYS = (
 def _clean_channel_env(monkeypatch, tmp_path):
     for key in _ENV_KEYS:
         monkeypatch.delenv(key, raising=False)
-    monkeypatch.setenv("LIUHAO_CHANNELS_FILE", str(tmp_path / "channels.json"))
+    monkeypatch.setenv("JARVIS_CHANNELS_FILE", str(tmp_path / "channels.json"))
     monkeypatch.setenv(
-        "LIUHAO_CHANNELS_WHITELIST_FILE", str(tmp_path / "whitelist.json")
+        "JARVIS_CHANNELS_WHITELIST_FILE", str(tmp_path / "whitelist.json")
     )
 
 
@@ -56,9 +56,9 @@ def cf(tmp_path):
 
 
 def _configure_telegram(monkeypatch, owner="4242"):
-    monkeypatch.setenv("LIUHAO_TELEGRAM_BOT_TOKEN", "fake-bot-token")
+    monkeypatch.setenv("JARVIS_TELEGRAM_BOT_TOKEN", "fake-bot-token")
     if owner is not None:
-        monkeypatch.setenv("LIUHAO_TELEGRAM_OWNER_CHAT_ID", owner)
+        monkeypatch.setenv("JARVIS_TELEGRAM_OWNER_CHAT_ID", owner)
 
 
 def _msg(**overrides) -> InboundMessage:
@@ -114,7 +114,7 @@ def test_whitelist_add_gates(wl):
 
 
 def test_whatsapp_ids_normalized_case_insensitive(monkeypatch, wl):
-    monkeypatch.setenv("LIUHAO_WHATSAPP_OWNER_NUMBER", "WhatsApp:+8613800000000")
+    monkeypatch.setenv("JARVIS_WHATSAPP_OWNER_NUMBER", "WhatsApp:+8613800000000")
     assert channels.is_whitelisted("whatsapp", "whatsapp:+8613800000000", wl) is True
     channels.add_to_whitelist("whatsapp", "WhatsApp:+8613900000000", wl)
     assert channels.is_whitelisted("whatsapp", "whatsapp:+8613900000000", wl) is True
@@ -134,7 +134,7 @@ def test_whitelist_status_shape(monkeypatch, wl):
 
 
 def test_enable_refused_when_whitelist_empty(monkeypatch, cf):
-    monkeypatch.setenv("LIUHAO_TELEGRAM_BOT_TOKEN", "fake-bot-token")
+    monkeypatch.setenv("JARVIS_TELEGRAM_BOT_TOKEN", "fake-bot-token")
     # 没配 env Owner、白名单存储也是空的 -> 硬闸拒绝，人话原因
     with pytest.raises(ChannelNoWhitelistError, match="白名单"):
         channels.enable_channel("telegram", cf)
@@ -143,7 +143,7 @@ def test_enable_refused_when_whitelist_empty(monkeypatch, cf):
 
 
 def test_enable_ok_with_stored_whitelist_only(monkeypatch, cf, wl):
-    monkeypatch.setenv("LIUHAO_TELEGRAM_BOT_TOKEN", "fake-bot-token")
+    monkeypatch.setenv("JARVIS_TELEGRAM_BOT_TOKEN", "fake-bot-token")
     channels.add_to_whitelist("telegram", "777", wl)
     result = channels.enable_channel("telegram", cf)
     assert result["status"] == "ready"
@@ -151,7 +151,7 @@ def test_enable_ok_with_stored_whitelist_only(monkeypatch, cf, wl):
 
 
 def test_cannot_empty_whitelist_while_channel_open(monkeypatch, cf, wl):
-    monkeypatch.setenv("LIUHAO_TELEGRAM_BOT_TOKEN", "fake-bot-token")
+    monkeypatch.setenv("JARVIS_TELEGRAM_BOT_TOKEN", "fake-bot-token")
     channels.add_to_whitelist("telegram", "777", wl)
     channels.enable_channel("telegram", cf)
     with pytest.raises(ValueError, match="先关掉"):
@@ -168,7 +168,7 @@ def test_is_enabled_false_when_whitelist_emptied_externally(monkeypatch, cf, wl)
     channels.enable_channel("telegram", cf)
     assert channels.is_enabled("telegram", cf) is True
     # 外部把存储清空且 env 种子撤走 -> 即使开关在盘上也不算开
-    monkeypatch.delenv("LIUHAO_TELEGRAM_OWNER_CHAT_ID")
+    monkeypatch.delenv("JARVIS_TELEGRAM_OWNER_CHAT_ID")
     wl.write_text(json.dumps({"whitelist": {"telegram": []}}), encoding="utf-8")
     assert channels.is_enabled("telegram", cf) is False
     status = {s["name"]: s for s in channels.channel_statuses(cf, wl)}
@@ -250,7 +250,7 @@ def test_whitelist_member_approval_still_decides(monkeypatch, wl):
 
 
 def test_normalize_uses_whitelist_not_just_env(monkeypatch, wl):
-    monkeypatch.setenv("LIUHAO_TELEGRAM_BOT_TOKEN", "fake-bot-token")
+    monkeypatch.setenv("JARVIS_TELEGRAM_BOT_TOKEN", "fake-bot-token")
     channels.add_to_whitelist("telegram", "777", wl)
     update = {
         "message": {

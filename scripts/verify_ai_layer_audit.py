@@ -20,8 +20,8 @@
 
 **与部署姿态的边界**：脚本末尾那句「``policy_decision`` 恒为 ``deny`` 且装饰器
     从不拦截」是**记录态（record-only）观测** —— 本脚本不设置
-    ``LIUHAO_KERNEL_POLICY_ENFORCE``。生产清单 ``docker-compose.prod.yml:69``
-    以 ``LIUHAO_KERNEL_POLICY_ENFORCE=${LIUHAO_KERNEL_POLICY_ENFORCE:-CRITICAL}``
+    ``JARVIS_KERNEL_POLICY_ENFORCE``。生产清单 ``docker-compose.prod.yml:69``
+    以 ``JARVIS_KERNEL_POLICY_ENFORCE=${JARVIS_KERNEL_POLICY_ENFORCE:-CRITICAL}``
     武装 ``CRITICAL``，故那句**不是**对生产运行时行为的断言。
 
 方法：
@@ -35,7 +35,7 @@
 
     python scripts/verify_ai_layer_audit.py
 
-（此前这里写的是本机绝对路径 ``D:\\LiuHao-AI-OS\\.venv\\Scripts\\python.exe``。
+（此前这里写的是本机绝对路径 ``D:\\Jarvis-AI-OS\\.venv\\Scripts\\python.exe``。
   那既不是可移植的调用方式，也掩盖了一个事实：本脚本长期只在 Windows 上跑过。
   同一处还硬编码了 ``D:/cache/temp`` 作为临时目录（见 :func:`_tmpdir`）——
   在 Ubuntu runner 上该路径非法，CI 每次都只能走 fallback，而那条 fallback 从未
@@ -76,10 +76,10 @@ def _tmpdir() -> Path:
     measurement.
     """
     try:
-        return Path(tempfile.mkdtemp(prefix="liuhao_ai_dod_"))
+        return Path(tempfile.mkdtemp(prefix="jarvis_ai_dod_"))
     except OSError:
         # Last resort, still outside the repo. The pid keeps parallel runs apart.
-        fallback = Path(tempfile.gettempdir()) / f"liuhao_ai_dod_{os.getpid()}"
+        fallback = Path(tempfile.gettempdir()) / f"jarvis_ai_dod_{os.getpid()}"
         fallback.mkdir(parents=True, exist_ok=True)
         return fallback
 
@@ -331,7 +331,7 @@ def main() -> int:
         print(f"   risk={risk:9} -> {decision.decision.value}")
 
     print(
-        "\n注意：以上是【记录态】观测 —— 本脚本未设置 LIUHAO_KERNEL_POLICY_ENFORCE，"
+        "\n注意：以上是【记录态】观测 —— 本脚本未设置 JARVIS_KERNEL_POLICY_ENFORCE，"
         "故 policy_decision 恒为 deny 且装饰器从不拦截（见 AI-LAYER-DOD-AUDIT.md §3.5.4）；"
         "生产清单 docker-compose.prod.yml:69 武装 CRITICAL，"
         "那句话不是对生产运行时行为的断言。"

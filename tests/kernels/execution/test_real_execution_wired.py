@@ -20,7 +20,7 @@ Three honest assertions, each tied to a root cause:
 3. UNBACKED: a goal needing a capability that has no executor (``network_bus``)
    fails honestly with a named reason -- never a false success.
 
-All data is redirected to temp dirs via ``LIUHAO_WORKSPACE_ROOT`` /
+All data is redirected to temp dirs via ``JARVIS_WORKSPACE_ROOT`` /
 ``AUDIT_DB_PATH``; the frozen HC-01 ``audit_store.db`` is never touched.
 
 Note on the gateway path: ``src.gateway`` imports normally now (the old
@@ -36,10 +36,10 @@ import sys
 import tempfile
 
 # REDIR all data to temp BEFORE any module resolves workspace/audit paths.
-_TMP = tempfile.mkdtemp(prefix="liuhao_wired_")
-os.environ["LIUHAO_WORKSPACE_ROOT"] = _TMP
+_TMP = tempfile.mkdtemp(prefix="jarvis_wired_")
+os.environ["JARVIS_WORKSPACE_ROOT"] = _TMP
 os.environ.setdefault("AUDIT_DB_PATH", os.path.join(_TMP, "audit_store.db"))
-os.environ.setdefault("LIUHAO_AUDIT_DB_PATH", os.path.join(_TMP, "audit_store.db"))
+os.environ.setdefault("JARVIS_AUDIT_DB_PATH", os.path.join(_TMP, "audit_store.db"))
 
 from src.ai.lcore import LCore  # noqa: E402
 from src.ai.tools_local import register_default_local_tools  # noqa: E402
@@ -51,11 +51,11 @@ def _load_gateway_manager():
 
     Returns a fresh manager (singleton reset) whose runtime writes into ``_TMP``.
     The workspace/audit env is (re)pinned here so the test is hermetic even when
-    other test modules have overwritten ``LIUHAO_WORKSPACE_ROOT`` at import time.
+    other test modules have overwritten ``JARVIS_WORKSPACE_ROOT`` at import time.
     """
-    os.environ["LIUHAO_WORKSPACE_ROOT"] = _TMP
+    os.environ["JARVIS_WORKSPACE_ROOT"] = _TMP
     os.environ["AUDIT_DB_PATH"] = os.path.join(_TMP, "audit_store.db")
-    os.environ["LIUHAO_AUDIT_DB_PATH"] = os.path.join(_TMP, "audit_store.db")
+    os.environ["JARVIS_AUDIT_DB_PATH"] = os.path.join(_TMP, "audit_store.db")
 
     # ``src.gateway`` 现在可以正常导入（旧的 kernel_action 断裂已修复）。
     # 按包导入，``ai_management`` 的相对导入（``from ..ai.usage_meter import ...``）

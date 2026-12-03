@@ -23,7 +23,7 @@ What is asserted here
 3. **Anti-rubber-stamp.** The pre-fix rule shape is reconstructed verbatim and
    asserted to produce *no* signal -- proving the signal is new, not incidental.
 4. **The rule is now reachable and fed from real sources.** Its scope was
-   lowered to L1 to match the gate, and ``liuhao.chat`` supplies a cost and a
+   lowered to L1 to match the gate, and ``jarvis.chat`` supplies a cost and a
    budget sourced from the billing engine and the resource kernel (see
    ``tests/kernels/policy/test_quota_enforcement.py``). The tests in the last
    class here were *inverted* when that happened -- they used to assert the
@@ -375,14 +375,14 @@ class TestQuotaIsNowReachable:
 
         The previous version of this test asserted that *nobody* supplied a
         cost. That stopped being true once the chat path was wired up -- and it
-        was a poor tripwire anyway, because ``liuhao.chat`` splats a mapping,
+        was a poor tripwire anyway, because ``jarvis.chat`` splats a mapping,
         so a scan for a literal ``estimated_cost=`` keyword would have kept
         passing even if the wiring were deleted. Assert the wiring structurally
         instead: the gate splats a helper, and that helper calls the real
         sourcing function.
         """
         root = pathlib.Path(__file__).resolve().parents[3]
-        tree = ast.parse((root / "src" / "ai" / "liuhao.py").read_text(encoding="utf-8"))
+        tree = ast.parse((root / "src" / "ai" / "jarvis.py").read_text(encoding="utf-8"))
 
         splats = []
         for node in ast.walk(tree):

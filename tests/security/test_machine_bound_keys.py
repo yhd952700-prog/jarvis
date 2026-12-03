@@ -2,7 +2,7 @@
 
 目标行为（验收口径）
 --------------------
-1. Windows 上落盘必须带 ``LIUHAO-DPAPI-1:`` 版本头，内容是 DPAPI（CurrentUser）
+1. Windows 上落盘必须带 ``JARVIS-DPAPI-1:`` 版本头，内容是 DPAPI（CurrentUser）
    包裹后的密文，**不是**裸字节；
 2. 旧的明文 / 裸 32 字节 / 33 字节口令形态在读取时自动迁移；
 3. 迁移失败不阻塞启动，只留下中文告警；
@@ -79,7 +79,7 @@ def test_new_model_key_file_is_dpapi_wrapped_not_raw(tmp_path, monkeypatch):
     assert created["api_key_status"] == "ok"
 
     raw = (tmp_path / "model_config.key").read_bytes()
-    assert raw.startswith(b"LIUHAO-DPAPI-1:"), "落盘必须带明确版本头"
+    assert raw.startswith(b"JARVIS-DPAPI-1:"), "落盘必须带明确版本头"
     assert len(raw) != 32, "不允许再写裸 32 字节"
 
     # 正常读写往返：重开仍能解密（同一台机器）。
@@ -101,7 +101,7 @@ def test_legacy_raw_32_byte_key_is_migrated_without_plaintext_left(
     assert created["api_key_status"] == "ok"
 
     migrated = key_path.read_bytes()
-    assert migrated.startswith(b"LIUHAO-DPAPI-1:")
+    assert migrated.startswith(b"JARVIS-DPAPI-1:")
     assert key not in migrated
     assert migrated != key
     # 迁移后旧密文仍可解（密钥语义未变）。
@@ -117,7 +117,7 @@ def test_legacy_32_byte_with_trailing_newline_is_migrated(tmp_path, monkeypatch)
 
     created = _create(_store(tmp_path))
     assert created["api_key_status"] == "ok"
-    assert key_path.read_bytes().startswith(b"LIUHAO-DPAPI-1:")
+    assert key_path.read_bytes().startswith(b"JARVIS-DPAPI-1:")
 
 
 @WINDOWS_ONLY
@@ -171,7 +171,7 @@ def test_legacy_33_byte_file_keeps_old_passphrase_semantics(tmp_path, monkeypatc
     assert public["api_key_status"] == "ok", "33 字节旧文件必须还能解开旧密文"
     assert public["api_key_masked"] == "sk-l…cret"
     raw = key_path.read_bytes()
-    assert raw.startswith(b"LIUHAO-DPAPI-1:")
+    assert raw.startswith(b"JARVIS-DPAPI-1:")
     assert legacy_text not in raw
 
 
@@ -241,7 +241,7 @@ def test_missing_key_file_regenerates_with_loud_warning_and_keeps_old_rows(
     assert fresh["api_key_status"] == "ok"
     assert any("主密钥文件缺失" in rec.message for rec in caplog.records)
     assert key_path.exists(), "删除旧文件后应能生成新密钥继续使用"
-    assert key_path.read_bytes().startswith(b"LIUHAO-DPAPI-1:")
+    assert key_path.read_bytes().startswith(b"JARVIS-DPAPI-1:")
 
     reopened = _store(tmp_path)
     old = reopened.get_public(created["id"])
@@ -259,7 +259,7 @@ def test_integrity_key_is_wrapped_and_legacy_is_migrated(tmp_path, monkeypatch):
 
     first = ik.ensure_integrity_key(data_dir=tmp_path)
     raw = key_path.read_bytes()
-    assert raw.startswith(b"LIUHAO-DPAPI-1:")
+    assert raw.startswith(b"JARVIS-DPAPI-1:")
     assert first.encode() not in raw
     assert ik.read_key_file(key_path) == first
 
@@ -267,7 +267,7 @@ def test_integrity_key_is_wrapped_and_legacy_is_migrated(tmp_path, monkeypatch):
     key_path.write_bytes((first + "\n").encode())
     second = ik.ensure_integrity_key(data_dir=tmp_path)
     assert second == first
-    assert key_path.read_bytes().startswith(b"LIUHAO-DPAPI-1:")
+    assert key_path.read_bytes().startswith(b"JARVIS-DPAPI-1:")
 
 
 @WINDOWS_ONLY
@@ -315,8 +315,8 @@ def test_integrity_migration_failure_still_returns_old_key(tmp_path, monkeypatch
 def test_jwt_migration_failure_keeps_plaintext_and_boots(tmp_path, monkeypatch, caplog):
     from src.security import jwt_handler as jh
 
-    monkeypatch.setenv("LIUHAO_DATA_DIR", str(tmp_path))
-    monkeypatch.delenv("LIUHAO_APP_ENV_FILE", raising=False)
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path))
+    monkeypatch.delenv("JARVIS_APP_ENV_FILE", raising=False)
     secret = "legacy-plain-jwt-secret"
     path = _write_app_env(tmp_path, secret)
     monkeypatch.setenv(jh.JWT_SECRET_ENV, secret)
@@ -363,7 +363,7 @@ def _write_app_env(root, secret: str):
     config.mkdir(parents=True, exist_ok=True)
     path = config / "app.env"
     path.write_text(
-        "APP_ENV=production\nLOG_LEVEL=info\nLIUHAO_JWT_SECRET=" + secret + "\n",
+        "APP_ENV=production\nLOG_LEVEL=info\nJARVIS_JWT_SECRET=" + secret + "\n",
         encoding="utf-8",
     )
     return path
@@ -373,8 +373,8 @@ def _write_app_env(root, secret: str):
 def test_plaintext_jwt_secret_is_wrapped_on_first_start(tmp_path, monkeypatch):
     from src.security import jwt_handler as jh
 
-    monkeypatch.setenv("LIUHAO_DATA_DIR", str(tmp_path))
-    monkeypatch.delenv("LIUHAO_APP_ENV_FILE", raising=False)
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path))
+    monkeypatch.delenv("JARVIS_APP_ENV_FILE", raising=False)
     secret = "legacy-plain-jwt-secret-0123456789abcdef"
     path = _write_app_env(tmp_path, secret)
     monkeypatch.setenv(jh.JWT_SECRET_ENV, secret)
@@ -382,12 +382,12 @@ def test_plaintext_jwt_secret_is_wrapped_on_first_start(tmp_path, monkeypatch):
     handler = jh._handler_from_env()
     assert handler is not None
     text = path.read_text(encoding="utf-8")
-    assert "LIUHAO-DPAPI-1:" in text, "落盘必须换成带版本头的包裹格式"
+    assert "JARVIS-DPAPI-1:" in text, "落盘必须换成带版本头的包裹格式"
     assert secret not in text, "迁移后不得残留明文 JWT 密钥"
 
     # 包裹后的值在本机仍能正常解出并签发/校验令牌。
     line = next(
-        item for item in text.splitlines() if item.startswith("LIUHAO_JWT_SECRET=")
+        item for item in text.splitlines() if item.startswith("JARVIS_JWT_SECRET=")
     )
     wrapped = line.split("=", 1)[1]
     monkeypatch.setenv(jh.JWT_SECRET_ENV, wrapped)
@@ -402,8 +402,8 @@ def test_cross_machine_jwt_secret_warns_chinese_and_keeps_file(
 ):
     from src.security import jwt_handler as jh
 
-    monkeypatch.setenv("LIUHAO_DATA_DIR", str(tmp_path))
-    monkeypatch.delenv("LIUHAO_APP_ENV_FILE", raising=False)
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path))
+    monkeypatch.delenv("JARVIS_APP_ENV_FILE", raising=False)
     secret = "legacy-plain-jwt-secret-0123456789abcdef"
     path = _write_app_env(tmp_path, secret)
     monkeypatch.setenv(jh.JWT_SECRET_ENV, secret)
@@ -411,7 +411,7 @@ def test_cross_machine_jwt_secret_warns_chinese_and_keeps_file(
 
     text = path.read_text(encoding="utf-8")
     wrapped = next(
-        item for item in text.splitlines() if item.startswith("LIUHAO_JWT_SECRET=")
+        item for item in text.splitlines() if item.startswith("JARVIS_JWT_SECRET=")
     ).split("=", 1)[1]
     monkeypatch.setenv(jh.JWT_SECRET_ENV, wrapped)
     before = text
@@ -459,13 +459,13 @@ def test_upgrade_data_backup_contains_no_machine_bound_key(tmp_path):
     config = data_dir / "config"
     config.mkdir(parents=True)
     (config / "model_config.key").write_bytes(
-        b"LIUHAO-DPAPI-1:" + b"ZmFrZS1kcGFwaS1ibG9i"
+        b"JARVIS-DPAPI-1:" + b"ZmFrZS1kcGFwaS1ibG9i"
     )
     (config / "integrity.key").write_bytes(
-        b"LIUHAO-DPAPI-1:" + b"ZmFrZS1kcGFwaS1ibG9i"
+        b"JARVIS-DPAPI-1:" + b"ZmFrZS1kcGFwaS1ibG9i"
     )
     (config / "app.env").write_text(
-        "LIUHAO_JWT_SECRET=LIUHAO-JWT-SECRET-DPAPI-1:abc\n", encoding="utf-8"
+        "JARVIS_JWT_SECRET=JARVIS-JWT-SECRET-DPAPI-1:abc\n", encoding="utf-8"
     )
     (data_dir / "notes.txt").write_text("hello", encoding="utf-8")
 
@@ -483,11 +483,11 @@ def test_account_backup_workspace_scan_skips_protected_files(tmp_path, monkeypat
 
     workspace = tmp_path / "workspace"
     workspace.mkdir()
-    (workspace / "model_config.key").write_bytes(b"LIUHAO-DPAPI-1:abc")
-    (workspace / "app.env").write_text("LIUHAO_JWT_SECRET=x\n", encoding="utf-8")
+    (workspace / "model_config.key").write_bytes(b"JARVIS-DPAPI-1:abc")
+    (workspace / "app.env").write_text("JARVIS_JWT_SECRET=x\n", encoding="utf-8")
     (workspace / "normal.txt").write_text("ok", encoding="utf-8")
 
-    monkeypatch.setenv("LIUHAO_WORKSPACE_ROOT", str(workspace))
+    monkeypatch.setenv("JARVIS_WORKSPACE_ROOT", str(workspace))
     monkeypatch.setattr(
         account_backup, "_artifact_owner_index", lambda: {}
     )

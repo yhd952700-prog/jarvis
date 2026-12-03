@@ -49,7 +49,7 @@ def _cpu_command() -> list[str]:
 def _env_command() -> list[str]:
     code = (
         "import os, pathlib; "
-        "print('LEAKED' if os.environ.get('LIUHAO_SELFTEST_API_KEY') else 'STRIPPED'); "
+        "print('LEAKED' if os.environ.get('JARVIS_SELFTEST_API_KEY') else 'STRIPPED'); "
         "pathlib.Path('marker.txt').write_text('copy-only')"
     )
     return [sys.executable, "-c", code]
@@ -317,7 +317,7 @@ def test_credential_shaped_env_vars_are_not_inherited(
     workspace: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The test child must not see inherited ``*_API_KEY`` style variables."""
-    monkeypatch.setenv("LIUHAO_SELFTEST_API_KEY", "must-not-leak")
+    monkeypatch.setenv("JARVIS_SELFTEST_API_KEY", "must-not-leak")
     service = _service(workspace, tmp_path)
     try:
         proposal = service.propose(

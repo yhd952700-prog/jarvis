@@ -23,7 +23,7 @@ This module closes the gap with a single default-DENY-aware gate:
       - otherwise (default) it EMITS A LOUD WARNING and continues on host
         subprocess (degraded-continue), so local development on a machine with no
         sandbox does not break. Flipping the posture to fail-closed is a
-        *deployment decision* (``LIUHAO_SANDBOX_ENFORCE=on``), never the
+        *deployment decision* (``JARVIS_SANDBOX_ENFORCE=on``), never the
         default, exactly like the executor fence.
 
 The posture is intentionally opt-in: arming it globally would deny every
@@ -69,7 +69,7 @@ class SandboxIsolationUnavailable(RuntimeError):
 
 
 def _enforce_default() -> bool:
-    return os.environ.get("LIUHAO_SANDBOX_ENFORCE", "").strip().lower() in (
+    return os.environ.get("JARVIS_SANDBOX_ENFORCE", "").strip().lower() in (
         "on", "1", "true", "yes",
     )
 
@@ -108,7 +108,7 @@ def assure_sandbox_isolation(
         requires_untrusted_code: whether this action executes untrusted /
             AI-generated code (the thing that MUST be isolated).
         enforce: force the fail-closed posture. Defaults to the
-            ``LIUHAO_SANDBOX_ENFORCE`` env var.
+            ``JARVIS_SANDBOX_ENFORCE`` env var.
 
     Returns:
         The manager (so callers can chain ``.execute(...)``), after the posture
@@ -136,7 +136,7 @@ def assure_sandbox_isolation(
             f"refusing to execute untrusted code on the host: no genuine "
             f"isolation backend available (tried "
             f"{[b.value for b in GENUINE_ISOLATION_BACKENDS]}); present backends "
-            f"with isolation={sorted(available) or 'none'}. Set LIUHAO_SANDBOX_ENFORCE "
+            f"with isolation={sorted(available) or 'none'}. Set JARVIS_SANDBOX_ENFORCE "
             f"to a non-armed value to degrade-continue on host (development only)."
         )
 
@@ -144,7 +144,7 @@ def assure_sandbox_isolation(
         "SANDBOX DEGRADED-CONTINUE: executing untrusted code on the HOST "
         "(subprocess) because no genuine isolation backend is available "
         "(available isolation=%s). This is a fail-open for tier=%s; arm "
-        "LIUHAO_SANDBOX_ENFORCE=on to fail-closed for HIGH/CRITICAL actions.",
+        "JARVIS_SANDBOX_ENFORCE=on to fail-closed for HIGH/CRITICAL actions.",
         sorted(available) or "none", tier,
     )
     return manager

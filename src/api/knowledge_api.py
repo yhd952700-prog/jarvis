@@ -1,4 +1,4 @@
-"""Knowledge base API endpoints for LiuHao AI OS.
+"""Knowledge base API endpoints for Jarvis AI OS.
 
 .. deprecated::
     本模块是**未挂进网关主路由**的旧壳（见 ``docs/knowledge-memory-mainline.md``），

@@ -2,7 +2,7 @@
 
 换图接口（资产线只需把文件放到任一处，无需改代码）
 ----------------------------------------------------
-1. 环境变量 ``LIUHAO_TRAY_ICON_DIR`` 指向的目录；
+1. 环境变量 ``JARVIS_TRAY_ICON_DIR`` 指向的目录；
 2. ``<DATA_DIR>/desktop/tray-icons``；
 3. 包内 ``src/desktop/assets/tray``。
 
@@ -20,7 +20,7 @@ import os
 from pathlib import Path
 
 #: 外部资产目录的环境变量名（资产线可据此注入测试/正式图标）。
-ICON_DIR_ENV = "LIUHAO_TRAY_ICON_DIR"
+ICON_DIR_ENV = "JARVIS_TRAY_ICON_DIR"
 #: 全部状态（与托盘状态位保持同一份清单）。
 STATES: tuple[str, ...] = ("idle", "working", "waiting", "error", "stopped")
 

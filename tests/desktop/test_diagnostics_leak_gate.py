@@ -22,22 +22,22 @@ from src.desktop import diagnostics
 def test_pre_write_gate_strips_half_redacted_member():
     """``Bearer sk-***REDACTED***abc123`` 不能被当成"已脱敏"。"""
     texts = {
-        "logs/liuhao.log.txt": "Authorization: Bearer sk-***REDACTED***abc123\r\n",
+        "logs/jarvis.log.txt": "Authorization: Bearer sk-***REDACTED***abc123\r\n",
         "logs/ok.log.txt": "plain line\r\n",
     }
 
     omitted = diagnostics._strip_plaintext_members(texts)
 
-    assert [item["name"] for item in omitted] == ["logs/liuhao.log.txt"]
+    assert [item["name"] for item in omitted] == ["logs/jarvis.log.txt"]
     assert omitted[0]["total"] >= 1
-    assert "logs/liuhao.log.txt" not in texts
+    assert "logs/jarvis.log.txt" not in texts
     assert "logs/ok.log.txt" in texts
 
 
 def test_pre_write_gate_allows_fully_redacted_member():
     """完整占位符与 ``key=configured`` 这类状态词不能误报。"""
     texts = {
-        "logs/liuhao.log.txt": (
+        "logs/jarvis.log.txt": (
             "Authorization: Bearer sk-***REDACTED***\r\n"
             "GET /v1/health?key=***REDACTED*** HTTP/1.1\r\n"
             "Provider initialized: key=configured\r\n"
@@ -45,7 +45,7 @@ def test_pre_write_gate_allows_fully_redacted_member():
     }
 
     assert diagnostics._strip_plaintext_members(texts) == []
-    assert "logs/liuhao.log.txt" in texts
+    assert "logs/jarvis.log.txt" in texts
 
 
 def test_create_bundle_downgrades_and_lists_omitted_members(tmp_path, monkeypatch):
@@ -61,7 +61,7 @@ def test_create_bundle_downgrades_and_lists_omitted_members(tmp_path, monkeypatc
     data_dir = tmp_path / "data"
     data_dir.mkdir()
     monkeypatch.setattr(diagnostics, "discover_service", lambda *args, **kwargs: None)
-    monkeypatch.setenv("LIUHAO_DATA_DIR", str(data_dir))
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(data_dir))
 
     omitted: list[dict] = []
     bundle_path = diagnostics.create_bundle(
@@ -123,7 +123,7 @@ def test_renamed_log_backup_is_not_recollected_or_omitted(tmp_path, monkeypatch)
     data_dir = tmp_path / "data"
     data_dir.mkdir()
     monkeypatch.setattr(diagnostics, "discover_service", lambda *args, **kwargs: None)
-    monkeypatch.setenv("LIUHAO_DATA_DIR", str(data_dir))
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(data_dir))
 
     omitted: list[dict] = []
     first = diagnostics.create_bundle(
@@ -180,9 +180,9 @@ def test_create_bundle_refuses_only_when_every_member_is_contaminated(
     fake_logs = tmp_path / "logs"
     fake_logs.mkdir()
     monkeypatch.setattr(diagnostics, "discover_service", lambda *args, **kwargs: None)
-    monkeypatch.setenv("LIUHAO_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setattr(diagnostics, "scan_text", lambda _text: {"脱敏残留": 1})
-    caplog.set_level(logging.ERROR, logger="liuhao.audit")
+    caplog.set_level(logging.ERROR, logger="jarvis.audit")
 
     with pytest.raises(RuntimeError) as excinfo:
         diagnostics.create_bundle(
@@ -206,7 +206,7 @@ def test_verify_bundle_flags_half_redacted_member(tmp_path):
     """生成后的二次自检也要能发现"只遮了一半"的成员。"""
     target = tmp_path / "bundle.zip"
     with zipfile.ZipFile(target, "w") as archive:
-        archive.writestr("logs/liuhao.log.txt", "Bearer sk-***REDACTED***abc123\n")
+        archive.writestr("logs/jarvis.log.txt", "Bearer sk-***REDACTED***abc123\n")
 
     violations = diagnostics.verify_bundle(target)
     assert any("明文凭据" in item for item in violations), violations

@@ -39,7 +39,7 @@ def _add_app_args(parser: argparse.ArgumentParser) -> None:
         type=int,
         default=None,
         help=(
-            "网关端口（默认 8080，可用环境变量 LIUHAO_API_PORT 或上次保存的端口覆盖）。"
+            "网关端口（默认 8080，可用环境变量 JARVIS_API_PORT 或上次保存的端口覆盖）。"
             "被占用时默认拒绝启动并说明原因；只有自动恢复模式才会换端口并记警告。"
             "0 表示系统随机分配，桌面壳不支持（地址必须稳定），会直接报错"
         ),
@@ -85,7 +85,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_auto = sub.add_parser("autostart", help="开机自启登记（仅 HKCU，默认关闭）")
     p_auto.add_argument("action", choices=("status", "enable", "disable"))
-    p_auto.add_argument("--value-name", default=None, help="登记值名（测试或自定义用，默认 LiuHaoAIOS）")
+    p_auto.add_argument("--value-name", default=None, help="登记值名（测试或自定义用，默认 JarvisAIOS）")
     p_auto.add_argument("--root", default=None,
                         help="安装根：disable 时连所有指向该目录的 Run 值一并删除（卸载用）")
 
@@ -94,7 +94,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_stop.add_argument("--timeout", type=float, default=10.0, help="等待优雅退出的秒数，超时强杀")
 
     p_diag = sub.add_parser("diagnose", help="生成脱敏诊断包 zip")
-    p_diag.add_argument("--out", default=None, help="输出目录或 zip 路径（默认 %%LOCALAPPDATA%%\\LiuHao\\diagnostics）")
+    p_diag.add_argument("--out", default=None, help="输出目录或 zip 路径（默认 %%LOCALAPPDATA%%\\Jarvis\\diagnostics）")
     p_diag.add_argument("--base-url", default=None, help="网关地址；省略时自动探测 8080-8089")
     p_diag.add_argument("--verify", action="store_true", help="生成后打印自检结果")
 

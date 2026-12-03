@@ -2,7 +2,7 @@
 
 The FINAL trusted-timestamp / platform-root-of-trust provider is a reserved
 human decision (see docs/autonomous/HUMAN-DECISION-BACKLOG.md HD-05). Until that
-decision lands, selection is a CONFIG knob (``LIUHAO_TSA_PROVIDER``) and the
+decision lands, selection is a CONFIG knob (``JARVIS_TSA_PROVIDER``) and the
 system defaults to the offline local mock so nothing blocks on an external/paid
 provider or an irreversible key ceremony.
 
@@ -28,7 +28,7 @@ PROVIDERS: Dict[str, type] = {
     "tpm": TpmTimestampProvider,
 }
 
-DEFAULT_PROVIDER_ENV = "LIUHAO_TSA_PROVIDER"
+DEFAULT_PROVIDER_ENV = "JARVIS_TSA_PROVIDER"
 DEFAULT_PROVIDER = "local"
 
 #: The local mock is a SELF-ATTESTED dev/test adapter. It is explicitly NOT a
@@ -80,7 +80,7 @@ def build_default_subsystem(name: Optional[str] = None) -> dict:
     production_grade}``. The local mock satisfies all five roles, so the returned
     subsystem is fully usable and offline — but ``production_grade`` is False for
     the local (self-attested) provider. Real providers plug in by name via
-    ``LIUHAO_TSA_PROVIDER``.
+    ``JARVIS_TSA_PROVIDER``.
     """
     from .adapter import ManifestEvidenceAdapter
     from .verifier import EvidenceVerifier

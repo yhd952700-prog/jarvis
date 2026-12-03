@@ -13,13 +13,13 @@ import pytest
 @pytest.fixture()
 def isolated(monkeypatch, tmp_path):
     values = {
-        "LIUHAO_WORKSPACE_ROOT": str(tmp_path / "workspace"),
-        "LIUHAO_HUMAN_IDENTITIES_BACKEND": "file",
-        "LIUHAO_HUMAN_IDENTITIES_FILE": str(tmp_path / "identities.json"),
-        "LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY": "adoption-test-key",
-        "LIUHAO_AUTH_SECRETS_FILE": str(tmp_path / "auth_secrets.json"),
-        "LIUHAO_ACCOUNT_MEMORY_DB": str(tmp_path / "account_memory.sqlite3"),
-        "LIUHAO_ACCOUNT_USAGE_DB": str(tmp_path / "account_usage.sqlite3"),
+        "JARVIS_WORKSPACE_ROOT": str(tmp_path / "workspace"),
+        "JARVIS_HUMAN_IDENTITIES_BACKEND": "file",
+        "JARVIS_HUMAN_IDENTITIES_FILE": str(tmp_path / "identities.json"),
+        "JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY": "adoption-test-key",
+        "JARVIS_AUTH_SECRETS_FILE": str(tmp_path / "auth_secrets.json"),
+        "JARVIS_ACCOUNT_MEMORY_DB": str(tmp_path / "account_memory.sqlite3"),
+        "JARVIS_ACCOUNT_USAGE_DB": str(tmp_path / "account_usage.sqlite3"),
     }
     for key, value in values.items():
         monkeypatch.setenv(key, value)

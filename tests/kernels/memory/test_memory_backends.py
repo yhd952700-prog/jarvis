@@ -49,11 +49,11 @@ def test_factory_fail_closed(monkeypatch):
     #   但它想守的业务意图（**fail-closed、绝不静默换存储**）必须保留：
     #   现在没有 DSN 时抛的是 BackendUnavailableError，信息里明确指出该设哪个环境变量。
     #   注意仍然"响亮失败" —— 只是从"计划中"变成"缺配置，请做 X"。
-    monkeypatch.delenv("LIUHAO_POSTGRES_URL", raising=False)
+    monkeypatch.delenv("JARVIS_POSTGRES_URL", raising=False)
     monkeypatch.delenv("DATABASE_URL", raising=False)
     with pytest.raises(BackendUnavailableError) as exc:
         get_memory_backend("postgres")
-    assert "LIUHAO_POSTGRES_URL" in str(exc.value)
+    assert "JARVIS_POSTGRES_URL" in str(exc.value)
 
     # 声称 postgres 却给了 sqlite DSN → 必须拒绝（防"静默换引擎"）
     with pytest.raises(BackendUnavailableError):

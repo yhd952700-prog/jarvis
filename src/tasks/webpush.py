@@ -32,7 +32,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 from urllib.parse import urlparse
 
-logger = logging.getLogger("liuhao.webpush")
+logger = logging.getLogger("jarvis.webpush")
 
 #: VAPID JWT 的 sub（联系邮箱，公司公开邮箱，非密钥）。
 VAPID_SUBJECT = "mailto:info@liuhaoglobal.com"

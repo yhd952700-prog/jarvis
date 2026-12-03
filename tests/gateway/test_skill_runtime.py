@@ -36,8 +36,8 @@ WINDOWS_ONLY = pytest.mark.skipif(
 def _isolate(tmp_path, monkeypatch):
     workspace = tmp_path / "ws"
     workspace.mkdir(parents=True, exist_ok=True)
-    monkeypatch.setenv("LIUHAO_WORKSPACE_ROOT", str(workspace))
-    monkeypatch.setenv("LIUHAO_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("JARVIS_WORKSPACE_ROOT", str(workspace))
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path / "data"))
     yield workspace
 
 
@@ -121,7 +121,7 @@ def _run(client, skill_id: str, params: dict | None = None):
 HAPPY_SCRIPT = """
 import json, os
 
-params = json.loads(os.environ.get("LIUHAO_SKILL_PARAMS") or "{}")
+params = json.loads(os.environ.get("JARVIS_SKILL_PARAMS") or "{}")
 name = params.get("name", "anonymous")
 with open("note.txt", "w", encoding="utf-8") as handle:
     handle.write("written-by-skill")
@@ -283,7 +283,7 @@ print(json.dumps({"summary": outcome}, ensure_ascii=False))
 def test_write_outside_workspace_is_blocked(client):
     script = """
 import json, os
-target = os.path.join(os.environ.get("SystemRoot", "C:\\\\Windows"), "liuhao-should-not-write.txt")
+target = os.path.join(os.environ.get("SystemRoot", "C:\\\\Windows"), "jarvis-should-not-write.txt")
 try:
     with open(target, "w", encoding="utf-8") as handle:
         handle.write("x")
@@ -304,5 +304,5 @@ print(json.dumps({"summary": outcome}, ensure_ascii=False))
     run = _run(client, skill["id"]).json()["run"]
     assert "blocked" in run["summary"], run
     assert not os.path.exists(
-        os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "liuhao-should-not-write.txt")
+        os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "jarvis-should-not-write.txt")
     )

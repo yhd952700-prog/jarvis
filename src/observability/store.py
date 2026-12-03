@@ -1,5 +1,5 @@
 """
-Observability Store for LiuHao AI OS
+Observability Store for Jarvis AI OS
 
 Provides:
 - Span storage and retrieval

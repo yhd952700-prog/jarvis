@@ -31,12 +31,12 @@ if str(REPO_ROOT) not in sys.path:
 
 #: provider -> 该 provider 默认使用的 Key 环境变量（按优先级）。
 KEY_ENV_NAMES = {
-    "deepseek": ("LIUHAO_ACCEPTANCE_API_KEY", "DEEPSEEK_API_KEY"),
-    "openai": ("LIUHAO_ACCEPTANCE_API_KEY", "OPENAI_API_KEY"),
-    "moonshot": ("LIUHAO_ACCEPTANCE_API_KEY", "MOONSHOT_API_KEY"),
-    "anthropic": ("LIUHAO_ACCEPTANCE_API_KEY", "ANTHROPIC_API_KEY"),
-    "google": ("LIUHAO_ACCEPTANCE_API_KEY", "GOOGLE_API_KEY"),
-    "ollama": ("LIUHAO_ACCEPTANCE_API_KEY",),
+    "deepseek": ("JARVIS_ACCEPTANCE_API_KEY", "DEEPSEEK_API_KEY"),
+    "openai": ("JARVIS_ACCEPTANCE_API_KEY", "OPENAI_API_KEY"),
+    "moonshot": ("JARVIS_ACCEPTANCE_API_KEY", "MOONSHOT_API_KEY"),
+    "anthropic": ("JARVIS_ACCEPTANCE_API_KEY", "ANTHROPIC_API_KEY"),
+    "google": ("JARVIS_ACCEPTANCE_API_KEY", "GOOGLE_API_KEY"),
+    "ollama": ("JARVIS_ACCEPTANCE_API_KEY",),
     "mock": (),
 }
 
@@ -64,23 +64,23 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--provider",
-        default=os.environ.get("LIUHAO_ACCEPTANCE_PROVIDER", "deepseek"),
+        default=os.environ.get("JARVIS_ACCEPTANCE_PROVIDER", "deepseek"),
         help="模型 provider（默认 deepseek）",
     )
     parser.add_argument(
         "--model",
-        default=os.environ.get("LIUHAO_ACCEPTANCE_MODEL", ""),
+        default=os.environ.get("JARVIS_ACCEPTANCE_MODEL", ""),
         help="模型名（默认按 provider 取 deepseek-chat）",
     )
     parser.add_argument(
         "--base-url",
-        default=os.environ.get("LIUHAO_ACCEPTANCE_BASE_URL", ""),
+        default=os.environ.get("JARVIS_ACCEPTANCE_BASE_URL", ""),
         help="可选：覆盖 provider 的 base_url",
     )
     parser.add_argument(
         "--timeout-seconds",
         type=float,
-        default=float(os.environ.get("LIUHAO_ACCEPTANCE_TIMEOUT_SECONDS", "150")),
+        default=float(os.environ.get("JARVIS_ACCEPTANCE_TIMEOUT_SECONDS", "150")),
         help="单次模型调用超时（默认 150s）",
     )
     parser.add_argument(
@@ -107,7 +107,7 @@ def parse_args() -> argparse.Namespace:
 
 
 def resolve_api_key(provider: str) -> str:
-    for name in KEY_ENV_NAMES.get(provider, ("LIUHAO_ACCEPTANCE_API_KEY",)):
+    for name in KEY_ENV_NAMES.get(provider, ("JARVIS_ACCEPTANCE_API_KEY",)):
         value = os.environ.get(name, "").strip()
         if value:
             return value
@@ -132,11 +132,11 @@ def setup_environment(workdir: str) -> None:
     """所有路径重定向到临时目录，避免污染仓库 data/。"""
     workspace = Path(workdir) / "workspace"
     workspace.mkdir(parents=True, exist_ok=True)
-    os.environ["LIUHAO_MODEL_CONFIG_DB"] = str(Path(workdir) / "model_registry.sqlite3")
-    os.environ["LIUHAO_MODEL_CONFIG_KEY_FILE"] = str(Path(workdir) / "model_config.key")
-    os.environ["LIUHAO_WORKSPACE_ROOT"] = str(workspace)
+    os.environ["JARVIS_MODEL_CONFIG_DB"] = str(Path(workdir) / "model_registry.sqlite3")
+    os.environ["JARVIS_MODEL_CONFIG_KEY_FILE"] = str(Path(workdir) / "model_config.key")
+    os.environ["JARVIS_WORKSPACE_ROOT"] = str(workspace)
     os.environ["AUDIT_DB_PATH"] = str(Path(workdir) / "audit_store.db")
-    os.environ["LIUHAO_BUTLER_MODEL"] = "1"
+    os.environ["JARVIS_BUTLER_MODEL"] = "1"
 
 
 def seed_model_config(args: argparse.Namespace, model: str, api_key: str) -> dict:
@@ -414,7 +414,7 @@ def run_retry_scenario() -> dict:
     item["artifacts"] = list(retried.get("artifacts") or [])
     item["retry_error"] = retried.get("error")
 
-    workspace_root = os.environ["LIUHAO_WORKSPACE_ROOT"]
+    workspace_root = os.environ["JARVIS_WORKSPACE_ROOT"]
     disk_verified = [
         artifact for artifact in item["artifacts"]
         if os.path.exists(os.path.join(workspace_root, artifact))
@@ -452,20 +452,20 @@ def main() -> int:
 
     api_key = resolve_api_key(provider_name)
     if provider_name not in PROVIDERS_WITHOUT_KEY and not api_key:
-        envs = " / ".join(KEY_ENV_NAMES.get(provider_name, ("LIUHAO_ACCEPTANCE_API_KEY",)))
+        envs = " / ".join(KEY_ENV_NAMES.get(provider_name, ("JARVIS_ACCEPTANCE_API_KEY",)))
         return skip(
             f"缺少 API Key：请在环境变量中设置 {envs}（脚本不会把 Key 写进仓库）",
             json_out=args.json_out,
         )
 
-    workdir = tempfile.mkdtemp(prefix="liuhao-acceptance-")
+    workdir = tempfile.mkdtemp(prefix="jarvis-acceptance-")
     setup_environment(workdir)
     if args.no_web:
-        os.environ["LIUHAO_WEB_RESEARCH"] = "0"
+        os.environ["JARVIS_WEB_RESEARCH"] = "0"
     else:
-        os.environ["LIUHAO_WEB_RESEARCH"] = "1"
-    os.environ["LIUHAO_LLM_TIMEOUT_SECONDS"] = "60"
-    os.environ["LIUHAO_LLM_TOOL_TIMEOUT_SECONDS"] = str(max(30.0, float(args.timeout_seconds)))
+        os.environ["JARVIS_WEB_RESEARCH"] = "1"
+    os.environ["JARVIS_LLM_TIMEOUT_SECONDS"] = "60"
+    os.environ["JARVIS_LLM_TOOL_TIMEOUT_SECONDS"] = str(max(30.0, float(args.timeout_seconds)))
 
     try:
         seed_model_config(args, model, api_key)

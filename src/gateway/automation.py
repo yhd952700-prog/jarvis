@@ -10,7 +10,7 @@
 * ``POST /v1/automation/estop`` / ``POST /v1/automation/estop/reset`` —— 急停；
 * ``POST /v1/automation/shell`` —— shell 命令：默认关闭，仅 Owner；
   危险命令不直接跑，先在审批中心建待办（见
-  ``src/gateway/decision_approval.py``），Joseph 点了再调
+  ``src/gateway/decision_approval.py``），Hughes 点了再调
   ``POST /v1/automation/shell/{approval_id}/execute`` 执行。
 
 非 Windows / 缺依赖时后端如实报 ``native_backend_unavailable``，不返回
@@ -319,7 +319,7 @@ def _run_shell_command(command: str, *, use_shell: bool, dangerous: bool) -> Dic
 def automation_shell(
     req: ShellRequest, principal: str = Depends(require_human_principal)
 ) -> Dict[str, Any]:
-    """Shell 命令入口：默认关闭，仅 Owner；危险命令进审批中心等 Joseph 点确认。"""
+    """Shell 命令入口：默认关闭，仅 Owner；危险命令进审批中心等 Hughes 点确认。"""
     decision = evaluate_shell(req.command, is_owner=_is_owner(principal))
     if not decision.allowed and not decision.deferred:
         raise HTTPException(
@@ -393,7 +393,7 @@ def automation_shell_execute_approved(
         return {
             "status": "waiting",
             "approval_status": str(approval.get("status")),
-            "message": "还在等审批：Joseph 还没点确认，这条命令不会执行。",
+            "message": "还在等审批：Hughes 还没点确认，这条命令不会执行。",
         }
     # 命令原文从 run 的 inputs 里原样取出（建待办时存的完整命令），绝不
     # 从截断过的标题里反推 —— 标题只截 80 字展示用。

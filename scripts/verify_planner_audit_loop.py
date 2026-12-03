@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Planner audit-loop + durable-state verification (LIUHAO AI-OS).
+"""Planner audit-loop + durable-state verification (JARVIS AI-OS).
 
 Proves (with NO network call) that:
 
@@ -34,11 +34,11 @@ sys.path.insert(0, REPO_ROOT)
 import tempfile
 
 # --- isolate from the frozen HC-01 live store: REDIRECT audit + workspace -----
-_TMP = tempfile.mkdtemp(prefix="liuhao_planner_audit_")
+_TMP = tempfile.mkdtemp(prefix="jarvis_planner_audit_")
 AUDIT_DB = os.path.join(_TMP, "audit_store.db")
 os.environ["AUDIT_DB_PATH"] = AUDIT_DB
-os.environ["LIUHAO_WORKSPACE_ROOT"] = _TMP
-os.environ["LIUHAO_AUDIT_SYNCHRONOUS"] = "FULL"
+os.environ["JARVIS_WORKSPACE_ROOT"] = _TMP
+os.environ["JARVIS_AUDIT_SYNCHRONOUS"] = "FULL"
 
 from src.ai.goal_task_graph import (
     GoalTaskGraph,

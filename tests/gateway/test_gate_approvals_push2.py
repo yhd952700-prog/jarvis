@@ -87,7 +87,7 @@ SUBTREE_READER = GoalViewer(principal="boss", subtree=("boss", "root"), is_root=
 
 @pytest.fixture()
 def env(tmp_path, monkeypatch):
-    monkeypatch.setenv("LIUHAO_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path / "data"))
     gate = ProbationGate(workflow=ApprovalWorkflow(audit_store=_RecordingAudit()))
     monkeypatch.setattr(probation_module, "_default_gate", gate)
     store = EmployeeStore(path=str(tmp_path / "employees.json"))

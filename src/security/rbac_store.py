@@ -1,5 +1,5 @@
 """
-RBAC Store singleton for LiuHao AI OS.
+RBAC Store singleton for Jarvis AI OS.
 
 Provides a shared RBACManager instance so Role objects can look up
 parent roles during inheritance computation and cycle detection.

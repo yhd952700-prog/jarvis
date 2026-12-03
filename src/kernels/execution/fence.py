@@ -1104,10 +1104,10 @@ def record_default_fence_failure(exc: BaseException) -> None:
     This is the fail-open state: the process will keep serving with autonomous
     actions un-fenced. Recording it makes the state (a) queryable via
     :func:`get_default_fence_status`, (b) metered via
-    ``liuhao_executor_fence_installed == 0`` and
-    ``liuhao_executor_fence_install_failures_total``, and (c) visible in
+    ``jarvis_executor_fence_installed == 0`` and
+    ``jarvis_executor_fence_install_failures_total``, and (c) visible in
     ``/v1/ready``. None of that prevents the fail-open by itself -- the deployment
-    that needs prevention sets ``LIUHAO_REQUIRE_EXECUTOR_FENCE=1`` so startup
+    that needs prevention sets ``JARVIS_REQUIRE_EXECUTOR_FENCE=1`` so startup
     ABORTS instead.
     """
     _DEFAULT_FENCE_STATUS.update(
@@ -1136,7 +1136,7 @@ def attach_default_executor_fence(
         connection (no new behaviour).
       * ``"file"``           -> :class:`~src.distribution.coordination.
         DistributedExecutorLease` over a SQLite-WAL coordination backend on a
-        **persistent** directory (``LIUHAO_EXECUTOR_FENCE_LEASE_DIR``). This is
+        **persistent** directory (``JARVIS_EXECUTOR_FENCE_LEASE_DIR``). This is
         real cross-process fencing that survives restarts. It REFUSES to fall
         back to a temp dir (that would silently lose fencing across restarts),
         so if no dir is configured it stays on sqlite rather than degrade
@@ -1145,11 +1145,11 @@ def attach_default_executor_fence(
         Lua-based Redis backend. A connect failure is fail-closed
         (``CoordinationUnavailableError``), never silent.
 
-    ``max_executors`` (or ``LIUHAO_EXECUTOR_FENCE_MAX_EXECUTORS``) enforces the
+    ``max_executors`` (or ``JARVIS_EXECUTOR_FENCE_MAX_EXECUTORS``) enforces the
     N+1 concurrent-executor cap (concern 11). Idempotent.
     """
     if max_executors is None:
-        env_max = os.environ.get("LIUHAO_EXECUTOR_FENCE_MAX_EXECUTORS")
+        env_max = os.environ.get("JARVIS_EXECUTOR_FENCE_MAX_EXECUTORS")
         if env_max:
             try:
                 max_executors = int(env_max)
@@ -1158,7 +1158,7 @@ def attach_default_executor_fence(
 
     backend = (
         backend
-        or os.environ.get("LIUHAO_DISTRIBUTED_LEASE_BACKEND")
+        or os.environ.get("JARVIS_DISTRIBUTED_LEASE_BACKEND")
         or "sqlite"
     ).strip().lower()
 
@@ -1177,7 +1177,7 @@ def attach_default_executor_fence(
         from src.distribution import coordination as _coord
 
         if lease_dir is None:
-            lease_dir = os.environ.get("LIUHAO_EXECUTOR_FENCE_LEASE_DIR")
+            lease_dir = os.environ.get("JARVIS_EXECUTOR_FENCE_LEASE_DIR")
         if not lease_dir:
             # Fail-safe: no persistent dir -> keep single-node sqlite rather
             # than silently use a temp dir (which would lose fencing on restart
@@ -1213,7 +1213,7 @@ def attach_default_executor_fence(
     if backend == "redis":
         from src.distribution import coordination as _coord
 
-        redis_url = os.environ.get("LIUHAO_EXECUTOR_FENCE_REDIS_URL")
+        redis_url = os.environ.get("JARVIS_EXECUTOR_FENCE_REDIS_URL")
 
         def _factory(name: str) -> "_coord.DistributedLease":  # noqa: F811
             return _coord.get_distributed_lease(
@@ -1276,7 +1276,7 @@ def executor_fence_armed() -> bool:
     not action-specific: the production wiring uses it to decide whether to
     acquire and bind an executor identity around an autonomous action.
     """
-    env = os.environ.get("LIUHAO_EXECUTOR_FENCE", "").strip().lower()
+    env = os.environ.get("JARVIS_EXECUTOR_FENCE", "").strip().lower()
     return env in ("on", "1", "true", "yes")
 
 
@@ -1344,7 +1344,7 @@ def establish_process_executor_lease(
 ) -> FenceContext:
     """Bind a process-wide executor lease so in-process actions satisfy the
     default-DENY fence gate -- the boot wiring that makes arming
-    ``LIUHAO_EXECUTOR_FENCE=on`` survivable.
+    ``JARVIS_EXECUTOR_FENCE=on`` survivable.
 
     Without this, every fenced ``@kernel_action`` raised ``PolicyDeniedError`` at
     boot: bootstrap / service actions (identity seeding, kernel lifecycle init)

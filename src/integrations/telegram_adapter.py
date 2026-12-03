@@ -1,5 +1,5 @@
 """
-Telegram Bot Integration Adapter for LiuHao AI OS.
+Telegram Bot Integration Adapter for Jarvis AI OS.
 
 Provides integration with Telegram Bot API for sending/receiving messages,
 inline keyboards, chat management, file operations, and bot commands.
@@ -126,7 +126,7 @@ class TelegramBotCommand:
 
 class TelegramAdapter(BaseIntegrationAdapter):
     """
-    Telegram Bot integration adapter for LiuHao AI OS.
+    Telegram Bot integration adapter for Jarvis AI OS.
 
     Supports:
     - Sending messages (text, photo, document, audio)

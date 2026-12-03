@@ -1,4 +1,4 @@
-"""Chaos Testing for liuhao AI OS Distribution
+"""Chaos Testing for jarvis AI OS Distribution
 
 Fault injection tests for distributed system resilience:
 - Pod kill simulation

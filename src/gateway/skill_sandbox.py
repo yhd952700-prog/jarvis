@@ -183,11 +183,11 @@ def run_entrypoint_sandboxed(
         "HOME": run_dir,
         "PYTHONIOENCODING": "utf-8",
         "PYTHONUTF8": "1",
-        "LIUHAO_SKILL_ID": skill_id,
-        "LIUHAO_ENTRYPOINT": entrypoint_id,
-        "LIUHAO_RUN_DIR": run_dir,
-        "LIUHAO_ALLOW_NETWORK": "1" if network else "0",
-        "LIUHAO_SOURCE_TIER": tier,
+        "JARVIS_SKILL_ID": skill_id,
+        "JARVIS_ENTRYPOINT": entrypoint_id,
+        "JARVIS_RUN_DIR": run_dir,
+        "JARVIS_ALLOW_NETWORK": "1" if network else "0",
+        "JARVIS_SOURCE_TIER": tier,
     }
     argv = [
         sys.executable, "-I", "-X", "utf8", "-c", _PY_RUNNER,

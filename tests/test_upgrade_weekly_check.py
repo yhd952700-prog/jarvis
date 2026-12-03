@@ -77,10 +77,10 @@ async def _drive(scheduler: LocalScheduler, predicate, *, timeout: float = 5.0) 
 @pytest.fixture(autouse=True)
 def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in (
-        "LIUHAO_UPGRADE_RELEASE_DIR",
-        "LIUHAO_UPGRADE_MANIFEST_URL",
-        "LIUHAO_UPGRADE_STATE_DIR",
-        "LIUHAO_UPDATE_CHECK_INTERVAL",
+        "JARVIS_UPGRADE_RELEASE_DIR",
+        "JARVIS_UPGRADE_MANIFEST_URL",
+        "JARVIS_UPGRADE_STATE_DIR",
+        "JARVIS_UPDATE_CHECK_INTERVAL",
     ):
         monkeypatch.delenv(name, raising=False)
 
@@ -88,7 +88,7 @@ def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
 def _make_app(root: Path, *, version: str = "0.1.0") -> Path:
     root.mkdir(parents=True, exist_ok=True)
     (root / "pyproject.toml").write_text(
-        f'[project]\nname = "liuhao-ai-os"\nversion = "{version}"\n',
+        f'[project]\nname = "jarvis-ai-os"\nversion = "{version}"\n',
         encoding="utf-8",
     )
     (root / "src").mkdir(exist_ok=True)
@@ -99,12 +99,12 @@ def _make_app(root: Path, *, version: str = "0.1.0") -> Path:
 
 def _release(release_dir: Path, *, version: str) -> dict:
     release_dir.mkdir(parents=True, exist_ok=True)
-    artifact = f"liuhao-{version}.zip"
+    artifact = f"jarvis-{version}.zip"
     zip_path = release_dir / artifact
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as archive:
         archive.writestr(
             "pyproject.toml",
-            f'[project]\nname = "liuhao-ai-os"\nversion = "{version}"\n',
+            f'[project]\nname = "jarvis-ai-os"\nversion = "{version}"\n',
         )
     release = {
         "version": version,
@@ -112,8 +112,8 @@ def _release(release_dir: Path, *, version: str) -> dict:
         "sha256": hashlib.sha256(zip_path.read_bytes()).hexdigest(),
         "size": zip_path.stat().st_size,
     }
-    (release_dir / "LIUHAO_RELEASE.json").write_text(
-        json.dumps({"schema": "liuhao.release-manifest/1", "releases": [release]}),
+    (release_dir / "JARVIS_RELEASE.json").write_text(
+        json.dumps({"schema": "jarvis.release-manifest/1", "releases": [release]}),
         encoding="utf-8",
     )
     return release
@@ -283,7 +283,7 @@ def test_weekly_check_failure_is_recorded_and_never_faked_as_up_to_date(
 ) -> None:
     app_root = _make_app(tmp_path / "app")
     state_dir = tmp_path / "state"
-    monkeypatch.setenv("LIUHAO_UPGRADE_STATE_DIR", str(state_dir))
+    monkeypatch.setenv("JARVIS_UPGRADE_STATE_DIR", str(state_dir))
 
     clock = FakeClock()
     scheduler = _scheduler(tmp_path, clock)
@@ -325,7 +325,7 @@ def test_seed_is_idempotent_and_needs_a_configured_source(
 
     # 大升级 U2 起，未配置时有默认 GitHub 发布清单源；显式退出默认源后
     # 才是真正的"无源"：不排周检（没有可检查的东西）。
-    monkeypatch.setenv("LIUHAO_UPGRADE_NO_DEFAULT_SOURCE", "1")
+    monkeypatch.setenv("JARVIS_UPGRADE_NO_DEFAULT_SOURCE", "1")
     assert seed_update_check_job(scheduler) is None
     assert _weekly_pending(scheduler) == []
 

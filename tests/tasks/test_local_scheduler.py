@@ -470,7 +470,7 @@ async def test_heartbeat_job_chains_and_is_dedupe_safe(tmp_path):
     registered = register_local_jobs(sched)
     assert LOCAL_HEARTBEAT_JOB in registered
     # 提醒作业也由同一个排程器执行（不另起调度器）。
-    assert "liuhao.reminder.fire" in registered
+    assert "jarvis.reminder.fire" in registered
     seed_local_jobs(sched)
 
     def heartbeats() -> int:
@@ -504,30 +504,30 @@ async def test_heartbeat_job_chains_and_is_dedupe_safe(tmp_path):
 
 
 def test_default_paths_and_concurrency_env(monkeypatch, tmp_path):
-    monkeypatch.setenv("LIUHAO_WORKSPACE_ROOT", str(tmp_path))
-    monkeypatch.delenv("LIUHAO_DATA_DIR", raising=False)
-    monkeypatch.delenv("LIUHAO_LOCAL_SCHEDULER_DB", raising=False)
-    monkeypatch.delenv("LIUHAO_LOCAL_SCHEDULER_CONCURRENCY", raising=False)
-    monkeypatch.delenv("LIUHAO_LOCAL_SCHEDULER", raising=False)
+    monkeypatch.setenv("JARVIS_WORKSPACE_ROOT", str(tmp_path))
+    monkeypatch.delenv("JARVIS_DATA_DIR", raising=False)
+    monkeypatch.delenv("JARVIS_LOCAL_SCHEDULER_DB", raising=False)
+    monkeypatch.delenv("JARVIS_LOCAL_SCHEDULER_CONCURRENCY", raising=False)
+    monkeypatch.delenv("JARVIS_LOCAL_SCHEDULER", raising=False)
 
     assert default_scheduler_db() == os.path.join(str(tmp_path), "queue", "local_scheduler.db")
     assert default_max_concurrency() == 4
     assert local_scheduler_enabled() is True
 
-    monkeypatch.setenv("LIUHAO_LOCAL_SCHEDULER_CONCURRENCY", "7")
+    monkeypatch.setenv("JARVIS_LOCAL_SCHEDULER_CONCURRENCY", "7")
     assert default_max_concurrency() == 7
-    monkeypatch.setenv("LIUHAO_LOCAL_SCHEDULER_CONCURRENCY", "0")
+    monkeypatch.setenv("JARVIS_LOCAL_SCHEDULER_CONCURRENCY", "0")
     with pytest.raises(ValueError):
         default_max_concurrency()
-    monkeypatch.setenv("LIUHAO_LOCAL_SCHEDULER_CONCURRENCY", "abc")
+    monkeypatch.setenv("JARVIS_LOCAL_SCHEDULER_CONCURRENCY", "abc")
     with pytest.raises(ValueError):
         default_max_concurrency()
 
-    monkeypatch.setenv("LIUHAO_LOCAL_SCHEDULER", "0")
+    monkeypatch.setenv("JARVIS_LOCAL_SCHEDULER", "0")
     assert local_scheduler_enabled() is False
-    monkeypatch.setenv("LIUHAO_LOCAL_SCHEDULER", "off")
+    monkeypatch.setenv("JARVIS_LOCAL_SCHEDULER", "off")
     assert local_scheduler_enabled() is False
-    monkeypatch.setenv("LIUHAO_LOCAL_SCHEDULER", "maybe")
+    monkeypatch.setenv("JARVIS_LOCAL_SCHEDULER", "maybe")
     with pytest.raises(ValueError):
         local_scheduler_enabled()
 
@@ -757,11 +757,11 @@ def test_migration_failure_says_scheduler_not_started(tmp_path, monkeypatch):
 
 
 def _patch_data_root(monkeypatch, tmp_path: Path, legacy_dir: Path) -> Path:
-    """``LIUHAO_DATA_DIR`` 生效 + 旧位置指向可控目录，返回新目标路径。"""
+    """``JARVIS_DATA_DIR`` 生效 + 旧位置指向可控目录，返回新目标路径。"""
     data = tmp_path / "data"
-    monkeypatch.setenv("LIUHAO_DATA_DIR", str(data))
-    monkeypatch.delenv("LIUHAO_WORKSPACE_ROOT", raising=False)
-    monkeypatch.delenv("LIUHAO_LOCAL_SCHEDULER_DB", raising=False)
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(data))
+    monkeypatch.delenv("JARVIS_WORKSPACE_ROOT", raising=False)
+    monkeypatch.delenv("JARVIS_LOCAL_SCHEDULER_DB", raising=False)
     monkeypatch.setattr(_queue_paths, "legacy_queue_dir", lambda: legacy_dir)
     return data / "queue" / "local_scheduler.db"
 

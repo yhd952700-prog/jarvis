@@ -2,7 +2,7 @@
 
 These tests prove the real-world defect is fixed: the production container sets
 ``ENVIRONMENT=production`` (and ``APP_ENV=staging`` in the staging compose), but
-the old ``is_production()`` read only ``LIUHAO_ENV`` which was never set -- so
+the old ``is_production()`` read only ``JARVIS_ENV`` which was never set -- so
 production silently took the non-production branch. The regression that would
 have caught the original defect is :func:`test_environment_production_only`.
 """
@@ -16,7 +16,8 @@ import pytest
 from src.security.posture import (
     APP_ENV_ENV,
     ENVIRONMENT_ENV,
-    LIUHAO_ENV,
+    JARVIS_ENV,
+    LEGACY_LIUHAO_ENV,
     STRICT_ENV,
     PostureUndeterminable,
     deployment_posture,
@@ -54,32 +55,32 @@ def test_app_env_production_honored():
     assert posture.determinable is True
 
 
-def test_liuhao_env_takes_precedence():
+def test_jarvis_env_takes_precedence():
     # Explicit, app-namespaced override must win over the compose-set vars.
     env = {
-        LIUHAO_ENV: "production",
+        JARVIS_ENV: "production",
         ENVIRONMENT_ENV: "staging",
         APP_ENV_ENV: "development",
     }
     assert is_production(env=env) is True
     posture = deployment_posture(env=env)
-    assert posture.source == LIUHAO_ENV
+    assert posture.source == JARVIS_ENV
     assert posture.is_production is True
 
 
-def test_liuhao_env_production_wins_over_conflicting_env():
+def test_jarvis_env_production_wins_over_conflicting_env():
     # A stale ENVIRONMENT=staging must NOT downgrade an explicit production set.
-    env = {LIUHAO_ENV: "production", ENVIRONMENT_ENV: "staging"}
+    env = {JARVIS_ENV: "production", ENVIRONMENT_ENV: "staging"}
     posture = deployment_posture(env=env)
     assert posture.is_production is True
-    assert posture.source == LIUHAO_ENV
+    assert posture.source == JARVIS_ENV
     # The two disagree -> flagged as a conflict for operator visibility.
     assert posture.conflict is True
 
 
 def test_case_insensitive_prod():
     for raw in ("Prod", "PRODUCTION", "prod"):
-        assert is_production(env={LIUHAO_ENV: raw}) is True
+        assert is_production(env={JARVIS_ENV: raw}) is True
     # A non-production value is a *determined* non-production (no warning).
     posture = deployment_posture(env={APP_ENV_ENV: "staging"})
     assert posture.determinable is True
@@ -125,7 +126,7 @@ def test_describe_posture_provenance():
     assert report["source"] == ENVIRONMENT_ENV
     assert report["determinable"] is True
     assert report["conflict"] is False
-    assert set(report["vars"].keys()) == {LIUHAO_ENV, ENVIRONMENT_ENV, APP_ENV_ENV}
+    assert set(report["vars"].keys()) == {JARVIS_ENV, LEGACY_LIUHAO_ENV, ENVIRONMENT_ENV, APP_ENV_ENV}
     assert report["vars"][ENVIRONMENT_ENV] == "production"
 
 
@@ -141,4 +142,4 @@ def os_environ_snapshot():
     import os
 
     return {k: v for k, v in os.environ.items()
-            if k in (LIUHAO_ENV, ENVIRONMENT_ENV, APP_ENV_ENV, STRICT_ENV)}
+            if k in (JARVIS_ENV, ENVIRONMENT_ENV, APP_ENV_ENV, STRICT_ENV)}

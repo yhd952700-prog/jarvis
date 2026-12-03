@@ -14,7 +14,7 @@
 回环但端口不符）必须 403。最后从服务端日志里抓 ``SECURITY_REJECTED`` 计数：
 回环同端口的合法 Origin 必须为 0 条。
 
-约束：临时数据目录 + 临时端口，跑完杀进程并清理；不碰 ``D:\\LiuHaoData``，
+约束：临时数据目录 + 临时端口，跑完杀进程并清理；不碰 ``D:\\JarvisData``，
 不依赖 ``dist\\``，不跑 ``setup.exe``。
 
 用法::
@@ -101,7 +101,7 @@ class ProductionInstance:
     """隔离的生产模式实例：临时数据目录 + 临时端口。"""
 
     def __init__(self) -> None:
-        self.root = Path(tempfile.mkdtemp(prefix="liuhao-loopback-e2e-"))
+        self.root = Path(tempfile.mkdtemp(prefix="jarvis-loopback-e2e-"))
         self.data_dir = self.root / "data"
         self.workspace = self.root / "workspace"
         self.data_dir.mkdir(parents=True, exist_ok=True)
@@ -113,12 +113,12 @@ class ProductionInstance:
         self._log = None
         self.env = os.environ.copy()
         for name in (
-            "LIUHAO_HUMAN_IDENTITIES_DB",
-            "LIUHAO_DATA_DIR",
-            "LIUHAO_INSTANCE_DIR",
-            "LIUHAO_LOG_DIR",
-            "LIUHAO_LISTEN_PORT",
-            "LIUHAO_LISTEN_HOST",
+            "JARVIS_HUMAN_IDENTITIES_DB",
+            "JARVIS_DATA_DIR",
+            "JARVIS_INSTANCE_DIR",
+            "JARVIS_LOG_DIR",
+            "JARVIS_LISTEN_PORT",
+            "JARVIS_LISTEN_HOST",
             "PORT",
         ):
             self.env.pop(name, None)
@@ -129,25 +129,25 @@ class ProductionInstance:
                 "HOST": "127.0.0.1",
                 "PORT": str(self.port),
                 # 身份与密钥全部落进临时根。
-                "LIUHAO_HUMAN_IDENTITIES_BACKEND": "file",
-                "LIUHAO_HUMAN_IDENTITIES_FILE": str(self.root / "identities.json"),
-                "LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY": f"e2e-integrity-{os.urandom(8).hex()}",
-                "LIUHAO_AUTH_SECRETS_FILE": str(self.root / "auth_secrets.json"),
-                "LIUHAO_JWT_SECRET": os.urandom(32).hex(),
+                "JARVIS_HUMAN_IDENTITIES_BACKEND": "file",
+                "JARVIS_HUMAN_IDENTITIES_FILE": str(self.root / "identities.json"),
+                "JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY": f"e2e-integrity-{os.urandom(8).hex()}",
+                "JARVIS_AUTH_SECRETS_FILE": str(self.root / "auth_secrets.json"),
+                "JARVIS_JWT_SECRET": os.urandom(32).hex(),
                 "AUDIT_DB_PATH": str(self.root / "audit_store.db"),
-                "LIUHAO_MODEL_CONFIG_DB": str(self.root / "models.sqlite3"),
-                "LIUHAO_MODEL_CONFIG_KEY": "e2e-model-config-key",
-                "LIUHAO_WORKSPACE_ROOT": str(self.workspace),
+                "JARVIS_MODEL_CONFIG_DB": str(self.root / "models.sqlite3"),
+                "JARVIS_MODEL_CONFIG_KEY": "e2e-model-config-key",
+                "JARVIS_WORKSPACE_ROOT": str(self.workspace),
                 "PERSONAL_CONTEXT_DB_PATH": str(self.root / "personal_context.sqlite3"),
                 "CONVERSATION_DB_PATH": str(self.root / "conversations.sqlite3"),
-                "LIUHAO_LOG_DIR": str(self.root / "logs"),
-                "LIUHAO_ACCOUNT_USAGE_DB": str(self.root / "usage.sqlite3"),
-                "LIUHAO_ACCOUNT_MEMORY_DB": str(self.root / "memory.sqlite3"),
-                "LIUHAO_ACCOUNT_BACKUP_DB": str(self.root / "backup.sqlite3"),
-                "LIUHAO_ACCOUNT_SETTINGS_FILE": str(self.root / "account_settings.json"),
-                "LIUHAO_DATA_DIR": str(self.data_dir),
-                "LIUHAO_INSTANCE_DIR": str(self.root),
-                "LIUHAO_ALLOW_REMOTE_RECOVERY": "0",
+                "JARVIS_LOG_DIR": str(self.root / "logs"),
+                "JARVIS_ACCOUNT_USAGE_DB": str(self.root / "usage.sqlite3"),
+                "JARVIS_ACCOUNT_MEMORY_DB": str(self.root / "memory.sqlite3"),
+                "JARVIS_ACCOUNT_BACKUP_DB": str(self.root / "backup.sqlite3"),
+                "JARVIS_ACCOUNT_SETTINGS_FILE": str(self.root / "account_settings.json"),
+                "JARVIS_DATA_DIR": str(self.data_dir),
+                "JARVIS_INSTANCE_DIR": str(self.root),
+                "JARVIS_ALLOW_REMOTE_RECOVERY": "0",
                 # 离线可重复：默认 mock provider，不联网、不需要真 Key。
                 "AI_PROVIDER_TYPE": "mock",
             }

@@ -256,9 +256,9 @@ def test_registry_wiring_all_adapter_classes():
 
 
 def test_connections_aggregation_and_google_whatsapp_honesty(monkeypatch):
-    for var in ("LIUHAO_GOOGLE_ACCESS_TOKEN", "LIUHAO_TWILIO_ACCOUNT_SID",
-                "LIUHAO_TWILIO_AUTH_TOKEN", "LIUHAO_TWILIO_WHATSAPP_NUMBER",
-                "LIUHAO_WHATSAPP_OWNER_NUMBER"):
+    for var in ("JARVIS_GOOGLE_ACCESS_TOKEN", "JARVIS_TWILIO_ACCOUNT_SID",
+                "JARVIS_TWILIO_AUTH_TOKEN", "JARVIS_TWILIO_WHATSAPP_NUMBER",
+                "JARVIS_WHATSAPP_OWNER_NUMBER"):
         monkeypatch.delenv(var, raising=False)
     from integrations.connections import connection_status, connection_statuses
     entries = connection_statuses()

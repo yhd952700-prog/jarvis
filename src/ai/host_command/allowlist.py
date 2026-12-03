@@ -4,7 +4,7 @@
 ``authority_mode.json``、``host_command_confirm.json`` 同一目录、同一种
 落盘方式：``resolve_store_path`` + 原子写 + 文件锁）。**不进代码仓库、
 不进前端、不随安装包分发默认值之外的条目；出厂内容是空的**——A/B 档
-的种子清单只在文档里列，不预置进文件；Joseph 在设置页逐项开，
+的种子清单只在文档里列，不预置进文件；Hughes 在设置页逐项开，
 开一项、审计记一项。
 
 条目格式（与 :class:`HostCommandCapability` 的结构化字段一一对应，
@@ -54,7 +54,7 @@ from .capability import HostCommandCapability
 logger = logging.getLogger(__name__)
 
 ALLOWLIST_FILENAME = "host_command_allowlist.json"
-ALLOWLIST_FILE_ENV = "LIUHAO_HOST_COMMAND_ALLOWLIST_FILE"
+ALLOWLIST_FILE_ENV = "JARVIS_HOST_COMMAND_ALLOWLIST_FILE"
 ALLOWLIST_MAX_ENTRIES = 50
 ALLOWLIST_MAX_VERSIONS = 5
 ALLOWLIST_VERSIONS_DIRNAME = "host_command_allowlist.versions"

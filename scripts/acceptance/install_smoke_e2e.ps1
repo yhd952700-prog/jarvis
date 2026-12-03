@@ -24,14 +24,14 @@
     安装包路径。留空时只自动查找 dist\installer\*.exe（非递归），不会静默使用历史包。
 
 .PARAMETER InstallDir
-    安装目录。默认 D:\LiuHaoSmoke\LiuHao，专用于冒烟、避免覆盖真实用户安装。
-    要验证出厂默认目录时显式传 -InstallDir D:\LiuHao。
+    安装目录。默认 D:\JarvisSmoke\Jarvis，专用于冒烟、避免覆盖真实用户安装。
+    要验证出厂默认目录时显式传 -InstallDir D:\Jarvis。
 
 .PARAMETER DataDir
-    数据目录。默认 D:\LiuHaoSmoke\JarvisData。
+    数据目录。默认 D:\JarvisSmoke\JarvisData。
 
 .PARAMETER ModelKey
-    真实模型 Key。环境变量 LIUHAO_SMOKE_MODEL_KEY 优先；两者都没有时 S-06 / S-07(写链路) / S-08
+    真实模型 Key。环境变量 JARVIS_SMOKE_MODEL_KEY 优先；两者都没有时 S-06 / S-07(写链路) / S-08
     记 SKIP(未取证)，其余检查照跑。
 
 .PARAMETER Port
@@ -51,25 +51,25 @@
     powershell -NoProfile -ExecutionPolicy Bypass -File scripts\acceptance\install_smoke_e2e.ps1
 
 .EXAMPLE
-    $env:LIUHAO_SMOKE_MODEL_KEY = 'sk-...'
-    powershell -NoProfile -ExecutionPolicy Bypass -File scripts\acceptance\install_smoke_e2e.ps1 -InstallerPath dist\installer\LiuHao-Setup-0.1.1.exe
+    $env:JARVIS_SMOKE_MODEL_KEY = 'sk-...'
+    powershell -NoProfile -ExecutionPolicy Bypass -File scripts\acceptance\install_smoke_e2e.ps1 -InstallerPath dist\installer\Jarvis-Setup-0.1.1.exe
 #>
 [CmdletBinding()]
 param(
     [string]$InstallerPath = '',
-    [string]$InstallDir = 'D:\LiuHaoSmoke\LiuHao',
-    [string]$DataDir = 'D:\LiuHaoSmoke\JarvisData',
-    # 验收专用开始菜单组名：真实安装默认组名是 LiuHao，验收安装若沿用同名组，
-    # 会把用户的开始菜单项改成指向 D:\LiuHaoSmoke，正是「点开始菜单拉起另一份
+    [string]$InstallDir = 'D:\JarvisSmoke\Jarvis',
+    [string]$DataDir = 'D:\JarvisSmoke\JarvisData',
+    # 验收专用开始菜单组名：真实安装默认组名是 Jarvis，验收安装若沿用同名组，
+    # 会把用户的开始菜单项改成指向 D:\JarvisSmoke，正是「点开始菜单拉起另一份
     # 副本」那个缺陷的复现源。验收一律装进独立组，跑完随卸载一起删除。
-    [string]$StartMenuGroup = 'LiuHaoSmoke',
+    [string]$StartMenuGroup = 'JarvisSmoke',
     [string]$ModelKey = '',
     [int]$Port = 0,
     [switch]$SkipInstall,
     [switch]$SkipUninstall,
     [switch]$AllowHistoricalInstaller,
     [switch]$KeepRunning,
-    [string]$AdminPrincipal = 'liuhao-smoke',
+    [string]$AdminPrincipal = 'jarvis-smoke',
     [string]$AdminPassword = '',
     [string]$EvidenceRoot = '',
     [int]$InstallTimeoutSec = 300,
@@ -90,8 +90,8 @@ $script:AdminSecret = ''
 # 注意：$ModelKey（param 变量）与 $script:ModelKey 是同一个脚本作用域变量。
 # 这里**不能**先写 `$script:ModelKey = ''`，否则等于把传进来的 -ModelKey 清空，
 # 表现为「传了 Key 却判成未提供」。
-if ($env:LIUHAO_SMOKE_MODEL_KEY) {
-    $script:ModelKey = $env:LIUHAO_SMOKE_MODEL_KEY.Trim()
+if ($env:JARVIS_SMOKE_MODEL_KEY) {
+    $script:ModelKey = $env:JARVIS_SMOKE_MODEL_KEY.Trim()
 } elseif ($ModelKey) {
     $script:ModelKey = $ModelKey.Trim()
 } else {
@@ -175,17 +175,17 @@ function Count-PycacheDirs {
 # 只输出长度/哈希匹配结论与 ok/mismatch；哈希与口令本身不落盘。
 $script:CredentialVerifyCode = @"
 import os, sys, hashlib, io
-sys.stdin = io.StringIO(os.environ['LIUHAO_SMOKE_SECRET'] + '\n')
-sys.path.insert(0, os.environ['LIUHAO_SMOKE_ROOT'])
-os.environ['LIUHAO_DATA_DIR'] = os.environ['LIUHAO_SMOKE_DATA']
-os.environ['LIUHAO_ALLOW_ENV_OVERRIDE'] = '1'
+sys.stdin = io.StringIO(os.environ['JARVIS_SMOKE_SECRET'] + '\n')
+sys.path.insert(0, os.environ['JARVIS_SMOKE_ROOT'])
+os.environ['JARVIS_DATA_DIR'] = os.environ['JARVIS_SMOKE_DATA']
+os.environ['JARVIS_ALLOW_ENV_OVERRIDE'] = '1'
 from scripts.launch_installed import prepare_environment
 prepare_environment()
 from src.gateway.auth import resolve_secret_store, verify_credential
-secret = os.environ['LIUHAO_SMOKE_SECRET']
+secret = os.environ['JARVIS_SMOKE_SECRET']
 print('SEED_SECRET_LEN=' + str(len(secret)))
 print('SEED_SECRET_SHA=' + hashlib.sha256(secret.encode('utf-8')).hexdigest())
-record = resolve_secret_store().credential_for(os.environ['LIUHAO_SMOKE_PRINCIPAL'])
+record = resolve_secret_store().credential_for(os.environ['JARVIS_SMOKE_PRINCIPAL'])
 print('SEED_VERIFY=' + ('ok' if verify_credential(secret, record) else 'mismatch'))
 "@
 
@@ -204,15 +204,15 @@ function Get-StringSha256 {
 # 且变量只存在于该子进程，脚本结束前即清除；不写日志、不写证据。
 function Invoke-PythonWithSecret {
     param([string]$Python, [string]$Code, [string]$Secret)
-    $prevSecret = $env:LIUHAO_SMOKE_SECRET
+    $prevSecret = $env:JARVIS_SMOKE_SECRET
     $prevIo = $env:PYTHONIOENCODING
     try {
-        $env:LIUHAO_SMOKE_SECRET = $Secret
+        $env:JARVIS_SMOKE_SECRET = $Secret
         $env:PYTHONIOENCODING = 'utf-8'
         return (& $Python -c $Code 2>&1 | Out-String)
     } finally {
-        if ($prevSecret) { $env:LIUHAO_SMOKE_SECRET = $prevSecret }
-        else { Remove-Item Env:LIUHAO_SMOKE_SECRET -ErrorAction SilentlyContinue }
+        if ($prevSecret) { $env:JARVIS_SMOKE_SECRET = $prevSecret }
+        else { Remove-Item Env:JARVIS_SMOKE_SECRET -ErrorAction SilentlyContinue }
         if ($prevIo) { $env:PYTHONIOENCODING = $prevIo }
         else { Remove-Item Env:PYTHONIOENCODING -ErrorAction SilentlyContinue }
     }
@@ -239,10 +239,10 @@ function Invoke-SmokeHttp {
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
     $headers = @{}
     if ($Token) {
-        # 网关的 require_bearer_payload 读 Authorization: Bearer；X-Liuhao-Token 是
+        # 网关的 require_bearer_payload 读 Authorization: Bearer；X-Jarvis-Token 是
         # 旧调用方的兼容头，一并带上，避免只带其一被 401。
         $headers['Authorization'] = 'Bearer ' + $Token
-        $headers['X-Liuhao-Token'] = $Token
+        $headers['X-Jarvis-Token'] = $Token
     }
     $params = @{
         Uri            = $Uri
@@ -436,11 +436,11 @@ function Format-Elapsed {
 
 # 安装/启动子进程会读取这些路径变量；为避免继承到别的会话的仓库路径，先清干净再显式设置。
 $script:ManagedEnvNames = @(
-    'LIUHAO_DATA_DIR', 'LIUHAO_WORKSPACE_ROOT', 'LIUHAO_HUMAN_IDENTITIES_FILE',
-    'LIUHAO_AUTH_SECRETS_FILE', 'LIUHAO_MODEL_CONFIG_DB', 'LIUHAO_MODEL_CONFIG_KEY_FILE',
+    'JARVIS_DATA_DIR', 'JARVIS_WORKSPACE_ROOT', 'JARVIS_HUMAN_IDENTITIES_FILE',
+    'JARVIS_AUTH_SECRETS_FILE', 'JARVIS_MODEL_CONFIG_DB', 'JARVIS_MODEL_CONFIG_KEY_FILE',
     'CONVERSATION_DB_PATH', 'AUDIT_DB_PATH', 'AUDIT_DB_BACKUP_PATH',
-    'LIUHAO_JWT_REVOCATION_DB', 'MEMORY_DB_PATH', 'PERSONAL_CONTEXT_DB_PATH',
-    'LIUHAO_KNOWLEDGE_DB', 'LIUHAO_ALERTS_STORE_PATH', 'LIUHAO_CONSOLE_DIST'
+    'JARVIS_JWT_REVOCATION_DB', 'MEMORY_DB_PATH', 'PERSONAL_CONTEXT_DB_PATH',
+    'JARVIS_KNOWLEDGE_DB', 'JARVIS_ALERTS_STORE_PATH', 'JARVIS_CONSOLE_DIST'
 )
 $script:SavedEnv = @{}
 
@@ -450,8 +450,8 @@ function Set-GatewayEnv {
         $script:SavedEnv[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
         [Environment]::SetEnvironmentVariable($name, $null, 'Process')
     }
-    [Environment]::SetEnvironmentVariable('LIUHAO_ALLOW_ENV_OVERRIDE', '1', 'Process')
-    [Environment]::SetEnvironmentVariable('LIUHAO_DATA_DIR', $DataDir, 'Process')
+    [Environment]::SetEnvironmentVariable('JARVIS_ALLOW_ENV_OVERRIDE', '1', 'Process')
+    [Environment]::SetEnvironmentVariable('JARVIS_DATA_DIR', $DataDir, 'Process')
     # 冒烟进程不许往安装目录写字节码：否则 S-14 会把「运行期正常产生的
     # __pycache__」误判成安装包污染，也无法证明「装完是干净的」。
     [Environment]::SetEnvironmentVariable('PYTHONDONTWRITEBYTECODE', '1', 'Process')
@@ -462,7 +462,7 @@ function Restore-GatewayEnv {
         $value = $script:SavedEnv[$name]
         [Environment]::SetEnvironmentVariable($name, $value, 'Process')
     }
-    [Environment]::SetEnvironmentVariable('LIUHAO_ALLOW_ENV_OVERRIDE', $null, 'Process')
+    [Environment]::SetEnvironmentVariable('JARVIS_ALLOW_ENV_OVERRIDE', $null, 'Process')
     [Environment]::SetEnvironmentVariable('PYTHONDONTWRITEBYTECODE', $null, 'Process')
 }
 
@@ -611,7 +611,7 @@ if ($script:InstallPerformed) {
     $desktopDir = [Environment]::GetFolderPath('Desktop')
     if (-not $desktopDir) { $desktopDir = Join-Path $env:USERPROFILE 'Desktop' }
     $programsDir = [Environment]::GetFolderPath('Programs')
-    $searchDirs = @($desktopDir, (Join-Path $programsDir $StartMenuGroup), (Join-Path $programsDir 'LiuHao'), $programsDir)
+    $searchDirs = @($desktopDir, (Join-Path $programsDir $StartMenuGroup), (Join-Path $programsDir 'Jarvis'), $programsDir)
     $lnks = New-Object System.Collections.ArrayList
     foreach ($dir in $searchDirs) {
         if (-not (Test-Path $dir)) { continue }
@@ -620,7 +620,7 @@ if ($script:InstallPerformed) {
             if (-not ($lnks | Where-Object { $_.Path -eq $f.FullName })) { [void]$lnks.Add((Get-ShortcutInfo $f.FullName)) }
         }
     }
-    $launchers = @($lnks | Where-Object { $_.Arguments -match 'liuhao_desktop\.py' })
+    $launchers = @($lnks | Where-Object { $_.Arguments -match 'jarvis_desktop\.py' })
     $desktopLnk = @($launchers | Where-Object { $_.Path.ToLower().StartsWith($desktopDir.ToLower()) } | Select-Object -First 1)
     $menuLnk = @($launchers | Where-Object { $_.Path.ToLower().StartsWith($programsDir.ToLower()) } | Select-Object -First 1)
 
@@ -628,7 +628,7 @@ if ($script:InstallPerformed) {
     if ($desktopLnk.Count -eq 0) { [void]$problems.Add('桌面快捷方式缺失') }
     if ($menuLnk.Count -eq 0) { [void]$problems.Add('开始菜单快捷方式缺失') }
     # 开始菜单项必须落在验收专用组目录里。安装器带 UsePreviousGroup=yes 时会沿用
-    # 上一次安装记录的组名（产品组 LiuHao），/GROUP= 形同虚设 —— 于是验收安装把
+    # 上一次安装记录的组名（产品组 Jarvis），/GROUP= 形同虚设 —— 于是验收安装把
     # 真实用户的开始菜单项改成指向验收目录，正是「点开始菜单拉起另一份副本」的成因。
     if ($menuLnk.Count -gt 0) {
         $expectedGroupDir = Join-Path $programsDir $StartMenuGroup
@@ -648,8 +648,8 @@ if ($script:InstallPerformed) {
             $lnk.TargetPath.ToLower().StartsWith($installFull.ToLower())
         # 2026-11 桌面端口径：快捷方式只传 `app`，不再带 --open-browser
         # （该参数曾把原生窗口切到浏览器）。这里不能放宽成"参数随便"：
-        # 必须仍是 liuhao_desktop.py + app，且不得再出现 --open-browser / --web。
-        $argsOk = ($lnk.Arguments -match 'liuhao_desktop\.py') -and ($lnk.Arguments -match '\bapp\b') -and
+        # 必须仍是 jarvis_desktop.py + app，且不得再出现 --open-browser / --web。
+        $argsOk = ($lnk.Arguments -match 'jarvis_desktop\.py') -and ($lnk.Arguments -match '\bapp\b') -and
             ($lnk.Arguments -notmatch '--open-browser') -and ($lnk.Arguments -notmatch '\s--web\b')
         $cleanOk = $true
         foreach ($marker in $forbiddenLnk) {
@@ -663,7 +663,7 @@ if ($script:InstallPerformed) {
         $iconOk = Test-IcoFile $iconPath
         $wdOk = $lnk.WorkingDirectory -and ([System.IO.Path]::GetFullPath($lnk.WorkingDirectory).TrimEnd('\').ToLower() -eq $installFull.ToLower())
         if (-not $targetOk) { [void]$problems.Add("$($lnk.Path) 目标不是 runtime\pythonw.exe 或目标不存在") }
-        if (-not $argsOk) { [void]$problems.Add("$($lnk.Path) 参数不是 liuhao_desktop.py app（含 --open-browser/--web 也判失败）") }
+        if (-not $argsOk) { [void]$problems.Add("$($lnk.Path) 参数不是 jarvis_desktop.py app（含 --open-browser/--web 也判失败）") }
         if (-not $iconOk) { [void]$problems.Add("$($lnk.Path) 图标不是有效 ICO 或文件缺失：$iconPath") }
         if (-not $wdOk) { [void]$problems.Add("$($lnk.Path) 工作目录不是安装目录") }
         [void]$details.Add(("路径={0}`r`n  目标={1}`r`n  参数={2}`r`n  图标={3}（有效={4}）`r`n  工作目录={5}" -f `
@@ -673,7 +673,7 @@ if ($script:InstallPerformed) {
     $ev = Write-Evidence 's02_shortcuts.txt' ("桌面目录：{0}`r`n开始菜单：{1}`r`n匹配快捷方式数：{2}`r`n`r`n{3}`r`n截图：{4}" -f `
             $desktopDir, $programsDir, $launchers.Count, ($details -join "`r`n`r`n"), $(if ($shot) { $shot } else { '<当前会话无桌面，未能截图>' }))
     if ($problems.Count -eq 0) {
-        Add-Result 'S-02' 'PASS' $ev ("桌面与开始菜单快捷方式均指向 runtime\pythonw.exe，参数为 app（不含 --open-browser），图标 liuhao.ico 有效")
+        Add-Result 'S-02' 'PASS' $ev ("桌面与开始菜单快捷方式均指向 runtime\pythonw.exe，参数为 app（不含 --open-browser），图标 jarvis.ico 有效")
     } else {
         Add-Result 'S-02' 'FAIL' $ev ("S-02 断言未通过：{0}" -f ($problems -join '；'))
     }
@@ -699,20 +699,20 @@ if ((Test-Path $runtimePython) -and (Test-Path (Join-Path $InstallDir 'scripts\r
     $prevEap = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
     try {
-        [Environment]::SetEnvironmentVariable('LIUHAO_SMOKE_ROOT', $InstallDir, 'Process')
-        [Environment]::SetEnvironmentVariable('LIUHAO_SMOKE_DATA', $DataDir, 'Process')
-        [Environment]::SetEnvironmentVariable('LIUHAO_SMOKE_PRINCIPAL', $AdminPrincipal, 'Process')
+        [Environment]::SetEnvironmentVariable('JARVIS_SMOKE_ROOT', $InstallDir, 'Process')
+        [Environment]::SetEnvironmentVariable('JARVIS_SMOKE_DATA', $DataDir, 'Process')
+        [Environment]::SetEnvironmentVariable('JARVIS_SMOKE_PRINCIPAL', $AdminPrincipal, 'Process')
         $code = @"
 import os, sys, io, runpy
-ROOT = os.environ['LIUHAO_SMOKE_ROOT']
-DATA = os.environ['LIUHAO_SMOKE_DATA']
-sys.stdin = io.StringIO(os.environ['LIUHAO_SMOKE_SECRET'] + '\n')
+ROOT = os.environ['JARVIS_SMOKE_ROOT']
+DATA = os.environ['JARVIS_SMOKE_DATA']
+sys.stdin = io.StringIO(os.environ['JARVIS_SMOKE_SECRET'] + '\n')
 sys.path.insert(0, ROOT)
-os.environ['LIUHAO_DATA_DIR'] = DATA
-os.environ['LIUHAO_ALLOW_ENV_OVERRIDE'] = '1'
+os.environ['JARVIS_DATA_DIR'] = DATA
+os.environ['JARVIS_ALLOW_ENV_OVERRIDE'] = '1'
 from scripts.launch_installed import prepare_environment
 prepare_environment()
-sys.argv = ['register_human_identity.py', '--principal', os.environ['LIUHAO_SMOKE_PRINCIPAL'], '--display-name', 'Install Smoke Admin', '--permissions', 'admin', '--password-stdin']
+sys.argv = ['register_human_identity.py', '--principal', os.environ['JARVIS_SMOKE_PRINCIPAL'], '--display-name', 'Install Smoke Admin', '--permissions', 'admin', '--password-stdin']
 runpy.run_path(os.path.join(ROOT, 'scripts', 'register_human_identity.py'), run_name='__main__')
 "@
         New-Item -ItemType Directory -Path $DataDir -Force | Out-Null
@@ -737,9 +737,9 @@ runpy.run_path(os.path.join(ROOT, 'scripts', 'register_human_identity.py'), run_
         Write-RunLog ("# 预置管理员凭据失败：{0}" -f $_.Exception.Message)
         [System.IO.File]::WriteAllText($seedLog, (Protect-Text $_.Exception.Message), $script:Utf8NoBom)
     } finally {
-        [Environment]::SetEnvironmentVariable('LIUHAO_SMOKE_ROOT', $null, 'Process')
-        [Environment]::SetEnvironmentVariable('LIUHAO_SMOKE_DATA', $null, 'Process')
-        [Environment]::SetEnvironmentVariable('LIUHAO_SMOKE_PRINCIPAL', $null, 'Process')
+        [Environment]::SetEnvironmentVariable('JARVIS_SMOKE_ROOT', $null, 'Process')
+        [Environment]::SetEnvironmentVariable('JARVIS_SMOKE_DATA', $null, 'Process')
+        [Environment]::SetEnvironmentVariable('JARVIS_SMOKE_PRINCIPAL', $null, 'Process')
         $ErrorActionPreference = $prevEap
         Restore-GatewayEnv
     }
@@ -875,17 +875,17 @@ if ($serviceUsable -and $script:IdentityReady) {
         $prevEapDiag = $ErrorActionPreference
         $ErrorActionPreference = 'Continue'
         try {
-            [Environment]::SetEnvironmentVariable('LIUHAO_SMOKE_ROOT', $InstallDir, 'Process')
-            [Environment]::SetEnvironmentVariable('LIUHAO_SMOKE_DATA', $DataDir, 'Process')
-            [Environment]::SetEnvironmentVariable('LIUHAO_SMOKE_PRINCIPAL', $AdminPrincipal, 'Process')
+            [Environment]::SetEnvironmentVariable('JARVIS_SMOKE_ROOT', $InstallDir, 'Process')
+            [Environment]::SetEnvironmentVariable('JARVIS_SMOKE_DATA', $DataDir, 'Process')
+            [Environment]::SetEnvironmentVariable('JARVIS_SMOKE_PRINCIPAL', $AdminPrincipal, 'Process')
             $diagOut = Invoke-PythonWithSecret -Python $runtimePython -Code $script:CredentialVerifyCode -Secret $script:AdminSecret
             if ($diagOut -match 'SEED_VERIFY=ok') { $credDiag = 'ok（凭据库匹配脚本口令，问题在网关侧读取）' }
             elseif ($diagOut -match 'SEED_VERIFY=mismatch') { $credDiag = 'mismatch（凭据库与脚本口令不一致）' }
             else { $credDiag = 'unknown（自检无结论）' }
         } catch { $credDiag = 'error（自检执行失败）' } finally {
-            [Environment]::SetEnvironmentVariable('LIUHAO_SMOKE_ROOT', $null, 'Process')
-            [Environment]::SetEnvironmentVariable('LIUHAO_SMOKE_DATA', $null, 'Process')
-            [Environment]::SetEnvironmentVariable('LIUHAO_SMOKE_PRINCIPAL', $null, 'Process')
+            [Environment]::SetEnvironmentVariable('JARVIS_SMOKE_ROOT', $null, 'Process')
+            [Environment]::SetEnvironmentVariable('JARVIS_SMOKE_DATA', $null, 'Process')
+            [Environment]::SetEnvironmentVariable('JARVIS_SMOKE_PRINCIPAL', $null, 'Process')
             $ErrorActionPreference = $prevEapDiag
             Restore-GatewayEnv
         }
@@ -976,7 +976,7 @@ if ($serviceUsable -and $script:Token -and $script:ModelKey) {
     }
 } else {
     $reason = '未提供服务或未提供模型 Key'
-    if ($serviceUsable -and -not $script:ModelKey) { $reason = '未提供真实模型 Key（-ModelKey 或环境变量 LIUHAO_SMOKE_MODEL_KEY）' }
+    if ($serviceUsable -and -not $script:ModelKey) { $reason = '未提供真实模型 Key（-ModelKey 或环境变量 JARVIS_SMOKE_MODEL_KEY）' }
     $ev = Write-Evidence 's06_model_chat.json' ("服务可用={0}`r`n令牌可用={1}`r`nKey 提供={2}`r`n原因={3}" -f `
             $serviceUsable, [bool]$script:Token, [bool]$script:ModelKey, $reason)
     Add-Result 'S-06' 'SKIP(未取证)' $ev $reason
@@ -985,7 +985,7 @@ if ($serviceUsable -and $script:Token -and $script:ModelKey) {
 # ---- S-07 回环写入（登录 / 消息 / 目标）
 $script:ChatArtifactsBefore = @{
     conversation = Get-FileSizeSafe (Join-Path $DataDir 'conversation_store.db')
-    goals = Get-FileSizeSafe (Join-Path $DataDir 'workspace\liuhao_goals.json')
+    goals = Get-FileSizeSafe (Join-Path $DataDir 'workspace\jarvis_goals.json')
     audit = Get-FileSizeSafe (Join-Path $DataDir 'audit_store.db')
 }
 if ($serviceUsable -and $script:Token) {
@@ -1007,7 +1007,7 @@ if ($serviceUsable -and $script:Token) {
         $goalStop = Invoke-SmokeHttp -Method POST -Uri ("$baseUrl/v1/goals/$goalId/stop") -Token $script:Token -TimeoutSec 20
     }
     Start-Sleep -Milliseconds 800
-    $goalsFile = Join-Path $DataDir 'workspace\liuhao_goals.json'
+    $goalsFile = Join-Path $DataDir 'workspace\jarvis_goals.json'
     $goalsSize = Get-FileSizeSafe $goalsFile
     $goalsHasId = $false
     if ($goalId -and (Test-Path $goalsFile)) {
@@ -1031,7 +1031,7 @@ if ($serviceUsable -and $script:Token) {
     $convGrew = ($histCount -ge 2) -or ($convBytesNow -gt $script:ChatArtifactsBefore.conversation)
     # audit 可能在会话结束时异步落库，允许相等但不得变小
     $auditOk = ($auditSize -ge $script:ChatArtifactsBefore.audit)
-    $appLog = Join-Path $DataDir 'logs\liuhao.log'
+    $appLog = Join-Path $DataDir 'logs\jarvis.log'
     $securityCount = 0
     if (Test-Path $appLog) {
         try { $securityCount = @(Select-String -Path $appLog -Pattern 'SECURITY_REJECTED' -SimpleMatch -ErrorAction SilentlyContinue).Count } catch { }
@@ -1047,7 +1047,7 @@ if ($serviceUsable -and $script:Token) {
     if (-not $script:ModelKey -or $script:ChatElapsed -lt 0) {
         Add-Result 'S-07' 'SKIP(未取证)' $ev ("登录写={0}、目标写={1}；缺少真实 Key 无法完成消息写，整项不判通过" -f $loginOk, $goalOk)
     } elseif ($loginOk -and $chatOk -and $goalOk -and $goalsHasId -and $convGrew -and $auditOk -and $securityCount -eq 0) {
-        Add-Result 'S-07' 'PASS' $ev ("登录/消息/目标三次写入均成功，liuhao_goals.json 含 goal_id，conversation_store.db 增长，SECURITY_REJECTED=0")
+        Add-Result 'S-07' 'PASS' $ev ("登录/消息/目标三次写入均成功，jarvis_goals.json 含 goal_id，conversation_store.db 增长，SECURITY_REJECTED=0")
     } else {
         $issues = New-Object System.Collections.ArrayList
         if (-not $goalOk) { [void]$issues.Add('目标创建失败') }
@@ -1132,7 +1132,7 @@ if ($serviceUsable -or $script:InstallPerformed) {
 
 # ---- S-12 机器级密钥落盘 + 二次启动复用（只走安装版正常入口，不手工直起 uvicorn）
 # 首启由 launch_installed.py 生成并持久化机器级密钥：config\app.env 里的
-# LIUHAO_JWT_SECRET / SECRET_KEY，以及身份登记表完整性密钥 config\integrity.key。
+# JARVIS_JWT_SECRET / SECRET_KEY，以及身份登记表完整性密钥 config\integrity.key。
 # 判定：首启后这些文件存在且含密钥行；停进程再走同一入口二次启动，文件内容与时间戳不变；
 # 第二次启动后登录仍可用。证据只记路径/哈希/时间戳，不打印密钥内容。
 $jwtEnvFile = Join-Path $DataDir 'config\app.env'
@@ -1144,7 +1144,7 @@ if ($serviceUsable -and $script:LauncherProc) {
     $secretKeyLineCount = 0
     if ($keyBeforeEnv.Exists) {
         try {
-            $jwtLineCount = @(Select-String -Path $jwtEnvFile -Pattern '^LIUHAO_JWT_SECRET=' -ErrorAction SilentlyContinue).Count
+            $jwtLineCount = @(Select-String -Path $jwtEnvFile -Pattern '^JARVIS_JWT_SECRET=' -ErrorAction SilentlyContinue).Count
             $secretKeyLineCount = @(Select-String -Path $jwtEnvFile -Pattern '^SECRET_KEY=' -ErrorAction SilentlyContinue).Count
         } catch { }
     }
@@ -1210,7 +1210,7 @@ if ($serviceUsable -and $script:LauncherProc) {
     $script:LauncherProc = $null
     $script:GatewayPidBefore = 0
 
-    $ev = Write-Evidence 's12_key_persist.txt' ("JWT/会话密钥文件：{0}`r`n  存在={1}；LIUHAO_JWT_SECRET 行数={2}；SECRET_KEY 行数={3}`r`n  首启 SHA256={4}；时间戳={5}`r`n  二次启动后 SHA256={6}；时间戳={7}`r`n身份完整性密钥文件：{8}`r`n  存在={9}；首启 SHA256={10}；二次启动后 SHA256={11}`r`n密钥内容是否变化={12}`r`n首启进程 PID={13}（已停={14}）`r`n二次启动网关 PID={15}；/v1/health 200={16}（耗时 {17:N1}s）`r`n二次启动登录：HTTP {18}，耗时 {19:N1}s，拿到令牌={20}`r`n二次启动输出尾部：`r`n{21}" -f `
+    $ev = Write-Evidence 's12_key_persist.txt' ("JWT/会话密钥文件：{0}`r`n  存在={1}；JARVIS_JWT_SECRET 行数={2}；SECRET_KEY 行数={3}`r`n  首启 SHA256={4}；时间戳={5}`r`n  二次启动后 SHA256={6}；时间戳={7}`r`n身份完整性密钥文件：{8}`r`n  存在={9}；首启 SHA256={10}；二次启动后 SHA256={11}`r`n密钥内容是否变化={12}`r`n首启进程 PID={13}（已停={14}）`r`n二次启动网关 PID={15}；/v1/health 200={16}（耗时 {17:N1}s）`r`n二次启动登录：HTTP {18}，耗时 {19:N1}s，拿到令牌={20}`r`n二次启动输出尾部：`r`n{21}" -f `
         $jwtEnvFile, $keyBeforeEnv.Exists, $jwtLineCount, $secretKeyLineCount,
         $keyBeforeEnv.Hash, $keyBeforeEnv.Mtime, $keyAfterEnv.Hash, $keyAfterEnv.Mtime,
         $integrityKeyFile, $keyBeforeInt.Exists, $keyBeforeInt.Hash, $keyAfterInt.Hash,
@@ -1222,7 +1222,7 @@ if ($serviceUsable -and $script:LauncherProc) {
     } else {
         $issues = New-Object System.Collections.ArrayList
         if (-not $keyBeforeEnv.Exists) { [void]$issues.Add('首启未生成 config\app.env') }
-        if ($jwtLineCount -eq 0) { [void]$issues.Add('app.env 无 LIUHAO_JWT_SECRET') }
+        if ($jwtLineCount -eq 0) { [void]$issues.Add('app.env 无 JARVIS_JWT_SECRET') }
         if (-not $secondHealthOk) { [void]$issues.Add('二次启动健康检查未通过') }
         if (-not $secondLoginOk) { [void]$issues.Add('二次启动登录失败') }
         if (-not $keyUnchanged) { [void]$issues.Add('二次启动后密钥文件被重新生成/改动') }
@@ -1236,9 +1236,9 @@ if ($serviceUsable -and $script:LauncherProc) {
 # ---- S-13 安装目录不得出现运行时落盘文件（手工直起造成的污染不应进安装树）
 if (Test-Path $InstallDir) {
     $runtimeArtifacts = @(
-        'data\model_registry.sqlite3', 'data\model_config.key', 'liuhao_jwt_revocation.db',
-        '.liuhao_jwt_revocation.db', 'conversation_store.db', 'audit_store.db',
-        'memory_store.db', 'personal_context.db', 'workspace\liuhao_goals.json',
+        'data\model_registry.sqlite3', 'data\model_config.key', 'jarvis_jwt_revocation.db',
+        '.jarvis_jwt_revocation.db', 'conversation_store.db', 'audit_store.db',
+        'memory_store.db', 'personal_context.db', 'workspace\jarvis_goals.json',
         'config\auth_secrets.json'
     )
     $artifactHits = New-Object System.Collections.ArrayList
@@ -1318,13 +1318,13 @@ if ($script:InstallPerformed -and -not $SkipUninstall) {
                 if (-not $desktopDir) { $desktopDir = Join-Path $env:USERPROFILE 'Desktop' }
                 $programsDir = [Environment]::GetFolderPath('Programs')
                 $shortcutsLeft = New-Object System.Collections.ArrayList
-                foreach ($dir in @($desktopDir, (Join-Path $programsDir 'LiuHao'),
+                foreach ($dir in @($desktopDir, (Join-Path $programsDir 'Jarvis'),
                                     (Join-Path $programsDir $StartMenuGroup))) {
                     if (-not (Test-Path $dir)) { continue }
                     foreach ($f in (Get-ChildItem $dir -Filter *.lnk -File -ErrorAction SilentlyContinue)) {
                         $info = Get-ShortcutInfo $f.FullName
                         if (($info.TargetPath -and $info.TargetPath.ToLower().StartsWith($InstallDir.ToLower())) -or
-                            ($info.Arguments -match 'liuhao_desktop\.py')) {
+                            ($info.Arguments -match 'jarvis_desktop\.py')) {
                             [void]$shortcutsLeft.Add($f.FullName)
                         }
                     }
@@ -1335,7 +1335,7 @@ if ($script:InstallPerformed -and -not $SkipUninstall) {
                         $props = Get-ItemProperty $root -ErrorAction SilentlyContinue
                         if ($props) {
                             $props.PSObject.Properties | Where-Object { $_.Name -notmatch '^PS' } | ForEach-Object {
-                                if ([string]$_.Value -like "*$InstallDir*" -or [string]$_.Value -match 'liuhao_desktop') {
+                                if ([string]$_.Value -like "*$InstallDir*" -or [string]$_.Value -match 'jarvis_desktop') {
                                     [void]$runHits.Add("$root\$($_.Name)=$($_.Value)")
                                 }
                             }

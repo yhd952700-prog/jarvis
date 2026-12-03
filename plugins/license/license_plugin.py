@@ -1,5 +1,5 @@
 """
-License Management Plugin for LiuHao AI OS
+License Management Plugin for Jarvis AI OS
 
 Provides license text generation, SPDX identifiers, compatibility checks,
 license header insertion, and license detection.
@@ -760,7 +760,7 @@ purposes, all without asking permission.
             name="license",
             version="1.0.0",
             description="License generation, detection, and compatibility checking",
-            author="LiuHao AI OS Team",
+            author="Jarvis AI OS Team",
             categories=["development", "legal", "utility"],
             keywords=["license", "spdx", "legal", "copyright", "open-source"],
             requires_internet=False,

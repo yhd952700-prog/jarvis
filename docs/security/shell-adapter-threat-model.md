@@ -30,7 +30,7 @@ only sanctioned escape hatch, and it is fail-closed.
 
 ## 2. Privilege & blast radius (CWE-250 / CWE-732)
 
-The subprocess runs as the **LIUHAO OS process user** with that user's full
+The subprocess runs as the **JARVIS OS process user** with that user's full
 ambient authority. Consequences:
 
 * **Whole-filesystem reach.** Workspace path-containment is **insufficient** for

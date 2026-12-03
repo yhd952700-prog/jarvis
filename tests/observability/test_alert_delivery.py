@@ -4,7 +4,7 @@ Run:
   tests/observability/test_alert_delivery.py
 
 Proves (honestly, with a mock — the sandbox cannot reach a real URL):
-  (a) A configured webhook sink (``LIUHAO_ALERT_WEBHOOK``) actually attempts an
+  (a) A configured webhook sink (``JARVIS_ALERT_WEBHOOK``) actually attempts an
       HTTP POST with the correct alert JSON to that URL.
   (b) With no webhook configured, ``emit_alert`` falls back to console logging
       WITHOUT error and WITHOUT attempting any POST.
@@ -13,8 +13,8 @@ Proves (honestly, with a mock — the sandbox cannot reach a real URL):
   (d) A real execution-failure event (the path ``execution_binding`` already
       wires) reaches the configured webhook sink when one is set.
 
-REDIRs ``AUDIT_DB_PATH``, ``LIUHAO_WORKSPACE_ROOT`` and
-``LIUHAO_ALERTS_STORE_PATH`` to temp. No frozen HC-01 evidence store is touched.
+REDIRs ``AUDIT_DB_PATH``, ``JARVIS_WORKSPACE_ROOT`` and
+``JARVIS_ALERTS_STORE_PATH`` to temp. No frozen HC-01 evidence store is touched.
 """
 
 from __future__ import annotations
@@ -38,10 +38,10 @@ from src.observability.alerts import execution_binding as eb
 def isolated_env(monkeypatch, tmp_path):
     """REDIR every FS/env surface that could touch the real store or frozen
     evidence, and reset module singletons between tests."""
-    monkeypatch.setenv("LIUHAO_ALERTS_STORE_PATH", str(tmp_path / "alerts.json"))
+    monkeypatch.setenv("JARVIS_ALERTS_STORE_PATH", str(tmp_path / "alerts.json"))
     monkeypatch.setenv("AUDIT_DB_PATH", str(tmp_path / "audit_store.db"))
-    monkeypatch.setenv("LIUHAO_WORKSPACE_ROOT", str(tmp_path / "ws"))
-    monkeypatch.delenv("LIUHAO_ALERT_WEBHOOK", raising=False)
+    monkeypatch.setenv("JARVIS_WORKSPACE_ROOT", str(tmp_path / "ws"))
+    monkeypatch.delenv("JARVIS_ALERT_WEBHOOK", raising=False)
 
     import src.observability.alerts.store as store_mod
 
@@ -98,7 +98,7 @@ def test_webhook_sink_attempts_post_with_correct_json():
 
 def test_dispatch_delivers_to_configured_webhook(isolated_env, monkeypatch):
     poster = MagicMock(return_value=MagicMock(status_code=200))
-    monkeypatch.setenv("LIUHAO_ALERT_WEBHOOK", "http://hook.test/x")
+    monkeypatch.setenv("JARVIS_ALERT_WEBHOOK", "http://hook.test/x")
     _patch_sinks_with_poster(monkeypatch, poster)
 
     store = get_alert_store()
@@ -123,7 +123,7 @@ def test_no_webhook_falls_back_without_error(isolated_env, monkeypatch):
         raise AssertionError("requests.post must NOT be called when no webhook is set")
 
     monkeypatch.setattr(requests, "post", _boom)
-    monkeypatch.delenv("LIUHAO_ALERT_WEBHOOK", raising=False)
+    monkeypatch.delenv("JARVIS_ALERT_WEBHOOK", raising=False)
 
     store = get_alert_store()
     # Must not raise even though no sink is configured.
@@ -134,7 +134,7 @@ def test_no_webhook_falls_back_without_error(isolated_env, monkeypatch):
 
 def test_webhook_failure_is_swallowed_not_raised(isolated_env, monkeypatch):
     poster = MagicMock(side_effect=RuntimeError("network down"))
-    monkeypatch.setenv("LIUHAO_ALERT_WEBHOOK", "http://hook.test/y")
+    monkeypatch.setenv("JARVIS_ALERT_WEBHOOK", "http://hook.test/y")
     _patch_sinks_with_poster(monkeypatch, poster)
 
     store = get_alert_store()
@@ -151,7 +151,7 @@ def test_execution_failure_reaches_webhook(isolated_env, monkeypatch):
     from src.kernels.event import EventScope, EventPriority, publish_event
 
     poster = MagicMock(return_value=MagicMock(status_code=200))
-    monkeypatch.setenv("LIUHAO_ALERT_WEBHOOK", "http://hook.test/exec")
+    monkeypatch.setenv("JARVIS_ALERT_WEBHOOK", "http://hook.test/exec")
     _patch_sinks_with_poster(monkeypatch, poster)
 
     eb.install_execution_alert_binding()

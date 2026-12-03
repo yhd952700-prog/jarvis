@@ -1,4 +1,4 @@
-"""Evaluation metrics for the LiuHao AI OS evaluation framework.
+"""Evaluation metrics for the Jarvis AI OS evaluation framework.
 
 Provides comprehensive evaluation metrics across multiple domains:
 - Text generation metrics: BLEU, ROUGE, METEOR, BLEURT interface

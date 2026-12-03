@@ -35,7 +35,7 @@ def _start_runner(app_path: str, port: int, log_path: Path) -> tuple[subprocess.
     handle = log_path.open("wb")
     env = dict(os.environ)
     # 每个 runner 用独立实例目录：它们是"多个网关"的测试替身，不能互相抢锁。
-    env["LIUHAO_INSTANCE_ROOT"] = str(log_path.parent / f"instance-{port}")
+    env["JARVIS_INSTANCE_ROOT"] = str(log_path.parent / f"instance-{port}")
     proc = subprocess.Popen(
         [
             sys.executable,
@@ -225,7 +225,7 @@ def test_gate_falls_back_to_health_on_old_gateway(monkeypatch: pytest.MonkeyPatc
         return {
             "ok": True,
             "status": 200,
-            "body": {"status": "ok", "service": "liuhao-gateway"},
+            "body": {"status": "ok", "service": "jarvis-gateway"},
             "error": None,
         }
 

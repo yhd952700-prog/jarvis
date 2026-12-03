@@ -1,7 +1,7 @@
-# LIUHAO X Migration Master Matrix
+# Jarvis Migration Master Matrix
 
 > **Date**: 2026-09-05
-> **Standard**: LIUHAO X v3.0 Definition Lock §24
+> **Standard**: Jarvis v3.0 Definition Lock §24
 > **Source**: `docs/architecture/existing-codebase-audit.md`, `docs/archive/Y1_AUDIT_REPORTS.md`, `docs/architecture/existing-codebase-audit.md` §18.2-18.3
 > **Owner**: Hermes / MVP Development Expert Team PM (大湾区靓仔)
 
@@ -161,4 +161,4 @@
 
 ---
 
-*END OF LIUHAO X MIGRATION MASTER MATRIX*
+*END OF Jarvis MIGRATION MASTER MATRIX*

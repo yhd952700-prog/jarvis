@@ -15,7 +15,7 @@ Links and how each is proven (no link is inferred from another):
                    configs/observability/alert_rules.yml exists in the LIVE
                    scrape. A rule on a metric that is never emitted can never
                    fire, and would make every later link fake.
-  L3_COLLECTOR     Prometheus /api/v1/targets reports the liuhao-ai-os target
+  L3_COLLECTOR     Prometheus /api/v1/targets reports the jarvis-ai-os target
                    health == "up" (i.e. a real scrape succeeded).
   L4_STORAGE       A metric the app exports is queryable from Prometheus
                    /api/v1/query with real samples.
@@ -89,7 +89,7 @@ DEFAULT_SINK_PORT = 18010
 # Alert that must fire while the app is UP (forced with real 404 traffic).
 UP_ALERT = "LoopProbeHttp404Burst"
 # Alerts that must fire when the app is deliberately stopped.
-DOWN_ALERTS = ("LoopProbeServiceDown", "LiuhaoServiceDown")
+DOWN_ALERTS = ("LoopProbeServiceDown", "JarvisServiceDown")
 
 # PromQL keywords/functions that must not be mistaken for metric names.
 PROMQL_NOISE = {
@@ -424,7 +424,7 @@ def run_compose() -> bool:
 # --------------------------------------------------------------------------- #
 def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(
-        description="Verify the LIUHAO observability closed loop end to end.")
+        description="Verify the JARVIS observability closed loop end to end.")
     ap.add_argument("--mode", choices=("external", "local", "docker"),
                     default="external")
     ap.add_argument("--app-url", default=DEFAULT_APP)
@@ -434,8 +434,8 @@ def main(argv: Optional[List[str]] = None) -> int:
                     help="directory holding prometheus.exe / alertmanager.exe "
                          "(required for --mode local)")
     ap.add_argument("--rules", default=DEFAULT_RULES)
-    ap.add_argument("--job", default="liuhao-ai-os")
-    ap.add_argument("--probe-metric", default="liuhao_executor_fence_installed",
+    ap.add_argument("--job", default="jarvis-ai-os")
+    ap.add_argument("--probe-metric", default="jarvis_executor_fence_installed",
                     help="metric the app really emits; used for the storage link")
     ap.add_argument("--force", choices=("404", "down"), default="404")
     ap.add_argument("--force-count", type=int, default=10,
@@ -450,7 +450,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     args = ap.parse_args(argv)
 
     print("=" * 78)
-    print("LIUHAO observability closed-loop gate (%s)"
+    print("JARVIS observability closed-loop gate (%s)"
           % time.strftime("%Y-%m-%dT%H:%M:%S"))
     print("  mode=%s force=%s app=%s prom=%s am=%s"
           % (args.mode, args.force, args.app_url, args.prom_url, args.am_url))

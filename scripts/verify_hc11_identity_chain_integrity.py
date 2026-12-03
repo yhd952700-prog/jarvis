@@ -11,7 +11,7 @@ This gate measures the MECHANISM directly against the real code, on the exact
 SQLite ``human_identities`` table (and the JsonFileStore), across BOTH integrity
 key postures:
 
-    * no-key   : LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY unset
+    * no-key   : JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY unset
     * key-set  : a 64-char key configured
 
 and three row states:

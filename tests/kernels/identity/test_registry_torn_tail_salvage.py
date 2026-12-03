@@ -13,7 +13,7 @@ import pytest
 
 from src.kernels.identity._persistence import JsonFileStore
 
-KEY_ENV = "LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY"
+KEY_ENV = "JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY"
 
 
 @pytest.fixture()

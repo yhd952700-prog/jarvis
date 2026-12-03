@@ -84,7 +84,7 @@
 **验证过程与结果**：
 
 ```bash
-cd D:/LiuHao-AI-OS
+cd D:/Jarvis-AI-OS
 git log --all --name-only --pretty=format: | grep -i "definition" | sort -u
 # 输出仅两条，均为 node_modules 内无关文件：
 #   frontend/node_modules/@typescript-eslint/eslint-plugin/docs/rules/consistent-type-definitions.md

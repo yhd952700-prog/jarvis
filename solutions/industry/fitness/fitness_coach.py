@@ -351,9 +351,9 @@ class FitnessCoachSolution(BaseSolution):
                 "exercise science guidance, nutrition advice, and progress "
                 "tracking for optimal fitness results."
             ),
-            author="LiuHao AI OS",
+            author="Jarvis AI OS",
             tags=["fitness", "workout", "exercise", "training", "strength", "nutrition", "progress-tracking"],
-            min_liuhao_version="1.0.0",
+            min_jarvis_version="1.0.0",
         )
 
     def _build_config_schema(self) -> None:

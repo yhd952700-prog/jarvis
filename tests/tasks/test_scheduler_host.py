@@ -1,6 +1,6 @@
 """网关内托管本地排程器的契约。
 
-历史缺陷：桌面版与 ``scripts/start_liuhao.py`` 只拉起网关，没有任何进程
+历史缺陷：桌面版与 ``scripts/start_jarvis.py`` 只拉起网关，没有任何进程
 ``LocalScheduler.run()``；提醒照常入队却永远不触发，而且没有报错。这里钉死
 三条契约：
 
@@ -30,15 +30,15 @@ from src.tasks.scheduler_host import (
 def _isolate_env(monkeypatch, tmp_path):
     """每个用例都在自己的实例根/队列库里，不碰真实数据。"""
     monkeypatch.delenv(SCHEDULER_HOST_ENV, raising=False)
-    monkeypatch.delenv("LIUHAO_INSTANCE_DIR", raising=False)
-    monkeypatch.delenv("LIUHAO_LOCAL_SCHEDULER", raising=False)
-    monkeypatch.delenv("LIUHAO_ENV", raising=False)
+    monkeypatch.delenv("JARVIS_INSTANCE_DIR", raising=False)
+    monkeypatch.delenv("JARVIS_LOCAL_SCHEDULER", raising=False)
+    monkeypatch.delenv("JARVIS_ENV", raising=False)
     monkeypatch.delenv("APP_ENV", raising=False)
     monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
     # pytest 每个 phase 都会重设 PYTEST_CURRENT_TEST；本文件的用例验证"托管行为"
     # 本身，显式打开开关，避免默认值在测试进程里被降级为关闭。
     monkeypatch.setenv(SCHEDULER_HOST_ENV, "1")
-    monkeypatch.setenv("LIUHAO_WORKSPACE_ROOT", str(tmp_path / "workspace"))
+    monkeypatch.setenv("JARVIS_WORKSPACE_ROOT", str(tmp_path / "workspace"))
     return tmp_path
 
 
@@ -52,7 +52,7 @@ def test_hosting_enabled_defaults_local_on_production_off(monkeypatch):
     monkeypatch.delenv(SCHEDULER_HOST_ENV, raising=False)
     monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
     assert hosting_enabled() is True
-    monkeypatch.setenv("LIUHAO_ENV", "production")
+    monkeypatch.setenv("JARVIS_ENV", "production")
     assert hosting_enabled() is False
     monkeypatch.setenv(SCHEDULER_HOST_ENV, "1")
     assert hosting_enabled() is True
@@ -190,8 +190,8 @@ def test_blocked_loop_beyond_budget_fails_loud(_isolate_env, tmp_path, monkeypat
     小预算（env 覆盖 1s × 3 次）下循环阻塞 5s：start() 返回 False，
     start_error 写明次数与预算、reason 不为空；绝不静默返回"成功"。
     """
-    monkeypatch.setenv("LIUHAO_SCHEDULER_HANDSHAKE_TOTAL_S", "1")
-    monkeypatch.setenv("LIUHAO_SCHEDULER_HANDSHAKE_ATTEMPTS", "3")
+    monkeypatch.setenv("JARVIS_SCHEDULER_HANDSHAKE_TOTAL_S", "1")
+    monkeypatch.setenv("JARVIS_SCHEDULER_HANDSHAKE_ATTEMPTS", "3")
     loop = asyncio.new_event_loop()
     loop_thread = threading.Thread(
         target=loop.run_forever, name="fake-gateway-loop", daemon=True
@@ -334,8 +334,8 @@ def test_handshake_exhausted_flag_set_on_blocked_loop(_isolate_env, tmp_path, mo
     与 test_blocked_loop_beyond_budget_fails_loud 同场景（1s × 3 次、循环堵 5s），
     断言 start() 自身语义不变（False + "3 次提交"），只多一个标志位。
     """
-    monkeypatch.setenv("LIUHAO_SCHEDULER_HANDSHAKE_TOTAL_S", "1")
-    monkeypatch.setenv("LIUHAO_SCHEDULER_HANDSHAKE_ATTEMPTS", "3")
+    monkeypatch.setenv("JARVIS_SCHEDULER_HANDSHAKE_TOTAL_S", "1")
+    monkeypatch.setenv("JARVIS_SCHEDULER_HANDSHAKE_ATTEMPTS", "3")
     loop = asyncio.new_event_loop()
     loop_thread = threading.Thread(
         target=loop.run_forever, name="fake-gateway-loop", daemon=True
@@ -396,8 +396,8 @@ def test_retry_recovers_after_loop_unblocks(_isolate_env, tmp_path, monkeypatch)
     必然握手耗尽；重试后循环已空出来，第二次尝试必须成功，全程不重拉网关。"""
     from src.gateway.main import _start_scheduler_with_retry
 
-    monkeypatch.setenv("LIUHAO_SCHEDULER_HANDSHAKE_TOTAL_S", "1")
-    monkeypatch.setenv("LIUHAO_SCHEDULER_HANDSHAKE_ATTEMPTS", "2")
+    monkeypatch.setenv("JARVIS_SCHEDULER_HANDSHAKE_TOTAL_S", "1")
+    monkeypatch.setenv("JARVIS_SCHEDULER_HANDSHAKE_ATTEMPTS", "2")
     loop, loop_thread = _blocked_loop(4.0)
     created: list = []
 
@@ -441,8 +441,8 @@ def test_retry_gives_up_after_budget(_isolate_env, tmp_path, monkeypatch):
     不能无限重试；耗时有界。"""
     from src.gateway.main import _start_scheduler_with_retry
 
-    monkeypatch.setenv("LIUHAO_SCHEDULER_HANDSHAKE_TOTAL_S", "1")
-    monkeypatch.setenv("LIUHAO_SCHEDULER_HANDSHAKE_ATTEMPTS", "1")
+    monkeypatch.setenv("JARVIS_SCHEDULER_HANDSHAKE_TOTAL_S", "1")
+    monkeypatch.setenv("JARVIS_SCHEDULER_HANDSHAKE_ATTEMPTS", "1")
     loop, loop_thread = _blocked_loop(10.0)
     created: list = []
 

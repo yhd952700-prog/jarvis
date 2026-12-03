@@ -36,7 +36,7 @@ from src.kernels._crosscutting import kernel_action, mark_action_denied
 from . import _persistence
 from . import _accounts
 
-logger = logging.getLogger("liuhao.kernel.identity")
+logger = logging.getLogger("jarvis.kernel.identity")
 
 # --------------------------------------------------------------------------- #
 # T-M — declared single identity root
@@ -101,12 +101,12 @@ def identity_implementation_manifest() -> Dict[str, Any]:
 #: Policy Kernel references the identity only through its ``metadata["kind"]``
 #: marker and never needs this name; ``_crosscutting`` imports it lazily to
 #: attribute kernel actions.
-INTERNAL_SERVICE_PRINCIPAL = "liuhao-internal-service"
+INTERNAL_SERVICE_PRINCIPAL = "jarvis-internal-service"
 
 #: Bound on the in-memory identity registry (R1 follow-up fix, 2026-11-27).
 #:
 #: ``_identities`` used to grow without limit: every new session principal
-#: (notably ``liuhao-auditroot-audit-<pid>``, one per audit row) minted a
+#: (notably ``jarvis-auditroot-audit-<pid>``, one per audit row) minted a
 #: permanent in-memory identity, ~0.5-1KB each, projecting to ~50-100MB at
 #: 100k rows. The cap bounds the registry to ~1-2MB. Normal product use
 #: holds far fewer identities (<50: system + service + a handful of humans
@@ -123,7 +123,7 @@ _MAX_IDENTITIES = 2048
 #: Bound on the in-process identity audit list (R1 follow-up fix, 2026-11-27).
 #:
 #: ``_audit_log`` used to grow without limit: every ``create_identity`` (one
-#: per audit row in the R1 main run, via ``LiuHaoAssistant.__init__``)
+#: per audit row in the R1 main run, via ``JarvisAssistant.__init__``)
 #: appends one ``AuditEntry``, so the list grew 1:1 with rows -- 10,000
 #: entries after 10k creates, ~1,169B each (measured 2026-11-27), projecting
 #: to ~111.5MB at 100k rows. The cap keeps the newest entries as a ring
@@ -188,7 +188,7 @@ METADATA_DISPLAY_NAME_KEY = "display_name"
 #
 # Before this block existed, three key conventions shared one dict:
 #
-#   built-ins  ``_identities["system"]``, ``_identities["liuhao-internal-service"]``
+#   built-ins  ``_identities["system"]``, ``_identities["jarvis-internal-service"]``
 #   humans     ``_identities[principal]``                 (``id == principal``)
 #   agents     ``_identities[str(uuid4())[:8]]``
 #
@@ -1439,7 +1439,7 @@ class IdentityManager:
             root_nodes = _accounts.roots(nodes)
             elected: Optional[_accounts.AccountNode] = None
             preferred_root = (
-                os.environ.get("LIUHAO_ACCOUNT_ROOT_PRINCIPAL") or ""
+                os.environ.get("JARVIS_ACCOUNT_ROOT_PRINCIPAL") or ""
             ).strip()
             if preferred_root:
                 candidate = nodes.get(preferred_root)
@@ -1694,13 +1694,13 @@ class IdentityManager:
                     details={"reason": "account_tree_persist_failed"},
                 )
                 location = getattr(self._store, "location", "") or (
-                    os.environ.get("LIUHAO_DATA_DIR") or "<LIUHAO_DATA_DIR 未配置>"
+                    os.environ.get("JARVIS_DATA_DIR") or "<JARVIS_DATA_DIR 未配置>"
                 )
                 raise _accounts.AccountError(
                     503,
                     "ACCOUNT_PERSIST_FAILED",
                     f"账号创建失败：账号数据无法写入 {location}。"
-                    "请确认该目录存在、当前用户有写权限（或把 LIUHAO_DATA_DIR 指向"
+                    "请确认该目录存在、当前用户有写权限（或把 JARVIS_DATA_DIR 指向"
                     "一个可写目录）后重试。本次注册已回滚，未发放恢复码。",
                 )
             self._account_audit(
@@ -1750,7 +1750,7 @@ class IdentityManager:
         * 成员只能建自己的孩子；根账号可以建任意深度（仍受层级上限约束）。
         * 新建者不能授出自己没有的 scope（防提权）。
         * 激活码只返回一次，库里只存哈希。
-        * Key 不共用（Joseph 2026-11-14 亲口定，2026-11-15 彻底移除开关）：
+        * Key 不共用（Hughes 2026-11-14 亲口定，2026-11-15 彻底移除开关）：
           新成员的 Key 共享位恒为关闭，没有任何入口能把它打开。
         """
         principal = normalize_principal(principal).strip()
@@ -1854,7 +1854,7 @@ class IdentityManager:
         * 作用域恒为 :data:`_accounts.SELF_SERVICE_SCOPES`（最小权限，不能建下级/授权/借 Key）；
         * 不接受任何父子/深度/权限参数，调用方即使传入也一律忽略。
 
-        ``initial_status``：新规矩（Joseph 2026-11-14）下自助注册先落
+        ``initial_status``：新规矩（Hughes 2026-11-14）下自助注册先落
         ``pending_approval``，等主账号批准才变 active；默认 ``active``
         只保留给历史调用方兼容，网关自助注册入口一律传 pending。
 
@@ -2116,7 +2116,7 @@ class IdentityManager:
                 )
             return updated
 
-    # Key 不共用（Joseph 2026-11-14 亲口定，2026-11-15 彻底移除开关）：
+    # Key 不共用（Hughes 2026-11-14 亲口定，2026-11-15 彻底移除开关）：
     # 旧的 ``set_key_sharing`` / ``key_borrow_status`` 已删除：没有任何入口
     # 能开启 Key 共享，借用判定只剩 :func:`_accounts.can_borrow_key`
     #（只认自己）。历史库里残留的 ``allow_superior_key_use=True`` 是惰性

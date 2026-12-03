@@ -7,7 +7,7 @@
 
 ## 0. 前置
 
-- Windows + PowerShell 5.1；发布解释器由 `-PythonExe` / `LIUHAO_RELEASE_PYTHON` 指定。
+- Windows + PowerShell 5.1；发布解释器由 `-PythonExe` / `JARVIS_RELEASE_PYTHON` 指定。
 - 不运行 `setup.exe`，不改 `dist\`。
 - 工作树必须是冻结后的干净状态。
 
@@ -23,10 +23,10 @@
 | 6 | **Runbook 同源** | `freeze_checks.py runbook --repo . --sync` | 退出 0（`dist` 副本由根文件重新生成） |
 | 7 | **安装后回环写入**（手动必跑） | `.\.venv\Scripts\python.exe scripts\acceptance\production_loopback_write_e2e.py` | 退出 0 |
 | 8 | **高 DPI 验收**（手动必跑，需交互式桌面会话，见 §5） | `.\.venv\Scripts\python.exe scripts\acceptance\run_dpi_acceptance.py` | 退出 0；无头 / 服务会话下退出 3（跳过并说明） |
-| 9 | **安装副本同源**（打包装机，手动必跑，见 §6） | `.\.venv\Scripts\python.exe scripts\acceptance\installed_copy_drift.py --install-dir D:\LiuHao` | 退出 0 |
+| 9 | **安装副本同源**（打包装机，手动必跑，见 §6） | `.\.venv\Scripts\python.exe scripts\acceptance\installed_copy_drift.py --install-dir D:\Jarvis` | 退出 0 |
 | 10 | **本机攻击面回归**（见 §5.7） | `.\.venv\Scripts\python.exe scripts\acceptance\local_attack_surface_e2e.py --allow-missing-installed` | 退出 0；负向对照必须 `0/4` 且退出 1 |
 | 11 | **成品包合规**（包里有，见 §7） | `python dist\release-gate\verify_package_compliance.py --payload <app> --exe <setup.exe> --upgrade-zip <zip>` | 三者均退出 0；否则不写 `SHA256SUMS.txt` |
-| 12 | **安装后合规**（装完本机有，见 §7） | `python dist\release-gate\verify_installed_compliance.py --app D:\LiuHao` | 退出 0：`licenses/` 16/16 + NOTICES + SBOM + LICENSE |
+| 12 | **安装后合规**（装完本机有，见 §7） | `python dist\release-gate\verify_installed_compliance.py --app D:\Jarvis` | 退出 0：`licenses/` 16/16 + NOTICES + SBOM + LICENSE |
 | 13 | **默认零外连**（手动必跑，见 §5.8） | `.\.venv\Scripts\python.exe scripts\acceptance\egress_default_off_e2e.py` | 退出 0；退出 **1 或 2 均阻断**（2 = 环境不具备，不算通过） |
 
 ### 5.1 明文凭据扫描（发布闸）
@@ -36,10 +36,10 @@
 .\.venv\Scripts\python.exe scripts\release\freeze_checks.py log-leak --repo .
 
 # 直接跑验收扫描器（可指定数据目录 / 诊断包 / 审计库）
-.\.venv\Scripts\python.exe scripts\acceptance\log_leak_scan.py --data-dir D:\LiuHaoData
+.\.venv\Scripts\python.exe scripts\acceptance\log_leak_scan.py --data-dir D:\JarvisData
 ```
 
-扫描对象：`liuhao.log`、`error.log`、`desktop-gateway.log`（含轮转备份）、诊断包 `*.zip`
+扫描对象：`jarvis.log`、`error.log`、`desktop-gateway.log`（含轮转备份）、诊断包 `*.zip`
 （逐成员）、`audit_store.db` 的 `audit_events.details`。
 
 退出码含义（`log_leak_scan.py` 与 `freeze_checks.py log-leak` 一致）：
@@ -58,10 +58,10 @@
 ```powershell
 # 默认数据目录
 .\.venv\Scripts\python.exe scripts\acceptance\log_leak_scan.py `
-    --data-dir "$env:LOCALAPPDATA\LiuHao\data"
+    --data-dir "$env:LOCALAPPDATA\Jarvis\data"
 
 # 用户自定义数据目录时，指到实际路径
-.\.venv\Scripts\python.exe scripts\acceptance\log_leak_scan.py --data-dir D:\LiuHaoData
+.\.venv\Scripts\python.exe scripts\acceptance\log_leak_scan.py --data-dir D:\JarvisData
 ```
 
 要求 `EXIT=0`。非 0 时**禁止**把该机器上的日志或诊断包发给客服，先按命中文件修脱敏/升级版本。
@@ -81,16 +81,16 @@
   `scan_rule_hit.json`（规则 × 文件 × 次数，不含命中内容），`README.txt` 首页写明
   「为保护你的密钥，N 个日志文件未包含」以及「本次包含 N 个文件，未包含 M 个」。
 - **内部审计事件**：整体拒绝时写 `evt=diagnostic.bundle.blocked source=<gateway|desktop>
-  files=<成员名> rules=<规则名=次数>`（logger `liuhao.audit`，落 `liuhao.log` / `error.log`），
+  files=<成员名> rules=<规则名=次数>`（logger `jarvis.audit`，落 `jarvis.log` / `error.log`），
   只记规则名与命中类别、不记内容——这条事件出现就说明大概率是我们的脱敏/扫描规则误判。
   此时不带 `scan_rule_hit.json`（没有包可发），支持人员按事件里的 `files`/`rules` 定位。
-- **HTTP 200（降级成功）**：响应头 `X-LiuHao-Diagnostics-Omitted`（数量）与
-  `X-LiuHao-Diagnostics-Omitted-Members`（ASCII JSON 文件名列表）；控制台据此提示
+- **HTTP 200（降级成功）**：响应头 `X-Jarvis-Diagnostics-Omitted`（数量）与
+  `X-Jarvis-Diagnostics-Omitted-Members`（ASCII JSON 文件名列表）；控制台据此提示
   「有 N 个日志文件（或诊断文件）因含密钥未包含」。
 - **HTTP 409 + `code=DIAGNOSTIC_BUNDLE_BLOCKED`**：只有"真实诊断成员一个都留不下"
   才出现，属罕见兜底（扫描规则误判 / 日志残留无法脱敏的片段），文案明确写"不是常见故障"。
-  不含"请重试"，下一步是可执行动作：退出鎏灏 → 把数据目录 `logs\` 下的
-  `liuhao.log`、`error.log`、`desktop-gateway.log`（以及 `.log.1` 轮转文件）**改名备份**
+  不含"请重试"，下一步是可执行动作：退出贾维斯 → 把数据目录 `logs\` 下的
+  `jarvis.log`、`error.log`、`desktop-gateway.log`（以及 `.log.1` 轮转文件）**改名备份**
   （`.log` → `.log.bak-日期`，不直接删除，保留排查证据）→ 重新打开再导出；
   仍失败则把提示截图发给技术支持。
 
@@ -122,7 +122,7 @@
 依次完成「自助注册 → 登录 → 建员工 → 发消息」，断言没有一个写请求被 403，并从
 服务端日志核对回环同端口 Origin 的 `SECURITY_REJECTED reason=cross_site_write`
 计数为 0；随后用 `http://evil.example` 与「回环但端口不符」两组负向对照必须 403。
-跑完杀进程并删除临时目录，不写 `D:\LiuHaoData`，不依赖 `dist\`，不跑 `setup.exe`。
+跑完杀进程并删除临时目录，不写 `D:\JarvisData`，不依赖 `dist\`，不跑 `setup.exe`。
 
 退出码：
 
@@ -164,9 +164,9 @@ Windows 服务会话（session 0）或任何窗口映射不出来的环境，脚
 证据图加 `installed-` 前缀，报告写 `docs/dpi-evidence/installed-copy-report.json`：
 
 ```powershell
-$env:LIUHAO_DPI_TARGET_ROOT = 'D:\LiuHao'
+$env:JARVIS_DPI_TARGET_ROOT = 'D:\Jarvis'
 .\.venv\Scripts\python.exe scripts\acceptance\dpi_scaling_acceptance.py
-Remove-Item Env:\LIUHAO_DPI_TARGET_ROOT
+Remove-Item Env:\JARVIS_DPI_TARGET_ROOT
 ```
 
 报告里的 `verdict` 会直接给出结论：全部 PASS 是"安装副本已包含本轮 DPI 修复"，
@@ -184,7 +184,7 @@ Remove-Item Env:\LIUHAO_DPI_TARGET_ROOT
 
 # 装机完成后复跑：安装副本必须存在
 .\.venv\Scripts\python.exe scripts\acceptance\local_attack_surface_e2e.py `
-  --installed-data-dir "$env:LOCALAPPDATA\LiuHao\data"
+  --installed-data-dir "$env:LOCALAPPDATA\Jarvis\data"
 
 # 负向对照（必须 0/4、EXIT=1，证明探针不是永远绿）
 .\.venv\Scripts\python.exe scripts\acceptance\local_attack_surface_e2e.py --negative-control
@@ -213,14 +213,14 @@ Remove-Item Env:\LIUHAO_DPI_TARGET_ROOT
 
 **方法与边界**：⑥ 用受限令牌（把当前用户 SID 设为 deny-only）等价模拟"同机另一个
 无授权主体"，不创建真实第二 Windows 账户；⑧ **不跑 `setup.exe`**，在临时目录搭
-安装足迹并用探针专属注册表根（`HKCU\Software\LiuHaoAcceptance\<token>`）与临时
+安装足迹并用探针专属注册表根（`HKCU\Software\JarvisAcceptance\<token>`）与临时
 桌面/开始菜单目录做受控模拟，不碰真实 `HKCU\...\Run` 与真实快捷方式。安装器规格
 是**硬断言**：读不到 `stop` / `autostart disable` / `CloseApplications=yes` 就 FAIL。
 
 **必须装机复核（探针不跑 `setup.exe`，以下 3 项无法由探针替代）**：
-1. **卸载断进程**：托盘运行时，分别用 `/SILENT` 与交互模式卸载一次；确认 `runtime\pythonw.exe` / `python.exe` 已退出、网关端口已释放、`D:\LiuHao` 删除成功且无“文件占用 / 重启后删除”。
-2. **自启项**：卸载前先 `autostart enable`，卸载后 `HKCU\...\CurrentVersion\Run` 不再有 `LiuHaoAIOS`，重启后不会自动拉起。
-3. **数据目录**：默认卸载保留 `D:\LiuHaoData` 且内容完好；勾选“删除数据”后目录消失；两种模式都不得误删或漏删。
+1. **卸载断进程**：托盘运行时，分别用 `/SILENT` 与交互模式卸载一次；确认 `runtime\pythonw.exe` / `python.exe` 已退出、网关端口已释放、`D:\Jarvis` 删除成功且无“文件占用 / 重启后删除”。
+2. **自启项**：卸载前先 `autostart enable`，卸载后 `HKCU\...\CurrentVersion\Run` 不再有 `JarvisAIOS`，重启后不会自动拉起。
+3. **数据目录**：默认卸载保留 `D:\JarvisData` 且内容完好；勾选“删除数据”后目录消失；两种模式都不得误删或漏删。
 
 退出码：`0` 全部通过；`1` 有 FAIL（阻断）；其它非 0 为脚本自身异常。
 
@@ -276,7 +276,7 @@ Remove-Item Env:\LIUHAO_DPI_TARGET_ROOT
 ```powershell
 python dist\release-gate\verify_package_compliance.py --payload dist\payload\app
 python dist\release-gate\verify_package_compliance.py --exe <setup.exe> --json-out <out>\compliance-installer.json
-python dist\release-gate\verify_package_compliance.py --upgrade-zip <liuhao-*.zip> --json-out <out>\compliance-upgrade.json
+python dist\release-gate\verify_package_compliance.py --upgrade-zip <jarvis-*.zip> --json-out <out>\compliance-upgrade.json
 ```
 
 升级包内的合规材料必须放 `docs\compliance\`，不得放根目录：升级器
@@ -285,24 +285,24 @@ python dist\release-gate\verify_package_compliance.py --upgrade-zip <liuhao-*.zi
 **装完本机有**（安装后自检，只读，不启动程序）：
 
 ```powershell
-$app = "D:\LiuHao"   # 换成实际安装目录
+$app = "D:\Jarvis"   # 换成实际安装目录
 python dist\release-gate\verify_installed_compliance.py --app $app --json-out "$out\installed-compliance.json"
 ```
 
-材料落位（打包线自动完成：`packaging\stage_payload.py` + `installer\liuhao.iss`）：
+材料落位（打包线自动完成：`packaging\stage_payload.py` + `installer\jarvis.iss`）：
 
 | 安装目录里的路径 | 来源 | 卸载行为 |
 |---|---|---|
 | `{app}\licenses\`（16 项全文） | `packaging\licenses\` | **随程序一并移除**（许可义务在分发环节履行；发布页与仓库长期公开源码与许可证文本） |
 | `{app}\THIRD-PARTY-NOTICES.txt` | 按实装分发树现生成 | **随程序一并移除** |
-| `{app}\sbom-cyclonedx.json` | 本次 payload 现算（`liuhao:audit-source-tree` 改写为 `.`，构建机路径不入安装目录） | **随程序一并移除** |
+| `{app}\sbom-cyclonedx.json` | 本次 payload 现算（`jarvis:audit-source-tree` 改写为 `.`，构建机路径不入安装目录） | **随程序一并移除** |
 | `{app}\LICENSE` | 仓库根 `LICENSE`/`LICENSE.txt`/`COPYING`（有才装） | **随程序一并移除** |
 
 > 行为变更（0.1.2.1 起）：`[Files]` 不再用 `uninsneveruninstall` 钉住这四个条目，卸载即删；
 > `[UninstallDelete]` 额外显式列出 `licenses` / `LICENSE` / `THIRD-PARTY-NOTICES.txt` /
 > `sbom-cyclonedx.json` / `run\instance.lock`，让**从 0.1.2 及更早升级上来**的用户也能被清干净
 > （老版本卸载日志里还带着「永不删除」标记，不显式列就会留下来）。
-> 数据目录（`D:\LiuHaoData`）与备份目录仍按原口径默认保留，不在此列。
+> 数据目录（`D:\JarvisData`）与备份目录仍按原口径默认保留，不在此列。
 
 **当前状态（2026-11-08）**：仓库根 `LICENSE` 已定为**短版专有声明**（著作权归属 + 保留所有权利 +
 禁止未经书面许可再分发/转售/反向工程 + 第三方组件见 `licenses\` 与 `LGPL-SOURCE-OFFER.txt`），
@@ -371,7 +371,7 @@ import，不影响运行；所在文件多属仍在收口的活跃目录，为 1
 | 6 | `scripts/acceptance/egress_default_off_e2e.py:48` | `typing.Sequence` |
 | 7 | `scripts/acceptance/local_attack_surface_e2e.py:931` | `win32security` |
 | 8 | `scripts/acceptance/prune_payload_verify.py:40` | `typing.Optional` |
-| 9 | `src/ai/liuhao.py:42` | `.providers.GENERATION_FAILURE_MESSAGE` |
+| 9 | `src/ai/jarvis.py:42` | `.providers.GENERATION_FAILURE_MESSAGE` |
 | 10 | `src/gateway/diagnostic_bundle.py:29` | `os` |
 | 11 | `src/gateway/local_proof.py:31` | `..common.local_proof_ipc.HANDOFF_HEADER` |
 | 12 | `src/gateway/local_proof.py:32` | `..common.local_proof_ipc.RESET_HEADER` |

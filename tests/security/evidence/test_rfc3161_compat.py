@@ -13,7 +13,7 @@ Two layers:
 2. LIVE-TSA skeleton (SKIPPED by default): shows exactly how a real RFC 3161 TSA
    is reached in phase 2 — POST ``build_timestamp_request(...)`` to the TSA URL,
    read the ``TimeStampResp`` DER, and run ``parse_response``. It only runs when
-   ``LIUHAO_TSA_RFC3161_URL`` is set, so the suite stays offline and no
+   ``JARVIS_TSA_RFC3161_URL`` is set, so the suite stays offline and no
    external/paid provider is ever contacted automatically.
 
 Final TSA selection (which provider, which trust root) is a RESERVED HUMAN
@@ -98,10 +98,10 @@ def test_rfc3161_provider_timestamp_is_wired_offline_not_network() -> None:
 # Never contacts an external/paid provider automatically.
 # ---------------------------------------------------------------------------
 
-_LIVE_TSA_URL = os.environ.get("LIUHAO_TSA_RFC3161_URL")
+_LIVE_TSA_URL = os.environ.get("JARVIS_TSA_RFC3161_URL")
 skip_live = pytest.mark.skipif(
     not _LIVE_TSA_URL,
-    reason="HD-05 phase 2 skeleton: set LIUHAO_TSA_RFC3161_URL to a real RFC 3161 "
+    reason="HD-05 phase 2 skeleton: set JARVIS_TSA_RFC3161_URL to a real RFC 3161 "
            "TSA endpoint to exercise the live round-trip. Off by default so the "
            "suite stays offline and no paid/external provider is contacted.",
 )

@@ -60,8 +60,8 @@ SECRET_PATTERN = re.compile(rb"(?<![A-Za-z0-9_\-])sk-[A-Za-z0-9_\-]{20,}")
 SECRET_SCAN_SKIP_PREFIXES = ("runtime/",)
 
 #: 可选的外部精确针（把本轮用过、已作废的真实 Key 直接钉死），避免把它
-#: 写进仓库本身。设置 ``LIUHAO_KEY_NEEDLE`` 后额外按字面匹配。
-NEEDLE_ENV = "LIUHAO_KEY_NEEDLE"
+#: 写进仓库本身。设置 ``JARVIS_KEY_NEEDLE`` 后额外按字面匹配。
+NEEDLE_ENV = "JARVIS_KEY_NEEDLE"
 
 #: 开发/部署侧的配置模板：安装版一律不用。上一版交付把它们随包带了出去，
 #: 用户照着 ``development.yaml`` 改配置只会改错文件。出现即构建失败。
@@ -94,8 +94,8 @@ REQUIRED_INSTALL_FILES = (
 #: 剪枝清单与运行期守卫（``stage_payload._prune_payload`` 产出）。
 PRUNE_MANIFEST_NAME = "prune-manifest.json"
 PRUNE_GUARD_FILES = (
-    "runtime/Lib/site-packages/_liuhao_prune_guard.py",
-    "runtime/Lib/site-packages/liuhao_prune_guard.pth",
+    "runtime/Lib/site-packages/_jarvis_prune_guard.py",
+    "runtime/Lib/site-packages/jarvis_prune_guard.pth",
 )
 
 

@@ -1,7 +1,7 @@
 """每日自动备份（6-7 备份自动化）。
 
 每天本地时间 03:00 由本地排程器调用一次（``src/tasks/local_handlers.py``
-的 ``liuhao.backup.daily`` 任务），备份范围是本机数据目录：
+的 ``jarvis.backup.daily`` 任务），备份范围是本机数据目录：
 
 * ``config/``（配置）、``data/``（记忆与会话数据）、数据目录本身
   （用户数据）、``knowledge/``（知识库，存在时才纳入）；
@@ -13,7 +13,7 @@
 * 归档密钥是每台机器首次备份时随机生成的 32 字节，存在数据目录下的
   ``backup.key`` 里，文件本身经 ``wrap_machine_bound`` 包过 ——
   Windows 上是 DPAPI（绑定本机 + 本用户），Linux 上是
-  ``LIUHAO-RAW-1:`` base64（仅开发环境，约等于明文，别当真凭据用）。
+  ``JARVIS-RAW-1:`` base64（仅开发环境，约等于明文，别当真凭据用）。
 * 密钥文件与 ``backups/`` 目录本身被排除在备份源之外：密钥不进包，
   备份也不套备份。
 * 换机器打不开旧归档：DPAPI 密钥只认原机原用户，``backup.key`` 拷过去
@@ -53,7 +53,7 @@ logger = logging.getLogger(__name__)
 #: 归档密钥文件名（在数据目录顶层，不进备份包）。
 BACKUP_KEY_FILENAME = "backup.key"
 #: 归档密钥的 DPAPI 熵：只用于备份密钥，与模型/会话密钥的熵互不通用。
-BACKUP_KEY_DPAPI_PURPOSE = b"liuhao-backup-v1"
+BACKUP_KEY_DPAPI_PURPOSE = b"jarvis-backup-v1"
 #: 自动备份每天跑一次的本地时间（小时）。
 AUTO_BACKUP_HOUR = 3
 #: 留存：最近 7 天（条数与天数双重上限）。

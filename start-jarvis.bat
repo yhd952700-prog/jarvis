@@ -28,9 +28,9 @@ if not exist "runtime\pythonw.exe" (
   pause
   exit /b 1
 )
-if not exist "scripts\liuhao_desktop.py" (
+if not exist "scripts\jarvis_desktop.py" (
   echo.
-  echo [FAIL] 安装文件不完整：缺少 scripts\liuhao_desktop.py，程序无法启动。
+  echo [FAIL] 安装文件不完整：缺少 scripts\jarvis_desktop.py，程序无法启动。
   echo        请重新下载完整的一键安装包，解压后再试。
   echo.
   pause
@@ -54,7 +54,7 @@ echo.
 echo 正在启动贾维斯，请稍等...
 echo （桌面窗口打开后，这个黑窗口会自动关闭；关窗口不会停服务，托盘里退出才停。）
 echo.
-start "" "runtime\pythonw.exe" "scripts\liuhao_desktop.py" app %FWD%
+start "" "runtime\pythonw.exe" "scripts\jarvis_desktop.py" app %FWD%
 exit /b 0
 
 :web

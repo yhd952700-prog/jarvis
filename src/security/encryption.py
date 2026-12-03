@@ -1,5 +1,5 @@
 """
-Encryption utilities for LiuHao AI OS.
+Encryption utilities for Jarvis AI OS.
 
 Provides symmetric encryption (AES-256-GCM), asymmetric encryption (RSA),
 hashing (SHA-256, SHA-512, bcrypt, Argon2 interface), HMAC, key derivation,
@@ -33,6 +33,7 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 
 from src.common.atomic_write import exclusive_file_lock
+from src.common.env_compat import get_env
 from src.common.fs_permissions import (
     ensure_restricted_to_current_user,
     is_restricted_to_current_user,
@@ -41,7 +42,7 @@ from src.common.fs_permissions import (
 logger = logging.getLogger(__name__)
 
 #: 显式指定主密钥文件，优先级最高（安装版启动器会设置）。
-_MASTER_KEY_ENV = "LIUHAO_MASTER_KEY_FILE"
+_MASTER_KEY_ENV = "JARVIS_MASTER_KEY_FILE"
 
 
 # ---------------------------------------------------------------------------
@@ -933,7 +934,7 @@ def _legacy_master_key_file() -> Path:
 
 
 def _data_root_master_key_file() -> Optional[Path]:
-    """数据根下的主密钥位置；未设置 ``LIUHAO_DATA_DIR`` 时返回 ``None``。"""
+    """数据根下的主密钥位置；未设置 ``JARVIS_DATA_DIR`` 时返回 ``None``。"""
     from src.common.data_paths import data_root
 
     root = data_root()
@@ -983,7 +984,7 @@ def _copy_with_verification(source: Path, target: Path) -> None:
 
 
 def resolve_master_key_file() -> Path:
-    """主密钥读取顺序：显式变量 → 数据根 → 旧 ``~/.liuhao``。
+    """主密钥读取顺序：显式变量 → 数据根 → 旧 ``~/.jarvis``。
 
     只设数据根、密钥仍在旧位置时，做一次原子迁移（复制并校验内容一致），
     **旧文件保留不删**；迁移失败则继续使用旧位置。任何情况下都不会因为
@@ -992,7 +993,7 @@ def resolve_master_key_file() -> Path:
     check-then-act 与复制校验整段放在 ``<target>.lock`` 里，并用锁内双重
     检查 ``target.exists()``，避免两个进程同时各迁一次。
     """
-    explicit = (os.environ.get(_MASTER_KEY_ENV) or "").strip()
+    explicit = (get_env(_MASTER_KEY_ENV) or "").strip()
     if explicit:
         return Path(explicit).expanduser()
 
@@ -1084,7 +1085,7 @@ class EncryptionManager:
                 # Real persistence: load the previously generated master key so
                 # it is NOT regenerated on every boot.
                 self._master_key = self._load_key_file(str(default_key_file))
-            elif os.environ.get("LIUHAO_SECRET_DEV_EPHEMERAL"):
+            elif os.environ.get("JARVIS_SECRET_DEV_EPHEMERAL"):
                 # Explicit dev-only ephemeral mode: the key is kept in memory
                 # ONLY and is intentionally never persisted. Production must
                 # never reach this branch.
@@ -1135,7 +1136,7 @@ class EncryptionManager:
         """Persist the master key, restricted to the current user.
 
         Useful after rotation so the new key survives restart instead of being
-        silently lost. Falls back to ``LIUHAO_MASTER_KEY_FILE`` / the default
+        silently lost. Falls back to ``JARVIS_MASTER_KEY_FILE`` / the default
         location when ``path`` is not given.
         """
         if path is None:
@@ -1406,9 +1407,9 @@ def generate_key(length: int = 32) -> bytes:
 # 被互相挪用。
 
 #: 落盘版本头：看到它才知道后面是 DPAPI 密文，而不是历史明文/裸字节。
-DPAPI_PREFIX = "LIUHAO-DPAPI-1:"
+DPAPI_PREFIX = "JARVIS-DPAPI-1:"
 #: 非 Windows（开发/CI）或 DPAPI 不可用时的显式降级头；绝不写裸字节。
-RAW_PREFIX = "LIUHAO-RAW-1:"
+RAW_PREFIX = "JARVIS-RAW-1:"
 
 _CROSS_MACHINE_STEPS = (
     "可执行步骤：\n"
@@ -1469,7 +1470,7 @@ def dpapi_available() -> bool:
 
 def _entropy(purpose: Union[str, bytes]) -> bytes:
     value = purpose.encode("utf-8") if isinstance(purpose, str) else purpose
-    return b"liuhao-machine-bound-v1:" + value
+    return b"jarvis-machine-bound-v1:" + value
 
 
 def dpapi_protect(data: bytes, *, purpose: Union[str, bytes] = "generic") -> Optional[bytes]:
@@ -1483,7 +1484,7 @@ def dpapi_protect(data: bytes, *, purpose: Union[str, bytes] = "generic") -> Opt
         # prompt/description 只是调试提示，不承载秘密。
         return win32crypt.CryptProtectData(
             data,
-            "LiuHao AI OS machine-bound key",
+            "Jarvis AI OS machine-bound key",
             _entropy(purpose),
             None,
             None,
@@ -1519,8 +1520,8 @@ def is_machine_bound_payload(payload: Union[bytes, str]) -> bool:
 def wrap_machine_bound(data: bytes, *, purpose: Union[str, bytes] = "generic") -> bytes:
     """把字节包成带版本头的落盘形态。
 
-    * Windows + DPAPI 可用 → ``LIUHAO-DPAPI-1:<base64(DPAPI 密文)>``
-    * 非 Windows（开发/CI）→ ``LIUHAO-RAW-1:<base64(原文)>``，仍是显式格式
+    * Windows + DPAPI 可用 → ``JARVIS-DPAPI-1:<base64(DPAPI 密文)>``
+    * 非 Windows（开发/CI）→ ``JARVIS-RAW-1:<base64(原文)>``，仍是显式格式
     * Windows 但 DPAPI 不可用 → 抛 ``MachineBoundProtectionUnavailable``，
       **不退化成裸文件**，避免"以为绑定了机器其实没有"。
     """

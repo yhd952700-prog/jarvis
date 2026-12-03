@@ -1,5 +1,5 @@
 """
-Example Benchmark Targets for LiuHao AI OS
+Example Benchmark Targets for Jarvis AI OS
 
 Provides concrete implementations of BenchmarkTarget for common testing scenarios.
 """

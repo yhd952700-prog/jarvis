@@ -1,5 +1,5 @@
 """
-Video Processing Plugin for LiuHao AI OS
+Video Processing Plugin for Jarvis AI OS
 
 Provides video info extraction, frame extraction, thumbnail generation,
 format conversion interface, and subtitle extraction.
@@ -82,7 +82,7 @@ class VideoPlugin(BasePlugin):
             name="video",
             version="1.0.0",
             description="Video processing and analysis plugin",
-            author="LiuHao AI OS Team",
+            author="Jarvis AI OS Team",
             categories=["media", "video", "utility"],
             keywords=["video", "frame", "thumbnail", "extract", "subtitle"],
             requires_internet=False,

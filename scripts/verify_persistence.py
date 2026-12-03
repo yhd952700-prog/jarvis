@@ -1,5 +1,5 @@
 """
-Cross-session persistence proof for liuhao_ai_os.db:
+Cross-session persistence proof for jarvis_ai_os.db:
 1. Write a row via one engine/session.
 2. Dispose it completely.
 3. Open a brand-new engine + session (new connection) and read the row back.
@@ -16,7 +16,7 @@ from sqlalchemy import create_engine  # noqa: E402
 from sqlalchemy.orm import Session as _S  # noqa: E402
 from src.integrations.orm_models import APIKey, MemoryItem  # noqa: E402
 
-DB_URL = os.environ.get("DATABASE_URL", "sqlite:///./liuhao_ai_os.db")
+DB_URL = os.environ.get("DATABASE_URL", "sqlite:///./jarvis_ai_os.db")
 
 # --- Session 1: write ---
 e1 = create_engine(DB_URL, connect_args={"check_same_thread": False})

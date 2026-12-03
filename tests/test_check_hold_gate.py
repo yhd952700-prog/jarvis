@@ -1,8 +1,8 @@
 """Tests for scripts/check_hold_gate.py (C1 -- machine-verifiable HOLD gate).
 
 These prove the gate is wired-semantics-correct:
-  (1) LIUHAO_HOLD=1            -> exit non-zero (release blocked)
-  (2) LIUHAO_HOLD=0 (or unset) -> exit 0        (normal)
+  (1) JARVIS_HOLD=1            -> exit non-zero (release blocked)
+  (2) JARVIS_HOLD=0 (or unset) -> exit 0        (normal)
   (3) default / unset          -> exit 0 AND an auditable message on stdout
 
 Run with the managed venv python:
@@ -30,12 +30,12 @@ def _load_module():
 
 
 def _run_with(env_value):
-    """Run the script with LIUHAO_HOLD set to env_value (or unset when None)."""
+    """Run the script with JARVIS_HOLD set to env_value (or unset when None)."""
     env = dict(os.environ)
     if env_value is None:
-        env.pop("LIUHAO_HOLD", None)
+        env.pop("JARVIS_HOLD", None)
     else:
-        env["LIUHAO_HOLD"] = env_value
+        env["JARVIS_HOLD"] = env_value
     return subprocess.run(
         [sys.executable, str(SCRIPT)],
         env=env,
@@ -45,7 +45,7 @@ def _run_with(env_value):
 
 
 def test_hold_active_blocks_release():
-    # (1) LIUHAO_HOLD=1 -> exit non-zero (blocked)
+    # (1) JARVIS_HOLD=1 -> exit non-zero (blocked)
     r = _run_with("1")
     assert r.returncode != 0, r.stdout
     assert "HOLD active" in r.stdout
@@ -53,7 +53,7 @@ def test_hold_active_blocks_release():
 
 
 def test_hold_explicit_false_allows():
-    # (2) LIUHAO_HOLD=0 -> exit 0 (normal)
+    # (2) JARVIS_HOLD=0 -> exit 0 (normal)
     r = _run_with("0")
     assert r.returncode == 0, r.stdout
     assert "HOLD inactive" in r.stdout

@@ -28,14 +28,17 @@ from ..kernels.identity import get_identity_manager
 from .policy import require_bearer_payload, _human_claims
 
 #: 前端 ViewAs 视角请求头（见 console ``lib/auth.ts`` 的 ``tokenHeaders``）。
-VIEW_AS_HEADER = "X-Liuhao-View-As"
+VIEW_AS_HEADER = "X-Jarvis-View-As"
+
+#: 旧名回退：已安装的旧控制台仍发 X-Liuhao-View-As，照收。
+LEGACY_VIEW_AS_HEADER = "X-Liuhao-View-As"
 
 #: 当前请求的 ViewAs 目标（由 :class:`gateway.view_as.ViewAsReadOnlyMiddleware`
 #: 在路由前校验后写入；纯 ASGI 中间件与端点在同一任务内，上下文变量直达）。
 #: ``require_account_principal`` 据此把读视角换成目标账号；未开视角时为 None。
 #: 中间件在请求结束后复位，不会漏到下一个请求。
 view_as_target_var: ContextVar[Optional[str]] = ContextVar(
-    "liuhao_view_as_target", default=None
+    "jarvis_view_as_target", default=None
 )
 
 #: 中性文案常量（响应里只允许出现这些，不拼层级信息）。
@@ -51,7 +54,7 @@ class KeyScope:
     * ``visible_to``：列表/默认模型可见的归属账号集合；
     * ``allow_unowned``：账号体系上线前的历史模型归根账号所有，仅根可见；
     * ``allow_owners``：本次允许**实际使用其 Key** 的集合。Key 不共用
-      （Joseph 2026-11-14 新规矩）：恒为调用者自己（+ 无归属历史模型
+      （Hughes 2026-11-14 新规矩）：恒为调用者自己（+ 无归属历史模型
       的空串占位），不再含任何其他账号，哪怕对方开过共享授权。
     """
 
@@ -152,7 +155,7 @@ def require_account_principal(
     """Authenticated human + tree position. Never trusts a body-supplied name.
 
     ViewAs：:class:`ViewAsReadOnlyMiddleware` 在路由前校验过目标并把
-    ``X-Liuhao-View-As`` 头的值放进请求上下文变量（见 ``view_as`` 模块）；
+    ``X-Jarvis-View-As`` 头（旧头 ``X-Liuhao-View-As`` 仍接受）的值放进请求上下文变量（见 ``view_as`` 模块）；
     这里读到目标时返回**目标账号**的视角（读范围随目标走；写操作已由
     中间件在路由前拦掉）。目标非法时这里同样 403，绝不静默回落到查看者本人。
 
@@ -286,7 +289,7 @@ def key_scope_for(
 ) -> KeyScope:
     """构造 Key 使用视角。
 
-    新规矩（Joseph 2026-11-14，Key 不共用）：**任何账号只用自己的
+    新规矩（Hughes 2026-11-14，Key 不共用）：**任何账号只用自己的
     Key**。根账号也不再借用成员的 Key（哪怕对方开过共享授权）——
     ``allow_owners`` 恒为 ``(自己, "")``，``""`` 只代表上线前无归属的
     历史模型（单机老部署，归根账号自己所有），不代表别人的 Key。
@@ -341,7 +344,7 @@ def key_scope_for(
 def enforce_key_use(scope: KeyScope, owner: Optional[str]) -> None:
     """显式模型选择时的 Key 归属判定（定稿码见 §5.2）。
 
-    Key 不共用（Joseph 2026-11-14 亲口定，2026-11-15 彻底移除开关）：
+    Key 不共用（Hughes 2026-11-14 亲口定，2026-11-15 彻底移除开关）：
     别人的模型配置一律不能用，没有任何授权能把它打开。
     """
     if scope.can_use(owner):

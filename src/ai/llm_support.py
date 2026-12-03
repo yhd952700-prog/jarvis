@@ -24,7 +24,7 @@ import re
 import threading
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
-logger = logging.getLogger("liuhao.ai.llm_support")
+logger = logging.getLogger("jarvis.ai.llm_support")
 
 #: Default wall-clock budget for one *control* model call (planning / JSON).
 DEFAULT_TIMEOUT_SECONDS = 60.0
@@ -45,7 +45,7 @@ class ModelUnavailable(RuntimeError):
 
 
 def model_timeout_seconds() -> float:
-    raw = os.environ.get("LIUHAO_LLM_TIMEOUT_SECONDS", "")
+    raw = os.environ.get("JARVIS_LLM_TIMEOUT_SECONDS", "")
     try:
         value = float(raw) if raw else DEFAULT_TIMEOUT_SECONDS
     except (TypeError, ValueError):
@@ -58,13 +58,13 @@ def model_timeout_seconds() -> float:
 def tool_timeout_seconds() -> float:
     """Wall-clock budget for prose-generating calls (research/synthesis/summary).
 
-    ``LIUHAO_LLM_TOOL_TIMEOUT_SECONDS`` wins; otherwise a user-set
-    ``LIUHAO_LLM_TIMEOUT_SECONDS`` is honoured globally, and the last resort is
+    ``JARVIS_LLM_TOOL_TIMEOUT_SECONDS`` wins; otherwise a user-set
+    ``JARVIS_LLM_TIMEOUT_SECONDS`` is honoured globally, and the last resort is
     the prose-specific default.
     """
-    raw = os.environ.get("LIUHAO_LLM_TOOL_TIMEOUT_SECONDS", "")
+    raw = os.environ.get("JARVIS_LLM_TOOL_TIMEOUT_SECONDS", "")
     if not raw:
-        raw = os.environ.get("LIUHAO_LLM_TIMEOUT_SECONDS", "")
+        raw = os.environ.get("JARVIS_LLM_TIMEOUT_SECONDS", "")
     try:
         value = float(raw) if raw else DEFAULT_TOOL_TIMEOUT_SECONDS
     except (TypeError, ValueError):
@@ -143,7 +143,7 @@ def generate_with_timeout(
             box["error"] = exc
 
     thread = threading.Thread(
-        target=_worker, name="liuhao-llm-call", daemon=True
+        target=_worker, name="jarvis-llm-call", daemon=True
     )
     thread.start()
     thread.join(budget)

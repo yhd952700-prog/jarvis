@@ -8,7 +8,7 @@
    四类列表必须只属于子账号；本地缓存由前端单测覆盖
    （``apps/console/console/src/lib/auth.test.ts`` 的"同浏览器换账号"）。
 3. **极端形态**：预算 10 层 / 单层 200 下级 / 共 500 成员。
-   产品深度的可配置上限是 8 层（``LIUHAO_ACCOUNT_MAX_DEPTH`` 截断到 7），
+   产品深度的可配置上限是 8 层（``JARVIS_ACCOUNT_MAX_DEPTH`` 截断到 7），
    因此先实测"第 9 层"的真实拒绝，再按上限构造 500 成员并测：
    树接口耗时、列表耗时、成员页首屏渲染与滚动。
 
@@ -358,8 +358,8 @@ def _timed(report: Report, item: str, name: str, inst: Instance, path: str, toke
 def extreme_tree(report: Report, *, run_browser: bool = False) -> None:
     item = "极端形态"
     scale = Instance(
-        "liuhao-account-edges-",
-        env_extra={"LIUHAO_ACCOUNT_MAX_DEPTH": "7"},
+        "jarvis-account-edges-",
+        env_extra={"JARVIS_ACCOUNT_MAX_DEPTH": "7"},
     )
     try:
         status, _ = request(
@@ -544,7 +544,7 @@ def _parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
 
 def run(*, run_browser: bool = False) -> Report:
     report = Report()
-    main_inst = Instance("liuhao-account-edges-main-")
+    main_inst = Instance("jarvis-account-edges-main-")
     try:
         deletion_policy(report, main_inst)
         # 删测把 member1/grand1 状态改来改去；换号隔离用刚恢复的 member1。

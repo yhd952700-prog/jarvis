@@ -82,13 +82,13 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 
 #: Path to the credential file. Unset (or missing) means nobody can log in.
-AUTH_SECRETS_FILE_ENV = "LIUHAO_AUTH_SECRETS_FILE"
+AUTH_SECRETS_FILE_ENV = "JARVIS_AUTH_SECRETS_FILE"
 
 #: Access-token lifetime in seconds.
-AUTH_TTL_ENV = "LIUHAO_AUTH_TTL_SECONDS"
+AUTH_TTL_ENV = "JARVIS_AUTH_TTL_SECONDS"
 
 #: Refresh-token lifetime in seconds.
-AUTH_REFRESH_TTL_ENV = "LIUHAO_AUTH_REFRESH_TTL_SECONDS"
+AUTH_REFRESH_TTL_ENV = "JARVIS_AUTH_REFRESH_TTL_SECONDS"
 
 #: 0.4.6 统一口径（见 docs/jwt-token-policy.md）：access 15 分钟 +
 #: refresh 7 天轮换，与 ``src/security/jwt_handler.py`` 的默认值一致。
@@ -116,7 +116,7 @@ DEFAULT_SECRETS_PATH = _REPO_ROOT / "config" / "auth_secrets.json"
 #: grant or deny -- all three are equally authenticated.
 CLIENT_MODES = ("desktop", "web", "mobile")
 
-#: 登录请求级预算（秒），环境变量 ``LIUHAO_LOGIN_TIMEOUT_SECONDS`` 可覆盖。
+#: 登录请求级预算（秒），环境变量 ``JARVIS_LOGIN_TIMEOUT_SECONDS`` 可覆盖。
 #: 凭据校验（PBKDF2 600k 次 + SQLite 读 + 审计写）是同步阻塞工作，FastAPI
 #: 把它放在线程池里跑；满载（CPU 打满/线程池排队）时没有预算，登录请求会
 #: 无限挂起、界面一直转圈，只能重启（P0，见 RELEASE-RUNBOOK.md §8 已知
@@ -125,7 +125,7 @@ CLIENT_MODES = ("desktop", "web", "mobile")
 #: 注意：``asyncio.wait_for`` 取消的是等待，不是底下的线程 —— 超时后那
 #: 次校验仍可能在后台跑完（令牌已签发、审计已写），重试会再签一个新令牌；
 #: 旧令牌有效但客户端不知道它存在，与"超时后重试"的常规语义一致。
-LOGIN_TIMEOUT_ENV = "LIUHAO_LOGIN_TIMEOUT_SECONDS"
+LOGIN_TIMEOUT_ENV = "JARVIS_LOGIN_TIMEOUT_SECONDS"
 DEFAULT_LOGIN_TIMEOUT_SECONDS = 30.0
 MIN_LOGIN_TIMEOUT_SECONDS = 1.0
 MAX_LOGIN_TIMEOUT_SECONDS = 300.0
@@ -170,7 +170,7 @@ MAX_FAILURES = 5
 FAILURE_WINDOW_SECONDS = 300
 
 #: Explicit override for the throttle DB (tests / operators).
-THROTTLE_DB_ENV = "LIUHAO_LOGIN_THROTTLE_DB"
+THROTTLE_DB_ENV = "JARVIS_LOGIN_THROTTLE_DB"
 
 _failures: Dict[str, List[float]] = {}
 _failures_lock = threading.Lock()
@@ -179,8 +179,8 @@ _failures_lock = threading.Lock()
 def _throttle_db_path() -> Path:
     """Resolve ``login_throttle.sqlite3`` next to the audit DB.
 
-    Priority: ``LIUHAO_LOGIN_THROTTLE_DB`` env, then the data dir
-    (``LIUHAO_DATA_DIR``), then the shared store-path fallback.
+    Priority: ``JARVIS_LOGIN_THROTTLE_DB`` env, then the data dir
+    (``JARVIS_DATA_DIR``), then the shared store-path fallback.
     """
     explicit = (os.environ.get(THROTTLE_DB_ENV) or "").strip()
     if explicit:
@@ -193,7 +193,7 @@ def _throttle_db_path() -> Path:
     return Path(
         resolve_store_path(
             "login_throttle.sqlite3",
-            Path.home() / ".liuhao" / "login_throttle.sqlite3",
+            Path.home() / ".jarvis" / "login_throttle.sqlite3",
             env_var=THROTTLE_DB_ENV,
         )
     )
@@ -284,7 +284,7 @@ def verify_credential(secret: str, record: Optional[Dict[str, Any]]) -> bool:
 #: Burned when the principal has no credential, so an unknown principal costs
 #: the same wall-clock time as a known one. Without this, response latency
 #: enumerates which principals exist.
-_DUMMY_SALT = b"liuhao-auth-timing-pad"
+_DUMMY_SALT = b"jarvis-auth-timing-pad"
 
 
 def _burn_equivalent_time(secret: str) -> bool:
@@ -429,7 +429,7 @@ class SecretStore:
 
         为什么必须在写入之后就做，而不是等启动器事后补：``atomic_write_text``
         是“同目录临时文件 + 原子替换”，新文件的 ACE 继承自父目录。安装副本的
-        ``%LOCALAPPDATA%\\LiuHao\\data\\config`` 会继承 ``CodexSandboxUsers`` /
+        ``%LOCALAPPDATA%\\Jarvis\\data\\config`` 会继承 ``CodexSandboxUsers`` /
         ``Administrators``，凭据库（口令 PBKDF2 材料）因此对同机其它沙箱用户
         可读——0.1.1 装出来的 ``auth_secrets.json`` 正是这个状态。
 
@@ -509,11 +509,11 @@ class SecretStore:
 def resolve_secret_store() -> SecretStore:
     """Locate the credential file.
 
-    0.4.6 起默认路径迁到数据目录（``%LOCALAPPDATA%\\LiuHao\\data\\config\\
-    auth_secrets.json``，Linux 下为 ``$LIUHAO_DATA_DIR/config/auth_secrets.json``），
+    0.4.6 起默认路径迁到数据目录（``%LOCALAPPDATA%\\Jarvis\\data\\config\\
+    auth_secrets.json``，Linux 下为 ``$JARVIS_DATA_DIR/config/auth_secrets.json``），
     不再默认落在仓库 ``config/`` 里。优先级：
 
-    1. 显式环境变量 ``LIUHAO_AUTH_SECRETS_FILE``；
+    1. 显式环境变量 ``JARVIS_AUTH_SECRETS_FILE``；
     2. 数据目录新位置 ``config/auth_secrets.json``（存在即用）；
     3. 数据目录旧位置 ``auth_secrets.json``（0.4.6 之前已迁过去的部署，
        继续用，不静默换地方）；
@@ -812,8 +812,8 @@ _HUMAN_ID_PREFIX = "human:"
 def _normalize_principal(principal: str) -> str:
     """把令牌 ``sub`` 归一成账号树 / 身份库使用的裸主体名。
 
-    同一个主体有两种写法：``POST /v1/auth/login`` 签裸名（``liuhao``），
-    ``scripts/issue_console_token.py`` 签身份 id（``human:liuhao``，即
+    同一个主体有两种写法：``POST /v1/auth/login`` 签裸名（``jarvis``），
+    ``scripts/issue_console_token.py`` 签身份 id（``human:jarvis``，即
     ``IdentityManager`` 的 ``identity_id`` 生成规则）。兼容逻辑只此一份，
     身份查询与账号树查询都调用它，避免两处各写一遍再漂移。
     """
@@ -831,7 +831,7 @@ def _human_identity(principal: str):
 
     Resolution order matters: a token's ``sub`` is the *identity id*
     (``human:<name>`` / ``human:<hex>``) when minted by
-    ``scripts/issue_console_token.py``, but the *principal string* (``liuhao``)
+    ``scripts/issue_console_token.py``, but the *principal string* (``jarvis``)
     when minted by ``POST /v1/auth/login``. Looking up only by principal made
     every script-minted human token report ``still_human: false`` with null
     scope/permissions -- the token was valid, the identity was simply looked up
@@ -1406,7 +1406,7 @@ def auth_refresh(req: RefreshRequest) -> Dict[str, Any]:
 @router.post("/auth/logout", response_model=Dict[str, Any])
 def auth_logout(
     body: Optional[Dict[str, Any]] = Body(default=None),
-    x_liuhao_token: Optional[str] = Header(None),
+    x_jarvis_token: Optional[str] = Header(None),
     authorization: Optional[str] = Header(None),
 ) -> Dict[str, Any]:
     """Revoke the presented token. Idempotent: no token is still ``logged_out``.
@@ -1418,7 +1418,7 @@ def auth_logout(
     请求体里若带了 ``refresh_token``，一并吊销（否则登出后 refresh 还能
     再换出新 access，等于没登出）。没带时只吊销 access（兼容老客户端）。
     """
-    token = extract_bearer_token(x_liuhao_token, authorization)
+    token = extract_bearer_token(x_jarvis_token, authorization)
     refresh_token: Optional[str] = None
     if isinstance(body, dict):
         raw = body.get("refresh_token")
@@ -1460,7 +1460,7 @@ def auth_logout(
 @router.post("/auth/logout-all", response_model=Dict[str, Any])
 def auth_logout_all(
     body: Optional[Dict[str, Any]] = Body(default=None),
-    x_liuhao_token: Optional[str] = Header(None),
+    x_jarvis_token: Optional[str] = Header(None),
     authorization: Optional[str] = Header(None),
 ) -> Dict[str, Any]:
     """一键踢掉其他所有登录：吊销本账号除当前这次登录外的全部令牌。
@@ -1470,7 +1470,7 @@ def auth_logout_all(
     只覆盖本服务启动后签发的令牌（追踪索引只记这些），响应里如实说明
     这个范围，不假装覆盖了全部历史令牌。
     """
-    token = extract_bearer_token(x_liuhao_token, authorization)
+    token = extract_bearer_token(x_jarvis_token, authorization)
     if not token:
         raise HTTPException(status_code=401, detail="登录信息已失效，请重新登录")
     refresh_token: Optional[str] = None
@@ -1653,7 +1653,7 @@ def auth_config(request: Request) -> Dict[str, Any]:
             # 本请求是否来自本机（浏览器/已配对的手机中继）：决定登录页能否
             # 直接展示“在本机生成恢复码”。手机直连局域网时为 false。
             "local": _request_is_local(request),
-            # 远程重置是否被运维显式开启（LIUHAO_ALLOW_REMOTE_RECOVERY）。
+            # 远程重置是否被运维显式开启（JARVIS_ALLOW_REMOTE_RECOVERY）。
             # 登录页据此给出**真实可用**的自助路径，而不是承诺做不到的事。
             "remote_allowed": _remote_recovery_enabled(),
         },

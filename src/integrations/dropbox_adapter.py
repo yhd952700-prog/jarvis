@@ -1,5 +1,5 @@
 """
-Dropbox Integration Adapter for LiuHao AI OS.
+Dropbox Integration Adapter for Jarvis AI OS.
 
 Provides integration with Dropbox API for file upload/download, file/folder
 listing, file metadata, sharing, search, revisions, users and teams,
@@ -158,7 +158,7 @@ class DropboxSearchResult:
 
 class DropboxAdapter(BaseIntegrationAdapter):
     """
-    Dropbox integration adapter for LiuHao AI OS.
+    Dropbox integration adapter for Jarvis AI OS.
 
     Supports:
     - File upload and download

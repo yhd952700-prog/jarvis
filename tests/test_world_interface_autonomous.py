@@ -45,7 +45,7 @@ def test_autonomous_shell_armed_still_needs_human_approval_for_use_shell(monkeyp
     # deliberately retired.)
     from src.ai.host_command.enablement import reload as _hc_reload
 
-    monkeypatch.setenv("LIUHAO_HOST_COMMAND_ENABLED", "1")
+    monkeypatch.setenv("JARVIS_HOST_COMMAND_ENABLED", "1")
     _hc_reload()
     wi = WorldInterface(
         actor="autonomous", adapters=[ShellAdapter()],
@@ -61,7 +61,7 @@ def test_human_shell_default_allowed(monkeypatch):
     # Human shell now also requires the global host-command gate to be armed.
     from src.ai.host_command.enablement import reload as _hc_reload
 
-    monkeypatch.setenv("LIUHAO_HOST_COMMAND_ENABLED", "1")
+    monkeypatch.setenv("JARVIS_HOST_COMMAND_ENABLED", "1")
     _hc_reload()
     wi = WorldInterface(adapters=[ShellAdapter()])  # default actor="human"
     res = wi.execute(_shell_request("echo human_ok"))

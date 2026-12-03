@@ -38,27 +38,27 @@ def _env(monkeypatch, tmp_path):
         base = tmp_path / prefix
         base.mkdir(parents=True, exist_ok=True)
         values = {
-            "LIUHAO_HUMAN_IDENTITIES_BACKEND": "file",
-            "LIUHAO_HUMAN_IDENTITIES_FILE": str(base / "identities.json"),
-            "LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY": f"{prefix}-integrity-key",
-            "LIUHAO_AUTH_SECRETS_FILE": str(base / "auth_secrets.json"),
-            "LIUHAO_ACCOUNT_SETTINGS_FILE": str(base / "account_settings.json"),
-            "LIUHAO_ACCOUNT_BACKUP_DB": str(base / "account_backup.sqlite3"),
-            "LIUHAO_ACCOUNT_MEMORY_DB": str(base / "account_memory.sqlite3"),
-            "LIUHAO_ACCOUNT_USAGE_DB": str(base / "account_usage.sqlite3"),
+            "JARVIS_HUMAN_IDENTITIES_BACKEND": "file",
+            "JARVIS_HUMAN_IDENTITIES_FILE": str(base / "identities.json"),
+            "JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY": f"{prefix}-integrity-key",
+            "JARVIS_AUTH_SECRETS_FILE": str(base / "auth_secrets.json"),
+            "JARVIS_ACCOUNT_SETTINGS_FILE": str(base / "account_settings.json"),
+            "JARVIS_ACCOUNT_BACKUP_DB": str(base / "account_backup.sqlite3"),
+            "JARVIS_ACCOUNT_MEMORY_DB": str(base / "account_memory.sqlite3"),
+            "JARVIS_ACCOUNT_USAGE_DB": str(base / "account_usage.sqlite3"),
             "CONVERSATION_DB_PATH": str(base / "conversation_store.db"),
-            "LIUHAO_WORKSPACE_ROOT": str(base / "workspace"),
-            "LIUHAO_MODEL_CONFIG_DB": str(base / "model_config.sqlite3"),
-            "LIUHAO_MODEL_CONFIG_KEY_FILE": str(base / "model_config_key.bin"),
+            "JARVIS_WORKSPACE_ROOT": str(base / "workspace"),
+            "JARVIS_MODEL_CONFIG_DB": str(base / "model_config.sqlite3"),
+            "JARVIS_MODEL_CONFIG_KEY_FILE": str(base / "model_config_key.bin"),
             "MEMORY_DB_PATH": str(base / "kernel_memory.db"),
             "PERSONAL_CONTEXT_DB_PATH": str(base / "personal_context.db"),
-            "LIUHAO_KNOWLEDGE_DB": str(base / "knowledge_vectors.sqlite3"),
-            "LIUHAO_WORKBENCH_DB": str(base / "workbench.sqlite3"),
-            "LIUHAO_KNOWLEDGE_ENTERPRISE_DB": str(
+            "JARVIS_KNOWLEDGE_DB": str(base / "knowledge_vectors.sqlite3"),
+            "JARVIS_WORKBENCH_DB": str(base / "workbench.sqlite3"),
+            "JARVIS_KNOWLEDGE_ENTERPRISE_DB": str(
                 base / "knowledge_enterprise.sqlite3"
             ),
-            "LIUHAO_KNOWLEDGE_MEMORY_DB": str(base / "knowledge_memory.sqlite3"),
-            "LIUHAO_KNOWLEDGE_FILES_DIR": str(base / "knowledge_files"),
+            "JARVIS_KNOWLEDGE_MEMORY_DB": str(base / "knowledge_memory.sqlite3"),
+            "JARVIS_KNOWLEDGE_FILES_DIR": str(base / "knowledge_files"),
         }
         for key, value in values.items():
             monkeypatch.setenv(key, value)
@@ -87,7 +87,7 @@ def _seed_files(_env_values):
     """工作区里放两个产物文件（一个带中文内容、一个二进制小文件）。"""
     from pathlib import Path
 
-    root = Path(_env_values["LIUHAO_WORKSPACE_ROOT"])
+    root = Path(_env_values["JARVIS_WORKSPACE_ROOT"])
     root.mkdir(parents=True, exist_ok=True)
     (root / "note.txt").write_text("导出夹具正文 🧭", encoding="utf-8")
     (root / "blob.bin").write_bytes(bytes(range(256)) * 4)
@@ -306,7 +306,7 @@ def test_seal_streaming_matches_seal_byte_for_byte():
 
     key = _os.urandom(32)
     nonce = _os.urandom(12)
-    aad = b"liuhao.account.backup.v1"
+    aad = b"jarvis.account.backup.v1"
     for size in (0, 1, 2, 3, 5, 6, 7, 100, 1000, 100_003, 1_000_003):
         plaintext = _os.urandom(size)
         one_shot = AESGCM(key).encrypt(nonce, plaintext, aad)
@@ -472,7 +472,7 @@ def test_full_export_peak_far_below_legacy(_env, tmp_path):
             [
                 (
                     100000 + i,
-                    "liuhao-member1-bulk",
+                    "jarvis-member1-bulk",
                     1,
                     "user" if i % 2 == 0 else "assistant",
                     "批量轮次内容 " + "填充文本" * 40 + f" #{i} 🧭",

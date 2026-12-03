@@ -11,11 +11,11 @@
 | --- | --- |
 | payload 组装（含离线 Python 运行时、托盘依赖 pywin32/tkinter/Tcl） | 🟢 已实跑：文件数与体积**以 `dist/payload/manifest.json` 为准**（2026-11-09 核对：`version=0.1.1`、10,855 文件 / 150.9 MB，未压缩）；每次构建都变，不在文档里写死 |
 | payload 冒烟（启动→首页→注册→登录→发消息） | 🟢 本轮实跑通过（payload 内，mock 提供商） |
-| Inno Setup 安装器脚本 | 🟢 已交付 `installer/liuhao.iss` |
-| **`.exe` 安装包** | 🟢 顶层有 `LiuHao-Setup-0.1.1.exe`（2026-11-08 04:24 构建）。路径、字节数、SHA256 **以同目录 `SHA256SUMS.txt` 为准**，本文不写死（2026-11-09 核对：29,567,136 字节 / `49BC50C8…B4DF`）。<br>源码与当前安装包为 `0.2.2`（`pyproject.toml:3`），单机自用、不对外发布 |
-| 升级发布包 `liuhao-0.1.1-upgrade.zip` | 🟢 顶层有该包（2026-11-08 04:23 构建）。字节数/SHA256 以 `dist/installer/SHA256SUMS.txt` 为准，本文不写死（2026-11-09 核对：32,178,761 字节 / `9EABA197…3224`）；**升级包不能单独运行**，只用于已安装的机器 |
-| 升级发布清单 `LIUHAO_RELEASE.json` | 🟢 已生成，`python -m src.upgrade check --release-dir <目录>` 与 `python -m src.upgrade check --manifest <文件>` 均可读取；`releases[0].signature=true`（ed25519）。2026-11-09 实跑：`current_version=0.1.2`、`latest_version=0.1.1`、`status=up_to_date`——这是「源码版本高于清单版本」的正常结果，不是失败 |
-| 安装后开机自启（托盘） | 🟢 默认**关闭**，需 `python -m src.desktop autostart enable` 开启；开启后的注册表登记已在真实安装目录验证：注册表值指向安装目录内的 `runtime\pythonw.exe` + `scripts\liuhao_desktop.py`，托盘窗口可创建 |
+| Inno Setup 安装器脚本 | 🟢 已交付 `installer/jarvis.iss` |
+| **`.exe` 安装包** | 🟢 顶层有 `Jarvis-Setup-0.1.1.exe`（2026-11-08 04:24 构建）。路径、字节数、SHA256 **以同目录 `SHA256SUMS.txt` 为准**，本文不写死（2026-11-09 核对：29,567,136 字节 / `49BC50C8…B4DF`）。<br>源码与当前安装包为 `0.2.2`（`pyproject.toml:3`），单机自用、不对外发布 |
+| 升级发布包 `jarvis-0.1.1-upgrade.zip` | 🟢 顶层有该包（2026-11-08 04:23 构建）。字节数/SHA256 以 `dist/installer/SHA256SUMS.txt` 为准，本文不写死（2026-11-09 核对：32,178,761 字节 / `9EABA197…3224`）；**升级包不能单独运行**，只用于已安装的机器 |
+| 升级发布清单 `JARVIS_RELEASE.json` | 🟢 已生成，`python -m src.upgrade check --release-dir <目录>` 与 `python -m src.upgrade check --manifest <文件>` 均可读取；`releases[0].signature=true`（ed25519）。2026-11-09 实跑：`current_version=0.1.2`、`latest_version=0.1.1`、`status=up_to_date`——这是「源码版本高于清单版本」的正常结果，不是失败 |
+| 安装后开机自启（托盘） | 🟢 默认**关闭**，需 `python -m src.desktop autostart enable` 开启；开启后的注册表登记已在真实安装目录验证：注册表值指向安装目录内的 `runtime\pythonw.exe` + `scripts\jarvis_desktop.py`，托盘窗口可创建 |
 | 安装后的整机冒烟（安装 exe→启动→登录→发消息） | 🟢 0.1.1 安装包已有实跑记录：`dist/installer/README-DELIVERY.txt` 自述 S-01～S-05、S-10～S-14 PASS；S-06/S-07/S-08 原记「未取证」，2026-11-08 04:26–04:40 用真实 DeepSeek Key 转 PASS（`dist/release-gate/smoke/20261108-real-key/CONCLUSION.md`）；S-09（托盘/关窗）需人机交互，仍为 NEEDS_HUMAN。渲染后前端表单点击未做 |
 | 卸载器「保留数据 / 删除数据」实机行为 | 🟢 静默卸载已验证：程序与快捷方式移除、数据保留；交互式“删除数据”分支已单独实测 |
 | 代码签名 | 🟡 项目自签名证书已实装并验证（导入信任后 `Get-AuthenticodeSignature` 为 `Valid`）；非公开权威 CA，未导入信任仍提示「未知发布者」，SmartScreen 仍可能因信誉不足提示 |
@@ -27,16 +27,16 @@
 
 1. 双击 `Jarvis-Setup-<版本>.exe`。
 2. Windows SmartScreen 提示「Windows 已保护你的电脑 / 未知发布者」：
-   点「更多信息」→「仍要运行」。安装包是**项目自签名**（2026-11-09 实测 `Get-AuthenticodeSignature` = `Status=Valid`，主体 `CN=鎏灏智能中枢, O=LiuHao AI OS, C=CN`），不是公开权威 CA；未导入信任脚本的机器仍会提示「未知发布者」，这不是病毒告警。
-3. 安装前会显示一页中文说明（签名状态、不含模型、数据保留策略）。该页文案与产物一致：**项目自签名、非公开权威 CA**（`installer/liuhao.iss:1055-1066`）；若仍看到「本安装包未做代码签名」，说明用的是旧安装包，请按发布页 SHA256 重新下载。
+   点「更多信息」→「仍要运行」。安装包是**项目自签名**（2026-11-09 实测 `Get-AuthenticodeSignature` = `Status=Valid`，主体 `CN=贾维斯智能中枢, O=Jarvis AI OS, C=CN`），不是公开权威 CA；未导入信任脚本的机器仍会提示「未知发布者」，这不是病毒告警。
+3. 安装前会显示一页中文说明（签名状态、不含模型、数据保留策略）。该页文案与产物一致：**项目自签名、非公开权威 CA**（`installer/jarvis.iss:1055-1066`）；若仍看到「本安装包未做代码签名」，说明用的是旧安装包，请按发布页 SHA256 重新下载。
 4. 选择附加任务：
    - ☑ 创建桌面快捷方式（默认勾选）
    - ☑ 安装完成后立即启动贾维斯（默认勾选，可取消）
-5. 程序默认装到 `D:\Jarvis`（数据 `D:\LiuHaoData`），不需要 UAC 提权；
-   D 盘不可用时程序目录自动回退到 `%LOCALAPPDATA%\Programs\LiuHao`
+5. 程序默认装到 `D:\Jarvis`（数据 `D:\JarvisData`），不需要 UAC 提权；
+   D 盘不可用时程序目录自动回退到 `%LOCALAPPDATA%\Programs\Jarvis`
    （用户级目录，普通双击安装不会弹 UAC；只有主动“以管理员身份运行”安装包时，
-   程序才回退到 `%ProgramFiles%\LiuHao`）；没有可用非系统盘（只有 C 盘）时，
-   数据目录自动回退到 `%LOCALAPPDATA%\LiuHao\data`。实际位置见程序目录 `data-dir.txt`。
+   程序才回退到 `%ProgramFiles%\Jarvis`）；没有可用非系统盘（只有 C 盘）时，
+   数据目录自动回退到 `%LOCALAPPDATA%\Jarvis\data`。实际位置见程序目录 `data-dir.txt`。
    安装向导里还有一页「数据目录」让你确认（已预填回退位置），点「下一步」即可。
    老版本用户覆盖安装保持原位置不变。
 6. 完成后双击桌面快捷方式或开始菜单「Jarvis · 贾维斯」。
@@ -49,7 +49,7 @@
 点过 **完成并自检** 后再关窗不会丢设置。
 **程序是托盘常驻的**：关掉状态窗口只是隐藏到托盘，网关继续运行；真正退出用托盘菜单「退出（停止网关并关闭托盘）」。
 
-需要命令行模式（排障用）时，在程序目录运行 `LiuHao.bat --console`。
+需要命令行模式（排障用）时，在程序目录运行 `Jarvis.bat --console`。
 
 > 界面文字以当前版本 0.1.1 的代码为准；如果你看到的按钮/提示与此处不同，请截图反馈。
 
@@ -57,9 +57,9 @@
   窗口会写出占用者（PID / 程序名），可以关掉占用程序再试，或在启动入口填一个空闲端口（例如 8081）后重新启动。
   换端口不用改快捷方式；地址随之变成 `http://127.0.0.1:<你选的端口>`。源码 / 命令行启动改用 `--api-port 8081`。
 - 实际地址只看状态窗口里的 **「控制台：」** 一行。`<数据目录>\config\current_url.txt` 只是某次启动的快照
-  （安装版 `LiuHao.bat` 启动会写，双击桌面图标启动不写），可能过期，不要以它为准。
+  （安装版 `Jarvis.bat` 启动会写，双击桌面图标启动不写），可能过期，不要以它为准。
 - 起不来时按“三步”排查：看窗口最后几行 → 看 `<数据目录>\logs\launcher.log`
-  与 `liuhao.log` → 在控制台 **系统设置 → 遇到问题 → 一键诊断包 → 导出诊断包**，把 zip 发给支持。
+  与 `jarvis.log` → 在控制台 **系统设置 → 遇到问题 → 一键诊断包 → 导出诊断包**，把 zip 发给支持。
 
 首次设置窗口细节、Key 申请地址、忘记密码与白屏处理见 [USER-GUIDE.md](USER-GUIDE.md)
 与 [END-USER-GUIDE.md](END-USER-GUIDE.md)。
@@ -68,23 +68,23 @@
 
 | 路径 | 内容 | 升级 | 卸载 |
 | --- | --- | --- | --- |
-| `D:\Jarvis`（回退：`%LOCALAPPDATA%\Programs\LiuHao`） | 程序、运行时、控制台（驾驶舱）静态资源、配置模板 | 覆盖替换 | 删除 |
-| `D:\LiuHaoData`（回退：`%LOCALAPPDATA%\LiuHao\data`） | 账号、API Key（加密）、对话、审计、工作区 | **保留** | **默认保留** |
+| `D:\Jarvis`（回退：`%LOCALAPPDATA%\Programs\Jarvis`） | 程序、运行时、控制台（驾驶舱）静态资源、配置模板 | 覆盖替换 | 删除 |
+| `D:\JarvisData`（回退：`%LOCALAPPDATA%\Jarvis\data`） | 账号、API Key（加密）、对话、审计、工作区 | **保留** | **默认保留** |
 
 实际数据目录以程序目录下的 `data-dir.txt` 为准。
 
 实际访问地址看状态窗口里的 **「控制台：」**。启动器还会写
-`<数据目录>\config\current_url.txt`（`url=` / `port=` / `pid=` 快照；安装版 `LiuHao.bat` 启动会写、双击桌面图标不写），
+`<数据目录>\config\current_url.txt`（`url=` / `port=` / `pid=` 快照；安装版 `Jarvis.bat` 启动会写、双击桌面图标不写），
 但它可能过期，不要以它为准。
 日志在 `<数据目录>\logs\`：
-`launcher.log` 记录启动器与向导，`liuhao.log` 记录服务本身。
+`launcher.log` 记录启动器与向导，`jarvis.log` 记录服务本身。
 
 卸载流程：
 
 1. 设置 → 应用 → 「Jarvis · 贾维斯」→ 卸载（或开始菜单「卸载」）。
 2. 卸载器先删程序，然后询问「是否同时删除你的数据？」——**默认「否」**。
 3. 只有你选择「是」，才会弹出**二次确认**；两次都确认才永久删除
-   `data-dir.txt` 记录的数据目录（默认 `D:\LiuHaoData`）。
+   `data-dir.txt` 记录的数据目录（默认 `D:\JarvisData`）。
 
 覆盖安装（同版本或更高版本）不会触碰数据目录；`AppId` 固定，版本信息取自
 `pyproject.toml`。
@@ -111,7 +111,7 @@ powershell -ExecutionPolicy Bypass -File packaging\build_windows_installer.ps1
    `.env`、`*.pem`、`*.key` 会直接中止
 4. `packaging/smoke_payload.py`：真实起进程做冒烟（`-SkipSmoke` 时跳过并在产物里标注未验证）
 5. `packaging/make_release.py --app-root dist\payload\app`：生成升级发布包
-   `liuhao-<版本>.zip` 与 `dist\release\LIUHAO_RELEASE.json`（规范见
+   `jarvis-<版本>.zip` 与 `dist\release\JARVIS_RELEASE.json`（规范见
    [self-upgrade.md](self-upgrade.md) §2.2），并回读自校验（整包 SHA256、字节数、
    包内版本、artifact 名、控制台来源指纹与当前源码一致）
 6. 生成 UTF-8 BOM 的编译副本 → `ISCC.exe` 编译
@@ -133,8 +133,8 @@ powershell -ExecutionPolicy Bypass -File packaging\build_windows_installer.ps1
 dist\payload\app\                    安装内容
 dist\payload\manifest.json           内容清单（发行包版本、文件数、体积）
 dist\smoke-report.json               冒烟结果
-dist\release\liuhao-<版本>.zip       升级发布包（ZIP 根即安装树）
-dist\release\LIUHAO_RELEASE.json     升级发布清单（schema liuhao.release-manifest/1）
+dist\release\jarvis-<版本>.zip       升级发布包（ZIP 根即安装树）
+dist\release\JARVIS_RELEASE.json     升级发布清单（schema jarvis.release-manifest/1）
 dist\release\dev-path-report.txt     开发目录路径扫描结果（排障用，不参与升级）
 dist\installer\Jarvis-Setup-*.exe    安装包（ISCC 可用时）
 dist\installer\SHA256SUMS.txt        校验和
@@ -157,7 +157,7 @@ dist\installer\NOT-COMPILED.txt      无 ISCC 时生成的说明（会明确写�
 
 - 产物包含安装树的 `src/`、`console/`、`config/`、`scripts/`、`assets/`、`docs/`
   与根级模块（`error_types.py`、`capability-registry.yaml` 等），以及包内清单
-  `LIUHAO_RELEASE.json`（`schema=liuhao.release-package/1`）；
+  `JARVIS_RELEASE.json`（`schema=jarvis.release-package/1`）；
 - 控制台必须带 `console/console-build.json`，且其源码指纹、产物指纹与当前
   `apps/console/console` 一致；旧 dist 重新盖章或构建后被改动都会拒绝出包；
 - `sha256` 对**整包字节**计算，`size` 为字节数；算完后回读 ZIP 复核；
@@ -166,7 +166,7 @@ dist\installer\NOT-COMPILED.txt      无 ISCC 时生成的说明（会明确写�
 - 配置私钥即启用 Ed25519 签名（对 ZIP 完整字节签名，base64 写入清单）：
 
 ```powershell
-$env:LIUHAO_UPGRADE_SIGNING_KEY = "D:\keys\liuhao-release-ed25519.pem"   # 未加密的 PKCS8 PEM
+$env:JARVIS_UPGRADE_SIGNING_KEY = "D:\keys\jarvis-release-ed25519.pem"   # 未加密的 PKCS8 PEM
 .venv\Scripts\python.exe packaging\make_release.py --app-root dist\payload\app
 ```
 
@@ -175,7 +175,7 @@ $env:LIUHAO_UPGRADE_SIGNING_KEY = "D:\keys\liuhao-release-ed25519.pem"   # 未�
 ```powershell
 .venv\Scripts\python.exe -m src.upgrade check --app-root . --release-dir dist\release
 # 等价写法：直接指向清单文件
-.venv\Scripts\python.exe -m src.upgrade check --app-root . --manifest dist\release\LIUHAO_RELEASE.json
+.venv\Scripts\python.exe -m src.upgrade check --app-root . --manifest dist\release\JARVIS_RELEASE.json
 ```
 
 > `--release-dir`、`--manifest`、`--manifest-url` 三者互斥，选一个即可；
@@ -184,13 +184,13 @@ $env:LIUHAO_UPGRADE_SIGNING_KEY = "D:\keys\liuhao-release-ed25519.pem"   # 未�
 手动编译：
 
 ```powershell
-iscc /DAppVersion=<版本> installer\liuhao.iss
+iscc /DAppVersion=<版本> installer\jarvis.iss
 ```
 
 （`<版本>` 必须与 `pyproject.toml` 的 `project.version` 一致：源码当前 `0.2.2`；
-写错会导致包内版本与源码不符。`installer\liuhao.iss`
+写错会导致包内版本与源码不符。`installer\jarvis.iss`
 默认从 `..\dist\payload\app` 取内容；如需自定义路径，
-用构建脚本生成的 `dist\installer\build\liuhao.iss` 副本。）
+用构建脚本生成的 `dist\installer\build\jarvis.iss` 副本。）
 
 ## 五、验证与信任安装包签名
 
@@ -216,8 +216,8 @@ Get-AuthenticodeSignature "D:\Jarvis-Setup-0.1.1.exe" | Format-List Status, Sign
 `dist\installer` 与仓库 `signing\` 目录随包提供：
 
 - `信任签名证书.cmd`：双击即可，只信任当前 Windows 用户，**不需要管理员权限**；
-- `trust-liuhao-signing.ps1`：命令行版本，`-AllUsers` 需要管理员权限（写入机器级存储）；
-- `LiuHao-CodeSigning.cer`：公钥证书，脚本会自动导入
+- `trust-jarvis-signing.ps1`：命令行版本，`-AllUsers` 需要管理员权限（写入机器级存储）；
+- `Jarvis-CodeSigning.cer`：公钥证书，脚本会自动导入
   `Cert:\CurrentUser\TrustedPublisher` 与 `Cert:\CurrentUser\Root`。
 
 脚本幂等，可重复运行；执行前后都会打印证书指纹，失败会给出中文原因。
@@ -253,7 +253,7 @@ powershell -ExecutionPolicy Bypass -File packaging\sign_installer.ps1
    详见上文「五、验证与信任安装包签名」。
 2. **不含任何模型**：安装包与升级包都不含模型权重。首次使用需本机 Ollama 拉模型
    （约 2GB，自行安装 Ollama 并 `ollama pull`）或填云 API Key。
-3. **首次启动是托盘常驻**：出现状态窗口与托盘图标，窗口只显示启动状态、不需要输入；建账号与选模型在「贾维斯首次设置」窗口里完成。**关掉状态窗口只是隐藏到托盘，网关继续运行**；要退出用托盘菜单“退出”。命令行模式需显式运行 `LiuHao.bat --console`（0.1.1+）。
+3. **首次启动是托盘常驻**：出现状态窗口与托盘图标，窗口只显示启动状态、不需要输入；建账号与选模型在「贾维斯首次设置」窗口里完成。**关掉状态窗口只是隐藏到托盘，网关继续运行**；要退出用托盘菜单“退出”。命令行模式需显式运行 `Jarvis.bat --console`（0.1.1+）。
 4. **默认端口 8080**：**首启向导里可以换端口；日常启动如果端口被占，会告诉你占用原因并给出处理办法**（关掉占用程序再试，或改端口后重新启动），见第二节。
 5. **已做真实安装冒烟（服务层）**：0.1.0 交付包（34,731,647 字节，
    SHA256 `01BE18BB…64DA2`）实跑过「静默安装到临时目录 → 启动服务 → 取得控制台首页
@@ -263,7 +263,7 @@ powershell -ExecutionPolicy Bypass -File packaging\sign_installer.ps1
    `dist/release-gate/smoke/20261108-real-key/CONCLUSION.md`。未点击渲染后的前端表单：
    登录/发消息走的是控制台同一套 HTTP API，前端视觉仍在改动，UI 点击回归留待前端冻结后做。
 6. **卸载器**：静默卸载已验证——程序目录、桌面/开始菜单快捷方式、卸载注册表项移除，
-   数据目录（按 `data-dir.txt` 实际位置，默认 `D:\LiuHaoData`）原样保留；
+   数据目录（按 `data-dir.txt` 实际位置，默认 `D:\JarvisData`）原样保留；
    交互式「是否删除数据」的“删除”分支已单独实测（静默卸载按安全默认保留）。
 7. **命令行升级器只验证到「检查更新」**：清单可读，`up_to_date` / `update_available` /
    `invalid_manifest` 三种结果均已实测（`--release-dir`、`--manifest` 两种入口都跑过）；

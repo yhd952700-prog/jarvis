@@ -3,18 +3,18 @@ version: '3.8'
 services:
   postgres-primary:
     image: postgres:15-alpine
-    container_name: liuhao-postgres-primary
+    container_name: jarvis-postgres-primary
     environment:
-      POSTGRES_DB: liuhao_ai_os
-      POSTGRES_USER: liuhao
-      POSTGRES_PASSWORD: liuhao_secure_pass_2024
+      POSTGRES_DB: jarvis_ai_os
+      POSTGRES_USER: jarvis
+      POSTGRES_PASSWORD: jarvis_secure_pass_2024
     volumes:
       - postgres-primary-data:/var/lib/postgresql/data
       - ./init-extensions.sql:/docker-entrypoint-initdb.d/init-extensions.sql
     ports:
       - "5432:5432"
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U liuhao -d liuhao_ai_os"]
+      test: ["CMD-SHELL", "pg_isready -U jarvis -d jarvis_ai_os"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -28,22 +28,22 @@ services:
           memory: 512M
           cpus: '0.25'
     networks:
-      - liuhao-network
+      - jarvis-network
 
   postgres-replica:
     image: postgres:15-alpine
-    container_name: liuhao-postgres-replica
+    container_name: jarvis-postgres-replica
     environment:
-      POSTGRES_DB: liuhao_ai_os
-      POSTGRES_USER: liuhao
-      POSTGRES_PASSWORD: liuhao_secure_pass_2024
-    command: ["postgres", "-c", "primary_conninfo='host=liuhao-postgres-primary port=5432 user=liuhao password=liuhao_secure_pass_2024 application_name=liuhao-replica'", "-c", "replication=database", "-c", "hot_standby=on"]
+      POSTGRES_DB: jarvis_ai_os
+      POSTGRES_USER: jarvis
+      POSTGRES_PASSWORD: jarvis_secure_pass_2024
+    command: ["postgres", "-c", "primary_conninfo='host=jarvis-postgres-primary port=5432 user=jarvis password=jarvis_secure_pass_2024 application_name=jarvis-replica'", "-c", "replication=database", "-c", "hot_standby=on"]
     volumes:
       - postgres-replica-data:/var/lib/postgresql/data
     ports:
       - "5433:5432"
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U liuhao -d liuhao_ai_os"]
+      test: ["CMD-SHELL", "pg_isready -U jarvis -d jarvis_ai_os"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -57,12 +57,12 @@ services:
           memory: 512M
           cpus: '0.25'
     networks:
-      - liuhao-network
+      - jarvis-network
 
 volumes:
   postgres-primary-data:
   postgres-replica-data:
 
 networks:
-  liuhao-network:
+  jarvis-network:
     driver: bridge

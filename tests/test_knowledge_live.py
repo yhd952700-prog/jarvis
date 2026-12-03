@@ -2,7 +2,7 @@
 
 设计约束：
 * vector store 是进程级 SQLite 单例（conftest 已按用例隔离文件）；
-* mock embedding 只在 ``LIUHAO_ENV=development`` + 显式 opt-in 时允许；
+* mock embedding 只在 ``JARVIS_ENV=development`` + 显式 opt-in 时允许；
 * 未配置 provider 时 HTTP 返回 503/``enabled=false``，绝不返回伪造向量。
 """
 
@@ -16,15 +16,15 @@ from src.knowledge import vector_store as vector_store_module
 from src.knowledge.documents import KnowledgeDocumentService
 
 _PROVIDER_ENVS = (
-    "LIUHAO_EMBEDDING_PROVIDER",
-    "LIUHAO_EMBEDDING_MODEL",
-    "LIUHAO_EMBEDDING_API_KEY",
-    "LIUHAO_KNOWLEDGE_ALLOW_MOCK",
+    "JARVIS_EMBEDDING_PROVIDER",
+    "JARVIS_EMBEDDING_MODEL",
+    "JARVIS_EMBEDDING_API_KEY",
+    "JARVIS_KNOWLEDGE_ALLOW_MOCK",
     "OPENAI_API_KEY",
     "OPENAI_BASE_URL",
     "OLLAMA_BASE_URL",
-    "LIUHAO_OLLAMA_BASE_URL",
-    "LIUHAO_ENV",
+    "JARVIS_OLLAMA_BASE_URL",
+    "JARVIS_ENV",
     "APP_ENV",
 )
 
@@ -33,15 +33,15 @@ _PROVIDER_ENVS = (
 def clean_env(monkeypatch):
     for name in _PROVIDER_ENVS:
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("LIUHAO_KNOWLEDGE_LOCAL_FALLBACK", "0")
+    monkeypatch.setenv("JARVIS_KNOWLEDGE_LOCAL_FALLBACK", "0")
     yield monkeypatch
 
 
 @pytest.fixture
 def dev_mock_env(clean_env):
-    clean_env.setenv("LIUHAO_ENV", "development")
-    clean_env.setenv("LIUHAO_KNOWLEDGE_ALLOW_MOCK", "1")
-    clean_env.setenv("LIUHAO_EMBEDDING_PROVIDER", "mock")
+    clean_env.setenv("JARVIS_ENV", "development")
+    clean_env.setenv("JARVIS_KNOWLEDGE_ALLOW_MOCK", "1")
+    clean_env.setenv("JARVIS_EMBEDDING_PROVIDER", "mock")
     yield clean_env
 
 
@@ -52,7 +52,7 @@ class TestVectorStorePersistence:
 
     def test_vectors_survive_a_singleton_reset(self, dev_mock_env):
         service = KnowledgeDocumentService()
-        service.ingest("鎏灏知识库的第一段文本。", doc_id="persisted")
+        service.ingest("贾维斯知识库的第一段文本。", doc_id="persisted")
         store = vector_store_module.get_vector_store()
         assert store.count() == service.status()["vectors"]
 
@@ -68,29 +68,29 @@ class TestVectorStorePersistence:
 
 class TestEmbeddingProviderSelection:
     def test_production_without_config_fails_closed(self, clean_env):
-        clean_env.setenv("LIUHAO_ENV", "production")
+        clean_env.setenv("JARVIS_ENV", "production")
         with pytest.raises(embedding_module.EmbeddingUnavailableError) as info:
             embedding_module.build_embedding_provider()
         assert "未启用" in str(info.value)
 
     def test_mock_requires_explicit_dev_opt_in(self, clean_env):
-        clean_env.setenv("LIUHAO_ENV", "production")
-        clean_env.setenv("LIUHAO_KNOWLEDGE_ALLOW_MOCK", "1")
-        clean_env.setenv("LIUHAO_EMBEDDING_PROVIDER", "mock")
+        clean_env.setenv("JARVIS_ENV", "production")
+        clean_env.setenv("JARVIS_KNOWLEDGE_ALLOW_MOCK", "1")
+        clean_env.setenv("JARVIS_EMBEDDING_PROVIDER", "mock")
         with pytest.raises(embedding_module.EmbeddingUnavailableError):
             embedding_module.build_embedding_provider()
 
     def test_auto_never_goes_cloud_even_when_openai_key_exists(self, clean_env):
         # 环境里恰好有 OPENAI_API_KEY 不再等于"允许把知识库文本发到 OpenAI"。
-        clean_env.setenv("LIUHAO_ENV", "production")
+        clean_env.setenv("JARVIS_ENV", "production")
         clean_env.setenv("OPENAI_API_KEY", "sk-test")
         with pytest.raises(embedding_module.EmbeddingUnavailableError):
             embedding_module.build_embedding_provider()
 
     def test_explicit_openai_still_uses_a_cloud_key(self, clean_env):
-        clean_env.setenv("LIUHAO_ENV", "production")
+        clean_env.setenv("JARVIS_ENV", "production")
         clean_env.setenv("OPENAI_API_KEY", "sk-test")
-        clean_env.setenv("LIUHAO_EMBEDDING_PROVIDER", "openai")
+        clean_env.setenv("JARVIS_EMBEDDING_PROVIDER", "openai")
         provider = embedding_module.build_embedding_provider()
         assert provider.name == "openai"
         assert provider.model == "text-embedding-3-small"
@@ -171,7 +171,7 @@ class TestEmbeddingProviderSelection:
 
 class TestServiceFailClosed:
     def test_status_is_disabled_not_faked(self, clean_env):
-        clean_env.setenv("LIUHAO_ENV", "production")
+        clean_env.setenv("JARVIS_ENV", "production")
         status = KnowledgeDocumentService().status()
         assert status["enabled"] is False
         assert "未启用" in status["message"]
@@ -194,19 +194,19 @@ class TestServiceFailClosed:
         assert status["vectors"] == 0
 
     def test_ingest_raises_when_disabled(self, clean_env):
-        clean_env.setenv("LIUHAO_ENV", "production")
+        clean_env.setenv("JARVIS_ENV", "production")
         with pytest.raises(embedding_module.EmbeddingUnavailableError):
             KnowledgeDocumentService().ingest("text")
 
     def test_ingest_then_search_returns_real_chunks(self, dev_mock_env):
         service = KnowledgeDocumentService()
-        result = service.ingest("鎏灏是小豪的操作系统。\n它需要被真实检索。", doc_id="kb")
+        result = service.ingest("贾维斯是小豪的操作系统。\n它需要被真实检索。", doc_id="kb")
         assert result["document_id"] == "kb"
         assert result["chunks"] >= 1
 
         hits = service.search("操作系")["hits"]
         assert hits, "ingest 后的向量必须能被检索到"
-        assert any("鎏灏" in hit["text"] for hit in hits)
+        assert any("贾维斯" in hit["text"] for hit in hits)
         assert hits[0]["metadata"]["document_id"] == "kb"
 
 
@@ -217,8 +217,8 @@ def http_env(dev_mock_env):
 
 @pytest.fixture
 def client(http_env, monkeypatch, tmp_path):
-    monkeypatch.setenv("LIUHAO_HUMAN_IDENTITIES_BACKEND", "file")
-    monkeypatch.setenv("LIUHAO_HUMAN_IDENTITIES_FILE", str(tmp_path / "humans.json"))
+    monkeypatch.setenv("JARVIS_HUMAN_IDENTITIES_BACKEND", "file")
+    monkeypatch.setenv("JARVIS_HUMAN_IDENTITIES_FILE", str(tmp_path / "humans.json"))
     import src.kernels.identity as identity_module
 
     monkeypatch.setattr(identity_module, "_global_manager", None)
@@ -251,7 +251,7 @@ class TestKnowledgeHttp:
         headers = _l0_headers()
         ingested = client.post(
             "/v1/knowledge/documents",
-            json={"text": "手机通过局域网访问鎏灏驾驶舱。", "doc_id": "manual"},
+            json={"text": "手机通过局域网访问贾维斯驾驶舱。", "doc_id": "manual"},
             headers=headers,
         )
         assert ingested.status_code == 200, ingested.text
@@ -282,8 +282,8 @@ class TestKnowledgeHttp:
 
         for name in _PROVIDER_ENVS:
             monkeypatch.delenv(name, raising=False)
-        monkeypatch.setenv("LIUHAO_ENV", "production")
-        monkeypatch.setenv("LIUHAO_EMBEDDING_PROVIDER", "auto")
+        monkeypatch.setenv("JARVIS_ENV", "production")
+        monkeypatch.setenv("JARVIS_EMBEDDING_PROVIDER", "auto")
         reset_knowledge_service()
         response = client.post(
             "/v1/knowledge/search",

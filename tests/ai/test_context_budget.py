@@ -1,6 +1,6 @@
 """历史裁剪（context_budget）回归：预算、轮边界、摘要与失败文案。
 
-背景（真实缺陷）：``LiuHaoAssistant`` 过去只按固定条数（20 条）截断历史，
+背景（真实缺陷）：``JarvisAssistant`` 过去只按固定条数（20 条）截断历史，
 与模型真实窗口无关——最近 20 条本身就超过窗口时，prompt 会原样发出去，
 上游必然返回 400；而长对话在 128k 模型上又被过早丢掉。
 
@@ -18,7 +18,7 @@ import logging
 import pytest
 
 import src.ai.personal_context as personal_context_module
-from src.ai import liuhao as lh_module
+from src.ai import jarvis as lh_module
 from src.ai.context_budget import (
     CONTEXT_WINDOW_ENV,
     DEFAULT_KEEP_RECENT_TURNS,
@@ -29,7 +29,7 @@ from src.ai.context_budget import (
     trim_history,
 )
 from src.ai.conversation_store import ConversationStore
-from src.ai.liuhao import LiuHaoAssistant
+from src.ai.jarvis import JarvisAssistant
 from src.ai.providers import MockProvider, user_facing_failure
 
 
@@ -171,7 +171,7 @@ class TestResolveContextWindow:
     @pytest.mark.parametrize("raw", ["abc", "128k", "8192.0", "8,192"])
     def test_non_numeric_env_falls_back_with_warning(self, raw, monkeypatch, caplog):
         monkeypatch.setenv(CONTEXT_WINDOW_ENV, raw)
-        with caplog.at_level(logging.WARNING, logger="liuhao.ai.context_budget"):
+        with caplog.at_level(logging.WARNING, logger="jarvis.ai.context_budget"):
             window, source = resolve_context_window(provider="openai", model="gpt-4o")
         assert (window, source) == (128000, "known")
         warned = [r.getMessage() for r in caplog.records]
@@ -183,7 +183,7 @@ class TestResolveContextWindow:
     @pytest.mark.parametrize("raw", ["1024", "2047", "-100", "1000001", "999999999"])
     def test_out_of_range_env_falls_back_with_warning(self, raw, monkeypatch, caplog):
         monkeypatch.setenv(CONTEXT_WINDOW_ENV, raw)
-        with caplog.at_level(logging.WARNING, logger="liuhao.ai.context_budget"):
+        with caplog.at_level(logging.WARNING, logger="jarvis.ai.context_budget"):
             window, source = resolve_context_window(model="no-such-model")
         assert (window, source) == (DEFAULT_WINDOW_TOKENS, "default")
         warned = [r.getMessage() for r in caplog.records]
@@ -195,7 +195,7 @@ class TestResolveContextWindow:
     @pytest.mark.parametrize("raw", ["", "   "])
     def test_blank_env_is_treated_as_unset(self, raw, monkeypatch, caplog):
         monkeypatch.setenv(CONTEXT_WINDOW_ENV, raw)
-        with caplog.at_level(logging.WARNING, logger="liuhao.ai.context_budget"):
+        with caplog.at_level(logging.WARNING, logger="jarvis.ai.context_budget"):
             window, source = resolve_context_window(provider="openai", model="gpt-4o")
         assert (window, source) == (128000, "known")
         assert not caplog.records, "空值不算非法，不应制造 warn 噪音"
@@ -482,7 +482,7 @@ class TestContextBudgetExceeded:
         assert "网络" not in text
 
 
-# ==================== 接入 LiuHaoAssistant._build_messages ====================
+# ==================== 接入 JarvisAssistant._build_messages ====================
 @pytest.fixture
 def isolate_store(tmp_path, monkeypatch):
     store = ConversationStore(db_path=str(tmp_path / "conv.db"))
@@ -503,8 +503,8 @@ def no_profile(monkeypatch):
     )
 
 
-def _assistant(name: str) -> LiuHaoAssistant:
-    return LiuHaoAssistant(
+def _assistant(name: str) -> JarvisAssistant:
+    return JarvisAssistant(
         name=name, provider=MockProvider(name="test", model="mock-model")
     )
 
@@ -549,7 +549,7 @@ def test_trim_emits_structured_log_without_message_content(
     a = _assistant("ctx-budget-log")
     a.history = _long_history(20)
 
-    with caplog.at_level(logging.INFO, logger="liuhao.liuhao"):
+    with caplog.at_level(logging.INFO, logger="jarvis.jarvis"):
         a._build_messages("最后一问")
 
     lines = [

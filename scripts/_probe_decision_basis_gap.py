@@ -39,8 +39,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 _TMP = tempfile.mkdtemp(prefix="probe_basis_gap_")
 os.environ["AUDIT_DB_PATH"] = os.path.join(_TMP, "audit.db")
-os.environ["LIUHAO_WORKSPACE_ROOT"] = _TMP
-os.environ["LIUHAO_MEMORY_DB_PATH"] = os.path.join(_TMP, "memory.db")
+os.environ["JARVIS_WORKSPACE_ROOT"] = _TMP
+os.environ["JARVIS_MEMORY_DB_PATH"] = os.path.join(_TMP, "memory.db")
 
 from src.kernels.audit import get_audit_store  # noqa: E402
 

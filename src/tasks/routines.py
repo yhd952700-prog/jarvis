@@ -11,8 +11,8 @@
 重启不丢任务。例程同样落盘，重启后接着跑。
 
 动作（第一批，只做能真实执行的三种）：
-- ``chat_message``：把一句话发到 Joseph 的默认聊天会话里；
-- ``create_plan``：按给定步骤建一份草稿计划，等 Joseph 批了再执行，
+- ``chat_message``：把一句话发到 Hughes 的默认聊天会话里；
+- ``create_plan``：按给定步骤建一份草稿计划，等 Hughes 批了再执行，
   例程批了不等于步骤批了，含危险动作的步骤执行到时仍弹卡。
 - ``web_research``（C-额外补齐）：定时联网查询并把结果推送到聊天；
   复用 ``src.ai.web_research`` 的只读检索路径，联网检索开关没开时
@@ -57,7 +57,7 @@ from zoneinfo import ZoneInfo
 
 logger = logging.getLogger(__name__)
 
-ROUTINE_ENV_VAR = "LIUHAO_ROUTINES_DB"
+ROUTINE_ENV_VAR = "JARVIS_ROUTINES_DB"
 TRIGGER_SCHEDULE = "schedule"
 TRIGGER_WEBHOOK = "webhook"
 #: S3-2 第二批：新邮件触发（复用 email_rules 的 Gmail 轮询链）。
@@ -823,7 +823,7 @@ def reset_routine_store() -> None:
 # ── 聊天通知 ─────────────────────────────────────────────────
 
 def _default_session_principal() -> str:
-    """Joseph 的默认聊天会话键（与 src/gateway/chat.py 的取法一致：
+    """Hughes 的默认聊天会话键（与 src/gateway/chat.py 的取法一致：
     有旧数据沿用旧键，否则用新键）。"""
     try:
         from src.kernels.identity import get_identity_manager
@@ -837,8 +837,8 @@ def _default_session_principal() -> str:
     store = get_conversation_store()
     candidates = []
     if root:
-        candidates.append(f"liuhao-{root}-default")
-    candidates.append("liuhao-default")
+        candidates.append(f"jarvis-{root}-default")
+    candidates.append("jarvis-default")
     for candidate in candidates:
         try:
             if store.has_rows(candidate):
@@ -1025,7 +1025,7 @@ def send_missed_routines_digest(
 ) -> Dict[str, Any]:
     """开机错过例程汇总（R4 F-9061）：把停机期间错过的定时例程合并成一次通知。
 
-    与提醒汇总（``liuhao.reminder.digest``，见 ``src/tasks/reminders.py``）
+    与提醒汇总（``jarvis.reminder.digest``，见 ``src/tasks/reminders.py``）
     同形：恰好一条、只报"有 N 条错过 + 最近一条 + 去哪看明细"，不逐条
     弹、不洪水。只通知、不执行：一次性例程的单次补做、每日/每周的等
     下一到点，仍由 ``RoutineRunner.run_due`` 的错过规则决定。
@@ -1643,7 +1643,7 @@ def generate_webhook_secret() -> str:
 
 # ── S3-2 邮件 / 日历触发轮询 ─────────────────────────────────
 # 由本地排程器周期调用（src/tasks/local_handlers.py 的
-# liuhao.routines.triggers 作业），不新造调度器。两个轮询都先认领
+# jarvis.routines.triggers 作业），不新造调度器。两个轮询都先认领
 # 去重记账（claim_trigger_fire）再执行，同一封邮件/同一个事件只
 # 触发一次，重启不重复。
 
@@ -1672,7 +1672,7 @@ def poll_email_triggers(
     """轮询一次邮件触发器：命中条件的例程各触发一次。
 
     两道既有开关缺一不动（与 poll_gmail_once 同口径）：
-    ``LIUHAO_EMAIL_RULES_ENABLED`` 没开 -> reason="disabled"；
+    ``JARVIS_EMAIL_RULES_ENABLED`` 没开 -> reason="disabled"；
     Google 没接通 -> reason="not_configured"。消息来源默认走
     GmailClient（与 email_rules 轮询同一条链）；测试可注入
     ``messages``（GmailClient.list_recent_unread 的返回形状）。
@@ -1690,7 +1690,7 @@ def poll_email_triggers(
     runner = runner or RoutineRunner(store)
     if not email_rules_enabled():
         return {"ran": False, "reason": "disabled",
-                "note": "自动处理开关没开（LIUHAO_EMAIL_RULES_ENABLED），邮件触发器本轮跳过。",
+                "note": "自动处理开关没开（JARVIS_EMAIL_RULES_ENABLED），邮件触发器本轮跳过。",
                 "status": email_trigger_status()}
     if messages is None:
         from src.integrations.google_workspace import GmailClient, is_google_configured

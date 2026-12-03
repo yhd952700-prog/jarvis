@@ -390,7 +390,7 @@ class TestProductionArmingDecision:
 
     def test_production_manifest_arms_the_audited_surface(self):
         text = (REPO_ROOT / PROD_MANIFEST).read_text(encoding="utf-8")
-        match = re.search(r"LIUHAO_KERNEL_POLICY_ENFORCE=[^\n]*:-([^}]*)\}", text)
+        match = re.search(r"JARVIS_KERNEL_POLICY_ENFORCE=[^\n]*:-([^}]*)\}", text)
         assert match, "the production manifest does not arm the switch"
         spec = match.group(1).strip()
         # D24: the deployment arms CRITICAL only.
@@ -424,7 +424,7 @@ class TestProductionArmingDecision:
            produced commit a9122b05's regression.)
         2. **Value** -- an allow-listed site resolves to something other than
            CRITICAL. The old test only grepped the variable *name*
-           (``re.search(r"LIUHAO_KERNEL_POLICY_ENFORCE\\s*=", text)``) and never
+           (``re.search(r"JARVIS_KERNEL_POLICY_ENFORCE\\s*=", text)``) and never
            read the right-hand side, so changing prod from CRITICAL to HIGH (a
            *tightening*) or to OFF (a *loosening*) produced byte-identical test
            output -- the assertion had no teeth on the value at all.

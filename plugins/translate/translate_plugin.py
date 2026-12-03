@@ -1,5 +1,5 @@
 """
-Translation Plugin for LiuHao AI OS
+Translation Plugin for Jarvis AI OS
 
 Provides text translation, language detection, batch translation,
 and caching for repeated translations. Supports multiple languages
@@ -92,7 +92,7 @@ class TranslatePlugin(BasePlugin):
             name="translate",
             version="1.0.0",
             description="Multi-language translation plugin with caching",
-            author="LiuHao AI OS Team",
+            author="Jarvis AI OS Team",
             categories=["language", "translation", "utility"],
             keywords=["translate", "translation", "language", "i18n"],
             requires_internet=False,

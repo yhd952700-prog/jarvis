@@ -23,7 +23,7 @@ These tests are **discriminating**: they fail on b6cf2b13 and pass once the
 predicate and the allocator derive from one source of truth.
 
 Run:
-    cd D:/LiuHao-AI-OS && AUDIT_DB_PATH=D:/cache/temp/audit_x.db \
+    cd D:/Jarvis-AI-OS && AUDIT_DB_PATH=D:/cache/temp/audit_x.db \
         .venv/Scripts/python.exe -m pytest \
         tests/kernels/identity/test_agent_id_reservation.py -q
 """

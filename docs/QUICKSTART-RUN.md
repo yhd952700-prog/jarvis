@@ -4,7 +4,7 @@
 
 ## 最短路径
 
-**双击**仓库根目录的 `start-liuhao.bat` —— 完事。
+**双击**仓库根目录的 `start-jarvis.bat` —— 完事。
 
 **第一次启动会先弹一个黑窗口**（命令行向导）问管理员账号和登录密码；模型可以选「跳过」。
 答完它才会继续启动；第二次起不再问。
@@ -13,7 +13,7 @@
 
 ```bash
 cd D:\Jarvis-AI-OS
-.venv\Scripts\python.exe scripts\start_liuhao.py
+.venv\Scripts\python.exe scripts\start_jarvis.py
 ```
 
 浏览器会自动打开 `http://127.0.0.1:8080`。完成。

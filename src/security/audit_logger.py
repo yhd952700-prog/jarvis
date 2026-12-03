@@ -1,5 +1,5 @@
 """
-Crypto Audit Logger for LiuHao AI OS
+Crypto Audit Logger for Jarvis AI OS
 
 Provides tamper-evident logging of all cryptographic operations:
 - encrypt/decrypt invocations
@@ -516,7 +516,7 @@ def get_crypto_audit_logger() -> CryptoAuditLogger:
 
     The production singleton is the ONLY construction that writes the HWM
     telemetry file: it resolves a real path from ``AUDIT_HWM_PATH`` or a default
-    under the ``~/.liuhao`` data dir. Direct constructions keep ``hwm_path=None``
+    under the ``~/.jarvis`` data dir. Direct constructions keep ``hwm_path=None``
     (file writing disabled) unless they opt in explicitly.
     """
     global _default_logger
@@ -525,7 +525,7 @@ def get_crypto_audit_logger() -> CryptoAuditLogger:
 
         hwm_path = resolve_store_path(
             "audit_hwm.json",
-            os.path.join(os.path.expanduser("~"), ".liuhao", "audit_hwm.json"),
+            os.path.join(os.path.expanduser("~"), ".jarvis", "audit_hwm.json"),
             env_var="AUDIT_HWM_PATH",
         )
         try:

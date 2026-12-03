@@ -1,5 +1,5 @@
 """
-代码审查 Agent - LiuHao AI OS 用例示例
+代码审查 Agent - Jarvis AI OS 用例示例
 
 本示例演示如何构建一个代码审查 Agent，功能包括：
 1. 代码质量分析（可读性、可维护性、性能）
@@ -783,7 +783,7 @@ class DataProcessor:
 def main():
     """运行代码审查示例。"""
     print("\n" + "█" * 60)
-    print("  LiuHao AI OS - 代码审查 Agent")
+    print("  Jarvis AI OS - 代码审查 Agent")
     print("█" * 60)
 
     # ---- 初始化 ----

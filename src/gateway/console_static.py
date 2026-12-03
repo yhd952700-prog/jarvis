@@ -91,7 +91,7 @@ logger = logging.getLogger(__name__)
 
 #: Override the build-output location (useful in containers, where the bundle
 #: is copied somewhere other than the source tree).
-CONSOLE_DIST_ENV = "LIUHAO_CONSOLE_DIST"
+CONSOLE_DIST_ENV = "JARVIS_CONSOLE_DIST"
 
 #: Default build output, anchored to the repository root so it does not depend
 #: on the working directory: src/gateway/console_static.py -> repo root.
@@ -234,7 +234,7 @@ def resolve_console_dist() -> Optional[Path]:
 
     Resolution order:
 
-    1. ``LIUHAO_CONSOLE_DIST`` when set -- explicit configuration wins, and
+    1. ``JARVIS_CONSOLE_DIST`` when set -- explicit configuration wins, and
        a bad explicit value is refused (never silently overridden).
     2. The source-tree default, ``apps/console/console/dist`` -- the dev /
        worktree layout.
@@ -279,7 +279,7 @@ def _warm_mimetypes() -> None:
 def _mark_first_screen(request: Request) -> None:
     """通知网关：首屏已经开始发出去，后台预热可以开始了。
 
-    ``main.py`` 的对话链预热线程等这个事件（最多等 ``LIUHAO_WARMUP_GRACE_S``
+    ``main.py`` 的对话链预热线程等这个事件（最多等 ``JARVIS_WARMUP_GRACE_S``
     秒）。用事件而不是固定延时，是因为"浏览器什么时候真的来拿首屏"只有这里
     知道；固定延时要么白等、要么正好撞上首屏渲染抢 GIL。
     """
@@ -368,7 +368,7 @@ def mount_console(app: FastAPI, dist: Optional[Path] = None) -> Optional[str]:
                         "code": "CONSOLE_NOT_BUILT",
                         "message": (
                             "控制台构建产物不存在：请在 apps/console/console 执行 "
-                            "npm run build（或用 LIUHAO_CONSOLE_DIST 指向含 "
+                            "npm run build（或用 JARVIS_CONSOLE_DIST 指向含 "
                             "index.html 的目录）后重启网关。"
                         ),
                     }
@@ -388,7 +388,7 @@ def mount_console(app: FastAPI, dist: Optional[Path] = None) -> Optional[str]:
                 logger.warning(
                     'evt=console.asset.missing path=%s method=%s action="缺少'
                     '构建产物：在 apps/console/console 执行 npm run build 后'
-                    '重新部署（或检查 LIUHAO_CONSOLE_DIST）"',
+                    '重新部署（或检查 JARVIS_CONSOLE_DIST）"',
                     path,
                     method,
                 )

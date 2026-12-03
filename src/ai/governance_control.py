@@ -39,7 +39,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
-logger = logging.getLogger("liuhao.ai.governance_control")
+logger = logging.getLogger("jarvis.ai.governance_control")
 
 STATE_FILENAME = "governance_control.json"
 REDACTED = "【凭据已移除】"
@@ -73,14 +73,14 @@ def _audit(action: str, *, details: Dict[str, Any], outcome: str = "success") ->
 
 def default_state_path() -> Path:
     """Resolve the persisted control-state path via the shared data_paths
-    discipline (LIUHAO_DATA_DIR aware); falls back to ./data."""
+    discipline (JARVIS_DATA_DIR aware); falls back to ./data."""
     try:
         from src.common.data_paths import resolve_store_path
 
         resolved = resolve_store_path(
             STATE_FILENAME,
             Path("data") / "governance" / STATE_FILENAME,
-            env_var="LIUHAO_GOVERNANCE_CONTROL_PATH",
+            env_var="JARVIS_GOVERNANCE_CONTROL_PATH",
         )
         return Path(resolved)
     except Exception:  # noqa: BLE001 - path resolution must never break import

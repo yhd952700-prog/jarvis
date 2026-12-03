@@ -1,4 +1,4 @@
-"""SandBox backend models for liuhao AI OS plugins"""
+"""SandBox backend models for jarvis AI OS plugins"""
 
 from abc import ABC, abstractmethod
 from typing import Dict, Any, Optional, List

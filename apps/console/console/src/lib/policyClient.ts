@@ -222,7 +222,7 @@ export function fmtRemaining(seconds: number): string {
  * 这份清单必须与 `src/kernels/identity/__init__.py` 保持一致；由
  * `tests/test_policy_approval_http.py` 里的跨语言护栏断言，改一边不改另一边会红。
  */
-export const BUILTIN_MACHINE_PRINCIPALS: string[] = ['system', 'liuhao-internal-service'];
+export const BUILTIN_MACHINE_PRINCIPALS: string[] = ['system', 'jarvis-internal-service'];
 
 /** True 表示该主体是内置机器身份（不是人）。 */
 export function isBuiltinMachinePrincipal(subject: string): boolean {

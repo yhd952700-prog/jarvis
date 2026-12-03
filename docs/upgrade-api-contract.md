@@ -20,7 +20,7 @@ app.include_router(router)   # 前缀固定为 /v1/upgrade
 每个请求都必须带一个有效的访问令牌，两种头都接受，私有头优先：
 
 ```http
-X-Liuhao-Token: Bearer <token>
+X-Jarvis-Token: Bearer <token>
 Authorization: Bearer <token>
 ```
 
@@ -43,17 +43,17 @@ Authorization: Bearer <token>
 
 | 变量 | 含义 |
 | --- | --- |
-| `LIUHAO_UPGRADE_RELEASE_DIR` | 本地发布目录（内含 `release-manifest.json` 与安装包） |
-| `LIUHAO_UPGRADE_MANIFEST_URL` | HTTP(S) 发布清单地址 |
+| `JARVIS_UPGRADE_RELEASE_DIR` | 本地发布目录（内含 `release-manifest.json` 与安装包） |
+| `JARVIS_UPGRADE_MANIFEST_URL` | HTTP(S) 发布清单地址 |
 
-可选：`LIUHAO_UPGRADE_PUBLIC_KEY`（清单签名公钥）、`LIUHAO_UPGRADE_STATE_DIR`、`LIUHAO_UPGRADE_BACKUP_ROOT`、`LIUHAO_DATA_DIR`、`LIUHAO_APP_ROOT`。
+可选：`JARVIS_UPGRADE_PUBLIC_KEY`（清单签名公钥）、`JARVIS_UPGRADE_STATE_DIR`、`JARVIS_UPGRADE_BACKUP_ROOT`、`JARVIS_DATA_DIR`、`JARVIS_APP_ROOT`。
 
 **程序根与数据目录**与 CLI 使用同一套解析（`src.upgrade.manager.resolve_data_dir`）：
 
-- 程序根：`LIUHAO_APP_ROOT` > 代码所在安装根（`src/upgrade/update_check.py` 的 `parents[2]`）。**不要**用 `LIUHAO_WORKSPACE_ROOT`——安装版启动器把它指向 `<data>/workspace`，不是程序目录。
-- 数据目录：`LIUHAO_DATA_DIR` > 安装树（`<app-root>/runtime/python.exe` 存在）→ `%LOCALAPPDATA%\LiuHao\data` > 开发/便携版 `<app-root>/data`。
-- 安装器会把实际数据目录写进程序根 `data-dir.txt`（UTF-8 带 BOM；新装默认 `D:\LiuHaoData`，D 盘不可用时回退 `%LOCALAPPDATA%\LiuHao\data`；老用户覆盖安装保留原位置）。启动器（`scripts/launch_installed.py`）自己读该文件（兼容旧版 ANSI），因此含中文/空格的路径不会经过 cmd 的代码页转换；显式设置的 `LIUHAO_DATA_DIR` 仍然优先。
-- 因此安装版 API 检查/备份的是 `data-dir.txt` 记录的实际数据目录（默认 `D:\LiuHaoData`），不是不存在的 `<app>/data`；CLI 与 API 不会再各检查一个库。
+- 程序根：`JARVIS_APP_ROOT` > 代码所在安装根（`src/upgrade/update_check.py` 的 `parents[2]`）。**不要**用 `JARVIS_WORKSPACE_ROOT`——安装版启动器把它指向 `<data>/workspace`，不是程序目录。
+- 数据目录：`JARVIS_DATA_DIR` > 安装树（`<app-root>/runtime/python.exe` 存在）→ `%LOCALAPPDATA%\Jarvis\data` > 开发/便携版 `<app-root>/data`。
+- 安装器会把实际数据目录写进程序根 `data-dir.txt`（UTF-8 带 BOM；新装默认 `D:\JarvisData`，D 盘不可用时回退 `%LOCALAPPDATA%\Jarvis\data`；老用户覆盖安装保留原位置）。启动器（`scripts/launch_installed.py`）自己读该文件（兼容旧版 ANSI），因此含中文/空格的路径不会经过 cmd 的代码页转换；显式设置的 `JARVIS_DATA_DIR` 仍然优先。
+- 因此安装版 API 检查/备份的是 `data-dir.txt` 记录的实际数据目录（默认 `D:\JarvisData`），不是不存在的 `<app>/data`；CLI 与 API 不会再各检查一个库。
 - API 没有“允许重装/降级”入口：目标版本不高于当前版本时 `/apply` 仍返回 `409`（`code: "no_update_available"`），不会悄悄覆盖当前安装。需要重装/降级请用 CLI 的 `--allow-same-or-downgrade`。
 
 没有配置更新源时**不会假装成功**：
@@ -150,7 +150,7 @@ failed   ──rollback──> rolled_back
 | `root` | string | 备份根的真实绝对路径 |
 | `data_dir` | string | 数据目录真实绝对路径 |
 | `source` | string | `configured`（显式配置）/ `data_dir`（未配置，同盘）/ `portable`（便携/开发形态，数据目录在程序目录内） |
-| `configured` | bool | 是否显式配置了 `LIUHAO_UPGRADE_BACKUP_ROOT` |
+| `configured` | bool | 是否显式配置了 `JARVIS_UPGRADE_BACKUP_ROOT` |
 | `available` | bool | 显式配置的备份根是否真写探针通过；未配置时恒为 `true` |
 | `error` | string | 备份根不可写时的中文原因（含盘符/路径），可用时为空串 |
 | `label` | string | 一句话结论：`跨盘备份已启用` / `备份与数据在同一磁盘` / `备份盘不可写，备份未启用` |
@@ -190,7 +190,7 @@ failed   ──rollback──> rolled_back
     "latest_version": "0.2.0",
     "release": {
       "version": "0.2.0",
-      "artifact": "liuhao-0.2.0.zip",
+      "artifact": "jarvis-0.2.0.zip",
       "sha256": "…",
       "size": 12345,
       "signature": true,

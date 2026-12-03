@@ -213,7 +213,7 @@ def _summary(root: Path, log_dir: Path) -> Dict[str, Any]:
         },
         "python_version": sys.version.split()[0],
         "install_method": _install_method(root),
-        # 必须取运行期实际生效的数据目录（LIUHAO_DATA_DIR / 安装版用户目录），
+        # 必须取运行期实际生效的数据目录（JARVIS_DATA_DIR / 安装版用户目录），
         # 不能用仓库里的默认值：安装版跑起来后程序目录是只读的，拿它去排查
         # 会把人带偏。日志目录也由同一处契约推导，两者天然同源。
         "data_dir": sanitize_text(resolve_data_dir()),
@@ -577,7 +577,7 @@ def build_bundle(root: Path | None = None, log_dir: Path | None = None) -> Bundl
 
 def bundle_filename(now: datetime | None = None) -> str:
     stamp = (now or datetime.now()).strftime("%Y%m%d-%H%M%S")
-    return f"liuhao-diagnostics-{stamp}.zip"
+    return f"jarvis-diagnostics-{stamp}.zip"
 
 
 router = APIRouter(prefix="/v1", tags=["diagnostics"])
@@ -592,7 +592,7 @@ def download_diagnostics_bundle() -> Response:
     :data:`BUNDLE_MEMBERS`。
 
     命中明文凭据的成员会被**剔除**而不是整体失败：用户最需要求助时不能无路可走。
-    剔除清单同时写在响应头（``X-LiuHao-Diagnostics-Omitted-Members``）与包内
+    剔除清单同时写在响应头（``X-Jarvis-Diagnostics-Omitted-Members``）与包内
     ``REDACTED-MEMBERS.txt``；只有"一个成员都留不下"才返回 409。
     """
     name = bundle_filename()
@@ -612,7 +612,7 @@ def download_diagnostics_bundle() -> Response:
                     "诊断包内所有文件都未通过密钥自检，已停止导出（罕见兜底：通常是"
                     "扫描规则误判，或日志里残留了无法自动脱敏的片段；这不是常见故障，"
                     "也不是软件坏了）。下一步：先退出贾维斯，把数据目录 logs 下的 "
-                    "liuhao.log、error.log、desktop-gateway.log（以及 .log.1 轮转文件）"
+                    "jarvis.log、error.log、desktop-gateway.log（以及 .log.1 轮转文件）"
                     "改名备份——把 .log 改成 .log.bak-20261108，不要直接删除，它们是"
                     "排查证据；再重新打开并导出一次。如果仍被拦，请把这条提示截图发给"
                     "技术支持，由他们指导你手动提供日志。"
@@ -631,7 +631,7 @@ def download_diagnostics_bundle() -> Response:
 
     headers = {
         "Content-Disposition": f'attachment; filename="{name}"',
-        "X-LiuHao-Diagnostics-Filename": name,
+        "X-Jarvis-Diagnostics-Filename": name,
         "Cache-Control": "no-store",
     }
     if build.omitted:
@@ -640,9 +640,9 @@ def download_diagnostics_bundle() -> Response:
             len(build.omitted),
             ",".join(build.omitted_names),
         )
-        headers["X-LiuHao-Diagnostics-Omitted"] = str(len(build.omitted))
+        headers["X-Jarvis-Diagnostics-Omitted"] = str(len(build.omitted))
         # 纯 ASCII（ensure_ascii=True），前端直接 JSON.parse 得到列表。
-        headers["X-LiuHao-Diagnostics-Omitted-Members"] = json.dumps(
+        headers["X-Jarvis-Diagnostics-Omitted-Members"] = json.dumps(
             list(build.omitted_names), ensure_ascii=True
         )
     return Response(
@@ -800,7 +800,7 @@ def _network_disclosure() -> Dict[str, Any]:
             "cloud_by_default": False,
             "note": (
                 "知识库向量化默认只在本机 Ollama 上运行；只有部署时显式设置 "
-                "LIUHAO_EMBEDDING_PROVIDER 与对应凭据/地址，文档分片才会发到该服务商；"
+                "JARVIS_EMBEDDING_PROVIDER 与对应凭据/地址，文档分片才会发到该服务商；"
                 "界面不提供该选择。"
             ),
         },

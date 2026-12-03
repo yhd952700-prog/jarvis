@@ -17,7 +17,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import src.gateway.chat as chat_module
-from src.ai.liuhao import LiuHaoAssistant
+from src.ai.jarvis import JarvisAssistant
 from src.ai.providers import BaseProvider, ProviderHTTPError
 
 
@@ -38,7 +38,7 @@ class _OverflowProvider(BaseProvider):
 @pytest.fixture
 def client(monkeypatch):
     provider = _OverflowProvider()
-    assistant = LiuHaoAssistant(name="liuhao-overflow-body", provider=provider)
+    assistant = JarvisAssistant(name="jarvis-overflow-body", provider=provider)
     monkeypatch.setattr(chat_module, "get_assistant", lambda *a, **k: assistant)
     chat_module._dedup_entries.clear()
     from src.gateway.main import get_app

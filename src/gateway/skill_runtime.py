@@ -10,7 +10,7 @@
   据此展示「受限执行」，不展示「已隔离」。
 
 所有运行都在 ``<data>/skill-runs/<run_id>/`` 临时目录里，跑完保留 7 天，
-不往仓库或 ``D:\\LiuHaoData`` 写测试残留。
+不往仓库或 ``D:\\JarvisData`` 写测试残留。
 """
 
 from __future__ import annotations
@@ -1095,9 +1095,9 @@ work = os.path.abspath(sys.argv[2])
 input_path = sys.argv[3]
 with open(input_path, "r", encoding="utf-8") as fh:
     params = json.load(fh)
-os.environ["LIUHAO_SKILL_PARAMS"] = json.dumps(params, ensure_ascii=False)
-os.environ["LIUHAO_RUN_DIR"] = work
-allow_network = os.environ.get("LIUHAO_ALLOW_NETWORK") == "1"
+os.environ["JARVIS_SKILL_PARAMS"] = json.dumps(params, ensure_ascii=False)
+os.environ["JARVIS_RUN_DIR"] = work
+allow_network = os.environ.get("JARVIS_ALLOW_NETWORK") == "1"
 work = os.path.realpath(work)
 work_prefix = work.rstrip("\\/") + os.sep
 script_dir = os.path.realpath(os.path.dirname(os.path.abspath(script)))
@@ -1212,9 +1212,9 @@ def _env_for_run(
         "USERPROFILE": run_dir,
         "PYTHONIOENCODING": "utf-8",
         "PYTHONUTF8": "1",
-        "LIUHAO_SKILL_ID": skill_id,
-        "LIUHAO_ENTRYPOINT": entrypoint_id,
-        "LIUHAO_RUN_DIR": run_dir,
+        "JARVIS_SKILL_ID": skill_id,
+        "JARVIS_ENTRYPOINT": entrypoint_id,
+        "JARVIS_RUN_DIR": run_dir,
     }
     for key, value in (extra or {}).items():
         if str(key).upper() in _FORBIDDEN_ENV:
@@ -1327,7 +1327,7 @@ def run_package(
     env = _env_for_run(
         run_dir, skill_id, entrypoint_id, dict(entry.get("env") or {})
     )
-    env["LIUHAO_ALLOW_NETWORK"] = "1" if entry.get("network") else "0"
+    env["JARVIS_ALLOW_NETWORK"] = "1" if entry.get("network") else "0"
 
     started = time.monotonic()
     audit_base = {

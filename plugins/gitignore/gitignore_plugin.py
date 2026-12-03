@@ -1,5 +1,5 @@
 """
-.gitignore Management Plugin for LiuHao AI OS
+.gitignore Management Plugin for Jarvis AI OS
 
 Provides .gitignore generation for different languages/frameworks,
 parsing, file check, merging, template library, and custom rule management.
@@ -750,7 +750,7 @@ class GitignorePlugin(BasePlugin):
             name="gitignore",
             version="1.0.0",
             description=".gitignore generation, parsing, and template library",
-            author="LiuHao AI OS Team",
+            author="Jarvis AI OS Team",
             categories=["development", "utility", "git"],
             keywords=["gitignore", "git", "template", "ignore", "config"],
             requires_internet=False,

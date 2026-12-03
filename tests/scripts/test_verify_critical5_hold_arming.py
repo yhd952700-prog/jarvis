@@ -1,6 +1,6 @@
 """Non-vacuity proof for the HOLD-ARMING rule in verify_critical5_watchdog.py.
 
-``scripts/check_hold_gate.py`` treats an UNSET ``LIUHAO_HOLD`` as "HOLD
+``scripts/check_hold_gate.py`` treats an UNSET ``JARVIS_HOLD`` as "HOLD
 inactive -> exit 0". So a workflow that runs the HOLD gate without an armed
 input is a control that looks present and enforces nothing -- and nothing in
 the pipeline turns red, because the gate exits 0.
@@ -64,7 +64,7 @@ def _run_fixture(tmp_path: pathlib.Path, content: str) -> tuple[int, str]:
             "CRIT5_WORKFLOWS_DIR": str(tmp_path),
             # Pin the reference branch so this test does not depend on which
             # branch the checkout happens to be on.
-            "LIUHAO_WORKING_BRANCH": "p36",
+            "JARVIS_WORKING_BRANCH": "p36",
         },
         capture_output=True,
         text=True,
@@ -118,21 +118,21 @@ def _run_body(run: str) -> str:
             id="unarmed_key_absent",
         ),
         pytest.param(
-            'LIUHAO_HOLD: "1"',
+            'JARVIS_HOLD: "1"',
             _HOLD_CALL,
             "HARDCODED",
             "hardcoded literal",
             id="hardcoded_literal",
         ),
         pytest.param(
-            'LIUHAO_HOLD: "0"',
+            'JARVIS_HOLD: "0"',
             _HOLD_CALL,
             "HARDCODED",
             "hardcoded literal",
             id="hardcoded_zero_is_also_a_constant_control",
         ),
         pytest.param(
-            "LIUHAO_HOLD: ${{ '1' }}",
+            "JARVIS_HOLD: ${{ '1' }}",
             _HOLD_CALL,
             "HARDCODED",
             "constant wearing expression syntax",
@@ -166,9 +166,9 @@ def test_step_level_override_to_a_literal_shadows_a_good_job_env(
     actually reads is the literal.
     """
     content = _workflow(
-        "LIUHAO_HOLD: ${{ vars.LIUHAO_HOLD || '1' }}",
+        "JARVIS_HOLD: ${{ vars.JARVIS_HOLD || '1' }}",
         "        env:\n"
-        '          LIUHAO_HOLD: "1"\n'
+        '          JARVIS_HOLD: "1"\n'
         f"        run: {_HOLD_CALL}\n",
     )
     _, output = _run_fixture(tmp_path, content)
@@ -184,15 +184,15 @@ def test_step_level_override_to_a_literal_shadows_a_good_job_env(
     "env_line",
     [
         pytest.param(
-            "LIUHAO_HOLD: ${{ vars.LIUHAO_HOLD || '1' }}",
+            "JARVIS_HOLD: ${{ vars.JARVIS_HOLD || '1' }}",
             id="repo_var_with_safe_default",
         ),
         pytest.param(
-            "LIUHAO_HOLD: ${{ inputs.hold || vars.LIUHAO_HOLD || '1' }}",
+            "JARVIS_HOLD: ${{ inputs.hold || vars.JARVIS_HOLD || '1' }}",
             id="dispatch_input_or_repo_var",
         ),
         pytest.param(
-            "LIUHAO_HOLD: ${{ secrets.LIUHAO_HOLD }}",
+            "JARVIS_HOLD: ${{ secrets.JARVIS_HOLD }}",
             id="secret",
         ),
     ],
@@ -216,7 +216,7 @@ def test_unresolvable_expression_degrades_to_a_declared_text_level_rule(
     criterion was degraded.
     """
     _, output = _run_fixture(
-        tmp_path, _workflow("LIUHAO_HOLD: ${{ github.sha }}", _run_body(_HOLD_CALL))
+        tmp_path, _workflow("JARVIS_HOLD: ${{ github.sha }}", _run_body(_HOLD_CALL))
     )
     section = _section5(output)
     assert "DEGRADED" in section, section
@@ -241,7 +241,7 @@ def test_a_comment_mentioning_the_script_is_not_an_invocation(
     so it has nothing to arm and must not be graded.
     """
     content = _workflow(
-        "LIUHAO_HOLD: ${{ vars.LIUHAO_HOLD || '1' }}",
+        "JARVIS_HOLD: ${{ vars.JARVIS_HOLD || '1' }}",
         "        run: |\n"
         f"          # {_HOLD_CALL} is mentioned only in this comment\n"
         '          echo "not a call"\n',
@@ -259,7 +259,7 @@ def test_a_comment_mentioning_the_script_is_not_an_invocation(
 def test_real_ci_cd_hold_job_is_armed_and_not_flagged() -> None:
     """The shipped release path must be armed, and said so out loud.
 
-    If someone "simplifies" ``ci-cd.yml``'s ``LIUHAO_HOLD`` back to a constant
+    If someone "simplifies" ``ci-cd.yml``'s ``JARVIS_HOLD`` back to a constant
     (the tempting edit), this test is what notices.
     """
     proc = subprocess.run(

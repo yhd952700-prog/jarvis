@@ -51,7 +51,7 @@ def read_json(path: Path) -> dict[str, Any]:
 
 def normalize_content(target: str, mode: str, data: bytes) -> bytes:
     """只对安装器定义做版本行规范化；其余保持原字节。"""
-    if mode == "normalized" and target.replace("\\", "/").endswith("installer/liuhao.iss"):
+    if mode == "normalized" and target.replace("\\", "/").endswith("installer/jarvis.iss"):
         text = data.decode("utf-8-sig")
         text = VERSION_LINE.sub(r'\1"@VERSION@"', text)
         return text.encode("utf-8")

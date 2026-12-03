@@ -1,5 +1,5 @@
 """
-Advanced Alert Models for LiuHao AI OS
+Advanced Alert Models for Jarvis AI OS
 
 Defines the data model for alert events, thresholds, and notification channels.
 Provides standardized alert types, severity levels, and alert state management.

@@ -3,7 +3,7 @@
 > 只描述，不实现。
 
 ## 1. In Scope / Out of Scope
-- **In scope:** `RootOfTrustProvider` 接口与 `local/rfc3161/tpm/external-ca` 实现骨架；`LIUHAO_TSA_PROVIDER` 配置开关；`self_attested` 标记。
+- **In scope:** `RootOfTrustProvider` 接口与 `local/rfc3161/tpm/external-ca` 实现骨架；`JARVIS_TSA_PROVIDER` 配置开关；`self_attested` 标记。
 - **Out of scope:** 实际 TSA/TPM 采购与证书（→ HC-01 级 human-decision）。
 
 ## 2. Delta vs Current

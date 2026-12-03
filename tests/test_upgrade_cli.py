@@ -6,7 +6,7 @@ Two real defects are covered here:
   reached ``check()``: the same version was reported ``up_to_date`` and
   ``upgrade`` exited 0 without installing anything;
 * the default data directory was ``<app-root>/data`` even for an installed
-  tree, whose real data lives in ``%LOCALAPPDATA%\\LiuHao\\data`` — the CLI
+  tree, whose real data lives in ``%LOCALAPPDATA%\\Jarvis\\data`` — the CLI
   then checked an empty database and "data survives the upgrade" was false.
 
 The success-path tests turn the post-install service probe off (that path is
@@ -50,7 +50,7 @@ def _setup_app(
 ) -> Path:
     root.mkdir(parents=True, exist_ok=True)
     (root / "pyproject.toml").write_text(
-        f'[project]\nname = "liuhao-ai-os"\nversion = "{version}"\n',
+        f'[project]\nname = "jarvis-ai-os"\nversion = "{version}"\n',
         encoding="utf-8",
     )
     (root / "src").mkdir(exist_ok=True)
@@ -65,7 +65,7 @@ def _setup_app(
         encoding="utf-8",
     )
     if installed:
-        # Installer marker (installer/liuhao.iss installs the interpreter here).
+        # Installer marker (installer/jarvis.iss installs the interpreter here).
         (root / "runtime").mkdir(exist_ok=True)
         (root / "runtime" / "python.exe").write_text("", encoding="utf-8")
     target = Path(data_dir) if data_dir else root / "data"
@@ -81,12 +81,12 @@ def _setup_app(
 
 def _release(release_dir: Path, version: str = "0.2.0", *, value: str = "VALUE = 2\n") -> dict:
     release_dir.mkdir(parents=True, exist_ok=True)
-    artifact = f"liuhao-{version}.zip"
+    artifact = f"jarvis-{version}.zip"
     zip_path = release_dir / artifact
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as archive:
         archive.writestr(
             "pyproject.toml",
-            f'[project]\nname = "liuhao-ai-os"\nversion = "{version}"\n',
+            f'[project]\nname = "jarvis-ai-os"\nversion = "{version}"\n',
         )
         archive.writestr("src/app.py", value)
     release = {
@@ -98,7 +98,7 @@ def _release(release_dir: Path, version: str = "0.2.0", *, value: str = "VALUE =
         "data_schema_version": DATA_SCHEMA_VERSION,
     }
     (release_dir / "release-manifest.json").write_text(
-        json.dumps({"schema": "liuhao.release-manifest/1", "releases": [release]}),
+        json.dumps({"schema": "jarvis.release-manifest/1", "releases": [release]}),
         encoding="utf-8",
     )
     return release
@@ -140,7 +140,7 @@ def test_upgrade_help_lists_the_flag_and_renders_paths(
     assert exc.value.code == 0
     out = capsys.readouterr().out
     assert "--allow-same-or-downgrade" in out
-    assert "%LOCALAPPDATA%\\LiuHao\\data" in out
+    assert "%LOCALAPPDATA%\\Jarvis\\data" in out
 
 
 # ---------------------------------------------------------------------------
@@ -149,9 +149,9 @@ def test_upgrade_help_lists_the_flag_and_renders_paths(
 def test_same_version_reinstall_requires_the_flag(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # conftest 会把 LIUHAO_DATA_DIR 指到 pytest tmp；这里断言的是
+    # conftest 会把 JARVIS_DATA_DIR 指到 pytest tmp；这里断言的是
     # “备份落在 app-root/data”，必须让 CLI 走默认解析而不是环境变量。
-    monkeypatch.delenv("LIUHAO_DATA_DIR", raising=False)
+    monkeypatch.delenv("JARVIS_DATA_DIR", raising=False)
     app_root = _setup_app(tmp_path / "app", "0.1.0", value="VALUE = 1\n")
     release_dir = tmp_path / "releases"
     _release(release_dir, "0.1.0", value="VALUE = 2\n")
@@ -274,7 +274,7 @@ def test_check_json_is_machine_parseable(
 def test_portable_tree_keeps_data_under_app_root(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.delenv("LIUHAO_DATA_DIR", raising=False)
+    monkeypatch.delenv("JARVIS_DATA_DIR", raising=False)
     app_root = _setup_app(tmp_path / "app", "0.1.0")
     assert default_data_dir(app_root) == (app_root / "data").resolve()
     assert UpgradeConfig(app_root=app_root).data_dir == (app_root / "data").resolve()
@@ -283,10 +283,10 @@ def test_portable_tree_keeps_data_under_app_root(
 def test_installed_tree_uses_localappdata(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.delenv("LIUHAO_DATA_DIR", raising=False)
+    monkeypatch.delenv("JARVIS_DATA_DIR", raising=False)
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "localappdata"))
     app_root = _setup_app(tmp_path / "app", "0.1.0", installed=True)
-    expected = (tmp_path / "localappdata" / "LiuHao" / "data").resolve()
+    expected = (tmp_path / "localappdata" / "Jarvis" / "data").resolve()
     assert default_data_dir(app_root) == expected
     assert UpgradeConfig(app_root=app_root).data_dir == expected
 
@@ -298,7 +298,7 @@ def test_data_dir_override_order(
     app_root = _setup_app(tmp_path / "app", "0.1.0", installed=True)
 
     env_dir = tmp_path / "env-data"
-    monkeypatch.setenv("LIUHAO_DATA_DIR", str(env_dir))
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(env_dir))
     assert resolve_data_dir(app_root) == env_dir.resolve()
 
     explicit = tmp_path / "explicit-data"
@@ -312,10 +312,10 @@ def test_data_dir_override_order(
 def test_cli_manager_uses_installer_rules(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.delenv("LIUHAO_DATA_DIR", raising=False)
+    monkeypatch.delenv("JARVIS_DATA_DIR", raising=False)
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "localappdata"))
     app_root = _setup_app(tmp_path / "app", "0.1.0", installed=True)
-    expected = (tmp_path / "localappdata" / "LiuHao" / "data").resolve()
+    expected = (tmp_path / "localappdata" / "Jarvis" / "data").resolve()
 
     args = _build_parser().parse_args(["status", "--app-root", str(app_root)])
     manager = _manager(args)
@@ -358,8 +358,8 @@ def test_cli_check_leaves_no_new_files_in_the_program_directory(
     旧实现把 ``upgrade-state``（last-check.json / status.json /
     upgrade-ledger.db）写进程序目录，卸载后残留。
     """
-    monkeypatch.delenv("LIUHAO_DATA_DIR", raising=False)
-    monkeypatch.delenv("LIUHAO_UPGRADE_STATE_DIR", raising=False)
+    monkeypatch.delenv("JARVIS_DATA_DIR", raising=False)
+    monkeypatch.delenv("JARVIS_UPGRADE_STATE_DIR", raising=False)
     app_root = _setup_app(tmp_path / "app", "0.1.0")
     release_dir = tmp_path / "releases"
     _release(release_dir, "0.1.0")
@@ -390,8 +390,8 @@ def test_legacy_state_dir_in_program_directory_is_migrated(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """旧版本已在程序目录写下的 ``upgrade-state`` 要能读、能迁移、不报错。"""
-    monkeypatch.delenv("LIUHAO_DATA_DIR", raising=False)
-    monkeypatch.delenv("LIUHAO_UPGRADE_STATE_DIR", raising=False)
+    monkeypatch.delenv("JARVIS_DATA_DIR", raising=False)
+    monkeypatch.delenv("JARVIS_UPGRADE_STATE_DIR", raising=False)
     app_root = _setup_app(tmp_path / "app", "0.1.0")
     data_dir = app_root / "data"
     legacy = app_root / "upgrade-state"
@@ -420,9 +420,9 @@ def test_cli_apply_preflights_the_installed_database(
     an installed tree), preflight would pass silently and "data survived"
     would be a lie.
     """
-    monkeypatch.delenv("LIUHAO_DATA_DIR", raising=False)
+    monkeypatch.delenv("JARVIS_DATA_DIR", raising=False)
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "localappdata"))
-    real_data = tmp_path / "localappdata" / "LiuHao" / "data"
+    real_data = tmp_path / "localappdata" / "Jarvis" / "data"
     app_root = _setup_app(
         tmp_path / "app", "0.1.0", installed=True, data_dir=real_data
     )
@@ -444,24 +444,24 @@ def test_api_manager_uses_the_same_resolution(
 ) -> None:
     from src.upgrade.update_check import build_manager_from_env
 
-    monkeypatch.delenv("LIUHAO_DATA_DIR", raising=False)
+    monkeypatch.delenv("JARVIS_DATA_DIR", raising=False)
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "localappdata"))
     app_root = _setup_app(
         tmp_path / "app",
         "0.1.0",
         installed=True,
-        data_dir=tmp_path / "localappdata" / "LiuHao" / "data",
+        data_dir=tmp_path / "localappdata" / "Jarvis" / "data",
     )
     release_dir = tmp_path / "releases"
     _release(release_dir, "0.2.0")
-    monkeypatch.setenv("LIUHAO_APP_ROOT", str(app_root))
-    monkeypatch.setenv("LIUHAO_UPGRADE_RELEASE_DIR", str(release_dir))
-    monkeypatch.setenv("LIUHAO_UPGRADE_STATE_DIR", str(tmp_path / "state"))
-    monkeypatch.setenv("LIUHAO_UPGRADE_BACKUP_ROOT", str(tmp_path / "backups"))
+    monkeypatch.setenv("JARVIS_APP_ROOT", str(app_root))
+    monkeypatch.setenv("JARVIS_UPGRADE_RELEASE_DIR", str(release_dir))
+    monkeypatch.setenv("JARVIS_UPGRADE_STATE_DIR", str(tmp_path / "state"))
+    monkeypatch.setenv("JARVIS_UPGRADE_BACKUP_ROOT", str(tmp_path / "backups"))
 
     manager = build_manager_from_env()
     try:
-        expected = (tmp_path / "localappdata" / "LiuHao" / "data").resolve()
+        expected = (tmp_path / "localappdata" / "Jarvis" / "data").resolve()
         assert manager.config.app_root == app_root.resolve()
         assert manager.config.data_dir == expected
         assert manager.data_paths()[0] == expected
@@ -469,7 +469,7 @@ def test_api_manager_uses_the_same_resolution(
         manager.close()
 
     env_dir = tmp_path / "env-data"
-    monkeypatch.setenv("LIUHAO_DATA_DIR", str(env_dir))
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(env_dir))
     manager = build_manager_from_env()
     try:
         assert manager.config.data_dir == env_dir.resolve()

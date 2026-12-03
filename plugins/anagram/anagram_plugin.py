@@ -1,5 +1,5 @@
 """
-Anagram Solver Plugin for LiuHao AI OS
+Anagram Solver Plugin for Jarvis AI OS
 
 Provides anagram solving, generation, phrase anagrams,
 anagram checking, Scrabble-style word finding, and word validation.
@@ -175,7 +175,7 @@ class AnagramPlugin(BasePlugin):
             name="anagram",
             version="1.0.0",
             description="Anagram solver, generator, phrase anagrams, and Scrabble word finder",
-            author="LiuHao AI OS Team",
+            author="Jarvis AI OS Team",
             categories=["word", "game", "utility"],
             keywords=["anagram", "word", "scrabble", "puzzle", "permutation", "solver"],
             requires_internet=False,

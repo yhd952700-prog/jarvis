@@ -1,7 +1,7 @@
 # 02 · Deployment (G9) — Overview
 
 G9 is the **deployment / upgrade / rollback / observability** acceptance layer
-for LIUHAO AI OS. It proves the product can be turned into a real, bootable,
+for JARVIS AI OS. It proves the product can be turned into a real, bootable,
 observable, reversible deployment artifact — **without** claiming a production
 deployment happened.
 
@@ -34,11 +34,11 @@ G9 is split across two scripts and this package's runbooks:
 ## Production vs Staging contract
 
 - `docker-compose.prod.yml` describes a **production-shaped** stack: `api`
-  (single-port image `liuhao-ai-os:latest`, `8080:8080`, volume
-  `liuhao_data:/app/data`, `LIUHAO_KERNEL_POLICY_ENFORCE=CRITICAL` by default) +
+  (single-port image `jarvis-ai-os:latest`, `8080:8080`, volume
+  `jarvis_data:/app/data`, `JARVIS_KERNEL_POLICY_ENFORCE=CRITICAL` by default) +
   `nginx` (80→api) + optional `postgres`/`redis` behind the `infra` profile.
 - `infra/staging/docker-compose.yml` is a **STAGING/TEST contract ONLY**. It
-  builds the image from the repo Dockerfile, pins `liuhao-ai-os:staging`, sets
+  builds the image from the repo Dockerfile, pins `jarvis-ai-os:staging`, sets
   hard resource limits, a real `/v1/health` healthcheck, and contains **no real
   production secrets** (dev-only placeholders only).
 

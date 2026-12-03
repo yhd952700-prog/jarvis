@@ -46,9 +46,9 @@ import tempfile
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 ROOT = tempfile.mkdtemp(prefix="verify_agent_causal_")
-os.environ["LIUHAO_WORKSPACE_ROOT"] = ROOT
+os.environ["JARVIS_WORKSPACE_ROOT"] = ROOT
 os.environ["AUDIT_DB_PATH"] = os.path.join(ROOT, "audit.db")
-os.environ["LIUHAO_MEMORY_DB_PATH"] = os.path.join(ROOT, "memory.db")
+os.environ["JARVIS_MEMORY_DB_PATH"] = os.path.join(ROOT, "memory.db")
 
 from src.ai.agent_runtime import AgentRuntime  # noqa: E402
 from src.ai.lcore import LCore  # noqa: E402
@@ -81,7 +81,7 @@ def _run(tag, agent_ids=None, memory=None, poison=False):
     """Run GOAL in a fresh workspace; return an OUTCOME (label excluded)."""
     ws = os.path.join(ROOT, tag)
     os.makedirs(ws, exist_ok=True)
-    os.environ["LIUHAO_WORKSPACE_ROOT"] = ws
+    os.environ["JARVIS_WORKSPACE_ROOT"] = ws
 
     mem = memory or MemoryKernel()
     if poison:
@@ -196,7 +196,7 @@ def main():
     print("\n-- ARM 3: positive control (proves the harness can detect change) --")
     ws = os.path.join(ROOT, "arm3_control")
     os.makedirs(ws, exist_ok=True)
-    os.environ["LIUHAO_WORKSPACE_ROOT"] = ws
+    os.environ["JARVIS_WORKSPACE_ROOT"] = ws
     lcore = LCore(scope="L1", register_local_tools=True)
     rt = AgentRuntime(scope="L1", capability_executor=lcore.capability_executor(),
                       memory=shared)

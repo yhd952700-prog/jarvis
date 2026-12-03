@@ -1,4 +1,4 @@
-# 鎏灏（LIUHAO X）生产镜像 —— 单端口：一个进程同时服务 API 与驾驶舱。
+# 贾维斯生产镜像 —— 单端口：一个进程同时服务 API 与驾驶舱。
 #
 # 三个阶段：
 #   1. console   用 Node 构建驾驶舱前端（产物拷进运行镜像，容器里不需要 Node）
@@ -42,8 +42,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY requirements.txt .
 RUN pip install --no-cache-dir --user -r requirements.txt
 
-# 安装包本身（此前只装了 requirements.txt 的第三方依赖，liuhao-ai-os
-# 这个发行版从未被安装：容器里没有 dist-info，`pip show liuhao-ai-os`
+# 安装包本身（此前只装了 requirements.txt 的第三方依赖，jarvis-ai-os
+# 这个发行版从未被安装：容器里没有 dist-info，`pip show jarvis-ai-os`
 # 查无此包）。
 # --no-deps：依赖已由上一行按 requirements.txt 的锁定版本装好，这里只
 # 注册发行版本身，不再重新解析整条依赖树。
@@ -81,12 +81,12 @@ COPY --chown=app:app scripts/ ./scripts/
 #   src/kernels/plugin）不 import 它，但内核插件注册表的回退状态目录
 #   就是 <repo>/plugins（src/kernels/plugin/__init__.py 的
 #   _default_registry_dir）；此前镜像里只有下面那个 mkdir 建的空目录。
-# - core/、libs/：core/ai_employee 目前只有一个测试文件、libs/liuhao-core
+# - core/、libs/：core/ai_employee 目前只有一个测试文件、libs/jarvis-core
 #   是独立小库，二者今天都不被网关 import；随镜像发布是为了容器内的
 #   源码与仓库一致，而不是因为运行时需要它们 —— 别把"在镜像里"
 #   误读成"被加载了"。
 # - pyproject.toml：已安装发行版的元数据来源（版本、依赖声明），留在
-#   镜像里供 `pip show liuhao-ai-os` / 排障时核对。
+#   镜像里供 `pip show jarvis-ai-os` / 排障时核对。
 COPY --chown=app:app main.py ./main.py
 COPY --chown=app:app plugins/ ./plugins/
 COPY --chown=app:app core/ ./core/
@@ -112,8 +112,8 @@ COPY --chown=app:app alembic/ ./alembic/
 # 实测确认（2026-10-04）：用与 Dockerfile COPY 清单一致的目录复现，STEP3 即崩。
 # 之所以不把 error_types.py 移进 src/：本仓库 .pth 把 src/ 同时暴露为顶层包，
 # 移动会让 `import error_types` 与 `import src.error_types` 成为**两个不同的
-# 模块对象**，打断 LiuHao-O/packages/common 的 identity 断言
-# （tests/test_liuhao_packages_facade.py 断言 common.classify_error is
+# 模块对象**，打断 Jarvis-O/packages/common 的 identity 断言
+# （tests/test_jarvis_packages_facade.py 断言 common.classify_error is
 # error_types.classify_error）。保持单模块身份 + 随镜像发布，是风险最低的正解。
 # 防回归：tests/test_container_packaging_guard.py 会静态扫描 src/ 的仓库根级
 # 导入，并逐个核对本文件的 COPY 清单，漏掉即测试失败。
@@ -132,7 +132,7 @@ COPY --chown=app:app capability-registry.yaml ./capability-registry.yaml
 COPY --from=console --chown=app:app /console/dist/ ./apps/console/console/dist/
 
 # 运行期状态（身份库、SQLite）落在这里；由 compose 挂卷持久化。
-# /app/logs：config/logging.yaml 的 FileHandler 指向相对路径 logs/liuhao.log，
+# /app/logs：config/logging.yaml 的 FileHandler 指向相对路径 logs/jarvis.log，
 # 运行时 CWD 是 /app，即 /app/logs。该目录此前从未创建，且 /app 由 root 拥有、
 # 进程以 USER app 运行 ⇒ 容器启动即 PermissionError: '/app/logs' 并退出
 # （Build Verification 实测 state=exited, health=unhealthy）。日志是运行必需品，

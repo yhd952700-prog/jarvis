@@ -130,7 +130,7 @@ SCHEDULED_ONLY_GATES: dict[str, str] = {
         "Starts a real gateway process and walks the user's first-run path "
         "(blank data dir -> login -> POST /v1/models with a real vendor key -> "
         "test connection -> chat without restart -> hard restart with the same "
-        "data dir). It needs a real key (LIUHAO_E2E_API_KEY) and a built "
+        "data dir). It needs a real key (JARVIS_E2E_API_KEY) and a built "
         "console/dist, neither of which a per-push job on a fork PR can obtain. "
         "It therefore runs in .github/workflows/first-run-e2e.yml nightly and by "
         "hand; a missing key fails that workflow loudly rather than faking green. "
@@ -274,13 +274,13 @@ def _workflow_triggers(document: object) -> frozenset[str]:
 
 #: Branches on which work actually lands. A gate that cannot run on any of them
 #: protects nothing for us, however often it runs elsewhere. Overridable via
-#: ``LIUHAO_TARGET_BRANCHES`` so the check survives a branch rename without
+#: ``JARVIS_TARGET_BRANCHES`` so the check survives a branch rename without
 #: being silently weakened.
 DEFAULT_TARGET_BRANCHES = ("p36",)
 
 
 def _target_branches() -> frozenset[str]:
-    raw = os.environ.get("LIUHAO_TARGET_BRANCHES")
+    raw = os.environ.get("JARVIS_TARGET_BRANCHES")
     if raw is None:
         raw = ",".join(DEFAULT_TARGET_BRANCHES)
     return frozenset(part.strip() for part in raw.split(",") if part.strip())
@@ -312,10 +312,10 @@ def _default_branch() -> str | None:
     """The repository's default branch, or ``None`` when it cannot be resolved.
 
     Only needed to evaluate ``ref_name == github.event.repository.default_branch``
-    pins. ``LIUHAO_DEFAULT_BRANCH`` wins, so an environment where ``origin/HEAD``
+    pins. ``JARVIS_DEFAULT_BRANCH`` wins, so an environment where ``origin/HEAD``
     is unset is explicit rather than quietly changing the verdict.
     """
-    override = os.environ.get("LIUHAO_DEFAULT_BRANCH")
+    override = os.environ.get("JARVIS_DEFAULT_BRANCH")
     if override:
         return override.strip()
     try:

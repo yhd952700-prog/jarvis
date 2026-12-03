@@ -1,7 +1,7 @@
 """出站白名单（Owner 专属管理端点）。
 
 设计稿 net-guard-smart §4.2：Owner 白名单存在 ``data/net_guard_allowlist.json``
-（数据目录由 ``LIUHAO_DATA_DIR`` 决定，路径可用 ``LIUHAO_NET_GUARD_ALLOWLIST_FILE``
+（数据目录由 ``JARVIS_DATA_DIR`` 决定，路径可用 ``JARVIS_NET_GUARD_ALLOWLIST_FILE``
 覆盖），只 Owner 能改，上限 50 条，可设 ``expires_at`` 过期，改完不用重启。
 
 本模块只做管理面：校验 + 落盘 + 审计 + 刷新守卫缓存。放行判定本身在

@@ -31,8 +31,8 @@
  */
 
 const VERSION = 'CG-TW5qk';
-const SHELL_CACHE = `liuhao-shell-${VERSION}`;
-const ASSET_CACHE = `liuhao-asset-${VERSION}`;
+const SHELL_CACHE = `jarvis-shell-${VERSION}`;
+const ASSET_CACHE = `jarvis-asset-${VERSION}`;
 
 const SHELL_URLS = [
   '/',
@@ -65,7 +65,7 @@ function isLiveApi(pathname) {
 }
 
 /** 回退横幅：纯内联样式，不依赖任何外部资源（此时网络本来就不可用）。 */
-const OFFLINE_BANNER_ID = 'liuhao-offline-banner';
+const OFFLINE_BANNER_ID = 'jarvis-offline-banner';
 const OFFLINE_BANNER = `
 <div id="${OFFLINE_BANNER_ID}" role="alert" style="position:fixed;left:0;right:0;top:0;z-index:2147483647;display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:center;padding:12px 18px;background:#3b2020;color:#ffe9e6;border-bottom:1px solid #8a4444;box-shadow:0 2px 12px rgba(0,0,0,.45);font:14px/1.5 system-ui,-apple-system,'Segoe UI','Microsoft YaHei',sans-serif">
   <strong style="font-weight:600;color:#ffb4a8">本地服务未运行</strong>

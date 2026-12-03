@@ -250,9 +250,9 @@ class PropertyAdvisorSolution(BaseSolution):
                 "AI-powered real estate advisor solution with property search, "
                 "market analysis, investment analysis, and legal review."
             ),
-            author="LiuHao AI OS",
+            author="Jarvis AI OS",
             tags=["real-estate", "property", "investment", "market-analysis", "proptech"],
-            min_liuhao_version="1.0.0",
+            min_jarvis_version="1.0.0",
         )
 
     def _build_config_schema(self) -> None:

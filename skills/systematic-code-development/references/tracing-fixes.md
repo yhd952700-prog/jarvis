@@ -1,4 +1,4 @@
-# Tracing Fixes for LiuHao AI OS
+# Tracing Fixes for Jarvis AI OS
 
 ## AISpanAttributes Dual-Mode Access Pattern
 

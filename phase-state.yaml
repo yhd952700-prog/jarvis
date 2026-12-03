@@ -8,7 +8,7 @@ compliance_checks:
   - "Definition Lock §112: 9 Kernel implementations ✅ IMPLEMENTED (Capability, Event, Execution, Resource, Policy, Network, Trust, Evaluation + Context)"
   - "Phase 2 entry checks: P7 ✅ CONFIRMED, Three Documents ✅ APPROVED, Interface ✅ FINALIZED"
   - "Definition Lock §122: Hard gates ❌ INCOMPLETE — 0/5 authorities established"
-  - "Interface definition ✅ FINALIZED — liuhao-x-kernels-interface.md frozen"
+  - "Interface definition ✅ FINALIZED — jarvis-x-kernels-interface.md frozen"
   - "Security: bandit 0 HIGH, 40 LOW ✅ GOOD"
   - "Test readiness: 153 pytest + 94 vitest ✅ GOOD (documented)"
 blockers:

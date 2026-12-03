@@ -32,9 +32,9 @@ from src.upgrade.backups import is_protected_state_file
 def _keyed_store(tmp_path, monkeypatch) -> tuple[AuditStore, object]:
     """密钥模式强制开启，密钥文件放在本用例自己的目录里。"""
     key_path = tmp_path / "audit_chain.key"
-    monkeypatch.setenv("LIUHAO_AUDIT_CHAIN_KEY_MODE", "on")
-    monkeypatch.setenv("LIUHAO_AUDIT_CHAIN_KEY_FILE", str(key_path))
-    monkeypatch.delenv("LIUHAO_AUDIT_CHAIN_KEY", raising=False)
+    monkeypatch.setenv("JARVIS_AUDIT_CHAIN_KEY_MODE", "on")
+    monkeypatch.setenv("JARVIS_AUDIT_CHAIN_KEY_FILE", str(key_path))
+    monkeypatch.delenv("JARVIS_AUDIT_CHAIN_KEY", raising=False)
     monkeypatch.setattr(chain_key, "_cached_key", None)
     monkeypatch.setattr(chain_key, "_cache_loaded", False)
     store = AuditStore(str(tmp_path / "audit.db"))
@@ -112,14 +112,14 @@ def _patch_store(monkeypatch, store: AuditStore) -> None:
 def _mixed_store(tmp_path, monkeypatch) -> tuple[AuditStore, object]:
     """模拟 0.1.0 老用户升级：先 2 条无密钥，升级后 1 条带密钥。"""
     key_path = tmp_path / "audit_chain.key"
-    monkeypatch.setenv("LIUHAO_AUDIT_CHAIN_KEY_MODE", "off")
-    monkeypatch.setenv("LIUHAO_AUDIT_CHAIN_KEY_FILE", str(key_path))
-    monkeypatch.delenv("LIUHAO_AUDIT_CHAIN_KEY", raising=False)
+    monkeypatch.setenv("JARVIS_AUDIT_CHAIN_KEY_MODE", "off")
+    monkeypatch.setenv("JARVIS_AUDIT_CHAIN_KEY_FILE", str(key_path))
+    monkeypatch.delenv("JARVIS_AUDIT_CHAIN_KEY", raising=False)
     monkeypatch.setattr(chain_key, "_cached_key", None)
     monkeypatch.setattr(chain_key, "_cache_loaded", False)
     store = AuditStore(str(tmp_path / "audit.db"))
     _log(store, 2)
-    monkeypatch.setenv("LIUHAO_AUDIT_CHAIN_KEY_MODE", "on")
+    monkeypatch.setenv("JARVIS_AUDIT_CHAIN_KEY_MODE", "on")
     monkeypatch.setattr(chain_key, "_cached_key", None)
     monkeypatch.setattr(chain_key, "_cache_loaded", False)
     store.log_event(
@@ -293,7 +293,7 @@ def test_partial_downgrade_after_keyed_rows_is_never_green(tmp_path, monkeypatch
     _log(store, 2)
 
     # 运维显式关掉密钥模式（也可以是攻击者把新写入降级）。
-    monkeypatch.setenv("LIUHAO_AUDIT_CHAIN_KEY_MODE", "off")
+    monkeypatch.setenv("JARVIS_AUDIT_CHAIN_KEY_MODE", "off")
     monkeypatch.setattr(chain_key, "_cached_key", None)
     monkeypatch.setattr(chain_key, "_cache_loaded", False)
     _log(store, 2)
@@ -338,9 +338,9 @@ def test_downgraded_chain_cannot_be_whitewashed_by_one_keyed_append(
 def test_legacy_unkeyed_prefix_then_keyed_is_not_flagged(tmp_path, monkeypatch):
     """合法的“旧库迁移”不能被误判成降级：标记之前允许无密钥行。"""
     key_path = tmp_path / "audit_chain.key"
-    monkeypatch.setenv("LIUHAO_AUDIT_CHAIN_KEY_MODE", "off")
-    monkeypatch.setenv("LIUHAO_AUDIT_CHAIN_KEY_FILE", str(key_path))
-    monkeypatch.delenv("LIUHAO_AUDIT_CHAIN_KEY", raising=False)
+    monkeypatch.setenv("JARVIS_AUDIT_CHAIN_KEY_MODE", "off")
+    monkeypatch.setenv("JARVIS_AUDIT_CHAIN_KEY_FILE", str(key_path))
+    monkeypatch.delenv("JARVIS_AUDIT_CHAIN_KEY", raising=False)
     monkeypatch.setattr(chain_key, "_cached_key", None)
     monkeypatch.setattr(chain_key, "_cache_loaded", False)
 
@@ -349,7 +349,7 @@ def test_legacy_unkeyed_prefix_then_keyed_is_not_flagged(tmp_path, monkeypatch):
     assert [r["hash_alg"] for r in store.query_events(limit=10)] == [
         DEFAULT_HASH_ALG] * 2
 
-    monkeypatch.setenv("LIUHAO_AUDIT_CHAIN_KEY_MODE", "on")
+    monkeypatch.setenv("JARVIS_AUDIT_CHAIN_KEY_MODE", "on")
     monkeypatch.setattr(chain_key, "_cached_key", None)
     monkeypatch.setattr(chain_key, "_cache_loaded", False)
     event = store.log_event(
@@ -385,9 +385,9 @@ def test_prefix_tampered_before_upgrade_is_partial_not_ok(tmp_path, monkeypatch)
     校验能通过——但它的写入时真实性无法证明。状态必须是“部分可证明”，
     绝不能显示“完好”。"""
     key_path = tmp_path / "audit_chain.key"
-    monkeypatch.setenv("LIUHAO_AUDIT_CHAIN_KEY_MODE", "off")
-    monkeypatch.setenv("LIUHAO_AUDIT_CHAIN_KEY_FILE", str(key_path))
-    monkeypatch.delenv("LIUHAO_AUDIT_CHAIN_KEY", raising=False)
+    monkeypatch.setenv("JARVIS_AUDIT_CHAIN_KEY_MODE", "off")
+    monkeypatch.setenv("JARVIS_AUDIT_CHAIN_KEY_FILE", str(key_path))
+    monkeypatch.delenv("JARVIS_AUDIT_CHAIN_KEY", raising=False)
     monkeypatch.setattr(chain_key, "_cached_key", None)
     monkeypatch.setattr(chain_key, "_cache_loaded", False)
 
@@ -397,7 +397,7 @@ def test_prefix_tampered_before_upgrade_is_partial_not_ok(tmp_path, monkeypatch)
     _forge_entire_chain_unkeyed(store._db_path)
 
     # 升级：从下一条开始带密钥。
-    monkeypatch.setenv("LIUHAO_AUDIT_CHAIN_KEY_MODE", "on")
+    monkeypatch.setenv("JARVIS_AUDIT_CHAIN_KEY_MODE", "on")
     monkeypatch.setattr(chain_key, "_cached_key", None)
     monkeypatch.setattr(chain_key, "_cache_loaded", False)
     store.log_event(
@@ -488,7 +488,7 @@ def test_unreadable_key_degrades_and_still_appends(tmp_path, monkeypatch):
 
     store, key_path = _keyed_store(tmp_path, monkeypatch)
     _log(store, 2)
-    key_path.write_bytes(b"LIUHAO-AUDIT-CHAIN-KEY-DPAPI-1\nnot-valid-base64!!")
+    key_path.write_bytes(b"JARVIS-AUDIT-CHAIN-KEY-DPAPI-1\nnot-valid-base64!!")
     monkeypatch.setattr(chain_key, "_cached_key", None)
     monkeypatch.setattr(chain_key, "_cache_loaded", False)
 
@@ -520,9 +520,9 @@ def test_unwritable_key_path_does_not_block_writes_or_startup(
     blocker = tmp_path / "blocker"
     blocker.write_text("not a directory", encoding="utf-8")
     key_path = blocker / "audit_chain.key"
-    monkeypatch.setenv("LIUHAO_AUDIT_CHAIN_KEY_MODE", "on")
-    monkeypatch.setenv("LIUHAO_AUDIT_CHAIN_KEY_FILE", str(key_path))
-    monkeypatch.delenv("LIUHAO_AUDIT_CHAIN_KEY", raising=False)
+    monkeypatch.setenv("JARVIS_AUDIT_CHAIN_KEY_MODE", "on")
+    monkeypatch.setenv("JARVIS_AUDIT_CHAIN_KEY_FILE", str(key_path))
+    monkeypatch.delenv("JARVIS_AUDIT_CHAIN_KEY", raising=False)
     monkeypatch.setattr(chain_key, "_cached_key", None)
     monkeypatch.setattr(chain_key, "_cache_loaded", False)
 
@@ -548,12 +548,12 @@ def test_unwritable_key_path_does_not_block_writes_or_startup(
 # --------------------------------------------------------------------------- #
 
 def test_production_defaults_to_keyed_chain(tmp_path, monkeypatch):
-    for name in ("LIUHAO_ENV", "ENV"):
+    for name in ("JARVIS_ENV", "ENV"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("APP_ENV", "production")
-    monkeypatch.delenv("LIUHAO_AUDIT_CHAIN_KEY_MODE", raising=False)
-    monkeypatch.setenv("LIUHAO_AUDIT_CHAIN_KEY_FILE", str(tmp_path / "k.key"))
-    monkeypatch.delenv("LIUHAO_AUDIT_CHAIN_KEY", raising=False)
+    monkeypatch.delenv("JARVIS_AUDIT_CHAIN_KEY_MODE", raising=False)
+    monkeypatch.setenv("JARVIS_AUDIT_CHAIN_KEY_FILE", str(tmp_path / "k.key"))
+    monkeypatch.delenv("JARVIS_AUDIT_CHAIN_KEY", raising=False)
     monkeypatch.setattr(chain_key, "_cached_key", None)
     monkeypatch.setattr(chain_key, "_cache_loaded", False)
 
@@ -566,10 +566,10 @@ def test_production_defaults_to_keyed_chain(tmp_path, monkeypatch):
 
 
 def test_development_defaults_to_unkeyed_chain(tmp_path, monkeypatch):
-    for name in ("APP_ENV", "LIUHAO_ENV", "ENV"):
+    for name in ("APP_ENV", "JARVIS_ENV", "ENV"):
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.delenv("LIUHAO_AUDIT_CHAIN_KEY_MODE", raising=False)
-    monkeypatch.setenv("LIUHAO_AUDIT_CHAIN_KEY_FILE", str(tmp_path / "k.key"))
+    monkeypatch.delenv("JARVIS_AUDIT_CHAIN_KEY_MODE", raising=False)
+    monkeypatch.setenv("JARVIS_AUDIT_CHAIN_KEY_FILE", str(tmp_path / "k.key"))
     monkeypatch.setattr(chain_key, "_cached_key", None)
     monkeypatch.setattr(chain_key, "_cache_loaded", False)
 
@@ -588,8 +588,8 @@ def test_development_defaults_to_unkeyed_chain(tmp_path, monkeypatch):
 def test_default_retention_days_is_ninety(monkeypatch, tmp_path):
     from src.kernels.audit import _retention_settings
 
-    monkeypatch.delenv("LIUHAO_AUDIT_RETENTION_DAYS", raising=False)
-    monkeypatch.setenv("LIUHAO_AUDIT_RETENTION_ENABLED", "1")
+    monkeypatch.delenv("JARVIS_AUDIT_RETENTION_DAYS", raising=False)
+    monkeypatch.setenv("JARVIS_AUDIT_RETENTION_ENABLED", "1")
     settings = _retention_settings()
     assert settings["days"] == 90
     assert settings["min_keep"] >= 1

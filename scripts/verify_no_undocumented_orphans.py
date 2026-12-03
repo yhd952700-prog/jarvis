@@ -53,7 +53,7 @@ SKIP_DIR_PARTS = {
     ".git", ".mypy_cache", ".pytest_cache", "site-packages",
 }
 #: Directories whose contents count as "code that could import something".
-SCAN_DIRS = ("src", "tests", "scripts", "apps", "LiuHao-O", "configs", "alembic")
+SCAN_DIRS = ("src", "tests", "scripts", "apps", "Jarvis-O", "configs", "alembic")
 #: Only these extensions are treated as part of the reference corpus.  Docs are
 #: deliberately excluded: a mention in prose is not a call site.
 SCAN_SUFFIXES = {".py", ".yml", ".yaml", ".json", ".toml", ".cfg", ".ini"}

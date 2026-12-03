@@ -6,9 +6,9 @@
 入口：
 
 * `src/workers/runner.py` —— 消费队列的 worker（对应 supervisor 的
-  `liuhao-worker`）。
+  `jarvis-worker`）。
 * `src/workers/scheduler.py` —— 周期投递的调度器（对应
-  `liuhao-scheduler`）。
+  `jarvis-scheduler`）。
 
 默认 broker 是 SQLite（单机多进程可用，不要求 Redis/Postgres）。
 

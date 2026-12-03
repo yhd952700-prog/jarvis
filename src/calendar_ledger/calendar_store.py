@@ -49,7 +49,7 @@ def _store_path() -> Path:
         resolve_store_path(
             "calendar.db",
             data_dir() / "calendar.db",
-            env_var="LIUHAO_CALENDAR_DB",
+            env_var="JARVIS_CALENDAR_DB",
         )
     )
 

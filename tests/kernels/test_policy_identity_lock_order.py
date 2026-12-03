@@ -31,13 +31,13 @@ _JOIN_TIMEOUT = 20.0
 
 @pytest.fixture
 def isolated_kernels(tmp_path, monkeypatch):
-    monkeypatch.setenv("LIUHAO_WORKSPACE_ROOT", str(tmp_path))
-    monkeypatch.setenv("LIUHAO_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("JARVIS_WORKSPACE_ROOT", str(tmp_path))
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("AUDIT_DB_PATH", str(tmp_path / "audit.db"))
-    monkeypatch.setenv("LIUHAO_HUMAN_IDENTITIES_BACKEND", "file")
-    monkeypatch.setenv("LIUHAO_HUMAN_IDENTITIES_FILE", str(tmp_path / "humans.json"))
-    monkeypatch.setenv("LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY", "lock-order-test-key")
-    monkeypatch.setenv("LIUHAO_ENV", "development")
+    monkeypatch.setenv("JARVIS_HUMAN_IDENTITIES_BACKEND", "file")
+    monkeypatch.setenv("JARVIS_HUMAN_IDENTITIES_FILE", str(tmp_path / "humans.json"))
+    monkeypatch.setenv("JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY", "lock-order-test-key")
+    monkeypatch.setenv("JARVIS_ENV", "development")
 
     import src.kernels.audit as audit_module
     import src.kernels.identity as identity_module
@@ -79,7 +79,7 @@ def test_member_creation_and_policy_evaluation_do_not_deadlock(isolated_kernels)
         try:
             for _ in range(30):
                 evaluate_policy_simple(
-                    actor={"type": "service", "principal": "liuhao-internal-service"},
+                    actor={"type": "service", "principal": "jarvis-internal-service"},
                     action={"name": "policy.evaluate", "risk_level": "LOW"},
                 )
                 progress["eval"] += 1

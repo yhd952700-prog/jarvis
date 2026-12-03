@@ -13,7 +13,7 @@
 避免用估算值误伤。
 
 用法（需要有一个可访问的已发布实例）：
-  LIUHAO_AUDIT_BASE=http://127.0.0.1:8099/ python scripts/ops/audit_console_readability.py
+  JARVIS_AUDIT_BASE=http://127.0.0.1:8099/ python scripts/ops/audit_console_readability.py
 退出码 0 = 无违规；1 = 有违规或渲染异常；2 = 环境不可用（找不到浏览器 / 连不上服务）。
 """
 
@@ -40,12 +40,12 @@ except ImportError:  # pragma: no cover
 ROOT = Path(__file__).resolve().parents[2]
 NAV_TS = ROOT / "apps" / "console" / "console" / "src" / "lib" / "nav.ts"
 
-BASE = os.environ.get("LIUHAO_AUDIT_BASE", "http://127.0.0.1:8099/")
-PRINCIPAL = os.environ.get("LIUHAO_AUDIT_PRINCIPAL", "ceo")
-SECRET = os.environ.get("LIUHAO_AUDIT_SECRET", "Boss-Console-Demo-2026")
-CDP_PORT = int(os.environ.get("LIUHAO_AUDIT_CDP_PORT", "9344"))
-OUT = Path(os.environ.get("LIUHAO_AUDIT_OUT", r"D:\WorkBuddyFiles\screenshots\audit"))
-PROFILE = Path(os.environ.get("LIUHAO_AUDIT_PROFILE", r"D:\cache\temp\cdp-audit-profile"))
+BASE = os.environ.get("JARVIS_AUDIT_BASE", "http://127.0.0.1:8099/")
+PRINCIPAL = os.environ.get("JARVIS_AUDIT_PRINCIPAL", "ceo")
+SECRET = os.environ.get("JARVIS_AUDIT_SECRET", "Boss-Console-Demo-2026")
+CDP_PORT = int(os.environ.get("JARVIS_AUDIT_CDP_PORT", "9344"))
+OUT = Path(os.environ.get("JARVIS_AUDIT_OUT", r"D:\WorkBuddyFiles\screenshots\audit"))
+PROFILE = Path(os.environ.get("JARVIS_AUDIT_PROFILE", r"D:\cache\temp\cdp-audit-profile"))
 # Chrome 启动日志统一落盘（CI 上 /tmp/audit-out，会被 failure 时上传），避免 stdout 被吞。
 CHROME_LOG = OUT / "chrome.log"
 
@@ -263,7 +263,7 @@ async def run() -> int:
     keys = page_keys()
     browser = find_chromium()
     if not browser:
-        print("找不到 Chromium/Chrome。设 LIUHAO_AUDIT_BROWSER 或安装 playwright chromium。", file=sys.stderr)
+        print("找不到 Chromium/Chrome。设 JARVIS_AUDIT_BROWSER 或安装 playwright chromium。", file=sys.stderr)
         return 2
     if not reachable(BASE):
         print(f"服务不可达：{BASE}", file=sys.stderr)
@@ -285,7 +285,7 @@ async def run() -> int:
         "--disable-dev-shm-usage", "--disable-gpu",
     ]
     # 仅在 CI runner（用户命名空间 / AppArmor 受限）上显式解除沙箱；本地默认保留沙箱。
-    if os.environ.get("LIUHAO_AUDIT_NO_SANDBOX") == "1":
+    if os.environ.get("JARVIS_AUDIT_NO_SANDBOX") == "1":
         chrome_args.append("--no-sandbox")
     chrome_args.append("about:blank")
     # Chrome stdout/stderr 落盘而非丢弃：连不上 CDP 时可读日志诊断（见 report_cdp_failure）。
@@ -312,7 +312,7 @@ async def run() -> int:
             logged_in = await evaluate(ws, "!!document.querySelector('.os-app')")
             print(f"登录状态：{'已登录' if logged_in else '未登录（将按未登录渲染审计）'}")
             # 清掉手动覆盖，保证审计的是各形态的默认主题
-            await evaluate(ws, "localStorage.removeItem('liuhao.mode'); localStorage.removeItem('liuhao.theme')")
+            await evaluate(ws, "localStorage.removeItem('jarvis.mode'); localStorage.removeItem('jarvis.theme')")
 
             for mode, w, h, dpr, mobile in MODES:
                 await cmd(ws, "Emulation.setDeviceMetricsOverride", {
@@ -342,7 +342,7 @@ async def run() -> int:
                     if bad or problems:
                         await shot(ws, OUT / f"{mode}-{key}.png")
 
-            await evaluate(ws, "localStorage.removeItem('liuhao.mode'); localStorage.removeItem('liuhao.theme')")
+            await evaluate(ws, "localStorage.removeItem('jarvis.mode'); localStorage.removeItem('jarvis.theme')")
     finally:
         # 若 Chrome 已自行退出（如沙箱受限），不要再 terminate，避免 ProcessLookupError。
         if chrome.poll() is None:
@@ -397,7 +397,7 @@ LOGIN = """
 
 
 def find_chromium() -> Path | None:
-    override = os.environ.get("LIUHAO_AUDIT_BROWSER")
+    override = os.environ.get("JARVIS_AUDIT_BROWSER")
     if override and Path(override).exists():
         return Path(override)
     local = os.environ.get("LOCALAPPDATA")
@@ -416,7 +416,7 @@ def find_chromium() -> Path | None:
             return Path(candidate)
     # Linux: Playwright-installed Chromium (Chrome for Testing lives under
     # chrome-linux64/; older builds under chrome-linux/). Covers CI/loopback
-    # runs where LIUHAO_AUDIT_BROWSER is not supplied.
+    # runs where JARVIS_AUDIT_BROWSER is not supplied.
     base = Path.home() / ".cache" / "ms-playwright"
     if base.exists():
         for pattern in ("chromium-*/chrome-linux64/chrome",

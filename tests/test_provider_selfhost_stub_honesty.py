@@ -20,7 +20,7 @@
 修复后语义（本文件守护）
 ------------------------
 * 未显式 opt-in 模拟时，三个方法**抛** :class:`ProviderNotConfiguredError`（fail-closed）；
-* 显式 opt-in（``LIUHAO_ALLOW_SIMULATED_EXECUTION=1``，复用仓库既有契约，不另发明机制）
+* 显式 opt-in（``JARVIS_ALLOW_SIMULATED_EXECUTION=1``，复用仓库既有契约，不另发明机制）
   时，返回的载荷必须带 ``simulated=True``，且**不得**再冒充真实型号名；
 * ``health_check()`` 在任何情况下都**不得**返回 ``"healthy"``，并给出机器可读原因
   （``reason="not_configured"``）与可行动的下一步。
@@ -44,7 +44,7 @@ from src.providers.llm_base import ProviderNotConfiguredError
 from src.providers.registry import get_provider
 from src.providers.self_host import SelfHostProvider
 
-_OPT_IN = "LIUHAO_ALLOW_SIMULATED_EXECUTION"
+_OPT_IN = "JARVIS_ALLOW_SIMULATED_EXECUTION"
 
 
 @pytest.fixture

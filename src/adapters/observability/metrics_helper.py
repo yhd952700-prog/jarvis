@@ -1,4 +1,4 @@
-"""[LEGACY / NOT WIRED] Structured metrics helper for LiuHao AI OS.
+"""[LEGACY / NOT WIRED] Structured metrics helper for Jarvis AI OS.
 
 ⚠️ 接线状态（2026-09-13 评审核实）：本模块**未接入运行时**。
 全仓没有任何 src/gateway/ 或 src/ai/ 模块 import 它；唯一的同目录引用来自

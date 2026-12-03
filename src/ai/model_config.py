@@ -18,8 +18,8 @@
 
 密钥来源（按优先级）：
 
-1. ``LIUHAO_MODEL_CONFIG_KEY``：任意长度口令，内部用 SHA-256 派生 32 字节密钥；
-2. ``LIUHAO_MODEL_CONFIG_KEY_FILE`` 指向的密钥文件（默认 ``data/model_config.key``）：
+1. ``JARVIS_MODEL_CONFIG_KEY``：任意长度口令，内部用 SHA-256 派生 32 字节密钥；
+2. ``JARVIS_MODEL_CONFIG_KEY_FILE`` 指向的密钥文件（默认 ``data/model_config.key``）：
    首次保存密钥时自动生成，权限 0600；文件不存在且需要加密时创建。
 
 没有密钥就无法加密，此时**拒绝保存带密钥的配置**（fail-closed），而不是把
@@ -27,7 +27,7 @@
 
 路径：
 
-* ``LIUHAO_MODEL_CONFIG_DB``（默认 ``data/model_registry.sqlite3``，已被 ``data/``
+* ``JARVIS_MODEL_CONFIG_DB``（默认 ``data/model_registry.sqlite3``，已被 ``data/``
   忽略规则覆盖）
 """
 from __future__ import annotations
@@ -55,13 +55,13 @@ from ..security.encryption import (
     wrap_machine_bound,
 )
 
-logger = logging.getLogger("liuhao.ai.model_config")
+logger = logging.getLogger("jarvis.ai.model_config")
 
-MODEL_CONFIG_DB_ENV = "LIUHAO_MODEL_CONFIG_DB"
-MODEL_CONFIG_KEY_ENV = "LIUHAO_MODEL_CONFIG_KEY"
-MODEL_CONFIG_KEY_FILE_ENV = "LIUHAO_MODEL_CONFIG_KEY_FILE"
+MODEL_CONFIG_DB_ENV = "JARVIS_MODEL_CONFIG_DB"
+MODEL_CONFIG_KEY_ENV = "JARVIS_MODEL_CONFIG_KEY"
+MODEL_CONFIG_KEY_FILE_ENV = "JARVIS_MODEL_CONFIG_KEY_FILE"
 #: 设为 0/off 时跳过"旧 .env 配置迁移"（测试用；生产保持默认开启）。
-MODEL_CONFIG_MIGRATE_ENV = "LIUHAO_MODEL_CONFIG_MIGRATE"
+MODEL_CONFIG_MIGRATE_ENV = "JARVIS_MODEL_CONFIG_MIGRATE"
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_DB_PATH = _REPO_ROOT / "data" / "model_registry.sqlite3"
@@ -153,12 +153,12 @@ _VENDOR_BY_HOST = {
     "api.x.ai": "xai",
     # Muse Wonder（A2a 第 2 项，仅展示映射，未拿真 Key 实测）：已进预设，
     # 但与 Grok 同例，未进 TRUSTED_VENDOR_HOSTS、未进 egress 登记表；
-    # 正式“已验证”仍需 Joseph 的真 Key 实测后由后续步骤一起补。
+    # 正式“已验证”仍需 Hughes 的真 Key 实测后由后续步骤一起补。
     "api.meta.ai": "meta",
     # 杰夫AI（A3，仅展示映射，未验证可用）：已进预设，与 Grok / Muse Wonder
     # 同例，未进 TRUSTED_VENDOR_HOSTS、未进 egress 登记表；沙箱实测
     # jiefuai.cc 回 401、jiefuai.vip 连不上，但沙箱解析到内网段、结论不一定准，
-    # 正式“已验证”仍需 Joseph 在真 Windows 电脑上实测。
+    # 正式“已验证”仍需 Hughes 在真 Windows 电脑上实测。
     "jiefuai.cc": "jiefuai",
 }
 
@@ -349,7 +349,7 @@ def _usable(
     ``allow_owners`` 是 ``KeyScope.allow_owners`` 的原样传入：根账号包含自己、
     空归属历史模型；成员只有自己。``None`` 表示不追加收窄
     （进程内部 / 旧调用方）。旧的“共享授权”口径已彻底移除
-    （Joseph 2026-11-14 亲口定，2026-11-15 清掉开关）：没有任何授权能
+    （Hughes 2026-11-14 亲口定，2026-11-15 清掉开关）：没有任何授权能
     让一个账号用上别人的 Key。
     """
     if not _visible(owner, visible_to, allow_unowned):
@@ -613,8 +613,8 @@ class ModelConfigStore:
 
         落盘形态用**显式版本头**区分，不再靠长度猜：
 
-        * ``LIUHAO-DPAPI-1:`` + DPAPI(CurrentUser) 密文 —— Windows 正式形态；
-        * ``LIUHAO-RAW-1:`` + 原文 —— 仅非 Windows 开发/CI 的显式降级；
+        * ``JARVIS-DPAPI-1:`` + DPAPI(CurrentUser) 密文 —— Windows 正式形态；
+        * ``JARVIS-RAW-1:`` + 原文 —— 仅非 Windows 开发/CI 的显式降级；
         * 无版本头 —— 升级前的历史形态，读取时自动迁移（失败不阻断启动）。
 
         历史形态的语义固定为：32 字节原样使用；32 字节 + 换行去换行；
@@ -1063,7 +1063,7 @@ class ModelConfigStore:
         path = Path(self._key_path)
         if path.exists():
             return True
-        # nosemgrep: liuhao-swallow-exception-return-success
+        # nosemgrep: jarvis-swallow-exception-return-success
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
             payload = wrap_machine_bound(bytes(raw), purpose=KEY_DPAPI_PURPOSE)

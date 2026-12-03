@@ -10,9 +10,9 @@
 让每个进程用同一把。本文件把契约钉死，覆盖：
 
 1. 没配 env 时**保持原行为**（逐进程密钥）并**出 WARNING**（不静默）；
-2. ``LIUHAO_JWT_SECRET`` 配了 ⇒ 跨「重启」的令牌仍有效（同一密钥可复现）；
+2. ``JARVIS_JWT_SECRET`` 配了 ⇒ 跨「重启」的令牌仍有效（同一密钥可复现）；
 3. 令牌**确实**由 env 密钥决定（换密钥 ⇒ 旧令牌被拒，证明不是碰巧）；
-4. 非对称 PEM 对（``LIUHAO_JWT_PRIVATE_KEY``/``_PUBLIC_KEY``）可用；
+4. 非对称 PEM 对（``JARVIS_JWT_PRIVATE_KEY``/``_PUBLIC_KEY``）可用；
 5. 自相矛盾的配置**响亮失败**（对称密钥配 RS 算法 / 只给一把 PEM）。
 """
 
@@ -26,8 +26,8 @@ import src.security.jwt_handler as jwt_mod
 from src.security import get_jwt_handler
 
 #: 一把足够长的固定密钥：测试要的是「同一把密钥可复现」，不是强度。
-SECRET_A = "liuhao-test-secret-A-0123456789-abcdefghijklmnop"
-SECRET_B = "liuhao-test-secret-B-0123456789-abcdefghijklmnop"
+SECRET_A = "jarvis-test-secret-A-0123456789-abcdefghijklmnop"
+SECRET_B = "jarvis-test-secret-B-0123456789-abcdefghijklmnop"
 
 
 @pytest.fixture

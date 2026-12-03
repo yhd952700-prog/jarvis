@@ -168,7 +168,7 @@ def _model_failure(exc: BaseException) -> Dict[str, Any]:
     elif isinstance(exc, TimeoutError):
         error = (
             f"默认模型调用超时：{exc}。请检查模型服务，或调大 "
-            "LIUHAO_LLM_TOOL_TIMEOUT_SECONDS 后重试。"
+            "JARVIS_LLM_TOOL_TIMEOUT_SECONDS 后重试。"
         )
     else:
         error = (
@@ -777,7 +777,7 @@ def register_default_local_tools(
     Args:
         registry: target registry.
         root: workspace root for the file-write tool. Defaults to
-            :func:`workspace_root` (env ``LIUHAO_WORKSPACE_ROOT``).
+            :func:`workspace_root` (env ``JARVIS_WORKSPACE_ROOT``).
     """
     # Already registered — keep it simple and idempotent.
     if registry.get("local_python_compute") is None:
@@ -810,7 +810,7 @@ def register_default_local_tools(
             name="Local Workspace File Write",
             version="1.0.0",
             description=(
-                "Write a file inside the LIUHAO workspace. Requires `path` "
+                "Write a file inside the JARVIS workspace. Requires `path` "
                 "(relative to the workspace root) and `content`. The path is "
                 "realpath-resolved and must stay inside the workspace root — "
                 "traversal (`..`, absolute paths, symlinks pointing outward) is "

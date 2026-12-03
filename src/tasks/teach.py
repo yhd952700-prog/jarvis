@@ -53,7 +53,7 @@ from src.tasks.routines import (
 
 logger = logging.getLogger(__name__)
 
-TEACH_ENV_VAR = "LIUHAO_TEACH_DB"
+TEACH_ENV_VAR = "JARVIS_TEACH_DB"
 
 # ── 与 EXEC 线写死的事件契约 ─────────────────────────────────────
 EVENT_KINDS = (

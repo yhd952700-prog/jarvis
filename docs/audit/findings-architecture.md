@@ -1,6 +1,6 @@
 # 架构域只读深度体检报告（findings-architecture）
 
-- 审计对象：`d:\LiuHao-AI-OS`
+- 审计对象：`d:\Jarvis-AI-OS`
 - 审计时间：2026-11-08
 - 审计范围：`src/**`、`apps/**`、`scripts/**`（Python 739 个文件全部解析成功；前端 `apps/console` 抽查）
 - 审计方式：AST 静态分析 + Tarjan SCC 环检测 + 仓库自带守卫脚本 + 真实 import 探针 + 定点复现
@@ -373,7 +373,7 @@ graph TD
 
 - 编号：ARCH-16
 - 模块：`src/gateway`、`src/desktop`
-- 文件:行号：`src/gateway/main.py:1477` `port=int((os.environ.get("PORT") or "8080")...)`；`src/gateway/__main__.py:14`；`src/desktop/probe.py:162`（`pick_port(preferred=8080)`）、`:278`（`range(8080, 8090)`）；`src/desktop/service.py:139`（显式 `--port` > `LIUHAO_API_PORT` > 持久化 > 8080）
+- 文件:行号：`src/gateway/main.py:1477` `port=int((os.environ.get("PORT") or "8080")...)`；`src/gateway/__main__.py:14`；`src/desktop/probe.py:162`（`pick_port(preferred=8080)`）、`:278`（`range(8080, 8090)`）；`src/desktop/service.py:139`（显式 `--port` > `JARVIS_API_PORT` > 持久化 > 8080）
 - 表现：默认端口在网关与桌面探测器中重复写死；探测范围限定 8080-8090；部署清单 `src/deployment/models.py:49/124` 也写死 8080:8080。
 - 是否复现：已复现（静态）。
 - 根因：桌面优先的本地部署假设，端口未作为一等配置贯穿。
@@ -381,7 +381,7 @@ graph TD
 - 安全或数据风险：低到中。错误的端口发现可能连到别的服务。
 - 修复方案：端口配置统一由 `ConfigManager`/服务描述符提供；探测范围与后备端口来自配置；部署清单模板化。
 - 需要改的文件：`src/gateway/main.py`、`src/gateway/__main__.py`、`src/desktop/probe.py`（只读审计，改动需该工作流）、`src/desktop/service.py`、`src/deployment/models.py`。
-- 验证方法：`LIUHAO_API_PORT=0` 随机端口启动 + 桌面发现成功；端口占用时自动切换测试。
+- 验证方法：`JARVIS_API_PORT=0` 随机端口启动 + 桌面发现成功；端口占用时自动切换测试。
 - 等级：P3
 - 状态：OPEN
 
@@ -389,7 +389,7 @@ graph TD
 
 - 编号：ARCH-17
 - 模块：`src/gateway`、`src/automation`、`src/distribution`
-- 文件:行号：`src/gateway/chat.py:266` `_sessions: Dict[str, LiuHaoAssistant] = {}`；`src/automation/sessions.py:566` `self._sessions = {}`；`src/distribution/bus_backends.py:153` “进程内队列后端（单进程 pub/sub + 队列语义）”；`src/desktop/service.py:40` 实例锁（`src/common/instance_lock.py`）
+- 文件:行号：`src/gateway/chat.py:266` `_sessions: Dict[str, JarvisAssistant] = {}`；`src/automation/sessions.py:566` `self._sessions = {}`；`src/distribution/bus_backends.py:153` “进程内队列后端（单进程 pub/sub + 队列语义）”；`src/desktop/service.py:40` 实例锁（`src/common/instance_lock.py`）
 - 表现：会话状态与自动化会话保存在进程内；分布式总线默认有进程内后端；桌面通过实例锁保证单实例。多进程/多 worker 下会话不共享、事件不跨进程、锁竞争。
 - 是否复现：已复现（静态）。
 - 根因：产品定位为本地单用户桌面，单进程是明确设计而非遗漏；但代码没有把“单进程”声明为运行约束。
@@ -443,7 +443,7 @@ graph TD
   3. **生产零 import**：`src/errors/**`（仅自身 `__init__` 与 2 个测试）；`src/ai/model_router.py`（全仓代码引用仅自身）；根 `error_types.py`（仅通过仓库根隐式 import，被 6 处生产代码使用）
   4. **影子入口**：根 `main.py`（`MetricsApplication` CLI，文档仍写 `python main.py health`），与 `src.gateway.main:app` 并行存在
 - 零调用的判定方法（本报告实际执行了三层）：
-  1. **静态 import 可达性**：从生产入口（`src.gateway.main:app`、`scripts.start_liuhao.py`、`src.desktop.__main__`）做 AST 反向可达；不被任何生产模块 import 即进入候选。
+  1. **静态 import 可达性**：从生产入口（`src.gateway.main:app`、`scripts.start_jarvis.py`、`src.desktop.__main__`）做 AST 反向可达；不被任何生产模块 import 即进入候选。
   2. **仓库自带引用扫描**：`python scripts/verify_no_undocumented_orphans.py` → 输出 5 零引用 / 40 仅测试可达 / 5 条登记过期；退出码 0。
   3. **逐符号调用点计数**：`python scripts/verify_zero_caller_decision_functions.py --sample 0` → 1102 个决策型公开函数，211 个零引用，其中 76 个无假阳性信号；脚本自报 64% 误报率，故只作为候选集。
   4. **运行期覆盖（未做）**：本轮没有跑全量测试/采集新 `.coverage`，因此不能声称“运行期从未执行”。上表结论均为静态可达性结论。

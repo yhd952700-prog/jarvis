@@ -7,7 +7,7 @@
 继续占着端口、继续持有单实例锁。用户再双击时只会看到"已经在运行（pid=…）"，
 却找不到那个窗口去关它。
 
-父进程在拉起网关时把自己的 pid 传进来（``LIUHAO_PARENT_PID``）；这里用
+父进程在拉起网关时把自己的 pid 传进来（``JARVIS_PARENT_PID``）；这里用
 ``psutil`` 等待父进程退出，一旦退出就请求 uvicorn 优雅停机。没有父进程信息
 时（手动 ``python -m src.gateway``、测试、系统服务）什么都不做。
 """
@@ -18,7 +18,7 @@ import os
 import threading
 from typing import Any, Callable
 
-PARENT_PID_ENV = "LIUHAO_PARENT_PID"
+PARENT_PID_ENV = "JARVIS_PARENT_PID"
 
 
 def watch_parent(
@@ -68,7 +68,7 @@ def watch_parent(
                 break
         _stop()
 
-    thread = threading.Thread(target=_run, name="liuhao-parent-watch", daemon=True)
+    thread = threading.Thread(target=_run, name="jarvis-parent-watch", daemon=True)
     thread.start()
     return thread
 

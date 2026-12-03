@@ -1,6 +1,6 @@
 # 长稳与并发 2 小时 soak 报告
 
-日期：2026-11-07　实例：`D:\cache\temp\liuhao-soak\main2`（隔离数据目录 + 独立端口 55351）
+日期：2026-11-07　实例：`D:\cache\temp\jarvis-soak\main2`（隔离数据目录 + 独立端口 55351）
 
 ## 0. 结论速览
 
@@ -147,8 +147,8 @@
 
 ### 6.2 logs 轮转
 
-- 前 85 分钟（我自己的隔离进程）`run/logs/liuhao.log` 从 0.36KB 线性长到 **7.79MB**（+4.8MB/h），未出现 `.1` 备份 —— **本轮的隔离目录没有跑到 10MiB 阈值**（约 2h 会到）。
-- 90 分钟后失真：`6a2e361e`（提交时间 01:19:58，工作树更早已落地）把相对日志路径解析到数据目录，而我的隔离 env 只设了 `LIUHAO_INSTANCE_ROOT`，没设 `LIUHAO_LOG_DIR`；第 4 次启动（01:14:54）起文件日志写到了真实 `%LOCALAPPDATA%\LiuHao\data\logs\liuhao.log`。这是我这一侧隔离设置的缺口（不是产品缺陷），也导致 `logs_bytes` 从 90 分钟起冻结在 7.79MB。**需要登记：隔离脚本必须显式设置 `LIUHAO_LOG_DIR`。**
+- 前 85 分钟（我自己的隔离进程）`run/logs/jarvis.log` 从 0.36KB 线性长到 **7.79MB**（+4.8MB/h），未出现 `.1` 备份 —— **本轮的隔离目录没有跑到 10MiB 阈值**（约 2h 会到）。
+- 90 分钟后失真：`6a2e361e`（提交时间 01:19:58，工作树更早已落地）把相对日志路径解析到数据目录，而我的隔离 env 只设了 `JARVIS_INSTANCE_ROOT`，没设 `JARVIS_LOG_DIR`；第 4 次启动（01:14:54）起文件日志写到了真实 `%LOCALAPPDATA%\Jarvis\data\logs\jarvis.log`。这是我这一侧隔离设置的缺口（不是产品缺陷），也导致 `logs_bytes` 从 90 分钟起冻结在 7.79MB。**需要登记：隔离脚本必须显式设置 `JARVIS_LOG_DIR`。**
 - 关于"日志超过 10MiB / 丢记录"：按**修复前**行为解释——`config/logging.yaml` 每个通道用标准库 `RotatingFileHandler`（10MB × 5 备份），Windows 上多进程同时持有时 rename 失败（共享冲突），该条记录被丢弃且文件继续增长、越过 10MiB。本轮没有复现到 10MiB 轮转节点（原因见上），因此不补造实测；**修复后的多进程安全验证结果由 `6a2e361e` 那一路给出**，我这里只确认本进程链上 0 条 `persist failed` / 0 条 Traceback / 0 条 ERROR（121 条 WARNING 中主要是 JWT 密钥长度提示）。
 
 ### 6.3 DB 是否无界膨胀
@@ -160,7 +160,7 @@
 ### 6.4 为什么会"越来越卡"（回归证据）
 
 - `/v1/audit/verify`：p50 271 → 2532ms（**9.3 倍**），每 15 分钟窗口的 p50 依次为 271/569/818/1100/1395/1671/2010/2312/2532ms，条目数同步从 1.3 万涨到 4.6 万；斜率 +19ms/min。按线性外推，24h ~28s、48h ~55s/次。
-- `POST /v1/goals` p50 284 → 954ms（+5.83ms/min），`/v1/goals/assign` 303 → 957ms（+5.80ms/min），与 `liuhao_goals.json` 从 0.17MB 涨到 4.96MB 同步；写路径是"文件锁 + 读全量 → 合并 → 整文件 `os.replace`"，成本随文件增长。
+- `POST /v1/goals` p50 284 → 954ms（+5.83ms/min），`/v1/goals/assign` 303 → 957ms（+5.80ms/min），与 `jarvis_goals.json` 从 0.17MB 涨到 4.96MB 同步；写路径是"文件锁 + 读全量 → 合并 → 整文件 `os.replace`"，成本随文件增长。
 - 知识库检索基本持平（+0.3ms/min），会话延迟由模型支配，未见随运行时间劣化。
 
 ---
@@ -169,13 +169,13 @@
 
 | 级别 | 问题 | 证据 | 复现 | 根因判断 |
 |---|---|---|---|---|
-| **P0** | 员工库并发雇佣/更新丢写 | 10 线程并发雇佣 10 个员工 → 仅 1 个落盘（7 个静默丢失，3 个 `WinError 5`）；5 线程×200 次读改写 → 529 次写失败；期望 1000 完成计数实际 30 | `D:\cache\temp\liuhao-soak\repro_employee_persist.py` | 每请求 `new AIStateManager()` → 各自 `EmployeeStore()`；`RLock` 是实例级，跨请求不互斥；`_write_store` 无锁"读全量→改→`os.replace`"，后写覆盖先写 |
+| **P0** | 员工库并发雇佣/更新丢写 | 10 线程并发雇佣 10 个员工 → 仅 1 个落盘（7 个静默丢失，3 个 `WinError 5`）；5 线程×200 次读改写 → 529 次写失败；期望 1000 完成计数实际 30 | `D:\cache\temp\jarvis-soak\repro_employee_persist.py` | 每请求 `new AIStateManager()` → 各自 `EmployeeStore()`；`RLock` 是实例级，跨请求不互斥；`_write_store` 无锁"读全量→改→`os.replace`"，后写覆盖先写 |
 | **P1** | 审计链校验成本随条目线性增长（越用越卡的主因之一） | verify p50 271→2532ms，条目 13k→46k，斜率 +19ms/min，48h 外推 >50s/次 | 隔离实例上每 15 分钟调一次 `GET /v1/audit/verify`，记录 entries 与延迟 | 每次校验重算全链哈希并扫描全部条目，成本 O(n)；无可增量校验的锚点 |
-| **P1** | 目标库单文件全量读改写，延迟随条目线性上升 | goals.json 0.17→4.96MB；goal p50 284→954ms，assign 303→957ms（+5.8ms/min） | 固定节奏创建目标，每 15 分钟统计 p50 与 goals.json 大小 | `liuhao_goals.json` 每次写前读全量并整文件替换；文件锁保证不丢写，但成本随条目数增长 |
+| **P1** | 目标库单文件全量读改写，延迟随条目线性上升 | goals.json 0.17→4.96MB；goal p50 284→954ms，assign 303→957ms（+5.8ms/min） | 固定节奏创建目标，每 15 分钟统计 p50 与 goals.json 大小 | `jarvis_goals.json` 每次写前读全量并整文件替换；文件锁保证不丢写，但成本随条目数增长 |
 | **P2** | RSS 单进程持续增长，强杀才复位，且段斜率递增 | 190.7→268.6MB；段斜率 40.8/56.1/73.5/91.6 MB/h；重启基线抬高到 208MB | 连续跑 2h，每 60s 采样进程树 RSS，按重启切段回归 | 未定位到具体分配点（不做猜测）；需更长窗口 + tracemalloc 分代快照 |
 | **P2** | 句柄单进程生命周期内累积 | 每段 +160~215/h，mono 0.70~0.83，重启才复位 | 同上，采样进程句柄 | 未定位；与 RSS 同向 |
 | **P2** | DB 线性无界增长、WAL 不截断 | DB +21.5MB/h（两小时 1.77→44.5MB），两日约 1GB；WAL 7.8→14.5MB、零回落，单库 ~4MB | 采样库文件与 `-wal` 大小 | 审计 append-only 且无 retention；WAL 自动 checkpoint 生效但未配置 `journal_size_limit`，文件不回收 |
-| **P3** | 隔离脚本未设 `LIUHAO_LOG_DIR`，运行中（`6a2e361e` 落地后）文件日志写到真实数据目录 | 第 4 次启动起 `%LOCALAPPDATA%\LiuHao\data\logs\liuhao.log` 被写入 | 用本 harness 起隔离实例并检查日志去向 | 这是我的 harness 缺口，不是产品缺陷；产品侧"日志路径解析到数据目录"是那一路的既定改动 |
+| **P3** | 隔离脚本未设 `JARVIS_LOG_DIR`，运行中（`6a2e361e` 落地后）文件日志写到真实数据目录 | 第 4 次启动起 `%LOCALAPPDATA%\Jarvis\data\logs\jarvis.log` 被写入 | 用本 harness 起隔离实例并检查日志去向 | 这是我的 harness 缺口，不是产品缺陷；产品侧"日志路径解析到数据目录"是那一路的既定改动 |
 | **P3** | 测试环境 JWT secret 21 字节（< 32 推荐）产生 InsecureKeyLengthWarning | 强杀后 stderr 121 条 WARNING | 查看 `run/gateway-stdout-*.log` | 测试配置问题，非产品缺陷 |
 
 > P0 已在中断前单独回报；本轮没有代码改动（遵守"不修产品"约束）。
@@ -189,16 +189,16 @@
 - `logs` 相关结论只覆盖前 90 分钟，90 分钟后指标因日志路径变化失真，已在表内标注。
 - 2 小时内的 RSS 增长不能直接等同于"泄漏到崩溃"；本报告只按用户给的判据（趋势与回归斜率、是否单调不回落）下结论，不外推为必然崩溃。
 - 延迟对 48h 的外推是线性粗估，仅用于说明趋势方向，不是容量承诺。
-- 本轮所有服务均已停止，证据文件保留在 `D:\cache\temp\liuhao-soak\main2\`（`events.jsonl`、`requests.csv`、`results.json`、`analysis.json`），未清理，便于复核。
+- 本轮所有服务均已停止，证据文件保留在 `D:\cache\temp\jarvis-soak\main2\`（`events.jsonl`、`requests.csv`、`results.json`、`analysis.json`），未清理，便于复核。
 
 ---
 
 ## 9. 证据文件
 
-- 综合结果：`D:\cache\temp\liuhao-soak\main2\results.json`
-- 事件与采样：`D:\cache\temp\liuhao-soak\main2\events.jsonl`
-- 逐请求记录：`D:\cache\temp\liuhao-soak\main2\requests.csv`
-- 自动分析：`D:\cache\temp\liuhao-soak\main2\analysis.json`
-- 补充分析脚本：`D:\cache\temp\liuhao-soak\deep_analysis.py`
-- 员工库并发最小复现：`D:\cache\temp\liuhao-soak\repro_employee_persist.py`
-- 中断前局部样本：`D:\cache\temp\liuhao-soak\main\`（仅对照，不参与结论）
+- 综合结果：`D:\cache\temp\jarvis-soak\main2\results.json`
+- 事件与采样：`D:\cache\temp\jarvis-soak\main2\events.jsonl`
+- 逐请求记录：`D:\cache\temp\jarvis-soak\main2\requests.csv`
+- 自动分析：`D:\cache\temp\jarvis-soak\main2\analysis.json`
+- 补充分析脚本：`D:\cache\temp\jarvis-soak\deep_analysis.py`
+- 员工库并发最小复现：`D:\cache\temp\jarvis-soak\repro_employee_persist.py`
+- 中断前局部样本：`D:\cache\temp\jarvis-soak\main\`（仅对照，不参与结论）

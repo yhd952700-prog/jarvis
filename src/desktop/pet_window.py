@@ -1,6 +1,6 @@
 """桌宠窗口：透明置顶的小铁站在桌面上（C-pet 组，0.4.6）。
 
-* 底图是 Joseph 原图的两帧 PNG（``assets/pet/xiaotie-original-256-f0/f1.png``，
+* 底图是 Hughes 原图的两帧 PNG（``assets/pet/xiaotie-original-256-f0/f1.png``，
   来源见 ``assets/pet/README.md``），``tk.PhotoImage`` 直接读 PNG——
   打包后的 Windows 运行时没有 Pillow，所以这里绝不依赖 Pillow。
 * 窗口跑在自己的线程里（自己的 ``tk.Tk`` 根窗口＋命令队列），不抢

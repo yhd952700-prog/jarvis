@@ -5,7 +5,7 @@
 默认值仍是设计稿的起步值：静音 800ms、插话持续 300ms、打断冷却 500ms。
 
 落盘：``<数据目录>/voice/settings.json``（只含数字，不含音频、不含密钥）。
-环境变量 ``LIUHAO_VAD_MIN_SILENCE_MS`` 仍可覆盖静音阈值（只认
+环境变量 ``JARVIS_VAD_MIN_SILENCE_MS`` 仍可覆盖静音阈值（只认
 400/600/800/1200 四档，其余值忽略并当作没设）；被环境变量覆盖时，
 界面会收到 ``env_override`` 标记并提示「改了不生效」。
 """
@@ -28,7 +28,7 @@ DEFAULT_MIN_SILENCE_MS = 800
 DEFAULT_INTERRUPT_MIN_MS = 300
 DEFAULT_INTERRUPT_COOLDOWN_MS = 500
 
-_ENV_MIN_SILENCE = "LIUHAO_VAD_MIN_SILENCE_MS"
+_ENV_MIN_SILENCE = "JARVIS_VAD_MIN_SILENCE_MS"
 
 
 def settings_path() -> Path:
