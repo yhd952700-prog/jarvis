@@ -219,3 +219,55 @@ body.jf-on .a3-page{position:static;width:100%}
 .os-login-error{display:flex;gap:8px;align-items:flex-start;color:var(--os-danger,#b3261e);font-weight:600;margin:0 0 14px;line-height:1.5}
 .os-login-error-icon{flex:none;display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;background:var(--os-danger,#b3261e);color:var(--os-panel,#fffdf8);font-size:12px;font-weight:700;line-height:1;margin-top:2px}
 .os-field.os-field-error input{border-color:var(--os-danger,#b3261e);box-shadow:0 0 0 1px var(--os-danger,#b3261e)}
+
+/* ==== 操作台重建（§六修正 + §六补记二/三）：Bot 列表即导航、详情窗格、
+   新页（审批中心/例行程序/用量/验证/收件箱）共用样式 ==== */
+.wb-rail-scroll{flex:1;overflow-y:auto;min-height:0}
+.wb-new-bot-btn{width:100%;margin:8px 0}
+.wb-bot-search{width:100%;margin:4px 0 10px}
+.wb-bots{display:flex;flex-direction:column;gap:2px}
+.wb-bot-row{display:flex;gap:10px;align-items:center;width:100%;text-align:left;padding:8px 10px;border:1px solid transparent;border-radius:10px;background:transparent;color:var(--os-text);cursor:pointer;font-size:14px}
+.wb-bot-row:hover{background:var(--os-panel-hover)}
+.wb-bot-row.wb-active{border-color:var(--os-accent)}
+.wb-bot-row-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.wb-bot-row-name{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wb-bot-row-preview{color:var(--os-text-dim);font-size:12px}
+.wb-bot-group{margin:6px 0}
+.wb-bot-group-head{display:block;width:100%;text-align:left;background:transparent;border:none;color:var(--os-text-dim);cursor:pointer;font-size:13px;font-weight:700;padding:6px 10px}
+.wb-rail-nav{display:flex;flex-direction:column;gap:2px;margin-top:14px;border-top:1px solid var(--os-border);padding-top:10px}
+.wb-rail-nav a{color:var(--os-text-dim);text-decoration:none;font-size:14px;padding:6px 10px;border-radius:8px}
+.wb-rail-nav a:hover{background:var(--os-panel-hover);color:var(--os-text)}
+.wb-avatar{flex:none;border-radius:8px}
+.wb-avatar-img{flex:none;border-radius:8px;object-fit:cover}
+.wb-chat-head{display:flex;gap:10px;align-items:center;padding:12px 24px;border-bottom:1px solid var(--os-border)}
+.wb-chat-title{font-weight:700;font-size:16px}
+.wb-chat-status{color:var(--os-text-dim);font-size:13px}
+.wb-tries{display:flex;gap:8px;flex-wrap:wrap;padding:10px 24px 0}
+.wb-try-btn{background:var(--os-panel);color:var(--os-text);border:1px solid var(--os-border);border-radius:999px;padding:6px 12px;cursor:pointer;font-size:13px}
+.wb-try-btn:hover{background:var(--os-panel-hover)}
+.wb-detail{width:320px;flex:none;background:var(--os-panel);border-left:1px solid var(--os-border);display:flex;flex-direction:column;min-height:100vh}
+.wb-detail-head{display:flex;gap:10px;align-items:center;padding:16px;border-bottom:1px solid var(--os-border)}
+.wb-detail-name{font-weight:700;font-size:16px}
+.wb-detail-head .wb-right-close{margin-left:auto}
+.wb-right-close{background:transparent;border:none;color:var(--os-text-dim);cursor:pointer;font-size:20px;line-height:1;padding:4px 8px}
+.wb-tabs{display:flex;gap:4px;padding:10px 16px 0}
+.wb-tabs button{flex:1;padding:9px 0;border-radius:8px 8px 0 0;border:1px solid transparent;border-bottom:none;background:transparent;color:var(--os-text-dim);cursor:pointer;font-size:14px}
+.wb-tabs button[aria-selected="true"]{background:var(--os-bg);color:var(--os-text);border-color:var(--os-border)}
+.wb-right-body{padding:16px;overflow-y:auto}
+.wb-right-body h3{margin:18px 0 8px;font-size:14px}
+.wb-right-body h3:first-child{margin-top:0}
+.wb-dialog-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;z-index:50;padding:20px}
+.wb-dialog-backdrop .wb-dialog{max-width:560px;width:100%;max-height:90vh;overflow-y:auto}
+.wb-dialog textarea{width:100%;min-height:64px;background:var(--os-bg);color:var(--os-text);border:1px solid var(--os-border);border-radius:8px;padding:8px 10px;font:inherit}
+.wb-pick{border:1px solid var(--os-border);border-radius:8px;padding:10px;margin:10px 0}
+.wb-pick legend{font-size:13px;color:var(--os-text-dim);padding:0 6px}
+.wb-pick-row{display:flex;gap:8px;flex-wrap:wrap}
+.wb-color-pick{width:32px;height:32px;border-radius:50%;border:2px solid transparent;cursor:pointer;color:#fff;font-size:14px;line-height:28px;text-align:center;padding:0}
+.wb-color-pick.wb-pick-on{border-color:var(--os-text);outline:2px solid var(--os-accent)}
+.wb-shape-pick{display:flex;flex-direction:column;align-items:center;gap:2px;min-width:52px;padding:6px 4px;border:1px solid var(--os-border);border-radius:8px;background:transparent;color:var(--os-text);cursor:pointer;font-size:12px}
+.wb-shape-pick.wb-pick-on{border-color:var(--os-accent);background:var(--os-accent-soft)}
+.wb-table{width:100%;border-collapse:collapse;margin:12px 0;font-size:14px}
+.wb-table th,.wb-table td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--os-border-soft)}
+.wb-table th{color:var(--os-text-dim);font-weight:600}
+.wb-page-actions .wb-primary-btn,.wb-page-actions .wb-quiet-btn{margin:4px 4px 4px 0}
+@media (max-width:720px){.wb-detail{position:fixed;right:0;top:0;bottom:0;z-index:40;box-shadow:-8px 0 28px rgba(0,0,0,.25)}}

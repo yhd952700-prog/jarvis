@@ -2,6 +2,11 @@ import type{ComponentType} from "react";
 export interface PageDef{id:string;title:string;loader:()=>Promise<{default:ComponentType}>}
 export const PAGES:PageDef[]=[
  {id:"workbench",title:"工作台",loader:()=>import("./Workbench")},
+ {id:"approvals",title:"审批中心",loader:()=>import("./Approvals")},
+ {id:"routines",title:"例行程序",loader:()=>import("./Routines")},
+ {id:"usage",title:"用量与成本",loader:()=>import("./Usage")},
+ {id:"verification",title:"验证交付",loader:()=>import("./Verification")},
+ {id:"inbox",title:"收件箱",loader:()=>import("./Inbox")},
  {id:"settings",title:"设置",loader:()=>import("./Settings")},
  {id:"connections",title:"连接中心",loader:()=>import("./ConnectionsPage")},
  {id:"ops",title:"操作台",loader:()=>import("./OpsPage")},
