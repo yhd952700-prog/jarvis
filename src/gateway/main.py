@@ -3413,13 +3413,13 @@ def get_app() -> FastAPI:
         _build_mcp_router(_workflow_viewer),
         dependencies=[Depends(_require_human)],
     )
-    # 多渠道接入准备（七家合并 P4）：只有占位，不实际接任何渠道。
+    # 多渠道接入（七家合并 P4）：webhook 端点不走人类登录（只认平台
+    # 签名），所以整组路由不挂全局 _require_human，鉴权在各端点内做
+    # ——管理面走 viewer + _require_root（见 src/gateway/channels.py），
+    # webhook 走 Twilio/Telegram 平台签名；与 routines 路由同一做法。
     from .channels import build_router as _build_channels_router
 
-    app.include_router(
-        _build_channels_router(_workflow_viewer),
-        dependencies=[Depends(_require_human)],
-    )
+    app.include_router(_build_channels_router(_workflow_viewer))
     # 例程：webhook 端点不走人类登录（只认密钥），所以整组路由不挂全局
     # _require_human，鉴权在各端点内做（见 src/gateway/routines.py）。
     from .routines import build_router as _build_routine_router

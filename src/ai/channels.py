@@ -144,7 +144,7 @@ def setup_steps(name: str) -> List[str]:
             "（建议）在 @BotFather 里给 webhook 设一个 Secret Token，填进 LIUHAO_TELEGRAM_WEBHOOK_SECRET；Jarvis 只认带这个 Secret 的推送。",
             "在 Telegram 里给 Bot 发一句话，从收到的更新里找到自己的 chat id，填进 LIUHAO_TELEGRAM_OWNER_CHAT_ID——只有这个 id 能点审批、能让 Jarvis 干活。",
             "把 Jarvis 的公网地址告诉 Telegram：POST https://api.telegram.org/bot<Token>/setWebhook，url 填 https://<你的 Jarvis 地址>/v1/channels/webhook/telegram。",
-            "最后在设置 → 渠道里打开 Telegram。",
+            "最后用渠道管理 API 打开 Telegram：POST /v1/channels/telegram/enable（Owner 登录后调用，步骤见 docs/channels-setup.md）。",
         ]
     if key == "whatsapp":
         return [
@@ -153,7 +153,7 @@ def setup_steps(name: str) -> List[str]:
             "把自己的手机号（whatsapp:+86... 形态）填进 LIUHAO_WHATSAPP_OWNER_NUMBER——只有这个号码能点审批、能让 Jarvis 干活。",
             "沙箱试用：用自己的手机给沙箱号发 Twilio 给的那句加入口令（如 join <口令>），加入后再发消息才收得到。",
             "在 Twilio 控制台把 WhatsApp 号码的收消息 webhook 指向 https://<你的 Jarvis 地址>/v1/channels/webhook/whatsapp（Twilio 用签名验推送，不用另外设 Secret）。",
-            "最后在设置 → 渠道里打开 WhatsApp。正式商用要另外走 WhatsApp 模板消息审核，见 docs/channels-whatsapp-decision.md。",
+            "最后用渠道管理 API 打开 WhatsApp：POST /v1/channels/whatsapp/enable（Owner 登录后调用，步骤见 docs/channels-setup.md）。正式商用要另外走 WhatsApp 模板消息审核，见 docs/channels-whatsapp-decision.md。",
         ]
     if key == "wechat":
         return [
