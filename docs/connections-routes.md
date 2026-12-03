@@ -79,3 +79,22 @@
 - 审批与审批中心同一套 `apply_approval_decision`，不留两套。
 - 模板诚实拒绝：24 小时窗口外且无模板 SID 时如实返回
   `sent: false` + `template_required`，不假装发出；正式商用另走模板审核。
+
+## GitHub（官方 REST API）
+
+- 路：GitHub 官方 REST API（`https://api.github.com`），OAuth 2.0 授权码流 + 个人访问令牌两条凭据路。
+- 连接中心 OAuth App 路：provider `github`，authorize `github.com/login/oauth/authorize`，默认 scope `repo` + `read:org`（主线裁定保持 `repo`：适配器全功能开 Issue、合 PR、评审确实需要；写操作在产品层有审批门控，守门员是审批不是 scope）；凭据存 vault `connctr/github`。GitHub OAuth App 的 token 默认不过期、无 refresh_token，中心见此标志按“不过期”处理，不判过期、不置 invalid（Gmail 路无此标志，行为不动）。
+- 只读摘要 PAT 路：`GET /github/digest`，环境变量 `LIUHAO_GITHUB_TOKEN` 优先；PAT 未配时落到连接中心 github 连接。摘要只读：能查仓库、issue、PR 状态，不能代开 issue、合 PR、推代码。
+- 接线：`GitHubAdapter`（967 行全功能）以前无生产调用方，唯一实例化点是只读摘要；本轮起摘要的默认客户端按 PAT → 中心 token 顺序取 token（vault 里存的是整段 token JSON，接线方一律先解析取 `access_token`，绝不直接当 Bearer 发）。
+
+### 接入步骤（需主人动手的部分）
+
+1. （二选一，A 快）只读摘要先通：GitHub → Settings → Developer settings → Personal access tokens 建一个只读令牌（repo:read / issues:read），填进部署环境的 `LIUHAO_GITHUB_TOKEN`。
+2. （二选一，B 全）OAuth 全功能：GitHub → Settings → Developer settings → OAuth Apps → New OAuth App（Authorization callback URL 填 Jarvis 的回调地址），拿 Client ID 和 Client Secret 填进部署环境的 `LIUHAO_GITHUB_OAUTH_CLIENT_ID` / `LIUHAO_GITHUB_OAUTH_CLIENT_SECRET`。
+3. 在 Jarvis 设置页的连接中心点 GitHub 连接，点允许（B 路）。
+
+### 设计规则（不动）
+
+- OAuth 回调不走人类登录：浏览器重定向不带 bearer，鉴权靠 state + code 一次性交换（state 是服务端内存随机值、回调时校验）。2026-12-02 之前整个连接中心路由组挂在人类鉴权下，回调先被挡 401，GitHub、Google Drive、Gmail 三家全中；本轮已把回调小路由单独挂载（回归测试 `tests/gateway/test_connection_center_callback_mount_s3.py`）。其余连接中心端点继续要求人类鉴权。
+- state 在进程内存：网关在 begin_oauth 与回调之间重启会丢 state、回调变 400；持久化待 R7 再定，本轮只记录。
+- 知识库那篇 GitHub App 指南（webhook、Checks API、自动代码审查）是未实现 aspiration，主树没有任何 GitHub webhook 接收端代码；实际接通走上面两条路，不建 GitHub App、不需要 webhook。

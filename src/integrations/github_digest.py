@@ -6,9 +6,11 @@ GitHub REST API，``https://api.github.com``），只做**读**：
 不合 PR、不推代码——写操作走 Joseph 自己在 GitHub 上的正常流程，
 机器人代写要另立审批，本轮不做）。
 
-凭证只认环境变量 ``LIUHAO_GITHUB_TOKEN``（Joseph 的个人访问令牌，
+凭证优先认环境变量 ``LIUHAO_GITHUB_TOKEN``（Joseph 的个人访问令牌，
 建议只给 ``read-only`` 权限；只判断“配了没有”，不读出、不记录、
-不返回 token 本身）。没配时返回 ``not_configured``，不编仓库数据。
+不返回 token 本身）。PAT 未配时落到连接中心 github 连接（OAuth 路，
+``owner_access_token`` 取裸 token；GitHub token 默认不过期）。
+两路都没有时抛未接通，不编仓库数据。
 
 ``github_digest`` 接受注入的 ``client``（测试用假对象，不碰真网）；
 不注入时按环境变量建真适配器——但**构造时不联网**，只有调用
@@ -28,19 +30,34 @@ def _env(name: str) -> str:
     return (os.environ.get(name) or "").strip()
 
 
-def is_github_configured() -> bool:
-    return bool(_env(GITHUB_TOKEN_ENV))
+def _center_github_connected(center: Any) -> bool:
+    """连接中心 github 是否已连接（OAuth 路）。中心未传/不可用时 False。"""
+    if center is None:
+        return False
+    try:
+        entry = center.get("github")
+    except Exception:
+        return False
+    return bool(entry) and entry.get("status") == "connected"
 
 
-def github_status() -> Dict[str, Any]:
+def is_github_configured(center: Any = None) -> bool:
+    """PAT 配了，或连接中心 github 已连接（OAuth 路），即算接通。"""
+    return bool(_env(GITHUB_TOKEN_ENV)) or _center_github_connected(center)
+
+
+def github_status(center: Any = None) -> Dict[str, Any]:
     """GitHub 接通状态（给设置页与 ``/v1/connections`` 用）。"""
-    configured = is_github_configured()
+    pat = bool(_env(GITHUB_TOKEN_ENV))
+    via_center = _center_github_connected(center)
+    configured = pat or via_center
     return {
         "configured": configured,
         "status": "configured" if configured else "not_configured",
         "route": "official_api",
         "route_label": "GitHub 官方 REST API（api.github.com，个人访问令牌，只读）",
         "risk": "low",
+        "source": "pat" if pat else ("connection_center" if via_center else ""),
         "missing": [] if configured else [GITHUB_TOKEN_ENV],
         "setup_steps": [
             "在 GitHub → Settings → Developer settings → Personal access tokens"
@@ -52,9 +69,31 @@ def github_status() -> Dict[str, Any]:
     }
 
 
-def _default_client() -> Any:
-    """按环境变量建真适配器（构造不联网；没配 token 时抛未接通）。"""
-    if not is_github_configured():
+def _default_center() -> Any:
+    """默认连接中心（与网关 get_center() 同一默认库路径）。"""
+    from .connection_center import ConnectionCenter
+
+    return ConnectionCenter()
+
+
+def _default_client(center: Any = None) -> Any:
+    """建真适配器（构造不联网；没配 token 时抛未接通）。
+
+    顺序：环境变量 PAT 优先；PAT 未配时落到连接中心 github 连接
+    （OAuth 路，``owner_access_token`` 取裸 token，GitHub token
+    默认不过期）。两路都没有时抛未接通，不编数据。
+    """
+    token = _env(GITHUB_TOKEN_ENV)
+    if not token:
+        center = center if center is not None else _default_center()
+        try:
+            token = center.owner_access_token("github")
+        except Exception as exc:
+            raise RuntimeError(
+                "GitHub 还没接通：请先把个人访问令牌填进 LIUHAO_GITHUB_TOKEN，"
+                "或在连接中心连 GitHub（OAuth）。"
+            ) from exc
+    if not token:
         raise RuntimeError(
             "GitHub 还没接通：请先把个人访问令牌填进 LIUHAO_GITHUB_TOKEN。"
         )
@@ -66,7 +105,7 @@ def _default_client() -> Any:
             name="github",
             base_url="https://api.github.com",
             auth_type=AuthType.API_KEY,
-            api_key=_env(GITHUB_TOKEN_ENV),
+            api_key=token,
         )
     )
 
@@ -75,6 +114,7 @@ def github_digest(
     repos: Optional[List[str]] = None,
     *,
     client: Any = None,
+    center: Any = None,
     per_repo_issues: int = 5,
 ) -> Dict[str, Any]:
     """读指定仓库的动态摘要：open issue / PR 数与最近的几条。
@@ -83,8 +123,10 @@ def github_digest(
     每个仓库取前 ``per_repo_issues`` 条 open issue 与 open PR。
     返回里只有 API 真实返回的数字与标题；调不通时把上游错误如实
     带在 ``error`` 里，``repos`` 为空列表——不编数字。
+    ``center`` 供调用方传入连接中心（PAT 未配时落到中心 token）；
+    不传时按需建默认中心。
     """
-    adapter = client if client is not None else _default_client()
+    adapter = client if client is not None else _default_client(center=center)
     targets = list(repos or [])
     if not targets:
         try:

@@ -2,6 +2,8 @@
 
 GitHub 集成让 Jarvis 智能体深度参与研发流程：自动代码审查、Issue 分类、PR 摘要、发布说明生成、仓库问答。本文档覆盖 GitHub App 创建、Webhook 处理、Checks API、代码审查智能体实现与权限最小化配置。
 
+> **未实现（2026-12-02 标注）：** 本文档描述的 GitHub App 架构（Webhook 接收、Checks API、自动代码审查、安装令牌）在主树没有任何对应代码，是 aspirational 指南。实际接通走 OAuth App + 连接中心（或只读 PAT 摘要），见 `docs/connections-routes.md` 的 GitHub 一节；不需要建 GitHub App、不需要 webhook。GitHub App 本体待以后立项再建。
+
 ---
 
 ## 目录

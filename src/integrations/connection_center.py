@@ -59,6 +59,10 @@ PROVIDERS: Dict[str, Dict[str, Any]] = {
         "default_scopes": ["repo", "read:org"],
         "client_id_env": "LIUHAO_GITHUB_OAUTH_CLIENT_ID",
         "client_secret_env": "LIUHAO_GITHUB_OAUTH_CLIENT_SECRET",
+        # GitHub OAuth App 的 token 默认不过期、无 refresh_token：
+        # valid_access_token 见此标志时，无 expires_at 即按“不过期”处理，
+        # 不判过期、不置 invalid（Gmail/Google 路无此标志，行为不动）。
+        "token_non_expiring": True,
     },
     "google-drive": {
         "display_name": "Google Drive", "auth_method": "oauth_authorization_code",
@@ -238,6 +242,25 @@ class ConnectionCenter:
         ref = entry.get("credential_ref")
         return self.vault.get(ref) if ref else None
 
+    def access_token_for_bot(self, service_id: str, bot_id: str) -> Optional[str]:
+        """Bot 取裸 access token 的安全入口：先校验可见性，再解析 vault 里
+        存的整段 token JSON 取 access_token。
+
+        注意：vault 里存的是 ``json.dumps(token)`` 整段 JSON 字符串，绝不
+        能直接当 Bearer 发（会认证失败）；接线方一律走本方法取裸 token。
+        凭据缺失/损坏/无 access_token 时返回 None（不抛错，调用方按未接通处理）。
+        """
+        raw = self.credential_for_bot(service_id, bot_id)
+        if not raw:
+            return None
+        try:
+            token = json.loads(raw)
+        except (TypeError, ValueError):
+            return None
+        if not isinstance(token, dict):
+            return None
+        return str(token.get("access_token") or "") or None
+
     # ---- token 有效期与 refresh（Google access token 约 1 小时过期） ----
     def _mark_invalid(self, service_id: str, action: str, actor: str = "", detail: str = "") -> None:
         """只改状态 + 记审计，不动 vault（refresh_token 留待人工重连/排查）。"""
@@ -250,6 +273,8 @@ class ConnectionCenter:
 
         未过期（留 60 秒余量）直接返回；已过期或无 expires_at（旧存量一律
         按已过期处理）则向 provider token_url 换新（grant_type=refresh_token）。
+        例外：provider 标 token_non_expiring（GitHub）且 token 无 expires_at
+        又无 refresh_token 时按“不过期”处理，直接返回。
         Google 换新响应不含 refresh_token，须把旧 refresh_token 原样带回新
         JSON，丢了就断线。换新失败：状态置 invalid + 记审计 + 抛错，
         绝不静默返回过期 token。
@@ -276,13 +301,18 @@ class ConnectionCenter:
             expires_at_f = float(expires_at) if expires_at is not None else None
         except (TypeError, ValueError):
             expires_at_f = None
+        meta = PROVIDERS.get(service_id, {})
         if access and expires_at_f is not None and expires_at_f > time.time() + 60:
             return access
         refresh = str(token.get("refresh_token") or "")
+        if access and expires_at_f is None and not refresh and meta.get("token_non_expiring"):
+            # GitHub OAuth App 的 token 默认不过期、无 refresh_token：无
+            # expires_at 即“不过期”，直接返回，不判过期、不置 invalid。
+            # Gmail/Google 路无此标志，行为不动（无 expires_at 仍按过期处理）。
+            return access
         if not refresh:
             self._mark_invalid(service_id, "refresh_failed", actor, "no_refresh_token")
             raise TokenRefreshError(f"连接 {service_id} access token 已过期且无 refresh_token，请重新授权")
-        meta = PROVIDERS.get(service_id, {})
         payload = {"grant_type": "refresh_token", "refresh_token": refresh, "client_id": os.environ.get(meta.get("client_id_env", ""), ""), "client_secret": os.environ.get(meta.get("client_secret_env", ""), "")}
         try:
             new_token = token_exchange(payload) if token_exchange else self._default_token_exchange(meta["token_url"], payload)

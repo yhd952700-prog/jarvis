@@ -324,18 +324,24 @@ def get_github_digest(
     repos: List[str] = Query(default=[]),
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
-    """GitHub 只读摘要：仓库动态、open issue / PR 状态（没配令牌时 409）。"""
+    """GitHub 只读摘要：仓库动态、open issue / PR 状态（没配令牌时 409）。
+
+    凭据两路：环境变量 PAT 优先；PAT 未配时落到连接中心 github 连接
+    （OAuth 路）。两路都没有时 409，不编数据。
+    """
+    from src.gateway.connection_center import get_center
     from src.integrations.github_digest import is_github_configured
 
-    if not is_github_configured():
+    center = get_center()
+    if not is_github_configured(center=center):
         raise HTTPException(
             status_code=409,
             detail={
                 "code": "not_configured",
-                "message": "GitHub 还没接通：请先把个人访问令牌填进 LIUHAO_GITHUB_TOKEN。",
+                "message": "GitHub 还没接通：请先把个人访问令牌填进 LIUHAO_GITHUB_TOKEN，或在连接中心连 GitHub（OAuth）。",
             },
         )
-    return github_digest(repos or None)
+    return github_digest(repos or None, center=center)
 
 
 # ---------------------------------------------------------------- WhatsApp

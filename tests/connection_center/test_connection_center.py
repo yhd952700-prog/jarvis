@@ -270,6 +270,8 @@ def test_gateway_gmail_oauth_start_and_callback(center, monkeypatch):
     gw.set_center(center)
     app = FastAPI()
     app.include_router(gw.router)
+    # 回调走单独的小路由（不挂 _require_human），与 main.py 挂载方式一致。
+    app.include_router(gw.callback_router)
     app.dependency_overrides[require_account_principal] = lambda: Ctx()
     monkeypatch.setenv("LIUHAO_GOOGLE_OAUTH_CLIENT_ID", "stub-g")
     monkeypatch.setenv("LIUHAO_GOOGLE_OAUTH_CLIENT_SECRET", "stub-secret")

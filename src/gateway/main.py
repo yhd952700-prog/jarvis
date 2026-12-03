@@ -3765,9 +3765,14 @@ def get_app() -> FastAPI:
     app.include_router(a3_meetings_router, dependencies=[Depends(_require_human)])
     app.include_router(a3_connections_router, dependencies=[Depends(_require_human)])
     # S3-3 CONNCTR：连接中心后端数据面（合并 UI 排 A3 后，本期只有后端）
+    from .connection_center import callback_router as connctr_callback_router
     from .connection_center import router as connctr_router
 
     app.include_router(connctr_router, dependencies=[Depends(_require_human)])
+    # OAuth 回调不走人类登录：浏览器重定向不带 bearer，鉴权靠 state +
+    # code 一次性交换，所以回调小路由不挂全局 _require_human（与
+    # channels webhook 同款做法；其余连接中心端点继续要求人类鉴权）。
+    app.include_router(connctr_callback_router)
 
     # 0.4.6 E 组：提醒 HTTP API（5-10）。提醒本身是现成的 SQLite 存储 +
     # 网关进程内托管的 LocalScheduler，这里只补操作台要用的 HTTP 入口。

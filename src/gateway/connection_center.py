@@ -10,6 +10,10 @@
   POST   "/wordpress/connect"            WordPress 应用密码连接（不经 OAuth、不收站点密码以外的口径）
 审批衔接：连接/撤销是写操作，路由在 main.py 挂 _require_human；技能包
 首次运行授权仍走 skill_runtime 既有审批，本面不新增执行入口。
+例外只有 OAuth 回调（``callback_router``）：浏览器重定向不带 bearer，
+鉴权靠 state + code 一次性交换，在 main.py 里单独挂载、不挂全局
+_require_human（2026-12-02 GitHub 小建造修复，见
+tests/gateway/test_connection_center_callback_mount_s3.py）。
 """
 from __future__ import annotations
 
@@ -30,6 +34,12 @@ from src.integrations.connection_center import (
 from src.security.secret_store import SecretBackendUnavailable
 
 router = APIRouter(prefix="/v1/connection-center", tags=["connection-center"])
+
+# OAuth 回调小路由：浏览器重定向不带 bearer，鉴权靠 state + code 一次性
+# 交换（state 是服务端内存随机值、回调时校验，是有效的 CSRF 防护），
+# 所以它不挂全局 _require_human，在 main.py 里单独挂载；其余管理端点
+# 仍在主路由上、继续要求人类鉴权（与 channels webhook 同款做法）。
+callback_router = APIRouter(prefix="/v1/connection-center", tags=["connection-center"])
 
 _center_singleton: Optional[ConnectionCenter] = None
 
@@ -92,7 +102,7 @@ def oauth_start(service_id: str, body: OAuthStartIn, context: AccountContext = D
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@router.get("/oauth/callback/{service_id}")
+@callback_router.get("/oauth/callback/{service_id}")
 def oauth_callback(service_id: str, code: str = Query(default=""), state: str = Query(default="")) -> Dict[str, Any]:
     try:
         return get_center().handle_oauth_callback(service_id, code=code, state=state)
