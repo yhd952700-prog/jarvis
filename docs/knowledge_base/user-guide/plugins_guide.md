@@ -96,13 +96,14 @@ python -m src.cli plugin info liuhao-slack-plugin
 输出示例：
 
 ```
-已安装插件 (5):
+已安装插件 (4):
   - liuhao-slack-plugin v1.2.0 [integration] Slack 消息平台集成
   - liuhao-github-plugin v2.0.1 [integration] GitHub 代码托管集成
   - liuhao-weather-plugin v0.5.0 [tool] 天气查询工具
   - my-custom-plugin v0.1.0 [tool] 我的自定义插件
-  - liuhao-notion-plugin v1.0.0 [source/sink] Notion 知识库集成
 ```
+
+> 注意：Notion 没有插件（`liuhao-notion-plugin` 不存在）。Notion 只通过适配器 + 连接中心 + 网关只读入口接通（搜索/取页），不要在插件列表里找它。
 
 ---
 
@@ -198,8 +199,10 @@ agent = client.agents.create(
         "tools": [
             "weather.get_current",      # 天气查询
             "slack.send_message",       # Slack 发消息
-            "github.get_issues",        # GitHub 查 Issue
-            "notion.search_pages"       # Notion 搜索
+            "github.get_issues"         # GitHub 查 Issue
+            # 注意：没有 "notion.search_pages" 这个工具。Notion 只通过
+            # 连接中心 + 网关只读入口接通（GET /v1/connections/notion/search），
+            # 不走插件工具面。
         ]
     }
 )
@@ -315,7 +318,9 @@ pipeline = (
 | `liuhao-github-plugin` | integration | GitHub 代码托管集成 | 稳定 |
 | `liuhao-gitlab-plugin` | integration | GitLab 代码托管集成 | 稳定 |
 | `liuhao-jira-plugin` | integration | Jira 项目管理集成 | 稳定 |
-| `liuhao-notion-plugin` | integration | Notion 知识库集成 | 稳定 |
+| `liuhao-notion-plugin` | integration | Notion 知识库集成 | 未实现 |
+
+> 注意：上表里 Notion 一行之前错标「稳定」。实情：`liuhao-notion-plugin` 这个插件不存在；Notion 只有适配器（`NotionAdapter`）+ 连接中心 provider + 网关只读入口（搜索/取页），建页等写操作随审批门控后通。不要按插件方式找它。
 | `liuhao-feishu-plugin` | integration | 飞书办公平台集成 | 稳定 |
 | `liuhao-salesforce-plugin` | integration | Salesforce CRM 集成 | Beta |
 | `liuhao-weather-plugin` | tool | 天气查询工具 | 稳定 |

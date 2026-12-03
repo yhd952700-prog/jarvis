@@ -200,7 +200,7 @@
 - Webhook
 - 插件系统（支持自定义插件）
 - MCP 协议
-- 预置集成：Slack、飞书、GitHub、Jira、Notion 等
+- 预置集成：Slack、飞书、GitHub、Jira 等（Notion 适配器已就绪，连接中心接通后可用；它不是预置插件）
 
 ### Q: 支持哪些即时通讯平台？
 

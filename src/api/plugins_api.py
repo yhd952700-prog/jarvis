@@ -108,8 +108,10 @@ def _seed_sample_data() -> None:
          "liuhao", "devops", ["github", "git", "devops"], "enabled"),
         ("plugin-jira", "JIRA Integration", "1.5.0", "JIRA issue tracking integration",
          "liuhao", "project", ["jira", "issues", "tickets"], "disabled"),
+        # Notion 没有插件实现（只有适配器 + 连接中心 + 网关只读入口），
+        # 演示数据也不得把它标成已安装（2026-12-02 Notion 小建造诚实性修正）。
         ("plugin-notion", "Notion Integration", "0.9.3", "Notion workspace integration",
-         "community", "productivity", ["notion", "docs"], "installed"),
+         "community", "productivity", ["notion", "docs"], "not_installed"),
     ]
     now = datetime.utcnow().isoformat()
     for pid, name, ver, desc, author, cat, tags, status in installed_plugins:

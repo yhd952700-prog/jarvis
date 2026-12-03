@@ -3354,6 +3354,22 @@ components:
           type: string
       title: NoticeBody
       type: object
+    NotionConnectIn:
+      properties:
+        token:
+          maxLength: 500
+          minLength: 1
+          title: Token
+          type: string
+        visible_bots:
+          items:
+            type: string
+          title: Visible Bots
+          type: array
+      required:
+      - token
+      title: NotionConnectIn
+      type: object
     OAuthStartIn:
       properties:
         redirect_uri:
@@ -16154,23 +16170,6 @@ paths:
     post:
       description: Telegram 推送：Secret 验不过 401；渠道没开 409；其余一律 200。
       operationId: telegram_webhook_v1_channels_webhook_telegram_post
-      parameters:
-      - in: header
-        name: x-liuhao-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Liuhao-Token
-      - in: header
-        name: authorization
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Authorization
       responses:
         '200':
           content:
@@ -16180,12 +16179,6 @@ paths:
                 title: Response Telegram Webhook V1 Channels Webhook Telegram Post
                 type: object
           description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
       summary: Telegram Webhook
       tags:
       - channels
@@ -16198,23 +16191,6 @@ paths:
 
         后面，要保证 Host 头就是 Twilio 配的那个公网地址，否则签名会对不上。'
       operationId: whatsapp_webhook_v1_channels_webhook_whatsapp_post
-      parameters:
-      - in: header
-        name: x-liuhao-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Liuhao-Token
-      - in: header
-        name: authorization
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Authorization
       responses:
         '200':
           content:
@@ -16224,12 +16200,6 @@ paths:
                 title: Response Whatsapp Webhook V1 Channels Webhook Whatsapp Post
                 type: object
           description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
       summary: Whatsapp Webhook
       tags:
       - channels
@@ -17010,6 +16980,58 @@ paths:
       summary: List Center
       tags:
       - connection-center
+  /v1/connection-center/notion/connect:
+    post:
+      description: '连 Notion：存内部 Integration 的 secret token（API Key 型，不走 OAuth）。
+
+
+        提交时默认 validator 走适配器 connect()（GET users/me）实测：
+
+        token 无效（401/403）→ 400；网络不通 → 502。token 只发给服务器
+
+        保存进 vault，这个页面不会再显示它。'
+      operationId: notion_connect_v1_connection_center_notion_connect_post
+      parameters:
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NotionConnectIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Notion Connect V1 Connection Center Notion Connect Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Notion Connect
+      tags:
+      - connection-center
   /v1/connection-center/oauth/callback/{service_id}:
     get:
       operationId: oauth_callback_v1_connection_center_oauth_callback__service_id__get
@@ -17034,22 +17056,6 @@ paths:
           default: ''
           title: State
           type: string
-      - in: header
-        name: x-liuhao-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Liuhao-Token
-      - in: header
-        name: authorization
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Authorization
       responses:
         '200':
           content:
@@ -17578,7 +17584,12 @@ paths:
       - connections
   /v1/connections/github/digest:
     get:
-      description: GitHub 只读摘要：仓库动态、open issue / PR 状态（没配令牌时 409）。
+      description: 'GitHub 只读摘要：仓库动态、open issue / PR 状态（没配令牌时 409）。
+
+
+        凭据两路：环境变量 PAT 优先；PAT 未配时落到连接中心 github 连接
+
+        （OAuth 路）。两路都没有时 409，不编数据。'
       operationId: get_github_digest_v1_connections_github_digest_get
       parameters:
       - in: query
@@ -17848,6 +17859,114 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
       summary: Sync Gmail
+      tags:
+      - connections
+  /v1/connections/notion/pages/{page_id}:
+    get:
+      description: '取 Notion 里一个已分享页面的标题、链接与属性（只读）。
+
+
+        没接通时 409；页面不存在或没分享给 Integration 时 404；上游
+
+        其他错误 502。不编数据。'
+      operationId: get_notion_page_endpoint_v1_connections_notion_pages__page_id__get
+      parameters:
+      - in: path
+        name: page_id
+        required: true
+        schema:
+          title: Page Id
+          type: string
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Get Notion Page Endpoint V1 Connections Notion Pages  Page Id  Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Get Notion Page Endpoint
+      tags:
+      - connections
+  /v1/connections/notion/search:
+    get:
+      description: '搜 Notion 里已分享给 Integration 的页面与数据库（只读）。
+
+
+        没接通时 409，不编数据；上游调不通时错误如实带在 ``error`` 里。'
+      operationId: search_notion_pages_v1_connections_notion_search_get
+      parameters:
+      - in: query
+        name: query
+        required: false
+        schema:
+          default: ''
+          title: Query
+          type: string
+      - in: query
+        name: page_size
+        required: false
+        schema:
+          default: 20
+          maximum: 100
+          minimum: 1
+          title: Page Size
+          type: integer
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Search Notion Pages V1 Connections Notion Search Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Search Notion Pages
       tags:
       - connections
   /v1/connections/whatsapp/drafts:

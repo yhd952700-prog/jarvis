@@ -5,6 +5,7 @@ import { StateView, useLoad } from "../hooks";
 // 连接中心 (S3-3 CONNCTR UI-READINESS): aggregated list from the
 // connection center + integrations + tool services (read-only),
 // detail, OAuth start, WordPress application-password connect,
+// Notion internal-integration token connect,
 // one-click revoke (entry stays, status becomes 已失效), and the
 // per-service list of helpers allowed to use it (full-list submit).
 
@@ -44,6 +45,7 @@ export default function ConnectionsPage() {
   const [notice, setNotice] = useState("");
   const [botsDraft, setBotsDraft] = useState("");
   const [wp, setWp] = useState({ site_url: "", username: "", app_password: "" });
+  const [notion, setNotion] = useState({ token: "" });
   const [degraded, setDegraded] = useState<string[]>([]);
 
   async function openDetail(c: Conn) {
@@ -91,6 +93,22 @@ export default function ConnectionsPage() {
       });
       setWp({ site_url: "", username: "", app_password: "" });
       setNotice("网站已连接。");
+      reload();
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "连接没成功，请检查填写内容。");
+    }
+  }
+
+  async function connectNotion(ev: React.FormEvent) {
+    ev.preventDefault();
+    setNotice("");
+    try {
+      await api.post("/v1/connection-center/notion/connect", {
+        token: notion.token,
+        visible_bots: [],
+      });
+      setNotion({ token: "" });
+      setNotice("Notion 已连接。记得把要用的页面/数据库分享给这个 Integration，不然 Jarvis 看不到它们。");
       reload();
     } catch (err) {
       setNotice(err instanceof Error ? err.message : "连接没成功，请检查填写内容。");
@@ -181,6 +199,17 @@ export default function ConnectionsPage() {
           )}
         </div>
       )}
+
+      <form className="a3-panel" onSubmit={connectNotion}>
+        <h2>连接 Notion</h2>
+        <p>
+          请填 Notion 里新建的「内部 Integration」的 secret token（ntn_…，只显示一次），不要填你的登录密码。
+          在 Notion 的「设置 → 连接/Integration」里新建内部 Integration 就能拿到。提交时会实测校验这个 token，通过后才保存，这个页面不会再显示它。
+          连好之后，还要把想给 Jarvis 用的页面/数据库分享给这个 Integration（页面右上角 Share → 选它），不分享的 Jarvis 看不到。
+        </p>
+        <label className="a3-field">Integration secret token<input required type="password" autoComplete="off" value={notion.token} onChange={(e) => setNotion({ token: e.target.value })} placeholder="ntn_…" /></label>
+        <button type="submit" className="wb-primary-btn">连接 Notion</button>
+      </form>
 
       <form className="a3-panel" onSubmit={connectWordpress}>
         <h2>连接 WordPress 网站</h2>

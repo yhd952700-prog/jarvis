@@ -80,8 +80,10 @@ class PluginManager:
              "liuhao", "devops", ["github", "git", "devops"], PluginStatus.ENABLED),
             ("plugin-jira", "JIRA Integration", "1.5.0", "JIRA issue tracking integration",
              "liuhao", "project", ["jira", "issues", "tickets"], PluginStatus.DISABLED),
+            # Notion 没有插件实现（只有适配器 + 连接中心 + 网关只读入口），
+            # 演示数据也不得把它标成已安装（2026-12-02 Notion 小建造诚实性修正）。
             ("plugin-notion", "Notion Integration", "0.9.3", "Notion workspace integration",
-             "community", "productivity", ["notion", "docs"], PluginStatus.INSTALLED),
+             "community", "productivity", ["notion", "docs"], PluginStatus.NOT_INSTALLED),
         ]
         for pid, name, ver, desc, author, cat, tags, status in sample_plugins:
             self._plugins[pid] = PluginRecord(

@@ -257,3 +257,10 @@
 - **变更**：仅 `console-src/src/pages/ConnectionsPage.tsx` 一处——`OAUTH_SERVICES` 加 `"gmail"`（复用现有 startOAuth 流程）；经 stage 管线重建并 promote 到 `console/`（30 个 assets 全量换哈希名，内容除导入哈希外逐字一致；文件数 59 不变）。后端变更（不在本节登记范围）：连接中心加 gmail provider + refresh 自动续期 + GmailClient 改读连接中心凭据，见执行简报。
 - **签章**：随变更重签（59 文件，指纹 `7a0dcc640cc15d4a…`，原 `2b7c8359cd3908b8…`），`api_contract=1`、`frontend_version=0.6.0-a3` 沿用。
 - **验证**：构建产物 ConnectionsPage chunk（`ConnectionsPage-CgZ9rxHi.js`）含 gmail 入口；`check_frontend_guardrails.py all --strict` 五项全 PASS；`verify_openapi_contract.py` PASS（686 paths，0 ghosts，0 missing）。
+
+### 2026-12-03 · Step 1 Notion 加建（连接中心 notion provider + 前端入口）
+
+- **来源**：主线 Step 1 派单（执行简报 `closing/gap-closing/step1-notion-build-brief.md`）；核验记录 `closing/gap-closing/step1-notion-verification.md`（982 行适配器全功能但未接任何东西：无 provider、无网关路由、无前端入口、无环境变量）。执行记录在仓库外 `upgrade3-evidence/closing/gap-closing/step1-notion-JOURNAL.md`。
+- **变更**：仅 `console-src/src/pages/ConnectionsPage.tsx` 一处——新增「连接 Notion」表单（Integration token 口令型输入 + 分享说明，仿 WordPress 表单；走 `POST /v1/connection-center/notion/connect`）；经 stage 管线重建并 promote 到 `console/`（30 个 assets 全量换哈希名，内容除导入哈希外逐字一致——About chunk 抽查 753 字节；文件数 59 不变）。后端变更（不在本节登记范围）：连接中心加 notion provider（API Key 型，vault `connctr/notion`）+ 网关 `/notion/connect`、`/notion/search`、`/notion/pages/{page_id}`，见执行简报。
+- **签章**：随变更重签（59 文件，指纹 `0d499b86db55df63…`，原 `7a0dcc640cc15d4a…`），`api_contract=1`、`frontend_version=0.6.0-a3` 沿用。
+- **验证**：构建产物 ConnectionsPage chunk（`ConnectionsPage-CDO-Twbr.js`）含 Notion 入口（旧 chunk 0 处）；`check_frontend_guardrails.py all --strict` 五项全 PASS；`verify_openapi_contract.py` PASS（689 paths，0 ghosts，0 missing）。

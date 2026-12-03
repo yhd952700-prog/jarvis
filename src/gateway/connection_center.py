@@ -8,6 +8,7 @@
   POST   "/{service_id}/oauth/start"     发起 OAuth 授权码流（返回 authorize_url+state）
   GET    "/oauth/callback/{service_id}"  本机 OAuth 回调（state 校验→换 token→存 vault）
   POST   "/wordpress/connect"            WordPress 应用密码连接（不经 OAuth、不收站点密码以外的口径）
+  POST   "/notion/connect"               Notion 内部 Integration token 连接（API Key 型，不走 OAuth；提交时实测 GET users/me 校验）
 审批衔接：连接/撤销是写操作，路由在 main.py 挂 _require_human；技能包
 首次运行授权仍走 skill_runtime 既有审批，本面不新增执行入口。
 例外只有 OAuth 回调（``callback_router``）：浏览器重定向不带 bearer，
@@ -28,6 +29,7 @@ from .account_context import (
     require_account_principal,
     require_write_account_principal,
 )
+from src.integrations.base_adapter import IntegrationError
 from src.integrations.connection_center import (
     ConnectionCenter, OAuthStateError, aggregate_statuses,
 )
@@ -130,3 +132,32 @@ def wordpress_connect(body: WordPressConnectIn, context: AccountContext = Depend
     except (URLError, OSError) as exc:
         # ConnectionError / TimeoutError 均为 OSError 子类，一并归入 502。
         raise HTTPException(status_code=502, detail=f"WordPress 连接失败：{exc}") from exc
+
+
+class NotionConnectIn(BaseModel):
+    token: str = Field(..., min_length=1, max_length=500)
+    visible_bots: List[str] = Field(default_factory=list)
+
+
+@router.post("/notion/connect")
+def notion_connect(body: NotionConnectIn, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    """连 Notion：存内部 Integration 的 secret token（API Key 型，不走 OAuth）。
+
+    提交时默认 validator 走适配器 connect()（GET users/me）实测：
+    token 无效（401/403）→ 400；网络不通 → 502。token 只发给服务器
+    保存进 vault，这个页面不会再显示它。
+    """
+    try:
+        return get_center().connect_notion(token=body.token, visible_bots=body.visible_bots, actor=context.principal)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except IntegrationError as exc:
+        # 401/403 = token 无效（填错/Integration 已删），按 400 回；
+        # 其余上游错误（限速/服务端）按 502 回，不漏成 500。
+        if getattr(exc, "status_code", None) in (401, 403):
+            raise HTTPException(status_code=400, detail=f"Notion token 校验失败（上游返回 {exc.status_code}）：请确认 token 复制完整、Integration 仍有效。") from exc
+        raise HTTPException(status_code=502, detail=f"Notion 连接失败：{exc}") from exc
+    except SecretBackendUnavailable as exc:
+        raise HTTPException(status_code=502, detail=f"凭据后端不可用，Notion 连接暂无法保存：{exc}") from exc
+    except (URLError, OSError) as exc:
+        raise HTTPException(status_code=502, detail=f"Notion 连接失败：{exc}") from exc

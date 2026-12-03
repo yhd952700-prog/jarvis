@@ -8,6 +8,8 @@
 * Google 日历：读/建/改/删（官方 API），``POST /calendar/google/import``
   单向同步进本机日历；改期走 ``PATCH``。
 * GitHub：``GET /github/digest`` 只读摘要（仓库/issue/PR 状态）。
+* Notion：``GET /notion/search`` 搜已分享的页面/数据库、``GET /notion/pages/{page_id}``
+  取单个页面（只读；建页不暴露，随审批门控后通）。
 * WhatsApp：``POST /whatsapp/send``（Twilio 官方 API；24 小时窗口外
   没配模板时拒绝发送、不假装发了）。
 
@@ -342,6 +344,67 @@ def get_github_digest(
             },
         )
     return github_digest(repos or None, center=center)
+
+
+# ---------------------------------------------------------------- Notion
+
+
+@router.get("/notion/search")
+def search_notion_pages(
+    query: str = Query(default=""),
+    page_size: int = Query(default=20, ge=1, le=100),
+    context: AccountContext = Depends(require_account_principal),
+) -> Dict[str, Any]:
+    """搜 Notion 里已分享给 Integration 的页面与数据库（只读）。
+
+    没接通时 409，不编数据；上游调不通时错误如实带在 ``error`` 里。
+    """
+    from src.gateway.connection_center import get_center
+    from src.integrations.notion_connect import is_notion_configured, search_notion
+
+    center = get_center()
+    if not is_notion_configured(center=center):
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "not_configured",
+                "message": "Notion 还没接通：请先在 Notion 里建一个内部 Integration，把它的 secret token 填进 Jarvis 连接中心，并把要用的页面/数据库分享给它。",
+            },
+        )
+    return search_notion(query, center=center, page_size=page_size)
+
+
+@router.get("/notion/pages/{page_id}")
+def get_notion_page_endpoint(
+    page_id: str,
+    context: AccountContext = Depends(require_account_principal),
+) -> Dict[str, Any]:
+    """取 Notion 里一个已分享页面的标题、链接与属性（只读）。
+
+    没接通时 409；页面不存在或没分享给 Integration 时 404；上游
+    其他错误 502。不编数据。
+    """
+    from src.gateway.connection_center import get_center
+    from src.integrations.base_adapter import IntegrationError
+    from src.integrations.notion_connect import get_notion_page, is_notion_configured
+
+    center = get_center()
+    if not is_notion_configured(center=center):
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "not_configured",
+                "message": "Notion 还没接通：请先在 Notion 里建一个内部 Integration，把它的 secret token 填进 Jarvis 连接中心，并把要用的页面/数据库分享给它。",
+            },
+        )
+    try:
+        return get_notion_page(page_id, center=center)
+    except IntegrationError as exc:
+        if getattr(exc, "status_code", None) == 404:
+            raise HTTPException(status_code=404, detail=f"Notion 上没有这个页面，或它没分享给 Integration：{page_id}") from exc
+        raise HTTPException(status_code=502, detail=f"Notion 读取失败：{exc}") from exc
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=502, detail=f"Notion 读取失败：{exc}") from exc
 
 
 # ---------------------------------------------------------------- WhatsApp

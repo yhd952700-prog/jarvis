@@ -85,11 +85,40 @@ PROVIDERS: Dict[str, Dict[str, Any]] = {
         "display_name": "WordPress", "auth_method": "application_password",
         "default_scopes": ["posts:read", "posts:write", "media:write"],
     },
+    "notion": {
+        "display_name": "Notion", "auth_method": "api_key",
+        "default_scopes": ["search:read", "pages:read", "databases:read", "pages:write"],
+        # Notion 内部 Integration 的 secret token 不走 OAuth、默认不过期
+        # （只可撤销）：见此标志时，无 expires_at 即按“不过期”处理，
+        # 不判过期、不置 invalid（与 GitHub 同款，Gmail 路无此标志）。
+        "token_non_expiring": True,
+    },
 }
 
 
 def vault_id_for(service_id: str) -> str:
     return PROVIDERS.get(service_id, {}).get("vault_id") or f"connctr/{service_id}"
+
+
+def _default_notion_validator(token: str) -> bool:
+    """Notion token 实测：建适配器调 ``connect()``（GET users/me）。
+
+    成功返 True；token 无效（401/403）或网络不通时抛错（由调用方
+    按 400/502 映射）。只在 connect_notion 默认路径用；测试注入
+    假 validator，不碰真网。
+    """
+    from .base_adapter import AuthType, IntegrationConfig
+    from .notion_adapter import NotionAdapter
+
+    adapter = NotionAdapter(
+        IntegrationConfig(
+            name="notion",
+            base_url="https://api.notion.com/v1/",
+            auth_type=AuthType.BEARER_TOKEN,
+            access_token=token,
+        )
+    )
+    return bool(adapter.connect())
 
 
 def _default_db_path() -> str:
@@ -402,6 +431,27 @@ class ConnectionCenter:
         vault_id = vault_id_for("wordpress")
         self.vault.set(vault_id, json.dumps({"site_url": site_url, "username": username, "app_password": app_password, "adapter": "WordPressAdapter/BasicAuth-application-password"}))
         return self.upsert_connected("wordpress", scopes=PROVIDERS["wordpress"]["default_scopes"], credential_ref=vault_id, visible_bots=visible_bots, actor=actor)
+
+    # ---- Notion：内部 Integration secret token（API Key 型，不走 OAuth） ----
+    def connect_notion(self, *, token: str, visible_bots: Optional[List[str]] = None, actor: str = "", validator: Optional[Callable[[str], bool]] = None) -> Dict[str, Any]:
+        """存 Notion Integration token 并置已连接。
+
+        token 存 vault ``connctr/notion``，格式与 GitHub 同款
+        ``{"access_token": token}`` JSON——``valid_access_token`` /
+        ``access_token_for_bot`` 既有入口直接可用；Notion token 默认
+        不过期（只可撤销），provider 标 ``token_non_expiring``。
+        validator 默认走适配器 ``connect()``（GET users/me）实测；
+        测试可注入假 validator。校验失败抛 ValueError，不存 token。
+        """
+        token = (token or "").strip()
+        if not token:
+            raise ValueError("Notion token 为空：请先在 Notion 里建一个内部 Integration，复制它的 secret token（ntn_…，只显示一次）。")
+        check = validator if validator is not None else _default_notion_validator
+        if not check(token):
+            raise ValueError("Notion token 校验失败（GET users/me 未通过）：请确认 token 复制完整、Integration 仍有效。")
+        vault_id = vault_id_for("notion")
+        self.vault.set(vault_id, json.dumps({"access_token": token, "adapter": "NotionAdapter/Bearer-internal-integration"}))
+        return self.upsert_connected("notion", scopes=PROVIDERS["notion"]["default_scopes"], credential_ref=vault_id, visible_bots=visible_bots, actor=actor)
 
 
 def aggregate_statuses(center: Optional[ConnectionCenter] = None, *, mcp_path: Optional[str] = None, legacy: Optional[List[Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
