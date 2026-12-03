@@ -3396,6 +3396,34 @@ def get_app() -> FastAPI:
         _build_approval_router(_workflow_viewer),
         dependencies=[Depends(_require_human)],
     )
+    # 操作台阶段：审批中心聚合 + 三档语义（/v1/approvals-center），
+    # 闸门待批只读聚合进中心（apr_* 决定仍走 /v1/gate-approvals）。
+    from ..ai.probation import get_default_gate as _approvals_center_gate
+    from .approvals_center import build_router as _build_approvals_center_router
+    from .inbox import build_router as _build_inbox_router
+    from .usage_summary import build_router as _build_usage_summary_router
+    from .verification import build_router as _build_verification_router
+
+    app.include_router(
+        _build_approvals_center_router(
+            _workflow_viewer, gate_factory=_approvals_center_gate
+        ),
+        dependencies=[Depends(_require_human)],
+    )
+    # 操作台阶段：用量汇总（/v1/usage）、验证交付清单（/v1/verification）、
+    # 统一收件箱（/v1/inbox）。
+    app.include_router(
+        _build_usage_summary_router(_workflow_viewer),
+        dependencies=[Depends(_require_human)],
+    )
+    app.include_router(
+        _build_verification_router(_workflow_viewer),
+        dependencies=[Depends(_require_human)],
+    )
+    app.include_router(
+        _build_inbox_router(_workflow_viewer),
+        dependencies=[Depends(_require_human)],
+    )
     # S3-2 PUSH2：试用期闸门审批（apr_*）的 HTTP 处置面——手机批文深链
     # 落点与桌面端共用同一闸门账（ProbationGate.decide 唯一计数入口）。
     from .gate_approvals import build_router as _build_gate_approval_router
