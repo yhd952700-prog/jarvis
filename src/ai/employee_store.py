@@ -39,7 +39,11 @@ from src.common.atomic_write import (
     atomic_write_bytes,
     exclusive_file_lock,
 )
-from src.common.data_paths import resolve_store_path
+from src.common.data_paths import (
+    effective_store_read_path,
+    legacy_store_filename,
+    resolve_store_path,
+)
 
 from .employee import Agent, AgentStatus, Employee, Task, TaskStatus
 from .providers import BaseProvider
@@ -96,6 +100,11 @@ class EmployeeStore:
 
     def __init__(self, path: Optional[str] = None):
         self.path = path or self._default_store_path()
+        # 改名前旧名回退：自动解析路径时，若新文件不存在、旧文件存在，
+        # 读旧文件、写新文件（见 _load_store）；显式传 path 时不回退。
+        self._legacy_path = (
+            None if path is not None else self._legacy_store_path()
+        )
         # 实例级锁：保护同一实例内的状态（基线表等）。真正跨实例/跨进程的
         # 互斥由 ``_PROCESS_WRITE_LOCK`` + OS 文件锁完成。
         self._lock = threading.RLock()
@@ -126,6 +135,19 @@ class EmployeeStore:
             workspace=True,
         )
 
+    @staticmethod
+    def _legacy_store_path() -> str:
+        """改名前旧名路径（与 _default_store_path 同一解析口径，只换文件名）。"""
+        repo_root = os.path.dirname(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        )
+        legacy_name = legacy_store_filename("jarvis_employees.json")
+        return resolve_store_path(
+            legacy_name,
+            os.path.join(repo_root, f".{legacy_name}"),
+            workspace=True,
+        )
+
     # ------------------------------------------------------------------ #
     # Low-level file IO
     # ------------------------------------------------------------------ #
@@ -138,12 +160,13 @@ class EmployeeStore:
         than masquerade as an empty store -- treating it as empty and writing
         the merged result back is exactly how every employee gets wiped.
         """
-        if not os.path.exists(self.path):
+        read_path = effective_store_read_path(self.path, self._legacy_path)
+        if not os.path.exists(read_path):
             return {"version": self.VERSION, "employees": {}}
         last_error: Optional[BaseException] = None
         for attempt in range(_READ_ATTEMPTS):
             try:
-                with open(self.path, "r", encoding="utf-8") as fh:
+                with open(read_path, "r", encoding="utf-8") as fh:
                     data = json.load(fh)
             except OSError as exc:
                 last_error = exc
@@ -152,23 +175,23 @@ class EmployeeStore:
                     continue
                 if strict:
                     raise EmployeeStoreError(
-                        f"读取员工库失败（{self.path}）：{type(exc).__name__}: {exc}；"
+                        f"读取员工库失败（{read_path}）：{type(exc).__name__}: {exc}；"
                         "为避免用空快照覆盖已有员工，本次写入已拒绝"
                     ) from exc
-                logger.error("EmployeeStore: read failed (%s): %s", self.path, exc)
+                logger.error("EmployeeStore: read failed (%s): %s", read_path, exc)
                 return {"version": self.VERSION, "employees": {}}
             except (json.JSONDecodeError, ValueError) as exc:
                 if strict:
                     raise EmployeeStoreError(
-                        f"员工库文件已损坏（{self.path}）：{exc}；"
+                        f"员工库文件已损坏（{read_path}）：{exc}；"
                         "为避免覆盖唯一副本，本次写入已拒绝"
                     ) from exc
-                logger.error("EmployeeStore: corrupt store (%s): %s", self.path, exc)
+                logger.error("EmployeeStore: corrupt store (%s): %s", read_path, exc)
                 return {"version": self.VERSION, "employees": {}}
             if not isinstance(data, dict):
                 if strict:
                     raise EmployeeStoreError(
-                        f"员工库结构不合法（{self.path}）：期望 JSON 对象，"
+                        f"员工库结构不合法（{read_path}）：期望 JSON 对象，"
                         f"实际 {type(data).__name__}；本次写入已拒绝"
                     )
                 return {"version": self.VERSION, "employees": {}}
@@ -177,7 +200,7 @@ class EmployeeStore:
             return data
         # 逻辑上不可达：最后一次循环要么 return 要么 raise。
         raise EmployeeStoreError(
-            f"读取员工库失败（{self.path}）：{last_error}"
+            f"读取员工库失败（{read_path}）：{last_error}"
         )
 
     def _write_store(self, data: Dict[str, Any]) -> None:

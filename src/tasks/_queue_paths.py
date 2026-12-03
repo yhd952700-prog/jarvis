@@ -2,7 +2,7 @@
 
 为什么单独一个模块
 ==================
-这五处此前各自拼路径，且默认写 ``~/.jarvis/queue``：只设 ``JARVIS_DATA_DIR`` 时
+这五处此前各自拼路径，且默认写 ``~/.liuhao/queue``：只设 ``JARVIS_DATA_DIR`` 时
 任务队列、幂等 journal、提醒库、出站队列仍然落在用户主目录。改路径不难，难的是
 **迁移不能丢数据**：新位置没有、旧位置有时，直接以空库启动会让正在排队/正在跑的
 任务消失。所以这里把「解析 + 迁移 + 校验」收成一个入口，五处调用同一个函数。
@@ -12,7 +12,7 @@
 1. 该存储的显式环境变量（``JARVIS_TASK_DB`` 等）；
 2. ``JARVIS_DATA_DIR`` → ``<data>/queue/<filename>``；
 3. ``JARVIS_WORKSPACE_ROOT`` → ``<workspace>/queue/<filename>``（安装版既有契约）；
-4. 历史默认 ``~/.jarvis/queue/<filename>``。
+4. 历史默认 ``~/.liuhao/queue/<filename>``（改名前旧安装的落点，迁移来源）。
 
 ``JARVIS_DATA_DIR`` 排在 workspace 之前：数据根是这套隔离的单一根，安装版启动器
 本来就把 workspace 放在 ``<data>/workspace`` 下，所以两者都设时队列落在

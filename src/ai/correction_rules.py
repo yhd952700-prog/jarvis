@@ -51,7 +51,11 @@ from src.common.atomic_write import (
     atomic_write_bytes,
     exclusive_file_lock,
 )
-from src.common.data_paths import resolve_store_path
+from src.common.data_paths import (
+    effective_store_read_path,
+    legacy_store_filename,
+    resolve_store_path,
+)
 
 logger = logging.getLogger("jarvis.ai.correction_rules")
 
@@ -93,6 +97,24 @@ def default_path() -> str:
     return resolve_store_path(
         _FILENAME,
         os.path.join(repo_root, f".{_FILENAME}"),
+        workspace=True,
+        env_var="JARVIS_CORRECTION_RULES_DB",
+    )
+
+
+def legacy_default_path() -> str:
+    """改名前旧名路径（与 default_path 同一解析口径，只换文件名）。
+
+    显式环境变量 ``JARVIS_CORRECTION_RULES_DB`` 已设时，旧名解析返回同一
+    显式路径（legacy == new），回退自然失效——显式路径由调用方负责。
+    """
+    repo_root = os.path.dirname(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    )
+    legacy_name = legacy_store_filename(_FILENAME)
+    return resolve_store_path(
+        legacy_name,
+        os.path.join(repo_root, f".{legacy_name}"),
         workspace=True,
         env_var="JARVIS_CORRECTION_RULES_DB",
     )
@@ -162,19 +184,23 @@ class CorrectionRuleStore:
 
     def __init__(self, path: Optional[str] = None):
         self.path = path or default_path()
+        # 改名前旧名回退：自动解析路径时，若新文件不存在、旧文件存在，
+        # 读旧文件、写新文件（见 _read_all）；显式传 path 时不回退。
+        self._legacy_path = None if path is not None else legacy_default_path()
         self._lock = threading.RLock()
 
     # ─── 读写底座 ────────────────────────────────────────────────
 
     def _read_all(self) -> List[Dict[str, Any]]:
+        read_path = effective_store_read_path(self.path, self._legacy_path)
         try:
-            with open(self.path, "r", encoding="utf-8") as fh:
+            with open(read_path, "r", encoding="utf-8") as fh:
                 doc = json.load(fh)
         except FileNotFoundError:
             return []
         except (OSError, json.JSONDecodeError) as exc:
             raise CorrectionRuleStoreError(
-                f"规矩库读取失败（{self.path}）：{exc}"
+                f"规矩库读取失败（{read_path}）：{exc}"
             ) from exc
         rules = doc.get("rules") if isinstance(doc, dict) else None
         if not isinstance(rules, list):

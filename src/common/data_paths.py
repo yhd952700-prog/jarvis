@@ -22,11 +22,15 @@
 
 from __future__ import annotations
 
+import logging
 import os
 from pathlib import Path
 from typing import Optional, Union
 
+from .atomic_write import atomic_write_bytes
 from .env_compat import get_env
+
+logger = logging.getLogger(__name__)
 
 DATA_DIR_ENV = "JARVIS_DATA_DIR"
 WORKSPACE_ROOT_ENV = "JARVIS_WORKSPACE_ROOT"
@@ -102,3 +106,53 @@ def resolve_store_path(
         return str(data_root / filename)
 
     return str(Path(legacy_default).expanduser().resolve())
+
+
+def legacy_store_filename(filename: str) -> str:
+    """改名前的文件名（``jarvis_foo`` → ``liuhao_foo``）。
+
+    改名只改了前缀，含义未变；非 ``jarvis_`` 开头的文件名原样返回
+    （无旧名可回退）。
+    """
+    if filename.startswith("jarvis_"):
+        return "liuhao_" + filename[len("jarvis_"):]
+    return filename
+
+
+def migrate_legacy_store_file(new_path: str, legacy_path: str) -> bool:
+    """把改名前的旧数据文件一次性迁移复制到新路径。
+
+    新文件不存在、旧文件存在时，把旧文件内容原子复制到新路径，返回 True。
+    复制失败只记日志、不抛异常——调用方仍可直接读旧文件（“读旧名”兜底），
+    迁移失败绝不能阻断启动。旧文件复制后保留在原处（不删除用户数据；
+    新文件一旦存在即优先，旧文件不再被读）。
+    """
+    if os.path.exists(new_path):
+        return False
+    if not os.path.exists(legacy_path):
+        return False
+    try:
+        payload = Path(legacy_path).read_bytes()
+        atomic_write_bytes(new_path, payload)
+    except Exception as exc:  # noqa: BLE001 - 迁移失败不阻断，只记日志
+        logger.warning(
+            "legacy store migration failed %s -> %s: %s", legacy_path, new_path, exc
+        )
+        return False
+    logger.info("legacy store migrated %s -> %s", legacy_path, new_path)
+    return True
+
+
+def effective_store_read_path(new_path: str, legacy_path: str | None) -> str:
+    """某存储的读路径：新文件在就读新文件；新文件不在、旧文件在时先尝试
+    一次性迁移复制（成功则读新文件，失败则直接读旧文件）；两边都不在
+    时读新文件（调用方按“空库”处理）。写路径永远是 ``new_path``，
+    调用方不得把读到的旧路径当写路径。
+    """
+    if os.path.exists(new_path):
+        return new_path
+    if legacy_path and legacy_path != new_path and os.path.exists(legacy_path):
+        if migrate_legacy_store_file(new_path, legacy_path):
+            return new_path
+        return legacy_path
+    return new_path

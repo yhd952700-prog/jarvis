@@ -24,7 +24,11 @@ import threading
 from datetime import datetime, timedelta
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
-from src.common.data_paths import resolve_store_path
+from src.common.data_paths import (
+    effective_store_read_path,
+    legacy_store_filename,
+    resolve_store_path,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -65,6 +69,19 @@ def default_path() -> str:
     return resolve_store_path(
         _FILENAME,
         os.path.join(repo_root, f".{_FILENAME}"),
+        workspace=True,
+    )
+
+
+def legacy_default_path() -> str:
+    """改名前旧名路径（与 default_path 同一解析口径，只换文件名）。"""
+    repo_root = os.path.dirname(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    )
+    legacy_name = legacy_store_filename(_FILENAME)
+    return resolve_store_path(
+        legacy_name,
+        os.path.join(repo_root, f".{legacy_name}"),
         workspace=True,
     )
 
@@ -243,26 +260,30 @@ class _Store:
 
     def __init__(self, path: Optional[str] = None) -> None:
         self.path = path or default_path()
+        # 改名前旧名回退：自动解析路径时，若新文件不存在、旧文件存在，
+        # 读旧文件、写新文件（见 _load）；显式传 path 时不回退。
+        self._legacy_path = None if path is not None else legacy_default_path()
         self._lock = threading.RLock()
 
     def _load(self) -> Dict[str, Any]:
-        if not os.path.exists(self.path):
+        read_path = effective_store_read_path(self.path, self._legacy_path)
+        if not os.path.exists(read_path):
             return _empty_document()
         try:
-            with open(self.path, "r", encoding="utf-8") as handle:
+            with open(read_path, "r", encoding="utf-8") as handle:
                 raw = json.load(handle)
         except (OSError, json.JSONDecodeError) as exc:
             raise BudgetStoreError(
-                f"员工预算表读取失败：{self.path}（{exc}）。"
+                f"员工预算表读取失败：{read_path}（{exc}）。"
                 "为避免在无法确认额度的情况下继续派活，本次派活会被拦下。"
             ) from exc
         if not isinstance(raw, dict):
-            raise BudgetStoreError(f"员工预算表格式不可识别：{self.path}。")
+            raise BudgetStoreError(f"员工预算表格式不可识别：{read_path}。")
         employees = raw.get("employees")
         if employees is None:
             raw["employees"] = {}
         elif not isinstance(employees, dict):
-            raise BudgetStoreError(f"员工预算表格式不可识别：{self.path}（employees 不是对象）。")
+            raise BudgetStoreError(f"员工预算表格式不可识别：{read_path}（employees 不是对象）。")
         raw["version"] = _VERSION
         return raw
 

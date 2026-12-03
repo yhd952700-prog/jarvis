@@ -58,7 +58,10 @@ def queue_env(monkeypatch, tmp_path):
 
 
 def _legacy_dir(home: Path) -> Path:
-    return home / ".jarvis" / "queue"
+    # 改名前旧安装的真实落点：~/.liuhao/queue。机械改名曾把它改成
+    # ~/.jarvis/queue，那就不再是“旧安装”，迁移无旧可迁——14 项失败即
+    # 由此而来（2026-12-03 操作台阶段发现并修回）。
+    return home / ".liuhao" / "queue"
 
 
 def _make_legacy_tasks_db(path: Path) -> None:
