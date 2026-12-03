@@ -43,6 +43,7 @@ CREATE TABLE IF NOT EXISTS bots (
     gender TEXT NOT NULL DEFAULT '',
     color TEXT NOT NULL DEFAULT '',
     accessory TEXT NOT NULL DEFAULT '',
+    shape TEXT NOT NULL DEFAULT '',
     model_id TEXT NOT NULL DEFAULT '',
     pinned INTEGER NOT NULL DEFAULT 0,
     hidden INTEGER NOT NULL DEFAULT 0,
@@ -127,6 +128,8 @@ def _bot_row(row: sqlite3.Row) -> Dict[str, Any]:
     data["probation"] = normalise_probation(parsed_probation)
     # 老库（本轮之前建的）没有 avatar_url 列时，行里也没有这个键。
     data["avatar_url"] = str(data.get("avatar_url") or "")
+    # 同上：老库没有 shape 列时默认空串（未选形状）。
+    data["shape"] = str(data.get("shape") or "")
     return data
 
 
@@ -223,6 +226,10 @@ class WorkbenchStore:
             # 读时按存量已转正解读（见 _bot_row），不追溯、不丢数据。
             if "probation" not in columns:
                 conn.execute("ALTER TABLE bots ADD COLUMN probation TEXT NOT NULL DEFAULT ''")
+            # 头像形状（操作台阶段，Grok New Bot 对话框的 13 种形状）：
+            # 老库没有 shape 列时补上；已有行默认空串（未选形状），不丢数据。
+            if "shape" not in columns:
+                conn.execute("ALTER TABLE bots ADD COLUMN shape TEXT NOT NULL DEFAULT ''")
             conn.commit()
 
     def avatar_dir(self) -> Path:
@@ -298,10 +305,10 @@ class WorkbenchStore:
         with self._lock, self._connect() as conn:
             conn.execute(
                 "INSERT INTO bots (id, owner, name, job, personality, idea,"
-                " direction, mood, gender, color, accessory, model_id,"
+                " direction, mood, gender, color, accessory, shape, model_id,"
                 " pinned, hidden, group_id, routines, order_index,"
                 " avatar_url, probation, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?,"
-                " ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     bot_id,
                     owner,
@@ -314,6 +321,7 @@ class WorkbenchStore:
                     str(fields.get("gender") or ""),
                     str(fields.get("color") or ""),
                     str(fields.get("accessory") or ""),
+                    str(fields.get("shape") or ""),
                     str(fields.get("model_id") or ""),
                     1 if fields.get("pinned") else 0,
                     1 if fields.get("hidden") else 0,
@@ -366,7 +374,7 @@ class WorkbenchStore:
     ) -> Optional[Dict[str, Any]]:
         allowed = {
             "name", "job", "personality", "idea", "direction", "mood",
-            "gender", "color", "accessory", "model_id", "group_id",
+            "gender", "color", "accessory", "shape", "model_id", "group_id",
         }
         sets: List[str] = []
         values: List[Any] = []
@@ -571,15 +579,16 @@ class WorkbenchStore:
         with self._lock, self._connect() as conn:
             conn.execute(
                 "INSERT INTO bots (id, owner, name, job, personality, idea,"
-                " direction, mood, gender, color, accessory, model_id,"
+                " direction, mood, gender, color, accessory, shape, model_id,"
                 " pinned, hidden, group_id, routines, order_index,"
                 " avatar_url, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?,"
-                " ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                " ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
                 " ON CONFLICT(id) DO UPDATE SET owner=excluded.owner,"
                 " name=excluded.name, job=excluded.job, personality=excluded.personality,"
                 " idea=excluded.idea, direction=excluded.direction, mood=excluded.mood,"
                 " gender=excluded.gender, color=excluded.color,"
-                " accessory=excluded.accessory, model_id=excluded.model_id,"
+                " accessory=excluded.accessory, shape=excluded.shape,"
+                " model_id=excluded.model_id,"
                 " pinned=excluded.pinned, hidden=excluded.hidden,"
                 " group_id=excluded.group_id, routines=excluded.routines,"
                 " order_index=excluded.order_index, updated_at=excluded.updated_at",
@@ -595,6 +604,7 @@ class WorkbenchStore:
                     str(row.get("gender") or ""),
                     str(row.get("color") or ""),
                     str(row.get("accessory") or ""),
+                    str(row.get("shape") or ""),
                     str(row.get("model_id") or ""),
                     1 if row.get("pinned") else 0,
                     1 if row.get("hidden") else 0,
@@ -900,7 +910,7 @@ class WorkbenchStore:
                 merged = _bot_row(_existing) if _existing is not None else {}
                 for _key in (
                     "name", "job", "personality", "idea", "direction", "mood",
-                    "gender", "color", "accessory", "model_id", "pinned",
+                    "gender", "color", "accessory", "shape", "model_id", "pinned",
                     "hidden", "group_id", "routines", "order_index", "avatar_url",
                     "created_at",
                 ):
@@ -908,16 +918,17 @@ class WorkbenchStore:
                         merged[_key] = raw[_key]
                 conn.execute(
                     "INSERT INTO bots (id, owner, name, job, personality, idea,"
-                    " direction, mood, gender, color, accessory, model_id,"
+                    " direction, mood, gender, color, accessory, shape, model_id,"
                     " pinned, hidden, group_id, routines, order_index,"
                     " avatar_url, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?,"
-                    " ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                    " ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
                     " ON CONFLICT(id) DO UPDATE SET name = excluded.name,"
                     " job = excluded.job, personality = excluded.personality,"
                     " idea = excluded.idea, direction = excluded.direction,"
                     " mood = excluded.mood, gender = excluded.gender,"
                     " color = excluded.color, accessory = excluded.accessory,"
-                    " model_id = excluded.model_id, pinned = excluded.pinned,"
+                    " shape = excluded.shape, model_id = excluded.model_id,"
+                    " pinned = excluded.pinned,"
                     " hidden = excluded.hidden, group_id = excluded.group_id,"
                     " routines = excluded.routines,"
                     " order_index = excluded.order_index,"
@@ -936,6 +947,7 @@ class WorkbenchStore:
                         str(merged.get("gender") or ""),
                         str(merged.get("color") or ""),
                         str(merged.get("accessory") or ""),
+                        str(merged.get("shape") or ""),
                         str(merged.get("model_id") or ""),
                         1 if merged.get("pinned") else 0,
                         1 if merged.get("hidden") else 0,

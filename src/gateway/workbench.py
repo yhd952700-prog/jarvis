@@ -41,6 +41,13 @@ from .account_context import (
     require_account_principal,
     require_write_account_principal,
 )
+from .account_memory import (
+    BOT_SOURCE,
+    bot_tag,
+    delete_bot_entry,
+    list_bot_entries,
+    record_entry_for_owner,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +62,17 @@ def _not_found() -> HTTPException:
     return HTTPException(status_code=404, detail="找不到该内容")
 
 
+#: Grok Bot New Bot 对话框的头像形状（操作台阶段）：创建时只允许这 13 种，
+#: 与前端形状选择器一致；空串表示未选（旧数据/默认走圆形 blob）。
+#: 前端渲染按 shape 取 border-radius 映射；后端只存字符串，不画图。
+AVATAR_SHAPES = frozenset(
+    {
+        "blob", "cloud", "square", "sparkle", "clover", "heart",
+        "flower", "teardrop", "tablet", "wedge", "house", "star", "hex",
+    }
+)
+
+
 class BotCreateRequest(BaseModel):
     name: str = Field(min_length=1, max_length=64)
     job: str = Field(default="", max_length=200)
@@ -65,11 +83,16 @@ class BotCreateRequest(BaseModel):
     gender: str = Field(default="", max_length=20)
     color: str = Field(default="", max_length=32)
     accessory: str = Field(default="", max_length=64)
+    shape: str = Field(default="", max_length=32)
     model_id: str = Field(default="", max_length=128)
     group_id: str = Field(default="", max_length=64)
     pinned: bool = False
     hidden: bool = False
     routines: List[str] = Field(default_factory=list)
+    # New Bot 的第一条消息：任务简报（Grok 做法是"名字 + 头像，任务放第一条
+    # 消息"）。创建时顺手写进该 Bot 的记忆（source='bot'，标签 bot:<id> +
+    # brief），Bot 的详情窗格可读；不传则不写。写记忆失败不拖垮建 Bot。
+    brief: str = Field(default="", max_length=8000)
 
 
 class BotPatchRequest(BaseModel):
@@ -82,11 +105,16 @@ class BotPatchRequest(BaseModel):
     gender: Optional[str] = Field(default=None, max_length=20)
     color: Optional[str] = Field(default=None, max_length=32)
     accessory: Optional[str] = Field(default=None, max_length=64)
+    shape: Optional[str] = Field(default=None, max_length=32)
     model_id: Optional[str] = Field(default=None, max_length=128)
     group_id: Optional[str] = Field(default=None, max_length=64)
     pinned: Optional[bool] = None
     hidden: Optional[bool] = None
     routines: Optional[List[str]] = None
+
+
+class BotMemoryWriteRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=8000)
 
 
 class GroupCreateRequest(BaseModel):
@@ -147,7 +175,45 @@ def list_bots(
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
     bots = get_workbench_store().list_bots(_principals(context))
+    # ① Bot 列表即导航：每行带最后一条消息预览（Grok 左栏的 snippet）。
+    # 预览是"调用者本人与该 Bot 的最后一条消息"，会话键与聊天口径一致
+    # （jarvis-{principal}-workbench-{bot_id}，含旧键回落）；历史库读
+    # 不到/读失败时该行只留 last_message=None，不拖垮整个列表。
+    for bot in bots:
+        bot["last_message"] = _bot_last_message(
+            context.principal, str(bot["id"])
+        )
     return {"bots": bots, "count": len(bots)}
+
+
+#: 列表预览截断：左栏只放一行摘要，超长截断并标记。
+_LAST_MESSAGE_PREVIEW_CHARS = 200
+
+
+def _bot_last_message(principal: str, bot_id: str) -> Optional[Dict[str, Any]]:
+    """某 Bot 与调用者的最后一条消息（role/text/时间），没有返回 None。"""
+    try:
+        from .chat import _resolve_history_principal, get_conversation_store
+
+        session_id = f"workbench-{bot_id}"
+        history_principal = _resolve_history_principal(principal, session_id)
+        page = get_conversation_store().load_page(history_principal, limit=1)
+    except Exception:  # noqa: BLE001 - 预览读失败不拖垮 Bot 列表
+        logger.warning(
+            "bot last-message preview failed: %s", bot_id, exc_info=True
+        )
+        return None
+    history = page.get("history") or []
+    if not history:
+        return None
+    last = history[0]
+    text = str(last.get("content") or "").replace("\n", " ").replace("\r", " ")
+    return {
+        "role": str(last.get("role") or ""),
+        "text": text[:_LAST_MESSAGE_PREVIEW_CHARS],
+        "truncated": len(text) > _LAST_MESSAGE_PREVIEW_CHARS,
+        "created_at": float(last.get("created_at") or 0),
+    }
 
 
 @router.post("/bots", status_code=201)
@@ -160,9 +226,36 @@ def create_bot(
         name = normalize_required_text(body.name, "Bot 名字", max_chars=64)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if body.shape and body.shape not in AVATAR_SHAPES:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "invalid_avatar_shape",
+                "message": f"头像形状不在可选列表里：{body.shape}",
+            },
+        )
+    brief = (body.brief or "").strip()
+    if brief:
+        try:
+            brief = normalize_required_text(brief, "任务简报", max_chars=8000)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
     fields = body.model_dump()
     fields["name"] = name
     bot = get_workbench_store().create_bot(context.principal, fields)
+    if brief:
+        # 简报进 Bot 记忆：失败只记日志，不拖垮建 Bot（Bot 行已落盘）。
+        try:
+            record_entry_for_owner(
+                context.principal,
+                brief,
+                source=BOT_SOURCE,
+                tags=[bot_tag(bot["id"]), "brief"],
+            )
+        except Exception:  # noqa: BLE001
+            logger.warning(
+                "create bot: brief memory write failed: %s", bot["id"], exc_info=True
+            )
     return {"bot": bot}
 
 
@@ -200,11 +293,20 @@ def update_bot(
         ("gender", "性别", 20),
         ("color", "配色", 32),
         ("accessory", "配件", 64),
+        ("shape", "头像形状", 32),
         ("model_id", "模型", 128),
         ("group_id", "分组", 64),
     ):
         if key in patch:
             patch[key] = _clean_optional_text(patch[key], label, limit)
+    if patch.get("shape") and patch["shape"] not in AVATAR_SHAPES:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "invalid_avatar_shape",
+                "message": f"头像形状不在可选列表里：{patch['shape']}",
+            },
+        )
     bot = get_workbench_store().update_bot(_principals(context), bot_id, patch)
     if bot is None:
         raise _not_found()
@@ -308,6 +410,71 @@ def delete_bot_avatar(
     if bot is None:
         raise _not_found()
     return {"bot": bot}
+
+
+# -- Bot 记忆 ----------------------------------------------------------
+# 缺口 6 的最小落点：Bot 没有独立记忆分区，复用账号记忆表（source='bot'、
+# 标签 bot:<bot_id>），归属仍是 Bot 所属账号。可见性先走 Bot 本身（看不见
+# 的 Bot 一律 404，不区分"没有"和"无权"），再按 Bot 的 owner 读写记忆。
+# 运行时把 Bot 记忆注入对话上下文是下一步（chat.py 的 workbench 钩子），
+# 不在本批。
+
+
+@router.get("/bots/{bot_id}/memory")
+def list_bot_memory(
+    bot_id: str,
+    context: AccountContext = Depends(require_account_principal),
+) -> dict[str, Any]:
+    bot = get_workbench_store().get_bot(_principals(context), bot_id)
+    if bot is None:
+        raise _not_found()
+    entries = list_bot_entries(str(bot["owner"]), bot_id)
+    return {"entries": entries, "count": len(entries)}
+
+
+@router.post("/bots/{bot_id}/memory", status_code=201)
+def write_bot_memory(
+    bot_id: str,
+    body: BotMemoryWriteRequest,
+    context: AccountContext = Depends(require_account_principal),
+) -> dict[str, Any]:
+    bot = get_workbench_store().get_bot(_principals(context), bot_id)
+    if bot is None:
+        raise _not_found()
+    try:
+        text = normalize_required_text(body.text, "记忆内容", max_chars=8000)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    entry = record_entry_for_owner(
+        str(bot["owner"]), text, source=BOT_SOURCE, tags=[bot_tag(bot_id)]
+    )
+    return {"entry": entry}
+
+
+@router.delete("/bots/{bot_id}/memory/{entry_id}")
+def delete_bot_memory(
+    bot_id: str,
+    entry_id: str,
+    context: AccountContext = Depends(require_account_principal),
+) -> dict[str, Any]:
+    bot = get_workbench_store().get_bot(_principals(context), bot_id)
+    if bot is None:
+        raise _not_found()
+    if not delete_bot_entry(str(bot["owner"]), bot_id, entry_id):
+        raise _not_found()
+    try:
+        from ..kernels.identity import get_identity_manager
+
+        get_identity_manager().record_event(
+            action="memory.bot.delete",
+            actor=context.principal,
+            target=str(bot["owner"]),
+            outcome="allowed",
+            details={"entry_id": entry_id, "bot_id": bot_id},
+        )
+    except Exception:  # noqa: BLE001 - 审计写不进去不拖垮删除本身
+        logger.warning("bot memory delete audit failed: %s", entry_id, exc_info=True)
+    return {"ok": True}
 
 
 # -- 分组 --------------------------------------------------------------

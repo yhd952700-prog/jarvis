@@ -431,6 +431,63 @@ def list_employee_entries(owner: str, stable_id: str) -> List[Dict[str, Any]]:
     ]
 
 
+# ─── Bot 记忆：内部写入 + 按 Bot 读取（归属仍是账号） ──────────────
+#
+# 操作台阶段（缺口 6 的最小落点）：Bot 没有独立记忆分区，复用账号记忆表。
+# 归属仍是 Bot 所属账号（owner 就是 Bot 行的 owner）；``source='bot'`` 表明
+# 这条记忆属于某个 Bot，``tags`` 里带 ``bot:<bot_id>`` 以便按 Bot 筛选
+# （用 Bot id，改名不断线）。读取时由 workbench 接口先做 Bot 可见性判断
+# （看不见的 Bot 当不存在），因此这里只按 owner + tag 精确取，不再做一次
+# 权限判断。运行时把 Bot 记忆注入对话上下文是下一步（chat.py 的
+# workbench 钩子），不在本批。
+
+BOT_SOURCE = "bot"
+
+
+def bot_tag(bot_id: str) -> str:
+    return f"bot:{bot_id}"
+
+
+def list_bot_entries(owner: str, bot_id: str) -> list[dict[str, Any]]:
+    """某个 Bot 的记忆（只按 owner + Bot id 精确取）。"""
+    wanted = bot_tag(bot_id)
+    rows = _query_entries((str(owner),), "")
+    return [
+        entry
+        for entry in rows
+        if entry.get("source") == BOT_SOURCE and wanted in (entry.get("tags") or [])
+    ]
+
+
+def delete_bot_entry(owner: str, bot_id: str, entry_id: str) -> bool:
+    """删某个 Bot 的一条记忆：只删 owner + source='bot' + 带该 Bot 标签的行。
+
+    不是该 Bot 的条目（或不存在）返回 False，不动任何行——调用方按 404
+    处理，不区分"没有"和"无权"。
+    """
+    wanted = bot_tag(bot_id)
+    with _connect() as connection:
+        row = connection.execute(
+            "SELECT tags FROM account_memory_entries WHERE id = ? AND owner = ?"
+            " AND source = ?",
+            (str(entry_id), str(owner), BOT_SOURCE),
+        ).fetchone()
+        if row is None:
+            return False
+        try:
+            tags = json.loads(row["tags"] or "[]")
+        except Exception:  # noqa: BLE001 - 标签损坏按不属于该 Bot 处理
+            return False
+        if not isinstance(tags, list) or wanted not in [str(tag) for tag in tags]:
+            return False
+        cursor = connection.execute(
+            "DELETE FROM account_memory_entries WHERE id = ? AND owner = ?",
+            (str(entry_id), str(owner)),
+        )
+        connection.commit()
+    return int(cursor.rowcount or 0) > 0
+
+
 @router.get("/entries")
 def list_entries(
     scope: str = Query("self", description="self 或 subtree"),
