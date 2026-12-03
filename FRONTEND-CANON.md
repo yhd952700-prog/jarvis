@@ -270,3 +270,9 @@
 - **变更**：仅 `console-src/src/pages/ConnectionsPage.tsx` 一处——新增 Slack 连接表单（Bot Token + Signing Secret，复用 WordPress 表单样式，调 `POST /v1/connection-center/slack/connect`）；经 stage 管线重建并 promote 到 `console/`（30 个 assets 全量换哈希名，文件数 59 不变）。后端变更（不在本节登记范围）：连接中心加 slack provider + 网关发消息/读历史端点 + 入站接收端（Events API + 交互回调），见执行简报。
 - **签章**：随变更重签（59 文件，指纹 `81a8108f7a45e588…`，原 `7a0dcc640cc15d4a…`），`api_contract=1`、`frontend_version=0.6.0-a3` 沿用。
 - **验证**：构建产物 ConnectionsPage chunk（`ConnectionsPage-BKGqZyBd.js`）含 Slack 入口（`bot_token` / `signing_secret` / `xoxb-` / 「连接 Slack」）；`check_frontend_guardrails.py all --strict` 五项全 PASS；`verify_openapi_contract.py` PASS（686 paths，0 ghosts，0 missing）。
+### 2026-12-03 · Step 1 Notion + Slack 合树重建（主线合并重签）
+
+- **来源**：主线合树 Notion（`ce0f86c2`）与 Slack（`2b1826f9`）两建造——两 clone 各自重建的 `console/` 互不含对方表单，合树后必须从合并后的 `console-src` 重建；另含 Slack 演示种子诚实性修正（`333528bc`）。
+- **变更**：`console-src/src/pages/ConnectionsPage.tsx` 合并冲突已手工消解——Notion 与 Slack 两表单并存（三 `connect*` 函数：WordPress / Notion / Slack；合树时 `connectNotion` 与 `connectSlack` 共用尾行曾被误作共享上下文，逐函数补全 `reload()` + `catch` + 闭合，括号 96/96 平衡）；`src/integrations/connection_center.py` 的 PROVIDERS 合并时 Notion 条目曾丢关闭行（两条目共用 `token_non_expiring` 尾行被 diff 认作公共上下文），已补回；`openapi.yaml` 按脚本维护模式从合树后运行时重生成（694 paths，Notion 3 路 + Slack 5 路全在）；faq「预置集成」行按合树后实态重写（Slack、GitHub、Notion 均经连接中心接通）。
+- **签章**：随变更重签（59 文件，指纹 `4d693107eefb234f…`，原 `0d499b86db55df63…`），`api_contract=1`、`frontend_version=0.6.0-a3` 沿用。
+- **验证**：构建产物 ConnectionsPage chunk 含「连接 Notion」与「连接 Slack」双入口；`check_frontend_guardrails.py all --strict` 五项全 PASS；`verify_openapi_contract.py` PASS（694 paths，0 ghosts，0 missing）。
