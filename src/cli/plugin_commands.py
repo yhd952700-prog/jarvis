@@ -74,8 +74,10 @@ class PluginManager:
         not hash(), which is salted per process).
         """
         sample_plugins = [
+            # Slack 没有插件实现（只有适配器 + 连接中心 + 网关入口 + 入站接收端），
+            # 演示数据也不得把它标成已启用（2026-12-03 Slack 合树修正，与 Notion 口径一致）。
             ("plugin-slack", "Slack Integration", "1.2.0", "Integrate with Slack for notifications",
-             "liuhao", "notification", ["slack", "messaging"], PluginStatus.ENABLED),
+             "liuhao", "notification", ["slack", "messaging"], PluginStatus.DISABLED),
             ("plugin-github", "GitHub Integration", "2.0.1", "GitHub repository and PR management",
              "liuhao", "devops", ["github", "git", "devops"], PluginStatus.ENABLED),
             ("plugin-jira", "JIRA Integration", "1.5.0", "JIRA issue tracking integration",
