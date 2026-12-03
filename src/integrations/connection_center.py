@@ -9,6 +9,10 @@ Google 口径：google-drive 与既有 google_workspace 共用同一凭据链—
 同一 vault id ``connctr/google``、同一组 scope 家族，绝不另起第二套
 Google 凭据；google_workspace 的 env token 是该链的存量入口，本中心
 连接成功后凭据进同一 id，状态聚合时两者互认。
+Gmail 例外：scope 与 Drive 不同（gmail.readonly + gmail.send），凭据
+单独存 ``connctr/gmail``，不与 Drive 共用一份 token；access token 过期
+由本中心自动 refresh（见 ``valid_access_token``），refresh_token 随
+回调 token 一并存 vault。
 """
 from __future__ import annotations
 
@@ -65,6 +69,14 @@ PROVIDERS: Dict[str, Dict[str, Any]] = {
         "client_secret_env": "LIUHAO_GOOGLE_OAUTH_CLIENT_SECRET",
         "vault_id": GOOGLE_VAULT_ID,
     },
+    "gmail": {
+        "display_name": "Gmail", "auth_method": "oauth_authorization_code",
+        "authorize_url": "https://accounts.google.com/o/oauth2/v2/auth",
+        "token_url": "https://oauth2.googleapis.com/token",
+        "default_scopes": ["https://www.googleapis.com/auth/gmail.readonly", "https://www.googleapis.com/auth/gmail.send"],
+        "client_id_env": "LIUHAO_GOOGLE_OAUTH_CLIENT_ID",
+        "client_secret_env": "LIUHAO_GOOGLE_OAUTH_CLIENT_SECRET",
+    },
     "wordpress": {
         "display_name": "WordPress", "auth_method": "application_password",
         "default_scopes": ["posts:read", "posts:write", "media:write"],
@@ -91,6 +103,10 @@ class BotNotVisibleError(PermissionError):
 
 class OAuthStateError(ValueError):
     pass
+
+
+class TokenRefreshError(RuntimeError):
+    """access token 过期且 refresh 换新失败：连接已置 invalid，绝不静默返回过期 token。"""
 
 
 class InMemoryCredentialVault:
@@ -222,6 +238,86 @@ class ConnectionCenter:
         ref = entry.get("credential_ref")
         return self.vault.get(ref) if ref else None
 
+    # ---- token 有效期与 refresh（Google access token 约 1 小时过期） ----
+    def _mark_invalid(self, service_id: str, action: str, actor: str = "", detail: str = "") -> None:
+        """只改状态 + 记审计，不动 vault（refresh_token 留待人工重连/排查）。"""
+        with self._lock, self._conn() as c:
+            c.execute("UPDATE connections SET status='invalid',updated_at=? WHERE service_id=?", (time.time(), service_id))
+            self._audit(c, service_id, action, actor, detail)
+
+    def valid_access_token(self, service_id: str, *, token_exchange: Optional[Callable[[Dict[str, Any]], Dict[str, Any]]] = None, actor: str = "") -> str:
+        """取该连接当前有效的 access token；过期时用 refresh_token 自动换新。
+
+        未过期（留 60 秒余量）直接返回；已过期或无 expires_at（旧存量一律
+        按已过期处理）则向 provider token_url 换新（grant_type=refresh_token）。
+        Google 换新响应不含 refresh_token，须把旧 refresh_token 原样带回新
+        JSON，丢了就断线。换新失败：状态置 invalid + 记审计 + 抛错，
+        绝不静默返回过期 token。
+        """
+        entry = self.get(service_id)
+        if entry is None or entry["status"] != "connected":
+            raise TokenRefreshError(f"连接 {service_id} 未处于已连接状态，无有效 token")
+        ref = entry.get("credential_ref")
+        raw = self.vault.get(ref) if ref else None
+        if not raw:
+            self._mark_invalid(service_id, "refresh_failed", actor, "no_credential_in_vault")
+            raise TokenRefreshError(f"连接 {service_id} 凭据缺失，无法取 token")
+        try:
+            token = json.loads(raw)
+        except (TypeError, ValueError):
+            self._mark_invalid(service_id, "refresh_failed", actor, "credential_not_json")
+            raise TokenRefreshError(f"连接 {service_id} 凭据损坏，无法取 token")
+        if not isinstance(token, dict):
+            self._mark_invalid(service_id, "refresh_failed", actor, "credential_not_json")
+            raise TokenRefreshError(f"连接 {service_id} 凭据损坏，无法取 token")
+        access = str(token.get("access_token") or "")
+        expires_at = token.get("expires_at")
+        try:
+            expires_at_f = float(expires_at) if expires_at is not None else None
+        except (TypeError, ValueError):
+            expires_at_f = None
+        if access and expires_at_f is not None and expires_at_f > time.time() + 60:
+            return access
+        refresh = str(token.get("refresh_token") or "")
+        if not refresh:
+            self._mark_invalid(service_id, "refresh_failed", actor, "no_refresh_token")
+            raise TokenRefreshError(f"连接 {service_id} access token 已过期且无 refresh_token，请重新授权")
+        meta = PROVIDERS.get(service_id, {})
+        payload = {"grant_type": "refresh_token", "refresh_token": refresh, "client_id": os.environ.get(meta.get("client_id_env", ""), ""), "client_secret": os.environ.get(meta.get("client_secret_env", ""), "")}
+        try:
+            new_token = token_exchange(payload) if token_exchange else self._default_token_exchange(meta["token_url"], payload)
+        except Exception as exc:
+            self._mark_invalid(service_id, "refresh_failed", actor, "exchange_error")
+            raise TokenRefreshError(f"连接 {service_id} refresh 换新失败：{exc}") from exc
+        if not isinstance(new_token, dict) or not new_token.get("access_token"):
+            self._mark_invalid(service_id, "refresh_failed", actor, "exchange_no_access_token")
+            raise TokenRefreshError(f"连接 {service_id} refresh 换新失败：响应无 access_token")
+        merged = dict(new_token)
+        merged.setdefault("refresh_token", refresh)
+        expires_in = merged.get("expires_in")
+        if expires_in is not None:
+            try:
+                merged["expires_at"] = time.time() + float(expires_in)
+            except (TypeError, ValueError):
+                pass
+        self.vault.set(ref, json.dumps(merged))
+        return str(merged["access_token"])
+
+    def owner_access_token(self, service_id: str, *, token_exchange: Optional[Callable[[Dict[str, Any]], Dict[str, Any]]] = None, actor: str = "owner") -> str:
+        """owner 上下文取 token 入口（供网关 /gmail/* 等端点用，非 Bot）。
+
+        校验 status == connected → 调 valid_access_token 拿有效 token →
+        记审计（只记服务与时间，不记 token 内容）。Bot 可见名单校验不动，
+        Bot 仍走 credential_for_bot。
+        """
+        entry = self.get(service_id)
+        if entry is None or entry["status"] != "connected":
+            raise TokenRefreshError(f"连接 {service_id} 未处于已连接状态，无有效 token")
+        token = self.valid_access_token(service_id, token_exchange=token_exchange, actor=actor)
+        with self._lock, self._conn() as c:
+            self._audit(c, service_id, "owner_token_used", actor, "")
+        return token
+
     # ---- OAuth 授权码流（GitHub / Google，不收密码） ----
     def begin_oauth(self, service_id: str, *, redirect_uri: str, client_id: str = "", scopes: Optional[List[str]] = None, state_ttl: float = 600.0) -> Dict[str, Any]:
         meta = PROVIDERS.get(service_id)
@@ -234,6 +330,12 @@ class ConnectionCenter:
         use_scopes = scopes or meta["default_scopes"]
         self._states[state] = {"service_id": service_id, "redirect_uri": redirect_uri, "scopes": list(use_scopes), "expires": time.time() + state_ttl}
         params = {"client_id": cid, "redirect_uri": redirect_uri, "state": state, "scope": " ".join(use_scopes), "response_type": "code", "access_type": "offline"}
+        # Google 只在首次授权或强制 re-consent 时才返 refresh_token：
+        # accounts.google.com 一路强制 prompt=consent，否则用户此前授过权
+        # 就拿不到 refresh_token，长期续期无从谈起。只改 Google 一路
+        # （google-drive 同样受益），github 不动。
+        if urllib.parse.urlparse(meta["authorize_url"]).hostname == "accounts.google.com":
+            params["prompt"] = "consent"
         return {"authorize_url": meta["authorize_url"] + "?" + urllib.parse.urlencode(params), "state": state, "scopes": list(use_scopes)}
 
     def handle_oauth_callback(self, service_id: str, *, code: str, state: str, token_exchange: Optional[Callable[[Dict[str, Any]], Dict[str, Any]]] = None, visible_bots: Optional[List[str]] = None, actor: str = "") -> Dict[str, Any]:
@@ -245,6 +347,13 @@ class ConnectionCenter:
         token = token_exchange(payload) if token_exchange else self._default_token_exchange(meta["token_url"], payload)
         if not token.get("access_token"):
             raise OAuthStateError("换 token 失败：响应无 access_token")
+        token = dict(token)
+        expires_in = token.get("expires_in")
+        if expires_in is not None:
+            try:
+                token["expires_at"] = time.time() + float(expires_in)
+            except (TypeError, ValueError):
+                pass
         scopes = str(token.get("scope") or "").replace(",", " ").split() or pending["scopes"]
         vault_id = vault_id_for(service_id)
         self.vault.set(vault_id, json.dumps(token))

@@ -140,3 +140,152 @@ def test_gateway_router_endpoints(center, monkeypatch):
             assert r.status_code == 404
     finally:
         gw.set_center(None)
+
+
+# ---- Gmail OAuth + refresh（Step 1 加建） ----
+
+import time
+import urllib.parse
+
+from src.integrations.connection_center import TokenRefreshError
+
+
+def _gmail_exchange(payload):
+    assert payload["grant_type"] == "authorization_code"
+    return {"access_token": "gmail-access-1", "refresh_token": "gmail-refresh-1", "expires_in": 3600, "scope": "https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send", "token_type": "bearer"}
+
+
+def _connect_gmail(center, monkeypatch):
+    monkeypatch.setenv("LIUHAO_GOOGLE_OAUTH_CLIENT_ID", "stub-g")
+    monkeypatch.setenv("LIUHAO_GOOGLE_OAUTH_CLIENT_SECRET", "stub-secret")
+    start = center.begin_oauth("gmail", redirect_uri="http://127.0.0.1/cb")
+    return center.handle_oauth_callback("gmail", code="stub-code", state=start["state"], token_exchange=_gmail_exchange)
+
+
+def test_gmail_callback_stores_refresh_and_expiry(center, monkeypatch):
+    entry = _connect_gmail(center, monkeypatch)
+    assert entry["status"] == "connected"
+    assert entry["credential_ref"] == "connctr/gmail"
+    assert entry["scopes"] == ["https://www.googleapis.com/auth/gmail.readonly", "https://www.googleapis.com/auth/gmail.send"]
+    stored = json.loads(center.vault.get("connctr/gmail"))
+    assert stored["access_token"] == "gmail-access-1"
+    assert stored["refresh_token"] == "gmail-refresh-1"
+    assert stored["expires_at"] > time.time()
+    raw = pathlib.Path(center.path).read_bytes()
+    assert b"gmail-access-1" not in raw and b"gmail-refresh-1" not in raw
+
+
+def test_begin_oauth_prompt_consent_only_google(center, monkeypatch):
+    monkeypatch.setenv("LIUHAO_GOOGLE_OAUTH_CLIENT_ID", "stub-g")
+    monkeypatch.setenv("LIUHAO_GITHUB_OAUTH_CLIENT_ID", "stub-client")
+    g = center.begin_oauth("gmail", redirect_uri="http://127.0.0.1/cb")
+    g_url = urllib.parse.unquote(g["authorize_url"])
+    assert "prompt=consent" in g_url and "access_type=offline" in g_url
+    assert "https://www.googleapis.com/auth/gmail.readonly" in g_url
+    assert "https://www.googleapis.com/auth/gmail.send" in g_url
+    d = center.begin_oauth("google-drive", redirect_uri="http://127.0.0.1/cb")
+    assert "prompt=consent" in urllib.parse.unquote(d["authorize_url"])
+    gh = center.begin_oauth("github", redirect_uri="http://127.0.0.1/cb")
+    assert "prompt=consent" not in gh["authorize_url"]
+
+
+def test_valid_access_token_fresh_no_exchange(center, monkeypatch):
+    _connect_gmail(center, monkeypatch)
+    calls = []
+    token = center.valid_access_token("gmail", token_exchange=lambda p: calls.append(p) or {"access_token": "should-not-be-used"})
+    assert token == "gmail-access-1"
+    assert calls == []
+
+
+def test_valid_access_token_refresh_keeps_old_refresh(center, monkeypatch):
+    _connect_gmail(center, monkeypatch)
+    stored = json.loads(center.vault.get("connctr/gmail"))
+    stored["expires_at"] = time.time() - 10
+    center.vault.set("connctr/gmail", json.dumps(stored))
+
+    def fake_refresh(payload):
+        assert payload["grant_type"] == "refresh_token"
+        assert payload["refresh_token"] == "gmail-refresh-1"
+        assert payload["client_id"] == "stub-g"
+        return {"access_token": "gmail-access-2", "expires_in": 3600, "token_type": "bearer"}
+
+    assert center.valid_access_token("gmail", token_exchange=fake_refresh) == "gmail-access-2"
+    new_stored = json.loads(center.vault.get("connctr/gmail"))
+    assert new_stored["access_token"] == "gmail-access-2"
+    assert new_stored["refresh_token"] == "gmail-refresh-1"
+    assert new_stored["expires_at"] > time.time()
+
+
+def test_valid_access_token_refresh_failure_marks_invalid(center, monkeypatch):
+    _connect_gmail(center, monkeypatch)
+    stored = json.loads(center.vault.get("connctr/gmail"))
+    stored["expires_at"] = time.time() - 10
+    center.vault.set("connctr/gmail", json.dumps(stored))
+
+    def failing_refresh(payload):
+        raise RuntimeError("upstream down")
+
+    with pytest.raises(TokenRefreshError):
+        center.valid_access_token("gmail", token_exchange=failing_refresh)
+    assert center.get("gmail")["status"] == "invalid"
+    assert "refresh_failed" in [a["action"] for a in center.audit_log("gmail")]
+    with pytest.raises(TokenRefreshError):
+        center.valid_access_token("gmail", token_exchange=failing_refresh)
+
+
+def test_valid_access_token_legacy_no_refresh_token_invalid(center, monkeypatch):
+    center.vault.set("connctr/gmail", json.dumps({"access_token": "legacy-access"}))
+    center.upsert_connected("gmail", scopes=["https://www.googleapis.com/auth/gmail.readonly"], credential_ref="connctr/gmail")
+    calls = []
+    with pytest.raises(TokenRefreshError):
+        center.valid_access_token("gmail", token_exchange=lambda p: calls.append(p) or {"access_token": "x"})
+    assert calls == []
+    assert center.get("gmail")["status"] == "invalid"
+
+
+def test_owner_access_token_audits(center, monkeypatch):
+    _connect_gmail(center, monkeypatch)
+    token = center.owner_access_token("gmail", actor="owner")
+    assert token == "gmail-access-1"
+    rows = center.audit_log("gmail")
+    assert ("owner_token_used", "owner") in [(a["action"], a["actor"]) for a in rows]
+    for a in rows:
+        assert "gmail-access-1" not in a["detail"] and "gmail-refresh-1" not in a["detail"]
+
+
+def test_owner_access_token_not_connected_raises(center):
+    with pytest.raises(TokenRefreshError):
+        center.owner_access_token("gmail")
+
+
+def test_gateway_gmail_oauth_start_and_callback(center, monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from src.gateway import connection_center as gw
+    from src.gateway.account_context import require_account_principal
+
+    class Ctx:
+        principal = "owner"
+
+    gw.set_center(center)
+    app = FastAPI()
+    app.include_router(gw.router)
+    app.dependency_overrides[require_account_principal] = lambda: Ctx()
+    monkeypatch.setenv("LIUHAO_GOOGLE_OAUTH_CLIENT_ID", "stub-g")
+    monkeypatch.setenv("LIUHAO_GOOGLE_OAUTH_CLIENT_SECRET", "stub-secret")
+    monkeypatch.setattr(ConnectionCenter, "_default_token_exchange", staticmethod(lambda url, payload: {"access_token": "gmail-access-1", "refresh_token": "gmail-refresh-1", "expires_in": 3600, "scope": "https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send"}))
+    try:
+        with TestClient(app) as client:
+            r = client.post("/v1/connection-center/gmail/oauth/start", json={"redirect_uri": "http://127.0.0.1:8765/v1/connection-center/oauth/callback/gmail"})
+            assert r.status_code == 200
+            url = urllib.parse.unquote(r.json()["authorize_url"])
+            assert "prompt=consent" in url and "access_type=offline" in url
+            assert "https://www.googleapis.com/auth/gmail.readonly" in url
+            assert "https://www.googleapis.com/auth/gmail.send" in url
+            r = client.get("/v1/connection-center/oauth/callback/gmail", params={"code": "stub-code", "state": r.json()["state"]})
+            assert r.status_code == 200 and r.json()["status"] == "connected"
+            r = client.get("/v1/connection-center")
+            gmail = [c for c in r.json()["center"] if c["service_id"] == "gmail"]
+            assert gmail and gmail[0]["status"] == "connected"
+    finally:
+        gw.set_center(None)

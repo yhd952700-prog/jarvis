@@ -250,3 +250,10 @@
 - **变更**：`console-src/` 源码经 stage 管线重建——A 线 W7 美学项（App.tsx、lib/ui.tsx、styles.css、stage.mjs）+ C 线 ModelManager.tsx（LocalDegraded 横幅，见上一条）；主题层逐字复制（A 线改动的 jarvis-theme.css/js、jarvis-future-theme.css/js + 新增 xiaotie-nobg.webp）；30 个 assets 全量换哈希名。B 线仅改后端保留配置，不涉 console。后端变更（不在本节登记范围）：C-1613（model_discovery.py、gateway/models.py）、Fix-D（retention_days 30→7、max_backups 7），见执行记录。
 - **签章**：随变更重签（59 文件，指纹 `2b7c8359cd3908b8…`，原 `c2bee3e5d43d2165…`），`api_contract=1`、`frontend_version=0.6.0-a3` 沿用。文件数 58 → 59（A 线 W08 新增 console/xiaotie-nobg.webp，11fd15a3 时无此文件）。
 - **验证**：`check_frontend_guardrails.py all --strict` 五项全 PASS；`verify_openapi_contract.py` PASS（686 paths，0 ghosts，0 missing）；合并后主树定向测试 42 项全过（C-1613 8 项 + content_patrol + morning_brief）；A 线克隆内复验 18/18、C 线三套件 92 项全过（见执行记录）。
+
+### 2026-12-02 · Step 1 Gmail 加建（连接中心 gmail provider + 前端入口）
+
+- **来源**：主线 Step 1 首件派单（执行简报 `closing/gap-closing/step1-gmail-build-brief.md`）；核验记录 `closing/gap-closing/step1-gmail-verification.md`（连接中心无 Gmail、无 refresh；GmailClient 只认环境变量）。执行记录在仓库外 `upgrade3-evidence/closing/gap-closing/step1-gmail-JOURNAL.md`。
+- **变更**：仅 `console-src/src/pages/ConnectionsPage.tsx` 一处——`OAUTH_SERVICES` 加 `"gmail"`（复用现有 startOAuth 流程）；经 stage 管线重建并 promote 到 `console/`（30 个 assets 全量换哈希名，内容除导入哈希外逐字一致；文件数 59 不变）。后端变更（不在本节登记范围）：连接中心加 gmail provider + refresh 自动续期 + GmailClient 改读连接中心凭据，见执行简报。
+- **签章**：随变更重签（59 文件，指纹 `7a0dcc640cc15d4a…`，原 `2b7c8359cd3908b8…`），`api_contract=1`、`frontend_version=0.6.0-a3` 沿用。
+- **验证**：构建产物 ConnectionsPage chunk（`ConnectionsPage-CgZ9rxHi.js`）含 gmail 入口；`check_frontend_guardrails.py all --strict` 五项全 PASS；`verify_openapi_contract.py` PASS（686 paths，0 ghosts，0 missing）。

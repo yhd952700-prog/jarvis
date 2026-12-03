@@ -6,12 +6,15 @@
 * Google Calendar API v3（``https://www.googleapis.com/calendar/v3``），
   同一个 OAuth 令牌、同一套 Google 账号（跟 Joseph 的 Gmail/日历一套）。
 
-凭证只认环境变量（由 Joseph 在部署环境里填，见 ``docs/connections-routes.md``）：
-* ``LIUHAO_GOOGLE_ACCESS_TOKEN`` — Google OAuth access token
-  （access token 会过期；长期用要配 refresh token 走 OAuth 刷新，
-  那一步在设置页里由 Joseph 自己走 Google 授权完成，本模块不存
-  refresh token、不替他刷新、不代他登录）。
+凭证（Gmail，见 ``docs/connections-routes.md``）：
+* 首选连接中心 gmail 连接：设置页 → 连接 → Gmail 点连接、浏览器点
+  允许之后，refresh token 由连接中心保管，access token 过期自动刷新，
+  长期可用，不用手动贴 token。本模块不存 refresh token、不代他登录。
+* 后备环境变量 ``LIUHAO_GOOGLE_ACCESS_TOKEN`` — Google OAuth access token
+  （部署环境里填；access token 会过期，长期用请走上面那条连接中心路）。
 * ``LIUHAO_GOOGLE_CALENDAR_ID`` — 日历 ID，默认 ``primary``。
+  （日历仍只认环境变量，不走连接中心 gmail 凭据——gmail scope 调不了
+  Calendar API。）
 
 诚实规则（全模块通用）：
 * 没配 token 时一切读/写都返回 ``not_configured``，**不返回假数据**；
@@ -44,18 +47,52 @@ def _env(name: str) -> str:
     return (os.environ.get(name) or "").strip()
 
 
-def is_google_configured() -> bool:
-    """Google OAuth token 配了没有（只返回布尔值）。"""
-    return bool(_env(GOOGLE_ACCESS_TOKEN_ENV))
+def _default_center() -> Any:
+    """默认连接中心实例（生产路径；构造失败返回 None，不阻断环境变量后备）。"""
+    try:
+        from .connection_center import ConnectionCenter
+
+        return ConnectionCenter()
+    except Exception:
+        return None
+
+
+def _center_token(service_id: str, center: Any = None) -> Optional[str]:
+    """连接中心取该服务有效 access token（过期自动 refresh；无连接/失败返回 None）。"""
+    cc = center if center is not None else _default_center()
+    if cc is None:
+        return None
+    try:
+        return cc.owner_access_token(service_id)
+    except Exception:
+        return None
+
+
+def is_google_configured(center: Any = None) -> bool:
+    """Google OAuth token 配了没有（只返回布尔值）。
+
+    连接中心 gmail 已连接即算配好，环境变量作后备。注意：这里只答
+    “Gmail 是否接通”；日历仍只认环境变量（见模块 docstring）。
+    """
+    if _env(GOOGLE_ACCESS_TOKEN_ENV):
+        return True
+    cc = center if center is not None else _default_center()
+    if cc is None:
+        return False
+    try:
+        entry = cc.get("gmail")
+    except Exception:
+        return False
+    return bool(entry and entry.get("status") == "connected")
 
 
 def google_calendar_id() -> str:
     return _env(GOOGLE_CALENDAR_ID_ENV) or "primary"
 
 
-def google_status() -> Dict[str, Any]:
+def google_status(center: Any = None) -> Dict[str, Any]:
     """Gmail / Calendar 共用的接通状态（给设置页与 ``/v1/connections`` 用）。"""
-    configured = is_google_configured()
+    configured = is_google_configured(center)
     return {
         "configured": configured,
         "status": "configured" if configured else "not_configured",
@@ -64,20 +101,39 @@ def google_status() -> Dict[str, Any]:
         "risk": "low",
         "missing": [] if configured else [GOOGLE_ACCESS_TOKEN_ENV],
         "setup_steps": [
-            "在 Google Cloud 控制台建一个 OAuth 客户端（桌面应用或 Web 应用），"
-            "打开 Gmail API 与 Google Calendar API。",
-            "走一次 Google 授权（Joseph 本人在浏览器里点“允许”），拿到 access token；"
-            "长期使用请在设置页里完成 OAuth 授权、由系统保管 refresh token，"
-            "不要把 token 贴进聊天、不要写进代码。",
-            "把 access token 填进部署环境的 LIUHAO_GOOGLE_ACCESS_TOKEN"
-            "（或在设置 → 连接里完成授权）。",
+            "在 Google Cloud 控制台建一个 OAuth 客户端（Web 应用类型），"
+            "打开 Gmail API；把 client_id / client_secret 填进部署环境的 "
+            "LIUHAO_GOOGLE_OAUTH_CLIENT_ID / LIUHAO_GOOGLE_OAUTH_CLIENT_SECRET。",
+            "在设置页 → 连接 → Gmail 点“连接”，浏览器里点“允许”"
+            "（info@ 账号）；refresh token 由连接中心保管、过期自动续，"
+            "长期可用。",
+            "（后备）也可以把 access token 直接填进部署环境的 "
+            "LIUHAO_GOOGLE_ACCESS_TOKEN，但它约 1 小时过期，长期用请走上面那条。",
             "（可选）要读的不是主日历时，把日历 ID 填进 LIUHAO_GOOGLE_CALENDAR_ID，默认 primary。",
         ],
     }
 
 
-def _require_token(token: Optional[str]) -> str:
-    value = (token if token is not None else _env(GOOGLE_ACCESS_TOKEN_ENV)).strip()
+def _require_token(token: Optional[str], center: Any = None, service_id: Optional[str] = None) -> str:
+    """取 token 的顺序：显式传入 > 连接中心（service_id 指定时）> 环境变量。
+
+    连接中心取不到有效 token（无连接、refresh 失败）时静默落到下一路：
+    refresh 失败本身已在中心侧置 invalid + 记审计，这里不把过期 token
+    交出去；环境变量为空才抛未接通。
+    """
+    if token is not None:
+        value = token.strip()
+        if value:
+            return value
+        raise NotConfiguredError(
+            "Google 账号还没接通：请先在设置 → 连接里完成 Google 授权"
+            "（或填 LIUHAO_GOOGLE_ACCESS_TOKEN），再读邮件/日历。"
+        )
+    if service_id:
+        center_token = _center_token(service_id, center)
+        if center_token:
+            return center_token
+    value = _env(GOOGLE_ACCESS_TOKEN_ENV)
     if not value:
         raise NotConfiguredError(
             "Google 账号还没接通：请先在设置 → 连接里完成 Google 授权"
@@ -99,10 +155,15 @@ def _client(transport: Any = None):
 
 
 class GmailClient:
-    """Gmail API v1 的最小客户端：读新邮件、发邮件（都走官方接口）。"""
+    """Gmail API v1 的最小客户端：读新邮件、发邮件（都走官方接口）。
 
-    def __init__(self, token: Optional[str] = None, transport: Any = None) -> None:
-        self._token = _require_token(token)
+    token 顺序：显式传入 > 连接中心 gmail 连接（过期自动 refresh）>
+    环境变量 LIUHAO_GOOGLE_ACCESS_TOKEN（后备）。``center`` 供测试注入；
+    不传时用默认连接中心。
+    """
+
+    def __init__(self, token: Optional[str] = None, transport: Any = None, center: Any = None) -> None:
+        self._token = _require_token(token, center=center, service_id="gmail")
         self._transport = transport
 
     def _headers(self) -> Dict[str, str]:

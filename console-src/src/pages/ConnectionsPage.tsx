@@ -34,7 +34,7 @@ const STATUS_LABEL: Record<string, string> = {
   invalid: "已失效",
 };
 
-const OAUTH_SERVICES = new Set(["github", "google-drive"]);
+const OAUTH_SERVICES = new Set(["github", "google-drive", "gmail"]);
 
 export default function ConnectionsPage() {
   const { state, reload } = useLoad<ListPayload>(() =>
