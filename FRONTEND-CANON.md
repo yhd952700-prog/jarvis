@@ -289,3 +289,10 @@
 - **来源**：重建总协调员改名汇总（分支 jarvis-v1-rebuild，父级 e84ac172）。
 - **变更**：仅签章 schema 改名——`src/upgrade/console_contract.py` 的 CONTRACT_SCHEMA 由工人 A 从 `liuhao.console-contract/1` 改为 `jarvis.console-contract/1`；控制台资产本身自 B 线重建后未动（59 文件），故指纹不变（仍为 `4db179d226df7083…`），`api_contract=1`、`frontend_version=0.6.0-a3`、`built_at=2026-12-03T14:23:38Z` 沿用。另：网关令牌头改名 X-Jarvis-Token，旧头 X-Liuhao-Token 保留为回退（policy.py LEGACY_TOKEN_HEADER），openapi.yaml 已重生成（694 paths）。
 - **验证**：重签脚本复算指纹与 B 线一致；`verify_openapi_contract.py` 重生成 694 paths。
+
+### 2026-12-03 · 重建线操作台阶段：Workbench 重做 + ③⑤⑪⑬ 四后端端点 + 5 新面
+
+- **来源**：重建线操作台阶段（分支 jarvis-v1-rebuild；Hughes 2026-12-03 06:14 令操作台按 Grok Bot 最新样子；⑩ 出厂默认编队 Hughes 09:44 否决，永不加种子）。执行记录在仓库外 `upgrade3-evidence/closing/rebuild/JOURNAL.md` §十二–§十四与 `closing/rebuild/work/` 四份后端报告 + `frontend-REPORT.md`。
+- **变更**：后端新增 4 个网关路由模块（`src/gateway/approvals_center.py` 审批聚合 + 三档语义、`usage_summary.py` 用量汇总、`verification.py` 验证清单、`inbox.py` 收件箱），挂载于 `src/gateway/main.py`；`console-src/` 重做 Workbench（Bot 列表即导航 + New Bot 弹窗 + 默认两栏 + 320px 详情窗格按需滑入 + 流内审批卡三档）并新增 Approvals / Routines / Usage / Verification / Inbox 五面（registry.ts 注册），Settings 页新增「Vault（凭据库）」正名一节；经 stage 管线重建并 promote 到 `console/`（assets 30 → 35，5 个新分块；文件数 59 → 64）。
+- **签章**：随变更重签（64 文件，指纹 `f7f28f52030fec91…`，原 `4db179d226df7083…`），`api_contract=1`、`frontend_version=0.6.0-a3` 沿用。注：首签指纹 `c197672b76cbba0a…` 为前端重做直出版；收口复核发现重做误删主题叠加层钩子（`wb-workspace-btn` / `wb-dot`），按旧版原样恢复（品牌钮、Bot 行圆点、Bot 行 `wb-bot` 类、我的空间列表）后二次重签为本指纹。
+- **验证**：`check_frontend_guardrails.py all --strict` 五项全 PASS（首签时 dom 项 FAIL 两组，钩子恢复后复跑全过）；`verify_openapi_contract.py` PASS（711 paths，0 ghosts，0 missing；重生成前 17 条缺失均为本阶段新增路由）；后端 4 模块新测试 38 项 + 邻域过滤扫全过；ContractFixtures 12 个隐藏 span 在位。

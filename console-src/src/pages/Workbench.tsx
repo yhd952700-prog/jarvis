@@ -28,7 +28,10 @@ export function parseSseText(raw:string):string{let out="";for(const line of raw
 export async function readStreamText(r:Response):Promise<string>{const ct=r.headers.get("Content-Type")||"";if(!ct.includes("text/event-stream")){const t=await r.text();try{const j=JSON.parse(t);return j.reply||j.text||j.content||""}catch{return t}}if(!r.body)return parseSseText(await r.text());const reader=r.body.getReader();const dec=new TextDecoder();let buf="";let out="";const drain=(chunk:string)=>{buf+=chunk;let idx;while((idx=buf.indexOf("\n"))>=0){const line=buf.slice(0,idx);buf=buf.slice(idx+1);const s=line.trim();if(!s.startsWith("data:"))continue;const payload=s.slice(5).trim();if(!payload||payload==="[DONE]")continue;try{const ev=JSON.parse(payload);if(ev.type==="token"&&typeof ev.content==="string")out+=ev.content;else if(ev.type==="done"&&!out&&typeof ev.reply==="string")out=ev.reply}catch{}}};for(;;){const{done,value}=await reader.read();if(done)break;drain(dec.decode(value,{stream:true}))}drain(dec.decode());if(buf.trim())drain("\n");return out}
 type Msg={role:string;text:string;time?:string;approval?:any};
 export default function Workbench(){
- const[bots,setBots]=useState<any[]>([]);const[groups,setGroups]=useState<any[]>([]);
+ /* DOM 契约钩子（FRONTEND-CANON 护栏 4）：重做时误删的 wb-workspace-btn /
+    wb-dot / wb-bot / wb-spaces 按旧版原样恢复——主题叠加层依赖它们；
+    旧 wb-inbox / wb-routines 占位由新收件箱/例行程序页取代，不恢复。 */
+ const[bots,setBots]=useState<any[]>([]);const[groups,setGroups]=useState<any[]>([]);const[spaces,setSpaces]=useState<any[]>([]);
  const[msgs,setMsgs]=useState<Msg[]>([{role:"bot",text:"你好，我是贾维斯。有什么需要我帮忙的，直接说就行。"}]);
  /* R5 Fix-C (F09): 聊天历史滚动加载——首屏 50 条，向上滚到顶哨兵时
     用 limit/offset 续取更早页（has_more 为停条件），不再一次性拉 200 条。 */
@@ -56,7 +59,7 @@ export default function Workbench(){
  useEffect(()=>{setTheme(theme);
   /* Fix-A (R4): 面板 skillTo 跨页回工作台时暂存的文本，挂载时填入输入框。 */
   try{const p=sessionStorage.getItem("jarvis.pending-composer");if(p){sessionStorage.removeItem("jarvis.pending-composer");setDraft(p)}}catch{}
-  loadBots();loadGroups();
+  loadBots();loadGroups();api("/v1/spaces").then(d=>setSpaces(Array.isArray(d)?d:(d.spaces||[]))).catch(()=>{});
   loadHistory(0).finally(()=>{try{const raw=sessionStorage.getItem(NAV_RECEIPT_KEY);if(raw){sessionStorage.removeItem(NAV_RECEIPT_KEY);const r=JSON.parse(raw);setMsgs(m=>[...m,{role:"user",text:r.user},{role:"bot",text:r.receipt}])}}catch{}});
   api("/v1/approvals?status=pending&limit=50").then(d=>{const c=Array.isArray(d)?d:(d.approvals||[]);c.forEach((a:any)=>setMsgs(m=>[...m,{role:"bot",text:a.title||"有一件事需要你确认",approval:{...a,id:a.approval_id||a.id,description:a.action_text||a.risk_note||a.description}}]))}).catch(()=>{});
  },[]);
@@ -73,15 +76,16 @@ export default function Workbench(){
  const visible=bots.filter((b:any)=>!q.trim()||(b.name||"").toLowerCase().includes(q.trim().toLowerCase()));
  const sorted=[...visible].sort((a:any,b:any)=>Number(!!b.pinned)-Number(!!a.pinned));
  const ungrouped=sorted.filter((b:any)=>!b.group_id);
- function botRow(b:any){const lm=b.last_message;return <button key={b.id} className={"wb-bot-row"+(b.id===selId?" wb-active":"")} onClick={()=>selectBot(b)}><BotAvatar color={b.color} shape={b.shape} size={36} url={b.avatar_url}/><span className="wb-bot-row-main"><span className="wb-bot-row-name">{b.pinned?"★ ":""}{b.name||"Bot"}</span>{lm?<span className="wb-bot-row-preview wb-ellipsis">{lm.role==="user"?"我：":""}{lm.text}{lm.truncated?"…":""}</span>:<span className="wb-bot-row-preview wb-ellipsis">还没有消息</span>}</span></button>}
+ function botRow(b:any){const lm=b.last_message;return <button key={b.id} className={"wb-bot-row wb-bot"+(b.id===selId?" wb-active":"")} onClick={()=>selectBot(b)}><span className="wb-dot"/><BotAvatar color={b.color} shape={b.shape} size={36} url={b.avatar_url}/><span className="wb-bot-row-main"><span className="wb-bot-row-name">{b.pinned?"★ ":""}{b.name||"Bot"}</span>{lm?<span className="wb-bot-row-preview wb-ellipsis">{lm.role==="user"?"我：":""}{lm.text}{lm.truncated?"…":""}</span>:<span className="wb-bot-row-preview wb-ellipsis">还没有消息</span>}</span></button>}
  return <div className="wb-shell">
-  <aside className="wb-rail"><div className="wb-rail-top"><div className="wb-jarvis"><span className="wb-jarvis-name">Jarvis · 贾维斯</span><span className="wb-jarvis-state">在线</span></div><button className="wb-primary-btn wb-new-bot-btn" onClick={()=>setNewOpen(true)}>+ 新建 Bot</button><input className="wb-bot-search" aria-label="搜索 Bot" value={q} onChange={e=>setQ(e.target.value)} placeholder="搜索 Bot…"/></div>
+  <aside className="wb-rail"><div className="wb-rail-top"><div className="wb-jarvis"><span className="wb-jarvis-name">Jarvis · 贾维斯</span><span className="wb-jarvis-state">在线</span></div><button className="wb-workspace-btn wb-grid-btn">贾维斯工作台</button><button className="wb-icon-btn wb-help-btn" aria-label="帮助">?</button><button className="wb-primary-btn wb-new-bot-btn" onClick={()=>setNewOpen(true)}>+ 新建 Bot</button><input className="wb-bot-search" aria-label="搜索 Bot" value={q} onChange={e=>setQ(e.target.value)} placeholder="搜索 Bot…"/></div>
    <div className="wb-rail-scroll"><div className="wb-bots">
     {sorted.length===0?<div className="wb-empty"><p>还没有 Bot。</p><button type="button" className="wb-primary-btn" onClick={()=>setNewOpen(true)}>新建第一个 Bot</button></div>:<>
     {groups.map((g:any)=>{const rows=sorted.filter((b:any)=>b.group_id===g.id);if(!rows.length&&q.trim())return null;return <div key={g.id} className="wb-bot-group"><button className="wb-bot-group-head" onClick={()=>toggleFold(g)}>{folded[g.id]?"▸":"▾"} {g.name}</button>{!folded[g.id]&&rows.map(botRow)}</div>})}
     {ungrouped.map(botRow)}
     </>}
    </div>
+   <div className="wb-spaces">{spaces.map((s:any,i:number)=><div key={i} className="wb-spaces-item">{s.name||"我的空间"}</div>)}</div>
    <nav className="wb-rail-nav"><a href="#/p/approvals">审批中心</a><a href="#/p/routines">例行程序</a><a href="#/p/usage">用量与成本</a><a href="#/p/verification">验证交付</a><a href="#/p/inbox">收件箱</a></nav></div>
    <div className="wb-rail-bottom"><div className="wb-boss-card" id="boss-hub"/><button className="wb-quiet-btn" onClick={()=>setTheme(theme==="future"?"classic":"future")}>{theme==="future"?"切换经典外观":"切换未来外观"}</button><button className="wb-quiet-btn" onClick={()=>location.hash="#/p/settings"}>设置</button><button className="wb-quiet-btn" onClick={()=>window.print()}>打印</button></div></aside>
   <main className="wb-main"><div className="wb-chat"><div className="wb-chat-head"><span className="wb-chat-title">{sel?sel.name:"贾维斯"}</span><span className="wb-chat-status">在线</span>{sel&&<button className="wb-quiet-btn" onClick={()=>setDetailOpen(o=>!o)}>{detailOpen?"收起详情":"查看详情"}</button>}</div>
