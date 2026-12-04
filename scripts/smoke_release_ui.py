@@ -136,11 +136,21 @@ def main() -> int:
                     save_tz = pg.get_by_role("button", name="Save time zone")
                     if save_tz and save_tz.is_visible():
                         save_tz.click()
-                        pg.wait_for_timeout(1000)
-                    done = pg.get_by_role("button", name="Done — enter the workbench")
-                    if done and done.is_visible():
+                    # Done 按钮须等保存完成才可点：高负载下 1 秒固定等待不够，
+                    # 按钮不可见/不可用时静默跳过点击、随后等工作台超时。
+                    done = None
+                    for _try in range(30):
+                        cand = pg.get_by_role("button", name="Done — enter the workbench")
+                        if cand and cand.is_visible() and not cand.is_disabled():
+                            done = cand
+                            break
+                        pg.wait_for_timeout(500)
+                    if done:
                         done.click()
                         pg.wait_for_timeout(1500)
+                    else:
+                        print("SMOKE FAIL: 'Done — enter the workbench' never became clickable after saving timezone")
+                        return 1
                 else:
                     print("SMOKE FAIL: timezone step has no select")
                     return 1
@@ -151,6 +161,12 @@ def main() -> int:
                     pg.wait_for_selector("text=新建 Bot, text=Switch to Future look", timeout=30000)
                 except Exception:
                     print("SMOKE FAIL: account created but workbench did not appear (no workbench marker)")
+                    try:
+                        pg.screenshot(path=str(out / "fail-state.png"))
+                        body = pg.evaluate("() => document.body.innerText") or ""
+                        print("fail-state body (first 600 chars):", body[:600].replace("\n", " | "))
+                    except Exception:
+                        pass
                     return 1
                 pg.wait_for_timeout(2500)
                 landed_classic = pg.query_selector("text=Switch to Future look") is not None
