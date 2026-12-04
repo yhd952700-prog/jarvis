@@ -734,7 +734,11 @@ class TestPluginsAPI:
         assert response.status_code == 200
         data = response.json()
         assert data["name"] == "Slack Integration"
-        assert data["status"] == "enabled"
+        # Slack has no plugin implementation (adapter + connection centre +
+        # gateway entry only), so the honest demo seed marks it disabled
+        # (2026-12-03 Slack merge correction, same rule as Notion) -- the
+        # old "enabled" expectation predates that correction.
+        assert data["status"] == "disabled"
 
     def test_get_plugin_not_found(self, client):
         response = client.get("/plugins/nonexistent")

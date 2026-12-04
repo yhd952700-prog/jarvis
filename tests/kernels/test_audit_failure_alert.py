@@ -1,0 +1,183 @@
+"""Audit write failures must be explicit (charter decision 2, item 2).
+
+The #27-3 lesson: a ``workflow.approval.decided`` audit event was lost to
+``sqlite3.OperationalError: disk I/O error`` and the hash chain could never
+be backfilled -- the gap was permanent and, worse, left no trace at the
+time. Two surfacing channels now exist:
+
+1. Durable alert file: ``record_audit_failure(db_path, ...)`` appends one
+   fsync'd JSON line to ``<db_path>.failures.log`` (1MB cap + tail-truncate),
+   so the failure survives the process that suffered it.
+2. Response surfacing: ``WorkflowRuntime.apply_approval_decision`` returns
+   an ``"audit": {"ok": bool, "error": ...}`` field (the decision itself is
+   already persisted, so raising would lie about state and invite a
+   double-decide).
+"""
+from __future__ import annotations
+
+import os
+import sqlite3
+
+import pytest
+
+from src.kernels import audit as audit_mod
+from src.kernels.audit import (
+    AuditEventType,
+    AuditScope,
+    AuditStore,
+    audit_failure_alerts_path,
+    get_audit_failure_count,
+    read_audit_failure_alerts,
+    record_audit_failure,
+)
+from src.workflow.definition import builtin_submit_approve_execute_archive
+from src.workflow.engine import ExecutionBridge, NodeFailure, WorkflowRuntime
+from src.workflow.store import WorkflowStore
+
+
+# --- store-level: durable alert file ---------------------------------------
+
+
+def test_failed_write_leaves_durable_alert(tmp_path):
+    db_path = str(tmp_path / "audit.db")
+    store = AuditStore(db_path=db_path)
+    store.log_event(
+        AuditEventType.STATE_CHANGE, "root", AuditScope.L1, "success",
+        {"action": "seed"}, correlation_id="seed-1",
+    )
+    assert read_audit_failure_alerts(db_path) == []
+    before = get_audit_failure_count()
+
+    # Deterministic failure: a closed connection raises ProgrammingError on
+    # first attempt (not a retryable OperationalError), so _write_with_retry
+    # propagates and _log_event_locked records the failure, then re-raises.
+    store._conn.close()
+    with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+        store.log_event(
+            AuditEventType.STATE_CHANGE, "root", AuditScope.L1, "success",
+            {"action": "workflow.approval.decided"}, correlation_id="lost-1",
+        )
+
+    assert get_audit_failure_count() == before + 1
+    alerts_path = audit_failure_alerts_path(db_path)
+    assert os.path.exists(alerts_path)
+    alerts = read_audit_failure_alerts(db_path)
+    assert len(alerts) == 1
+    assert alerts[0]["kind"] == "log_event"
+    assert "closed" in (alerts[0]["error"] or "").lower()
+    assert alerts[0]["db_path"] == db_path
+    stats = store.get_stats()
+    assert stats["failure_alerts_file"] == alerts_path
+    assert stats["failures"] == before + 1
+
+
+def test_alert_file_caps_at_1mb(tmp_path):
+    db_path = str(tmp_path / "audit.db")
+    alerts_path = audit_failure_alerts_path(db_path)
+    junk = "".join(f'{{"junk": "{i:06d}"}}\n' for i in range(60000))
+    assert len(junk.encode("utf-8")) > 1_048_576
+    with open(alerts_path, "w", encoding="utf-8") as fh:
+        fh.write(junk)
+
+    record_audit_failure(db_path, kind="log_event", error=RuntimeError("disk I/O error"))
+
+    assert os.path.getsize(alerts_path) <= 1_048_576
+    alerts = read_audit_failure_alerts(db_path)
+    assert alerts[-1]["kind"] == "log_event"
+    assert "disk I/O error" in (alerts[-1]["error"] or "")
+
+
+def test_record_audit_failure_without_db_path_is_memory_only():
+    before = get_audit_failure_count()
+    record_audit_failure()  # policy-kernel call sites: no database context.
+    assert get_audit_failure_count() == before + 1
+
+
+def test_alert_file_missing_reads_as_empty(tmp_path):
+    assert read_audit_failure_alerts(str(tmp_path / "never-created.db")) == []
+
+
+# --- workflow-level: response surfacing ------------------------------------
+
+
+class _FakeBridge(ExecutionBridge):
+    def __init__(self) -> None:
+        self.ran: list[str] = []
+
+    def submit_task(self, *, instruction, scope, project_id, owner_account_id, employee_name):
+        return {"goal_id": "goal-task", "state": "running"}
+
+    def run_agent(self, *, instruction, scope, project_id, owner_account_id,
+                  employee_name, timeout_seconds, should_stop=None):
+        self.ran.append(instruction)
+        raise NodeFailure("should not run", code="fake_failure")
+
+    def notify(self, *, message, level, run_id, definition_name, node_name):
+        return {"delivered": ["event"], "message": message}
+
+
+@pytest.fixture
+def wf_store(tmp_path):
+    return WorkflowStore(str(tmp_path / "workflow_test.db"))
+
+
+def test_rejected_decision_surfaces_audit_failure(wf_store, monkeypatch):
+    """Audit store down -> decision still lands, response says audit failed.
+
+    Mirrors tests/test_workflow_engine.py::test_rejection_terminates_run,
+    with log_event forced to raise (the #27-3 disk I/O error shape).
+    """
+    runtime = WorkflowRuntime(wf_store, _FakeBridge())
+    record = wf_store.create_definition(
+        builtin_submit_approve_execute_archive(),
+        owner_account_id="root",
+        created_by="root",
+    )
+    run = runtime.start_run(
+        record,
+        inputs={"instruction": "不该被执行"},
+        submitted_by="root",
+        owner_account_id="root",
+        background=False,
+    )
+    approval = wf_store.list_approvals(status="pending")[0]
+
+    def _boom(*args, **kwargs):
+        raise RuntimeError("disk I/O error")
+
+    monkeypatch.setattr(audit_mod, "log_event", _boom)
+    result = runtime.apply_approval_decision(
+        approval["approval_id"], decision="rejected", decided_by="root", comment="范围太大"
+    )
+
+    # The surfacing: the response carries the audit failure explicitly.
+    assert result["audit"]["ok"] is False
+    assert "disk I/O error" in (result["audit"]["error"] or "")
+    # The decision itself still landed exactly as before.
+    final = wf_store.get_run(run["run_id"])
+    assert final["status"] == "cancelled"
+    assert final["outcome"] == "rejected"
+    assert "范围太大" in final["error"]
+
+
+def test_approved_decision_reports_audit_ok(wf_store):
+    """Happy path: audit lands, response says ok (no behaviour change)."""
+    runtime = WorkflowRuntime(wf_store, _FakeBridge())
+    record = wf_store.create_definition(
+        builtin_submit_approve_execute_archive(),
+        owner_account_id="root",
+        created_by="root",
+    )
+    runtime.start_run(
+        record,
+        inputs={"instruction": "做周报"},
+        submitted_by="root",
+        owner_account_id="root",
+        background=False,
+    )
+    approval = wf_store.list_approvals(status="pending")[0]
+    result = runtime.apply_approval_decision(
+        approval["approval_id"], decision="approved", decided_by="root"
+    )
+    assert result["audit"]["ok"] is True
+    assert result["audit"]["error"] is None

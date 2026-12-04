@@ -50,7 +50,7 @@ def test_absent_ids_still_read_back_as_lists(tmp_path):
     assert isinstance(data.remaining_edges, list)
 
 
-def test_checkpoint_database_uses_wal(tmp_path):
+def test_checkpoint_database_uses_no_mmap(tmp_path):
     manager = CheckpointManager(str(tmp_path / "checkpoints.db"))
     mode = manager._conn.execute("PRAGMA journal_mode").fetchone()[0]
-    assert str(mode).lower() == "wal"
+    assert str(mode).lower() == "delete"  # charter decision 2: never WAL (-shm mmap + quota = SIGBUS)

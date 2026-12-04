@@ -239,9 +239,20 @@ def _audit(
     *,
     principal_id: str,
     outcome: str,
-    details: Dict[str, Any],
+    details: dict[str, Any],
     correlation_id: str,
-) -> None:
+) -> dict[str, Any]:
+    """Write a workflow audit event; return whether it landed.
+
+    Charter decision 2 (#27-3): an audit write failure must surface at the
+    call site instead of leaving only a warning line. The return value is
+    the surfacing: {"ok": True} on success, {"ok": False, "error": ...} on
+    failure. The decision itself is already persisted when _audit runs, so
+    raising here would lie about state and invite a double-decide -- the
+    caller attaches this dict to its response instead (see
+    apply_approval_decision). The durable alert file (record_audit_failure)
+    is the second surfacing channel.
+    """
     try:
         from src.kernels.audit import AuditEventType, AuditScope, log_event
 
@@ -253,8 +264,10 @@ def _audit(
             {"action": action, **details},
             correlation_id=correlation_id,
         )
+        return {"ok": True, "error": None}
     except Exception as exc:  # noqa: BLE001 - 审计写不进去不能拖垮流程
         logger.warning("workflow audit failed: %s (%s)", exc, action)
+        return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
 
 
 def _publish_event(event_type: str, data: Dict[str, Any], *, correlation_id: str) -> None:
@@ -867,7 +880,7 @@ class WorkflowRuntime:
         if not run_id:
             # 临时卡片 / 计划审批不挂任何工作流运行：决定已落库（计划状态已在
             # decide_approval 里同事务同步），这里只写审计，不找运行、不续跑。
-            _audit(
+            audit = _audit(
                 "workflow.approval.decided",
                 principal_id=decided_by,
                 outcome="success" if decision == "approved" else "deny",
@@ -883,7 +896,7 @@ class WorkflowRuntime:
                 },
                 correlation_id=approval_id,
             )
-            return {"approval": approval, "run": None}
+            return {"approval": approval, "run": None, "audit": audit}
         node_id = str(approval["node_id"])
         step_id = str(approval["step_id"])
         run = self.store.get_run(run_id)
@@ -903,7 +916,7 @@ class WorkflowRuntime:
             variables["steps"] = {}
         variables["steps"][node_id] = outputs
         self.store.update_run_variables(run_id, variables)
-        _audit(
+        audit = _audit(
             "workflow.approval.decided",
             principal_id=decided_by,
             outcome="success" if decision == "approved" else "deny",
@@ -939,7 +952,9 @@ class WorkflowRuntime:
                 {"run_id": run_id, "reason": "approval_rejected"},
                 correlation_id=run_id,
             )
-            return self.store.get_run(run_id) or run
+            result = dict(self.store.get_run(run_id) or run)
+            result["audit"] = audit
+            return result
 
         self.store.finish_step(step_id, status="completed", outputs=outputs)
         if node is None:
@@ -947,7 +962,9 @@ class WorkflowRuntime:
         next_id = _next_node_id(definition, node, variables)
         if next_id is None:
             self.store.finish_run(run_id, status="completed", outcome="completed")
-            return self.store.get_run(run_id) or run
+            result = dict(self.store.get_run(run_id) or run)
+            result["audit"] = audit
+            return result
         self.store.mark_run_running(run_id, current_node_id=next_id)
         thread = threading.Thread(
             target=self._advance_thread,
@@ -956,7 +973,9 @@ class WorkflowRuntime:
             daemon=True,
         )
         thread.start()
-        return self.store.get_run(run_id) or run
+        result = dict(self.store.get_run(run_id) or run)
+        result["audit"] = audit
+        return result
 
     # ── 超时 / 取消 ─────────────────────────────────────────
 

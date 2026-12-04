@@ -28,6 +28,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from src.tasks._queue_paths import resolve_sqlite_store
+from ..common.sqlite_no_mmap import apply_no_mmap
 
 logger = logging.getLogger(__name__)
 
@@ -145,9 +146,10 @@ class CheckpointManager:
     def _init_db(self) -> None:
         """Initialize the SQLite database schema."""
         with self._lock:
-            # 与其它状态库一致：WAL 允许读写并发，避免长工作流写检查点时
-            # 阻塞状态查询；显式 busy_timeout 不依赖 connect 的隐式默认值。
-            self._conn.execute("PRAGMA journal_mode=WAL")
+            # 与其它状态库一致：DELETE journal + 显式 busy_timeout（写者串行化
+            # 等待，不依赖 connect 的隐式默认值）；长工作流写检查点时状态查询
+            # 短暂等待，不阻塞。
+            apply_no_mmap(self._conn)  # charter decision 2: never WAL (-shm mmap + quota = SIGBUS)
             self._conn.execute("PRAGMA synchronous=FULL")
             self._conn.execute("PRAGMA busy_timeout=5000")
             self._conn.execute("""

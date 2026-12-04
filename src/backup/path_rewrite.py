@@ -117,11 +117,8 @@ def rewrite_sqlite_json_column(
             )
             changed += count
         connection.commit()
-        # 与工件索引同一取舍：更新落进主库，别留在 -wal 里被新机漏掉。
-        try:
-            connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-        except sqlite3.Error:
-            pass
+        # DELETE journal（charter decision 2）：更新直接落进主库文件，没有
+        # -wal 帧可漏，新机只拷主库即最新，无需 checkpoint。
     finally:
         connection.close()
     return changed

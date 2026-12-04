@@ -23,6 +23,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from ..common.atomic_write import describe_storage_failure, is_database_busy
 from ..common.data_paths import resolve_store_path
+from ..common.sqlite_no_mmap import apply_no_mmap
 from .observability import observe
 from .audit import audited
 from .context_budget import SUMMARY_MAX_CHARS, deterministic_summary
@@ -205,7 +206,7 @@ class ConversationStore:
         try:
             os.makedirs(os.path.dirname(os.path.abspath(self._db_path)), exist_ok=True)
             self._conn = sqlite3.connect(self._db_path, check_same_thread=False)
-            self._conn.execute("PRAGMA journal_mode=WAL")
+            apply_no_mmap(self._conn)  # charter decision 2: never WAL (-shm mmap + quota = SIGBUS)
             self._conn.execute(f"PRAGMA synchronous={_CONVERSATION_SYNCHRONOUS}")
             # 显式等待：不要依赖 sqlite3.connect 的隐式 5s，否则备份/导入等
             # 长写者一多就立刻把 "database is locked" 抛给用户。

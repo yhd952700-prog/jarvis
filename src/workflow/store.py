@@ -1,4 +1,4 @@
-"""工作流与审批的本地持久化（SQLite WAL，单连接 + RLock）。
+"""工作流与审批的本地持久化（SQLite，DELETE journal，无 mmap；单连接 + RLock）。
 
 为什么单独一个库
 ================
@@ -24,6 +24,7 @@ from datetime import datetime, timedelta
 from typing import Any, Dict, Iterator, List, Optional, Sequence
 
 from src.common.data_paths import resolve_store_path
+from src.common.sqlite_no_mmap import apply_no_mmap
 
 logger = logging.getLogger(__name__)
 
@@ -287,30 +288,18 @@ class WorkflowStore:
                 os.makedirs(directory, exist_ok=True)
             conn = sqlite3.connect(self._db_path, timeout=10.0, check_same_thread=False)
             conn.row_factory = sqlite3.Row
-            # 切 WAL 需要独占锁，而 journal_mode 切换不走 busy_timeout：两个进程
-            # 同时建库时一方会立刻吃到 "database is locked"（已复现）。先读当前
-            # 模式——已是 WAL 就不用再切；否则有限重试，等对端让出锁。
+            # Charter decision 2 (base): never WAL -- WAL mmaps -shm and dies
+            # SIGBUS under quota. apply_no_mmap embodies the same measured
+            # rules this block used to (read the current mode first, bounded
+            # retry: a journal-mode switch does not honour busy_timeout, so
+            # two processes creating the same DB at once race with
+            # "database is locked"), plus mmap_size=0 and a read-back check.
+            # synchronous=NORMAL + busy_timeout=10000 are set inside it.
             try:
-                current_mode = str(
-                    conn.execute("PRAGMA journal_mode").fetchone()[0]
-                ).lower()
-            except sqlite3.Error:
-                current_mode = ""
-            if current_mode != "wal":
-                last_exc: Exception | None = None
-                for _attempt in range(20):
-                    try:
-                        conn.execute("PRAGMA journal_mode=WAL")
-                        last_exc = None
-                        break
-                    except sqlite3.OperationalError as exc:
-                        last_exc = exc
-                        time.sleep(0.1)
-                if last_exc is not None:
-                    conn.close()
-                    raise last_exc
-            conn.execute("PRAGMA synchronous=NORMAL")
-            conn.execute("PRAGMA busy_timeout=10000")
+                apply_no_mmap(conn)
+            except Exception:
+                conn.close()
+                raise
             self._conn = conn
         return self._conn
 

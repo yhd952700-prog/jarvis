@@ -21,7 +21,7 @@ backends:
     The original JSON seed file. This stays the **default**, so every existing
     deployment keeps byte-identical behaviour.
 ``sqlite``
-    A real table with WAL and a single-statement upsert. Still one file on
+    A real table with DELETE journal (no mmap) and a single-statement upsert. Still one file on
     disk and still no server, which matters twice over: the Identity Kernel
     stays dependency-free (stdlib ``sqlite3`` only -- importing
     ``src.integrations`` from a kernel would invert the layering and drag
@@ -51,6 +51,7 @@ from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 from src._time import utc_now
 from src.common.atomic_write import atomic_write_text, exclusive_file_lock
 from src.common.data_paths import default_data_file
+from src.common.sqlite_no_mmap import apply_no_mmap
 
 logger = logging.getLogger("jarvis.kernel.identity")
 
@@ -64,7 +65,7 @@ _FILE_STORE_WRITE_LOCK = threading.Lock()
 #: Measured 2026-09-15: with 24 concurrent writers on Windows, ~25-50% of runs
 #: lost 1-4 registrations, every one of them raising
 #: ``attempt to write a readonly database`` from a connection opened *after*
-#: the WAL switch. The failure is transient (it clears on a follow-up
+#: the journal-mode switch. The failure is transient (it clears on a follow-up
 #: statement) and is not a lock-wait, so ``busy_timeout`` does not prevent it;
 #: a bounded retry does (0/12 runs lost rows, vs 6/12 without).
 _SQLITE_WRITE_ATTEMPTS = 5
@@ -1237,14 +1238,14 @@ class SqliteHumanIdentityStore:
         return connection
 
     def _prepare(self) -> None:
-        """Create the table and enable WAL once, before any caller connects.
+        """Create the table and set the journal mode once, before any caller connects.
 
-        Ordering matters and is not cosmetic. ``PRAGMA journal_mode=WAL`` is a
+        Ordering matters and is not cosmetic. ``PRAGMA journal_mode=DELETE`` is a
         database-header change, so a connection opened *before* it took effect
-        is still in rollback-journal mode while the file says WAL. On Windows
+        is still in WAL mode while the file says DELETE. On Windows
         that mismatch surfaces as ``attempt to write a readonly database`` --
         measured: 24 concurrent writers lost 2 registrations with the naive
-        "connect, then set up" ordering. Handing out connections only after WAL
+        "connect, then set up" ordering. Handing out connections only after DELETE
         is established removes that mixed-mode connection.
 
         It does **not**, on its own, make concurrent writes lossless: measured
@@ -1281,9 +1282,10 @@ class SqliteHumanIdentityStore:
                             f"ALTER TABLE human_identities ADD COLUMN "
                             f"{column} {column_type}"
                         )
-                # WAL keeps a reader (the kernel booting) from blocking the
-                # writer (an operator registering) and survives a crash.
-                connection.execute("PRAGMA journal_mode=WAL")
+                # DELETE mode serialises writers on the file lock; a reader
+                # (the kernel booting) waits on busy_timeout instead of
+                # blocking the writer, and a committed write survives a crash.
+                apply_no_mmap(connection)  # charter decision 2: never WAL (-shm mmap + quota = SIGBUS)
                 connection.commit()
             finally:
                 connection.close()
@@ -1379,7 +1381,7 @@ class SqliteHumanIdentityStore:
 
         Returns ``(result, None)`` on success and ``(None, error)`` if the
         write never went through. ``sqlite3.OperationalError`` is retried: the
-        ``attempt to write a readonly database`` failure under concurrent WAL
+        ``attempt to write a readonly database`` failure under concurrent
         writers is transient, and a bounded retry is what makes the write
         lossless. Any other exception (corrupt file, bad schema) is permanent
         and is reported immediately -- retrying it would only waste time.

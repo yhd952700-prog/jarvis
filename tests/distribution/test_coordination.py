@@ -1222,17 +1222,20 @@ class TestConcurrentReadersAndWriter:
         assert all(r["anomalies"] == 0 for r in readers), readers
         assert all(r.get("last_error") is None for r in readers)
 
-    def test_state_store_is_wal_so_readers_never_block_the_writer(self, lease_dir):
-        """锁住 P0-2 的**机制选择**（行为证据在上面的 3 读者 + 1 写者）。
+    def test_state_store_is_no_mmap_so_no_shm_can_kill_the_gateway(self, lease_dir):
+        """锁住 charter decision 2 的**机制选择**（行为证据在上面的 3 读者 + 1 写者）。
 
-        诚实说明：单靠行为测试区分不出 WAL 与 rollback journal —— ``_with_retry``
-        + ``busy_timeout`` 会把 DELETE 模式下的 "database is locked" 也重试成
-        成功（变异 M5 因此**存活**）。这条断言把"我们确实选了 WAL"固定下来，
-        但它证明的是设计选择，不是运行时效果。
+        原断言把"我们确实选了 WAL"固定下来；底座换新后设计选择改为 DELETE：
+        WAL 的 ``-shm`` 被 mmap，配额超限时脏页回写失败、内核送 SIGBUS、
+        进程瞬间死（closing/r1/GATEWAY-LOAD-DEATH-DIAGNOSIS.md）。单靠行为
+        测试区分不出 WAL 与 rollback journal —— ``_with_retry`` +
+        ``busy_timeout`` 会把 DELETE 模式下的 "database is locked" 也重试
+        成成功（变异 M5 因此**存活**）。这条断言把"我们确实选了 DELETE"
+        固定下来，但它证明的是设计选择，不是运行时效果。
         """
-        store = FileLockLease("wal-probe", directory=lease_dir)._store
+        store = FileLockLease("nommap-probe", directory=lease_dir)._store
         (mode,) = store._execute("PRAGMA journal_mode")[0]
-        assert str(mode).lower() == "wal", mode
+        assert str(mode).lower() == "delete", mode
 
     def test_readers_never_observe_a_torn_state(self, tmp_path):
         """同一目录内高频读 + 写；每次读到的状态必须自洽。"""

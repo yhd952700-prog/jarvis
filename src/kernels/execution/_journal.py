@@ -68,6 +68,7 @@ from datetime import datetime
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
 from src._time import utc_now
+from ...common.sqlite_no_mmap import apply_no_mmap
 
 
 _SCHEMA = """
@@ -168,9 +169,9 @@ class ExecutionJournal:
         # "SQLite objects created in a thread can only be used in that same
         # thread" when a goal runs in the background.
         self._conn = sqlite3.connect(db_path, timeout=10.0, check_same_thread=False)
-        # 注意：必须先 connect 再设 WAL（Windows 上顺序反了会报错，
+        # 注意：必须先 connect 再设 journal mode（Windows 上顺序反了会报错，
         # 见 identity 内核持久化里的同一条坑）。
-        self._conn.execute("PRAGMA journal_mode=WAL")
+        apply_no_mmap(self._conn)  # charter decision 2: never WAL (-shm mmap + quota = SIGBUS)
         self._conn.executescript(_SCHEMA)
         self._conn.commit()
         # Serialize all connection access: the journal may be written from a

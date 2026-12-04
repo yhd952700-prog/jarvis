@@ -67,6 +67,7 @@ from .abstention import (
 )
 from ..common.data_paths import resolve_store_path
 from ..common.input_guard import ensure_json_serializable
+from ..common.sqlite_no_mmap import apply_no_mmap
 
 logger = logging.getLogger("jarvis.knowledge.vector_store")
 
@@ -671,7 +672,7 @@ class PersistentVectorStore(VectorStore):
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._conn = sqlite3.connect(str(self.db_path), check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
-        self._conn.execute("PRAGMA journal_mode=WAL")
+        apply_no_mmap(self._conn)  # charter decision 2: never WAL (-shm mmap + quota = SIGBUS)
         self._conn.execute(
             """
             CREATE TABLE IF NOT EXISTS knowledge_vectors (

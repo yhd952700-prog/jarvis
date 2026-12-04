@@ -62,6 +62,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from src._time import utc_now
 from src.ai.workspace import WorkspaceViolation, resolve_in_workspace, workspace_root
 from src.common.data_paths import resolve_store_path
+from src.common.sqlite_no_mmap import apply_no_mmap
 
 __all__ = [
     "ArtifactIndex",
@@ -149,13 +150,8 @@ def rewrite_workspace_paths(
             )
             rewritten += 1
         connection.commit()
-        # 索引库是 WAL 模式；只提交不 checkpoint 的话，更新还留在 -wal 里。
-        # CLI 恢复随后只拷主库文件（不拷 -wal），新机打开时看到的仍是旧路径。
-        # 这里显式 checkpoint，保证改动已经落进主库。
-        try:
-            connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-        except sqlite3.Error:
-            pass
+        # DELETE journal（charter decision 2）：提交直接落进主库文件，没有
+        # -wal 帧；CLI 恢复只拷主库文件即看到最新路径，无需 checkpoint。
     finally:
         connection.close()
     return rewritten
@@ -271,10 +267,10 @@ class ArtifactIndex:
         if directory:
             os.makedirs(directory, exist_ok=True)
         # 与 execution journal 同一套取舍：跨线程共享连接，所以关掉同线程校验；
-        # 并且必须先 connect 再设 WAL（Windows 上顺序反了会报错）。
+        # 并且必须先 connect 再设 journal mode（Windows 上顺序反了会报错）。
         self._conn = sqlite3.connect(db_path, timeout=10.0, check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
-        self._conn.execute("PRAGMA journal_mode=WAL")
+        apply_no_mmap(self._conn)  # charter decision 2: never WAL (-shm mmap + quota = SIGBUS)
         self._conn.executescript(_SCHEMA)
         self._conn.commit()
         self._lock = threading.RLock()

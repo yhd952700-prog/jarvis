@@ -672,7 +672,10 @@ class TestPluginCommands:
         manager._seed_sample_data()
         result = manager.get_plugin_info("plugin-slack")
         assert result["name"] == "Slack Integration"
-        assert result["status"] == "enabled"
+        # Slack has no plugin implementation, so the honest demo seed marks
+        # it disabled (2026-12-03 Slack merge correction, same rule as
+        # Notion) -- the old "enabled" expectation predates that correction.
+        assert result["status"] == "disabled"
 
     def test_plugin_not_found(self, manager):
         with pytest.raises(ValueError, match="Plugin not found"):

@@ -55,6 +55,8 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Sequence
 from zoneinfo import ZoneInfo
 
+from ..common.sqlite_no_mmap import apply_no_mmap
+
 logger = logging.getLogger(__name__)
 
 ROUTINE_ENV_VAR = "JARVIS_ROUTINES_DB"
@@ -205,7 +207,8 @@ class CronSchedule:
         0.76s 降到毫秒级。不可能的日期（2 月 30 日）映射回同一个
         bad_cron 报错，调用方契约不变。
         """
-        from croniter import CroniterBadDateError, croniter as _croniter
+        from croniter import CroniterBadDateError
+        from croniter import croniter as _croniter
 
         start_local = after.astimezone(tz)
         try:
@@ -396,7 +399,7 @@ class RoutineStore:
         self._lock = threading.RLock()
         self._conn = sqlite3.connect(self._db_path, timeout=10.0, check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
-        self._conn.execute("PRAGMA journal_mode=WAL")
+        apply_no_mmap(self._conn)  # charter decision 2: never WAL (-shm mmap + quota = SIGBUS)
         self._conn.execute("PRAGMA synchronous=NORMAL")
         self._conn.execute("PRAGMA busy_timeout=10000")
         with self._lock:

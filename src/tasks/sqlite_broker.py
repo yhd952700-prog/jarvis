@@ -43,6 +43,8 @@ from taskiq.message import BrokerMessage
 
 from src._time import utc_now
 
+from ..common.sqlite_no_mmap import apply_no_mmap
+
 logger = logging.getLogger(__name__)
 
 _SCHEMA = """
@@ -87,7 +89,7 @@ class SqliteTaskBroker(AsyncBroker):
             check_same_thread=False,
             isolation_level=None,
         )
-        self._conn.execute("PRAGMA journal_mode=WAL")
+        apply_no_mmap(self._conn, busy_timeout_ms=15000)  # charter decision 2: never WAL (-shm mmap + quota = SIGBUS)
         self._conn.execute("PRAGMA busy_timeout=15000")
         self._conn.executescript(_SCHEMA)
         self._lock = threading.Lock()

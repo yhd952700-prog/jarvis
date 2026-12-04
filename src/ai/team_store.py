@@ -32,6 +32,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
 
 from src.common.data_paths import resolve_store_path
+from src.common.sqlite_no_mmap import apply_no_mmap
 
 # 固定队形（7-3 §3）：队长 + 4 个固定角色，每角色默认 1 名队员。
 TEAM_ROLES = ("manager", "researcher", "analyst", "reminder", "coder")
@@ -196,7 +197,7 @@ class TeamStore:
         self._lock = threading.RLock()
         self._conn = sqlite3.connect(self._db_path, timeout=10.0, check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
-        self._conn.execute("PRAGMA journal_mode=WAL")
+        apply_no_mmap(self._conn)  # charter decision 2: never WAL (-shm mmap + quota = SIGBUS)
         self._conn.execute("PRAGMA synchronous=NORMAL")
         self._conn.execute("PRAGMA busy_timeout=10000")
         with self._lock:

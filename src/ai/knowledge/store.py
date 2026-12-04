@@ -27,6 +27,7 @@ from typing import Any, Dict, Iterable, List, Optional
 
 from src._time import utc_now
 from src.common.data_paths import resolve_store_path
+from src.common.sqlite_no_mmap import apply_no_mmap
 
 KNOWLEDGE_DB_ENV = "JARVIS_KNOWLEDGE_ENTERPRISE_DB"
 MEMORY_DB_ENV = "JARVIS_KNOWLEDGE_MEMORY_DB"
@@ -214,7 +215,7 @@ def connect(path: str) -> sqlite3.Connection:
     target.parent.mkdir(parents=True, exist_ok=True)
     connection = sqlite3.connect(str(target), timeout=10)
     connection.row_factory = sqlite3.Row
-    connection.execute("PRAGMA journal_mode=WAL")
+    apply_no_mmap(connection)  # charter decision 2: never WAL (-shm mmap + quota = SIGBUS)
     connection.execute("PRAGMA synchronous=NORMAL")
     connection.execute("PRAGMA busy_timeout=10000")
     connection.execute("PRAGMA foreign_keys=ON")

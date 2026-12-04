@@ -27,6 +27,8 @@ from src.intel.models import (
     Snapshot,
 )
 
+from ..common.sqlite_no_mmap import apply_no_mmap
+
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DEFAULT_DB_PATH = os.path.join(_PROJECT_ROOT, "data", "intel", "osi_intel.db")
 
@@ -187,7 +189,7 @@ class IntelStore:
     def _init_db(self) -> None:
         conn = sqlite3.connect(self._db_path, check_same_thread=False)
         conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA journal_mode=WAL")
+        apply_no_mmap(conn)  # charter decision 2: never WAL (-shm mmap + quota = SIGBUS)
         conn.execute("PRAGMA synchronous=NORMAL")
         conn.executescript(_SCHEMA)
         _ensure_columns(conn, "osi_advisories", _ADVISORY_ADDED_COLUMNS)

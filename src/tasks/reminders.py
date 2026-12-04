@@ -59,6 +59,7 @@ from src.tasks.reminder_time import (
     local_timezone,
     parse_reminder,
 )
+from src.common.sqlite_no_mmap import apply_no_mmap
 
 REMINDER_FIRE_JOB = "jarvis.reminder.fire"
 # 错过提醒合并成一条摘要（关机几天后开机不轰炸）。
@@ -262,7 +263,7 @@ class ReminderStore:
             check_same_thread=False,
             isolation_level=None,
         )
-        self._conn.execute("PRAGMA journal_mode=WAL")
+        apply_no_mmap(self._conn)  # charter decision 2: never WAL (-shm mmap + quota = SIGBUS)
         self._conn.execute("PRAGMA busy_timeout=15000")
         self._lock = threading.Lock()
         self._conn.executescript(_SCHEMA)

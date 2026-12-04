@@ -11,7 +11,7 @@ key，且 ``release()`` 完全不校验 ``lock_id``。``src/distribution/electio
 本模块把它们换成**真**原语：
 
 * :class:`FencingToken` —— 严格单调递增、可比较的 **整数**。绝不用 ``uuid4``。
-* :class:`FileLockLease`（默认，零第三方依赖）—— **SQLite（WAL）存状态 + OS 级
+* :class:`FileLockLease`（默认，零第三方依赖）—— **SQLite（DELETE journal，无 mmap）存状态 + OS 级
   文件锁串行化写者**。为什么不是裸 JSON sidecar，见 :class:`_SqliteStore`。
 * :class:`RedisLease`（可选，真跨节点）—— ``SET NX PX`` + ``INCR`` 单调令牌 +
   **Lua compare-and-delete**。
@@ -65,6 +65,8 @@ from src.kernels.execution.fence import (
     ReplayDetectedError,
     StaleExecutorError,
 )
+
+from ..common.sqlite_no_mmap import apply_no_mmap
 
 # --------------------------------------------------------------------------- #
 # Coordinator observability hooks (best-effort; never break coordination)
@@ -392,7 +394,7 @@ def _fail_closed(exc: BaseException, what: str) -> CoordinationUnavailableError:
 
 
 # =============================================================================
-# 默认后端：本地文件（SQLite WAL 存状态 + OS 文件锁串行化写者）
+# 默认后端：本地文件（SQLite DELETE journal 存状态 + OS 文件锁串行化写者）
 # =============================================================================
 
 
@@ -465,7 +467,7 @@ class _OsMutex:
 
 
 class _SqliteStore:
-    """按目录共享的 SQLite（WAL）状态存储。
+    """按目录共享的 SQLite（DELETE journal，无 mmap）状态存储。
 
     **为什么不是裸 JSON sidecar + ``os.replace``**：那套设计在 POSIX 上成立，
     在 Windows 上不成立。Windows 的 ``os.replace`` 需要对目标文件持有 DELETE
@@ -475,8 +477,10 @@ class _SqliteStore:
     ``ExecutorFence._enforce`` 对**每一个动作**都会 ``current()`` + ``validate()``，
     也就是说热路径本身就是那个 reader —— 后端恰好在围栏最忙的时候失效。
 
-    SQLite WAL 正是为"1 写者 + N 读者"设计的：写者不会被读者阻塞，读者永远看到
-    已提交的一致快照（不会读到半截状态）。SQLite 是标准库，不引入新依赖。
+    SQLite DELETE journal + OS 文件锁：写者串行化（busy_timeout 内等待），读者读到
+    已提交的一致快照（不会读到半截状态）。SQLite 是标准库，不引入新依赖；
+    DELETE 模式没有 -shm 映射，配额耗尽时不会像 WAL 那样被内核 SIGBUS 打死
+    （charter decision 2）。
     """
 
     _SCHEMA = """
@@ -510,9 +514,9 @@ class _SqliteStore:
         self._conn: Optional[sqlite3.Connection] = None
 
     def _open_conn(self) -> sqlite3.Connection:
-        """打开并初始化连接；**建库/切 WAL 的瞬时冲突要重试**。
+        """打开并初始化连接；**建库/切 journal mode 的瞬时冲突要重试**。
 
-        实测：4 个进程同时首次打开同一个库时，``PRAGMA journal_mode=WAL`` +
+        实测：4 个进程同时首次打开同一个库时，``PRAGMA journal_mode=DELETE`` +
         ``CREATE TABLE`` 会因为另一个进程正持有排他锁而报
         ``OperationalError: attempt to write a readonly database``。它是瞬时的
         （对方一放手就好），但旧实现在 ``_get_conn`` 里一次性失败即闭 ⇒ 后端在
@@ -528,7 +532,7 @@ class _SqliteStore:
                     isolation_level=None,
                     check_same_thread=False,
                 )
-                conn.execute("PRAGMA journal_mode=WAL")
+                apply_no_mmap(conn)  # charter decision 2: never WAL (-shm mmap + quota = SIGBUS)
                 conn.execute(f"PRAGMA busy_timeout={int(_SQLITE_BUSY_TIMEOUT * 1000)}")
                 conn.execute("PRAGMA synchronous=NORMAL")
                 conn.executescript(self._SCHEMA)

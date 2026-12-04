@@ -20,7 +20,7 @@ tag），因此画像数据自动进入 memory kernel 的 scope 隔离与 ``@ker
 审计体系——而非绕过权限另存一份。下沉为尽力而为（memory kernel 不可用时不影响
 画像层的结构化读写）。
 
-存储约定对齐 ``ConversationStore`` / ``AuditStore``：SQLite + WAL + 全局单例 +
+存储约定对齐 ``ConversationStore`` / ``AuditStore``：SQLite（DELETE journal，无 mmap）+ 全局单例 +
 D 盘默认路径；``principal_id`` 是隔离维度（与 conversation_store 一致，支持多用户）。
 """
 
@@ -38,6 +38,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
 from ..common.data_paths import resolve_store_path
+from ..common.sqlite_no_mmap import apply_no_mmap
 from .observability import observe
 
 
@@ -167,9 +168,9 @@ class PersonalContextManager:
     def _init_db(self) -> None:
         os.makedirs(os.path.dirname(os.path.abspath(self._db_path)), exist_ok=True)
         self._conn = sqlite3.connect(self._db_path, check_same_thread=False)
-        self._conn.execute("PRAGMA journal_mode=WAL")
+        apply_no_mmap(self._conn)  # charter decision 2: never WAL (-shm mmap + quota = SIGBUS)
         # 取舍：这里只存可重建的偏好上下文（置信度、来源均可重新学习），
-        # 因此用 NORMAL 换取写入吞吐。进程被杀不会丢已提交数据（WAL 可恢复），
+        # 因此用 NORMAL 换取写入吞吐。进程被杀不会丢已提交数据（回滚日志可恢复），
         # 但**突然断电**可能丢最近几次提交；若以后改为存不可重建的用户设置，
         # 必须提升到 FULL。
         self._conn.execute("PRAGMA synchronous=NORMAL")

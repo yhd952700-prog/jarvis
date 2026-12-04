@@ -186,12 +186,12 @@ def test_redis_mode_fails_loudly_when_package_missing(monkeypatch):
         pytest.skip("taskiq-redis is installed; Redis broker path active")
 
 
-async def test_sqlite_broker_uses_wal_and_atomic_claim(tmp_path):
+async def test_sqlite_broker_uses_no_mmap_and_atomic_claim(tmp_path):
     db = str(tmp_path / "queue.db")
     broker = SqliteTaskBroker(db)
     with broker._lock:
         mode = broker._conn.execute("PRAGMA journal_mode").fetchone()[0]
-    assert mode.lower() == "wal"
+    assert mode.lower() == "delete"  # charter decision 2: never WAL (-shm mmap + quota = SIGBUS)
 
     # 直接插一条 pending 行，验证 listen() 只交出一次且带 ack。
     with broker._lock:

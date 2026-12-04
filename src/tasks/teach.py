@@ -51,6 +51,8 @@ from src.tasks.routines import (
     validate_plan_steps,
 )
 
+from ..common.sqlite_no_mmap import apply_no_mmap
+
 logger = logging.getLogger(__name__)
 
 TEACH_ENV_VAR = "JARVIS_TEACH_DB"
@@ -512,7 +514,7 @@ class TeachStore:
         self._lock = threading.RLock()
         self._conn = sqlite3.connect(self._db_path, timeout=10.0, check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
-        self._conn.execute("PRAGMA journal_mode=WAL")
+        apply_no_mmap(self._conn)  # charter decision 2: never WAL (-shm mmap + quota = SIGBUS)
         self._conn.execute("PRAGMA synchronous=NORMAL")
         self._conn.execute("PRAGMA busy_timeout=10000")
         with self._lock:

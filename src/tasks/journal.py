@@ -7,7 +7,7 @@
 * **任务 journal**（同一个 `ExecutionJournal` 类，另一份文件）：记录 taskiq
   任务的幂等键与结果，防止队列重投递把同一次副作用执行两遍。
 
-两者都是 append-only SQLite + WAL，多进程共享同一文件是安全的。
+两者都是 append-only SQLite（DELETE journal，无 mmap），多进程共享同一文件是安全的。
 
 执行 journal 的落点现在跟随统一数据根（``<data>/execution.journal``），
 并且三个读取方（worker、gateway、artifacts CLI）共用 :func:`execution_journal_path`
@@ -68,8 +68,8 @@ def execution_journal_path() -> str:
 def task_journal_path() -> str:
     """幂等 journal 的落点（与队列同一目录，旧位置有数据时先迁移）。
 
-    journal 本身是 append-only SQLite + WAL，所以迁移校验用「表集合 + 逐表行数」
-    而不是逐字节比对：WAL 里未 checkpoint 的行逐字节比对会误判。
+    journal 本身是 append-only SQLite（DELETE journal），所以迁移校验用「表集合 + 逐表行数」
+    而不是逐字节比对（历史原因：WAL 里未 checkpoint 的行逐字节比对会误判）。
     """
     from src.tasks._queue_paths import resolve_queue_file
 

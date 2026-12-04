@@ -9,7 +9,7 @@
 
 本模块提供最小可用的模型配置存储：
 
-* **SQLite 落盘**（复用 ``ConversationStore`` 同款约定：stdlib ``sqlite3`` + WAL +
+* **SQLite 落盘**（复用 ``ConversationStore`` 同款约定：stdlib ``sqlite3`` + DELETE journal（无 mmap）+
   ``CREATE TABLE IF NOT EXISTS`` 就地建表，不需要额外迁移框架）；
 * **密钥加密后落盘**：AES-256-GCM（``src.security.encryption.AesGcmCipher``），
   AAD 绑定配置 id，密文与行一一对应；接口层只返回脱敏串；
@@ -44,6 +44,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Sequence
 
 from ..common.data_paths import resolve_store_path
+from ..common.sqlite_no_mmap import apply_no_mmap
 
 from ..common.windows_acl import secure_delete_file, tighten_current_user_only
 from ..security.encryption import (
@@ -396,10 +397,10 @@ class ModelConfigStore:
                     os.makedirs(parent, exist_ok=True)
                     conn = sqlite3.connect(self._db_path, check_same_thread=False)
                     conn.row_factory = sqlite3.Row
-                    conn.execute("PRAGMA journal_mode=WAL")
+                    apply_no_mmap(conn)  # charter decision 2: never WAL (-shm mmap + quota = SIGBUS)
                     conn.execute("PRAGMA synchronous=NORMAL")
                     # 删除 Key 时把被释放的页就地覆写为零：否则 DELETE 只标记
-                    # 空闲，密文仍留在库文件/WAL 里，拿到密钥文件即可离线解开。
+                    # 空闲，密文仍留在库文件里，拿到密钥文件即可离线解开。
                     conn.execute("PRAGMA secure_delete=ON")
                     conn.executescript(_SCHEMA)
                     self._migrate_schema(conn)
@@ -1314,13 +1315,9 @@ class ModelConfigStore:
             except sqlite3.OperationalError as exc:
                 conn.rollback()
                 raise self._storage_error(exc) from exc
-            # 删除已提交后截断 WAL：否则旧的 -wal 帧里仍留着含密文的页副本
-            # （secure_delete 管不到已经写进 WAL 的历史帧）。截断失败不影响
-            # 删除结果，只记一条告警。
-            try:
-                conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-            except sqlite3.Error:
-                logger.warning("删除模型后截断 WAL 失败：%s", model_id, exc_info=True)
+            # DELETE journal（charter decision 2）没有 -wal 帧：旧 WAL 帧在开库
+            # 时已由 apply_no_mmap checkpoint 并切走模式，secure_delete=ON 覆写
+            # 本库释放页即够，无需再截断。
         self._audit("ai.model_config.delete", actor, model_id, {})
         return {"deleted": model_id, "default_id": promoted}
 

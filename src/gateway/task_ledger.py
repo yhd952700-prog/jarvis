@@ -61,6 +61,7 @@ from enum import Enum
 from typing import Any, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
 
 from src.common.data_paths import resolve_store_path
+from src.common.sqlite_no_mmap import apply_no_mmap
 
 logger = logging.getLogger(__name__)
 
@@ -401,7 +402,7 @@ class TaskLedger:
                 self._db_path, timeout=10.0, check_same_thread=False
             )
             conn.row_factory = sqlite3.Row
-            conn.execute("PRAGMA journal_mode=WAL")
+            apply_no_mmap(conn)  # charter decision 2: never WAL (-shm mmap + quota = SIGBUS)
             conn.execute("PRAGMA synchronous=NORMAL")
             conn.execute("PRAGMA foreign_keys=ON")
             conn.execute("PRAGMA busy_timeout=10000")

@@ -44,6 +44,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import uuid
 
 from src.common.redaction import redact_text
+from src.common.sqlite_no_mmap import apply_no_mmap
 from src.common.data_paths import default_data_file
 
 
@@ -214,7 +215,7 @@ def _retention_settings() -> Dict[str, Any]:
 #
 # Policy:
 #   * a NEW database is opened with ``auto_vacuum=INCREMENTAL`` (which must be
-#     set BEFORE ``journal_mode=WAL`` -- see ``_init_db``);
+#     set BEFORE the journal-mode switch -- see ``_init_db``);
 #   * after a prune, ``PRAGMA incremental_vacuum`` hands freed pages back and
 #     the WAL is truncated;
 #   * WAL checkpoint(TRUNCATE) also runs periodically (throttled with the
@@ -684,13 +685,16 @@ class AuditStore:
         # 线程安全由 self._lock 保证（hash-chain 的 seq/prev_hash 必须串行推进）。
         # ---- cold-start race (measured, not guessed) ----------------------
         # When several processes open the SAME brand-new database at once, the
-        # first write is also what materialises the -wal / -shm files. That
+        # first write is also what materialises the journal files. That
         # moment loses the race often enough to matter: 6 processes x 12
         # rounds produced "attempt to write a readonly database"
         # (SQLITE_READONLY) in 2-4 of the 12 rounds, while staggering the
-        # process starts produced 0/12. Two things follow:
+        # process starts produced 0/12. (Charter decision 2 removed the old
+        # WAL -shm creation race class entirely -- DELETE mode has no -shm --
+        # but the journal-mode switch itself still does not honour
+        # busy_timeout, so the race below is still real.) Two things follow:
         #   * hold the write lock across the DDL, so whoever arrives first
-        #     creates the WAL files and the rest wait on the busy handler;
+        #     creates the journal files and the rest wait on the busy handler;
         #   * retry the whole open+initialise, because the connect/BEGIN pair
         #     itself can be the thing that loses the race -- and unlike a write
         #     it has no transaction to roll back, so it simply reconnects.
@@ -701,15 +705,20 @@ class AuditStore:
                     self._db_path, timeout=_SQLITE_BUSY_TIMEOUT_SEC,
                     check_same_thread=False,
                 )
-                # ORDER MATTERS (measured): journal mode WAL materialises the
-                # DB header, freezing auto_vacuum at NONE. Set it first.
+                # ORDER MATTERS (measured): auto_vacuum must be set before
+                # the first write materialises the DB header, or it freezes
+                # at NONE. Set it first.
                 try:
                     self._conn.execute("PRAGMA auto_vacuum=INCREMENTAL")
                 except sqlite3.Error:
                     pass
                 # NOTE: PRAGMA journal_mode cannot be changed from inside a
-                # transaction, so it must stay above the BEGIN IMMEDIATE below.
-                self._conn.execute("PRAGMA journal_mode=WAL")
+                # transaction, so it must stay above the BEGIN IMMEDIATE
+                # below. Charter decision 2 (base): never WAL -- WAL mmaps
+                # -shm and dies SIGBUS under quota; apply_no_mmap moves the
+                # store to DELETE (rollback journal, no sidecar files) and
+                # verifies the mode by reading it back.
+                apply_no_mmap(self._conn)
                 # Wired through the durability helper (it used to be dead
                 # code -- built and never called), so the level is
                 # validated and the applied value is observable.
@@ -724,7 +733,7 @@ class AuditStore:
                 # primary codes (10 = SQLITE_IOERR). Comparing the raw value
                 # made every IOERR skip the retry loop below: measured while
                 # re-opening a crash.db left by a hard-killed writer, where the
-                # first PRAGMA journal_mode=WAL raises IOERR 1546 and the same
+                # first journal-mode switch raises IOERR 1546 and the same
                 # open succeeds ~0.5s later. Mask to the primary code so the
                 # bounded retry actually applies (it still re-raises after the
                 # last attempt, so a genuinely broken disk is not hidden).
@@ -914,11 +923,13 @@ class AuditStore:
     def _reopen(self) -> None:
         """Drop the connection and establish a fresh one.
 
-        Needed because a SQLITE_READONLY fault of the "cannot initialise the
-        WAL shared-memory file" kind poisons the *connection*, not the
-        statement: retrying on the same handle keeps failing (measured), while
-        a new handle succeeds. Schema creation is idempotent, so re-running
-        ``_init_db`` is safe -- this never rewrites existing evidence.
+        Needed because a SQLITE_READONLY fault poisons the *connection*, not
+        the statement: retrying on the same handle keeps failing (measured),
+        while a new handle succeeds. (Historically the "cannot initialise
+        the WAL shared-memory file" kind; DELETE mode has no -shm, but a
+        readonly file or a poisoned handle still needs a fresh connection.)
+        Schema creation is idempotent, so re-running ``_init_db`` is safe --
+        this never rewrites existing evidence.
         """
         try:
             self._conn.close()
@@ -970,7 +981,7 @@ class AuditStore:
         ) from exc
 
     def check_storage_health(self) -> bool:
-        """Detect DB/WAL corruption WITHOUT writing.
+        """Detect DB corruption WITHOUT writing.
 
         Runs ``PRAGMA integrity_check(1)``. Returns True on a healthy database.
         Raises :class:`AuditCorruptionError` if SQLite reports corruption or an
@@ -1156,12 +1167,12 @@ class AuditStore:
                 ),
                 name="_attempt_log_event",
             )
-        except Exception:
+        except Exception as exc:
             # CRIT-1C / D17 (Layer 1): do NOT swallow silently. Record the
             # failure so operators can observe "Evidence=missing" via
             # audit_stats() / /v1/ready, then re-raise so the *caller's* own
             # policy (allow-and-swallow for LOW, or block for critical) decides.
-            record_audit_failure()
+            record_audit_failure(self._db_path, kind="log_event", error=exc)
             raise
 
     def _append_hash_alg(self) -> str:
@@ -1385,9 +1396,9 @@ class AuditStore:
                 lambda: self._attempt_log_event_batch(events),
                 name="_attempt_log_event_batch",
             )
-        except Exception:
+        except Exception as exc:
             # Same fail-closed contract as the single append (CRIT-1C / D17).
-            record_audit_failure()
+            record_audit_failure(self._db_path, kind="log_event_batch", error=exc)
             raise
 
     def _attempt_log_event_batch(self, events: List[AuditEvent]) -> "AuditBatchResult":
@@ -1638,11 +1649,25 @@ class AuditStore:
     def _wal_truncate(self) -> None:
         """Best-effort ``wal_checkpoint(TRUNCATE)`` that never blocks writers.
 
+        Charter decision 2 (base): the store no longer runs WAL, so this is
+        a no-op -- kept so the periodic maintenance call sites do not need
+        to know the journal mode. (A legacy WAL database opened before the
+        migration is moved to DELETE by ``apply_no_mmap`` at open time, so
+        no live store can reach the checkpoint below.)
+
         ``busy_timeout`` is temporarily zeroed so a concurrently held read
         snapshot makes the checkpoint return "busy" immediately instead of
         stalling the append path for the full 30s timeout. The previous value
         is restored in ``finally``.
         """
+        try:
+            mode = str(
+                self._conn.execute("PRAGMA journal_mode").fetchone()[0]
+            ).lower()
+        except (sqlite3.Error, TypeError, IndexError):
+            mode = ""
+        if mode != "wal":
+            return
         try:
             previous = int(
                 self._conn.execute("PRAGMA busy_timeout").fetchone()[0])
@@ -2414,13 +2439,79 @@ class AuditStore:
         conn = self._open_snapshot()
         if conn is None:
             with self._lock:
-                return self._verify_incremental_on(self._conn, max_events)
+                kind, payload = self._verify_incremental_on(self._conn, max_events)
+                return self._finish_incremental(kind, payload)
         try:
-            return self._verify_incremental_on(conn, max_events)
+            kind, payload = self._verify_incremental_on(conn, max_events)
         finally:
+            # The snapshot MUST be closed before the checkpoint write in
+            # _finish_incremental: under DELETE mode a snapshot reader holds
+            # SHARED and blocks the writer's commit, so writing while the
+            # snapshot is open deadlocks every retry against busy_timeout
+            # (charter decision 2 regression -- WAL readers never blocked
+            # the writer, DELETE readers do; see _verify_incremental_on).
             conn.close()
+        return self._finish_incremental(kind, payload)
 
-    def _verify_incremental_on(self, conn, max_events: Optional[int]) -> dict:
+    def _finish_incremental(self, kind: str, payload) -> dict:
+        """Persist the checkpoint (if any) and finish the incremental result.
+
+        Runs with NO snapshot connection open. The checkpoint write must
+        never run while a reader holds the database. Rooted checks use
+        fresh connections, as before.
+        """
+        if kind == "done":
+            return payload
+        segment = payload["segment"]
+        new_id = None
+        if segment.verified:
+            # Written only AFTER the segment verified, and only as derived
+            # data: it can always be recomputed from the events themselves.
+            new_id = self._write_checkpoint(segment, method=payload["write_method"])
+
+        # Rooted means "covered from the chain floor through the tail we just
+        # verified". It must be read AFTER the checkpoint write and from a
+        # FRESH connection: the verification connection is pinned to a
+        # snapshot from before the write, so asking it would report the new
+        # checkpoint as missing.
+        #
+        # Two distinct claims, deliberately not merged (D-4):
+        #   rooted_at_genesis / rooted_at_retention_floor -- the whole TABLE
+        #     TAIL is covered. A capped pass must report False here, otherwise
+        #     "verified through 45 of 70" would masquerade as "chain verified".
+        #   rooted_through_verified -- the range this pass actually re-derived
+        #     is anchored to the floor. This is what lets a capped pass be
+        #     USED (and continued next call) instead of falling back to a
+        #     full 20k-row rescan on every request.
+        rooted_floor_full = self._rooted_at(payload["tail_seq"], payload["floor"])
+        rooted_verified = rooted_floor_full
+        if payload["truncated"] and not rooted_verified:
+            rooted_verified = self._rooted_at(payload["end_seq"], payload["floor"])
+        return _verification.IncrementalResult(
+            segment_verified=segment.verified,
+            rooted_at_genesis=(payload["floor"] == 0 and rooted_floor_full),
+            from_seq=payload["start_seq"], to_seq=payload["end_seq"],
+            events_checked=segment.event_count,
+            anchor_checkpoint_id=payload["anchor_id"], new_checkpoint_id=new_id,
+            failures=segment.failures, anchor_source=payload["anchor_source"],
+            retention_floor_seq=payload["floor"],
+            rooted_at_retention_floor=rooted_floor_full,
+            tail_seq=int(payload["tail_seq"]), complete=not payload["truncated"],
+            pending_events=payload["pending"],
+            rooted_through_verified=bool(rooted_verified),
+        ).as_dict()
+
+    def _verify_incremental_on(self, conn, max_events: Optional[int]) -> tuple:
+        """Plan one incremental verification pass on a snapshot connection.
+
+        Returns ("done", result-dict) when nothing needs writing (the
+        already-covered early return), or ("write", plan) with the verified
+        segment and the context _finish_incremental needs to persist the
+        checkpoint and finish the result. The checkpoint is NEVER written
+        here: this runs while the caller holds a snapshot open, and under
+        DELETE mode that snapshot blocks the writer's commit (see
+        verify_incremental).
+        """
         row = conn.execute(
             "SELECT last_seq FROM chain_state WHERE id = 1").fetchone()
         tail_seq = row[0] if row else 0
@@ -2490,7 +2581,7 @@ class AuditStore:
 
         if end_seq < start_seq:
             rooted_floor = _verification.rooted_at_genesis(conn, tail_seq, floor)
-            return _verification.IncrementalResult(
+            return ("done", _verification.IncrementalResult(
                 segment_verified=True,
                 rooted_at_genesis=(floor == 0 and rooted_floor),
                 from_seq=start_seq, to_seq=end_seq, events_checked=0,
@@ -2499,49 +2590,25 @@ class AuditStore:
                 retention_floor_seq=floor,
                 rooted_at_retention_floor=rooted_floor,
                 tail_seq=int(tail_seq), complete=True, pending_events=0,
-            ).as_dict()
+            ).as_dict())
 
         segment = _verification.verify_segment(
             conn, start_seq, end_seq, start_link, anchor_source=anchor_source)
 
-        new_id = None
-        if segment.verified:
-            # Written only AFTER the segment verified, and only as derived
-            # data: it can always be recomputed from the events themselves.
-            new_id = self._write_checkpoint(
-                segment, method=write_method)
-
-        # Rooted means "covered from the chain floor through the tail we just
-        # verified". It must be read AFTER the checkpoint write and from a
-        # FRESH connection: the verification connection is pinned to a
-        # snapshot from before the write, so asking it would report the new
-        # checkpoint as missing.
-        #
-        # Two distinct claims, deliberately not merged (D-4):
-        #   rooted_at_genesis / rooted_at_retention_floor -- the whole TABLE
-        #     TAIL is covered. A capped pass must report False here, otherwise
-        #     "verified through 45 of 70" would masquerade as "chain verified".
-        #   rooted_through_verified -- the range this pass actually re-derived
-        #     is anchored to the floor. This is what lets a capped pass be
-        #     USED (and continued next call) instead of falling back to a
-        #     full 20k-row rescan on every request.
-        rooted_floor_full = self._rooted_at(tail_seq, floor)
-        rooted_verified = rooted_floor_full
-        if truncated and not rooted_verified:
-            rooted_verified = self._rooted_at(end_seq, floor)
-        return _verification.IncrementalResult(
-            segment_verified=segment.verified,
-            rooted_at_genesis=(floor == 0 and rooted_floor_full),
-            from_seq=start_seq, to_seq=end_seq,
-            events_checked=segment.event_count,
-            anchor_checkpoint_id=anchor_id, new_checkpoint_id=new_id,
-            failures=segment.failures, anchor_source=anchor_source,
-            retention_floor_seq=floor,
-            rooted_at_retention_floor=rooted_floor_full,
-            tail_seq=int(tail_seq), complete=not truncated,
-            pending_events=pending,
-            rooted_through_verified=bool(rooted_verified),
-        ).as_dict()
+        # The checkpoint write happens in _finish_incremental, AFTER the
+        # caller has closed this snapshot connection (see verify_incremental).
+        return ("write", {
+            "segment": segment,
+            "write_method": write_method,
+            "anchor_id": anchor_id,
+            "anchor_source": anchor_source,
+            "start_seq": start_seq,
+            "end_seq": end_seq,
+            "tail_seq": tail_seq,
+            "floor": floor,
+            "truncated": truncated,
+            "pending": pending,
+        })
 
     # ------------------------------------------------------------------ #
     # C2 — rolling re-verification
@@ -2645,8 +2712,8 @@ class AuditStore:
                     checkpoint_id, end_link_hash, event_count),
                 name="_attempt_stamp_checkpoint",
             )
-        except Exception:
-            record_audit_failure()
+        except Exception as exc:
+            record_audit_failure(self._db_path, kind="stamp_checkpoint", error=exc)
             raise
 
     def _attempt_stamp_checkpoint(self, checkpoint_id: int, end_link_hash: str,
@@ -2661,8 +2728,8 @@ class AuditStore:
             except Exception:
                 self._conn.rollback()
                 raise
-        except Exception:
-            record_audit_failure()
+        except Exception as exc:
+            record_audit_failure(self._db_path, kind="stamp_checkpoint", error=exc)
             raise
 
     def verification_coverage(self) -> dict:
@@ -2722,8 +2789,8 @@ class AuditStore:
             except Exception:
                 self._conn.rollback()
                 raise
-        except Exception:
-            record_audit_failure()
+        except Exception as exc:
+            record_audit_failure(self._db_path, kind="write_checkpoint", error=exc)
             raise
 
     def audit_checkpoints(self) -> Tuple[bool, List[int]]:
@@ -2777,8 +2844,8 @@ class AuditStore:
             except Exception:
                 self._conn.rollback()
                 raise
-        except Exception:
-            record_audit_failure()
+        except Exception as exc:
+            record_audit_failure(self._db_path, kind="invalidate_checkpoints", error=exc)
             raise
 
     def backfill_link_hashes(self) -> int:
@@ -3093,6 +3160,10 @@ class AuditStore:
             "breakdown": breakdown,
             "db_path": self._db_path,
             "failures": get_audit_failure_count(),
+            # Durable alert file (charter decision 2): one fsync'd JSON line
+            # per failed audit write, so the failure survives the process.
+            # The file may not exist yet (no failure ever recorded).
+            "failure_alerts_file": audit_failure_alerts_path(self._db_path),
             # #99 — surfaced so an operator can see whether the writer-identity
             # model is active and how many forced takeovers have occurred.
             "writer_id": writer_id,
@@ -3155,12 +3226,99 @@ def verify_chain_integrity(conn) -> Tuple[bool, int]:
     return AuditStore._verify_integrity_on(conn)
 
 
-def record_audit_failure() -> None:
-    """Increment the global audit-failure counter (CRIT-1C / D17 LOW tier signal)."""
+_AUDIT_FAILURE_ALERT_MAX_BYTES = 1_048_576  # 1MB cap on the alert file (see below).
+
+
+def audit_failure_alerts_path(db_path: str) -> str:
+    """Durable per-database audit-failure alert file (sibling of the DB)."""
+    return f"{db_path}.failures.log"
+
+
+def _truncate_audit_failure_alerts(path: str) -> None:
+    """Shrink an over-cap alert file to its newest half (line-aligned)."""
+    try:
+        with open(path, "rb") as fh:
+            data = fh.read()
+        if len(data) <= _AUDIT_FAILURE_ALERT_MAX_BYTES:
+            return
+        keep = data[-(_AUDIT_FAILURE_ALERT_MAX_BYTES // 2):]
+        nl = keep.find(b"\n")
+        keep = keep[nl + 1:] if nl >= 0 else keep
+        with open(path, "wb") as fh:
+            fh.write(keep)
+            fh.flush()
+            os.fsync(fh.fileno())
+    except Exception as exc:  # noqa: BLE001 - truncating must never raise
+        logger.warning("audit failure alert truncate failed (%s): %s", path, exc)
+
+
+def _write_audit_failure_alert(db_path: str, *, kind: str | None, error: BaseException | None) -> None:
+    """Append one fsync'd JSON line per failed audit write.
+
+    Charter decision 2: an audit write failure must be visible AFTER the
+    process dies, not just in process memory. The alert file is the durable
+    evidence (the #27-3 loss was discovered only when the hash chain could
+    not be re-derived). It is capped at 1MB with tail-truncate: under a
+    failure storm an unbounded alert file would itself eat the disk quota
+    that caused the failure. If the alert write itself fails (disk full),
+    fall back to a stderr warning -- the in-memory counter still counts.
+    """
+    path = audit_failure_alerts_path(db_path)
+    record = {
+        "ts": time.time(),
+        "kind": kind,
+        "error": f"{type(error).__name__}: {error}" if error is not None else None,
+        "db_path": db_path,
+    }
+    try:
+        with open(path, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(record, ensure_ascii=False) + "\n")
+            fh.flush()
+            os.fsync(fh.fileno())
+        if os.path.getsize(path) > _AUDIT_FAILURE_ALERT_MAX_BYTES:
+            _truncate_audit_failure_alerts(path)
+    except Exception as exc:  # noqa: BLE001 - alerting must never raise
+        logger.warning("audit failure alert unwritable (%s): %s", path, exc)
+
+
+def read_audit_failure_alerts(db_path: str, *, limit: int = 100) -> list[dict[str, Any]]:
+    """Read the newest audit-failure alerts for a database (bounded tail read).
+
+    Returns [] when the file does not exist (no failure ever recorded) or
+    cannot be read. Unparseable lines are returned as {"raw": line} so a
+    corrupt alert file still shows its content instead of hiding it.
+    """
+    path = audit_failure_alerts_path(db_path)
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            lines = fh.read().splitlines()
+    except (FileNotFoundError, OSError):
+        return []
+    out: list[dict[str, Any]] = []
+    for line in lines[-limit:]:
+        try:
+            out.append(json.loads(line))
+        except ValueError:
+            out.append({"raw": line})
+    return out
+
+
+def record_audit_failure(db_path: str | None = None, *, kind: str | None = None,
+                         error: BaseException | None = None) -> None:
+    """Increment the global audit-failure counter (CRIT-1C / D17 LOW tier signal).
+
+    With ``db_path`` given, also append one fsync'd JSON line to the durable
+    alert file ``<db_path>.failures.log`` so the failure survives the process
+    (in-memory-only was the gap: the counter died with the process and the
+    #27-3 event loss left no trace at all). Callers without a database
+    context (policy kernel) keep the old in-memory-only behaviour.
+    """
     global _audit_failure_total, _audit_failure_ever
     with _audit_failure_lock:
         _audit_failure_total += 1
         _audit_failure_ever = True
+    if db_path:
+        _write_audit_failure_alert(db_path, kind=kind, error=error)
 
 
 def get_audit_failure_count() -> int:

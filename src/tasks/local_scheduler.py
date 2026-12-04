@@ -61,6 +61,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Union
 
 from src._time import utc_now
+from src.common.sqlite_no_mmap import apply_no_mmap
 
 logger = logging.getLogger(__name__)
 
@@ -333,7 +334,7 @@ class LocalScheduler:
             check_same_thread=False,
             isolation_level=None,
         )
-        self._conn.execute("PRAGMA journal_mode=WAL")
+        apply_no_mmap(self._conn)  # charter decision 2: never WAL (-shm mmap + quota = SIGBUS)
         self._conn.execute("PRAGMA busy_timeout=15000")
         # 顺序必须是「建表 → 补列 → 建引用新列的索引」：旧库上先把
         # idx_local_jobs_concurrency 建在还不存在的列上，会让补列永远跑不到。
