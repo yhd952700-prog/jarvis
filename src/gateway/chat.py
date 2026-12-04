@@ -657,7 +657,7 @@ class ChatRequest(BaseModel):
     message: str = Field(..., min_length=1, max_length=8000, description="用户消息")
     session_id: Optional[str] = Field("default", description="会话 ID（多轮独立）")
     model_id: Optional[str] = Field(
-        None, description="模型配置 id 或名称；留空则用当前默认模型"
+        None, description="模型配置 id 或名称；留空则用目标 Bot 的专用模型（若设置），否则当前默认模型"
     )
     sensitivity: Optional[str] = Field(None, description="敏感标记：sensitive=敏感任务只走本机 Ollama；省略=非敏感")
     metadata: Optional[Dict[str, object]] = Field(None, description="请求元数据透传（含 sensitivity 标记）")
@@ -806,16 +806,45 @@ def _distill_fewshot_block(
         logger.warning("distill few-shot build failed", exc_info=True)
         return unused
 
+def _bot_model_for_session(session_id: Optional[str]) -> Optional[str]:
+    """工作台会话所属 Bot 的专用模型 id（B11）；无 Bot 会话 / 未设置时 None。
+
+    只读员工库原始 JSON，不构造 Employee——热路径上不许把 agent 池与
+    记忆管理器（mem0 导入）带进每轮聊天。读库失败时返回 None（回落全局
+    默认），绝不让一次模型查询失败拖垮整轮聊天。
+    """
+    bot_id = _workbench_bot_id(session_id)
+    if not bot_id:
+        return None
+    try:
+        from ..ai.employee_store import EmployeeStore
+
+        return EmployeeStore().get_model(bot_id)
+    except Exception:  # noqa: BLE001 - 查不到就回落默认，不拖垮聊天
+        logger.warning("chat: bot model lookup failed for %s", bot_id, exc_info=True)
+        return None
+
+
 def _assistant_for(req: "ChatRequest", principal: str) -> JarvisAssistant:
-    """按账号 Key 作用域构造会话；越级/冒用在此转成稳定错误码。"""
+    """按账号 Key 作用域构造会话；越级/冒用在此转成稳定错误码。
+
+    模型解析优先级（B11）：请求显式 ``model_id`` > 目标 Bot 的专用模型 >
+    全局默认模型。Bot 模型只在工作台会话（``workbench-<bot>``）上有意义；
+    普通会话没有归属 Bot，直接走全局默认。
+    """
     scope = key_scope_for(principal=principal)
-    _grade, light_first = _route_decision(req, principal)
-    # v1.0 302：自动选模型——开关开且用户没显式指定模型时，用 pick 选型；
+    effective_model_id = req.model_id or _bot_model_for_session(req.session_id)
+    effective_req = (
+        req
+        if effective_model_id == req.model_id
+        else req.model_copy(update={"model_id": effective_model_id})
+    )
+    _grade, light_first = _route_decision(effective_req, principal)
+    # v1.0 302：自动选模型——开关开且用户没显式指定模型、Bot 又无专用模型时，用 pick 选型；
     # 只在 picked 模型是该账号可见的已配模型时才生效，否则原样回落
     # （静态目录模型不在配置中心时不强行指定，避免解析失败）。
-    effective_model_id = req.model_id
     auto_pick_info: Optional[Dict[str, Any]] = None
-    if not req.model_id:
+    if not effective_model_id:
         try:
             from ..ai.auto_pick import auto_pick_enabled, pick_model
             from ..ai.model_router import catalog_from_store
@@ -841,12 +870,12 @@ def _assistant_for(req: "ChatRequest", principal: str) -> JarvisAssistant:
                 "auto_pick failed; falling back to default routing", exc_info=True
             )
             auto_pick_info = None
-            effective_model_id = req.model_id
+            effective_model_id = req.model_id or _bot_model_for_session(req.session_id)
     try:
         assistant = get_assistant(
-            req.session_id, principal, effective_model_id, key_scope=scope,
-            light_first=light_first, sensitivity=getattr(req, 'sensitivity', None),
-            metadata=getattr(req, 'metadata', None), bot_card=getattr(req, 'bot_card', None),
+            effective_req.session_id, principal, effective_model_id, key_scope=scope,
+            light_first=light_first, sensitivity=getattr(effective_req, 'sensitivity', None),
+            metadata=getattr(effective_req, 'metadata', None), bot_card=getattr(effective_req, 'bot_card', None),
         )
     except ModelConfigError as exc:
         # 请求级 correlation id：写进 key.use 审计并回给客户端，失败的 HTTP
@@ -857,7 +886,7 @@ def _assistant_for(req: "ChatRequest", principal: str) -> JarvisAssistant:
             None,
             outcome="denied",
             source="explicit",
-            extra={"model_config_id": req.model_id, "error_code": exc.code},
+            extra={"model_config_id": effective_req.model_id, "error_code": exc.code},
             correlation_id=correlation_id,
         )
         detail: object = (

@@ -316,6 +316,7 @@ class Employee:
         employee_id: str = "",
         last_activity: Optional[Dict[str, Any]] = None,
         probation: Optional[Dict[str, Any]] = None,
+        model: Optional[str] = None,
     ):
         """
         Initialize an Employee.
@@ -337,6 +338,8 @@ class Employee:
             probation: 试用期记录（``src/ai/probation.py`` 的 record dict）；
                 None = 无记录，按存量已转正解读（不追溯）。新建员工由
                 ``EmployeeStore.create_employee`` 默认写入试用期记录。
+            model: 该员工专用的模型配置 id（B11 每 Bot 模型）；None = 未设置，
+                聊天时回落全局默认模型。只存 id，不存 Key。
         """
         self.name = name
         # 稳定 id 与名字解耦：改名不会让历史记忆/关联断线。老数据没有这个字段，
@@ -368,6 +371,8 @@ class Employee:
         self.probation: Optional[Dict[str, Any]] = (
             dict(probation) if isinstance(probation, dict) else None
         )
+        # 每 Bot 模型（B11）：该员工专用的模型配置 id；None = 用全局默认。
+        self.model: Optional[str] = str(model) if model else None
 
         # Validate agent_types length
         if len(self.agent_types) < agent_count:

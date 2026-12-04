@@ -3254,6 +3254,13 @@ def get_app() -> FastAPI:
 
     app.include_router(health_router)
 
+    # 宿主健康（B15）：控制台健康条的 CPU / 内存 / 磁盘 / 网关状态出口。
+    # 与 /v1/models/local 同口径——控制台面、需登录；k8s 探针仍走上面
+    # 未鉴权的 /v1/health 与 /v1/ready。
+    from .system_health import router as system_health_router
+
+    app.include_router(system_health_router, dependencies=[Depends(_require_human)])
+
     # 启动状态（只读、仅本机回环）：前端在网关启动期间用它显示"正在启动"。
     # 对外监听时远端请求不会拿到启动阶段/耗时/降级组件名。
     # 契约见 src/gateway/startup.py 的模块文档与 docs/startup-profile.md。

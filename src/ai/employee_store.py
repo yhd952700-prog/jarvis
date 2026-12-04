@@ -447,6 +447,8 @@ class EmployeeStore:
                 if isinstance(getattr(employee, "probation", None), dict)
                 else None
             ),
+            # 每 Bot 模型（B11）：模型配置 id；None = 未设置，用全局默认。
+            "model": getattr(employee, "model", None) or None,
             "agents": [self._serialize_agent(a) for a in employee.agents.values()],
             "tasks": [self._serialize_task(t) for t in employee.tasks.values()],
             "task_queue": list(employee.task_queue),
@@ -491,6 +493,8 @@ class EmployeeStore:
                 if isinstance(data.get("probation"), dict)
                 else None
             ),
+            # 老数据没有 model 字段 → None → 用全局默认，不报错。
+            model=data.get("model") or None,
         )
 
         # Reconstruct agents (overwrite the freshly-built pool).
@@ -614,6 +618,7 @@ class EmployeeStore:
         owner_account_id: str = "",
         employment_status: str = "active",
         probation: Any = None,
+        model: Optional[str] = None,
     ) -> Employee:
         """Get (or seed) an employee by ``name``.
 
@@ -663,6 +668,7 @@ class EmployeeStore:
                 # 稳定 id：改名后仍能把历史记忆/关联认回这位员工。
                 employee_id=uuid.uuid4().hex,
                 probation=probation_record,
+                model=model,
             )
             data = self._serialize_employee(emp)
             store.setdefault("employees", {})[name] = data
@@ -726,6 +732,34 @@ class EmployeeStore:
         """Names of all employees present in the store."""
         return list(self._load_store().get("employees", {}).keys())
 
+    # ── 每 Bot 模型（B11）：只读写原始 JSON，不构造 Employee ──
+    # 聊天热路径与模型端点都不需要 agent 池 / 记忆管理器；直接读库比
+    # ``load()`` 便宜几个数量级，也不会把 mem0 导入带进请求路径。
+
+    def get_model(self, name: str) -> Optional[str]:
+        """该员工专用的模型配置 id；未设置或员工不存在时 None。"""
+        store = self._load_store()
+        data = (store.get("employees") or {}).get(name)
+        if not isinstance(data, dict):
+            return None
+        return str(data.get("model") or "") or None
+
+    def set_model(self, name: str, model_id: Optional[str]) -> bool:
+        """设置/清除员工的专用模型；员工不存在时返回 False，不建新员工。
+
+        只改 ``model`` 一个键，其余字段原样写回；整个读-改-写走与
+        ``save()`` 同一事务锁，写失败抛 :class:`EmployeeStoreError`。
+        """
+        with self._write_transaction():
+            store = self._load_store(strict=True)
+            employees = store.get("employees") or {}
+            data = employees.get(name)
+            if not isinstance(data, dict):
+                return False
+            data["model"] = str(model_id) if model_id else None
+            self._write_store(store)
+            return True
+
     def capability_assignments(self, *, strict: bool = False) -> List[Dict[str, Any]]:
         """员工 → 默认能力（只读，不构造 Employee/Agent）。
 
@@ -786,6 +820,7 @@ class EmployeeStore:
                     "name": name,
                     # 归属账号（2026-11-12 名册过滤用）：空串 = 旧数据，默认归根。
                     "owner_account_id": str(data.get("owner_account_id") or ""),
+                    "model": str(data.get("model") or "") or None,
                     "agent_count": int(data.get("agent_count", len(agents)) or 0),
                     "agents": agents,
                     "total_tasks_submitted": int(data.get("total_tasks_submitted") or 0),

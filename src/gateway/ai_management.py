@@ -3937,6 +3937,7 @@ class AIStateManager:
             "agent_count": len(emp.agents),
             "agents": agents,
             "role_description": getattr(emp, "role_description", "") or "",
+            "model": getattr(emp, "model", None) or None,
             "default_capabilities": list(getattr(emp, "default_capabilities", []) or []),
             "owner_account_id": owner,
             "employment_status": getattr(emp, "employment_status", "active"),
@@ -3966,6 +3967,7 @@ class AIStateManager:
         role_description: str = "",
         default_capabilities: Optional[List[str]] = None,
         owner_account_id: str = "",
+        model: Optional[str] = None,
     ) -> Dict[str, Any]:
         """按名雇佣（创建并持久化）一个新员工。
 
@@ -3993,6 +3995,7 @@ class AIStateManager:
             role_description=role_description,
             default_capabilities=validated_caps,
             owner_account_id=normalise_owner(owner_account_id),
+            model=model,
         )
         self._agent_map_cache = None
         self._refresh_agent_pool()

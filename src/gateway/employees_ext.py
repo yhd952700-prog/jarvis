@@ -5,9 +5,10 @@
 四个能力的边界（必须如实呈现，不造数据）
 ----------------------------------------
 * **复制**：复制的是"能带走的配置"——员工级提示词、agent 类型/数量、
-  ``default_capabilities``（工具）、技能绑定。**知识库权限是账号级**（本仓库没有
-  员工级知识授权），副本只能继承目标账号自己的可见范围；**模型配置是全局的**
-  （本仓库没有员工级模型），因此导出/复制里不会出现任何模型 Key。
+  ``default_capabilities``（工具）、技能绑定、**专用模型 id（B11）**。
+  **知识库权限是账号级**（本仓库没有员工级知识授权），副本只能继承目标
+  账号自己的可见范围；模型配置 id 只是引用（不含任何模型 Key），目标
+  账号看不到该模型时聊天仍会按可见性回落。
 * **导入/导出**：导出为可读 JSON，导入分两步——先 dry-run 预览（校验 + 冲突 +
   会做什么），确认后才落盘。导出路径上做递归密钥剔除，且导出内容本身只取自
   配置白名单，不拼任何凭据。
@@ -45,8 +46,8 @@ _SECRET_KEY_RE = re.compile(
 )
 
 NOTES_BASE = [
-    "导出内容只包含员工配置（提示词、agent 类型、工具能力、技能绑定），不含任何密钥。",
-    "模型配置是全局设置（在「模型与 Key」里统一配），本版本没有员工级模型配置，因此配置里也没有模型字段。",
+    "导出内容只包含员工配置（提示词、agent 类型、工具能力、技能绑定、专用模型 id），不含任何密钥。",
+    "专用模型只是模型配置 id 的引用，不含 Key；导入/复制到看不到该模型的账号时，聊天按可见性回落全局默认。",
     "知识库权限是账号级：副本/导入的员工只能看到目标账号自己的知识范围，不会继承导出方的知识库权限。",
 ]
 
@@ -77,6 +78,14 @@ class BudgetUpdateRequest(BaseModel):
     cost_limit: Optional[float] = None
     period: Optional[str] = None
     reset_usage: bool = False
+
+
+class BotModelRequest(BaseModel):
+    model_id: Optional[str] = Field(
+        default=None,
+        max_length=128,
+        description="模型配置 id；null = 清除该员工的专用模型，改回全局默认",
+    )
 
 
 class ProbationStateRequest(BaseModel):
@@ -198,6 +207,7 @@ def _employee_config(emp: Any, skills: List[str]) -> Dict[str, Any]:
         "agent_count": len(agents) or 3,
         "agent_types": [str(getattr(agent, "agent_type", "") or "") for agent in agents],
         "system_prompts": _employee_prompts(emp),
+        "model": getattr(emp, "model", None) or None,
         "default_capabilities": list(getattr(emp, "default_capabilities", None) or []),
         "employment_status": str(getattr(emp, "employment_status", "") or ""),
         "skills": list(skills),
@@ -357,10 +367,33 @@ def _validate_config(manager: Any, item: Any, index: int) -> Dict[str, Any]:
         "agent_count": agent_count,
         "agent_types": agent_types,
         "system_prompts": prompts,
+        "model": _validate_import_model(clean, warnings),
         "default_capabilities": capabilities,
         "skills": skills,
     }
     return {"config": config, "errors": errors, "warnings": warnings}
+
+
+def _validate_import_model(clean: Dict[str, Any], warnings: List[str]) -> Optional[str]:
+    """导入的专用模型 id：只认本机真实存在的模型配置，否则警告并丢弃。
+
+    模型 id 只是引用——目标机没有该模型时绝不能留一个悬空引用（聊天会
+    409），按技能/能力同一口径：警告 + 跳过，员工仍按全局默认创建。
+    """
+    raw = clean.get("model")
+    if raw is None or raw == "":
+        return None
+    model_id = str(raw).strip()
+    if not model_id:
+        return None
+    try:
+        from ..ai.model_config import get_model_config_store
+
+        get_model_config_store().get_public(model_id)
+    except Exception:  # noqa: BLE001 - 模型库不可读/模型不存在都按\"跳过\"处理
+        warnings.append(f"专用模型「{model_id}」在本机不存在，已跳过（改用全局默认）。")
+        return None
+    return model_id
 
 
 def _existing_employee_ids(manager: Any, viewer: Any) -> Dict[str, str]:
@@ -494,6 +527,7 @@ def _apply_plan(manager: Any, viewer: Any, plan: Dict[str, Any]) -> Dict[str, An
                 role_description=config["role_description"],
                 default_capabilities=config["default_capabilities"],
                 owner_account_id=owner,
+                model=config.get("model"),
             )
             if not hired.get("created"):
                 results.append(
@@ -785,6 +819,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 role_description=str(getattr(source, "role_description", "") or ""),
                 default_capabilities=caps,
                 owner_account_id=owner,
+                model=getattr(source, "model", None) or None,
             )
         except Exception as exc:  # noqa: BLE001 - 统一转成 HTTP
             raise _http_from_goal(exc) from exc
@@ -824,6 +859,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 "skills": copied_skills,
                 "capabilities": caps,
                 "prompts": sorted(prompts.keys()),
+                "model": getattr(source, "model", None) or None,
             },
             "warnings": skill_warnings,
             "notes": list(NOTES_BASE)
@@ -953,6 +989,45 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         except BudgetStoreError as exc:
             raise _http(500, "employee_budget_store_write_failed", str(exc)) from exc
         return {"employee": emp.name, "removed": removed, "configured": False}
+
+    # ── 每 Bot 模型（B11）─────────────────────────────────────
+    @router.get("/{name}/model")
+    def read_bot_model(name: str, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        """该员工的专用模型配置 id；未设置时 ``model`` 为 null（用全局默认）。"""
+        _require(viewer)
+        manager = _manager()
+        emp = _visible_or_404(manager, name, viewer)
+        return {"employee": emp.name, "model": getattr(emp, "model", None) or None}
+
+    @router.put("/{name}/model")
+    def write_bot_model(
+        name: str,
+        req: BotModelRequest,
+        viewer: Any = Depends(dependency),
+    ) -> Dict[str, Any]:
+        """设置该员工的专用模型；``model_id`` 为 null 时清除（改回全局默认）。
+
+        ``model_id`` 必须是在模型管理里真实存在的配置 id，否则 404；
+        员工不存在或不在可见范围时同样 404。只存模型配置 id，不存 Key。
+        """
+        from ..ai.model_config import ModelConfigError, get_model_config_store
+
+        _require(viewer)
+        manager = _manager()
+        emp = _writable_or_404(manager, name, viewer)
+        model_id = (req.model_id or "").strip() or None
+        if model_id is not None:
+            try:
+                get_model_config_store().get_public(model_id)
+            except ModelConfigError as exc:
+                if getattr(exc, "status_code", None) == 404:
+                    raise _http(404, "model_not_found", f"模型配置不存在：{model_id}") from exc
+                raise _http(400, "invalid_model", str(exc)) from exc
+        try:
+            manager._store().set_model(emp.name, model_id)
+        except Exception as exc:  # noqa: BLE001 - 写库失败不报成功
+            raise _http(500, "employee_model_store_write_failed", str(exc)) from exc
+        return {"employee": emp.name, "model": model_id}
 
     # ── 试用期（S3-1）────────────────────────────────────────
     @router.get("/{name}/probation")
