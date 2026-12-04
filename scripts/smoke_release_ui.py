@@ -131,21 +131,47 @@ def main() -> int:
                     if done and done.is_visible():
                         done.click()
                         pg.wait_for_timeout(1500)
+                # 落地主题是经典（首启后默认经典，有 "Switch to Future look"），
+                # 不是未来主题——旧脚本只等“新建 Bot”（仅未来主题有），必然超时。
+                # 任一主题的工作台出现即算落地，再按实际落地主题决定截图顺序。
                 try:
-                    pg.wait_for_selector("text=新建 Bot", timeout=20000)
+                    pg.wait_for_selector("text=新建 Bot, text=Switch to Future look", timeout=30000)
                 except Exception:
-                    print("SMOKE FAIL: account created but workbench did not appear (no '新建 Bot')")
+                    print("SMOKE FAIL: account created but workbench did not appear (no workbench marker)")
                     return 1
+                pg.wait_for_timeout(2500)
+                landed_classic = pg.query_selector("text=Switch to Future look") is not None
+                if landed_classic:
+                    pg.screenshot(path=str(out / "02-classic.png"))
+                    # 切到未来主题
+                    sw = pg.get_by_role("button", name="Switch to Future look")
+                    if sw and sw.is_visible():
+                        sw.click()
+                    else:
+                        pg.evaluate("localStorage.setItem('jarvis.theme.mode.v1', 'future')")
+                        pg.reload(wait_until="networkidle")
+                    try:
+                        pg.wait_for_selector("text=新建 Bot", timeout=20000)
+                    except Exception:
+                        print("SMOKE FAIL: classic workbench ok but future workbench did not appear")
+                        return 1
+                    pg.wait_for_timeout(2500)
+                    pg.screenshot(path=str(out / "01-future.png"))
+                else:
+                    pg.screenshot(path=str(out / "01-future.png"))
+                    # 经典主题
+                    pg.evaluate("localStorage.setItem('jarvis.theme.mode.v1', 'classic')")
+                    pg.reload(wait_until="networkidle")
+                    try:
+                        pg.wait_for_selector("text=Switch to Future look", timeout=20000)
+                    except Exception:
+                        print("SMOKE FAIL: future workbench ok but classic workbench did not appear")
+                        return 1
+                    pg.wait_for_timeout(2500)
+                    pg.screenshot(path=str(out / "02-classic.png"))
             else:
                 print("SMOKE FAIL: first-run form not found (no account/password inputs)")
                 return 1
-            pg.wait_for_timeout(2500)
-            pg.screenshot(path=str(out / "01-future.png"))
-            # 经典主题
-            pg.evaluate("localStorage.setItem('jarvis.theme.mode.v1', 'classic')")
-            pg.reload(wait_until="networkidle")
-            pg.wait_for_timeout(2500)
-            pg.screenshot(path=str(out / "02-classic.png"))
             # 登录页（新上下文 = 未登录）
             ctx2 = browser.new_context(viewport={"width": 1440, "height": 900})
             pg2 = ctx2.new_page()
