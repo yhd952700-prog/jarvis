@@ -13,12 +13,14 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import re
 import sqlite3
 import threading
 import time
+import uuid
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from ..common.atomic_write import describe_storage_failure, is_database_busy
@@ -240,6 +242,30 @@ class ConversationStore:
                     title TEXT NOT NULL DEFAULT '',
                     updated_at REAL NOT NULL DEFAULT (strftime('%s', 'now'))
                 );
+                -- G5 (A10) 共享话题：一个话题可有多个 Bot 参与者（participants
+                -- JSON 数组），active_bot 为当前负责发言的 Bot。消息与交接事件
+                -- 同存 shared_thread_messages（kind=message/event），交接是
+                -- 历史里可见的一行事件，不是静默改写。单 Bot 会话仍走
+                -- conversation_turns，本表不碰它，零回归。
+                CREATE TABLE IF NOT EXISTS shared_threads (
+                    thread_id TEXT PRIMARY KEY,
+                    title TEXT NOT NULL DEFAULT '',
+                    participants TEXT NOT NULL DEFAULT '[]',
+                    active_bot TEXT NOT NULL DEFAULT '',
+                    created_at REAL NOT NULL DEFAULT (strftime('%s', 'now')),
+                    updated_at REAL NOT NULL DEFAULT (strftime('%s', 'now'))
+                );
+                CREATE TABLE IF NOT EXISTS shared_thread_messages (
+                    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+                    thread_id TEXT NOT NULL,
+                    bot_name TEXT NOT NULL DEFAULT '',
+                    role TEXT NOT NULL,
+                    kind TEXT NOT NULL DEFAULT 'message',
+                    content TEXT NOT NULL,
+                    created_at REAL NOT NULL DEFAULT (strftime('%s', 'now'))
+                );
+                CREATE INDEX IF NOT EXISTS idx_shared_thread_msgs
+                    ON shared_thread_messages(thread_id, seq);
                 """
             )
             # MEM-007：租户边界必须是精确归属列，而不是 principal_id 的前缀包含
@@ -1169,6 +1195,266 @@ class ConversationStore:
             "index_total": status["index_total"],
             "notice": notice,
         }
+
+    # ------------------------------------------------------------------ #
+    # G5 (A10) 共享话题：多 Bot 参与者 + 交接事件
+    # ------------------------------------------------------------------ #
+    #: 共享话题参与者上限与单条发言上限（网关层同样校验，这里是最后一道）。
+    SHARED_THREAD_MAX_PARTICIPANTS = 20
+    SHARED_THREAD_MAX_MESSAGE_CHARS = 8000
+
+    @staticmethod
+    def _clean_participants(bot_names: Sequence[Any]) -> List[str]:
+        """清洗参与者名单：去空、去重、保序；不合规时抛错（不静默截断）。"""
+        seen: set[str] = set()
+        cleaned: List[str] = []
+        for raw in bot_names or []:
+            name = str(raw or "").strip()
+            if not name:
+                raise ConversationStoreError("参与 Bot 的名字不能为空。")
+            if len(name) > 120:
+                raise ConversationStoreError("参与 Bot 的名字最多 120 个字符。")
+            if name in seen:
+                continue
+            seen.add(name)
+            cleaned.append(name)
+        if not cleaned:
+            raise ConversationStoreError("共享话题至少需要一个参与 Bot。")
+        if len(cleaned) > ConversationStore.SHARED_THREAD_MAX_PARTICIPANTS:
+            raise ConversationStoreError(
+                f"共享话题最多 {ConversationStore.SHARED_THREAD_MAX_PARTICIPANTS} 个参与 Bot。"
+            )
+        return cleaned
+
+    @staticmethod
+    def _shared_thread_view(row: Tuple[Any, ...]) -> Dict[str, Any]:
+        thread_id, title, participants_json, active_bot, created_at, updated_at = row
+        try:
+            participants = json.loads(participants_json or "[]")
+        except (json.JSONDecodeError, TypeError):
+            participants = []
+        if not isinstance(participants, list):
+            participants = []
+        return {
+            "thread_id": str(thread_id),
+            "title": str(title or ""),
+            "participants": [str(p) for p in participants],
+            "active_bot": str(active_bot or ""),
+            "created_at": float(created_at or 0),
+            "updated_at": float(updated_at or 0),
+        }
+
+    def _shared_thread_row(self, thread_id: str) -> Optional[Tuple[Any, ...]]:
+        assert self._conn is not None
+        return self._conn.execute(
+            "SELECT thread_id, title, participants, active_bot, created_at, "
+            "updated_at FROM shared_threads WHERE thread_id = ?",
+            (str(thread_id or ""),),
+        ).fetchone()
+
+    def _shared_thread_messages(self, thread_id: str) -> List[Dict[str, Any]]:
+        assert self._conn is not None
+        rows = self._conn.execute(
+            "SELECT seq, bot_name, role, kind, content, created_at "
+            "FROM shared_thread_messages WHERE thread_id = ? ORDER BY seq ASC",
+            (str(thread_id or ""),),
+        ).fetchall()
+        return [
+            {
+                "seq": int(seq),
+                "bot_name": str(bot_name or ""),
+                "role": str(role),
+                "kind": str(kind or "message"),
+                "content": str(content),
+                "created_at": float(created_at or 0),
+            }
+            for seq, bot_name, role, kind, content, created_at in rows
+        ]
+
+    @observe("conversation.shared_thread.create")
+    @audited("v10.shared_thread.create", module="src.ai.conversation_store")
+    def create_shared_thread(
+        self, title: str, bot_names: Sequence[Any]
+    ) -> Dict[str, Any]:
+        """新建共享话题：参与者名单落盘，当前负责 Bot 为名单首位。"""
+        clean_title = str(title or "").strip() or "共享话题"
+        if len(clean_title) > 200:
+            raise ConversationStoreError("共享话题标题最多 200 个字符。")
+        participants = self._clean_participants(bot_names)
+        thread_id = f"shared-{uuid.uuid4().hex[:16]}"
+        with self._lock:
+            try:
+                self._conn.execute(
+                    "INSERT INTO shared_threads "
+                    "(thread_id, title, participants, active_bot) "
+                    "VALUES (?, ?, ?, ?)",
+                    (
+                        thread_id,
+                        clean_title,
+                        json.dumps(participants, ensure_ascii=False),
+                        participants[0],
+                    ),
+                )
+                self._conn.commit()
+            except (sqlite3.Error, OSError) as exc:
+                raise ConversationStoreError(
+                    self._write_failure_message(exc)
+                ) from exc
+            row = self._shared_thread_row(thread_id)
+        assert row is not None
+        view = self._shared_thread_view(row)
+        view["messages"] = []
+        return view
+
+    def get_shared_thread(self, thread_id: str) -> Dict[str, Any]:
+        """读一个共享话题（含全部消息与交接事件）；不存在抛错。"""
+        with self._lock:
+            row = self._shared_thread_row(thread_id)
+            if row is None:
+                raise ConversationStoreError(
+                    f"找不到共享话题「{thread_id}」。"
+                )
+            view = self._shared_thread_view(row)
+            view["messages"] = self._shared_thread_messages(thread_id)
+        return view
+
+    def list_shared_threads(self) -> List[Dict[str, Any]]:
+        """按创建时间倒序列出共享话题（不含消息正文，只含条数）。"""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT thread_id, title, participants, active_bot, created_at, "
+                "updated_at FROM shared_threads ORDER BY created_at DESC, "
+                "thread_id DESC"
+            ).fetchall()
+            views = []
+            for row in rows:
+                view = self._shared_thread_view(row)
+                count = self._conn.execute(
+                    "SELECT COUNT(*) FROM shared_thread_messages "
+                    "WHERE thread_id = ?",
+                    (view["thread_id"],),
+                ).fetchone()[0]
+                view["message_count"] = int(count)
+                views.append(view)
+        return views
+
+    @observe("conversation.shared_thread.append_message")
+    @audited("v10.shared_thread.message", module="src.ai.conversation_store")
+    def append_shared_message(
+        self, thread_id: str, bot_name: str, text: str
+    ) -> Dict[str, Any]:
+        """参与者 Bot 在共享话题里发言；非参与者一律拒绝（不写库）。"""
+        clean_text = str(text or "")
+        if not clean_text.strip():
+            raise ConversationStoreError("发言内容不能为空。")
+        if len(clean_text) > self.SHARED_THREAD_MAX_MESSAGE_CHARS:
+            raise ConversationStoreError(
+                f"单条发言最多 {self.SHARED_THREAD_MAX_MESSAGE_CHARS} 个字符。"
+            )
+        clean_bot = str(bot_name or "").strip()
+        if not clean_bot:
+            raise ConversationStoreError("发言 Bot 的名字不能为空。")
+        with self._lock:
+            try:
+                row = self._shared_thread_row(thread_id)
+                if row is None:
+                    raise ConversationStoreError(
+                        f"找不到共享话题「{thread_id}」。"
+                    )
+                view = self._shared_thread_view(row)
+                if clean_bot not in view["participants"]:
+                    raise ConversationStoreError(
+                        f"「{clean_bot}」不是本话题的参与 Bot，不能发言。"
+                    )
+                cursor = self._conn.execute(
+                    "INSERT INTO shared_thread_messages "
+                    "(thread_id, bot_name, role, kind, content) "
+                    "VALUES (?, ?, 'bot', 'message', ?)",
+                    (thread_id, clean_bot, clean_text),
+                )
+                self._conn.execute(
+                    "UPDATE shared_threads SET updated_at = "
+                    "strftime('%s', 'now') WHERE thread_id = ?",
+                    (thread_id,),
+                )
+                self._conn.commit()
+                seq = int(cursor.lastrowid)
+            except ConversationStoreError:
+                raise
+            except (sqlite3.Error, OSError) as exc:
+                raise ConversationStoreError(
+                    self._write_failure_message(exc)
+                ) from exc
+            created = self._conn.execute(
+                "SELECT created_at FROM shared_thread_messages WHERE seq = ?",
+                (seq,),
+            ).fetchone()
+        return {
+            "seq": seq,
+            "bot_name": clean_bot,
+            "role": "bot",
+            "kind": "message",
+            "content": clean_text,
+            "created_at": float(created[0]) if created and created[0] else 0,
+        }
+
+    @observe("conversation.shared_thread.handoff")
+    @audited("v10.shared_thread.handoff", module="src.ai.conversation_store")
+    def handoff_shared_thread(
+        self, thread_id: str, to_bot: str
+    ) -> Dict[str, Any]:
+        """把话题的当前负责 Bot 交接给另一位参与者。
+
+        交接不是静默改写：同一事务里写一行 kind='event' 的交接事件进
+        话题历史（服务端生成交接句），再更新 active_bot；读回话题时
+        事件与发言在同一时间线里可见。
+        """
+        clean_to = str(to_bot or "").strip()
+        if not clean_to:
+            raise ConversationStoreError("交接目标 Bot 的名字不能为空。")
+        with self._lock:
+            try:
+                row = self._shared_thread_row(thread_id)
+                if row is None:
+                    raise ConversationStoreError(
+                        f"找不到共享话题「{thread_id}」。"
+                    )
+                view = self._shared_thread_view(row)
+                if clean_to not in view["participants"]:
+                    raise ConversationStoreError(
+                        f"「{clean_to}」不是本话题的参与 Bot，不能接手。"
+                    )
+                from_bot = view["active_bot"]
+                if clean_to == from_bot:
+                    raise ConversationStoreError(
+                        f"「{clean_to}」已经是当前负责 Bot，无需交接。"
+                    )
+                event_text = f"话题已从「{from_bot}」交接给「{clean_to}」。"
+                self._conn.execute(
+                    "INSERT INTO shared_thread_messages "
+                    "(thread_id, bot_name, role, kind, content) "
+                    "VALUES (?, ?, 'event', 'event', ?)",
+                    (thread_id, clean_to, event_text),
+                )
+                self._conn.execute(
+                    "UPDATE shared_threads SET active_bot = ?, updated_at = "
+                    "strftime('%s', 'now') WHERE thread_id = ?",
+                    (clean_to, thread_id),
+                )
+                self._conn.commit()
+            except ConversationStoreError:
+                raise
+            except (sqlite3.Error, OSError) as exc:
+                raise ConversationStoreError(
+                    self._write_failure_message(exc)
+                ) from exc
+            updated = self.get_shared_thread(thread_id)
+        updated["handoff"] = {
+            "from_bot": from_bot,
+            "to_bot": clean_to,
+            "event": event_text,
+        }
+        return updated
 
     # ------------------------------------------------------------------ #
     # 观测

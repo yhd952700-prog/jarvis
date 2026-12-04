@@ -2,6 +2,9 @@ import {useEffect,useRef,useState} from "react";import {api,authHeaders,getTheme
 import LiveComputer from "../components/LiveComputer";
 import UsageFigure from "../components/UsageFigure";
 import HealthBar from "../components/HealthBar";
+/* G5 (A10) 共享话题入口：组件在 ../components/SharedThread（本文件只加
+   导航 + 条件渲染，不动聊天主逻辑）。 */
+import SharedThread from "../components/SharedThread";
 export const NAV_RECEIPT_KEY="jarvis.chatnav.receipt.v1";
 /* Fix-A (R4): tries 胶囊——文本取注册表 chat_hint 集（35/G5/G6 裁定），
    点按一次发送到位（填入并发送，3 秒内发送成功）。 */
@@ -49,6 +52,9 @@ export default function Workbench(){
  /* §六补记三 ①②⑧：Bot 列表即导航 + 新建一步到位 + 默认两栏、详情按需滑入。
     ⑩ 出厂队形已取消（Hughes 否决）：列表初始为空，只留新建入口，绝不加种子。 */
  const[q,setQ]=useState("");const[selId,setSelId]=useState<string|null>(null);const[detailOpen,setDetailOpen]=useState(false);const[detailTab,setDetailTab]=useState<"info"|"library">("info");
+ /* G5 (A10)：共享话题视图开关——导航点「共享话题」后主区改渲染
+    SharedThread（条件渲染），返回工作台即恢复聊天。 */
+ const[sharedOpen,setSharedOpen]=useState(false);
  const[memory,setMemory]=useState<any[]>([]);const[botRoutines,setBotRoutines]=useState<any[]>([]);const[folded,setFolded]=useState<Record<string,boolean>>({});
  const[newOpen,setNewOpen]=useState(false);const[nbName,setNbName]=useState("");const[nbColor,setNbColor]=useState("#e8821e");const[nbShape,setNbShape]=useState("flower");const[nbBusy,setNbBusy]=useState(false);
  /* A1 拖拽态：dragId 为被拖 Bot id（"g:"+id 为分组头）；dropKey 为当前悬停落点。 */
@@ -111,15 +117,16 @@ export default function Workbench(){
     </>}
    </div>
    <div className="wb-spaces">{spaces.map((s:any,i:number)=><div key={i} className="wb-spaces-item">{s.name||"我的空间"}</div>)}</div>
-   <nav className="wb-rail-nav"><a href="#/p/approvals">审批中心</a><a href="#/p/routines">例行程序</a><a href="#/p/usage">用量与成本</a><a href="#/p/verification">验证交付</a><a href="#/p/inbox">收件箱</a></nav></div>
+   <nav className="wb-rail-nav"><a href="#/p/approvals">审批中心</a><a href="#/p/routines">例行程序</a><a href="#/p/usage">用量与成本</a><a href="#/p/verification">验证交付</a><a href="#/p/inbox">收件箱</a><a href="#/p/shared-thread" onClick={(e)=>{e.preventDefault();setSharedOpen(true)}}>共享话题</a></nav></div>
    <div className="wb-rail-bottom"><UsageFigure/><HealthBar/><div className="wb-boss-card" id="boss-hub"/><button className="wb-quiet-btn" onClick={()=>setTheme(theme==="future"?"classic":"future")}>{theme==="future"?"切换经典外观":"切换未来外观"}</button><button className="wb-quiet-btn" onClick={()=>location.hash="#/p/settings"}>设置</button><button className="wb-quiet-btn" onClick={()=>window.print()}>打印</button></div></aside>
-  <main className="wb-main"><div className="wb-chat"><div className="wb-chat-head"><span className="wb-chat-title">{sel?sel.name:"贾维斯"}</span><span className="wb-chat-status">在线</span>{sel&&<button className="wb-quiet-btn" onClick={toggleDetail}>{detailOpen?"收起详情":"查看详情"}</button>}</div>
+  {/* G5 (A10)：共享话题为条件渲染——打开时主区为 SharedThread，否则为聊天。 */}
+  <main className="wb-main">{sharedOpen?<SharedThread onClose={()=>setSharedOpen(false)}/>:<div className="wb-chat"><div className="wb-chat-head"><span className="wb-chat-title">{sel?sel.name:"贾维斯"}</span><span className="wb-chat-status">在线</span>{sel&&<button className="wb-quiet-btn" onClick={toggleDetail}>{detailOpen?"收起详情":"查看详情"}</button>}</div>
    <div className="wb-chat-list" ref={listRef}>{(histHasMore||histLoading)&&<div ref={topSentinelRef} className="wb-load-more">{histLoading?<span role="status">正在加载…</span>:<button type="button" className="wb-quiet-btn" onClick={()=>loadHistory(histRef.current.offset)}>加载更多</button>}</div>}<div className="wb-intro wb-first-open"><p>欢迎使用贾维斯。直接在下方输入你想办的事即可。</p><button className="wb-quiet-btn">知道了</button></div>
    {msgs.map((m,i)=><div key={i} className={"wb-msg "+(m.role==="user"?"wb-msg-user":"wb-msg-bot")}><span className="wb-msg-author">{m.role==="user"?"我":"贾维斯"}</span><div className="wb-msg-body"><p className="wb-msg-text">{m.text}</p>{m.approval&&<div className="wb-result-card"><span className="wb-approval-status" data-status={approvalStatus(m.approval)}>{approvalStatusLabel(m.approval)}</span>{(m.approval.run_id||m.approval.kind)&&<span className="a3-tag">{m.approval.run_id?`运行 ${m.approval.run_id} · `:""}{m.approval.kind||""}</span>}<p>{m.approval.description||"请确认是否继续。"}</p><p className="wb-approval-reversibility">可撤性：{m.approval.reversibility?.label||"不可撤销"}。{m.approval.reversibility?.remedy||"该动作未注明补救方式，按不可撤销处理，批准前请先核对。"}</p>{m.approval.remaining_seconds!=null&&<p className="a3-sub">剩余 {m.approval.remaining_seconds} 秒</p>}{m.approval.matched_rule&&<p className="a3-sub">命中常驻规则：{m.approval.matched_rule.kind||""}</p>}{m.approval._via&&<p className="a3-sub">{m.approval._via}</p>}<div className="wb-page-actions"><button className="wb-primary-btn" disabled={!!m.approval._decision||m.approval.can_decide===false} onClick={()=>decide(m.approval,"allow-once")}>仅这一次</button><button className="wb-primary-btn" disabled={!!m.approval._decision||m.approval.can_decide===false} onClick={()=>decide(m.approval,"allow-always")}>以后都允许</button><button className="wb-quiet-btn" disabled={!!m.approval._decision||m.approval.can_decide===false} onClick={()=>decide(m.approval,"deny")}>拒绝</button></div>{m.approval.can_decide===false&&<p className="a3-sub">这张卡不在你账上，不能由你决定。</p>}</div>}<span className="wb-msg-time">{m.time||""}</span></div><div className="wb-msg-actions"/></div>)}
    {thinking&&<div className="wb-thinking">正在思考…</div>}{err&&<div className="wb-msg wb-msg-notice"><p className="wb-msg-text">{err}</p><button className="wb-primary-btn" onClick={()=>location.hash="#/p/settings"}>去填访问凭据</button></div>}
    <div className="wb-empty wb-empty-chat" hidden>暂无消息</div></div>
    <div className="wb-composer"><div className="wb-tries">{TRIES.map((t:string)=><button key={t} type="button" className="wb-try-btn" onClick={()=>sendNow(t)}>{t}</button>)}</div><div className="wb-composer-row"><button className="wb-plus-btn" aria-label="添加">+</button><textarea aria-label="输入消息" value={draft} onChange={e=>setDraft(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();send()}}} placeholder="输入你想办的事…"/><button className="wb-voice-btn" aria-label="语音输入">语音</button><button className="wb-send-btn" onClick={send}>发送</button></div><div className="wb-composer-foot"><span className="wb-composer-hint">按回车发送</span></div></div>
-  </div></main>
+  </div>}</main>
   {(detailOpen||detailClosing)&&sel&&<aside className={"wb-right wb-detail"+(detailClosing?" wb-detail-closing":"")} aria-hidden={detailClosing||undefined}><div className="wb-detail-head"><BotAvatar color={sel.color} shape={sel.shape} size={48} url={sel.avatar_url}/><div><div className="wb-detail-name">{sel.name}</div><div className="a3-sub">{sel.shape||""}{sel.color?` · ${sel.color}`:""}{sel.pinned?" · 已置顶":""}</div></div><button className="wb-right-close" aria-label="关闭详情" onClick={closeDetail}>×</button></div>
    <div className="wb-tabs" role="tablist"><button role="tab" aria-selected={detailTab==="info"} onClick={()=>setDetailTab("info")}>详细信息</button><button role="tab" aria-selected={detailTab==="library"} onClick={()=>setDetailTab("library")}>Library</button></div>
    {detailTab==="info"?<div className="wb-right-body">

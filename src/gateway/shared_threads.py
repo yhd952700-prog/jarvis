@@ -1,0 +1,162 @@
+"""共享话题 HTTP 接口（``/v1/threads/shared*``，G5/A10）。
+
+一个话题可有**多个 Bot 参与者**（participants 落盘在会话库
+``shared_threads`` 表），话题在参与者之间**交接**（``POST
+/v1/threads/{id}/handoff``）：交接写一行 kind='event' 的事件进话题
+历史（服务端生成交接句，时间线里可见），同时更新 active_bot，并另
+写一条能力层审计（``v10.shared_thread.handoff``）——交接绝不是静默改写。
+
+单 Bot 会话不受影响：它仍走 ``conversation_turns``（见
+``src/ai/conversation_store.py`` 的 G5 小节），本模块不碰它。
+
+挂载由 main.py 做（本模块只提供 ``build_router``，同 inbox.py 范式）。
+"""
+
+from __future__ import annotations
+
+import logging
+from typing import Any, Callable, Dict, List, Optional
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+
+from src.ai.audit import emit as _audit_emit
+from src.ai.conversation_store import (
+    ConversationStoreError,
+    get_conversation_store,
+)
+from .policy import require_human_principal
+
+logger = logging.getLogger(__name__)
+
+_MAX_PARTICIPANTS = 20
+_MAX_TITLE_CHARS = 200
+_MAX_MESSAGE_CHARS = 8000
+
+
+class SharedThreadCreateRequest(BaseModel):
+    """新建共享话题：标题（空则默认「共享话题」）+ 参与 Bot 名单。"""
+
+    title: str = Field(default="", max_length=_MAX_TITLE_CHARS)
+    bot_names: List[str] = Field(default_factory=list)
+
+
+class SharedThreadHandoffRequest(BaseModel):
+    """交接：话题当前负责 Bot 改为 to_bot（须为参与者）。"""
+
+    to_bot: str = Field(default="", max_length=120)
+
+
+class SharedThreadMessageRequest(BaseModel):
+    """参与者 Bot 在话题里发言：bot_name 须为参与者。"""
+
+    bot_name: str = Field(default="", max_length=120)
+    text: str = Field(default="", max_length=_MAX_MESSAGE_CHARS)
+
+
+def _store():
+    return get_conversation_store()
+
+
+def _not_found(thread_id: str) -> HTTPException:
+    return HTTPException(
+        status_code=404, detail=f"找不到共享话题「{thread_id}」。"
+    )
+
+
+def _bad_request(detail: str) -> HTTPException:
+    return HTTPException(status_code=400, detail=detail)
+
+
+def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIRouter:
+    from .approvals import _no_viewer
+
+    dependency = viewer_dependency or _no_viewer
+    router = APIRouter(prefix="/v1/threads", tags=["shared-threads"])
+
+    @router.post("/shared", status_code=201)
+    def create_shared_thread(
+        payload: SharedThreadCreateRequest,
+        viewer: Any = Depends(dependency),
+    ) -> Dict[str, Any]:
+        """新建共享话题：参与者名单落盘，当前负责 Bot 为名单首位。"""
+        try:
+            thread = _store().create_shared_thread(
+                payload.title, payload.bot_names
+            )
+        except ConversationStoreError as exc:
+            raise _bad_request(str(exc)) from exc
+        return {"thread": thread}
+
+    @router.get("/shared")
+    def list_shared_threads(
+        viewer: Any = Depends(dependency),
+    ) -> Dict[str, Any]:
+        """列出共享话题（按创建时间倒序；只含条数，不含消息正文）。"""
+        threads = _store().list_shared_threads()
+        return {"total": len(threads), "threads": threads}
+
+    @router.get("/shared/{thread_id}")
+    def get_shared_thread(
+        thread_id: str,
+        viewer: Any = Depends(dependency),
+    ) -> Dict[str, Any]:
+        """读一个共享话题：参与者 + 当前负责 Bot + 全部消息与交接事件。"""
+        try:
+            thread = _store().get_shared_thread(thread_id)
+        except ConversationStoreError:
+            raise _not_found(thread_id) from None
+        return {"thread": thread}
+
+    @router.post("/{thread_id}/handoff")
+    def handoff_thread(
+        thread_id: str,
+        payload: SharedThreadHandoffRequest,
+        viewer: Any = Depends(dependency),
+        principal: str = Depends(require_human_principal),
+    ) -> Dict[str, Any]:
+        """交接话题：事件进历史 + active_bot 更新 + 一条审计记录。"""
+        try:
+            thread = _store().handoff_shared_thread(thread_id, payload.to_bot)
+        except ConversationStoreError as exc:
+            message = str(exc)
+            if message.startswith("找不到共享话题"):
+                raise _not_found(thread_id) from exc
+            raise _bad_request(message) from exc
+        handoff = thread.get("handoff") or {}
+        _audit_emit(
+            "v10.shared_thread.handoff",
+            module="src.gateway.shared_threads",
+            actor=principal,
+            thread_id=thread_id,
+            from_bot=handoff.get("from_bot") or "",
+            to_bot=handoff.get("to_bot") or "",
+            reason=handoff.get("event") or "",
+        )
+        logger.info(
+            "shared-thread handoff %s: %s -> %s",
+            thread_id,
+            handoff.get("from_bot"),
+            handoff.get("to_bot"),
+        )
+        return {"thread": thread}
+
+    @router.post("/{thread_id}/message", status_code=201)
+    def post_shared_message(
+        thread_id: str,
+        payload: SharedThreadMessageRequest,
+        viewer: Any = Depends(dependency),
+    ) -> Dict[str, Any]:
+        """参与者 Bot 在话题里发言（署名即 bot_name；非参与者 400）。"""
+        try:
+            message = _store().append_shared_message(
+                thread_id, payload.bot_name, payload.text
+            )
+        except ConversationStoreError as exc:
+            message_text = str(exc)
+            if message_text.startswith("找不到共享话题"):
+                raise _not_found(thread_id) from exc
+            raise _bad_request(message_text) from exc
+        return {"thread_id": thread_id, "message": message}
+
+    return router
