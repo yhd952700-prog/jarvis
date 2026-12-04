@@ -83,6 +83,10 @@ ALLOWED_ACTIONS = (ACTION_CHAT_MESSAGE, ACTION_CREATE_PLAN, ACTION_WEB_RESEARCH,
                    ACTION_AGENT_GOAL)
 AUTO_PAUSE_AFTER_FAILURES = 3
 
+#: 「未传」哨兵（与显式传 None 区分）：update_routine_details 的
+#: cost_limit 用它——未传不动，显式 None 清上限。
+_UNSET: Any = object()
+
 #: 执行窗口（能力阶段，宪章决定 ④；Grok routines 语义）：例程只在
 #: 本地时区的 [window_start, window_end) 内执行，默认 08:00–22:00
 #:（Grok 默认窗口）。起止相同表示全天；起始晚于结束表示跨夜窗口
@@ -109,6 +113,36 @@ def validate_window(value: Any) -> str:
 def _window_minutes(value: str) -> int:
     hour, minute = value.split(":")
     return int(hour) * 60 + int(minute)
+
+
+#: v1.0 301：费用上限结算周期（与员工预算 ``src/ai/budget.py::PERIODS`` 同口径）。
+COST_PERIODS = ("day", "week", "month")
+COST_PERIOD_LABELS = {"day": "每天", "week": "每周", "month": "每月"}
+
+
+def validate_cost_limit(value: Any) -> Optional[float]:
+    """校验费用上限：None/空 = 不限；否则为 ≥0 的数（非法抛 RoutineError 422）。"""
+    if value is None or value == "":
+        return None
+    if isinstance(value, bool):
+        raise RoutineError(422, "bad_cost_limit", "费用上限必须是数字，收到布尔值。")
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        raise RoutineError(422, "bad_cost_limit", f"费用上限必须是数字，收到：{value!r}") from None
+    if number < 0:
+        raise RoutineError(422, "bad_cost_limit", "费用上限不能为负数。")
+    if number > 1e9:
+        raise RoutineError(422, "bad_cost_limit", "费用上限过大。")
+    return round(number, 6)
+
+
+def validate_cost_period(value: Any) -> str:
+    """校验结算周期：day / week / month（默认 day；非法抛 RoutineError 422）。"""
+    period = str(value or "day").strip().lower()
+    if period not in COST_PERIODS:
+        raise RoutineError(422, "bad_cost_period", "结算周期只能是 day / week / month。")
+    return period
 
 
 def in_execution_window(routine: Dict[str, Any], moment: float) -> bool:
@@ -404,6 +438,10 @@ CREATE TABLE IF NOT EXISTS routines (
     window_start         TEXT NOT NULL DEFAULT '08:00',
     window_end           TEXT NOT NULL DEFAULT '22:00',
     auto_run             INTEGER NOT NULL DEFAULT 1,
+    -- v1.0 301：每例程费用上限（NULL = 不限）与结算周期（day/week/month，
+    -- 默认 day；与员工预算 budget.PERIODS 同口径）。
+    cost_limit           REAL,
+    cost_period          TEXT NOT NULL DEFAULT 'day',
     last_run_at          REAL,
     next_run_at          REAL,
     created_at           REAL NOT NULL,
@@ -517,6 +555,15 @@ class RoutineStore:
                 self._conn.execute(
                     "ALTER TABLE routines ADD COLUMN auto_run INTEGER NOT NULL DEFAULT 1"
                 )
+            # v1.0 301：每例程费用上限 + 结算周期。旧库补列。
+            if "cost_limit" not in cols:
+                self._conn.execute(
+                    "ALTER TABLE routines ADD COLUMN cost_limit REAL"
+                )
+            if "cost_period" not in cols:
+                self._conn.execute(
+                    "ALTER TABLE routines ADD COLUMN cost_period TEXT NOT NULL DEFAULT 'day'"
+                )
             self._conn.commit()
 
     def close(self) -> None:
@@ -540,10 +587,15 @@ class RoutineStore:
                        trigger_config: Optional[Dict[str, Any]] = None,
                        window_start: str = DEFAULT_WINDOW_START,
                        window_end: str = DEFAULT_WINDOW_END,
-                       auto_run: bool = True) -> Dict[str, Any]:
+                       auto_run: bool = True,
+                       # v1.0 301：每例程费用上限（None = 不限）与结算周期。
+                       cost_limit: Any = None,
+                       cost_period: str = "day") -> Dict[str, Any]:
         trigger_config = validate_trigger_config(trigger_type, trigger_config or {})
         window_start = validate_window(window_start)
         window_end = validate_window(window_end)
+        cost_limit = validate_cost_limit(cost_limit)
+        cost_period = validate_cost_period(cost_period)
         routine_id = _new_id("routine")
         now = time.time()
         next_run: Optional[float] = None
@@ -566,8 +618,8 @@ class RoutineStore:
                 " plan_steps_json, enabled,"
                 " auto_paused, consecutive_failures, last_run_at, next_run_at,"
                 " created_at, updated_at, first_run_pending, source,"
-                " window_start, window_end, auto_run)"
-                " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,0,0,NULL,?,?,?,?,?,?,?,?)",
+                " window_start, window_end, auto_run, cost_limit, cost_period)"
+                " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,0,0,NULL,?,?,?,?,?,?,?,?,?,?)",
                 (
                     routine_id, name, owner_account_id, created_by, trigger_type,
                     schedule, timezone_name, secret_hash, action_kind, action_text,
@@ -575,6 +627,7 @@ class RoutineStore:
                     plan_title, plan_goal, _dumps(list(plan_steps)), next_run, now, now,
                     1 if first_run_pending else 0, source,
                     window_start, window_end, 1 if auto_run else 0,
+                    cost_limit, cost_period,
                 ),
             )
             self._conn.commit()
@@ -694,6 +747,8 @@ class RoutineStore:
             "enabled", "auto_paused", "consecutive_failures",
             "last_run_at", "next_run_at", "first_run_pending", "source",
             "window_start", "window_end", "auto_run",
+            # v1.0 301：费用上限与结算周期可改（cost_limit=None = 清上限）。
+            "cost_limit", "cost_period",
         }
         sets: List[str] = ["updated_at=?"]
         params: List[Any] = [time.time()]
@@ -729,14 +784,19 @@ class RoutineStore:
                                timezone_name: Optional[str] = None,
                                window_start: Optional[str] = None,
                                window_end: Optional[str] = None,
-                               auto_run: Optional[bool] = None) -> Dict[str, Any]:
-        """改名 / 改执行时间 / 改窗口 / 改手动自动（例程改名、改时间两项）。
+                               auto_run: Optional[bool] = None,
+                               # v1.0 301：cost_limit 用哨兵区分「未传」与
+                               # 「显式传 None = 清上限」；cost_period=None = 未传。
+                               cost_limit: Any = _UNSET,
+                               cost_period: Optional[str] = None) -> Dict[str, Any]:
+        """改名 / 改执行时间 / 改窗口 / 改手动自动 / 改费用上限（例程改名、改时间两项）。
 
         改名只改名字，别的都不动；改时间只对定时例程有效（webhook 例程
         没有定时，改不了时间），新时间要过 cron 校验，下次到点按新时间
         从现在重算。开关、失败计数、自动暂停、运行记录原样不动；错过规则
         （decide_missed_run）照旧按新的 cron 与新的下次到点走。
         窗口与手动/自动开关对所有触发类型有效（窗口只约束定时到点）。
+        费用上限：传数值改上限，显式传 None 清上限（回不限），不传不动。
         """
         routine = self.get_routine(routine_id)
         if routine is None:
@@ -755,6 +815,10 @@ class RoutineStore:
             fields["window_end"] = validate_window(window_end)
         if auto_run is not None:
             fields["auto_run"] = 1 if auto_run else 0
+        if cost_limit is not _UNSET:
+            fields["cost_limit"] = validate_cost_limit(cost_limit)
+        if cost_period is not None:
+            fields["cost_period"] = validate_cost_period(cost_period)
         if schedule is not None or timezone_name is not None:
             if routine.get("trigger_type") != TRIGGER_SCHEDULE:
                 raise RoutineError(
@@ -1073,6 +1137,89 @@ def decide_missed_run(routine: Dict[str, Any], now: float) -> str:
     if missed <= interval * 1.5:
         return "catch_up_once"
     return "skip"
+
+
+def _routine_cost_price_per_1k() -> Optional[float]:
+    """例程花费换算用的每 1K token 价：模型配置中心默认模型的注册表价。
+
+    无默认模型 / 默认模型未定价 → None（调用方按「成本未知」处理，
+    绝不按 0 元入账；与 budget.py 的 cost_complete 口径一致）。
+    """
+    try:
+        from src.ai.model_config import get_model_config_store
+        from src.models.registry import get_model_registry
+
+        store = get_model_config_store()
+        records = store.list_models()
+        default = next((r for r in records if r.get("is_default")), None)
+        if default is None:
+            return None
+        name = str(default.get("model") or "").strip()
+        if not name:
+            return None
+        metadata = get_model_registry().get_model(name)
+        if metadata is None:
+            return None
+        return float(metadata.estimated_cost_per_1k)
+    except Exception:  # noqa: BLE001 - 定价读不到按未知处理，不拖垮例程触发
+        logger.warning("routine spend: default model price unavailable", exc_info=True)
+        return None
+
+
+def routine_spend(store: "RoutineStore", routine: Dict[str, Any],
+                  *, now: Optional[float] = None) -> Dict[str, Any]:
+    """本期例程花费视图（v1.0 301）。
+
+    token 口径 = 本周期内运行记录的 tokens_used 之和（唯一例程级实测
+    口径；仅 agent_goal 动作回填 token，其余动作为 0，视图如实写出）；
+    成本 = token / 1000 × 默认模型价；无价时 cost=None、cost_complete=False，
+    上限不可比（exceeded=False，note 明说），绝不按 0 元判「未超」。
+    """
+    # 周期起止复用员工预算的同一口径（day/week/month，本地时区）。
+    from src.ai.budget import _period_bounds as _budget_period_bounds
+    from src.ai.budget import _window_key as _budget_window_key
+
+    period = str(routine.get("cost_period") or "day").strip().lower()
+    if period not in COST_PERIODS:
+        period = "day"
+    moment = float(now if now is not None else time.time())
+    start, end = _budget_period_bounds(period, datetime.fromtimestamp(moment))
+    start_ts = start.timestamp()
+    with store._lock:
+        row = store._conn.execute(
+            "SELECT COALESCE(SUM(tokens_used), 0) FROM routine_runs"
+            " WHERE routine_id=? AND started_at >= ?",
+            (str(routine.get("routine_id") or ""), start_ts),
+        ).fetchone()
+    tokens = int(row[0] or 0) if row is not None else 0
+    price = _routine_cost_price_per_1k()
+    cost = round(tokens / 1000.0 * price, 6) if price is not None else None
+    limit = routine.get("cost_limit")
+    limit_value = None if limit is None else float(limit)
+    exceeded = bool(
+        limit_value is not None and cost is not None and cost >= limit_value
+    )
+    note = ""
+    if limit_value is not None and cost is None:
+        note = (
+            "费用上限无法完全核算：默认模型暂无价格，"
+            "本期 token 未换算成费用，上限本次未强制。"
+        )
+    return {
+        "routine_id": str(routine.get("routine_id") or ""),
+        "period": period,
+        "period_label": COST_PERIOD_LABELS.get(period, period),
+        "window": _budget_window_key(period, datetime.fromtimestamp(moment)),
+        "period_start": start.isoformat(timespec="seconds"),
+        "next_reset_at": end.isoformat(timespec="seconds"),
+        "tokens_used": tokens,
+        "estimated_cost_usd": cost,
+        "cost_complete": price is not None,
+        "price_per_1k_tokens": price,
+        "cost_limit": limit_value,
+        "exceeded": exceeded,
+        "note": note,
+    }
 
 
 #: 每天早上 8 点待办汇总例程的名字（按名字＋账号去重，只建一条）。
@@ -1471,6 +1618,30 @@ class RoutineRunner:
                 str(routine["routine_id"]), "awaiting_approval", moment
             )
             return record
+        # v1.0 301：费用上限——超限本次跳过，不执行、不补跑，记一条
+        # skipped 运行记录（reason/result 写明已用/上限，runs 列表可见）；
+        # 成本算不出（默认模型未定价）时不拦，只记日志（spend 视图会明说）。
+        spend = routine_spend(self.store, routine, now=moment)
+        if spend["exceeded"]:
+            limit = spend["cost_limit"]
+            used = spend["estimated_cost_usd"]
+            why = (
+                f"费用已超上限（本期已用约 {used} / 上限 {limit}，"
+                f"{spend['period_label']}）"
+            )
+            logger.info(
+                "routine %s skipped: cost cap exceeded (%s/%s %s)",
+                routine["routine_id"], used, limit, spend["period"],
+            )
+            record = self._record_skipped(routine, moment, why)
+            record_routine_fire_heartbeat(str(routine["routine_id"]), "skipped", moment)
+            return record
+        if spend["cost_limit"] is not None and not spend["cost_complete"]:
+            logger.info(
+                "routine %s cost cap set but cost unmeasurable "
+                "(default model unpriced); firing anyway",
+                routine["routine_id"],
+            )
         reason = "补做（上次到点错过了）" if decision == "catch_up_once" else ""
         record = self.run_once(routine, trigger="schedule", now=moment, reason=reason)
         record_routine_fire_heartbeat(

@@ -38,6 +38,7 @@ from src.tasks.routines import (
     generate_webhook_secret,
     get_routine_store,
     resolve_timezone,
+    routine_spend,
     validate_plan_steps,
     validate_trigger_config,
     validate_window,
@@ -131,6 +132,9 @@ class RoutineCreateRequest(BaseModel):
     window_start: str = Field(default=DEFAULT_WINDOW_START, max_length=5)
     window_end: str = Field(default=DEFAULT_WINDOW_END, max_length=5)
     auto_run: bool = True
+    # v1.0 301：每例程费用上限（None = 不限）与结算周期（默认 day）。
+    cost_limit: Optional[float] = Field(default=None, ge=0, le=1e9)
+    cost_period: str = Field(default="day", max_length=10)
     action_kind: str = Field(min_length=1, max_length=20)
     action_text: str = Field(default="", max_length=2000)
     plan_title: str = Field(default="", max_length=200)
@@ -150,7 +154,7 @@ class PauseAllRequest(BaseModel):
 
 
 class RoutineUpdateRequest(BaseModel):
-    """改名 / 改时间 / 改窗口 / 改手动自动：传了的才改，一个都不传 422。"""
+    """改名 / 改时间 / 改窗口 / 改手动自动 / 改费用上限：传了的才改，一个都不传 422。"""
 
     name: Optional[str] = None
     schedule: Optional[str] = None
@@ -159,6 +163,9 @@ class RoutineUpdateRequest(BaseModel):
     window_start: Optional[str] = None
     window_end: Optional[str] = None
     auto_run: Optional[bool] = None
+    # v1.0 301：费用上限（显式 null = 清上限）与结算周期。
+    cost_limit: Optional[float] = None
+    cost_period: Optional[str] = None
 
 
 def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIRouter:
@@ -216,6 +223,15 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             )
         schedule = (payload.schedule or "").strip()
         timezone_name = (payload.timezone or "Asia/Shanghai").strip()
+        # v1.0 301：费用上限与结算周期（所有触发类型通用；范围由模型层 ge/le 拦）。
+        from src.tasks.routines import COST_PERIODS
+
+        cost_period = (payload.cost_period or "day").strip().lower()
+        if cost_period not in COST_PERIODS:
+            raise HTTPException(
+                status_code=422,
+                detail={"code": "bad_cost_period", "message": "结算周期只能是 day / week / month"},
+            )
         # 能力阶段：自然语言时间优先于 cron 串（“每天早上 8 点”→ 0 8 * * *）。
         schedule_description = ""
         schedule_text = (payload.schedule_text or "").strip()
@@ -291,6 +307,8 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 window_start=(payload.window_start or DEFAULT_WINDOW_START),
                 window_end=(payload.window_end or DEFAULT_WINDOW_END),
                 auto_run=bool(payload.auto_run),
+                cost_limit=payload.cost_limit,
+                cost_period=cost_period,
             )
         except RoutineError as exc:
             raise _http_error(exc)
@@ -379,7 +397,12 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     def get_routine(routine_id: str, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
         routine = _require_routine(routine_id, viewer)
         runs = _store().list_runs(routine_id, limit=20)
-        return {"routine": routine, "runs": runs}
+        # v1.0 301：本期花费视图（上限/已用/是否超限；无价时如实标未知）。
+        return {
+            "routine": routine,
+            "runs": runs,
+            "spend": routine_spend(_store(), routine),
+        }
 
     @router.get("/{routine_id}/runs")
     def list_runs(routine_id: str, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
@@ -404,10 +427,12 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             and payload.window_start is None
             and payload.window_end is None
             and payload.auto_run is None
+            and "cost_limit" not in payload.model_fields_set
+            and payload.cost_period is None
         ):
             raise HTTPException(
                 status_code=422,
-                detail={"code": "nothing_to_update", "message": "没传要改的东西：名字、时间、窗口或手动自动至少传一个"},
+                detail={"code": "nothing_to_update", "message": "没传要改的东西：名字、时间、窗口、手动自动或费用上限至少传一个"},
             )
         schedule = payload.schedule
         schedule_description = ""
@@ -422,6 +447,13 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             schedule = parsed["cron"]
             schedule_description = parsed["description"]
         try:
+            # v1.0 301：cost_limit 用 model_fields_set 区分「未传」与
+            # 「显式 null = 清上限」；cost_period 只传了才改。
+            cap_kwargs: Dict[str, Any] = {}
+            if "cost_limit" in payload.model_fields_set:
+                cap_kwargs["cost_limit"] = payload.cost_limit
+            if payload.cost_period is not None:
+                cap_kwargs["cost_period"] = payload.cost_period
             updated = _store().update_routine_details(
                 routine_id,
                 name=payload.name,
@@ -430,6 +462,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 window_start=payload.window_start,
                 window_end=payload.window_end,
                 auto_run=payload.auto_run,
+                **cap_kwargs,
             )
         except RoutineError as exc:
             raise _http_error(exc)
@@ -449,6 +482,13 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                         ("window_start", payload.window_start),
                         ("window_end", payload.window_end),
                         ("auto_run", payload.auto_run),
+                        (
+                            "cost_limit",
+                            payload.cost_limit
+                            if "cost_limit" in payload.model_fields_set
+                            else None,
+                        ),
+                        ("cost_period", payload.cost_period),
                     )
                     if value is not None
                 ],

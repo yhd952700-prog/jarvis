@@ -63,6 +63,54 @@ function ObserveReplayView() {
   );
 }
 
+type BotBudgetView = {
+  configured?: boolean;
+  policy?: { cost_limit?: number | null; period?: string };
+  usage?: { cost?: number };
+  remaining?: { cost?: number | null };
+  exceeded?: boolean;
+};
+
+// v1.0 301：每助手费用上限设置面 —— 读 GET /v1/employees/{name}/budget
+// （当前上限 + 本期已用 + 剩余 + 是否超限），写 PUT 同端点 {cost_limit}。
+// 与旁边「加额度」（POST /v1/ops/control 加量）不同：这里是直接设上限值。
+function BotBudget({ botId, botName }: { botId: string; botName: string }) {
+  const budget = useLoad<BotBudgetView>(() => api.get<BotBudgetView>(`/v1/employees/${encodeURIComponent(botId)}/budget`));
+  const [cap, setCap] = useState("");
+  const [msg, setMsg] = useState("");
+  async function setBudgetCap() {
+    const value = Number(cap);
+    if (!cap.trim() || Number.isNaN(value) || value < 0) { setMsg("先填一个大于等于 0 的上限金额。"); return; }
+    setMsg("");
+    try {
+      await api.put(`/v1/employees/${encodeURIComponent(botId)}/budget`, { cost_limit: value });
+      setCap("");
+      setMsg("上限已设置。");
+      budget.reload();
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : "设置没成功。");
+    }
+  }
+  const data = budget.state.kind === "ready" ? budget.state.data : null;
+  const limit = data?.policy?.cost_limit;
+  const used = data?.usage?.cost;
+  const remaining = data?.remaining?.cost;
+  return (
+    <span className="a3-budget">
+      {data && (
+        <span>
+          费用上限：{limit === null || limit === undefined ? "未设" : `${limit}`} · 本期已用：{used === undefined || used === null ? "—" : `${used}`} · 剩余：{remaining === null || remaining === undefined ? "—" : `${remaining}`}
+          {data.exceeded ? " · 已超限" : ""}
+        </span>
+      )}
+      {budget.state.kind === "error" && <span>上限读不到。</span>}
+      <input aria-label={`给 ${botName} 设费用上限`} inputMode="decimal" value={cap} onChange={(e) => setCap(e.target.value)} placeholder="设费用上限" />
+      <button type="button" className="wb-quiet-btn" onClick={setBudgetCap}>设上限</button>
+      {msg && <span role="status">{msg}</span>}
+    </span>
+  );
+}
+
 export default function OpsPage() {
   const lock = useLoad<LockStatus>(() => api.get<LockStatus>("/v1/ops/lock/status"));
   const layer0 = useLoad<Layer0>(() => api.get<Layer0>("/v1/ops/layer0"));
@@ -200,6 +248,7 @@ export default function OpsPage() {
                   <button type="button" className="wb-quiet-btn" onClick={() => takeover(b.bot_id, !!b.taken_over)}>{b.taken_over ? "交还" : "接管"}</button>
                   <input aria-label={`给 ${b.name || b.bot_id} 加额度的金额`} inputMode="decimal" value={amounts[b.bot_id] || ""} onChange={(e) => setAmounts({ ...amounts, [b.bot_id]: e.target.value })} placeholder="金额" />
                   <button type="button" className="wb-quiet-btn" onClick={() => control(b.bot_id, "add_budget")}>加额度</button>
+                  <BotBudget botId={b.bot_id} botName={b.name || b.bot_id} />
                 </div>
               ))}
             </StateView>

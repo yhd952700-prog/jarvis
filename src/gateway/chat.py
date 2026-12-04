@@ -810,9 +810,41 @@ def _assistant_for(req: "ChatRequest", principal: str) -> JarvisAssistant:
     """按账号 Key 作用域构造会话；越级/冒用在此转成稳定错误码。"""
     scope = key_scope_for(principal=principal)
     _grade, light_first = _route_decision(req, principal)
+    # v1.0 302：自动选模型——开关开且用户没显式指定模型时，用 pick 选型；
+    # 只在 picked 模型是该账号可见的已配模型时才生效，否则原样回落
+    # （静态目录模型不在配置中心时不强行指定，避免解析失败）。
+    effective_model_id = req.model_id
+    auto_pick_info: Optional[Dict[str, Any]] = None
+    if not req.model_id:
+        try:
+            from ..ai.auto_pick import auto_pick_enabled, pick_model
+            from ..ai.model_router import catalog_from_store
+
+            if auto_pick_enabled():
+                pick = pick_model(req.message)
+                picked_id = str(pick.get("model_id") or "")
+                visible = catalog_from_store(
+                    visible_to=list(scope.visible_to),
+                    allow_unowned=scope.allow_unowned,
+                    allow_owners=list(scope.allow_owners),
+                )
+                if picked_id and picked_id in visible:
+                    effective_model_id = picked_id
+                    auto_pick_info = pick
+                else:
+                    logger.info(
+                        "auto_pick skipped: picked model %s not visible/configured",
+                        picked_id or "-",
+                    )
+        except Exception:  # noqa: BLE001 - 自动选型故障绝不拖垮聊天主链
+            logger.warning(
+                "auto_pick failed; falling back to default routing", exc_info=True
+            )
+            auto_pick_info = None
+            effective_model_id = req.model_id
     try:
         assistant = get_assistant(
-            req.session_id, principal, req.model_id, key_scope=scope,
+            req.session_id, principal, effective_model_id, key_scope=scope,
             light_first=light_first, sensitivity=getattr(req, 'sensitivity', None),
             metadata=getattr(req, 'metadata', None), bot_card=getattr(req, 'bot_card', None),
         )
@@ -864,6 +896,9 @@ def _assistant_for(req: "ChatRequest", principal: str) -> JarvisAssistant:
             status_code=503,
             detail={"code": exc.status, "message": message},
         ) from exc
+    # v1.0 302：本轮自动选型结果挂会话上，供响应 route 字段回写；
+    # 每轮都写（未生效时写 None），避免缓存会话把上一轮的 pick 带到下一轮。
+    assistant.auto_pick = auto_pick_info
     owner = str(getattr(assistant.provider, "owner_principal", "") or "")
     if owner and owner != principal and scope.can_use(owner):
         # Key 不共用（2026-11-14 新规矩）之后，这条分支正常情况下已不可达
@@ -1432,6 +1467,8 @@ def chat(
                     route_grade == "light"
                     and (getattr(assistant.provider, "last_fell_back_from", None) or [])
                 ),
+                # v1.0 302：本轮自动选型（未启用/未生效时为 null）。
+                "auto_pick": getattr(assistant, "auto_pick", None),
             },
         )
     except BaseException:

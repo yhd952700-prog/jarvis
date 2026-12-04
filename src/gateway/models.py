@@ -642,6 +642,54 @@ def local_model_status() -> Dict[str, Any]:
     }
 
 
+# ── v1.0 302：自动选模型 ──────────────────────────────────────────
+# 注册顺序刻意放在 ``/models/{model_id}`` 之前，否则会被动态路由吞掉
+# （与 /models/local 同款）。
+
+class AutoPickRequest(BaseModel):
+    task_text: str = Field(min_length=1, max_length=2000)
+    context: str = Field(default="", max_length=2000)
+
+
+class AutoPickSettingsRequest(BaseModel):
+    enabled: bool
+
+
+@router.post("/models/auto-pick")
+def auto_pick(payload: AutoPickRequest,
+              _auth=Depends(require_bearer_payload)) -> Dict[str, Any]:
+    """按任务难度自动选模型，并估算相对默认/最强模型的节省。
+
+    只做「试算 + 选型」：不调用模型、不花钱；价格未知时节省为 null +
+    「未知价」，绝不报 0。开关状态不影响本端点（试算随时可用）。
+    """
+    from ..ai.auto_pick import pick_model
+
+    return pick_model(payload.task_text, context=payload.context or None)
+
+
+@router.get("/models/auto-pick/settings")
+def get_auto_pick_settings_endpoint(
+    _auth=Depends(require_bearer_payload),
+) -> Dict[str, Any]:
+    """自动选模型开关（聊天是否启用自动选模型；默认关）。"""
+    from ..ai.auto_pick import get_auto_pick_settings
+
+    return get_auto_pick_settings()
+
+
+@router.put("/models/auto-pick/settings")
+def put_auto_pick_settings_endpoint(
+    payload: AutoPickSettingsRequest,
+    _manager=Depends(require_model_manager),
+) -> Dict[str, Any]:
+    """开/关自动选模型（模型管理员）。开关开时聊天在用户未显式指定
+    模型时用自动选型；显式 model_id 永远优先。"""
+    from ..ai.auto_pick import set_auto_pick_settings
+
+    return set_auto_pick_settings(bool(payload.enabled))
+
+
 @router.get("/models/{model_id}")
 def get_model(model_id: str, payload=Depends(require_bearer_payload)) -> Dict[str, Any]:
     """详情必须登录：匿名可读会泄露 base_url / owner / api_key_masked。
