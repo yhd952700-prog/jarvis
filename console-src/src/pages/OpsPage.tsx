@@ -18,6 +18,7 @@ type Layer0 = {
 type Bot = {
   bot_id: string; name?: string; state?: string; paused?: boolean;
   pending_approvals?: number; current_item_id?: string | null;
+  taken_over?: boolean;
 };
 type LockStatus = {
   locked: boolean; password_set: boolean;
@@ -132,6 +133,23 @@ export default function OpsPage() {
       setNotice(err instanceof Error ? err.message : "账本没能打开。");
     }
   }
+  // 303 接管 / 交还：控制面接管（后端拦派活 + 任务转人工），不是远程桌面。
+  // 接管后行内显示「已接管 · 暂停派活」，交还后恢复派活。
+  async function takeover(botId: string, takenOver: boolean) {
+    setNotice("");
+    try {
+      if (takenOver) {
+        await api.post(`/v1/ops/bots/${encodeURIComponent(botId)}/release`, {});
+        setNotice("已交还，恢复派活。");
+      } else {
+        await api.post(`/v1/ops/bots/${encodeURIComponent(botId)}/takeover`, {});
+        setNotice("已接管，这个助手暂停派活。");
+      }
+      fleet.reload();
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "操作没成功。");
+    }
+  }
 
   const lockData = lock.state.kind === "ready" ? lock.state.data : null;
 
@@ -176,8 +194,10 @@ export default function OpsPage() {
                 <div key={b.bot_id} className="a3-card">
                   <span className="a3-card-title">{b.name || b.bot_id}</span>
                   <span className="a3-tag">{b.paused ? "已暂停" : (b.state || "工作中")}</span>
+                  {b.taken_over && <span className="a3-tag">已接管 · 暂停派活</span>}
                   <span className="a3-tag">待处理 {b.pending_approvals ?? 0}</span>
                   <button type="button" className="wb-quiet-btn" onClick={() => control(b.bot_id, b.paused ? "resume" : "pause")}>{b.paused ? "恢复" : "暂停"}</button>
+                  <button type="button" className="wb-quiet-btn" onClick={() => takeover(b.bot_id, !!b.taken_over)}>{b.taken_over ? "交还" : "接管"}</button>
                   <input aria-label={`给 ${b.name || b.bot_id} 加额度的金额`} inputMode="decimal" value={amounts[b.bot_id] || ""} onChange={(e) => setAmounts({ ...amounts, [b.bot_id]: e.target.value })} placeholder="金额" />
                   <button type="button" className="wb-quiet-btn" onClick={() => control(b.bot_id, "add_budget")}>加额度</button>
                 </div>

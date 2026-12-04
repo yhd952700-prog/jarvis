@@ -303,3 +303,10 @@
 - **变更**：仅 `console-src/src/pages/Routines.tsx`——新建表单加自然语言时间输入（优先于 cron）、执行窗口起止、自动运行开关；行展示真实模式标签（已停用 / 手动 / 自动）与窗口；启用/停用与改手动/改自动分开；“改时间/窗口”行 PATCH `schedule_text` + 窗口。经 stage 管线重建并 promote 到 `console/`（文件数 64 不变；全部 chunk 哈希随重建刷新，Routines 分块含 `schedule_text` / `window_start` / `auto_run`）。
 - **签章**：随变更重签（64 文件，指纹 `b44b61de04b89e7…`，原 `f7f28f52030fec91…`），`api_contract=1`、`frontend_version=0.6.0-a3` 沿用。
 - **验证**：`check_frontend_guardrails.py all --strict` 五项全 PASS；`verify_openapi_contract.py` PASS（715 paths，0 ghosts，0 missing；新增 4 条 `/v1/scheduler/*` 路由）；烟测 `tests/test_scheduler_smoke.py` 29 项全过。
+
+### 2026-12-04 · 控制台 v1.0 A8 + 303（G7）：实时电脑视图 + 接管 UI
+
+- **来源**：控制台 v1.0 批次，审计 `CONSOLE-V10-audit-frontend.md` §A8/§303（A8 电脑区占位「未接实时流」；303 零接管 UI）；后端审计 §303 已 PRESENT，无后端改动。执行记录在仓库外 `upgrade3-evidence/closing/rebuild/CONSOLE-V10-G7-JOURNAL.md`。
+- **变更**：仅 `console-src/` 源码，经 stage 管线重建并 promote 到 `console/`（assets 35 个全量换哈希名，文件数 64 不变）——新增 `src/components/LiveComputer.tsx`（轮询 `GET /v1/ops/bots/{bot_id}/observe`，运行中每 3 秒，终端式渲染执行日志；空闲显示「当前没有正在执行的任务」；回放链接去操作台只读回放）；`Workbench.tsx` 仅两处（import + `:104` 占位换 `<LiveComputer/>`）；`OpsPage.tsx` 加接管/交还按钮（调 `POST /v1/ops/bots/{id}/takeover` 与 `/release`）与「已接管 · 暂停派活」徽标（取 `fleet_view` 已有的 `taken_over` 字段）；`styles.css` 追加终端样式五条。无远程桌面/屏幕共享；无新增路由。
+- **签章**：随变更重签（64 文件，指纹 `89c19d8ce85744fe…`，原 `b44b61de04b89e7…`），`api_contract=1`、`frontend_version=0.6.0-a3` 沿用。
+- **验证**：`check_frontend_guardrails.py all --strict` 五项全 PASS；`verify_openapi_contract.py` PASS；新测试 `tests/test_v10_takeover_ui.py` 7 项全过；网关冒烟 takeover→observe→release 往返 + `smoke_release_ui.py` 三屏零 pageerror（见 G7 期末报告）。

@@ -1,4 +1,5 @@
 import {useEffect,useRef,useState} from "react";import {api,authHeaders,getTheme,setTheme} from "../api";
+import LiveComputer from "../components/LiveComputer";
 export const NAV_RECEIPT_KEY="jarvis.chatnav.receipt.v1";
 /* Fix-A (R4): tries 胶囊——文本取注册表 chat_hint 集（35/G5/G6 裁定），
    点按一次发送到位（填入并发送，3 秒内发送成功）。 */
@@ -101,7 +102,7 @@ export default function Workbench(){
     <div className="wb-page-actions"><button className="wb-quiet-btn" onClick={()=>togglePin(sel)}>{sel.pinned?"取消置顶":"置顶"}</button></div>
     <h3>简报与记忆</h3>{memory.length===0?<p className="a3-sub">这个 Bot 还没有记忆。新建时填的简报会写在这里。</p>:<ul className="a3-list">{memory.map((e:any,i:number)=><li key={e.id||i} className="a3-card"><span>{e.text||e.content||""}</span>{Array.isArray(e.tags)&&e.tags.length?<span className="a3-tag">{e.tags.join(" · ")}</span>:null}</li>)}</ul>}
     <h3>例行程序</h3>{botRoutines.length===0?<p className="a3-sub">这个 Bot 没有例行程序。</p>:<ul className="a3-list">{botRoutines.map((r:any)=><li key={r.routine_id||r.id} className="a3-card"><span className="a3-card-title">{r.name}</span><span className="a3-tag">{r.enabled?"自动":"手动"}</span><span className="a3-sub">{r.schedule||""}</span></li>)}</ul>}<p><a href="#/p/routines">去例行程序页</a></p>
-    <h3>电脑</h3><div className="wb-notice"><p>Bot 的电脑就是这台本机：本地真实执行，不走云端电脑直播。执行过程与终端直播在此显示（本期占位，未接实时流）。</p></div>
+    <h3>电脑</h3><LiveComputer botId={sel.id} botName={sel.name} />
    </div>:<div className="wb-right-body"><p className="a3-sub">此 Bot 创建的文件和媒体将显示在此处。</p><p className="a3-sub">Library 未接文件源，本期只留占位，不编造文件列表。</p></div>}
   </aside>}
   {newOpen&&<div className="wb-dialog-backdrop" role="dialog" aria-label="新建 Bot"><div className="wb-dialog"><h2>新建 Bot</h2><p className="a3-sub">名字 + 头像就行，干什么写在第一句话里。</p>
