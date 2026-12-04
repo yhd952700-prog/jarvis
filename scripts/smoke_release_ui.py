@@ -104,19 +104,29 @@ def main() -> int:
                           const b = bs.find(x => x.offsetParent !== null) || bs[0]; if (b) b.click(); }"""
                     )
                 pg.wait_for_timeout(4000)
+                # 恢复码页出现需要时间：必须显式等按钮出现再点，不能只睡 800ms
+                # 就去查时区 select（查不到会静默跳过整个时区步、随后等工作台超时）。
+                try:
+                    pg.wait_for_selector("button:has-text('Saved — enter the workbench')", timeout=15000)
+                except Exception:
+                    print("SMOKE FAIL: recovery-code step did not appear after account creation")
+                    return 1
                 # 注意：text= 选择器会命中正文段落里的同款字句（“choose
                 # “Saved — enter the workbench””），必须按 button 角色点。
                 saved = pg.get_by_role("button", name="Saved — enter the workbench")
                 if saved and saved.is_visible():
                     saved.click()
-                    pg.wait_for_timeout(800)
                 for label in ("我已保存", "知道了"):
                     btn = pg.query_selector(f"button:text('{label}')")
                     if btn and btn.is_visible():
                         btn.click()
                         pg.wait_for_timeout(800)
-                # 时区确认步（首启向导第 3 步）：选时区 → 保存 → 进入工作台。
-                # 旧脚本不知道这一步，在恢复码页之后就一直等工作台，必然超时。
+                # 时区确认步（首启向导第 3 步）：等时区页出现 → 选时区 → 保存 → 进入工作台。
+                try:
+                    pg.wait_for_selector("button:has-text('Save time zone')", timeout=15000)
+                except Exception:
+                    print("SMOKE FAIL: timezone step did not appear after recovery-code step")
+                    return 1
                 tz = pg.query_selector("select")
                 if tz:
                     try:
@@ -131,6 +141,9 @@ def main() -> int:
                     if done and done.is_visible():
                         done.click()
                         pg.wait_for_timeout(1500)
+                else:
+                    print("SMOKE FAIL: timezone step has no select")
+                    return 1
                 # 落地主题是经典（首启后默认经典，有 "Switch to Future look"），
                 # 不是未来主题——旧脚本只等“新建 Bot”（仅未来主题有），必然超时。
                 # 任一主题的工作台出现即算落地，再按实际落地主题决定截图顺序。
