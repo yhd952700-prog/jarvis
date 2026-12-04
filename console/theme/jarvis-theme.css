@@ -43,7 +43,7 @@ body { background: #171009; }
 
 /* ---------- workbench: two columns, no right rail ---------- */
 .wb-shell { background: #171009 !important; color: #f0e6d8 !important; }
-.wb-right { display: none !important; }            /* 今日小结 / 贾维斯的电脑 整栏隐藏 */
+body:not(.jf-on) .wb-right { display: none !important; } /* 经典主题：今日小结 / 贾维斯的电脑 整栏隐藏；未来主题放行（v1.0 A3 详情面板 / A8 电脑视图） */
 .wb-main { background: radial-gradient(900px 500px at 60% -10%, #261a0f 0%, #171009 60%); }
 
 /* left rail: only Jarvis / 小铁 stays, everything else blank */
@@ -52,8 +52,8 @@ body { background: #171009; }
   border-right: 1px solid #3a2a1a !important;
   width: 240px;
 }
-.wb-rail-top { display: none !important; }         /* search + "+" (新建 Bot) buttons gone */
-.wb-bots, .wb-groups-chat { display: none !important; } /* native Bot list / group chats cleared */
+body:not(.jf-on) .wb-rail-top { display: none !important; } /* 经典主题：search + "+" (新建 Bot) buttons gone；未来主题放行（v1.0 A2 新建入口） */
+body:not(.jf-on) .wb-bots, body:not(.jf-on) .wb-groups-chat { display: none !important; } /* 经典主题：native Bot list / group chats cleared；未来主题放行（v1.0 A1 Bot 列表即导航） */
 .wb-jarvis { border-bottom: none !important; padding: 26px 0 10px; }
 .wb-jarvis-btn { border-radius: 16px; padding: 10px 8px; }
 .wb-jarvis-btn.wb-active { background: rgba(217, 144, 63, .13) !important; }
@@ -149,8 +149,8 @@ body { background: #171009; }
 /* global function sidebar folded away — its real nav stays in the DOM
    and the Boss panel activates it with real clicks */
 .os-sidebar { display: none !important; }
-/* duplicate chat head removed: welcome card now tops the chat column */
-.wb-chat-head { display: none !important; }
+/* duplicate chat head removed in classic: welcome card now tops the chat column; future keeps it (holds the v1.0 A3 detail toggle) */
+body:not(.jf-on) .wb-chat-head { display: none !important; }
 
 /* Boss card injected at the foot of the Bot rail */
 .jt-boss-card {

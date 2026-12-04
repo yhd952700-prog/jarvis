@@ -48,7 +48,7 @@ export default function Workbench(){
     「已作废」，绝不能回落成「待批」（否则一张已作废的旧批会被当成待办）。 */
  function approvalStatus(a:any):string{if(a._decision)return a._decision;const s=String(a.status||"").toLowerCase();if(s==="approved"||s==="rejected"||s==="expired"||s==="superseded")return s;if(a.expires_at){const t=typeof a.expires_at==="number"?a.expires_at*1000:Date.parse(a.expires_at);if(!isNaN(t)&&t<Date.now())return "expired"}return "pending"}
  function approvalStatusLabel(a:any):string{const s=approvalStatus(a);return s==="approved"?"已批准":s==="rejected"?"已拒绝":s==="expired"?"已过期":s==="superseded"?"已作废":"待批"}
- const[draft,setDraft]=useState("");const[err,setErr]=useState("");const[thinking,setThinking]=useState(false);const theme=getTheme();
+ const[draft,setDraft]=useState("");const[err,setErr]=useState("");const[thinking,setThinking]=useState(false);const[theme,setThemeState]=useState(getTheme());
  /* §六补记三 ①②⑧：Bot 列表即导航 + 新建一步到位 + 默认两栏、详情按需滑入。
     ⑩ 出厂队形已取消（Hughes 否决）：列表初始为空，只留新建入口，绝不加种子。 */
  const[q,setQ]=useState("");const[selId,setSelId]=useState<string|null>(null);const[detailOpen,setDetailOpen]=useState(false);const[detailTab,setDetailTab]=useState<"info"|"library">("info");
@@ -118,7 +118,7 @@ export default function Workbench(){
    </div>
    <div className="wb-spaces">{spaces.map((s:any,i:number)=><div key={i} className="wb-spaces-item">{s.name||"我的空间"}</div>)}</div>
    <nav className="wb-rail-nav"><a href="#/p/approvals">审批中心</a><a href="#/p/routines">例行程序</a><a href="#/p/usage">用量与成本</a><a href="#/p/verification">验证交付</a><a href="#/p/inbox">收件箱</a><a href="#/p/shared-thread" onClick={(e)=>{e.preventDefault();setSharedOpen(true)}}>共享话题</a></nav></div>
-   <div className="wb-rail-bottom"><UsageFigure/><HealthBar/><div className="wb-boss-card" id="boss-hub"/><button className="wb-quiet-btn" onClick={()=>setTheme(theme==="future"?"classic":"future")}>{theme==="future"?"切换经典外观":"切换未来外观"}</button><button className="wb-quiet-btn" onClick={()=>location.hash="#/p/settings"}>设置</button><button className="wb-quiet-btn" onClick={()=>window.print()}>打印</button></div></aside>
+   <div className="wb-rail-bottom"><UsageFigure/><HealthBar/><div className="wb-boss-card" id="boss-hub"/><button className="wb-quiet-btn" onClick={()=>{const next=theme==="future"?"classic":"future";setTheme(next);setThemeState(next)}}>{theme==="future"?"切换经典外观":"切换未来外观"}</button><button className="wb-quiet-btn" onClick={()=>location.hash="#/p/settings"}>设置</button><button className="wb-quiet-btn" onClick={()=>window.print()}>打印</button></div></aside>
   {/* G5 (A10)：共享话题为条件渲染——打开时主区为 SharedThread，否则为聊天。 */}
   <main className="wb-main">{sharedOpen?<SharedThread onClose={()=>setSharedOpen(false)}/>:<div className="wb-chat"><div className="wb-chat-head"><span className="wb-chat-title">{sel?sel.name:"贾维斯"}</span><span className="wb-chat-status">在线</span>{sel&&<button className="wb-quiet-btn" onClick={toggleDetail}>{detailOpen?"收起详情":"查看详情"}</button>}</div>
    <div className="wb-chat-list" ref={listRef}>{(histHasMore||histLoading)&&<div ref={topSentinelRef} className="wb-load-more">{histLoading?<span role="status">正在加载…</span>:<button type="button" className="wb-quiet-btn" onClick={()=>loadHistory(histRef.current.offset)}>加载更多</button>}</div>}<div className="wb-intro wb-first-open"><p>欢迎使用贾维斯。直接在下方输入你想办的事即可。</p><button className="wb-quiet-btn">知道了</button></div>
