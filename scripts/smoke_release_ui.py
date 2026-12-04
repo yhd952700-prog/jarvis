@@ -157,9 +157,17 @@ def main() -> int:
                 # 落地主题是经典（首启后默认经典，有 "Switch to Future look"），
                 # 不是未来主题——旧脚本只等“新建 Bot”（仅未来主题有），必然超时。
                 # 任一主题的工作台出现即算落地，再按实际落地主题决定截图顺序。
-                try:
-                    pg.wait_for_selector("text=新建 Bot, text=Switch to Future look", timeout=30000)
-                except Exception:
+                # 注意：wait_for_selector 里 "text=A, text=B" 不是 OR——Playwright
+                # 会把它当成一个整体文本找，永远等不到。两个标记必须分开等。
+                found = False
+                for sel in ("text=新建 Bot", "text=Switch to Future look"):
+                    try:
+                        pg.wait_for_selector(sel, timeout=15000)
+                        found = True
+                        break
+                    except Exception:
+                        continue
+                if not found:
                     print("SMOKE FAIL: account created but workbench did not appear (no workbench marker)")
                     try:
                         pg.screenshot(path=str(out / "fail-state.png"))
