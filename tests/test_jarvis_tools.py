@@ -120,6 +120,9 @@ def test_make_tools_full_set_is_exact_with_disabled_included():
         # 能力阶段（宪章决定 ④ 第四项）新增：媒体（B 档默认关 2 个；
         # 出图 Pollinations 免费免 Key、视频本机 ffmpeg 推镜）。
         "image_generate", "video_generate",
+        # 能力阶段（宪章决定 ④ 第六项）新增：X 实时只读（B 档默认关 2 个；
+        # 关键词搜近期帖子、指定账号时间线；无凭证诚实报 not_configured）。
+        "x_search_recent", "x_user_timeline",
     }
     assert {t.name for t in tools} == expected
 

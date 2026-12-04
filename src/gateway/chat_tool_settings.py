@@ -393,6 +393,23 @@ CHAT_TOOL_GRADES: Dict[str, Dict[str, Any]] = {
         "source_kind": "plugin",
         "default_enabled": False,
     },
+    # X 实时（能力阶段，宪章决定 ④ 第六项）：只读公开帖子，按返回条数
+    # 计费（帖子 $0.005/条、查用户 $0.010/个），均 B 档默认关；无凭证
+    # 时工具内诚实报 not_configured，不编数据（见 x_tools.py）。
+    "jarvis.x.search_recent": {
+        "grade": "B",
+        "permissions": ["network"],
+        "confirm": "none",
+        "source_kind": "plugin",
+        "default_enabled": False,
+    },
+    "jarvis.x.user_timeline": {
+        "grade": "B",
+        "permissions": ["network"],
+        "confirm": "none",
+        "source_kind": "plugin",
+        "default_enabled": False,
+    },
     # 媒体（能力阶段，宪章决定 ④ 第四项）：出图提示词发往 Pollinations
     # （第三方免费免 Key）、视频是本机 ffmpeg 推镜，均 B 档默认关；云端
     # 文生视频只有接口位置，无 Key 不调用（见 providers.generate_video_cloud）。

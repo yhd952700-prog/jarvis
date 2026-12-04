@@ -21,6 +21,8 @@
 ``browser_click``    browser_tools.BrowserSession 点元素（只导航/改页内状态）
 ``browser_fill``     browser_tools.BrowserSession 给输入框填值（不提交）
 ``browser_submit``   browser_tools.BrowserSession 提交表单（须审批单 approved）
+``x_search_recent``  x_tools.XClient 关键词搜近期帖子（只读，近 7 天）
+``x_user_timeline``  x_tools.XClient 指定账号时间线（只读）
 ================  ====================  ================================
 
 刻意**没接**的（审过，留档）：
@@ -55,6 +57,7 @@ from .browser_tools import (
 )
 from .media_tools import image_generate, video_generate
 from .voice_tools import voice_speak, voice_transcribe
+from .x_tools import x_search_recent, x_user_timeline
 from src.common.data_paths import legacy_plugins_dir
 
 #: 工具 id → 来源插件（前端技能页与文档共用同一张表）。
@@ -289,6 +292,30 @@ PLUGIN_TOOL_CATALOG: List[Dict[str, Any]] = [
         "available": True,
         "grade": "B",
         "permissions": ["exec"],
+        "confirm": "none",
+        "source_kind": "plugin",
+    },
+    {
+        "id": "jarvis.x.search_recent",
+        "name": "x_search_recent",
+        "source": "src/ai/tools/x_tools.py:x_search_recent",
+        "description": "关键词搜 X 近期帖子（近 7 天，X API v2；无凭证诚实报错）",
+        "permission": "只读公开帖子，按返回条数计费（$0.005/条）；默认关闭，需用户在设置里打开",
+        "available": True,
+        "grade": "B",
+        "permissions": ["network"],
+        "confirm": "none",
+        "source_kind": "plugin",
+    },
+    {
+        "id": "jarvis.x.user_timeline",
+        "name": "x_user_timeline",
+        "source": "src/ai/tools/x_tools.py:x_user_timeline",
+        "description": "读指定 X 账号时间线（X API v2；无凭证诚实报错）",
+        "permission": "只读公开帖子，按返回条数计费（$0.005/条 + 查用户 $0.010）；默认关闭，需用户在设置里打开",
+        "available": True,
+        "grade": "B",
+        "permissions": ["network"],
         "confirm": "none",
         "source_kind": "plugin",
     },
@@ -732,6 +759,26 @@ def build_plugin_tools() -> List[Tool]:
                 "out_path": {"type": "string", "default": ""},
             }, "required": ["text"]},
             voice_speak,
+        ),
+        (
+            "jarvis.x.search_recent", "x_search_recent", "1.0.0",
+            "关键词搜 X 近期帖子（近 7 天；无凭证诚实报错，不编数据）",
+            "x.search_recent",
+            {"type": "object", "properties": {
+                "query": {"type": "string"},
+                "max_results": {"type": "integer", "default": 10},
+            }, "required": ["query"]},
+            x_search_recent,
+        ),
+        (
+            "jarvis.x.user_timeline", "x_user_timeline", "1.0.0",
+            "读指定 X 账号时间线（先查 id 再取帖子；无凭证诚实报错）",
+            "x.user_timeline",
+            {"type": "object", "properties": {
+                "username": {"type": "string"},
+                "max_results": {"type": "integer", "default": 10},
+            }, "required": ["username"]},
+            x_user_timeline,
         ),
         (
             "jarvis.media.image", "image_generate", "1.0.0",

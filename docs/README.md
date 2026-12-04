@@ -226,6 +226,7 @@ docs/
 | [`SCHEDULER.md`](SCHEDULER.md) | 真调度器：cron → 到时触发 → 执行例程/提醒 → 记录可查 → 失败重试/告警（能力阶段，宪章决定 ④；唯一调度器） |
 | [`BROWSER.md`](BROWSER.md) | 真浏览器：打开/读文/点链接/填表直跑，提交表单须审批单 approved（能力阶段，宪章决定 ④；Playwright headless） |
 | [`VOICE.md`](VOICE.md) | 语音：音频文件 -> 文字（faster-whisper 离线）、文字 -> wav（kokoro-onnx）；引擎缺失诚实报错（能力阶段，宪章决定 ④） |
+| [`X.md`](X.md) | X 实时只读：关键词搜近期帖子、指定账号时间线（X API v2 pay-per-use；无凭证诚实报错，未接通 live；能力阶段，宪章决定 ④） |
 | [`MEDIA.md`](MEDIA.md) | 媒体：提示词 -> 图（Pollinations 免费免 Key，离线 fallback 为 PIL 程序化渲染）、图 -> 推镜视频（本机 ffmpeg）；文生视频云端只做接口位置（能力阶段，宪章决定 ④） |
 | [`TRADE-SKILLS.md`](TRADE-SKILLS.md) | 外贸技能三件套：选品询价（全成本模型出报价表）、独立站（按 24 表核对出改动清单）、社媒获客（五平台文案 + 询盘回复要点）；只出结果不真发（能力阶段，宪章决定 ④） |
 | [`audit/findings-architecture.md`](audit/findings-architecture.md) | 架构域只读深度体检（2026-11-08；证据强度与边界见文首） |
