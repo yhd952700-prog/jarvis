@@ -53,6 +53,7 @@ from .browser_tools import (
     browser_read,
     browser_submit,
 )
+from .media_tools import image_generate, video_generate
 from .voice_tools import voice_speak, voice_transcribe
 from src.common.data_paths import legacy_plugins_dir
 
@@ -285,6 +286,30 @@ PLUGIN_TOOL_CATALOG: List[Dict[str, Any]] = [
         "source": "src/ai/tools/voice_tools.py:voice_speak",
         "description": "文字 -> wav 文件（本机 kokoro-onnx；引擎缺失诚实报错）",
         "permission": "只写数据目录 voice/out/ 下的 wav，不对外发声；默认关闭，需用户在设置里打开",
+        "available": True,
+        "grade": "B",
+        "permissions": ["exec"],
+        "confirm": "none",
+        "source_kind": "plugin",
+    },
+    {
+        "id": "jarvis.media.image",
+        "name": "image_generate",
+        "source": "src/ai/tools/media_tools.py:image_generate",
+        "description": "提示词 -> 一张图（Pollinations 免费免 Key；离线 fallback 为 PIL 程序化渲染，元数据诚实标注）",
+        "permission": "提示词发往 Pollinations（第三方）；出图只写数据目录 media/images/；默认关闭，需用户在设置里打开",
+        "available": True,
+        "grade": "B",
+        "permissions": ["network"],
+        "confirm": "none",
+        "source_kind": "plugin",
+    },
+    {
+        "id": "jarvis.media.video",
+        "name": "video_generate",
+        "source": "src/ai/tools/media_tools.py:video_generate",
+        "description": "提示词/图片 -> 一段推镜视频（本机 ffmpeg Ken Burns；不是逐帧文生视频）",
+        "permission": "只写数据目录 media/videos/；默认关闭，需用户在设置里打开",
         "available": True,
         "grade": "B",
         "permissions": ["exec"],
@@ -708,6 +733,32 @@ def build_plugin_tools() -> List[Tool]:
             }, "required": ["text"]},
             voice_speak,
         ),
+        (
+            "jarvis.media.image", "image_generate", "1.0.0",
+            "提示词 -> 一张图（Pollinations 免费免 Key；离线 fallback 为 PIL 程序化渲染）",
+            "media.image",
+            {"type": "object", "properties": {
+                "prompt": {"type": "string"},
+                "engine": {"type": "string", "default": "auto"},
+                "width": {"type": "integer", "default": 1024},
+                "height": {"type": "integer", "default": 1024},
+                "seed": {"type": "integer"},
+                "out_path": {"type": "string", "default": ""},
+            }, "required": ["prompt"]},
+            image_generate,
+        ),
+        (
+            "jarvis.media.video", "video_generate", "1.0.0",
+            "提示词/图片 -> 一段推镜视频（本机 ffmpeg Ken Burns）",
+            "media.video",
+            {"type": "object", "properties": {
+                "prompt": {"type": "string", "default": ""},
+                "image_path": {"type": "string", "default": ""},
+                "duration": {"type": "number", "default": 5.0},
+                "out_path": {"type": "string", "default": ""},
+            }, "required": []},
+            video_generate,
+        ),
     ]
     return [
         Tool(
@@ -745,4 +796,6 @@ __all__ = [
     "browser_submit",
     "voice_transcribe",
     "voice_speak",
+    "image_generate",
+    "video_generate",
 ]

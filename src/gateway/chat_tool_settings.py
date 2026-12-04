@@ -393,6 +393,23 @@ CHAT_TOOL_GRADES: Dict[str, Dict[str, Any]] = {
         "source_kind": "plugin",
         "default_enabled": False,
     },
+    # 媒体（能力阶段，宪章决定 ④ 第四项）：出图提示词发往 Pollinations
+    # （第三方免费免 Key）、视频是本机 ffmpeg 推镜，均 B 档默认关；云端
+    # 文生视频只有接口位置，无 Key 不调用（见 providers.generate_video_cloud）。
+    "jarvis.media.image": {
+        "grade": "B",
+        "permissions": ["network"],
+        "confirm": "none",
+        "source_kind": "plugin",
+        "default_enabled": False,
+    },
+    "jarvis.media.video": {
+        "grade": "B",
+        "permissions": ["exec"],
+        "confirm": "none",
+        "source_kind": "plugin",
+        "default_enabled": False,
+    },
     # 派给一队（7-3 Step 2）：触发队员模型调用与下游动作，B 档默认关，
     # Owner 在技能页开了才进聊天工具集。
     "jarvis.team.delegate": {
