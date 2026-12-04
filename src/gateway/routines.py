@@ -14,9 +14,10 @@ import logging
 import time
 from typing import Any, Callable, Dict, List, Optional
 
-from fastapi import APIRouter, Body, Depends, Header, HTTPException
+from fastapi import APIRouter, Body, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from src.tasks.natural_schedule import parse_natural_schedule
 from src.tasks.routines import (
     ACTION_AGENT_GOAL,
     ACTION_CHAT_MESSAGE,
@@ -24,6 +25,8 @@ from src.tasks.routines import (
     ACTION_WEB_RESEARCH,
     ALLOWED_ACTIONS,
     ALLOWED_TRIGGERS,
+    DEFAULT_WINDOW_END,
+    DEFAULT_WINDOW_START,
     TRIGGER_CALENDAR,
     TRIGGER_EMAIL,
     TRIGGER_SCHEDULE,
@@ -37,10 +40,59 @@ from src.tasks.routines import (
     resolve_timezone,
     validate_plan_steps,
     validate_trigger_config,
+    validate_window,
 )
 from .approvals import _is_root, _owners_for, _principal
 
 logger = logging.getLogger(__name__)
+
+
+def _hosted_scheduler(request: Request):
+    """网关进程内托管的那份 LocalScheduler（没有时返回 None）。"""
+    host = getattr(request.app.state, "local_scheduler_host", None)
+    return getattr(host, "scheduler", None) if host is not None else None
+
+
+def _sync_routine_fire(request: Request, routine: Dict[str, Any],
+                       *, cancel_only: bool = False) -> None:
+    """建/改/开关例程后同步触发作业（能力阶段）。
+
+    有托管排程器时即时排队（先取消该例程的旧待触发作业，再按新的
+    next_run_at 排）；本进程未托管时记 INFO——排程器启动播种会补排，
+    不静默丢任务。
+    """
+    from src.tasks.routines import ROUTINE_FIRE_KEY_PREFIX, enqueue_routine_fire
+
+    routine_id = str(routine.get("routine_id") or "")
+    if not routine_id:
+        return
+    scheduler = _hosted_scheduler(request)
+    if scheduler is None:
+        logger.info(
+            "例程 %s 的触发作业未即时排队：本进程未托管排程器，启动播种补排",
+            routine_id,
+        )
+        return
+    try:
+        scheduler.cancel_jobs_by_prefix(f"{ROUTINE_FIRE_KEY_PREFIX}:{routine_id}:")
+    except Exception:  # noqa: BLE001 - 取消旧作业失败不阻断新排队
+        logger.warning("routine fire job cancel failed: %s", routine_id, exc_info=True)
+    if cancel_only:
+        return
+    enqueue_routine_fire(scheduler, routine)
+
+
+def _cancel_routine_fire(request: Request, routine_id: str) -> None:
+    """删例程时取消其待触发作业（没有托管排程器时跳过）。"""
+    from src.tasks.routines import ROUTINE_FIRE_KEY_PREFIX
+
+    scheduler = _hosted_scheduler(request)
+    if scheduler is None:
+        return
+    try:
+        scheduler.cancel_jobs_by_prefix(f"{ROUTINE_FIRE_KEY_PREFIX}:{routine_id}:")
+    except Exception:  # noqa: BLE001 - 取消失败不阻断删除
+        logger.warning("routine fire job cancel failed: %s", routine_id, exc_info=True)
 
 
 def _http_error(exc: RoutineError) -> HTTPException:
@@ -72,7 +124,13 @@ class RoutineCreateRequest(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     trigger_type: str = Field(min_length=1, max_length=20)
     schedule: str = Field(default="", max_length=100)
+    # 能力阶段：自然语言时间（“每天早上 8 点”），有它时优先于 schedule。
+    schedule_text: str = Field(default="", max_length=200)
     timezone: str = Field(default="Asia/Shanghai", max_length=100)
+    # 能力阶段：执行窗口（默认 08:00–22:00）与手动/自动开关（默认自动）。
+    window_start: str = Field(default=DEFAULT_WINDOW_START, max_length=5)
+    window_end: str = Field(default=DEFAULT_WINDOW_END, max_length=5)
+    auto_run: bool = True
     action_kind: str = Field(min_length=1, max_length=20)
     action_text: str = Field(default="", max_length=2000)
     plan_title: str = Field(default="", max_length=200)
@@ -92,11 +150,15 @@ class PauseAllRequest(BaseModel):
 
 
 class RoutineUpdateRequest(BaseModel):
-    """改名 / 改时间：两个字段都可选，只改传了的；一个都不传 422。"""
+    """改名 / 改时间 / 改窗口 / 改手动自动：传了的才改，一个都不传 422。"""
 
     name: Optional[str] = None
     schedule: Optional[str] = None
+    schedule_text: Optional[str] = None
     timezone: Optional[str] = None
+    window_start: Optional[str] = None
+    window_end: Optional[str] = None
+    auto_run: Optional[bool] = None
 
 
 def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIRouter:
@@ -129,7 +191,8 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         return _principal(viewer)
 
     @router.post("", status_code=201)
-    def create_routine(payload: RoutineCreateRequest, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+    def create_routine(payload: RoutineCreateRequest, request: Request,
+                       viewer: Any = Depends(dependency)) -> Dict[str, Any]:
         owner = _require_root(viewer)
         trigger_type = (payload.trigger_type or "").strip()
         if trigger_type not in ALLOWED_TRIGGERS:
@@ -153,12 +216,27 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             )
         schedule = (payload.schedule or "").strip()
         timezone_name = (payload.timezone or "Asia/Shanghai").strip()
+        # 能力阶段：自然语言时间优先于 cron 串（“每天早上 8 点”→ 0 8 * * *）。
+        schedule_description = ""
+        schedule_text = (payload.schedule_text or "").strip()
+        if trigger_type == TRIGGER_SCHEDULE and schedule_text:
+            try:
+                parsed = parse_natural_schedule(schedule_text)
+            except ValueError as exc:
+                raise HTTPException(
+                    status_code=422,
+                    detail={"code": "bad_schedule_text", "message": str(exc)},
+                )
+            schedule = parsed["cron"]
+            schedule_description = parsed["description"]
         plan_steps: List[Dict[str, Any]] = []
         trigger_config: Dict[str, Any] = {}
         try:
             if trigger_type == TRIGGER_SCHEDULE:
                 CronSchedule(schedule)
                 resolve_timezone(timezone_name)
+                validate_window(payload.window_start)
+                validate_window(payload.window_end)
             if trigger_type in (TRIGGER_EMAIL, TRIGGER_CALENDAR):
                 trigger_config = validate_trigger_config(
                     trigger_type, payload.trigger_config or {}
@@ -210,6 +288,9 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 webhook_secret=webhook_secret,
                 agent_bot=(payload.agent_bot or "").strip(),
                 trigger_config=trigger_config,
+                window_start=(payload.window_start or DEFAULT_WINDOW_START),
+                window_end=(payload.window_end or DEFAULT_WINDOW_END),
+                auto_run=bool(payload.auto_run),
             )
         except RoutineError as exc:
             raise _http_error(exc)
@@ -225,8 +306,13 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             },
             correlation_id=str(routine["routine_id"]),
         )
+        # 能力阶段：定时例程建好即排触发作业（无托管排程器时启动播种补排）。
+        if trigger_type == TRIGGER_SCHEDULE:
+            _sync_routine_fire(request, routine)
         # webhook 密钥只在创建时返回一次：之后再也查不到，丢了就重建例程。
         body: Dict[str, Any] = {"routine": routine}
+        if schedule_description:
+            body["schedule_description"] = schedule_description
         if webhook_secret:
             body["webhook_secret"] = webhook_secret
             body["webhook_url"] = f"/v1/routines/{routine['routine_id']}/webhook"
@@ -302,23 +388,48 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
 
     @router.patch("/{routine_id}")
     def update_routine(routine_id: str, payload: RoutineUpdateRequest,
+                       request: Request,
                        viewer: Any = Depends(dependency)) -> Dict[str, Any]:
-        """改名 / 改时间：改名真的存库；改时间只对定时例程有效，新时间
-        过 cron 校验，下次到点按新时间从现在重算；开关、失败计数、运行
-        记录、错过规则都不动。"""
+        """改名 / 改时间 / 改窗口 / 改手动自动：改名真的存库；改时间只对
+        定时例程有效，新时间过 cron 校验，下次到点按新时间从现在重算；
+        开关、失败计数、运行记录、错过规则都不动。改时间/窗口/手动自动
+        后同步重排触发作业。"""
         owner = _require_root(viewer)
         _require_routine(routine_id, viewer)
-        if payload.name is None and payload.schedule is None and payload.timezone is None:
+        if (
+            payload.name is None
+            and payload.schedule is None
+            and payload.schedule_text is None
+            and payload.timezone is None
+            and payload.window_start is None
+            and payload.window_end is None
+            and payload.auto_run is None
+        ):
             raise HTTPException(
                 status_code=422,
-                detail={"code": "nothing_to_update", "message": "没传要改的东西：名字或时间至少传一个"},
+                detail={"code": "nothing_to_update", "message": "没传要改的东西：名字、时间、窗口或手动自动至少传一个"},
             )
+        schedule = payload.schedule
+        schedule_description = ""
+        if payload.schedule_text is not None and (payload.schedule_text or "").strip():
+            try:
+                parsed = parse_natural_schedule(payload.schedule_text)
+            except ValueError as exc:
+                raise HTTPException(
+                    status_code=422,
+                    detail={"code": "bad_schedule_text", "message": str(exc)},
+                )
+            schedule = parsed["cron"]
+            schedule_description = parsed["description"]
         try:
             updated = _store().update_routine_details(
                 routine_id,
                 name=payload.name,
-                schedule=payload.schedule,
+                schedule=schedule,
                 timezone_name=payload.timezone,
+                window_start=payload.window_start,
+                window_end=payload.window_end,
+                auto_run=payload.auto_run,
             )
         except RoutineError as exc:
             raise _http_error(exc)
@@ -333,17 +444,34 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                     for field, value in (
                         ("name", payload.name),
                         ("schedule", payload.schedule),
+                        ("schedule_text", payload.schedule_text),
                         ("timezone", payload.timezone),
+                        ("window_start", payload.window_start),
+                        ("window_end", payload.window_end),
+                        ("auto_run", payload.auto_run),
                     )
                     if value is not None
                 ],
             },
             correlation_id=routine_id,
         )
-        return {"routine": updated}
+        # 能力阶段：改时间/窗口/手动自动后同步重排触发作业。
+        if updated.get("trigger_type") == TRIGGER_SCHEDULE and (
+            schedule is not None
+            or payload.timezone is not None
+            or payload.window_start is not None
+            or payload.window_end is not None
+            or payload.auto_run is not None
+        ):
+            _sync_routine_fire(request, updated)
+        body: Dict[str, Any] = {"routine": updated}
+        if schedule_description:
+            body["schedule_description"] = schedule_description
+        return body
 
     @router.post("/{routine_id}/enable")
-    def enable_routine(routine_id: str, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+    def enable_routine(routine_id: str, request: Request,
+                       viewer: Any = Depends(dependency)) -> Dict[str, Any]:
         owner = _require_root(viewer)
         routine = _require_routine(routine_id, viewer)
         try:
@@ -360,10 +488,14 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             details={"routine_id": routine_id},
             correlation_id=routine_id,
         )
+        # 能力阶段：重新打开后即排触发作业（无托管排程器时启动播种补排）。
+        if updated.get("trigger_type") == TRIGGER_SCHEDULE:
+            _sync_routine_fire(request, updated)
         return {"routine": updated}
 
     @router.post("/{routine_id}/disable")
-    def disable_routine(routine_id: str, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+    def disable_routine(routine_id: str, request: Request,
+                        viewer: Any = Depends(dependency)) -> Dict[str, Any]:
         owner = _require_root(viewer)
         _require_routine(routine_id, viewer)
         try:
@@ -377,6 +509,8 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             details={"routine_id": routine_id},
             correlation_id=routine_id,
         )
+        # 能力阶段：停用即取消待触发作业（触发作业本身也会因 enabled=0 跳过）。
+        _sync_routine_fire(request, updated, cancel_only=True)
         return {"routine": updated}
 
     @router.post("/{routine_id}/run")
@@ -402,7 +536,8 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         return {"run": record, "routine": _store().get_routine(routine_id)}
 
     @router.delete("/{routine_id}")
-    def delete_routine(routine_id: str, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+    def delete_routine(routine_id: str, request: Request,
+                       viewer: Any = Depends(dependency)) -> Dict[str, Any]:
         owner = _require_root(viewer)
         _require_routine(routine_id, viewer)
         try:
@@ -416,6 +551,8 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             details={"routine_id": routine_id},
             correlation_id=routine_id,
         )
+        # 能力阶段：删例程即取消其待触发作业（触发作业本身遇已删例程会断链）。
+        _cancel_routine_fire(request, routine_id)
         return {"deleted": True, "routine_id": routine_id}
 
     @router.post("/{routine_id}/webhook/revoke")

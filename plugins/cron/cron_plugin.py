@@ -12,12 +12,19 @@ Capabilities:
 - validate: Validate cron expression
 - next_runs: List next N run times
 - generate: Generate cron expression from parameters
+
+Convergence (capabilities phase, charter decision 4): parsing and
+next-run computation delegate to the canonical ``CronSchedule``
+(``src/tasks/routines.py``, croniter-based, timezone-aware, standard
+day-of-month/day-of-week OR semantics). This plugin no longer keeps a
+second hand-rolled parser (its minute-walk ``next_run`` used AND day
+semantics and had no timezone support). The plugin API is unchanged.
 """
 
 from typing import Dict, Any, Optional, List, Tuple
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
-import calendar
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 from ..plugin_base import (
     BasePlugin,
@@ -169,6 +176,10 @@ class CronPlugin(BasePlugin):
     def parse(self, expression: str) -> CronParseResult:
         """Parse and validate a cron expression.
 
+        Delegates to the canonical ``CronSchedule`` (see module docstring):
+        same 5-field syntax, month/day names, steps and ranges, standard
+        day-of-month/day-of-week OR semantics.
+
         Args:
             expression: Cron expression string (5 fields).
 
@@ -191,46 +202,33 @@ class CronPlugin(BasePlugin):
                 )
             expression = preset_value
 
-        parts = expression.strip().split()
-        if len(parts) != 5:
+        from src.tasks.routines import CronSchedule, RoutineError
+
+        try:
+            sched = CronSchedule(expression)
+        except RoutineError as exc:
             return CronParseResult(
                 expression=expression,
                 fields={},
                 is_valid=False,
-                error=f"Expected 5 fields, got {len(parts)}",
+                error=exc.message,
             )
 
+        raw_fields = str(expression).strip().split()
+        values = {
+            "minute": sorted(sched.minute),
+            "hour": sorted(sched.hour),
+            "day_of_month": sorted(sched.dom),
+            "month": sorted(sched.month),
+            "day_of_week": sorted(sched.dow),
+        }
         fields: Dict[str, CronField] = {}
-
-        for field_name, raw in zip(self.FIELDS, parts):
-            min_val, max_val = self.FIELD_RANGES[field_name]
-
-            try:
-                values, is_wildcard = self._parse_field(raw, min_val, max_val, field_name)
-            except ValueError as e:
-                return CronParseResult(
-                    expression=expression,
-                    fields=fields,
-                    is_valid=False,
-                    error=f"Invalid {field_name} field '{raw}': {e}",
-                )
-
+        for field_name, raw in zip(self.FIELDS, raw_fields):
             fields[field_name] = CronField(
                 field=field_name,
                 raw=raw,
-                values=values,
-                is_wildcard=is_wildcard,
-            )
-
-        # Validate day of week: normalize 7 to 0
-        if "day_of_week" in fields:
-            dow = fields["day_of_week"]
-            normalized = list(set(v % 7 for v in dow.values))
-            fields["day_of_week"] = CronField(
-                field=dow.field,
-                raw=dow.raw,
-                values=sorted(normalized),
-                is_wildcard=dow.is_wildcard,
+                values=values[field_name],
+                is_wildcard=(raw == "*"),
             )
 
         return CronParseResult(
@@ -238,71 +236,6 @@ class CronPlugin(BasePlugin):
             fields=fields,
             is_valid=True,
         )
-
-    def _parse_field(
-        self, raw: str, min_val: int, max_val: int, field_name: str
-    ) -> Tuple[List[int], bool]:
-        """Parse a single cron field.
-
-        Returns:
-            Tuple of (values_list, is_wildcard).
-        """
-        if raw == '*':
-            return list(range(min_val, max_val + 1)), True
-
-        values = set()
-
-        # Split by commas
-        for part in raw.split(','):
-            part = part.strip()
-            if not part:
-                raise ValueError(f"Empty value in list")
-
-            # Check for step value
-            step = 1
-            if '/' in part:
-                range_part, step_str = part.split('/', 1)
-                try:
-                    step = int(step_str)
-                except ValueError:
-                    raise ValueError(f"Invalid step value: {step_str}")
-                if step <= 0:
-                    raise ValueError(f"Step must be positive")
-            else:
-                range_part = part
-
-            # Parse range
-            if '-' in range_part:
-                start_str, end_str = range_part.split('-', 1)
-                try:
-                    start = int(start_str)
-                    end = int(end_str)
-                except ValueError:
-                    raise ValueError(f"Invalid range: {range_part}")
-                if start < min_val or end > max_val:
-                    raise ValueError(
-                        f"Range {start}-{end} out of bounds ({min_val}-{max_val})"
-                    )
-                if start > end:
-                    raise ValueError(f"Start greater than end: {range_part}")
-
-                for v in range(start, end + 1, step):
-                    values.add(v)
-            elif range_part == '*':
-                for v in range(min_val, max_val + 1, step):
-                    values.add(v)
-            else:
-                try:
-                    val = int(range_part)
-                except ValueError:
-                    raise ValueError(f"Invalid value: {range_part}")
-                if val < min_val or val > max_val:
-                    raise ValueError(
-                        f"Value {val} out of bounds ({min_val}-{max_val})"
-                    )
-                values.add(val)
-
-        return sorted(values), False
 
     # ==================== Validation ====================
 
@@ -333,6 +266,10 @@ class CronPlugin(BasePlugin):
     ) -> Optional[datetime]:
         """Calculate the next run time for a cron expression.
 
+        Delegates to the canonical ``CronSchedule.next_after`` (croniter,
+        timezone-aware, standard day OR semantics). Naive ``from_time``
+        is read as UTC; the return value is naive UTC, same as before.
+
         Args:
             expression: Cron expression.
             from_time: Start time (defaults to now).
@@ -343,78 +280,27 @@ class CronPlugin(BasePlugin):
         self._ensure_active()
         self._increment_call_count()
 
-        parsed = self.parse(expression)
-        if not parsed.is_valid:
+        from src.tasks.routines import CronSchedule, RoutineError
+
+        try:
+            sched = CronSchedule(expression)
+        except RoutineError:
             return None
 
         if from_time is None:
-            from_time = datetime.now()
-
-        # Start from the next minute
-        current = from_time.replace(second=0, microsecond=0) + timedelta(minutes=1)
-
-        # Limit search to prevent infinite loop (5 years)
-        max_iterations = 365 * 24 * 60 * 5
-        iterations = 0
-
-        while iterations < max_iterations:
-            iterations += 1
-
-            # Check month
-            if current.month not in parsed.fields["month"].values:
-                # Jump to first day of next valid month
-                if current.month >= 12:
-                    current = current.replace(year=current.year + 1, month=1, day=1,
-                                              hour=0, minute=0)
-                else:
-                    current = current.replace(month=current.month + 1, day=1,
-                                              hour=0, minute=0)
-                continue
-
-            # Check day of month
-            days_in_month = calendar.monthrange(current.year, current.month)[1]
-            if current.day > days_in_month:
-                current = current.replace(month=current.month + 1, day=1,
-                                          hour=0, minute=0)
-                continue
-
-            if current.day not in parsed.fields["day_of_month"].values:
-                current += timedelta(days=1)
-                current = current.replace(hour=0, minute=0)
-                continue
-
-            # Check day of week (Monday=0 in Python weekday, but cron uses Sunday=0)
-            dow = (current.weekday() + 1) % 7  # Convert to 0=Sunday
-            if dow not in parsed.fields["day_of_week"].values:
-                current += timedelta(days=1)
-                current = current.replace(hour=0, minute=0)
-                continue
-
-            # Check hour
-            if current.hour not in parsed.fields["hour"].values:
-                if current.hour >= 23:
-                    current += timedelta(days=1)
-                    current = current.replace(hour=0, minute=0)
-                else:
-                    current = current.replace(hour=current.hour + 1, minute=0)
-                continue
-
-            # Check minute
-            if current.minute not in parsed.fields["minute"].values:
-                if current.minute >= 59:
-                    if current.hour >= 23:
-                        current += timedelta(days=1)
-                        current = current.replace(hour=0, minute=0)
-                    else:
-                        current = current.replace(hour=current.hour + 1, minute=0)
-                else:
-                    current = current.replace(minute=current.minute + 1)
-                continue
-
-            # All fields match!
-            return current
-
-        return None
+            start = datetime.now(timezone.utc)
+            tz: Any = ZoneInfo("UTC")
+        elif from_time.tzinfo is None:
+            start = from_time.replace(tzinfo=timezone.utc)
+            tz = ZoneInfo("UTC")
+        else:
+            start = from_time
+            tz = from_time.tzinfo
+        try:
+            nxt = sched.next_after(start, tz)
+        except RoutineError:
+            return None
+        return nxt.astimezone(timezone.utc).replace(tzinfo=None)
 
     def next_runs(
         self,

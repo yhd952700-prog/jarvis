@@ -83,6 +83,83 @@ ALLOWED_ACTIONS = (ACTION_CHAT_MESSAGE, ACTION_CREATE_PLAN, ACTION_WEB_RESEARCH,
                    ACTION_AGENT_GOAL)
 AUTO_PAUSE_AFTER_FAILURES = 3
 
+#: 执行窗口（能力阶段，宪章决定 ④；Grok routines 语义）：例程只在
+#: 本地时区的 [window_start, window_end) 内执行，默认 08:00–22:00
+#:（Grok 默认窗口）。起止相同表示全天；起始晚于结束表示跨夜窗口
+#:（如 22:00–06:00）。窗口外到点记 skipped，不补做。
+DEFAULT_WINDOW_START = "08:00"
+DEFAULT_WINDOW_END = "22:00"
+
+
+def validate_window(value: Any) -> str:
+    """校验 "HH:MM"（24 小时制）；非法抛 RoutineError(422)。"""
+    text = str(value or "").strip()
+    parts = text.split(":")
+    if len(parts) != 2:
+        raise RoutineError(422, "bad_window", f"执行窗口要写成 HH:MM，例如 08:00，收到：{value!r}")
+    try:
+        hour, minute = int(parts[0]), int(parts[1])
+    except ValueError:
+        raise RoutineError(422, "bad_window", f"执行窗口要写成 HH:MM，例如 08:00，收到：{value!r}") from None
+    if not (0 <= hour <= 23 and 0 <= minute <= 59):
+        raise RoutineError(422, "bad_window", f"执行窗口小时 0–23、分 0–59，收到：{value!r}")
+    return f"{hour:02d}:{minute:02d}"
+
+
+def _window_minutes(value: str) -> int:
+    hour, minute = value.split(":")
+    return int(hour) * 60 + int(minute)
+
+
+def in_execution_window(routine: Dict[str, Any], moment: float) -> bool:
+    """到点时刻（UTC 秒）是否落在例程的执行窗口内（例程自身时区）。
+
+    起止相同 = 全天；起始晚于结束 = 跨夜窗口。窗口字段缺失/非法时
+    按默认窗口计，不让一条坏数据把例程永久拦停。
+    """
+    try:
+        tz = resolve_timezone(str(routine.get("timezone") or "Asia/Shanghai"))
+    except RoutineError:
+        return True
+    start = str(routine.get("window_start") or DEFAULT_WINDOW_START)
+    end = str(routine.get("window_end") or DEFAULT_WINDOW_END)
+    try:
+        start_m = _window_minutes(validate_window(start))
+        end_m = _window_minutes(validate_window(end))
+    except RoutineError:
+        return True
+    if start_m == end_m:
+        return True
+    local = datetime.fromtimestamp(moment, tz=tz)
+    now_m = local.hour * 60 + local.minute
+    if start_m < end_m:
+        return start_m <= now_m < end_m
+    return now_m >= start_m or now_m < end_m
+
+
+#: 例程定时触发心跳（能力阶段）：最近一次触发作业的落点，供
+#: /v1/ready 的例程检查项读取。托管排程器与网关同进程时模块级
+#: 共享即够用；非托管进程不写它，探针跳过该项、不臆造状态。
+ROUTINE_FIRE_HEARTBEAT: Dict[str, Any] = {
+    "last_fire_at": None,
+    "last_routine_id": None,
+    "last_status": None,
+    "fired_count": 0,
+}
+
+
+def record_routine_fire_heartbeat(routine_id: str, status: str,
+                                  moment: Optional[float] = None) -> None:
+    """记一次例程触发（任何终态：执行/跳过/待审批都算触发已发生）。"""
+    ROUTINE_FIRE_HEARTBEAT["last_fire_at"] = float(
+        moment if moment is not None else time.time()
+    )
+    ROUTINE_FIRE_HEARTBEAT["last_routine_id"] = str(routine_id)
+    ROUTINE_FIRE_HEARTBEAT["last_status"] = str(status)
+    ROUTINE_FIRE_HEARTBEAT["fired_count"] = int(
+        ROUTINE_FIRE_HEARTBEAT.get("fired_count") or 0
+    ) + 1
+
 PLAN_ROLES = ("captain", "researcher", "organizer", "reminder", "coder")
 
 
@@ -324,6 +401,9 @@ CREATE TABLE IF NOT EXISTS routines (
     enabled              INTEGER NOT NULL DEFAULT 1,
     auto_paused          INTEGER NOT NULL DEFAULT 0,
     consecutive_failures INTEGER NOT NULL DEFAULT 0,
+    window_start         TEXT NOT NULL DEFAULT '08:00',
+    window_end           TEXT NOT NULL DEFAULT '22:00',
+    auto_run             INTEGER NOT NULL DEFAULT 1,
     last_run_at          REAL,
     next_run_at          REAL,
     created_at           REAL NOT NULL,
@@ -424,6 +504,19 @@ class RoutineStore:
                 self._conn.execute(
                     "ALTER TABLE routines ADD COLUMN trigger_config_json TEXT NOT NULL DEFAULT '{}'"
                 )
+            # 能力阶段（宪章决定 ④）：执行窗口 + 手动/自动开关。旧库补列。
+            if "window_start" not in cols:
+                self._conn.execute(
+                    "ALTER TABLE routines ADD COLUMN window_start TEXT NOT NULL DEFAULT '08:00'"
+                )
+            if "window_end" not in cols:
+                self._conn.execute(
+                    "ALTER TABLE routines ADD COLUMN window_end TEXT NOT NULL DEFAULT '22:00'"
+                )
+            if "auto_run" not in cols:
+                self._conn.execute(
+                    "ALTER TABLE routines ADD COLUMN auto_run INTEGER NOT NULL DEFAULT 1"
+                )
             self._conn.commit()
 
     def close(self) -> None:
@@ -444,8 +537,13 @@ class RoutineStore:
                        first_run_pending: bool = False,
                        source: str = "",
                        agent_bot: str = "",
-                       trigger_config: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                       trigger_config: Optional[Dict[str, Any]] = None,
+                       window_start: str = DEFAULT_WINDOW_START,
+                       window_end: str = DEFAULT_WINDOW_END,
+                       auto_run: bool = True) -> Dict[str, Any]:
         trigger_config = validate_trigger_config(trigger_type, trigger_config or {})
+        window_start = validate_window(window_start)
+        window_end = validate_window(window_end)
         routine_id = _new_id("routine")
         now = time.time()
         next_run: Optional[float] = None
@@ -467,14 +565,16 @@ class RoutineStore:
                 " action_text, agent_bot, trigger_config_json, plan_title, plan_goal,"
                 " plan_steps_json, enabled,"
                 " auto_paused, consecutive_failures, last_run_at, next_run_at,"
-                " created_at, updated_at, first_run_pending, source)"
-                " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,0,0,NULL,?,?,?,?,?)",
+                " created_at, updated_at, first_run_pending, source,"
+                " window_start, window_end, auto_run)"
+                " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,0,0,NULL,?,?,?,?,?,?,?,?)",
                 (
                     routine_id, name, owner_account_id, created_by, trigger_type,
                     schedule, timezone_name, secret_hash, action_kind, action_text,
                     str(agent_bot or ""), _dumps(trigger_config),
                     plan_title, plan_goal, _dumps(list(plan_steps)), next_run, now, now,
                     1 if first_run_pending else 0, source,
+                    window_start, window_end, 1 if auto_run else 0,
                 ),
             )
             self._conn.commit()
@@ -498,6 +598,7 @@ class RoutineStore:
             item["enabled"] = bool(item["enabled"])
             item["auto_paused"] = bool(item["auto_paused"])
             item["first_run_pending"] = bool(item.get("first_run_pending") or 0)
+            item["auto_run"] = bool(item.get("auto_run", 1))
             item.pop("webhook_secret_hash", None)
             items.append(item)
         return items
@@ -515,6 +616,7 @@ class RoutineStore:
         item["enabled"] = bool(item["enabled"])
         item["auto_paused"] = bool(item["auto_paused"])
         item["first_run_pending"] = bool(item.get("first_run_pending") or 0)
+        item["auto_run"] = bool(item.get("auto_run", 1))
         # 密钥只存哈希，永不外泄。
         item.pop("webhook_secret_hash", None)
         return item
@@ -545,6 +647,7 @@ class RoutineStore:
             item["enabled"] = bool(item["enabled"])
             item["auto_paused"] = bool(item["auto_paused"])
             item["first_run_pending"] = bool(item.get("first_run_pending") or 0)
+            item["auto_run"] = bool(item.get("auto_run", 1))
             item.pop("webhook_secret_hash", None)
             items.append(item)
         return items
@@ -590,6 +693,7 @@ class RoutineStore:
             "action_text", "plan_title", "plan_goal", "plan_steps_json",
             "enabled", "auto_paused", "consecutive_failures",
             "last_run_at", "next_run_at", "first_run_pending", "source",
+            "window_start", "window_end", "auto_run",
         }
         sets: List[str] = ["updated_at=?"]
         params: List[Any] = [time.time()]
@@ -622,13 +726,17 @@ class RoutineStore:
 
     def update_routine_details(self, routine_id: str, *, name: Optional[str] = None,
                                schedule: Optional[str] = None,
-                               timezone_name: Optional[str] = None) -> Dict[str, Any]:
-        """改名 / 改执行时间（例程改名、改时间两项）。
+                               timezone_name: Optional[str] = None,
+                               window_start: Optional[str] = None,
+                               window_end: Optional[str] = None,
+                               auto_run: Optional[bool] = None) -> Dict[str, Any]:
+        """改名 / 改执行时间 / 改窗口 / 改手动自动（例程改名、改时间两项）。
 
         改名只改名字，别的都不动；改时间只对定时例程有效（webhook 例程
         没有定时，改不了时间），新时间要过 cron 校验，下次到点按新时间
         从现在重算。开关、失败计数、自动暂停、运行记录原样不动；错过规则
         （decide_missed_run）照旧按新的 cron 与新的下次到点走。
+        窗口与手动/自动开关对所有触发类型有效（窗口只约束定时到点）。
         """
         routine = self.get_routine(routine_id)
         if routine is None:
@@ -641,6 +749,12 @@ class RoutineStore:
             if len(new_name) > 200:
                 raise RoutineError(422, "name_too_long", "例程名字最多 200 个字")
             fields["name"] = new_name
+        if window_start is not None:
+            fields["window_start"] = validate_window(window_start)
+        if window_end is not None:
+            fields["window_end"] = validate_window(window_end)
+        if auto_run is not None:
+            fields["auto_run"] = 1 if auto_run else 0
         if schedule is not None or timezone_name is not None:
             if routine.get("trigger_type") != TRIGGER_SCHEDULE:
                 raise RoutineError(
@@ -1293,10 +1407,10 @@ class RoutineRunner:
         """跑所有到点的定时例程，返回本次的运行记录。
 
         错过规则（见模块头）：只错过一次的补做一次并注明“补做”；
-        过期或连续错过多次的记跳过、不补做。
+        过期或连续错过多次的记跳过、不补做。窗口外到点与手动模式
+        同样记一条、不执行（见 ``_fire_one``）。
         """
         moment = float(now if now is not None else time.time())
-        paused_all = self.store.get_paused_all()
         results: List[Dict[str, Any]] = []
         for routine in self.store.list_routines(limit=500):
             if routine["trigger_type"] != TRIGGER_SCHEDULE:
@@ -1304,25 +1418,65 @@ class RoutineRunner:
             next_run = routine.get("next_run_at")
             if next_run is None or float(next_run) > moment:
                 continue
-            if not routine["enabled"]:
-                continue
-            if paused_all:
-                results.append(
-                    self._record_skipped(routine, moment, "全局暂停")
-                )
+            record = self._fire_one(routine, moment)
+            if record is not None:
+                results.append(record)
                 self._advance_next_run(routine, moment)
-                continue
-            decision = decide_missed_run(routine, moment)
-            if decision == "skip":
-                results.append(
-                    self._record_skipped(routine, moment, "连续错过多次，已跳过，不补做")
-                )
-                self._advance_next_run(routine, moment)
-                continue
-            reason = "补做（上次到点错过了）" if decision == "catch_up_once" else ""
-            results.append(self.run_once(routine, trigger="schedule", now=moment, reason=reason))
-            self._advance_next_run(routine, moment)
         return results
+
+    def _fire_one(self, routine: Dict[str, Any], moment: float) -> Optional[Dict[str, Any]]:
+        """一条到点例程的触发判定 + 执行（能力阶段，轮询扫与调度器
+        作业共用同一入口，口径不再分叉）。
+
+        返回运行记录；停用（enabled=0）的返回 None（不推进下次到点，
+        保持旧口径）。窗口用**执行时刻**（moment）判定：窗口约束的是
+        “例程在几点可以跑”，不是“到点本身几点”——晚触发 1 分钟刚好
+        跨进窗口时应当跑（8 点简报到点 07:59、执行 08:00 即此例）；
+        错过多久能补做仍由错过规则单独决定。
+        """
+        if not routine.get("enabled"):
+            return None
+        if self.store.get_paused_all():
+            record = self._record_skipped(routine, moment, "全局暂停")
+            record_routine_fire_heartbeat(str(routine["routine_id"]), "skipped", moment)
+            return record
+        decision = decide_missed_run(routine, moment)
+        if decision == "skip":
+            record = self._record_skipped(routine, moment, "连续错过多次，已跳过，不补做")
+            record_routine_fire_heartbeat(str(routine["routine_id"]), "skipped", moment)
+            return record
+        if not in_execution_window(routine, moment):
+            start = str(routine.get("window_start") or DEFAULT_WINDOW_START)
+            end = str(routine.get("window_end") or DEFAULT_WINDOW_END)
+            record = self._record_skipped(
+                routine, moment, f"不在执行窗口内（{start}–{end}）"
+            )
+            record_routine_fire_heartbeat(str(routine["routine_id"]), "skipped", moment)
+            return record
+        if not routine.get("auto_run", True):
+            record = self.store.record_run(
+                routine_id=str(routine["routine_id"]),
+                trigger="schedule",
+                reason="定时到点（手动模式，等批准）",
+                status="awaiting_approval",
+                result_text="到点了，手动模式不自动执行：去例程页点「手动跑一次」批准执行。",
+                started_at=moment,
+                ended_at=moment,
+            )
+            name = routine.get("name") or str(routine["routine_id"])
+            notify_chat(
+                f"例程「{name}」到点了（手动模式），去例程页点「手动跑一次」批准执行。"
+            )
+            record_routine_fire_heartbeat(
+                str(routine["routine_id"]), "awaiting_approval", moment
+            )
+            return record
+        reason = "补做（上次到点错过了）" if decision == "catch_up_once" else ""
+        record = self.run_once(routine, trigger="schedule", now=moment, reason=reason)
+        record_routine_fire_heartbeat(
+            str(routine["routine_id"]), str(record.get("status") or ""), moment
+        )
+        return record
 
     def _advance_next_run(self, routine: Dict[str, Any], moment: float) -> None:
         """把下一次到点推到未来。停机久了不补跑：直接跳到下一次。"""
@@ -1638,6 +1792,117 @@ class RoutineRunner:
                 int(out.get("tokens_used") or 0),
             )
         raise RoutineError(422, "bad_action", f"不认识的例程动作：{kind!r}")
+
+
+def next_routine_fire(routine: Dict[str, Any], *, after: Optional[float] = None) -> Optional[float]:
+    """下一次到点（UTC 秒）；表达式/时区非法时返回 None（不抛错）。"""
+    try:
+        cron = CronSchedule(str(routine.get("schedule") or ""))
+        tz = resolve_timezone(str(routine.get("timezone") or "Asia/Shanghai"))
+        moment = datetime.fromtimestamp(
+            after if after is not None else time.time(), tz=timezone.utc
+        )
+        return cron.next_after(moment, tz).timestamp()
+    except RoutineError:
+        return None
+
+
+def fire_scheduled_routine(store: "RoutineStore", routine_id: str, occurrence: float,
+                           *, now: Optional[float] = None,
+                           runner: Optional["RoutineRunner"] = None) -> Dict[str, Any]:
+    """LocalScheduler 作业 ``jarvis.routine.fire`` 的执行体（能力阶段）。
+
+    一条作业只对一个到点负责：先核对例程当前的 ``next_run_at`` 是否
+    仍等于作业携带的到点——改时间/改名后旧作业即过期（``stale``），
+    不执行；再用 ``claim_trigger_fire`` 认领本次到点，同一 (例程, 到点)
+    只触发一次，崩溃重试不重发（重试时若下次到点还没推进，由本次
+    补推进，不重跑动作）；最后走 ``RoutineRunner._fire_one``（窗口/
+    手动/错过口径与轮询扫同一份），并推进下次到点。
+
+    动作本身的异常由 ``run_once`` 内部记失败运行；这里只在存储层
+    出错时抛错，交给 LocalScheduler 重试/死信。
+    """
+    moment = float(now if now is not None else time.time())
+    occurrence = float(occurrence)
+    routine = store.get_routine(routine_id)
+    if routine is None:
+        return {"status": "gone", "routine_id": routine_id}
+    if routine.get("trigger_type") != TRIGGER_SCHEDULE:
+        return {"status": "not_schedule", "routine_id": routine_id}
+    expected = routine.get("next_run_at")
+    if expected is None or abs(float(expected) - occurrence) > 1.0:
+        return {
+            "status": "stale",
+            "routine_id": routine_id,
+            "occurrence": occurrence,
+            "next_run_at": expected,
+        }
+    runner = runner or RoutineRunner(store)
+    if not store.claim_trigger_fire(routine_id, f"schedule:{occurrence:.0f}"):
+        current = store.get_routine(routine_id)
+        if (
+            current is not None
+            and current.get("next_run_at") is not None
+            and abs(float(current["next_run_at"]) - occurrence) <= 1.0
+        ):
+            runner._advance_next_run(current, moment)
+            return {"status": "already_fired", "routine_id": routine_id, "advanced": True}
+        return {"status": "already_fired", "routine_id": routine_id, "advanced": False}
+    record = runner._fire_one(routine, moment)
+    # 停用也推进：否则下次到点仍是这次，作业链会原地空转。下次到点
+    # 必须晚于本次到点——用 occurrence 作下限，防调度器时钟与墙钟有
+    # 偏差时 next_after(now) 算回本次到点、续排撞上正在跑的作业行
+    #（作业键含到点时间戳，撞键会被幂等去重吃掉、断链）。
+    runner._advance_next_run(routine, max(moment, occurrence))
+    return {
+        "status": str(record.get("status")) if record else "skipped_disabled",
+        "routine_id": routine_id,
+        "occurrence": occurrence,
+        "run": record,
+    }
+
+
+#: LocalScheduler 作业名（注册见 ``src/tasks/local_handlers.py``）。
+ROUTINE_FIRE_JOB = "jarvis.routine.fire"
+ROUTINE_FIRE_KEY_PREFIX = "jarvis.routine.fire"
+
+
+def routine_fire_job_key(routine_id: str, occurrence: float) -> str:
+    """触发作业的幂等键：同一 (例程, 到点) 只有一个活动作业。"""
+    return f"{ROUTINE_FIRE_KEY_PREFIX}:{routine_id}:{float(occurrence):.0f}"
+
+
+def enqueue_routine_fire(scheduler: Any, routine: Dict[str, Any], *,
+                         run_at: Optional[float] = None) -> Optional[int]:
+    """为一条定时例程排下一次触发作业，返回 job id；排不上返回 None。
+
+    ``scheduler`` 只需有 ``enqueue`` 方法（LocalScheduler 或测试替身，
+    不在此导入 local_scheduler，避免循环依赖）。``run_at`` 不传时按
+    例程当前的 ``next_run_at`` 排（建例程/改时间后的首次排队）。
+    """
+    if routine.get("trigger_type") != TRIGGER_SCHEDULE:
+        return None
+    target = run_at if run_at is not None else routine.get("next_run_at")
+    if target is None:
+        target = next_routine_fire(routine)
+    if target is None:
+        return None
+    try:
+        return int(scheduler.enqueue(
+            ROUTINE_FIRE_JOB,
+            run_at=datetime.fromtimestamp(float(target), tz=timezone.utc),
+            job_key=routine_fire_job_key(str(routine["routine_id"]), float(target)),
+            payload={
+                "routine_id": str(routine["routine_id"]),
+                "occurrence": float(target),
+            },
+        ))
+    except Exception:  # noqa: BLE001 - 排不上不阻断建例程，启动播种会补排
+        logger.warning(
+            "routine fire job enqueue failed: %s", routine.get("routine_id"),
+            exc_info=True,
+        )
+        return None
 
 
 def generate_webhook_secret() -> str:

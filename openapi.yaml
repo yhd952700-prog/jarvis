@@ -4180,6 +4180,10 @@ components:
           maxLength: 200
           title: Agent Bot
           type: string
+        auto_run:
+          default: true
+          title: Auto Run
+          type: boolean
         confirm_duplicate:
           default: false
           title: Confirm Duplicate
@@ -4210,6 +4214,11 @@ components:
           maxLength: 100
           title: Schedule
           type: string
+        schedule_text:
+          default: ''
+          maxLength: 200
+          title: Schedule Text
+          type: string
         timezone:
           default: Asia/Shanghai
           maxLength: 100
@@ -4224,6 +4233,16 @@ components:
           minLength: 1
           title: Trigger Type
           type: string
+        window_end:
+          default: '22:00'
+          maxLength: 5
+          title: Window End
+          type: string
+        window_start:
+          default: 08:00
+          maxLength: 5
+          title: Window Start
+          type: string
       required:
       - name
       - trigger_type
@@ -4231,8 +4250,13 @@ components:
       title: RoutineCreateRequest
       type: object
     RoutineUpdateRequest:
-      description: 改名 / 改时间：两个字段都可选，只改传了的；一个都不传 422。
+      description: 改名 / 改时间 / 改窗口 / 改手动自动：传了的才改，一个都不传 422。
       properties:
+        auto_run:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Auto Run
         name:
           anyOf:
           - type: string
@@ -4243,11 +4267,26 @@ components:
           - type: string
           - type: 'null'
           title: Schedule
+        schedule_text:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Schedule Text
         timezone:
           anyOf:
           - type: string
           - type: 'null'
           title: Timezone
+        window_end:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Window End
+        window_start:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Window Start
       title: RoutineUpdateRequest
       type: object
     RunRequest:
@@ -39311,11 +39350,13 @@ paths:
       tags:
       - routines
     patch:
-      description: '改名 / 改时间：改名真的存库；改时间只对定时例程有效，新时间
+      description: '改名 / 改时间 / 改窗口 / 改手动自动：改名真的存库；改时间只对
 
-        过 cron 校验，下次到点按新时间从现在重算；开关、失败计数、运行
+        定时例程有效，新时间过 cron 校验，下次到点按新时间从现在重算；
 
-        记录、错过规则都不动。'
+        开关、失败计数、运行记录、错过规则都不动。改时间/窗口/手动自动
+
+        后同步重排触发作业。'
       operationId: update_routine_v1_routines__routine_id__patch
       parameters:
       - in: path
@@ -39683,6 +39724,190 @@ paths:
       summary: Rotate Webhook
       tags:
       - routines
+  /v1/scheduler/dead-letters:
+    get:
+      operationId: list_dead_letters_v1_scheduler_dead_letters_get
+      parameters:
+      - in: query
+        name: limit
+        required: false
+        schema:
+          default: 100
+          maximum: 500
+          minimum: 1
+          title: Limit
+          type: integer
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response List Dead Letters V1 Scheduler Dead Letters Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: List Dead Letters
+      tags:
+      - scheduler
+  /v1/scheduler/jobs:
+    get:
+      operationId: list_scheduler_jobs_v1_scheduler_jobs_get
+      parameters:
+      - in: query
+        name: status
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Status
+      - in: query
+        name: limit
+        required: false
+        schema:
+          default: 100
+          maximum: 500
+          minimum: 1
+          title: Limit
+          type: integer
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response List Scheduler Jobs V1 Scheduler Jobs Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: List Scheduler Jobs
+      tags:
+      - scheduler
+  /v1/scheduler/jobs/{job_id}:
+    get:
+      operationId: get_scheduler_job_v1_scheduler_jobs__job_id__get
+      parameters:
+      - in: path
+        name: job_id
+        required: true
+        schema:
+          title: Job Id
+          type: integer
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Get Scheduler Job V1 Scheduler Jobs  Job Id  Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Get Scheduler Job
+      tags:
+      - scheduler
+  /v1/scheduler/stats:
+    get:
+      operationId: scheduler_stats_v1_scheduler_stats_get
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Scheduler Stats V1 Scheduler Stats Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Scheduler Stats
+      tags:
+      - scheduler
   /v1/selfmod/proposals:
     get:
       description: 自改提案列表（Owner 专属）。

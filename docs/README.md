@@ -171,7 +171,7 @@ docs/
 | [`faq.md`](faq.md) | 常见问题（面向用户，Windows 安装版 0.1.1 实测行为） |
 | [`test-isolation-gap.md`](test-isolation-gap.md) | 缺陷说明：`JARVIS_DATA_DIR` 不足以隔离测试数据（待打包线处理） |
 
-### 4.2 根级设计与决策（55）
+### 4.2 根级设计与决策（62）
 
 | 文件 | 说明 |
 |---|---|
@@ -223,6 +223,7 @@ docs/
 | [`TROUBLESHOOTING-USER-20261108.md`](TROUBLESHOOTING-USER-20261108.md) | 用户故障处置手册 v0.1.1（按撞上概率排序；推演项已标注） |
 | [`SBOM-LICENSE-COMPLIANCE-REPORT.md`](SBOM-LICENSE-COMPLIANCE-REPORT.md) | SBOM 与许可证合规报告（0.1.1，附 `compliance/` 原始证据） |
 | [`WINDOWS-COMPAT-DPI-AUDIT-2026-11-08.md`](WINDOWS-COMPAT-DPI-AUDIT-2026-11-08.md) | Windows 兼容性与高 DPI 只读审计（证据见 `dpi-evidence/`） |
+| [`SCHEDULER.md`](SCHEDULER.md) | 真调度器：cron → 到时触发 → 执行例程/提醒 → 记录可查 → 失败重试/告警（能力阶段，宪章决定 ④；唯一调度器） |
 | [`audit/findings-architecture.md`](audit/findings-architecture.md) | 架构域只读深度体检（2026-11-08；证据强度与边界见文首） |
 | [`audit/findings-ops.md`](audit/findings-ops.md) | 运维域只读深度体检（2026-11-08；含启动/停止/备份/升级链路核对） |
 | [`audit/findings-deps-license.md`](audit/findings-deps-license.md) | 依赖与许可域只读体检（2026-11-08） |

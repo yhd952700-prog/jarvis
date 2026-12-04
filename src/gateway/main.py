@@ -2336,78 +2336,23 @@ async def lifespan(app: FastAPI):
     _sched_thread.start()
     app.state.scheduler_host_thread = _sched_thread
 
-    # R5-5 F-5：例程 tick 心跳状态（/v1/ready 的 routines_tick 检查项唯一
-    # 事实来源）。tick 线程每轮更新；线程只写、探针只读，锁只保计数递增。
-    app.state.routines_tick_state = {
-        "started_at": time.time(),
-        "started_monotonic": time.monotonic(),
-        "digest_done_at": None,
-        "last_tick_at": None,
-        "last_tick_monotonic": None,
-        "tick_count": 0,
-        "last_run_due_at": None,
-        "last_fired": 0,
-        "last_error": None,
-        "last_error_at": None,
-    }
-    app.state.routines_tick_state_lock = threading.Lock()
+    # 能力阶段（宪章决定 ④）：定时例程不再由网关 60 秒轮询线程触发，
+    # 改由 LocalScheduler 的 jarvis.routine.fire 作业逐条到点触发（持久
+    # 队列、重试/死信、单跑者锁）。轮询线程已删除；开机错过例程汇总
+    # （R4 F-9061）改在启动段直调一次，去重在 routines 侧落盘认领。
+    try:
+        from src.tasks.routines import send_missed_routines_digest
 
-    def _routines_tick() -> None:
-        """例程到点检查：每 60 秒跑一次到点的定时例程。
+        _missed_digest = send_missed_routines_digest()
+        if _missed_digest.get("status") == "digested":
+            logger.info(
+                "开机错过例程汇总已发送：%s 条（occurrence=%s）",
+                _missed_digest.get("count"),
+                _missed_digest.get("occurrence"),
+            )
+    except Exception:  # noqa: BLE001 - 汇总失败不能阻断网关启动
+        logger.exception("missed routines digest failed")
 
-        守护线程，永不抛错拖垮网关；例程本身的失败记在运行记录里，
-        不在这里重试。停机期间错过的到点不补跑（run_due 只跑一次并跳到下一次）。
-        S3-5: 关停信号置位即退出 —— 此前是无条件 ``while True``，应用关停后
-        线程仍会周期性首触会话存储单例（``get_conversation_store()``），
-        在多实例/测试进程里落进后来者的数据目录建库。
-        R5-5 F-5：每轮更新 app.state.routines_tick_state 心跳；开机汇总
-        若卡住，循环首轮迟迟不来，心跳同样能暴露（线程活着、tick 不动）。
-        """
-        # R4 F-9061：开机先发一次错过例程汇总（与提醒汇总同形），恰好一条；
-        # 错过例程本身的补做/跳过仍由 run_due 的错过规则决定，这里只通知。
-        # 去重在 routines 侧落盘认领，重启不重发；汇总失败不阻断 tick。
-        try:
-            from src.tasks.routines import send_missed_routines_digest
-
-            _missed_digest = send_missed_routines_digest()
-            if _missed_digest.get("status") == "digested":
-                logger.info(
-                    "开机错过例程汇总已发送：%s 条（occurrence=%s）",
-                    _missed_digest.get("count"),
-                    _missed_digest.get("occurrence"),
-                )
-        except Exception:  # noqa: BLE001 - 汇总失败不能阻断例程 tick
-            logger.exception("missed routines digest failed")
-        with app.state.routines_tick_state_lock:
-            app.state.routines_tick_state["digest_done_at"] = time.time()
-        while not app.state.background_stop.wait(60):
-            _tick_now = time.time()
-            _tick_mono = time.monotonic()
-            with app.state.routines_tick_state_lock:
-                _st = app.state.routines_tick_state
-                _st["tick_count"] += 1
-                _st["last_tick_at"] = _tick_now
-                _st["last_tick_monotonic"] = _tick_mono
-            try:
-                from src.tasks.routines import RoutineRunner
-
-                _fired = RoutineRunner().run_due()
-                with app.state.routines_tick_state_lock:
-                    _st = app.state.routines_tick_state
-                    _st["last_run_due_at"] = _tick_now
-                    _st["last_fired"] = len(_fired or [])
-            except Exception as exc:  # noqa: BLE001 - tick 失败只记日志，下轮继续
-                with app.state.routines_tick_state_lock:
-                    _st = app.state.routines_tick_state
-                    _st["last_error"] = f"{type(exc).__name__}: {exc}"
-                    _st["last_error_at"] = _tick_now
-                logger.exception("routines tick failed")
-
-    _routines_thread = threading.Thread(
-        target=_routines_tick, name="routines-tick", daemon=True
-    )
-    _routines_thread.start()
-    app.state.routines_tick_thread = _routines_thread
     _warm_thread = threading.Thread(
         target=_deferred_background, name="chat-stack-warmup", daemon=True
     )
@@ -3455,6 +3400,10 @@ def get_app() -> FastAPI:
     from .routines import build_router as _build_routine_router
 
     app.include_router(_build_routine_router(_workflow_viewer))
+    # 调度器查询面（能力阶段，宪章决定 ④）：执行记录可查，鉴权在端点内做。
+    from .scheduler_status import build_router as _build_scheduler_status_router
+
+    app.include_router(_build_scheduler_status_router(_workflow_viewer))
     # 示教模式（S3-2 TEACH）：录制 → 草案 → 确认成例程，鉴权在端点内做。
     from .teach import build_router as _build_teach_router
 

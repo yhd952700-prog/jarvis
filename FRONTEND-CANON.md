@@ -296,3 +296,10 @@
 - **变更**：后端新增 4 个网关路由模块（`src/gateway/approvals_center.py` 审批聚合 + 三档语义、`usage_summary.py` 用量汇总、`verification.py` 验证清单、`inbox.py` 收件箱），挂载于 `src/gateway/main.py`；`console-src/` 重做 Workbench（Bot 列表即导航 + New Bot 弹窗 + 默认两栏 + 320px 详情窗格按需滑入 + 流内审批卡三档）并新增 Approvals / Routines / Usage / Verification / Inbox 五面（registry.ts 注册），Settings 页新增「Vault（凭据库）」正名一节；经 stage 管线重建并 promote 到 `console/`（assets 30 → 35，5 个新分块；文件数 59 → 64）。
 - **签章**：随变更重签（64 文件，指纹 `f7f28f52030fec91…`，原 `4db179d226df7083…`），`api_contract=1`、`frontend_version=0.6.0-a3` 沿用。注：首签指纹 `c197672b76cbba0a…` 为前端重做直出版；收口复核发现重做误删主题叠加层钩子（`wb-workspace-btn` / `wb-dot`），按旧版原样恢复（品牌钮、Bot 行圆点、Bot 行 `wb-bot` 类、我的空间列表）后二次重签为本指纹。
 - **验证**：`check_frontend_guardrails.py all --strict` 五项全 PASS（首签时 dom 项 FAIL 两组，钩子恢复后复跑全过）；`verify_openapi_contract.py` PASS（711 paths，0 ghosts，0 missing；重生成前 17 条缺失均为本阶段新增路由）；后端 4 模块新测试 38 项 + 邻域过滤扫全过；ContractFixtures 12 个隐藏 span 在位。
+
+### 2026-12-04 · 能力阶段真调度器：Routines 页加自然语言时间 + 执行窗口 + 手动/自动
+
+- **来源**：能力阶段宪章决定 ④ 第一项（分支 jarvis-capabilities；父 HEAD b3d66c98）。执行记录在仓库外 `upgrade3-evidence/closing/rebuild/CAPABILITIES-PHASE-JOURNAL.md`。
+- **变更**：仅 `console-src/src/pages/Routines.tsx`——新建表单加自然语言时间输入（优先于 cron）、执行窗口起止、自动运行开关；行展示真实模式标签（已停用 / 手动 / 自动）与窗口；启用/停用与改手动/改自动分开；“改时间/窗口”行 PATCH `schedule_text` + 窗口。经 stage 管线重建并 promote 到 `console/`（文件数 64 不变；全部 chunk 哈希随重建刷新，Routines 分块含 `schedule_text` / `window_start` / `auto_run`）。
+- **签章**：随变更重签（64 文件，指纹 `b44b61de04b89e7…`，原 `f7f28f52030fec91…`），`api_contract=1`、`frontend_version=0.6.0-a3` 沿用。
+- **验证**：`check_frontend_guardrails.py all --strict` 五项全 PASS；`verify_openapi_contract.py` PASS（715 paths，0 ghosts，0 missing；新增 4 条 `/v1/scheduler/*` 路由）；烟测 `tests/test_scheduler_smoke.py` 29 项全过。

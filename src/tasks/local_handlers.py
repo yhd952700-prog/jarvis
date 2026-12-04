@@ -48,6 +48,7 @@ from src.tasks.reminders import (
     REMINDER_FIRE_JOB,
     get_reminder_service,
 )
+from src.tasks.routines import ROUTINE_FIRE_JOB
 from src.upgrade.update_check import register_update_check_job, seed_update_check_job
 
 AuditSink = Callable[[str, str, Dict[str, Any]], None]
@@ -395,6 +396,61 @@ def routine_triggers_interval_seconds() -> float:
     return value
 
 
+async def routine_fire(
+    scheduler: LocalScheduler,
+    routine_id: str,
+    occurrence: float,
+    **_: Any,
+) -> Dict[str, Any]:
+    """跑一次例程定时触发作业，并链下一次到点（能力阶段，宪章决定 ④）。
+
+    执行体在 ``src/tasks/routines.py::fire_scheduled_routine``（认领去重/
+    窗口/手动/错过口径都在那）；这里只负责跑完后按新的 ``next_run_at``
+    续排下一次。例程已删时断链，不再续排。
+    """
+    from src.tasks.routines import (
+        TRIGGER_SCHEDULE,
+        enqueue_routine_fire,
+        fire_scheduled_routine,
+        get_routine_store,
+    )
+
+    store = get_routine_store()
+    result = await asyncio.to_thread(
+        fire_scheduled_routine, store, str(routine_id), float(occurrence)
+    )
+    routine = store.get_routine(str(routine_id))
+    if routine is not None and routine.get("trigger_type") == TRIGGER_SCHEDULE:
+        enqueue_routine_fire(scheduler, routine)
+    return result
+
+
+def seed_routine_fire_jobs(scheduler: LocalScheduler) -> int:
+    """启动播种：为每条启用的定时例程排下一次触发作业（幂等）。
+
+    失败隔离与情报周报同口径：例程库读不到时只记 WARNING，不阻断
+    排程器启动；网关建例程/改时间时也会即时排队，播种只是兜底。
+    """
+    try:
+        from src.tasks.routines import enqueue_routine_fire, get_routine_store
+
+        store = get_routine_store()
+        count = 0
+        for routine in store.list_routines(limit=500):
+            if routine.get("trigger_type") != "schedule":
+                continue
+            if not routine.get("enabled"):
+                continue
+            if enqueue_routine_fire(scheduler, routine) is not None:
+                count += 1
+        return count
+    except Exception as exc:  # noqa: BLE001 - 播种失败不能拖垮排程器启动
+        logger.warning(
+            "例程触发作业未播种：%s: %s", type(exc).__name__, exc
+        )
+        return 0
+
+
 async def routine_triggers_poll(
     scheduler: LocalScheduler,
     interval_seconds: float | None = None,
@@ -499,6 +555,12 @@ def register_local_jobs(
         _make_routine_triggers_handler(scheduler),
         reentrant=True,
     )
+    # 例程定时触发（能力阶段，宪章决定 ④）：一次到点一个作业，自续排
+    # 下一次；默认不可重入——动作可能已发聊天，崩溃后不重发，进死信。
+    scheduler.register(
+        ROUTINE_FIRE_JOB,
+        _make_routine_fire_handler(scheduler),
+    )
     # S3-4 Bot 巡检：停摆判定与护栏状态落盘在巡检库，崩溃后重跑不
     # 重复计数；拉起本身幂等（泵已活着且有进度时判定为 ok 不动）。
     scheduler.register(
@@ -509,15 +571,36 @@ def register_local_jobs(
 
     # 重试耗尽的提醒不能静默消失：排程器死信时回调提醒服务记 missed + 摘要。
     def _on_dead_letter(info: Dict[str, Any]) -> None:
-        if info.get("job_name") not in (REMINDER_FIRE_JOB, REMINDER_DIGEST_JOB):
+        if info.get("job_name") in (REMINDER_FIRE_JOB, REMINDER_DIGEST_JOB):
+            try:
+                svc = reminder_service or get_reminder_service(scheduler=scheduler)
+                svc.handle_dead_letter(info)
+            except Exception:  # noqa: BLE001 - 死信已落盘，回调失败只记录
+                logger.exception(
+                    "reminder dead-letter hook failed (job_id=%s)", info.get("id")
+                )
             return
-        try:
-            svc = reminder_service or get_reminder_service(scheduler=scheduler)
-            svc.handle_dead_letter(info)
-        except Exception:  # noqa: BLE001 - 死信已落盘，回调失败只记录
-            logger.exception(
-                "reminder dead-letter hook failed (job_id=%s)", info.get("id")
-            )
+        # 能力阶段：例程触发作业死信同样不能静默消失——往聊天里说一句。
+        if info.get("job_name") == ROUTINE_FIRE_JOB:
+            try:
+                from src.tasks.routines import get_routine_store, notify_chat
+
+                payload = info.get("payload") or {}
+                routine = get_routine_store().get_routine(
+                    str(payload.get("routine_id") or "")
+                )
+                name = (routine or {}).get("name") or str(
+                    payload.get("routine_id") or "例程"
+                )
+                notify_chat(
+                    f"例程「{name}」定时触发重试 3 次都没跑成，已进死信："
+                    f"{info.get('last_error') or ''}。去例程页看运行记录。"
+                )
+            except Exception:  # noqa: BLE001 - 死信已落盘，回调失败只记录
+                logger.exception(
+                    "routine dead-letter hook failed (job_id=%s)", info.get("id")
+                )
+            return
 
     scheduler.on_dead_letter(_on_dead_letter)
     # 每周自动检查更新：只提示新版本，绝不自动安装（src/upgrade/update_check.py）。
@@ -704,6 +787,9 @@ def seed_local_jobs(scheduler: LocalScheduler) -> List[int]:
         job_key=f"{BOT_PATROL_KEY_PREFIX}:{patrol_run_at.isoformat()}",
         payload={"interval_seconds": bot_patrol_interval_seconds()},
     )
+    # 能力阶段：例程定时触发作业播种（只排启用的定时例程；失败只记
+    # WARNING 不阻断启动，见 seed_routine_fire_jobs）。
+    seed_routine_fire_jobs(scheduler)
     return [job_id, backup_job_id, retention_job_id, email_job_id, triggers_job_id, patrol_job_id]
 
 
@@ -745,6 +831,13 @@ def _make_routine_triggers_handler(scheduler: LocalScheduler):
 def _make_bot_patrol_handler(scheduler: LocalScheduler):
     async def handler(interval_seconds: float | None = None, **_: Any) -> Dict[str, Any]:
         return await bot_patrol(scheduler, interval_seconds)
+
+    return handler
+
+
+def _make_routine_fire_handler(scheduler: LocalScheduler):
+    async def handler(routine_id: str, occurrence: float, **_: Any) -> Dict[str, Any]:
+        return await routine_fire(scheduler, routine_id, occurrence)
 
     return handler
 
