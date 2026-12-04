@@ -461,6 +461,31 @@ components:
       - mode
       title: AuthorityModeRequest
       type: object
+    AutoPickRequest:
+      properties:
+        context:
+          default: ''
+          maxLength: 2000
+          title: Context
+          type: string
+        task_text:
+          maxLength: 2000
+          minLength: 1
+          title: Task Text
+          type: string
+      required:
+      - task_text
+      title: AutoPickRequest
+      type: object
+    AutoPickSettingsRequest:
+      properties:
+        enabled:
+          title: Enabled
+          type: boolean
+      required:
+      - enabled
+      title: AutoPickSettingsRequest
+      type: object
     AutoRollbackBody:
       properties:
         dry_run:
@@ -958,6 +983,17 @@ components:
       - text
       title: BotMemoryWriteRequest
       type: object
+    BotModelRequest:
+      properties:
+        model_id:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          description: 模型配置 id；null = 清除该员工的专用模型，改回全局默认
+          title: Model Id
+      title: BotModelRequest
+      type: object
     BotPatchRequest:
       properties:
         accessory:
@@ -1315,7 +1351,7 @@ components:
           anyOf:
           - type: string
           - type: 'null'
-          description: 模型配置 id 或名称；留空则用当前默认模型
+          description: 模型配置 id 或名称；留空则用目标 Bot 的专用模型（若设置），否则当前默认模型
           title: Model Id
         sensitivity:
           anyOf:
@@ -4188,6 +4224,18 @@ components:
           default: false
           title: Confirm Duplicate
           type: boolean
+        cost_limit:
+          anyOf:
+          - maximum: 1000000000.0
+            minimum: 0.0
+            type: number
+          - type: 'null'
+          title: Cost Limit
+        cost_period:
+          default: day
+          maxLength: 10
+          title: Cost Period
+          type: string
         name:
           maxLength: 200
           minLength: 1
@@ -4250,13 +4298,23 @@ components:
       title: RoutineCreateRequest
       type: object
     RoutineUpdateRequest:
-      description: 改名 / 改时间 / 改窗口 / 改手动自动：传了的才改，一个都不传 422。
+      description: 改名 / 改时间 / 改窗口 / 改手动自动 / 改费用上限：传了的才改，一个都不传 422。
       properties:
         auto_run:
           anyOf:
           - type: boolean
           - type: 'null'
           title: Auto Run
+        cost_limit:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Cost Limit
+        cost_period:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Cost Period
         name:
           anyOf:
           - type: string
@@ -4386,6 +4444,46 @@ components:
           - type: 'null'
           title: Timezone
       title: SettingsBody
+      type: object
+    SharedThreadCreateRequest:
+      description: 新建共享话题：标题（空则默认「共享话题」）+ 参与 Bot 名单。
+      properties:
+        bot_names:
+          items:
+            type: string
+          title: Bot Names
+          type: array
+        title:
+          default: ''
+          maxLength: 200
+          title: Title
+          type: string
+      title: SharedThreadCreateRequest
+      type: object
+    SharedThreadHandoffRequest:
+      description: 交接：话题当前负责 Bot 改为 to_bot（须为参与者）。
+      properties:
+        to_bot:
+          default: ''
+          maxLength: 120
+          title: To Bot
+          type: string
+      title: SharedThreadHandoffRequest
+      type: object
+    SharedThreadMessageRequest:
+      description: 参与者 Bot 在话题里发言：bot_name 须为参与者。
+      properties:
+        bot_name:
+          default: ''
+          maxLength: 120
+          title: Bot Name
+          type: string
+        text:
+          default: ''
+          maxLength: 8000
+          title: Text
+          type: string
+      title: SharedThreadMessageRequest
       type: object
     ShellRequest:
       properties:
@@ -5550,6 +5648,42 @@ components:
       - msg
       - type
       title: ValidationError
+      type: object
+    VaultEntryCreate:
+      properties:
+        fields:
+          additionalProperties: true
+          title: Fields
+          type: object
+        label:
+          maxLength: 200
+          minLength: 1
+          title: Label
+          type: string
+        type:
+          maxLength: 20
+          title: Type
+          type: string
+      required:
+      - type
+      - label
+      title: VaultEntryCreate
+      type: object
+    VaultEntryUpdate:
+      properties:
+        fields:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Fields
+        label:
+          anyOf:
+          - maxLength: 200
+            type: string
+          - type: 'null'
+          title: Label
+      title: VaultEntryUpdate
       type: object
     VerifyApprovalBody:
       properties:
@@ -23346,6 +23480,124 @@ paths:
       summary: List Employee Memories
       tags:
       - ai-management
+  /v1/employees/{name}/model:
+    get:
+      description: 该员工的专用模型配置 id；未设置时 ``model`` 为 null（用全局默认）。
+      operationId: read_bot_model_v1_employees__name__model_get
+      parameters:
+      - in: path
+        name: name
+        required: true
+        schema:
+          title: Name
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Read Bot Model V1 Employees  Name  Model Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Read Bot Model
+      tags:
+      - ai-management
+      - employees
+    put:
+      description: '设置该员工的专用模型；``model_id`` 为 null 时清除（改回全局默认）。
+
+
+        ``model_id`` 必须是在模型管理里真实存在的配置 id，否则 404；
+
+        员工不存在或不在可见范围时同样 404。只存模型配置 id，不存 Key。'
+      operationId: write_bot_model_v1_employees__name__model_put
+      parameters:
+      - in: path
+        name: name
+        required: true
+        schema:
+          title: Name
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BotModelRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Write Bot Model V1 Employees  Name  Model Put
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Write Bot Model
+      tags:
+      - ai-management
+      - employees
   /v1/employees/{name}/probation:
     get:
       description: 试用期状态：state/级别/达标计数（口径见 src/ai/probation.py）。
@@ -26084,7 +26336,9 @@ paths:
     post:
       description: '标已读：通知走 a2a.ack_notice（acked 写回）；待确认只记 inbox_read，
 
-        绝不改其 status。找不到的消息一律 404。'
+        绝不改其 status；外部消息只翻 inbox_store 的 read 位。找不到的
+
+        消息一律 404。'
       operationId: mark_read_v1_inbox_messages__message_id__read_post
       parameters:
       - in: path
@@ -26180,6 +26434,54 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
       summary: Inbox Summary
+      tags:
+      - inbox
+  /v1/inbox/sync/gmail:
+    post:
+      description: "手动触发一次 Gmail 同步（B14）。\n\n 未接通 Gmail 时返回 ``{\"status\": \"not_connected\", \"synced\"\
+        : 0}``\n（静默 no-op，不编条目）；已接通时拉取未读邮件进外部存储并\n 返回同步数。同步本身不抛错，拉取失败返回 ``status=\"error\"``。"
+      operationId: sync_gmail_v1_inbox_sync_gmail_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Sync Gmail V1 Inbox Sync Gmail Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Sync Gmail
       tags:
       - inbox
   /v1/kernels:
@@ -30707,6 +31009,165 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
       summary: Create Model
+      tags:
+      - models
+  /v1/models/auto-pick:
+    post:
+      description: '按任务难度自动选模型，并估算相对默认/最强模型的节省。
+
+
+        只做「试算 + 选型」：不调用模型、不花钱；价格未知时节省为 null +
+
+        「未知价」，绝不报 0。开关状态不影响本端点（试算随时可用）。'
+      operationId: auto_pick_v1_models_auto_pick_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AutoPickRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Auto Pick V1 Models Auto Pick Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Auto Pick
+      tags:
+      - models
+  /v1/models/auto-pick/settings:
+    get:
+      description: 自动选模型开关（聊天是否启用自动选模型；默认关）。
+      operationId: get_auto_pick_settings_endpoint_v1_models_auto_pick_settings_get
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Get Auto Pick Settings Endpoint V1 Models Auto Pick Settings Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Get Auto Pick Settings Endpoint
+      tags:
+      - models
+    put:
+      description: '开/关自动选模型（模型管理员）。开关开时聊天在用户未显式指定
+
+        模型时用自动选型；显式 model_id 永远优先。'
+      operationId: put_auto_pick_settings_endpoint_v1_models_auto_pick_settings_put
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AutoPickSettingsRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Put Auto Pick Settings Endpoint V1 Models Auto Pick Settings Put
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Put Auto Pick Settings Endpoint
       tags:
       - models
   /v1/models/discover:
@@ -43483,6 +43944,53 @@ paths:
       summary: Status
       tags:
       - sync
+  /v1/system/health:
+    get:
+      description: 宿主健康：真实测量的 CPU / 内存 / 磁盘 + 就绪态推导的网关状态。
+      operationId: system_health_v1_system_health_get
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response System Health V1 System Health Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: System Health
+      tags:
+      - system-health
   /v1/tasks:
     get:
       operationId: list_tasks_v1_tasks_get
@@ -45925,6 +46433,276 @@ paths:
       summary: Get Task Events
       tags:
       - team
+  /v1/threads/shared:
+    get:
+      description: 列出共享话题（按创建时间倒序；只含条数，不含消息正文）。
+      operationId: list_shared_threads_v1_threads_shared_get
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response List Shared Threads V1 Threads Shared Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: List Shared Threads
+      tags:
+      - shared-threads
+    post:
+      description: 新建共享话题：参与者名单落盘，当前负责 Bot 为名单首位。
+      operationId: create_shared_thread_v1_threads_shared_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SharedThreadCreateRequest'
+        required: true
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Create Shared Thread V1 Threads Shared Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Create Shared Thread
+      tags:
+      - shared-threads
+  /v1/threads/shared/{thread_id}:
+    get:
+      description: 读一个共享话题：参与者 + 当前负责 Bot + 全部消息与交接事件。
+      operationId: get_shared_thread_v1_threads_shared__thread_id__get
+      parameters:
+      - in: path
+        name: thread_id
+        required: true
+        schema:
+          title: Thread Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Get Shared Thread V1 Threads Shared  Thread Id  Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Get Shared Thread
+      tags:
+      - shared-threads
+  /v1/threads/{thread_id}/handoff:
+    post:
+      description: 交接话题：事件进历史 + active_bot 更新 + 一条审计记录。
+      operationId: handoff_thread_v1_threads__thread_id__handoff_post
+      parameters:
+      - in: path
+        name: thread_id
+        required: true
+        schema:
+          title: Thread Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SharedThreadHandoffRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Handoff Thread V1 Threads  Thread Id  Handoff Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Handoff Thread
+      tags:
+      - shared-threads
+  /v1/threads/{thread_id}/message:
+    post:
+      description: 参与者 Bot 在话题里发言（署名即 bot_name；非参与者 400）。
+      operationId: post_shared_message_v1_threads__thread_id__message_post
+      parameters:
+      - in: path
+        name: thread_id
+        required: true
+        schema:
+          title: Thread Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SharedThreadMessageRequest'
+        required: true
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Post Shared Message V1 Threads  Thread Id  Message Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Post Shared Message
+      tags:
+      - shared-threads
   /v1/trust/{entity_id}:
     get:
       description: '读取某个实体的真实信任状态（只读）。
@@ -46313,6 +47091,232 @@ paths:
       summary: Get Summary
       tags:
       - usage-summary
+  /v1/vault/entries:
+    get:
+      operationId: list_entries_v1_vault_entries_get
+      parameters:
+      - in: query
+        name: type
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 20
+            type: string
+          - type: 'null'
+          title: Type
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response List Entries V1 Vault Entries Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: List Entries
+      tags:
+      - vault
+    post:
+      operationId: create_entry_v1_vault_entries_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VaultEntryCreate'
+        required: true
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Create Entry V1 Vault Entries Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Create Entry
+      tags:
+      - vault
+  /v1/vault/entries/{entry_id}:
+    delete:
+      operationId: delete_entry_v1_vault_entries__entry_id__delete
+      parameters:
+      - in: path
+        name: entry_id
+        required: true
+        schema:
+          title: Entry Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Delete Entry V1 Vault Entries  Entry Id  Delete
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Delete Entry
+      tags:
+      - vault
+    get:
+      operationId: get_entry_v1_vault_entries__entry_id__get
+      parameters:
+      - in: path
+        name: entry_id
+        required: true
+        schema:
+          title: Entry Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Get Entry V1 Vault Entries  Entry Id  Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Get Entry
+      tags:
+      - vault
+    patch:
+      operationId: update_entry_v1_vault_entries__entry_id__patch
+      parameters:
+      - in: path
+        name: entry_id
+        required: true
+        schema:
+          title: Entry Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VaultEntryUpdate'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Update Entry V1 Vault Entries  Entry Id  Patch
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Update Entry
+      tags:
+      - vault
   /v1/verification/checklist:
     get:
       operationId: get_checklist_v1_verification_checklist_get
