@@ -84,23 +84,39 @@ def main() -> int:
             pg.goto(base, wait_until="networkidle")
             pg.wait_for_timeout(2000)
             # 首启向导建号（全新数据目录）
+            # 注意：当前首启页只有一个密码框（无确认密码框）；旧脚本要求
+            # len(pwds) >= 2 才会建号，导致建号被静默跳过、三屏全是首启页。
+            # 这里按实际表单填写，并在建号后显式等工作台出现，否则判 FAIL。
             ins = pg.query_selector_all("input")
             texts = [i for i in ins if i.get_attribute("type") in ("text", None)]
             pwds = [i for i in ins if i.get_attribute("type") == "password"]
-            if len(pwds) >= 2 and texts:
+            if texts and pwds:
                 texts[0].fill("smoke")
                 pwds[0].fill("smoke-pass-1234")
-                pwds[1].fill("smoke-pass-1234")
-                pg.evaluate(
-                    """() => { const bs = Array.from(document.querySelectorAll('button.os-btn'));
-                      const b = bs.find(x => x.offsetParent !== null) || bs[0]; if (b) b.click(); }"""
-                )
+                if len(pwds) >= 2:
+                    pwds[1].fill("smoke-pass-1234")
+                create_btn = pg.query_selector("text=Create local account")
+                if create_btn and create_btn.is_visible():
+                    create_btn.click()
+                else:
+                    pg.evaluate(
+                        """() => { const bs = Array.from(document.querySelectorAll('button.os-btn'));
+                          const b = bs.find(x => x.offsetParent !== null) || bs[0]; if (b) b.click(); }"""
+                    )
                 pg.wait_for_timeout(4000)
                 for label in ("我已保存", "知道了"):
                     btn = pg.query_selector(f"text={label}")
                     if btn and btn.is_visible():
                         btn.click()
                         pg.wait_for_timeout(800)
+                try:
+                    pg.wait_for_selector("text=新建 Bot", timeout=20000)
+                except Exception:
+                    print("SMOKE FAIL: account created but workbench did not appear (no '新建 Bot')")
+                    return 1
+            else:
+                print("SMOKE FAIL: first-run form not found (no account/password inputs)")
+                return 1
             pg.wait_for_timeout(2500)
             pg.screenshot(path=str(out / "01-future.png"))
             # 经典主题
@@ -114,6 +130,9 @@ def main() -> int:
             pg2.on("pageerror", lambda e: errors.append(f"login: {e}"))
             pg2.goto(base, wait_until="networkidle")
             pg2.wait_for_timeout(2000)
+            if pg2.query_selector("text=First run"):
+                print("SMOKE FAIL: login page still shows first-run setup (account did not persist)")
+                return 1
             pg2.screenshot(path=str(out / "03-login.png"))
             browser.close()
         shots = [out / n for n in ("01-future.png", "02-classic.png", "03-login.png")]
