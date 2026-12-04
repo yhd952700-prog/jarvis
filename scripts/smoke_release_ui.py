@@ -104,7 +104,7 @@ def main() -> int:
                           const b = bs.find(x => x.offsetParent !== null) || bs[0]; if (b) b.click(); }"""
                     )
                 pg.wait_for_timeout(4000)
-                for label in ("我已保存", "知道了"):
+                for label in ("Saved — enter the workbench", "我已保存", "知道了"):
                     btn = pg.query_selector(f"text={label}")
                     if btn and btn.is_visible():
                         btn.click()
