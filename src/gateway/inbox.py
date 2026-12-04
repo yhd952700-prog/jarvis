@@ -18,14 +18,19 @@
   status 等于替人表态），只把 id 记进同一状态文件的 ``inbox_read``
   列表（本模块自有键）。
 * Telegram / WhatsApp 入站：``src/ai/channels.py`` 的 ``InboundMessage``
-  （channel 字段确为 ``"telegram"`` / ``"whatsapp"``）**只在内存里流转**，
-  ``deliver_inbound`` 只记一条不含正文的 ``channel.inbound`` 审计、不落盘；
-  全仓 grep 不到任何持久化入站消息存储（conversation store 只存聊天
-  turn，不带 channel）。因此本版没有任何 telegram/whatsapp/email 条目可
-  合并——无消息时返回空列表，绝不编造来源。将来某渠道有了落盘存储，
-  在 ``_collect_messages`` 里按同一归一化形状再接一个来源即可。
+  （channel 字段确为 ``"telegram"`` / ``"whatsapp"``）经
+  ``deliver_inbound`` 持久化进 ``inbox_store``（``<data>/
+  inbox_external.json``，见 ``src/gateway/inbox_store.py``），按外部
+  消息 id 去重；本模块在 ``_collect_messages`` 里按同一归一化形状
+  合并，channel 为 ``"telegram"`` / ``"whatsapp"``，source 为
+  ``"inbound"``。标已读只翻该存储的 ``read`` 位。
+* Email 入站：``src/gateway/gmail_inbox_sync.py`` 的 ``sync_gmail_inbox``
+  只在连接中心 gmail 已接通时拉取未读邮件（Step-1 ``GmailClient``），
+  以 ``channel="email"`` / ``source="gmail"`` / ``id="gmail:<id>"`` 存进
+  同一份外部存储；未接通时静默 no-op，不编条目。触发：
+  ``POST /v1/inbox/sync/gmail``。
 
-找不到消息一律 404；无消息时返回空列表。
+找不到消息一律 404；某来源无消息时返回空列表，绝不编造来源。
 """
 
 from __future__ import annotations
@@ -42,6 +47,12 @@ logger = logging.getLogger(__name__)
 CHANNEL_A2A = "a2a"
 SOURCE_NOTIFICATION = "notification"
 SOURCE_CONFIRMATION = "pending_confirmation"
+# 外部入站（inbox_store）的 source：渠道消息为 "inbound"，Gmail 为 "gmail"。
+SOURCE_INBOUND = "inbound"
+SOURCE_GMAIL = "gmail"
+# _find_raw 给外部消息的来源标记（与上面两个 source 值不同层：这是“哪类
+# 存储”，不是 feed 里的 source 字段）。
+SOURCE_EXTERNAL = "external"
 
 # 待确认条目的已读键（与 a2a 状态文件同一份；只记 id，不改 status）。
 _INBOX_READ_KEY = "inbox_read"
@@ -126,6 +137,32 @@ def _collect_messages() -> List[Dict[str, Any]]:
             "read": entry_id in read_confirmations,
         })
 
+    # 外部入站（B14）：Telegram / WhatsApp / Email，持久化在 inbox_store。
+    # 无消息时不补任何条目；channel / source 一律取存储里的实值。
+    from . import inbox_store
+
+    for entry in inbox_store.load_external_messages():
+        entry_id = str(entry.get("id") or "")
+        if not entry_id:
+            continue
+        channel = str(entry.get("channel") or "")
+        if not channel:
+            continue
+        text = str(entry.get("text") or "")
+        title = str(entry.get("title") or "")
+        sender = str(entry.get("sender") or "") or str(entry.get("source_account") or "")
+        items.append({
+            "id": entry_id,
+            "channel": channel,
+            "source": str(entry.get("source") or SOURCE_INBOUND),
+            "kind": str(entry.get("kind") or "message"),
+            "title": title,
+            "sender": sender,
+            "snippet": _snippet(text or title),
+            "created_at": entry.get("created_at"),
+            "read": bool(entry.get("read")),
+        })
+
     items.sort(key=lambda item: str(item.get("created_at") or ""), reverse=True)
     return items
 
@@ -139,6 +176,11 @@ def _find_raw(message_id: str) -> Optional[str]:
     for entry in state.get("pending_confirmations", []) or []:
         if isinstance(entry, dict) and str(entry.get("id") or "") == message_id:
             return SOURCE_CONFIRMATION
+    from . import inbox_store
+
+    for entry in inbox_store.load_external_messages():
+        if isinstance(entry, dict) and str(entry.get("id") or "") == message_id:
+            return SOURCE_EXTERNAL
     return None
 
 
@@ -181,7 +223,8 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         message_id: str, viewer: Any = Depends(dependency)
     ) -> Dict[str, Any]:
         """标已读：通知走 a2a.ack_notice（acked 写回）；待确认只记 inbox_read，
-        绝不改其 status。找不到的消息一律 404。"""
+        绝不改其 status；外部消息只翻 inbox_store 的 read 位。找不到的
+        消息一律 404。"""
         found = _find_raw(message_id)
         if found is None:
             raise _not_found(message_id)
@@ -189,6 +232,11 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             from . import a2a
 
             if not a2a.ack_notice(message_id):
+                raise _not_found(message_id)
+        elif found == SOURCE_EXTERNAL:
+            from . import inbox_store
+
+            if not inbox_store.mark_external_read(message_id):
                 raise _not_found(message_id)
         else:
             state = _load_state()
@@ -207,6 +255,18 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         if message is None:  # pragma: no cover - 写回成功后不应找不到
             raise _not_found(message_id)
         return {"message": message}
+
+    @router.post("/sync/gmail")
+    def sync_gmail(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        """手动触发一次 Gmail 同步（B14）。
+
+        未接通 Gmail 时返回 ``{"status": "not_connected", "synced": 0}``
+       （静默 no-op，不编条目）；已接通时拉取未读邮件进外部存储并
+        返回同步数。同步本身不抛错，拉取失败返回 ``status="error"``。
+        """
+        from .gmail_inbox_sync import sync_gmail_inbox
+
+        return sync_gmail_inbox()
 
     @router.get("/summary")
     def inbox_summary(viewer: Any = Depends(dependency)) -> Dict[str, Any]:

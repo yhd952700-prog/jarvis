@@ -42,6 +42,7 @@ import logging
 import os
 import re
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
@@ -513,7 +514,12 @@ def _audit(action: str, *, details: Dict[str, Any], correlation_id: str = "") ->
 
 @dataclass
 class InboundMessage:
-    """一条从渠道收到的消息（归一化后；正文只在内存里流转）。"""
+    """一条从渠道收到的消息（归一化后）。
+
+    正文经 ``deliver_inbound`` 持久化进统一收件箱外部存储
+    （``src/gateway/inbox_store.py``，``<data>/inbox_external.json``），
+    供 ``/v1/inbox/messages`` 聚合展示；投递失败也不影响本次投递本身。
+    """
 
     channel: str
     external_sender_id: str
@@ -893,6 +899,47 @@ def authorize_inbound(
     }
 
 
+def _persist_inbound_message(message: InboundMessage) -> bool:
+    """把一条入站消息持久化进统一收件箱外部存储（B14）。
+
+    惰性导入 ``src.gateway.inbox_store``：本模块是 ai 层，网关层反向
+    依赖 ai，模块级导入会成环。任何失败都只记日志、不抛错——落盘
+    失败绝不能拖垮 webhook 投递本身。按外部消息 id 去重，重复投递
+    不产生第二份。
+    """
+    try:
+        from src.gateway import inbox_store
+    except Exception:  # noqa: BLE001
+        logger.warning("inbox store unavailable, inbound not persisted", exc_info=True)
+        return False
+    try:
+        if message.approval_action is not None:
+            decision, approval_id = message.approval_action
+            title = f"审批操作：{decision} {approval_id}"
+            kind = "approval_action"
+        else:
+            title = message.sender_label or message.channel
+            kind = "message"
+        external_id = str(message.message_id or "").strip()
+        return inbox_store.persist_external_message(
+            {
+                "id": f"{message.channel}:{external_id}" if external_id else "",
+                "channel": message.channel,
+                "source": "inbound",
+                "kind": kind,
+                "title": title,
+                "sender": message.sender_label,
+                "text": message.text,
+                "created_at": datetime.now(timezone.utc).isoformat(),
+                "read": False,
+                "source_account": message.external_sender_id,
+            }
+        )
+    except Exception:  # noqa: BLE001
+        logger.warning("persist inbound failed", exc_info=True)
+        return False
+
+
 def deliver_inbound(
     message: InboundMessage,
     *,
@@ -904,6 +951,7 @@ def deliver_inbound(
     """投递一条归一化后的入站消息。返回处理结果（不抛错、不编回复）。
 
     * 投递第一步先过 :func:`authorize_inbound` 白名单收口，重算身份。
+    * 投递第二步把消息持久化进统一收件箱外部存储（B14；失败不阻断投递）。
     * 审批动作：只认白名单内身份；白名单外点了一律拒绝并记审计，不碰审批表。
     * 普通消息：白名单内的进聊天当 user 的话；白名单外的只留参考记录。
     * ``replier`` 有就回一句确认（渠道里回执），没有就不回、不编。
@@ -912,6 +960,7 @@ def deliver_inbound(
     decider = approval_decider or _default_approval_decider
     authorize_inbound(message, whitelist_path)
     _audit("channel.inbound", details=message.to_audit())
+    _persist_inbound_message(message)
     if message.approval_action is not None:
         decision, approval_id = message.approval_action
         if not message.is_owner:
