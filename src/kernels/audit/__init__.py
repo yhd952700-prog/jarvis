@@ -1750,7 +1750,7 @@ class AuditStore:
         return False
 
     def _reclaim_freed_pages(self) -> None:
-        """Hand freed pages back to the filesystem and truncate the WAL."""
+        """Hand freed pages back to the filesystem."""
         with self._lock:
             self._migrate_auto_vacuum()
             try:
@@ -1853,7 +1853,7 @@ class AuditStore:
                     raise
             except Exception:
                 raise
-            # Hand freed pages back to the filesystem and truncate the WAL.
+            # Hand freed pages back to the filesystem.
             # On a legacy DB whose one-time VACUUM migration has not succeeded
             # yet, incremental_vacuum is a no-op: the file then stops growing
             # instead of shrinking (never silently claims reclaimed space).
