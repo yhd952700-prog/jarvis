@@ -115,6 +115,22 @@ def main() -> int:
                     if btn and btn.is_visible():
                         btn.click()
                         pg.wait_for_timeout(800)
+                # 时区确认步（首启向导第 3 步）：选时区 → 保存 → 进入工作台。
+                # 旧脚本不知道这一步，在恢复码页之后就一直等工作台，必然超时。
+                tz = pg.query_selector("select")
+                if tz:
+                    try:
+                        tz.select_option("Asia/Shanghai")
+                    except Exception:
+                        pass
+                    save_tz = pg.get_by_role("button", name="Save time zone")
+                    if save_tz and save_tz.is_visible():
+                        save_tz.click()
+                        pg.wait_for_timeout(1000)
+                    done = pg.get_by_role("button", name="Done — enter the workbench")
+                    if done and done.is_visible():
+                        done.click()
+                        pg.wait_for_timeout(1500)
                 try:
                     pg.wait_for_selector("text=新建 Bot", timeout=20000)
                 except Exception:
