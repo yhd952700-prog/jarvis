@@ -3404,6 +3404,11 @@ def get_app() -> FastAPI:
     from .scheduler_status import build_router as _build_scheduler_status_router
 
     app.include_router(_build_scheduler_status_router(_workflow_viewer))
+    # 凭据库（控制台 v1.0 A7）：登录/卡片/联系人条目，加密存本地
+    # SecretStore；鉴权在端点内做（Owner 专属），与 routines 同一做法。
+    from .vault import build_router as _build_vault_router
+
+    app.include_router(_build_vault_router(_workflow_viewer))
     # 示教模式（S3-2 TEACH）：录制 → 草案 → 确认成例程，鉴权在端点内做。
     from .teach import build_router as _build_teach_router
 
