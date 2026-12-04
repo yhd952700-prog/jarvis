@@ -114,6 +114,9 @@ def test_make_tools_full_set_is_exact_with_disabled_included():
         # submit 是 C 档默认关 + 每次提交另须审批单 approved）。
         "browser_navigate", "browser_read", "browser_click",
         "browser_fill", "browser_submit",
+        # 能力阶段（宪章决定 ④ 第三项）新增：语音（B 档默认关 2 个；
+        # 转写只读本机音频、合成只写数据目录 wav）。
+        "voice_transcribe", "voice_speak",
     }
     assert {t.name for t in tools} == expected
 

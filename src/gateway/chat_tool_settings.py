@@ -377,6 +377,22 @@ CHAT_TOOL_GRADES: Dict[str, Dict[str, Any]] = {
         "source_kind": "plugin",
         "default_enabled": False,
     },
+    # 语音（能力阶段，宪章决定 ④ 第三项）：转写只读本机音频、合成只写
+    # 数据目录 wav，均 B 档默认关；引擎缺失时工具内诚实报错，不编结果。
+    "jarvis.voice.transcribe": {
+        "grade": "B",
+        "permissions": ["read"],
+        "confirm": "none",
+        "source_kind": "plugin",
+        "default_enabled": False,
+    },
+    "jarvis.voice.speak": {
+        "grade": "B",
+        "permissions": ["exec"],
+        "confirm": "none",
+        "source_kind": "plugin",
+        "default_enabled": False,
+    },
     # 派给一队（7-3 Step 2）：触发队员模型调用与下游动作，B 档默认关，
     # Owner 在技能页开了才进聊天工具集。
     "jarvis.team.delegate": {

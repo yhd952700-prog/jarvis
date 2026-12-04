@@ -53,6 +53,7 @@ from .browser_tools import (
     browser_read,
     browser_submit,
 )
+from .voice_tools import voice_speak, voice_transcribe
 from src.common.data_paths import legacy_plugins_dir
 
 #: 工具 id → 来源插件（前端技能页与文档共用同一张表）。
@@ -264,6 +265,30 @@ PLUGIN_TOOL_CATALOG: List[Dict[str, Any]] = [
         "grade": "C",
         "permissions": ["exec"],
         "confirm": "formal",
+        "source_kind": "plugin",
+    },
+    {
+        "id": "jarvis.voice.transcribe",
+        "name": "voice_transcribe",
+        "source": "src/ai/tools/voice_tools.py:voice_transcribe",
+        "description": "音频文件 -> 文字（本机 faster-whisper，离线；引擎缺失诚实报错）",
+        "permission": "只读本机音频文件，不上云、不录音；默认关闭，需用户在设置里打开",
+        "available": True,
+        "grade": "B",
+        "permissions": ["read"],
+        "confirm": "none",
+        "source_kind": "plugin",
+    },
+    {
+        "id": "jarvis.voice.speak",
+        "name": "voice_speak",
+        "source": "src/ai/tools/voice_tools.py:voice_speak",
+        "description": "文字 -> wav 文件（本机 kokoro-onnx；引擎缺失诚实报错）",
+        "permission": "只写数据目录 voice/out/ 下的 wav，不对外发声；默认关闭，需用户在设置里打开",
+        "available": True,
+        "grade": "B",
+        "permissions": ["exec"],
+        "confirm": "none",
         "source_kind": "plugin",
     },
 ]
@@ -661,6 +686,28 @@ def build_plugin_tools() -> List[Tool]:
             }, "required": ["approval_id"]},
             browser_submit,
         ),
+        (
+            "jarvis.voice.transcribe", "voice_transcribe", "1.0.0",
+            "音频文件 -> 文字（本机 faster-whisper，离线；引擎缺失诚实报错）",
+            "voice.transcribe",
+            {"type": "object", "properties": {
+                "audio_path": {"type": "string"},
+                "language": {"type": "string", "default": "zh"},
+            }, "required": ["audio_path"]},
+            voice_transcribe,
+        ),
+        (
+            "jarvis.voice.speak", "voice_speak", "1.0.0",
+            "文字 -> wav 文件（本机 kokoro-onnx；引擎缺失诚实报错）",
+            "voice.speak",
+            {"type": "object", "properties": {
+                "text": {"type": "string"},
+                "voice": {"type": "string", "default": ""},
+                "speed": {"type": "number", "default": 1.0},
+                "out_path": {"type": "string", "default": ""},
+            }, "required": ["text"]},
+            voice_speak,
+        ),
     ]
     return [
         Tool(
@@ -696,4 +743,6 @@ __all__ = [
     "browser_click",
     "browser_fill",
     "browser_submit",
+    "voice_transcribe",
+    "voice_speak",
 ]
