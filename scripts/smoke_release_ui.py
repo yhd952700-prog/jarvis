@@ -104,8 +104,14 @@ def main() -> int:
                           const b = bs.find(x => x.offsetParent !== null) || bs[0]; if (b) b.click(); }"""
                     )
                 pg.wait_for_timeout(4000)
-                for label in ("Saved — enter the workbench", "我已保存", "知道了"):
-                    btn = pg.query_selector(f"text={label}")
+                # 注意：text= 选择器会命中正文段落里的同款字句（“choose
+                # “Saved — enter the workbench””），必须按 button 角色点。
+                saved = pg.get_by_role("button", name="Saved — enter the workbench")
+                if saved and saved.is_visible():
+                    saved.click()
+                    pg.wait_for_timeout(800)
+                for label in ("我已保存", "知道了"):
+                    btn = pg.query_selector(f"button:text('{label}')")
                     if btn and btn.is_visible():
                         btn.click()
                         pg.wait_for_timeout(800)
