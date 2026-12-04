@@ -792,10 +792,61 @@
     document.addEventListener(ev, function () { if (document.body.classList.contains("jf-on")) armDim(); }, { passive: true });
   });
 
+  /* ================= G8: future wide-desktop status strip =================
+     G1 的 UsageFigure / HealthBar 挂在 .wb-rail-bottom 里；未来主题桌面
+     >=1100px 时 .wb-rail 被 display:none 藏掉（A6/B15 在未来桌面不可见）。
+     本节只在 jf-on 且视口 >=1100px 时把两个已渲染的节点移入新建的
+     #jf-rail-strip（.wb-shell 内、中央舞台顶部）；移动节点不复制——React
+     的轮询与状态更新跟节点走，数值保持实时。窄屏/经典主题时移回
+     .wb-rail-bottom 原位（Boss 卡之前），经典布局零改动。resize 去抖 +
+     ensureAll() 每次 tick 复核，SPA 重渲染后也能重移。 */
+  var RAIL_STRIP_MIN = 1100;
+  var railStripResizeTimer = null;
+  function railStripActive() {
+    return document.body && document.body.classList.contains("jf-on") &&
+      window.innerWidth >= RAIL_STRIP_MIN;
+  }
+  function ensureRailStrip() {
+    var shell = document.querySelector(".wb-shell");
+    var railBottom = document.querySelector(".wb-rail-bottom");
+    var usage = document.querySelector(".wb-usage-figure");
+    var health = document.querySelector(".wb-health-bar");
+    var strip = document.getElementById("jf-rail-strip");
+    if (!railStripActive()) {
+      /* 窄屏/经典：先把两数字移回栏底原位，再撤掉空条带（绝不在条带
+         仍装着节点时 remove 它，否则节点会随条带一起离树）。 */
+      if (railBottom) {
+        var boss = railBottom.querySelector(".wb-boss-card");
+        [usage, health].forEach(function (node) {
+          if (node && node.parentNode !== railBottom) {
+            if (boss) railBottom.insertBefore(node, boss);
+            else railBottom.appendChild(node);
+          }
+        });
+      }
+      if (strip && !strip.hasChildNodes()) strip.remove();
+      return;
+    }
+    if (!shell || !railBottom || !usage || !health) return;
+    if (!strip) {
+      strip = document.createElement("div");
+      strip.id = "jf-rail-strip";
+      strip.setAttribute("aria-label", "用量与主机健康");
+      shell.appendChild(strip);
+    }
+    /* 用量在前、健康在后：用量插到条带首位，健康追加到末位。 */
+    if (usage.parentNode !== strip) strip.insertBefore(usage, strip.firstChild);
+    if (health.parentNode !== strip) strip.appendChild(health);
+  }
+  window.addEventListener("resize", function () {
+    if (railStripResizeTimer) clearTimeout(railStripResizeTimer);
+    railStripResizeTimer = setTimeout(ensureRailStrip, 150);
+  });
+
   /* ================= boot / keep-alive under SPA re-renders ================= */
   var tickPending = false;
   function ensureAll() {
-    ensureSwitch(); ensureStatus(); buildStage(); buildTabs(); ensureSpaceFallback(); watchChat(); syncApproval(); scrollPendingAnchor();
+    ensureSwitch(); ensureStatus(); buildStage(); buildTabs(); ensureSpaceFallback(); watchChat(); syncApproval(); scrollPendingAnchor(); ensureRailStrip();
   }
   var obs = new MutationObserver(function () {
     if (tickPending) return; tickPending = true;

@@ -128,6 +128,33 @@ body.jf-quiet .jf-quiet-btn { background: rgba(251, 191, 36, .14); border-color:
   }
 }
 
+/* ---------- G8: future wide-desktop status strip ----------
+   #jf-rail-strip 只在未来主题桌面 >=1100px 出现（JS 只在此时把
+   .wb-rail-bottom 里的用量/健康两数字移进来）；窄屏与经典主题下条带
+   不存在，两数字留在栏底原位。条带贴中央舞台顶部（左 366px / 右
+   338px 即两块玻璃面板之间的空档），不压中央语音钮（舞台垂直居中，
+   钮在中部）与左栏聊天输入框（栏底）。1100–1280px 窄桌面时内容换行
+   成两行，仍在舞台顶部、只盖住装饰环顶部一线。 */
+#jf-rail-strip { display: none; }
+@media (min-width: 1100px) {
+  body.jf-on #jf-rail-strip {
+    display: flex; position: absolute; top: 6px; left: 366px; right: 338px; z-index: 6;
+    flex-wrap: wrap; align-items: center; justify-content: center; gap: 2px 16px;
+    padding: 4px 14px;
+    background: rgba(6, 13, 28, .88);
+    border: 1px solid rgba(96, 180, 240, .28); border-radius: 999px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, .35);
+    pointer-events: auto;
+  }
+  /* 条带内的两数字：去栏底边线与内边距，字号收紧，沿用未来主题
+     --os-text-dim / --os-text 调色（body.jf-on 变量已覆盖）。 */
+  body.jf-on #jf-rail-strip .wb-usage-figure,
+  body.jf-on #jf-rail-strip .wb-health-bar {
+    border-top: none; padding: 0; font-size: 11px; gap: 2px 8px;
+  }
+  body.jf-on #jf-rail-strip .wb-usage-figure a { color: #6fd3ff; }
+}
+
 /* chat surfaces inside the left glass panel */
 body.jf-on .wb-msg-body { background: rgba(10, 24, 46, .85) !important; border: 1px solid #1d3a5f; color: #e8f3ff; }
 body.jf-on .wb-msg-user .wb-msg-body { background: linear-gradient(135deg, #155e85, #0d4066) !important; border-color: #2a7bab; color: #f0faff; }
