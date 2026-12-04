@@ -413,3 +413,95 @@ def test_deliver_plain_messages_owner_vs_non_owner(monkeypatch):
     assert guest_result["kind"] == "non_owner_noted"
     assert receipts == []  # 非 Owner 不回执、不互动
     assert len(sunk) == 2
+
+
+# --- fetch_telegram_updates（宪章决定 ③ 收敛新增，替代已删 TelegramAdapter.get_updates） ---
+
+
+class _FakeHTTPXResponse:
+    def __init__(self, payload):
+        self._payload = payload
+
+    def raise_for_status(self):
+        return None
+
+    def json(self):
+        return self._payload
+
+
+class _FakeHTTPXClient:
+    """记录 post 入参的假 httpx.Client（不联网）。"""
+
+    instances = []
+
+    def __init__(self, timeout=None):
+        self.timeout = timeout
+        self.posts = []
+        _FakeHTTPXClient.instances.append(self)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def post(self, url, json=None):
+        self.posts.append((url, json))
+        return _FakeHTTPXResponse(
+            {"ok": True, "result": [{"update_id": 7, "message": {"text": "hi"}}]}
+        )
+
+
+@pytest.fixture(autouse=True)
+def _reset_fake_httpx_client():
+    _FakeHTTPXClient.instances.clear()
+
+
+def test_fetch_telegram_updates_posts_offset_and_returns_result(monkeypatch):
+    import httpx
+
+    monkeypatch.setattr(httpx, "Client", _FakeHTTPXClient)
+    result = channels.fetch_telegram_updates(
+        "tok-123", offset=7, timeout=30, limit=50
+    )
+    assert result == [{"update_id": 7, "message": {"text": "hi"}}]
+    client = _FakeHTTPXClient.instances[-1]
+    assert len(client.posts) == 1
+    url, payload = client.posts[0]
+    assert url == "https://api.telegram.org/bottok-123/getUpdates"
+    assert payload == {"timeout": 30, "limit": 50, "offset": 7}
+
+
+def test_fetch_telegram_updates_uses_env_token(monkeypatch):
+    import httpx
+
+    monkeypatch.setattr(httpx, "Client", _FakeHTTPXClient)
+    monkeypatch.setenv("JARVIS_TELEGRAM_BOT_TOKEN", "env-tok")
+    result = channels.fetch_telegram_updates(offset=3)
+    assert result[0]["update_id"] == 7
+    url, payload = _FakeHTTPXClient.instances[-1].posts[0]
+    assert url == "https://api.telegram.org/botenv-tok/getUpdates"
+    assert payload["offset"] == 3
+    assert "offset" in payload
+
+
+def test_fetch_telegram_updates_without_token_raises(monkeypatch):
+    import httpx
+
+    monkeypatch.setattr(httpx, "Client", _FakeHTTPXClient)
+    with pytest.raises(ChannelNotConfiguredError):
+        channels.fetch_telegram_updates()
+    assert _FakeHTTPXClient.instances == []
+
+
+def test_fetch_telegram_updates_not_ok_raises(monkeypatch):
+    import httpx
+
+    class _BadClient(_FakeHTTPXClient):
+        def post(self, url, json=None):
+            self.posts.append((url, json))
+            return _FakeHTTPXResponse({"ok": False, "description": "bad token"})
+
+    monkeypatch.setattr(httpx, "Client", _BadClient)
+    with pytest.raises(RuntimeError, match="bad token"):
+        channels.fetch_telegram_updates("tok-123")

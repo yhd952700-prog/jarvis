@@ -62,9 +62,7 @@ ADAPTERS = {
     "shopify": ("shopify_adapter", "ShopifyAdapter", "https://stub.myshopify.com/admin/", lambda a: a.list_products()),
     "slack": ("slack_adapter", "SlackAdapter", "https://slack.com/api", lambda a: a.list_users()),
     "stripe": ("stripe_adapter", "StripeAdapter", "https://api.stripe.com/v1", lambda a: a.list_customers()),
-    "telegram": ("telegram_adapter", "TelegramAdapter", "https://api.telegram.org", lambda a: a.get_updates()),
     "trello": ("trello_adapter", "TrelloAdapter", "https://api.trello.com/1", lambda a: a.list_boards()),
-    "twilio": ("twilio_adapter", "TwilioAdapter", "https://api.twilio.com/2010-04-01", lambda a: a.list_messages()),
     "wordpress": ("wordpress_adapter", "WordPressAdapter", "https://stub.example.com/wp-json", lambda a: a.list_posts()),
     "zendesk": ("zendesk_adapter", "ZendeskAdapter", "https://stub.zendesk.com/api/v2", lambda a: a.list_tickets()),
 }

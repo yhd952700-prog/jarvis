@@ -104,8 +104,9 @@ def test_coverage_report_bypass_zero():
     report = coverage_report()
     scan = scan_adapter_sources()
     # 收口前基线：未标注写方法 >300（S3-3 台账 D2 约 339 口径同族）
+    # 2026-12-04 收敛：telegram/twilio 两适配器删除，注册写方法 339 → 337
     assert scan["unannotated_before"] >= 300
-    assert report["registered_write_methods"] >= 339
+    assert report["registered_write_methods"] >= 337
     assert report["bypass_count"] == 0
     assert report["bypassing_unannotated_write_ops"] == []
 
@@ -124,7 +125,8 @@ def test_bootstrap_registers_all_adapter_classes():
     bootstrap_adapter_classes(reg)
     classes = reg.discover_adapter_classes()
     assert set(classes) == set(ADAPTER_CLASS_NAMES)
-    assert len(classes) >= 29
+    # 2026-12-04 收敛：29 → 27（telegram/twilio 两适配器删除）
+    assert len(classes) >= 27
     # 预注册真能按生产方式建实例
     inst = reg.create_and_register("slack", _cfg("slack-1"))
     assert isinstance(inst, BaseIntegrationAdapter)
@@ -140,7 +142,8 @@ def test_bootstrap_global_registry_production_path():
     try:
         registry_mod._global_registry = None
         reg = registry_mod.bootstrap_global_registry()
-        assert len(reg.discover_adapter_classes()) >= 29
+        # 2026-12-04 收敛：29 → 27（telegram/twilio 两适配器删除）
+        assert len(reg.discover_adapter_classes()) >= 27
         assert registry_mod.get_global_registry() is reg
     finally:
         registry_mod._global_registry = saved

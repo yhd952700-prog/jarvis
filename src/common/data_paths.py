@@ -43,6 +43,17 @@ def repo_root() -> Path:
     return Path(__file__).resolve().parents[2]
 
 
+def legacy_plugins_dir() -> Path:
+    """仓库根下顶层遗留 ``plugins/`` 目录的唯一解析入口（宪章决定 ③ 收敛）。
+
+    顶层 ``plugins/`` 是遗留插件集（与 V7 ``src/plugins/`` 是两套不同的
+    系统：V7 由 ``plugins.path`` 配置，默认 ``"src/plugins"``）。
+    此前三处代码各自用 ``Path(__file__).parents[N] / "plugins"`` 硬编码
+    拼出同一目录；统一到这里，调用方不再自己算仓库根。
+    """
+    return repo_root() / "plugins"
+
+
 def _env_path(name: Optional[str]) -> Optional[Path]:
     if not name:
         return None

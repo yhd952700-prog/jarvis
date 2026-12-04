@@ -41,6 +41,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from ..tool_registry import Tool
+from src.common.data_paths import legacy_plugins_dir
 
 #: 工具 id → 来源插件（前端技能页与文档共用同一张表）。
 PLUGIN_TOOL_CATALOG: List[Dict[str, Any]] = [
@@ -204,7 +205,7 @@ _PLUGIN_SINGLETONS: Dict[str, Any] = {}
 #: ``jarvis_chat_plugins`` 单独挂成一个包再导入——插件模块里的相对导入
 #: （``from ..plugin_base import ...``）按 ``__package__`` 解析，别名下
 #: 一样能找到 ``plugin_base``，与 ``src.plugins`` 互不干扰。
-_REPO_ROOT = str(Path(__file__).resolve().parents[3])
+#: 顶层目录位置唯一收敛到 ``src.common.data_paths.legacy_plugins_dir``。
 _ALIAS_PKG = "jarvis_chat_plugins"
 
 
@@ -214,7 +215,7 @@ def _ensure_alias_package() -> None:
 
     if _ALIAS_PKG in sys.modules:
         return
-    plugins_dir = str(Path(_REPO_ROOT) / "plugins")
+    plugins_dir = str(legacy_plugins_dir())
     spec = importlib.util.spec_from_file_location(
         _ALIAS_PKG,
         str(Path(plugins_dir) / "__init__.py"),

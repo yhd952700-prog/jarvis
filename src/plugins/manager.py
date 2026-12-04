@@ -197,12 +197,9 @@ class PluginManager:
             # Import the plugin module
             module_path = f"src.plugins.{plugin_name}"
 
-            # Try importing the module
-            try:
-                module = importlib.import_module(module_path)
-            except ImportError:
-                # Try with plugins. prefix
-                module = importlib.import_module(f"plugins.{plugin_name}")
+            # V7 只认 src.plugins.*；顶层遗留 plugins/ 是另一套系统，
+            # 不再以裸 plugins.<name> 兜底（宪章决定 ③ 收敛）。
+            module = importlib.import_module(module_path)
 
             # Find Plugin subclass
             plugin_class = None

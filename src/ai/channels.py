@@ -663,6 +663,43 @@ def verify_twilio_signature(
     return hmac.compare_digest(str(signature), expected)
 
 
+def fetch_telegram_updates(
+    token: str | None = None,
+    *,
+    offset: int | None = None,
+    timeout: int = 30,
+    limit: int = 100,
+    allowed_updates: list[str] | None = None,
+) -> list[dict[str, Any]]:
+    """拉取 Telegram 更新（getUpdates，长轮询）。
+
+    收敛后的唯一拉取入口（宪章决定 ③）：此前 ``TelegramAdapter.get_updates``
+    是唯一使用者（轮询分支），现已删除，改走这里。offset 由调用方自持
+    （轮询分支持久化到磁盘），本函数不记任何内部 offset；没配 Token 时
+    抛 ChannelNotConfiguredError。HTTP 失败时抛错（调用方按退避重试），
+    不静默返回空列表。
+    """
+    tok = token if token is not None else _env("JARVIS_TELEGRAM_BOT_TOKEN")
+    if not tok:
+        raise ChannelNotConfiguredError("Telegram Bot Token 还没配，无法拉取更新。")
+    import httpx
+
+    payload: dict[str, Any] = {"timeout": int(timeout), "limit": int(limit)}
+    if offset is not None:
+        payload["offset"] = int(offset)
+    if allowed_updates:
+        payload["allowed_updates"] = list(allowed_updates)
+    url = f"https://api.telegram.org/bot{tok}/getUpdates"
+    with httpx.Client(timeout=float(timeout) + 15.0) as client:
+        resp = client.post(url, json=payload)
+    resp.raise_for_status()
+    data = resp.json()
+    if not data.get("ok"):
+        raise RuntimeError(f"Telegram 回错：{data.get('description') or 'unknown'}")
+    result = data.get("result") or []
+    return result if isinstance(result, list) else []
+
+
 # ── 外发（回消息 / 发审批卡）──────────────────────────────────────────
 
 

@@ -488,9 +488,7 @@ ADAPTER_CLASS_NAMES: Dict[str, str] = {
     "shopify": "ShopifyAdapter",
     "slack": "SlackAdapter",
     "stripe": "StripeAdapter",
-    "telegram": "TelegramAdapter",
     "trello": "TrelloAdapter",
-    "twilio": "TwilioAdapter",
     "wordpress": "WordPressAdapter",
     "zendesk": "ZendeskAdapter",
 }

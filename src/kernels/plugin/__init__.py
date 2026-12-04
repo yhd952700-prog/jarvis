@@ -37,7 +37,7 @@ from src.kernels._crosscutting import kernel_action, mark_action_denied
 # This import is safe: src.plugins.base only depends on abc/typing/dataclasses
 # and never imports the kernel layer, so there is no circular dependency.
 from src.plugins.base import Plugin as PluginInterface, PluginMetadata
-from src.common.data_paths import resolve_store_path
+from src.common.data_paths import legacy_plugins_dir, resolve_store_path
 
 
 def _default_registry_dir() -> str:
@@ -51,7 +51,7 @@ def _default_registry_dir() -> str:
     """
     return resolve_store_path(
         "plugins",
-        Path(__file__).resolve().parents[2] / "plugins",
+        legacy_plugins_dir(),
         workspace=True,
     )
 
@@ -781,8 +781,8 @@ def _ensure_repo_plugins_package() -> bool:
     ``import plugins`` 是指 ``src/plugins`` 的（src 内一律用 ``src.plugins``
     全路径），清绑定是安全的。失败返回 False（调用方把该根记为失败）。
     """
-    repo_root = Path(__file__).resolve().parents[3]
-    plugins_dir = repo_root / "plugins"
+    plugins_dir = legacy_plugins_dir()
+    repo_root = plugins_dir.parent
     if not plugins_dir.is_dir():
         return False
     root_str = str(repo_root)
@@ -861,9 +861,9 @@ def _disk_plugin_roots() -> List[Path]:
     顺序：仓库根 ``plugins/`` 优先；配置 ``plugins.dir`` 指向不同且存在的
     目录时追加为后备源（同名插件以前者为准）。配置读不到时只扫仓库根。
     """
-    repo_root = Path(__file__).resolve().parents[3]
+    repo_root = legacy_plugins_dir().parent
     roots: List[Path] = []
-    disk_root = repo_root / "plugins"
+    disk_root = legacy_plugins_dir()
     if disk_root.is_dir():
         roots.append(disk_root)
     cfg_dir = _read_plugins_config().get("dir")
@@ -898,8 +898,7 @@ def discover_disk_plugins(
     if getattr(reg, "_disk_plugins_discovered", False):
         return {"discovered": 0, "skipped": 0, "failed": {}, "plugin_ids": [], "roots": []}
     reg._disk_plugins_discovered = True
-    repo_root = Path(__file__).resolve().parents[3]
-    repo_plugins_dir = (repo_root / "plugins").resolve()
+    repo_plugins_dir = legacy_plugins_dir().resolve()
     roots = _disk_plugin_roots()
     seen_paths = set()
     for info in reg.list_plugins():

@@ -60,7 +60,6 @@ if TYPE_CHECKING:  # 仅类型检查期导入，运行期由 __getattr__ 按需�
     from .trello_adapter import TrelloAdapter
     from .zendesk_adapter import ZendeskAdapter
     from .hubspot_adapter import HubSpotAdapter
-    from .telegram_adapter import TelegramAdapter
     from .medium_adapter import MediumAdapter
     from .figma_adapter import FigmaAdapter
     from .linear_adapter import LinearAdapter
@@ -70,7 +69,6 @@ if TYPE_CHECKING:  # 仅类型检查期导入，运行期由 __getattr__ 按需�
     from .airtable_adapter import AirtableAdapter
     from .stripe_adapter import StripeAdapter
     from .brevo_adapter import BrevoAdapter
-    from .twilio_adapter import TwilioAdapter
     from .dropbox_adapter import DropboxAdapter
     from .box_adapter import BoxAdapter
     from .confluence_adapter import ConfluenceAdapter
@@ -106,7 +104,6 @@ _LAZY_ATTRS: dict[str, str] = {
     "TrelloAdapter": ".trello_adapter",
     "ZendeskAdapter": ".zendesk_adapter",
     "HubSpotAdapter": ".hubspot_adapter",
-    "TelegramAdapter": ".telegram_adapter",
     "MediumAdapter": ".medium_adapter",
     "FigmaAdapter": ".figma_adapter",
     "LinearAdapter": ".linear_adapter",
@@ -116,7 +113,6 @@ _LAZY_ATTRS: dict[str, str] = {
     "AirtableAdapter": ".airtable_adapter",
     "StripeAdapter": ".stripe_adapter",
     "BrevoAdapter": ".brevo_adapter",
-    "TwilioAdapter": ".twilio_adapter",
     "DropboxAdapter": ".dropbox_adapter",
     "BoxAdapter": ".box_adapter",
     "ConfluenceAdapter": ".confluence_adapter",
@@ -152,7 +148,6 @@ __all__ = [
     "TrelloAdapter",
     "ZendeskAdapter",
     "HubSpotAdapter",
-    "TelegramAdapter",
     "MediumAdapter",
     "FigmaAdapter",
     "LinearAdapter",
@@ -162,7 +157,6 @@ __all__ = [
     "AirtableAdapter",
     "StripeAdapter",
     "BrevoAdapter",
-    "TwilioAdapter",
     "DropboxAdapter",
     "BoxAdapter",
     "ConfluenceAdapter",

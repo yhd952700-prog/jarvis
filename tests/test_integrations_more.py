@@ -1,27 +1,25 @@
 """
 Tests for Jarvis AI OS Additional Integration Adapters.
 
-Tests cover all 15 NEW adapters beyond the original 12.
+Tests cover all 13 NEW adapters beyond the original 12.
 Each adapter has at least 3 test cases.
 Tests verify structure, dataclasses, parsing, enums, and basic behavior
 without requiring actual API connections.
 
 Adapters tested:
-1. TelegramAdapter
-2. MediumAdapter
-3. FigmaAdapter
-4. LinearAdapter
-5. ClickUpAdapter
-6. AsanaAdapter
-7. MondayAdapter
-8. AirtableAdapter
-9. StripeAdapter
-10. BrevoAdapter
-11. TwilioAdapter
-12. DropboxAdapter
-13. BoxAdapter
-14. ConfluenceAdapter
-15. PagerDutyAdapter
+1. MediumAdapter
+2. FigmaAdapter
+3. LinearAdapter
+4. ClickUpAdapter
+5. AsanaAdapter
+6. MondayAdapter
+7. AirtableAdapter
+8. StripeAdapter
+9. BrevoAdapter
+10. DropboxAdapter
+11. BoxAdapter
+12. ConfluenceAdapter
+13. PagerDutyAdapter
 """
 
 import sys
@@ -40,14 +38,6 @@ from integrations.base_adapter import (
     IntegrationError,
     IntegrationStatus,
     RateLimitError,
-)
-from integrations.telegram_adapter import (
-    TelegramAdapter,
-    TelegramMessage,
-    TelegramChatType,
-    TelegramParseMode,
-    TelegramInlineKeyboardButton,
-    TelegramBotCommand,
 )
 from integrations.medium_adapter import (
     MediumAdapter,
@@ -115,13 +105,6 @@ from integrations.brevo_adapter import (
     BrevoSendEmailRequest,
     BrevoEmailRecipient,
 )
-from integrations.twilio_adapter import (
-    TwilioAdapter,
-    TwilioMessage,
-    TwilioMessageStatus,
-    TwilioCall,
-    TwilioPhoneNumber,
-)
 from integrations.dropbox_adapter import (
     DropboxAdapter,
     DropboxFileMetadata,
@@ -164,68 +147,6 @@ def _make_config(name: str = "test", **kwargs) -> IntegrationConfig:
     }
     defaults.update(kwargs)
     return IntegrationConfig(name=name, **defaults)
-
-
-# ======================================================================
-# Telegram Adapter Tests (4 tests)
-# ======================================================================
-
-class TestTelegramAdapter(unittest.TestCase):
-    """Tests for TelegramAdapter."""
-
-    def setUp(self):
-        self.config = _make_config(
-            name="test_telegram",
-            base_url="https://api.telegram.org",
-            auth_type=AuthType.API_KEY,
-            api_key="test_token_12345",
-        )
-
-    def test_adapter_instantiation(self):
-        """Test that adapter can be instantiated with correct defaults."""
-        adapter = TelegramAdapter(self.config)
-        self.assertIsInstance(adapter, BaseIntegrationAdapter)
-        self.assertEqual(adapter.config.name, "test_telegram")
-        self.assertEqual(adapter.config.auth_type, AuthType.API_KEY)
-        self.assertEqual(adapter.config.api_key, "test_token_12345")
-        self.assertFalse(adapter.is_connected())
-        self.assertEqual(adapter._status, ConnectionStatus.DISCONNECTED)
-
-    def test_message_dataclass(self):
-        """Test TelegramMessage dataclass creation and fields."""
-        msg = TelegramMessage(
-            chat_id=123456789,
-            text="Hello world",
-            parse_mode=TelegramParseMode.MARKDOWN,
-        )
-        self.assertEqual(msg.chat_id, 123456789)
-        self.assertEqual(msg.text, "Hello world")
-        self.assertEqual(msg.parse_mode, TelegramParseMode.MARKDOWN)
-        self.assertFalse(msg.disable_web_page_preview)
-        self.assertIsNone(msg.reply_to_message_id)
-
-    def test_inline_keyboard_builder(self):
-        """Test inline keyboard building."""
-        adapter = TelegramAdapter(self.config)
-        buttons = [
-            [
-                TelegramInlineKeyboardButton(text="Yes", callback_data="yes"),
-                TelegramInlineKeyboardButton(text="No", callback_data="no"),
-            ]
-        ]
-        keyboard = adapter.build_inline_keyboard(buttons)
-        self.assertIn("inline_keyboard", keyboard)
-        self.assertEqual(len(keyboard["inline_keyboard"]), 1)
-        self.assertEqual(len(keyboard["inline_keyboard"][0]), 2)
-        self.assertEqual(keyboard["inline_keyboard"][0][0]["text"], "Yes")
-        self.assertEqual(keyboard["inline_keyboard"][0][0]["callback_data"], "yes")
-
-    def test_enum_values(self):
-        """Test that enums have correct values."""
-        self.assertEqual(TelegramChatType.PRIVATE.value, "private")
-        self.assertEqual(TelegramChatType.CHANNEL.value, "channel")
-        self.assertEqual(TelegramParseMode.HTML.value, "HTML")
-        self.assertEqual(TelegramParseMode.MARKDOWN_V2.value, "MarkdownV2")
 
 
 # ======================================================================
@@ -621,50 +542,6 @@ class TestBrevoAdapter(unittest.TestCase):
 
 
 # ======================================================================
-# Twilio Adapter Tests (3 tests)
-# ======================================================================
-
-class TestTwilioAdapter(unittest.TestCase):
-    """Tests for TwilioAdapter."""
-
-    def setUp(self):
-        self.config = _make_config(
-            name="test_twilio",
-            base_url="https://api.twilio.com",
-            auth_type=AuthType.BASIC_AUTH,
-            username="AC123",
-            password="auth_token",
-        )
-
-    def test_adapter_instantiation(self):
-        adapter = TwilioAdapter(self.config)
-        self.assertIsInstance(adapter, BaseIntegrationAdapter)
-        self.assertEqual(adapter.config.username, "AC123")
-        self.assertFalse(adapter.is_connected())
-
-    def test_message_dataclass_and_status(self):
-        msg = TwilioMessage(
-            sid="SM123",
-            from_number="+1234567890",
-            to="+1987654321",
-            body="Hello",
-            status=TwilioMessageStatus.DELIVERED,
-        )
-        self.assertEqual(msg.sid, "SM123")
-        self.assertEqual(msg.status, TwilioMessageStatus.DELIVERED)
-        self.assertEqual(msg.body, "Hello")
-
-    def test_phone_number_dataclass(self):
-        num = TwilioPhoneNumber(
-            sid="PN123",
-            phone_number="+1234567890",
-            friendly_name="My Number",
-        )
-        self.assertEqual(num.sid, "PN123")
-        self.assertEqual(num.phone_number, "+1234567890")
-
-
-# ======================================================================
 # Dropbox Adapter Tests (3 tests)
 # ======================================================================
 
@@ -852,12 +729,11 @@ class TestPagerDutyAdapter(unittest.TestCase):
 # ======================================================================
 
 class TestAllAdaptersBaseBehavior(unittest.TestCase):
-    """Common base behavior tests across all 15 new adapters."""
+    """Common base behavior tests across all 13 new adapters."""
 
     def test_all_adapters_extend_base(self):
-        """Verify all 15 adapters extend BaseIntegrationAdapter."""
+        """Verify all 13 adapters extend BaseIntegrationAdapter."""
         adapters = [
-            TelegramAdapter,
             MediumAdapter,
             FigmaAdapter,
             LinearAdapter,
@@ -867,7 +743,6 @@ class TestAllAdaptersBaseBehavior(unittest.TestCase):
             AirtableAdapter,
             StripeAdapter,
             BrevoAdapter,
-            TwilioAdapter,
             DropboxAdapter,
             BoxAdapter,
             ConfluenceAdapter,
@@ -882,7 +757,6 @@ class TestAllAdaptersBaseBehavior(unittest.TestCase):
     def test_all_adapters_disconnect_sets_status(self):
         """Verify disconnect sets status to DISCONNECTED for all adapters."""
         configs = [
-            (TelegramAdapter, _make_config(name="t", base_url="https://a.com", api_key="k")),
             (MediumAdapter, _make_config(name="m", base_url="https://a.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
             (FigmaAdapter, _make_config(name="f", base_url="https://a.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
             (LinearAdapter, _make_config(name="l", base_url="https://a.com", api_key="k")),
@@ -892,7 +766,6 @@ class TestAllAdaptersBaseBehavior(unittest.TestCase):
             (AirtableAdapter, _make_config(name="a", base_url="https://a.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
             (StripeAdapter, _make_config(name="s", base_url="https://a.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
             (BrevoAdapter, _make_config(name="b", base_url="https://a.com", api_key="k")),
-            (TwilioAdapter, _make_config(name="t", base_url="https://a.com", auth_type=AuthType.BASIC_AUTH, username="u", password="p")),
             (DropboxAdapter, _make_config(name="d", base_url="https://a.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
             (BoxAdapter, _make_config(name="b", base_url="https://a.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
             (ConfluenceAdapter, _make_config(name="c", base_url="https://a.com", auth_type=AuthType.BASIC_AUTH, username="u", password="p")),
@@ -912,7 +785,6 @@ class TestAllAdaptersBaseBehavior(unittest.TestCase):
     def test_all_adapters_get_status_returns_integration_status(self):
         """Verify get_status returns IntegrationStatus for all adapters."""
         configs = [
-            (TelegramAdapter, _make_config(name="t", base_url="https://a.com", api_key="k")),
             (MediumAdapter, _make_config(name="m", base_url="https://a.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
             (FigmaAdapter, _make_config(name="f", base_url="https://a.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
             (LinearAdapter, _make_config(name="l", base_url="https://a.com", api_key="k")),
@@ -922,7 +794,6 @@ class TestAllAdaptersBaseBehavior(unittest.TestCase):
             (AirtableAdapter, _make_config(name="a", base_url="https://a.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
             (StripeAdapter, _make_config(name="s", base_url="https://a.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
             (BrevoAdapter, _make_config(name="b", base_url="https://a.com", api_key="k")),
-            (TwilioAdapter, _make_config(name="t", base_url="https://a.com", auth_type=AuthType.BASIC_AUTH, username="u", password="p")),
             (DropboxAdapter, _make_config(name="d", base_url="https://a.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
             (BoxAdapter, _make_config(name="b", base_url="https://a.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
             (ConfluenceAdapter, _make_config(name="c", base_url="https://a.com", auth_type=AuthType.BASIC_AUTH, username="u", password="p")),
@@ -942,7 +813,6 @@ class TestAllAdaptersBaseBehavior(unittest.TestCase):
     def test_all_adapters_test_connection_returns_false_when_disconnected(self):
         """Verify test_connection returns False when not connected."""
         configs = [
-            (TelegramAdapter, _make_config(name="t", base_url="https://a.com", api_key="k")),
             (MediumAdapter, _make_config(name="m", base_url="https://a.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
             (FigmaAdapter, _make_config(name="f", base_url="https://a.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
             (LinearAdapter, _make_config(name="l", base_url="https://a.com", api_key="k")),
@@ -952,7 +822,6 @@ class TestAllAdaptersBaseBehavior(unittest.TestCase):
             (AirtableAdapter, _make_config(name="a", base_url="https://a.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
             (StripeAdapter, _make_config(name="s", base_url="https://a.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
             (BrevoAdapter, _make_config(name="b", base_url="https://a.com", api_key="k")),
-            (TwilioAdapter, _make_config(name="t", base_url="https://a.com", auth_type=AuthType.BASIC_AUTH, username="u", password="p")),
             (DropboxAdapter, _make_config(name="d", base_url="https://a.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
             (BoxAdapter, _make_config(name="b", base_url="https://a.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
             (ConfluenceAdapter, _make_config(name="c", base_url="https://a.com", auth_type=AuthType.BASIC_AUTH, username="u", password="p")),
@@ -968,7 +837,6 @@ class TestAllAdaptersBaseBehavior(unittest.TestCase):
     def test_all_adapters_repr(self):
         """Verify __repr__ returns a string containing class name."""
         configs = [
-            (TelegramAdapter, _make_config(name="t", base_url="https://a.com", api_key="k")),
             (MediumAdapter, _make_config(name="m", base_url="https://a.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
             (FigmaAdapter, _make_config(name="f", base_url="https://a.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
             (LinearAdapter, _make_config(name="l", base_url="https://a.com", api_key="k")),
@@ -978,7 +846,6 @@ class TestAllAdaptersBaseBehavior(unittest.TestCase):
             (AirtableAdapter, _make_config(name="a", base_url="https://a.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
             (StripeAdapter, _make_config(name="s", base_url="https://a.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
             (BrevoAdapter, _make_config(name="b", base_url="https://a.com", api_key="k")),
-            (TwilioAdapter, _make_config(name="t", base_url="https://a.com", auth_type=AuthType.BASIC_AUTH, username="u", password="p")),
             (DropboxAdapter, _make_config(name="d", base_url="https://a.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
             (BoxAdapter, _make_config(name="b", base_url="https://a.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
             (ConfluenceAdapter, _make_config(name="c", base_url="https://a.com", auth_type=AuthType.BASIC_AUTH, username="u", password="p")),

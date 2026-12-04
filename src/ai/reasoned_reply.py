@@ -37,6 +37,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
 
+from src.common.data_paths import legacy_plugins_dir
+
 logger = logging.getLogger("jarvis.ai.reasoned_reply")
 
 #: 没找到依据时写进 evidence 的固定文案（前端 B 组按它渲染“没依据”态）。
@@ -705,8 +707,9 @@ def audit_capability_gaps(*, plugins_dir: Optional[str] = None) -> Dict[str, Any
 
     preset_problems = validate_vendor_presets()
 
-    repo_root = Path(__file__).resolve().parents[2]
-    plugins = _scan_plugin_dir(Path(plugins_dir) if plugins_dir else repo_root / "plugins")
+    plugins = _scan_plugin_dir(
+        Path(plugins_dir) if plugins_dir else legacy_plugins_dir()
+    )
     wired_ids = {str(entry.get("id") or "") for entry in PLUGIN_TOOL_CATALOG if entry.get("available")}
     not_opened: List[Dict[str, Any]] = []
     for plugin in plugins:
