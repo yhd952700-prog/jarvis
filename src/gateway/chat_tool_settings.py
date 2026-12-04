@@ -410,6 +410,15 @@ CHAT_TOOL_GRADES: Dict[str, Dict[str, Any]] = {
         "source_kind": "plugin",
         "default_enabled": False,
     },
+    # DeepSearch（能力阶段，宪章决定 ④ 第七项）：多轮只读研究，B 档默认关；
+    # 走已合线的 web_search / 浏览器深读；X 只在 include_x 时调用，按条计费。
+    "jarvis.research.deep": {
+        "grade": "B",
+        "permissions": ["network"],
+        "confirm": "none",
+        "source_kind": "plugin",
+        "default_enabled": False,
+    },
     # 媒体（能力阶段，宪章决定 ④ 第四项）：出图提示词发往 Pollinations
     # （第三方免费免 Key）、视频是本机 ffmpeg 推镜，均 B 档默认关；云端
     # 文生视频只有接口位置，无 Key 不调用（见 providers.generate_video_cloud）。

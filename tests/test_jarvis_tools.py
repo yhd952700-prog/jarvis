@@ -123,6 +123,9 @@ def test_make_tools_full_set_is_exact_with_disabled_included():
         # 能力阶段（宪章决定 ④ 第六项）新增：X 实时只读（B 档默认关 2 个；
         # 关键词搜近期帖子、指定账号时间线；无凭证诚实报 not_configured）。
         "x_search_recent", "x_user_timeline",
+        # 能力阶段（宪章决定 ④ 第七项）新增：DeepSearch 多轮研究（B 档默认关 1 个；
+        # 拆子问题 → 多轮搜 + 深读 → 带来源引用的报告；X 默认不启用）。
+        "deep_research",
     }
     assert {t.name for t in tools} == expected
 

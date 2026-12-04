@@ -229,6 +229,7 @@ docs/
 | [`X.md`](X.md) | X 实时只读：关键词搜近期帖子、指定账号时间线（X API v2 pay-per-use；无凭证诚实报错，未接通 live；能力阶段，宪章决定 ④） |
 | [`MEDIA.md`](MEDIA.md) | 媒体：提示词 -> 图（Pollinations 免费免 Key，离线 fallback 为 PIL 程序化渲染）、图 -> 推镜视频（本机 ffmpeg）；文生视频云端只做接口位置（能力阶段，宪章决定 ④） |
 | [`TRADE-SKILLS.md`](TRADE-SKILLS.md) | 外贸技能三件套：选品询价（全成本模型出报价表）、独立站（按 24 表核对出改动清单）、社媒获客（五平台文案 + 询盘回复要点）；只出结果不真发（能力阶段，宪章决定 ④） |
+| [`DEEPSEARCH.md`](DEEPSEARCH.md) | DeepSearch 多轮研究：拆子问题 → 多轮搜 + 深读来源 → 带来源引用的报告（只读；X 默认不启用；能力阶段，宪章决定 ④） |
 | [`audit/findings-architecture.md`](audit/findings-architecture.md) | 架构域只读深度体检（2026-11-08；证据强度与边界见文首） |
 | [`audit/findings-ops.md`](audit/findings-ops.md) | 运维域只读深度体检（2026-11-08；含启动/停止/备份/升级链路核对） |
 | [`audit/findings-deps-license.md`](audit/findings-deps-license.md) | 依赖与许可域只读体检（2026-11-08） |
