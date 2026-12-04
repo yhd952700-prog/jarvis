@@ -159,8 +159,11 @@ def main() -> int:
                 # 任一主题的工作台出现即算落地，再按实际落地主题决定截图顺序。
                 # 注意：wait_for_selector 里 "text=A, text=B" 不是 OR——Playwright
                 # 会把它当成一个整体文本找，永远等不到。两个标记必须分开等。
+                # 未来主题下 .wb-new-bot-btn 仍在 DOM 里，但被未来主题 CSS 压成 0×0
+                #（不可见），所以“新建 Bot”不能当未来主题的标记；未来主题的可
+                # 见签名是 HOLD TO TALK（中文环境为“按住说话”）。
                 found = False
-                for sel in ("text=新建 Bot", "text=Switch to Future look"):
+                for sel in ("text=Switch to Future look", "text=HOLD TO TALK", "text=按住说话"):
                     try:
                         pg.wait_for_selector(sel, timeout=15000)
                         found = True
@@ -187,9 +190,15 @@ def main() -> int:
                     else:
                         pg.evaluate("localStorage.setItem('jarvis.theme.mode.v1', 'future')")
                         pg.reload(wait_until="networkidle")
-                    try:
-                        pg.wait_for_selector("text=新建 Bot", timeout=20000)
-                    except Exception:
+                    future_found = False
+                    for sel in ("text=HOLD TO TALK", "text=按住说话"):
+                        try:
+                            pg.wait_for_selector(sel, timeout=15000)
+                            future_found = True
+                            break
+                        except Exception:
+                            continue
+                    if not future_found:
                         print("SMOKE FAIL: classic workbench ok but future workbench did not appear")
                         return 1
                     pg.wait_for_timeout(2500)
