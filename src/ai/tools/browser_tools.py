@@ -1,0 +1,460 @@
+"""Bot 可调用的真浏览器（Playwright 无头壳）。
+
+本模块只提供**驱动 + 五个工具函数**；工具的注册（Tool 对象、schema、
+分档）走既有插件工具口径，见 ``plugin_tools.build_plugin_tools()`` 与
+``src/gateway/chat_tool_settings.py`` 的 ``CHAT_TOOL_GRADES``。
+
+五件工具（capability ``browser.*``）：
+================  ============================  ===============================
+``browser_navigate`` 打开 URL，返回标题/状态     只读浏览，不须审批
+``browser_read``     读当前页正文与链接           只读浏览，不须审批
+``browser_click``    点一个元素（链接/按钮）       只导航或改页内状态；提交控件
+                                                  拒绝，须走 browser_submit
+``browser_fill``     给输入框填值                 只改会话内状态，不提交
+``browser_submit``   提交当前表单                 **须审批**：approval_id 须在
+                                                  工作流 store 里状态 approved
+                                                  且未过期，否则拒绝、不动手
+================  ============================  ===============================
+
+诚实边界（不假装）：
+- 本机只装了 ``chromium_headless_shell``：headless 能用，headed（有界面）
+  打不开——要 headed 须另装完整 chromium，本轮不做；``headless=False`` 会
+  诚实报错，不静默回退。
+- 只认 http/https；file://、javascript:、data: 等一律拒绝。
+- 会话是进程内单例（一个 browser + 一个 page）；多线程调用串行化。
+- 提交控件判定：``input[type=submit|image]``、``button``（type 不是
+  button/reset 时，表单内默认即提交）。``browser_click`` 撞上它只回
+  ``approval_required``，绝不点下去。
+"""
+
+from __future__ import annotations
+
+import threading
+import time
+from typing import Any, Dict, List, Optional, Tuple
+from urllib.parse import urlparse
+
+NAVIGATE_TIMEOUT_MS = 30_000
+ACTION_TIMEOUT_MS = 5_000
+MAX_TEXT_CHARS = 8_000
+MAX_LINKS = 50
+
+#: 提交控件判定（在元素上跑的 JS，见模块 docstring）。
+_IS_SUBMIT_JS = """(e) => {
+  const tag = e.tagName;
+  const type = (e.getAttribute('type') || '').toLowerCase();
+  if (tag === 'INPUT' && (type === 'submit' || type === 'image')) return true;
+  if (tag === 'BUTTON' && type !== 'button' && type !== 'reset') return true;
+  return false;
+}"""
+
+#: 找表单提交控件（browser_submit 无 selector 时用）。
+_SUBMIT_SELECTOR = (
+    "input[type=submit], input[type=image], button[type=submit]"
+)
+
+
+class BrowserError(ValueError):
+    """浏览器工具的诚实失败：调用方按 error 原样报给用户，不编结果。"""
+
+
+class BrowserSession:
+    """一个复用的 Playwright 会话：一个 browser + 一个 page。
+
+    懒启动（构造时不拉浏览器）；多线程调用由一把锁串行化；测试可直接
+    ``BrowserSession()`` 各建一个，互不干扰。
+    """
+
+    def __init__(self, *, headless: bool = True) -> None:
+        self._headless = headless
+        self._lock = threading.Lock()
+        self._playwright = None
+        self._browser = None
+        self._page = None
+
+    # ------------------------------------------------------------------
+    # 生命周期
+    # ------------------------------------------------------------------
+    def _ensure(self):
+        """启动浏览器（只启动一次）；未装 Playwright / 无头壳缺失时诚实报错。"""
+        if self._page is not None:
+            return self._page
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError as exc:  # pragma: no cover - 环境缺依赖
+            raise BrowserError(
+                "未安装 playwright，浏览器工具不可用"
+            ) from exc
+        if not self._headless:
+            raise BrowserError(
+                "本机只装了 chromium 无头壳，headed 模式打不开；"
+                "要 headed 须另装完整 chromium"
+            )
+        try:
+            self._playwright = sync_playwright().start()
+            self._browser = self._playwright.chromium.launch(headless=True)
+            self._page = self._browser.new_page()
+        except Exception as exc:
+            self.close()
+            raise BrowserError(f"浏览器启动失败：{exc}") from exc
+        return self._page
+
+    def close(self) -> None:
+        """关掉 page/browser/Playwright（已关则无操作）。"""
+        try:
+            if self._page is not None:
+                self._page.close()
+        except Exception:
+            pass
+        try:
+            if self._browser is not None:
+                self._browser.close()
+        except Exception:
+            pass
+        try:
+            if self._playwright is not None:
+                self._playwright.stop()
+        except Exception:
+            pass
+        self._page = None
+        self._browser = None
+        self._playwright = None
+
+    @property
+    def started(self) -> bool:
+        """浏览器是否已经启动（测试用；不触发启动）。"""
+        return self._page is not None
+
+    # ------------------------------------------------------------------
+    # 读动作（无审批）
+    # ------------------------------------------------------------------
+    def navigate(self, url: str) -> Dict[str, Any]:
+        """打开 URL，返回标题/状态。只认 http/https。"""
+        target = (url or "").strip()
+        parsed = urlparse(target)
+        if parsed.scheme not in ("http", "https") or not parsed.netloc:
+            raise BrowserError(
+                f"只打开 http/https 链接，拒绝：{target[:120]!r}"
+            )
+        with self._lock:
+            page = self._ensure()
+            response = page.goto(
+                target,
+                wait_until="domcontentloaded",
+                timeout=NAVIGATE_TIMEOUT_MS,
+            )
+            return {
+                "url": page.url,
+                "title": page.title(),
+                "status": response.status if response is not None else None,
+            }
+
+    def read(self, selector: str = "") -> Dict[str, Any]:
+        """读当前页：标题 + 正文 + 链接。未打开页面时诚实报错。"""
+        with self._lock:
+            page = self._ensure()
+            if not page.url or page.url == "about:blank":
+                raise BrowserError(
+                    "还没有打开页面：先用 browser_navigate 打开一个链接"
+                )
+            if selector:
+                locator = page.locator(selector).first
+                if locator.count() == 0:
+                    raise BrowserError(f"找不到元素：{selector!r}")
+                text = locator.inner_text(timeout=ACTION_TIMEOUT_MS)
+                links: List[Dict[str, str]] = []
+            else:
+                body = page.locator("body")
+                text = body.inner_text(timeout=ACTION_TIMEOUT_MS) if body.count() else ""
+                links = page.locator("a[href]").evaluate_all(
+                    "(els) => els.slice(0, 50).map((a) => ({"
+                    "text: (a.innerText || '').trim().slice(0, 120), "
+                    "href: a.href}))"
+                )
+            truncated = len(text) > MAX_TEXT_CHARS
+            return {
+                "url": page.url,
+                "title": page.title(),
+                "text": text[:MAX_TEXT_CHARS],
+                "text_truncated": truncated,
+                "links": links[:MAX_LINKS],
+            }
+
+    # ------------------------------------------------------------------
+    # 写动作（会话内状态，不对外提交；提交控件除外）
+    # ------------------------------------------------------------------
+    def click(self, selector: str) -> Dict[str, Any]:
+        """点一个元素。撞上提交控件只报 approval_required，绝不点下去。"""
+        if not selector:
+            raise BrowserError("click 需要 selector")
+        with self._lock:
+            page = self._ensure()
+            locator = page.locator(selector).first
+            if locator.count() == 0:
+                raise BrowserError(f"找不到元素：{selector!r}")
+            locator.wait_for(state="visible", timeout=ACTION_TIMEOUT_MS)
+            if bool(locator.evaluate(_IS_SUBMIT_JS)):
+                raise _ApprovalRequired(
+                    "这是提交控件，不能直接点：先填好表单，再用 "
+                    "browser_submit + 已批的 approval_id 提交"
+                )
+            locator.click(timeout=ACTION_TIMEOUT_MS)
+            try:
+                page.wait_for_load_state(
+                    "domcontentloaded", timeout=ACTION_TIMEOUT_MS
+                )
+            except Exception:
+                pass  # 单页内点击不导航是正常的，不当失败
+            return {"url": page.url, "title": page.title()}
+
+    def fill(self, selector: str, value: str) -> Dict[str, Any]:
+        """给输入框填值（只改会话内状态，不提交）。"""
+        if not selector:
+            raise BrowserError("fill 需要 selector")
+        with self._lock:
+            page = self._ensure()
+            locator = page.locator(selector).first
+            if locator.count() == 0:
+                raise BrowserError(f"找不到元素：{selector!r}")
+            locator.wait_for(state="visible", timeout=ACTION_TIMEOUT_MS)
+            locator.fill(value, timeout=ACTION_TIMEOUT_MS)
+            return {
+                "url": page.url,
+                "selector": selector,
+                "value": value,
+                "filled": True,
+            }
+
+    # ------------------------------------------------------------------
+    # 提交（须审批）
+    # ------------------------------------------------------------------
+    def submit(
+        self,
+        approval_id: str = "",
+        selector: str = "",
+        store: Any = None,
+    ) -> Dict[str, Any]:
+        """提交表单。先验审批（store 里 approved 且未过期），再动手。
+
+        selector 给了就点它（批过的提交控件）；没给就找页面第一个
+        提交控件点下去；找不到提交控件诚实报错。
+        """
+        ok, status, error = verify_browser_approval(approval_id, store=store)
+        if not ok:
+            raise _ApprovalRequired(error, status=status)
+        with self._lock:
+            page = self._ensure()
+            if selector:
+                locator = page.locator(selector).first
+                if locator.count() == 0:
+                    raise BrowserError(f"找不到元素：{selector!r}")
+                locator.wait_for(state="visible", timeout=ACTION_TIMEOUT_MS)
+                locator.click(timeout=ACTION_TIMEOUT_MS)
+            else:
+                locator = page.locator(_SUBMIT_SELECTOR).first
+                if locator.count() == 0:
+                    # button 无 type 时表单内默认即提交
+                    locator = page.locator("form button:not([type])").first
+                if locator.count() == 0:
+                    raise BrowserError("当前页面找不到提交控件")
+                locator.wait_for(state="visible", timeout=ACTION_TIMEOUT_MS)
+                locator.click(timeout=ACTION_TIMEOUT_MS)
+            try:
+                page.wait_for_load_state(
+                    "domcontentloaded", timeout=ACTION_TIMEOUT_MS
+                )
+            except Exception:
+                pass
+            return {
+                "url": page.url,
+                "title": page.title(),
+                "submitted": True,
+                "approval_id": approval_id,
+            }
+
+
+class _ApprovalRequired(BrowserError):
+    """提交未批：不是程序失败，是流程拒绝——调用方须先走审批。"""
+
+    def __init__(self, message: str, status: str = "approval_required") -> None:
+        super().__init__(message)
+        self.status = status
+
+
+# ----------------------------------------------------------------------
+# 默认会话（注册表路径用；测试直接建 BrowserSession，不走这里）
+# ----------------------------------------------------------------------
+_default_session: Optional[BrowserSession] = None
+_default_lock = threading.Lock()
+
+
+def get_default_session() -> BrowserSession:
+    """进程内默认浏览器会话（懒建）。"""
+    global _default_session
+    with _default_lock:
+        if _default_session is None:
+            _default_session = BrowserSession()
+        return _default_session
+
+
+def close_default_session() -> None:
+    """关掉默认会话（进程退出 / 测试清理用）。"""
+    global _default_session
+    with _default_lock:
+        if _default_session is not None:
+            _default_session.close()
+            _default_session = None
+
+
+# ----------------------------------------------------------------------
+# 审批验证（工作流 store 实查，不编“已批”）
+# ----------------------------------------------------------------------
+def verify_browser_approval(
+    approval_id: str = "",
+    store: Any = None,
+) -> Tuple[bool, str, str]:
+    """验一张审批单能不能用来提交表单。
+
+    返回 (ok, status, error)：ok 为 True 当且仅当 store 里查到该单、
+    状态为 approved、且未过期。查不到 / 未批 / 已过期 / 已拒绝一律
+    False，status 说明原因（approval_required / approval_not_found /
+    approval_expired / approval_check_failed），绝不把“没批”当成“批了”。
+    """
+    approval_id = (approval_id or "").strip()
+    if not approval_id:
+        return (
+            False,
+            "approval_required",
+            "提交表单须先审批：请先在审批中心拿到已批的 approval_id 再提交",
+        )
+    try:
+        if store is None:
+            from src.workflow.store import get_workflow_store
+
+            store = get_workflow_store()
+        record = store.get_approval(approval_id)
+    except Exception as exc:  # 查库本身失败 → fail-closed，不当已批
+        return (
+            False,
+            "approval_check_failed",
+            f"查审批单失败，未提交：{exc}",
+        )
+    if record is None:
+        return (
+            False,
+            "approval_not_found",
+            f"找不到审批单：{approval_id}",
+        )
+    status = str(record.get("status") or "")
+    if status != "approved":
+        return (
+            False,
+            "approval_required",
+            f"审批单 {approval_id} 当前状态是 {status}，不是 approved，未提交",
+        )
+    expires_at = record.get("expires_at")
+    if expires_at is not None and float(expires_at) <= time.time():
+        return (
+            False,
+            "approval_expired",
+            f"审批单 {approval_id} 已过期，未提交",
+        )
+    return True, "approved", ""
+
+
+# ----------------------------------------------------------------------
+# 工具函数（plugin_tools.build_plugin_tools 的 fn；返回 dict，带 success）
+# ----------------------------------------------------------------------
+def _ok(payload: Dict[str, Any]) -> Dict[str, Any]:
+    out = {"success": True}
+    out.update(payload)
+    return out
+
+
+def _fail(status: str, error: str) -> Dict[str, Any]:
+    return {"success": False, "status": status, "error": error}
+
+
+def _session(session: Any = None) -> BrowserSession:
+    return session if isinstance(session, BrowserSession) else get_default_session()
+
+
+def browser_navigate(
+    url: str = "", session: Any = None, **kwargs: Any
+) -> Dict[str, Any]:
+    """打开 URL，返回标题与状态（只读浏览，不须审批）。"""
+    try:
+        result = _session(session).navigate(url)
+    except Exception as exc:  # noqa: BLE001 - 诚实失败，不编结果
+        return _fail("failed", str(exc)[:300])
+    return _ok(result)
+
+
+def browser_read(
+    selector: str = "", session: Any = None, **kwargs: Any
+) -> Dict[str, Any]:
+    """读当前页正文与链接（只读浏览，不须审批）。"""
+    try:
+        result = _session(session).read(selector)
+    except Exception as exc:  # noqa: BLE001 - 诚实失败，不编结果
+        return _fail("failed", str(exc)[:300])
+    return _ok(result)
+
+
+def browser_click(
+    selector: str = "", session: Any = None, **kwargs: Any
+) -> Dict[str, Any]:
+    """点一个元素。撞上提交控件只回 approval_required，绝不点下去。"""
+    try:
+        result = _session(session).click(selector)
+    except _ApprovalRequired as exc:
+        return _fail("approval_required", str(exc))
+    except Exception as exc:  # noqa: BLE001 - 诚实失败，不编结果
+        return _fail("failed", str(exc)[:300])
+    return _ok(result)
+
+
+def browser_fill(
+    selector: str = "", value: str = "", session: Any = None, **kwargs: Any
+) -> Dict[str, Any]:
+    """给输入框填值（只改会话内状态，不提交）。"""
+    try:
+        result = _session(session).fill(selector, value)
+    except Exception as exc:  # noqa: BLE001 - 诚实失败，不编结果
+        return _fail("failed", str(exc)[:300])
+    return _ok(result)
+
+
+def browser_submit(
+    approval_id: str = "",
+    selector: str = "",
+    session: Any = None,
+    store: Any = None,
+    **kwargs: Any,
+) -> Dict[str, Any]:
+    """提交表单：先验审批（approved 且未过期），验过才点提交。"""
+    try:
+        result = _session(session).submit(
+            approval_id, selector=selector, store=store
+        )
+    except _ApprovalRequired as exc:
+        # 验批失败的结构化 status（approval_not_found / approval_expired /
+        # approval_required）原样带回；无 approval_id、未批、过期一律不动手。
+        return _fail(getattr(exc, "status", "approval_required"), str(exc))
+    except Exception as exc:  # noqa: BLE001 - 诚实失败，不编结果
+        return _fail("failed", str(exc)[:300])
+    return _ok(result)
+
+
+__all__ = [
+    "BrowserSession",
+    "BrowserError",
+    "browser_navigate",
+    "browser_read",
+    "browser_click",
+    "browser_fill",
+    "browser_submit",
+    "verify_browser_approval",
+    "get_default_session",
+    "close_default_session",
+]

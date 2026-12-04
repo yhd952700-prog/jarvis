@@ -16,6 +16,11 @@
 ``make_slug``      plugins/slug         纯计算（标题转 URL slug）
 ``knowledge_search`` builtin.KnowledgeSearchTool 读本地知识库向量索引
 ``web_search``     builtin.WebResearchTool 读公开联网检索源
+``browser_navigate`` browser_tools.BrowserSession 打开 URL（只读浏览）
+``browser_read``    browser_tools.BrowserSession 读当前页正文与链接（只读）
+``browser_click``    browser_tools.BrowserSession 点元素（只导航/改页内状态）
+``browser_fill``     browser_tools.BrowserSession 给输入框填值（不提交）
+``browser_submit``   browser_tools.BrowserSession 提交表单（须审批单 approved）
 ================  ====================  ================================
 
 刻意**没接**的（审过，留档）：
@@ -41,6 +46,13 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from ..tool_registry import Tool
+from .browser_tools import (
+    browser_click,
+    browser_fill,
+    browser_navigate,
+    browser_read,
+    browser_submit,
+)
 from src.common.data_paths import legacy_plugins_dir
 
 #: 工具 id → 来源插件（前端技能页与文档共用同一张表）。
@@ -193,6 +205,66 @@ PLUGIN_TOOL_CATALOG: List[Dict[str, Any]] = [
         "permissions": ["network"],
         "confirm": "none",
         "source_kind": "builtin",
+    },
+    {
+        "id": "jarvis.browser.navigate",
+        "name": "browser_navigate",
+        "source": "src/ai/tools/browser_tools.py:browser_navigate",
+        "description": "用真浏览器打开一个 http/https 链接，返回标题与状态",
+        "permission": "只读浏览，不提交表单；默认关闭，需用户在设置里打开",
+        "available": True,
+        "grade": "B",
+        "permissions": ["network"],
+        "confirm": "none",
+        "source_kind": "plugin",
+    },
+    {
+        "id": "jarvis.browser.read",
+        "name": "browser_read",
+        "source": "src/ai/tools/browser_tools.py:browser_read",
+        "description": "读当前页正文与链接（未打开页面时诚实报错）",
+        "permission": "只读浏览，不提交表单；默认关闭，需用户在设置里打开",
+        "available": True,
+        "grade": "B",
+        "permissions": ["network"],
+        "confirm": "none",
+        "source_kind": "plugin",
+    },
+    {
+        "id": "jarvis.browser.click",
+        "name": "browser_click",
+        "source": "src/ai/tools/browser_tools.py:browser_click",
+        "description": "点一个元素（链接/按钮）；撞上提交控件只回 approval_required，绝不点下去",
+        "permission": "只导航或改页内状态，不提交表单；默认关闭，需用户在设置里打开",
+        "available": True,
+        "grade": "B",
+        "permissions": ["network"],
+        "confirm": "none",
+        "source_kind": "plugin",
+    },
+    {
+        "id": "jarvis.browser.fill",
+        "name": "browser_fill",
+        "source": "src/ai/tools/browser_tools.py:browser_fill",
+        "description": "给输入框填值（只改会话内状态，不提交）",
+        "permission": "只改会话内状态，不提交表单；默认关闭，需用户在设置里打开",
+        "available": True,
+        "grade": "B",
+        "permissions": ["exec"],
+        "confirm": "none",
+        "source_kind": "plugin",
+    },
+    {
+        "id": "jarvis.browser.submit",
+        "name": "browser_submit",
+        "source": "src/ai/tools/browser_tools.py:browser_submit",
+        "description": "提交表单：approval_id 须在工作流 store 里 approved 且未过期，否则拒绝、不动手",
+        "permission": "提交表单（对外动作）：每次提交须审批单 approved；默认关闭，开关要正式确认",
+        "available": True,
+        "grade": "C",
+        "permissions": ["exec"],
+        "confirm": "formal",
+        "source_kind": "plugin",
     },
 ]
 
@@ -542,6 +614,53 @@ def build_plugin_tools() -> List[Tool]:
             }, "required": ["query"]},
             web_search,
         ),
+        (
+            "jarvis.browser.navigate", "browser_navigate", "1.0.0",
+            "用真浏览器打开一个 http/https 链接，返回标题与状态；只读浏览，不提交表单",
+            "browser.navigate",
+            {"type": "object", "properties": {
+                "url": {"type": "string"},
+            }, "required": ["url"]},
+            browser_navigate,
+        ),
+        (
+            "jarvis.browser.read", "browser_read", "1.0.0",
+            "读当前页正文与链接（可按 selector 只读一个元素）；未打开页面时诚实报错",
+            "browser.read",
+            {"type": "object", "properties": {
+                "selector": {"type": "string", "default": ""},
+            }},
+            browser_read,
+        ),
+        (
+            "jarvis.browser.click", "browser_click", "1.0.0",
+            "点一个元素（链接/按钮）；撞上提交控件只回 approval_required，绝不点下去",
+            "browser.click",
+            {"type": "object", "properties": {
+                "selector": {"type": "string"},
+            }, "required": ["selector"]},
+            browser_click,
+        ),
+        (
+            "jarvis.browser.fill", "browser_fill", "1.0.0",
+            "给输入框填值（只改会话内状态，不提交）",
+            "browser.fill",
+            {"type": "object", "properties": {
+                "selector": {"type": "string"},
+                "value": {"type": "string"},
+            }, "required": ["selector", "value"]},
+            browser_fill,
+        ),
+        (
+            "jarvis.browser.submit", "browser_submit", "1.0.0",
+            "提交表单：approval_id 须在工作流 store 里 approved 且未过期，否则拒绝、不动手",
+            "browser.submit",
+            {"type": "object", "properties": {
+                "approval_id": {"type": "string"},
+                "selector": {"type": "string", "default": ""},
+            }, "required": ["approval_id"]},
+            browser_submit,
+        ),
     ]
     return [
         Tool(
@@ -572,4 +691,9 @@ __all__ = [
     "knowledge_ingest",
     "knowledge_search",
     "web_search",
+    "browser_navigate",
+    "browser_read",
+    "browser_click",
+    "browser_fill",
+    "browser_submit",
 ]

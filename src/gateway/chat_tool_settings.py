@@ -339,6 +339,44 @@ CHAT_TOOL_GRADES: Dict[str, Dict[str, Any]] = {
         "source_kind": "builtin",
         "default_enabled": False,
     },
+    # 真浏览器（能力阶段，宪章决定 ④ 第二项）：读动作 B 档默认关；
+    # 只有提交表单是对外动作，C 档（开关要正式确认）+ 每次提交另须
+    # 工作流审批单 approved（工具内实查 store，见 browser_tools.py）。
+    "jarvis.browser.navigate": {
+        "grade": "B",
+        "permissions": ["network"],
+        "confirm": "none",
+        "source_kind": "plugin",
+        "default_enabled": False,
+    },
+    "jarvis.browser.read": {
+        "grade": "B",
+        "permissions": ["network"],
+        "confirm": "none",
+        "source_kind": "plugin",
+        "default_enabled": False,
+    },
+    "jarvis.browser.click": {
+        "grade": "B",
+        "permissions": ["network"],
+        "confirm": "none",
+        "source_kind": "plugin",
+        "default_enabled": False,
+    },
+    "jarvis.browser.fill": {
+        "grade": "B",
+        "permissions": ["exec"],
+        "confirm": "none",
+        "source_kind": "plugin",
+        "default_enabled": False,
+    },
+    "jarvis.browser.submit": {
+        "grade": "C",
+        "permissions": ["exec"],
+        "confirm": "formal",
+        "source_kind": "plugin",
+        "default_enabled": False,
+    },
     # 派给一队（7-3 Step 2）：触发队员模型调用与下游动作，B 档默认关，
     # Owner 在技能页开了才进聊天工具集。
     "jarvis.team.delegate": {

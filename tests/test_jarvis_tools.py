@@ -110,6 +110,10 @@ def test_make_tools_full_set_is_exact_with_disabled_included():
         # 第三季 S3-4 新增（C 档默认关，操控电脑/看屏幕，开关须正式确认）：
         # 桌面操控状态查询 + 桌面操控执行（EXEC 线产品接线）。
         "desktop_control_status", "control_desktop",
+        # 能力阶段（宪章决定 ④ 第二项）新增：真浏览器（B 档默认关 4 个；
+        # submit 是 C 档默认关 + 每次提交另须审批单 approved）。
+        "browser_navigate", "browser_read", "browser_click",
+        "browser_fill", "browser_submit",
     }
     assert {t.name for t in tools} == expected
 
