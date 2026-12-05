@@ -477,7 +477,7 @@ pytest==9.2.0
     #   pytest-asyncio
 pytest-asyncio==1.5.0
     # via jarvis-ai-os (pyproject.toml)
-python-dateutil==4.0.0
+python-dateutil==2.9.0.post0
     # via
     #   croniter
     #   jarvis-ai-os (pyproject.toml)
