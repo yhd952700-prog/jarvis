@@ -57,30 +57,82 @@ Write-Host "程序目录：$InstallDir"
 Write-Host "数据目录：$DataDir"
 
 # 3. 复制程序文件（跳过安装脚本自身与 zip 包；数据目录绝不动）
+# REQUIRED-FILES-LIST-BEGIN（与 src/desktop/diagnostics.py 的 _INSTALL_REQUIRED_ENTRIES 逐项一致；改动须同步三处，见 tests/test_installer_required_files.py）
+$RequiredFiles = @(
+  "src/__init__.py",
+  "src/gateway/__init__.py",
+  "src/desktop/__init__.py",
+  "config/logging.yaml",
+  "Jarvis.bat",
+  "runtime/python.exe",
+  "runtime/pythonw.exe",
+  "scripts/jarvis_desktop.py",
+  "console/index.html",
+  "START-HERE.txt"
+)
+# REQUIRED-FILES-LIST-END
+
+function Test-RequiredFiles([string]$Root) {
+  $missing = @()
+  foreach ($rel in $RequiredFiles) {
+    if (-not (Test-Path -LiteralPath (Join-Path $Root $rel))) { $missing += $rel }
+  }
+  return ,$missing
+}
+
 if ($SkipCopy) {
   Write-Host "安装器已解压，跳过复制。"
 } else {
-Write-Host "正在复制程序文件…"
-New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
-Get-ChildItem -LiteralPath $SourceDir -Force | Where-Object {
-  $_.Name -notin @("Install-Jarvis.ps1", "Install-Jarvis.bat") -and $_.Extension -ne ".zip"
-} | ForEach-Object {
-  Copy-Item -LiteralPath $_.FullName -Destination $InstallDir -Recurse -Force
-}
-}
-foreach ($need in @("runtime\pythonw.exe", "scripts\jarvis_desktop.py", "console\index.html", "START-HERE.txt")) {
-  if (-not (Test-Path -LiteralPath (Join-Path $InstallDir $need))) { throw "安装后缺失关键文件：$need" }
+  $copyItems = @(Get-ChildItem -LiteralPath $SourceDir -Force | Where-Object {
+    $_.Name -notin @("Install-Jarvis.ps1", "Install-Jarvis.bat") -and $_.Extension -ne ".zip"
+  })
+  Write-Host "正在复制程序文件…（共 $($copyItems.Count) 项）"
+  New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
+  $copied = 0
+  foreach ($item in $copyItems) {
+    Copy-Item -LiteralPath $item.FullName -Destination $InstallDir -Recurse -Force
+    $copied++
+    if (($copied % 200 -eq 0) -and ($copied -lt $copyItems.Count)) {
+      Write-Host "  已复制 $copied / $($copyItems.Count) 项…"
+    }
+  }
+  Write-Host "复制完成：$copied 项 → $InstallDir"
 }
 
-# 4. 写 data-dir.txt（UTF-8 带 BOM，供启动器读取）与安装回执
+# 4. 装后自检：按必备文件清单逐项核对；缺失时先重拷一次，仍缺则报错退出。
+#    缺文件绝不等到启动时才暴露（0.8.0 真机首装失败的教训）。
+Write-Host "正在核对安装文件…（共 $($RequiredFiles.Count) 项）"
+$missingFiles = @(Test-RequiredFiles $InstallDir)
+if ($missingFiles.Count -gt 0) {
+  if (-not $SkipCopy) {
+    Write-Host "缺失 $($missingFiles.Count) 个文件，正在从来源目录重拷一次：$($missingFiles -join ', ')" -ForegroundColor Yellow
+    foreach ($rel in $missingFiles) {
+      $srcFile = Join-Path $SourceDir $rel
+      if (Test-Path -LiteralPath $srcFile) {
+        $destFile = Join-Path $InstallDir $rel
+        New-Item -ItemType Directory -Path (Split-Path -Parent $destFile) -Force | Out-Null
+        Copy-Item -LiteralPath $srcFile -Destination $destFile -Force
+      }
+    }
+    $missingFiles = @(Test-RequiredFiles $InstallDir)
+  }
+}
+if ($missingFiles.Count -gt 0) {
+  throw "安装后缺失关键文件（共 $($missingFiles.Count) 个）：$($missingFiles -join '；')。请检查杀毒软件隔离区是否隔离了这些文件，恢复后重新安装；或用同一个安装包重新安装。"
+}
+Write-Host "文件核对通过：$($RequiredFiles.Count) 项齐全。"
+
+# 5. 写 data-dir.txt（UTF-8 带 BOM，供启动器读取）与安装回执
 [System.IO.File]::WriteAllText((Join-Path $InstallDir "data-dir.txt"), $DataDir, (New-Object System.Text.UTF8Encoding($true)))
 $info = [ordered]@{
   version = $Version; rebuild_head = "2ae9707a"; packaging_head = "02b068fb"
   built_at = "2026-12-04"; install_dir = $InstallDir; data_dir = $DataDir
 }
 ($info | ConvertTo-Json) | Out-File -LiteralPath (Join-Path $InstallDir "install-info.json") -Encoding utf8
+Write-Host "已写入安装信息：data-dir.txt、install-info.json"
 
-# 5. 快捷方式：目标 runtime\pythonw.exe "scripts\jarvis_desktop.py" app（托盘壳，关窗驻留托盘）
+# 6. 快捷方式：目标 runtime\pythonw.exe "scripts\jarvis_desktop.py" app（托盘壳，关窗驻留托盘）
+Write-Host "正在创建快捷方式…"
 $shell = New-Object -ComObject WScript.Shell
 $target = Join-Path $InstallDir "runtime\pythonw.exe"
 $args = "`"$InstallDir\scripts\jarvis_desktop.py`" app"

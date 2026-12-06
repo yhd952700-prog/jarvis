@@ -174,6 +174,26 @@ _INSTALLED_REQUIRED_ENTRIES = (
     ("console/index.html", "file"),
 )
 
+#: 安装器装后自检的单一来源：安装版必须齐全的文件（相对程序根）。
+#: Install-Jarvis.ps1 的 $RequiredFiles 与 installer/jarvis-setup.nsi 的
+#: 装后核对必须与这份清单逐项一致（见 tests/test_installer_required_files.py）。
+#: 由 _CORE_REQUIRED_ENTRIES（去 dir 项）+ _INSTALLED_REQUIRED_ENTRIES +
+#: 启动链另两件（runtime/pythonw.exe、scripts/jarvis_desktop.py）+
+#: PS1 原有核对项 START-HERE.txt 并集而成；缺任何一项即安装不完整
+#: （0.8.0 真机首装失败：PS1 只核 4 项，src/__init__.py 缺失未被拦住）。
+_INSTALL_REQUIRED_ENTRIES = (
+    ("src/__init__.py", "file"),
+    ("src/gateway/__init__.py", "file"),
+    ("src/desktop/__init__.py", "file"),
+    ("config/logging.yaml", "file"),
+    ("Jarvis.bat", "file"),
+    ("runtime/python.exe", "file"),
+    ("runtime/pythonw.exe", "file"),
+    ("scripts/jarvis_desktop.py", "file"),
+    ("console/index.html", "file"),
+    ("START-HERE.txt", "file"),
+)
+
 #: index.html 里指向本地的脚本 / 样式 / 图标引用。
 _ASSET_REF_RE = re.compile(r"""(?:src|href)\s*=\s*["']([^"']+)["']""", re.IGNORECASE)
 
