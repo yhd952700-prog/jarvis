@@ -10,6 +10,7 @@
 """
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import logging
 import os
@@ -135,6 +136,10 @@ class RecoveryResetRequest(BaseModel):
 class BackupExportRequest(BaseModel):
     scope: str = Field("all", description="all（全部可见范围）或 self")
     passphrase: str = Field(..., min_length=8, max_length=256)
+    mode: str = Field(
+        "auto",
+        description="auto（有未过期基准时出差异包，否则全量）/ full / diff",
+    )
 
 
 class BackupImportRequest(BaseModel):
@@ -950,7 +955,7 @@ def _unlink_response_file(path: str) -> None:
 
 
 @router.post("/backup/export")
-def backup_export(
+async def backup_export(
     request: Request,
     payload: BackupExportRequest,
     context: AccountContext = Depends(require_account_principal),
@@ -964,8 +969,12 @@ def backup_export(
     以 ``FileResponse`` 分块返回，不再把 base64 回串攒在内存里；响应体
     与现版 dict 返回的 JSON 形状完全一致（``{bundle, scope, ...}``），
     客户端 ``r.json()`` 无需改动。临时文件在响应发完后由后台任务删除。
+
+    导出在专用有界池（``export_pool``，2 worker、可回收）上跑，不再走
+    anyio 默认 40 线程池——导出是堆棘轮的燃料，线程必须隔离 + 定期换新。
     """
     from .account_backup import export_bundle, remote_export_enabled
+    from .export_pool import get_export_pool
 
     local = request_is_local(request)
     if not local and not remote_export_enabled():
@@ -999,15 +1008,20 @@ def backup_export(
     response_path = handle.name
     handle.close()
     try:
-        _kernel_call(
-            export_bundle,
-            actor=context.principal,
-            scope=payload.scope,
-            passphrase=payload.passphrase,
-            subtree=context.subtree,
-            is_root=context.is_root,
-            remote_source=not local,
-            stream_response_to=response_path,
+        loop = asyncio.get_running_loop()
+        await loop.run_in_executor(
+            get_export_pool(),
+            lambda: _kernel_call(
+                export_bundle,
+                actor=context.principal,
+                scope=payload.scope,
+                passphrase=payload.passphrase,
+                subtree=context.subtree,
+                is_root=context.is_root,
+                remote_source=not local,
+                stream_response_to=response_path,
+                mode=payload.mode,
+            ),
         )
     except Exception:
         _unlink_response_file(response_path)

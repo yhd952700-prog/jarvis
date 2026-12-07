@@ -1,0 +1,187 @@
+"""备份导出专用有界工作池（FULLMARKS 泄漏修复 Phase 1）。
+
+机制（RSS 画像轮 2026-11-26 实锤）：导出在 anyio 默认 40 线程池上跑，
+每次导出把某线程的 glibc 堆抬到 30–50MB 高水位后不再归还；40 线程
+轮转感染 → RSS 棘轮至约 2GB 死亡。本池把导出隔离到 2 条专用线程上：
+
+* 有界：最多 2 个并发 worker（导出本身仍由 ``_EXPORT_LOCK`` 串行，
+  池只决定"在哪条线程上跑"，不放宽并发）；
+* 可回收：worker 处理满 ``max_tasks_per_thread`` 次（默认 25）后退出，
+  池按需补新线程——新线程 = 新 glibc arena，旧堆随线程退出归还；
+* 每次导出后调 ``release_export_memory()``（``gc.collect`` +
+  ``malloc_trim(0)``），把已释放的堆顶还给 OS；该调用放在
+  ``export_bundle`` 的 finally 里，覆盖端点/快照/工具全部调用方。
+
+线程池本身不感知导出内容：任务是任意可调用对象，返回
+``concurrent.futures.Future``；调用方用 ``loop.run_in_executor(pool,
+fn)`` 或 ``pool.submit(fn).result()``。
+"""
+from __future__ import annotations
+
+import concurrent.futures
+import contextlib
+import gc
+import logging
+import queue
+import threading
+from typing import Any, Callable
+
+logger = logging.getLogger(__name__)
+
+#: worker 处理满这么多次导出后退出，由池补新线程（新 glibc arena）。
+DEFAULT_MAX_TASKS_PER_THREAD = 25
+#: 专用池 worker 数上限（导出由 _EXPORT_LOCK 串行，2 条足够隔离）。
+DEFAULT_MAX_WORKERS = 2
+
+try:  # noqa: BLE001 - 非 Linux 或无 libc 时 trim 不可用，不阻断启动
+    import ctypes
+
+    _libc = ctypes.CDLL("libc.so.6", use_errno=True)
+
+    def malloc_trim() -> bool:
+        """把 glibc 堆顶空闲内存还给 OS（Linux 专属；失败返回 False）。"""
+        try:
+            return bool(_libc.malloc_trim(0))
+        except Exception:  # noqa: BLE001 - trim 失败不阻断导出
+            return False
+
+except Exception:  # noqa: BLE001 - 非 Linux 平台无 malloc_trim
+
+    def malloc_trim() -> bool:
+        return False
+
+
+def release_export_memory() -> None:
+    """导出后收尾：回收 Python 对象 + 把堆顶还给 OS（各调用方共用）。"""
+    with contextlib.suppress(Exception):  # gc 失败不阻断导出
+        gc.collect()
+    malloc_trim()
+
+
+_SHUTDOWN = object()
+
+
+class ExportPool:
+    """有界、可回收的导出专用线程池（``concurrent.futures.Executor``）。"""
+
+    def __init__(
+        self,
+        *,
+        max_workers: int = DEFAULT_MAX_WORKERS,
+        max_tasks_per_thread: int = DEFAULT_MAX_TASKS_PER_THREAD,
+    ) -> None:
+        if max_workers < 1:
+            raise ValueError("max_workers must be >= 1")
+        if max_tasks_per_thread < 1:
+            raise ValueError("max_tasks_per_thread must be >= 1")
+        self._max_workers = max_workers
+        self._max_tasks = max_tasks_per_thread
+        self._tasks: queue.Queue = queue.Queue()
+        self._workers: set[threading.Thread] = set()
+        self._lock = threading.Lock()
+        self._counter = 0
+        self._shutdown = False
+        #: 历任 worker 线程名（诊断用：证明回收确实发生）。
+        self.worker_history: list[str] = []
+
+    def submit(self, fn: Callable[..., Any], *args: Any, **kwargs: Any) -> concurrent.futures.Future:
+        """提交一个任务；返回 Future（异常按原样透传）。"""
+        future: concurrent.futures.Future = concurrent.futures.Future()
+        with self._lock:
+            if self._shutdown:
+                raise RuntimeError("export pool is shut down")
+            self._tasks.put((fn, args, kwargs, future))
+            self._ensure_workers_locked()
+        return future
+
+    def run(self, fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+        """同步执行一个任务并返回结果（测试/同步调用方用）。"""
+        return self.submit(fn, *args, **kwargs).result()
+
+    @property
+    def max_workers(self) -> int:
+        return self._max_workers
+
+    @property
+    def live_workers(self) -> int:
+        """当前存活 worker 数（<= max_workers）。"""
+        with self._lock:
+            self._workers = {t for t in self._workers if t.is_alive()}
+            return len(self._workers)
+
+    def _ensure_workers_locked(self) -> None:
+        self._workers = {t for t in self._workers if t.is_alive()}
+        while len(self._workers) < self._max_workers and not self._shutdown:
+            self._counter += 1
+            name = f"jarvis-export-{self._counter}"
+            thread = threading.Thread(
+                target=self._worker_loop, name=name, daemon=True
+            )
+            self._workers.add(thread)
+            self.worker_history.append(name)
+            thread.start()
+
+    def _worker_loop(self) -> None:
+        done = 0
+        while True:
+            item = self._tasks.get()
+            try:
+                if item is _SHUTDOWN:
+                    return
+                fn, args, kwargs, future = item
+                try:
+                    future.set_result(fn(*args, **kwargs))
+                except BaseException as exc:  # noqa: BLE001 - 透传给 Future
+                    future.set_exception(exc)
+                done += 1
+                if done >= self._max_tasks:
+                    # 回收点：退出即释放本线程的 glibc arena。退出前必须
+                    # 把自己从 worker 集里摘掉并补新线程——否则队列里还
+                    # 有任务时再无 worker 认领，任务永久挂起（2026-12-07
+                    # 回归测试抓到：7 个任务、每线程 3 个，第 7 个超时）。
+                    with self._lock:
+                        self._workers.discard(threading.current_thread())
+                        self._ensure_workers_locked()
+                    logger.debug(
+                        "export worker %s retired after %d tasks",
+                        threading.current_thread().name, done,
+                    )
+                    return
+            finally:
+                self._tasks.task_done()
+
+    def shutdown(self, *, wait: bool = True) -> None:
+        """停池（测试/关停用；生产网关随进程退出，不调它）。"""
+        with self._lock:
+            if self._shutdown:
+                return
+            self._shutdown = True
+            workers = list(self._workers)
+            for _ in workers:
+                self._tasks.put(_SHUTDOWN)
+        if wait:
+            for thread in workers:
+                thread.join(timeout=10)
+
+
+_pool_lock = threading.Lock()
+_pool: ExportPool | None = None
+
+
+def get_export_pool() -> ExportPool:
+    """进程内单例导出池（懒建；线程安全）。"""
+    global _pool
+    with _pool_lock:
+        if _pool is None:
+            _pool = ExportPool()
+        return _pool
+
+
+def reset_export_pool() -> None:
+    """测试用：丢弃单例（下次 get 时重建）。"""
+    global _pool
+    with _pool_lock:
+        old = _pool
+        _pool = None
+    if old is not None:
+        old.shutdown(wait=False)

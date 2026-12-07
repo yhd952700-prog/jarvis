@@ -1038,6 +1038,8 @@ def _write_streamed_response(
     sealed_path: str,
     *,
     scope: str,
+    kind: str,
+    base_bundle_id: str | None,
     exported_at: str,
     members: int,
     manifest: dict[str, Any],
@@ -1048,18 +1050,20 @@ def _write_streamed_response(
     """把整包响应 JSON 流式写进 ``out_path``（供端点流式回传）。
 
     与 ``_export_bundle_locked`` 的 dict 返回完全一致的形状
-    （``{bundle, scope, exported_at, members, manifest, token_policy,
-    member_keys_included, key_material_included, notice}``）；``bundle``
-    一段分块拷自已封包的 ``sealed_path``（``seal_bundle_to_file`` 的
-    产物），其余小字段正常 ``json.dumps``。序列化与旧版整包
-    ``json.dumps`` 一致（``ensure_ascii=False``、默认分隔符、
-    ``default=str``）。写出后 ``out_path`` 即为合法的响应 JSON 文档。
+    （``{bundle, scope, kind, base_bundle_id, exported_at, members,
+    manifest, token_policy, member_keys_included, key_material_included,
+    notice}``）；``bundle`` 一段分块拷自已封包的 ``sealed_path``
+    （``seal_bundle_to_file`` 的产物），其余小字段正常 ``json.dumps``。
+    序列化与旧版整包 ``json.dumps`` 一致（``ensure_ascii=False``、默认
+    分隔符、``default=str``）。写出后 ``out_path`` 即为合法的响应 JSON 文档。
     """
     with open(out_path, "wb") as fh:
         fh.write(b"{")
         fh.write(b'"bundle": ')
         _copy_file_chunked(sealed_path, fh)
         _write_payload_item(fh, "scope", scope)
+        _write_payload_item(fh, "kind", kind)
+        _write_payload_item(fh, "base_bundle_id", base_bundle_id)
         _write_payload_item(fh, "exported_at", exported_at)
         _write_payload_item(fh, "members", members)
         _write_payload_item(fh, "manifest", manifest)
@@ -1070,7 +1074,7 @@ def _write_streamed_response(
         fh.write(b"}")
 
 
-def _stream_stores_sections(fh, principals, include_public):
+def _stream_stores_sections(fh, principals, include_public, *, diff=None):
     """把 stores 四段直接写进已打开的 payload 文件（有界内存）。
 
     在调用方已写入 ``{`` 之后调用；写出四段 ``"key": value``（段间以
@@ -1082,6 +1086,9 @@ def _stream_stores_sections(fh, principals, include_public):
     清单）。旧版单次导出峰值约 289MB（全表 dict 约 150MB + 多次 JSON
     拷贝 + 加密 + base64），是 R4 网关 RSS 膨胀的主因；流式写后单次
     导出常驻内存只剩当前块（约数 MB）+ 加密所需的明文/密文各一份。
+
+    ``diff`` 给定时（差异导出）：归属通过的行再过内容哈希判定，未变
+    的行不写出、不计数；清单里的 owners 只含本包实际带走的行归属。
     """
     from ..ai.conversation_store import get_conversation_store
     from . import account_memory
@@ -1095,10 +1102,14 @@ def _stream_stores_sections(fh, principals, include_public):
 
     def _memory_keep(row):
         owner = str(row.get("owner") or "")
-        if owner in allowed:
-            owners.add(owner)
-            return True
-        return False
+        if owner not in allowed:
+            return False
+        if diff is not None and not diff.keep(
+            "stores", "account_memory_entries", row
+        ):
+            return False
+        owners.add(owner)
+        return True
 
     fh.write(b'"memory": {"entries": ')
     entries_count = _write_filtered_array(
@@ -1110,6 +1121,13 @@ def _stream_stores_sections(fh, principals, include_public):
         ),
         _memory_keep,
     )
+    def _custody_keep(row):
+        if str(row.get("owner") or "") not in allowed:
+            return False
+        return diff is None or diff.keep(
+            "stores", "account_memory_custody", row
+        )
+
     fh.write(b', "custody": ')
     custody_count = _write_filtered_array(
         fh,
@@ -1118,7 +1136,7 @@ def _stream_stores_sections(fh, principals, include_public):
             "account_memory_custody",
             _MEMORY_TABLES["account_memory_custody"],
         ),
-        lambda row: str(row.get("owner") or "") in allowed,
+        _custody_keep,
     )
     fh.write(b"}")
 
@@ -1129,10 +1147,14 @@ def _stream_stores_sections(fh, principals, include_public):
         owner = _conversation_owner(
             str(row.get("principal_id") or ""), principals
         )
-        if owner:
-            conv_owners.add(owner)
-            return True
-        return False
+        if not owner:
+            return False
+        if diff is not None and not diff.keep(
+            "stores", "conversation_turns", row
+        ):
+            return False
+        conv_owners.add(owner)
+        return True
 
     fh.write(b', "conversations": {"turns": ')
     turns_count = _write_filtered_array(
@@ -1147,6 +1169,17 @@ def _stream_stores_sections(fh, principals, include_public):
     fh.write(b"}")
 
     # --- kernel_memory：memory_entries ---
+    def _kernel_keep(row):
+        if include_public:
+            return diff is None or diff.keep(
+                "stores", "kernel_memory_entries", row
+            )
+        if not _kernel_row_owner(row, principals):
+            return False
+        return diff is None or diff.keep(
+            "stores", "kernel_memory_entries", row
+        )
+
     fh.write(b', "kernel_memory": {"entries": ')
     kernel_count = _write_filtered_array(
         fh,
@@ -1155,15 +1188,19 @@ def _stream_stores_sections(fh, principals, include_public):
             "memory_entries",
             _KERNEL_MEMORY_TABLES["memory_entries"],
         ),
-        (
-            (lambda row: True)
-            if include_public
-            else (lambda row: bool(_kernel_row_owner(row, principals)))
-        ),
+        _kernel_keep,
     )
     fh.write(b"}")
 
     # --- personal_context：五表 ---
+    def _profile_keep(table):
+        def _keep(row):
+            if not include_public and not _profile_row_owner(row, principals):
+                return False
+            return diff is None or diff.keep("stores", table, row)
+
+        return _keep
+
     profile_counts = {}
     fh.write(b', "personal_context": {')
     first_table = True
@@ -1177,13 +1214,7 @@ def _stream_stores_sections(fh, principals, include_public):
         profile_counts[table] = _write_filtered_array(
             fh,
             _iter_snapshot_rows(_personal_context_db_path(), table, columns),
-            (
-                (lambda row: True)
-                if include_public
-                else (
-                    lambda row: bool(_profile_row_owner(row, principals))
-                )
-            ),
+            _profile_keep(table),
         )
     fh.write(b"}")
 
@@ -1209,6 +1240,284 @@ def _stream_stores_sections(fh, principals, include_public):
             "tables": profile_counts,
         },
     }
+
+
+# --------------------------------------------------------------------------- #
+# 增量 / 差异导出（FULLMARKS 泄漏修复 Phase 1）
+# --------------------------------------------------------------------------- #
+#
+# R1 每行一次全量导出：载荷随 turns/entries 增长而增长，全量导出是堆棘轮
+# 的燃料。差异导出只带自上次全量快照以来新增/变化的行：
+# * 判定用内容哈希（sha256 over canonical JSON），不用时间戳——时间戳会
+#   受时钟回拨/NULL 值影响而漏行；哈希是精确判定；
+# * 状态存在磁盘 SQLite（与 attempts DB 同目录），判定逐行走索引点查，
+#   常驻内存不随行数增长；导出中见到的哈希先记临时库，封包成功后才
+#   合并进状态（封包失败不污染状态）；
+# * 恢复语义与全量完全一致：各恢复函数本来就是 INSERT OR IGNORE / 按内
+#   容去重、永不覆盖——差异包恢复 = 全量包恢复的子集操作；原地改过的行
+#   （同主键新内容）与全量重导行为相同（现场值保留），不因差异而变差；
+# * 文件用 (mtime_ns, size) 判定（写出时边读边写，判定时文件尚未读完，
+#   先读后判做不到；纳秒 mtime + 大小已足够精确）；
+# * identity / credentials / models 三段量小，恒全量；
+# * 周期全量：mode=auto 时，上次全量超过 24h 或已连出 10 个差异包，
+#   强制回全量（差异链永不无限延长）。
+
+#: 上次全量超过此时长，auto 模式强制回全量。
+_DIFF_FULL_MAX_AGE_SECONDS = 24 * 3600
+#: 连出这么多个差异包后，auto 模式强制回全量。
+_DIFF_MAX_DIFFS_BEFORE_FULL = 10
+_EXPORT_STATE_DB_ENV = "JARVIS_ACCOUNT_BACKUP_STATE_DB"
+
+
+def _export_state_db_path() -> str:
+    """差异导出状态库路径（与 attempts DB 同目录，不进备份包）。"""
+    explicit = (os.environ.get(_EXPORT_STATE_DB_ENV) or "").strip()
+    if explicit:
+        return explicit
+    parent = os.path.dirname(os.path.abspath(_attempts_db_path()))
+    return os.path.join(parent, "account_backup_export_state.sqlite3")
+
+
+def _export_state_connection() -> sqlite3.Connection:
+    path = _export_state_db_path()
+    parent = os.path.dirname(os.path.abspath(path))
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    connection = sqlite3.connect(path, timeout=10)
+    connection.executescript(
+        "CREATE TABLE IF NOT EXISTS export_state ("
+        " actor TEXT NOT NULL, scope TEXT NOT NULL,"
+        " base_bundle_id TEXT NOT NULL, base_issued_at TEXT NOT NULL,"
+        " base_manifest_digest TEXT NOT NULL DEFAULT '',"
+        " diff_count INTEGER NOT NULL DEFAULT 0,"
+        " updated_at TEXT NOT NULL DEFAULT '',"
+        " PRIMARY KEY (actor, scope));"
+        "CREATE TABLE IF NOT EXISTS export_row_hashes ("
+        " actor TEXT NOT NULL, scope TEXT NOT NULL,"
+        " section TEXT NOT NULL, tbl TEXT NOT NULL,"
+        " row_hash TEXT NOT NULL,"
+        " PRIMARY KEY (actor, scope, section, tbl, row_hash));"
+        "CREATE TABLE IF NOT EXISTS export_file_state ("
+        " actor TEXT NOT NULL, scope TEXT NOT NULL,"
+        " rel TEXT NOT NULL, mtime_ns INTEGER NOT NULL, size INTEGER NOT NULL,"
+        " PRIMARY KEY (actor, scope, rel));"
+    )
+    connection.commit()
+    return connection
+
+
+def _load_export_state(actor: str, scope: str) -> Optional[Dict[str, Any]]:
+    """读 (actor, scope) 的上次全量基准；没有返回 None（须先出全量）。"""
+    with _export_state_connection() as connection:
+        row = connection.execute(
+            "SELECT base_bundle_id, base_issued_at, base_manifest_digest,"
+            " diff_count, updated_at FROM export_state"
+            " WHERE actor = ? AND scope = ?",
+            (actor, scope),
+        ).fetchone()
+    if not row:
+        return None
+    return {
+        "base_bundle_id": str(row[0] or ""),
+        "base_issued_at": str(row[1] or ""),
+        "base_manifest_digest": str(row[2] or ""),
+        "diff_count": int(row[3] or 0),
+        "updated_at": str(row[4] or ""),
+    }
+
+
+def _state_age_seconds(state: Dict[str, Any]) -> float:
+    """基准距今秒数；时间戳解析失败按过期处理（宁可多出全量，不漏行）。"""
+    from datetime import datetime, timezone
+
+    try:
+        stamp = datetime.fromisoformat(str(state.get("updated_at") or ""))
+        if stamp.tzinfo is None:
+            stamp = stamp.replace(tzinfo=timezone.utc)
+        return (datetime.now(timezone.utc) - stamp).total_seconds()
+    except (ValueError, TypeError):
+        return float(_DIFF_FULL_MAX_AGE_SECONDS + 1)
+
+
+def _row_hash(row: Dict[str, Any]) -> str:
+    """一行内容的规范哈希（sort_keys + default=str，与写出序列化一致）。"""
+    canonical = json.dumps(row, ensure_ascii=False, sort_keys=True, default=str)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _manifest_digest(manifest: Dict[str, Any]) -> str:
+    """清单的规范哈希（差异包与基准全量的链接凭证之一）。"""
+    canonical = json.dumps(
+        manifest, ensure_ascii=False, sort_keys=True, default=str
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+class _DiffFilter:
+    """差异判定 + 见到行记录（磁盘临时库，常驻内存与行数无关）。
+
+    ``keep`` 对全量恒真（只记录）；对差异包查基准状态库——哈希已在
+    基准里即未变（跳过），否则记录进临时库并放行。``keep_file`` 同理，
+    用 (mtime_ns, size) 判定。``finish`` 在封包成功后才把临时库合并
+    进状态库（全量替换、差异追加）；导出中途失败时调用方调 ``discard``，
+    状态不受污染。
+    """
+
+    def __init__(self, *, actor: str, scope: str, is_full: bool) -> None:
+        self.actor = actor
+        self.scope = scope
+        self.is_full = is_full
+        self._state = _export_state_connection()
+        self._tmpdir = tempfile.TemporaryDirectory(prefix="jarvis_backup_diff_")
+        self._seen = sqlite3.connect(
+            os.path.join(self._tmpdir.name, "seen.sqlite3")
+        )
+        self._seen.execute(
+            "CREATE TABLE seen_hashes (section TEXT, tbl TEXT, row_hash TEXT)"
+        )
+        self._seen.execute(
+            "CREATE TABLE seen_files (rel TEXT, mtime_ns INTEGER, size INTEGER)"
+        )
+        self._seen.commit()
+        self.included: Dict[str, int] = {}
+        self.unchanged: Dict[str, int] = {}
+
+    def keep(self, section: str, tbl: str, row: Dict[str, Any]) -> bool:
+        digest = _row_hash(row)
+        if self.is_full:
+            self._seen.execute(
+                "INSERT INTO seen_hashes VALUES (?, ?, ?)",
+                (section, tbl, digest),
+            )
+            self.included[section] = self.included.get(section, 0) + 1
+            return True
+        hit = self._state.execute(
+            "SELECT 1 FROM export_row_hashes WHERE actor = ? AND scope = ?"
+            " AND section = ? AND tbl = ? AND row_hash = ? LIMIT 1",
+            (self.actor, self.scope, section, tbl, digest),
+        ).fetchone()
+        if hit is not None:
+            self.unchanged[section] = self.unchanged.get(section, 0) + 1
+            return False
+        self._seen.execute(
+            "INSERT INTO seen_hashes VALUES (?, ?, ?)",
+            (section, tbl, digest),
+        )
+        self.included[section] = self.included.get(section, 0) + 1
+        return True
+
+    def keep_file(self, rel: str, mtime_ns: int, size: int) -> bool:
+        if self.is_full:
+            self._seen.execute(
+                "INSERT INTO seen_files VALUES (?, ?, ?)",
+                (rel, mtime_ns, size),
+            )
+            self.included["files"] = self.included.get("files", 0) + 1
+            return True
+        hit = self._state.execute(
+            "SELECT 1 FROM export_file_state WHERE actor = ? AND scope = ?"
+            " AND rel = ? AND mtime_ns = ? AND size = ? LIMIT 1",
+            (self.actor, self.scope, rel, mtime_ns, size),
+        ).fetchone()
+        if hit is not None:
+            self.unchanged["files"] = self.unchanged.get("files", 0) + 1
+            return False
+        self._seen.execute(
+            "INSERT INTO seen_files VALUES (?, ?, ?)",
+            (rel, mtime_ns, size),
+        )
+        self.included["files"] = self.included.get("files", 0) + 1
+        return True
+
+    def finish(
+        self, *, kind: str, bundle_id: str, manifest_digest: str,
+        issued_at: str,
+    ) -> None:
+        """封包成功后把临时库合并进状态库（分批读，内存有界）。"""
+        try:
+            if kind == "full":
+                self._state.execute(
+                    "DELETE FROM export_row_hashes"
+                    " WHERE actor = ? AND scope = ?",
+                    (self.actor, self.scope),
+                )
+                self._state.execute(
+                    "DELETE FROM export_file_state"
+                    " WHERE actor = ? AND scope = ?",
+                    (self.actor, self.scope),
+                )
+            cursor = self._seen.execute(
+                "SELECT section, tbl, row_hash FROM seen_hashes"
+            )
+            while True:
+                batch = cursor.fetchmany(1000)
+                if not batch:
+                    break
+                self._state.executemany(
+                    "INSERT OR IGNORE INTO export_row_hashes"
+                    " (actor, scope, section, tbl, row_hash)"
+                    " VALUES (?, ?, ?, ?, ?)",
+                    [
+                        (self.actor, self.scope, s, t, h)
+                        for (s, t, h) in batch
+                    ],
+                )
+            cursor = self._seen.execute(
+                "SELECT rel, mtime_ns, size FROM seen_files"
+            )
+            while True:
+                batch = cursor.fetchmany(1000)
+                if not batch:
+                    break
+                self._state.executemany(
+                    "INSERT OR REPLACE INTO export_file_state"
+                    " (actor, scope, rel, mtime_ns, size)"
+                    " VALUES (?, ?, ?, ?, ?)",
+                    [
+                        (self.actor, self.scope, rel, mtime_ns, size)
+                        for (rel, mtime_ns, size) in batch
+                    ],
+                )
+            if kind == "full":
+                self._state.execute(
+                    "INSERT INTO export_state"
+                    " (actor, scope, base_bundle_id, base_issued_at,"
+                    " base_manifest_digest, diff_count, updated_at)"
+                    " VALUES (?, ?, ?, ?, ?, 0, ?)"
+                    " ON CONFLICT(actor, scope) DO UPDATE SET"
+                    " base_bundle_id = excluded.base_bundle_id,"
+                    " base_issued_at = excluded.base_issued_at,"
+                    " base_manifest_digest = excluded.base_manifest_digest,"
+                    " diff_count = 0, updated_at = excluded.updated_at",
+                    (
+                        self.actor, self.scope, bundle_id, issued_at,
+                        manifest_digest, issued_at,
+                    ),
+                )
+            else:
+                self._state.execute(
+                    "UPDATE export_state SET diff_count = diff_count + 1,"
+                    " updated_at = ? WHERE actor = ? AND scope = ?",
+                    (issued_at, self.actor, self.scope),
+                )
+            self._state.commit()
+        finally:
+            self.discard()
+
+    def discard(self) -> None:
+        """丢弃临时库与状态连接（导出失败时调用，状态不受污染）。"""
+        try:
+            self._seen.close()
+        except Exception:  # noqa: BLE001 - 清理失败不阻断主流程
+            pass
+        try:
+            self._state.close()
+        except Exception:  # noqa: BLE001 - 清理失败不阻断主流程
+            pass
+        try:
+            self._tmpdir.cleanup()
+        except Exception:  # noqa: BLE001 - 清理失败不阻断主流程
+            pass
 
 
 # --------------------------------------------------------------------------- #
@@ -1299,7 +1608,7 @@ def _collect_files(
     return entries, total, skipped
 
 
-def _stream_files_value(fh, *, principals, include_public):
+def _stream_files_value(fh, *, principals, include_public, diff=None):
     """流式写 files 小节的 JSON 值（JSON 数组）到已打开的二进制句柄。
 
     与 ``_collect_files`` 同款过滤/上限/跳过口径，差别只在物化方式：
@@ -1307,6 +1616,9 @@ def _stream_files_value(fh, *, principals, include_public):
     不再把整文件读成 bytes、也不再攒 entries 清单。写出字节与
     ``json.dumps(_collect_files(...) 的 entries)`` 完全一致（同一元素
     顺序、同一分隔符、同一 default=str）。返回 ``(count, total_bytes, skipped)``。
+
+    ``diff`` 给定时：未变的文件（mtime_ns + 大小与基准一致）不写出，
+    不计入 total。
     """
     from src.ai.workspace import workspace_root
     from src.backup.backup_manager import (
@@ -1349,6 +1661,10 @@ def _stream_files_value(fh, *, principals, include_public):
                 continue
             if stat.st_size > MAX_FILE_BYTES:
                 skipped.append(rel)
+                continue
+            if diff is not None and not diff.keep_file(
+                rel, stat.st_mtime_ns, stat.st_size
+            ):
                 continue
             if total + stat.st_size > MAX_PAYLOAD_BYTES:
                 raise _account_error(
@@ -1408,34 +1724,39 @@ def _stream_files_value(fh, *, principals, include_public):
     return count, total, skipped
 
 
-def _stream_employees_value(fh, principals, include_public, *, legacy_owner=None):
+def _stream_employees_value(fh, principals, include_public, *, legacy_owner=None, diff=None):
     """流式写 employees 小节的 JSON 值（JSON 数组）到已打开的二进制句柄。
 
     与 ``_collect_employees`` 同款过滤口径；源记录仍来自 EmployeeStore
     （员工数小），但写出是逐条流式，不再对整段做 ``json.dumps``。
-    返回条数。
+    返回条数。``diff`` 给定时只写出变化的记录。
     """
     records = _collect_employees(
         principals, include_public, legacy_owner=legacy_owner
     )
     fh.write(b"[")
     first = True
+    written = 0
     for record in records:
+        if diff is not None and not diff.keep("employees", "employees", record):
+            continue
         if first:
             first = False
         else:
             fh.write(b", ")
         fh.write(json.dumps(record, ensure_ascii=False, default=str).encode("utf-8"))
+        written += 1
     fh.write(b"]")
-    return len(records)
+    return written
 
 
-def _stream_goals_value(fh, principals, include_public, *, legacy_owner=None):
+def _stream_goals_value(fh, principals, include_public, *, legacy_owner=None, diff=None):
     """流式写 goals 小节的 JSON 值（JSON 对象）到已打开的二进制句柄。
 
     与 ``_collect_goals`` 同款过滤口径；源记录仍来自目标库 JSON 文件
     （目标数小），但写出是逐条流式，不再攒 selected_goals dict 再整段
-    ``json.dumps``。返回 ``(count, manifest)``。
+    ``json.dumps``。返回 ``(count, manifest)``。``diff`` 给定时只写出
+    变化的目标（哈希含 goal_id）。
     """
     allowed = set(principals)
     legacy = legacy_owner if legacy_owner in allowed else None
@@ -1448,6 +1769,10 @@ def _stream_goals_value(fh, principals, include_public, *, legacy_owner=None):
             continue
         owner = str(record.get("owner_account_id") or "")
         if include_public or owner in allowed or (not owner and legacy is not None):
+            if diff is not None and not diff.keep(
+                "goals", "goals", {"goal_id": goal_id, "record": record}
+            ):
+                continue
             if first:
                 first = False
             else:
@@ -1462,17 +1787,21 @@ def _stream_goals_value(fh, principals, include_public, *, legacy_owner=None):
     return count, {"count": count}
 
 
-def _stream_knowledge_value(fh, principals, include_public):
+def _stream_knowledge_value(fh, principals, include_public, *, diff=None):
     """流式写 knowledge 小节的 JSON 值到已打开的二进制句柄。
 
     与 ``_collect_knowledge`` 同款过滤/摘要口径；向量与哈希均分块读、
     逐条写出，摘要随写随算，不再攒 vectors/hashes 清单。写出用插入顺序
     （与 ``_write_payload_item`` 的 ``json.dumps`` 一致），摘要按
     ``sort_keys=True`` 另行序列化（与旧版 digest 口径一致）。返回 manifest。
+
+    ``diff`` 给定时：摘要只覆盖本包实际带走的向量；``document_ids`` 按
+    归属范围内的全部向量收集（哈希段按文档跟走，不因向量未变而丢新哈希）。
     """
     allowed = set(principals)
     digest = hashlib.sha256()
     document_ids = set()
+    included_document_ids = set()
     vectors_count = 0
     fh.write(b'{"vectors": [')
     first = True
@@ -1493,6 +1822,21 @@ def _stream_knowledge_value(fh, principals, include_public):
             owner = str(metadata.get("owner_account_id") or "")
             if not include_public and owner not in allowed:
                 continue
+            document_id = str(metadata.get("document_id") or "")
+            if not document_id:
+                from ..knowledge.vector_store import _document_id_of
+
+                document_id = _document_id_of(
+                    str(row.get("doc_id") or ""), metadata
+                )
+            if document_id:
+                document_ids.add(document_id)
+            if diff is not None and not diff.keep(
+                "knowledge", "knowledge_vectors", row
+            ):
+                continue
+            if document_id:
+                included_document_ids.add(document_id)
             if first:
                 first = False
                 digest.update(b"[")
@@ -1507,15 +1851,6 @@ def _stream_knowledge_value(fh, principals, include_public):
                 json.dumps(row, ensure_ascii=False, sort_keys=True).encode("utf-8")
             )
             vectors_count += 1
-            document_id = str(metadata.get("document_id") or "")
-            if not document_id:
-                from ..knowledge.vector_store import _document_id_of
-
-                document_id = _document_id_of(
-                    str(row.get("doc_id") or ""), metadata
-                )
-            if document_id:
-                document_ids.add(document_id)
     if vectors_count:
         digest.update(b"]")
     else:
@@ -1530,6 +1865,10 @@ def _stream_knowledge_value(fh, principals, include_public):
         for row in chunk:
             if str(row.get("document_id") or "") not in document_ids:
                 continue
+            if diff is not None and not diff.keep(
+                "knowledge", "knowledge_document_hashes", row
+            ):
+                continue
             if first:
                 first = False
             else:
@@ -1538,9 +1877,10 @@ def _stream_knowledge_value(fh, principals, include_public):
                 json.dumps(row, ensure_ascii=False, default=str).encode("utf-8")
             )
             hashes_count += 1
+            included_document_ids.add(str(row.get("document_id") or ""))
     fh.write(b"]}")
     return {
-        "documents": len(document_ids),
+        "documents": len(included_document_ids),
         "chunks": vectors_count,
         "digest": digest.hexdigest(),
     }
@@ -1564,11 +1904,13 @@ def _iter_existing_rows(db_path, table, columns):
             yield row
 
 
-def _stream_workbench_value(fh, principals, include_public):
+def _stream_workbench_value(fh, principals, include_public, *, diff=None):
     """流式写 workbench 小节的 JSON 值到已打开的二进制句柄。
 
     与 ``_collect_workbench`` 同款过滤/头像口径；各表分块读、逐条写出，
     头像文件边读边 base64，不再攒整表清单。返回 manifest。
+    ``diff`` 给定时只写出变化的行；``chat_ids`` 按归属范围内的全部群聊
+    收集（成员段按群聊跟走，不因群聊未变而丢新成员）。
     """
     allowed = set(principals)
     path = _workbench_db_path()
@@ -1582,6 +1924,8 @@ def _stream_workbench_value(fh, principals, include_public):
     groups_count = 0
     first = True
     for row in _owned_rows("bot_groups"):
+        if diff is not None and not diff.keep("workbench", "bot_groups", row):
+            continue
         if first:
             first = False
         else:
@@ -1593,6 +1937,8 @@ def _stream_workbench_value(fh, principals, include_public):
     bots_with_avatar = []
     first = True
     for row in _owned_rows("bots"):
+        if diff is not None and not diff.keep("workbench", "bots", row):
+            continue
         if first:
             first = False
         else:
@@ -1606,13 +1952,15 @@ def _stream_workbench_value(fh, principals, include_public):
     chat_ids = set()
     first = True
     for row in _owned_rows("group_chats"):
+        chat_ids.add(str(row.get("id") or ""))
+        if diff is not None and not diff.keep("workbench", "group_chats", row):
+            continue
         if first:
             first = False
         else:
             fh.write(b", ")
         fh.write(json.dumps(row, ensure_ascii=False, default=str).encode("utf-8"))
         chats_count += 1
-        chat_ids.add(str(row.get("id") or ""))
     fh.write(b'], "group_chat_members": [')
     members_count = 0
     first = True
@@ -1620,6 +1968,10 @@ def _stream_workbench_value(fh, principals, include_public):
         path, "group_chat_members", _WORKBENCH_TABLES["group_chat_members"]
     ):
         if str(row.get("chat_id") or "") not in chat_ids:
+            continue
+        if diff is not None and not diff.keep(
+            "workbench", "group_chat_members", row
+        ):
             continue
         if first:
             first = False
@@ -1631,6 +1983,10 @@ def _stream_workbench_value(fh, principals, include_public):
     routines_count = 0
     first = True
     for row in _owned_rows("jarvis_routines"):
+        if diff is not None and not diff.keep(
+            "workbench", "jarvis_routines", row
+        ):
+            continue
         if first:
             first = False
         else:
@@ -1697,13 +2053,14 @@ def _stream_workbench_value(fh, principals, include_public):
     }
 
 
-def _stream_knowledge_enterprise_value(fh, principals, include_public):
+def _stream_knowledge_enterprise_value(fh, principals, include_public, *, diff=None):
     """流式写 knowledge_enterprise 小节的 JSON 值到已打开的二进制句柄。
 
     与 ``_collect_knowledge_enterprise`` 同款过滤/口径。两遍读：第一遍
     只收文档 ID 与记忆 ID 集（小集合）；第二遍按 JSON 顺序流式写出各子段，
     文件字节随版本写出时收集。子段间 ID 关联与旧版一致，不再攒整表清单。
-    返回 manifest。
+    返回 manifest。``diff`` 给定时：第一遍 ID 集仍按归属范围全收（关联
+    不丢），第二遍逐行过哈希判定；文件只跟本包实际带走的版本走。
     """
     allowed = set(principals)
     kb_path = _kb_enterprise_db_path()
@@ -1741,6 +2098,10 @@ def _stream_knowledge_enterprise_value(fh, principals, include_public):
             or str(row.get("id") or "") in referenced_category_ids
         ):
             continue
+        if diff is not None and not diff.keep(
+            "knowledge_enterprise", "kb_categories", row
+        ):
+            continue
         if first:
             first = False
         else:
@@ -1755,6 +2116,10 @@ def _stream_knowledge_enterprise_value(fh, principals, include_public):
     ):
         if not include_public and str(row.get("owner") or "") not in allowed:
             continue
+        if diff is not None and not diff.keep(
+            "knowledge_enterprise", "kb_documents", row
+        ):
+            continue
         if first:
             first = False
         else:
@@ -1763,7 +2128,9 @@ def _stream_knowledge_enterprise_value(fh, principals, include_public):
         documents_count += 1
     fh.write(b'], "versions": [')
     versions_count = 0
-    version_files = []
+    # 只记 (version_id, file_path)：整行 dict 含 extracted_text，全攒下来
+    # 是无界清单（泄漏修复：文件段只用这两列重读文件字节）。
+    version_files: list[tuple[str, str]] = []
     first = True
     for row in _iter_existing_rows(
         kb_path, "kb_document_versions",
@@ -1771,13 +2138,19 @@ def _stream_knowledge_enterprise_value(fh, principals, include_public):
     ):
         if str(row.get("document_id") or "") not in document_ids:
             continue
+        if diff is not None and not diff.keep(
+            "knowledge_enterprise", "kb_document_versions", row
+        ):
+            continue
         if first:
             first = False
         else:
             fh.write(b", ")
         fh.write(json.dumps(row, ensure_ascii=False, default=str).encode("utf-8"))
         versions_count += 1
-        version_files.append(row)
+        version_files.append(
+            (str(row.get("id") or ""), str(row.get("file_path") or ""))
+        )
     fh.write(b'], "chunks": [')
     chunks_count = 0
     first = True
@@ -1785,6 +2158,10 @@ def _stream_knowledge_enterprise_value(fh, principals, include_public):
         kb_path, "kb_chunks", _KB_ENTERPRISE_TABLES["kb_chunks"]
     ):
         if str(row.get("document_id") or "") not in document_ids:
+            continue
+        if diff is not None and not diff.keep(
+            "knowledge_enterprise", "kb_chunks", row
+        ):
             continue
         if first:
             first = False
@@ -1800,6 +2177,10 @@ def _stream_knowledge_enterprise_value(fh, principals, include_public):
     ):
         if not include_public and str(row.get("owner") or "") not in allowed:
             continue
+        if diff is not None and not diff.keep(
+            "knowledge_enterprise", "lt_memories", row
+        ):
+            continue
         if first:
             first = False
         else:
@@ -1813,6 +2194,10 @@ def _stream_knowledge_enterprise_value(fh, principals, include_public):
         _KB_MEMORY_TABLES["lt_memory_revisions"],
     ):
         if str(row.get("memory_id") or "") not in memory_ids:
+            continue
+        if diff is not None and not diff.keep(
+            "knowledge_enterprise", "lt_memory_revisions", row
+        ):
             continue
         if first:
             first = False
@@ -1828,8 +2213,7 @@ def _stream_knowledge_enterprise_value(fh, principals, include_public):
     fh.write(b'], "files": [')
     files_count = 0
     first = True
-    for row in version_files:
-        raw_path = str(row.get("file_path") or "")
+    for version_id, raw_path in version_files:
         if not raw_path:
             continue
         try:
@@ -1838,7 +2222,7 @@ def _stream_knowledge_enterprise_value(fh, principals, include_public):
             files_skipped += 1
             continue
         rel_text = rel.as_posix()
-        file_rels[str(row.get("id") or "")] = rel_text
+        file_rels[version_id] = rel_text
         source_file = files_root / rel
         try:
             size = source_file.stat().st_size
@@ -1858,7 +2242,7 @@ def _stream_knowledge_enterprise_value(fh, principals, include_public):
         fh.write(json.dumps("version_id", ensure_ascii=False).encode("utf-8"))
         fh.write(b": ")
         fh.write(
-            json.dumps(str(row.get("id") or ""), ensure_ascii=False).encode("utf-8")
+            json.dumps(version_id, ensure_ascii=False).encode("utf-8")
         )
         fh.write(b", ")
         fh.write(json.dumps("rel", ensure_ascii=False).encode("utf-8"))
@@ -1904,6 +2288,8 @@ def export_bundle(
     is_root: bool,
     remote_source: bool = False,
     stream_response_to: str | None = None,
+    mode: str = "auto",
+    sealed_bundle_to: str | None = None,
 ) -> dict[str, Any] | str:
     """导出加密凭据包。返回前端契约 ``{bundle, scope, exported_at, members...}``。
 
@@ -1918,17 +2304,33 @@ def export_bundle(
     路径（不再返回 dict、不再物化 base64 回串），供端点流式回传；
     不给时行为与现版完全一致（返回 dict，供 ``create_snapshot`` 等
     进程内调用方用）。
+
+    ``mode``：``auto``（默认：有未过期基准时出差异包，否则全量）、
+    ``full``（强制全量）、``diff``（差异包，无基准时回落全量）。
+    ``sealed_bundle_to`` 给定时：密封包直接流式写进该路径文件，返回
+    不含 base64 回串的轻量 dict（供 ``create_snapshot`` 用，峰值与
+    流式响应路径相当）；与 ``stream_response_to`` 互斥。
+
+    每次导出后（成功或失败）都调 ``release_export_memory`` 回收堆顶：
+    导出是堆棘轮的燃料，收尾必须跟每一次导出走，不只跟成功走。
     """
-    with _EXPORT_LOCK:
-        return _export_bundle_locked(
-            actor=actor,
-            scope=scope,
-            passphrase=passphrase,
-            subtree=subtree,
-            is_root=is_root,
-            remote_source=remote_source,
-            stream_response_to=stream_response_to,
-        )
+    from .export_pool import release_export_memory
+
+    try:
+        with _EXPORT_LOCK:
+            return _export_bundle_locked(
+                actor=actor,
+                scope=scope,
+                passphrase=passphrase,
+                subtree=subtree,
+                is_root=is_root,
+                remote_source=remote_source,
+                stream_response_to=stream_response_to,
+                mode=mode,
+                sealed_bundle_to=sealed_bundle_to,
+            )
+    finally:
+        release_export_memory()
 
 
 def _export_bundle_locked(
@@ -1940,6 +2342,8 @@ def _export_bundle_locked(
     is_root: bool,
     remote_source: bool = False,
     stream_response_to: str | None = None,
+    mode: str = "auto",
+    sealed_bundle_to: str | None = None,
 ) -> dict[str, Any] | str:
     """导出加密凭据包（锁内实现；见 ``export_bundle``）。"""
     manager = get_identity_manager()
@@ -2012,218 +2416,327 @@ def _export_bundle_locked(
         or os.path.dirname(source_workspace),
     }
     issued_at = _now_iso()
+    # 差异导出模式判定（FULLMARKS）：auto 默认——有未过期基准且差异链
+    # 未满 10 个时出差异包，否则回全量；显式 diff 无基准时回落全量。
+    requested_mode = str(mode or "auto").strip().lower()
+    if requested_mode not in ("auto", "full", "diff"):
+        raise _account_error(
+            400, "ACCOUNT_EXPORT_MODE_INVALID", "导出模式无效"
+        )
+    prev_state = _load_export_state(actor, wanted)
+    if requested_mode == "auto":
+        stale = (
+            prev_state is None
+            or prev_state["diff_count"] >= _DIFF_MAX_DIFFS_BEFORE_FULL
+            or _state_age_seconds(prev_state) > _DIFF_FULL_MAX_AGE_SECONDS
+        )
+        kind = "full" if stale else "diff"
+    elif requested_mode == "diff":
+        kind = "diff" if prev_state is not None else "full"
+    else:
+        kind = "full"
+    base_bundle_id = (
+        prev_state["base_bundle_id"]
+        if kind == "diff" and prev_state
+        else None
+    )
+    base_manifest_digest = (
+        prev_state["base_manifest_digest"]
+        if kind == "diff" and prev_state
+        else None
+    )
+    diff_filter = _DiffFilter(
+        actor=actor, scope=wanted, is_full=(kind == "full")
+    )
+
+    def _finish_diff_state(bundle_id: str, manifest_digest: str) -> None:
+        """封包成功后提交差异状态；失败只记日志，不毁掉已成的导出
+        （下次导出回落全量重建状态）。"""
+        try:
+            diff_filter.finish(
+                kind=kind,
+                bundle_id=bundle_id,
+                manifest_digest=manifest_digest,
+                issued_at=issued_at,
+            )
+        except Exception:  # noqa: BLE001 - 状态提交失败不阻断已成的导出
+            logger.warning("backup diff state commit failed", exc_info=True)
+
     # 流式导出（R4 RSS 修复）：stores 四段直接写进 payload 文件，不再整表
     # 物化成 dict；单次导出常驻内存只剩当前块（约数 MB）+ 加密所需的
     # 明文/密文各一份。临时目录随 with 块释放，413/加密失败等任何提前
     # 退出都不会漏盘。
-    with tempfile.TemporaryDirectory() as tmp:
-        # 非 stores 六段：逐段流式写进各自临时文件（JSON 值本身，与旧版
-        # json.dumps(该段 payload) 字节一致），取字节数 + manifest 供记账。
-        # files/employees 两段的 JSON 长度按旧口径不计入 store_bytes
-        # （files 以内容字节计、employees 本就不计），测试在锁此口径。
-        section_paths = {}
-        files_path = os.path.join(tmp, "files.json")
-        with open(files_path, "wb") as section_fh:
-            files_count, total_bytes, skipped = _stream_files_value(
-                section_fh, principals=principals, include_public=include_public
-            )
-        section_paths["files"] = files_path
-        employees_path = os.path.join(tmp, "employees.json")
-        with open(employees_path, "wb") as section_fh:
-            employees_count = _stream_employees_value(
-                section_fh, principals, include_public, legacy_owner=legacy_owner
-            )
-        section_paths["employees"] = employees_path
-        goals_path = os.path.join(tmp, "goals.json")
-        with open(goals_path, "wb") as section_fh:
-            goals_count, goals_manifest = _stream_goals_value(
-                section_fh, principals, include_public, legacy_owner=legacy_owner
-            )
-        section_paths["goals"] = goals_path
-        knowledge_path = os.path.join(tmp, "knowledge.json")
-        with open(knowledge_path, "wb") as section_fh:
-            knowledge_manifest = _stream_knowledge_value(
-                section_fh, principals, include_public
-            )
-        section_paths["knowledge"] = knowledge_path
-        workbench_path = os.path.join(tmp, "workbench.json")
-        with open(workbench_path, "wb") as section_fh:
-            workbench_manifest = _stream_workbench_value(
-                section_fh, principals, include_public
-            )
-        section_paths["workbench"] = workbench_path
-        knowledge_enterprise_path = os.path.join(tmp, "knowledge_enterprise.json")
-        with open(knowledge_enterprise_path, "wb") as section_fh:
-            knowledge_enterprise_manifest = _stream_knowledge_enterprise_value(
-                section_fh, principals, include_public
-            )
-        section_paths["knowledge_enterprise"] = knowledge_enterprise_path
-        section_bytes = {
-            key: os.path.getsize(path) for key, path in section_paths.items()
-        }
-        payload_path = os.path.join(tmp, "payload.json")
-        with open(payload_path, "wb") as fh:
-            fh.write(b"{")
-            pos0 = fh.tell()
-            stores_manifest = _stream_stores_sections(fh, principals, include_public)
-            # 旧版 store_bytes 里 stores 一段的字节数：嵌套对象
-            # '{"memory": ..., ...}' 的长度 = 四段正文 + 两端花括号。
-            stores_json_len = (fh.tell() - pos0) + 2
-            store_bytes = (
-                stores_json_len
-                + section_bytes["goals"]
-                + section_bytes["knowledge"]
-                + section_bytes["workbench"]
-                + section_bytes["knowledge_enterprise"]
-            )
-            if total_bytes + store_bytes > MAX_PAYLOAD_BYTES:
-                raise _account_error(
-                    413, "ACCOUNT_BACKUP_TOO_LARGE", "备份内容过大，无法一次导出"
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            # 非 stores 六段：逐段流式写进各自临时文件（JSON 值本身，与旧版
+            # json.dumps(该段 payload) 字节一致），取字节数 + manifest 供记账。
+            # files/employees 两段的 JSON 长度按旧口径不计入 store_bytes
+            # （files 以内容字节计、employees 本就不计），测试在锁此口径。
+            section_paths = {}
+            files_path = os.path.join(tmp, "files.json")
+            with open(files_path, "wb") as section_fh:
+                files_count, total_bytes, skipped = _stream_files_value(
+                    section_fh, principals=principals, include_public=include_public,
+                    diff=diff_filter,
                 )
-            total_bytes += store_bytes
-            memory_manifest = stores_manifest["account_memory"]
-            conversation_manifest = stores_manifest["conversation"]
-            kernel_manifest = stores_manifest["kernel_memory"]
-            profile_manifest = stores_manifest["personal_context"]
-            manifest = {
-                "members": members,
-                "member_count": len(members),
-                "files": files_count,
-                "bytes": total_bytes,
-                "employees": employees_count,
-                "goals": goals_count,
-                "knowledge": knowledge_manifest,
-                "workbench": workbench_manifest,
-                "knowledge_enterprise": knowledge_enterprise_manifest,
-                "models": len(rows),
-                "credentials": len(credentials),
-                "skipped": skipped,
-                # 回执如实说明「带了哪些 Key」：备份里不带任何模型 Key；模型配置
-                # 只带提供方/模型名等元数据，换机后 Key 要到「设置 → 模型与 Key」
-                # 重新填一次。
-                "key_scope": "subtree" if include_public else "owner-only",
-                "member_keys_included": False,
-                "key_material_included": False,
-                "model_keys_exported": 0,
-                "keys_included": False,
-                # 带上哪些库、各多少条：导入方据此核对，用户侧也能一眼看懂。
-                "stores": {
-                    "account_memory": memory_manifest,
-                    "conversation": conversation_manifest,
-                    "kernel_memory": kernel_manifest,
-                    "personal_context": profile_manifest,
-                },
+            section_paths["files"] = files_path
+            employees_path = os.path.join(tmp, "employees.json")
+            with open(employees_path, "wb") as section_fh:
+                employees_count = _stream_employees_value(
+                    section_fh, principals, include_public, legacy_owner=legacy_owner,
+                    diff=diff_filter,
+                )
+            section_paths["employees"] = employees_path
+            goals_path = os.path.join(tmp, "goals.json")
+            with open(goals_path, "wb") as section_fh:
+                goals_count, goals_manifest = _stream_goals_value(
+                    section_fh, principals, include_public, legacy_owner=legacy_owner,
+                    diff=diff_filter,
+                )
+            section_paths["goals"] = goals_path
+            knowledge_path = os.path.join(tmp, "knowledge.json")
+            with open(knowledge_path, "wb") as section_fh:
+                knowledge_manifest = _stream_knowledge_value(
+                    section_fh, principals, include_public, diff=diff_filter
+                )
+            section_paths["knowledge"] = knowledge_path
+            workbench_path = os.path.join(tmp, "workbench.json")
+            with open(workbench_path, "wb") as section_fh:
+                workbench_manifest = _stream_workbench_value(
+                    section_fh, principals, include_public, diff=diff_filter
+                )
+            section_paths["workbench"] = workbench_path
+            knowledge_enterprise_path = os.path.join(tmp, "knowledge_enterprise.json")
+            with open(knowledge_enterprise_path, "wb") as section_fh:
+                knowledge_enterprise_manifest = _stream_knowledge_enterprise_value(
+                    section_fh, principals, include_public, diff=diff_filter
+                )
+            section_paths["knowledge_enterprise"] = knowledge_enterprise_path
+            section_bytes = {
+                key: os.path.getsize(path) for key, path in section_paths.items()
             }
-            _write_payload_item(fh, "format", "jarvis.account.backup.v1")
-            _write_payload_item(fh, "issued_at", issued_at)
-            _write_payload_item(fh, "scope", wanted)
-            _write_payload_item(fh, "exported_by", actor)
-            _write_payload_item(fh, "manifest", manifest)
-            _write_payload_item(fh, "source", source_paths)
-            _write_payload_item(fh, "identity", identity_part)
-            _write_payload_item(fh, "credentials", credentials)
-            _write_payload_item(fh, "models", {"rows": rows, "key_material": None, "key_vault": {}})
-            # 非 stores 六段：值已流式写在临时文件里，分块拷进 payload
-            # （与 _write_payload_item 同款 ", \"key\": value" 布局）。
-            for _section_key in (
-                "files",
-                "employees",
-                "goals",
-                "knowledge",
-                "workbench",
-                "knowledge_enterprise",
-            ):
-                fh.write(b", ")
-                fh.write(json.dumps(_section_key, ensure_ascii=False).encode("utf-8"))
-                fh.write(b": ")
-                _copy_file_chunked(section_paths[_section_key], fh)
-            fh.write(b"}")
-        # 审计写 actor 与成员清单；口令绝不出现在 details 里。
-        manager.record_event(
-            action="account.backup.export",
-            actor=actor,
-            target=actor,
-            outcome="allowed",
-            details={
-                "scope": wanted,
-                "members": members,
-                "files": files_count,
-                "bytes": total_bytes,
-                "employees": employees_count,
-                "goals": goals_count,
-                "knowledge_documents": knowledge_manifest["documents"],
-                "workbench_groups": workbench_manifest["groups"],
-                "workbench_bots": workbench_manifest["bots"],
-                "knowledge_enterprise_documents":
-                    knowledge_enterprise_manifest["documents"],
-                "models": len(rows),
-                "credentials": len(credentials),
-                "key_material_included": False,
-                "member_keys_included": member_keys_included,
-                "issued_at": issued_at,
-                "remote_source": bool(remote_source),
-                "memory": memory_manifest["entries"],
-                "conversations": conversation_manifest["turns"],
-                "kernel_memory": kernel_manifest["entries"],
-                "personal_context": profile_manifest["tables"],
-            },
-        )
-        notice = (
-            (
-                "本包携带整棵子树的账号、员工、记忆、会话、工作台分组与 Bot、"
-                "企业知识文档；备份里没有模型 Key，"
-                "模型配置只带提供方与模型名，换机后请到「设置 → 模型与 Key」重新填一次。"
-                if include_public
-                else "本包只携带你本人的账号、员工、记忆、会话、工作台分组与 Bot、"
-                "企业知识文档；备份里没有模型 Key，"
-                "模型配置只带提供方与模型名，换机后请到「设置 → 模型与 Key」重新填一次。"
+            payload_path = os.path.join(tmp, "payload.json")
+            with open(payload_path, "wb") as fh:
+                fh.write(b"{")
+                pos0 = fh.tell()
+                stores_manifest = _stream_stores_sections(
+                fh, principals, include_public, diff=diff_filter
             )
-            + (
-                f"工作区里的用户上传/生成文件随包带走（本次 {files_count} 个"
-                + (
-                    f"；另有 {len(skipped)} 个文件因超过单文件 64MB 上限未随包，"
-                    "已在清单 skipped 中列明"
-                    if skipped
-                    else ""
+                # 旧版 store_bytes 里 stores 一段的字节数：嵌套对象
+                # '{"memory": ..., ...}' 的长度 = 四段正文 + 两端花括号。
+                stores_json_len = (fh.tell() - pos0) + 2
+                store_bytes = (
+                    stores_json_len
+                    + section_bytes["goals"]
+                    + section_bytes["knowledge"]
+                    + section_bytes["workbench"]
+                    + section_bytes["knowledge_enterprise"]
                 )
-                + "）；日志与诊断包不随包（新机会重新生成）。"
+                if total_bytes + store_bytes > MAX_PAYLOAD_BYTES:
+                    raise _account_error(
+                        413, "ACCOUNT_BACKUP_TOO_LARGE", "备份内容过大，无法一次导出"
+                    )
+                total_bytes += store_bytes
+                memory_manifest = stores_manifest["account_memory"]
+                conversation_manifest = stores_manifest["conversation"]
+                kernel_manifest = stores_manifest["kernel_memory"]
+                profile_manifest = stores_manifest["personal_context"]
+                manifest = {
+                    "kind": kind,
+                    "base_bundle_id": base_bundle_id,
+                    "base_manifest_digest": base_manifest_digest,
+                    "members": members,
+                    "member_count": len(members),
+                    "files": files_count,
+                    "bytes": total_bytes,
+                    "employees": employees_count,
+                    "goals": goals_count,
+                    "knowledge": knowledge_manifest,
+                    "workbench": workbench_manifest,
+                    "knowledge_enterprise": knowledge_enterprise_manifest,
+                    "models": len(rows),
+                    "credentials": len(credentials),
+                    "skipped": skipped,
+                    # 回执如实说明「带了哪些 Key」：备份里不带任何模型 Key；模型配置
+                    # 只带提供方/模型名等元数据，换机后 Key 要到「设置 → 模型与 Key」
+                    # 重新填一次。
+                    "key_scope": "subtree" if include_public else "owner-only",
+                    "member_keys_included": False,
+                    "key_material_included": False,
+                    "model_keys_exported": 0,
+                    "keys_included": False,
+                    # 带上哪些库、各多少条：导入方据此核对，用户侧也能一眼看懂。
+                    "stores": {
+                        "account_memory": memory_manifest,
+                        "conversation": conversation_manifest,
+                        "kernel_memory": kernel_manifest,
+                        "personal_context": profile_manifest,
+                    },
+                }
+                if kind == "diff":
+                    manifest["diff_summary"] = {
+                        "changed": dict(diff_filter.included),
+                        "unchanged": dict(diff_filter.unchanged),
+                    }
+                _write_payload_item(fh, "format", "jarvis.account.backup.v1")
+                _write_payload_item(fh, "issued_at", issued_at)
+                _write_payload_item(fh, "scope", wanted)
+                _write_payload_item(fh, "exported_by", actor)
+                _write_payload_item(fh, "kind", kind)
+                _write_payload_item(fh, "base_bundle_id", base_bundle_id)
+                _write_payload_item(fh, "base_manifest_digest", base_manifest_digest)
+                _write_payload_item(fh, "manifest", manifest)
+                _write_payload_item(fh, "source", source_paths)
+                _write_payload_item(fh, "identity", identity_part)
+                _write_payload_item(fh, "credentials", credentials)
+                _write_payload_item(fh, "models", {"rows": rows, "key_material": None, "key_vault": {}})
+                # 非 stores 六段：值已流式写在临时文件里，分块拷进 payload
+                # （与 _write_payload_item 同款 ", \"key\": value" 布局）。
+                for _section_key in (
+                    "files",
+                    "employees",
+                    "goals",
+                    "knowledge",
+                    "workbench",
+                    "knowledge_enterprise",
+                ):
+                    fh.write(b", ")
+                    fh.write(json.dumps(_section_key, ensure_ascii=False).encode("utf-8"))
+                    fh.write(b": ")
+                    _copy_file_chunked(section_paths[_section_key], fh)
+                fh.write(b"}")
+            # 审计写 actor 与成员清单；口令绝不出现在 details 里。
+            manager.record_event(
+                action="account.backup.export",
+                actor=actor,
+                target=actor,
+                outcome="allowed",
+                details={
+                    "scope": wanted,
+                    "kind": kind,
+                    "base_bundle_id": base_bundle_id,
+                    "members": members,
+                    "files": files_count,
+                    "bytes": total_bytes,
+                    "employees": employees_count,
+                    "goals": goals_count,
+                    "knowledge_documents": knowledge_manifest["documents"],
+                    "workbench_groups": workbench_manifest["groups"],
+                    "workbench_bots": workbench_manifest["bots"],
+                    "knowledge_enterprise_documents":
+                        knowledge_enterprise_manifest["documents"],
+                    "models": len(rows),
+                    "credentials": len(credentials),
+                    "key_material_included": False,
+                    "member_keys_included": member_keys_included,
+                    "issued_at": issued_at,
+                    "remote_source": bool(remote_source),
+                    "memory": memory_manifest["entries"],
+                    "conversations": conversation_manifest["turns"],
+                    "kernel_memory": kernel_manifest["entries"],
+                    "personal_context": profile_manifest["tables"],
+                },
             )
-            + "模型主密钥不随包离机；登录凭据只以 PBKDF2 哈希随口令加密包迁移。"
-            "口令丢失将无法打开备份。"
-            "审计记录与审计链校验密钥都不随包：新机的审计从头记录；"
-            "若你把原机审计库单独带到新机，新机没有对应密钥，审计链只能做结构检查、"
-            "无法用密钥证明内容未被改写。想保留可验证性，请在原机导出审计记录归档，"
-            "并保留原机数据目录里的审计链密钥文件（audit_chain.key）。"
-        )
-        if stream_response_to is not None:
-            # 流式响应：封包写临时文件、再把整包响应 JSON 流式写进
-            # stream_response_to（bundle 段分块拷，余下小字段正常序列化）；
-            # 响应文件在 TemporaryDirectory 之外，with 块退出后仍在。
-            sealed_path = os.path.join(tmp, "sealed.json")
+            notice = (
+                (
+                    "本包携带整棵子树的账号、员工、记忆、会话、工作台分组与 Bot、"
+                    "企业知识文档；备份里没有模型 Key，"
+                    "模型配置只带提供方与模型名，换机后请到「设置 → 模型与 Key」重新填一次。"
+                    if include_public
+                    else "本包只携带你本人的账号、员工、记忆、会话、工作台分组与 Bot、"
+                    "企业知识文档；备份里没有模型 Key，"
+                    "模型配置只带提供方与模型名，换机后请到「设置 → 模型与 Key」重新填一次。"
+                )
+                + (
+                    f"工作区里的用户上传/生成文件随包带走（本次 {files_count} 个"
+                    + (
+                        f"；另有 {len(skipped)} 个文件因超过单文件 64MB 上限未随包，"
+                        "已在清单 skipped 中列明"
+                        if skipped
+                        else ""
+                    )
+                    + "）；日志与诊断包不随包（新机会重新生成）。"
+                )
+                + "模型主密钥不随包离机；登录凭据只以 PBKDF2 哈希随口令加密包迁移。"
+                "口令丢失将无法打开备份。"
+                "审计记录与审计链校验密钥都不随包：新机的审计从头记录；"
+                "若你把原机审计库单独带到新机，新机没有对应密钥，审计链只能做结构检查、"
+                "无法用密钥证明内容未被改写。想保留可验证性，请在原机导出审计记录归档，"
+                "并保留原机数据目录里的审计链密钥文件（audit_chain.key）。"
+            )
+            if stream_response_to is not None:
+                # 流式响应：封包写临时文件、再把整包响应 JSON 流式写进
+                # stream_response_to（bundle 段分块拷，余下小字段正常序列化）；
+                # 响应文件在 TemporaryDirectory 之外，with 块退出后仍在。
+                sealed_path = os.path.join(tmp, "sealed.json")
+                try:
+                    sealed_info = _backup.seal_bundle_to_file(
+                        payload_path, passphrase, sealed_path
+                    )
+                except _backup.BundleError as exc:
+                    raise _bundle_error(exc) from exc
+                _finish_diff_state(
+                    sealed_info["bundle_id"], _manifest_digest(manifest)
+                )
+                _write_streamed_response(
+                    stream_response_to,
+                    sealed_path,
+                    scope=wanted,
+                    kind=kind,
+                    base_bundle_id=base_bundle_id,
+                    exported_at=issued_at,
+                    members=len(members),
+                    manifest=manifest,
+                    token_policy=dict(_TOKEN_POLICY),
+                    member_keys_included=member_keys_included,
+                    notice=notice,
+                )
+                return stream_response_to
+            if sealed_bundle_to is not None:
+                # 密封包直接落文件（create_snapshot 用）：全程流式，不物化
+                # base64 回串、不做第二次 json.dumps；返回轻量 dict。
+                sealed_path = os.path.join(tmp, "sealed.json")
+                try:
+                    sealed_info = _backup.seal_bundle_to_file(
+                        payload_path, passphrase, sealed_path
+                    )
+                except _backup.BundleError as exc:
+                    raise _bundle_error(exc) from exc
+                with open(sealed_bundle_to, "wb") as dest_fh:
+                    _copy_file_chunked(sealed_path, dest_fh)
+                _finish_diff_state(
+                    sealed_info["bundle_id"], _manifest_digest(manifest)
+                )
+                return {
+                    "bundle_id": sealed_info["bundle_id"],
+                    "bundle_path": sealed_bundle_to,
+                    "bundle_bytes": os.path.getsize(sealed_bundle_to),
+                    "scope": wanted,
+                    "kind": kind,
+                    "base_bundle_id": base_bundle_id,
+                    "exported_at": issued_at,
+                    "members": len(members),
+                    "manifest": manifest,
+                    "token_policy": dict(_TOKEN_POLICY),
+                    "member_keys_included": member_keys_included,
+                    "key_material_included": False,
+                    "notice": notice,
+                }
             try:
-                _backup.seal_bundle_to_file(payload_path, passphrase, sealed_path)
+                sealed = _backup.encrypt_bundle_file(payload_path, passphrase)
             except _backup.BundleError as exc:
                 raise _bundle_error(exc) from exc
-            _write_streamed_response(
-                stream_response_to,
-                sealed_path,
-                scope=wanted,
-                exported_at=issued_at,
-                members=len(members),
-                manifest=manifest,
-                token_policy=dict(_TOKEN_POLICY),
-                member_keys_included=member_keys_included,
-                notice=notice,
-            )
-            return stream_response_to
-        try:
-            sealed = _backup.encrypt_bundle_file(payload_path, passphrase)
-        except _backup.BundleError as exc:
-            raise _bundle_error(exc) from exc
+            _finish_diff_state(sealed["bundle_id"], _manifest_digest(manifest))
+
+    except Exception:
+        diff_filter.discard()
+        raise
 
     return {
         "bundle": sealed,
         "scope": wanted,
+        "kind": kind,
+        "base_bundle_id": base_bundle_id,
         "exported_at": issued_at,
         "members": len(members),
         "manifest": manifest,
@@ -3224,6 +3737,16 @@ def import_bundle(*, bundle: Dict[str, Any], passphrase: str) -> Dict[str, Any]:
         )
         raise _bundle_error(exc) from exc
 
+    # 差异包需先有基准全量：基准无导入回执时仍可恢复（合并是加法、安全），
+    # 但如实报告 base_missing——数据可能不完整，需再用合并导入补基准包。
+    kind = str(payload.get("kind") or "full")
+    base_bundle_id = str(payload.get("base_bundle_id") or "") or None
+    base_missing = bool(
+        kind == "diff"
+        and base_bundle_id
+        and not manager.has_import_receipt(base_bundle_id)
+    )
+
     identity_part = payload.get("identity")
     if not isinstance(identity_part, dict):
         _bump_attempt(bundle_id)
@@ -3338,6 +3861,9 @@ def import_bundle(*, bundle: Dict[str, Any], passphrase: str) -> Dict[str, Any]:
         outcome="allowed",
         details={
             "bundle_id": bundle_id,
+            "kind": kind,
+            "base_bundle_id": base_bundle_id,
+            "base_missing": base_missing,
             "members": members,
             "accounts": restored.get("accounts", 0),
             "credentials": credential_count,
@@ -3372,6 +3898,9 @@ def import_bundle(*, bundle: Dict[str, Any], passphrase: str) -> Dict[str, Any]:
 
     return {
         "ok": True,
+        "kind": kind,
+        "base_bundle_id": base_bundle_id,
+        "base_missing": base_missing,
         "root_principal": restored.get("root_principal"),
         "accounts": restored.get("accounts", 0),
         "credentials": credential_count,
@@ -3723,6 +4252,16 @@ def import_bundle_for_account(
         )
         raise _bundle_error(exc) from exc
 
+    # 差异包需先有基准全量：基准无导入回执时仍可合并（加法、安全），但
+    # 如实报告 base_missing——数据可能不完整，需先补导基准全量包。
+    kind = str(payload.get("kind") or "full")
+    base_bundle_id = str(payload.get("base_bundle_id") or "") or None
+    base_missing = bool(
+        kind == "diff"
+        and base_bundle_id
+        and not manager.has_import_receipt(base_bundle_id)
+    )
+
     identity_part = payload.get("identity")
     if not isinstance(identity_part, dict):
         _bump_attempt(bundle_id)
@@ -3881,6 +4420,9 @@ def import_bundle_for_account(
         outcome="allowed",
         details={
             "bundle_id": bundle_id,
+            "kind": kind,
+            "base_bundle_id": base_bundle_id,
+            "base_missing": base_missing,
             "mode": "existing_account_merge",
             "imported_by": actor,
             "members": sorted(set(principals)),
@@ -3931,6 +4473,9 @@ def import_bundle_for_account(
     )
     return {
         "ok": True,
+        "kind": kind,
+        "base_bundle_id": base_bundle_id,
+        "base_missing": base_missing,
         "mode": "existing_account_merge",
         "imported_by": actor,
         "accounts": 0,

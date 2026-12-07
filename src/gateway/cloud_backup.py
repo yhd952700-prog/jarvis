@@ -279,45 +279,62 @@ def create_snapshot(
     """做一份加密快照：收集与加密全部复用凭据包，本模块只负责落盘与保留。
 
     口令只在内存里传给 ``export_bundle``，不写任何文件与日志。
+
+    流式落盘（FULLMARKS 泄漏修复）：导出经 ``sealed_bundle_to`` 直接
+    写密封包文件，再分块拷进快照目录并随拷随算 sha256——旧路
+    （dict 返回 + ``json.dumps`` + ``write_text``）在 15MB 包上峰值
+    约 +66MB，全程不再物化 base64 回串。
     """
+    import tempfile
+
     manager = get_identity_manager()
     subtree = manager.subtree_principals(actor)
-    result = _ab.export_bundle(
-        actor=actor,
-        scope=scope,
-        passphrase=passphrase,
-        subtree=subtree,
-        is_root=is_root,
-    )
-    bundle = result["bundle"]
-    bundle_text = json.dumps(bundle, ensure_ascii=False)
-    bundle_bytes = bundle_text.encode("utf-8")
-
-    stamp = _now().strftime("%Y%m%dT%H%M%SZ")
-    snapshot_id = f"snap-{stamp}-{uuid.uuid4().hex[:6]}"
-    manifest = result.get("manifest") or {}
-    meta = {
-        "format": SNAPSHOT_META_FORMAT,
-        "snapshot_id": snapshot_id,
-        "bundle_id": bundle.get("bundle_id"),
-        "created_at": _now_iso(),
-        "label": str(label or "")[:80],
-        "scope": result.get("scope"),
-        "exported_by": actor,
-        "members": result.get("members", 0),
-        "files": manifest.get("files", 0),
-        "bytes": manifest.get("bytes", 0),
-        "bundle_bytes": len(bundle_bytes),
-        "bundle_sha256": hashlib.sha256(bundle_bytes).hexdigest(),
-    }
-    with _lock:
-        directory = snapshots_dir()
-        directory.mkdir(parents=True, exist_ok=True)
-        _bundle_path(snapshot_id).write_text(bundle_text, encoding="utf-8")
-        _meta_path(snapshot_id).write_text(
-            json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8"
+    with tempfile.TemporaryDirectory(prefix="jarvis_snapshot_") as tmp:
+        sealed_tmp = os.path.join(tmp, "sealed.json")
+        result = _ab.export_bundle(
+            actor=actor,
+            scope=scope,
+            passphrase=passphrase,
+            subtree=subtree,
+            is_root=is_root,
+            sealed_bundle_to=sealed_tmp,
         )
-        pruned = _prune_locked()
+        bundle_bytes = int(result["bundle_bytes"])
+        digest = hashlib.sha256()
+        stamp = _now().strftime("%Y%m%dT%H%M%SZ")
+        snapshot_id = f"snap-{stamp}-{uuid.uuid4().hex[:6]}"
+        manifest = result.get("manifest") or {}
+        meta = {
+            "format": SNAPSHOT_META_FORMAT,
+            "snapshot_id": snapshot_id,
+            "bundle_id": result.get("bundle_id"),
+            "created_at": _now_iso(),
+            "label": str(label or "")[:80],
+            "scope": result.get("scope"),
+            "exported_by": actor,
+            "members": result.get("members", 0),
+            "files": manifest.get("files", 0),
+            "bytes": manifest.get("bytes", 0),
+            "bundle_bytes": bundle_bytes,
+            "bundle_sha256": "",
+        }
+        with _lock:
+            directory = snapshots_dir()
+            directory.mkdir(parents=True, exist_ok=True)
+            with open(sealed_tmp, "rb") as src, open(
+                _bundle_path(snapshot_id), "wb"
+            ) as dest:
+                while True:
+                    chunk = src.read(256 * 1024)
+                    if not chunk:
+                        break
+                    digest.update(chunk)
+                    dest.write(chunk)
+            meta["bundle_sha256"] = digest.hexdigest()
+            _meta_path(snapshot_id).write_text(
+                json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8"
+            )
+            pruned = _prune_locked()
     manager.record_event(
         action="account.cloud_backup.snapshot_created",
         actor=actor,
