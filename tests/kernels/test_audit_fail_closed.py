@@ -20,7 +20,7 @@ from __future__ import annotations
 import pytest
 
 from src.kernels import audit as audit_mod
-from src.kernels.audit import AuditEventType, AuditScope, audit_get_event
+from src.kernels.audit import audit_get_event
 from src.workflow.definition import builtin_submit_approve_execute_archive
 from src.workflow.engine import ExecutionBridge, NodeFailure, WorkflowRuntime
 from src.workflow.store import StoreError, WorkflowStore

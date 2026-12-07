@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any, Dict, Optional
 
 from taskiq import TaskiqDepends
@@ -166,3 +167,64 @@ async def recovery_scan(
         task_id,
     )
     return payload
+
+
+async def audit_reconciliation_nightly(
+    report_path: Optional[str] = None,
+    data_dir: Optional[str] = None,
+    ctx: Context = TaskiqDepends(),
+) -> Dict[str, Any]:
+    """Nightly reconciliation: approval decisions vs audit rows (Phase 1 item 2).
+
+    Read-only over the workflow store + audit chain; REPORTS gaps, never
+    writes audit rows (a missing decided event cannot be backfilled — the
+    hash chain forbids it). The report JSON is written before the handler's
+    own audit events, so a failing audit channel cannot lose the report.
+    Critical gaps do not raise: the report file + ERROR log is the signal,
+    and the next night's run re-reports until an operator dispositions
+    them. Infrastructure failure (stores unreadable, report unwritable)
+    DOES raise — a nightly job that cannot see the data must fail loudly,
+    not report "zero gaps".
+    """
+    from src.workflow.audit_reconciliation import run_nightly
+
+    task_id = ctx.message.task_id
+    _audit(
+        "audit_reconciliation.started",
+        "started",
+        {"task_id": task_id},
+        task_id,
+    )
+    try:
+        outcome = await asyncio.to_thread(
+            run_nightly, report_path=report_path, data_dir=data_dir
+        )
+    except Exception as exc:
+        _audit(
+            "audit_reconciliation.failed",
+            "failure",
+            {"task_id": task_id, "error": str(exc)},
+            task_id,
+        )
+        raise
+    report = outcome["report"]
+    counts = report["counts"]
+    _audit(
+        "audit_reconciliation.completed",
+        "attention" if counts["critical"] else "success",
+        {
+            "task_id": task_id,
+            "checked": report["totals"]["checked"],
+            "gaps": counts["total"],
+            "critical": counts["critical"],
+            "warning": counts["warning"],
+            "report_path": outcome["report_path"],
+        },
+        task_id,
+    )
+    return {
+        "task_id": task_id,
+        "report_path": outcome["report_path"],
+        "counts": counts,
+        "totals": report["totals"],
+    }
