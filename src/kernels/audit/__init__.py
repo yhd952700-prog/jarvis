@@ -3049,7 +3049,7 @@ class AuditStore:
     ) -> List[Dict[str, Any]]:
         query = """SELECT event_id, event_type, principal_id, scope,
                    timestamp, correlation_id, outcome, details,
-                   event_hash, prev_event_hash, hash_alg
+                   event_hash, prev_event_hash, hash_alg, seq, link_hash
                    FROM audit_events WHERE 1=1"""
         where, params = self._events_where(
             principal_id=principal_id,
@@ -3094,6 +3094,13 @@ class AuditStore:
                 # assumed default -- a reader must be able to tell the
                 # difference between "sha256" and "nothing was declared".
                 "hash_alg": row[10] if len(row) > 10 else None,
+                # Receipt fields (Phase 1 item 2): a caller that holds an
+                # event_id must be able to verify the row it points at
+                # without a second lookup — seq pins the chain position,
+                # link_hash pins the cumulative commitment. Additive keys;
+                # readers that ignore them are unaffected.
+                "seq": row[11] if len(row) > 11 else None,
+                "link_hash": row[12] if len(row) > 12 else None,
             }
             results.append(event_dict)
 
@@ -3109,7 +3116,7 @@ class AuditStore:
         row = self._read_only(lambda conn: conn.execute(
             """SELECT event_id, event_type, principal_id, scope,
                timestamp, correlation_id, outcome, details,
-               event_hash, prev_event_hash, hash_alg
+               event_hash, prev_event_hash, hash_alg, seq, link_hash
                FROM audit_events WHERE event_id = ?""",
             (event_id,),
         ).fetchone())
@@ -3128,6 +3135,8 @@ class AuditStore:
             "event_hash": row[8],
             "prev_event_hash": row[9],
             "hash_alg": row[10] if len(row) > 10 else DEFAULT_HASH_ALG,
+            "seq": row[11] if len(row) > 11 else None,
+            "link_hash": row[12] if len(row) > 12 else None,
         }
 
     def get_stats(self) -> Dict[str, Any]:
