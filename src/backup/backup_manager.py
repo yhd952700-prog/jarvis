@@ -27,6 +27,7 @@ main file corrupts it.
 from __future__ import annotations
 
 import base64
+import contextlib
 import gzip
 import hashlib
 import json
@@ -39,7 +40,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, BinaryIO, Dict, List, Optional, Set, Tuple
 
 from src.kernels.audit.durability import vacuum_into
 
@@ -97,6 +98,56 @@ def encrypt_backup_bytes(plaintext: bytes, key: bytes) -> bytes:
 
     nonce = os.urandom(_ENCRYPTED_NONCE_LEN)
     return _ENCRYPTED_MAGIC + nonce + AESGCM(key).encrypt(nonce, plaintext, None)
+
+
+#: 流式备份的写块大小（256KB）：归档写、base64、加密三处共用。
+_BACKUP_STREAM_CHUNK = 256 * 1024
+
+
+def encrypt_backup_stream(
+    src: "BinaryIO", key: bytes, dest: "BinaryIO"
+) -> int:
+    """流式加密：``LHBAK1 + nonce + 分块 AES-GCM 密文 + tag``。
+
+    与 :func:`encrypt_backup_bytes` 输出字节格式完全一致（增量
+    ``Cipher``/GCM 的密文 + 末尾 tag 等价于 ``AESGCM.encrypt`` 的
+    ``密文 || tag``），旧 ``decrypt_backup_bytes`` 可直接解密流式
+    写出的归档；区别是全程只留一个分块缓冲，40MB 归档不再整份同持。
+    返回写出的总字节数。
+    """
+    if len(key) != 32:
+        raise ValueError("backup encryption key must be 32 bytes (AES-256)")
+    from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+
+    nonce = os.urandom(_ENCRYPTED_NONCE_LEN)
+    cipher = Cipher(algorithms.AES(key), modes.GCM(nonce))
+    encryptor = cipher.encryptor()
+    dest.write(_ENCRYPTED_MAGIC + nonce)
+    total = len(_ENCRYPTED_MAGIC) + _ENCRYPTED_NONCE_LEN
+    while True:
+        chunk = src.read(_BACKUP_STREAM_CHUNK)
+        if not chunk:
+            break
+        out = encryptor.update(chunk)
+        dest.write(out)
+        total += len(out)
+    encryptor.finalize()
+    dest.write(encryptor.tag)
+    total += len(encryptor.tag)
+    return total
+
+
+@contextlib.contextmanager
+def _archive_sink(plain: "BinaryIO", compress: bool, level: int):
+    """归档 JSON 的写口：压缩时套一层 gzip，否则直写。"""
+    if compress:
+        gz = gzip.GzipFile(fileobj=plain, mode="wb", compresslevel=level)
+        try:
+            yield gz
+        finally:
+            gz.close()
+    else:
+        yield plain
 
 
 def decrypt_backup_bytes(blob: bytes, key: bytes) -> bytes:
@@ -764,43 +815,56 @@ class BackupManager:
         self.backups[backup_id] = meta
 
         try:
-            # Create the backup data
-            backup_data: Dict[str, Any] = {
-                "backup_id": backup_id,
-                "backup_type": backup_type.value,
-                "sources": [s.value for s in sources],
-                "timestamp": timestamp,
-                "description": description,
-                "parent_backup_id": parent_backup_id,
-                "data": {},
-            }
+            # 增量/差异：先定父备份与父清单（没有可用父清单时回落全量，
+            # 如实记在 meta.metadata 里，不静默当增量）。
+            parent_manifest: Optional[Dict[str, Any]] = None
+            parent_meta: Optional[BackupMetadata] = None
+            if backup_type in (BackupType.INCREMENTAL, BackupType.DIFFERENTIAL):
+                parent_meta = self._resolve_incremental_parent(
+                    backup_type, parent_backup_id
+                )
+                if parent_meta is not None:
+                    parent_manifest = self._read_manifest_sidecar(
+                        parent_meta.backup_id
+                    )
+                if parent_manifest is None:
+                    meta.metadata["incremental_fallback"] = (
+                        "full_no_parent_manifest"
+                    )
+                    logger.warning(
+                        "增量备份 %s 无可用父清单，回落全量", backup_id
+                    )
 
-            total_size = 0
-            for source in sources:
-                source_path = self.source_paths.get(source)
-                if source_path is None or not source_path.exists():
-                    backup_data["data"][source.value] = {
-                        "exists": False,
-                        "content": None,
-                    }
-                    continue
-
-                source_data = self._collect_source_data(source, source_path)
-                backup_data["data"][source.value] = source_data
-                total_size += source_data.get("size_bytes", 0)
-
-            # Serialise and write: gzip first, then encrypt (encrypt-then-
-            # compress would leak plaintext length structure and defeat gzip).
-            json_bytes = json.dumps(backup_data, indent=2, default=str).encode("utf-8")
-
-            if compress:
-                payload = gzip.compress(json_bytes, compresslevel=self.compression_level)
-            else:
-                payload = json_bytes
-            if encryption_key is not None:
-                payload = encrypt_backup_bytes(payload, encryption_key)
-            backup_path.write_bytes(payload)
-            meta.size_bytes = len(payload)
+            # 流式写归档（FULLMARKS 泄漏修复）：JSON 信封逐段写进临时
+            # 文件（先 gzip 再加密，与旧路顺序一致），全程只留分块缓冲；
+            # 旧路整份 dict + json.dumps + gzip.compress + 加密四份同持，
+            # 40MB 归档峰值约 +250MB。归档 JSON 本身改紧凑格式（旧
+            # indent=2 只影响空白，json.loads 恢复不受影响）；归档结构
+            # （data/<source>/{exists,type,files:{rel: entry}}、条目字段）
+            # 与旧路逐字一致，旧归档与旧恢复代码均可互通。
+            manifest_files: Dict[str, Dict[str, Any]] = {}
+            with tempfile.TemporaryFile() as plain:
+                with _archive_sink(
+                    plain, compress, self.compression_level
+                ) as out:
+                    self._write_backup_envelope_stream(
+                        out, backup_id, backup_type, sources, timestamp,
+                        description, parent_backup_id, parent_manifest,
+                        manifest_files,
+                    )
+                plain.flush()
+                plain.seek(0)
+                if encryption_key is not None:
+                    with open(backup_path, "wb") as dest:
+                        encrypt_backup_stream(plain, encryption_key, dest)
+                else:
+                    with open(backup_path, "wb") as dest:
+                        while True:
+                            chunk = plain.read(_BACKUP_STREAM_CHUNK)
+                            if not chunk:
+                                break
+                            dest.write(chunk)
+            meta.size_bytes = backup_path.stat().st_size
 
             # Compute checksum from the written file
             meta.checksum = self._compute_checksum(backup_path)
@@ -808,6 +872,10 @@ class BackupManager:
             # 注册表是内存态：先写 sidecar，再跑留存（留存删旧备份时连
             # sidecar 一起删，重启扫描才不会认回已删的备份）。
             self._write_sidecar(meta)
+            self._write_manifest_sidecar(
+                backup_id, backup_type, parent_backup_id, timestamp,
+                manifest_files,
+            )
 
             # Apply retention policy
             self._apply_retention_policy()
@@ -905,6 +973,358 @@ class BackupManager:
         if marker is not None:
             entry["machine_bound"] = marker
         return entry
+
+    # ------------------------------------------------------------------
+    # 增量 / 流式写归档（FULLMARKS 泄漏修复）
+    # ------------------------------------------------------------------
+
+    def _resolve_incremental_parent(
+        self,
+        backup_type: BackupType,
+        parent_backup_id: Optional[str],
+    ) -> Optional[BackupMetadata]:
+        """增量/差异的父备份：显式指定优先，否则取最近已完成备份。
+
+        INCREMENTAL 取最近一次已完成备份（不限类型——其清单即截至当时的
+        全量文件态）；DIFFERENTIAL 取最近一次已完成 FULL 备份。
+        """
+        if parent_backup_id:
+            meta = self.get_backup(parent_backup_id)
+            if meta is not None and meta.status in (
+                BackupStatus.COMPLETED,
+                BackupStatus.VERIFIED,
+            ):
+                return meta
+            logger.warning(
+                "增量备份指定的父备份 %s 不可用", parent_backup_id
+            )
+            return None
+        if backup_type == BackupType.DIFFERENTIAL:
+            return self.latest_backup(backup_type=BackupType.FULL)
+        return self.latest_backup()
+
+    def _read_manifest_sidecar(
+        self, backup_id: str
+    ) -> Optional[Dict[str, Any]]:
+        """读父备份的每文件清单；缺失/损坏返回 None（调用方回落全量）。"""
+        path = self.backup_dir / f"{backup_id}.manifest.json"
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        if not isinstance(raw, dict) or raw.get("backup_id") != backup_id:
+            return None
+        return raw
+
+    def _write_manifest_sidecar(
+        self,
+        backup_id: str,
+        backup_type: BackupType,
+        parent_backup_id: Optional[str],
+        timestamp: float,
+        files: Dict[str, Dict[str, Any]],
+    ) -> None:
+        """写每文件清单 sidecar（小 JSON）：下一次增量靠它判断文件是否变过。
+
+        ``files`` 的键是 ``"<source>:<rel>"``，值含 ``mtime_ns`` /
+        ``size`` / ``sha256``（未入包文件 sha256 沿用父清单值或 None）/
+        ``included``。清单记录本次看到的全部文件（不论是否入包），
+        因此增量链的父清单永远是截至父备份时的全量文件态。
+        """
+        sidecar = self.backup_dir / f"{backup_id}.manifest.json"
+        sidecar.write_text(
+            json.dumps(
+                {
+                    "backup_id": backup_id,
+                    "timestamp": timestamp,
+                    "backup_type": backup_type.value,
+                    "parent_backup_id": parent_backup_id,
+                    "files": files,
+                },
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+
+    def _write_backup_envelope_stream(
+        self,
+        out: Any,
+        backup_id: str,
+        backup_type: BackupType,
+        sources: List[BackupSource],
+        timestamp: float,
+        description: str,
+        parent_backup_id: Optional[str],
+        parent_manifest: Optional[Dict[str, Any]],
+        manifest_files: Dict[str, Dict[str, Any]],
+    ) -> None:
+        """流式写归档 JSON 信封：逐段写，不建整份 dict。"""
+        def js(v):
+            return json.dumps(v, ensure_ascii=False, default=str)
+
+        def w(s):
+            out.write(s if isinstance(s, bytes) else s.encode("utf-8"))
+        w('{"backup_id": ')
+        w(js(backup_id))
+        w(', "backup_type": ')
+        w(js(backup_type.value))
+        w(', "sources": ')
+        w(js([s.value for s in sources]))
+        w(', "timestamp": ')
+        w(js(timestamp))
+        w(', "description": ')
+        w(js(description))
+        w(', "parent_backup_id": ')
+        w(js(parent_backup_id))
+        w(', "data": {')
+        first = True
+        for source in sources:
+            if not first:
+                w(", ")
+            first = False
+            w(js(source.value))
+            w(": ")
+            source_path = self.source_paths.get(source)
+            if source_path is None or not source_path.exists():
+                w('{"exists": false, "content": null}')
+                continue
+            self._write_source_stream(
+                out, source, source_path, parent_manifest, manifest_files
+            )
+        w("}}")
+
+    def _write_source_stream(
+        self,
+        out: Any,
+        source: BackupSource,
+        source_path: Path,
+        parent_manifest: Optional[Dict[str, Any]],
+        manifest_files: Dict[str, Dict[str, Any]],
+    ) -> None:
+        """流式写一个 source 的记录（与旧 _collect_source_data 同结构）。"""
+        def js(v):
+            return json.dumps(v, ensure_ascii=False, default=str)
+
+        def w(s):
+            out.write(s if isinstance(s, bytes) else s.encode("utf-8"))
+        if source_path.is_file():
+            w('{"exists": true, "type": "file", "path": ')
+            w(js(str(source_path)))
+            w(", ")
+            if self._manifest_unchanged(
+                source, source_path, source_path.name,
+                parent_manifest, manifest_files,
+            ):
+                # 单文件 source 且文件未变：写一个无内容的占位，恢复时该
+                # 文件来自父备份（父备份已先恢复，占位不覆盖）。
+                w('"encoding": "base64", "content_b64": null'
+                  f', "size_bytes": {source_path.stat().st_size}'
+                  f', "modified": {source_path.stat().st_mtime}'
+                  f', "sqlite": {str(_is_sqlite_file(source_path)).lower()}'
+                  ', "from_parent": true')
+            else:
+                self._write_file_entry_stream(
+                    out, source, source_path, source_path.name,
+                    parent_manifest, manifest_files, entry_key_only=True,
+                    bare=True,
+                )
+            w("}")
+            return
+        if source_path.is_dir():
+            w('{"exists": true, "type": "directory", "path": ')
+            w(js(str(source_path)))
+            w(', "files": {')
+            total_size = 0
+            count = 0
+            first = True
+            seen: set = set()
+            for fpath in sorted(source_path.rglob("*")):
+                if not fpath.is_file():
+                    continue
+                if _is_sqlite_sidecar(fpath):
+                    continue
+                rel = fpath.relative_to(source_path).as_posix()
+                if rel.split("/")[0] in self.exclude_names:
+                    continue
+                if fpath.name in _NEVER_ARCHIVE_BASENAMES:
+                    self._excluded_key_files += 1
+                    continue
+                seen.add(rel)
+                # 未变文件不进归档（只记清单），files 字典里只剩入包文件。
+                if self._manifest_unchanged(
+                    source, fpath, rel, parent_manifest, manifest_files
+                ):
+                    continue
+                if not first:
+                    w(", ")
+                first = False
+                w(js(rel))
+                w(": ")
+                included, size = self._write_file_entry_stream(
+                    out, source, fpath, rel,
+                    parent_manifest, manifest_files,
+                )
+                if included:
+                    total_size += size
+                    count += 1
+            # 父清单里有、磁盘上没了的文件：记删除条目，恢复时删目标文件。
+            if parent_manifest is not None:
+                prefix = f"{source.value}:"
+                parent_files = parent_manifest.get("files") or {}
+                for key in sorted(parent_files):
+                    if not key.startswith(prefix):
+                        continue
+                    rel = key[len(prefix):]
+                    if rel in seen:
+                        continue
+                    if not first:
+                        w(", ")
+                    first = False
+                    w(js(rel))
+                    w(": ")
+                    w('{"deleted": true}')
+            w('}, "file_count": ')
+            w(str(count))
+            w(', "size_bytes": ')
+            w(str(total_size))
+            w("}")
+            return
+        w('{"exists": false, "type": "unknown", "path": ')
+        w(js(str(source_path)))
+        w(', "size_bytes": 0}')
+
+    def _manifest_unchanged(
+        self,
+        source: BackupSource,
+        fpath: Path,
+        rel: str,
+        parent_manifest: Optional[Dict[str, Any]],
+        manifest_files: Dict[str, Dict[str, Any]],
+    ) -> bool:
+        """增量判定：父清单里同键文件 (mtime_ns, size) 都相同即未变。
+
+        未变时只在清单里记 ``included: false``（sha256 沿用父值），
+        调用方不把该文件写进归档。返回 True 表示未变。
+        """
+        if parent_manifest is None:
+            return False
+        stat = fpath.stat()
+        key = f"{source.value}:{rel}"
+        parent_entry = (parent_manifest.get("files") or {}).get(key)
+        if parent_entry is None:
+            return False
+        if (
+            parent_entry.get("mtime_ns") == stat.st_mtime_ns
+            and parent_entry.get("size") == stat.st_size
+        ):
+            manifest_files[key] = {
+                "mtime_ns": stat.st_mtime_ns,
+                "size": stat.st_size,
+                "sha256": parent_entry.get("sha256"),
+                "included": False,
+            }
+            return True
+        return False
+
+    def _write_file_entry_stream(
+        self,
+        out: Any,
+        source: BackupSource,
+        fpath: Path,
+        rel: str,
+        parent_manifest: Optional[Dict[str, Any]],
+        manifest_files: Dict[str, Dict[str, Any]],
+        entry_key_only: bool = False,
+        bare: bool = False,
+    ) -> Tuple[bool, int]:
+        """流式写出一个已判定入包的文件条目。
+
+        内容分块 base64 流写，边写边算 sha256；SQLite 仍先 VACUUM INTO
+        快照再流写；机器绑定材料只看文件名（integrity.key / app.env 等
+        小文件）才整读解包，其余文件绝不整读。返回 ``(是否入包, 入包字节数)``。
+        未变文件由调用方先经 :meth:`_manifest_unchanged` 拦下，不到这里。
+        """
+        def js(v):
+            return json.dumps(v, ensure_ascii=False, default=str)
+
+        def w(s):
+            out.write(s if isinstance(s, bytes) else s.encode("utf-8"))
+        key = f"{source.value}:{rel}"
+        stat = fpath.stat()
+        mtime_ns = stat.st_mtime_ns
+        is_sqlite = _is_sqlite_file(fpath)
+        gated = (
+            _dpapi_purpose_for(fpath.name) is not None
+            or fpath.name == "app.env"
+        )
+        snap_tmp = None
+        try:
+            if is_sqlite:
+                snap_tmp = tempfile.TemporaryDirectory(
+                    prefix="jarvis_backup_snapshot_"
+                )
+                snap_path = Path(snap_tmp.name) / "snapshot.db"
+                vacuum_into(str(fpath), str(snap_path))
+                data_path = snap_path
+            else:
+                data_path = fpath
+            content_override: Optional[bytes] = None
+            marker: Optional[Dict[str, Any]] = None
+            if gated:
+                raw = data_path.read_bytes()
+                content_override, marker = extract_machine_bound_material(
+                    fpath.name, raw
+                )
+            size = (
+                len(content_override)
+                if content_override is not None
+                else data_path.stat().st_size
+            )
+            if not bare:
+                w("{")
+            w('"encoding": "base64", "content_b64": "')
+            digest = hashlib.sha256()
+            if content_override is not None:
+                digest.update(content_override)
+                out.write(base64.b64encode(content_override))
+            else:
+                leftover = bytearray()
+                with open(data_path, "rb") as fh:
+                    while True:
+                        chunk = fh.read(_BACKUP_STREAM_CHUNK)
+                        if not chunk:
+                            break
+                        digest.update(chunk)
+                        leftover += chunk
+                        aligned = len(leftover) // 3 * 3
+                        if aligned:
+                            out.write(
+                                base64.b64encode(bytes(leftover[:aligned]))
+                            )
+                            del leftover[:aligned]
+                if leftover:
+                    out.write(base64.b64encode(bytes(leftover)))
+            w('", "size_bytes": ')
+            w(str(size))
+            w(', "modified": ')
+            w(js(stat.st_mtime))
+            w(', "sqlite": ')
+            w("true" if is_sqlite else "false")
+            if marker is not None:
+                w(', "machine_bound": ')
+                w(js(marker))
+            if not bare:
+                w("}")
+        finally:
+            if snap_tmp is not None:
+                snap_tmp.cleanup()
+        manifest_files[key] = {
+            "mtime_ns": mtime_ns,
+            "size": stat.st_size,
+            "sha256": digest.hexdigest(),
+            "included": True,
+        }
+        return True, size
 
     def _compute_checksum(self, filepath: Path) -> str:
         """Compute SHA-256 checksum of a file."""
@@ -1057,6 +1477,30 @@ class BackupManager:
                 status=RestoreStatus.FAILED,
             )
 
+        # 增量/差异恢复：先恢复父备份链（递归），再恢复本包；父备份不
+        # 在本机时拒绝——否则恢复出的只是增量部分的残缺态。
+        parent_files = 0
+        parent_bytes = 0
+        if meta.backup_type in (
+            BackupType.INCREMENTAL,
+            BackupType.DIFFERENTIAL,
+        ) and meta.parent_backup_id:
+            parent_result = self.restore_backup(
+                meta.parent_backup_id, sources=sources, target_dir=target_dir
+            )
+            if not parent_result.success:
+                return RestoreResult(
+                    success=False,
+                    backup_id=backup_id,
+                    error_message=(
+                        f"父备份 {meta.parent_backup_id} 恢复失败："
+                        f"{parent_result.error_message}"
+                    ),
+                    status=RestoreStatus.FAILED,
+                )
+            parent_files = parent_result.total_files_restored
+            parent_bytes = parent_result.total_bytes_restored
+
         try:
             # Read, decrypt (when encrypted), then decompress.
             raw = filepath.read_bytes()
@@ -1108,6 +1552,11 @@ class BackupManager:
                 target.parent.mkdir(parents=True, exist_ok=True)
 
                 if source_data.get("type") == "file":
+                    # from_parent 占位：该文件未变、内容在父备份里，父备份
+                    # 已先恢复，这里跳过（占位的 content_b64 为 null）。
+                    if source_data.get("from_parent"):
+                        restored_sources.append(source)
+                        continue
                     restored = self._write_restored_file(
                         target, source_data, source_data.get("sqlite", False)
                     )
@@ -1117,6 +1566,17 @@ class BackupManager:
                     files = source_data.get("files", {})
                     for rel_path, file_info in files.items():
                         file_target = target / rel_path
+                        # 增量删除条目：删目标文件（父备份恢复出的旧版）。
+                        if isinstance(file_info, dict) and file_info.get(
+                            "deleted"
+                        ):
+                            if file_target.exists():
+                                file_target.unlink()
+                            continue
+                        if not isinstance(file_info, dict):
+                            continue
+                        if file_info.get("from_parent"):
+                            continue
                         restored = self._write_restored_file(
                             file_target, file_info, file_info.get("sqlite", False)
                         )
@@ -1129,8 +1589,8 @@ class BackupManager:
                 success=True,
                 backup_id=backup_id,
                 restored_sources=restored_sources,
-                total_files_restored=total_files,
-                total_bytes_restored=total_bytes,
+                total_files_restored=total_files + parent_files,
+                total_bytes_restored=total_bytes + parent_bytes,
                 duration_seconds=time.time() - start_time,
                 status=RestoreStatus.COMPLETED,
             )
@@ -1296,6 +1756,10 @@ class BackupManager:
         sidecar = self.backup_dir / f"{backup_id}.meta.json"
         if sidecar.exists():
             sidecar.unlink()
+        # 增量清单 sidecar 同理：父备份删了，它的清单不能留给后人当父。
+        manifest = self.backup_dir / f"{backup_id}.manifest.json"
+        if manifest.exists():
+            manifest.unlink()
 
         del self.backups[backup_id]
         return True
