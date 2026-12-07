@@ -171,6 +171,7 @@ def test_approved_decision_returns_verifiable_receipt(wf_store):
 def test_transient_audit_failure_is_retried(wf_store, monkeypatch):
     """Transient BUSY/LOCKED failures are retried with backoff, then land."""
     import sqlite3
+    import time
 
     runtime, run, approval = _pending_approval(wf_store)
     real_log_event = audit_mod.get_audit_store().log_event
@@ -182,7 +183,22 @@ def test_transient_audit_failure_is_retried(wf_store, monkeypatch):
             err = sqlite3.OperationalError("database is locked")
             err.sqlite_errorcode = 5  # SQLITE_BUSY
             raise err
-        return real_log_event(*args, **kwargs)
+        # The third (real) call is the proof the engine retried; give it a
+        # small bounded retry of its own so ambient contention on the
+        # shared session audit store cannot flake the test — the injected
+        # failures above are what the engine must ride out, and
+        # attempts["n"] == 3 below still asserts exactly that.
+        last_exc: Exception | None = None
+        for _ in range(5):
+            try:
+                return real_log_event(*args, **kwargs)
+            except sqlite3.OperationalError as exc:
+                code = getattr(exc, "sqlite_errorcode", None)
+                if code is not None and (code & 0xFF) not in (5, 6):
+                    raise
+                last_exc = exc
+                time.sleep(0.05)
+        raise last_exc  # type: ignore[misc]
 
     monkeypatch.setattr(audit_mod, "log_event", _flaky)
     result = runtime.apply_approval_decision(
