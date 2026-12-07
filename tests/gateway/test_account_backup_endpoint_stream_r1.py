@@ -157,6 +157,7 @@ def test_streamed_response_matches_dict_response(_env, tmp_path):
             passphrase=PASSPHRASE,
             subtree=subtree,
             is_root=is_root,
+            mode="full",
         )
         stream_path = tmp_path / f"streamed-{scope}.json"
         returned = ab.export_bundle(
@@ -165,6 +166,7 @@ def test_streamed_response_matches_dict_response(_env, tmp_path):
             passphrase=PASSPHRASE,
             subtree=subtree,
             is_root=is_root,
+            mode="full",
             stream_response_to=str(stream_path),
         )
         assert returned == str(stream_path)
@@ -179,6 +181,8 @@ def test_streamed_response_matches_dict_response(_env, tmp_path):
         dec_exported.pop("issued_at", None)
         assert dec_streamed == dec_exported, f"scope={scope} 解密后不一致"
         # 其余小字段一致（exported_at 为两次调用的时刻，可能差一秒，不比）。
+        assert streamed["kind"] == exported["kind"] == "full"
+        assert streamed["base_bundle_id"] == exported["base_bundle_id"] is None
         assert streamed["scope"] == exported["scope"] == scope
         assert streamed["members"] == exported["members"]
         assert streamed["manifest"] == exported["manifest"]
@@ -221,6 +225,8 @@ def test_backup_export_endpoint_returns_same_shape(_env):
         assert set(body) == {
             "bundle",
             "scope",
+            "kind",
+            "base_bundle_id",
             "exported_at",
             "members",
             "manifest",
@@ -229,6 +235,8 @@ def test_backup_export_endpoint_returns_same_shape(_env):
             "key_material_included",
             "notice",
         }
+        assert body["kind"] == "full"  # 新实例首次导出
+        assert body["base_bundle_id"] is None
         assert body["scope"] == "all"
         assert body["members"] == 3  # root1 + member1 + member2
         assert "模型主密钥不随包离机" in body["notice"]
@@ -279,6 +287,7 @@ def test_streamed_export_peak_far_below_dict(_env, tmp_path):
             passphrase=PASSPHRASE,
             subtree=("member1",),
             is_root=False,
+            mode="full",
         )
         _, dict_peak = tracemalloc.get_traced_memory()
     finally:
@@ -295,6 +304,7 @@ def test_streamed_export_peak_far_below_dict(_env, tmp_path):
             passphrase=PASSPHRASE,
             subtree=("member1",),
             is_root=False,
+            mode="full",
             stream_response_to=str(stream_path),
         )
         _, stream_peak = tracemalloc.get_traced_memory()

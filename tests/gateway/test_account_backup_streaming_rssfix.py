@@ -316,12 +316,15 @@ def test_concurrent_exports_serialize_and_succeed(_env):
     account_memory.ensure_legacy_memory_migrated()
 
     def _run():
+        # 两次都强制 full：默认 mode=auto 下后一次是 diff（清单只含变过行），
+        # 本测试的意图是并发导出串行化且结果都正确（同口径全量对比）。
         return ab.export_bundle(
             actor="member1",
             scope="self",
             passphrase=PASSPHRASE,
             subtree=("member1",),
             is_root=False,
+            mode="full",
         )
 
     with ThreadPoolExecutor(max_workers=2) as pool:
