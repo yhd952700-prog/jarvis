@@ -2422,10 +2422,33 @@ async def lifespan(app: FastAPI):
     except Exception:  # noqa: BLE001 - 调度器失败不能阻断网关
         logger.warning("workflow scheduler start failed", exc_info=True)
 
+    # FULLMARKS 泄漏修复 Phase 1：网关内内存看门狗。>1GB flush（gc +
+    # malloc_trim），>1.2GB（连续两次采样确认）写检查点标记 + SIGTERM
+    # 优雅重启——目标是永远不要 SIGBUS 死。默认开，
+    # JARVIS_MEMORY_WATCHDOG=0 关闭；失败只记日志不阻断启动。
+    try:
+        from .memory_watchdog import MemoryWatchdog, watchdog_enabled
+
+        if watchdog_enabled():
+            _mem_watchdog = MemoryWatchdog()
+            _mem_watchdog.start()
+            app.state.memory_watchdog = _mem_watchdog
+        else:
+            logger.info("Memory watchdog disabled (JARVIS_MEMORY_WATCHDOG=0)")
+    except Exception:  # noqa: BLE001 - 看门狗失败不能阻断网关
+        logger.warning("memory watchdog start failed", exc_info=True)
+
     yield  # App runs here
 
     # Shutdown
     logger.info("Shutting down Jarvis Gateway...")
+
+    try:
+        _mem_watchdog = getattr(app.state, "memory_watchdog", None)
+        if _mem_watchdog is not None:
+            _mem_watchdog.stop()
+    except Exception:  # noqa: BLE001 - shutdown must never raise
+        pass
 
     try:
         _pump = getattr(app.state, "resident_pump", None)
