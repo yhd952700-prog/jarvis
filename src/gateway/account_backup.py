@@ -1270,11 +1270,24 @@ _EXPORT_STATE_DB_ENV = "JARVIS_ACCOUNT_BACKUP_STATE_DB"
 
 
 def _export_state_db_path() -> str:
-    """差异导出状态库路径（与 attempts DB 同目录，不进备份包）。"""
+    """差异导出状态库路径（与 attempts DB 同目录，不进备份包）。
+
+    例外：attempts 路径是相对路径时（默认 ``data/account_backup.sqlite3``，
+    相对进程 cwd），它不分实例——同仓多网关会共用一个 attempts 库，状态
+    库若也跟它走就会串实例（某台的 diff 以另一台的全量为基线）。此时
+    状态库改落数据目录（``JARVIS_DATA_DIR`` 优先），与实例同生共死。
+    显式 ``JARVIS_ACCOUNT_BACKUP_STATE_DB`` 永远优先。
+    """
     explicit = (os.environ.get(_EXPORT_STATE_DB_ENV) or "").strip()
     if explicit:
         return explicit
-    parent = os.path.dirname(os.path.abspath(_attempts_db_path()))
+    attempts = _attempts_db_path()
+    if os.path.isabs(attempts):
+        parent = os.path.dirname(os.path.abspath(attempts))
+    else:
+        from src.common.engines import data_dir
+
+        parent = str(data_dir())
     return os.path.join(parent, "account_backup_export_state.sqlite3")
 
 

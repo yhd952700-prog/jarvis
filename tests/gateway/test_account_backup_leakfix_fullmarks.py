@@ -133,6 +133,28 @@ def _payload_json(payload):
 # ----------------------------------------------------------------------
 
 
+def test_diff_state_db_scoped_per_instance(monkeypatch, tmp_path):
+    """相对路径 attempts 库时，状态库落数据目录、不串实例（多网关同仓
+    时某台的 diff 不能以另一台的全量为基线）。"""
+    from src.gateway import account_backup as ab
+
+    data_dir = tmp_path / "gw-data"
+    data_dir.mkdir()
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(data_dir))
+    monkeypatch.setenv("JARVIS_ACCOUNT_BACKUP_DB", "data/account_backup.sqlite3")
+    monkeypatch.delenv("JARVIS_ACCOUNT_BACKUP_STATE_DB", raising=False)
+    monkeypatch.delenv("JARVIS_WORKSPACE_ROOT", raising=False)
+    assert ab._export_state_db_path() == str(
+        data_dir / "account_backup_export_state.sqlite3"
+    )
+    # 绝对路径 attempts 库时，状态库仍跟 attempts 库同目录（旧行为不变）。
+    attempts = tmp_path / "attempts.sqlite3"
+    monkeypatch.setenv("JARVIS_ACCOUNT_BACKUP_DB", str(attempts))
+    assert ab._export_state_db_path() == str(
+        tmp_path / "account_backup_export_state.sqlite3"
+    )
+
+
 def test_diff_export_roundtrip(_env, tmp_path):
     """full → 目标导入 → 源端追加 → diff → 目标合并导入 == 源端全量态。"""
     _seed_member(_env, "source", mem_count=3, turns=3)
