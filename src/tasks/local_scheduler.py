@@ -92,6 +92,16 @@ Handler = Callable[..., Awaitable[Any]]
 AuditSink = Callable[[str, str, Dict[str, Any]], None]
 DeadLetterHook = Callable[[Dict[str, Any]], None]
 
+#: 负载 shedding 时仍须执行的作业名（提醒类：到点必须响，延期等于丢提醒）。
+#: 与 ``src/tasks/reminders.py`` 的 ``REMINDER_FIRE_JOB`` /
+#: ``REMINDER_DIGEST_JOB`` 同值；此处用字符串字面量，避免 tasks 层反向
+#: 依赖 reminders 模块。其他例行作业（备份/清理/邮件轮询/例程触发/
+#: Bot 巡检/日报/晨报/内容巡检/心跳）shedding 时延期执行——作业保留
+#: 在队列里，下个 tick 重试，绝不删除、绝不进死信。
+CRITICAL_SCHEDULER_JOBS = frozenset(
+    {"jarvis.reminder.fire", "jarvis.reminder.digest"}
+)
+
 
 class QueueFull(RuntimeError):
     """活动队列已达上限。调用方必须显式降级，不能静默无限堆积。"""
@@ -296,6 +306,7 @@ class LocalScheduler:
         owner: Optional[str] = None,
         now_fn: Callable[[], datetime] = utc_now,
         audit_sink: Optional[AuditSink] = None,
+        load_shed_fn: Optional[Callable[[], bool]] = None,
     ) -> None:
         self.db_path = db_path or default_scheduler_db()
         self.max_concurrency = (
@@ -318,6 +329,15 @@ class LocalScheduler:
         self.owner = owner or f"{socket.gethostname()}:{os.getpid()}:{uuid.uuid4().hex[:8]}"
         self._now = now_fn
         self._audit_sink = audit_sink or _default_audit
+        #: shedding 信号函数（FULLMARKS Phase 2）：返回 True 表示当前高负载，
+        #: 本 tick 只认领关键作业。None = 不 shed（旧行为；独立 worker 进程）。
+        #: 由托管者注入（网关 ``HostedLocalScheduler`` 接 shedder 单例），
+        #: tasks 层本身不依赖 gateway。
+        self._load_shed_fn = load_shed_fn
+        #: shedding 期间被延期的非关键作业累计数（stats() 可见）。
+        self._shed_deferred = 0
+        #: 上个 tick 是否处于 shedding（只记进/出 transition 日志）。
+        self._shedding = False
         self._handlers: Dict[str, Handler] = {}
         self._reentrant: Dict[str, bool] = {}
         self._dead_letter_hooks: List[DeadLetterHook] = []
@@ -404,6 +424,12 @@ class LocalScheduler:
         if not callable(hook):
             raise ValueError("on_dead_letter() needs a callable")
         self._dead_letter_hooks.append(hook)
+
+    def set_load_shed_fn(self, fn: Optional[Callable[[], bool]]) -> None:
+        """注入/清除 shedding 信号函数（托管者调用；None = 不 shed）。"""
+        if fn is not None and not callable(fn):
+            raise ValueError("set_load_shed_fn() needs a callable or None")
+        self._load_shed_fn = fn
 
     # -- producer ---------------------------------------------------------
 
@@ -530,16 +556,27 @@ class LocalScheduler:
 
     # -- claim / state transitions ----------------------------------------
 
-    def _claim_due(self, limit: int) -> List[Dict[str, Any]]:
+    def _claim_due(
+        self, limit: int, only_job_names: Optional[frozenset] = None
+    ) -> List[Dict[str, Any]]:
         """Atomically claim up to ``limit`` due jobs, one at a time.
 
         Re-selecting after each update inside the same ``BEGIN IMMEDIATE``
         transaction is what enforces "one job per job_name at a time": the
         newly running row is visible to the next SELECT's NOT EXISTS check.
+
+        ``only_job_names`` 非空时只认领这些作业（shedding 时只认领关键作业，
+        非关键作业留在队列里，下个 tick 重试——延期，不是丢弃）。
         """
         now = self._now().isoformat()
         lease_until = (self._now() + timedelta(seconds=self.lease_seconds)).isoformat()
         claimed: List[Dict[str, Any]] = []
+        name_filter = ""
+        params: List[Any] = [now]
+        if only_job_names:
+            placeholders = ",".join("?" for _ in sorted(only_job_names))
+            name_filter = f"   AND j.job_name IN ({placeholders})"
+            params.extend(sorted(only_job_names))
         with self._lock:
             self._conn.execute("BEGIN IMMEDIATE")
             try:
@@ -550,6 +587,7 @@ class LocalScheduler:
                         " FROM local_jobs j"
                         " WHERE j.status IN ('pending','retry_wait')"
                         "   AND j.run_at <= ?"
+                        f"{name_filter}"
                         "   AND NOT EXISTS ("
                         "     SELECT 1 FROM local_jobs r"
                         "     WHERE r.status = 'running'"
@@ -557,7 +595,7 @@ class LocalScheduler:
                         "         = COALESCE(NULLIF(j.concurrency_key, ''), j.job_name)"
                         "   )"
                         " ORDER BY j.run_at, j.id LIMIT 1",
-                        (now,),
+                        tuple(params),
                     ).fetchone()
                     if row is None:
                         break
@@ -863,6 +901,32 @@ class LocalScheduler:
             _CURRENT_JOB_ID.reset(token)
             self._active_ids.discard(job["id"])
 
+    def _shedding_now(self) -> bool:
+        """当前是否处于 shedding（信号函数失败按不 shed 计，不杀排程器）。"""
+        fn = self._load_shed_fn
+        if fn is None:
+            return False
+        try:
+            return bool(fn())
+        except Exception:  # noqa: BLE001 - 信号失败不阻断排程
+            logger.warning("local scheduler load-shed signal failed", exc_info=True)
+            return False
+
+    def _count_due_non_critical(self) -> int:
+        """当前到期未领的非关键作业数（shedding 延期计数用；近似口径，
+        含可能被同 key running 行挡住的——计数只用于可见性，不作执行依据）。"""
+        now = self._now().isoformat()
+        placeholders = ",".join("?" for _ in sorted(CRITICAL_SCHEDULER_JOBS))
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT COUNT(*) FROM local_jobs"
+                " WHERE status IN ('pending','retry_wait')"
+                "   AND run_at <= ?"
+                f"   AND job_name NOT IN ({placeholders})",
+                (now, *sorted(CRITICAL_SCHEDULER_JOBS)),
+            ).fetchone()
+        return int(row[0]) if row else 0
+
     async def _tick(self) -> None:
         self._ticks += 1
         # 不再每 tick 全量续租：租约只由 handler 显式 heartbeat() 续。
@@ -872,7 +936,33 @@ class LocalScheduler:
         slots = self.max_concurrency - len(self._active)
         if slots <= 0:
             return
-        for job in self._claim_due(slots):
+        # FULLMARKS Phase 2：shedding 时非关键例行作业延期——只认领关键
+        # （提醒）作业，其余留在队列里下个 tick 重试；进/出 shed 各记一条
+        # WARNING，单 tick 延期数记 DEBUG + 累计计数（stats 可见）。
+        shedding = self._shedding_now()
+        if shedding and not self._shedding:
+            logger.warning(
+                "LOCAL SCHEDULER LOAD SHED ON: deferring non-critical jobs "
+                "(reminders still run)"
+            )
+        elif not shedding and self._shedding:
+            logger.warning(
+                "LOCAL SCHEDULER LOAD SHED OFF (recovered): resuming "
+                "non-critical jobs"
+            )
+        self._shedding = shedding
+        only: Optional[frozenset] = CRITICAL_SCHEDULER_JOBS if shedding else None
+        if shedding:
+            deferred = self._count_due_non_critical()
+            if deferred:
+                self._shed_deferred += deferred
+                logger.debug(
+                    "local scheduler load shed: deferred %d non-critical "
+                    "job(s) this tick (total deferred %d)",
+                    deferred,
+                    self._shed_deferred,
+                )
+        for job in self._claim_due(slots, only_job_names=only):
             task = asyncio.create_task(self._execute(job))
             self._active.add(task)
             task.add_done_callback(self._active.discard)
@@ -985,6 +1075,17 @@ class LocalScheduler:
                 "SELECT status, COUNT(*) FROM local_jobs GROUP BY status"
             ).fetchall()
         return {str(status): int(count) for status, count in rows}
+
+    def shed_status(self) -> Dict[str, int]:
+        """负载 shedding 可见性（FULLMARKS Phase 2）：延期累计数与当前态。
+
+        单独的方法，不混进 :meth:`stats`——既有调用方（/v1/scheduler/stats
+        与断言整 dict 的测试）对 stats 的形状有约定，不加键。
+        """
+        return {
+            "shed_deferred": int(self._shed_deferred),
+            "shedding": 1 if self._shedding else 0,
+        }
 
     def close(self) -> None:
         with self._lock:
