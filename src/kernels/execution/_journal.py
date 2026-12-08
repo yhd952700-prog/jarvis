@@ -51,6 +51,19 @@
 execution 里**已开始、却无终态**的任务名。worker/scheduler 启动时据此回答：
 上次进程留下了哪些半截执行、哪些任务当时正在跑（这些正是需要幂等键兜底的地方）。
 
+## 检查点（本模块新增，2026-12-08，Phase 2 checkpoint 线）
+
+每 N 个 `task_completed` 落一个**检查点**水位（默认 N=100，可配）：水位 seq +
+已完成任务数 + 已完成任务名排序后的 sha256。检查点不是另一份真源 —— 真源
+永远是 append-only 事件本身；检查点只是让续跑入口**不用全量 replay 就能
+断言「水位之前的状态没被篡改」**，并让损坏/缺失变得可发现：
+
+* `verify_checkpoint` 按水位 seq 重放比对，数/哈希任一不符即报
+  `CheckpointCorruptError`（不静默续跑、不静默从头重做）；
+* 无检查点行时 `resume_completed` 报 `CheckpointMissingError` —— 调用方
+  必须显式调 `rebuild_checkpoint` 从事件全量重建（重建本身也是一次落盘，
+  之后才能续跑）。旧 journal（检查点表出现之前已跑完的执行）走同一条重建路。
+
 ## 没做的事（诚实标注）
 
 - 不做 plan 结构的版本化重建（恢复时重新跑一遍分解/计划，只跳过已完成的任务）
@@ -59,6 +72,7 @@ execution 里**已开始、却无终态**的任务名。worker/scheduler 启动�
 
 from __future__ import annotations
 
+import hashlib
 import json
 import sqlite3
 import threading
@@ -91,6 +105,17 @@ CREATE TABLE IF NOT EXISTS journal_idempotency (
 );
 CREATE INDEX IF NOT EXISTS idx_journal_idem_exec
     ON journal_idempotency(execution_id, task_name);
+CREATE TABLE IF NOT EXISTS journal_checkpoints (
+    id               INTEGER PRIMARY KEY AUTOINCREMENT,
+    execution_id     TEXT NOT NULL,
+    watermark_seq    INTEGER NOT NULL,
+    completed_count  INTEGER NOT NULL,
+    completed_sha256 TEXT NOT NULL,
+    total_expected   INTEGER,
+    created_at       TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_journal_ckpt_exec
+    ON journal_checkpoints(execution_id, id);
 """
 
 
@@ -135,6 +160,53 @@ class IncompleteExecution:
     in_flight_tasks: Tuple[str, ...]
     completed_tasks: Tuple[str, ...]
     failed_tasks: Tuple[str, ...]
+
+
+class CheckpointCorruptError(ValueError):
+    """A stored checkpoint disagrees with the journal replay up to its watermark.
+
+    Fail-closed: never resume past a checkpoint that does not verify, and
+    never silently restart from scratch (that would swallow progress).
+    Call ``rebuild_checkpoint`` to recompute from the append-only events.
+    """
+
+
+class CheckpointMissingError(LookupError):
+    """No checkpoint row exists for this execution, but resume was requested.
+
+    A missing checkpoint is not proof of "nothing done" — the journal may
+    hold completed tasks from before checkpoints existed. Call
+    ``rebuild_checkpoint`` to recompute from the events, then resume.
+    """
+
+
+def completed_sha256(names: Iterable[str]) -> str:
+    """Stable hash of a completed-task set: sha256 of the sorted names, one per line."""
+    return hashlib.sha256("\n".join(sorted(names)).encode("utf-8")).hexdigest()
+
+
+@dataclass(frozen=True)
+class JournalCheckpoint:
+    """One durable checkpoint watermark for an execution."""
+
+    id: int
+    execution_id: str
+    watermark_seq: int
+    completed_count: int
+    completed_sha256: str
+    total_expected: Optional[int]
+    created_at: str
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "id": self.id,
+            "execution_id": self.execution_id,
+            "watermark_seq": self.watermark_seq,
+            "completed_count": self.completed_count,
+            "completed_sha256": self.completed_sha256,
+            "total_expected": self.total_expected,
+            "created_at": self.created_at,
+        }
 
 
 def _parse_iso(value: Optional[str]) -> Optional[datetime]:
@@ -296,6 +368,171 @@ class ExecutionJournal:
             failed = {r[0] for r in rows if r[0]}
             # 一条任务失败后又被重试成功时，以最后一次成功为准 —— 即不再算作失败。
             return failed - self.completed_task_names(execution_id)
+
+    # -- checkpoints -----------------------------------------------------
+
+    def _completed_task_names_at(self, execution_id: str, max_seq: int) -> Set[str]:
+        """Completed task names replayed only up to ``max_seq`` (a watermark).
+
+        A checkpoint verifies against the state *as of its watermark*, not the
+        live state: completions landing after the checkpoint are legitimate
+        and must not read as corruption.
+        """
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT DISTINCT task_name FROM journal_events"
+                " WHERE execution_id = ? AND event_type = 'task_completed'"
+                "   AND task_name IS NOT NULL AND seq <= ?",
+                (execution_id, max_seq),
+            ).fetchall()
+        return {r[0] for r in rows if r[0]}
+
+    def _insert_checkpoint(
+        self, execution_id: str, total_expected: Optional[int] = None
+    ) -> JournalCheckpoint:
+        """Insert a checkpoint row for the *current* replayed state. Caller holds the lock."""
+        completed = self.completed_task_names(execution_id)
+        row = self._conn.execute(
+            "SELECT MAX(seq) FROM journal_events WHERE execution_id = ?",
+            (execution_id,),
+        ).fetchone()
+        watermark = int(row[0]) if row and row[0] is not None else 0
+        now = utc_now().isoformat()
+        cur = self._conn.execute(
+            "INSERT INTO journal_checkpoints"
+            " (execution_id, watermark_seq, completed_count, completed_sha256,"
+            "  total_expected, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            (
+                execution_id,
+                watermark,
+                len(completed),
+                completed_sha256(completed),
+                total_expected,
+                now,
+            ),
+        )
+        self._conn.commit()
+        return JournalCheckpoint(
+            id=int(cur.lastrowid or 0),
+            execution_id=execution_id,
+            watermark_seq=watermark,
+            completed_count=len(completed),
+            completed_sha256=completed_sha256(completed),
+            total_expected=total_expected,
+            created_at=now,
+        )
+
+    def record_completion_checkpoint(
+        self,
+        execution_id: str,
+        *,
+        interval: int = 100,
+        total_expected: Optional[int] = None,
+        force: bool = False,
+    ) -> Optional[JournalCheckpoint]:
+        """Persist a checkpoint every ``interval`` completions (default 100).
+
+        Returns the new checkpoint, or ``None`` when no checkpoint is due
+        (count not yet a multiple of ``interval``, zero completions, or the
+        latest checkpoint already covers this exact state). The write is an
+        immediate commit on the same no-mmap connection as the events, so a
+        `kill -9` right after a completion can lose at most ``interval - 1``
+        checkpoint watermarks — never the completed events themselves.
+        """
+        if interval < 1:
+            raise ValueError(f"checkpoint interval must be >= 1, got {interval}")
+        with self._lock:
+            completed = self.completed_task_names(execution_id)
+            count = len(completed)
+            if count == 0 and not force:
+                return None
+            if not force and count % interval != 0:
+                return None
+            latest = self.latest_checkpoint(execution_id)
+            if (
+                latest is not None
+                and latest.completed_count == count
+                and latest.completed_sha256 == completed_sha256(completed)
+            ):
+                return None
+            return self._insert_checkpoint(execution_id, total_expected)
+
+    def latest_checkpoint(self, execution_id: str) -> Optional[JournalCheckpoint]:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT id, execution_id, watermark_seq, completed_count,"
+                " completed_sha256, total_expected, created_at"
+                " FROM journal_checkpoints WHERE execution_id = ?"
+                " ORDER BY id DESC LIMIT 1",
+                (execution_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        return JournalCheckpoint(*row)
+
+    def verify_checkpoint(
+        self,
+        execution_id: str,
+        checkpoint: Optional[JournalCheckpoint] = None,
+    ) -> JournalCheckpoint:
+        """Verify a checkpoint against the replay up to its watermark.
+
+        Raises :class:`CheckpointMissingError` when there is no checkpoint to
+        verify, :class:`CheckpointCorruptError` when the stored count/hash
+        disagrees with the replay. A checkpoint that verifies only proves the
+        prefix up to its watermark; completions after the watermark are
+        replayed on top by the caller.
+        """
+        cp = checkpoint or self.latest_checkpoint(execution_id)
+        if cp is None:
+            raise CheckpointMissingError(
+                f"no checkpoint for execution {execution_id!r}: refusing to "
+                "assume nothing was done; rebuild from the journal events first"
+            )
+        replayed = self._completed_task_names_at(execution_id, cp.watermark_seq)
+        if (
+            len(replayed) != cp.completed_count
+            or completed_sha256(replayed) != cp.completed_sha256
+        ):
+            raise CheckpointCorruptError(
+                f"checkpoint {cp.id} for execution {execution_id!r} disagrees "
+                f"with the journal replay up to watermark seq {cp.watermark_seq}: "
+                f"checkpoint says {cp.completed_count} completed, replay says "
+                f"{len(replayed)}; refusing to resume past it"
+            )
+        return cp
+
+    def rebuild_checkpoint(
+        self,
+        execution_id: str,
+        *,
+        total_expected: Optional[int] = None,
+    ) -> JournalCheckpoint:
+        """Recompute a checkpoint from the full event replay and persist it.
+
+        The explicit safe-rebuild path after a missing/corrupt checkpoint:
+        the append-only events are the truth, so rebuilding from them loses
+        nothing and invents nothing. The corrupt row (if any) is left in
+        place as evidence; the new row supersedes it by id order.
+        """
+        with self._lock:
+            return self._insert_checkpoint(execution_id, total_expected)
+
+    def resume_completed(
+        self,
+        execution_id: str,
+        *,
+        total_expected: Optional[int] = None,
+    ) -> Set[str]:
+        """Return the completed-task set for a resume, checkpoint-verified.
+
+        Verifies the latest checkpoint prefix first, then returns the *full*
+        current completed set (checkpoint prefix + any completions that landed
+        after the watermark). Raises ``CheckpointMissingError`` /
+        ``CheckpointCorruptError`` instead of silently restarting.
+        """
+        self.verify_checkpoint(execution_id)
+        return self.completed_task_names(execution_id)
 
     # -- idempotency ledger ---------------------------------------------
 

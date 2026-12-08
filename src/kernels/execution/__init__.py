@@ -38,7 +38,13 @@ from src.kernels.capability import get_capability_registry, CapabilityScope, che
 from src.kernels.event import get_event_bus, publish_event, EventScope, EventPriority
 from src.kernels.resource import get_resource_manager, ResourceType, allocate_resource, release_resource  # noqa: F401
 from src.kernels._crosscutting import kernel_action, kernel_action_correlation_id, task_attribution
-from ._journal import ExecutionJournal, JournalEvent, new_execution_id  # noqa: F401
+from ._journal import (  # noqa: F401
+    CheckpointCorruptError,
+    CheckpointMissingError,
+    ExecutionJournal,
+    JournalEvent,
+    new_execution_id,
+)
 
 logger = logging.getLogger("jarvis.kernel.execution")
 
@@ -1994,6 +2000,7 @@ class ExecutionEngine:
         capability_executor: Optional[CapabilityExecutor] = None,
         journal: Optional[ExecutionJournal] = None,
         artifact_index: Any = None,
+        checkpoint_interval: int = 100,
     ) -> None:
         self.scope = scope
         self.decomposer = GoalDecomposer()
@@ -2006,6 +2013,9 @@ class ExecutionEngine:
         # journal=None 时行为与历史完全逐字节一致（不注入即不生效），
         # 与 capability_executor 那条接缝同一哲学 —— 见 Round 83。
         self.journal: Optional[ExecutionJournal] = journal
+        # 检查点间隔：每完成这么多个任务，往 journal 落一个水位行
+        # （默认 100；journal=None 时无任何写操作）。
+        self.checkpoint_interval = checkpoint_interval
         # 产物索引同样是可选旁路：None 时不做任何事，不改变执行语义。
         # 类型刻意留 Any —— 内核层不得反向依赖 ai/gateway 层（见上方分层注释）。
         self.artifact_index: Any = artifact_index
@@ -2206,6 +2216,21 @@ class ExecutionEngine:
                     failed=len(ctx.failed_tasks),
                     resumed=resumed_count,
                 )
+                # 终态检查点：无论完成数是否为间隔倍数，收尾必落一个水位，
+                # 使「跑完」的执行一定有可校验的检查点（续跑入口不再报缺失）。
+                try:
+                    self.journal.record_completion_checkpoint(
+                        ctx.execution_id,
+                        interval=self.checkpoint_interval,
+                        total_expected=len(ctx.plan.tasks) if ctx.plan else None,
+                        force=True,
+                    )
+                except Exception:  # noqa: BLE001 - 检查点是旁路水位
+                    logger.warning(
+                        "final checkpoint write failed for execution %s",
+                        ctx.execution_id,
+                        exc_info=True,
+                    )
 
             publish_event(
                 type="execution_completed",
@@ -2339,6 +2364,48 @@ class ExecutionEngine:
                     ctx.failed_tasks.add(task.id)
             self._notify_progress(on_task_progress, ctx.plan)
 
+    def _verify_or_rebuild_checkpoint(
+        self, execution_id: str, done: Set[str]
+    ) -> None:
+        """Verify the journal checkpoint prefix; rebuild it when missing/corrupt.
+
+        The journal events are the truth, so a rebuild loses nothing — but a
+        missing/corrupt checkpoint must never pass silently: it is logged at
+        ERROR (corrupt) / WARNING (missing, with completed work behind it) so
+        the crash that damaged it stays visible, and the rebuild itself is a
+        durable checkpoint row. A fresh execution (no completions, no
+        checkpoint) is the normal case and logs nothing.
+        """
+        if self.journal is None:
+            return
+        try:
+            self.journal.verify_checkpoint(execution_id)
+        except CheckpointMissingError:
+            if done:
+                logger.warning(
+                    "execution %s has %d completed task(s) but no checkpoint; "
+                    "rebuilding the checkpoint from the journal replay",
+                    execution_id,
+                    len(done),
+                )
+                try:
+                    self.journal.rebuild_checkpoint(execution_id)
+                except Exception:  # noqa: BLE001 - 续跑不被检查点重建拖垮
+                    logger.exception(
+                        "checkpoint rebuild failed for %s", execution_id
+                    )
+        except CheckpointCorruptError as exc:
+            logger.error(
+                "execution %s checkpoint is corrupt (%s); rebuilding it from "
+                "the journal replay — completed tasks are NOT re-run",
+                execution_id,
+                exc,
+            )
+            try:
+                self.journal.rebuild_checkpoint(execution_id)
+            except Exception:  # noqa: BLE001 - 续跑不被检查点重建拖垮
+                logger.exception("checkpoint rebuild failed for %s", execution_id)
+
     def _adopt_journaled_progress(self, ctx: ExecutionContext) -> int:
         """把 journal 里已完成的任务直接标成 COMPLETED —— 崩溃续跑的核心。
 
@@ -2363,6 +2430,7 @@ class ExecutionEngine:
         assert self.journal is not None and execution_id
         ctx.execution_id = execution_id
         done = self.journal.completed_task_names(execution_id)
+        self._verify_or_rebuild_checkpoint(execution_id, done)
         artifacts = self.journal.completed_task_artifacts(execution_id)
         events = self.journal.events(execution_id)
         started = {
@@ -2917,6 +2985,22 @@ class ExecutionEngine:
                     goal_id=task.goal_id,
                     artifact_path=artifact_path,
                 )
+
+                # 检查点：每 N 个完成写一次水位（默认 100）。写失败绝不拖垮
+                # 任务本身 —— 事件已落盘，检查点只是水位，下次完成/终态还会再写。
+                if self.journal is not None:
+                    try:
+                        self.journal.record_completion_checkpoint(
+                            ctx.execution_id,
+                            interval=self.checkpoint_interval,
+                            total_expected=len(ctx.plan.tasks) if ctx.plan else None,
+                        )
+                    except Exception:  # noqa: BLE001 - 检查点是旁路水位
+                        logger.warning(
+                            "checkpoint write failed for execution %s",
+                            ctx.execution_id,
+                            exc_info=True,
+                        )
 
                 # 旁路：只有验证通过的产物才记录产物归属。
                 self._record_task_artifacts(task, result, ctx.goal.id)
