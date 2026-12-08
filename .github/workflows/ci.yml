@@ -151,6 +151,31 @@ jobs:
           path: .
           retention-days: 7
 
+  # Lockfile freshness gate (Phase 3: `uv lock --check` on every push/PR).
+  # 2026-12-05 依赖卫生把 python-dateutil 从 >=4.0.0 钉回 >=2.9.0,<3.0.0 后
+  # uv lock 已绿（271 包），但当时没有任何 CI 门能拦住下一次锁漂移：pyproject
+  # 改了依赖要求、uv.lock 没跟着更新，CI 照样全绿。本 job 补这道门。
+  # 注意：CI runner 上没有本机 ~/.local/bin/uv——uv 由 astral-sh/setup-uv 在
+  # runner 上安装（不假设任何本机路径）。uv 版本钉死 0.13.13（本地已验证的
+  # 版本）；pyproject 无 required-version，setup-uv 默认会装 latest，故显式
+  # 钉版本，升级须有意为之。`uv lock --check` 只校验锁与 pyproject 是否一致，
+  # 不改写 uv.lock；漂移即 exit != 0，本 job 红，P0 gate-check 也红。
+  lockfile:
+    name: Lockfile Freshness (uv lock --check)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.13"
+
+      - name: Verify uv.lock is in sync with pyproject.toml
+        run: uv lock --check
+
   # Security scan job
   security:
     name: Security Scan
@@ -1593,7 +1618,7 @@ jobs:
   gate-check:
     name: P0 Gate Check
     runs-on: ubuntu-latest
-    needs: [test, security, observability]
+    needs: [test, security, observability, lockfile]
     # 已修复：原先这里额外追加了 `&& github.ref_name == github.event.repository.default_branch`。
     # 由于默认分支（wip/liuhao-x-evolve）与工作分支（p36）不同，该条件**恒不成立**，
     # 导致这道 P0 Go/No-Go 聚合门禁声明了却从未执行——即「连红都不报」，比报红严重得多。
@@ -1621,6 +1646,13 @@ jobs:
         with:
           upstream-name: observability
           upstream-result: ${{ needs.observability.result }}
+
+      # Phase 3: 锁漂移同样进 P0 门——lockfile 红则整单红，不被静默 SKIP。
+      - name: CRITICAL-5 gate watchdog (lockfile)
+        uses: ./.github/actions/ci-gate-watchdog
+        with:
+          upstream-name: lockfile
+          upstream-result: ${{ needs.lockfile.result }}
 
       - name: Check STAGING_DATABASE_URL
         run: |
