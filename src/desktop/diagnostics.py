@@ -36,6 +36,7 @@ from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
 from ..brand import BRAND_LOCKUP
+from ..common.install_manifest import verify_install_hashes
 from ..common.leak_scan import (
     LOG_MEMBER_ALIAS_NOTE,
     OMITTED_MEMBERS_NAME,
@@ -175,8 +176,10 @@ _INSTALLED_REQUIRED_ENTRIES = (
 )
 
 #: 安装器装后自检的单一来源：安装版必须齐全的文件（相对程序根）。
-#: Install-Jarvis.ps1 的 $RequiredFiles 与 installer/jarvis-setup.nsi 的
-#: 装后核对必须与这份清单逐项一致（见 tests/test_installer_required_files.py）。
+#: Install-Jarvis.ps1 的 $RequiredFiles、installer/jarvis-setup.nsi 的
+#: 装后核对与 packaging/stage_payload.py 的 _INSTALL_REQUIRED_PATHS
+#: 必须与这份清单逐项一致（见 tests/test_installer_required_files.py；
+#: 改动须同步四处）。
 #: 由 _CORE_REQUIRED_ENTRIES（去 dir 项）+ _INSTALLED_REQUIRED_ENTRIES +
 #: 启动链另两件（runtime/pythonw.exe、scripts/jarvis_desktop.py）+
 #: PS1 原有核对项 START-HERE.txt 并集而成；缺任何一项即安装不完整
@@ -792,11 +795,21 @@ def _collect_integrity(base: Path) -> dict[str, Any]:
         for item in missing
         if not any(item.startswith(f"{parent}/") for parent in missing if parent != item)
     ]
+    # 安装版额外做"存在性 + 哈希"：按随包 install-manifest.json 逐项比对
+    # 10 项必备文件的 SHA256（清单缺失 / 损坏 / 覆盖不全即显性失败，不静默
+    # 跳过）。源码模式没有随包清单，hash_check 为 None，不参与判定。
+    hash_check = None
+    if mode == "installed":
+        hash_check = verify_install_hashes(
+            base, [relative for relative, _kind in _INSTALL_REQUIRED_ENTRIES]
+        )
+    complete = not missing and (hash_check is None or hash_check["complete"])
     return {
         "mode": mode,
         "required": entries,
         "missing": missing,
-        "complete": not missing,
+        "complete": complete,
+        "hash_check": hash_check,
     }
 
 
@@ -1727,6 +1740,10 @@ def _build_diagnosis(
 
     integrity = installation.get("integrity") or {}
     missing = integrity.get("missing") or []
+    # hash_check 只在安装版有值（源码模式为 None；旧版诊断包可能缺该键，
+    # 缺键即无哈希结论，不把"没验过"误判成"验出问题"）。
+    hash_check = integrity.get("hash_check") or {}
+    hash_failed = bool(hash_check) and not hash_check.get("complete", False)
     if missing:
         checks.append(
             {
@@ -1737,13 +1754,69 @@ def _build_diagnosis(
                 "evidence": [_evidence("installation.json", "integrity.missing", missing)],
             }
         )
+    elif hash_failed:
+        mismatched = hash_check.get("mismatched") or []
+        hash_errors = hash_check.get("errors") or []
+        manifest_status = (hash_check.get("manifest") or {}).get("status")
+        manifest_error = (hash_check.get("manifest") or {}).get("error") or ""
+        if manifest_status in ("missing", "corrupt"):
+            conclusion = (
+                "安装哈希清单"
+                + ("缺失" if manifest_status == "missing" else "损坏")
+                + "，无法校验文件哈希"
+                + (f"：{manifest_error}" if manifest_error else "")
+            )
+            evidence = [
+                _evidence(
+                    "installation.json",
+                    "integrity.hash_check.manifest.status",
+                    manifest_status,
+                )
+            ]
+        elif mismatched:
+            conclusion = (
+                f"程序目录有 {len(mismatched)} 个文件内容与安装清单不符："
+                + "、".join(mismatched)
+                + "（可能损坏、错版或被旧文件顶替）"
+            )
+            evidence = [
+                _evidence(
+                    "installation.json",
+                    "integrity.hash_check.mismatched",
+                    mismatched,
+                )
+            ]
+        else:
+            conclusion = (
+                "程序目录有文件无法读取校验："
+                + "、".join(hash_errors)
+                + "（权限或磁盘问题）"
+            )
+            evidence = [
+                _evidence(
+                    "installation.json", "integrity.hash_check.errors", hash_errors
+                )
+            ]
+        checks.append(
+            {
+                "id": "installation_incomplete",
+                "title": "程序 / 安装目录不完整",
+                "status": "detected",
+                "conclusion": conclusion,
+                "evidence": evidence,
+            }
+        )
     else:
+        if hash_check.get("complete"):
+            conclusion = "安装完整性清单里的必需项都存在，哈希逐项比对通过"
+        else:
+            conclusion = "安装完整性清单里的必需项都存在"
         checks.append(
             {
                 "id": "installation_incomplete",
                 "title": "程序 / 安装目录不完整",
                 "status": "clear",
-                "conclusion": "安装完整性清单里的必需项都存在",
+                "conclusion": conclusion,
                 "evidence": [_evidence("installation.json", "integrity.complete", True)],
             }
         )
@@ -2219,12 +2292,31 @@ def _build_summary(
         chosen = checks.get("console_assets_missing")
     elif status("installation_incomplete") == "detected":
         missing = (installation.get("integrity") or {}).get("missing") or []
-        conclusion = (
-            f"程序目录不完整：缺少 {len(missing)} 个必需项"
-            f"（{'、'.join(str(item) for item in missing[:5])}）"
-        )
+        hash_check = (installation.get("integrity") or {}).get("hash_check") or {}
+        if missing:
+            conclusion = (
+                f"程序目录不完整：缺少 {len(missing)} 个必需项"
+                f"（{'、'.join(str(item) for item in missing[:5])}）"
+            )
+            extra_actions.append("若杀毒软件隔离了缺失文件，先从隔离区恢复再覆盖安装")
+        else:
+            mismatched = hash_check.get("mismatched") or []
+            manifest_status = (hash_check.get("manifest") or {}).get("status")
+            if manifest_status in ("missing", "corrupt"):
+                conclusion = (
+                    "程序目录无法校验：安装哈希清单"
+                    + ("缺失" if manifest_status == "missing" else "损坏")
+                    + "，文件哈希未经比对"
+                )
+            elif mismatched:
+                conclusion = (
+                    f"程序目录不完整：{len(mismatched)} 个文件内容与安装清单不符"
+                    f"（{'、'.join(str(item) for item in mismatched[:5])}）"
+                )
+            else:
+                conclusion = "程序目录有文件无法读取校验（权限或磁盘问题）"
+            extra_actions.append("若杀毒软件隔离过文件，先从隔离区恢复再覆盖安装")
         action = "用同一个安装包覆盖安装一次（不要只复制可执行文件）。"
-        extra_actions.append("若杀毒软件隔离了缺失文件，先从隔离区恢复再覆盖安装")
         chosen = checks.get("installation_incomplete")
     elif status("database_corrupt") == "detected":
         failed = [

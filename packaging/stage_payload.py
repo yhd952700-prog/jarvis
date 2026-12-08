@@ -14,6 +14,7 @@
         Jarvis.bat             ← 快捷方式目标
         START-HERE.txt         ← 首次使用说明（中文）
         assets/jarvis.ico      ← 安装器/快捷方式图标（由前端图标自动转换）
+        install-manifest.json  ← 10 项必备文件 SHA256（随包安装，装后自检凭它比对）
       manifest.json            ← 本次构建的内容清单（不随安装复制）
 
 设计约束
@@ -92,6 +93,12 @@ PRODUCT_LICENSE_NAMES: Tuple[str, ...] = (
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from src.common.install_manifest import (  # noqa: E402
+    INSTALL_MANIFEST_NAME,
+    InstallManifestError,
+    manifest_digest,
+    write_install_manifest,
+)
 from src.upgrade.console_contract import (  # noqa: E402
     build_stamp,
     console_files_under,
@@ -100,6 +107,23 @@ from src.upgrade.console_contract import (  # noqa: E402
 
 #: 随程序走的源码目录。
 SOURCE_DIRS: Tuple[str, ...] = ("src",)
+
+#: 安装器装后自检的必备文件（与 src/desktop/diagnostics.py 的
+#: _INSTALL_REQUIRED_ENTRIES 逐项一致；改动须同步四处，见
+#: tests/test_installer_required_files.py）。打包时对这 10 项逐项算 SHA256
+#: 写进随包的 install-manifest.json（app 根，随安装复制）。
+_INSTALL_REQUIRED_PATHS: tuple[str, ...] = (
+    "src/__init__.py",
+    "src/gateway/__init__.py",
+    "src/desktop/__init__.py",
+    "config/logging.yaml",
+    "Jarvis.bat",
+    "runtime/python.exe",
+    "runtime/pythonw.exe",
+    "scripts/jarvis_desktop.py",
+    "console/index.html",
+    "START-HERE.txt",
+)
 
 #: ``config/`` 里绝不进包的东西：凭据、身份登记表、私钥、容器环境变量。
 #: 条目按**完整文件名**或 ``*.ext`` 匹配（见 ``_copy_config``）。
@@ -1598,6 +1622,19 @@ def build(out_dir: Path, version: str, prune: bool = True,
     sbom_bytes = _write_installed_sbom(app_dir)
     license_count = _copy_product_license(app_dir)
     icon_ok = _write_ico(APP_ICON_ICO, app_dir / "assets" / "jarvis.ico")
+    # 随包哈希清单：对 10 项必备文件逐项算 SHA256 写进安装树根（随包安装，
+    # 装后自检与运行期诊断凭它比对；任一缺失即打包失败，不出坏包）。
+    try:
+        install_manifest = write_install_manifest(
+            app_dir, _INSTALL_REQUIRED_PATHS, version
+        )
+    except InstallManifestError as exc:
+        raise SystemExit(f"安装哈希清单生成失败（打包中止）：{exc}") from exc
+    print(
+        f"      安装哈希清单 -> {INSTALL_MANIFEST_NAME}"
+        f"（{len(install_manifest['files'])} 项，"
+        f"摘要 {manifest_digest(install_manifest['files'])[:12]}…）"
+    )
     print(f"      入口     -> Jarvis.bat / START-HERE.txt"
           f"{' / assets/jarvis.ico' if icon_ok else ''}")
     print(f"      合规材料 -> THIRD-PARTY-NOTICES.txt / licenses（{notices_count} 个文件）"
@@ -1645,6 +1682,11 @@ def build(out_dir: Path, version: str, prune: bool = True,
         "file_count": total,
         "size_mb": round(size_mb, 1),
         "entry_files": entry_files,
+        "install_manifest": {
+            "name": INSTALL_MANIFEST_NAME,
+            "files": len(install_manifest["files"]),
+            "digest": manifest_digest(install_manifest["files"]),
+        },
         "contains_model_weights": False,
         "contains_secrets": False,
         "desktop_entry": "scripts/jarvis_desktop.py",

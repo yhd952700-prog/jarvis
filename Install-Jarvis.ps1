@@ -57,7 +57,7 @@ Write-Host "程序目录：$InstallDir"
 Write-Host "数据目录：$DataDir"
 
 # 3. 复制程序文件（跳过安装脚本自身与 zip 包；数据目录绝不动）
-# REQUIRED-FILES-LIST-BEGIN（与 src/desktop/diagnostics.py 的 _INSTALL_REQUIRED_ENTRIES 逐项一致；改动须同步三处，见 tests/test_installer_required_files.py）
+# REQUIRED-FILES-LIST-BEGIN（与 src/desktop/diagnostics.py 的 _INSTALL_REQUIRED_ENTRIES 逐项一致；改动须同步四处，见 tests/test_installer_required_files.py）
 $RequiredFiles = @(
   "src/__init__.py",
   "src/gateway/__init__.py",
@@ -80,6 +80,56 @@ function Test-RequiredFiles([string]$Root) {
   return ,$missing
 }
 
+# 哈希自检：按随包 install-manifest.json（打包时生成，见 packaging/stage_payload.py）
+# 逐项比对 $RequiredFiles 的 SHA256。只验"在不在"查不出损坏 / 错版 / 被旧文件
+# 顶替；缺失的文件由 Test-RequiredFiles 负责，这里跳过（不重复报）。
+# 返回不符项对象数组（.Path / .Expected / .Actual，哈希只打前 12 位）；
+# 清单本身缺失 / 损坏 / 未覆盖全部必备项时直接 throw（显性失败，不静默跳过）。
+function Test-RequiredFileHashes([string]$Root) {
+  $manifestPath = Join-Path $Root "install-manifest.json"
+  if (-not (Test-Path -LiteralPath $manifestPath)) {
+    throw "安装哈希清单缺失：install-manifest.json 不在安装目录（$Root），无法校验文件哈希。请用同一个安装包重新安装。"
+  }
+  try {
+    $manifest = Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
+  } catch {
+    throw "安装哈希清单损坏：install-manifest.json 无法解析（$($_.Exception.Message)），无法校验文件哈希。请用同一个安装包重新安装。"
+  }
+  if ($manifest.schema -ne "jarvis.install-manifest/1") {
+    throw "安装哈希清单损坏：schema 不是 jarvis.install-manifest/1（实为 $($manifest.schema)），无法校验文件哈希。请用同一个安装包重新安装。"
+  }
+  if ($manifest.algorithm -ne "sha256") {
+    throw "安装哈希清单损坏：算法不是 sha256（实为 $($manifest.algorithm)），无法校验文件哈希。请用同一个安装包重新安装。"
+  }
+  $expected = @{}
+  foreach ($entry in $manifest.files) {
+    if (-not $entry.path -or -not $entry.sha256 -or $entry.sha256 -notmatch '^[0-9a-f]{64}$') {
+      throw "安装哈希清单损坏：条目非法（$($entry.path) 的 sha256 不是 64 位十六进制），无法校验文件哈希。请用同一个安装包重新安装。"
+    }
+    if ($expected.ContainsKey($entry.path)) {
+      throw "安装哈希清单损坏：存在重复路径 $($entry.path)，无法校验文件哈希。请用同一个安装包重新安装。"
+    }
+    $expected[$entry.path] = $entry.sha256.ToLower()
+  }
+  foreach ($rel in $RequiredFiles) {
+    if (-not $expected.ContainsKey($rel)) {
+      throw "安装哈希清单损坏：未覆盖必备文件 $rel，无法校验文件哈希。请用同一个安装包重新安装。"
+    }
+  }
+  $mismatched = @()
+  foreach ($rel in $RequiredFiles) {
+    $target = Join-Path $Root $rel
+    if (-not (Test-Path -LiteralPath $target)) { continue }
+    $actual = (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash.ToLower()
+    if ($actual -ne $expected[$rel]) {
+      $mismatched += [pscustomobject]@{
+        Path = $rel; Expected = $expected[$rel].Substring(0, 12); Actual = $actual.Substring(0, 12)
+      }
+    }
+  }
+  return ,$mismatched
+}
+
 if ($SkipCopy) {
   Write-Host "安装器已解压，跳过复制。"
 } else {
@@ -99,8 +149,10 @@ if ($SkipCopy) {
   Write-Host "复制完成：$copied 项 → $InstallDir"
 }
 
-# 4. 装后自检：按必备文件清单逐项核对；缺失时先重拷一次，仍缺则报错退出。
-#    缺文件绝不等到启动时才暴露（0.8.0 真机首装失败的教训）。
+# 4. 装后自检：按必备文件清单逐项核对（存在性 + 哈希）；缺失 / 哈希不符时
+#    先重拷一次，仍有问题则报错退出。缺文件绝不等到启动时才暴露
+#    （0.8.0 真机首装失败的教训）；只验存在性查不出损坏 / 错版 / 被旧文件
+#    顶替，故再按随包 install-manifest.json 逐项比对 SHA256。
 Write-Host "正在核对安装文件…（共 $($RequiredFiles.Count) 项）"
 $missingFiles = @(Test-RequiredFiles $InstallDir)
 if ($missingFiles.Count -gt 0) {
@@ -120,7 +172,26 @@ if ($missingFiles.Count -gt 0) {
 if ($missingFiles.Count -gt 0) {
   throw "安装后缺失关键文件（共 $($missingFiles.Count) 个）：$($missingFiles -join '；')。请检查杀毒软件隔离区是否隔离了这些文件，恢复后重新安装；或用同一个安装包重新安装。"
 }
-Write-Host "文件核对通过：$($RequiredFiles.Count) 项齐全。"
+Write-Host "正在校验文件哈希…（清单 install-manifest.json，共 $($RequiredFiles.Count) 项）"
+$mismatchedFiles = @(Test-RequiredFileHashes $InstallDir)
+if ($mismatchedFiles.Count -gt 0 -and -not $SkipCopy) {
+  $mismatchPaths = @($mismatchedFiles | ForEach-Object { $_.Path })
+  Write-Host "哈希不符 $($mismatchedFiles.Count) 个文件，正在从来源目录重拷一次：$($mismatchPaths -join ', ')" -ForegroundColor Yellow
+  foreach ($rel in $mismatchPaths) {
+    $srcFile = Join-Path $SourceDir $rel
+    if (Test-Path -LiteralPath $srcFile) {
+      $destFile = Join-Path $InstallDir $rel
+      New-Item -ItemType Directory -Path (Split-Path -Parent $destFile) -Force | Out-Null
+      Copy-Item -LiteralPath $srcFile -Destination $destFile -Force
+    }
+  }
+  $mismatchedFiles = @(Test-RequiredFileHashes $InstallDir)
+}
+if ($mismatchedFiles.Count -gt 0) {
+  $details = @($mismatchedFiles | ForEach-Object { "$($_.Path)（清单 $($_.Expected)…，实测 $($_.Actual)…）" })
+  throw "安装后文件哈希不符（共 $($mismatchedFiles.Count) 个）：$($details -join '；')。文件可能损坏、错版或被旧文件顶替；请检查杀毒软件隔离区是否隔离过这些文件，恢复后用同一个安装包重新安装。"
+}
+Write-Host "文件核对通过：$($RequiredFiles.Count) 项齐全，哈希逐项比对通过。"
 
 # 5. 写 data-dir.txt（UTF-8 带 BOM，供启动器读取）与安装回执
 [System.IO.File]::WriteAllText((Join-Path $InstallDir "data-dir.txt"), $DataDir, (New-Object System.Text.UTF8Encoding($true)))

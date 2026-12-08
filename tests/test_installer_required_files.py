@@ -1,10 +1,12 @@
-"""安装器必备文件清单三处一致性测试。
+"""安装器必备文件清单四处一致性测试。
 
 单一来源：``src/desktop/diagnostics.py`` 的 ``_INSTALL_REQUIRED_ENTRIES``。
-另两处必须与它逐项一致：
+另三处必须与它逐项一致：
   * ``Install-Jarvis.ps1`` 的 ``$RequiredFiles`` 数组；
   * ``installer/jarvis-setup.nsi`` 解压后核对块（REQUIRED-FILES-CHECK 标记内）
-    的 ``IfFileExists "$INSTDIR\\..."`` 路径。
+    的 ``IfFileExists "$INSTDIR\\..."`` 路径；
+  * ``packaging/stage_payload.py`` 的 ``_INSTALL_REQUIRED_PATHS``（打包时对
+    这 10 项逐项算 SHA256 写进随包的 ``install-manifest.json``）。
 
 另钉住两处防护：
   * NSI ``.onInit`` 的注册表旧路径探测只用三件（src/__init__.py、
@@ -26,6 +28,7 @@ ROOT = Path(__file__).resolve().parent.parent
 DIAGNOSTICS = ROOT / "src" / "desktop" / "diagnostics.py"
 PS1 = ROOT / "Install-Jarvis.ps1"
 NSI = ROOT / "installer" / "jarvis-setup.nsi"
+STAGE_PAYLOAD = ROOT / "packaging" / "stage_payload.py"
 
 #: .onInit 注册表旧路径探测的三件（任务书指定）。
 ONINIT_PROBE = {
@@ -111,6 +114,34 @@ def test_canonical_list_matches_nsi():
     assert sorted(nsi) == sorted(canonical), (
         f"NSI 清单与 diagnostics.py 不一致：\nNSI 独有：{sorted(set(nsi) - set(canonical))}\n"
         f"清单独有：{sorted(set(canonical) - set(nsi))}"
+    )
+
+
+def _stage_payload_paths() -> list[str]:
+    """stage_payload.py 的 _INSTALL_REQUIRED_PATHS 字面量（打包时算哈希的清单）。"""
+    tree = ast.parse(STAGE_PAYLOAD.read_text(encoding="utf-8"))
+    for node in ast.walk(tree):
+        # 注解赋值（_INSTALL_REQUIRED_PATHS: Tuple[...] = (...)）是 AnnAssign
+        if isinstance(node, ast.AnnAssign):
+            target = node.target
+            if isinstance(target, ast.Name) and target.id == "_INSTALL_REQUIRED_PATHS":
+                paths = ast.literal_eval(node.value)
+                assert isinstance(paths, (tuple, list)), "打包清单不是元组/列表"
+                assert paths, "打包清单为空"
+                assert all(isinstance(p, str) for p in paths), paths
+                assert all(p and "\\" not in p for p in paths), paths
+                assert len(paths) == len(set(paths)), "打包清单有重复项"
+                return list(paths)
+    raise AssertionError("stage_payload.py 里找不到 _INSTALL_REQUIRED_PATHS")
+
+
+def test_canonical_list_matches_stage_payload():
+    canonical = _canonical_paths()
+    staged = _stage_payload_paths()
+    assert sorted(staged) == sorted(canonical), (
+        f"stage_payload 清单与 diagnostics.py 不一致：\n"
+        f"打包独有：{sorted(set(staged) - set(canonical))}\n"
+        f"清单独有：{sorted(set(canonical) - set(staged))}"
     )
 
 
