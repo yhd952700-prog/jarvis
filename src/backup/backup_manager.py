@@ -885,6 +885,30 @@ class BackupManager:
         except Exception as exc:
             meta.status = BackupStatus.FAILED
             meta.metadata["error"] = str(exc)
+            # 磁盘压力优雅降级（FULLMARKS Phase 2）：写盘中途磁盘满时，
+            # 半成品归档留在盘上等于继续占配额——删掉它，并把监视器置
+            # 降级（后续非关键写盘暂停）；错误本身原样重抛，显性失败，
+            # 绝不静默吞掉。
+            try:
+                from ..common.disk_pressure import (
+                    is_disk_full_error,
+                    note_disk_full_error,
+                )
+
+                if is_disk_full_error(exc):
+                    try:
+                        backup_path.unlink(missing_ok=True)
+                    except OSError:
+                        logger.warning(
+                            "磁盘满后清理半成品归档失败：%s", backup_path,
+                            exc_info=True,
+                        )
+                    note_disk_full_error(exc)
+            except Exception:  # noqa: BLE001 - 清理/标记失败不掩盖原错
+                logger.warning(
+                    "备份失败后的磁盘满清理失败（原错仍重抛）",
+                    exc_info=True,
+                )
             raise
 
     def _collect_source_data(

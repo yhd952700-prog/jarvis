@@ -176,6 +176,19 @@ class AutoBackupDeferred(RuntimeError):
 
 def _resource_throttle_decision() -> str:
     """问资源管家：重活（备份）现在能不能跑。管家坏了不拦备份。"""
+    # 磁盘压力优雅降级（FULLMARKS Phase 2）：监视器已置降级时，每日自动
+    # 备份本次推迟（AutoBackupDeferred），不写任何归档——配额耗尽时再启
+    # 动一次大归档写只会加重压力。管家查不到磁盘态，这里先问监视器。
+    try:
+        from src.common.disk_pressure import disk_degraded
+
+        if disk_degraded():
+            logger.warning(
+                "磁盘压力降级中，每日自动备份推迟本次（不写归档）"
+            )
+            return "defer"
+    except Exception:  # noqa: BLE001 - 监视器异常时交给管家裁决
+        logger.warning("磁盘压力状态不可读，交由资源管家裁决", exc_info=True)
     try:
         from src.ai.resource_steward import throttle_decision
 

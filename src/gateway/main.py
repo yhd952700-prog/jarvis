@@ -2438,6 +2438,29 @@ async def lifespan(app: FastAPI):
     except Exception:  # noqa: BLE001 - 看门狗失败不能阻断网关
         logger.warning("memory watchdog start failed", exc_info=True)
 
+    # FULLMARKS Phase 2 磁盘压力优雅降级：后台写探针监视器。探针连续两次
+    # 失败（或任一真实写盘报磁盘满）即置降级：每日自动备份等非关键写盘
+    # 暂停，关键写盘（审计）按 Phase 1 口径显性失败；探针连续两次成功
+    # 即恢复。默认开，JARVIS_DISK_PRESSURE_ENABLED=0 关闭；失败只记日志
+    # 不阻断启动；探针线程永不杀网关。
+    try:
+        from ..common.disk_pressure import (
+            DiskPressureMonitor,
+            pressure_enabled,
+        )
+
+        if pressure_enabled():
+            _disk_monitor = DiskPressureMonitor()
+            _disk_monitor.start()
+            app.state.disk_pressure_monitor = _disk_monitor
+        else:
+            logger.info(
+                "Disk pressure monitor disabled "
+                "(JARVIS_DISK_PRESSURE_ENABLED=0)"
+            )
+    except Exception:  # noqa: BLE001 - 监视器失败不能阻断网关
+        logger.warning("disk pressure monitor start failed", exc_info=True)
+
     yield  # App runs here
 
     # Shutdown
@@ -2447,6 +2470,13 @@ async def lifespan(app: FastAPI):
         _mem_watchdog = getattr(app.state, "memory_watchdog", None)
         if _mem_watchdog is not None:
             _mem_watchdog.stop()
+    except Exception:  # noqa: BLE001 - shutdown must never raise
+        pass
+
+    try:
+        _disk_monitor = getattr(app.state, "disk_pressure_monitor", None)
+        if _disk_monitor is not None:
+            _disk_monitor.stop()
     except Exception:  # noqa: BLE001 - shutdown must never raise
         pass
 
