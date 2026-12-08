@@ -95,6 +95,15 @@ acknowledged:
       Emits Helm chart text; it is a generator of non-runtime artifacts, not
       application code. The only textual match is inside the module itself.
 
+  - module: src.common.test_env_compat
+    classification: tooling
+    reason: >-
+      pytest test module deliberately placed under src/common/ (its docstring:
+      tests/ was outside the rename worker's shard, so the test lives here and
+      is run explicitly by path: pytest src/common/test_env_compat.py). It is
+      never imported; its only textual match is its own docstring. Verifies
+      new-name-preferred / legacy-name-fallback for common.env_compat.
+
   # --- legacy ---------------------------------------------------------------
   # 2026-11-12 (jarvis-0.4.4 减法组)：src.adapters.observability.opentelemetry_adapter
   # 已删除——模块自声明 "[LEGACY / NOT WIRED]" 且已被取代，权威 OTEL 实现是

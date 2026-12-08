@@ -1745,6 +1745,20 @@ def main(argv: List[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
     os.environ.setdefault("PYTHONDONTWRITEBYTECODE", "1")
+    # 平台 fast-fail：本脚本复制构建机 Windows CPython 安装 + win32 运行时，
+    # 并用 Windows python.exe 自检，Linux 上跑到一半才会炸——开头就明说。
+    # Linux 交叉验证（升级包可重现 + makensis）请用 packaging/build_release.py。
+    if sys.platform != "win32":
+        raise SystemExit(
+            "stage_payload.py 只能在 Windows 构建机上运行（复制构建机 CPython 安装 + "
+            "win32 运行时并用 Windows python.exe 自检）。Linux 请用 "
+            "packaging/build_release.py 做升级包可重现验证 + makensis 交叉编译。"
+        )
+    if str(Path(__file__).resolve().parent) not in sys.path:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import toolchain  # noqa: PLC0415  工具链钉死表（packaging/toolchain.py）
+
+    toolchain.require("windows")
     return build(
         Path(args.out).expanduser().resolve(),
         args.version or _project_version(),

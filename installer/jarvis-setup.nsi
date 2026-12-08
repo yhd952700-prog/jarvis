@@ -22,6 +22,9 @@
 ; （Name/OutFile/VI*/图标路径/解压路径/注册表）全部用 ${VERSION} 派生。
 ; 哈希校验（2026-12-08）：解压后先核 install-manifest.json 在位；逐项 SHA256
 ; 比对由 Install-Jarvis.ps1 -SkipCopy 执行（NSIS 无原生 SHA256）。
+; 可重现打包（Phase 3 repro 线）：makensis 可用 -DVERSION=x.y.z 覆盖版本；
+; payload 目录即 ../dist/Jarvis-${VERSION}（由构建脚本组装，Linux 上只做交叉编译，
+; 安装树组装在 Windows 构建机完成）。不要再手改文件里的版本字串。
 
 !ifndef VERSION
   !define VERSION "0.6.0"

@@ -18,7 +18,7 @@ import hashlib
 import json
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, Mapping
+from typing import Any, Dict, Mapping, Optional
 import shutil
 import subprocess
 
@@ -124,8 +124,14 @@ def write_build_metadata(
     source_dir: Path,
     version: str,
     command: str,
+    built_at: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """在目标 console 目录写入 ``console-build.json`` 并返回内容。"""
+    """在目标 console 目录写入 ``console-build.json`` 并返回内容。
+
+    ``built_at`` 为空时取当前时间；可重现构建由调用方传入固定值
+    （与 make_release 的 ``--released-at`` 同值），否则两次构建的
+    console-build.json 字节必然不同，升级包也随之不同。
+    """
     dest_dir = Path(dest_dir)
     if not (dest_dir / "index.html").is_file():
         raise FileNotFoundError(f"构建产物缺少 index.html：{dest_dir}")
@@ -137,7 +143,8 @@ def write_build_metadata(
         "source_sha256": frontend_source_fingerprint(source_dir),
         "files_sha256": console_files_fingerprint(files),
         "file_count": len(files),
-        "built_at": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
+        "built_at": built_at
+        or datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
         "command": command,
         "node": _tool_version("node"),
         "npm": _tool_version("npm"),
@@ -159,6 +166,7 @@ def write_canonical_dist_metadata(
     *,
     canonical_dir: Path,
     version: str,
+    built_at: Optional[str] = None,
 ) -> Dict[str, Any]:
     """给「正典 dist 原样入包」的 payload 控制台写来源记录。
 
@@ -166,6 +174,10 @@ def write_canonical_dist_metadata(
     调用）。记录锚 ``source_sha256`` = 正典树文件指纹；打包端会把包内文件
     指纹同时对 ``files_sha256`` 与仓库内正典树复算值，任一不一致拒绝出包。
     这样「不重建 dist」的裁决与「产物未被替换」的防篡改证明可以同时成立。
+
+    ``built_at`` 为空时取当前时间；可重现构建由调用方传入固定值
+    （与 make_release 的 ``--released-at`` 同值）。该文件原样进升级包，
+    不钉死它则包字节必然随时间漂移。
     """
     dest_dir = Path(dest_dir)
     canonical_dir = Path(canonical_dir)
@@ -194,7 +206,8 @@ def write_canonical_dist_metadata(
         "source_sha256": canonical_dist_fingerprint(canonical_dir),
         "files_sha256": console_files_fingerprint(files),
         "file_count": len(files),
-        "built_at": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
+        "built_at": built_at
+        or datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
         "command": "canonical dist copied verbatim (no rebuild from apps source)",
         "node": "n/a",
         "npm": "n/a",
