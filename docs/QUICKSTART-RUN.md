@@ -18,7 +18,7 @@ cd D:\Jarvis-AI-OS
 
 浏览器会自动打开 `http://127.0.0.1:8080`。完成。
 
-> 默认是**单端口模式**：网关直接服务已构建的 `apps/console/console/dist`。若仓库里还没有 `dist`，
+> 默认是**单端口模式**：网关直接服务已构建的 `console/`（仓库根正典 dist）。若仓库里还没有 `console/`，
 > 启动器会报 `[FAIL]` 并提示用 `--vite` 跑开发双进程（那时前端在 `5173`）。
 
 ## 分步（开发双进程模式，仅前端调试需要）
@@ -74,7 +74,7 @@ curl --noproxy '*' -X POST http://127.0.0.1:8080/v1/chat \
 | --- | --- |
 | `upstream connect failed` | curl 走了代理，加 `--noproxy '*'` |
 | 启动器报「未找到 node」 | Node.js 没装或不在 PATH |
-| 启动器报「没找到 vite/bin/vite.js」 | 前端依赖没装：在 `apps/console/console` 下 `npm install` |
+| 启动器报「没找到 vite/bin/vite.js」 | 前端依赖没装：在 `console-src` 下 `npm install` |
 | 网关起来了但对话很慢/失败 | Ollama 没起或没模型：`ollama pull qwen2.5:3b` |
 | `docker compose up` 报 daemon | 本机 Docker daemon 没运行，**走上面的原生方式** |
 | `/v1/policy/*` 返回 401 | 刻意设计，需要审批令牌：`scripts/issue_console_token.py --list` |

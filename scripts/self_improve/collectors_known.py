@@ -88,7 +88,7 @@ def _status_risk(status: str) -> bool:
 
 def _ecosystem(text: str) -> str:
     low = text.lower()
-    if "console" in low or "apps/console" in low:
+    if "console" in low:
         return "console"
     if "frontend" in low or "前端" in low:
         return "frontend"

@@ -14,9 +14,9 @@
   + i18n 资产继续原样复用、仍可经叠加层修订。一切用户可见前端行为以
   这棵树为准；**dist 只许由 `console-src/` 经 stage 管线构建，仍不许从
   apps 源码重建 dist**（禁令对象不变：os 世代源码）。
-- **`apps/console` = 非发布参考树（os 世代）**：只许版本号与测试维护，禁新增功能
-  （见 `apps/console/FROZEN.md`）。其 vitest 测试是「os 世代源码测试，非发布物覆盖」，
-  任何报告引用必须带此标注。
+- **`apps/console` = 非发布参考树（os 世代）**：已删除（2026-12-08，FULLMARKS P2 consoleos
+  线；原 FROZEN.md 随树删除，禁重建，见 `scripts/verify_no_os_console.py`）。其 vitest
+  测试是「os 世代源码测试，非发布物覆盖」，任何报告引用必须带此标注。
 - wb 世代原始压缩 dist 已退役为构建来源：其文件保存在 git 历史（切换提交
   之前）与仓库外证据快照（`upgrade3-evidence/s3-a3-final/console-wb-dist-snapshot.tar.gz`），
   随时可回滚；A3 回植 2 项丢失件（首启时区向导、导出确认范围文案）已随
@@ -33,7 +33,7 @@
 | 5 | 发布冒烟：包内 dist 冷启 + 三屏截图零 pageerror | `scripts/smoke_release_ui.py` |
 | 6 | 测试口径纠偏：dist 契约测试 `tests/test_console_dist_contract.py`；vitest 标注见上 | pytest 子集 |
 | 7 | 成果落点双查：含前端改动的交付逐项写「落点文件 + 是否在发布物内 + 发布物内验证方式」 | 发布清单 |
-| 8 | os 树冻结 | `apps/console/FROZEN.md` |
+| 8 | os 树已删除 | 脚本 `scripts/verify_no_os_console.py`（禁重现） |
 
 ## 3. 发布清单（打包前逐项过，缺一不发）
 

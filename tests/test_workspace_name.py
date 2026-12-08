@@ -141,7 +141,7 @@ def test_gateway_root_can_rename_and_rename_back(_root_client):
 
     这就是“把名字改成另一个测试名，确认跟着变，再改回默认贾维斯”的
     后端实测；前端顶栏 / 登录页 / 助手名都只读这个端点
-    （见 apps/console/console/src/lib/workspaceName.test.ts 的阿强用例）。
+    （os 世代的 workspaceName.test.ts 已随 consoleos 线删除，console-src 无对应单测——残留项）。
     """
     client, auth = _root_client
 

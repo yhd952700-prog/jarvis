@@ -79,7 +79,7 @@ GATE_TIMEOUTS: Dict[str, float] = {
     "G12": 30 * 60.0,
 }
 
-FRONTEND_PREFIX = "apps/console/console/"
+FRONTEND_PREFIX = "console-src/"
 
 #: G7 只对「打包面」生效：打包/安装脚本与打包产物路径。
 #: 未命中必须记 skip（不适用）；不能用「一律 FAIL」把任何提案都卡死在这里。
@@ -433,14 +433,14 @@ def _console_version(console_dir: Path) -> str:
 def verify_console_provenance(root: Path) -> Tuple[bool, str]:
     """构建产物同源校验，与 ``packaging/console_provenance.py`` 同一套指纹口径。
 
-    要求 ``dist/index.html`` 存在；把「源码指纹 + 产物指纹」写进
-    ``dist/console-build.json``，再立刻从磁盘复算一遍。任何一环对不上都判 FAIL，
-    不提供"跳过校验"的开关。
+    要求 ``console-next/index.html`` 存在；把「源码指纹 + 产物指纹」写进
+    ``console-next/console-build.json``，再立刻从磁盘复算一遍。任何一环对不上
+    都判 FAIL，不提供"跳过校验"的开关。
     """
-    console = root / "apps" / "console" / "console"
-    dist = console / "dist"
+    console = root / "console-src"
+    dist = root / "console-next"
     if not (dist / "index.html").is_file():
-        return False, "控制台构建未产出 dist/index.html，无法校验产物"
+        return False, "控制台构建未产出 console-next/index.html，无法校验产物"
     provenance = root / "packaging" / "console_provenance.py"
     if not provenance.is_file():
         return False, "缺少 packaging/console_provenance.py，无法做产物同源校验"
@@ -459,7 +459,7 @@ def verify_console_provenance(root: Path) -> Tuple[bool, str]:
             dist,
             source_dir=console,
             version=_console_version(console),
-            command="npm --prefix apps/console/console run build",
+            command="node console-src/scripts/stage.mjs",
         )
         # 落盘后重新从磁盘读，避免"只在内存里自说自话"。
         reread = json.loads((dist / "console-build.json").read_text(encoding="utf-8"))
@@ -481,7 +481,7 @@ def console_build_gate(changed: Sequence[str], root: Path, run_cmd: Any) -> Gate
     if not frontend:
         return _skip(
             "G6",
-            "本次提案未涉及 apps/console/console/，G6 不适用（未改动前端，无需构建）",
+            "本次提案未涉及 console-src/，G6 不适用（未改动前端，无需构建）",
             not_applicable=True,
         )
     # spec §3：G6 跑 build + test + lint 三条命令，任一失败即 G6 FAIL。
@@ -838,9 +838,9 @@ _DEFAULT_G6_A = (
     # 执行时直接传 Popen，Windows 上必须用 which 解析出的 npm.cmd 绝对路径；
     # 白名单校验侧由 commands.normalise_command 做同样的钉定。
     # spec §3：G6 跑 build + test + lint 三条命令（顺序：build → test → lint）。
-    (shutil.which("npm") or "npm", "--prefix", "apps/console/console", "run", "build"),
-    (shutil.which("npm") or "npm", "--prefix", "apps/console/console", "run", "test"),
-    (shutil.which("npm") or "npm", "--prefix", "apps/console/console", "run", "lint"),
+    (shutil.which("npm") or "npm", "--prefix", "console-src", "run", "build"),
+    (shutil.which("npm") or "npm", "--prefix", "console-src", "run", "test"),
+    (shutil.which("npm") or "npm", "--prefix", "console-src", "run", "lint"),
 )
 _DEFAULT_G12_A = (
     (sys.executable, "-m", "pytest", "tests/test_import_integrity.py", "-q"),

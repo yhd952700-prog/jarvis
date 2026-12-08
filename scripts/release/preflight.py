@@ -468,10 +468,10 @@ def gate_log_leak(repo: Path, python: str) -> Result:
 
 
 def gate_frontend(repo: Path) -> Result:
-    dist = repo / "apps" / "console" / "console" / "dist"
+    dist = repo / "console"
     index = dist / "index.html"
     if not index.is_file():
-        return Result("前端构建产物", "FAIL", "缺少 apps/console/console/dist/index.html（未构建）")
+        return Result("前端构建产物", "FAIL", "缺少 console/index.html（未构建）")
     js_chunks = sorted((dist / "assets").glob("*.js")) if (dist / "assets").is_dir() else []
     if not js_chunks:
         return Result("前端构建产物", "FAIL", "dist/assets 下没有 .js 分块")
@@ -534,16 +534,15 @@ CHECKLIST: Tuple[ChecklistRow, ...] = (
      "天数 + 总量双上限，可界面调整"),
     ("数据", "日志单出口脱敏", "src/logging_config.py", ("RedactingFormatter",),
      "所有 formatter 统一脱敏"),
-    ("前端", "错误码顶层兼容", "apps/console/console/src/lib/errorMessage.ts", ("detail",),
-     "顶层 code + 422 字段提示"),
-    ("前端", "422 字段提示", "apps/console/console/src/lib/errorMessage.ts", ("422",),
-     "校验失败指出具体字段"),
-    ("前端", "注册字段 password", "apps/console/console/src/lib/auth.ts", ("password",),
+    # 注：errorMessage.ts 两行已随 FULLMARKS P2 consoleos 线删除——console-src
+    # 无 errorMessage.ts（detail/422 均无对应物）；错误提示改走 lib/api.ts 的
+    # 通用「请求未成功（状态码）」文案，顶层 code 兼容由后端契约守卫。
+    ("前端", "注册字段 password", "console-src/src/auth.ts", ("password",),
      "与后端 SelfRegisterRequest 一致"),
     ("前端", "静态缓存分档", "src/gateway/console_static.py", ("immutable",),
      "哈希资源 immutable / index no-cache"),
-    ("前端", "登录首屏可达", "apps/console/console/src/components/Login.tsx", None,
-     "首屏渲染登录表单"),
+    ("前端", "登录首屏可达", "console-src/src/App.tsx", None,
+     "首屏渲染登录表单（App.tsx 内 Login 组件）"),
     ("合规", "docs/compliance 落位", "docs/compliance", None,
      "合规文档目录（许可证全文 / NOTICES / SBOM，升级包按 docs/compliance/ 原样打包）"),
     ("合规", "安装目录 licenses", "packaging/licenses", None,

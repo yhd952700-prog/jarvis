@@ -586,7 +586,7 @@ def _configure_paths(data_dir: Path) -> None:
     for key, value in data_path_env(data_dir).items():
         _pin_path(key, value)
     # 网关单端口模式需要显式指向驾驶舱产物，否则会去找仓库里的
-    # apps/console/console/dist。
+    # console/。
     if CONSOLE_DIST.is_dir():
         os.environ.setdefault("JARVIS_CONSOLE_DIST", str(CONSOLE_DIST))
 

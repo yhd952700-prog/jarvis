@@ -126,9 +126,9 @@ services:
       # API Key 注册表落盘到持久卷（文件内容只有哈希、创建即 0600）。未设置
       # 时注册表只存在于内存，容器重启后已签发的全部密钥丢失。
       - JARVIS_API_KEY_STORE=/app/data/api_keys.json
-      # 驾驶舱构建产物路径，必须与 Dockerfile:84 的 COPY 目标一致；固定写死
+      # 驾驶舱构建产物路径，必须与 Dockerfile 的 COPY 目标一致；固定写死
       # 避免依赖"从源码树推算"的相对路径。
-      - JARVIS_CONSOLE_DIST=/app/apps/console/console/dist
+      - JARVIS_CONSOLE_DIST=/app/console
       # 工作区根固定在持久卷内。未设置时会退回开发者主目录/盘符路径，容器里
       # 那既不稳定也不可审计（目标文件、项目元数据、员工库都挂在它下面）。
       - JARVIS_WORKSPACE_ROOT=/app/data/workspace

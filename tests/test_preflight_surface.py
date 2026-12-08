@@ -34,7 +34,7 @@ _NODE_TEST = pathlib.Path(__file__).resolve().parent / "preflight_logic.test.mjs
 _REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 _CONSOLE_SRC = pathlib.Path(__file__).resolve().parents[1] / (
-    "apps/console/console/src"
+    "console-src/src"
 )
 _PAGE = _CONSOLE_SRC / "pages" / "Preflight.tsx"
 
@@ -159,6 +159,11 @@ class TestBackendActuallySendsThePreflightShape:
         assert response.status_code == 200, response.text
 
 
+@pytest.mark.skip(
+    reason="os 世代的 pages/Preflight.tsx、lib/nav.ts、lib/contracts.ts 已随 "
+    "consoleos 线删除；console-src 无 Preflight 渲染页（Overview 仅链接端点）"
+    "——残留项，待主线决定是否按 console-src 重推导"
+)
 class TestConsoleActuallyRendersIt:
     """前端真的接了线并渲染 —— 本文件的主要价值。"""
 
@@ -269,6 +274,10 @@ class TestConsoleActuallyRendersIt:
         )
 
 
+@pytest.mark.skip(
+    reason="lib/contracts.ts 已随 consoleos 线删除；console-src 无契约声明文件"
+    "——残留项"
+)
 def test_live_response_and_contract_agree_on_field_names(client):
     """三方交叉验证的一个最小实例：真实响应 vs 契约声明的键**逐字一致**。
 

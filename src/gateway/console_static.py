@@ -2,7 +2,7 @@
 
 Why this exists
 ---------------
-The console (``apps/console/console``) and the gateway used to be two processes
+The console (``console-src``) and the gateway used to be two processes
 on two ports (5173 + 8080), stitched together by a Vite dev proxy. That is a
 fine *development* setup and a poor *deployment* one: any environment that
 hands you a single HTTP port -- a container behind a reverse proxy, the
@@ -95,9 +95,7 @@ CONSOLE_DIST_ENV = "JARVIS_CONSOLE_DIST"
 
 #: Default build output, anchored to the repository root so it does not depend
 #: on the working directory: src/gateway/console_static.py -> repo root.
-DEFAULT_CONSOLE_DIST = (
-    Path(__file__).resolve().parents[2] / "apps" / "console" / "console" / "dist"
-)
+DEFAULT_CONSOLE_DIST = Path(__file__).resolve().parents[2] / "console"
 
 #: First path segments that belong to the API and must never fall back to the
 #: SPA shell.
@@ -217,7 +215,7 @@ def _has_entry_page(candidate: Path) -> bool:
     # it worked.
     logger.warning(
         "console build output at %s has no index.html -- not serving it "
-        "(run `npm run build` in apps/console/console)", candidate,
+        "(build it with `node console-src/scripts/stage.mjs`)", candidate,
     )
     return False
 
@@ -236,8 +234,8 @@ def resolve_console_dist() -> Optional[Path]:
 
     1. ``JARVIS_CONSOLE_DIST`` when set -- explicit configuration wins, and
        a bad explicit value is refused (never silently overridden).
-    2. The source-tree default, ``apps/console/console/dist`` -- the dev /
-       worktree layout.
+    2. The source-tree default, ``console/`` -- the tracked canonical dist
+       (built from ``console-src/`` via ``node console-src/scripts/stage.mjs``).
     3. The installed-payload layout, ``<程序根>/console`` -- v10 走查 V10-F1:
        the desktop service's ``-c`` bootstrap (and any launcher that does not
        set the env var) must still find the console instead of serving the
@@ -323,8 +321,8 @@ def mount_console(app: FastAPI, dist: Optional[Path] = None) -> Optional[str]:
     if resolved is None:
         logger.warning(
             "未找到控制台构建产物（已检查 %s）——网关仅提供 API；浏览器访问非 "
-            "API 路径会收到中文提示。构建方式：在 apps/console/console 执行 "
-            "npm run build，或用 %s 指向含 index.html 的目录后重启",
+            "API 路径会收到中文提示。构建方式：执行 node console-src/scripts/stage.mjs "
+            "构建，或用 %s 指向含 index.html 的目录后重启",
             os.environ.get(CONSOLE_DIST_ENV) or DEFAULT_CONSOLE_DIST,
             CONSOLE_DIST_ENV,
         )
@@ -367,8 +365,8 @@ def mount_console(app: FastAPI, dist: Optional[Path] = None) -> Optional[str]:
                     "detail": {
                         "code": "CONSOLE_NOT_BUILT",
                         "message": (
-                            "控制台构建产物不存在：请在 apps/console/console 执行 "
-                            "npm run build（或用 JARVIS_CONSOLE_DIST 指向含 "
+                            "控制台构建产物不存在：请执行 node console-src/scripts/stage.mjs "
+                            "构建（或用 JARVIS_CONSOLE_DIST 指向含 "
                             "index.html 的目录）后重启网关。"
                         ),
                     }
@@ -387,7 +385,7 @@ def mount_console(app: FastAPI, dist: Optional[Path] = None) -> Optional[str]:
             if _looks_like_asset(path):
                 logger.warning(
                     'evt=console.asset.missing path=%s method=%s action="缺少'
-                    '构建产物：在 apps/console/console 执行 npm run build 后'
+                    '构建产物：执行 node console-src/scripts/stage.mjs 构建后'
                     '重新部署（或检查 JARVIS_CONSOLE_DIST）"',
                     path,
                     method,

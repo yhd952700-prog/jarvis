@@ -42,7 +42,7 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
-CONSOLE_DIR = ROOT / "apps" / "console" / "console"
+CONSOLE_DIR = ROOT / "console-src"
 
 #: 以 ``python scripts/start_jarvis.py`` 方式运行时，``sys.path[0]`` 是 scripts/
 #: 而不是仓库根，稍后的 ``import src.*``（启动门、日志配置）会 ModuleNotFoundError。
@@ -75,7 +75,7 @@ GATEWAY_CWD = ROOT
 #: 权威实现在 src/gateway/console_static.py；这里重复声明只是为了让启动器
 #: 能在**拉起进程之前**就给出可读的报错，而不是等健康探针超时。
 CONSOLE_DIST_ENV = "JARVIS_CONSOLE_DIST"
-DEFAULT_CONSOLE_DIST = CONSOLE_DIR / "dist"
+DEFAULT_CONSOLE_DIST = ROOT / "console"
 
 #: 登录凭据 / 人类身份登记表：`scripts/register_human_identity.py` 的默认落点。
 #: 网关对 chat / dashboard / profile / knowledge 要求 Bearer 令牌，而内核在
@@ -1064,7 +1064,7 @@ def main() -> int:
         if dist is None:
             print("  [FAIL] 单端口模式需要控制台构建产物")
             print(f"         未找到 {os.environ.get(CONSOLE_DIST_ENV) or DEFAULT_CONSOLE_DIST}/index.html")
-            print("         请先在 apps/console/console 下执行 npm run build")
+            print("         请先执行 node console-src/scripts/stage.mjs 构建控制台")
             print("         或用 --vite 启动开发模式（需 Node.js）")
             _shutdown_all()
             return 1
@@ -1083,7 +1083,7 @@ def main() -> int:
         vite_entry = CONSOLE_DIR / "node_modules" / "vite" / "bin" / "vite.js"
         if not vite_entry.exists():
             print(f"  [FAIL] 没找到 {vite_entry}")
-            print("         请先在 apps/console/console 下执行 npm install")
+            print("         请先在 console-src 下执行 npm install")
             print("         或用默认单端口模式（网关直接服务已构建的 dist）")
             _shutdown_all()
             return 1

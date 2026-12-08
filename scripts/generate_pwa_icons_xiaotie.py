@@ -16,8 +16,7 @@ ReactorMark 同造型）。多端线（2026-11-17）按用户定调「贾维斯�
 背景，只取头部（含天线与耳罩，下巴以上）在深海军蓝渐变上合成——渐变
 取值与旧图标 / manifest theme_color #050912 同色系。
 
-输出（同时写构建产物 ``console/`` 与前端源 ``apps/console/console/public/``，
-保证下次构建不回退）：
+输出（只写构建产物 ``console/``；stage.mjs 构建时会把它拷进 console-next/）：
 - icon-512.png / icon-192.png（purpose=any，头像占宽 88%）
 - icon-512-maskable.png（头像占宽 64%，落在 maskable 安全区内）
 - apple-touch-icon.png（180，满幅深蓝底，iOS 自己切圆角）
@@ -37,7 +36,6 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 SOURCE = REPO_ROOT / "console" / "xiaotie.webp"
 OUT_DIRS = [
     REPO_ROOT / "console",
-    REPO_ROOT / "apps" / "console" / "console" / "public",
 ]
 
 GRADIENT_TOP = (24, 42, 74)     # #182a4a，与旧图标一致

@@ -627,7 +627,7 @@ _PRODUCTION_SAFE_VALUES = {
     "AUDIT_DB_PATH": "/app/data/audit_store.db",
     "AUDIT_DB_BACKUP_PATH": "/app/data/audit_store.db.backup",
     "JARVIS_API_KEY_STORE": "/app/data/api_keys.json",
-    "JARVIS_CONSOLE_DIST": "/app/apps/console/console/dist",
+    "JARVIS_CONSOLE_DIST": "/app/console",
     "JARVIS_WORKSPACE_ROOT": "/app/data/workspace",
 }
 
@@ -692,7 +692,7 @@ class TestSafeValueLock:
         assert rules, "no entry carries a safe rule -- the value lock is off"
         probes = {"truthy": "on", "falsy": "0", "production": "production",
                   "positive_int_leq_4": "4", "path_app_data": "/app/data/x",
-                  "console_dist": "/app/apps/console/console/dist"}
+                  "console_dist": "/app/console"}
         for rule in rules:
             assert rule in probes, "safe rule %r has no probe; add a test" % rule
             assert gate.value_is_safe(rule, probes[rule]), rule
@@ -709,7 +709,7 @@ class TestSafeValueLock:
         assert "mkdir -p /app/data" in dockerfile, (
             "/app/data must be created in the image or every path variable "
             "below points at nothing")
-        assert "apps/console/console/dist/" in dockerfile, (
+        assert "./console/" in dockerfile, (
             "JARVIS_CONSOLE_DIST must match the Dockerfile COPY target")
         for var in ("AUDIT_DB_PATH", "AUDIT_DB_BACKUP_PATH",
                     "JARVIS_EXECUTOR_FENCE_LEASE_DIR", "JARVIS_API_KEY_STORE",

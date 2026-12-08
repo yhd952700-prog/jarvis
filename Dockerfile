@@ -13,18 +13,18 @@
 # ---------- 阶段 1：构建驾驶舱 ----------
 FROM node:22-slim AS console
 
-WORKDIR /console
+WORKDIR /console-src
 
 # 先只拷清单，让依赖层能被缓存：改业务代码不会触发重新装依赖。
-COPY apps/console/console/package.json apps/console/console/package-lock.json ./
+COPY console-src/package.json console-src/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 
-COPY apps/console/console/ ./
-# src/brand.ts 通过 '../../../../src/brand.json' 引用品牌条款文件（在仓库根 src/ 下，
-# 已随仓库入库）；镜像内工作目录被展平为 /console，该相对引用解析到 /src/brand.json。
-# 不补这一行，npm run build 就会 TS2307：Cannot find module '../../../../src/brand.json'。
-COPY src/brand.json /src/brand.json
-RUN npm run build
+COPY console-src/ ./
+# stage.mjs 构建（vite outDir 为 ../console-next）并把仓库根 console/ 的
+# 主题与 PWA 文件拷进 console-next/；console-src 不引用 src/brand.json，
+# 品牌 JSON 只由后端读取，故不再向镜像里补 brand.json。
+COPY console/ /console/
+RUN node scripts/stage.mjs
 
 
 # ---------- 阶段 2：Python 依赖 ----------
@@ -128,8 +128,8 @@ COPY --chown=app:app error_types.py ./error_types.py
 COPY --chown=app:app capability-registry.yaml ./capability-registry.yaml
 
 # 驾驶舱构建产物：路径必须与 src/gateway/console_static.py 的
-# DEFAULT_CONSOLE_DIST（<repo>/apps/console/console/dist）一致。
-COPY --from=console --chown=app:app /console/dist/ ./apps/console/console/dist/
+# DEFAULT_CONSOLE_DIST（<repo>/console/）一致。
+COPY --from=console --chown=app:app /console-next/ ./console/
 
 # 运行期状态（身份库、SQLite）落在这里；由 compose 挂卷持久化。
 # /app/logs：config/logging.yaml 的 FileHandler 指向相对路径 logs/jarvis.log，

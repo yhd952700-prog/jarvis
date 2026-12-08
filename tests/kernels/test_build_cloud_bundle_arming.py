@@ -60,7 +60,7 @@ def test_bundle_full_build_arms_critical(tmp_path):
     """If the console dist exists, run the real build and check generated serve.py.
 
     Locally the full build requires the frontend
-    (apps/console/console/dist/index.html), so a missing dist is a skip with
+    (console/index.html), so a missing dist is a skip with
     the reason printed. CI builds the console before pytest runs, so a skip
     there means the build silently stopped happening -- that must be red.
     """

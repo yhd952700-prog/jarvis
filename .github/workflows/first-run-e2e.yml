@@ -39,10 +39,18 @@ jobs:
             exit 1
           fi
       - name: Build console SPA
+        # stage.mjs builds console-src into console-next/; promote it over the
+        # tracked console/ (preserving console-contract.json) so the gateway
+        # serves the freshly built console for this end-to-end run.
         run: |
-          cd apps/console/console
+          cd console-src
           npm ci
-          npm run build
+          node scripts/stage.mjs
+          cd ..
+          cp console/console-contract.json /tmp/console-contract.json
+          rm -rf console
+          mv console-next console
+          cp /tmp/console-contract.json console/console-contract.json
       - name: Run first-run end-to-end check
         # exit 3 = NOT VERIFIED: some check (e.g. a revoked/quota-exhausted key)
         # could not obtain evidence. The script lists each gap; it never claims

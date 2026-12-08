@@ -4,7 +4,7 @@
     本模块是**未挂进网关主路由**的旧壳（见 ``docs/knowledge-memory-mainline.md``），
     只留给旧测试做回归；不要再往里面加功能。主线是
     ``src/api/routes/knowledge.py``（网关挂载的 ``/v1/knowledge``，真实 RAG 管线），
-    前端实际走 ``POST /v1/knowledge/search``（``apps/console/console/src/lib/knowledge.ts``）。
+    前端实际走 ``POST /v1/knowledge/search``（``console-src/src/pages/Knowledge.tsx``）。
 
     语义搜索空壳已删除（2026-11-14，A2a 决定）：本模块以前的
     ``POST /{kb_id}/search`` 没有向量模型、没有索引，永远返回

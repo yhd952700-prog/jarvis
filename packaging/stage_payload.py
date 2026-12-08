@@ -45,9 +45,8 @@ from typing import Any, Dict, Iterable, List, Set, Tuple
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_OUT = REPO_ROOT / "dist" / "payload"
-#: 历史口径：apps 前端源码的构建产物（os 世代）。前端两代对齐裁决后不再
-#: 作为默认来源——从它重建会替换掉随包的 wb 世代正典并使两套主题失效。
-CONSOLE_DIST = REPO_ROOT / "apps" / "console" / "console" / "dist"
+#: 注：os 世代源码产物路径常量已随 FULLMARKS P2 consoleos 线删除；
+#: 正典只走 CANONICAL_CONSOLE_DIST。
 #: 现行发布口径：仓库根 ``console/`` 就是随包发布的 wb 世代正典 dist
 #: （含主题叠加层），组装时原样复制并写入 canonical-dist 来源记录。
 CANONICAL_CONSOLE_DIST = REPO_ROOT / "console"

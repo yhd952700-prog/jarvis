@@ -38,7 +38,7 @@ except ImportError:  # pragma: no cover
     raise SystemExit(2)
 
 ROOT = Path(__file__).resolve().parents[2]
-NAV_TS = ROOT / "apps" / "console" / "console" / "src" / "lib" / "nav.ts"
+REGISTRY_TS = ROOT / "console-src" / "src" / "pages" / "registry.ts"
 
 BASE = os.environ.get("JARVIS_AUDIT_BASE", "http://127.0.0.1:8099/")
 PRINCIPAL = os.environ.get("JARVIS_AUDIT_PRINCIPAL", "ceo")
@@ -60,19 +60,19 @@ EVENTS: list[dict] = []
 
 
 # --------------------------------------------------------------------------- #
-# 页面清单从 nav.ts 解析，避免与前端分叉
+# 页面清单从 console-src 的 pages/registry.ts 解析，避免与前端分叉
 # --------------------------------------------------------------------------- #
 def page_keys() -> list[str]:
-    if not NAV_TS.exists():
-        raise SystemExit(f"找不到 {NAV_TS}")
-    source = NAV_TS.read_text(encoding="utf-8")
-    keys = re.findall(r"key:\s*'([a-z][a-z0-9-]*)'", source)
+    if not REGISTRY_TS.exists():
+        raise SystemExit(f"找不到 {REGISTRY_TS}")
+    source = REGISTRY_TS.read_text(encoding="utf-8")
+    keys = re.findall(r'id:\s*"([^"]+)"', source)
     seen: list[str] = []
     for key in keys:
         if key not in seen:
             seen.append(key)
     if not seen:
-        raise SystemExit("nav.ts 里没有解析到任何页面 key —— 护栏本身失效，先修护栏")
+        raise SystemExit("registry.ts 里没有解析到任何页面 id —— 护栏本身失效，先修护栏")
     return seen
 
 
@@ -240,7 +240,7 @@ PROBE = r"""
   return {
     mode: document.documentElement.dataset.mode,
     theme,
-    page: new URLSearchParams(location.search).get('p') || 'overview',
+    page: (location.hash.match(/#\/p\/([A-Za-z0-9-]+)/) || [null, 'workbench'])[1],
     samples,
   };
 })()
@@ -273,7 +273,7 @@ async def run() -> int:
     PROFILE.mkdir(parents=True, exist_ok=True)
 
     print(f"审计目标 {BASE}")
-    print(f"页面清单（自 nav.ts 解析，{len(keys)} 页）：{' '.join(keys)}")
+    print(f"页面清单（自 registry.ts 解析，{len(keys)} 页）：{' '.join(keys)}")
     print(f"形态：{'、'.join(m[0] for m in MODES)}")
 
     chrome_args = [
@@ -306,10 +306,14 @@ async def run() -> int:
             await cmd(ws, "Runtime.enable")
             await cmd(ws, "Page.navigate", {"url": BASE})
             await asyncio.sleep(2.5)
-            if await evaluate(ws, "!!document.querySelector('#os-principal')"):
+            if await evaluate(ws, "!!document.querySelector('#login-principal')"):
                 await evaluate(ws, LOGIN % (json.dumps(PRINCIPAL), json.dumps(SECRET)))
                 await asyncio.sleep(3.0)
-            logged_in = await evaluate(ws, "!!document.querySelector('.os-app')")
+            # 首启向导（.wb-wizard）挡在页面之前时先点「完成，进入工作台」。
+            if await evaluate(ws, "!!document.querySelector('.wb-wizard')"):
+                await evaluate(ws, "(()=>{const b=[...document.querySelectorAll('.wb-wizard-card button.wb-primary-btn')].find(x=>x.textContent.includes('完成'));if(b)b.click();return !!b})()")
+                await asyncio.sleep(1.5)
+            logged_in = await evaluate(ws, "!document.querySelector('.os-login') && !!document.querySelector('.wb-page')")
             print(f"登录状态：{'已登录' if logged_in else '未登录（将按未登录渲染审计）'}")
             # 清掉手动覆盖，保证审计的是各形态的默认主题
             await evaluate(ws, "localStorage.removeItem('jarvis.mode'); localStorage.removeItem('jarvis.theme')")
@@ -320,7 +324,7 @@ async def run() -> int:
                 theme_seen: set[str] = set()
                 print(f"\n===== {mode}  {w}x{h} @{dpr}x")
                 for key in keys:
-                    await cmd(ws, "Page.navigate", {"url": f"{BASE}?p={key}"})
+                    await cmd(ws, "Page.navigate", {"url": f"{BASE}#/p/{key}"})
                     await asyncio.sleep(1.9)
                     await evaluate(ws, "window.dispatchEvent(new Event('resize'))")
                     await asyncio.sleep(0.5)
@@ -385,11 +389,11 @@ LOGIN = """
     d.set.call(el, v);
     el.dispatchEvent(new Event('input', { bubbles: true }));
   };
-  const p = document.querySelector('#os-principal');
-  const s = document.querySelector('#os-secret');
+  const p = document.querySelector('#login-principal');
+  const s = document.querySelector('#login-password');
   if (!p || !s) return 'inputs-missing';
   set(p, %s); set(s, %s);
-  const btn = document.querySelector('.os-login-card button[type=submit]');
+  const btn = document.querySelector('.os-login-card button.wb-primary-btn');
   if (btn) btn.click();
   return 'submitted';
 })()

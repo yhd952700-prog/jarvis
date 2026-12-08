@@ -50,27 +50,27 @@ class EgressEntry:
 
 _MODEL_DISCLOSURE = (
     "installer/assets/BEFORE-INSTALL.txt",
-    "apps/console/console/src/components/ModelManager.tsx",
-    "apps/console/console/src/pages/Settings.tsx",
-    "apps/console/console/src/pages/About.tsx",
+    "console-src/src/pages/ModelManager.tsx",
+    "console-src/src/pages/Settings.tsx",
+    "console-src/src/pages/About.tsx",
 )
 
 _RESEARCH_DISCLOSURE = (
     "installer/assets/BEFORE-INSTALL.txt",
     "scripts/first_run_wizard.py",
     "scripts/first_run_gui.py",
-    "apps/console/console/src/pages/Settings.tsx",
-    "apps/console/console/src/pages/About.tsx",
+    "console-src/src/pages/Settings.tsx",
+    "console-src/src/pages/About.tsx",
 )
 
 _INTEGRATION_DISCLOSURE = (
     "installer/assets/BEFORE-INSTALL.txt",
-    "apps/console/console/src/pages/About.tsx",
+    "console-src/src/pages/About.tsx",
 )
 
 _OPS_DISCLOSURE = (
     "installer/assets/BEFORE-INSTALL.txt",
-    "apps/console/console/src/pages/About.tsx",
+    "console-src/src/pages/About.tsx",
 )
 
 #: 域名 -> 登记。键必须是小写主机名（不含协议、路径、端口）。

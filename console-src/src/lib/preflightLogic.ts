@@ -1,4 +1,11 @@
 /**
+ * 搬迁说明：本模块原在已删除的 os 世代源码树
+ * apps/console/console/src/lib/preflightLogic.ts（FULLMARKS P2 consoleos 线已删除）。
+ * 内容逐字未动；os 树的 pages/Preflight.tsx 渲染页在 console-src 中不存在
+ * （console-src 仅在 Overview 页链接 /v1/production/preflight 端点），
+ * 分色/结论逻辑仍由 tests/preflight_logic.test.mjs 真实执行守卫。
+ */
+/**
  * Preflight 严重级别的分色与结论判定 —— 抽成**可执行、可单测**的纯模块。
  *
  * 为什么要抽出来（这是一次被工具缺陷逼出来的架构改进）

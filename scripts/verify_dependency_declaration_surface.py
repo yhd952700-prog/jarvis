@@ -168,7 +168,7 @@ def first_party_modules() -> Set[str]:
         """Does this directory hold a ``.py`` file, within a bounded depth?
 
         Bounded and pruned on purpose. An unbounded ``rglob`` walks straight
-        into ``apps/console/console/node_modules`` and turns a file-existence
+        into ``console-src/node_modules`` and turns a file-existence
         question into a multi-minute scan of a vendored dependency tree; this
         gate has to run on every push. Three levels is enough for every
         first-party namespace directory in this tree (``config/production/

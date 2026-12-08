@@ -1,7 +1,7 @@
 """品牌字面单一来源。
 
-所有对外主名、中文名与品类都从 ``src/brand.json`` 读取；前端
-``apps/console/console/src/brand.ts`` 引用同一份 JSON。
+所有对外主名、中文名与品类都从 ``src/brand.json`` 读取（后端）；
+前端不再直接引用品牌 JSON（os 世代的 brand.ts 已随 consoleos 线删除）。
 禁止在代码或文档里另写一套主名。
 
 工作台名字可改（2026-11-12 用户要求：Hughes 这份叫“贾维斯”，

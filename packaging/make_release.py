@@ -625,11 +625,11 @@ def _verify_console_provenance(entries, version: str) -> None:
         )
         return
 
-    source_dir = REPO_ROOT / "apps" / "console" / "console"
+    source_dir = REPO_ROOT / "console-src"
     if not source_dir.is_dir():
         raise BuildError(
             f"无法校验控制台来源：前端源码目录不存在（{source_dir}）。"
-            "请在完整仓库内打包，或先恢复 apps/console/console。"
+            "请在完整仓库内打包，或先恢复 console-src。"
         )
     expected_source = console_provenance.frontend_source_fingerprint(source_dir)
     recorded_source = str(meta.get("source_sha256") or "")

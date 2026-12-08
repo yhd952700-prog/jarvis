@@ -3,7 +3,7 @@
 目的：升级包里的 ``console/`` 必须能证明自己的来历，且产物未被替换。
 两种口径（见 ``provenance_kind``）：
 
-* ``source-build``（历史）：由 apps 前端源码构建，记录与仓库内前端源码
+* ``source-build``（历史）：由 console-src 前端源码构建，记录与仓库内前端源码
   指纹、产物文件指纹对照；
 * ``canonical-dist``（现行发布口径）：前端两代对齐裁决后，随包控制台是
   仓库根 ``console/`` 的 wb 世代正典 dist 原样复制，记录与正典树文件
@@ -25,7 +25,7 @@ import subprocess
 BUILD_META_RELPATH = "console/console-build.json"
 BUILD_META_SCHEMA = "jarvis.console-build/1"
 
-#: 来源记录的两种口径。``source-build`` 是历史口径：控制台由 apps 前端源码
+#: 来源记录的两种口径。``source-build`` 是历史口径：控制台由 console-src 前端源码
 #: 构建，记录锚 = 源码指纹。``canonical-dist`` 是前端两代对齐裁决（见
 #: docs/spec 与《JARVIS-前端两代对齐审计》）后的发布口径：随包控制台就是
 #: 仓库根 ``console/`` 的 wb 世代正典 dist，**不从 apps 源码重建**，记录锚
@@ -208,7 +208,7 @@ def write_canonical_dist_metadata(
 
 def _source_label(source_dir: Path) -> str:
     try:
-        return Path(source_dir).resolve().as_posix().split("/apps/console/", 1)[-1]
+        return Path(source_dir).resolve().as_posix().split("/console-src/", 1)[-1]
     except Exception:  # noqa: BLE001 - 仅用于展示
         return Path(source_dir).name
 

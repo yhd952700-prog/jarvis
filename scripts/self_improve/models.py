@@ -54,7 +54,7 @@ SENSITIVE_CONTENT_RE = re.compile(
 AUTO_TODO_PREFIXES: Tuple[str, ...] = (
     "docs/",
     "tests/",
-    "apps/console/",
+    "console-src/",
     "examples/",
     "solutions/",
     "sdk/",

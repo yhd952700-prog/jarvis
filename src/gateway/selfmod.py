@@ -6,10 +6,10 @@
 
 * **一次只改一个小地方**：一个提案只含一个文件、内容 ≤ 20KB；
 * **先只允许改前端文案/样式类非关键文件**（一期 allowlist，见
-  ``is_phase1_allowed``）：``apps/console/console/src/`` 下的
+  ``is_phase1_allowed``）：``console-src/src/`` 下的
   ``.css / .scss / .less`` 与文案 ``.json``；二档（7-6 Step 2，见
   ``is_phase2_allowed``）再放开前端展示层 A1–A3：``components/`` 与
-  ``pages/`` 下的 ``.tsx``（凭据/密钥/权限门控文件除外）、``src/brand.ts``、
+  ``pages/`` 下的 ``.tsx``（凭据/密钥/权限门控文件除外）、
   ``lib/`` 下逐个审计过的纯函数模块；其它一律拒绝；
 * **禁区永久不动**：``src/security``、``src/identity``、
   ``src/gateway/auth.py``、``src/selfmod`` 等由 ``PathPolicy`` 拦死，
@@ -44,7 +44,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/v1/selfmod", tags=["selfmod"])
 
 #: 一期 allowlist：前端文案/样式类非关键文件。
-PHASE1_ROOT = "apps/console/console/src/"
+PHASE1_ROOT = "console-src/src/"
 PHASE1_STYLE_EXTS = frozenset({".css", ".scss", ".less"})
 PHASE1_COPY_DIRS = ("locales/", "i18n/", "copy/")
 MAX_PHASE1_CONTENT_BYTES = 20 * 1024
@@ -54,7 +54,7 @@ MAX_PHASE1_CONTENT_BYTES = 20 * 1024
 #: 注（7-6 Step 2）：提案只能带一条测试命令，故默认仍为构建；
 #: test 与 lint 由门禁 G6 在副本阶段一并跑（第 1 步已落地），
 #: 三条命令全部通过才进入合入确认。
-DEFAULT_TEST_COMMAND = "npm --prefix apps/console/console run build"
+DEFAULT_TEST_COMMAND = "npm --prefix console-src run build"
 
 
 def is_phase1_allowed(path: str) -> bool:
@@ -78,46 +78,34 @@ def is_phase1_allowed(path: str) -> bool:
 #: 的两份禁区清单）一字不动；任何提案沾到禁区仍由服务层 PathPolicy 与门禁
 #: G0 整份拒绝，不做拆分应用。diff 上限 T1（≤12 文件 / ≤800 行 / 单文件
 #: ≤400 行）保持不变。
-PHASE2_COMPONENTS_PREFIX = "apps/console/console/src/components/"
-PHASE2_PAGES_PREFIX = "apps/console/console/src/pages/"
+PHASE2_COMPONENTS_PREFIX = "console-src/src/components/"
+PHASE2_PAGES_PREFIX = "console-src/src/pages/"
 
 #: A1 排除项：components/ 与 pages/ 下含凭据/密钥/令牌/权限门控的文件，
 #: 按设计 §3.1“任何含密钥、令牌、鉴权头的文件”逐个核对后排除——
-#: Login.tsx（登录密码提交）、ModelManager.tsx（apiKey 录入）、
-#: ApprovalCenter.tsx（审批密码确认字段）、AccountChrome.tsx
-#: （OneTimeSecret 一次性密钥展示）、ui.tsx（Guard 权限门控组件）、
-#: AccountSecurity.tsx（改密码）、MyAccountSecurity.tsx（凭据页守卫外壳）、
-#: Backup.tsx（备份密码字段）、Members.tsx（建成员密码字段）、
-#: MyKeys.tsx（模型 Key 管理）、Recovery.tsx（恢复码明文一次性展示）、
-#: MembersPermissions.tsx / PermissionMatrix.tsx（权限矩阵与守卫）、
+#: MyAccountSecurity.tsx（凭据页守卫外壳）、Backup.tsx（备份密码字段）、
+#: Members.tsx（建成员密码字段）、MembersPermissions.tsx（权限矩阵与守卫）、
 #: Allowlist.tsx（主机命令白名单，Owner 安全门）。
+#: （FULLMARKS P2 consoleos 线：os 世代的 Login.tsx / ApprovalCenter.tsx /
+#:  AccountChrome.tsx / AccountSecurity.tsx / MyKeys.tsx / Recovery.tsx /
+#:  PermissionMatrix.tsx 与 components/ui.tsx 在 console-src 中不存在，
+#:  已随 os 树删除；components/ModelManager.tsx 的 apiKey 录入在 console-src
+#:  的 pages/ModelManager.tsx 中亦不存在，故不再排除。）
 PHASE2_A1_EXCLUDED = frozenset(
     {
-        "apps/console/console/src/components/Login.tsx",
-        "apps/console/console/src/components/ModelManager.tsx",
-        "apps/console/console/src/components/ApprovalCenter.tsx",
-        "apps/console/console/src/components/AccountChrome.tsx",
-        "apps/console/console/src/components/ui.tsx",
-        "apps/console/console/src/pages/AccountSecurity.tsx",
-        "apps/console/console/src/pages/MyAccountSecurity.tsx",
-        "apps/console/console/src/pages/Backup.tsx",
-        "apps/console/console/src/pages/Members.tsx",
-        "apps/console/console/src/pages/MyKeys.tsx",
-        "apps/console/console/src/pages/Recovery.tsx",
-        "apps/console/console/src/pages/MembersPermissions.tsx",
-        "apps/console/console/src/pages/PermissionMatrix.tsx",
-        "apps/console/console/src/pages/Allowlist.tsx",
+        "console-src/src/pages/MyAccountSecurity.tsx",
+        "console-src/src/pages/Backup.tsx",
+        "console-src/src/pages/Members.tsx",
+        "console-src/src/pages/MembersPermissions.tsx",
+        "console-src/src/pages/Allowlist.tsx",
     }
 )
 
 #: A2：src 根下的展示用 .ts 常量/文案模块（逐个审计：只含常量/文案）。
-#: components/ 与 pages/ 下目前没有非测试 .ts 文件，故 A2 只有这一项；
-#: 以后新增的 .ts 文件默认拒绝，需人工审计后逐个加进白名单。
-PHASE2_A2_TS = frozenset(
-    {
-        "apps/console/console/src/brand.ts",
-    }
-)
+#: （FULLMARKS P2 consoleos 线：唯一的 A2 项 brand.ts 只存在于已删除的 os
+#:  世代源码树，console-src 无 brand.ts；白名单暂时为空，以后新增的 .ts
+#:  文件默认拒绝，需人工审计后逐个加进白名单。）
+PHASE2_A2_TS = frozenset()
 
 #: A3：lib/ 下纯函数模块白名单（逐个文件开档审计：不 import 鉴权/请求/
 #: 权限模块，不联网、不写文件、不读写本地存储；只有 type-only 导入的
@@ -125,35 +113,22 @@ PHASE2_A2_TS = frozenset(
 #: 未进白名单的 lib 文件一律拒绝——例如 lib/auth.ts、lib/api.ts、
 #: lib/accountCaps.ts（设计点名排除）、lib/assistant.ts（读本地存储的
 #: 名字）、lib/mobileRuntime.ts（装 DOM 监听与横幅）。
+#: （FULLMARKS P2 consoleos 线：os 世代的 19 个 A3 模块中只有 preflightLogic.ts
+#:  随纯逻辑搬迁进入 console-src/src/lib/（逐字未动，零 import，已审计纯函数）；
+#:  其余 18 个在 console-src 中不存在；console-src/lib/ 仅有的另两个文件
+#:  api.ts 与 ui.tsx 均不符合纯函数审计标准（鉴权/请求导入），故不在白名单。
+#:  白名单重新审计前保持只有 preflightLogic.ts 一项。）
 PHASE2_A3_LIB = frozenset(
     {
-        "apps/console/console/src/lib/butler.ts",
-        "apps/console/console/src/lib/chartUtils.ts",
-        "apps/console/console/src/lib/confirmExpiry.ts",
-        "apps/console/console/src/lib/connectionStatus.ts",
-        "apps/console/console/src/lib/contracts.ts",
-        "apps/console/console/src/lib/errorMessage.ts",
-        "apps/console/console/src/lib/format.ts",
-        "apps/console/console/src/lib/goalNotices.ts",
-        "apps/console/console/src/lib/goalVerdict.ts",
-        "apps/console/console/src/lib/honesty.ts",
-        "apps/console/console/src/lib/ime.ts",
-        "apps/console/console/src/lib/layerLabels.ts",
-        "apps/console/console/src/lib/overviewModel.ts",
-        "apps/console/console/src/lib/pageMeta.ts",
-        "apps/console/console/src/lib/preflightLogic.ts",
-        "apps/console/console/src/lib/providerStatus.ts",
-        "apps/console/console/src/lib/qr.ts",
-        "apps/console/console/src/lib/statusBand.ts",
-        "apps/console/console/src/lib/todaySummary.ts",
+        "console-src/src/lib/preflightLogic.ts",
     }
 )
 
 #: A1–A3 共同排除：入口与路由/挂载/权限门控（设计 §3.1 排除项）。
 PHASE2_EXCLUDED_ROOT = frozenset(
     {
-        "apps/console/console/src/main.tsx",
-        "apps/console/console/src/App.tsx",
+        "console-src/src/main.tsx",
+        "console-src/src/App.tsx",
     }
 )
 
