@@ -95,6 +95,16 @@ def _new_id(prefix: str, length: int = 12) -> str:
     return f"{prefix}_{uuid.uuid4().hex[:length]}"
 
 
+def new_approval_id() -> str:
+    """Allocate an approval id ahead of the INSERT (Phase 1 item 2).
+
+    The gateway writes the ``card_created`` audit event BEFORE creating the
+    card (write-ahead, fail-closed), so it needs the id up front. The id
+    space is identical to ``create_approval``'s (``ap_`` + 12 hex chars).
+    """
+    return _new_id("ap", 12)
+
+
 def _dumps(value: Any) -> str:
     try:
         return json.dumps(value, ensure_ascii=False, default=str)
@@ -812,8 +822,9 @@ class WorkflowStore:
         action_text: str = "",
         source: str = "user_said",
         ref_id: str = "",
+        approval_id: Optional[str] = None,
     ) -> Dict[str, Any]:
-        approval_id = _new_id("ap", 12)
+        approval_id = approval_id or _new_id("ap", 12)
         now = time.time()
         expires_at = now + int(timeout_seconds) if timeout_seconds else None
         with self._tx() as conn:
@@ -877,11 +888,14 @@ class WorkflowStore:
         submitted_by: str,
         owner_account_id: str,
         timeout_seconds: int = 1800,
+        approval_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         """建一张危险动作确认卡：不挂任何工作流运行，30 分钟过期。
 
         卡片与工作流审批共用 workflow_approvals 一张表（kind='action_card'），
         决定走同一条 decide_approval，审批中心与聊天卡片看到的是同一条记录。
+        ``approval_id`` 可由调用方预分配（Phase 1 item 2：网关先写
+        card_created 审计事件再建卡，审计写失败时卡不创建）。
         """
         return self.create_approval(
             run_id="",
@@ -902,6 +916,7 @@ class WorkflowStore:
             targets=targets,
             action_text=action_text,
             source=source,
+            approval_id=approval_id,
         )
 
     def get_approval(self, approval_id: str) -> Optional[Dict[str, Any]]:

@@ -317,20 +317,26 @@ def build_router(
         outcome: str,
         details: Dict[str, Any],
         correlation_id: str,
-    ) -> None:
-        try:
-            from src.kernels.audit import AuditEventType, AuditScope, log_event
+    ) -> Dict[str, Any]:
+        """Write an approvals-center audit event; return whether it landed.
 
-            log_event(
-                AuditEventType.STATE_CHANGE,
-                principal_id or "system",
-                AuditScope.L1,
-                outcome,
-                {"action": action, **details},
-                correlation_id=correlation_id,
-            )
-        except Exception:  # noqa: BLE001 - 审计写不进去不能拖垮决定
-            logger.warning("approvals-center audit failed: %s", action)
+        Delegates to the engine's fail-closed ``_audit`` (Phase 1 item 2):
+        transient failures are retried with backoff, an ultimate failure is
+        escalated to the durable alert file + an ERROR log. These are
+        secondary telemetry (the canonical decided event is fail-closed
+        inside ``apply_approval_decision``), so callers do not branch on
+        the return value — the point is that a failure is no longer a
+        warning-only swallow.
+        """
+        from src.workflow.engine import _audit as _workflow_audit
+
+        return _workflow_audit(
+            action,
+            principal_id=principal_id,
+            outcome=outcome,
+            details=details,
+            correlation_id=correlation_id,
+        )
 
     def _decide(
         approval_id: str,

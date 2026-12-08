@@ -17,6 +17,9 @@ from src.tasks import handlers
 
 PROBE_TASK = "jarvis.system.worker_probe"
 RECOVERY_SCAN_TASK = "jarvis.system.recovery_scan"
+# Nightly approval/audit reconciliation (Phase 1 item 2 / #27-3): 03:30 daily.
+AUDIT_RECONCILIATION_TASK = "jarvis.system.audit_reconciliation"
+AUDIT_RECONCILIATION_CRON = "30 3 * * *"
 
 DEFAULT_RECOVERY_INTERVAL_SECONDS = 300
 MIN_RECOVERY_INTERVAL_SECONDS = 5
@@ -53,10 +56,23 @@ def register_tasks(
 ) -> Dict[str, AsyncTaskiqDecoratedTask]:
     """Register the worker's tasks on ``broker`` (idempotent per broker)."""
     existing = registered_tasks(broker)
-    if PROBE_TASK in existing and RECOVERY_SCAN_TASK in existing:
+    if (
+        PROBE_TASK in existing
+        and RECOVERY_SCAN_TASK in existing
+        and AUDIT_RECONCILIATION_TASK in existing
+    ):
         return existing
 
     tasks: Dict[str, AsyncTaskiqDecoratedTask] = dict(existing)
+
+    if AUDIT_RECONCILIATION_TASK not in tasks:
+        # taskiq 自带调度：LabelScheduleSource 读取这个 label，
+        # 由 src/workers/scheduler.py 用 TaskiqScheduler.on_ready 投递。
+        # cron 由 scheduler.py 的 _cron_delay_seconds 解析（D-R4 接线）。
+        tasks[AUDIT_RECONCILIATION_TASK] = broker.task(
+            task_name=AUDIT_RECONCILIATION_TASK,
+            schedule=[{"cron": AUDIT_RECONCILIATION_CRON}],
+        )(handlers.audit_reconciliation_nightly)
 
     if PROBE_TASK not in tasks:
         tasks[PROBE_TASK] = broker.task(task_name=PROBE_TASK)(handlers.worker_probe)

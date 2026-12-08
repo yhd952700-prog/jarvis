@@ -29,7 +29,12 @@ from taskiq.scheduler.scheduler import TaskiqScheduler
 from src._time import utc_now
 from src.kernels.audit import audit_query
 from src.tasks.broker import build_broker, broker_mode, default_queue_db
-from src.tasks.registry import PROBE_TASK, RECOVERY_SCAN_TASK, register_tasks
+from src.tasks.registry import (
+    AUDIT_RECONCILIATION_TASK,
+    PROBE_TASK,
+    RECOVERY_SCAN_TASK,
+    register_tasks,
+)
 from src.tasks.sqlite_broker import SqliteTaskBroker
 
 
@@ -150,10 +155,15 @@ async def test_label_schedule_and_on_ready_enqueue_real_row(tmp_path):
     source = LabelScheduleSource(broker)
     await source.startup()
     schedules = await source.get_schedules()
-    assert len(schedules) == 1
-    schedule = schedules[0]
-    assert schedule.task_name == RECOVERY_SCAN_TASK
+    # Two scheduled tasks: the recovery scan (interval) and the nightly
+    # audit reconciliation (cron 03:30, Phase 1 item 2). The probe task
+    # has no schedule label and is not listed.
+    assert len(schedules) == 2
+    by_name = {s.task_name: s for s in schedules}
+    assert set(by_name) == {RECOVERY_SCAN_TASK, AUDIT_RECONCILIATION_TASK}
+    schedule = by_name[RECOVERY_SCAN_TASK]
     assert schedule.interval == 60
+    assert by_name[AUDIT_RECONCILIATION_TASK].cron == "30 3 * * *"
 
     scheduler = TaskiqScheduler(broker, [source])
     await scheduler.on_ready(source, schedule)

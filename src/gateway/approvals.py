@@ -18,7 +18,11 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from src.workflow.engine import get_workflow_runtime
-from src.workflow.store import TERMINAL_APPROVAL_STATUSES, get_workflow_store
+from src.workflow.store import (
+    TERMINAL_APPROVAL_STATUSES,
+    get_workflow_store,
+    new_approval_id,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -337,20 +341,25 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         outcome: str,
         details: Dict[str, Any],
         correlation_id: str,
-    ) -> None:
-        try:
-            from src.kernels.audit import AuditEventType, AuditScope, log_event
+    ) -> Dict[str, Any]:
+        """Write an approval-lifecycle audit event; return whether it landed.
 
-            log_event(
-                AuditEventType.STATE_CHANGE,
-                principal_id or "system",
-                AuditScope.L1,
-                outcome,
-                {"action": action, **details},
-                correlation_id=correlation_id,
-            )
-        except Exception:  # noqa: BLE001 - 审计写不进去不能拖垮建卡
-            logger.warning("approval audit failed: %s", action)
+        Delegates to the engine's fail-closed ``_audit`` (Phase 1 item 2):
+        transient failures are retried with backoff, an ultimate failure is
+        escalated to the durable alert file + an ERROR log, and the result
+        is returned — never a warning-only swallow. Card creation is
+        fail-closed on this return value (audit first, card second); the
+        decision path is fail-closed inside ``apply_approval_decision``.
+        """
+        from src.workflow.engine import _audit as _workflow_audit
+
+        return _workflow_audit(
+            action,
+            principal_id=principal_id,
+            outcome=outcome,
+            details=details,
+            correlation_id=correlation_id,
+        )
 
     @router.post("/cards", status_code=201)
     def create_action_card(
@@ -404,6 +413,37 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                         "message": f"目标清单里不能只给通配符（{target}），要先展开成逐项清单",
                     },
                 )
+        # Fail-closed (Phase 1 item 2): the card_created audit row lands
+        # BEFORE the card is created. If the audit write ultimately fails,
+        # no card is created and the caller gets a clear 503 — a card must
+        # never exist without its creation event on the chain (the #27-3
+        # shape). The id is pre-allocated so the audit row and the card
+        # agree; if card creation itself then fails, the orphan event is
+        # reported by the nightly reconciliation job.
+        approval_id = new_approval_id()
+        audit = _audit_event(
+            "workflow.approval.card_created",
+            principal_id=owner,
+            outcome="success",
+            details={
+                "approval_id": approval_id,
+                "action_text": payload.action_text,
+                "targets": targets,
+                "source": source,
+            },
+            correlation_id=approval_id,
+        )
+        if not audit["ok"]:
+            raise HTTPException(
+                status_code=503,
+                detail={
+                    "code": "audit_unavailable",
+                    "message": (
+                        "确认卡未创建：审计事件写失败（"
+                        f"{audit['error']}），请稍后重试。"
+                    ),
+                },
+            )
         card = _store().create_action_card(
             title=payload.title.strip(),
             action_text=payload.action_text.strip(),
@@ -415,20 +455,9 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             source=source,
             submitted_by=owner,
             owner_account_id=owner,
+            approval_id=approval_id,
         )
-        _audit_event(
-            "workflow.approval.card_created",
-            principal_id=owner,
-            outcome="success",
-            details={
-                "approval_id": card["approval_id"],
-                "action_text": payload.action_text,
-                "targets": targets,
-                "source": source,
-            },
-            correlation_id=str(card["approval_id"]),
-        )
-        return {"approval": _enrich(card)}
+        return {"approval": _enrich(card), "audit_receipt": audit.get("receipt")}
 
     def _audit_trail(run_id: str) -> List[Dict[str, Any]]:
         try:
@@ -510,7 +539,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             )
         comment = (payload.comment if payload else "") or ""
         try:
-            _runtime().apply_approval_decision(
+            result = _runtime().apply_approval_decision(
                 approval_id,
                 decision=decision,
                 decided_by=_principal(viewer) or "anonymous",
@@ -531,6 +560,15 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         item["run"]["status"] = (
             (_store().get_run(str(updated["run_id"])) or {}).get("status", "")
         )
-        return {"approval": item}
+        # Fail-closed receipt (Phase 1 item 2): the decision is only
+        # returned as approved/rejected because its audit row landed;
+        # the receipt (event_id + hash) lets the caller verify it on the
+        # chain. apply_approval_decision raises 503 before any state
+        # change when the audit write ultimately fails, so reaching here
+        # means the receipt is present.
+        return {
+            "approval": item,
+            "audit_receipt": (result.get("audit") or {}).get("receipt"),
+        }
 
     return router

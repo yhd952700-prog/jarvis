@@ -3,15 +3,16 @@
 The #27-3 lesson: a ``workflow.approval.decided`` audit event was lost to
 ``sqlite3.OperationalError: disk I/O error`` and the hash chain could never
 be backfilled -- the gap was permanent and, worse, left no trace at the
-time. Two surfacing channels now exist:
+time. Two surfacing channels exist:
 
 1. Durable alert file: ``record_audit_failure(db_path, ...)`` appends one
    fsync'd JSON line to ``<db_path>.failures.log`` (1MB cap + tail-truncate),
    so the failure survives the process that suffered it.
-2. Response surfacing: ``WorkflowRuntime.apply_approval_decision`` returns
-   an ``"audit": {"ok": bool, "error": ...}`` field (the decision itself is
-   already persisted, so raising would lie about state and invite a
-   double-decide).
+2. Fail-closed decisions (Phase 1 item 2, supersedes the old "surface but
+   proceed" policy): ``WorkflowRuntime.apply_approval_decision`` writes
+   the audit row BEFORE the state commit; if the write ultimately fails it
+   raises StoreError 503 ``audit_unavailable`` and the decision does NOT
+   happen. The approval stays pending and the caller retries.
 """
 from __future__ import annotations
 
@@ -32,7 +33,7 @@ from src.kernels.audit import (
 )
 from src.workflow.definition import builtin_submit_approve_execute_archive
 from src.workflow.engine import ExecutionBridge, NodeFailure, WorkflowRuntime
-from src.workflow.store import WorkflowStore
+from src.workflow.store import StoreError, WorkflowStore
 
 
 # --- store-level: durable alert file ---------------------------------------
@@ -122,10 +123,15 @@ def wf_store(tmp_path):
 
 
 def test_rejected_decision_surfaces_audit_failure(wf_store, monkeypatch):
-    """Audit store down -> decision still lands, response says audit failed.
+    """Audit store down -> decision is REJECTED fail-closed (Phase 1 item 2).
 
     Mirrors tests/test_workflow_engine.py::test_rejection_terminates_run,
     with log_event forced to raise (the #27-3 disk I/O error shape).
+
+    Supersedes the old "surface but proceed" expectation: the decision is
+    no longer persisted first and merely reported — the audit row is
+    written BEFORE the state commit, so a failed write means no decision
+    happened at all. The approval stays pending and the caller retries.
     """
     runtime = WorkflowRuntime(wf_store, _FakeBridge())
     record = wf_store.create_definition(
@@ -146,14 +152,29 @@ def test_rejected_decision_surfaces_audit_failure(wf_store, monkeypatch):
         raise RuntimeError("disk I/O error")
 
     monkeypatch.setattr(audit_mod, "log_event", _boom)
+    with pytest.raises(StoreError) as excinfo:
+        runtime.apply_approval_decision(
+            approval["approval_id"], decision="rejected", decided_by="root", comment="范围太大"
+        )
+    assert excinfo.value.status_code == 503
+    assert excinfo.value.code == "audit_unavailable"
+    assert "disk I/O error" in excinfo.value.message
+
+    # Nothing decided: approval still pending, run still waiting, no
+    # rejection recorded anywhere.
+    assert wf_store.get_approval(approval["approval_id"])["status"] == "pending"
+    final = wf_store.get_run(run["run_id"])
+    assert final["status"] == "waiting_approval"
+    assert not final.get("error")
+
+    # The same rejection, retried with a healthy audit path, lands exactly
+    # once (recovery path, not a second decision).
+    monkeypatch.undo()
     result = runtime.apply_approval_decision(
         approval["approval_id"], decision="rejected", decided_by="root", comment="范围太大"
     )
-
-    # The surfacing: the response carries the audit failure explicitly.
-    assert result["audit"]["ok"] is False
-    assert "disk I/O error" in (result["audit"]["error"] or "")
-    # The decision itself still landed exactly as before.
+    assert result["audit"]["ok"] is True
+    assert result["audit"]["receipt"]["event_id"]
     final = wf_store.get_run(run["run_id"])
     assert final["status"] == "cancelled"
     assert final["outcome"] == "rejected"
@@ -181,3 +202,8 @@ def test_approved_decision_reports_audit_ok(wf_store):
     )
     assert result["audit"]["ok"] is True
     assert result["audit"]["error"] is None
+    # Fail-closed receipt (Phase 1 item 2): id + hash of the landed row.
+    receipt = result["audit"]["receipt"]
+    assert receipt["event_id"]
+    assert receipt["event_hash"]
+    assert receipt["link_hash"]

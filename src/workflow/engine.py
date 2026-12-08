@@ -234,6 +234,96 @@ class GatewayExecutionBridge(ExecutionBridge):
 # ── 审计 / 事件（失败绝不影响业务） ──────────────────────────
 
 
+# ── Fail-closed audit for approval decisions (Phase 1 item 2 / #27-3) ──
+# Two SQLite databases (workflow store vs audit store) admit no single
+# atomic transaction, so the order is AUDIT FIRST (write-ahead), then the
+# state commit. A decision is never marked complete — and never returned as
+# approved — until its audit row has landed.
+_AUDIT_DECIDE_ACTION = "workflow.approval.decided"
+_AUDIT_WRITE_MAX_ATTEMPTS = 3
+_AUDIT_WRITE_BACKOFF_BASE_SEC = 0.1
+# sqlite primary codes that are transient at the engine layer. The audit
+# store already retries these internally (8 attempts); the engine-level
+# retry covers failures that escape the store (fresh-connection faults,
+# store-construction faults). IOERR / FULL / CORRUPT are NOT retried here:
+# the store quarantines on IOERR/CORRUPT and raises a clear error on FULL —
+# blind retry would deepen corruption or spin on a full disk.
+_TRANSIENT_SQLITE_CODES = frozenset({5, 6})  # SQLITE_BUSY, SQLITE_LOCKED
+
+
+def _is_transient_audit_error(exc: BaseException) -> bool:
+    """True only for transient SQLite lock contention. Anything else —
+    disk I/O error, disk full, corruption, fencing — fails immediately so
+    the caller can reject the decision instead of looping on a dead disk."""
+    import sqlite3
+
+    if isinstance(exc, sqlite3.OperationalError):
+        code = getattr(exc, "sqlite_errorcode", None)
+        if code is not None:
+            return (code & 0xFF) in _TRANSIENT_SQLITE_CODES
+        msg = str(exc).lower()
+        return "locked" in msg or "busy" in msg
+    return False
+
+
+def _audit_receipt(event: Any) -> Dict[str, Any]:
+    """Durable receipt for a landed audit event: id + hash.
+
+    The caller verifies it with ``audit_get_event(event_id)`` (hash match)
+    plus ``verify_audit_integrity`` (chain). Accepts an AuditEvent object
+    (fresh write) or a query dict (reused crash-residue row).
+    """
+    if isinstance(event, dict):
+        return {
+            "event_id": event.get("event_id"),
+            "event_hash": event.get("event_hash"),
+            "link_hash": event.get("link_hash"),
+            "hash_alg": event.get("hash_alg"),
+            "seq": event.get("seq"),
+            "timestamp": event.get("timestamp"),
+            "correlation_id": event.get("correlation_id"),
+        }
+    return {
+        "event_id": getattr(event, "event_id", None),
+        "event_hash": getattr(event, "event_hash", None),
+        "link_hash": getattr(event, "link_hash", None),
+        "hash_alg": getattr(event, "hash_alg", None),
+        "seq": None,
+        "timestamp": getattr(event, "timestamp", None),
+        "correlation_id": getattr(event, "correlation_id", None),
+    }
+
+
+def _find_decided_audit_event(
+    approval_id: str, decision: str, correlation_id: str
+) -> Optional[Dict[str, Any]]:
+    """A decided event already on the chain for this approval + decision.
+
+    Write-ahead residue: a previous attempt landed the audit row but the
+    process died before the state commit (kill -9 window). Reusing it keeps
+    the retry from writing a duplicate decided event; the receipt is the
+    original row's and stays verifiable. A decision mismatch is NOT reused
+    (the residue belongs to a different decision) — the caller writes a
+    fresh event and reconciliation flags the pair.
+    """
+    try:
+        from src.kernels.audit import audit_query
+
+        for event in audit_query(correlation_id=correlation_id, limit=500):
+            details = event.get("details") or {}
+            if (
+                details.get("action") == _AUDIT_DECIDE_ACTION
+                and details.get("approval_id") == approval_id
+                and details.get("decision") == decision
+            ):
+                return event
+    except Exception:  # noqa: BLE001 - a failed lookup must not block the write
+        logger.warning(
+            "decided-event dedupe lookup failed for %s", approval_id, exc_info=True
+        )
+    return None
+
+
 def _audit(
     action: str,
     *,
@@ -244,30 +334,99 @@ def _audit(
 ) -> dict[str, Any]:
     """Write a workflow audit event; return whether it landed.
 
-    Charter decision 2 (#27-3): an audit write failure must surface at the
-    call site instead of leaving only a warning line. The return value is
-    the surfacing: {"ok": True} on success, {"ok": False, "error": ...} on
-    failure. The decision itself is already persisted when _audit runs, so
-    raising here would lie about state and invite a double-decide -- the
-    caller attaches this dict to its response instead (see
-    apply_approval_decision). The durable alert file (record_audit_failure)
-    is the second surfacing channel.
+    Fail-closed (Phase 1 item 2 / #27-3). The 2026-12-02 loss was a
+    warning-only swallow here: ``log_event`` raised ``disk I/O error``,
+    the decision proceeded, and the ``workflow.approval.decided`` event
+    never landed. This function now:
+      * retries transient write failures with backoff,
+      * reuses an already-landed decided event for the same approval
+        (crash residue) instead of writing a duplicate,
+      * escalates an ultimate failure through ``record_audit_failure``
+        (durable alert file, survives the process) plus an ERROR log,
+        and reports it in the return value.
+    The decision path treats ``{"ok": False}`` as "the decision did NOT
+    happen" and raises before any state change. Fire-and-forget callers
+    (expiry) keep running but the failure is now visible instead of a
+    single warning line.
     """
+    approval_id = details.get("approval_id") if isinstance(details, dict) else None
+    decision = details.get("decision") if isinstance(details, dict) else None
+    last_error: Optional[BaseException] = None
     try:
-        from src.kernels.audit import AuditEventType, AuditScope, log_event
+        from src.kernels.audit import get_audit_failure_count
+    except Exception:  # noqa: BLE001 - observability must not break writes
+        get_audit_failure_count = None  # type: ignore[assignment]
+    failures_before = get_audit_failure_count() if get_audit_failure_count else None
+    for attempt in range(_AUDIT_WRITE_MAX_ATTEMPTS):
+        # Dedupe first: a previous attempt may have committed while its
+        # caller still saw a failure (or the process died right after).
+        if action == _AUDIT_DECIDE_ACTION and approval_id and decision:
+            existing = _find_decided_audit_event(
+                str(approval_id), str(decision), correlation_id
+            )
+            if existing is not None:
+                return {
+                    "ok": True,
+                    "error": None,
+                    "receipt": _audit_receipt(existing),
+                    "reused": True,
+                }
+        try:
+            from src.kernels.audit import AuditEventType, AuditScope, log_event
 
-        log_event(
-            AuditEventType.STATE_CHANGE,
-            principal_id or "system",
-            AuditScope.L1,
-            outcome,
-            {"action": action, **details},
-            correlation_id=correlation_id,
-        )
-        return {"ok": True, "error": None}
-    except Exception as exc:  # noqa: BLE001 - 审计写不进去不能拖垮流程
-        logger.warning("workflow audit failed: %s (%s)", exc, action)
-        return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+            event = log_event(
+                AuditEventType.STATE_CHANGE,
+                principal_id or "system",
+                AuditScope.L1,
+                outcome,
+                {"action": action, **details},
+                correlation_id=correlation_id,
+            )
+            return {
+                "ok": True,
+                "error": None,
+                "receipt": _audit_receipt(event),
+                "reused": False,
+            }
+        except Exception as exc:  # noqa: BLE001 - audit failure is data, not a crash
+            last_error = exc
+            if _is_transient_audit_error(exc) and attempt + 1 < _AUDIT_WRITE_MAX_ATTEMPTS:
+                logger.warning(
+                    "workflow audit write transient failure (%s), retry %d/%d: %s",
+                    action, attempt + 1, _AUDIT_WRITE_MAX_ATTEMPTS, exc,
+                )
+                time.sleep(_AUDIT_WRITE_BACKOFF_BASE_SEC * (2 ** attempt))
+                continue
+            break
+    # Ultimate failure: escalate. The store records failures raised from
+    # inside its own write path; escalate here only when it did not (e.g.
+    # store-construction faults), judged by the monotonic failure counter
+    # — otherwise one failed write would be counted twice.
+    try:
+        from src.kernels import audit as _audit_mod
+
+        db_path = None
+        try:
+            db_path = _audit_mod.get_audit_store()._db_path
+        except Exception:  # noqa: BLE001 - escalation must not mask the error
+            db_path = None
+        if failures_before is None or (
+            _audit_mod.get_audit_failure_count() == failures_before
+        ):
+            _audit_mod.record_audit_failure(db_path, kind=action, error=last_error)
+    except Exception:  # noqa: BLE001 - escalation failure must not mask the error
+        logger.warning("workflow audit failure escalation failed", exc_info=True)
+    logger.error("workflow audit failed: %s (%s)", last_error, action)
+    return {
+        "ok": False,
+        "error": (
+            f"{type(last_error).__name__}: {last_error}"
+            if last_error is not None
+            else "audit write failed"
+        ),
+        "receipt": None,
+        "reused": False,
+    }
 
 
 def _publish_event(event_type: str, data: Dict[str, Any], *, correlation_id: str) -> None:
@@ -358,6 +517,11 @@ class WorkflowRuntime:
         self._max_steps = max_steps
         self._locks: Dict[str, threading.RLock] = {}
         self._locks_guard = threading.Lock()
+        # Fail-closed decisions (Phase 1 item 2): the audit-first write +
+        # the state commit in apply_approval_decision are serialised per
+        # process so the dedupe check cannot race a concurrent decide.
+        # Approvals are human-paced; one lock for the decision path is cheap.
+        self._decide_lock = threading.Lock()
         self._cancelled: set[str] = set()
 
     # ── 对外：启动 / 恢复 / 取消 ──────────────────────────────
@@ -873,32 +1037,76 @@ class WorkflowRuntime:
         decided_by: str,
         comment: str = "",
     ) -> Dict[str, Any]:
-        approval = self.store.decide_approval(
-            approval_id, decision=decision, decided_by=decided_by, comment=comment
-        )
-        run_id = str(approval["run_id"])
-        if not run_id:
-            # 临时卡片 / 计划审批不挂任何工作流运行：决定已落库（计划状态已在
-            # decide_approval 里同事务同步），这里只写审计，不找运行、不续跑。
+        """Decide an approval — FAIL CLOSED on the audit write (Phase 1 item 2).
+
+        Order (two databases admit no single atomic transaction):
+          1. WRITE-AHEAD: the ``workflow.approval.decided`` audit row lands
+             first (with retry/backoff; a crash-residue row is reused, never
+             duplicated). If it ultimately fails, raise StoreError 503
+             ``audit_unavailable`` BEFORE any state change — the approval
+             stays pending, nothing executes, the caller retries.
+          2. State commit: ``store.decide_approval`` (atomic pending-check
+             + UPDATE; a re-decide raises 409, so execution is exactly-once).
+          3. Drive the run (finish step / finish or resume run).
+        Kill -9 windows after this change: before (1) nothing happened;
+        between (1) and (2) an orphan decided event sits on the chain with
+        the approval still pending (reconciliation reports it; the retry
+        reuses the row); after (2) decision + audit are both present.
+        NEVER decided-without-audit — that was the #27-3 loss.
+        The returned ``"audit"`` dict carries the durable receipt
+        (``receipt``: event_id + event_hash + link_hash); the gateway
+        returns it to the caller as ``audit_receipt``.
+        """
+        if decision not in ("approved", "rejected"):
+            raise StoreError(400, "invalid_decision", "审批结论只能是 approved 或 rejected")
+        with self._decide_lock:
+            current = self.store.get_approval(approval_id)
+            if current is None:
+                raise StoreError(404, "approval_not_found", f"审批不存在：{approval_id}")
+            if current["status"] != "pending":
+                raise StoreError(
+                    409,
+                    "approval_already_decided",
+                    f"该审批已是 {current['status']}，不能重复处理",
+                )
+            run_id = str(current["run_id"] or "")
+            node_id = str(current["node_id"] or "")
+            step_id = str(current["step_id"] or "")
+            if run_id and self.store.get_run(run_id) is None:
+                raise StoreError(404, "run_not_found", f"运行实例不存在：{run_id}")
+            # 1. Write-ahead audit row — BEFORE the state commit.
             audit = _audit(
-                "workflow.approval.decided",
+                _AUDIT_DECIDE_ACTION,
                 principal_id=decided_by,
                 outcome="success" if decision == "approved" else "deny",
                 details={
-                    "run_id": "",
+                    "run_id": run_id,
                     "approval_id": approval_id,
-                    "kind": approval.get("kind", ""),
-                    "ref_id": approval.get("ref_id", ""),
+                    "kind": current.get("kind", ""),
+                    "ref_id": current.get("ref_id", ""),
+                    "node_id": node_id,
                     "decision": decision,
                     "comment": comment,
-                    "submitted_by": approval.get("submitted_by", ""),
-                    "operation": approval.get("operation", ""),
+                    "submitted_by": current.get("submitted_by", ""),
+                    "operation": current.get("operation", ""),
                 },
-                correlation_id=approval_id,
+                correlation_id=run_id or approval_id,
             )
+            if not audit["ok"]:
+                raise StoreError(
+                    503,
+                    "audit_unavailable",
+                    "审批决定未执行：审计事件写失败（"
+                    f"{audit['error']}），请稍后重试。决定未落库，可原样重试。",
+                )
+            # 2. State commit (atomic; re-checks pending, 409 on a race).
+            approval = self.store.decide_approval(
+                approval_id, decision=decision, decided_by=decided_by, comment=comment
+            )
+        if not run_id:
+            # 临时卡片 / 计划审批不挂任何工作流运行：决定已落库（计划状态已在
+            # decide_approval 里同事务同步），不找运行、不续跑。
             return {"approval": approval, "run": None, "audit": audit}
-        node_id = str(approval["node_id"])
-        step_id = str(approval["step_id"])
         run = self.store.get_run(run_id)
         if run is None:
             raise StoreError(404, "run_not_found", f"运行实例不存在：{run_id}")
@@ -916,21 +1124,6 @@ class WorkflowRuntime:
             variables["steps"] = {}
         variables["steps"][node_id] = outputs
         self.store.update_run_variables(run_id, variables)
-        audit = _audit(
-            "workflow.approval.decided",
-            principal_id=decided_by,
-            outcome="success" if decision == "approved" else "deny",
-            details={
-                "run_id": run_id,
-                "approval_id": approval_id,
-                "node_id": node_id,
-                "decision": decision,
-                "comment": comment,
-                "submitted_by": approval.get("submitted_by", ""),
-                "operation": approval.get("operation", ""),
-            },
-            correlation_id=run_id,
-        )
 
         if decision != "approved":
             self.store.finish_step(
