@@ -35,9 +35,34 @@ logger = logging.getLogger("jarvis.worker")
 
 
 def _startup_execution_scan() -> int:
-    """Read-only journal scan at worker start (the "what did we crash on?" query)."""
+    """Read-only journal scan at worker start (the "what did we crash on?" query).
+
+    Besides the unfinished executions, it reports each one's latest durable
+    checkpoint (watermark seq, completed count, verified or not) — read-only:
+    a corrupt/missing checkpoint is reported, never repaired here; the
+    execution engine rebuilds it from the journal replay on resume.
+    """
     try:
-        scanned = get_execution_journal().incomplete_executions()
+        journal = get_execution_journal()
+        scanned = journal.incomplete_executions()
+        checkpoints = []
+        for item in scanned:
+            entry: dict = {"execution_id": item.execution_id}
+            try:
+                cp = journal.latest_checkpoint(item.execution_id)
+                if cp is None:
+                    entry["checkpoint"] = None
+                else:
+                    entry["checkpoint"] = cp.to_dict()
+                    try:
+                        journal.verify_checkpoint(item.execution_id, cp)
+                        entry["verified"] = True
+                    except Exception as exc:  # noqa: BLE001 - 只读上报，不阻断启动
+                        entry["verified"] = False
+                        entry["verify_error"] = str(exc)
+            except Exception as exc:  # noqa: BLE001 - 只读上报，不阻断启动
+                entry["checkpoint_error"] = str(exc)
+            checkpoints.append(entry)
     except Exception as exc:
         logger.exception("startup execution scan failed")
         audit("worker.startup_scan", "failure", {"error": str(exc)})
@@ -48,6 +73,7 @@ def _startup_execution_scan() -> int:
         {
             "count": len(scanned),
             "executions": [item.execution_id for item in scanned][:20],
+            "checkpoints": checkpoints,
         },
     )
     if scanned:
