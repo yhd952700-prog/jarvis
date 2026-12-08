@@ -13,33 +13,45 @@
 ; 加固（v1.0，2026-12-06）：注册表旧 InstallDir 不再由 InstallDirRegKey 盲目沿用，
 ; .onInit 手动校验（三件齐全才沿用）；.onVerifyInstDir 拦截 D:\JarvisData；
 ; 解压后按 diagnostics.py _INSTALL_REQUIRED_ENTRIES 逐项核对，缺失即中止。
-; 版本字串（0.8.0、dist/Jarvis-0.8.0）由打包时按目标版本替换。
+; 版本参数化（Phase 3 repro 线）：版本与 payload 目录由 -D 传入，
+;   makensis -DJARVIS_VERSION=0.6.0 -DJARVIS_PAYLOAD_DIR=../dist/Jarvis-0.6.0 installer/jarvis-setup.nsi
+; 不传时默认 0.8.0（与改动前行为一致）。不要再手改文件里的版本字串。
+; 注意：payload 目录必须是已组装好的安装树（含 runtime/python.exe 等，
+; 见 REQUIRED-FILES-CHECK）；Linux 上组装安装树须在 Windows 构建机完成，
+; 这里只做交叉编译。
+
+!ifndef JARVIS_VERSION
+  !define JARVIS_VERSION "0.8.0"
+!endif
+!ifndef JARVIS_PAYLOAD_DIR
+  !define JARVIS_PAYLOAD_DIR "../dist/Jarvis-0.8.0"
+!endif
 
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
 
-Name "Jarvis 0.8.0"
-OutFile "../dist/Jarvis-0.8.0-Setup.exe"
+Name "Jarvis ${JARVIS_VERSION}"
+OutFile "../dist/Jarvis-${JARVIS_VERSION}-Setup.exe"
 InstallDir "D:\Jarvis"
 RequestExecutionLevel admin
 SetCompressor zlib
 ShowInstDetails show
 ShowUninstDetails show
 
-VIProductVersion "0.8.0.0"
+VIProductVersion "${JARVIS_VERSION}.0"
 VIAddVersionKey "ProductName" "Jarvis"
-VIAddVersionKey "ProductVersion" "0.8.0"
+VIAddVersionKey "ProductVersion" "${JARVIS_VERSION}"
 VIAddVersionKey "CompanyName" "LIUHAO GLOBAL"
-VIAddVersionKey "FileDescription" "Jarvis 0.8.0 安装器"
+VIAddVersionKey "FileDescription" "Jarvis ${JARVIS_VERSION} 安装器"
 VIAddVersionKey "LegalCopyright" "LIUHAO GLOBAL"
-VIAddVersionKey "FileVersion" "0.8.0.0"
+VIAddVersionKey "FileVersion" "${JARVIS_VERSION}.0"
 
 !define MUI_ABORTWARNING
-!define MUI_ICON "../dist/Jarvis-0.8.0/assets/jarvis.ico"
-!define MUI_UNICON "../dist/Jarvis-0.8.0/assets/jarvis.ico"
-!define MUI_WELCOMEPAGE_TITLE "安装 Jarvis 0.8.0"
+!define MUI_ICON "${JARVIS_PAYLOAD_DIR}/assets/jarvis.ico"
+!define MUI_UNICON "${JARVIS_PAYLOAD_DIR}/assets/jarvis.ico"
+!define MUI_WELCOMEPAGE_TITLE "安装 Jarvis ${JARVIS_VERSION}"
 !define MUI_WELCOMEPAGE_TEXT "将把 Jarvis（贾维斯）装到你的电脑上。$\r$\n$\r$\n安装完成后首次启动会弹出设置向导：数据目录 → 管理员账号 → 模型（模型 Key 由你自己填，安装器里没有 Key）。"
-!define MUI_FINISHPAGE_TITLE "Jarvis 0.8.0 已安装"
+!define MUI_FINISHPAGE_TITLE "Jarvis ${JARVIS_VERSION} 已安装"
 !define MUI_FINISHPAGE_TEXT "安装完成，Jarvis 正在启动。$\r$\n$\r$\n桌面与开始菜单里都有 Jarvis 快捷方式；关窗口后服务驻留托盘继续运行。数据目录默认在 D:\JarvisData，卸载时默认保留。"
 
 !insertmacro MUI_PAGE_WELCOME
@@ -83,7 +95,7 @@ FunctionEnd
 
 Section "Jarvis 程序文件" SecMain
   SetOutPath "$INSTDIR"
-  File /r "../dist/Jarvis-0.8.0/*.*"
+  File /r "${JARVIS_PAYLOAD_DIR}/*.*"
   ; REQUIRED-FILES-CHECK-BEGIN（与 src/desktop/diagnostics.py 的 _INSTALL_REQUIRED_ENTRIES 逐项一致；改动须同步三处，见 tests/test_installer_required_files.py）
   IfFileExists "$INSTDIR\src\__init__.py" +2 0
   MessageBox MB_ICONSTOP "安装不完整：缺少 src/__init__.py。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
@@ -125,9 +137,9 @@ Section "Jarvis 程序文件" SecMain
   ${EndIf}
   WriteUninstaller "$INSTDIR\Uninstall-Jarvis.exe"
   WriteRegStr HKLM "Software\LIUHAO GLOBAL\Jarvis" "InstallDir" "$INSTDIR"
-  WriteRegStr HKLM "Software\LIUHAO GLOBAL\Jarvis" "Version" "0.8.0"
-  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "DisplayName" "Jarvis 0.8.0"
-  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "DisplayVersion" "0.8.0"
+  WriteRegStr HKLM "Software\LIUHAO GLOBAL\Jarvis" "Version" "${JARVIS_VERSION}"
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "DisplayName" "Jarvis ${JARVIS_VERSION}"
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "DisplayVersion" "${JARVIS_VERSION}"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "Publisher" "LIUHAO GLOBAL"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "UninstallString" '"$INSTDIR\Uninstall-Jarvis.exe"'
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "DisplayIcon" "$INSTDIR\assets\jarvis.ico"

@@ -158,6 +158,7 @@ _PACKAGING_DIR = Path(__file__).resolve().parent
 if str(_PACKAGING_DIR) not in sys.path:
     sys.path.insert(0, str(_PACKAGING_DIR))
 import console_provenance  # noqa: E402
+import toolchain  # noqa: E402  工具链钉死表（packaging/toolchain.py）
 
 PROTECTED_PATHS = (
     "data",
@@ -356,13 +357,19 @@ def _scan_dev_paths(entries: List[Tuple[str, Path]]) -> List[Tuple[str, int, str
     return hits
 
 
-def _write_report(out_dir: Path, hits: List[Tuple[str, int, str]]) -> Path:
+def _write_report(
+    out_dir: Path,
+    hits: List[Tuple[str, int, str]],
+    generated_at: str | None = None,
+) -> Path:
     report = out_dir / "dev-path-report.txt"
     runtime = [item for item in hits if not item[0].startswith("docs/")]
     docs = [item for item in hits if item[0].startswith("docs/")]
     lines = [
         "开发目录路径扫描（packaging/make_release.py）",
-        f"生成时间：{_now_iso()}",
+        # 可重现构建：调用方传入 released_at 时报告时间与之钉死，
+        # 否则两次构建的报告字节必然不同；不传时仍为当前时间。
+        f"生成时间：{generated_at or _now_iso()}",
         f"运行文件命中：{len(runtime)}（src/ 等参与运行的文件，属于缺陷）",
         f"文档引用命中：{len(docs)}（docs/ 里的历史链接，不影响安装与升级）",
         "",
@@ -716,7 +723,8 @@ def build(args: argparse.Namespace) -> int:
 
     hits = _scan_dev_paths(entries)
     runtime_hits = [item for item in hits if not item[0].startswith("docs/")]
-    report = _write_report(out_dir, hits)
+    # 可重现构建：报告时间钉到 released_at（见 --released-at 说明）。
+    report = _write_report(out_dir, hits, generated_at=released_at)
     for scope in ("src", "docs"):
         count = sum(1 for rel, _ln, _text in hits if rel.startswith(scope + "/"))
         if count:
@@ -819,7 +827,10 @@ def build(args: argparse.Namespace) -> int:
     manifest = {
         "schema": MANIFEST_SCHEMA,
         "channel": args.channel,
-        "generated_at": _now_iso(),
+        # 可重现构建：--released-at 给定时，外层清单的 generated_at 与之钉死，
+        # 否则两次构建的清单字节必然不同（其余时间源已由 released_at 覆盖：
+        # 包内 marker.released_at、console 签章 built_at、dev-path-report 生成时间）。
+        "generated_at": released_at,
         "releases": releases,
     }
     tmp_manifest = out_dir / f".{MANIFEST_NAME}.tmp"
@@ -864,7 +875,9 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--signing-key", default=None, help="Ed25519 私钥 PEM；也可用环境变量 JARVIS_UPGRADE_SIGNING_KEY")
     parser.add_argument("--notes", default=None, help="清单 notes（默认自动生成）")
     parser.add_argument("--channel", default="stable", help="清单 channel 字段（升级器忽略）")
-    parser.add_argument("--released-at", default=None, help="released_at（默认当前 UTC 时间）")
+    parser.add_argument("--released-at", default=None, help="released_at（默认当前 UTC 时间）。"
+                        "给定后同时钉死外层清单 generated_at、包内 marker、console 签章 built_at、"
+                        "dev-path-report 生成时间：同输入两次构建字节一致（可重现构建）")
     parser.add_argument(
         "--strict-dev-paths",
         action="store_true",
@@ -882,6 +895,9 @@ def main(argv: List[str] | None = None) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     args = _build_parser().parse_args(argv)
+    # 工具链自检（只核解释器：make_release 的唯一外部工具依赖就是它；
+    # 全量链由一键入口 packaging/build_release.py 核）。
+    toolchain.require_python()
     try:
         return build(args)
     except BuildError as exc:

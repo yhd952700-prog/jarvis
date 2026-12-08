@@ -146,6 +146,15 @@ if ($LASTEXITCODE -ne 0) {
     throw "构建中止：环境里残留指向源码仓库/开发临时目录的配置变量（见上）。清除后重试。"
 }
 
+# ------------------------------------------------------- 0.1 工具链自检
+# 钉死版本见 packaging/toolchain.py（Python / uv / ISCC 6 / git；node/npm
+# 只在 -BuildFrontendFromSource 时考核）。不满足即显性失败，不静默用错版。
+Write-Step "工具链自检（packaging/toolchain.py --platform windows）"
+& $Python (Join-Path $PSScriptRoot "toolchain.py") --platform windows
+if ($LASTEXITCODE -ne 0) {
+    throw "构建中止：工具链自检未通过（见上）。按提示补齐/重装后重试。"
+}
+
 # ---------------------------------------------------------------- 1. 前端
 # 默认口径：正典 dist（仓库根 console\）原样入包，只验在位，不构建。
 # stage_payload 会把正典指纹写进 payload 的来源记录，打包端逐字节验锚。
