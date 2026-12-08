@@ -37,6 +37,7 @@ import sqlite3
 import os
 import pathlib
 import threading
+import concurrent.futures
 from src._time import stable_now_epoch
 from dataclasses import dataclass, field
 from enum import Enum
@@ -654,6 +655,15 @@ class AuditStore:
         # to at most one pass per ``interval`` seconds from the append path.
         self._retention = _retention_settings()
         self._retention_last_check = 0.0
+        # Background retention pruner (P2: retention scan off the event loop).
+        # The single-worker executor is created lazily on the first due pass
+        # so stores that never prune (tests, read-only forensics) spawn no
+        # thread. ``_prune_guard`` serialises schedule/clear/wait; at most
+        # one pass is queued/running at a time.
+        self._prune_guard = threading.Lock()
+        self._prune_executor: Optional[concurrent.futures.ThreadPoolExecutor] = None
+        self._prune_scheduled = False
+        self._prune_future: Optional[concurrent.futures.Future] = None
         # Storage-reclamation policy + one-time auto_vacuum migration state.
         # ``_auto_vacuum_pending`` is (re)computed by ``_init_db`` from the
         # database header: a legacy file created with auto_vacuum=NONE stays
@@ -778,10 +788,11 @@ class AuditStore:
         # the open path would delay startup for nothing.
         self._auto_vacuum_next_attempt = 0.0
 
-    def _read_auto_vacuum(self) -> int:
+    def _read_auto_vacuum(self, conn=None) -> int:
         """Return the current ``PRAGMA auto_vacuum`` mode (0 if unreadable)."""
+        conn = conn if conn is not None else self._conn
         try:
-            row = self._conn.execute("PRAGMA auto_vacuum").fetchone()
+            row = conn.execute("PRAGMA auto_vacuum").fetchone()
             return int(row[0]) if row else _AUTO_VACUUM_NONE
         except sqlite3.Error:
             return _AUTO_VACUUM_NONE
@@ -1589,8 +1600,18 @@ class AuditStore:
             # 用防跳变时钟：系统时间被前跳（手动改时间/VM 恢复）时不能把
             # 仍在保留期内的审计证据一次性当"过期"删掉。
             age_cutoff = stable_now_epoch() - cfg["days"] * 86400
+            # P2: force the timestamp index. The planner otherwise walks
+            # uidx_seq backwards (to maximise seq first) and probes the
+            # table for EVERY row's timestamp -- on a ~105MB DB with zero
+            # expired rows that is a full-table random-read scan: measured
+            # 183s cold-cache, which is the soak §28 15-47s stall itself.
+            # INDEXED BY idx_timestamp scans only rows with timestamp <
+            # cutoff (0.01s for the same DB, identical result: the hint
+            # changes the plan, never the rows). idx_timestamp is created
+            # by _init_db (_SCHEMA_STATEMENTS), so it always exists here.
             row = conn.execute(
-                "SELECT MAX(seq) FROM audit_events WHERE timestamp < ?",
+                "SELECT MAX(seq) FROM audit_events "
+                "INDEXED BY idx_timestamp WHERE timestamp < ?",
                 (age_cutoff,)).fetchone()
             if row and row[0]:
                 cut = max(cut, int(row[0]))
@@ -1612,12 +1633,148 @@ class AuditStore:
         return cut, floor, tail
 
     def _maybe_prune(self) -> None:
-        """Throttled retention + storage maintenance (never fails writes)."""
+        """Throttled retention + storage maintenance (never fails writes).
+
+        Only the throttle check runs on the caller's thread: the heartbeat
+        (``local_heartbeat``) and gateway request handlers call
+        :meth:`log_event` synchronously on the event-loop thread, so running
+        the retention scan here stalled the loop for 15-47s on a ~90MB audit
+        DB (soak §28). The scan + prune + storage maintenance now run on a
+        dedicated single-worker background thread
+        (:meth:`_schedule_prune_background`); this method returns as soon as
+        the pass is scheduled. Retention semantics are unchanged -- the same
+        policy, the same bounds, the same rows deleted -- only the thread
+        that does the work moved.
+        """
         cfg = self._retention
         now = time.time()
         if now - self._retention_last_check < cfg["interval"]:
             return
         self._retention_last_check = now
+        self._schedule_prune_background()
+
+    def _schedule_prune_background(self) -> None:
+        """Queue one retention pass on the background pruner (non-blocking).
+
+        At most one pass is queued/running at a time: heartbeats fire far
+        more often than a pass takes, and a backlog of stale passes would
+        only re-scan the same DB. A pass that is already pending covers the
+        newly due check -- it re-reads the live policy and floor when it
+        runs, so nothing due is skipped.
+        """
+        with self._prune_guard:
+            if self._prune_scheduled:
+                return
+            self._prune_scheduled = True
+            executor = self._prune_executor
+            if executor is None:
+                executor = concurrent.futures.ThreadPoolExecutor(
+                    max_workers=1, thread_name_prefix="audit-retention")
+                self._prune_executor = executor
+        try:
+            future = executor.submit(self._run_prune_background)
+        except RuntimeError:
+            # Executor shut down (interpreter teardown): never fail the
+            # append path; the next throttled check re-schedules.
+            with self._prune_guard:
+                self._prune_scheduled = False
+            logger.warning(
+                "audit retention pass dropped (pruner shut down) on %s; "
+                "evidence retained", self._db_path)
+            return
+        with self._prune_guard:
+            self._prune_future = future
+
+    def _open_worker_connection(self):
+        """A short-lived write connection owned by one background pass.
+
+        Mirrors the write-connection setup of :meth:`_init_db` (busy timeout,
+        incremental auto_vacuum, no-mmap DELETE journal mode, durability
+        level) but performs no DDL and takes no lease: the schema already
+        exists and the pass only touches existing tables. The worker must
+        never use the shared ``self._conn`` -- another thread may close it
+        at any time (tests do ``store._conn.close()`` directly), and using
+        a closed connection from a second thread segfaults inside the
+        sqlite3 C layer. A failure to open skips the pass (evidence
+        retained; the next throttled check retries).
+        """
+        conn = sqlite3.connect(
+            self._db_path, timeout=_SQLITE_BUSY_TIMEOUT_SEC,
+            check_same_thread=False,
+        )
+        try:
+            # Set auto_vacuum ONLY when it is not already INCREMENTAL:
+            # executing the pragma unconditionally rewrites page 1 (and
+            # bumps the change counter) even when the value is unchanged,
+            # which visibly mutates the file -- a read-only monitor hashing
+            # the store (no-fork gate) would report a modification.
+            try:
+                if self._read_auto_vacuum(conn) != _AUTO_VACUUM_INCREMENTAL:
+                    conn.execute("PRAGMA auto_vacuum=INCREMENTAL")
+            except sqlite3.Error:
+                pass
+            apply_no_mmap(conn)
+            configure_audit_durability(conn, _synchronous_level())
+        except Exception:
+            try:
+                conn.close()
+            except Exception:  # noqa: BLE001
+                pass
+            raise
+        return conn
+
+    def _run_prune_background(self) -> None:
+        """Background-thread entry: run one retention pass, then clear flag."""
+        try:
+            try:
+                conn = self._open_worker_connection()
+            except Exception:  # noqa: BLE001 - pass skipped, evidence kept
+                logger.warning(
+                    "audit retention pass skipped (worker connection failed)"
+                    " on %s; evidence retained", self._db_path, exc_info=True)
+                return
+            try:
+                self._prune_now(conn)
+            finally:
+                try:
+                    conn.close()
+                except Exception:  # noqa: BLE001
+                    pass
+        finally:
+            with self._prune_guard:
+                self._prune_scheduled = False
+
+    def wait_for_background_prune(self, timeout: float = 30.0) -> bool:
+        """Block until the queued/running retention pass finishes.
+
+        Test/diagnostics helper only -- the production append path never
+        waits. Returns True when no pass is outstanding or the outstanding
+        pass completed within ``timeout``; False on timeout or if the pass
+        raised (the pass itself already logs and retains evidence).
+        """
+        with self._prune_guard:
+            future = self._prune_future
+        if future is None:
+            return True
+        try:
+            future.result(timeout=timeout)
+        except concurrent.futures.TimeoutError:
+            return False
+        except Exception:  # noqa: BLE001 - worker failure is already logged
+            return False
+        return True
+
+    def _prune_now(self, conn=None) -> None:
+        """Run one retention pass + storage maintenance (background thread).
+
+        The body is the former synchronous ``_maybe_prune`` verbatim: the
+        throttle decision is made by the caller before scheduling. ``conn``
+        is the worker-owned connection from :meth:`_open_worker_connection`
+        (``None`` = shared connection, for direct/synchronous callers).
+        Never raises into the append path -- failures are logged and the
+        evidence is retained.
+        """
+        cfg = self._retention
         if cfg["enabled"]:
             try:
                 cut, floor, _tail = self._read_only(self._retention_plan)
@@ -1628,7 +1785,7 @@ class AuditStore:
                 cut = floor = 0
             if cut > floor:
                 try:
-                    self._prune_once()
+                    self._prune_once(conn)
                 except Exception:  # noqa: BLE001 - already-logged evidence stays
                     logger.warning(
                         "audit retention prune failed on %s; evidence retained",
@@ -1636,7 +1793,7 @@ class AuditStore:
         # Storage maintenance runs even when retention is disabled: an
         # append-only store still leaves a growing ``-wal`` and a legacy DB still
         # needs its one-time auto_vacuum migration.
-        self._maybe_maintain_storage()
+        self._maybe_maintain_storage(conn)
 
     # -- storage reclamation helpers ----------------------------------------
     def _wal_bytes(self) -> int:
@@ -1646,7 +1803,7 @@ class AuditStore:
         except OSError:
             return 0
 
-    def _wal_truncate(self) -> None:
+    def _wal_truncate(self, conn=None) -> None:
         """Best-effort ``wal_checkpoint(TRUNCATE)`` that never blocks writers.
 
         Charter decision 2 (base): the store no longer runs WAL, so this is
@@ -1659,10 +1816,16 @@ class AuditStore:
         snapshot makes the checkpoint return "busy" immediately instead of
         stalling the append path for the full 30s timeout. The previous value
         is restored in ``finally``.
+
+        ``conn`` defaults to the shared write connection; the background
+        pruner passes its own short-lived connection so a caller closing
+        ``self._conn`` cannot pull the connection out from under the worker
+        (use-after-close segfaults in the sqlite3 C layer).
         """
+        conn = conn if conn is not None else self._conn
         try:
             mode = str(
-                self._conn.execute("PRAGMA journal_mode").fetchone()[0]
+                conn.execute("PRAGMA journal_mode").fetchone()[0]
             ).lower()
         except (sqlite3.Error, TypeError, IndexError):
             mode = ""
@@ -1670,22 +1833,22 @@ class AuditStore:
             return
         try:
             previous = int(
-                self._conn.execute("PRAGMA busy_timeout").fetchone()[0])
+                conn.execute("PRAGMA busy_timeout").fetchone()[0])
         except (sqlite3.Error, TypeError, IndexError):
             previous = None
         try:
-            self._conn.execute("PRAGMA busy_timeout=0")
-            self._conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            conn.execute("PRAGMA busy_timeout=0")
+            conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         except sqlite3.Error:
             pass
         finally:
             if previous is not None:
                 try:
-                    self._conn.execute(f"PRAGMA busy_timeout={previous}")
+                    conn.execute(f"PRAGMA busy_timeout={previous}")
                 except sqlite3.Error:
                     pass
 
-    def _migrate_auto_vacuum(self) -> bool:
+    def _migrate_auto_vacuum(self, conn=None) -> bool:
         """One-time legacy migration: ``auto_vacuum`` NONE -> INCREMENTAL.
 
         SQLite cannot change auto_vacuum online on a non-empty database; it
@@ -1717,14 +1880,15 @@ class AuditStore:
                 self._auto_vacuum_warned = True
             return False
         with self._lock:
-            if self._conn.in_transaction:
+            conn = conn if conn is not None else self._conn
+            if conn.in_transaction:
                 # Cannot VACUUM inside an open transaction; retry next tick.
                 return False
             try:
                 # Truncate the WAL first so VACUUM does not copy a large one.
-                self._wal_truncate()
-                self._conn.execute("PRAGMA auto_vacuum=INCREMENTAL")
-                self._conn.execute("VACUUM")
+                self._wal_truncate(conn)
+                conn.execute("PRAGMA auto_vacuum=INCREMENTAL")
+                conn.execute("VACUUM")
             except Exception:  # noqa: BLE001 - storage maintenance is best-effort
                 self._auto_vacuum_next_attempt = now + cfg["retry_sec"]
                 if not self._auto_vacuum_warned:
@@ -1738,8 +1902,8 @@ class AuditStore:
             finally:
                 # VACUUM writes new pages through the WAL; truncate again so the
                 # migration itself leaves no residual -wal behind.
-                self._wal_truncate()
-        if self._read_auto_vacuum() == _AUTO_VACUUM_INCREMENTAL:
+                self._wal_truncate(conn)
+        if self._read_auto_vacuum(conn) == _AUTO_VACUUM_INCREMENTAL:
             self._auto_vacuum_pending = False
             logger.info(
                 "audit db %s migrated to incremental auto-vacuum", self._db_path)
@@ -1749,12 +1913,13 @@ class AuditStore:
         self._auto_vacuum_next_attempt = now + cfg["retry_sec"]
         return False
 
-    def _reclaim_freed_pages(self) -> None:
+    def _reclaim_freed_pages(self, conn=None) -> None:
         """Hand freed pages back to the filesystem."""
+        conn = conn if conn is not None else self._conn
         with self._lock:
-            self._migrate_auto_vacuum()
+            self._migrate_auto_vacuum(conn)
             try:
-                if not self._conn.in_transaction:
+                if not conn.in_transaction:
                     # No-op if auto_vacuum is still NONE (legacy migration
                     # failed): the file then stops growing instead of shrinking.
                     # NB: without a page argument SQLite returns one row per
@@ -1762,62 +1927,69 @@ class AuditStore:
                     # so the result MUST be drained (a bare execute() would
                     # reclaim exactly one page and leave the rest in the
                     # freelist).
-                    self._conn.execute("PRAGMA incremental_vacuum").fetchall()
+                    conn.execute("PRAGMA incremental_vacuum").fetchall()
             except sqlite3.Error:
                 pass
-            self._wal_truncate()
+            self._wal_truncate(conn)
 
-    def _maybe_maintain_storage(self) -> None:
+    def _maybe_maintain_storage(self, conn=None) -> None:
         """Periodic bounded reclamation (throttled by the retention interval)."""
+        conn = conn if conn is not None else self._conn
         try:
             with self._lock:
-                if self._conn.in_transaction:
+                if conn.in_transaction:
                     return
                 free_pages = int(
-                    self._conn.execute(
+                    conn.execute(
                         "PRAGMA freelist_count").fetchone()[0] or 0)
                 # A legacy DB is only rewritten once there is something to
                 # reclaim; this keeps an oversized store from being VACUUMed on
                 # a plain append when nothing was ever deleted.
                 if self._auto_vacuum_pending and free_pages:
-                    self._migrate_auto_vacuum()
+                    self._migrate_auto_vacuum(conn)
                 if free_pages:
                     try:
-                        self._conn.execute(
+                        conn.execute(
                             "PRAGMA incremental_vacuum").fetchall()
                     except sqlite3.Error:
                         pass
                 if free_pages or (
                         self._wal_bytes()
                         >= self._storage["wal_truncate_min_bytes"]):
-                    self._wal_truncate()
+                    self._wal_truncate(conn)
         except Exception:  # noqa: BLE001 - maintenance must never fail appends
             logger.warning(
                 "audit storage maintenance failed on %s", self._db_path,
                 exc_info=True)
 
-    def _prune_once(self) -> None:
+    def _prune_once(self, conn=None) -> None:
         """Delete the oldest prefix (bounded) and record the retention floor.
 
         Runs under the append lock in its OWN transaction so the floor row and
         the DELETE can never disagree: a crash either leaves the prefix intact
         or leaves both the prefix and its floor anchor removed.
+
+        ``conn`` defaults to the shared write connection; the background
+        pruner passes its own short-lived connection (see
+        :meth:`_open_worker_connection`) so the pass never touches a
+        connection another thread may close.
         """
+        conn = conn if conn is not None else self._conn
         with self._lock:
             try:
-                self._conn.execute("BEGIN IMMEDIATE")
+                conn.execute("BEGIN IMMEDIATE")
                 try:
-                    cut, floor, _tail = self._retention_plan(self._conn)
+                    cut, floor, _tail = self._retention_plan(conn)
                     if cut <= floor:
-                        self._conn.commit()
+                        conn.commit()
                         return
-                    anchor = self._conn.execute(
+                    anchor = conn.execute(
                         "SELECT event_hash, link_hash FROM audit_events "
                         "WHERE seq = ?", (cut,)).fetchone()
                     if anchor is None:
-                        self._conn.rollback()
+                        conn.rollback()
                         return
-                    deleted = self._conn.execute(
+                    deleted = conn.execute(
                         "DELETE FROM audit_events WHERE seq <= ?",
                         (cut,)).rowcount
                     # Checkpoints are DERIVED data. Once a checkpoint's whole
@@ -1831,10 +2003,10 @@ class AuditStore:
                     # floor+1 by construction, so a start_seq bound deletes
                     # it within minutes of writing it and /v1/ready stays
                     # "broken" forever.
-                    self._conn.execute(
+                    conn.execute(
                         "DELETE FROM verification_checkpoints "
                         "WHERE end_seq <= ?", (cut,))
-                    self._conn.execute(
+                    conn.execute(
                         """UPDATE retention_state SET
                                pruned_through_seq = ?,
                                pruned_through_hash = ?,
@@ -1844,10 +2016,10 @@ class AuditStore:
                            WHERE id = 1""",
                         (cut, anchor[0], anchor[1], int(deleted or 0),
                          time.time()))
-                    self._conn.commit()
+                    conn.commit()
                 except Exception:
                     try:
-                        self._conn.rollback()
+                        conn.rollback()
                     except Exception:  # noqa: BLE001
                         pass
                     raise
@@ -1857,7 +2029,7 @@ class AuditStore:
             # On a legacy DB whose one-time VACUUM migration has not succeeded
             # yet, incremental_vacuum is a no-op: the file then stops growing
             # instead of shrinking (never silently claims reclaimed space).
-            self._reclaim_freed_pages()
+            self._reclaim_freed_pages(conn)
 
     def verify_integrity(self) -> Tuple[bool, int]:
         """Verify the integrity of the audit event hash chain.
