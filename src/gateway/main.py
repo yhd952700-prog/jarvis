@@ -767,22 +767,79 @@ class OverloadGuardMiddleware:
     探针（``/v1/health``、``/v1/ready``、``/v1/metrics``、``/v1/metrics/prometheus``）
     永不参与计数：它们要么是纯内存路径，要么在独立探针线程池里跑并自带超时，
     满载时仍能如实回答"服务还活着"。
+
+    FULLMARKS Phase 2（负载 shedding）：旧行为对除探针外的**全部**路径一律
+    503，审批决定同样会被挡住。现在经 ``LoadShedder``（``load_shed.py``）
+    分流——关键路径（探针 + 审批决定类 POST）**不计入在途、不被 cap 挡**，
+    满载时仍 200；非关键路径（后台导出、审计查询/导出、统计、聊天等）在
+    三路信号（并发 / 导出池队列深度 / RSS）任一超阈时显性 503
+    （``load_shed`` 体 + ``Retry-After`` + ``X-Jarvis-Load-Shed``），
+    负载回落后自动恢复。审计"写"是内部 checkpointer 写库，不走 HTTP，
+    不受 shedding 影响。
     """
 
     EXEMPT_PATHS = frozenset(
         {"/v1/health", "/v1/ready", "/v1/metrics", "/v1/metrics/prometheus"}
     )
 
-    def __init__(self, app, max_in_flight: int = 150):
+    def __init__(self, app, max_in_flight: int = 150, shedder=None):
         self.app = app
         self.max_in_flight = max(1, int(max_in_flight))
         self._in_flight = 0
         self._lock = threading.Lock()
+        # 未传 shedder 时按环境变量建默认实例（测试直接构造时亦可用）；
+        # 生产接线在 create_app 里传已接导出池 pending 的单例。
+        if shedder is None:
+            from .load_shed import get_load_shedder
+
+            shedder = get_load_shedder()
+        self.shedder = shedder
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http" or scope.get("path") in self.EXEMPT_PATHS \
                 or scope.get("method") == "OPTIONS":
             await self.app(scope, receive, send)
+            return
+
+        # 关键路径（审批决定类 POST）：不计入在途、不被任何 cap/shed 挡。
+        from .load_shed import classify, shed_response_body
+
+        path = scope.get("path", "")
+        method = scope.get("method", "GET")
+        if classify(path, method) == "critical":
+            await self.app(scope, receive, send)
+            return
+
+        # 非关键路径：先同步在途数，再跑 shed 判定（三信号任一超阈即 shed）。
+        with self._lock:
+            self.shedder.set_in_flight(self._in_flight)
+        shed, shed_reason = self.shedder.should_shed(path, method)
+        if shed:
+            import json
+
+            body = json.dumps(
+                shed_response_body(
+                    shed_reason or "in_flight",
+                    self.shedder.retry_after,
+                    self.max_in_flight,
+                ),
+                ensure_ascii=False,
+            ).encode("utf-8")
+            await send(
+                {
+                    "type": "http.response.start",
+                    "status": 503,
+                    "headers": [
+                        (b"content-type", b"application/json; charset=utf-8"),
+                        (
+                            b"retry-after",
+                            str(self.shedder.retry_after).encode("ascii"),
+                        ),
+                        (b"x-jarvis-load-shed", b"1"),
+                    ],
+                }
+            )
+            await send({"type": "http.response.body", "body": body})
             return
 
         with self._lock:
@@ -3015,11 +3072,26 @@ def get_app() -> FastAPI:
 
     # 满载快速失败闸：加在最后 = 最外层，慢请求还没进业务线程池就先被挡下并
     # 返回 503；探针路径豁免（见类文档）。阈值可用 JARVIS_MAX_INFLIGHT 覆盖。
+    # FULLMARKS Phase 2：shedder 接导出池 pending 作队列信号（懒导入，
+    # 防循环引用；取不到时按 0 计，该路信号跳过）。
     try:
         _max_in_flight = int((os.environ.get("JARVIS_MAX_INFLIGHT") or "150").strip())
     except ValueError:
         _max_in_flight = 150
-    app.add_middleware(OverloadGuardMiddleware, max_in_flight=_max_in_flight)
+    from .load_shed import get_load_shedder
+
+    def _export_pool_pending() -> int:
+        try:
+            from .export_pool import get_export_pool
+
+            return get_export_pool().pending
+        except Exception:  # noqa: BLE001 - 信号失败按 0 计，不杀网关
+            return 0
+
+    _shedder = get_load_shedder(queue_depth_fn=_export_pool_pending)
+    app.add_middleware(
+        OverloadGuardMiddleware, max_in_flight=_max_in_flight, shedder=_shedder
+    )
 
     # ==================== Exception handlers ====================
 

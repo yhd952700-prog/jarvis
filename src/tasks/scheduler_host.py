@@ -276,6 +276,26 @@ class HostedLocalScheduler:
             self._record_start_failure(exc)
             return False
 
+        # FULLMARKS Phase 2：把网关 shedder 的 shedding 态接进排程器——
+        # 高负载时非关键例行作业延期（留队重试，不丢），提醒类照常触发。
+        # 懒导入：tasks 层不静态依赖 gateway；取不到 shedder 时不接线，
+        # 排程器按旧行为全量执行。
+        try:
+            from src.gateway.load_shed import get_load_shedder
+
+            def _gateway_shedding() -> bool:
+                try:
+                    return bool(get_load_shedder().shedding)
+                except Exception:  # noqa: BLE001 - 信号失败按不 shed 计
+                    return False
+
+            scheduler.set_load_shed_fn(_gateway_shedding)
+        except Exception:  # noqa: BLE001 - 接线失败不阻断排程器启动
+            logger.warning(
+                "local scheduler load-shed wiring failed; running unshed",
+                exc_info=True,
+            )
+
         try:
             task = self._schedule_run(scheduler, target_loop)
         except SchedulerHandshakeExhausted as exc:

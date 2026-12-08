@@ -15,6 +15,11 @@
 线程池本身不感知导出内容：任务是任意可调用对象，返回
 ``concurrent.futures.Future``；调用方用 ``loop.run_in_executor(pool,
 fn)`` 或 ``pool.submit(fn).result()``。
+
+FULLMARKS Phase 2（负载 shedding）：``pending`` 暴露当前排队深度，供
+``LoadShedder`` 作队列信号；``max_queue`` 可选有界——队列满时 ``submit``
+显性抛 ``ExportPoolFull``（不静默排队、不静默丢），调用方据此回 503 +
+``Retry-After``。默认 ``max_queue=None``（无界，与旧行为一致）。
 """
 from __future__ import annotations
 
@@ -27,6 +32,9 @@ import threading
 from typing import Any, Callable
 
 logger = logging.getLogger(__name__)
+
+class ExportPoolFull(RuntimeError):
+    """导出池队列已满：显性拒绝（调用方应回 503 + Retry-After）。"""
 
 #: worker 处理满这么多次导出后退出，由池补新线程（新 glibc arena）。
 DEFAULT_MAX_TASKS_PER_THREAD = 25
@@ -69,13 +77,18 @@ class ExportPool:
         *,
         max_workers: int = DEFAULT_MAX_WORKERS,
         max_tasks_per_thread: int = DEFAULT_MAX_TASKS_PER_THREAD,
+        max_queue: int | None = None,
     ) -> None:
         if max_workers < 1:
             raise ValueError("max_workers must be >= 1")
         if max_tasks_per_thread < 1:
             raise ValueError("max_tasks_per_thread must be >= 1")
+        if max_queue is not None and max_queue < 0:
+            raise ValueError("max_queue must be >= 0 or None")
         self._max_workers = max_workers
         self._max_tasks = max_tasks_per_thread
+        #: 有界队列上限（None = 无界，旧行为）；满时 submit 显性拒绝。
+        self._max_queue = max_queue
         self._tasks: queue.Queue = queue.Queue()
         self._workers: set[threading.Thread] = set()
         self._lock = threading.Lock()
@@ -84,12 +97,33 @@ class ExportPool:
         #: 历任 worker 线程名（诊断用：证明回收确实发生）。
         self.worker_history: list[str] = []
 
+    @property
+    def pending(self) -> int:
+        """当前排队等待认领的任务数（不含正在执行的；shed 信号用）。"""
+        return self._tasks.qsize()
+
+    @property
+    def max_queue(self) -> int | None:
+        return self._max_queue
+
     def submit(self, fn: Callable[..., Any], *args: Any, **kwargs: Any) -> concurrent.futures.Future:
-        """提交一个任务；返回 Future（异常按原样透传）。"""
+        """提交一个任务；返回 Future（异常按原样透传）。
+
+        有界队列（``max_queue``）满时显性抛 ``ExportPoolFull``，
+        绝不静默排队、绝不静默丢任务。
+        """
         future: concurrent.futures.Future = concurrent.futures.Future()
         with self._lock:
             if self._shutdown:
                 raise RuntimeError("export pool is shut down")
+            if (
+                self._max_queue is not None
+                and self._tasks.qsize() >= self._max_queue
+            ):
+                raise ExportPoolFull(
+                    f"export pool queue full ({self._tasks.qsize()}/"
+                    f"{self._max_queue}); retry later"
+                )
             self._tasks.put((fn, args, kwargs, future))
             self._ensure_workers_locked()
         return future
