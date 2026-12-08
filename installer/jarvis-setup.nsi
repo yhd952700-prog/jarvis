@@ -1,9 +1,14 @@
-; Jarvis 0.8.0 — NSIS 安装器（Linux 下 makensis 交叉编译）
+; Jarvis — NSIS 安装器（Linux 下 makensis 交叉编译）
+;
+; 版本号唯一来源是 src/version.py 的 APP_VERSION（与 pyproject.toml 镜像一致，
+; 见 tests/test_version_consistency.py）。本文件只在顶端留一个注入点
+; !define VERSION，构建/打包时由 packaging/inject_installer_version.py
+; 按真源重写该行；直接编译可用 makensis /DVERSION=x.y.z 覆盖。
 ;
 ; 用法（打包机 Linux）：
 ;   makensis installer/jarvis-setup.nsi
 ; （编译期路径按脚本所在目录解析，即 installer/ → ../dist/...）
-; 产物：../dist/Jarvis-0.8.0-Setup.exe（内含 dist/Jarvis-0.8.0 全树，zlib 压缩）
+; 产物：../dist/Jarvis-${VERSION}-Setup.exe（内含 dist/Jarvis-${VERSION} 全树，zlib 压缩）
 ;
 ; 安装流程：解压到安装目录 → 运行 Install-Jarvis.ps1 -SkipCopy（数据目录、
 ; 快捷方式、首次启动均由该脚本负责，与 zip 安装共用同一套逻辑）。
@@ -13,33 +18,38 @@
 ; 加固（v1.0，2026-12-06）：注册表旧 InstallDir 不再由 InstallDirRegKey 盲目沿用，
 ; .onInit 手动校验（三件齐全才沿用）；.onVerifyInstDir 拦截 D:\JarvisData；
 ; 解压后按 diagnostics.py _INSTALL_REQUIRED_ENTRIES 逐项核对，缺失即中止。
-; 版本字串（0.8.0、dist/Jarvis-0.8.0）由打包时按目标版本替换。
+; 本文件除顶端 !define VERSION 外不再有任何写死的版本号：其余版本字串
+; （Name/OutFile/VI*/图标路径/解压路径/注册表）全部用 ${VERSION} 派生。
+
+!ifndef VERSION
+  !define VERSION "0.6.0"
+!endif
 
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
 
-Name "Jarvis 0.8.0"
-OutFile "../dist/Jarvis-0.8.0-Setup.exe"
+Name "Jarvis ${VERSION}"
+OutFile "../dist/Jarvis-${VERSION}-Setup.exe"
 InstallDir "D:\Jarvis"
 RequestExecutionLevel admin
 SetCompressor zlib
 ShowInstDetails show
 ShowUninstDetails show
 
-VIProductVersion "0.8.0.0"
+VIProductVersion "${VERSION}.0"
 VIAddVersionKey "ProductName" "Jarvis"
-VIAddVersionKey "ProductVersion" "0.8.0"
+VIAddVersionKey "ProductVersion" "${VERSION}"
 VIAddVersionKey "CompanyName" "LIUHAO GLOBAL"
-VIAddVersionKey "FileDescription" "Jarvis 0.8.0 安装器"
+VIAddVersionKey "FileDescription" "Jarvis ${VERSION} 安装器"
 VIAddVersionKey "LegalCopyright" "LIUHAO GLOBAL"
-VIAddVersionKey "FileVersion" "0.8.0.0"
+VIAddVersionKey "FileVersion" "${VERSION}.0"
 
 !define MUI_ABORTWARNING
-!define MUI_ICON "../dist/Jarvis-0.8.0/assets/jarvis.ico"
-!define MUI_UNICON "../dist/Jarvis-0.8.0/assets/jarvis.ico"
-!define MUI_WELCOMEPAGE_TITLE "安装 Jarvis 0.8.0"
+!define MUI_ICON "../dist/Jarvis-${VERSION}/assets/jarvis.ico"
+!define MUI_UNICON "../dist/Jarvis-${VERSION}/assets/jarvis.ico"
+!define MUI_WELCOMEPAGE_TITLE "安装 Jarvis ${VERSION}"
 !define MUI_WELCOMEPAGE_TEXT "将把 Jarvis（贾维斯）装到你的电脑上。$\r$\n$\r$\n安装完成后首次启动会弹出设置向导：数据目录 → 管理员账号 → 模型（模型 Key 由你自己填，安装器里没有 Key）。"
-!define MUI_FINISHPAGE_TITLE "Jarvis 0.8.0 已安装"
+!define MUI_FINISHPAGE_TITLE "Jarvis ${VERSION} 已安装"
 !define MUI_FINISHPAGE_TEXT "安装完成，Jarvis 正在启动。$\r$\n$\r$\n桌面与开始菜单里都有 Jarvis 快捷方式；关窗口后服务驻留托盘继续运行。数据目录默认在 D:\JarvisData，卸载时默认保留。"
 
 !insertmacro MUI_PAGE_WELCOME
@@ -83,7 +93,7 @@ FunctionEnd
 
 Section "Jarvis 程序文件" SecMain
   SetOutPath "$INSTDIR"
-  File /r "../dist/Jarvis-0.8.0/*.*"
+  File /r "../dist/Jarvis-${VERSION}/*.*"
   ; REQUIRED-FILES-CHECK-BEGIN（与 src/desktop/diagnostics.py 的 _INSTALL_REQUIRED_ENTRIES 逐项一致；改动须同步三处，见 tests/test_installer_required_files.py）
   IfFileExists "$INSTDIR\src\__init__.py" +2 0
   MessageBox MB_ICONSTOP "安装不完整：缺少 src/__init__.py。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
@@ -125,9 +135,9 @@ Section "Jarvis 程序文件" SecMain
   ${EndIf}
   WriteUninstaller "$INSTDIR\Uninstall-Jarvis.exe"
   WriteRegStr HKLM "Software\LIUHAO GLOBAL\Jarvis" "InstallDir" "$INSTDIR"
-  WriteRegStr HKLM "Software\LIUHAO GLOBAL\Jarvis" "Version" "0.8.0"
-  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "DisplayName" "Jarvis 0.8.0"
-  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "DisplayVersion" "0.8.0"
+  WriteRegStr HKLM "Software\LIUHAO GLOBAL\Jarvis" "Version" "${VERSION}"
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "DisplayName" "Jarvis ${VERSION}"
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "DisplayVersion" "${VERSION}"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "Publisher" "LIUHAO GLOBAL"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "UninstallString" '"$INSTDIR\Uninstall-Jarvis.exe"'
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "DisplayIcon" "$INSTDIR\assets\jarvis.ico"

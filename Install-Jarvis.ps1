@@ -1,6 +1,9 @@
-﻿# Jarvis 0.8.0 安装器（Windows）
+﻿# Jarvis 安装器（Windows）
 #
-# 用法：解压 Jarvis-0.8.0-win.zip 后，双击 Install-Jarvis.bat（或右键用 PowerShell 运行本文件）。
+# 版本号唯一来源：随包 src/version.py 的 APP_VERSION（与 pyproject.toml 镜像一致，
+# 见 tests/test_version_consistency.py）。本文件不写死任何版本号，安装时从真源读取。
+#
+# 用法：解压 Jarvis-<版本>-win.zip 后，双击 Install-Jarvis.bat（或右键用 PowerShell 运行本文件）。
 # 作用：把程序装到 D:\Jarvis（无 D 盘时 %LOCALAPPDATA%\Programs\Jarvis），
 #      数据放到 D:\JarvisData（无 D 盘时 %LOCALAPPDATA%\Jarvis\data），
 #      建桌面 / 开始菜单快捷方式；首次启动弹出设置向导（数据目录、管理员账号、模型）。
@@ -15,8 +18,14 @@ param(
   [switch]$SkipCopy
 )
 $ErrorActionPreference = "Stop"
-$Version = "0.8.0"
 $SourceDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+# 版本号唯一真源是随包 src/version.py 的 APP_VERSION；读不到就明确失败，
+# 绝不静默用旧值装机（此前这里写死 "0.8.0"，与真源 0.6.0 已漂移）。
+$VersionPy = Join-Path $SourceDir "src\version.py"
+if (-not (Test-Path -LiteralPath $VersionPy)) { throw "找不到版本号唯一真源：$VersionPy" }
+$VersionMatch = Select-String -LiteralPath $VersionPy -Pattern '^APP_VERSION\s*=\s*"([^"]+)"' | Select-Object -First 1
+if (-not $VersionMatch) { throw "无法从 $VersionPy 解析 APP_VERSION（版本号唯一真源缺失）" }
+$Version = $VersionMatch.Matches[0].Groups[1].Value
 
 function Test-WritableDir([string]$Path) {
   try {
@@ -124,9 +133,18 @@ Write-Host "文件核对通过：$($RequiredFiles.Count) 项齐全。"
 
 # 5. 写 data-dir.txt（UTF-8 带 BOM，供启动器读取）与安装回执
 [System.IO.File]::WriteAllText((Join-Path $InstallDir "data-dir.txt"), $DataDir, (New-Object System.Text.UTF8Encoding($true)))
+# 构建溯源三项是打包时参数，由 packaging/inject_installer_version.py 在 staging
+# 副本上盖章（rebuild_head/packaging_head 取 git HEAD 短哈希，built_at 取打包日 UTC）。
+# 未盖章的副本（如直接从仓库取用）如实记 "unstamped"，不伪造 SHA/日期。
+$RebuildHead = "__REBUILD_HEAD__"
+$PackagingHead = "__PACKAGING_HEAD__"
+$BuiltAt = "__BUILT_AT__"
+if ($RebuildHead -like "__*__") { $RebuildHead = "unstamped" }
+if ($PackagingHead -like "__*__") { $PackagingHead = "unstamped" }
+if ($BuiltAt -like "__*__") { $BuiltAt = "unstamped" }
 $info = [ordered]@{
-  version = $Version; rebuild_head = "2ae9707a"; packaging_head = "02b068fb"
-  built_at = "2026-12-04"; install_dir = $InstallDir; data_dir = $DataDir
+  version = $Version; rebuild_head = $RebuildHead; packaging_head = $PackagingHead
+  built_at = $BuiltAt; install_dir = $InstallDir; data_dir = $DataDir
 }
 ($info | ConvertTo-Json) | Out-File -LiteralPath (Join-Path $InstallDir "install-info.json") -Encoding utf8
 Write-Host "已写入安装信息：data-dir.txt、install-info.json"

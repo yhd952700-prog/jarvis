@@ -368,6 +368,17 @@ if ($content -notmatch [regex]::Escape('#define SetupOutputDir "' + $InstallerOu
     throw "安装脚本输出目录注入失败：jarvis.iss 里没有 #define SetupOutputDir 声明。"
 }
 # Inno Setup 6 是 Unicode 版；显式写 UTF-8 BOM，保证中文界面文案不乱码。
+# NSI 安装器同样只留顶端一个 !define VERSION 注入点：按真源重写，未命中即失败
+# （与 jarvis.iss 的 #define AppVersion 替换同款口径；makensis 编译本身不在本
+# 脚本内，手工编译另有 packaging/inject_installer_version.py 覆盖同一注入点）。
+$nsi = Join-Path $buildDir "jarvis-setup.nsi"
+$nsiContent = Get-Content -Raw -Encoding UTF8 -LiteralPath $nsi
+$nsiContent = [regex]::Replace($nsiContent, '!define VERSION "[^"]*"', '!define VERSION "' + $Version + '"')
+if ($nsiContent -notmatch [regex]::Escape('!define VERSION "' + $Version + '"')) {
+    throw "安装脚本版本号替换失败：jarvis-setup.nsi 里没有 !define VERSION 声明。"
+}
+# NSI 源文件无 BOM，写回同样无 BOM，避免 makensis 对 BOM 的处理差异。
+[System.IO.File]::WriteAllText($nsi, $nsiContent, (New-Object System.Text.UTF8Encoding($false)))
 $utf8Bom = New-Object System.Text.UTF8Encoding($true)
 [System.IO.File]::WriteAllText($iss, $content, $utf8Bom)
 $before = Join-Path $buildDir "assets\BEFORE-INSTALL.txt"

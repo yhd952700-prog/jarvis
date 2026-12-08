@@ -29,6 +29,8 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 REPO_SURFACES = (
     "LICENSE",
     "installer/jarvis.iss",
+    "installer/jarvis-setup.nsi",
+    "Install-Jarvis.ps1",
     "installer/assets/BEFORE-INSTALL.txt",
     "packaging/third-party-notices.template.txt",
     "pyproject.toml",
@@ -198,6 +200,15 @@ def _check_version(rel: str, text: str, version: str) -> list[str]:
     match = re.search(r'#define AppVersion "([^"]+)"', text)
     if match and match.group(1) != version:
         hits.append(f"{rel}: 安装器 AppVersion {match.group(1)} != {version}")
+    match = re.search(r'!define VERSION "([^"]+)"', text)
+    if match and match.group(1) != version:
+        hits.append(f"{rel}: NSI VERSION {match.group(1)} != {version}")
+    if rel.endswith(".ps1"):
+        # PS1 的版本号在安装时读随包 src/version.py，绝不能再写死字面量。
+        if re.search(r'\$Version\s*=\s*"[^"]+"', text):
+            hits.append(f"{rel}: PS1 仍有 $Version = \"x.y.z\" 写死版本号")
+        if "src\\version.py" not in text or "APP_VERSION" not in text:
+            hits.append(f"{rel}: PS1 未从随包 src/version.py 读 APP_VERSION")
     return hits
 
 
@@ -230,7 +241,12 @@ def scan(
             "openapi.yaml",
         ):
             violations += _check_lockup(rel, text, lockup)
-        if rel in ("installer/jarvis.iss", "openapi.yaml"):
+        if rel in (
+            "installer/jarvis.iss",
+            "installer/jarvis-setup.nsi",
+            "Install-Jarvis.ps1",
+            "openapi.yaml",
+        ):
             violations += _check_version(rel, text, version)
 
     if not skip_repo:

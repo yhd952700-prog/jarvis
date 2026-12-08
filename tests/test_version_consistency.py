@@ -101,3 +101,74 @@ def test_upgrade_version_reader_prefers_src_version():
     assert version == APP_VERSION
     assert source == "src/version.py"
 
+
+
+def _non_comment_lines(text: str, marker: str) -> list[str]:
+    return [
+        line for line in text.splitlines()
+        if line.strip() and not line.lstrip().startswith(marker)
+    ]
+
+
+def test_nsi_single_version_define_matches():
+    """NSI 只留顶端一个 !define VERSION 注入点，其值必须等于真源。"""
+    nsi = _read(REPO / "installer" / "jarvis-setup.nsi")
+    defines = re.findall(r'!define VERSION "([^"]+)"', nsi)
+    assert defines == [APP_VERSION], defines
+    statements = [line for line in nsi.splitlines()
+                  if re.match(r"\s*!define VERSION \"", line)]
+    assert len(statements) == 1, statements
+
+
+def test_nsi_no_hardcoded_version_outside_define():
+    """NSI 非注释行除注入点外不得有任何写死的版本号；路径一律用 ${VERSION} 派生。"""
+    nsi = _read(REPO / "installer" / "jarvis-setup.nsi")
+    for line in _non_comment_lines(nsi, ";"):
+        if "!define VERSION" in line:
+            continue
+        assert not re.search(r"\d+\.\d+\.\d+", line), line
+        assert "dist/Jarvis-" not in line or "dist/Jarvis-${VERSION}" in line, line
+    assert 'VIProductVersion "${VERSION}.0"' in nsi
+    assert 'OutFile "../dist/Jarvis-${VERSION}-Setup.exe"' in nsi
+    assert 'File /r "../dist/Jarvis-${VERSION}/*.*"' in nsi
+
+
+def test_build_script_replaces_nsi_version_define():
+    """构建脚本对 build 目录的 NSI 副本做与 .iss 同款的版本号替换，未命中即失败。"""
+    script = _read(REPO / "packaging" / "build_windows_installer.ps1")
+    assert "jarvis-setup.nsi" in script
+    assert "'!define VERSION \"[^\"]*\"'" in script
+    assert "!define VERSION \"' + $Version + '\"'" in script
+    assert "jarvis-setup.nsi 里没有 !define VERSION 声明" in script
+
+
+def test_ps1_reads_version_from_src_version_at_install_time():
+    """PS1 安装时读随包 src/version.py，不写死版本号（此前写死 0.8.0 已漂移）。"""
+    ps1 = _read(REPO / "Install-Jarvis.ps1")
+    assert 'src\\version.py' in ps1
+    assert "APP_VERSION" in ps1
+    assert not re.search(r'\$Version\s*=\s*"[^"]+"', ps1)
+    for line in _non_comment_lines(ps1, "#"):
+        assert not re.search(r"\d+\.\d+\.\d+", line), line
+        assert "Jarvis-0." not in line and "Jarvis-9." not in line, line
+
+
+def test_ps1_provenance_uses_placeholders_only():
+    """PS1 的构建溯源三项只剩占位，由 injector 在 staging 副本上盖章。"""
+    ps1 = _read(REPO / "Install-Jarvis.ps1")
+    for holder in ("__REBUILD_HEAD__", "__PACKAGING_HEAD__", "__BUILT_AT__"):
+        assert ps1.count(holder) == 1, holder
+    assert "2ae9707a" not in ps1 and "02b068fb" not in ps1
+    assert '"2026-12-04"' not in ps1
+
+
+def test_injector_check_passes_on_repo():
+    """injector 的 --check 口径与本文件断言一致：仓库源文件即应通过。"""
+    import subprocess
+    import sys
+
+    result = subprocess.run(
+        [sys.executable, str(REPO / "packaging" / "inject_installer_version.py"), "--check"],
+        capture_output=True, text=True, timeout=60,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
