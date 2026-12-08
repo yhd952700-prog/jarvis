@@ -20,6 +20,8 @@
 ; 解压后按 diagnostics.py _INSTALL_REQUIRED_ENTRIES 逐项核对，缺失即中止。
 ; 本文件除顶端 !define VERSION 外不再有任何写死的版本号：其余版本字串
 ; （Name/OutFile/VI*/图标路径/解压路径/注册表）全部用 ${VERSION} 派生。
+; 哈希校验（2026-12-08）：解压后先核 install-manifest.json 在位；逐项 SHA256
+; 比对由 Install-Jarvis.ps1 -SkipCopy 执行（NSIS 无原生 SHA256）。
 
 !ifndef VERSION
   !define VERSION "0.6.0"
@@ -94,7 +96,7 @@ FunctionEnd
 Section "Jarvis 程序文件" SecMain
   SetOutPath "$INSTDIR"
   File /r "../dist/Jarvis-${VERSION}/*.*"
-  ; REQUIRED-FILES-CHECK-BEGIN（与 src/desktop/diagnostics.py 的 _INSTALL_REQUIRED_ENTRIES 逐项一致；改动须同步三处，见 tests/test_installer_required_files.py）
+  ; REQUIRED-FILES-CHECK-BEGIN（与 src/desktop/diagnostics.py 的 _INSTALL_REQUIRED_ENTRIES 逐项一致；改动须同步四处，见 tests/test_installer_required_files.py）
   IfFileExists "$INSTDIR\src\__init__.py" +2 0
   MessageBox MB_ICONSTOP "安装不完整：缺少 src/__init__.py。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
   Abort
@@ -126,6 +128,12 @@ Section "Jarvis 程序文件" SecMain
   MessageBox MB_ICONSTOP "安装不完整：缺少 START-HERE.txt。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
   Abort
   ; REQUIRED-FILES-CHECK-END
+  ; 随包哈希清单必须在位（缺失 = 安装包不完整，哈希无从比对，显性失败）。
+  ; NSIS 无原生 SHA256（不引入第三方 Crypto 插件），逐项哈希比对由下面
+  ; 调用的 Install-Jarvis.ps1 -SkipCopy（Test-RequiredFileHashes）执行。
+  IfFileExists "$INSTDIR\install-manifest.json" +2 0
+  MessageBox MB_ICONSTOP "安装不完整：缺少 install-manifest.json（安装哈希清单）。$\r$\n请用同一个安装包重新安装。"
+  Abort
   ; 安装收尾（数据目录、快捷方式、首次启动）与 zip 安装共用 Install-Jarvis.ps1
   nsExec::ExecToLog 'powershell -NoProfile -ExecutionPolicy Bypass -File "$INSTDIR\Install-Jarvis.ps1" -SkipCopy'
   Pop $0
