@@ -882,6 +882,45 @@ def _readiness_payload_sync(
         errors.append(f"Rate Limiter: {str(e)}")
         checks["rate_limiter"] = {"status": "unhealthy", "error": str(e)}
 
+    # FULLMARKS Phase 2 磁盘压力优雅降级：只读监视器的内存态，不在这里
+    # 再做写探针（探针线程已在后台定期跑；就绪检查本身写盘等于在压力
+    # 下火上浇油）。降级时 status="degraded"，参与 503 判定：写盘已不
+    # 可靠，继续接需要落盘的流量是不诚实的；只读流量仍可由调用方自行
+    # 决定。liveness 探针不受影响（降级 ≠ 死亡，主管不应重启循环）。
+    try:
+        from ..common.disk_pressure import disk_status as _disk_status
+
+        _disk = _disk_status()
+        checks["disk"] = {
+            "status": _disk.get("status", "healthy"),
+            "degraded": bool(_disk.get("degraded", False)),
+            "display_status": _disk.get("display_status") or "",
+            "last_probe_ok": _disk.get("last_probe_ok"),
+            "last_probe_error": _disk.get("last_probe_error"),
+            "fail_streak": _disk.get("fail_streak", 0),
+            "degraded_transitions": _disk.get("degraded_transitions", 0),
+            "recovered_transitions": _disk.get("recovered_transitions", 0),
+        }
+        if _disk.get("degraded"):
+            checks["disk"]["user_message"] = (
+                "磁盘压力降级：写盘可能失败，非关键写盘（自动备份等）已暂停；"
+                "需要落盘的操作会显性失败，请尽快释放磁盘配额。"
+            )
+            errors.append(
+                "Disk pressure: degraded "
+                f"(probe failures: {_disk.get('fail_streak', 0)}; "
+                f"last error: {_disk.get('last_probe_error') or 'unknown'}) "
+                "-- non-critical writes paused."
+            )
+    except Exception as e:  # noqa: BLE001 - 健康面不能因磁盘态读取而中断
+        errors.append(f"Disk pressure: {str(e)}")
+        checks["disk"] = {
+            "status": "degraded",
+            "blocks_readiness": False,
+            "display_status": "磁盘压力状态未知",
+            "error": str(e),
+        }
+
     # CRIT-1C / D17 (Layer 1) + C2 observability: surface audit write failures
     # AND verification coverage as observable signals.
     #
