@@ -13,7 +13,7 @@
 | Python | 3.12（CI 单一版本） | `.venv/Scripts/python.exe --version`（Windows）/ `python --version` |
 | Node | 22.x | `node --version`（已见于 `C:\Users\...\node\versions\22.22.2-3`） |
 | 后端虚拟环境 | `.venv/` 已存在 | 见仓库根 `.venv` |
-| 前端依赖 | `apps/console/console/node_modules/` 已装 | 见 `apps/console/console/node_modules/vite/bin/vite.js` |
+| 前端依赖 | `console-src/node_modules/` 已装 | 见 `console-src/node_modules/vite/bin/vite.js` |
 
 > ⚠️ **`npm` 在本沙箱被 WSL 黑名单拦截**。前端一律用 `node node_modules/vite/bin/vite.js ...` 直接拉起，**不要** `npm run dev`（会卡住）。
 
@@ -87,7 +87,7 @@ cd D:\Jarvis-AI-OS\apps\console\console
 node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 5173
 ```
 
-`apps/console/console/vite.config.ts` 已配置：`/v1` 代理到 `http://127.0.0.1:8080`（`changeOrigin: true`）。
+`console-src/vite.config.ts` 已配置：`/v1` 代理到 `http://127.0.0.1:8080`（`changeOrigin: true`）。
 浏览器打开 `http://127.0.0.1:5173` 即驾驶舱。
 
 ---

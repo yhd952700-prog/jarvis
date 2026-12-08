@@ -956,7 +956,7 @@ def _console_dist_dir(base: Path) -> Path:
     installed = base / "console"
     if installed.is_dir():
         return installed
-    return base / "apps" / "console" / "console" / "dist"
+    return base / "console"
 
 
 def _local_asset_path(dist: Path, reference: str) -> str | None:

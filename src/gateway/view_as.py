@@ -4,7 +4,8 @@
 仍是 Owner 的，直接调接口照样能写。本模块让只读在后端成立：
 
 * 前端开着 ViewAs 时，所有请求带 ``X-Jarvis-View-As: <目标账号>`` 头
-  （``apps/console/console/src/lib/auth.ts`` 的 ``tokenHeaders`` 统一带）；
+  （os 世代由 ``lib/auth.ts`` 的 ``tokenHeaders`` 统一带；console-src 的
+  ``src/auth.ts``（``authHeaders``）不带该头——残留项，见 NOTES）；
 * :class:`ViewAsReadOnlyMiddleware`（挂在 ``main.py``）在路由之前拦截：
   写方法（非 GET/HEAD/OPTIONS）一律 403 ``VIEW_AS_READ_ONLY`` + 审计；
   非法目标（不存在、已停用、不在查看者子树内、无权查看）一律 403

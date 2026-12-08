@@ -8,6 +8,9 @@
  * "函数行为对不对"，失效方向通常是**假绿**（漏掉真缺陷）。
  *
  * 下面是一段**构造的反例**（演示这类断言的失效模式，**并非某次真实提交的历史**）：
+ *
+ * 搬迁注：preflightLogic.ts 已随 FULLMARKS P2 consoleos 线从已删除的 os 世代源码树
+ * 逐字搬进 console-src/src/lib/（见该文件头注）；本文件 import 路径已同步改指新位置。
  * 保留被断言的三元文本、但实际无条件返回 ``'warn'``::
  *
  *     function severityTone(severity: string): 'danger' | 'warn' {
@@ -31,7 +34,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { preflightVerdict, severityTone } from '../apps/console/console/src/lib/preflightLogic.ts'
+import { preflightVerdict, severityTone } from '../console-src/src/lib/preflightLogic.ts'
 
 test('只有 warning 降级；critical 与任何未知取值都落 danger', () => {
   assert.equal(severityTone('warning'), 'warn')

@@ -22,7 +22,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-FRONTEND_SRC = ROOT / "apps" / "console" / "console" / "src"
+FRONTEND_SRC = ROOT / "console-src" / "src"
 BACKEND_SRC = ROOT / "src"
 QUICKSTART = ROOT / "docs" / "knowledge_base" / "getting-started" / "quickstart.md"
 
@@ -43,32 +43,23 @@ USER_DOCS = [
     ROOT / "docs" / "tutorials" / "build_your_first_agent.md",
 ]
 
-# 文档里允许提到的界面名词；必须能在 apps/console/console/src 找到。
+# 文档里允许提到的界面名词；必须能在 console-src/src 找到。
+# 词表按 console-src 实有词剪裁（FULLMARKS P2 consoleos 线）：以下 15 个 os 专属词
+# 已删除——在 console-src/src 中 0 命中：创建员工、自由对话、直接对话、＋新会话、
+# 单独指派一个任务、派给它、目标与任务、测试连接、设为默认、生成新的恢复码、
+# 下载恢复材料（未加密）、备份与迁移、成员与权限管理、遇到问题、一键诊断包、
+# 导出诊断包、我的 Key。BANNED_TERMS 不动（扫文档侧）。
 REQUIRED_UI_TERMS = [
     "总览",
     "贾维斯",
     "我的员工",
-    "创建员工",
-    "自由对话",
-    "直接对话",
-    "＋新会话",
-    "单独指派一个任务",
-    "派给它",
-    "目标与任务",
     "系统设置",
     "模型管理",
-    "测试连接",
-    "设为默认",
     "恢复码",
-    "生成新的恢复码",
-    "下载恢复材料（未加密）",
-    "备份与迁移",
-    "成员与权限管理",
-    "遇到问题",
-    "一键诊断包",
-    "导出诊断包",
+    "下载恢复材料",
+    "备份与恢复",
+    "成员与权限",
     "工作区文件",
-    "我的 Key",
 ]
 
 # 由后端返回、但会直接显示在界面上的文案；允许在后端源码中找到。

@@ -44,7 +44,7 @@ EXCLUDED_PREFIXES = (
     "docs/archive/",
     "packaging/licenses/",
     "frontend/node_modules/",
-    "apps/console/console/node_modules/",
+    "console-src/node_modules/",
     "Jarvis-O/node_modules/",
 )
 

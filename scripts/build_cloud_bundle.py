@@ -103,11 +103,12 @@ CONFIG_EXCLUDES = (
 
 #: Built console output. Copied to a directory named ``console`` rather than
 #: ``dist`` because the publishing uploader **strips conventional build-output
-#: directories**. Measured: shipping it as ``apps/console/console/dist`` made
+#: directories**. Measured (history; os generation deleted 2026-12-08): shipping
+#: it from the old os-generation dist path made
 #: the deployed link answer ``/`` with a 404 while every API route worked --
 #: the bundle was uploaded without its frontend. A plain name survives, and
 #: ``serve.py`` points the gateway at it via ``JARVIS_CONSOLE_DIST``.
-CONSOLE_DIST_SRC = REPO_ROOT / "apps" / "console" / "console" / "dist"
+CONSOLE_DIST_SRC = REPO_ROOT / "console"
 CONSOLE_DIST_REL = Path("console")
 
 #: Entry point written into the bundle. It sets the console location and then
@@ -628,7 +629,7 @@ def build(out_dir: Path, portable: bool = False) -> int:
         print(
             f"!! 驾驶舱构建产物缺失：{CONSOLE_DIST_SRC}/index.html\n"
             "   发布包会变成纯 API（链接打开是 404）。\n"
-            "   先执行：cd apps/console/console && npm install && npm run build",
+            "   先执行：cd console-src && npm ci && node scripts/stage.mjs",
             file=sys.stderr,
         )
         return 1

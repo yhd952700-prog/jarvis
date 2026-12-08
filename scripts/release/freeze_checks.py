@@ -155,7 +155,7 @@ REQUIRED_SMOKE_EXACT: Tuple[str, ...] = (
     "WORKSPACE_ROOT",
 )
 
-#: 前端产物指纹覆盖的文件（相对 ``apps/console/console``）。
+#: 前端产物指纹覆盖的文件（相对 ``console-src``）。
 #: 只有会改变 ``dist`` 字节或 tsc 结果的输入才计入；测试文件计入是为了让
 #: 「旧工作树缺文件」也能撞上基线。
 FRONTEND_INCLUDE_DIRS: Tuple[str, ...] = ("src", "public")
@@ -479,12 +479,12 @@ def _load_baseline() -> Dict[str, Any]:
 
 def check_frontend_source(repo: Path, module_count: Optional[int], capture: bool) -> int:
     tag = "gate-frontend"
-    console = repo / "apps/console/console"
+    console = repo / "console-src"
     if not console.is_dir():
         return _fail(tag, f"找不到驾驶舱目录 {console}（工作树不完整？）")
     state = frontend_source_state(console)
     if state["file_count"] == 0:
-        return _fail(tag, "驾驶舱源码为空：apps/console/console/src 下没有文件（旧工作树/浅检出？）")
+        return _fail(tag, "驾驶舱源码为空：console-src/src 下没有文件（旧工作树/浅检出？）")
 
     baseline = _load_baseline()
     print(f"[{tag}] 前端源码：{state['file_count']} 个文件，指纹 {state['fingerprint'][:16]}…")
@@ -586,7 +586,7 @@ def check_frontend_payload(repo: Path, app_dir: Path, version: str) -> int:
             "装完界面还是旧版（历史故障：包内容全新却同号 0.1.0）。",
         )
 
-    build_dist = repo / "apps/console/console/dist"
+    build_dist = repo / "console"
     if not (build_dist / "index.html").is_file():
         return _fail(tag, f"当前工作树没有驾驶舱构建产物 {build_dist}/index.html（未构建就被打包。）")
 
@@ -595,7 +595,10 @@ def check_frontend_payload(repo: Path, app_dir: Path, version: str) -> int:
         # 「console/…」这种 app 相对路径。少了这个前缀，指纹永远对不上，
         # 门禁会把每一份正常 payload 都判成「不同源」。
         ("console/" + path.relative_to(build_dist).as_posix(), _sha256_file(path))
-        for path in build_dist.rglob("*") if path.is_file()
+        for path in build_dist.rglob("*")
+        if path.is_file() and path.name != "console-contract.json"
+        # 签章自身不参与指纹（console_contract.console_files_under 亦排除它），
+        # 否则 build_dist 一含签章就恒不一致。
     ]
     dist_fp = _set_fingerprint(dist_pairs)
     stamp_fp = str(stamp.get("console_fingerprint") or "")
@@ -603,7 +606,7 @@ def check_frontend_payload(repo: Path, app_dir: Path, version: str) -> int:
         return _fail(
             tag,
             "payload 里的控制台与当前工作树的构建产物不同源："
-            f"签章 {stamp_fp[:16]}… ≠ apps/console/console/dist {dist_fp[:16]}…。"
+            f"签章 {stamp_fp[:16]}… ≠ console/ {dist_fp[:16]}…。"
             "典型原因：payload 是旧工作树/上一次构建留下的（历史故障：前端模块数不一致）。"
             "删掉旧 OutRoot 后重新打包，不要复用 payload。",
         )

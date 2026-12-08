@@ -71,7 +71,7 @@ FORBIDDEN = (
 )
 
 #: 仓库全量品牌扫描的目录：安装器、文档、前端、后端、打包脚本。
-REPO_SCAN_DIRS = ("installer", "docs", "apps/console", "src", "packaging")
+REPO_SCAN_DIRS = ("installer", "docs", "console-src", "src", "packaging")
 
 #: 仓库扫描跳过：构建产物、依赖、缓存。
 REPO_SKIP_PARTS = ("node_modules", "dist", "__pycache__", ".venv", ".git", "dist-mid")
@@ -161,7 +161,7 @@ def _repo_allowed(rel: str) -> bool:
 
 
 def _scan_repo_tree(root: Path) -> list[str]:
-    """扫描 installer/、docs/、apps/console/、src/、packaging/ 的全部文本。"""
+    """扫描 installer/、docs/、console-src/、src/、packaging/ 的全部文本。"""
     violations: list[str] = []
     for dirname in REPO_SCAN_DIRS:
         base = root / dirname

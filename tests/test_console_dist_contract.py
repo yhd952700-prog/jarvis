@@ -5,7 +5,7 @@ PWA 链接、wb 世代标记、主题叠加层四文件、资产可达性与签�
 与 scripts/check_frontend_guardrails.py 同口径（脚本是发布清单入口，
 本测试把同一组断言钉进 pytest 子集，防回归）。
 
-注：apps/console 的 vitest 是 os 世代源码测试，非发布物覆盖，与本文件无关。
+注：os 世代的 vitest（已随 consoleos 线删除）是源码测试，非发布物覆盖，与本文件无关。
 """
 
 from __future__ import annotations

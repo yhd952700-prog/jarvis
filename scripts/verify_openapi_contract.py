@@ -193,7 +193,7 @@ def main(argv=None) -> int:
                     "HONESTY RULES FOR THIS FILE:\n"
                     "* It is a SNAPSHOT, not the source of truth. The source of truth is the\n"
                     "  code: `GET /openapi.json` on a running gateway (the console reads that,\n"
-                    "  not this file -- see `apps/console/console/src/pages/Directory.tsx`).\n"
+                    "  not this file -- see `console-src/src/api.ts`).\n"
                     "* Verify freshness with `python scripts/verify_openapi_contract.py`.\n"
                     "  Drift is a FAIL, not a warning.\n"
                     "* Auth is fail-closed: most `/v1/*` paths require a human token.\n"

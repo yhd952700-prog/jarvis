@@ -153,7 +153,7 @@ def test_drill_workspace_without_spec_marks_all_gates_skip(tmp_path: Path) -> No
 def _console_repo(tmp_path: Path, build_body: str) -> Path:
     """造一个带最小控制台与真实 provenance 模块的临时仓库。"""
     root = _repo(tmp_path)
-    console = root / "apps" / "console" / "console"
+    console = root / "console-src"
     console.mkdir(parents=True)
     (console / "package.json").write_text(
         json.dumps(
@@ -181,11 +181,13 @@ def _cmd_runner(root: Path):
     )
 
 
+# fixture 的 build.js 在 console-src 内执行（npm --prefix 的 cwd），
+# 故产物写到上级目录 console-next/（与真实 vite outDir 一致）。
 _BUILD_OK = (
     "const fs=require('fs');"
-    "fs.mkdirSync('dist',{recursive:true});"
-    "fs.writeFileSync('dist/index.html','<html>ok</html>');"
-    "fs.writeFileSync('dist/app.js','console.log(1)');"
+    "fs.mkdirSync('../console-next',{recursive:true});"
+    "fs.writeFileSync('../console-next/index.html','<html>ok</html>');"
+    "fs.writeFileSync('../console-next/app.js','console.log(1)');"
 )
 _BUILD_EMPTY = "console.log('no dist produced');"
 
@@ -194,19 +196,19 @@ def test_g6_passes_console_build_when_provenance_matches(tmp_path: Path) -> None
     root = _console_repo(tmp_path, _BUILD_OK)
 
     gate = console_build_gate(
-        ["apps/console/console/src/App.tsx"], root, _cmd_runner(root)
+        ["console-src/src/App.tsx"], root, _cmd_runner(root)
     )
 
     assert gate.status == "pass", gate.reason
     meta = json.loads(
-        (root / "apps" / "console" / "console" / "dist" / "console-build.json").read_text(
+        (root / "console-next" / "console-build.json").read_text(
             encoding="utf-8"
         )
     )
     assert meta["schema"] == "jarvis.console-build/1"
     assert meta["source_sha256"]
     assert meta["files_sha256"]
-    assert meta["command"] == "npm --prefix apps/console/console run build"
+    assert meta["command"] == "node console-src/scripts/stage.mjs"
     ok, reason = verify_console_provenance(root)
     assert ok, reason
 
@@ -215,11 +217,11 @@ def test_g6_fails_when_build_produces_no_dist(tmp_path: Path) -> None:
     root = _console_repo(tmp_path, _BUILD_EMPTY)
 
     gate = console_build_gate(
-        ["apps/console/console/src/App.tsx"], root, _cmd_runner(root)
+        ["console-src/src/App.tsx"], root, _cmd_runner(root)
     )
 
     assert gate.status == "fail"
-    assert "dist/index.html" in gate.reason
+    assert "console-next/index.html" in gate.reason
 
 
 def test_g6_skips_when_no_frontend_change(tmp_path: Path) -> None:
@@ -248,7 +250,7 @@ def test_g7_rejects_packaging_artifact_paths() -> None:
 
 def test_g7_skips_frontend_change_because_packaging_face_untouched() -> None:
     """前端改动只归 G6；G7 不得因此变成整条提案的总闸。"""
-    gate = packaging_dry_run_gate(["apps/console/console/src/App.tsx"])
+    gate = packaging_dry_run_gate(["console-src/src/App.tsx"])
     assert gate.status == "skip"
     assert gate.not_applicable is True
     assert "不适用" in gate.reason

@@ -8,7 +8,7 @@
 
 * 先把数据目录/日志/驾驶舱路径切到安装版布局（复用
   ``scripts/launch_installed.prepare_environment``），否则 ``src.desktop``
-  会把数据库和日志写进程序目录，并去找仓库里的 ``apps/console``；
+  会把数据库和日志写进程序目录，并去找仓库里的 ``console``（已构建产物）；
 * ``autostart enable`` 写注册表之前，先确认解释器（``runtime\\pythonw.exe``
   或当前解释器同目录的 pythonw）与入口脚本都是安装目录内的真实文件，
   找不到就**拒绝写入**并说明缺什么 —— 不写一个注定失败的启动项。
@@ -94,7 +94,7 @@ def _prepare_installed_layout() -> bool:
     desktop_service.REPO_ROOT = data_dir
     desktop_service.LOG_DIR = data_dir / "logs"
     # 驾驶舱在安装包里是 ``app/console``，不是仓库的
-    # ``apps/console/console/dist``，因此改由属性返回。
+    # ``console/``，因此改由属性返回。
     gateway_cls = desktop_service.GatewayService
     gateway_cls.console_dist = property(lambda self: console_dir)
     gateway_cls.console_ready = property(

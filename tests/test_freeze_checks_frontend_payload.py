@@ -30,7 +30,7 @@ def gate():
 def _build_tree(tmp_path: Path, gate) -> tuple[Path, Path]:
     """造一份「诚实」的 dist 与 payload：两份清单完全一致，另加打包注入的契约签章。"""
     repo = tmp_path / "repo"
-    dist = repo / "apps" / "console" / "console" / "dist"
+    dist = repo / "console"
     (dist / "assets").mkdir(parents=True)
     (dist / "index.html").write_text("<html></html>", encoding="utf-8")
     (dist / "assets" / "app.js").write_text("console.log(1)", encoding="utf-8")

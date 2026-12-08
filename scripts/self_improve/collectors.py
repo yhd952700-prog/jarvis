@@ -665,7 +665,7 @@ def collect_security(report_path: Path) -> Tuple[List[Gap], Dict[str, Any]]:
                 reason=reason,
                 merge_key=key_group,
                 merge_keys=keys,
-                paths=["requirements.txt"] if not dev_only else ["apps/console/console/package-lock.json"],
+                paths=["requirements.txt"] if not dev_only else ["console-src/package-lock.json"],
             )
         )
 

@@ -94,7 +94,7 @@ Linux/macOS 用 `./start-jarvis-gateway.sh`（与上面 Windows 命令等价，�
   健康探针  http://127.0.0.1:8080/v1/health
 ```
 
-> 默认是**单端口模式**：网关直接服务已构建的 `apps/console/console/dist`，`5173` 仅在 `--vite` 开发模式下使用。
+> 默认是**单端口模式**：网关直接服务已构建的 `console/`（仓库根正典 dist），`5173` 仅在 `--vite` 开发模式下使用。
 
 `Ctrl+C` 会**把子进程一起带走**，不留孤儿进程。
 
@@ -111,7 +111,7 @@ Linux/macOS 用 `./start-jarvis-gateway.sh`（与上面 Windows 命令等价，�
 .venv\Scripts\python.exe -m uvicorn src.gateway.main:app --host 127.0.0.1 --port 8080
 
 # 控制台（另一个终端）
-cd apps/console/console
+cd console-src
 node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 5173
 ```
 
@@ -171,8 +171,8 @@ memory、network、plugin、policy、resource、security、trust。
 | `src/gateway/` | FastAPI 网关与路由 |
 | `src/ai/` | 能力层 |
 | `Jarvis-O/packages/` | 十源 packages 层（SSOT = `Jarvis-O/packages/MAPPING.md`） |
-| `apps/console/console/` | 控制台前端（vite + React + TS） |
-| `scripts/` | `verify_*.py` 护栏（数量以 `scripts/` 实际文件为准，当前 79 个）+ `start_jarvis.py` + `smoke_mvp.py` |
+| `console-src/` | 控制台前端源码（vite + React + TS）；发布 dist 为仓库根 `console/` |
+| `scripts/` | `verify_*.py` 护栏（数量以 `scripts/` 实际文件为准，当前 80 个）+ `start_jarvis.py` + `smoke_mvp.py` |
 | `docs/spec/` | 全部规格文档 |
 | `capability-registry.yaml` | 能力注册表 |
 

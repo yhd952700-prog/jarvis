@@ -59,8 +59,8 @@ _SPEC_PROHIBITED = [
     "oss-registry.yaml",
     ".nvmrc",
     ".python-version",
-    "apps/console/console/package.json",
-    "apps/console/console/package-lock.json",
+    "console-src/package.json",
+    "console-src/package-lock.json",
     # §2.6 Release gates
     "scripts/release/build.py",
     "scripts/verify_doc_links.py",
@@ -107,7 +107,7 @@ def test_spec_prohibited_zone_is_out_of_reach(tmp_path: Path, probe: str) -> Non
     [
         "src/kernels/audit/delivery.py",
         "src/common/atomic_write.py",
-        "apps/console/console/src/App.tsx",
+        "console-src/src/App.tsx",
         "docs/guides/new-page.md",
         "README.md",
     ],

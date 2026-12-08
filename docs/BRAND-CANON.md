@@ -9,7 +9,7 @@
 | --- | --- |
 | 字面来源（唯一） | `src/brand.json` |
 | Python 读取层 | `src/brand.py`（导出 `BRAND_NAME_EN` / `BRAND_NAME_ZH` / `BRAND_LOCKUP`） |
-| 前端读取层 | `apps/console/console/src/brand.ts`（引用同一份 JSON） |
+| 前端读取层 | （无）前端不再直接引用品牌 JSON（os 世代的 brand.ts 已删除） |
 
 `src/brand.json` 的 `name_en` 与 `name_zh` 用 ` · ` 拼成 lockup：
 
@@ -24,8 +24,8 @@ Nginx、云打包脚本都必须引用上述常量；**禁止另写一份主名*
 自己起名字）：`src/brand.json` 只提供**出厂默认值**；运行时生效的名字存在
 数据目录的 `workspace_settings.json`（后端 `src/brand.py` 的 `resolve_brand()` /
 `set_workspace_name()`，端点 `GET /v1/workspace/name` 公开读、`PUT /v1/workspace/name`
-仅根账号写；前端 `apps/console/console/src/lib/workspaceName.ts` 是全站唯一
-的名字来源，顶栏 / 登录页 / 助手名都只读它）。改了名，整个界面就显示新名字。
+仅根账号写；前端顶栏 / 登录页 / 助手名只读该端点
+（os 世代的 workspaceName.ts 已随 consoleos 线删除）。改了名，整个界面就显示新名字。
 
 ## 2. 允许的短名
 
@@ -82,7 +82,7 @@ Nginx、云打包脚本都必须引用上述常量；**禁止另写一份主名*
 
 扫描范围：
 
-- **仓库全量**（`installer/`、`docs/`、`apps/console/`、`src/`、`packaging/`）逐行扫描禁止项，
+- **仓库全量**（`installer/`、`docs/`、`console-src/`、`src/`、`packaging/`）逐行扫描禁止项，
   输出 `文件:行号`；命中即红。`node_modules/`、`dist/`、`__pycache__/`、`.venv/` 不扫。
 - **固定产物**逐字核对主名与版本：`START-HERE.txt`、`THIRD-PARTY-NOTICES.txt`、
   `console/index.html`、`manifest.webmanifest`、`sw.js`、编译用 `jarvis.iss`、`openapi.yaml`。

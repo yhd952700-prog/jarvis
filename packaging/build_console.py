@@ -30,12 +30,12 @@ def _log(message: str) -> None:
     print(message, flush=True)
 
 
-def _npm_executable() -> str:
-    for name in ("npm.cmd", "npm"):
+def _node_executable() -> str:
+    for name in ("node.exe", "node"):
         found = shutil.which(name)
         if found:
             return found
-    raise RuntimeError("找不到 npm：请先安装 Node.js，并确认 npm 在 PATH 中")
+    raise RuntimeError("找不到 node：请先安装 Node.js，并确认 node 在 PATH 中")
 
 
 def _run_build(source_dir: Path) -> None:
@@ -44,10 +44,10 @@ def _run_build(source_dir: Path) -> None:
             f"前端依赖目录不存在：{source_dir / 'node_modules'}\n"
             "请先在该目录执行 npm install（本工具不自动联网安装依赖）"
         )
-    npm = _npm_executable()
-    _log(f"[前端] npm run build（{source_dir}）")
+    node = _node_executable()
+    _log(f"[前端] node scripts/stage.mjs（{source_dir}）")
     completed = subprocess.run(
-        [npm, "run", "build"],
+        [node, "scripts/stage.mjs"],
         cwd=str(source_dir),
         capture_output=True,
         text=True,
@@ -58,7 +58,7 @@ def _run_build(source_dir: Path) -> None:
     if completed.returncode != 0:
         tail = "\n".join(output.splitlines()[-20:])
         raise RuntimeError(
-            f"前端构建失败：npm run build exit {completed.returncode}\n{tail}"
+            f"前端构建失败：node scripts/stage.mjs exit {completed.returncode}\n{tail}"
         )
     for line in output.splitlines()[-10:]:
         _log(f"  {line}")
@@ -73,17 +73,19 @@ def _read_version(explicit: str | None) -> str:
 
 
 def build(source_dir: Path, dest_dir: Path, version: str, *, skip_build: bool) -> int:
-    dist_dir = source_dir / "dist"
+    # vite outDir 是 console-src 的上级目录 console-next/（见 console-src/vite.config.ts）；
+    # stage.mjs 负责构建并把 console/ 的主题与 PWA 文件拷进 console-next/。
+    dist_dir = source_dir.parent / "console-next"
     if skip_build:
         if not (dist_dir / "index.html").is_file():
             raise RuntimeError(
                 f"--skip-build 要求已有构建产物 {dist_dir / 'index.html'}，但文件不存在"
             )
         _log(f"[前端] 跳过构建，使用已有产物 {dist_dir}")
-        command = "npm run build (skipped; existing dist)"
+        command = "node console-src/scripts/stage.mjs (skipped; existing console-next)"
     else:
         _run_build(source_dir)
-        command = "npm run build"
+        command = "node console-src/scripts/stage.mjs"
 
     if not (dist_dir / "index.html").is_file():
         raise RuntimeError(f"前端构建完成但缺少入口文件：{dist_dir / 'index.html'}")
@@ -110,24 +112,24 @@ def main(argv: List[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="按当前源码构建控制台并写入来源记录")
     parser.add_argument(
         "--source",
-        default=str(REPO_ROOT / "apps" / "console" / "console"),
-        help="前端源码目录（默认仓库 apps/console/console）",
+        default=str(REPO_ROOT / "console-src"),
+        help="前端源码目录（默认仓库 console-src）",
     )
     parser.add_argument(
         "--dest",
         default=None,
-        help="构建产物目标 console 目录（默认与源码 dist 同目录）",
+        help="构建产物目标 console 目录（默认仓库根 console-next/）",
     )
     parser.add_argument("--version", default=None, help="发布版本号（默认读 pyproject.toml）")
     parser.add_argument(
         "--skip-build",
         action="store_true",
-        help="跳过 npm run build，仅对已有 dist 写构建来源记录（供流水线复用刚完成的构建）",
+        help="跳过 stage.mjs 构建，仅对已有 console-next 写构建来源记录（供流水线复用刚完成的构建）",
     )
     args = parser.parse_args(argv)
 
     source_dir = Path(args.source).resolve()
-    dest_dir = Path(args.dest).resolve() if args.dest else source_dir / "dist"
+    dest_dir = Path(args.dest).resolve() if args.dest else source_dir.parent / "console-next"
     try:
         version = _read_version(args.version)
         return build(source_dir, dest_dir, version, skip_build=args.skip_build)

@@ -46,8 +46,10 @@ from fastapi.testclient import TestClient
 from src.gateway.main import get_app
 
 #: 独立推导的 contracts.ts 路径 —— 从**本文件**位置往上走，不用任何产品侧常量。
+#: （FULLMARKS P2 consoleos 线：console-src 无 contracts.ts，
+#:  declared_required_fields() 在文件缺失时仍自跳，本文件行为不变——残留项。）
 _CONTRACTS = pathlib.Path(__file__).resolve().parents[1] / (
-    "apps/console/console/src/lib/contracts.ts"
+    "console-src/src/lib/contracts.ts"
 )
 
 # 本文件与 p10 实跑同组，整套约 17 分 37 秒；默认跳过，只在发版门禁开启。

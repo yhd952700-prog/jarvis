@@ -2,7 +2,7 @@
 
 本包只做**系统层**支撑，不承载业务逻辑，也不导入或修改
 ``src/gateway``、``src/knowledge``、``src/automation``、``src/intel``、
-``apps/console`` 与 ``installer`` 的实现。
+``console-src`` 与 ``installer`` 的实现。
 
 模块职责：
   * ``tray``        — pywin32 系统托盘；Win32 消息循环跑在独立线程。

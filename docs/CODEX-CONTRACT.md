@@ -152,7 +152,7 @@ src/
 ├── workflow/  tasks/  plugins/  observability/  infra/
 └── ...（共 31 个一级目录）
 
-apps/console/         ← 前端（L-Core）
+console-src/        ← 前端源码（L-Core）；发布 dist 为仓库根 console/
 ```
 
 ### 关键入口

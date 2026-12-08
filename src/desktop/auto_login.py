@@ -151,7 +151,7 @@ def _current_sid() -> str:
 def session_from_login(body: dict[str, Any]) -> dict[str, Any]:
     """把 ``/v1/auth/login`` 的响应转成前端 ``Session`` 结构。
 
-    字段名必须与 ``apps/console/console/src/lib/auth.ts`` 的 ``Session`` 一致；
+    字段名必须与 ``console-src/src/auth.ts`` 的 ``Session`` 一致；
     ``client`` 固定为 ``desktop``（不信任响应里回显的其它值）。
     """
     token = str(body.get("access_token") or body.get("token") or "")

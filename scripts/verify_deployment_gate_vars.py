@@ -230,7 +230,7 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
             "recorded here instead of inferred from a green signal. Armed at "
             "docker-compose.prod.yml:72 and "
             "infra/staging/docker-compose.yml:59. Measured 2026-10-07: "
-            ".github/workflows/ci.yml:917 also pins a temp path, but a CI-only "
+            ".github/workflows/ci.yml:911 also pins a temp path, but a CI-only "
             "setter does NOT count as deployment arming (category "
             "`seed-armed-only-in-ci`), so the two compose setters are what keep "
             "this entry green -- removing both reddens it even while the CI pin "
@@ -247,9 +247,11 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
             # to :768 when the etcd service block changed (2026-10-24), to
             # :793 when the console-readability job was added (2026-11-04), and
             # to :916 when the guardrails job grew its own pin-to-temp step in
-            # the same round (the same setter, now cited at both jobs).
-            ".github/workflows/ci.yml:327",
-            ".github/workflows/ci.yml:917",
+            # the same round (the same setter, now cited at both jobs), and
+            # to :321/:911 when the FULLMARKS P2 consoleos line removed the
+            # test job's os-console build steps (2026-12-08).
+            ".github/workflows/ci.yml:321",
+            ".github/workflows/ci.yml:911",
         ),
     },
     {
@@ -323,8 +325,8 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
         "aliases": (),
         "why": (
             "build output served by the single-port gateway. Unset falls back to "
-            "<repo>/apps/console/console/dist computed from __file__, which only "
-            "coincides with the image because Dockerfile:84 COPYs there; pinning "
+            "<repo>/console computed from __file__, which only "
+            "coincides with the image because the Dockerfile COPYs it there; pinning "
             "it makes the cockpit independent of source-tree layout (a moved "
             "build would otherwise silently turn the single-port deployment into "
             "API-only, with a 200-but-chromeless cockpit)"
@@ -1040,9 +1042,8 @@ def value_is_safe(rule: str, value: str) -> bool:
         return _dockerfile_creates_app_data() and (
             value == "/app/data" or value.startswith("/app/data/"))
     if rule == "console_dist":
-        return ("apps/console/console/dist" in value
-                and value.startswith("/app/")
-                and "apps/console/console/dist/" in _dockerfile_text())
+        return (value == "/app/console"
+                and "./console/" in _dockerfile_text())
     return False
 
 

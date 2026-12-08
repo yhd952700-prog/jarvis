@@ -12,7 +12,7 @@
 --------
 * ``src/desktop/*.py``：托盘壳、DPI、窗口尺寸、服务生命周期；
 * ``scripts/first_run_gui.py``、``scripts/launch_installed.py``：首启与安装入口；
-* 前端 ``assets/index-*.js``：源码取 ``apps/console/console/dist/assets``，
+* 前端 ``assets/index-*.js``：源码取 ``console/assets``，
   安装副本取 ``<install>/console/assets``。
 
 用法
@@ -38,7 +38,7 @@ REPO = Path(__file__).resolve().parents[2]
 SCRIPT_FILES = ("scripts/first_run_gui.py", "scripts/launch_installed.py")
 
 #: 前端构建产物的相对位置：源码是 vite 输出目录，安装副本是 payload 的 console。
-FRONTEND_SOURCE = Path("apps/console/console/dist/assets")
+FRONTEND_SOURCE = Path("console/assets")
 FRONTEND_INSTALL = Path("console/assets")
 
 

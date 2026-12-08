@@ -86,18 +86,11 @@ jobs:
       # 直接 pytest.skip。CI 此前从不 build dist，5 个单端口/PWA 用例因此永久
       # skip（据实测量）。在 pytest 之前真实构建 console，让它们跑起来；构建
       # 本身失败会让本步骤红，而不是悄悄退回 skip。
-      - name: Set up Node (console build for single-port tests)
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: npm
-          cache-dependency-path: apps/console/console/package-lock.json
-
-      - name: Build console dist (required by single-port tests)
-        working-directory: apps/console/console
-        run: |
-          npm ci
-          npm run build
+      # No console build step here: the gateway serves the tracked
+      # repo-root console/ dist (wb generation, canonical), so the
+      # single-port tests run against it with no build. console-src is
+      # type-checked and built in the build job; the staged output
+      # (console-next/) is exercised by the console-readability job.
 
       - name: Verify test collection is complete
         # Runs BEFORE the unit tests on purpose. A collection-time ImportError
@@ -284,8 +277,9 @@ jobs:
   # registry, AI-layer audit delegation, and the ORM/migration + cross-session
   # persistence guarantees.
   # Each one exits non-zero on violation, so a red job here is a real gate.
-  # Counted, not assumed: `ls scripts/verify_*.py | wc -l` = 79 (2026-11-10).
-  # GATE-COUNT-MARKER: 79 -- tests/test_guardrail_scripts.py parses this marker
+  # Counted, not assumed: `ls scripts/verify_*.py | wc -l` = 80 (2026-12-08:
+  # +1 verify_no_os_console.py, FULLMARKS P2 consoleos).
+  # GATE-COUNT-MARKER: 80 -- tests/test_guardrail_scripts.py parses this marker
   # and fails when it disagrees with the real file count, so this number cannot
   # silently rot the way "36" did.
   # tests/test_guardrail_scripts.py enforces that EVERY one of them is invoked by
@@ -1343,35 +1337,47 @@ jobs:
       - name: Quick Import Check
         run: python -c "from src.security import RBACManager, VaultTransitCrypto, CryptoAuditLogger; from src.security.abac import ABACEngine; from src.security.rotation import KeyRotationManager, KeyType; from src.integrations.storage import StorageManager, Repository; from src.integrations.vault import VaultClient; from src.plugins.sandbox.backends import SandboxBackendManager; print('All major modules import successfully')"
 
-      # The console (apps/console/console) was never built in CI, so a broken
+      # The console (console-src) was never built in CI, so a broken
       # TypeScript change could reach main unnoticed. Round 76 wires the
       # 审批中心 panel into the Policy endpoints; tsc is the only thing that
       # proves the client contract still type-checks against the JSON it reads.
+      # (FULLMARKS P2 consoleos: the frozen os generation is deleted;
+      # the canonical source is console-src/, the shipped dist is
+      # the tracked repo-root console/.)
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
           node-version: '22'
           cache: npm
-          cache-dependency-path: apps/console/console/package-lock.json
+          cache-dependency-path: console-src/package-lock.json
 
       - name: Install console dependencies
-        working-directory: apps/console/console
+        working-directory: console-src
         run: npm ci
 
       - name: Type-check and build the console
-        working-directory: apps/console/console
+        working-directory: console-src
         run: npm run build
 
-      - name: Lint the console
-        working-directory: apps/console/console
-        run: npm run lint
+      # Stage the console (verify stage.mjs): vite outDir is ../console-next,
+      # and stage.mjs copies the theme + PWA files from the tracked console/
+      # into console-next/. Promotion to console/ is a coordinator step after
+      # full verification, never a CI write.
+      - name: Stage the console (verify stage.mjs)
+        working-directory: console-src
+        run: node scripts/stage.mjs
 
-      # `npm run test` was declared in package.json but never invoked by CI, so
-      # console logic/regression tests could break without any pipeline signal.
-      # Measured before wiring: 52 files / 566 tests pass (npm test).
-      - name: Test the console (vitest)
-        working-directory: apps/console/console
-        run: npm test
+      # No lint step: console-src/package.json has no lint script (the os
+      # generation's oxlint config was deleted with the os tree).
+      # No vitest step: console-src/package.json has no test script (the os
+      # generation's 52 files / 566 vitest tests were deleted with the os
+      # tree; the two salvaged pure modules are covered by
+      # tests/preflight_logic.test.mjs and tests/gateway/test_login_page_copy.py).
+
+      # The frozen os-generation console source must stay deleted, and no
+      # build/packaging script may reference it again.
+      - name: Verify no os-generation console references
+        run: python scripts/verify_no_os_console.py
 
       # The Dockerfile was never executed by a build engine in CI, so a broken
       # image could reach a deployment with every other gate green. This job
@@ -1478,7 +1484,7 @@ jobs:
           # Verification job above.
           node-version: '22'
           cache: npm
-          cache-dependency-path: apps/console/console/package-lock.json
+          cache-dependency-path: console-src/package-lock.json
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -1486,17 +1492,20 @@ jobs:
           python-version: '3.12'
 
       - name: Install frontend deps
-        working-directory: apps/console/console
+        working-directory: console-src
         run: npm ci
 
       - name: Build console SPA
-        working-directory: apps/console/console
-        run: npm run build
+        # stage.mjs builds (vite outDir ../console-next) and copies the theme
+        # + PWA files from the tracked console/ into console-next/; the
+        # gateway below is pointed at console-next/ directly.
+        working-directory: console-src
+        run: node scripts/stage.mjs
 
       - name: Install Playwright Chromium (+ system deps)
         # Ad-hoc fetch of the playwright CLI via npx; --with-deps pulls the
         # shared libraries Chromium needs on ubuntu-latest.
-        working-directory: apps/console/console
+        working-directory: console-src
         run: npx playwright install --with-deps chromium
 
       - name: Locate Chromium binary
@@ -1518,8 +1527,9 @@ jobs:
           pip install websockets
 
       - name: Seed ephemeral demo credential + human identity
-        # The audit logs into the REAL gateway and walks all 9 authenticated
-        # pages, so CI must run the backend with a known principal. These seeds
+        # The audit logs into the REAL gateway and walks all 33 authenticated
+        # pages (console-src/src/pages/registry.ts), so CI must run the backend
+        # with a known principal. These seeds
         # are written to $RUNNER_TEMP (never committed) using the public demo
         # secret the audit script expects. The script self-verifies a real login.
         env:
@@ -1544,7 +1554,7 @@ jobs:
           JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY: ci-ephemeral-integrity-key
           JARVIS_HUMAN_IDENTITIES_FILE: ${{ runner.temp }}/jarvis/human_identities.json
           JARVIS_AUTH_SECRETS_FILE: ${{ runner.temp }}/jarvis/ci_auth_secrets.json
-          JARVIS_CONSOLE_DIST: apps/console/console/dist
+          JARVIS_CONSOLE_DIST: ${{ github.workspace }}/console-next
         run: |
           python -m uvicorn src.gateway.main:app --host 127.0.0.1 --port 8099 --log-level warning &
           echo $! > /tmp/gw.pid

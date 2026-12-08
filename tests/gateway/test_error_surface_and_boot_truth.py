@@ -5,8 +5,8 @@ Why these tests exist
 Both are the same defect shape this repo keeps producing: **a claim that a
 capability is in force, with no connective tissue to the execution**.
 
-1. **The trace-id breadcrumb.** ``apps/console/console/src/lib/errorMessage.ts``
-   tells the operator to take the ``trace_id`` off a 500 and search the server
+1. **The trace-id breadcrumb.** os 世代的 ``errorMessage.ts``（已随 consoleos 线
+   删除）曾告诉操作员拿 500 的 ``trace_id`` 去服务端日志里搜，
    log with it, and falls back to the ``X-Trace-ID`` **response header**
    "cross-origin too" (``:32-33``, ``:45``). Measured at ``139698d1`` the two
    halves did not meet:

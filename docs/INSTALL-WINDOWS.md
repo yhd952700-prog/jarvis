@@ -20,7 +20,7 @@
 | 卸载器「保留数据 / 删除数据」实机行为 | 🟢 静默卸载已验证：程序与快捷方式移除、数据保留；交互式“删除数据”分支已单独实测 |
 | 代码签名 | 🟡 项目自签名证书已实装并验证（导入信任后 `Get-AuthenticodeSignature` 为 `Valid`）；非公开权威 CA，未导入信任仍提示「未知发布者」，SmartScreen 仍可能因信誉不足提示 |
 
-> 前端（`apps/console`）正在重写，本轮产物会过时；最终安装包需在前端稳定后
+> 前端（`console-src`）正在重写，本轮产物会过时；最终安装包需在前端稳定后
 > 重新执行一次 `packaging\build_windows_installer.ps1`。
 
 ## 二、用户安装步骤
@@ -105,7 +105,7 @@ powershell -ExecutionPolicy Bypass -File packaging\build_windows_installer.ps1
 
 脚本依次执行：
 
-1. `apps/console/console`：`npm install`（首次）→ `npm run build` → `packaging/build_console.py --skip-build` 写入控制台源码/产物指纹
+1. `console-src`：`npm install`（首次）→ `node scripts/stage.mjs` → `packaging/build_console.py --skip-build` 写入控制台源码/产物指纹
 2. `packaging/stage_payload.py`：复制源码/配置/控制台/脚本，组装离线运行时
 3. 凭据泄漏检查：payload 中出现 `auth_secrets.json`、`human_identities.json`、
    `.env`、`*.pem`、`*.key` 会直接中止
@@ -159,7 +159,7 @@ dist\installer\NOT-COMPILED.txt      无 ISCC 时生成的说明（会明确写�
   与根级模块（`error_types.py`、`capability-registry.yaml` 等），以及包内清单
   `JARVIS_RELEASE.json`（`schema=jarvis.release-package/1`）；
 - 控制台必须带 `console/console-build.json`，且其源码指纹、产物指纹与当前
-  `apps/console/console` 一致；旧 dist 重新盖章或构建后被改动都会拒绝出包；
+  `console-src` 一致；旧 dist 重新盖章或构建后被改动都会拒绝出包；
 - `sha256` 对**整包字节**计算，`size` 为字节数；算完后回读 ZIP 复核；
 - 清单版本、包根清单版本、包内 `pyproject.toml` 版本三者必须完全相等，否则构建失败；
 - **没有配置签名私钥时不写 `signature` 字段**（不会写空值或假签名）；

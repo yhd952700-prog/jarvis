@@ -31,7 +31,7 @@ from src.version import APP_VERSION
 
 logger = logging.getLogger(__name__)
 
-#: 前端会话在 localStorage 里的键名（必须与 apps/console 的 auth.ts 一致）。
+#: 前端会话在 localStorage 里的键名（必须与 console-src 的 auth.ts 一致）。
 SESSION_STORAGE_KEY = "jarvis.session"
 LAST_PRINCIPAL_KEY = "jarvis.last_principal"
 

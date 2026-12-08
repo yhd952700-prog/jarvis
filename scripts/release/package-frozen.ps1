@@ -365,8 +365,8 @@ Invoke-PyGate "运行时依赖链" @("deps", "--repo", $RepoRoot, "--python", $P
 Write-Step "前端基线（旧工作树 → 模块数不一致）"
 Invoke-PyGate "前端源码基线" @("frontend-source", "--repo", $RepoRoot)
 
-$consoleDir = Join-Path $RepoRoot "apps\console\console"
-$consoleIndex = Join-Path $consoleDir "dist\index.html"
+$consoleDir = Join-Path $RepoRoot "console-src"
+$consoleIndex = Join-Path $RepoRoot "console\index.html"
 if (-not (Test-Path $consoleIndex)) {
     Add-Check "前端产物新鲜度" "FAIL" "缺少 $consoleIndex（需先构建，真实构建会自行执行 npm run build）"
 } else {
@@ -379,7 +379,7 @@ if (-not (Test-Path $consoleIndex)) {
         Add-Check "前端产物新鲜度" "PASS" ("dist\index.html ({0:yyyy-MM-dd HH:mm:ss}) 不早于源码" -f $distTime)
     }
 }
-$tsbuildinfo = @(Get-ChildItem (Join-Path $consoleDir "node_modules\.tmp") -Filter "*.tsbuildinfo" -ErrorAction SilentlyContinue)
+$tsbuildinfo = @(Get-ChildItem (Join-Path $consoleDir "tsconfig.tsbuildinfo") -ErrorAction SilentlyContinue)
 if ($tsbuildinfo.Count -gt 0) {
     Add-Check "tsc 增量缓存" "WARN" ("存在 $($tsbuildinfo.Count) 个 tsbuildinfo（历史坑：缓存过时会给出假诊断），真实构建会先删除")
 } else {
@@ -425,9 +425,9 @@ Write-Host "  SOURCE-COMMIT $sourceCommit"
 Write-Host "  SOURCE-TREE   $sourceTree"
 
 # 历史坑：tsbuildinfo 缓存过时会跳过真实检查并报假诊断。每次冻结构建前删干净。
-$tsCache = Join-Path $consoleDir "node_modules\.tmp"
+$tsCache = Join-Path $consoleDir "tsconfig.tsbuildinfo"
 if (Test-Path $tsCache) {
-    Get-ChildItem $tsCache -Filter "*.tsbuildinfo" -Force -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+    Remove-Item $tsCache -Force -ErrorAction SilentlyContinue
 }
 
 # 子进程环境清洗：即使有人在构建中途设了 JARVIS_*，也不让它进入 npm/uvicorn/冒烟。

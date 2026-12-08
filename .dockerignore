@@ -23,8 +23,8 @@ __pycache__/
 
 # The image builds the console itself (node stage), so the local dependency
 # tree and any previous build output are pure weight in the build context.
-apps/console/console/node_modules/
-apps/console/console/dist/
+console-src/node_modules/
+console-next/
 
 # Runtime state: a baked-in identity database would ship real registrations in
 # the image and be silently reset on every redeploy.

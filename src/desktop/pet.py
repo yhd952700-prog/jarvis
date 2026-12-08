@@ -7,7 +7,7 @@
 
 形象与十条标准
 --------------
-* 底图就是 Hughes 原图抠图（``apps/console/console/public/
+* 底图就是 Hughes 原图抠图（``console/
   xiaotie-original-cut.webp``，943×943），桌宠用的两帧 PNG 由它转来，
   见 ``src/desktop/assets/pet/README.md``：f0 是原图等比缩放，f1 只做
   2.5° 微转＋上抬 3px（走路的另一只脚），不重画、不改色、不改身形。

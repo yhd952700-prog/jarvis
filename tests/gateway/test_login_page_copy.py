@@ -4,8 +4,9 @@
 登录失败的错误文案也会经 ``ApiError`` 落到同一个界面。这些字符串里不能出现
 策略代号、脚本名、路径、"主体"、"人类身份"等内部术语。
 
-词表**复用前端门禁**（``apps/console/console/src/lib/uiCopyGate.test.ts`` 的
-``BANNED_UI_PATTERNS``）：后端文案和前端门禁读同一份名单，才不会各自漂移。
+词表**复用前端门禁**（``console-src/src/lib/uiCopyGate.ts`` 的
+``BANNED_UI_PATTERNS``，自 os 世代的 uiCopyGate.test.ts 只抽常量搬迁而来）：
+后端文案和前端门禁读同一份名单，才不会各自漂移。
 这里直接解析该 TS 常量，而不是在 Python 里再抄一份。
 
 用例走真实 HTTP（TestClient）取数，覆盖 ``message`` 的四条分支，并把登录
@@ -21,7 +22,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
-_FRONTEND_GATE = _REPO_ROOT / "apps/console/console/src/lib/uiCopyGate.test.ts"
+_FRONTEND_GATE = _REPO_ROOT / "console-src" / "src" / "lib" / "uiCopyGate.ts"
 
 #: 用户首次上屏不应出现的身份库/内部措辞。前端门禁未收的词，按本轮要求补上。
 _EXTRA_FORBIDDEN = ("个人类身份", "人类身份", "凭据")
