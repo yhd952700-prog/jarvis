@@ -43619,6 +43619,57 @@ paths:
       summary: 只读启动状态
       tags:
       - startup
+  /v1/status:
+    get:
+      description: '系统自生成运行状态（只读，需人类主体鉴权）。
+
+
+        鉴权口径与 ``/v1/observability/metrics``、``/v1/ready/subsystems``
+
+        一致：任何已登录人类可读，未带令牌一律 401。采集在探针线程池里跑，
+
+        超时快速返回统一 503（``_busy_response``），不拖事件循环。'
+      operationId: system_status_v1_status_get
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: System Status
+      tags:
+      - status
   /v1/sync/enable:
     post:
       operationId: enable_v1_sync_enable_post
