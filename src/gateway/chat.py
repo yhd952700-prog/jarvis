@@ -19,13 +19,15 @@ import re
 import threading
 import time
 import uuid
-from typing import Dict, List, Optional, Tuple
+from contextlib import contextmanager
+from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 
 from .knowledge_context import (
+    _prompt_lock,
     build_knowledge_context,
     knowledge_prompt,
     public_metadata,
@@ -824,18 +826,13 @@ def _distill_fewshot_block(
         logger.warning("distill few-shot build failed", exc_info=True)
         return unused
 
-def _bot_model_for_session(
+def _bot_row_for_session(
     session_id: Optional[str], principal: Optional[str] = None
-) -> Optional[str]:
-    """工作台会话所属 Bot 的专用模型 id（B11）；无 Bot 会话 / 未设置时 None。
-
-    唯一事实源是 workbench store 的 bots 表 ``model_id``（P0-5）——
-    不再读 JSON 员工库 ``EmployeeStore().get_model(bot_id)``：workbench
-    全程不同步 EmployeeStore，且 ``bot-<uuid>`` 不可能命中以名字为键的
-    员工库，所以旧读法下 Bot 选模型改了白改。
+) -> Optional[Dict[str, Any]]:
+    """工作台会话所属的 Bot 行；非工作台会话 / 查不到时 None。
 
     可见性与 workbench 列表同口径（本人 + 其子树）；读库失败时返回 None
-    （回落全局默认），绝不让一次模型查询失败拖垮整轮聊天。模型 id 本身
+    （回落默认），绝不让一次 Bot 查询失败拖垮整轮聊天。模型 id 本身
     不是秘密，Key 授权仍由调用方 ``key_scope`` 把关。
     """
     bot_id = _workbench_bot_id(session_id)
@@ -859,11 +856,87 @@ def _bot_model_for_session(
             owner = store.get_bot_owner(bot_id)
             if owner:
                 bot = store.get_bot([owner], bot_id)
-        model_id = str((bot or {}).get("model_id") or "").strip()
-        return model_id or None
+        return bot
     except Exception:  # noqa: BLE001 - 查不到就回落默认，不拖垮聊天
-        logger.warning("chat: bot model lookup failed for %s", bot_id, exc_info=True)
+        logger.warning("chat: bot lookup failed for %s", bot_id, exc_info=True)
         return None
+
+
+def _bot_model_for_session(
+    session_id: Optional[str], principal: Optional[str] = None
+) -> Optional[str]:
+    """工作台会话所属 Bot 的专用模型 id（B11）；无 Bot 会话 / 未设置时 None。
+
+    唯一事实源是 workbench store 的 bots 表 ``model_id``（P0-5）——
+    不再读 JSON 员工库 ``EmployeeStore().get_model(bot_id)``：workbench
+    全程不同步 EmployeeStore，且 ``bot-<uuid>`` 不可能命中以名字为键的
+    员工库，所以旧读法下 Bot 选模型改了白改。
+    """
+    bot = _bot_row_for_session(session_id, principal)
+    if bot is None:
+        return None
+    model_id = str(bot.get("model_id") or "").strip()
+    return model_id or None
+
+
+@contextmanager
+def _bot_prompt(assistant: Any, bot: Optional[Dict[str, Any]]):
+    """P0-6：把 Bot 角色 prompt + 最近记忆临时注入本轮 system prompt。
+
+    角色 prompt 由 Bot 行拼（名字/职责/性格/心情/想法/方向/独立系统提示词，
+    只拼非空字段）；记忆取该 Bot 最近 5 条（含创建时的 brief 条目）。
+    无 Bot 会话（``bot`` 为 None）或无可拼内容时透传，默认 prompt 逐字
+    不变。注入只在本轮内有效，调用前后恢复原值（与 ``knowledge_prompt``
+    同一模式）。记忆读失败时只丢记忆段，不拖垮聊天。
+    """
+    if not bot:
+        yield
+        return
+    original = getattr(assistant, "system_prompt", None)
+    if not isinstance(original, str):
+        yield
+        return
+    lines: List[str] = []
+    name = str(bot.get("name") or "").strip()
+    if name:
+        lines.append(f"【当前 Bot：{name}】")
+    for label, key in (
+        ("职责", "job"),
+        ("性格", "personality"),
+        ("心情", "mood"),
+        ("想法", "idea"),
+        ("方向", "direction"),
+    ):
+        value = str(bot.get(key) or "").strip()
+        if value:
+            lines.append(f"{label}：{value}")
+    system_prompt = str(bot.get("system_prompt") or "").strip()
+    if system_prompt:
+        lines.append(system_prompt)
+    memory_lines: List[str] = []
+    try:
+        from .account_memory import list_bot_entries
+
+        entries = list_bot_entries(str(bot.get("owner") or ""), str(bot.get("id") or ""))
+        for entry in entries[-5:]:
+            text = str(entry.get("text") or "").strip()
+            if text:
+                memory_lines.append(f"- {text}")
+    except Exception:  # noqa: BLE001 - 记忆读失败只丢记忆段
+        logger.warning("chat: bot memory read failed", exc_info=True)
+    if memory_lines:
+        lines.append("【Bot 记忆】")
+        lines.extend(memory_lines)
+    if not lines:
+        yield
+        return
+    lock = _prompt_lock(assistant)
+    with lock:
+        assistant.system_prompt = original + "\n\n" + "\n".join(lines)
+        try:
+            yield
+        finally:
+            assistant.system_prompt = original
 
 
 def _assistant_for(req: "ChatRequest", principal: str) -> JarvisAssistant:
@@ -975,6 +1048,16 @@ def _assistant_for(req: "ChatRequest", principal: str) -> JarvisAssistant:
         # （scope 里不再有别人的 Key）；留作纵深防御：万一将来某条解析路径
         # 又放进了别人的 Key，这里至少留一条审计痕迹，而不是静默用掉。
         audit_key_use(scope, owner, outcome="allowed", source="authorized_share")
+    # P0-6：工作台会话每轮刷新 Bot 上下文——角色行挂会话上供本轮
+    # _bot_prompt 注入；工具名单立即生效（PATCH 改名单后下一条消息即用
+    # 新名单）。无 Bot 会话时 bot_row 为 None，工具不限制、prompt 不变。
+    # 测试替身没有 set_allowed_tools 时跳过（保持旧行为）。
+    bot_row = _bot_row_for_session(req.session_id, principal)
+    assistant.bot_row = bot_row
+    if hasattr(assistant, "set_allowed_tools"):
+        assistant.set_allowed_tools(
+            bot_row.get("tools") if bot_row is not None else None
+        )
     return assistant
 
 
@@ -1495,7 +1578,7 @@ def chat(
 
         # 同一会话串行：两个标签页并发写同一 session 时不能同时改 turn/history。
         with assistant.serialized_turn():
-            with knowledge_prompt(assistant, knowledge), _fewshot_prompt(assistant, fewshot):
+            with knowledge_prompt(assistant, knowledge), _fewshot_prompt(assistant, fewshot), _bot_prompt(assistant, getattr(assistant, "bot_row", None)):
                 _begin_turn(assistant)
                 try:
                     # 一轮 = 一个 meter：provider 每次真实调用都会累加进来（含工具多轮）。
@@ -1708,7 +1791,7 @@ def chat_stream(
                 assistant._presave_user_turn(
                     req.message, attachments=validated_attachments
                 )
-            with knowledge_prompt(assistant, knowledge), _fewshot_prompt(assistant, fewshot):
+            with knowledge_prompt(assistant, knowledge), _fewshot_prompt(assistant, fewshot), _bot_prompt(assistant, getattr(assistant, "bot_row", None)):
                 # 建流前已开轮（turn_prepared）时不能再开一轮；生成器内部仍
                 # 会再授权一次，作为"等锁期间额度被用光"的兜底 —— 那次拒绝
                 # 只能走 done 帧（SSE 已建立，HTTP 状态改不了）。

@@ -28,7 +28,7 @@ import uuid
 from collections import OrderedDict
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Optional
+from typing import Any, Dict, Iterator, List, Optional, Sequence
 
 from .employee import Agent
 from .agent_factory import (
@@ -778,6 +778,47 @@ class JarvisAssistant:
         self._tool_list, tool_prompt, self.tools = _shared_tools(self.profile_principal)
         # system prompt 追加工具描述（提示词约束 + JSON 解析的诚实协议）。
         self.system_prompt = self.system_prompt + tool_prompt
+        # P0-6：工具描述段单独记一份，set_allowed_tools 按 Bot 名单重建它
+        # 时才知道 base 在哪里结束；allowed_tools=None = 不限制（全局默认）。
+        self._tool_prompt = tool_prompt
+        self.allowed_tools: Optional[set] = None
+
+    def set_allowed_tools(self, tool_ids: Optional[Sequence[str]]) -> None:
+        """按 Bot 限制本会话可用工具（P0-6 工具权限）。
+
+        ``None`` = 不限制（沿用全局工具开关）；``[]`` = 一个工具都不许；
+        否则只允许名单里的工具。名单里写工具名（如 ``system_status``）
+        或工具 id（如 ``jarvis.system.status``），两者都认。
+
+        两道闸：① 提示闸——system_prompt 里的工具描述段按名单重建，
+        模型看不到未授权工具；② 执行闸——``_execute_tool`` 对名单外的
+        调用返回 ``forbidden`` 明确拒绝。只在名单变化时重建 prompt；
+        本轮内 knowledge/fewshot 临时追加的恢复逻辑不受影响（它们保存
+        的是调用时的完整 system_prompt）。
+        """
+        normalized = (
+            None if tool_ids is None else {str(item) for item in tool_ids}
+        )
+        if normalized == self.allowed_tools:
+            return
+        self.allowed_tools = normalized
+        old_prompt = getattr(self, "_tool_prompt", "")
+        current = self.system_prompt
+        base = (
+            current[: -len(old_prompt)]
+            if old_prompt and current.endswith(old_prompt)
+            else current
+        )
+        allowed_list = [
+            tool
+            for tool in self._tool_list
+            if normalized is None
+            or tool.name in normalized
+            or tool.tool_id in normalized
+        ]
+        new_prompt = build_tool_prompt(allowed_list)
+        self._tool_prompt = new_prompt
+        self.system_prompt = base + new_prompt
 
     @contextmanager
     def serialized_turn(
@@ -1448,9 +1489,23 @@ class JarvisAssistant:
 
         ``output`` 直接返回 dict/list/scalar，让 SSE 与下游可以按 JSON 解析；
         绝不把 ``str(result.output)`` 的 Python repr 抛给调用方。
+
+        P0-6 工具权限（执行闸）：本会话有 Bot 工具名单时，名单外的工具
+        一律返回 ``forbidden`` 明确拒绝，不执行、不透传给注册表。
         """
         for tool in self._tool_list:
             if tool.name == tool_name:
+                allowed = getattr(self, "allowed_tools", None)
+                if (
+                    allowed is not None
+                    and tool.name not in allowed
+                    and tool.tool_id not in allowed
+                ):
+                    return {
+                        "success": False,
+                        "status": "forbidden",
+                        "error": f"该 Bot 未被授权调用工具: {tool_name}",
+                    }
                 # 工具表是跨会话共享的：``system_status`` 需要看到"当前这一轮"
                 # 的 turn/history，因此把 assistant 放进上下文中，执行完即还原
                 # （保留外层上下文，避免嵌套调用时被清空）。

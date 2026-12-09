@@ -45,6 +45,8 @@ CREATE TABLE IF NOT EXISTS bots (
     accessory TEXT NOT NULL DEFAULT '',
     shape TEXT NOT NULL DEFAULT '',
     model_id TEXT NOT NULL DEFAULT '',
+    system_prompt TEXT NOT NULL DEFAULT '',
+    tools TEXT,
     pinned INTEGER NOT NULL DEFAULT 0,
     hidden INTEGER NOT NULL DEFAULT 0,
     group_id TEXT NOT NULL DEFAULT '',
@@ -91,6 +93,31 @@ CREATE TABLE IF NOT EXISTS jarvis_routines (
 """
 
 
+def _tools_json(value: Any) -> Optional[str]:
+    """Bot tools 字段 → 存库的 JSON 串；None = 不限制。
+
+    接受已解析的列表、JSON 串、None；其余一律按不限制处理，绝不因
+    一个坏值拖垮建 Bot / 同步 / 迁移。
+    """
+    if value is None:
+        return None
+    if isinstance(value, str):
+        if not value.strip():
+            return None
+        try:
+            parsed = json.loads(value)
+        except (ValueError, TypeError):
+            return None
+        return (
+            json.dumps([str(item) for item in parsed], ensure_ascii=False)
+            if isinstance(parsed, list)
+            else None
+        )
+    if isinstance(value, list):
+        return json.dumps([str(item) for item in value], ensure_ascii=False)
+    return None
+
+
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -130,6 +157,22 @@ def _bot_row(row: sqlite3.Row) -> Dict[str, Any]:
     data["avatar_url"] = str(data.get("avatar_url") or "")
     # 同上：老库没有 shape 列时默认空串（未选形状）。
     data["shape"] = str(data.get("shape") or "")
+    # P0-6：独立系统提示词（老库无此列时默认空串，走默认 prompt）。
+    data["system_prompt"] = str(data.get("system_prompt") or "")
+    # P0-6 工具权限：列里存 JSON 列表；NULL/空/损坏 = 不限制（None，
+    # 沿用全局工具开关），区别于显式 []（一个工具都不许）。
+    raw_tools = data.get("tools")
+    parsed_tools = None
+    if isinstance(raw_tools, str) and raw_tools.strip():
+        try:
+            candidate = json.loads(raw_tools)
+        except (ValueError, TypeError):
+            candidate = None
+        if isinstance(candidate, list):
+            parsed_tools = [str(item) for item in candidate]
+    elif isinstance(raw_tools, list):
+        parsed_tools = [str(item) for item in raw_tools]
+    data["tools"] = parsed_tools
     return data
 
 
@@ -230,6 +273,14 @@ class WorkbenchStore:
             # 老库没有 shape 列时补上；已有行默认空串（未选形状），不丢数据。
             if "shape" not in columns:
                 conn.execute("ALTER TABLE bots ADD COLUMN shape TEXT NOT NULL DEFAULT ''")
+            # P0-6：老库没有 system_prompt 列时补上；已有行默认空串
+            # （无独立系统提示词，走默认 prompt），不丢数据。
+            if "system_prompt" not in columns:
+                conn.execute("ALTER TABLE bots ADD COLUMN system_prompt TEXT NOT NULL DEFAULT ''")
+            # P0-6 工具权限：老库没有 tools 列时补上；NULL = 不限制
+            # （沿用全局工具开关），区别于显式 []（一个工具都不许）。
+            if "tools" not in columns:
+                conn.execute("ALTER TABLE bots ADD COLUMN tools TEXT")
             conn.commit()
 
     def avatar_dir(self) -> Path:
@@ -306,9 +357,10 @@ class WorkbenchStore:
             conn.execute(
                 "INSERT INTO bots (id, owner, name, job, personality, idea,"
                 " direction, mood, gender, color, accessory, shape, model_id,"
+                " system_prompt, tools,"
                 " pinned, hidden, group_id, routines, order_index,"
                 " avatar_url, probation, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?,"
-                " ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     bot_id,
                     owner,
@@ -323,6 +375,8 @@ class WorkbenchStore:
                     str(fields.get("accessory") or ""),
                     str(fields.get("shape") or ""),
                     str(fields.get("model_id") or ""),
+                    str(fields.get("system_prompt") or ""),
+                    _tools_json(fields.get("tools")),
                     1 if fields.get("pinned") else 0,
                     1 if fields.get("hidden") else 0,
                     str(fields.get("group_id") or ""),
@@ -374,7 +428,8 @@ class WorkbenchStore:
     ) -> Optional[Dict[str, Any]]:
         allowed = {
             "name", "job", "personality", "idea", "direction", "mood",
-            "gender", "color", "accessory", "shape", "model_id", "group_id",
+            "gender", "color", "accessory", "shape", "model_id",
+            "system_prompt", "group_id",
         }
         sets: List[str] = []
         values: List[Any] = []
@@ -390,6 +445,17 @@ class WorkbenchStore:
             sets.append("routines = ?")
             values.append(
                 json.dumps(list(patch["routines"]), ensure_ascii=False)
+            )
+        # P0-6 工具权限：显式 null = 清回不限制（NULL），显式 [] = 一个
+        # 工具都不许；与 routines 不同，这里 None 也有含义，不能跳过。
+        if "tools" in patch:
+            sets.append("tools = ?")
+            values.append(
+                None
+                if patch["tools"] is None
+                else json.dumps(
+                    [str(item) for item in patch["tools"]], ensure_ascii=False
+                )
             )
         if "order_index" in patch and patch["order_index"] is not None:
             sets.append("order_index = ?")
@@ -580,15 +646,17 @@ class WorkbenchStore:
             conn.execute(
                 "INSERT INTO bots (id, owner, name, job, personality, idea,"
                 " direction, mood, gender, color, accessory, shape, model_id,"
+                " system_prompt, tools,"
                 " pinned, hidden, group_id, routines, order_index,"
                 " avatar_url, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?,"
-                " ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                " ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
                 " ON CONFLICT(id) DO UPDATE SET owner=excluded.owner,"
                 " name=excluded.name, job=excluded.job, personality=excluded.personality,"
                 " idea=excluded.idea, direction=excluded.direction, mood=excluded.mood,"
                 " gender=excluded.gender, color=excluded.color,"
                 " accessory=excluded.accessory, shape=excluded.shape,"
                 " model_id=excluded.model_id,"
+                " system_prompt=excluded.system_prompt, tools=excluded.tools,"
                 " pinned=excluded.pinned, hidden=excluded.hidden,"
                 " group_id=excluded.group_id, routines=excluded.routines,"
                 " order_index=excluded.order_index, updated_at=excluded.updated_at",
@@ -606,6 +674,8 @@ class WorkbenchStore:
                     str(row.get("accessory") or ""),
                     str(row.get("shape") or ""),
                     str(row.get("model_id") or ""),
+                    str(row.get("system_prompt") or ""),
+                    _tools_json(row.get("tools")),
                     1 if row.get("pinned") else 0,
                     1 if row.get("hidden") else 0,
                     str(row.get("group_id") or ""),
@@ -910,7 +980,8 @@ class WorkbenchStore:
                 merged = _bot_row(_existing) if _existing is not None else {}
                 for _key in (
                     "name", "job", "personality", "idea", "direction", "mood",
-                    "gender", "color", "accessory", "shape", "model_id", "pinned",
+                    "gender", "color", "accessory", "shape", "model_id",
+                    "system_prompt", "tools", "pinned",
                     "hidden", "group_id", "routines", "order_index", "avatar_url",
                     "created_at",
                 ):
@@ -919,15 +990,18 @@ class WorkbenchStore:
                 conn.execute(
                     "INSERT INTO bots (id, owner, name, job, personality, idea,"
                     " direction, mood, gender, color, accessory, shape, model_id,"
+                    " system_prompt, tools,"
                     " pinned, hidden, group_id, routines, order_index,"
-                    " avatar_url, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?,"
-                    " ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                    " avatar_url, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?,"
+                    " ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
                     " ON CONFLICT(id) DO UPDATE SET name = excluded.name,"
                     " job = excluded.job, personality = excluded.personality,"
                     " idea = excluded.idea, direction = excluded.direction,"
                     " mood = excluded.mood, gender = excluded.gender,"
                     " color = excluded.color, accessory = excluded.accessory,"
                     " shape = excluded.shape, model_id = excluded.model_id,"
+                    " system_prompt = excluded.system_prompt,"
+                    " tools = excluded.tools,"
                     " pinned = excluded.pinned,"
                     " hidden = excluded.hidden, group_id = excluded.group_id,"
                     " routines = excluded.routines,"
@@ -949,6 +1023,8 @@ class WorkbenchStore:
                         str(merged.get("accessory") or ""),
                         str(merged.get("shape") or ""),
                         str(merged.get("model_id") or ""),
+                        str(merged.get("system_prompt") or ""),
+                        _tools_json(merged.get("tools")),
                         1 if merged.get("pinned") else 0,
                         1 if merged.get("hidden") else 0,
                         str(merged.get("group_id") or ""),
