@@ -328,7 +328,22 @@ def _ensure_identity_integrity_key() -> bool:
     return True
 
 
+def _ensure_default_data_dir() -> None:
+    """启动默认导出 ``JARVIS_DATA_DIR``（P0-8）。
+
+    未显式设置时指向平台默认用户数据目录（与身份密钥自举同一口径），
+    让 ``resolve_store_path`` 的全部存储一致落盘、仓库根不再是默认落盘
+    位置。已显式设置时不动；只写本进程环境变量，不改用户机器配置。
+    """
+    if (os.environ.get("JARVIS_DATA_DIR") or "").strip():
+        return
+    from ..common.integrity_key import resolve_data_dir
+
+    os.environ["JARVIS_DATA_DIR"] = str(resolve_data_dir())
+
+
 def main() -> int:
+    _ensure_default_data_dir()
     host, requested_port = resolve_bind()
 
     # 身份签名密钥自供给（P1-1）：必须在 _run 建 app、身份内核加载注册表

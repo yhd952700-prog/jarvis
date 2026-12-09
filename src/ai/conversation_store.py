@@ -17,6 +17,7 @@ import json
 import logging
 import os
 import re
+import shutil
 import sqlite3
 import threading
 import time
@@ -25,6 +26,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from ..common.atomic_write import describe_storage_failure, is_database_busy
 from ..common.data_paths import resolve_store_path
+from ..common.env_compat import platform_data_dir
 from ..common.sqlite_no_mmap import apply_no_mmap
 from .observability import observe
 from .audit import audited
@@ -69,16 +71,50 @@ _CONVERSATION_LOCK_RETRY_BASE_SECONDS = 1.5
 
 
 def _default_db_path() -> str:
-    """会话库落盘路径：``CONVERSATION_DB_PATH`` > ``JARVIS_DATA_DIR`` > 历史默认。
+    """会话库落盘路径：``CONVERSATION_DB_PATH`` > ``JARVIS_DATA_DIR`` > 用户数据目录。
+
+    P0-8：仓库根不再是默认落盘位置。未显式设置时落到平台用户数据目录
+    （``platform_data_dir()/conversation_store.db``，与身份密钥、其余
+    存储同一套口径）；仓库根旧库由 ``_adopt_legacy_db`` 一次性领养。
 
     必须按调用时求值：测试/隔离脚本常常在模块导入之后才设置环境变量，若在
     导入期算成常量，再设 ``JARVIS_DATA_DIR`` 也回不到数据目录。
     """
     return resolve_store_path(
         "conversation_store.db",
-        _LEGACY_DB_PATH,
+        platform_data_dir() / "conversation_store.db",
         env_var="CONVERSATION_DB_PATH",
     )
+
+
+def _adopt_legacy_db(new_path: str) -> None:
+    """仓库根旧库一次性领养（P0-8 迁移保留原有数据）。
+
+    只有新位置无库、仓库根有旧库时才复制（copy2，保留时间戳）；新位置
+    已有库时不碰，旧文件留作备份不删除。复制失败只记日志、不阻断启动
+    （新库空建，旧数据仍在原处可手工取回）。
+    """
+    if os.path.exists(new_path):
+        return
+    legacy = _LEGACY_DB_PATH
+    if os.path.abspath(new_path) == os.path.abspath(legacy):
+        return
+    if not os.path.isfile(legacy):
+        return
+    try:
+        os.makedirs(os.path.dirname(os.path.abspath(new_path)), exist_ok=True)
+        shutil.copy2(legacy, new_path)
+        logger.info(
+            "conversation store migrated from legacy repo-root DB: %s -> %s",
+            legacy,
+            new_path,
+        )
+    except OSError:
+        logger.warning(
+            "conversation store legacy adoption failed; starting fresh at %s",
+            new_path,
+            exc_info=True,
+        )
 
 
 DEFAULT_DB_PATH = _default_db_path()
@@ -210,6 +246,7 @@ class ConversationStore:
     """
 
     def __init__(self, db_path: Optional[str] = None) -> None:
+        explicit = db_path is not None
         self._db_path = db_path or _default_db_path()
         self._lock = threading.RLock()
         self._conn: Optional[sqlite3.Connection] = None
@@ -217,6 +254,9 @@ class ConversationStore:
         self._fts_available = False
         self._fts_mode = "unavailable"
         self._fts_error = ""
+        # P0-8：默认路径首次建库时领养仓库根旧库（显式传路径的不动）。
+        if not explicit:
+            _adopt_legacy_db(self._db_path)
         self._init_db()
 
     @property

@@ -860,6 +860,12 @@ def _run_diagnose() -> int:
 
 
 def main() -> int:
+    # P0-8：启动默认导出 JARVIS_DATA_DIR（与 src/gateway/__main__.py 同口径）。
+    # 未显式设置时指向平台默认用户数据目录，仓库根不再是默认落盘位置。
+    if not (os.environ.get("JARVIS_DATA_DIR") or "").strip():
+        from src.common.integrity_key import resolve_data_dir
+
+        os.environ["JARVIS_DATA_DIR"] = str(resolve_data_dir())
     parser = argparse.ArgumentParser(description="启动贾维斯：FastAPI 网关 + 控制台")
     parser.add_argument(
         "--host",
