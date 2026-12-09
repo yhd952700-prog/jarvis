@@ -11,11 +11,8 @@
      jarvis-future-theme.js inject it once, guarded). It never rebuilds
      or touches the wb dist bundle.
    - Language: localStorage "jarvis.lang.v1" (same style as
-     jarvis.theme.mode.v1). Default follows the browser language:
-     en-* -> English, anything else -> Chinese (the shell's native
-     language). The switch button flips the stored value and reloads,
-     exactly like the future/classic theme switch, so switching back
-     to Chinese restores the shell's original copy untouched.
+     jarvis.theme.mode.v1). Default is Chinese (Wave 2 P1-6: 默认中文；
+     已存选择仍优先，切换按钮仍可切英文）。
    - In English mode a MutationObserver re-applies translation after
      every DOM change, so dynamically rendered surfaces (approval
      cards, chat rows, toasts) are followed. Matching is exact
@@ -351,8 +348,8 @@
       var saved = localStorage.getItem(LANG_KEY);
       if (saved === "en" || saved === "zh") return saved;
     } catch (e) {}
-    var nav = (navigator.language || navigator.userLanguage || "").toLowerCase();
-    return nav.indexOf("en") === 0 ? "en" : "zh";
+    /* Wave 2 P1-6：默认中文（不再跟浏览器语言走英文）。 */
+    return "zh";
   }
   var LANG = resolveLang();
   window.JARVIS_LANG = LANG;
@@ -402,12 +399,17 @@
       "border-radius:999px;border:1px solid rgba(140,160,190,.45);background:transparent;" +
       "color:inherit;cursor:pointer;white-space:nowrap}" +
       ".ji18n-switch:hover{border-color:rgba(140,160,190,.9)}" +
-      ".ji18n-switch-login{position:fixed;top:14px;right:16px;z-index:9999;" +
+      ".ji18n-switch-login{position:fixed;top:14px;right:16px;z-index:30;" +
       "background:rgba(20,26,38,.85);color:#e8eef7}" +
       /* R5 Fix-C (B-17 ①): 未来主题工作台右栏 324px 玻璃面板顶栏
          （数据 / 我的空间页签）会被右上角 fixed 开关盖住右缘；桌面
          宽度下把开关左移到面板左侧，登录页与子页面（无 .wb-shell）
-         保持右上角不动。 */
+         保持右上角不动。
+         Wave 2 (P1-10)：浮动开关 z-index 由 9999 降为 30——它在登录/
+         首启时创建后一直留在右上角（R1 G6），工作台上会盖住抽屉
+         （z-60）、弹窗（z-50）、移动端详情（z-40）的关闭按钮，
+         实测盖住审批抽屉 × 致其无法点关；30 仍高于页面常规内容，
+         登录页无上述浮层故可见性不受影响。 */
       "@media (min-width:1100px){body.jf-on:has(.wb-shell) .ji18n-switch-login{right:340px}}";
     document.head.appendChild(st);
   }

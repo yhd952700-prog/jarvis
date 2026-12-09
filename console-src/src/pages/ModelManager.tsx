@@ -1,8 +1,8 @@
 import React, {useState} from "react";
 import {useApi,api} from "../lib/api";
-import {States,DataView,Actions} from "../lib/ui";
+import {States,DataView,Actions,type ActionItem} from "../lib/ui";
 import BotModelPicker from "../components/BotModelPicker";
-const GET=['/v1/models', '/v1/models/presets']; const ACTS:[string,string,string][]=[['发现模型', 'POST', '/v1/models/discover'], ['测试模型', 'POST', '/v1/models/test']];
+const GET=['/v1/models', '/v1/models/presets']; const ACTS:ActionItem[]=[['发现模型', 'POST', '/v1/models/discover', [{key:'provider',label:'提供方',placeholder:'如 deepseek / openai / ollama',required:true},{key:'base_url',label:'自定义端点（可选）',placeholder:'留空用默认端点'}]], ['测试模型', 'POST', '/v1/models/test', [{key:'provider',label:'提供方',placeholder:'如 deepseek',required:true},{key:'model',label:'模型名',placeholder:'如 deepseek-chat',required:true},{key:'base_url',label:'自定义端点（可选）',placeholder:'留空用默认端点'}]]];
 /* C-1613: 本地模型缺失是显式降级态 —— Ollama 在跑、零模型时页面必须明说，
    不静默、不把用户引向手填模型名死路。数据来自 GET /v1/models/local
    （与敏感任务同一探针口径）；只在 reason 为 local_model_missing 时渲染，

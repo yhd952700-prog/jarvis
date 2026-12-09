@@ -43,6 +43,10 @@ export const SESSION_LOCAL_KEY = "jarvis.session";
 export const SESSION_TAB_KEY = "jarvis.session.tab";
 export const LAST_PRINCIPAL_KEY = "jarvis.last_principal";
 export const TOKEN_HEADER = "X-Jarvis-Token";
+// Wave 2（登录接线）：登录的 client 不再硬编码 'web'——用 E0 的
+// detectClient()（lib/mode.ts）按实发：桌面壳 'desktop'、窄屏 'mobile'、
+// 其余 'web'。selfRegister 不发 client（后端无此字段，E1 已定）。
+import { detectClient } from "./lib/mode";
 export const CLIENT = "web";
 // 前端声明的 client 词表，与网关 src/gateway/auth.py 的 CLIENT_MODES
 // ("desktop", "web", "mobile") 保持一致；两侧由
@@ -153,7 +157,8 @@ export async function login(principal: string, secret: string): Promise<Session>
   const res = await fetch("/v1/auth/login", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ principal, secret, client: CLIENT }),
+    // Wave 2：client 按 detectClient() 实发（desktop/web/mobile），不再硬编码 'web'。
+    body: JSON.stringify({ principal, secret, client: detectClient() }),
   });
   if (!res.ok) {
     throw new AuthError(res.status, await errorMessage(res, "登录未成功，请检查账号和密码后再试。"));
@@ -186,7 +191,7 @@ export async function adoptToken(token: string, refreshToken: string | null = nu
     scope: a.scope ?? null,
     permissions: Array.isArray(a.permissions) ? a.permissions : [],
     expiresAt: Number(a.expires_at ?? 0),
-    client: CLIENT,
+    client: detectClient(),
     isRoot: a.is_root === true,
     isOwner: a.is_owner === true || a.is_root === true,
     canRotateRecovery: a.can_rotate_recovery === true,
