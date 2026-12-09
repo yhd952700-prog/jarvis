@@ -824,20 +824,43 @@ def _distill_fewshot_block(
         logger.warning("distill few-shot build failed", exc_info=True)
         return unused
 
-def _bot_model_for_session(session_id: Optional[str]) -> Optional[str]:
+def _bot_model_for_session(
+    session_id: Optional[str], principal: Optional[str] = None
+) -> Optional[str]:
     """工作台会话所属 Bot 的专用模型 id（B11）；无 Bot 会话 / 未设置时 None。
 
-    只读员工库原始 JSON，不构造 Employee——热路径上不许把 agent 池与
-    记忆管理器（mem0 导入）带进每轮聊天。读库失败时返回 None（回落全局
-    默认），绝不让一次模型查询失败拖垮整轮聊天。
+    唯一事实源是 workbench store 的 bots 表 ``model_id``（P0-5）——
+    不再读 JSON 员工库 ``EmployeeStore().get_model(bot_id)``：workbench
+    全程不同步 EmployeeStore，且 ``bot-<uuid>`` 不可能命中以名字为键的
+    员工库，所以旧读法下 Bot 选模型改了白改。
+
+    可见性与 workbench 列表同口径（本人 + 其子树）；读库失败时返回 None
+    （回落全局默认），绝不让一次模型查询失败拖垮整轮聊天。模型 id 本身
+    不是秘密，Key 授权仍由调用方 ``key_scope`` 把关。
     """
     bot_id = _workbench_bot_id(session_id)
     if not bot_id:
         return None
     try:
-        from ..ai.employee_store import EmployeeStore
+        from ..kernels.identity import get_identity_manager
+        from ..workbench.store import get_workbench_store
 
-        return EmployeeStore().get_model(bot_id)
+        store = get_workbench_store()
+        principals: List[str] = []
+        if principal:
+            try:
+                principals = list(
+                    get_identity_manager().subtree_principals(principal)
+                )
+            except Exception:  # noqa: BLE001 - 身份未就绪时只认本人
+                principals = [principal]
+        bot = store.get_bot(principals, bot_id) if principals else None
+        if bot is None:
+            owner = store.get_bot_owner(bot_id)
+            if owner:
+                bot = store.get_bot([owner], bot_id)
+        model_id = str((bot or {}).get("model_id") or "").strip()
+        return model_id or None
     except Exception:  # noqa: BLE001 - 查不到就回落默认，不拖垮聊天
         logger.warning("chat: bot model lookup failed for %s", bot_id, exc_info=True)
         return None
@@ -851,7 +874,7 @@ def _assistant_for(req: "ChatRequest", principal: str) -> JarvisAssistant:
     普通会话没有归属 Bot，直接走全局默认。
     """
     scope = key_scope_for(principal=principal)
-    effective_model_id = req.model_id or _bot_model_for_session(req.session_id)
+    effective_model_id = req.model_id or _bot_model_for_session(req.session_id, principal)
     effective_req = (
         req
         if effective_model_id == req.model_id
@@ -888,7 +911,7 @@ def _assistant_for(req: "ChatRequest", principal: str) -> JarvisAssistant:
                 "auto_pick failed; falling back to default routing", exc_info=True
             )
             auto_pick_info = None
-            effective_model_id = req.model_id or _bot_model_for_session(req.session_id)
+            effective_model_id = req.model_id or _bot_model_for_session(req.session_id, principal)
     try:
         assistant = get_assistant(
             effective_req.session_id, principal, effective_model_id, key_scope=scope,
