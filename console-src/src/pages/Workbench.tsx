@@ -4,7 +4,7 @@ import UsageFigure from "../components/UsageFigure";
 import HealthBar from "../components/HealthBar";
 /* G5 (A10) 共享话题入口：组件在 ../components/SharedThread（本文件只加
    导航 + 条件渲染，不动聊天主逻辑）。 */
-import SharedThread from "../components/SharedThread";
+import SharedThread from "../components/SharedThread";import DesktopDownloadLink from "../components/DesktopDownloadLink";
 export const NAV_RECEIPT_KEY="jarvis.chatnav.receipt.v1";
 /* Fix-A (R4): tries 胶囊——文本取注册表 chat_hint 集（35/G5/G6 裁定），
    点按一次发送到位（填入并发送，3 秒内发送成功）。 */
@@ -118,7 +118,7 @@ export default function Workbench(){
    </div>
    <div className="wb-spaces">{spaces.map((s:any,i:number)=><div key={i} className="wb-spaces-item">{s.name||"我的空间"}</div>)}</div>
    <nav className="wb-rail-nav"><a href="#/p/approvals">审批中心</a><a href="#/p/routines">例行程序</a><a href="#/p/usage">用量与成本</a><a href="#/p/verification">验证交付</a><a href="#/p/inbox">收件箱</a><a href="#/p/shared-thread" onClick={(e)=>{e.preventDefault();setSharedOpen(true)}}>共享话题</a></nav></div>
-   <div className="wb-rail-bottom"><UsageFigure/><HealthBar/><div className="wb-boss-card" id="boss-hub"/><button className="wb-quiet-btn" onClick={()=>{const next=theme==="future"?"classic":"future";setTheme(next);setThemeState(next)}}>{theme==="future"?"切换经典外观":"切换未来外观"}</button><button className="wb-quiet-btn" onClick={()=>location.hash="#/p/settings"}>设置</button><button className="wb-quiet-btn" onClick={()=>window.print()}>打印</button></div></aside>
+   <div className="wb-rail-bottom"><UsageFigure/><HealthBar/><div className="wb-boss-card" id="boss-hub"/><button className="wb-quiet-btn" onClick={()=>{const next=theme==="future"?"classic":"future";setTheme(next);setThemeState(next)}}>{theme==="future"?"切换经典外观":"切换未来外观"}</button><button className="wb-quiet-btn" onClick={()=>location.hash="#/p/settings"}>设置</button><button className="wb-quiet-btn" onClick={()=>window.print()}>打印</button><DesktopDownloadLink/></div></aside>
   {/* G5 (A10)：共享话题为条件渲染——打开时主区为 SharedThread，否则为聊天。 */}
   <main className="wb-main">{sharedOpen?<SharedThread onClose={()=>setSharedOpen(false)}/>:<div className="wb-chat"><div className="wb-chat-head"><span className="wb-chat-title">{sel?sel.name:"贾维斯"}</span><span className="wb-chat-status">在线</span>{sel&&<button className="wb-quiet-btn" onClick={toggleDetail}>{detailOpen?"收起详情":"查看详情"}</button>}</div>
    <div className="wb-chat-list" ref={listRef}>{(histHasMore||histLoading)&&<div ref={topSentinelRef} className="wb-load-more">{histLoading?<span role="status">正在加载…</span>:<button type="button" className="wb-quiet-btn" onClick={()=>loadHistory(histRef.current.offset)}>加载更多</button>}</div>}<div className="wb-intro wb-first-open"><p>欢迎使用贾维斯。直接在下方输入你想办的事即可。</p><button className="wb-quiet-btn">知道了</button></div>

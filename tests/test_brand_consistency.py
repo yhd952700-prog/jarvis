@@ -115,7 +115,9 @@ def test_static_shells_use_the_lockup():
 
 
 def test_mobile_nav_points_at_butler():
-    root = REPO / "apps" / "console" / "console" / "src"
+    # wb 代控制台源码正典（旧 os 前端已删）：导航键表在 lib/nav.ts，
+    # 底栏组件在 components/MobileNav.tsx，样式在 styles.css。
+    root = REPO / "console-src" / "src"
     nav = _read(root / "lib" / "nav.ts")
     assert "export const MOBILE_NAV_KEYS = [" in nav
     assert "  'butler'," in nav
@@ -123,13 +125,13 @@ def test_mobile_nav_points_at_butler():
     assert "if (keys.length >= 7) break" in nav
     assert "return keys.slice(0, 7)" in nav
 
-    shell = _read(root / "components" / "Shell.tsx")
+    shell = _read(root / "components" / "MobileNav.tsx")
     assert "item.key === 'butler'" in shell
     # 2026-11-12 G 组：底栏/侧栏的贾维斯入口不再写死名字，跟着可改名配置
     # （`lib/workspaceName.ts` 的 store）走；出厂默认仍是贾维斯（见 nav.ts）。
     assert "workspaceName.name_zh" in shell
 
-    css = _read(root / "os.css")
+    css = _read(root / "styles.css")
     assert "[data-key='butler']" in css
     assert "[data-key='workbench']" not in css
 
