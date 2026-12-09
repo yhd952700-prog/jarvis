@@ -28,4 +28,43 @@ function scalarText(k:string,v:unknown):string{if(typeof v==="boolean")return v?
 function KvRows({obj,depth}:{obj:Record<string,unknown>;depth:number}){const entries=Object.entries(obj).filter(([k,v])=>!isInternalKey(k)&&!isInternalValue(k,v)&&v!==null&&v!==undefined);if(!entries.length)return <EmptyState text="没有可显示的内容。"/>;return <dl className="wb-kv">{entries.map(([k,v])=><div key={k} className="wb-kv-row"><dt>{humanKey(k)}</dt><dd>{typeof v==="object"?<DataNode data={v} depth={depth+1}/>:scalarText(k,v)}</dd></div>)}</dl>}
 function DataNode({data,depth}:{data:unknown;depth:number}){if(data==null)return null;if(Array.isArray(data)){if(!data.length)return <EmptyState/>;return <div className="wb-page-list">{data.map((x,i)=><article key={i} className="wb-result-card">{typeof x==="object"&&x!==null?<KvRows obj={x as Record<string,unknown>} depth={depth}/>:<p>{scalarText("",x)}</p>}</article>)}</div>}if(typeof data==="object"){if(depth>3)return <p>共 {Object.keys(data as object).length} 项（展开请看详情）。</p>;return <article className="wb-result-card"><KvRows obj={data as Record<string,unknown>} depth={depth}/></article>}return <article className="wb-result-card"><p>{scalarText("",data)}</p></article>}
 export function DataView({data}:{data:unknown}){return <DataNode data={data} depth={0}/>}
-export function Actions({items}:{items:[string,string,string][]}){const [msg,setMsg]=React.useState("");return <div className="wb-page-actions">{items.map(([label,m,path])=><button key={label+path} className="wb-primary-btn" onClick={async()=>{try{await import("./api").then(s=>s.act(m,path));setMsg(label+"已提交")}catch(e){setMsg(label+"未成功，请稍后重试")}}}>{label}</button>)}<span role="status">{msg}</span></div>}
+/* Wave 2（422 修）：ACTS 按钮不再一律发 {}——需要必填字段的端点改为
+   行内小表单，先填字段再发；无字段的按钮保持原样（act 发 {}）。
+   字段形：{key, label, placeholder?, type?('text'|'password'|'checkbox'), required?}。
+   修的 7 项（E1 裁定记录）：Allowlist 新增/回滚、Members 新建成员、
+   ModelManager 发现/测试模型、MyAccountSecurity 关闭两步验证、MyEmployees 新建员工。 */
+export type ActionField={key:string;label:string;placeholder?:string;type?:string;required?:boolean};
+export type ActionItem=[string,string,string,ActionField[]?];
+export function Actions({items}:{items:ActionItem[]}){
+ const [msg,setMsg]=React.useState("");
+ const [open,setOpen]=React.useState<Record<string,boolean>>({});
+ const [vals,setVals]=React.useState<Record<string,Record<string,string|boolean>>>({});
+ async function submit(label:string,m:string,path:string,fields?:ActionField[]){
+  const v=vals[label+path]||{};
+  const body:Record<string,unknown>={};
+  for(const f of fields||[]){
+   const raw=v[f.key];
+   if(f.type==="checkbox"){body[f.key]=raw===true;continue}
+   const s=typeof raw==="string"?raw.trim():"";
+   if(!s){if(f.required){setMsg(label+"：请先填“"+f.label+"”。");return}continue}
+   body[f.key]=s;
+  }
+  try{
+   const {api}=await import("./api");
+   await api(path,{method:m,body:JSON.stringify(body)});
+   setMsg(label+"已提交");
+  }catch(e){setMsg(label+"未成功，请稍后重试")}
+ }
+ return <div className="wb-page-actions">{items.map(([label,m,path,fields])=>{
+  if(!fields||!fields.length)
+   return <button key={label+path} className="wb-primary-btn" onClick={async()=>{try{await import("./api").then(s=>s.act(m,path));setMsg(label+"已提交")}catch(e){setMsg(label+"未成功，请稍后重试")}}}>{label}</button>;
+  const key=label+path;const isOpen=!!open[key];const v=vals[key]||{};
+  return <span key={key} className="wb-act-form">
+   <button type="button" className="wb-primary-btn" onClick={()=>setOpen(o=>({...o,[key]:!isOpen}))}>{label}</button>
+   {isOpen&&<span className="wb-act-fields" role="group" aria-label={label}>
+    {fields.map(f=>f.type==="checkbox"
+     ?<label key={f.key} className="wb-act-check"><input type="checkbox" checked={v[f.key]===true} onChange={e=>setVals(o=>({...o,[key]:{...v,[f.key]:e.target.checked}}))}/>{f.label}</label>
+     :<label key={f.key} className="wb-act-field">{f.label}<input type={f.type||"text"} value={typeof v[f.key]==="string"?String(v[f.key]):""} placeholder={f.placeholder||""} onChange={e=>setVals(o=>({...o,[key]:{...v,[f.key]:e.target.value}}))}/></label>)}
+    <button type="button" className="wb-primary-btn" onClick={()=>submit(label,m,path,fields)}>提交</button>
+   </span>}
+  </span>})}<span role="status">{msg}</span></div>}

@@ -793,13 +793,9 @@
   });
 
   /* ================= G8: future wide-desktop status strip =================
-     G1 的 UsageFigure / HealthBar 挂在 .wb-rail-bottom 里；未来主题桌面
-     >=1100px 时 .wb-rail 被 display:none 藏掉（A6/B15 在未来桌面不可见）。
-     本节只在 jf-on 且视口 >=1100px 时把两个已渲染的节点移入新建的
-     #jf-rail-strip（.wb-shell 内、中央舞台顶部）；移动节点不复制——React
-     的轮询与状态更新跟节点走，数值保持实时。窄屏/经典主题时移回
-     .wb-rail-bottom 原位（Boss 卡之前），经典布局零改动。resize 去抖 +
-     ensureAll() 每次 tick 复核，SPA 重渲染后也能重移。 */
+     G1 的 UsageFigure / HealthBar 挂在 .wb-rail-bottom 里；P0-1 (Wave 2) 后
+     未来主题桌面 >=1100px 时 .wb-rail 改为左侧玻璃面板（不再 display:none），
+     两数字仍按本节移入 #jf-rail-strip（.wb-shell 内、中央舞台顶部）。 */
   var RAIL_STRIP_MIN = 1100;
   var railStripResizeTimer = null;
   function railStripActive() {

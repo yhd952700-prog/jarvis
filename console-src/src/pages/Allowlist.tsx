@@ -1,6 +1,6 @@
 import React from "react";
 import {useApi} from "../lib/api";
-import {States,DataView,Actions} from "../lib/ui";
-const GET=['/v1/owner/host-command/allowlist']; const ACTS:[string,string,string][]=[['新增允许项', 'POST', '/v1/owner/host-command/allowlist'], ['回滚', 'POST', '/v1/owner/host-command/allowlist/rollback']];
+import {States,DataView,Actions,type ActionItem} from "../lib/ui";
+const GET=['/v1/owner/host-command/allowlist']; const ACTS:ActionItem[]=[['新增允许项', 'POST', '/v1/owner/host-command/allowlist', [{key:'capability_id',label:'条目 ID',placeholder:'如 git-status',required:true},{key:'program',label:'程序名',placeholder:'如 git',required:true},{key:'description',label:'说明',placeholder:'这条是干什么的'},{key:'confirm',label:'我确认新增此条目',type:'checkbox'}]], ['回滚', 'POST', '/v1/owner/host-command/allowlist/rollback', [{key:'version',label:'旧版本',placeholder:'旧版本文件名',required:true},{key:'confirm',label:'我确认回滚到该版本',type:'checkbox'}]]];
 export default function Allowlist(){const primary=useApi(GET[0]);const rest=GET.slice(1);return <section className="wb-page wb-page-allowlist" data-page="Allowlist"><h1>主机命令白名单</h1><States loading={primary.loading} error={primary.error} empty={!primary.loading&&!primary.error&&primary.data==null}/><DataView data={primary.data}/>{rest.map(p=><Extra key={p} path={p}/>)}<Actions items={ACTS}/></section>}
 function Extra({path}:{path:string}){const q=useApi(path);if(q.loading)return <div className="wb-empty" role="status">正在加载…</div>;if(q.error)return <div className="wb-notice" role="alert">{q.error}</div>;return <DataView data={q.data}/>}

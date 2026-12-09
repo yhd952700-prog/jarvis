@@ -15,7 +15,7 @@ export default function IdleLock({principal,onUnlocked,onLogout}:{principal:stri
  async function logout(){try{await fetch("/v1/auth/logout",{method:"POST",headers:authHeaders({"Content-Type":"application/json"})})}catch{}clearSession();onLogout()}
  return <div className="os-lock" role="dialog" aria-modal="true" aria-labelledby="os-lock-title">
   <div className="os-lock-card">
-   <img src="/xiaotie-nobg.webp" alt="小铁" width={48}/>
+   <img src="/jarvis-soft-companion-icon.png" alt="JARVIS 吉祥物" width={48}/>
    <h1 id="os-lock-title">会话已锁定</h1>
    <p className="os-lock-sub">离开太久了，请重新认证后继续。{principal?`当前账号：${principal}`:""}</p>
    <div className="os-field"><label htmlFor="lock-password">密码</label><input id="lock-password" type="password" value={secret} onChange={e=>setSecret(e.target.value)} autoComplete="current-password" onKeyDown={e=>{if(e.key==="Enter"&&!busy)submit()}}/></div>

@@ -1,5 +1,6 @@
 import React from "react";
 import {useApi,api} from "../lib/api";
+import {authHeaders} from "../auth";
 import {getIdleLockStatus,loadSession,lockNow,setIdleLockTimeout} from "../auth";
 import {States,DataView} from "../lib/ui";
 import {TimezoneForm} from "./TimezoneForm";
@@ -20,19 +21,45 @@ function IdleLockSection(){
  </select><button className="wb-primary-btn" onClick={lock}>立即锁定</button><span role="status">{msg2}</span></div>:<p>仅机主可修改闲置超时。</p>}
  </>}
  </section>}
+/* P1-9（Wave 2）：系统设置聚合页——一次打开可见模型 Key、日志、用量、
+   账号四项。Key 只显示“是否已配 / 加密姿态”，绝不显示明文；四项均链到
+   对应详情页（第三层系统管理，不放首页）。 */
+function SettingsOverview(){
+ const models=useApi("/v1/models"); const logs=useApi("/v1/settings/logs");
+ const usage=useApi("/v1/a2a/usage/caps"); const me=useApi("/v1/auth/me");
+ const m:any=models.data; const l:any=logs.data; const a:any=me.data;
+ const def=m&&Array.isArray(m.models)?m.models.find((x:any)=>x.id===m.default_id||x.model===m.default_id||x.name===m.default_id):null;
+ const enc=m?.encryption;
+ const fmtBytes=(n:number)=>n>=1073741824?(n/1073741824).toFixed(1)+" GB":n>=1048576?(n/1048576).toFixed(0)+" MB":n>=1024?(n/1024).toFixed(0)+" KB":String(n)+" 字节";
+ return <section className="wb-settings-overview" aria-label="系统设置总览"><h2>总览</h2><div className="wb-overview-grid">
+  <div className="wb-overview-cell"><h3>模型 Key</h3>{models.loading?<p role="status">正在加载…</p>:models.error?<p className="wb-notice" role="alert">{models.error}</p>:<><p>已配置 {m?.count??0} 个模型{def?`（默认：${def.display_name||def.model||def.name}）`:""}</p><p>密钥存储：{enc?(enc.protection||enc.source||"未知"):"未知"}（Key 不在此显示明文）</p></>}<p><a href="#/p/ModelManager">去模型管理</a></p></div>
+  <div className="wb-overview-cell"><h3>日志</h3>{logs.loading?<p role="status">正在加载…</p>:logs.error?<p className="wb-notice" role="alert">{logs.error}</p>:<><p>保留 {l?.retention_days??"—"} 天，上限 {typeof l?.max_total_bytes==="number"?fmtBytes(l.max_total_bytes):"—"}</p><p>当前日志 {typeof l?.total_bytes==="number"?fmtBytes(l.total_bytes):"—"}</p></>}<p><a href="#/p/SystemDiagnostics">去系统状态</a></p></div>
+  <div className="wb-overview-cell"><h3>用量</h3>{usage.loading?<p role="status">正在加载…</p>:usage.error?<p className="wb-notice" role="alert">{usage.error}</p>:<DataView data={usage.data}/>}<p><a href="#/p/usage">去用量与成本</a></p></div>
+  <div className="wb-overview-cell"><h3>账号</h3>{me.loading?<p role="status">正在加载…</p>:me.error?<p className="wb-notice" role="alert">{me.error}</p>:<><p>{a?.display_name||a?.principal||"—"}{a?.principal&&a?.display_name?`（${a.principal}）`:""}</p><p>{a?.is_owner?"机主账号":a?.is_root?"根账号":"成员账号"}</p></>}<p><a href="#/p/MyAccountSecurity">去账号与安全</a></p></div>
+ </div></section>}
 export default function Settings(){
  const s=useApi("/v1/a2a/settings"); const wake=useApi("/v1/voice/wake/status"); const voice=useApi("/v1/voice/settings");
  const up=useApi("/v1/upgrade/status"); const research=useApi("/v1/network/research"); const [msg,setMsg]=React.useState("");
+ /* Wave 2（422 修）：唤醒监听先读状态再发 {enabled}——后端 WakeListeningBody
+    要求 enabled 字段，旧按钮发 {} 得 422；检查唤醒要传录音文件（后端要求
+    File 上传），旧按钮发 {} 得 422，改为文件框 + FormData。 */
+ const [listeningOn,setListeningOn]=React.useState<boolean|null>(null);
+ React.useEffect(()=>{if(wake.data&&typeof (wake.data as any).listening_enabled==="boolean")setListeningOn((wake.data as any).listening_enabled)},[wake.data]);
+ const toggleListening=async()=>{const next=!(listeningOn??false);try{await api("/v1/voice/wake/listening",{method:"POST",body:JSON.stringify({enabled:next})});setListeningOn(next);setMsg(next?"常驻监听已开启":"常驻监听已关闭")}catch{setMsg("监听开关未成功，请稍后重试")}};
+ const wakeFileRef=React.useRef<HTMLInputElement|null>(null);
+ const checkWake=async()=>{const f=wakeFileRef.current?.files?.[0];if(!f){setMsg("检查唤醒：请先选一段录音（说几遍“贾维斯”）。");return}const fd=new FormData();fd.append("file",f);try{const r=await fetch("/v1/voice/wake/check",{method:"POST",credentials:"include",headers:authHeaders(),body:fd});if(!r.ok)throw new Error("请求未成功（"+r.status+"）");const j=await r.json();setMsg("检查结果："+(typeof j==="string"?j:JSON.stringify(j)))}catch{setMsg("检查唤醒未成功，请稍后重试")}};
  const post=async(label:string,path:string)=>{try{await api(path,{method:"POST",body:"{}"});setMsg(label+"已提交")}catch{setMsg(label+"未成功，请稍后重试")}};
  const setResearch=async(enabled:boolean)=>{try{await api("/v1/network/research",{method:"PUT",body:JSON.stringify({enabled})});setMsg(enabled?"联网检索已开启":"联网检索已关闭")}catch{setMsg("联网检索未成功，请稍后重试")}};
  return <section className="wb-page wb-page-settings" data-page="Settings"><h1>系统设置</h1>
+ <SettingsOverview/>
  <States loading={s.loading} error={s.error} empty={false}/><DataView data={s.data}/>
  <h2>语音对话</h2><DataView data={voice.data}/>
  <div id="settings-wake-word"><h2>语音唤醒</h2>
  {wake.loading?<div className="wb-empty" role="status">正在加载…</div>:wake.error?<div className="wb-notice" role="alert">{wake.error}</div>:<DataView data={wake.data}/>}
- <div className="wb-page-actions"><button className="wb-primary-btn" onClick={()=>post("开始监听","/v1/voice/wake/listening")}>开始 / 停止监听</button>
- <button className="wb-primary-btn" onClick={()=>post("检查唤醒","/v1/voice/wake/check")}>检查唤醒状态</button>
- <button className="wb-primary-btn" onClick={()=>post("下载唤醒词模型","/v1/voice/wake/kws-model/download")}>下载唤醒词模型</button></div></div>
+ <div className="wb-page-actions"><button className="wb-primary-btn" onClick={toggleListening}>{listeningOn?"停止监听":"开始监听"}</button>
+ <label className="wb-act-field">录音文件<input ref={wakeFileRef} type="file" accept="audio/*,.wav,.mp3,.m4a,.ogg"/></label>
+ <button className="wb-primary-btn" onClick={checkWake}>检查唤醒状态</button>
+ <button className="wb-primary-btn" onClick={()=>post("下载唤醒词模型","/v1/voice/wake/kws-model/download")}>下载唤醒词模型</button><span role="status">{msg}</span></div></div>
  <VaultSection/>
  <IdleLockSection/>
  <section id="settings-models"><h2>模型与 Key</h2><p>在本页的模型管理中填写与更换密钥。</p></section>

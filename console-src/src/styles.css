@@ -264,7 +264,8 @@ body.jf-on .a3-page{position:static;width:100%}
 .wb-right-body{padding:16px;overflow-y:auto}
 .wb-right-body h3{margin:18px 0 8px;font-size:14px}
 .wb-right-body h3:first-child{margin-top:0}
-.wb-dialog-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;z-index:50;padding:20px}
+/* Wave 2 移动端层叠修正（P0-4 真测发现）：弹窗必须是最高层模态——经典主题移动端 rail 抽屉 z-1200 !important、未来主题移动端 .wb-right 覆盖层 z-1150、审批抽屉 z-60，均高于旧值 50，致 390px 下抽屉打开时“新建 Bot”弹窗的提交按钮被 rail 拦截、点不到。1300 高于全部抽屉/覆盖层；离席锁屏 z-1000 本就低于经典 rail（既有主题层叠不一致，本改动不引入）。 */
+.wb-dialog-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;z-index:1300;padding:20px}
 .wb-dialog-backdrop .wb-dialog{max-width:560px;width:100%;max-height:90vh;overflow-y:auto}
 .wb-dialog textarea{width:100%;min-height:64px;background:var(--os-bg);color:var(--os-text);border:1px solid var(--os-border);border-radius:8px;padding:8px 10px;font:inherit}
 .wb-pick{border:1px solid var(--os-border);border-radius:8px;padding:10px;margin:10px 0}
@@ -304,3 +305,48 @@ html[data-client='web']:not([data-mode='mobile']) .os-download-link{display:inli
 .os-lock-sub{color:var(--os-text-dim,#7a6a55);font-size:14px;line-height:1.6}
 .os-lock-card .os-field{text-align:left}
 .os-lock-card .wb-primary-btn{width:100%}
+
+/* ============ Wave 2：三层原则落地（P1-1 结构 / P0-4 / P1-10 / E7） ============ */
+/* 第一层日常工作台：两栏（左浅灰导航约 26%、右白聊天区）、底部胶囊输入框。 */
+.wb-shell{max-width:100vw}
+.wb-rail{width:26%;min-width:240px;max-width:320px}
+.wb-main{min-width:0}
+.wb-chat-head{flex-wrap:wrap}
+.wb-composer-row{flex-wrap:wrap}
+.wb-composer-row textarea{border-radius:24px;flex:1 1 220px;min-height:44px}
+.wb-model-select,.wb-agent-select{flex:0 0 auto;max-width:150px;border-radius:999px;padding:6px 8px}
+.wb-attach-chip{display:flex;align-items:center;gap:8px;font-size:13px;padding:6px 10px}
+.wb-mascot{border-radius:10px;flex:none;background:#eef1f6}
+.wb-mascot-full{border-radius:12px;background:#eef1f6;display:block;margin:0 auto 8px}
+.wb-approvals-btn{position:relative}
+.wb-approvals-badge{display:inline-block;min-width:18px;padding:0 5px;margin-left:4px;border-radius:999px;background:#E8821E;color:#fff;font-size:12px;line-height:18px;text-align:center}
+/* P0-4：汉堡按钮只在窄屏出现；移动端 rail 平时收起为抽屉。 */
+.wb-menu-btn{display:none}
+@media (max-width:720px){
+  .wb-menu-btn{display:inline-flex}
+  .wb-rail{position:fixed;left:0;top:0;bottom:0;z-index:60;width:min(300px,84vw);min-width:0;max-width:none;transform:translateX(-105%);transition:transform .25s ease;box-shadow:8px 0 28px rgba(0,0,0,.25)}
+  .wb-rail.wb-rail-open{transform:translateX(0)}
+  .wb-main{padding-bottom:56px}
+  .wb-model-select,.wb-agent-select{max-width:130px}
+}
+/* P1-10/E7：右上角抽屉（审批中心 + 数据 + 进度），桌面与 390px 共用。 */
+.wb-drawer-backdrop{position:fixed;inset:0;z-index:55;background:rgba(0,0,0,.35)}
+.wb-drawer{position:fixed;top:0;right:0;height:100dvh;width:min(430px,94vw);background:var(--jarvis-bg,#fff);color:var(--jarvis-ink,#1a1a1a);z-index:60;display:flex;flex-direction:column;box-shadow:-18px 0 44px -22px rgba(0,0,0,.25)}
+.wb-drawer-head{display:flex;align-items:center;gap:11px;padding:18px 20px 12px}
+.wb-drawer-head h2{font-size:17px;margin:0;line-height:1.3}
+.wb-drawer-head .wb-right-close{margin-left:auto}
+.wb-drawer-body{flex:1;overflow-y:auto;padding:0 20px 20px;min-height:0}
+/* Wave 2：ACTS 行内小表单（422 修）与设置聚合总览（P1-9）。 */
+.wb-act-form{display:inline-flex;flex-wrap:wrap;gap:8px;align-items:center}
+.wb-act-fields{display:inline-flex;flex-wrap:wrap;gap:8px;align-items:center}
+.wb-act-field{display:inline-flex;gap:6px;align-items:center;font-size:13px}
+.wb-act-check{display:inline-flex;gap:6px;align-items:center;font-size:13px}
+.wb-settings-overview{margin:8px 0 16px}
+.wb-overview-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media (max-width:720px){.wb-overview-grid{grid-template-columns:1fr}}
+.wb-overview-cell{border:1px solid var(--jarvis-line,#e5e5e5);border-radius:var(--jarvis-radius,12px);padding:12px}
+.wb-overview-cell h3{margin:0 0 6px;font-size:15px}
+.wb-hist-search{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 24px;border-bottom:1px solid var(--os-border)}
+.wb-hist-search input{flex:1;min-width:160px}
+.wb-rename-row{display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap}
+.wb-rename-row input{min-width:120px}

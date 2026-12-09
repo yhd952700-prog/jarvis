@@ -43,7 +43,9 @@ body { background: #171009; }
 
 /* ---------- workbench: two columns, no right rail ---------- */
 .wb-shell { background: #171009 !important; color: #f0e6d8 !important; }
-body:not(.jf-on) .wb-right { display: none !important; } /* 经典主题：今日小结 / 贾维斯的电脑 整栏隐藏；未来主题放行（v1.0 A3 详情面板 / A8 电脑视图） */
+/* P0-3 (Wave 2)：经典主题不再整栏隐藏 .wb-right——它是 A3 详情面板（改名/
+   删除入口在内），只在用户点“查看详情”时才挂载；旧“今日小结/电脑”整栏
+   已由详情面板取代，无内容可藏。 */
 .wb-main { background: radial-gradient(900px 500px at 60% -10%, #261a0f 0%, #171009 60%); }
 
 /* left rail: only Jarvis / 小铁 stays, everything else blank */
@@ -52,8 +54,8 @@ body:not(.jf-on) .wb-right { display: none !important; } /* 经典主题：今�
   border-right: 1px solid #3a2a1a !important;
   width: 240px;
 }
-body:not(.jf-on) .wb-rail-top { display: none !important; } /* 经典主题：search + "+" (新建 Bot) buttons gone；未来主题放行（v1.0 A2 新建入口） */
-body:not(.jf-on) .wb-bots, body:not(.jf-on) .wb-groups-chat { display: none !important; } /* 经典主题：native Bot list / group chats cleared；未来主题放行（v1.0 A1 Bot 列表即导航） */
+/* P0-1 (Wave 2)：经典主题不再隐藏 rail-top 与 Bot 列表——新建 Bot 入口、
+   搜索框、Bot 列表在默认主题下必须可见可点（原两条 display:none 已删）。 */
 .wb-jarvis { border-bottom: none !important; padding: 26px 0 10px; }
 .wb-jarvis-btn { border-radius: 16px; padding: 10px 8px; }
 .wb-jarvis-btn.wb-active { background: rgba(217, 144, 63, .13) !important; }
@@ -149,8 +151,10 @@ body:not(.jf-on) .wb-bots, body:not(.jf-on) .wb-groups-chat { display: none !imp
 /* global function sidebar folded away — its real nav stays in the DOM
    and the Boss panel activates it with real clicks */
 .os-sidebar { display: none !important; }
-/* duplicate chat head removed in classic: welcome card now tops the chat column; future keeps it (holds the v1.0 A3 detail toggle) */
-body:not(.jf-on) .wb-chat-head { display: none !important; }
+/* P1-10/P0-3/P2-6 (Wave 2)：经典主题不再整栏隐藏 .wb-chat-head——重做后的
+   头栏已不是旧“重复欢迎头”，它装着审批中心入口（P1-10）、详情开关（P0-3）、
+   搜索记录与导出记录（P2-6），以及移动端汉堡按钮；藏头栏等于在默认主题下
+   藏掉这四处入口。头栏底色沿用上方的 .wb-chat-head 规则。 */
 
 /* Boss card injected at the foot of the Bot rail */
 .jt-boss-card {

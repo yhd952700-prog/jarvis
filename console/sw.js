@@ -30,14 +30,14 @@
  * 不能让用户把"缓存回放"当成"服务正常"。
  */
 
-const VERSION = 'CG-TW5qk';
+const VERSION = 'W2-20261209';
 const SHELL_CACHE = `jarvis-shell-${VERSION}`;
 const ASSET_CACHE = `jarvis-asset-${VERSION}`;
 
 const SHELL_URLS = [
   '/',
   '/manifest.webmanifest',
-  '/favicon.svg',
+  '/jarvis-soft-companion-icon.png',
   '/icon-192.png',
   '/icon-512.png',
   '/icon-512-maskable.png',
@@ -52,7 +52,7 @@ const SHELL_URLS = [
  * 不能在运行时扫描，因为需要知道带哈希的文件名；由 vite.config.ts 把本次
  * bundle 的文件名直接写进来。
  */
-const PRECACHE_ASSETS = ["/assets/index-CG-TW5qk.js","/assets/CapabilityCenter-CS-KnMwU.css","/assets/Knowledge-CyW7wFCo.css","/assets/Office-Czvc2NiP.css","/assets/Workbench-CjgXVLWf.css","/assets/index-BXRMFxQ6.css","/assets/wakeWord-Bbjkx8sx.css"];
+const PRECACHE_ASSETS = ["/assets/About-4GrL44qt.js", "/assets/Allowlist-D3L12p6O.js", "/assets/Approvals-BvIb7MIX.js", "/assets/Backup-DC_1SNge.js", "/assets/Butler-CgOH3R5n.js", "/assets/CapabilityCenter-Bk4J8RIC.js", "/assets/ConnectionsPage-B1RH8DL3.js", "/assets/Files-Nv8EbBaF.js", "/assets/GovernancePage-Dkm49MSe.js", "/assets/Inbox-Chy9dyx1.js", "/assets/Knowledge-CK5YDyQ3.js", "/assets/Members-DvIdVeh8.js", "/assets/MembersPermissions-CjgpSDre.js", "/assets/ModelManager-BZF6bqDK.js", "/assets/MyAccountSecurity-CrU7Hnut.js", "/assets/MyData-GUiWyZSG.js", "/assets/MyEmployees-B3t1IenM.js", "/assets/Notifications-DwOYtVvf.js", "/assets/Office-Df3Y7zbC.js", "/assets/Operations-C_KiqiiM.js", "/assets/OpsPage-Dy0Tvg4b.js", "/assets/Overview-C4dMcB4A.js", "/assets/Reminders-DwHBJSgx.js", "/assets/Routines-DGkKM19t.js", "/assets/SelfModReview-BCrLxhv9.js", "/assets/Settings-DjU1AVca.js", "/assets/SystemDiagnostics-BwdltrFy.js", "/assets/TasksAudit-GThs4qph.js", "/assets/Usage-gMx3qdjV.js", "/assets/Verification-BUFbl72l.js", "/assets/Workbench-DKzfJLJX.js", "/assets/hooks-C7IgNtkG.js", "/assets/index-BsvTfjRY.js", "/assets/index-Dhh3UF3I.css", "/assets/ui-BJ9Hu5jx.js"];
 
 /** 鉴权数据与接口文档：永不缓存、永不拦截。 */
 function isLiveApi(pathname) {

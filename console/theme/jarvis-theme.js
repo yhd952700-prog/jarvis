@@ -239,8 +239,12 @@
         } else {
           openMenu(ev.clientX, ev.clientY, [
             { label: "新建分组", fn: createGroup },
-            { label: "新建 Bot（走原生创建，主题层未接管）", fn: function () {
-                toast("Bot 创建仍用原生流程 — 本主题只接管分组的页面层展示");
+            { label: "新建 Bot", fn: function () {
+                /* P0-1 (Wave 2)：右键菜单真正触发原生创建——点原生新建按钮，
+                   不再只弹 toast。按钮不在时才回落 toast。 */
+                var btn = document.querySelector(".wb-new-bot-btn");
+                if (btn) btn.click();
+                else toast("未找到新建 Bot 按钮，请用左侧“+ 新建 Bot”。");
               } }
           ]);
         }

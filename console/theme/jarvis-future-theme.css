@@ -82,11 +82,21 @@ body.jf-quiet .jf-quiet-btn { background: rgba(251, 191, 36, .14); border-color:
     height: calc(100vh - 182px); min-height: 520px;
     background: transparent !important;
   }
-  body.jf-on .wb-rail { display: none !important; }
+  /* P0-1 (Wave 2)：未来主题桌面端不再整栏 display:none 藏 rail——
+     改为左侧玻璃面板（新建 Bot 入口 + Bot 列表在内），主聊天面板与
+     状态条同步右移，Bot 创建在未来主题下同样可达。 */
+  body.jf-on .wb-rail {
+    display: flex !important; flex-direction: column;
+    position: absolute; left: 0; top: 0; bottom: 0; width: 280px; z-index: 6;
+    background: linear-gradient(165deg, rgba(13, 30, 56, .94), rgba(6, 13, 28, .97)) !important;
+    border: 1px solid rgba(96, 180, 240, .28); border-radius: 18px;
+    box-shadow: 0 18px 48px rgba(0, 0, 0, .5), inset 0 1px 0 rgba(160, 220, 255, .10);
+    overflow: hidden;
+  }
 
   /* LEFT glass panel = the real chat column */
   body.jf-on .wb-main {
-    position: absolute; left: 0; top: 0; bottom: 0; width: 352px; z-index: 5;
+    position: absolute; left: 292px; top: 0; bottom: 0; width: 352px; z-index: 5;
     display: flex; flex-direction: column;
     background: linear-gradient(165deg, rgba(13, 30, 56, .94), rgba(6, 13, 28, .97)) !important;
     border: 1px solid rgba(96, 180, 240, .28); border-radius: 18px;
@@ -138,7 +148,7 @@ body.jf-quiet .jf-quiet-btn { background: rgba(251, 191, 36, .14); border-color:
 #jf-rail-strip { display: none; }
 @media (min-width: 1100px) {
   body.jf-on #jf-rail-strip {
-    display: flex; position: absolute; top: 6px; left: 366px; right: 338px; z-index: 6;
+    display: flex; position: absolute; top: 6px; left: 658px; right: 338px; z-index: 6;
     flex-wrap: wrap; align-items: center; justify-content: center; gap: 2px 16px;
     padding: 4px 14px;
     background: rgba(6, 13, 28, .88);
