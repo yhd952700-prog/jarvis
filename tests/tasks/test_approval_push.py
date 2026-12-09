@@ -340,4 +340,8 @@ def test_overlay_consumes_approval_deep_link():
     ).read_text(encoding="utf-8")
     assert "JARVIS_APPROVAL_LINK" in theme
     assert "openApprovalDeepLink" in theme
-    assert 'findNavItem("待办审批")' in theme
+    # Fix-A (R4, 87064a55) deleted old-shell addressing (findNavItem);
+    # deep link now navigates via navTo("待办审批") -> TARGET_TO_PAGE ->
+    # window.__jarvisNav("workbench"). Assertion follows Fix-A, not S3-2.
+    assert 'navTo("待办审批")' in theme
+    assert '"待办审批": "workbench"' in theme
