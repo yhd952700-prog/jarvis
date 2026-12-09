@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import sqlite3
 import threading
 import uuid
@@ -26,6 +27,8 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
 
 from src.common.data_paths import resolve_store_path
+
+_log = logging.getLogger(__name__)
 
 #: 贾维斯本人的固定 id：不是 Bot，不进 bots 表。
 JARVIS_ID = "jarvis"
@@ -477,6 +480,18 @@ class WorkbenchStore:
         return _bot_row(row)
 
     def delete_bot(self, principals: Sequence[str], bot_id: str) -> bool:
+        """删 Bot 并级联清理其会话与记忆（P0-7）。
+
+        先取行（验权 + 取 owner）再删：不存在/无权返回 False，什么都不动。
+        删行后同步清：该 Bot 的会话（内存实例 + 持久化历史，新旧两个
+        会话键）与全部记忆条目（source='bot' + 标签 bot:<id>）。级联是
+        best-effort：某一步失败只记日志，不把已删的 Bot 行复活、也不把
+        删除本身报成失败——调用方按“Bot 已删”处理，残留由日志追踪。
+        """
+        bot = self.get_bot(principals, bot_id)
+        if bot is None:
+            return False
+        owner = str(bot.get("owner") or "")
         with self._lock, self._connect() as conn:
             cursor = conn.execute(
                 "DELETE FROM bots WHERE id = ? AND owner IN (%s)"
@@ -494,6 +509,37 @@ class WorkbenchStore:
                     avatar.unlink()
             except OSError:
                 pass
+            # 级联 1：会话——内存实例出栈（reset 清历史）+ 持久库两键全清。
+            # delete_session 只清调用方有权读的键（旧键仅根/全局视图可读）；
+            # 0.1.0 时代的旧键行可能因此漏掉，这里直接再清一次旧键——
+            # 键里只有本 Bot 的会话 id，不会碰到别的 Bot 的行。
+            try:
+                from ..gateway.chat import delete_session
+
+                delete_session(f"workbench-{bot_id}", principal=owner)
+            except Exception:  # noqa: BLE001 - 级联失败不复活 Bot 行
+                _log.warning(
+                    "delete_bot %s: session cascade failed", bot_id, exc_info=True
+                )
+            try:
+                from ..gateway.chat import delete_session, get_conversation_store
+
+                get_conversation_store().clear(f"jarvis-workbench-{bot_id}")
+            except Exception:  # noqa: BLE001 - 级联失败不复活 Bot 行
+                _log.warning(
+                    "delete_bot %s: legacy session clear failed",
+                    bot_id,
+                    exc_info=True,
+                )
+            # 级联 2：记忆——该 Bot 的全部记忆条目。
+            try:
+                from ..gateway.account_memory import delete_all_bot_entries
+
+                delete_all_bot_entries(owner, bot_id)
+            except Exception:  # noqa: BLE001 - 级联失败不复活 Bot 行
+                _log.warning(
+                    "delete_bot %s: memory cascade failed", bot_id, exc_info=True
+                )
         return deleted
 
     def set_bot_avatar(
