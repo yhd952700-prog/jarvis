@@ -973,6 +973,18 @@ components:
           maxLength: 32
           title: Shape
           type: string
+        system_prompt:
+          default: ''
+          maxLength: 8000
+          title: System Prompt
+          type: string
+        tools:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          title: Tools
       required:
       - name
       title: BotCreateRequest
@@ -1090,6 +1102,19 @@ components:
             type: string
           - type: 'null'
           title: Shape
+        system_prompt:
+          anyOf:
+          - maxLength: 8000
+            type: string
+          - type: 'null'
+          title: System Prompt
+        tools:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          title: Tools
       title: BotPatchRequest
       type: object
     BotStatusBody:
@@ -1308,6 +1333,31 @@ components:
           title: Visibility
       title: CategoryUpdate
       type: object
+    ChatAttachment:
+      description: P1-8 聊天附件引用：只认已上传文件的逻辑路径，服务端按磁盘实测回填。
+      properties:
+        name:
+          anyOf:
+          - maxLength: 255
+            type: string
+          - type: 'null'
+          title: Name
+        path:
+          description: 已上传文件的逻辑路径（POST /v1/files/upload 返回的 path）
+          maxLength: 1024
+          minLength: 1
+          title: Path
+          type: string
+        size:
+          anyOf:
+          - minimum: 0.0
+            type: integer
+          - type: 'null'
+          title: Size
+      required:
+      - path
+      title: ChatAttachment
+      type: object
     ChatExportRequest:
       properties:
         format:
@@ -1325,6 +1375,12 @@ components:
       type: object
     ChatRequest:
       properties:
+        attachments:
+          description: 随本条消息发送的附件（须先经 POST /v1/files/upload 上传）
+          items:
+            $ref: '#/components/schemas/ChatAttachment'
+          title: Attachments
+          type: array
         bot_card:
           anyOf:
           - additionalProperties: true
@@ -44631,6 +44687,53 @@ paths:
       summary: System Health
       tags:
       - system-health
+  /v1/system/settings:
+    get:
+      description: 一次调用返回模型 Key、日志、用量、账号四项（只读聚合）。
+      operationId: get_system_settings_v1_system_settings_get
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Get System Settings V1 System Settings Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Get System Settings
+      tags:
+      - settings
   /v1/tasks:
     get:
       operationId: list_tasks_v1_tasks_get
@@ -49086,6 +49189,17 @@ paths:
     get:
       operationId: list_bots_v1_workbench_bots_get
       parameters:
+      - description: 按名字/职责/简介搜索（P1-7）
+        in: query
+        name: q
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 200
+            type: string
+          - type: 'null'
+          description: 按名字/职责/简介搜索（P1-7）
+          title: Q
       - in: header
         name: x-jarvis-token
         required: false
