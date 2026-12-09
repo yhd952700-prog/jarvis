@@ -405,3 +405,10 @@
 - **变更**：工作克隆 `YHD-s3-step2-wave1` 先合重建线 `4bb92a06`，再按序合 E0（`ec1970e0`）、E1（`0fb1c711`）、E8（`7f3897a5`）、E25（`645581e9`）、E9（`6e65d091`）；E8/E9 的 `console/` dist 冲突（136 条哈希名构建产物）不手工合，全部从合线中移除；`console-src/` 冲突手工并集合并（App.tsx：E0 移动端底栏导航 + E9 离席锁计时与锁屏同在；styles.css：E0 下载入口/底栏样式 + E9 锁屏样式同在；FRONTEND-CANON.md §4：E0/E8/E9 条目按合线顺序并存）。随后 `stage.mjs` 从已合线源码统一重建 + rsync promote（排除 console-contract.json）+ build_stamp 重签一次；`console/console-contract.json` 在 E8 合线中被 git rm 后从 `0fb1c711`（E0 指纹版）恢复再重签。
 - **签章**：随变更重签（64 文件，指纹 `f454f558700801539843f76fd2773d775989b219b6a041a9d70e2dbc4a5224ae`，原 `b18dd636052153503eab0b507818b0038eecf29c5dc2e0ac03afd40b300f40d8`），`api_contract=1`、`frontend_version=0.6.0-a3` 沿用。四线各自指纹（E0 `b18dd636…`、E8 `c697fc6c…`、E9 `10bfd0f0…`、E1 `aa6bc916…`）随统一重建作废，以本次实测为准。
 - **验证**：主线合线后复核（护栏/OpenAPI/目标测试/回归/CLIENT_MODES 试验结果见合线期末报告）。
+
+### 2026-12-09 · FULLMARKS Step2 Wave 2 收口 · P1-7 搜索直连后端 q 参数 + 统一重签
+
+- **来源**：Wave 2 协调员收口（前端线 P1-7 留的“待后端合线后改直连”；后端线 P1-7 `GET /v1/workbench/bots?q=` 已合线，见后端 fixup 938e3401 后的 OpenAPI 733）。
+- **变更**：仅 `console-src/src/pages/Workbench.tsx`（6 行）：`loadBots` 按 `qRef` 带 `?q=` 查询（空查询走全量）；搜索框输入防抖 300ms 后重查；`visible` 本地二次过滤补简介（brief）匹配。stage 管线重建 + rsync promote（排除 console-contract.json）+ build_stamp 重签；内容级对账：除 Workbench 分块与其 import 链外其余分块逐字一致，仅哈希名随主包联动改名。
+- **签章**：随变更重签（62 文件，指纹 `bf1690a6dcc4911c7efd74870d265eb8e8e814623a2774cce81d53be4ea4a053`，原 `6ae64a5bf538204f68ff6522d89bc0e9e85f74bd8c6a80f9d2427a6c6e63ea75`），`api_contract=1`、`frontend_version=0.6.0-a3` 沿用。文件数 62 不变。
+- **验证**：`tsc --noEmit` 过；`npm test` 6/6 过；`check_frontend_guardrails.py all` 五项全 PASS（含指纹独立重算）；`verify_openapi_contract.py` PASS（733 paths，0 ghosts，0 missing）。

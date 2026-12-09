@@ -87,7 +87,7 @@ export default function Workbench(){
  const[theme,setThemeState]=useState(getTheme());
  /* §六补记三 ①②⑧：Bot 列表即导航 + 新建一步到位 + 默认两栏、详情按需滑入。
     ⑩ 出厂队形已取消（Hughes 否决）：列表初始为空，只留新建入口，绝不加种子。 */
- const[q,setQ]=useState("");const searchRef=useRef<HTMLInputElement|null>(null);
+ const[q,setQ]=useState("");const searchRef=useRef<HTMLInputElement|null>(null);const qRef=useRef("");qRef.current=q;
  const[detailOpen,setDetailOpen]=useState(false);const[detailTab,setDetailTab]=useState<"info"|"library">("info");
  /* G5 (A10)：共享话题视图开关——导航点「共享话题」后主区改渲染
     SharedThread（条件渲染），返回工作台即恢复聊天。 */
@@ -110,7 +110,7 @@ export default function Workbench(){
  /* P2-6：记录搜索与导出。 */
  const[histSearchOpen,setHistSearchOpen]=useState(false);const[histSearchQ,setHistSearchQ]=useState("");const[histSearchResults,setHistSearchResults]=useState<any[]>([]);const[histSearchBusy,setHistSearchBusy]=useState(false);
  const sel=bots.find((b:any)=>b.id===selId)||null;
- async function loadBots(){try{const d:any=await api("/v1/workbench/bots");setBots((d.bots||[]).filter((b:any)=>!b.hidden))}catch{setBots([])}}
+ async function loadBots(){try{const qq=qRef.current.trim();const d:any=await api(qq?"/v1/workbench/bots?q="+encodeURIComponent(qq):"/v1/workbench/bots");setBots((d.bots||[]).filter((b:any)=>!b.hidden))}catch{setBots([])}}
  async function loadGroups(){try{const d:any=await api("/v1/workbench/groups");const gs=d.groups||[];setGroups(gs);setFolded(o=>{const n:{[k:string]:boolean}={...o};gs.forEach((g:any)=>{if(!(g.id in n))n[g.id]=!!g.folded});return n})}catch{setGroups([])}}
  async function loadModels(){try{const d:any=await api("/v1/models");setModels(Array.isArray(d.models)?d.models:[])}catch{setModels([])}}
  async function loadPending(){try{const d:any=await api("/v1/approvals?status=pending&limit=50");const c=Array.isArray(d)?d:(d.approvals||[]);setPendingApprovals(c);setPendingCount(c.length)}catch{setPendingApprovals([]);setPendingCount(0)}}
@@ -155,6 +155,8 @@ export default function Workbench(){
   try{const raw=sessionStorage.getItem(NAV_RECEIPT_KEY);if(raw){sessionStorage.removeItem(NAV_RECEIPT_KEY);receiptRef.current=JSON.parse(raw)}}catch{}
   loadBots();loadGroups();loadModels();loadPending();api("/v1/spaces").then(d=>setSpaces(Array.isArray(d)?d:(d.spaces||[]))).catch(()=>{});
  },[]);
+ /* P1-7（Wave 2 收口）：搜索框输入防抖 300ms 后按 q 直连后端 GET /v1/workbench/bots?q=（后端线 P1-7 已合线）。 */
+ useEffect(()=>{const t=setTimeout(()=>{loadBots()},300);return ()=>clearTimeout(t)},[q]);
  /* P1-2：切 Bot 即换 session——重置分页、清空本会话消息、按新 session 读回。 */
  useEffect(()=>{histRef.current={offset:0,hasMore:true,loading:false};setMsgs([]);setHistHasMore(true);setAgentId(selId);loadHistory(0,sessionId);
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -181,10 +183,8 @@ export default function Workbench(){
  async function searchHistory(){if(!histSearchQ.trim()){setHistSearchResults([]);return}setHistSearchBusy(true);try{const d:any=await api(`/v1/sessions/search?q=${encodeURIComponent(histSearchQ.trim())}&limit=20`);setHistSearchResults(Array.isArray(d.results)?d.results:(Array.isArray(d.sessions)?d.sessions:[]))}catch{setHistSearchResults([])}finally{setHistSearchBusy(false)}}
  /* P2-6：导出当前 Bot 会话历史为 JSON 文件。 */
  async function exportHistory(){try{const d:any=await api(`/v1/chat/history?session_id=${encodeURIComponent(sessionRef.current)}&limit=2000`);const blob=new Blob([JSON.stringify(d,null,2)],{type:"application/json"});const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=`jarvis-history-${sessionRef.current}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}catch(e:any){setErr(e.message||"导出未成功")}}
- /* P1-7：Bot 搜索框默认可见——后端 GET /v1/workbench/bots 暂无 q 参数
-    （后端线 P1-7 未合线），先按既有端点做前端过滤（见 visible），待后端
-    合线后改直连 q 参数，不假装已接。 */
- const visible=bots.filter((b:any)=>!q.trim()||(b.name||"").toLowerCase().includes(q.trim().toLowerCase())||(b.job||"").toLowerCase().includes(q.trim().toLowerCase()));
+ /* P1-7：Bot 搜索框默认可见——已直连后端 GET /v1/workbench/bots?q=（后端线 P1-7 已合线）；visible 再按名称/角色/简介做本地二次过滤。 */
+ const visible=bots.filter((b:any)=>!q.trim()||(b.name||"").toLowerCase().includes(q.trim().toLowerCase())||(b.job||"").toLowerCase().includes(q.trim().toLowerCase())||(b.brief||"").toLowerCase().includes(q.trim().toLowerCase()));
  const sorted=[...visible].sort((a:any,b:any)=>Number(!!b.pinned)-Number(!!a.pinned));
  const ungrouped=sorted.filter((b:any)=>!b.group_id);
  function botRow(b:any){const lm=b.last_message;return <button key={b.id} className={"wb-bot-row wb-bot"+(b.id===selId?" wb-active":"")+(dragId===b.id?" wb-dragging":"")+(dropKey==="before:"+b.id?" wb-drop-before":"")} draggable={!q.trim()} onDragStart={e=>onRowDragStart(e,b)} onDragEnd={onRowDragEnd} onDragOver={e=>onRowDragOver(e,b)} onDrop={e=>onDropBefore(e,b)} onClick={()=>selectBot(b)}><span className="wb-dot"/><BotAvatar color={b.color} shape={b.shape} size={36} url={b.avatar_url}/><span className="wb-bot-row-main"><span className="wb-bot-row-name">{b.pinned?"★ ":""}{b.name||"Bot"}</span>{lm?<span className="wb-bot-row-preview wb-ellipsis">{lm.role==="user"?"我：":""}{lm.text}{lm.truncated?"…":""}</span>:<span className="wb-bot-row-preview wb-ellipsis">还没有消息</span>}</span></button>}
