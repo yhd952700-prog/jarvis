@@ -15,8 +15,9 @@
 - 出图默认 auto：先 Pollinations，失败则 fallback 到 procedural，结果里
   标 ``fallback_from``；显式指定引擎失败即报错，不静默换引擎。
 - procedural 不是扩散模型：确定性构图 + 提示词文字条，绝不冒充 AI 图。
-- 视频是图片推镜，不是逐帧生成的文生视频；云端文生视频（Runway/Luma）
-  只有接口位置，无 Key 不调用、不花钱，见 ``providers.generate_video_cloud``。
+- 视频是图片推镜，不是逐帧生成的文生视频；云端文生视频**未提供**
+  （Phase 4 stubs 线已删接口位置与价目表，不留“配个 Key 就能用”的壳；
+  要真文生视频等主线另行立项接通）。
 - 出图/出视频只写数据目录 ``media/images/``、``media/videos/``；显式
   out_path 须在数据目录内，写到别处一律拒绝。
 """

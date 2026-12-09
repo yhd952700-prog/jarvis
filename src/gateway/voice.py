@@ -26,8 +26,10 @@ from src.voice.settings import (
     save_voice_settings,
 )
 from src.voice.providers import (
+    TtsBudgetExceededError,
     get_stt_provider,
     get_tts_provider,
+    tts_cloud_budget_status,
     voice_pipeline_status,
 )
 from src.voice.stt import stt_status, transcribe_audio
@@ -117,6 +119,21 @@ async def voice_speak(body: SpeakRequest) -> Response:
         result = await asyncio.to_thread(
             get_tts_provider().synthesize, body.text, body.voice, body.speed
         )
+    except TtsBudgetExceededError as exc:
+        # 成本上限拒绝：429 + 上限/已花/本次预估全数报出，不只说“超了”。
+        raise HTTPException(
+            status_code=429,
+            detail={
+                "message": str(exc),
+                "estimated_cost_usd": exc.estimated_cost_usd,
+                "chars": exc.chars,
+                "model": exc.model,
+                "daily_spent_usd": exc.daily_spent_usd,
+                "daily_cap_usd": exc.daily_cap_usd,
+                "monthly_spent_usd": exc.monthly_spent_usd,
+                "monthly_cap_usd": exc.monthly_cap_usd,
+            },
+        ) from exc
     except EngineUnavailableError as exc:
         raise HTTPException(
             status_code=503,
@@ -126,14 +143,23 @@ async def voice_speak(body: SpeakRequest) -> Response:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except RuntimeError as exc:
         raise HTTPException(status_code=502, detail=f"语音合成失败：{exc}") from exc
+    headers = {
+        "Content-Disposition": 'attachment; filename="reply.wav"',
+        "X-Voice": result.voice,
+        "X-Engine": result.engine,
+        # 每调用预估成本（USD；本机引擎为 0.0）+ 云端当日/本月已花：
+        # wav 响应体里塞不进 JSON，成本字段走响应头，不藏账。
+        "X-Estimated-Cost-USD": f"{result.estimated_cost_usd:.6f}",
+        "X-TTS-Chars": str(result.chars),
+    }
+    if result.engine == "openai-audio":
+        budget = tts_cloud_budget_status()
+        headers["X-TTS-Daily-Spent-USD"] = f"{budget['spent_today_usd']:.6f}"
+        headers["X-TTS-Monthly-Spent-USD"] = f"{budget['spent_this_month_usd']:.6f}"
     return Response(
         content=result.wav_bytes,
         media_type="audio/wav",
-        headers={
-            "Content-Disposition": 'attachment; filename="reply.wav"',
-            "X-Voice": result.voice,
-            "X-Engine": result.engine,
-        },
+        headers=headers,
     )
 
 

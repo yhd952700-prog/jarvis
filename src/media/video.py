@@ -1,8 +1,8 @@
 """图片转视频：本机 ffmpeg Ken Burns 推镜（能力阶段，宪章决定 ④ 第四项）。
 
 一条真实可跑的路：静态图 + 缓慢推镜 → mp4（H.264，yuv420p），ffprobe
-验过时长/编码才算成片。文生视频（逐帧生成）本机跑不动，只做云端接口
-位置，见 ``src/media/providers.py::generate_video_cloud``。
+验过时长/编码才算成片。云端文生视频（逐帧生成）未提供（Phase 4 stubs
+线已删接口位置与价目表）；要真文生视频等主线另行立项接通。
 """
 
 from __future__ import annotations

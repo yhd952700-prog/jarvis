@@ -107,7 +107,14 @@ class SynthResult:
     wav_bytes: bytes
     sample_rate: int
     voice: str
-    engine: str  # "kokoro-onnx" | "kokoro"
+    engine: str  # "kokoro-onnx" | "kokoro" | "openai-audio"
+    #: 本次合成预估成本（USD）。本机引擎恒为 0.0（不花钱）；云端引擎按
+    #: 字符计价填实数（见 src/voice/providers.py 的价目表），调用方
+    #: （网关响应头 / Bot 工具返回）原样报出，不藏账。
+    estimated_cost_usd: float = 0.0
+    #: 本次合成的计费字符数（去空白后的文本长度）；本机引擎也填，供
+    #: 调用方对账用。
+    chars: int = 0
 
 
 def kokoro_dir() -> Path:

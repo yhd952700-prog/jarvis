@@ -21,11 +21,14 @@
 ``browser_click``    browser_tools.BrowserSession 点元素（只导航/改页内状态）
 ``browser_fill``     browser_tools.BrowserSession 给输入框填值（不提交）
 ``browser_submit``   browser_tools.BrowserSession 提交表单（须审批单 approved）
-``x_search_recent``  x_tools.XClient 关键词搜近期帖子（只读，近 7 天）
-``x_user_timeline``  x_tools.XClient 指定账号时间线（只读）
 ================  ====================  ================================
 
 刻意**没接**的（审过，留档）：
+
+* ``x_search_recent`` / ``x_user_timeline``（X 实时）：须走 X 官方 API
+  （pay-per-use，无免费层），开户/充值待 Hughes 裁定；Phase 4 stubs 线
+  已撤注册，工具层回 ``not_available``（见 ``x_tools.py``），待裁定后
+  由另线接线（注册 + 成本上限）再启用。
 
 * ``qrcode``：插件生成二维码要么写文件，要么依赖未装的 ``qrcode`` 库；
   无库时的 ``_generate_basic`` 回退在插件注释里自己写明“不是真二维码，
@@ -58,7 +61,6 @@ from .browser_tools import (
 from .media_tools import image_generate, video_generate
 from .voice_tools import voice_speak, voice_transcribe
 from .deep_research_tools import deep_research
-from .x_tools import x_search_recent, x_user_timeline
 from src.common.data_paths import legacy_plugins_dir
 
 #: 工具 id → 来源插件（前端技能页与文档共用同一张表）。
@@ -288,7 +290,7 @@ PLUGIN_TOOL_CATALOG: List[Dict[str, Any]] = [
         "id": "jarvis.voice.speak",
         "name": "voice_speak",
         "source": "src/ai/tools/voice_tools.py:voice_speak",
-        "description": "文字 -> wav 文件（本机 kokoro-onnx；引擎缺失诚实报错）",
+        "description": "文字 -> wav 文件（默认本机 kokoro-onnx；云端启用时走云端合成、带成本上限；引擎缺失诚实报错）",
         "permission": "只写数据目录 voice/out/ 下的 wav，不对外发声；默认关闭，需用户在设置里打开",
         "available": True,
         "grade": "B",
@@ -297,35 +299,11 @@ PLUGIN_TOOL_CATALOG: List[Dict[str, Any]] = [
         "source_kind": "plugin",
     },
     {
-        "id": "jarvis.x.search_recent",
-        "name": "x_search_recent",
-        "source": "src/ai/tools/x_tools.py:x_search_recent",
-        "description": "关键词搜 X 近期帖子（近 7 天，X API v2；无凭证诚实报错）",
-        "permission": "只读公开帖子，按返回条数计费（$0.005/条）；默认关闭，需用户在设置里打开",
-        "available": True,
-        "grade": "B",
-        "permissions": ["network"],
-        "confirm": "none",
-        "source_kind": "plugin",
-    },
-    {
-        "id": "jarvis.x.user_timeline",
-        "name": "x_user_timeline",
-        "source": "src/ai/tools/x_tools.py:x_user_timeline",
-        "description": "读指定 X 账号时间线（X API v2；无凭证诚实报错）",
-        "permission": "只读公开帖子，按返回条数计费（$0.005/条 + 查用户 $0.010）；默认关闭，需用户在设置里打开",
-        "available": True,
-        "grade": "B",
-        "permissions": ["network"],
-        "confirm": "none",
-        "source_kind": "plugin",
-    },
-    {
         "id": "jarvis.research.deep",
         "name": "deep_research",
         "source": "src/ai/tools/deep_research_tools.py:deep_research",
-        "description": "多轮研究：拆子问题 → 多轮搜 + 深读来源 → 带来源引用的报告（只读；X 默认不启用）",
-        "permission": "只读公开检索源 + 深读来源页；X 只在 include_x 时调用，按条计费；默认关闭，需用户在设置里打开",
+        "description": "多轮研究：拆子问题 → 多轮搜 + 深读来源 → 带来源引用的报告（只读；X 实时未提供，不含 X 腿）",
+        "permission": "只读公开检索源 + 深读来源页；默认关闭，需用户在设置里打开",
         "available": True,
         "grade": "B",
         "permissions": ["network"],
@@ -763,7 +741,7 @@ def build_plugin_tools() -> List[Tool]:
         ),
         (
             "jarvis.voice.speak", "voice_speak", "1.0.0",
-            "文字 -> wav 文件（本机 kokoro-onnx；引擎缺失诚实报错）",
+            "文字 -> wav 文件（默认本机 kokoro-onnx；云端启用时走云端合成、带成本上限；引擎缺失诚实报错）",
             "voice.speak",
             {"type": "object", "properties": {
                 "text": {"type": "string"},
@@ -774,34 +752,13 @@ def build_plugin_tools() -> List[Tool]:
             voice_speak,
         ),
         (
-            "jarvis.x.search_recent", "x_search_recent", "1.0.0",
-            "关键词搜 X 近期帖子（近 7 天；无凭证诚实报错，不编数据）",
-            "x.search_recent",
-            {"type": "object", "properties": {
-                "query": {"type": "string"},
-                "max_results": {"type": "integer", "default": 10},
-            }, "required": ["query"]},
-            x_search_recent,
-        ),
-        (
-            "jarvis.x.user_timeline", "x_user_timeline", "1.0.0",
-            "读指定 X 账号时间线（先查 id 再取帖子；无凭证诚实报错）",
-            "x.user_timeline",
-            {"type": "object", "properties": {
-                "username": {"type": "string"},
-                "max_results": {"type": "integer", "default": 10},
-            }, "required": ["username"]},
-            x_user_timeline,
-        ),
-        (
             "jarvis.research.deep", "deep_research", "1.0.0",
-            "多轮研究：拆子问题 → 多轮搜 + 深读来源 → 带来源引用的报告（只读；X 默认不启用）",
+            "多轮研究：拆子问题 → 多轮搜 + 深读来源 → 带来源引用的报告（只读；X 实时未提供，不含 X 腿）",
             "research.deep",
             {"type": "object", "properties": {
                 "question": {"type": "string"},
                 "sub_questions": {"type": "array", "items": {"type": "string"}},
                 "max_rounds": {"type": "integer", "default": 2},
-                "include_x": {"type": "boolean", "default": False},
                 "max_results": {"type": "integer", "default": 6},
             }, "required": ["question"]},
             deep_research,

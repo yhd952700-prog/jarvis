@@ -1,20 +1,22 @@
 """DeepSearch 式多轮研究：拆子问题 → 多轮搜 → 深读 → 带来源的报告。
 
-本模块只做**编排**，不另起搜索：三条腿全是已合线的现成能力——
+本模块只做**编排**，不另起搜索：两条腿全是已合线的现成能力——
 
 * ``web_search`` 背后的 :mod:`src.ai.web_research`（免 Key 三源：HN / GitHub /
   arXiv），第一轮与跟进轮的搜索都走它；
 * 真浏览器（``browser_navigate`` + ``browser_read``），第二轮深读排前
-  的来源全文；
-* X 实时（``x_search_recent``），**默认不启用**：按条计费且须凭证，
-  只有调用方显式 ``include_x=True`` 才查，查不到凭证时记
-  ``not_configured``、不让整轮失败。
+  的来源全文。
+
+X 实时（``x_search_recent``）**未提供**：须走 X 官方 API（pay-per-use，
+无免费层），开户/充值待 Hughes 裁定；Phase 4 stubs 线已删 DeepSearch
+的 X 腿与 ``include_x`` 入口，报告里的 ``x_status`` 恒为 ``skipped``、
+费用恒为 0.0（字段保留只为结构兼容）。
 
 诚实边界（不假装）：
 
 * 报告里的每条结论都有来源 URL；没有来源的子问题进「未确认项」，
   不编答案、不拿模型知识冒充检索结果。
-* fixture 只存在于测试里：注入的 ``search_fn`` / ``read_fn`` / ``x_fn``
+* fixture 只存在于测试里：注入的 ``search_fn`` / ``read_fn``
   才是测试的 fake；默认路径一律走真实服务，失败就诚实报错。
 * 零来源时整轮 ``ok=False``（``no_sources``），但 trace（子问题、各轮
   查询、各源错误）照常返回，供调用方如实转告用户。
@@ -32,7 +34,6 @@ MAX_ROUNDS = 3
 DEFAULT_MAX_RESULTS = 6
 DEEP_READ_TOP = 3
 DEEP_READ_EXCERPT_CHARS = 2000
-X_MAX_RESULTS = 5
 
 #: 子问题切分只认显式分隔符，不按空白切（英文问句按空白切会碎成词）。
 _SPLIT_RE = re.compile(r"[，,、；;、]+|和|与|及|以及|and|&|\+")
@@ -162,13 +163,6 @@ def _default_read(url: str) -> Dict[str, Any]:
     return session.read()
 
 
-def _default_x(query: str, max_results: int) -> Dict[str, Any]:
-    """默认 X 腿：直接调工具层函数（无凭证时它自己诚实报 not_configured）。"""
-    from .tools.x_tools import x_search_recent
-
-    return x_search_recent(query, max_results=max_results)
-
-
 @dataclass
 class DeepResearchReport:
     """一轮 DeepSearch 的结构化结果：结论必有来源，无来源必进未确认项。"""
@@ -194,12 +188,10 @@ def run(
     *,
     sub_questions: Optional[Sequence[str]] = None,
     max_rounds: int = 2,
-    include_x: bool = False,
     max_results: int = DEFAULT_MAX_RESULTS,
     deep_read_top: int = DEEP_READ_TOP,
     search_fn: Optional[Callable[[str, int], Any]] = None,
-    read_fn: Optional[Callable[[str], Dict[str, Any]]] = None,
-    x_fn: Optional[Callable[[str, int], Dict[str, Any]]] = None,
+    read_fn: Optional[Callable[[str, Dict[str, Any]]]] = None,
 ) -> DeepResearchReport:
     """跑一轮 DeepSearch。永不抛错：腿级失败记进 round trace 与 error。"""
     fetched_at = _now_iso()
@@ -218,7 +210,6 @@ def run(
 
     search = search_fn or _default_search
     read = read_fn or _default_read
-    x_search = x_fn or _default_x
 
     by_url: Dict[str, Dict[str, Any]] = {}
     found_for: Dict[str, List[str]] = {sq: [] for sq in subs}
@@ -286,45 +277,11 @@ def run(
         if deep_read_errors:
             errors.extend(deep_read_errors)
 
-    # X 腿（opt-in）：只查主问题；无凭证记 not_configured，不失败整轮。
+    # X 腿已删（Phase 4 stubs 线）：X 实时未提供，DeepSearch 只有 web 搜
+    # 索 + 浏览器深读两条腿；x_status 恒为 skipped、费用恒为 0.0（字段
+    # 保留只为 as_dict 结构兼容，不代表 X 可用）。
     x_status = "skipped"
     x_cost = 0.0
-    if include_x:
-        try:
-            res = x_search(q, X_MAX_RESULTS)
-            if isinstance(res, dict) and res.get("success"):
-                posts = res.get("posts") or []
-                for post in posts:
-                    if not isinstance(post, dict):
-                        continue
-                    url = str(post.get("url") or "").strip()
-                    if not url:
-                        continue
-                    item = {
-                        "title": str(post.get("text") or "")[:200],
-                        "url": url,
-                        "site": "x.com",
-                        "published_at": str(post.get("created_at") or ""),
-                        "snippet": str(post.get("text") or "")[:500],
-                        "kind": "x",
-                        "live": bool(post.get("live", True)),
-                    }
-                    if url not in by_url:
-                        by_url[url] = dict(item)
-                        by_url[url]["deep_read"] = False
-                        by_url[url]["deep_read_excerpt"] = ""
-                    if url not in found_for.setdefault(q, []):
-                        found_for[q].append(url)
-                x_status = "ok"
-                x_cost = float(res.get("estimated_cost_usd") or 0.0)
-            elif isinstance(res, dict) and res.get("status") == "not_configured":
-                x_status = "not_configured"
-            else:
-                x_status = "failed"
-                errors.append(f"X 检索失败：{(res or {}).get('error') or '未知错误'}"[:200])
-        except Exception as exc:  # noqa: BLE001 - X 腿失败不翻整轮
-            x_status = "failed"
-            errors.append(f"X 检索失败：{exc}"[:200])
 
     sources = list(by_url.values())
     findings = [
@@ -336,8 +293,6 @@ def run(
         for sq in subs
     ]
     unconfirmed = [sq for sq in subs if not found_for.get(sq)]
-    if include_x and x_status == "not_configured":
-        unconfirmed.append("X 实时未接通（无凭证），X 侧结论未核实")
 
     ok = bool(sources)
     return DeepResearchReport(
@@ -394,7 +349,6 @@ def format_report(report: DeepResearchReport) -> str:
             lines.append(f"- {item}")
     lines.append("")
     lines.append(
-        f"抓取时间 {report.fetched_at}；X 状态 {report.x_status}；"
-        f"X 预估费用 ${report.estimated_cost_usd:.4f}。"
+        f"抓取时间 {report.fetched_at}；X 实时未提供。"
     )
     return "\n".join(lines)
