@@ -653,6 +653,17 @@ def rename_session(
     return True
 
 
+class ChatAttachment(BaseModel):
+    """P1-8 聊天附件引用：只认已上传文件的逻辑路径，服务端按磁盘实测回填。"""
+
+    path: str = Field(
+        ..., min_length=1, max_length=1024,
+        description="已上传文件的逻辑路径（POST /v1/files/upload 返回的 path）",
+    )
+    name: Optional[str] = Field(None, max_length=255)
+    size: Optional[int] = Field(None, ge=0)
+
+
 class ChatRequest(BaseModel):
     message: str = Field(..., min_length=1, max_length=8000, description="用户消息")
     session_id: Optional[str] = Field("default", description="会话 ID（多轮独立）")
@@ -674,6 +685,13 @@ class ChatRequest(BaseModel):
     client_request_id: Optional[str] = Field(
         None, max_length=128,
         description="客户端请求 id（同一请求重发时保持不变，用于去重）",
+    )
+    # P1-8 聊天附件：只接受已先经 POST /v1/files/upload 上传的文件
+    # （逻辑路径）；网关校验归属与存在性后随 user turn 一起持久化，
+    # 刷新后经 /v1/files/read 重新打开。path 以外字段服务端按磁盘实测回填。
+    attachments: List[ChatAttachment] = Field(
+        default_factory=list,
+        description="随本条消息发送的附件（须先经 POST /v1/files/upload 上传）",
     )
 
     @field_validator("message")
@@ -1299,6 +1317,65 @@ def _workbench_bot_id(session_id: Optional[str]) -> Optional[str]:
     return bot_id or None
 
 
+#: P1-8：一次聊天最多挂多少附件（与上传端 10MB/文件配合，防单条消息塞爆历史）。
+_MAX_CHAT_ATTACHMENTS = 10
+
+
+def _validated_attachments(
+    req: "ChatRequest", principal: str
+) -> List[Dict[str, Any]]:
+    """校验聊天附件并回填磁盘实测（name/size）：只认已上传的文件。
+
+    * 路径只取工作区相对路径，拒绝 ``..`` / 绝对路径 / 空段；
+    * 文件必须真实存在于磁盘（上传接口的原子改名已完成）；
+    * 归属：``accounts/<本人>/`` 恒可；``accounts/<他人>/`` 只有根且在
+      其子树内才可；工作区公共区（不带 accounts/ 前缀）只对根开放；
+      其余一律按“不存在”处理（不区分无权与没有，不给存在性探针）。
+    """
+    raw = list(getattr(req, "attachments", None) or [])
+    if not raw:
+        return []
+    if len(raw) > _MAX_CHAT_ATTACHMENTS:
+        raise HTTPException(
+            status_code=422,
+            detail=f"一次最多挂 {_MAX_CHAT_ATTACHMENTS} 个附件",
+        )
+    from .files import _workspace_root
+
+    root = _workspace_root()
+    try:
+        from ..kernels.identity import get_identity_manager
+
+        subtree = set(get_identity_manager().subtree_principals(principal))
+    except Exception:  # noqa: BLE001 - 身份未就绪时只认本人空间
+        subtree = {principal}
+    is_root = _root_principal() is not None and principal == _root_principal()
+    validated: List[Dict[str, Any]] = []
+    for item in raw:
+        logical = str(getattr(item, "path", "") or "").strip().replace("\\", "/")
+        logical = "/".join(part for part in logical.strip("/").split("/") if part)
+        if not logical or ".." in logical.split("/"):
+            raise HTTPException(status_code=400, detail="附件路径越界，拒绝访问")
+        parts = logical.split("/")
+        if len(parts) >= 2 and parts[0] == "accounts":
+            owner = parts[1]
+            if owner != principal and not (is_root and owner in subtree):
+                raise HTTPException(status_code=404, detail="找不到该附件")
+        elif not is_root:
+            raise HTTPException(status_code=404, detail="找不到该附件")
+        physical = os.path.join(root, *parts)
+        if not os.path.isfile(physical):
+            raise HTTPException(status_code=404, detail="找不到该附件")
+        validated.append(
+            {
+                "path": logical,
+                "name": str(getattr(item, "name", None) or parts[-1]),
+                "size": int(getattr(item, "size", None) or os.path.getsize(physical)),
+            }
+        )
+    return validated
+
+
 def _enforce_usage_caps(req: "ChatRequest", principal: str) -> None:
     """用量上限门禁（聊天热路径）：到上限就 429 拦截，不调用模型、不记用量。
 
@@ -1372,6 +1449,8 @@ def chat(
     try:
         # 用量上限门禁（本轮 item 6）：到上限就 429 拦截，不调用模型、不记用量。
         _enforce_usage_caps(req, principal)
+        # P1-8：附件先校验（归属/存在性），再进生成。
+        validated_attachments = _validated_attachments(req, principal)
         # 第二季 V9：本轮路由分级（与 _assistant_for 内部同口径再算一次，
         # 供记账与响应回写；判定是确定性纯函数，两次结果一致）。
         route_grade, _route_active = _route_decision(req, principal)
@@ -1399,7 +1478,10 @@ def chat(
                     # 一轮 = 一个 meter：provider 每次真实调用都会累加进来（含工具多轮）。
                     with meter_scope() as meter:
                         try:
-                            result = assistant.chat(req.message)
+                            chat_kwargs: Dict[str, object] = {}
+                            if _accepts_kwarg(assistant.chat, "attachments"):
+                                chat_kwargs["attachments"] = validated_attachments
+                            result = assistant.chat(req.message, **chat_kwargs)
                         except _STORAGE_ERRORS as exc:
                             # 正文可能已生成，但会话/记忆没落盘：如实 503，不静默丢历史。
                             logger.warning("chat turn persist failed: %s", exc)
@@ -1544,6 +1626,8 @@ def chat_stream(
     try:
         # 用量上限门禁（本轮 item 6）：到上限就 429 拦截，不建流、不调用模型。
         _enforce_usage_caps(req, principal)
+        # P1-8：附件先校验（归属/存在性），再进生成；失败直接 422/404，不建流。
+        validated_attachments = _validated_attachments(req, principal)
         # 第二季 V9：本轮路由分级（与非流式同口径，供记账落盘）。
         route_grade, _route_active = _route_decision(req, principal)
         assistant = _assistant_for(req, principal)
@@ -1592,6 +1676,15 @@ def chat_stream(
         _begin_turn(assistant)
         meter = UsageMeter()
         try:
+            # P0-2 乐观保存：收到流请求即先写 user turn（锁内、生成之前，
+            # 含 P1-8 附件）；写失败走既有的 storage_error 帧，不静默截断。
+            # turn_prepared=False（无 preflight 的替身）时轮次号尚未打开，
+            # 由生成器内的 backstop 在开轮后补写；没有预存方法的测试替身
+            # 保持旧行为（不预存）。
+            if turn_prepared and hasattr(assistant, "_presave_user_turn"):
+                assistant._presave_user_turn(
+                    req.message, attachments=validated_attachments
+                )
             with knowledge_prompt(assistant, knowledge), _fewshot_prompt(assistant, fewshot):
                 # 建流前已开轮（turn_prepared）时不能再开一轮；生成器内部仍
                 # 会再授权一次，作为"等锁期间额度被用光"的兜底 —— 那次拒绝
@@ -1603,6 +1696,8 @@ def chat_stream(
                     stream_kwargs["turn_prepared"] = True
                 if _accepts_kwarg(assistant.chat_stream, "cancel_token"):
                     stream_kwargs["cancel_token"] = cancel_token
+                if _accepts_kwarg(assistant.chat_stream, "attachments"):
+                    stream_kwargs["attachments"] = validated_attachments
                 stream = assistant.chat_stream(req.message, **stream_kwargs)
                 while True:
                     # Starlette 每次 next() 可能在不同 context 执行，因此逐次

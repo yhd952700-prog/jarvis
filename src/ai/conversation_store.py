@@ -182,6 +182,26 @@ def _session_id_from_key(principal_id: str, principal: Optional[str]) -> str:
     return raw
 
 
+def _attachments_json(
+    attachments: Optional[Sequence[Dict[str, Any]]],
+) -> str:
+    """附件列表 → 库内 JSON 文本；空/None 存 ``'[]'``。"""
+    if not attachments:
+        return "[]"
+    return json.dumps(list(attachments), ensure_ascii=False)
+
+
+def _parse_attachments(raw: Any) -> List[Dict[str, Any]]:
+    """库内附件 JSON → 列表；损坏/非列表时回空列表，不阻断历史读取。"""
+    if not raw:
+        return []
+    try:
+        parsed = json.loads(str(raw))
+    except (ValueError, TypeError):
+        return []
+    return [dict(item) for item in parsed if isinstance(item, dict)]
+
+
 class ConversationStore:
     """持久化多轮对话历史（按 principal 隔离）。
 
@@ -281,6 +301,19 @@ class ConversationStore:
                 self._conn.execute(
                     "ALTER TABLE conversation_turns "
                     "ADD COLUMN owner_principal TEXT NOT NULL DEFAULT ''"
+                )
+            # P0-2 乐观保存：assistant 行的状态（completed/truncated/
+            # interrupted/error）与 user 行的附件（JSON 列表）。老库补列，
+            # 与 owner_principal 同 pattern。
+            if "status" not in columns:
+                self._conn.execute(
+                    "ALTER TABLE conversation_turns "
+                    "ADD COLUMN status TEXT NOT NULL DEFAULT 'completed'"
+                )
+            if "attachments" not in columns:
+                self._conn.execute(
+                    "ALTER TABLE conversation_turns "
+                    "ADD COLUMN attachments TEXT NOT NULL DEFAULT '[]'"
                 )
             self._conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_conv_owner "
@@ -565,15 +598,32 @@ class ConversationStore:
         role: str,
         content: str,
         owner_principal: str = "",
+        status: str = "completed",
+        attachments: Optional[Sequence[Dict[str, Any]]] = None,
     ) -> None:
-        """追加一条对话消息（user 或 assistant）。"""
+        """追加一条对话消息（user 或 assistant）。
+
+        ``status``：本行轮次状态（completed/truncated/interrupted/error）；
+        P0-2 乐观保存：user 行先写（completed），assistant 行后补（中断时
+        为 interrupted + 已生成的 partial 文本）。``attachments`` 只用于
+        user 行（P1-8 聊天附件）。
+        """
         with self._lock:
             def _write():
                 cursor = self._conn.execute(
                     "INSERT INTO conversation_turns "
-                    "(principal_id, turn, role, content, owner_principal) "
-                    "VALUES (?, ?, ?, ?, ?)",
-                    (principal_id, turn, role, content, str(owner_principal or "")),
+                    "(principal_id, turn, role, content, owner_principal,"
+                    " status, attachments) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        principal_id,
+                        turn,
+                        role,
+                        content,
+                        str(owner_principal or ""),
+                        str(status or "completed"),
+                        _attachments_json(attachments),
+                    ),
                 )
                 self._conn.commit()
                 return cursor
@@ -595,6 +645,8 @@ class ConversationStore:
         user_content: str,
         assistant_content: str,
         owner_principal: str = "",
+        assistant_status: str = "completed",
+        attachments: Optional[Sequence[Dict[str, Any]]] = None,
     ) -> None:
         """一次写入一轮问答（user + assistant 两行）。
 
@@ -604,24 +656,30 @@ class ConversationStore:
 
         动作名沿用 ``p5.conversation.append``，审计面看到的仍是"追加了一条会话
         记录"，不引入新的动作类型。
+
+        ``assistant_status``：assistant 行的轮次状态（P0-2 中断恢复）；
+        ``attachments``：user 行的附件（P1-8），assistant 行恒为空。
         """
         with self._lock:
             def _write():
                 seqs = []
-                for role, content in (
-                    ("user", user_content),
-                    ("assistant", assistant_content),
+                for role, content, status, attach in (
+                    ("user", user_content, "completed", attachments),
+                    ("assistant", assistant_content, assistant_status, None),
                 ):
                     cursor = self._conn.execute(
                         "INSERT INTO conversation_turns "
-                        "(principal_id, turn, role, content, owner_principal) "
-                        "VALUES (?, ?, ?, ?, ?)",
+                        "(principal_id, turn, role, content, owner_principal,"
+                        " status, attachments) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?)",
                         (
                             principal_id,
                             turn,
                             role,
                             content,
                             str(owner_principal or ""),
+                            str(status or "completed"),
+                            _attachments_json(attach),
                         ),
                     )
                     seqs.append(int(cursor.lastrowid))
@@ -659,10 +717,12 @@ class ConversationStore:
 
         ``load`` 只给 role/content，是为了直接喂给模型；导出需要让人看出
         每句话是什么时候说的，所以单独给一个带 ``turn`` / ``created_at``
-        的读取口，不改动既有调用方契约。
+        的读取口，不改动既有调用方契约。``status`` / ``attachments`` 随行
+        回显（P0-2 中断恢复 / P1-8 附件）。
         """
         query = (
-            "SELECT turn, role, content, created_at FROM conversation_turns "
+            "SELECT turn, role, content, created_at, status, attachments "
+            "FROM conversation_turns "
             "WHERE principal_id = ? ORDER BY seq ASC"
         )
         with self._lock:
@@ -673,8 +733,10 @@ class ConversationStore:
                 "role": str(role),
                 "content": str(content),
                 "created_at": float(created_at or 0),
+                "status": str(status or "completed"),
+                "attachments": _parse_attachments(attachments),
             }
-            for turn, role, content, created_at in rows
+            for turn, role, content, created_at, status, attachments in rows
         ]
 
     def load_recent(self, principal_id: str, limit: int) -> List[Dict[str, str]]:
@@ -938,7 +1000,8 @@ class ConversationStore:
 
         每条消息带 ``created_at``（epoch 秒，库里真实落盘时间，不编造）
         与 ``turn``，前端据此显示发送时间；只读 ``load`` 的调用方
-        （直接喂模型）不受影响。
+        （直接喂模型）不受影响。``status`` / ``attachments`` 随行回显
+        （P0-2 中断恢复 / P1-8 附件）。
         """
         with self._lock:
             total = int(
@@ -950,7 +1013,8 @@ class ConversationStore:
             start = max(0, int(offset or 0))
             if limit is None:
                 rows = self._conn.execute(
-                    "SELECT turn, role, content, created_at FROM conversation_turns "
+                    "SELECT turn, role, content, created_at, status, attachments "
+                    "FROM conversation_turns "
                     "WHERE principal_id = ? ORDER BY seq ASC",
                     (principal_id,),
                 ).fetchall()
@@ -960,12 +1024,15 @@ class ConversationStore:
                         "role": str(role),
                         "content": str(content),
                         "created_at": float(created_at or 0),
+                        "status": str(status or "completed"),
+                        "attachments": _parse_attachments(attachments),
                     }
-                    for turn, role, content, created_at in rows
+                    for turn, role, content, created_at, status, attachments in rows
                 ][start:]
             else:
                 rows = self._conn.execute(
-                    "SELECT turn, role, content, created_at FROM conversation_turns "
+                    "SELECT turn, role, content, created_at, status, attachments "
+                    "FROM conversation_turns "
                     "WHERE principal_id = ? ORDER BY seq DESC LIMIT ? OFFSET ?",
                     (principal_id, max(1, int(limit)), start),
                 ).fetchall()
@@ -975,8 +1042,10 @@ class ConversationStore:
                         "role": str(role),
                         "content": str(content),
                         "created_at": float(created_at or 0),
+                        "status": str(status or "completed"),
+                        "attachments": _parse_attachments(attachments),
                     }
-                    for turn, role, content, created_at in reversed(rows)
+                    for turn, role, content, created_at, status, attachments in reversed(rows)
                 ]
         return {
             "history": page,
