@@ -445,6 +445,21 @@ def get_disk_monitor() -> DiskPressureMonitor:
         return _monitor
 
 
+def set_disk_monitor(monitor: DiskPressureMonitor) -> None:
+    """把一个已启动的监视器登记为进程单例（网关 lifespan 用）。
+
+    P2-7：lifespan 起的监视器须是 ``disk_status()`` / ``/v1/ready`` 读到的
+    同一个，否则就绪检查读到的是一个从未探针过的空单例、永远报健康。
+    旧单例（如有）先停掉，避免两个探针线程并存。
+    """
+    global _monitor
+    with _monitor_lock:
+        old = _monitor
+        _monitor = monitor
+    if old is not None and old is not monitor:
+        old.stop()
+
+
 def reset_disk_monitor() -> None:
     """测试用：停掉并丢弃单例（下次 get 时重建）。"""
     global _monitor
