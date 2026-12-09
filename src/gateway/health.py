@@ -915,6 +915,34 @@ def _readiness_payload_sync(
                 f"last error: {_disk.get('last_probe_error') or 'unknown'}) "
                 "-- non-critical writes paused."
             )
+        # P2-7 启动自检告警：启动期（或运行中）磁盘压力降级已登记进
+        # boot_report 时，在 /v1/ready 的 disk 检查里显性露出
+        # startup_alert——启动自检失败不再静默运行。master_key_acl 同款
+        # 读法（boot_report.degraded_components， subsystem 过滤）。
+        try:
+            from ..observability.boot_report import degraded_components
+
+            _disk_alerts = [
+                item
+                for item in degraded_components()
+                if item.get("subsystem") == "disk_pressure"
+            ]
+            if _disk_alerts:
+                _alert = _disk_alerts[0]
+                checks["disk"]["startup_alert"] = {
+                    "subsystem": "disk_pressure",
+                    "path": _alert.get("path", ""),
+                    "message": _alert.get("sqlite_msg", ""),
+                    "action": _alert.get("action", ""),
+                }
+                checks["disk"]["status"] = "degraded"
+                checks["disk"]["degraded"] = True
+                errors.append(
+                    "Disk pressure startup alert: "
+                    f"{_alert.get('sqlite_msg') or 'probe failed'}"
+                )
+        except Exception:  # noqa: BLE001 - 告警读取失败不掩盖 disk 本身状态
+            pass
     except Exception as e:  # noqa: BLE001 - 健康面不能因磁盘态读取而中断
         errors.append(f"Disk pressure: {str(e)}")
         checks["disk"] = {

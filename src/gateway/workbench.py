@@ -23,7 +23,7 @@ import logging
 import os
 from typing import Any, Dict, List, Optional, Sequence
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
@@ -85,6 +85,12 @@ class BotCreateRequest(BaseModel):
     accessory: str = Field(default="", max_length=64)
     shape: str = Field(default="", max_length=32)
     model_id: str = Field(default="", max_length=128)
+    # P0-6：独立系统提示词（空 = 走默认 prompt）与工具权限。
+    # tools=None（未传）= 不限制，沿用全局工具开关；显式 [] = 一个工具
+    # 都不许；名单里写工具名（如 system_status）或工具 id（如
+    # jarvis.system.status），两者都认。
+    system_prompt: str = Field(default="", max_length=8000)
+    tools: Optional[List[str]] = None
     group_id: str = Field(default="", max_length=64)
     pinned: bool = False
     hidden: bool = False
@@ -107,6 +113,9 @@ class BotPatchRequest(BaseModel):
     accessory: Optional[str] = Field(default=None, max_length=64)
     shape: Optional[str] = Field(default=None, max_length=32)
     model_id: Optional[str] = Field(default=None, max_length=128)
+    system_prompt: Optional[str] = Field(default=None, max_length=8000)
+    # P0-6：显式 null = 清回不限制；显式 [] = 一个工具都不许。
+    tools: Optional[List[str]] = None
     group_id: Optional[str] = Field(default=None, max_length=64)
     pinned: Optional[bool] = None
     hidden: Optional[bool] = None
@@ -172,9 +181,10 @@ def _clean_optional_text(value: Optional[str], label: str, max_chars: int) -> Op
 
 @router.get("/bots")
 def list_bots(
+    q: Optional[str] = Query(default=None, max_length=200, description="按名字/职责/简介搜索（P1-7）"),
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
-    bots = get_workbench_store().list_bots(_principals(context))
+    bots = get_workbench_store().list_bots(_principals(context), q=q)
     # ① Bot 列表即导航：每行带最后一条消息预览（Grok 左栏的 snippet）。
     # 预览是"调用者本人与该 Bot 的最后一条消息"，会话键与聊天口径一致
     # （jarvis-{principal}-workbench-{bot_id}，含旧键回落）；历史库读
@@ -295,10 +305,27 @@ def update_bot(
         ("accessory", "配件", 64),
         ("shape", "头像形状", 32),
         ("model_id", "模型", 128),
+        ("system_prompt", "系统提示词", 8000),
         ("group_id", "分组", 64),
     ):
         if key in patch:
             patch[key] = _clean_optional_text(patch[key], label, limit)
+    # P0-6 工具权限：只接受非空字符串名单（工具名或工具 id），超长/空串
+    # 拒绝 422；显式 null 保留（清回不限制），不在此分支。
+    if "tools" in patch and patch["tools"] is not None:
+        cleaned_tools = []
+        for item in patch["tools"]:
+            text = str(item or "").strip()
+            if not text or len(text) > 128:
+                raise HTTPException(
+                    status_code=422,
+                    detail={
+                        "code": "invalid_tool_entry",
+                        "message": "工具权限只接受非空工具名/工具 id（每项 ≤128 字符）。",
+                    },
+                )
+            cleaned_tools.append(text)
+        patch["tools"] = cleaned_tools
     if patch.get("shape") and patch["shape"] not in AVATAR_SHAPES:
         raise HTTPException(
             status_code=422,

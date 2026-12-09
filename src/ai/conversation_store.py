@@ -17,6 +17,7 @@ import json
 import logging
 import os
 import re
+import shutil
 import sqlite3
 import threading
 import time
@@ -25,6 +26,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from ..common.atomic_write import describe_storage_failure, is_database_busy
 from ..common.data_paths import resolve_store_path
+from ..common.env_compat import platform_data_dir
 from ..common.sqlite_no_mmap import apply_no_mmap
 from .observability import observe
 from .audit import audited
@@ -69,16 +71,50 @@ _CONVERSATION_LOCK_RETRY_BASE_SECONDS = 1.5
 
 
 def _default_db_path() -> str:
-    """会话库落盘路径：``CONVERSATION_DB_PATH`` > ``JARVIS_DATA_DIR`` > 历史默认。
+    """会话库落盘路径：``CONVERSATION_DB_PATH`` > ``JARVIS_DATA_DIR`` > 用户数据目录。
+
+    P0-8：仓库根不再是默认落盘位置。未显式设置时落到平台用户数据目录
+    （``platform_data_dir()/conversation_store.db``，与身份密钥、其余
+    存储同一套口径）；仓库根旧库由 ``_adopt_legacy_db`` 一次性领养。
 
     必须按调用时求值：测试/隔离脚本常常在模块导入之后才设置环境变量，若在
     导入期算成常量，再设 ``JARVIS_DATA_DIR`` 也回不到数据目录。
     """
     return resolve_store_path(
         "conversation_store.db",
-        _LEGACY_DB_PATH,
+        platform_data_dir() / "conversation_store.db",
         env_var="CONVERSATION_DB_PATH",
     )
+
+
+def _adopt_legacy_db(new_path: str) -> None:
+    """仓库根旧库一次性领养（P0-8 迁移保留原有数据）。
+
+    只有新位置无库、仓库根有旧库时才复制（copy2，保留时间戳）；新位置
+    已有库时不碰，旧文件留作备份不删除。复制失败只记日志、不阻断启动
+    （新库空建，旧数据仍在原处可手工取回）。
+    """
+    if os.path.exists(new_path):
+        return
+    legacy = _LEGACY_DB_PATH
+    if os.path.abspath(new_path) == os.path.abspath(legacy):
+        return
+    if not os.path.isfile(legacy):
+        return
+    try:
+        os.makedirs(os.path.dirname(os.path.abspath(new_path)), exist_ok=True)
+        shutil.copy2(legacy, new_path)
+        logger.info(
+            "conversation store migrated from legacy repo-root DB: %s -> %s",
+            legacy,
+            new_path,
+        )
+    except OSError:
+        logger.warning(
+            "conversation store legacy adoption failed; starting fresh at %s",
+            new_path,
+            exc_info=True,
+        )
 
 
 DEFAULT_DB_PATH = _default_db_path()
@@ -182,6 +218,26 @@ def _session_id_from_key(principal_id: str, principal: Optional[str]) -> str:
     return raw
 
 
+def _attachments_json(
+    attachments: Optional[Sequence[Dict[str, Any]]],
+) -> str:
+    """附件列表 → 库内 JSON 文本；空/None 存 ``'[]'``。"""
+    if not attachments:
+        return "[]"
+    return json.dumps(list(attachments), ensure_ascii=False)
+
+
+def _parse_attachments(raw: Any) -> List[Dict[str, Any]]:
+    """库内附件 JSON → 列表；损坏/非列表时回空列表，不阻断历史读取。"""
+    if not raw:
+        return []
+    try:
+        parsed = json.loads(str(raw))
+    except (ValueError, TypeError):
+        return []
+    return [dict(item) for item in parsed if isinstance(item, dict)]
+
+
 class ConversationStore:
     """持久化多轮对话历史（按 principal 隔离）。
 
@@ -190,6 +246,7 @@ class ConversationStore:
     """
 
     def __init__(self, db_path: Optional[str] = None) -> None:
+        explicit = db_path is not None
         self._db_path = db_path or _default_db_path()
         self._lock = threading.RLock()
         self._conn: Optional[sqlite3.Connection] = None
@@ -197,6 +254,9 @@ class ConversationStore:
         self._fts_available = False
         self._fts_mode = "unavailable"
         self._fts_error = ""
+        # P0-8：默认路径首次建库时领养仓库根旧库（显式传路径的不动）。
+        if not explicit:
+            _adopt_legacy_db(self._db_path)
         self._init_db()
 
     @property
@@ -281,6 +341,19 @@ class ConversationStore:
                 self._conn.execute(
                     "ALTER TABLE conversation_turns "
                     "ADD COLUMN owner_principal TEXT NOT NULL DEFAULT ''"
+                )
+            # P0-2 乐观保存：assistant 行的状态（completed/truncated/
+            # interrupted/error）与 user 行的附件（JSON 列表）。老库补列，
+            # 与 owner_principal 同 pattern。
+            if "status" not in columns:
+                self._conn.execute(
+                    "ALTER TABLE conversation_turns "
+                    "ADD COLUMN status TEXT NOT NULL DEFAULT 'completed'"
+                )
+            if "attachments" not in columns:
+                self._conn.execute(
+                    "ALTER TABLE conversation_turns "
+                    "ADD COLUMN attachments TEXT NOT NULL DEFAULT '[]'"
                 )
             self._conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_conv_owner "
@@ -565,15 +638,32 @@ class ConversationStore:
         role: str,
         content: str,
         owner_principal: str = "",
+        status: str = "completed",
+        attachments: Optional[Sequence[Dict[str, Any]]] = None,
     ) -> None:
-        """追加一条对话消息（user 或 assistant）。"""
+        """追加一条对话消息（user 或 assistant）。
+
+        ``status``：本行轮次状态（completed/truncated/interrupted/error）；
+        P0-2 乐观保存：user 行先写（completed），assistant 行后补（中断时
+        为 interrupted + 已生成的 partial 文本）。``attachments`` 只用于
+        user 行（P1-8 聊天附件）。
+        """
         with self._lock:
             def _write():
                 cursor = self._conn.execute(
                     "INSERT INTO conversation_turns "
-                    "(principal_id, turn, role, content, owner_principal) "
-                    "VALUES (?, ?, ?, ?, ?)",
-                    (principal_id, turn, role, content, str(owner_principal or "")),
+                    "(principal_id, turn, role, content, owner_principal,"
+                    " status, attachments) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        principal_id,
+                        turn,
+                        role,
+                        content,
+                        str(owner_principal or ""),
+                        str(status or "completed"),
+                        _attachments_json(attachments),
+                    ),
                 )
                 self._conn.commit()
                 return cursor
@@ -595,6 +685,8 @@ class ConversationStore:
         user_content: str,
         assistant_content: str,
         owner_principal: str = "",
+        assistant_status: str = "completed",
+        attachments: Optional[Sequence[Dict[str, Any]]] = None,
     ) -> None:
         """一次写入一轮问答（user + assistant 两行）。
 
@@ -604,24 +696,30 @@ class ConversationStore:
 
         动作名沿用 ``p5.conversation.append``，审计面看到的仍是"追加了一条会话
         记录"，不引入新的动作类型。
+
+        ``assistant_status``：assistant 行的轮次状态（P0-2 中断恢复）；
+        ``attachments``：user 行的附件（P1-8），assistant 行恒为空。
         """
         with self._lock:
             def _write():
                 seqs = []
-                for role, content in (
-                    ("user", user_content),
-                    ("assistant", assistant_content),
+                for role, content, status, attach in (
+                    ("user", user_content, "completed", attachments),
+                    ("assistant", assistant_content, assistant_status, None),
                 ):
                     cursor = self._conn.execute(
                         "INSERT INTO conversation_turns "
-                        "(principal_id, turn, role, content, owner_principal) "
-                        "VALUES (?, ?, ?, ?, ?)",
+                        "(principal_id, turn, role, content, owner_principal,"
+                        " status, attachments) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?)",
                         (
                             principal_id,
                             turn,
                             role,
                             content,
                             str(owner_principal or ""),
+                            str(status or "completed"),
+                            _attachments_json(attach),
                         ),
                     )
                     seqs.append(int(cursor.lastrowid))
@@ -659,10 +757,12 @@ class ConversationStore:
 
         ``load`` 只给 role/content，是为了直接喂给模型；导出需要让人看出
         每句话是什么时候说的，所以单独给一个带 ``turn`` / ``created_at``
-        的读取口，不改动既有调用方契约。
+        的读取口，不改动既有调用方契约。``status`` / ``attachments`` 随行
+        回显（P0-2 中断恢复 / P1-8 附件）。
         """
         query = (
-            "SELECT turn, role, content, created_at FROM conversation_turns "
+            "SELECT turn, role, content, created_at, status, attachments "
+            "FROM conversation_turns "
             "WHERE principal_id = ? ORDER BY seq ASC"
         )
         with self._lock:
@@ -673,8 +773,10 @@ class ConversationStore:
                 "role": str(role),
                 "content": str(content),
                 "created_at": float(created_at or 0),
+                "status": str(status or "completed"),
+                "attachments": _parse_attachments(attachments),
             }
-            for turn, role, content, created_at in rows
+            for turn, role, content, created_at, status, attachments in rows
         ]
 
     def load_recent(self, principal_id: str, limit: int) -> List[Dict[str, str]]:
@@ -938,7 +1040,8 @@ class ConversationStore:
 
         每条消息带 ``created_at``（epoch 秒，库里真实落盘时间，不编造）
         与 ``turn``，前端据此显示发送时间；只读 ``load`` 的调用方
-        （直接喂模型）不受影响。
+        （直接喂模型）不受影响。``status`` / ``attachments`` 随行回显
+        （P0-2 中断恢复 / P1-8 附件）。
         """
         with self._lock:
             total = int(
@@ -950,7 +1053,8 @@ class ConversationStore:
             start = max(0, int(offset or 0))
             if limit is None:
                 rows = self._conn.execute(
-                    "SELECT turn, role, content, created_at FROM conversation_turns "
+                    "SELECT turn, role, content, created_at, status, attachments "
+                    "FROM conversation_turns "
                     "WHERE principal_id = ? ORDER BY seq ASC",
                     (principal_id,),
                 ).fetchall()
@@ -960,12 +1064,15 @@ class ConversationStore:
                         "role": str(role),
                         "content": str(content),
                         "created_at": float(created_at or 0),
+                        "status": str(status or "completed"),
+                        "attachments": _parse_attachments(attachments),
                     }
-                    for turn, role, content, created_at in rows
+                    for turn, role, content, created_at, status, attachments in rows
                 ][start:]
             else:
                 rows = self._conn.execute(
-                    "SELECT turn, role, content, created_at FROM conversation_turns "
+                    "SELECT turn, role, content, created_at, status, attachments "
+                    "FROM conversation_turns "
                     "WHERE principal_id = ? ORDER BY seq DESC LIMIT ? OFFSET ?",
                     (principal_id, max(1, int(limit)), start),
                 ).fetchall()
@@ -975,8 +1082,10 @@ class ConversationStore:
                         "role": str(role),
                         "content": str(content),
                         "created_at": float(created_at or 0),
+                        "status": str(status or "completed"),
+                        "attachments": _parse_attachments(attachments),
                     }
-                    for turn, role, content, created_at in reversed(rows)
+                    for turn, role, content, created_at, status, attachments in reversed(rows)
                 ]
         return {
             "history": page,

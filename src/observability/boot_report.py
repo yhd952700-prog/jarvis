@@ -437,6 +437,16 @@ def add_degraded(subsystem: str, path: str, message: str, action: str) -> None:
         _DEGRADED.append(entry)
 
 
+def clear_degraded(subsystem: str) -> None:
+    """清除某一 subsystem 的降级登记（恢复时调用，告警不滞留）。
+
+    P2-7：磁盘压力恢复后，启动告警须随之消失，否则 /v1/ready 会在
+    磁盘已恢复后仍报启动期降级。
+    """
+    with _LOCK:
+        _DEGRADED[:] = [item for item in _DEGRADED if item["subsystem"] != str(subsystem)]
+
+
 def degraded_components() -> List[Dict[str, str]]:
     """``GET /v1/startup`` 与 ``evt=startup.degraded`` 共用的同一份列表。"""
     with _LOCK:

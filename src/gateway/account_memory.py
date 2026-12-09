@@ -488,6 +488,38 @@ def delete_bot_entry(owner: str, bot_id: str, entry_id: str) -> bool:
     return int(cursor.rowcount or 0) > 0
 
 
+def delete_all_bot_entries(owner: str, bot_id: str) -> int:
+    """删某个 Bot 的全部记忆条目（P0-7 删 Bot 级联用）。
+
+    只删 owner + source='bot' + 带该 Bot 标签的行；别的 Bot / 别的
+    账号 / 非 bot 来源的行一律不动。返回删除的行数。
+    """
+    wanted = bot_tag(bot_id)
+    with _connect() as connection:
+        rows = connection.execute(
+            "SELECT id, tags FROM account_memory_entries"
+            " WHERE owner = ? AND source = ?",
+            (str(owner), BOT_SOURCE),
+        ).fetchall()
+        doomed = []
+        for row in rows:
+            try:
+                tags = json.loads(row["tags"] or "[]")
+            except Exception:  # noqa: BLE001 - 标签损坏按不属于该 Bot 处理
+                continue
+            if isinstance(tags, list) and wanted in [str(tag) for tag in tags]:
+                doomed.append(str(row["id"]))
+        removed = 0
+        for entry_id in doomed:
+            cursor = connection.execute(
+                "DELETE FROM account_memory_entries WHERE id = ? AND owner = ?",
+                (entry_id, str(owner)),
+            )
+            removed += int(cursor.rowcount or 0)
+        connection.commit()
+    return removed
+
+
 @router.get("/entries")
 def list_entries(
     scope: str = Query("self", description="self 或 subtree"),

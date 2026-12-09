@@ -28,7 +28,7 @@ import uuid
 from collections import OrderedDict
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Optional
+from typing import Any, Dict, Iterator, List, Optional, Sequence
 
 from .employee import Agent
 from .agent_factory import (
@@ -722,6 +722,10 @@ class JarvisAssistant:
         self._turn_lock = threading.Lock()
         # 本轮真实结果：gateway 依据它决定 done 帧状态与是否记用量。
         self.last_turn_status: Optional[str] = None
+        #: P0-2 乐观保存：本轮 user 行已预存时记下它的轮次号（锁内写、同一轮次
+        #: 内读；并发 preflight 只动 ``self.turn`` 不动它）；``_commit_turn``
+        #: 见到它时只补 assistant 行，不再重写 user 行。``_new_turn`` 每轮复位。
+        self._presaved_turn: Optional[int] = None
         self.last_turn_error: Optional[str] = None
         #: 本轮 V9 路由分级（网关每轮写入）：S3-3 深度参数 plumbing 的输入，
         #: 随 provider 调用以 route_grade kwarg 下传；"" = 未分级（不带参数）。
@@ -774,6 +778,47 @@ class JarvisAssistant:
         self._tool_list, tool_prompt, self.tools = _shared_tools(self.profile_principal)
         # system prompt 追加工具描述（提示词约束 + JSON 解析的诚实协议）。
         self.system_prompt = self.system_prompt + tool_prompt
+        # P0-6：工具描述段单独记一份，set_allowed_tools 按 Bot 名单重建它
+        # 时才知道 base 在哪里结束；allowed_tools=None = 不限制（全局默认）。
+        self._tool_prompt = tool_prompt
+        self.allowed_tools: Optional[set] = None
+
+    def set_allowed_tools(self, tool_ids: Optional[Sequence[str]]) -> None:
+        """按 Bot 限制本会话可用工具（P0-6 工具权限）。
+
+        ``None`` = 不限制（沿用全局工具开关）；``[]`` = 一个工具都不许；
+        否则只允许名单里的工具。名单里写工具名（如 ``system_status``）
+        或工具 id（如 ``jarvis.system.status``），两者都认。
+
+        两道闸：① 提示闸——system_prompt 里的工具描述段按名单重建，
+        模型看不到未授权工具；② 执行闸——``_execute_tool`` 对名单外的
+        调用返回 ``forbidden`` 明确拒绝。只在名单变化时重建 prompt；
+        本轮内 knowledge/fewshot 临时追加的恢复逻辑不受影响（它们保存
+        的是调用时的完整 system_prompt）。
+        """
+        normalized = (
+            None if tool_ids is None else {str(item) for item in tool_ids}
+        )
+        if normalized == self.allowed_tools:
+            return
+        self.allowed_tools = normalized
+        old_prompt = getattr(self, "_tool_prompt", "")
+        current = self.system_prompt
+        base = (
+            current[: -len(old_prompt)]
+            if old_prompt and current.endswith(old_prompt)
+            else current
+        )
+        allowed_list = [
+            tool
+            for tool in self._tool_list
+            if normalized is None
+            or tool.name in normalized
+            or tool.tool_id in normalized
+        ]
+        new_prompt = build_tool_prompt(allowed_list)
+        self._tool_prompt = new_prompt
+        self.system_prompt = base + new_prompt
 
     @contextmanager
     def serialized_turn(
@@ -931,6 +976,9 @@ class JarvisAssistant:
         correlation_id = uuid.uuid4().hex[:16]
         self.last_turn_correlation_id = correlation_id
         self.last_turn_retry_notice = None
+        # P0-2：新一轮开始，上一轮的预存标记复位（未走到 _commit_turn 的
+        # 轮次也不得把旧标记带进新轮次）。
+        self._presaved_turn = None
         # 把本轮回话 id 透传到能力层日志（供追踪"哪一轮触发了哪些 kernel action"）。
         TraceContext.set(correlation_id=correlation_id)
         return correlation_id
@@ -1065,7 +1113,9 @@ class JarvisAssistant:
             when = str(created.get("time_text") or created.get("human_time") or "")
         return f"记下了：{when}提醒你{title}。到点会弹出来，点「知道了」就行。"
 
-    def chat(self, message: str) -> Dict[str, Any]:
+    def chat(
+        self, message: str, *, attachments: Optional[List[Dict[str, Any]]] = None
+    ) -> Dict[str, Any]:
         """处理一条用户消息，返回结构化结果（回复 + 状态 + 审计）。
 
         链路：授权 → 生成 → 记忆 → 审计。任一步的失败都诚实登记。
@@ -1136,7 +1186,9 @@ class JarvisAssistant:
         self.last_turn_technical_detail = technical_detail
 
         # 4-5. 记忆 + 会话落盘 + 审计（chat / chat_stream 共用）。
-        self._commit_turn(message, reply, correlation_id, status)
+        self._commit_turn(
+            message, reply, correlation_id, status, attachments=attachments
+        )
 
         return {
             "reply": reply,
@@ -1152,6 +1204,7 @@ class JarvisAssistant:
         *,
         turn_prepared: bool = False,
         cancel_token: Optional[TurnCancelToken] = None,
+        attachments: Optional[List[Dict[str, Any]]] = None,
     ):
         """流式处理一条消息：逐 token yield，收尾时落盘记忆 + 审计。
 
@@ -1185,6 +1238,13 @@ class JarvisAssistant:
             yield denial["reply"]
             return
 
+        # P0-2 乐观保存 backstop：网关已在 event_stream 里预存时
+        # _presaved_turn 已置位，这里不再重复；直接消费生成器（无 preflight）
+        # 时在这里先写 user turn，流中断也不丢用户消息。拒绝轮次不预存
+        # （授权检查在上面，已拒绝的直接返回）。
+        if self._presaved_turn is None:
+            self._presave_user_turn(message, attachments=attachments)
+
         # 本轮 turn / correlation 可能由 preflight_chat 提前开好。
         correlation_id = self.last_turn_correlation_id
 
@@ -1197,7 +1257,10 @@ class JarvisAssistant:
             self.last_turn_error = None
             self.last_turn_reason = None
             self.last_turn_technical_detail = None
-            self._commit_turn(message, local_reply, correlation_id, "completed")
+            self._commit_turn(
+                message, local_reply, correlation_id, "completed",
+                attachments=attachments,
+            )
             self._log.info("EXIT chat_stream status=completed")
             return
 
@@ -1371,7 +1434,9 @@ class JarvisAssistant:
         self.last_turn_reason = reason
         self.last_turn_technical_detail = technical_detail
         # 4-5. 记忆 + 会话落盘 + 审计（共用 _commit_turn）。
-        self._commit_turn(message, final_reply, correlation_id, status)
+        self._commit_turn(
+            message, final_reply, correlation_id, status, attachments=attachments
+        )
         self._log.info("EXIT chat_stream status=%s", status)
 
     # ------------------------------------------------------------------ #
@@ -1424,9 +1489,23 @@ class JarvisAssistant:
 
         ``output`` 直接返回 dict/list/scalar，让 SSE 与下游可以按 JSON 解析；
         绝不把 ``str(result.output)`` 的 Python repr 抛给调用方。
+
+        P0-6 工具权限（执行闸）：本会话有 Bot 工具名单时，名单外的工具
+        一律返回 ``forbidden`` 明确拒绝，不执行、不透传给注册表。
         """
         for tool in self._tool_list:
             if tool.name == tool_name:
+                allowed = getattr(self, "allowed_tools", None)
+                if (
+                    allowed is not None
+                    and tool.name not in allowed
+                    and tool.tool_id not in allowed
+                ):
+                    return {
+                        "success": False,
+                        "status": "forbidden",
+                        "error": f"该 Bot 未被授权调用工具: {tool_name}",
+                    }
                 # 工具表是跨会话共享的：``system_status`` 需要看到"当前这一轮"
                 # 的 turn/history，因此把 assistant 放进上下文中，执行完即还原
                 # （保留外层上下文，避免嵌套调用时被清空）。
@@ -1452,63 +1531,110 @@ class JarvisAssistant:
             "error": f"未知工具: {tool_name}",
         }
 
+    def _presave_user_turn(
+        self,
+        message: str,
+        attachments: Optional[List[Dict[str, Any]]] = None,
+    ) -> None:
+        """P0-2 乐观保存：先写 user turn，再流式生成 assistant turn。
+
+        只在轮次已打开（``_new_turn`` / preflight 之后）调用；写失败即抛
+        ``ConversationStoreError``，调用方按 503 处理，不让生成先跑起来
+        再发现历史写不进去。写完记下 ``_presaved_turn``，``_commit_turn``
+        见到它时只补 assistant 行。
+        """
+        turn_no = int(self.turn)
+        self._conv_store.append(
+            self.principal,
+            turn_no,
+            "user",
+            message,
+            owner_principal=self.audit_principal,
+            attachments=list(attachments or []),
+        )
+        self._presaved_turn = turn_no
+
     def _commit_turn(
-        self, message: str, reply: str, correlation_id: str, status: str
+        self, message: str, reply: str, correlation_id: str, status: str,
+        attachments: Optional[List[Dict[str, Any]]] = None,
     ) -> None:
         """落盘一轮对话：记忆 kernel + 会话存储 + 审计 hash-chain。
 
         顺带把本轮花费记账进 ``COST`` 配额 —— 否则配额的 ``used`` 永远是 0，
         成本护栏只在配额被人为设紧时才有意义（见
         ``docs/QUOTA-ACCOUNTING-DESIGN.md``）。
+
+        P0-2：``interrupted``（客户端断开）既不是成功也不是失败：不记账、
+        不写记忆，但**要写历史**——user 行已乐观保存（或现在补写），
+        assistant 行以 ``status='interrupted'`` + 已生成的 partial 文本
+        落盘，前端据此标“未完成，可重发”，状态本身可恢复（重发续聊）。
+        ``error`` 轮次仍不写 assistant 行（失败轮次不进历史的原口径），
+        但 user 行已预存的不撤回。
         """
-        # ``interrupted``（客户端断开）既不是成功也不是失败：不记账、不写历史、
-        # 不写记忆，只留一条审计说明"这一轮是用户中断的"。
+        # 先取走预存标记：无论本轮走到哪个分支，下一轮都不得复用它。
+        presaved_turn = self._presaved_turn
+        self._presaved_turn = None
         # ``truncated`` 是"内容真实但没说完"：照常落盘/记账（token 确实被上游
         # 消耗了，正文也确实产出了），但审计结果单独记为 truncated，不记成功。
-        if status in ("completed", "truncated"):
-            self._account_turn_spend()
+        if status in ("completed", "truncated", "interrupted"):
+            if status in ("completed", "truncated"):
+                self._account_turn_spend()
             # 失败轮次不进入历史、不写会话存储、不写记忆：否则用户会在下一轮
             # 上下文里反复看到失败文案，而"这次没拿到回复"并不属于对话内容。
             self.history.append({"role": "user", "content": message})
             self.history.append({"role": "assistant", "content": reply})
-            # user/assistant 两行一次事务写入 + 一条审计：此前两次 append 各自
-            # commit 并各写一条审计，把一轮里的固定落盘成本翻倍且没有额外语义。
-            self._conv_store.append_turn(
-                self.principal,
-                self.turn,
-                message,
-                reply,
-                owner_principal=self.audit_principal,
-            )
-            # MEM-005：把滑出 240 条窗口的消息增量折进持久化摘要，避免早期
-            # 约束（预算/期限/禁用词）在长会话里彻底消失。
-            try:
-                self._conv_store.summarize_overflow(
-                    self.principal, CONTEXT_SOURCE_MESSAGES
-                )
-            except Exception as exc:  # noqa: BLE001 - 摘要失败不否决已保存的对话
-                self._log.warning(
-                    "evt=context.summary_update_failed principal=%s error=%s",
+            if presaved_turn is not None:
+                # P0-2：user 行已乐观保存，只补 assistant 行（同轮次号）。
+                self._conv_store.append(
                     self.principal,
-                    exc,
+                    int(presaved_turn),
+                    "assistant",
+                    reply,
+                    owner_principal=self.audit_principal,
+                    status=status,
                 )
-            try:
-                self.memory.store(
-                    f"turn:{self.principal}:{self.turn}",
-                    {"user": message, "assistant": reply},
-                    tags={"conversation", "assistant:jarvis"},
-                )
-            except Exception as exc:  # noqa: BLE001
-                # 会话正文已经提交成功：memory 只是附属索引，失败不能把整轮
-                # 报成失败，否则用户重试会写出重复轮次。这里只留警告，正文仍
-                # 可从 conversation_store 读回。
-                _log.warning(
-                    "memory store failed after conversation committed "
-                    "(principal=%s turn=%s): %s",
+            else:
+                # user/assistant 两行一次事务写入 + 一条审计：此前两次 append 各自
+                # commit 并各写一条审计，把一轮里的固定落盘成本翻倍且没有额外语义。
+                self._conv_store.append_turn(
                     self.principal,
                     self.turn,
-                    exc,
+                    message,
+                    reply,
+                    owner_principal=self.audit_principal,
+                    assistant_status=status,
+                    attachments=list(attachments or []),
                 )
+            if status in ("completed", "truncated"):
+                # MEM-005：把滑出 240 条窗口的消息增量折进持久化摘要，避免早期
+                # 约束（预算/期限/禁用词）在长会话里彻底消失。
+                try:
+                    self._conv_store.summarize_overflow(
+                        self.principal, CONTEXT_SOURCE_MESSAGES
+                    )
+                except Exception as exc:  # noqa: BLE001 - 摘要失败不否决已保存的对话
+                    self._log.warning(
+                        "evt=context.summary_update_failed principal=%s error=%s",
+                        self.principal,
+                        exc,
+                    )
+                try:
+                    self.memory.store(
+                        f"turn:{self.principal}:{self.turn}",
+                        {"user": message, "assistant": reply},
+                        tags={"conversation", "assistant:jarvis"},
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    # 会话正文已经提交成功：memory 只是附属索引，失败不能把整轮
+                    # 报成失败，否则用户重试会写出重复轮次。这里只留警告，正文仍
+                    # 可从 conversation_store 读回。
+                    _log.warning(
+                        "memory store failed after conversation committed "
+                        "(principal=%s turn=%s): %s",
+                        self.principal,
+                        self.turn,
+                        exc,
+                    )
         # 事件类型按结果如实选择：
         # - completed → ACCESS_ALLOWED（授权通过且本轮成功）
         # - interrupted → STATE_CHANGE + outcome="interrupted"（用户中断，不是失败）

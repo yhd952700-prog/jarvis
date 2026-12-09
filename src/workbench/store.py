@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import sqlite3
 import threading
 import uuid
@@ -26,6 +27,8 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
 
 from src.common.data_paths import resolve_store_path
+
+_log = logging.getLogger(__name__)
 
 #: 贾维斯本人的固定 id：不是 Bot，不进 bots 表。
 JARVIS_ID = "jarvis"
@@ -45,6 +48,8 @@ CREATE TABLE IF NOT EXISTS bots (
     accessory TEXT NOT NULL DEFAULT '',
     shape TEXT NOT NULL DEFAULT '',
     model_id TEXT NOT NULL DEFAULT '',
+    system_prompt TEXT NOT NULL DEFAULT '',
+    tools TEXT,
     pinned INTEGER NOT NULL DEFAULT 0,
     hidden INTEGER NOT NULL DEFAULT 0,
     group_id TEXT NOT NULL DEFAULT '',
@@ -91,6 +96,31 @@ CREATE TABLE IF NOT EXISTS jarvis_routines (
 """
 
 
+def _tools_json(value: Any) -> Optional[str]:
+    """Bot tools 字段 → 存库的 JSON 串；None = 不限制。
+
+    接受已解析的列表、JSON 串、None；其余一律按不限制处理，绝不因
+    一个坏值拖垮建 Bot / 同步 / 迁移。
+    """
+    if value is None:
+        return None
+    if isinstance(value, str):
+        if not value.strip():
+            return None
+        try:
+            parsed = json.loads(value)
+        except (ValueError, TypeError):
+            return None
+        return (
+            json.dumps([str(item) for item in parsed], ensure_ascii=False)
+            if isinstance(parsed, list)
+            else None
+        )
+    if isinstance(value, list):
+        return json.dumps([str(item) for item in value], ensure_ascii=False)
+    return None
+
+
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -130,6 +160,22 @@ def _bot_row(row: sqlite3.Row) -> Dict[str, Any]:
     data["avatar_url"] = str(data.get("avatar_url") or "")
     # 同上：老库没有 shape 列时默认空串（未选形状）。
     data["shape"] = str(data.get("shape") or "")
+    # P0-6：独立系统提示词（老库无此列时默认空串，走默认 prompt）。
+    data["system_prompt"] = str(data.get("system_prompt") or "")
+    # P0-6 工具权限：列里存 JSON 列表；NULL/空/损坏 = 不限制（None，
+    # 沿用全局工具开关），区别于显式 []（一个工具都不许）。
+    raw_tools = data.get("tools")
+    parsed_tools = None
+    if isinstance(raw_tools, str) and raw_tools.strip():
+        try:
+            candidate = json.loads(raw_tools)
+        except (ValueError, TypeError):
+            candidate = None
+        if isinstance(candidate, list):
+            parsed_tools = [str(item) for item in candidate]
+    elif isinstance(raw_tools, list):
+        parsed_tools = [str(item) for item in raw_tools]
+    data["tools"] = parsed_tools
     return data
 
 
@@ -230,6 +276,14 @@ class WorkbenchStore:
             # 老库没有 shape 列时补上；已有行默认空串（未选形状），不丢数据。
             if "shape" not in columns:
                 conn.execute("ALTER TABLE bots ADD COLUMN shape TEXT NOT NULL DEFAULT ''")
+            # P0-6：老库没有 system_prompt 列时补上；已有行默认空串
+            # （无独立系统提示词，走默认 prompt），不丢数据。
+            if "system_prompt" not in columns:
+                conn.execute("ALTER TABLE bots ADD COLUMN system_prompt TEXT NOT NULL DEFAULT ''")
+            # P0-6 工具权限：老库没有 tools 列时补上；NULL = 不限制
+            # （沿用全局工具开关），区别于显式 []（一个工具都不许）。
+            if "tools" not in columns:
+                conn.execute("ALTER TABLE bots ADD COLUMN tools TEXT")
             conn.commit()
 
     def avatar_dir(self) -> Path:
@@ -254,7 +308,15 @@ class WorkbenchStore:
 
     # -- Bot ---------------------------------------------------------
 
-    def list_bots(self, principals: Sequence[str]) -> List[Dict[str, Any]]:
+    def list_bots(
+        self, principals: Sequence[str], q: Optional[str] = None
+    ) -> List[Dict[str, Any]]:
+        """列出可见的 Bot；``q`` 非空时按名字/职责/性格/想法/方向子串过滤（P1-7）。
+
+        子串匹配用 ``casefold``（中文无大小写、英文不敏感），在已取行上做：
+        Bot 列表是导航级小数据，SQL LIKE 的大小写与 Unicode 口径反而不稳。
+        空白 ``q`` 等同于不过滤。
+        """
         with self._lock, self._connect() as conn:
             rows = conn.execute(
                 "SELECT * FROM bots WHERE owner IN (%s)"
@@ -262,7 +324,16 @@ class WorkbenchStore:
                 % ",".join("?" * len(principals)),
                 list(principals),
             ).fetchall()
-        return [_bot_row(row) for row in rows]
+        bots = [_bot_row(row) for row in rows]
+        needle = (q or "").strip().casefold()
+        if not needle:
+            return bots
+        fields = ("name", "job", "personality", "idea", "direction")
+        return [
+            bot
+            for bot in bots
+            if any(needle in str(bot.get(field) or "").casefold() for field in fields)
+        ]
 
     def get_bot(
         self, principals: Sequence[str], bot_id: str
@@ -306,9 +377,10 @@ class WorkbenchStore:
             conn.execute(
                 "INSERT INTO bots (id, owner, name, job, personality, idea,"
                 " direction, mood, gender, color, accessory, shape, model_id,"
+                " system_prompt, tools,"
                 " pinned, hidden, group_id, routines, order_index,"
                 " avatar_url, probation, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?,"
-                " ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     bot_id,
                     owner,
@@ -323,6 +395,8 @@ class WorkbenchStore:
                     str(fields.get("accessory") or ""),
                     str(fields.get("shape") or ""),
                     str(fields.get("model_id") or ""),
+                    str(fields.get("system_prompt") or ""),
+                    _tools_json(fields.get("tools")),
                     1 if fields.get("pinned") else 0,
                     1 if fields.get("hidden") else 0,
                     str(fields.get("group_id") or ""),
@@ -374,7 +448,8 @@ class WorkbenchStore:
     ) -> Optional[Dict[str, Any]]:
         allowed = {
             "name", "job", "personality", "idea", "direction", "mood",
-            "gender", "color", "accessory", "shape", "model_id", "group_id",
+            "gender", "color", "accessory", "shape", "model_id",
+            "system_prompt", "group_id",
         }
         sets: List[str] = []
         values: List[Any] = []
@@ -390,6 +465,17 @@ class WorkbenchStore:
             sets.append("routines = ?")
             values.append(
                 json.dumps(list(patch["routines"]), ensure_ascii=False)
+            )
+        # P0-6 工具权限：显式 null = 清回不限制（NULL），显式 [] = 一个
+        # 工具都不许；与 routines 不同，这里 None 也有含义，不能跳过。
+        if "tools" in patch:
+            sets.append("tools = ?")
+            values.append(
+                None
+                if patch["tools"] is None
+                else json.dumps(
+                    [str(item) for item in patch["tools"]], ensure_ascii=False
+                )
             )
         if "order_index" in patch and patch["order_index"] is not None:
             sets.append("order_index = ?")
@@ -411,6 +497,18 @@ class WorkbenchStore:
         return _bot_row(row)
 
     def delete_bot(self, principals: Sequence[str], bot_id: str) -> bool:
+        """删 Bot 并级联清理其会话与记忆（P0-7）。
+
+        先取行（验权 + 取 owner）再删：不存在/无权返回 False，什么都不动。
+        删行后同步清：该 Bot 的会话（内存实例 + 持久化历史，新旧两个
+        会话键）与全部记忆条目（source='bot' + 标签 bot:<id>）。级联是
+        best-effort：某一步失败只记日志，不把已删的 Bot 行复活、也不把
+        删除本身报成失败——调用方按“Bot 已删”处理，残留由日志追踪。
+        """
+        bot = self.get_bot(principals, bot_id)
+        if bot is None:
+            return False
+        owner = str(bot.get("owner") or "")
         with self._lock, self._connect() as conn:
             cursor = conn.execute(
                 "DELETE FROM bots WHERE id = ? AND owner IN (%s)"
@@ -428,6 +526,37 @@ class WorkbenchStore:
                     avatar.unlink()
             except OSError:
                 pass
+            # 级联 1：会话——内存实例出栈（reset 清历史）+ 持久库两键全清。
+            # delete_session 只清调用方有权读的键（旧键仅根/全局视图可读）；
+            # 0.1.0 时代的旧键行可能因此漏掉，这里直接再清一次旧键——
+            # 键里只有本 Bot 的会话 id，不会碰到别的 Bot 的行。
+            try:
+                from ..gateway.chat import delete_session
+
+                delete_session(f"workbench-{bot_id}", principal=owner)
+            except Exception:  # noqa: BLE001 - 级联失败不复活 Bot 行
+                _log.warning(
+                    "delete_bot %s: session cascade failed", bot_id, exc_info=True
+                )
+            try:
+                from ..gateway.chat import delete_session, get_conversation_store
+
+                get_conversation_store().clear(f"jarvis-workbench-{bot_id}")
+            except Exception:  # noqa: BLE001 - 级联失败不复活 Bot 行
+                _log.warning(
+                    "delete_bot %s: legacy session clear failed",
+                    bot_id,
+                    exc_info=True,
+                )
+            # 级联 2：记忆——该 Bot 的全部记忆条目。
+            try:
+                from ..gateway.account_memory import delete_all_bot_entries
+
+                delete_all_bot_entries(owner, bot_id)
+            except Exception:  # noqa: BLE001 - 级联失败不复活 Bot 行
+                _log.warning(
+                    "delete_bot %s: memory cascade failed", bot_id, exc_info=True
+                )
         return deleted
 
     def set_bot_avatar(
@@ -580,15 +709,17 @@ class WorkbenchStore:
             conn.execute(
                 "INSERT INTO bots (id, owner, name, job, personality, idea,"
                 " direction, mood, gender, color, accessory, shape, model_id,"
+                " system_prompt, tools,"
                 " pinned, hidden, group_id, routines, order_index,"
                 " avatar_url, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?,"
-                " ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                " ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
                 " ON CONFLICT(id) DO UPDATE SET owner=excluded.owner,"
                 " name=excluded.name, job=excluded.job, personality=excluded.personality,"
                 " idea=excluded.idea, direction=excluded.direction, mood=excluded.mood,"
                 " gender=excluded.gender, color=excluded.color,"
                 " accessory=excluded.accessory, shape=excluded.shape,"
                 " model_id=excluded.model_id,"
+                " system_prompt=excluded.system_prompt, tools=excluded.tools,"
                 " pinned=excluded.pinned, hidden=excluded.hidden,"
                 " group_id=excluded.group_id, routines=excluded.routines,"
                 " order_index=excluded.order_index, updated_at=excluded.updated_at",
@@ -606,6 +737,8 @@ class WorkbenchStore:
                     str(row.get("accessory") or ""),
                     str(row.get("shape") or ""),
                     str(row.get("model_id") or ""),
+                    str(row.get("system_prompt") or ""),
+                    _tools_json(row.get("tools")),
                     1 if row.get("pinned") else 0,
                     1 if row.get("hidden") else 0,
                     str(row.get("group_id") or ""),
@@ -910,7 +1043,8 @@ class WorkbenchStore:
                 merged = _bot_row(_existing) if _existing is not None else {}
                 for _key in (
                     "name", "job", "personality", "idea", "direction", "mood",
-                    "gender", "color", "accessory", "shape", "model_id", "pinned",
+                    "gender", "color", "accessory", "shape", "model_id",
+                    "system_prompt", "tools", "pinned",
                     "hidden", "group_id", "routines", "order_index", "avatar_url",
                     "created_at",
                 ):
@@ -919,15 +1053,18 @@ class WorkbenchStore:
                 conn.execute(
                     "INSERT INTO bots (id, owner, name, job, personality, idea,"
                     " direction, mood, gender, color, accessory, shape, model_id,"
+                    " system_prompt, tools,"
                     " pinned, hidden, group_id, routines, order_index,"
-                    " avatar_url, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?,"
-                    " ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                    " avatar_url, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?,"
+                    " ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
                     " ON CONFLICT(id) DO UPDATE SET name = excluded.name,"
                     " job = excluded.job, personality = excluded.personality,"
                     " idea = excluded.idea, direction = excluded.direction,"
                     " mood = excluded.mood, gender = excluded.gender,"
                     " color = excluded.color, accessory = excluded.accessory,"
                     " shape = excluded.shape, model_id = excluded.model_id,"
+                    " system_prompt = excluded.system_prompt,"
+                    " tools = excluded.tools,"
                     " pinned = excluded.pinned,"
                     " hidden = excluded.hidden, group_id = excluded.group_id,"
                     " routines = excluded.routines,"
@@ -949,6 +1086,8 @@ class WorkbenchStore:
                         str(merged.get("accessory") or ""),
                         str(merged.get("shape") or ""),
                         str(merged.get("model_id") or ""),
+                        str(merged.get("system_prompt") or ""),
+                        _tools_json(merged.get("tools")),
                         1 if merged.get("pinned") else 0,
                         1 if merged.get("hidden") else 0,
                         str(merged.get("group_id") or ""),

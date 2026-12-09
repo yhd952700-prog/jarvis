@@ -19,13 +19,15 @@ import re
 import threading
 import time
 import uuid
-from typing import Dict, List, Optional, Tuple
+from contextlib import contextmanager
+from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 
 from .knowledge_context import (
+    _prompt_lock,
     build_knowledge_context,
     knowledge_prompt,
     public_metadata,
@@ -653,6 +655,17 @@ def rename_session(
     return True
 
 
+class ChatAttachment(BaseModel):
+    """P1-8 聊天附件引用：只认已上传文件的逻辑路径，服务端按磁盘实测回填。"""
+
+    path: str = Field(
+        ..., min_length=1, max_length=1024,
+        description="已上传文件的逻辑路径（POST /v1/files/upload 返回的 path）",
+    )
+    name: Optional[str] = Field(None, max_length=255)
+    size: Optional[int] = Field(None, ge=0)
+
+
 class ChatRequest(BaseModel):
     message: str = Field(..., min_length=1, max_length=8000, description="用户消息")
     session_id: Optional[str] = Field("default", description="会话 ID（多轮独立）")
@@ -674,6 +687,13 @@ class ChatRequest(BaseModel):
     client_request_id: Optional[str] = Field(
         None, max_length=128,
         description="客户端请求 id（同一请求重发时保持不变，用于去重）",
+    )
+    # P1-8 聊天附件：只接受已先经 POST /v1/files/upload 上传的文件
+    # （逻辑路径）；网关校验归属与存在性后随 user turn 一起持久化，
+    # 刷新后经 /v1/files/read 重新打开。path 以外字段服务端按磁盘实测回填。
+    attachments: List[ChatAttachment] = Field(
+        default_factory=list,
+        description="随本条消息发送的附件（须先经 POST /v1/files/upload 上传）",
     )
 
     @field_validator("message")
@@ -806,23 +826,117 @@ def _distill_fewshot_block(
         logger.warning("distill few-shot build failed", exc_info=True)
         return unused
 
-def _bot_model_for_session(session_id: Optional[str]) -> Optional[str]:
-    """工作台会话所属 Bot 的专用模型 id（B11）；无 Bot 会话 / 未设置时 None。
+def _bot_row_for_session(
+    session_id: Optional[str], principal: Optional[str] = None
+) -> Optional[Dict[str, Any]]:
+    """工作台会话所属的 Bot 行；非工作台会话 / 查不到时 None。
 
-    只读员工库原始 JSON，不构造 Employee——热路径上不许把 agent 池与
-    记忆管理器（mem0 导入）带进每轮聊天。读库失败时返回 None（回落全局
-    默认），绝不让一次模型查询失败拖垮整轮聊天。
+    可见性与 workbench 列表同口径（本人 + 其子树）；读库失败时返回 None
+    （回落默认），绝不让一次 Bot 查询失败拖垮整轮聊天。模型 id 本身
+    不是秘密，Key 授权仍由调用方 ``key_scope`` 把关。
     """
     bot_id = _workbench_bot_id(session_id)
     if not bot_id:
         return None
     try:
-        from ..ai.employee_store import EmployeeStore
+        from ..kernels.identity import get_identity_manager
+        from ..workbench.store import get_workbench_store
 
-        return EmployeeStore().get_model(bot_id)
+        store = get_workbench_store()
+        principals: List[str] = []
+        if principal:
+            try:
+                principals = list(
+                    get_identity_manager().subtree_principals(principal)
+                )
+            except Exception:  # noqa: BLE001 - 身份未就绪时只认本人
+                principals = [principal]
+        bot = store.get_bot(principals, bot_id) if principals else None
+        if bot is None:
+            owner = store.get_bot_owner(bot_id)
+            if owner:
+                bot = store.get_bot([owner], bot_id)
+        return bot
     except Exception:  # noqa: BLE001 - 查不到就回落默认，不拖垮聊天
-        logger.warning("chat: bot model lookup failed for %s", bot_id, exc_info=True)
+        logger.warning("chat: bot lookup failed for %s", bot_id, exc_info=True)
         return None
+
+
+def _bot_model_for_session(
+    session_id: Optional[str], principal: Optional[str] = None
+) -> Optional[str]:
+    """工作台会话所属 Bot 的专用模型 id（B11）；无 Bot 会话 / 未设置时 None。
+
+    唯一事实源是 workbench store 的 bots 表 ``model_id``（P0-5）——
+    不再读 JSON 员工库 ``EmployeeStore().get_model(bot_id)``：workbench
+    全程不同步 EmployeeStore，且 ``bot-<uuid>`` 不可能命中以名字为键的
+    员工库，所以旧读法下 Bot 选模型改了白改。
+    """
+    bot = _bot_row_for_session(session_id, principal)
+    if bot is None:
+        return None
+    model_id = str(bot.get("model_id") or "").strip()
+    return model_id or None
+
+
+@contextmanager
+def _bot_prompt(assistant: Any, bot: Optional[Dict[str, Any]]):
+    """P0-6：把 Bot 角色 prompt + 最近记忆临时注入本轮 system prompt。
+
+    角色 prompt 由 Bot 行拼（名字/职责/性格/心情/想法/方向/独立系统提示词，
+    只拼非空字段）；记忆取该 Bot 最近 5 条（含创建时的 brief 条目）。
+    无 Bot 会话（``bot`` 为 None）或无可拼内容时透传，默认 prompt 逐字
+    不变。注入只在本轮内有效，调用前后恢复原值（与 ``knowledge_prompt``
+    同一模式）。记忆读失败时只丢记忆段，不拖垮聊天。
+    """
+    if not bot:
+        yield
+        return
+    original = getattr(assistant, "system_prompt", None)
+    if not isinstance(original, str):
+        yield
+        return
+    lines: List[str] = []
+    name = str(bot.get("name") or "").strip()
+    if name:
+        lines.append(f"【当前 Bot：{name}】")
+    for label, key in (
+        ("职责", "job"),
+        ("性格", "personality"),
+        ("心情", "mood"),
+        ("想法", "idea"),
+        ("方向", "direction"),
+    ):
+        value = str(bot.get(key) or "").strip()
+        if value:
+            lines.append(f"{label}：{value}")
+    system_prompt = str(bot.get("system_prompt") or "").strip()
+    if system_prompt:
+        lines.append(system_prompt)
+    memory_lines: List[str] = []
+    try:
+        from .account_memory import list_bot_entries
+
+        entries = list_bot_entries(str(bot.get("owner") or ""), str(bot.get("id") or ""))
+        for entry in entries[-5:]:
+            text = str(entry.get("text") or "").strip()
+            if text:
+                memory_lines.append(f"- {text}")
+    except Exception:  # noqa: BLE001 - 记忆读失败只丢记忆段
+        logger.warning("chat: bot memory read failed", exc_info=True)
+    if memory_lines:
+        lines.append("【Bot 记忆】")
+        lines.extend(memory_lines)
+    if not lines:
+        yield
+        return
+    lock = _prompt_lock(assistant)
+    with lock:
+        assistant.system_prompt = original + "\n\n" + "\n".join(lines)
+        try:
+            yield
+        finally:
+            assistant.system_prompt = original
 
 
 def _assistant_for(req: "ChatRequest", principal: str) -> JarvisAssistant:
@@ -833,7 +947,7 @@ def _assistant_for(req: "ChatRequest", principal: str) -> JarvisAssistant:
     普通会话没有归属 Bot，直接走全局默认。
     """
     scope = key_scope_for(principal=principal)
-    effective_model_id = req.model_id or _bot_model_for_session(req.session_id)
+    effective_model_id = req.model_id or _bot_model_for_session(req.session_id, principal)
     effective_req = (
         req
         if effective_model_id == req.model_id
@@ -870,7 +984,7 @@ def _assistant_for(req: "ChatRequest", principal: str) -> JarvisAssistant:
                 "auto_pick failed; falling back to default routing", exc_info=True
             )
             auto_pick_info = None
-            effective_model_id = req.model_id or _bot_model_for_session(req.session_id)
+            effective_model_id = req.model_id or _bot_model_for_session(req.session_id, principal)
     try:
         assistant = get_assistant(
             effective_req.session_id, principal, effective_model_id, key_scope=scope,
@@ -934,6 +1048,16 @@ def _assistant_for(req: "ChatRequest", principal: str) -> JarvisAssistant:
         # （scope 里不再有别人的 Key）；留作纵深防御：万一将来某条解析路径
         # 又放进了别人的 Key，这里至少留一条审计痕迹，而不是静默用掉。
         audit_key_use(scope, owner, outcome="allowed", source="authorized_share")
+    # P0-6：工作台会话每轮刷新 Bot 上下文——角色行挂会话上供本轮
+    # _bot_prompt 注入；工具名单立即生效（PATCH 改名单后下一条消息即用
+    # 新名单）。无 Bot 会话时 bot_row 为 None，工具不限制、prompt 不变。
+    # 测试替身没有 set_allowed_tools 时跳过（保持旧行为）。
+    bot_row = _bot_row_for_session(req.session_id, principal)
+    assistant.bot_row = bot_row
+    if hasattr(assistant, "set_allowed_tools"):
+        assistant.set_allowed_tools(
+            bot_row.get("tools") if bot_row is not None else None
+        )
     return assistant
 
 
@@ -1299,6 +1423,65 @@ def _workbench_bot_id(session_id: Optional[str]) -> Optional[str]:
     return bot_id or None
 
 
+#: P1-8：一次聊天最多挂多少附件（与上传端 10MB/文件配合，防单条消息塞爆历史）。
+_MAX_CHAT_ATTACHMENTS = 10
+
+
+def _validated_attachments(
+    req: "ChatRequest", principal: str
+) -> List[Dict[str, Any]]:
+    """校验聊天附件并回填磁盘实测（name/size）：只认已上传的文件。
+
+    * 路径只取工作区相对路径，拒绝 ``..`` / 绝对路径 / 空段；
+    * 文件必须真实存在于磁盘（上传接口的原子改名已完成）；
+    * 归属：``accounts/<本人>/`` 恒可；``accounts/<他人>/`` 只有根且在
+      其子树内才可；工作区公共区（不带 accounts/ 前缀）只对根开放；
+      其余一律按“不存在”处理（不区分无权与没有，不给存在性探针）。
+    """
+    raw = list(getattr(req, "attachments", None) or [])
+    if not raw:
+        return []
+    if len(raw) > _MAX_CHAT_ATTACHMENTS:
+        raise HTTPException(
+            status_code=422,
+            detail=f"一次最多挂 {_MAX_CHAT_ATTACHMENTS} 个附件",
+        )
+    from .files import _workspace_root
+
+    root = _workspace_root()
+    try:
+        from ..kernels.identity import get_identity_manager
+
+        subtree = set(get_identity_manager().subtree_principals(principal))
+    except Exception:  # noqa: BLE001 - 身份未就绪时只认本人空间
+        subtree = {principal}
+    is_root = _root_principal() is not None and principal == _root_principal()
+    validated: List[Dict[str, Any]] = []
+    for item in raw:
+        logical = str(getattr(item, "path", "") or "").strip().replace("\\", "/")
+        logical = "/".join(part for part in logical.strip("/").split("/") if part)
+        if not logical or ".." in logical.split("/"):
+            raise HTTPException(status_code=400, detail="附件路径越界，拒绝访问")
+        parts = logical.split("/")
+        if len(parts) >= 2 and parts[0] == "accounts":
+            owner = parts[1]
+            if owner != principal and not (is_root and owner in subtree):
+                raise HTTPException(status_code=404, detail="找不到该附件")
+        elif not is_root:
+            raise HTTPException(status_code=404, detail="找不到该附件")
+        physical = os.path.join(root, *parts)
+        if not os.path.isfile(physical):
+            raise HTTPException(status_code=404, detail="找不到该附件")
+        validated.append(
+            {
+                "path": logical,
+                "name": str(getattr(item, "name", None) or parts[-1]),
+                "size": int(getattr(item, "size", None) or os.path.getsize(physical)),
+            }
+        )
+    return validated
+
+
 def _enforce_usage_caps(req: "ChatRequest", principal: str) -> None:
     """用量上限门禁（聊天热路径）：到上限就 429 拦截，不调用模型、不记用量。
 
@@ -1372,6 +1555,8 @@ def chat(
     try:
         # 用量上限门禁（本轮 item 6）：到上限就 429 拦截，不调用模型、不记用量。
         _enforce_usage_caps(req, principal)
+        # P1-8：附件先校验（归属/存在性），再进生成。
+        validated_attachments = _validated_attachments(req, principal)
         # 第二季 V9：本轮路由分级（与 _assistant_for 内部同口径再算一次，
         # 供记账与响应回写；判定是确定性纯函数，两次结果一致）。
         route_grade, _route_active = _route_decision(req, principal)
@@ -1393,13 +1578,16 @@ def chat(
 
         # 同一会话串行：两个标签页并发写同一 session 时不能同时改 turn/history。
         with assistant.serialized_turn():
-            with knowledge_prompt(assistant, knowledge), _fewshot_prompt(assistant, fewshot):
+            with knowledge_prompt(assistant, knowledge), _fewshot_prompt(assistant, fewshot), _bot_prompt(assistant, getattr(assistant, "bot_row", None)):
                 _begin_turn(assistant)
                 try:
                     # 一轮 = 一个 meter：provider 每次真实调用都会累加进来（含工具多轮）。
                     with meter_scope() as meter:
                         try:
-                            result = assistant.chat(req.message)
+                            chat_kwargs: Dict[str, object] = {}
+                            if _accepts_kwarg(assistant.chat, "attachments"):
+                                chat_kwargs["attachments"] = validated_attachments
+                            result = assistant.chat(req.message, **chat_kwargs)
                         except _STORAGE_ERRORS as exc:
                             # 正文可能已生成，但会话/记忆没落盘：如实 503，不静默丢历史。
                             logger.warning("chat turn persist failed: %s", exc)
@@ -1544,6 +1732,8 @@ def chat_stream(
     try:
         # 用量上限门禁（本轮 item 6）：到上限就 429 拦截，不建流、不调用模型。
         _enforce_usage_caps(req, principal)
+        # P1-8：附件先校验（归属/存在性），再进生成；失败直接 422/404，不建流。
+        validated_attachments = _validated_attachments(req, principal)
         # 第二季 V9：本轮路由分级（与非流式同口径，供记账落盘）。
         route_grade, _route_active = _route_decision(req, principal)
         assistant = _assistant_for(req, principal)
@@ -1592,7 +1782,16 @@ def chat_stream(
         _begin_turn(assistant)
         meter = UsageMeter()
         try:
-            with knowledge_prompt(assistant, knowledge), _fewshot_prompt(assistant, fewshot):
+            # P0-2 乐观保存：收到流请求即先写 user turn（锁内、生成之前，
+            # 含 P1-8 附件）；写失败走既有的 storage_error 帧，不静默截断。
+            # turn_prepared=False（无 preflight 的替身）时轮次号尚未打开，
+            # 由生成器内的 backstop 在开轮后补写；没有预存方法的测试替身
+            # 保持旧行为（不预存）。
+            if turn_prepared and hasattr(assistant, "_presave_user_turn"):
+                assistant._presave_user_turn(
+                    req.message, attachments=validated_attachments
+                )
+            with knowledge_prompt(assistant, knowledge), _fewshot_prompt(assistant, fewshot), _bot_prompt(assistant, getattr(assistant, "bot_row", None)):
                 # 建流前已开轮（turn_prepared）时不能再开一轮；生成器内部仍
                 # 会再授权一次，作为"等锁期间额度被用光"的兜底 —— 那次拒绝
                 # 只能走 done 帧（SSE 已建立，HTTP 状态改不了）。
@@ -1603,6 +1802,8 @@ def chat_stream(
                     stream_kwargs["turn_prepared"] = True
                 if _accepts_kwarg(assistant.chat_stream, "cancel_token"):
                     stream_kwargs["cancel_token"] = cancel_token
+                if _accepts_kwarg(assistant.chat_stream, "attachments"):
+                    stream_kwargs["attachments"] = validated_attachments
                 stream = assistant.chat_stream(req.message, **stream_kwargs)
                 while True:
                     # Starlette 每次 next() 可能在不同 context 执行，因此逐次

@@ -2541,12 +2541,67 @@ async def lifespan(app: FastAPI):
         from ..common.disk_pressure import (
             DiskPressureMonitor,
             pressure_enabled,
+            set_disk_monitor,
         )
 
         if pressure_enabled():
-            _disk_monitor = DiskPressureMonitor()
+            # P2-7 网关启动自检失败告警：磁盘压力降级是启动自检失败，须
+            # 明确告警而非静默运行。on_degraded 写 ERROR 日志 + 登记
+            # boot_report（/v1/ready 的 disk 检查据此出 startup_alert）；
+            # on_recovered 恢复后清除登记，告警不滞留。
+            def _on_disk_degraded(error: str) -> None:
+                logger.error(
+                    "STARTUP ALERT: disk pressure degraded: %s; "
+                    "non-critical writes paused, release disk quota",
+                    error,
+                )
+                try:
+                    from ..observability.boot_report import (
+                        add_degraded as _add_degraded,
+                    )
+
+                    _add_degraded(
+                        "disk_pressure",
+                        str(_disk_monitor.probe_dir),
+                        error,
+                        "磁盘压力降级：写盘可能失败，请尽快释放磁盘配额"
+                        "后重启网关。",
+                    )
+                except Exception:  # noqa: BLE001 - 登记失败不影响降级态
+                    logger.warning(
+                        "disk pressure boot_report registration failed",
+                        exc_info=True,
+                    )
+
+            def _on_disk_recovered() -> None:
+                try:
+                    from ..observability.boot_report import (
+                        clear_degraded as _clear_degraded,
+                    )
+
+                    _clear_degraded("disk_pressure")
+                except Exception:  # noqa: BLE001 - 清除失败不影响恢复态
+                    logger.warning(
+                        "disk pressure boot_report clear failed",
+                        exc_info=True,
+                    )
+                logger.info("Disk pressure recovered; startup alert cleared")
+
+            _disk_monitor = DiskPressureMonitor(
+                on_degraded=_on_disk_degraded,
+                on_recovered=_on_disk_recovered,
+            )
             _disk_monitor.start()
+            # 登记为进程单例：/v1/ready 的 disk 检查读的就是它，否则
+            # 读到的是一个从未探针过的空单例、永远报健康。
+            set_disk_monitor(_disk_monitor)
             app.state.disk_pressure_monitor = _disk_monitor
+            # 同步首探：启动期即确认一次，不等后台首个间隔才发现磁盘
+            # 已满；按 confirm_failures 连探至确认降级或一次成功为止。
+            for _ in range(_disk_monitor.confirm_failures):
+                _action = _disk_monitor.check_once()
+                if _action in ("ok", "degraded"):
+                    break
         else:
             logger.info(
                 "Disk pressure monitor disabled "
@@ -3456,6 +3511,11 @@ def get_app() -> FastAPI:
     from .log_settings import router as log_settings_router
     app.include_router(log_settings_router, dependencies=[Depends(_require_settings_owner)])
     _startup_mark("路由：log settings 完成")
+
+    # P1-9：系统设置聚合端点（第三层系统管理，只供管理页调用，不放首页）。
+    from .system_settings import router as system_settings_router
+    app.include_router(system_settings_router, dependencies=[Depends(_require_settings_owner)])
+    _startup_mark("路由：system settings 完成")
 
     # 工作台名字：GET 公开（登录页未登录时也要显示名字），PUT 仅根账号
     # （写闸门在端点内用 require_account_principal 收敛，见 gateway/workspace.py）。
