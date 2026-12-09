@@ -11,8 +11,10 @@
   计数器与延迟窗在端点上如实反映；进 OpenAPI 且字段名冻结。
 - 结构化事件：disk.degraded / memory.flush / rate_limit.triggered /
   approval.decision 四类关键事件确有 JSON 行。
-- 健康栏数据源映射：HealthBar.tsx 只取 /v1/metrics 的冻结字段，
-  取不到时显示未知态，不伪造数值。
+- 健康栏数据源映射：HealthBar.tsx 取 GET /v1/system/health 的七字段
+  （FULLMARKS Step2 E8 重钉；Phase 4 曾取 /v1/metrics，源码与已发 dist
+  背离，E8 按计划目标句与已发 dist 实态接回七字段端点），取不到时
+  显示未知态，不伪造数值；-1.0 哨兵值显示 "—" 而非 -1%。
 """
 
 from __future__ import annotations
@@ -461,24 +463,43 @@ class TestStructuredEvents:
         assert approval_decision_counts()["approved"] == 1
 
 
-# ─── 6. 健康栏数据源映射 ──────────────────────────────────────────
+# ─── 6. 健康栏数据源映射（FULLMARKS Step2 E8 重钉）─────────────────
+#
+# Phase 4（3c307555）曾把 HealthBar 源码改成取 /v1/metrics、dist 未动，
+# 致源码与已发 dist（取 /v1/system/health 七字段，2026-12-04 批末关闭
+# 348bab49 重建）背离。E8 按计划目标句（B15 后端 GET /v1/system/health
+# 七字段已在）与已发 dist 实态，把源码接回七字段端点；/v1/metrics 端点
+# 本身与 MetricsResponse 冻结模型不受影响，见 TestMetricsResponseModelFrozen。
 
 
 class TestHealthBarDataSource:
-    def test_fetches_metrics_not_system_health(self):
+    def test_fetches_system_health_not_metrics(self):
         src = HEALTHBAR.read_text(encoding="utf-8")
-        assert 'api("/v1/metrics")' in src
-        assert 'api("/v1/system/health")' not in src
+        assert 'api("/v1/system/health")' in src
+        assert 'api("/v1/metrics")' not in src
 
-    def test_each_slot_maps_to_a_frozen_metrics_field(self):
+    def test_each_slot_maps_to_a_system_health_field(self):
         src = HEALTHBAR.read_text(encoding="utf-8")
         for fragment in (
-            "host?.cpu_percent",
-            "host?.memory_percent",
-            "disk?.used_percent",
-            "gateway?.status",
+            "h.cpu_percent",
+            "h.memory_percent",
+            "h.disk_used_percent",
+            "h.gateway_status",
         ):
             assert fragment in src, fragment
+
+    def test_health_bar_consumes_all_seven_fields(self):
+        src = HEALTHBAR.read_text(encoding="utf-8")
+        for field in (
+            "cpu_percent",
+            "memory_percent",
+            "disk_used_percent",
+            "disk_free_gb",
+            "gateway_status",
+            "gateway_port",
+            "uptime_seconds",
+        ):
+            assert field in src, field
 
     def test_unknown_state_is_explicit_not_faked(self):
         src = HEALTHBAR.read_text(encoding="utf-8")
@@ -486,6 +507,14 @@ class TestHealthBarDataSource:
         # 字段缺失时 pct() 回 "—"，网关未知时回 "—"，不编数字、不伪装正常。
         assert '"—"' in src
 
+    def test_unavailable_sentinel_renders_dash_not_minus_one_percent(self):
+        # /v1/system/health 测不到时回 -1.0（哨兵值）：pct() 必须把它当未知，
+        # 不许渲染成 -1%。
+        src = HEALTHBAR.read_text(encoding="utf-8")
+        assert "v>=0" in src
+
+
+class TestMetricsResponseModelFrozen:
     def test_mapped_fields_exist_in_metrics_response_model(self):
         from src.gateway.health import MetricsResponse
 
