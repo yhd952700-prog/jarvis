@@ -20,7 +20,7 @@ if str(REPO_ROOT) not in sys.path:
 
 from src.desktop import native_window, tray  # noqa: E402
 
-CONSOLE_SRC = REPO_ROOT / "apps" / "console" / "console" / "src"
+CONSOLE_SRC = REPO_ROOT / "console-src" / "src"  # wb 代控制台源码正典（旧 os 前端已删）
 
 
 def test_desktop_ua_token_is_declared_and_appended() -> None:
@@ -96,21 +96,24 @@ def test_browser_identity_never_reports_desktop() -> None:
     assert "export function detectClient" in mode_ts
     assert "return w < MOBILE_MAX_WIDTH ? 'mobile' : 'web'" in mode_ts
 
-    login = (CONSOLE_SRC / "components" / "Login.tsx").read_text(encoding="utf-8")
+    # 登录组件与 wb 代控制台同在 App.tsx（无独立 Login.tsx）。
+    login = (CONSOLE_SRC / "App.tsx").read_text(encoding="utf-8")
     assert "CLIENT_LABELS[detectClient()]" in login
 
 
 def test_download_entry_is_web_only() -> None:
-    css = (CONSOLE_SRC / "os.css").read_text(encoding="utf-8")
+    css = (CONSOLE_SRC / "styles.css").read_text(encoding="utf-8")
     # 按身份判定：浏览器拉宽到 >=1280（data-mode=desktop）仍要有下载入口。
-    assert "html[data-client='browser']:not([data-mode='mobile']) .os-download-link" in css
+    # wb 代身份值：data-client='web'（浏览器）/ 'desktop'（桌面壳）/ 'mobile'。
+    assert "html[data-client='web']:not([data-mode='mobile']) .os-download-link" in css
     assert "html[data-mode='web'][data-client='browser'] .os-download-link" not in css
     # 默认隐藏：桌面壳与手机端不会渲染出入口。
-    block = css.split(".os-download-link {", 1)[1].split("}", 1)[0]
-    assert "display: none" in block
+    block = css.split(".os-download-link{", 1)[1].split("}", 1)[0]
+    assert "display:none" in block
 
-    login = (CONSOLE_SRC / "components" / "Login.tsx").read_text(encoding="utf-8")
-    shell = (CONSOLE_SRC / "components" / "Shell.tsx").read_text(encoding="utf-8")
+    # 登录页在 App.tsx，壳（wb-shell）在 pages/Workbench.tsx。
+    login = (CONSOLE_SRC / "App.tsx").read_text(encoding="utf-8")
+    shell = (CONSOLE_SRC / "pages" / "Workbench.tsx").read_text(encoding="utf-8")
     assert "DesktopDownloadLink" in login
     assert "DesktopDownloadLink" in shell
 

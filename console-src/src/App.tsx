@@ -1,4 +1,4 @@
-import {useEffect,useState,lazy,Suspense,ComponentType} from "react";import {PAGES,PageDef} from "./pages/registry";import {fetchMe,getAuthConfig,login,selfRegister,registerRoot} from "./auth";import {TimezoneForm} from "./pages/TimezoneForm";
+import {useEffect,useState,lazy,Suspense,ComponentType} from "react";import {PAGES,PageDef} from "./pages/registry";import {fetchMe,getAuthConfig,login,selfRegister,registerRoot} from "./auth";import {CLIENT_LABELS,detectClient} from "./lib/mode";import DesktopDownloadLink from "./components/DesktopDownloadLink";import MobileNav from "./components/MobileNav";import {TimezoneForm} from "./pages/TimezoneForm";
 type Mode="bootstrap"|"login"|"register";
 function Login({onDone}:{onDone:()=>void}){const[mode,setMode]=useState<Mode>("login");const[bootOpen,setBootOpen]=useState(false);const[cfg,setCfg]=useState<any>(null);const[u,setU]=useState("");const[p,setP]=useState("");const[err,setErr]=useState("");const[note,setNote]=useState("");const[recovery,setRecovery]=useState("");const[busy,setBusy]=useState(false);const[copied,setCopied]=useState(false);
  useEffect(()=>{getAuthConfig().then(c=>{setCfg(c);if(c&&(c.registration_open===true||c.registration?.open===true)){setBootOpen(true);setMode("bootstrap")}}).catch(()=>{})},[]);
@@ -19,7 +19,7 @@ function Login({onDone}:{onDone:()=>void}){const[mode,setMode]=useState<Mode>("l
    <div><dt>登录凭据</dt><dd>{cfg?(cfg.secret_store?.configured?"已配置":"未配置（无法登录）"):"读取中…"}</dd></div>
    <div><dt>可登录账号</dt><dd>{eligible===null||eligible===undefined?"—":String(eligible)}</dd></div>
    <div><dt>已登记账号</dt><dd>{registered===null||registered===undefined?"—":String(registered)}</dd></div>
-   <div><dt>当前形态</dt><dd>网页版</dd></div>
+   <div><dt>当前形态</dt><dd>{CLIENT_LABELS[detectClient()]}</dd></div>
   </dl>
   <p className="os-login-aside-note">这里是本机的登录状态：凭据未配置就无法登录，账号数以这里为准。</p>
   {bootOpen&&<p className="os-login-aside-note">这台机器还没有机主账号。先在右侧创建本机账号，创建好即可直接登录进入。</p>}
@@ -33,7 +33,7 @@ function Login({onDone}:{onDone:()=>void}){const[mode,setMode]=useState<Mode>("l
  {recovery&&<div className="os-recovery"><p>恢复码（只显示这一次，请离线保存）：</p><code>{recovery}</code><div className="wb-empty-actions"><button type="button" className="wb-quiet-btn" onClick={copyRecovery}>{copied?"已复制":"复制恢复码"}</button><button type="button" className="wb-quiet-btn" onClick={downloadRecovery}>下载恢复材料</button></div></div>}
  {recovery&&mode==="bootstrap"?<button className="wb-primary-btn" onClick={onDone}>我已保存，进入工作台</button>:<button className="wb-primary-btn" disabled={busy} onClick={submit}>{mode==="login"?"登录":mode==="register"?"创建账户":"创建本机账号"}</button>}
  {bootOpen&&mode!=="bootstrap"&&<p><button type="button" className="os-link" onClick={()=>setMode("bootstrap")}>首次使用，创建本机账号</button></p>}
- <p><a href="https://github.com/yhd952700-prog/YHD/releases/latest" target="_blank" rel="noreferrer">下载 Windows 桌面版</a></p>
+ <p><DesktopDownloadLink/></p>
  <p className="os-login-foot">登录即代表同意以同一账号在各端使用。</p></div></div>}
 /* R5 Fix-C (R-13/F07): 加载回退骨架屏（加载面一律先出骨架块 + 进度文字）。 */
 function LoadingSkeleton({text}:{text:string}){return <div className="wb-page"><div className="wb-skeleton" role="status"><div className="wb-skeleton-line wb-skeleton-title"/><div className="wb-skeleton-line"/><div className="wb-skeleton-line wb-skeleton-short"/><span className="wb-skeleton-note">{text}</span></div></div>}
@@ -46,4 +46,4 @@ export default function App(){const[authed,setAuthed]=useState<boolean|null>(nul
  fetchMe().then(()=>setAuthed(true)).catch(()=>setAuthed(false));return()=>removeEventListener("hashchange",sync)},[]);
  if(authed===null)return <LoadingSkeleton text="正在打开贾维斯…"/>; if(!authed)return <Login onDone={()=>setAuthed(true)}/>;
  if(!wizardDone)return <Wizard onDone={()=>setWizardDone(true)}/>;
- const def=PAGES.find(x=>x.id===page);if(!def)return <div className="wb-page wb-page-missing"><h1>页面不存在</h1><p>没有找到这个页面，它可能已被改名或移除。</p><button className="wb-primary-btn" onClick={()=>{location.hash="#/p/workbench"}}>回工作台</button></div>;const C=loadPage(def);return <Suspense fallback={<LoadingSkeleton text="正在打开…"/>}><C/></Suspense>}
+ const def=PAGES.find(x=>x.id===page);if(!def)return <div className="wb-page wb-page-missing"><h1>页面不存在</h1><p>没有找到这个页面，它可能已被改名或移除。</p><button className="wb-primary-btn" onClick={()=>{location.hash="#/p/workbench"}}>回工作台</button></div>;const C=loadPage(def);return <><Suspense fallback={<LoadingSkeleton text="正在打开…"/>}><C/></Suspense><MobileNav/></>}
