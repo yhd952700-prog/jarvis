@@ -1000,6 +1000,12 @@ class JWTHandler:
 # Convenience functions
 _default_handler: Optional[JWTHandler] = None
 
+#: Guards lazy creation of :data:`_default_handler`. Without it, two threads
+#: racing the first :func:`get_jwt_handler` call can each build a handler
+#: with a different random per-process signing key, and tokens minted by the
+#: loser fail verification against the winner's key (401 AUTH_TOKEN_INVALID).
+_default_handler_lock = threading.Lock()
+
 #: Environment variables that pin the signing key to something durable.
 #:
 #: Without these a ``JWTHandler`` generates its keys in ``__init__``, which
@@ -1223,56 +1229,70 @@ def _handler_from_env() -> Optional[JWTHandler]:
     return None
 
 
-def get_jwt_handler() -> JWTHandler:
-    """Get the process-wide default JWT handler.
+def _create_default_handler() -> JWTHandler:
+    """Build the process-wide default handler (called once, under ``_default_handler_lock``).
 
     Prefers a signing key pinned in the environment (see the ``*_ENV``
     constants above); falls back to a per-process key and says so, because an
     ephemeral key silently drops sessions on restart and cannot be shared
     between workers.
     """
+    unreadable: Optional[_UnreadableJwtSecret] = None
+    try:
+        handler = _handler_from_env()
+    except _UnreadableJwtSecret as exc:
+        unreadable = exc
+        handler = None
+    if unreadable is not None:
+        # 换机器/换 Windows 用户：app.env 里的密文本机解不开。这里用
+        # 本次进程的临时随机密钥继续启动（不写盘、不覆盖旧密文），并把
+        # 恢复步骤用中文说清楚；绝不能静默生成新密钥覆盖旧值。
+        logger.warning(
+            "本机密钥无法在此机器解密，请用账号备份包恢复或重新生成。\n"
+            "       变量：%s\n"
+            "       可执行步骤：\n"
+            "         1) 回到原电脑，在「设置 → 账号与备份」导出带口令的账号备份包；\n"
+            "         2) 在新电脑导入该备份包后重启；\n"
+            "         3) 若原电脑不可用，请重新注册管理员账号，系统会用新电脑的密钥重新签发令牌。\n"
+            "       注意：本次不会覆盖 app.env 里的旧密文，但所有旧登录令牌已失效，需要重新登录。",
+            unreadable.name,
+        )
+        handler = JWTHandler()
+    if handler is None:
+        if is_production():
+            # Fail-CLOSED: an ephemeral, per-process signing key silently
+            # drops every session on restart and cannot be shared across
+            # workers. Refuse autonomous execution rather than degrade
+            # security by minting tokens with a throwaway key.
+            raise SecretBackendUnavailable(
+                f"no durable JWT signing key configured (set {JWT_SECRET_ENV} "
+                "or the RSA key env vars). Refusing to run in production "
+                "with an ephemeral, per-process key."
+            )
+        logger.warning(
+            "no %s in the environment: signing keys are generated for this "
+            "process only, so tokens do not survive a restart and are not "
+            "shared across workers. Set %s for a durable deployment.",
+            JWT_SECRET_ENV, JWT_SECRET_ENV,
+        )
+        handler = JWTHandler()
+    return handler
+
+
+def get_jwt_handler() -> JWTHandler:
+    """Get the process-wide default JWT handler.
+
+    Double-checked locking: without the lock, two threads racing the first
+    call can each build a handler with a different random per-process key,
+    and tokens minted by the loser fail verification against the winner's
+    key (401 AUTH_TOKEN_INVALID). Creation itself lives in
+    :func:`_create_default_handler`, called exactly once under the lock.
+    """
     global _default_handler
     if _default_handler is None:
-        unreadable: Optional[_UnreadableJwtSecret] = None
-        try:
-            handler = _handler_from_env()
-        except _UnreadableJwtSecret as exc:
-            unreadable = exc
-            handler = None
-        if unreadable is not None:
-            # 换机器/换 Windows 用户：app.env 里的密文本机解不开。这里用
-            # 本次进程的临时随机密钥继续启动（不写盘、不覆盖旧密文），并把
-            # 恢复步骤用中文说清楚；绝不能静默生成新密钥覆盖旧值。
-            logger.warning(
-                "本机密钥无法在此机器解密，请用账号备份包恢复或重新生成。\n"
-                "       变量：%s\n"
-                "       可执行步骤：\n"
-                "         1) 回到原电脑，在「设置 → 账号与备份」导出带口令的账号备份包；\n"
-                "         2) 在新电脑导入该备份包后重启；\n"
-                "         3) 若原电脑不可用，请重新注册管理员账号，系统会用新电脑的密钥重新签发令牌。\n"
-                "       注意：本次不会覆盖 app.env 里的旧密文，但所有旧登录令牌已失效，需要重新登录。",
-                unreadable.name,
-            )
-            handler = JWTHandler()
-        if handler is None:
-            if is_production():
-                # Fail-CLOSED: an ephemeral, per-process signing key silently
-                # drops every session on restart and cannot be shared across
-                # workers. Refuse autonomous execution rather than degrade
-                # security by minting tokens with a throwaway key.
-                raise SecretBackendUnavailable(
-                    f"no durable JWT signing key configured (set {JWT_SECRET_ENV} "
-                    "or the RSA key env vars). Refusing to run in production "
-                    "with an ephemeral, per-process key."
-                )
-            logger.warning(
-                "no %s in the environment: signing keys are generated for this "
-                "process only, so tokens do not survive a restart and are not "
-                "shared across workers. Set %s for a durable deployment.",
-                JWT_SECRET_ENV, JWT_SECRET_ENV,
-            )
-            handler = JWTHandler()
-        _default_handler = handler
+        with _default_handler_lock:
+            if _default_handler is None:
+                _default_handler = _create_default_handler()
     return _default_handler
 
 
