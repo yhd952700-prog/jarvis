@@ -497,6 +497,11 @@ components:
       type: object
     BackupExportRequest:
       properties:
+        mode:
+          default: auto
+          description: auto（有未过期基准时出差异包，否则全量）/ full / diff
+          title: Mode
+          type: string
         passphrase:
           maxLength: 256
           minLength: 8
@@ -3174,6 +3179,64 @@ components:
       - text
       title: MemoryWriteRequest
       type: object
+    MetricsResponse:
+      description: GET /v1/metrics 的冻结响应结构。
+      properties:
+        approvals:
+          $ref: '#/components/schemas/_ApprovalMetrics'
+        components:
+          additionalProperties: true
+          title: Components
+          type: object
+        disk:
+          $ref: '#/components/schemas/_DiskMetrics'
+        export_pool:
+          $ref: '#/components/schemas/_ExportPoolMetrics'
+        gateway:
+          $ref: '#/components/schemas/_GatewayMetrics'
+        host:
+          $ref: '#/components/schemas/_HostMetrics'
+        http:
+          $ref: '#/components/schemas/_HttpMetrics'
+        process:
+          $ref: '#/components/schemas/_ProcessMetrics'
+        rate_limit:
+          $ref: '#/components/schemas/_RateLimitMetrics'
+        service:
+          title: Service
+          type: string
+        timestamp:
+          title: Timestamp
+          type: number
+        trace_id:
+          title: Trace Id
+          type: string
+        uptime_seconds:
+          title: Uptime Seconds
+          type: number
+        version:
+          title: Version
+          type: string
+        watchdog:
+          $ref: '#/components/schemas/_WatchdogMetrics'
+      required:
+      - service
+      - version
+      - timestamp
+      - trace_id
+      - uptime_seconds
+      - process
+      - host
+      - http
+      - approvals
+      - export_pool
+      - rate_limit
+      - disk
+      - watchdog
+      - gateway
+      - components
+      title: MetricsResponse
+      type: object
     MigrationImportBody:
       properties:
         payload:
@@ -3883,7 +3946,7 @@ components:
           title: Rationale
           type: string
         test_command:
-          default: npm --prefix apps/console/console run build
+          default: npm --prefix console-src run build
           description: 副本测试命令（默认控制台构建）
           title: Test Command
           type: string
@@ -5837,6 +5900,23 @@ components:
           type: string
       title: WrapUpIn
       type: object
+    _ApprovalMetrics:
+      properties:
+        approved:
+          title: Approved
+          type: integer
+        rejected:
+          title: Rejected
+          type: integer
+        total_decided:
+          title: Total Decided
+          type: integer
+      required:
+      - approved
+      - rejected
+      - total_decided
+      title: _ApprovalMetrics
+      type: object
     _CreateSnapshotRequest:
       properties:
         label:
@@ -5856,6 +5936,90 @@ components:
       - passphrase
       title: _CreateSnapshotRequest
       type: object
+    _DiskMetrics:
+      properties:
+        degraded:
+          title: Degraded
+          type: boolean
+        fail_streak:
+          default: 0
+          title: Fail Streak
+          type: integer
+        free_bytes:
+          title: Free Bytes
+          type: integer
+        free_gb:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Free Gb
+        last_probe_error:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Last Probe Error
+        last_probe_ok:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Last Probe Ok
+        path:
+          title: Path
+          type: string
+        status:
+          description: healthy | degraded | unknown
+          title: Status
+          type: string
+        total_bytes:
+          title: Total Bytes
+          type: integer
+        used_bytes:
+          title: Used Bytes
+          type: integer
+        used_percent:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Used Percent
+      required:
+      - path
+      - total_bytes
+      - used_bytes
+      - free_bytes
+      - status
+      - degraded
+      title: _DiskMetrics
+      type: object
+    _EndpointLatencySummary:
+      description: 单端点延迟摘要（毫秒；窗口内样本的排序分位）。
+      properties:
+        avg_ms:
+          title: Avg Ms
+          type: number
+        count:
+          title: Count
+          type: integer
+        max_ms:
+          title: Max Ms
+          type: number
+        p50_ms:
+          title: P50 Ms
+          type: number
+        p95_ms:
+          title: P95 Ms
+          type: number
+        p99_ms:
+          title: P99 Ms
+          type: number
+      required:
+      - count
+      - avg_ms
+      - p50_ms
+      - p95_ms
+      - p99_ms
+      - max_ms
+      title: _EndpointLatencySummary
+      type: object
     _ExistingImportRequest:
       properties:
         bundle:
@@ -5871,6 +6035,103 @@ components:
       - bundle
       - passphrase
       title: _ExistingImportRequest
+      type: object
+    _ExportPoolMetrics:
+      properties:
+        live_workers:
+          title: Live Workers
+          type: integer
+        max_queue:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Max Queue
+        max_workers:
+          title: Max Workers
+          type: integer
+        pending:
+          title: Pending
+          type: integer
+      required:
+      - pending
+      - live_workers
+      - max_workers
+      title: _ExportPoolMetrics
+      type: object
+    _GatewayMetrics:
+      properties:
+        status:
+          description: ok | degraded
+          title: Status
+          type: string
+      required:
+      - status
+      title: _GatewayMetrics
+      type: object
+    _HostMetrics:
+      properties:
+        cpu_percent:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Cpu Percent
+        memory_percent:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Memory Percent
+      title: _HostMetrics
+      type: object
+    _HttpMetrics:
+      properties:
+        by_status:
+          additionalProperties:
+            type: integer
+          title: By Status
+          type: object
+        endpoints:
+          additionalProperties:
+            $ref: '#/components/schemas/_EndpointLatencySummary'
+          title: Endpoints
+          type: object
+        total_requests:
+          title: Total Requests
+          type: integer
+      required:
+      - total_requests
+      - by_status
+      - endpoints
+      title: _HttpMetrics
+      type: object
+    _ProcessMetrics:
+      properties:
+        rss_bytes:
+          title: Rss Bytes
+          type: integer
+        rss_mb:
+          title: Rss Mb
+          type: number
+        uptime_seconds:
+          title: Uptime Seconds
+          type: number
+      required:
+      - rss_bytes
+      - rss_mb
+      - uptime_seconds
+      title: _ProcessMetrics
+      type: object
+    _RateLimitMetrics:
+      properties:
+        active_buckets:
+          title: Active Buckets
+          type: integer
+        triggered_total:
+          title: Triggered Total
+          type: integer
+      required:
+      - triggered_total
+      - active_buckets
+      title: _RateLimitMetrics
       type: object
     _RestoreSnapshotRequest:
       properties:
@@ -5895,6 +6156,30 @@ components:
       required:
       - retention
       title: _RetentionRequest
+      type: object
+    _WatchdogMetrics:
+      properties:
+        loop_last_heartbeat_age_seconds:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Loop Last Heartbeat Age Seconds
+        loop_last_heartbeat_at:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Loop Last Heartbeat At
+        loop_stall_threshold_seconds:
+          title: Loop Stall Threshold Seconds
+          type: number
+        status:
+          description: ok | stalled | unknown
+          title: Status
+          type: string
+      required:
+      - loop_stall_threshold_seconds
+      - status
+      title: _WatchdogMetrics
       type: object
     src__api__routes__knowledge__SearchRequest:
       properties:
@@ -6234,10 +6519,9 @@ info:
     \ while omitting all 58\nreal paths. It also advertised a production host that the project\ndoes not\
     \ operate.\n\nHONESTY RULES FOR THIS FILE:\n* It is a SNAPSHOT, not the source of truth. The source\
     \ of truth is the\n  code: `GET /openapi.json` on a running gateway (the console reads that,\n  not\
-    \ this file -- see `apps/console/console/src/pages/Directory.tsx`).\n* Verify freshness with `python\
-    \ scripts/verify_openapi_contract.py`.\n  Drift is a FAIL, not a warning.\n* Auth is fail-closed:\
-    \ most `/v1/*` paths require a human token.\n  A path's presence here does NOT mean it is safe to\
-    \ call unauthenticated."
+    \ this file -- see `console-src/src/api.ts`).\n* Verify freshness with `python scripts/verify_openapi_contract.py`.\n\
+    \  Drift is a FAIL, not a warning.\n* Auth is fail-closed: most `/v1/*` paths require a human token.\n\
+    \  A path's presence here does NOT mean it is safe to call unauthenticated."
   title: Jarvis · 贾维斯 Gateway API
   version: 0.6.0
 openapi: 3.1.0
@@ -13975,7 +14259,12 @@ paths:
 
         与现版 dict 返回的 JSON 形状完全一致（``{bundle, scope, ...}``），
 
-        客户端 ``r.json()`` 无需改动。临时文件在响应发完后由后台任务删除。'
+        客户端 ``r.json()`` 无需改动。临时文件在响应发完后由后台任务删除。
+
+
+        导出在专用有界池（``export_pool``，2 worker、可回收）上跑，不再走
+
+        anyio 默认 40 线程池——导出是堆棘轮的燃料，线程必须隔离 + 定期换新。'
       operationId: backup_export_v1_accounts_backup_export_post
       parameters:
       - in: header
@@ -30914,6 +31203,56 @@ paths:
       summary: 删除一条无归属历史记忆（仅主账号）
       tags:
       - memory
+  /v1/metrics:
+    get:
+      description: '指标端点：采集在探针线程池里跑，超时快速返回 503（中文原因）。
+
+
+        只读，需鉴权（与 /v1/system/health 同口径）；字段结构见
+
+        ``MetricsResponse``，已冻结进 OpenAPI。'
+      operationId: metrics_endpoint_v1_metrics_get
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MetricsResponse'
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Metrics Endpoint
+      tags:
+      - health
   /v1/models:
     get:
       operationId: list_models_v1_models_get

@@ -479,8 +479,13 @@ class TestHttpEndpoints:
         assert response.headers["Retry-After"] == "1"
         assert response.headers["X-Correlation-ID"] == "trace-busy-42"
 
-    def test_legacy_metrics_and_ready_are_untouched(self, client):
-        """新增端点不得影响既有 health.py 三个端点。"""
+    def test_legacy_metrics_and_ready_are_untouched(self, client, human_headers):
+        """新增端点不得影响既有 health.py 三个端点。
+
+        FULLMARKS Phase 4：/v1/metrics 改为需鉴权（与 /v1/system/health
+        同口径），未鉴权 401；/v1/health 与 /v1/ready 仍公开。
+        """
         assert client.get("/v1/health").status_code == 200
         assert client.get("/v1/ready").status_code in (200, 503)
-        assert client.get("/v1/metrics").status_code == 200
+        assert client.get("/v1/metrics").status_code == 401
+        assert client.get("/v1/metrics", headers=human_headers).status_code == 200

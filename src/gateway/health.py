@@ -8,9 +8,12 @@ Provides:
 - 详细的系统状态报告
 """
 
-from fastapi import APIRouter, Request, status
+from fastapi import APIRouter, Depends, Request, status
 from fastapi.responses import JSONResponse
-from typing import Dict, Any
+from pydantic import BaseModel, Field
+from typing import Dict, Any, Optional
+
+from .policy import require_human_principal
 import asyncio
 import logging
 import threading
@@ -1574,6 +1577,184 @@ async def readiness_probe(request: Request) -> JSONResponse:
     return JSONResponse(content=response_data, status_code=status_code)
 
 
+# ─── /v1/metrics 响应模型（FULLMARKS Phase 4）─────────────────────
+# 字段名在此冻结并写进 OpenAPI：控制台健康栏与任何机器调用方只准按这些
+# 字段名读取；新增字段只能追加，绝不改名、改义。``components`` 段是旧有
+# 自由形字段（密钥/账户树/身份校验），保持原样以兼容既有调用方。
+# 测不到的值一律为 null（未知态），绝不编一个看似合理的数字。
+
+
+class _EndpointLatencySummary(BaseModel):
+    """单端点延迟摘要（毫秒；窗口内样本的排序分位）。"""
+
+    count: int
+    avg_ms: float
+    p50_ms: float
+    p95_ms: float
+    p99_ms: float
+    max_ms: float
+
+
+class _HttpMetrics(BaseModel):
+    total_requests: int
+    by_status: Dict[str, int]
+    endpoints: Dict[str, _EndpointLatencySummary]
+
+
+class _ProcessMetrics(BaseModel):
+    rss_bytes: int
+    rss_mb: float
+    uptime_seconds: float
+
+
+class _HostMetrics(BaseModel):
+    cpu_percent: Optional[float] = None
+    memory_percent: Optional[float] = None
+
+
+class _ApprovalMetrics(BaseModel):
+    approved: int
+    rejected: int
+    total_decided: int
+
+
+class _ExportPoolMetrics(BaseModel):
+    pending: int
+    live_workers: int
+    max_workers: int
+    max_queue: Optional[int] = None
+
+
+class _RateLimitMetrics(BaseModel):
+    triggered_total: int
+    active_buckets: int
+
+
+class _DiskMetrics(BaseModel):
+    path: str
+    total_bytes: int
+    used_bytes: int
+    free_bytes: int
+    used_percent: Optional[float] = None
+    free_gb: Optional[float] = None
+    status: str = Field(description="healthy | degraded | unknown")
+    degraded: bool
+    last_probe_ok: Optional[bool] = None
+    last_probe_error: Optional[str] = None
+    fail_streak: int = 0
+
+
+class _WatchdogMetrics(BaseModel):
+    loop_last_heartbeat_at: Optional[str] = None
+    loop_last_heartbeat_age_seconds: Optional[float] = None
+    loop_stall_threshold_seconds: float
+    status: str = Field(description="ok | stalled | unknown")
+
+
+class _GatewayMetrics(BaseModel):
+    status: str = Field(description="ok | degraded")
+
+
+class MetricsResponse(BaseModel):
+    """GET /v1/metrics 的冻结响应结构。"""
+
+    service: str
+    version: str
+    timestamp: float
+    trace_id: str
+    uptime_seconds: float
+    process: _ProcessMetrics
+    host: _HostMetrics
+    http: _HttpMetrics
+    approvals: _ApprovalMetrics
+    export_pool: _ExportPoolMetrics
+    rate_limit: _RateLimitMetrics
+    disk: _DiskMetrics
+    watchdog: _WatchdogMetrics
+    gateway: _GatewayMetrics
+    components: Dict[str, Any]
+
+
+def _rss_bytes() -> int:
+    """当前进程 RSS（字节）；读不到返回 0（不猜数字）。"""
+    try:
+        from .memory_watchdog import read_rss_bytes
+
+        return int(read_rss_bytes())
+    except Exception:  # noqa: BLE001 - 指标缺失不能让端点失败
+        return 0
+
+
+def _host_cpu_memory() -> Dict[str, Any]:
+    """宿主 CPU / 内存使用率（与 /v1/system/health 同一测量口径）。
+
+    测不到的项为 None（未知态）。``system_health`` 的 -1.0 哨兵值在这里
+    转成 None，不向外暴露哨兵语义。
+    """
+    try:
+        from .system_health import _cpu_memory
+
+        cpu_percent, memory_percent = _cpu_memory()
+    except Exception:  # noqa: BLE001 - 指标缺失不能让端点失败
+        return {"cpu_percent": None, "memory_percent": None}
+    return {
+        "cpu_percent": None if cpu_percent is None or cpu_percent < 0 else float(cpu_percent),
+        "memory_percent": None if memory_percent is None or memory_percent < 0 else float(memory_percent),
+    }
+
+
+def _disk_snapshot() -> Dict[str, Any]:
+    """数据目录所在盘用量 + 磁盘压力监视器状态（写探针口径）。
+
+    用量数来自 ``shutil.disk_usage``（文件系统层）；降级态来自
+    ``disk_pressure`` 写探针（配额在 disk_usage 里不可见，写探针才权威）。
+    任一路失败时 status 为 unknown，数值项为 None（未知态），绝不编数。
+    """
+    import shutil
+
+    try:
+        from ..common.engines import data_dir
+
+        path = str(data_dir())
+    except Exception:  # noqa: BLE001 - 指标缺失不能让端点失败
+        path = ""
+    total = used = free = 0
+    used_percent: Optional[float] = None
+    free_gb: Optional[float] = None
+    if path:
+        try:
+            usage = shutil.disk_usage(path)
+            total, used, free = int(usage.total), int(usage.used), int(usage.free)
+            if total:
+                used_percent = round(100.0 * used / total, 1)
+                free_gb = round(free / (1024 ** 3), 2)
+        except OSError:  # noqa: BLE001 - 测不到即 unknown，不编数
+            pass
+    try:
+        from ..common.disk_pressure import disk_status as _disk_status
+
+        monitor = _disk_status()
+    except Exception:  # noqa: BLE001 - 监视器坏了也返回可解释的字典
+        monitor = {}
+    degraded = bool(monitor.get("degraded", False))
+    status = str(monitor.get("status") or "unknown")
+    if status not in ("healthy", "degraded"):
+        status = "unknown" if used_percent is None else ("degraded" if degraded else "healthy")
+    return {
+        "path": path,
+        "total_bytes": total,
+        "used_bytes": used,
+        "free_bytes": free,
+        "used_percent": used_percent,
+        "free_gb": free_gb,
+        "status": status,
+        "degraded": degraded,
+        "last_probe_ok": monitor.get("last_probe_ok"),
+        "last_probe_error": monitor.get("last_probe_error"),
+        "fail_streak": int(monitor.get("fail_streak") or 0),
+    }
+
+
 def _account_tree_metrics() -> Dict[str, Any]:
     """Account-tree snapshot for /v1/metrics (never raises)."""
     try:
@@ -1588,7 +1769,7 @@ def _account_tree_metrics() -> Dict[str, Any]:
         return {"error": str(exc)}
 
 
-def _metrics_payload_sync(trace_id: str) -> Dict[str, Any]:
+def _metrics_payload_sync(trace_id: str, loop_watchdog: Any = None) -> Dict[str, Any]:
     """
     Metrics endpoint - 返回详细的系统指标。
 
@@ -1597,6 +1778,10 @@ def _metrics_payload_sync(trace_id: str) -> Dict[str, Any]:
     - 角色统计
     - 速率限制计数
     - 服务运行时长
+    - FULLMARKS Phase 4 新增：进程 RSS、宿主 CPU/内存、请求计数与分端点
+      延迟摘要、审批决定计数、导出池状态、限流触发计数、磁盘状态、
+      看护心跳时间、网关总体状态（字段名见 ``MetricsResponse``，已冻结进
+      OpenAPI）。
 
     ⚠️ 诚实性说明
     -------------
@@ -1610,6 +1795,9 @@ def _metrics_payload_sync(trace_id: str) -> Dict[str, Any]:
 
     与就绪探针同理：本函数只在探针线程池执行。``get_key_stats()`` 要读密钥库，
     放在事件循环上等于把指标端点变成第二个僵死入口（D-2）。
+
+    鉴权：端点本身挂 ``require_human_principal``（与 /v1/system/health、
+    /v1/observability/metrics 同口径）；/v1/health 与 /v1/ready 仍公开。
     """
     # Gather metrics from all components
     key_mgr = get_api_key_manager()
@@ -1647,15 +1835,111 @@ def _metrics_payload_sync(trace_id: str) -> Dict[str, Any]:
     except Exception:  # pragma: no cover - 指标缺失不能让端点失败
         pass
 
+    # ── FULLMARKS Phase 4 新增段（全部只读内存/轻量测量，永不抛错）──
+    uptime = round(time.time() - _PROCESS_START, 1)
+    rss = _rss_bytes()
+    metrics_data["process"] = {
+        "rss_bytes": rss,
+        "rss_mb": round(rss / (1024 * 1024), 1),
+        "uptime_seconds": uptime,
+    }
+    metrics_data["host"] = _host_cpu_memory()
+    try:
+        from ..observability.metrics import http_latency_snapshot
+
+        metrics_data["http"] = http_latency_snapshot()
+    except Exception:  # pragma: no cover - 指标缺失不能让端点失败
+        metrics_data["http"] = {"total_requests": 0, "by_status": {}, "endpoints": {}}
+    try:
+        from .metrics_counters import (
+            approval_decision_counts,
+            rate_limit_triggered_total,
+        )
+
+        metrics_data["approvals"] = approval_decision_counts()
+        rate_triggered = rate_limit_triggered_total()
+    except Exception:  # pragma: no cover - 指标缺失不能让端点失败
+        metrics_data["approvals"] = {"approved": 0, "rejected": 0, "total_decided": 0}
+        rate_triggered = 0
+    try:
+        from .export_pool import get_export_pool
+
+        pool = get_export_pool()
+        metrics_data["export_pool"] = {
+            "pending": int(pool.pending),
+            "live_workers": int(pool.live_workers),
+            "max_workers": int(pool.max_workers),
+            "max_queue": pool.max_queue,
+        }
+    except Exception:  # pragma: no cover - 指标缺失不能让端点失败
+        metrics_data["export_pool"] = {
+            "pending": 0,
+            "live_workers": 0,
+            "max_workers": 0,
+            "max_queue": None,
+        }
+    metrics_data["rate_limit"] = {
+        "triggered_total": int(rate_triggered),
+        "active_buckets": len(limiter._buckets) if hasattr(limiter, "_buckets") else 0,
+    }
+    disk = _disk_snapshot()
+    metrics_data["disk"] = disk
+    if loop_watchdog is not None:
+        try:
+            beat = loop_watchdog.last_heartbeat()
+        except Exception:  # noqa: BLE001 - 指标缺失不能让端点失败
+            beat = {
+                "last_heartbeat_at": None,
+                "last_heartbeat_age_seconds": None,
+                "status": "unknown",
+            }
+    else:
+        beat = {
+            "last_heartbeat_at": None,
+            "last_heartbeat_age_seconds": None,
+            "status": "unknown",
+        }
+    metrics_data["watchdog"] = {
+        "loop_last_heartbeat_at": beat.get("last_heartbeat_at"),
+        "loop_last_heartbeat_age_seconds": beat.get("last_heartbeat_age_seconds"),
+        "loop_stall_threshold_seconds": float(
+            getattr(loop_watchdog, "threshold", 15.0) or 15.0
+        ),
+        "status": str(beat.get("status") or "unknown"),
+    }
+    # 网关总体：看护停滞或磁盘降级任一成立即降级，否则 ok；看护未知且磁盘
+    # 未降级时仍报 ok（未知≠降级，未知态只体现在 watchdog.status 里）。
+    metrics_data["gateway"] = {
+        "status": (
+            "degraded"
+            if beat.get("status") == "stalled" or disk.get("degraded")
+            else "ok"
+        )
+    }
+
     return metrics_data
 
 
-@health_router.get("/metrics", include_in_schema=False)
+@health_router.get(
+    "/metrics",
+    response_model=MetricsResponse,
+    dependencies=[Depends(require_human_principal)],
+)
 async def metrics_endpoint(request: Request) -> JSONResponse:
-    """指标端点：采集在探针线程池里跑，超时快速返回 503（中文原因）。"""
+    """指标端点：采集在探针线程池里跑，超时快速返回 503（中文原因）。
+
+    只读，需鉴权（与 /v1/system/health 同口径）；字段结构见
+    ``MetricsResponse``，已冻结进 OpenAPI。
+    """
     trace_id = request.headers.get("X-Trace-ID", "unknown")
     try:
-        metrics_data = await _run_probe(lambda: _metrics_payload_sync(trace_id))
+        loop_watchdog = getattr(request.app.state, "loop_watchdog", None)
+    except Exception:  # noqa: BLE001 - 拿不到 app.state 时按未知态算
+        loop_watchdog = None
+    try:
+        metrics_data = await _run_probe(
+            lambda: _metrics_payload_sync(trace_id, loop_watchdog=loop_watchdog)
+        )
     except ProbeTimeout as exc:
         return _busy_response("指标采集", trace_id, str(exc))
     except Exception as exc:  # pragma: no cover - 采集自身出错也必须如实报

@@ -109,6 +109,121 @@ def record_http_request(method: str, scope: Any, status_code: int,
     http_request_duration_seconds.labels(
         method=method, endpoint=endpoint
     ).observe(duration_seconds)
+    _record_http_latency(endpoint, status_code, duration_seconds)
+
+
+# ============================================================
+# Bounded in-memory per-endpoint latency summary (FULLMARKS Phase 4)
+# ============================================================
+# Prometheus 的 Histogram 只给桶计数，反推 p50/p95 需要扫桶且口径与
+# ``generate_metrics()`` 的 exposition 耦合；``/v1/metrics``（JSON）要的是
+# 一份直接可读的「分端点延迟摘要」，因此在这里另维护一份有界内存样本窗：
+#
+# * 键仍是 :func:`endpoint_template` 的路由模板（有界标签规则不变）；
+# * 每个端点最多保留 ``_LATENCY_WINDOW`` 条最近延迟（毫秒），超了就丢最旧的；
+# * 端点数超过 ``_LATENCY_MAX_ENDPOINTS`` 时不再开新桶，溢出记入
+#   ``__other__``——标签空间永不无界增长；
+# * 上限按真实路由规模定：OpenAPI 有 700+ 路径，200 桶会在预热后就把
+#   大部分真实端点挤进 ``__other__``；1000 桶 × 200 样本的总样本上限
+#   与旧口径（200 × 1000）相同，内存仍有界，p95 在 200 样本下仍可信。
+# * 状态码按百位类聚合（``2xx``/``4xx``/``5xx``/``other``），只作计数。
+# 全部计数重启归零，与本文件其他进程内指标同一口径。
+_LATENCY_WINDOW = 200
+_LATENCY_MAX_ENDPOINTS = 1000
+_LATENCY_OTHER_ENDPOINT = "__other__"
+
+_latency_lock = threading.Lock()
+_latency_samples: Dict[str, deque] = {}
+_latency_status_counts: Dict[str, int] = {}
+_latency_total = 0
+
+
+def _record_http_latency(endpoint: str, status_code: int, duration_seconds: float) -> None:
+    """把一次请求记入内存延迟窗（永不抛错，不拖垮请求路径）。"""
+    global _latency_total
+    try:
+        status_class = f"{int(status_code) // 100}xx"
+    except (TypeError, ValueError):  # pragma: no cover - 非法状态码不入窗
+        status_class = "other"
+    if status_class not in ("2xx", "3xx", "4xx", "5xx"):
+        status_class = "other"
+    try:
+        duration_ms = float(duration_seconds) * 1000.0
+    except (TypeError, ValueError):  # pragma: no cover - 非法耗时不入窗
+        return
+    with _latency_lock:
+        _latency_total += 1
+        _latency_status_counts[status_class] = (
+            _latency_status_counts.get(status_class, 0) + 1
+        )
+        samples = _latency_samples.get(endpoint)
+        if samples is None:
+            if len(_latency_samples) >= _LATENCY_MAX_ENDPOINTS:
+                endpoint = _LATENCY_OTHER_ENDPOINT
+                samples = _latency_samples.get(endpoint)
+            if samples is None:
+                samples = deque(maxlen=_LATENCY_WINDOW)
+                _latency_samples[endpoint] = samples
+        samples.append(duration_ms)
+
+
+def _latency_summary(samples: deque) -> Dict[str, Any]:
+    """一条端点的延迟摘要（毫秒；空窗返回全零计数）。"""
+    ordered = sorted(samples)
+    count = len(ordered)
+    if count == 0:
+        return {
+            "count": 0,
+            "avg_ms": 0.0,
+            "p50_ms": 0.0,
+            "p95_ms": 0.0,
+            "p99_ms": 0.0,
+            "max_ms": 0.0,
+        }
+
+    def _percentile(p: float) -> float:
+        index = min(count - 1, max(0, int(p * count)))
+        return round(float(ordered[index]), 3)
+
+    return {
+        "count": count,
+        "avg_ms": round(sum(ordered) / count, 3),
+        "p50_ms": _percentile(0.50),
+        "p95_ms": _percentile(0.95),
+        "p99_ms": _percentile(0.99),
+        "max_ms": round(float(ordered[-1]), 3),
+    }
+
+
+def http_latency_snapshot() -> Dict[str, Any]:
+    """HTTP 请求计数与分端点延迟摘要（``/v1/metrics`` 的 ``http`` 段）。
+
+    只读快照：复制后排序，不持有锁做重活；端点按请求数降序。
+    """
+    with _latency_lock:
+        total = _latency_total
+        by_status = dict(_latency_status_counts)
+        frozen = {name: list(samples) for name, samples in _latency_samples.items()}
+    endpoints = {
+        name: _latency_summary(deque(samples))
+        for name, samples in sorted(
+            frozen.items(), key=lambda item: len(item[1]), reverse=True
+        )
+    }
+    return {
+        "total_requests": total,
+        "by_status": by_status,
+        "endpoints": endpoints,
+    }
+
+
+def reset_http_latency() -> None:
+    """测试用：清零内存延迟窗（生产不调用）。"""
+    global _latency_total
+    with _latency_lock:
+        _latency_total = 0
+        _latency_status_counts.clear()
+        _latency_samples.clear()
 
 
 # ============================================================

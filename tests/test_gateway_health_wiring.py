@@ -47,6 +47,17 @@ def client():
         yield test_client
 
 
+def _auth_headers() -> dict:
+    """真实 bearer 令牌（FULLMARKS Phase 4 起 /v1/metrics 需鉴权，
+    与 /v1/system/health 同口径）。"""
+    from src.security import get_jwt_handler
+
+    token, _ = get_jwt_handler().create_token(
+        subject="test-human", metadata={"kind": "human", "scope": "L0"}
+    )
+    return {"Authorization": f"Bearer {token}"}
+
+
 class TestProbeTrafficIsNotUserTraffic:
     """A probe 503 must not look like a user request failure.
 
@@ -413,12 +424,16 @@ class TestReadiness:
 
 
 class TestMetrics:
+    def test_metrics_requires_auth(self, client):
+        # FULLMARKS Phase 4：/v1/metrics 不再是公开探针，需鉴权。
+        assert client.get("/v1/metrics").status_code == 401
+
     def test_metrics_responds(self, client):
-        response = client.get("/v1/metrics")
+        response = client.get("/v1/metrics", headers=_auth_headers())
         assert response.status_code == 200, response.text
 
     def test_metrics_only_reports_fields_that_exist(self, client):
-        components = client.get("/v1/metrics").json()["components"]
+        components = client.get("/v1/metrics", headers=_auth_headers()).json()["components"]
         api_keys = components["api_key_manager"]
         # 真实字段（get_key_stats 的返回值）都在……
         for field in ("total_keys", "by_status", "by_scope", "expired_count"):
@@ -427,11 +442,11 @@ class TestMetrics:
         assert "total_usage" not in api_keys
 
     def test_expired_count_is_derived_from_the_status_map(self, client):
-        api_keys = client.get("/v1/metrics").json()["components"]["api_key_manager"]
+        api_keys = client.get("/v1/metrics", headers=_auth_headers()).json()["components"]["api_key_manager"]
         assert api_keys["expired_count"] == int(api_keys["by_status"].get("expired", 0))
 
     def test_uptime_is_a_duration_not_an_epoch_timestamp(self, client):
-        uptime = client.get("/v1/metrics").json()["uptime_seconds"]
+        uptime = client.get("/v1/metrics", headers=_auth_headers()).json()["uptime_seconds"]
         # 一个把 time.time() 当运行时长填进去的实现会在这里失败：
         # 1.7 亿秒 ≈ 5.7 年，而测试进程才刚起来。
         assert 0 <= uptime < 86_400
@@ -454,13 +469,13 @@ class TestProbeIsolation:
 
         budget = health_module._PROBE_TIMEOUT_SECONDS
 
-        def slow_payload(_trace_id):
+        def slow_payload(_trace_id, loop_watchdog=None):
             time.sleep(budget + 0.6)
             return {"components": {}}
 
         monkeypatch.setattr(health_module, "_metrics_payload_sync", slow_payload)
         started = time.perf_counter()
-        response = client.get("/v1/metrics")
+        response = client.get("/v1/metrics", headers=_auth_headers())
         elapsed = time.perf_counter() - started
 
         assert response.status_code == 503, response.text
@@ -484,12 +499,12 @@ class TestProbeIsolation:
 
         from src.gateway import health as health_module
 
-        def slow_payload(_trace_id):
+        def slow_payload(_trace_id, loop_watchdog=None):
             time.sleep(health_module._PROBE_TIMEOUT_SECONDS + 0.6)
             return {"components": {}}
 
         monkeypatch.setattr(health_module, "_metrics_payload_sync", slow_payload)
-        assert client.get("/v1/metrics").status_code == 503
+        assert client.get("/v1/metrics", headers=_auth_headers()).status_code == 503
 
         started = time.perf_counter()
         health = client.get("/v1/health")

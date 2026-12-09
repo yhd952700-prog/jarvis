@@ -24,6 +24,8 @@ from typing import Dict, Iterable, Optional, Tuple
 from fastapi import Request, Response
 from fastapi.responses import JSONResponse
 
+from ..logging_config import log_event
+
 #: Paths limited by default, in addition to whatever ``server.rate_limit.paths``
 #: configures. Config can *extend* this set but can never shrink it, so a
 #: missing/old config file cannot silently leave the gateway unmetered.
@@ -523,6 +525,16 @@ class RateLimiter:
 
         # Try to consume 1 token
         allowed, info = bucket.try_consume(1)
+
+        # FULLMARKS Phase 4：桶拒绝即一次限流触发，计入 /v1/metrics 的
+        # rate_limit 段；身份校验 503 不走这里（另有 identity_check 计数）。
+        if not allowed:
+            try:
+                from .metrics_counters import note_rate_limit_trigger
+
+                note_rate_limit_trigger()
+            except Exception:  # noqa: BLE001 - 计数失败绝不拖垮限流本身
+                pass
 
         # Add key identifier to response info
         info["key_id"] = key_id
@@ -1049,7 +1061,8 @@ class RateLimitMiddleware:
     protected set, so an old config file cannot silently unmeter the gateway.
 
     探针端点（:data:`PROBE_EXEMPT_PATHS`）即使被配置写进 ``paths`` 也一律跳过：
-    它们只豁免限流与身份解析，**认证要求不变**（四个端点本来就是公开探针）。
+    它们只豁免限流与身份解析，**认证要求不变**（豁免本身不改各端点自身的
+    认证要求；/v1/metrics 需鉴权，见 health.py）。
     精确匹配，配置无法借 ``/v1/health/...`` 之类的前缀把别的路径放进来。
     """
 
@@ -1090,16 +1103,20 @@ class RateLimitMiddleware:
             return
         except IdentityPoolFull:
             # 已短暂排队仍拿不到 lane：并发过高，秒级可恢复（Retry-After=2）。
-            logger.warning(
-                "evt=identity.check.rejected reason=IdentityPoolFull path=%s", path
+            log_event(
+                logger, "identity.check.rejected",
+                f"身份校验被拒：并发已满 path={path}",
+                level=logging.WARNING,
+                reason="IdentityPoolFull", path=path,
             )
             await identity_unavailable_response("busy")(scope, receive, send)
             return
         except Exception as exc:  # noqa: BLE001 - 身份基础设施故障统一 503
-            logger.warning(
-                "evt=identity.check.rejected reason=%s path=%s",
-                type(exc).__name__,
-                path,
+            log_event(
+                logger, "identity.check.rejected",
+                f"身份校验被拒：{type(exc).__name__} path={path}",
+                level=logging.WARNING,
+                reason=type(exc).__name__, path=path,
             )
             await identity_unavailable_response("unavailable")(scope, receive, send)
             return
@@ -1109,6 +1126,14 @@ class RateLimitMiddleware:
         headers = _rate_limit_headers(allowed, info)
 
         if not allowed:
+            log_event(
+                logger, "rate_limit.triggered",
+                f"限流触发：429 path={path}",
+                level=logging.WARNING,
+                path=path, code=limit_code(info),
+                limit=int(info.get("limit") or 0),
+                remaining=int(info.get("remaining") or 0),
+            )
             response = JSONResponse(
                 {
                     "detail": "请求过于频繁，请稍后再试（rate limit exceeded）",
@@ -1185,17 +1210,20 @@ class GlobalRateLimitMiddleware:
             return
         except IdentityPoolFull:
             # 已短暂排队仍拿不到 lane：并发过高，秒级可恢复（Retry-After=2）。
-            logger.warning(
-                "evt=identity.check.rejected reason=IdentityPoolFull path=%s",
-                scope.get("path", ""),
+            log_event(
+                logger, "identity.check.rejected",
+                f"身份校验被拒：并发已满 path={scope.get('path', '')}",
+                level=logging.WARNING,
+                reason="IdentityPoolFull", path=scope.get("path", ""),
             )
             await identity_unavailable_response("busy")(scope, receive, send)
             return
         except Exception as exc:  # noqa: BLE001 - 身份基础设施故障统一 503
-            logger.warning(
-                "evt=identity.check.rejected reason=%s path=%s",
-                type(exc).__name__,
-                scope.get("path", ""),
+            log_event(
+                logger, "identity.check.rejected",
+                f"身份校验被拒：{type(exc).__name__} path={scope.get('path', '')}",
+                level=logging.WARNING,
+                reason=type(exc).__name__, path=scope.get("path", ""),
             )
             await identity_unavailable_response("unavailable")(scope, receive, send)
             return
@@ -1203,6 +1231,14 @@ class GlobalRateLimitMiddleware:
             request, self.trusted_proxies, identity=identity
         )
         if not allowed:
+            log_event(
+                logger, "rate_limit.triggered",
+                f"全局限流触发：429 path={scope.get('path', '')}",
+                level=logging.WARNING,
+                path=scope.get("path", ""), code=limit_code(info),
+                limit=int(info.get("limit") or 0),
+                remaining=int(info.get("remaining") or 0),
+            )
             await JSONResponse(
                 {
                     "detail": "请求过于频繁，请稍后再试（global rate limit exceeded）",

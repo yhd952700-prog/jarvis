@@ -70,7 +70,7 @@ def test_loader_reads_utf8_under_cp936(cp936_default) -> None:
     config = load_uvicorn_log_config(DEFAULT_LOG_CONFIG)
     assert isinstance(config, dict)
     assert config["handlers"]["app_file"]["encoding"] == "utf-8"
-    assert config["root"]["handlers"] == ["console", "app_file", "error_file"]
+    assert config["root"]["handlers"] == ["console", "app_file", "structured_file", "error_file"]
 
 
 def test_loader_keeps_chinese_values_intact(cp936_default, tmp_path) -> None:

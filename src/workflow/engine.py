@@ -1103,6 +1103,24 @@ class WorkflowRuntime:
             approval = self.store.decide_approval(
                 approval_id, decision=decision, decided_by=decided_by, comment=comment
             )
+            # FULLMARKS Phase 4：决定已原子提交（exactly-once），此处才计入
+            # /v1/metrics 的审批决定计数；审计先行失败/409 重放均不计。
+            try:
+                from ..gateway.metrics_counters import note_approval_decision
+                from ..logging_config import log_event
+
+                note_approval_decision(decision)
+                # 审批决定是关键事件，必须有结构化事件（与计数同一临界区）。
+                log_event(
+                    logger, "approval.decision",
+                    f"审批决定：{approval_id} -> {decision}（{decided_by}）",
+                    approval_id=approval_id,
+                    decision=decision,
+                    decided_by=decided_by,
+                    run_id=run_id,
+                )
+            except Exception:  # noqa: BLE001 - 计数/事件失败绝不拖垮决定流程
+                pass
         if not run_id:
             # 临时卡片 / 计划审批不挂任何工作流运行：决定已落库（计划状态已在
             # decide_approval 里同事务同步），不找运行、不续跑。

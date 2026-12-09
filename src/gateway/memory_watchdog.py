@@ -30,6 +30,8 @@ import time
 from pathlib import Path
 from typing import Callable
 
+from ..logging_config import log_event
+
 logger = logging.getLogger(__name__)
 
 #: 环境变量开关：默认开；设为 0 关闭（测试/排障用）。
@@ -184,6 +186,17 @@ class MemoryWatchdog:
             self.restart_bytes / 1024 / 1024,
             path,
         )
+        # FULLMARKS Phase 4：崩溃前兆（重启）是关键事件，必须有结构化事件。
+        log_event(
+            logger, "memory.restart",
+            f"内存看门狗重启：RSS {rss / 1024 / 1024:.1f}MB 超过 "
+            f"{self.restart_bytes / 1024 / 1024:.1f}MB，检查点 {path}，"
+            "发 SIGTERM 优雅重启",
+            level=logging.CRITICAL,
+            rss_mb=round(rss / 1024 / 1024, 1),
+            threshold_mb=round(self.restart_bytes / 1024 / 1024, 1),
+            marker_path=str(path),
+        )
         try:
             os.kill(os.getpid(), signal.SIGTERM)
         except OSError:
@@ -225,6 +238,15 @@ class MemoryWatchdog:
                     rss / 1024 / 1024,
                     self.flush_bytes / 1024 / 1024,
                 )
+                # FULLMARKS Phase 4：崩溃前兆（flush）是关键事件。
+                log_event(
+                    logger, "memory.flush",
+                    f"内存看门狗 flush：RSS {rss / 1024 / 1024:.1f}MB 超过 "
+                    f"{self.flush_bytes / 1024 / 1024:.1f}MB，gc + malloc_trim",
+                    level=logging.WARNING,
+                    rss_mb=round(rss / 1024 / 1024, 1),
+                    threshold_mb=round(self.flush_bytes / 1024 / 1024, 1),
+                )
                 self._on_flush(rss)
                 return "flush"
             self.last_action = "flush-cooldown"
@@ -235,6 +257,15 @@ class MemoryWatchdog:
                 "MEMORY WATCHDOG WARN: rss=%.1fMB > %.1fMB",
                 rss / 1024 / 1024,
                 self.warn_bytes / 1024 / 1024,
+            )
+            # FULLMARKS Phase 4：崩溃前兆（warn）是关键事件。
+            log_event(
+                logger, "memory.warn",
+                f"内存看门狗警告：RSS {rss / 1024 / 1024:.1f}MB 超过 "
+                f"{self.warn_bytes / 1024 / 1024:.1f}MB",
+                level=logging.WARNING,
+                rss_mb=round(rss / 1024 / 1024, 1),
+                threshold_mb=round(self.warn_bytes / 1024 / 1024, 1),
             )
             return "warn"
         self.last_action = "ok"

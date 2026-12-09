@@ -880,11 +880,42 @@ class BackupManager:
             # Apply retention policy
             self._apply_retention_policy()
 
+            # FULLMARKS Phase 4：备份完成是关键事件，必须有结构化事件。
+            try:
+                from ..logging_config import log_event
+
+                log_event(
+                    logger, "backup.completed",
+                    f"备份完成：{backup_id}（{backup_type.value}，"
+                    f"{meta.size_bytes} 字节）",
+                    backup_id=backup_id,
+                    backup_type=str(backup_type.value),
+                    size_bytes=int(meta.size_bytes or 0),
+                    compressed=bool(compress),
+                    encrypted=bool(self.encryption_enabled),
+                )
+            except Exception:  # noqa: BLE001 - 事件失败不掩盖备份成功
+                pass
+
             return meta
 
         except Exception as exc:
             meta.status = BackupStatus.FAILED
             meta.metadata["error"] = str(exc)
+            # FULLMARKS Phase 4：备份失败是关键事件，必须有结构化事件。
+            try:
+                from ..logging_config import log_event
+
+                log_event(
+                    logger, "backup.failed",
+                    f"备份失败：{backup_id}（{backup_type.value}）：{exc}",
+                    level=logging.ERROR,
+                    backup_id=backup_id,
+                    backup_type=str(backup_type.value),
+                    error=str(exc),
+                )
+            except Exception:  # noqa: BLE001 - 事件失败不掩盖原错
+                pass
             # 磁盘压力优雅降级（FULLMARKS Phase 2）：写盘中途磁盘满时，
             # 半成品归档留在盘上等于继续占配额——删掉它，并把监视器置
             # 降级（后续非关键写盘暂停）；错误本身原样重抛，显性失败，

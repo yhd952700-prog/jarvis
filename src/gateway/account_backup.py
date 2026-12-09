@@ -2331,7 +2331,7 @@ def export_bundle(
 
     try:
         with _EXPORT_LOCK:
-            return _export_bundle_locked(
+            result = _export_bundle_locked(
                 actor=actor,
                 scope=scope,
                 passphrase=passphrase,
@@ -2342,6 +2342,33 @@ def export_bundle(
                 mode=mode,
                 sealed_bundle_to=sealed_bundle_to,
             )
+        # FULLMARKS Phase 4：导出完成是关键事件，必须有结构化事件。
+        try:
+            from ..logging_config import log_event
+
+            log_event(
+                logger, "export.completed",
+                f"导出完成：scope={scope} mode={mode} actor={actor}",
+                scope=str(scope), mode=str(mode), actor=str(actor),
+            )
+        except Exception:  # noqa: BLE001 - 事件失败不掩盖导出成功
+            pass
+        return result
+    except Exception as exc:
+        # FULLMARKS Phase 4：导出失败是关键事件，必须有结构化事件。
+        try:
+            from ..logging_config import log_event
+
+            log_event(
+                logger, "export.failed",
+                f"导出失败：scope={scope} mode={mode}：{exc}",
+                level=logging.ERROR,
+                scope=str(scope), mode=str(mode), actor=str(actor),
+                error=str(exc),
+            )
+        except Exception:  # noqa: BLE001 - 事件失败不掩盖原错
+            pass
+        raise
     finally:
         release_export_memory()
 

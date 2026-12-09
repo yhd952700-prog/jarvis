@@ -39,6 +39,8 @@ import uuid
 from pathlib import Path
 from typing import Callable, Optional
 
+from ..logging_config import log_event
+
 logger = logging.getLogger(__name__)
 
 #: 环境变量开关：默认开；设为 0 关闭（测试/排障用）。
@@ -256,6 +258,14 @@ class DiskPressureMonitor:
             "paused, critical writes will fail closed (503, no state change)",
             exc,
         )
+        # FULLMARKS Phase 4：降级翻转是关键事件，必须有结构化事件。
+        log_event(
+            logger, "disk.degraded",
+            f"磁盘压力降级（写失败）：{exc}；非关键写盘已暂停",
+            level=logging.CRITICAL,
+            reason="write_failure", error=str(exc),
+            degraded_transitions=int(self.degraded_transitions),
+        )
         if self._on_degraded is not None:
             try:
                 self._on_degraded(str(exc))
@@ -296,6 +306,16 @@ class DiskPressureMonitor:
                     "times): %s; non-critical writes paused",
                     self._fail_streak, exc,
                 )
+                # FULLMARKS Phase 4：降级翻转是关键事件，必须有结构化事件。
+                log_event(
+                    logger, "disk.degraded",
+                    f"磁盘压力降级（探针连续失败 {self._fail_streak} 次）：{exc}；"
+                    "非关键写盘已暂停",
+                    level=logging.CRITICAL,
+                    reason="probe_failed", error=str(exc),
+                    fail_streak=int(self._fail_streak),
+                    degraded_transitions=int(self.degraded_transitions),
+                )
                 if self._on_degraded is not None:
                     try:
                         self._on_degraded(str(exc))
@@ -325,6 +345,15 @@ class DiskPressureMonitor:
                 "DISK PRESSURE RECOVERED (probe succeeded %d consecutive "
                 "times); non-critical writes resumed",
                 self._ok_streak,
+            )
+            # FULLMARKS Phase 4：恢复翻转与降级同等关键，必须有结构化事件。
+            log_event(
+                logger, "disk.recovered",
+                f"磁盘压力恢复（探针连续成功 {self._ok_streak} 次）；"
+                "非关键写盘已恢复",
+                level=logging.WARNING,
+                ok_streak=int(self._ok_streak),
+                recovered_transitions=int(self.recovered_transitions),
             )
             if self._on_recovered is not None:
                 try:
