@@ -19,66 +19,70 @@ TypeScript 只校验「``CreateGoalBody`` 允许传 ``project_id``」，**不校
 ``project_id`` 有没有被序列化进请求体。于是调用方传了 ``project_id``，后端收到的
 却永远是默认 ``None``：目标落成"独立目标"，归属关系被**静默丢弃**，没有任何报错。
 
-真身缺陷（本门禁发布时抓到的那一条）：``operator.ts`` 的 ``createGoal`` 声明了
-``project_id``，但请求体从未带上它 —— 整条「目标 ↔ 项目」归属链在控制台上**不可达**，
-而 ``Projects.tsx`` 还在对用户宣称"创建目标时可选归属项目"。类型声明 ≠ 已接线。
-
 两个互不相关的真相交叉验证
 --------------------------
-    前端 ``JSON.stringify({...})`` 的键   ← 从 operator.ts 原文解析
-    后端 Pydantic 请求模型的字段          ← 直接 import 真模型
+    前端 ``JSON.stringify({...})`` 的键   ← 从 console-src 原文解析
+    后端 Pydantic 请求模型的字段          ← 从运行中的网关路由表实时取
 
 两侧谁也不是从谁推出来的。任一侧单独漂移，这里就变红。
 
-判据为什么用**集合相等**而不是"包含"
-------------------------------------
-请求体是"客户端填、服务端收"的东西，所以后端模型里的每一个字段**按定义**都是
-客户端可写字段。若后端多出一个字段而控制台从没发过它 —— 那就是又一门
-"wire 上存在、产品面上不存在"的能力，正是本门禁要拦的形状。集合相等会把这件事
-变成红灯，强制人做一次显式裁决（接线，或说明为何不接线），而不是让缺口悄悄躺着。
+重推导说明（FULLMARKS Step2-Early E1 §12-2 清单 2-2，主线裁定 2026-12-09）
+------------------------------------------------------------------------
+os 世代的集中式 ``operator.ts``（createGoal/hireEmployee/createProject）已随
+consoleos 线删除；console-src 无集中写入口，写调用散在各页内联 ``api()`` /
+``fetch()`` / ``postJson()`` / ``api.post()`` / ``api.put()`` 里。本文件按裁定
+重推导为**扫描式门禁**：扫描 console-src 全部内联写调用，与后端请求模型逐项
+比对字段（``WRITE_CALLS`` 对照表）。
 
-边界与取舍
-----------
-- 只覆盖**有 JSON 请求体的写端点**（创建类）。路径参数 / 删除类没有请求体可查，
-  不在此表里。
-- 解析前先剥注释：本文件自己就在说明里写了 ``project_id`` 等字样，若不剥注释，
-  会把说明文字当成"已接线的键"，门禁反而被自己的注释骗绿。
+判据（原门的集合相等按端点形态放宽为两档，理由见下）
+----------------------------------------------------
+* ``exact``：前端键集 == 后端模型字段集。用于创建类端点——前端理应把模型字段
+  发全（缺一个就是产品面不可达）。
+* ``subset``：前端键集 ⊆ 模型字段集，且必填字段 ⊆ 前端键集。用于模型含大量
+  可选字段的端点（例行程序创建、Bot 创建、聊天等）：前端只发它负责的那部分，
+  但发的每个键后端必须认识、必填的必须发。多出来的键 → 后端要么 422、要么
+  静默忽略（都要暴露）；少发的必填键 → 该能力不可达。
+* ``empty``：前端发空体 ``{}`` 或无体；有模型时要求模型无必填字段（空体可被
+  接受），无模型时只要求路由存在。
+* ``dynamic``：请求体是先拼后发的变量对象（如例行程序改时间窗：只发改了的
+  那几项）。扫描取「可能发出的键集」：要求可能键 ⊆ 模型字段，且模型无必填
+  字段（任意子集都须合法）。
+
+边界（明确不在本门禁内，勿误读为遗漏）
+--------------------------------------
+* 通用触发器——``lib/api.ts`` 的 ``act()``、``lib/ui.tsx`` 的 ``Actions``
+  （各页 ``ACTS`` 表）、``Settings.tsx`` 的 ``post()``：它们向数据给定的
+  路径固定发 ``{}``，从不组装字段；其漂移形态是"端点要表单而按钮给不了"，
+  属 UI 完备性缺口，不是请求字段漂移。本门禁只钉死这些 helper 本身的行为
+  （见 ``VARIABLE_CALL_SITES``：路径/方法恒为变量），不逐项比对它们能打到
+  的路径。勘查结论（2026-12-09，见 E1 裁定执行收口笔记）：7 个 ACTS 按钮
+  与 2 个 Settings 唤醒按钮发 ``{}`` 到要求必填字段/文件的端点（如
+  ``POST /v1/accounts/register``、``POST /v1/voice/wake/listening``），
+  点了只会 422——已报主线排期产品修复，不由本门禁冒充覆盖。
+* GET 调用不在本表里（无请求体可查）。
+
+解析前先剥注释：本文件自己就在说明里写了字段名，若不剥注释，会把说明文字
+当成"已接线的键"，门禁反而被自己的注释骗绿。剥的顺序必须是「先行注释、后块
+注释」（行注释里的孤立 ``/*`` 会吃掉配对）。
 """
 
 from __future__ import annotations
 
+import functools
 import pathlib
 import re
 
 import pytest
 
-from src.gateway.ai_management import GoalCreateRequest, HireEmployeeRequest
-from src.gateway.projects import ProjectCreateRequest
-
-#: 独立推导路径：本文件在 ``tests/`` → 仓库根 → operator.ts。不用产品侧常量。
-#: （FULLMARKS P2 consoleos 线：本文件整文件跳过——见下方 module-level skip。
-#:  路径改指 console-src 仅为消除旧字面；文件本身不再执行。）
-_OPERATOR = pathlib.Path(__file__).resolve().parents[1] / (
-    "console-src/src/lib/operator.ts"
+#: 独立于产品代码推导的路径：``tests/`` → 仓库根 → 前端src。
+_CONSOLE_SRC = pathlib.Path(__file__).resolve().parents[1] / (
+    "console-src/src"
 )
 
-pytest.skip(
-    "os 世代控制台源码树已删除（FULLMARKS P2 consoleos 线）：operator.ts "
-    "（createGoal/hireEmployee/createProject）在 console-src 中不存在；"
-    "test_the_gate_is_not_vacuous 会因 _OPERATOR 缺失而 FAIL，故整文件跳过"
-    "——残留项，待主线决定是否按 console-src 重推导",
-    allow_module_level=True,
-)
-
-#: 「前端写函数 ↔ 后端请求模型」对照表。
-#:
-#: 这张表本身是**声明**。它的价值在于：只要某个写动作被登记在这里，前端就必须
-#: 真的把后端能收的字段都发出去 —— 而不是"类型里写了、wire 上没有"。
-WRITE_TO_MODEL = {
-    "createGoal": GoalCreateRequest,
-    "hireEmployee": HireEmployeeRequest,
-    "createProject": ProjectCreateRequest,
-}
+#: 写调用点的五元组：(源码相对路径, 方法, 路径模板, 体种类, 键集)。
+#: 体种类：json（字面量对象）/ empty（``{}`` 或 ``"{}"``）/ form（FormData）/
+#: none（无体）/ dynamic（变量拼装体，键集 = 可能发出的键）。
+Site = tuple[str, str, str, str, frozenset]
 
 
 def _strip_comments(text: str) -> str:
@@ -87,93 +91,663 @@ def _strip_comments(text: str) -> str:
     return re.sub(r"/\*.*?\*/", "", text, flags=re.S)
 
 
-def _stringify_body_keys(text: str, func_name: str) -> set[str]:
-    """取 ``func_name`` 里 ``JSON.stringify({...})`` 的**顶层**键集合。
-
-    顶层 = 深度 1 的 ``name:`` 声明。值里的嵌套对象不展开（请求体不会把嵌套
-    当成后端字段）。
-    """
-    marker = f"function {func_name}("
-    start = text.find(marker)
-    if start == -1:
-        raise AssertionError(f"operator.ts 里找不到写函数 {func_name}()")
-    call = text.find("JSON.stringify({", start)
-    if call == -1:
-        raise AssertionError(f"{func_name}() 里没有 JSON.stringify({{...}}) 请求体")
-    open_brace = text.index("{", call)
-    # 括号配平，取到与它匹配的闭括号。
-    depth, cursor = 0, open_brace
-    while cursor < len(text):
-        char = text[cursor]
-        if char == "{":
+def _brace_match(text: str, open_idx: int) -> int:
+    """取 ``text[open_idx]``（一个 ``{``/``[``/``(``）的配对闭括号下标。"""
+    depth, cur = 0, open_idx
+    while cur < len(text):
+        char = text[cur]
+        if char in "\"'`":
+            quote = char
+            cur += 1
+            while cur < len(text) and text[cur] != quote:
+                if text[cur] == "\\":
+                    cur += 1
+                cur += 1
+            cur += 1
+            continue
+        if char in "{[(":
             depth += 1
-        elif char == "}":
+        elif char in "}])":
             depth -= 1
             if depth == 0:
-                break
-        cursor += 1
-    body = text[open_brace + 1 : cursor]
+                return cur
+        cur += 1
+    raise AssertionError("unbalanced braces")
 
+
+def _top_level_keys(obj_text: str) -> set[str]:
+    """取对象字面量（含外层花括号）的顶层键集合。
+
+    顶层 = 深度 1 的 ``name:`` 声明或简写键（``{enabled}`` / ``{label, fields}``）。
+    值里的嵌套对象不展开（请求体不会把嵌套当成后端字段）；字符串字面量按
+    词法跳过（``"08:00"`` 里的 ``08`` 不是键）。
+    """
+    assert obj_text.startswith("{") and obj_text.endswith("}")
+    body = obj_text[1:-1]
     keys: set[str] = set()
-    local_depth = 0
-    index = 0
-    key_re = re.compile(r"(\w+)\s*:")
-    while index < len(body):
+    index, total, depth = 0, len(body), 0
+
+    def skip_value(pos: int) -> int:
+        """跳过一个键的值，直至同层 ``,`` 或对象结尾（字符串/嵌套均按词法处理）。"""
+        inner = 0
+        while pos < total:
+            char = body[pos]
+            if char in "\"'`":
+                quote = char
+                pos += 1
+                while pos < total and body[pos] != quote:
+                    if body[pos] == "\\":
+                        pos += 1
+                    if quote == "`" and body[pos : pos + 2] == "${":
+                        sub = body.index("{", pos)
+                        pos = _brace_match(body, sub) + 1
+                        continue
+                    pos += 1
+                pos += 1
+                continue
+            if char in "{[(":
+                inner += 1
+            elif char in "}])":
+                if inner == 0:
+                    return pos
+                inner -= 1
+            elif char == "," and inner == 0:
+                return pos
+            pos += 1
+        return pos
+
+    ident_re = re.compile(r"([A-Za-z_$][\w$]*)\s*")
+    while index < total:
         char = body[index]
-        if char in "{[":
-            local_depth += 1
+        if char in "\"'`":
+            quote = char
+            end = index + 1
+            while end < total and body[end] != quote:
+                if body[end] == "\\":
+                    end += 1
+                end += 1
+            word = body[index + 1 : end]
+            nxt = end + 1
+            while nxt < total and body[nxt] in " \t\n":
+                nxt += 1
+            if nxt < total and body[nxt] == ":":
+                keys.add(word)
+                index = skip_value(nxt + 1)
+                continue
+            index = end + 1
+            continue
+        if char in "{[(":
+            depth += 1
             index += 1
             continue
         if char in "}]":
-            local_depth -= 1
+            depth -= 1
             index += 1
             continue
-        if local_depth == 0:
-            match = key_re.match(body, index)
+        if depth == 0:
+            match = ident_re.match(body, index)
             if match:
-                keys.add(match.group(1))
+                word = match.group(1)
+                nxt = match.end()
+                while nxt < total and body[nxt] in " \t\n":
+                    nxt += 1
+                if nxt < total and body[nxt] == ":":
+                    keys.add(word)
+                    index = skip_value(nxt + 1)
+                    continue
+                if nxt >= total or body[nxt] in ",}":
+                    # 简写键（``{enabled}`` / ``{label, fields}``；末尾键后即对象结尾）。
+                    keys.add(word)
+                    index = nxt
+                    continue
                 index = match.end()
                 continue
         index += 1
     return keys
 
 
-def _backend_fields(model) -> set[str]:
-    """Pydantic 请求模型的字段名（v2 ``model_fields``，兼容 v1 ``__fields__``）。"""
-    fields = getattr(model, "model_fields", None)
-    if fields is None:  # pragma: no cover - 仅 pydantic v1
-        fields = model.__fields__
-    return set(fields.keys())
+def _path_literal(text: str, start: int) -> tuple[str, int] | None:
+    """从 ``start`` 起读一个字符串字面量（路径模板），返回（内容，闭引号后下标）。"""
+    if start >= len(text) or text[start] not in "\"'`":
+        return None
+    quote = text[start]
+    cur = start + 1
+    while cur < len(text) and text[cur] != quote:
+        if text[cur] == "\\":
+            cur += 1
+        cur += 1
+    if cur >= len(text):
+        return None
+    return text[start + 1 : cur], cur + 1
 
 
-@pytest.mark.parametrize("func_name", sorted(WRITE_TO_MODEL))
-def test_frontend_sends_exactly_what_backend_accepts(func_name):
-    """前端请求体键集 == 后端请求模型字段集。
+def _scan_write_calls() -> tuple[set[Site], set[tuple[str, str]]]:
+    """扫描 console-src 全部内联写调用。
 
-    * 多出来的键 → 后端要么 422、要么静默忽略（都要暴露）；
-    * 少发出去的键 → 该能力在**产品面上不可达**（就是 ``project_id`` 那条缺陷的形状）。
+    返回（写调用点集合，变量路径调用点集合）。后者是通用 helper 的定义处
+    （``api()`` / ``postJson()`` / ``act()`` 等，路径是形参）：它们不在对照
+    表里，但必须被钉死——新增一个通用 helper 而不登记，覆盖测试即变红。
     """
-    if not _OPERATOR.is_file():  # pragma: no cover - 仅检出不全时
-        pytest.skip(f"operator.ts not found at {_OPERATOR}")
-    keys = _stringify_body_keys(_strip_comments(_OPERATOR.read_text(encoding="utf-8")), func_name)
-    model = WRITE_TO_MODEL[func_name]
-    fields = _backend_fields(model)
+    sites: set[Site] = set()
+    variable: set[tuple[str, str]] = set()
+    call_re = re.compile(r"(?<![\w.])(api|fetch|postJson|deleteJson)\(\s*([\"'`])")
+    dot_re = re.compile(r"api\.(post|put)(?:<[^>]*>)?\(\s*([\"'`])")
+    act_re = re.compile(r"(?<![\w.])act\(\s*([\"'`])")
+    var_re = re.compile(r"(?<![\w.])(api|fetch)\((?!\s*[\"'`])")
+    var_dot_re = re.compile(r"api\.(post|put|get)(?:<[^>]*>)?\((?!\s*[\"'`])")
+    var_act_re = re.compile(r"\.act\((?!\s*[\"'`])")
+    for path in sorted(_CONSOLE_SRC.rglob("*")):
+        if path.suffix not in {".ts", ".tsx"}:
+            continue
+        rel = str(path.relative_to(_CONSOLE_SRC))
+        text = _strip_comments(path.read_text(encoding="utf-8"))
+        for match in var_re.finditer(text):
+            variable.add((rel, match.group(1)))
+        for match in var_dot_re.finditer(text):
+            variable.add((rel, "api." + match.group(1)))
+        for match in var_act_re.finditer(text):
+            variable.add((rel, "act"))
+        for match in call_re.finditer(text):
+            callee = match.group(1)
+            got = _path_literal(text, match.end() - 1)
+            if got is None:  # pragma: no cover - 正则已保证引号在位
+                continue
+            url, after = got
+            if callee == "deleteJson":
+                sites.add((rel, "DELETE", url, "none", frozenset()))
+                continue
+            if callee == "postJson":
+                rest = text[after:]
+                body_match = re.match(r"\s*,\s*\{", rest)
+                if not body_match:  # pragma: no cover - 防御：非字面量体
+                    sites.add((rel, "POST", url, "dynamic", frozenset()))
+                    continue
+                open_idx = rest.index("{", body_match.start())
+                end_idx = _brace_match(rest, open_idx)
+                keys = _top_level_keys(rest[open_idx : end_idx + 1])
+                kind = "empty" if not keys else "json"
+                sites.add((rel, "POST", url, kind, frozenset(keys)))
+                continue
+            # api() / fetch()：选项对象里取 method + body。
+            rest = text[after:]
+            opts_match = re.match(r"\s*,\s*\{", rest)
+            if not opts_match:
+                continue  # 无选项对象即 GET 调用，不在写门禁内
+            open_idx = rest.index("{", opts_match.start())
+            end_idx = _brace_match(rest, open_idx)
+            opts = rest[open_idx + 1 : end_idx]
+            method_match = re.search(r"method\s*:\s*[\"'](\w+)[\"']", opts)
+            method = method_match.group(1) if method_match else "GET"
+            if method == "GET":
+                continue
+            body_match = re.search(r"body\s*:\s*", opts)
+            if not body_match:
+                sites.add((rel, method, url, "none", frozenset()))
+                continue
+            body = opts[body_match.end() :]
+            if body.startswith("JSON.stringify("):
+                arg = body[len("JSON.stringify(") :]
+                if arg.startswith("{"):
+                    arg_end = _brace_match(arg, 0)
+                    keys = _top_level_keys(arg[: arg_end + 1])
+                    kind = "empty" if not keys else "json"
+                    sites.add((rel, method, url, kind, frozenset(keys)))
+                else:
+                    ident = re.match(r"([A-Za-z_$][\w$]*)", arg)
+                    if ident is None:  # pragma: no cover - 防御
+                        sites.add((rel, method, url, "dynamic", frozenset()))
+                    else:
+                        name = ident.group(1)
+                        assigned = sorted(
+                            set(re.findall(re.escape(name) + r"\.([A-Za-z_$][\w$]*)\s*=", text))
+                        )
+                        sites.add((rel, method, url, "dynamic", frozenset(assigned)))
+            elif body.startswith(("\"", "'")):
+                quote = body[0]
+                lit_end = body.index(quote, 1)
+                literal = body[1:lit_end]
+                kind = "empty" if literal.strip() in ("{}", "") else "string"
+                sites.add((rel, method, url, kind, frozenset()))
+            else:
+                ident = re.match(r"([A-Za-z_$][\w$]*)", body)
+                if ident is None:  # pragma: no cover - 防御
+                    sites.add((rel, method, url, "dynamic", frozenset()))
+                else:
+                    name = ident.group(1)
+                    fields = sorted(
+                        set(re.findall(re.escape(name) + r"\.append\(\s*[\"']([^\"']+)[\"']", text))
+                    )
+                    sites.add((rel, method, url, "form", frozenset(fields)))
+        for match in dot_re.finditer(text):
+            verb = match.group(1)
+            got = _path_literal(text, match.end() - 1)
+            if got is None:  # pragma: no cover - 正则已保证引号在位
+                continue
+            url, after = got
+            rest = text[after:]
+            body_match = re.match(r"\s*,\s*\{", rest)
+            if not body_match:
+                sites.add((rel, verb.upper(), url, "none", frozenset()))
+                continue
+            open_idx = rest.index("{", body_match.start())
+            end_idx = _brace_match(rest, open_idx)
+            keys = _top_level_keys(rest[open_idx : end_idx + 1])
+            kind = "empty" if not keys else "json"
+            sites.add((rel, verb.upper(), url, kind, frozenset(keys)))
+        for match in act_re.finditer(text):
+            # GovernancePage 的本地 act(path, body?)：经 apiFaces 的 api.post 转发。
+            got = _path_literal(text, match.end() - 1)
+            if got is None:  # pragma: no cover - 正则已保证引号在位
+                continue
+            url, after = got
+            rest = text[after:]
+            body_match = re.match(r"\s*,\s*\{", rest)
+            if body_match:
+                open_idx = rest.index("{", body_match.start())
+                end_idx = _brace_match(rest, open_idx)
+                keys = _top_level_keys(rest[open_idx : end_idx + 1])
+                kind = "empty" if not keys else "json"
+                sites.add((rel, "POST", url, kind, frozenset(keys)))
+            elif re.match(r"\s*,\s*undefined", rest):
+                sites.add((rel, "POST", url, "none", frozenset()))
+    return sites, variable
 
-    assert keys, f"{func_name}() 没解析出任何请求体键 —— 解析器已失效"
-    assert fields, f"{model.__name__} 没有任何字段 —— 后端模型异常"
 
-    dropped = fields - keys  # 后端能收、前端从没发 → 产品面不可达
-    unknown = keys - fields  # 前端发了、后端不收 → 422/静默忽略
+@functools.lru_cache(maxsize=1)
+def _live_routes() -> dict:
+    """运行中的网关路由表：(方法, 归一化路径) → (模型名, 字段集, 必填集)。
 
-    assert not dropped, (
-        f"{func_name}() 的请求体缺少 {sorted(dropped)} —— 后端 {model.__name__} 接受这些字段，"
-        f"但控制台从没发出去过：声明在类型里 ≠ 已接线（project_id 缺陷形状）。\n"
-        f"前端实际发送：{sorted(keys)}\n后端接受：{sorted(fields)}"
+    归一化：``{param}`` 与 ``${...}`` 段一律记为 ``{}``。遍历须同时处理
+    FastAPI 0.141 的 ``_IncludedRouter`` 包装（前缀在
+    ``include_context.prefix`` 里）与 Starlette ``Mount``（前缀在挂载路径里），
+    否则会漏掉整片挂载子应用的路由（勘查中两次漏网的教训：先按 ``route.path``
+    直读漏了 ``/v1/knowledge/*``，再按挂载前缀漏了 ``/v1/employees/*``；
+    以 TestClient 401/404 实测为准才定稿）。
+    """
+    from src.common.input_guard import body_model_from_field
+    from src.gateway.main import get_app
+
+    found: dict = {}
+
+    def walk(routes, prefix: str = "") -> None:
+        for route in routes:
+            if type(route).__name__ == "Mount":
+                sub = getattr(route.app, "routes", [])
+                mount = (getattr(route, "path", "") or "").replace("{path:path}", "")
+                walk(sub, prefix + mount)
+                continue
+            context = getattr(route, "include_context", None)
+            child_prefix = prefix + (getattr(context, "prefix", "") or "")
+            children = getattr(route, "routes", None)
+            if children is None:
+                original = getattr(route, "original_router", None)
+                children = getattr(original, "routes", None)
+            if children:
+                walk(children, child_prefix)
+                continue
+            path = getattr(route, "path", None)
+            if not path:
+                continue
+            full = child_prefix + path
+            for method in sorted(getattr(route, "methods", None) or ()):
+                body_field = getattr(route, "body_field", None)
+                model = body_model_from_field(body_field) if body_field is not None else None
+                if model is None:
+                    found[(method, full)] = (None, frozenset(), frozenset())
+                else:
+                    fields = getattr(model, "model_fields", None) or getattr(model, "__fields__", {})
+                    required = frozenset(
+                        name
+                        for name, field in fields.items()
+                        if getattr(field, "is_required", lambda: False)()
+                    )
+                    found[(method, full)] = (model.__name__, frozenset(fields), required)
+
+    walk(list(get_app().routes))
+    return found
+
+
+def _is_id_expression(expr: str) -> bool:
+    """表达式是否是不透明资源 id（如 ``r.routine_id`` / ``botId`` / ``a.id``）。
+
+    解包 ``encodeURIComponent(...)``，``||`` 的每个分支都须以 id 结尾
+    （大小写不敏感）。不透明 id 永远不会等于后端路径里的字面词（如
+    ``settings``），故它只 match 后端参数段。
+    """
+    expr = expr.strip()
+    while expr.startswith("encodeURIComponent(") and expr.endswith(")"):
+        expr = expr[len("encodeURIComponent(") : -1].strip()
+    for branch in expr.split("||"):
+        ident = branch.strip().split(".")[-1]
+        if not ident.lower().endswith("id"):
+            return False
+    return True
+
+
+def _segment_alternatives(segment: str) -> frozenset | str | None:
+    """前端路径段的取值形态。
+
+    * 字面段 → 它自身的单元素集。
+    * 三元表达式 ``${cond?"a":"b"}`` → 字面分支集 ``{"a", "b"}``。
+    * 不透明 id（见 ``_is_id_expression``）→ 哨兵 ``"ID"``：只 match 参数段。
+    * 其余变量（如 ``${action}`` / ``${kind}``，取值就是字面动作名）→ None：
+      参数段与字面段都可 match。
+    """
+    if "${" not in segment:
+        return frozenset({segment})
+    inner = segment[segment.index("${") + 2 : segment.rindex("}")]
+    if "?" in inner:
+        literals = re.findall(r"[\"']([^\"']+)[\"']", inner)
+        if literals:
+            return frozenset(literals)
+        return None
+    if _is_id_expression(inner):
+        return "ID"
+    return None
+
+
+def _resolve(method: str, path_template: str) -> tuple:
+    """把前端路径模板解析到后端路由签名（模型名，字段集，必填集）。
+
+    段匹配规则（与后端分发语义一致）：
+    * 后端参数段 ``{param}`` 接受前端任何段；
+    * 后端字面段只接受前端字面段（相等）、三元表达式的字面分支（含该字面）、
+      或枚举型变量（``${action}`` / ``${kind}``，取值就是字面动作名）；
+      不透明 id（``${r.routine_id}`` 之类）**不** match 后端字面段——否则
+      ``${r.routine_id}`` 会把 ``/v1/routines/settings/pause-all`` 也认作
+      命中（勘查中实测到的误 match）。
+    一个模板可对应多个具体路由（如审批三动作、例行程序 enable/disable）：
+    要求全部命中路由的签名一致，否则模板有歧义，测试失败逼人显式拆分。
+    无命中即路由不存在（404 类漂移），失败。
+    """
+    routes = _live_routes()
+    wanted = [_segment_alternatives(part) for part in path_template.split("/")]
+    matches = []
+    for (route_method, route_path), signature in routes.items():
+        if route_method != method:
+            continue
+        segments = route_path.split("/")
+        if len(segments) != len(wanted):
+            continue
+        ok = True
+        for alternatives, got in zip(wanted, segments):
+            if got.startswith("{") and got.endswith("}"):
+                continue  # 后端参数段接受任何前端段
+            if alternatives is None:
+                continue  # 枚举型变量可 match 后端字面段
+            if alternatives == "ID":
+                ok = False  # 不透明 id 不 match 后端字面段
+                break
+            if got not in alternatives:
+                ok = False
+                break
+        if ok:
+            matches.append((route_path, signature))
+    assert matches, (
+        f"{method} {path_template} 在后端路由表里不存在 —— 前端在向 404 发写请求"
     )
-    assert not unknown, (
-        f"{func_name}() 发送了后端 {model.__name__} 不认识的字段 {sorted(unknown)} —— "
-        f"会被 422 或静默忽略。"
+    signatures = {signature for _, signature in matches}
+    assert len(signatures) == 1, (
+        f"{method} {path_template} 命中多个体模型不一致的路由："
+        f"{sorted(path for path, _ in matches)} —— 模板有歧义，须显式拆分"
     )
+    return matches[0][1]
+
+#: 「前端写调用点 ↔ 比对档位」对照表。
+#:
+#: 键 = 扫描器产出的写调用点五元组（文件，方法，路径模板，体种类，键集）；
+#: 值 = 比对档位（exact / subset / empty / dynamic，见文件头判据）。
+#: 这张表本身是**声明**：只要某个写动作被登记在这里，前端就必须真的把
+#: 后端能收的字段按档位发出去 —— 而不是"类型里写了、wire 上没有"。
+#: 新增写调用而不登记，对照表覆盖测试即变红；改前端键而不改表，钉死测试即变红。
+WRITE_CALLS: dict[Site, str] = {
+    # --- auth（登录/注册；self-register 的 client 已删，见 E1 收口笔记）---
+    (("auth.ts", "POST", "/v1/auth/login", "json",
+      frozenset({"client", "principal", "secret"}))): "subset",
+    (("auth.ts", "POST", "/v1/accounts/self-register", "json",
+      frozenset({"password", "principal"}))): "subset",
+    (("auth.ts", "POST", "/v1/accounts/register", "json",
+      frozenset({"display_name", "password", "principal"}))): "exact",
+    # --- 员工模型 ---
+    (("components/BotModelPicker.tsx", "PUT",
+      "/v1/employees/${encodeURIComponent(name)}/model", "json",
+      frozenset({"model_id"}))): "exact",
+    # --- 共享话题 ---
+    (("components/SharedThread.tsx", "POST", "/v1/threads/shared", "json",
+      frozenset({"bot_names", "title"}))): "exact",
+    (("components/SharedThread.tsx", "POST",
+      "/v1/threads/${thread.thread_id}/message", "json",
+      frozenset({"bot_name", "text"}))): "exact",
+    (("components/SharedThread.tsx", "POST",
+      "/v1/threads/${thread.thread_id}/handoff", "json",
+      frozenset({"to_bot"}))): "exact",
+    # --- 审批中心（decide/applyRules 发空体；后端 DecisionRequest 仅可选 comment）---
+    (("pages/Approvals.tsx", "POST",
+      "/v1/approvals-center/${id}/${action}", "empty",
+      frozenset())): "empty",
+    (("pages/Approvals.tsx", "POST", "/v1/approvals-center/apply-rules",
+      "empty", frozenset())): "empty",
+    (("pages/Approvals.tsx", "DELETE",
+      "/v1/approvals-center/rules/${ruleId}", "none",
+      frozenset())): "empty",
+    (("pages/Workbench.tsx", "POST",
+      "/v1/approvals-center/${a.id||a.approval_id}/${action}", "empty",
+      frozenset())): "empty",
+    # --- 备份 ---
+    (("pages/Backup.tsx", "POST", "/v1/accounts/backup/export", "json",
+      frozenset({"passphrase", "scope"}))): "subset",
+    (("pages/Backup.tsx", "POST", "/v1/a2a/backup/run-now", "empty",
+      frozenset())): "empty",
+    (("pages/Backup.tsx", "POST", "/v1/a2a/backup/restore-latest", "empty",
+      frozenset())): "empty",
+    # --- 技能中心 ---
+    (("pages/CapabilityCenter.tsx", "POST",
+      "/v1/skills/${encodeURIComponent(skill.id)}/bind", "json",
+      frozenset({"employee"}))): "exact",
+    (("pages/CapabilityCenter.tsx", "DELETE",
+      "/v1/skills/${encodeURIComponent(skill.id)}/bind/${encodeURIComponent(employee)}",
+      "none", frozenset())): "empty",
+    (("pages/CapabilityCenter.tsx", "POST", "/v1/skills/library/install",
+      "json", frozenset({"name"}))): "exact",
+    (("pages/CapabilityCenter.tsx", "POST", "/v1/skills/install/local",
+      "json", frozenset({"path"}))): "exact",
+    (("pages/CapabilityCenter.tsx", "POST", "/v1/skills/import", "form",
+      frozenset({"file"}))): "subset",
+    # --- 连接中心 ---
+    (("pages/ConnectionsPage.tsx", "POST",
+      "/v1/connection-center/wordpress/connect", "json",
+      frozenset({"app_password", "site_url", "username", "visible_bots"}))): "exact",
+    (("pages/ConnectionsPage.tsx", "POST",
+      "/v1/connection-center/notion/connect", "json",
+      frozenset({"token", "visible_bots"}))): "exact",
+    (("pages/ConnectionsPage.tsx", "POST",
+      "/v1/connection-center/slack/connect", "json",
+      frozenset({"bot_token", "signing_secret", "visible_bots"}))): "exact",
+    (("pages/ConnectionsPage.tsx", "POST",
+      "/v1/connection-center/${encodeURIComponent(serviceId)}/revoke", "none",
+      frozenset())): "empty",
+    (("pages/ConnectionsPage.tsx", "PUT",
+      "/v1/connection-center/${encodeURIComponent(serviceId)}/visible-bots",
+      "json", frozenset({"visible_bots"}))): "exact",
+    (("pages/ConnectionsPage.tsx", "POST",
+      "/v1/connection-center/${encodeURIComponent(serviceId)}/oauth/start",
+      "json", frozenset({"redirect_uri"}))): "subset",
+    # --- 治理面 ---
+    (("pages/GovernancePage.tsx", "POST",
+      "/v1/governance/tool-whitelist/${kind}", "json",
+      frozenset({"bot_key", "tool_name"}))): "exact",
+    (("pages/GovernancePage.tsx", "POST", "/v1/governance/control/pause",
+      "json", frozenset({"reason", "scope", "target"}))): "exact",
+    (("pages/GovernancePage.tsx", "POST", "/v1/governance/control/resume",
+      "json", frozenset({"scope", "target"}))): "subset",
+    (("pages/GovernancePage.tsx", "POST",
+      "/v1/governance/control/emergency-stop", "json",
+      frozenset({"reason"}))): "subset",
+    (("pages/GovernancePage.tsx", "POST",
+      "/v1/governance/control/emergency-stop/clear", "none",
+      frozenset())): "empty",
+    # --- 收件箱 / 知识 ---
+    (("pages/Inbox.tsx", "POST", "/v1/inbox/messages/${m.id}/read", "empty",
+      frozenset())): "empty",
+    (("pages/Knowledge.tsx", "POST", "/v1/knowledge/search", "json",
+      frozenset({"query"}))): "subset",
+    (("pages/Knowledge.tsx", "POST", "/v1/knowledge/maintenance/reindex",
+      "empty", frozenset())): "empty",
+    (("pages/Knowledge.tsx", "POST", "/v1/knowledge/documents/upload", "form",
+      frozenset({"file"}))): "subset",
+    # --- 模型管理 ---
+    (("pages/ModelManager.tsx", "PUT", "/v1/models/auto-pick/settings",
+      "json", frozenset({"enabled"}))): "exact",
+    (("pages/ModelManager.tsx", "POST", "/v1/models/auto-pick", "json",
+      frozenset({"task_text"}))): "subset",
+    # --- 操作台 ---
+    (("pages/OpsPage.tsx", "PUT",
+      "/v1/employees/${encodeURIComponent(botId)}/budget", "json",
+      frozenset({"cost_limit"}))): "subset",
+    (("pages/OpsPage.tsx", "POST", "/v1/ops/unlock", "json",
+      frozenset({"password"}))): "exact",
+    (("pages/OpsPage.tsx", "POST", "/v1/ops/lock", "empty",
+      frozenset())): "empty",
+    (("pages/OpsPage.tsx", "POST",
+      "/v1/ops/control/${encodeURIComponent(botId)}", "json",
+      frozenset({"action", "amount"}))): "exact",
+    (("pages/OpsPage.tsx", "POST",
+      "/v1/ops/control/${encodeURIComponent(botId)}", "json",
+      frozenset({"action"}))): "subset",
+    (("pages/OpsPage.tsx", "POST",
+      "/v1/ops/bots/${encodeURIComponent(botId)}/release", "empty",
+      frozenset())): "empty",
+    (("pages/OpsPage.tsx", "POST",
+      "/v1/ops/bots/${encodeURIComponent(botId)}/takeover", "empty",
+      frozenset())): "empty",
+    # --- 例行程序 ---
+    (("pages/Routines.tsx", "POST", "/v1/routines", "json",
+      frozenset({"action_kind", "action_text", "agent_bot", "auto_run",
+                 "confirm_duplicate", "cost_limit", "cost_period", "name",
+                 "schedule", "schedule_text", "timezone", "trigger_type",
+                 "window_end", "window_start"}))): "subset",
+    (("pages/Routines.tsx", "POST",
+      '/v1/routines/${r.routine_id}/${r.enabled?"disable":"enable"}',
+      "empty", frozenset())): "empty",
+    (("pages/Routines.tsx", "PATCH", "/v1/routines/${r.routine_id}",
+      "json", frozenset({"auto_run"}))): "subset",
+    (("pages/Routines.tsx", "POST", "/v1/routines/${r.routine_id}/run",
+      "empty", frozenset())): "empty",
+    (("pages/Routines.tsx", "PATCH", "/v1/routines/${r.routine_id}",
+      "dynamic",
+      frozenset({"cost_limit", "cost_period", "schedule_text", "window_end",
+                 "window_start"}))): "dynamic",
+    # --- 设置 / 时区 ---
+    (("pages/Settings.tsx", "PUT", "/v1/network/research", "json",
+      frozenset({"enabled"}))): "exact",
+    (("pages/TimezoneForm.tsx", "PUT", "/v1/a2a/settings", "json",
+      frozenset({"timezone"}))): "subset",
+    # --- 凭据库 ---
+    (("pages/VaultSection.tsx", "PATCH",
+      "/v1/vault/entries/${editing.id}", "json",
+      frozenset({"fields", "label"}))): "exact",
+    (("pages/VaultSection.tsx", "POST", "/v1/vault/entries", "json",
+      frozenset({"fields", "label", "type"}))): "exact",
+    (("pages/VaultSection.tsx", "DELETE",
+      "/v1/vault/entries/${entry.id}", "none", frozenset())): "empty",
+    # --- 验证交付 ---
+    (("pages/Verification.tsx", "POST",
+      "/v1/verification/checklist/${item.id}/check", "json",
+      frozenset({"comment", "run_id"}))): "exact",
+    # --- 工作台 ---
+    (("pages/Workbench.tsx", "PATCH", "/v1/workbench/bots/${id}", "json",
+      frozenset({"group_id", "pinned"}))): "subset",
+    (("pages/Workbench.tsx", "POST", "/v1/workbench/bots/reorder", "json",
+      frozenset({"ids"}))): "exact",
+    (("pages/Workbench.tsx", "POST", "/v1/workbench/groups/reorder", "json",
+      frozenset({"ids"}))): "exact",
+    (("pages/Workbench.tsx", "PATCH", "/v1/workbench/groups/${g.id}",
+      "json", frozenset({"folded"}))): "subset",
+    (("pages/Workbench.tsx", "PATCH", "/v1/workbench/bots/${bot.id}",
+      "json", frozenset({"pinned"}))): "subset",
+    (("pages/Workbench.tsx", "POST", "/v1/workbench/bots", "json",
+      frozenset({"color", "name", "shape"}))): "subset",
+    (("pages/Workbench.tsx", "POST", "/v1/chat-nav/open-view", "json",
+      frozenset({"text"}))): "exact",
+    (("pages/Workbench.tsx", "POST", "/v1/chat/stream", "json",
+      frozenset({"message"}))): "subset",
+}
+
+#: 通用 helper 的变量路径调用点（文件，调用名）：路径是形参，无法静态比对；
+#: 钉死集合本身——新增通用 helper 而不登记，覆盖测试即变红。
+#: （``lib/api.ts`` 的 ``act()`` 与 ``lib/ui.tsx`` 的 ``Actions``、
+#: ``Settings.tsx`` 的 ``post()`` 属文件头所述的通用触发器，不逐项比对。）
+VARIABLE_CALL_SITES: set[tuple[str, str]] = {
+    ("api.ts", "api"),
+    ("api.ts", "fetch"),
+    ("apiFaces.ts", "fetch"),
+    ("components/SharedThread.tsx", "fetch"),
+    ("lib/api.ts", "api"),
+    ("lib/api.ts", "fetch"),
+    ("lib/ui.tsx", "act"),
+    ("pages/CapabilityCenter.tsx", "fetch"),
+    ("pages/GovernancePage.tsx", "api.post"),
+    ("pages/Settings.tsx", "api"),
+}
+
+
+def _check_entry(site: Site, mode: str) -> None:
+    """按档位比对一个已登记的写调用点。"""
+    rel, method, path_template, kind, keys = site
+    model_name, fields, required = _resolve(method, path_template)
+    label = f"{rel} {method} {path_template}"
+    if mode == "exact":
+        assert model_name is not None, f"{label}：后端无体模型，exact 档位无从比对"
+        assert keys == fields, (
+            f"{label} 的请求体键集与后端 {model_name} 字段集不一致：\n"
+            f"前端发送：{sorted(keys)}\n后端接受：{sorted(fields)}"
+        )
+    elif mode == "subset":
+        assert model_name is not None, f"{label}：后端无体模型，subset 档位无从比对"
+        dropped = required - keys
+        unknown = keys - fields
+        assert not dropped, (
+            f"{label} 的请求体缺少必填字段 {sorted(dropped)} —— 后端 {model_name} "
+            f"要求这些字段，但控制台从没发出去过。\n"
+            f"前端实际发送：{sorted(keys)}\n后端接受：{sorted(fields)}"
+        )
+        assert not unknown, (
+            f"{label} 发送了后端 {model_name} 不认识的字段 {sorted(unknown)} —— "
+            f"会被 422 或静默忽略。\n"
+            f"前端实际发送：{sorted(keys)}\n后端接受：{sorted(fields)}"
+        )
+    elif mode == "dynamic":
+        assert model_name is not None, f"{label}：后端无体模型，dynamic 档位无从比对"
+        unknown = keys - fields
+        assert not unknown, (
+            f"{label} 可能发出的键里有后端 {model_name} 不认识的字段 "
+            f"{sorted(unknown)} —— 会被 422 或静默忽略。\n"
+            f"可能发出的键：{sorted(keys)}\n后端接受：{sorted(fields)}"
+        )
+        assert not required, (
+            f"{label} 的后端模型 {model_name} 有必填字段 {sorted(required)}，"
+            f"但前端按需拼体、任意子集都可能发出 —— 必填字段可能缺席导致 422。"
+        )
+    elif mode == "empty":
+        assert not keys, f"{label}：empty 档位要求空体，扫描却解析出键 {sorted(keys)}"
+        if model_name is not None:
+            assert not required, (
+                f"{label} 发空体，但后端 {model_name} 有必填字段 {sorted(required)} —— "
+                f"空体会被 422。"
+            )
+    else:  # pragma: no cover - 档位拼写错误应在开发期暴露
+        raise AssertionError(f"未知比对档位 {mode!r}（{label}）")
+
+
+@pytest.mark.parametrize("site,mode", sorted(WRITE_CALLS.items()))
+def test_frontend_sends_what_backend_accepts(site: Site, mode: str):
+    """前端请求体键集按档位与后端请求模型一致（见文件头判据）。"""
+    sites, _ = _scan_write_calls()
+    assert site in sites, (
+        f"对照表登记的写调用点在 console-src 里找不到了：{site} —— "
+        f"前端已改，表须同步更新（或该调用已删除）"
+    )
+    _check_entry(site, mode)
 
 
 def test_the_gate_is_not_vacuous():
@@ -182,36 +756,22 @@ def test_the_gate_is_not_vacuous():
     与 contracts 门禁同源 —— 一个守空集的守卫比没有守卫更危险，因为它让人以为
     这里有人看着。
     """
-    assert WRITE_TO_MODEL, "对照表是空的 —— 门禁什么也没在守"
-    assert _OPERATOR.is_file(), f"找不到 operator.ts：{_OPERATOR}"
-    text = _strip_comments(_OPERATOR.read_text(encoding="utf-8"))
-    for func_name in WRITE_TO_MODEL:
-        assert _stringify_body_keys(text, func_name), (
-            f"{func_name}() 解析出空键集 —— 解析器失明或函数被改签名"
-        )
-
-
-def test_goal_create_body_type_and_wire_agree():
-    """``CreateGoalBody`` 类型声明的字段必须都真的进请求体。
-
-    这是本门禁存在的**直接理由**：``project_id`` 曾经只活在类型里。这里把
-    "类型声明" 与 "wire 序列化" 两个真相直接对撞，钉死这条缺陷不再回来。
-    """
-    if not _OPERATOR.is_file():  # pragma: no cover
-        pytest.skip("operator.ts missing")
-    text = _strip_comments(_OPERATOR.read_text(encoding="utf-8"))
-    wire_keys = _stringify_body_keys(text, "createGoal")
-
-    # 从 CreateGoalBody 接口声明里抽字段名。
-    iface = text.find("interface CreateGoalBody")
-    assert iface != -1, "找不到 CreateGoalBody 接口声明"
-    open_brace = text.index("{", iface)
-    close_brace = text.index("}", open_brace)
-    declared = set(re.findall(r"(\w+)\s*[?]?\s*:", text[open_brace + 1 : close_brace]))
-    assert declared, "CreateGoalBody 没解析出字段 —— 解析器失明"
-
-    missing = declared - wire_keys
-    assert not missing, (
-        f"CreateGoalBody 声明了 {sorted(missing)}，但 createGoal 的请求体里没有它们 —— "
-        f"类型里有、wire 上没有，正是 project_id 缺陷的形状。"
+    assert WRITE_CALLS, "对照表是空的 —— 门禁什么也没在守"
+    sites, variable = _scan_write_calls()
+    assert set(WRITE_CALLS) == sites, (
+        "扫描出的写调用点与对照表不一致：\n"
+        f"未登记的新调用：{sorted(sites - set(WRITE_CALLS))}\n"
+        f"已失效的旧登记：{sorted(set(WRITE_CALLS) - sites)}"
+    )
+    assert variable == VARIABLE_CALL_SITES, (
+        "变量路径调用点集合变了：\n"
+        f"新增：{sorted(variable - VARIABLE_CALL_SITES)}\n"
+        f"消失：{sorted(VARIABLE_CALL_SITES - variable)}"
+    )
+    routes = _live_routes()
+    assert len(routes) > 700, (
+        f"路由表只解析出 {len(routes)} 条 —— 遍历可能漏了挂载子应用（见 _live_routes 注释）"
+    )
+    assert ("POST", "/v1/chat/stream") in routes, (
+        "路由表里找不到 POST /v1/chat/stream —— 遍历已失明"
     )

@@ -199,7 +199,9 @@ export async function selfRegister(principal: string, password: string): Promise
   const res = await fetch("/v1/accounts/self-register", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ principal, password, client: CLIENT }),
+    body: JSON.stringify({ principal, password }),
+    // 注：不发 client——后端 SelfRegisterRequest 无此字段（E1 §12-2 2-2 重推导
+    // 门禁钉死：多余键会被 Pydantic 静默丢弃；client 只在登录时由 LoginRequest 接收）。
   });
   if (!res.ok) {
     throw new AuthError(res.status, await errorMessage(res, "创建账户未成功，请稍后再试。"));
