@@ -26,7 +26,8 @@ function IdleLockSection(){
    对应详情页（第三层系统管理，不放首页）。 */
 function SettingsOverview(){
  const models=useApi("/v1/models"); const logs=useApi("/v1/settings/logs");
- const usage=useApi("/v1/a2a/usage/caps"); const me=useApi("/v1/auth/me");
+ const usageAgg=useApi("/v1/system/settings"); const me=useApi("/v1/auth/me");
+ const usage:any=usageAgg.data?{loading:false,error:usageAgg.error,data:(usageAgg.data as any)?.usage}:usageAgg;
  const m:any=models.data; const l:any=logs.data; const a:any=me.data;
  const def=m&&Array.isArray(m.models)?m.models.find((x:any)=>x.id===m.default_id||x.model===m.default_id||x.name===m.default_id):null;
  const enc=m?.encryption;
@@ -38,6 +39,7 @@ function SettingsOverview(){
   <div className="wb-overview-cell"><h3>账号</h3>{me.loading?<p role="status">正在加载…</p>:me.error?<p className="wb-notice" role="alert">{me.error}</p>:<><p>{a?.display_name||a?.principal||"—"}{a?.principal&&a?.display_name?`（${a.principal}）`:""}</p><p>{a?.is_owner?"机主账号":a?.is_root?"根账号":"成员账号"}</p></>}<p><a href="#/p/MyAccountSecurity">去账号与安全</a></p></div>
  </div></section>}
 export default function Settings(){
+ const aggUsage=useApi("/v1/system/settings");
  const s=useApi("/v1/a2a/settings"); const wake=useApi("/v1/voice/wake/status"); const voice=useApi("/v1/voice/settings");
  const up=useApi("/v1/upgrade/status"); const research=useApi("/v1/network/research"); const [msg,setMsg]=React.useState("");
  /* Wave 2（422 修）：唤醒监听先读状态再发 {enabled}——后端 WakeListeningBody
@@ -63,7 +65,7 @@ export default function Settings(){
  <VaultSection/>
  <IdleLockSection/>
  <section id="settings-models"><h2>模型与 Key</h2><p>在本页的模型管理中填写与更换密钥。</p></section>
- <section id="settings-usage"><h2>用量</h2><DataView data={useApi("/v1/a2a/usage/caps").data}/></section>
+ <section id="settings-usage"><h2>用量</h2><DataView data={(aggUsage.data as any)?.usage}/></section>
  <section id="settings-research"><h2>联网检索</h2><p>开关关闭后立即生效，无需重启。开启前请先看下面的出站说明（由后端实时返回，与登记表同源）；完整出站清单见“关于与隐私”页。环境变量强制覆盖时，以环境变量为准，界面开关改了也不生效。</p>
  {research.loading?<div className="wb-empty" role="status">正在加载…</div>:research.error?<div className="wb-notice" role="alert">{research.error}</div>:<DataView data={research.data}/>}
  <div className="wb-page-actions"><button className="wb-primary-btn" onClick={()=>setResearch(true)}>开启联网检索</button>

@@ -412,3 +412,10 @@
 - **变更**：仅 `console-src/src/pages/Workbench.tsx`（6 行）：`loadBots` 按 `qRef` 带 `?q=` 查询（空查询走全量）；搜索框输入防抖 300ms 后重查；`visible` 本地二次过滤补简介（brief）匹配。stage 管线重建 + rsync promote（排除 console-contract.json）+ build_stamp 重签；内容级对账：除 Workbench 分块与其 import 链外其余分块逐字一致，仅哈希名随主包联动改名。
 - **签章**：随变更重签（62 文件，指纹 `bf1690a6dcc4911c7efd74870d265eb8e8e814623a2774cce81d53be4ea4a053`，原 `6ae64a5bf538204f68ff6522d89bc0e9e85f74bd8c6a80f9d2427a6c6e63ea75`），`api_contract=1`、`frontend_version=0.6.0-a3` 沿用。文件数 62 不变。
 - **验证**：`tsc --noEmit` 过；`npm test` 6/6 过；`check_frontend_guardrails.py all` 五项全 PASS（含指纹独立重算）；`verify_openapi_contract.py` PASS（733 paths，0 ghosts，0 missing）。
+
+### 2026-12-09 · FULLMARKS Step2 Wave 2 收口二 · 设置用量 405 修复 + 统一重签
+
+- **来源**：Wave 2 协调员收口复核发现——前端线 P1-9 总览用量块与用量节调 `GET /v1/a2a/usage/caps`，该路径只有 POST（另有 `GET /usage/caps/{bot_id}`），裸 GET 得 405；工人回报误记为“后端端点状态，前端如实渲染”。
+- **变更**：仅 `console-src/src/pages/Settings.tsx`：用量两处改走聚合端点 `GET /v1/system/settings` 的 `usage` 节（后端线 P1-9 已合线）。stage 管线重建 + rsync promote（排除 console-contract.json）+ build_stamp 重签。
+- **签章**：随变更重签（62 文件，指纹 `c836a6114db4036e69569332e95f21b84499d55557ca20c733cd50aafc937103`，原 `bf1690a6dcc4911c7efd74870d265eb8e8e814623a2774cce81d53be4ea4a053`），`api_contract=1`、`frontend_version=0.6.0-a3` 沿用。文件数 62 不变。
+- **验证**：`tsc --noEmit` 过；`npm test` 6/6 过；`check_frontend_guardrails.py all` 五项全 PASS（含指纹独立重算）；`verify_openapi_contract.py` PASS（733 paths，0 ghosts，0 missing）。用量块 405 消除待最终验收实跑复核（见 Wave 2 期末报告）。
