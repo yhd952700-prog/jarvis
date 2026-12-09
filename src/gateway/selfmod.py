@@ -104,7 +104,11 @@ PHASE2_A1_EXCLUDED = frozenset(
 #: A2：src 根下的展示用 .ts 常量/文案模块（逐个审计：只含常量/文案）。
 #: （FULLMARKS P2 consoleos 线：唯一的 A2 项 brand.ts 只存在于已删除的 os
 #:  世代源码树，console-src 无 brand.ts；白名单暂时为空，以后新增的 .ts
-#:  文件默认拒绝，需人工审计后逐个加进白名单。）
+#:  文件默认拒绝，需人工审计后逐个加进白名单。
+#:  FULLMARKS Step2-Early E1（§12-6）重审计 2026-12-09：src 根现有 .ts
+#:  逐个不通过——api.ts 与 apiFaces.ts 均 import authHeaders（鉴权导入），
+#:  auth.ts 是鉴权本身，vite-env.d.ts 只有类型声明、无运行时内容，
+#:  hooks.tsx 不属 .ts 常量/文案类；A2 仍为空。）
 PHASE2_A2_TS = frozenset()
 
 #: A3：lib/ 下纯函数模块白名单（逐个文件开档审计：不 import 鉴权/请求/
@@ -117,10 +121,18 @@ PHASE2_A2_TS = frozenset()
 #:  随纯逻辑搬迁进入 console-src/src/lib/（逐字未动，零 import，已审计纯函数）；
 #:  其余 18 个在 console-src 中不存在；console-src/lib/ 仅有的另两个文件
 #:  api.ts 与 ui.tsx 均不符合纯函数审计标准（鉴权/请求导入），故不在白名单。
-#:  白名单重新审计前保持只有 preflightLogic.ts 一项。）
+#:  白名单重新审计前保持只有 preflightLogic.ts 一项。
+#:  FULLMARKS Step2-Early E1（§12-6）重审计 2026-12-09：lib/ 现有 4 文件
+#:  逐个审计——uiCopyGate.ts 通过（零 import，纯 BANNED_UI_PATTERNS 常量
+#:  数据，不联网、不写文件、不读写本地存储），加回白名单；api.ts 仍不通过
+#:  （import authHeaders），ui.tsx 仍不通过（import React 的渲染组件，
+#:  含 location.reload）；白名单现为 preflightLogic.ts + uiCopyGate.ts
+#:  两项。注：上文提及的 tests/test_selfmod_phase2_allowlist.py 在本基底
+#:  不存在（无任何测试钉住白名单内容），审计表见 E1 工作笔记。）
 PHASE2_A3_LIB = frozenset(
     {
         "console-src/src/lib/preflightLogic.ts",
+        "console-src/src/lib/uiCopyGate.ts",
     }
 )
 

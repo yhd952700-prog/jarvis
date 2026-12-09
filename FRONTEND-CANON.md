@@ -21,6 +21,11 @@
   之前）与仓库外证据快照（`upgrade3-evidence/s3-a3-final/console-wb-dist-snapshot.tar.gz`），
   随时可回滚；A3 回植 2 项丢失件（首启时区向导、导出确认范围文案）已随
   新源码落地，销账见本文件第 4 节 A3 条目与《JARVIS-第三季-A3报告》。
+- **ViewAs 只读视角是后端能力、控制台无入口**：`X-Jarvis-View-As` 头只
+  在直接调接口时生效（见 `src/gateway/view_as.py`）；console-src 无
+  ViewAs 开关 UI，`src/auth.ts` 的 `authHeaders` 不带该头（FULLMARKS
+  Step2-Early E1 §12-4 定版，2026-12-09）。控制台要提供视角切换，须
+  另起前端入口工作，不在本条口径内默示已支持。
 
 ## 2. 护栏（机器检查：`scripts/check_frontend_guardrails.py`）
 

@@ -137,7 +137,10 @@ def test_disclosure_copy_is_verbatim_in_three_places() -> None:
 
     （FULLMARKS P2 consoleos 线：关于页/设置页两项已剔除——console-src 的
     About/Settings 不含逐字披露句，出站信息改走 /v1/network/egress 接口
-    渲染；见残留项。原名 test_disclosure_copy_is_verbatim_in_four_places。）
+    渲染；见残留项。原名 test_disclosure_copy_is_verbatim_in_four_places。
+    FULLMARKS Step2-Early E1（§12-5）：About 页已改走接口渲染，见
+    test_about_renders_egress_from_api；Settings 页的即时生效承诺见
+    test_settings_copy_states_immediate_effect。）
     """
     expected = _normalise(web_research.DISCLOSURE_CORE)
     assert expected, "DISCLOSURE_CORE 不能为空"
@@ -152,10 +155,19 @@ def test_disclosure_copy_is_verbatim_in_three_places() -> None:
             assert host in body, f"{label}（{rel}）缺少目标站点 {host}"
 
 
-@pytest.mark.skip(
-    reason="console-src 的 Settings.tsx 不含「关闭后立即生效 / 无需重启」"
-    "——残留项，正典控制台未逐字承接该承诺"
-)
+def test_about_renders_egress_from_api() -> None:
+    """关于页的出站清单必须走 /v1/network/egress 接口渲染，不在页内另写一份。
+
+    （FULLMARKS Step2-Early E1，§12-5：About.tsx 的 GET 表含该端点，页面
+    经 Extra/DataView 自动渲染；旧的「检查网络出口」按钮只取数不渲染，已删。）
+    """
+    body = (REPO / DISCLOSURE_FILES["关于页"]).read_text(
+        encoding="utf-8", errors="ignore"
+    )
+    assert "'/v1/network/egress'" in body, "关于页未从 /v1/network/egress 渲染出站清单"
+    assert "检查网络出口" not in body, "旧的只取数不渲染的按钮应已删除"
+
+
 def test_settings_copy_states_immediate_effect() -> None:
     """关闭立即生效是对用户的承诺，不能只写在代码注释里。"""
     body = (REPO / DISCLOSURE_FILES["设置页"]).read_text(
