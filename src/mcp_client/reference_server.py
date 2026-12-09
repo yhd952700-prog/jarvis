@@ -7,6 +7,10 @@
 用途：给 MCP 全链（配置→启用→发现→登记→聊天调用）提供一个可离线验真的
 真实 server。默认配置中以 disabled 示例登记（见 configs/mcp/servers.json），
 机主启用后即可用。运行：``python3 -m src.mcp_client.reference_server``。
+
+注意：``file_info`` 行为只读（只报元信息、不读内容），但因接受任意路径
+参数，按 R5-2 分类规则判特权类（write）、登记后须审批才激活——行为只读
+≠ 分类只读。
 """
 
 from __future__ import annotations

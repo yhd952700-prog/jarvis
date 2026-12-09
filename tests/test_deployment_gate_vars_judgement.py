@@ -210,7 +210,7 @@ class TestRefIntegrity:
         assert gate.drifted_refs("X", ["src/gateway/roster.py:999999"], ())
 
     def test_table_driven_read_is_not_called_drift(self, gate):
-        """posture.py:123 reads ``source.get(STRICT_ENV)``.
+        """posture.py:130 reads ``source.get(STRICT_ENV)``.
 
         The line mentions neither the env var nor a declared alias, so a naive
         substring check reports a good citation as drift. Accepting the
@@ -221,7 +221,7 @@ class TestRefIntegrity:
         assert "STRICT_ENV" in consts.get("JARVIS_POSTURE_STRICT", []), (
             "constant_aliases must map the env var to the CONSTANT holding it")
         assert gate.drifted_refs("JARVIS_POSTURE_STRICT",
-                                 ["src/security/posture.py:123"], (),
+                                 ["src/security/posture.py:130"], (),
                                  consts.get("JARVIS_POSTURE_STRICT", ())) == []
 
     def test_drifted_finding_lists_only_the_still_valid_refs(self, gate, monkeypatch):
@@ -517,13 +517,13 @@ class TestCiOnlyArming:
 #: The sites the entry's `why` claims. Kept next to the assertions so a reworded
 #: `why` that quietly drops one of them is caught.
 _AUDIT_DB_PATH_EVIDENCE = (
-    # 行号随代码漂移，2026-11-17 补缺口轮按现行代码重指（读点见 why 原文）。
-    "src/gateway/main.py:1531",
-    "src/gateway/health.py:1071",
-    "src/kernels/audit/__init__.py:612",
+    # 行号随代码漂移，2026-12-08 按现行代码重指（读点见 why 原文）。
+    "src/gateway/main.py:1950",
+    "src/gateway/health.py:1170",
+    "src/kernels/audit/__init__.py:614",
     "docker-compose.prod.yml:72",
     "infra/staging/docker-compose.yml:59",
-    ".github/workflows/ci.yml:917",
+    ".github/workflows/ci.yml:936",
 )
 
 

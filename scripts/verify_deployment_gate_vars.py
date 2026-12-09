@@ -177,7 +177,7 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
             "means posture silently resolves to non-production (fail-open by "
             "compatibility) and every posture-gated branch takes the permissive path"
         ),
-        "refs": ("src/security/posture.py:123", "src/security/posture.py:132"),
+        "refs": ("src/security/posture.py:130", "src/security/posture.py:139"),
     },
     {
         "var": "JARVIS_ENV",
@@ -190,7 +190,7 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
             "Recorded here because the original single-variable read made "
             "is_production() permanently False in the production container"
         ),
-        "refs": ("src/security/posture.py:58", "src/security/posture.py:64"),
+        "refs": ("src/security/posture.py:58", "src/security/posture.py:68"),
     },
     {
         "var": "AUDIT_DB_BACKUP_PATH",
@@ -215,22 +215,22 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
         "why": (
             "configured path of the persisted audit hash-chain. Absence selects "
             "the permissive branch in two of its three readers: "
-            "src/gateway/main.py:1531 resolves AUDIT_DB_PATH first and "
+            "src/gateway/main.py:1950 resolves AUDIT_DB_PATH first and "
             "keeps serving (the background verifier never starts, so /v1/ready "
             "evidence_status stays 'unverified' forever), and "
-            "src/gateway/health.py:1071 calls unset a 'configuration state' "
+            "src/gateway/health.py:1170 calls unset a 'configuration state' "
             "(healthy, note only) while it degrades when the var IS set but no "
             "verifier runs. The third reader is deliberately fail-closed, not "
-            "permissive: src/kernels/audit/__init__.py:612-622 raises "
+            "permissive: src/kernels/audit/__init__.py:614 起 raises "
             "RuntimeError rather than defaulting to the frozen project-root "
             "store. Unset therefore does not stop the service -- it silently "
             "leaves the audit chain uncheckpointed. It is also NOT a readiness "
-            "gate by design (src/gateway/main.py:1531: 'unverified' must not "
+            "gate by design (src/gateway/main.py:1950: 'unverified' must not "
             "503 the deployment), which is exactly why the decision has to be "
             "recorded here instead of inferred from a green signal. Armed at "
             "docker-compose.prod.yml:72 and "
             "infra/staging/docker-compose.yml:59. Measured 2026-10-07: "
-            ".github/workflows/ci.yml:911 also pins a temp path, but a CI-only "
+            ".github/workflows/ci.yml:936 also pins a temp path, but a CI-only "
             "setter does NOT count as deployment arming (category "
             "`seed-armed-only-in-ci`), so the two compose setters are what keep "
             "this entry green -- removing both reddens it even while the CI pin "
@@ -238,7 +238,7 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
             "is exactly the false green the tightening removes."
         ),
         "refs": (
-            "src/gateway/health.py:1071",  # 2026-11-17 补缺口轮重指（原 1054 已漂移）
+            "src/gateway/health.py:1170",  # 2026-12-08 重指（原 1071 已漂移）
             "docker-compose.prod.yml:72",
             "infra/staging/docker-compose.yml:59",
             # The CI pin is cited as a *non*-arming setter (see `_is_ci_artifact`),
@@ -249,9 +249,10 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
             # to :916 when the guardrails job grew its own pin-to-temp step in
             # the same round (the same setter, now cited at both jobs), and
             # to :321/:911 when the FULLMARKS P2 consoleos line removed the
-            # test job's os-console build steps (2026-12-08).
-            ".github/workflows/ci.yml:321",
-            ".github/workflows/ci.yml:911",
+            # test job's os-console build steps (2026-12-08), and to :346/:936
+            # when the workflow grew again (2026-12-08).
+            ".github/workflows/ci.yml:346",
+            ".github/workflows/ci.yml:936",
         ),
     },
     {
@@ -315,7 +316,7 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
         ),
         "refs": (
             "src/ai/providers.py:4346",  # 2026-11-24 重指（R3 FI 修复批改写 providers.py 使 env 读取行下移；2026-11-22 时为 4230，S3-4 时为 3998）
-            "src/kernels/execution/__init__.py:501",
+            "src/kernels/execution/__init__.py:507",
         ),
     },
     {
@@ -347,8 +348,8 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
             "the mounted volume and vanish on rebuild"
         ),
         "refs": (
-            "src/common/data_paths.py:30",
-            "src/gateway/accounts.py:385",  # 2026-11-17 重指
+            "src/common/data_paths.py:36",
+            "src/gateway/accounts.py:394",  # 2026-12-08 重指（原 385 已漂移）
         ),
     },
     {
@@ -361,7 +362,7 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
             "any non-production deployment that sets it gets a non-durable, "
             "non-audited secret store)"
         ),
-        "refs": ("src/security/secret_store.py:727",),
+        "refs": ("src/security/secret_store.py:729",),
     },
 )
 
@@ -1146,7 +1147,7 @@ def drifted_refs(var: str, refs: Sequence[str],
     printing a wrong pointer.
 
     ``const_names`` exists because a table-driven read mentions neither the env
-    var nor a declared alias: ``posture.py:123`` reads ``source.get(STRICT_ENV)``
+    var nor a declared alias: ``posture.py:130`` reads ``source.get(STRICT_ENV)``
     where ``STRICT_ENV`` is defined at :68. Without it that citation would be
     reported as drifted, and a checker that cries wolf is one people stop running.
 

@@ -2357,8 +2357,13 @@ class AIStateManager:
             try:
                 self._save_goals()
             except GoalPersistError as exc:
-                entry["persisted"] = False
-                entry["persist_error"] = exc.detail
+                # 落盘失败标记必须持锁写回活条目：无锁就地改键会与另一线程
+                # 的 _save_goals deepcopy 撞上（dictionary changed size）。
+                with self._goal_lock:
+                    live = self._goals.get(goal_id)
+                    if isinstance(live, dict):
+                        live["persisted"] = False
+                        live["persist_error"] = exc.detail
                 logger.error(
                     "AIStateManager: goal %s finished as %s but could not be persisted: %s",
                     goal_id, entry.get("state"), exc,
@@ -2772,10 +2777,14 @@ class AIStateManager:
             pinned_agent=agent.id,
             owner_account_id=owner_account_id or principal,
         )
-        entry["assigned_agent"] = agent.id
-        entry["assigned_employee"] = employee.name
+        # create_and_execute_goal 返回的就是已入库的活字典：这里补的两个新键
+        # 必须持锁写，否则与另一线程的 _save_goals deepcopy 撞上
+        #（dictionary changed size during iteration → 507）。
+        with self._goal_lock:
+            entry["assigned_agent"] = agent.id
+            entry["assigned_employee"] = employee.name
+            self._touch(entry)
         # 指派结果同步进台账（负责人/员工名），后台路径下一次快照会再补全。
-        self._touch(entry)
         self._project_to_ledger(entry)
         self._audit_goal_action(
             goal_id=str(entry.get("goal_id") or ""),
@@ -3108,8 +3117,12 @@ class AIStateManager:
         try:
             self._save_goals()
         except GoalPersistError as exc:
-            final_entry["persisted"] = False
-            final_entry["persist_error"] = exc.detail
+            # 同上：落盘失败标记持锁写回活条目。
+            with self._goal_lock:
+                live = self._goals.get(goal_id)
+                if isinstance(live, dict):
+                    live["persisted"] = False
+                    live["persist_error"] = exc.detail
             raise
         # 台账仅在落盘成功后跟进，避免台账先于执行真源"抢跑"。
         self._project_to_ledger(final_entry)
@@ -3260,8 +3273,12 @@ class AIStateManager:
         try:
             self._save_goals()
         except GoalPersistError as exc:
-            entry["persisted"] = False
-            entry["persist_error"] = exc.detail
+            # 同上：落盘失败标记持锁写回活条目。
+            with self._goal_lock:
+                live = self._goals.get(goal_id)
+                if isinstance(live, dict):
+                    live["persisted"] = False
+                    live["persist_error"] = exc.detail
             raise
         self._project_to_ledger(entry)
         return entry
@@ -3269,9 +3286,16 @@ class AIStateManager:
     def list_goals(
         self, viewer: Optional[GoalViewer] = None
     ) -> List[Dict[str, Any]]:
-        """列出已执行 Goal 摘要；传 ``viewer`` 时只返回其可见范围。"""
+        """列出已执行 Goal 摘要；传 ``viewer`` 时只返回其可见范围。
+
+        摘要生成（``_goal_summary`` → ``_attach_employee_attribution``）会就地
+        给条目与子任务补归属字段，所以这里必须先在锁内深拷贝：直接对活字典
+        做摘要会与并发 ``_save_goals`` 的 ``deepcopy`` 撞上
+        （``dictionary changed size during iteration`` → 507，见
+        ``test_twenty_concurrent_mixed_requests_ten_rounds``）。
+        """
         with self._goal_lock:
-            items = list(self._goals.values())
+            items = [copy.deepcopy(v) for v in self._goals.values()]
         summaries = [
             self._goal_summary(item)
             for item in items
@@ -3293,8 +3317,20 @@ class AIStateManager:
     def get_goal(
         self, goal_id: str, viewer: Optional[GoalViewer] = None
     ) -> Dict[str, Any]:
-        """获取 Goal 详情；传 ``viewer`` 时不可见与不存在返回同一 404。"""
-        item = self._lookup_goal(goal_id)
+        """获取 Goal 详情；传 ``viewer`` 时不可见与不存在返回同一 404。
+
+        详情富化（``_attach_employee_attribution``）会就地改条目与子任务，
+        所以热集命中时先在锁内深拷贝再富化，绝不对活字典做就地修改（与
+        ``_save_goals`` 的 ``deepcopy`` 并发即触发
+        ``dictionary changed size during iteration`` → 507）。归档命中已是
+        磁盘现解析的私有字典，无需再拷贝。
+        """
+        with self._goal_lock:
+            item = self._goals.get(goal_id)
+            if isinstance(item, dict):
+                item = copy.deepcopy(item)
+        if item is None:
+            item = self._find_archived_goal(goal_id)
         if item is None:
             if viewer is not None:
                 raise GoalWorkError(404, "goal_not_found", f"目标不存在：{goal_id}")

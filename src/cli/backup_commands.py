@@ -47,7 +47,6 @@ from src.backup.backup_manager import (
     BackupType as _FileBackupType,
     RetentionPolicy,
     RetentionPolicyType,
-    extract_machine_bound_material,
 )
 from src.upgrade.backups import is_protected_state_file
 
@@ -270,86 +269,36 @@ class _SanitisingBackupManager(_FileBackupManager):
             return True
         return value.lower().endswith(_RUNTIME_EXCLUDED_SUFFIXES)
 
-    @classmethod
-    def _extract_entry_machine_bound(cls, basename: str, entry: Dict[str, Any]) -> None:
-        """把归档条目里的本机密钥密文换成原始材料，并打 ``machine_bound`` 标记。"""
-        raw = _FileBackupManager._decode_file_entry(entry)
-        plain, marker = extract_machine_bound_material(basename, raw)
-        if not marker:
-            return
-        entry.pop("content", None)
-        entry["content_b64"] = base64.b64encode(plain).decode("ascii")
-        entry["encoding"] = "base64"
-        entry["size_bytes"] = len(plain)
-        entry["machine_bound"] = marker
+    def _backup_file_excluded(self, source, rel, fpath):
+        """流式走查的排除判定（旧 _collect_source_data 覆写已死，见下）。
 
-    @classmethod
-    def _extract_machine_bound(cls, data: Dict[str, Any]) -> None:
-        """加密迁移包：把本机密钥解包成原始材料（包内不留 DPAPI 密文）。
-        模型 Key 文件不进包，永远到不了这里。"""
-        if data.get("type") == "file":
-            name = Path(str(data.get("path") or "")).name
-            cls._extract_entry_machine_bound(name, data)
-            return
-        files = data.get("files") or {}
-        for rel, entry in files.items():
-            if isinstance(entry, dict):
-                cls._extract_entry_machine_bound(Path(str(rel)).name, entry)
-        data["size_bytes"] = sum(
-            int(info.get("size_bytes") or 0) for info in files.values()
-        )
+        运行时痕迹永远排除；凭据/密钥只在明文模式排除——加密模式
+        （_include_protected=True）放行，流式内联的机器绑定解包
+        （_write_file_entry_stream）已把 DPAPI 密文换成原始材料。
+        """
+        if self._is_runtime_artifact(rel):
+            return 'runtime'
+        if not self._include_protected and _is_unsafe_for_plaintext(rel):
+            return 'protected'
+        return None
 
-    def _collect_source_data(self, source, source_path):
-        data = super()._collect_source_data(source, source_path)
-        if data.get("type") == "directory":
-            original = data.get("files") or {}
-            kept = {
-                rel: info
-                for rel, info in original.items()
-                if not self._is_runtime_artifact(rel)
-            }
-            runtime_excluded = len(original) - len(kept)
-            self._runtime_excluded_total += runtime_excluded
-            for rel, info in kept.items():
-                if str(rel).startswith("workspace/"):
-                    self._workspace_file_count += 1
-                    self._workspace_bytes += int(info.get("size_bytes") or 0)
-            data["files"] = kept
-            data["file_count"] = len(kept)
-            data["size_bytes"] = sum(
-                int(info.get("size_bytes") or 0) for info in kept.values()
-            )
-            data["excluded_runtime"] = runtime_excluded
-        if self._include_protected and data.get("exists"):
-            # 口令加密包要能换机恢复：DPAPI 密文在这里解成原始材料。
-            self._extract_machine_bound(data)
-        if self._include_protected or not data.get("exists"):
-            return data
-        if data.get("type") == "file":
-            if _is_unsafe_for_plaintext(str(source_path)):
-                self._excluded_protected_total += 1
-                return {
-                    "exists": False,
-                    "type": "skipped_protected",
-                    "path": str(source_path),
-                    "size_bytes": 0,
-                }
-            return data
-        original = data.get("files") or {}
-        kept = {
-            rel: info
-            for rel, info in original.items()
-            if not _is_unsafe_for_plaintext(rel)
-        }
-        excluded = len(original) - len(kept)
-        self._excluded_protected_total += excluded
-        data["files"] = kept
-        data["file_count"] = len(kept)
-        data["size_bytes"] = sum(
-            int(info.get("size_bytes") or 0) for info in kept.values()
-        )
-        data["excluded_protected"] = excluded
-        return data
+    def _note_backup_excluded(self, reason, source, rel, fpath):
+        if reason == 'runtime':
+            self._runtime_excluded_total += 1
+        elif reason == 'protected':
+            self._excluded_protected_total += 1
+
+    def _note_backup_included(self, source, rel, size):
+        if str(rel).startswith('workspace/'):
+            self._workspace_file_count += 1
+            self._workspace_bytes += int(size or 0)
+
+    # 注意：旧路的 _collect_source_data 覆写（运行时排除 + 明文凭据
+    # 排除 + 机器绑定解包）已删除——create_backup 走流式写
+    # （_write_backup_envelope_stream），从不调它，留着等于告诉读者
+    # “排除在这里生效”而实际不生效（FULLMARKS 流式重写丢钩子即此）。
+    # 排除判定现在走基类钩子 _backup_file_excluded；机器绑定解包由
+    # 流式 _write_file_entry_stream 内联完成。
 
 
 class BackupManager:

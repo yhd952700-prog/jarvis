@@ -19,6 +19,7 @@ from __future__ import annotations
 import dataclasses
 import hashlib
 import json
+import os
 import sqlite3
 import zipfile
 from pathlib import Path
@@ -38,6 +39,27 @@ from src.upgrade.manager import (
 from src.upgrade.models import CheckStatus
 from src.upgrade.sources import LocalDirectorySource
 from src.upgrade.versioning import read_current_version
+
+
+def _installed_data_dir(tmp_path: Path) -> Path:
+    """安装树的数据目录（平台感知）。
+
+    Windows：``<LOCALAPPDATA>/Jarvis/data``；POSIX：``<XDG_DATA_HOME>/jarvis``
+    （``_platform_base`` 只看 XDG_DATA_HOME 或 ~/.local/share，忽略
+    LOCALAPPDATA；POSIX 新目录无 /data 后缀）。测试写 Windows 语义时在
+    Linux runner 上不可能过——期望值必须跟着平台走。
+    """
+    if os.name == "nt":
+        return (tmp_path / "localappdata" / "Jarvis" / "data").resolve()
+    return (tmp_path / "xdg" / "jarvis").resolve()
+
+
+def _set_platform_data_home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """把平台数据根指到 tmp（nt：LOCALAPPDATA；posix：XDG_DATA_HOME）。"""
+    if os.name == "nt":
+        monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "localappdata"))
+    else:
+        monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "xdg"))
 
 
 def _setup_app(
@@ -284,9 +306,9 @@ def test_installed_tree_uses_localappdata(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("JARVIS_DATA_DIR", raising=False)
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "localappdata"))
+    _set_platform_data_home(monkeypatch, tmp_path)
     app_root = _setup_app(tmp_path / "app", "0.1.0", installed=True)
-    expected = (tmp_path / "localappdata" / "Jarvis" / "data").resolve()
+    expected = _installed_data_dir(tmp_path)
     assert default_data_dir(app_root) == expected
     assert UpgradeConfig(app_root=app_root).data_dir == expected
 
@@ -313,9 +335,9 @@ def test_cli_manager_uses_installer_rules(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("JARVIS_DATA_DIR", raising=False)
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "localappdata"))
+    _set_platform_data_home(monkeypatch, tmp_path)
     app_root = _setup_app(tmp_path / "app", "0.1.0", installed=True)
-    expected = (tmp_path / "localappdata" / "Jarvis" / "data").resolve()
+    expected = _installed_data_dir(tmp_path)
 
     args = _build_parser().parse_args(["status", "--app-root", str(app_root)])
     manager = _manager(args)
@@ -414,15 +436,16 @@ def test_legacy_state_dir_in_program_directory_is_migrated(
 def test_cli_apply_preflights_the_installed_database(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A corrupt DB in %LOCALAPPDATA% must stop the CLI before any mutation.
+    """A corrupt DB in the installed-tree data dir must stop the CLI before
+    any mutation.
 
     If the CLI still looked at ``<app-root>/data`` (which does not exist in
     an installed tree), preflight would pass silently and "data survived"
     would be a lie.
     """
     monkeypatch.delenv("JARVIS_DATA_DIR", raising=False)
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "localappdata"))
-    real_data = tmp_path / "localappdata" / "Jarvis" / "data"
+    _set_platform_data_home(monkeypatch, tmp_path)
+    real_data = _installed_data_dir(tmp_path)
     app_root = _setup_app(
         tmp_path / "app", "0.1.0", installed=True, data_dir=real_data
     )
@@ -445,12 +468,12 @@ def test_api_manager_uses_the_same_resolution(
     from src.upgrade.update_check import build_manager_from_env
 
     monkeypatch.delenv("JARVIS_DATA_DIR", raising=False)
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "localappdata"))
+    _set_platform_data_home(monkeypatch, tmp_path)
     app_root = _setup_app(
         tmp_path / "app",
         "0.1.0",
         installed=True,
-        data_dir=tmp_path / "localappdata" / "Jarvis" / "data",
+        data_dir=_installed_data_dir(tmp_path),
     )
     release_dir = tmp_path / "releases"
     _release(release_dir, "0.2.0")
@@ -461,7 +484,7 @@ def test_api_manager_uses_the_same_resolution(
 
     manager = build_manager_from_env()
     try:
-        expected = (tmp_path / "localappdata" / "Jarvis" / "data").resolve()
+        expected = _installed_data_dir(tmp_path)
         assert manager.config.app_root == app_root.resolve()
         assert manager.config.data_dir == expected
         assert manager.data_paths()[0] == expected

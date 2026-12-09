@@ -395,6 +395,14 @@ class TestAuthEndpoints:
         monkeypatch.setattr(
             auth, "authenticate", lambda *args, **kwargs: time.sleep(3)
         )
+        # 预热：冷应用首个登录请求会堵事件循环约 8-27s（路由依赖懒构建，
+        # pydantic TypeAdapter + 插件扫描），1 秒 wait_for 定时器在此期间
+        # 无法触发，墙钟会被冷启动成本污染。先发一次真实登录（错密码，
+        # 不计入断言）把该路由的依赖构建完成，计时只量超时路径本身。
+        client.post(
+            "/v1/auth/login",
+            json={"principal": "xin.hongda", "secret": "wrong"},
+        )
         started = time.monotonic()
         response = client.post(
             "/v1/auth/login",

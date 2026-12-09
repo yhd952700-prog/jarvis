@@ -446,32 +446,54 @@ def test_twenty_concurrent_mixed_requests_ten_rounds(client):
         def flow(index: int) -> tuple:
             name = f"r{round_no}-emp{index}"
             statuses = []
-            r = c.post(
-                "/v1/employees",
-                json={"name": name, "agent_count": 1, "agent_types": ["general"]},
-                headers=headers,
+
+            def call(fn):
+                """503 IDENTITY_UNAVAILABLE 是身份 lane 池（默认 16 条）的有界
+                fail-fast：20 路并发短时超出池容量即 503 +「请稍后重试」，
+                不是丢写。中间件在 handler 之前拒收，重试不会重复执行。
+                """
+                last = None
+                for _ in range(3):
+                    last = fn()
+                    if last.status_code != 503:
+                        return last
+                    time.sleep(0.5)
+                return last
+
+            r = call(
+                lambda: c.post(
+                    "/v1/employees",
+                    json={"name": name, "agent_count": 1, "agent_types": ["general"]},
+                    headers=headers,
+                )
             )
             statuses.append(("create", r.status_code))
-            r = c.patch(
-                f"/v1/employees/{name}",
-                json={"role_description": f"第 {index} 号"},
-                headers=headers,
+            r = call(
+                lambda: c.patch(
+                    f"/v1/employees/{name}",
+                    json={"role_description": f"第 {index} 号"},
+                    headers=headers,
+                )
             )
             statuses.append(("rename", r.status_code))
-            r = c.post(
-                f"/v1/employees/{name}/probation/promote",
-                json={},
-                headers=headers,
+            r = call(
+                lambda: c.post(
+                    f"/v1/employees/{name}/probation/promote",
+                    json={},
+                    headers=headers,
+                )
             )
             statuses.append(("promote", r.status_code))
-            r = c.post(
-                "/v1/goals/assign",
-                json={"employee_name": name, "instruction": f"任务 {index}",
-                      "background": False},
-                headers=headers,
+            r = call(
+                lambda: c.post(
+                    "/v1/goals/assign",
+                    json={"employee_name": name, "instruction": f"任务 {index}",
+                          "background": False},
+                    headers=headers,
+                )
             )
             statuses.append(("assign", r.status_code))
-            r = c.delete(f"/v1/employees/{name}", headers=headers)
+            r = call(lambda: c.delete(f"/v1/employees/{name}", headers=headers))
             statuses.append(("delete", r.status_code))
             return statuses
 
