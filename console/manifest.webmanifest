@@ -46,7 +46,7 @@
     {
       "name": "总览",
       "short_name": "总览",
-      "url": "/?p=enterprise-overview",
+      "url": "/#/p/Overview",
       "icons": [
         {
           "src": "/icon-192.png",
@@ -58,7 +58,7 @@
     {
       "name": "审批中心",
       "short_name": "审批",
-      "url": "/?p=approval",
+      "url": "/#/p/approvals",
       "icons": [
         {
           "src": "/icon-192.png",
@@ -70,7 +70,7 @@
     {
       "name": "系统状态",
       "short_name": "状态",
-      "url": "/?p=status",
+      "url": "/#/p/SystemDiagnostics",
       "icons": [
         {
           "src": "/icon-192.png",

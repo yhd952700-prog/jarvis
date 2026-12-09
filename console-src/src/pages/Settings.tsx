@@ -5,8 +5,9 @@ import {TimezoneForm} from "./TimezoneForm";
 import {VaultSection} from "./VaultSection";
 export default function Settings(){
  const s=useApi("/v1/a2a/settings"); const wake=useApi("/v1/voice/wake/status"); const voice=useApi("/v1/voice/settings");
- const up=useApi("/v1/upgrade/status"); const [msg,setMsg]=React.useState("");
+ const up=useApi("/v1/upgrade/status"); const research=useApi("/v1/network/research"); const [msg,setMsg]=React.useState("");
  const post=async(label:string,path:string)=>{try{await api(path,{method:"POST",body:"{}"});setMsg(label+"已提交")}catch{setMsg(label+"未成功，请稍后重试")}};
+ const setResearch=async(enabled:boolean)=>{try{await api("/v1/network/research",{method:"PUT",body:JSON.stringify({enabled})});setMsg(enabled?"联网检索已开启":"联网检索已关闭")}catch{setMsg("联网检索未成功，请稍后重试")}};
  return <section className="wb-page wb-page-settings" data-page="Settings"><h1>系统设置</h1>
  <States loading={s.loading} error={s.error} empty={false}/><DataView data={s.data}/>
  <h2>语音对话</h2><DataView data={voice.data}/>
@@ -18,6 +19,10 @@ export default function Settings(){
  <VaultSection/>
  <section id="settings-models"><h2>模型与 Key</h2><p>在本页的模型管理中填写与更换密钥。</p></section>
  <section id="settings-usage"><h2>用量</h2><DataView data={useApi("/v1/a2a/usage/caps").data}/></section>
+ <section id="settings-research"><h2>联网检索</h2><p>开关关闭后立即生效，无需重启。开启前请先看下面的出站说明（由后端实时返回，与登记表同源）；完整出站清单见“关于与隐私”页。环境变量强制覆盖时，以环境变量为准，界面开关改了也不生效。</p>
+ {research.loading?<div className="wb-empty" role="status">正在加载…</div>:research.error?<div className="wb-notice" role="alert">{research.error}</div>:<DataView data={research.data}/>}
+ <div className="wb-page-actions"><button className="wb-primary-btn" onClick={()=>setResearch(true)}>开启联网检索</button>
+ <button className="wb-primary-btn" onClick={()=>setResearch(false)}>关闭联网检索</button><span role="status">{msg}</span></div></section>
  <h2>检查更新</h2><DataView data={up.data}/><div className="wb-page-actions"><button className="wb-primary-btn" onClick={()=>post("检查更新","/v1/upgrade/check")}>检查更新</button>
  <button className="wb-primary-btn" onClick={()=>post("保存设置","/v1/a2a/settings")}>保存设置</button><span role="status">{msg}</span></div>
  <h2>局域网与远程访问</h2><DataView data={useApi("/v1/lan-access/status").data}/><DataView data={useApi("/v1/remote-access/status").data}/>

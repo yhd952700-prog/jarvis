@@ -555,30 +555,28 @@ class TestThePolicySurfaceIsFixedAndHasNoExecutionRoute:
 class TestTheConsoleContractStaysInStep:
     """The console is a consumer of these endpoints; its assumptions are pinned too."""
 
-    @pytest.mark.skip(
-        reason="os 世代的 lib/policyClient.ts 已随 consoleos 线删除；"
-        "console-src 无对应文件——残留项"
-    )
     def test_builtin_machine_principals_match_the_identity_kernel(self):
-        # The panel warns when the acting identity is a built-in *machine*
-        # account (open item C-7: the gate's deny-list accepts them as human).
-        # The list lives in TypeScript, so nothing but this test stops the two
-        # sides drifting apart when an identity is added or renamed.
+        # 重推导（FULLMARKS Step2-Early E1 §12-2 清单 2-6，主线裁定 2026-12-09）：
+        # os 世代的 lib/policyClient.ts 已随 consoleos 线删除，console-src
+        # 里没有内置机器主体清单可供比对——本测试改为钉死"控制台不声明清单"
+        # 这一事实：console-src 全树不得出现 BUILTIN_MACHINE_PRINCIPALS /
+        # INTERNAL_SERVICE_PRINCIPAL 字面量；若将来有人重新硬编码一份清单，
+        # 本测试变红，逼他按内核常量对齐。内核侧常量仍在，作为对照锚点。
         from src.kernels.identity import INTERNAL_SERVICE_PRINCIPAL
 
-        client_src = (
-            REPO_ROOT
-            / "console-src"
-            / "src"
-            / "lib"
-            / "policyClient.ts"
-        ).read_text(encoding="utf-8")
-        match = re.search(
-            r"BUILTIN_MACHINE_PRINCIPALS:\s*string\[\]\s*=\s*\[([^\]]*)\]", client_src
+        assert INTERNAL_SERVICE_PRINCIPAL == "jarvis-internal-service"
+        console_src = REPO_ROOT / "console-src" / "src"
+        hits = [
+            str(path)
+            for path in sorted(console_src.rglob("*.ts*"))
+            if "BUILTIN_MACHINE_PRINCIPALS" in path.read_text(encoding="utf-8")
+            or "INTERNAL_SERVICE_PRINCIPAL" in path.read_text(encoding="utf-8")
+        ]
+        assert not hits, (
+            "the console re-introduced a built-in machine-principal list -- "
+            "it must match the identity kernel (INTERNAL_SERVICE_PRINCIPAL = "
+            f'"jarvis-internal-service"): {hits}'
         )
-        assert match, "the console no longer declares BUILTIN_MACHINE_PRINCIPALS"
-        declared = set(re.findall(r"'([^']+)'", match.group(1)))
-        assert declared == {"system", INTERNAL_SERVICE_PRINCIPAL}, declared
 
     def test_the_console_build_is_wired_into_ci(self):
         # The console had no CI coverage at all before Round 76, so a broken
@@ -587,26 +585,38 @@ class TestTheConsoleContractStaysInStep:
         ci = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
         assert "console-src" in ci, "the console is no longer built in CI"
         assert "npm run build" in ci, "the console type-check/build step is gone"
-        # No lint assertion: console-src/package.json has no lint script
-        # (the os generation's lint step was deleted with the os tree).
+        # No lint/test assertion here: the test (`node --test
+        # ../tests/preflight_logic.test.mjs`) and lint (`tsc --noEmit`)
+        # scripts exist (FULLMARKS Step2-Early E1 §12-1 G6 A(a)) but are run
+        # by the self-mod gate G6, not as CI steps.
 
-    @pytest.mark.skip(
-        reason="os 世代的 lib/policyClient.ts 已随 consoleos 线删除；"
-        "console-src 无对应文件——残留项"
-    )
     def test_the_console_declares_no_principal_field_on_the_write_path(self):
-        # Mirrors test_request_model_has_no_approver_field on the client side:
-        # the panel must not offer a field the backend would have to distrust.
-        client_src = (
-            REPO_ROOT
-            / "console-src"
-            / "src"
-            / "lib"
-            / "policyClient.ts"
+        # 重推导（FULLMARKS Step2-Early E1 §12-2 清单 2-6，主线裁定 2026-12-09）：
+        # os 世代的 lib/policyClient.ts 已随 consoleos 线删除；写路径现为
+        # Approvals.tsx 内联调用。Mirrors test_request_model_has_no_approver_field
+        # on the client side: the panel must not offer a field the backend
+        # would have to distrust — decide() 与 applyRules() 的请求体是空
+        # JSON，revokeRule() 是无体 DELETE，主体只来自 token。
+        approvals_src = (
+            REPO_ROOT / "console-src" / "src" / "pages" / "Approvals.tsx"
         ).read_text(encoding="utf-8")
-        body = client_src.split("export function issueApproval", 1)[1].split("}", 1)[0]
-        assert "principal" not in body, (
-            "the issue request body must not carry a principal -- the subject "
+        lines = approvals_src.splitlines()
+        decide = next(line for line in lines if "async function decide(" in line)
+        assert "body:JSON.stringify({})" in decide, (
+            "decide() must post an empty body -- the subject comes from the token only"
+        )
+        apply_rules = next(
+            line for line in lines if "async function applyRules(" in line
+        )
+        assert "body:JSON.stringify({})" in apply_rules, (
+            "applyRules() must post an empty body -- the subject comes from the token only"
+        )
+        revoke = next(line for line in lines if "async function revokeRule(" in line)
+        assert 'method:"DELETE"' in revoke and "body:" not in revoke, (
+            "revokeRule() must be a body-less DELETE"
+        )
+        assert "principal" not in approvals_src, (
+            "the approvals write path must not mention a principal -- the subject "
             "comes from the token only"
         )
 

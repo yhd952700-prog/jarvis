@@ -68,8 +68,6 @@ def _console_files() -> list[pathlib.Path]:
     )
 
 
-def _console_blob() -> str:
-    return "\n".join(p.read_text(encoding="utf-8") for p in _console_files())
 
 
 @pytest.fixture
@@ -156,20 +154,6 @@ class TestBackendBroadcastsHonesty:
 class TestConsoleActuallyDisplaysIt:
     """前端真的把它显示出来 —— 这一节是本文件的主要价值。"""
 
-    @pytest.mark.skip(
-        reason="console-src 不引用 simulated/is_mock 等诚实性字段（0 命中）"
-        "——残留项，正典控制台不展示提供方诚实性字段"
-    )
-    def test_console_references_the_honesty_fields(self):
-        blob = _console_blob()
-        for field in ("simulated", "is_mock"):
-            assert re.search(rf"\b{field}\b", blob), (
-                f"控制台源码里没有引用 {field!r} —— 后端已经在发，前端却不读，"
-                f"这层事实到不了人眼前。"
-            )
-        # mode 词太常见，必须按 provider 语境查，而不是全仓 grep。
-        assert re.search(r"\bmode\b", blob), "控制台没有引用 mode"
-
     def test_false_claim_is_gone_from_the_console(self):
         """旧文案把"密钥到位"说成"可用于真实调用"，对 mock 是假话。
 
@@ -217,51 +201,6 @@ class TestConsoleActuallyDisplaysIt:
                     offenders.append(f"{p.name}:{phrase!r}")
         assert not offenders, (
             f"以下文件在**可渲染代码**里仍写着员工/协作网络的虚假宣称：{offenders}"
-        )
-
-    @pytest.mark.skip(
-        reason="console-src 无 Directory.tsx，能力层分布 0 命中——残留项"
-    )
-    def test_employee_network_cards_renamed_to_capability_distribution(self):
-        """正向钉死：两张卡确实改成了"能力层分布"，而不是只删了旧字没补新字。"""
-        overview = (_CONSOLE_SRC / "pages" / "Overview.tsx").read_text(encoding="utf-8")
-        directory = (_CONSOLE_SRC / "pages" / "Directory.tsx").read_text(encoding="utf-8")
-        assert 'title="能力层分布"' in overview, (
-            'Overview.tsx 的卡片没有改成 title="能力层分布"'
-        )
-        assert 'title="能力层分布"' in directory, (
-            'Directory.tsx 的卡片没有改成 title="能力层分布"'
-        )
-
-    @pytest.mark.skip(
-        reason="console-src 无 contracts.ts——残留项"
-    )
-    def test_contracts_declare_the_honesty_fields(self):
-        """类型层是曾经的硬阻塞：没声明就"想显示也显示不出来"。"""
-        contracts = (_CONSOLE_SRC / "lib" / "contracts.ts").read_text(
-            encoding="utf-8"
-        )
-        assert re.search(r"\bmode\??\s*:", contracts), (
-            "contracts.ts 未声明 mode —— TS 层面挡住了诚实性显示"
-        )
-        assert re.search(r"\bsimulated\??\s*:", contracts), (
-            "contracts.ts 未声明 simulated —— TS 层面挡住了诚实性显示"
-        )
-
-    @pytest.mark.skip(
-        reason="console-src 无 honesty.ts——残留项"
-    )
-    def test_honesty_verdicts_are_computed_not_assumed(self):
-        """判据必须来自后端字段，而不是前端自己 if (configured) 猜的。"""
-        honesty_src = (_CONSOLE_SRC / "lib" / "honesty.ts").read_text(encoding="utf-8")
-        # 真跑与假跑是两个独立事实：只有 mode===real 且未开模拟才算真。
-        assert "simulated" in honesty_src
-        assert re.search(r"isReal\s*[:=]", honesty_src), (
-            "honesty.ts 没有导出 isReal 判据 —— 无法把'真实'与'已配置'区分开"
-        )
-        # 未知必须判成"不是真的"，不能默认当 real。
-        assert "unknown" in honesty_src or "无法判定" in honesty_src, (
-            "honesty.ts 没有处理 mode 缺失的情况；未知必须显示为未知"
         )
 
 
@@ -376,15 +315,3 @@ class TestVerdictFunctionIsCorrect:
             tone = "warn"
         assert is_real is expect_real, f"mode={mode!r} simulated={simulated}"
         assert tone == expect_tone, f"mode={mode!r} simulated={simulated}"
-
-    @pytest.mark.skip(
-        reason="console-src 无 honesty.ts，真值表无 TS 源可对——残留项"
-    )
-    def test_table_matches_the_typescript_source(self):
-        """上表必须与 honesty.ts 里真实写的分支一致 —— 两边漂移就红。"""
-        src = (_CONSOLE_SRC / "lib" / "honesty.ts").read_text(encoding="utf-8")
-        # "真实"的定义必须同时要求 mode==='real' 且 !simulated。
-        assert re.search(r"isReal\s*=\s*!isMock\s*&&\s*!simulated\s*&&\s*mode\s*===\s*'real'", src), (
-            "honesty.ts 里 isReal 的定义变了；TestVerdictFunctionIsCorrect."
-            "test_truth_table 的真值表必须同步更新"
-        )

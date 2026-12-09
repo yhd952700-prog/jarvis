@@ -170,7 +170,13 @@ PROBE = r"""
     const l1 = lum(a), l2 = lum(b);
     return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
   };
-  const theme = document.documentElement.dataset.theme;
+  // 注（Step2-Early E1，2026-12-09 本地实跑发现）：console-src 从不给
+  // <html> 写 data-theme/data-mode（主题只切 body 的 jf-on class，
+  // 见 src/api.ts setTheme），dataset.theme 恒为 undefined，JSON 会丢掉
+  // 该键，run() 的 data["theme"] 即 KeyError —— 脚本按原样一次也跑不完。
+  // 此处按同一规则推导：jf-on 在即 future，否则 classic；mode 无对应
+  // 的 DOM 事实时保留 null（键仍在，不再丢键）。
+  const theme = document.documentElement.dataset.theme || (document.body.classList.contains('jf-on') ? 'future' : 'classic');
   const fallback = theme === 'light' ? [255, 255, 255, 1] : [5, 9, 18, 1];
 
   const effectiveBg = (el) => {
@@ -238,7 +244,7 @@ PROBE = r"""
     });
   }
   return {
-    mode: document.documentElement.dataset.mode,
+    mode: document.documentElement.dataset.mode || null,
     theme,
     page: (location.hash.match(/#\/p\/([A-Za-z0-9-]+)/) || [null, 'workbench'])[1],
     samples,
@@ -308,7 +314,13 @@ async def run() -> int:
             await asyncio.sleep(2.5)
             if await evaluate(ws, "!!document.querySelector('#login-principal')"):
                 await evaluate(ws, LOGIN % (json.dumps(PRINCIPAL), json.dumps(SECRET)))
-                await asyncio.sleep(3.0)
+                # 登录涉及 bcrypt 校验，慢主机上一次可达十余秒（本地实测
+                # 12–14s）：轮询等登录表单消失，最长 30 秒；快机器一次
+                # 通过即继续，不拖慢 CI。原固定 3.0s 在慢主机上必判未登录。
+                for _ in range(30):
+                    await asyncio.sleep(1.0)
+                    if not await evaluate(ws, "!!document.querySelector('#login-principal')"):
+                        break
             # 首启向导（.wb-wizard）挡在页面之前时先点「完成，进入工作台」。
             if await evaluate(ws, "!!document.querySelector('.wb-wizard')"):
                 await evaluate(ws, "(()=>{const b=[...document.querySelectorAll('.wb-wizard-card button.wb-primary-btn')].find(x=>x.textContent.includes('完成'));if(b)b.click();return !!b})()")
@@ -433,8 +445,11 @@ def find_chromium() -> Path | None:
 
 
 def reachable(url: str) -> bool:
+    # 注（Step2-Early E1，2026-12-09 本地实跑）：1.5 核共享主机高负载时
+    # /v1/health 一次可达约 9 秒（P99 告警曾报 22.9 秒），原 4 秒超时会把
+    # 活服务误判为不可达；放宽到 30 秒，只影响存活探针，不影响审计判定。
     try:
-        with urllib.request.urlopen(url.rstrip("/") + "/v1/health", timeout=4) as r:
+        with urllib.request.urlopen(url.rstrip("/") + "/v1/health", timeout=30) as r:
             return r.status < 500
     except Exception:  # noqa: BLE001
         return False

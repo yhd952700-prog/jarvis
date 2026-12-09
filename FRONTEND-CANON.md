@@ -21,6 +21,11 @@
   之前）与仓库外证据快照（`upgrade3-evidence/s3-a3-final/console-wb-dist-snapshot.tar.gz`），
   随时可回滚；A3 回植 2 项丢失件（首启时区向导、导出确认范围文案）已随
   新源码落地，销账见本文件第 4 节 A3 条目与《JARVIS-第三季-A3报告》。
+- **ViewAs 只读视角是后端能力、控制台无入口**：`X-Jarvis-View-As` 头只
+  在直接调接口时生效（见 `src/gateway/view_as.py`）；console-src 无
+  ViewAs 开关 UI，`src/auth.ts` 的 `authHeaders` 不带该头（FULLMARKS
+  Step2-Early E1 §12-4 定版，2026-12-09）。控制台要提供视角切换，须
+  另起前端入口工作，不在本条口径内默示已支持。
 
 ## 2. 护栏（机器检查：`scripts/check_frontend_guardrails.py`）
 
@@ -48,6 +53,20 @@
    只刷新指纹/文件数/built_at），最后重跑第 1 项。
 
 ## 4. dist 变更账（护栏 4 留痕）
+
+### 2026-12-09 · FULLMARKS Step2-Early E1 §12-3 · 正典 manifest 快捷方式改指 hash 路由 + 重签
+
+- **来源**：主线裁定（2026-12-09）：consoleos §12-3，manifest 三条快捷方式仍是 os
+  世代 `?p=` URL，console-src 只读 hash 路由，点开全部落到默认页工作台。
+- **变更**：只改 `console/manifest.webmanifest` 三条 shortcut url——总览
+  `/?p=enterprise-overview` → `/#/p/Overview`、审批中心 `/?p=approval` →
+  `/#/p/approvals`、系统状态 `/?p=status` → `/#/p/SystemDiagnostics`；其余字段、
+  icons、start_url、scope、display 均不动；未从 console-src 重建 dist。
+- **签章**：随变更重签（64 文件，指纹 `aa6bc9160151bc47323d07d066989b7e7648fce76b55e93e57d739394c6b2170`，
+  原 `6fb16df1b71446c39a7a6b0dd2a39f324cb853535626e27f0a6b8e86d31818ff`）；`api_contract=1`、
+  `frontend_version=0.6.0-a3` 沿用原值，只刷新指纹/文件数/built_at。
+- **验证**：`tests/test_console_single_port.py::TestManifestCannotPointAtAPageThatDoesNotExist`
+  2 个 skip 已取消并回归通过；护栏五项全 PASS（见 E1 裁定执行收口笔记）。
 
 ### 2026-11-18 · 第二季 V4 · 剔除 26 个 os 世代孤儿 chunk + 签章对账
 

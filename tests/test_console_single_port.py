@@ -519,11 +519,6 @@ class TestPwaAssetsAreServable:
         assert "viewport-fit=cover" in html, "缺少 viewport-fit=cover，安全区不生效"
 
 
-@pytest.mark.skip(
-    reason="正典 manifest 的 shortcuts 仍是 os 世代 `?p=` URL（enterprise-overview / "
-    "approval / status），在 console-src 的 registry（31 个 `#/p/<id>` hash 路由页）"
-    "中不存在；修 manifest 会改 console/ 指纹，属主线裁定事项——残留项"
-)
 class TestManifestCannotPointAtAPageThatDoesNotExist:
     """装成应用之后没有地址栏，shortcuts 是进入某一页的唯一方式。
 

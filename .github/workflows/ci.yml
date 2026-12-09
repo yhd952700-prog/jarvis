@@ -1392,12 +1392,15 @@ jobs:
         working-directory: console-src
         run: node scripts/stage.mjs
 
-      # No lint step: console-src/package.json has no lint script (the os
-      # generation's oxlint config was deleted with the os tree).
-      # No vitest step: console-src/package.json has no test script (the os
-      # generation's 52 files / 566 vitest tests were deleted with the os
-      # tree; the two salvaged pure modules are covered by
-      # tests/preflight_logic.test.mjs and tests/gateway/test_login_page_copy.py).
+      # No lint step in CI: console-src/package.json has a lint script
+      # (`tsc --noEmit`, FULLMARKS Step2-Early E1 §12-1 G6 A(a)) but it is
+      # run by the self-mod gate G6, not as a CI step.
+      # No vitest step: the os generation's 52 files / 566 vitest tests were
+      # deleted with the os tree; console-src/package.json has a test script
+      # (`node --test ../tests/preflight_logic.test.mjs`, E1 §12-1 G6 A(a),
+      # run by gate G6, not as a CI step) covering the two salvaged pure
+      # modules (see tests/preflight_logic.test.mjs and
+      # tests/gateway/test_login_page_copy.py).
 
       # The frozen os-generation console source must stay deleted, and no
       # build/packaging script may reference it again.
