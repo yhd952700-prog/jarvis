@@ -61,8 +61,25 @@ Bot 的耳朵和嘴都在本机跑：音频文件 -> 文字（faster-whisper 离
 - 云端 provider（OpenAI 兼容的 `/audio/transcriptions` 与
   `/audio/speech`）已留位置：显式配置 `JARVIS_VOICE_OPENAI_BASE_URL` +
   `JARVIS_VOICE_OPENAI_KEY` 才启用，Key 只从环境变量读、绝不进日志。
+- **云端 TTS 成本上限（英文合成的接通条件）**：云端合成按字符计价，
+  价目以 OpenAI 官方定价页为准（2026-12-08 实查：`tts-1` $15 / 100 万
+  字符、`tts-1-hd` $30 / 100 万字符；未知模型按最高已知字符价保守估算）。
+  每次调用前先算预估成本并报在结果里（`estimated_cost_usd`，网关走
+  `X-Estimated-Cost-USD` 响应头、Bot 工具走返回字段、状态走
+  `GET /v1/voice/status` 的 `tts.cost`）；当日 / 当月已花 + 本次预估超
+  上限即显性拒绝（网关 429、工具 `budget_exceeded`），调用前拦住、
+  不发请求、不花钱。默认上限极低：**日 $1 / 月 $5**（环境变量
+  `JARVIS_VOICE_TTS_DAILY_CAP_USD` / `JARVIS_VOICE_TTS_MONTHLY_CAP_USD`
+  可调，非法值回落到默认值，绝不因配错而放开）。成功调用的预估成本
+  记进台账 `<数据目录>/voice/cloud_tts_spend.json`（UTC 日/月汇总）。
+  注意：OpenAI 废弃页把 tts-1 系标为 2027-01-06 停用，换模型时须重核
+  价目再改 `src/voice/providers.py` 的价目表。
 
 ## 烟测
 
 `tests/test_voice_tools.py`：注册/分档、诚实失败（缺文件/不支持的后缀/
 空文字/出目录写）、中文闭环（TTS 合成 -> wav -> STT 转写，文字对得上）。
+
+`tests/test_voice_tts_cost_cap.py`（云端 TTS 成本上限）：价目估算
+（tts-1 / tts-1-hd / 未知模型保守价）、日/月上限拒绝（拒绝前不发请求）、
+成功记账与状态上报、网关 429 与响应头成本字段、Bot 工具 `budget_exceeded`。

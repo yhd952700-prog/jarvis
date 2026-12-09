@@ -1,9 +1,9 @@
 """媒体工具烟测（能力阶段，宪章决定 ④ 第四项）。
 
 覆盖：程序化渲染确定性、出图 auto fallback、显式 out_path 越界拒绝、
-Pollinations 实测（不可达则 skip）、ffmpeg 推镜成片验时长、云端视频
-缺 Key 报错、工具注册与分档。conftest 把 JARVIS_DATA_DIR 指到
-tmp_path/data（测试隔离），出图/出视频都落临时数据目录。
+Pollinations 实测（不可达则 skip）、ffmpeg 推镜成片验时长、注册表只含
+三条真实引擎（云端文生视频已删，无此入口）、工具注册与分档。conftest
+把 JARVIS_DATA_DIR 指到 tmp_path/data（测试隔离），出图/出视频都落临时数据目录。
 """
 
 from __future__ import annotations
@@ -17,9 +17,9 @@ from PIL import Image
 
 from src.ai.tools.media_tools import image_generate, video_generate
 from src.ai.tools.plugin_tools import PLUGIN_TOOL_CATALOG, build_plugin_tools
-from src.common.engines import EngineUnavailableError
 from src.gateway.chat_tool_settings import CHAT_TOOL_GRADES
-from src.media.providers import generate_image, generate_video_cloud, list_providers
+from src.media import providers as media_providers
+from src.media.providers import generate_image, list_providers
 from src.media.video import image_to_video
 
 
@@ -112,21 +112,25 @@ def test_video_generate_needs_prompt_or_image():
     assert result["success"] is False
 
 
-def test_cloud_video_needs_key():
-    with pytest.raises(EngineUnavailableError) as excinfo:
-        generate_video_cloud("runway", "a cat walking")
-    assert "Key" in str(excinfo.value.detail)
-    assert "$0.05" in str(excinfo.value.detail) or "0.05" in str(excinfo.value.detail)
-    with pytest.raises(ValueError):
-        generate_video_cloud("nope", "a cat")
+def test_cloud_video_entry_is_gone():
+    """云端文生视频已删（Phase 4 stubs 线）：入口不存在，注册表无云端行。
+
+    不留“配个 Key 就能用”的壳：函数、价目表、注册表行三处全无；要真文生
+    视频等主线另行立项接通 + 成本上限。
+    """
+    assert not hasattr(media_providers, "generate_video_cloud")
+    assert not hasattr(media_providers, "CLOUD_VIDEO_OPTIONS")
+    assert not hasattr(media_providers, "CloudVideoOption")
+    with pytest.raises(ImportError):
+        from src.media.providers import generate_video_cloud  # noqa: F401
 
 
-def test_providers_registry_lists_all_engines():
-    names = {row["name"] for row in list_providers()}
-    assert {"pollinations", "procedural", "kenburns"} <= names
-    cloud = {row["name"]: row for row in list_providers() if row["kind"] == "video"}
-    assert cloud["cloud:runway"]["status"] == "not_configured"
-    assert cloud["cloud:luma"]["status"] == "not_configured"
+def test_providers_registry_lists_only_real_engines():
+    rows = list_providers()
+    names = {row["name"] for row in rows}
+    assert names == {"pollinations", "procedural", "kenburns"}
+    assert not any(name.startswith("cloud:") for name in names)
+    assert all(row["status"] == "available" for row in rows)
 
 
 def test_media_tools_wired():

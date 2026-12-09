@@ -9,8 +9,10 @@
 
 视频：
 - 图片转视频走 ``src/media/video.py`` 的 ffmpeg Ken Burns，本机实跑。
-- 文生视频（Runway Gen-4 / Luma Ray）只有接口位置：``generate_video_cloud``
-  在无 Key 时报 503 + 价目，不花钱、不编视频。
+- 文生视频（云端逐帧生成，Runway / Luma）：**未提供**。本项只有过
+  接口位置 + 价目表（Phase 4 stubs 线已删：无接通、无成本上限、
+  Hughes 未裁定开户/充值，不留“配个 Key 就能用”的壳）。
+  要真文生视频等主线另行立项接通；当前可用本机 Ken Burns 图片转视频。
 """
 
 from __future__ import annotations
@@ -22,14 +24,14 @@ import os
 import random
 import time
 import urllib.parse
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import httpx
 from PIL import Image, ImageDraw, ImageFont
 
-from src.common.engines import EngineUnavailableError, data_dir
+from src.common.engines import data_dir
 
 POLLINATIONS_URL = "https://image.pollinations.ai/prompt/{prompt}"
 POLLINATIONS_TIMEOUT = 120.0
@@ -51,38 +53,13 @@ class MediaImage:
     note: str = ""
 
 
-@dataclass
-class CloudVideoOption:
-    """一个云端文生视频选项（只做到接口位置 + 价目，不调用）。"""
-
-    provider: str
-    model: str
-    price_note: str
-    key_env: str
-    doc_url: str
-
-
-CLOUD_VIDEO_OPTIONS: List[CloudVideoOption] = [
-    CloudVideoOption(
-        provider="runway",
-        model="Gen-4 Turbo（图生视频）/ Gen-4.5（文生视频）",
-        price_note="API 约 $0.05/秒（Turbo，5 秒约 $0.25）/ $0.12/秒（Gen-4.5，5 秒约 $0.60）；首次充值最低 $10；以官网为准",
-        key_env="RUNWAY_API_KEY",
-        doc_url="https://dev.runwayml.com/",
-    ),
-    CloudVideoOption(
-        provider="luma",
-        model="Ray3.2（文生视频 / 图生视频）",
-        price_note="Build 按量约 $0.15 / $0.30 / $1.20 一条 5 秒（540p / 720p / 1080p）；以官网为准",
-        key_env="LUMA_API_KEY",
-        doc_url="https://lumalabs.ai/api",
-    ),
-]
-
-
 def list_providers() -> List[Dict[str, Any]]:
-    """注册表快照：每条引擎的名称、种类、是否免费、是否需 Key、当前状态。"""
-    rows: List[Dict[str, Any]] = [
+    """注册表快照：每条引擎的名称、种类、是否免费、是否需 Key、当前状态。
+
+    只列真实可用的三条（出图两条 + 推镜视频一条）；云端文生视频未提供，
+    不在此表里占位（Phase 4 stubs 线已删 cloud:runway / cloud:luma 行）。
+    """
+    return [
         {
             "name": "pollinations",
             "kind": "image",
@@ -108,18 +85,6 @@ def list_providers() -> List[Dict[str, Any]]:
             "note": "本机 ffmpeg 图片转视频（Ken Burns 推镜）",
         },
     ]
-    for opt in CLOUD_VIDEO_OPTIONS:
-        rows.append(
-            {
-                "name": f"cloud:{opt.provider}",
-                "kind": "video",
-                "free": False,
-                "needs_key": True,
-                "status": "not_configured",
-                "note": f"{opt.model}；{opt.price_note}；需 {opt.key_env}",
-            }
-        )
-    return rows
 
 
 def media_out_dir(kind: str) -> Path:
@@ -381,42 +346,9 @@ def generate_image(
         return result
 
 
-def generate_video_cloud(
-    provider: str,
-    prompt: str,
-    api_key: Optional[str] = None,
-    duration: int = 5,
-) -> None:
-    """文生视频云端接口位置（未接 Key 不调用、不花钱）。
-
-    有 Key 也暂不调用：具体调用待主线裁定后另接。本函数只负责把价目与
-    缺 Key 的事实说清楚，绝不返回一段假视频。
-    """
-    want = (provider or "").strip().lower()
-    options = {opt.provider: opt for opt in CLOUD_VIDEO_OPTIONS}
-    if want not in options:
-        known = "、".join(sorted(options))
-        raise ValueError(f"未知云端视频商：{provider!r}（可用 {known}）。")
-    opt = options[want]
-    if not (prompt or "").strip():
-        raise ValueError("提示词为空，出不了视频。")
-    if not api_key:
-        raise EngineUnavailableError(
-            detail=f"文生视频（{opt.provider} {opt.model}）未接 Key：{opt.price_note}。",
-            install_hint=f"在 Vault 配 {opt.key_env} 后由主线裁定接入；文档见 {opt.doc_url}",
-        )
-    raise EngineUnavailableError(
-        detail=f"文生视频（{opt.provider}）接口位置已留，调用尚未接入：{opt.price_note}。",
-        install_hint="待主线裁定后接入；当前可用本机 Ken Burns 图片转视频。",
-    )
-
-
 __all__ = [
-    "CLOUD_VIDEO_OPTIONS",
-    "CloudVideoOption",
     "MediaImage",
     "generate_image",
-    "generate_video_cloud",
     "list_providers",
     "media_out_dir",
 ]

@@ -1,10 +1,14 @@
 """DeepSearch 多轮研究烟测（能力阶段，宪章决定 ④ 第七项）。
 
-全部 fixture 驱动：注入的 search/read/x 函数只返回本地数据，不碰外网、
-不花钱。默认路径（真实 web_search / 真浏览器 / 真 X）不在本文件里调用。
+全部 fixture 驱动：注入的 search/read 函数只返回本地数据，不碰外网、
+不花钱。默认路径（真实 web_search / 真浏览器）不在本文件里调用；
+X 实时未提供（Phase 4 stubs 线已删 X 腿与 include_x 入口），本文件
+不再注入 x 函数，报告恒为 x_status=skipped、费用 0.0。
 """
 
 from __future__ import annotations
+
+import pytest
 
 from src.ai import deep_research
 from src.ai.deep_research import DeepResearchReport, decompose, format_report, run
@@ -41,26 +45,6 @@ def fixture_search(query, limit=6):
 
 def fixture_read(url):
     return {"text": f"全文内容：{url} 的详细正文，足够长以证明深读发生。", "url": url}
-
-
-def fixture_x_ok(query, max_results=5):
-    return {
-        "success": True,
-        "status": "ok",
-        "estimated_cost_usd": 0.01,
-        "posts": [
-            {
-                "url": "https://x.com/solar_daily/status/123",
-                "text": "Solar is now the cheapest new power in many markets.",
-                "created_at": "2026-12-03T10:00:00Z",
-                "live": True,
-            }
-        ],
-    }
-
-
-def fixture_x_not_configured(query, max_results=5):
-    return {"success": False, "status": "not_configured", "error": "未配置 X 凭证"}
 
 
 def test_decompose_heuristic_and_explicit():
@@ -109,7 +93,7 @@ def test_two_round_flow_with_fixtures():
     md = format_report(report)
     assert "https://example.com/solar" in md
     assert "## 未确认项" in md
-    assert "X 状态 skipped" in md
+    assert "X 实时未提供" in md
 
 
 def test_dedupe_across_rounds():
@@ -126,33 +110,26 @@ def test_dedupe_across_rounds():
     assert seen["n"] >= 2  # R1 + R2 都跑了
 
 
-def test_x_opt_in_ok_merges_posts_and_cost():
+def test_x_leg_is_gone_not_provided():
+    """X 腿已删（Phase 4 stubs 线）：run() 不接受 include_x / x_fn，
+    报告恒为 x_status=skipped、费用 0.0，来源里绝无 x.com。"""
+    with pytest.raises(TypeError):
+        run(
+            QUESTION,
+            include_x=True,
+            search_fn=fixture_search,
+            read_fn=fixture_read,
+        )
     report = run(
         QUESTION,
-        include_x=True,
         search_fn=fixture_search,
         read_fn=fixture_read,
-        x_fn=fixture_x_ok,
     )
     assert report.ok is True
-    assert report.x_status == "ok"
-    assert report.estimated_cost_usd == 0.01
-    kinds = {s["url"]: s["kind"] for s in report.sources}
-    assert kinds["https://x.com/solar_daily/status/123"] == "x"
-
-
-def test_x_not_configured_skips_gracefully():
-    report = run(
-        QUESTION,
-        include_x=True,
-        search_fn=fixture_search,
-        read_fn=fixture_read,
-        x_fn=fixture_x_not_configured,
-    )
-    assert report.ok is True  # web 腿有来源，整轮不失败
-    assert report.x_status == "not_configured"
+    assert report.x_status == "skipped"
     assert report.estimated_cost_usd == 0.0
-    assert any("X 实时未接通" in u for u in report.unconfirmed)
+    assert all("x.com" not in s["url"] for s in report.sources)
+    assert "X 实时未提供" in format_report(report)
 
 
 def test_no_sources_honest_failure():

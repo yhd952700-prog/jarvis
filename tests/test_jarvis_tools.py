@@ -120,11 +120,10 @@ def test_make_tools_full_set_is_exact_with_disabled_included():
         # 能力阶段（宪章决定 ④ 第四项）新增：媒体（B 档默认关 2 个；
         # 出图 Pollinations 免费免 Key、视频本机 ffmpeg 推镜）。
         "image_generate", "video_generate",
-        # 能力阶段（宪章决定 ④ 第六项）新增：X 实时只读（B 档默认关 2 个；
-        # 关键词搜近期帖子、指定账号时间线；无凭证诚实报 not_configured）。
-        "x_search_recent", "x_user_timeline",
+        # 能力阶段（宪章决定 ④ 第六项）X 实时：未提供（Phase 4 stubs 线
+        # 已撤注册，工具层回 not_available）；此处不再列出。
         # 能力阶段（宪章决定 ④ 第七项）新增：DeepSearch 多轮研究（B 档默认关 1 个；
-        # 拆子问题 → 多轮搜 + 深读 → 带来源引用的报告；X 默认不启用）。
+        # 拆子问题 → 多轮搜 + 深读 → 带来源引用的报告；X 实时未提供）。
         "deep_research",
     }
     assert {t.name for t in tools} == expected

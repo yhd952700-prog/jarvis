@@ -10,12 +10,11 @@
 ================  ==============================================
 
 诚实边界（不假装）：
-- 编排器在 ``src/ai/deep_research.py``：三条腿全是已合线的现成能力
-  （web_search 免 Key 三源 / 真浏览器深读 / X 实时 opt-in），不另造搜索。
-- X 默认不启用；开启且无凭证时记 ``not_configured``、不让整轮失败，
-  费用累进 ``estimated_cost_usd``。
+- 编排器在 ``src/ai/deep_research.py``：两条腿全是已合线的现成能力
+  （web_search 免 Key 三源 / 真浏览器深读），不另造搜索；X 实时未提供，
+  不含 X 腿。
 - 零来源时 ``success`` 为 False（``no_sources``），但 trace 照常返回。
-- fixture 只存在于测试里（注入的 ``_search`` / ``_read`` / ``_x``）；
+- fixture 只存在于测试里（注入的 ``_search`` / ``_read``）；
   默认路径一律走真实服务。
 """
 
@@ -31,11 +30,9 @@ def deep_research(
     question: str = "",
     sub_questions: Optional[List[str]] = None,
     max_rounds: int = 2,
-    include_x: bool = False,
     max_results: int = 6,
     _search: Any = None,
     _read: Any = None,
-    _x: Any = None,
     **kwargs: Any,
 ) -> Dict[str, Any]:
     """多轮研究：给一个问题，出带来源引用的结构化报告 + Markdown。"""
@@ -58,11 +55,9 @@ def deep_research(
         q,
         sub_questions=sub_questions,
         max_rounds=rounds,
-        include_x=bool(include_x),
         max_results=limit,
         search_fn=_search,
         read_fn=_read,
-        x_fn=_x,
     )
     out: Dict[str, Any] = {
         "success": report.ok,

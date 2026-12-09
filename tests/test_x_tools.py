@@ -1,9 +1,15 @@
 """X 实时工具烟测（能力阶段，宪章决定 ④ 第六项）。
 
-全部用 ``httpx.MockTransport`` 喂 canned X API v2 响应，**不碰外网、
+客户端部分（``src/x/client.py``，未暴露的库代码）全部用
+``httpx.MockTransport`` 喂 canned X API v2 响应，**不碰外网、
 不碰真实 X 账号**。生产代码里没有任何 fixture；这里的 canned 数据只
-用来验证解析、计费与诚实失败路径。live 未接通（无凭证），本文件不
-冒充实时数据——见 docs/X.md 的「未接通 live」声明。
+用来验证解析、计费与诚实失败路径。
+
+工具层与接线部分（Phase 4 stubs 线新契约）：X 实时**未提供**——
+须走 X 官方 API（pay-per-use，无免费层），开户/充值待 Hughes 裁定，
+本线不替他决定。两件工具一律回 ``not_available``（带凭证的注入客户
+端也不调用），``PLUGIN_TOOL_CATALOG`` / ``build_plugin_tools()`` /
+``CHAT_TOOL_GRADES`` 里均无 ``jarvis.x.*``。见 docs/X.md。
 """
 
 from __future__ import annotations
@@ -199,82 +205,63 @@ def test_from_env_missing_raises_not_configured(monkeypatch):
 
 
 # ----------------------------------------------------------------------
-# 工具层：成功与 not_configured
+# 工具层：未提供，一律 not_available（不发请求、不花钱、不编数据）
 # ----------------------------------------------------------------------
-def test_tool_search_recent_success():
+def test_tool_search_recent_not_available():
     out = x_tools.x_search_recent("jarvis", _client=_client())
-    assert out["success"] is True
-    assert out["status"] == "ok" and out["live"] is True
-    assert out["count"] == 2 and out["query"] == "jarvis"
-    assert out["estimated_cost_usd"] == pytest.approx(0.01)
-    assert out["posts"][0]["url"] == "https://x.com/alice/status/111"
+    assert out["success"] is False
+    assert out["status"] == "not_available"
+    assert "未提供" in out["error"]
 
 
-def test_tool_search_recent_not_configured(monkeypatch):
+def test_tool_search_recent_not_available_without_credentials(monkeypatch):
     monkeypatch.delenv("JARVIS_X_BEARER_TOKEN", raising=False)
     monkeypatch.delenv("X_BEARER_TOKEN", raising=False)
     out = x_tools.x_search_recent("jarvis")
     assert out["success"] is False
-    assert out["status"] == "not_configured"
-    assert "JARVIS_X_BEARER_TOKEN" in out["error"]
+    assert out["status"] == "not_available"
 
 
-def test_tool_user_timeline_success():
+def test_tool_user_timeline_not_available():
     out = x_tools.x_user_timeline("alice", _client=_client())
-    assert out["success"] is True
-    assert out["count"] == 1 and out["username"] == "alice"
-    assert out["estimated_cost_usd"] == pytest.approx(0.015)
+    assert out["success"] is False
+    assert out["status"] == "not_available"
+    assert "未提供" in out["error"]
 
 
-def test_tool_user_timeline_not_configured(monkeypatch):
+def test_tool_user_timeline_not_available_without_credentials(monkeypatch):
     monkeypatch.delenv("JARVIS_X_BEARER_TOKEN", raising=False)
     monkeypatch.delenv("X_BEARER_TOKEN", raising=False)
     out = x_tools.x_user_timeline("alice")
     assert out["success"] is False
-    assert out["status"] == "not_configured"
+    assert out["status"] == "not_available"
+
+
+def test_tool_calls_make_no_http_even_with_client():
+    """带凭证的注入客户端也不调用：not_available 在发请求前就返回。"""
+    transport = _CountingTransport(_handler)
+    client = XClient("test-token", transport=transport)
+    x_tools.x_search_recent("jarvis", _client=client)
+    x_tools.x_user_timeline("alice", _client=client)
+    assert transport.calls == 0
 
 
 # ----------------------------------------------------------------------
-# 接线：插件工具表 / 分档表 / 注册表执行路径
+# 接线：插件工具表 / 分档表里均无 X 工具（已撤注册）
 # ----------------------------------------------------------------------
-def test_build_plugin_tools_exposes_x_tools():
+def test_build_plugin_tools_exposes_no_x_tools():
     from src.ai.tools import plugin_tools
 
     names = {entry["name"] for entry in plugin_tools.PLUGIN_TOOL_CATALOG}
-    assert "x_search_recent" in names
-    assert "x_user_timeline" in names
+    assert "x_search_recent" not in names
+    assert "x_user_timeline" not in names
     built = {tool.name for tool in plugin_tools.build_plugin_tools()}
-    assert "x_search_recent" in built
-    assert "x_user_timeline" in built
+    assert "x_search_recent" not in built
+    assert "x_user_timeline" not in built
 
 
-def test_chat_grades_cover_x_tools():
+def test_chat_grades_cover_no_x_tools():
     from src.gateway.chat_tool_settings import CHAT_TOOL_GRADES
 
-    for tool_id in ("jarvis.x.search_recent", "jarvis.x.user_timeline"):
-        assert tool_id in CHAT_TOOL_GRADES
-        assert CHAT_TOOL_GRADES[tool_id]["grade"] == "B"
-        assert CHAT_TOOL_GRADES[tool_id]["default_enabled"] is False
-
-
-def test_registry_execute_x_search_recent_not_configured(monkeypatch):
-    """注册表全路径：注册 → 校验 → 批 → 激活 → 执行（无凭证时诚实回 not_configured，不发请求）。"""
-    from src.ai.tool_registry import ToolRegistry
-    from src.ai.tools.plugin_tools import build_plugin_tools
-    from src.gateway import chat_tool_settings
-
-    monkeypatch.delenv("JARVIS_X_BEARER_TOKEN", raising=False)
-    monkeypatch.delenv("X_BEARER_TOKEN", raising=False)
-    monkeypatch.setattr(
-        chat_tool_settings, "is_chat_tool_enabled", lambda tool_id, **kw: True
-    )
-    registry = ToolRegistry()
-    tools = {tool.tool_id: tool for tool in build_plugin_tools()}
-    tool = tools["jarvis.x.search_recent"]
-    registry.register(tool)
-    assert registry.validate(tool.tool_id) is True
-    assert registry.approve(tool.tool_id) is True
-    assert registry.activate(tool.tool_id) is True
-    result = registry.execute(tool.tool_id, {"query": "jarvis"}, principal_id="test")
-    assert result.success is False
-    assert result.output["status"] == "not_configured"
+    assert "jarvis.x.search_recent" not in CHAT_TOOL_GRADES
+    assert "jarvis.x.user_timeline" not in CHAT_TOOL_GRADES
