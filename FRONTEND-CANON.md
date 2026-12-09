@@ -372,7 +372,6 @@
 - **变更**：仅源码 + stage 管线重建并 promote 到 `console/`（assets 全量换哈希名，文件数 64 不变）。18 项：A1 拖拽排序、A2 新建 Bot 去简报、A3 详情滑入、A4 审批中心（审计已 PRESENT）、A5 例行程序（审计已 PRESENT）、A6 常驻用量、A7 Vault、A8 电脑面板、A9 验证交付（审计已 PRESENT）、A10 共享话题 + 技能库、B11 每 Bot 模型、B12 无上限（审计已 PRESENT）、B13 playbook 共用（审计已 PRESENT）、B14 统一收件箱、B15 主机健康条、301 审批限额、302 自动选模型、303 中途接手。诚实边界见期末报告 §7（经典主题 Bot 栏空白有意保留、未来宽屏 Bot 切换入口待 Hughes 定、B11 详情面板接线与 B14 Gmail 调度接线为后续项等 10 条）。
 - **签章**：随变更重签（64 文件，指纹 `6fb16df1b71446c39a7a6b0dd2a39f324cb853535626e27f0a6b8e86d31818ff`，原 `b44b61de04b89e7…`），`api_contract=1`、`frontend_version=0.6.0-a3` 沿用。注：重建线重建指纹与协调员线批末关闭指纹逐字一致（确定性构建复核通过）。
 - **验证**：主线自跑：过滤 pytest 82 项全过（协调员线 107.12s；重建线复跑见本条）；`check_frontend_guardrails.py all --strict` 五项全 PASS；`verify_openapi_contract.py --write` 重生成后 PASS（726 paths，0 ghosts，0 missing；G8 条目所缺 `/v1/inbox/sync/gmail` 已随重生成入契约）；网关冒烟 + `scripts/smoke_release_ui.py` 三屏零 pageerror；终验两张关键截图（拖拽后 `20-drag-after.png`、宽屏活体条带 `21-wide-1280-future-live.png`）已逐像素目检。另注：900px 窄屏终验截图右上角 Future/Classic/中文三钮略有重叠，属外观小项，不阻塞。
-
 ### 2026-12-09 · 第二步先行 Wave 1 E0 · 桌面壳身份分流 + 移动端底栏导航
 
 - **来源**：FULLMARKS 记分牌例外登记表 §B 族 3 的 5 项例外（`tests/desktop/test_client_split.py` 4 测 + `tests/test_brand_consistency.py::test_mobile_nav_points_at_butler`）——wb 控制台此前无桌面壳身份分流与底栏导航实现。
@@ -385,3 +384,10 @@
 - **变更**：仅 `console-src/` 源码，经 stage 管线重建并 promote 到 `console/`（内容级对账：去哈希名比对后仅 Workbench 与 SystemDiagnostics 两分块有差，其余 33 分块逐字一致；theme 目录逐字相同）——`HealthBar.tsx` 数据源接回 `GET /v1/system/health` 七字段（Phase 4 的 3c307555 曾把源码改成 `/v1/metrics`、dist 未动，致源码与已发 dist 背离；E8 按计划目标句与已发 dist 实态接回；另补 `-1.0` 哨兵值显 "—" 而非 `-1%`）；`SystemDiagnostics.tsx` 新增「最近死亡报告」区（读 `GET /v1/status` 的 `last_death_report`：进程/PID/死亡时间/死因/定位与置信度/报告编号/路径；无报告时诚实写「暂无死亡报告」+ 后端 reason；含「重新查询」按钮与原始 `/v1/status` DataView）+ `/v1/system/health` 原始 dump 作 Extra。后端零改动（七字段测量逻辑、`/v1/status` 采集逻辑均未动）。
 - **签章**：随变更重签（64 文件，指纹 `c697fc6ce9fe24bf37c08e856c74983bf3bb7af0a8cd578bb3a065f965621f50`，原 `6fb16df1b71446c39a7a6b0dd2a39f324cb853535626e27f0a6b8e86d31818ff`），`api_contract=1`、`frontend_version=0.6.0-a3` 沿用。文件数 64 不变。
 - **验证**：`check_frontend_guardrails.py all --strict` 五项全 PASS；`verify_openapi_contract.py` PASS（728 paths，0 ghosts，0 missing）；新锁测试 `tests/test_w1_e8_observability.py` 全过 + Phase 4 健康栏测试重钉后全过；`scripts/smoke_release_ui.py` 三屏零 pageerror；活体截图（健康条带 CPU/内存/磁盘/网关真值 + 系统状态页死亡报告区 ok 态）见 E8 工人笔记。
+
+### 2026-12-09 · FULLMARKS Step2-Early E9：离席锁实现（R7-W1 附录 B 第 383 项）
+
+- **来源**：FULLMARKS-STEP2-EARLY-PLAN.md 第 4 节 E9（R7 入场文件原文：闲置超时设置 + 锁屏 + 再认证；R6 包内无实现）。执行记录在仓库外 `upgrade3-evidence/closing/rebuild/FULLMARKS-w1-e9-NOTES.md`。
+- **变更**：仅 `console-src/`——新增 `src/components/IdleLock.tsx`（全屏锁屏：密码 + 可选 TOTP 再认证、退出登录）；`src/auth.ts` 加 `getIdleLockStatus` / `lockNow` / `unlockSession` / `setIdleLockTimeout`；`src/App.tsx` 挂闲置计时（活动重置、5 秒 tick、30 秒服务端状态轮询、423 事件弹屏）；`src/api.ts` 遇 423 SESSION_LOCKED 派发 `jarvis:session-locked`；`src/pages/Settings.tsx` 加“离席锁”一节（超时下拉 + 立即锁定，机主专属）；`src/styles.css` 加 `.os-lock-*` 样式。经 stage 管线重建并 promote 到 `console/`（文件数 64 不变；全部 chunk 哈希随重建刷新，index 分块含 `idle-lock` / `os-lock` / `会话已锁定`，Settings 分块含“离席锁”）。后端变更（不在本节登记范围）：新增 `src/gateway/idle_lock.py`（闲置超时配置 + 锁屏端点 + 再认证流程）与 `policy.require_bearer_payload` 的 423 强制，见执行记录。
+- **签章**：随变更重签（64 文件，指纹 `10bfd0f0c84cd34d23bf56e956c7c2fbe9d8f7ad6647b86a9295b2838859e701`，原 `6fb16df1b71446c39a7a6b0dd2a39f324cb853535626e27f0a6b8e86d31818ff`），`api_contract=1`、`frontend_version=0.6.0-a3` 沿用。
+- **验证**：`check_frontend_guardrails.py all --strict` 五项全 PASS（见执行记录）；`verify_openapi_contract.py` PASS（732 paths，0 ghosts，0 missing；新增 4 条 `/v1/auth/*` 闲置锁路由）；新测试 `tests/test_idle_lock.py` 12 项全过；Playwright 本地锁屏流程见执行记录。

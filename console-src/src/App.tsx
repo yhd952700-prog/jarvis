@@ -1,4 +1,4 @@
-import {useEffect,useState,lazy,Suspense,ComponentType} from "react";import {PAGES,PageDef} from "./pages/registry";import {fetchMe,getAuthConfig,login,selfRegister,registerRoot} from "./auth";import {CLIENT_LABELS,detectClient} from "./lib/mode";import DesktopDownloadLink from "./components/DesktopDownloadLink";import MobileNav from "./components/MobileNav";import {TimezoneForm} from "./pages/TimezoneForm";
+import {useEffect,useState,lazy,Suspense,ComponentType} from "react";import {PAGES,PageDef} from "./pages/registry";import {fetchMe,getAuthConfig,getIdleLockStatus,loadSession,lockNow,login,selfRegister,registerRoot} from "./auth";import {CLIENT_LABELS,detectClient} from "./lib/mode";import DesktopDownloadLink from "./components/DesktopDownloadLink";import MobileNav from "./components/MobileNav";import {TimezoneForm} from "./pages/TimezoneForm";import IdleLock from "./components/IdleLock";
 type Mode="bootstrap"|"login"|"register";
 function Login({onDone}:{onDone:()=>void}){const[mode,setMode]=useState<Mode>("login");const[bootOpen,setBootOpen]=useState(false);const[cfg,setCfg]=useState<any>(null);const[u,setU]=useState("");const[p,setP]=useState("");const[err,setErr]=useState("");const[note,setNote]=useState("");const[recovery,setRecovery]=useState("");const[busy,setBusy]=useState(false);const[copied,setCopied]=useState(false);
  useEffect(()=>{getAuthConfig().then(c=>{setCfg(c);if(c&&(c.registration_open===true||c.registration?.open===true)){setBootOpen(true);setMode("bootstrap")}}).catch(()=>{})},[]);
@@ -40,10 +40,33 @@ function LoadingSkeleton({text}:{text:string}){return <div className="wb-page"><
 function Wizard({onDone}:{onDone:()=>void}){return <div className="wb-wizard"><div className="wb-wizard-card"><h2>欢迎使用贾维斯</h2><p>先确认你的时区，这样提醒和安排的时间才准确。</p><TimezoneForm/><button className="wb-primary-btn" onClick={()=>{localStorage.setItem("jarvis.wizard.done.v1","1");onDone()}}>完成，进入工作台</button></div></div>}
 const lazyCache=new Map<string,React.LazyExoticComponent<ComponentType>>();
 function loadPage(def:PageDef){let c=lazyCache.get(def.id);if(!c){c=lazy(def.loader);lazyCache.set(def.id,c)}return c}
-export default function App(){const[authed,setAuthed]=useState<boolean|null>(null);const[page,setPage]=useState("workbench");const[wizardDone,setWizardDone]=useState(()=>!!localStorage.getItem("jarvis.wizard.done.v1"));
+export default function App(){const[authed,setAuthed]=useState<boolean|null>(null);const[page,setPage]=useState("workbench");const[wizardDone,setWizardDone]=useState(()=>!!localStorage.getItem("jarvis.wizard.done.v1"));const[locked,setLocked]=useState(false);const[principal,setPrincipal]=useState("");
  useEffect(()=>{const sync=()=>{const m=location.hash.match(/#\/p\/(\w+)/);setPage(m?m[1]:"workbench")};sync();addEventListener("hashchange",sync);
  (window as any).__jarvisNav=(id:string)=>{const target=`#/p/${id}`;if(location.hash!==target){location.hash=target;location.reload()}};
  fetchMe().then(()=>setAuthed(true)).catch(()=>setAuthed(false));return()=>removeEventListener("hashchange",sync)},[]);
+ /* 离席锁（R7-W1 附录 B 第 383 项）：本地闲置计时 + 服务端锁状态轮询。
+    分工（实测定稿）：锁定“决定”对控制台会话来自本计时器——服务端
+    无法区分用户操作与控制台后台轮询（健康条 30 秒、用量 60 秒均走
+    require_bearer_payload 且 touch），轮询不 touch 反而会把静读页面
+    的用户误锁；服务端自动锁是后备（API 客户端、冻结/关闭的页签停
+    止请求后触发）。锁“状态”一律由后端强制：锁定后任何已认证请求
+    回 423，锁屏只是它的表现层。活动（指针/键盘/滚轮/触摸）重置
+    计时；闲置超 timeout 即调 lock 端点并弹锁屏；任意请求回 423
+    SESSION_LOCKED 时 api.ts 派发 jarvis:session-locked，同样弹屏。 */
+ useEffect(()=>{if(!authed)return;setPrincipal(loadSession()?.principal??"");
+  let last=Date.now();let timeoutMs=900000;let tick=0;
+  const bump=()=>{last=Date.now()};
+  const evs=["pointerdown","keydown","wheel","touchstart"] as const;
+  evs.forEach(e=>addEventListener(e,bump,{passive:true}));
+  const onLocked=()=>setLocked(true);
+  addEventListener("jarvis:session-locked",onLocked);
+  getIdleLockStatus().then(s=>{timeoutMs=(s.idle_timeout_seconds||900)*1000;if(s.locked)setLocked(true)}).catch(()=>{});
+  const timer=setInterval(async()=>{
+   tick++;
+   if(tick%6===0){try{const s=await getIdleLockStatus();timeoutMs=(s.idle_timeout_seconds||900)*1000;if(s.locked){setLocked(true);return}}catch{}}
+   if(Date.now()-last>=timeoutMs){try{await lockNow()}catch{}setLocked(true)}
+  },5000);
+  return()=>{clearInterval(timer);evs.forEach(e=>removeEventListener(e,bump));removeEventListener("jarvis:session-locked",onLocked)}},[authed]);
  if(authed===null)return <LoadingSkeleton text="正在打开贾维斯…"/>; if(!authed)return <Login onDone={()=>setAuthed(true)}/>;
  if(!wizardDone)return <Wizard onDone={()=>setWizardDone(true)}/>;
- const def=PAGES.find(x=>x.id===page);if(!def)return <div className="wb-page wb-page-missing"><h1>页面不存在</h1><p>没有找到这个页面，它可能已被改名或移除。</p><button className="wb-primary-btn" onClick={()=>{location.hash="#/p/workbench"}}>回工作台</button></div>;const C=loadPage(def);return <><Suspense fallback={<LoadingSkeleton text="正在打开…"/>}><C/></Suspense><MobileNav/></>}
+ const def=PAGES.find(x=>x.id===page);if(!def)return <div className="wb-page wb-page-missing"><h1>页面不存在</h1><p>没有找到这个页面，它可能已被改名或移除。</p><button className="wb-primary-btn" onClick={()=>{location.hash="#/p/workbench"}}>回工作台</button></div>;const C=loadPage(def);return <>{locked&&<IdleLock principal={principal} onUnlocked={()=>setLocked(false)} onLogout={()=>{setLocked(false);setAuthed(false)}}/>}<Suspense fallback={<LoadingSkeleton text="正在打开…"/>}><C/></Suspense><MobileNav/></>}
