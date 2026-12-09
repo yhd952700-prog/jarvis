@@ -563,11 +563,6 @@ class TestClientModesAgreeAcrossTheWire:
     安全地回落到 ``web``，代价是每一条手机端会话在审计里都被标成网页版。
     """
 
-    @pytest.mark.skip(
-        reason="console-src 的 src/auth.ts 不声明 CLIENT_MODES（os 世代的 "
-        "lib/auth.ts 已随 consoleos 线删除）；后端词表仍由 "
-        "test_the_guard_is_not_vacuous 钉死——残留项"
-    )
     def test_the_frontend_and_the_gateway_list_the_same_modes(self):
         from src.gateway import auth as gateway_auth
 

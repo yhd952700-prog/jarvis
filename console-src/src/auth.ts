@@ -23,6 +23,8 @@
 // - Refresh: POST /v1/auth/refresh {refresh_token}
 //   -> {access_token, refresh_token?, expires_at}.
 
+import type { ClientKind } from "./lib/mode";
+
 export interface Session {
   token: string;
   refreshToken: string | null;
@@ -42,6 +44,11 @@ export const SESSION_TAB_KEY = "jarvis.session.tab";
 export const LAST_PRINCIPAL_KEY = "jarvis.last_principal";
 export const TOKEN_HEADER = "X-Jarvis-Token";
 export const CLIENT = "web";
+// 前端声明的 client 词表，与网关 src/gateway/auth.py 的 CLIENT_MODES
+// ("desktop", "web", "mobile") 保持一致；两侧由
+// tests/test_console_single_port.py::TestClientModesAgreeAcrossTheWire 钉死。
+// 类型挂 mode.ts 的 ClientKind，值变了先改 ClientKind 再改这里。
+export const CLIENT_MODES: readonly ClientKind[] = ['desktop', 'web', 'mobile'];
 
 function parseSession(raw: string | null): Session | null {
   if (!raw) return null;
