@@ -146,7 +146,13 @@ def render_status_text(payload: dict[str, Any]) -> str:
     if death.get("status") == "unknown":
         lines.append(f"最近死亡报告：{_unknown_line(death)}")
     else:
-        lines.append(f"最近死亡报告：{death.get('url') or '未知'}")
+        diagnosis = death.get("diagnosis") or {}
+        lines.append(
+            f"最近死亡报告：{death.get('path') or '未知'}"
+            f"（{death.get('name', '未知')}，pid {death.get('pid', '未知')}，"
+            f"死亡于 {death.get('died_at', '未知')}，"
+            f"诊断：{diagnosis.get('cause', '未知')}）"
+        )
 
     unknown_fields = payload.get("unknown_fields") or []
     if unknown_fields:
