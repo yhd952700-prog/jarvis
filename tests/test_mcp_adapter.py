@@ -40,9 +40,9 @@ class TestMCPAdapter:
         assert adapter.servers == {}
         assert adapter.sessions == {}
     
-    def test_add_server(self):
+    def test_add_server(self, tmp_path):
         """Test adding server configuration."""
-        adapter = MCPAdapter()
+        adapter = MCPAdapter(str(tmp_path / "servers.json"))
         config = MCPServerConfig(
             name="test-server",
             command="echo",
@@ -54,9 +54,9 @@ class TestMCPAdapter:
         assert "test-server" in adapter.servers
         assert adapter.servers["test-server"].command == "echo"
     
-    def test_remove_server(self):
+    def test_remove_server(self, tmp_path):
         """Test removing server configuration."""
-        adapter = MCPAdapter()
+        adapter = MCPAdapter(str(tmp_path / "servers.json"))
         config = MCPServerConfig(
             name="test-server",
             command="echo",
