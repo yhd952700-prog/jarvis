@@ -154,10 +154,11 @@ def test_probe_exemption_is_exact_not_prefix():
     assert middleware._applies("/v1/metrics") is False
 
 
-#: 动手前核对：这三个是公开探针（health.py 直接挂载、无依赖）。
-#: ``/v1/metrics/prometheus`` 一直是**需要认证**的抓取端点（无凭据 403），
-#: 它只在限流层被豁免，鉴权照旧。
-PUBLIC_PROBES = ("/v1/health", "/v1/ready", "/v1/metrics")
+#: 动手前核对：公开探针只剩这两个（health.py 直接挂载、无依赖）。
+#: ``/v1/metrics`` 自 FULLMARKS Phase 4 起**需要认证**（与 /v1/system/health
+#: 同口径），``/v1/metrics/prometheus`` 也一直需要认证；两者只在限流层
+#: 被豁免，鉴权照旧。
+PUBLIC_PROBES = ("/v1/health", "/v1/ready")
 
 
 def test_probe_endpoints_keep_their_public_contract():
@@ -176,6 +177,13 @@ def test_probe_endpoints_keep_their_public_contract():
         prometheus = client.get("/v1/metrics/prometheus")
         assert prometheus.status_code == 403, (
             "prometheus 抓取端点的鉴权被顺手放宽了"
+        )
+
+        # FULLMARKS Phase 4：/v1/metrics 同样需要认证（与 /v1/system/health
+        # 同口径），无凭据 401；它仍在限流/满载豁免集里，鉴权与豁免互不相干。
+        metrics = client.get("/v1/metrics")
+        assert metrics.status_code == 401, (
+            "/v1/metrics 的鉴权被顺手放宽了"
         )
 
 

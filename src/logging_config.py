@@ -207,6 +207,123 @@ class RedactingFormatter(logging.Formatter):
         return redact_log_text(super().format(record))
 
 
+#: ``logging.LogRecord`` 的标准属性名：结构化输出时这些不进 ``fields``，
+#: 只取调用方经 ``extra=`` 传入的自定义属性。
+_STANDARD_RECORD_ATTRS = frozenset(
+    {
+        "name", "msg", "args", "levelname", "levelno", "pathname", "filename",
+        "module", "exc_info", "exc_text", "stack_info", "lineno", "funcName",
+        "created", "msecs", "relativeCreated", "thread", "threadName",
+        "processName", "process", "message", "asctime", "taskName",
+    }
+)
+
+
+class StructuredJsonFormatter(logging.Formatter):
+    """结构化日志 formatter：每条记录一行 JSON（FULLMARKS Phase 4）。
+
+    字段（冻结）::
+
+        {
+          "ts": "2026-12-08T16:00:00+08:00",  # ISO 8601，本地时区
+          "level": "INFO",
+          "component": "src.gateway.health",  # logger 名，或 extra component
+          "event": "approval.decision",       # 结构化事件名；无则 null
+          "message": "人读摘要（与文本通道同一句话）",
+          ...自定义字段（extra 传入，已脱敏）,
+          "error": "异常 traceback 文本（仅 exc_info 时）"
+        }
+
+    * ``message`` 是人读摘要字段：文本通道与 JSON 通道同一句话，JSON 行
+      不丢可读性；
+    * ``event`` 为 null 的行是普通自由文本日志（允许存在）；**关键事件**
+      （启动/审批决定/备份/导出/限流/磁盘降级/崩溃前兆）必须经
+      :func:`log_event` 带 ``event`` 发出，禁止只写自由文本；
+    * 全部字符串值过 ``redact_log_text``（与 RedactingFormatter 同一口径）；
+    * 不可 JSON 序列化的 extra 值转 ``str()``，绝不让 formatter 抛错丢日志。
+    """
+
+    def format(self, record: logging.LogRecord) -> str:
+        try:
+            message = record.getMessage()
+        except Exception:  # noqa: BLE001 - 坏的 args 也不能丢这条日志
+            message = "<unformattable log record>"
+        event = getattr(record, "event", None)
+        component = getattr(record, "component", None) or record.name
+        payload: dict[str, Any] = {
+            "ts": datetime.fromtimestamp(record.created).astimezone().isoformat(timespec="seconds"),
+            "level": record.levelname,
+            "component": str(component),
+            "event": str(event) if event is not None else None,
+            "message": redact_log_text(str(message)),
+        }
+        for key, value in vars(record).items():
+            if key in _STANDARD_RECORD_ATTRS or key in ("event", "component"):
+                continue
+            if key.startswith("_"):
+                continue
+            payload[key] = _jsonable(value)
+        if record.exc_info:
+            try:
+                payload["error"] = redact_log_text(self.formatException(record.exc_info))
+            except Exception:  # noqa: BLE001 - 异常格式化失败也不丢日志
+                payload["error"] = "<exception formatting failed>"
+        try:
+            return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+        except Exception:  # noqa: BLE001 - 最后一道防线：退化为最小行
+            return json.dumps(
+                {
+                    "ts": payload["ts"],
+                    "level": record.levelname,
+                    "component": payload["component"],
+                    "event": payload["event"],
+                    "message": payload["message"],
+                },
+                ensure_ascii=False,
+            )
+
+
+def _jsonable(value: Any) -> Any:
+    """把 extra 值转成 JSON 安全值（不可序列化时转 str，绝不抛错）。"""
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return redact_log_text(value) if isinstance(value, str) else value
+    if isinstance(value, (list, tuple)):
+        return [_jsonable(item) for item in value]
+    if isinstance(value, dict):
+        return {str(key): _jsonable(item) for key, item in value.items()}
+    try:
+        json.dumps(value)
+        return value
+    except (TypeError, ValueError):
+        return redact_log_text(str(value))
+
+
+def log_event(
+    logger: logging.Logger,
+    event: str,
+    message: str,
+    level: int = logging.INFO,
+    component: str | None = None,
+    **fields: Any,
+) -> None:
+    """发一条结构化事件日志（关键事件唯一入口）。
+
+    ``event`` 用点分命名（``approval.decision`` / ``disk.degraded`` …）；
+    ``message`` 是人读摘要（进 JSON 的 ``message`` 与文本通道同一句话）；
+    ``fields`` 是机器可查的关键字段（id/计数/阈值/原因），值须为 JSON 安全
+    类型或可 ``str()`` 化。``extra`` 的保留属性名（``message`` 等）会被
+    拒绝——调用方不要用那些名字作字段名。
+    """
+    extra: dict[str, Any] = {"event": event}
+    if component is not None:
+        extra["component"] = component
+    for key, value in fields.items():
+        if key in _STANDARD_RECORD_ATTRS or key in ("event", "component"):
+            raise ValueError(f"log_event field name {key!r} collides with LogRecord attribute")
+        extra[key] = value
+    logger.log(level, message, extra=extra)
+
+
 class MultiProcessRotatingFileHandler(logging.Handler):
     """Size-rotated file handler that is safe when **several processes** share it.
 

@@ -47,7 +47,7 @@ def test_config_declares_bounded_rotation() -> None:
         "Must stay False: uvicorn applies this config in-process, and the "
         "default would silence every already-created logger."
     )
-    for name in ("app_file", "error_file"):
+    for name in ("app_file", "error_file", "structured_file"):
         handler = config["handlers"][name]
         assert (
             handler["class"]
@@ -55,7 +55,12 @@ def test_config_declares_bounded_rotation() -> None:
         ), "must be the multi-process-safe handler (see P1-7)"
         assert handler["maxBytes"] == MAX_BYTES
         assert handler["backupCount"] == BACKUP_COUNT
-    assert config["root"]["handlers"] == ["console", "app_file", "error_file"]
+    assert config["root"]["handlers"] == [
+        "console",
+        "app_file",
+        "structured_file",
+        "error_file",
+    ]
 
 
 def test_wired_config_really_rotates(tmp_path: Path) -> None:

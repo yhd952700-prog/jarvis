@@ -906,6 +906,10 @@ class LoopStallWatchdog:
         self.threshold = threshold
         self.max_dumps = max_dumps
         self._beat = time.monotonic()
+        # FULLMARKS Phase 4：与 monotonic 心跳同源的墙钟时间戳，供
+        # /v1/metrics 的 watchdog 段读取（看护心跳时间）。进程刚起、尚未
+        # 跑过第一次心跳时为 None，调用方据此报未知态，绝不编一个时间。
+        self._beat_wall: float | None = None
         self._stop = threading.Event()
         self._thread = None
         self._task = None
@@ -915,7 +919,27 @@ class LoopStallWatchdog:
 
         while not self._stop.is_set():
             self._beat = time.monotonic()
+            self._beat_wall = time.time()
             await asyncio.sleep(0.5)
+
+    def last_heartbeat(self) -> dict:
+        """看护心跳快照：墙钟时间 + 距今秒数；未起跳时两者皆为 None。"""
+        wall = self._beat_wall
+        if wall is None:
+            return {
+                "last_heartbeat_at": None,
+                "last_heartbeat_age_seconds": None,
+                "status": "unknown",
+            }
+        age = max(0.0, time.time() - wall)
+        return {
+            "last_heartbeat_at": time.strftime(
+                "%Y-%m-%dT%H:%M:%S", time.localtime(wall)
+            ),
+            "last_heartbeat_age_seconds": round(age, 1),
+            # 心跳停跳超过阈值即视为停滞（与 _watch 的判定同一阈值）。
+            "status": "stalled" if age >= self.threshold else "ok",
+        }
 
     @staticmethod
     def _dump_redacted() -> None:
@@ -970,6 +994,19 @@ class LoopStallWatchdog:
                     stalled,
                     self.threshold,
                 )
+                # FULLMARKS Phase 4：崩溃前兆（事件循环停滞）是关键事件。
+                try:
+                    from ..logging_config import log_event
+
+                    log_event(
+                        logger, "loop.stalled",
+                        f"事件循环已停滞 {stalled:.1f} 秒（阈值 {self.threshold:.0f}s）",
+                        level=logging.ERROR,
+                        stalled_seconds=round(stalled, 1),
+                        threshold_seconds=float(self.threshold),
+                    )
+                except Exception:  # noqa: BLE001 - 事件失败不拖垮看门狗
+                    pass
 
     def start(self) -> None:
         import asyncio

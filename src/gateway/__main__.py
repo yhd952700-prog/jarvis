@@ -45,7 +45,11 @@ from ..common.instance_lock import (
     instance_root,
 )
 from ..common.parent_watch import watch_parent
-from ..logging_config import load_uvicorn_log_config, resolve_log_config_path
+from ..logging_config import (
+    load_uvicorn_log_config,
+    log_event,
+    resolve_log_config_path,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -599,6 +603,15 @@ def _run(host: str, port: int, remote_mode: str = "off") -> int:
     _startup_profile.mark("入口配置解析完成")
     warn_if_exposed(host, port, remote_mode)
     print(f"贾维斯网关启动： http://{display_host(host)}:{port}  (log_level={log_level})")
+    # FULLMARKS Phase 4：启动是关键事件，必须有结构化事件（带端口与版本）。
+    from ..version import APP_VERSION
+
+    log_event(
+        logger, "gateway.startup",
+        f"贾维斯网关启动：{display_host(host)}:{port}（{APP_VERSION}）",
+        host=str(host), port=int(port), version=str(APP_VERSION),
+        log_level=str(log_level),
+    )
     _startup_profile.mark("uvicorn.run：绑定端口并运行 lifespan 启动")
     try:
         server = uvicorn.Server(
