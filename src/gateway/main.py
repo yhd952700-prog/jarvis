@@ -3457,6 +3457,11 @@ def get_app() -> FastAPI:
     app.include_router(log_settings_router, dependencies=[Depends(_require_settings_owner)])
     _startup_mark("路由：log settings 完成")
 
+    # P1-9：系统设置聚合端点（第三层系统管理，只供管理页调用，不放首页）。
+    from .system_settings import router as system_settings_router
+    app.include_router(system_settings_router, dependencies=[Depends(_require_settings_owner)])
+    _startup_mark("路由：system settings 完成")
+
     # 工作台名字：GET 公开（登录页未登录时也要显示名字），PUT 仅根账号
     # （写闸门在端点内用 require_account_principal 收敛，见 gateway/workspace.py）。
     from .workspace import router as workspace_router
