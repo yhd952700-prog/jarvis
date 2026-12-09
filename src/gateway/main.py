@@ -3865,6 +3865,10 @@ def get_app() -> FastAPI:
     from .auth import router as auth_router
     app.include_router(auth_router)
 
+    # 离席自动锁（R7-W1 附录 B 第 383 项）：闲置超时 + 锁屏 + 再认证。
+    from .idle_lock import router as idle_lock_router
+    app.include_router(idle_lock_router)
+
     # 0.4.6 D 组：电脑操控（5-3）、小队分工、自己改代码（6-2）。
     # 三个路由都只对登录的人类开放；Owner 专属的端点在各自模块内再验根账号。
     from .automation import router as automation_router

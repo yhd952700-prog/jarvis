@@ -115,7 +115,41 @@ def require_bearer_payload(
     ``account_epoch`` no longer matches the account, is refused immediately --
     downgrades and suspensions therefore bite on the very next request instead
     of waiting for the token to expire.
+
+    It also performs the **idle-lock precheck** (see
+    :func:`_idle_lock_precheck`): a locked session is refused with 423
+    ``SESSION_LOCKED`` on the very next request. The lock endpoints
+    themselves use :func:`require_bearer_payload_allow_locked`, which shares
+    the single validation body below with ``enforce_lock=False``.
     """
+    return _validate_bearer_payload(
+        x_jarvis_token, x_liuhao_token, authorization, enforce_lock=True
+    )
+
+
+def require_bearer_payload_allow_locked(
+    x_jarvis_token: Optional[str] = Header(None),
+    x_liuhao_token: Optional[str] = Header(None),
+    authorization: Optional[str] = Header(None),
+):
+    """与 :func:`require_bearer_payload` 相同，但不查离席锁。
+
+    仅供离席锁自身的三端点（status / lock / unlock）：锁定时也必须能
+    查状态、能再认证解锁；其他端点一律走默认依赖。
+    """
+    return _validate_bearer_payload(
+        x_jarvis_token, x_liuhao_token, authorization, enforce_lock=False
+    )
+
+
+def _validate_bearer_payload(
+    x_jarvis_token: Optional[str],
+    x_liuhao_token: Optional[str],
+    authorization: Optional[str],
+    *,
+    enforce_lock: bool,
+):
+    """令牌 -> 已核验 claims 的唯一实现（两个公开依赖共用此体）。"""
     token = extract_bearer_token(x_jarvis_token or x_liuhao_token, authorization)
     if token is None:
         raise HTTPException(
@@ -145,7 +179,54 @@ def require_bearer_payload(
             detail={"code": "AUTH_TOKEN_INVALID", "message": "访问令牌无效或已过期，请重新登录"},
         )
     _account_revocation_precheck(payload)
+    if enforce_lock:
+        _idle_lock_precheck(payload)
     return payload
+
+
+def _idle_lock_precheck(payload) -> None:
+    """离席锁强制：先按上次活动时间查锁，再把本次请求记为活动。
+
+    顺序是关键（见 idle_lock.check_locked）：先 touch 再查会把计时清零，
+    自动锁永远触发不了。锁是按主体不是按令牌，所以这里只认 ``sub``。
+    423 本身（见 idle_lock.maybe_audit_auto_lock：warning + 下次
+    请求重试），但 423 detail 里显性带出 audit_written=false。
+    """
+    subject = str(getattr(payload, "sub", "") or "").strip()
+    if not subject:
+        return
+    try:
+        from .idle_lock import (
+            SESSION_LOCKED_CODE,
+            SESSION_LOCKED_MESSAGE,
+            check_locked,
+            maybe_audit_auto_lock,
+        )
+    except Exception:  # noqa: BLE001 - 离席锁模块不可用时不阻断既有认证面
+        return
+    try:
+        state = check_locked(subject)
+    except Exception:  # noqa: BLE001 - 锁状态读取失败按未锁定处理，不炸请求
+        return
+    if state is None:
+        return
+    audit_ok = True
+    try:
+        audit_ok = maybe_audit_auto_lock(subject, state)
+    except Exception:  # noqa: BLE001 - 跃迁审计失败不阻断 423
+        audit_ok = False
+    detail: Dict[str, Any] = {
+        "code": SESSION_LOCKED_CODE,
+        "message": SESSION_LOCKED_MESSAGE,
+        "locked_at": state.get("locked_at"),
+        "locked_reason": state.get("locked_reason"),
+    }
+    if not audit_ok:
+        detail["audit_written"] = False
+        detail["audit_warning"] = (
+            "离席锁定审计未写入：锁定已生效，但未留下审计记录，请检查审计存储。"
+        )
+    raise HTTPException(status_code=423, detail=detail)
 
 
 def optional_bearer_payload(
@@ -157,11 +238,22 @@ def optional_bearer_payload(
 
     A *present but invalid* token is still rejected: silently treating it as
     anonymous would widen visibility exactly when someone is probing.
+
+    A *locked* session degrades to anonymous here instead of 423: optional
+    endpoints must stay usable while the console shows the lock screen
+    (the lock itself is enforced by ``require_bearer_payload`` on every
+    endpoint that actually needs authentication).
     """
     token = extract_bearer_token(x_jarvis_token or x_liuhao_token, authorization)
     if token is None:
         return None
-    return require_bearer_payload(x_jarvis_token or x_liuhao_token, authorization)
+    try:
+        return require_bearer_payload(x_jarvis_token or x_liuhao_token, authorization)
+    except HTTPException as exc:
+        detail = exc.detail if isinstance(exc.detail, dict) else {}
+        if exc.status_code == 423 and detail.get("code") == "SESSION_LOCKED":
+            return None
+        raise
 
 
 def _account_revocation_precheck(payload) -> None:

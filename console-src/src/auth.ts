@@ -251,3 +251,49 @@ export async function getAuthConfig(): Promise<any | null> {
     return null;
   }
 }
+
+/* 离席锁（R7-W1 附录 B 第 383 项）：闲置超时 + 锁屏 + 再认证。 */
+export interface IdleLockStatus {
+  principal: string;
+  idle_timeout_seconds: number;
+  enabled: boolean;
+  locked: boolean;
+  locked_at: number | null;
+  locked_reason: string | null;
+  last_activity_at: number | null;
+  idle_seconds: number | null;
+}
+
+export async function getIdleLockStatus(): Promise<IdleLockStatus> {
+  const res = await fetch("/v1/auth/idle-lock", { headers: authHeaders(), cache: "no-store" });
+  if (!res.ok) throw new AuthError(res.status, await errorMessage(res, "读取离席锁状态未成功。"));
+  return res.json();
+}
+
+export async function lockNow(): Promise<void> {
+  const res = await fetch("/v1/auth/lock", { method: "POST", headers: authHeaders({ "Content-Type": "application/json" }), body: "{}" });
+  if (!res.ok) throw new AuthError(res.status, await errorMessage(res, "锁定未成功。"));
+}
+
+/** 再认证解锁：成功返回全新令牌对（与登录同等强度：密码 + 可选 TOTP）。 */
+export async function unlockSession(secret: string, totpCode?: string): Promise<Session> {
+  const res = await fetch("/v1/auth/unlock", {
+    method: "POST",
+    headers: authHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify({ secret, totp_code: totpCode || undefined }),
+  });
+  if (!res.ok) {
+    const msg = await errorMessage(res, "解锁未成功，请检查密码后再试。");
+    throw new AuthError(res.status, msg);
+  }
+  const body = await res.json();
+  const session = sessionFromLoginBody(body);
+  saveSession(session, true);
+  return session;
+}
+
+export async function setIdleLockTimeout(seconds: number): Promise<{ idle_timeout_seconds: number; enabled: boolean }> {
+  const res = await fetch("/v1/auth/idle-lock/settings", { method: "PUT", headers: authHeaders({ "Content-Type": "application/json" }), body: JSON.stringify({ idle_timeout_seconds: seconds }) });
+  if (!res.ok) throw new AuthError(res.status, await errorMessage(res, "保存闲置超时未成功。"));
+  return res.json();
+}

@@ -285,3 +285,10 @@ body.jf-on .a3-page{position:static;width:100%}
 .wb-terminal-line{margin:2px 0}
 .wb-terminal-current{color:#f5c86b;font-weight:600}
 .wb-terminal-time{color:#9d8f7a}
+/* 离席锁屏（R7-W1 附录 B 第 383 项）：全屏遮罩 + 居中卡片，沿用 os-login 配色。 */
+.os-lock{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;background:rgba(43,33,24,.72);padding:20px}
+.os-lock-card{max-width:420px;width:100%;background:var(--os-panel,#fffdf8);border:1px solid var(--os-border,#d8cbb2);border-radius:14px;padding:28px;text-align:center}
+.os-lock-card h1{font-size:20px;margin:12px 0 8px}
+.os-lock-sub{color:var(--os-text-dim,#7a6a55);font-size:14px;line-height:1.6}
+.os-lock-card .os-field{text-align:left}
+.os-lock-card .wb-primary-btn{width:100%}

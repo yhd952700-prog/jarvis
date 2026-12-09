@@ -67,3 +67,33 @@ def set_allow_self_registration(allow: bool) -> Dict[str, Any]:
                 json.dumps(settings, ensure_ascii=False, indent=2, sort_keys=True),
             )
     return settings
+
+
+#: 离席锁闲置超时（秒）的设置键；0 = 关闭闲置锁。取值域与夹取见
+#: ``src.gateway.idle_lock``（0 或 60..28800），这里只做存取，不校验。
+_IDLE_LOCK_TIMEOUT_KEY = "idle_lock_timeout_seconds"
+
+
+def idle_lock_timeout_seconds() -> Optional[int]:
+    """持久化的闲置超时；未设置时回 None（调用方走 env/默认值）。"""
+    value = load_settings().get(_IDLE_LOCK_TIMEOUT_KEY)
+    if value is None:
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def set_idle_lock_timeout_seconds(seconds: int) -> Dict[str, Any]:
+    """持久化闲置超时，返回写入后的完整策略。"""
+    path = _settings_path()
+    with _lock:
+        with exclusive_file_lock(f"{path}.lock", description="账号策略"):
+            settings = load_settings()
+            settings[_IDLE_LOCK_TIMEOUT_KEY] = int(seconds)
+            atomic_write_text(
+                path,
+                json.dumps(settings, ensure_ascii=False, indent=2, sort_keys=True),
+            )
+    return settings
