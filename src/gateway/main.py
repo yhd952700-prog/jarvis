@@ -3401,6 +3401,14 @@ def get_app() -> FastAPI:
     app.include_router(observability_router)
     _startup_mark("路由：health / observability 完成")
 
+    # 系统自生成运行状态（Phase 4 status 线）：GET /v1/status，只读。
+    # 鉴权口径与上面 observability 的只读端点一致（路由自带
+    # require_human_principal 闸门）；console/ 不动。
+    from .status import status_router
+
+    app.include_router(status_router)
+    _startup_mark("路由：status 完成")
+
     # 一键诊断包：版本/提交号/系统架构/安装方式/脱敏数据目录/健康与自检/日志尾部。
     # 内容按白名单生成，不含任何密钥（见 src/gateway/diagnostic_bundle.py）。
     from .diagnostic_bundle import router as diagnostics_router
