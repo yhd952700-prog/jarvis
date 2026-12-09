@@ -153,10 +153,10 @@ def test_verify_provenance_canonical_rejects_version_mismatch(
 def test_verify_provenance_source_build_still_accepted(
     make_release, provenance, tmp_path, monkeypatch
 ):
-    """历史口径回归：apps 源码指纹记录仍可验过，不能被正典口径误伤。"""
-    source_dir = tmp_path / "repo" / "apps" / "console" / "console"
+    """历史口径回归：console-src 源码指纹记录仍可验过，不能被正典口径误伤。"""
+    source_dir = tmp_path / "repo" / "console-src"
     (source_dir / "src").mkdir(parents=True)
-    (source_dir / "src" / "main.ts").write_text("export {}\n", encoding="utf-8")
+    (source_dir / "src" / "main.tsx").write_text("export {}\n", encoding="utf-8")
     payload_console = tmp_path / "payload" / "console"
     _write_console_tree(payload_console, _CONSOLE_FILES)
     provenance.write_build_metadata(

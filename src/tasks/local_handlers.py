@@ -416,8 +416,15 @@ async def routine_fire(
     )
 
     store = get_routine_store()
+    # 执行时刻取调度器自己的时钟（生产 = utc_now，与 time.time() 同义；
+    # 测试 = FakeClock）：fire_scheduled_routine 默认用真实墙钟，测试把
+    # FakeClock 钉在窗口内时墙钟仍在窗口外，_fire_one 会判窗口外跳过。
+    # 注意调度器时钟是 naive-UTC，先挂 tzinfo 再转时间戳，免得本地时区
+    # 把它读偏。
+    moment = scheduler.now().replace(tzinfo=timezone.utc).timestamp()
     result = await asyncio.to_thread(
-        fire_scheduled_routine, store, str(routine_id), float(occurrence)
+        fire_scheduled_routine, store, str(routine_id), float(occurrence),
+        now=moment,
     )
     routine = store.get_routine(str(routine_id))
     if routine is not None and routine.get("trigger_type") == TRIGGER_SCHEDULE:

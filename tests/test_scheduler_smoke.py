@@ -223,7 +223,9 @@ def test_fire_manual_mode_awaits_approval_then_manual_run(store, monkeypatch):
 async def test_routine_fire_full_chain(tmp_path, store, monkeypatch):
     sent: list = []
     monkeypatch.setattr(routines_module, "notify_chat", lambda t: sent.append(t) or True)
-    now = datetime.now(timezone.utc).replace(tzinfo=None, second=0, microsecond=0)
+    # 时间钉死在窗口内：例程执行窗口是 08:00-22:00 UTC，真实墙钟在窗口外
+    # 时 _fire_one 判窗口外不执行；FakeClock 只驱动调度，不驱动窗口判定。
+    now = datetime(2026, 1, 1, 12, 0, 0)
     clock = FakeClock(start=now)
     scheduler = _scheduler(tmp_path, clock)
     scheduler.register(ROUTINE_FIRE_JOB, _make_routine_fire_handler(scheduler))
@@ -270,7 +272,8 @@ async def test_action_failure_retries_next_occurrence(tmp_path, store, monkeypat
     """动作失败：记失败运行 + 通知，作业本身完成，下一次到点再试。"""
     sent: list = []
     monkeypatch.setattr(routines_module, "notify_chat", lambda t: sent.append(t) or False)
-    now = datetime.now(timezone.utc).replace(tzinfo=None, second=0, microsecond=0)
+    # 时间钉死在窗口内（同 test_routine_fire_full_chain：窗口外不执行）。
+    now = datetime(2026, 1, 1, 12, 0, 0)
     clock = FakeClock(start=now)
     scheduler = _scheduler(tmp_path, clock)
     scheduler.register(ROUTINE_FIRE_JOB, _make_routine_fire_handler(scheduler))

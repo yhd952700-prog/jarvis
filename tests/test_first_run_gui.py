@@ -250,7 +250,7 @@ def test_first_run_log_masks_principal_and_keeps_fingerprint(isolated_env):
         if "first-run done:" in line
     ]
     assert len(done) == 1
-    assert "principal=li***" in done[0]
+    assert "principal=ja***" in done[0]
     assert "principal_hash=" in done[0]
     assert "jarvis" not in done[0]
     # 指纹必须是可复算的 sha256 前 8 位，否则"同一台机器上对账"无从核起。
@@ -260,7 +260,7 @@ def test_first_run_log_masks_principal_and_keeps_fingerprint(isolated_env):
 
 @pytest.mark.parametrize(
     ("principal", "expected"),
-    [("jarvis", "li***"), ("ab", "***"), ("a", "***"), ("", "***")],
+    [("jarvis", "ja***"), ("ab", "***"), ("a", "***"), ("", "***")],
 )
 def test_mask_principal_never_reveals_short_names(principal, expected):
     """不足 3 个字符时全掩：留两位就等于把整个名字给出去了。"""

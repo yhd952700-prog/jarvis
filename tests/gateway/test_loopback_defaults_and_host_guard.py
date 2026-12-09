@@ -610,6 +610,9 @@ def test_gateway_rejects_websocket_handshake_with_403_on_a_real_http_socket(live
     这里用原始 socket 打真实 uvicorn，才能钉住用户可见的状态码。
     """
     port = live_gateway
+    # 60s 只是防挂起的护栏，不是性能断言：冷应用首个 WS 握手要等路由依赖
+    # 懒构建（pydantic TypeAdapter + 插件扫描），实测约 18s，热握手约 2-3s；
+    # 5s 超时会在冷启动下误杀。状态码本身仍是断言主体。
     request = (
         b"GET /ws/events HTTP/1.1\r\n"
         b"Host: 127.0.0.1:%d\r\n" % port
@@ -618,7 +621,7 @@ def test_gateway_rejects_websocket_handshake_with_403_on_a_real_http_socket(live
         b"Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
         b"Sec-WebSocket-Version: 13\r\n\r\n"
     )
-    with socket.create_connection(("127.0.0.1", port), timeout=5) as sock:
+    with socket.create_connection(("127.0.0.1", port), timeout=60) as sock:
         sock.sendall(request)
         head = sock.recv(4096).decode("latin-1")
     status_line = head.splitlines()[0] if head else ""

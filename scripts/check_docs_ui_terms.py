@@ -86,7 +86,13 @@ BANNED_TERMS = {
     "凭据无效": {"reason": "实际错误文案是「账号或密码不正确」"},
     "本地 LLM 推理，必需": {"reason": "Ollama 是可选项，也可走云端"},
     ":8000": {"reason": "默认端口是 8080"},
-    "贾维斯": {
+    # 2026-12-08 修正：此处禁的是旧品牌「鎏灏 X」，不是现品牌「贾维斯」。
+    # 机械改名 commit e060a68d（"Rename LiuHao -> Jarvis"）把 key 与 reason
+    # 一并改写成「贾维斯」，脚本开始禁当前品牌名本身（77 项误报）。现品牌
+    # 是锁文（README 头 `# Jarvis · 贾维斯` 受 test_brand_consistency 钉死，
+    # 改写会产出 "Jarvis · Jarvis"），绝不能禁；旧称只剩 README.md:10 一处，
+    # 含「历史名称」在 allow 豁免内。
+    "鎏灏 X": {
         "reason": "旧品牌已收敛为「贾维斯」",
         "allow_line_contains": ["旧称", "历史名称"],
     },

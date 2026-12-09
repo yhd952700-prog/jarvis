@@ -109,7 +109,13 @@ async def test_discover_stdio_reference_server(_cfg_env):
     tools = await discover_server(_ref_cfg())
     names = {t["name"] for t in tools}
     assert {"current_time", "calculate", "file_info"} <= names
-    assert all(classify_tool(t) == "read" for t in tools)
+    # R5-2 分类规则：带任意路径参数的工具一律判特权类/write，readOnlyHint
+    # 不能推翻。file_info 行为只读（只报元信息），但因接受任意 path 参数，
+    # 分类上是 write、走审批；current_time / calculate 仍为 read。
+    kinds = {t["name"]: classify_tool(t) for t in tools}
+    assert kinds["current_time"] == "read"
+    assert kinds["calculate"] == "read"
+    assert kinds["file_info"] == "write"
 
 
 @pytest.fixture
@@ -155,8 +161,9 @@ async def test_register_and_execute_via_tool_registry(_cfg_env):
     tool_dicts = await discover_server(cfg)
     registry = ToolRegistry()
     summary = register_into_registry(registry, cfg, tool_dicts)
-    assert len(summary["activated"]) == 3
-    assert summary["pending_approval"] == []
+    # R5-2：file_info 带任意 path 参数，判特权类、待审批，不直接激活。
+    assert len(summary["activated"]) == 2
+    assert summary["pending_approval"] == ["mcp.jarvis-reference.file_info"]
     tid = "mcp.jarvis-reference.calculate"
     assert registry.status(tid) == ToolStatus.ACTIVE
     tool = registry.get(tid)

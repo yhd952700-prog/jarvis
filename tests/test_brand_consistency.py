@@ -38,11 +38,14 @@ def test_single_source_matches_exports():
     assert BRAND_LOCKUP == f"{BRAND_NAME_EN} · {BRAND_NAME_ZH}"
 
 
-def test_frontend_reads_the_same_json():
-    brand_ts = _read(REPO / "apps" / "console" / "console" / "src" / "brand.ts")
-    assert "../../../../src/brand.json" in brand_ts
-    assert "BRAND_LOCKUP" in brand_ts
-    assert "鎏灏 LIUHAO X" not in brand_ts
+def test_frontend_lockup_matches_brand_json():
+    """wb 代控制台没有 ``brand.ts``（旧 os 前端已删）：锁文直接硬编码在
+    ``console-src/src/App.tsx``。钉住它与 ``src/brand.json`` 的锁文一致，
+    且不含旧称——改名只改一处（App.tsx）即改全站，不再要求前端读 json。
+    """
+    app_tsx = _read(REPO / "console-src" / "src" / "App.tsx")
+    assert BRAND_LOCKUP in app_tsx
+    assert "鎏灏 LIUHAO X" not in app_tsx
 
 
 def test_typo_is_gone():
@@ -101,13 +104,12 @@ def test_gateway_and_openapi_report_the_same_version():
 
 
 def test_static_shells_use_the_lockup():
-    index = _read(REPO / "apps" / "console" / "console" / "index.html")
+    # 旧 os 前端已删：锁文只读正典 dist（console/，指纹铁律，绝不改）。
+    index = _read(REPO / "console" / "index.html")
     assert f"<title>{BRAND_LOCKUP}</title>" in index
     assert f'content="{BRAND_NAME_ZH}"' in index
 
-    manifest = json.loads(
-        _read(REPO / "apps" / "console" / "console" / "public" / "manifest.webmanifest")
-    )
+    manifest = json.loads(_read(REPO / "console" / "manifest.webmanifest"))
     assert manifest["name"] == BRAND_LOCKUP
     assert manifest["short_name"] == BRAND_NAME_ZH
 

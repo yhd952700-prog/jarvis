@@ -128,11 +128,27 @@ def test_routine_spend_unpriced_means_unknown_not_zero(store, monkeypatch):
     assert "无法完全核算" in view["note"]
 
 
-def _due_routine(store, routine_id: str, *, seconds_ago: float = 60.0) -> dict:
-    """把下次到点拨到过去（只错过一次 → catch_up_once，不触发跳过规则）。"""
+def _noon_utc_today() -> float:
+    """当天 12:00 UTC（执行窗口 08:00-22:00 UTC 内）：触发时刻钉死在窗口内，
+    不再随真实墙钟落到窗口外。"""
+    from datetime import datetime, timezone
+
+    return datetime.now(timezone.utc).replace(
+        hour=12, minute=0, second=0, microsecond=0
+    ).timestamp()
+
+
+def _due_routine(store, routine_id: str, *, seconds_ago: float = 60.0, now=None) -> dict:
+    """把下次到点拨到过去（只错过一次 → catch_up_once，不触发跳过规则）。
+
+    ``now`` 为触发时刻基底：到点 = 基底 - 60s，触发 = 基底，错过 60s ≤
+    周期 86400s×1.5 → catch_up_once；基底取当天正午 UTC，窗口内触发，
+    spend 记账仍在同一 UTC 日内。
+    """
+    base = float(now) if now is not None else time.time()
     routine = store.get_routine(routine_id)
     assert routine is not None
-    store.update_routine(routine_id, next_run_at=time.time() - seconds_ago)
+    store.update_routine(routine_id, next_run_at=base - seconds_ago)
     return store.get_routine(routine_id)
 
 
@@ -144,8 +160,9 @@ def test_routine_cap_skip_records_run(store, priced, monkeypatch):
     store.record_run(routine_id=r["routine_id"], trigger="manual", reason="x",
                      status="success", result_text="ok", tokens_used=1000,
                      started_at=now, ended_at=now)
-    routine = _due_routine(store, r["routine_id"])
-    record = RoutineRunner(store)._fire_one(routine, time.time())
+    noon = _noon_utc_today()
+    routine = _due_routine(store, r["routine_id"], now=noon)
+    record = RoutineRunner(store)._fire_one(routine, noon)
     assert record is not None
     assert record["status"] == "skipped"
     assert "费用已超上限" in record["reason"]
@@ -159,8 +176,9 @@ def test_routine_cap_not_exceeded_fires(store, priced, monkeypatch):
     """未超限：到点正常执行（notify_chat 打桩成功 → success，不是 skipped）。"""
     monkeypatch.setattr(R, "notify_chat", lambda text: True)
     r = _mk(store, cost_limit=100.0)
-    routine = _due_routine(store, r["routine_id"])
-    record = RoutineRunner(store)._fire_one(routine, time.time())
+    noon = _noon_utc_today()
+    routine = _due_routine(store, r["routine_id"], now=noon)
+    record = RoutineRunner(store)._fire_one(routine, noon)
     assert record is not None
     assert record["status"] == "success"
 

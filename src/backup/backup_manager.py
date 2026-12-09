@@ -1101,6 +1101,36 @@ class BackupManager:
             encoding="utf-8",
         )
 
+    # ------------------------------------------------------------------
+    # 备份排除钩子（FULLMARKS 流式重写补漏）
+    #
+    # 流式写（``_write_source_stream``）绕过了旧路 ``_collect_source_data``，
+    # 子类的净化覆写因此成了死代码，凭据与运行痕迹原样入包。排除判定必须
+    # 挂在流式走查上：基类默认全部入包（除 ``_NEVER_ARCHIVE_BASENAMES``
+    # 与顶层 ``exclude_names`` 之外），子类按需覆写。
+    # ------------------------------------------------------------------
+
+    def _backup_file_excluded(
+        self, source: "BackupSource", rel: str, fpath: "Path"
+    ) -> Optional[str]:
+        """该文件是否不入包。返回 ``'runtime'`` / ``'protected'``，None 表示入包。
+
+        ``rel`` 是 source 内的相对路径（单文件 source 用文件名）。
+        """
+        return None
+
+    def _note_backup_excluded(
+        self, reason: str, source: "BackupSource", rel: str, fpath: "Path"
+    ) -> None:
+        """排除记账（回执计数）：基类为空操作，子类按 reason 计数。"""
+        return None
+
+    def _note_backup_included(
+        self, source: "BackupSource", rel: str, size: int
+    ) -> None:
+        """入包记账（例如工作区附件计数）：基类为空操作。"""
+        return None
+
     def _write_backup_envelope_stream(
         self,
         out: Any,
@@ -1163,6 +1193,19 @@ class BackupManager:
         def w(s):
             out.write(s if isinstance(s, bytes) else s.encode("utf-8"))
         if source_path.is_file():
+            reason = self._backup_file_excluded(
+                source, source_path.name, source_path
+            )
+            if reason is not None:
+                # 受保护的单文件 source（旧 _collect_source_data 的
+                # skipped_protected 形态）：不入包、不记 from_parent。
+                self._note_backup_excluded(
+                    reason, source, source_path.name, source_path
+                )
+                w('{"exists": false, "type": "skipped_protected", "path": ')
+                w(js(str(source_path)))
+                w(', "size_bytes": 0}')
+                return
             w('{"exists": true, "type": "file", "path": ')
             w(js(str(source_path)))
             w(", ")
@@ -1204,6 +1247,23 @@ class BackupManager:
                 if fpath.name in _NEVER_ARCHIVE_BASENAMES:
                     self._excluded_key_files += 1
                     continue
+                # 子类净化钩子（运行时痕迹 / 明文凭据）：旧路
+                # _collect_source_data 的覆写在流式路径上是死代码，判定
+                # 必须挂在这里。被排除的仍记 seen（不算删除）与清单条目
+                # （excluded: True），避免明文全量→加密增量时漏含该文件。
+                reason = self._backup_file_excluded(source, rel, fpath)
+                if reason is not None:
+                    self._note_backup_excluded(reason, source, rel, fpath)
+                    seen.add(rel)
+                    stat = fpath.stat()
+                    manifest_files[f"{source.value}:{rel}"] = {
+                        "mtime_ns": stat.st_mtime_ns,
+                        "size": stat.st_size,
+                        "sha256": None,
+                        "included": False,
+                        "excluded": True,
+                    }
+                    continue
                 seen.add(rel)
                 # 未变文件不进归档（只记清单），files 字典里只剩入包文件。
                 if self._manifest_unchanged(
@@ -1222,6 +1282,7 @@ class BackupManager:
                 if included:
                     total_size += size
                     count += 1
+                    self._note_backup_included(source, rel, size)
             # 父清单里有、磁盘上没了的文件：记删除条目，恢复时删目标文件。
             if parent_manifest is not None:
                 prefix = f"{source.value}:"
@@ -1267,6 +1328,10 @@ class BackupManager:
         key = f"{source.value}:{rel}"
         parent_entry = (parent_manifest.get("files") or {}).get(key)
         if parent_entry is None:
+            return False
+        # 父清单里该文件是被排除的（excluded: True）：它从未入包，不能
+        # 当「未变」跳过——否则明文全量→加密增量时该文件永远漏含。
+        if parent_entry.get("excluded"):
             return False
         if (
             parent_entry.get("mtime_ns") == stat.st_mtime_ns

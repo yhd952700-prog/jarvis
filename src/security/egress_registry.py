@@ -345,6 +345,23 @@ EGRESS_REGISTRY: Dict[str, EgressEntry] = {
         fields="手机号、短信内容、Account SID/Token", personal_data="是",
         default_state="未连接", disclosed_in=_INTEGRATION_DISCLOSURE,
     ),
+    # X（Twitter）集成：只读 X API v2（见 src/x/client.py，API_BASE =
+    # https://api.x.com/2）：search_recent（GET /2/tweets/search/recent）、
+    # 按用户名/ID 查用户与推文，Bearer 鉴权。只在用户主动连接 X 后请求。
+    "api.x.com": EgressEntry(
+        feature="X 集成", trigger="用户连接 X 后搜索推文、拉取用户推文",
+        fields="搜索关键词、用户名/用户 ID；Authorization: Bearer",
+        personal_data="视配置",
+        default_state="未连接", disclosed_in=_INTEGRATION_DISCLOSURE,
+    ),
+    # Pollinations 图片生成（见 src/media/providers.py，POLLINATIONS_URL）：
+    # GET 取图，提示词在 URL 路径中，可选 width/height/nologo/model/seed。
+    "image.pollinations.ai": EgressEntry(
+        feature="图片生成（Pollinations）", trigger="用户使用 Pollinations 图片生成功能",
+        fields="图片提示词（URL 路径）、宽/高、模型、种子；无鉴权",
+        personal_data="视配置",
+        default_state="未配置即关闭", disclosed_in=_INTEGRATION_DISCLOSURE,
+    ),
     # Google Workspace（2026-11-14，A3 连接后端）：Gmail 读未读/发邮件、
     # Calendar 读建改删走这两个域名（见 src/integrations/google_workspace.py）。
     # 只有用户主动连接 Google 账号并授权后才请求。
@@ -404,6 +421,11 @@ EGRESS_REGISTRY: Dict[str, EgressEntry] = {
     ),
     "github.com": EgressEntry(
         feature="GitHub 仓库/公告链接", trigger="展示解析后的仓库或安全公告链接",
+        fields="无（仅展示）", personal_data="否", default_state="仅链接",
+        egress=False,
+    ),
+    "x.com": EgressEntry(
+        feature="X 帖子链接", trigger="展示 X 帖子的可点击链接（XPost.url 拼出，本进程不请求）",
         fields="无（仅展示）", personal_data="否", default_state="仅链接",
         egress=False,
     ),

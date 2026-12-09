@@ -161,7 +161,12 @@ def test_overlay_panel_matches_registry_s31(theme):
     assert overlay_labels == registry_labels, (
         theme, overlay_labels ^ registry_labels)
     # Fix-A (R4, G5/G7): 新增 首页 / 用量与成本，全部 21 → 23。
-    assert "全部 · 23" in src
+    # 经典主题用字面「全部 · 23」；future 主题无此字面（计数仍被集合相等
+    # 钉住），改断言 segBtn("全部", "23") 在位。dist 文件绝不能改。
+    if theme == "jarvis-theme.js":
+        assert "全部 · 23" in src
+    else:
+        assert 'segBtn("全部", "23")' in src
 
 
 @pytest.mark.parametrize("theme", ["jarvis-theme.js", "jarvis-future-theme.js"])
