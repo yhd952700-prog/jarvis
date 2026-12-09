@@ -1,0 +1,4 @@
+tests/tasks
+tests/knowledge
+tests/distribution
+tests/scripts
