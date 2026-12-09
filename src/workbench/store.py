@@ -308,7 +308,15 @@ class WorkbenchStore:
 
     # -- Bot ---------------------------------------------------------
 
-    def list_bots(self, principals: Sequence[str]) -> List[Dict[str, Any]]:
+    def list_bots(
+        self, principals: Sequence[str], q: Optional[str] = None
+    ) -> List[Dict[str, Any]]:
+        """列出可见的 Bot；``q`` 非空时按名字/职责/性格/想法/方向子串过滤（P1-7）。
+
+        子串匹配用 ``casefold``（中文无大小写、英文不敏感），在已取行上做：
+        Bot 列表是导航级小数据，SQL LIKE 的大小写与 Unicode 口径反而不稳。
+        空白 ``q`` 等同于不过滤。
+        """
         with self._lock, self._connect() as conn:
             rows = conn.execute(
                 "SELECT * FROM bots WHERE owner IN (%s)"
@@ -316,7 +324,16 @@ class WorkbenchStore:
                 % ",".join("?" * len(principals)),
                 list(principals),
             ).fetchall()
-        return [_bot_row(row) for row in rows]
+        bots = [_bot_row(row) for row in rows]
+        needle = (q or "").strip().casefold()
+        if not needle:
+            return bots
+        fields = ("name", "job", "personality", "idea", "direction")
+        return [
+            bot
+            for bot in bots
+            if any(needle in str(bot.get(field) or "").casefold() for field in fields)
+        ]
 
     def get_bot(
         self, principals: Sequence[str], bot_id: str

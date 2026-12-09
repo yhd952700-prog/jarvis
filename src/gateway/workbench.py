@@ -23,7 +23,7 @@ import logging
 import os
 from typing import Any, Dict, List, Optional, Sequence
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
@@ -181,9 +181,10 @@ def _clean_optional_text(value: Optional[str], label: str, max_chars: int) -> Op
 
 @router.get("/bots")
 def list_bots(
+    q: Optional[str] = Query(default=None, max_length=200, description="按名字/职责/简介搜索（P1-7）"),
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
-    bots = get_workbench_store().list_bots(_principals(context))
+    bots = get_workbench_store().list_bots(_principals(context), q=q)
     # ① Bot 列表即导航：每行带最后一条消息预览（Grok 左栏的 snippet）。
     # 预览是"调用者本人与该 Bot 的最后一条消息"，会话键与聊天口径一致
     # （jarvis-{principal}-workbench-{bot_id}，含旧键回落）；历史库读
