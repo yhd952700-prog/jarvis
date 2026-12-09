@@ -400,7 +400,10 @@ class TestLegacyData:
         # 主账号可读；子账号不可见
         root = _viewer("boss", subtree=("boss", "alice", "bob"), is_root=True)
         alice = _viewer("alice")
-        assert mgr.list_goals(root) and mgr.get_goal("G-LEGACY", root) is entry
+        # get_goal 返回防御性深拷贝（P3 分流修复：富化不得就地改活字典，
+        # 否则与 _save_goals 的 deepcopy 并发即 dictionary changed size → 507），
+        # 故断言内容相等而非同一对象。
+        assert mgr.list_goals(root) and mgr.get_goal("G-LEGACY", root) == entry
         with pytest.raises(Exception) as excinfo:
             mgr.get_goal("G-LEGACY", alice)
         assert getattr(excinfo.value, "status_code", None) == 404
