@@ -25,6 +25,15 @@ supervisord 之下的**内层重启引擎**，补齐三件事：
    进程自身被 supervisord 重拉后，会从状态文件恢复连续计数（上轮已死信
    则直接不再拉起，不会因计数清零而无限热循环）。
 
+   4. 死亡报告：子进程每次终止（崩溃 / 信号杀死 / 拉起失败 / 监管主动停机）
+   都由监管侧（父进程）在 ``<death-report-dir>/<name>-<pid>-<时间戳>.json``
+   留一份结构化死亡报告（schema v1，见 ``src/observability/death_report.py``）：
+   最后心跳与内容、崩溃前 RSS（峰值与最后采样）、系统负载、最后 50 行日志、
+   启动参数与 uptime、死亡信号 / 退出码，以及“死因定位 / 未定位”结论。
+   崩溃进程本身不写盘——报告由监管写，进程已死时仍能产出；报告写失败只
+   记日志，绝不拖垮监管循环。状态文件另记 ``last_death_report`` 路径，
+   供看护 / 巡检脚本机器读取。
+
 分层：supervisord 只管最外层拉起与 FATAL 兜底；本模块管子进程的重启、
 退避、死信与可查状态。`jarvis-app`（uvicorn，自身管理 4 个 worker）
 不在此列，仍由 supervisord 直接管理。
@@ -44,12 +53,17 @@ supervisord 之下的**内层重启引擎**，补齐三件事：
     JARVIS_SUPERVISOR_STABLE_SECONDS              默认 60.0
     JARVIS_SUPERVISOR_STOP_TIMEOUT_SECONDS         默认 30.0
     JARVIS_SUPERVISOR_STATE_DIR                   默认见 default_state_dir()
+    JARVIS_SUPERVISOR_KIND                        默认 worker
+    JARVIS_SUPERVISOR_DEATH_REPORT_DIR            默认见 death_report 模块
+    JARVIS_SUPERVISOR_LOG_FILE                    默认无（无日志尾）
+    JARVIS_SUPERVISOR_RSS_LIMIT_KB                默认无（无上限对照）
 """
 
 from __future__ import annotations
 
 import argparse
 import contextlib
+import importlib.util
 import json
 import logging
 import os
@@ -62,6 +76,7 @@ import time
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
+from types import ModuleType
 from typing import Any
 
 logger = logging.getLogger("jarvis.supervisor")
@@ -81,6 +96,34 @@ STATE_STOPPED = "stopped"
 
 AuditSink = Callable[[str, str, dict[str, Any]], None]
 DeadLetterHook = Callable[[dict[str, Any]], None]
+
+
+def _load_death_report() -> ModuleType | None:
+    """按文件加载 death_report 模块（不经过 src.observability 包导入）。
+
+    本模块是纯 stdlib 的监管引擎；death_report 同样纯 stdlib，但包级
+    ``src/observability/__init__.py`` 会拉起 models/store 等重依赖。用文件
+    路径直接加载，既不断链、也不给监管加依赖。加载失败返回 None（调用方
+    只记日志、不写报告，监管循环不受影响）。
+    """
+    path = Path(__file__).resolve().parents[1] / "observability" / "death_report.py"
+    try:
+        spec = importlib.util.spec_from_file_location("jarvis_death_report", path)
+        if spec is None or spec.loader is None:
+            return None
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+    except Exception:  # noqa: BLE001 - 报告模块不可用时退化为无报告
+        logger.exception("supervisor: death_report module unavailable, continuing without it")
+        return None
+
+
+_DEATH_REPORT = _load_death_report()
+
+# 死亡报告默认采样间隔：_wait_child 每 0.05s poll 一次，RSS 采样 1s 一次足够
+# （VmHWM 本身就是进程启动以来的峰值，采样稀疏不丢峰值）。
+DEFAULT_RSS_SAMPLE_INTERVAL_SECONDS = 1.0
 
 
 def next_delay_seconds(
@@ -164,6 +207,11 @@ class ProcessSupervisor:
         stdout: Any = None,
         stderr: Any = None,
         audit_sink: AuditSink | None = None,
+        process_kind: str = "worker",
+        death_report_dir: Path | str | None = None,
+        log_file: Path | str | None = None,
+        rss_limit_kb: int | None = None,
+        rss_sample_interval_seconds: float = DEFAULT_RSS_SAMPLE_INTERVAL_SECONDS,
     ) -> None:
         if not name:
             raise ValueError("name must not be empty")
@@ -180,8 +228,17 @@ class ProcessSupervisor:
             raise ValueError("stable_seconds must be >= 0")
         if stop_timeout_seconds <= 0:
             raise ValueError("stop_timeout_seconds must be > 0")
+        if _DEATH_REPORT is not None and process_kind not in _DEATH_REPORT.PROCESS_KINDS:
+            raise ValueError(f"process_kind must be one of {_DEATH_REPORT.PROCESS_KINDS}")
+        if rss_sample_interval_seconds <= 0:
+            raise ValueError("rss_sample_interval_seconds must be > 0")
         self.command = command
         self.name = name
+        self.process_kind = process_kind
+        self.death_report_dir = Path(death_report_dir) if death_report_dir is not None else None
+        self.log_file = Path(log_file) if log_file is not None else None
+        self.rss_limit_kb = rss_limit_kb
+        self.rss_sample_interval_seconds = float(rss_sample_interval_seconds)
         self.state_dir = Path(state_dir) if state_dir is not None else default_state_dir()
         self.backoff_base = float(backoff_base)
         self.backoff_multiplier = float(backoff_multiplier)
@@ -197,6 +254,15 @@ class ProcessSupervisor:
         self._state_lock = threading.Lock()
         self._child: subprocess.Popen | None = None
         self.restart_count = 0
+        # 本轮运行的死亡报告采样（每轮拉起前清零，见 _run_loop）。
+        self._run_started_at: str | None = None
+        self._run_rss_peak_kb: int | None = None
+        self._run_rss_last_kb: int | None = None
+        self._run_rss_sampled_at: str | None = None
+        self._run_heartbeat_at: str | None = None
+        self._run_heartbeat_content: str | None = None
+        self._run_signal_sent: str | None = None
+        self._last_sample_mono = 0.0
         self.state_dir.mkdir(parents=True, exist_ok=True)
         self._state: dict[str, Any] = {
             "name": name,
@@ -210,6 +276,7 @@ class ProcessSupervisor:
             "last_started_at": None,
             "last_ended_at": None,
             "last_run_seconds": None,
+            "last_death_report": None,
             "next_restart_at": None,
             "next_delay_seconds": None,
             "dead_lettered_at": None,
@@ -294,6 +361,14 @@ class ProcessSupervisor:
         while True:
             proc, spawn_error = self._try_spawn()
             started_mono = time.monotonic()
+            self._run_started_at = _now_iso()
+            self._run_rss_peak_kb = None
+            self._run_rss_last_kb = None
+            self._run_rss_sampled_at = None
+            self._run_heartbeat_at = None
+            self._run_heartbeat_content = None
+            self._run_signal_sent = None
+            self._last_sample_mono = 0.0
             if proc is not None:
                 self._child = proc
                 self._set_state(
@@ -313,12 +388,22 @@ class ProcessSupervisor:
                 returncode = None
                 run_seconds = 0.0
                 reason = f"spawn failed: {spawn_error}"
+            # 死亡报告由监管侧写（崩溃进程本身不写盘）：每次终止都留一份，
+            # 含心跳 / RSS / 系统快照 / 日志尾 / 信号 / 死因定位结论。
+            death_report_path = self._write_death_report(
+                proc=proc,
+                returncode=returncode,
+                run_seconds=run_seconds,
+                reason=reason,
+                spawn_error=spawn_error,
+            )
             self._set_state(
                 None,
                 last_ended_at=_now_iso(),
                 last_run_seconds=round(run_seconds, 3),
                 last_exit_code=returncode,
                 last_exit_reason=reason,
+                last_death_report=death_report_path,
             )
             if self._stop_event.is_set():
                 self._set_state(STATE_STOPPED, pid=None, event="stopped")
@@ -472,17 +557,24 @@ class ProcessSupervisor:
                 proc.send_signal(sig)
 
     def _wait_child(self, proc: subprocess.Popen) -> int | None:
-        """等子进程退出；停机请求到达时先 TERM 整个进程组，超时未退再 KILL。"""
+        """等子进程退出；停机请求到达时先 TERM 整个进程组，超时未退再 KILL。
+
+        等待期间每 ``rss_sample_interval_seconds`` 采样一次子进程 RSS
+        （/proc/<pid>/status 的 VmRSS / VmHWM）：VmHWM 本身就是启动以来
+        的峰值，采样稀疏不丢峰值；最后一次采样即死亡报告的“最后心跳”。
+        """
         term_sent_at: float | None = None
         kill_sent = False
         while True:
             returncode = proc.poll()
             if returncode is not None:
                 return returncode
+            self._sample_child_rss(proc)
             if self._stop_event.is_set():
                 now = time.monotonic()
                 if term_sent_at is None:
                     self._terminate_child(proc, signal.SIGTERM)
+                    self._run_signal_sent = "SIGTERM"
                     term_sent_at = now
                 elif not kill_sent and now - term_sent_at > self.stop_timeout_seconds:
                     logger.warning(
@@ -492,8 +584,121 @@ class ProcessSupervisor:
                         self.stop_timeout_seconds,
                     )
                     self._terminate_child(proc, signal.SIGKILL)
+                    self._run_signal_sent = "SIGKILL"
                     kill_sent = True
             time.sleep(0.05)
+
+    def _sample_child_rss(self, proc: subprocess.Popen) -> None:
+        """采样一次子进程 RSS（节流到 rss_sample_interval_seconds）。"""
+        now = time.monotonic()
+        if now - self._last_sample_mono < self.rss_sample_interval_seconds:
+            return
+        self._last_sample_mono = now
+        try:
+            text = Path(f"/proc/{proc.pid}/status").read_text(encoding="utf-8")
+        except OSError:
+            return
+        rss_kb: int | None = None
+        peak_kb: int | None = None
+        for line in text.splitlines():
+            if line.startswith("VmRSS:"):
+                with contextlib.suppress(ValueError, IndexError):
+                    rss_kb = int(line.split()[1])
+            elif line.startswith("VmHWM:"):
+                with contextlib.suppress(ValueError, IndexError):
+                    peak_kb = int(line.split()[1])
+        if rss_kb is not None:
+            self._run_rss_last_kb = rss_kb
+            self._run_rss_sampled_at = _now_iso()
+            self._run_heartbeat_at = self._run_rss_sampled_at
+            self._run_heartbeat_content = f"alive, rss_kb={rss_kb}"
+        if peak_kb is not None:
+            self._run_rss_peak_kb = (
+                peak_kb if self._run_rss_peak_kb is None else max(self._run_rss_peak_kb, peak_kb)
+            )
+
+    def _write_death_report(
+        self,
+        *,
+        proc: subprocess.Popen | None,
+        returncode: int | None,
+        run_seconds: float,
+        reason: str,
+        spawn_error: BaseException | None,
+    ) -> str | None:
+        """监管侧写一份死亡报告；返回 JSON 路径，写失败返回 None。
+
+        报告写失败只记日志，绝不拖垮监管循环（重启 / 退避 / 死信照常）。
+        """
+        if _DEATH_REPORT is None:
+            return None
+        stop_requested = self._stop_event.is_set()
+        try:
+            if proc is not None and returncode is not None and returncode < 0:
+                exit_code: int | None = None
+                signal_number: int | None = -returncode
+            else:
+                exit_code = returncode
+                signal_number = None
+            planned = False
+            report_reason: str | None = None
+            killed_by: str | None = None
+            if stop_requested:
+                planned = True
+                if self._run_signal_sent == "SIGKILL":
+                    report_reason = (
+                        "supervisor stop: child ignored SIGTERM for "
+                        f"{self.stop_timeout_seconds}s, escalated to SIGKILL"
+                    )
+                    killed_by = "process_supervisor (SIGTERM timeout escalation)"
+                elif self._run_signal_sent == "SIGTERM":
+                    report_reason = "supervisor stop: SIGTERM sent to child process group"
+                    killed_by = "process_supervisor (graceful stop)"
+                else:
+                    report_reason = (
+                        "supervisor stop requested; child exited on its own "
+                        "before any signal was sent"
+                    )
+            report = _DEATH_REPORT.build_report(
+                kind=self.process_kind,
+                name=self.name,
+                pid=proc.pid if proc is not None else None,
+                command=list(self.command),
+                cwd=os.getcwd(),
+                started_at=self._run_started_at,
+                uptime_seconds=round(run_seconds, 3),
+                exit_code=exit_code,
+                signal_number=signal_number,
+                planned=planned,
+                reason=report_reason,
+                killed_by=killed_by,
+                spawn_error=str(spawn_error) if spawn_error is not None else None,
+                rss_peak_kb=self._run_rss_peak_kb,
+                rss_last_kb=self._run_rss_last_kb,
+                rss_limit_kb=self.rss_limit_kb,
+                rss_sampled_at=self._run_rss_sampled_at,
+                last_heartbeat_at=self._run_heartbeat_at,
+                last_heartbeat_content=self._run_heartbeat_content,
+                last_heartbeat_source="supervisor-rss-sample",
+                log_file=self.log_file,
+                writer="process_supervisor",
+            )
+            report_dir = (
+                self.death_report_dir
+                if self.death_report_dir is not None
+                else _DEATH_REPORT.default_report_dir()
+            )
+            path = _DEATH_REPORT.write_report(report_dir, report)
+            logger.info(
+                "supervisor %s: death report written: %s (located=%s)",
+                self.name,
+                path,
+                report["diagnosis"]["located"],
+            )
+            return str(path)
+        except Exception:  # noqa: BLE001 - 报告写失败不拖垮监管
+            logger.exception("supervisor %s: failed to write death report (%s)", self.name, reason)
+            return None
 
     def _dead_letter(self, reason: str) -> None:
         snapshot = self.status()
@@ -606,6 +811,28 @@ def _build_parser() -> argparse.ArgumentParser:
     sup = sub.add_parser("supervise", help="run and supervise a child command")
     sup.add_argument("--name", required=True, help="program name (state file key)")
     sup.add_argument("--state-dir", default=None, help="state file dir (default: see module doc)")
+    sup.add_argument(
+        "--kind",
+        default=None,
+        choices=["gateway", "runner", "worker", "scheduler", "watchdog", "other"],
+        help="process kind for death reports (default: worker)",
+    )
+    sup.add_argument(
+        "--death-report-dir",
+        default=None,
+        help="death report dir (default: $JARVIS_DEATH_REPORT_DIR / $JARVIS_DATA_ROOT/death-reports)",
+    )
+    sup.add_argument(
+        "--log-file",
+        default=None,
+        help="child log file to tail (last 50 lines) into death reports",
+    )
+    sup.add_argument(
+        "--rss-limit-kb",
+        type=int,
+        default=None,
+        help="RSS limit in KB, recorded in death reports for OOM diagnosis",
+    )
     sup.add_argument("--backoff-base", type=float, default=None)
     sup.add_argument("--backoff-multiplier", type=float, default=None)
     sup.add_argument("--backoff-max", type=float, default=None)
@@ -642,6 +869,30 @@ def main(argv: list[str] | None = None) -> int:
         child,
         name=args.name,
         state_dir=Path(args.state_dir) if args.state_dir else None,
+        process_kind=args.kind or os.environ.get("JARVIS_SUPERVISOR_KIND", "worker"),
+        death_report_dir=(
+            Path(args.death_report_dir)
+            if args.death_report_dir
+            else (
+                Path(os.environ["JARVIS_SUPERVISOR_DEATH_REPORT_DIR"])
+                if os.environ.get("JARVIS_SUPERVISOR_DEATH_REPORT_DIR")
+                else None
+            )
+        ),
+        log_file=(
+            Path(args.log_file)
+            if args.log_file
+            else (
+                Path(os.environ["JARVIS_SUPERVISOR_LOG_FILE"])
+                if os.environ.get("JARVIS_SUPERVISOR_LOG_FILE")
+                else None
+            )
+        ),
+        rss_limit_kb=(
+            args.rss_limit_kb
+            if args.rss_limit_kb is not None
+            else _env_int("JARVIS_SUPERVISOR_RSS_LIMIT_KB", 0) or None
+        ),
         backoff_base=(
             args.backoff_base
             if args.backoff_base is not None

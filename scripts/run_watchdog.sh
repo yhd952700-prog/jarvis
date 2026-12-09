@@ -45,6 +45,55 @@ WATCHDOG_LOG="${WATCHDOG_LOG:-$JARVIS_DATA_ROOT/watchdog.log}"
 mkdir -p "$JARVIS_DATA_ROOT" "$(dirname "$WATCHDOG_LOG")"
 log(){ echo "[$(date '+%F %T')] $*" >> "$WATCHDOG_LOG"; }
 
+# Death report (Phase 4): every gateway death / planned replacement leaves a
+# structured report (schema v1, src/observability/death_report.py) in
+# $JARVIS_DATA_ROOT/death-reports, written by the watchdog (never by the
+# dying gateway itself). Best-effort: a reporting failure is logged and
+# never blocks a replacement -- the gateway must come back up first.
+death_report(){
+  PYTHONPATH="$JARVIS_HOME${PYTHONPATH:+:$PYTHONPATH}" \
+    "$JARVIS_VENV" -m src.observability.death_report write "$@" \
+    >>"$WATCHDOG_LOG" 2>&1 \
+    || log "death report FAILED for args: $*"
+}
+
+# Per-port liveness sample, one JSON file per port, rewritten every shift
+# while the gateway is ready: last ready time + RSS + peak RSS. The death
+# report reads this file when the process is already gone (/proc is empty),
+# so the last heartbeat and the RSS peak survive the death.
+# Args: port pid probe-code rss_kb-or-empty
+record_gw_sample(){
+  local port=$1 pid=$2 probe=$3 rss_kb=$4
+  "$JARVIS_VENV" - "$JARVIS_DATA_ROOT/gw-$port.sample" "$port" "$pid" "$probe" "$rss_kb" <<'PYEOF' \
+    >>"$WATCHDOG_LOG" 2>&1 || log "gateway $port sample write failed (non-fatal)"
+import json
+import sys
+from datetime import datetime, timezone
+
+path, port, pid, probe, rss = sys.argv[1:6]
+prev = {}
+try:
+    prev = json.load(open(path, encoding="utf-8"))
+except Exception:
+    prev = {}
+rss_kb = int(rss) if rss else None
+peak = prev.get("peak_rss_kb") or 0
+if rss_kb is not None:
+    peak = max(peak, rss_kb)
+sample = {
+    "port": int(port),
+    "pid": int(pid) if pid else None,
+    "at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+    "probe": probe,
+    "ready": probe == "200",
+    "rss_kb": rss_kb,
+    "peak_rss_kb": peak or None,
+}
+with open(path, "w", encoding="utf-8") as fh:
+    json.dump(sample, fh)
+PYEOF
+}
+
 # Daemon spawn: double-fork via setsid so the child is reparented to init
 # and never holds the watchdog's pipes (2026-11-23 fix: a lingering
 # subshell parent used to hang cron pipelines and get the whole run killed).
@@ -112,9 +161,20 @@ gw_data_dir(){
 }
 
 start_gw(){
-  local port=$1 dir=$2 old_pid new_pid load1 probe _deadline
+  local port=$1 dir=$2 reason=${3:-planned replacement}
+  local old_pid new_pid load1 probe _deadline kill_signum kill_name
+  local old_cmdline old_cwd old_started old_started_iso
   old_pid=$(port_listener_pid "$port")
   if [ -n "$old_pid" ]; then
+    # Snapshot the old process BEFORE killing it: once it is gone /proc is
+    # empty, and the death report below needs command / cwd / start time.
+    old_cmdline=$(tr '\0' ' ' < "/proc/$old_pid/cmdline" 2>/dev/null || true)
+    old_cwd=$(readlink "/proc/$old_pid/cwd" 2>/dev/null || true)
+    old_started=$(stat -c %Y "/proc/$old_pid" 2>/dev/null || true)
+    old_started_iso=""
+    [ -n "$old_started" ] && old_started_iso=$(date -u -d "@$old_started" '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || true)
+    kill_signum=15
+    kill_name="SIGTERM"
     # Old listener exists: stop it BEFORE spawning, or the new process is
     # rejected by the gateway single-instance guard and the pidfile ends up
     # pointing at a dead pid while the log claims a restart (2026-11-24).
@@ -137,6 +197,8 @@ start_gw(){
     for i in $(seq 1 30); do old_gone "$old_pid" && break; sleep 2; done
     if ! old_gone "$old_pid"; then
       kill -9 "$old_pid" 2>/dev/null
+      kill_signum=9
+      kill_name="SIGKILL"
       for i in $(seq 1 5); do old_gone "$old_pid" && break; sleep 2; done
     fi
     if ! old_gone "$old_pid"; then
@@ -148,6 +210,16 @@ start_gw(){
       return 1
     fi
     log "gateway $port old listener pid=$old_pid stopped"
+    # Planned graceful restart (checkpoint + SIGTERM, escalated to SIGKILL
+    # only if the old process ignored TERM): leave a death report marked
+    # planned, with the replacement reason as the cause.
+    death_report --kind gateway --name "gw-$port" --pid "$old_pid" \
+      --command "$old_cmdline" --cwd "$old_cwd" --started-at "$old_started_iso" \
+      --planned --reason "$reason" --killed-by "run_watchdog (start_gw $kill_name)" \
+      --signal "$kill_signum" --signal-name "$kill_name" \
+      --log-file "$JARVIS_DATA_ROOT/gw-$port.log" \
+      --sample-file "$JARVIS_DATA_ROOT/gw-$port.sample" \
+      --rss-limit-kb "$RSS_LIMIT_KB" --writer run_watchdog
   fi
   # AUDIT_DB_PATH (Hughes 2026-11-25 03:22 PT): a watchdog-started gateway
   # must carry the per-instance audit path, or the checkpointer stays off
@@ -195,18 +267,20 @@ ensure_root(){
 }
 
 main(){
-  local port dir cur_cwd rss_kb misses
+  local port dir cur_cwd rss_kb misses _dr_args _old_pid_file
   for port in $JARVIS_GATEWAY_PORTS; do
     dir=$(gw_data_dir "$port")
     if ready $port; then
       rm -f "$JARVIS_DATA_ROOT/gw-$port.miss"
+      # Liveness sample for the death report: last ready time + RSS + peak.
+      record_gw_sample "$port" "$(port_listener_pid "$port")" "200" "$(gw_rss_kb "$port")"
       # Stale-package check (2026-11-26 ruling): a healthy old-package
       # gateway never migrates by itself -- check the listener's cwd every
       # shift and replace one running the wrong tree.
       cur_cwd=$(gw_cwd $port)
       if [ -n "$cur_cwd" ] && [ "$cur_cwd" != "$JARVIS_HOME" ]; then
         log "gateway $port on stale package $cur_cwd -- replacing with $JARVIS_HOME"
-        start_gw $port "$dir"
+        start_gw $port "$dir" "stale_package: $cur_cwd"
         ready $port && ensure_root $port
       else
         ensure_root $port
@@ -218,7 +292,7 @@ main(){
         rss_kb=$(gw_rss_kb $port)
         if [ -n "$rss_kb" ] && [ "$rss_kb" -gt "$RSS_LIMIT_KB" ]; then
           log "gateway $port RSS ${rss_kb}KB (>$RSS_LIMIT_KB KB ~1.2GB) -- replacing proactively (ruling 2026-11-27)"
-          start_gw $port "$dir"
+          start_gw $port "$dir" "rss_limit: ${rss_kb}KB > ${RSS_LIMIT_KB}KB"
           rm -f "$JARVIS_DATA_ROOT/gw-$port.miss"
           ready $port && ensure_root $port
         fi
@@ -230,6 +304,18 @@ main(){
       # (holding the single-instance lock): follow the slow-probe 2-miss rule.
       if [ -z "$(port_listener_pid "$port")" ] && [ -z "$(gw_proc_for_dir "$dir")" ]; then
         log "gateway $port dead (no listener, no process) -- replacing immediately (ruling 2026-11-26)"
+        # Death report for the already-gone process: pid from the pidfile
+        # (best available), heartbeat + RSS peak from the sample file,
+        # log tail from the gateway log. Not planned; diagnosis uses the
+        # sample (probable OOM-kill when the peak nears the RSS limit).
+        _dr_args=(--kind gateway --name "gw-$port"
+          --reason "gateway dead: no listener, no process"
+          --log-file "$JARVIS_DATA_ROOT/gw-$port.log"
+          --sample-file "$JARVIS_DATA_ROOT/gw-$port.sample"
+          --rss-limit-kb "$RSS_LIMIT_KB" --writer run_watchdog)
+        _old_pid_file=$(cat "$JARVIS_DATA_ROOT/gw-$port.pid" 2>/dev/null || true)
+        [ -n "$_old_pid_file" ] && _dr_args+=(--pid "$_old_pid_file")
+        death_report "${_dr_args[@]}"
         start_gw $port "$dir"
         rm -f "$JARVIS_DATA_ROOT/gw-$port.miss"
         ready $port && ensure_root $port
@@ -237,7 +323,7 @@ main(){
         misses=$(probe_miss $port)
         if [ "$misses" -ge 2 ]; then
           log "gateway $port probe miss $misses/2 consecutive -- replacing (was deferred at 1/2)"
-          start_gw $port "$dir"
+          start_gw $port "$dir" "probe_miss_2: ready probe failed twice"
           rm -f "$JARVIS_DATA_ROOT/gw-$port.miss"
           ready $port && ensure_root $port
         else
