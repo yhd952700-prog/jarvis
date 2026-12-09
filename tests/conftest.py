@@ -1364,6 +1364,55 @@ def loopback_inference_server():
     return _serve
 
 
+# ==================== Tailscale 探针隔离 ====================
+
+@pytest.fixture(scope="session", autouse=True)
+def _isolate_tailscale_probe():
+    """会话级隔离：任何测试都不得执行真实的本机 Tailscale IP 探测。
+
+    根因（2026-12-09 testshard 全量跑，权限请求
+    ``connector-attempt-1f81e85e...``“show this device's Tailscale IP
+    addresses”）：三处产品代码会跑 ``tailscale ip``（只读本地状态）或枚举
+    网卡找 ``100.64.0.0/10``——
+    ``scripts/gen_local_cert.py::tailscale_ipv4_addresses``（证书 SAN）、
+    ``src/gateway/remote_access.py::tailscale_ipv4_addresses``（网关对外绑定时
+    的 Host 白名单，见 ``main._lan_ipv4_addresses``）、
+    ``scripts/start_jarvis.py::_tailscale_ipv4``（``--remote-mode tailscale``
+    时的控制台展示）。本机 ``/opt/hatch/bin/tailscale`` 在位时
+    ``shutil.which("tailscale")`` 能找到它，测试一旦走到这些入口就会向设备
+    要真实 Tailscale IP。
+
+    本 fixture 把三处探针在整个测试会话内钉死为空（网关/启动器侧返回空列表
+    / None，即“未检测到”，与产品代码自身的降级语义一致；证书侧的默认空值
+    由 ``tests/test_gen_local_cert.py`` 的模块级 fixture 再覆写为固定假 IP
+    ``100.64.0.1``，以便继续覆盖“SAN 补 Tailscale IP”分支）。
+
+    为什么不需要真 IP：测试断言的只是“地址被正确拼进白名单 / SAN / 展示
+    行”这类形状与分支行为，任意合规 IP 都能覆盖；真实设备 IP 与被测逻辑
+    无关，且测试无权向设备索要。产品代码本身不改——生产环境仍按原逻辑探测。
+    """
+    from unittest import mock
+
+    import scripts.gen_local_cert as gen_local_cert_module
+    import scripts.start_jarvis as start_jarvis_module
+    import src.gateway.remote_access as remote_access_module
+
+    patchers = [
+        mock.patch.object(
+            remote_access_module, "tailscale_ipv4_addresses", return_value=[]
+        ),
+        mock.patch.object(
+            gen_local_cert_module, "tailscale_ipv4_addresses", return_value=[]
+        ),
+        mock.patch.object(start_jarvis_module, "_tailscale_ipv4", return_value=None),
+    ]
+    for patcher in patchers:
+        patcher.start()
+    yield
+    for patcher in reversed(patchers):
+        patcher.stop()
+
+
 # ==================== Export ====================
 
 __all__ = [
