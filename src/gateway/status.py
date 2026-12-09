@@ -34,18 +34,22 @@
   只认 COMPLETED / VERIFIED 的最近一次；从未备过时 unknown，不编假时间。
 * disk —— ``shutil.disk_usage``（数据目录）；used >= 90% 标 degraded。
 * rate_limit —— ``get_rate_limiter()`` 的活动桶数。
-* last_death_report —— 库内**没有**死亡报告存储（基底全库 grep 无
-  death-report 数据源；并行的 deathreport 线尚未落盘），恒为 unknown +
-  原因 + ``url: null``。deathreport 线落盘后由后续工作接线，绝不在此
-  凭空编一个链接。
+* last_death_report —— 监管状态文件（``process_supervisor`` 的
+  ``<state-dir>/<name>.json``）里的 ``last_death_report`` 路径所指的
+  最近一份有效死亡报告（``death_report.validate_report()`` 通过，按
+  ``died_at`` 取最新）；无有效报告时 unknown + 区分原因（记录的路径已
+  失效 / 状态文件损坏不可读 / 从未发生），绝不凭空编一个链接。状态目录
+  口径与监管侧同源（``process_supervisor.default_state_dir()``）。
 """
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import shutil
 import time
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -192,14 +196,131 @@ def _collect_rate_limit() -> dict[str, Any]:
     return {"status": "ok", "active_buckets": active}
 
 
-def _collect_last_death_report() -> dict[str, Any]:
-    """最近死亡报告：库内无死亡报告存储，恒 unknown + 原因，不编链接。
+def _supervisor_state_dir() -> Path:
+    """监管状态文件目录：与监管侧同口径（``process_supervisor.default_state_dir``）。
 
-    并行的 deathreport 线落盘后，在此接线其真实存储（读死亡报告文件），
-    在此之前绝不凭空编一个 url。
+    显式 env ``JARVIS_SUPERVISOR_STATE_DIR`` > ``JARVIS_WORKSPACE_ROOT/run/supervisor``
+    > 系统临时目录 ``tmp/jarvis-supervisor``。测试用 env 指到 tmp 目录。
     """
+    from ..workers.process_supervisor import default_state_dir
+
+    return default_state_dir()
+
+
+def _parse_iso8601(value: Any) -> datetime | None:
+    """解析 ISO 8601 时间串（报告的 ``died_at``）；解析失败返回 None。
+
+    与 ``death_report._parse_iso`` 同口径（``Z`` 后缀转 ``+00:00``）。
+    """
+    if not value or not isinstance(value, str):
+        return None
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
+def _collect_last_death_report() -> dict[str, Any]:
+    """最近死亡报告：读监管状态文件的 ``last_death_report``，取最新一份有效报告。
+
+    扫描状态目录全部 ``*.json``（跳过 ``.tmp-*`` 临时文件与隐藏文件）：
+    * 路径存在、可读且 ``validate_report() == []`` 的报告为候选；按报告
+      ``died_at``（解析失败则按报告文件 mtime）取最新一份，返回 ok；
+    * 无候选时 unknown + 区分原因：记录的路径已失效（状态文件有记录但
+      文件不存在/不可读/校验失败）/ 状态文件损坏不可读 / 从未发生
+      （状态文件齐全但 ``last_death_report`` 均为空，或根本无状态文件）；
+    * 状态目录本身不可读亦 unknown。
+    全程不抛异常——单源失败只污染本字段（``collect_status`` 另有兜底）。
+    """
+    try:
+        from ..observability.death_report import validate_report
+    except Exception as exc:  # noqa: BLE001 - 单源失败只污染本字段
+        return _unknown(f"死亡报告校验模块加载失败：{type(exc).__name__}: {exc}")
+
+    try:
+        state_dir = _supervisor_state_dir()
+    except Exception as exc:  # noqa: BLE001 - 单源失败只污染本字段
+        return _unknown(f"监管状态目录定位失败：{type(exc).__name__}: {exc}")
+
+    try:
+        entries = list(state_dir.iterdir())
+    except FileNotFoundError:
+        return _unknown(
+            "尚无死亡报告：监管状态目录不存在（尚无被监管程序终止过）。"
+        )
+    except OSError as exc:  # noqa: BLE001 - 单源失败只污染本字段
+        return _unknown(f"监管状态目录不可读：{type(exc).__name__}: {exc}")
+
+    candidates: list[tuple[float, dict[str, Any]]] = []
+    saw_state_file = False
+    saw_corrupt_state = False
+    saw_stale_path = False
+    for entry in entries:
+        name = entry.name
+        if not name.endswith(".json") or name.startswith(".") or ".tmp-" in name:
+            continue
+        try:
+            state = json.loads(entry.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            saw_corrupt_state = True
+            continue
+        if not isinstance(state, dict):
+            saw_corrupt_state = True
+            continue
+        saw_state_file = True
+        recorded = state.get("last_death_report")
+        if not recorded:
+            continue
+        report_path = Path(str(recorded))
+        try:
+            report = json.loads(report_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            saw_stale_path = True
+            continue
+        if validate_report(report):
+            saw_stale_path = True
+            continue
+        died = _parse_iso8601(report.get("died_at"))
+        if died is not None:
+            sort_key = died.timestamp()
+        else:
+            try:
+                sort_key = report_path.stat().st_mtime
+            except OSError:
+                sort_key = 0.0
+        candidates.append(
+            (
+                sort_key,
+                {
+                    "status": "ok",
+                    "path": str(report_path),
+                    "name": report.get("name"),
+                    "pid": report.get("pid"),
+                    "report_id": report.get("report_id"),
+                    "schema_version": report.get("schema_version"),
+                    "died_at": report.get("died_at"),
+                    "diagnosis": report.get("diagnosis") or {},
+                },
+            )
+        )
+
+    if candidates:
+        candidates.sort(key=lambda item: item[0])
+        return candidates[-1][1]
+    if saw_stale_path:
+        return _unknown(
+            "最近死亡报告已失效：监管状态文件记录的报告路径不存在、不可读或"
+            "校验未通过（报告文件可能已被清理）。"
+        )
+    if saw_corrupt_state:
+        return _unknown("监管状态文件损坏不可读，无法确认最近死亡报告。")
+    if saw_state_file:
+        return _unknown(
+            "尚无死亡报告：被监管程序尚未终止过（状态文件齐全，"
+            "last_death_report 均为空）。"
+        )
     return _unknown(
-        "库内没有死亡报告存储（deathreport 线尚未落盘），无法给出最近死亡报告链接。"
+        "尚无死亡报告：监管状态目录下无状态文件（尚无被监管程序运行过）。"
     )
 
 

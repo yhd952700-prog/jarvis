@@ -275,3 +275,182 @@ class TestCliMatchesApi:
         payload = json.loads(out)
         assert payload["version"] == APP_VERSION
         assert payload["service"] == "jarvis-gateway"
+
+
+class TestDeathReportWiring:
+    """last_death_report 接线：监管状态文件 -> collect_status()。
+
+    状态目录由 env ``JARVIS_SUPERVISOR_STATE_DIR`` 指向 tmp 目录（与
+    ``process_supervisor.default_state_dir()`` 同口径）；报告用
+    ``death_report.build_report/write_report`` 生成（真实 schema v1）。
+    """
+
+    def _write_state(self, state_dir, name, last_death_report):
+        from pathlib import Path
+
+        state_dir = Path(state_dir)
+        state_dir.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "name": name,
+            "state": "stopped",
+            "last_death_report": last_death_report,
+        }
+        (state_dir / f"{name}.json").write_text(
+            json.dumps(payload, ensure_ascii=False), encoding="utf-8"
+        )
+
+    def _make_report(self, report_dir, name, pid, died_at, signal_number=9):
+        from src.observability.death_report import build_report, write_report
+
+        report = build_report(
+            kind="worker",
+            name=name,
+            pid=pid,
+            died_at=died_at,
+            signal_number=signal_number,
+        )
+        return write_report(report_dir, report)
+
+    def test_valid_path_is_returned_with_diagnosis(
+        self, tmp_path, monkeypatch
+    ):
+        from src.gateway.status import _collect_last_death_report
+
+        state_dir = tmp_path / "state"
+        report_path = self._make_report(
+            tmp_path / "reports", "jarvis-worker", 4242, "2026-12-08T10:00:00Z"
+        )
+        self._write_state(state_dir, "jarvis-worker", str(report_path))
+        monkeypatch.setenv("JARVIS_SUPERVISOR_STATE_DIR", str(state_dir))
+        death = _collect_last_death_report()
+        assert death["status"] == "ok"
+        assert death["path"] == str(report_path)
+        assert death["name"] == "jarvis-worker"
+        assert death["pid"] == 4242
+        assert death["schema_version"] == 1
+        assert death["died_at"] == "2026-12-08T10:00:00Z"
+        assert death["diagnosis"]["cause"]
+        assert death.get("url") is None  # url 键不再使用
+
+    def test_state_without_field_is_unknown_never_happened(
+        self, tmp_path, monkeypatch
+    ):
+        from src.gateway.status import _collect_last_death_report
+
+        state_dir = tmp_path / "state"
+        self._write_state(state_dir, "jarvis-worker", None)
+        monkeypatch.setenv("JARVIS_SUPERVISOR_STATE_DIR", str(state_dir))
+        death = _collect_last_death_report()
+        assert death["status"] == "unknown"
+        assert "尚无" in death["reason"]
+
+    def test_missing_report_file_is_unknown_stale(
+        self, tmp_path, monkeypatch
+    ):
+        from src.gateway.status import _collect_last_death_report
+
+        state_dir = tmp_path / "state"
+        self._write_state(
+            state_dir, "jarvis-worker", str(tmp_path / "gone" / "x.json")
+        )
+        monkeypatch.setenv("JARVIS_SUPERVISOR_STATE_DIR", str(state_dir))
+        death = _collect_last_death_report()
+        assert death["status"] == "unknown"
+        assert "已失效" in death["reason"]
+
+    def test_invalid_report_content_is_unknown_stale(
+        self, tmp_path, monkeypatch
+    ):
+        from src.gateway.status import _collect_last_death_report
+
+        state_dir = tmp_path / "state"
+        bad_report = tmp_path / "reports" / "bad.json"
+        bad_report.parent.mkdir(parents=True, exist_ok=True)
+        bad_report.write_text(
+            json.dumps({"schema_version": 99}), encoding="utf-8"
+        )
+        self._write_state(state_dir, "jarvis-worker", str(bad_report))
+        monkeypatch.setenv("JARVIS_SUPERVISOR_STATE_DIR", str(state_dir))
+        death = _collect_last_death_report()
+        assert death["status"] == "unknown"
+        assert "已失效" in death["reason"]
+
+    def test_corrupt_state_file_endpoint_still_200(
+        self, client, auth_headers, tmp_path, monkeypatch
+    ):
+        state_dir = tmp_path / "state"
+        state_dir.mkdir(parents=True)
+        (state_dir / "jarvis-worker.json").write_text(
+            "{not json", encoding="utf-8"
+        )
+        monkeypatch.setenv("JARVIS_SUPERVISOR_STATE_DIR", str(state_dir))
+        payload = _get_status(client, auth_headers)
+        assert payload["last_death_report"]["status"] == "unknown"
+        assert payload["last_death_report"].get("reason")
+        assert "last_death_report" in payload["unknown_fields"]
+
+    def test_multiple_programs_picks_latest_died_at(
+        self, tmp_path, monkeypatch
+    ):
+        from src.gateway.status import _collect_last_death_report
+
+        state_dir = tmp_path / "state"
+        older = self._make_report(
+            tmp_path / "reports", "jarvis-worker", 111, "2026-12-08T09:00:00Z"
+        )
+        newer = self._make_report(
+            tmp_path / "reports", "jarvis-scheduler", 222, "2026-12-08T11:00:00Z"
+        )
+        self._write_state(state_dir, "jarvis-worker", str(older))
+        self._write_state(state_dir, "jarvis-scheduler", str(newer))
+        # 监管写盘中的临时文件必须被跳过（即使内容损坏）。
+        (state_dir / ".jarvis-scheduler.json.tmp-1").write_text(
+            "{not json", encoding="utf-8"
+        )
+        monkeypatch.setenv("JARVIS_SUPERVISOR_STATE_DIR", str(state_dir))
+        death = _collect_last_death_report()
+        assert death["status"] == "ok"
+        assert death["path"] == str(newer)
+        assert death["name"] == "jarvis-scheduler"
+        assert death["pid"] == 222
+        assert death["died_at"] == "2026-12-08T11:00:00Z"
+
+    def test_end_to_end_real_supervisor_sigkill(self, tmp_path, monkeypatch):
+        import sys
+        import threading
+        from pathlib import Path
+
+        from src.gateway.status import collect_status
+        from src.observability.death_report import validate_report
+        from src.workers.process_supervisor import ProcessSupervisor
+
+        state_dir = tmp_path / "state"
+        report_dir = tmp_path / "reports"
+        supervisor = ProcessSupervisor(
+            [
+                sys.executable,
+                "-c",
+                "import os, signal; os.kill(os.getpid(), signal.SIGKILL)",
+            ],
+            name="jarvis-worker",
+            state_dir=state_dir,
+            death_report_dir=report_dir,
+            max_consecutive_failures=1,
+            backoff_base=0.05,
+            backoff_max=0.1,
+            process_kind="worker",
+        )
+        thread = threading.Thread(target=supervisor.run, daemon=True)
+        thread.start()
+        thread.join(timeout=60)
+        assert not thread.is_alive(), "监管线程应在死信后退出"
+        monkeypatch.setenv("JARVIS_SUPERVISOR_STATE_DIR", str(state_dir))
+        payload = collect_status(None)
+        death = payload["last_death_report"]
+        assert death["status"] == "ok", death
+        assert death["path"].startswith(str(report_dir))
+        report = json.loads(Path(death["path"]).read_text(encoding="utf-8"))
+        assert validate_report(report) == []
+        assert report["death"]["signal_number"] == 9
+        assert report["name"] == "jarvis-worker"
+        assert "last_death_report" not in payload["unknown_fields"]
