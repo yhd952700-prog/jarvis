@@ -54,6 +54,13 @@
 
 ## 4. dist 变更账（护栏 4 留痕）
 
+### 2026-12-10 · FULLMARKS Step2 Wave 3 B 线收口重建 · P1-1 + E4 + i18n 补齐 + 主题对比度修复
+
+- **来源**：Wave 3 B 线（工作克隆 `YHD-s3-step2-wave3-frontend`，分支 `jarvis-w3-frontend`，rebase 到 Wave 3 整合线 `78d77731` 后的收口重建；主线独立复核发现 i18n 集成缺口与未来主题对比度 2 对不达标，主线补齐后统一重建重签）。
+- **变更**：① i18n：`console/theme/jarvis-i18n.js` DICT +163 条（App/Workbench/Approvals/Settings/MyData 的 B 线 E4 新串）、PATTERNS +12 条（最近消息行/交接标题/图片标注/合并来源/交接完成/合并完成/语音识别失败/决定时间/委托完成/批量完成/批量拒绝缺原因/决定人）、`scripts/i18n_coverage.py` DYNAMIC_PATTERNS +12 条；覆盖检查静态缺失 166→0、动态缺失 12→0、未验证动态 0。② 主题对比度：`console/theme/jarvis-future-theme.css` `--os-on-accent` #FFFFFF→#1A1A1A（白字 on #E8821E 仅 2.75）、`--os-accent-text` #B25E10→#A8540D（on #F5F5F5 由 4.28→4.89，与 E13 tokens.css 同值）；对比度 27 对全部达标。③ 经 `console-src/scripts/stage.mjs` 重建 + rsync promote（排除 console-contract.json）；sw.js 预缓存清单刷新为本次构建真实产物。
+- **签章**：随变更重签（64 文件，指纹 `2eaf65b4591d02c2…`，原 A+C `e4afbedc…`）；`api_contract=1`、`frontend_version=0.6.0-a3` 沿用原值，只刷新指纹/文件数/`built_at`。
+- **验证**：护栏 5/5、OpenAPI 验证（742 paths，0 ghosts / 0 missing）、i18n 覆盖 0/0/0、对比度 27/27、tsc --noEmit 0 错、npm test 6 pass、后端相关测试 23 passed（presave/乐观保存/记忆层/聊天网关）。
+
 ### 2026-12-10 · FULLMARKS Step2 Wave 3 主线合线重建 · A 线 + C 线统一重建重签
 
 - **来源**：Wave 3 主线合线（A 线 `jarvis-w3-carry` 已合线 + C 线 `jarvis-w3-e11e14` 87f95c87 merge commit 合线；两线 dist 哈希资产 rename/rename 冲突 101 件，按中段盘点口径合源文件后统一重建重签，旧哈希资产作废）。

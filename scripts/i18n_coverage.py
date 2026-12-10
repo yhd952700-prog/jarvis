@@ -69,6 +69,18 @@ DYNAMIC_PATTERNS = {
     "：请先填“": "<LABEL>：请先填“<FIELD>”。",
     "按可撤性：${Object.entries(s.by_reversibility).map(([k,v])=>": "按可撤性：<LIST>",
     "按类型：${Object.entries(s.by_kind).map(([k,v])=>": "按类型：<LIST>",
+    '${sel.last_message.role==="user"?"我":"贾维斯"}：${sel.last_message.text}': '最近消息行：我/贾维斯 + 消息文本',
+    'Bot 交接：${sel.name} → ${target.name}': '交接标题：Bot 名 → 目标 Bot 名',
+    '\\n（图片标注：${an.map((a,i)=>': '图片标注行：编号 + 标注文字（；分隔）',
+    '合并自 ${src.name} 与 ${target.name}。': '合并来源：两 Bot 名',
+    '已交接给「${target.name}」${d&&d.id?': '交接完成：目标 Bot 名 + 记录号（可选）',
+    '已合并为「${merged.name}」，原两个 Bot 已归档（可在侧栏“已归档”里恢复）。': '合并完成：新 Bot 名',
+    '语音识别未成功（${r.status}）': '语音识别失败：状态码',
+    '决定于 ${new Date(typeof a.decided_at==="number"?a.decided_at*1000:a.decided_at).toLocaleString()}': '决定时间：本地时间串',
+    '已委托给 ${to}。${d.receipt||d.message||""}': '委托完成：接手 Bot 名 + 回执/消息',
+    '批量处理完成：成功 ${ok} 项${fail?': '批量处理完成：成功数 + 失败数（可选）',
+    '批量拒绝要给每项写原因：还有 ${bad.length} 项没写。': '批量拒绝缺原因：剩余项数',
+    '由 ${a.decided_by}': '决定人：名字/ID',
 }
 
 #: 动态串排除：值本身是用户内容/动态值，叠加层不翻译（只翻包它的静态壳，

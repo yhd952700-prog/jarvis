@@ -30,10 +30,10 @@ body.jf-on {
   --os-text: #1A1A1A;
   --os-text-dim: #5C5C5C;
   --os-text-faint: #5C5C5C;
-  --os-on-accent: #FFFFFF;
+  --os-on-accent: #1A1A1A; /* W3 合线修：白字在 #E8821E 上仅 2.75，未达 WCAG AA 4.5；改深色字（与经典主题 #241708 on #d9903f 同口径），亮橙底不变 */
   --os-accent: #E8821E;
   --os-accent-soft: rgba(232,130,30,.14);
-  --os-accent-text: #B25E10;
+  --os-accent-text: #A8540D; /* W3 合线修：#B25E10 在 #F5F5F5 上 4.28 未达 4.5；沿用 E13 tokens.css 同值 #A8540D（4.89） */
   --os-focus: #B25E10;
   --os-accent-2: #E8821E;
   --os-grid-line: rgba(232,130,30,.05);
