@@ -1025,6 +1025,12 @@ async def resolve_identity_off_loop(
     请求级预算（默认 2 秒）用 ``asyncio.wait_for`` 包住；超时先
     ``interrupt()/close()`` 掐断那条 lane 的 SQLite 语句，再弃置并补替代
     lane —— 槽位不会被永久占死。连续超时达到阈值则降级（新请求直接 503）。
+
+    Wave 3 P1(a)：高负载下身份校验偶发超时即 503（Wave 2：建 Bot 撞 503，
+    约 90 秒后自愈）——同一解析任务再等一个预算（重试一次）：第一次超时
+    不弃置 lane、不记连续超时，只是慢，不是死了；第二次仍超时才按原口径
+    掐断 + 弃置 + 记超时并 503。每请求最多弃置一条 lane，与原上限口径
+    一致；IdentityPoolFull（有界排队已耗尽）与降级不重试。
     """
     scope = request.scope
     cached = scope.get(_IDENTITY_SCOPE_KEY)
@@ -1032,16 +1038,24 @@ async def resolve_identity_off_loop(
         return cached
     lane, future = await _acquire_identity_lane(limiter, request, trusted_proxies)
     timeout = identity_timeout_seconds()
-    try:
-        identity = await asyncio.wait_for(asyncio.wrap_future(future), timeout)
-    except asyncio.TimeoutError:
-        future.add_done_callback(_silence_abandoned_future)
-        _abandon_identity_lane(lane)
-        _record_identity_timeout()
-        raise IdentityCheckTimeout(f"identity check exceeded {timeout}s")
-    _record_identity_success()
-    scope[_IDENTITY_SCOPE_KEY] = identity
-    return identity
+    for attempt in (1, 2):
+        try:
+            identity = await asyncio.wait_for(asyncio.wrap_future(future), timeout)
+        except asyncio.TimeoutError:
+            if attempt == 1:
+                logger.warning(
+                    "evt=identity.check.retry attempt=1 timeout=%s",
+                    timeout,
+                )
+                continue
+            future.add_done_callback(_silence_abandoned_future)
+            _abandon_identity_lane(lane)
+            _record_identity_timeout()
+            raise IdentityCheckTimeout(f"identity check exceeded {timeout}s")
+        _record_identity_success()
+        scope[_IDENTITY_SCOPE_KEY] = identity
+        return identity
+    raise IdentityCheckTimeout(f"identity check exceeded {timeout}s")
 
 
 #: 导入期自预热：接线只要 import 本模块就必然生效，不会静默丢失。
