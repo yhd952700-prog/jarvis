@@ -11,6 +11,8 @@ import {States,EmptyState} from "../lib/ui";
    故活体截图回执在本树无法复测；UI 如实返回拒绝，不冒充已建会话。 */
 export default function Computers(){
  const list=useApi("/v1/desktop-control/sessions");
+ const lan=useApi("/v1/lan-access/devices");
+ const devices:any[]=(lan.data as any)?.devices||(Array.isArray(lan.data)?lan.data:[]);
  const[botKey,setBotKey]=React.useState("");const[actor,setActor]=React.useState("");const[msg,setMsg]=React.useState("");const[busy,setBusy]=React.useState("");
  const[selId,setSelId]=React.useState("");const[shot,setShot]=React.useState<any|null>(null);const[audit,setAudit]=React.useState<any[]>([]);
  const sessions:any[]=(list.data as any)?.sessions||(Array.isArray(list.data)?list.data:[]);
@@ -19,6 +21,9 @@ export default function Computers(){
  async function loadAudit(){if(!selId)return;setBusy("audit");try{const d:any=await api(`/v1/desktop-control/sessions/${encodeURIComponent(selId)}/audit`);setAudit((d as any)?.entries||(d as any)?.audit||(Array.isArray(d)?d:[]))}catch(e:any){setMsg(e.message||"审计未成功，请稍后重试")}finally{setBusy("")}}
  async function closeSession(){if(!selId)return;setBusy("close");setMsg("");try{await api(`/v1/desktop-control/sessions/${encodeURIComponent(selId)}/close`,{method:"POST",body:JSON.stringify({})});setMsg("会话已关闭。");location.reload()}catch(e:any){setMsg(e.message||"关闭未成功，请稍后重试")}finally{setBusy("")}}
  return <section className="wb-page" data-page="Computers"><h1>电脑</h1><p className="a3-sub">控制台内控制面：建会话、发动作、看审计。不做实时屏幕控制；截图只回哈希与字节数，没有实时画面。建会话需 Bot 获电脑操控白名单授权——当前后端白名单默认拒绝（B3 数据面待接入），建会话会如实返回拒绝。</p>
+ <h2>多电脑（375）</h2>
+ <p className="a3-sub">局域网内已接入的电脑（GET /v1/lan-access/devices，仅本机可读）。桌面控制会话（下）是每台电脑的控制面入口；本页不做实时屏幕控制。</p>
+ {lan.loading?<p className="a3-sub">设备列表读取中…</p>:lan.error?<div className="wb-notice" role="alert">{lan.error}</div>:devices.length===0?<p className="a3-sub">{(lan.data as any)?.enabled===false?"手机访问未开启，局域网设备列表为空。":"局域网内暂无已接入的电脑。"}</p>:<table className="wb-table"><thead><tr><th>设备</th><th>地址</th><th>状态</th></tr></thead><tbody>{devices.map((d:any,i:number)=><tr key={i}><td>{d.name||d.id||d.device_id||"未命名设备"}</td><td>{d.ip||d.address||"—"}</td><td>{d.status||(d.online?"在线":"—")}</td></tr>)}</tbody></table>}
  <h2>电脑重启</h2><div className="wb-page-actions"><button className="wb-quiet-btn" disabled title="未接入：后端 actions 无 restart/reboot 种类">重启电脑</button></div>
  <p className="a3-sub">重启未接入：后端 desktop-control actions 种类核查无 restart/reboot，只有 mouse/key/scroll/screenshot/browser 等。</p>
  <States loading={list.loading} error={list.error} empty={!list.loading&&!list.error&&sessions.length===0}/>

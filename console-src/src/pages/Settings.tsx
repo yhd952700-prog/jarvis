@@ -5,6 +5,7 @@ import {getIdleLockStatus,loadSession,lockNow,setIdleLockTimeout} from "../auth"
 import {States,DataView} from "../lib/ui";
 import {TimezoneForm} from "./TimezoneForm";
 import {VaultSection} from "./VaultSection";
+import {e4store} from "../lib/e4store";
 /* 离席锁（R7-W1 附录 B 第 383 项）：闲置超时设置 + 立即锁定。仅机主可改超时。 */
 function IdleLockSection(){
  const[st,setSt]=React.useState<any>(null);const[err,setErr]=React.useState("");const[msg2,setMsg2]=React.useState("");
@@ -82,6 +83,12 @@ export default function Settings(){
  <button className="wb-primary-btn" onClick={checkWake}>检查唤醒状态</button>
  <button className="wb-primary-btn" onClick={()=>post("下载唤醒词模型","/v1/voice/wake/kws-model/download")}>下载唤醒词模型</button><span role="status">{msg}</span></div></div>
  <VaultSection/>
+ <section id="settings-display"><h2>显示与护眼（仅本机）</h2><p className="a3-sub">以下三项只保存在本机浏览器，换设备即恢复默认；改完立即生效（字号/夜间变暗作用于全站）。</p>
+ <div className="a3-row"><label>字体大小<select aria-label="字体大小" value={e4store.fontSize} onChange={e=>{e4store.setFontSize(e.target.value);dispatchEvent(new Event("jarvis:e4prefs"));setMsg("字体已改："+e.target.value+"。")}}><option>标准</option><option>大</option><option>特大</option></select></label></div>
+ <div className="a3-row"><label>夜间模式定时<input type="checkbox" aria-label="启用夜间模式定时" checked={e4store.nightSchedule.enabled} onChange={e=>{const v={...e4store.nightSchedule,enabled:e.target.checked};e4store.setNightSchedule(v);dispatchEvent(new Event("jarvis:e4prefs"));setMsg(v.enabled?"夜间模式定时已开（到点自动变暗）。":"夜间模式定时已关。")}}/> 启用夜间模式定时</label><label>开始<input type="time" aria-label="夜间开始" value={e4store.nightSchedule.start} onChange={e=>{const v={...e4store.nightSchedule,start:e.target.value};e4store.setNightSchedule(v);dispatchEvent(new Event("jarvis:e4prefs"))}}/> </label><label>结束<input type="time" aria-label="夜间结束" value={e4store.nightSchedule.end} onChange={e=>{const v={...e4store.nightSchedule,end:e.target.value};e4store.setNightSchedule(v);dispatchEvent(new Event("jarvis:e4prefs"))}}/> </label></div>
+ <p className="a3-sub">夜间模式是定时变暗（亮度滤镜），不是第二套深色主题——P1-1 单浅色主题不变。</p>
+ <div className="a3-row"><label><input type="checkbox" aria-label="敏感信息打码" checked={e4store.maskSecrets} onChange={e=>{e4store.setMaskSecrets(e.target.checked);setMsg(e.target.checked?"敏感信息打码已开：聊天里显示的 Key/手机号/卡号会被打码（仅显示层，原文不动）。":"敏感信息打码已关。")}}/> 敏感信息打码</label></div>
+ <p className="a3-sub">打码只作用于显示层：API Key（sk-…）、手机号、银行卡号在聊天记录里显示为掩码，原始消息文本与发送内容不动。</p></section>
  <IdleLockSection/>
  <section id="settings-models"><h2>模型与 Key</h2><p>在本页的模型管理中填写与更换密钥。</p></section>
  <section id="settings-usage"><h2>用量</h2><DataView data={(aggUsage.data as any)?.usage}/></section>

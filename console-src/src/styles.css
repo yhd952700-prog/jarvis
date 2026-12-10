@@ -403,3 +403,15 @@ html[data-client='web']:not([data-mode='mobile']) .os-download-link{display:inli
 .wb-annot-dot{position:absolute;transform:translate(-50%,-50%);width:22px;height:22px;border-radius:50%;background:#E8821E;color:#fff;font-size:12px;line-height:22px;text-align:center;pointer-events:none}
 .wb-annot-dot-new{background:#1E9E50}
 .wb-card-selected{outline:2px solid #E8821E}
+
+/* E4 子批 3（375–379 + 383–396 + 398–400） */
+body.wb-font-lg{font-size:17px}
+body.wb-font-xl{font-size:19px}
+body.wb-night-dim{filter:brightness(.82)}
+body.wb-night-dim .wb-page,body.wb-night-dim .wb-rail{background:#fff}
+.wb-mention-picker{position:absolute;left:0;right:0;bottom:100%;background:#fff;border:1px solid var(--line);border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,.12);z-index:20;max-height:180px;overflow-y:auto}
+.wb-mention-picker button{display:block;width:100%;text-align:left;padding:8px 12px;border:0;background:none;cursor:pointer}
+.wb-mention-picker button:hover{background:#F5F5F5}
+.wb-offline-banner{background:#FFF4E0;border:1px solid #E8A838;color:#7A4A00;border-radius:8px;padding:8px 12px;margin:8px 0}
+.wb-relay-panel{border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:8px 0;background:var(--card)}
+.wb-mask-note{color:var(--os-text-dim,#5C5C5C)}
