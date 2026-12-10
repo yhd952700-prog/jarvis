@@ -5,7 +5,7 @@ import {States,EmptyState,Actions,type ActionItem} from "../lib/ui";
    后端 GET /v1/accounts（见 src/gateway/accounts.py）：只返回直接成员
    （向当前账号汇报的账号），成员只能看到自己的数据；整棵树只走
    /v1/accounts/tree（仅根账号可用）。本页如实呈现该口径，不编造成员。 */
-const ACTS:ActionItem[]=[['新建成员', 'POST', '/v1/accounts/register', [{key:'principal',label:'账号',placeholder:'成员账号名',required:true},{key:'password',label:'密码',placeholder:'至少 8 位',type:'password',required:true},{key:'display_name',label:'显示名'}]], ['查看角色', 'GET', '/v1/accounts/roles']];
+const ACTS:ActionItem[]=[['新建成员', 'POST', '/v1/accounts', [{key:'principal',label:'账号',placeholder:'成员账号名',required:true},{key:'display_name',label:'显示名'},{key:'role',label:'角色预设',placeholder:'viewer / operator / manager'}]], ['查看角色', 'GET', '/v1/accounts/roles']];
 type Member={principal:string;permissions:string[];status:string;created_at:string};
 function fmtTime(v:string){if(!v)return "—";try{return new Date(v).toLocaleString()}catch{return v}}
 export default function Members(){
