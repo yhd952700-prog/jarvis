@@ -54,11 +54,10 @@
   if (FUTURE && localStorage.getItem(QUIET_KEY) === "1") document.body.classList.add("jf-quiet");
 
   /* ============ PWA 状态栏配色（多端线 0.4.6-devices） ============
-     内置 mode.ts 按它自己的深/浅主题写 meta theme-color（深色 #050912），
-     与经典 overlay 的深咖底 #171009 不一致——装到手机主屏后状态栏会露出一道
+     P1-1 单浅色主题：theme-color 两态统一为 #FFFFFF，不再按深/浅写。
      藏蓝。这里按 overlay 的实际底色纠正，并用 MutationObserver 守住 mode.ts
      在主题切换时的改写（它只写 meta、不监听 meta，无循环风险）。 */
-  var EXPECTED_TC = FUTURE ? "#050912" : "#171009";
+  var EXPECTED_TC = "#FFFFFF"; /* P1-1 单浅色主题：两态同一浅色 */
   function fixThemeColor() {
     var m = document.querySelector('meta[name="theme-color"]');
     if (m && m.getAttribute("content") !== EXPECTED_TC) m.setAttribute("content", EXPECTED_TC);
@@ -372,9 +371,9 @@
           '<g class="jf-ring-b" fill="none" stroke="rgba(56,182,232,.4)" stroke-width=".7">' +
             '<circle cx="60" cy="65" r="49" stroke-dasharray="14 9"/>' +
           '</g>' +
-          '<circle class="jf-arc" id="jf-arc" cx="60" cy="65" r="46" fill="none" stroke="#6fd3ff" stroke-width="2.2" stroke-linecap="round" transform="rotate(-90 60 65)" stroke-dasharray="' + ARC_C.toFixed(1) + '" stroke-dashoffset="' + ARC_C.toFixed(1) + '"/>' +
+          '<circle class="jf-arc" id="jf-arc" cx="60" cy="65" r="46" fill="none" stroke="#7FB8D8" stroke-width="2.2" stroke-linecap="round" transform="rotate(-90 60 65)" stroke-dasharray="' + ARC_C.toFixed(1) + '" stroke-dashoffset="' + ARC_C.toFixed(1) + '"/>' +
         '</svg>' +
-        '<div class="jf-mascot-wrap"><img src="/theme/assets/holo-mascot.webp" alt="小铁 · 贾维斯全息投影"></div>' +
+        '<div class="jf-mascot-wrap"><img src="/jarvis-soft-companion.png" alt="JARVIS 吉祥物 B · 蛋形小伙伴"></div>' +
         '<div class="jf-mood">?</div>' +
       '</div>' +
       '<div class="jf-base"></div>' +

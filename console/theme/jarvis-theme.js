@@ -496,8 +496,8 @@
       if (mark.querySelector("img.jt-login-mascot")) return;
       var img = document.createElement("img");
       img.className = "jt-login-mascot";
-      img.src = "/theme/assets/holo-mascot.webp";
-      img.alt = "小铁 · 贾维斯";
+      img.src = "/jarvis-soft-companion-icon.png";
+      img.alt = "JARVIS 吉祥物";
       mark.appendChild(img);
     });
     /* S3-5 naming sweep: the dist login foot's consent line still
@@ -1027,7 +1027,7 @@
     if (topbar && !document.getElementById("jt-mobile-brand")) {
       var brand = document.createElement("button");
       brand.type = "button"; brand.id = "jt-mobile-brand"; brand.className = "jt-mobile-brand";
-      brand.innerHTML = '<img src="/theme/assets/holo-mascot.webp" alt="小铁"><span>贾维斯工作台</span>';
+      brand.innerHTML = '<img src="/jarvis-soft-companion-icon.png" alt="JARVIS 吉祥物"><span>贾维斯工作台</span>';
       brand.addEventListener("click", function () {
         document.body.classList.toggle("jt-drawer-open");
       });
@@ -1533,11 +1533,11 @@
     chip.setAttribute("style",
       "position:fixed;left:50%;bottom:84px;transform:translateX(-50%);z-index:9999;" +
       "display:none;align-items:center;gap:10px;padding:8px 14px;border-radius:999px;" +
-      "background:rgba(23,16,9,.92);color:#f3e9dc;border:1px solid rgba(200,130,60,.55);" +
+      "background:rgba(255,255,255,.95);color:#1A1A1A;border:1px solid rgba(232,130,30,.5);" +
       "font-size:13px;box-shadow:0 6px 24px rgba(0,0,0,.35)");
     chip.innerHTML = "<span id=\"jt-broadcast-label\">正在播报简报…</span>" +
-      "<button type=\"button\" id=\"jt-broadcast-stop\" style=\"background:#c8823c;" +
-      "color:#171009;border:0;border-radius:999px;padding:4px 12px;cursor:pointer;" +
+      "<button type=\"button\" id=\"jt-broadcast-stop\" style=\"background:#E8821E;" +
+      "color:#FFFFFF;border:0;border-radius:999px;padding:4px 12px;cursor:pointer;" +
       "font-size:13px\">停止</button>";
     document.body.appendChild(chip);
     chip.querySelector("#jt-broadcast-stop").addEventListener("click", function () {
@@ -1653,10 +1653,10 @@
     chip.setAttribute("style",
       "position:fixed;right:14px;bottom:84px;z-index:9999;display:flex;" +
       "align-items:center;gap:10px;padding:8px 14px;border-radius:999px;" +
-      "background:rgba(23,16,9,.92);color:#f3e9dc;border:1px solid rgba(200,130,60,.55);" +
+      "background:rgba(255,255,255,.95);color:#1A1A1A;border:1px solid rgba(232,130,30,.5);" +
       "font-size:13px;box-shadow:0 6px 24px rgba(0,0,0,.35)");
     chip.innerHTML = "<span>想在这台设备上收提醒推送？</span>" +
-      "<button type=\"button\" style=\"background:#c8823c;color:#171009;border:0;" +
+      "<button type=\"button\" style=\"background:#E8821E;color:#FFFFFF;border:0;" +
       "border-radius:999px;padding:4px 12px;cursor:pointer;font-size:13px\">开启本机推送</button>";
     chip.querySelector("button").addEventListener("click", function () {
       chip.remove();

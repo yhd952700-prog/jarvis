@@ -4,34 +4,34 @@
    via html[data-theme]. No os-generation styles are used. */
 :root,
 html[data-theme="future"] {
-  --os-bg: #0d1420;
-  --os-panel: #16202f;
-  --os-panel-hover: #1d2a3d;
-  --os-text: #eef3fa;
-  --os-text-dim: #a9b8cc;
-  --os-border: #2b3c55;
-  --os-border-soft: #22314a;
-  --os-accent: #57b6ff;
-  --os-on-accent: #06121f;
+  --os-bg: #FFFFFF;
+  --os-panel: #F5F5F5;
+  --os-panel-hover: #EFEFEF;
+  --os-text: #1A1A1A;
+  --os-text-dim: #5C5C5C;
+  --os-border: #E5E5E5;
+  --os-border-soft: #EFEFEF;
+  --os-accent: #E8821E;
+  --os-on-accent: #FFFFFF;
   /* R6 closing fix A (W04): 强调色淡底，供待批徽标等单强调色元素用。 */
-  --os-accent-soft: rgba(87,182,255,.16);
+  --os-accent-soft: rgba(232,130,30,.12);
   /* R6 closing fix A (W01): 报错警示色，与正文拉开层级。 */
-  --os-danger: #ff8a7a;
+  --os-danger: #B3261E;
 }
 html[data-theme="classic"] {
-  --os-bg: #f6f1e7;
-  --os-panel: #fffdf8;
-  --os-panel-hover: #f3ecdc;
-  --os-text: #2b2118;
-  --os-text-dim: #7a6a55;
-  --os-border: #d8cbb2;
-  --os-border-soft: #e7dcc4;
-  --os-accent: #a06a1c;
-  --os-on-accent: #fffaf0;
+  --os-bg: #FFFFFF;
+  --os-panel: #F5F5F5;
+  --os-panel-hover: #EFEFEF;
+  --os-text: #1A1A1A;
+  --os-text-dim: #5C5C5C;
+  --os-border: #E5E5E5;
+  --os-border-soft: #EFEFEF;
+  --os-accent: #E8821E;
+  --os-on-accent: #FFFFFF;
   /* R6 closing fix A (W04): 强调色淡底，供待批徽标等单强调色元素用。 */
-  --os-accent-soft: rgba(160,106,28,.16);
+  --os-accent-soft: rgba(232,130,30,.12);
   /* R6 closing fix A (W01): 报错警示色，与正文拉开层级。 */
-  --os-danger: #b3261e;
+  --os-danger: #B3261E;
 }
 
 * { box-sizing: border-box; }
@@ -123,37 +123,37 @@ input, select {
   .wb-rail { width: 120px; }
   .a3-layer0 { grid-template-columns: repeat(2, 1fr); }
 }
-:root{font-family:system-ui,"Microsoft YaHei",sans-serif;color:#2b2118;background:var(--os-bg,#f7f1e8)}body{margin:0}.wb-page{max-width:880px;margin:0 auto;padding:24px}.wb-page pre{white-space:pre-wrap;word-break:break-word}.wb-result-card{background:#fff;border:1px solid #e3d5c2;border-radius:12px;padding:12px;margin:8px 0}.wb-primary-btn{background:#6b4226;color:#fff;border:0;border-radius:8px;padding:10px 16px;margin:4px;cursor:pointer;min-height:44px}.wb-icon-btn{min-height:44px;padding:10px 14px}.wb-empty{color:var(--os-text-dim,#7a6a55);padding:16px}.wb-notice{color:#a33;padding:12px}.wb-dialog{background:#fff;border:1px solid #e3d5c2;border-radius:12px;padding:16px}nav{display:flex;flex-wrap:wrap;gap:8px;padding:12px}nav a{color:var(--os-text-dim,#6b4226)}
+:root{font-family:system-ui,"Microsoft YaHei",sans-serif;color:#1A1A1A;background:var(--os-bg,#FFFFFF)}body{margin:0}.wb-page{max-width:880px;margin:0 auto;padding:24px}.wb-page pre{white-space:pre-wrap;word-break:break-word}.wb-result-card{background:#fff;border:1px solid #E5E5E5;border-radius:12px;padding:12px;margin:8px 0}.wb-primary-btn{background:var(--os-accent,#E8821E);color:var(--os-on-accent,#fff);border:0;border-radius:8px;padding:10px 16px;margin:4px;cursor:pointer;min-height:44px}.wb-icon-btn{min-height:44px;padding:10px 14px}.wb-empty{color:var(--os-text-dim,#5C5C5C);padding:16px}.wb-notice{color:var(--os-danger,#B3261E);padding:12px}.wb-dialog{background:#fff;border:1px solid #E5E5E5;border-radius:12px;padding:16px}nav{display:flex;flex-wrap:wrap;gap:8px;padding:12px}nav a{color:var(--os-text-dim,#5C5C5C)}
 
 /* ==== A3 fix: login / wizard card family + ops lock row (appended last, wins) ==== */
-.os-login{display:flex;align-items:stretch;justify-content:center;gap:20px;min-height:100vh;padding:40px 20px;background:var(--os-bg,#f6f1e7)}
-.os-login-aside{width:260px;flex:none;background:var(--os-panel,#fffdf8);border:1px solid var(--os-border,#d8cbb2);border-radius:14px;padding:20px}
+.os-login{display:flex;align-items:stretch;justify-content:center;gap:20px;min-height:100vh;padding:40px 20px;background:var(--os-bg,#FFFFFF)}
+.os-login-aside{width:260px;flex:none;background:var(--os-panel,#FFFFFF);border:1px solid var(--os-border,#E5E5E5);border-radius:14px;padding:20px}
 .os-login-aside-title{font-size:16px;font-weight:700;margin-bottom:12px}
 .os-login-status{margin:0;display:flex;flex-direction:column;gap:10px}
-.os-login-status dt{color:var(--os-text-dim,#7a6a55);font-size:12px}
+.os-login-status dt{color:var(--os-text-dim,#5C5C5C);font-size:12px}
 .os-login-status dd{margin:2px 0 0;font-size:14px}
-.os-login-aside-note{color:var(--os-text-dim,#7a6a55);font-size:13px;line-height:1.6}
-.os-login-card{max-width:420px;width:100%;background:var(--os-panel,#fffdf8);border:1px solid var(--os-border,#d8cbb2);border-radius:14px;padding:28px;box-shadow:0 8px 28px rgba(0,0,0,.08)}
+.os-login-aside-note{color:var(--os-text-dim,#5C5C5C);font-size:13px;line-height:1.6}
+.os-login-card{max-width:420px;width:100%;background:var(--os-panel,#FFFFFF);border:1px solid var(--os-border,#E5E5E5);border-radius:14px;padding:28px;box-shadow:0 8px 28px rgba(0,0,0,.08)}
 .os-login-brand{display:flex;flex-direction:column;align-items:flex-start;gap:6px;margin-bottom:16px}
 .os-login-title{margin:0;font-size:24px}
-.os-login-sub{color:var(--os-text-dim,#7a6a55);margin:4px 0 12px;line-height:1.6}
+.os-login-sub{color:var(--os-text-dim,#5C5C5C);margin:4px 0 12px;line-height:1.6}
 .os-login-tabs{display:flex;gap:8px;margin:0 0 16px}
-.os-login-tabs button{flex:1;padding:9px 0;border-radius:8px;border:1px solid var(--os-border,#d8cbb2);background:transparent;color:inherit;cursor:pointer;font-size:14px}
-.os-login-tabs button[aria-selected="true"]{background:var(--os-accent,#a06a1c);color:var(--os-on-accent,#fffaf0);border-color:var(--os-accent,#a06a1c)}
+.os-login-tabs button{flex:1;padding:9px 0;border-radius:8px;border:1px solid var(--os-border,#E5E5E5);background:transparent;color:inherit;cursor:pointer;font-size:14px}
+.os-login-tabs button[aria-selected="true"]{background:var(--os-accent,#E8821E);color:var(--os-on-accent,#FFFFFF);border-color:var(--os-accent,#E8821E)}
 .os-field{display:block;margin:0 0 14px}
 .os-field label{display:block;margin:0 0 6px;font-size:14px}
 .os-field input{display:block;width:100%;padding:10px 12px;border-radius:8px}
-.os-recovery{background:var(--os-bg,#f6f1e7);border:1px dashed var(--os-accent,#a06a1c);border-radius:10px;padding:12px;margin:12px 0;word-break:break-all}
-.os-link{background:none;border:none;color:var(--os-accent,#a06a1c);cursor:pointer;padding:0;font-size:14px;text-decoration:underline}
+.os-recovery{background:var(--os-bg,#FFFFFF);border:1px dashed var(--os-accent,#E8821E);border-radius:10px;padding:12px;margin:12px 0;word-break:break-all}
+.os-link{background:none;border:none;color:var(--os-accent,#E8821E);cursor:pointer;padding:0;font-size:14px;text-decoration:underline}
 /* R6 closing fix A (W09): 登录卡内裸链接（下载 Windows 桌面版）改主题
    强调色，不再走浏览器默认蓝（classic 下的第二色）。 */
-.os-login-card a{color:var(--os-accent,#a06a1c)}
-.os-login-foot{color:var(--os-text-dim,#7a6a55);font-size:12px;margin-top:16px}
+.os-login-card a{color:var(--os-accent,#E8821E)}
+.os-login-foot{color:var(--os-text-dim,#5C5C5C);font-size:12px;margin-top:16px}
 /* R6 closing fix A (W07): 卡片垂直居中，不再顶置留大面积空黑。 */
-.wb-wizard{display:flex;justify-content:center;align-items:center;min-height:100vh;padding:40px 20px;background:var(--os-bg,#f6f1e7)}
-.wb-wizard-card{max-width:520px;width:100%;background:var(--os-panel,#fffdf8);border:1px solid var(--os-border,#d8cbb2);border-radius:14px;padding:28px;box-shadow:0 8px 28px rgba(0,0,0,.08)}
+.wb-wizard{display:flex;justify-content:center;align-items:center;min-height:100vh;padding:40px 20px;background:var(--os-bg,#FFFFFF)}
+.wb-wizard-card{max-width:520px;width:100%;background:var(--os-panel,#FFFFFF);border:1px solid var(--os-border,#E5E5E5);border-radius:14px;padding:28px;box-shadow:0 8px 28px rgba(0,0,0,.08)}
 .wb-wizard-card h2{margin-top:0}
-.a3-lock-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:var(--os-panel,#fffdf8);border:1px solid var(--os-border-soft,#e7dcc4);border-radius:10px;padding:10px 14px;margin:12px 0;font-size:14px;color:var(--os-text-dim,#7a6a55)}
+.a3-lock-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:var(--os-panel,#FFFFFF);border:1px solid var(--os-border-soft,#EFEFEF);border-radius:10px;padding:10px 14px;margin:12px 0;font-size:14px;color:var(--os-text-dim,#5C5C5C)}
 @media (max-width:720px){.os-login{flex-direction:column}.os-login-aside{width:100%}}
 
 /* ==== R1 fix G4/G5: sub-pages full width, shell full height (appended last, wins over theme overlay at equal specificity) ==== */
@@ -163,17 +163,17 @@ body{min-height:100dvh}
 body.jf-on .a3-page{position:static;width:100%}
 @media (min-width:1100px){body.jf-on .wb-shell{height:auto;min-height:100dvh}}
 .wb-shell{min-height:100dvh}
-.wb-kv{margin:0;display:flex;flex-direction:column;gap:6px}.wb-kv-row{display:flex;gap:12px;align-items:baseline}.wb-kv-row dt{flex:0 0 110px;color:var(--os-text-dim,#7a6a55);font-size:13px}.wb-kv-row dd{margin:0;flex:1;word-break:break-word}
+.wb-kv{margin:0;display:flex;flex-direction:column;gap:6px}.wb-kv-row{display:flex;gap:12px;align-items:baseline}.wb-kv-row dt{flex:0 0 110px;color:var(--os-text-dim,#5C5C5C);font-size:13px}.wb-kv-row dd{margin:0;flex:1;word-break:break-word}
 
 /* ==== R5 Fix-C (console: 英文 + 美学 + UI) ==== */
 /* R-13/F07 骨架屏：加载态一律先出骨架块 + 进度文字，不再直接显示旧内容。
    构建产物 grep "skeleton" 命中即实现在位（R5 基线为 0 次）。 */
 .wb-skeleton{display:flex;flex-direction:column;gap:10px;padding:4px 0}
-.wb-skeleton-line{height:14px;border-radius:7px;background:linear-gradient(90deg,var(--os-panel,#fffdf8) 25%,var(--os-panel-hover,#f3ecdc) 50%,var(--os-panel,#fffdf8) 75%);background-size:200% 100%;animation:wb-shimmer 1.2s linear infinite}
+.wb-skeleton-line{height:14px;border-radius:7px;background:linear-gradient(90deg,var(--os-panel,#FFFFFF) 25%,var(--os-panel-hover,#EFEFEF) 50%,var(--os-panel,#FFFFFF) 75%);background-size:200% 100%;animation:wb-shimmer 1.2s linear infinite}
 .wb-skeleton-line.wb-skeleton-title{height:22px;width:38%}
 .wb-skeleton-line.wb-skeleton-short{width:55%}
-.wb-skeleton-card{height:64px;border-radius:12px;background:linear-gradient(90deg,var(--os-panel,#fffdf8) 25%,var(--os-panel-hover,#f3ecdc) 50%,var(--os-panel,#fffdf8) 75%);background-size:200% 100%;animation:wb-shimmer 1.2s linear infinite}
-.wb-skeleton-note{color:var(--os-text-dim,#7a6a55);font-size:13px}
+.wb-skeleton-card{height:64px;border-radius:12px;background:linear-gradient(90deg,var(--os-panel,#FFFFFF) 25%,var(--os-panel-hover,#EFEFEF) 50%,var(--os-panel,#FFFFFF) 75%);background-size:200% 100%;animation:wb-shimmer 1.2s linear infinite}
+.wb-skeleton-note{color:var(--os-text-dim,#5C5C5C);font-size:13px}
 @keyframes wb-shimmer{from{background-position:200% 0}to{background-position:-200% 0}}
 @media (prefers-reduced-motion: reduce){.wb-skeleton-line,.wb-skeleton-card{animation:none}}
 /* R5-23 F08 截断：省略号 / 多行截断工具类（基线 dist 与 console-src 均为 0 命中）。 */
@@ -204,10 +204,10 @@ body.jf-on .a3-page{position:static;width:100%}
 /* R6 closing fix A (W04): 待批态改回主题唯一强调色系（原写死铜橙，
    未来态即第二强调色）；已批准/已拒绝/已过期为语义色，保持不动。 */
 .wb-approval-status[data-status="pending"]{background:var(--os-accent-soft,rgba(87,182,255,.16));color:var(--os-accent);border:1px solid var(--os-accent)}
-.wb-approval-status[data-status="approved"]{background:rgba(74,222,128,.14);color:#4ade80;border:1px solid #4ade80}
-.wb-approval-status[data-status="rejected"]{background:rgba(240,147,126,.14);color:#f0937e;border:1px solid #f0937e}
-.wb-approval-status[data-status="expired"]{background:rgba(140,160,190,.14);color:#8ca0be;border:1px solid #8ca0be}
-.wb-approval-status[data-status="superseded"]{background:rgba(168,140,190,.14);color:#a88cbe;border:1px solid #a88cbe}
+.wb-approval-status[data-status="approved"]{background:rgba(74,222,128,.14);color:#1E9E50;border:1px solid #1E9E50}
+.wb-approval-status[data-status="rejected"]{background:rgba(240,147,126,.14);color:#B3261E;border:1px solid #B3261E}
+.wb-approval-status[data-status="expired"]{background:rgba(140,160,190,.14);color:#5C7A8C;border:1px solid #5C7A8C}
+.wb-approval-status[data-status="superseded"]{background:rgba(168,140,190,.14);color:#7A5C9E;border:1px solid #7A5C9E}
 /* R-12 空态引导动作：每个空态都带「刷新 / 返回工作台」两个下一步。 */
 .wb-empty-actions{display:flex;gap:8px;justify-content:center;margin-top:14px;flex-wrap:wrap}
 .wb-empty-actions .wb-quiet-btn{text-decoration:none;display:inline-flex;align-items:center;min-height:44px}
@@ -217,7 +217,7 @@ body.jf-on .a3-page{position:static;width:100%}
 /* ==== R6 closing fix A (W01): 报错面警示层级 ==== */
 /* 报错文案改警示色 + 警示图标（! 徽标）+ 字重与正文拉开；密码框描边改警示色。 */
 .os-login-error{display:flex;gap:8px;align-items:flex-start;color:var(--os-danger,#b3261e);font-weight:600;margin:0 0 14px;line-height:1.5}
-.os-login-error-icon{flex:none;display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;background:var(--os-danger,#b3261e);color:var(--os-panel,#fffdf8);font-size:12px;font-weight:700;line-height:1;margin-top:2px}
+.os-login-error-icon{flex:none;display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;background:var(--os-danger,#b3261e);color:var(--os-panel,#FFFFFF);font-size:12px;font-weight:700;line-height:1;margin-top:2px}
 .os-field.os-field-error input{border-color:var(--os-danger,#b3261e);box-shadow:0 0 0 1px var(--os-danger,#b3261e)}
 
 /* ==== 操作台重建（§六修正 + §六补记二/三）：Bot 列表即导航、详情窗格、
@@ -299,10 +299,10 @@ html[data-client='web']:not([data-mode='mobile']) .os-download-link{display:inli
 }
 
 /* 离席锁屏（R7-W1 附录 B 第 383 项）：全屏遮罩 + 居中卡片，沿用 os-login 配色。 */
-.os-lock{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;background:rgba(43,33,24,.72);padding:20px}
-.os-lock-card{max-width:420px;width:100%;background:var(--os-panel,#fffdf8);border:1px solid var(--os-border,#d8cbb2);border-radius:14px;padding:28px;text-align:center}
+.os-lock{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;background:rgba(26,26,26,.6);padding:20px}
+.os-lock-card{max-width:420px;width:100%;background:var(--os-panel,#FFFFFF);border:1px solid var(--os-border,#E5E5E5);border-radius:14px;padding:28px;text-align:center}
 .os-lock-card h1{font-size:20px;margin:12px 0 8px}
-.os-lock-sub{color:var(--os-text-dim,#7a6a55);font-size:14px;line-height:1.6}
+.os-lock-sub{color:var(--os-text-dim,#5C5C5C);font-size:14px;line-height:1.6}
 .os-lock-card .os-field{text-align:left}
 .os-lock-card .wb-primary-btn{width:100%}
 

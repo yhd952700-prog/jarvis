@@ -8,46 +8,46 @@
 /* ---------- theme switch (visible in BOTH modes) ---------- */
 .jf-switch {
   display: inline-flex; align-items: center; gap: 2px; margin-left: 10px;
-  background: rgba(127, 160, 200, .10); border: 1px solid rgba(127, 180, 230, .28);
+  background: #F5F5F5; border: 1px solid #E5E5E5;
   border-radius: 999px; padding: 2px; vertical-align: middle;
 }
 .jf-switch button {
   background: none; border: none; cursor: pointer; border-radius: 999px;
-  font-size: 12px; padding: 4px 9px; color: #9db8d2; letter-spacing: .06em;
+  font-size: 12px; padding: 4px 9px; color: #5C5C5C; letter-spacing: .06em;
 }
-.jf-switch button.jf-on-btn { background: linear-gradient(135deg, #1d5f8a, #0f3d5f); color: #dff2ff; }
-body:not(.jf-on) .jf-switch button.jf-classic-btn { background: linear-gradient(135deg, #e09a49, #b06f27); color: #fff8ef; }
+.jf-switch button.jf-on-btn { background: linear-gradient(135deg, #F09A3E, #E8821E); color: #FFFFFF; }
+body:not(.jf-on) .jf-switch button.jf-classic-btn { background: linear-gradient(135deg, #F09A3E, #E8821E); color: #FFFFFF; }
 
 /* ---------- palette: deep blue-black + ice blue (future only) ---------- */
 body.jf-on {
-  --os-bg: #04070f;
-  --os-bg-grad: radial-gradient(1200px 700px at 70% -10%, #0a1a33 0%, #04070f 58%);
-  --os-panel: #081226;
-  --os-panel-2: #0b1a33;
-  --os-panel-hover: #102544;
-  --os-border: #1d3a5f;
-  --os-border-soft: #142a47;
-  --os-text: #e8f3ff;
-  --os-text-dim: #b8cfe6;
-  --os-text-faint: #7e97b5;
-  --os-on-accent: #04121f;
-  --os-accent: #38b6e8;
-  --os-accent-soft: rgba(56, 182, 232, .16);
-  --os-accent-text: #6fd3ff;
-  --os-focus: #6fd3ff;
-  --os-accent-2: #2a93c4;
-  --os-grid-line: rgba(56, 182, 232, .07);
-  --sc-bg-deep: #03060d;
-  --sc-hairline: rgba(56, 182, 232, .18);
-  background: #04070f;
+  --os-bg: #FFFFFF;
+  --os-bg-grad: radial-gradient(1200px 700px at 70% -10%, #FFF7ED 0%, #FFFFFF 58%);
+  --os-panel: #F5F5F5;
+  --os-panel-2: #F5F5F5;
+  --os-panel-hover: #EFEFEF;
+  --os-border: #E5E5E5;
+  --os-border-soft: #E5E5E5;
+  --os-text: #1A1A1A;
+  --os-text-dim: #5C5C5C;
+  --os-text-faint: #5C5C5C;
+  --os-on-accent: #FFFFFF;
+  --os-accent: #E8821E;
+  --os-accent-soft: rgba(232,130,30,.14);
+  --os-accent-text: #B25E10;
+  --os-focus: #B25E10;
+  --os-accent-2: #E8821E;
+  --os-grid-line: rgba(232,130,30,.05);
+  --sc-bg-deep: #FFFFFF;
+  --sc-hairline: rgba(232,130,30,.15);
+  background: #FFFFFF;
 }
 body.jf-on .os-app {
-  background: #04070f;
+  background: #FFFFFF;
   background-image:
-    radial-gradient(900px 480px at 50% 30%, rgba(24, 90, 150, .20) 0%, rgba(4, 7, 15, 0) 60%),
-    radial-gradient(1200px 700px at 70% -10%, #0a1a33 0%, #04070f 58%);
+    radial-gradient(900px 480px at 50% 30%, rgba(232,130,30,.08) 0%, rgba(4, 7, 15, 0) 60%),
+    radial-gradient(1200px 700px at 70% -10%, #FFF7ED 0%, #FFFFFF 58%);
 }
-body.jf-on .os-topbar { background: rgba(5, 11, 24, .88); border-bottom: 1px solid #16304f; }
+body.jf-on .os-topbar { background: rgba(255,255,255,.92); border-bottom: 1px solid #E5E5E5; }
 body.jf-on .os-page-title, body.jf-on .os-login-title { font-family: inherit; }
 
 /* classic Boss card/panel belong to the classic layout only */
@@ -57,21 +57,21 @@ body.jf-on .jt-boss-card, body.jf-on .jt-boss-panel, body.jf-on .jt-boss-float {
 .jf-status {
   display: inline-flex; align-items: center; gap: 12px; margin-left: 12px;
   font-family: ui-monospace, "SF Mono", Consolas, monospace; font-size: 11px;
-  letter-spacing: .12em; color: #6f96bd; white-space: nowrap;
+  letter-spacing: .12em; color: #5C5C5C; white-space: nowrap;
 }
-.jf-status .jf-online { color: #4ade80; }
+.jf-status .jf-online { color: #1E9E50; }
 .jf-status .jf-online::before {
   content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%;
-  background: #4ade80; margin-right: 5px; box-shadow: 0 0 8px #4ade80; vertical-align: 1px;
+  background: #1E9E50; margin-right: 5px; box-shadow: 0 0 8px #1E9E50; vertical-align: 1px;
 }
-.jf-clock { color: #9fc3e8; min-width: 74px; }
+.jf-clock { color: #5C7A8C; min-width: 74px; }
 .jf-quiet-btn {
-  background: rgba(56, 182, 232, .08); border: 1px solid rgba(56, 182, 232, .35);
-  color: #9fc3e8; border-radius: 999px; font-size: 12px; padding: 4px 12px; cursor: pointer;
+  background: rgba(232,130,30,.06); border: 1px solid rgba(232,130,30,.3);
+  color: #5C7A8C; border-radius: 999px; font-size: 12px; padding: 4px 12px; cursor: pointer;
   letter-spacing: .08em;
 }
-.jf-quiet-btn:hover { border-color: #38b6e8; color: #dff2ff; }
-body.jf-quiet .jf-quiet-btn { background: rgba(251, 191, 36, .14); border-color: rgba(251, 191, 36, .55); color: #fcd34d; }
+.jf-quiet-btn:hover { border-color: #E8821E; color: #B25E10; }
+body.jf-quiet .jf-quiet-btn { background: rgba(245, 158, 11, .12); border-color: rgba(245, 158, 11, .5); color: #92600A; }
 @media (max-width: 1500px) { .jf-status .jf-secure { display: none; } }
 @media (max-width: 900px) { .jf-status { display: none; } }
 
@@ -88,9 +88,9 @@ body.jf-quiet .jf-quiet-btn { background: rgba(251, 191, 36, .14); border-color:
   body.jf-on .wb-rail {
     display: flex !important; flex-direction: column;
     position: absolute; left: 0; top: 0; bottom: 0; width: 280px; z-index: 6;
-    background: linear-gradient(165deg, rgba(13, 30, 56, .94), rgba(6, 13, 28, .97)) !important;
-    border: 1px solid rgba(96, 180, 240, .28); border-radius: 18px;
-    box-shadow: 0 18px 48px rgba(0, 0, 0, .5), inset 0 1px 0 rgba(160, 220, 255, .10);
+    background: linear-gradient(165deg, rgba(255,255,255,.96), rgba(255,255,255,.97)) !important;
+    border: 1px solid #E5E5E5; border-radius: 18px;
+    box-shadow: 0 18px 48px rgba(0,0,0,.12), inset 0 1px 0 rgba(0,0,0,.04);
     overflow: hidden;
   }
 
@@ -98,9 +98,9 @@ body.jf-quiet .jf-quiet-btn { background: rgba(251, 191, 36, .14); border-color:
   body.jf-on .wb-main {
     position: absolute; left: 292px; top: 0; bottom: 0; width: 352px; z-index: 5;
     display: flex; flex-direction: column;
-    background: linear-gradient(165deg, rgba(13, 30, 56, .94), rgba(6, 13, 28, .97)) !important;
-    border: 1px solid rgba(96, 180, 240, .28); border-radius: 18px;
-    box-shadow: 0 18px 48px rgba(0, 0, 0, .5), inset 0 1px 0 rgba(160, 220, 255, .10);
+    background: linear-gradient(165deg, rgba(255,255,255,.96), rgba(255,255,255,.97)) !important;
+    border: 1px solid #E5E5E5; border-radius: 18px;
+    box-shadow: 0 18px 48px rgba(0,0,0,.12), inset 0 1px 0 rgba(0,0,0,.04);
     /* no backdrop-filter: two full-height blurred panels cost more frames
        than everything else on the page combined (measured 3fps vs 26fps
        in software rendering). The gradient is near-opaque instead. */
@@ -114,9 +114,9 @@ body.jf-quiet .jf-quiet-btn { background: rgba(251, 191, 36, .14); border-color:
   body.jf-on .wb-right {
     display: flex !important; flex-direction: column;
     position: absolute; right: 0; top: 0; bottom: 0; width: 324px; z-index: 5;
-    background: linear-gradient(195deg, rgba(13, 30, 56, .94), rgba(6, 13, 28, .97));
-    border: 1px solid rgba(96, 180, 240, .28); border-radius: 18px;
-    box-shadow: 0 18px 48px rgba(0, 0, 0, .5), inset 0 1px 0 rgba(160, 220, 255, .10);
+    background: linear-gradient(195deg, rgba(255,255,255,.96), rgba(255,255,255,.97));
+    border: 1px solid #E5E5E5; border-radius: 18px;
+    box-shadow: 0 18px 48px rgba(0,0,0,.12), inset 0 1px 0 rgba(0,0,0,.04);
     overflow: hidden;
     transition: opacity .45s ease, box-shadow .45s ease;
   }
@@ -129,12 +129,12 @@ body.jf-quiet .jf-quiet-btn { background: rgba(251, 191, 36, .14); border-color:
 
   /* pending approvals: amber breathing rim on the right panel */
   body.jf-on.jf-has-approval .wb-right {
-    border-color: rgba(251, 191, 36, .65);
+    border-color: rgba(245, 158, 11, .55);
     animation: jf-amber 2.2s ease-in-out infinite;
   }
   @keyframes jf-amber {
-    0%, 100% { box-shadow: 0 18px 48px rgba(0,0,0,.5), 0 0 0 0 rgba(251,191,36,.00), inset 0 1px 0 rgba(160,220,255,.10); }
-    50% { box-shadow: 0 18px 48px rgba(0,0,0,.5), 0 0 26px 2px rgba(251,191,36,.35), inset 0 1px 0 rgba(160,220,255,.10); }
+    0%, 100% { box-shadow: 0 18px 48px rgba(0,0,0,.12), 0 0 0 0 rgba(245,158,11,.00), inset 0 1px 0 rgba(0,0,0,.04); }
+    50% { box-shadow: 0 18px 48px rgba(0,0,0,.12), 0 0 26px 2px rgba(245,158,11,.30), inset 0 1px 0 rgba(0,0,0,.04); }
   }
 }
 
@@ -151,9 +151,9 @@ body.jf-quiet .jf-quiet-btn { background: rgba(251, 191, 36, .14); border-color:
     display: flex; position: absolute; top: 6px; left: 658px; right: 338px; z-index: 6;
     flex-wrap: wrap; align-items: center; justify-content: center; gap: 2px 16px;
     padding: 4px 14px;
-    background: rgba(6, 13, 28, .88);
-    border: 1px solid rgba(96, 180, 240, .28); border-radius: 999px;
-    box-shadow: 0 8px 24px rgba(0, 0, 0, .35);
+    background: rgba(255,255,255,.95);
+    border: 1px solid #E5E5E5; border-radius: 999px;
+    box-shadow: 0 8px 24px rgba(0,0,0,.12);
     pointer-events: auto;
   }
   /* 条带内的两数字：去栏底边线与内边距，字号收紧，沿用未来主题
@@ -162,28 +162,28 @@ body.jf-quiet .jf-quiet-btn { background: rgba(251, 191, 36, .14); border-color:
   body.jf-on #jf-rail-strip .wb-health-bar {
     border-top: none; padding: 0; font-size: 11px; gap: 2px 8px;
   }
-  body.jf-on #jf-rail-strip .wb-usage-figure a { color: #6fd3ff; }
+  body.jf-on #jf-rail-strip .wb-usage-figure a { color: #B25E10; }
 }
 
 /* chat surfaces inside the left glass panel */
-body.jf-on .wb-msg-body { background: rgba(10, 24, 46, .85) !important; border: 1px solid #1d3a5f; color: #e8f3ff; }
-body.jf-on .wb-msg-user .wb-msg-body { background: linear-gradient(135deg, #155e85, #0d4066) !important; border-color: #2a7bab; color: #f0faff; }
-body.jf-on .wb-msg-author { color: #7e97b5 !important; }
+body.jf-on .wb-msg-body { background: rgba(245,245,245,.95) !important; border: 1px solid #E5E5E5; color: #1A1A1A; }
+body.jf-on .wb-msg-user .wb-msg-body { background: linear-gradient(135deg, #FDEEDD, #FBE3C8) !important; border-color: #F3D3AC; color: #1A1A1A; }
+body.jf-on .wb-msg-author { color: #5C5C5C !important; }
 body.jf-on .wb-first-open, body.jf-on .wb-intro, body.jf-on .wb-thinking {
-  background: rgba(10, 24, 46, .85) !important; border: 1px solid #1d3a5f; color: #e8f3ff;
+  background: rgba(245,245,245,.95) !important; border: 1px solid #E5E5E5; color: #1A1A1A;
 }
 body.jf-on .wb-first-open > p { display: none !important; } /* slogan line: removed in the future theme by the owner's call */
 body.jf-on .wb-tries button, body.jf-on .wb-thinking button, body.jf-on .wb-routines button {
-  background: rgba(16, 38, 68, .9) !important; border: 1px solid #24507e !important; color: #cfe8ff; border-radius: 999px !important;
+  background: rgba(245,245,245,.95) !important; border: 1px solid #E5E5E5 !important; color: #1A1A1A; border-radius: 999px !important;
 }
-body.jf-on .wb-tries button:hover { border-color: #38b6e8 !important; color: #6fd3ff; }
-body.jf-on .wb-composer { background: rgba(6, 13, 28, .92) !important; border-top: 1px solid #16304f !important; }
+body.jf-on .wb-tries button:hover { border-color: #E8821E !important; color: #B25E10; }
+body.jf-on .wb-composer { background: rgba(255,255,255,.95) !important; border-top: 1px solid #E5E5E5 !important; }
 body.jf-on .wb-composer textarea {
-  background: #081426 !important; border: 1px solid #24507e !important; color: #e8f3ff !important; border-radius: 14px !important;
+  background: #FFFFFF !important; border: 1px solid #E5E5E5 !important; color: #1A1A1A !important; border-radius: 14px !important;
 }
-body.jf-on .wb-composer textarea:focus { border-color: #38b6e8 !important; box-shadow: 0 0 0 3px rgba(56,182,232,.22); }
-body.jf-on .wb-send-btn { background: linear-gradient(135deg, #2aa7dd, #15719e) !important; }
-body.jf-on .wb-voice-btn { background: rgba(16, 38, 68, .9) !important; border: 1px solid #24507e !important; color: #cfe8ff; }
+body.jf-on .wb-composer textarea:focus { border-color: #E8821E !important; box-shadow: 0 0 0 3px rgba(232,130,30,.22); }
+body.jf-on .wb-send-btn { background: linear-gradient(135deg, #F09A3E, #E8821E) !important; }
+body.jf-on .wb-voice-btn { background: rgba(245,245,245,.95) !important; border: 1px solid #E5E5E5 !important; color: #1A1A1A; }
 /* V1（第二季，Hughes 定版）：未来主题只留中央语音钮一个语音入口。
    composer 的「按住说话」钮与「朗读音色」下拉整行退场——功能在中央钮
    （聆听/思考/播报四态）与设置 → 语音对话；经典主题无中央钮，不在此列。 */
@@ -191,18 +191,18 @@ body.jf-on .wb-voice-btn { display: none !important; }
 body.jf-on .wb-composer-foot label { display: none !important; }
 /* 串色修复：经典主题 .wb-plus-btn 的铜色渐变是未隔离的全局 !important，
    漏进未来主题；在这里用未来主题的青蓝同口径压回去（与发送钮同渐变）。 */
-body.jf-on .wb-plus-btn { background: linear-gradient(135deg, #2aa7dd, #15719e) !important; border-color: #38b6e8 !important; color: #f0faff !important; }
+body.jf-on .wb-plus-btn { background: linear-gradient(135deg, #F09A3E, #E8821E) !important; border-color: #E8821E !important; color: #FFFFFF !important; }
 body.jf-on .wb-popover, body.jf-on .wb-context-menu, body.jf-on .wb-dialog, body.jf-on .wb-search-panel {
-  background: #0a1830 !important; border: 1px solid #24507e !important; color: #e8f3ff;
+  background: #FFFFFF !important; border: 1px solid #E5E5E5 !important; color: #1A1A1A;
 }
 body.jf-on .wb-dialog input, body.jf-on .wb-dialog select, body.jf-on .wb-search-panel input[type="search"] {
-  background: #081426 !important; border: 1px solid #24507e !important; color: #e8f3ff !important;
+  background: #FFFFFF !important; border: 1px solid #E5E5E5 !important; color: #1A1A1A !important;
 }
-body.jf-on .wb-primary-btn { background: linear-gradient(135deg, #2aa7dd, #15719e) !important; color: #f0faff !important; }
+body.jf-on .wb-primary-btn { background: linear-gradient(135deg, #F09A3E, #E8821E) !important; color: #FFFFFF !important; }
 /* R5 Fix-C (R-03): 未来主题登录 tab 选中态与提交钮同一青蓝渐变，
    与经典主题同口径（每主题单一强调色；未来主题此前已为单一蓝色，
    此处写死防 bundle :root --os-accent 抢色回潮）。 */
-body.jf-on .os-login-tabs button[aria-selected="true"] { background: linear-gradient(135deg, #2aa7dd, #15719e) !important; color: #f0faff !important; border-color: #38b6e8 !important; }
+body.jf-on .os-login-tabs button[aria-selected="true"] { background: linear-gradient(135deg, #F09A3E, #E8821E) !important; color: #FFFFFF !important; border-color: #E8821E !important; }
 /* composer must survive a 352px glass panel: wrap the row, drop the long hint prose */
 body.jf-on .wb-composer-row { flex-wrap: wrap; row-gap: 6px; }
 body.jf-on .wb-composer textarea { flex: 1 1 150px; min-width: 140px; }
@@ -211,7 +211,7 @@ body.jf-on .wb-composer-foot > span { display: none !important; } /* TTS prose n
 body.jf-on .wb-composer-foot { flex-wrap: wrap; row-gap: 4px; font-size: 11px; }
 body.jf-on .os-computer-ops span { display: block; margin-top: 4px; }
 body.jf-on .wb-inbox-item, body.jf-on .wb-spaces-item, body.jf-on .wb-space-detail, body.jf-on .wb-result-card {
-  background: rgba(10, 24, 46, .85) !important; border-color: #1d3a5f !important; color: #e8f3ff;
+  background: rgba(245,245,245,.95) !important; border-color: #E5E5E5 !important; color: #1A1A1A;
 }
 
 /* ---------- right panel tabs + my-space (injected by future JS) ---------- */
@@ -222,38 +222,38 @@ body.jf-on .wb-inbox-item, body.jf-on .wb-spaces-item, body.jf-on .wb-space-deta
   display: flex; flex-wrap: wrap; gap: 4px; padding: 12px 12px 8px; flex: none;
 }
 .jf-tabs button {
-  flex: 1; min-width: 0; position: relative; background: rgba(16, 38, 68, .55); border: 1px solid #1d3a5f;
-  color: #9fc3e8; font-size: 13px; padding: 7px 0; border-radius: 10px; cursor: pointer; letter-spacing: .08em;
+  flex: 1; min-width: 0; position: relative; background: #F5F5F5; border: 1px solid #E5E5E5;
+  color: #5C7A8C; font-size: 13px; padding: 7px 0; border-radius: 10px; cursor: pointer; letter-spacing: .08em;
 }
-.jf-tabs button.jf-tab-on { background: linear-gradient(135deg, rgba(42,167,221,.32), rgba(21,113,158,.32)); color: #dff2ff; border-color: #38b6e8; }
+.jf-tabs button.jf-tab-on { background: rgba(232,130,30,.12); color: #B25E10; border-color: #E8821E; }
 /* R5 Fix-C (R5-20 §3): 主题开关挂进页签行时的槽位（不拉伸、不挤页签）。 */
 .jf-tabs .jf-switch { flex: none; margin-left: auto; align-self: center; }
 /* R5 Fix-C (A-19 + F10): 我的空间页脚——打印与退出登录。 */
-.jf-space-foot { display: flex; gap: 8px; padding: 12px 2px 4px; border-top: 1px solid #1d3a5f; margin-top: 10px; }
-.jf-space-foot-btn { flex: 1; background: rgba(16, 38, 68, .55); border: 1px solid #1d3a5f; color: #9fc3e8; font-size: 13px; padding: 9px 0; border-radius: 10px; cursor: pointer; min-height: 44px; }
-.jf-space-foot-btn:hover { border-color: #38b6e8; color: #6fd3ff; }
-.jf-space-foot-btn.jf-space-logout:hover { border-color: #f0937e; color: #f0937e; }
+.jf-space-foot { display: flex; gap: 8px; padding: 12px 2px 4px; border-top: 1px solid #E5E5E5; margin-top: 10px; }
+.jf-space-foot-btn { flex: 1; background: #F5F5F5; border: 1px solid #E5E5E5; color: #5C7A8C; font-size: 13px; padding: 9px 0; border-radius: 10px; cursor: pointer; min-height: 44px; }
+.jf-space-foot-btn:hover { border-color: #E8821E; color: #B25E10; }
+.jf-space-foot-btn.jf-space-logout:hover { border-color: #B3261E; color: #B3261E; }
 .jf-tab-badge {
   position: absolute; top: -7px; right: -4px; min-width: 18px; height: 18px; padding: 0 5px;
   border-radius: 999px; background: #f59e0b; color: #1c1005; font-size: 11px; line-height: 18px;
   text-align: center; font-weight: 700; box-shadow: 0 0 10px rgba(245, 158, 11, .6);
 }
 .jf-space { flex: 1; min-height: 0; overflow-y: auto; padding: 2px 12px 14px; }
-.jf-space-seg { display: flex; background: rgba(8, 20, 38, .8); border: 1px solid #1d3a5f; border-radius: 999px; padding: 3px; margin-bottom: 10px; }
-.jf-space-seg button { flex: 1; background: none; border: none; cursor: pointer; color: #9fc3e8; font-size: 12.5px; padding: 5px 0; border-radius: 999px; display: inline-flex; align-items: baseline; justify-content: center; gap: 6px; }
+.jf-space-seg { display: flex; background: #F5F5F5; border: 1px solid #E5E5E5; border-radius: 999px; padding: 3px; margin-bottom: 10px; }
+.jf-space-seg button { flex: 1; background: none; border: none; cursor: pointer; color: #5C7A8C; font-size: 12.5px; padding: 5px 0; border-radius: 999px; display: inline-flex; align-items: baseline; justify-content: center; gap: 6px; }
 /* R6 closing fix A (W13 同型)：未来主题 tab 数字大于标签（17px 加粗）。 */
 .jf-space-seg .jt-seg-count { font-size: 17px; font-weight: 700; line-height: 1; }
-.jf-space-seg button.jf-seg-on { background: linear-gradient(135deg, #2aa7dd, #15719e); color: #f0faff; }
+.jf-space-seg button.jf-seg-on { background: linear-gradient(135deg, #F09A3E, #E8821E); color: #FFFFFF; }
 .jf-space-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.jf-space-label { font-size: 11px; color: rgba(159, 195, 232, .5); letter-spacing: .14em; padding: 10px 2px 6px; }
+.jf-space-label { font-size: 11px; color: rgba(92,92,92,.6); letter-spacing: .14em; padding: 10px 2px 6px; }
 .jf-space-list { display: flex; flex-direction: column; gap: 2px; }
 .jf-space-item {
   display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%;
-  background: rgba(16, 38, 68, .55); border: 1px solid #1d3a5f; color: #e8f3ff; cursor: pointer;
+  background: #F5F5F5; border: 1px solid #E5E5E5; color: #1A1A1A; cursor: pointer;
   font-size: 13px; padding: 9px 11px; border-radius: 10px; text-align: left;
 }
 .jf-space-list .jf-space-item { background: none; border: none; padding: 7px 9px; }
-.jf-space-item:hover { background: rgba(56, 182, 232, .14); color: #6fd3ff; }
+.jf-space-item:hover { background: rgba(232,130,30,.10); color: #B25E10; }
 .jf-space-item:active { transform: scale(.985); }
 .jf-item-badge { min-width: 17px; height: 17px; padding: 0 4px; border-radius: 999px; background: #f59e0b; color: #1c1005; font-size: 10.5px; line-height: 17px; text-align: center; font-weight: 700; }
 
@@ -276,7 +276,7 @@ body.jf-dim .jf-ring-a, body.jf-dim .jf-ring-b, body.jf-dim .jf-mascot-wrap { an
 #jf-stage.is-busy .jf-ring-b { animation-duration: 14s; }
 #jf-stage::before {
   content: ""; position: absolute; inset: 0;
-  background: radial-gradient(ellipse 62% 58% at 50% 44%, rgba(1, 3, 6, .92) 52%, rgba(1, 3, 6, 0) 78%);
+  background: radial-gradient(ellipse 62% 58% at 50% 44%, rgba(255, 247, 237, .95) 52%, rgba(255, 247, 237, 0) 78%);
   pointer-events: none;
 }
 .jf-mascot-wrap {
@@ -288,16 +288,19 @@ body.jf-dim .jf-ring-a, body.jf-dim .jf-ring-b, body.jf-dim .jf-mascot-wrap { an
      the wrap its own pure-black elliptical bed makes the screen blend
      seamless across the whole image box, not just the stage centre */
   content: ""; position: absolute; inset: -6% -10%; z-index: -1;
-  background: radial-gradient(ellipse 68% 66% at 50% 47%, #000 52%, rgba(0, 0, 0, 0) 76%);
+  background: radial-gradient(ellipse 68% 66% at 50% 47%, #FFFFFF 52%, rgba(255, 255, 255, 0) 76%);
 }
 .jf-mascot-wrap img {
   max-width: 100%; max-height: 100%; object-fit: contain;
   /* no drop-shadow (it would trace the source's rectangular alpha) and
      no mix-blend-mode (full-surface blending each frame was the second
-     FPS sink): the wrap's pure-black bed + this mask make the rectangle
-     invisible without either. */
-  -webkit-mask-image: radial-gradient(ellipse 66% 64% at 50% 47%, #000 52%, transparent 92%);
-  mask-image: radial-gradient(ellipse 66% 64% at 50% 47%, #000 52%, transparent 92%);
+     FPS sink). */
+  /* P1-1 修正（2026-12-10 实测）：B mascot 源图是不透明浅灰底矩形
+     （PIL：alpha 全 1.0，均值 RGB 约 209），并非透明 PNG——原“无需遮罩”
+     的判断有误，舞台上会露灰底矩形。与旧 holo 图同理，用径向遮罩把四角
+     灰底渐隐进舞台白底，只留中央蛋形主体；这是呈现层遮罩，绝非重绘。 */
+  -webkit-mask-image: radial-gradient(ellipse 75% 72% at 50% 48%, #000 68%, transparent 86%);
+  mask-image: radial-gradient(ellipse 75% 72% at 50% 48%, #000 68%, transparent 86%);
 }
 @keyframes jf-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.018); } }
 #jf-stage.is-busy .jf-mascot-wrap { transform: translateY(6px) rotateX(4deg); animation: none; }
@@ -306,26 +309,26 @@ body.jf-dim .jf-ring-a, body.jf-dim .jf-ring-b, body.jf-dim .jf-mascot-wrap { an
 #jf-stage.is-confused .jf-mascot-wrap { transform: rotate(-5deg); animation: none; }
 .jf-mood {
   position: absolute; top: 6%; right: 16%; width: 34px; height: 34px; border-radius: 50%;
-  background: rgba(10, 26, 48, .9); border: 1px solid #38b6e8; color: #6fd3ff;
+  background: #FFFFFF; border: 1px solid #E8821E; color: #B25E10;
   display: none; align-items: center; justify-content: center; font-size: 18px;
-  box-shadow: 0 0 16px rgba(56, 182, 232, .45);
+  box-shadow: 0 0 16px rgba(232,130,30,.4);
 }
 #jf-stage.is-confused .jf-mood { display: flex; }
 .jf-base {
   width: 56%; height: 16px; margin-top: -8px; border-radius: 50%;
-  background: radial-gradient(ellipse at center, rgba(56, 182, 232, .5) 0%, rgba(56, 182, 232, .12) 55%, transparent 75%);
+  background: radial-gradient(ellipse at center, rgba(232, 130, 30, .25) 0%, rgba(232, 130, 30, .08) 55%, transparent 75%);
   filter: blur(1px);
 }
 .jf-voice-zone { pointer-events: auto; display: flex; flex-direction: column; align-items: center; gap: 7px; margin-top: 14px; }
 #jf-voice {
   width: 62px; height: 62px; border-radius: 50%; cursor: pointer; position: relative;
-  background: radial-gradient(circle at 35% 30%, rgba(80, 200, 250, .35), rgba(10, 30, 58, .95) 70%);
-  border: 1px solid rgba(111, 211, 255, .65); color: #dff2ff;
+  background: radial-gradient(circle at 35% 30%, rgba(240, 154, 62, .30), rgba(255, 255, 255, .95) 70%);
+  border: 1px solid rgba(232, 130, 30, .6); color: #B25E10;
   display: flex; align-items: center; justify-content: center; gap: 3px;
-  box-shadow: 0 0 24px rgba(56, 182, 232, .35), inset 0 0 18px rgba(56, 182, 232, .25);
+  box-shadow: 0 0 24px rgba(232,130,30,.3), inset 0 0 18px rgba(232,130,30,.2);
 }
-#jf-voice:hover { border-color: #6fd3ff; box-shadow: 0 0 34px rgba(56, 182, 232, .55), inset 0 0 18px rgba(56, 182, 232, .3); }
-#jf-voice .jf-bar { width: 4px; height: 14px; border-radius: 2px; background: #6fd3ff; }
+#jf-voice:hover { border-color: #B25E10; box-shadow: 0 0 34px rgba(232,130,30,.45), inset 0 0 18px rgba(232,130,30,.3); }
+#jf-voice .jf-bar { width: 4px; height: 14px; border-radius: 2px; background: #E8821E; }
 #jf-stage.is-listening #jf-voice .jf-bar { animation: jf-wave 0.8s ease-in-out infinite; }
 #jf-stage.is-listening #jf-voice .jf-bar:nth-child(2) { animation-delay: .12s; }
 #jf-stage.is-listening #jf-voice .jf-bar:nth-child(3) { animation-delay: .24s; }
@@ -334,19 +337,19 @@ body.jf-dim .jf-ring-a, body.jf-dim .jf-ring-b, body.jf-dim .jf-mascot-wrap { an
 @keyframes jf-wave { 0%, 100% { height: 10px; } 50% { height: 26px; } }
 #jf-stage.is-listening #jf-voice::after {
   content: ""; position: absolute; inset: -12px; border-radius: 50%;
-  border: 1px solid rgba(111, 211, 255, .5); animation: jf-ripple 1.6s ease-out infinite;
+  border: 1px solid rgba(232,130,30,.5); animation: jf-ripple 1.6s ease-out infinite;
 }
 @keyframes jf-ripple { from { transform: scale(.8); opacity: 1; } to { transform: scale(1.35); opacity: 0; } }
-.jf-voice-hint { font-size: 11.5px; letter-spacing: .22em; color: #6f96bd; }
-#jf-stage.is-listening .jf-voice-hint { color: #6fd3ff; }
+.jf-voice-hint { font-size: 11.5px; letter-spacing: .22em; color: #5C5C5C; }
+#jf-stage.is-listening .jf-voice-hint { color: #B25E10; }
 /* V1 播报态：语音钮声波换成慢速律动 + 提示变暖色，与聆听态区分 */
-#jf-stage.is-speaking #jf-voice { border-color: #ffc46f; box-shadow: 0 0 30px rgba(255, 178, 84, .45), inset 0 0 16px rgba(255, 178, 84, .25); }
+#jf-stage.is-speaking #jf-voice { border-color: #ffc46f; box-shadow: 0 0 30px rgba(245,158,11,.4), inset 0 0 16px rgba(245,158,11,.2); }
 #jf-stage.is-speaking #jf-voice .jf-bar { background: #ffc46f; animation: jf-wave 1.3s ease-in-out infinite; }
 #jf-stage.is-speaking #jf-voice .jf-bar:nth-child(2) { animation-delay: .18s; }
 #jf-stage.is-speaking #jf-voice .jf-bar:nth-child(3) { animation-delay: .36s; }
 #jf-stage.is-speaking #jf-voice .jf-bar:nth-child(4) { animation-delay: .54s; }
 #jf-stage.is-speaking #jf-voice .jf-bar:nth-child(5) { animation-delay: .72s; }
-#jf-stage.is-speaking .jf-voice-hint { color: #ffc46f; }
+#jf-stage.is-speaking .jf-voice-hint { color: #92600A; }
 .jf-arc { transition: stroke-dashoffset .3s ease; }
 #jf-stage.is-flash .jf-arc { filter: drop-shadow(0 0 10px rgba(111, 211, 255, .95)); }
 
@@ -365,19 +368,19 @@ body.jf-quiet #jf-stage.is-listening #jf-voice::after { animation: none !importa
 
 /* ---------- narrow screens: classic structure, future colours ---------- */
 @media (max-width: 1099px) {
-  body.jf-on .wb-shell { background: #04070f !important; }
+  body.jf-on .wb-shell { background: #FFFFFF !important; }
   body.jf-on .wb-rail {
-    background: linear-gradient(180deg, #0a1830, #060d1c) !important;
-    border-right: 1px solid #1d3a5f !important;
+    background: linear-gradient(180deg, #FFFFFF, #FFFFFF) !important;
+    border-right: 1px solid #E5E5E5 !important;
   }
   body.jf-on .wb-main {
-    background: radial-gradient(900px 500px at 60% -10%, #0a1c38 0%, #04070f 60%) !important;
+    background: radial-gradient(900px 500px at 60% -10%, #FFF7ED 0%, #FFFFFF 60%) !important;
   }
-  body.jf-on .wb-rail-bottom { border-top: 1px solid #16304f !important; }
+  body.jf-on .wb-rail-bottom { border-top: 1px solid #E5E5E5 !important; }
   body.jf-on .wb-grid-btn, body.jf-on .wb-icon-btn {
-    background: #0d2140 !important; border: 1px solid #24507e !important; color: #6fd3ff;
+    background: #FFFFFF !important; border: 1px solid #E5E5E5 !important; color: #B25E10;
   }
-  body.jf-on .wb-jarvis-btn.wb-active { background: rgba(56, 182, 232, .13) !important; }
+  body.jf-on .wb-jarvis-btn.wb-active { background: rgba(232,130,30,.12) !important; }
 }
 
 /* ================= V1.5 (walkthrough + spec cards) ================= */
@@ -385,7 +388,7 @@ body.jf-quiet #jf-stage.is-listening #jf-voice::after { animation: none !importa
    in the shell topbar is the single low-key status */
 body.jf-on .jf-online, body.jf-on .jf-clock { display: none !important; }
 body.jf-on .jf-space-label-toggle { cursor: pointer; }
-body.jf-on .jf-space-label-toggle:hover { color: #6fd3ff; }
+body.jf-on .jf-space-label-toggle:hover { color: #B25E10; }
 
 /* ---- V1.5 batch 3: future-theme mobile (M-01) ---- */
 @media (max-width: 480px) {
@@ -431,7 +434,7 @@ body.jf-on .jf-space-label-toggle:hover { color: #6fd3ff; }
   opacity: .65; cursor: wait; pointer-events: none;
 }
 .jf-space-item.jf-waiting::after {
-  content: "正在打开…"; font-size: 11.5px; color: #6fd3ff; flex: none;
+  content: "正在打开…"; font-size: 11.5px; color: #B25E10; flex: none;
 }
 /* 平板断点 (768/1024) 单独处理: 此带宽下三栏布局 (>=1100px) 不生效,
    .wb-right 被经典样式隐藏, 页签无处可点 — 固定保底钮只在此带显示,
@@ -442,19 +445,19 @@ body.jf-on .jf-space-label-toggle:hover { color: #6fd3ff; }
     display: inline-flex; align-items: center; gap: 6px;
     position: fixed; right: 12px; bottom: 12px; z-index: 290;
     min-height: 44px; padding: 10px 18px; cursor: pointer;
-    background: linear-gradient(135deg, rgba(42,167,221,.32), rgba(21,113,158,.32));
-    border: 1px solid #38b6e8; border-radius: 999px; color: #dff2ff;
+    background: linear-gradient(135deg, rgba(232,130,30,.12), rgba(232,130,30,.12));
+    border: 1px solid #E8821E; border-radius: 999px; color: #FFFFFF;
     font-size: 13.5px; letter-spacing: .06em;
-    box-shadow: 0 16px 40px rgba(0,0,0,.5);
+    box-shadow: 0 16px 40px rgba(0,0,0,.12);
   }
   body.jf-on .jf-space-fab .jf-tab-badge { position: static; }
   body.jf-on.jf-space-open .wb-right {
     display: flex !important; flex-direction: column;
     position: fixed; top: 52px; right: 0; bottom: 0; width: 340px;
     max-width: 92vw; z-index: 1150;
-    background: linear-gradient(195deg, rgba(13, 30, 56, .97), rgba(6, 13, 28, .99));
-    border-left: 1px solid rgba(96, 180, 240, .28);
-    box-shadow: -18px 0 48px rgba(0, 0, 0, .5);
+    background: linear-gradient(195deg, rgba(13, 30, 56, .97), rgba(255,255,255,.99));
+    border-left: 1px solid #E5E5E5;
+    box-shadow: -18px 0 48px rgba(0,0,0,.12);
     overflow: hidden;
   }
   body.jf-on.jf-space-open .wb-right-body { flex: 1; min-height: 0; overflow-y: auto; }
