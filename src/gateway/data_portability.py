@@ -147,7 +147,10 @@ def collect_conversations(context: AccountContext) -> Tuple[List[Dict[str, Any]]
         sessions = list_sessions(
             context.principal,
             known_principals=list(context.subtree),
-            allow_legacy=context.is_root,
+            # E11 §5 导出修复 2：第 1/6 条——无归属旧键会话（jarvis-{session}，
+            # 无主体段）不进任何账号的导出包，包括根账号。旧键只进待归属区
+            # 处置（unassigned_documents 同口径），绝不按"根可见"带进根包。
+            allow_legacy=False,
         )
     except Exception:  # noqa: BLE001 - 列表失败时至少导出空清单，不阻断其它数据
         sessions = []
