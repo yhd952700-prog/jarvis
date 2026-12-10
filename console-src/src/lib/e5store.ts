@@ -44,6 +44,10 @@ export const e5store = {
   setSessNote(sessionId: string, v: string) { write(`chat.note.${sessionId}`, v); },
   reactions(sessionId: string): Record<string, string> { return read(`chat.reactions.${sessionId}`, {} as Record<string, string>); },
   setReactions(sessionId: string, v: Record<string, string>) { write(`chat.reactions.${sessionId}`, v); },
+  /* ---- 附件（440-442）：服务端历史无附件字段，附件 {name,path} 只存本机，
+     loadHistory 后按消息键回填；键用乐观消息文本（服务端存的文本另带「（附件：名）」后缀）。 */
+  msgAtts(sessionId: string): Record<string, { name: string; path: string }> { return read(`chat.attach.${sessionId}`, {} as Record<string, { name: string; path: string }>); },
+  setMsgAtt(sessionId: string, key: string, att: { name: string; path: string }) { const m = e5store.msgAtts(sessionId); m[key] = att; write(`chat.attach.${sessionId}`, m); },
   archivedSessions(): string[] { return read("chat.archived", [] as string[]); },
   setArchivedSessions(v: string[]) { write("chat.archived", v); },
   /* ---- 输入框（431–434、461） ---- */

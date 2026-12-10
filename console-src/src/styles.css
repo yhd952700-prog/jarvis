@@ -433,3 +433,21 @@ body.wb-night-dim .wb-page,body.wb-night-dim .wb-rail{background:#fff}
 .wb-rail-bottom-pinned{border-top:1px solid var(--jarvis-line)}
 .wb-bot-rename{display:flex;gap:6px;padding:6px}
 .wb-bot-rename input{flex:1;min-width:0}
+/* E5 子批 2（426–450） */
+.wb-code{position:relative;background:var(--jarvis-panel-2,#f6f6f6);border:1px solid var(--jarvis-line);border-radius:8px;padding:10px 12px;overflow:auto;margin:8px 0}
+.wb-code code{white-space:pre-wrap;word-break:break-word;font-size:13px}
+.wb-code-copy{position:absolute;top:6px;right:6px}
+.wb-msg-table-wrap{overflow-x:auto;margin:8px 0}
+.wb-link-card{display:block;font-size:12px;color:var(--jarvis-ink-2);margin-top:2px}
+.wb-pinned-msgs{border-bottom:1px solid var(--jarvis-line);padding:8px 12px;background:var(--jarvis-panel-2,#fbfaf7)}
+.wb-pinned-msgs h3{margin:0 0 6px;font-size:13px}
+.wb-pinned-msg{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:4px 0;font-size:13px}
+.wb-note-panel{border-bottom:1px solid var(--jarvis-line);padding:8px 12px}
+.wb-note-panel textarea{width:100%;box-sizing:border-box}
+.wb-composer-large{min-height:120px !important}
+.wb-bot-deactivated{opacity:.55}
+.wb-zoom-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:60;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px}
+.wb-zoom-img{max-width:90vw;max-height:80vh;object-fit:contain;background:#fff}
+.wb-preview-modal{background:#fff;color:#000;border-radius:12px;padding:16px;max-width:90vw;max-height:85vh;overflow:auto}
+.wb-preview-modal .wb-zoom-img{max-height:60vh}
+@media print{body.wb-print-chat .wb-chat-head{display:none !important}}

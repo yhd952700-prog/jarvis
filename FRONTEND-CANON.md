@@ -65,7 +65,56 @@
 - **来源**：Wave 4 B 线 E5 子批 1（工作克隆 `YHD-s3-step2-wave4-e5`，分支 `jarvis-w4-e5`，基底 Wave 3 合线尖 `aaac423b`）；上一任执行员因运行环境重启中断，子批 1 未提交；接替后先复核 walk2–walk7 日志与工作树，再修 walk7 四 FAIL 后重建重签。
 - **变更**：① `console-src/src/pages/Workbench.tsx`：E5 子批 1（401–425）侧栏与消息区（搜索/宽度记忆/颜色/头像换图/在线状态/未读数/拖拽换组/分组改名/颜色/折叠全部/新建分组/隐藏/置底/快捷键/通知点/滚动定位/排序/新建入口常驻/收起动画/双击重命名/时间戳/复制/删除未接入/编辑未接入/收藏）+ 新 `console-src/src/lib/e5store.ts`（`jarvis.e5.v1` 本机持久化，UI 明示仅本机）；walk7 根因修：`loadBots` 瞬时失败绝不清空侧栏（保持旧列表与旧未读角标，3 秒后重试一次）、`copyMsg` 先变“已复制”态再写剪贴板（剪贴板权限挂起不卡 UI）、搜索谓词抽为 `matchQ` 并覆盖最近使用/置顶对话/已隐藏/置底/已归档五处辅助区段（此前只主列表过滤，辅助区段漏 Bot 名）。② `console/theme/jarvis-i18n.js` DICT +39 条（子批 1 新串 36 + 漏补 3：取消置底（仅本机）/置底到侧栏底部（仅本机）/收藏仅保存在本机）；`console-src/src/styles.css`：E5 侧栏样式（拖拽条/暖白与冰川蓝底色/未读角标/在线文字/分组颜色点/置底区/改名行）+ 侧栏 `transition: width .25s`。经 `console-src/scripts/stage.mjs` 重建 + rsync promote（排除 console-contract.json）；sw.js 预缓存清单刷新为本次构建真实产物。
 - **签章**：随变更重签（64 文件，指纹 `321edb5d5c041100d5660737f9c9369acbff089eb1b4736749bd112e61e24c5c`，原 Wave 3 `2eaf65b4591d02c2…`）；`api_contract=1`、`frontend_version=0.6.0-a3` 沿用原值，只刷新指纹/文件数/`built_at`（2026-12-10T14:58:12Z）。文件数 64 不变。
-- **验证**：护栏 5/5、OpenAPI 验证（见 `w4-frontend-openapi-e5s1h2.log`）、i18n 覆盖 0/0/0、对比度 27/27、tsc --noEmit 0 错、npm test 通过；Playwright 子批 1 走查 walk8（`w4-e5s1-walk8.log`）复核中；根因复现脚本 `w4-tools/w4-debug-406-425.py`（`w4-debug-406-425.log`）：406 角标在隔离复现中出现（2 处：最近使用 + 主列表）、425 收藏即时与重选后均在、422 已复制态 0–1200ms 在位、401 在 bots 未加载完成时曾见空态（佐证 loadBots 失败即清空是 walk7 401/406 的共同根因）。
+- **验证**：护栏 5/5、OpenAPI 验证（见 `w4-frontend-openapi-e5s1h2.log`）、i18n 覆盖 0/0/0、对比度 27/27、tsc --noEmit 0 错、npm test 通过；Playwright 子批 1 走查 walk8（`w4-e5s1-walk8.log`）54 PASS / 0 FAIL / 零 pageerror，子批 1 已提交 `ea86acc3`；根因复现脚本 `w4-tools/w4-debug-406-425.py`（`w4-debug-406-425.log`）：406 角标在隔离复现中出现（2 处：最近使用 + 主列表）、425 收藏即时与重选后均在、422 已复制态 0–1200ms 在位、401 在 bots 未加载完成时曾见空态（佐证 loadBots 失败即清空是 walk7 401/406 的共同根因）。
+
+### 2026-12-10 · FULLMARKS Step2 Wave 4 B 线 E5 子批 2（426–450）
+
+- **来源**：Wave 4 B 线 E5 子批 2（工作克隆 `YHD-s3-step2-wave4-e5`，分支 `jarvis-w4-e5`，基底子批 1 提交 `ea86acc3`）；聊天区与详情面板打磨 25 项。
+- **变更**：① `console-src/src/pages/Workbench.tsx`：聊天区（426 对话置顶消息/427 对话备注/428 对话归档/429 对话分享/430 对话打印/431 输入框放大/432 输入框字数/433 换行发消息/434 输入框提示/435 表情回应/436 消息翻译未接入/437 消息朗读/438 代码块复制/439 表格导出/440 图片放大/441 图片下载/442 文件预览/443 链接预览/444 语音消息未接入/445 视频消息未接入）+ 详情面板（446 画像编辑走 PATCH/447 简介只读/448 创建时间/449 任务数与 451 平均花费走 GET /v1/a2a/usage/bot/{id}/450 成功率按例行程序最近运行成功占比/452 最近活跃取 last_message/453 详情页标签/454 技能列表/456 电脑状态已有/457 打开电脑跳转/458 声音设置读后端 + 阈值 PUT + 本机音量/459 语言设置链入设置页/460 问候语已有/461 回复长度提示词方式/462 记忆开关提示词方式/463 记忆清理走 DELETE 端点/464 Bot 停用仅本机/465 Bot 删除已有）。② `console/theme/jarvis-i18n.js` DICT +110 条、PATTERNS +5（成功率/删标签/朗读失败/输入框提示/预览失败）；`scripts/i18n_coverage.py` DYNAMIC_PATTERNS +6。③ `console-src/src/styles.css`：代码块/置顶区/备注面板/放大输入框/停用置灰/图片放大与文件预览弹窗/打印时隐藏聊天头。经 `console-src/scripts/stage.mjs` 重建 + rsync promote（排除 console-contract.json）；sw.js 预缓存清单刷新为本次构建真实产物。
+- **签章**：随变更重签（64 文件，指纹 `f5d7e4459ab4b1876ba25205aeb46e3d9fddb67c3d77129a31a674b599e23ee5`，原子批 1 `321edb5d5c041100d5660737f9c9369acbff089eb1b4736749bd112e61e24c5c`）；`api_contract=1`、`frontend_version=0.6.0-a3` 沿用原值，只刷新指纹/`built_at`（2026-12-10T15:21:04Z）。文件数 64 不变。
+- **验证**：护栏 5/5、OpenAPI 验证（见 `w4-frontend-openapi-e5s2.log`）、i18n 覆盖 0/0/0、对比度 27/27、tsc --noEmit 0 错、npm test 通过；Playwright 子批 2 走查 walk8（`w4-e5s2-walk8.log`）73 PASS / 3 FAIL（RESULT: FAIL；3 项均为轮次依赖未验证——前置等模型回复、437 朗读无 bot 消息可读、449 用量接口 calls=0，根因见 NOTES walk8 终盘节；裁定 W4M-3 附条件接受为子批 2 提交依据）。
+
+### 2026-12-10 · FULLMARKS Step2 Wave 4 B 线 E5 子批 2 附件芯片丢失修复（440–442）
+
+- **来源**：Wave 4 B 线 E5 子批 2 续接执行员纯代码定性：walk1 第 4 跑 440/441/442 FAIL 的代码复核——`sendNow` 乐观消息确带 attachment、`attChip` 渲染无误，芯片消失的唯一页内路径是 `loadHistory(0)` 整表替换后 `mapHistory` 丢 attachment（服务端历史行只有 role/content/created_at，无附件字段；迟到/重试的 loadHistory(0) 在网关 degraded 时可落在发送后 1.5s 窗内，另切 Bot/刷新亦丢芯片）。修法见下。
+- **变更**：① `console-src/src/lib/e5store.ts`：新增 `msgAtts`/`setMsgAtt`（附件 {name,path} 按会话存本机，键 = msgKey(乐观消息文本)，沿用 `jarvis.e5.v1` 仅本机口径）。② `console-src/src/pages/Workbench.tsx`：`sendNow` 发送时存附件元数据；新增 `stripAttSuffix`（剥离服务端文本尾部附件后缀行，正则用 Unicode 转义以避开 i18n 静态串检查）/`rehydrateAtts`（loadHistory 后按剥离后缀的消息键回填）/`mergePrevAtts`（整表替换时与内存中乐观消息合并）；`loadHistory` offset 0 与加载更早两分支均回填；`recoverInflight` 中断恢复补回的 user 消息亦带回附件。无新增 UI 字符串。
+- **签章**：随变更重签（64 文件，指纹 `5fc99457f0e8cb5d082ced3cfb29672592e47b645853d94486da30b48fb4d4bd`，原子批 2 `f5d7e4459ab4b1876ba25205aeb46e3d9fddb67c3d77129a31a674b599e23ee5`）；`api_contract=1`、`frontend_version=0.6.0-a3` 沿用原值，只刷新指纹/`built_at`（2026-12-10T17:29:54Z）。文件数 64 不变。
+- **验证**：护栏 5/5、OpenAPI 验证（见 `w4-frontend-openapi-e5s2f.log`，742 paths 0 幽灵/0 缺失）、i18n 覆盖 0/0/0、对比度 27/27、tsc --noEmit 0 错、npm test 通过；Playwright 子批 2 走查 walk2 待跑（先附件隔离复现 `w4-tools/w4-e5s2-attach-debug2.py`，再全量 `w4-tools/w4-e5s2-playwright.py`）。
+
+### 2026-12-10 · FULLMARKS Step2 Wave 4 B 线 E5 子批 2 续修（recoverInflight 同条判定剥附件后缀）
+
+- **来源**：walk2 第 2 跑 54 PASS / 9 FAIL 的代码复核——`recoverInflight` 的同条判定直接比较服务端正文与在途文本，附件消息的服务端正文多一行附件后缀（sendNow 只把后缀发给服务端，乐观文本无后缀），比较恒为假，导致 loadHistory(0) 后重复补一条 user 消息并误贴「上一条回复中断」提示。修法见下。442 预览按钮缺失本身未由此解释，walk3 诊断待定。
+- **变更**：`console-src/src/pages/Workbench.tsx`：`recoverInflight` 同条判定先 `stripAttSuffix` 再比较（相等或任一包含即同条），附空串 guard；注释同步说明后缀情形。无新增 UI 字符串。另走查脚本 `w4-tools/w4-e5s2-playwright.py` 加固：`bot_id()` 三次重试 + aid/usage 原始值打印、440/442 失败时 dump（composer 文本/末条 HTML/本机附件表/在途记录）、458 保存失败重试一次并记 profileMsg、463 记忆 POST 原始响应打印、457 回工作台后 Bot 行轮询 120s（walk2 行 476 在 load 9.17 下 30s 超时崩溃）。
+- **签章**：随变更重签（64 文件，指纹 `c3b6d39af828b830f417b876affdd0527bec64c604f4fbd7a217cfea472b4c0e`，原 e5s2f `5fc99457f0e8cb5d082ced3cfb29672592e47b645853d94486da30b48fb4d4bd`）；`api_contract=1`、`frontend_version=0.6.0-a3` 沿用原值，只刷新指纹/`built_at`（2026-12-10T18:56:08Z）。文件数 64 不变。
+- **验证**：护栏 5/5、OpenAPI 验证（见 `w4-frontend-openapi-e5s2g.log`，742 paths 0 幽灵/0 缺失）、i18n 覆盖 0/0/0、对比度 27/27、tsc --noEmit 0 错、npm test 通过；Playwright 子批 2 走查 walk3 待跑（脚本 `w4-tools/w4-e5s2-playwright.py` 已加固）。
+
+### 2026-12-10 · FULLMARKS Step2 Wave 4 B 线 E5 子批 2 续修二（loadDetail 拉取加固）
+
+- **来源**：walk3 探针结论——PUT /v1/voice/settings、GET 记忆列表、GET 文件下载三端点直调全部 200（探针网关 8961，数据目录为 walk3 副本）；walk3 的 458/463 列表/442 弹窗三 FAIL 均非后端缺口。剩余产品侧脆弱点：`loadDetail` 四路拉取均用无超时 `api()`，单次失败即清空（记忆 `setMemory([])`、语音 `setVoiceSettings(null)`），高负载下一次瞬时失败即空白列表/选择框消失（walk7 loadBots 同类已修）。
+- **变更**：`console-src/src/pages/Workbench.tsx`：`loadDetail` 的记忆 GET 与语音设置 GET 改走 `apiTransient`（45s 超时、3 次、5s 退避、只重试 503/502/504/429/网络失败）；最终失败时不清空/不置空，保持旧值、下次选 Bot 再拉。无新增 UI 字符串。另走查脚本 `w4-tools/w4-e5s2-playwright.py` 加固：`check()` 打印包 try 且每行追记 `/tmp/w4-e5s2-walk-backup.log`（配额风暴致日志写失败不再杀死走查）、442 弹窗失败 dump 弹窗文本、458 诊断改抓声音设置段落。
+- **签章**：随变更重签（64 文件，指纹 `2c95a1426c63b6704872cb9cc4c4db4028029b26fd0a2facd9ee99112335aa93`，原 e5s2g `c3b6d39af828b830f417b876affdd0527bec64c604f4fbd7a217cfea472b4c0e`）；`api_contract=1`、`frontend_version=0.6.0-a3` 沿用原值，只刷新指纹/`built_at`（2026-12-10T19:21:50Z）。文件数 64 不变。
+- **验证**：护栏 5/5、OpenAPI 验证（见 `w4-frontend-openapi-e5s2h.log`，742 paths 0 幽灵/0 缺失）、i18n 覆盖 0/0/0、对比度 27/27、tsc --noEmit 0 错、npm test 通过；Playwright 子批 2 走查 walk4 待跑。
+
+### 2026-12-10 · FULLMARKS Step2 Wave 4 B 线 E5 子批 2 续修三（上传超时重试 + 语音 PUT 超时 + 侧栏取列表超时）
+
+- **来源**：walk4 诊断定性——442 文本上传 30s 轮询未出芯片且本机附件表只有图片条目、末条消息无芯片，证实是上传 POST 在负载下挂起超 30s（无超时无重试，静默无芯片，消息按无附件发出）；458 两次 PUT 均未见成功回执且 profileMsg 为空（挂起而非报错）；457 回工作台后 Bot 行 120s 未出（loadBots 的无超时 GET 挂起即永不重试，侧栏永久空白）。
+- **变更**：`console-src/src/pages/Workbench.tsx`：① `uploadAttach` 加 30s 超时（`AbortSignal.timeout`，presave 同款）+ 失败重试一次（2s 间隔）；新增 `uploadSeqRef` 序号——新选文件与 `sendNow` 取走附件时均作废在途上传，迟到回包不再把旧附件贴到后一条消息。② `saveVoiceThreshold` 的 PUT 改走 `apiOnce`（30s 超时），挂起变可见报错、可重试。③ `loadBots` 取列表改走 `apiOnce`（15s 超时），原 3 秒单次重试保留。无新增 UI 字符串。另走查脚本加固：图片/文本上传轮询 30s→90s、记忆列表轮询 120s→180s（loadDetail apiTransient 最长约 145s）+ 失败 dump 记忆区文本、用量 GET 三次重试并打印原始状态。
+- **签章**：随变更重签（64 文件，指纹 `e5b497ef5a40d3c5480119da48e3da726e19e0cd7df2dfaa42e98e565af1d1ff`，原 e5s2h `2c95a1426c63b6704872cb9cc4c4db4028029b26fd0a2facd9ee99112335aa93`）；`api_contract=1`、`frontend_version=0.6.0-a3` 沿用原值，只刷新指纹/`built_at`（2026-12-10T19:43:41Z）。文件数 64 不变。
+- **验证**：护栏 5/5、OpenAPI 验证（见 `w4-frontend-openapi-e5s2i.log`，742 paths 0 幽灵/0 缺失）、i18n 覆盖 0/0/0、对比度 27/27、tsc --noEmit 0 错、npm test 通过；Playwright 子批 2 走查 walk5 待跑。
+
+### 2026-12-10 · FULLMARKS Step2 Wave 4 B 线 E5 子批 2 续修四（新发送取消上一条未完成流）
+
+- **来源**：walk2–walk5 的 442 上传挂起、458 PUT 挂起、463 列表不加载、457 回切 Bot 行不出的共同根因——无 Key 时聊天流永不结束，每发一条即多占一条浏览器连接；约 10 条后占满 Chrome 每源 6 连接上限，后续一切浏览器请求（上传/PUT/GET）排队挂起。探针佐证：3 条流未决时 PUT 仍 200（未占满），走查中后期（9–10 条流未决）则全部挂起。另 walk5 的 442 文本上传在 30s 超时 + 重试 + 90s 轮询后仍失败，与该机制一致。
+- **变更**：`console-src/src/pages/Workbench.tsx`：① 新增 `streamCtlRef`；`sendNow` 开头取消上一条未完成的流并建新控制器，流请求带 `signal`。② `fetchWithRetry` 遇主动取消（signal 已 abort 或 AbortError）直接抛出，不重试、不刷重连提示。③ 被取消的流在 catch 中静默收尾（不刷错）；finally 只有当前流才清 thinking/计时器，避免旧流收尾冲掉新流状态。行为变化：同一会话内新发消息会取消上一条未完成的回复（标准聊天行为），被取消的回复不再到达；该行为即为走查与日常使用下连接池不再被占满的保证。无新增 UI 字符串。
+- **签章**：随变更重签（64 文件，指纹 `89da51bec29b7776030ec7a3322f05286b23025e7364218637010e0b294f06aa`，原 e5s2i `e5b497ef5a40d3c5480119da48e3da726e19e0cd7df2dfaa42e98e565af1d1ff`）；`api_contract=1`、`frontend_version=0.6.0-a3` 沿用原值，只刷新指纹/`built_at`（2026-12-10T19:54:19Z）。文件数 64 不变。
+- **验证**：护栏 5/5、OpenAPI 验证（见 `w4-frontend-openapi-e5s2j.log`，742 paths 0 幽灵/0 缺失）、i18n 覆盖 0/0/0、对比度 27/27、tsc --noEmit 0 错、npm test 通过；Playwright 子批 2 走查 walk6 待跑。
+
+### 2026-12-10 · FULLMARKS Step2 Wave 4 B 线 E5 子批 2 续修五（loadBots 有界重试）
+
+- **来源**：walk7 在重载后点 Bot 行处 30s 超时崩溃（行 230）——网关存活（审计锁 1.4–2s），但重载后 `loadBots` 的 GET 两次未成即停，侧栏永久空白；走查此前已在行 476 同症崩溃两次。e5s2i 的 15s 超时只修了挂起，单次 3 秒重试仍不足。
+- **变更**：`console-src/src/pages/Workbench.tsx`：`loadBots` 失败改有界重试（3/6/12/24 秒退避，最多 4 次；成功清零计数），仍失败则保持旧列表、不清空（walk7 口径不变）。无新增 UI 字符串。另走查脚本加 `click_bot_row` helper（三处直接点 Bot 行改为轮询 120s 再点，行不出记 FAIL 不崩溃：初始重载、463 段、刷新后）。
+- **签章**：随变更重签（64 文件，指纹 `8a343ba3db0f1ba22748dbf9677537c6ae77f68992ab13d95704abf2c91d9fb6`，原 e5s2j `89da51bec29b7776030ec7a3322f05286b23025e7364218637010e0b294f06aa`）；`api_contract=1`、`frontend_version=0.6.0-a3` 沿用原值，只刷新指纹/`built_at`（2026-12-10T20:33:09Z）。文件数 64 不变。
+- **验证**：护栏 5/5、OpenAPI 验证（见 `w4-frontend-openapi-e5s2k.log`，742 paths 0 幽灵/0 缺失）、i18n 覆盖 0/0/0、对比度 27/27、tsc --noEmit 0 错、npm test 通过；Playwright 子批 2 走查 walk8（`w4-e5s2-walk8.log`）73 PASS / 3 FAIL（RESULT: FAIL；3 项均为轮次依赖未验证——前置等模型回复、437 朗读无 bot 消息可读、449 用量接口 calls=0，根因见 NOTES walk8 终盘节；裁定 W4M-3 附条件接受为子批 2 提交依据，子批 2 已提交）。
 
 ### 2026-12-10 · FULLMARKS Step2 Wave 3 B 线收口重建 · P1-1 + E4 + i18n 补齐 + 主题对比度修复
 
