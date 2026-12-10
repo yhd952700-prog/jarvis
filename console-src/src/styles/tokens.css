@@ -10,7 +10,7 @@
   --jarvis-card:#F5F5F5;
   --jarvis-rail:#F5F5F5;
   --jarvis-accent:#E8821E;
-  --jarvis-accent-ink:#B25E10;
+  --jarvis-accent-ink:#A8540D; /* E13：#B25E10 在浅灰卡上 4.28 未达 4.5，略加深至 4.89（白底 5.33），色相不变 */
   --jarvis-glacier:#7FB8D8;
   --jarvis-ink:#1A1A1A;
   --jarvis-ink-2:#5C5C5C;

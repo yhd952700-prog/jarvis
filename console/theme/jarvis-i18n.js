@@ -465,6 +465,8 @@
     "搜索 Bot": "Search Bots",
     "搜索 Bot…": "Search Bots…",
     "搜索聊天记录": "Search chat history",
+    /* E13: chat-list aria-label (Workbench). */
+    "聊天记录": "Chat history",
     "搜索记录": "Search history",
     "搜聊天记录…": "Search chat history…",
     "撤销": "Revoke",

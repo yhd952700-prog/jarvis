@@ -54,6 +54,13 @@
 
 ## 4. dist 变更账（护栏 4 留痕）
 
+### 2026-12-10 · FULLMARKS Step2 Wave 3 C 线 · E13 无障碍（跳到主内容 / 焦点可见 / 对比度修）
+
+- **来源**：Wave 3 C 线 E13（工作克隆 `YHD-s3-step2-wave3-e11e14`，分支 `jarvis-w3-e11e14`，基底 Wave 2 合线尖 `3b8aa6a1`）；验收：键盘走通三类（R6-000091/92/93 走法）、对比度检查通过、pytest 全过。不改视觉设计，只补可达性。
+- **变更**：`console-src/src/App.tsx` 加跳到主内容链接（复用 DICT 已有“跳到主内容”）+ `<main id="wb-main">` 地标；`console-src/src/styles.css` 加全局 `:focus-visible` 描边（键盘触发才显示）与跳到主内容链接样式，并把两处浅色硬编码改成主题变量（`nav a` 与 `.wb-empty` 走 `var(--os-text-dim)`，亮色回退保持原观感）；`console-src/src/styles/tokens.css` 强调文字色 `#B25E10`→`#A8540D`（浅灰卡上 4.28→4.89）；`console/theme/jarvis-theme.css` 三处 `#8d7861`（消息时间、作曲家脚注、空态）改走 `var(--os-text-dim)`（底色上 4.48→10.10）；`console-src/src/pages/Workbench.tsx` 聊天记录加 `aria-live="polite"` 与 `aria-label="聊天记录"`（DICT 补“聊天记录”）。审批卡决定按钮本就是原生 `<button>`，键盘可达由走查实测。
+- **签章**：随变更重签（62 文件，指纹 `9967f9a57009e087ec843daa1b838f76c5d74b44dcc5bf430e2ee36de44ca5bf`，原 `25310e6e6b5ab95f370cef927a4d26d8e5f38b4c73c6002104e71b26b31ae474`）；`api_contract=1`、`frontend_version=0.6.0-a3` 沿用原值，只刷新指纹/文件数/`built_at`。文件数 62 → 62（只换 chunk 哈希名与主题/样式资产内容）。
+- **验证**：护栏 5/5；`scripts/a11y_contrast.py` exit 0（27 对全部达标）；`scripts/e13_keyboard_walk.py` PASS（R6-000091 跳到主内容 + 35 个 Tab 停点全程描边可见 + 键盘发送 + Tab 进审批中心 + 种卡后 Tab 到“仅这一次”键盘决定；R6-000092 200% 放大四页无横向溢出；R6-000093 强制颜色四页正常渲染、焦点描边可见；实测计算样式对比度四页零失败，见 `FULLMARKS-w3-e13-*`）；`tests/test_a11y_contrast.py` 通过。
+
 ### 2026-12-10 · FULLMARKS Step2 Wave 3 C 线 · E12 国际化（语言覆盖 + 设置语言开关）
 
 - **来源**：Wave 3 C 线 E12（工作克隆 `YHD-s3-step2-wave3-e11e14`，分支 `jarvis-w3-e11e14`，基底 Wave 2 合线尖 `3b8aa6a1`）；验收：覆盖检查脚本 exit 0、EN 模式核心页面无中文残留（品牌名 Jarvis 除外）、Playwright 双语截图。

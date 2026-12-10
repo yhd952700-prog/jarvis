@@ -123,7 +123,7 @@ input, select {
   .wb-rail { width: 120px; }
   .a3-layer0 { grid-template-columns: repeat(2, 1fr); }
 }
-:root{font-family:system-ui,"Microsoft YaHei",sans-serif;color:#2b2118;background:var(--os-bg,#f7f1e8)}body{margin:0}.wb-page{max-width:880px;margin:0 auto;padding:24px}.wb-page pre{white-space:pre-wrap;word-break:break-word}.wb-result-card{background:#fff;border:1px solid #e3d5c2;border-radius:12px;padding:12px;margin:8px 0}.wb-primary-btn{background:#6b4226;color:#fff;border:0;border-radius:8px;padding:10px 16px;margin:4px;cursor:pointer;min-height:44px}.wb-icon-btn{min-height:44px;padding:10px 14px}.wb-empty{color:#8a7a68;padding:16px}.wb-notice{color:#a33;padding:12px}.wb-dialog{background:#fff;border:1px solid #e3d5c2;border-radius:12px;padding:16px}nav{display:flex;flex-wrap:wrap;gap:8px;padding:12px}nav a{color:#6b4226}
+:root{font-family:system-ui,"Microsoft YaHei",sans-serif;color:#2b2118;background:var(--os-bg,#f7f1e8)}body{margin:0}.wb-page{max-width:880px;margin:0 auto;padding:24px}.wb-page pre{white-space:pre-wrap;word-break:break-word}.wb-result-card{background:#fff;border:1px solid #e3d5c2;border-radius:12px;padding:12px;margin:8px 0}.wb-primary-btn{background:#6b4226;color:#fff;border:0;border-radius:8px;padding:10px 16px;margin:4px;cursor:pointer;min-height:44px}.wb-icon-btn{min-height:44px;padding:10px 14px}.wb-empty{color:var(--os-text-dim,#7a6a55);padding:16px}.wb-notice{color:#a33;padding:12px}.wb-dialog{background:#fff;border:1px solid #e3d5c2;border-radius:12px;padding:16px}nav{display:flex;flex-wrap:wrap;gap:8px;padding:12px}nav a{color:var(--os-text-dim,#6b4226)}
 
 /* ==== A3 fix: login / wizard card family + ops lock row (appended last, wins) ==== */
 .os-login{display:flex;align-items:stretch;justify-content:center;gap:20px;min-height:100vh;padding:40px 20px;background:var(--os-bg,#f6f1e7)}
@@ -350,3 +350,11 @@ html[data-client='web']:not([data-mode='mobile']) .os-download-link{display:inli
 .wb-hist-search input{flex:1;min-width:160px}
 .wb-rename-row{display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap}
 .wb-rename-row input{min-width:120px}
+
+/* E13（Wave 3）：无障碍——键盘焦点可见 + 跳到主内容链接。
+   只补可达性，不改视觉设计：描边只在 :focus-visible（键盘触发）时出现，
+   鼠标点击不描边；经典/未来主题各自更具体的 :focus-visible 规则优先。 */
+:focus-visible{outline:2px solid var(--os-focus,#a06a1c);outline-offset:2px}
+.wb-skip-link{position:fixed;top:-48px;left:16px;z-index:2000;background:#6b4226;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none;font-size:14px;transition:top .15s}
+.wb-skip-link:focus-visible{top:12px;outline:2px solid #fff;outline-offset:2px}
+#wb-main:focus{outline:none}

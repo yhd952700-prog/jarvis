@@ -94,7 +94,7 @@ body { background: #171009; }
 .wb-msg-body { background: #261a10 !important; border: 1px solid #3a2b1b; color: #f0e6d8; border-radius: 16px !important; }
 .wb-msg-user .wb-msg-body { background: linear-gradient(135deg, #8a5424, #6e421c) !important; color: #fff6ea; border-color: #9a6530; }
 .wb-msg-author { color: #a08b74 !important; }
-.wb-msg-time, .wb-msg-notice { color: #8d7861 !important; }
+.wb-msg-time, .wb-msg-notice { color: var(--os-text-dim) !important; } /* E13: #8d7861 在底色上 4.48 未达 4.5 */
 .wb-first-open, .wb-intro, .wb-thinking {
   background: #231910 !important; border: 1px solid #3a2b1b; border-radius: 16px !important; color: #f0e6d8;
 }
@@ -109,7 +109,7 @@ body { background: #171009; }
 .wb-composer textarea:focus { outline: none; border-color: #d9903f !important; box-shadow: 0 0 0 3px rgba(217,144,63,.22); }
 .wb-send-btn { background: linear-gradient(135deg, #e09a49, #b06f27) !important; border-radius: 999px !important; }
 .wb-voice-btn { background: #2a1e12 !important; border: 1px solid #453322 !important; color: #e8dcc8; border-radius: 999px !important; }
-.wb-composer-foot { color: #8d7861 !important; }
+.wb-composer-foot { color: var(--os-text-dim) !important; } /* E13: 同上 */
 .wb-composer-foot select { background: #1e150d; border-color: #453322; color: #e8dcc8; }
 .wb-notice, .wb-voice-confirm { background: #2b2010 !important; color: #eda963 !important; border-color: #4a3826 !important; }
 .wb-editing, .wb-replying { background: #241a10 !important; color: #cdbba6 !important; }
@@ -117,7 +117,7 @@ body { background: #171009; }
   background: #231910 !important; border-color: #3a2b1b !important; color: #f0e6d8;
 }
 .wb-inbox-item p { color: #cdbba6 !important; }
-.wb-empty, .wb-empty-chat { color: #8d7861 !important; }
+.wb-empty, .wb-empty-chat { color: var(--os-text-dim) !important; } /* E13: 同上 */
 
 /* ---------- theme-injected right-click groups (page layer) ---------- */
 #jt-hint { color: rgba(205, 187, 166, .38); font-size: 11px; padding: 14px 10px 4px; letter-spacing: .04em; }
