@@ -1,0 +1,112 @@
+P='w4-tools/w4-e5s2-playwright.py'
+OUT='w4-tools/w4-e5s3-playwright.py'
+s=open(P,encoding='utf-8').read()
+def rep(old,new,tag):
+    global s
+    n=s.count(old)
+    assert n==1,(tag,n)
+    s=s.replace(old,new)
+    print('OK',tag)
+rep("PRINCIPAL = 'w4e5s2'","PRINCIPAL = 'w4e5s3'",'principal')
+rep("PASSWORD = 'W4e5s2-test-20261210'","PASSWORD = 'W4e5s3-test-20261210'",'password')
+rep("BACKUP_LOG = '/tmp/w4-e5s2-walk-backup.log'","BACKUP_LOG = '/tmp/w4-e5s3-walk-backup.log'",'backuplog')
+rep("'w4-smoke-data-e5s2'","'w4-smoke-data-e5s3'",'datadir')
+rep("'w4-frontend-gateway-e5s2.log'","'w4-frontend-gateway-e5s3.log'",'gwlog')
+rep('e5s2-messages.png','e5s3-messages.png','shot1')
+rep('e5s2-detail.png','e5s3-detail.png','shot2')
+rep('"""E5 子批 2（426-450）Playwright 走查：全新网关 + 全新数据目录，端口 8961。','"""E5 子批 3（451-475）Playwright 走查：全新网关 + 全新数据目录，端口 8961。','docstring')
+rep('464 Bot 停用 / 465 Bot 删除。"""','464 Bot 停用 / 465 Bot 删除。\n466 审批筛选 / 467 审批排序 / 468 审批详情 / 469 审批附件未接入 / 470 审批备注 /\n471 审批模板 / 472 新建规则未接入 / 473 审批额度提醒 / 474 审批人切换 / 475 审批过期时间。\n另顺手重跑 W4M-3 三项待复核断言（前置等模型回复 / 437 朗读 / 449 用量）。"""','docstring2')
+section = '''            # --- 466-475 审批中心 ---
+            def create_card(title, action_text):
+                for _ in range(3):
+                    r = api_call(pg, 'POST', '/v1/approvals/cards', {"title": title, "action_text": action_text, "targets": ["E5测试目标"], "source": "user_said"})
+                    if r.get('ok'):
+                        return True
+                    pg.wait_for_timeout(10000)
+                return False
+            check('前置 建待批卡 A', create_card('E5审批甲-管账', 'E5审批甲：请确认管账操作'))
+            check('前置 建待批卡 B', create_card('E5审批乙-接手', 'E5审批乙：请确认接手操作'))
+            pg.evaluate("location.hash = '#/p/approvals'")
+            pg.wait_for_selector('.wb-page[data-page="Approvals"]', timeout=120000)
+            pg.wait_for_timeout(2000)
+            appr = pg.locator('.wb-page[data-page="Approvals"]')
+            check('475 卡片显示剩余时间', '剩余约' in appr.inner_text() or '无到期时间' in appr.inner_text())
+            pg.locator('input[aria-label="筛选关键词"]').fill('审批甲')
+            pg.wait_for_timeout(800)
+            check('466 关键词筛选只剩甲', pg.locator('.a3-panel .wb-result-card').count() == 1 and 'E5审批甲' in appr.inner_text())
+            pg.locator('input[aria-label="筛选关键词"]').fill('不存在的词XYZ')
+            pg.wait_for_timeout(800)
+            check('466 无匹配时显示空态', pg.locator('.a3-panel .wb-result-card').count() == 0 and '没有符合筛选的待批请求。' in appr.inner_text())
+            pg.locator('input[aria-label="筛选关键词"]').fill('')
+            pg.wait_for_timeout(800)
+            kind_vals = [o.get_attribute('value') for o in pg.locator('select[aria-label="筛选类型"] option').all()]
+            kind_pick = next((v for v in kind_vals if v != '全部'), '')
+            print('DIAG 466 kind options', kind_vals, 'pick', kind_pick, flush=True)
+            if kind_pick:
+                pg.locator('select[aria-label="筛选类型"]').select_option(kind_pick)
+                pg.wait_for_timeout(800)
+                check('466 类型筛选两卡仍在', pg.locator('.a3-panel .wb-result-card').count() == 2)
+                pg.locator('select[aria-label="筛选类型"]').select_option('全部')
+                pg.wait_for_timeout(800)
+            else:
+                check('466 类型筛选项在位', False, 'no kind option')
+            pg.locator('select[aria-label="审批排序"]').select_option('剩余时间最短优先')
+            pg.wait_for_timeout(800)
+            _txt467 = appr.inner_text()
+            check('467 剩余时间最短优先先建的在前', _txt467.index('E5审批甲') < _txt467.index('E5审批乙') and pg.locator('.a3-panel .wb-result-card').count() == 2)
+            pg.locator('select[aria-label="审批排序"]').select_option('风险优先')
+            pg.wait_for_timeout(800)
+            check('467 风险优先两卡仍在', pg.locator('.a3-panel .wb-result-card').count() == 2)
+            _high = pg.locator('.a3-panel .wb-result-card:has-text("高风险")').count()
+            print('DIAG 467 high-risk cards', _high, flush=True)
+            if _high == 1:
+                check('467 风险优先高风险在前', '高风险' in pg.locator('.a3-panel .wb-result-card').first.inner_text())
+            pg.locator('.a3-panel .wb-result-card:has-text("E5审批甲") button:has-text("详情")').first.click()
+            det_ok = wait_text(pg, '.a3-panel[role="dialog"]', '审批详情', tries=12, delay=5000)
+            check('468 点详情出现详情面板', det_ok)
+            if det_ok:
+                det_txt = pg.locator('.a3-panel[role="dialog"]').inner_text()
+                print('DIAG 468 det audit rows', pg.locator('.a3-panel[role="dialog"] ul li').count(), flush=True)
+                check('468 详情含标题与审计记录', 'E5审批甲' in det_txt and '审计记录' in det_txt)
+                check('468 详情无运行故暂无步骤', '暂无步骤。' in det_txt)
+                check('468 详情审计至少一行', pg.locator('.a3-panel[role="dialog"] ul li').count() >= 1)
+                pg.locator('.a3-panel[role="dialog"] button:has-text("关闭详情")').first.click()
+                pg.wait_for_timeout(500)
+                check('468 关闭详情后面板消失', pg.locator('.a3-panel[role="dialog"]').count() == 0)
+            att = pg.locator('.a3-panel .wb-result-card:has-text("E5审批甲") button:has-text("附件")').first
+            check('469 附件按钮禁用且标未接入', att.is_disabled() and '未接入' in (att.get_attribute('title') or ''))
+            pg.locator('.a3-panel .wb-result-card:has-text("E5审批甲") input[aria-label="审批备注"]').first.fill('E5审批备注')
+            pg.wait_for_timeout(500)
+            check('470 备注写进本机存储', pg.evaluate("Object.keys(localStorage).some(k => k.startsWith('jarvis.e5.v1:approval.note.') && (localStorage.getItem(k) || '').includes('E5审批备注'))"))
+            _cardA = pg.locator('.a3-panel .wb-result-card:has-text("E5审批甲")')
+            _cardA.locator('input[placeholder*="金额超预算"]').first.fill('E5模板原因')
+            _cardA.locator('button:has-text("存为模板")').first.click()
+            check('471 存为模板回执', wait_text(pg, '.wb-page[data-page="Approvals"]', '模板已保存（仅本机）。', tries=6, delay=2000))
+            _cardA.locator('select[aria-label="原因模板"]').first.select_option('E5模板原因')
+            pg.wait_for_timeout(500)
+            check('471 选模板填入原因框', _cardA.locator('input[placeholder*="金额超预算"]').first.input_value() == 'E5模板原因')
+            check('472 新建规则说明在位', '新建规则没有后端端点' in appr.inner_text())
+            nr = pg.locator('.wb-page[data-page="Approvals"] button:has-text("新建规则")').first
+            check('472 新建规则按钮禁用且标未接入', nr.is_disabled() and '未接入' in (nr.get_attribute('title') or ''))
+            pg.locator('.wb-page[data-page="Approvals"] button:has-text("检查额度")').first.click()
+            check('473 检查额度后显示未设上限', wait_text(pg, '.wb-page[data-page="Approvals"]', '未设每月上限', tries=12, delay=5000))
+            aid = bot_id('A-管账')
+            r = api_call(pg, 'POST', '/v1/a2a/usage/caps', {"bot_id": aid, "cap_usd": 100})
+            print('DIAG 473 caps POST', r.get('status'), str(r.get('json'))[:200], flush=True)
+            check('473 前置设 Bot A 上限 100', bool(r.get('ok')))
+            pg.locator('.wb-page[data-page="Approvals"] button:has-text("检查额度")').first.click()
+            check('473 设上限后显示未到上限', wait_text(pg, '.wb-page[data-page="Approvals"]', '未到上限', tries=12, delay=5000))
+            pg.locator('.a3-panel .wb-result-card:has-text("E5审批甲") button:has-text("委托…")').first.click()
+            pg.wait_for_timeout(800)
+            check('474 点委托出现委托对话框', pg.locator('.a3-panel h3:has-text("委托这项审批")').count() > 0)
+            pg.screenshot(path=str(OUT / 'e5s3-approvals.png'))
+            pg.evaluate("location.hash = '#/p/workbench'")
+            pg.wait_for_selector('.wb-composer textarea', timeout=120000)
+            pg.wait_for_timeout(1000)
+
+'''
+anchor = "            # --- 刷新后持久化：427 备注 + 453 标签 ---"
+assert s.count(anchor) == 1, 'anchor'
+s = s.replace(anchor, section + anchor)
+open(OUT, 'w', encoding='utf-8').write(s)
+print('WROTE', OUT, len(s.splitlines()), 'lines')
