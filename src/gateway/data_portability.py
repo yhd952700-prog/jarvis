@@ -345,11 +345,21 @@ def _usage_csv(summary: Dict[str, Any]) -> str:
 # --------------------------------------------------------------------------- #
 
 def _knowledge_scope(context: AccountContext):
-    """备份导出的知识库范围：主账号覆盖整棵子树（核心能力），成员只导出自己。
+    """个人导出的知识库范围：所有账号一律只导出令牌主体自己的文档。
 
-    日常读接口（列表/检索/分块）按"知识库是账号自有资产"只给本人；但备份
-    导出是主账号的整树数据迁移能力（``docs/account-hierarchy.md`` 第 21 条），
-    两者边界不同，因此这里不复用路由侧的读范围。
+    日常读接口（列表/检索/分块）按"知识库是账号自有资产"只给本人；个人
+    导出与之一致——根账号也不会因为"能看整棵树"就在这里带走成员的知识库
+    （模块 docstring 原文）。``docs/account-hierarchy.md`` 第 21 条的"主账号
+    导出完整备份 = 整棵树"指的是口令加密的完整备份（``account_backup``，
+    导出前二次确认），不是本模块的人可读个人导出；旧版这里把 §21 套用到
+    个人导出，是误引，根分支已删除。
+
+    无归属历史文档（``include_unowned=False``）不进任何账号的导出包，只进
+    ``unassigned_documents`` 待归属区处置。
+
+    单机部署（``standalone``）除外：没有账号树、无其他账号，遗留的无归属
+    文档就是该唯一用户的历史，沿用老口径（``include_unowned=True``、
+    ``owns_legacy=True``、``unowned_writes=True``）。
     """
     from src.knowledge.documents import KnowledgeScope
 
@@ -361,18 +371,11 @@ def _knowledge_scope(context: AccountContext):
             owns_legacy=True,
             unowned_writes=True,
         )
-    if context.is_member:
-        return KnowledgeScope(
-            principal=context.principal,
-            owners=(context.principal,),
-            include_unowned=False,
-            owns_legacy=False,
-        )
     return KnowledgeScope(
         principal=context.principal,
-        owners=tuple(context.subtree),
-        include_unowned=True,
-        owns_legacy=True,
+        owners=(context.principal,),
+        include_unowned=False,
+        owns_legacy=False,
     )
 
 
