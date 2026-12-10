@@ -15,6 +15,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import sqlite3
 import threading
 import time
@@ -81,6 +82,18 @@ CREATE TABLE IF NOT EXISTS account_memory_quarantine (
 );
 CREATE INDEX IF NOT EXISTS idx_memory_quarantine_reason
     ON account_memory_quarantine(reason);
+CREATE TABLE IF NOT EXISTS account_memory_decisions (
+    id         TEXT PRIMARY KEY,
+    owner      TEXT NOT NULL,
+    bot_id     TEXT NOT NULL DEFAULT '',
+    trigger    TEXT NOT NULL,
+    action     TEXT NOT NULL,
+    hits       INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_decisions_owner ON account_memory_decisions(owner);
+CREATE INDEX IF NOT EXISTS idx_decisions_owner_bot ON account_memory_decisions(owner, bot_id);
 """
 
 
@@ -1008,6 +1021,362 @@ def set_custody(
         details={"enabled": bool(payload.enabled)},
     )
     return {"enabled": bool(payload.enabled), "updated_at": updated_at}
+
+
+# --------------------------------------------------------------------------- #
+# E14 记忆分层：决定规则（606：教一次，第二次自动执行）+ 跨 Bot 检索（615）
+# --------------------------------------------------------------------------- #
+#
+# 分层（落盘格式见 docs/memory/MEMORY-LAYERS.md）：
+# * 会话记忆 —— conversation_store 的轮次（按会话键归属账号）；
+# * 长期记忆 —— 本模块 account_memory_entries（按 owner 隔离，Bot 记忆
+#   以 source="bot" + tags ["bot:<id>"] 标注）；
+# * playbook —— 教出来的例行程序（TeachStore 确认后的 routine，全 Bot
+#   可用）与蒸馏示例（distill）；
+# * 决定规则 —— 本节 account_memory_decisions：用户教的一条“以后都这样办”，
+#   下次同类消息到达时由 chat._bot_prompt 自动注入 system prompt，模型按
+#   规则执行；命中即计 hits，可度量“第二次自动执行”。
+#
+# 匹配不走 embedding（OpenAI embedding 不做，等 Hughes 提供 Key）：确定性
+# 词项打分 —— 整句包含 trigger 得高分；共享词项按个数计分；低于阈值不命中。
+# 中文按单字 + 词组、英文按单词切分；单字虚词不单独成项（见 _MEMORY_STOP_CHARS）。
+
+_TERM_RE = re.compile(r"[\u4e00-\u9fff]|[A-Za-z0-9_]+")
+#: 单字虚词：单独出现不算“命中证据”，避免“的/了/在”把毫不相关的决定也捞进来。
+_MEMORY_STOP_CHARS = frozenset("的了在是我你他她它和与或但就都也还把被给对向从由及呢吗吧啊嗯哦")
+_DECISION_MATCH_MIN_SCORE = 2
+_SEARCH_MATCH_MIN_SCORE = 2
+
+
+def _memory_terms(text: Any) -> set:
+    """切词：中文单字（去虚词）+ 英文单词（小写）。"""
+    terms = set()
+    for token in _TERM_RE.findall(str(text or "")):
+        if len(token) == 1 and token in _MEMORY_STOP_CHARS:
+            continue
+        terms.add(token.lower() if token.isascii() else token)
+    return terms
+
+
+def _match_score(query: str, candidate: str) -> int:
+    """确定性打分：整句包含 +10；共享词项每项 +1。"""
+    query_text = str(query or "").strip()
+    candidate_text = str(candidate or "").strip()
+    if not query_text or not candidate_text:
+        return 0
+    score = 0
+    if query_text in candidate_text or candidate_text in query_text:
+        score += 10
+    shared = _memory_terms(query_text) & _memory_terms(candidate_text)
+    return score + len(shared)
+
+
+def _decision_row(row: sqlite3.Row) -> Dict[str, Any]:
+    return {
+        "id": row["id"],
+        "owner": row["owner"],
+        "bot_id": row["bot_id"] or "",
+        "scope": "global" if not (row["bot_id"] or "") else "bot",
+        "trigger": row["trigger"],
+        "action": row["action"],
+        "hits": int(row["hits"] or 0),
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
+
+
+def record_decision(
+    owner: str, trigger: str, action: str, *, bot_id: str = ""
+) -> Dict[str, Any]:
+    """教一条决定：以后同类请求按 ``action`` 办。全局（bot_id 为空）或某 Bot 专用。"""
+    trigger = normalize_required_text(trigger, "决定触发条件", max_chars=2000)
+    action = normalize_required_text(action, "决定内容", max_chars=8000)
+    now = _now_iso()
+    decision_id = str(uuid.uuid4())
+    with _connect() as connection:
+        connection.execute(
+            "INSERT INTO account_memory_decisions "
+            "(id, owner, bot_id, trigger, action, hits, created_at, updated_at) "
+            "VALUES (?, ?, ?, ?, ?, 0, ?, ?)",
+            (decision_id, owner, str(bot_id or ""), trigger, action, now, now),
+        )
+        connection.commit()
+    get_identity_manager().record_event(
+        action="memory.decision.record",
+        actor=owner,
+        target=owner,
+        outcome="allowed",
+        details={"decision_id": decision_id, "bot_id": str(bot_id or "")},
+    )
+    return {
+        "id": decision_id,
+        "owner": owner,
+        "bot_id": str(bot_id or ""),
+        "scope": "global" if not bot_id else "bot",
+        "trigger": trigger,
+        "action": action,
+        "hits": 0,
+        "created_at": now,
+        "updated_at": now,
+    }
+
+
+def list_decisions(owner: str, *, bot_id: Optional[str] = None) -> List[Dict[str, Any]]:
+    """列出某账号的决定：不传 bot_id 返回全部；传了则返回全局 + 该 Bot 的。"""
+    with _connect() as connection:
+        if bot_id is None:
+            rows = connection.execute(
+                "SELECT * FROM account_memory_decisions WHERE owner = ? "
+                "ORDER BY created_at DESC, id DESC",
+                (owner,),
+            ).fetchall()
+        else:
+            rows = connection.execute(
+                "SELECT * FROM account_memory_decisions WHERE owner = ? "
+                "AND bot_id IN ('', ?) ORDER BY created_at DESC, id DESC",
+                (owner, str(bot_id)),
+            ).fetchall()
+    return [_decision_row(row) for row in rows]
+
+
+def match_decisions(
+    owner: str, bot_id: str, text: str, *, limit: int = 3
+) -> List[Dict[str, Any]]:
+    """按本轮消息匹配决定：全局 + 该 Bot 的，按分数降序，低于阈值不返回。"""
+    candidates = list_decisions(owner, bot_id=bot_id)
+    scored = []
+    for decision in candidates:
+        score = _match_score(text, decision["trigger"])
+        if score >= _DECISION_MATCH_MIN_SCORE:
+            scored.append((score, decision))
+    scored.sort(key=lambda item: (-item[0], item[1]["created_at"]))
+    return [
+        {**decision, "score": score}
+        for score, decision in scored[: max(1, int(limit))]
+    ]
+
+
+def apply_decision(owner: str, decision_id: str) -> Optional[Dict[str, Any]]:
+    """一条决定被执行一次：hits +1。不是本人的决定返回 None（与不存在同响应）。"""
+    now = _now_iso()
+    with _connect() as connection:
+        cursor = connection.execute(
+            "UPDATE account_memory_decisions SET hits = hits + 1, updated_at = ? "
+            "WHERE id = ? AND owner = ?",
+            (now, decision_id, owner),
+        )
+        connection.commit()
+        if cursor.rowcount == 0:
+            return None
+        row = connection.execute(
+            "SELECT * FROM account_memory_decisions WHERE id = ?", (decision_id,)
+        ).fetchone()
+    return _decision_row(row) if row is not None else None
+
+
+def delete_decision(owner: str, decision_id: str) -> bool:
+    """遗忘一条决定（E14 遗忘出口之一；记忆条目删除见 DELETE /entries/{id}）。"""
+    with _connect() as connection:
+        cursor = connection.execute(
+            "DELETE FROM account_memory_decisions WHERE id = ? AND owner = ?",
+            (decision_id, owner),
+        )
+        connection.commit()
+    if cursor.rowcount:
+        get_identity_manager().record_event(
+            action="memory.decision.delete",
+            actor=owner,
+            target=owner,
+            outcome="allowed",
+            details={"decision_id": decision_id},
+        )
+    return bool(cursor.rowcount)
+
+
+def _bot_id_of_entry(entry: Dict[str, Any]) -> str:
+    for tag in entry.get("tags") or []:
+        if isinstance(tag, str) and tag.startswith("bot:"):
+            return tag[4:]
+    return ""
+
+
+def search_memories_cross_bot(
+    owner: str, query: str, *, limit: int = 5
+) -> List[Dict[str, Any]]:
+    """跨 Bot 检索：一次问题，在本人全部 Bot 的长期记忆里找最贴切的条目。
+
+    先按词项 LIKE 缩小候选（避免全表扫），再用同一套确定性打分排序；
+    每条结果带 bot_id 与 matched_terms，调用方能回答“这是哪个 Bot 记得的”。
+    """
+    needle = str(query or "").strip()
+    if not needle:
+        return []
+    terms = sorted(_memory_terms(needle))
+    if not terms:
+        return []
+    clauses = " OR ".join(["text LIKE ? ESCAPE '\\'"] * len(terms))
+    params: List[Any] = [f"%{_escape_like(term)}%" for term in terms]
+    with _connect() as connection:
+        rows = connection.execute(
+            "SELECT id, owner, text, source, tags, created_at "
+            "FROM account_memory_entries WHERE owner = ? "
+            f"AND ({clauses}) ORDER BY created_at DESC LIMIT 200",
+            (owner, *params),
+        ).fetchall()
+    scored = []
+    for row in rows:
+        entry = _row_to_entry(row)
+        score = _match_score(needle, entry["text"])
+        if score < _SEARCH_MATCH_MIN_SCORE:
+            continue
+        shared = sorted(_memory_terms(needle) & _memory_terms(entry["text"]))
+        scored.append((score, entry, shared))
+    scored.sort(key=lambda item: (-item[0], item[1]["created_at"]))
+    return [
+        {
+            **entry,
+            "bot_id": _bot_id_of_entry(entry),
+            "score": score,
+            "matched_terms": shared,
+        }
+        for score, entry, shared in scored[: max(1, int(limit))]
+    ]
+
+
+def memory_layers_summary(owner: str) -> Dict[str, Any]:
+    """记忆分层总览：三层 + 决定规则的计数（记忆页与演示脚本共用）。"""
+    from src.ai.conversation_store import get_conversation_store
+
+    try:
+        sessions = get_conversation_store().list_session_ids(
+            owner, [owner], allow_legacy=False
+        )
+        session_count = len(sessions)
+    except Exception:  # noqa: BLE001 - 会话库不可用时如实报 unknown，不阻断其它层
+        session_count = -1
+    long_term = _count_entries(owner)
+    decisions = list_decisions(owner)
+    playbook_count = -1
+    playbook_status = "unavailable"
+    try:
+        from src.tasks.teach import TeachStore
+
+        store = TeachStore()
+        routines = store.list_routines(owners=[owner])
+        playbook_count = len(routines)
+        playbook_status = "ok"
+    except Exception:  # noqa: BLE001 - playbook 库不可用时如实报，不阻断其它层
+        playbook_count = -1
+        playbook_status = "unavailable"
+    return {
+        "owner": owner,
+        "layers": {
+            "session": {
+                "name": "会话记忆",
+                "count": session_count,
+                "store": "conversation_store",
+            },
+            "long_term": {
+                "name": "长期记忆",
+                "count": long_term,
+                "store": "account_memory_entries",
+            },
+            "playbook": {
+                "name": "playbook（教出来的例行程序）",
+                "count": playbook_count,
+                "status": playbook_status,
+                "store": "teach_routines",
+            },
+            "decisions": {
+                "name": "决定规则（教一次，第二次自动执行）",
+                "count": len(decisions),
+                "store": "account_memory_decisions",
+            },
+        },
+    }
+
+
+class DecisionWriteRequest(BaseModel):
+    trigger: str = Field(..., min_length=1, max_length=2000)
+    action: str = Field(..., min_length=1, max_length=8000)
+    bot_id: str = Field("", max_length=128, description="空 = 全局决定；否则只用于该 Bot")
+
+
+@router.post("/decisions", status_code=201)
+def create_decision(
+    payload: DecisionWriteRequest,
+    context: AccountContext = Depends(require_write_account_principal),
+) -> Dict[str, Any]:
+    """教一条决定：触发条件 + 以后都这样办（全局或某 Bot 专用）。"""
+    return record_decision(
+        context.principal, payload.trigger, payload.action, bot_id=payload.bot_id
+    )
+
+
+@router.get("/decisions")
+def list_decisions_endpoint(
+    bot_id: Optional[str] = Query(None, description="只看全局 + 该 Bot 的决定"),
+    context: AccountContext = Depends(require_account_principal),
+) -> Dict[str, Any]:
+    return {
+        "decisions": list_decisions(context.principal, bot_id=bot_id),
+        "scope": "bot" if bot_id else "all",
+    }
+
+
+@router.get("/decisions/match")
+def match_decisions_endpoint(
+    q: str = Query(..., min_length=1, max_length=2000),
+    bot_id: str = Query("", description="该 Bot 的决定 + 全局决定一起匹配"),
+    context: AccountContext = Depends(require_account_principal),
+) -> Dict[str, Any]:
+    return {
+        "query": q,
+        "bot_id": bot_id,
+        "decisions": match_decisions(context.principal, bot_id, q),
+    }
+
+
+@router.post("/decisions/{decision_id}/apply")
+def apply_decision_endpoint(
+    decision_id: str,
+    context: AccountContext = Depends(require_write_account_principal),
+) -> Dict[str, Any]:
+    applied = apply_decision(context.principal, decision_id)
+    if applied is None:
+        raise deny(404, _accounts.CODE_SUBTREE_DENIED, _accounts.NEUTRAL_NOT_FOUND_MESSAGE)
+    return {**applied, "ok": True}
+
+
+@router.delete("/decisions/{decision_id}")
+def delete_decision_endpoint(
+    decision_id: str,
+    context: AccountContext = Depends(require_write_account_principal),
+) -> Dict[str, Any]:
+    if not delete_decision(context.principal, decision_id):
+        raise deny(404, _accounts.CODE_SUBTREE_DENIED, _accounts.NEUTRAL_NOT_FOUND_MESSAGE)
+    return {"deleted": decision_id, "ok": True}
+
+
+@router.get("/search")
+def search_memories_endpoint(
+    q: str = Query(..., min_length=1, max_length=2000),
+    limit: int = Query(5, ge=1, le=20),
+    context: AccountContext = Depends(require_account_principal),
+) -> Dict[str, Any]:
+    """跨 Bot 检索本人的长期记忆：一次问题，最贴切的条目排第一，带 Bot 归属。"""
+    return {
+        "query": q,
+        "results": search_memories_cross_bot(context.principal, q, limit=limit),
+    }
+
+
+@router.get("/layers")
+def memory_layers_endpoint(
+    context: AccountContext = Depends(require_account_principal),
+) -> Dict[str, Any]:
+    """记忆分层总览：会话 / 长期 / playbook / 决定规则四层计数。"""
+    return memory_layers_summary(context.principal)
 
 
 # --------------------------------------------------------------------------- #

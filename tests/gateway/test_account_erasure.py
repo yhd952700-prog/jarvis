@@ -123,6 +123,10 @@ def _seed_all(isolated_erasure):
         connection.commit()
     isolated_erasure.knowledge.add("owner1--doc-a", "我的文档")
     isolated_erasure.knowledge.add("other--doc-b", "别人的文档")
+    from src.gateway.account_memory import record_decision
+
+    record_decision("owner1", "周报", "周报用中文写，先写结论再列三件事")
+    record_decision("other", "日报", "日报用英文写")
     manager = AIStateManager()
     manager.hire_employee("owner1-emp", owner_account_id="owner1")
     manager.hire_employee("other-emp", owner_account_id="other")
@@ -195,6 +199,7 @@ def test_dry_run_counts_without_deleting(isolated_erasure):
     assert result["deleted"] == {
         "conversations": 1,
         "memories": 1,
+        "decisions": 1,
         "knowledge_documents": 1,
         "employees": 1,
         "goals": 1,
@@ -214,6 +219,7 @@ def test_erase_deletes_only_own_data(isolated_erasure):
     assert result["deleted"] == {
         "conversations": 1,
         "memories": 1,
+        "decisions": 1,
         "knowledge_documents": 1,
         "employees": 1,
         "goals": 1,
@@ -235,6 +241,10 @@ def test_erase_deletes_only_own_data(isolated_erasure):
     assert remaining["sessions_other"] == ["s1"]
     assert len(remaining["memories_other"]) == 1
     assert "other--doc-b" in isolated_erasure.knowledge.docs
+    from src.gateway.account_memory import list_decisions
+
+    assert [d["trigger"] for d in list_decisions("other")] == ["日报"]
+    assert list_decisions("owner1") == []
     other_goals = [g["goal_id"] for g in manager.list_goals(_viewer("other"))]
     assert "g-other" in other_goals and "g-arch-other" in other_goals
     assert manager._find_archived_goal("g-arch-other") is not None
@@ -274,6 +284,7 @@ def test_erase_empty_account_is_ok(isolated_erasure):
     assert result["deleted"] == {
         "conversations": 0,
         "memories": 0,
+        "decisions": 0,
         "knowledge_documents": 0,
         "employees": 0,
         "goals": 0,

@@ -3,8 +3,8 @@
 E11（Wave 3）：导出（``data_portability.py``）的另一面 —— 用户有权要求
 删掉自己的全部数据。本模块只做这件事，边界写死：
 
-* 只删**令牌主体自己**的数据：会话、记忆、知识库、员工、目标（含目标
-  归档分片）。别人的数据一行不动；根账号在这里也不聚合、不删成员数据；
+* 只删**令牌主体自己**的数据：会话、记忆、决定规则、知识库、员工、目标
+  （含目标归档分片）。别人的数据一行不动；根账号在这里也不聚合、不删成员数据；
 * 种子员工 ``jarvis-default`` 是基础设施，不是用户数据，不删；
 * 不删三类东西，并如实在响应与草案声明里写明原因：用量账本（计费与审计
   记录，不含对话内容）、审计事件（只记动作与条数，不记内容）、工作区
@@ -69,6 +69,25 @@ def _erase_memories(principal: str, *, dry_run: bool) -> int:
             return count
         connection.execute(
             "DELETE FROM account_memory_entries WHERE owner = ?", (principal,)
+        )
+        connection.commit()
+    return count
+
+
+def _erase_decisions(principal: str, *, dry_run: bool) -> int:
+    """决定规则随账号删除一并清除：它是个人数据，不是基础设施。"""
+    from .account_memory import _connect
+
+    with _connect() as connection:
+        row = connection.execute(
+            "SELECT COUNT(*) FROM account_memory_decisions WHERE owner = ?",
+            (principal,),
+        ).fetchone()
+        count = int(row[0]) if row else 0
+        if dry_run:
+            return count
+        connection.execute(
+            "DELETE FROM account_memory_decisions WHERE owner = ?", (principal,)
         )
         connection.commit()
     return count
@@ -168,6 +187,7 @@ def erase_my_data(
     principal = context.principal
     conversations = _erase_conversations(principal, dry_run=dry_run)
     memories = _erase_memories(principal, dry_run=dry_run)
+    decisions = _erase_decisions(principal, dry_run=dry_run)
     knowledge = _erase_knowledge(
         principal, dry_run=dry_run, service=knowledge_service
     )
@@ -176,6 +196,7 @@ def erase_my_data(
     deleted = {
         "conversations": conversations,
         "memories": memories,
+        "decisions": decisions,
         "knowledge_documents": knowledge,
         "employees": employees,
         "goals": int(goals.get("goals") or 0),

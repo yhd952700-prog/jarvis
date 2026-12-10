@@ -23,7 +23,7 @@
 | 知情权 | 出网总账：全部真实出站主机按功能分组展示，与登记表同源 | 控制台“关于与隐私”页（`GET /v1/network/egress`） |
 | 访问权 / 可携带权 | 一键导出全部本账号数据（人可读 ZIP：会话 Markdown、记忆、目标、员工清单、知识库、用量、工作区产物） | `POST /v1/accounts/export/all`；控制台“我的数据”页 |
 | 更正权 | 改一条记忆 / 改会话标题 | `PATCH /v1/memory/entries/{id}`；会话改名 |
-| 删除权（被遗忘权） | 删除全部本账号数据（会话、记忆、知识库、员工、目标，含目标归档） | `POST /v1/accounts/delete-my-data`（需 `confirm: true`；支持 `dry_run` 预览） |
+| 删除权（被遗忘权） | 删除全部本账号数据（会话、记忆、决定规则、知识库、员工、目标，含目标归档） | `POST /v1/accounts/delete-my-data`（需 `confirm: true`；支持 `dry_run` 预览） |
 | 限制处理权 | 关闭联网检索；关闭记忆代管 | `PUT /v1/network/research`；`POST /v1/memory/custody` |
 | 导出后回导 | 记忆 / 知识库 JSON 可导回当前账号，按内容去重 | `POST /v1/memory/import`、`POST /v1/knowledge/import` |
 
