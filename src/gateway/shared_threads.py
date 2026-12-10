@@ -34,6 +34,29 @@ _MAX_TITLE_CHARS = 200
 _MAX_MESSAGE_CHARS = 8000
 
 
+def _visibility(principal: str):
+    """E11：调用方的话题可见范围——本人 + 其子树；根另见
+    ``__unassigned__`` 隔离区（老话题处置）。
+
+    未登记主体 subtree 为空时只认本人（与修复 1 的 _bot_row_for_session
+    同口径）；身份未就绪时同样只认本人，绝不放宽。
+    """
+    principals = []
+    is_root = False
+    try:
+        from src.kernels.identity import get_identity_manager
+
+        manager = get_identity_manager()
+        principals = list(manager.subtree_principals(principal) or [])
+        node = manager.get_account(principal)
+        is_root = bool(node is not None and node.is_root)
+    except Exception:  # noqa: BLE001 - 身份未就绪时只认本人
+        principals, is_root = [], False
+    if principal not in principals:
+        principals = [principal, *principals]
+    return principals, is_root
+
+
 class SharedThreadCreateRequest(BaseModel):
     """新建共享话题：标题（空则默认「共享话题」）+ 参与 Bot 名单。"""
 
@@ -78,11 +101,16 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     def create_shared_thread(
         payload: SharedThreadCreateRequest,
         viewer: Any = Depends(dependency),
+        principal: str = Depends(require_human_principal),
     ) -> Dict[str, Any]:
-        """新建共享话题：参与者名单落盘，当前负责 Bot 为名单首位。"""
+        """新建共享话题：参与者名单落盘，当前负责 Bot 为名单首位。
+
+        E11：归属写死为令牌主体（owner=principal），不采信请求体里的
+        任何归属字段（请求体本无 owner 字段）。
+        """
         try:
             thread = _store().create_shared_thread(
-                payload.title, payload.bot_names
+                payload.title, payload.bot_names, owner=principal
             )
         except ConversationStoreError as exc:
             raise _bad_request(str(exc)) from exc
@@ -91,19 +119,30 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     @router.get("/shared")
     def list_shared_threads(
         viewer: Any = Depends(dependency),
+        principal: str = Depends(require_human_principal),
     ) -> Dict[str, Any]:
-        """列出共享话题（按创建时间倒序；只含条数，不含消息正文）。"""
-        threads = _store().list_shared_threads()
+        """列出调用方可见的共享话题（按创建时间倒序；只含条数，不含消息
+        正文）。E11：他人话题不在列表里；根另见 ``__unassigned__`` 隔
+        离区老话题。"""
+        principals, is_root = _visibility(principal)
+        threads = _store().list_shared_threads(
+            principals, include_unassigned=is_root
+        )
         return {"total": len(threads), "threads": threads}
 
     @router.get("/shared/{thread_id}")
     def get_shared_thread(
         thread_id: str,
         viewer: Any = Depends(dependency),
+        principal: str = Depends(require_human_principal),
     ) -> Dict[str, Any]:
-        """读一个共享话题：参与者 + 当前负责 Bot + 全部消息与交接事件。"""
+        """读一个共享话题：参与者 + 当前负责 Bot + 全部消息与交接事件。
+        E11：不存在与不可见同为 404（响应同形）。"""
+        principals, is_root = _visibility(principal)
         try:
-            thread = _store().get_shared_thread(thread_id)
+            thread = _store().get_shared_thread(
+                thread_id, principals, include_unassigned=is_root
+            )
         except ConversationStoreError:
             raise _not_found(thread_id) from None
         return {"thread": thread}
@@ -115,9 +154,16 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         viewer: Any = Depends(dependency),
         principal: str = Depends(require_human_principal),
     ) -> Dict[str, Any]:
-        """交接话题：事件进历史 + active_bot 更新 + 一条审计记录。"""
+        """交接话题：事件进历史 + active_bot 更新 + 一条审计记录。
+
+        E11：不存在与不可见同为 404（响应同形）。
+        """
+        principals, is_root = _visibility(principal)
         try:
-            thread = _store().handoff_shared_thread(thread_id, payload.to_bot)
+            thread = _store().handoff_shared_thread(
+                thread_id, payload.to_bot, principals,
+                include_unassigned=is_root,
+            )
         except ConversationStoreError as exc:
             message = str(exc)
             if message.startswith("找不到共享话题"):
@@ -146,11 +192,17 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         thread_id: str,
         payload: SharedThreadMessageRequest,
         viewer: Any = Depends(dependency),
+        principal: str = Depends(require_human_principal),
     ) -> Dict[str, Any]:
-        """参与者 Bot 在话题里发言（署名即 bot_name；非参与者 400）。"""
+        """参与者 Bot 在话题里发言（署名即 bot_name；非参与者 400）。
+
+        E11：不存在与不可见同为 404（响应同形）。
+        """
+        principals, is_root = _visibility(principal)
         try:
             message = _store().append_shared_message(
-                thread_id, payload.bot_name, payload.text
+                thread_id, payload.bot_name, payload.text, principals,
+                include_unassigned=is_root,
             )
         except ConversationStoreError as exc:
             message_text = str(exc)

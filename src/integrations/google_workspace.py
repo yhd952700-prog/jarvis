@@ -12,6 +12,8 @@
   长期可用，不用手动贴 token。本模块不存 refresh token、不代他登录。
 * 后备环境变量 ``JARVIS_GOOGLE_ACCESS_TOKEN`` — Google OAuth access token
   （部署环境里填；access token 会过期，长期用请走上面那条连接中心路）。
+  E11（2026-12-10）：显式撤销 gmail 连接后该后备即失效（连接中心
+  ``env_fallback_revoked`` 标志），重新 OAuth 连接后恢复——撤销即断开。
 * ``JARVIS_GOOGLE_CALENDAR_ID`` — 日历 ID，默认 ``primary``。
   （日历仍只认环境变量，不走连接中心 gmail 凭据——gmail scope 调不了
   Calendar API。）
@@ -73,8 +75,13 @@ def is_google_configured(center: Any = None) -> bool:
 
     连接中心 gmail 已连接即算配好，环境变量作后备。注意：这里只答
     “Gmail 是否接通”；日历仍只认环境变量（见模块 docstring）。
+
+    E11（2026-12-10）：显式撤销 gmail 连接后环境变量后备即失效，
+    本函数同步返回 False（状态面与调用面一致，撤销后不再显示“已接通”）。
     """
-    if _env(GOOGLE_ACCESS_TOKEN_ENV):
+    if _env(GOOGLE_ACCESS_TOKEN_ENV) and not _env_fallback_revoked(
+        center, "gmail"
+    ):
         return True
     cc = center if center is not None else _default_center()
     if cc is None:
@@ -108,10 +115,28 @@ def google_status(center: Any = None) -> Dict[str, Any]:
             "（info@ 账号）；refresh token 由连接中心保管、过期自动续，"
             "长期可用。",
             "（后备）也可以把 access token 直接填进部署环境的 "
-            "JARVIS_GOOGLE_ACCESS_TOKEN，但它约 1 小时过期，长期用请走上面那条。",
+            "JARVIS_GOOGLE_ACCESS_TOKEN，但它约 1 小时过期，长期用请走上面那条。"
+            "（撤销连接后该后备即失效，须重新连接。）",
             "（可选）要读的不是主日历时，把日历 ID 填进 JARVIS_GOOGLE_CALENDAR_ID，默认 primary。",
         ],
     }
+
+
+def _env_fallback_revoked(center: Any = None, service_id: Optional[str] = None) -> bool:
+    """E11：该服务的环境变量 token 后备路径是否已被显式撤销杀死。
+
+    Gmail 与 Calendar 共用同一 Google token，service_id 为空时同样
+    查 ``gmail``。中心不可用时返回 False（沿用既有“中心失败不阻断
+    env 后备”的容错口径；撤销记录本身就在中心库里，中心不可用即无
+    撤销记录可查）。
+    """
+    cc = center if center is not None else _default_center()
+    if cc is None:
+        return False
+    try:
+        return bool(cc.is_env_fallback_revoked(service_id or "gmail"))
+    except Exception:
+        return False
 
 
 def _require_token(token: Optional[str], center: Any = None, service_id: Optional[str] = None) -> str:
@@ -120,6 +145,12 @@ def _require_token(token: Optional[str], center: Any = None, service_id: Optiona
     连接中心取不到有效 token（无连接、refresh 失败）时静默落到下一路：
     refresh 失败本身已在中心侧置 invalid + 记审计，这里不把过期 token
     交出去；环境变量为空才抛未接通。
+
+    E11（2026-12-10）：显式撤销后环境变量后备失效——撤销只删本地凭
+    据副本的旧行为下，撤销后 env token 仍可调用，用户会误以为已断开。
+    现撤销置 ``env_fallback_revoked`` 标志，本函数在取 env 值前查该
+    标志，被撤销即抛未接通（撤销即断开）；重新 OAuth 连接清标志后恢
+    复。显式传入的 token 不受影响（调用方当次持有，不属持久后备路径）。
     """
     if token is not None:
         value = token.strip()
@@ -138,6 +169,11 @@ def _require_token(token: Optional[str], center: Any = None, service_id: Optiona
         raise NotConfiguredError(
             "Google 账号还没接通：请先在设置 → 连接里完成 Google 授权"
             "（或填 JARVIS_GOOGLE_ACCESS_TOKEN），再读邮件/日历。"
+        )
+    if _env_fallback_revoked(center, service_id):
+        raise NotConfiguredError(
+            "Google 连接已撤销：环境变量 token 已失效，请在设置 → 连接里"
+            "重新连接 Google 授权后再读邮件/日历。"
         )
     return value
 
@@ -296,8 +332,11 @@ class GoogleCalendarClient:
         token: Optional[str] = None,
         calendar_id: Optional[str] = None,
         transport: Any = None,
+        center: Any = None,
     ) -> None:
-        self._token = _require_token(token)
+        # E11：center 供测试注入撤销标志；不传时 _require_token 用默认
+        # 连接中心查撤销标志（日历与 Gmail 共用同一 Google token）。
+        self._token = _require_token(token, center=center)
         self._calendar_id = (calendar_id or google_calendar_id()).strip() or "primary"
         self._transport = transport
 
