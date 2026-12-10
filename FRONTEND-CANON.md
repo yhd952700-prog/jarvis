@@ -94,6 +94,13 @@
 - **签章**：随变更重签（62 文件，指纹 `73d3cdb71c39d66e9dde772ee1ceb6df7bd5a8125ea37f18162659807fdb9b70`，原 `c836a6114db4036e69569332e95f21b84499d55557ca20c733cd50aafc937103`）；`api_contract=1`、`frontend_version=0.6.0-a3` 沿用原值，只刷新指纹/`built_at`（2026-12-10T01:46:24Z）。文件数 62 不变；35 个 assets 全量换哈希名（内容除颜色与导入哈希外一致）。注：首签指纹 `d58fb328…`（2026-12-10T01:08:34Z）后，走查发现舞台吉祥物 B 源图为不透明浅灰底矩形（非透明 PNG），原“无需遮罩”判断有误、舞台露灰底矩形，补径向遮罩渐隐四角后重签为本指纹（见 NOTES 剩余问题 ①）。
 - **验证**：护栏 5/5、OpenAPI 验证 PASS（733 paths，0 ghosts，0 missing）；Playwright 桌面 3 轮 + 移动 390px 真测（建号、经典/未来双态、新建 Bot 三态可见、建 Bot、发消息、零 pageerror；改前深色截图 01-future/02-classic 与改后浅色截图逐项对照，见 NOTES 与 `w3-frontend-*` 日志）。
 
+### 2026-12-10 · FULLMARKS Step2 Wave 3 前端线（B 线）· E4 子批 1（331–352）
+
+- **来源**：Wave 3 前端执行线（工作克隆 `YHD-s3-step2-wave3-frontend`，分支 `jarvis-w3-frontend`，基底 Wave 2 合线尖 `3b8aa6a1`）；先行计划 E4 节 + 路线图第十二批 331–400。
+- **变更**：新增 `console-src/src/lib/e4store.ts`（本机持久，localStorage，键前缀 `jarvis.e4.v1`，凡本机项 UI 均标“仅本机”）；`console-src/src/pages/Workbench.tsx` + `console-src/src/styles.css`：331 侧栏折叠（≥721px 时宽 64px 只留图标）、334 最近使用、335 面包屑、336 全屏（Esc 退出）、337 迷你模式、338 多标签页、339 画像页、340 Bot 备注、341 合并、342 归档 + 已归档区恢复、343 状态灯、344 交接、345 模板、346 权限链入、347 引用、348 对话内搜索、349 置顶对话、350 草稿自动保存、351/352 未接入诚实标注（撤回禁用 + “已读：未接入”）。332 置顶、333 分组已有，仅验证。修复两处：① recoverInflight（P0-2 在途恢复）会冲掉 E4 草稿——已有草稿时不覆盖，并按包含关系认同条（服务端落库正文去引用块，免重复补 user 消息）；② 合并弹窗以 `sel`（派生自可见列表）为渲染条件，合并归档 `sel` 后列表刷新致弹窗卸载、回执永不显示——改取开弹窗时快照的 `mergeSel`。另合并加 45 秒单次超时 + 瞬时失败重试 + POST 落库核对防重复建（网关高负载下 503/响应丢失）。经 `console-src/scripts/stage.mjs` 重建 + rsync promote（排除 console-contract.json）；sw.js 预缓存清单刷新 + VERSION bump。
+- **签章**：随变更重签（62 文件，指纹 `dc0ef0ba84eb9dd4bfd3a95ea654f1741f9acc3f5e81840b72cffc7e9405b0d8`，原 `73d3cdb71c39d66e9dde772ee1ceb6df7bd5a8125ea37f18162659807fdb9b70`）；`api_contract=1`、`frontend_version=0.6.0-a3` 沿用原值，只刷新指纹/`built_at`（2026-12-10T03:50:04Z）。文件数 62 不变。注：中间签章 `e4s1 9ac7f850…`、`e4s1fix 247e232f…`、`e4s1fix2 41b0a203…`、`e4s1fix3 17b0abb c…`、`e4s1fix4 3b739b01…` 均为本子批调试过程签章，最终为本指纹。
+- **验证**：护栏 5/5、OpenAPI 验证 PASS（733 paths，0 ghosts，0 missing）；Playwright E4 s1 走查 49 项断言 + 零 pageerror 全过（run10，RESULT: PASS；日志 `w3-frontend-e4s1-playwright10.log`；截图 `w3-frontend-shots/e4s1-*.png`：collapsed/tabs/fullscreen/mini/profile/merge-done）。
+
 ### 2026-12-09 · FULLMARKS Step2 Wave 2 前端线 · P0/P1/P2/E7 + 422 修 + 吉祥物 B 落地
 
 - **来源**：Wave 2 前端执行线（工作克隆 `YHD-s3-step2-wave2-frontend`，分支 `jarvis-step2-wave2-frontend`，基底 Wave 1 已合线 `1c69b6ab`）；审查附录 1 P0/P1/P2 清单 + Hughes 2026-12-09 12:39 P0 验收细节。
