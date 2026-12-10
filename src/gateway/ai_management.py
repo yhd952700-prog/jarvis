@@ -4258,6 +4258,123 @@ class AIStateManager:
             self._refresh_agent_pool()
         return removed
 
+    def delete_owned_goals(
+        self, principal: str, *, dry_run: bool = False
+    ) -> Dict[str, int]:
+        """删除某账号名下的全部目标（E11 被遗忘权）。
+
+        热库（``_goals`` + 磁盘 JSON）与归档分片（full + index 两族 JSONL，
+        含已压缩的 ``.gz``）里的该账号条目一并清除；只删归属为 ``principal``
+        的目标，别人的目标一行不动。进行中的目标先从内存摘除，不再执行。
+
+        注意：不能走 ``_save_goals`` —— 它会把“磁盘有、内存没有”的目标
+        合并回来，刚删的目标会被复活。这里直接在锁内重写磁盘文件。
+        """
+        principal = str(principal or "").strip()
+        if not principal:
+            return {"goals": 0, "archived_goals": 0}
+        with self._goal_lock:
+            owned_ids = {
+                str(gid)
+                for gid, entry in self._goals.items()
+                if isinstance(entry, dict)
+                and owner_of_entry(entry) == principal
+            }
+            if dry_run:
+                archived = self._count_archived_goals(principal)
+                return {"goals": len(owned_ids), "archived_goals": archived}
+            for gid in owned_ids:
+                self._goals.pop(gid, None)
+                self._goal_threads.pop(gid, None)
+        removed_hot = len(owned_ids)
+        with _GOALS_PERSIST_LOCK:
+            with self._persist_lock:
+                with _exclusive_file_lock(f"{self._goals_path}.lock"):
+                    disk = self._read_goals_file(self._goals_path)
+                    for gid in owned_ids:
+                        disk.pop(gid, None)
+                    tmp_path = f"{self._goals_path}.{uuid.uuid4().hex}.tmp"
+                    try:
+                        with open(tmp_path, "w", encoding="utf-8") as fh:
+                            fh.write(json.dumps(disk, ensure_ascii=False))
+                            fh.flush()
+                            os.fsync(fh.fileno())
+                        self._replace_goal_file(tmp_path, self._goals_path)
+                    except Exception:
+                        try:
+                            os.unlink(tmp_path)
+                        except OSError:
+                            pass
+                        raise
+        removed_archived = self._purge_archived_goals(principal)
+        with self._goal_lock:
+            for gid in owned_ids:
+                self._archived_summaries.pop(gid, None)
+        return {"goals": removed_hot, "archived_goals": removed_archived}
+
+    def _count_archived_goals(self, principal: str) -> int:
+        """归档分片里属于该账号的目标条数（full 族为准，index 族不重复计）。"""
+        count = 0
+        base = self._goals_archive_paths()[0]
+        for path in self._archive_shard_files(base):
+            for line in self._read_archive_lines(path):
+                try:
+                    entry = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(entry, dict) and owner_of_entry(entry) == principal:
+                    count += 1
+        return count
+
+    def _purge_archived_goals(self, principal: str) -> int:
+        """重写归档分片，滤掉属于该账号的行（full + index 两族，含 .gz）。
+
+        分片是追加写，平时不重写；只有显式擦除才重写。写临时文件 + 原子
+        替换，失败时原分片不动（调用方会看到异常，而不是静默少删）。
+        """
+        removed = 0
+        for family in (0, 1):
+            base = self._goals_archive_paths()[family]
+            for path in list(self._archive_shard_files(base)):
+                kept: List[str] = []
+                dropped = 0
+                for line in self._read_archive_lines(path):
+                    try:
+                        entry = json.loads(line)
+                    except json.JSONDecodeError:
+                        kept.append(line)
+                        continue
+                    if isinstance(entry, dict) and owner_of_entry(entry) == principal:
+                        dropped += 1
+                    else:
+                        kept.append(line)
+                if not dropped:
+                    continue
+                tmp_path = f"{path}.{uuid.uuid4().hex}.tmp"
+                try:
+                    if path.endswith(".gz"):
+                        with gzip.open(tmp_path, "wt", encoding="utf-8") as fh:
+                            for line in kept:
+                                fh.write(line)
+                                fh.write("\n")
+                    else:
+                        with open(tmp_path, "w", encoding="utf-8") as fh:
+                            for line in kept:
+                                fh.write(line)
+                                fh.write("\n")
+                            fh.flush()
+                            os.fsync(fh.fileno())
+                    os.replace(tmp_path, path)
+                except Exception:
+                    try:
+                        os.unlink(tmp_path)
+                    except OSError:
+                        pass
+                    raise
+                if family == 0:
+                    removed += dropped
+        return removed
+
     def update_employee(
         self,
         name: str,
