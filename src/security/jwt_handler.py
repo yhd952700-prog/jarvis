@@ -197,16 +197,63 @@ JWT_REVOCATION_DB_ENV = "JARVIS_JWT_REVOCATION_DB"
 
 
 def _default_revocation_path() -> str:
-    from src.common.data_paths import resolve_store_path
+    """吊销库默认路径（Wave 3 P2(a)，裁定 W2M-4；与 P0-8 同口径）。
 
-    repo_root = os.path.dirname(
-        os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    )
+    优先级：``JARVIS_JWT_REVOCATION_DB`` > ``JARVIS_DATA_DIR`` >
+    平台用户数据目录（``platform_data_dir()``）。仓库根不再是默认落盘
+    位置；仓库根旧库由 :func:`_adopt_legacy_revocation_db` 一次性领养
+    （已吊销的令牌不因改路径而复活）。
+    """
+    from src.common.data_paths import resolve_store_path
+    from src.common.env_compat import platform_data_dir
+
     return resolve_store_path(
         "jarvis_jwt_revocation.db",
-        os.path.join(repo_root, ".jarvis_jwt_revocation.db"),
-        workspace=True,
+        platform_data_dir() / "jarvis_jwt_revocation.db",
+        env_var=JWT_REVOCATION_DB_ENV,
     )
+
+
+#: 仓库根旧吊销库（P0-8 之前默认位置；只作一次性领养源，永不再默认写入）。
+_LEGACY_REVOCATION_DB_PATH = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+    ".jarvis_jwt_revocation.db",
+)
+
+
+def _adopt_legacy_revocation_db(new_path: str) -> None:
+    """仓库根旧吊销库一次性领养（P0-8 同 pattern）。
+
+    只有新位置无库、仓库根有旧库时才复制（copy2，保留时间戳）；新位置
+    已有库时不碰，旧文件留作备份不删除。复制失败只记日志、不阻断启动
+    （新库空建；旧文件仍在原处可手工取回，但注意：领养失败时旧吊销
+    记录不会生效，日志里会明确写出来）。
+    """
+    import shutil
+
+    if os.path.exists(new_path):
+        return
+    legacy = _LEGACY_REVOCATION_DB_PATH
+    if os.path.abspath(new_path) == os.path.abspath(legacy):
+        return
+    if not os.path.isfile(legacy):
+        return
+    try:
+        directory = os.path.dirname(os.path.abspath(new_path))
+        if directory:
+            os.makedirs(directory, exist_ok=True)
+        shutil.copy2(legacy, new_path)
+        logger.info(
+            "jwt revocation store migrated from legacy repo-root DB: %s -> %s",
+            legacy,
+            new_path,
+        )
+    except OSError:
+        logger.warning(
+            "jwt revocation store legacy adoption failed; starting fresh at %s",
+            new_path,
+            exc_info=True,
+        )
 
 
 class RevocationStore:
@@ -236,9 +283,12 @@ class RevocationStore:
     """
 
     def __init__(self, path: Optional[str] = None):
-        self.path = path or os.environ.get(JWT_REVOCATION_DB_ENV) or (
-            _default_revocation_path()
-        )
+        explicit = path or os.environ.get(JWT_REVOCATION_DB_ENV)
+        self.path = explicit or _default_revocation_path()
+        if explicit is None:
+            # 只在走默认路径时领养仓库根旧库；显式路径是调用方有意的落点，
+            # 绝不往里面悄悄拷旧数据。
+            _adopt_legacy_revocation_db(self.path)
         self._lock = threading.Lock()
         #: 每条工作线程一条**长期只读连接**（``threading.local``）。复用连接
         #: 句柄能省掉每次请求的 open/close，但**绝不复用查询结果**：``contains``
