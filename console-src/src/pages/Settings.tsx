@@ -38,6 +38,24 @@ function SettingsOverview(){
   <div className="wb-overview-cell"><h3>用量</h3>{usage.loading?<p role="status">正在加载…</p>:usage.error?<p className="wb-notice" role="alert">{usage.error}</p>:<DataView data={usage.data}/>}<p><a href="#/p/usage">去用量与成本</a></p></div>
   <div className="wb-overview-cell"><h3>账号</h3>{me.loading?<p role="status">正在加载…</p>:me.error?<p className="wb-notice" role="alert">{me.error}</p>:<><p>{a?.display_name||a?.principal||"—"}{a?.principal&&a?.display_name?`（${a.principal}）`:""}</p><p>{a?.is_owner?"机主账号":a?.is_root?"根账号":"成员账号"}</p></>}<p><a href="#/p/MyAccountSecurity">去账号与安全</a></p></div>
  </div></section>}
+/* E12（Wave 3，E4 打磨点 397“语言切换”）：语言开关 —— 与叠加层
+   jarvis-i18n.js 共用 localStorage 键 jarvis.lang.v1；优先调叠加层的
+   __jarvisSetLang（同一键 + 刷新），叠加层未加载时直接写键 + 刷新兜底。
+   默认中文（Wave 2 P1-6）；英文模式由叠加层逐节点翻译，品牌名只留 Jarvis。 */
+function LanguageSection(){
+ const [lang,setLangState]=React.useState(()=>{try{return localStorage.getItem("jarvis.lang.v1")||"zh"}catch{return "zh"}});
+ const [msg3,setMsg3]=React.useState("");
+ const setLang=(next:string)=>{try{
+   const fn=(window as any).__jarvisSetLang;
+   if(typeof fn==="function"){fn(next);return}
+   localStorage.setItem("jarvis.lang.v1",next);location.reload();
+  }catch{setMsg3("语言切换未成功，请稍后重试")}setLangState(next)};
+ return <section id="settings-language" aria-label="语言"><h2>语言</h2>
+ <p>界面语言：中文或英文。英文模式由语言叠加层翻译（品牌名只留 Jarvis）。</p>
+ <div className="wb-page-actions" role="group" aria-label="选择语言">
+  <button type="button" className="wb-primary-btn" aria-pressed={lang==="zh"} disabled={lang==="zh"} onClick={()=>setLang("zh")}>中文</button>
+  <button type="button" className="wb-primary-btn" aria-pressed={lang==="en"} disabled={lang==="en"} onClick={()=>setLang("en")}>English</button>
+  <span role="status">{msg3}</span></div></section>}
 export default function Settings(){
  const aggUsage=useApi("/v1/system/settings");
  const s=useApi("/v1/a2a/settings"); const wake=useApi("/v1/voice/wake/status"); const voice=useApi("/v1/voice/settings");
@@ -53,6 +71,7 @@ export default function Settings(){
  const post=async(label:string,path:string)=>{try{await api(path,{method:"POST",body:"{}"});setMsg(label+"已提交")}catch{setMsg(label+"未成功，请稍后重试")}};
  const setResearch=async(enabled:boolean)=>{try{await api("/v1/network/research",{method:"PUT",body:JSON.stringify({enabled})});setMsg(enabled?"联网检索已开启":"联网检索已关闭")}catch{setMsg("联网检索未成功，请稍后重试")}};
  return <section className="wb-page wb-page-settings" data-page="Settings"><h1>系统设置</h1>
+ <LanguageSection/>
  <SettingsOverview/>
  <States loading={s.loading} error={s.error} empty={false}/><DataView data={s.data}/>
  <h2>语音对话</h2><DataView data={voice.data}/>

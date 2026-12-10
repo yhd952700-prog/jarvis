@@ -54,6 +54,13 @@
 
 ## 4. dist 变更账（护栏 4 留痕）
 
+### 2026-12-10 · FULLMARKS Step2 Wave 3 C 线 · E12 国际化（语言覆盖 + 设置语言开关）
+
+- **来源**：Wave 3 C 线 E12（工作克隆 `YHD-s3-step2-wave3-e11e14`，分支 `jarvis-w3-e11e14`，基底 Wave 2 合线尖 `3b8aa6a1`）；验收：覆盖检查脚本 exit 0、EN 模式核心页面无中文残留（品牌名 Jarvis 除外）、Playwright 双语截图。
+- **变更**：`console-src/src/pages/Settings.tsx` 加语言切换区（E4 打磨点 397，`#settings-language`，中文/English 两按钮，调叠加层 `window.__jarvisSetLang`，与浮钮共用 `jarvis.lang.v1` 键）；`console/theme/jarvis-i18n.js`（主题层逐字复制进 dist）本波共加 DICT 340 条（核心页面静态文案 302 + 后端渲染串 35 + 空列表前缀 3）、PATTERNS 25 条（模板/JSX 拆分复合串 19 + 后端复合串与后缀全形 6）、FRAGMENTS 31 条（JSX 拆分节点碎片 29 + 后端计数碎片 2）、`window.__jarvisSetLang(lang)` 编程切换；E12 改动 F3 口径：EN 模式下 `贾维斯` 译为 `Jarvis`（DICT 键），`鎏灏環球` 保持原样（核心页面无出现）。`openapi.yaml` 同步补 7 条本波已合线路由（E11 `/v1/accounts/delete-my-data` 1 条 + E14 `/v1/memory/*` 6 条，纯增无删，见 `--write` 再生）。
+- **签章**：随变更重签（62 文件，指纹 `25310e6e6b5ab95f370cef927a4d26d8e5f38b4c73c6002104e71b26b31ae474`，原 `c836a6114db4036e69569332e95f21b84499d55557ca20c733cd50aafc937103`）；`api_contract=1`、`frontend_version=0.6.0-a3` 沿用原值，只刷新指纹/文件数/`built_at`。文件数 62 → 62（只换 chunk 哈希名与 i18n 资产内容）。注：中途重签三次（首签 `0fc46644b143…` 后补 21 条 FRAGMENTS 重签为 `5e1b26044a67…`，补空列表前缀 3 条重签为 `5ace8f69…`，补后端渲染串 35 条重签为本指纹），护栏每次 5/5 通过。
+- **验证**：护栏 5/5、OpenAPI 验证 PASS（740 路径）、`scripts/i18n_coverage.py` exit 0（静态 0 · 动态 0 · 未验证 0）、`tests/test_i18n_coverage.py` 通过、Playwright 双语验证 `scripts/e12_bilingual_check.py` 通过（ZH/EN 各 5 页截图，EN 零中文残留，见 `FULLMARKS-w3-e12-*`）。
+
 ### 2026-12-09 · FULLMARKS Step2 Wave 2 前端线 · P0/P1/P2/E7 + 422 修 + 吉祥物 B 落地
 
 - **来源**：Wave 2 前端执行线（工作克隆 `YHD-s3-step2-wave2-frontend`，分支 `jarvis-step2-wave2-frontend`，基底 Wave 1 已合线 `1c69b6ab`）；审查附录 1 P0/P1/P2 清单 + Hughes 2026-12-09 12:39 P0 验收细节。

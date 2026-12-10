@@ -1,0 +1,188 @@
+"""E12 语言覆盖检查：核心页面（工作台 / 审批中心 / 任务总览 / 设置 +
+登录与导航壳）的中文文案是否都有 EN。
+
+检查对象：console-src 核心文件里的中文字符串字面量。
+对照：console/theme/jarvis-i18n.js 的 DICT（整句）+ FRAGMENTS（拆分节点）
+  + PATTERNS（带数字/动态值的复合串）。
+
+三类处理：
+* 静态串（无 ${}）：必须在 DICT 或 FRAGMENTS 里，否则报缺失、exit 1。
+* 动态串（含 ${}）：必须在 DYNAMIC_PATTERNS 里注明对应的 PATTERNS 正则，
+  或在 EXCLUDED 里注明排除原因（用户内容/动态值本身），否则报缺失。
+* 用户内容（聊天正文、Bot 名、文件名、模型名）不在字面量里，不检查。
+
+用法：venv-v6/bin/python scripts/i18n_coverage.py [--json]
+退出码 0 = 核心页面零缺失。
+"""
+from __future__ import annotations
+
+import json
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+I18N_JS = ROOT / "console" / "theme" / "jarvis-i18n.js"
+
+#: 核心页面：验收口径的四页 + 登录与导航壳 + 共享组件。
+CORE_FILES = [
+    "console-src/src/App.tsx",
+    "console-src/src/pages/Workbench.tsx",
+    "console-src/src/pages/Approvals.tsx",
+    "console-src/src/pages/TasksAudit.tsx",
+    "console-src/src/pages/Overview.tsx",
+    "console-src/src/pages/Settings.tsx",
+    "console-src/src/pages/registry.ts",
+    "console-src/src/pages/TimezoneForm.tsx",
+    "console-src/src/components/MobileNav.tsx",
+    "console-src/src/components/HealthBar.tsx",
+    "console-src/src/lib/ui.tsx",
+]
+
+CJK = re.compile(r"[\u4e00-\u9fff]")
+STR = re.compile(r'''"([^"\n]*?)"|'([^'\n]*?)'|`([^`\n]*?)`''')
+
+#: 动态串 → 覆盖它的 PATTERNS 正则（写在 jarvis-i18n.js 里）。
+#: 键是源码字面量，值是该模式的中文模板说明（核对用）。
+DYNAMIC_PATTERNS = {
+    "· 正在回复（已等 ${thinkSecs} 秒）": "· 正在回复（已等 N 秒）",
+    "已打开${j.title||\"页面\"}。": "已打开<TITLE>。",
+    "每 ${st.idle_timeout_seconds} 秒无操作即锁定": "每 N 秒无操作即锁定",
+    "（默认：${def.display_name||def.model||def.name}）": "（默认：<MODEL>）",
+    "剩余 ${s} 秒": "剩余 N 秒",
+    "剩余约 ${m} 分钟": "剩余约 N 分钟",
+    "· 目标：${r.targets.join(\"、\")}": "· 目标：<LIST>",
+    "· 由 ${r.created_by} 创建": "· 由 <NAME> 创建",
+    "· 运行 ${g.run_id}": "· 运行 <ID>",
+    "运行：${a.run.name}（${a.run.status||\"\"}）": "运行：<NAME>（<STATUS>）",
+    "命中常驻规则：${a.matched_rule.kind||\"\"}": "命中常驻规则：<KIND>",
+    "已按常驻规则处理：批准 ${(d.approved_ids||[]).length} 项，匹配 ${d.matched||0} 项，跳过 ${(d.skipped||[]).length} 项。": "已按常驻规则处理：批准 N 项，匹配 N 项，跳过 N 项。",
+    "上传未成功（": "上传未成功（<STATUS>",
+    "请求未成功（": "请求未成功（<STATUS>",
+    "检查结果：": "检查结果：<RESULT>",
+    "运行 ${m.approval.run_id} ·": "运行 <ID> ·",
+    "：请先填“": "<LABEL>：请先填“<FIELD>”。",
+    "：请先填“": "<LABEL>：请先填“<FIELD>”。",
+    "按可撤性：${Object.entries(s.by_reversibility).map(([k,v])=>": "按可撤性：<LIST>",
+    "按类型：${Object.entries(s.by_kind).map(([k,v])=>": "按类型：<LIST>",
+}
+
+#: 动态串排除：值本身是用户内容/动态值，叠加层不翻译（只翻包它的静态壳，
+#: 壳已在上面或 DICT 里）；逐条写原因，勿批量豁免。
+EXCLUDED = {
+    "\\n（附件：${att.name}）": "附件名是用户文件名（用户内容），不翻译",
+    "恢复码（只显示这一次，请离线保存）：\\n": "恢复码提示 + 换行符，静态部分在 DICT（恢复码…）里；此为带 \\n 的拼接片段",
+}
+
+
+def _parse_dict_block(js: str, name: str) -> set:
+    """解析 `var NAME = { "k": "v", ... };` 的键集合（值里不含未转义引号）。"""
+    m = re.search(r"var " + name + r" = \{(.*?)\n  \};", js, re.S)
+    if not m:
+        raise SystemExit(f"i18n_coverage: 找不到 {name} 块")
+    return set(re.findall(r'"([^"\\]*(?:\\.[^"\\]*)*)"\s*:', m.group(1)))
+
+
+def _parse_patterns(js: str) -> list:
+    m = re.search(r"var PATTERNS = \[(.*?)\n  \];", js, re.S)
+    if not m:
+        raise SystemExit("i18n_coverage: 找不到 PATTERNS 块")
+    return re.findall(r"/\^(.+?)\$/", m.group(1))
+
+
+#: JSX 文本子节点里疑似代码的片段（混进 >...< 的表达式残片），不作翻译候选。
+_JSX_NOISE = (";", "//", "=>", "&&", "||", "==", "!=", ">=", "<=", "(", ")",
+              "[", "]", "`", "$", "+", "*", "?", "=", "\n", "function", "return",
+              "const ", "let ", "var ", "import ", "export ")
+
+
+def extract_cjk_literals(path: Path) -> set:
+    src = path.read_text(encoding="utf-8")
+    found = set()
+    for groups in STR.findall(src):
+        for text in groups:
+            if text and CJK.search(text):
+                found.add(text.strip())
+    # JSX 文本子节点：>中文<、>界面语言：…< 之类无引号的渲染文本。
+    # {} 表达式会把节点切开（“剩余 {n} 秒”→“剩余 ”、“ 秒”），切开的碎片
+    # 由 FRAGMENTS 覆盖；这里只收集，不改 DYNAMIC_PATTERNS 的口径。
+    # 文本也可能以 { 结尾（“审批{count>0&&…}”）或以 } 开头（{x}文本<），
+    # 三种边界都要抓，否则“审批”这类按钮文案会漏网。
+    for m in re.finditer(r">([^<>{}]+)[<{]", src):
+        text = m.group(1).strip()
+        if not text or not CJK.search(text):
+            continue
+        if any(noise in text for noise in _JSX_NOISE):
+            continue
+        found.add(text)
+    for m in re.finditer(r"\}([^<>{}]+)<", src):
+        text = m.group(1).strip()
+        if not text or not CJK.search(text):
+            continue
+        if any(noise in text for noise in _JSX_NOISE):
+            continue
+        found.add(text)
+    return found
+
+
+def check() -> dict:
+    js = I18N_JS.read_text(encoding="utf-8")
+    dictionary = _parse_dict_block(js, "DICT")
+    fragments = _parse_dict_block(js, "FRAGMENTS")
+    patterns = _parse_patterns(js)
+    covered = dictionary | fragments
+    report: dict = {
+        "missing_static": {},
+        "missing_dynamic": {},
+        "unverified_dynamic": [],
+        "checked_files": [],
+    }
+    # 动态串不能只“在表里”：对应 PATTERNS 正则必须真实存在于 jarvis-i18n.js，
+    # 否则覆盖检查是自欺欺人。用静态前缀（第一个 ${ 或 ( 之前）去模式源码里找。
+    pattern_src = "\n".join(patterns)
+    for literal in DYNAMIC_PATTERNS:
+        static_prefix = re.split(r"\$\{|[（(]", literal, maxsplit=1)[0].strip(" ·：")
+        if len(static_prefix) >= 2 and static_prefix not in pattern_src:
+            report["unverified_dynamic"].append(literal)
+    for rel in CORE_FILES:
+        path = ROOT / rel
+        literals = extract_cjk_literals(path)
+        report["checked_files"].append({"file": rel, "literals": len(literals)})
+        for literal in sorted(literals):
+            if literal in covered:
+                continue
+            if literal in DYNAMIC_PATTERNS or literal in EXCLUDED:
+                continue
+            if "${" in literal:
+                report["missing_dynamic"].setdefault(rel, []).append(literal)
+            else:
+                report["missing_static"].setdefault(rel, []).append(literal)
+    return report
+
+
+def main(argv: list) -> int:
+    report = check()
+    missing_static = sum(len(v) for v in report["missing_static"].values())
+    missing_dynamic = sum(len(v) for v in report["missing_dynamic"].values())
+    unverified = report["unverified_dynamic"]
+    if "--json" in argv:
+        print(json.dumps(report, ensure_ascii=False, indent=1))
+    else:
+        print(f"DICT/FRAGMENTS 覆盖检查：核心文件 {len(report['checked_files'])} 个")
+        for rel, items in report["missing_static"].items():
+            print(f"  缺失静态串 {rel}（{len(items)}）：")
+            for item in items:
+                print(f"    - {item!r}")
+        for rel, items in report["missing_dynamic"].items():
+            print(f"  缺失动态串 {rel}（{len(items)}）：")
+            for item in items:
+                print(f"    - {item!r}")
+        for item in unverified:
+            print(f"  动态串无对应 PATTERNS 正则：{item!r}")
+        print(f"静态缺失 {missing_static} · 动态缺失 {missing_dynamic} · "
+              f"未验证动态 {len(unverified)}")
+    return 0 if (missing_static == 0 and missing_dynamic == 0 and not unverified) else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

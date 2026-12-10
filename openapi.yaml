@@ -1909,6 +1909,29 @@ components:
           type: string
       title: DecisionRequest
       type: object
+    DecisionWriteRequest:
+      properties:
+        action:
+          maxLength: 8000
+          minLength: 1
+          title: Action
+          type: string
+        bot_id:
+          default: ''
+          description: 空 = 全局决定；否则只用于该 Bot
+          maxLength: 128
+          title: Bot Id
+          type: string
+        trigger:
+          maxLength: 2000
+          minLength: 1
+          title: Trigger
+          type: string
+      required:
+      - trigger
+      - action
+      title: DecisionWriteRequest
+      type: object
     DelegateBody:
       properties:
         from_bot:
@@ -1928,6 +1951,20 @@ components:
           title: To Bot
           type: string
       title: DelegateBody
+      type: object
+    DeleteMyDataRequest:
+      properties:
+        confirm:
+          default: false
+          description: 必须显式传 true 才执行删除；dry_run 预览也建议传 true
+          title: Confirm
+          type: boolean
+        dry_run:
+          default: false
+          description: 只计数、不删除
+          title: Dry Run
+          type: boolean
+      title: DeleteMyDataRequest
       type: object
     DeviceBody:
       properties:
@@ -14756,6 +14793,59 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
       summary: Cloud Backup Delete
+      tags:
+      - accounts
+  /v1/accounts/delete-my-data:
+    post:
+      description: 删除我（令牌主体）的全部个人数据。删前请先用 dry_run 预览计数。
+      operationId: delete_my_data_v1_accounts_delete_my_data_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeleteMyDataRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Delete My Data V1 Accounts Delete My Data Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Delete My Data
       tags:
       - accounts
   /v1/accounts/export/all:
@@ -30852,6 +30942,281 @@ paths:
       summary: Set Custody
       tags:
       - memory
+  /v1/memory/decisions:
+    get:
+      operationId: list_decisions_endpoint_v1_memory_decisions_get
+      parameters:
+      - description: 只看全局 + 该 Bot 的决定
+        in: query
+        name: bot_id
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: 只看全局 + 该 Bot 的决定
+          title: Bot Id
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response List Decisions Endpoint V1 Memory Decisions Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: List Decisions Endpoint
+      tags:
+      - memory
+    post:
+      description: 教一条决定：触发条件 + 以后都这样办（全局或某 Bot 专用）。
+      operationId: create_decision_v1_memory_decisions_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DecisionWriteRequest'
+        required: true
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Create Decision V1 Memory Decisions Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Create Decision
+      tags:
+      - memory
+  /v1/memory/decisions/match:
+    get:
+      operationId: match_decisions_endpoint_v1_memory_decisions_match_get
+      parameters:
+      - in: query
+        name: q
+        required: true
+        schema:
+          maxLength: 2000
+          minLength: 1
+          title: Q
+          type: string
+      - description: 该 Bot 的决定 + 全局决定一起匹配
+        in: query
+        name: bot_id
+        required: false
+        schema:
+          default: ''
+          description: 该 Bot 的决定 + 全局决定一起匹配
+          title: Bot Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Match Decisions Endpoint V1 Memory Decisions Match Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Match Decisions Endpoint
+      tags:
+      - memory
+  /v1/memory/decisions/{decision_id}:
+    delete:
+      operationId: delete_decision_endpoint_v1_memory_decisions__decision_id__delete
+      parameters:
+      - in: path
+        name: decision_id
+        required: true
+        schema:
+          title: Decision Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Delete Decision Endpoint V1 Memory Decisions  Decision Id  Delete
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Delete Decision Endpoint
+      tags:
+      - memory
+  /v1/memory/decisions/{decision_id}/apply:
+    post:
+      operationId: apply_decision_endpoint_v1_memory_decisions__decision_id__apply_post
+      parameters:
+      - in: path
+        name: decision_id
+        required: true
+        schema:
+          title: Decision Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Apply Decision Endpoint V1 Memory Decisions  Decision Id  Apply Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Apply Decision Endpoint
+      tags:
+      - memory
   /v1/memory/entries:
     get:
       description: '列表与检索共用同一过滤：先按 owner 收敛，再做关键词匹配。
@@ -31279,6 +31644,53 @@ paths:
       summary: Import Memory Endpoint
       tags:
       - memory
+  /v1/memory/layers:
+    get:
+      description: 记忆分层总览：会话 / 长期 / playbook / 决定规则四层计数。
+      operationId: memory_layers_endpoint_v1_memory_layers_get
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Memory Layers Endpoint V1 Memory Layers Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Memory Layers Endpoint
+      tags:
+      - memory
   /v1/memory/quarantine/{quarantine_id}:
     delete:
       description: '删除一条迁移隔离记录（仅根账号；成员与"不存在"同为中性 404）。
@@ -31339,6 +31751,70 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
       summary: 删除一条迁移隔离记录（仅主账号）
+      tags:
+      - memory
+  /v1/memory/search:
+    get:
+      description: 跨 Bot 检索本人的长期记忆：一次问题，最贴切的条目排第一，带 Bot 归属。
+      operationId: search_memories_endpoint_v1_memory_search_get
+      parameters:
+      - in: query
+        name: q
+        required: true
+        schema:
+          maxLength: 2000
+          minLength: 1
+          title: Q
+          type: string
+      - in: query
+        name: limit
+        required: false
+        schema:
+          default: 5
+          maximum: 20
+          minimum: 1
+          title: Limit
+          type: integer
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Search Memories Endpoint V1 Memory Search Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Search Memories Endpoint
       tags:
       - memory
   /v1/memory/unassigned:
