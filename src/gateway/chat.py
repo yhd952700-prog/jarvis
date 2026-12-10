@@ -1699,6 +1699,131 @@ def chat(
     return response
 
 
+class ChatPresaveRequest(BaseModel):
+    """发送时即时保存的请求体（Wave 3 P1(b)）。
+
+    只含落库所需的最小字段：不做用量门禁、不做知识检索、不预热模型栈、
+    不调模型——收到即写 user 行（状态 pending），让“用户发送消息后立即
+    保存”在 1 秒刷新窗口内也能成立。附件沿用 P1-8 的已上传引用口径。
+    """
+
+    message: str = Field(..., min_length=1, max_length=8000, description="用户消息")
+    session_id: Optional[str] = Field("default", description="会话 ID（多轮独立）")
+    client_request_id: Optional[str] = Field(
+        None,
+        max_length=128,
+        description="客户端请求 id（同一请求重发/重试时保持不变，用于幂等去重与流式认领）",
+    )
+    attachments: List[ChatAttachment] = Field(
+        default_factory=list,
+        description="随本条消息发送的附件（须先经 POST /v1/files/upload 上传）",
+    )
+
+    @field_validator("message")
+    @classmethod
+    def _check_message(cls, value: str) -> str:
+        return normalize_required_text(value, "用户消息", max_chars=8000)
+
+    @field_validator("session_id")
+    @classmethod
+    def _check_session_id(cls, value: Optional[str]) -> str:
+        if value is None:
+            return "default"
+        return normalize_required_name(value, "会话 ID", max_chars=128)
+
+
+class ChatPresaveRetractRequest(BaseModel):
+    """撤回一条尚未认领的 presave（导航指令走通后的清理）。"""
+
+    session_id: Optional[str] = Field("default", description="会话 ID（多轮独立）")
+    client_request_id: str = Field(
+        ..., min_length=1, max_length=128, description="presave 时用的客户端请求 id"
+    )
+
+    @field_validator("session_id")
+    @classmethod
+    def _check_session_id(cls, value: Optional[str]) -> str:
+        if value is None:
+            return "default"
+        return normalize_required_name(value, "会话 ID", max_chars=128)
+
+
+@router.post("/chat/presave")
+def chat_presave(
+    req: ChatPresaveRequest,
+    principal: str = Depends(require_human_principal),
+) -> Dict[str, object]:
+    """发送时即时保存 user turn（Wave 3 P1(b)，Hughes 2026-12-09 12:39
+    第 2 条原文验收：“用户发送消息后立即保存”）。
+
+    Wave 2 的 FAIL：保存挂在 stream 处理器 + 身份校验之后，负载下两者
+    都慢，发后 1 秒刷新即中断流式请求，user turn 从未到达后端，重启后
+    无从读回。本端点是认证后的最小处理——只认 JWT（``require_human_
+    principal``）、只校验附件归属、只写一行库（状态 pending），跳过慢速
+    身份校验 lane（见 ``PROBE_EXEMPT_PATHS``）与模型栈预热；流式请求
+    随后用同一 ``client_request_id`` 认领本轮、补 assistant 行。
+
+    幂等：同一 ``client_request_id`` 重发返回已存轮次号，不写重复行——
+    presave 遇 503 重试一次时靠它去重。写库失败按既有口径映射 503，
+    不静默成功（前端重试/流内 P0-2 乐观保存仍是兜底）。
+    """
+    session_id = req.session_id or "default"
+    history_principal = _resolve_history_principal(principal, session_id)
+    store = get_conversation_store()
+    try:
+        validated_attachments = _validated_attachments(req, principal)
+        turn_no = store.presave_user_turn(
+            history_principal,
+            req.message,
+            client_request_id=req.client_request_id,
+            owner_principal=principal,
+            attachments=validated_attachments,
+        )
+    except ConversationStoreError as exc:
+        mapped = _storage_http_error(exc)
+        if mapped is not None:
+            raise mapped from exc
+        raise
+    return {
+        "session_id": session_id,
+        "turn": turn_no,
+        "status": "pending",
+        "presaved": True,
+        "client_request_id": req.client_request_id,
+    }
+
+
+@router.post("/chat/presave/retract")
+def chat_presave_retract(
+    req: ChatPresaveRetractRequest,
+    principal: str = Depends(require_human_principal),
+) -> Dict[str, object]:
+    """撤回一条尚未认领的 presave。
+
+    前端先 presave、随后导航指令走通（不走流式）时调用：删掉那条孤儿
+    pending user 行，历史里不留一条没有回复的消息。只删 pending 行，
+    已认领/已完成的轮次绝不动；没有可撤的行时如实返回
+    ``retracted: False``，不是错误。
+    """
+    session_id = req.session_id or "default"
+    history_principal = _resolve_history_principal(principal, session_id)
+    store = get_conversation_store()
+    try:
+        retracted = store.retract_presaved_turn(
+            history_principal, req.client_request_id
+        )
+    except ConversationStoreError as exc:
+        mapped = _storage_http_error(exc)
+        if mapped is not None:
+            raise mapped from exc
+        raise
+    return {
+        "session_id": session_id,
+        "retracted": bool(retracted),
+        "client_request_id": req.client_request_id,
+    }
+
+
 @router.post("/chat/stream")
 def chat_stream(
     req: ChatRequest,
@@ -1752,6 +1877,20 @@ def chat_stream(
             req.message, enabled=req.use_knowledge, principal=principal
         )
         fewshot = _distill_fewshot_block(req, principal, route_grade, _route_active)
+        # Wave 3 P1(b)：认领即时保存的 user turn——前端发送时已先调
+        # POST /v1/chat/presave 落库（状态 pending）。同一
+        # client_request_id 的轮次已在库时不再另开一轮、不再重复写
+        # user 行；没有 presave（老客户端/直接调 stream）时走原 P0-2
+        # 流内乐观保存。查库失败走既有 storage 映射（503），不静默
+        # 认领失败后重复写 user 行。
+        client_key = str(req.client_request_id or "").strip()
+        if client_key and hasattr(assistant, "adopt_presaved_turn"):
+            presaved_turn = get_conversation_store().find_presaved_turn(
+                _resolve_history_principal(principal, req.session_id or "default"),
+                client_key,
+            )
+            if presaved_turn is not None:
+                assistant.adopt_presaved_turn(int(presaved_turn))
     except Exception as exc:
         _dedup_fail(dedup_entry)
         mapped = _storage_http_error(exc)
@@ -1786,8 +1925,13 @@ def chat_stream(
             # 含 P1-8 附件）；写失败走既有的 storage_error 帧，不静默截断。
             # turn_prepared=False（无 preflight 的替身）时轮次号尚未打开，
             # 由生成器内的 backstop 在开轮后补写；没有预存方法的测试替身
-            # 保持旧行为（不预存）。
-            if turn_prepared and hasattr(assistant, "_presave_user_turn"):
+            # 保持旧行为（不预存）。Wave 3 P1(b)：已认领 presave 轮次时
+            # （``_presaved_turn`` 已置位）不再重复写 user 行。
+            if (
+                turn_prepared
+                and getattr(assistant, "_presaved_turn", None) is None
+                and hasattr(assistant, "_presave_user_turn")
+            ):
                 assistant._presave_user_turn(
                     req.message, attachments=validated_attachments
                 )

@@ -1531,6 +1531,17 @@ class JarvisAssistant:
             "error": f"未知工具: {tool_name}",
         }
 
+    def adopt_presaved_turn(self, turn_no: int) -> None:
+        """认领一条即时保存的轮次（Wave 3 P1(b)）。
+
+        ``POST /v1/chat/presave`` 已把 user 行写库（状态 pending）时，
+        流式请求不再另开一轮、不再重复写 user 行：轮次号回到 presave
+        的那一轮，``_presaved_turn`` 置位后 :meth:`_commit_turn` 只补
+        assistant 行（并把 user 行状态翻成轮次终态）。
+        """
+        self.turn = int(turn_no)
+        self._presaved_turn = int(turn_no)
+
     def _presave_user_turn(
         self,
         message: str,
@@ -1593,6 +1604,21 @@ class JarvisAssistant:
                     owner_principal=self.audit_principal,
                     status=status,
                 )
+                # Wave 3 P1(b)：presave 的 user 行状态从 pending 翻成轮次
+                # 终态（completed/truncated/interrupted），与 P0-2 旧行
+                # 口径一致；翻转失败不否决已落盘的对话（best-effort）。
+                try:
+                    self._conv_store.mark_user_turn_status(
+                        self.principal, int(presaved_turn), status
+                    )
+                except Exception as exc:  # noqa: BLE001 - 状态翻转是附属写
+                    self._log.warning(
+                        "evt=presave.status_flip_failed principal=%s "
+                        "turn=%s error=%s",
+                        self.principal,
+                        presaved_turn,
+                        exc,
+                    )
             else:
                 # user/assistant 两行一次事务写入 + 一条审计：此前两次 append 各自
                 # commit 并各写一条审计，把一轮里的固定落盘成本翻倍且没有额外语义。

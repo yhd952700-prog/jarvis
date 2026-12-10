@@ -283,7 +283,8 @@ class ConversationStore:
                     turn INTEGER NOT NULL,
                     role TEXT NOT NULL,
                     content TEXT NOT NULL,
-                    created_at REAL NOT NULL DEFAULT (strftime('%s', 'now'))
+                    created_at REAL NOT NULL DEFAULT (strftime('%s', 'now')),
+                    client_request_id TEXT NOT NULL DEFAULT ''
                 );
                 CREATE INDEX IF NOT EXISTS idx_conv_principal
                     ON conversation_turns(principal_id, turn, seq);
@@ -354,6 +355,13 @@ class ConversationStore:
                 self._conn.execute(
                     "ALTER TABLE conversation_turns "
                     "ADD COLUMN attachments TEXT NOT NULL DEFAULT '[]'"
+                )
+            # Wave 3 P1(b)：即时保存的幂等键（客户端请求 id）。老库补列，
+            # 与 status/attachments 同 pattern。
+            if "client_request_id" not in columns:
+                self._conn.execute(
+                    "ALTER TABLE conversation_turns "
+                    "ADD COLUMN client_request_id TEXT NOT NULL DEFAULT ''"
                 )
             self._conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_conv_owner "
@@ -733,6 +741,159 @@ class ConversationStore:
             self._index_rows(
                 [(seqs[0], user_content), (seqs[1], assistant_content)]
             )
+
+    # ------------------------------------------------------------------ #
+    # Wave 3 P1(b)：发送时即时保存
+    # ------------------------------------------------------------------ #
+
+    @observe("conversation.presave_user_turn")
+    @audited("p5.conversation.append", module="src.ai.conversation_store")
+    def presave_user_turn(
+        self,
+        principal_id: str,
+        content: str,
+        *,
+        client_request_id: Optional[str] = None,
+        owner_principal: str = "",
+        attachments: Optional[Sequence[Dict[str, Any]]] = None,
+    ) -> int:
+        """发送时即时保存 user turn（Hughes 2026-12-09 12:39 验收：
+        “用户发送消息后立即保存”）。
+
+        只写 user 行，状态 ``pending``（回复未到）；流式请求随后认领本轮
+        （同 ``client_request_id``）并补 assistant 行。幂等：同一
+        ``client_request_id`` 再次调用返回已存轮次号，不写重复行——
+        presave 遇 503 重试一次时靠它去重。轮次号在锁内取
+        ``MAX(turn) + 1``，与 :meth:`get_last_turn` 同口径。
+        """
+        key = str(client_request_id or "").strip()
+        with self._lock:
+            if key:
+                row = self._conn.execute(
+                    "SELECT turn FROM conversation_turns "
+                    "WHERE principal_id = ? AND role = 'user' "
+                    "AND client_request_id = ? "
+                    "ORDER BY seq DESC LIMIT 1",
+                    (principal_id, key),
+                ).fetchone()
+                if row is not None:
+                    return int(row[0])
+            turn = self.get_last_turn(principal_id) + 1
+
+            def _write():
+                cursor = self._conn.execute(
+                    "INSERT INTO conversation_turns "
+                    "(principal_id, turn, role, content, owner_principal,"
+                    " status, attachments, client_request_id) "
+                    "VALUES (?, ?, 'user', ?, ?, 'pending', ?, ?)",
+                    (
+                        principal_id,
+                        turn,
+                        content,
+                        str(owner_principal or ""),
+                        _attachments_json(attachments),
+                        key,
+                    ),
+                )
+                self._conn.commit()
+                return cursor
+
+            try:
+                cursor = self._retry_on_busy(_write)
+            except (sqlite3.Error, OSError) as exc:
+                raise ConversationStoreError(self._write_failure_message(exc)) from exc
+            seq = cursor.lastrowid
+            if seq is not None:
+                self._index_rows([(int(seq), content)])
+            return turn
+
+    def find_presaved_turn(
+        self, principal_id: str, client_request_id: str
+    ) -> Optional[int]:
+        """按幂等键找尚未认领的 presave 轮次号；没有返回 ``None``。
+
+        只认 ``status='pending'`` 的 user 行：已认领（流式请求已补上
+        assistant 行、user 行状态已翻成 completed/interrupted）的轮次
+        不再被二次认领。
+        """
+        key = str(client_request_id or "").strip()
+        if not key:
+            return None
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT turn FROM conversation_turns "
+                "WHERE principal_id = ? AND role = 'user' "
+                "AND status = 'pending' AND client_request_id = ? "
+                "ORDER BY seq DESC LIMIT 1",
+                (principal_id, key),
+            ).fetchone()
+        return int(row[0]) if row is not None else None
+
+    def retract_presaved_turn(
+        self, principal_id: str, client_request_id: str
+    ) -> bool:
+        """撤回一条尚未认领的 presave（导航指令走通后的清理）。
+
+        只删 ``status='pending'`` 的 user 行：已认领/已完成的轮次绝不
+        动。FTS 索引同步清理，避免搜索翻出已撤回的消息。
+        """
+        key = str(client_request_id or "").strip()
+        if not key:
+            return False
+        with self._lock:
+            try:
+                seqs = [
+                    int(r[0])
+                    for r in self._conn.execute(
+                        "SELECT seq FROM conversation_turns "
+                        "WHERE principal_id = ? AND role = 'user' "
+                        "AND status = 'pending' AND client_request_id = ?",
+                        (principal_id, key),
+                    ).fetchall()
+                ]
+                if not seqs:
+                    return False
+                if self._fts_available:
+                    self._conn.execute(
+                        "DELETE FROM conversation_fts WHERE rowid IN (%s)"
+                        % ",".join("?" for _ in seqs),
+                        seqs,
+                    )
+                cursor = self._conn.execute(
+                    "DELETE FROM conversation_turns "
+                    "WHERE principal_id = ? AND role = 'user' "
+                    "AND status = 'pending' AND client_request_id = ?",
+                    (principal_id, key),
+                )
+                self._conn.commit()
+                return cursor.rowcount > 0
+            except (sqlite3.Error, OSError) as exc:
+                raise ConversationStoreError(
+                    self._write_failure_message(exc)
+                ) from exc
+
+    def mark_user_turn_status(
+        self, principal_id: str, turn: int, status: str
+    ) -> None:
+        """把某轮 user 行的状态从 ``pending`` 翻成轮次终态。
+
+        流式请求认领 presave 后、补 assistant 行时调用：完成 →
+        ``completed``、截断 → ``truncated``、中断 → ``interrupted``。
+        只改 user 行；找不到行时静默不做（调用方 best-effort，不因
+        状态翻转失败而否决已落盘的对话）。
+        """
+        with self._lock:
+            try:
+                self._conn.execute(
+                    "UPDATE conversation_turns SET status = ? "
+                    "WHERE principal_id = ? AND turn = ? AND role = 'user'",
+                    (str(status or "completed"), principal_id, int(turn)),
+                )
+                self._conn.commit()
+            except (sqlite3.Error, OSError) as exc:
+                logger.warning(
+                    "conversation mark user turn status failed: %s", exc
+                )
 
     @observe("conversation.load")
     def load(self, principal_id: str, limit: Optional[int] = None) -> List[Dict[str, str]]:

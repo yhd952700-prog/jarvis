@@ -67,6 +67,12 @@ PROBE_EXEMPT_PATHS: Tuple[str, ...] = (
     "/v1/ready",
     "/v1/metrics",
     "/v1/metrics/prometheus",
+    # Wave 3 P1(b)：发送时即时保存。只豁免限流与身份解析，认证要求不变
+    # （端点自身仍走 require_human_principal 的 JWT 校验）；presave
+    # 必须在 1 秒刷新窗口内落库，慢速身份 lane 与模型栈预热都在豁免之列。
+    # 滥用面有界：单行写库 + client_request_id 幂等（同键不写重复行）。
+    "/v1/chat/presave",
+    "/v1/chat/presave/retract",
 )
 
 #: 身份校验 lane 池（D-1 ④）
