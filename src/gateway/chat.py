@@ -834,6 +834,13 @@ def _bot_row_for_session(
     可见性与 workbench 列表同口径（本人 + 其子树）；读库失败时返回 None
     （回落默认），绝不让一次 Bot 查询失败拖垮整轮聊天。模型 id 本身
     不是秘密，Key 授权仍由调用方 ``key_scope`` 把关。
+
+    E11（2026-12-10）：删除跨账号回退——此前按调用方 subtree 查不到
+    时无条件回退到 ``get_bot_owner(bot_id)`` 再取整行，任一已认证成员
+    只要知道目标 Bot id 就能读他人 Bot 整行并注入其记忆原文（审计实跑
+    复现）。现只认调用方可见范围（本人 + 其子树；未登记主体只认本人），
+    查不到即 None，不再回退。``principal=None``（进程内无调用方）时同
+    样返回 None，不取任何 Bot 行。
     """
     bot_id = _workbench_bot_id(session_id)
     if not bot_id:
@@ -851,11 +858,9 @@ def _bot_row_for_session(
                 )
             except Exception:  # noqa: BLE001 - 身份未就绪时只认本人
                 principals = [principal]
+            if principal not in principals:
+                principals = [principal, *principals]
         bot = store.get_bot(principals, bot_id) if principals else None
-        if bot is None:
-            owner = store.get_bot_owner(bot_id)
-            if owner:
-                bot = store.get_bot([owner], bot_id)
         return bot
     except Exception:  # noqa: BLE001 - 查不到就回落默认，不拖垮聊天
         logger.warning("chat: bot lookup failed for %s", bot_id, exc_info=True)
