@@ -101,7 +101,8 @@ def test_root_conversation_export_excludes_legacy_sessions(seeded):
 
     files, manifest = collect_conversations(_ctx("root1", ("root1", "member1"), True))
     assert [f["session_id"] for f in files] == ["own"]
-    assert manifest == {"sessions": 1, "messages": 1}
+    # 修复 3 起 manifest 多记本次实际使用的旧键口径。
+    assert manifest == {"sessions": 1, "messages": 1, "allow_legacy": False}
     texts = [f["markdown"] for f in files]
     assert any("ROOT-OWN-TURN" in t for t in texts)
     assert all("LEGACY-UNOWNED-TURN" not in t for t in texts)
