@@ -95,7 +95,7 @@ def main() -> int:
                 pwds[0].fill("smoke-pass-1234")
                 if len(pwds) >= 2:
                     pwds[1].fill("smoke-pass-1234")
-                create_btn = pg.query_selector("text=Create local account")
+                create_btn = pg.get_by_role("button", name="创建本机账号")
                 if create_btn and create_btn.is_visible():
                     create_btn.click()
                 else:
@@ -107,13 +107,13 @@ def main() -> int:
                 # 恢复码页出现需要时间：必须显式等按钮出现再点，不能只睡 800ms
                 # 就去查时区 select（查不到会静默跳过整个时区步、随后等工作台超时）。
                 try:
-                    pg.wait_for_selector("button:has-text('Saved — enter the workbench')", timeout=15000)
+                    pg.wait_for_selector("button:has-text('已保存，进入工作台')", timeout=90000)
                 except Exception:
                     print("SMOKE FAIL: recovery-code step did not appear after account creation")
                     return 1
                 # 注意：text= 选择器会命中正文段落里的同款字句（“choose
                 # “Saved — enter the workbench””），必须按 button 角色点。
-                saved = pg.get_by_role("button", name="Saved — enter the workbench")
+                saved = pg.get_by_role("button", name="已保存，进入工作台")
                 if saved and saved.is_visible():
                     saved.click()
                 for label in ("我已保存", "知道了"):
@@ -123,7 +123,7 @@ def main() -> int:
                         pg.wait_for_timeout(800)
                 # 时区确认步（首启向导第 3 步）：等时区页出现 → 选时区 → 保存 → 进入工作台。
                 try:
-                    pg.wait_for_selector("button:has-text('Save time zone')", timeout=15000)
+                    pg.wait_for_selector("button:has-text('保存时区')", timeout=90000)
                 except Exception:
                     print("SMOKE FAIL: timezone step did not appear after recovery-code step")
                     return 1
@@ -133,14 +133,14 @@ def main() -> int:
                         tz.select_option("Asia/Shanghai")
                     except Exception:
                         pass
-                    save_tz = pg.get_by_role("button", name="Save time zone")
+                    save_tz = pg.get_by_role("button", name="保存时区")
                     if save_tz and save_tz.is_visible():
                         save_tz.click()
                     # Done 按钮须等保存完成才可点：高负载下 1 秒固定等待不够，
                     # 按钮不可见/不可用时静默跳过点击、随后等工作台超时。
                     done = None
                     for _try in range(30):
-                        cand = pg.get_by_role("button", name="Done — enter the workbench")
+                        cand = pg.get_by_role("button", name="完成，进入工作台")
                         if cand and cand.is_visible() and not cand.is_disabled():
                             done = cand
                             break
@@ -163,7 +163,7 @@ def main() -> int:
                 #（不可见），所以“新建 Bot”不能当未来主题的标记；未来主题的可
                 # 见签名是 HOLD TO TALK（中文环境为“按住说话”）。
                 found = False
-                for sel in ("text=Switch to Future look", "text=HOLD TO TALK", "text=按住说话"):
+                for sel in ("text=切换未来外观", "text=Switch to Future look", "text=HOLD TO TALK", "text=按住说话"):
                     try:
                         pg.wait_for_selector(sel, timeout=15000)
                         found = True
@@ -180,20 +180,22 @@ def main() -> int:
                         pass
                     return 1
                 pg.wait_for_timeout(2500)
-                landed_classic = pg.query_selector("text=Switch to Future look") is not None
+                landed_classic = (pg.query_selector("text=切换未来外观") is not None or pg.query_selector("text=Switch to Future look") is not None)
                 if landed_classic:
                     pg.screenshot(path=str(out / "02-classic.png"))
                     # 切到未来主题
-                    sw = pg.get_by_role("button", name="Switch to Future look")
+                    sw = pg.get_by_role("button", name="切换未来外观")
+                    if not (sw and sw.count()):
+                        sw = pg.get_by_role("button", name="Switch to Future look")
                     if sw and sw.is_visible():
                         sw.click()
                     else:
                         pg.evaluate("localStorage.setItem('jarvis.theme.mode.v1', 'future')")
                         pg.reload(wait_until="networkidle")
                     future_found = False
-                    for sel in ("text=HOLD TO TALK", "text=按住说话"):
+                    for sel in ("text=切换经典外观", "text=Switch to Classic look", "text=HOLD TO TALK", "text=按住说话"):
                         try:
-                            pg.wait_for_selector(sel, timeout=15000)
+                            pg.wait_for_selector(sel, timeout=30000)
                             future_found = True
                             break
                         except Exception:
@@ -208,9 +210,15 @@ def main() -> int:
                     # 经典主题
                     pg.evaluate("localStorage.setItem('jarvis.theme.mode.v1', 'classic')")
                     pg.reload(wait_until="networkidle")
-                    try:
-                        pg.wait_for_selector("text=Switch to Future look", timeout=20000)
-                    except Exception:
+                    classic_found = False
+                    for sel in ("text=切换未来外观", "text=Switch to Future look"):
+                        try:
+                            pg.wait_for_selector(sel, timeout=30000)
+                            classic_found = True
+                            break
+                        except Exception:
+                            continue
+                    if not classic_found:
                         print("SMOKE FAIL: future workbench ok but classic workbench did not appear")
                         return 1
                     pg.wait_for_timeout(2500)
@@ -224,7 +232,7 @@ def main() -> int:
             pg2.on("pageerror", lambda e: errors.append(f"login: {e}"))
             pg2.goto(base, wait_until="networkidle")
             pg2.wait_for_timeout(2000)
-            if pg2.query_selector("text=First run"):
+            if pg2.query_selector("text=首次使用") or pg2.query_selector("text=First run"):
                 print("SMOKE FAIL: login page still shows first-run setup (account did not persist)")
                 return 1
             pg2.screenshot(path=str(out / "03-login.png"))
