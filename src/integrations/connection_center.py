@@ -41,7 +41,8 @@ CREATE TABLE IF NOT EXISTS connections (
   last_used REAL,
   display_name TEXT NOT NULL DEFAULT '',
   auth_method TEXT NOT NULL DEFAULT '',
-  updated_at REAL NOT NULL
+  updated_at REAL NOT NULL,
+  env_fallback_revoked INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS connection_audit (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -186,6 +187,21 @@ class ConnectionCenter:
         self._states: Dict[str, Dict[str, Any]] = {}
         with self._conn() as c:
             c.executescript(_SCHEMA)
+            # E11（2026-12-10）：老库补列 env_fallback_revoked（与
+            # conversation_store 的 owner 列同 pattern）。该标志是“撤销
+            # 即断开”的持久开关：显式撤销置 1，重新 OAuth 连接清 0；
+            # refresh 失败置 invalid 时不置位（见 revoke/upsert_connected）。
+            columns = {
+                row[1]
+                for row in c.execute(
+                    "PRAGMA table_info(connections)"
+                ).fetchall()
+            }
+            if "env_fallback_revoked" not in columns:
+                c.execute(
+                    "ALTER TABLE connections ADD COLUMN "
+                    "env_fallback_revoked INTEGER NOT NULL DEFAULT 0"
+                )
 
     def _conn(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.path, timeout=5.0)
@@ -223,7 +239,7 @@ class ConnectionCenter:
             existing = c.execute("SELECT visible_bots FROM connections WHERE service_id=?", (service_id,)).fetchone()
             bots = visible_bots if visible_bots is not None else (json.loads(existing["visible_bots"]) if existing else [])
             meta = PROVIDERS.get(service_id, {})
-            c.execute("INSERT INTO connections(service_id,status,scopes,credential_ref,visible_bots,connected_at,last_used,display_name,auth_method,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(service_id) DO UPDATE SET status='connected',scopes=excluded.scopes,credential_ref=excluded.credential_ref,visible_bots=excluded.visible_bots,connected_at=excluded.connected_at,updated_at=excluded.updated_at",
+            c.execute("INSERT INTO connections(service_id,status,scopes,credential_ref,visible_bots,connected_at,last_used,display_name,auth_method,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(service_id) DO UPDATE SET status='connected',scopes=excluded.scopes,credential_ref=excluded.credential_ref,visible_bots=excluded.visible_bots,connected_at=excluded.connected_at,updated_at=excluded.updated_at,env_fallback_revoked=0",
                       (service_id, "connected", json.dumps(scopes), credential_ref, json.dumps(bots), now, None, meta.get("display_name", service_id), meta.get("auth_method", ""), now))
             self._audit(c, service_id, "connected", actor)
         return self.get(service_id)  # type: ignore[return-value]
@@ -256,7 +272,15 @@ class ConnectionCenter:
         return self.get(service_id)  # type: ignore[return-value]
 
     def revoke(self, service_id: str, actor: str = "") -> Dict[str, Any]:
-        """一键撤销：删凭据 + 清引用 + 置 invalid + 审计。"""
+        """一键撤销：删凭据 + 清引用 + 置 invalid + 审计。
+
+        E11（2026-12-10）：同时置 ``env_fallback_revoked=1``，杀死
+        该服务的环境变量 token 后备路径——撤销后 ``_require_token``
+        不再回退到 ``JARVIS_GOOGLE_ACCESS_TOKEN``，使用户“撤销即断
+        开”成立。重新 OAuth 连接（upsert_connected）清 0，恢复后备。
+        注意：refresh 失败只置 invalid（``_mark_invalid``），不置本
+        标志——过期≠撤销，过期后备仍可用。
+        """
         entry = self.ensure_entry(service_id)
         ref = entry.get("credential_ref")
         if ref:
@@ -265,9 +289,27 @@ class ConnectionCenter:
             except Exception:
                 pass
         with self._lock, self._conn() as c:
-            c.execute("UPDATE connections SET status='invalid',credential_ref=NULL,updated_at=? WHERE service_id=?", (time.time(), service_id))
+            c.execute("UPDATE connections SET status='invalid',credential_ref=NULL,env_fallback_revoked=1,updated_at=? WHERE service_id=?", (time.time(), service_id))
             self._audit(c, service_id, "revoked", actor, f"credential_ref_cleared={bool(ref)}")
         return self.get(service_id)  # type: ignore[return-value]
+
+    def is_env_fallback_revoked(self, service_id: str) -> bool:
+        """E11：该服务的环境变量 token 后备路径是否已被显式撤销杀死。
+
+        中心不可用/无条目时返回 False（沿用既有“中心失败不阻断 env
+        后备”的容错口径；撤销记录本身就在中心库里，中心不可用即无
+        撤销记录可查）。
+        """
+        try:
+            with self._conn() as c:
+                row = c.execute(
+                    "SELECT env_fallback_revoked FROM connections "
+                    "WHERE service_id=?",
+                    (service_id,),
+                ).fetchone()
+        except Exception:
+            return False
+        return bool(row and row[0])
 
     # ---- Bot 可见性（fail-closed） ----
     def assert_bot_can_use(self, service_id: str, bot_id: str) -> Dict[str, Any]:
