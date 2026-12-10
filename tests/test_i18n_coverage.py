@@ -37,4 +37,4 @@ def test_i18n_coverage_core_pages_zero_missing():
         "dynamic template whose PATTERNS regex is not in jarvis-i18n.js: "
         + str(report["unverified_dynamic"])
     )
-    assert len(report["checked_files"]) == 11
+    assert len(report["checked_files"]) == 13

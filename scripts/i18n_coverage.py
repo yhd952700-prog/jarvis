@@ -37,6 +37,9 @@ CORE_FILES = [
     "console-src/src/components/MobileNav.tsx",
     "console-src/src/components/HealthBar.tsx",
     "console-src/src/lib/ui.tsx",
+    # E14 新增页面与 E11 删除入口：与核心页面同一 EN 门槛。
+    "console-src/src/pages/Memory.tsx",
+    "console-src/src/pages/MyData.tsx",
 ]
 
 CJK = re.compile(r"[\u4e00-\u9fff]")
@@ -46,6 +49,7 @@ STR = re.compile(r'''"([^"\n]*?)"|'([^'\n]*?)'|`([^`\n]*?)`''')
 #: 键是源码字面量，值是该模式的中文模板说明（核对用）。
 DYNAMIC_PATTERNS = {
     "· 正在回复（已等 ${thinkSecs} 秒）": "· 正在回复（已等 N 秒）",
+    "已导出 ${d.entries ?? 0} 条记忆。": "已导出 N 条记忆。",
     "已打开${j.title||\"页面\"}。": "已打开<TITLE>。",
     "每 ${st.idle_timeout_seconds} 秒无操作即锁定": "每 N 秒无操作即锁定",
     "（默认：${def.display_name||def.model||def.name}）": "（默认：<MODEL>）",

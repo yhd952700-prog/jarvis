@@ -54,6 +54,13 @@
 
 ## 4. dist 变更账（护栏 4 留痕）
 
+### 2026-12-10 · FULLMARKS Step2 Wave 3 C 线 · E14 记忆页 + 删除入口（E6 三项 UI + E11 删除 UI）
+
+- **来源**：Wave 3 C 线 E14 UI（工作克隆 `YHD-s3-step2-wave3-e11e14`，分支 `jarvis-w3-e11e14`，基底 Wave 2 合线尖 `3b8aa6a1`）；验收：记忆时间线/导出/遗忘可用、删除预览可用、EN 两页零中文残留、pytest 全过。
+- **变更**：`console-src/src/pages/Memory.tsx` 新建（记忆页：分层计数 + 决定规则 + 时间线搜索 + 导出 JSON/Markdown + 单条遗忘两步确认；`registry.ts` 注册）；`console-src/src/pages/MyData.tsx` 加 `DeleteMyData` 区（先 dry_run 预览删除范围，再显式确认执行 `POST /v1/accounts/delete-my-data`，文案写明保留项）；`console/theme/jarvis-i18n.js` 本波共加 DICT 43 条、PATTERNS 4 条、FRAGMENTS 2 条（含后端分层名与导出清单文案；种子中文内容属用户数据，不翻译）。
+- **签章**：随变更重签（63 文件，指纹 `7d364e9531455076565c4b481f0b3b84972dd8e90df0c06e2897ac427a3eebc7`，原 `9967f9a5…`）；`api_contract=1`、`frontend_version=0.6.0-a3` 沿用原值，只刷新指纹/文件数/`built_at`。文件数 62 → 63（新增 Memory chunk）。注：中途重签三次（首签 `03acd734…`，补后端分层名重签为 `edac88ef…`，补“· 命中”碎片漏逗号致检查失败、构建被 `;` 链带跑，已作废重建为 `5651c582…`，补导出清单重签为本指纹），护栏每次 5/5 通过。
+- **验证**：护栏 5/5；`scripts/i18n_coverage.py` exit 0（13 文件）；`scripts/e14_memory_check.py` PASS（时间线 + 决定规则 + 分层计数、导出 JSON 含种子文本、遗忘两步确认后消失、删除预览对话框、EN 两页 CJK=0，见 `FULLMARKS-w3-e14-*`）；`tests/test_i18n_coverage.py` 通过。
+
 ### 2026-12-10 · FULLMARKS Step2 Wave 3 C 线 · E13 无障碍（跳到主内容 / 焦点可见 / 对比度修）
 
 - **来源**：Wave 3 C 线 E13（工作克隆 `YHD-s3-step2-wave3-e11e14`，分支 `jarvis-w3-e11e14`，基底 Wave 2 合线尖 `3b8aa6a1`）；验收：键盘走通三类（R6-000091/92/93 走法）、对比度检查通过、pytest 全过。不改视觉设计，只补可达性。
