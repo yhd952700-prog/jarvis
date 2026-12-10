@@ -1373,6 +1373,66 @@ components:
           title: Session Id
       title: ChatExportRequest
       type: object
+    ChatPresaveRequest:
+      description: '发送时即时保存的请求体（Wave 3 P1(b)）。
+
+
+        只含落库所需的最小字段：不做用量门禁、不做知识检索、不预热模型栈、
+
+        不调模型——收到即写 user 行（状态 pending），让“用户发送消息后立即
+
+        保存”在 1 秒刷新窗口内也能成立。附件沿用 P1-8 的已上传引用口径。'
+      properties:
+        attachments:
+          description: 随本条消息发送的附件（须先经 POST /v1/files/upload 上传）
+          items:
+            $ref: '#/components/schemas/ChatAttachment'
+          title: Attachments
+          type: array
+        client_request_id:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          description: 客户端请求 id（同一请求重发/重试时保持不变，用于幂等去重与流式认领）
+          title: Client Request Id
+        message:
+          description: 用户消息
+          maxLength: 8000
+          minLength: 1
+          title: Message
+          type: string
+        session_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          default: default
+          description: 会话 ID（多轮独立）
+          title: Session Id
+      required:
+      - message
+      title: ChatPresaveRequest
+      type: object
+    ChatPresaveRetractRequest:
+      description: 撤回一条尚未认领的 presave（导航指令走通后的清理）。
+      properties:
+        client_request_id:
+          description: presave 时用的客户端请求 id
+          maxLength: 128
+          minLength: 1
+          title: Client Request Id
+          type: string
+        session_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          default: default
+          description: 会话 ID（多轮独立）
+          title: Session Id
+      required:
+      - client_request_id
+      title: ChatPresaveRetractRequest
+      type: object
     ChatRequest:
       properties:
         attachments:
@@ -19751,6 +19811,143 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
       summary: Chat History
+      tags:
+      - chat
+  /v1/chat/presave:
+    post:
+      description: '发送时即时保存 user turn（Wave 3 P1(b)，Hughes 2026-12-09 12:39
+
+        第 2 条原文验收：“用户发送消息后立即保存”）。
+
+
+        Wave 2 的 FAIL：保存挂在 stream 处理器 + 身份校验之后，负载下两者
+
+        都慢，发后 1 秒刷新即中断流式请求，user turn 从未到达后端，重启后
+
+        无从读回。本端点是认证后的最小处理——只认 JWT（``require_human_
+
+        principal``）、只校验附件归属、只写一行库（状态 pending），跳过慢速
+
+        身份校验 lane（见 ``PROBE_EXEMPT_PATHS``）与模型栈预热；流式请求
+
+        随后用同一 ``client_request_id`` 认领本轮、补 assistant 行。
+
+
+        幂等：同一 ``client_request_id`` 重发返回已存轮次号，不写重复行——
+
+        presave 遇 503 重试一次时靠它去重。写库失败按既有口径映射 503，
+
+        不静默成功（前端重试/流内 P0-2 乐观保存仍是兜底）。'
+      operationId: chat_presave_v1_chat_presave_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChatPresaveRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Chat Presave V1 Chat Presave Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Chat Presave
+      tags:
+      - chat
+  /v1/chat/presave/retract:
+    post:
+      description: '撤回一条尚未认领的 presave。
+
+
+        前端先 presave、随后导航指令走通（不走流式）时调用：删掉那条孤儿
+
+        pending user 行，历史里不留一条没有回复的消息。只删 pending 行，
+
+        已认领/已完成的轮次绝不动；没有可撤的行时如实返回
+
+        ``retracted: False``，不是错误。'
+      operationId: chat_presave_retract_v1_chat_presave_retract_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChatPresaveRetractRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Chat Presave Retract V1 Chat Presave Retract Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Chat Presave Retract
       tags:
       - chat
   /v1/chat/sessions:

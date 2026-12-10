@@ -168,10 +168,20 @@ export default function Workbench(){
   window.addEventListener("keydown",onKey);return()=>window.removeEventListener("keydown",onKey)},[]);
  /* P1-8：附件上传（POST /v1/files/upload，走 FormData；api() 会误加 JSON 头，故用原生 fetch）。 */
  async function uploadAttach(f:File){try{const fd=new FormData();fd.append("file",f);const r=await fetch("/v1/files/upload",{method:"POST",credentials:"include",headers:authHeaders(),body:fd});if(!r.ok)throw new Error("上传未成功（"+r.status+"）");const d=await r.json();setAttachPending({name:f.name,path:String(d.path||f.name)})}catch(e:any){setErr(e.message||"上传未成功")}}
+ /* Wave 3 P1(b)：发送时即时保存——发送动作一开始先调轻量 POST /v1/chat/presave
+    落 user turn（状态 pending），再查导航、再建流。presave 必须在导航检查之前：
+    复现实测导航检查本身在负载下就超过 1 秒，放它后面 presave 赶不上 1 秒刷新
+    窗口。presave 遇 503 重试一次、10 秒超时；失败不阻塞流式发送（流内仍有
+    P0-2 乐观保存兜底）。导航指令走通时撤回 presave，历史里不留孤儿消息。 */
+ function newRequestId(){try{const u=(crypto as any).randomUUID;if(u)return u.call(crypto)}catch{}return "w3-"+Date.now()+"-"+Math.random().toString(36).slice(2)}
+ async function presaveChat(message:string,sess:string,reqId:string){try{const init:any={method:"POST",credentials:"include",headers:authHeaders({"Content-Type":"application/json"}),body:JSON.stringify({message,session_id:sess,client_request_id:reqId}),signal:AbortSignal.timeout(10000)};let r=await fetch("/v1/chat/presave",init);if(r.status===503){await new Promise(rs=>setTimeout(rs,500));r=await fetch("/v1/chat/presave",{...init,signal:AbortSignal.timeout(10000)})}return r.ok}catch{return false}}
+ async function retractPresave(sess:string,reqId:string){try{await fetch("/v1/chat/presave/retract",{method:"POST",credentials:"include",headers:authHeaders({"Content-Type":"application/json"}),body:JSON.stringify({session_id:sess,client_request_id:reqId}),signal:AbortSignal.timeout(10000)})}catch{}}
  async function sendNow(text:string){if(!text.trim())return;const sess=sessionRef.current;const att=attachPending;setDraft("");setAttachPending(null);setMsgs(m=>[...m,{role:"user",text,attachment:att||undefined}]);setThinking(true);setThinkSecs(0);setErr("");if(thinkTimerRef.current)clearInterval(thinkTimerRef.current);thinkTimerRef.current=setInterval(()=>setThinkSecs(s=>s+1),1000);
   inflightSet(sess,text);
-  try{const nv=await fetch("/v1/chat-nav/open-view",{method:"POST",credentials:"include",headers:authHeaders({"Content-Type":"application/json"}),body:JSON.stringify({text})});if(nv.ok){const j=await nv.json();const receipt=`已打开${j.title||"页面"}。`;try{sessionStorage.setItem(NAV_RECEIPT_KEY,JSON.stringify({user:text,receipt,page_id:j.page_id}))}catch{}setMsgs(m=>[...m,{role:"bot",text:receipt}]);(window as any).__jarvisNav?.(j.page_id);inflightClear(sess);return}
-  const body:any={message:att?text+`\n（附件：${att.name}）`:text,session_id:sess};if(modelId)body.model_id=modelId;
+  const reqId=newRequestId();
+  const body:any={message:att?text+`\n（附件：${att.name}）`:text,session_id:sess};if(modelId)body.model_id=modelId;body.client_request_id=reqId;
+  await presaveChat(body.message,sess,reqId);
+  try{const nv=await fetch("/v1/chat-nav/open-view",{method:"POST",credentials:"include",headers:authHeaders({"Content-Type":"application/json"}),body:JSON.stringify({text})});if(nv.ok){const j=await nv.json();const receipt=`已打开${j.title||"页面"}。`;try{sessionStorage.setItem(NAV_RECEIPT_KEY,JSON.stringify({user:text,receipt,page_id:j.page_id}))}catch{}setMsgs(m=>[...m,{role:"bot",text:receipt}]);(window as any).__jarvisNav?.(j.page_id);await retractPresave(sess,reqId);inflightClear(sess);return}
   const r=await fetch("/v1/chat/stream",{method:"POST",credentials:"include",headers:authHeaders({"Content-Type":"application/json"}),body:JSON.stringify(body)});if(!r.ok){let msg="暂时连不上，请稍后再试。也可以先去填好你的访问凭据后再回来。";try{const ej=await r.json();const em=ej?.detail?.message||ej?.message;if(em)msg=em}catch{}throw new Error(msg)}const out=await readStreamText(r);setMsgs(m=>[...m,{role:"bot",text:out||"已收到。"}]);inflightClear(sess)}
   catch(e:any){setErr(e.message)}finally{setThinking(false);if(thinkTimerRef.current){clearInterval(thinkTimerRef.current);thinkTimerRef.current=null}}}
  async function send(){return sendNow(draft)}

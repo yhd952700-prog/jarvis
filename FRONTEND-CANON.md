@@ -54,6 +54,13 @@
 
 ## 4. dist 变更账（护栏 4 留痕）
 
+### 2026-12-09 · FULLMARKS Step2 Wave 3 A 线 · P1(b) 发送时即时保存（W2M-1）
+
+- **来源**：Wave 3 A 线（工作克隆 `YHD-s3-step2-wave3-carry`，分支 `jarvis-w3-carry`，基底 Wave 2 合线尖 `3b8aa6a1`）；Wave 2 唯一 FAIL（发 A 消息后 1 秒即刷新、重启后 A 的聊天记录不在）的修复。
+- **变更**：仅 `console-src/src/pages/Workbench.tsx` 发送路径最小范围——`sendNow` 在导航检查之前先调轻量 `POST /v1/chat/presave` 落 user turn（状态 pending，`client_request_id` 幂等键同传给流式请求；presave 遇 503 重试一次、10 秒超时；失败不阻塞流式发送，流内仍有 P0-2 乐观保存兜底）；导航指令走通时调 `POST /v1/chat/presave/retract` 撤回 pending 行，历史里不留孤儿消息。经 `console-src/scripts/stage.mjs` 重建 + rsync promote（排除 console-contract.json）；sw.js 预缓存清单刷新为本次构建真实产物 + VERSION bump 为 `W3-20261209`。后端变更（不在本节登记范围）：`src/gateway/chat.py`（presave/retract 两端点 + 流式认领）、`src/ai/conversation_store.py`（`client_request_id` 列 + presave/认领/撤回/状态翻转）、`src/ai/jarvis.py`（`adopt_presaved_turn` + `_commit_turn` 翻 user 行状态）、`src/gateway/rate_limiter.py`（两端点进 `PROBE_EXEMPT_PATHS`，只豁免慢速身份校验、JWT 认证不变），见执行记录。
+- **签章**：随变更重签（62 文件，指纹 `f38fb0f6b843028cb99357143cfb0e716a73f35da4371d207daaebf3d8af5a5f`，原 `c836a6114db4036e69569332e95f21b84499d55557ca20c733cd50aafc937103`）；`api_contract=1`、`frontend_version=0.6.0-a3` 沿用原值，只刷新指纹/文件数/`built_at`。文件数 62 不变（35 个 assets 全量换哈希名，内容除 Workbench 分块外逐字一致；theme 目录逐字相同）。
+- **验证**：护栏 5/5、OpenAPI 验证（733 → 735 paths，0 ghosts / 0 missing）、tsc、npm test、FAIL 场景复现脚本修复前 FAIL（`w3-presave-repro-pre.log`）→ 修复后 PASS（`w3-presave-repro-post.log`，含库内直查）。
+
 ### 2026-12-09 · FULLMARKS Step2 Wave 2 前端线 · P0/P1/P2/E7 + 422 修 + 吉祥物 B 落地
 
 - **来源**：Wave 2 前端执行线（工作克隆 `YHD-s3-step2-wave2-frontend`，分支 `jarvis-step2-wave2-frontend`，基底 Wave 1 已合线 `1c69b6ab`）；审查附录 1 P0/P1/P2 清单 + Hughes 2026-12-09 12:39 P0 验收细节。
