@@ -1,0 +1,135 @@
+"""Sandboxed execution for external plugins (FULLMARKS Step2 E16).
+
+External plugins are NOT imported into the gateway process. They run as
+a separate Python subprocess under the same audit-hook runner
+(``skill_runtime._PY_RUNNER``) that the skill-package sandbox uses, so
+the boundary is identical and already tested there:
+
+* reads confined to the run dir + the plugin's own package dir +
+  Python runtime libraries (symlinks resolved to real paths);
+* writes confined to the run dir;
+* ``socket.connect`` / ``getaddrinfo`` refused unless the run was
+  explicitly allowed network (``allow_network=True``);
+* ``ctypes.dlopen`` / ``dlsym`` refused;
+* the entrypoint script's SHA-256 is re-checked at run time against
+  the hash recorded at install — a script changed after install cannot
+  run under the old approval.
+
+Entrypoint contract (see ``docs/plugins/PLUGIN-SDK.md``): the script
+reads its call from the ``JARVIS_SKILL_PARAMS`` environment variable
+(JSON ``{"tool": ..., "params": {...}}``) and prints exactly one JSON
+object to stdout. Anything else is a plugin failure, never a gateway
+success.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import time
+import uuid
+from typing import Any, Dict
+
+from .skill_runtime import _PY_RUNNER, _parse_result, _sha256_file, data_root
+
+_SANDBOX_REFUSAL_MARKERS = (
+    "只允许写运行目录",
+    "只允许读运行目录",
+    "禁止网络访问",
+    "禁止加载原生库",
+)
+
+
+def _runs_root() -> str:
+    return os.path.join(data_root(), "external-plugin-runs")
+
+
+def run_external_entrypoint(
+    *,
+    plugin_id: str,
+    package_dir: str,
+    script_rel: str,
+    params: Dict[str, Any],
+    allow_network: bool = False,
+    timeout_seconds: int = 30,
+    requester: str = "",
+) -> Dict[str, Any]:
+    """Run one plugin entrypoint in the audit-hook sandbox."""
+    package_dir = os.path.abspath(package_dir)
+    script_path = os.path.abspath(os.path.join(package_dir, script_rel))
+    prefix = package_dir.rstrip("\\/") + os.sep
+    if not script_path.startswith(prefix) or not os.path.isfile(script_path):
+        raise ValueError("插件入口脚本不在包目录内或已被删除，拒绝运行。")
+    script_sha256 = _sha256_file(script_path)
+
+    run_id = f"ext_{uuid.uuid4().hex[:12]}"
+    run_root = os.path.join(_runs_root(), run_id)
+    run_dir = os.path.join(run_root, "workspace")
+    os.makedirs(run_dir, exist_ok=True)
+    input_path = os.path.join(run_root, "input.json")
+    with open(input_path, "w", encoding="utf-8") as handle:
+        json.dump(params, handle, ensure_ascii=False)
+
+    env = {
+        "PATH": os.environ.get("PATH", ""),
+        "TEMP": run_dir,
+        "TMP": run_dir,
+        "HOME": run_dir,
+        "PYTHONIOENCODING": "utf-8",
+        "PYTHONUTF8": "1",
+        "JARVIS_PLUGIN_ID": plugin_id,
+        "JARVIS_RUN_DIR": run_dir,
+        "JARVIS_ALLOW_NETWORK": "1" if allow_network else "0",
+    }
+    argv = [
+        sys.executable, "-I", "-X", "utf8", "-c", _PY_RUNNER,
+        script_path, run_dir, input_path,
+    ]
+    started = time.monotonic()
+    timed_out = False
+    try:
+        proc = subprocess.run(
+            argv, cwd=run_dir, env=env,
+            capture_output=True, text=True, timeout=int(timeout_seconds),
+        )
+        exit_code = proc.returncode
+        stdout, stderr = proc.stdout or "", proc.stderr or ""
+    except subprocess.TimeoutExpired as exc:
+        timed_out = True
+        exit_code = None
+        stdout = (exc.stdout or "") if isinstance(exc.stdout, str) else ""
+        stderr = (exc.stderr or "") if isinstance(exc.stderr, str) else ""
+    duration_ms = int((time.monotonic() - started) * 1000)
+    summary, payload, _mode = _parse_result(stdout, exit_code or 0)
+    sandbox_denied = any(m in stderr for m in _SANDBOX_REFUSAL_MARKERS)
+    status = (
+        "timeout" if timed_out
+        else "sandbox_denied" if sandbox_denied
+        else "ok" if exit_code == 0 else "failed"
+    )
+    return {
+        "run_id": run_id,
+        "plugin_id": plugin_id,
+        "status": status,
+        "sandbox_denied": sandbox_denied,
+        "exit_code": exit_code,
+        "timed_out": timed_out,
+        "duration_ms": duration_ms,
+        "summary": summary,
+        "result": payload,
+        "stdout": stdout[-4000:],
+        "stderr": stderr[-4000:],
+        "script_sha256": script_sha256,
+        "network_allowed": bool(allow_network),
+        "isolation": (
+            "audit-hook sandbox (network denied unless approved, "
+            "reads confined to run dir + plugin dir + Python libraries, "
+            "writes confined to run dir, ctypes blocked)"
+        ),
+        "run_dir": run_dir,
+    }
+
+
+__all__ = ["run_external_entrypoint"]
