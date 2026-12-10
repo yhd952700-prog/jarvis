@@ -216,7 +216,12 @@ def collect_employees(context: AccountContext) -> List[Dict[str, Any]]:
         return []
     return [
         row for row in rows
-        if str(row.get("owner_account_id") or context.principal) == context.principal
+        # E11 §5 导出候选：缺失归属的员工不再默认归调用方（旧 `or context.principal`
+        # 兜底已删）。无明确所有者的员工不进任何账号的导出包，改入待归属处置
+        # （与记忆 __unassigned__、知识库 unassigned_documents 同口径）；
+        # 管理侧的归属解析链（_employee_owner → normalise_owner →
+        # default_account_id）本次不动，只改导出过滤。
+        if str(row.get("owner_account_id") or "") == context.principal
         # ``jarvis-default`` 是网关自带的种子员工，不是用户数据；放进个人
         # 归档只会让用户以为"我雇了一个默认员工"。
         and str(row.get("name") or "") != _SEED_EMPLOYEE_NAME
