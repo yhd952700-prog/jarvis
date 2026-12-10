@@ -54,12 +54,39 @@
 
 ## 4. dist 变更账（护栏 4 留痕）
 
+### 2026-12-10 · FULLMARKS Step2 Wave 3 主线合线重建 · A 线 + C 线统一重建重签
+
+- **来源**：Wave 3 主线合线（A 线 `jarvis-w3-carry` 已合线 + C 线 `jarvis-w3-e11e14` 87f95c87 merge commit 合线；两线 dist 哈希资产 rename/rename 冲突 101 件，按中段盘点口径合源文件后统一重建重签，旧哈希资产作废）。
+- **变更**：`console-src/` 合并态重建（A 线 presave 发送路径 + C 线 Memory 页/无障碍/i18n/主题层），经 `console-src/scripts/stage.mjs` 重建 + rsync promote（排除 console-contract.json）；sw.js VERSION 由构建注入。
+- **签章**：随变更重签（63 文件，指纹 `e4afbedc1a2b6252…`，原 A 线 `f38fb0f6…` / C 线 `7d364e95…`）；`api_contract=1`、`frontend_version=0.6.0-a3` 沿用原值，只刷新指纹/文件数/`built_at`。文件数 63（A 线 62 + C 线新增 Memory chunk）。
+- **验证**：护栏 5/5、OpenAPI 验证（742 paths，0 ghosts / 0 missing）、A 线 + C 线新测试与回归合计 74 passed。
+
 ### 2026-12-09 · FULLMARKS Step2 Wave 3 A 线 · P1(b) 发送时即时保存（W2M-1）
 
 - **来源**：Wave 3 A 线（工作克隆 `YHD-s3-step2-wave3-carry`，分支 `jarvis-w3-carry`，基底 Wave 2 合线尖 `3b8aa6a1`）；Wave 2 唯一 FAIL（发 A 消息后 1 秒即刷新、重启后 A 的聊天记录不在）的修复。
 - **变更**：仅 `console-src/src/pages/Workbench.tsx` 发送路径最小范围——`sendNow` 在导航检查之前先调轻量 `POST /v1/chat/presave` 落 user turn（状态 pending，`client_request_id` 幂等键同传给流式请求；presave 遇 503 重试一次、10 秒超时；失败不阻塞流式发送，流内仍有 P0-2 乐观保存兜底）；导航指令走通时调 `POST /v1/chat/presave/retract` 撤回 pending 行，历史里不留孤儿消息。经 `console-src/scripts/stage.mjs` 重建 + rsync promote（排除 console-contract.json）；sw.js 预缓存清单刷新为本次构建真实产物 + VERSION bump 为 `W3-20261209`。后端变更（不在本节登记范围）：`src/gateway/chat.py`（presave/retract 两端点 + 流式认领）、`src/ai/conversation_store.py`（`client_request_id` 列 + presave/认领/撤回/状态翻转）、`src/ai/jarvis.py`（`adopt_presaved_turn` + `_commit_turn` 翻 user 行状态）、`src/gateway/rate_limiter.py`（两端点进 `PROBE_EXEMPT_PATHS`，只豁免慢速身份校验、JWT 认证不变），见执行记录。
 - **签章**：随变更重签（62 文件，指纹 `f38fb0f6b843028cb99357143cfb0e716a73f35da4371d207daaebf3d8af5a5f`，原 `c836a6114db4036e69569332e95f21b84499d55557ca20c733cd50aafc937103`）；`api_contract=1`、`frontend_version=0.6.0-a3` 沿用原值，只刷新指纹/文件数/`built_at`。文件数 62 不变（35 个 assets 全量换哈希名，内容除 Workbench 分块外逐字一致；theme 目录逐字相同）。
 - **验证**：护栏 5/5、OpenAPI 验证（733 → 735 paths，0 ghosts / 0 missing）、tsc、npm test、FAIL 场景复现脚本修复前 FAIL（`w3-presave-repro-pre.log`）→ 修复后 PASS（`w3-presave-repro-post.log`，含库内直查）。
+### 2026-12-10 · FULLMARKS Step2 Wave 3 C 线 · E14 记忆页 + 删除入口（E6 三项 UI + E11 删除 UI）
+
+- **来源**：Wave 3 C 线 E14 UI（工作克隆 `YHD-s3-step2-wave3-e11e14`，分支 `jarvis-w3-e11e14`，基底 Wave 2 合线尖 `3b8aa6a1`）；验收：记忆时间线/导出/遗忘可用、删除预览可用、EN 两页零中文残留、pytest 全过。
+- **变更**：`console-src/src/pages/Memory.tsx` 新建（记忆页：分层计数 + 决定规则 + 时间线搜索 + 导出 JSON/Markdown + 单条遗忘两步确认；`registry.ts` 注册）；`console-src/src/pages/MyData.tsx` 加 `DeleteMyData` 区（先 dry_run 预览删除范围，再显式确认执行 `POST /v1/accounts/delete-my-data`，文案写明保留项）；`console/theme/jarvis-i18n.js` 本波共加 DICT 43 条、PATTERNS 4 条、FRAGMENTS 2 条（含后端分层名与导出清单文案；种子中文内容属用户数据，不翻译）。
+- **签章**：随变更重签（63 文件，指纹 `7d364e9531455076565c4b481f0b3b84972dd8e90df0c06e2897ac427a3eebc7`，原 `9967f9a5…`）；`api_contract=1`、`frontend_version=0.6.0-a3` 沿用原值，只刷新指纹/文件数/`built_at`。文件数 62 → 63（新增 Memory chunk）。注：中途重签三次（首签 `03acd734…`，补后端分层名重签为 `edac88ef…`，补“· 命中”碎片漏逗号致检查失败、构建被 `;` 链带跑，已作废重建为 `5651c582…`，补导出清单重签为本指纹），护栏每次 5/5 通过。
+- **验证**：护栏 5/5；`scripts/i18n_coverage.py` exit 0（13 文件）；`scripts/e14_memory_check.py` PASS（时间线 + 决定规则 + 分层计数、导出 JSON 含种子文本、遗忘两步确认后消失、删除预览对话框、EN 两页 CJK=0，见 `FULLMARKS-w3-e14-*`）；`tests/test_i18n_coverage.py` 通过。
+
+### 2026-12-10 · FULLMARKS Step2 Wave 3 C 线 · E13 无障碍（跳到主内容 / 焦点可见 / 对比度修）
+
+- **来源**：Wave 3 C 线 E13（工作克隆 `YHD-s3-step2-wave3-e11e14`，分支 `jarvis-w3-e11e14`，基底 Wave 2 合线尖 `3b8aa6a1`）；验收：键盘走通三类（R6-000091/92/93 走法）、对比度检查通过、pytest 全过。不改视觉设计，只补可达性。
+- **变更**：`console-src/src/App.tsx` 加跳到主内容链接（复用 DICT 已有“跳到主内容”）+ `<main id="wb-main">` 地标；`console-src/src/styles.css` 加全局 `:focus-visible` 描边（键盘触发才显示）与跳到主内容链接样式，并把两处浅色硬编码改成主题变量（`nav a` 与 `.wb-empty` 走 `var(--os-text-dim)`，亮色回退保持原观感）；`console-src/src/styles/tokens.css` 强调文字色 `#B25E10`→`#A8540D`（浅灰卡上 4.28→4.89）；`console/theme/jarvis-theme.css` 三处 `#8d7861`（消息时间、作曲家脚注、空态）改走 `var(--os-text-dim)`（底色上 4.48→10.10）；`console-src/src/pages/Workbench.tsx` 聊天记录加 `aria-live="polite"` 与 `aria-label="聊天记录"`（DICT 补“聊天记录”）。审批卡决定按钮本就是原生 `<button>`，键盘可达由走查实测。
+- **签章**：随变更重签（62 文件，指纹 `9967f9a57009e087ec843daa1b838f76c5d74b44dcc5bf430e2ee36de44ca5bf`，原 `25310e6e6b5ab95f370cef927a4d26d8e5f38b4c73c6002104e71b26b31ae474`）；`api_contract=1`、`frontend_version=0.6.0-a3` 沿用原值，只刷新指纹/文件数/`built_at`。文件数 62 → 62（只换 chunk 哈希名与主题/样式资产内容）。
+- **验证**：护栏 5/5；`scripts/a11y_contrast.py` exit 0（27 对全部达标）；`scripts/e13_keyboard_walk.py` PASS（R6-000091 跳到主内容 + 35 个 Tab 停点全程描边可见 + 键盘发送 + Tab 进审批中心 + 种卡后 Tab 到“仅这一次”键盘决定；R6-000092 200% 放大四页无横向溢出；R6-000093 强制颜色四页正常渲染、焦点描边可见；实测计算样式对比度四页零失败，见 `FULLMARKS-w3-e13-*`）；`tests/test_a11y_contrast.py` 通过。
+
+### 2026-12-10 · FULLMARKS Step2 Wave 3 C 线 · E12 国际化（语言覆盖 + 设置语言开关）
+
+- **来源**：Wave 3 C 线 E12（工作克隆 `YHD-s3-step2-wave3-e11e14`，分支 `jarvis-w3-e11e14`，基底 Wave 2 合线尖 `3b8aa6a1`）；验收：覆盖检查脚本 exit 0、EN 模式核心页面无中文残留（品牌名 Jarvis 除外）、Playwright 双语截图。
+- **变更**：`console-src/src/pages/Settings.tsx` 加语言切换区（E4 打磨点 397，`#settings-language`，中文/English 两按钮，调叠加层 `window.__jarvisSetLang`，与浮钮共用 `jarvis.lang.v1` 键）；`console/theme/jarvis-i18n.js`（主题层逐字复制进 dist）本波共加 DICT 340 条（核心页面静态文案 302 + 后端渲染串 35 + 空列表前缀 3）、PATTERNS 25 条（模板/JSX 拆分复合串 19 + 后端复合串与后缀全形 6）、FRAGMENTS 31 条（JSX 拆分节点碎片 29 + 后端计数碎片 2）、`window.__jarvisSetLang(lang)` 编程切换；E12 改动 F3 口径：EN 模式下 `贾维斯` 译为 `Jarvis`（DICT 键），`鎏灏環球` 保持原样（核心页面无出现）。`openapi.yaml` 同步补 7 条本波已合线路由（E11 `/v1/accounts/delete-my-data` 1 条 + E14 `/v1/memory/*` 6 条，纯增无删，见 `--write` 再生）。
+- **签章**：随变更重签（62 文件，指纹 `25310e6e6b5ab95f370cef927a4d26d8e5f38b4c73c6002104e71b26b31ae474`，原 `c836a6114db4036e69569332e95f21b84499d55557ca20c733cd50aafc937103`）；`api_contract=1`、`frontend_version=0.6.0-a3` 沿用原值，只刷新指纹/文件数/`built_at`。文件数 62 → 62（只换 chunk 哈希名与 i18n 资产内容）。注：中途重签三次（首签 `0fc46644b143…` 后补 21 条 FRAGMENTS 重签为 `5e1b26044a67…`，补空列表前缀 3 条重签为 `5ace8f69…`，补后端渲染串 35 条重签为本指纹），护栏每次 5/5 通过。
+- **验证**：护栏 5/5、OpenAPI 验证 PASS（740 路径）、`scripts/i18n_coverage.py` exit 0（静态 0 · 动态 0 · 未验证 0）、`tests/test_i18n_coverage.py` 通过、Playwright 双语验证 `scripts/e12_bilingual_check.py` 通过（ZH/EN 各 5 页截图，EN 零中文残留，见 `FULLMARKS-w3-e12-*`）。
 
 ### 2026-12-09 · FULLMARKS Step2 Wave 2 前端线 · P0/P1/P2/E7 + 422 修 + 吉祥物 B 落地
 

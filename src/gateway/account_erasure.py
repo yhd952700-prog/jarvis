@@ -1,0 +1,255 @@
+"""账号数据删除（被遗忘权）：按令牌主体隔离的整账号擦除。
+
+E11（Wave 3）：导出（``data_portability.py``）的另一面 —— 用户有权要求
+删掉自己的全部数据。本模块只做这件事，边界写死：
+
+* 只删**令牌主体自己**的数据：会话、记忆、决定规则、知识库、员工、目标
+  （含目标归档分片）。别人的数据一行不动；根账号在这里也不聚合、不删成员数据；
+* 种子员工 ``jarvis-default`` 是基础设施，不是用户数据，不删；
+* 不删三类东西，并如实在响应与草案声明里写明原因：用量账本（计费与审计
+  记录，不含对话内容）、审计事件（只记动作与条数，不记内容）、工作区
+  产物文件（用户成果，误删不可逆，用户在“文件”页自行删除）；
+* 不注销登录身份：删数据后账号仍可登录、空账号可继续使用；注销账号是
+  另一流程（见合规草案 ``docs/compliance/data-ownership-statement-DRAFT.md``）。
+* ``dry_run=true`` 只计数、不删除，供前端“先看会删掉什么”预览。
+"""
+from __future__ import annotations
+
+import logging
+from typing import Any, Dict, List, Optional
+
+from fastapi import APIRouter, Depends
+from pydantic import BaseModel, Field
+
+from ..kernels.identity import get_identity_manager
+from .account_context import (
+    AccountContext,
+    deny,
+    require_write_account_principal,
+)
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter(prefix="/v1/accounts", tags=["accounts"])
+
+_SEED_EMPLOYEE_NAME = "jarvis-default"
+
+
+def _erase_conversations(principal: str, *, dry_run: bool) -> int:
+    from .chat import delete_session, list_sessions
+
+    sessions = list_sessions(
+        principal, known_principals=[principal], allow_legacy=False
+    )
+    if dry_run:
+        return len(sessions)
+    removed = 0
+    for session_id in sessions:
+        try:
+            if delete_session(session_id, principal):
+                removed += 1
+        except Exception:  # noqa: BLE001 - 单个会话删失败不阻断其余删除
+            logger.warning(
+                "account erasure: delete session %s failed", session_id,
+                exc_info=True,
+            )
+    return removed
+
+
+def _erase_memories(principal: str, *, dry_run: bool) -> int:
+    from .account_memory import _connect
+
+    with _connect() as connection:
+        row = connection.execute(
+            "SELECT COUNT(*) FROM account_memory_entries WHERE owner = ?",
+            (principal,),
+        ).fetchone()
+        count = int(row[0]) if row else 0
+        if dry_run:
+            return count
+        connection.execute(
+            "DELETE FROM account_memory_entries WHERE owner = ?", (principal,)
+        )
+        connection.commit()
+    return count
+
+
+def _erase_decisions(principal: str, *, dry_run: bool) -> int:
+    """决定规则随账号删除一并清除：它是个人数据，不是基础设施。"""
+    from .account_memory import _connect
+
+    with _connect() as connection:
+        row = connection.execute(
+            "SELECT COUNT(*) FROM account_memory_decisions WHERE owner = ?",
+            (principal,),
+        ).fetchone()
+        count = int(row[0]) if row else 0
+        if dry_run:
+            return count
+        connection.execute(
+            "DELETE FROM account_memory_decisions WHERE owner = ?", (principal,)
+        )
+        connection.commit()
+    return count
+
+
+def _erase_knowledge(
+    principal: str, *, dry_run: bool, service: Optional[Any] = None
+) -> int:
+    from src.knowledge.documents import KnowledgeScope, get_knowledge_service
+
+    if service is None:
+        service = get_knowledge_service()
+    # 只删自己的文档：无归属历史与别人的文档一律不在范围（与
+    # data_portability 的成员口径一致；主账号也不在这里删成员文档）。
+    scope = KnowledgeScope(
+        principal=principal,
+        owners=(principal,),
+        include_unowned=False,
+        owns_legacy=False,
+    )
+    document_ids: List[str] = []
+    offset = 0
+    while True:
+        page = service.list_documents(limit=200, offset=offset, scope=scope)
+        rows = page.get("documents") or []
+        total = int(page.get("total") or 0)
+        for row in rows:
+            document_id = str(row.get("document_id") or "")
+            if document_id:
+                document_ids.append(document_id)
+        offset += len(rows)
+        if not rows or offset >= total:
+            break
+    if dry_run:
+        return len(document_ids)
+    removed = 0
+    for document_id in document_ids:
+        try:
+            if service.delete_document(document_id, scope=scope).get("deleted"):
+                removed += 1
+        except Exception:  # noqa: BLE001 - 单篇删失败不阻断其余删除
+            logger.warning(
+                "account erasure: delete knowledge %s failed", document_id,
+                exc_info=True,
+            )
+    return removed
+
+
+def _erase_employees(context: AccountContext, *, dry_run: bool) -> int:
+    from .ai_management import AIStateManager, GoalViewer
+
+    manager = AIStateManager()
+    viewer = GoalViewer(
+        principal=context.principal,
+        subtree=(context.principal,),
+        is_root=False,
+        standalone=context.standalone,
+    )
+    rows = manager.list_all_employees(viewer)
+    names = [
+        str(row.get("name") or "")
+        for row in rows
+        if str(row.get("owner_account_id") or context.principal) == context.principal
+        and str(row.get("name") or "") != _SEED_EMPLOYEE_NAME
+        and str(row.get("name") or "")
+    ]
+    if dry_run:
+        return len(names)
+    removed = 0
+    for name in names:
+        try:
+            if manager.remove_employee(name, viewer):
+                removed += 1
+        except ValueError:
+            # 种子员工受硬保护（remove_employee 抛错）：不是用户数据，跳过。
+            continue
+        except Exception:  # noqa: BLE001 - 单个员工删失败不阻断其余删除
+            logger.warning(
+                "account erasure: remove employee %s failed", name, exc_info=True
+            )
+    return removed
+
+
+def _erase_goals(context: AccountContext, *, dry_run: bool) -> Dict[str, int]:
+    from .ai_management import AIStateManager
+
+    return AIStateManager().delete_owned_goals(context.principal, dry_run=dry_run)
+
+
+def erase_my_data(
+    context: AccountContext,
+    *,
+    dry_run: bool = False,
+    knowledge_service: Optional[Any] = None,
+) -> Dict[str, Any]:
+    """删除令牌主体自己的全部个人数据，返回分项计数与保留说明。"""
+    principal = context.principal
+    conversations = _erase_conversations(principal, dry_run=dry_run)
+    memories = _erase_memories(principal, dry_run=dry_run)
+    decisions = _erase_decisions(principal, dry_run=dry_run)
+    knowledge = _erase_knowledge(
+        principal, dry_run=dry_run, service=knowledge_service
+    )
+    employees = _erase_employees(context, dry_run=dry_run)
+    goals = _erase_goals(context, dry_run=dry_run)
+    deleted = {
+        "conversations": conversations,
+        "memories": memories,
+        "decisions": decisions,
+        "knowledge_documents": knowledge,
+        "employees": employees,
+        "goals": int(goals.get("goals") or 0),
+        "archived_goals": int(goals.get("archived_goals") or 0),
+    }
+    get_identity_manager().record_event(
+        action="account.data.erase",
+        actor=principal,
+        target=principal,
+        outcome="allowed",
+        details={"dry_run": bool(dry_run), **deleted},
+    )
+    return {
+        "ok": True,
+        "principal": principal,
+        "dry_run": bool(dry_run),
+        "deleted": deleted,
+        "retained": {
+            "usage_ledger": "用量账本保留（计费与审计记录，不含对话内容）。",
+            "audit_events": "审计事件保留（只记动作与条数，不记内容）。",
+            "workspace_files": (
+                "工作区产物文件保留（你的工作成果，误删不可逆；"
+                "请在“文件”页自行删除）。"
+            ),
+            "account_identity": (
+                "登录身份保留：删数据后账号仍可登录，空账号可继续使用；"
+                "注销账号请走账号管理流程。"
+            ),
+        },
+    }
+
+
+class DeleteMyDataRequest(BaseModel):
+    confirm: bool = Field(
+        False, description="必须显式传 true 才执行删除；dry_run 预览也建议传 true"
+    )
+    dry_run: bool = Field(False, description="只计数、不删除")
+
+
+@router.post("/delete-my-data")
+def delete_my_data(
+    payload: DeleteMyDataRequest,
+    context: AccountContext = Depends(require_write_account_principal),
+) -> Dict[str, Any]:
+    """删除我（令牌主体）的全部个人数据。删前请先用 dry_run 预览计数。"""
+    if not payload.confirm:
+        raise deny(
+            400,
+            "ACCOUNT_ERASE_CONFIRM_REQUIRED",
+            "删除全部个人数据是不可逆操作，请显式确认（confirm: true）。"
+            "想先看会删掉什么，请用 dry_run: true 预览。",
+        )
+    return erase_my_data(context, dry_run=bool(payload.dry_run))
+
+
+__all__ = ["erase_my_data", "router"]

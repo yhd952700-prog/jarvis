@@ -880,53 +880,82 @@ def _bot_model_for_session(
 
 
 @contextmanager
-def _bot_prompt(assistant: Any, bot: Optional[Dict[str, Any]]):
+def _bot_prompt(
+    assistant: Any,
+    bot: Optional[Dict[str, Any]],
+    message: Optional[str] = None,
+    principal: Optional[str] = None,
+):
     """P0-6：把 Bot 角色 prompt + 最近记忆临时注入本轮 system prompt。
 
     角色 prompt 由 Bot 行拼（名字/职责/性格/心情/想法/方向/独立系统提示词，
     只拼非空字段）；记忆取该 Bot 最近 5 条（含创建时的 brief 条目）。
-    无 Bot 会话（``bot`` 为 None）或无可拼内容时透传，默认 prompt 逐字
-    不变。注入只在本轮内有效，调用前后恢复原值（与 ``knowledge_prompt``
-    同一模式）。记忆读失败时只丢记忆段，不拖垮聊天。
+    无 Bot 会话（``bot`` 为 None）时角色与记忆段跳过，默认 prompt 逐字
+    不变（除非命中全局决定，见下）。注入只在本轮内有效，调用前后恢复原值
+    （与 ``knowledge_prompt`` 同一模式）。记忆读失败时只丢记忆段，不拖垮聊天。
+
+    E14（606）：``message`` 非空时再匹配决定规则 —— 有 Bot 时匹配全局 +
+    该 Bot 的决定，无 Bot 时只匹配全局决定（``principal`` 供此用）。教过
+    一次的决定，第二轮同类消息到达即自动注入、模型按规则执行；命中的决定
+    计 hits +1（可度量“第二次自动执行”）。匹配/计分失败只丢决定段。
     """
-    if not bot:
-        yield
-        return
     original = getattr(assistant, "system_prompt", None)
     if not isinstance(original, str):
         yield
         return
     lines: List[str] = []
-    name = str(bot.get("name") or "").strip()
-    if name:
-        lines.append(f"【当前 Bot：{name}】")
-    for label, key in (
-        ("职责", "job"),
-        ("性格", "personality"),
-        ("心情", "mood"),
-        ("想法", "idea"),
-        ("方向", "direction"),
-    ):
-        value = str(bot.get(key) or "").strip()
-        if value:
-            lines.append(f"{label}：{value}")
-    system_prompt = str(bot.get("system_prompt") or "").strip()
-    if system_prompt:
-        lines.append(system_prompt)
-    memory_lines: List[str] = []
-    try:
-        from .account_memory import list_bot_entries
+    owner = str((bot or {}).get("owner") or "") or str(principal or "")
+    bot_id = str((bot or {}).get("id") or "")
+    if bot:
+        name = str(bot.get("name") or "").strip()
+        if name:
+            lines.append(f"【当前 Bot：{name}】")
+        for label, key in (
+            ("职责", "job"),
+            ("性格", "personality"),
+            ("心情", "mood"),
+            ("想法", "idea"),
+            ("方向", "direction"),
+        ):
+            value = str(bot.get(key) or "").strip()
+            if value:
+                lines.append(f"{label}：{value}")
+        system_prompt = str(bot.get("system_prompt") or "").strip()
+        if system_prompt:
+            lines.append(system_prompt)
+        memory_lines: List[str] = []
+        try:
+            from .account_memory import list_bot_entries
 
-        entries = list_bot_entries(str(bot.get("owner") or ""), str(bot.get("id") or ""))
-        for entry in entries[-5:]:
-            text = str(entry.get("text") or "").strip()
-            if text:
-                memory_lines.append(f"- {text}")
-    except Exception:  # noqa: BLE001 - 记忆读失败只丢记忆段
-        logger.warning("chat: bot memory read failed", exc_info=True)
-    if memory_lines:
-        lines.append("【Bot 记忆】")
-        lines.extend(memory_lines)
+            entries = list_bot_entries(owner, bot_id)
+            for entry in entries[-5:]:
+                text = str(entry.get("text") or "").strip()
+                if text:
+                    memory_lines.append(f"- {text}")
+        except Exception:  # noqa: BLE001 - 记忆读失败只丢记忆段
+            logger.warning("chat: bot memory read failed", exc_info=True)
+        if memory_lines:
+            lines.append("【Bot 记忆】")
+            lines.extend(memory_lines)
+    if message and owner:
+        try:
+            from .account_memory import apply_decision, match_decisions
+
+            rules = match_decisions(owner, bot_id, str(message))
+            decision_lines = []
+            for rule in rules:
+                decision_lines.append(
+                    f"- {rule['action']}（已定决定：{rule['trigger']}）"
+                )
+                try:
+                    apply_decision(owner, str(rule["id"]))
+                except Exception:  # noqa: BLE001 - 计分失败不影响本轮注入
+                    pass
+            if decision_lines:
+                lines.append("【已定决定：同类请求直接按下面办，不再问】")
+                lines.extend(decision_lines)
+        except Exception:  # noqa: BLE001 - 决定匹配失败只丢决定段
+            logger.warning("chat: decision match failed", exc_info=True)
     if not lines:
         yield
         return
@@ -1578,7 +1607,7 @@ def chat(
 
         # 同一会话串行：两个标签页并发写同一 session 时不能同时改 turn/history。
         with assistant.serialized_turn():
-            with knowledge_prompt(assistant, knowledge), _fewshot_prompt(assistant, fewshot), _bot_prompt(assistant, getattr(assistant, "bot_row", None)):
+            with knowledge_prompt(assistant, knowledge), _fewshot_prompt(assistant, fewshot), _bot_prompt(assistant, getattr(assistant, "bot_row", None), req.message, principal):
                 _begin_turn(assistant)
                 try:
                     # 一轮 = 一个 meter：provider 每次真实调用都会累加进来（含工具多轮）。
@@ -1935,7 +1964,7 @@ def chat_stream(
                 assistant._presave_user_turn(
                     req.message, attachments=validated_attachments
                 )
-            with knowledge_prompt(assistant, knowledge), _fewshot_prompt(assistant, fewshot), _bot_prompt(assistant, getattr(assistant, "bot_row", None)):
+            with knowledge_prompt(assistant, knowledge), _fewshot_prompt(assistant, fewshot), _bot_prompt(assistant, getattr(assistant, "bot_row", None), req.message, principal):
                 # 建流前已开轮（turn_prepared）时不能再开一轮；生成器内部仍
                 # 会再授权一次，作为"等锁期间额度被用光"的兜底 —— 那次拒绝
                 # 只能走 done 帧（SSE 已建立，HTTP 状态改不了）。

@@ -3907,6 +3907,14 @@ def get_app() -> FastAPI:
     app.include_router(data_memory_router, dependencies=[Depends(_require_human)])
     _startup_mark("路由：data portability（导出/回导）完成")
 
+    # E11 被遗忘权：按账号隔离的整账号数据删除（POST /v1/accounts/delete-my-data）。
+    # 只删令牌主体自己的数据；用量账本、审计事件与工作区产物文件保留并如实说明
+    # （见 account_erasure.py 与合规草案）。
+    from .account_erasure import router as erasure_router
+
+    app.include_router(erasure_router, dependencies=[Depends(_require_human)])
+    _startup_mark("路由：account erasure（E11 删除）完成")
+
     # S3-4 数据可携带补齐：Owner 一键导出四类（记忆/文件/Bot 配置/台账）
     # 开放格式 ZIP，端点内 require_owner 收口 + 凭据哨兵 fail-closed。
     from .portable_export import router as portable_export_router
