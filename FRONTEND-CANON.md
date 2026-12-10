@@ -54,6 +54,13 @@
 
 ## 4. dist 变更账（护栏 4 留痕）
 
+### 2026-12-10 · FULLMARKS Step2 Wave 4 C 线 · E17 多用户控制台（成员/权限/共享线程）
+
+- **来源**：Wave 4 C 线 E17（工作克隆 `YHD-s3-step2-wave4-platform`，分支 `jarvis-w4-platform`，基底 Wave 3 合线尖 `aaac423b`）；后端成员/权限/共享线程已在，接线真实前端。
+- **变更**：`console-src/src/pages/Members.tsx` 重写（`GET /v1/accounts` 真实成员表：principal / status / permissions / created_at，链到权限页与共享线程）；`MembersPermissions.tsx` 重写（成员选择 + 当前权限 + `GET /v1/accounts/roles` 的 scopes 复选 + 角色预设参照，保存按 grant/revoke 差量调 `PATCH /v1/accounts/{principal}/permissions`）；`SharedThreads.tsx` 新建（包既有 `SharedThread` 组件）；`registry.ts` 注册 `SharedThreads`；`console/theme/jarvis-i18n.js` DICT +8 条（Save permissions / No direct members yet / Current permissions / Role presets / No permission changes needed / Pick a member first / New member / View roles）。经 `console-src/scripts/stage.mjs` 重建 + rsync promote（排除 console-contract.json）。
+- **签章**：随变更重签（66 文件，指纹 `36fef4bb00758a2f6af818f753496cab8daa46d224e46b72e2f5c3fde1239af9`，原 `2eaf65b4591d02c2…`）；`api_contract=1`、`frontend_version=0.6.0-a3` 沿用原值，只刷新指纹/文件数/`built_at`（2026-12-10T12:27:33Z）。文件数 64 → 66（新增 Members / MembersPermissions / SharedThreads 三个 chunk）。注：首签指纹 `ca045004…` 后，Playwright 复核发现 Members.tsx「新建成员」错指根注册端点（`/v1/accounts/register`，已初始化时 409），已改为真正成员创建端点 `POST /v1/accounts`（principal + display_name + role，返回一次性激活码）并重建重签为本指纹。
+- **验证**：护栏 5/5、OpenAPI 验证（751 paths，0 ghosts / 0 missing；新增 `/v1/offline/*`、`/v1/external-plugins/*` 路由已进 openapi.yaml）、i18n 覆盖 0/0/0、对比度 27/27、tsc --noEmit 0 错、npm test 6 pass；`scripts/e17_members_check.py` Playwright PASS（成员空态 → 建成员后表行可见 → 权限 UI 授予后重载仍在 → 共享话题 UI 创建后列表与详情均可见，报告 `FULLMARKS-w4-e17-report.json`）。
+
 ### 2026-12-10 · FULLMARKS Step2 Wave 3 B 线收口重建 · P1-1 + E4 + i18n 补齐 + 主题对比度修复
 
 - **来源**：Wave 3 B 线（工作克隆 `YHD-s3-step2-wave3-frontend`，分支 `jarvis-w3-frontend`，rebase 到 Wave 3 整合线 `78d77731` 后的收口重建；主线独立复核发现 i18n 集成缺口与未来主题对比度 2 对不达标，主线补齐后统一重建重签）。

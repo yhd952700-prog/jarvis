@@ -3733,6 +3733,17 @@ def get_app() -> FastAPI:
     from .plugins import router as plugins_router
     app.include_router(plugins_router, dependencies=[Depends(_require_human)])
 
+    # E15 离线能力地基：断网检测 + 降级模式 + 本地小模型 harness 面。
+    # 与 Apps 面一致，挂人类主权闸门。
+    from .offline import router as offline_router
+    app.include_router(offline_router, dependencies=[Depends(_require_human)])
+
+    # E16 生态/SDK：外部插件生命周期（安装/注册/执行/卸载），沙箱执行。
+    from .external_plugins import router as external_plugins_router
+    app.include_router(
+        external_plugins_router, dependencies=[Depends(_require_human)]
+    )
+
     from .skills import router as skills_router
     app.include_router(skills_router, dependencies=[Depends(_require_human)])
 

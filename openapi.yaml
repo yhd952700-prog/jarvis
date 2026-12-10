@@ -312,6 +312,16 @@ components:
       - target
       title: ApprovalRequest
       type: object
+    ApproveRequest:
+      description: Owner approval for first run; network is a separate flag.
+      properties:
+        network:
+          default: false
+          description: 是否同时批准联网
+          title: Network
+          type: boolean
+      title: ApproveRequest
+      type: object
     AssignTaskRequest:
       description: '把一件事**直接指派**给某位指定员工（与"一句话自动拆解"分开的入口）。
 
@@ -2274,6 +2284,21 @@ components:
       - kind
       title: EventRequest
       type: object
+    ExecuteRequest:
+      description: Run one declared tool of a registered + approved plugin.
+      properties:
+        params:
+          additionalProperties: true
+          title: Params
+          type: object
+        tool:
+          minLength: 1
+          title: Tool
+          type: string
+      required:
+      - tool
+      title: ExecuteRequest
+      type: object
     ExpenseConfirm:
       description: 拍照记账第二步：OCR 草稿经人工核对后确认入账（字段都可改）。
       properties:
@@ -2881,6 +2906,18 @@ components:
       - text
       title: IngestRequest
       type: object
+    InstallRequest:
+      description: Install from a local package directory (no URL download).
+      properties:
+        source_dir:
+          description: 本机插件包目录绝对路径
+          minLength: 1
+          title: Source Dir
+          type: string
+      required:
+      - source_dir
+      title: InstallRequest
+      type: object
     InviteBody:
       properties:
         principal:
@@ -2980,6 +3017,30 @@ components:
       required:
       - subject_id
       title: LeadRequest
+      type: object
+    LocalGenerateRequest:
+      description: One local-model Q&A.
+      properties:
+        backend:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: llama_cpp / ollama / stub (stub is a labelled test double)
+          title: Backend
+        max_tokens:
+          default: 128
+          maximum: 1024.0
+          minimum: 1.0
+          title: Max Tokens
+          type: integer
+        prompt:
+          maxLength: 4000
+          minLength: 1
+          title: Prompt
+          type: string
+      required:
+      - prompt
+      title: LocalGenerateRequest
       type: object
     LockRequest:
       properties:
@@ -24922,6 +24983,380 @@ paths:
       summary: List Persisted Event History
       tags:
       - events
+  /v1/external-plugins:
+    get:
+      description: List installed external plugins with their real lifecycle state.
+      operationId: list_external_plugins_v1_external_plugins_get
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response List External Plugins V1 External Plugins Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: List External Plugins
+      tags:
+      - external-plugins
+    post:
+      description: 'Install: validate + copy + hash. Imports nothing.'
+      operationId: install_external_plugin_v1_external_plugins_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InstallRequest'
+        required: true
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Install External Plugin V1 External Plugins Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Install External Plugin
+      tags:
+      - external-plugins
+  /v1/external-plugins/{plugin_id}:
+    delete:
+      description: 'Uninstall: remove package dir + registry record.'
+      operationId: uninstall_external_plugin_v1_external_plugins__plugin_id__delete
+      parameters:
+      - in: path
+        name: plugin_id
+        required: true
+        schema:
+          title: Plugin Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Uninstall External Plugin V1 External Plugins  Plugin Id  Delete
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Uninstall External Plugin
+      tags:
+      - external-plugins
+    get:
+      operationId: get_external_plugin_v1_external_plugins__plugin_id__get
+      parameters:
+      - in: path
+        name: plugin_id
+        required: true
+        schema:
+          title: Plugin Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Get External Plugin V1 External Plugins  Plugin Id  Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Get External Plugin
+      tags:
+      - external-plugins
+  /v1/external-plugins/{plugin_id}/approve:
+    post:
+      description: Owner approval for first run. Network approval needs a declaration.
+      operationId: approve_external_plugin_v1_external_plugins__plugin_id__approve_post
+      parameters:
+      - in: path
+        name: plugin_id
+        required: true
+        schema:
+          title: Plugin Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApproveRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Approve External Plugin V1 External Plugins  Plugin Id  Approve Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Approve External Plugin
+      tags:
+      - external-plugins
+  /v1/external-plugins/{plugin_id}/execute:
+    post:
+      description: Execute one declared tool, sandboxed. Unapproved/unregistered refuse.
+      operationId: execute_external_plugin_v1_external_plugins__plugin_id__execute_post
+      parameters:
+      - in: path
+        name: plugin_id
+        required: true
+        schema:
+          title: Plugin Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExecuteRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Execute External Plugin V1 External Plugins  Plugin Id  Execute Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Execute External Plugin
+      tags:
+      - external-plugins
+  /v1/external-plugins/{plugin_id}/register:
+    post:
+      description: 'Register: re-verify hash + record tools. Still imports nothing.'
+      operationId: register_external_plugin_v1_external_plugins__plugin_id__register_post
+      parameters:
+      - in: path
+        name: plugin_id
+        required: true
+        schema:
+          title: Plugin Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Register External Plugin V1 External Plugins  Plugin Id  Register Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Register External Plugin
+      tags:
+      - external-plugins
   /v1/files:
     delete:
       description: 申请删除：只建审批待办，文件现在还在，等批复后才能执行。
@@ -33668,6 +34103,200 @@ paths:
       summary: Ocr Status Endpoint
       tags:
       - ocr
+  /v1/offline/local-models:
+    get:
+      description: Local-model backend availability (honest per-backend reasons).
+      operationId: local_models_v1_offline_local_models_get
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Local Models V1 Offline Local Models Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Local Models
+      tags:
+      - offline
+  /v1/offline/local-models/generate:
+    post:
+      description: One local Q&A. No real backend -> 503, never a fake answer.
+      operationId: local_generate_v1_offline_local_models_generate_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LocalGenerateRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Local Generate V1 Offline Local Models Generate Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Local Generate
+      tags:
+      - offline
+  /v1/offline/probe:
+    post:
+      description: Force a fresh probe (recovery path is automatic too).
+      operationId: offline_probe_v1_offline_probe_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Offline Probe V1 Offline Probe Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Offline Probe
+      tags:
+      - offline
+  /v1/offline/status:
+    get:
+      description: Current mode; re-probes automatically when the cache goes stale.
+      operationId: offline_status_v1_offline_status_get
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Offline Status V1 Offline Status Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Offline Status
+      tags:
+      - offline
   /v1/ops/balance-alerts:
     get:
       operationId: get_balance_v1_ops_balance_alerts_get

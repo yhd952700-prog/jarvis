@@ -102,8 +102,12 @@ class DesktopController:
     def capture_screenshot(self) -> ActionResult:
         self._gate("wait", {})  # screenshot is read-only; gated only by pause
         data = self._desktop.screenshot()
-        return ActionResult(kind="wait", ok=True, verified=True,
-                            detail={"sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data)})
+        # 371 retest: a screenshot used to return ActionResult(kind="wait")
+        # without logging anything, so the session audit trail had no
+        # record of the read. Log it as its own kind via _done.
+        return self._done("screenshot", {},
+                          {"sha256": hashlib.sha256(data).hexdigest(),
+                           "bytes": len(data)})
     def mouse_move(self, x, y):
         p = {"x": int(x), "y": int(y)}; self._gate("mouse_move", p)
         self._desktop.mouse_move(x, y)

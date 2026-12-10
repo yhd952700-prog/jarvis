@@ -26,7 +26,8 @@
   代码，也不伪造这些文件。合规两文件分两路：THIRD-PARTY-NOTICES.txt 由
   真实生成器按构建 venv 的 dist-info 现算（docs/compliance/ 的已签入快照
   是旧模板，不含现行品牌 lockup，过不了 brand_guard）；sbom-cyclonedx.json
-  取 docs/compliance/ 快照原样入树（sbom_audit 只认 Windows payload）。
+  取 docs/compliance/ 的生成物原样入树（E26：由 scripts/generate_sbom.py
+  用 cyclonedx-bom 从 requirements.txt 真生成；sbom_audit 只认 Windows payload）。
   两路来源都如实记进 probe-manifest。
 * 因此本入口验证的是 **升级包构建（make_release）+ NSIS 交叉编译
   （makensis）的可重现性**，不是 Windows 安装器的可安装性。真安装器仍须
@@ -331,16 +332,18 @@ def _stage_linux_app_tree(app_dir: Path, *, version: str, released_at: str) -> D
     #   已签入快照是旧模板（"Jarvis AI OS · ..."），不含现行品牌 lockup，
     #   过不了 brand_guard，故不能原样入树。只纳入带随包许可证文本的发行包
     #   （生成器硬门禁），另按 DIST_INFO_LICENSE_SOURCES 补齐 3 个已知缺文本包。
-    # - sbom-cyclonedx.json：仍取 docs/compliance/ 已签入快照原样入树
-    #   （sbom_audit 只认 Windows payload 的 runtime/，Linux 上无法现算；
-    #   快照过 brand_guard 的禁词扫描，无 lockup 要求）。
+    # - sbom-cyclonedx.json：取 docs/compliance/ 已签入的生成物原样入树
+    #   （E26：该文件现由 scripts/generate_sbom.py 用 cyclonedx-bom 从
+    #   requirements.txt 真生成，不再是 2026-11-10 的旧快照；sbom_audit
+    #   只认 Windows payload 的 runtime/，Linux 上无法现算；生成物过
+    #   brand_guard 的禁词扫描，无 lockup 要求）。
     stage._copy_tree(stage.LICENSES_DIR, app_dir / "licenses")
     notices_info = _generate_probe_notices(app_dir, stage)
     shutil.copy2(REPO_ROOT / "docs" / "compliance" / "sbom-cyclonedx.json",
                  app_dir / "sbom-cyclonedx.json")
     _log(f"      合规材料 -> THIRD-PARTY-NOTICES.txt（现算，{notices_info['dist_count']} 个发行包；"
          f"排除无文本 {len(notices_info['excluded_no_license_text'])} 个）"
-         " / sbom-cyclonedx.json（docs/compliance/ 快照） / licenses")
+         " / sbom-cyclonedx.json（generate_sbom.py 真生成物） / licenses")
 
     # [5/5] 入口脚本与清单（与 stage_payload.build 相同）。
     stage._write_start_bat(app_dir)
@@ -383,7 +386,7 @@ def _stage_linux_app_tree(app_dir: Path, *, version: str, released_at: str) -> D
             "A1–A13 剪枝 + 导入守卫自检：须在 Windows python.exe 上跑",
             "运行时自检（_validate_runtime）：须 Windows python.exe + tkinter + pywin32",
             "THIRD-PARTY-NOTICES.txt：Linux 探测口径——由构建 venv 的 dist-info 现算（见 notices 段），"
-            "非 Windows payload 实装；sbom-cyclonedx.json：docs/compliance/ 已签入快照原样入树（固定输入）",
+            "非 Windows payload 实装；sbom-cyclonedx.json：docs/compliance/ 生成物原样入树（generate_sbom.py 真生成，固定输入）",
             "合规门禁 sbom_audit.py --check：只认 Windows payload 的 runtime/，Linux 上无法跑",
         ],
     }
@@ -566,7 +569,7 @@ def _build_once(run_dir: Path, *, version: str, released_at: str,
         "--app-root", str(app_dir), "--out", str(release_dir),
         "--version", version, "--released-at", released_at,
         "--notes", (f"Jarvis · 贾维斯 {version}：Linux 可重现验证探测包（"
-                    "探测树，无 runtime/；声明由构建 venv 现算、sbom 为 docs/compliance/ 快照）；"
+                    "探测树，无 runtime/；声明由构建 venv 现算、sbom 为 docs/compliance/ 生成物）；"
                     "不含模型权重、不含任何密钥。"),
     ], env=child_env)
     if proc.returncode != 0:

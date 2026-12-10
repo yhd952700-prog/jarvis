@@ -1,0 +1,1 @@
+{"description":"只读示例外部插件：从包内自带的 greetings.json 查一句问候语，不联网、不写盘外文件。","entrypoint":"main.py","id":"readonly-greetings","name":"Readonly Greetings","network":false,"permissions":["read_own_files"],"tools":[{"description":"按语言代码返回一句问候语（en/zh/ja/fr/de）。","name":"greet"}],"version":"1.0.0"}
