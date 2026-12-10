@@ -44,7 +44,8 @@ body {
 .wb-shell { display: flex; min-height: 100vh; }
 .wb-rail {
   width: 200px; flex: none; display: flex; flex-direction: column;
-  justify-content: space-between; padding: 16px 10px;
+  justify-content: space-between; padding: 16px 10px; position: relative;
+  transition: width .25s ease;
   background: var(--os-panel); border-right: 1px solid var(--os-border);
 }
 .wb-rail-item {
@@ -415,3 +416,20 @@ body.wb-night-dim .wb-page,body.wb-night-dim .wb-rail{background:#fff}
 .wb-offline-banner{background:#FFF4E0;border:1px solid #E8A838;color:#7A4A00;border-radius:8px;padding:8px 12px;margin:8px 0}
 .wb-relay-panel{border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:8px 0;background:var(--card)}
 .wb-mask-note{color:var(--os-text-dim,#5C5C5C)}
+
+/* E5 子批 1（401–425） */
+.wb-rail-resize{position:absolute;top:0;right:0;width:6px;height:100%;cursor:ew-resize;z-index:5}
+.wb-rail-tint-warm .wb-rail{background:#fff8f0}
+.wb-rail-tint-blue .wb-rail{background:#f0f7fc}
+.wb-rail-tools{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:6px 10px}
+.wb-rail-tools select{max-width:110px}
+.wb-rail-notif-dot{color:#b3261e;font-size:12px}
+.wb-unread-badge{background:#b3261e;color:#fff;border-radius:10px;min-width:18px;height:18px;font-size:11px;display:inline-flex;align-items:center;justify-content:center;padding:0 4px;flex:none}
+.wb-bot-online{font-size:11px;color:var(--jarvis-ink-2);flex:none}
+.wb-row-mini{font-size:11px;color:var(--jarvis-ink-2);padding:2px 4px;cursor:pointer;flex:none}
+.wb-group-tools{display:flex;gap:4px;align-items:center;padding:2px 10px;flex-wrap:wrap}
+.wb-group-color{width:12px;height:12px;border-radius:50%;display:inline-block;flex:none}
+.wb-group-color-pick{width:14px;height:14px;border-radius:50%;border:1px solid var(--jarvis-line);padding:0;cursor:pointer}
+.wb-rail-bottom-pinned{border-top:1px solid var(--jarvis-line)}
+.wb-bot-rename{display:flex;gap:6px;padding:6px}
+.wb-bot-rename input{flex:1;min-width:0}
