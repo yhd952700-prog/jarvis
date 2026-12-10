@@ -17,6 +17,7 @@ export const PAGES:PageDef[]=[
  {id:"Butler",title:"管家",loader:()=>import("./Butler")},
  {id:"CapabilityCenter",title:"能力中心",loader:()=>import("./CapabilityCenter")},
  {id:"Files",title:"文件",loader:()=>import("./Files")},
+ {id:"Computers",title:"电脑",loader:()=>import("./Computers")},
  {id:"Knowledge",title:"知识中心",loader:()=>import("./Knowledge")},
  {id:"Members",title:"成员",loader:()=>import("./Members")},
  {id:"MembersPermissions",title:"成员与权限",loader:()=>import("./MembersPermissions")},

@@ -389,3 +389,17 @@ html[data-client='web']:not([data-mode='mobile']) .os-download-link{display:inli
 .wb-msg-text mark{background:#fde68a;color:inherit;border-radius:2px}
 .wb-msg-actions{display:flex;gap:4px;margin-top:4px;opacity:0}
 .wb-msg:hover .wb-msg-actions,.wb-msg:focus-within .wb-msg-actions{opacity:1}
+
+/* E4 子批 2（353–374） */
+.wb-approval-highrisk{border-left:4px solid #B3261E;background:#FDF3F2}
+.wb-cal-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.wb-cal-cell{min-height:64px;border:1px solid var(--line);border-radius:8px;padding:4px 6px;background:var(--card);overflow:hidden}
+.wb-cal-head{min-height:0;text-align:center;font-weight:600;background:var(--bg)}
+.wb-cal-blank{border-color:transparent;background:transparent}
+.wb-cal-item{font-size:12px;line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wb-annot-dialog{max-width:720px}
+.wb-annot-stage{position:relative;cursor:crosshair;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:#eef1f6;min-height:240px}
+.wb-annot-stage img{display:block;width:100%;height:auto}
+.wb-annot-dot{position:absolute;transform:translate(-50%,-50%);width:22px;height:22px;border-radius:50%;background:#E8821E;color:#fff;font-size:12px;line-height:22px;text-align:center;pointer-events:none}
+.wb-annot-dot-new{background:#1E9E50}
+.wb-card-selected{outline:2px solid #E8821E}

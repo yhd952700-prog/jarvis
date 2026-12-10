@@ -85,4 +85,18 @@ export const e4store = {
   /* ---- 成本上限锁死（本地锁标记；额度本身走后端 caps 端点） ---- */
   costCapLocked(): boolean { return read("cost.capLocked", false); },
   setCostCapLocked(v: boolean) { write("cost.capLocked", v); },
+  /* ---- 图片标注（354：按附件路径存，仅本机） ---- */
+  annotations(path: string): { x: number; y: number; text: string }[] {
+    return read(`file.annotations.${path}`, [] as { x: number; y: number; text: string }[]);
+  },
+  setAnnotations(path: string, v: { x: number; y: number; text: string }[]) {
+    write(`file.annotations.${path}`, v);
+  },
+  /* ---- 知识库异步上传任务（368：本机跟踪的 job id 列表） ---- */
+  ingestJobs(): { job_id: string; filename: string; at: number }[] {
+    return read("knowledge.ingestJobs", [] as { job_id: string; filename: string; at: number }[]);
+  },
+  addIngestJob(j: { job_id: string; filename: string; at: number }) {
+    write("knowledge.ingestJobs", [j, ...e4store.ingestJobs().filter((x) => x.job_id !== j.job_id)].slice(0, 20));
+  },
 };
