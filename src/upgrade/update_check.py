@@ -260,7 +260,8 @@ def make_update_check_handler(
             # Deterministic key: a retry or a restart cannot create a duplicate
             # weekly cycle. max_attempts=1: a failed check is recorded, not retried
             # into a notification storm.
-            scheduler.enqueue(
+            # 自调度入队走工作线程（Wave 4 P1(a)），不用同步 enqueue 堵事件循环。
+            await scheduler.enqueue_async(
                 UPDATE_CHECK_JOB,
                 run_at=next_run,
                 job_key=f"{UPDATE_CHECK_KEY_PREFIX}:{next_check_at}",

@@ -120,7 +120,10 @@ async def local_heartbeat(
         {"interval_seconds": interval, "scheduler_owner": scheduler.owner},
     )
     next_run_at = scheduler.now() + timedelta(seconds=interval)
-    scheduler.enqueue(
+    # 自调度入队走工作线程（Wave 4 P1(a)）：同步 enqueue 的 COMMIT 在
+    # 积压库下会堵住网关事件循环。失败时异常照常上抛，由排程器重试/
+    # 死信处理（job_key 幂等，重试不会重复排期），不断链。
+    await scheduler.enqueue_async(
         LOCAL_HEARTBEAT_JOB,
         run_at=next_run_at,
         job_key=f"{HEARTBEAT_KEY_PREFIX}:{next_run_at.isoformat()}",
@@ -171,7 +174,7 @@ async def daily_backup(
             {"reason": str(exc), "scheduler_owner": scheduler.owner},
         )
         next_run_at = next_daily_backup_run(scheduler.now())
-        scheduler.enqueue(
+        await scheduler.enqueue_async(
             DAILY_BACKUP_JOB,
             run_at=next_run_at,
             job_key=_daily_backup_job_key(next_run_at),
@@ -187,7 +190,7 @@ async def daily_backup(
     # 且正在跑的作业行还是 running 状态 —— 用墙钟会在测试里算回当天
     # 03:00，与当前作业的 job_key 撞车、入队被去重掉。
     next_run_at = next_daily_backup_run(scheduler.now())
-    scheduler.enqueue(
+    await scheduler.enqueue_async(
         DAILY_BACKUP_JOB,
         run_at=next_run_at,
         job_key=_daily_backup_job_key(next_run_at),
@@ -230,7 +233,7 @@ async def retention_daily(
     这里刻意反过来——清理失败靠排程器重试，次日链不能断）。
     """
     next_run_at = next_daily_retention_run(scheduler.now())
-    scheduler.enqueue(
+    await scheduler.enqueue_async(
         RETENTION_JOB,
         run_at=next_run_at,
         job_key=_retention_job_key(next_run_at),
@@ -309,7 +312,7 @@ async def email_poll(
         },
     )
     next_run_at = scheduler.now() + timedelta(seconds=interval)
-    scheduler.enqueue(
+    await scheduler.enqueue_async(
         EMAIL_POLL_JOB,
         run_at=next_run_at,
         job_key=f"{EMAIL_POLL_KEY_PREFIX}:{next_run_at.isoformat()}",
@@ -369,7 +372,7 @@ async def bot_patrol(
         },
     )
     next_run_at = scheduler.now() + timedelta(seconds=interval)
-    scheduler.enqueue(
+    await scheduler.enqueue_async(
         BOT_PATROL_JOB,
         run_at=next_run_at,
         job_key=f"{BOT_PATROL_KEY_PREFIX}:{next_run_at.isoformat()}",
@@ -428,7 +431,9 @@ async def routine_fire(
     )
     routine = store.get_routine(str(routine_id))
     if routine is not None and routine.get("trigger_type") == TRIGGER_SCHEDULE:
-        enqueue_routine_fire(scheduler, routine)
+        # enqueue_routine_fire 是同步 SQLite 写，走工作线程（Wave 4 P1(a)）；
+        # 它内部已吞掉入队失败（返回 None、不阻断），播种会补排。
+        await asyncio.to_thread(enqueue_routine_fire, scheduler, routine)
     return result
 
 
@@ -498,7 +503,7 @@ async def routine_triggers_poll(
         },
     )
     next_run_at = scheduler.now() + timedelta(seconds=interval)
-    scheduler.enqueue(
+    await scheduler.enqueue_async(
         ROUTINE_TRIGGERS_JOB,
         run_at=next_run_at,
         job_key=f"{ROUTINE_TRIGGERS_KEY_PREFIX}:{next_run_at.isoformat()}",
