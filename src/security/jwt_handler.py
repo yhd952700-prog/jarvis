@@ -735,6 +735,8 @@ class JWTHandler:
             subject=subject,
             token_type=TokenType.REFRESH,
             scopes=scopes,
+            roles=roles,
+            permissions=permissions,
             ttl=self.refresh_ttl,
             # 刷新令牌继承 access 的 metadata（kind / scope / client /
             # account_epoch 等），再补上本次 access 的 jti。旧代码这里只写
@@ -745,6 +747,15 @@ class JWTHandler:
             # 「创建时保留」而非「刷新流重查身份库」：jwt 层不依赖身份库，
             # 刷新链自带 metadata 即可无限续期且语义不变；access_jti 后写，
             # 调用方 metadata 里即使有同名键也被本次值覆盖。
+            #
+            # 加强验收补（Hughes 2026-12-10 06:21 PST）：roles/permissions
+            # 同样写进 refresh——登录路径（auth._issue_token_pair）本就
+            # 直接给 refresh 带 roles/permissions；旧 create_token_pair 只
+            # 给 access 写、不给 refresh 写，刷新链第二轮即丢 roles，
+            # _is_admin_claim 翻转为 False、管理员在两次刷新后失权。
+            # refresh 令牌不能当 access 用（validate_access_token 按类型
+            # 拒绝），写进 refresh 的 roles 只在刷新时传回新 access，
+            # 不扩大任何令牌的实际权限面。
             metadata={**(metadata or {}), "access_jti": access_payload.jti},
             device_id=device_id,
             session_id=session_id,

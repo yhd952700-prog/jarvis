@@ -595,15 +595,27 @@ class TestTheConsoleContractStaysInStep:
         # os 世代的 lib/policyClient.ts 已随 consoleos 线删除；写路径现为
         # Approvals.tsx 内联调用。Mirrors test_request_model_has_no_approver_field
         # on the client side: the panel must not offer a field the backend
-        # would have to distrust — decide() 与 applyRules() 的请求体是空
+        # would have to distrust — decide() 只发 comment、applyRules() 的请求体是空
         # JSON，revokeRule() 是无体 DELETE，主体只来自 token。
+        #
+        # 协调员裁定 W4M-2（2026-12-10，Wave 4 P1 加强验收邻域回归）：
+        # 本测试在基底 aaac423b 上同样失败（同断言、同行号），属既存失败，
+        # 与 P1 修复无关。根因是测试口径滞后：Wave 3 B 线 9d36a74f（E4 子批 2）
+        # 起 decide() 即发 {comment}（拒绝须写原因），后端
+        # src/gateway/approvals.py:156 接受 comment 字段并由
+        # approvals_center.py 记入审批记录——comment 是合法后端字段，
+        # 不是“后端不得不 distrust 的字段”。测试原断言“decide() 必须发空体”
+        # 已与产品行为脱节，按现行设计更新本测试（仅测试，不动产品代码）。
         approvals_src = (
             REPO_ROOT / "console-src" / "src" / "pages" / "Approvals.tsx"
         ).read_text(encoding="utf-8")
         lines = approvals_src.splitlines()
         decide = next(line for line in lines if "async function decide(" in line)
-        assert "body:JSON.stringify({})" in decide, (
-            "decide() must post an empty body -- the subject comes from the token only"
+        assert "body:JSON.stringify({comment:comment||\"\"})" in decide, (
+            "decide() must post only the comment -- the subject comes from the token only"
+        )
+        assert "principal" not in decide and "approver" not in decide, (
+            "decide() must not offer a principal/approver field"
         )
         apply_rules = next(
             line for line in lines if "async function applyRules(" in line
