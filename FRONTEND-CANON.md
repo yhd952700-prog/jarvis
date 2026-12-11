@@ -144,6 +144,13 @@
 - **签章**：随变更重签（65 文件，指纹 `d7a9984283afe61d97e1e48aa11cfb5c3767250d0529d12d3e54239f184d92ce`，原 P2(c) `1e5499456070593766548323a136258575413b51a36ac4bb94bfbb77908bdb59`）；`api_contract=1`、`frontend_version=0.6.0-a3` 沿用原值，只刷新指纹/`built_at`（2026-12-11T01:14:53Z）。文件数 65 不变。
 - **验证**：护栏 5/5、OpenAPI 验证（见 `w4-frontend-openapi-p2d.log`，742 paths 0 幽灵/0 缺失）、i18n 覆盖 0/0/0、对比度 27/27、tsc --noEmit 0 错、npm test 6 pass；端到端探针（`w4-p2d-probe.log`，rc=0）6/6 PASS：锁前在 `#/p/Reminders`、API 锁屏 200、锁屏出现、解锁后锁屏消失、hash 回 `#/p/workbench`、工作台已渲染，零 pageerror。
 
+### 2026-12-10 · FULLMARKS Step2 Wave 4 B 线 P2(e)① EN 浮钮经典态遮挡右栏页签
+
+- **来源**：Wave 3 结转 P2(e)①（Wave 3 期末报告 (f)；前端 NOTES ⑦①：经典态右上角 fixed 的 EN 开关盖住右栏顶栏第三个页签右缘，显示为「未来…」；W2 经典截图 `w2-r1-desktop-bots-created.png` 同症；根因：R5 Fix-C 的 `right:340px` 左移只在未来态 `body.jf-on` 生效，经典态未覆盖）。工作克隆 `YHD-s3-step2-wave4-e5`，分支 `jarvis-w4-e5`，基底 P2(d) 提交 `e903feb7`。
+- **变更**：`console/theme/jarvis-i18n.js`——R5 Fix-C 规则去 `jf-on` 限定（`body.jf-on:has(.wb-shell)` → `body:has(.wb-shell)`），`right:340px` 两态同治；登录页与子页面（无 `.wb-shell`）保持右上角不动。后端无改动。自纠：首版重建曾因注释提前闭合 `*/` 致整脚本 `SyntaxError: Unexpected number`（探针 `sw null` + 2 pageerror 抓获，未提交），已订正并 `node --check` 通过后重建；教训：改主题 JS 后须 `node --check`（tsc/npm 不覆盖主题资产）。P2(e)②（未来舞台吉祥物与聊天卡重叠）未做：修法须选新宽度（缩聊天列 / 移舞台 / 缩 HUD），属布局裁定，Wave 3 已记“留待协调员裁定”，本轮只实测记录、不自行定宽。
+- **签章**：随变更重签（65 文件，指纹 `39ca00fb6a8eaf79585d74819d23cb5f4f9ecfc4398c6b8c923d2317b402f31b`，原 P2(d) `d7a9984283afe61d97e1e48aa11cfb5c3767250d0529d12d3e54239f184d92ce`）；`api_contract=1`、`frontend_version=0.6.0-a3` 沿用原值，只刷新指纹/`built_at`（2026-12-11T01:44:31Z）。文件数 65 不变。注：首版重建指纹 `15a828bbf938f3d943f3e4a67a5c551cf4cd15d9326547ecadc15a4feea78ec2` 为带破损注释版，已作废、未提交。
+- **验证**：护栏 5/5、OpenAPI 验证（见 `w4-frontend-openapi-p2e.log`，742 paths 0 幽灵/0 缺失）、i18n 覆盖 0/0/0、对比度 27/27、tsc --noEmit 0 错、npm test 6 pass、dist `node --check` 通过；端到端探针（`w4-p2e5-probe-postfix.log`，rc=0）：修前实测经典态交叠 `#jf-switch` 988px²、经典钮 725px²、未来钮 175px²（`w4-p2e5-probe.log`，首载无重载路径，Bot 选中后 `#jf-tabs` 在位）；修后开关移至 x1062（`right:340px`）、六项交叠全 0、零 pageerror，截图 `p2e5-classic-bot.png` 目检数据/我的空间/未来/经典四钮全露。P2(e)②仍重叠待裁定：未来态吉祥物框 562–906 与聊天卡 317–619 交叠 24339px²（与 `.wb-main` 35014px²），见 `p2e2-future.png`。
+
 ### 2026-12-10 · FULLMARKS Step2 Wave 3 B 线收口重建 · P1-1 + E4 + i18n 补齐 + 主题对比度修复
 
 - **来源**：Wave 3 B 线（工作克隆 `YHD-s3-step2-wave3-frontend`，分支 `jarvis-w3-frontend`，rebase 到 Wave 3 整合线 `78d77731` 后的收口重建；主线独立复核发现 i18n 集成缺口与未来主题对比度 2 对不达标，主线补齐后统一重建重签）。

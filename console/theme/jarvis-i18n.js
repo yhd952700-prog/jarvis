@@ -1277,12 +1277,16 @@
          （数据 / 我的空间页签）会被右上角 fixed 开关盖住右缘；桌面
          宽度下把开关左移到面板左侧，登录页与子页面（无 .wb-shell）
          保持右上角不动。
+         Wave 4 P2(e) ①：经典态右栏同样 324px 几何，EN 开关盖住
+         未来/经典切换钮（p2e5 实测交叠 #jf-switch 988px²、
+         经典钮 725px²、未来钮 175px²；W2 截图同症）——规则去
+         jf-on 限定，两态同治。
          Wave 2 (P1-10)：浮动开关 z-index 由 9999 降为 30——它在登录/
          首启时创建后一直留在右上角（R1 G6），工作台上会盖住抽屉
          （z-60）、弹窗（z-50）、移动端详情（z-40）的关闭按钮，
          实测盖住审批抽屉 × 致其无法点关；30 仍高于页面常规内容，
          登录页无上述浮层故可见性不受影响。 */
-      "@media (min-width:1100px){body.jf-on:has(.wb-shell) .ji18n-switch-login{right:340px}}";
+      "@media (min-width:1100px){body:has(.wb-shell) .ji18n-switch-login{right:340px}}";
     document.head.appendChild(st);
   }
   function ensureSwitch() {
