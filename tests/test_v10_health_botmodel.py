@@ -277,9 +277,11 @@ def test_chat_falls_back_to_bot_model(client, admin_headers, monkeypatch):
     import src.gateway.chat as chat_module
 
     captured = _fake_assistant(monkeypatch)
+    # E24/E11: 调用方须是 Bot 归属账号（g4-admin 创建）——跨账号回退
+    # 已删除，他人 Bot 行不可见，模型回落只对归属/子树内调用方生效。
     assistant = chat_module._assistant_for(
         chat_module.ChatRequest(message="hi", session_id="workbench-g4-bot"),
-        "g4-principal",
+        "g4-admin",
     )
     assert assistant is not None
     assert captured["model_id"] == model_id
