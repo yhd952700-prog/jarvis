@@ -22,6 +22,7 @@ export const PAGES:PageDef[]=[
  {id:"Members",title:"成员",loader:()=>import("./Members")},
  {id:"MembersPermissions",title:"成员与权限",loader:()=>import("./MembersPermissions")},
  {id:"SharedThreads",title:"共享话题",loader:()=>import("./SharedThreads")},
+ {id:"Support",title:"反馈与支持",loader:()=>import("./Support")},
  {id:"Memory",title:"记忆",loader:()=>import("./Memory")},
  {id:"ModelManager",title:"模型管理",loader:()=>import("./ModelManager")},
  {id:"MyAccountSecurity",title:"我的账号与安全",loader:()=>import("./MyAccountSecurity")},

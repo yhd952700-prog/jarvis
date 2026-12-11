@@ -3609,6 +3609,10 @@ def get_app() -> FastAPI:
     from .licensing_api import router as _licensing_router
 
     app.include_router(_licensing_router, dependencies=[Depends(_require_human)])
+    # E20 支持通道：反馈提交 + 工单创建/查询/关闭（不建公开社区）。
+    from .support_api import router as _support_router
+
+    app.include_router(_support_router, dependencies=[Depends(_require_human)])
     app.include_router(
         _build_verification_router(_workflow_viewer),
         dependencies=[Depends(_require_human)],
