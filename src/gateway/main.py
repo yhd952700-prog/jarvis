@@ -3935,6 +3935,17 @@ def get_app() -> FastAPI:
     app.include_router(org_knowledge_router, dependencies=[Depends(_require_human)])
     _startup_mark("路由：org export（E11 §5 授权）完成")
 
+    # E11 五项（Wave 5 D 线）：账号注销、按条目/时间点恢复、传输预告、
+    # 第三方告知/服务商吊销/Key 吊销发现、自定义端点登记视图。
+    from .e11_capabilities import accounts_router as e11_accounts_router
+    from .e11_capabilities import connection_router as e11_connection_router
+    from .e11_capabilities import privacy_router as e11_privacy_router
+
+    app.include_router(e11_accounts_router, dependencies=[Depends(_require_human)])
+    app.include_router(e11_privacy_router, dependencies=[Depends(_require_human)])
+    app.include_router(e11_connection_router, dependencies=[Depends(_require_human)])
+    _startup_mark("路由：e11 capabilities（五项）完成")
+
     # S3-4 数据可携带补齐：Owner 一键导出四类（记忆/文件/Bot 配置/台账）
     # 开放格式 ZIP，端点内 require_owner 收口 + 凭据哨兵 fail-closed。
     from .portable_export import router as portable_export_router

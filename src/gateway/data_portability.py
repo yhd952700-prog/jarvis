@@ -309,6 +309,88 @@ def _goals_markdown(goals: List[Dict[str, Any]]) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
+def collect_decisions(principal: str) -> List[Dict[str, Any]]:
+    """决定规则（E11 导出补齐）：只导本人规则。"""
+    try:
+        from .account_memory import list_decisions
+
+        return list_decisions(principal)
+    except Exception:  # noqa: BLE001 - 规则库损坏不应让整包导出失败
+        return []
+
+
+def collect_bots(context: AccountContext) -> List[Dict[str, Any]]:
+    """工作台 Bot（E11 导出补齐）：只导本人 Bot 配置，不含凭据/头像二进制。"""
+    try:
+        from src.workbench.store import get_workbench_store
+
+        bots = get_workbench_store().list_bots([context.principal])
+    except Exception:  # noqa: BLE001
+        return []
+    cleaned: List[Dict[str, Any]] = []
+    for bot in bots:
+        if not isinstance(bot, dict):
+            continue
+        owner = str(bot.get("owner_account_id") or bot.get("owner") or "")
+        if owner and owner != context.principal:
+            continue
+        cleaned.append({
+            key: value for key, value in bot.items()
+            if key not in ("avatar", "avatar_data", "last_message")
+            and "key" not in key.lower()
+            and "token" not in key.lower()
+            and "secret" not in key.lower()
+        })
+    return cleaned
+
+
+def collect_enterprise_knowledge(
+    context: AccountContext,
+) -> List[Dict[str, Any]]:
+    """企业知识库（E11 导出补齐）：只导本人上传的文档全文。
+
+    团队/企业可见的他人文档不借个人导出带走（共享须走 §5 授权）。
+    """
+    try:
+        from src.ai.knowledge import service as enterprise_service
+        from src.ai.knowledge.service import Viewer
+
+        viewer = Viewer(
+            principal=context.principal,
+            subtree=(context.principal,),
+            is_root=False,
+        )
+        documents: List[Dict[str, Any]] = []
+        offset = 0
+        while True:
+            page = enterprise_service.list_documents(
+                viewer, limit=200, offset=offset
+            )
+            rows = page.get("documents") or []
+            total = int(page.get("total") or 0)
+            for row in rows:
+                if str(row.get("owner_account_id") or "") != context.principal:
+                    continue
+                detail = enterprise_service.get_document(
+                    viewer, str(row.get("id") or ""), include_text=True
+                )
+                documents.append({
+                    "document_id": str(row.get("id") or ""),
+                    "title": str(row.get("title") or ""),
+                    "owner_account_id": context.principal,
+                    "visibility": row.get("visibility"),
+                    "category_path": row.get("category_path") or [],
+                    "source_type": row.get("source_type") or "",
+                    "text": str(detail.get("text") or ""),
+                })
+            offset += len(rows)
+            if not rows or offset >= total:
+                break
+        return documents
+    except Exception:  # noqa: BLE001 - 企业库未启用不应让整包导出失败
+        return []
+
+
 def collect_usage(principal: str) -> Dict[str, Any]:
     from .account_usage import usage_summary
 
@@ -860,6 +942,10 @@ def build_export_archive(
     memories = collect_memories(principal)
     goals = collect_goals(context)
     employees = collect_employees(context)
+    decisions = collect_decisions(principal)
+    bots = collect_bots(context)
+    enterprise_knowledge = collect_enterprise_knowledge(context)
+    archived_goals = sum(1 for g in goals if g.get("archived"))
     usage = collect_usage(principal)
     knowledge: List[Dict[str, Any]] = []
     knowledge_status = "ok"
@@ -975,7 +1061,11 @@ def build_export_archive(
             "conversations": conversation_manifest,
             "memories": len(memories),
             "goals": len(goals),
+            "archived_goals": archived_goals,
             "employees": len(employees),
+            "decisions": len(decisions),
+            "bots": len(bots),
+            "enterprise_knowledge": len(enterprise_knowledge),
             "knowledge": len(knowledge),
             "knowledge_status": knowledge_status,
             "usage_calls": usage.get("calls", 0),
@@ -1128,6 +1218,22 @@ def build_export_archive(
         )
         archive.writestr("goals.md", _goals_markdown(goals).encode("utf-8"))
         archive.writestr("employees.json", _json_bytes({"employees": employees}))
+        archive.writestr(
+            "decisions.json",
+            _json_bytes({"format": "jarvis.decisions.export.v1",
+                         "principal": principal, "decisions": decisions}),
+        )
+        archive.writestr(
+            "bots.json",
+            _json_bytes({"format": "jarvis.bots.export.v1",
+                         "principal": principal, "bots": bots}),
+        )
+        archive.writestr(
+            "enterprise-knowledge.json",
+            _json_bytes({"format": "jarvis.enterprise-knowledge.export.v1",
+                         "principal": principal,
+                         "documents": enterprise_knowledge}),
+        )
         archive.writestr("employees.md", _employees_markdown(employees).encode("utf-8"))
         archive.writestr(
             "knowledge.json",
@@ -1154,7 +1260,11 @@ def build_export_archive(
             "conversations": conversation_manifest["messages"],
             "memories": len(memories),
             "goals": len(goals),
+            "archived_goals": archived_goals,
             "employees": len(employees),
+            "decisions": len(decisions),
+            "bots": len(bots),
+            "enterprise_knowledge": len(enterprise_knowledge),
             "knowledge": len(knowledge),
             "files": file_manifest["files"],
             "skipped_credentials": len(file_manifest.get("skipped_credentials") or []),

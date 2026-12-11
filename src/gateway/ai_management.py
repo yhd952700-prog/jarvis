@@ -1333,6 +1333,20 @@ class AIStateManager:
             for entry in self._iter_archived_entries():
                 summary = self._goal_summary(entry)
                 self._archived_summaries.setdefault(str(entry["goal_id"]), summary)
+        # W4M-10/E11 归档目标：旧归档索引没有 owner_explicit 时，从全量
+        # 分片的原始条目判定显式归属（不猜测）；判定不了即 False，
+        # 导出不带、擦除不删。只在首次加载时扫一遍并缓存。
+        if any(
+            "owner_explicit" not in summary
+            for summary in self._archived_summaries.values()
+        ):
+            explicit_by_id = {
+                str(entry["goal_id"]): bool(explicit_owner_of_entry(entry))
+                for entry in self._iter_archived_entries()
+            }
+            for goal_id, summary in self._archived_summaries.items():
+                if "owner_explicit" not in summary:
+                    summary["owner_explicit"] = explicit_by_id.get(goal_id, False)
         self._archived_summaries_loaded = True
         return self._archived_summaries
 
