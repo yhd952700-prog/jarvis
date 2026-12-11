@@ -54,6 +54,13 @@
 
 ## 4. dist 变更账（护栏 4 留痕）
 
+### 2026-12-11 · FULLMARKS Step2 Wave 6 合线准备 · 三线统一重建重签
+
+- **来源**：Wave 6 合线准备克隆 `YHD-s3-step2-wave6-merge`，分支 `jarvis-w6-merge`，基底 Wave 5 合线准备尖 `b430b4e4`；按 A（E10 `472cd323`）→ B（E24 `2ade45d3`）→ D（挂账补测 `f97a5dea`）顺序保留历史合并，C 线 E27 无提交不合。候选分支，未合入 `jarvis-step2-wave4`，合线前报主线独立复核。
+- **变更**：A 线无 console 改动；B 线新增品牌 `favicon.svg`（`console-src/public/` + `console/`，stage.mjs 拷贝清单同步）；D 线 Routines 500 回执常驻 + Workbench 打开电脑 hash 大小写修复（见下条 D 线条目）。合并冲突仅 `console/console-contract.json` 一处，按铁律丢弃取 HEAD 版；随后 `console-src/scripts/stage.mjs`（cwd console-src/）统一重建 + rsync promote（排除 console-contract.json）+ build_stamp 重签一次，绝不手工合并哈希资产。重建产物与合并树逐文件一致（哈希名与 D 线构建相同），sw.js VERSION=W6-20261211、预缓存 41 assets 与真实产物对齐，node --check 通过。
+- **签章**：随变更重签（文件数与指纹见合线准备报告）；`api_contract=1`、`frontend_version=0.6.0-a3` 沿用原值，只刷新指纹/文件数/`built_at`。
+- **验证**：见 Wave 6 合线准备报告（六门禁/目标回归/运行时抽验；497/498/500 已闭环、449 未验证继续挂账，未验证项如实登记，不写 PASS）。
+
 ### 2026-12-11 · FULLMARKS Step2 Wave 6 D 线挂账补测 · 500 回执 + 打开电脑 hash 修复
 
 - **来源**：Wave 6 D 线克隆 `YHD-s3-step2-wave6-retest`，分支 `jarvis-w6-retest`，基底 Wave 5 合线准备尖 `b430b4e4`。497/498 DOM 定性为脚本断言范围/行 locator 歧义（列表过滤正确，整页 inner_text 被月历与串联选项污染），无产品改动；500 与 Workbench hash 为产品缺陷。
