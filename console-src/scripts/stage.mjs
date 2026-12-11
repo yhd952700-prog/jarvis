@@ -7,6 +7,6 @@ mkdirSync(next,{recursive:true});
 execSync('npm run build',{stdio:'inherit'});
 mkdirSync(next+'/theme',{recursive:true});
 cpSync(cons+'/theme',next+'/theme',{recursive:true});
-for(const f of ['manifest.webmanifest','sw.js','apple-touch-icon.png','icon-192.png','icon-512.png','icon-512-maskable.png','pwa-shot-narrow.png','pwa-shot-wide.png']) if(existsSync(cons+'/'+f)) cpSync(cons+'/'+f,next+'/'+f);
+for(const f of ['manifest.webmanifest','sw.js','favicon.svg','apple-touch-icon.png','icon-192.png','icon-512.png','icon-512-maskable.png','pwa-shot-narrow.png','pwa-shot-wide.png']) if(existsSync(cons+'/'+f)) cpSync(cons+'/'+f,next+'/'+f);
 for(const f of readdirSync(cons)) if(f.startsWith('splash-')) cpSync(cons+'/'+f,next+'/'+f);
 console.log('staged console-next/');
