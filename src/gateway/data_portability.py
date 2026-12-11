@@ -437,16 +437,102 @@ def export_knowledge(
                     "source": str(row.get("source") or ""),
                     "chunks": len(chunks),
                     "text": text,
+                    # §5 第 4 条：保留原始所有者；自有文档授权记录为空。
+                    "owner_account_id": context.principal,
+                    "authorization": None,
                 }
             )
         offset += len(rows)
         if not rows or offset >= total:
             break
+    # §5 第 4 条：经原所有者明确授权的共享文档。授权在导出时由服务端
+    # 检查（active_grants_for 只返回未撤销、未过期的授权）；逐篇保留
+    # 原始所有者、来源与授权记录。无授权的他人文档绝不进入个人导出。
+    shared_count = 0
+    authorization_sources: List[Dict[str, Any]] = []
+    if not context.standalone:
+        from src.knowledge.documents import KnowledgeScope
+
+        from .export_authorization import (
+            SCOPE_KNOWLEDGE_DOCUMENT,
+            active_grants_for,
+        )
+
+        seen = {
+            (str(d.get("owner_account_id") or ""), str(d.get("document_id") or ""))
+            for d in documents
+        }
+        for grant in active_grants_for(context.principal):
+            owner = str(grant.get("owner") or "")
+            if not owner or owner == context.principal:
+                continue
+            owner_scope = KnowledgeScope(
+                principal=owner, owners=(owner,),
+                include_unowned=False, owns_legacy=False,
+            )
+            wanted = str(grant.get("document_id") or "")
+            offset = 0
+            grant_docs = 0
+            while True:
+                page = service.list_documents(
+                    limit=200, offset=offset, scope=owner_scope
+                )
+                rows = page.get("documents") or []
+                total = int(page.get("total") or 0)
+                for row in rows:
+                    document_id = str(row.get("document_id") or "")
+                    if not document_id:
+                        continue
+                    bare_id = _strip_owner_prefix(document_id, owner)
+                    if (
+                        grant.get("scope_type") == SCOPE_KNOWLEDGE_DOCUMENT
+                        and wanted not in (document_id, bare_id)
+                    ):
+                        continue
+                    if (owner, bare_id) in seen:
+                        continue
+                    chunks = service.document_chunks(
+                        document_id, scope=owner_scope
+                    ).get("chunks") or []
+                    texts = [str(c.get("text") or "") for c in chunks]
+                    documents.append({
+                        "document_id": bare_id,
+                        "title": str(row.get("title") or ""),
+                        "source": str(row.get("source") or ""),
+                        "chunks": len(chunks),
+                        "text": "\n\n".join(p for p in texts if p.strip()),
+                        "owner_account_id": owner,
+                        "authorization": {
+                            "grant_id": grant.get("grant_id"),
+                            "granted_by": owner,
+                            "grantee": context.principal,
+                            "scope_type": grant.get("scope_type"),
+                            "granted_at": grant.get("created_at"),
+                            "expires_at": grant.get("expires_at") or None,
+                        },
+                    })
+                    seen.add((owner, bare_id))
+                    shared_count += 1
+                    grant_docs += 1
+                offset += len(rows)
+                if not rows or offset >= total:
+                    break
+            authorization_sources.append({
+                "grant_id": grant.get("grant_id"),
+                "owner": owner,
+                "scope_type": grant.get("scope_type"),
+                "document_id": wanted or None,
+                "granted_at": grant.get("created_at"),
+                "expires_at": grant.get("expires_at") or None,
+                "documents_exported": grant_docs,
+            })
     # 本次导出实际使用的知识库范围（清单 scope 段据此生成，非写死断言）。
     return documents, {
         "documents": len(documents),
         "owners": list(scope.owners or []),
         "include_unowned": bool(scope.include_unowned),
+        "shared_documents": shared_count,
+        "authorization_sources": authorization_sources,
     }
 
 
@@ -456,6 +542,13 @@ def _knowledge_markdown(doc: Dict[str, Any]) -> str:
         "",
         f"- 文档 id：{doc.get('document_id') or ''}",
         f"- 来源：{doc.get('source') or ''}",
+        f"- 原始所有者：{doc.get('owner_account_id') or ''}",
+        *(
+            [f"- 导出授权：{doc['authorization'].get('granted_by')} 于 "
+             f"{doc['authorization'].get('granted_at')} 授予"
+             f"（授权 id {doc['authorization'].get('grant_id')}）"]
+            if doc.get("authorization") else []
+        ),
         f"- 分块数：{doc.get('chunks') or 0}",
         f"- 导出时间（UTC）：{_now_iso()}",
         "",
@@ -741,6 +834,17 @@ def _export_contains_foreign_data(
         doc_id = str(doc.get("document_id") or "")
         if any(doc_id.startswith(prefix) for prefix in foreign_prefixes):
             return True
+        # §5 第 4 条：他人文档只有带有效授权记录（授权方=原始所有者、
+        # 被授权方=本人）才不算"他人数据混入"；无授权即 tripwire。
+        doc_owner = str(doc.get("owner_account_id") or "")
+        if doc_owner and doc_owner != own:
+            auth = doc.get("authorization") or {}
+            if not (
+                auth.get("grant_id")
+                and str(auth.get("granted_by") or "") == doc_owner
+                and str(auth.get("grantee") or "") == own
+            ):
+                return True
     return False
 
 
@@ -800,6 +904,52 @@ def build_export_archive(
     if not include_files:
         not_included.append("工作区产物（本次导出未选择包含，include_files=false）")
 
+    # §5 第 8 条余项：逐项排除记录（类别/原因/计数）。计数只给不泄露
+    # 无权内容的类别：凭据/超限等本机跳过项给实数；他人数据与无归属
+    # 内容不枚举、不计数（count=null），只写排除原因，避免清单反成
+    # 探知他人数据规模的通道。授权来源取本次实际生效的授权记录。
+    exclusions: List[Dict[str, Any]] = [
+        {
+            "category": "other_accounts",
+            "reason": "他人账号的会话/记忆/目标/员工/知识库/文件不进个人导出；"
+                      "共享知识库仅在原所有者明确授权时按授权记录纳入",
+            "count": None,
+        },
+        {
+            "category": "unassigned",
+            "reason": "无明确所有者的内容进待归属处置，不进任何账号的导出包",
+            "count": None,
+        },
+        {
+            "category": "credentials",
+            "reason": "模型 Key/登录令牌/恢复码与疑似凭据文件一律排除",
+            "count": len(file_manifest.get("skipped_credentials") or []),
+        },
+    ]
+    _skip_reason_counts: Dict[str, int] = {}
+    for item in file_manifest.get("skipped_reasons") or []:
+        reason = str(item.get("reason") or "unknown")
+        if reason == "credential-like-name":
+            continue
+        _skip_reason_counts[reason] = _skip_reason_counts.get(reason, 0) + 1
+    for reason, count in sorted(_skip_reason_counts.items()):
+        exclusions.append({
+            "category": "workspace_files", "reason": reason, "count": count,
+        })
+    if not include_files:
+        exclusions.append({
+            "category": "workspace_files",
+            "reason": "include_files=false（本次导出未选择包含工作区产物）",
+            "count": None,
+        })
+    if knowledge_status != "ok":
+        exclusions.append({
+            "category": "knowledge",
+            "reason": "知识库本次不可用，未包含",
+            "count": None,
+        })
+    authorization_sources = knowledge_manifest.get("authorization_sources") or []
+
     manifest = {
         "format": "jarvis.personal-data.export.v1",
         "exported_at": _now_iso(),
@@ -850,6 +1000,9 @@ def build_export_archive(
             "这个 ZIP 只用于阅读与回导记忆/知识库。"
         ),
         "not_included": not_included,
+        # §5 第 4/8 条：本次实际生效的共享授权来源与逐项排除记录。
+        "authorization_sources": authorization_sources,
+        "exclusions": exclusions,
     }
 
     readme = "\n".join([

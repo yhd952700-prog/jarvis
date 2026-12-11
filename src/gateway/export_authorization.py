@@ -1,0 +1,252 @@
+"""共享知识库导出授权（E11 §5 第 4 条，Wave 5 D 线）。
+
+规则：共享知识库只有在**原所有者明确授予导出权限**后，被授权方才能
+在自己的个人导出里带走；导出文档保留原始所有者、来源与授权记录；
+授权在**导出时由服务端检查**（过期/已撤销的授权不生效），不靠界面隐藏。
+
+本模块只存授权记录，不存文档内容：
+``knowledge_export_grants(id, owner, grantee, scope_type, document_id,
+created_at, expires_at, revoked_at, note)``。
+``scope_type`` 为 ``knowledge_all``（该所有者全部知识库文档）或
+``knowledge_document``（单篇，document_id 为所有者侧原始 id）。
+授权只能由所有者本人创建/撤销；被授权方只能查看自己收到的授权。
+"""
+from __future__ import annotations
+
+import logging
+import os
+import sqlite3
+import uuid
+from datetime import datetime, timedelta, timezone
+from typing import Any, Dict, List, Optional
+
+from ..common.data_paths import resolve_store_path
+from ..kernels.identity import get_identity_manager
+
+logger = logging.getLogger(__name__)
+
+_ENV_DB = "JARVIS_EXPORT_AUTH_DB"
+
+SCOPE_KNOWLEDGE_ALL = "knowledge_all"
+SCOPE_KNOWLEDGE_DOCUMENT = "knowledge_document"
+GRANT_SCOPES = (SCOPE_KNOWLEDGE_ALL, SCOPE_KNOWLEDGE_DOCUMENT)
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS knowledge_export_grants (
+    id          TEXT PRIMARY KEY,
+    owner       TEXT NOT NULL,
+    grantee     TEXT NOT NULL,
+    scope_type  TEXT NOT NULL,
+    document_id TEXT NOT NULL DEFAULT '',
+    created_at  TEXT NOT NULL,
+    expires_at  TEXT NOT NULL DEFAULT '',
+    revoked_at  TEXT NOT NULL DEFAULT '',
+    note        TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_grants_grantee
+    ON knowledge_export_grants(grantee, revoked_at);
+CREATE INDEX IF NOT EXISTS idx_grants_owner
+    ON knowledge_export_grants(owner, revoked_at);
+"""
+
+
+def db_path() -> str:
+    return resolve_store_path(
+        "export_authorization.sqlite3",
+        os.path.join("data", "export_authorization.sqlite3"),
+        env_var=_ENV_DB,
+        workspace=True,
+    )
+
+
+def _connect() -> sqlite3.Connection:
+    path = db_path()
+    parent = os.path.dirname(os.path.abspath(path))
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    connection = sqlite3.connect(path, timeout=10)
+    connection.row_factory = sqlite3.Row
+    connection.executescript(_SCHEMA)
+    connection.commit()
+    return connection
+
+
+def _now() -> datetime:
+    from src._time import utc_now
+
+    return utc_now()
+
+
+def _row_to_grant(row: sqlite3.Row) -> Dict[str, Any]:
+    return {
+        "grant_id": row["id"],
+        "owner": row["owner"],
+        "grantee": row["grantee"],
+        "scope_type": row["scope_type"],
+        "document_id": row["document_id"],
+        "created_at": row["created_at"],
+        "expires_at": row["expires_at"],
+        "revoked_at": row["revoked_at"],
+        "note": row["note"],
+    }
+
+
+def _is_active(grant: Dict[str, Any], now: Optional[datetime] = None) -> bool:
+    if grant.get("revoked_at"):
+        return False
+    expires = str(grant.get("expires_at") or "").strip()
+    if expires:
+        try:
+            expiry = datetime.fromisoformat(expires.replace("Z", "+00:00"))
+        except ValueError:
+            return False
+        if expiry.tzinfo is None:
+            expiry = expiry.replace(tzinfo=timezone.utc)
+        current = now or _now()
+        if current.tzinfo is None:
+            current = current.replace(tzinfo=timezone.utc)
+        if expiry <= current:
+            return False
+    return True
+
+
+def create_grant(
+    *,
+    owner: str,
+    grantee: str,
+    scope_type: str,
+    document_id: str = "",
+    expires_in_days: Optional[int] = None,
+    note: str = "",
+) -> Dict[str, Any]:
+    """所有者授予导出权限。调用方须先核实 owner 确为文档所有者。"""
+    owner = str(owner or "").strip()
+    grantee = str(grantee or "").strip()
+    if not owner or not grantee:
+        raise ValueError("owner and grantee are required")
+    if owner == grantee:
+        raise ValueError("cannot grant export permission to yourself")
+    if scope_type not in GRANT_SCOPES:
+        raise ValueError(f"unknown grant scope: {scope_type}")
+    document_id = str(document_id or "").strip()
+    if scope_type == SCOPE_KNOWLEDGE_DOCUMENT and not document_id:
+        raise ValueError("document_id is required for document scope")
+    if scope_type == SCOPE_KNOWLEDGE_ALL:
+        document_id = ""
+    now = _now()
+    expires_at = ""
+    if expires_in_days is not None:
+        days = int(expires_in_days)
+        if days < 1 or days > 3650:
+            raise ValueError("expires_in_days must be between 1 and 3650")
+        expires_at = (now + timedelta(days=days)).isoformat()
+    grant = {
+        "grant_id": str(uuid.uuid4()),
+        "owner": owner,
+        "grantee": grantee,
+        "scope_type": scope_type,
+        "document_id": document_id,
+        "created_at": now.isoformat(),
+        "expires_at": expires_at,
+        "revoked_at": "",
+        "note": str(note or "")[:500],
+    }
+    with _connect() as connection:
+        connection.execute(
+            "INSERT INTO knowledge_export_grants "
+            "(id, owner, grantee, scope_type, document_id, created_at, "
+            "expires_at, revoked_at, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                grant["grant_id"], owner, grantee, scope_type, document_id,
+                grant["created_at"], expires_at, "", grant["note"],
+            ),
+        )
+        connection.commit()
+    get_identity_manager().record_event(
+        action="knowledge.export_grant.create",
+        actor=owner,
+        target=grantee,
+        outcome="allowed",
+        details={
+            "grant_id": grant["grant_id"],
+            "scope_type": scope_type,
+            "document_id": document_id,
+            "expires_at": expires_at,
+        },
+    )
+    return grant
+
+
+def revoke_grant(*, owner: str, grant_id: str) -> bool:
+    """只有原所有者能撤销自己的授权；撤销后导出时检查立即不生效。
+
+    注：不对外承诺"撤销立即生效"于已导出的包——已下载的导出文件
+    无法召回；本函数只保证撤销后的新导出不再包含该授权内容。
+    """
+    owner = str(owner or "").strip()
+    with _connect() as connection:
+        cursor = connection.execute(
+            "UPDATE knowledge_export_grants SET revoked_at = ? "
+            "WHERE id = ? AND owner = ? AND revoked_at = ''",
+            (_now().isoformat(), str(grant_id or ""), owner),
+        )
+        connection.commit()
+        changed = cursor.rowcount
+    if changed:
+        get_identity_manager().record_event(
+            action="knowledge.export_grant.revoke",
+            actor=owner,
+            target=str(grant_id or ""),
+            outcome="allowed",
+            details={},
+        )
+    return bool(changed)
+
+
+def list_grants(principal: str) -> Dict[str, List[Dict[str, Any]]]:
+    """我授出的 + 我收到的授权（含已撤销/过期，如实标注 active）。"""
+    principal = str(principal or "").strip()
+    now = _now()
+    with _connect() as connection:
+        granted_rows = connection.execute(
+            "SELECT * FROM knowledge_export_grants WHERE owner = ? "
+            "ORDER BY created_at DESC",
+            (principal,),
+        ).fetchall()
+        received_rows = connection.execute(
+            "SELECT * FROM knowledge_export_grants WHERE grantee = ? "
+            "ORDER BY created_at DESC",
+            (principal,),
+        ).fetchall()
+    granted = [{**_row_to_grant(r), "active": _is_active(_row_to_grant(r), now)}
+               for r in granted_rows]
+    received = [{**_row_to_grant(r), "active": _is_active(_row_to_grant(r), now)}
+                for r in received_rows]
+    return {"granted": granted, "received": received}
+
+
+def active_grants_for(grantee: str) -> List[Dict[str, Any]]:
+    """导出时服务端检查的唯一入口：只返回当前有效的授权。"""
+    grantee = str(grantee or "").strip()
+    if not grantee:
+        return []
+    now = _now()
+    with _connect() as connection:
+        rows = connection.execute(
+            "SELECT * FROM knowledge_export_grants "
+            "WHERE grantee = ? AND revoked_at = '' ORDER BY created_at",
+            (grantee,),
+        ).fetchall()
+    return [g for g in (_row_to_grant(r) for r in rows) if _is_active(g, now)]
+
+
+__all__ = [
+    "GRANT_SCOPES",
+    "SCOPE_KNOWLEDGE_ALL",
+    "SCOPE_KNOWLEDGE_DOCUMENT",
+    "active_grants_for",
+    "create_grant",
+    "db_path",
+    "list_grants",
+    "revoke_grant",
+]

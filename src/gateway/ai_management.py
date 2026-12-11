@@ -498,6 +498,10 @@ def explicit_owner_of_entry(entry: Optional[Dict[str, Any]]) -> str:
     """
     if not isinstance(entry, dict):
         return ""
+    # _backfill_goal_owners 给老数据盖的默认归属带 owner_source 标记：
+    # 那是猜测不是显式归属，导出/擦除不得据此认领（W4M-10）。
+    if str(entry.get("owner_source") or "").strip() == "legacy-default":
+        return ""
     return str(entry.get("owner_account_id") or "").strip()
 
 
@@ -4333,6 +4337,42 @@ class AIStateManager:
             for gid in owned_ids:
                 self._archived_summaries.pop(gid, None)
         return {"goals": removed_hot, "archived_goals": removed_archived}
+
+    def assign_goal_owner(self, goal_id: str, owner: str) -> bool:
+        """待归属认领：给无显式归属的目标写入显式归属并落盘。
+
+        只认领无显式归属（缺失或 legacy-default 回填）的目标；已有
+        显式归属的目标不改（防借认领改归属）。归档分片中的条目不在
+        此处改写——归档认领须另走归档重写，本函数返回 False。
+        """
+        owner = str(owner or "").strip()
+        if not owner:
+            return False
+        with self._goal_lock:
+            entry = self._goals.get(str(goal_id or ""))
+            if not isinstance(entry, dict):
+                return False
+            if explicit_owner_of_entry(entry):
+                return False
+            entry["owner_account_id"] = owner
+            entry["owner_source"] = "manual-assign"
+            self._touch(entry)
+        self._save_goals()
+        return True
+
+    def assign_employee_owner(self, name: str, owner: str) -> bool:
+        """待归属认领：给无显式归属的员工写入显式归属并落盘。"""
+        owner = str(owner or "").strip()
+        if not owner or str(name or "") == self._SEED_DEFAULT_NAME:
+            return False
+        store = self._store()
+        emp = store.load(str(name or ""))
+        if emp is None or self._employee_explicit_owner(emp):
+            return False
+        emp.owner_account_id = owner
+        store.save(emp)
+        self._agent_map_cache = None
+        return True
 
     def _count_archived_goals(self, principal: str) -> int:
         """归档分片里属于该账号的目标条数（full 族为准，index 族不重复计）。"""
