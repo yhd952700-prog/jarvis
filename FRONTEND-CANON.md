@@ -54,6 +54,14 @@
 
 ## 4. dist 变更账（护栏 4 留痕）
 
+### 2026-12-11 · FULLMARKS Step2 Wave 5 A1 线 E6 子批 2（526–550）
+
+- **来源**：同子批 1 线，基底子批 1 提交 db0737d8。
+- **变更**：VaultSection.tsx（搜索/分类/锁定/掩码导出/生成强密码/强度/自动填充）；Usage.tsx（曲线/日报/预测/对比/导出 CSV+JSON/免费额度与充值明示未接入/账单历史/发票说明/成本分摊/省钱报告）；后端 vault status/lock/unlock/generate-password/strength/export + q 搜索、usage report 端点。stage 重建 + assets/index 定点 promote，sw 预缓存刷新。
+- **签章**：随变更重签（见 console-contract.json）。
+- **验证**：见 JOURNAL/期末报告。
+
+
 ### 2026-12-11 · FULLMARKS Step2 Wave 5 A1 线 E6 子批 1（501–525）
 
 - **来源**：Wave 5 A1 线（克隆 YHD-s3-step2-wave5-e6a，分支 jarvis-w5-e6a，基底 71eed5a5，指纹 7dc60f6a…）；例行程序 501–510 + 技能商店 511–525。

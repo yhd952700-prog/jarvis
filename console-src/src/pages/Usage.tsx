@@ -10,7 +10,7 @@ function costText(c:any,known?:any){if(c==null)return `未知价${known!=null?`�
 export default function Usage(){
  const[days,setDays]=useState(30);
  const month30=useApi("/v1/usage/summary?days=30");
- const sum=useApi(`/v1/usage/summary?days=${days}`);const byTask=useApi(`/v1/usage/by-task?days=${days}&limit=50`);
+ const sum=useApi(`/v1/usage/summary?days=${days}`);const report=useApi(`/v1/usage/report?days=${days}`);const byTask=useApi(`/v1/usage/by-task?days=${days}&limit=50`);
  const s:any=sum.data;const tasks:any[]=(byTask.data as any)?.tasks||s?.by_task||[];
  return <section className="wb-page" data-page="Usage"><h1>用量与成本</h1><p className="a3-sub">模型调用与花销摆在明面上：哪个模型、哪个任务、哪个 Bot，用了多少、花了多少。</p>
  <div className="a3-row" role="group" aria-label="统计窗口">{[7,30,90].map(d=><button key={d} type="button" className={days===d?"wb-primary-btn":"wb-quiet-btn"} onClick={()=>setDays(d)}>近 {d} 天</button>)}<button type="button" className="wb-quiet-btn" onClick={()=>location.reload()}>刷新</button></div>
@@ -25,6 +25,7 @@ export default function Usage(){
  <States loading={byTask.loading} error={byTask.error} empty={!byTask.loading&&!byTask.error&&tasks.length===0}/>
  {tasks.length===0&&!byTask.loading&&!byTask.error&&<EmptyState text="这个窗口里没有任务用量。"/>}
  {tasks.length>0&&<table className="wb-table"><thead><tr><th>任务</th><th>主模型</th><th>调用</th><th>Token</th><th>费用</th></tr></thead><tbody>{tasks.map((t:any)=><tr key={t.task_id}><td>{t.name||t.task_id}</td><td>{t.model||(t.models||[]).join("、")||"—"}</td><td>{t.calls??0}</td><td>{t.total_tokens??0}</td><td>{costText(t.cost,t.cost_known_part)}{t.pricing_status==="unknown_price"?"（未知价）":""}</td></tr>)}</tbody></table>}
+ <ReportSection report={report.data} days={days}/>
  <BudgetCaps month={month30.data}/>
  </section>}
 
@@ -67,3 +68,29 @@ function BudgetCaps({month}:{month:any}){
  {locked&&<p className="a3-sub" role="status">已锁死：上限已定，改上限请先取消锁死。</p>}
  </>}
 
+
+/* E6 537/541-550: curve/daily/forecast/compare/export/quota/recharge/billing/invoice/allocation/saving */
+function ReportSection({report,days}:{report:any;days:number}){
+ if(!report)return <><h2>用量曲线与报告</h2><p className="a3-sub">报告读取中…</p></>;
+ const daily:any[]=report.daily||[];const maxTok=Math.max(1,...daily.map((d:any)=>d.total_tokens||0));
+ function download(name:string,text:string,type:string){const blob=new Blob([text],{type});const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
+ function exportCsv(){const rows=[["date","calls","total_tokens","cost_known_part"],...daily.map((d:any)=>[d.date,d.calls,d.total_tokens,d.cost_known_part])];download("jarvis-usage-daily.csv",rows.map(r=>r.join(",")).join("\n"),"text/csv")}
+ function exportJson(){download("jarvis-usage-report.json",JSON.stringify(report,null,2),"application/json")}
+ return <>
+ <h2>用量曲线（近 {days} 天）</h2>
+ {daily.length===0?<p className="a3-sub">这个窗口里没有按日用量。</p>:<div>{daily.map((d:any)=><div key={d.date} className="a3-row"><span>{d.date}</span><span aria-hidden="true">{"█".repeat(Math.max(1,Math.round((d.total_tokens||0)/maxTok*20)))}</span><span className="a3-sub">{d.calls} 次 · {d.total_tokens} Token · 已知费用 ${d.cost_known_part}</span></div>)}</div>}
+ <h2>用量日报</h2>
+ {daily.length===0?<p className="a3-sub">暂无日报数据。</p>:<table className="wb-table"><thead><tr><th>日期</th><th>调用</th><th>Token</th><th>已知费用</th></tr></thead><tbody>{daily.map((d:any)=><tr key={d.date}><td>{d.date}</td><td>{d.calls}</td><td>{d.total_tokens}</td><td>${d.cost_known_part}{d.cost_complete===false?"（部分未知价）":""}</td></tr>)}</tbody></table>}
+ <h2>用量预测</h2><p className="a3-sub">日均已知费用 ${report.forecast?.daily_avg_cost_known}，未来 30 天预计 ${report.forecast?.next_30d_cost_known}（{report.forecast?.basis}）。</p>
+ <h2>用量对比（与上一窗口）</h2><p className="a3-sub">调用 {report.compare?.calls_delta>=0?"+":""}{report.compare?.calls_delta} · Token {report.compare?.tokens_delta>=0?"+":""}{report.compare?.tokens_delta} · 已知费用 {report.compare?.cost_known_delta>=0?"+":""}${report.compare?.cost_known_delta}</p>
+ <h2>用量导出</h2><div className="wb-page-actions"><button type="button" className="wb-primary-btn" onClick={exportCsv}>导出日报 CSV</button><button type="button" className="wb-quiet-btn" onClick={exportJson}>导出报告 JSON</button></div>
+ <h2>免费额度与充值入口</h2><p className="a3-sub">免费额度：{report.free_quota_note} 充值：{report.recharge_note}</p>
+ <h2>账单历史与发票</h2>
+ {(report.monthly_billing||[]).length===0?<p className="a3-sub">暂无按月账单。</p>:<table className="wb-table"><thead><tr><th>月份</th><th>调用</th><th>Token</th><th>已知费用</th></tr></thead><tbody>{report.monthly_billing.map((m:any)=><tr key={m.month}><td>{m.month}</td><td>{m.calls}</td><td>{m.total_tokens}</td><td>${m.cost_known_part}</td></tr>)}</tbody></table>}
+ <p className="a3-sub">{report.invoice_note}</p>
+ <h2>成本分摊</h2>
+ <p className="a3-sub">按 Bot：{(report.allocation?.by_bot||[]).map((b:any)=>`${b.bot_id||"未注明"} ${b.share_pct==null?"—":b.share_pct+"%"}`).join(" · ")||"暂无"}</p>
+ <p className="a3-sub">按模型：{(report.allocation?.by_model||[]).map((m:any)=>`${m.model||"未注明"} ${m.share_pct==null?"—":m.share_pct+"%"}`).join(" · ")||"暂无"}</p>
+ <h2>省钱报告</h2>
+ {(report.saving_tips||[]).length===0?<p className="a3-sub">暂无省钱建议。</p>:<ul>{report.saving_tips.map((t:string,i:number)=><li key={i}>{t}</li>)}</ul>}
+ </>}
