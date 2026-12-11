@@ -46,7 +46,7 @@ export default function App(){const[authed,setAuthed]=useState<boolean|null>(nul
  useEffect(()=>{applyE4Prefs();const iv=setInterval(applyE4Prefs,60000);addEventListener("jarvis:e4prefs",applyE4Prefs);return()=>{clearInterval(iv);removeEventListener("jarvis:e4prefs",applyE4Prefs)}},[]);
  useEffect(()=>{const sync=()=>{const m=location.hash.match(/#\/p\/(\w+)/);setPage(m?m[1]:"workbench")};sync();addEventListener("hashchange",sync);
  (window as any).__jarvisNav=(id:string)=>{const target=`#/p/${id}`;if(location.hash!==target){location.hash=target;location.reload()}};
- fetchMe().then(()=>setAuthed(true)).catch(()=>setAuthed(false));const onExpired=()=>{setLocked(false);setAuthed(false)};addEventListener(AUTH_EXPIRED_EVENT,onExpired);return()=>{removeEventListener("hashchange",sync);removeEventListener(AUTH_EXPIRED_EVENT,onExpired)}},[]);
+ fetchMe().then(()=>setAuthed(true)).catch((e:any)=>{if(e?.status===423){setSessionLocked(true);setLocked(true);setAuthed(true)}else setAuthed(false)});const onExpired=()=>{setLocked(false);setAuthed(false)};addEventListener(AUTH_EXPIRED_EVENT,onExpired);return()=>{removeEventListener("hashchange",sync);removeEventListener(AUTH_EXPIRED_EVENT,onExpired)}},[]);
  /* 离席锁（R7-W1 附录 B 第 383 项）：本地闲置计时 + 服务端锁状态轮询。
     分工（实测定稿）：锁定“决定”对控制台会话来自本计时器——服务端
     无法区分用户操作与控制台后台轮询（健康条 30 秒、用量 60 秒均走
