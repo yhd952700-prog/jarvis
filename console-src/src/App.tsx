@@ -55,7 +55,8 @@ export default function App(){const[authed,setAuthed]=useState<boolean|null>(nul
     止请求后触发）。锁“状态”一律由后端强制：锁定后任何已认证请求
     回 423，锁屏只是它的表现层。活动（指针/键盘/滚轮/触摸）重置
     计时；闲置超 timeout 即调 lock 端点并弹锁屏；任意请求回 423
-    SESSION_LOCKED 时 api.ts 派发 jarvis:session-locked，同样弹屏。 */
+    SESSION_LOCKED 时 api.ts 派发 jarvis:session-locked，同样弹屏。
+    P2(d)：解锁后回工作台（只去遮罩会把用户留在锁前页面；改 hash + setPage，不 reload，不丢进行中的事）。 */
  useEffect(()=>{if(!authed)return;setPrincipal(loadSession()?.principal??"");
   let last=Date.now();let timeoutMs=900000;let tick=0;
   const bump=()=>{last=Date.now()};
@@ -72,4 +73,4 @@ export default function App(){const[authed,setAuthed]=useState<boolean|null>(nul
   return()=>{clearInterval(timer);evs.forEach(e=>removeEventListener(e,bump));removeEventListener("jarvis:session-locked",onLocked)}},[authed]);
  if(authed===null)return <LoadingSkeleton text="正在打开贾维斯…"/>; if(!authed)return <Login onDone={()=>setAuthed(true)}/>;
  if(!wizardDone)return <Wizard onDone={()=>setWizardDone(true)}/>;
- const def=PAGES.find(x=>x.id===page);if(!def)return <div className="wb-page wb-page-missing"><h1>页面不存在</h1><p>没有找到这个页面，它可能已被改名或移除。</p><button className="wb-primary-btn" onClick={()=>{location.hash="#/p/workbench"}}>回工作台</button></div>;const C=loadPage(def);return <>{locked&&<IdleLock principal={principal} onUnlocked={()=>setLocked(false)} onLogout={()=>{setLocked(false);setAuthed(false)}}/>}<a className="wb-skip-link" href="#wb-main">跳到主内容</a><main id="wb-main" tabIndex={-1}><Suspense fallback={<LoadingSkeleton text="正在打开…"/>}><C/></Suspense></main><MobileNav/></>}
+ const def=PAGES.find(x=>x.id===page);if(!def)return <div className="wb-page wb-page-missing"><h1>页面不存在</h1><p>没有找到这个页面，它可能已被改名或移除。</p><button className="wb-primary-btn" onClick={()=>{location.hash="#/p/workbench"}}>回工作台</button></div>;const C=loadPage(def);return <>{locked&&<IdleLock principal={principal} onUnlocked={()=>{setLocked(false);if(location.hash!=="#/p/workbench"){location.hash="#/p/workbench"}setPage("workbench")}} onLogout={()=>{setLocked(false);setAuthed(false)}}/>}<a className="wb-skip-link" href="#wb-main">跳到主内容</a><main id="wb-main" tabIndex={-1}><Suspense fallback={<LoadingSkeleton text="正在打开…"/>}><C/></Suspense></main><MobileNav/></>}

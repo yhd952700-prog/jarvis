@@ -137,6 +137,13 @@
 - **签章**：随变更重签（65 文件，指纹 `1e5499456070593766548323a136258575413b51a36ac4bb94bfbb77908bdb59`，原子批 4 `39fa157dc8f2bab9e4df6b8770f87e492d0dd1fc6494884b9fe40e24ebc47e67`）；`api_contract=1`、`frontend_version=0.6.0-a3` 沿用原值，只刷新指纹/`built_at`（2026-12-11T01:05:23Z）。文件数 65 不变。
 - **验证**：护栏 5/5、OpenAPI 验证（见 `w4-frontend-openapi-p2c.log`，742 paths 0 幽灵/0 缺失）、i18n 覆盖 0/0/0、对比度 27/27、tsc --noEmit 0 错、npm test 6 pass；换算数学 node 抽查 5 组全对（上海 10:00→UTC 02:00、洛杉矶冬 10:00→UTC 18:00/夏 10:00→UTC 17:00、往返精确、午夜边界）；端到端探针（`w4-p2c-probe.log`，rc=0）6/6 PASS：账号时区 Asia/Shanghai、创建成功、API `run_at` 与填入瞬时差 0.3 分钟、`run_at_local` 为上海墙钟（`11:12:00+08:00`）、截止提醒剩余“1 小时 59 分”、零 pageerror。探针第 1 跑曾因路由大小写（`#/p/reminders` 应为 `#/p/Reminders`）与剩余断言误取“24 小时”标题文案而失败，均为探针脚本问题，已修后通过。
 
+### 2026-12-10 · FULLMARKS Step2 Wave 4 B 线 P2(d) 离席锁解锁回工作台
+
+- **来源**：Wave 3 结转 P2(d)（Wave 3 期末报告 (f)：离席锁解锁只去遮罩、不一定回工作台）。工作克隆 `YHD-s3-step2-wave4-e5`，分支 `jarvis-w4-e5`，基底 P2(c) 提交 `8a5ebb02`。
+- **变更**：`console-src/src/App.tsx`——`IdleLock` 的 `onUnlocked` 由只 `setLocked(false)` 改为同时回工作台（`location.hash="#/p/workbench"` + `setPage("workbench")`；hash 已是工作台时只 `setPage`，不重复触发；不 `reload`，不丢进行中的事，与锁屏“解锁不会丢掉正在做的事情”一致）。后端无改动。
+- **签章**：随变更重签（65 文件，指纹 `d7a9984283afe61d97e1e48aa11cfb5c3767250d0529d12d3e54239f184d92ce`，原 P2(c) `1e5499456070593766548323a136258575413b51a36ac4bb94bfbb77908bdb59`）；`api_contract=1`、`frontend_version=0.6.0-a3` 沿用原值，只刷新指纹/`built_at`（2026-12-11T01:14:53Z）。文件数 65 不变。
+- **验证**：护栏 5/5、OpenAPI 验证（见 `w4-frontend-openapi-p2d.log`，742 paths 0 幽灵/0 缺失）、i18n 覆盖 0/0/0、对比度 27/27、tsc --noEmit 0 错、npm test 6 pass；端到端探针（`w4-p2d-probe.log`，rc=0）6/6 PASS：锁前在 `#/p/Reminders`、API 锁屏 200、锁屏出现、解锁后锁屏消失、hash 回 `#/p/workbench`、工作台已渲染，零 pageerror。
+
 ### 2026-12-10 · FULLMARKS Step2 Wave 3 B 线收口重建 · P1-1 + E4 + i18n 补齐 + 主题对比度修复
 
 - **来源**：Wave 3 B 线（工作克隆 `YHD-s3-step2-wave3-frontend`，分支 `jarvis-w3-frontend`，rebase 到 Wave 3 整合线 `78d77731` 后的收口重建；主线独立复核发现 i18n 集成缺口与未来主题对比度 2 对不达标，主线补齐后统一重建重签）。
