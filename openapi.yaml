@@ -20426,6 +20426,52 @@ paths:
       summary: Chat Stream
       tags:
       - chat
+  /v1/commerce/reserved:
+    get:
+      operationId: get_commerce_reserved_v1_commerce_reserved_get
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Get Commerce Reserved V1 Commerce Reserved Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Get Commerce Reserved
+      tags:
+      - licensing
   /v1/connection-center:
     get:
       operationId: list_center_v1_connection_center_get
@@ -30444,6 +30490,106 @@ paths:
       summary: Monthly Summary
       tags:
       - ledger
+  /v1/license/status:
+    get:
+      operationId: get_license_status_v1_license_status_get
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Get License Status V1 License Status Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Get License Status
+      tags:
+      - licensing
+  /v1/license/verify:
+    post:
+      operationId: post_license_verify_v1_license_verify_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              additionalProperties: true
+              title: Payload
+              type: object
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Post License Verify V1 License Verify Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Post License Verify
+      tags:
+      - licensing
   /v1/mcp/call:
     post:
       description: 经真实 MCP 协议调一次内部只读工具。
@@ -48480,7 +48626,11 @@ paths:
       - team
   /v1/threads/shared:
     get:
-      description: 列出共享话题（按创建时间倒序；只含条数，不含消息正文）。
+      description: '列出调用方可见的共享话题（按创建时间倒序；只含条数，不含消息
+
+        正文）。E11：他人话题不在列表里；根另见 ``__unassigned__`` 隔
+
+        离区老话题。'
       operationId: list_shared_threads_v1_threads_shared_get
       parameters:
       - in: header
@@ -48526,7 +48676,12 @@ paths:
       tags:
       - shared-threads
     post:
-      description: 新建共享话题：参与者名单落盘，当前负责 Bot 为名单首位。
+      description: '新建共享话题：参与者名单落盘，当前负责 Bot 为名单首位。
+
+
+        E11：归属写死为令牌主体（owner=principal），不采信请求体里的
+
+        任何归属字段（请求体本无 owner 字段）。'
       operationId: create_shared_thread_v1_threads_shared_post
       parameters:
       - in: header
@@ -48579,7 +48734,9 @@ paths:
       - shared-threads
   /v1/threads/shared/{thread_id}:
     get:
-      description: 读一个共享话题：参与者 + 当前负责 Bot + 全部消息与交接事件。
+      description: '读一个共享话题：参与者 + 当前负责 Bot + 全部消息与交接事件。
+
+        E11：不存在与不可见同为 404（响应同形）。'
       operationId: get_shared_thread_v1_threads_shared__thread_id__get
       parameters:
       - in: path
@@ -48632,7 +48789,10 @@ paths:
       - shared-threads
   /v1/threads/{thread_id}/handoff:
     post:
-      description: 交接话题：事件进历史 + active_bot 更新 + 一条审计记录。
+      description: '交接话题：事件进历史 + active_bot 更新 + 一条审计记录。
+
+
+        E11：不存在与不可见同为 404（响应同形）。'
       operationId: handoff_thread_v1_threads__thread_id__handoff_post
       parameters:
       - in: path
@@ -48691,7 +48851,10 @@ paths:
       - shared-threads
   /v1/threads/{thread_id}/message:
     post:
-      description: 参与者 Bot 在话题里发言（署名即 bot_name；非参与者 400）。
+      description: '参与者 Bot 在话题里发言（署名即 bot_name；非参与者 400）。
+
+
+        E11：不存在与不可见同为 404（响应同形）。'
       operationId: post_shared_message_v1_threads__thread_id__message_post
       parameters:
       - in: path
