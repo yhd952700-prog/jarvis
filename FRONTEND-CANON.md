@@ -54,6 +54,13 @@
 
 ## 4. dist 变更账（护栏 4 留痕）
 
+### 2026-12-11 · FULLMARKS Step2 Wave 5 合线准备 · 五线统一重建重签
+
+- **来源**：Wave 5 合线准备克隆 `YHD-s3-step2-wave5-merge`，分支 `jarvis-w5-merge`，基底 Wave 4 整合尖 `71eed5a5`；按 D（security 3e80c7d9）→ C（platform 7cc8c092）→ A1（e6a f09fab3b）→ A2（e6b aa3a70a3）→ B（frontend 1abea4e9）顺序保留历史合并。候选分支，未合入 `jarvis-step2-wave4`，合线前报主线独立复核。
+- **变更**：各线哈希 dist/contract/tsbuildinfo 冲突一律丢弃不手工合并；合并树源码经 `console-src/scripts/stage.mjs` 统一重建 + rsync promote（排除 console-contract.json）；sw.js VERSION=W5-20261211、预缓存清单刷新为本次构建真实产物（41 assets）。源码冲突语义合并：App.tsx 保留 A2 GlobalSearch/字体族 + B setSessionLocked/AUTH_EXPIRED_EVENT；openapi.yaml 保留 D/C 两线 schema 并集（以合并树实测为准）；本节各线条目全部保留。
+- **签章**：随变更重签（68 文件，指纹 `4734ce98205cc1607d32628d41ce799bec86e7f0c1569bdd6c5f800d4a1c0fdb`）；`api_contract=1`、`frontend_version=0.6.0-a3` 沿用原值，只刷新指纹/文件数/`built_at`。
+- **验证**：见 Wave 5 合线准备报告（六门禁/目标回归/8976 运行时抽验；497/498/500 与 449 继续挂账，未验证项如实登记，不写 PASS）。
+
 ### 2026-12-11 · FULLMARKS Step2 Wave 5 C 线 · E18 tokens 单一来源 + E20 反馈与支持页
 
 - **来源**：Wave 5 C 线（工作克隆 `YHD-s3-step2-wave5-platform`，分支 `jarvis-w5-platform`，基底 Wave 4 整合尖 `71eed5a5`）。

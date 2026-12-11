@@ -1,1 +1,0 @@
-import{j as r}from"./index-Cu0dEv9u.js";import{S as o}from"./SharedThread-CUh19wmG.js";import"./ui-CdmXyjJZ.js";function s(){return r.jsx(o,{onClose:()=>{location.hash="#/p/workbench"}})}export{s as default};
