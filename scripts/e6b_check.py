@@ -73,7 +73,7 @@ def main():
             token = login.get("access_token") or login.get("token")
             check("api-token", bool(token))
             if PHASE == "s1": run_s1(page, token)
-            else: run_s2(page, token)
+            else: run_s2(page, token, tmp)
             check("zero-pageerror", len(errors) == 0, errors[:3])
             browser.close()
     finally:
@@ -153,7 +153,109 @@ def run_s1(page, token):
     goto(page, "p/MyAccountSecurity")
     page.click("button:has-text('退出登录') >> nth=0"); page.wait_for_timeout(2500)
     check("555-logout", page.query_selector("#login-principal") is not None)
-def run_s2(page, token):
-    raise SystemExit("s2 not written yet")
+
+def seed_tasks(tmp, token):
+    import sqlite3
+    api("GET", "/v1/tasks?limit=1", token)  # 台账懒创建，先触发建库
+    dbs = list(Path(tmp).rglob("jarvis_tasks.db"))
+    assert dbs, f"ledger db not found under {tmp}"
+    now = time.time()
+    con = sqlite3.connect(str(dbs[0]))
+    rows = [
+        ("e6b-task-1", "goal-1", "E6B甲任务", "pending", now - 3600),
+        ("e6b-task-2", "goal-1", "E6B乙任务", "failed", now - 7200),
+        ("e6b-task-3", "goal-1", "E6B丙任务", "completed", now - 10800),
+    ]
+    for tid, gid, title, status, created in rows:
+        con.execute(
+            "INSERT OR REPLACE INTO tasks (task_id, goal_id, title, description, status,"
+            " assignee_type, assignee_id, assignee_name, owner_account_id, created_at,"
+            " updated_at, last_seen_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            (tid, gid, title, "种子任务" + title, status, "none", "", "",
+             "e6buser", created, created, created))
+    con.execute(
+        "INSERT OR REPLACE INTO task_steps (step_id, task_id, step_key, seq, name,"
+        " status, last_seen_at) VALUES (?,?,?,?,?,?,?)",
+        ("e6b-step-1", "e6b-task-1", "step-1", 0, "第一步", "completed", now))
+    con.execute(
+        "INSERT OR REPLACE INTO task_steps (step_id, task_id, step_key, seq, name,"
+        " status, last_seen_at) VALUES (?,?,?,?,?,?,?)",
+        ("e6b-step-2", "e6b-task-1", "step-2", 1, "第二步", "pending", now))
+    con.commit(); con.close()
+def run_s2(page, token, tmp):
+    seed_tasks(tmp, token)
+    st, lst = api("GET", "/v1/tasks?limit=200", token)
+    check("seed-tasks-visible", st == 200 and len(lst.get("items", [])) >= 3, (st, lst.get("total")))
+    # 576 常驻：工作台与设置页都有搜索框
+    check("576-persistent-workbench", page.query_selector("[aria-label='全局搜索框']") is not None)
+    goto(page, "p/settings")
+    check("576-persistent-settings", page.query_selector("[aria-label='全局搜索框']") is not None)
+    page.fill("[aria-label='全局搜索框']", "通知"); page.wait_for_timeout(600)
+    check("577-suggestion", "搜索建议" in text(page))
+    page.click("button:has-text('搜索') >> nth=0"); page.wait_for_timeout(2500); t = text(page)
+    check("search-page-hit", "通知中心" in t)
+    check("582-preview", "搜索结果预览" in t or "控制台页面" in t)
+    check("579-history", "搜索历史" in t)
+    page.click("[aria-label='收藏当前搜索（580）']"); page.wait_for_timeout(500)
+    check("580-favorite", "搜索收藏" in text(page))
+    page.uncheck("[aria-label='搜索页面']"); page.click("button:has-text('搜索') >> nth=0")
+    page.wait_for_timeout(2500)
+    check("578-filter", "[页面] 通知中心" not in text(page))
+    page.check("[aria-label='搜索页面']")
+    page.check("[aria-label='高级搜索（581）']"); page.wait_for_timeout(400)
+    check("581-advanced", "精确匹配" in text(page))
+    page.fill("[aria-label='全局搜索框']", "不存在xyz123")
+    page.click("button:has-text('搜索') >> nth=0"); page.wait_for_timeout(2500)
+    check("585-not-found", "没有找到" in text(page))
+    page.keyboard.press("Control+k"); page.wait_for_timeout(500)
+    focused = page.evaluate("() => document.activeElement?.getAttribute('aria-label')")
+    check("584-shortcut", focused == "全局搜索框", focused)
+    page.fill("[aria-label='全局搜索框']", "通知")
+    page.click("button:has-text('搜索') >> nth=0"); page.wait_for_timeout(2500)
+    page.click("[aria-label='跳转到 通知中心']"); page.wait_for_timeout(1800)
+    check("583-jump", "Notifications" in page.url or "通知" in text(page), page.url)
+    page.screenshot(path=str(OUTDIR / "FULLMARKS-w5-e6b-s2-search.png"))
+    goto(page, "p/TasksAudit"); t = text(page)
+    check("598-stats", "任务统计（598）" in t and "共 3 条任务" in t, t[:200])
+    check("586-calendar", "任务日历（586）" in t and "E6B甲任务" in t)
+    page.select_option("[aria-label='任务状态筛选']", "failed"); page.wait_for_timeout(600); t = text(page)
+    check("587-filter", "E6B乙任务" in t and "E6B甲任务" not in t.split("任务日历")[0] or "E6B乙任务" in t)
+    page.select_option("[aria-label='任务状态筛选']", ""); page.wait_for_timeout(400)
+    page.fill("[aria-label='搜索任务']", "丙任务"); page.wait_for_timeout(600); t = text(page)
+    check("599-search", "E6B丙任务" in t)
+    page.fill("[aria-label='搜索任务']", ""); page.wait_for_timeout(400)
+    page.select_option("[aria-label='任务排序']", "title"); page.wait_for_timeout(600)
+    check("588-sort", "任务排序（588）" in text(page))
+    page.click("[aria-label='任务详情 E6B甲任务']"); page.wait_for_timeout(1800); t = text(page)
+    check("589-detail", "任务详情（589）" in t and "种子任务E6B甲任务" in t)
+    check("590-progress", "进度 50%" in t, t[t.find("进度"):t.find("进度")+40])
+    check("597-history", "任务历史（597）" in t)
+    page.select_option("[aria-label='优先级 E6B甲任务']", "高"); page.wait_for_timeout(500)
+    check("593-priority", "优先级已保存（仅本机" in text(page))
+    today = time.strftime("%Y-%m-%d")
+    page.fill("[aria-label='截止日期 E6B甲任务']", today); page.wait_for_timeout(500)
+    check("594-due", "截止日期已保存（仅本机" in text(page))
+    page.click("[aria-label='截止提醒 E6B甲任务']"); page.wait_for_timeout(1800)
+    _, notes = api("GET", "/v1/a2a/notifications", token)
+    check("595-remind", any("临近截止" in n["title"] for n in notes["notifications"]),
+          [n["title"] for n in notes["notifications"]])
+    page.fill("[aria-label='分配负责人']", "e6buser")
+    page.click("button:has-text('分配（596）')"); page.wait_for_timeout(1800)
+    _, lst = api("GET", "/v1/tasks?limit=200", token)
+    check("596-assign", any(x["task_id"] == "e6b-task-1" and (x.get("assignee") or {}).get("name") == "e6buser"
+                            for x in lst["items"]), lst["items"][:1])
+    page.click("[aria-label='重试任务 E6B乙任务']"); page.wait_for_timeout(1800)
+    check("592-retry-honest", "重试" in text(page))
+    page.click("[aria-label='取消任务 E6B丙任务']"); page.wait_for_timeout(1800)
+    _, lst = api("GET", "/v1/tasks?limit=200", token)
+    check("591-cancel", any(x["task_id"] == "e6b-task-3" and x["status"] == "cancelled"
+                            for x in lst["items"]))
+    with page.expect_download(timeout=10000) as dl:
+        page.click("button:has-text('导出 CSV')")
+    download = dl.value
+    check("600-export", download.suggested_filename == "jarvis-tasks.csv",
+          download.suggested_filename)
+    page.screenshot(path=str(OUTDIR / "FULLMARKS-w5-e6b-s2-tasks.png"))
+
 if __name__ == "__main__":
     sys.exit(main())

@@ -34,6 +34,6 @@ export const PAGES:PageDef[]=[
  {id:"Reminders",title:"提醒",loader:()=>import("./Reminders")},
  {id:"SelfModReview",title:"自改审查",loader:()=>import("./SelfModReview")},
  {id:"SystemDiagnostics",title:"系统状态",loader:()=>import("./SystemDiagnostics")},
- {id:"TasksAudit",title:"全部任务与审计",loader:()=>import("./TasksAudit")},
+ {id:"TasksAudit",title:"全部任务与审计",loader:()=>import("./TasksE6")},
 ];
 export function navTo(id:string){location.hash=`#/p/${id}`;(window as any).__jarvisNav?.(id)}

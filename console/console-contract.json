@@ -2,7 +2,7 @@
   "schema": "jarvis.console-contract/1",
   "api_contract": "1",
   "frontend_version": "0.6.0-a3",
-  "console_fingerprint": "08c328532cd7a501f667da5d22d65246787df05ee65fcc06e4129708def297a8",
+  "console_fingerprint": "f3e798bb9cba82c2b459f981a822bedd68ee740c3305d44b8cd857c7a8afa6b4",
   "console_files": 67,
-  "built_at": "2026-12-11T12:32:09Z"
+  "built_at": "2026-12-11T12:40:30Z"
 }

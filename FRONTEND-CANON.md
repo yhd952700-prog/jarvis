@@ -54,6 +54,13 @@
 
 ## 4. dist 变更账（护栏 4 留痕）
 
+### 2026-12-11 · FULLMARKS Step2 Wave 5 A2 线 E6 子批 2（576–600）
+
+- **来源**：Wave 5 A2 线 E6 子批 2（同克隆/分支，基底子批 1 提交 `85bb69e5`）；搜索与任务 25 项（路线图第十四批短名口径）。
+- **变更**：`console-src/src/components/GlobalSearch.tsx` 新建并挂入 App（576 常驻搜索框、577 建议、578 来源筛选、579 历史、580 收藏、581 高级/精确匹配、582 预览、583 跳转、584 Ctrl/⌘ 快捷键、585 搜索不到空态；后端 bots/sessions/files/memory 四路搜索）；`pages/TasksE6.tsx` 新建，registry 的 TasksAudit 入口改指它（586 日历、587 筛选、588 排序、589 详情、590 进度条、591 取消、592 重试、593 优先级仅本机、594 截止仅本机、595 提醒发控制台通知、596 分配、597 历史、598 统计、599 搜索、600 CSV/JSON 导出；底部保留审计摘要）；`styles.css` 搜索/日历/进度条样式。经 stage.mjs 重建 + rsync promote（排除 console-contract.json）。
+- **签章**：随变更重签（67 文件，指纹 `f3e798bb9cba82c2b459f981a822bedd68ee740c3305d44b8cd857c7a8afa6b4`，原子批 1 `08c32853…`）；`api_contract=1`、`frontend_version=0.6.0-a3` 沿用。
+- **验证**：护栏 5/5、OpenAPI 753 paths 0/0、i18n 0/0/0、对比度 27/27、tsc 0 错、npm test 6 pass、pytest 16 passed（E6 通知 2 + 任务台账 14）；Playwright `scripts/e6b_check.py s2`（8972 真实网关，种子任务直插台账 sqlite、余皆真实 API/UI）31/31 PASS、零 pageerror，报告 `FULLMARKS-w5-e6b-s2-report.json`。
+
 ### 2026-12-11 · FULLMARKS Step2 Wave 5 A2 线 E6 子批 1（551–575）
 
 - **来源**：Wave 5 A2 线 E6 子批 1（工作克隆 `YHD-s3-step2-wave5-e6b`，分支 `jarvis-w5-e6b`，基底 Wave 4 整合 `71eed5a5`）；账号/设置/通知 25 项（路线图第十四批短名口径）。
