@@ -1,6 +1,6 @@
 import React, {useState} from "react";
 import {api,useApi} from "../lib/api";
-import {authHeaders} from "../auth";
+import {authHeaders,authFetch} from "../auth";
 import {States,DataView,Actions,Skeleton} from "../lib/ui";
 /* R5 Fix-C (A-13): 用量页补数字——/v1/ops/layer0（今日用量 today_tokens）
    与 /v1/ops/unit-cost（每个助手的成本），经 Extra + DataView 展示。 */
@@ -21,7 +21,7 @@ export default function MyData(){const primary=useApi(GET[0]);const rest=GET.sli
 function Extra({path}:{path:string}){const q=useApi(path);const title=path==="/v1/ops/layer0"?"用量":path==="/v1/ops/unit-cost"?"每个助手的成本":"";if(q.loading)return <Skeleton/>;if(q.error)return <div className="wb-notice" role="alert">{q.error}</div>;return <div>{title?<h2>{title}</h2>:null}<DataView data={q.data}/></div>}
 function ExportSection(){
  const[chatSess,setChatSess]=useState("");const[msg,setMsg]=useState("");const[busy,setBusy]=useState(false);
- async function exportAll(){setBusy(true);setMsg("");try{const r=await fetch("/v1/accounts/export/all",{method:"POST",credentials:"include",headers:authHeaders({"Content-Type":"application/json"}),body:JSON.stringify({include_files:false})});if(!r.ok)throw new Error("导出未成功（"+r.status+"）");const blob=await r.blob();const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="jarvis-my-data.zip";a.click();setTimeout(()=>URL.revokeObjectURL(url),5000);setMsg("已导出全部数据（ZIP 已下载）。")}catch(e:any){setMsg(e.message||"导出未成功")}finally{setBusy(false)}}
+ async function exportAll(){setBusy(true);setMsg("");try{const r=await authFetch("/v1/accounts/export/all",{method:"POST",credentials:"include",headers:authHeaders({"Content-Type":"application/json"}),body:JSON.stringify({include_files:false})});if(!r.ok)throw new Error("导出未成功（"+r.status+"）");const blob=await r.blob();const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="jarvis-my-data.zip";a.click();setTimeout(()=>URL.revokeObjectURL(url),5000);setMsg("已导出全部数据（ZIP 已下载）。")}catch(e:any){setMsg(e.message||"导出未成功")}finally{setBusy(false)}}
  async function exportChat(){setBusy(true);setMsg("");try{const d:any=await api("/v1/chat/export",{method:"POST",body:JSON.stringify({session_id:chatSess||undefined,format:"json"})});const n=(d.sessions||[]).length;setMsg("已导出聊天记录："+n+" 个会话。")}catch(e:any){setMsg(e.message||"导出未成功")}finally{setBusy(false)}}
  return <>
  <h2>数据导出（392）</h2>
