@@ -1097,6 +1097,26 @@
     "（与设置页共用 jarvis.lang.v1）。": "(Shared with the Settings page as jarvis.lang.v1).",
     "（创建时未写简介）": "(No bio was written at creation)",
     "（角色/颜色/形状/模型）；简介不在 PATCH 字段里，见详细信息 tab。": "(role/color/shape/model); bio is not a PATCH field, see the Details tab.",
+    /* Wave 5 合线：A2 GlobalSearch 常驻条（576-585）新串补 DICT。 */
+    "收藏搜索": "Save search",
+    "取消收藏": "Unsave",
+    "搜索中…": "Searching…",
+    "收起搜索面板": "Collapse search panel",
+    "搜索建议：": "Suggestions:",
+    "搜索历史（仅本机）：": "Search history (this device only):",
+    "搜索收藏（仅本机）：": "Saved searches (this device only):",
+    "清空历史": "Clear history",
+    "清空搜索": "Clear search",
+    "高级搜索（581）": "Advanced search (581)",
+    "精确匹配（大小写与原文一致）": "Exact match (case-sensitive)",
+    "每类最多条数": "Max per type",
+    "跳转（583）": "Open (583)",
+    "请先输入搜索词。": "Enter a search term first.",
+    "已收藏此搜索（仅本机）。": "Search saved (this device only).",
+    "已取消收藏此搜索。": "Saved search removed.",
+    "控制台页面": "Console page",
+    "（无标题）": "(Untitled)",
+    "（无预览文本）": "(No preview text)",
   };
   window.JARVIS_I18N_DICT = DICT;
   /* reverse map so the overlays can still find the shell's real
@@ -1107,6 +1127,7 @@
 
   /* anchored patterns for counted / composite strings */
   var PATTERNS = [
+    [/^快捷键 Ctrl\/⌘\+(.+)（584）$/, function (m) { return "Shortcut Ctrl/⌘+" + m[1] + " (584)"; }],
     [/^(\d+) 小时$/, function (m) { return m[1] + (m[1] === "1" ? " hour" : " hours"); }],
     [/^日常 · (\d+)$/, function (m) { return "Daily · " + m[1]; }],
     [/^全部 · (\d+)$/, function (m) { return "All · " + m[1]; }],
