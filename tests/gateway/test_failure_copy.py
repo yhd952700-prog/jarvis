@@ -329,6 +329,12 @@ class TestErrorLogRedaction:
         assert "db_writer exploded" in output
 
     def test_runtime_config_wraps_every_formatter(self):
+        # E24: json 通道是 StructuredJsonFormatter，全部字符串值同样过
+        # redact_log_text（与 RedactingFormatter 同一口径）——判据是
+        # 「每个 formatter 都脱敏」，不是「必须是同一个类」。
         config = load_uvicorn_log_config(DEFAULT_LOG_CONFIG)
         for name, formatter in config["formatters"].items():
-            assert formatter.get("()") == "src.logging_config.RedactingFormatter", name
+            assert formatter.get("()") in {
+                "src.logging_config.RedactingFormatter",
+                "src.logging_config.StructuredJsonFormatter",
+            }, name
