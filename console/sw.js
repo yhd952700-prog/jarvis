@@ -30,7 +30,7 @@
  * 不能让用户把"缓存回放"当成"服务正常"。
  */
 
-const VERSION = 'W4-20261211';
+const VERSION = 'W5-20261211';
 const SHELL_CACHE = `jarvis-shell-${VERSION}`;
 const ASSET_CACHE = `jarvis-asset-${VERSION}`;
 
@@ -52,7 +52,7 @@ const SHELL_URLS = [
  * 不能在运行时扫描，因为需要知道带哈希的文件名；由 vite.config.ts 把本次
  * bundle 的文件名直接写进来。
  */
-const PRECACHE_ASSETS = ["/assets/About-DUPklxd_.js", "/assets/Allowlist-CS95xcsV.js", "/assets/Approvals-DpUzmrgR.js", "/assets/Backup-beUjAlFK.js", "/assets/Butler-DdDZzof-.js", "/assets/CapabilityCenter-DFjRJ3De.js", "/assets/Computers-Q7gtTSWO.js", "/assets/ConnectionsPage-DXCe3QPy.js", "/assets/Files-BId9zAU-.js", "/assets/GovernancePage-CHnoRjTR.js", "/assets/Inbox-DZoenIAv.js", "/assets/Knowledge-Bq8d1OSh.js", "/assets/Members-BlefKBvp.js", "/assets/MembersPermissions-DZymIWdj.js", "/assets/Memory-BHDg1uFA.js", "/assets/ModelManager-DeAomclE.js", "/assets/MyAccountSecurity-DJX9sGeg.js", "/assets/MyData-Dw-2VyeU.js", "/assets/MyEmployees-CM83Zr-O.js", "/assets/Notifications-aywFwlOh.js", "/assets/Office-FED6N8cV.js", "/assets/Operations-CzfOOG2R.js", "/assets/OpsPage-CoeZlYWV.js", "/assets/Overview-CjwMLXh9.js", "/assets/Reminders-gOY1rNKa.js", "/assets/Routines-CK6txVlm.js", "/assets/SelfModReview-CeffHJCS.js", "/assets/Settings-DLadSjuH.js", "/assets/SharedThread-_CpXluSA.js", "/assets/SharedThreads-CS1YKGCw.js", "/assets/SystemDiagnostics-VUCyywhj.js", "/assets/TasksAudit-CQpXnuBS.js", "/assets/Usage-BXEu8dUL.js", "/assets/Verification-CPH4gm6q.js", "/assets/Workbench-BYLm009C.js", "/assets/e5store-BB7c-kwi.js", "/assets/hooks-c_jxvpkE.js", "/assets/index-B1I8nBXQ.js", "/assets/index-BKDObeVo.css", "/assets/ui-DJAsna6C.js"];
+const PRECACHE_ASSETS = ["/assets/About-ClF4ETxl.js", "/assets/Allowlist-BlKfMxQv.js", "/assets/Approvals-CYvME44R.js", "/assets/Backup-DW2AIePD.js", "/assets/Butler-YVKrT0g4.js", "/assets/CapabilityCenter-BpjycU2u.js", "/assets/Computers-HVkTNy3D.js", "/assets/ConnectionsPage-CIR92oQi.js", "/assets/Files-D3_tLbXn.js", "/assets/GovernancePage-DvilHvbg.js", "/assets/Inbox-Dih1yl4R.js", "/assets/Knowledge-CKbq93Dq.js", "/assets/Members-C8sy1nSs.js", "/assets/MembersPermissions-DzPpwPkP.js", "/assets/Memory-DaAcYjvp.js", "/assets/ModelManager-B2BAEiML.js", "/assets/MyAccountSecurity-B1VQjgaI.js", "/assets/MyData-3zk3-8Cn.js", "/assets/MyEmployees-CENkXPVO.js", "/assets/Notifications-d4mb9F2X.js", "/assets/Office-CunrZAJS.js", "/assets/Operations-Bdy6HEIG.js", "/assets/OpsPage-LO8e-FDx.js", "/assets/Overview-ChgUaVVE.js", "/assets/Reminders-CtqSYqP6.js", "/assets/Routines-DTDqSqsu.js", "/assets/SelfModReview-CyX1tfHF.js", "/assets/Settings-CYdBGAnL.js", "/assets/SharedThread-BTkDMhss.js", "/assets/SharedThreads-BqVSKr3g.js", "/assets/SystemDiagnostics-CGF55f55.js", "/assets/TasksAudit-DPX6V3JM.js", "/assets/Usage-Dpi57zaM.js", "/assets/Verification-CTGGLuXW.js", "/assets/Workbench-DxMp59YT.js", "/assets/e5store-BB7c-kwi.js", "/assets/hooks-DWAutKxB.js", "/assets/index-BKDObeVo.css", "/assets/index-CkZiiXJg.js", "/assets/ui-CWje1oO0.js"];
 
 /** 鉴权数据与接口文档：永不缓存、永不拦截。 */
 function isLiveApi(pathname) {

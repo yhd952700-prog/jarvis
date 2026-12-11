@@ -54,6 +54,13 @@
 
 ## 4. dist 变更账（护栏 4 留痕）
 
+### 2026-12-11 · FULLMARKS Step2 Wave 5 B 线 · P2(a) 自动刷新（W4M-9）+ P2(e)② 未来舞台重叠
+
+- **来源**：Wave 5 B 线（工作克隆 `YHD-s3-step2-wave5-frontend`，分支 `jarvis-w5-frontend`，基底 Wave 4 整合尖 `71eed5a5`）；P2(a) 按主线裁定 W4M-9 五问，P2(e)② 宽度方案本线选定（舞台右移 + 窄桌面缩列 + 小桌面藏舞台）。
+- **变更**：① P2(a)：`console-src/src/auth.ts` 新增 `authFetch`/`refreshSession`——401 后单飞刷新一次、原请求重试一次，无到期前定时器；成功静默，网关拒绝刷新清会话派发 `jarvis:auth-expired` 回登录，网络层失败不清会话下次再试；离席锁定时绝不刷新（锁标志与 `jarvis:session-locked`/App 锁状态同步，解锁清位）；记住我（localStorage）与仅本标签页（sessionStorage）同等续期、回写保持原存储类型，登录页新增记住我勾选（默认勾选），解锁回写不再升级仅本标签页会话；`loadSession` 在 access 过期但 refresh 有效时保留会话。`api.ts`/`lib/api.ts`/`apiFaces.ts` 与 9 个直连 fetch 文件全走 `authFetch`（例外：登出、`/v1/ready` 无鉴权探针）。② P2(e)②：`console/theme/jarvis-future-theme.css` 舞台 `left:366px→658px`（聊天列右缘 644+14，1440×900 交叠 24339px²→0），1100–1400px 窄桌面带 rail 240/聊天列 252+320/舞台与 strip left 586，1100–1199px 藏舞台；`api.ts` 主题切换存储值变化时 reload（classic 重载后切未来须重载才建舞台/#jf-tabs 的关联缺陷），`getTheme` 默认 future 与 overlay 一致。经 `console-src/scripts/stage.mjs` 重建 + rsync promote（排除 console-contract.json）；sw.js VERSION=W5-20261211、预缓存清单刷新为本次构建真实产物（40 资产）。
+- **签章**：随变更重签（67 文件，指纹 `921ec210e8444059513f23b32256a9bd15c03e65ae247973a3b0557227ddc8a3`，原 Wave 4 合线 `7dc60f6abe3f66ca6f5f82c9a26645e854251c6af85e3eabee54b1ed1a5f14b4`）；`api_contract=1`、`frontend_version=0.6.0-a3` 沿用原值，只刷新指纹/`built_at`（2026-12-11T12:34:20Z）。文件数 67 不变。
+- **验证**：护栏 5/5（canon/reachability/fingerprint/dom/copy）；tsc --noEmit 0 错；`tests/w5_auth_refresh.test.mjs` 真执行 auth.ts 11/11；`tests/test_w5_frontend_p2.py` 7/7；主题 JS `node --check` 通过。运行时探针（8973 真实网关：刷新全场景 + 几何两态/重载/选 Bot/窄视口 + 截图）见 Wave 5 B 线 JOURNAL 与证据归档。
+
 ### 2026-12-10 · FULLMARKS Step2 Wave 4 C 线 · E17 多用户控制台（成员/权限/共享线程）
 
 - **来源**：Wave 4 C 线 E17（工作克隆 `YHD-s3-step2-wave4-platform`，分支 `jarvis-w4-platform`，基底 Wave 3 合线尖 `aaac423b`）；后端成员/权限/共享线程已在，接线真实前端。
