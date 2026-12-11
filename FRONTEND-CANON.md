@@ -151,6 +151,13 @@
 - **签章**：随变更重签（65 文件，指纹 `39ca00fb6a8eaf79585d74819d23cb5f4f9ecfc4398c6b8c923d2317b402f31b`，原 P2(d) `d7a9984283afe61d97e1e48aa11cfb5c3767250d0529d12d3e54239f184d92ce`）；`api_contract=1`、`frontend_version=0.6.0-a3` 沿用原值，只刷新指纹/`built_at`（2026-12-11T01:44:31Z）。文件数 65 不变。注：首版重建指纹 `15a828bbf938f3d943f3e4a67a5c551cf4cd15d9326547ecadc15a4feea78ec2` 为带破损注释版，已作废、未提交。
 - **验证**：护栏 5/5、OpenAPI 验证（见 `w4-frontend-openapi-p2e.log`，742 paths 0 幽灵/0 缺失）、i18n 覆盖 0/0/0、对比度 27/27、tsc --noEmit 0 错、npm test 6 pass、dist `node --check` 通过；端到端探针（`w4-p2e5-probe-postfix.log`，rc=0）：修前实测经典态交叠 `#jf-switch` 988px²、经典钮 725px²、未来钮 175px²（`w4-p2e5-probe.log`，首载无重载路径，Bot 选中后 `#jf-tabs` 在位）；修后开关移至 x1062（`right:340px`）、六项交叠全 0、零 pageerror，截图 `p2e5-classic-bot.png` 目检数据/我的空间/未来/经典四钮全露。P2(e)②仍重叠待裁定：未来态吉祥物框 562–906 与聊天卡 317–619 交叠 24339px²（与 `.wb-main` 35014px²），见 `p2e2-future.png`。
 
+### 2026-12-11 · FULLMARKS Step2 Wave 4 B 线合线统一重建（rebase 到已合线树 A+C+D 后重建重签）
+
+- **来源**：B 线合线准备（主线直接派发）：e5 分支 `jarvis-w4-e5`（HEAD `5d2d4f07`）rebase 到整合分支 HEAD `ed5be7ec`（A 线 P1 + C 线 + D 线已合线），重放七提交为 `ab22df69`、`300508df`、`b52a4a78`、`5e967ae9`、`0785355e`、`f3b3b777`、`6c340546`；冲突全为哈希 dist 资产 + contract/index/CANON/tsbuildinfo，按铁律处理（资产丢弃、CANON 双条目保留）；与 e5 尖源码差只剩 C 线增量，B 线零丢失。
+- **变更**：源码零改动（纯合线重建）；dist 统一重建重签：65→67 文件（C 线新增 Members/MembersPermissions/SharedThreads 等资产并入），sw.js 预缓存清单刷新为本次构建真实产物（VERSION=W4-20261211，40 资产）。
+- **签章**：随合线重签（67 文件，指纹 `7dc60f6abe3f66ca6f5f82c9a26645e854251c6af85e3eabee54b1ed1a5f14b4`，原 B 线 `39ca00fb6a8eaf79585d74819d23cb5f4f9ecfc4398c6b8c923d2317b402f31b`）；`api_contract=1`、`frontend_version=0.6.0-a3` 沿用原值，只刷新指纹/文件数/`built_at`（2026-12-11T01:57:10Z）。
+- **验证**：护栏 5/5、OpenAPI 验证（见 `w4-frontend-openapi-w4-e5-merge.log`，751 paths 0 幽灵/0 缺失）、i18n 覆盖 0/0/0、对比度 27/27、tsc --noEmit 0 错、npm test 6 pass、后端目标测试 13 文件 68 passed、规范 smoke（`scripts/smoke_release_ui.py`，8951）3 屏零 pageerror PASS。待复核项补验：s3 走查 95/4（466–475 得 19/20，唯一 FAIL 467 为走查伪影已定根因）；s4 走查 100/3 后崩溃于 481 入口，481–500 三次尾部探针均被环境堵住（配额 Errno 122 瞬时超限致网关起不来，10MB 写探针失败），未验证、本轮未合线，见 JOURNAL §二十二–§二十五。
+
 ### 2026-12-10 · FULLMARKS Step2 Wave 3 B 线收口重建 · P1-1 + E4 + i18n 补齐 + 主题对比度修复
 
 - **来源**：Wave 3 B 线（工作克隆 `YHD-s3-step2-wave3-frontend`，分支 `jarvis-w3-frontend`，rebase 到 Wave 3 整合线 `78d77731` 后的收口重建；主线独立复核发现 i18n 集成缺口与未来主题对比度 2 对不达标，主线补齐后统一重建重签）。
