@@ -176,6 +176,87 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+  # E10 签名进流水线：用 CI 内临时自签证书跑通 签名 -> 校验，并实测
+  # 无签/签坏即停。真私钥绝不进 CI；真签接入时把 JARVIS_SIGN_CERT /
+  # JARVIS_SIGN_KEY 指向受控注入的证书即可，步骤不变。TSA 在 CI 置空
+  # （不依赖外网时间戳服务）；正式发布走默认 DigiCert TSA。
+  signing-pipeline:
+    needs: [test, security]
+    runs-on: ubuntu-latest
+    if: always()
+    steps:
+      - uses: actions/checkout@v4
+      - name: CRITICAL-5 gate watchdog (test)
+        uses: ./.github/actions/ci-gate-watchdog
+        with:
+          upstream-name: test
+      - name: Install signing toolchain (pinned by packaging/toolchain.py)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq osslsigncode nsis
+          osslsigncode --version
+          makensis -VERSION
+      - name: Ephemeral self-signed certificate (CI only, never the real key)
+        run: |
+          mkdir -p "$RUNNER_TEMP/signing"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 365 \
+            -keyout "$RUNNER_TEMP/signing/ci.key" \
+            -out "$RUNNER_TEMP/signing/ci.cer" \
+            -subj "/CN=LIUHAO GLOBAL CI ephemeral/O=Liuhao International Trading Limited" \
+            -addext "extendedKeyUsage=codeSigning"
+          chmod 600 "$RUNNER_TEMP/signing/ci.key"
+      - name: Build unsigned installer fixture (makensis)
+        run: |
+          mkdir -p "$RUNNER_TEMP/fixture"
+          printf 'jarvis signing fixture\n' > "$RUNNER_TEMP/fixture/payload.txt"
+          cat > "$RUNNER_TEMP/fixture/fixture.nsi" <<'NSI'
+          Name "Jarvis Signing Fixture"
+          OutFile "fixture-Setup.exe"
+          InstallDir "$PROGRAMFILES\JarvisSigningFixture"
+          Section
+            SetOutPath "$INSTDIR"
+            File "payload.txt"
+          SectionEnd
+          NSI
+          cd "$RUNNER_TEMP/fixture" && makensis fixture.nsi
+          test -f "$RUNNER_TEMP/fixture/fixture-Setup.exe"
+      - name: Sign + verify (fail-stop)
+        env:
+          JARVIS_SIGN_CERT: ${{ runner.temp }}/signing/ci.cer
+          JARVIS_SIGN_KEY: ${{ runner.temp }}/signing/ci.key
+          JARVIS_SIGN_TSA: ""
+        run: |
+          python3 packaging/installer_signing.py sign \
+            "$RUNNER_TEMP/fixture/fixture-Setup.exe"
+          python3 packaging/installer_signing.py verify \
+            "$RUNNER_TEMP/fixture/fixture-Setup-signed.exe"
+      - name: Unsigned / tampered / missing-cert must stop the pipeline
+        env:
+          JARVIS_SIGN_CERT: ${{ runner.temp }}/signing/ci.cer
+          JARVIS_SIGN_KEY: ${{ runner.temp }}/signing/ci.key
+          JARVIS_SIGN_TSA: ""
+        run: |
+          if python3 packaging/installer_signing.py verify \
+              "$RUNNER_TEMP/fixture/fixture-Setup.exe"; then
+            echo "FAIL: unsigned installer passed verification" >&2; exit 1
+          fi
+          cp "$RUNNER_TEMP/fixture/fixture-Setup-signed.exe" \
+             "$RUNNER_TEMP/fixture/tampered-Setup.exe"
+          printf 'X' | dd of="$RUNNER_TEMP/fixture/tampered-Setup.exe" \
+            bs=1 seek=4096 conv=notrunc status=none
+          if python3 packaging/installer_signing.py verify \
+              "$RUNNER_TEMP/fixture/tampered-Setup.exe"; then
+            echo "FAIL: tampered installer passed verification" >&2; exit 1
+          fi
+          if JARVIS_SIGN_CERT="$RUNNER_TEMP/signing/missing.cer" \
+              python3 packaging/installer_signing.py sign \
+              "$RUNNER_TEMP/fixture/fixture-Setup.exe" \
+              "$RUNNER_TEMP/fixture/should-not-exist.exe"; then
+            echo "FAIL: missing certificate did not stop signing" >&2; exit 1
+          fi
+          test ! -f "$RUNNER_TEMP/fixture/should-not-exist.exe"
+          echo "signing pipeline fault gates OK"
+
   deploy-staging:
     needs: build
     runs-on: ubuntu-latest
