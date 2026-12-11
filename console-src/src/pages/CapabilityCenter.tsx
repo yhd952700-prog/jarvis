@@ -1,6 +1,6 @@
 import React, {useRef,useState} from "react";
 import {useApi} from "../lib/api";
-import {authHeaders} from "../auth";
+import {authHeaders,authFetch} from "../auth";
 import {States,DataView,EmptyState} from "../lib/ui";
 /* G5 (A10) 共享技能库视图：取代旧的 DataView 泛型 dump。
    技能是全局的——一个库、全 Bot 共用（后端 SkillStore 单一全局库，
@@ -12,8 +12,8 @@ import {States,DataView,EmptyState} from "../lib/ui";
    POST /v1/skills/{id}/bind 与 DELETE /v1/skills/{id}/bind/{employee}；
    安装走 POST /v1/skills/library/install，导入走 POST /v1/skills/import
    （文件上传），本地安装走 POST /v1/skills/install/local。 */
-async function postJson(path:string,body:unknown):Promise<any>{const r=await fetch(path,{method:"POST",credentials:"include",headers:authHeaders({"Content-Type":"application/json"}),body:JSON.stringify(body)});if(!r.ok){let detail="";try{const j=await r.json();detail=j?.detail||""}catch{}throw new Error(detail||`请求未成功（${r.status}），请稍后重试`)}const t=await r.text();try{return JSON.parse(t)}catch{return t}}
-async function deleteJson(path:string):Promise<any>{const r=await fetch(path,{method:"DELETE",credentials:"include",headers:authHeaders()});if(!r.ok){let detail="";try{const j=await r.json();detail=j?.detail||""}catch{}throw new Error(detail||`请求未成功（${r.status}），请稍后重试`)}const t=await r.text();try{return JSON.parse(t)}catch{return t}}
+async function postJson(path:string,body:unknown):Promise<any>{const r=await authFetch(path,{method:"POST",credentials:"include",headers:authHeaders({"Content-Type":"application/json"}),body:JSON.stringify(body)});if(!r.ok){let detail="";try{const j=await r.json();detail=j?.detail||""}catch{}throw new Error(detail||`请求未成功（${r.status}），请稍后重试`)}const t=await r.text();try{return JSON.parse(t)}catch{return t}}
+async function deleteJson(path:string):Promise<any>{const r=await authFetch(path,{method:"DELETE",credentials:"include",headers:authHeaders()});if(!r.ok){let detail="";try{const j=await r.json();detail=j?.detail||""}catch{}throw new Error(detail||`请求未成功（${r.status}），请稍后重试`)}const t=await r.text();try{return JSON.parse(t)}catch{return t}}
 const EXTRA_GET=['/v1/plugins', '/v1/mcp/servers', '/v1/models'];
 export default function CapabilityCenter(){
  const list=useApi('/v1/skills');const usage=useApi('/v1/skills/library/usage');const catalog=useApi('/v1/skills/library/catalog');
@@ -30,7 +30,7 @@ export default function CapabilityCenter(){
  const cats=Array.from(new Set(skills.map((s:any)=>s.category||"general")));
  const shown=skills.filter((s:any)=>{if(q.trim()&&!`${s.name||""} ${s.description||""} ${s.author||""}`.includes(q.trim()))return false;if(cat!=="全部"&&(s.category||"general")!==cat)return false;if(mine&&!(s.enabled||(s.used_by||[]).length))return false;return true});
  const total=(list.data as any)?.total??skills.length;const enabled=(list.data as any)?.enabled??0;
- async function openDetail(skill:any){setDetail(skill);setDetailAudit([]);setDetailFiles([]);setDetailBusy(true);try{const a:any=await fetch(`/v1/skills/${encodeURIComponent(skill.id)}/audit?limit=20`,{credentials:"include",headers:authHeaders()}).then(r=>r.ok?r.json():null).catch(()=>null);const f:any=await fetch(`/v1/skills/${encodeURIComponent(skill.id)}/files`,{credentials:"include",headers:authHeaders()}).then(r=>r.ok?r.json():null).catch(()=>null);setDetailAudit((a as any)?.rows||(a as any)?.audit||(a as any)?.entries||(Array.isArray(a)?a:[]));setDetailFiles((f as any)?.files||(Array.isArray(f)?f:[]))}catch{}finally{setDetailBusy(false)}}
+ async function openDetail(skill:any){setDetail(skill);setDetailAudit([]);setDetailFiles([]);setDetailBusy(true);try{const a:any=await authFetch(`/v1/skills/${encodeURIComponent(skill.id)}/audit?limit=20`,{credentials:"include",headers:authHeaders()}).then(r=>r.ok?r.json():null).catch(()=>null);const f:any=await authFetch(`/v1/skills/${encodeURIComponent(skill.id)}/files`,{credentials:"include",headers:authHeaders()}).then(r=>r.ok?r.json():null).catch(()=>null);setDetailAudit((a as any)?.rows||(a as any)?.audit||(a as any)?.entries||(Array.isArray(a)?a:[]));setDetailFiles((f as any)?.files||(Array.isArray(f)?f:[]))}catch{}finally{setDetailBusy(false)}}
  /* E4 367：技能开关（POST /v1/skills/{id}/enable|disable） */
  async function toggleSkill(skill:any){const on=!skill.enabled;setBusy("toggle"+skill.id);setMsg("");try{await postJson(`/v1/skills/${encodeURIComponent(skill.id)}/${on?"enable":"disable"}`,{});setMsg(`已${on?"启用":"停用"}：${skill.name||skill.id}。`);location.reload()}catch(e:any){setMsg(e.message||"未成功，请稍后重试")}finally{setBusy("")}}
  async function trial(skill:any){setBusy("trial"+skill.id);setMsg("");try{const d:any=await postJson(`/v1/skills/${encodeURIComponent(skill.id)}/test`,{});setMsg(`试用核对：${d.detail||(d.passed?"通过":"未通过")}`)}catch(e:any){setMsg(e.message||"试用未成功")}finally{setBusy("")}}
@@ -40,7 +40,7 @@ export default function CapabilityCenter(){
  async function unbind(skill:any,employee:string){setBusy("unbind"+skill.id+employee);setMsg("");try{await deleteJson(`/v1/skills/${encodeURIComponent(skill.id)}/bind/${encodeURIComponent(employee)}`);setMsg(`已解绑：${skill.name||skill.id} 不再绑定给 ${employee}。`);location.reload()}catch(e:any){setMsg(e.message||"未成功，请稍后重试")}finally{setBusy("")}}
  async function install(pkg:any){setBusy("install"+pkg.name);setMsg("");try{const d:any=await postJson("/v1/skills/library/install",{name:pkg.name});setMsg(`已安装：${pkg.name}（${d.action||"installed"}）。装后未启用，首跑仍需审批。`);location.reload()}catch(e:any){setMsg(e.message||"未成功，请稍后重试")}finally{setBusy("")}}
  async function installLocal(){if(!localPath.trim()){setMsg("先写本机技能包路径（目录 / .zip / .md / .json）。");return}setBusy("install-local");setMsg("");try{await postJson("/v1/skills/install/local",{path:localPath.trim()});setMsg("已本地安装（装后未启用，首跑仍需审批）。");location.reload()}catch(e:any){setMsg(e.message||"未成功，请稍后重试")}finally{setBusy("")}}
- async function importFile(file:File){setBusy("import");setMsg("");try{const form=new FormData();form.append("file",file);const r=await fetch("/v1/skills/import",{method:"POST",credentials:"include",headers:authHeaders(),body:form});if(!r.ok){let detail="";try{const j=await r.json();detail=j?.detail||""}catch{}throw new Error(detail||`请求未成功（${r.status}），请稍后重试`)}setMsg(`已导入：${file.name}（装后未启用，首跑仍需审批）。`);location.reload()}catch(e:any){setMsg(e.message||"未成功，请稍后重试")}finally{setBusy("")}}
+ async function importFile(file:File){setBusy("import");setMsg("");try{const form=new FormData();form.append("file",file);const r=await authFetch("/v1/skills/import",{method:"POST",credentials:"include",headers:authHeaders(),body:form});if(!r.ok){let detail="";try{const j=await r.json();detail=j?.detail||""}catch{}throw new Error(detail||`请求未成功（${r.status}），请稍后重试`)}setMsg(`已导入：${file.name}（装后未启用，首跑仍需审批）。`);location.reload()}catch(e:any){setMsg(e.message||"未成功，请稍后重试")}finally{setBusy("")}}
  return <section className="wb-page wb-page-capabilitycenter" data-page="CapabilityCenter"><h1>能力中心</h1><p className="a3-sub">技能库是全局的：<strong>全 Bot 共用</strong>——同一个技能库，所有 Bot 都能用；「绑定给谁」才是按 Bot 分的。下面每张卡片写明它已绑定给哪些 Bot、被用过多少次。</p>
  <States loading={list.loading} error={list.error} empty={!list.loading&&!list.error&&skills.length===0}/>
  {(list.data as any)&&<p className="a3-sub">共 {total} 个技能 · 已启用 {enabled} 个{usage.data?` · 审计里共记录 ${(usage.data as any)?.total_runs_started??0} 次运行`:""}{usage.error?" · 用量暂不可读（审计日志不可用），用量显示为 0，不编数字":""}</p>}

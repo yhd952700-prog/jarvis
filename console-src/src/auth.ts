@@ -33,6 +33,7 @@ export interface Session {
   scope: string | null;
   permissions: string[];
   expiresAt: number;
+  refreshExpiresAt: number;
   client: string;
   isRoot: boolean;
   isOwner: boolean;
@@ -67,6 +68,7 @@ function parseSession(raw: string | null): Session | null {
       scope: t.scope ?? null,
       permissions: Array.isArray(t.permissions) ? t.permissions.map(String) : [],
       expiresAt: Number(t.expiresAt ?? 0),
+      refreshExpiresAt: Number(t.refreshExpiresAt ?? 0),
       client: typeof t.client === "string" ? t.client : CLIENT,
       isRoot: t.isRoot === true,
       isOwner: t.isOwner === true || t.isRoot === true,
@@ -77,12 +79,32 @@ function parseSession(raw: string | null): Session | null {
   }
 }
 
+export type SessionStorageKind = "local" | "tab";
+
+/** Which store currently holds the session (null when signed out). */
+export function sessionStorageKind(): SessionStorageKind | null {
+  if (parseSession(localStorage.getItem(SESSION_LOCAL_KEY))) return "local";
+  if (parseSession(sessionStorage.getItem(SESSION_TAB_KEY))) return "tab";
+  return null;
+}
+
 export function loadSession(): Session | null {
   let s = parseSession(localStorage.getItem(SESSION_LOCAL_KEY));
   if (!s) s = parseSession(sessionStorage.getItem(SESSION_TAB_KEY));
-  if (s && s.expiresAt && s.expiresAt * 1000 <= Date.now()) {
-    clearSession();
-    return null;
+  if (!s) return null;
+  const now = Date.now();
+  const accessExpired = !!s.expiresAt && s.expiresAt * 1000 <= now;
+  if (accessExpired) {
+    /* P2(a) W4M-9①: access 过期但 refresh 仍在有效期内时保留会话，
+       等下一个请求 401 后被动刷新；不设到期前定时器。refresh 已过期
+       （或没有 refresh）才清会话回登录。refreshExpiresAt=0 为旧会话
+       未记录，按未知处理，交给网关刷新时裁定。 */
+    const refreshAlive = !!s.refreshToken &&
+      (!s.refreshExpiresAt || s.refreshExpiresAt * 1000 > now);
+    if (!refreshAlive) {
+      clearSession();
+      return null;
+    }
   }
   return s;
 }
@@ -146,6 +168,7 @@ function sessionFromLoginBody(a: any): Session {
     scope: a.scope ?? null,
     permissions: Array.isArray(a.permissions) ? a.permissions : [],
     expiresAt: Number(a.expires_at ?? 0),
+    refreshExpiresAt: Number(a.refresh_expires_at ?? 0),
     client: typeof a.client === "string" ? a.client : CLIENT,
     isRoot: a.is_root === true,
     isOwner: a.is_owner === true || a.is_root === true,
@@ -153,7 +176,7 @@ function sessionFromLoginBody(a: any): Session {
   };
 }
 
-export async function login(principal: string, secret: string): Promise<Session> {
+export async function login(principal: string, secret: string, remember = true): Promise<Session> {
   const res = await fetch("/v1/auth/login", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -165,12 +188,14 @@ export async function login(principal: string, secret: string): Promise<Session>
   }
   const body = await res.json();
   const session = sessionFromLoginBody(body);
-  saveSession(session, true);
+  /* W4M-9⑤: 记住我 -> localStorage（7 天 refresh 内跨重启存续）；
+     未勾选 -> sessionStorage（仅本标签页，随标签页消亡）。 */
+  saveSession(session, remember);
   return session;
 }
 
 export async function fetchMe(): Promise<any> {
-  const res = await fetch("/v1/auth/me", { headers: authHeaders(), cache: "no-store" });
+  const res = await authFetch("/v1/auth/me", { cache: "no-store" });
   if (!res.ok) throw new AuthError(res.status, "登录状态已失效，请重新登录。");
   return res.json();
 }
@@ -191,6 +216,7 @@ export async function adoptToken(token: string, refreshToken: string | null = nu
     scope: a.scope ?? null,
     permissions: Array.isArray(a.permissions) ? a.permissions : [],
     expiresAt: Number(a.expires_at ?? 0),
+    refreshExpiresAt: 0,
     client: detectClient(),
     isRoot: a.is_root === true,
     isOwner: a.is_owner === true || a.is_root === true,
@@ -266,6 +292,150 @@ export async function getAuthConfig(): Promise<any | null> {
   }
 }
 
+/* ================= P2(a) 自动刷新（Wave 5，裁定 W4M-9） =================
+   ① 只被动不主动：请求回 401 后刷新一次、原请求重试一次；不设
+      到期前定时刷新。
+   ② 成功静默、失败可见；③ 网关拒绝刷新（401/403 等）清会话并
+      派发 jarvis:auth-expired 回登录。网络层失败（无响应）不清
+      会话：瞬时断网不注销 7 天会话，原请求报错可见，下次 401
+      再试刷新。
+   ④ 离席锁定时绝不刷新：locked 标志由 jarvis:session-locked
+      事件与 App 锁状态同步；解锁（unlockSession 成功）清位，
+      之后走正常 401→刷新路径。
+   ⑤ 记住我与仅本标签页同等续期逻辑，刷新回写保持原存储类型，
+      寿命随存储类型（local 跨重启 / tab 随标签页消亡）。
+   并发 401 合并为单飞刷新（网关 refresh 轮换作废旧令牌，并行
+   刷新会互相作废）；令牌已被并发刷新换新时直接重试不重复刷。 */
+
+let sessionLocked = false;
+export function setSessionLocked(locked: boolean): void {
+  sessionLocked = locked;
+}
+export function isSessionLocked(): boolean {
+  return sessionLocked;
+}
+if (typeof addEventListener === "function") {
+  addEventListener("jarvis:session-locked", () => { sessionLocked = true; });
+}
+
+export const AUTH_EXPIRED_EVENT = "jarvis:auth-expired";
+
+function expireSession(): void {
+  clearSession();
+  try { dispatchEvent(new CustomEvent(AUTH_EXPIRED_EVENT)); } catch { /* 非浏览器环境 */ }
+}
+
+let refreshInFlight: Promise<Session> | null = null;
+
+/** 单飞刷新：并发调用共享同一次 POST /v1/auth/refresh。 */
+export function refreshSession(): Promise<Session> {
+  if (refreshInFlight) return refreshInFlight;
+  refreshInFlight = (async (): Promise<Session> => {
+    if (sessionLocked) {
+      throw new AuthError(423, "会话已锁定，请重新认证后继续。");
+    }
+    const current = loadSession();
+    if (!current?.refreshToken) {
+      expireSession();
+      throw new AuthError(401, "登录状态已失效，请重新登录。");
+    }
+    const kind = sessionStorageKind();
+    let res: Response;
+    try {
+      res = await fetch("/v1/auth/refresh", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ refresh_token: current.refreshToken }),
+      });
+    } catch (e) {
+      /* 网络层失败：不清会话、不回登录（见上 ③ 分型）。 */
+      throw e;
+    }
+    if (!res.ok) {
+      expireSession();
+      throw new AuthError(res.status, "登录状态已失效，请重新登录。");
+    }
+    const body = await res.json();
+    if (!body?.access_token) {
+      expireSession();
+      throw new AuthError(401, "登录状态已失效，请重新登录。");
+    }
+    const next: Session = {
+      ...current,
+      token: body.access_token,
+      refreshToken: body.refresh_token ?? current.refreshToken,
+      expiresAt: Number(body.expires_at ?? current.expiresAt),
+      refreshExpiresAt: Number(body.refresh_expires_at ?? current.refreshExpiresAt),
+    };
+    saveSession(next, kind !== "tab");
+    return next;
+  })();
+  const clear = () => { refreshInFlight = null; };
+  refreshInFlight.then(clear, clear);
+  return refreshInFlight;
+}
+
+/* 这些端点的 401 是凭据本身的问题，绝不触发刷新（防循环）。 */
+const NO_REFRESH_PATHS = [
+  "/v1/auth/login", "/v1/auth/refresh", "/v1/auth/unlock",
+  "/v1/accounts/register", "/v1/accounts/self-register",
+];
+
+function requestPath(input: RequestInfo | URL): string {
+  const raw = typeof input === "string" ? input
+    : input instanceof URL ? input.pathname : input.url;
+  try { return new URL(raw, location.origin).pathname; } catch { return raw; }
+}
+
+/**
+ * 带鉴权的 fetch 单一入口：自动带双头；401 被动刷新一次并重试
+ * 原请求恰好一次；423 SESSION_LOCKED 派发锁屏事件（原 api.ts
+ * 行为上移至此，全站一致）。锁定时绝不刷新。
+ */
+export async function authFetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
+  const path = requestPath(input);
+  const doFetch = () => fetch(input, {
+    credentials: "include",
+    ...init,
+    headers: authHeaders(init.headers),
+  });
+  const tokenAtStart = getToken();
+  let res = await doFetch();
+  if (res.status === 423) {
+    let code = "";
+    try { code = (await res.clone().json())?.code || (await res.clone().json())?.detail?.code || ""; } catch { /* keep */ }
+    if (code === "SESSION_LOCKED") {
+      sessionLocked = true;
+      try { dispatchEvent(new CustomEvent("jarvis:session-locked")); } catch { /* 非浏览器环境 */ }
+    }
+    return res;
+  }
+  if (res.status !== 401 || NO_REFRESH_PATHS.includes(path) || sessionLocked) {
+    return res;
+  }
+  if (!loadSession()?.refreshToken) {
+    expireSession();
+    return res;
+  }
+  /* 并发请求已把令牌换新：直接用新令牌重试，不重复刷新。 */
+  if (getToken() && getToken() !== tokenAtStart) {
+    res = await doFetch();
+    if (res.status === 401) expireSession();
+    return res;
+  }
+  try {
+    await refreshSession();
+  } catch {
+    /* 刷新被网关拒绝时 refreshSession 已清会话并派发回登录；
+       网络失败保留会话。两种情况都把原 401 交回调用方。 */
+    return res;
+  }
+  res = await doFetch();
+  if (res.status === 401) expireSession();
+  return res;
+}
+
 /* 离席锁（R7-W1 附录 B 第 383 项）：闲置超时 + 锁屏 + 再认证。 */
 export interface IdleLockStatus {
   principal: string;
@@ -302,7 +472,9 @@ export async function unlockSession(secret: string, totpCode?: string): Promise<
   }
   const body = await res.json();
   const session = sessionFromLoginBody(body);
-  saveSession(session, true);
+  /* 解锁回写保持原存储类型：仅本标签页会话不得被解锁升级为持久。 */
+  saveSession(session, sessionStorageKind() !== "tab");
+  setSessionLocked(false);
   return session;
 }
 

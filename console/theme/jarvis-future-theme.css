@@ -259,11 +259,33 @@ body.jf-on .wb-inbox-item, body.jf-on .wb-spaces-item, body.jf-on .wb-space-deta
 
 /* ---------- center stage: holo mascot + HUD rings + voice ---------- */
 #jf-stage {
-  position: absolute; left: 366px; right: 338px; top: 0; bottom: 0; z-index: 4;
+  /* P2(e)② (Wave 5): 舞台左缘 366px 是无 rail 时代的旧值——P0-1
+     加回 280px rail 后聊天列右缘已到 644px，舞台仍从 366px 起
+     致吉祥物与聊天卡交叠 24339px²（1440×900 实测）。舞台右移
+     到聊天列右缘 +14px 间隙（658px，与 #jf-rail-strip 同口径），
+     右缘 338px 不变（右栏 324+14）；聊天列 352px 不再压窄
+     （composer 适配下限）。1440 下舞台宽约 412px、HUD 约 363px，
+     交叠为 0；≥1500px 舞台随视口变宽、HUD 封顶 430px 居中。 */
+  position: absolute; left: 658px; right: 338px; top: 0; bottom: 0; z-index: 4;
   display: none; flex-direction: column; align-items: center; justify-content: center;
   pointer-events: none;
 }
 @media (min-width: 1100px) { body.jf-on #jf-stage { display: flex; } }
+/* P2(e)② 窄桌面带：1100–1400px 缩 rail（280→240）与聊天列
+   （left 292→252、宽 352→320，右缘 572），舞台/strip 左缘随之
+   586px；1280 下舞台约 324px、HUD 约 285px，仍零交叠。
+   1100–1199px 舞台宽不足约 260px：隐藏舞台（与 <1100 既有行为
+   一致，中央语音钮随舞台隐藏；手机 composer 语音钮例外与平板
+   保底钮不变）——聊天卡永不被遮挡优先于吉祥物在场。 */
+@media (min-width: 1100px) and (max-width: 1400px) {
+  body.jf-on .wb-rail { width: 240px; }
+  body.jf-on .wb-main { left: 252px; width: 320px; }
+  body.jf-on #jf-stage { left: 586px; }
+  body.jf-on #jf-rail-strip { left: 586px; }
+}
+@media (min-width: 1100px) and (max-width: 1199px) {
+  body.jf-on #jf-stage { display: none; }
+}
 .jf-hud { position: relative; width: min(430px, 88%); aspect-ratio: 1 / 1.08; }
 .jf-hud svg.jf-rings { position: absolute; inset: -6% -4%; width: 108%; height: 112%; }
 .jf-ring-a { transform-origin: 50% 50%; animation: jf-spin 46s linear infinite; will-change: transform; }

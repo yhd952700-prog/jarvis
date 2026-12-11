@@ -1,6 +1,6 @@
 import React,{useEffect,useState} from "react";
 import {useApi} from "../lib/api";
-import {authHeaders} from "../auth";
+import {authHeaders,authFetch} from "../auth";
 import {States,EmptyState} from "../lib/ui";
 /* E17 团队工作区控制台：权限页（真编辑器，非 DataView 透传）。
    后端 PATCH /v1/accounts/{principal}/permissions（见
@@ -8,7 +8,7 @@ import {States,EmptyState} from "../lib/ui";
    只能改自己可管理的位置（防提权）；无管理权时后端回中性 404，本页
    如实显示失败，不编造成功。角色预设只作参考，不直接套用。 */
 type Member={principal:string;permissions:string[];status:string;created_at:string};
-async function patchJson(path:string,body:unknown):Promise<any>{const r=await fetch(path,{method:"PATCH",credentials:"include",headers:authHeaders({"Content-Type":"application/json"}),body:JSON.stringify(body)});if(!r.ok){let detail="";try{const j=await r.json();detail=(j&&typeof j==="object"?(j.detail||j.message||""):"")||""}catch{}throw new Error(detail||`请求未成功（${r.status}），请稍后重试`)}return r.json()}
+async function patchJson(path:string,body:unknown):Promise<any>{const r=await authFetch(path,{method:"PATCH",credentials:"include",headers:authHeaders({"Content-Type":"application/json"}),body:JSON.stringify(body)});if(!r.ok){let detail="";try{const j=await r.json();detail=(j&&typeof j==="object"?(j.detail||j.message||""):"")||""}catch{}throw new Error(detail||`请求未成功（${r.status}），请稍后重试`)}return r.json()}
 export default function MembersPermissions(){
  const membersQ=useApi('/v1/accounts');
  const rolesQ=useApi('/v1/accounts/roles');
