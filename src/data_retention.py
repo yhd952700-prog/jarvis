@@ -23,8 +23,10 @@
 * 对话 FTS 与正文同一口径清理（沿用 ConversationStore.clear() 的
   ``DELETE FROM conversation_fts WHERE rowid IN (SELECT seq ...)`` 写法）。
 
-注意：``BackupConfig.retention_days = 7``、``max_backups = 7`` 是备份保留口径
-（R5-24b 留槽，R6 Fix-D 已同步为实现口径 7 天/7 份），与本模块无关，绝不混用。
+注意：备份保留口径是 ``src/backup/auto_backup.py`` 的
+``AUTO_BACKUP_RETENTION_DAYS = 7`` / ``AUTO_BACKUP_MAX_BACKUPS = 7``
+（7 天/7 份双上限），与本模块的用户数据保留期无关，绝不混用。
+（旧注释引用的 ``BackupConfig`` 类不存在，Wave 5 卫生①已订正。）
 """
 
 from __future__ import annotations

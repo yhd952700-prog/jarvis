@@ -598,9 +598,10 @@ class TestRetentionPolicy:
     def test_retention_policy_defaults(self):
         """Test default retention policy values."""
         policy = RetentionPolicy()
-        assert policy.policy_type == RetentionPolicyType.COUNT_BASED
-        assert policy.max_backups == 10
-        assert policy.max_age_days == 30
+        # Wave 5 卫生②：默认与自动备份口径统一（7 天/7 份双上限）。
+        assert policy.policy_type == RetentionPolicyType.BOTH
+        assert policy.max_backups == 7
+        assert policy.max_age_days == 7
         assert policy.always_keep_full is True
 
     def test_both_retention_types(self, tmp_path, source_dir):
