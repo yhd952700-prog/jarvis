@@ -3613,6 +3613,10 @@ def get_app() -> FastAPI:
     from .support_api import router as _support_router
 
     app.include_router(_support_router, dependencies=[Depends(_require_human)])
+    # E22 成本计量：mock 计量（默认关、标 mock）/ 节省对比（未知价 null）/ 熔断判定。
+    from .cost_metering_api import router as _cost_metering_router
+
+    app.include_router(_cost_metering_router, dependencies=[Depends(_require_human)])
     app.include_router(
         _build_verification_router(_workflow_viewer),
         dependencies=[Depends(_require_human)],

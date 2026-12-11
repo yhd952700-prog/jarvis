@@ -3526,6 +3526,32 @@ components:
       - path
       title: MkdirRequest
       type: object
+    MockUsageIn:
+      properties:
+        bot_id:
+          maxLength: 128
+          minLength: 1
+          title: Bot Id
+          type: string
+        model:
+          default: mock-provider
+          maxLength: 128
+          title: Model
+          type: string
+        tokens_in:
+          default: 0
+          minimum: 0.0
+          title: Tokens In
+          type: integer
+        tokens_out:
+          default: 0
+          minimum: 0.0
+          title: Tokens Out
+          type: integer
+      required:
+      - bot_id
+      title: MockUsageIn
+      type: object
     ModelPayload:
       properties:
         api_key:
@@ -4678,6 +4704,33 @@ components:
           title: Trigger Payload
           type: object
       title: RunRequest
+      type: object
+    SavingsIn:
+      properties:
+        actual_model:
+          maxLength: 128
+          minLength: 1
+          title: Actual Model
+          type: string
+        baseline_model:
+          maxLength: 128
+          minLength: 1
+          title: Baseline Model
+          type: string
+        tokens_in:
+          default: 0
+          minimum: 0.0
+          title: Tokens In
+          type: integer
+        tokens_out:
+          default: 0
+          minimum: 0.0
+          title: Tokens Out
+          type: integer
+      required:
+      - actual_model
+      - baseline_model
+      title: SavingsIn
       type: object
     SelfRegisterRequest:
       description: 自助注册只接受"我是谁"与密码；父子/深度/权限字段一律丢弃。
@@ -22037,6 +22090,208 @@ paths:
       summary: Get Connection
       tags:
       - connections
+  /v1/cost/metering/cap/{bot_id}:
+    get:
+      operationId: get_cap_v1_cost_metering_cap__bot_id__get
+      parameters:
+      - in: path
+        name: bot_id
+        required: true
+        schema:
+          title: Bot Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Get Cap V1 Cost Metering Cap  Bot Id  Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Get Cap
+      tags:
+      - cost-metering
+  /v1/cost/metering/mock-usage:
+    post:
+      operationId: post_mock_usage_v1_cost_metering_mock_usage_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MockUsageIn'
+        required: true
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Post Mock Usage V1 Cost Metering Mock Usage Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Post Mock Usage
+      tags:
+      - cost-metering
+  /v1/cost/metering/savings:
+    post:
+      operationId: post_savings_v1_cost_metering_savings_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SavingsIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Post Savings V1 Cost Metering Savings Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Post Savings
+      tags:
+      - cost-metering
+  /v1/cost/metering/status:
+    get:
+      operationId: metering_status_v1_cost_metering_status_get
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Metering Status V1 Cost Metering Status Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Metering Status
+      tags:
+      - cost-metering
   /v1/dashboard/activity:
     get:
       description: 最近动态：真实审计事件（已过滤 kernel state_change 噪声，账号作用域内）。
