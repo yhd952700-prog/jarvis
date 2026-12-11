@@ -54,6 +54,13 @@
 
 ## 4. dist 变更账（护栏 4 留痕）
 
+### 2026-12-11 · FULLMARKS Step2 Wave 6 D 线挂账补测 · 500 回执 + 打开电脑 hash 修复
+
+- **来源**：Wave 6 D 线克隆 `YHD-s3-step2-wave6-retest`，分支 `jarvis-w6-retest`，基底 Wave 5 合线准备尖 `b430b4e4`。497/498 DOM 定性为脚本断言范围/行 locator 歧义（列表过滤正确，整页 inner_text 被月历与串联选项污染），无产品改动；500 与 Workbench hash 为产品缺陷。
+- **变更**：① `console-src/src/pages/Routines.tsx` runNow 去掉 setMsg 后立即 `location.reload()`，手动运行回执常驻 status（此前回执从未可见，诊断探针 75 次轮询实证）；② `console-src/src/pages/Workbench.tsx`「打开电脑」hash `#/p/computers` 改 `#/p/Computers`（路由 id 大小写敏感，小写实测「页面不存在」）。经 `console-src/scripts/stage.mjs`（cwd console-src/）重建 + rsync promote（排除 console-contract.json）；sw.js VERSION=W6-20261211、预缓存清单刷新为本次构建真实产物（41 assets），node --check 通过。无新用户可见字符串，无 i18n DICT 变更。
+- **签章**：随变更重签（68 文件，指纹 `9ceba4e25e6a7f7f86a2b2802a2d3d5dde4b7237d7789c9642274d850d86a88d`，原 `91354576…`）；`api_contract=1`、`frontend_version=0.6.0-a3` 沿用原值，只刷新指纹/文件数/`built_at`。
+- **验证**：见 Wave 6 D 线 JOURNAL 与期末报告（诊断探针 DOM 定性 + 修复后实跑重验；485/486/488/493/494 白名单阻塞、449 结果如实登记，未验证项不写 PASS）。
+
 ### 2026-12-11 · FULLMARKS Step2 Wave 5 合线准备 · 五线统一重建重签
 
 - **来源**：Wave 5 合线准备克隆 `YHD-s3-step2-wave5-merge`，分支 `jarvis-w5-merge`，基底 Wave 4 整合尖 `71eed5a5`；按 D（security 3e80c7d9）→ C（platform 7cc8c092）→ A1（e6a f09fab3b）→ A2（e6b aa3a70a3）→ B（frontend 1abea4e9）顺序保留历史合并。候选分支，未合入 `jarvis-step2-wave4`，合线前报主线独立复核。
