@@ -534,6 +534,11 @@ class TestThePolicySurfaceIsFixedAndHasNoExecutionRoute:
         approval_scoped = {
             "/v1/automation/shell/{approval_id}/execute",
             "/v1/files/deletions/{approval_id}/execute",
+            # E24 登记：外部插件执行端点只作用于已注册且经机主批准
+            # (approved) 的 plugin_id，工具名须在 manifest 声明内，
+            # 入口哈希校验 + 沙箱运行 + admin 主体；不接收内核动作名，
+            # 不是 §10.8.3-1 禁止的泛化执行面。登记本身即该条款要求的决定。
+            "/v1/external-plugins/{plugin_id}/execute",
         }
         assert set(suspicious) <= approval_scoped, suspicious
 
