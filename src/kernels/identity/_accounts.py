@@ -56,6 +56,7 @@ SCOPE_AUDIT_READ = "account:audit_read"  # 读自己子树内的审计
 SCOPE_USAGE_READ = "account:usage_read"  # 读自己子树内的用量
 SCOPE_MODEL_MANAGE = "model:manage"  # 配置模型 / 绑定 Key
 SCOPE_MODEL_USE = "model:use"  # 使用模型
+SCOPE_ORG_EXPORT = "account:org_export"  # 组织级管理员导出（独立端点，E11 §5 第 7 条；默认不授予成员）
 #: 结构性特权，不可授予；没有任何账号靠祖先关系天然具备它
 #: （:func:`can_borrow_key` 只认自己）。名字留着不动：它是权限系统
 #: 里的既有作用域名，改名会动授权判定、审计历史与测试。
@@ -89,7 +90,9 @@ SELF_SERVICE_SCOPES: Tuple[str, ...] = (
 #: ``/v1/accounts/roles`` 返回重复项，前端权限矩阵因此出现两列同名"配置模型"。
 #: 统一用 ``dict.fromkeys`` 保序去重，避免任何一个预设产生重复作用域。
 GRANTABLE_SCOPES: Tuple[str, ...] = tuple(
-    dict.fromkeys(DEFAULT_MEMBER_SCOPES + (SCOPE_GRANT, SCOPE_MODEL_MANAGE))
+    dict.fromkeys(
+        DEFAULT_MEMBER_SCOPES + (SCOPE_GRANT, SCOPE_MODEL_MANAGE, SCOPE_ORG_EXPORT)
+    )
 )
 
 #: 角色预设（2-3 个即可覆盖常见装机场景）。

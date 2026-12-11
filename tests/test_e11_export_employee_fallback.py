@@ -32,12 +32,12 @@ def test_missing_owner_employees_are_excluded_from_export(monkeypatch):
     class _FakeManager:
         def list_all_employees(self, viewer):
             return [
-                {"name": "own-emp", "owner_account_id": "root1"},
-                {"name": "member-emp", "owner_account_id": "member1"},
+                {"name": "own-emp", "owner_account_id": "root1", "owner_explicit": True},
+                {"name": "member-emp", "owner_account_id": "member1", "owner_explicit": True},
                 {"name": "legacy-no-owner", "owner_account_id": None},
                 {"name": "legacy-empty-owner", "owner_account_id": ""},
                 {"name": "legacy-missing-owner"},
-                {"name": "jarvis-default", "owner_account_id": "root1"},
+                {"name": "jarvis-default", "owner_account_id": "root1", "owner_explicit": True},
             ]
 
     monkeypatch.setattr(
@@ -53,7 +53,7 @@ def test_member_export_excludes_missing_owner_employees(monkeypatch):
     class _FakeManager:
         def list_all_employees(self, viewer):
             return [
-                {"name": "member-emp", "owner_account_id": "member1"},
+                {"name": "member-emp", "owner_account_id": "member1", "owner_explicit": True},
                 {"name": "legacy-no-owner", "owner_account_id": None},
             ]
 

@@ -109,6 +109,23 @@ PROVIDERS: Dict[str, Dict[str, Any]] = {
         # expires_at 即按“不过期”处理，不判过期、不置 invalid。
         "token_non_expiring": True,
     },
+    # E11 渠道连接中心（Wave 5）：WhatsApp/Telegram/X 进连接中心条目，
+    # 未接入时状态 not_connected，不冒充已连接；撤销删本地凭据，
+    # 服务商侧吊销需在其控制台操作（见 e11_capabilities.CHANNEL_SERVICES）。
+    "whatsapp": {
+        "display_name": "WhatsApp（Twilio Business）", "auth_method": "api_key",
+        "default_scopes": ["messages:send", "messages:receive"],
+        "token_non_expiring": True,
+    },
+    "telegram": {
+        "display_name": "Telegram Bot", "auth_method": "bot_token",
+        "default_scopes": ["messages:send", "messages:receive"],
+        "token_non_expiring": True,
+    },
+    "x": {
+        "display_name": "X（Twitter）", "auth_method": "oauth_authorization_code",
+        "default_scopes": ["tweet.read", "tweet.write", "users.read"],
+    },
 }
 
 

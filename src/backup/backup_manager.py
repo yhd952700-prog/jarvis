@@ -479,9 +479,13 @@ class RetentionPolicy:
         always_keep_full: Whether to always keep at least one full backup.
     """
 
-    policy_type: RetentionPolicyType = RetentionPolicyType.COUNT_BASED
-    max_backups: int = 10
-    max_age_days: int = 30
+    # Wave 5 卫生②裁定：默认与自动备份实现口径统一（7 天/7 份双上限，
+    # 见 auto_backup.AUTO_BACKUP_RETENTION_DAYS / AUTO_BACKUP_MAX_BACKUPS）。
+    # 旧默认 10 份/30 天仅计数与实现口径并存、易误读；恢复前快照的
+    # 3 份/30 天是显式传参，不受此默认影响。调用方仍可显式覆盖。
+    policy_type: RetentionPolicyType = RetentionPolicyType.BOTH
+    max_backups: int = 7
+    max_age_days: int = 7
     always_keep_full: bool = True
 
 

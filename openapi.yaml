@@ -370,6 +370,28 @@ components:
       - instruction
       title: AssignTaskRequest
       type: object
+    AssignUnassignedRequest:
+      properties:
+        item_id:
+          maxLength: 500
+          minLength: 1
+          title: Item Id
+          type: string
+        kind:
+          description: goal 或 employee
+          title: Kind
+          type: string
+        owner:
+          maxLength: 200
+          minLength: 1
+          title: Owner
+          type: string
+      required:
+      - kind
+      - item_id
+      - owner
+      title: AssignUnassignedRequest
+      type: object
     AssignmentCreateRequest:
       properties:
         is_lead:
@@ -2022,6 +2044,25 @@ components:
           type: string
       title: DelegateBody
       type: object
+    DeleteAccountRequest:
+      properties:
+        confirm:
+          default: false
+          description: 必须显式传 true
+          title: Confirm
+          type: boolean
+        current_password:
+          default: ''
+          description: 当前密码（有凭据时必填）
+          title: Current Password
+          type: string
+        erase_data:
+          default: true
+          description: 注销时一并删除个人数据（默认是）
+          title: Erase Data
+          type: boolean
+      title: DeleteAccountRequest
+      type: object
     DeleteMyDataRequest:
       properties:
         confirm:
@@ -2388,6 +2429,39 @@ components:
           title: Types
           type: array
       title: ExportByTypeBody
+      type: object
+    ExportGrantRequest:
+      properties:
+        document_id:
+          default: ''
+          maxLength: 500
+          title: Document Id
+          type: string
+        expires_in_days:
+          anyOf:
+          - maximum: 3650.0
+            minimum: 1.0
+            type: integer
+          - type: 'null'
+          title: Expires In Days
+        grantee:
+          maxLength: 200
+          minLength: 1
+          title: Grantee
+          type: string
+        note:
+          default: ''
+          maxLength: 500
+          title: Note
+          type: string
+        scope_type:
+          default: knowledge_all
+          description: knowledge_all 或 knowledge_document
+          title: Scope Type
+          type: string
+      required:
+      - grantee
+      title: ExportGrantRequest
       type: object
     FileGroupBody:
       properties:
@@ -3890,6 +3964,27 @@ components:
           type: boolean
       title: OptOutBody
       type: object
+    OrgExportRequest:
+      properties:
+        accounts:
+          description: 限定账号（须在自己子树内）；空=子树全部
+          items:
+            type: string
+          title: Accounts
+          type: array
+        confirm:
+          default: false
+          description: 必须显式传 true
+          title: Confirm
+          type: boolean
+        reason:
+          default: ''
+          description: 导出理由，写审计
+          maxLength: 500
+          title: Reason
+          type: string
+      title: OrgExportRequest
+      type: object
     OwnerCapBody:
       properties:
         cap_usd:
@@ -4451,6 +4546,55 @@ components:
           title: Collection
           type: string
       title: RestoreBody
+      type: object
+    RestoreItemsRequest:
+      properties:
+        categories:
+          description: memories / knowledge / decisions；空=全部可恢复类别
+          items:
+            type: string
+          title: Categories
+          type: array
+        decisions:
+          items:
+            additionalProperties: true
+            type: object
+          title: Decisions
+          type: array
+        dry_run:
+          default: false
+          description: 只预览将恢复什么，不写入
+          title: Dry Run
+          type: boolean
+        item_ids:
+          description: 只恢复这些条目 id；空=不按 id 限定
+          items:
+            type: string
+          title: Item Ids
+          type: array
+        knowledge:
+          items:
+            additionalProperties: true
+            type: object
+          title: Knowledge
+          type: array
+        memories:
+          items:
+            additionalProperties: true
+            type: object
+          title: Memories
+          type: array
+        since:
+          default: ''
+          description: 只恢复 created_at >= since 的条目（ISO）
+          title: Since
+          type: string
+        until:
+          default: ''
+          description: 只恢复 created_at <= until 的条目（ISO）
+          title: Until
+          type: string
+      title: RestoreItemsRequest
       type: object
     RetentionUpdate:
       properties:
@@ -5616,6 +5760,44 @@ components:
       - text
       - target_language
       title: TranslateRequest
+      type: object
+    TransmissionPreviewRequest:
+      properties:
+        host:
+          default: ''
+          description: 目标主机或完整 base_url
+          maxLength: 500
+          title: Host
+          type: string
+        include_history:
+          default: true
+          title: Include History
+          type: boolean
+        include_knowledge:
+          default: false
+          title: Include Knowledge
+          type: boolean
+        include_memory:
+          default: false
+          title: Include Memory
+          type: boolean
+        message_chars:
+          default: 0
+          minimum: 0.0
+          title: Message Chars
+          type: integer
+        model:
+          default: ''
+          maxLength: 200
+          title: Model
+          type: string
+        provider:
+          default: ''
+          description: 提供方名（可选）
+          maxLength: 200
+          title: Provider
+          type: string
+      title: TransmissionPreviewRequest
       type: object
     TurnReportRequest:
       description: 前端上报一轮连续对话的诊断信息（只含文字与耗时，不含音频）。
@@ -15021,6 +15203,66 @@ paths:
       summary: Export All
       tags:
       - accounts
+  /v1/accounts/me/delete-account:
+    post:
+      description: '注销自己的账号：删数据（可选）→ 状态置 deleted → 删凭据 → 吊销令牌。
+
+
+        根账号是账号树锚点，不可自助注销（须先转移/处理整棵树）；
+
+        仍有下级账号时拒绝，避免下级账号失去管理者。审计/用量账本保留
+
+        并如实说明（与 account_erasure 口径一致）。'
+      operationId: delete_my_account_v1_accounts_me_delete_account_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeleteAccountRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Delete My Account V1 Accounts Me Delete Account Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Delete My Account
+      tags:
+      - accounts
   /v1/accounts/migrate:
     post:
       operationId: migrate_v1_accounts_migrate_post
@@ -15111,6 +15353,56 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
       summary: Migrate Rollback
+      tags:
+      - accounts
+  /v1/accounts/org-export:
+    post:
+      description: 组织级管理员导出：专门权限 + 显式确认 + 理由 + 审计。
+      operationId: org_export_v1_accounts_org_export_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrgExportRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Org Export
       tags:
       - accounts
   /v1/accounts/recovery/local:
@@ -15280,6 +15572,58 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
       summary: Register Root
+      tags:
+      - accounts
+  /v1/accounts/restore/items:
+    post:
+      operationId: restore_items_endpoint_v1_accounts_restore_items_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RestoreItemsRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Restore Items Endpoint V1 Accounts Restore Items Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Restore Items Endpoint
       tags:
       - accounts
   /v1/accounts/roles:
@@ -15974,6 +16318,105 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
       summary: Account Tree
+      tags:
+      - accounts
+  /v1/accounts/unassigned/assign:
+    post:
+      description: 人工认领：把无归属目标/员工写入显式归属（仅根，写审计）。
+      operationId: assign_unassigned_v1_accounts_unassigned_assign_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssignUnassignedRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Assign Unassigned V1 Accounts Unassigned Assign Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Assign Unassigned
+      tags:
+      - accounts
+  /v1/accounts/unassigned/items:
+    get:
+      operationId: get_unassigned_v1_accounts_unassigned_items_get
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Get Unassigned V1 Accounts Unassigned Items Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Get Unassigned
       tags:
       - accounts
   /v1/accounts/{principal}:
@@ -20472,6 +20915,53 @@ paths:
       summary: List Center
       tags:
       - connection-center
+  /v1/connection-center/channels:
+    get:
+      description: WhatsApp/Telegram/X 在连接中心的状态（未接入如实标注）。
+      operationId: channel_connections_v1_connection_center_channels_get
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Channel Connections V1 Connection Center Channels Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Channel Connections
+      tags:
+      - connection-center
   /v1/connection-center/notion/connect:
     post:
       description: '连 Notion：存内部 Integration 的 secret token（API Key 型，不走 OAuth）。
@@ -20838,6 +21328,112 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
       summary: Revoke
+      tags:
+      - connection-center
+  /v1/connection-center/{service_id}/revoke-with-provider:
+    post:
+      description: 先尝试服务商侧吊销，再删本地凭据；两段结果分别如实返回。
+      operationId: revoke_with_provider_v1_connection_center__service_id__revoke_with_provider_post
+      parameters:
+      - in: path
+        name: service_id
+        required: true
+        schema:
+          title: Service Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Revoke With Provider V1 Connection Center  Service Id  Revoke With Provider
+                  Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Revoke With Provider
+      tags:
+      - connection-center
+  /v1/connection-center/{service_id}/verify:
+    post:
+      operationId: verify_connection_endpoint_v1_connection_center__service_id__verify_post
+      parameters:
+      - in: path
+        name: service_id
+        required: true
+        schema:
+          title: Service Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Verify Connection Endpoint V1 Connection Center  Service Id  Verify Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Verify Connection Endpoint
       tags:
       - connection-center
   /v1/connection-center/{service_id}/visible-bots:
@@ -29217,6 +29813,156 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
       summary: Export Knowledge Endpoint
+      tags:
+      - knowledge
+  /v1/knowledge/export-grants:
+    get:
+      operationId: list_export_grants_v1_knowledge_export_grants_get
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response List Export Grants V1 Knowledge Export Grants Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: List Export Grants
+      tags:
+      - knowledge
+    post:
+      description: 原所有者授予他人导出自己知识库的权限（服务端核实归属）。
+      operationId: create_export_grant_v1_knowledge_export_grants_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExportGrantRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Create Export Grant V1 Knowledge Export Grants Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Create Export Grant
+      tags:
+      - knowledge
+  /v1/knowledge/export-grants/{grant_id}:
+    delete:
+      operationId: revoke_export_grant_v1_knowledge_export_grants__grant_id__delete
+      parameters:
+      - in: path
+        name: grant_id
+        required: true
+        schema:
+          title: Grant Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Revoke Export Grant V1 Knowledge Export Grants  Grant Id  Delete
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Revoke Export Grant
       tags:
       - knowledge
   /v1/knowledge/import:
@@ -39678,6 +40424,152 @@ paths:
       summary: Set Host Command Confirmation
       tags:
       - policy
+  /v1/privacy/egress-with-custom:
+    get:
+      description: 出站登记表 + 本账号自定义端点（明确标注是否在登记表内）。
+      operationId: egress_with_custom_v1_privacy_egress_with_custom_get
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Egress With Custom V1 Privacy Egress With Custom Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Egress With Custom
+      tags:
+      - privacy
+  /v1/privacy/third-party-notices:
+    get:
+      description: 第三方数据处理/保留告知：登记表为单一事实来源，不另写一套。
+      operationId: third_party_notices_v1_privacy_third_party_notices_get
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Third Party Notices V1 Privacy Third Party Notices Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Third Party Notices
+      tags:
+      - privacy
+  /v1/privacy/transmission-preview:
+    post:
+      operationId: transmission_preview_endpoint_v1_privacy_transmission_preview_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TransmissionPreviewRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Transmission Preview Endpoint V1 Privacy Transmission Preview Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Transmission Preview Endpoint
+      tags:
+      - privacy
   /v1/production/preflight:
     get:
       description: '生产配置预检（需管理员鉴权）。
@@ -48480,7 +49372,11 @@ paths:
       - team
   /v1/threads/shared:
     get:
-      description: 列出共享话题（按创建时间倒序；只含条数，不含消息正文）。
+      description: '列出调用方可见的共享话题（按创建时间倒序；只含条数，不含消息
+
+        正文）。E11：他人话题不在列表里；根另见 ``__unassigned__`` 隔
+
+        离区老话题。'
       operationId: list_shared_threads_v1_threads_shared_get
       parameters:
       - in: header
@@ -48526,7 +49422,12 @@ paths:
       tags:
       - shared-threads
     post:
-      description: 新建共享话题：参与者名单落盘，当前负责 Bot 为名单首位。
+      description: '新建共享话题：参与者名单落盘，当前负责 Bot 为名单首位。
+
+
+        E11：归属写死为令牌主体（owner=principal），不采信请求体里的
+
+        任何归属字段（请求体本无 owner 字段）。'
       operationId: create_shared_thread_v1_threads_shared_post
       parameters:
       - in: header
@@ -48579,7 +49480,9 @@ paths:
       - shared-threads
   /v1/threads/shared/{thread_id}:
     get:
-      description: 读一个共享话题：参与者 + 当前负责 Bot + 全部消息与交接事件。
+      description: '读一个共享话题：参与者 + 当前负责 Bot + 全部消息与交接事件。
+
+        E11：不存在与不可见同为 404（响应同形）。'
       operationId: get_shared_thread_v1_threads_shared__thread_id__get
       parameters:
       - in: path
@@ -48632,7 +49535,10 @@ paths:
       - shared-threads
   /v1/threads/{thread_id}/handoff:
     post:
-      description: 交接话题：事件进历史 + active_bot 更新 + 一条审计记录。
+      description: '交接话题：事件进历史 + active_bot 更新 + 一条审计记录。
+
+
+        E11：不存在与不可见同为 404（响应同形）。'
       operationId: handoff_thread_v1_threads__thread_id__handoff_post
       parameters:
       - in: path
@@ -48691,7 +49597,10 @@ paths:
       - shared-threads
   /v1/threads/{thread_id}/message:
     post:
-      description: 参与者 Bot 在话题里发言（署名即 bot_name；非参与者 400）。
+      description: '参与者 Bot 在话题里发言（署名即 bot_name；非参与者 400）。
+
+
+        E11：不存在与不可见同为 404（响应同形）。'
       operationId: post_shared_message_v1_threads__thread_id__message_post
       parameters:
       - in: path

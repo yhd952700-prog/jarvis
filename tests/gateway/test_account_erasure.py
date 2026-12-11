@@ -253,7 +253,9 @@ def test_erase_deletes_only_own_data(isolated_erasure):
     from src.gateway.data_portability import build_export_archive
 
     _, manifest = build_export_archive(_context("owner1"))
-    assert manifest["contents"]["conversations"] == {"sessions": 0, "messages": 0}
+    assert manifest["contents"]["conversations"] == {
+        "sessions": 0, "messages": 0, "allow_legacy": False,
+    }
     assert manifest["contents"]["memories"] == 0
     assert manifest["contents"]["goals"] == 0
     assert manifest["contents"]["employees"] == 0
