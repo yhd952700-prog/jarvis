@@ -533,6 +533,34 @@ def ack_notice(notice_id: str) -> bool:
     return False
 
 
+def delete_notice(notice_id: str) -> bool:
+    """E6 568 通知删除：从通知记录中移除一条（不存在返回 False）。"""
+    state = load_state()
+    items = state.get("notifications", [])
+    kept = [n for n in items if str(n.get("id")) != str(notice_id)]
+    if len(kept) == len(items):
+        return False
+    state["notifications"] = kept
+    save_state(state)
+    return True
+
+
+def ack_all_notices(owner: str = "") -> int:
+    """E6 569 通知全部已读：只确认自己的（及无主旧通知），返回条数。"""
+    state = load_state()
+    count = 0
+    for notice in state.get("notifications", []):
+        notice_owner = str(notice.get("owner") or "")
+        if owner and notice_owner and notice_owner != owner:
+            continue
+        if not notice.get("acked"):
+            notice["acked"] = True
+            count += 1
+    if count:
+        save_state(state)
+    return count
+
+
 # ---------------------------------------------------------------------------
 # 第 5 项：推送（WebSocket 事件合同）
 # ---------------------------------------------------------------------------
@@ -2039,6 +2067,28 @@ def post_ack_notice(notice_id: str, context=Depends(_write_principal)) -> Dict[s
         if owner and owner != context.principal and not context.is_root:
             raise deny(403, "ACCOUNT_SCOPE_DENIED", "只能确认自己的通知")
     return {"acked": ack_notice(notice_id)}
+
+
+@router.post("/notifications/ack-all")
+def post_ack_all_notices(context=Depends(_write_principal)) -> Dict[str, Any]:
+    """E6 569 通知全部已读（只确认自己的通知）。"""
+    owner = "" if context.is_root else context.principal
+    return {"acked_count": ack_all_notices(owner)}
+
+
+@router.delete("/notifications/{notice_id}")
+def delete_notice_endpoint(notice_id: str, context=Depends(_write_principal)) -> Dict[str, Any]:
+    """E6 568 通知删除（只能删自己的通知，口径同 ack）。"""
+    notice = next(
+        (n for n in load_state().get("notifications", [])
+         if str(n.get("id")) == str(notice_id)),
+        None,
+    )
+    if notice is not None:
+        owner = str(notice.get("owner") or "").strip()
+        if owner and owner != context.principal and not context.is_root:
+            raise deny(403, "ACCOUNT_SCOPE_DENIED", "只能删除自己的通知")
+    return {"deleted": delete_notice(notice_id)}
 
 
 @router.get("/startup-check")

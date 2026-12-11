@@ -54,6 +54,13 @@
 
 ## 4. dist 变更账（护栏 4 留痕）
 
+### 2026-12-11 · FULLMARKS Step2 Wave 5 A2 线 E6 子批 1（551–575）
+
+- **来源**：Wave 5 A2 线 E6 子批 1（工作克隆 `YHD-s3-step2-wave5-e6b`，分支 `jarvis-w5-e6b`，基底 Wave 4 整合 `71eed5a5`）；账号/设置/通知 25 项（路线图第十四批短名口径）。
+- **变更**：`console-src/src/lib/e6store.ts` 新建（仅本机偏好：日期格式/字体族/快捷键/通知声音/邮箱/反馈/搜索历史收藏/任务标注）；`pages/E6Settings.tsx` 新建并挂入 Settings（551 账号入口、556 通知设置、557 日期格式、558 时区指引、559 字体、560 快捷键、561 数据、562 隐私、563 关于、564 检查更新指引、565 反馈仅本机）；`pages/MyAccountSecurity.tsx` 重写（552 自助改密、553 TOTP 状态/设置确认/关闭/备用码、554 登录设备=当前会话+登录审计、555 退出登录/全部设备）；`pages/Notifications.tsx` 重写（566 列表、567 已读、568 删除、569 全部已读、570 筛选+搜索、571 声音、572 免打扰、573 浏览器通知许可、574 邮件未接入明示、575 记录导出）；后端 `src/gateway/a2a.py` 新增通知删除/全部已读端点 + openapi.yaml 登记；`App.tsx` 应用字体族。经 `console-src/scripts/stage.mjs` 重建 + rsync promote（排除 console-contract.json）。
+- **签章**：随变更重签（67 文件，指纹 `08c328532cd7a501f667da5d22d65246787df05ee65fcc06e4129708def297a8`，原 `7dc60f6a…`）；`api_contract=1`、`frontend_version=0.6.0-a3` 沿用。
+- **验证**：护栏 5/5、OpenAPI 753 paths 0 幽灵/0 缺失、i18n 0/0/0、对比度 27/27、tsc 0 错、npm test 6 pass、后端单测 `tests/test_e6_notifications.py` 2 passed；Playwright `scripts/e6b_check.py s1`（8972 真实网关）27/27 PASS、零 pageerror，报告 `FULLMARKS-w5-e6b-s1-report.json`。
+
 ### 2026-12-10 · FULLMARKS Step2 Wave 4 C 线 · E17 多用户控制台（成员/权限/共享线程）
 
 - **来源**：Wave 4 C 线 E17（工作克隆 `YHD-s3-step2-wave4-platform`，分支 `jarvis-w4-platform`，基底 Wave 3 合线尖 `aaac423b`）；后端成员/权限/共享线程已在，接线真实前端。

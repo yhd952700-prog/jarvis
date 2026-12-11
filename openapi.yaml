@@ -8884,6 +8884,39 @@ paths:
       summary: Post Ack Notice
       tags:
       - a2a
+  /v1/a2a/notifications/ack-all:
+    post:
+      description: E6 569 通知全部已读（只确认自己的通知）。
+      operationId: post_ack_all_notices_v1_a2a_notifications_ack_all_post
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Post Ack All Notices V1 A2A Notifications Ack All Post
+                type: object
+          description: Successful Response
+  /v1/a2a/notifications/{notice_id}:
+    delete:
+      description: E6 568 通知删除（只能删自己的通知，口径同 ack）。
+      operationId: delete_notice_endpoint_v1_a2a_notifications__notice_id__delete
+      parameters:
+      - in: path
+        name: notice_id
+        required: true
+        schema:
+          title: Notice Id
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Delete Notice Endpoint V1 A2A Notifications  Notice Id  Delete
+                type: object
+          description: Successful Response
   /v1/a2a/overview:
     get:
       description: 推送断线后的轮询回落口：返回最后一次推送的快照；没有就老实说没有。

@@ -6,6 +6,7 @@ import {States,DataView} from "../lib/ui";
 import {TimezoneForm} from "./TimezoneForm";
 import {VaultSection} from "./VaultSection";
 import {e4store} from "../lib/e4store";
+import E6Settings from "./E6Settings";
 /* 离席锁（R7-W1 附录 B 第 383 项）：闲置超时设置 + 立即锁定。仅机主可改超时。 */
 function IdleLockSection(){
  const[st,setSt]=React.useState<any>(null);const[err,setErr]=React.useState("");const[msg2,setMsg2]=React.useState("");
@@ -72,7 +73,7 @@ export default function Settings(){
  const post=async(label:string,path:string)=>{try{await api(path,{method:"POST",body:"{}"});setMsg(label+"已提交")}catch{setMsg(label+"未成功，请稍后重试")}};
  const setResearch=async(enabled:boolean)=>{try{await api("/v1/network/research",{method:"PUT",body:JSON.stringify({enabled})});setMsg(enabled?"联网检索已开启":"联网检索已关闭")}catch{setMsg("联网检索未成功，请稍后重试")}};
  return <section className="wb-page wb-page-settings" data-page="Settings"><h1>系统设置</h1>
- <LanguageSection/>
+ <LanguageSection/><E6Settings/>
  <SettingsOverview/>
  <States loading={s.loading} error={s.error} empty={false}/><DataView data={s.data}/>
  <h2>语音对话</h2><DataView data={voice.data}/>
