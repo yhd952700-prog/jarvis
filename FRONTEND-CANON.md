@@ -60,6 +60,20 @@
 - **变更**：① E18 `console-src/src/styles/tokens.css` 改为由 `scripts/generate_design_tokens.py` 从 `design/tokens.json` 生成（token 值与 Wave 3 定版逐项一致，仅注释头与排序变化）；② E20 新增 `console-src/src/pages/Support.tsx`（反馈提交 → 工单生成、工单列表、关闭工单，接 `/v1/support/*`），`registry.ts` 注册 `Support`；`console/theme/jarvis-i18n.js` DICT +8 条。经 `console-src/scripts/stage.mjs` 重建 + rsync promote（排除 console-contract.json）；sw.js 预缓存清单刷新为本次构建真实产物（41 assets）。
 - **签章**：随变更重签（68 文件，指纹 `3f428ff280e98f46cdaceb45eaee71cbfb589df7bb9e8b8881d4d9a08bc4e9c4`，原 `7dc60f6a…`）；`api_contract=1`、`frontend_version=0.6.0-a3` 沿用原值，只刷新指纹/文件数/`built_at`。文件数 67 → 68（新增 Support chunk）。
 - **验证**：见 Wave 5 C 线 JOURNAL 与期末报告（六门禁 + 真实网关 8974 运行时验证；未验证项如实登记，不写 PASS）。
+### 2026-12-11 · FULLMARKS Step2 Wave 5 A1 线 E6 子批 2（526–550）
+
+- **来源**：同子批 1 线，基底子批 1 提交 db0737d8。
+- **变更**：VaultSection.tsx（搜索/分类/锁定/掩码导出/生成强密码/强度/自动填充）；Usage.tsx（曲线/日报/预测/对比/导出 CSV+JSON/免费额度与充值明示未接入/账单历史/发票说明/成本分摊/省钱报告）；后端 vault status/lock/unlock/generate-password/strength/export + q 搜索、usage report 端点。stage 重建 + assets/index 定点 promote，sw 预缓存刷新。
+- **签章**：随变更重签（见 console-contract.json）。
+- **验证**：见 JOURNAL/期末报告。
+
+
+### 2026-12-11 · FULLMARKS Step2 Wave 5 A1 线 E6 子批 1（501–525）
+
+- **来源**：Wave 5 A1 线（克隆 YHD-s3-step2-wave5-e6a，分支 jarvis-w5-e6a，基底 71eed5a5，指纹 7dc60f6a…）；例行程序 501–510 + 技能商店 511–525。
+- **变更**：Routines.tsx（跳过下一次/删除/分享+导入/条件/串联/通知/静默/花费显示）；CapabilityCenter.tsx（搜索/分类/我的技能/排行榜/作者/权限/评分评论/试用核对/卸载/花费未知价明示）；后端 routines e6_json + skip-next/share/import-share、skills rating 端点。经 stage.mjs 重建，assets+index.html promote（配额下 png/theme 未重写、原样保留），sw.js 预缓存清单刷新。
+- **签章**：随变更重签（见 console-contract.json）；api_contract/frontend_version 沿用。
+- **验证**：见 WAVE5-E6A JOURNAL/期末报告（门禁与 Playwright 实测后补记）。
 
 ### 2026-12-10 · FULLMARKS Step2 Wave 4 C 线 · E17 多用户控制台（成员/权限/共享线程）
 

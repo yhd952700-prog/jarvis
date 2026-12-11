@@ -4724,6 +4724,10 @@ components:
           maxLength: 10
           title: Cost Period
           type: string
+        e6:
+          additionalProperties: true
+          title: E6
+          type: object
         name:
           maxLength: 200
           minLength: 1
@@ -4803,6 +4807,12 @@ components:
           - type: string
           - type: 'null'
           title: Cost Period
+        e6:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: E6
         name:
           anyOf:
           - type: string
@@ -5104,6 +5114,19 @@ components:
       required:
       - path
       title: SkillLocalInstallRequest
+      type: object
+    SkillRatingRequest:
+      properties:
+        comment:
+          default: ''
+          title: Comment
+          type: string
+        stars:
+          title: Stars
+          type: integer
+      required:
+      - stars
+      title: SkillRatingRequest
       type: object
     SkillRunRequest:
       description: '运行一个已声明的脚本入口。
@@ -42833,6 +42856,53 @@ paths:
       summary: Create Routine
       tags:
       - routines
+  /v1/routines/import-share:
+    post:
+      description: 'E6 510: import a shared routine definition as a new routine.'
+      operationId: import_share_v1_routines_import_share_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              additionalProperties: true
+              title: Payload
+              type: object
+        required: true
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Import Share V1 Routines Import Share Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Import Share
+      tags:
+      - routines
   /v1/routines/settings:
     get:
       operationId: get_settings_v1_routines_settings_get
@@ -43318,6 +43388,96 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
       summary: List Runs
+      tags:
+      - routines
+  /v1/routines/{routine_id}/share:
+    get:
+      description: 'E6 510: export a shareable definition (no secrets/owner).'
+      operationId: share_routine_v1_routines__routine_id__share_get
+      parameters:
+      - in: path
+        name: routine_id
+        required: true
+        schema:
+          title: Routine Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Share Routine V1 Routines  Routine Id  Share Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Share Routine
+      tags:
+      - routines
+  /v1/routines/{routine_id}/skip-next:
+    post:
+      description: 'E6 501: skip the next scheduled fire once.'
+      operationId: skip_next_v1_routines__routine_id__skip_next_post
+      parameters:
+      - in: path
+        name: routine_id
+        required: true
+        schema:
+          title: Routine Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Skip Next V1 Routines  Routine Id  Skip Next Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Skip Next
       tags:
       - routines
   /v1/routines/{routine_id}/webhook:
@@ -46143,6 +46303,65 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
       summary: List Skill Files
+      tags:
+      - skills
+  /v1/skills/{skill_id}/rating:
+    post:
+      description: 'E6 513/514: local rating + comment, persisted in skill metadata.'
+      operationId: rate_skill_v1_skills__skill_id__rating_post
+      parameters:
+      - in: path
+        name: skill_id
+        required: true
+        schema:
+          title: Skill Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SkillRatingRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Rate Skill V1 Skills  Skill Id  Rating Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Rate Skill
       tags:
       - skills
   /v1/skills/{skill_id}/run:
@@ -50741,6 +50960,64 @@ paths:
       summary: List By Task
       tags:
       - usage-summary
+  /v1/usage/report:
+    get:
+      description: 'E6 537/541-550: daily series, forecast, compare, billing,
+
+        allocation, saving tips - all from real usage events.'
+      operationId: get_report_v1_usage_report_get
+      parameters:
+      - in: query
+        name: days
+        required: false
+        schema:
+          default: 30
+          maximum: 365
+          minimum: 1
+          title: Days
+          type: integer
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Get Report V1 Usage Report Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Get Report
+      tags:
+      - usage-summary
   /v1/usage/summary:
     get:
       operationId: get_summary_v1_usage_summary_get
@@ -50810,6 +51087,14 @@ paths:
             type: string
           - type: 'null'
           title: Type
+      - in: query
+        name: q
+        required: false
+        schema:
+          default: ''
+          maxLength: 100
+          title: Q
+          type: string
       - in: header
         name: x-jarvis-token
         required: false
@@ -51021,6 +51306,252 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
       summary: Update Entry
+      tags:
+      - vault
+  /v1/vault/export:
+    get:
+      description: 'E6 534: masked export only - secrets never leave in export.'
+      operationId: export_entries_v1_vault_export_get
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Export Entries V1 Vault Export Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Export Entries
+      tags:
+      - vault
+  /v1/vault/generate-password:
+    post:
+      description: 'E6 531: server-side strong password generation (not stored).'
+      operationId: generate_password_v1_vault_generate_password_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              additionalProperties: true
+              title: Payload
+              type: object
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Generate Password V1 Vault Generate Password Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Generate Password
+      tags:
+      - vault
+  /v1/vault/lock:
+    post:
+      operationId: vault_lock_v1_vault_lock_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Vault Lock V1 Vault Lock Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Vault Lock
+      tags:
+      - vault
+  /v1/vault/status:
+    get:
+      operationId: vault_status_v1_vault_status_get
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Vault Status V1 Vault Status Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Vault Status
+      tags:
+      - vault
+  /v1/vault/strength:
+    post:
+      description: 'E6 532: password strength scoring (password not stored/logged).'
+      operationId: check_strength_v1_vault_strength_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              additionalProperties: true
+              title: Payload
+              type: object
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Check Strength V1 Vault Strength Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Check Strength
+      tags:
+      - vault
+  /v1/vault/unlock:
+    post:
+      operationId: vault_unlock_v1_vault_unlock_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Vault Unlock V1 Vault Unlock Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Vault Unlock
       tags:
       - vault
   /v1/verification/checklist:
