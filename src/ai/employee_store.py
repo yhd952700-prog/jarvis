@@ -744,6 +744,21 @@ class EmployeeStore:
             return None
         return str(data.get("model") or "") or None
 
+    def get_model_and_owner(self, name: str) -> tuple[Optional[str], str]:
+        """(专用模型 id, owner_account_id)；员工不存在时 (None, "")。
+
+        E24: 聊天回落读员工库模型时须核归属（E11 跨账号口径），
+        不能只凭名字取他人员工的模型配置。
+        """
+        store = self._load_store()
+        data = (store.get("employees") or {}).get(name)
+        if not isinstance(data, dict):
+            return None, ""
+        return (
+            str(data.get("model") or "") or None,
+            str(data.get("owner_account_id") or ""),
+        )
+
     def set_model(self, name: str, model_id: Optional[str]) -> bool:
         """设置/清除员工的专用模型；员工不存在时返回 False，不建新员工。
 

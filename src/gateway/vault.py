@@ -208,6 +208,18 @@ class VaultEntryUpdate(BaseModel):
     fields: Optional[Dict[str, Any]] = Field(default=None)
 
 
+class GeneratePasswordRequest(BaseModel):
+    """E24: typed body (was untyped Dict payload)."""
+
+    length: Optional[int] = None
+
+
+class PasswordStrengthRequest(BaseModel):
+    """E24: typed body (was untyped Dict payload)."""
+
+    password: str = ""
+
+
 def password_strength(pw: str) -> Dict[str, Any]:
     """E6 532 strength: length + character classes, 0-4 score."""
     classes = sum([any(c.islower() for c in pw), any(c.isupper() for c in pw),
@@ -277,15 +289,12 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         return {"locked": False}
 
     @router.post("/generate-password")
-    def generate_password(payload: Dict[str, Any] = Body(default_factory=dict), viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+    def generate_password(payload: Optional[GeneratePasswordRequest] = None, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
         """E6 531: server-side strong password generation (not stored)."""
         _require_owner(viewer)
         length = 20
-        if isinstance(payload, dict):
-            try:
-                length = max(12, min(64, int(payload.get("length") or 20)))
-            except (TypeError, ValueError):
-                length = 20
+        if payload is not None and payload.length:
+            length = max(12, min(64, int(payload.length)))
         alphabet = string.ascii_letters + string.digits + "!@#$%^&*()-_=+"
         while True:
             pw = "".join(secrets.choice(alphabet) for _ in range(length))
@@ -295,10 +304,10 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         return {"password": pw, "length": length, "strength": password_strength(pw)}
 
     @router.post("/strength")
-    def check_strength(payload: Dict[str, Any] = Body(...), viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+    def check_strength(payload: PasswordStrengthRequest, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
         """E6 532: password strength scoring (password not stored/logged)."""
         _require_owner(viewer)
-        return password_strength(str((payload or {}).get("password") or ""))
+        return password_strength(str(payload.password or ""))
 
     @router.get("/export")
     def export_entries(viewer: Any = Depends(dependency)) -> Dict[str, Any]:

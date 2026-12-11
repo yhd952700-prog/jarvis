@@ -156,11 +156,12 @@ def test_routine_cap_skip_records_run(store, priced, monkeypatch):
     """超限：到点跳过，不执行，skip 记录进 runs（reason 写明已用/上限）。"""
     monkeypatch.setattr(R, "notify_chat", lambda text: True)
     r = _mk(store, cost_limit=0.000001)
-    now = time.time()
+    noon = _noon_utc_today()
+    # E24: 手动花费记录须在触发时刻（正午）之前——list_runs 按 started_at
+    # 倒序，真实墙钟晚于正午时 runs[0] 会是这条手动记录而非 skip 记录。
     store.record_run(routine_id=r["routine_id"], trigger="manual", reason="x",
                      status="success", result_text="ok", tokens_used=1000,
-                     started_at=now, ended_at=now)
-    noon = _noon_utc_today()
+                     started_at=noon - 3600, ended_at=noon - 3600)
     routine = _due_routine(store, r["routine_id"], now=noon)
     record = RoutineRunner(store)._fire_one(routine, noon)
     assert record is not None

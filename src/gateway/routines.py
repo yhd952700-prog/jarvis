@@ -155,6 +155,18 @@ class PauseAllRequest(BaseModel):
     paused: bool
 
 
+class RoutineImportShareRequest(BaseModel):
+    """E24: typed body for import-share (was untyped Dict payload).
+
+    Extra keys stay allowed so a bare share definition (no ``share``
+    wrapper, the pre-E24 accepted shape) keeps working via model_extra.
+    """
+
+    model_config = {"extra": "allow"}
+
+    share: Dict[str, Any] = Field(default_factory=dict)
+
+
 class RoutineUpdateRequest(BaseModel):
     """改名 / 改时间 / 改窗口 / 改手动自动 / 改费用上限：传了的才改，一个都不传 422。"""
 
@@ -636,11 +648,11 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                           **{k: r.get(k) for k in keys}}}
 
     @router.post("/import-share", status_code=201)
-    def import_share(payload: Dict[str, Any] = Body(...), request: Request = None,
+    def import_share(payload: RoutineImportShareRequest, request: Request = None,
                      viewer: Any = Depends(dependency)) -> Dict[str, Any]:
         """E6 510: import a shared routine definition as a new routine."""
         owner = _require_root(viewer)
-        share = payload.get("share") if isinstance(payload.get("share"), dict) else payload
+        share = payload.share if payload.share else dict(payload.model_extra or {})
         if not isinstance(share, dict) or not str(share.get("name") or "").strip():
             raise HTTPException(status_code=422, detail={"code": "bad_share", "message": "分享内容缺名字"})
         create = RoutineCreateRequest(
