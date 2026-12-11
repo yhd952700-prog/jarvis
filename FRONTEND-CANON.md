@@ -54,6 +54,13 @@
 
 ## 4. dist 变更账（护栏 4 留痕）
 
+### 2026-12-11 · FULLMARKS Step2 Wave 5 C 线 · E18 tokens 单一来源 + E20 反馈与支持页
+
+- **来源**：Wave 5 C 线（工作克隆 `YHD-s3-step2-wave5-platform`，分支 `jarvis-w5-platform`，基底 Wave 4 整合尖 `71eed5a5`）。
+- **变更**：① E18 `console-src/src/styles/tokens.css` 改为由 `scripts/generate_design_tokens.py` 从 `design/tokens.json` 生成（token 值与 Wave 3 定版逐项一致，仅注释头与排序变化）；② E20 新增 `console-src/src/pages/Support.tsx`（反馈提交 → 工单生成、工单列表、关闭工单，接 `/v1/support/*`），`registry.ts` 注册 `Support`；`console/theme/jarvis-i18n.js` DICT +8 条。经 `console-src/scripts/stage.mjs` 重建 + rsync promote（排除 console-contract.json）；sw.js 预缓存清单刷新为本次构建真实产物（41 assets）。
+- **签章**：随变更重签（68 文件，指纹 `3f428ff280e98f46cdaceb45eaee71cbfb589df7bb9e8b8881d4d9a08bc4e9c4`，原 `7dc60f6a…`）；`api_contract=1`、`frontend_version=0.6.0-a3` 沿用原值，只刷新指纹/文件数/`built_at`。文件数 67 → 68（新增 Support chunk）。
+- **验证**：见 Wave 5 C 线 JOURNAL 与期末报告（六门禁 + 真实网关 8974 运行时验证；未验证项如实登记，不写 PASS）。
+
 ### 2026-12-10 · FULLMARKS Step2 Wave 4 C 线 · E17 多用户控制台（成员/权限/共享线程）
 
 - **来源**：Wave 4 C 线 E17（工作克隆 `YHD-s3-step2-wave4-platform`，分支 `jarvis-w4-platform`，基底 Wave 3 合线尖 `aaac423b`）；后端成员/权限/共享线程已在，接线真实前端。

@@ -1,0 +1,184 @@
+#!/usr/bin/env python3
+"""依赖许可证清单生成 + 漂移检查（E21，与 E26 SBOM 对齐）。
+
+三方对齐口径（与 scripts/generate_sbom.py 同一主锁源）：
+- 主锁源 requirements.txt（uv pip compile 锁定，189 pin）：清单逐项来自它；
+- 许可证登记 oss-registry.yaml：按分发名查 license/risk，未登记标
+  ``UNREGISTERED``（不编造许可证）；
+- SBOM docs/compliance/sbom-cyclonedx.json：组件集必须与清单一致，
+  不一致即漂移（--check exit 1）。
+
+用法（仓库根）：
+    python scripts/license_inventory.py           # 生成 compliance/LICENSE-INVENTORY.{md,json}
+    python scripts/license_inventory.py --check   # 核对清单/SBOM/锁定依赖一致，漂移 exit 1
+
+商标与用户协议最终文字等 Hughes/法务（W11）；本脚本只管许可证清单。
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from pathlib import Path
+from typing import Any, Dict
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+REQUIREMENTS = REPO_ROOT / "requirements.txt"
+REGISTRY = REPO_ROOT / "oss-registry.yaml"
+SBOM = REPO_ROOT / "docs" / "compliance" / "sbom-cyclonedx.json"
+OUT_MD = REPO_ROOT / "compliance" / "LICENSE-INVENTORY.md"
+OUT_JSON = REPO_ROOT / "compliance" / "LICENSE-INVENTORY.json"
+
+_PIN = re.compile(r"^([A-Za-z0-9_.\-]+)==([^\s;]+)")
+
+
+def _norm(name: str) -> str:
+    return name.strip().lower().replace("_", "-")
+
+
+def parse_requirements(path: Path = REQUIREMENTS) -> Dict[str, str]:
+    pins: Dict[str, str] = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        match = _PIN.match(line.strip())
+        if match:
+            pins[_norm(match.group(1))] = match.group(2)
+    return pins
+
+
+def parse_registry(path: Path = REGISTRY) -> Dict[str, Dict[str, Any]]:
+    """解析 oss-registry.yaml 的 components（name/license/risk）。"""
+    entries: Dict[str, Dict[str, Any]] = {}
+    current: Dict[str, Any] | None = None
+    in_components = False
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if line.startswith("components:"):
+            in_components = True
+            continue
+        if not in_components:
+            continue
+        name_match = re.match(r"^\s*-\s+name:\s*(.+?)\s*$", line)
+        if name_match:
+            current = {"name": name_match.group(1).strip("'\"")}
+            entries[_norm(current["name"])] = current
+            continue
+        field_match = re.match(r"^\s+(license|risk):\s*(.+?)\s*$", line)
+        if field_match and current is not None:
+            current[field_match.group(1)] = field_match.group(2).strip("'\"")
+    return entries
+
+
+def parse_sbom(path: Path = SBOM) -> Dict[str, str]:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    return {
+        _norm(str(c.get("name"))): str(c.get("version"))
+        for c in data.get("components") or []
+        if c.get("name")
+    }
+
+
+def build_inventory(
+    pins: Dict[str, str], registry: Dict[str, Dict[str, Any]]
+) -> Dict[str, Any]:
+    items = []
+    for name in sorted(pins):
+        entry = registry.get(name) or {}
+        items.append(
+            {
+                "name": name,
+                "version": pins[name],
+                "license": entry.get("license") or "UNREGISTERED",
+                "risk": entry.get("risk") or "unknown",
+                "registered": bool(entry),
+            }
+        )
+    return {
+        "source": "requirements.txt (uv pip compile lock)",
+        "registry": "oss-registry.yaml",
+        "sbom": "docs/compliance/sbom-cyclonedx.json",
+        "count": len(items),
+        "unregistered": [i["name"] for i in items if not i["registered"]],
+        "items": items,
+    }
+
+
+def render_markdown(inventory: Dict[str, Any]) -> str:
+    lines = [
+        "# 依赖许可证清单（E21）",
+        "",
+        "> 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源",
+        "> `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM",
+        "> `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。",
+        f"> 共 {inventory['count']} 项，未登记 {len(inventory['unregistered'])} 项"
+        "（标 UNREGISTERED，不编造许可证）。",
+        "",
+        "| 包 | 版本 | 许可证 | 风险 |",
+        "|---|---|---|---|",
+    ]
+    for item in inventory["items"]:
+        lines.append(
+            f"| {item['name']} | {item['version']} | {item['license']} | {item['risk']} |"
+        )
+    return "\n".join(lines) + "\n"
+
+
+def check_drift(
+    pins: Dict[str, str],
+    sbom: Dict[str, str],
+    inventory: Dict[str, Any] | None = None,
+) -> list[str]:
+    """返回漂移说明列表；空 = 一致。"""
+    drift: list[str] = []
+    for name in sorted(set(pins) - set(sbom)):
+        drift.append(f"锁定依赖 {name}=={pins[name]} 不在 SBOM")
+    for name in sorted(set(sbom) - set(pins)):
+        drift.append(f"SBOM 组件 {name}=={sbom[name]} 不在锁定依赖")
+    for name in sorted(set(pins) & set(sbom)):
+        if pins[name] != sbom[name]:
+            drift.append(f"版本漂移 {name}: 锁定 {pins[name]} vs SBOM {sbom[name]}")
+    if inventory is not None:
+        inv = {i["name"]: i["version"] for i in inventory.get("items") or []}
+        if inv != pins:
+            drift.append("清单文件与锁定依赖不一致（重新生成清单）")
+    return drift
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check", action="store_true", help="只核对漂移")
+    args = parser.parse_args(argv)
+    pins = parse_requirements()
+    registry = parse_registry()
+    inventory = build_inventory(pins, registry)
+    if args.check:
+        sbom = parse_sbom()
+        committed = None
+        if OUT_JSON.exists():
+            committed = json.loads(OUT_JSON.read_text(encoding="utf-8"))
+        drift = check_drift(pins, sbom, committed)
+        if drift:
+            print("许可证清单漂移：")
+            for line in drift:
+                print(" -", line)
+            return 1
+        print(
+            f"清单一致：{len(pins)} 项锁定依赖 = SBOM 组件 = 清单文件；"
+            f"未登记 {len(inventory['unregistered'])} 项"
+        )
+        return 0
+    OUT_MD.parent.mkdir(parents=True, exist_ok=True)
+    OUT_MD.write_text(render_markdown(inventory), encoding="utf-8")
+    OUT_JSON.write_text(
+        json.dumps(inventory, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+    print(
+        f"已生成 {OUT_MD.relative_to(REPO_ROOT)} 与 {OUT_JSON.relative_to(REPO_ROOT)}"
+        f"（{inventory['count']} 项，未登记 {len(inventory['unregistered'])} 项）"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
