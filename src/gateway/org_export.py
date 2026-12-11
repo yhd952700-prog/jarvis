@@ -68,7 +68,8 @@ class ExportGrantRequest(BaseModel):
 @knowledge_router.post("/export-grants")
 def create_export_grant(
     payload: ExportGrantRequest,
-    context: AccountContext = Depends(require_write_account_principal),
+    # 自助权利：只读成员也能授予/撤销自己知识库的导出授权（服务端核归属）。
+    context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
     """原所有者授予他人导出自己知识库的权限（服务端核实归属）。"""
     if payload.scope_type not in GRANT_SCOPES:
@@ -133,7 +134,7 @@ def list_export_grants(
 @knowledge_router.delete("/export-grants/{grant_id}")
 def revoke_export_grant(
     grant_id: str,
-    context: AccountContext = Depends(require_write_account_principal),
+    context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
     if not revoke_grant(owner=context.principal, grant_id=grant_id):
         raise deny(
@@ -390,7 +391,7 @@ def list_unassigned(context: AccountContext) -> Dict[str, Any]:
             "counts": {"goals": len(goals), "employees": len(employees)}}
 
 
-@router.get("/unassigned")
+@router.get("/unassigned/items")
 def get_unassigned(
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:

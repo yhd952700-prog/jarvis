@@ -54,7 +54,8 @@ class DeleteAccountRequest(BaseModel):
 @accounts_router.post("/me/delete-account")
 def delete_my_account(
     payload: DeleteAccountRequest,
-    context: AccountContext = Depends(require_write_account_principal),
+    # 自助权利：只读成员也能注销自己（confirm+当前密码双重确认）。
+    context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
     """注销自己的账号：删数据（可选）→ 状态置 deleted → 删凭据 → 吊销令牌。
 
@@ -252,7 +253,8 @@ def restore_items(
 @accounts_router.post("/restore/items")
 def restore_items_endpoint(
     payload: RestoreItemsRequest,
-    context: AccountContext = Depends(require_write_account_principal),
+    # 自助权利：恢复只写本人账号，只读成员亦可。
+    context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
     return restore_items(context, payload)
 
