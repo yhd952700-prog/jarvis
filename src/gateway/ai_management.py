@@ -489,6 +489,18 @@ def owner_of_entry(entry: Optional[Dict[str, Any]]) -> str:
     return raw or default_account_id()
 
 
+def explicit_owner_of_entry(entry: Optional[Dict[str, Any]]) -> str:
+    """取一条记录**显式写明**的 owner；缺失/空白返回空串，绝不猜测。
+
+    W4M-10：导出与擦除只认显式归属。``owner_of_entry`` 的默认账号兜底
+    是管理侧读可见性的历史兼容（老数据可读），不能用来判定"这行属于
+    调用方"——无归属行进待归属处置，不进任何账号的导出包，擦除也不删。
+    """
+    if not isinstance(entry, dict):
+        return ""
+    return str(entry.get("owner_account_id") or "").strip()
+
+
 def normalise_owner(owner: Optional[str], fallback: Optional[str] = None) -> str:
     """把调用方给的 owner 收敛成一个非空、可持久化的账号名。"""
     candidate = str(owner or "").strip()
@@ -1388,6 +1400,9 @@ class AIStateManager:
             "failed_tasks": failed,
             "project_id": item.get("project_id"),
             "owner_account_id": owner_of_entry(item),
+            # W4M-10：归属是否显式写明。owner_account_id 缺失时上面填的是
+            # 默认账号兜底值，导出/擦除不得据此认领无归属目标。
+            "owner_explicit": bool(explicit_owner_of_entry(item)),
             # 归档索引也保留产物路径：项目视图在目标归档后仍要能回答
             # "产出在哪里"，而不是让历史产出一归档就消失。
             "artifacts": [
@@ -3714,6 +3729,11 @@ class AIStateManager:
         """员工的归属账号；老数据缺失字段时按本机默认账号处理。"""
         return str(getattr(emp, "owner_account_id", "") or "").strip() or default_account_id()
 
+    @staticmethod
+    def _employee_explicit_owner(emp: "Employee") -> str:
+        """员工显式写明的归属；缺失返回空串（W4M-10，导出/擦除只认这个）。"""
+        return str(getattr(emp, "owner_account_id", "") or "").strip()
+
     def _employee_owner_entry(self, emp: "Employee") -> Dict[str, Any]:
         return {"owner_account_id": self._employee_owner(emp)}
 
@@ -3976,6 +3996,8 @@ class AIStateManager:
             "model": getattr(emp, "model", None) or None,
             "default_capabilities": list(getattr(emp, "default_capabilities", []) or []),
             "owner_account_id": owner,
+            # W4M-10：归属是否显式写明（缺失时 owner 是默认账号兜底值）。
+            "owner_explicit": bool(self._employee_explicit_owner(emp)),
             "employment_status": getattr(emp, "employment_status", "active"),
             "read_only": read_only,
             # 状态 + 最后一次做了什么/什么时候：界面直接展示，不用自己拼。
@@ -4278,7 +4300,7 @@ class AIStateManager:
                 str(gid)
                 for gid, entry in self._goals.items()
                 if isinstance(entry, dict)
-                and owner_of_entry(entry) == principal
+                and explicit_owner_of_entry(entry) == principal
             }
             if dry_run:
                 archived = self._count_archived_goals(principal)
@@ -4322,7 +4344,7 @@ class AIStateManager:
                     entry = json.loads(line)
                 except json.JSONDecodeError:
                     continue
-                if isinstance(entry, dict) and owner_of_entry(entry) == principal:
+                if isinstance(entry, dict) and explicit_owner_of_entry(entry) == principal:
                     count += 1
         return count
 
@@ -4344,7 +4366,7 @@ class AIStateManager:
                     except json.JSONDecodeError:
                         kept.append(line)
                         continue
-                    if isinstance(entry, dict) and owner_of_entry(entry) == principal:
+                    if isinstance(entry, dict) and explicit_owner_of_entry(entry) == principal:
                         dropped += 1
                     else:
                         kept.append(line)

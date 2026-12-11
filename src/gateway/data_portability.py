@@ -221,7 +221,10 @@ def collect_employees(context: AccountContext) -> List[Dict[str, Any]]:
         # （与记忆 __unassigned__、知识库 unassigned_documents 同口径）；
         # 管理侧的归属解析链（_employee_owner → normalise_owner →
         # default_account_id）本次不动，只改导出过滤。
+        # W4M-10：摘要层会把无归属填成默认账号，故还须 owner_explicit 为真，
+        # 否则根账号（=默认账号）导出仍会带走无归属员工。
         if str(row.get("owner_account_id") or "") == context.principal
+        and row.get("owner_explicit") is True
         # ``jarvis-default`` 是网关自带的种子员工，不是用户数据；放进个人
         # 归档只会让用户以为"我雇了一个默认员工"。
         and str(row.get("name") or "") != _SEED_EMPLOYEE_NAME
@@ -242,9 +245,13 @@ def collect_goals(context: AccountContext) -> List[Dict[str, Any]]:
         rows = AIStateManager().list_goals(viewer)
     except Exception:  # noqa: BLE001 - 目标库损坏不应让整包导出失败
         return []
+    # W4M-10：无归属目标不默认归调用方（旧 `or context.principal` 兜底已删），
+    # 也不因摘要层填了默认账号就归根——只导出显式归属为本人的目标；
+    # 无归属目标进待归属处置，不进任何账号的导出包。
     return [
         row for row in rows
-        if str(row.get("owner_account_id") or context.principal) == context.principal
+        if str(row.get("owner_account_id") or "") == context.principal
+        and row.get("owner_explicit") is True
     ]
 
 
@@ -718,11 +725,14 @@ def _export_contains_foreign_data(
     for entry in memories:
         if str(entry.get("owner") or "") not in ("", own):
             return True
+    # W4M-10 tripwire 联动：目标/员工只要不是"显式归属为本人"就触发——
+    # 无归属行（空 owner 或 owner_explicit 非真）混进包里，清单就不再
+    # 宣称"不含他人/无归属数据"。
     for row in goals:
-        if str(row.get("owner_account_id") or "") not in ("", own):
+        if str(row.get("owner_account_id") or "") != own or row.get("owner_explicit") is not True:
             return True
     for row in employees:
-        if str(row.get("owner_account_id") or "") not in ("", own):
+        if str(row.get("owner_account_id") or "") != own or row.get("owner_explicit") is not True:
             return True
     foreign_prefixes = tuple(
         f"{_owner_token(str(p))}--" for p in context.subtree if str(p) != own
