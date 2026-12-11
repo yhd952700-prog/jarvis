@@ -446,6 +446,34 @@ def _segment_alternatives(segment: str) -> frozenset | str | None:
     return None
 
 
+def _resolve_matches(method: str, path_template: str) -> list:
+    """全部命中路由的 (路径, 签名) 列表（段匹配规则见 _resolve）。"""
+    routes = _live_routes()
+    wanted = [_segment_alternatives(part) for part in path_template.split("/")]
+    matches = []
+    for (route_method, route_path), signature in routes.items():
+        if route_method != method:
+            continue
+        segments = route_path.split("/")
+        if len(segments) != len(wanted):
+            continue
+        ok = True
+        for alternatives, got in zip(wanted, segments):
+            if got.startswith("{") and got.endswith("}"):
+                continue
+            if alternatives is None:
+                continue
+            if alternatives == "ID":
+                ok = False
+                break
+            if got not in alternatives:
+                ok = False
+                break
+        if ok:
+            matches.append((route_path, signature))
+    return matches
+
+
 def _resolve(method: str, path_template: str) -> tuple:
     """把前端路径模板解析到后端路由签名（模型名，字段集，必填集）。
 
@@ -460,29 +488,7 @@ def _resolve(method: str, path_template: str) -> tuple:
     要求全部命中路由的签名一致，否则模板有歧义，测试失败逼人显式拆分。
     无命中即路由不存在（404 类漂移），失败。
     """
-    routes = _live_routes()
-    wanted = [_segment_alternatives(part) for part in path_template.split("/")]
-    matches = []
-    for (route_method, route_path), signature in routes.items():
-        if route_method != method:
-            continue
-        segments = route_path.split("/")
-        if len(segments) != len(wanted):
-            continue
-        ok = True
-        for alternatives, got in zip(wanted, segments):
-            if got.startswith("{") and got.endswith("}"):
-                continue  # 后端参数段接受任何前端段
-            if alternatives is None:
-                continue  # 枚举型变量可 match 后端字面段
-            if alternatives == "ID":
-                ok = False  # 不透明 id 不 match 后端字面段
-                break
-            if got not in alternatives:
-                ok = False
-                break
-        if ok:
-            matches.append((route_path, signature))
+    matches = _resolve_matches(method, path_template)
     assert matches, (
         f"{method} {path_template} 在后端路由表里不存在 —— 前端在向 404 发写请求"
     )
@@ -500,177 +506,120 @@ def _resolve(method: str, path_template: str) -> tuple:
 #: 这张表本身是**声明**：只要某个写动作被登记在这里，前端就必须真的把
 #: 后端能收的字段按档位发出去 —— 而不是"类型里写了、wire 上没有"。
 #: 新增写调用而不登记，对照表覆盖测试即变红；改前端键而不改表，钉死测试即变红。
+#: E24 (2026-12-11) 按扫描实数全量重登记：111 调用点（原表 62，
+#: 新增 55、失效 6）；每条档位经 _check_entry 对后端模型实测后写入。
 WRITE_CALLS: dict[Site, str] = {
-    # --- auth（登录/注册；self-register 的 client 已删，见 E1 收口笔记）---
-    (("auth.ts", "POST", "/v1/auth/login", "json",
-      frozenset({"client", "principal", "secret"}))): "subset",
-    (("auth.ts", "POST", "/v1/accounts/self-register", "json",
-      frozenset({"password", "principal"}))): "subset",
-    (("auth.ts", "POST", "/v1/accounts/register", "json",
-      frozenset({"display_name", "password", "principal"}))): "exact",
-    # --- 员工模型 ---
-    (("components/BotModelPicker.tsx", "PUT",
-      "/v1/employees/${encodeURIComponent(name)}/model", "json",
-      frozenset({"model_id"}))): "exact",
-    # --- 共享话题 ---
-    (("components/SharedThread.tsx", "POST", "/v1/threads/shared", "json",
-      frozenset({"bot_names", "title"}))): "exact",
-    (("components/SharedThread.tsx", "POST",
-      "/v1/threads/${thread.thread_id}/message", "json",
-      frozenset({"bot_name", "text"}))): "exact",
-    (("components/SharedThread.tsx", "POST",
-      "/v1/threads/${thread.thread_id}/handoff", "json",
-      frozenset({"to_bot"}))): "exact",
-    # --- 审批中心（decide/applyRules 发空体；后端 DecisionRequest 仅可选 comment）---
-    (("pages/Approvals.tsx", "POST",
-      "/v1/approvals-center/${id}/${action}", "empty",
-      frozenset())): "empty",
-    (("pages/Approvals.tsx", "POST", "/v1/approvals-center/apply-rules",
-      "empty", frozenset())): "empty",
-    (("pages/Approvals.tsx", "DELETE",
-      "/v1/approvals-center/rules/${ruleId}", "none",
-      frozenset())): "empty",
-    (("pages/Workbench.tsx", "POST",
-      "/v1/approvals-center/${a.id||a.approval_id}/${action}", "empty",
-      frozenset())): "empty",
-    # --- 备份 ---
-    (("pages/Backup.tsx", "POST", "/v1/accounts/backup/export", "json",
-      frozenset({"passphrase", "scope"}))): "subset",
-    (("pages/Backup.tsx", "POST", "/v1/a2a/backup/run-now", "empty",
-      frozenset())): "empty",
-    (("pages/Backup.tsx", "POST", "/v1/a2a/backup/restore-latest", "empty",
-      frozenset())): "empty",
-    # --- 技能中心 ---
-    (("pages/CapabilityCenter.tsx", "POST",
-      "/v1/skills/${encodeURIComponent(skill.id)}/bind", "json",
-      frozenset({"employee"}))): "exact",
-    (("pages/CapabilityCenter.tsx", "DELETE",
-      "/v1/skills/${encodeURIComponent(skill.id)}/bind/${encodeURIComponent(employee)}",
-      "none", frozenset())): "empty",
-    (("pages/CapabilityCenter.tsx", "POST", "/v1/skills/library/install",
-      "json", frozenset({"name"}))): "exact",
-    (("pages/CapabilityCenter.tsx", "POST", "/v1/skills/install/local",
-      "json", frozenset({"path"}))): "exact",
-    (("pages/CapabilityCenter.tsx", "POST", "/v1/skills/import", "form",
-      frozenset({"file"}))): "subset",
-    # --- 连接中心 ---
-    (("pages/ConnectionsPage.tsx", "POST",
-      "/v1/connection-center/wordpress/connect", "json",
-      frozenset({"app_password", "site_url", "username", "visible_bots"}))): "exact",
-    (("pages/ConnectionsPage.tsx", "POST",
-      "/v1/connection-center/notion/connect", "json",
-      frozenset({"token", "visible_bots"}))): "exact",
-    (("pages/ConnectionsPage.tsx", "POST",
-      "/v1/connection-center/slack/connect", "json",
-      frozenset({"bot_token", "signing_secret", "visible_bots"}))): "exact",
-    (("pages/ConnectionsPage.tsx", "POST",
-      "/v1/connection-center/${encodeURIComponent(serviceId)}/revoke", "none",
-      frozenset())): "empty",
-    (("pages/ConnectionsPage.tsx", "PUT",
-      "/v1/connection-center/${encodeURIComponent(serviceId)}/visible-bots",
-      "json", frozenset({"visible_bots"}))): "exact",
-    (("pages/ConnectionsPage.tsx", "POST",
-      "/v1/connection-center/${encodeURIComponent(serviceId)}/oauth/start",
-      "json", frozenset({"redirect_uri"}))): "subset",
-    # --- 治理面 ---
-    (("pages/GovernancePage.tsx", "POST",
-      "/v1/governance/tool-whitelist/${kind}", "json",
-      frozenset({"bot_key", "tool_name"}))): "exact",
-    (("pages/GovernancePage.tsx", "POST", "/v1/governance/control/pause",
-      "json", frozenset({"reason", "scope", "target"}))): "exact",
-    (("pages/GovernancePage.tsx", "POST", "/v1/governance/control/resume",
-      "json", frozenset({"scope", "target"}))): "subset",
-    (("pages/GovernancePage.tsx", "POST",
-      "/v1/governance/control/emergency-stop", "json",
-      frozenset({"reason"}))): "subset",
-    (("pages/GovernancePage.tsx", "POST",
-      "/v1/governance/control/emergency-stop/clear", "none",
-      frozenset())): "empty",
-    # --- 收件箱 / 知识 ---
-    (("pages/Inbox.tsx", "POST", "/v1/inbox/messages/${m.id}/read", "empty",
-      frozenset())): "empty",
-    (("pages/Knowledge.tsx", "POST", "/v1/knowledge/search", "json",
-      frozenset({"query"}))): "subset",
-    (("pages/Knowledge.tsx", "POST", "/v1/knowledge/maintenance/reindex",
-      "empty", frozenset())): "empty",
-    (("pages/Knowledge.tsx", "POST", "/v1/knowledge/documents/upload", "form",
-      frozenset({"file"}))): "subset",
-    # --- 模型管理 ---
-    (("pages/ModelManager.tsx", "PUT", "/v1/models/auto-pick/settings",
-      "json", frozenset({"enabled"}))): "exact",
-    (("pages/ModelManager.tsx", "POST", "/v1/models/auto-pick", "json",
-      frozenset({"task_text"}))): "subset",
-    # --- 操作台 ---
-    (("pages/OpsPage.tsx", "PUT",
-      "/v1/employees/${encodeURIComponent(botId)}/budget", "json",
-      frozenset({"cost_limit"}))): "subset",
-    (("pages/OpsPage.tsx", "POST", "/v1/ops/unlock", "json",
-      frozenset({"password"}))): "exact",
-    (("pages/OpsPage.tsx", "POST", "/v1/ops/lock", "empty",
-      frozenset())): "empty",
-    (("pages/OpsPage.tsx", "POST",
-      "/v1/ops/control/${encodeURIComponent(botId)}", "json",
-      frozenset({"action", "amount"}))): "exact",
-    (("pages/OpsPage.tsx", "POST",
-      "/v1/ops/control/${encodeURIComponent(botId)}", "json",
-      frozenset({"action"}))): "subset",
-    (("pages/OpsPage.tsx", "POST",
-      "/v1/ops/bots/${encodeURIComponent(botId)}/release", "empty",
-      frozenset())): "empty",
-    (("pages/OpsPage.tsx", "POST",
-      "/v1/ops/bots/${encodeURIComponent(botId)}/takeover", "empty",
-      frozenset())): "empty",
-    # --- 例行程序 ---
-    (("pages/Routines.tsx", "POST", "/v1/routines", "json",
-      frozenset({"action_kind", "action_text", "agent_bot", "auto_run",
-                 "confirm_duplicate", "cost_limit", "cost_period", "name",
-                 "schedule", "schedule_text", "timezone", "trigger_type",
-                 "window_end", "window_start"}))): "subset",
-    (("pages/Routines.tsx", "POST",
-      '/v1/routines/${r.routine_id}/${r.enabled?"disable":"enable"}',
-      "empty", frozenset())): "empty",
-    (("pages/Routines.tsx", "PATCH", "/v1/routines/${r.routine_id}",
-      "json", frozenset({"auto_run"}))): "subset",
-    (("pages/Routines.tsx", "POST", "/v1/routines/${r.routine_id}/run",
-      "empty", frozenset())): "empty",
-    (("pages/Routines.tsx", "PATCH", "/v1/routines/${r.routine_id}",
-      "dynamic",
-      frozenset({"cost_limit", "cost_period", "schedule_text", "window_end",
-                 "window_start"}))): "dynamic",
-    # --- 设置 / 时区 ---
-    (("pages/Settings.tsx", "PUT", "/v1/network/research", "json",
-      frozenset({"enabled"}))): "exact",
-    (("pages/TimezoneForm.tsx", "PUT", "/v1/a2a/settings", "json",
-      frozenset({"timezone"}))): "subset",
-    # --- 凭据库 ---
-    (("pages/VaultSection.tsx", "PATCH",
-      "/v1/vault/entries/${editing.id}", "json",
-      frozenset({"fields", "label"}))): "exact",
-    (("pages/VaultSection.tsx", "POST", "/v1/vault/entries", "json",
-      frozenset({"fields", "label", "type"}))): "exact",
-    (("pages/VaultSection.tsx", "DELETE",
-      "/v1/vault/entries/${entry.id}", "none", frozenset())): "empty",
-    # --- 验证交付 ---
-    (("pages/Verification.tsx", "POST",
-      "/v1/verification/checklist/${item.id}/check", "json",
-      frozenset({"comment", "run_id"}))): "exact",
-    # --- 工作台 ---
-    (("pages/Workbench.tsx", "PATCH", "/v1/workbench/bots/${id}", "json",
-      frozenset({"group_id", "pinned"}))): "subset",
-    (("pages/Workbench.tsx", "POST", "/v1/workbench/bots/reorder", "json",
-      frozenset({"ids"}))): "exact",
-    (("pages/Workbench.tsx", "POST", "/v1/workbench/groups/reorder", "json",
-      frozenset({"ids"}))): "exact",
-    (("pages/Workbench.tsx", "PATCH", "/v1/workbench/groups/${g.id}",
-      "json", frozenset({"folded"}))): "subset",
-    (("pages/Workbench.tsx", "PATCH", "/v1/workbench/bots/${bot.id}",
-      "json", frozenset({"pinned"}))): "subset",
-    (("pages/Workbench.tsx", "POST", "/v1/workbench/bots", "json",
-      frozenset({"color", "name", "shape"}))): "subset",
-    (("pages/Workbench.tsx", "POST", "/v1/chat-nav/open-view", "json",
-      frozenset({"text"}))): "exact",
-    (("pages/Workbench.tsx", "POST", "/v1/chat/stream", "json",
-      frozenset({"message"}))): "subset",
+    (('auth.ts', 'POST', '/v1/accounts/register', 'json', frozenset({'display_name', 'password', 'principal'}))): 'exact',
+    (('auth.ts', 'POST', '/v1/accounts/self-register', 'json', frozenset({'password', 'principal'}))): 'subset',
+    (('auth.ts', 'POST', '/v1/auth/lock', 'empty', frozenset())): 'empty',
+    (('auth.ts', 'POST', '/v1/auth/login', 'json', frozenset({'client', 'principal', 'secret'}))): 'subset',
+    (('auth.ts', 'POST', '/v1/auth/refresh', 'json', frozenset({'refresh_token'}))): 'exact',
+    (('auth.ts', 'POST', '/v1/auth/unlock', 'json', frozenset({'secret', 'totp_code'}))): 'exact',
+    (('auth.ts', 'PUT', '/v1/auth/idle-lock/settings', 'json', frozenset({'idle_timeout_seconds'}))): 'exact',
+    (('components/BotModelPicker.tsx', 'PUT', '/v1/employees/${encodeURIComponent(name)}/model', 'json', frozenset({'model_id'}))): 'exact',
+    (('components/IdleLock.tsx', 'POST', '/v1/auth/logout', 'none', frozenset())): 'empty',
+    (('components/SharedThread.tsx', 'POST', '/v1/threads/${thread.thread_id}/handoff', 'json', frozenset({'to_bot'}))): 'exact',
+    (('components/SharedThread.tsx', 'POST', '/v1/threads/${thread.thread_id}/message', 'json', frozenset({'bot_name', 'text'}))): 'exact',
+    (('components/SharedThread.tsx', 'POST', '/v1/threads/shared', 'json', frozenset({'bot_names', 'title'}))): 'exact',
+    (('pages/Approvals.tsx', 'DELETE', '/v1/approvals-center/rules/${ruleId}', 'none', frozenset())): 'empty',
+    (('pages/Approvals.tsx', 'POST', '/v1/a2b/delegate', 'json', frozenset({'from_bot', 'reason', 'title', 'to_bot'}))): 'exact',
+    (('pages/Approvals.tsx', 'POST', '/v1/approvals-center/${id}/${action}', 'json', frozenset({'comment'}))): 'exact',
+    (('pages/Approvals.tsx', 'POST', '/v1/approvals-center/apply-rules', 'empty', frozenset())): 'empty',
+    (('pages/Backup.tsx', 'POST', '/v1/a2a/backup/restore-latest', 'empty', frozenset())): 'empty',
+    (('pages/Backup.tsx', 'POST', '/v1/a2a/backup/run-now', 'empty', frozenset())): 'empty',
+    (('pages/Backup.tsx', 'POST', '/v1/accounts/backup/export', 'json', frozenset({'passphrase', 'scope'}))): 'subset',
+    (('pages/CapabilityCenter.tsx', 'DELETE', '/v1/skills/${encodeURIComponent(skill.id)}', 'none', frozenset())): 'empty',
+    (('pages/CapabilityCenter.tsx', 'DELETE', '/v1/skills/${encodeURIComponent(skill.id)}/bind/${encodeURIComponent(employee)}', 'none', frozenset())): 'empty',
+    (('pages/CapabilityCenter.tsx', 'POST', '/v1/skills/${encodeURIComponent(skill.id)}/${on?"enable":"disable"}', 'empty', frozenset())): 'empty',
+    (('pages/CapabilityCenter.tsx', 'POST', '/v1/skills/${encodeURIComponent(skill.id)}/bind', 'json', frozenset({'employee'}))): 'exact',
+    (('pages/CapabilityCenter.tsx', 'POST', '/v1/skills/${encodeURIComponent(skill.id)}/rating', 'json', frozenset({'comment', 'stars'}))): 'exact',
+    (('pages/CapabilityCenter.tsx', 'POST', '/v1/skills/${encodeURIComponent(skill.id)}/test', 'empty', frozenset())): 'empty',
+    (('pages/CapabilityCenter.tsx', 'POST', '/v1/skills/install/local', 'json', frozenset({'path'}))): 'exact',
+    (('pages/CapabilityCenter.tsx', 'POST', '/v1/skills/library/install', 'json', frozenset({'name'}))): 'exact',
+    (('pages/Computers.tsx', 'POST', '/v1/desktop-control/sessions/${encodeURIComponent(selId)}/actions', 'json', frozenset({'kind', 'params'}))): 'subset',
+    (('pages/Computers.tsx', 'POST', '/v1/desktop-control/sessions/${encodeURIComponent(selId)}/close', 'empty', frozenset())): 'empty',
+    (('pages/ConnectionsPage.tsx', 'POST', '/v1/connection-center/${encodeURIComponent(serviceId)}/oauth/start', 'json', frozenset({'redirect_uri'}))): 'subset',
+    (('pages/ConnectionsPage.tsx', 'POST', '/v1/connection-center/${encodeURIComponent(serviceId)}/revoke', 'none', frozenset())): 'empty',
+    (('pages/ConnectionsPage.tsx', 'POST', '/v1/connection-center/notion/connect', 'json', frozenset({'token', 'visible_bots'}))): 'exact',
+    (('pages/ConnectionsPage.tsx', 'POST', '/v1/connection-center/slack/connect', 'json', frozenset({'bot_token', 'signing_secret', 'visible_bots'}))): 'exact',
+    (('pages/ConnectionsPage.tsx', 'POST', '/v1/connection-center/wordpress/connect', 'json', frozenset({'app_password', 'site_url', 'username', 'visible_bots'}))): 'exact',
+    (('pages/ConnectionsPage.tsx', 'PUT', '/v1/connection-center/${encodeURIComponent(serviceId)}/visible-bots', 'json', frozenset({'visible_bots'}))): 'exact',
+    (('pages/GovernancePage.tsx', 'POST', '/v1/governance/control/emergency-stop', 'json', frozenset({'reason'}))): 'subset',
+    (('pages/GovernancePage.tsx', 'POST', '/v1/governance/control/emergency-stop/clear', 'none', frozenset())): 'empty',
+    (('pages/GovernancePage.tsx', 'POST', '/v1/governance/control/pause', 'json', frozenset({'reason', 'scope', 'target'}))): 'exact',
+    (('pages/GovernancePage.tsx', 'POST', '/v1/governance/control/resume', 'json', frozenset({'scope', 'target'}))): 'subset',
+    (('pages/GovernancePage.tsx', 'POST', '/v1/governance/tool-whitelist/${kind}', 'json', frozenset({'bot_key', 'tool_name'}))): 'exact',
+    (('pages/Inbox.tsx', 'POST', '/v1/inbox/messages/${m.id}/read', 'empty', frozenset())): 'empty',
+    (('pages/Knowledge.tsx', 'POST', '/v1/knowledge/maintenance/reindex', 'empty', frozenset())): 'empty',
+    (('pages/Knowledge.tsx', 'POST', '/v1/knowledge/search', 'json', frozenset({'query'}))): 'subset',
+    (('pages/Memory.tsx', 'DELETE', '/v1/memory/entries/${encodeURIComponent(id)}', 'none', frozenset())): 'empty',
+    (('pages/Memory.tsx', 'POST', '/v1/memory/export', 'json', frozenset({'format', 'scope'}))): 'exact',
+    (('pages/ModelManager.tsx', 'POST', '/v1/models/auto-pick', 'json', frozenset({'task_text'}))): 'subset',
+    (('pages/ModelManager.tsx', 'PUT', '/v1/models/auto-pick/settings', 'json', frozenset({'enabled'}))): 'exact',
+    (('pages/MyAccountSecurity.tsx', 'POST', '/v1/accounts/${encodeURIComponent(principal)}/password', 'json', frozenset({'current_password', 'password'}))): 'exact',
+    (('pages/MyAccountSecurity.tsx', 'POST', '/v1/accounts/totp/backup-codes/regenerate', 'empty', frozenset())): 'empty',
+    (('pages/MyAccountSecurity.tsx', 'POST', '/v1/accounts/totp/disable', 'json', frozenset({'code'}))): 'subset',
+    (('pages/MyAccountSecurity.tsx', 'POST', '/v1/accounts/totp/setup/confirm', 'json', frozenset({'code'}))): 'subset',
+    (('pages/MyAccountSecurity.tsx', 'POST', '/v1/accounts/totp/setup/start', 'empty', frozenset())): 'empty',
+    (('pages/MyData.tsx', 'POST', '/v1/accounts/delete-my-data', 'json', frozenset({'confirm', 'dry_run'}))): 'exact',
+    (('pages/MyData.tsx', 'POST', '/v1/chat/export', 'json', frozenset({'format', 'session_id'}))): 'exact',
+    (('pages/Notifications.tsx', 'DELETE', '/v1/a2a/notifications/${id}', 'none', frozenset())): 'empty',
+    (('pages/Notifications.tsx', 'POST', '/v1/a2a/notifications/${id}/ack', 'empty', frozenset())): 'empty',
+    (('pages/Notifications.tsx', 'POST', '/v1/a2a/notifications/ack-all', 'empty', frozenset())): 'empty',
+    (('pages/OpsPage.tsx', 'POST', '/v1/ops/bots/${encodeURIComponent(botId)}/release', 'empty', frozenset())): 'empty',
+    (('pages/OpsPage.tsx', 'POST', '/v1/ops/bots/${encodeURIComponent(botId)}/takeover', 'empty', frozenset())): 'empty',
+    (('pages/OpsPage.tsx', 'POST', '/v1/ops/control/${encodeURIComponent(botId)}', 'json', frozenset({'action'}))): 'subset',
+    (('pages/OpsPage.tsx', 'POST', '/v1/ops/control/${encodeURIComponent(botId)}', 'json', frozenset({'action', 'amount'}))): 'exact',
+    (('pages/OpsPage.tsx', 'POST', '/v1/ops/lock', 'empty', frozenset())): 'empty',
+    (('pages/OpsPage.tsx', 'POST', '/v1/ops/unlock', 'json', frozenset({'password'}))): 'exact',
+    (('pages/OpsPage.tsx', 'PUT', '/v1/employees/${encodeURIComponent(botId)}/budget', 'json', frozenset({'cost_limit'}))): 'subset',
+    (('pages/Reminders.tsx', 'DELETE', '/v1/reminders/${id}', 'none', frozenset())): 'empty',
+    (('pages/Reminders.tsx', 'POST', '/v1/reminders', 'json', frozenset({'lead_minutes', 'repeat', 'run_at_local', 'title'}))): 'subset',
+    (('pages/Routines.tsx', 'DELETE', '/v1/routines/${r.routine_id}', 'none', frozenset())): 'empty',
+    (('pages/Routines.tsx', 'PATCH', '/v1/routines/${r.routine_id}', 'dynamic', frozenset({'cost_limit', 'cost_period', 'schedule_text', 'window_end', 'window_start'}))): 'dynamic',
+    (('pages/Routines.tsx', 'PATCH', '/v1/routines/${r.routine_id}', 'json', frozenset({'e6'}))): 'subset',
+    (('pages/Routines.tsx', 'PATCH', '/v1/routines/${r.routine_id}', 'json', frozenset({'auto_run'}))): 'subset',
+    (('pages/Routines.tsx', 'POST', '/v1/routines', 'json', frozenset({'action_kind', 'action_text', 'agent_bot', 'auto_run', 'cost_limit', 'cost_period', 'name', 'schedule', 'schedule_text', 'timezone', 'trigger_type', 'window_end', 'window_start'}))): 'subset',
+    (('pages/Routines.tsx', 'POST', '/v1/routines', 'json', frozenset({'action_kind', 'action_text', 'agent_bot', 'auto_run', 'confirm_duplicate', 'cost_limit', 'cost_period', 'name', 'schedule', 'schedule_text', 'timezone', 'trigger_type', 'window_end', 'window_start'}))): 'subset',
+    (('pages/Routines.tsx', 'POST', '/v1/routines/${r.routine_id}/${r.enabled?"disable":"enable"}', 'empty', frozenset())): 'empty',
+    (('pages/Routines.tsx', 'POST', '/v1/routines/${r.routine_id}/run', 'empty', frozenset())): 'empty',
+    (('pages/Routines.tsx', 'POST', '/v1/routines/${r.routine_id}/skip-next', 'empty', frozenset())): 'empty',
+    (('pages/Routines.tsx', 'POST', '/v1/routines/import-share', 'json', frozenset({'share'}))): 'exact',
+    (('pages/Routines.tsx', 'POST', '/v1/routines/settings/pause-all', 'json', frozenset({'paused'}))): 'exact',
+    (('pages/Settings.tsx', 'POST', '/v1/voice/wake/listening', 'json', frozenset({'enabled'}))): 'exact',
+    (('pages/Settings.tsx', 'PUT', '/v1/network/research', 'json', frozenset({'enabled'}))): 'exact',
+    (('pages/Support.tsx', 'POST', '/v1/support/feedback', 'json', frozenset({'body', 'category', 'subject'}))): 'exact',
+    (('pages/Support.tsx', 'POST', '/v1/support/tickets/${id}/close', 'empty', frozenset())): 'empty',
+    (('pages/TasksE6.tsx', 'POST', '/v1/a2a/notifications', 'json', frozenset({'body', 'kind', 'title'}))): 'exact',
+    (('pages/TasksE6.tsx', 'POST', '/v1/tasks/${id}/retry', 'empty', frozenset())): 'empty',
+    (('pages/TasksE6.tsx', 'POST', '/v1/tasks/batch', 'json', frozenset({'action', 'status', 'task_ids'}))): 'subset',
+    (('pages/TasksE6.tsx', 'POST', '/v1/tasks/batch', 'json', frozenset({'action', 'assignee_id', 'assignee_name', 'assignee_type', 'task_ids'}))): 'subset',
+    (('pages/TimezoneForm.tsx', 'PUT', '/v1/a2a/settings', 'json', frozenset({'timezone'}))): 'subset',
+    (('pages/Usage.tsx', 'POST', '/v1/a2a/usage/caps', 'json', frozenset({'bot_id', 'cap_usd'}))): 'exact',
+    (('pages/VaultSection.tsx', 'DELETE', '/v1/vault/entries/${entry.id}', 'none', frozenset())): 'empty',
+    (('pages/VaultSection.tsx', 'PATCH', '/v1/vault/entries/${editing.id}', 'json', frozenset({'fields', 'label'}))): 'exact',
+    (('pages/VaultSection.tsx', 'POST', '/v1/vault/entries', 'json', frozenset({'fields', 'label', 'type'}))): 'exact',
+    (('pages/VaultSection.tsx', 'POST', '/v1/vault/generate-password', 'json', frozenset({'length'}))): 'exact',
+    (('pages/VaultSection.tsx', 'POST', '/v1/vault/strength', 'json', frozenset({'password'}))): 'exact',
+    (('pages/Verification.tsx', 'POST', '/v1/verification/checklist/${item.id}/check', 'json', frozenset({'comment', 'run_id'}))): 'exact',
+    (('pages/Workbench.tsx', 'DELETE', '/v1/memory/entries/${encodeURIComponent(id)}', 'none', frozenset())): 'empty',
+    (('pages/Workbench.tsx', 'DELETE', '/v1/workbench/bots/${id}', 'none', frozenset())): 'empty',
+    (('pages/Workbench.tsx', 'DELETE', '/v1/workbench/bots/${sel.id}/avatar', 'none', frozenset())): 'empty',
+    (('pages/Workbench.tsx', 'PATCH', '/v1/workbench/bots/${bot.id}', 'json', frozenset({'pinned'}))): 'subset',
+    (('pages/Workbench.tsx', 'PATCH', '/v1/workbench/bots/${id}', 'json', frozenset({'hidden'}))): 'subset',
+    (('pages/Workbench.tsx', 'PATCH', '/v1/workbench/bots/${id}', 'json', frozenset({'group_id', 'pinned'}))): 'subset',
+    (('pages/Workbench.tsx', 'PATCH', '/v1/workbench/bots/${rowRenameId}', 'json', frozenset({'name'}))): 'subset',
+    (('pages/Workbench.tsx', 'PATCH', '/v1/workbench/bots/${sel.id}', 'json', frozenset({'hidden'}))): 'subset',
+    (('pages/Workbench.tsx', 'PATCH', '/v1/workbench/bots/${sel.id}', 'json', frozenset({'color', 'job', 'model_id', 'shape'}))): 'subset',
+    (('pages/Workbench.tsx', 'PATCH', '/v1/workbench/bots/${sel.id}', 'json', frozenset({'name'}))): 'subset',
+    (('pages/Workbench.tsx', 'PATCH', '/v1/workbench/groups/${g.id}', 'json', frozenset({'folded'}))): 'subset',
+    (('pages/Workbench.tsx', 'PATCH', '/v1/workbench/groups/${groupRenameId}', 'json', frozenset({'name'}))): 'subset',
+    (('pages/Workbench.tsx', 'POST', '/v1/a2b/delegate', 'json', frozenset({'from_bot', 'reason', 'title', 'to_bot'}))): 'exact',
+    (('pages/Workbench.tsx', 'POST', '/v1/approvals-center/${a.id||a.approval_id}/${action}', 'empty', frozenset())): 'empty',
+    (('pages/Workbench.tsx', 'POST', '/v1/workbench/bots', 'json', frozenset({'brief', 'color', 'group_id', 'job', 'name', 'shape'}))): 'subset',
+    (('pages/Workbench.tsx', 'POST', '/v1/workbench/bots/reorder', 'json', frozenset({'ids'}))): 'exact',
+    (('pages/Workbench.tsx', 'POST', '/v1/workbench/groups', 'json', frozenset({'name'}))): 'exact',
+    (('pages/Workbench.tsx', 'POST', '/v1/workbench/groups/reorder', 'json', frozenset({'ids'}))): 'exact',
 }
 
 #: 通用 helper 的变量路径调用点（文件，调用名）：路径是形参，无法静态比对；
@@ -678,24 +627,37 @@ WRITE_CALLS: dict[Site, str] = {
 #: （``lib/api.ts`` 的 ``act()`` 与 ``lib/ui.tsx`` 的 ``Actions``、
 #: ``Settings.tsx`` 的 ``post()`` 属文件头所述的通用触发器，不逐项比对。）
 VARIABLE_CALL_SITES: set[tuple[str, str]] = {
-    ("api.ts", "api"),
-    ("api.ts", "fetch"),
-    ("apiFaces.ts", "fetch"),
-    ("components/SharedThread.tsx", "fetch"),
-    ("lib/api.ts", "api"),
-    ("lib/api.ts", "fetch"),
-    ("lib/ui.tsx", "act"),
-    ("pages/CapabilityCenter.tsx", "fetch"),
-    ("pages/GovernancePage.tsx", "api.post"),
-    ("pages/Settings.tsx", "api"),
+    ('api.ts', 'api'),
+    ('auth.ts', 'fetch'),
+    ('lib/api.ts', 'api'),
+    ('lib/ui.tsx', 'act'),
+    ('lib/ui.tsx', 'api'),
+    ('pages/GovernancePage.tsx', 'api.post'),
+    ('pages/MyAccountSecurity.tsx', 'api'),
+    ('pages/Settings.tsx', 'api'),
+    ('pages/VaultSection.tsx', 'api'),
+    ('pages/Workbench.tsx', 'api'),
 }
 
 
 def _check_entry(site: Site, mode: str) -> None:
     """按档位比对一个已登记的写调用点。"""
     rel, method, path_template, kind, keys = site
-    model_name, fields, required = _resolve(method, path_template)
     label = f"{rel} {method} {path_template}"
+    if mode == "empty":
+        # E24: 空体调用可对应多个签名不一致的路由（如 skills enable 有可选
+        # 模型、disable 无体）——判据是每条命中路由都接受空体（无必填），
+        # 而不是签名必须一致；有体调用仍走 _resolve 的一致性要求。
+        assert not keys, f"{label}：empty 档位要求空体，扫描却解析出键 {sorted(keys)}"
+        matches = _resolve_matches(method, path_template)
+        assert matches, f"{method} {path_template} 在后端路由表里不存在"
+        for route_path, (model_name, _fields, required) in matches:
+            assert not required, (
+                f"{label} 发空体，但后端 {route_path} 的 {model_name} "
+                f"有必填字段 {sorted(required)} —— 空体会被 422。"
+            )
+        return
+    model_name, fields, required = _resolve(method, path_template)
     if mode == "exact":
         assert model_name is not None, f"{label}：后端无体模型，exact 档位无从比对"
         assert keys == fields, (
@@ -728,13 +690,6 @@ def _check_entry(site: Site, mode: str) -> None:
             f"{label} 的后端模型 {model_name} 有必填字段 {sorted(required)}，"
             f"但前端按需拼体、任意子集都可能发出 —— 必填字段可能缺席导致 422。"
         )
-    elif mode == "empty":
-        assert not keys, f"{label}：empty 档位要求空体，扫描却解析出键 {sorted(keys)}"
-        if model_name is not None:
-            assert not required, (
-                f"{label} 发空体，但后端 {model_name} 有必填字段 {sorted(required)} —— "
-                f"空体会被 422。"
-            )
     else:  # pragma: no cover - 档位拼写错误应在开发期暴露
         raise AssertionError(f"未知比对档位 {mode!r}（{label}）")
 
