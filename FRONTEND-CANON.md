@@ -54,6 +54,13 @@
 
 ## 4. dist 变更账（护栏 4 留痕）
 
+### 2026-12-11 · FULLMARKS Step2 Wave 5 A1 线 E6 子批 1（501–525）
+
+- **来源**：Wave 5 A1 线（克隆 YHD-s3-step2-wave5-e6a，分支 jarvis-w5-e6a，基底 71eed5a5，指纹 7dc60f6a…）；例行程序 501–510 + 技能商店 511–525。
+- **变更**：Routines.tsx（跳过下一次/删除/分享+导入/条件/串联/通知/静默/花费显示）；CapabilityCenter.tsx（搜索/分类/我的技能/排行榜/作者/权限/评分评论/试用核对/卸载/花费未知价明示）；后端 routines e6_json + skip-next/share/import-share、skills rating 端点。经 stage.mjs 重建，assets+index.html promote（配额下 png/theme 未重写、原样保留），sw.js 预缓存清单刷新。
+- **签章**：随变更重签（见 console-contract.json）；api_contract/frontend_version 沿用。
+- **验证**：见 WAVE5-E6A JOURNAL/期末报告（门禁与 Playwright 实测后补记）。
+
 ### 2026-12-10 · FULLMARKS Step2 Wave 4 C 线 · E17 多用户控制台（成员/权限/共享线程）
 
 - **来源**：Wave 4 C 线 E17（工作克隆 `YHD-s3-step2-wave4-platform`，分支 `jarvis-w4-platform`，基底 Wave 3 合线尖 `aaac423b`）；后端成员/权限/共享线程已在，接线真实前端。

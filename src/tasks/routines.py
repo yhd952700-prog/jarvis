@@ -442,6 +442,8 @@ CREATE TABLE IF NOT EXISTS routines (
     -- 默认 day；与员工预算 budget.PERIODS 同口径）。
     cost_limit           REAL,
     cost_period          TEXT NOT NULL DEFAULT 'day',
+    -- E6 501-510: skip_next/condition/chain_to/notify/quiet JSON
+    e6_json              TEXT NOT NULL DEFAULT '{}',
     last_run_at          REAL,
     next_run_at          REAL,
     created_at           REAL NOT NULL,
@@ -564,6 +566,10 @@ class RoutineStore:
                 self._conn.execute(
                     "ALTER TABLE routines ADD COLUMN cost_period TEXT NOT NULL DEFAULT 'day'"
                 )
+            if "e6_json" not in cols:
+                self._conn.execute(
+                    "ALTER TABLE routines ADD COLUMN e6_json TEXT NOT NULL DEFAULT '{}'"
+                )
             self._conn.commit()
 
     def close(self) -> None:
@@ -648,6 +654,7 @@ class RoutineStore:
             item = dict(row)
             item["plan_steps"] = _loads(item.pop("plan_steps_json"), [])
             item["trigger_config"] = _loads(item.pop("trigger_config_json", "{}"), {})
+            item["e6"] = _loads(item.pop("e6_json", "{}"), {})
             item["enabled"] = bool(item["enabled"])
             item["auto_paused"] = bool(item["auto_paused"])
             item["first_run_pending"] = bool(item.get("first_run_pending") or 0)
@@ -666,6 +673,7 @@ class RoutineStore:
         item = dict(row)
         item["plan_steps"] = _loads(item.pop("plan_steps_json"), [])
         item["trigger_config"] = _loads(item.pop("trigger_config_json", "{}"), {})
+        item["e6"] = _loads(item.pop("e6_json", "{}"), {})
         item["enabled"] = bool(item["enabled"])
         item["auto_paused"] = bool(item["auto_paused"])
         item["first_run_pending"] = bool(item.get("first_run_pending") or 0)
@@ -697,6 +705,7 @@ class RoutineStore:
             item = dict(row)
             item["plan_steps"] = _loads(item.pop("plan_steps_json"), [])
             item["trigger_config"] = _loads(item.pop("trigger_config_json", "{}"), {})
+            item["e6"] = _loads(item.pop("e6_json", "{}"), {})
             item["enabled"] = bool(item["enabled"])
             item["auto_paused"] = bool(item["auto_paused"])
             item["first_run_pending"] = bool(item.get("first_run_pending") or 0)
@@ -748,7 +757,7 @@ class RoutineStore:
             "last_run_at", "next_run_at", "first_run_pending", "source",
             "window_start", "window_end", "auto_run",
             # v1.0 301：费用上限与结算周期可改（cost_limit=None = 清上限）。
-            "cost_limit", "cost_period",
+            "cost_limit", "cost_period", "e6_json",
         }
         sets: List[str] = ["updated_at=?"]
         params: List[Any] = [time.time()]
@@ -1540,6 +1549,46 @@ def ensure_rest_reminder_routines(
     return routines
 
 
+E6_CONDITIONS = ("", "weekday", "weekend")
+
+def validate_e6(raw):
+    """E6 501-510 settings validation; returns clean dict."""
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        raise RoutineError(422, "bad_e6", "e6 settings must be an object")
+    out = {}
+    if "skip_next" in raw:
+        out["skip_next"] = bool(raw["skip_next"])
+    if "condition" in raw:
+        cond = str(raw["condition"] or "").strip().lower()
+        if cond not in E6_CONDITIONS:
+            raise RoutineError(422, "bad_condition", "condition must be weekday/weekend/empty")
+        out["condition"] = cond
+    if "chain_to" in raw:
+        out["chain_to"] = str(raw["chain_to"] or "").strip()[:80]
+    if "notify" in raw:
+        out["notify"] = bool(raw["notify"])
+    if "quiet" in raw:
+        out["quiet"] = bool(raw["quiet"])
+    return out
+
+def e6_of(routine):
+    e6 = routine.get("e6") if isinstance(routine, dict) else None
+    return e6 if isinstance(e6, dict) else {}
+
+def condition_allows(routine, moment):
+    cond = str(e6_of(routine).get("condition") or "")
+    if not cond:
+        return True
+    try:
+        tz = resolve_timezone(str(routine.get("timezone") or "Asia/Shanghai"))
+    except Exception:
+        tz = timezone.utc
+    wd = datetime.fromtimestamp(moment, tz=tz).weekday()  # Mon=0
+    return (wd < 5) if cond == "weekday" else (wd >= 5)
+
+
 class RoutineRunner:
     """到点/触发时执行例程。一次 tick 里每个例程最多跑一次，不补跑一堆。"""
 
@@ -1585,6 +1634,17 @@ class RoutineRunner:
             return None
         if self.store.get_paused_all():
             record = self._record_skipped(routine, moment, "全局暂停")
+            record_routine_fire_heartbeat(str(routine["routine_id"]), "skipped", moment)
+            return record
+        _e6 = e6_of(routine)
+        if _e6.get("skip_next"):
+            merged = dict(_e6); merged["skip_next"] = False
+            self.store.update_routine(str(routine["routine_id"]), e6_json=_dumps(merged))
+            record = self._record_skipped(routine, moment, "已设跳过下一次")
+            record_routine_fire_heartbeat(str(routine["routine_id"]), "skipped", moment)
+            return record
+        if not condition_allows(routine, moment):
+            record = self._record_skipped(routine, moment, "条件不满足（" + str(_e6.get("condition")) + "）")
             record_routine_fire_heartbeat(str(routine["routine_id"]), "skipped", moment)
             return record
         decision = decide_missed_run(routine, moment)
@@ -1751,6 +1811,14 @@ class RoutineRunner:
             if routine.get("first_run_pending") and first_run_approved:
                 success_updates["first_run_pending"] = 0
             self.store.update_routine(routine_id, **success_updates)
+            _e6 = e6_of(routine)
+            if _e6.get("notify") and not _e6.get("quiet"):
+                notify_chat("例程「" + str(routine.get("name") or routine_id) + "」已跑完。")
+            _chain = str(_e6.get("chain_to") or "")
+            if _chain and _chain != routine_id and not reason.startswith("chain:"):
+                _target = self.store.get_routine(_chain)
+                if _target is not None and _target.get("enabled"):
+                    self.run_once(_target, trigger="chain", now=time.time(), reason="chain:" + routine_id)
             _audit(
                 "routine.run",
                 principal_id="system",
@@ -1788,6 +1856,8 @@ class RoutineRunner:
                     f"例程「{name}」连着失败 {AUTO_PAUSE_AFTER_FAILURES} 次，我先帮你停了，"
                     "你看一下再开。失败原因写在例程页的运行记录里。"
                 )
+            elif e6_of(routine).get("quiet"):
+                pass  # E6 506 quiet: suppress failure chat notice
             else:
                 notify_chat(
                     f"例程「{name}」没跑成，原因是：{error_text}。"

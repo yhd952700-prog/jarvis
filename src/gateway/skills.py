@@ -338,6 +338,11 @@ def _evaluate(
         "license": record.get("license") or "",
         "allowed_tools": list(record.get("allowed_tools") or ()),
         "metadata": dict(record.get("metadata") or {}),
+        # E6 513/514 rating+comments stored in metadata.e6_reviews
+        "rating_avg": (lambda rs: round(sum(r["stars"] for r in rs)/len(rs),2) if rs else None)(
+            [r for r in ((record.get("metadata") or {}).get("e6_reviews") or []) if isinstance(r,dict) and isinstance(r.get("stars"),(int,float))]),
+        "rating_count": len([r for r in ((record.get("metadata") or {}).get("e6_reviews") or []) if isinstance(r,dict)]),
+        "reviews": [r for r in ((record.get("metadata") or {}).get("e6_reviews") or []) if isinstance(r,dict)][-20:],
         "files": list(record.get("files") or ()),
         "name_source": record.get("name_source") or "",
         "has_scripts": bool(record.get("has_scripts")),
@@ -392,6 +397,10 @@ class SkillEnableRequest(BaseModel):
     confirm: bool = False
     acknowledge_risk: Optional[str] = None
 
+
+class SkillRatingRequest(BaseModel):
+    stars: int
+    comment: str = ""
 
 class SkillBindRequest(BaseModel):
     #: 绑定目标员工（真实员工名，必须存在于员工库）。
@@ -1253,6 +1262,23 @@ def unbind_skill(
     logger.info("skills: unbound %s -/-> %s by %s", skill_id, employee, principal)
     return {"unbound": True, "binding": removed}
 
+
+@router.post("/{skill_id}/rating")
+def rate_skill(skill_id: str, payload: SkillRatingRequest,
+               principal: str = Depends(require_human_principal)) -> Dict[str, Any]:
+    """E6 513/514: local rating + comment, persisted in skill metadata."""
+    if payload.stars < 1 or payload.stars > 5:
+        raise HTTPException(status_code=422, detail="评分只能是 1 到 5 星")
+    record = _get_or_404(skill_id)
+    reviews = [r for r in ((record.get("metadata") or {}).get("e6_reviews") or []) if isinstance(r, dict)]
+    import datetime as _dt
+    reviews.append({"stars": payload.stars, "comment": payload.comment.strip()[:500],
+                    "by": principal, "at": _dt.datetime.now(_dt.timezone.utc).isoformat()})
+    try:
+        updated = _store().set_metadata(skill_id, {"e6_reviews": reviews[-100:]})
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return _evaluate_current(updated)
 
 @router.post("/{skill_id}/test")
 def test_skill(
