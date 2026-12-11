@@ -74,6 +74,19 @@
 - **变更**：Routines.tsx（跳过下一次/删除/分享+导入/条件/串联/通知/静默/花费显示）；CapabilityCenter.tsx（搜索/分类/我的技能/排行榜/作者/权限/评分评论/试用核对/卸载/花费未知价明示）；后端 routines e6_json + skip-next/share/import-share、skills rating 端点。经 stage.mjs 重建，assets+index.html promote（配额下 png/theme 未重写、原样保留），sw.js 预缓存清单刷新。
 - **签章**：随变更重签（见 console-contract.json）；api_contract/frontend_version 沿用。
 - **验证**：见 WAVE5-E6A JOURNAL/期末报告（门禁与 Playwright 实测后补记）。
+### 2026-12-11 · FULLMARKS Step2 Wave 5 A2 线 E6 子批 2（576–600）
+
+- **来源**：Wave 5 A2 线 E6 子批 2（同克隆/分支，基底子批 1 提交 `85bb69e5`）；搜索与任务 25 项（路线图第十四批短名口径）。
+- **变更**：`console-src/src/components/GlobalSearch.tsx` 新建并挂入 App（576 常驻搜索框、577 建议、578 来源筛选、579 历史、580 收藏、581 高级/精确匹配、582 预览、583 跳转、584 Ctrl/⌘ 快捷键、585 搜索不到空态；后端 bots/sessions/files/memory 四路搜索）；`pages/TasksE6.tsx` 新建，registry 的 TasksAudit 入口改指它（586 日历、587 筛选、588 排序、589 详情、590 进度条、591 取消、592 重试、593 优先级仅本机、594 截止仅本机、595 提醒发控制台通知、596 分配、597 历史、598 统计、599 搜索、600 CSV/JSON 导出；底部保留审计摘要）；`styles.css` 搜索/日历/进度条样式。经 stage.mjs 重建 + rsync promote（排除 console-contract.json）。
+- **签章**：随变更重签（67 文件，指纹 `f3e798bb9cba82c2b459f981a822bedd68ee740c3305d44b8cd857c7a8afa6b4`，原子批 1 `08c32853…`）；`api_contract=1`、`frontend_version=0.6.0-a3` 沿用。
+- **验证**：护栏 5/5、OpenAPI 753 paths 0/0、i18n 0/0/0、对比度 27/27、tsc 0 错、npm test 6 pass、pytest 16 passed（E6 通知 2 + 任务台账 14）；Playwright `scripts/e6b_check.py s2`（8972 真实网关，种子任务直插台账 sqlite、余皆真实 API/UI）31/31 PASS、零 pageerror，报告 `FULLMARKS-w5-e6b-s2-report.json`。
+
+### 2026-12-11 · FULLMARKS Step2 Wave 5 A2 线 E6 子批 1（551–575）
+
+- **来源**：Wave 5 A2 线 E6 子批 1（工作克隆 `YHD-s3-step2-wave5-e6b`，分支 `jarvis-w5-e6b`，基底 Wave 4 整合 `71eed5a5`）；账号/设置/通知 25 项（路线图第十四批短名口径）。
+- **变更**：`console-src/src/lib/e6store.ts` 新建（仅本机偏好：日期格式/字体族/快捷键/通知声音/邮箱/反馈/搜索历史收藏/任务标注）；`pages/E6Settings.tsx` 新建并挂入 Settings（551 账号入口、556 通知设置、557 日期格式、558 时区指引、559 字体、560 快捷键、561 数据、562 隐私、563 关于、564 检查更新指引、565 反馈仅本机）；`pages/MyAccountSecurity.tsx` 重写（552 自助改密、553 TOTP 状态/设置确认/关闭/备用码、554 登录设备=当前会话+登录审计、555 退出登录/全部设备）；`pages/Notifications.tsx` 重写（566 列表、567 已读、568 删除、569 全部已读、570 筛选+搜索、571 声音、572 免打扰、573 浏览器通知许可、574 邮件未接入明示、575 记录导出）；后端 `src/gateway/a2a.py` 新增通知删除/全部已读端点 + openapi.yaml 登记；`App.tsx` 应用字体族。经 `console-src/scripts/stage.mjs` 重建 + rsync promote（排除 console-contract.json）。
+- **签章**：随变更重签（67 文件，指纹 `08c328532cd7a501f667da5d22d65246787df05ee65fcc06e4129708def297a8`，原 `7dc60f6a…`）；`api_contract=1`、`frontend_version=0.6.0-a3` 沿用。
+- **验证**：护栏 5/5、OpenAPI 753 paths 0 幽灵/0 缺失、i18n 0/0/0、对比度 27/27、tsc 0 错、npm test 6 pass、后端单测 `tests/test_e6_notifications.py` 2 passed；Playwright `scripts/e6b_check.py s1`（8972 真实网关）27/27 PASS、零 pageerror，报告 `FULLMARKS-w5-e6b-s1-report.json`。
 
 ### 2026-12-10 · FULLMARKS Step2 Wave 4 C 线 · E17 多用户控制台（成员/权限/共享线程）
 
