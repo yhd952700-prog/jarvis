@@ -450,7 +450,7 @@ class GovernanceControl:
             "paused_bots": sorted((state.get("paused_bots") or {}).keys()),
             "paused_tasks": sorted((state.get("paused_tasks") or {}).keys()),
             "message": (
-                "已急停:全部 Bot 与任务停止,等机主解除。" if estop.get("active")
+                "已急停:已接线执行面停止(工具调用/例程/常驻泵/a2a),等机主解除。" if estop.get("active")
                 else "全局暂停中:等机主恢复。" if state.get("paused_all")
                 else "运行中(无全局暂停、无急停)。"
             ),
@@ -598,6 +598,27 @@ def is_tool_allowed(bot_key: str, tool_name: str) -> bool:
     -> bool. See :meth:`GovernanceControl.is_tool_allowed` for the
     exact semantics."""
     return get_governance_control().is_tool_allowed(bot_key, tool_name)
+
+
+#: 急停覆盖清单（V1.0 封版必修，架构建议 §3.2.3）：全部执行面与各自
+#: 急停接线状态。守卫测试 tests/ai/test_estop_coverage_guard.py 断言
+#: 标 wired 的入口代码含检查调用、标 exception 的如实登记；新增执行面
+#: 必须在此登记，否则守卫测试失败。语义定版：停自主执行 + 工具调用，
+#: Owner 本人纯文本聊天可继续。
+EXECUTION_SURFACE_COVERAGE = (
+    # (执行面, 状态 wired/exception, 接线点或例外说明)
+    ("tool_dispatch", "wired", "src/ai/jarvis.py _execute_tool 急停单点闸"),
+    ("routines", "wired", "src/tasks/routines.py execution_blocked"),
+    ("resident_pump", "wired", "src/ai/pump_binding.py execution_blocked"),
+    ("a2a", "wired", "src/gateway/a2a.py execution_blocked"),
+    ("workflow_engine", "exception", "V2.0 前补：步骤执行前接线，在途步骤中断语义待设计"),
+    ("local_scheduler", "exception", "V2.0 前补：作业分发前接线，跳过/延后语义待设计"),
+    ("agent_runtime", "exception", "V2.0 前补：目标/步骤开始前接线"),
+    ("team_service", "exception", "V2.0 前补：团队派发前接线"),
+    ("selfmod_apply", "exception", "V2.0 前补：自修改应用前接线"),
+    ("desktop_automation", "exception", "双急停系统合一 V2.0 前补：automation 令牌与治理急停互不同步"),
+    ("chat_generation", "exception", "语义定版不拦：Owner 纯文本聊天可继续（非缺口）"),
+)
 
 
 def execution_blocked(*, bot_key: str = "", task_id: str = "") -> Optional[Dict[str, Any]]:

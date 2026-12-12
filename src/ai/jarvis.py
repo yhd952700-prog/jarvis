@@ -1492,7 +1492,26 @@ class JarvisAssistant:
 
         P0-6 工具权限（执行闸）：本会话有 Bot 工具名单时，名单外的工具
         一律返回 ``forbidden`` 明确拒绝，不执行、不透传给注册表。
+
+        急停单点闸（V1.0 封版必修，架构建议 §3.2）：治理急停/全局暂停
+        在位时全部工具调用返回 ``blocked``，不执行。语义定版：停自主
+        执行 + 工具调用（副作用面），Owner 本人纯文本聊天可继续——本闸
+        只拦工具分发，不拦生成。其余执行面逐点接线为有记录例外
+        （覆盖清单见 governance_control.EXECUTION_SURFACE_COVERAGE）。
         """
+        from .governance_control import execution_blocked
+
+        blocked = execution_blocked()
+        if blocked is not None:
+            return {
+                "success": False,
+                "status": "blocked",
+                "error": (
+                    "急停/暂停中，工具执行已被治理闸拒绝"
+                    f"（{blocked.get('blocked_by') or 'blocked'}）："
+                    f"{blocked.get('reason') or ''}"
+                ),
+            }
         for tool in self._tool_list:
             if tool.name == tool_name:
                 allowed = getattr(self, "allowed_tools", None)

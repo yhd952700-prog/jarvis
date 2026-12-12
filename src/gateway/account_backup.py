@@ -298,10 +298,14 @@ _WORKBENCH_TABLES: Dict[str, Tuple[str, ...]] = {
     "bot_groups": (
         "id", "owner", "name", "folded", "order_index", "created_at", "updated_at",
     ),
+    # bots 全 24 列（与 workbench/store.py 表定义同序）。shape/system_prompt/
+    # tools/probation 四列曾漏列：probation 空被解读为 promoted（最高信任）、
+    # tools NULL = 不限制，跨机迁移静默提权（V1.0 封版必修，架构建议 §1）。
     "bots": (
         "id", "owner", "name", "job", "personality", "idea", "direction", "mood",
-        "gender", "color", "accessory", "model_id", "pinned", "hidden", "group_id",
-        "routines", "order_index", "avatar_url", "created_at", "updated_at",
+        "gender", "color", "accessory", "shape", "model_id", "system_prompt",
+        "tools", "pinned", "hidden", "group_id", "routines", "order_index",
+        "avatar_url", "probation", "created_at", "updated_at",
     ),
     "group_chats": (
         "id", "owner", "name", "archived", "left_group", "created_at", "updated_at",
@@ -2979,6 +2983,34 @@ def _insert_or_ignore(
     return bool(cursor.rowcount)
 
 
+#: 旧 bundle（四列补齐前导出）的 bots 行缺 shape/system_prompt/tools/
+#: probation 四键。恢复时取最保守值，绝不默认最高信任/工具不限制：
+#: probation 写试用期记录（件件必审）、tools='[]'（显式无工具，区别于
+#: NULL 不限制）。键在值 NULL 的 tools 是源机真值（不限制），保持不变。
+_BOT_LEGACY_DEFAULT_KEYS = ("shape", "system_prompt", "tools", "probation")
+
+
+def _bot_row_with_legacy_defaults(row: Dict[str, Any]) -> bool:
+    """旧包 bots 行缺四键时原地补保守默认值；返回是否补过。"""
+    missing = [key for key in _BOT_LEGACY_DEFAULT_KEYS if key not in row]
+    if not missing:
+        return False
+    if "shape" in missing:
+        row["shape"] = ""
+    if "system_prompt" in missing:
+        row["system_prompt"] = ""
+    if "tools" in missing:
+        row["tools"] = "[]"
+    if "probation" in missing:
+        from ..ai.probation import new_probation_record
+
+        row["probation"] = json.dumps(
+            new_probation_record(origin="bundle_legacy_restore"),
+            ensure_ascii=False,
+        )
+    return True
+
+
 def _restore_workbench(payload: Any) -> Dict[str, int]:
     """把工作台分组 / Bot / 群聊 / 例程写回本机工作台库；主键已存在则跳过。
 
@@ -2988,7 +3020,7 @@ def _restore_workbench(payload: Any) -> Dict[str, int]:
     """
     report = {
         "groups": 0, "groups_skipped": 0,
-        "bots": 0, "bots_skipped": 0,
+        "bots": 0, "bots_skipped": 0, "bots_legacy_defaults": 0,
         "group_chats": 0, "group_chats_skipped": 0,
         "members": 0, "members_skipped": 0,
         "routines": 0, "routines_skipped": 0,
@@ -3019,6 +3051,10 @@ def _restore_workbench(payload: Any) -> Dict[str, int]:
                     # jarvis 是贾维斯本人的固定 id，不是 Bot 行，永不落库。
                     report["bots_skipped"] += 1
                     continue
+                if table == "bots" and _bot_row_with_legacy_defaults(row):
+                    # 旧包缺四列：已补保守默认值，计数提示用户复核
+                    # 试用期与工具限制（信息已在旧包丢失，不假装修复存量）。
+                    report["bots_legacy_defaults"] += 1
                 if _insert_or_ignore(
                     connection, table, _WORKBENCH_TABLES[table], row
                 ):
