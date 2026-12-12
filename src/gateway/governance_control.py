@@ -1,10 +1,10 @@
 """S3-4 GOV 机主面:治理管控端点(正式暂停 / 总急停 / 每 Bot 工具白名单 B3)。
 
 端点(前缀 /v1/governance,鉴权沿例程/蒸馏口径:Owner 人类):
-- GET  /control/status            当前暂停/急停状态面(如实显示已急停)
+- GET  /control/status            当前暂停/急停状态面(停止请求中/已停止如实区分)
 - POST /control/pause             暂停(scope=all|bot|task;停永远安全,不限 Owner)
 - POST /control/resume            恢复(Owner-only;不得自行恢复)
-- POST /control/emergency-stop    全局总急停(一个入口停全部;Owner-only)
+- POST /control/emergency-stop    全局总急停(已接线执行面拦新任务+在途取消;Owner-only)
 - POST /control/emergency-stop/clear  解除急停(Owner-only,须显式动作)
 - GET  /tool-whitelist/{bot_key}  某 Bot 的工具白名单与策略
 - POST /tool-whitelist/grant      逐项加工具(Owner-only,记审计)

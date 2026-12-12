@@ -267,10 +267,13 @@ class TeamService:
         return result
 
     def stop_all(self, principal: str) -> Dict[str, Any]:
-        """急停（7-3 Step 4）：正在跑的 + 待批的队员任务全部停下。
+        """团队急停（7-3 Step 4）：正在跑的 + 待批的队员任务记录标取消。
 
-        只做 DB 写 + 标志位，不等任何一次模型调用返回；耗时实测写进
-        返回值与审计（目标 5 秒内）。
+        只做 DB 写 + 标志位，不等任何一次模型调用返回——即取消请求
+        已发出、晚归结果不采用，但不宣称在途调用已确认停止；耗时
+        实测写进返回值与审计（目标 5 秒内）。治理总急停另见
+        governance_control（覆盖清单 exception：team_service 派发
+        接线 V2.0 前补）。
         """
         team = self._ensure_team()
         started = time.monotonic()

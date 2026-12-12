@@ -1499,7 +1499,7 @@ class JarvisAssistant:
         只拦工具分发，不拦生成。其余执行面逐点接线为有记录例外
         （覆盖清单见 governance_control.EXECUTION_SURFACE_COVERAGE）。
         """
-        from .governance_control import execution_blocked
+        from .governance_control import execution_blocked, track_inflight
 
         blocked = execution_blocked()
         if blocked is not None:
@@ -1530,11 +1530,14 @@ class JarvisAssistant:
                 # （保留外层上下文，避免嵌套调用时被清空）。
                 token = _TURN_CONTEXT.set(self)
                 try:
-                    result = self.tools.execute(
-                        tool.tool_id, args,
-                        principal_id=self.audit_principal,
-                        correlation_id=self.last_turn_correlation_id or None,
-                    )
+                    # 在途登记：同步工具调用不可取消，急停在此期间
+                    # 触发时状态面显示「停止请求中」直到本调用返回。
+                    with track_inflight("tool_dispatch", cancellable=False):
+                        result = self.tools.execute(
+                            tool.tool_id, args,
+                            principal_id=self.audit_principal,
+                            correlation_id=self.last_turn_correlation_id or None,
+                        )
                 finally:
                     _TURN_CONTEXT.reset(token)
                 if result.success:

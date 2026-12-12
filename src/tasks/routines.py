@@ -1790,7 +1790,12 @@ class RoutineRunner:
         }.get(trigger, trigger)
         run_reason = reason or default_reason
         try:
-            outcome = self._execute(routine)
+            # 在途登记：例程执行段不可取消，急停期间触发时显示
+            # 「停止请求中」直到本段结束（新例程已被上方闸拦下）。
+            from src.ai.governance_control import track_inflight as _track_inflight
+
+            with _track_inflight("routines", routine_id, cancellable=False):
+                outcome = self._execute(routine)
             result_text, plan_id, artifacts = outcome[0], outcome[1], outcome[2]
             tokens_used = int(outcome[3]) if len(outcome) > 3 else 0
             record = self.store.record_run(

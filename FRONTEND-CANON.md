@@ -54,6 +54,11 @@
 
 ## 4. dist 变更账（护栏 4 留痕）
 
+### 2026-12-11 · FULLMARKS V1 Closeout B · 急停七项文案如实化
+
+- **来源**：克隆 `YHD-s3-v1-closeout-b-estop`，分支 `jarvis-v1-closeout-b-estop`，基底整合分支 `jarvis-step2-wave4` HEAD `805cc43d`；候选报主线独立复核，授权前不合入整合分支。
+- **变更**：`console-src/src/pages/GovernancePage.tsx` 急停状态三态如实显示（停止请求中/已急停/运行中，含在途未确认数）、未接入执行面不受急停闸保护明示，删除「全部助手与任务都停着/全部停下」超覆盖宣称；`console/theme/jarvis-i18n.js` DICT +4 条、PATTERNS +1 条（node --check 通过）。经 `console-src/scripts/stage.mjs`（cwd console-src/）重建 + rsync promote（排除 console-contract.json）+ build_stamp 重签；sw.js VERSION=W6-20261211-estop、预缓存 41 assets 与真实产物对齐，node --check 通过。
+
 ### 2026-12-11 · FULLMARKS Step2 Wave 6 合线准备 · 三线统一重建重签
 
 - **来源**：Wave 6 合线准备克隆 `YHD-s3-step2-wave6-merge`，分支 `jarvis-w6-merge`，基底 Wave 5 合线准备尖 `b430b4e4`；按 A（E10 `472cd323`）→ B（E24 `2ade45d3`）→ D（挂账补测 `f97a5dea`）顺序保留历史合并，C 线 E27 无提交不合。候选分支经主线独立复核后已合入整合分支 `jarvis-step2-wave4`（Wave 6 合线点 `33a499b5`，其后 449+E24 两修复合入，整合分支 HEAD 现 `bdfb4475`；控制台指纹未变）。

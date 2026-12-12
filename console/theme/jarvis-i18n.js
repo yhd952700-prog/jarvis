@@ -550,6 +550,10 @@
     "没有待批的请求。": "No pending requests.",
     "没有找到这个页面，它可能已被改名或移除。": "This page wasn't found — it may have been renamed or removed.",
     "治理面": "Governance",
+    "已急停：已接线执行面停止（工具调用/例程/常驻泵/a2a），等机主解除。": "Emergency stop active: wired execution surfaces are stopped (tool calls / routines / resident pump / a2a); waiting for the owner to clear it.",
+    "尚未接入急停总入口的执行面不受此闸保护（工作流/调度/智能体运行时/团队派发/自修改/桌面自动化，V2.0 前补齐）；机主本人纯文本聊天可继续。": "Execution surfaces not yet wired into the emergency-stop gate are not protected by it (workflow / scheduler / agent runtime / team dispatch / self-modification / desktop automation; to be wired before V2.0). The owner's own plain-text chat can continue.",
+    "急停会立刻拦下已接线执行面的新任务与工具调用，并对在途操作发取消请求；不可取消的在途操作会显示「停止请求中」，直到它实际结束。尚未接入的执行面不受此闸保护。只有机主本人能在这里解除，排队任务不会自动恢复。": "Emergency stop immediately blocks new tasks and tool calls on wired surfaces and requests cancellation of in-flight work; non-cancellable work shows as stop-requested until it actually ends. Unwired surfaces are not protected by this gate. Only the owner can clear it here, and queued tasks do not resume automatically.",
+    "急停已触发，状态见上方（停止请求中不等于已停止）。": "Emergency stop triggered; see the status above (stop-requested is not the same as stopped).",
     "添加附件": "Add attachment",
     "滴": "Teardrop",
     "灰": "Gray",
@@ -1127,6 +1131,7 @@
 
   /* anchored patterns for counted / composite strings */
   var PATTERNS = [
+    [/^停止请求中：已接线执行面已拦新任务与工具调用，(\d+) 项在途操作尚未确认停止，等机主解除。$/, function (m) { return "Stop requested: wired surfaces are blocking new tasks and tool calls; " + m[1] + " in-flight operation(s) not yet confirmed stopped; waiting for the owner to clear it."; }],
     [/^快捷键 Ctrl\/⌘\+(.+)（584）$/, function (m) { return "Shortcut Ctrl/⌘+" + m[1] + " (584)"; }],
     [/^(\d+) 小时$/, function (m) { return m[1] + (m[1] === "1" ? " hour" : " hours"); }],
     [/^日常 · (\d+)$/, function (m) { return "Daily · " + m[1]; }],
