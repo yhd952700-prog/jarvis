@@ -30,7 +30,9 @@ from src.gateway.account_memory import (
 )
 from src.workbench.store import WorkbenchStore
 
-ALICE = "alice"
+# E24/E11: Bot 归属须与 auth_headers 主体一致——跨账号回退已删除，
+# 他人 Bot 行不可见（正确的安全行为），测试按同账号场景构造。
+ALICE = "test-human"
 
 
 class _CapturingProvider(MockProvider):
@@ -129,7 +131,7 @@ def test_old_db_migrates_system_prompt_and_tools(tmp_path):
     )
     conn.execute(
         "INSERT INTO bots (id, owner, name, created_at, updated_at)"
-        " VALUES ('bot-old', 'alice', '老 Bot', '2026-01-01', '2026-01-01')"
+        " VALUES ('bot-old', 'test-human', '老 Bot', '2026-01-01', '2026-01-01')"
     )
     conn.commit()
     conn.close()

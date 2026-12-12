@@ -3,7 +3,7 @@
 >
 > **路径说明（2026-09-06 目录重组）**：docs 目录已由 11 个子目录精简为 5 个（`architecture/`、`product/`、`operations/`、`l10k/`、`archive/`）。本合集为历史归档，正文中的文件路径**保持整理前的原貌未作改动**；现行路径请查 `docs/README.md`。
 > 各开发阶段与安全专项的验收报告、入场/出场检查、staging 验证及 UI 修复报告。
-> 原始单文件已从仓库移除，完整备份见 `D:\WorkBuddyFiles\LiuHao-AI-OS-md-backup-2026-09-06.zip`；已提交版本可经 git 历史找回。
+> 原始单文件已从仓库移除，全文存档见 `D:\WorkBuddyFiles\LiuHao-AI-OS-md-backup-2026-09-06.zip`；已提交版本可经 git 历史找回。
 
 > **精简说明**（2026-09-06 二次整理）：已剔除 3 份重复稿——`docs/PHASE2_1_PROVIDER_ACCEPTANCE_REPORT.md`（被 PHASE2_1_FINAL 版（扩展重写稿）完全覆盖）；`docs/acceptance/phase-01/phase-exit-check.md`（与 phase-01/acceptance-report 门禁表格高度重复（相似度0.41））；`docs/acceptance/phase-02/phase-exit-check.md`（与 phase-02/acceptance-report 门禁表格高度重复（相似度0.20））。全文备份见上述 zip。
 

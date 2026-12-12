@@ -147,10 +147,14 @@ def _erase_employees(context: AccountContext, *, dry_run: bool) -> int:
         standalone=context.standalone,
     )
     rows = manager.list_all_employees(viewer)
+    # W4M-10：无归属员工不默认归调用方（旧 `or context.principal` 兜底已删），
+    # 摘要层填的默认账号也不算显式归属——擦除绝不误删无归属行，
+    # 无归属员工留在待归属处置。
     names = [
         str(row.get("name") or "")
         for row in rows
-        if str(row.get("owner_account_id") or context.principal) == context.principal
+        if str(row.get("owner_account_id") or "") == context.principal
+        and row.get("owner_explicit") is True
         and str(row.get("name") or "") != _SEED_EMPLOYEE_NAME
         and str(row.get("name") or "")
     ]

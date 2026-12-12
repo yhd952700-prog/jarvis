@@ -609,7 +609,13 @@ def _prompt_lock(assistant: Any):
     with _PROMPT_LOCKS_GUARD:
         lock = _PROMPT_LOCKS.get(assistant)
         if lock is None:
-            lock = threading.Lock()
+            # 必须可重入：对话链路在同一线程嵌套进入
+            # knowledge_prompt -> _bot_prompt，两者共用这把锁且都持锁
+            # 跨 yield。普通 Lock 会让同线程第二次取锁永久自死锁
+            # （449：Bot 会话 + 知识库自动检索时整轮静默挂死、
+            # 上游请求永不发出、usage calls=0）。RLock 仍排除其他
+            # 线程，只放行同线程嵌套。
+            lock = threading.RLock()
             _PROMPT_LOCKS[assistant] = lock
         return lock
 

@@ -13,15 +13,12 @@ export class ApiError extends Error {
   }
 }
 
-import { authHeaders } from "./auth";
+import { authFetch } from "./auth";
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const headers = authHeaders(init?.headers);
+  const headers = new Headers(init?.headers);
   if (!headers.has("Content-Type")) headers.set("Content-Type", "application/json");
-  const res = await fetch(path, {
-    ...init,
-    headers,
-  });
+  const res = await authFetch(path, { ...init, headers });
   if (!res.ok) {
     let code = "";
     let message = `请求没成功（${res.status}）`;

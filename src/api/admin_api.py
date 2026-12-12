@@ -88,7 +88,9 @@ _system_config: Dict[str, Any] = {
     "max_agents_per_user": 10,
     "default_model": "gpt-4",
     "rate_limit_per_minute": 60,
-    "memory_retention_days": 90,
+    # Wave 5 卫生③裁定：删除未接线的 "memory_retention_days": 90 脚手架值
+    # （全树无读取方，且与真实用户数据保留期 365 天冲突、易误读为已发布
+    # 口径）。真实保留配置见 src/data_retention.retention_settings()。
     "backup_enabled": True,
     "maintenance_mode": False,
 }

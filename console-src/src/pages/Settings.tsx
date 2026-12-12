@@ -1,11 +1,12 @@
 import React from "react";
 import {useApi,api} from "../lib/api";
-import {authHeaders} from "../auth";
+import {authHeaders,authFetch} from "../auth";
 import {getIdleLockStatus,loadSession,lockNow,setIdleLockTimeout} from "../auth";
 import {States,DataView} from "../lib/ui";
 import {TimezoneForm} from "./TimezoneForm";
 import {VaultSection} from "./VaultSection";
 import {e4store} from "../lib/e4store";
+import E6Settings from "./E6Settings";
 /* 离席锁（R7-W1 附录 B 第 383 项）：闲置超时设置 + 立即锁定。仅机主可改超时。 */
 function IdleLockSection(){
  const[st,setSt]=React.useState<any>(null);const[err,setErr]=React.useState("");const[msg2,setMsg2]=React.useState("");
@@ -68,11 +69,11 @@ export default function Settings(){
  React.useEffect(()=>{if(wake.data&&typeof (wake.data as any).listening_enabled==="boolean")setListeningOn((wake.data as any).listening_enabled)},[wake.data]);
  const toggleListening=async()=>{const next=!(listeningOn??false);try{await api("/v1/voice/wake/listening",{method:"POST",body:JSON.stringify({enabled:next})});setListeningOn(next);setMsg(next?"常驻监听已开启":"常驻监听已关闭")}catch{setMsg("监听开关未成功，请稍后重试")}};
  const wakeFileRef=React.useRef<HTMLInputElement|null>(null);
- const checkWake=async()=>{const f=wakeFileRef.current?.files?.[0];if(!f){setMsg("检查唤醒：请先选一段录音（说几遍“贾维斯”）。");return}const fd=new FormData();fd.append("file",f);try{const r=await fetch("/v1/voice/wake/check",{method:"POST",credentials:"include",headers:authHeaders(),body:fd});if(!r.ok)throw new Error("请求未成功（"+r.status+"）");const j=await r.json();setMsg("检查结果："+(typeof j==="string"?j:JSON.stringify(j)))}catch{setMsg("检查唤醒未成功，请稍后重试")}};
+ const checkWake=async()=>{const f=wakeFileRef.current?.files?.[0];if(!f){setMsg("检查唤醒：请先选一段录音（说几遍“贾维斯”）。");return}const fd=new FormData();fd.append("file",f);try{const r=await authFetch("/v1/voice/wake/check",{method:"POST",credentials:"include",headers:authHeaders(),body:fd});if(!r.ok)throw new Error("请求未成功（"+r.status+"）");const j=await r.json();setMsg("检查结果："+(typeof j==="string"?j:JSON.stringify(j)))}catch{setMsg("检查唤醒未成功，请稍后重试")}};
  const post=async(label:string,path:string)=>{try{await api(path,{method:"POST",body:"{}"});setMsg(label+"已提交")}catch{setMsg(label+"未成功，请稍后重试")}};
  const setResearch=async(enabled:boolean)=>{try{await api("/v1/network/research",{method:"PUT",body:JSON.stringify({enabled})});setMsg(enabled?"联网检索已开启":"联网检索已关闭")}catch{setMsg("联网检索未成功，请稍后重试")}};
  return <section className="wb-page wb-page-settings" data-page="Settings"><h1>系统设置</h1>
- <LanguageSection/>
+ <LanguageSection/><E6Settings/>
  <SettingsOverview/>
  <States loading={s.loading} error={s.error} empty={false}/><DataView data={s.data}/>
  <h2>语音对话</h2><DataView data={voice.data}/>

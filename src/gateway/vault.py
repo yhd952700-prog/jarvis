@@ -15,12 +15,14 @@ Vault 服务器，磁盘与日志中绝不出现任何明文凭据。
 from __future__ import annotations
 
 import json
+import secrets
+import string
 import logging
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from .approvals import _is_root, _no_viewer, _principal
@@ -206,6 +208,30 @@ class VaultEntryUpdate(BaseModel):
     fields: Optional[Dict[str, Any]] = Field(default=None)
 
 
+class GeneratePasswordRequest(BaseModel):
+    """E24: typed body (was untyped Dict payload)."""
+
+    length: Optional[int] = None
+
+
+class PasswordStrengthRequest(BaseModel):
+    """E24: typed body (was untyped Dict payload)."""
+
+    password: str = ""
+
+
+def password_strength(pw: str) -> Dict[str, Any]:
+    """E6 532 strength: length + character classes, 0-4 score."""
+    classes = sum([any(c.islower() for c in pw), any(c.isupper() for c in pw),
+                   any(c.isdigit() for c in pw), any(not c.isalnum() for c in pw)])
+    score = 0
+    if len(pw) >= 8: score += 1
+    if len(pw) >= 12: score += 1
+    if classes >= 3: score += 1
+    if len(pw) >= 16 and classes == 4: score += 1
+    label = ["很弱", "弱", "一般", "强", "很强"][score]
+    return {"score": score, "label": label, "length": len(pw), "classes": classes}
+
 def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIRouter:
     dependency = viewer_dependency or _no_viewer
     router = APIRouter(prefix="/v1/vault", tags=["vault"])
@@ -229,10 +255,75 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 detail={"code": "vault_unavailable", "message": f"凭据库不可用：{exc}"},
             ) from exc
 
+    def _locked(store) -> bool:
+        try:
+            return store.get("vault/lock") == "1"
+        except Exception:
+            return False
+
+    def _require_unlocked(store) -> None:
+        if _locked(store):
+            raise HTTPException(status_code=423, detail={"code": "vault_locked", "message": "凭据库已锁定，先解锁"})
+
+    @router.get("/status")
+    def vault_status(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        _require_owner(viewer)
+        return {"locked": _locked(_store_or_503())}
+
+    @router.post("/lock")
+    def vault_lock(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        owner = _require_owner(viewer)
+        _store_or_503().set("vault/lock", "1")
+        _audit("vault.lock", principal_id=owner, details={})
+        return {"locked": True}
+
+    @router.post("/unlock")
+    def vault_unlock(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        owner = _require_owner(viewer)
+        store = _store_or_503()
+        try:
+            store.delete("vault/lock")
+        except Exception:
+            store.set("vault/lock", "0")
+        _audit("vault.unlock", principal_id=owner, details={})
+        return {"locked": False}
+
+    @router.post("/generate-password")
+    def generate_password(payload: Optional[GeneratePasswordRequest] = None, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        """E6 531: server-side strong password generation (not stored)."""
+        _require_owner(viewer)
+        length = 20
+        if payload is not None and payload.length:
+            length = max(12, min(64, int(payload.length)))
+        alphabet = string.ascii_letters + string.digits + "!@#$%^&*()-_=+"
+        while True:
+            pw = "".join(secrets.choice(alphabet) for _ in range(length))
+            if (any(c.islower() for c in pw) and any(c.isupper() for c in pw)
+                    and any(c.isdigit() for c in pw) and any(not c.isalnum() for c in pw)):
+                break
+        return {"password": pw, "length": length, "strength": password_strength(pw)}
+
+    @router.post("/strength")
+    def check_strength(payload: PasswordStrengthRequest, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        """E6 532: password strength scoring (password not stored/logged)."""
+        _require_owner(viewer)
+        return password_strength(str(payload.password or ""))
+
+    @router.get("/export")
+    def export_entries(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        """E6 534: masked export only - secrets never leave in export."""
+        _require_owner(viewer)
+        store = _store_or_503(); _require_unlocked(store)
+        entries = _list_entries(store)
+        return {"kind": "jarvis.vault.export.v1", "masked": True,
+                "entries": [_public_view(e, full=False) for e in entries],
+                "total": len(entries)}
+
     @router.get("/entries")
     def list_entries(
         request: Request,
         type: Optional[str] = Query(default=None, max_length=20),
+        q: str = Query(default="", max_length=100),
         viewer: Any = Depends(dependency),
     ) -> Dict[str, Any]:
         _require_owner(viewer)
@@ -242,7 +333,13 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 detail={"code": "vault_bad_type", "message": f"未知条目类型：{type}"},
             )
         store = _store_or_503()
+        _require_unlocked(store)
         entries = _list_entries(store)
+        if q.strip():
+            needle = q.strip().lower()
+            entries = [e for e in entries if needle in str(e.get("label") or "").lower()
+                       or needle in str((e.get("fields") or {}).get("username") or "").lower()
+                       or needle in str((e.get("fields") or {}).get("url") or "").lower()]
         if type is not None:
             entries = [e for e in entries if e["type"] == type]
         return {
@@ -297,6 +394,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     ) -> Dict[str, Any]:
         _require_owner(viewer)
         store = _store_or_503()
+        _require_unlocked(store)
         entry = _load_entry(store, entry_id)
         if entry is None:
             raise HTTPException(

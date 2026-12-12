@@ -218,7 +218,7 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
             "src/gateway/main.py:1950 resolves AUDIT_DB_PATH first and "
             "keeps serving (the background verifier never starts, so /v1/ready "
             "evidence_status stays 'unverified' forever), and "
-            "src/gateway/health.py:1170 calls unset a 'configuration state' "
+            "src/gateway/health.py:1198 calls unset a 'configuration state' "
             "(healthy, note only) while it degrades when the var IS set but no "
             "verifier runs. The third reader is deliberately fail-closed, not "
             "permissive: src/kernels/audit/__init__.py:614 起 raises "
@@ -230,7 +230,7 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
             "recorded here instead of inferred from a green signal. Armed at "
             "docker-compose.prod.yml:72 and "
             "infra/staging/docker-compose.yml:59. Measured 2026-10-07: "
-            ".github/workflows/ci.yml:936 also pins a temp path, but a CI-only "
+            ".github/workflows/ci.yml:966 also pins a temp path, but a CI-only "
             "setter does NOT count as deployment arming (category "
             "`seed-armed-only-in-ci`), so the two compose setters are what keep "
             "this entry green -- removing both reddens it even while the CI pin "
@@ -238,7 +238,7 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
             "is exactly the false green the tightening removes."
         ),
         "refs": (
-            "src/gateway/health.py:1170",  # 2026-12-08 重指（原 1071 已漂移）
+            "src/gateway/health.py:1198",  # 2026-12-11 E24 重指（原 1170 已漂移）
             "docker-compose.prod.yml:72",
             "infra/staging/docker-compose.yml:59",
             # The CI pin is cited as a *non*-arming setter (see `_is_ci_artifact`),
@@ -250,9 +250,10 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
             # the same round (the same setter, now cited at both jobs), and
             # to :321/:911 when the FULLMARKS P2 consoleos line removed the
             # test job's os-console build steps (2026-12-08), and to :346/:936
-            # when the workflow grew again (2026-12-08).
-            ".github/workflows/ci.yml:346",
-            ".github/workflows/ci.yml:936",
+            # when the workflow grew again (2026-12-08), and to :376/:966
+            # when it grew again (2026-12-11, E24).
+            ".github/workflows/ci.yml:376",
+            ".github/workflows/ci.yml:966",
         ),
     },
     {

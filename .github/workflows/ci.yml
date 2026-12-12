@@ -169,6 +169,36 @@ jobs:
       - name: Verify uv.lock is in sync with pyproject.toml
         run: uv lock --check
 
+  # E26 (FULLMARKS Step2 Wave 4): SBOM true generation + Windows repro path.
+  # The SBOM is generated for real (cyclonedx-bom from requirements.txt),
+  # never a snapshot; this job proves the same generation reproduces on a
+  # Windows runner (the closed loop the Linux-only CI could never show).
+  # It does NOT run the full test suite and does NOT build the installer:
+  # true-machine Windows verification still waits on Hughes (plan W5).
+  windows-repro:
+    name: Windows SBOM Repro (E26)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install SBOM toolchain + pytest
+        run: |
+          python -m pip install --upgrade pip
+          pip install "cyclonedx-bom==9.0.2" pytest
+
+      - name: Regenerate SBOM and verify against the lock
+        run: python scripts/generate_sbom.py --check
+
+      - name: SBOM generation tests
+        run: python -m pytest tests/test_sbom_generation_e26.py -q -p no:cacheprovider
+
   # Security scan job
   security:
     name: Security Scan

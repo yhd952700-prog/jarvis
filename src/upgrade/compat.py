@@ -166,7 +166,7 @@ class CompatReport:
         tail = (
             "\n       下一步（任选其一）：\n"
             "       1) 不降级，继续使用当前（较新）版本；\n"
-            "       2) 先完整备份数据目录，再设置 "
+            "       2) 先备份整个数据目录，再设置 "
             "JARVIS_ALLOW_DATA_DOWNGRADE=1 重试（接受降级后的能力损失）；\n"
             "       3) 若只是误装旧版，请用新版重新启动，数据会保持可读。"
         )
@@ -701,7 +701,7 @@ def check_startup_compat(data_dir: str | Path, app_version: str) -> str | None:
         "审计链报损坏，或更危险的——向量检索静默返回错误排序。\n"
         "       下一步（任选其一）：\n"
         f"       1) 用 {min_version} 或更新版本启动（推荐）；\n"
-        "       2) 确认要降级：先完整备份数据目录，再执行\n"
+        "       2) 确认要降级：先备份整个数据目录，再执行\n"
         "          python -m src.upgrade rollback --dry-run 查看判定，\n"
         "          然后 python -m src.upgrade rollback（会自动降级可逆项）。"
     )

@@ -1080,7 +1080,8 @@ async def execute_content_patrol(scheduler: Any, **payload: Any) -> Dict[str, An
         },
     )
     next_run_at = next_content_patrol_run(scheduler.now())
-    scheduler.enqueue(
+    # 自调度入队走工作线程（Wave 4 P1(a)），不用同步 enqueue 堵事件循环。
+    await scheduler.enqueue_async(
         CONTENT_PATROL_JOB,
         run_at=next_run_at,
         job_key=content_patrol_job_key(next_run_at),

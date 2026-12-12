@@ -489,6 +489,22 @@ def owner_of_entry(entry: Optional[Dict[str, Any]]) -> str:
     return raw or default_account_id()
 
 
+def explicit_owner_of_entry(entry: Optional[Dict[str, Any]]) -> str:
+    """取一条记录**显式写明**的 owner；缺失/空白返回空串，绝不猜测。
+
+    W4M-10：导出与擦除只认显式归属。``owner_of_entry`` 的默认账号兜底
+    是管理侧读可见性的历史兼容（老数据可读），不能用来判定"这行属于
+    调用方"——无归属行进待归属处置，不进任何账号的导出包，擦除也不删。
+    """
+    if not isinstance(entry, dict):
+        return ""
+    # _backfill_goal_owners 给老数据盖的默认归属带 owner_source 标记：
+    # 那是猜测不是显式归属，导出/擦除不得据此认领（W4M-10）。
+    if str(entry.get("owner_source") or "").strip() == "legacy-default":
+        return ""
+    return str(entry.get("owner_account_id") or "").strip()
+
+
 def normalise_owner(owner: Optional[str], fallback: Optional[str] = None) -> str:
     """把调用方给的 owner 收敛成一个非空、可持久化的账号名。"""
     candidate = str(owner or "").strip()
@@ -1317,6 +1333,20 @@ class AIStateManager:
             for entry in self._iter_archived_entries():
                 summary = self._goal_summary(entry)
                 self._archived_summaries.setdefault(str(entry["goal_id"]), summary)
+        # W4M-10/E11 归档目标：旧归档索引没有 owner_explicit 时，从全量
+        # 分片的原始条目判定显式归属（不猜测）；判定不了即 False，
+        # 导出不带、擦除不删。只在首次加载时扫一遍并缓存。
+        if any(
+            "owner_explicit" not in summary
+            for summary in self._archived_summaries.values()
+        ):
+            explicit_by_id = {
+                str(entry["goal_id"]): bool(explicit_owner_of_entry(entry))
+                for entry in self._iter_archived_entries()
+            }
+            for goal_id, summary in self._archived_summaries.items():
+                if "owner_explicit" not in summary:
+                    summary["owner_explicit"] = explicit_by_id.get(goal_id, False)
         self._archived_summaries_loaded = True
         return self._archived_summaries
 
@@ -1388,6 +1418,9 @@ class AIStateManager:
             "failed_tasks": failed,
             "project_id": item.get("project_id"),
             "owner_account_id": owner_of_entry(item),
+            # W4M-10：归属是否显式写明。owner_account_id 缺失时上面填的是
+            # 默认账号兜底值，导出/擦除不得据此认领无归属目标。
+            "owner_explicit": bool(explicit_owner_of_entry(item)),
             # 归档索引也保留产物路径：项目视图在目标归档后仍要能回答
             # "产出在哪里"，而不是让历史产出一归档就消失。
             "artifacts": [
@@ -3714,6 +3747,11 @@ class AIStateManager:
         """员工的归属账号；老数据缺失字段时按本机默认账号处理。"""
         return str(getattr(emp, "owner_account_id", "") or "").strip() or default_account_id()
 
+    @staticmethod
+    def _employee_explicit_owner(emp: "Employee") -> str:
+        """员工显式写明的归属；缺失返回空串（W4M-10，导出/擦除只认这个）。"""
+        return str(getattr(emp, "owner_account_id", "") or "").strip()
+
     def _employee_owner_entry(self, emp: "Employee") -> Dict[str, Any]:
         return {"owner_account_id": self._employee_owner(emp)}
 
@@ -3976,6 +4014,8 @@ class AIStateManager:
             "model": getattr(emp, "model", None) or None,
             "default_capabilities": list(getattr(emp, "default_capabilities", []) or []),
             "owner_account_id": owner,
+            # W4M-10：归属是否显式写明（缺失时 owner 是默认账号兜底值）。
+            "owner_explicit": bool(self._employee_explicit_owner(emp)),
             "employment_status": getattr(emp, "employment_status", "active"),
             "read_only": read_only,
             # 状态 + 最后一次做了什么/什么时候：界面直接展示，不用自己拼。
@@ -4278,7 +4318,7 @@ class AIStateManager:
                 str(gid)
                 for gid, entry in self._goals.items()
                 if isinstance(entry, dict)
-                and owner_of_entry(entry) == principal
+                and explicit_owner_of_entry(entry) == principal
             }
             if dry_run:
                 archived = self._count_archived_goals(principal)
@@ -4312,6 +4352,42 @@ class AIStateManager:
                 self._archived_summaries.pop(gid, None)
         return {"goals": removed_hot, "archived_goals": removed_archived}
 
+    def assign_goal_owner(self, goal_id: str, owner: str) -> bool:
+        """待归属认领：给无显式归属的目标写入显式归属并落盘。
+
+        只认领无显式归属（缺失或 legacy-default 回填）的目标；已有
+        显式归属的目标不改（防借认领改归属）。归档分片中的条目不在
+        此处改写——归档认领须另走归档重写，本函数返回 False。
+        """
+        owner = str(owner or "").strip()
+        if not owner:
+            return False
+        with self._goal_lock:
+            entry = self._goals.get(str(goal_id or ""))
+            if not isinstance(entry, dict):
+                return False
+            if explicit_owner_of_entry(entry):
+                return False
+            entry["owner_account_id"] = owner
+            entry["owner_source"] = "manual-assign"
+            self._touch(entry)
+        self._save_goals()
+        return True
+
+    def assign_employee_owner(self, name: str, owner: str) -> bool:
+        """待归属认领：给无显式归属的员工写入显式归属并落盘。"""
+        owner = str(owner or "").strip()
+        if not owner or str(name or "") == self._SEED_DEFAULT_NAME:
+            return False
+        store = self._store()
+        emp = store.load(str(name or ""))
+        if emp is None or self._employee_explicit_owner(emp):
+            return False
+        emp.owner_account_id = owner
+        store.save(emp)
+        self._agent_map_cache = None
+        return True
+
     def _count_archived_goals(self, principal: str) -> int:
         """归档分片里属于该账号的目标条数（full 族为准，index 族不重复计）。"""
         count = 0
@@ -4322,7 +4398,7 @@ class AIStateManager:
                     entry = json.loads(line)
                 except json.JSONDecodeError:
                     continue
-                if isinstance(entry, dict) and owner_of_entry(entry) == principal:
+                if isinstance(entry, dict) and explicit_owner_of_entry(entry) == principal:
                     count += 1
         return count
 
@@ -4344,7 +4420,7 @@ class AIStateManager:
                     except json.JSONDecodeError:
                         kept.append(line)
                         continue
-                    if isinstance(entry, dict) and owner_of_entry(entry) == principal:
+                    if isinstance(entry, dict) and explicit_owner_of_entry(entry) == principal:
                         dropped += 1
                     else:
                         kept.append(line)
@@ -5309,7 +5385,8 @@ def delegate_team_task(
 def stop_all_team_tasks(
     viewer: Optional[GoalViewer] = Depends(_goal_viewer),
 ) -> Dict[str, Any]:
-    """急停（7-3 Step 4）：在跑 + 待批的队员任务全部停下（目标 5 秒内）。"""
+    """团队急停（7-3 Step 4）：在跑 + 待批的队员任务记录标取消（目标 5 秒内）；
+    在途模型调用不等待、晚归结果不采用，不宣称已确认停止。"""
     viewer = _as_viewer(viewer)
     _team_viewer_or_404(viewer)
     from src.ai.team_service import get_team_service

@@ -81,7 +81,10 @@ makensis 用 `tmpfile()` 在 `/tmp` 中转数据，**TMPDIR 不被认**；`/tmp`
   的 built_at 仍为当前时间）；要打通须给 stage_payload 加 `--released-at`
   并透传到 `write_canonical_dist_metadata` / `build_stamp`（本线已留
   `built_at` 参数），另加 Windows 构建机实测。
-- `docs/compliance/sbom-cyclonedx.json` 快照是旧构建的产物描述，Linux
-  探测只原样入树；真包的 SBOM 须由 Windows 路按 payload 实装现算。
+- `docs/compliance/sbom-cyclonedx.json` 现由 `scripts/generate_sbom.py`
+  用 cyclonedx-bom 从 `requirements.txt` 真生成（E26；189 组件，与锁定
+  依赖逐项一致，`--check` 可复现校验），Linux 探测仍原样入树该生成物；
+  真包的 SBOM 须由 Windows 路按 payload 实装现算（CI windows-repro
+  job 只做生成 + 校验复现，不做真机打包）。
 - 探测树声明（THIRD-PARTY-NOTICES.txt）由构建 venv 的 dist-info 现算，
   非 Windows payload 实装；真包的声明须由 Windows 路按 payload 实装现算。

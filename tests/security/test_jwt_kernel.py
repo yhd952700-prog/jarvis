@@ -137,7 +137,9 @@ def test_revoke_refresh_token_blocks_refresh():
 def test_refresh_access_token_rotates_refresh():
     """refresh_access_token issues a new refresh token and revokes the old."""
     handler = JWTHandler()
-    pair = handler.create_token_pair(subject="henry")
+    pair = handler.create_token_pair(
+        subject="henry", metadata={"kind": "human", "client": "web"}
+    )
     old_refresh_payload = handler.validate_refresh_token(pair["refresh_token"])
 
     new_pair = handler.refresh_access_token(pair["refresh_token"])
@@ -288,3 +290,106 @@ def test_token_iat_clock_consistent():
     after = int(time.time())
     assert before - 1 <= payload.iat <= after + 1
     assert before - 1 <= payload.nbf <= after + 1
+
+
+# ============================================================
+# Section 10: Wave 4 P1(b) — refresh must preserve kind=human
+# ============================================================
+# 回归（Wave 3 B 线 run17 实测）：create_token_pair 给 refresh token 只写
+# {"access_jti": ...}，第二次刷新签出的 access 即丢 kind=human，human 门禁
+# 端点（policy._human_claims）全拒 403；单次刷新正常。
+
+
+def _human_metadata() -> dict:
+    """登录路径签进令牌的 metadata（_issue_token_pair 同款字段）。"""
+    return {
+        "kind": "human",
+        "client": "web",
+        "scope": "L7",
+        "account_epoch": 3,
+    }
+
+
+def test_create_token_pair_refresh_carries_caller_metadata():
+    """refresh token 继承调用方 metadata（kind 等），再补 access_jti。"""
+    handler = JWTHandler()
+    pair = handler.create_token_pair(subject="ivan", metadata=_human_metadata())
+    refresh = handler.validate_refresh_token(pair["refresh_token"])
+    assert refresh.metadata.get("kind") == "human"
+    assert refresh.metadata.get("client") == "web"
+    assert refresh.metadata.get("scope") == "L7"
+    assert refresh.metadata.get("account_epoch") == 3
+    access = handler.validate_access_token(pair["access_token"])
+    assert refresh.metadata.get("access_jti") == access.jti
+
+
+def test_two_consecutive_refreshes_keep_kind_human():
+    """两次连续刷新后，access 与 refresh 仍带 kind=human。"""
+    handler = JWTHandler()
+    pair = handler.create_token_pair(subject="judy", metadata=_human_metadata())
+
+    pair1 = handler.refresh_access_token(pair["refresh_token"])
+    access1 = handler.validate_access_token(pair1["access_token"])
+    refresh1 = handler.validate_refresh_token(pair1["refresh_token"])
+    assert access1.metadata.get("kind") == "human"
+    assert refresh1.metadata.get("kind") == "human"
+
+    pair2 = handler.refresh_access_token(pair1["refresh_token"])
+    access2 = handler.validate_access_token(pair2["access_token"])
+    refresh2 = handler.validate_refresh_token(pair2["refresh_token"])
+    assert access2.metadata.get("kind") == "human"
+    assert refresh2.metadata.get("kind") == "human"
+    # 两次刷新后 metadata 除 access_jti 外与登录时一致（不丢字段、不串值）。
+    assert access2.metadata.get("client") == "web"
+    assert access2.metadata.get("scope") == "L7"
+    assert access2.metadata.get("account_epoch") == 3
+
+
+def test_twice_refreshed_access_passes_human_gate():
+    """两次刷新后的 access 仍能通过 human 门禁（B 线 403 复现的直接断言）。"""
+    from src.gateway.policy import _human_claims
+
+    handler = JWTHandler()
+    pair = handler.create_token_pair(subject="karl", metadata=_human_metadata())
+    pair1 = handler.refresh_access_token(pair["refresh_token"])
+    pair2 = handler.refresh_access_token(pair1["refresh_token"])
+    payload = handler.validate_access_token(pair2["access_token"])
+    subject, metadata = _human_claims(payload)
+    assert subject == "karl"
+    assert metadata.get("kind") == "human"
+
+
+def test_single_refresh_keeps_all_metadata():
+    """单次刷新行为不变：除轮换的 jti 外，metadata 与登录时逐项一致。"""
+    handler = JWTHandler()
+    pair = handler.create_token_pair(
+        subject="lena", scopes=["console"], metadata=_human_metadata()
+    )
+    new_pair = handler.refresh_access_token(pair["refresh_token"])
+    access = handler.validate_access_token(new_pair["access_token"])
+    assert access.sub == "lena"
+    assert access.scopes == ["console"]
+    assert access.metadata.get("kind") == "human"
+    assert access.metadata.get("client") == "web"
+    assert access.metadata.get("scope") == "L7"
+    assert access.metadata.get("account_epoch") == 3
+
+
+def test_legacy_kindless_refresh_token_is_rejected():
+    """遗留 refresh（修复前签发、metadata 只有 access_jti、无 kind）：拒绝刷新。
+
+    选「拒绝」不选「降级」：降级会签出无 kind 的 access，调用方在 human
+    端点上拿 403“不是个人账号”，比 401 请重新登录更误导。拒绝时不吊销
+    旧 refresh（它本就换不出可用 access，留到自然过期即可）。
+    """
+    handler = JWTHandler()
+    legacy_refresh, _ = handler.create_token(
+        subject="mallory",
+        token_type=TokenType.REFRESH,
+        metadata={"access_jti": "pre-fix-access-jti"},
+    )
+    with pytest.raises(pyjwt.InvalidTokenError):
+        handler.refresh_access_token(legacy_refresh)
+    # 旧 refresh 未被吊销（仍可校验，只是换不出新令牌）。
+    still_valid = handler.validate_refresh_token(legacy_refresh)
+    assert still_valid.sub == "mallory"

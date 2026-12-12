@@ -63,6 +63,18 @@ export function VaultSection() {
   const [formFields, setFormFields] = React.useState<Record<string, string>>({});
   const [editing, setEditing] = React.useState<VaultEntry | null>(null);
   const [full, setFull] = React.useState<VaultEntry | null>(null);
+  const [q, setQ] = React.useState("");
+  const [cat, setCat] = React.useState("全部");
+  const [locked, setLocked] = React.useState(false);
+  const [genPw, setGenPw] = React.useState("");
+  const [strength, setStrength] = React.useState("");
+  async function refreshLock(){try{const d:any=await api("/v1/vault/status");setLocked(!!d.locked)}catch{}}
+  React.useEffect(()=>{refreshLock()},[]);
+  async function toggleLock(){try{const d:any=await api(locked?"/v1/vault/unlock":"/v1/vault/lock",{method:"POST",body:JSON.stringify({})});setLocked(!!d.locked);setFull(null);setMsg(d.locked?"凭据库已锁定。":"凭据库已解锁。");if(!d.locked)load()}catch(e:any){setMsg(e.message||"锁定操作未成功")}}
+  async function genPassword(){try{const d:any=await api("/v1/vault/generate-password",{method:"POST",body:JSON.stringify({length:20})});setGenPw(d.password||"");setStrength(d.strength?`强度 ${d.strength.label}（${d.strength.score}/4）`:"");if(showForm&&formType==="login")setFormFields(f=>({...f,password:d.password}))}catch(e:any){setMsg(e.message||"生成未成功")}}
+  async function checkStrength(pw:string){if(!pw){setStrength("");return}try{const d:any=await api("/v1/vault/strength",{method:"POST",body:JSON.stringify({password:pw})});setStrength(`强度 ${d.label}（${d.score}/4）`)}catch{}}
+  async function exportVault(){try{const d:any=await api("/v1/vault/export");const blob=new Blob([JSON.stringify(d,null,2)],{type:"application/json"});const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="jarvis-vault-export-masked.json";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);setMsg("已导出（掩码版，不含完整凭据）。")}catch(e:any){setMsg(e.message||"导出未成功")}}
+  async function autofill(entry:VaultEntry){try{const d:any=await api(`/v1/vault/entries/${entry.id}`);const user=d.fields?.username||"";const pw=d.fields?.password||"";await navigator.clipboard.writeText(pw);setFull(d);setMsg(`自动填充：用户名 ${user}，密码已复制到剪贴板，去登录页粘贴。`)}catch(e:any){setMsg(e.message||"自动填充未成功")}}
 
   const load = React.useCallback(async () => {
     setLoading(true);
@@ -161,14 +173,25 @@ export function VaultSection() {
     }
   }
 
-  const grouped = (["login", "card", "contact"] as EntryType[]).map(type => ({
-    type,
-    items: entries.filter(e => e.type === type),
-  }));
+  const grouped = (["login", "card", "contact"] as EntryType[])
+    .filter(type => cat === "全部" || cat === type)
+    .map(type => ({
+      type,
+      items: entries.filter(e => e.type === type && (!q.trim() || `${e.label} ${e.fields.username||""} ${e.fields.url||""}`.includes(q.trim()))),
+    }));
 
   return <section id="settings-vault">
     <h2>Vault（凭据库）</h2>
     <p>访问凭据与密钥保存在本机 Vault（凭据库）中，不上传、不明文存放。模型密钥在模型管理中填写与更换。列表只显示掩码值；完整凭据只在你点「查看完整」时显示一次。</p>
+    <div className="wb-page-actions" aria-label="Vault 搜索与锁定">
+      <label>搜索<input aria-label="搜索 Vault" value={q} onChange={e=>setQ(e.target.value)} placeholder="名称、用户名或网址"/></label>
+      <label>分类<select aria-label="Vault 分类" value={cat} onChange={e=>setCat(e.target.value)}><option value="全部">全部分类</option><option value="login">登录</option><option value="card">卡片</option><option value="contact">联系人</option></select></label>
+      <button type="button" className="wb-primary-btn" onClick={toggleLock}>{locked?"解锁凭据库":"锁定凭据库"}</button>
+      <button type="button" className="wb-primary-btn" onClick={exportVault}>导出（掩码）</button>
+      <button type="button" className="wb-primary-btn" onClick={genPassword}>生成强密码</button>
+      {genPw&&<span role="status">已生成：{genPw} {strength}</span>}
+    </div>
+    {locked&&<div className="wb-notice" role="alert">凭据库已锁定：列表与完整凭据不可读，点「解锁凭据库」恢复。</div>}
     {loading
       ? <div className="wb-empty" role="status">正在加载…</div>
       : error
@@ -187,7 +210,7 @@ export function VaultSection() {
               <div className="wb-page-actions">
                 <button type="button" className="wb-primary-btn" onClick={() => viewFull(entry)}>查看完整</button>
                 <button type="button" className="wb-primary-btn" onClick={() => startEdit(entry)}>编辑</button>
-                <button type="button" className="wb-primary-btn" onClick={() => removeEntry(entry)}>删除</button>
+                <button type="button" className="wb-primary-btn" onClick={() => removeEntry(entry)}>删除</button>{entry.type==="login"&&<button type="button" className="wb-primary-btn" onClick={() => autofill(entry)}>自动填充</button>}
               </div>
             </article>)}</div>}
           <div className="wb-page-actions">
@@ -216,7 +239,7 @@ export function VaultSection() {
             aria-label={spec.label}
             type={spec.input || "text"}
             value={formFields[spec.name] || ""}
-            onChange={e => setFormFields({...formFields, [spec.name]: e.target.value})}
+            onChange={e => {setFormFields({...formFields, [spec.name]: e.target.value}); if(spec.name==="password")checkStrength(e.target.value)}}
           />
         </label>)}
       </div>
@@ -225,6 +248,6 @@ export function VaultSection() {
         <button type="button" className="wb-primary-btn" onClick={() => { setShowForm(false); setEditing(null); }}>取消</button>
       </div>
     </div>}
-    {msg && <span role="status">{msg}</span>}
+    {strength&&<p role="status">密码{strength}</p>}{msg && <span role="status">{msg}</span>}
   </section>;
 }

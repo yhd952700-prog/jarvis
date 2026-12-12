@@ -219,8 +219,20 @@ def test_chat_stream_emits_error_frame_when_history_save_fails(monkeypatch, tmp_
     def _boom(*_a, **_k):
         raise ConversationStoreError("本轮对话未能保存：磁盘已满，请清理磁盘后重试。")
 
+    def _boom_assistant_only(*args, **kwargs):
+        # 预存 user 行放行，只让收尾 assistant 行落盘失败（本测试的场景）。
+        if len(args) >= 3 and args[2] == "user":
+            return original_append(*args, **kwargs)
+        raise ConversationStoreError("本轮对话未能保存：磁盘已满，请清理磁盘后重试。")
+
     monkeypatch.setattr(
         conversation_module._conversation_store, "append_turn", _boom
+    )
+    # E24: 流式路径 P0-2 预存 user 行后，收尾只补 assistant 行走 append
+    # （不再走 append_turn）；两个落盘入口都须注入失败才测得到错误帧。
+    original_append = conversation_module._conversation_store.append
+    monkeypatch.setattr(
+        conversation_module._conversation_store, "append", _boom_assistant_only
     )
 
     from src.gateway.main import get_app

@@ -26,7 +26,8 @@
   代码，也不伪造这些文件。合规两文件分两路：THIRD-PARTY-NOTICES.txt 由
   真实生成器按构建 venv 的 dist-info 现算（docs/compliance/ 的已签入快照
   是旧模板，不含现行品牌 lockup，过不了 brand_guard）；sbom-cyclonedx.json
-  取 docs/compliance/ 快照原样入树（sbom_audit 只认 Windows payload）。
+  取 docs/compliance/ 的生成物原样入树（E26：由 scripts/generate_sbom.py
+  用 cyclonedx-bom 从 requirements.txt 真生成；sbom_audit 只认 Windows payload）。
   两路来源都如实记进 probe-manifest。
 * 因此本入口验证的是 **升级包构建（make_release）+ NSIS 交叉编译
   （makensis）的可重现性**，不是 Windows 安装器的可安装性。真安装器仍须
@@ -36,6 +37,13 @@
   功能；NSI 的装后核对块（REQUIRED-FILES-CHECK）只查文件在位，空桩满足在位性。
 * 签名不在可重现验证内：osslsigncode 签名依赖外网 TSA，签名时间写进 PE，
   签名后 exe 本就不可字节重现；验证以签名前 exe 为准（见 repro-report）。
+* 签名步骤（E10）：``--sign-installer``（或 ``JARVIS_SIGN_INSTALLER=1``）时，
+  NSIS 编译后立即用 ``packaging/installer_signing.py`` 签名并验签，产物为
+  同目录 ``*-signed.exe`` 旁挂文件 + probe-manifest ``signing`` 段记录；
+  证书/私钥缺失、工具缺失、签名或验签失败一律在写 manifest 前停（无签/
+  签坏即停，绝不降级未签名继续）。证书经 ``JARVIS_SIGN_CERT`` /
+  ``JARVIS_SIGN_KEY`` / ``JARVIS_SIGN_TSA`` 注入（默认自签证书，真签只换
+  环境变量）。未启用时流水线行为与此前逐字一致。
 
 时间钉
 ------
@@ -75,6 +83,7 @@ if str(PACKAGING_DIR) not in sys.path:
 
 import toolchain  # noqa: E402
 import console_provenance  # noqa: E402
+import installer_signing  # noqa: E402  签名+校验步骤（E10，失败即停）
 
 #: NSI 装后核对块要求的必备文件（与 src/desktop/diagnostics.py 的
 #: _INSTALL_REQUIRED_ENTRIES、tests/test_installer_required_files.py 一致）。
@@ -331,16 +340,18 @@ def _stage_linux_app_tree(app_dir: Path, *, version: str, released_at: str) -> D
     #   已签入快照是旧模板（"Jarvis AI OS · ..."），不含现行品牌 lockup，
     #   过不了 brand_guard，故不能原样入树。只纳入带随包许可证文本的发行包
     #   （生成器硬门禁），另按 DIST_INFO_LICENSE_SOURCES 补齐 3 个已知缺文本包。
-    # - sbom-cyclonedx.json：仍取 docs/compliance/ 已签入快照原样入树
-    #   （sbom_audit 只认 Windows payload 的 runtime/，Linux 上无法现算；
-    #   快照过 brand_guard 的禁词扫描，无 lockup 要求）。
+    # - sbom-cyclonedx.json：取 docs/compliance/ 已签入的生成物原样入树
+    #   （E26：该文件现由 scripts/generate_sbom.py 用 cyclonedx-bom 从
+    #   requirements.txt 真生成，不再是 2026-11-10 的旧快照；sbom_audit
+    #   只认 Windows payload 的 runtime/，Linux 上无法现算；生成物过
+    #   brand_guard 的禁词扫描，无 lockup 要求）。
     stage._copy_tree(stage.LICENSES_DIR, app_dir / "licenses")
     notices_info = _generate_probe_notices(app_dir, stage)
     shutil.copy2(REPO_ROOT / "docs" / "compliance" / "sbom-cyclonedx.json",
                  app_dir / "sbom-cyclonedx.json")
     _log(f"      合规材料 -> THIRD-PARTY-NOTICES.txt（现算，{notices_info['dist_count']} 个发行包；"
          f"排除无文本 {len(notices_info['excluded_no_license_text'])} 个）"
-         " / sbom-cyclonedx.json（docs/compliance/ 快照） / licenses")
+         " / sbom-cyclonedx.json（generate_sbom.py 真生成物） / licenses")
 
     # [5/5] 入口脚本与清单（与 stage_payload.build 相同）。
     stage._write_start_bat(app_dir)
@@ -383,7 +394,7 @@ def _stage_linux_app_tree(app_dir: Path, *, version: str, released_at: str) -> D
             "A1–A13 剪枝 + 导入守卫自检：须在 Windows python.exe 上跑",
             "运行时自检（_validate_runtime）：须 Windows python.exe + tkinter + pywin32",
             "THIRD-PARTY-NOTICES.txt：Linux 探测口径——由构建 venv 的 dist-info 现算（见 notices 段），"
-            "非 Windows payload 实装；sbom-cyclonedx.json：docs/compliance/ 已签入快照原样入树（固定输入）",
+            "非 Windows payload 实装；sbom-cyclonedx.json：docs/compliance/ 生成物原样入树（generate_sbom.py 真生成，固定输入）",
             "合规门禁 sbom_audit.py --check：只认 Windows payload 的 runtime/，Linux 上无法跑",
         ],
     }
@@ -537,7 +548,8 @@ def _compile_nsis(work_dir: Path, fixture_dir: Path, *, version: str) -> Dict[st
 
 
 def _build_once(run_dir: Path, *, version: str, released_at: str,
-                skip_nsis: bool, nsis_version: str) -> Dict[str, Any]:
+                skip_nsis: bool, nsis_version: str,
+                sign_installer: bool = False) -> Dict[str, Any]:
     """一次构建：护栏 → 探测树 → make_release →（makensis）→ 产物清单。"""
     python = sys.executable
     if run_dir.exists():
@@ -566,7 +578,7 @@ def _build_once(run_dir: Path, *, version: str, released_at: str,
         "--app-root", str(app_dir), "--out", str(release_dir),
         "--version", version, "--released-at", released_at,
         "--notes", (f"Jarvis · 贾维斯 {version}：Linux 可重现验证探测包（"
-                    "探测树，无 runtime/；声明由构建 venv 现算、sbom 为 docs/compliance/ 快照）；"
+                    "探测树，无 runtime/；声明由构建 venv 现算、sbom 为 docs/compliance/ 生成物）；"
                     "不含模型权重、不含任何密钥。"),
     ], env=child_env)
     if proc.returncode != 0:
@@ -584,6 +596,35 @@ def _build_once(run_dir: Path, *, version: str, released_at: str,
         shutil.rmtree(fixture_dir, ignore_errors=True)
     else:
         _log("[5/6] 跳过 NSIS（--skip-nsis）")
+
+    signing_info: Optional[Dict[str, Any]] = None
+    if sign_installer:
+        # E10 签名+校验步骤：失败即停（在写 probe-manifest/manifest 之前），
+        # 绝不产出「未签名却报成功」的流水线结果。
+        _log("[5b/6] 安装器签名 + 验签（installer_signing，失败即停）")
+        if nsis_info is None:
+            raise SystemExit(
+                "已启用 --sign-installer 但没有 NSIS 安装器可签（--skip-nsis）："
+                "无签即停，拒绝继续。"
+            )
+        unsigned_exe = run_dir / nsis_info["path"]
+        try:
+            record = installer_signing.sign_installer(unsigned_exe)
+        except installer_signing.SigningError as exc:
+            raise SystemExit(f"安装器签名/验签失败，流水线停止：{exc}") from exc
+        signed_exe = Path(record["output"])
+        signing_info = {
+            "input": nsis_info["path"],
+            "output": signed_exe.relative_to(run_dir).as_posix(),
+            "size": signed_exe.stat().st_size,
+            "sha256": _sha256_file(signed_exe),
+            "cert": record["cert"],
+            "tsa": record["tsa"],
+            "verify": record["verify"],
+        }
+        _log(f"      已签名 -> {signing_info['output']}，{signing_info['size']} 字节，"
+             f"sha256 {signing_info['sha256'][:12]}…，验签 {record['verify']}")
+        _log(f"      证书 {record['cert']}  TSA {record['tsa']}")
 
     _log("[6/6] 写 probe-manifest 与产物清单")
     head_sha, head_time = _git_head()
@@ -603,6 +644,7 @@ def _build_once(run_dir: Path, *, version: str, released_at: str,
         },
         "app_tree": app_info,
         "nsis": nsis_info,
+        "signing": signing_info,
     }
     (run_dir / "probe-manifest.json").write_text(
         json.dumps(probe, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
@@ -646,11 +688,22 @@ def main(argv: Optional[List[str]] = None) -> int:
                         help="时间钉（默认 HEAD 提交时间；也可由 SOURCE_DATE_EPOCH 环境变量给秒级时间戳）")
     parser.add_argument("--verify-repro", action="store_true", help="连续两次构建并逐项比对")
     parser.add_argument("--skip-nsis", action="store_true", help="跳过 makensis 交叉编译")
+    parser.add_argument("--sign-installer", action="store_true",
+                        help="NSIS 后签名+验签（E10；证书经 JARVIS_SIGN_CERT/JARVIS_SIGN_KEY 注入，"
+                             "默认自签证书；无签/签坏即停。也可用 JARVIS_SIGN_INSTALLER=1 启用）")
     parser.add_argument("--nsis-version", default=None,
                         help="NSIS 安装器版本（默认 APP_VERSION；NSI 默认 VERSION 0.6.0，可用 -DVERSION 覆盖）")
     parser.add_argument("--allow-dirty", action="store_true", help="允许脏树构建（默认拒绝；验证数字须用干净树）")
     parser.add_argument("--clean-app-tree", action="store_true", help="构建后删除探测安装树 app/（省配额；产物清单不受影响）")
     args = parser.parse_args(argv)
+    sign_installer = args.sign_installer or os.environ.get(
+        "JARVIS_SIGN_INSTALLER", ""
+    ).strip() in ("1", "true", "yes")
+    if sign_installer and args.skip_nsis:
+        raise SystemExit(
+            "已启用签名（--sign-installer / JARVIS_SIGN_INSTALLER）但同时 --skip-nsis："
+            "没有安装器可签，无签即停，拒绝继续。"
+        )
 
     if sys.platform == "win32":
         raise SystemExit("build_release.py 是 Linux 交叉验证入口；Windows 请用 packaging/build_windows_installer.ps1。")
@@ -681,7 +734,8 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     out_dir.mkdir(parents=True, exist_ok=True)
     run_a = _build_once(out_dir / "run-a", version=version, released_at=released_at,
-                        skip_nsis=args.skip_nsis, nsis_version=nsis_version)
+                        skip_nsis=args.skip_nsis, nsis_version=nsis_version,
+                        sign_installer=sign_installer)
     manifest: List[Dict[str, Any]] = [
         {**item, "run": "run-a"} for item in run_a["manifest"]
     ]
@@ -693,7 +747,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         _log("第二次构建（同树、同 released_at）……")
         _log("=" * 66)
         run_b = _build_once(out_dir / "run-b", version=version, released_at=released_at,
-                            skip_nsis=args.skip_nsis, nsis_version=nsis_version)
+                            skip_nsis=args.skip_nsis, nsis_version=nsis_version,
+                            sign_installer=sign_installer)
         # NSIS exe：原始字节含 PE 时间戳，单列内容哈希比对。
         exe_rel_a = run_a["probe"].get("nsis", {}).get("path") if run_a["probe"].get("nsis") else None
         comparison = _compare_manifests(run_a["manifest"], run_b["manifest"])
@@ -719,6 +774,12 @@ def main(argv: Optional[List[str]] = None) -> int:
         # exe 行：原始 sha 不同但内容哈希一致时不算未解释差异。
         unexplained = []
         for row in diffs:
+            if row["path"].endswith("-signed.exe"):
+                # 签名产物含 TSA 时间戳，本就不可字节重现（见模块 docstring）；
+                # 两次构建各自签名+验签通过即合格，不计未解释差异。
+                row["result"] = "一致（签名产物不参与字节重现）"
+                row["note"] = "签名含时间戳；两次构建均已各自验签通过"
+                continue
             if exe_rel_a and row["path"].endswith(exe_rel_a):
                 note = next((n for n in exe_notes if n["path"] == exe_rel_a), None)
                 if note and note["content_equal_excl_pe_timestamp"]:

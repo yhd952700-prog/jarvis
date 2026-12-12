@@ -735,8 +735,28 @@ class JWTHandler:
             subject=subject,
             token_type=TokenType.REFRESH,
             scopes=scopes,
+            roles=roles,
+            permissions=permissions,
             ttl=self.refresh_ttl,
-            metadata={"access_jti": access_payload.jti},
+            # 刷新令牌继承 access 的 metadata（kind / scope / client /
+            # account_epoch 等），再补上本次 access 的 jti。旧代码这里只写
+            # {"access_jti": ...}，导致 refresh_access_token 把无 kind 的
+            # metadata 传进下一对令牌：第一次刷新签出的 access 仍有 kind
+            # （原 refresh 自带），第二次刷新签出的 access 即丢 kind，
+            # human 门禁端点全拒 403（Wave 3 B 线 run17 实测）。修法选
+            # 「创建时保留」而非「刷新流重查身份库」：jwt 层不依赖身份库，
+            # 刷新链自带 metadata 即可无限续期且语义不变；access_jti 后写，
+            # 调用方 metadata 里即使有同名键也被本次值覆盖。
+            #
+            # 加强验收补（Hughes 2026-12-10 06:21 PST）：roles/permissions
+            # 同样写进 refresh——登录路径（auth._issue_token_pair）本就
+            # 直接给 refresh 带 roles/permissions；旧 create_token_pair 只
+            # 给 access 写、不给 refresh 写，刷新链第二轮即丢 roles，
+            # _is_admin_claim 翻转为 False、管理员在两次刷新后失权。
+            # refresh 令牌不能当 access 用（validate_access_token 按类型
+            # 拒绝），写进 refresh 的 roles 只在刷新时传回新 access，
+            # 不扩大任何令牌的实际权限面。
+            metadata={**(metadata or {}), "access_jti": access_payload.jti},
             device_id=device_id,
             session_id=session_id,
             ip_address=ip_address,
@@ -911,6 +931,19 @@ class JWTHandler:
         """
         # Validate refresh token
         payload = self.validate_refresh_token(refresh_token)
+
+        # 遗留 refresh 令牌（修复前 create_token_pair 签发，metadata 只有
+        # access_jti、无 kind）：拒绝刷新，不降级。理由：kind 是 human 门禁
+        # 的唯一依据，jwt 层无法凭空补一个 kind；降级会签出无 kind 的
+        # access，调用方在 human 端点上拿 403“不是个人账号”，比 401 请
+        # 重新登录更误导。影响面：仅持有修复前签发的 refresh（最长 7 天
+        # TTL）的会话，刷新时回 401 请重新登录一次；登录路径
+        # （_issue_token_pair）签发的 refresh 自带 kind，不受影响。拒绝时
+        # 不吊销旧 refresh：它本就换不出可用 access，留到自然过期即可。
+        if not (payload.metadata or {}).get("kind"):
+            raise jwt.InvalidTokenError(
+                "Refresh token predates kind tracking; please sign in again"
+            )
 
         # Revoke old refresh token if rotating
         if rotate:

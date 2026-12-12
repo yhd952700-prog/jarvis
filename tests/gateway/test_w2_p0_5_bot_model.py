@@ -119,6 +119,17 @@ def test_employee_store_not_consulted(env, monkeypatch):
 
 
 @pytest.fixture
+def alice_headers():
+    """alice（根账号）的人类令牌：Bot 行只认调用方可见范围，须本人调本人。"""
+    from src.security import get_jwt_handler
+
+    token, _payload = get_jwt_handler().create_token(
+        subject=ALICE, metadata={"kind": "human", "scope": "L0"}
+    )
+    return {"Authorization": f"Bearer {token}"}
+
+
+@pytest.fixture
 def http_env(monkeypatch, tmp_path, store):
     chat_module._sessions.clear()
     chat_module._dedup_entries.clear()
@@ -128,9 +139,21 @@ def http_env(monkeypatch, tmp_path, store):
     monkeypatch.setattr(
         "src.workbench.store.get_workbench_store", lambda: store
     )
-    # 注意：这里不伪造 identity manager——建应用时 main.py 需要真实
-    # identity（account_root 等）；_bot_model_for_session 在 subtree 为
-    # 空时走 get_bot_owner 回落路径，同样能读到 alice 的 Bot。
+    # E11（2026-12-10）：_bot_row_for_session 的跨账号回退已删除，Bot 行
+    # 只认调用方可见范围（本人 + 其子树）。这里不伪造 identity manager——
+    # 建应用时 main.py 需要真实 identity（account_root 等）；把 alice 登
+    # 记为根账号、用 alice 令牌调自己的 Bot（旧写法靠回落读 Bot，修后该
+    # 路径已不存在；跨账号被拒见 tests/test_e11_bot_row_isolation.py）。
+    monkeypatch.setenv("JARVIS_ENV", "development")
+    monkeypatch.setenv("JARVIS_WORKSPACE_ROOT", str(tmp_path))
+    monkeypatch.setenv("JARVIS_HUMAN_IDENTITIES_BACKEND", "file")
+    monkeypatch.setenv(
+        "JARVIS_HUMAN_IDENTITIES_FILE", str(tmp_path / "humans.json")
+    )
+    import src.kernels.identity as identity_module
+
+    monkeypatch.setattr(identity_module, "_global_manager", None)
+    identity_module.get_identity_manager().register_root_account(ALICE)
     captured = {}
 
     def _fake_get_assistant(session_id, principal, model_id=None, **kwargs):
@@ -151,10 +174,11 @@ def http_env(monkeypatch, tmp_path, store):
     chat_module._sessions.clear()
     chat_module._session_users.clear()
     chat_module._dedup_entries.clear()
+    monkeypatch.setattr(identity_module, "_global_manager", None)
 
 
 def test_http_stream_uses_bot_model_then_new_model(
-    http_env, auth_headers, store
+    http_env, alice_headers, store
 ):
     """Bot 模型决定实际调用模型；换模型后下一条消息即用新模型。"""
     client, _, captured = http_env
@@ -166,7 +190,7 @@ def test_http_stream_uses_bot_model_then_new_model(
         "use_knowledge": False,
     }
     with client.stream(
-        "POST", "/v1/chat/stream", json=payload, headers=auth_headers
+        "POST", "/v1/chat/stream", json=payload, headers=alice_headers
     ) as resp:
         assert resp.status_code == 200, resp.text
         list(resp.iter_lines())
@@ -180,7 +204,7 @@ def test_http_stream_uses_bot_model_then_new_model(
         "POST",
         "/v1/chat/stream",
         json={**payload, "message": "hi again"},
-        headers=auth_headers,
+        headers=alice_headers,
     ) as resp:
         assert resp.status_code == 200, resp.text
         list(resp.iter_lines())

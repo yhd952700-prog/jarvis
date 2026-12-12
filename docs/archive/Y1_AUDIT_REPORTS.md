@@ -3,7 +3,7 @@
 >
 > **路径说明（2026-09-06 目录重组）**：docs 目录已由 11 个子目录精简为 5 个（`architecture/`、`product/`、`operations/`、`l10k/`、`archive/`）。本合集为历史归档，正文中的文件路径**保持整理前的原貌未作改动**；现行路径请查 `docs/README.md`。
 > 2026-08-27 生成的三份 Y1.0 现状审计文档：基线检查、蓝图差距分析、实战能力审计。
-> 原始单文件已从仓库移除，完整备份见 `D:\WorkBuddyFiles\LiuHao-AI-OS-md-backup-2026-09-06.zip`；已提交版本可经 git 历史找回。
+> 原始单文件已从仓库移除，全文存档见 `D:\WorkBuddyFiles\LiuHao-AI-OS-md-backup-2026-09-06.zip`；已提交版本可经 git 历史找回。
 ## 收录清单
 1. `docs/BASELINE_CHECK.md`
 2. `docs/GAP_ANALYSIS.md`

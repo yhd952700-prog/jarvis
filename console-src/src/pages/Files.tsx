@@ -1,6 +1,6 @@
 import React from "react";
 import {useApi} from "../lib/api";
-import {authHeaders} from "../auth";
+import {authHeaders,authFetch} from "../auth";
 import {States,DataView,Actions} from "../lib/ui";
 /* E4 子批 2：372 电脑文件浏览（GET /v1/files?path=，面包屑 + 进目录 +
    下载）与 373 文件直传（POST /v1/files/upload，multipart file + path）。
@@ -13,7 +13,7 @@ export default function Files(){
  const entries:any[]=(q.data as any)?.entries||[];
  const crumbs=path?path.split("/").filter(Boolean):[];
  function go(p:string){setPath(p)}
- async function upload(){if(!file)return;setBusy(true);setMsg("");try{const fd=new FormData();fd.append("file",file);fd.append("path",path);const r=await fetch("/v1/files/upload",{method:"POST",credentials:"include",headers:authHeaders(),body:fd});if(!r.ok)throw new Error("请求未成功（"+r.status+"），请稍后重试");const d=await r.json();setMsg(`已上传：${file.name}（${d.path||path||"根目录"}）。`);setFile(null);location.reload()}catch(e:any){setMsg(e.message||"上传未成功，请稍后重试")}finally{setBusy(false)}}
+ async function upload(){if(!file)return;setBusy(true);setMsg("");try{const fd=new FormData();fd.append("file",file);fd.append("path",path);const r=await authFetch("/v1/files/upload",{method:"POST",credentials:"include",headers:authHeaders(),body:fd});if(!r.ok)throw new Error("请求未成功（"+r.status+"），请稍后重试");const d=await r.json();setMsg(`已上传：${file.name}（${d.path||path||"根目录"}）。`);setFile(null);location.reload()}catch(e:any){setMsg(e.message||"上传未成功，请稍后重试")}finally{setBusy(false)}}
  return <section className="wb-page wb-page-files" data-page="Files"><h1>文件</h1><p className="a3-sub">本机账号空间内的文件：点目录进入，点文件下载；上传默认落到当前目录。</p>
  <nav className="wb-crumbs" aria-label="路径"><button className="wb-quiet-btn" onClick={()=>go("")}>根目录</button>{crumbs.map((c,i)=><React.Fragment key={i}><span aria-hidden="true"> / </span><button className="wb-quiet-btn" onClick={()=>go(crumbs.slice(0,i+1).join("/"))}>{c}</button></React.Fragment>)}</nav>
  <States loading={q.loading} error={q.error} empty={!q.loading&&!q.error&&entries.length===0}/>

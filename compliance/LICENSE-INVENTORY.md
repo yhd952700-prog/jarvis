@@ -1,0 +1,198 @@
+# 依赖许可证清单（E21）
+
+> 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
+> `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
+> `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
+> 共 189 项，未登记 12 项（标 UNREGISTERED，不编造许可证）。
+
+| 包 | 版本 | 许可证 | 风险 |
+|---|---|---|---|
+| aiofile | 3.12.3 | Apache-2.0 | low |
+| aiohappyeyeballs | 2.7.1 | Python Software Foundation License | low |
+| aiohttp | 3.14.5 | Apache-2.0 AND MIT | low |
+| aiosignal | 1.4.0 | Apache Software License | low |
+| aiosqlite | 0.22.1 | MIT License | low |
+| annotated-doc | 0.0.6 | MIT | low |
+| annotated-types | 0.8.0 | MIT | low |
+| anthropic | 2.8.0 | Apache-2.0 | low |
+| anyio | 4.16.0 | MIT | low |
+| asgiref | 3.13.0 | BSD License | low |
+| attrs | 26.1.0 | MIT | low |
+| authlib | 1.9.5 | BSD License | low |
+| backoff | 2.2.1 | MIT License | low |
+| bcrypt | 5.0.0 | Apache Software License | low |
+| beartype | 0.23.1 | MIT License | low |
+| bottle | 0.13.4 | MIT License | low |
+| cachetools | 8.0.0 | MIT | low |
+| caio | 0.12.10 | Apache-2.0 | low |
+| certifi | 2026.10.23 | Mozilla Public License 2.0 (MPL 2.0) | low |
+| cffi | 2.1.1 | MIT-0 | low |
+| charset-normalizer | 3.5.2 | MIT | low |
+| click | 8.5.1 | BSD-3-Clause | low |
+| clr-loader | 0.3.1 | MIT | low |
+| colorama | 0.4.6 | BSD License | low |
+| comtypes | 1.5.0 | MIT | low |
+| croniter | 7.0.0 | MIT | low |
+| cryptography | 50.0.2 | Apache-2.0 OR BSD-3-Clause | low |
+| cyclopts | 5.4.2 | Apache-2.0 | low |
+| distro | 1.9.0 | Apache Software License | low |
+| dnspython | 2.9.2 | ISC | low |
+| docstring-parser | 0.18.0 | MIT License | low |
+| email-validator | 2.3.0 | The Unlicense (Unlicense) | low |
+| exceptiongroup | 1.3.1 | MIT License | low |
+| fastapi | 0.162.5 | MIT | low |
+| fastmcp-slim | 4.0.3 | Apache-2.0 | low |
+| frozenlist | 1.8.0 | Apache-2.0 | low |
+| googleapis-common-protos | 1.76.0 | Apache Software License | low |
+| greenlet | 3.5.6 | MIT AND PSF-2.0 | low |
+| griffelib | 2.4.1 | ISC | low |
+| grpcio | 1.85.1 | Apache-2.0 | low |
+| h11 | 0.16.0 | MIT License | low |
+| h2 | 4.4.1 | MIT | low |
+| hpack | 4.2.0 | MIT | low |
+| httpcore | 1.0.9 | BSD-3-Clause | low |
+| httpcore2 | 2.16.0 | BSD-3-Clause | low |
+| httpx | 0.28.1 | BSD-3-Clause | low |
+| httpx-sse | 0.4.3 | MIT | low |
+| httpx2 | 2.16.0 | BSD-3-Clause | low |
+| httpx2-jsfetch | 1.0 | UNREGISTERED | unknown |
+| hvac | 2.4.0 | Apache-2.0 | low |
+| hyperframe | 6.1.0 | MIT License | low |
+| hypothesis | 6.170.15 | MPL-2.0 | low |
+| idna | 3.20 | BSD-3-Clause | low |
+| iniconfig | 2.3.1 | MIT | low |
+| jaraco-classes | 3.4.0 | MIT License | low |
+| jaraco-context | 6.1.2 | MIT | low |
+| jaraco-functools | 4.6.0 | MIT | low |
+| jeepney | 0.9.0 | UNREGISTERED | unknown |
+| jiter | 0.19.0 | MIT | low |
+| joserfc | 1.8.0 | BSD License | low |
+| jsonpatch | 1.47 | BSD License | low |
+| jsonpointer | 3.12 | BSD License | low |
+| jsonref | 1.1.0 | MIT | low |
+| jsonschema | 4.26.0 | MIT | low |
+| jsonschema-path | 0.5.0 | Apache Software License | low |
+| jsonschema-specifications | 2025.9.1 | MIT | low |
+| keyring | 25.7.0 | MIT | low |
+| langchain | 1.5.0 | MIT | low |
+| langchain-classic | 1.0.8 | MIT License | low |
+| langchain-community | 0.4.2 | MIT | low |
+| langchain-core | 1.8.0 | MIT License | low |
+| langchain-openai | 1.7.4 | MIT License | low |
+| langchain-protocol | 0.0.21 | MIT License | low |
+| langchain-text-splitters | 1.1.3 | MIT License | low |
+| langfuse | 5.2.0 | MIT | low |
+| langgraph | 1.2.21 | MIT | low |
+| langgraph-checkpoint | 4.3.1 | MIT | low |
+| langgraph-prebuilt | 1.1.1 | MIT | low |
+| langgraph-sdk | 0.4.14 | MIT | low |
+| langsmith | 0.14.17 | MIT | low |
+| lxml | 6.1.3 | BSD-3-Clause | low |
+| markdown-it-py | 4.3.0 | MIT License | low |
+| mcp | 2.3.0 | MIT | low |
+| mcp-types | 2.3.0 | MIT License | low |
+| mdurl | 0.1.2 | MIT License | low |
+| mem0ai | 2.2.1 | Apache-2.0 | low |
+| more-itertools | 11.2.1 | MIT | low |
+| multidict | 7.2.1 | Apache License 2.0 | low |
+| numpy | 2.5.4 | BSD License | low |
+| openai | 3.50.0 | Apache-2.0 | low |
+| openapi-pydantic | 0.6.0 | MIT License | low |
+| opentelemetry-api | 1.45.2 | Apache-2.0 | low |
+| opentelemetry-exporter-http-transport | 0.66b2 | Apache-2.0 | low |
+| opentelemetry-exporter-otlp | 1.45.2 | Apache-2.0 | low |
+| opentelemetry-exporter-otlp-common | 0.66b2 | Apache-2.0 | low |
+| opentelemetry-exporter-otlp-proto-common | 1.45.2 | Apache-2.0 | low |
+| opentelemetry-exporter-otlp-proto-grpc | 1.45.2 | Apache-2.0 | low |
+| opentelemetry-exporter-otlp-proto-http | 1.45.2 | Apache-2.0 | low |
+| opentelemetry-instrumentation | 0.66b2 | Apache-2.0 | low |
+| opentelemetry-instrumentation-asgi | 0.66b2 | Apache-2.0 | low |
+| opentelemetry-instrumentation-fastapi | 0.66b2 | Apache-2.0 | low |
+| opentelemetry-proto | 1.45.2 | Apache-2.0 | low |
+| opentelemetry-sdk | 1.45.2 | Apache-2.0 | low |
+| opentelemetry-semantic-conventions | 0.66b2 | Apache-2.0 | low |
+| opentelemetry-util-http | 0.66b2 | Apache-2.0 | low |
+| orjson | 3.13.0 | MPL-2.0 AND (Apache-2.0 OR MIT) | review |
+| ormsgpack | 1.13.1 | Apache-2.0 OR MIT | low |
+| packaging | 26.3 | Apache-2.0 OR BSD-2-Clause | low |
+| pathable | 0.6.0 | Apache Software License | low |
+| platformdirs | 4.14.5 | MIT | low |
+| pluggy | 1.7.0 | MIT License | low |
+| portalocker | 4.4.2 | BSD-3-Clause | low |
+| posthog | 7.91.0 | MIT | low |
+| prometheus-client | 0.26.0 | Apache-2.0 | low |
+| propcache | 0.5.4 | Apache Software License | low |
+| protobuf | 6.33.6 | 3-Clause BSD License | low |
+| proxy-tools | 0.1.0 | MIT License | low |
+| psutil | 7.2.2 | BSD-3-Clause | low |
+| py-key-value-aio | 0.4.6 | Apache-2.0 | low |
+| pycparser | 3.12 | BSD-3-Clause | low |
+| pycron | 3.3.0 | MIT | low |
+| pydantic | 2.14.3 | MIT | low |
+| pydantic-core | 2.50.4 | MIT | low |
+| pydantic-monty-client | 1.6.0 | MIT License | low |
+| pydantic-settings | 2.16.2 | MIT | low |
+| pygments | 2.21.0 | BSD-2-Clause | low |
+| pyjwt | 2.15.1 | MIT | low |
+| pyobjc-core | 13.0 | UNREGISTERED | unknown |
+| pyobjc-framework-cocoa | 13.0 | UNREGISTERED | unknown |
+| pyobjc-framework-quartz | 13.0 | UNREGISTERED | unknown |
+| pyobjc-framework-security | 13.0 | UNREGISTERED | unknown |
+| pyobjc-framework-uniformtypeidentifiers | 13.0 | UNREGISTERED | unknown |
+| pyobjc-framework-webkit | 13.0 | UNREGISTERED | unknown |
+| pypdf | 7.0.1 | BSD-3-Clause | low |
+| pyperclip | 1.11.0 | BSD License | low |
+| pytest | 9.2.0 | MIT | low |
+| pytest-asyncio | 1.5.0 | Apache-2.0 | low |
+| python-dateutil | 2.9.0.post0 | BSD-3-Clause | low |
+| python-docx | 1.2.0 | MIT | low |
+| python-dotenv | 1.2.4 | BSD-3-Clause | low |
+| python-json-logger | 4.2.0 | BSD-2-Clause | low |
+| python-multipart | 0.0.33 | Apache-2.0 | low |
+| pythonnet | 3.2.1 | MIT | low |
+| pytz | 2026.6 | MIT License | low |
+| pywebview | 6.2.1 | BSD License | low |
+| pywin32 | 312 | Python Software Foundation License | low |
+| pywin32-ctypes | 0.2.3 | BSD-3-Clause | low |
+| pywinauto | 0.6.9 | BSD-3-Clause | low |
+| pyyaml | 6.0.3 | MIT | low |
+| qdrant-client | 1.20.0 | Apache-2.0 | low |
+| qtpy | 2.4.3 | UNREGISTERED | unknown |
+| redis | 8.1.0 | MIT | review |
+| referencing | 0.37.0 | MIT | low |
+| regex | 2026.11.9 | Apache-2.0 AND CNRI-Python | low |
+| requests | 2.34.2 | Apache Software License | low |
+| requests-toolbelt | 1.0.0 | Apache Software License | low |
+| restrictedpython | 9.0 | ZPL-2.1 | review |
+| rich | 15.0.0 | MIT License | low |
+| rich-rst | 2.2.0 | MIT | low |
+| rpds-py | 2026.9.1 | MIT | low |
+| secretstorage | 3.5.0 | UNREGISTERED | unknown |
+| segno | 1.6.6 | UNREGISTERED | unknown |
+| sherpa-onnx | 2.0.1 | Apache-2.0 | low |
+| sherpa-onnx-core | 2.0.1 | UNREGISTERED | unknown |
+| six | 1.17.0 | MIT License | low |
+| sniffio | 1.3.1 | Apache Software License | low |
+| sortedcontainers | 2.4.0 | Apache Software License | low |
+| sqlalchemy | 2.1.8 | MIT | low |
+| sse-starlette | 3.7.0 | BSD-3-Clause | low |
+| starlette | 1.10.0 | BSD-3-Clause | low |
+| structlog | 26.1.0 | MIT OR Apache-2.0 | low |
+| taskiq | 0.13.0 | MIT | low |
+| taskiq-dependencies | 1.5.7 | MIT | low |
+| tenacity | 9.2.1 | Apache Software License | low |
+| tiktoken | 0.14.0 | MIT | low |
+| truststore | 0.10.5 | MIT | low |
+| typing-extensions | 4.16.0 | PSF-2.0 | low |
+| typing-inspection | 0.4.5 | MIT | low |
+| uiautomation | 2.0.29 | Apache-2.0 | low |
+| uncalled-for | 0.6.1 | MIT License | low |
+| urllib3 | 2.8.0 | MIT | low |
+| uuid-utils | 0.19.0 | BSD-3-Clause | low |
+| uvicorn | 0.54.0 | BSD-3-Clause | low |
+| watchfiles | 1.3.0 | MIT License | low |
+| websockets | 17.4 | BSD-3-Clause | low |
+| wrapt | 2.5.2 | BSD-2-Clause | low |
+| xxhash | 4.1.0 | BSD-2-Clause | low |
+| yarl | 1.25.1 | Apache-2.0 | low |
+| zstandard | 0.25.0 | BSD-3-Clause | low |

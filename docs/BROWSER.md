@@ -58,9 +58,13 @@ Bot 工具调用
 
 ## 环境
 
-- Playwright 1.65.2（venv-v6），浏览器二进制只有
-  `chromium_headless_shell-1255`（`~/.cache/ms-playwright/`）：
-  headless 能跑，headed（有界面）要另装完整 chromium，本轮不做。
+- Playwright Python 包与浏览器二进制必须配对：包版本决定
+  `~/.cache/ms-playwright/chromium_headless_shell-<revision>` 的
+  revision（uv.lock 锁定 1.64.1 ↔ 1248；1.65.2 ↔ 1255）。只升包
+  不补二进制、或二进制缓存被清，启动即诚实报
+  `Executable doesn't exist`（不静默降级）；补齐跑
+  `playwright install --only-shell chromium`。只有 headless shell
+  时 headless 能跑，headed（有界面）要另装完整 chromium。
 - 启动方式与 `scripts/smoke_release_ui.py` 一致：
   `sync_playwright()` + `p.chromium.launch()`（默认 headless）。
 

@@ -834,6 +834,13 @@ def _bot_row_for_session(
     可见性与 workbench 列表同口径（本人 + 其子树）；读库失败时返回 None
     （回落默认），绝不让一次 Bot 查询失败拖垮整轮聊天。模型 id 本身
     不是秘密，Key 授权仍由调用方 ``key_scope`` 把关。
+
+    E11（2026-12-10）：删除跨账号回退——此前按调用方 subtree 查不到
+    时无条件回退到 ``get_bot_owner(bot_id)`` 再取整行，任一已认证成员
+    只要知道目标 Bot id 就能读他人 Bot 整行并注入其记忆原文（审计实跑
+    复现）。现只认调用方可见范围（本人 + 其子树；未登记主体只认本人），
+    查不到即 None，不再回退。``principal=None``（进程内无调用方）时同
+    样返回 None，不取任何 Bot 行。
     """
     bot_id = _workbench_bot_id(session_id)
     if not bot_id:
@@ -851,11 +858,9 @@ def _bot_row_for_session(
                 )
             except Exception:  # noqa: BLE001 - 身份未就绪时只认本人
                 principals = [principal]
+            if principal not in principals:
+                principals = [principal, *principals]
         bot = store.get_bot(principals, bot_id) if principals else None
-        if bot is None:
-            owner = store.get_bot_owner(bot_id)
-            if owner:
-                bot = store.get_bot([owner], bot_id)
         return bot
     except Exception:  # noqa: BLE001 - 查不到就回落默认，不拖垮聊天
         logger.warning("chat: bot lookup failed for %s", bot_id, exc_info=True)
@@ -867,16 +872,32 @@ def _bot_model_for_session(
 ) -> Optional[str]:
     """工作台会话所属 Bot 的专用模型 id（B11）；无 Bot 会话 / 未设置时 None。
 
-    唯一事实源是 workbench store 的 bots 表 ``model_id``（P0-5）——
-    不再读 JSON 员工库 ``EmployeeStore().get_model(bot_id)``：workbench
-    全程不同步 EmployeeStore，且 ``bot-<uuid>`` 不可能命中以名字为键的
-    员工库，所以旧读法下 Bot 选模型改了白改。
+    首选 workbench store 的 bots 表 ``model_id``（P0-5）；为空时回落
+    员工库（E24：员工模型端点写 EmployeeStore、双写未同步，只读
+    workbench 会让员工专用模型永不生效），回落时核 owner 归属。
     """
     bot = _bot_row_for_session(session_id, principal)
-    if bot is None:
+    if bot is not None:
+        model_id = str(bot.get("model_id") or "").strip()
+        if model_id:
+            return model_id
+    # E24: 员工模型端点（PUT /v1/employees/{name}/model）写的是
+    # EmployeeStore，与 workbench bots 表双写未同步——只读 workbench
+    # 时员工专用模型永远不生效。回落读员工库，但按 E11 口径核归属：
+    # owner 为空（旧数据）或与调用方一致才认，他人员工模型不取。
+    bot_id = _workbench_bot_id(session_id)
+    if not bot_id or not principal:
         return None
-    model_id = str(bot.get("model_id") or "").strip()
-    return model_id or None
+    try:
+        from ..ai.employee_store import EmployeeStore
+
+        model_id, owner = EmployeeStore().get_model_and_owner(bot_id)
+    except Exception:  # noqa: BLE001 - 查不到就回落默认，不拖垮聊天
+        logger.warning("chat: employee model lookup failed for %s", bot_id, exc_info=True)
+        return None
+    if model_id and (not owner or owner == principal):
+        return model_id
+    return None
 
 
 @contextmanager

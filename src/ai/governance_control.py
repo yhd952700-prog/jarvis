@@ -30,12 +30,14 @@ Design rules:
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import os
 import re
 import threading
 import time
+import uuid
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
@@ -278,11 +280,28 @@ _EMPTY_STATE: Dict[str, Any] = {
     "paused_bots": {},
     "paused_tasks": {},
     "estop": {"active": False, "stop_kind": "human_sovereign", "reason": "",
-              "triggered_by": "", "triggered_at": None},
+              "triggered_by": "", "triggered_at": None,
+              # 三态: running | stop_requested（停止请求中，在途未确认）
+              # | stopped（已确认停止）。停止请求中绝不显示为已停止。
+              "stop_state": "running", "pending_ops": [],
+              "actually_stopped_at": None},
     "tool_whitelists": {},
     "claims": {},
     "updated_at": None,
 }
+
+
+#: 在途操作登记表按状态文件路径在进程内共享：同一进程里多个
+#: GovernanceControl 实例（网关单例 / 测试重开实例）看到同一批在途
+#: 操作，急停不会因实例不同而漏发取消或提前宣称已停止。
+_INFLIGHT_REGISTRIES: Dict[str, Dict[str, Dict[str, Any]]] = {}
+_INFLIGHT_REGISTRIES_LOCK = threading.Lock()
+
+
+def _inflight_registry_for(path: Path) -> Dict[str, Dict[str, Any]]:
+    key = str(Path(path).expanduser().absolute())
+    with _INFLIGHT_REGISTRIES_LOCK:
+        return _INFLIGHT_REGISTRIES.setdefault(key, {})
 
 
 class GovernanceControl:
@@ -298,6 +317,7 @@ class GovernanceControl:
         self._path = Path(state_path) if state_path else default_state_path()
         self._lock = threading.RLock()
         self._audit = audit_fn or _audit
+        self._inflight = _inflight_registry_for(self._path)
 
     @property
     def path(self) -> Path:
@@ -319,7 +339,9 @@ class GovernanceControl:
             state = json.loads(json.dumps(_EMPTY_STATE))
             state["estop"] = {"active": True, "stop_kind": "human_sovereign",
                                "reason": "state_file_unreadable_fail_closed",
-                               "triggered_by": "system", "triggered_at": time.time()}
+                               "triggered_by": "system", "triggered_at": time.time(),
+                               "stop_state": "stop_requested", "pending_ops": [],
+                               "actually_stopped_at": None}
             return state
         return json.loads(json.dumps(_EMPTY_STATE))
 
@@ -379,27 +401,156 @@ class GovernanceControl:
             "scope": scope, "target": target, "actor": actor})
         return self.status()
 
+    # -- in-flight registry (急停七项②③: 在途取消 + 停止请求中) --------
+    def _pending_snapshot(self) -> List[Dict[str, Any]]:
+        return [
+            {"op_id": op_id, "surface": entry.get("surface", ""),
+             "cancellable": bool(entry.get("cancellable")),
+             "state": entry.get("state", "running")}
+            for op_id, entry in sorted(self._inflight.items())
+        ]
+
+    def register_inflight(self, op_id: str = "", *, surface: str = "",
+                          cancellable: bool = False,
+                          cancel_fn: Optional[Callable[[], Any]] = None) -> str:
+        """登记一项在途操作。急停触发时：可取消的收到取消请求并等
+        确认，不可取消的标 ``stop_requested`` 直到它自己结束——期间
+        状态面只显示「停止请求中」，绝不提前显示已停止。"""
+        oid = str(op_id or uuid.uuid4())
+        entry: Dict[str, Any] = {
+            "surface": str(surface or ""), "cancellable": bool(cancellable),
+            "cancel_fn": cancel_fn, "state": "running",
+            "registered_at": time.time(),
+        }
+        with self._lock:
+            self._inflight[oid] = entry
+            estop_active = bool((self._load().get("estop") or {}).get("active"))
+        if estop_active:
+            # 急停已在位才登记（闸口本应拦下）：立即按急停口径处理。
+            self._request_cancels([oid], actor="system")
+        return oid
+
+    def complete_inflight(self, op_id: str, *, outcome: str = "finished") -> bool:
+        """在途操作结束/确认停止。急停在位且在途排空时才转
+        ``stopped`` 并写「实际停止」审计。"""
+        oid = str(op_id or "")
+        drained = False
+        with self._lock:
+            existed = self._inflight.pop(oid, None) is not None
+            if not existed:
+                return False
+            state = self._load()
+            estop = state.get("estop") or {}
+            if estop.get("active"):
+                estop["pending_ops"] = self._pending_snapshot()
+                if not self._inflight and estop.get("stop_state") == "stop_requested":
+                    estop["stop_state"] = "stopped"
+                    estop["actually_stopped_at"] = time.time()
+                    drained = True
+                state["estop"] = estop
+                self._save(state)
+        if drained:
+            self._audit("governance.estop_actually_stopped", details={
+                "last_op_id": oid, "outcome": outcome})
+        return True
+
+    @contextlib.contextmanager
+    def track_inflight(self, op_id: str = "", *, surface: str = "",
+                       cancellable: bool = False,
+                       cancel_fn: Optional[Callable[[], Any]] = None):
+        oid = self.register_inflight(op_id, surface=surface,
+                                     cancellable=cancellable, cancel_fn=cancel_fn)
+        try:
+            yield oid
+        finally:
+            self.complete_inflight(oid)
+
+    def _request_cancels(self, op_ids: List[str], *, actor: str) -> List[Dict[str, Any]]:
+        """对在途操作发取消请求并收集确认。cancel_fn 返回 True（或
+        ``{"confirmed": True}``）= 已确认停止；返回 False/None/抛错 =
+        已请求、未确认，该操作留在 pending 直到 complete_inflight。
+        不可取消操作不发取消、直接标 stop_requested。"""
+        results: List[Dict[str, Any]] = []
+        for oid in op_ids:
+            with self._lock:
+                entry = self._inflight.get(oid)
+                if entry is None:
+                    continue
+                entry["state"] = "stop_requested"
+                cancellable = bool(entry.get("cancellable"))
+                cancel_fn = entry.get("cancel_fn")
+                surface = entry.get("surface", "")
+            confirmed = False
+            error = ""
+            if cancellable and cancel_fn is not None:
+                try:
+                    out = cancel_fn()
+                    confirmed = bool(out.get("confirmed")) if isinstance(out, dict) else bool(out)
+                except Exception as exc:  # noqa: BLE001 - 取消失败如实记未确认
+                    error = f"{type(exc).__name__}: {exc}"[:200]
+            if confirmed:
+                with self._lock:
+                    self._inflight.pop(oid, None)
+            results.append({
+                "op_id": oid, "surface": surface, "cancellable": cancellable,
+                "cancel_requested": bool(cancellable and cancel_fn is not None),
+                "confirmed_stopped": confirmed,
+                "state": "stopped" if confirmed else "stop_requested",
+                **({"error": error} if error else {}),
+            })
+        return results
+
     # -- emergency stop -----------------------------------------------------
     def trigger_estop(self, *, actor: str = "", owner: bool = False,
                       reason: str = "") -> Dict[str, Any]:
-        """Global emergency stop: one entry that halts pump, dispatch,
-        routines and Bot tasks. This is the S3-1 human-sovereign stop
-        applied globally (stop_kind stays ``human_sovereign``)."""
+        """急停（Hughes 2026-12-11 定版）：停止自主执行与工具调用，
+        Owner 纯文本聊天可继续。已接线执行面（工具总入口/例程/常驻
+        泵/a2a）立即拦新任务；在途可取消操作发取消请求并等确认，
+        不可取消的显示「停止请求中」直到实际结束。未接入面（覆盖
+        清单 exception，V2.0 前补）不受此闸保护，状态面如实列明。
+        审计四事件：emergency_stop / estop_cancel_requested /
+        estop_actually_stopped / emergency_stop_cleared。"""
         with self._lock:
+            op_ids = sorted(self._inflight.keys())
             state = self._load()
             state["estop"] = {
                 "active": True, "stop_kind": "human_sovereign",
                 "reason": reason, "triggered_by": actor,
                 "triggered_at": time.time(),
+                "stop_state": "stop_requested" if op_ids else "stopped",
+                "pending_ops": self._pending_snapshot(),
+                "actually_stopped_at": None if op_ids else time.time(),
             }
             self._save(state)
         self._audit("governance.emergency_stop", details={
             "actor": actor, "owner": owner, "reason": reason,
-            "stop_kind": "human_sovereign"})
+            "stop_kind": "human_sovereign", "inflight_count": len(op_ids)})
+        results = self._request_cancels(op_ids, actor=actor)
+        with self._lock:
+            state = self._load()
+            estop = state.get("estop") or {}
+            pending = self._pending_snapshot()
+            # 取消处理期间可能已被 Owner 解除：不复活急停状态。
+            if estop.get("active"):
+                estop["pending_ops"] = pending
+                estop["stop_state"] = "stop_requested" if pending else "stopped"
+                if not pending and not estop.get("actually_stopped_at"):
+                    estop["actually_stopped_at"] = time.time()
+                state["estop"] = estop
+                self._save(state)
+            stop_state = estop.get("stop_state") if estop.get("active") else "running"
+        self._audit("governance.estop_cancel_requested", details={
+            "actor": actor, "ops": results,
+            "confirmed_count": sum(1 for r in results if r["confirmed_stopped"]),
+            "pending_count": len(pending)})
+        if stop_state == "stopped":
+            self._audit("governance.estop_actually_stopped", details={
+                "actor": actor, "pending_count": 0})
         return self.status()
 
     def clear_estop(self, *, actor: str = "", owner: bool = False) -> Dict[str, Any]:
-        """Clearing the emergency stop requires an explicit Owner act."""
+        """解除急停必须由 Owner 明确操作（七项⑤）：非 Owner 拒绝并
+        记审计；急停不因重启/超时/排队任务自动解除（七项④）。"""
         if not owner:
             self._audit("governance.estop_clear_denied", outcome="deny", details={
                 "actor": actor, "reason": "estop_clear_requires_owner"})
@@ -407,11 +558,16 @@ class GovernanceControl:
                                   "只有机主能解除总急停")
         with self._lock:
             state = self._load()
+            previous = state.get("estop") or {}
             state["estop"] = {"active": False, "stop_kind": "human_sovereign",
                                "reason": "", "triggered_by": "",
-                               "triggered_at": None}
+                               "triggered_at": None, "stop_state": "running",
+                               "pending_ops": [], "actually_stopped_at": None}
             self._save(state)
-        self._audit("governance.emergency_stop_cleared", details={"actor": actor})
+        self._audit("governance.emergency_stop_cleared", details={
+            "actor": actor,
+            "previous_stop_state": previous.get("stop_state", ""),
+            "pending_ops_at_clear": previous.get("pending_ops") or []})
         return self.status()
 
     # -- execution gate -----------------------------------------------------
@@ -442,18 +598,59 @@ class GovernanceControl:
     def status(self) -> Dict[str, Any]:
         state = self._load()
         estop = state.get("estop") or {}
+        active = bool(estop.get("active"))
+        # pending 以进程内登记表为准，落盘快照兜底（另一实例/重启后
+        # 读到未确认快照时仍显示停止请求中，绝不提前宣称已停止）。
+        pending_by_id = {op["op_id"]: op for op in (estop.get("pending_ops") or [])
+                         if isinstance(op, dict) and op.get("op_id")}
+        for op in self._pending_snapshot():
+            pending_by_id[op["op_id"]] = op
+        pending = sorted(pending_by_id.values(), key=lambda o: o["op_id"]) if active else []
+        if not active:
+            stop_state = "running"
+        elif pending:
+            stop_state = "stop_requested"
+        else:
+            stop_state = str(estop.get("stop_state") or "stopped")
+            if stop_state == "stop_requested":
+                # 无 pending 却标请求中（旧状态文件）：无在途即已停止。
+                stop_state = "stopped"
+        wired = [s for s, st, _ in EXECUTION_SURFACE_COVERAGE if st == "wired"]
+        exceptions = [s for s, st, _ in EXECUTION_SURFACE_COVERAGE if st == "exception"]
+        if active and stop_state == "stop_requested":
+            message = (
+                f"停止请求中:已接线执行面已拦新任务与工具调用,"
+                f"{len(pending)} 项在途操作尚未确认停止,等机主解除。"
+                f"未接入急停总入口的执行面不受此闸保护。"
+            )
+        elif active:
+            message = (
+                "已急停:已接线执行面停止(工具调用/例程/常驻泵/a2a),等机主解除。"
+                "未接入急停总入口的执行面不受此闸保护。"
+            )
+        elif state.get("paused_all"):
+            message = "全局暂停中:等机主恢复。"
+        else:
+            message = "运行中(无全局暂停、无急停)。"
         return {
-            "emergency_stopped": bool(estop.get("active")),
+            # 兼容旧字段：急停是否在位（不等于在途已确认停止，
+            # 三态看 stop_state）。
+            "emergency_stopped": active,
+            "estop_active": active,
+            "stop_state": stop_state,
+            "pending_inflight": pending,
+            "pending_inflight_count": len(pending),
             "estop": estop,
+            "coverage": {
+                "wired": wired,
+                "exception": exceptions,
+                "note": "exception 面尚未接入急停总入口,不宣称受急停保护;V2.0 前补齐。",
+            },
             "paused_all": bool(state.get("paused_all")),
             "pause_reason": state.get("pause_reason", ""),
             "paused_bots": sorted((state.get("paused_bots") or {}).keys()),
             "paused_tasks": sorted((state.get("paused_tasks") or {}).keys()),
-            "message": (
-                "已急停:全部 Bot 与任务停止,等机主解除。" if estop.get("active")
-                else "全局暂停中:等机主恢复。" if state.get("paused_all")
-                else "运行中(无全局暂停、无急停)。"
-            ),
+            "message": message,
         }
 
     # -- per-Bot tool whitelist (B3) ---------------------------------------
@@ -600,6 +797,27 @@ def is_tool_allowed(bot_key: str, tool_name: str) -> bool:
     return get_governance_control().is_tool_allowed(bot_key, tool_name)
 
 
+#: 急停覆盖清单（V1.0 封版必修，架构建议 §3.2.3）：全部执行面与各自
+#: 急停接线状态。守卫测试 tests/ai/test_estop_coverage_guard.py 断言
+#: 标 wired 的入口代码含检查调用、标 exception 的如实登记；新增执行面
+#: 必须在此登记，否则守卫测试失败。语义定版：停自主执行 + 工具调用，
+#: Owner 本人纯文本聊天可继续。
+EXECUTION_SURFACE_COVERAGE = (
+    # (执行面, 状态 wired/exception, 接线点或例外说明)
+    ("tool_dispatch", "wired", "src/ai/jarvis.py _execute_tool 急停单点闸"),
+    ("routines", "wired", "src/tasks/routines.py execution_blocked"),
+    ("resident_pump", "wired", "src/ai/pump_binding.py execution_blocked"),
+    ("a2a", "wired", "src/gateway/a2a.py execution_blocked"),
+    ("workflow_engine", "exception", "V2.0 前补：步骤执行前接线，在途步骤中断语义待设计"),
+    ("local_scheduler", "exception", "V2.0 前补：作业分发前接线，跳过/延后语义待设计"),
+    ("agent_runtime", "exception", "V2.0 前补：目标/步骤开始前接线"),
+    ("team_service", "exception", "V2.0 前补：团队派发前接线"),
+    ("selfmod_apply", "exception", "V2.0 前补：自修改应用前接线"),
+    ("desktop_automation", "exception", "双急停系统合一 V2.0 前补：automation 令牌与治理急停互不同步"),
+    ("chat_generation", "exception", "语义定版不拦：Owner 纯文本聊天可继续（非缺口）"),
+)
+
+
 def execution_blocked(*, bot_key: str = "", task_id: str = "") -> Optional[Dict[str, Any]]:
     """Fail-soft gate for hot paths (dispatch / routines): returns the
     blocking verdict dict, or None when execution is allowed or the
@@ -612,3 +830,28 @@ def execution_blocked(*, bot_key: str = "", task_id: str = "") -> Optional[Dict[
     except Exception:  # noqa: BLE001
         logger.warning("governance execution check failed; allowing baseline path", exc_info=True)
         return None
+
+
+@contextlib.contextmanager
+def track_inflight(surface: str, op_id: str = "", *, cancellable: bool = False,
+                   cancel_fn: Optional[Callable[[], Any]] = None):
+    """Fail-soft 在途登记（热路径用）：治理面不可用时不拖垮执行，
+    但登记成功后急停必能看到该操作（停止请求中/取消确认）。"""
+    ctl = None
+    oid = ""
+    try:
+        ctl = get_governance_control()
+        oid = ctl.register_inflight(op_id, surface=surface,
+                                    cancellable=cancellable, cancel_fn=cancel_fn)
+    except Exception:  # noqa: BLE001
+        logger.warning("governance inflight register failed; continuing untracked",
+                       exc_info=True)
+        ctl = None
+    try:
+        yield oid
+    finally:
+        if ctl is not None and oid:
+            try:
+                ctl.complete_inflight(oid)
+            except Exception:  # noqa: BLE001
+                logger.warning("governance inflight complete failed", exc_info=True)

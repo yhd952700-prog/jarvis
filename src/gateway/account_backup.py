@@ -61,6 +61,248 @@ _TOKEN_POLICY: Dict[str, Any] = {
     "reason": "登录令牌绑定本实例的签名密钥；导出不轮换密钥，也不把令牌带到别的实例。",
 }
 
+
+#: --- JARVIS 核心数据迁移包（Core Data Migration Package）清单真实性 ---
+#: Hughes 2026-12-11 裁定：统一称「JARVIS 核心数据迁移包」，manifest 必须
+#: 真实列出包含/排除类别、排除原因、数据归属、授权范围、版本兼容性；
+#: 13 类 store 整类未入包与表级漏项为 V1.0 有记录例外，须向用户披露；
+#: 逐类归属过滤审计 V2.0 前补齐（本处只登记，不实施整类入包）。
+CORE_PACKAGE_NAME_ZH = "JARVIS 核心数据迁移包"
+CORE_PACKAGE_NAME_EN = "Core Data Migration Package"
+
+_INCLUDED_CATEGORIES = (
+    ("identity_accounts", "账号与成员（账号树、身份信息）", "Accounts and members (account tree, identity)"),
+    ("credential_hashes", "登录凭据记录（PBKDF2 哈希，不是明文密码）", "Login credential records (PBKDF2 hashes, not plaintext passwords)"),
+    ("model_config_metadata", "模型配置元数据（服务商/模型名，不含任何密钥）", "Model configuration metadata (provider/model names, no keys)"),
+    ("workspace_files", "工作区文件与产物（超限文件跳过并列入 skipped）", "Workspace files and artifacts (oversize files skipped and listed in skipped)"),
+    ("employees", "员工", "Employees"),
+    ("goals", "目标", "Goals"),
+    ("knowledge_vectors", "知识库文档检索索引（向量与内容哈希）", "Knowledge-base retrieval index (vectors and content hashes)"),
+    ("workbench", "工作台分组与 Bot（含群聊、日常安排与头像；bots 全 24 列）", "Workbench groups and Bots (group chats, routines, avatars; all 24 bot columns)"),
+    ("knowledge_enterprise", "企业知识文档（含分类、历史版本与分块）", "Enterprise knowledge documents (categories, versions, chunks)"),
+    ("long_term_memory", "长期记忆与记忆修订", "Long-term memory and memory revisions"),
+    ("account_memory", "个人记忆条目与托管设置", "Personal memory entries and custody settings"),
+    ("conversation_turns", "对话记录（仅 conversation_turns）", "Conversation records (conversation_turns only)"),
+    ("kernel_memory", "内核记忆", "Kernel memory"),
+    ("personal_context", "个人资料（偏好、事实、名单、关系、元数据）", "Personal profile (preferences, facts, lists, relationships, metadata)"),
+)
+
+# 13 类整类未入包 store（V1.0 有记录例外）。原因统一：逐类归属过滤审计
+# 未完成前整表带走有越权导出风险（审计链/组织/审批等含他人数据）。
+_WHOLE_STORE_EXCLUDED = (
+    ("task_ledger", "任务台账", "Task ledger"),
+    ("workflows", "工作流定义与运行", "Workflow definitions and runs"),
+    ("audit_chain", "审计链", "Audit chain"),
+    ("usage_ledger", "用量账本", "Usage ledger"),
+    ("skills_and_bindings", "技能库与绑定", "Skill library and bindings"),
+    ("correction_rules", "纠正规矩", "Correction rules"),
+    ("organizations", "组织", "Organizations"),
+    ("projects", "项目", "Projects"),
+    ("calendar", "日历", "Calendar"),
+    ("channels", "渠道", "Channels"),
+    ("approvals", "审批", "Approvals"),
+    ("budgets", "预算", "Budgets"),
+    ("key_limits", "Key 限额", "Key limits"),
+)
+_TABLE_LEVEL_EXCLUDED = (
+    ("account_memory_quarantine", "账号记忆隔离归档表 account_memory_quarantine", "Account-memory quarantine table (account_memory_quarantine)"),
+    ("account_memory_decisions", "账号记忆已学规则表 account_memory_decisions", "Account-memory learned-rules table (account_memory_decisions)"),
+    ("conversation_meta", "会话元数据表（conversation meta）", "Conversation metadata table"),
+    ("conversation_summaries", "会话摘要表（summaries）", "Conversation summaries table"),
+    ("session_titles", "会话标题表（session_titles）", "Session titles table"),
+    ("shared_threads", "共享话题表（shared_threads）", "Shared threads table"),
+    ("shared_thread_messages", "共享话题消息表（shared_thread_messages）", "Shared thread messages table"),
+    ("profile_pending_facts", "待确认推断事实表 profile_pending_facts", "Pending inferred-facts table (profile_pending_facts)"),
+)
+_OTHER_EXCLUDED = (
+    ("model_keys", "模型 Key、模型主密钥与口令保险箱", "Model keys, model master key and passphrase vault",
+     "密钥不随包离机；换机后到「设置 → 模型与 Key」重新填写。",
+     "Keys never leave the machine in this package; re-enter them under Settings after migration."),
+    ("login_tokens", "登录令牌", "Login tokens",
+     "令牌绑定本实例签名密钥，只在本机有效。",
+     "Tokens are bound to this instance's signing key and are valid only here."),
+    ("audit_chain_key", "审计链校验密钥", "Audit-chain verification key",
+     "密钥不随包；新机审计从头记录，旧审计链只能做结构检查。",
+     "The key is not in the package; auditing restarts on the new machine and an old chain can only be structurally checked."),
+    ("logs_and_diagnostics", "日志与诊断包", "Logs and diagnostic bundles",
+     "新机重新生成，不迁移。",
+     "Regenerated on the new machine; not migrated."),
+    ("oversize_files", "超过单文件 64MB 上限的工作区文件", "Workspace files over the 64MB per-file limit",
+     "超限跳过并逐个列入 manifest.skipped，不静默截断。",
+     "Skipped and listed individually in manifest.skipped; never silently truncated."),
+)
+
+_WHOLE_STORE_REASON_ZH = ("V1.0 有记录例外：该类 store 整类未入包。逐类归属过滤审计"
+    "（只导自己/共享授权/无归属处置）尚未完成，整表带走有越权导出风险；"
+    "审计 V2.0 前补齐。迁移后请保留源机数据，确认无误再处置源机。")
+_WHOLE_STORE_REASON_EN = ("Recorded V1.0 exception: this store category is not in the package at all. "
+    "The per-category ownership-filter audit (own data only / shared authorization / unowned handling) "
+    "is not yet done, and carrying whole tables would risk unauthorized export; the audit is scheduled "
+    "before V2.0. Keep the source machine's data until you have verified the migration.")
+_TABLE_LEVEL_REASON_ZH = ("V1.0 有记录例外：该表未入包清单，与整类 store 同批做归属过滤后补齐（V2.0 前）。")
+_TABLE_LEVEL_REASON_EN = ("Recorded V1.0 exception: this table is not in the package manifest; "
+    "it will be added with the same ownership-filter audit batch (before V2.0).")
+
+
+def _excluded_category_rows():
+    rows = []
+    for cid, zh, en in _WHOLE_STORE_EXCLUDED:
+        rows.append({"id": cid, "category_zh": zh, "category_en": en,
+                     "kind": "whole_store_v1_exception",
+                     "reason_zh": _WHOLE_STORE_REASON_ZH,
+                     "reason_en": _WHOLE_STORE_REASON_EN})
+    for cid, zh, en in _TABLE_LEVEL_EXCLUDED:
+        rows.append({"id": cid, "category_zh": zh, "category_en": en,
+                     "kind": "table_level_v1_exception",
+                     "reason_zh": _TABLE_LEVEL_REASON_ZH,
+                     "reason_en": _TABLE_LEVEL_REASON_EN})
+    for cid, zh, en, rz, re_ in _OTHER_EXCLUDED:
+        rows.append({"id": cid, "category_zh": zh, "category_en": en,
+                     "kind": "excluded_by_design",
+                     "reason_zh": rz, "reason_en": re_})
+    return rows
+
+
+def core_package_disclosure_zh():
+    whole = "、".join(zh for _, zh, _ in _WHOLE_STORE_EXCLUDED)
+    tables = "、".join(zh for _, zh, _ in _TABLE_LEVEL_EXCLUDED)
+    return (
+        f"这是{CORE_PACKAGE_NAME_ZH}（{CORE_PACKAGE_NAME_EN}），只迁移清单列明的核心数据，"
+        "不是整机数据的全部。V1.0 有记录例外——以下 13 类整类不随包迁移："
+        f"{whole}；以下表级漏项同样不随包：{tables}。"
+        "逐类归属过滤审计将在 V2.0 前补齐；迁移后请保留源机数据，确认无误再处置源机。"
+    )
+
+
+def core_package_disclosure_en():
+    whole = ", ".join(en for _, _, en in _WHOLE_STORE_EXCLUDED)
+    tables = ", ".join(en for _, _, en in _TABLE_LEVEL_EXCLUDED)
+    return (
+        f"This is the {CORE_PACKAGE_NAME_EN} ({CORE_PACKAGE_NAME_ZH}); it migrates only the "
+        "core data listed in the manifest, not everything on the machine. Recorded V1.0 "
+        f"exceptions — these 13 store categories do not migrate at all: {whole}; "
+        f"these table-level omissions also do not migrate: {tables}. "
+        "The per-category ownership-filter audit is scheduled before V2.0; keep the source "
+        "machine's data until you have verified the migration."
+    )
+
+
+def _core_manifest_fields(*, scope, actor, members, skipped_count=0):
+    """manifest 六要素：包含/排除类别、排除原因、归属、授权范围、版本兼容。"""
+    excluded = _excluded_category_rows()
+    whole = scope == "all"
+    return {
+        "package_name_zh": CORE_PACKAGE_NAME_ZH,
+        "package_name_en": CORE_PACKAGE_NAME_EN,
+        "included_categories": [
+            {"id": cid, "category_zh": zh, "category_en": en}
+            for cid, zh, en in _INCLUDED_CATEGORIES
+        ],
+        "excluded_categories": excluded,
+        "exclusion_reasons": [
+            {"id": r["id"], "kind": r["kind"],
+             "reason_zh": r["reason_zh"], "reason_en": r["reason_en"]}
+            for r in excluded
+        ],
+        "data_ownership": {
+            "exported_by": actor,
+            "scope": scope,
+            "owners": list(members),
+            "ownership_zh": (
+                "整棵子树：包内数据归属 members 列明的全部账号（含公共/无归属历史行按既有口径）。"
+                if whole else
+                "仅导出人本人：包内数据只归属导出人账号。"
+            ),
+            "ownership_en": (
+                "Whole subtree: data in the package belongs to every account listed in members "
+                "(public/unowned legacy rows follow the existing rules)."
+                if whole else
+                "Exporter only: data in the package belongs solely to the exporting account."
+            ),
+        },
+        "authorization_scope": {
+            "scope": scope,
+            "export_authorization_zh": (
+                "scope=all 仅根账号可导出整棵子树；成员只能 scope=self 导出本人。"
+            ),
+            "export_authorization_en": (
+                "scope=all (whole subtree) is root-account only; members may export only "
+                "themselves with scope=self."
+            ),
+            "import_authorization_zh": (
+                "全新实例认领导入恢复包内账号树；已初始化实例合并导入只合导入人自己的数据、"
+                "不覆盖现有数据、不改账号树与登录密码。清单字段不授予任何额外权限。"
+            ),
+            "import_authorization_en": (
+                "Claim import on a fresh instance restores the packaged account tree; merge "
+                "import on an initialized instance merges only the importer's own data, never "
+                "overwrites existing data, and does not change the account tree or passwords. "
+                "Manifest fields grant no additional permissions."
+            ),
+            "skipped_files": int(skipped_count or 0),
+        },
+        "version_compatibility": {
+            "envelope_format": "jarvis.account.bundle.v1",
+            "payload_format": "jarvis.account.backup.v1",
+            "manifest_disclosure_version": 1,
+            "compatibility_zh": (
+                "信封与载荷格式不变：旧版本可导入新包（多出的清单字段被宽容读忽略，"
+                "但旧代码恢复仍缺其未知的列/类别）；新版本可导入旧包，旧包缺清单六要素时"
+                "按旧包口径如实标注、绝不据此升权。跨机迁移请两端同版本。"
+            ),
+            "compatibility_en": (
+                "Envelope and payload formats are unchanged: older versions can import new "
+                "packages (extra manifest fields are ignored on tolerant read, but old code "
+                "still cannot restore columns/categories it does not know); new versions can "
+                "import old packages, and a legacy package missing these six manifest elements "
+                "is labeled as legacy and never grants extra rights. Use the same version on "
+                "both machines for migration."
+            ),
+        },
+        "known_exceptions": {
+            "v1_recorded_exceptions": True,
+            "whole_store_categories_excluded": [c for c, _, _ in _WHOLE_STORE_EXCLUDED],
+            "table_level_omissions": [c for c, _, _ in _TABLE_LEVEL_EXCLUDED],
+            "ownership_filter_audit": "scheduled_before_v2",
+            "disclosure_zh": core_package_disclosure_zh(),
+            "disclosure_en": core_package_disclosure_en(),
+        },
+    }
+
+
+def _manifest_with_disclosure(manifest, *, scope="", actor=""):
+    """导入侧清单归一：新包原样保留六要素；旧包缺字段不崩、不升权。
+
+    旧包补的是「旧包未声明」的如实标注，授权范围只写既有导入口径，
+    绝不把缺字段解读为更大范围。manifest 非 dict 时退为空 dict 再标注。
+    """
+    base = dict(manifest) if isinstance(manifest, dict) else {}
+    if all(k in base for k in ("included_categories", "excluded_categories",
+                               "exclusion_reasons", "data_ownership",
+                               "authorization_scope", "version_compatibility")):
+        return base
+    members = base.get("members") if isinstance(base.get("members"), list) else []
+    fields = _core_manifest_fields(
+        scope=scope or "legacy_unknown", actor=actor or "legacy_unknown",
+        members=[str(m) for m in members],
+        skipped_count=len(base.get("skipped") or []) if isinstance(base.get("skipped"), list) else 0,
+    )
+    for key, value in fields.items():
+        if not base.get(key):
+            base[key] = value
+    base["legacy_manifest"] = True
+    base["legacy_manifest_note_zh"] = (
+        "旧包未声明清单六要素；上列包含/排除类别为当前版本口径的对照标注，"
+        "不代表旧包实际包含全部所列类别，也不授予任何额外权限。"
+    )
+    base["legacy_manifest_note_en"] = (
+        "This legacy package did not declare the six manifest elements; the categories "
+        "above are a current-version reference label, do not prove the legacy package "
+        "contains all of them, and grant no additional permissions."
+    )
+    return base
+
+
 logger = logging.getLogger(__name__)
 
 #: 明文清单总量上限（加密前）；超过即 413，避免一次导出/导入打爆内存。
@@ -298,10 +540,14 @@ _WORKBENCH_TABLES: Dict[str, Tuple[str, ...]] = {
     "bot_groups": (
         "id", "owner", "name", "folded", "order_index", "created_at", "updated_at",
     ),
+    # bots 全 24 列（与 workbench/store.py 表定义同序）。shape/system_prompt/
+    # tools/probation 四列曾漏列：probation 空被解读为 promoted（最高信任）、
+    # tools NULL = 不限制，跨机迁移静默提权（V1.0 封版必修，架构建议 §1）。
     "bots": (
         "id", "owner", "name", "job", "personality", "idea", "direction", "mood",
-        "gender", "color", "accessory", "model_id", "pinned", "hidden", "group_id",
-        "routines", "order_index", "avatar_url", "created_at", "updated_at",
+        "gender", "color", "accessory", "shape", "model_id", "system_prompt",
+        "tools", "pinned", "hidden", "group_id", "routines", "order_index",
+        "avatar_url", "probation", "created_at", "updated_at",
     ),
     "group_chats": (
         "id", "owner", "name", "archived", "left_group", "created_at", "updated_at",
@@ -2612,6 +2858,10 @@ def _export_bundle_locked(
                         "kernel_memory": kernel_manifest,
                         "personal_context": profile_manifest,
                     },
+                    **_core_manifest_fields(
+                        scope=wanted, actor=actor, members=members,
+                        skipped_count=len(skipped),
+                    ),
                 }
                 if kind == "diff":
                     manifest["diff_summary"] = {
@@ -2678,13 +2928,15 @@ def _export_bundle_locked(
                 },
             )
             notice = (
-                (
+                core_package_disclosure_zh()
+                + (
+
                     "本包携带整棵子树的账号、员工、记忆、会话、工作台分组与 Bot、"
-                    "企业知识文档；备份里没有模型 Key，"
+                    "企业知识文档；包里没有模型 Key，"
                     "模型配置只带提供方与模型名，换机后请到「设置 → 模型与 Key」重新填一次。"
                     if include_public
                     else "本包只携带你本人的账号、员工、记忆、会话、工作台分组与 Bot、"
-                    "企业知识文档；备份里没有模型 Key，"
+                    "企业知识文档；包里没有模型 Key，"
                     "模型配置只带提供方与模型名，换机后请到「设置 → 模型与 Key」重新填一次。"
                 )
                 + (
@@ -2698,7 +2950,7 @@ def _export_bundle_locked(
                     + "）；日志与诊断包不随包（新机会重新生成）。"
                 )
                 + "模型主密钥不随包离机；登录凭据只以 PBKDF2 哈希随口令加密包迁移。"
-                "口令丢失将无法打开备份。"
+                "口令丢失将无法打开迁移包。"
                 "审计记录与审计链校验密钥都不随包：新机的审计从头记录；"
                 "若你把原机审计库单独带到新机，新机没有对应密钥，审计链只能做结构检查、"
                 "无法用密钥证明内容未被改写。想保留可验证性，请在原机导出审计记录归档，"
@@ -2979,6 +3231,34 @@ def _insert_or_ignore(
     return bool(cursor.rowcount)
 
 
+#: 旧 bundle（四列补齐前导出）的 bots 行缺 shape/system_prompt/tools/
+#: probation 四键。恢复时取最保守值，绝不默认最高信任/工具不限制：
+#: probation 写试用期记录（件件必审）、tools='[]'（显式无工具，区别于
+#: NULL 不限制）。键在值 NULL 的 tools 是源机真值（不限制），保持不变。
+_BOT_LEGACY_DEFAULT_KEYS = ("shape", "system_prompt", "tools", "probation")
+
+
+def _bot_row_with_legacy_defaults(row: Dict[str, Any]) -> bool:
+    """旧包 bots 行缺四键时原地补保守默认值；返回是否补过。"""
+    missing = [key for key in _BOT_LEGACY_DEFAULT_KEYS if key not in row]
+    if not missing:
+        return False
+    if "shape" in missing:
+        row["shape"] = ""
+    if "system_prompt" in missing:
+        row["system_prompt"] = ""
+    if "tools" in missing:
+        row["tools"] = "[]"
+    if "probation" in missing:
+        from ..ai.probation import new_probation_record
+
+        row["probation"] = json.dumps(
+            new_probation_record(origin="bundle_legacy_restore"),
+            ensure_ascii=False,
+        )
+    return True
+
+
 def _restore_workbench(payload: Any) -> Dict[str, int]:
     """把工作台分组 / Bot / 群聊 / 例程写回本机工作台库；主键已存在则跳过。
 
@@ -2988,7 +3268,7 @@ def _restore_workbench(payload: Any) -> Dict[str, int]:
     """
     report = {
         "groups": 0, "groups_skipped": 0,
-        "bots": 0, "bots_skipped": 0,
+        "bots": 0, "bots_skipped": 0, "bots_legacy_defaults": 0,
         "group_chats": 0, "group_chats_skipped": 0,
         "members": 0, "members_skipped": 0,
         "routines": 0, "routines_skipped": 0,
@@ -3019,6 +3299,10 @@ def _restore_workbench(payload: Any) -> Dict[str, int]:
                     # jarvis 是贾维斯本人的固定 id，不是 Bot 行，永不落库。
                     report["bots_skipped"] += 1
                     continue
+                if table == "bots" and _bot_row_with_legacy_defaults(row):
+                    # 旧包缺四列：已补保守默认值，计数提示用户复核
+                    # 试用期与工具限制（信息已在旧包丢失，不假装修复存量）。
+                    report["bots_legacy_defaults"] += 1
                 if _insert_or_ignore(
                     connection, table, _WORKBENCH_TABLES[table], row
                 ):
@@ -3739,7 +4023,7 @@ def import_bundle(*, bundle: Dict[str, Any], passphrase: str) -> Dict[str, Any]:
             400,
             "BUNDLE_CLI_FORMAT",
             "这是命令行导出的 .lhbak 包，不能在这里导入；请在装好贾维斯的电脑上"
-            "用命令行恢复，或回到原来那台电脑，在备份页重新导出一份 JSON 备份包再导入。",
+            "用命令行恢复，或回到原来那台电脑，在备份页重新导出一份 JARVIS 核心数据迁移包（JSON）再导入。",
         )
     try:
         bundle_id = _backup.bundle_id_of(bundle)
@@ -3748,11 +4032,11 @@ def import_bundle(*, bundle: Dict[str, Any], passphrase: str) -> Dict[str, Any]:
 
     if manager.has_import_receipt(bundle_id):
         raise _account_error(
-            409, "ACCOUNT_BACKUP_REPLAYED", "该备份包已被导入，出于安全原因不能重复使用"
+            409, "ACCOUNT_BACKUP_REPLAYED", "该核心数据迁移包已被导入，出于安全原因不能重复使用"
         )
     if _attempts_remaining(bundle_id) <= 0:
         raise _account_error(
-            429, "ACCOUNT_BACKUP_LOCKED", "尝试次数过多，请更换备份包或稍后再试"
+            429, "ACCOUNT_BACKUP_LOCKED", "尝试次数过多，请更换迁移包或稍后再试"
         )
     # 认领只能在"还没有账号树"的全新实例上做。一旦本机已有根账号，任何
     # 成员（甚至匿名）都不能用备份包改写本机账号树 —— 否则子账号可借
@@ -3761,7 +4045,7 @@ def import_bundle(*, bundle: Dict[str, Any], passphrase: str) -> Dict[str, Any]:
     if manager.account_root() is not None:
         raise _account_error(
             409, "ACCOUNT_ALREADY_INITIALIZED",
-            "本机已完成初始化，备份包只能在全新实例上导入，不能覆盖现有数据",
+            "本机已完成初始化，核心数据迁移包只能在全新实例上导入认领，不能覆盖现有数据",
         )
 
     try:
@@ -3873,7 +4157,7 @@ def import_bundle(*, bundle: Dict[str, Any], passphrase: str) -> Dict[str, Any]:
             )
             raise _account_error(
                 507, "ACCOUNT_BACKUP_DISK_FULL",
-                "目标机存储空间不足，导入已中止；清理磁盘后可重试同一备份包",
+                "目标机存储空间不足，导入已中止；清理磁盘后可重试同一迁移包",
             ) from exc
         raise
 
@@ -3957,15 +4241,16 @@ def import_bundle(*, bundle: Dict[str, Any], passphrase: str) -> Dict[str, Any]:
         "kernel_memory": kernel_report,
         "personal_context": profile_report,
         "memory_migrated": migration_report.get("entries", 0),
-        "manifest": payload.get("manifest") or {},
+        "manifest": _manifest_with_disclosure(payload.get("manifest")),
         "token_policy": dict(_TOKEN_POLICY),
         "notice": (
-            "导入完成；本机使用自己的登录签名密钥，其他实例已签发的令牌不能在本机使用。"
+            core_package_disclosure_zh()
+            + "导入完成；本机使用自己的登录签名密钥，其他实例已签发的令牌不能在本机使用。"
             "账号树与成员数据已恢复；员工、目标、知识库、记忆按主键去重，不会产生副本。"
-            "工作台分组、Bot 与企业知识文档也已随包恢复（旧备份没有这两类时不受影响）。"
-            "本机已有账号时不会再接受另一个备份包（避免覆盖现有数据）。"
+            "工作台分组、Bot 与企业知识文档也已随包恢复（旧包没有这两类时不受影响）。"
+            "本机已有账号时不会再接受另一个迁移包（避免覆盖现有数据）。"
             + (
-                "备份里没有模型 Key：模型配置已恢复，但 Key 需要重新填，请到「设置 → 模型与 Key」"
+                "包里没有模型 Key：模型配置已恢复，但 Key 需要重新填，请到「设置 → 模型与 Key」"
                 "把每个模型的 Key 填一次，填好就能正常聊天。"
                 if model_count
                 else ""
@@ -4263,7 +4548,7 @@ def import_bundle_for_account(
             400,
             "BUNDLE_CLI_FORMAT",
             "这是命令行导出的 .lhbak 包，不能在这里导入；请在装好贾维斯的电脑上"
-            "用命令行恢复，或回到原来那台电脑，在备份页重新导出一份 JSON 备份包再导入。",
+            "用命令行恢复，或回到原来那台电脑，在备份页重新导出一份 JARVIS 核心数据迁移包（JSON）再导入。",
         )
     try:
         bundle_id = _backup.bundle_id_of(bundle)
@@ -4272,11 +4557,11 @@ def import_bundle_for_account(
 
     if manager.has_import_receipt(bundle_id):
         raise _account_error(
-            409, "ACCOUNT_BACKUP_REPLAYED", "该备份包已被导入，出于安全原因不能重复使用"
+            409, "ACCOUNT_BACKUP_REPLAYED", "该核心数据迁移包已被导入，出于安全原因不能重复使用"
         )
     if _attempts_remaining(bundle_id) <= 0:
         raise _account_error(
-            429, "ACCOUNT_BACKUP_LOCKED", "尝试次数过多，请更换备份包或稍后再试"
+            429, "ACCOUNT_BACKUP_LOCKED", "尝试次数过多，请更换迁移包或稍后再试"
         )
 
     try:
@@ -4437,7 +4722,7 @@ def import_bundle_for_account(
             )
             raise _account_error(
                 507, "ACCOUNT_BACKUP_DISK_FULL",
-                "目标机存储空间不足，导入已中止；清理磁盘后可重试同一备份包",
+                "目标机存储空间不足，导入已中止；清理磁盘后可重试同一迁移包",
             ) from exc
         raise
 
@@ -4534,10 +4819,11 @@ def import_bundle_for_account(
         "personal_context": profile_report,
         "memory_migrated": migration_report.get("entries", 0),
         "merged": merged_total,
-        "manifest": payload.get("manifest") or {},
+        "manifest": _manifest_with_disclosure(payload.get("manifest")),
         "token_policy": dict(_TOKEN_POLICY),
         "notice": (
-            f"已把你自己的备份合进来：共 {merged_total} 条（记忆 "
+            core_package_disclosure_zh()
+            + f"已把你自己的核心数据合进来：共 {merged_total} 条（记忆 "
             f"{memory_report['imported']} 条、对话 {conversation_report['imported']} 条、"
             f"文件 {file_report['restored']} 个、员工 {employee_report['restored']} 名、"
             f"目标 {goal_report['restored']} 个、知识 {knowledge_report['chunks']} 段、"
@@ -4545,7 +4831,7 @@ def import_bundle_for_account(
             f"企业文档 {enterprise_report['documents']} 篇）。"
             "现场已有的数据一条没动，登录密码也没动；账号树没有变。"
             + (
-                "备份里没有模型 Key：新增的模型配置已恢复，但 Key 需要重新填，"
+                "包里没有模型 Key：新增的模型配置已恢复，但 Key 需要重新填，"
                 "请到「设置 → 模型与 Key」把每个模型的 Key 填一次，填好就能正常聊天。"
                 if model_count
                 else ""

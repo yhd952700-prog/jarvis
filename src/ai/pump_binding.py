@@ -156,13 +156,22 @@ def build_orchestrator_executor(
             or item.get("goal") or ""
         ).strip()
         bot_id = str(item.get("bot_id") or item.get("assignee_id") or "")
-        out = execute_agent_goal(
-            goal_text,
-            bot_id=bot_id,
-            owner_account_id=str(item.get("owner_account_id") or ""),
-            runner=runner,
-            submit_to_queue=False,
-        )
+        # 在途登记：泵执行段不可取消，急停期间触发时显示
+        # 「停止请求中」直到本段结束（新条目已被 governance gate 延后）。
+        from src.ai.governance_control import track_inflight
+
+        with track_inflight(
+            "resident_pump",
+            str(item.get("goal_id") or item.get("id") or ""),
+            cancellable=False,
+        ):
+            out = execute_agent_goal(
+                goal_text,
+                bot_id=bot_id,
+                owner_account_id=str(item.get("owner_account_id") or ""),
+                runner=runner,
+                submit_to_queue=False,
+            )
         status = out.get("status")
         usage_total = (out.get("aggregate") or {}).get("usage_total") or {}
         return {

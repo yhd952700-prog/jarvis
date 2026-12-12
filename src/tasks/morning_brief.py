@@ -568,7 +568,8 @@ async def execute_morning_brief(scheduler: Any, **payload: Any) -> Dict[str, Any
         },
     )
     next_run_at = next_morning_brief_run(scheduler.now())
-    scheduler.enqueue(
+    # 自调度入队走工作线程（Wave 4 P1(a)），不用同步 enqueue 堵事件循环。
+    await scheduler.enqueue_async(
         MORNING_BRIEF_JOB,
         run_at=next_run_at,
         job_key=morning_brief_job_key(next_run_at),

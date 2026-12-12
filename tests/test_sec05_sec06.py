@@ -545,7 +545,11 @@ class TestAuthenticationFlow:
             secret_key="test-secret",
         )
 
-        pair = handler.create_token_pair(subject="user-789", scopes=["memory:read"])
+        pair = handler.create_token_pair(
+            subject="user-789",
+            scopes=["memory:read"],
+            metadata={"kind": "human"},
+        )
 
         new_pair = handler.refresh_access_token(pair["refresh_token"])
         assert new_pair["access_token"] != pair["access_token"]

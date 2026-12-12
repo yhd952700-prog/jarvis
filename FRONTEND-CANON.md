@@ -54,6 +54,189 @@
 
 ## 4. dist 变更账（护栏 4 留痕）
 
+### 2026-12-11 · Jarvis V1.0 封版收尾合线准备 · A+B 统一重建重签
+
+- **来源**：合线克隆 `YHD-s3-v1-closeout-merge`，分支 `jarvis-v1-closeout-merge`，基底整合分支 `jarvis-step2-wave4` HEAD `805cc43d`；依次合并 A 核心数据迁移包 `eba8a012`（快进）与 B 急停七项 `77484c4b`（Hughes 2026-12-11 20:08/20:09 PST 三项裁定），并提交 `docs/STRATEGY-MATRIX-POLICY.md`（R0–R3 口径定版，引擎未实现）。
+- **变更**：双候选哈希 dist rename/rename 冲突按铁律丢弃，源码/theme 语义合并（`GovernancePage.tsx`、`console/theme/jarvis-i18n.js` 双线条目齐全，node --check 通过）；统一重建一次（`console-src/scripts/stage.mjs` cwd console-src/ + rsync promote 排除 console-contract.json）；sw.js VERSION=V1CLOSEOUT-MERGE-20261211、预缓存 41 assets 与真实产物对齐，node --check 通过。
+- **签章**：build_stamp 重签（69 文件，指纹 `c91807e6b77f3659ad6cb1b81a2d136ed7b02f9d13b844195b1bef70e8b946d0`，A `e6d1bc74…`/B `0e755e41…` 双候选指纹作废）；`api_contract=1`、`frontend_version=0.6.0-a3` 沿用。
+- **时态**：候选报主线独立复核，授权前不合入整合分支；重建主树合入须 Hughes 单独批准，正式发布等 Hughes 最终验收。
+
+### 2026-12-11 · Jarvis V1.0 封版收尾 A 线 · 核心数据迁移包文案与例外披露
+
+- **来源**：V1.0 封版收尾 A 线克隆 `YHD-s3-v1-closeout-a`，分支 `jarvis-v1-closeout-a`，基底整合分支 `jarvis-step2-wave4` HEAD `805cc43d`（Hughes 2026-12-11 20:08 PST 裁定：统一称 JARVIS 核心数据迁移包 / Core Data Migration Package）。
+- **变更**：`console-src/src/pages/Backup.tsx` 导出按钮/确认弹窗改核心数据迁移包口径，弹窗用户可见披露 13 类 store 整类例外 + 表级漏项 + V2.0 前归属过滤审计；`MyData.tsx`/`E6Settings.tsx` 去全量宣称改人可读归档口径；`console/theme/jarvis-i18n.js` DICT 同步 3 条。经 `console-src/scripts/stage.mjs`（cwd console-src/）重建 + rsync promote（排除 console-contract.json）；sw.js VERSION=V1CLOSEOUT-A-20261211、预缓存 41 assets 与真实产物对齐，node --check 通过。
+- **签章**：随变更重签（69 文件，指纹 `e6d1bc7436e96c582aee02fa85955b6c5aa94f882c3c5b583b7835da8d4d872b`，原 `e06a1ffa…`）；`api_contract=1`、`frontend_version=0.6.0-a3` 沿用原值，只刷新指纹/文件数/`built_at`。
+- **验证**：见 V1 CLOSEOUT A JOURNAL/期末报告（六门禁/目标回归/运行时抽验；未验证项如实登记，不写 PASS）。
+### 2026-12-11 · FULLMARKS V1 Closeout B · 急停七项文案如实化
+
+- **来源**：克隆 `YHD-s3-v1-closeout-b-estop`，分支 `jarvis-v1-closeout-b-estop`，基底整合分支 `jarvis-step2-wave4` HEAD `805cc43d`；候选报主线独立复核，授权前不合入整合分支。
+- **变更**：`console-src/src/pages/GovernancePage.tsx` 急停状态三态如实显示（停止请求中/已急停/运行中，含在途未确认数）、未接入执行面不受急停闸保护明示，删除「全部助手与任务都停着/全部停下」超覆盖宣称；`console/theme/jarvis-i18n.js` DICT +4 条、PATTERNS +1 条（node --check 通过）。经 `console-src/scripts/stage.mjs`（cwd console-src/）重建 + rsync promote（排除 console-contract.json）+ build_stamp 重签；sw.js VERSION=W6-20261211-estop、预缓存 41 assets 与真实产物对齐，node --check 通过。
+
+### 2026-12-11 · FULLMARKS Step2 Wave 6 合线准备 · 三线统一重建重签
+
+- **来源**：Wave 6 合线准备克隆 `YHD-s3-step2-wave6-merge`，分支 `jarvis-w6-merge`，基底 Wave 5 合线准备尖 `b430b4e4`；按 A（E10 `472cd323`）→ B（E24 `2ade45d3`）→ D（挂账补测 `f97a5dea`）顺序保留历史合并，C 线 E27 无提交不合。候选分支经主线独立复核后已合入整合分支 `jarvis-step2-wave4`（Wave 6 合线点 `33a499b5`，其后 449+E24 两修复合入，整合分支 HEAD 现 `bdfb4475`；控制台指纹未变）。
+- **变更**：A 线无 console 改动；B 线新增品牌 `favicon.svg`（`console-src/public/` + `console/`，stage.mjs 拷贝清单同步）；D 线 Routines 500 回执常驻 + Workbench 打开电脑 hash 大小写修复（见下条 D 线条目）。合并冲突仅 `console/console-contract.json` 一处，按铁律丢弃取 HEAD 版；随后 `console-src/scripts/stage.mjs`（cwd console-src/）统一重建 + rsync promote（排除 console-contract.json）+ build_stamp 重签一次，绝不手工合并哈希资产。重建产物与合并树逐文件一致（哈希名与 D 线构建相同），sw.js VERSION=W6-20261211、预缓存 41 assets 与真实产物对齐，node --check 通过。
+- **签章**：随变更重签（69 文件，指纹 `e06a1ffabb928ffa3254a09f193076114afd57cadeef7dd4bf7e04b5caf3451b`）；`api_contract=1`、`frontend_version=0.6.0-a3` 沿用原值，只刷新指纹/文件数/`built_at`。
+- **验证**：见 Wave 6 合线准备报告（六门禁/目标回归/运行时抽验；497/498/500 已闭环；449 后经根因修复 be4867a0 真实轮次验证通过并合入整合分支，未验证项如实登记，不写 PASS）。
+
+### 2026-12-11 · FULLMARKS Step2 Wave 6 D 线挂账补测 · 500 回执 + 打开电脑 hash 修复
+
+- **来源**：Wave 6 D 线克隆 `YHD-s3-step2-wave6-retest`，分支 `jarvis-w6-retest`，基底 Wave 5 合线准备尖 `b430b4e4`。497/498 DOM 定性为脚本断言范围/行 locator 歧义（列表过滤正确，整页 inner_text 被月历与串联选项污染），无产品改动；500 与 Workbench hash 为产品缺陷。
+- **变更**：① `console-src/src/pages/Routines.tsx` runNow 去掉 setMsg 后立即 `location.reload()`，手动运行回执常驻 status（此前回执从未可见，诊断探针 75 次轮询实证）；② `console-src/src/pages/Workbench.tsx`「打开电脑」hash `#/p/computers` 改 `#/p/Computers`（路由 id 大小写敏感，小写实测「页面不存在」）。经 `console-src/scripts/stage.mjs`（cwd console-src/）重建 + rsync promote（排除 console-contract.json）；sw.js VERSION=W6-20261211、预缓存清单刷新为本次构建真实产物（41 assets），node --check 通过。无新用户可见字符串，无 i18n DICT 变更。
+- **签章**：随变更重签（68 文件，指纹 `9ceba4e25e6a7f7f86a2b2802a2d3d5dde4b7237d7789c9642274d850d86a88d`，原 `91354576…`）；`api_contract=1`、`frontend_version=0.6.0-a3` 沿用原值，只刷新指纹/文件数/`built_at`。
+- **验证**：见 Wave 6 D 线 JOURNAL 与期末报告（诊断探针 DOM 定性 + 修复后实跑重验；485/486/488/493/494 白名单阻塞、449 结果如实登记，未验证项不写 PASS）。
+
+### 2026-12-11 · FULLMARKS Step2 Wave 5 合线准备 · 五线统一重建重签
+
+- **来源**：Wave 5 合线准备克隆 `YHD-s3-step2-wave5-merge`，分支 `jarvis-w5-merge`，基底 Wave 4 整合尖 `71eed5a5`；按 D（security 3e80c7d9）→ C（platform 7cc8c092）→ A1（e6a f09fab3b）→ A2（e6b aa3a70a3）→ B（frontend 1abea4e9）顺序保留历史合并。候选分支，未合入 `jarvis-step2-wave4`，合线前报主线独立复核。
+- **变更**：各线哈希 dist/contract/tsbuildinfo 冲突一律丢弃不手工合并；合并树源码经 `console-src/scripts/stage.mjs` 统一重建 + rsync promote（排除 console-contract.json）；sw.js VERSION=W5-20261211、预缓存清单刷新为本次构建真实产物（41 assets）。源码冲突语义合并：App.tsx 保留 A2 GlobalSearch/字体族 + B setSessionLocked/AUTH_EXPIRED_EVENT；openapi.yaml 保留 D/C 两线 schema 并集（以合并树实测为准）；本节各线条目全部保留；A2 GlobalSearch 常驻条新串补入 i18n DICT（合线语义补齐）。
+- **签章**：随变更重签（68 文件，指纹 `91354576ffc3235ba4373537cdf82d588311a09689bf7b6b86cf375cbbac09ce`）；`api_contract=1`、`frontend_version=0.6.0-a3` 沿用原值，只刷新指纹/文件数/`built_at`。
+- **验证**：见 Wave 5 合线准备报告（六门禁/目标回归/8976 运行时抽验；497/498/500 与 449 继续挂账，未验证项如实登记，不写 PASS）。
+
+### 2026-12-11 · FULLMARKS Step2 Wave 5 C 线 · E18 tokens 单一来源 + E20 反馈与支持页
+
+- **来源**：Wave 5 C 线（工作克隆 `YHD-s3-step2-wave5-platform`，分支 `jarvis-w5-platform`，基底 Wave 4 整合尖 `71eed5a5`）。
+- **变更**：① E18 `console-src/src/styles/tokens.css` 改为由 `scripts/generate_design_tokens.py` 从 `design/tokens.json` 生成（token 值与 Wave 3 定版逐项一致，仅注释头与排序变化）；② E20 新增 `console-src/src/pages/Support.tsx`（反馈提交 → 工单生成、工单列表、关闭工单，接 `/v1/support/*`），`registry.ts` 注册 `Support`；`console/theme/jarvis-i18n.js` DICT +8 条。经 `console-src/scripts/stage.mjs` 重建 + rsync promote（排除 console-contract.json）；sw.js 预缓存清单刷新为本次构建真实产物（41 assets）。
+- **签章**：随变更重签（68 文件，指纹 `3f428ff280e98f46cdaceb45eaee71cbfb589df7bb9e8b8881d4d9a08bc4e9c4`，原 `7dc60f6a…`）；`api_contract=1`、`frontend_version=0.6.0-a3` 沿用原值，只刷新指纹/文件数/`built_at`。文件数 67 → 68（新增 Support chunk）。
+- **验证**：见 Wave 5 C 线 JOURNAL 与期末报告（六门禁 + 真实网关 8974 运行时验证；未验证项如实登记，不写 PASS）。
+### 2026-12-11 · FULLMARKS Step2 Wave 5 A1 线 E6 子批 2（526–550）
+
+- **来源**：同子批 1 线，基底子批 1 提交 db0737d8。
+- **变更**：VaultSection.tsx（搜索/分类/锁定/掩码导出/生成强密码/强度/自动填充）；Usage.tsx（曲线/日报/预测/对比/导出 CSV+JSON/免费额度与充值明示未接入/账单历史/发票说明/成本分摊/省钱报告）；后端 vault status/lock/unlock/generate-password/strength/export + q 搜索、usage report 端点。stage 重建 + assets/index 定点 promote，sw 预缓存刷新。
+- **签章**：随变更重签（见 console-contract.json）。
+- **验证**：见 JOURNAL/期末报告。
+
+
+### 2026-12-11 · FULLMARKS Step2 Wave 5 A1 线 E6 子批 1（501–525）
+
+- **来源**：Wave 5 A1 线（克隆 YHD-s3-step2-wave5-e6a，分支 jarvis-w5-e6a，基底 71eed5a5，指纹 7dc60f6a…）；例行程序 501–510 + 技能商店 511–525。
+- **变更**：Routines.tsx（跳过下一次/删除/分享+导入/条件/串联/通知/静默/花费显示）；CapabilityCenter.tsx（搜索/分类/我的技能/排行榜/作者/权限/评分评论/试用核对/卸载/花费未知价明示）；后端 routines e6_json + skip-next/share/import-share、skills rating 端点。经 stage.mjs 重建，assets+index.html promote（配额下 png/theme 未重写、原样保留），sw.js 预缓存清单刷新。
+- **签章**：随变更重签（见 console-contract.json）；api_contract/frontend_version 沿用。
+- **验证**：见 WAVE5-E6A JOURNAL/期末报告（门禁与 Playwright 实测后补记）。
+### 2026-12-11 · FULLMARKS Step2 Wave 5 A2 线 E6 子批 2（576–600）
+
+- **来源**：Wave 5 A2 线 E6 子批 2（同克隆/分支，基底子批 1 提交 `85bb69e5`）；搜索与任务 25 项（路线图第十四批短名口径）。
+- **变更**：`console-src/src/components/GlobalSearch.tsx` 新建并挂入 App（576 常驻搜索框、577 建议、578 来源筛选、579 历史、580 收藏、581 高级/精确匹配、582 预览、583 跳转、584 Ctrl/⌘ 快捷键、585 搜索不到空态；后端 bots/sessions/files/memory 四路搜索）；`pages/TasksE6.tsx` 新建，registry 的 TasksAudit 入口改指它（586 日历、587 筛选、588 排序、589 详情、590 进度条、591 取消、592 重试、593 优先级仅本机、594 截止仅本机、595 提醒发控制台通知、596 分配、597 历史、598 统计、599 搜索、600 CSV/JSON 导出；底部保留审计摘要）；`styles.css` 搜索/日历/进度条样式。经 stage.mjs 重建 + rsync promote（排除 console-contract.json）。
+- **签章**：随变更重签（67 文件，指纹 `f3e798bb9cba82c2b459f981a822bedd68ee740c3305d44b8cd857c7a8afa6b4`，原子批 1 `08c32853…`）；`api_contract=1`、`frontend_version=0.6.0-a3` 沿用。
+- **验证**：护栏 5/5、OpenAPI 753 paths 0/0、i18n 0/0/0、对比度 27/27、tsc 0 错、npm test 6 pass、pytest 16 passed（E6 通知 2 + 任务台账 14）；Playwright `scripts/e6b_check.py s2`（8972 真实网关，种子任务直插台账 sqlite、余皆真实 API/UI）31/31 PASS、零 pageerror，报告 `FULLMARKS-w5-e6b-s2-report.json`。
+
+### 2026-12-11 · FULLMARKS Step2 Wave 5 A2 线 E6 子批 1（551–575）
+
+- **来源**：Wave 5 A2 线 E6 子批 1（工作克隆 `YHD-s3-step2-wave5-e6b`，分支 `jarvis-w5-e6b`，基底 Wave 4 整合 `71eed5a5`）；账号/设置/通知 25 项（路线图第十四批短名口径）。
+- **变更**：`console-src/src/lib/e6store.ts` 新建（仅本机偏好：日期格式/字体族/快捷键/通知声音/邮箱/反馈/搜索历史收藏/任务标注）；`pages/E6Settings.tsx` 新建并挂入 Settings（551 账号入口、556 通知设置、557 日期格式、558 时区指引、559 字体、560 快捷键、561 数据、562 隐私、563 关于、564 检查更新指引、565 反馈仅本机）；`pages/MyAccountSecurity.tsx` 重写（552 自助改密、553 TOTP 状态/设置确认/关闭/备用码、554 登录设备=当前会话+登录审计、555 退出登录/全部设备）；`pages/Notifications.tsx` 重写（566 列表、567 已读、568 删除、569 全部已读、570 筛选+搜索、571 声音、572 免打扰、573 浏览器通知许可、574 邮件未接入明示、575 记录导出）；后端 `src/gateway/a2a.py` 新增通知删除/全部已读端点 + openapi.yaml 登记；`App.tsx` 应用字体族。经 `console-src/scripts/stage.mjs` 重建 + rsync promote（排除 console-contract.json）。
+- **签章**：随变更重签（67 文件，指纹 `08c328532cd7a501f667da5d22d65246787df05ee65fcc06e4129708def297a8`，原 `7dc60f6a…`）；`api_contract=1`、`frontend_version=0.6.0-a3` 沿用。
+- **验证**：护栏 5/5、OpenAPI 753 paths 0 幽灵/0 缺失、i18n 0/0/0、对比度 27/27、tsc 0 错、npm test 6 pass、后端单测 `tests/test_e6_notifications.py` 2 passed；Playwright `scripts/e6b_check.py s1`（8972 真实网关）27/27 PASS、零 pageerror，报告 `FULLMARKS-w5-e6b-s1-report.json`。
+### 2026-12-11 · FULLMARKS Step2 Wave 5 B 线 · P2(a) 自动刷新（W4M-9）+ P2(e)② 未来舞台重叠
+
+- **来源**：Wave 5 B 线（工作克隆 `YHD-s3-step2-wave5-frontend`，分支 `jarvis-w5-frontend`，基底 Wave 4 整合尖 `71eed5a5`）；P2(a) 按主线裁定 W4M-9 五问，P2(e)② 宽度方案本线选定（舞台右移 + 窄桌面缩列 + 小桌面藏舞台）。
+- **变更**：① P2(a)：`console-src/src/auth.ts` 新增 `authFetch`/`refreshSession`——401 后单飞刷新一次、原请求重试一次，无到期前定时器；成功静默，网关拒绝刷新清会话派发 `jarvis:auth-expired` 回登录，网络层失败不清会话下次再试；离席锁定时绝不刷新（锁标志与 `jarvis:session-locked`/App 锁状态同步，解锁清位）；记住我（localStorage）与仅本标签页（sessionStorage）同等续期、回写保持原存储类型，登录页新增记住我勾选（默认勾选），解锁回写不再升级仅本标签页会话；`loadSession` 在 access 过期但 refresh 有效时保留会话。`api.ts`/`lib/api.ts`/`apiFaces.ts` 与 9 个直连 fetch 文件全走 `authFetch`（例外：登出、`/v1/ready` 无鉴权探针）。② P2(e)②：`console/theme/jarvis-future-theme.css` 舞台 `left:366px→658px`（聊天列右缘 644+14，1440×900 交叠 24339px²→0），1100–1400px 窄桌面带 rail 240/聊天列 252+320/舞台与 strip left 586，1100–1199px 藏舞台；`api.ts` 主题切换存储值变化时 reload（classic 重载后切未来须重载才建舞台/#jf-tabs 的关联缺陷），`getTheme` 默认 future 与 overlay 一致。经 `console-src/scripts/stage.mjs` 重建 + rsync promote（排除 console-contract.json）；sw.js VERSION=W5-20261211、预缓存清单刷新为本次构建真实产物（40 资产）。
+- **签章**：随变更重签（67 文件，指纹 `ec2fbb0c8d698c660ace79e4a5e08ed29b4ea955c5e70183893a14a64991f2ac`，原 Wave 4 合线 `7dc60f6abe3f66ca6f5f82c9a26645e854251c6af85e3eabee54b1ed1a5f14b4`）；`api_contract=1`、`frontend_version=0.6.0-a3` 沿用原值，只刷新指纹/`built_at`（2026-12-11T12:41:56Z）。文件数 67 不变。
+- **验证**：护栏 5/5（canon/reachability/fingerprint/dom/copy）；tsc --noEmit 0 错；`tests/w5_auth_refresh.test.mjs` 真执行 auth.ts 11/11；`tests/test_w5_frontend_p2.py` 7/7；主题 JS `node --check` 通过。运行时探针（8973 真实网关：刷新全场景 + 几何两态/重载/选 Bot/窄视口 + 截图）见 Wave 5 B 线 JOURNAL 与证据归档。
+
+### 2026-12-10 · FULLMARKS Step2 Wave 4 C 线 · E17 多用户控制台（成员/权限/共享线程）
+
+- **来源**：Wave 4 C 线 E17（工作克隆 `YHD-s3-step2-wave4-platform`，分支 `jarvis-w4-platform`，基底 Wave 3 合线尖 `aaac423b`）；后端成员/权限/共享线程已在，接线真实前端。
+- **变更**：`console-src/src/pages/Members.tsx` 重写（`GET /v1/accounts` 真实成员表：principal / status / permissions / created_at，链到权限页与共享线程）；`MembersPermissions.tsx` 重写（成员选择 + 当前权限 + `GET /v1/accounts/roles` 的 scopes 复选 + 角色预设参照，保存按 grant/revoke 差量调 `PATCH /v1/accounts/{principal}/permissions`）；`SharedThreads.tsx` 新建（包既有 `SharedThread` 组件）；`registry.ts` 注册 `SharedThreads`；`console/theme/jarvis-i18n.js` DICT +8 条（Save permissions / No direct members yet / Current permissions / Role presets / No permission changes needed / Pick a member first / New member / View roles）。经 `console-src/scripts/stage.mjs` 重建 + rsync promote（排除 console-contract.json）。
+- **签章**：随变更重签（66 文件，指纹 `36fef4bb00758a2f6af818f753496cab8daa46d224e46b72e2f5c3fde1239af9`，原 `2eaf65b4591d02c2…`）；`api_contract=1`、`frontend_version=0.6.0-a3` 沿用原值，只刷新指纹/文件数/`built_at`（2026-12-10T12:27:33Z）。文件数 64 → 66（新增 Members / MembersPermissions / SharedThreads 三个 chunk）。注：首签指纹 `ca045004…` 后，Playwright 复核发现 Members.tsx「新建成员」错指根注册端点（`/v1/accounts/register`，已初始化时 409），已改为真正成员创建端点 `POST /v1/accounts`（principal + display_name + role，返回一次性激活码）并重建重签为本指纹。
+- **验证**：护栏 5/5、OpenAPI 验证（751 paths，0 ghosts / 0 missing；新增 `/v1/offline/*`、`/v1/external-plugins/*` 路由已进 openapi.yaml）、i18n 覆盖 0/0/0、对比度 27/27、tsc --noEmit 0 错、npm test 6 pass；`scripts/e17_members_check.py` Playwright PASS（成员空态 → 建成员后表行可见 → 权限 UI 授予后重载仍在 → 共享话题 UI 创建后列表与详情均可见，报告 `FULLMARKS-w4-e17-report.json`）。
+### 2026-12-10 · FULLMARKS Step2 Wave 4 B 线 E5 子批 1（401–425）+ walk7 四 FAIL 根因修
+
+- **来源**：Wave 4 B 线 E5 子批 1（工作克隆 `YHD-s3-step2-wave4-e5`，分支 `jarvis-w4-e5`，基底 Wave 3 合线尖 `aaac423b`）；上一任执行员因运行环境重启中断，子批 1 未提交；接替后先复核 walk2–walk7 日志与工作树，再修 walk7 四 FAIL 后重建重签。
+- **变更**：① `console-src/src/pages/Workbench.tsx`：E5 子批 1（401–425）侧栏与消息区（搜索/宽度记忆/颜色/头像换图/在线状态/未读数/拖拽换组/分组改名/颜色/折叠全部/新建分组/隐藏/置底/快捷键/通知点/滚动定位/排序/新建入口常驻/收起动画/双击重命名/时间戳/复制/删除未接入/编辑未接入/收藏）+ 新 `console-src/src/lib/e5store.ts`（`jarvis.e5.v1` 本机持久化，UI 明示仅本机）；walk7 根因修：`loadBots` 瞬时失败绝不清空侧栏（保持旧列表与旧未读角标，3 秒后重试一次）、`copyMsg` 先变“已复制”态再写剪贴板（剪贴板权限挂起不卡 UI）、搜索谓词抽为 `matchQ` 并覆盖最近使用/置顶对话/已隐藏/置底/已归档五处辅助区段（此前只主列表过滤，辅助区段漏 Bot 名）。② `console/theme/jarvis-i18n.js` DICT +39 条（子批 1 新串 36 + 漏补 3：取消置底（仅本机）/置底到侧栏底部（仅本机）/收藏仅保存在本机）；`console-src/src/styles.css`：E5 侧栏样式（拖拽条/暖白与冰川蓝底色/未读角标/在线文字/分组颜色点/置底区/改名行）+ 侧栏 `transition: width .25s`。经 `console-src/scripts/stage.mjs` 重建 + rsync promote（排除 console-contract.json）；sw.js 预缓存清单刷新为本次构建真实产物。
+- **签章**：随变更重签（64 文件，指纹 `321edb5d5c041100d5660737f9c9369acbff089eb1b4736749bd112e61e24c5c`，原 Wave 3 `2eaf65b4591d02c2…`）；`api_contract=1`、`frontend_version=0.6.0-a3` 沿用原值，只刷新指纹/文件数/`built_at`（2026-12-10T14:58:12Z）。文件数 64 不变。
+- **验证**：护栏 5/5、OpenAPI 验证（见 `w4-frontend-openapi-e5s1h2.log`）、i18n 覆盖 0/0/0、对比度 27/27、tsc --noEmit 0 错、npm test 通过；Playwright 子批 1 走查 walk8（`w4-e5s1-walk8.log`）54 PASS / 0 FAIL / 零 pageerror，子批 1 已提交 `ea86acc3`；根因复现脚本 `w4-tools/w4-debug-406-425.py`（`w4-debug-406-425.log`）：406 角标在隔离复现中出现（2 处：最近使用 + 主列表）、425 收藏即时与重选后均在、422 已复制态 0–1200ms 在位、401 在 bots 未加载完成时曾见空态（佐证 loadBots 失败即清空是 walk7 401/406 的共同根因）。
+
+### 2026-12-10 · FULLMARKS Step2 Wave 4 B 线 E5 子批 2（426–450）
+
+- **来源**：Wave 4 B 线 E5 子批 2（工作克隆 `YHD-s3-step2-wave4-e5`，分支 `jarvis-w4-e5`，基底子批 1 提交 `ea86acc3`）；聊天区与详情面板打磨 25 项。
+- **变更**：① `console-src/src/pages/Workbench.tsx`：聊天区（426 对话置顶消息/427 对话备注/428 对话归档/429 对话分享/430 对话打印/431 输入框放大/432 输入框字数/433 换行发消息/434 输入框提示/435 表情回应/436 消息翻译未接入/437 消息朗读/438 代码块复制/439 表格导出/440 图片放大/441 图片下载/442 文件预览/443 链接预览/444 语音消息未接入/445 视频消息未接入）+ 详情面板（446 画像编辑走 PATCH/447 简介只读/448 创建时间/449 任务数与 451 平均花费走 GET /v1/a2a/usage/bot/{id}/450 成功率按例行程序最近运行成功占比/452 最近活跃取 last_message/453 详情页标签/454 技能列表/456 电脑状态已有/457 打开电脑跳转/458 声音设置读后端 + 阈值 PUT + 本机音量/459 语言设置链入设置页/460 问候语已有/461 回复长度提示词方式/462 记忆开关提示词方式/463 记忆清理走 DELETE 端点/464 Bot 停用仅本机/465 Bot 删除已有）。② `console/theme/jarvis-i18n.js` DICT +110 条、PATTERNS +5（成功率/删标签/朗读失败/输入框提示/预览失败）；`scripts/i18n_coverage.py` DYNAMIC_PATTERNS +6。③ `console-src/src/styles.css`：代码块/置顶区/备注面板/放大输入框/停用置灰/图片放大与文件预览弹窗/打印时隐藏聊天头。经 `console-src/scripts/stage.mjs` 重建 + rsync promote（排除 console-contract.json）；sw.js 预缓存清单刷新为本次构建真实产物。
+- **签章**：随变更重签（64 文件，指纹 `f5d7e4459ab4b1876ba25205aeb46e3d9fddb67c3d77129a31a674b599e23ee5`，原子批 1 `321edb5d5c041100d5660737f9c9369acbff089eb1b4736749bd112e61e24c5c`）；`api_contract=1`、`frontend_version=0.6.0-a3` 沿用原值，只刷新指纹/`built_at`（2026-12-10T15:21:04Z）。文件数 64 不变。
+- **验证**：护栏 5/5、OpenAPI 验证（见 `w4-frontend-openapi-e5s2.log`）、i18n 覆盖 0/0/0、对比度 27/27、tsc --noEmit 0 错、npm test 通过；Playwright 子批 2 走查 walk8（`w4-e5s2-walk8.log`）73 PASS / 3 FAIL（RESULT: FAIL；3 项均为轮次依赖未验证——前置等模型回复、437 朗读无 bot 消息可读、449 用量接口 calls=0，根因见 NOTES walk8 终盘节；裁定 W4M-3 附条件接受为子批 2 提交依据）。
+
+### 2026-12-10 · FULLMARKS Step2 Wave 4 B 线 E5 子批 2 附件芯片丢失修复（440–442）
+
+- **来源**：Wave 4 B 线 E5 子批 2 续接执行员纯代码定性：walk1 第 4 跑 440/441/442 FAIL 的代码复核——`sendNow` 乐观消息确带 attachment、`attChip` 渲染无误，芯片消失的唯一页内路径是 `loadHistory(0)` 整表替换后 `mapHistory` 丢 attachment（服务端历史行只有 role/content/created_at，无附件字段；迟到/重试的 loadHistory(0) 在网关 degraded 时可落在发送后 1.5s 窗内，另切 Bot/刷新亦丢芯片）。修法见下。
+- **变更**：① `console-src/src/lib/e5store.ts`：新增 `msgAtts`/`setMsgAtt`（附件 {name,path} 按会话存本机，键 = msgKey(乐观消息文本)，沿用 `jarvis.e5.v1` 仅本机口径）。② `console-src/src/pages/Workbench.tsx`：`sendNow` 发送时存附件元数据；新增 `stripAttSuffix`（剥离服务端文本尾部附件后缀行，正则用 Unicode 转义以避开 i18n 静态串检查）/`rehydrateAtts`（loadHistory 后按剥离后缀的消息键回填）/`mergePrevAtts`（整表替换时与内存中乐观消息合并）；`loadHistory` offset 0 与加载更早两分支均回填；`recoverInflight` 中断恢复补回的 user 消息亦带回附件。无新增 UI 字符串。
+- **签章**：随变更重签（64 文件，指纹 `5fc99457f0e8cb5d082ced3cfb29672592e47b645853d94486da30b48fb4d4bd`，原子批 2 `f5d7e4459ab4b1876ba25205aeb46e3d9fddb67c3d77129a31a674b599e23ee5`）；`api_contract=1`、`frontend_version=0.6.0-a3` 沿用原值，只刷新指纹/`built_at`（2026-12-10T17:29:54Z）。文件数 64 不变。
+- **验证**：护栏 5/5、OpenAPI 验证（见 `w4-frontend-openapi-e5s2f.log`，742 paths 0 幽灵/0 缺失）、i18n 覆盖 0/0/0、对比度 27/27、tsc --noEmit 0 错、npm test 通过；Playwright 子批 2 走查 walk2 待跑（先附件隔离复现 `w4-tools/w4-e5s2-attach-debug2.py`，再全量 `w4-tools/w4-e5s2-playwright.py`）。
+
+### 2026-12-10 · FULLMARKS Step2 Wave 4 B 线 E5 子批 2 续修（recoverInflight 同条判定剥附件后缀）
+
+- **来源**：walk2 第 2 跑 54 PASS / 9 FAIL 的代码复核——`recoverInflight` 的同条判定直接比较服务端正文与在途文本，附件消息的服务端正文多一行附件后缀（sendNow 只把后缀发给服务端，乐观文本无后缀），比较恒为假，导致 loadHistory(0) 后重复补一条 user 消息并误贴「上一条回复中断」提示。修法见下。442 预览按钮缺失本身未由此解释，walk3 诊断待定。
+- **变更**：`console-src/src/pages/Workbench.tsx`：`recoverInflight` 同条判定先 `stripAttSuffix` 再比较（相等或任一包含即同条），附空串 guard；注释同步说明后缀情形。无新增 UI 字符串。另走查脚本 `w4-tools/w4-e5s2-playwright.py` 加固：`bot_id()` 三次重试 + aid/usage 原始值打印、440/442 失败时 dump（composer 文本/末条 HTML/本机附件表/在途记录）、458 保存失败重试一次并记 profileMsg、463 记忆 POST 原始响应打印、457 回工作台后 Bot 行轮询 120s（walk2 行 476 在 load 9.17 下 30s 超时崩溃）。
+- **签章**：随变更重签（64 文件，指纹 `c3b6d39af828b830f417b876affdd0527bec64c604f4fbd7a217cfea472b4c0e`，原 e5s2f `5fc99457f0e8cb5d082ced3cfb29672592e47b645853d94486da30b48fb4d4bd`）；`api_contract=1`、`frontend_version=0.6.0-a3` 沿用原值，只刷新指纹/`built_at`（2026-12-10T18:56:08Z）。文件数 64 不变。
+- **验证**：护栏 5/5、OpenAPI 验证（见 `w4-frontend-openapi-e5s2g.log`，742 paths 0 幽灵/0 缺失）、i18n 覆盖 0/0/0、对比度 27/27、tsc --noEmit 0 错、npm test 通过；Playwright 子批 2 走查 walk3 待跑（脚本 `w4-tools/w4-e5s2-playwright.py` 已加固）。
+
+### 2026-12-10 · FULLMARKS Step2 Wave 4 B 线 E5 子批 2 续修二（loadDetail 拉取加固）
+
+- **来源**：walk3 探针结论——PUT /v1/voice/settings、GET 记忆列表、GET 文件下载三端点直调全部 200（探针网关 8961，数据目录为 walk3 副本）；walk3 的 458/463 列表/442 弹窗三 FAIL 均非后端缺口。剩余产品侧脆弱点：`loadDetail` 四路拉取均用无超时 `api()`，单次失败即清空（记忆 `setMemory([])`、语音 `setVoiceSettings(null)`），高负载下一次瞬时失败即空白列表/选择框消失（walk7 loadBots 同类已修）。
+- **变更**：`console-src/src/pages/Workbench.tsx`：`loadDetail` 的记忆 GET 与语音设置 GET 改走 `apiTransient`（45s 超时、3 次、5s 退避、只重试 503/502/504/429/网络失败）；最终失败时不清空/不置空，保持旧值、下次选 Bot 再拉。无新增 UI 字符串。另走查脚本 `w4-tools/w4-e5s2-playwright.py` 加固：`check()` 打印包 try 且每行追记 `/tmp/w4-e5s2-walk-backup.log`（配额风暴致日志写失败不再杀死走查）、442 弹窗失败 dump 弹窗文本、458 诊断改抓声音设置段落。
+- **签章**：随变更重签（64 文件，指纹 `2c95a1426c63b6704872cb9cc4c4db4028029b26fd0a2facd9ee99112335aa93`，原 e5s2g `c3b6d39af828b830f417b876affdd0527bec64c604f4fbd7a217cfea472b4c0e`）；`api_contract=1`、`frontend_version=0.6.0-a3` 沿用原值，只刷新指纹/`built_at`（2026-12-10T19:21:50Z）。文件数 64 不变。
+- **验证**：护栏 5/5、OpenAPI 验证（见 `w4-frontend-openapi-e5s2h.log`，742 paths 0 幽灵/0 缺失）、i18n 覆盖 0/0/0、对比度 27/27、tsc --noEmit 0 错、npm test 通过；Playwright 子批 2 走查 walk4 待跑。
+
+### 2026-12-10 · FULLMARKS Step2 Wave 4 B 线 E5 子批 2 续修三（上传超时重试 + 语音 PUT 超时 + 侧栏取列表超时）
+
+- **来源**：walk4 诊断定性——442 文本上传 30s 轮询未出芯片且本机附件表只有图片条目、末条消息无芯片，证实是上传 POST 在负载下挂起超 30s（无超时无重试，静默无芯片，消息按无附件发出）；458 两次 PUT 均未见成功回执且 profileMsg 为空（挂起而非报错）；457 回工作台后 Bot 行 120s 未出（loadBots 的无超时 GET 挂起即永不重试，侧栏永久空白）。
+- **变更**：`console-src/src/pages/Workbench.tsx`：① `uploadAttach` 加 30s 超时（`AbortSignal.timeout`，presave 同款）+ 失败重试一次（2s 间隔）；新增 `uploadSeqRef` 序号——新选文件与 `sendNow` 取走附件时均作废在途上传，迟到回包不再把旧附件贴到后一条消息。② `saveVoiceThreshold` 的 PUT 改走 `apiOnce`（30s 超时），挂起变可见报错、可重试。③ `loadBots` 取列表改走 `apiOnce`（15s 超时），原 3 秒单次重试保留。无新增 UI 字符串。另走查脚本加固：图片/文本上传轮询 30s→90s、记忆列表轮询 120s→180s（loadDetail apiTransient 最长约 145s）+ 失败 dump 记忆区文本、用量 GET 三次重试并打印原始状态。
+- **签章**：随变更重签（64 文件，指纹 `e5b497ef5a40d3c5480119da48e3da726e19e0cd7df2dfaa42e98e565af1d1ff`，原 e5s2h `2c95a1426c63b6704872cb9cc4c4db4028029b26fd0a2facd9ee99112335aa93`）；`api_contract=1`、`frontend_version=0.6.0-a3` 沿用原值，只刷新指纹/`built_at`（2026-12-10T19:43:41Z）。文件数 64 不变。
+- **验证**：护栏 5/5、OpenAPI 验证（见 `w4-frontend-openapi-e5s2i.log`，742 paths 0 幽灵/0 缺失）、i18n 覆盖 0/0/0、对比度 27/27、tsc --noEmit 0 错、npm test 通过；Playwright 子批 2 走查 walk5 待跑。
+
+### 2026-12-10 · FULLMARKS Step2 Wave 4 B 线 E5 子批 2 续修四（新发送取消上一条未完成流）
+
+- **来源**：walk2–walk5 的 442 上传挂起、458 PUT 挂起、463 列表不加载、457 回切 Bot 行不出的共同根因——无 Key 时聊天流永不结束，每发一条即多占一条浏览器连接；约 10 条后占满 Chrome 每源 6 连接上限，后续一切浏览器请求（上传/PUT/GET）排队挂起。探针佐证：3 条流未决时 PUT 仍 200（未占满），走查中后期（9–10 条流未决）则全部挂起。另 walk5 的 442 文本上传在 30s 超时 + 重试 + 90s 轮询后仍失败，与该机制一致。
+- **变更**：`console-src/src/pages/Workbench.tsx`：① 新增 `streamCtlRef`；`sendNow` 开头取消上一条未完成的流并建新控制器，流请求带 `signal`。② `fetchWithRetry` 遇主动取消（signal 已 abort 或 AbortError）直接抛出，不重试、不刷重连提示。③ 被取消的流在 catch 中静默收尾（不刷错）；finally 只有当前流才清 thinking/计时器，避免旧流收尾冲掉新流状态。行为变化：同一会话内新发消息会取消上一条未完成的回复（标准聊天行为），被取消的回复不再到达；该行为即为走查与日常使用下连接池不再被占满的保证。无新增 UI 字符串。
+- **签章**：随变更重签（64 文件，指纹 `89da51bec29b7776030ec7a3322f05286b23025e7364218637010e0b294f06aa`，原 e5s2i `e5b497ef5a40d3c5480119da48e3da726e19e0cd7df2dfaa42e98e565af1d1ff`）；`api_contract=1`、`frontend_version=0.6.0-a3` 沿用原值，只刷新指纹/`built_at`（2026-12-10T19:54:19Z）。文件数 64 不变。
+- **验证**：护栏 5/5、OpenAPI 验证（见 `w4-frontend-openapi-e5s2j.log`，742 paths 0 幽灵/0 缺失）、i18n 覆盖 0/0/0、对比度 27/27、tsc --noEmit 0 错、npm test 通过；Playwright 子批 2 走查 walk6 待跑。
+
+### 2026-12-10 · FULLMARKS Step2 Wave 4 B 线 E5 子批 2 续修五（loadBots 有界重试）
+
+- **来源**：walk7 在重载后点 Bot 行处 30s 超时崩溃（行 230）——网关存活（审计锁 1.4–2s），但重载后 `loadBots` 的 GET 两次未成即停，侧栏永久空白；走查此前已在行 476 同症崩溃两次。e5s2i 的 15s 超时只修了挂起，单次 3 秒重试仍不足。
+- **变更**：`console-src/src/pages/Workbench.tsx`：`loadBots` 失败改有界重试（3/6/12/24 秒退避，最多 4 次；成功清零计数），仍失败则保持旧列表、不清空（walk7 口径不变）。无新增 UI 字符串。另走查脚本加 `click_bot_row` helper（三处直接点 Bot 行改为轮询 120s 再点，行不出记 FAIL 不崩溃：初始重载、463 段、刷新后）。
+- **签章**：随变更重签（64 文件，指纹 `8a343ba3db0f1ba22748dbf9677537c6ae77f68992ab13d95704abf2c91d9fb6`，原 e5s2j `89da51bec29b7776030ec7a3322f05286b23025e7364218637010e0b294f06aa`）；`api_contract=1`、`frontend_version=0.6.0-a3` 沿用原值，只刷新指纹/`built_at`（2026-12-10T20:33:09Z）。文件数 64 不变。
+- **验证**：护栏 5/5、OpenAPI 验证（见 `w4-frontend-openapi-e5s2k.log`，742 paths 0 幽灵/0 缺失）、i18n 覆盖 0/0/0、对比度 27/27、tsc --noEmit 0 错、npm test 通过；Playwright 子批 2 走查 walk8（`w4-e5s2-walk8.log`）73 PASS / 3 FAIL（RESULT: FAIL；3 项均为轮次依赖未验证——前置等模型回复、437 朗读无 bot 消息可读、449 用量接口 calls=0，根因见 NOTES walk8 终盘节；裁定 W4M-3 附条件接受为子批 2 提交依据，子批 2 已提交 `e65bbe44`）。
+
+### 2026-12-10 · FULLMARKS Step2 Wave 4 B 线 E5 子批 3（451–475）
+
+- **来源**：Wave 4 B 线 E5 子批 3（工作克隆 `YHD-s3-step2-wave4-e5`，分支 `jarvis-w4-e5`，基底子批 2 提交 `e65bbe44`）；审批中心打磨 10 项新实现 + 451/452 记账 + 453–465 回归复核。
+- **变更**：① `console-src/src/pages/Approvals.tsx`：466 筛选（类型下拉 + 关键词，本机过滤）/ 467 排序（剩余时间最短优先 / 风险优先，本机排序）/ 468 详情（GET /v1/approvals/{id}，回 approval + steps + audit）/ 469 附件禁用未接入（后端暂无审批附件字段）/ 470 备注走 e5store.approvalNote（仅本机）/ 471 模板走 e5store.approvalTemplates（存为模板 + 选模板填原因，仅本机）/ 472 新建规则禁用未接入（无新建规则端点；列表/撤销/apply-rules 真实）/ 473 额度提醒（显式查 GET /v1/a2a/usage/caps/{bot_id}，预警比 0.8；先查待批关联 Bot，无关联时查全部 Bot；已到上限时后端会发一条到上限通知）/ 474 委托即审批人切换（E4 358 已有，无改动）/ 475 到期时间展示（fmtRemain 已有，无改动）。② `console/theme/jarvis-i18n.js` DICT +47 条（子批 3 新串 46 + 回退说明 1）。经 `console-src/scripts/stage.mjs` 重建 + rsync promote（排除 console-contract.json）；sw.js 预缓存清单刷新为本次构建真实产物。注：e5store 被 Workbench 与 Approvals 两页引用，构建拆出共享 chunk `console/assets/e5store.js`，文件数 64→65。
+- **签章**：随变更重签（65 文件，指纹 `f259a5a5b3227d0a4accc1ffe2315b6aed12007a14315afc343a0a72fbf58159`，原子批 2 `8a343ba3db0f1ba22748dbf9677537c6ae77f68992ab13d95704abf2c91d9fb6`）；`api_contract=1`、`frontend_version=0.6.0-a3` 沿用原值，只刷新指纹/文件数/`built_at`（2026-12-10T21:09:20Z）。文件数 64→65（新增共享 chunk e5store.js）。
+- **验证**：护栏 5/5、OpenAPI 验证（见 `w4-frontend-openapi-e5s3.log`，742 paths 0 幽灵/0 缺失）、i18n 覆盖 0/0/0、对比度 27/27、tsc --noEmit 0 错、npm test 通过；Playwright 子批 3 走查 walk1a（`w4-e5s3-walk1a.log`，300s bootstrap 变体）16 PASS / 4 FAIL、20/103 后在 428 段崩溃——4 FAIL 同根环境原因（网关 POST /v1/workbench/bots 响应 >20 秒致客户端超时，服务端实已 3 次落库；侧栏未渲染 A 行致下游 3 项 FAIL + 恢复点击无守卫崩溃），无产品缺陷；前置等模型回复 PASS（轮次完成 + 用量记账已证）；466–475 审批段 0/10 未跑，列为待复核项（子批 4 走查时顺手重跑、合线前补验）。轻量 API 探针（`w4-e5s3probe.log`）验证两处端点形态：GET /v1/a2a/usage/caps/{bot_id} 200（含 capped/warning/cap_usd/cost/usage_ratio 五字段；未设上限态 cap_usd null、capped false、warning false、usage_ratio null）、GET /v1/approvals/{不存在的id} 404（approval_not_found，路由已接线）。
+
+### 2026-12-10 · FULLMARKS Step2 Wave 4 B 线 E5 子批 4（476–500）
+
+- **来源**：Wave 4 B 线 E5 子批 4（工作克隆 `YHD-s3-step2-wave4-e5`，分支 `jarvis-w4-e5`，基底子批 3 提交 `848285f5`）；审批催办/声音/震动 + 电脑全屏/缩放/多窗口/剪贴板/键盘/鼠标/声音/网络/存储/清理/快照/共享/截屏历史/日志/时区 + 例行程序模板/分组/搜索/导出/失败重跑。
+- **变更**：① `console-src/src/pages/Approvals.tsx`：476 催办禁用未接入（后端暂无催办端点）/ 479 审批声音（e5store.approvalSound；待批数新增时 WebAudio 蜂鸣，仅本机）/ 480 审批震动（e5store.approvalVibrate；待批数新增时 navigator.vibrate，仅本机）；477 统计、478 拒绝原因已有，无改动。② `console-src/src/components/LiveComputer.tsx`：481 全屏（容器 requestFullscreen，本机）/ 482 缩放（e5store.computerZoom，CSS zoom 75–150%，本机记忆）。③ `console-src/src/pages/Computers.tsx`：483 多窗口 / 484 剪贴板 / 487 声音 / 489 存储 / 490 清理 / 491 快照 / 492 共享禁用未接入（无对应 actions 种类或端点）；485 键盘（key_press/key_text）/ 486 鼠标（mouse_click/mouse_move）/ 488 网络（browser_navigate 打开网址）走 actions 端点，与 371 截图同口径（白名单默认拒绝时 UI 如实返回拒绝，活体无法验证）；493 截屏历史（审计按 kind=screenshot 过滤渲染）；494 日志已有，本轮修审计时间渲染用 ts 字段（原 created_at/detail 键不存在）；495 时区（e5store.computerTz，审计时间按此时区显示，仅本机）。④ `console-src/src/pages/Routines.tsx`：496 模板（e5store.saveRoutineTemplate / routineTemplates，存为模板 + 从模板创建，仅本机）/ 497 分组（e5store.setRoutineGroup / routineGroup，每行分组指派 + 分组过滤，仅本机）/ 498 搜索（名字 / 指令本机过滤）/ 499 导出（列表导出 JSON 下载，本机）；500 失败重跑已有（runNow 走 POST /v1/routines/{id}/run），无改动。⑤ `console/theme/jarvis-i18n.js` DICT +6 条（479/480/476 新串）。经 `console-src/scripts/stage.mjs` 重建 + rsync promote（排除 console-contract.json）；sw.js 预缓存清单刷新为本次构建真实产物。
+- **签章**：随变更重签（65 文件，指纹 `39fa157dc8f2bab9e4df6b8770f87e492d0dd1fc6494884b9fe40e24ebc47e67`，原子批 3 `f259a5a5b3227d0a4accc1ffe2315b6aed12007a14315afc343a0a72fbf58159`）；`api_contract=1`、`frontend_version=0.6.0-a3` 沿用原值，只刷新指纹/`built_at`（2026-12-10T23:42:50Z）。文件数 65 不变。
+- **验证**：护栏 5/5、OpenAPI 验证（见 `w4-frontend-openapi-e5s4.log`，742 paths 0 幽灵/0 缺失）、i18n 覆盖 0/0/0、对比度 27/27、tsc --noEmit 0 错、npm test 通过；Playwright 子批 4 走查 walk1（`w4-e5s4-walk1.log`）30 PASS / 12 FAIL、42/130 后在 461 段崩溃——12 FAIL 同根环境原因（建 Bot POST 服务端 6 次落库、客户端 20 秒超时误报；侧栏未渲染 A 行；上传 POST 90 秒未完成；200 秒无模型回复），无产品缺陷；437 朗读 PASS。walk2（`w4-e5s4-walk2.log`，加固后脚本：api_call 60 秒 + 详情段守卫）34 PASS / 11 FAIL、45/130 后在 466 入口崩溃（两待批卡已建，Approvals 页渲染 120 秒未出）；建 Bot A/B 均 PASS；437 朗读再次 PASS；466–475 UI 与 476–500 仍 0/35 未跑，列为待复核项（合线前补验）。轻量 API 探针（`w4-e5s4probe.log`，rc=0）五组全绿：例行程序建两条 + 列表双双在位 + 手动跑 success（已发到聊天）、审批卡创建 201 + 详情 200 + 汇总 200（pending 1、by_status/by_kind/by_reversibility 齐全）、额度设置 200 + 读取 200（cap_usd 100.0、五字段齐全）、建桌面会话 403 whitelist_denied。裁定 W4M-6（2026-12-10 16:5x PST）：选附条件提交、不另派第三次 walk1（两次走查均死于同一前沿，脚本已加固仍未越过，第三次为同一环境抽奖）；待复核项（466–475 UI、476–500 UI、449 用量）记未验证，绝不写 PASS，合线前补验。W4M-3 三项终态：前置等模型回复已验证通过（s3 walk1a PASS）、437 朗读已验证通过（s4 walk1 与 walk2 均 PASS，playing）、449 用量仍未验证（walk1 崩溃在 461 前、walk2 详情段守卫跳过；需轮次完成 + calls>=1）。
+
+### 2026-12-10 · FULLMARKS Step2 Wave 4 B 线 P2(c) 提醒时间按账号时区换算
+
+- **来源**：Wave 3 结转 P2(c)（Wave 3 期末报告 (f)；前端 NOTES ⑫走查教训：后端把无偏移 run_at_local 按账号时区理解，前端表单原样送 datetime-local 值，容器 UTC now+2h 会被判为过去 422）。工作克隆 `YHD-s3-step2-wave4-e5`，分支 `jarvis-w4-e5`，基底子批 4 提交 `b78ac5fc`。
+- **变更**：`console-src/src/pages/Reminders.tsx`——新增账号时区换算（`GET /v1/a2a/settings` 取 timezone，默认 America/Tijuana）：① 发送：本机墙钟 → 瞬时 → 账号时区墙钟字符串再发 `run_at_local`，后端按账号时区读回同一瞬时；② 显示/剩余：后端回的 `run_at_local`（账号时区墙钟）按账号时区解析成瞬时再算 dueSoon 与剩余（旧 `new Date()` 按本机解析，时区不同即错）；③ 输入框标注“时间（账号时区）”+ 说明行（填本机时钟时间、保存时换算、列表均为账号时区时间）；④ 账号时区未加载成功时退回旧行为（原样发送、本机解析），不回归。换算用 `Intl.DateTimeFormat` 取时区偏移（两遍 DST 修正），无新依赖；Reminders.tsx 不在 i18n 核心扫描范围，无 DICT 改动。后端无改动（`create_explicit` / `describe` 的账号时区语义为 F14 既定行为）。
+- **签章**：随变更重签（65 文件，指纹 `1e5499456070593766548323a136258575413b51a36ac4bb94bfbb77908bdb59`，原子批 4 `39fa157dc8f2bab9e4df6b8770f87e492d0dd1fc6494884b9fe40e24ebc47e67`）；`api_contract=1`、`frontend_version=0.6.0-a3` 沿用原值，只刷新指纹/`built_at`（2026-12-11T01:05:23Z）。文件数 65 不变。
+- **验证**：护栏 5/5、OpenAPI 验证（见 `w4-frontend-openapi-p2c.log`，742 paths 0 幽灵/0 缺失）、i18n 覆盖 0/0/0、对比度 27/27、tsc --noEmit 0 错、npm test 6 pass；换算数学 node 抽查 5 组全对（上海 10:00→UTC 02:00、洛杉矶冬 10:00→UTC 18:00/夏 10:00→UTC 17:00、往返精确、午夜边界）；端到端探针（`w4-p2c-probe.log`，rc=0）6/6 PASS：账号时区 Asia/Shanghai、创建成功、API `run_at` 与填入瞬时差 0.3 分钟、`run_at_local` 为上海墙钟（`11:12:00+08:00`）、截止提醒剩余“1 小时 59 分”、零 pageerror。探针第 1 跑曾因路由大小写（`#/p/reminders` 应为 `#/p/Reminders`）与剩余断言误取“24 小时”标题文案而失败，均为探针脚本问题，已修后通过。
+
+### 2026-12-10 · FULLMARKS Step2 Wave 4 B 线 P2(d) 离席锁解锁回工作台
+
+- **来源**：Wave 3 结转 P2(d)（Wave 3 期末报告 (f)：离席锁解锁只去遮罩、不一定回工作台）。工作克隆 `YHD-s3-step2-wave4-e5`，分支 `jarvis-w4-e5`，基底 P2(c) 提交 `8a5ebb02`。
+- **变更**：`console-src/src/App.tsx`——`IdleLock` 的 `onUnlocked` 由只 `setLocked(false)` 改为同时回工作台（`location.hash="#/p/workbench"` + `setPage("workbench")`；hash 已是工作台时只 `setPage`，不重复触发；不 `reload`，不丢进行中的事，与锁屏“解锁不会丢掉正在做的事情”一致）。后端无改动。
+- **签章**：随变更重签（65 文件，指纹 `d7a9984283afe61d97e1e48aa11cfb5c3767250d0529d12d3e54239f184d92ce`，原 P2(c) `1e5499456070593766548323a136258575413b51a36ac4bb94bfbb77908bdb59`）；`api_contract=1`、`frontend_version=0.6.0-a3` 沿用原值，只刷新指纹/`built_at`（2026-12-11T01:14:53Z）。文件数 65 不变。
+- **验证**：护栏 5/5、OpenAPI 验证（见 `w4-frontend-openapi-p2d.log`，742 paths 0 幽灵/0 缺失）、i18n 覆盖 0/0/0、对比度 27/27、tsc --noEmit 0 错、npm test 6 pass；端到端探针（`w4-p2d-probe.log`，rc=0）6/6 PASS：锁前在 `#/p/Reminders`、API 锁屏 200、锁屏出现、解锁后锁屏消失、hash 回 `#/p/workbench`、工作台已渲染，零 pageerror。
+
+### 2026-12-10 · FULLMARKS Step2 Wave 4 B 线 P2(e)① EN 浮钮经典态遮挡右栏页签
+
+- **来源**：Wave 3 结转 P2(e)①（Wave 3 期末报告 (f)；前端 NOTES ⑦①：经典态右上角 fixed 的 EN 开关盖住右栏顶栏第三个页签右缘，显示为「未来…」；W2 经典截图 `w2-r1-desktop-bots-created.png` 同症；根因：R5 Fix-C 的 `right:340px` 左移只在未来态 `body.jf-on` 生效，经典态未覆盖）。工作克隆 `YHD-s3-step2-wave4-e5`，分支 `jarvis-w4-e5`，基底 P2(d) 提交 `e903feb7`。
+- **变更**：`console/theme/jarvis-i18n.js`——R5 Fix-C 规则去 `jf-on` 限定（`body.jf-on:has(.wb-shell)` → `body:has(.wb-shell)`），`right:340px` 两态同治；登录页与子页面（无 `.wb-shell`）保持右上角不动。后端无改动。自纠：首版重建曾因注释提前闭合 `*/` 致整脚本 `SyntaxError: Unexpected number`（探针 `sw null` + 2 pageerror 抓获，未提交），已订正并 `node --check` 通过后重建；教训：改主题 JS 后须 `node --check`（tsc/npm 不覆盖主题资产）。P2(e)②（未来舞台吉祥物与聊天卡重叠）未做：修法须选新宽度（缩聊天列 / 移舞台 / 缩 HUD），属布局裁定，Wave 3 已记“留待协调员裁定”，本轮只实测记录、不自行定宽。
+- **签章**：随变更重签（65 文件，指纹 `39ca00fb6a8eaf79585d74819d23cb5f4f9ecfc4398c6b8c923d2317b402f31b`，原 P2(d) `d7a9984283afe61d97e1e48aa11cfb5c3767250d0529d12d3e54239f184d92ce`）；`api_contract=1`、`frontend_version=0.6.0-a3` 沿用原值，只刷新指纹/`built_at`（2026-12-11T01:44:31Z）。文件数 65 不变。注：首版重建指纹 `15a828bbf938f3d943f3e4a67a5c551cf4cd15d9326547ecadc15a4feea78ec2` 为带破损注释版，已作废、未提交。
+- **验证**：护栏 5/5、OpenAPI 验证（见 `w4-frontend-openapi-p2e.log`，742 paths 0 幽灵/0 缺失）、i18n 覆盖 0/0/0、对比度 27/27、tsc --noEmit 0 错、npm test 6 pass、dist `node --check` 通过；端到端探针（`w4-p2e5-probe-postfix.log`，rc=0）：修前实测经典态交叠 `#jf-switch` 988px²、经典钮 725px²、未来钮 175px²（`w4-p2e5-probe.log`，首载无重载路径，Bot 选中后 `#jf-tabs` 在位）；修后开关移至 x1062（`right:340px`）、六项交叠全 0、零 pageerror，截图 `p2e5-classic-bot.png` 目检数据/我的空间/未来/经典四钮全露。P2(e)②仍重叠待裁定：未来态吉祥物框 562–906 与聊天卡 317–619 交叠 24339px²（与 `.wb-main` 35014px²），见 `p2e2-future.png`。
+
+### 2026-12-11 · FULLMARKS Step2 Wave 4 B 线合线统一重建（rebase 到已合线树 A+C+D 后重建重签）
+
+- **来源**：B 线合线准备（主线直接派发）：e5 分支 `jarvis-w4-e5`（HEAD `5d2d4f07`）rebase 到整合分支 HEAD `ed5be7ec`（A 线 P1 + C 线 + D 线已合线），重放七提交为 `ab22df69`、`300508df`、`b52a4a78`、`5e967ae9`、`0785355e`、`f3b3b777`、`6c340546`；冲突全为哈希 dist 资产 + contract/index/CANON/tsbuildinfo，按铁律处理（资产丢弃、CANON 双条目保留）；与 e5 尖源码差只剩 C 线增量，B 线零丢失。
+- **变更**：源码零改动（纯合线重建）；dist 统一重建重签：65→67 文件（C 线新增 Members/MembersPermissions/SharedThreads 等资产并入），sw.js 预缓存清单刷新为本次构建真实产物（VERSION=W4-20261211，40 资产）。
+- **签章**：随合线重签（67 文件，指纹 `7dc60f6abe3f66ca6f5f82c9a26645e854251c6af85e3eabee54b1ed1a5f14b4`，原 B 线 `39ca00fb6a8eaf79585d74819d23cb5f4f9ecfc4398c6b8c923d2317b402f31b`）；`api_contract=1`、`frontend_version=0.6.0-a3` 沿用原值，只刷新指纹/文件数/`built_at`（2026-12-11T01:57:10Z）。
+- **验证**：护栏 5/5、OpenAPI 验证（见 `w4-frontend-openapi-w4-e5-merge.log`，751 paths 0 幽灵/0 缺失）、i18n 覆盖 0/0/0、对比度 27/27、tsc --noEmit 0 错、npm test 6 pass、后端目标测试 13 文件 68 passed、规范 smoke（`scripts/smoke_release_ui.py`，8951）3 屏零 pageerror PASS。待复核项补验：s3 走查 95/4（466–475 得 19/20，唯一 FAIL 467 为走查伪影已定根因）；s4 走查 100/3 后崩溃于 481 入口，481–500 三次尾部探针均被环境堵住（配额 Errno 122 瞬时超限致网关起不来，10MB 写探针失败），未验证、本轮未合线，见 JOURNAL §二十二–§二十五。
+
 ### 2026-12-10 · FULLMARKS Step2 Wave 3 B 线收口重建 · P1-1 + E4 + i18n 补齐 + 主题对比度修复
 
 - **来源**：Wave 3 B 线（工作克隆 `YHD-s3-step2-wave3-frontend`，分支 `jarvis-w3-frontend`，rebase 到 Wave 3 整合线 `78d77731` 后的收口重建；主线独立复核发现 i18n 集成缺口与未来主题对比度 2 对不达标，主线补齐后统一重建重签）。

@@ -329,6 +329,68 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             "tasks": page,
         }
 
+    @router.get("/report")
+    def get_report(days: int = Query(default=30, ge=1, le=365),
+                   viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        """E6 537/541-550: daily series, forecast, compare, billing,
+        allocation, saving tips - all from real usage events."""
+        principal, include_callers, owners = _scope(viewer)
+        since = _window_since(days)
+        events = _iter_window_events(principal, include_callers=include_callers, owners=owners, since=since)
+        prev_since = _window_since(days * 2)
+        prev_all = _iter_window_events(principal, include_callers=include_callers, owners=owners, since=prev_since)
+        prev = [e for e in prev_all if str(e.get("created_at") or "") < str(since or "")]
+        def agg(rows):
+            r = _cost_rollup(rows)
+            return {"calls": len(rows),
+                    "total_tokens": sum(int(e.get("tokens_in") or 0) + int(e.get("tokens_out") or 0) for e in rows),
+                    **r}
+        daily_map: Dict[str, list] = {}
+        monthly_map: Dict[str, list] = {}
+        for e in events:
+            day = str(e.get("created_at") or "")[:10]
+            if day:
+                daily_map.setdefault(day, []).append(e)
+                monthly_map.setdefault(day[:7], []).append(e)
+        daily = [{"date": d, **agg(rows)} for d, rows in sorted(daily_map.items())]
+        monthly = [{"month": m, **agg(rows)} for m, rows in sorted(monthly_map.items())]
+        cur, old = agg(events), agg(prev)
+        active_days = max(1, len(daily))
+        daily_avg_cost = (cur["cost_known_part"] / active_days) if cur["cost_known_part"] else 0.0
+        forecast_30d = round(daily_avg_cost * 30, 6)
+        by_bot, by_model_rows = _group_bots(events), {}
+        for e in events:
+            by_model_rows.setdefault(str(e.get("model") or ""), []).append(e)
+        total_known = cur["cost_known_part"] or 0.0
+        def share(rows):
+            return round((_cost_rollup(rows)["cost_known_part"] / total_known * 100), 1) if total_known else None
+        allocation = {
+            "by_bot": [{"bot_id": b["bot_id"], "cost_known_part": b["cost_known_part"],
+                        "share_pct": round(b["cost_known_part"] / total_known * 100, 1) if total_known else None} for b in by_bot],
+            "by_model": [{"model": m, "cost_known_part": _cost_rollup(r)["cost_known_part"], "share_pct": share(r)}
+                         for m, r in sorted(by_model_rows.items())],
+        }
+        tips = []
+        if cur["unknown_models"]:
+            tips.append("未定价模型费用记未知价：" + "、".join(cur["unknown_models"]) + "，先定价才能控成本。")
+        if allocation["by_model"]:
+            top = max(allocation["by_model"], key=lambda x: x["cost_known_part"])
+            if top["share_pct"] and top["share_pct"] >= 50:
+                tips.append(f"模型 {top['model']} 占已知费用 {top['share_pct']}%，可评估换更便宜模型。")
+        if not events:
+            tips.append("窗口内暂无用量，先用起来再谈省钱。")
+        return {"days": days, "current": cur, "previous": old,
+                "compare": {"calls_delta": cur["calls"] - old["calls"],
+                            "tokens_delta": cur["total_tokens"] - old["total_tokens"],
+                            "cost_known_delta": round(cur["cost_known_part"] - old["cost_known_part"], 6)},
+                "daily": daily, "monthly_billing": monthly,
+                "forecast": {"daily_avg_cost_known": round(daily_avg_cost, 6), "next_30d_cost_known": forecast_30d,
+                             "basis": f"窗口内 {active_days} 个有量日的日均已知费用外推"},
+                "allocation": allocation, "saving_tips": tips,
+                "free_quota": None, "free_quota_note": "未配置免费额度，不编数字；上限见成本上限设置。",
+                "recharge": None, "recharge_note": "未接入支付/充值通道；模型密钥与账单在各渠道后台处理。",
+                "invoice_note": "发票数据即 monthly_billing（按月汇总）；正式发票需渠道后台开具，未接入。"}
+
     return router
 
 

@@ -44,7 +44,8 @@ body {
 .wb-shell { display: flex; min-height: 100vh; }
 .wb-rail {
   width: 200px; flex: none; display: flex; flex-direction: column;
-  justify-content: space-between; padding: 16px 10px;
+  justify-content: space-between; padding: 16px 10px; position: relative;
+  transition: width .25s ease;
   background: var(--os-panel); border-right: 1px solid var(--os-border);
 }
 .wb-rail-item {
@@ -415,3 +416,53 @@ body.wb-night-dim .wb-page,body.wb-night-dim .wb-rail{background:#fff}
 .wb-offline-banner{background:#FFF4E0;border:1px solid #E8A838;color:#7A4A00;border-radius:8px;padding:8px 12px;margin:8px 0}
 .wb-relay-panel{border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:8px 0;background:var(--card)}
 .wb-mask-note{color:var(--os-text-dim,#5C5C5C)}
+
+/* E5 子批 1（401–425） */
+.wb-rail-resize{position:absolute;top:0;right:0;width:6px;height:100%;cursor:ew-resize;z-index:5}
+.wb-rail-tint-warm .wb-rail{background:#fff8f0}
+.wb-rail-tint-blue .wb-rail{background:#f0f7fc}
+.wb-rail-tools{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:6px 10px}
+.wb-rail-tools select{max-width:110px}
+.wb-rail-notif-dot{color:#b3261e;font-size:12px}
+.wb-unread-badge{background:#b3261e;color:#fff;border-radius:10px;min-width:18px;height:18px;font-size:11px;display:inline-flex;align-items:center;justify-content:center;padding:0 4px;flex:none}
+.wb-bot-online{font-size:11px;color:var(--jarvis-ink-2);flex:none}
+.wb-row-mini{font-size:11px;color:var(--jarvis-ink-2);padding:2px 4px;cursor:pointer;flex:none}
+.wb-group-tools{display:flex;gap:4px;align-items:center;padding:2px 10px;flex-wrap:wrap}
+.wb-group-color{width:12px;height:12px;border-radius:50%;display:inline-block;flex:none}
+.wb-group-color-pick{width:14px;height:14px;border-radius:50%;border:1px solid var(--jarvis-line);padding:0;cursor:pointer}
+.wb-rail-bottom-pinned{border-top:1px solid var(--jarvis-line)}
+.wb-bot-rename{display:flex;gap:6px;padding:6px}
+.wb-bot-rename input{flex:1;min-width:0}
+/* E5 子批 2（426–450） */
+.wb-code{position:relative;background:var(--jarvis-panel-2,#f6f6f6);border:1px solid var(--jarvis-line);border-radius:8px;padding:10px 12px;overflow:auto;margin:8px 0}
+.wb-code code{white-space:pre-wrap;word-break:break-word;font-size:13px}
+.wb-code-copy{position:absolute;top:6px;right:6px}
+.wb-msg-table-wrap{overflow-x:auto;margin:8px 0}
+.wb-link-card{display:block;font-size:12px;color:var(--jarvis-ink-2);margin-top:2px}
+.wb-pinned-msgs{border-bottom:1px solid var(--jarvis-line);padding:8px 12px;background:var(--jarvis-panel-2,#fbfaf7)}
+.wb-pinned-msgs h3{margin:0 0 6px;font-size:13px}
+.wb-pinned-msg{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:4px 0;font-size:13px}
+.wb-note-panel{border-bottom:1px solid var(--jarvis-line);padding:8px 12px}
+.wb-note-panel textarea{width:100%;box-sizing:border-box}
+.wb-composer-large{min-height:120px !important}
+.wb-bot-deactivated{opacity:.55}
+.wb-zoom-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:60;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px}
+.wb-zoom-img{max-width:90vw;max-height:80vh;object-fit:contain;background:#fff}
+.wb-preview-modal{background:#fff;color:#000;border-radius:12px;padding:16px;max-width:90vw;max-height:85vh;overflow:auto}
+.wb-preview-modal .wb-zoom-img{max-height:60vh}
+@media print{body.wb-print-chat .wb-chat-head{display:none !important}}
+
+/* E6 子批 2：全局搜索 + 任务日历/进度条 */
+.wb-global-search{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 16px;border-bottom:1px solid var(--os-border,#e5e5e5)}
+.wb-global-search-box{display:flex;gap:8px;align-items:center}
+.wb-global-search-box input{min-width:260px;padding:6px 10px}
+.wb-global-search-panel{flex-basis:100%;display:flex;flex-direction:column;gap:8px;padding:8px 0}
+.wb-search-results{display:flex;gap:16px;align-items:flex-start}
+.wb-search-results ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
+.wb-search-preview{border:1px solid var(--os-border,#e5e5e5);border-radius:8px;padding:12px;max-width:480px}
+.wb-task-calendar{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;max-width:900px}
+.wb-cal-head{font-weight:600;text-align:center;padding:4px}
+.wb-cal-cell{min-height:56px;border:1px solid var(--os-border,#e5e5e5);border-radius:6px;padding:4px;display:flex;flex-direction:column;gap:2px}
+.wb-cal-task{font-size:12px;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wb-progress{height:12px;background:#eee;border-radius:6px;overflow:hidden;max-width:480px}
+.wb-progress-bar{height:100%;background:var(--os-accent,#e8821e);transition:width .3s}

@@ -53,7 +53,7 @@ chat_router = APIRouter(prefix="/v1/chat", tags=["chat"])
 knowledge_router = APIRouter(prefix="/v1/knowledge", tags=["knowledge"])
 memory_router = APIRouter(prefix="/v1/memory", tags=["memory"])
 
-#: 单文件与工作区产物的体积上限：一键导出宁可跳过并如实写进清单，也不失败。
+#: 单文件与工作区产物的体积上限：个人导出宁可跳过并如实写进清单，也不失败。
 MAX_FILE_BYTES = 64 * 1024 * 1024
 MAX_FILES_BYTES = 64 * 1024 * 1024
 
@@ -147,7 +147,10 @@ def collect_conversations(context: AccountContext) -> Tuple[List[Dict[str, Any]]
         sessions = list_sessions(
             context.principal,
             known_principals=list(context.subtree),
-            allow_legacy=context.is_root,
+            # E11 §5 导出修复 2：第 1/6 条——无归属旧键会话（jarvis-{session}，
+            # 无主体段）不进任何账号的导出包，包括根账号。旧键只进待归属区
+            # 处置（unassigned_documents 同口径），绝不按"根可见"带进根包。
+            allow_legacy=False,
         )
     except Exception:  # noqa: BLE001 - 列表失败时至少导出空清单，不阻断其它数据
         sessions = []
@@ -164,7 +167,13 @@ def collect_conversations(context: AccountContext) -> Tuple[List[Dict[str, Any]]
             }
         )
         total += len(turns)
-    return files, {"sessions": len(files), "messages": total}
+    return files, {
+        "sessions": len(files),
+        "messages": total,
+        # 本次导出实际使用的旧键口径（E11 §5 第 1/6 条）：无归属旧键会话
+        # 不进任何账号的导出包。清单 scope 段据此生成，非写死断言。
+        "allow_legacy": False,
+    }
 
 
 def collect_memories(principal: str) -> List[Dict[str, Any]]:
@@ -207,7 +216,15 @@ def collect_employees(context: AccountContext) -> List[Dict[str, Any]]:
         return []
     return [
         row for row in rows
-        if str(row.get("owner_account_id") or context.principal) == context.principal
+        # E11 §5 导出候选：缺失归属的员工不再默认归调用方（旧 `or context.principal`
+        # 兜底已删）。无明确所有者的员工不进任何账号的导出包，改入待归属处置
+        # （与记忆 __unassigned__、知识库 unassigned_documents 同口径）；
+        # 管理侧的归属解析链（_employee_owner → normalise_owner →
+        # default_account_id）本次不动，只改导出过滤。
+        # W4M-10：摘要层会把无归属填成默认账号，故还须 owner_explicit 为真，
+        # 否则根账号（=默认账号）导出仍会带走无归属员工。
+        if str(row.get("owner_account_id") or "") == context.principal
+        and row.get("owner_explicit") is True
         # ``jarvis-default`` 是网关自带的种子员工，不是用户数据；放进个人
         # 归档只会让用户以为"我雇了一个默认员工"。
         and str(row.get("name") or "") != _SEED_EMPLOYEE_NAME
@@ -228,9 +245,13 @@ def collect_goals(context: AccountContext) -> List[Dict[str, Any]]:
         rows = AIStateManager().list_goals(viewer)
     except Exception:  # noqa: BLE001 - 目标库损坏不应让整包导出失败
         return []
+    # W4M-10：无归属目标不默认归调用方（旧 `or context.principal` 兜底已删），
+    # 也不因摘要层填了默认账号就归根——只导出显式归属为本人的目标；
+    # 无归属目标进待归属处置，不进任何账号的导出包。
     return [
         row for row in rows
-        if str(row.get("owner_account_id") or context.principal) == context.principal
+        if str(row.get("owner_account_id") or "") == context.principal
+        and row.get("owner_explicit") is True
     ]
 
 
@@ -286,6 +307,88 @@ def _goals_markdown(goals: List[Dict[str, Any]]) -> str:
             lines.append(f"- 负责员工：{row['assigned_employee']}")
         lines.append("")
     return "\n".join(lines).rstrip() + "\n"
+
+
+def collect_decisions(principal: str) -> List[Dict[str, Any]]:
+    """决定规则（E11 导出补齐）：只导本人规则。"""
+    try:
+        from .account_memory import list_decisions
+
+        return list_decisions(principal)
+    except Exception:  # noqa: BLE001 - 规则库损坏不应让整包导出失败
+        return []
+
+
+def collect_bots(context: AccountContext) -> List[Dict[str, Any]]:
+    """工作台 Bot（E11 导出补齐）：只导本人 Bot 配置，不含凭据/头像二进制。"""
+    try:
+        from src.workbench.store import get_workbench_store
+
+        bots = get_workbench_store().list_bots([context.principal])
+    except Exception:  # noqa: BLE001
+        return []
+    cleaned: List[Dict[str, Any]] = []
+    for bot in bots:
+        if not isinstance(bot, dict):
+            continue
+        owner = str(bot.get("owner_account_id") or bot.get("owner") or "")
+        if owner and owner != context.principal:
+            continue
+        cleaned.append({
+            key: value for key, value in bot.items()
+            if key not in ("avatar", "avatar_data", "last_message")
+            and "key" not in key.lower()
+            and "token" not in key.lower()
+            and "secret" not in key.lower()
+        })
+    return cleaned
+
+
+def collect_enterprise_knowledge(
+    context: AccountContext,
+) -> List[Dict[str, Any]]:
+    """企业知识库（E11 导出补齐）：只导本人上传的文档全文。
+
+    团队/企业可见的他人文档不借个人导出带走（共享须走 §5 授权）。
+    """
+    try:
+        from src.ai.knowledge import service as enterprise_service
+        from src.ai.knowledge.service import Viewer
+
+        viewer = Viewer(
+            principal=context.principal,
+            subtree=(context.principal,),
+            is_root=False,
+        )
+        documents: List[Dict[str, Any]] = []
+        offset = 0
+        while True:
+            page = enterprise_service.list_documents(
+                viewer, limit=200, offset=offset
+            )
+            rows = page.get("documents") or []
+            total = int(page.get("total") or 0)
+            for row in rows:
+                if str(row.get("owner_account_id") or "") != context.principal:
+                    continue
+                detail = enterprise_service.get_document(
+                    viewer, str(row.get("id") or ""), include_text=True
+                )
+                documents.append({
+                    "document_id": str(row.get("id") or ""),
+                    "title": str(row.get("title") or ""),
+                    "owner_account_id": context.principal,
+                    "visibility": row.get("visibility"),
+                    "category_path": row.get("category_path") or [],
+                    "source_type": row.get("source_type") or "",
+                    "text": str(detail.get("text") or ""),
+                })
+            offset += len(rows)
+            if not rows or offset >= total:
+                break
+        return documents
+    except Exception:  # noqa: BLE001 - 企业库未启用不应让整包导出失败
+        return []
 
 
 def collect_usage(principal: str) -> Dict[str, Any]:
@@ -345,11 +448,21 @@ def _usage_csv(summary: Dict[str, Any]) -> str:
 # --------------------------------------------------------------------------- #
 
 def _knowledge_scope(context: AccountContext):
-    """备份导出的知识库范围：主账号覆盖整棵子树（核心能力），成员只导出自己。
+    """个人导出的知识库范围：所有账号一律只导出令牌主体自己的文档。
 
-    日常读接口（列表/检索/分块）按"知识库是账号自有资产"只给本人；但备份
-    导出是主账号的整树数据迁移能力（``docs/account-hierarchy.md`` 第 21 条），
-    两者边界不同，因此这里不复用路由侧的读范围。
+    日常读接口（列表/检索/分块）按"知识库是账号自有资产"只给本人；个人
+    导出与之一致——根账号也不会因为"能看整棵树"就在这里带走成员的知识库
+    （模块 docstring 原文）。``docs/account-hierarchy.md`` 第 21 条的"主账号
+    导出核心数据迁移包 = 整棵树"指的是口令加密的 JARVIS 核心数据迁移包（Core Data Migration Package，``account_backup``，
+    导出前二次确认），不是本模块的人可读个人导出；旧版这里把 §21 套用到
+    个人导出，是误引，根分支已删除。
+
+    无归属历史文档（``include_unowned=False``）不进任何账号的导出包，只进
+    ``unassigned_documents`` 待归属区处置。
+
+    单机部署（``standalone``）除外：没有账号树、无其他账号，遗留的无归属
+    文档就是该唯一用户的历史，沿用老口径（``include_unowned=True``、
+    ``owns_legacy=True``、``unowned_writes=True``）。
     """
     from src.knowledge.documents import KnowledgeScope
 
@@ -361,18 +474,11 @@ def _knowledge_scope(context: AccountContext):
             owns_legacy=True,
             unowned_writes=True,
         )
-    if context.is_member:
-        return KnowledgeScope(
-            principal=context.principal,
-            owners=(context.principal,),
-            include_unowned=False,
-            owns_legacy=False,
-        )
     return KnowledgeScope(
         principal=context.principal,
-        owners=tuple(context.subtree),
-        include_unowned=True,
-        owns_legacy=True,
+        owners=(context.principal,),
+        include_unowned=False,
+        owns_legacy=False,
     )
 
 
@@ -413,12 +519,103 @@ def export_knowledge(
                     "source": str(row.get("source") or ""),
                     "chunks": len(chunks),
                     "text": text,
+                    # §5 第 4 条：保留原始所有者；自有文档授权记录为空。
+                    "owner_account_id": context.principal,
+                    "authorization": None,
                 }
             )
         offset += len(rows)
         if not rows or offset >= total:
             break
-    return documents, {"documents": len(documents)}
+    # §5 第 4 条：经原所有者明确授权的共享文档。授权在导出时由服务端
+    # 检查（active_grants_for 只返回未撤销、未过期的授权）；逐篇保留
+    # 原始所有者、来源与授权记录。无授权的他人文档绝不进入个人导出。
+    shared_count = 0
+    authorization_sources: List[Dict[str, Any]] = []
+    if not context.standalone:
+        from src.knowledge.documents import KnowledgeScope
+
+        from .export_authorization import (
+            SCOPE_KNOWLEDGE_DOCUMENT,
+            active_grants_for,
+        )
+
+        seen = {
+            (str(d.get("owner_account_id") or ""), str(d.get("document_id") or ""))
+            for d in documents
+        }
+        for grant in active_grants_for(context.principal):
+            owner = str(grant.get("owner") or "")
+            if not owner or owner == context.principal:
+                continue
+            owner_scope = KnowledgeScope(
+                principal=owner, owners=(owner,),
+                include_unowned=False, owns_legacy=False,
+            )
+            wanted = str(grant.get("document_id") or "")
+            offset = 0
+            grant_docs = 0
+            while True:
+                page = service.list_documents(
+                    limit=200, offset=offset, scope=owner_scope
+                )
+                rows = page.get("documents") or []
+                total = int(page.get("total") or 0)
+                for row in rows:
+                    document_id = str(row.get("document_id") or "")
+                    if not document_id:
+                        continue
+                    bare_id = _strip_owner_prefix(document_id, owner)
+                    if (
+                        grant.get("scope_type") == SCOPE_KNOWLEDGE_DOCUMENT
+                        and wanted not in (document_id, bare_id)
+                    ):
+                        continue
+                    if (owner, bare_id) in seen:
+                        continue
+                    chunks = service.document_chunks(
+                        document_id, scope=owner_scope
+                    ).get("chunks") or []
+                    texts = [str(c.get("text") or "") for c in chunks]
+                    documents.append({
+                        "document_id": bare_id,
+                        "title": str(row.get("title") or ""),
+                        "source": str(row.get("source") or ""),
+                        "chunks": len(chunks),
+                        "text": "\n\n".join(p for p in texts if p.strip()),
+                        "owner_account_id": owner,
+                        "authorization": {
+                            "grant_id": grant.get("grant_id"),
+                            "granted_by": owner,
+                            "grantee": context.principal,
+                            "scope_type": grant.get("scope_type"),
+                            "granted_at": grant.get("created_at"),
+                            "expires_at": grant.get("expires_at") or None,
+                        },
+                    })
+                    seen.add((owner, bare_id))
+                    shared_count += 1
+                    grant_docs += 1
+                offset += len(rows)
+                if not rows or offset >= total:
+                    break
+            authorization_sources.append({
+                "grant_id": grant.get("grant_id"),
+                "owner": owner,
+                "scope_type": grant.get("scope_type"),
+                "document_id": wanted or None,
+                "granted_at": grant.get("created_at"),
+                "expires_at": grant.get("expires_at") or None,
+                "documents_exported": grant_docs,
+            })
+    # 本次导出实际使用的知识库范围（清单 scope 段据此生成，非写死断言）。
+    return documents, {
+        "documents": len(documents),
+        "owners": list(scope.owners or []),
+        "include_unowned": bool(scope.include_unowned),
+        "shared_documents": shared_count,
+        "authorization_sources": authorization_sources,
+    }
 
 
 def _knowledge_markdown(doc: Dict[str, Any]) -> str:
@@ -427,6 +624,13 @@ def _knowledge_markdown(doc: Dict[str, Any]) -> str:
         "",
         f"- 文档 id：{doc.get('document_id') or ''}",
         f"- 来源：{doc.get('source') or ''}",
+        f"- 原始所有者：{doc.get('owner_account_id') or ''}",
+        *(
+            [f"- 导出授权：{doc['authorization'].get('granted_by')} 于 "
+             f"{doc['authorization'].get('granted_at')} 授予"
+             f"（授权 id {doc['authorization'].get('grant_id')}）"]
+            if doc.get("authorization") else []
+        ),
         f"- 分块数：{doc.get('chunks') or 0}",
         f"- 导出时间（UTC）：{_now_iso()}",
         "",
@@ -595,6 +799,9 @@ def collect_workspace_files(context: AccountContext) -> Tuple[List[Dict[str, Any
     index = AIStateManager().artifact_owner_index()
     entries: List[Dict[str, Any]] = []
     skipped: List[str] = []
+    # 跳过原因与 skipped 同步记录（路径 + 原因），供清单如实说明；他人的
+    # 文件不进此表（见下文注释）。skipped 保留纯路径列表以兼容旧清单。
+    skipped_reasons: List[Dict[str, str]] = []
     protected: List[str] = []
     total = 0
     for dirpath, dirnames, filenames in os.walk(root):
@@ -608,27 +815,34 @@ def collect_workspace_files(context: AccountContext) -> Tuple[List[Dict[str, Any
             if _looks_like_credential(name):
                 # 人可读导出不含任何凭据：哪怕文件落在用户产物目录里也跳过。
                 protected.append(rel)
+                skipped_reasons.append({"path": rel, "reason": "credential-like-name"})
                 continue
             owners = set(index.get(rel, set()))
-            # 公共文件和他人的产物一律不带走（一键导出的是"我的数据"）。
+            # 公共文件和他人的产物一律不带走（个人导出的是"我的数据"）。
+            # 注意：他人的文件只静默跳过，路径绝不记进清单（不泄露无权访问
+            # 的数据内容，E11 §5 第 8 条）。
             if context.principal not in owners:
                 continue
             try:
                 stat = os.stat(absolute)
             except OSError:
                 skipped.append(rel)
+                skipped_reasons.append({"path": rel, "reason": "stat-error"})
                 continue
             if stat.st_size > MAX_FILE_BYTES:
                 skipped.append(rel)
+                skipped_reasons.append({"path": rel, "reason": "oversize-single-file"})
                 continue
             if total + stat.st_size > MAX_FILES_BYTES:
                 skipped.append(rel)
+                skipped_reasons.append({"path": rel, "reason": "total-cap"})
                 continue
             try:
                 with open(absolute, "rb") as handle:
                     raw = handle.read()
             except OSError:
                 skipped.append(rel)
+                skipped_reasons.append({"path": rel, "reason": "read-error"})
                 continue
             entries.append({"path": rel, "size": len(raw), "content": raw})
             total += len(raw)
@@ -637,6 +851,7 @@ def collect_workspace_files(context: AccountContext) -> Tuple[List[Dict[str, Any
         "bytes": total,
         "skipped": skipped,
         "skipped_credentials": protected,
+        "skipped_reasons": skipped_reasons,
     }
 
 
@@ -656,11 +871,63 @@ def _looks_like_credential(name: str) -> bool:
 
 
 # --------------------------------------------------------------------------- #
-# 一键导出 ZIP
+# 个人数据导出 ZIP
 # --------------------------------------------------------------------------- #
 
 class ExportAllRequest(BaseModel):
     include_files: bool = Field(True, description="是否带上自己名下的工作区产物")
+
+
+def _export_contains_foreign_data(
+    context: AccountContext,
+    memories: List[Dict[str, Any]],
+    goals: List[Dict[str, Any]],
+    employees: List[Dict[str, Any]],
+    knowledge: List[Dict[str, Any]],
+) -> bool:
+    """按本次实际导出内容判定包内是否含他人账号数据（清单 tripwire）。
+
+    不是写死断言：逐项复核已导出 payload 的归属字段——记忆/目标/员工的
+    owner 字段必须等于令牌主体；知识库文档 id 不得带有子树内其他账号的
+    owner 前缀（_strip_owner_prefix 只剥调用方自己的前缀，他人前缀会残留）。
+    任一命中即返回 True，清单就不再宣称"不含他人数据"。会话无法从 payload
+    复核归属（Markdown 无 owner 字段），其口径由 scope 段的
+    conversations_allow_legacy（本次实际传参）佐证。
+    """
+    from src.knowledge.documents import _owner_token
+
+    own = str(context.principal)
+    for entry in memories:
+        if str(entry.get("owner") or "") not in ("", own):
+            return True
+    # W4M-10 tripwire 联动：目标/员工只要不是"显式归属为本人"就触发——
+    # 无归属行（空 owner 或 owner_explicit 非真）混进包里，清单就不再
+    # 宣称"不含他人/无归属数据"。
+    for row in goals:
+        if str(row.get("owner_account_id") or "") != own or row.get("owner_explicit") is not True:
+            return True
+    for row in employees:
+        if str(row.get("owner_account_id") or "") != own or row.get("owner_explicit") is not True:
+            return True
+    foreign_prefixes = tuple(
+        f"{_owner_token(str(p))}--" for p in context.subtree if str(p) != own
+    )
+    for doc in knowledge:
+        doc_id = str(doc.get("document_id") or "")
+        if any(doc_id.startswith(prefix) for prefix in foreign_prefixes):
+            return True
+        # §5 第 4 条：他人文档只有带有效授权记录（授权方=原始所有者、
+        # 被授权方=本人）才不算"他人数据混入"；无授权即 tripwire。
+        doc_owner = str(doc.get("owner_account_id") or "")
+        if doc_owner and doc_owner != own:
+            auth = doc.get("authorization") or {}
+            if not (
+                auth.get("grant_id")
+                and str(auth.get("granted_by") or "") == doc_owner
+                and str(auth.get("grantee") or "") == own
+            ):
+                return True
+    return False
 
 
 def build_export_archive(
@@ -675,38 +942,134 @@ def build_export_archive(
     memories = collect_memories(principal)
     goals = collect_goals(context)
     employees = collect_employees(context)
+    decisions = collect_decisions(principal)
+    bots = collect_bots(context)
+    enterprise_knowledge = collect_enterprise_knowledge(context)
+    archived_goals = sum(1 for g in goals if g.get("archived"))
     usage = collect_usage(principal)
     knowledge: List[Dict[str, Any]] = []
     knowledge_status = "ok"
+    # 知识库不可用时 scope 未取到，记 None（清单 scope 段如实写"本次未取到"）。
+    knowledge_manifest: Dict[str, Any] = {
+        "documents": 0, "owners": None, "include_unowned": None,
+    }
     try:
-        knowledge, _ = export_knowledge(context, service=knowledge_service)
+        knowledge, knowledge_manifest = export_knowledge(context, service=knowledge_service)
     except Exception:  # noqa: BLE001 - 知识库未启用/向量库不可用时不阻断整包
         knowledge_status = "unavailable"
     files, file_manifest = (
-        collect_workspace_files(context) if include_files else ([], {"files": 0, "bytes": 0, "skipped": []})
+        collect_workspace_files(context) if include_files else ([], {
+            "files": 0, "bytes": 0, "skipped": [],
+            "skipped_credentials": [], "skipped_reasons": [],
+        })
     )
+    # 清单按本次实际内容生成（E11 §5 第 8 条）：other_accounts_data 与
+    # sqlite_files 由已导出 payload 实测，不是写死断言。
+    other_accounts_data = _export_contains_foreign_data(
+        context, memories, goals, employees, knowledge
+    )
+    sqlite_files = any(
+        str(entry.get("path") or "").lower().endswith((".sqlite", ".sqlite3", ".db"))
+        for entry in files
+    )
+    not_included = []
+    if other_accounts_data:
+        not_included.append(
+            "本次导出含有他人账号数据（见 privacy.other_accounts_data），"
+            "不在排除清单内"
+        )
+    else:
+        not_included.append("别人的会话、记忆、目标、员工、知识库与文件")
+    not_included.append("模型 Key、登录令牌、恢复码与任何凭据（连疑似凭据的产物文件也会被跳过）")
+    if sqlite_files:
+        not_included.append(
+            "本机安装路径（数据库文件除外：工作区产物中含数据库文件，见 files/ 清单）"
+        )
+    else:
+        not_included.append("本机安装路径与内部数据库文件（.sqlite/.db）")
+    if not include_files:
+        not_included.append("工作区产物（本次导出未选择包含，include_files=false）")
+
+    # §5 第 8 条余项：逐项排除记录（类别/原因/计数）。计数只给不泄露
+    # 无权内容的类别：凭据/超限等本机跳过项给实数；他人数据与无归属
+    # 内容不枚举、不计数（count=null），只写排除原因，避免清单反成
+    # 探知他人数据规模的通道。授权来源取本次实际生效的授权记录。
+    exclusions: List[Dict[str, Any]] = [
+        {
+            "category": "other_accounts",
+            "reason": "他人账号的会话/记忆/目标/员工/知识库/文件不进个人导出；"
+                      "共享知识库仅在原所有者明确授权时按授权记录纳入",
+            "count": None,
+        },
+        {
+            "category": "unassigned",
+            "reason": "无明确所有者的内容进待归属处置，不进任何账号的导出包",
+            "count": None,
+        },
+        {
+            "category": "credentials",
+            "reason": "模型 Key/登录令牌/恢复码与疑似凭据文件一律排除",
+            "count": len(file_manifest.get("skipped_credentials") or []),
+        },
+    ]
+    _skip_reason_counts: Dict[str, int] = {}
+    for item in file_manifest.get("skipped_reasons") or []:
+        reason = str(item.get("reason") or "unknown")
+        if reason == "credential-like-name":
+            continue
+        _skip_reason_counts[reason] = _skip_reason_counts.get(reason, 0) + 1
+    for reason, count in sorted(_skip_reason_counts.items()):
+        exclusions.append({
+            "category": "workspace_files", "reason": reason, "count": count,
+        })
+    if not include_files:
+        exclusions.append({
+            "category": "workspace_files",
+            "reason": "include_files=false（本次导出未选择包含工作区产物）",
+            "count": None,
+        })
+    if knowledge_status != "ok":
+        exclusions.append({
+            "category": "knowledge",
+            "reason": "知识库本次不可用，未包含",
+            "count": None,
+        })
+    authorization_sources = knowledge_manifest.get("authorization_sources") or []
 
     manifest = {
         "format": "jarvis.personal-data.export.v1",
         "exported_at": _now_iso(),
         "principal": principal,
         "privacy": {
-            "other_accounts_data": False,
+            "other_accounts_data": other_accounts_data,
             "credentials_or_keys": False,
             "recovery_codes": False,
             "absolute_paths": False,
             "login_tokens": False,
-            "sqlite_files": False,
+            "sqlite_files": sqlite_files,
+        },
+        # 本次导出实际使用的范围参数（取自各收集器本次返回的 manifest，
+        # 非写死断言）；knowledge_* 为 None 表示知识库本次不可用、未取到。
+        "scope": {
+            "principal": principal,
+            "knowledge_owners": knowledge_manifest.get("owners"),
+            "knowledge_include_unowned": knowledge_manifest.get("include_unowned"),
+            "conversations_allow_legacy": conversation_manifest.get("allow_legacy"),
+            "include_files": bool(include_files),
         },
         "contents": {
             "conversations": conversation_manifest,
             "memories": len(memories),
             "goals": len(goals),
+            "archived_goals": archived_goals,
             "employees": len(employees),
+            "decisions": len(decisions),
+            "bots": len(bots),
+            "enterprise_knowledge": len(enterprise_knowledge),
             "knowledge": len(knowledge),
             "knowledge_status": knowledge_status,
             "usage_calls": usage.get("calls", 0),
-            "files": file_manifest,
+            "files": {**file_manifest, "include_files": bool(include_files)},
         },
         # 明确双向边界：只有记忆与知识库能导回；其余是人可读归档。
         "import_supported": {
@@ -722,15 +1085,20 @@ def build_export_archive(
             "files",
         ],
         "migration_hint": (
-            "想完整搬到另一台机器（会话、目标、员工、模型 Key）请用命令行加密备份："
+            "想把核心数据迁移到另一台机器（会话、目标、员工等清单列明类别）请用 JARVIS 核心数据迁移包（Core Data Migration Package）："
             "python -m src.cli backup create --encrypt --password \"你的口令\"；"
-            "这个 ZIP 只用于阅读与回导记忆/知识库。"
+            "模型 Key 不随包，换机后重新填写；13 类 store 整类与表级漏项为 V1.0 有记录例外、不随包迁移（见核心数据迁移包 manifest 披露）。这个 ZIP 只用于阅读与回导记忆/知识库。"
         ),
-        "not_included": [
-            "别人的会话、记忆、目标、员工或知识库",
-            "模型 Key、登录令牌、恢复码与任何凭据",
-            "本机安装路径与内部数据库文件",
-        ],
+        "included_categories": ["conversations","memories","goals","employees","decisions","bots","enterprise_knowledge","knowledge","usage"] + (["workspace_files"] if include_files else []),
+        "excluded_categories": [e["category"] for e in exclusions],
+        "exclusion_reasons": exclusions,
+        "data_ownership": {"principal": principal, "ownership_zh": "仅导出人本人拥有的数据；共享知识库仅按原所有者明确授权记录纳入。", "ownership_en": "Only data owned by the exporter; shared knowledge only under the original owner's explicit authorization record."},
+        "authorization_scope": {"authorization_sources": authorization_sources, "authorization_zh": "个人导出只导本人；组织级管理员导出为独立功能，不与个人导出混合。", "authorization_en": "Personal export covers the exporter only; organization-admin export is a separate feature."},
+        "version_compatibility": {"format": "jarvis.personal-data.export.v1", "compatibility_zh": "记忆与知识库可回导；其余为人可读归档。跨机核心数据迁移请用 JARVIS 核心数据迁移包并保持两端同版本。", "compatibility_en": "Memories and knowledge can be re-imported; the rest is a human-readable archive. Use the Core Data Migration Package with the same version on both ends."},
+        "not_included": not_included,
+        # §5 第 4/8 条：本次实际生效的共享授权来源与逐项排除记录。
+        "authorization_sources": authorization_sources,
+        "exclusions": exclusions,
     }
 
     readme = "\n".join([
@@ -740,10 +1108,10 @@ def build_export_archive(
         f"- 导出时间（UTC）：{manifest['exported_at']}",
         "- 本目录是人可读归档：直接双击 Markdown 就能看，不需要任何程序。",
         "",
-        "> **想完整搬到另一台机器？请用命令行加密备份，而不是这个 ZIP。**",
+        "> **想把核心数据迁移到另一台机器？请用 JARVIS 核心数据迁移包（Core Data Migration Package），而不是这个 ZIP。**",
         ">",
         "> 这个 ZIP 只用于阅读与回导记忆/知识库；会话、目标、员工清单、模型 Key",
-        "> 不会随它迁移。完整换机请执行：",
+        "> 不会随它迁移。模型 Key 不随迁移包，换机后重新填写；13 类 store 整类与表级漏项为 V1.0 有记录例外、不随包迁移。核心数据迁移请执行：",
         ">",
         "> `python -m src.cli backup create --encrypt --password \"你的口令\"`",
         ">",
@@ -760,14 +1128,18 @@ def build_export_archive(
         + ("（knowledge/*.md 供阅读；knowledge.json 可回导）"
            if knowledge_status == "ok" else "（知识库不可用，本次未包含）"),
         "- 用量：usage.csv / usage.json（按 Key 归属汇总）",
-        f"- 工作区产物：{file_manifest['files']} 个（files/ 目录，只含归属你的文件）",
+        f"- 工作区产物：{file_manifest['files']} 个（files/ 目录，只含归属你的文件）"
+        + ("（本次未选择包含）" if not include_files else ""),
         "- 每个文件是什么：见 INDEX.md（索引页）。",
         "",
         "## 不包含什么",
         "",
-        "- 其他成员的会话、记忆、目标、员工、知识库与文件；",
-        "- 任何模型 Key、登录令牌、恢复码或凭据（连疑似凭据的产物文件也会被跳过）；",
-        "- 内部数据库（.sqlite/.db）与安装路径。",
+        # 与 manifest not_included 同一来源渲染，不再各写一套（旧版两处
+        # 写死且措辞不一，是清单写假话的温床）。
+        *[
+            "- " + item + ("。" if i == len(not_included) - 1 else "；")
+            for i, item in enumerate(not_included)
+        ],
         "",
         "## 能不能导回来：只有两项可以",
         "",
@@ -775,7 +1147,7 @@ def build_export_archive(
         "| ---- | -------- | ------ |",
         "| 记忆 | 可以 | 把 memories.json 提交到 `POST /v1/memory/import` |",
         "| 知识库 | 可以 | 把 knowledge.json 提交到 `POST /v1/knowledge/import`（需已配置向量化模型） |",
-        "| 会话 | 只读归档 | 给人读的 Markdown；完整换机请用命令行加密备份（见页首） |",
+        "| 会话 | 只读归档 | 给人读的 Markdown；核心数据迁移请用 JARVIS 核心数据迁移包（见页首） |",
         "| 目标 | 只读归档 | 同上：命令行 `backup create --encrypt` |",
         "| 员工清单 | 只读归档 | 同上（在新机上重新雇佣即可，不必手工搬） |",
         "| 工作区文件 | 只读归档 | 需要时自己拷回工作区 |",
@@ -852,6 +1224,22 @@ def build_export_archive(
         )
         archive.writestr("goals.md", _goals_markdown(goals).encode("utf-8"))
         archive.writestr("employees.json", _json_bytes({"employees": employees}))
+        archive.writestr(
+            "decisions.json",
+            _json_bytes({"format": "jarvis.decisions.export.v1",
+                         "principal": principal, "decisions": decisions}),
+        )
+        archive.writestr(
+            "bots.json",
+            _json_bytes({"format": "jarvis.bots.export.v1",
+                         "principal": principal, "bots": bots}),
+        )
+        archive.writestr(
+            "enterprise-knowledge.json",
+            _json_bytes({"format": "jarvis.enterprise-knowledge.export.v1",
+                         "principal": principal,
+                         "documents": enterprise_knowledge}),
+        )
         archive.writestr("employees.md", _employees_markdown(employees).encode("utf-8"))
         archive.writestr(
             "knowledge.json",
@@ -878,7 +1266,11 @@ def build_export_archive(
             "conversations": conversation_manifest["messages"],
             "memories": len(memories),
             "goals": len(goals),
+            "archived_goals": archived_goals,
             "employees": len(employees),
+            "decisions": len(decisions),
+            "bots": len(bots),
+            "enterprise_knowledge": len(enterprise_knowledge),
             "knowledge": len(knowledge),
             "files": file_manifest["files"],
             "skipped_credentials": len(file_manifest.get("skipped_credentials") or []),
@@ -905,7 +1297,7 @@ def export_all(
     payload: Optional[ExportAllRequest] = None,
     context: AccountContext = Depends(require_account_principal),
 ) -> Response:
-    """一键导出「我的全部数据」：普通人可直接打开的 ZIP（明文，仅自己）。"""
+    """导出「我的数据」人可读归档：普通人可直接打开的 ZIP（明文，仅自己）。"""
     request = payload or ExportAllRequest()
     content, manifest = build_export_archive(
         context, include_files=bool(request.include_files)

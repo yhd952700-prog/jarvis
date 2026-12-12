@@ -71,7 +71,7 @@ def issue_license(
 def verify_license(
     path: str | Path,
     *,
-    public_key_b64: str = DEMO_PUBLIC_KEY_B64,
+    public_key_b64: str | None = None,
     today: Optional[date] = None,
 ) -> Dict[str, Any]:
     """校验许可证文件。返回 {status: valid/expired/invalid/missing, ...}。"""
@@ -85,35 +85,9 @@ def verify_license(
     if not isinstance(payload, dict) or not payload.get("signature"):
         return {"status": "invalid", "reason": "许可证缺少签名字段"}
 
-    from cryptography.exceptions import InvalidSignature
-    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-
-    try:
-        public_key = Ed25519PublicKey.from_public_bytes(base64.b64decode(public_key_b64))
-        public_key.verify(base64.b64decode(str(payload["signature"])), _canonical(payload))
-    except (InvalidSignature, ValueError, TypeError):
-        return {"status": "invalid", "reason": "签名验不过（文件被改过或不是本方签发的）"}
-
-    expires = payload.get("expires_at")
-    if expires:
-        try:
-            expiry_date = date.fromisoformat(str(expires))
-        except ValueError:
-            return {"status": "invalid", "reason": "到期日格式不对"}
-        if (today or date.today()) > expiry_date:
-            return {
-                "status": "expired",
-                "reason": f"许可证已于 {expires} 到期",
-                "licensee": payload.get("licensee"),
-                "edition": payload.get("edition"),
-            }
-    return {
-        "status": "valid",
-        "licensee": payload.get("licensee"),
-        "edition": payload.get("edition"),
-        "expires_at": expires,
-        "features": payload.get("features") or [],
-    }
+    return verify_license_payload(
+        payload, public_key_b64=public_key_b64, today=today
+    )
 
 
 def licensing_enabled() -> bool:
@@ -134,7 +108,11 @@ def license_status() -> Dict[str, Any]:
     """当前授权状态（供设置页/聊天查询；关着时明确说关着）。"""
     if not licensing_enabled():
         return {"enabled": False, "status": "disabled", "note": "授权校验未开启（自用版默认关，不影响任何功能）"}
-    result = verify_license(default_license_path())
+    override = os.environ.get(LICENSE_FILE_ENV, "").strip()
+    result = verify_license(
+        Path(override) if override else default_license_path(),
+        public_key_b64=configured_public_key_b64(),
+    )
     return {"enabled": True, **result}
 
 
@@ -147,3 +125,103 @@ def enforce() -> Dict[str, Any]:
     if not status.get("enabled"):
         return {"allowed": True, "status": status}
     return {"allowed": status.get("status") == "valid", "status": status}
+
+
+# ---------------------------------------------------------------------------
+# E19 商业化脚手架：吊销 + 载荷校验（端点/中间件共用同一口径）
+# ---------------------------------------------------------------------------
+
+#: 吊销名单文件环境变量覆盖（测试隔离用）；默认数据目录 revocations.json。
+REVOCATIONS_ENV = "JARVIS_LICENSE_REVOCATIONS_FILE"
+#: 验签公钥环境变量覆盖（测试密钥/正式公钥注入）；缺省用内置演示公钥。
+PUBLIC_KEY_ENV = "JARVIS_LICENSE_PUBLIC_KEY_B64"
+#: 许可证文件路径环境变量覆盖（测试隔离用）。
+LICENSE_FILE_ENV = "JARVIS_LICENSE_FILE"
+
+
+def configured_public_key_b64() -> str:
+    return os.environ.get(PUBLIC_KEY_ENV, "").strip() or DEMO_PUBLIC_KEY_B64
+
+
+def default_revocations_path() -> Path:
+    override = os.environ.get(REVOCATIONS_ENV, "").strip()
+    if override:
+        return Path(override)
+    return default_license_path().with_name("revocations.json")
+
+
+def load_revocations(path: str | Path | None = None) -> set[str]:
+    """读吊销名单：JSON 数组，或 {"revoked": [...]}。文件缺失/损坏返回空集。
+
+    名单元素是许可证 nonce（签发时随机生成、签名覆盖，改不了）；
+    也接受 licensee 名（整户吊销）。损坏名单不误杀：返回空集并由
+    调用方在状态里如实呈现（见 license_status 的 revocations_loaded）。
+    """
+    file_path = Path(path) if path is not None else default_revocations_path()
+    try:
+        data = json.loads(file_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return set()
+    items = data.get("revoked") if isinstance(data, dict) else data
+    if not isinstance(items, list):
+        return set()
+    return {str(item) for item in items if str(item).strip()}
+
+
+def verify_license_payload(
+    payload: Any,
+    *,
+    public_key_b64: str | None = None,
+    revoked: set[str] | None = None,
+    today: Optional[date] = None,
+) -> Dict[str, Any]:
+    """校验一份许可证载荷（dict）。状态：valid/expired/revoked/invalid。
+
+    顺序：结构 → 签名 → 吊销 → 过期。吊销在过期之前判：被吊销的证
+    即使同时过期也报 revoked，运维能分清是主动吊销还是自然到期。
+    """
+    if not isinstance(payload, dict) or not payload.get("signature"):
+        return {"status": "invalid", "reason": "许可证缺少签名字段"}
+    from cryptography.exceptions import InvalidSignature
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
+    try:
+        public_key = Ed25519PublicKey.from_public_bytes(
+            base64.b64decode(public_key_b64 or configured_public_key_b64())
+        )
+        public_key.verify(base64.b64decode(str(payload["signature"])), _canonical(payload))
+    except (InvalidSignature, ValueError, TypeError):
+        return {"status": "invalid", "reason": "签名验不过（文件被改过或不是本方签发的）"}
+    revoked_ids = load_revocations() if revoked is None else revoked
+    nonce = str(payload.get("nonce") or "")
+    licensee = str(payload.get("licensee") or "")
+    if (nonce and nonce in revoked_ids) or (licensee and licensee in revoked_ids):
+        return {
+            "status": "revoked",
+            "reason": "许可证已被吊销",
+            "licensee": payload.get("licensee"),
+            "edition": payload.get("edition"),
+            "nonce": payload.get("nonce"),
+        }
+    expires = payload.get("expires_at")
+    if expires:
+        try:
+            expiry_date = date.fromisoformat(str(expires))
+        except ValueError:
+            return {"status": "invalid", "reason": "到期日格式不对"}
+        if (today or date.today()) > expiry_date:
+            return {
+                "status": "expired",
+                "reason": f"许可证已于 {expires} 到期",
+                "licensee": payload.get("licensee"),
+                "edition": payload.get("edition"),
+                "nonce": payload.get("nonce"),
+            }
+    return {
+        "status": "valid",
+        "licensee": payload.get("licensee"),
+        "edition": payload.get("edition"),
+        "expires_at": expires,
+        "features": payload.get("features") or [],
+        "nonce": payload.get("nonce"),
+    }

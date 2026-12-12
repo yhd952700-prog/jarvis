@@ -2210,6 +2210,38 @@ class IdentityManager:
                 "key_unbound_hint": status != _accounts.ACCOUNT_STATUS_ACTIVE,
             }
 
+    def delete_own_account(self, principal: str) -> bool:
+        """用户侧自助注销（E11）：本人把自己置为 deleted 并吊销令牌。
+
+        与管理员 ``set_account_status`` 分开：不走 can_manage（本人
+        管不了自己），但守卫更严——根不可注销、仍有下级不可注销、
+        已删除不可重复注销。审计永不删除；数据擦除由调用方先行。
+        """
+        with self._lock:
+            node = self._accounts.get(principal)
+            if node is None or node.is_root:
+                return False
+            if node.status == _accounts.ACCOUNT_STATUS_DELETED:
+                return False
+            if len(_accounts.subtree_of(self._accounts, principal)) > 1:
+                return False
+            updated = node.with_changes(
+                status=_accounts.ACCOUNT_STATUS_DELETED
+            ).bump("status:deleted:self")
+            self._accounts[principal] = updated
+            self._persist_account(updated)
+            identity = self.get_identity_by_principal(principal)
+            if identity is not None:
+                identity.status = IdentityStatus.SUSPENDED
+            self._account_audit(
+                action="account.self_delete",
+                actor=principal,
+                target=principal,
+                outcome="allowed",
+                details={"audit_retained": True},
+            )
+            return True
+
     def bump_account_epoch(self, principal: str, reason: str = "") -> Optional[_accounts.AccountNode]:
         """让已签发凭据在下一个请求失效（权限/归属变更后调用）。"""
         with self._lock:

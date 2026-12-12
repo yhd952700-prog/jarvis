@@ -1,4 +1,4 @@
-"""R10：客户端断开只记一条「用户中断」审计，且不落历史/记忆/成功记账。
+"""R10：客户端断开只记一条「用户中断」审计，且不按成功记账、不写记忆。
 
 背景（真实缺陷）：客户端断开后若被当成普通异常或正常完成，会分别产生
 ``outcome="error"`` 或 ``outcome="allow"``，并且把半截回复写进会话历史与记忆。
@@ -7,8 +7,14 @@
 断言（逐条）：
 * 审计恰好一条，``outcome == "interrupted"``，没有 ``error`` 也没有 ``allow``；
 * ``details.reason == "client_disconnected"``；
-* 会话历史、会话存储、记忆均未写入；
+* 会话历史按现行设计写入（user 行 + assistant 中断行，见 W4M-1），记忆不写入；
 * 不按成功轮次记账（``_account_turn_spend`` 未被调用）。
+
+W4M-1（2026-12-10）：本文件旧断言“中断轮次不得写入会话历史”已作废。
+Wave 2 P0-2 + Wave 3 P1(b) 现行设计：``interrupted`` 轮次要写历史——user 行
+已乐观保存，assistant 行以 ``status='interrupted'`` + 已生成的 partial 文本
+落盘，前端据此标“未完成，可重发”（Hughes 2026-12-09 12:39 验收第 2 项）。
+``_commit_turn`` 的行为以现行设计为准，本测试只改断言，不改产品代码。
 """
 
 from __future__ import annotations
@@ -96,7 +102,12 @@ async def test_client_disconnect_records_single_interrupted_audit(monkeypatch):
     details = event.get("details") or {}
     assert details.get("reason") == "client_disconnected"
 
-    assert assistant.history == [], "中断轮次不得写入会话历史"
-    assert conv_appends == [], "中断轮次不得写入会话存储"
+    # W4M-1（2026-12-10，测试断言随现行设计更新）：中断轮次写历史两行——
+    # user 行 + assistant 行（assistant 行的 status='interrupted' 在会话
+    # 存储侧，内存 history 字典只有 role/content）。旧断言 history == [] 已作废。
+    assert len(assistant.history) == 2, "中断轮次应写历史两行（user + assistant）"
+    assert assistant.history[0] == {"role": "user", "content": "你好"}
+    assert assistant.history[1]["role"] == "assistant"
+    assert conv_appends == [], "中断轮次不得经 append_turn 写入会话存储"
     assert memory_stores == [], "中断轮次不得写入记忆"
     assert spend_calls == [], "中断轮次不得按成功记账"

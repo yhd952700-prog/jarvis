@@ -36,6 +36,13 @@
   全量刷新；本进程正在执行的 job 不会被自己的周期回收误判为崩溃。
 * 幂等入队：同一 `job_key` 在 active 状态（pending/running/retry_wait）内唯一；
   重复 `enqueue` 返回已存在的 job id，不产生第二条（队列满时也保持幂等）。
+* 事件循环隔离（Wave 4 P1(a)）：本模块的 SQLite 写操作**绝不在调用方的
+  事件循环线程上执行**。网关把 `run()` 托管在 uvicorn 循环上，同步
+  `COMMIT` 曾在积压库（3480 jobs / 494 pending，自调度作业每 1-2 秒
+  churn）下楔住整个网关。`_tick` / `_execute` 内的全部库操作走
+  `asyncio.to_thread`；async handler 的自调度用 `enqueue_async`；
+  同步 `enqueue` 在循环线程上被调用时只记一条节流警告（调用方应改
+  `enqueue_async`），不改变行为。
 
 ## 死信可见性
 
@@ -56,6 +63,7 @@ import os
 import socket
 import sqlite3
 import threading
+import time
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Union
@@ -291,6 +299,38 @@ def _default_audit(action: str, outcome: str, details: Dict[str, Any]) -> None:
             logger.exception("local scheduler audit write failed (action=%s)", action)
 
 
+#: 同步 ``enqueue`` 在事件循环线程上被调用时的节流警告（Wave 4 P1(a)）：
+#: 同一进程 60 秒内只记一条，避免巡检/邮件轮询每 1-2 秒刷屏。
+_SYNC_ENQUEUE_WARN_INTERVAL_SECONDS = 60.0
+_SYNC_ENQUEUE_WARN_LAST = 0.0
+_SYNC_ENQUEUE_WARN_LOCK = threading.Lock()
+
+
+def _warn_sync_enqueue_on_loop() -> None:
+    """同步 ``enqueue`` 正跑在事件循环线程上时记一条节流警告。
+
+    只做观测、不改变行为：同步写仍会执行（调用方在循环线程上时它本就
+    会堵循环），警告是给调用方迁移到 ``enqueue_async`` 的信号。线程池
+    线程与无循环的线程上调用时 ``get_running_loop`` 抛 RuntimeError，
+    直接返回、不警告。
+    """
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return
+    global _SYNC_ENQUEUE_WARN_LAST
+    now = time.monotonic()
+    with _SYNC_ENQUEUE_WARN_LOCK:
+        if now - _SYNC_ENQUEUE_WARN_LAST < _SYNC_ENQUEUE_WARN_INTERVAL_SECONDS:
+            return
+        _SYNC_ENQUEUE_WARN_LAST = now
+    logger.warning(
+        "local scheduler enqueue() called on the event loop thread; "
+        "SQLite COMMIT blocks the loop under backlog. "
+        "Use await enqueue_async(...) instead."
+    )
+
+
 class LocalScheduler:
     """SQLite-backed, single-machine scheduler with retry and dead letters."""
 
@@ -342,6 +382,9 @@ class LocalScheduler:
         self._reentrant: Dict[str, bool] = {}
         self._dead_letter_hooks: List[DeadLetterHook] = []
         self._active: set[asyncio.Task] = set()
+        #: 在途库写（_db_write 跟踪）：取消等待不取消写本身；run() 停机
+        #: 时排空它们再返回，close() 不会撞上半截写（Wave 4 P1(a)）。
+        self._inflight_writes: set[asyncio.Task] = set()
         self._active_ids: set[int] = set()
         self._stop = asyncio.Event()
         self._running = False
@@ -458,7 +501,13 @@ class LocalScheduler:
         ``concurrency_key``（默认 ``job_name``）决定串行组：同一个 key 同时
         最多只有一条 running。``timeout_seconds`` 到点硬超时（失败进重试/死信）。
         活动行数达到 ``max_queue`` 时抛 :class:`QueueFull`，不无限堆积。
+
+        事件循环隔离（Wave 4 P1(a)）：本方法是同步 SQLite 写。事件循环
+        线程上的调用方（网关内托管的排程器 handler）必须用
+        :meth:`enqueue_async`，否则一次慢 COMMIT 会堵住整个网关。
+        同步端点 / 工作线程 / CLI 上直接调本方法无此问题。
         """
+        _warn_sync_enqueue_on_loop()
         if max_attempts < 1:
             raise ValueError("max_attempts must be >= 1")
         if backoff_seconds < 0 or max_backoff_seconds < 0:
@@ -533,6 +582,47 @@ class LocalScheduler:
             except BaseException:
                 self._conn.execute("ROLLBACK")
                 raise
+
+    async def enqueue_async(
+        self,
+        job_name: str,
+        *,
+        run_at: Union[None, str, datetime] = None,
+        delay_seconds: float = 0.0,
+        job_key: Optional[str] = None,
+        payload: Optional[Dict[str, Any]] = None,
+        max_attempts: int = DEFAULT_MAX_ATTEMPTS,
+        backoff_seconds: float = DEFAULT_BACKOFF_SECONDS,
+        backoff_multiplier: float = DEFAULT_BACKOFF_MULTIPLIER,
+        max_backoff_seconds: float = DEFAULT_MAX_BACKOFF_SECONDS,
+        concurrency_key: Optional[str] = None,
+        timeout_seconds: Optional[float] = None,
+        reentrant: Optional[bool] = None,
+    ) -> int:
+        """与 :meth:`enqueue` 同义，但 SQLite 写跑在工作线程，不堵事件循环。
+
+        网关内托管的排程器 handler（`run()` 跑在 uvicorn 循环上）自调度
+        时必须用本方法：同步 `enqueue` 的 COMMIT 在积压库下可达数秒，
+        直接楔住整个网关（Wave 3 楔子：主线程卡在 `enqueue` 的 COMMIT，
+        其余约 40 线程空闲）。语义与同步版完全一致（幂等、队列上限、
+        参数校验均在工作线程内执行，异常原样抛回调用方——自调度失败
+        由 `_execute` 按重试/死信处理，不静默丢链）。
+        """
+        return await asyncio.to_thread(
+            self.enqueue,
+            job_name,
+            run_at=run_at,
+            delay_seconds=delay_seconds,
+            job_key=job_key,
+            payload=payload,
+            max_attempts=max_attempts,
+            backoff_seconds=backoff_seconds,
+            backoff_multiplier=backoff_multiplier,
+            max_backoff_seconds=max_backoff_seconds,
+            concurrency_key=concurrency_key,
+            timeout_seconds=timeout_seconds,
+            reentrant=reentrant,
+        )
 
     def cancel_jobs_by_prefix(self, prefix: str) -> int:
         """按 ``job_key`` 前缀取消尚未完成的 job，返回取消条数。
@@ -851,6 +941,14 @@ class LocalScheduler:
                 (lease_until, self._now().isoformat(), target, self.owner),
             )
 
+    async def heartbeat_async(self, job_id: Optional[int] = None) -> None:
+        """与 :meth:`heartbeat` 同义，但 SQLite 写跑在工作线程，不堵事件循环。
+
+        长时间 handler 在事件循环线程上续租时用本方法；同步调用方继续
+        用 :meth:`heartbeat`。
+        """
+        await asyncio.to_thread(self.heartbeat, job_id)
+
     def _mark_executing(self, job_id: int) -> None:
         """记下「handler 真正开始」的时刻；恢复时据此判断副作用是否可能已发生。"""
         now = self._now().isoformat()
@@ -863,43 +961,91 @@ class LocalScheduler:
 
     # -- consumer loop ----------------------------------------------------
 
+    async def _db_write(self, fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+        """在工作线程跑一次同步库操作，并跟踪它直到落盘。
+
+        事件循环隔离（Wave 4 P1(a)）的统一入口。关键点：等待者被取消
+        时**写本身不取消**——``asyncio.shield`` 把等待与写解耦（直接
+        await 写任务的话，取消会沿 ``_fut_waiter`` 链把写任务一并取消，
+        写到一半被丢、作业卡在 running）。写任务留在
+        ``_inflight_writes`` 里，``run()`` 停机时排空它们再返回，
+        ``close()`` 不会撞上半截写。
+        """
+        task = asyncio.ensure_future(asyncio.to_thread(fn, *args, **kwargs))
+        self._inflight_writes.add(task)
+        task.add_done_callback(self._inflight_writes.discard)
+        return await asyncio.shield(task)
+
     async def _execute(self, job: Dict[str, Any]) -> None:
         self._active_ids.add(job["id"])
         token = _CURRENT_JOB_ID.set(job["id"])
+        # 终态写（_complete / _fail / _dead_letter）是否已提交：一旦提交，
+        # 取消就绝不能再 _release——handler 已跑完，释放会把已完成作业打
+        # 回 pending 导致重跑（不可重入作业会重复副作用）。未提交时取消
+        # 才释放（handler 可能没跑完，沿用旧口径）。
+        terminal: Dict[str, bool] = {"submitted": False}
+
+        async def _terminal(fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+            terminal["submitted"] = True
+            return await self._db_write(fn, *args, **kwargs)
+
         try:
-            handler = self._handlers.get(job["job_name"])
-            if handler is None:
-                # 未知 handler 是配置错误：直接死信，不静默卡在 pending。
-                self._dead_letter(
-                    job,
-                    f"handler not registered: {job['job_name']}",
-                    attempts=job["attempts"],
-                )
-                return
-            # handler 真正开始前先落「执行已开始」标记：崩溃恢复据此判断
-            # 副作用是否可能已经发生（默认不可重入的任务不会被重跑）。
-            self._mark_executing(job["id"])
-            timeout = job.get("timeout_seconds") or self.job_timeout_seconds
             try:
-                result = await asyncio.wait_for(
-                    handler(**job["payload"]), timeout=float(timeout)
-                )
-            except asyncio.TimeoutError:
-                self._fail(
-                    job,
-                    f"TimeoutError: handler exceeded {float(timeout):g}s "
-                    "and was cancelled",
-                )
+                await self._execute_inner(job, _terminal)
             except asyncio.CancelledError:
-                self._release(job["id"])
+                if not terminal["submitted"]:
+                    # 取消打断了 handler 执行或 _mark_executing：同步把
+                    # attempt 还回去，作业回 pending 而不是卡在 running。
+                    # 停机时循环本就在拆，单行按 id 更新不是楔子（楔子是
+                    # enqueue COMMIT 与认领扫描）。
+                    self._release(job["id"])
+                # 已提交终态写时不释放：在途写由 _db_write 跟踪、run()
+                # 停机时排空，终态必落盘。
                 raise
-            except Exception as exc:  # noqa: BLE001 - 失败必须落 retry/dead，不能吞
-                self._fail(job, f"{type(exc).__name__}: {exc}")
-            else:
-                self._complete(job["id"], result)
         finally:
             _CURRENT_JOB_ID.reset(token)
             self._active_ids.discard(job["id"])
+
+    async def _execute_inner(
+        self,
+        job: Dict[str, Any],
+        _terminal: Callable[..., Any],
+    ) -> None:
+        handler = self._handlers.get(job["job_name"])
+        if handler is None:
+            # 未知 handler 是配置错误：直接死信，不静默卡在 pending。
+            await _terminal(
+                self._dead_letter,
+                job,
+                f"handler not registered: {job['job_name']}",
+                attempts=job["attempts"],
+            )
+            return
+        # handler 真正开始前先落「执行已开始」标记：崩溃恢复据此判断
+        # 副作用是否可能已经发生（默认不可重入的任务不会被重跑）。
+        # 库写走工作线程，不堵事件循环（Wave 4 P1(a)）。
+        await self._db_write(self._mark_executing, job["id"])
+        timeout = job.get("timeout_seconds") or self.job_timeout_seconds
+        try:
+            result = await asyncio.wait_for(
+                handler(**job["payload"]), timeout=float(timeout)
+            )
+        except asyncio.TimeoutError:
+            await _terminal(
+                self._fail,
+                job,
+                f"TimeoutError: handler exceeded {float(timeout):g}s "
+                "and was cancelled",
+            )
+        except asyncio.CancelledError:
+            # handler 本身被取消：外层按 terminal 标志决定是否释放。
+            raise
+        except Exception as exc:  # noqa: BLE001 - 失败必须落 retry/dead，不能吞
+            await _terminal(
+                self._fail, job, f"{type(exc).__name__}: {exc}"
+            )
+        else:
+            await _terminal(self._complete, job["id"], result)
 
     def _shedding_now(self) -> bool:
         """当前是否处于 shedding（信号函数失败按不 shed 计，不杀排程器）。"""
@@ -931,8 +1077,9 @@ class LocalScheduler:
         self._ticks += 1
         # 不再每 tick 全量续租：租约只由 handler 显式 heartbeat() 续。
         # 每 30 个 tick 扫一次**别人**的过期租约（本进程的行不会被回收）。
+        # 全部库操作走工作线程，不堵事件循环（Wave 4 P1(a)）。
         if self._ticks % 30 == 0:
-            self.recover_expired_leases()
+            await self._db_write(self.recover_expired_leases)
         slots = self.max_concurrency - len(self._active)
         if slots <= 0:
             return
@@ -953,7 +1100,7 @@ class LocalScheduler:
         self._shedding = shedding
         only: Optional[frozenset] = CRITICAL_SCHEDULER_JOBS if shedding else None
         if shedding:
-            deferred = self._count_due_non_critical()
+            deferred = await self._db_write(self._count_due_non_critical)
             if deferred:
                 self._shed_deferred += deferred
                 logger.debug(
@@ -962,7 +1109,9 @@ class LocalScheduler:
                     deferred,
                     self._shed_deferred,
                 )
-        for job in self._claim_due(slots, only_job_names=only):
+        for job in await self._db_write(
+            self._claim_due, slots, only_job_names=only
+        ):
             task = asyncio.create_task(self._execute(job))
             self._active.add(task)
             task.add_done_callback(self._active.discard)
@@ -972,7 +1121,8 @@ class LocalScheduler:
         self._running = True
         self._stop.clear()
         # 启动即回收上一个进程崩溃时留下的 running 行（force：不等租约）。
-        self.recover_expired_leases(force=True)
+        # 库操作走工作线程：run() 跑在网关事件循环上，同步回收会堵首屏。
+        await self._db_write(self.recover_expired_leases, force=True)
         while self._running:
             await self._tick()
             with contextlib.suppress(TimeoutError):
@@ -981,6 +1131,13 @@ class LocalScheduler:
             for task in list(self._active):
                 task.cancel()
             await asyncio.gather(*list(self._active), return_exceptions=True)
+        # 排空在途库写再返回：被取消的 _execute 可能留下一个已提交、仍
+        # 在工作线程里落盘的终态写（_complete / _fail / _dead_letter）；
+        # 不等它落盘就 close() 会撞上半截写，作业还可能被误读为未完成。
+        if self._inflight_writes:
+            await asyncio.gather(
+                *list(self._inflight_writes), return_exceptions=True
+            )
 
     @property
     def running(self) -> bool:

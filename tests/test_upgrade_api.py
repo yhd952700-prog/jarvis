@@ -91,7 +91,7 @@ def _manager(app_root: Path, release_dir: Path | None) -> UpgradeManager:
 #: 成员响应里**不允许**出现的本机基础设施信息：盘符（``C:\`` / ``C:/``）
 #: 与常见 POSIX 绝对路径根。成员只看结论，任何路径都不该出现在 JSON 里。
 _LOCAL_PATH_RE = re.compile(
-    r"(?i)(?:[A-Za-z]:[\\/]|/(?:Users|home|app|var|tmp|opt|etc|root|usr|mnt|srv)/)"
+    r"(?i)(?:[A-Za-z]:[\\/]|/(?:Users|home|app|var|tmp|opt|etc|root|usr|mnt|srv|dev)/)"
 )
 #: 成员状态响应的字段白名单：结论（版本 / 有无更新 / 备份是否启用 / 一句话原因）。
 _MEMBER_STATUS_FIELDS = {

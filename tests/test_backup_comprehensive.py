@@ -216,7 +216,7 @@ class TestBackupCreation:
         return manager
 
     def test_create_full_backup(self, backup_manager):
-        """Test creating a full backup."""
+        """Test creating a file-level backup."""
         meta = backup_manager.create_backup(
             backup_type=BackupType.FULL,
             description="Full backup",
@@ -578,7 +578,7 @@ class TestRetentionPolicy:
         assert isinstance(deleted, int)
 
     def test_always_keep_full_backup(self, tmp_path, source_dir):
-        """Test that at least one full backup is always kept."""
+        """Test that at least one full (non-incremental) archive is always kept."""
         manager = BackupManager(
             backup_dir=tmp_path / "backups",
             source_paths={BackupSource.CONFIG: source_dir},
@@ -598,9 +598,10 @@ class TestRetentionPolicy:
     def test_retention_policy_defaults(self):
         """Test default retention policy values."""
         policy = RetentionPolicy()
-        assert policy.policy_type == RetentionPolicyType.COUNT_BASED
-        assert policy.max_backups == 10
-        assert policy.max_age_days == 30
+        # Wave 5 卫生②：默认与自动备份口径统一（7 天/7 份双上限）。
+        assert policy.policy_type == RetentionPolicyType.BOTH
+        assert policy.max_backups == 7
+        assert policy.max_age_days == 7
         assert policy.always_keep_full is True
 
     def test_both_retention_types(self, tmp_path, source_dir):

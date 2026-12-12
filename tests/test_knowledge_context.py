@@ -127,3 +127,37 @@ def test_user_disabled_retrieval_gets_no_instruction(monkeypatch):
     assert result["used"] is False
     assert result["decision"] == "disabled_by_user"
     assert result["context"] == ""
+
+
+def test_knowledge_prompt_nested_with_bot_prompt_does_not_deadlock():
+    """449 回归：knowledge_prompt 持锁跨 yield 时嵌套 _bot_prompt。
+
+    两者共用 _prompt_lock；锁不可重入时同线程第二次取锁永久挂死，
+    整轮对话静默超时、上游请求永不发出。用带超时的线程跑嵌套，
+    死锁时测试失败而不是把整个测试进程挂住。
+    """
+    import threading
+
+    from src.gateway import chat as chat_module
+
+    class _Assistant:
+        system_prompt = "BASE"
+
+    assistant = _Assistant()
+    knowledge = {"used": False, "context": "知识库中没有找到相关内容，不要猜测。"}
+    bot = {"id": "bot-1", "owner": "owner-1", "name": "A-管账", "job": "管账"}
+    seen = {}
+
+    def run():
+        with knowledge_context.knowledge_prompt(assistant, knowledge), chat_module._bot_prompt(
+            assistant, bot, "请只回复两个字：收到", "owner-1"
+        ):
+            seen["prompt"] = assistant.system_prompt
+
+    worker = threading.Thread(target=run, daemon=True)
+    worker.start()
+    worker.join(timeout=10)
+    assert not worker.is_alive(), "knowledge_prompt + _bot_prompt 嵌套死锁"
+    assert "知识库中没有找到相关内容" in seen["prompt"]
+    assert "【当前 Bot：A-管账】" in seen["prompt"]
+    assert assistant.system_prompt == "BASE"

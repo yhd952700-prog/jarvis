@@ -1,6 +1,6 @@
 import {useEffect,useState} from "react";
 import {api} from "../lib/api";
-import {authHeaders} from "../auth";
+import {authHeaders,authFetch} from "../auth";
 import {States,EmptyState} from "../lib/ui";
 /* G5 (A10) 共享话题：一个话题多个 Bot 参与，话题可在参与者之间交接。
    后端 /v1/threads/shared*（见 src/gateway/shared_threads.py）：
@@ -11,7 +11,7 @@ const AVATAR_COLORS=["#2f6fd0","#3d9b4f","#d43d2a","#e8821e","#7a4fd0","#2bb3a3"
 function avatarColor(name:string){let h=0;for(const c of name)h=(h*31+c.charCodeAt(0))>>>0;return AVATAR_COLORS[h%AVATAR_COLORS.length]}
 function BotDot({name,size,bare}:{name:string;size?:number;bare?:boolean}){const s=size||28;return <span className="wb-avatar" style={{display:"inline-flex",alignItems:"center",justifyContent:"center",width:s,height:s,borderRadius:"50%",background:avatarColor(name),color:"#fff",fontSize:bare?0:Math.round(s*0.45),flexShrink:0}} aria-hidden="true">{bare?"":(name||"?").slice(0,1)}</span>}
 function fmtTime(ts:number){if(!ts)return "";try{return new Date(ts*1000).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}catch{return ""}}
-async function postJson(path:string,body:unknown):Promise<any>{const r=await fetch(path,{method:"POST",credentials:"include",headers:authHeaders({"Content-Type":"application/json"}),body:JSON.stringify(body)});if(!r.ok){let detail="";try{const j=await r.json();detail=j?.detail||""}catch{}throw new Error(detail||`请求未成功（${r.status}），请稍后重试`)}const t=await r.text();try{return JSON.parse(t)}catch{return t}}
+async function postJson(path:string,body:unknown):Promise<any>{const r=await authFetch(path,{method:"POST",credentials:"include",headers:authHeaders({"Content-Type":"application/json"}),body:JSON.stringify(body)});if(!r.ok){let detail="";try{const j=await r.json();detail=j?.detail||""}catch{}throw new Error(detail||`请求未成功（${r.status}），请稍后重试`)}const t=await r.text();try{return JSON.parse(t)}catch{return t}}
 export default function SharedThread({onClose}:{onClose?:()=>void}){
  /* 列表不用 useApi：新建后要就地刷新列表并直接打开新话题，整页重载会
     把用户踢回工作台聊天（本组件是条件渲染进来的）。 */

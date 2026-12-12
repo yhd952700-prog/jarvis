@@ -313,6 +313,7 @@ class ConversationStore:
                     title TEXT NOT NULL DEFAULT '',
                     participants TEXT NOT NULL DEFAULT '[]',
                     active_bot TEXT NOT NULL DEFAULT '',
+                    owner TEXT NOT NULL DEFAULT '__unassigned__',
                     created_at REAL NOT NULL DEFAULT (strftime('%s', 'now')),
                     updated_at REAL NOT NULL DEFAULT (strftime('%s', 'now'))
                 );
@@ -366,6 +367,26 @@ class ConversationStore:
             self._conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_conv_owner "
                 "ON conversation_turns(owner_principal, turn, seq)"
+            )
+            # E11（2026-12-10）：共享话题加归属列。老库补列（与
+            # owner_principal 同 pattern）：SQLite 以列默认值回填老行，
+            # 老话题统一落入 ``__unassigned__`` 隔离区（与记忆库
+            # ``src/gateway/account_memory.py`` 的 ``_UNASSIGNED_OWNER``
+            # 同口径），仅根可见处置，绝不猜测归属。
+            shared_columns = {
+                row[1]
+                for row in self._conn.execute(
+                    "PRAGMA table_info(shared_threads)"
+                ).fetchall()
+            }
+            if "owner" not in shared_columns:
+                self._conn.execute(
+                    "ALTER TABLE shared_threads "
+                    "ADD COLUMN owner TEXT NOT NULL DEFAULT '__unassigned__'"
+                )
+            self._conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_shared_threads_owner "
+                "ON shared_threads(owner)"
             )
             self._conn.commit()
             self._init_search_index()
@@ -1473,6 +1494,12 @@ class ConversationStore:
     SHARED_THREAD_MAX_PARTICIPANTS = 20
     SHARED_THREAD_MAX_MESSAGE_CHARS = 8000
 
+    #: E11（2026-12-10）：无法判定归属的老话题落入的隔离区 owner 值，
+    #: 与记忆库 ``src/gateway/account_memory.py`` 的 ``_UNASSIGNED_OWNER``
+    #: 同口径——它不是账号、不出现在任何人的 self/subtree 列表里，只
+    #: 有根账号能通过 ``include_unassigned=True`` 查看处置。
+    SHARED_THREAD_UNASSIGNED_OWNER = "__unassigned__"
+
     @staticmethod
     def _clean_participants(bot_names: Sequence[Any]) -> List[str]:
         """清洗参与者名单：去空、去重、保序；不合规时抛错（不静默截断）。"""
@@ -1498,7 +1525,7 @@ class ConversationStore:
 
     @staticmethod
     def _shared_thread_view(row: Tuple[Any, ...]) -> Dict[str, Any]:
-        thread_id, title, participants_json, active_bot, created_at, updated_at = row
+        thread_id, title, participants_json, active_bot, owner, created_at, updated_at = row
         try:
             participants = json.loads(participants_json or "[]")
         except (json.JSONDecodeError, TypeError):
@@ -1510,17 +1537,56 @@ class ConversationStore:
             "title": str(title or ""),
             "participants": [str(p) for p in participants],
             "active_bot": str(active_bot or ""),
+            "owner": str(owner or ""),
             "created_at": float(created_at or 0),
             "updated_at": float(updated_at or 0),
         }
 
+    @staticmethod
+    def _shared_thread_visible(
+        owner: str,
+        principals: Optional[Sequence[Any]],
+        include_unassigned: bool,
+    ) -> bool:
+        """E11：话题归属可见性——owner 在调用方可见范围（本人 + 子树）
+        内，或为仅根可见的 ``__unassigned__`` 隔离区行。``principals``
+        为空即无人可见（fail-closed；路由层恒传调用方可见范围）。"""
+        owner = str(owner or "")
+        if owner and principals is not None and owner in [
+            str(p) for p in principals
+        ]:
+            return True
+        return bool(
+            include_unassigned
+            and owner == ConversationStore.SHARED_THREAD_UNASSIGNED_OWNER
+        )
+
     def _shared_thread_row(self, thread_id: str) -> Optional[Tuple[Any, ...]]:
         assert self._conn is not None
         return self._conn.execute(
-            "SELECT thread_id, title, participants, active_bot, created_at, "
+            "SELECT thread_id, title, participants, active_bot, owner, created_at, "
             "updated_at FROM shared_threads WHERE thread_id = ?",
             (str(thread_id or ""),),
         ).fetchone()
+
+    def _visible_shared_thread_row(
+        self,
+        thread_id: str,
+        principals: Optional[Sequence[Any]],
+        include_unassigned: bool,
+    ) -> Optional[Tuple[Any, ...]]:
+        """E11：只返回调用方可见的话题行；不存在与不可见一律返回 None
+       （调用方按“找不到”处理，与不存在同形）。"""
+        row = self._shared_thread_row(thread_id)
+        if row is None:
+            return None
+        if not self._shared_thread_visible(
+            self._shared_thread_view(row)["owner"],
+            principals,
+            include_unassigned,
+        ):
+            return None
+        return row
 
     def _shared_thread_messages(self, thread_id: str) -> List[Dict[str, Any]]:
         assert self._conn is not None
@@ -1544,25 +1610,34 @@ class ConversationStore:
     @observe("conversation.shared_thread.create")
     @audited("v10.shared_thread.create", module="src.ai.conversation_store")
     def create_shared_thread(
-        self, title: str, bot_names: Sequence[Any]
+        self, title: str, bot_names: Sequence[Any], owner: str = ""
     ) -> Dict[str, Any]:
-        """新建共享话题：参与者名单落盘，当前负责 Bot 为名单首位。"""
+        """新建共享话题：参与者名单落盘，当前负责 Bot 为名单首位。
+
+        E11：归属写死为调用方 principal（路由层传令牌主体）；未传时
+        落 ``__unassigned__`` 隔离区，仅根可见处置，绝不猜测归属。
+        """
         clean_title = str(title or "").strip() or "共享话题"
         if len(clean_title) > 200:
             raise ConversationStoreError("共享话题标题最多 200 个字符。")
         participants = self._clean_participants(bot_names)
+        clean_owner = (
+            str(owner or "").strip()
+            or self.SHARED_THREAD_UNASSIGNED_OWNER
+        )
         thread_id = f"shared-{uuid.uuid4().hex[:16]}"
         with self._lock:
             try:
                 self._conn.execute(
                     "INSERT INTO shared_threads "
-                    "(thread_id, title, participants, active_bot) "
-                    "VALUES (?, ?, ?, ?)",
+                    "(thread_id, title, participants, active_bot, owner) "
+                    "VALUES (?, ?, ?, ?, ?)",
                     (
                         thread_id,
                         clean_title,
                         json.dumps(participants, ensure_ascii=False),
                         participants[0],
+                        clean_owner,
                     ),
                 )
                 self._conn.commit()
@@ -1576,10 +1651,18 @@ class ConversationStore:
         view["messages"] = []
         return view
 
-    def get_shared_thread(self, thread_id: str) -> Dict[str, Any]:
-        """读一个共享话题（含全部消息与交接事件）；不存在抛错。"""
+    def get_shared_thread(
+        self,
+        thread_id: str,
+        principals: Optional[Sequence[Any]] = None,
+        include_unassigned: bool = False,
+    ) -> Dict[str, Any]:
+        """读一个共享话题（含全部消息与交接事件）；不存在或调用方不可
+        见时抛错（两者同形，路由层一律按 404 回）。"""
         with self._lock:
-            row = self._shared_thread_row(thread_id)
+            row = self._visible_shared_thread_row(
+                thread_id, principals, include_unassigned
+            )
             if row is None:
                 raise ConversationStoreError(
                     f"找不到共享话题「{thread_id}」。"
@@ -1588,13 +1671,32 @@ class ConversationStore:
             view["messages"] = self._shared_thread_messages(thread_id)
         return view
 
-    def list_shared_threads(self) -> List[Dict[str, Any]]:
-        """按创建时间倒序列出共享话题（不含消息正文，只含条数）。"""
+    def list_shared_threads(
+        self,
+        principals: Optional[Sequence[Any]] = None,
+        include_unassigned: bool = False,
+    ) -> List[Dict[str, Any]]:
+        """按创建时间倒序列出调用方可见的共享话题（不含消息正文，只含
+        条数）。E11：只返回 owner 在调用方可见范围内的行；老话题所在
+        的 ``__unassigned__`` 隔离区只在 include_unassigned（仅根）
+        时返回，成员列表里绝不出现他人话题。"""
         with self._lock:
+            visible = [str(p) for p in (principals or [])]
+            params: List[Any] = []
+            if visible:
+                placeholders = ",".join("?" * len(visible))
+                where = f"owner IN ({placeholders})"
+                params.extend(visible)
+            else:
+                where = "1=0"
+            if include_unassigned:
+                where = f"({where} OR owner = ?)"
+                params.append(self.SHARED_THREAD_UNASSIGNED_OWNER)
             rows = self._conn.execute(
-                "SELECT thread_id, title, participants, active_bot, created_at, "
-                "updated_at FROM shared_threads ORDER BY created_at DESC, "
-                "thread_id DESC"
+                "SELECT thread_id, title, participants, active_bot, owner, created_at, "
+                f"updated_at FROM shared_threads WHERE {where} ORDER BY created_at DESC, "
+                "thread_id DESC",
+                params,
             ).fetchall()
             views = []
             for row in rows:
@@ -1611,9 +1713,18 @@ class ConversationStore:
     @observe("conversation.shared_thread.append_message")
     @audited("v10.shared_thread.message", module="src.ai.conversation_store")
     def append_shared_message(
-        self, thread_id: str, bot_name: str, text: str
+        self,
+        thread_id: str,
+        bot_name: str,
+        text: str,
+        principals: Optional[Sequence[Any]] = None,
+        include_unassigned: bool = False,
     ) -> Dict[str, Any]:
-        """参与者 Bot 在共享话题里发言；非参与者一律拒绝（不写库）。"""
+        """参与者 Bot 在共享话题里发言；非参与者一律拒绝（不写库）。
+
+        E11：话题不存在或调用方不可见时一律按“找不到”拒绝，与不存在
+        同形；绝不向无权调用方透露话题存在。
+        """
         clean_text = str(text or "")
         if not clean_text.strip():
             raise ConversationStoreError("发言内容不能为空。")
@@ -1626,7 +1737,9 @@ class ConversationStore:
             raise ConversationStoreError("发言 Bot 的名字不能为空。")
         with self._lock:
             try:
-                row = self._shared_thread_row(thread_id)
+                row = self._visible_shared_thread_row(
+                    thread_id, principals, include_unassigned
+                )
                 if row is None:
                     raise ConversationStoreError(
                         f"找不到共享话题「{thread_id}」。"
@@ -1671,20 +1784,29 @@ class ConversationStore:
     @observe("conversation.shared_thread.handoff")
     @audited("v10.shared_thread.handoff", module="src.ai.conversation_store")
     def handoff_shared_thread(
-        self, thread_id: str, to_bot: str
+        self,
+        thread_id: str,
+        to_bot: str,
+        principals: Optional[Sequence[Any]] = None,
+        include_unassigned: bool = False,
     ) -> Dict[str, Any]:
         """把话题的当前负责 Bot 交接给另一位参与者。
 
         交接不是静默改写：同一事务里写一行 kind='event' 的交接事件进
         话题历史（服务端生成交接句），再更新 active_bot；读回话题时
         事件与发言在同一时间线里可见。
+
+        E11：话题不存在或调用方不可见时一律按“找不到”拒绝，与不存在
+        同形。
         """
         clean_to = str(to_bot or "").strip()
         if not clean_to:
             raise ConversationStoreError("交接目标 Bot 的名字不能为空。")
         with self._lock:
             try:
-                row = self._shared_thread_row(thread_id)
+                row = self._visible_shared_thread_row(
+                    thread_id, principals, include_unassigned
+                )
                 if row is None:
                     raise ConversationStoreError(
                         f"找不到共享话题「{thread_id}」。"
@@ -1718,7 +1840,9 @@ class ConversationStore:
                 raise ConversationStoreError(
                     self._write_failure_message(exc)
                 ) from exc
-            updated = self.get_shared_thread(thread_id)
+            updated = self.get_shared_thread(
+                thread_id, principals, include_unassigned
+            )
         updated["handoff"] = {
             "from_bot": from_bot,
             "to_bot": clean_to,

@@ -3013,6 +3013,13 @@ def get_app() -> FastAPI:
 
     app.add_middleware(ViewAsReadOnlyMiddleware)
 
+    # E19 授权中间件：默认关（JARVIS_LICENSE_REQUIRED 未设时逐请求零影响）；
+    # 商业构建开启后许可证 expired/revoked/invalid/missing 一律 403，
+    # 健康检查与 /v1/license/*、/v1/commerce/* 豁免（查状态/换证之路不堵）。
+    from src.licensing.middleware import LicenseGateMiddleware
+
+    app.add_middleware(LicenseGateMiddleware)
+
     # 全局单客户端每分钟预算（server.limits.rate_limit_per_minute）。
     if int(limits.get("rate_limit_per_minute") or 0) > 0:
         from .rate_limiter import GlobalRateLimitMiddleware
@@ -3598,6 +3605,18 @@ def get_app() -> FastAPI:
         _build_usage_summary_router(_workflow_viewer),
         dependencies=[Depends(_require_human)],
     )
+    # E19 商业化脚手架：授权状态/校验 + 收款/分发预留口（未接收款、未定价）。
+    from .licensing_api import router as _licensing_router
+
+    app.include_router(_licensing_router, dependencies=[Depends(_require_human)])
+    # E20 支持通道：反馈提交 + 工单创建/查询/关闭（不建公开社区）。
+    from .support_api import router as _support_router
+
+    app.include_router(_support_router, dependencies=[Depends(_require_human)])
+    # E22 成本计量：mock 计量（默认关、标 mock）/ 节省对比（未知价 null）/ 熔断判定。
+    from .cost_metering_api import router as _cost_metering_router
+
+    app.include_router(_cost_metering_router, dependencies=[Depends(_require_human)])
     app.include_router(
         _build_verification_router(_workflow_viewer),
         dependencies=[Depends(_require_human)],
@@ -3732,6 +3751,17 @@ def get_app() -> FastAPI:
     # 与 Projects 面一致，挂 require_human_principal 人类主权闸门。
     from .plugins import router as plugins_router
     app.include_router(plugins_router, dependencies=[Depends(_require_human)])
+
+    # E15 离线能力地基：断网检测 + 降级模式 + 本地小模型 harness 面。
+    # 与 Apps 面一致，挂人类主权闸门。
+    from .offline import router as offline_router
+    app.include_router(offline_router, dependencies=[Depends(_require_human)])
+
+    # E16 生态/SDK：外部插件生命周期（安装/注册/执行/卸载），沙箱执行。
+    from .external_plugins import router as external_plugins_router
+    app.include_router(
+        external_plugins_router, dependencies=[Depends(_require_human)]
+    )
 
     from .skills import router as skills_router
     app.include_router(skills_router, dependencies=[Depends(_require_human)])
@@ -3914,6 +3944,26 @@ def get_app() -> FastAPI:
 
     app.include_router(erasure_router, dependencies=[Depends(_require_human)])
     _startup_mark("路由：account erasure（E11 删除）完成")
+
+    # E11 §5 授权（Wave 5 D 线）：共享知识库导出授权、组织级管理员导出
+    # （独立端点/专门权限/审计，与个人导出分开）、待归属区认领。
+    from .org_export import knowledge_router as org_knowledge_router
+    from .org_export import router as org_export_router
+
+    app.include_router(org_export_router, dependencies=[Depends(_require_human)])
+    app.include_router(org_knowledge_router, dependencies=[Depends(_require_human)])
+    _startup_mark("路由：org export（E11 §5 授权）完成")
+
+    # E11 五项（Wave 5 D 线）：账号注销、按条目/时间点恢复、传输预告、
+    # 第三方告知/服务商吊销/Key 吊销发现、自定义端点登记视图。
+    from .e11_capabilities import accounts_router as e11_accounts_router
+    from .e11_capabilities import connection_router as e11_connection_router
+    from .e11_capabilities import privacy_router as e11_privacy_router
+
+    app.include_router(e11_accounts_router, dependencies=[Depends(_require_human)])
+    app.include_router(e11_privacy_router, dependencies=[Depends(_require_human)])
+    app.include_router(e11_connection_router, dependencies=[Depends(_require_human)])
+    _startup_mark("路由：e11 capabilities（五项）完成")
 
     # S3-4 数据可携带补齐：Owner 一键导出四类（记忆/文件/Bot 配置/台账）
     # 开放格式 ZIP，端点内 require_owner 收口 + 凭据哨兵 fail-closed。

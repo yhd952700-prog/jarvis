@@ -10,6 +10,7 @@ webhook 调用不走人类登录——只认密钥（``X-Routine-Secret``），�
 
 from __future__ import annotations
 
+import json
 import logging
 import time
 from typing import Any, Callable, Dict, List, Optional
@@ -147,10 +148,23 @@ class RoutineCreateRequest(BaseModel):
     # 客户端弹确认框；用户点确认后带 confirm_duplicate=true 再调一次，
     # 允许建第二条。缺省 false，绝不悄悄建重名。
     confirm_duplicate: bool = False
+    e6: Dict[str, Any] = Field(default_factory=dict)
 
 
 class PauseAllRequest(BaseModel):
     paused: bool
+
+
+class RoutineImportShareRequest(BaseModel):
+    """E24: typed body for import-share (was untyped Dict payload).
+
+    Extra keys stay allowed so a bare share definition (no ``share``
+    wrapper, the pre-E24 accepted shape) keeps working via model_extra.
+    """
+
+    model_config = {"extra": "allow"}
+
+    share: Dict[str, Any] = Field(default_factory=dict)
 
 
 class RoutineUpdateRequest(BaseModel):
@@ -166,6 +180,7 @@ class RoutineUpdateRequest(BaseModel):
     # v1.0 301：费用上限（显式 null = 清上限）与结算周期。
     cost_limit: Optional[float] = None
     cost_period: Optional[str] = None
+    e6: Optional[Dict[str, Any]] = None
 
 
 def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIRouter:
@@ -310,6 +325,10 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 cost_limit=payload.cost_limit,
                 cost_period=cost_period,
             )
+            if payload.e6:
+                from src.tasks.routines import validate_e6
+                routine = _store().update_routine(
+                    routine["routine_id"], e6_json=json.dumps(validate_e6(payload.e6), ensure_ascii=False))
         except RoutineError as exc:
             raise _http_error(exc)
         _audit(
@@ -339,6 +358,11 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     @router.get("")
     def list_routines(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
         routines = _store().list_routines(owners=_owners_for(viewer), limit=200)
+        for _r in routines:  # E6 507 spend view per routine
+            try:
+                _r["spend"] = routine_spend(_store(), _r)
+            except Exception:
+                _r["spend"] = None
         body: Dict[str, Any] = {"routines": routines, "paused_all": _store().get_paused_all()}
         # S3-2：有邮件触发器时如实带上接通状态（未接通就写未接通，
         # 不假装在监听）；没有邮件例程时不加这个字段。
@@ -429,6 +453,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             and payload.auto_run is None
             and "cost_limit" not in payload.model_fields_set
             and payload.cost_period is None
+            and payload.e6 is None
         ):
             raise HTTPException(
                 status_code=422,
@@ -454,6 +479,11 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 cap_kwargs["cost_limit"] = payload.cost_limit
             if payload.cost_period is not None:
                 cap_kwargs["cost_period"] = payload.cost_period
+            if payload.e6 is not None:
+                from src.tasks.routines import validate_e6, e6_of
+                _cur = _store().get_routine(routine_id) or {}
+                _merged = dict(e6_of(_cur)); _merged.update(validate_e6(payload.e6))
+                _store().update_routine(routine_id, e6_json=json.dumps(_merged, ensure_ascii=False))
             updated = _store().update_routine_details(
                 routine_id,
                 name=payload.name,
@@ -594,6 +624,54 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         # 能力阶段：删例程即取消其待触发作业（触发作业本身遇已删例程会断链）。
         _cancel_routine_fire(request, routine_id)
         return {"deleted": True, "routine_id": routine_id}
+
+    @router.post("/{routine_id}/skip-next")
+    def skip_next(routine_id: str, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        """E6 501: skip the next scheduled fire once."""
+        owner = _require_root(viewer)
+        routine = _require_routine(routine_id, viewer)
+        from src.tasks.routines import e6_of
+        merged = dict(e6_of(routine)); merged["skip_next"] = True
+        updated = _store().update_routine(routine_id, e6_json=json.dumps(merged, ensure_ascii=False))
+        _audit("routine.skip_next", principal_id=owner, outcome="success",
+               details={"routine_id": routine_id}, correlation_id=routine_id)
+        return {"routine": updated, "skip_next": True}
+
+    @router.get("/{routine_id}/share")
+    def share_routine(routine_id: str, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        """E6 510: export a shareable definition (no secrets/owner)."""
+        _require_root(viewer)
+        r = _require_routine(routine_id, viewer)
+        keys = ("name","trigger_type","schedule","timezone","action_kind","action_text",
+                "agent_bot","window_start","window_end","auto_run","cost_limit","cost_period","e6")
+        return {"share": {"kind": "jarvis.routine.share.v1",
+                          **{k: r.get(k) for k in keys}}}
+
+    @router.post("/import-share", status_code=201)
+    def import_share(payload: RoutineImportShareRequest, request: Request = None,
+                     viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        """E6 510: import a shared routine definition as a new routine."""
+        owner = _require_root(viewer)
+        share = payload.share if payload.share else dict(payload.model_extra or {})
+        if not isinstance(share, dict) or not str(share.get("name") or "").strip():
+            raise HTTPException(status_code=422, detail={"code": "bad_share", "message": "分享内容缺名字"})
+        create = RoutineCreateRequest(
+            name=str(share["name"])[:200],
+            trigger_type=str(share.get("trigger_type") or "schedule"),
+            schedule=str(share.get("schedule") or ""),
+            timezone=str(share.get("timezone") or "Asia/Shanghai"),
+            action_kind=str(share.get("action_kind") or "chat_message"),
+            action_text=str(share.get("action_text") or ""),
+            agent_bot=str(share.get("agent_bot") or ""),
+            window_start=str(share.get("window_start") or DEFAULT_WINDOW_START),
+            window_end=str(share.get("window_end") or DEFAULT_WINDOW_END),
+            auto_run=bool(share.get("auto_run", True)),
+            cost_limit=share.get("cost_limit"),
+            cost_period=str(share.get("cost_period") or "day"),
+            confirm_duplicate=True,
+            e6=share.get("e6") if isinstance(share.get("e6"), dict) else {},
+        )
+        return create_routine(create, request, viewer)
 
     @router.post("/{routine_id}/webhook/revoke")
     def revoke_webhook(routine_id: str, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
