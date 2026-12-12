@@ -216,7 +216,7 @@ class TestBackupCreation:
         return manager
 
     def test_create_full_backup(self, backup_manager):
-        """Test creating a full backup."""
+        """Test creating a file-level backup."""
         meta = backup_manager.create_backup(
             backup_type=BackupType.FULL,
             description="Full backup",
@@ -578,7 +578,7 @@ class TestRetentionPolicy:
         assert isinstance(deleted, int)
 
     def test_always_keep_full_backup(self, tmp_path, source_dir):
-        """Test that at least one full backup is always kept."""
+        """Test that at least one full (non-incremental) archive is always kept."""
         manager = BackupManager(
             backup_dir=tmp_path / "backups",
             source_paths={BackupSource.CONFIG: source_dir},

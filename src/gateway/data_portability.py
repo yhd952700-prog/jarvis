@@ -53,7 +53,7 @@ chat_router = APIRouter(prefix="/v1/chat", tags=["chat"])
 knowledge_router = APIRouter(prefix="/v1/knowledge", tags=["knowledge"])
 memory_router = APIRouter(prefix="/v1/memory", tags=["memory"])
 
-#: 单文件与工作区产物的体积上限：一键导出宁可跳过并如实写进清单，也不失败。
+#: 单文件与工作区产物的体积上限：个人导出宁可跳过并如实写进清单，也不失败。
 MAX_FILE_BYTES = 64 * 1024 * 1024
 MAX_FILES_BYTES = 64 * 1024 * 1024
 
@@ -453,7 +453,7 @@ def _knowledge_scope(context: AccountContext):
     日常读接口（列表/检索/分块）按"知识库是账号自有资产"只给本人；个人
     导出与之一致——根账号也不会因为"能看整棵树"就在这里带走成员的知识库
     （模块 docstring 原文）。``docs/account-hierarchy.md`` 第 21 条的"主账号
-    导出完整备份 = 整棵树"指的是口令加密的完整备份（``account_backup``，
+    导出核心数据迁移包 = 整棵树"指的是口令加密的 JARVIS 核心数据迁移包（Core Data Migration Package，``account_backup``，
     导出前二次确认），不是本模块的人可读个人导出；旧版这里把 §21 套用到
     个人导出，是误引，根分支已删除。
 
@@ -818,7 +818,7 @@ def collect_workspace_files(context: AccountContext) -> Tuple[List[Dict[str, Any
                 skipped_reasons.append({"path": rel, "reason": "credential-like-name"})
                 continue
             owners = set(index.get(rel, set()))
-            # 公共文件和他人的产物一律不带走（一键导出的是"我的数据"）。
+            # 公共文件和他人的产物一律不带走（个人导出的是"我的数据"）。
             # 注意：他人的文件只静默跳过，路径绝不记进清单（不泄露无权访问
             # 的数据内容，E11 §5 第 8 条）。
             if context.principal not in owners:
@@ -871,7 +871,7 @@ def _looks_like_credential(name: str) -> bool:
 
 
 # --------------------------------------------------------------------------- #
-# 一键导出 ZIP
+# 个人数据导出 ZIP
 # --------------------------------------------------------------------------- #
 
 class ExportAllRequest(BaseModel):
@@ -1085,10 +1085,16 @@ def build_export_archive(
             "files",
         ],
         "migration_hint": (
-            "想完整搬到另一台机器（会话、目标、员工、模型 Key）请用命令行加密备份："
+            "想把核心数据迁移到另一台机器（会话、目标、员工等清单列明类别）请用 JARVIS 核心数据迁移包（Core Data Migration Package）："
             "python -m src.cli backup create --encrypt --password \"你的口令\"；"
-            "这个 ZIP 只用于阅读与回导记忆/知识库。"
+            "模型 Key 不随包，换机后重新填写；13 类 store 整类与表级漏项为 V1.0 有记录例外、不随包迁移（见核心数据迁移包 manifest 披露）。这个 ZIP 只用于阅读与回导记忆/知识库。"
         ),
+        "included_categories": ["conversations","memories","goals","employees","decisions","bots","enterprise_knowledge","knowledge","usage"] + (["workspace_files"] if include_files else []),
+        "excluded_categories": [e["category"] for e in exclusions],
+        "exclusion_reasons": exclusions,
+        "data_ownership": {"principal": principal, "ownership_zh": "仅导出人本人拥有的数据；共享知识库仅按原所有者明确授权记录纳入。", "ownership_en": "Only data owned by the exporter; shared knowledge only under the original owner's explicit authorization record."},
+        "authorization_scope": {"authorization_sources": authorization_sources, "authorization_zh": "个人导出只导本人；组织级管理员导出为独立功能，不与个人导出混合。", "authorization_en": "Personal export covers the exporter only; organization-admin export is a separate feature."},
+        "version_compatibility": {"format": "jarvis.personal-data.export.v1", "compatibility_zh": "记忆与知识库可回导；其余为人可读归档。跨机核心数据迁移请用 JARVIS 核心数据迁移包并保持两端同版本。", "compatibility_en": "Memories and knowledge can be re-imported; the rest is a human-readable archive. Use the Core Data Migration Package with the same version on both ends."},
         "not_included": not_included,
         # §5 第 4/8 条：本次实际生效的共享授权来源与逐项排除记录。
         "authorization_sources": authorization_sources,
@@ -1102,10 +1108,10 @@ def build_export_archive(
         f"- 导出时间（UTC）：{manifest['exported_at']}",
         "- 本目录是人可读归档：直接双击 Markdown 就能看，不需要任何程序。",
         "",
-        "> **想完整搬到另一台机器？请用命令行加密备份，而不是这个 ZIP。**",
+        "> **想把核心数据迁移到另一台机器？请用 JARVIS 核心数据迁移包（Core Data Migration Package），而不是这个 ZIP。**",
         ">",
         "> 这个 ZIP 只用于阅读与回导记忆/知识库；会话、目标、员工清单、模型 Key",
-        "> 不会随它迁移。完整换机请执行：",
+        "> 不会随它迁移。模型 Key 不随迁移包，换机后重新填写；13 类 store 整类与表级漏项为 V1.0 有记录例外、不随包迁移。核心数据迁移请执行：",
         ">",
         "> `python -m src.cli backup create --encrypt --password \"你的口令\"`",
         ">",
@@ -1141,7 +1147,7 @@ def build_export_archive(
         "| ---- | -------- | ------ |",
         "| 记忆 | 可以 | 把 memories.json 提交到 `POST /v1/memory/import` |",
         "| 知识库 | 可以 | 把 knowledge.json 提交到 `POST /v1/knowledge/import`（需已配置向量化模型） |",
-        "| 会话 | 只读归档 | 给人读的 Markdown；完整换机请用命令行加密备份（见页首） |",
+        "| 会话 | 只读归档 | 给人读的 Markdown；核心数据迁移请用 JARVIS 核心数据迁移包（见页首） |",
         "| 目标 | 只读归档 | 同上：命令行 `backup create --encrypt` |",
         "| 员工清单 | 只读归档 | 同上（在新机上重新雇佣即可，不必手工搬） |",
         "| 工作区文件 | 只读归档 | 需要时自己拷回工作区 |",
@@ -1291,7 +1297,7 @@ def export_all(
     payload: Optional[ExportAllRequest] = None,
     context: AccountContext = Depends(require_account_principal),
 ) -> Response:
-    """一键导出「我的全部数据」：普通人可直接打开的 ZIP（明文，仅自己）。"""
+    """导出「我的数据」人可读归档：普通人可直接打开的 ZIP（明文，仅自己）。"""
     request = payload or ExportAllRequest()
     content, manifest = build_export_archive(
         context, include_files=bool(request.include_files)

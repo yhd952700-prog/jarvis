@@ -54,6 +54,13 @@
 
 ## 4. dist 变更账（护栏 4 留痕）
 
+### 2026-12-11 · Jarvis V1.0 封版收尾 A 线 · 核心数据迁移包文案与例外披露
+
+- **来源**：V1.0 封版收尾 A 线克隆 `YHD-s3-v1-closeout-a`，分支 `jarvis-v1-closeout-a`，基底整合分支 `jarvis-step2-wave4` HEAD `805cc43d`（Hughes 2026-12-11 20:08 PST 裁定：统一称 JARVIS 核心数据迁移包 / Core Data Migration Package）。
+- **变更**：`console-src/src/pages/Backup.tsx` 导出按钮/确认弹窗改核心数据迁移包口径，弹窗用户可见披露 13 类 store 整类例外 + 表级漏项 + V2.0 前归属过滤审计；`MyData.tsx`/`E6Settings.tsx` 去全量宣称改人可读归档口径；`console/theme/jarvis-i18n.js` DICT 同步 3 条。经 `console-src/scripts/stage.mjs`（cwd console-src/）重建 + rsync promote（排除 console-contract.json）；sw.js VERSION=V1CLOSEOUT-A-20261211、预缓存 41 assets 与真实产物对齐，node --check 通过。
+- **签章**：随变更重签（69 文件，指纹 `e6d1bc7436e96c582aee02fa85955b6c5aa94f882c3c5b583b7835da8d4d872b`，原 `e06a1ffa…`）；`api_contract=1`、`frontend_version=0.6.0-a3` 沿用原值，只刷新指纹/文件数/`built_at`。
+- **验证**：见 V1 CLOSEOUT A JOURNAL/期末报告（六门禁/目标回归/运行时抽验；未验证项如实登记，不写 PASS）。
+
 ### 2026-12-11 · FULLMARKS Step2 Wave 6 合线准备 · 三线统一重建重签
 
 - **来源**：Wave 6 合线准备克隆 `YHD-s3-step2-wave6-merge`，分支 `jarvis-w6-merge`，基底 Wave 5 合线准备尖 `b430b4e4`；按 A（E10 `472cd323`）→ B（E24 `2ade45d3`）→ D（挂账补测 `f97a5dea`）顺序保留历史合并，C 线 E27 无提交不合。候选分支经主线独立复核后已合入整合分支 `jarvis-step2-wave4`（Wave 6 合线点 `33a499b5`，其后 449+E24 两修复合入，整合分支 HEAD 现 `bdfb4475`；控制台指纹未变）。

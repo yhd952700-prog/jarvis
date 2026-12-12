@@ -476,7 +476,7 @@ class RetentionPolicy:
         policy_type: How retention is determined.
         max_backups: Maximum number of backups to keep (count-based).
         max_age_days: Maximum age in days (time-based).
-        always_keep_full: Whether to always keep at least one full backup.
+        always_keep_full: Whether to always keep at least one full (non-incremental) file-level archive.
     """
 
     # Wave 5 卫生②裁定：默认与自动备份实现口径统一（7 天/7 份双上限，
@@ -1852,7 +1852,7 @@ class BackupManager:
                 if b.timestamp < cutoff:
                     backups_to_remove.add(b.backup_id)
 
-        # Always keep at least one full backup if configured
+        # Always keep at least one full (non-incremental) archive if configured
         if policy.always_keep_full:
             full_backups = [b for b in completed if b.backup_type == BackupType.FULL]
             if full_backups:

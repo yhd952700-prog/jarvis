@@ -281,7 +281,7 @@ Human-Sovereign              同上                    Federated + Mobile
 | G1 | `src/agents/` not exists | AIEmployee single file | Phase 2: create multi-agent module |
 | G2 | Long-horizon planning missing | K06 only goal_task_graph | Phase 2: add `src/planning/` |
 | G3 | Observability/metrics shallow | K10 only 40% | Phase 2: deepen OTel + metrics integration |
-| G4 | SRE disaster recovery minimal | K11 only 15% | Phase 2: complete backup/restore |
+| G4 | SRE disaster recovery minimal | K11 only 15% | Phase 2: core-data migration package / restore (scope per manifest disclosure) |
 | G5 | Console index.html missing | WS-H not fully usable | Phase 15-21: create frontend entry |
 
 ---

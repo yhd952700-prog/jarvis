@@ -3,7 +3,7 @@
 >
 > **路径说明（2026-09-06 目录重组）**：docs 目录已由 11 个子目录精简为 5 个（`architecture/`、`product/`、`operations/`、`l10k/`、`archive/`）。本合集为历史归档，正文中的文件路径**保持整理前的原貌未作改动**；现行路径请查 `docs/README.md`。
 > 3 个月冲刺方案、短板能力推进、平台集成、开源集成、UI 开发计划与 Hermes 补全执行指令。
-> 原始单文件已从仓库移除，完整备份见 `D:\WorkBuddyFiles\LiuHao-AI-OS-md-backup-2026-09-06.zip`；已提交版本可经 git 历史找回。
+> 原始单文件已从仓库移除，全文存档见 `D:\WorkBuddyFiles\LiuHao-AI-OS-md-backup-2026-09-06.zip`；已提交版本可经 git 历史找回。
 ## 收录清单
 1. `docs/SPRINT_PLAN_3M_V2.md`
 2. `docs/SHORTCUT_CAPABILITIES_PLAN.md`

@@ -111,7 +111,7 @@ def _blocked_message(
         "       下一步（任选其一）：\n"
         f"       1) 升级到最新版本：运行 {command}，"
         "或在控制台「设置 → 软件升级」里检查更新；\n"
-        f"       2) 确认要用当前版本降级：先完整备份数据目录 {data_dir}，"
+        f"       2) 确认要用当前版本降级：先备份整个数据目录 {data_dir}，"
         f"再用 {command} --allow-data-downgrade 启动\n"
         f"          （等价环境变量：{ALLOW_ENV}=1）。\n"
         f"       数据目录：{data_dir}"

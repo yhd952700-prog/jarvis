@@ -3,7 +3,7 @@
 >
 > **路径说明（2026-09-06 目录重组）**：docs 目录已由 11 个子目录精简为 5 个（`architecture/`、`product/`、`operations/`、`l10k/`、`archive/`）。本合集为历史归档，正文中的文件路径**保持整理前的原貌未作改动**；现行路径请查 `docs/README.md`。
 > Phase 0-2 执行报告、关键路径/依赖图、决策记录、治理与合规报告。
-> 原始单文件已从仓库移除，完整备份见 `D:\WorkBuddyFiles\LiuHao-AI-OS-md-backup-2026-09-06.zip`；已提交版本可经 git 历史找回。
+> 原始单文件已从仓库移除，全文存档见 `D:\WorkBuddyFiles\LiuHao-AI-OS-md-backup-2026-09-06.zip`；已提交版本可经 git 历史找回。
 
 > **精简说明**（2026-09-06 二次整理）：已剔除 1 份重复稿——`docs/governance/HARD_BLOCK_D-004_PG_2026-09-05.md`（14 分钟后即被 D-004-PG-PASSED 修复通过，候选方案已过时）。全文备份见上述 zip。
 

@@ -68,7 +68,7 @@ class BackupManager:
     
     def create_backup(self, name: Optional[str] = None) -> Path:
         """
-        Create a full backup of critical data.
+        Create a file-level backup of critical data.
         
         Args:
             name: Optional backup name (default: timestamp)

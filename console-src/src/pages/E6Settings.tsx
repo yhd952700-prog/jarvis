@@ -59,7 +59,7 @@ export default function E6Settings() {
         <label>全局搜索快捷键 Ctrl/⌘ +<input aria-label="搜索快捷键字母" maxLength={1} size={2} value={shortcut} onChange={(e) => { const v = e.target.value.toLowerCase().replace(/[^a-z0-9]/g, ""); setShortcut(v); if (v) { e6store.setSearchShortcut(v); setMsg("搜索快捷键已保存：Ctrl/⌘+" + v.toUpperCase() + "（仅本机）。"); } }} /></label></div>
       <p className="a3-sub">当前：Ctrl/⌘+{shortcut.toUpperCase() || "K"} 打开全局搜索并聚焦搜索框。</p></section>
     <section id="settings-data-e6"><h2>数据设置（561）</h2>
-      <p className="a3-sub">导出全部数据、导出聊天记录、删除我的数据在「我的数据」页（后端真实端点）。</p>
+      <p className="a3-sub">导出我的数据归档、导出聊天记录、删除我的数据在「我的数据」页（后端真实端点）；跨机迁移核心数据请用 JARVIS 核心数据迁移包。</p>
       <p><a href="#/p/MyData">去我的数据</a></p></section>
     <section id="settings-privacy-e6"><h2>隐私设置（562）</h2>
       <p className="a3-sub">敏感信息打码在上方「显示与护眼」；联网检索开关在下方「联网检索」；出站清单在「关于与隐私」页实时渲染。</p>
