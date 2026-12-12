@@ -116,7 +116,7 @@ def test_forbidden_claims_zero_on_product_surfaces():
         "console-src/src/pages/Backup.tsx", "console-src/src/pages/MyData.tsx",
         "console-src/src/pages/E6Settings.tsx", "console/theme/jarvis-i18n.js",
         "docs/account-hierarchy.md", "docs/UPGRADE-MIGRATION-ROLLBACK.md",
-        "docs/compliance/data-ownership-statement-DRAFT.md",
+        "docs/compliance/data-ownership-statement.md",
     ]
     hits = []
     for rel in surfaces:
