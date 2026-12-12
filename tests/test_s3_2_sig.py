@@ -156,6 +156,10 @@ def test_pump_gate_blocks_probation_and_executor_runs_promoted(tmp_path, monkeyp
             executor=pump_binding.build_orchestrator_executor(runner=runner),
             gate=gate,
             budget_check=lambda name: {}, budget_record=lambda n, u: None,
+            # Isolate from real host pressure: the default steward reads
+            # live CPU/mem and pauses claiming while strained, which
+            # made this test fail under shard load (E24 shard-05).
+            steward_fn=lambda: {"level": "normal"},
             poll_interval=0.02, approval_poll_interval=0.01)
         # probation item first: gate defers it, executor never runs it
         pump.submit({"id": "i-prob", "goal_id": "g-prob", "title": "prob goal",
@@ -170,6 +174,10 @@ def test_pump_gate_blocks_probation_and_executor_runs_promoted(tmp_path, monkeyp
             executor=pump_binding.build_orchestrator_executor(runner=runner),
             gate=gate,
             budget_check=lambda name: {}, budget_record=lambda n, u: None,
+            # Isolate from real host pressure: the default steward reads
+            # live CPU/mem and pauses claiming while strained, which
+            # made this test fail under shard load (E24 shard-05).
+            steward_fn=lambda: {"level": "normal"},
             poll_interval=0.02, approval_poll_interval=0.01)
         pump2.submit({"id": "i-ok", "goal_id": "g-ok", "title": "ok goal",
                       "description": "ok goal", "bot_id": "ok-bot"})
