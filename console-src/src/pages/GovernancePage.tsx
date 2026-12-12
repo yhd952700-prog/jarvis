@@ -11,6 +11,10 @@ import { StateView, useLoad } from "../hooks";
 
 type GovStatus = {
   emergency_stopped: boolean;
+  // 三态：running | stop_requested（停止请求中，在途未确认停止）| stopped
+  stop_state?: string;
+  pending_inflight_count?: number;
+  coverage?: { wired: string[]; exception: string[]; note?: string };
   paused_all: boolean;
   pause_reason?: string;
   paused_bots?: string[];
@@ -66,6 +70,7 @@ export default function GovernancePage() {
   // Degraded state: if the status payload is missing or flags a
   // problem, present it as already stopped — never as "all fine".
   const stopped = s ? s.emergency_stopped || !!s.degraded : false;
+  const stopRequested = !!s && (s.stop_state === "stop_requested" || !!s.degraded);
 
   return (
     <section className="a3-page">
@@ -79,8 +84,15 @@ export default function GovernancePage() {
           {s && (
             <>
               <p className="a3-big">
-                {stopped ? "已急停：全部助手与任务都停着，等机主解除。" : s.paused_all ? "全局暂停中：等机主恢复。" : "运行中：没有全局暂停，也没有急停。"}
+                {stopRequested
+                  ? `停止请求中：已接线执行面已拦新任务与工具调用，${s.pending_inflight_count ?? 0} 项在途操作尚未确认停止，等机主解除。`
+                  : stopped
+                    ? "已急停：已接线执行面停止（工具调用/例程/常驻泵/a2a），等机主解除。"
+                    : s.paused_all ? "全局暂停中：等机主恢复。" : "运行中：没有全局暂停，也没有急停。"}
               </p>
+              {stopped && (
+                <p>尚未接入急停总入口的执行面不受此闸保护（工作流/调度/智能体运行时/团队派发/自修改/桌面自动化，V2.0 前补齐）；机主本人纯文本聊天可继续。</p>
+              )}
               {s.pause_reason && <p>暂停原因：{s.pause_reason}</p>}
               {(s.paused_bots || []).length > 0 && <p>单独暂停的助手：{(s.paused_bots || []).join("、")}</p>}
               {(s.paused_tasks || []).length > 0 && <p>单独暂停的任务：{(s.paused_tasks || []).join("、")}</p>}
@@ -114,9 +126,9 @@ export default function GovernancePage() {
 
       <div className="a3-panel">
         <h2>全局急停</h2>
-        <p>急停会立刻停下全部助手和任务。停下之后，只有机主本人能在这里解除。</p>
+        <p>急停会立刻拦下已接线执行面的新任务与工具调用，并对在途操作发取消请求；不可取消的在途操作会显示「停止请求中」，直到它实际结束。尚未接入的执行面不受此闸保护。只有机主本人能在这里解除，排队任务不会自动恢复。</p>
         <div className="a3-row">
-          <button type="button" className="wb-primary-btn" onClick={() => act("/v1/governance/control/emergency-stop", { reason }, "已急停，全部停下。")}>立即急停</button>
+          <button type="button" className="wb-primary-btn" onClick={() => act("/v1/governance/control/emergency-stop", { reason }, "急停已触发，状态见上方（停止请求中不等于已停止）。")}>立即急停</button>
           <button type="button" className="wb-quiet-btn" onClick={() => act("/v1/governance/control/emergency-stop/clear", undefined, "急停已解除。")}>解除急停（机主恢复）</button>
         </div>
       </div>

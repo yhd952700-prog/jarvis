@@ -54,12 +54,23 @@
 
 ## 4. dist 变更账（护栏 4 留痕）
 
+### 2026-12-11 · Jarvis V1.0 封版收尾合线准备 · A+B 统一重建重签
+
+- **来源**：合线克隆 `YHD-s3-v1-closeout-merge`，分支 `jarvis-v1-closeout-merge`，基底整合分支 `jarvis-step2-wave4` HEAD `805cc43d`；依次合并 A 核心数据迁移包 `eba8a012`（快进）与 B 急停七项 `77484c4b`（Hughes 2026-12-11 20:08/20:09 PST 三项裁定），并提交 `docs/STRATEGY-MATRIX-POLICY.md`（R0–R3 口径定版，引擎未实现）。
+- **变更**：双候选哈希 dist rename/rename 冲突按铁律丢弃，源码/theme 语义合并（`GovernancePage.tsx`、`console/theme/jarvis-i18n.js` 双线条目齐全，node --check 通过）；统一重建一次（`console-src/scripts/stage.mjs` cwd console-src/ + rsync promote 排除 console-contract.json）；sw.js VERSION=V1CLOSEOUT-MERGE-20261211、预缓存 41 assets 与真实产物对齐，node --check 通过。
+- **签章**：build_stamp 重签（69 文件，指纹 `c91807e6b77f3659ad6cb1b81a2d136ed7b02f9d13b844195b1bef70e8b946d0`，A `e6d1bc74…`/B `0e755e41…` 双候选指纹作废）；`api_contract=1`、`frontend_version=0.6.0-a3` 沿用。
+- **时态**：候选报主线独立复核，授权前不合入整合分支；重建主树合入须 Hughes 单独批准，正式发布等 Hughes 最终验收。
+
 ### 2026-12-11 · Jarvis V1.0 封版收尾 A 线 · 核心数据迁移包文案与例外披露
 
 - **来源**：V1.0 封版收尾 A 线克隆 `YHD-s3-v1-closeout-a`，分支 `jarvis-v1-closeout-a`，基底整合分支 `jarvis-step2-wave4` HEAD `805cc43d`（Hughes 2026-12-11 20:08 PST 裁定：统一称 JARVIS 核心数据迁移包 / Core Data Migration Package）。
 - **变更**：`console-src/src/pages/Backup.tsx` 导出按钮/确认弹窗改核心数据迁移包口径，弹窗用户可见披露 13 类 store 整类例外 + 表级漏项 + V2.0 前归属过滤审计；`MyData.tsx`/`E6Settings.tsx` 去全量宣称改人可读归档口径；`console/theme/jarvis-i18n.js` DICT 同步 3 条。经 `console-src/scripts/stage.mjs`（cwd console-src/）重建 + rsync promote（排除 console-contract.json）；sw.js VERSION=V1CLOSEOUT-A-20261211、预缓存 41 assets 与真实产物对齐，node --check 通过。
 - **签章**：随变更重签（69 文件，指纹 `e6d1bc7436e96c582aee02fa85955b6c5aa94f882c3c5b583b7835da8d4d872b`，原 `e06a1ffa…`）；`api_contract=1`、`frontend_version=0.6.0-a3` 沿用原值，只刷新指纹/文件数/`built_at`。
 - **验证**：见 V1 CLOSEOUT A JOURNAL/期末报告（六门禁/目标回归/运行时抽验；未验证项如实登记，不写 PASS）。
+### 2026-12-11 · FULLMARKS V1 Closeout B · 急停七项文案如实化
+
+- **来源**：克隆 `YHD-s3-v1-closeout-b-estop`，分支 `jarvis-v1-closeout-b-estop`，基底整合分支 `jarvis-step2-wave4` HEAD `805cc43d`；候选报主线独立复核，授权前不合入整合分支。
+- **变更**：`console-src/src/pages/GovernancePage.tsx` 急停状态三态如实显示（停止请求中/已急停/运行中，含在途未确认数）、未接入执行面不受急停闸保护明示，删除「全部助手与任务都停着/全部停下」超覆盖宣称；`console/theme/jarvis-i18n.js` DICT +4 条、PATTERNS +1 条（node --check 通过）。经 `console-src/scripts/stage.mjs`（cwd console-src/）重建 + rsync promote（排除 console-contract.json）+ build_stamp 重签；sw.js VERSION=W6-20261211-estop、预缓存 41 assets 与真实产物对齐，node --check 通过。
 
 ### 2026-12-11 · FULLMARKS Step2 Wave 6 合线准备 · 三线统一重建重签
 

@@ -5385,7 +5385,8 @@ def delegate_team_task(
 def stop_all_team_tasks(
     viewer: Optional[GoalViewer] = Depends(_goal_viewer),
 ) -> Dict[str, Any]:
-    """急停（7-3 Step 4）：在跑 + 待批的队员任务全部停下（目标 5 秒内）。"""
+    """团队急停（7-3 Step 4）：在跑 + 待批的队员任务记录标取消（目标 5 秒内）；
+    在途模型调用不等待、晚归结果不采用，不宣称已确认停止。"""
     viewer = _as_viewer(viewer)
     _team_viewer_or_404(viewer)
     from src.ai.team_service import get_team_service
