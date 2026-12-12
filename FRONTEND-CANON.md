@@ -56,10 +56,10 @@
 
 ### 2026-12-11 · FULLMARKS Step2 Wave 6 合线准备 · 三线统一重建重签
 
-- **来源**：Wave 6 合线准备克隆 `YHD-s3-step2-wave6-merge`，分支 `jarvis-w6-merge`，基底 Wave 5 合线准备尖 `b430b4e4`；按 A（E10 `472cd323`）→ B（E24 `2ade45d3`）→ D（挂账补测 `f97a5dea`）顺序保留历史合并，C 线 E27 无提交不合。候选分支，未合入 `jarvis-step2-wave4`，合线前报主线独立复核。
+- **来源**：Wave 6 合线准备克隆 `YHD-s3-step2-wave6-merge`，分支 `jarvis-w6-merge`，基底 Wave 5 合线准备尖 `b430b4e4`；按 A（E10 `472cd323`）→ B（E24 `2ade45d3`）→ D（挂账补测 `f97a5dea`）顺序保留历史合并，C 线 E27 无提交不合。候选分支经主线独立复核后已合入整合分支 `jarvis-step2-wave4`（Wave 6 合线点 `33a499b5`，其后 449+E24 两修复合入，整合分支 HEAD 现 `bdfb4475`；控制台指纹未变）。
 - **变更**：A 线无 console 改动；B 线新增品牌 `favicon.svg`（`console-src/public/` + `console/`，stage.mjs 拷贝清单同步）；D 线 Routines 500 回执常驻 + Workbench 打开电脑 hash 大小写修复（见下条 D 线条目）。合并冲突仅 `console/console-contract.json` 一处，按铁律丢弃取 HEAD 版；随后 `console-src/scripts/stage.mjs`（cwd console-src/）统一重建 + rsync promote（排除 console-contract.json）+ build_stamp 重签一次，绝不手工合并哈希资产。重建产物与合并树逐文件一致（哈希名与 D 线构建相同），sw.js VERSION=W6-20261211、预缓存 41 assets 与真实产物对齐，node --check 通过。
-- **签章**：随变更重签（文件数与指纹见合线准备报告）；`api_contract=1`、`frontend_version=0.6.0-a3` 沿用原值，只刷新指纹/文件数/`built_at`。
-- **验证**：见 Wave 6 合线准备报告（六门禁/目标回归/运行时抽验；497/498/500 已闭环、449 未验证继续挂账，未验证项如实登记，不写 PASS）。
+- **签章**：随变更重签（69 文件，指纹 `e06a1ffabb928ffa3254a09f193076114afd57cadeef7dd4bf7e04b5caf3451b`）；`api_contract=1`、`frontend_version=0.6.0-a3` 沿用原值，只刷新指纹/文件数/`built_at`。
+- **验证**：见 Wave 6 合线准备报告（六门禁/目标回归/运行时抽验；497/498/500 已闭环；449 后经根因修复 be4867a0 真实轮次验证通过并合入整合分支，未验证项如实登记，不写 PASS）。
 
 ### 2026-12-11 · FULLMARKS Step2 Wave 6 D 线挂账补测 · 500 回执 + 打开电脑 hash 修复
 
