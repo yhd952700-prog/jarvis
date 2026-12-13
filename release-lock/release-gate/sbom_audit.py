@@ -512,7 +512,8 @@ def build_embedded(app: Path, runtime: Dict[str, Any], pe: Dict[str, str]) -> Li
         note="纯 Python，源码随包即满足 LGPL 源码义务；THIRD-PARTY-NOTICES 第 3.1.1 节单独列示",
     )
     add(
-        "iconv（lxml 6.1.3 二进制 wheel 内置，静态链接）", "未标注（参考上游 libiconv 1.17）",
+        "iconv（lxml 6.1.3 二进制 wheel 内置，静态链接）",
+        "1.17.1 资产（GNU libiconv 1.17，winlibs 880a1fa8+patch）",
         "LGPL-2.1", "weak-copyleft",
         [
             "licenses/LGPL-2.1.txt",
@@ -520,10 +521,12 @@ def build_embedded(app: Path, runtime: Dict[str, Any], pe: Dict[str, str]) -> Li
             "licenses/LGPL-SOURCE-OFFER.txt",
         ],
         "https://www.gnu.org/software/libiconv/",
-        "LICENSES.txt 声明 **iconv**: LGPL 2.1；etree.pyd 内含 libiconv 字符串，随包无 libiconv DLL，"
-        "判定静态链接；LGPL 全文 + 源码要约 + 重链接步骤已随包",
+        "LICENSES.txt 声明 **iconv**: LGPL 2.1；wheel 零 DLL、etree.pyd 导入表无 iconv，"
+        "静态库 iconv_a.lib 链入（libxml2-win-binaries 2026.05.17 资产）；"
+        "LGPL 全文 + 对应源码材料 + 重链接步骤随发行交付物提供",
         parent="lxml 6.1.3",
-        note="许可证全文与源码/可重链接方案已闭环（THIRD-PARTY-NOTICES 第 3.1.2 节）；最终属法务判断",
+        note="材料清单见 packaging/lgpl-sources/MANIFEST.json（THIRD-PARTY-NOTICES 第 3.1.2 节）；"
+             "cp312 构建来源与重新链接演练证据齐全前门禁 fail-closed；最终属法务判断",
     )
     add(
         "libxml2（lxml 内置）", version_tuple(runtime.get("libxml2", "2.11.9")),
@@ -532,10 +535,17 @@ def build_embedded(app: Path, runtime: Dict[str, Any], pe: Dict[str, str]) -> Li
         "etree.LIBXML_COMPILED_VERSION 已实测；LICENSES.txt 含 MIT 全文",
     )
     add(
-        "libxslt/libexslt（lxml 内置）", version_tuple(runtime.get("libxslt", "1.1.45")),
+        "libxslt（lxml 内置）", version_tuple(runtime.get("libxslt", "1.1.45")),
         "MIT", "permissive", ["runtime/Lib/site-packages/lxml-6.1.3.dist-info/licenses/LICENSES.txt"],
         "https://gitlab.gnome.org/GNOME/libxslt",
         "etree.LIBXSLT_COMPILED_VERSION 已实测；LICENSES.txt 含 MIT 全文",
+    )
+    add(
+        "libexslt（lxml 内置）", "0.8.25",
+        "MIT", "permissive", ["runtime/Lib/site-packages/lxml-6.1.3.dist-info/licenses/LICENSES.txt"],
+        "https://gitlab.gnome.org/GNOME/libxslt",
+        "wheel 随包头 includes/libexslt/exsltconfig.h LIBEXSLT_DOTTED_VERSION 0.8.25"
+        "（随 libxslt 1.1.45）；LICENSES.txt 含 MIT 全文",
     )
     if (site_packages / "openai" / "_vendor" / "httpx_aiohttp" / "NOTICE.md").is_file():
         add(
@@ -562,12 +572,13 @@ def build_embedded(app: Path, runtime: Dict[str, Any], pe: Dict[str, str]) -> Li
     # lxml 的 LICENSES.txt 对 zlib 只给 URL；全文已补齐到 licenses/zlib-License.txt。
     if "**zlib**" in lxml_text and "zlib-license" in lxml_text:
         add(
-            "zlib（lxml 内置）", "未标注", "Zlib", "permissive",
+            "zlib（lxml 内置）", "1.3.2", "Zlib", "permissive",
             [
                 "licenses/zlib-License.txt",
                 "runtime/Lib/site-packages/lxml-6.1.3.dist-info/licenses/LICENSES.txt",
             ],
             "https://www.zlib.net/zlib_license.html",
+            "wheel 随包头 includes/extlibs/zlib.h ZLIB_VERSION 1.3.2；"
             "LICENSES.txt 声明 **zlib**: zlib-license；全文已补齐到 licenses/zlib-License.txt",
             parent="lxml 6.1.3",
             note="zlib 许可要求保留声明；已附全文",
@@ -1015,23 +1026,24 @@ def render_report(
         )
     else:
         verdict = (
-            "🟢 MATERIALS COMPLETE —— 材料层面已齐备，可以对外分发。"
-            "未检出强限制性许可证；2 个 LGPL-2.1 组件已附全文、源码与可重链接方案。"
-            "唯一剩余的不是材料，而是法务判断：书面确认 LGPL 静态链接方案满足第 6 条"
+            "🟡 MATERIALS READY, EVIDENCE PENDING —— 材料清单已齐备，"
+            "但证据与法务确认未齐前不宣称 LGPL 合规通过、不批准发布。"
+            "未检出强限制性许可证；2 个 LGPL-2.1 组件已附全文、对应源码材料与重链接步骤（cp312 构建来源与重新链接演练证据齐全前不宣称合规通过）。"
+            "剩余事项：cp312 构建来源证据、重新链接演练证据，以及法务书面确认 LGPL 静态链接方案满足第 6 条"
             "（见 1.1 与第 8 节）。"
         )
 
     actions = []
     if weak:
         actions.append(
-            "**法务书面确认（唯一的非材料项）**：确认 iconv 静态链接方案（LGPL 全文 + 源码要约 + "
+            "**法务书面确认**：确认 iconv 静态链接方案（LGPL 全文 + 对应源码材料 + 源码要约 + "
             "可重链接步骤，见 `licenses/LGPL-SOURCE-OFFER.txt`）满足 LGPL-2.1 第 6 条；"
             "adodbapi 为纯 Python 且源码随包，无静态链接问题。若法务不接受静态链接，"
             "具体改哪一行、验证什么见 `dist/release-gate/LGPL-ICONV-DYNAMIC-LINK-PLAN.md`"
             "（buildlibxml.py / setupinfo.py / setup.py 三处改动 + PE 导入表与 DLL 验证）。"
         )
         actions.append(
-            "**发布流程**：把 `dist/release-gate/lgpl-sources/`（lxml 6.1.3 与 libiconv 1.17 源码包）"
+            "**发布流程**：把 `dist/release-gate/lgpl-sources/`（材料清单见其 MANIFEST.json：lxml 6.1.3 源码、winlibs libiconv 源码树 880a1fa8、build.ps1+libiconv.patch、GNU 1.17 原包与签名、四个 win64 资产 zip）"
             "随发布交付物一并归档，并保留至少 3 年，以兑现 `licenses/LGPL-SOURCE-OFFER.txt` 的书面要约。"
             "责任人、归档位置、保留期与每季度 SHA256 抽检见 `dist/release-gate/RELEASE-RUNBOOK.md` 第 9.2 节。"
         )
@@ -1067,7 +1079,7 @@ def render_report(
 - Python 发行包：**{len(dists)} 个**；内嵌/运行时组件：**{len(embedded)} 个**；前端 bundle 依赖：**{len(frontend)} 个**。
 - 许可证文本缺失/不完整项：**{len(missing_texts)} 个**。
 
-**判定口径**：本报告不把“清单里写了”当作合规证据，而是以安装树实际文件、PE VersionInfo、Python 运行时探针、许可证全文内容为准。就本次交付物而言，**不存在会阻断商用分发的强 copyleft 许可证**；两个 LGPL-2.1 嵌入组件已按第 3.1 节附全文、源码与可重链接方案，7 项许可证文本缺口已补齐。**材料层面已齐备**；剩余唯一事项是法务书面确认 LGPL 静态链接方案，属于**法律判断而非材料缺失**。
+**判定口径**：本报告不把“清单里写了”当作合规证据，而是以安装树实际文件、PE VersionInfo、Python 运行时探针、许可证全文内容为准。就本次交付物而言，**不存在会阻断商用分发的强 copyleft 许可证**；两个 LGPL-2.1 嵌入组件已按第 3.1 节附全文、对应源码材料与重链接步骤。**材料清单已齐备**；剩余事项为 cp312 构建来源证据、重新链接演练证据（门禁证据检查位，缺失即 fail-closed）与法务书面确认 LGPL 静态链接方案。
 
 ### 1.1 限制性许可证与商用分发的冲突判定
 
@@ -1076,7 +1088,7 @@ def render_report(
 | GPL-2.0/3.0、AGPL-3.0、SSPL、CC-BY-NC、Elastic-2.0、BSL/BUSL、OpenRAIL、Commons-Clause | 无 | 不适用 | 本次 payload **0 个**；一旦出现即阻断商用分发，必须移除或取得单独商业授权。 |
 | MPL-2.0 | certifi 2026.7.22、orjson 3.12.0 | **不冲突** | 文件级弱 copyleft。以未修改的 wheel 原样分发时，只需保留许可证文本；若修改 MPL 覆盖文件，需公开被修改文件的源码。两份全文均已随包。 |
 | LGPL-2.1 | adodbapi 2.6.2.0（pywin32 311 内置） | **不冲突，义务已闭环** | 纯 Python、19 个 `.py` 源码随包，不存在静态链接；LGPL 全文与第 3.1.1 节说明已随包。 |
-| LGPL-2.1 | iconv（lxml 6.1.3 内置，静态链接） | **不冲突，材料已闭环；待法务确认** | 已附 LGPL-2.1 全文、libiconv 1.17 源码要约（含 SHA256）与重链接/动态替换步骤；第 6 条是否满足属法务判断。 |
+| LGPL-2.1 | iconv（lxml 6.1.3 内置，静态链接） | **材料齐备；证据与法务确认待齐** | 1.17.1 资产（GNU 1.17，winlibs 880a1fa8+patch）；已附 LGPL-2.1 全文、对应源码材料（含 SHA256 清单）与重链接步骤；无 DLL 可替换。cp312 构建来源/重新链接演练证据齐全且法务确认前不宣称合规通过。 |
 | Tix License（BSD 风格） | Tix 8.4.3 | **不冲突** | 全文已随包 `licenses/Tix-License.txt`；产品运行时不加载 Tix。 |
 
 ## 2. 审计对象与证据链
@@ -1150,7 +1162,7 @@ D:\\LiuHao-AI-OS\\.venv\\Scripts\\python.exe -c "import json;d=json.load(open(r'
 
 1. 本报告是**工程与合规筛查**，不是法律意见；LGPL 静态链接方案与 MSVC 可再发行条款需法务最终确认。
 2. `lxml` 的 `LICENSES.txt` 声明二进制 wheel 内置 `zlib/iconv/libxml2/libxslt/libexslt`；`etree.pyd` 内检出
-   libiconv 字符串且随包无 `libiconv` DLL，判定 iconv 为静态链接。已按 LGPL-2.1 随包全文、源码要约与重链接步骤，
+   libiconv 字符串且随包无 `libiconv` DLL，判定 iconv 为静态链接（1.17.1 资产，GNU 1.17，winlibs 880a1fa8+patch）。已按 LGPL-2.1 随包全文、对应源码材料、源码要约与重链接步骤，
    该方案是否满足第 6 条需法务书面确认。
 3. `Tix` 为 CPython 安装器附带的 Tcl 扩展，采用 BSD 风格 Tix License；全文已随包，产品运行时不加载。
 4. 本报告未把 Windows 系统 DLL、Inno Setup 编译器本身计入第三方组件；Inno Setup 编译产物可免版税分发，但不在本清单覆盖范围。
@@ -1164,6 +1176,7 @@ def gate_check(
     frontend: List[Dict[str, Any]],
     notices: Dict[str, Any],
     missing_texts: List[Dict[str, Any]],
+    lgpl_sources: Optional[Path] = None,
 ) -> List[str]:
     """构建门禁：清单 ↔ 实装 ↔ 许可证文本必须三方一致。返回问题列表。"""
     problems: List[str] = []
@@ -1214,14 +1227,32 @@ def gate_check(
     for item in missing_texts:
         problems.append(f"许可证文本未补齐：{item['name']} {item['version']}")
 
-    offer = app / "licenses" / "LGPL-SOURCE-OFFER.txt"
-    if not offer.is_file() or offer.stat().st_size < 1000:
-        problems.append("缺少 LGPL 源码要约：licenses/LGPL-SOURCE-OFFER.txt")
-    src_dir = REPO_ROOT / "dist" / "release-gate" / "lgpl-sources"
-    for archive in ("lxml-6.1.3.tar.gz", "libiconv-1.17.tar.gz"):
-        path = src_dir / archive
-        if not path.is_file() or path.stat().st_size < 1_000_000:
-            problems.append(f"缺少 LGPL 源码包：lgpl-sources/{archive}")
+    # LGPL 材料清单审计（2026-12-12 升级）：必需材料齐全、逐份 SHA 与
+    # MANIFEST 一致、上游签名验证结果、补丁与构建脚本、LGPL 全文/
+    # NOTICE/SOURCE-OFFER、SBOM native 组件一致，以及 cp312 构建来源与
+    # 重新链接演练两个显式证据检查位（缺失即 fail-closed，报明缺哪项）。
+    sys.path.insert(0, str(SCRIPT_PATH.parent))
+    try:
+        import lgpl_materials  # noqa: PLC0415
+
+        materials_dir = lgpl_materials.resolve_materials_dir(
+            lgpl_sources, REPO_ROOT
+        )
+        sbom_path = REPO_ROOT / "docs" / "compliance" / "sbom-cyclonedx.json"
+        problems.extend(
+            lgpl_materials.audit_materials(
+                materials_dir,
+                app=app,
+                sbom_path=sbom_path if sbom_path.is_file() else None,
+            )
+        )
+    except ImportError as exc:
+        problems.append(f"LGPL 材料审计模块不可用：{exc}")
+    finally:
+        try:
+            sys.path.remove(str(SCRIPT_PATH.parent))
+        except ValueError:
+            pass
     return problems
 
 
@@ -1231,6 +1262,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--installer", default=None, help="交付安装器 exe（不传则只审计 payload）")
     parser.add_argument("--out", default=str(DEFAULT_OUT), help="SBOM/证据输出目录")
     parser.add_argument("--report", default=str(DEFAULT_REPORT), help="中文报告输出路径")
+    parser.add_argument(
+        "--lgpl-sources", default=None,
+        help="LGPL 材料目录（默认 dist/release-gate/lgpl-sources，"
+             "不存在时回退 packaging/lgpl-sources）",
+    )
     parser.add_argument(
         "--check", action="store_true",
         help="构建门禁模式：只校验不写文件，不一致时退出码 1",
@@ -1278,7 +1314,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     ]
 
     if args.check:
-        problems = gate_check(app, dists, embedded, frontend, notices, missing_texts)
+        problems = gate_check(
+            app, dists, embedded, frontend, notices, missing_texts,
+            lgpl_sources=Path(args.lgpl_sources) if args.lgpl_sources else None,
+        )
         if problems:
             print("[FAIL] 合规门禁未通过：", file=sys.stderr)
             for problem in problems:
@@ -1286,7 +1325,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             return 1
         print(
             f"[OK] 合规门禁通过：{len(dists)} 个发行包、{len(embedded)} 个内嵌组件；"
-            "清单/实装/许可证文本一致，2 个 LGPL-2.1 材料闭环。"
+            "清单/实装/许可证文本一致，LGPL 材料清单与证据检查位齐全。"
         )
         return 0
 

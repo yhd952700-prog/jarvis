@@ -1,3 +1,12 @@
+> **已作废（2026-12-12）**：本报告为 2026-11-08 旧 payload 的审计快照，
+> 其中 iconv 版本口径（libiconv 1.17）、zlib 版本与「材料层面已齐备，
+> 可以对外分发」结论已被 2026-12-12 核实推翻（实际为 1.17.1 资产 /
+> GNU 1.17 / winlibs 880a1fa8+patch 静态链接，zlib 1.3.2）。
+> 现行口径见 `packaging/lgpl-sources/README.md` 与
+> `licenses/LGPL-SOURCE-OFFER.txt`；cp312 构建来源与重新链接演练
+> 证据齐全、法务复核前，不宣称 LGPL 合规通过、不批准发布。
+> 本文件保留作历史记录，下次真实构建时由 sbom_audit.py 重新生成。
+
 # SBOM 与许可证合规报告 —— 贾维斯 Jarvis AI OS 0.1.1
 
 > 审计日期：2026-11-08T07:16:07+08:00

@@ -93,6 +93,10 @@ REQUIRED_LICENSE_MIN_BYTES = 500
 EMBEDDED_MARKERS: Tuple[str, ...] = (
     "adodbapi", "iconv", "LGPL-2.1", "静态链接",
     "libiconv-NOTICE.txt", "LGPL-SOURCE-OFFER.txt",
+    # iconv 版本口径（2026-12-12 核实订正）：1.17.1 资产 / winlibs 树，
+    # 模板回退到「未标注（参考上游 libiconv 1.17）」即构建失败。
+    "1.17.1 资产（GNU libiconv 1.17，winlibs 880a1fa8+patch）",
+    "libxml2 2.11.9", "libxslt 1.1.45", "libexslt 0.8.25", "zlib 1.3.2",
 )
 
 

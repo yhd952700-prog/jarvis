@@ -604,6 +604,13 @@ if ($auditCode -eq 0 -and (Test-Path $sbomJson)) {
 # 成品包校验：只读解包（innounp），不执行 setup.exe；退出码 0=PASS / 1=FAIL / 2=BLOCKED。
 $complianceJson = Join-Path $OutRoot "compliance-installer.json"
 $lgplSources = Join-Path $ReleaseGateDir "lgpl-sources"
+# LGPL 材料：仓内源材料 packaging/lgpl-sources 是正典，构建产物位
+# dist/release-gate/lgpl-sources 随发布交付物归档。缺失时从仓内复制，
+# 已存在则不覆盖（门禁逐份校验哈希，过期材料会被门禁拦下）。
+$lgplSourceDir = Join-Path $RepoRoot "packaging\lgpl-sources"
+if (-not (Test-Path $lgplSources) -and (Test-Path $lgplSourceDir)) {
+    Copy-Item -Recurse -LiteralPath $lgplSourceDir -Destination $lgplSources
+}
 $previousEap = $ErrorActionPreference
 $ErrorActionPreference = "Continue"
 try {

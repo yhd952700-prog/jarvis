@@ -21,21 +21,33 @@ Boston, MA 02110-1301 USA.
 
 LGPL-2.1 全文随包位置：licenses/LGPL-2.1.txt
 上游项目：https://www.gnu.org/software/libiconv/
-上游源码（1.17）：https://ftp.gnu.org/pub/gnu/libiconv/libiconv-1.17.tar.gz
-源码 SHA256：8f74213b56238c85a50a5329f77e06198771e70dd9a739779f4c02f65d971313
 
-随包形态说明
-------------
-本产品随包的 lxml 6.1.3 Windows wheel 将 libiconv 静态链接进
-runtime/Lib/site-packages/lxml/etree.cp312-win_amd64.pyd；随包不存在
-libiconv-2.dll。lxml 6.1.3 的 LICENSES.txt 明确声明内置 iconv 为 LGPL 2.1。
+随包形态说明（静态链接）
+------------------------
+本产品随包的 lxml 6.1.3 Windows wheel 将 libiconv 以静态库
+iconv_a.lib 链入 runtime/Lib/site-packages/lxml/etree.cp312-win_amd64.pyd；
+随包不存在 libiconv-2.dll，etree.pyd 也不导入任何 iconv DLL，
+因此不能靠放入或替换某个 DLL 换掉 libiconv。实际资产为
+libxml2-win-binaries release 2026.05.17 的 iconv-1.17.1.win64.zip，
+即 1.17.1 资产（GNU libiconv 1.17，winlibs 源码树 880a1fa8 +
+libiconv.patch；补丁仅调整 MSVC 工程文件，不改 libiconv 源码）。
+lxml 6.1.3 的 LICENSES.txt 明确声明内置 iconv 为 LGPL 2.1。
+本产品未修改 lxml 或 libiconv 源码。同一 pyd 内还静态链入
+libxml2 2.11.9（MIT）、libxslt 1.1.45 / libexslt 0.8.25（MIT）、
+zlib 1.3.2（Zlib license），版本与许可证见 THIRD-PARTY-NOTICES.txt
+第 3 节与第 3.1.2 节。
 
 重链接/源码义务处置
 -------------------
 1. 已随包提供 LGPL-2.1 全文（licenses/LGPL-2.1.txt）与本声明。
-2. 已提供 lxml 6.1.3 源码与 libiconv 1.17 源码，清单、来源 URL 与
-   SHA256 见随包 licenses/LGPL-SOURCE-OFFER.txt；源码包本体保存在发布侧
-   dist/release-gate/lgpl-sources/，可随发布交付物一并分发或按要约索取。
-3. 接收方可按 SOURCE-OFFER.txt 的步骤修改 libiconv 并重建 etree.pyd；
-   或改为随包提供 libiconv-2.dll 的共享库链接方式，直接替换该 DLL。
-4. 上述源码与构建说明自二进制分发之日起至少保留 3 年。
+2. 完整对应源码与重新链接材料随发行交付物一并提供（材料目录
+   lgpl-sources/，含 MANIFEST.json 逐份哈希清单）：lxml 6.1.3 源码、
+   winlibs libiconv 源码树 880a1fa8、build.ps1 + libiconv.patch、
+   GNU libiconv 1.17 上游原包与签名（溯源基线，非对应源码替代品）、
+   四个 win64 资产 zip。清单、来源与 SHA256 见随包
+   licenses/LGPL-SOURCE-OFFER.txt；构建门禁逐份校验，缺项中止出包。
+3. 接收方有权修改 libiconv 并按 LGPL-SOURCE-OFFER.txt 的步骤重新
+   链接出 etree.cp312-win_amd64.pyd 后替换使用；为调试此类修改而
+   进行的反向工程不受本产品任何条款限制。
+4. 上述材料与构建说明自二进制分发之日起至少保留 3 年，并可按
+   LGPL-SOURCE-OFFER.txt 的书面要约索取。

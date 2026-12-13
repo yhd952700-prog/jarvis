@@ -1231,6 +1231,102 @@
       "version": "0.14.17"
     },
     {
+      "type": "library",
+      "bom-ref": "pkg:generic/libexslt@0.8.25",
+      "name": "libexslt",
+      "version": "0.8.25",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:generic/libexslt@0.8.25",
+      "properties": [
+        {
+          "name": "liuhao:embedded-in",
+          "value": "lxml 6.1.3"
+        },
+        {
+          "name": "liuhao:link-mode",
+          "value": "static"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/libiconv@1.17.1",
+      "name": "libiconv",
+      "version": "1.17.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "LGPL-2.1-only"
+          }
+        }
+      ],
+      "purl": "pkg:generic/libiconv@1.17.1",
+      "properties": [
+        {
+          "name": "liuhao:embedded-in",
+          "value": "lxml 6.1.3"
+        },
+        {
+          "name": "liuhao:link-mode",
+          "value": "static"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/libxml2@2.11.9",
+      "name": "libxml2",
+      "version": "2.11.9",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:generic/libxml2@2.11.9",
+      "properties": [
+        {
+          "name": "liuhao:embedded-in",
+          "value": "lxml 6.1.3"
+        },
+        {
+          "name": "liuhao:link-mode",
+          "value": "static"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/libxslt@1.1.45",
+      "name": "libxslt",
+      "version": "1.1.45",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:generic/libxslt@1.1.45",
+      "properties": [
+        {
+          "name": "liuhao:embedded-in",
+          "value": "lxml 6.1.3"
+        },
+        {
+          "name": "liuhao:link-mode",
+          "value": "static"
+        }
+      ]
+    },
+    {
       "bom-ref": "requirements-L405",
       "description": "requirements line 405: lxml==6.1.3",
       "externalReferences": [
@@ -2896,6 +2992,30 @@
       "version": "1.25.1"
     },
     {
+      "type": "library",
+      "bom-ref": "pkg:generic/zlib@1.3.2",
+      "name": "zlib",
+      "version": "1.3.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "Zlib"
+          }
+        }
+      ],
+      "purl": "pkg:generic/zlib@1.3.2",
+      "properties": [
+        {
+          "name": "liuhao:embedded-in",
+          "value": "lxml 6.1.3"
+        },
+        {
+          "name": "liuhao:link-mode",
+          "value": "static"
+        }
+      ]
+    },
+    {
       "bom-ref": "requirements-L1023",
       "description": "requirements line 1023: zstandard==0.25.0",
       "externalReferences": [
@@ -3501,7 +3621,7 @@
   "metadata": {
     "component": {
       "bom-ref": "root-component",
-      "description": "Jarvis \u00b7 \u8d3e\u7ef4\u65af - Y1 Implementation",
+      "description": "Jarvis · 贾维斯 - Y1 Implementation",
       "name": "jarvis-ai-os",
       "type": "application",
       "version": "1.0.0"

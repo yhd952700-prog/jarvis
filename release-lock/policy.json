@@ -53,7 +53,8 @@
       "release-lock/release-gate/tools/innounp-2/innounp.htm",
       "release-lock/release-gate/tools/innounp-2/innounp.css",
       "release-lock/release-gate/tools/innounp-2/innounp.ico",
-      "release-lock/tests/test_version_consistency.py"
+      "release-lock/tests/test_version_consistency.py",
+      "release-lock/release-gate/lgpl_materials.py"
     ],
     "manifest_files": [
       "release-lock/MANIFEST.json",

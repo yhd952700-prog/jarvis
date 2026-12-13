@@ -259,6 +259,12 @@
       "source": "tests/test_version_consistency.py",
       "mode": "derived",
       "note": "版本断言盖章副本：去掉硬编码字面量，补 console package 断言；仅在 staging 覆盖"
+    },
+    {
+      "target": "release-gate/lgpl_materials.py",
+      "source": "dist/release-gate/lgpl_materials.py",
+      "mode": "exact",
+      "note": "LGPL 材料清单审计（sbom_audit/verify_package_compliance 共用）"
     }
   ]
 }

@@ -11,6 +11,11 @@ and verifies the result component-by-component:
 * primary lock source — ``requirements.txt``: every pinned package must
   appear in the SBOM with the same version, and vice versa. Any drift
   fails the run (exit 1).
+* native components — the lxml 6.1.3 win_amd64 wheel statically links
+  libiconv/libxml2/libxslt/libexslt/zlib into ``etree.pyd``; those five
+  are appended deterministically (``NATIVE_COMPONENTS`` below, versions
+  verified 2026-12-12 against wheel headers + win-binaries assets) so
+  the SBOM does not silently omit the only LGPL component (libiconv).
 * cross-check — ``uv.lock``: reported, not fatal. The lockfile and the
   compiled requirements currently disagree (packages only in the lock,
   version diffs); that is a pre-existing repo inconsistency, recorded
@@ -41,6 +46,25 @@ UV_LOCK = REPO_ROOT / "uv.lock"
 PYPROJECT = REPO_ROOT / "pyproject.toml"
 DEFAULT_OUTPUT = REPO_ROOT / "docs" / "compliance" / "sbom-cyclonedx.json"
 SPEC_VERSION = "1.5"
+
+#: lxml 6.1.3 cp312 win_amd64 wheel 静态链入 etree.pyd 的 native 组件。
+#: 版本/许可证依据 2026-12-12 核实报告（wheel 随包头 + sdist 钉版 +
+#: libxml2-win-binaries 2026.05.17 资产三路互证）；与
+#: release-lock/release-gate/lgpl_materials.py 的 NATIVE_COMPONENTS 同口径，
+#: 门禁逐项核对 SBOM 与此表一致。
+NATIVE_COMPONENTS = (
+    # (name, version, spdx license id, purl, embedded-in)
+    ("libiconv", "1.17.1", "LGPL-2.1-only",
+     "pkg:generic/libiconv@1.17.1", "lxml 6.1.3"),
+    ("libxml2", "2.11.9", "MIT",
+     "pkg:generic/libxml2@2.11.9", "lxml 6.1.3"),
+    ("libxslt", "1.1.45", "MIT",
+     "pkg:generic/libxslt@1.1.45", "lxml 6.1.3"),
+    ("libexslt", "0.8.25", "MIT",
+     "pkg:generic/libexslt@0.8.25", "lxml 6.1.3"),
+    ("zlib", "1.3.2", "Zlib",
+     "pkg:generic/zlib@1.3.2", "lxml 6.1.3"),
+)
 
 
 def _norm(name: str) -> str:
@@ -87,6 +111,39 @@ def sbom_components(path: Path) -> dict:
     return out
 
 
+def append_native_components(path: Path) -> None:
+    """Append the lxml native components cyclonedx-py cannot see.
+
+    Deterministic: fixed entries, sorted by name, reproducible output.
+    Idempotent — existing native entries are replaced, never duplicated.
+    """
+    data = json.loads(path.read_text(encoding="utf-8"))
+    native_names = {name for name, *_ in NATIVE_COMPONENTS}
+    components = [
+        c for c in data.get("components") or []
+        if str(c.get("name") or "").strip().lower() not in native_names
+    ]
+    for name, version, license_id, purl, embedded_in in NATIVE_COMPONENTS:
+        components.append({
+            "type": "library",
+            "bom-ref": purl,
+            "name": name,
+            "version": version,
+            "licenses": [{"license": {"id": license_id}}],
+            "purl": purl,
+            "properties": [
+                {"name": "liuhao:embedded-in", "value": embedded_in},
+                {"name": "liuhao:link-mode", "value": "static"},
+            ],
+        })
+    components.sort(key=lambda c: str(c.get("name") or "").lower())
+    data["components"] = components
+    path.write_text(
+        json.dumps(data, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+
 def generate(output: Path) -> None:
     """Run cyclonedx-py (requirements input, never an env snapshot)."""
     cmd = [
@@ -106,15 +163,27 @@ def generate(output: Path) -> None:
         raise SystemExit(f"cyclonedx-py failed (exit {completed.returncode})")
     if completed.stderr.strip():
         print(completed.stderr.strip(), file=sys.stderr)
+    append_native_components(output)
 
 
 def verify(sbom_path: Path) -> int:
     """Verify SBOM vs requirements.txt (fatal) and vs uv.lock (reported)."""
     sbom = sbom_components(sbom_path)
     req = parse_requirements(REQUIREMENTS)
+    native = {name: version for name, version, *_ in NATIVE_COMPONENTS}
     errors: list = []
     missing = sorted(set(req) - set(sbom))
-    extra = sorted(set(sbom) - set(req))
+    extra = sorted(set(sbom) - set(req) - set(native))
+    native_missing = sorted(set(native) - set(sbom))
+    native_diff = sorted(
+        (name, native[name], sbom[name])
+        for name in set(native) & set(sbom)
+        if native[name] != sbom[name]
+    )
+    if native_missing:
+        errors.append(f"native components missing from SBOM: {native_missing}")
+    if native_diff:
+        errors.append(f"native component version mismatch: {native_diff}")
     version_diff = sorted(
         (name, req[name], sbom[name])
         for name in set(req) & set(sbom)
@@ -126,16 +195,18 @@ def verify(sbom_path: Path) -> int:
         errors.append(f"in SBOM but not in requirements.txt: {extra}")
     if version_diff:
         errors.append(f"version mismatch vs requirements.txt: {version_diff}")
-    print(f"SBOM components: {len(sbom)}; requirements.txt pinned: {len(req)}")
+    print(f"SBOM components: {len(sbom)}; requirements.txt pinned: {len(req)}; "
+          f"native components: {len(native)}")
     if errors:
         for error in errors:
             print(f"FAIL: {error}", file=sys.stderr)
         return 1
-    print("SBOM matches requirements.txt exactly (names + versions).")
+    print("SBOM matches requirements.txt + native components exactly "
+          "(names + versions).")
     # Cross-check vs uv.lock: pre-existing drift, reported not fatal.
     if UV_LOCK.exists():
         lock = parse_uv_lock(UV_LOCK)
-        lock_missing = sorted(set(lock) - set(sbom))
+        lock_missing = sorted(set(lock) - set(sbom) - set(native))
         lock_diff = sorted(
             (name, lock[name], sbom[name])
             for name in set(lock) & set(sbom)

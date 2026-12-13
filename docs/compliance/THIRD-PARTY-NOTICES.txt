@@ -17,7 +17,7 @@ VersionInfo 后填写，不随包清单自动变化。
 ## 1. 汇总
 
 - Python 第三方包：72 个（现算自本包 runtime/Lib/site-packages）。
-- 运行时/内嵌组件：25 项（CPython、OpenSSL、libffi、SQLite、
+- 运行时/内嵌组件：26 项（CPython、OpenSSL、libffi、SQLite、
   Tcl/Tk、Tix、MSVC、expat、zlib、libmpdec、Unicode、bzip2、liblzma、adodbapi、
   iconv、libxml2、libxslt 等）。本节按随包文件/DLL 逐项列示；审计脚本按逻辑
   组件归并计数，两者条目一一对应。
@@ -131,13 +131,14 @@ VersionInfo 后填写，不随包清单自动变化。
 | 16 | liblzma / XZ Utils（_lzma.pyd） | 未标注（随 CPython 3.12.14） | Public Domain | 无（公版不强制署名） | https://tukaani.org/xz/ |
 | 17 | bzip2 / libbzip2（_bz2.pyd） | 1.0.8 | bzip2-1.0.8 | runtime/LICENSE.txt（第 326 行起含全文） | https://sourceware.org/bzip2/ |
 | 18 | adodbapi（pywin32 311 内置） | 2.6.2.0 | LGPL-2.1（纯 Python，源码随包） | licenses/adodbapi-LGPL-2.1.txt、runtime/Lib/site-packages/adodbapi/license.txt | https://github.com/mhammond/pywin32/tree/main/adodbapi |
-| 19 | iconv（lxml 6.1.3 内置，静态链接） | 未标注（参考上游 libiconv 1.17） | LGPL-2.1 | licenses/LGPL-2.1.txt、licenses/libiconv-NOTICE.txt、licenses/LGPL-SOURCE-OFFER.txt | https://www.gnu.org/software/libiconv/ |
-| 20 | libxml2（lxml 内置） | 2.11.9 | MIT | runtime/Lib/site-packages/lxml-6.1.3.dist-info/licenses/LICENSES.txt | https://gitlab.gnome.org/GNOME/libxml2 |
-| 21 | libxslt / libexslt（lxml 内置） | 1.1.45 | MIT | runtime/Lib/site-packages/lxml-6.1.3.dist-info/licenses/LICENSES.txt | https://gitlab.gnome.org/GNOME/libxslt |
-| 22 | zlib（lxml 内置） | 未标注 | Zlib | licenses/zlib-License.txt | https://www.zlib.net/zlib_license.html |
-| 23 | httpx-aiohttp（openai 3.13.0 内置） | 0.2.0 | BSD-3-Clause | runtime/Lib/site-packages/openai/_vendor/httpx_aiohttp/LICENSE | https://github.com/karpetrosyan/httpx-aiohttp |
-| 24 | httpx-aiohttp（anthropic 1.3.0 内置） | 0.2.0 | BSD-3-Clause | runtime/Lib/site-packages/anthropic/_vendor/httpx_aiohttp/LICENSE | https://github.com/karpetrosyan/httpx-aiohttp |
-| 25 | llhttp（aiohttp 3.14.4 内置） | 未标注 | MIT | runtime/Lib/site-packages/aiohttp-3.14.4.dist-info/licenses/vendor/llhttp/LICENSE | https://github.com/nodejs/llhttp |
+| 19 | iconv（lxml 6.1.3 内置，静态链接） | 1.17.1 资产（GNU libiconv 1.17，winlibs 880a1fa8+patch） | LGPL-2.1 | licenses/LGPL-2.1.txt、licenses/libiconv-NOTICE.txt、licenses/LGPL-SOURCE-OFFER.txt | https://www.gnu.org/software/libiconv/ |
+| 20 | libxml2（lxml 内置，静态链接） | 2.11.9 | MIT | runtime/Lib/site-packages/lxml-6.1.3.dist-info/licenses/LICENSES.txt | https://gitlab.gnome.org/GNOME/libxml2 |
+| 21 | libxslt（lxml 内置，静态链接） | 1.1.45 | MIT | runtime/Lib/site-packages/lxml-6.1.3.dist-info/licenses/LICENSES.txt | https://gitlab.gnome.org/GNOME/libxslt |
+| 22 | libexslt（lxml 内置，静态链接） | 0.8.25 | MIT | runtime/Lib/site-packages/lxml-6.1.3.dist-info/licenses/LICENSES.txt | https://gitlab.gnome.org/GNOME/libxslt |
+| 23 | zlib（lxml 内置，静态链接） | 1.3.2 | Zlib | licenses/zlib-License.txt | https://www.zlib.net/zlib_license.html |
+| 24 | httpx-aiohttp（openai 3.13.0 内置） | 0.2.0 | BSD-3-Clause | runtime/Lib/site-packages/openai/_vendor/httpx_aiohttp/LICENSE | https://github.com/karpetrosyan/httpx-aiohttp |
+| 25 | httpx-aiohttp（anthropic 1.3.0 内置） | 0.2.0 | BSD-3-Clause | runtime/Lib/site-packages/anthropic/_vendor/httpx_aiohttp/LICENSE | https://github.com/karpetrosyan/httpx-aiohttp |
+| 26 | llhttp（aiohttp 3.14.4 内置） | 未标注 | MIT | runtime/Lib/site-packages/aiohttp-3.14.4.dist-info/licenses/vendor/llhttp/LICENSE | https://github.com/nodejs/llhttp |
 
 ### 3.1 LGPL-2.1 内嵌组件专项说明（adodbapi / iconv）
 
@@ -162,35 +163,49 @@ VersionInfo 后填写，不随包清单自动变化。
 
 #### 3.1.2 iconv（lxml 6.1.3 内置，静态链接）
 
-- **来源**：lxml 6.1.3 官方 Windows wheel 内置的 GNU libiconv；上游为
-  https://www.gnu.org/software/libiconv/ 。
-- **版本**：二进制未标注版本资源。lxml 的 `LICENSES.txt` 只声明
-  “**iconv**: LGPL 2.1”。本清单以 **libiconv 1.17** 官方源码包作为对应
-  源码基线（SHA256 见 `licenses/LGPL-SOURCE-OFFER.txt`）。
+- **来源**：lxml 6.1.3 官方 Windows wheel
+  （`lxml-6.1.3-cp312-cp312-win_amd64.whl`）内置的 GNU libiconv；
+  实际资产为 libxml2-win-binaries release 2026.05.17 的
+  `iconv-1.17.1.win64.zip`，上游为 https://www.gnu.org/software/libiconv/ 。
+- **版本**：1.17.1 资产（GNU libiconv 1.17，winlibs 源码树
+  `880a1fa8` + `libiconv.patch`；补丁仅调整 MSVC 工程文件，不改
+  libiconv 源码）。依据：wheel 随包头文件与该 release 资产头文件
+  逐字节一致、sdist 钉版与构建时点三路互证。GNU 官方
+  `libiconv-1.17.tar.gz` 只是上游基线，不是对应源码替代品。
 - **许可证**：GNU Lesser General Public License v2.1。
-- **随包位置**：静态链接进
+- **随包位置**：以静态库 `iconv_a.lib` 链入
   `runtime/Lib/site-packages/lxml/etree.cp312-win_amd64.pyd`；
-  随包**不存在** `libiconv-2.dll`。
-- **“静态链接”这一事实与证据**：`etree.cp312-win_amd64.pyd` 内含 `libiconv`
-  字符串；lxml `LICENSES.txt` 明确声明 wheel 内置 `zlib/iconv/libxml2/libxslt/libexslt`；
-  全包检索无 `libiconv*.dll`。据此判定为静态链接。
-- **合规处置（可执行方案）**：
+  随包**不存在** `libiconv-2.dll`，`etree.pyd` 也不导入任何
+  iconv DLL。同一 pyd 内还静态链入 libxml2 2.11.9（MIT）、
+  libxslt 1.1.45 / libexslt 0.8.25（MIT）、zlib 1.3.2（Zlib），
+  lxml 本体为 BSD-3-Clause。
+- **“静态链接”这一事实与证据**：wheel 内零个 `.dll`；
+  `etree.cp312-win_amd64.pyd` 导入表只有 python312/KERNEL32/
+  VCRUNTIME/UCRT/WS2_32/ADVAPI32，无 libxml2/libxslt/iconv/zlib
+  的 DLL 导入；lxml 构建配置的 Windows 静态链接表为
+  `libxslt_a libexslt_a libxml2_a iconv_a zlib WS2_32`。
+  因此接收方**无法**靠放入或替换某个 DLL 换掉 libiconv。
+- **合规处置**：
   1. 随包 `licenses/LGPL-2.1.txt` 与 `licenses/libiconv-NOTICE.txt`
-     （完整 LGPL 全文 + 版权声明）。
-  2. 随包 `licenses/LGPL-SOURCE-OFFER.txt`（书面源码要约）：列明
-     **lxml 6.1.3 完整源码**与 **libiconv 1.17 完整源码**、官方 URL、
-     SHA256、重链接步骤，并承诺自二进制分发之日起至少 3 年提供。
-     源码包本体保存在发布侧 `dist/release-gate/lgpl-sources/`
-     （`lxml-6.1.3.tar.gz`、`libiconv-1.17.tar.gz`），可随发布交付物一并分发。
-  3. **重链接手段**：接收方可按 `LGPL-SOURCE-OFFER.txt` 步骤，用修改后的
-     libiconv 重建 `etree.cp312-win_amd64.pyd`；或改用动态链接，把
-     `libiconv-2.dll` 放入 `runtime/Lib/site-packages/lxml/` 并替换重建后的
-     `etree.pyd`，此后用户可直接替换该 DLL。
+     （完整 LGPL 全文 + 版权声明 + 静态链接说明）。
+  2. 完整对应源码与重新链接材料随发行交付物一并提供（材料目录
+     `lgpl-sources/`，含 `MANIFEST.json` 逐份 SHA256 清单）：
+     lxml 6.1.3 源码、winlibs libiconv 源码树 `880a1fa8`、
+     `build.ps1` + `libiconv.patch`、GNU libiconv 1.17 上游原包与
+     签名、四个 win64 资产 zip；构建门禁逐份校验哈希，缺项中止
+     出包。随包 `licenses/LGPL-SOURCE-OFFER.txt` 列明清单、来源、
+     SHA256、重链接步骤，并作为书面要约承诺自二进制分发之日起
+     至少 3 年提供同一套材料。
+  3. **修改与重新链接权利**：接收方有权修改 libiconv 并按
+     `LGPL-SOURCE-OFFER.txt` 步骤重新链接出
+     `etree.cp312-win_amd64.pyd` 后替换使用；为调试此类修改而
+     进行的反向工程不受本产品任何条款限制。改建为动态链接是
+     可选的重建路径，不是放一个 DLL 即可替换。
   4. 本产品未修改 lxml 或 libiconv 的源码。
 
-> 结论：两项 LGPL-2.1 组件的“许可证全文、源码、可重链接手段”均已随包或
-> 以书面要约提供，材料层面已闭环；静态链接方案是否满足 LGPL 第 6 条，
-> 最终属法务判断（见合规报告第 8 节）。
+> 结论：两项 LGPL-2.1 组件的许可证全文、对应源码与可重链接材料
+> 已按上列方式提供；静态链接方案是否满足 LGPL-2.1 第 6 条，
+> 最终属法务判断（需专业法律复核）。
 
 ## 4. 前端 bundle 依赖（console/）
 
@@ -233,15 +248,16 @@ console/ 内的图标与 CSS 为自有资源，未检出第三方字体或 @font
     桌面壳的运行路径不 import `src/adapters/mcp/mcp_adapter.py`（该模块是全仓
     唯一引用者，且没有任何调用方），因此它们不按“真实 import 图”进入 payload，
     本清单也不列它们。若将来启用 MCP 适配器，需要同时把它加入随包依赖。
-11. 第 3 节第 12–25 项为 CPython / lxml / aiohttp / openai / anthropic 内置或
+11. 第 3 节第 12–26 项为 CPython / lxml / aiohttp / openai / anthropic 内置或
     静态链接的库，其许可证全文已补齐到 licenses/（expat-MIT.txt、
     zlib-License.txt、libmpdec-BSD-2-Clause.txt、Unicode-License.txt、
     Tix-License.txt）；bzip2 与 libxml2/libxslt 的全文分别位于
     runtime/LICENSE.txt 与 lxml 的 LICENSES.txt。liblzma/XZ Utils 为公版，
     不强制署名。
 12. LGPL-2.1 组件：adodbapi（pywin32 311 内置）与 iconv（lxml 6.1.3 内置，
-    静态链接）是顶层“限制性许可证 0 个”结论的唯一例外；两者已附全文、源码与
-    可重链接方案，详见第 3.1 节。构建门禁会校验这些文本与条目存在，缺失即失败。
+    静态链接）是顶层“限制性许可证 0 个”结论的唯一例外；全文、对应源码与
+    可重链接材料见第 3.1 节。构建门禁按材料清单逐份校验哈希与证据检查位，
+    缺失即失败（fail-closed）。
 
 ## 6. 许可证文本索引
 

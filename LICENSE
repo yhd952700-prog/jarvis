@@ -17,4 +17,9 @@ Copyright (c) 2026 贾维斯（Jarvis）. All rights reserved. 保留一切权�
 THIRD-PARTY-NOTICES.txt 与 licenses\ 目录；LGPL-2.1 组件的源码获取方式见
 licenses\LGPL-SOURCE-OFFER.txt。本声明不改变、也不限制您依这些许可证享有的权利。
 
+LGPL-2.1 组件例外（明示）：上列第 2 条反向工程限制不适用于 LGPL-2.1
+组件（adodbapi、libiconv）。您有权修改 libiconv 并按
+licenses\LGPL-SOURCE-OFFER.txt 的步骤重新链接、替换使用；为调试此类
+修改而进行的反向工程、反编译或反汇编不受本声明限制。
+
 本文件只陈述著作权归属与上述使用限制，不包含担保、责任限制或适用法律条款。

@@ -34,6 +34,11 @@ Copyright (c) 2026 贾维斯（Jarvis）. All rights reserved. 保留所有权�
 与 licenses\ 目录。本协议不改变、也不限制您依这些许可证享有的权利。其中 LGPL-2.1 组件
 （adodbapi、libiconv）的源码获取方式见 licenses\LGPL-SOURCE-OFFER.txt。
 
+LGPL-2.1 组件例外（明示）：第二节第 2 条反向工程限制不适用于 LGPL-2.1 组件
+（adodbapi、libiconv）。您有权修改 libiconv 并按 licenses\LGPL-SOURCE-OFFER.txt
+的步骤重新链接、替换使用；为调试此类修改而进行的反向工程、反编译或反汇编
+不受本协议限制。
+
 四、无担保与责任限制
 本软件按"现状"提供，不附带任何明示或默示担保，包括但不限于适销性、特定用途适用性和不
 侵权担保。在适用法律允许的最大范围内，贾维斯不对任何间接、附带、特殊或后果性损害承担责任；

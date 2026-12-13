@@ -233,15 +233,15 @@
     },
     {
       "mode": "exact",
-      "sha256": "578693aab79ef849b29cbe7b16ffd1e9c273ae4f1865716bfe1b46e7cfe2c214",
-      "size": 37584,
+      "sha256": "a3ab0b15e014887adf3aaf3c6e13ecbeef426e0175b369e97552aafb2fb7dfee",
+      "size": 38076,
       "source": "dist/release-gate/verify_package_compliance.py",
       "target": "release-gate/verify_package_compliance.py"
     },
     {
       "mode": "exact",
-      "sha256": "53263fd12b84af77f394f0fd631ecc9451a714ccb2350d30b7889551e1642d1e",
-      "size": 61426,
+      "sha256": "ca4bcfcb8a8da7abf6da772646d8adc0e60787ff0b0410ac0e6d2f8f66edf5d1",
+      "size": 63551,
       "source": "dist/release-gate/sbom_audit.py",
       "target": "release-gate/sbom_audit.py"
     },
@@ -300,12 +300,19 @@
       "size": 4174,
       "source": "tests/test_version_consistency.py",
       "target": "tests/test_version_consistency.py"
+    },
+    {
+      "mode": "exact",
+      "sha256": "97823aa6f1c537d6e43020c3a9afb97aad02d6736e81a4d4dd7a276320725b60",
+      "size": 24737,
+      "source": "dist/release-gate/lgpl_materials.py",
+      "target": "release-gate/lgpl_materials.py"
     }
   ],
-  "git_author": "Hermes",
-  "reason": "0.3.0 初始盖章（自升级闭环落树）",
+  "git_author": "Muse",
+  "reason": "LGPL 材料清单门禁升级（2026-12-12 核实订正）：sbom_audit/verify_package_compliance 接 lgpl_materials 材料审计 + cp312/重新链接证据检查位 fail-closed",
   "schema": "liuhao.release-lock/1",
-  "seq": 1,
-  "source_commit": "d58b96f01cdd0d88c1ddf9648221fe99a839f413",
-  "stamped_at": "2026-11-11T08:22:09+00:00"
+  "seq": 2,
+  "source_commit": "f2d2d1804da0a17828dd8eb01284d40e97eb831f",
+  "stamped_at": "2026-12-13T05:29:13+00:00"
 }

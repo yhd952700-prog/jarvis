@@ -271,7 +271,11 @@ def check_license_texts(app: Path, dists: List[Dict[str, Any]]) -> List[str]:
         issues.append("licenses/libiconv-NOTICE.txt 未说明 iconv / LGPL")
     offer = read_text(licenses / "LGPL-SOURCE-OFFER.txt")
     if offer:
-        for marker in ("lxml-6.1.3.tar.gz", "libiconv-1.17.tar.gz", "3 年", "team@liuhao.ai"):
+        for marker in (
+            "lxml-6.1.3.tar.gz", "libiconv-winlibs-880a1fa8.tar.gz",
+            "libiconv-1.17.tar.gz", "1.17.1", "静态链接", "3 年",
+            "team@liuhao.ai",
+        ):
             if marker not in offer:
                 issues.append("licenses/LGPL-SOURCE-OFFER.txt 缺少关键承诺：%s" % marker)
 
@@ -328,6 +332,9 @@ def check_notices(app: Path, dists: List[Dict[str, Any]]) -> List[str]:
         "libiconv-NOTICE.txt",
         "LGPL-SOURCE-OFFER.txt",
         "2 个 LGPL-2.1",
+        "1.17.1 资产（GNU libiconv 1.17，winlibs 880a1fa8+patch）",
+        "libexslt",
+        "0.8.25",
     )
     for marker in required_markers:
         if marker not in text:
@@ -423,31 +430,39 @@ def expected_sha_for(text: str, filename: str) -> Optional[str]:
     return match.group(1).lower() if match else None
 
 
-def check_lgpl_sources(lgpl_dir: Path, app: Path) -> List[str]:
-    issues: List[str] = []
-    if not lgpl_dir.is_dir():
-        return ["LGPL 源码归档目录不存在：%s" % lgpl_dir]
-    offer = read_text(app / "licenses" / "LGPL-SOURCE-OFFER.txt")
-    archive_offer = read_text(lgpl_dir / "SOURCE-OFFER.txt")
-    if not archive_offer:
-        issues.append("lgpl-sources/SOURCE-OFFER.txt 缺失")
-    elif offer and archive_offer != offer:
-        issues.append("lgpl-sources/SOURCE-OFFER.txt 与包内 licenses/LGPL-SOURCE-OFFER.txt 不一致")
+def check_lgpl_sources(
+    lgpl_dir: Path, app: Path, sbom_path: Optional[Path] = None
+) -> List[str]:
+    """LGPL 材料清单审计（2026-12-12 升级，替代只查两个文件名）。
 
-    for filename in ("lxml-6.1.3.tar.gz", "libiconv-1.17.tar.gz"):
-        path = lgpl_dir / filename
-        if not path.is_file():
-            issues.append("lgpl-sources/%s 缺失" % filename)
-            continue
-        if path.stat().st_size < 1024 * 1024:
-            issues.append("lgpl-sources/%s 仅 %d 字节（源码包异常）" % (filename, path.stat().st_size))
-            continue
-        expected = expected_sha_for(offer, filename)
-        if not expected:
-            issues.append("包内 LGPL 源码要约未给出 %s 的 SHA256" % filename)
-        elif sha256_file(path) != expected:
-            issues.append("lgpl-sources/%s 的 SHA256 与包内要约不一致" % filename)
-    return issues
+    必需材料齐全、逐份 SHA 与 MANIFEST 一致、上游签名验证结果、
+    补丁与构建脚本、LGPL 全文/NOTICE/SOURCE-OFFER、SBOM native
+    组件一致，以及 cp312 构建来源与重新链接演练两个显式证据
+    检查位（缺失即 fail-closed，报明缺哪项，绝不手工标记）。
+    材料目录解析：显式参数 > 脚本同目录 lgpl-sources（dist 构建
+    产物位）> 仓内 packaging/lgpl-sources（源材料正典）。
+    """
+    sys.path.insert(0, str(SCRIPT_DIR))
+    try:
+        import lgpl_materials  # noqa: PLC0415
+    except ImportError as exc:
+        return [f"LGPL 材料审计模块不可用：{exc}"]
+    finally:
+        try:
+            sys.path.remove(str(SCRIPT_DIR))
+        except ValueError:
+            pass
+    repo_candidates = (SCRIPT_DIR.parents[1], SCRIPT_DIR.parents[2])
+    materials_dir = lgpl_dir
+    if not materials_dir.is_dir():
+        for root in repo_candidates:
+            candidate = root / "packaging" / "lgpl-sources"
+            if candidate.is_dir():
+                materials_dir = candidate
+                break
+    return lgpl_materials.audit_materials(
+        materials_dir, app=app, sbom_path=sbom_path
+    )
 
 
 def check_iconv_link_mode(app: Path, notices_text: str) -> Tuple[List[str], str]:
@@ -589,7 +604,11 @@ def check_upgrade_notices(text: str, dist_components: List[Dict[str, Any]]) -> L
     declared = re.search(r"Python 第三方包[：:]\s*(\d+)\s*个", text)
     if not declared or int(declared.group(1)) != len(dist_components):
         issues.append("NOTICES 汇总的包数量与 SBOM 不一致")
-    for marker in ("adodbapi", "iconv", "libiconv-NOTICE.txt", "LGPL-SOURCE-OFFER.txt", "2 个 LGPL-2.1"):
+    for marker in (
+        "adodbapi", "iconv", "libiconv-NOTICE.txt", "LGPL-SOURCE-OFFER.txt",
+        "2 个 LGPL-2.1", "1.17.1 资产（GNU libiconv 1.17，winlibs 880a1fa8+patch）",
+        "libexslt", "0.8.25",
+    ):
         if marker not in text:
             issues.append("NOTICES 缺少 LGPL 嵌入组件说明标记：%s" % marker)
     return issues
@@ -701,7 +720,7 @@ def verify(
     license_issues = check_license_texts(app, dists)
     notices_issues = check_notices(app, dists)
     sbom_issues, sbom_summary = check_sbom(sbom_path, app, dists)
-    lgpl_issues = check_lgpl_sources(lgpl_dir, app)
+    lgpl_issues = check_lgpl_sources(lgpl_dir, app, sbom_path)
     iconv_issues, iconv_mode = check_iconv_link_mode(app, notices_text)
     forbidden_issues = check_forbidden_paths(app)
 
