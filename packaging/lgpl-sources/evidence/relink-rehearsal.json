@@ -5,15 +5,17 @@
   "performed_at": "2026-12-13T07:46:39Z",
   "machine": "GitHub-hosted windows-2022 runner, image win22 20261207.389.1, isolated private experiment repository",
   "toolchain": "VS2022 Enterprise; MSVC 14.44.35207; cl 19.44.35230 x64; link 14.44.35230.0; MSBuild 17.14.60.43110; Windows SDK 10.0.19041.0 as patched (installed); Python 3.12.10 AMD64; git 2.56.1.windows.2; msvc_14_44_check=PASS; no SDK_DEVIATION/MSVC_MISMATCH",
+  "artifact_zip_sha256": "addb9e5a661ffb198bb723b27816656e6c7f232ada166051fb76f94ce1bc86e8",
   "steps_log_sha256": "addb9e5a661ffb198bb723b27816656e6c7f232ada166051fb76f94ce1bc86e8",
-  "steps_log_note": "SHA-256 of the complete run artifact zip containing REPORT.md, SHA256SUMS.txt, toolchain.json and all step logs (logs/00-04). REPORT.md sha256 baca54ac0e12103201ce6d151f90d1bd856ec17035c91de3a9c0928032bcee0c.",
+  "steps_log_note": "artifact_zip_sha256 is the accurate name: SHA-256 of the complete run artifact ZIP containing REPORT.md, SHA256SUMS.txt, toolchain.json and all step logs (logs/00-04). steps_log_sha256 is retained only as a schema alias with the identical value because lgpl_materials.py EVIDENCE_SLOTS hard-requires that field name and validates it as SHA-256; it does not denote a separate steps-log file. REPORT.md sha256 baca54ac0e12103201ce6d151f90d1bd856ec17035c91de3a9c0928032bcee0c.",
   "result": "pass",
   "self_check": "official/modified/control each 15/15 PASS from a fresh full run (not spliced with Run #4); cross_variant_assertions=PASS; dumpbin /dependents identical 16 entries across variants, no iconv/libxml2/libxslt/libexslt/zlib DLL import (all static).",
   "run": {
     "run_id": 49083256057,
     "run_url": "https://github.com/yhd952700-prog/jarvis-relink-experiment/actions/runs/49083256057",
     "commit_sha": "9233469",
-    "duration": "3m29s job",
+    "job_duration": "3m29s",
+    "workflow_duration": "3m33s",
     "artifact_name": "relink-experiment-49083256057-TEST-ONLY-DO-NOT-SHIP",
     "artifact_sha256": "addb9e5a661ffb198bb723b27816656e6c7f232ada166051fb76f94ce1bc86e8",
     "artifact_bytes": 7402338,
@@ -138,7 +140,7 @@
       45
     ],
     "iconv_compiled_version": null,
-    "iconv_version_evidence": "etree exposes no ICONV_COMPILED_VERSION constant (lxml does not expose it); this is recorded as-is, not presented as an official version API. Substitute probe evidence via _libiconv_version: modified 0x6A11 (test sentinel), control 0x0111 (=1.17), both probe PASS.",
+    "iconv_version_evidence": "etree exposes no ICONV_COMPILED_VERSION constant (lxml does not expose it); this is recorded as-is, not presented as an official version API. Substitute probe evidence via _libiconv_version: modified 0x6A11 (test sentinel), control 0x0111, both probe PASS. 0x0111 is a probe reading / build marker value returned by the _libiconv_version probe (consistent with libiconv 1.17); it is NOT an official ICONV_COMPILED_VERSION exposed by etree and must not be cited as one.",
     "etree_loaded_paths": "venv-{official,modified,control}\\Lib\\site-packages\\lxml\\etree.cp312-win_amd64.pyd (modified/control replaced after official wheel install, replacement source+SHA in logs/04-verify.txt)",
     "official_wheel_locked": "lxml-6.1.3-cp312-cp312-win_amd64.whl sha256 3e9a00d1c2c30936f7add097c41afc5da6556c580909104aafd382cac92a855c matches uv.lock verbatim; sdist likewise. Loaded artifact is the locked official wheel.",
     "sole_variable": "libiconv only: libxml2/libxslt/zlib pinned assets identical across variants (2.11.9/1.1.45/1.3.2); dumpbin dependents identical; 2.14.6/1.1.43 absent from all logs (other-platform build env/cache-key caliber, not Windows cp312 asset; SBOM/NOTICE 2.11.9/1.1.45 verified correct, unchanged)."
@@ -150,7 +152,8 @@
     "written source-offer mailbox usability evidence",
     "lxml maintainer original CP312 build log request (not yet sent)",
     "commercial release legal review",
-    "CP312 log-expiry disclosure archiving (cp312-build-provenance slot)"
+    "CP312 log-expiry disclosure archiving (cp312-build-provenance slot)",
+    "bzip2 / CPython license materials and NOTICE verification (Windows runtime license texts; sbom --check remaining items)"
   ],
   "overall_gate": "NOT PASS - relink sub-item PASS/Accepted only; LGPL overall gate remains not passed; Windows build #12 frozen; no signing; no release."
 }
