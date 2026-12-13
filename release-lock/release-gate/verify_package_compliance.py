@@ -274,7 +274,7 @@ def check_license_texts(app: Path, dists: List[Dict[str, Any]]) -> List[str]:
         for marker in (
             "lxml-6.1.3.tar.gz", "libiconv-winlibs-880a1fa8.tar.gz",
             "libiconv-1.17.tar.gz", "1.17.1", "静态链接", "3 年",
-            "team@liuhao.ai",
+            "yhd952700@gmail.com",
         ):
             if marker not in offer:
                 issues.append("licenses/LGPL-SOURCE-OFFER.txt 缺少关键承诺：%s" % marker)
