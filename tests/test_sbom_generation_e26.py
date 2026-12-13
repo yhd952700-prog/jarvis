@@ -43,7 +43,7 @@ def test_committed_sbom_is_real_cyclonedx():
     assert "cyclonedx-py" in tool_names
     root = data.get("metadata", {}).get("component", {})
     assert root.get("name") == "jarvis-ai-os"
-    assert len(data.get("components", [])) == 189
+    assert len(data.get("components", [])) == 194
 
 
 def test_sbom_matches_requirements_exactly():
@@ -72,5 +72,5 @@ def test_fresh_generation_matches_committed(tmp_path):
 def test_parse_requirements_counts():
     gen = _load_script()
     req = gen.parse_requirements(ROOT / "requirements.txt")
-    assert len(req) == 189
+    assert len(req) == 194
     assert req["fastapi"].startswith("0.162")

@@ -890,15 +890,26 @@ def _reset_out(out_dir: Path) -> None:
 
 
 def _compliance_script(name: str) -> Path:
-    """定位合规脚本：优先 ``packaging/``，其次发布目录 ``dist/release-gate/``。
+    """定位合规脚本：``release-lock/release-gate/`` 为正典位置。
 
-    两者都不在时直接失败——发布构建不允许在缺少门禁的情况下继续。
+    ``sbom_audit.py`` 以 ``parents[2]`` 推仓库根，只有位于
+    ``release-lock/release-gate/``（或历史发布目录 ``dist/release-gate/``）
+    时推导才正确；复制到 ``packaging/`` 会把仓库根推错一层。因此这里
+    直接定位正典路径，不依赖构建现场复制。``packaging/`` 仅作同名脚本
+    的兜底（当前无此文件）。三处都不在时直接失败——发布构建不允许在
+    缺少门禁的情况下继续。定位只依赖 REPO_ROOT，与当前工作目录无关，
+    仓库根、CI 工作目录、门禁入口均可稳定执行。
     """
-    candidates = (REPO_ROOT / "packaging" / name, REPO_ROOT / "dist" / "release-gate" / name)
+    candidates = (
+        REPO_ROOT / "release-lock" / "release-gate" / name,
+        REPO_ROOT / "dist" / "release-gate" / name,
+        REPO_ROOT / "packaging" / name,
+    )
     script = next((path for path in candidates if path.is_file()), None)
     if script is None:
         raise SystemExit(
-            f"找不到合规脚本 {name}（packaging/ 或 dist/release-gate/）；payload 组装中止。"
+            f"找不到合规脚本 {name}（release-lock/release-gate/、"
+            "dist/release-gate/ 或 packaging/）；payload 组装中止。"
         )
     return script
 

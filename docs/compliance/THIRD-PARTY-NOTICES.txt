@@ -1,4 +1,4 @@
-Jarvis AI OS · 贾维斯智能中枢 —— 第三方软件许可声明（THIRD-PARTY-NOTICES）
+Jarvis · 贾维斯 —— 第三方软件许可声明（THIRD-PARTY-NOTICES）
 ================================================================
 
 本文件随安装包分发，用于列明本产品随包使用的第三方软件、其许可证
@@ -16,7 +16,7 @@ VersionInfo 后填写，不随包清单自动变化。
 
 ## 1. 汇总
 
-- Python 第三方包：70 个（现算自本包 runtime/Lib/site-packages）。
+- Python 第三方包：72 个（现算自本包 runtime/Lib/site-packages）。
 - 运行时/内嵌组件：25 项（CPython、OpenSSL、libffi、SQLite、
   Tcl/Tk、Tix、MSVC、expat、zlib、libmpdec、Unicode、bzip2、liblzma、adodbapi、
   iconv、libxml2、libxslt 等）。本节按随包文件/DLL 逐项列示；审计脚本按逻辑
@@ -34,75 +34,77 @@ VersionInfo 后填写，不随包清单自动变化。
 | # | 名称 | 版本 | 许可证（声明） | 许可证文本随包位置 | 来源链接 | 状态 |
 |---|---|---|---|---|---|---|
 | 1 | aiohappyeyeballs | 2.7.1 | PSF-2.0 | `aiohappyeyeballs-2.7.1.dist-info/licenses/LICENSE` | https://github.com/aio-libs/aiohappyeyeballs | 已验证 |
-| 2 | aiohttp | 3.14.4 | Apache-2.0 AND MIT | `aiohttp-3.14.4.dist-info/licenses/LICENSE.txt`<br>`aiohttp-3.14.4.dist-info/licenses/vendor/llhttp/LICENSE` | https://github.com/aio-libs/aiohttp | 已验证 |
+| 2 | aiohttp | 3.14.5 | Apache-2.0 AND MIT | `aiohttp-3.14.5.dist-info/licenses/LICENSE.txt`<br>`aiohttp-3.14.5.dist-info/licenses/vendor/llhttp/LICENSE` | https://github.com/aio-libs/aiohttp | 已验证 |
 | 3 | aiosignal | 1.4.0 | Apache 2.0 | `aiosignal-1.4.0.dist-info/licenses/LICENSE` | https://gitter.im/aio-libs/Lobby | 已验证 |
 | 4 | aiosqlite | 0.22.1 | MIT | `aiosqlite-0.22.1.dist-info/licenses/LICENSE` | https://aiosqlite.omnilib.dev | 已验证 |
-| 5 | annotated-doc | 0.0.5 | MIT | `annotated_doc-0.0.5.dist-info/licenses/LICENSE` | https://github.com/fastapi/annotated-doc | 已验证 |
+| 5 | annotated-doc | 0.0.6 | MIT | `annotated_doc-0.0.6.dist-info/licenses/LICENSE` | https://github.com/fastapi/annotated-doc | 已验证 |
 | 6 | annotated-types | 0.8.0 | MIT | `annotated_types-0.8.0.dist-info/licenses/LICENSE` | https://github.com/annotated-types/annotated-types | 已验证 |
-| 7 | anthropic | 1.3.0 | MIT | `anthropic-1.3.0.dist-info/licenses/LICENSE` | https://github.com/anthropics/anthropic-sdk-python | 已验证 |
-| 8 | anyio | 4.15.1 | MIT | `anyio-4.15.1.dist-info/licenses/LICENSE` | https://github.com/agronholm/anyio | 已验证 |
+| 7 | anthropic | 2.8.0 | Apache-2.0 | `anthropic-2.8.0.dist-info/licenses/LICENSE`<br>`anthropic-2.8.0.dist-info/licenses/LICENSE-MIT` | https://github.com/anthropics/anthropic-sdk-python | 已验证 |
+| 8 | anyio | 4.16.0 | MIT | `anyio-4.16.0.dist-info/licenses/LICENSE` | https://github.com/agronholm/anyio | 已验证 |
 | 9 | attrs | 26.1.0 | MIT | `attrs-26.1.0.dist-info/licenses/LICENSE` | https://www.attrs.org/ | 已验证 |
-| 10 | bcrypt | 5.0.0 | Apache-2.0 | `bcrypt-5.0.0.dist-info/LICENSE` | https://github.com/pyca/bcrypt/ | 已验证 |
-| 11 | certifi | 2026.7.22 | MPL-2.0 | `certifi-2026.7.22.dist-info/licenses/LICENSE` | https://github.com/certifi/python-certifi | 已验证 |
+| 10 | bcrypt | 5.0.0 | Apache-2.0 | `bcrypt-5.0.0.dist-info/licenses/LICENSE` | https://github.com/pyca/bcrypt/ | 已验证 |
+| 11 | certifi | 2026.10.23 | MPL-2.0 | `certifi-2026.10.23.dist-info/licenses/LICENSE` | https://github.com/certifi/python-certifi | 已验证 |
 | 12 | cffi | 2.1.1 | MIT-0 | `cffi-2.1.1.dist-info/licenses/LICENSE` | https://github.com/python-cffi/cffi | 已验证 |
-| 13 | charset-normalizer | 3.5.1 | MIT | `charset_normalizer-3.5.1.dist-info/licenses/LICENSE` | https://charset-normalizer.readthedocs.io/ | 已验证 |
-| 14 | click | 8.5.0 | BSD-3-Clause | `click-8.5.0.dist-info/licenses/LICENSE.txt` | https://github.com/pallets/click/ | 已验证 |
-| 15 | cryptography | 50.0.1 | Apache-2.0 OR BSD-3-Clause | `cryptography-50.0.1.dist-info/licenses/LICENSE`<br>`cryptography-50.0.1.dist-info/licenses/LICENSE.APACHE`<br>`cryptography-50.0.1.dist-info/licenses/LICENSE.BSD` | https://github.com/pyca/cryptography | 已验证 |
+| 13 | charset-normalizer | 3.5.2 | MIT | `charset_normalizer-3.5.2.dist-info/licenses/LICENSE` | https://charset-normalizer.readthedocs.io/ | 已验证 |
+| 14 | click | 8.5.1 | BSD-3-Clause | `click-8.5.1.dist-info/licenses/LICENSE.txt` | https://github.com/pallets/click/ | 已验证 |
+| 15 | cryptography | 50.0.2 | Apache-2.0 OR BSD-3-Clause | `cryptography-50.0.2.dist-info/licenses/LICENSE`<br>`cryptography-50.0.2.dist-info/licenses/LICENSE.APACHE`<br>`cryptography-50.0.2.dist-info/licenses/LICENSE.BSD` | https://github.com/pyca/cryptography | 已验证 |
 | 16 | docstring_parser | 0.18.0 | MIT | `docstring_parser-0.18.0.dist-info/licenses/LICENSE.md` | https://github.com/rr-/docstring_parser | 已验证 |
 | 17 | email-validator | 2.3.0 | Unlicense | `email_validator-2.3.0.dist-info/licenses/LICENSE` | https://github.com/JoshData/python-email-validator | 已验证 |
-| 18 | fastapi | 0.141.1 | MIT | `fastapi-0.141.1.dist-info/licenses/LICENSE` | https://github.com/fastapi/fastapi | 已验证 |
+| 18 | fastapi | 0.162.5 | MIT | `fastapi-0.162.5.dist-info/licenses/LICENSE` | https://github.com/fastapi/fastapi | 已验证 |
 | 19 | frozenlist | 1.8.0 | Apache-2.0 | `frozenlist-1.8.0.dist-info/licenses/LICENSE` | https://matrix.to/#/#aio-libs:matrix.org | 已验证 |
-| 20 | google-auth | 2.57.1 | Apache 2.0 | `google_auth-2.57.1.dist-info/licenses/LICENSE` | https://github.com/googleapis/google-cloud-python/tree/main/packages/google-auth | 已验证 |
-| 21 | google-genai | 2.22.0 | Apache-2.0 | `google_genai-2.22.0.dist-info/licenses/LICENSE` | https://github.com/googleapis/python-genai | 已验证 |
-| 22 | googleapis-common-protos | 1.75.3 | Apache-2.0 | `googleapis_common_protos-1.75.3.dist-info/licenses/LICENSE` | https://github.com/googleapis/google-cloud-python/tree/main/packages/googleapis-common-protos | 已验证 |
-| 23 | greenlet | 3.5.5 | MIT AND PSF-2.0 | `greenlet-3.5.5.dist-info/licenses/LICENSE`<br>`greenlet-3.5.5.dist-info/licenses/LICENSE.PSF` | https://greenlet.readthedocs.io | 已验证 |
+| 20 | google-auth | 2.62.1 | Apache 2.0 | `google_auth-2.62.1.dist-info/licenses/LICENSE` | https://github.com/googleapis/google-cloud-python/tree/main/packages/google-auth | 已验证 |
+| 21 | google-genai | 3.0.0 | Apache-2.0 | `google_genai-3.0.0.dist-info/licenses/LICENSE` | https://github.com/googleapis/python-genai | 已验证 |
+| 22 | googleapis-common-protos | 1.76.0 | Apache-2.0 | `googleapis_common_protos-1.76.0.dist-info/licenses/LICENSE` | https://github.com/googleapis/google-cloud-python/tree/main/packages/googleapis-common-protos | 已验证 |
+| 23 | greenlet | 3.5.6 | MIT AND PSF-2.0 | `greenlet-3.5.6.dist-info/licenses/LICENSE`<br>`greenlet-3.5.6.dist-info/licenses/LICENSE.PSF` | https://greenlet.readthedocs.io | 已验证 |
 | 24 | h11 | 0.16.0 | MIT | `h11-0.16.0.dist-info/licenses/LICENSE.txt` | https://github.com/python-hyper/h11 | 已验证 |
 | 25 | h2 | 4.4.1 | MIT | `h2-4.4.1.dist-info/licenses/LICENSE` | https://github.com/python-hyper/h2/ | 已验证 |
 | 26 | hpack | 4.2.0 | MIT | `hpack-4.2.0.dist-info/licenses/LICENSE` | https://github.com/python-hyper/hpack/ | 已验证 |
 | 27 | httpcore | 1.0.9 | BSD-3-Clause | `httpcore-1.0.9.dist-info/licenses/LICENSE.md` | https://www.encode.io/httpcore/ | 已验证 |
-| 28 | httpcore2 | 2.12.0 | BSD-3-Clause | `httpcore2-2.12.0.dist-info/licenses/LICENSE.md` | https://github.com/pydantic/httpx2 | 已验证 |
+| 28 | httpcore2 | 2.16.0 | BSD-3-Clause | `httpcore2-2.16.0.dist-info/licenses/LICENSE.md` | https://github.com/pydantic/httpx2 | 已验证 |
 | 29 | httpx | 0.28.1 | BSD-3-Clause | `httpx-0.28.1.dist-info/licenses/LICENSE.md` | https://github.com/encode/httpx | 已验证 |
-| 30 | httpx2 | 2.12.0 | BSD-3-Clause | `httpx2-2.12.0.dist-info/licenses/LICENSE.md` | https://github.com/pydantic/httpx2 | 已验证 |
+| 30 | httpx2 | 2.16.0 | BSD-3-Clause | `httpx2-2.16.0.dist-info/licenses/LICENSE.md` | https://github.com/pydantic/httpx2 | 已验证 |
 | 31 | hvac | 2.4.0 | Apache-2.0 | `hvac-2.4.0.dist-info/LICENSE.txt` | https://github.com/hvac/hvac | 已验证 |
 | 32 | hyperframe | 6.1.0 | The MIT License (MIT) | `hyperframe-6.1.0.dist-info/LICENSE` | （元数据未提供） | 已验证 |
-| 33 | idna | 3.19 | BSD-3-Clause | `idna-3.19.dist-info/licenses/LICENSE.md` | https://github.com/kjd/idna | 已验证 |
-| 34 | jiter | 0.16.0 | MIT | `jiter-0.16.0.dist-info/licenses/LICENSE` | （元数据未提供） | 已验证 |
+| 33 | idna | 3.20 | BSD-3-Clause | `idna-3.20.dist-info/licenses/LICENSE.md` | https://github.com/kjd/idna | 已验证 |
+| 34 | jiter | 0.19.0 | MIT | `jiter-0.19.0.dist-info/licenses/LICENSE` | （元数据未提供） | 已验证 |
 | 35 | lxml | 6.1.3 | BSD-3-Clause | `lxml-6.1.3.dist-info/licenses/LICENSE.txt`<br>`lxml-6.1.3.dist-info/licenses/LICENSES.txt` | https://github.com/lxml/lxml | 已验证 |
-| 36 | multidict | 6.9.1 | Apache License 2.0 | `multidict-6.9.1.dist-info/licenses/LICENSE` | https://matrix.to/#/#aio-libs:matrix.org | 已验证 |
-| 37 | openai | 3.13.0 | Apache-2.0 | `openai-3.13.0.dist-info/licenses/LICENSE` | https://github.com/openai/openai-python | 已验证 |
-| 38 | orjson | 3.12.0 | MPL-2.0 AND (Apache-2.0 OR MIT) | `orjson-3.12.0.dist-info/licenses/LICENSE-APACHE`<br>`orjson-3.12.0.dist-info/licenses/LICENSE-MIT`<br>`orjson-3.12.0.dist-info/licenses/LICENSE-MPL-2.0` | https://github.com/ijl/orjson | 已验证 |
+| 36 | multidict | 7.2.1 | Apache-2.0 | `multidict-7.2.1.dist-info/licenses/LICENSE` | https://github.com/aio-libs/multidict | 已验证 |
+| 37 | openai | 3.50.0 | Apache-2.0 | `openai-3.50.0.dist-info/licenses/LICENSE` | https://github.com/openai/openai-python | 已验证 |
+| 38 | orjson | 3.13.0 | MPL-2.0 AND (Apache-2.0 OR MIT) | `orjson-3.13.0.dist-info/licenses/LICENSE-APACHE`<br>`orjson-3.13.0.dist-info/licenses/LICENSE-MIT`<br>`orjson-3.13.0.dist-info/licenses/LICENSE-MPL-2.0` | https://github.com/ijl/orjson | 已验证 |
 | 39 | packaging | 26.3 | Apache-2.0 OR BSD-2-Clause | `packaging-26.3.dist-info/licenses/LICENSE`<br>`packaging-26.3.dist-info/licenses/LICENSE.APACHE`<br>`packaging-26.3.dist-info/licenses/LICENSE.BSD` | https://github.com/pypa/packaging | 已验证 |
 | 40 | prometheus_client | 0.26.0 | Apache-2.0 AND BSD-2-Clause | `prometheus_client-0.26.0.dist-info/licenses/LICENSE`<br>`prometheus_client-0.26.0.dist-info/licenses/NOTICE` | https://github.com/prometheus/client_python | 已验证 |
-| 41 | propcache | 0.5.2 | Apache-2.0 | `propcache-0.5.2.dist-info/licenses/LICENSE`<br>`propcache-0.5.2.dist-info/licenses/NOTICE` | https://matrix.to/#/#aio-libs:matrix.org | 已验证 |
+| 41 | propcache | 0.5.4 | Apache-2.0 | `propcache-0.5.4.dist-info/licenses/LICENSE`<br>`propcache-0.5.4.dist-info/licenses/NOTICE` | https://matrix.to/#/#aio-libs:matrix.org | 已验证 |
 | 42 | protobuf | 6.33.6 | 3-Clause BSD License | `protobuf-6.33.6.dist-info/LICENSE` | https://developers.google.com/protocol-buffers/ | 已验证 |
-| 43 | pydantic | 2.13.5 | MIT | `pydantic-2.13.5.dist-info/licenses/LICENSE` | https://github.com/pydantic/pydantic | 已验证 |
-| 44 | pydantic_core | 2.46.5 | MIT | `pydantic_core-2.46.5.dist-info/licenses/LICENSE` | https://github.com/pydantic | 已验证 |
-| 45 | Pygments | 2.21.0 | BSD-2-Clause | `pygments-2.21.0.dist-info/licenses/AUTHORS`<br>`pygments-2.21.0.dist-info/licenses/LICENSE` | https://pygments.org | 已验证 |
-| 46 | PyJWT | 2.13.0 | MIT | `pyjwt-2.13.0.dist-info/licenses/AUTHORS.rst`<br>`pyjwt-2.13.0.dist-info/licenses/LICENSE` | https://github.com/jpadilla/pyjwt | 已验证 |
-| 47 | pypdf | 6.21.4 | BSD-3-Clause | `pypdf-6.21.4.dist-info/licenses/LICENSE` | https://github.com/py-pdf/pypdf | 已验证 |
-| 48 | python-docx | 1.2.0 | MIT | `python_docx-1.2.0.dist-info/licenses/LICENSE` | https://github.com/python-openxml/python-docx | 已验证 |
-| 49 | python-dotenv | 1.2.3 | BSD-3-Clause | `python_dotenv-1.2.3.dist-info/licenses/LICENSE` | https://github.com/theskumar/python-dotenv | 已验证 |
-| 50 | python-multipart | 0.0.32 | Apache-2.0 | `python_multipart-0.0.32.dist-info/licenses/LICENSE.txt` | https://github.com/Kludex/python-multipart | 已验证 |
-| 51 | pywin32 | 311 | BSD-3-Clause（随包文本）；见第 5 节说明 | `win32/license.txt` | https://github.com/mhammond/pywin32 | 已验证 |
-| 52 | PyYAML | 6.0.3 | MIT | `pyyaml-6.0.3.dist-info/licenses/LICENSE` | https://github.com/yaml/pyyaml | 已验证 |
-| 53 | requests | 2.34.2 | Apache-2.0 | `requests-2.34.2.dist-info/licenses/LICENSE`<br>`requests-2.34.2.dist-info/licenses/NOTICE` | https://github.com/psf/requests | 已验证 |
-| 54 | RestrictedPython | 8.5 | ZPL-2.1 | `restrictedpython-8.5.dist-info/licenses/LICENSE.txt` | https://github.com/zopefoundation/RestrictedPython | 已验证 |
-| 55 | rich | 15.0.0 | MIT | `rich-15.0.0.dist-info/licenses/LICENSE` | https://github.com/Textualize/rich | 已验证 |
-| 56 | sniffio | 1.3.1 | MIT OR Apache-2.0 | `sniffio-1.3.1.dist-info/LICENSE`<br>`sniffio-1.3.1.dist-info/LICENSE.APACHE2`<br>`sniffio-1.3.1.dist-info/LICENSE.MIT` | https://github.com/python-trio/sniffio | 已验证 |
-| 57 | SQLAlchemy | 2.0.52 | MIT | `sqlalchemy-2.0.52.dist-info/licenses/LICENSE` | https://docs.sqlalchemy.org | 已验证 |
-| 58 | starlette | 1.6.0 | BSD-3-Clause | `starlette-1.6.0.dist-info/licenses/LICENSE.md` | https://github.com/Kludex/starlette | 已验证 |
-| 59 | taskiq | 0.13.0 | MIT | `taskiq-0.13.0.dist-info/licenses/LICENSE` | https://taskiq-python.github.io/ | 已验证 |
-| 60 | taskiq-dependencies | 1.5.7 | 见随包文本 | `taskiq_dependencies-1.5.7.dist-info/LICENSE` | （元数据未提供） | 已验证 |
-| 61 | tenacity | 9.1.4 | Apache 2.0 | `tenacity-9.1.4.dist-info/licenses/LICENSE` | https://github.com/jd/tenacity | 已验证 |
-| 62 | truststore | 0.10.4 | MIT | `truststore-0.10.4.dist-info/licenses/LICENSE` | https://github.com/sethmlarson/truststore | 已验证 |
-| 63 | typing-inspection | 0.4.4 | MIT | `typing_inspection-0.4.4.dist-info/licenses/LICENSE` | https://github.com/pydantic/typing-inspection | 已验证 |
-| 64 | typing_extensions | 4.16.0 | PSF-2.0 | `typing_extensions-4.16.0.dist-info/licenses/LICENSE` | https://github.com/python/typing_extensions | 已验证 |
-| 65 | urllib3 | 2.8.0 | MIT | `urllib3-2.8.0.dist-info/licenses/LICENSE.txt` | https://urllib3.readthedocs.io | 已验证 |
-| 66 | uvicorn | 0.52.4 | BSD-3-Clause | `uvicorn-0.52.4.dist-info/licenses/LICENSE.md` | https://uvicorn.dev/ | 已验证 |
-| 67 | watchfiles | 1.2.0 | MIT | `watchfiles-1.2.0.dist-info/licenses/LICENSE` | https://github.com/samuelcolvin/watchfiles | 已验证 |
-| 68 | websockets | 16.1.1 | BSD-3-Clause | `websockets-16.1.1.dist-info/licenses/LICENSE` | https://github.com/python-websockets/websockets | 已验证 |
-| 69 | yarl | 1.25.1 | Apache-2.0 | `yarl-1.25.1.dist-info/licenses/LICENSE`<br>`yarl-1.25.1.dist-info/licenses/NOTICE` | https://matrix.to/#/#aio-libs:matrix.org | 已验证 |
-| 70 | zstandard | 0.25.0 | BSD-3-Clause | `zstandard-0.25.0.dist-info/licenses/LICENSE` | https://github.com/indygreg/python-zstandard | 已验证 |
+| 43 | pyasn1 | 0.6.5 | BSD-2-Clause | `pyasn1-0.6.5.dist-info/licenses/LICENSE.rst` | https://github.com/pyasn1/pyasn1 | 已验证 |
+| 44 | pyasn1_modules | 0.4.2 | BSD | `pyasn1_modules-0.4.2.dist-info/licenses/LICENSE.txt` | https://github.com/pyasn1/pyasn1-modules | 已验证 |
+| 45 | pydantic | 2.14.3 | MIT | `pydantic-2.14.3.dist-info/licenses/LICENSE` | https://github.com/pydantic/pydantic | 已验证 |
+| 46 | pydantic_core | 2.50.4 | MIT | `pydantic_core-2.50.4.dist-info/licenses/LICENSE` | https://github.com/pydantic | 已验证 |
+| 47 | Pygments | 2.21.0 | BSD-2-Clause | `pygments-2.21.0.dist-info/licenses/AUTHORS`<br>`pygments-2.21.0.dist-info/licenses/LICENSE` | https://pygments.org | 已验证 |
+| 48 | PyJWT | 2.15.1 | MIT | `pyjwt-2.15.1.dist-info/licenses/AUTHORS.rst`<br>`pyjwt-2.15.1.dist-info/licenses/LICENSE` | https://github.com/jpadilla/pyjwt | 已验证 |
+| 49 | pypdf | 7.0.1 | BSD-3-Clause | `pypdf-7.0.1.dist-info/licenses/LICENSE` | https://github.com/py-pdf/pypdf | 已验证 |
+| 50 | python-docx | 1.2.0 | MIT | `python_docx-1.2.0.dist-info/licenses/LICENSE` | https://github.com/python-openxml/python-docx | 已验证 |
+| 51 | python-dotenv | 1.2.4 | BSD-3-Clause | `python_dotenv-1.2.4.dist-info/licenses/LICENSE` | https://github.com/theskumar/python-dotenv | 已验证 |
+| 52 | python-multipart | 0.0.33 | Apache-2.0 | `python_multipart-0.0.33.dist-info/licenses/LICENSE.txt` | https://github.com/Kludex/python-multipart | 已验证 |
+| 53 | pywin32 | 312 | BSD-3-Clause（随包文本）；见第 5 节说明 | `pywin32-312.dist-info/licenses/adodbapi/license.txt`<br>`pywin32-312.dist-info/licenses/com/License.txt`<br>`pywin32-312.dist-info/licenses/com/win32comext/mapi/src/MAPIStubLibrary/LICENSE` 等 8 个 | https://github.com/mhammond/pywin32 | 已验证 |
+| 54 | PyYAML | 6.0.3 | MIT | `pyyaml-6.0.3.dist-info/licenses/LICENSE` | https://github.com/yaml/pyyaml | 已验证 |
+| 55 | requests | 2.34.2 | Apache-2.0 | `requests-2.34.2.dist-info/licenses/LICENSE`<br>`requests-2.34.2.dist-info/licenses/NOTICE` | https://github.com/psf/requests | 已验证 |
+| 56 | RestrictedPython | 9.0 | ZPL-2.1 | `restrictedpython-9.0.dist-info/licenses/LICENSE.txt` | https://github.com/zopefoundation/RestrictedPython | 已验证 |
+| 57 | rich | 15.0.0 | MIT | `rich-15.0.0.dist-info/licenses/LICENSE` | https://github.com/Textualize/rich | 已验证 |
+| 58 | sniffio | 1.3.1 | MIT OR Apache-2.0 | `sniffio-1.3.1.dist-info/LICENSE`<br>`sniffio-1.3.1.dist-info/LICENSE.APACHE2`<br>`sniffio-1.3.1.dist-info/LICENSE.MIT` | https://github.com/python-trio/sniffio | 已验证 |
+| 59 | SQLAlchemy | 2.1.8 | MIT | `sqlalchemy-2.1.8.dist-info/licenses/AUTHORS`<br>`sqlalchemy-2.1.8.dist-info/licenses/LICENSE` | https://www.sqlalchemy.org | 已验证 |
+| 60 | starlette | 1.10.0 | BSD-3-Clause | `starlette-1.10.0.dist-info/licenses/LICENSE.md` | https://github.com/Kludex/starlette | 已验证 |
+| 61 | taskiq | 0.13.0 | MIT | `taskiq-0.13.0.dist-info/licenses/LICENSE` | https://taskiq-python.github.io/ | 已验证 |
+| 62 | taskiq-dependencies | 1.5.7 | 见随包文本 | `taskiq_dependencies-1.5.7.dist-info/LICENSE` | （元数据未提供） | 已验证 |
+| 63 | tenacity | 9.1.4 | Apache 2.0 | `tenacity-9.1.4.dist-info/licenses/LICENSE` | https://github.com/jd/tenacity | 已验证 |
+| 64 | truststore | 0.10.5 | MIT | `truststore-0.10.5.dist-info/licenses/LICENSE` | https://github.com/sethmlarson/truststore | 已验证 |
+| 65 | typing-inspection | 0.4.5 | MIT | `typing_inspection-0.4.5.dist-info/licenses/LICENSE` | https://github.com/pydantic/typing-inspection | 已验证 |
+| 66 | typing_extensions | 4.16.0 | PSF-2.0 | `typing_extensions-4.16.0.dist-info/licenses/LICENSE` | https://github.com/python/typing_extensions | 已验证 |
+| 67 | urllib3 | 2.8.0 | MIT | `urllib3-2.8.0.dist-info/licenses/LICENSE.txt` | https://urllib3.readthedocs.io | 已验证 |
+| 68 | uvicorn | 0.54.0 | BSD-3-Clause | `uvicorn-0.54.0.dist-info/licenses/LICENSE.md` | https://uvicorn.dev/ | 已验证 |
+| 69 | watchfiles | 1.3.0 | MIT | `watchfiles-1.3.0.dist-info/licenses/LICENSE` | https://github.com/samuelcolvin/watchfiles | 已验证 |
+| 70 | websockets | 17.4 | BSD-3-Clause | `websockets-17.4.dist-info/licenses/LICENSE` | https://github.com/python-websockets/websockets | 已验证 |
+| 71 | yarl | 1.25.1 | Apache-2.0 | `yarl-1.25.1.dist-info/licenses/LICENSE`<br>`yarl-1.25.1.dist-info/licenses/NOTICE` | https://matrix.to/#/#aio-libs:matrix.org | 已验证 |
+| 72 | zstandard | 0.25.0 | BSD-3-Clause | `zstandard-0.25.0.dist-info/licenses/LICENSE` | https://github.com/indygreg/python-zstandard | 已验证 |
 
 > `许可证文本随包位置` 相对于安装目录 runtime/Lib/site-packages/。
 > 正式发布时不要删除这些 *.dist-info/licenses/ 目录。
@@ -222,7 +224,7 @@ console/ 内的图标与 CSS 为自有资源，未检出第三方字体或 @font
    全文已随包 licenses/Tix-License.txt（取自上游 Tix 8.4.3 源码包
    license.terms；CPython 安装树本身不带该文本）。随包二进制位于
    runtime/tcl/tix8.4.3/tix84.dll，产品运行时不加载 Tix。
-7. requirements.txt 与随包实装版本的差异（以随包实装为准）：certifi（锁 2026.10.23 / 实装 2026.7.22）、PyJWT（锁 2.15.1 / 实装 2.13.0）。
+7. requirements.txt 与随包实装版本一致。
    本清单由构建过程从 payload 的 *.dist-info 现场生成，不需要人工比对。
 8. ws 8.21.3 在控制台 package.json 中声明为运行时依赖，但源码与浏览器产物
    均未检出引用，判断为“声明但未随包”，因此不列入前端清单。

@@ -9,7 +9,7 @@
 | 工具 | 要求 | 获取方式 | 自检 | 备注 |
 |---|---|---|---|---|
 | Python（构建解释器） | `>=3.12,<3.13`（patch 实测 3.12.3，zlib 1.3） | 仓库 `.python-version`（3.12）；构建解释器用 venv-v6 或 `uv sync --frozen` 新建的 venv | `sys.version_info` | stage_payload 复制构建机 CPython 作离线运行时，解释器 minor 一变包就变 |
-| uv | `==0.13.13` | Linux：`curl -LsSf https://astral.sh/uv/install.sh \| sh`（`~/.local/bin/uv`）；Windows：官方安装器或 `pip install uv==0.13.13` | `uv --version` | `uv.lock` 由 uv 解；`requirements.txt` 由 `uv pip compile --universal pyproject.toml` 生成，189 个 `==` 钉死 |
+| uv | `==0.13.13` | Linux：`curl -LsSf https://astral.sh/uv/install.sh \| sh`（`~/.local/bin/uv`）；Windows：官方安装器或 `pip install uv==0.13.13` | `uv --version` | `uv.lock` 由 uv 解；`requirements.txt` 由 `uv pip compile --universal --extra google --constraint requirements.txt --constraint packaging/google-extra-constraints.txt pyproject.toml` 生成（google extra 正式纳入发行锁、版本与 uv.lock 对齐），194 个 `==` 钉死 |
 | makensis（NSIS） | `==3.09`（Debian 包实测 `3.09-4ubuntu1`） | `sudo apt-get install -y nsis` | `makensis -VERSION` → `v3.09-4` | **apt 装，主机重启即丢**；Debian 修订后缀不卡，只卡上游版本 |
 | osslsigncode | `==2.8`（Debian 包实测 `2.8-2`，OpenSSL 3.0.13） | `sudo apt-get install -y osslsigncode` | `osslsigncode --version` | **apt 装，主机重启即丢**；签名依赖外网 TSA，签名后 exe 不可字节重现 |
 | openssl | `==3.0.13` | 系统包 `openssl` | `openssl version` | `sign-setup.sh` 用它验证书；osslsigncode 链接同一版本 |
@@ -82,7 +82,7 @@ makensis 用 `tmpfile()` 在 `/tmp` 中转数据，**TMPDIR 不被认**；`/tmp`
   并透传到 `write_canonical_dist_metadata` / `build_stamp`（本线已留
   `built_at` 参数），另加 Windows 构建机实测。
 - `docs/compliance/sbom-cyclonedx.json` 现由 `scripts/generate_sbom.py`
-  用 cyclonedx-bom 从 `requirements.txt` 真生成（E26；189 组件，与锁定
+  用 cyclonedx-bom 从 `requirements.txt` 真生成（E26；194 组件，与锁定
   依赖逐项一致，`--check` 可复现校验），Linux 探测仍原样入树该生成物；
   真包的 SBOM 须由 Windows 路按 payload 实装现算（CI windows-repro
   job 只做生成 + 校验复现，不做真机打包）。

@@ -1,0 +1,209 @@
+"""发行依赖锁定与 SBOM 脚本定位回归（2026-12-12 合规修复）。
+
+背景：第 11 次 Windows 构建品牌门禁通过、合规门禁失败——
+``requirements.txt``（发行锁）由默认依赖编译、不含 google extra，
+而 payload 明确包含 google-genai，workflow 只能临时 pip install
+补装，实装集合与 THIRD-PARTY-NOTICES 不一致；同时
+``stage_payload._compliance_script`` 找不到实际位于
+``release-lock/release-gate/`` 的 ``sbom_audit.py``，workflow 以
+复制绕过。
+
+本文件钉死修复后的契约：
+
+* google extra 保持可选语义（不进核心依赖），但正式纳入发行锁，
+  且版本与 uv.lock 精确一致；
+* payload 显式发行包（EXPLICIT_DISTS）全部在发行锁内，无遗漏；
+* 合规脚本定位到 release-lock 正典路径，与工作目录无关；
+* NOTICE 生成/校验与实装集合严格一致，多一个、少一个都失败；
+* 随仓 THIRD-PARTY-NOTICES 表格版本与发行锁逐项一致。
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import re
+import shutil
+import sys
+import tomllib
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def _normalize(name: str) -> str:
+    return re.sub(r"[-_.]+", "-", name).strip().lower()
+
+
+def _requirements_pins() -> dict[str, str]:
+    pins: dict[str, str] = {}
+    for line in (ROOT / "requirements.txt").read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "==" not in line:
+            continue
+        name, version = line.split("==", 1)
+        pins[_normalize(name)] = version.split(";", 1)[0].strip()
+    return pins
+
+
+def _uv_lock_version(package: str) -> str:
+    text = (ROOT / "uv.lock").read_text(encoding="utf-8")
+    match = re.search(
+        rf'^name = "{re.escape(package)}"\nversion = "([^"]+)"', text, re.MULTILINE
+    )
+    assert match, f"uv.lock 里找不到 {package}"
+    return match.group(1)
+
+
+def _load_module(name: str, path: Path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_google_extra_stays_optional_but_is_in_release_lock():
+    pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    core = pyproject["project"]["dependencies"]
+    assert not any("google-genai" in dep for dep in core), (
+        "google-genai 不得提升为核心必需依赖"
+    )
+    extra = pyproject["project"]["optional-dependencies"]["google"]
+    assert any(dep.startswith("google-genai") for dep in extra)
+
+    pins = _requirements_pins()
+    assert pins["google-genai"] == _uv_lock_version("google-genai")
+    for package in ("google-auth", "pyasn1-modules", "pyasn1"):
+        assert pins[package] == _uv_lock_version(package), package
+
+
+def test_requirements_header_documents_google_extra():
+    header = (ROOT / "requirements.txt").read_text(encoding="utf-8").splitlines()[:2]
+    assert any("--extra google" in line for line in header), header
+    constraints = (ROOT / "packaging" / "google-extra-constraints.txt").read_text(
+        encoding="utf-8"
+    )
+    assert f"google-genai=={_uv_lock_version('google-genai')}" in constraints
+
+
+def test_explicit_payload_dists_all_pinned_in_release_lock():
+    stage = _load_module(
+        "stage_payload_lock_test", ROOT / "packaging" / "stage_payload.py"
+    )
+    pins = _requirements_pins()
+    missing = [d for d in stage.EXPLICIT_DISTS if _normalize(d) not in pins]
+    assert missing == [], f"payload 显式发行包未进发行锁：{missing}"
+
+
+def test_compliance_script_resolves_release_lock_path(tmp_path, monkeypatch):
+    stage = _load_module(
+        "stage_payload_sbom_test", ROOT / "packaging" / "stage_payload.py"
+    )
+    expected = ROOT / "release-lock" / "release-gate" / "sbom_audit.py"
+    assert expected.is_file()
+    # 仓库根、任意 CI 工作目录下定位结果一致（只依赖 REPO_ROOT）。
+    for cwd in (ROOT, tmp_path, ROOT / "packaging"):
+        monkeypatch.chdir(cwd)
+        assert stage._compliance_script("sbom_audit.py") == expected
+
+
+def test_compliance_script_missing_fails_closed():
+    stage = _load_module(
+        "stage_payload_sbom_missing", ROOT / "packaging" / "stage_payload.py"
+    )
+    with pytest.raises(SystemExit):
+        stage._compliance_script("no-such-compliance-script.py")
+
+
+def _fake_dist(site_packages: Path, name: str, version: str) -> None:
+    dist_info = site_packages / f"{name.replace('-', '_')}-{version}.dist-info"
+    (dist_info / "licenses").mkdir(parents=True)
+    (dist_info / "METADATA").write_text(
+        f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n"
+        "License: MIT\nHome-page: https://example.invalid/\n",
+        encoding="utf-8",
+    )
+    (dist_info / "licenses" / "LICENSE").write_text(
+        "MIT License\n\nCopyright (c) test\n", encoding="utf-8"
+    )
+
+
+def _fake_app(tmp_path: Path) -> Path:
+    app = tmp_path / "app"
+    site_packages = app / "runtime" / "Lib" / "site-packages"
+    site_packages.mkdir(parents=True)
+    shutil.copytree(ROOT / "packaging" / "licenses", app / "licenses")
+    _fake_dist(site_packages, "google-genai", _uv_lock_version("google-genai"))
+    _fake_dist(site_packages, "tenacity", _requirements_pins()["tenacity"])
+    return app
+
+
+def test_notices_generation_matches_installed_set_exactly(tmp_path):
+    notices = _load_module(
+        "third_party_notices_lock_test", ROOT / "packaging" / "third_party_notices.py"
+    )
+    app = _fake_app(tmp_path)
+    notices.write(app)
+    text = (app / "THIRD-PARTY-NOTICES.txt").read_text(encoding="utf-8")
+    assert "google-genai" in text
+    assert f"| google-genai | {_uv_lock_version('google-genai')} |" in text
+    # 生成结果与实装一致时校验通过。
+    assert notices.check(app, app / "THIRD-PARTY-NOTICES.txt") == 0
+
+    # 实装多一个包而清单未更新：校验必须失败（无遗漏）。
+    _fake_dist(app / "runtime" / "Lib" / "site-packages", "extra-pkg", "1.0.0")
+    assert notices.check(app, app / "THIRD-PARTY-NOTICES.txt") != 0
+
+
+def test_sbom_audit_notices_consistency_subset(tmp_path):
+    notices = _load_module(
+        "third_party_notices_sbom_test", ROOT / "packaging" / "third_party_notices.py"
+    )
+    sbom = _load_module(
+        "sbom_audit_lock_test", ROOT / "release-lock" / "release-gate" / "sbom_audit.py"
+    )
+    app = _fake_app(tmp_path)
+    notices.write(app)
+    dists = sbom.collect_distributions(app / "runtime" / "Lib" / "site-packages")
+    audit = sbom.notices_audit(app, dists)
+    assert audit["exists"]
+    assert audit["generator_check_exact"], audit.get("generator_error")
+    assert audit["missing_from_table"] == []
+    assert audit["extra_in_table"] == []
+    assert audit["version_diffs"] == []
+    assert audit["claimed_package_count"] == len(dists) == 2
+    assert audit["table_row_count"] == 2
+
+
+def test_committed_notices_versions_match_release_lock():
+    text = (ROOT / "docs" / "compliance" / "THIRD-PARTY-NOTICES.txt").read_text(
+        encoding="utf-8"
+    )
+    section = text.split("## 2.", 1)[1].split("## 3.", 1)[0]
+    rows = re.findall(r"^\| \d+ \| ([^|]+) \| ([^|]+) \|", section, re.MULTILINE)
+    assert rows, "随仓 NOTICE 第 2 节表格为空"
+    pins = _requirements_pins()
+    for name, version in rows:
+        key = _normalize(name.strip())
+        assert key in pins, f"NOTICE 列示 {name} 但发行锁没有"
+        assert pins[key] == version.strip(), (
+            f"{name}：NOTICE {version.strip()} != 发行锁 {pins[key]}"
+        )
+    table = {_normalize(name.strip()): version.strip() for name, version in rows}
+    assert table["google-genai"] == _uv_lock_version("google-genai")
+
+
+def test_committed_sbom_contains_google_genai_at_lock_version():
+    data = json.loads(
+        (ROOT / "docs" / "compliance" / "sbom-cyclonedx.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    components = {
+        _normalize(c["name"]): c["version"] for c in data.get("components", [])
+    }
+    assert components["google-genai"] == _uv_lock_version("google-genai")
+    assert components == _requirements_pins()
