@@ -118,3 +118,55 @@ def test_wrong_version_claims_fail():
 def test_wrong_brand_claim_still_fails():
     hits = brand_guard._check_forbidden("openapi.yaml", "title: LIUHAO X Gateway\n")
     assert any("LIUHAO X" in item for item in hits)
+
+
+def test_version_fields_missing_fail_closed():
+    # 适用文件内三字段缺失一律拦截（fail-closed）。
+    hits = brand_guard._check_forbidden("openapi.yaml", "info:\n  title: Jarvis\n")
+    assert any("缺失" in item for item in hits)
+    hits = brand_guard._check_forbidden("installer/jarvis.iss", '#define AppName "Jarvis"\n')
+    assert any("缺失" in item for item in hits)
+    hits = brand_guard._check_forbidden("src/gateway/main.py", "app = FastAPI()\n")
+    assert any("缺失" in item for item in hits)
+
+
+def test_version_fields_duplicate_fail_closed():
+    # 重复字段拦截，即使第一处合法、第二处错误也不漏检。
+    hits = brand_guard._check_forbidden(
+        "openapi.yaml", "info:\n  version: 1.0.0\n  version: 0.6.0\n"
+    )
+    assert any("重复" in item for item in hits)
+    assert any("0.6.0" in item for item in hits)
+    hits = brand_guard._check_forbidden(
+        "installer/jarvis.iss",
+        '#define AppVersion "1.0.0"\n#define AppVersion "1.0.0"\n',
+    )
+    assert any("重复" in item for item in hits)
+    hits = brand_guard._check_forbidden(
+        "src/gateway/main.py",
+        'app = FastAPI(version=APP_VERSION, version="0.6.0")\n',
+    )
+    assert any("重复" in item for item in hits)
+    assert any("0.6.0" in item for item in hits)
+
+
+def test_version_fields_wrong_value_fail_closed():
+    hits = brand_guard._check_forbidden(
+        "src/gateway/main.py", "app = FastAPI(version=SOME_VERSION)\n"
+    )
+    assert any("SOME_VERSION" in item for item in hits)
+
+
+def test_fastapi_app_version_reference_passes():
+    # 现行 main.py 写法 version=APP_VERSION 合法通过。
+    assert brand_guard._check_forbidden(
+        "src/gateway/main.py", "app = FastAPI(version=APP_VERSION)\n"
+    ) == []
+
+
+def test_ordinary_files_not_required_to_have_version_fields():
+    # 普通文件不要求三字段存在，表达式写法不误伤；错字面值仍拦截。
+    assert brand_guard._check_forbidden("src/desktop/about.py", "version=_package_version\n") == []
+    assert brand_guard._check_forbidden("LICENSE", "Jarvis\n") == []
+    hits = brand_guard._check_forbidden("src/desktop/about.py", 'version="0.6.0"\n')
+    assert any("0.6.0" in item for item in hits)

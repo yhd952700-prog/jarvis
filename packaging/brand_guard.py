@@ -125,20 +125,87 @@ def _forbidden_hits(rel: str, text: str) -> list[str]:
     return hits
 
 
+#: 三个版本字段的适用文件（fail-closed 范围，依据 scan() 调用点实查）：
+#: openapi.yaml 的 /docs version、installer/jarvis.iss 的 AppVersion、
+#: src/gateway/main.py 的 FastAPI version=。适用文件内字段缺失/重复/错值
+#: 一律拦截；普通文件不要求字段存在，但出现错值仍拦截，避免误伤。
+_VERSION_FIELD_FILES = {
+    "docs": ("openapi.yaml",),
+    "iss": ("installer/jarvis.iss", "jarvis.iss"),
+    "fastapi": ("src/gateway/main.py",),
+}
+
+
+def _field_required(rel: str, kind: str) -> bool:
+    rel_posix = rel.replace("\\", "/")
+    return any(
+        rel_posix == name or rel_posix.endswith("/" + name)
+        for name in _VERSION_FIELD_FILES[kind]
+    )
+
+
+def _check_version_field(
+    rel: str,
+    values: list[str],
+    label: str,
+    current: str,
+    *,
+    required: bool,
+) -> list[str]:
+    """版本字段 fail-closed：适用文件缺失/重复/任一错值都拦截。"""
+    hits: list[str] = []
+    if required and not values:
+        hits.append(f"{rel}: {label} 版本字段缺失（fail-closed）")
+    if required and len(values) > 1:
+        hits.append(f"{rel}: {label} 版本字段重复 {len(values)} 处（fail-closed）")
+    for value in values:
+        if value != current:
+            hits.append(f"{rel}: {label} 版本 {value} != {current}")
+    return hits
+
+
 def _check_forbidden(rel: str, text: str, version: str | None = None) -> list[str]:
     hits = _forbidden_hits(rel, text)
     # 版本字段只认当前 APP_VERSION：合法当前版本通过，写死旧/错版本拦截。
     # 只按“版本字段”查，避免把依赖下限误判成版本号。
+    # 三字段 fail-closed：适用文件内缺失/重复/错值均拦截（见 _VERSION_FIELD_FILES）。
     current = version if version is not None else app_version()
-    match = re.search(r"(?m)^  version:\s*(\S+)\s*$", text)
-    if match and match.group(1) != current:
-        hits.append(f"{rel}: /docs 版本 {match.group(1)} != {current}")
-    match = re.search(r'#define AppVersion "([^"]+)"', text)
-    if match and match.group(1) != current:
-        hits.append(f"{rel}: 安装器版本 {match.group(1)} != {current}")
-    match = re.search(r'version="([^"]+)"', text)
-    if match and match.group(1) != current:
-        hits.append(f"{rel}: FastAPI 版本 {match.group(1)} != {current}")
+    hits += _check_version_field(
+        rel,
+        re.findall(r"(?m)^  version:\s*(\S+)\s*$", text),
+        "/docs",
+        current,
+        required=_field_required(rel, "docs"),
+    )
+    hits += _check_version_field(
+        rel,
+        re.findall(r'#define AppVersion "([^"]+)"', text),
+        "安装器",
+        current,
+        required=_field_required(rel, "iss"),
+    )
+    # FastAPI version= 可为字面量或 APP_VERSION 引用（现行 main.py 为后者）；
+    # 引用视为当前版本，字面量须等于当前版本，其余表达式按错值拦截。
+    fastapi_values = [
+        current if value == "APP_VERSION" else value
+        for value in re.findall(r'(?<![\w-])version="([^"]+)"|(?<![\w-])version\s*=\s*(APP_VERSION)\b', text)
+        for value in [value[0] or value[1]]
+    ]
+    # version= 后跟其他表达式（变量/调用）：仅适用文件内计入字段数并按
+    # 错值拦截；普通文件此类写法常见（如 about.py），不误伤。
+    if _field_required(rel, "fastapi"):
+        fastapi_values += [
+            expr
+            for expr in re.findall(r"(?<![\w-])version\s*=\s*([A-Za-z_][\w.]*)", text)
+            if expr != "APP_VERSION"
+        ]
+    hits += _check_version_field(
+        rel,
+        fastapi_values,
+        "FastAPI",
+        current,
+        required=_field_required(rel, "fastapi"),
+    )
     return hits
 
 
@@ -202,9 +269,13 @@ def _check_version(rel: str, text: str, version: str) -> list[str]:
         found = str((data.get("info") or {}).get("version", ""))
         if found != version:
             hits.append(f"{rel}: /docs 版本 {found!r} != {version}")
-    match = re.search(r'#define AppVersion "([^"]+)"', text)
-    if match and match.group(1) != version:
-        hits.append(f"{rel}: 安装器 AppVersion {match.group(1)} != {version}")
+    hits += _check_version_field(
+        rel,
+        re.findall(r'#define AppVersion "([^"]+)"', text),
+        "安装器",
+        version,
+        required=_field_required(rel, "iss"),
+    )
     match = re.search(r'!define VERSION "([^"]+)"', text)
     if match and match.group(1) != version:
         hits.append(f"{rel}: NSI VERSION {match.group(1)} != {version}")
