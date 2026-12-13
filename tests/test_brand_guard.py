@@ -87,6 +87,34 @@ def test_repo_tree_allowlist_keeps_history(tmp_path: Path):
     assert not any("docs/archive/old.md" in item for item in violations)
 
 
-def test_version_1_0_0_fails():
-    hits = brand_guard._check_forbidden("openapi.yaml", "info:\n  version: 1.0.0\n")
-    assert any("1.0.0" in item for item in hits)
+def test_current_version_1_0_0_passes():
+    # 合法当前版本（APP_VERSION=1.0.0）在各版本字段出现都应通过。
+    assert brand_guard.app_version() == "1.0.0"
+    assert brand_guard._check_forbidden(
+        "openapi.yaml", "info:\n  version: 1.0.0\n"
+    ) == []
+    assert brand_guard._check_forbidden(
+        "installer/jarvis.iss", '#define AppVersion "1.0.0"\n'
+    ) == []
+    assert brand_guard._check_forbidden(
+        "src/gateway/main.py", 'app = FastAPI(version="1.0.0")\n'
+    ) == []
+
+
+def test_wrong_version_claims_fail():
+    # 真正错误的版本宣称（旧版/未来版写死）仍被拦截。
+    hits = brand_guard._check_forbidden("openapi.yaml", "info:\n  version: 0.6.0\n")
+    assert any("0.6.0" in item for item in hits)
+    hits = brand_guard._check_forbidden(
+        "installer/jarvis.iss", '#define AppVersion "0.8.0"\n'
+    )
+    assert any("0.8.0" in item for item in hits)
+    hits = brand_guard._check_forbidden(
+        "src/gateway/main.py", 'app = FastAPI(version="9.9.9")\n'
+    )
+    assert any("9.9.9" in item for item in hits)
+
+
+def test_wrong_brand_claim_still_fails():
+    hits = brand_guard._check_forbidden("openapi.yaml", "title: LIUHAO X Gateway\n")
+    assert any("LIUHAO X" in item for item in hits)

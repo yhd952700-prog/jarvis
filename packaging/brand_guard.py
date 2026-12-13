@@ -125,15 +125,20 @@ def _forbidden_hits(rel: str, text: str) -> list[str]:
     return hits
 
 
-def _check_forbidden(rel: str, text: str) -> list[str]:
+def _check_forbidden(rel: str, text: str, version: str | None = None) -> list[str]:
     hits = _forbidden_hits(rel, text)
-    # 1.0.0 只按“版本字段”查，避免把依赖下限误判成版本号。
-    if re.search(r'(?m)^\s*version:\s*1\.0\.0\s*$', text):
-        hits.append(f"{rel}: /docs 版本仍为 1.0.0")
-    if re.search(r'#define AppVersion "1\.0\.0"', text):
-        hits.append(f"{rel}: 安装器版本仍为 1.0.0")
-    if re.search(r'version="1\.0\.0"', text):
-        hits.append(f"{rel}: FastAPI 版本仍为 1.0.0")
+    # 版本字段只认当前 APP_VERSION：合法当前版本通过，写死旧/错版本拦截。
+    # 只按“版本字段”查，避免把依赖下限误判成版本号。
+    current = version if version is not None else app_version()
+    match = re.search(r"(?m)^  version:\s*(\S+)\s*$", text)
+    if match and match.group(1) != current:
+        hits.append(f"{rel}: /docs 版本 {match.group(1)} != {current}")
+    match = re.search(r'#define AppVersion "([^"]+)"', text)
+    if match and match.group(1) != current:
+        hits.append(f"{rel}: 安装器版本 {match.group(1)} != {current}")
+    match = re.search(r'version="([^"]+)"', text)
+    if match and match.group(1) != current:
+        hits.append(f"{rel}: FastAPI 版本 {match.group(1)} != {current}")
     return hits
 
 
@@ -232,7 +237,7 @@ def scan(
             violations.append(f"{rel}: 文件缺失，品牌门禁无法核对")
             continue
         text = _read(path)
-        violations += _check_forbidden(rel, text)
+        violations += _check_forbidden(rel, text, version)
         if rel in (
             "LICENSE",
             "installer/jarvis.iss",
@@ -257,7 +262,7 @@ def scan(
     if iss_path.is_file():
         rel = str(iss_path)
         text = _read(iss_path)
-        violations += _check_forbidden(rel, text)
+        violations += _check_forbidden(rel, text, version)
         violations += _check_lockup(rel, text, lockup)
         violations += _check_version(rel, text, version)
         if f'#define AppName "{lockup}"' not in text:
@@ -272,7 +277,7 @@ def scan(
                 continue
             text = _read(path)
             checked.add(rel)
-            violations += _check_forbidden(rel, text)
+            violations += _check_forbidden(rel, text, version)
             if rel in (
                 "START-HERE.txt",
                 "THIRD-PARTY-NOTICES.txt",
@@ -281,7 +286,7 @@ def scan(
             ):
                 violations += _check_lockup(rel, text, lockup)
         # 全量逐字扫描：旧主名/错字/死域名不允许藏在任何自有文本里。
-        # 版本号 1.0.0 只对固定产物按字段核对，避免把工具 schema 版本误判成产品版本。
+        # 版本号只对固定产物按字段核对当前 APP_VERSION，避免把工具 schema 版本误判成产品版本。
         for rel, path in _iter_payload_text(payload):
             if rel in checked:
                 continue
