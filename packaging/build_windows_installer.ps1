@@ -285,7 +285,7 @@ if (-not $SkipSigning) {
 if ($SkipSigning) {
     $signingNote = "本次构建跳过签名（-SkipSigning），安装器未做代码签名。"
 } elseif ($signAvailable) {
-    $signingNote = "安装器使用项目自签名证书（非公开权威 CA）；未安装信任脚本前 Windows 仍可能提示未知发布者。"
+    $signingNote = "安装器使用项目自签名证书（非公开权威 CA）；证书内嵌安装包，安装时自动导入当前用户信任存储，首次运行 Windows 仍可能提示未知发布者。"
 } else {
     $signingNote = "安装器未做代码签名（未找到签名证书）。"
 }

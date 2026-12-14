@@ -1,11 +1,11 @@
-﻿{
-    "subject":  "CN=贾维斯智能中枢, O=Jarvis AI OS, C=CN",
-    "thumbprint":  "AE398F094E7662E3B55A49F3BD728D4F742E5A16",
-    "not_after":  "2036-11-08T01:05:52-08:00",
-    "created_at":  "2026-11-08T01:18:59-08:00",
-    "pfx_path":  "signing/private/jarvis-codesign.pfx",
-    "pfx_password":  "signing/private/jarvis-codesign.pfx.dpapi (DPAPI CurrentUser)",
-    "cer_path":  "signing/Jarvis-CodeSigning.cer",
-    "trust_script":  "signing/trust-jarvis-signing.ps1",
-    "note":  "自签名证书，非公开权威 CA；未安装信任脚本前 Windows 仍可能提示未知发布者。"
+{
+    "subject": "CN=LIUHAO GLOBAL, O=Liuhao International Trading Limited",
+    "thumbprint": "8335CE1687ED250E02D32BE6C97F20CAC253E587",
+    "not_after": "2036-12-03T14:14:09Z",
+    "created_at": "2026-12-06T14:14:09Z",
+    "pfx_path": "(私钥不在仓库内，由发布方离线保管)",
+    "pfx_password": "signing/private/jarvis-codesign.pfx.dpapi (DPAPI CurrentUser)",
+    "cer_path": "signing/Jarvis-CodeSigning.cer",
+    "trust_script": "signing/trust-jarvis-signing.ps1",
+    "note": "自签名证书，非公开权威 CA。安装器内嵌公钥证书，安装时自动导入当前用户 Root/TrustedPublisher 信任存储；首次运行 SmartScreen 仍可能提示未知发布者。"
 }

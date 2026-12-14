@@ -105,7 +105,7 @@ ArchitecturesInstallIn64BitMode=x64compatible
 UninstallDisplayName={#AppName}
 ; 卸载列表里的图标也必须是我们自己的，否则会显示为默认空白图标。
 UninstallDisplayIcon={app}\assets\jarvis.ico
-; 安装前展示的中文说明：未签名、不含模型、数据保留策略。
+; 安装前展示的中文说明：自签名与自动信任、不含模型、数据保留策略。
 InfoBeforeFile=assets\BEFORE-INSTALL.txt
 ; 图标由构建脚本从前端 PNG 自动转换；缺失时退回默认图标。
 #if FileExists("assets\jarvis.ico")
@@ -167,6 +167,11 @@ Source: "{#PayloadDir}\licenses\*"; DestDir: "{app}\licenses"; Flags: ignorevers
 ; LICENSE 全删掉。实测：`\licenses\*` + `\LICENSE` 只排根级，嵌套仍入包。
 Source: "{#PayloadDir}\*"; DestDir: "{app}"; Excludes: "\licenses\*,\LICENSE,\THIRD-PARTY-NOTICES.txt,\sbom-cyclonedx.json"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "assets\BEFORE-INSTALL.txt"; DestDir: "{app}"; Flags: ignoreversion
+; 签名公钥证书内嵌进安装包：[Run] 在安装时自动导入当前用户信任存储，
+; 用户只需装 Setup 一步，不再需要单独运行「信任签名证书.cmd」。
+; trust 脚本一并落盘，仅作手动修复/审计入口（证书被误删时可重跑）。
+Source: "..\signing\Jarvis-CodeSigning.cer"; DestDir: "{app}\signing"; Flags: ignoreversion
+Source: "..\signing\trust-jarvis-signing.ps1"; DestDir: "{app}\signing"; Flags: ignoreversion
 
 [InstallDelete]
 ; 覆盖升级只复制新清单里的文件，**不会删除**旧版留下、新版已排除的文件。
@@ -244,6 +249,19 @@ Name: "{group}\卸载 {#AppName}"; Filename: "{uninstallexe}"; IconFilename: "{a
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\runtime\pythonw.exe"; Parameters: """{app}\scripts\jarvis_desktop.py"" app"; WorkingDir: "{app}"; IconFilename: "{app}\assets\jarvis.ico"; Tasks: desktopicon
 
 [Run]
+; 自动信任签名证书（LIUHAO GLOBAL 自签名）：导入当前用户的受信任根与
+; 受信任发布者存储，之后本机对本产品签名包显示已验证发布者，升级包不再
+; 弹「未知发布者」。用 -user 只写当前用户存储，与 PrivilegesRequired=lowest
+; 一致：不需要管理员、不弹 UAC；写机器级 Root 才需要提权，故不用。
+; -f 覆盖同名旧证、幂等。当前用户 Root 导入时 Windows 会弹一次「安全警告」
+; 确认框（系统行为，runhidden 藏不掉），用户点「是」即完成，仍是一步安装。
+; 导入失败（策略锁定/杀软拦截/用户点否）不阻断安装：
+; Inno 对 [Run] 失败只记日志，产品照常可用，用户可手动跑
+; {app}\signing\trust-jarvis-signing.ps1 补导入。
+; 注意：这只能消除本机后续提示；首次双击本 Setup 时的 SmartScreen 提示
+; 发生在安装之前，仍需「更多信息 → 仍要运行」（自签名无公开信誉）。
+Filename: "{sys}\certutil.exe"; Parameters: "-user -addstore -f Root ""{app}\signing\Jarvis-CodeSigning.cer"""; Flags: runhidden waituntilterminated
+Filename: "{sys}\certutil.exe"; Parameters: "-user -addstore -f TrustedPublisher ""{app}\signing\Jarvis-CodeSigning.cer"""; Flags: runhidden waituntilterminated
 Filename: "{app}\runtime\pythonw.exe"; Parameters: """{app}\scripts\jarvis_desktop.py"" app"; WorkingDir: "{app}"; Description: "立即启动贾维斯（首次启动会进入向导）"; Flags: postinstall nowait skipifsilent; Tasks: launchnow
 ; 覆盖升级清理：按 packaging/stage_payload.py 的同一份排除清单，删除程序目录
 ; config/ 下“新版已不随包”的旧文件（production.yaml 等）。用 payload 自带运行时
@@ -305,6 +323,10 @@ Filename: "{app}\runtime\python.exe"; Parameters: "-m src.desktop autostart disa
 ; 用随包 python 而不是 PowerShell：'...' 字面量遇到路径里的单引号（O'Brien）
 ; 会提前闭合，& ^ ( ) 也有各自的转义规则；CreateProcess 直传 argv 最安全。
 Filename: "{app}\runtime\python.exe"; Parameters: """{app}\scripts\purge_pycache.py"" --root ""{app}"""; Flags: runhidden waituntilterminated; RunOnceId: "PurgePycache"
+; 卸载时移除安装时自动导入的信任（按 SHA-1 指纹精确删除，不动其它证书）。
+; 证书不在存储里时 certutil 返回非零，Inno 只记日志，不阻断卸载。
+Filename: "{sys}\certutil.exe"; Parameters: "-user -delstore Root 8335CE1687ED250E02D32BE6C97F20CAC253E587"; Flags: runhidden waituntilterminated; RunOnceId: "UntrustRoot"
+Filename: "{sys}\certutil.exe"; Parameters: "-user -delstore TrustedPublisher 8335CE1687ED250E02D32BE6C97F20CAC253E587"; Flags: runhidden waituntilterminated; RunOnceId: "UntrustPublisher"
 
 [Code]
 const
@@ -1154,14 +1176,14 @@ begin
     详细说明仍在 BEFORE-INSTALL.txt（向导会自动展示该页）。 }
   if ResolvedDataDir <> '' then
     Welcome :=
-      '本安装包使用项目自签名证书（签名者：CN=贾维斯），未由公开权威 CA 签发；Windows 可能提示「未知发布者」或「Windows 已保护你的电脑」。' + #13#10 +
-      '这是自签名证书的正常现象：点「更多信息」→「仍要运行」即可继续；随包的「信任签名证书.cmd」可消除本机提示。' + #13#10#13#10 +
+      '本安装包使用项目自签名证书（签名者：LIUHAO GLOBAL），未由公开权威 CA 签发；首次运行 Windows 可能提示「未知发布者」或「Windows 已保护你的电脑」。' + #13#10 +
+      '这是自签名证书的正常现象：点「更多信息」→「仍要运行」即可继续。安装时会自动把签名证书导入本机信任，之后升级不再弹此提示，无需单独装证书。' + #13#10#13#10 +
       '程序装到：' + DirForDisplay(ResolvedAppDir) + #13#10 +
       '数据放在：' + DirForDisplay(ResolvedDataDir) + '（账号与聊天记录；卸载默认保留）'
   else
     Welcome :=
-      '本安装包使用项目自签名证书（签名者：CN=贾维斯），未由公开权威 CA 签发；Windows 可能提示「未知发布者」或「Windows 已保护你的电脑」。' + #13#10 +
-      '这是自签名证书的正常现象：点「更多信息」→「仍要运行」即可继续；随包的「信任签名证书.cmd」可消除本机提示。' + #13#10#13#10 +
+      '本安装包使用项目自签名证书（签名者：LIUHAO GLOBAL），未由公开权威 CA 签发；首次运行 Windows 可能提示「未知发布者」或「Windows 已保护你的电脑」。' + #13#10 +
+      '这是自签名证书的正常现象：点「更多信息」→「仍要运行」即可继续。安装时会自动把签名证书导入本机信任，之后升级不再弹此提示，无需单独装证书。' + #13#10#13#10 +
       '程序装到：' + DirForDisplay(ResolvedAppDir) + #13#10 +
       '数据目录：请在「数据目录」页确认（已预填 ' +
       DirForDisplay(DefaultLegacyDataDir) + '，可自行改选）。';
