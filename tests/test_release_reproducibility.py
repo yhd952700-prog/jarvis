@@ -86,6 +86,7 @@ def _fixture_app_tree(root: Path, repo: Path, version: str, released_at: str,
         "START-HERE.txt",
         "THIRD-PARTY-NOTICES.txt",
         "sbom-cyclonedx.json",
+        "LICENSE",
     ):
         (app / name).write_text("fixture\n", encoding="utf-8")
     (app / "assets").mkdir(parents=True, exist_ok=True)
