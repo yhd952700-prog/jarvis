@@ -87,6 +87,7 @@ REQUIRED_INSTALL_FILES = (
     "scripts/first_run_gui.py",            # 图形化首启（默认入口）
     "scripts/purge_installed_config.py",   # 覆盖升级后清理旧配置
     "scripts/purge_pruned_payload.py",     # 覆盖升级后清理已剪枝旧文件
+    "scripts/purge_upgrade_residue.py",  # 合并清理入口
     "scripts/collect_diagnostics.bat",     # 离线诊断入口
     "THIRD-PARTY-NOTICES.txt",             # 第三方许可证索引
 )

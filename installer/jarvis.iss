@@ -95,7 +95,7 @@ DisableWelcomePage=no
 AllowNoIcons=yes
 OutputDir={#SetupOutputDir}
 OutputBaseFilename=Jarvis-Setup-{#AppVersion}
-Compression=lzma2/max
+Compression=lzma2/normal
 SolidCompression=yes
 WizardStyle=modern
 ; x64compatible：x64 Windows 与 ARM64 Windows 11（后者通过 x64 模拟）都允许。
@@ -266,13 +266,12 @@ Filename: "{app}\runtime\pythonw.exe"; Parameters: """{app}\scripts\jarvis_deskt
 ; 覆盖升级清理：按 packaging/stage_payload.py 的同一份排除清单，删除程序目录
 ; config/ 下“新版已不随包”的旧文件（production.yaml 等）。用 payload 自带运行时
 ; 执行，静默等待完成；失败不阻断安装（最坏情况只是残留一个已排除文件）。
-Filename: "{app}\runtime\python.exe"; Parameters: """{app}\scripts\purge_installed_config.py"" --root ""{app}"""; Flags: runhidden waituntilterminated
+Filename: "{app}\runtime\python.exe"; Parameters: """{app}\scripts\purge_upgrade_residue.py"" --root ""{app}"""; Flags: runhidden waituntilterminated
 ; 剪枝旧文件清理：新版 payload 剪掉了 pythonwin/demos/tests 等 1,200+ 个文件
 ; （发布形态约 940 个，不含构建机 venv 自带 .pyc），
 ; 但 [Files] 只增不删——老用户升级后会留下一批「清单外残留」。清单由**新包**
 ; 的 prune-manifest.json 提供（安装时已覆盖到 {app}），因此新版本恢复的文件
 ; 不会被误删；新版关闭剪枝时清单 enabled=false，本步骤空转。
-Filename: "{app}\runtime\python.exe"; Parameters: """{app}\scripts\purge_pruned_payload.py"" --root ""{app}"""; Flags: runhidden waituntilterminated
 
 [UninstallDelete]
 ; 旧便携版在程序目录里留下的运行目录：安装版已在首次启动时搬走内容，

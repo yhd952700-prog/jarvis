@@ -207,6 +207,7 @@ PAYLOAD_SCRIPTS: Tuple[str, ...] = (
     # 覆盖升级后按 prune-manifest.json 删除「新版 payload 已剪掉」的旧文件
     # （安装器 [Run] 调用；全新安装时空转）。
     "scripts/purge_pruned_payload.py",
+    "scripts/purge_upgrade_residue.py",  # 合并入口（安装器 [Run] 只调用一次）
     # 卸载前递归清 __pycache__（安装器 [UninstallRun] 调用；用 Python 而非
     # PowerShell，避免路径里的单引号/元字符破坏命令行）。
     "scripts/purge_pycache.py",
