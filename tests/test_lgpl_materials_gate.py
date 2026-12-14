@@ -78,12 +78,13 @@ def test_repo_materials_match_expected_manifest():
 
 
 def test_gate_fail_closed_when_evidence_missing():
-    """当前真实状态：材料齐全、两项证据缺失 → 必须失败并报明缺项。"""
+    """当前真实状态：材料齐全、两项证据已回填 → 门禁通过（problems=0）。
+
+    证据缺失时 fail-closed 的行为由 materials_copy 变体测试覆盖。
+    """
     module = _load_materials_module()
     problems = module.audit_materials(MATERIALS, sbom_path=SBOM)
-    assert len(problems) == 2, problems
-    assert any("cp312-build-provenance.json" in p for p in problems)
-    assert any("relink-rehearsal.json" in p for p in problems)
+    assert problems == [], problems
 
 
 def test_gate_passes_with_valid_evidence(materials_copy):

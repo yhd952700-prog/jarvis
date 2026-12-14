@@ -314,20 +314,15 @@ def _verify_gnu_signature_live(materials: Path, problems: List[str]) -> None:
         env = dict(os.environ)
         env["GNUPGHOME"] = str(home)
         try:
-            imported = subprocess.run(
-                [gpg, "--batch", "--quiet", "--homedir", str(home),
-                 "--import", str(keyring)],
-                capture_output=True, text=True, timeout=120, env=env,
-            )
-            if imported.returncode != 0:
-                tail = (imported.stderr or imported.stdout or "").strip()[-500:]
-                problems.append(
-                    "GNU 签名现场复验无法执行：gpg --import exit "
-                    f"{imported.returncode}：{tail}"
-                )
-                return
+            # 免 import：--no-default-keyring --keyring 直接指定随包
+            # gnu-keyring.gpg，避免 Git for Windows gpg 在临时 homedir
+            # 内 import/建 trustdb/agent 启动 exit 2（build #12 实测）。
+            # --trust-model always 只放行信任模型，签名有效性仍由
+            # VALIDSIG 指纹钉死校验。
             proc = subprocess.run(
-                [gpg, "--batch", "--homedir", str(home),
+                [gpg, "--batch", "--no-tty", "--homedir", str(home),
+                 "--no-default-keyring", "--keyring", str(keyring),
+                 "--trust-model", "always",
                  "--status-fd", "1", "--verify",
                  str(sig), str(tarball)],
                 capture_output=True, text=True, timeout=120, env=env,
@@ -337,9 +332,11 @@ def _verify_gnu_signature_live(materials: Path, problems: List[str]) -> None:
             return
     output = (proc.stdout or "") + (proc.stderr or "")
     if "VALIDSIG " + GNU_SIGNER_FINGERPRINT not in output:
+        tail = (proc.stderr or proc.stdout or "").strip()[-500:]
         problems.append(
             "GNU 签名现场复验失败：未见 VALIDSIG "
             + GNU_SIGNER_FINGERPRINT
+            + f"（gpg exit {proc.returncode}：{tail}）"
         )
 
 
