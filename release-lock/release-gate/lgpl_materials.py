@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import shutil
 import subprocess
 import tarfile
@@ -307,14 +308,27 @@ def _verify_gnu_signature_live(materials: Path, problems: List[str]) -> None:
     with tempfile.TemporaryDirectory() as tmp:
         home = Path(tmp) / "gnupg"
         home.mkdir(mode=0o700)
-        env = {"GNUPGHOME": str(home), "PATH": "/usr/bin:/bin:/usr/local/bin"}
+        # 继承父进程环境，只覆盖 GNUPGHOME：Windows runner 上整体替换
+        # env 会剥掉 SystemRoot/APPDATA/USERPROFILE 等必需变量，
+        # gpg/gpg-agent 启动失败 exit 2（build #12 实测）。
+        env = dict(os.environ)
+        env["GNUPGHOME"] = str(home)
         try:
-            subprocess.run(
-                [gpg, "--batch", "--quiet", "--import", str(keyring)],
-                check=True, capture_output=True, timeout=120, env=env,
+            imported = subprocess.run(
+                [gpg, "--batch", "--quiet", "--homedir", str(home),
+                 "--import", str(keyring)],
+                capture_output=True, text=True, timeout=120, env=env,
             )
+            if imported.returncode != 0:
+                tail = (imported.stderr or imported.stdout or "").strip()[-500:]
+                problems.append(
+                    "GNU 签名现场复验无法执行：gpg --import exit "
+                    f"{imported.returncode}：{tail}"
+                )
+                return
             proc = subprocess.run(
-                [gpg, "--batch", "--status-fd", "1", "--verify",
+                [gpg, "--batch", "--homedir", str(home),
+                 "--status-fd", "1", "--verify",
                  str(sig), str(tarball)],
                 capture_output=True, text=True, timeout=120, env=env,
             )
