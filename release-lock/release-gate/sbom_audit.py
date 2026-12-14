@@ -1235,6 +1235,13 @@ def gate_check(
     try:
         import lgpl_materials  # noqa: PLC0415
 
+        # 门禁自证：打印实际加载的模块路径与哈希，构建日志可据此
+        # 确认跑的是哪一版门禁代码（build #12 日志与代码对不上教训）。
+        _mod = Path(lgpl_materials.__file__)
+        print(
+            "[gate] lgpl_materials -> "
+            f"{_mod} sha256={hashlib.sha256(_mod.read_bytes()).hexdigest()}"
+        )
         materials_dir = lgpl_materials.resolve_materials_dir(
             lgpl_sources, REPO_ROOT
         )
