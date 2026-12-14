@@ -319,13 +319,18 @@ def _verify_gnu_signature_live(materials: Path, problems: List[str]) -> None:
             # 内 import/建 trustdb/agent 启动 exit 2（build #12 实测）。
             # --trust-model always 只放行信任模型，签名有效性仍由
             # VALIDSIG 指纹钉死校验。
+            # keyring 复制进 homedir 用相对文件名：Windows 盘符绝对
+            # 路径（D:/...）被 gpg 当 key resource URL 拒绝
+            # （invalid key resource URL，run #16 raw log 实测）。
+            shutil.copyfile(keyring, home / "gnu-keyring.gpg")
             proc = subprocess.run(
-                [gpg, "--batch", "--no-tty", "--homedir", str(home),
-                 "--no-default-keyring", "--keyring", str(keyring),
+                [gpg, "--batch", "--no-tty", "--homedir", "gnupg",
+                 "--no-default-keyring", "--keyring", "gnu-keyring.gpg",
                  "--trust-model", "always",
                  "--status-fd", "1", "--verify",
-                 str(sig), str(tarball)],
+                 str(sig.resolve()), str(tarball.resolve())],
                 capture_output=True, text=True, timeout=120, env=env,
+                cwd=tmp,
             )
         except (OSError, subprocess.SubprocessError) as exc:
             problems.append(f"GNU 签名现场复验无法执行：{exc}")
