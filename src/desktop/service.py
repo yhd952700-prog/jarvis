@@ -884,7 +884,14 @@ class GatewayService:
         # 预检 2：日志配置损坏时，别把 --log-config 传给 _runner —— 它在
         # build_config 里直接抛错，子进程以 code=1 退出。改用 uvicorn 默认
         # 日志配置启动，并记一条 warning（配置文件本身不动，等用户修复）。
-        log_config = self._root / "config" / "logging.yaml"
+        # 安装版日志配置在数据目录（prepare_environment 写入绝对日志路径）；
+        # 程序根的 config/logging.yaml 是相对路径模板，只作兜底。
+        _data_log_config = Path(LOG_DIR).parent / "config" / "logging.yaml"
+        log_config = (
+            _data_log_config
+            if _data_log_config.is_file()
+            else self._root / "config" / "logging.yaml"
+        )
         log_config_arg: str | None = None
         if log_config.is_file():
             try:

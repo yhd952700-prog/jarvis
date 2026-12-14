@@ -89,9 +89,11 @@ def _prepare_installed_layout() -> bool:
     desktop_app.LOG_DIR = data_dir / "logs"
     desktop_app.CONSOLE_DIST = console_dir
 
-    # 服务以 ``self._root/config/logging.yaml`` 为子进程日志配置、
-    # ``cwd`` 也取 ``self._root``；安装版这两者都在数据目录。
-    desktop_service.REPO_ROOT = data_dir
+    # 服务根必须是程序目录：启动文件链（src/__init__.py 等）、子进程 cwd
+    # 与 JARVIS_APP_ROOT 都从它派生。曾误设为数据目录，真机 D:\Jarvis
+    # 安装后托盘把 D:\JarvisData 当程序根，启动文件链必然缺失、网关
+    # 拉不起来。日志配置仍优先读数据目录副本（service 按 LOG_DIR 定位）。
+    desktop_service.REPO_ROOT = ROOT
     desktop_service.LOG_DIR = data_dir / "logs"
     # 驾驶舱在安装包里是 ``app/console``，不是仓库的
     # ``console/``，因此改由属性返回。
