@@ -177,6 +177,9 @@ NATIVE_COMPONENTS: Dict[str, Tuple[str, str]] = {
     "libxslt": ("1.1.45", "MIT"),
     "libexslt": ("0.8.25", "MIT"),
     "zlib": ("1.3.2", "Zlib"),
+    # CPython 运行时随包组件（bzip2/CPython 核查 2026-12-13）。
+    "cpython": ("3.12.14", "PSF-2.0"),
+    "bzip2": ("1.0.8", "bzip2-1.0.8"),
 }
 
 #: 证据检查位：相对材料目录的路径 → 必需字段（字段齐全且值校验通过才算数）。

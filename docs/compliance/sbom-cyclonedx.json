@@ -241,6 +241,30 @@
       "version": "0.13.4"
     },
     {
+      "type": "library",
+      "bom-ref": "pkg:generic/bzip2@1.0.8",
+      "name": "bzip2",
+      "version": "1.0.8",
+      "licenses": [
+        {
+          "license": {
+            "id": "bzip2-1.0.8"
+          }
+        }
+      ],
+      "purl": "pkg:generic/bzip2@1.0.8",
+      "properties": [
+        {
+          "name": "liuhao:embedded-in",
+          "value": "CPython 3.12.14 runtime"
+        },
+        {
+          "name": "liuhao:link-mode",
+          "value": "static"
+        }
+      ]
+    },
+    {
       "bom-ref": "requirements-L87",
       "description": "requirements line 87: cachetools==8.0.0",
       "externalReferences": [
@@ -374,6 +398,30 @@
       "purl": "pkg:pypi/comtypes@1.5.0",
       "type": "library",
       "version": "1.5.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/cpython@3.12.14",
+      "name": "cpython",
+      "version": "3.12.14",
+      "licenses": [
+        {
+          "license": {
+            "id": "PSF-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:generic/cpython@3.12.14",
+      "properties": [
+        {
+          "name": "liuhao:embedded-in",
+          "value": "runtime"
+        },
+        {
+          "name": "liuhao:link-mode",
+          "value": "static"
+        }
+      ]
     },
     {
       "bom-ref": "requirements-L130",

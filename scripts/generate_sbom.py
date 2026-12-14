@@ -64,6 +64,14 @@ NATIVE_COMPONENTS = (
      "pkg:generic/libexslt@0.8.25", "lxml 6.1.3"),
     ("zlib", "1.3.2", "Zlib",
      "pkg:generic/zlib@1.3.2", "lxml 6.1.3"),
+    # CPython 运行时整树随包（runtime/）：解释器本体与内置 bzip2
+    # （_bz2.pyd），许可证全文在 runtime/LICENSE.txt。版本依据
+    # bzip2/CPython 核查报告（2026-12-13）：CPython 3.12.14 /
+    # bzip2 1.0.8。
+    ("cpython", "3.12.14", "PSF-2.0",
+     "pkg:generic/cpython@3.12.14", "runtime"),
+    ("bzip2", "1.0.8", "bzip2-1.0.8",
+     "pkg:generic/bzip2@1.0.8", "CPython 3.12.14 runtime"),
 )
 
 
