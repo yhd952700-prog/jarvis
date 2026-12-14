@@ -336,6 +336,46 @@ def test_production_loopback_origin_from_remote_peer_is_403(monkeypatch, tmp_pat
         assert response.json()["error"] == "origin_not_allowed"
 
 
+def test_production_same_origin_loopback_allowed_despite_env_port_mismatch(
+    monkeypatch, tmp_path
+):
+    """真机回归（2026-12-14 创建账户 403）：env 端口与实际端口不一致时，
+    Origin 与 Host 同为回环同端口的桌面壳同源写请求仍须放行；跨站与
+    远端对端继续拒绝，公网不放宽。"""
+    app = _production_loopback_app(monkeypatch, tmp_path)  # env 端口 8137
+    with TestClient(
+        app,
+        base_url="http://127.0.0.1:9999",
+        client=("127.0.0.1", 50000),
+    ) as test_client:
+        for origin in ("http://127.0.0.1:9999", "http://localhost:9999"):
+            response = test_client.post(
+                "/v1/auth/login",
+                json={"username": "x", "password": "y"},
+                headers={"Origin": origin},
+            )
+            assert response.status_code != 403, (origin, response.text)
+        evil = test_client.post(
+            "/v1/auth/login",
+            json={"username": "x", "password": "y"},
+            headers={"Origin": "http://evil.example"},
+        )
+        assert evil.status_code == 403
+        assert evil.json()["error"] == "origin_not_allowed"
+    with TestClient(
+        app,
+        base_url="http://127.0.0.1:9999",
+        client=("10.0.0.5", 50000),
+    ) as remote_client:
+        response = remote_client.post(
+            "/v1/auth/login",
+            json={"username": "x", "password": "y"},
+            headers={"Origin": "http://127.0.0.1:9999"},
+        )
+        assert response.status_code == 403
+        assert response.json()["error"] == "origin_not_allowed"
+
+
 # ==================== 生产：对外绑定 + LAN 同源写放行 ====================
 
 

@@ -1193,6 +1193,40 @@ class HostGuardMiddleware:
             return True
         return loopback_origin_allowed(origin, self.loopback_port, client_host)
 
+    def _same_origin_loopback_allowed(
+        self, origin: str, raw_host: str, client_host: str
+    ) -> bool:
+        """桌面壳同源写请求放行：Origin 与 Host 同为回环且同端口。
+
+        真机故障（2026-12-14 创建账户 403）：放行只依赖启动时写入的
+        ``JARVIS_LISTEN_PORT``，该值与实际监听端口不一致（或 app 在 env
+        写入前已建好）时，本机控制台的写请求被误杀。同源判定改以请求
+        本身为据：浏览器无法伪造 ``Origin``，跨站页面的 Origin 与 Host
+        必然不同；再叠加 TCP 对端必须是回环，公网来源不放宽。
+        """
+        if not _is_loopback_address(client_host):
+            return False
+        from urllib.parse import urlsplit
+
+        try:
+            parsed = urlsplit((origin or "").strip())
+            origin_port = parsed.port
+        except ValueError:
+            return False
+        if (parsed.scheme or "").lower() != "http":
+            return False
+        if (parsed.hostname or "").lower() not in _LOOPBACK_ORIGIN_HOSTS:
+            return False
+        host = hostname_of(raw_host)
+        if host not in _LOOPBACK_ORIGIN_HOSTS:
+            return False
+        # Host 头端口：显式写出才有；缺省即 http 默认 80。
+        host_port = 80
+        tail = (raw_host or "").strip().rsplit(":", 1)
+        if len(tail) == 2 and tail[1].isdigit():
+            host_port = int(tail[1])
+        return (origin_port or 80) == host_port
+
     def _lan_origin_allowed(self, origin: str, raw_host: str) -> bool:
         """对外绑定时，放行「本机 LAN IP + 实际端口」的同源写请求。
 
@@ -1266,6 +1300,7 @@ class HostGuardMiddleware:
             and origin
             and not (
                 self._origin_allowed(origin, client[0])
+                or self._same_origin_loopback_allowed(origin, raw_host, client[0])
                 or self._lan_origin_allowed(origin, raw_host)
             )
         ):
