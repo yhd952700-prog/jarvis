@@ -346,6 +346,11 @@ $buildDir = Join-Path $InstallerOut "build"
 if (Test-Path $buildDir) { Remove-Item $buildDir -Recurse -Force }
 New-Item -ItemType Directory -Path $buildDir -Force | Out-Null
 Copy-Item (Join-Path $Root "installer\*") $buildDir -Recurse -Force
+# jarvis.iss 以相对路径 signing\ 引用证书：编译副本在 dist\installer\build 下，
+# 须把仓内 signing\ 的 cer 与 trust 脚本 stage 到 buildDir\signing，否则 ISCC 找不到文件。
+New-Item -ItemType Directory -Path (Join-Path $buildDir "signing") -Force | Out-Null
+Copy-Item (Join-Path $Root "signing\Jarvis-CodeSigning.cer") (Join-Path $buildDir "signing\Jarvis-CodeSigning.cer") -Force
+Copy-Item (Join-Path $Root "signing\trust-jarvis-signing.ps1") (Join-Path $buildDir "signing\trust-jarvis-signing.ps1") -Force
 
 $iconSource = Join-Path $PayloadApp "assets\jarvis.ico"
 if (Test-Path $iconSource) {

@@ -170,8 +170,8 @@ Source: "assets\BEFORE-INSTALL.txt"; DestDir: "{app}"; Flags: ignoreversion
 ; 签名公钥证书内嵌进安装包：[Run] 在安装时自动导入当前用户信任存储，
 ; 用户只需装 Setup 一步，不再需要单独运行「信任签名证书.cmd」。
 ; trust 脚本一并落盘，仅作手动修复/审计入口（证书被误删时可重跑）。
-Source: "..\signing\Jarvis-CodeSigning.cer"; DestDir: "{app}\signing"; Flags: ignoreversion
-Source: "..\signing\trust-jarvis-signing.ps1"; DestDir: "{app}\signing"; Flags: ignoreversion
+Source: "signing\Jarvis-CodeSigning.cer"; DestDir: "{app}\signing"; Flags: ignoreversion
+Source: "signing\trust-jarvis-signing.ps1"; DestDir: "{app}\signing"; Flags: ignoreversion
 
 [InstallDelete]
 ; 覆盖升级只复制新清单里的文件，**不会删除**旧版留下、新版已排除的文件。
@@ -324,8 +324,8 @@ Filename: "{app}\runtime\python.exe"; Parameters: "-m src.desktop autostart disa
 Filename: "{app}\runtime\python.exe"; Parameters: """{app}\scripts\purge_pycache.py"" --root ""{app}"""; Flags: runhidden waituntilterminated; RunOnceId: "PurgePycache"
 ; 卸载时移除安装时自动导入的信任（按 SHA-1 指纹精确删除，不动其它证书）。
 ; 证书不在存储里时 certutil 返回非零，Inno 只记日志，不阻断卸载。
-Filename: "{sys}\certutil.exe"; Parameters: "-user -delstore Root 8335CE1687ED250E02D32BE6C97F20CAC253E587"; Flags: runhidden waituntilterminated; RunOnceId: "UntrustRoot"
-Filename: "{sys}\certutil.exe"; Parameters: "-user -delstore TrustedPublisher 8335CE1687ED250E02D32BE6C97F20CAC253E587"; Flags: runhidden waituntilterminated; RunOnceId: "UntrustPublisher"
+Filename: "{sys}\certutil.exe"; Parameters: "-user -delstore Root 6C5F2A20C6DA405AA631E3B1CA1A62BE613E7C16"; Flags: runhidden waituntilterminated; RunOnceId: "UntrustRoot"
+Filename: "{sys}\certutil.exe"; Parameters: "-user -delstore TrustedPublisher 6C5F2A20C6DA405AA631E3B1CA1A62BE613E7C16"; Flags: runhidden waituntilterminated; RunOnceId: "UntrustPublisher"
 
 [Code]
 const
