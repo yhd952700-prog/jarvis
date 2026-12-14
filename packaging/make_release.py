@@ -80,6 +80,10 @@ APP_TREE_ROOT_FILES = (
     # docs/compliance/ —— 0.1.1 的升级校验只认它自己的 INSTALL_ROOTS。
     "THIRD-PARTY-NOTICES.txt",
     "sbom-cyclonedx.json",
+    # 产品自身许可证（安装树根 LICENSE）：同样 relocate 到
+    # docs/compliance/LICENSE，旧版升级器 INSTALL_ROOTS 不含根 LICENSE，
+    # 直接放包根会被整包拒绝（license-whitelist 评估改法 A）。
+    "LICENSE",
 )
 APP_TREE_ROOT_GLOBS = ("*.py",)
 APP_TREE_SKIP_SUFFIXES = {
@@ -311,7 +315,7 @@ def _relocate_for_upgrade(rel: str) -> str:
     或 ``THIRD-PARTY-NOTICES.txt`` 会被整包拒绝。安装包本体仍保留根目录副本
     （安装器直接铺到 ``{app}``），这里只改升级 zip 内的相对路径。
     """
-    if rel in ("THIRD-PARTY-NOTICES.txt", "sbom-cyclonedx.json") or rel.startswith("licenses/"):
+    if rel in ("THIRD-PARTY-NOTICES.txt", "sbom-cyclonedx.json", "LICENSE") or rel.startswith("licenses/"):
         return f"{UPGRADE_COMPLIANCE_DIR}/{rel}"
     return rel
 
