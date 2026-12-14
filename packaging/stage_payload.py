@@ -1362,6 +1362,13 @@ def _copy_runtime(app_dir: Path) -> int:
                  f"python{sys.version_info.major}{sys.version_info.minor}.dll",
                  "vcruntime140.dll", "vcruntime140_1.dll", "LICENSE.txt"):
         source = base / name
+        if name == "LICENSE.txt" and not source.is_file():
+            # 必备校验：LICENSE.txt 含 CPython PSF-2.0 与 bzip2 全文，
+            # 缺失即包内缺许可证文本，必须中止而非静默少带。
+            raise SystemExit(
+                f"构建机 CPython 缺少 LICENSE.txt：{source}——"
+                "该文件含 CPython/bzip2 许可证全文，缺失拒绝组装 payload。"
+            )
         if source.is_file():
             shutil.copy2(source, runtime / name)
 
