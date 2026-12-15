@@ -54,6 +54,13 @@
 
 ## 4. dist 变更账（护栏 4 留痕）
 
+### 2026-12-15 · V1.0 验收失败分簇修复 · i18n 字典补新串后重签
+
+- **来源**：验收 700 failed 分簇修复，i18n 覆盖门禁报连模型一屏 + 一句话建 Bot 共 34 串无 EN 条目（fix6/fix7 新文案未同步字典）。
+- **变更**：`console/theme/jarvis-i18n.js` DICT 新增 34 条 EN 译文（dist 内 theme 资产字节变更）；无源码逻辑变更。
+- **签章**：`scripts/resign_console.py` 重签后护栏全套复跑（见本提交）。
+- **时态**：本地提交待审，不合并主线、不发布、不覆盖安装包。
+
 ### 2026-12-15 · V1.0.0 修复整合（fix/v1-full-repair）· 七线合一统一重建重签
 
 - **来源**：基 `df22c441`，依次合并 fix/v1-deploy-observability、fix/v1-audit-deploy、fix/v1-ci-deps、fix/v1-frontend、fix/v1-audit-security、fix/v1-no-account-wall、fix/v1-benchmark-batch1。fix6/fix7 双 dist rename/rename 冲突按铁律丢弃，源码语义合并（Workbench 无账号墙自动选中预建 Bot + 一句话建 Bot/starter/活动日志/用量常驻齐全）后统一重建一次（stage.mjs，tsc+vite build 通过，rsync promote 排除 console-contract.json）。
