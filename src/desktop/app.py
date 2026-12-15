@@ -548,6 +548,9 @@ class DesktopApp:
     def _run_status_window(self) -> int:
         """旧 tkinter 状态窗口（``--status-window``，仅排障用）。"""
         self._root = tk.Tk()
+        from .window_icon import apply_window_icon
+
+        apply_window_icon(self._root)
         dpi.apply_tk_scaling(self._root)
         self._root.title(APP_NAME)
         self._root.protocol("WM_DELETE_WINDOW", self._hide_to_tray)

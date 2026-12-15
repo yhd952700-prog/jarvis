@@ -466,3 +466,11 @@ body.wb-night-dim .wb-page,body.wb-night-dim .wb-rail{background:#fff}
 .wb-cal-task{font-size:12px;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .wb-progress{height:12px;background:#eee;border-radius:6px;overflow:hidden;max-width:480px}
 .wb-progress-bar{height:100%;background:var(--os-accent,#e8821e);transition:width .3s}
+/* 批1：空聊天起步任务 / 侧栏常驻用量 / 一句话建 Bot */
+.wb-starter{padding:20px 24px}
+.wb-starter-title{font-size:15px;margin:0 0 4px}
+.wb-starter .wb-tries{padding:8px 0 0}
+.wb-rail-usage .wb-usage-figure{border-top:0}
+.wb-new-bot-sentence{margin:2px 4px}
+.wb-new-bot-details{margin:10px 0}
+.wb-new-bot-details>summary{cursor:pointer;color:var(--os-text-dim,#5C5C5C);padding:6px 0}

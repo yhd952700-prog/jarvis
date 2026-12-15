@@ -54,6 +54,13 @@
 
 ## 4. dist 变更账（护栏 4 留痕）
 
+### 2026-12-15 · V1.0.0 修复整合（fix/v1-full-repair）· 七线合一统一重建重签
+
+- **来源**：基 `df22c441`，依次合并 fix/v1-deploy-observability、fix/v1-audit-deploy、fix/v1-ci-deps、fix/v1-frontend、fix/v1-audit-security、fix/v1-no-account-wall、fix/v1-benchmark-batch1。fix6/fix7 双 dist rename/rename 冲突按铁律丢弃，源码语义合并（Workbench 无账号墙自动选中预建 Bot + 一句话建 Bot/starter/活动日志/用量常驻齐全）后统一重建一次（stage.mjs，tsc+vite build 通过，rsync promote 排除 console-contract.json）。
+- **变更**：sw.js VERSION=`V1-FULL-REPAIR-20261215`，预缓存 42 assets 与真实产物对齐，`console/sw.js` 与 `console-src/public/sw.js` 逐字节一致；maskable 图标/favicon 方形（fix3）随源码 public/ 进入新 dist。
+- **签章**：`scripts/resign_console.py` 重签后护栏全套复跑，结果见 `github-fix/INTEGRATION.md`。
+- **时态**：本地提交待审，不合并主线、不发布、不覆盖安装包。
+
 ### 2026-12-15 · V1.0.0 修复线 fix/v1-frontend（B1/B2）· PWA 图标与 favicon 修正后重签
 
 - **来源**：Hughes 令直接修复 V1.0.0，基底 `df22c441`，worktree `YHD-v1-fix3` 分支 `fix/v1-frontend`。改动前先验：`check_frontend_guardrails.py all --strict` 五项全 PASS（canon/reachability/fingerprint/dom/copy），孤儿 0、签章指纹与 dist 一致——B1 孤儿/签章缺陷在 V1 不存在，不照搬 0.6 修法；`frontend_version=0.6.0-a3` 按本文件 §3.5 沿用（打包期 stage_payload/build_release 以发布版本重新签章，freeze gate 比对的是 payload 签章）。
@@ -67,6 +74,12 @@
 - **签章**：随变更重签（见 console-contract.json）；api_contract/frontend_version 沿用。
 - **验证**：tsc+vite build 通过；dist 无登录屏文案、含 local-session/连模型/跳过；后端回归 tests/test_no_account_wall.py 3 passed（直达/预建 Bot/远程拒绝/旧数据迁移/第一句聊天）。
 
+### 2026-12-15 · 四家核心落地批1（fix/v1-benchmark-batch1）
+
+- **来源**：worktree `YHD-v1-fix7`，基底 `df22c441`；对照 DS Bot/OpenBot/OpenMausBot/Rakazo 调研（`~/workspace/jarvis-ui-benchmark/`）。
+- **变更**：零表单一句话建 Bot（点按即建、详细表单折叠）、空聊天起步任务面板、侧栏「活动日志」入口（TasksAudit 改名）、UsageFigure 常驻侧栏、Routines 设备时区默认。经 `console-src/scripts/stage.mjs` 重建 + rsync promote（排除 console-contract.json）；sw.js VERSION=FIX7-BENCHMARK-BATCH1-20261215、预缓存 41 assets 与真实产物对齐，node --check 通过。
+- **签章**：build_stamp 重签（69 文件，指纹 `a49c2a974a1a97a4210090b2069a39abddc4a42042fac093cf12a69f5b9c3c8b`，原 `c91807e6…`）；`api_contract=1`、`frontend_version=0.6.0-a3` 沿用。
+- **验证**：护栏 all --strict 五项 PASS；批1 回归测试见 FIX7 日志。候选报主线独立复核，授权前不合入整合分支。
 
 ### 2026-12-11 · Jarvis V1.0 封版收尾合线准备 · A+B 统一重建重签
 

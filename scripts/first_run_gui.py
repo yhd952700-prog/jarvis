@@ -1170,6 +1170,12 @@ class _WizardWindow:
         # 必须在 tk.Tk() 之前声明：晚一步进程已被系统按 96 DPI 虚拟化。
         dpi_support.enable_dpi_awareness()
         self.root = tk.Tk()
+        try:
+            from src.desktop.window_icon import apply_window_icon
+
+            apply_window_icon(self.root)
+        except Exception:  # noqa: BLE001 - 图标失败绝不挡首启
+            pass
         self._dpi = dpi_support.apply_tk_scaling(self.root)
         self.root.title("贾维斯首次设置")
         self.root.protocol("WM_DELETE_WINDOW", self._cancel)
