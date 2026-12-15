@@ -81,6 +81,12 @@ jobs:
           JARVIS_METRICS_TOKEN: ci-observability-scrape-token
         run: python scripts/verify_observability_loop.py --mode docker
 
+      - name: Dump observability logs on failure
+        if: failure()
+        run: |
+          docker compose -f infra/observability/docker-compose.yml ps || true
+          docker compose -f infra/observability/docker-compose.yml logs --tail=200 || true
+
       - name: Stop the gateway
         if: always()
         run: kill "$(cat /tmp/gw.pid)" 2>/dev/null || true
@@ -119,6 +125,16 @@ jobs:
       # `docker exec` that the artifact the browser produced really exists.
       - name: Prove the deployed product closure
         run: python scripts/verify_deployed_product_closure.py --host-port 18000
+
+      - name: Dump deployment logs on failure
+        if: failure()
+        env:
+          JWT_SECRET_KEY: teardown-only-not-a-real-secret
+        run: |
+          docker ps -a || true
+          for proj in $(docker ps -aq --filter "label=com.docker.compose.project" --format '{{.Label "com.docker.compose.project"}}' | sort -u | grep '^jarvis-closure-' || true); do
+            docker compose -p "$proj" -f docker-compose.prod.yml logs --tail=200 || true
+          done
 
       - name: Tear down the deployment
         if: always()
