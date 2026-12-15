@@ -521,9 +521,9 @@ _AUDIT_DB_PATH_EVIDENCE = (
     "src/gateway/main.py:1950",
     "src/gateway/health.py:1198",
     "src/kernels/audit/__init__.py:614",
-    "docker-compose.prod.yml:72",
+    "docker-compose.prod.yml:75",
     "infra/staging/docker-compose.yml:59",
-    ".github/workflows/ci.yml:966",
+    ".github/workflows/ci.yml:970",
 )
 
 
@@ -603,7 +603,12 @@ class TestAuditDbPathIsAdjudicated:
         setters = tracked_artifact_vars.get("AUDIT_DB_PATH", [])
         ci = [s for s in setters if gate._is_ci_artifact(s)]
         deploy = [s for s in setters if not gate._is_ci_artifact(s)]
-        assert ci == [".github/workflows/ci.yml"], ci
+        # deployed-stack-verification.yml 也 pin 了 AUDIT_DB_PATH（A2 审计链），
+        # 两处都是 CI setter；arm 仍靠 compose 部署 setter。
+        assert sorted(ci) == [
+            ".github/workflows/ci.yml",
+            ".github/workflows/deployed-stack-verification.yml",
+        ], ci
         assert deploy, (
             "the compose setters are the actual arming of this entry; "
             "setters=%r" % (setters,))

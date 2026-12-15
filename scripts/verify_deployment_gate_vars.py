@@ -128,7 +128,9 @@ ARTIFACT_EXTRA_FILES = (
 )
 ARTIFACT_SKIP_PARTS = (".venv", "node_modules", ".git", "__pycache__")
 
-_GETTERS = frozenset({"os.environ.get", "os.getenv", "environ.get", "getenv"})
+# get_env 是 common.env_compat 的改名兼容封装，与 environ.get 同义；
+# 不认它会把 JARVIS_SECRET_STORE_DIR 等真实读取误报成间接读取。
+_GETTERS = frozenset({"os.environ.get", "os.getenv", "environ.get", "getenv", "get_env"})
 _CONDITIONAL_NODES = (ast.If, ast.While, ast.IfExp, ast.BoolOp, ast.UnaryOp, ast.Compare)
 
 
@@ -165,7 +167,7 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
             "un-fenced, log ERROR, keep serving) to fail-closed (abort boot); "
             "unset means the deployment keeps the fail-open default"
         ),
-        "refs": ("docker-compose.prod.yml:106",),
+        "refs": ("docker-compose.prod.yml:120",),
     },
     {
         "var": "JARVIS_POSTURE_STRICT",
@@ -202,10 +204,10 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
             "auto-restore; unset means the path defaults to <db>.backup, which no "
             "production code ever writes, so the restore branch is inert and a "
             "corruption event silently starts a new hash chain. Armed at "
-            "docker-compose.prod.yml:125 with the same volume lifecycle as the "
+            "docker-compose.prod.yml:139 with the same volume lifecycle as the "
             "audit DB itself"
         ),
-        "refs": ("docker-compose.prod.yml:125",),
+        "refs": ("docker-compose.prod.yml:139",),
     },
     {
         "var": "AUDIT_DB_PATH",
@@ -228,9 +230,9 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
             "gate by design (src/gateway/main.py:1950: 'unverified' must not "
             "503 the deployment), which is exactly why the decision has to be "
             "recorded here instead of inferred from a green signal. Armed at "
-            "docker-compose.prod.yml:72 and "
+            "docker-compose.prod.yml:75 and "
             "infra/staging/docker-compose.yml:59. Measured 2026-10-07: "
-            ".github/workflows/ci.yml:966 also pins a temp path, but a CI-only "
+            ".github/workflows/ci.yml:970 also pins a temp path, but a CI-only "
             "setter does NOT count as deployment arming (category "
             "`seed-armed-only-in-ci`), so the two compose setters are what keep "
             "this entry green -- removing both reddens it even while the CI pin "
@@ -239,7 +241,7 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
         ),
         "refs": (
             "src/gateway/health.py:1198",  # 2026-12-11 E24 重指（原 1170 已漂移）
-            "docker-compose.prod.yml:72",
+            "docker-compose.prod.yml:75",
             "infra/staging/docker-compose.yml:59",
             # The CI pin is cited as a *non*-arming setter (see `_is_ci_artifact`),
             # and listed here so its line is drift-checked too: it shifted from
@@ -252,8 +254,8 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
             # test job's os-console build steps (2026-12-08), and to :346/:936
             # when the workflow grew again (2026-12-08), and to :376/:966
             # when it grew again (2026-12-11, E24).
-            ".github/workflows/ci.yml:376",
-            ".github/workflows/ci.yml:966",
+            ".github/workflows/ci.yml:380",
+            ".github/workflows/ci.yml:970",
         ),
     },
     {
@@ -588,6 +590,127 @@ ALLOWLIST: Dict[str, str] = {
         "(src/tasks/reminder_time.py:189). Unset defaults to Asia/Shanghai and "
         "falls back to the system timezone. A clock/zone setting, never a "
         "safety switch."
+    ),
+    "JARVIS_API_TOKEN": (
+        "optional bearer token the status CLI presents when fetching "
+        "/v1/status from a gateway (src/cli/status_commands.py:191). Unset "
+        "sends no token and the gateway decides; it never grants anything "
+        "by absence."
+    ),
+    "JARVIS_DEMO_SEED": (
+        "explicit demo-mode opt-in (src/ai/providers.py:1863). Unset means "
+        "NOT demo: unconfigured-model copy carries no demo label. Only '1' "
+        "enables demo wording; the unset branch is the honest one."
+    ),
+    "JARVIS_DISK_PRESSURE_ENABLED": (
+        "disk-pressure watchdog switch, default ON "
+        "(src/common/disk_pressure.py:130). Unset keeps the watchdog "
+        "running; only explicit 0/false/no/off disables it. Absence is "
+        "the strict branch."
+    ),
+    "JARVIS_DISK_PROBE_DIR": (
+        "directory the disk-pressure probe writes to "
+        "(src/common/disk_pressure.py:197). Unset falls back to "
+        "JARVIS_DATA_DIR then ./data. Relocating a probe file is not a "
+        "safety control."
+    ),
+    "JARVIS_EMAIL_RULES_ENABLED": (
+        "email-rules polling opt-in, default OFF "
+        "(src/ai/email_rules.py:58). Unset means no automatic mail "
+        "processing; only explicit 1/true/yes/on enables draft-plan "
+        "creation. The unset branch is the strict one."
+    ),
+    "JARVIS_LICENSE_PUBLIC_KEY_B64": (
+        "license verification public-key override "
+        "(src/licensing/license.py:143). Unset uses the built-in demo "
+        "public key; only consulted when JARVIS_LICENSE_REQUIRED=1, which "
+        "no shipped artifact sets for the self-use build."
+    ),
+    "JARVIS_LICENSE_REQUIRED": (
+        "license-enforcement switch for the commercial build, default OFF "
+        "(src/licensing/license.py:95). The self-use build deliberately "
+        "does not enforce licensing and no startup path calls enforce(); "
+        "a commercial build must set it explicitly at packaging time. "
+        "Absence is the documented self-use posture, not a silent bypass "
+        "of a shipped control."
+    ),
+    "JARVIS_LISTEN_PORT": (
+        "final listen port written by the gateway entrypoint after "
+        "auto-increment, read back for the boot report "
+        "(src/gateway/main.py:2204). Unset falls back to PORT then 8080; "
+        "it records reachability, it does not widen it."
+    ),
+    "JARVIS_LOCAL_SESSION_DOCKER_GATEWAY": (
+        "opt-in for treating a private docker-bridge peer as local for "
+        "the no-account-wall local session (src/gateway/auth.py:1440). "
+        "Unset means OFF (strict loopback only); prod compose sets it "
+        "explicitly with the residual same-bridge risk documented at the "
+        "read site. Absence is the strict branch."
+    ),
+    "JARVIS_MEMORY_WATCHDOG": (
+        "memory watchdog switch, default ON "
+        "(src/gateway/memory_watchdog.py:90). Unset keeps RSS sampling "
+        "and flush/restart thresholds active; only explicit "
+        "0/false/no/off disables it."
+    ),
+    "JARVIS_MOCK_METERING": (
+        "mock-usage ledger opt-in (src/cost/metering.py:26). Unset means "
+        "record_mock_usage raises PermissionError; only '1' allows "
+        "writing mock:-prefixed usage rows. The unset branch refuses."
+    ),
+    "JARVIS_QDRANT_COLLECTION": (
+        "Qdrant collection name override "
+        "(src/knowledge/qdrant_store.py:181). Unset uses the default "
+        "collection. Naming a collection is not a safety control; the "
+        "store is only used when Qdrant is selected."
+    ),
+    "JARVIS_QDRANT_TIMEOUT": (
+        "Qdrant request timeout seconds "
+        "(src/knowledge/qdrant_store.py:189). Unset defaults to 10s. A "
+        "timeout knob, never a safety switch."
+    ),
+    "JARVIS_STT_MODEL": (
+        "speech-to-text model name override (src/voice/stt.py:61). Unset "
+        "uses the default model. Selecting a local transcription model "
+        "does not enable or disable a safety control."
+    ),
+    "JARVIS_SUPERVISOR_DEATH_REPORT_DIR": (
+        "directory for supervisor death reports "
+        "(src/workers/process_supervisor.py:878). Unset means no death "
+        "report file is written. Diagnostic output location only."
+    ),
+    "JARVIS_SUPERVISOR_LOG_FILE": (
+        "supervisor log file path "
+        "(src/workers/process_supervisor.py:887). Unset means no "
+        "supervisor log file. Diagnostic output location only."
+    ),
+    "JARVIS_UPGRADE_NO_DEFAULT_SOURCE": (
+        "opt-out from the default GitHub release-manifest update source "
+        "(src/upgrade/update_check.py:103). Unset uses the documented "
+        "default manifest URL; only explicit 1/true/yes/on disables it. "
+        "Update checks never auto-apply; absence selects the documented "
+        "source, not a permissive branch."
+    ),
+    "QDRANT_API_KEY": (
+        "API key for the optional Qdrant server "
+        "(src/knowledge/qdrant_store.py:105). Unset sends no key; the "
+        "store is only used when Qdrant is selected, and absence grants "
+        "nothing."
+    ),
+    "QDRANT_HOST": (
+        "Qdrant server host (src/knowledge/qdrant_store.py:100). Unset "
+        "defaults to localhost. Connection target for an optional "
+        "backend, not a safety control."
+    ),
+    "QDRANT_PORT": (
+        "Qdrant server port (src/knowledge/qdrant_store.py:102). Unset "
+        "defaults to the Qdrant default port. Connection target only."
+    ),
+    "SystemRoot": (
+        "Windows system-root hint used to locate powershell.exe for "
+        "skill scripts (src/gateway/skill_runtime.py:1083). Unset falls "
+        "back to C:\\Windows and the candidate must exist. It locates an "
+        "interpreter; script execution approval is gated elsewhere."
     ),
 }
 
