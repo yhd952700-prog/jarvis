@@ -509,10 +509,8 @@ def _resolve(method: str, path_template: str) -> tuple:
 #: E24 (2026-12-11) 按扫描实数全量重登记：111 调用点（原表 62，
 #: 新增 55、失效 6）；每条档位经 _check_entry 对后端模型实测后写入。
 WRITE_CALLS: dict[Site, str] = {
-    (('auth.ts', 'POST', '/v1/accounts/register', 'json', frozenset({'display_name', 'password', 'principal'}))): 'exact',
-    (('auth.ts', 'POST', '/v1/accounts/self-register', 'json', frozenset({'password', 'principal'}))): 'subset',
     (('auth.ts', 'POST', '/v1/auth/lock', 'empty', frozenset())): 'empty',
-    (('auth.ts', 'POST', '/v1/auth/login', 'json', frozenset({'client', 'principal', 'secret'}))): 'subset',
+    (('auth.ts', 'POST', '/v1/auth/local-session', 'json', frozenset({'client'}))): 'exact',
     (('auth.ts', 'POST', '/v1/auth/refresh', 'json', frozenset({'refresh_token'}))): 'exact',
     (('auth.ts', 'POST', '/v1/auth/unlock', 'json', frozenset({'secret', 'totp_code'}))): 'exact',
     (('auth.ts', 'PUT', '/v1/auth/idle-lock/settings', 'json', frozenset({'idle_timeout_seconds'}))): 'exact',
@@ -616,7 +614,8 @@ WRITE_CALLS: dict[Site, str] = {
     (('pages/Workbench.tsx', 'PATCH', '/v1/workbench/groups/${groupRenameId}', 'json', frozenset({'name'}))): 'subset',
     (('pages/Workbench.tsx', 'POST', '/v1/a2b/delegate', 'json', frozenset({'from_bot', 'reason', 'title', 'to_bot'}))): 'exact',
     (('pages/Workbench.tsx', 'POST', '/v1/approvals-center/${a.id||a.approval_id}/${action}', 'empty', frozenset())): 'empty',
-    (('pages/Workbench.tsx', 'POST', '/v1/workbench/bots', 'json', frozenset({'brief', 'color', 'group_id', 'job', 'name', 'shape'}))): 'subset',
+    (('pages/Workbench.tsx', 'POST', '/v1/workbench/bots', 'dynamic', frozenset())): 'dynamic',
+    (('pages/Workbench.tsx', 'POST', '/v1/workbench/bots', 'json', frozenset({'brief', 'color', 'group_id', 'job', 'name', 'sentence', 'shape'}))): 'subset',
     (('pages/Workbench.tsx', 'POST', '/v1/workbench/bots/reorder', 'json', frozenset({'ids'}))): 'exact',
     (('pages/Workbench.tsx', 'POST', '/v1/workbench/groups', 'json', frozenset({'name'}))): 'exact',
     (('pages/Workbench.tsx', 'POST', '/v1/workbench/groups/reorder', 'json', frozenset({'ids'}))): 'exact',

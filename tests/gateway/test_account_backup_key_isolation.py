@@ -129,7 +129,7 @@ def test_scope_all_includes_member_keys_only_in_vault(env, monkeypatch):
     assert exported["manifest"]["key_material_included"] is False
     assert exported["member_keys_included"] is False
     assert exported["key_material_included"] is False
-    assert "备份里没有模型 Key" in exported["notice"]
+    assert "包里没有模型 Key" in exported["notice"]
     assert "重新填" in exported["notice"]
 
     # 审计：谁、何时、范围、是否含密钥材料。

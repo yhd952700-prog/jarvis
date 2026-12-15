@@ -219,13 +219,35 @@ def client(auth_headers):
 
 
 @pytest.fixture(scope="module")
-def responses():
+def responses(tmp_path_factory):
     """一次性取回所有相关端点的真实响应（module 级，避免每个用例重启 app）。
 
     这里刻意**不**复用 ``get_app()`` 之外的任何取数封装：契约的一手证据只能是
     真实的 HTTP 响应，中间多加一层，等于给自己留一个漂移的位置。
+
+    module 级 fixture 先于 conftest 的 function 级 autouse 隔离运行，拿不到
+    逐用例的 ``JARVIS_DATA_DIR`` tmp 重定向；不自己隔离就会读开发者真实
+    数据目录（2026-12-15 验收：真实 ``~/LiuHao/data/data-format.json`` 标记
+    触发 StartupDataBlocked，17 例 setup 全红）。这里用 MonkeyPatch 把数据
+    目录指到 module 独占 tmp，取完响应即恢复。
     """
     from src.security import get_jwt_handler
+    import src.security.jwt_handler as jwt_module
+
+    base = tmp_path_factory.mktemp("contracts_gate")
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setenv("JARVIS_DATA_DIR", str(base / "data"))
+        mp.setenv("JARVIS_LOG_DIR", str(base / "data" / "logs"))
+        mp.setenv(
+            "JARVIS_DESKTOP_CONFIG",
+            str(base / "localapp" / "Jarvis" / "desktop.json"),
+        )
+        jwt_module._default_handler = None
+        yield from _fetch_responses(get_jwt_handler)
+        jwt_module._default_handler = None
+
+
+def _fetch_responses(get_jwt_handler):
 
     # 仪表盘等端点现在要求「令牌声明为人类主体」（src/gateway/policy.py 的
     # _human_claims），否则 403。契约证据用的令牌必须走与真实人类同一口径。
@@ -242,7 +264,7 @@ def responses():
                 f"{endpoint} 返回 {response.status_code}，无法作为契约证据"
             )
             seen[endpoint] = response.json()
-    return seen
+    yield seen
 
 
 @pytest.mark.parametrize("type_name", sorted(TYPE_TO_ENDPOINT))
