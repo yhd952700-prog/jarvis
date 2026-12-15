@@ -209,6 +209,7 @@ def _page(title: str, body: str) -> str:
     color: #e6edf3; font-family: "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif;
   }}
   main {{ width: min(760px, 88vw); text-align: center; padding: 32px; }}
+  .mascot {{ display: block; margin: 0 auto 14px; }}
   .brand {{ font-size: 26px; letter-spacing: .06em; font-weight: 700; }}
   .brand span {{ color: #58a6ff; font-weight: 400; font-size: 18px; margin-left: 10px; }}
   h1 {{ font-size: 21px; font-weight: 600; margin: 22px 0 10px; }}
@@ -252,9 +253,20 @@ def _page(title: str, body: str) -> str:
 
 
 def splash_page() -> str:
+    # 批1 吉祥物启动窗：蛋形吉祥物 B 从第一秒在场（DS Bot 鲸鱼同理），
+    # data URI 内嵌原图，缺失时退回纯文字不挡启动。
+    from .window_icon import mascot_data_uri
+
+    uri = mascot_data_uri()
+    mascot = (
+        f'<img class="mascot" src="{uri}" alt="贾维斯吉祥物" width="140">'
+        if uri
+        else ""
+    )
     return _page(
         "贾维斯",
-        """
+        f"""
+  {mascot}
   <div class="brand">JARVIS<span>贾维斯</span></div>
   <div class="spinner"></div>
   <h1>正在启动贾维斯…</h1>
@@ -393,14 +405,29 @@ class NativeWindow:
         """阻塞运行 GUI 消息循环，直到窗口被 :meth:`destroy`。"""
         if self._webview is None or self._window is None:
             raise RuntimeError("NativeWindow 未创建")
-        self._webview.start(
-            func=self._on_gui_ready,
-            gui="edgechromium",
-            private_mode=False,
-            storage_path=str(self._storage_dir),
-            # 身份标记随 WebView 发出，前端据此走桌面端形态；不靠窗口宽度猜。
-            user_agent=DESKTOP_USER_AGENT,
-        )
+        # 批1：主窗任务栏/Alt+Tab 图标用蛋形吉祥物 ICO；旧版 pywebview
+        # 不认 icon 参数时 TypeError 回退无图标启动，绝不挡开窗。
+        from .window_icon import mascot_icon_path
+
+        icon = mascot_icon_path()
+        try:
+            self._webview.start(
+                icon=str(icon) if icon else None,
+                func=self._on_gui_ready,
+                gui="edgechromium",
+                private_mode=False,
+                storage_path=str(self._storage_dir),
+                # 身份标记随 WebView 发出，前端据此走桌面端形态；不靠窗口宽度猜。
+                user_agent=DESKTOP_USER_AGENT,
+            )
+        except TypeError:
+            self._webview.start(
+                func=self._on_gui_ready,
+                gui="edgechromium",
+                private_mode=False,
+                storage_path=str(self._storage_dir),
+                user_agent=DESKTOP_USER_AGENT,
+            )
 
     def _on_gui_ready(self) -> None:
         self._ready.set()
@@ -586,6 +613,9 @@ def ask_missing_webview2() -> str:
         import tkinter as tk
 
         root = tk.Tk()
+        from .window_icon import apply_window_icon
+
+        apply_window_icon(root)
         root.title(title)
         root.resizable(False, False)
         with contextlib.suppress(Exception):  # 无桌面会话时忽略置顶失败

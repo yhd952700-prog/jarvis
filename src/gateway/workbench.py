@@ -74,7 +74,10 @@ AVATAR_SHAPES = frozenset(
 
 
 class BotCreateRequest(BaseModel):
-    name: str = Field(min_length=1, max_length=64)
+    # 批1 零表单建 Bot：全部字段可空——空 body 即建一个默认 Bot
+    # （自动起名/通用助手/默认颜色形状），一句话 sentence 即定岗位。
+    name: str = Field(default="", max_length=64)
+    sentence: str = Field(default="", max_length=500)
     job: str = Field(default="", max_length=200)
     personality: str = Field(default="", max_length=500)
     idea: str = Field(default="", max_length=500)
@@ -226,16 +229,42 @@ def _bot_last_message(principal: str, bot_id: str) -> Optional[Dict[str, Any]]:
     }
 
 
+#: 零表单建 Bot 的默认头像轮换（与前端 AVATAR_COLORS/SHAPES 同序子集）。
+_DEFAULT_BOT_COLORS = ("#e8821e", "#2f6fd0", "#3d9b4f", "#7a4fd0", "#c23a8a", "#2bb3a3")
+_DEFAULT_BOT_SHAPES = ("flower", "cloud", "star", "heart", "clover", "sparkle")
+
+
+def _auto_bot_name(existing: Any) -> str:
+    """自动起名：新 Bot / 新 Bot 2 / …，避开已有名字（不提问、不报错）。"""
+    names = {str(b.get("name") or "") for b in existing}
+    if "新 Bot" not in names:
+        return "新 Bot"
+    n = 2
+    while f"新 Bot {n}" in names:
+        n += 1
+    return f"新 Bot {n}"
+
+
 @router.post("/bots", status_code=201)
 def create_bot(
     body: BotCreateRequest,
     # R6 Fix-A (R6-2, C-0889): workbench Bot creation -- viewer gets 403.
     context: AccountContext = Depends(require_write_account_principal),
 ) -> Dict[str, Any]:
-    try:
-        name = normalize_required_text(body.name, "Bot 名字", max_chars=64)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    sentence = (body.sentence or "").strip()
+    if sentence:
+        try:
+            sentence = normalize_required_text(sentence, "一句话岗位", max_chars=500)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+    existing = get_workbench_store().list_bots(_principals(context))
+    if (body.name or "").strip():
+        try:
+            name = normalize_required_text(body.name, "Bot 名字", max_chars=64)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+    else:
+        name = _auto_bot_name(existing)
     if body.shape and body.shape not in AVATAR_SHAPES:
         raise HTTPException(
             status_code=422,
@@ -244,14 +273,23 @@ def create_bot(
                 "message": f"头像形状不在可选列表里：{body.shape}",
             },
         )
-    brief = (body.brief or "").strip()
+    brief = (body.brief or "").strip() or sentence
     if brief:
         try:
             brief = normalize_required_text(brief, "任务简报", max_chars=8000)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
     fields = body.model_dump()
+    fields.pop("sentence", None)
     fields["name"] = name
+    # 默认值零提问：岗位/颜色/形状缺省即填默认（轮换避开全同头像）。
+    if not str(fields.get("job") or "").strip():
+        fields["job"] = sentence[:200] if sentence else "通用助手"
+    slot = len(existing)
+    if not str(fields.get("color") or "").strip():
+        fields["color"] = _DEFAULT_BOT_COLORS[slot % len(_DEFAULT_BOT_COLORS)]
+    if not str(fields.get("shape") or "").strip():
+        fields["shape"] = _DEFAULT_BOT_SHAPES[slot % len(_DEFAULT_BOT_SHAPES)]
     bot = get_workbench_store().create_bot(context.principal, fields)
     if brief:
         # 简报进 Bot 记忆：失败只记日志，不拖垮建 Bot（Bot 行已落盘）。

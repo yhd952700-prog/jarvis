@@ -54,6 +54,13 @@
 
 ## 4. dist 变更账（护栏 4 留痕）
 
+### 2026-12-15 · 四家核心落地批1（fix/v1-benchmark-batch1）
+
+- **来源**：worktree `YHD-v1-fix7`，基底 `df22c441`；对照 DS Bot/OpenBot/OpenMausBot/Rakazo 调研（`~/workspace/jarvis-ui-benchmark/`）。
+- **变更**：零表单一句话建 Bot（点按即建、详细表单折叠）、空聊天起步任务面板、侧栏「活动日志」入口（TasksAudit 改名）、UsageFigure 常驻侧栏、Routines 设备时区默认。经 `console-src/scripts/stage.mjs` 重建 + rsync promote（排除 console-contract.json）；sw.js VERSION=FIX7-BENCHMARK-BATCH1-20261215、预缓存 41 assets 与真实产物对齐，node --check 通过。
+- **签章**：build_stamp 重签（69 文件，指纹 `a49c2a974a1a97a4210090b2069a39abddc4a42042fac093cf12a69f5b9c3c8b`，原 `c91807e6…`）；`api_contract=1`、`frontend_version=0.6.0-a3` 沿用。
+- **验证**：护栏 all --strict 五项 PASS；批1 回归测试见 FIX7 日志。候选报主线独立复核，授权前不合入整合分支。
+
 ### 2026-12-11 · Jarvis V1.0 封版收尾合线准备 · A+B 统一重建重签
 
 - **来源**：合线克隆 `YHD-s3-v1-closeout-merge`，分支 `jarvis-v1-closeout-merge`，基底整合分支 `jarvis-step2-wave4` HEAD `805cc43d`；依次合并 A 核心数据迁移包 `eba8a012`（快进）与 B 急停七项 `77484c4b`（Hughes 2026-12-11 20:08/20:09 PST 三项裁定），并提交 `docs/STRATEGY-MATRIX-POLICY.md`（R0–R3 口径定版，引擎未实现）。

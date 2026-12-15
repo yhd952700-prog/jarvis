@@ -982,8 +982,8 @@ components:
           title: Mood
           type: string
         name:
+          default: ''
           maxLength: 64
-          minLength: 1
           title: Name
           type: string
         personality:
@@ -1000,6 +1000,11 @@ components:
             type: string
           title: Routines
           type: array
+        sentence:
+          default: ''
+          maxLength: 500
+          title: Sentence
+          type: string
         shape:
           default: ''
           maxLength: 32
@@ -1017,8 +1022,6 @@ components:
             type: array
           - type: 'null'
           title: Tools
-      required:
-      - name
       title: BotCreateRequest
       type: object
     BotMemoryWriteRequest:

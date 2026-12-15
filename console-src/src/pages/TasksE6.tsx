@@ -82,7 +82,7 @@ export default function TasksE6(){
  const progress=steps.length?Math.round(doneSteps/steps.length*100):
   (detail?.task?.status||detail?.status)==="completed"?100:0;
  const detailTask=detail?.task||detail;
- return <section className="wb-page wb-page-tasks" data-page="TasksAudit"><h1>全部任务与审计</h1>
+ return <section className="wb-page wb-page-tasks" data-page="TasksAudit"><h1>活动日志</h1><p className="a3-sub">全部任务与审计记录都在这里：谁在什么时候做了什么。</p>
  <h2>任务统计（598）</h2>
  <p className="a3-sub" role="status">共 {items.length} 条任务{Object.keys(STATUS).map(s=>` · ${STATUS[s]} ${counts[s]||0}`).join("")}。</p>
  <div className="a3-row" aria-label="任务筛选与排序">
