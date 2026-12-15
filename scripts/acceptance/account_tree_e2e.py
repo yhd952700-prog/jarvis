@@ -2510,6 +2510,9 @@ def _parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
 
 
 def main(argv: Optional[List[str]] = None) -> int:
+    from src.common.stdio import ensure_utf8_streams
+
+    ensure_utf8_streams()
     args = _parse_args(argv)
     configure_harness(port_base=args.port_base, data_root=args.data_root)
     report = run()

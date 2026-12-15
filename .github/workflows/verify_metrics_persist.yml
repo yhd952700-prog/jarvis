@@ -12,7 +12,6 @@ jobs:
       contents: read
     env:
       METRICS_PERSIST: '1'
-      STAGING_DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -20,36 +19,42 @@ jobs:
           python-version: '3.12'
       - name: Validate staging secret
         shell: bash
+        env:
+          DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
         run: |
-          if [ -z "${STAGING_DATABASE_URL}" ]; then
+          if [ -z "${DATABASE_URL}" ]; then
             echo "STAGING_DATABASE_URL is not configured. Staging validation requires a real PostgreSQL URL."
             exit 1
           fi
-          echo "DATABASE_URL=${STAGING_DATABASE_URL}" >> "$GITHUB_ENV"
-          echo "Using STAGING_DATABASE_URL for staging validation."
+          # 只报「已配置」，绝不打印 URL 本身（含密码）。
+          echo "STAGING_DATABASE_URL is configured (value redacted)."
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
           if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
-          pip install sqlalchemy psycopg2-binary
+          # 驱动统一 psycopg v3，走 pyproject [postgres] extra 声明面，
+          # 不再裸装 psycopg2-binary（A4）。
+          pip install -e .[postgres]
       - name: Run verify script
         env:
-          DATABASE_URL: ${{ env.DATABASE_URL }}
+          DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
         run: |
           python -u scripts/verify_metrics_persist.py
       - name: Query persisted metrics
         if: success()
         env:
-          DATABASE_URL: ${{ env.DATABASE_URL }}
+          DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
         run: |
           python - <<'PY'
           import os
           db = os.environ['DATABASE_URL']
-          print(f"DATABASE_URL={db}")
+          # 脱敏：只报 scheme，绝不打印完整 URL（含密码）。
+          print("DATABASE_URL scheme:", db.split(':', 1)[0], "(credentials redacted)")
           if not db.startswith('postgres'):
-              raise SystemExit(f"Expected PostgreSQL DATABASE_URL, got: {db}")
-          import psycopg2
-          conn = psycopg2.connect(db)
+              raise SystemExit("Expected PostgreSQL DATABASE_URL (value redacted)")
+          import psycopg
+          # libpq 不认 SQLAlchemy 的 +psycopg 方言后缀，连接前剥掉。
+          conn = psycopg.connect(db.replace('postgresql+psycopg://', 'postgresql://', 1))
           cur = conn.cursor()
           cur.execute('SELECT COUNT(*) FROM provider_metric_samples;')
           print('COUNT:', cur.fetchone()[0])

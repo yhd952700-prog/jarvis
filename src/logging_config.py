@@ -40,6 +40,7 @@ import yaml
 from .common.atomic_write import atomic_write_text, exclusive_file_lock, read_text_with_retry
 from .common.env_compat import app_data_dir, get_env
 from .common.redaction import REDACTION_VERSION, redact_log_text
+from .common.stdio import ensure_utf8_streams  # noqa: F401  (re-export，旧调用点不变)
 
 #: Repo-root ``config/logging.yaml``. The installed build copies it into the
 #: user data directory and points ``JARVIS_LOG_CONFIG`` at that copy.
@@ -975,18 +976,3 @@ def resolve_log_config_path(default: Path | None = None) -> Path:
     if raw:
         return Path(raw).expanduser()
     return default or DEFAULT_LOG_CONFIG
-
-
-def ensure_utf8_streams() -> None:
-    """被重定向时按 UTF-8 写出，供「日志/诊断」跨工具读取。
-
-    交互式控制台保持系统编码（中文 Windows 的 cp936 控制台仍能正常显示中文）；
-    一旦 stdout/stderr 被重定向到文件（桌面壳的 ``desktop-gateway.log``、
-    运维把启动器输出存盘），就切成 UTF-8，避免中文被写成 cp936 后其它工具
-    按 UTF-8 解码得到替换字符。
-    """
-    for stream in (sys.stdout, sys.stderr):
-        if stream is None or stream.isatty():
-            continue
-        with contextlib.suppress(AttributeError, ValueError):
-            stream.reconfigure(encoding="utf-8", errors="backslashreplace")

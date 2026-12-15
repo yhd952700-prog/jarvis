@@ -67,7 +67,33 @@ def _persist_sqlite_sample(database_url: str) -> list[dict[str, object]]:
 
 
 def _is_postgres_url(database_url: str) -> bool:
-    return database_url.startswith("postgresql://") or database_url.startswith("postgres://")
+    return database_url.startswith(("postgresql://", "postgres://", "postgresql+psycopg://"))
+
+
+def _normalize_postgres_url(database_url: str) -> str:
+    """统一走 psycopg v3 驱动（A4）。
+
+    SQLAlchemy 的 ``postgresql://`` 默认方言是 psycopg2；全仓已统一
+    psycopg v3（pyproject [postgres] extra），故显式改写方言。
+    已带 ``+psycopg`` 的原样返回；其它 ``+driver`` 不擅自改写。
+    """
+    for prefix in ("postgresql://", "postgres://"):
+        if database_url.startswith(prefix):
+            return "postgresql+psycopg://" + database_url[len(prefix):]
+    return database_url
+
+
+def _redact_database_url(database_url: str) -> str:
+    """脱敏打印：只留 scheme/host/port/db 名，绝不带用户名密码。"""
+    parsed = urlparse(database_url)
+    if not parsed.scheme:
+        return "<redacted>"
+    host = parsed.hostname or ""
+    try:
+        port = f":{parsed.port}" if parsed.port else ""
+    except ValueError:
+        port = ""
+    return f"{parsed.scheme}://{host}{port}{parsed.path} (credentials redacted)"
 
 
 def _run_postgres_verification(database_url: str) -> list[dict[str, object]]:
@@ -84,7 +110,7 @@ def _run_postgres_verification(database_url: str) -> list[dict[str, object]]:
         "success_rate": 0.99,
     }
 
-    engine = create_engine(database_url)
+    engine = create_engine(_normalize_postgres_url(database_url))
     with engine.begin() as connection:
         connection.execute(
             text(
@@ -139,7 +165,7 @@ def main() -> int:
     else:
         rows = _persist_sqlite_sample(DATABASE_URL)
 
-    print(f"DATABASE_URL={DATABASE_URL}")
+    print(f"DATABASE_URL={_redact_database_url(DATABASE_URL)}")
     print(f"METRICS_PERSIST={METRICS_PERSIST}")
     print(f"persisted_rows={len(rows)}")
     for row in rows:

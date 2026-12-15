@@ -325,6 +325,16 @@ google = [
 migrations = [
     "alembic>=1.19.2",
 ]
+# PostgreSQL 驱动（**可选**）：全仓统一 psycopg v3，不再用 psycopg2。
+# 用途：scripts/verify_metrics_persist.py 的 staging Postgres 验证
+# （.github/workflows/verify_metrics_persist.yml 装 .[postgres]）。
+# 与 [dbos] extra 间接拉的 psycopg[binary] 是同一驱动、同一大版本，
+# 不再出现「dbos 用 v3、验证脚本用 psycopg2」两套驱动并存。
+# SQLAlchemy 的 postgresql:// 默认方言是 psycopg2，脚本里显式规范化为
+# postgresql+psycopg:// 走本驱动。默认 SQLite 部署不需要它。
+postgres = [
+    "psycopg[binary]>=3.2,<4.0",
+]
 # Redis 任务队列后端（**可选，默认关闭**）：默认 broker 是本地 SQLite
 # （src/tasks/sqlite_broker.py，不需要 Redis/Postgres）。只有显式设置
 # JARVIS_TASK_BROKER=redis 时才需要此 extra；未安装时 build_broker() 抛
