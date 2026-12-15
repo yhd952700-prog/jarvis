@@ -75,7 +75,12 @@ def test_verify_fails_when_component_removed(tmp_path):
 
 
 def test_fresh_generation_matches_committed(tmp_path):
-    """One fresh generation must be byte-identical (--check semantics)."""
+    """One fresh generation must be byte-identical (--check semantics).
+
+    cyclonedx-bom 不在 tests extra（CI SBOM job 单独 pip install
+    cyclonedx-bom==9.0.2 后跑本例）；本地缺包时如实 skip，不假红。
+    """
+    pytest.importorskip("cyclonedx_py")
     gen = _load_script()
     candidate = tmp_path / "sbom-cyclonedx.json"
     gen.generate(candidate)

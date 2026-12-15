@@ -26,7 +26,9 @@ def test_inventory_matches_lock_and_sbom():
         (ROOT / "compliance" / "LICENSE-INVENTORY.json").read_text(encoding="utf-8")
     )
     assert mod.check_drift(pins, sbom, committed) == []
-    assert committed["count"] == len(pins) == len(sbom)
+    # SBOM = 194 钉 + 7 native 组件（见 license_inventory.NATIVE_COMPONENTS）。
+    assert committed["count"] == len(pins)
+    assert len(sbom) == len(pins) + len(mod.NATIVE_COMPONENTS)
     # 未登记如实标 UNREGISTERED，不编造许可证
     for item in committed["items"]:
         if not item["registered"]:
@@ -40,7 +42,8 @@ def test_drift_detection():
     pins = {"fastapi": "0.1", "httpx": "0.2"}
     assert mod.check_drift(pins, {"fastapi": "0.1"}) != []  # SBOM 缺项
     assert mod.check_drift(pins, {"fastapi": "0.9", "httpx": "0.2"}) != []  # 版本漂移
-    assert mod.check_drift(pins, dict(pins)) == []
+    # SBOM 合成集须含 native 组件，否则按设计报缺项。
+    assert mod.check_drift(pins, {**pins, **mod.NATIVE_COMPONENTS}) == []
     stale = {"items": [{"name": "fastapi", "version": "0.1"}]}
     assert mod.check_drift(pins, dict(pins), stale) != []  # 清单过期
 

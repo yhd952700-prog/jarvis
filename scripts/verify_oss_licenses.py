@@ -107,7 +107,13 @@ def family(text: str) -> str:
 
 
 def lic_compatible(declared: str, actual: str) -> bool:
-    """族相同即视为兼容，例如 'Apache-2.0' 与 'Apache Software License'。"""
+    """族相同即视为兼容，例如 'Apache-2.0' 与 'Apache Software License'。
+
+    实测为双许可证（"BSD License OR Apache Software License"）时，
+    登记值命中任一半即兼容——选哪一半分发由登记册声明。
+    """
+    if " OR " in actual:
+        return any(lic_compatible(declared, part) for part in actual.split(" OR "))
     d, a = normalise(declared), normalise(actual)
     if not d or not a:
         return False
@@ -167,7 +173,10 @@ def _metadata_license(meta) -> str:
         return expr
     classifiers = [c for c in meta.get_all("Classifier") or [] if c.startswith("License ::")]
     if classifiers:
-        return classifiers[-1].split("::")[-1].strip()
+        # 双许可证包（如 python-dateutil: BSD + Apache）有多个 classifier；
+        # 只取最后一个会把登记的另一半误判成许可证变更。全部保留，兼容判定
+        # 按任一半命中（lic_compatible 拆 OR）。
+        return " OR ".join(c.split("::")[-1].strip() for c in classifiers)
     raw = (meta.get("License") or "").strip()
     if not raw or len(raw) > 80:  # 正文里塞整份许可证文本的包，无法机器判定
         return ""
@@ -271,6 +280,18 @@ def main() -> int:
 
     registered = {normalise_name(c.get("name") or ""): c for c in components if c.get("name")}
     strict = args.dist_path is not None
+    # 发行锁 requirements.txt 的钉版：--env 模式装的是 uv.lock/dev 环境，
+    # 版本与发行钉不一致时实测许可证可能 legitimately 不同（如 anthropic
+    # 发行钉 2.8.0 登记 Apache-2.0，uv.lock 1.17.0 实测 MIT）。非严格
+    # 模式下此类只告警；--dist-path 发布门禁仍判红。
+    shipping_pins: dict[str, str] = {}
+    req_file = REPO_ROOT / "requirements.txt"
+    if req_file.is_file():
+        for line in req_file.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if "==" in line and not line.startswith("#"):
+                pin_name, pin_version = line.split("==", 1)
+                shipping_pins[normalise_name(pin_name)] = pin_version.split(";")[0].strip()
 
     print(f"门禁输入：{source}")
     print(f"登记册：{registry}（{len(components)} 个组件）")
@@ -298,6 +319,14 @@ def main() -> int:
         is_allowed = actual_family in allow
 
         if not lic_compatible(declared, actual):
+            pin = shipping_pins.get(key)
+            if not strict and pin and pin != dist.version:
+                print(
+                    f"[WARN] {dist.name}: 环境版 {dist.version} 与发行钉 {pin} 不一致，"
+                    f"登记 {declared!r} vs 环境实测 {actual!r} 只告警"
+                    f"（发布门禁 --dist-path 仍判红）"
+                )
+                continue
             license_failures.append(
                 f"{dist.name}: 登记许可证 {declared!r} 与实测 {actual!r} 不一致 —— "
                 f"许可证可能已变更，请人工确认后更新登记册"

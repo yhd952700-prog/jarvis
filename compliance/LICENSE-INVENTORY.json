@@ -1,5 +1,5 @@
 {
-  "count": 189,
+  "count": 194,
   "items": [
     {
       "license": "Apache-2.0",
@@ -252,6 +252,20 @@
       "registered": true,
       "risk": "low",
       "version": "1.8.0"
+    },
+    {
+      "license": "Apache Software License",
+      "name": "google-auth",
+      "registered": true,
+      "risk": "low",
+      "version": "2.62.1"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "google-genai",
+      "registered": true,
+      "risk": "low",
+      "version": "3.0.0"
     },
     {
       "license": "Apache Software License",
@@ -765,6 +779,13 @@
       "version": "0.6.0"
     },
     {
+      "license": "UNREGISTERED",
+      "name": "pillow",
+      "registered": false,
+      "risk": "unknown",
+      "version": "13.0.0"
+    },
+    {
       "license": "MIT",
       "name": "platformdirs",
       "registered": true,
@@ -833,6 +854,20 @@
       "registered": true,
       "risk": "low",
       "version": "0.4.6"
+    },
+    {
+      "license": "BSD-2-Clause",
+      "name": "pyasn1",
+      "registered": true,
+      "risk": "low",
+      "version": "0.6.5"
+    },
+    {
+      "license": "BSD License",
+      "name": "pyasn1-modules",
+      "registered": true,
+      "risk": "low",
+      "version": "0.4.2"
     },
     {
       "license": "BSD-3-Clause",
@@ -1217,7 +1252,7 @@
       "name": "tenacity",
       "registered": true,
       "risk": "low",
-      "version": "9.2.1"
+      "version": "9.1.4"
     },
     {
       "license": "MIT",
@@ -1331,6 +1366,7 @@
   "unregistered": [
     "httpx2-jsfetch",
     "jeepney",
+    "pillow",
     "pyobjc-core",
     "pyobjc-framework-cocoa",
     "pyobjc-framework-quartz",

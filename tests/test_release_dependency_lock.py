@@ -206,8 +206,8 @@ def test_committed_sbom_contains_google_genai_at_lock_version():
         _normalize(c["name"]): c["version"] for c in data.get("components", [])
     }
     assert components["google-genai"] == _uv_lock_version("google-genai")
-    # SBOM = 发行锁 194 钉 + lxml native 组件 5 项（2026-12-12 LGPL
-    # 核实补入：libiconv/libxml2/libxslt/libexslt/zlib 静态链入 etree.pyd）。
+    # SBOM = 发行锁 194 钉 + native 组件 7 项（2026-12-12 LGPL 核实补入
+    # lxml 静态链入 5 项 + 2026-12-13 runtime cpython/bzip2）。
     expected = dict(_requirements_pins())
     expected.update({
         "libiconv": "1.17.1",
@@ -215,5 +215,7 @@ def test_committed_sbom_contains_google_genai_at_lock_version():
         "libxslt": "1.1.45",
         "libexslt": "0.8.25",
         "zlib": "1.3.2",
+        "cpython": "3.12.14",
+        "bzip2": "1.0.8",
     })
     assert components == expected

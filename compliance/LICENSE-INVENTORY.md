@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 189 项，未登记 12 项（标 UNREGISTERED，不编造许可证）。
+> 共 194 项，未登记 13 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -43,6 +43,8 @@
 | fastapi | 0.162.5 | MIT | low |
 | fastmcp-slim | 4.0.3 | Apache-2.0 | low |
 | frozenlist | 1.8.0 | Apache-2.0 | low |
+| google-auth | 2.62.1 | Apache Software License | low |
+| google-genai | 3.0.0 | Apache-2.0 | low |
 | googleapis-common-protos | 1.76.0 | Apache Software License | low |
 | greenlet | 3.5.6 | MIT AND PSF-2.0 | low |
 | griffelib | 2.4.1 | ISC | low |
@@ -116,6 +118,7 @@
 | ormsgpack | 1.13.1 | Apache-2.0 OR MIT | low |
 | packaging | 26.3 | Apache-2.0 OR BSD-2-Clause | low |
 | pathable | 0.6.0 | Apache Software License | low |
+| pillow | 13.0.0 | UNREGISTERED | unknown |
 | platformdirs | 4.14.5 | MIT | low |
 | pluggy | 1.7.0 | MIT License | low |
 | portalocker | 4.4.2 | BSD-3-Clause | low |
@@ -126,6 +129,8 @@
 | proxy-tools | 0.1.0 | MIT License | low |
 | psutil | 7.2.2 | BSD-3-Clause | low |
 | py-key-value-aio | 0.4.6 | Apache-2.0 | low |
+| pyasn1 | 0.6.5 | BSD-2-Clause | low |
+| pyasn1-modules | 0.4.2 | BSD License | low |
 | pycparser | 3.12 | BSD-3-Clause | low |
 | pycron | 3.3.0 | MIT | low |
 | pydantic | 2.14.3 | MIT | low |
@@ -180,7 +185,7 @@
 | structlog | 26.1.0 | MIT OR Apache-2.0 | low |
 | taskiq | 0.13.0 | MIT | low |
 | taskiq-dependencies | 1.5.7 | MIT | low |
-| tenacity | 9.2.1 | Apache Software License | low |
+| tenacity | 9.1.4 | Apache Software License | low |
 | tiktoken | 0.14.0 | MIT | low |
 | truststore | 0.10.5 | MIT | low |
 | typing-extensions | 4.16.0 | PSF-2.0 | low |

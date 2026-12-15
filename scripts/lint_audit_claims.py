@@ -331,6 +331,9 @@ RULES: List[dict] = [
             re.compile(r"未(实现|定义|建立|提供|支持|分配)"),
             re.compile(r"缺少|缺失"),
             re.compile(r"没有.{0,10}(框架|合规|数据保护|责任)"),
+            # 未来义务句不是肯定宣称：「正式对外发布前，应…进行法律审查」
+            # 说的是尚未审查；「已通过法律审查」不命中此式，仍触发。
+            re.compile(r"(应|须|需要|待|尚未|未|正式.{0,8}前).{0,48}法律审查"),
             re.compile(r"DISCOVERED", re.IGNORECASE),
             re.compile(r"HUMAN\s+DECISION", re.IGNORECASE),
             re.compile(r"Frozen|TBD", re.IGNORECASE),

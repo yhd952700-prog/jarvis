@@ -2,11 +2,12 @@
 """依赖许可证清单生成 + 漂移检查（E21，与 E26 SBOM 对齐）。
 
 三方对齐口径（与 scripts/generate_sbom.py 同一主锁源）：
-- 主锁源 requirements.txt（uv pip compile 锁定，189 pin）：清单逐项来自它；
+- 主锁源 requirements.txt（uv pip compile 锁定，194 pin）：清单逐项来自它；
 - 许可证登记 oss-registry.yaml：按分发名查 license/risk，未登记标
   ``UNREGISTERED``（不编造许可证）；
-- SBOM docs/compliance/sbom-cyclonedx.json：组件集必须与清单一致，
-  不一致即漂移（--check exit 1）。
+- SBOM docs/compliance/sbom-cyclonedx.json：组件集 = 清单 + 7 个 native
+  组件（generate_sbom.py NATIVE_COMPONENTS：lxml 静态链入 5 + runtime
+  cpython/bzip2），多/少/版本不符即漂移（--check exit 1）。
 
 用法（仓库根）：
     python scripts/license_inventory.py           # 生成 compliance/LICENSE-INVENTORY.{md,json}
@@ -32,6 +33,18 @@ OUT_MD = REPO_ROOT / "compliance" / "LICENSE-INVENTORY.md"
 OUT_JSON = REPO_ROOT / "compliance" / "LICENSE-INVENTORY.json"
 
 _PIN = re.compile(r"^([A-Za-z0-9_.\-]+)==([^\s;]+)")
+
+#: SBOM 中不来自 requirements 钉的 native 组件（与 generate_sbom.py
+#: NATIVE_COMPONENTS 同表同版；改那边必须同步这里，漂移检查会红）。
+NATIVE_COMPONENTS = {
+    "libiconv": "1.17.1",
+    "libxml2": "2.11.9",
+    "libxslt": "1.1.45",
+    "libexslt": "0.8.25",
+    "zlib": "1.3.2",
+    "cpython": "3.12.14",
+    "bzip2": "1.0.8",
+}
 
 
 def _norm(name: str) -> str:
@@ -132,8 +145,15 @@ def check_drift(
     drift: list[str] = []
     for name in sorted(set(pins) - set(sbom)):
         drift.append(f"锁定依赖 {name}=={pins[name]} 不在 SBOM")
-    for name in sorted(set(sbom) - set(pins)):
+    for name in sorted(set(sbom) - set(pins) - set(NATIVE_COMPONENTS)):
         drift.append(f"SBOM 组件 {name}=={sbom[name]} 不在锁定依赖")
+    for name in sorted(set(NATIVE_COMPONENTS) - set(sbom)):
+        drift.append(f"native 组件 {name}=={NATIVE_COMPONENTS[name]} 不在 SBOM")
+    for name in sorted(set(NATIVE_COMPONENTS) & set(sbom)):
+        if NATIVE_COMPONENTS[name] != sbom[name]:
+            drift.append(
+                f"native 版本漂移 {name}: 登记 {NATIVE_COMPONENTS[name]} vs SBOM {sbom[name]}"
+            )
     for name in sorted(set(pins) & set(sbom)):
         if pins[name] != sbom[name]:
             drift.append(f"版本漂移 {name}: 锁定 {pins[name]} vs SBOM {sbom[name]}")
@@ -163,7 +183,7 @@ def main(argv: list[str] | None = None) -> int:
                 print(" -", line)
             return 1
         print(
-            f"清单一致：{len(pins)} 项锁定依赖 = SBOM 组件 = 清单文件；"
+            f"清单一致：{len(pins)} 项锁定依赖 + {len(NATIVE_COMPONENTS)} native = SBOM 组件，清单文件一致；"
             f"未登记 {len(inventory['unregistered'])} 项"
         )
         return 0

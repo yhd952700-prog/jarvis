@@ -14,6 +14,10 @@ from typing import Any, Dict
 
 import pytest
 
+# playwright 在 deploy-closure extra，不在 tests extra；缺包环境如实
+# skip（产品侧缺包时浏览器工具报不可用，另有诚实面断言覆盖）。
+pytest.importorskip("playwright")
+
 from src.ai.tools.browser_tools import (
     BrowserSession,
     browser_click,
