@@ -33,6 +33,9 @@ scrape_configs:
   # (src/gateway/observability.py); `/metrics` does not exist and 404s.
   - job_name: 'jarvis-ai-os'
     metrics_path: '/v1/metrics/prometheus'
+    authorization:
+      type: Bearer
+      credentials_file: /etc/prometheus/metrics_token
     scrape_interval: 10s
     static_configs:
       - targets: ['host.docker.internal:8010']

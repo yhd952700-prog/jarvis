@@ -601,6 +601,7 @@ def write_env(tmp: Path, password: str) -> Path:
         # other deployment (and ignore --host-port).
         "JARVIS_HOST_PORT=%d" % HOST_PORT,
         "JARVIS_NGINX_HOST_PORT=%d" % (HOST_PORT + 1),
+        "JARVIS_METRICS_TOKEN=%s" % secrets.token_urlsafe(32),
     ]
     env_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return env_file

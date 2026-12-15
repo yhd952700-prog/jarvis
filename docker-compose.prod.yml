@@ -69,6 +69,10 @@ services:
       # 整条审计哈希链归零。改指到卷内、且已 chown app:app 的 /app/data。
       # Rollback: 删掉这一行即回到默认行为。
       - AUDIT_DB_PATH=/app/data/audit_store.db
+      # Prometheus scrape token for /v1/metrics/prometheus. Unset/empty keeps
+      # the endpoint fail-closed (403); set a long random value and put the
+      # same value in the Prometheus credentials file to enable scraping.
+      - JARVIS_METRICS_TOKEN=${JARVIS_METRICS_TOKEN:-}
       # JWT 吊销黑名单（SQLite，重启/多 worker 共享）。默认路径是
       # <bundle_root>/.jarvis_jwt_revocation.db（容器内 /app/.jarvis_jwt_revocation.db），
       # 既不在唯一卷 jarvis_data:/app/data 内，也不一定可写（USER app）——

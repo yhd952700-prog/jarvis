@@ -10,6 +10,9 @@ services:
       - "9090:9090"
     volumes:
       - ./configs/observability/prometheus.yml:/etc/prometheus/prometheus.yml
+      # Scrape token file: contents must equal JARVIS_METRICS_TOKEN on the
+      # api service. Keep it 0600 and out of git (see .env.example).
+      - ${JARVIS_METRICS_TOKEN_FILE:-./.metrics_token}:/etc/prometheus/metrics_token:ro
       - ./configs/observability/rules:/etc/prometheus/rules
       - prometheus_data:/prometheus
     command:

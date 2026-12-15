@@ -128,9 +128,17 @@ def http_json(url: str, timeout: float = 10.0) -> Tuple[bool, Any, str]:
         return False, None, "%s: %s" % (type(exc).__name__, exc)
 
 
-def http_text(url: str, timeout: float = 10.0) -> Tuple[bool, str, str]:
+def metrics_headers() -> Dict[str, str]:
+    """Bearer header for /v1/metrics/prometheus (token mandatory, 403 else)."""
+    token = (os.environ.get("JARVIS_METRICS_TOKEN") or "").strip()
+    return {"Authorization": "Bearer " + token} if token else {}
+
+
+def http_text(url: str, timeout: float = 10.0,
+              headers: Optional[Dict[str, str]] = None) -> Tuple[bool, str, str]:
     try:
-        with urllib.request.urlopen(url, timeout=timeout) as resp:
+        req = urllib.request.Request(url, headers=headers or {})
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
             raw = resp.read().decode("utf-8", "replace")
         return True, raw, "HTTP %s" % resp.status
     except urllib.error.HTTPError as exc:
@@ -216,7 +224,7 @@ class Report:
 def scrape_metric_names(app_url: str) -> Tuple[bool, Dict[str, int], str]:
     """Metric family names present in the live Prometheus exposition."""
     url = app_url.rstrip("/") + "/v1/metrics/prometheus"
-    ok, text, note = http_text(url)
+    ok, text, note = http_text(url, headers=metrics_headers())
     if not ok:
         return False, {}, "%s -> %s" % (url, note)
     if not text.strip():
@@ -377,6 +385,13 @@ def launch_native(bin_dir: str, prom_url: str, am_url: str) -> List[subprocess.P
         raise SystemExit("BLOCKER: missing binaries: %s" % ", ".join(missing))
 
     workdir = tempfile.mkdtemp(prefix="obsloop_")
+    # prometheus.local.yml reads the scrape token from ./metrics_token
+    # (authorization.credentials_file); write the same token we present.
+    token = (os.environ.get("JARVIS_METRICS_TOKEN") or "").strip()
+    token_path = os.path.join(workdir, "metrics_token")
+    with open(token_path, "w", encoding="utf-8") as fh:
+        fh.write(token + "\n")
+    os.chmod(token_path, 0o600)
     shutil.copy(LOCAL_PROM_CFG, os.path.join(workdir, "prometheus.yml"))
     shutil.copy(DEFAULT_RULES, os.path.join(workdir, "alert_rules.yml"))
     shutil.copy(LOCAL_AM_CFG, os.path.join(workdir, "alertmanager.yml"))
@@ -414,6 +429,14 @@ def run_compose() -> bool:
             "BLOCKER: no Docker daemon reachable (`docker info` failed). The "
             "compose stack cannot be started on this host; use --mode local or "
             "--mode external.")
+    # infra/observability/docker-compose.yml mounts ./.metrics_token as the
+    # Prometheus credentials file; materialise it (0600, gitignored) first --
+    # a missing bind source would be created as a directory by Docker.
+    token = (os.environ.get("JARVIS_METRICS_TOKEN") or "").strip()
+    token_path = os.path.join(os.path.dirname(COMPOSE_FILE), ".metrics_token")
+    with open(token_path, "w", encoding="utf-8") as fh:
+        fh.write(token + "\n")
+    os.chmod(token_path, 0o600)
     up = subprocess.run(["docker", "compose", "-f", COMPOSE_FILE, "up", "-d"],
                         cwd=REPO_ROOT)
     return up.returncode == 0

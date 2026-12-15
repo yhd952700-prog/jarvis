@@ -42,6 +42,7 @@ services:
     volumes:
       - ../../configs/observability/alert_rules.yml:/etc/prometheus/rules/alert_rules.yml:ro
       - ./prometheus.docker.yml:/etc/prometheus/prometheus.yml:ro
+      - ./.metrics_token:/etc/prometheus/metrics_token:ro
       - prometheus_loop_data:/prometheus
     command:
       - '--config.file=/etc/prometheus/prometheus.yml'

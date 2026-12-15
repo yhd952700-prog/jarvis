@@ -63,6 +63,9 @@ scrape_configs:
   # 不是配置错误。docker-compose.prod.yml 未设置该变量，故默认导出。
   - job_name: 'jarvis-ai-os'
     metrics_path: '/v1/metrics/prometheus'
+    authorization:
+      type: Bearer
+      credentials_file: /etc/prometheus/metrics_token
     static_configs:
       - targets: ['api:8080']
         labels:

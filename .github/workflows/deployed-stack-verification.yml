@@ -40,14 +40,27 @@ jobs:
       # test must already answer before the compose stack comes up. Loopback
       # only: nothing here publishes to the runner's external interface.
       - name: Start the gateway under test (loopback only)
+        env:
+          # A2: without AUDIT_DB_PATH the gateway runs with no audit chain
+          # (AuditStore refuses the frozen default) and no fence; point both
+          # at a throwaway temp dir and require the fence (fail-closed).
+          AUDIT_DB_PATH: /tmp/jarvis-obs-audit/audit_store.db
+          AUDIT_DB_BACKUP_PATH: /tmp/jarvis-obs-audit/audit_store.db.backup
+          JARVIS_EXECUTOR_FENCE: "on"
+          JARVIS_REQUIRE_EXECUTOR_FENCE: "1"
+          # A3: /v1/metrics/prometheus requires this bearer token (403
+          # otherwise). CI-only value, loopback gateway, not a real secret.
+          JARVIS_METRICS_TOKEN: ci-observability-scrape-token
         run: |
+          mkdir -p /tmp/jarvis-obs-audit
           python -m uvicorn src.gateway.main:app --host 127.0.0.1 --port 8010 --log-level warning &
           echo $! > /tmp/gw.pid
           for i in $(seq 1 90); do
             if curl -fsS http://127.0.0.1:8010/v1/health >/dev/null 2>&1; then break; fi
             sleep 1
           done
-          curl -fsS http://127.0.0.1:8010/v1/metrics/prometheus >/dev/null \
+          curl -fsS -H "Authorization: Bearer ci-observability-scrape-token" \
+              http://127.0.0.1:8010/v1/metrics/prometheus | grep -q "^# HELP" \
             || { echo "::error ::gateway did not export metrics on :8010"; exit 1; }
 
       # --mode docker starts the Prometheus/Alertmanager stack itself, forces a
@@ -55,6 +68,10 @@ jobs:
       # acknowledged. Exit 2 = blocked environment, exit 1 = broken loop: both
       # are non-zero on purpose.
       - name: Verify the closed loop
+        env:
+          # Same scrape token: the script presents it directly and writes it
+          # to the credentials file Prometheus mounts.
+          JARVIS_METRICS_TOKEN: ci-observability-scrape-token
         run: python scripts/verify_observability_loop.py --mode docker
 
       - name: Stop the gateway
