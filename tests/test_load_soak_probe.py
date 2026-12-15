@@ -14,7 +14,10 @@ import sys
 import pytest
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-VENV_PYTHON = os.path.join(REPO, "..", "venv-v6", "bin", "python")
+# 历史布局 venv-v6 在整合/验收树不存在；用当前解释器（跑测试的
+# venv）启动网关才是真实链路，写死不存在的路径只会 FileNotFound。
+_LEGACY_VENV_PYTHON = os.path.join(REPO, "..", "venv-v6", "bin", "python")
+VENV_PYTHON = _LEGACY_VENV_PYTHON if os.path.exists(_LEGACY_VENV_PYTHON) else sys.executable
 
 
 @pytest.mark.slow

@@ -865,16 +865,19 @@ class TestCalculatorTool:
 class TestWebResearchTool:
     """WebResearchTool replaced the retired fake SearchTool (2026-11-12,
     0.4.6 C group): SearchTool returned canned dictionary paragraphs, so it
-    was deleted. The replacement does real live research and, with live
-    research disabled by default, fails honestly instead of inventing
-    results. These tests pin that contract (no network needed)."""
+    was deleted. The replacement does real live research (on by
+    default since acceptance D4) and, when explicitly disabled, fails
+    honestly instead of inventing results. These tests pin that
+    contract (no network needed)."""
 
     def test_tool_identity(self):
         tool = WebResearchTool()
         assert tool.name == "web_search"
 
     def test_disabled_research_is_an_honest_failure(self, monkeypatch):
-        monkeypatch.delenv("JARVIS_WEB_RESEARCH", raising=False)
+        # D4 后默认开启；"关闭"必须显式关（环境变量强制关），
+        # 关掉后工具诚实失败、绝不编造结果。
+        monkeypatch.setenv("JARVIS_WEB_RESEARCH", "0")
         tool = WebResearchTool()
         result = tool.execute(query="python")
         assert not result.ok

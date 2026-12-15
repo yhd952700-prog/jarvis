@@ -219,9 +219,26 @@ def test_read_with_unknown_origin_is_not_blocked(client):
 # ==================== 生产调试面收敛 ====================
 
 
-def _production_app(monkeypatch, tmp_path):
+def _production_env(monkeypatch):
+    """production 共同前提：持久 JWT 签名密钥。
+
+    生产 fail-closed：无 JARVIS_JWT_SECRET 时 get_jwt_handler() 拒绝
+    用临时密钥启动（SecretBackendUnavailable）。真实安装版由
+    app.env 提供该密钥；测试此前没设，单跑靠进程里残留的 handler
+    侥幸过，分片里 handler 被 conftest 复位后启动即抛（7 例）。
+    这里显式设测试密钥并复位单例，让它按 production 路径重建；
+    monkeypatch 会在用例后恢复旧 handler。
+    """
     monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("JARVIS_JWT_SECRET", "loopback-host-guard-test-secret")
     monkeypatch.delenv("JARVIS_CORS_ALLOW_ORIGINS", raising=False)
+    import src.security.jwt_handler as jwt_module
+
+    monkeypatch.setattr(jwt_module, "_default_handler", None)
+
+
+def _production_app(monkeypatch, tmp_path):
+    _production_env(monkeypatch)
     import src.kernels.identity as identity_module
 
     monkeypatch.setattr(identity_module, "_global_manager", None)
@@ -258,8 +275,7 @@ def test_development_docs_are_still_available(client):
 
 def _production_loopback_app(monkeypatch, tmp_path):
     """production + 本次监听端口 8137（模拟安装版随机端口）。"""
-    monkeypatch.setenv("APP_ENV", "production")
-    monkeypatch.delenv("JARVIS_CORS_ALLOW_ORIGINS", raising=False)
+    _production_env(monkeypatch)
     monkeypatch.delenv("PORT", raising=False)
     monkeypatch.setenv("JARVIS_LISTEN_PORT", "8137")
     monkeypatch.setenv("JARVIS_HUMAN_IDENTITIES_BACKEND", "file")
@@ -381,8 +397,7 @@ def test_production_same_origin_loopback_allowed_despite_env_port_mismatch(
 
 def _production_lan_app(monkeypatch, tmp_path, host="0.0.0.0"):
     """production + 显式对外绑定 + 本次监听端口 8137（模拟手机/局域网访问）。"""
-    monkeypatch.setenv("APP_ENV", "production")
-    monkeypatch.delenv("JARVIS_CORS_ALLOW_ORIGINS", raising=False)
+    _production_env(monkeypatch)
     monkeypatch.delenv("PORT", raising=False)
     monkeypatch.setenv("JARVIS_LISTEN_HOST", host)
     monkeypatch.setenv("JARVIS_LISTEN_PORT", "8137")

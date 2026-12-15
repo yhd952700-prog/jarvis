@@ -20,12 +20,18 @@ class TestMultiAgentCoordination:
     """Test coordination of 3+ different agent types."""
     
     @pytest.fixture(autouse=True)
-    def setup_provider(self):
-        """Set up provider for tests."""
-        os.environ["AI_PROVIDER_TYPE"] = "openai"
-        os.environ["AI_PROVIDER_KEY"] = "[REDACTED]"
-        os.environ["AI_PROVIDER_MODEL"] = "gpt-4"
-        os.environ["AI_PROVIDER_NAME"] = "test-employee"
+    def setup_provider(self, monkeypatch):
+        """Set up provider for tests.
+
+        必须用 monkeypatch：此前直接写 os.environ 且不清理，
+        AI_PROVIDER_*=openai/gpt-4 泄漏给后续用例，chat 网关用例
+        因此拿到真实 OpenAI provider 联网失败（acceptance2
+        test_chat_gateway 3 例顺序污染根因）。
+        """
+        monkeypatch.setenv("AI_PROVIDER_TYPE", "openai")
+        monkeypatch.setenv("AI_PROVIDER_KEY", "[REDACTED]")
+        monkeypatch.setenv("AI_PROVIDER_MODEL", "gpt-4")
+        monkeypatch.setenv("AI_PROVIDER_NAME", "test-employee")
         yield
         # Cleanup after test
         from src.ai.providers import reset_provider

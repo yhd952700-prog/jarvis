@@ -39,7 +39,12 @@ import urllib.error
 import urllib.request
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DEFAULT_PYTHON = os.path.join(REPO, "..", "venv-v6", "bin", "python")
+_LEGACY_VENV_PYTHON = os.path.join(REPO, "..", "venv-v6", "bin", "python")
+# venv-v6 是旧布局；不存在时用当前解释器，避免默认调用直接
+# FileNotFound（acceptance2 load soak 实发）。
+DEFAULT_PYTHON = (
+    _LEGACY_VENV_PYTHON if os.path.exists(_LEGACY_VENV_PYTHON) else sys.executable
+)
 
 QUOTA_MARKERS = ("Errno 122", "disk I/O error", "disk full", "No space left")
 

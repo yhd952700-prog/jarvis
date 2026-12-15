@@ -9,6 +9,7 @@ from __future__ import annotations
 
 
 import json
+import time
 
 import pytest
 from fastapi.testclient import TestClient
@@ -610,7 +611,17 @@ class TestProtectedRouters:
 
     def test_public_endpoints_stay_public(self, client):
         for path in self.PUBLIC:
-            assert client.get(path).status_code == 200, path
+            resp = client.get(path)
+            # /v1/ready 在负载下可按设计返回 503 PROBE_BUSY（探针
+            # 2s 预算，Retry-After: 1）——那是"免鉴权但忙"，不是
+            # 被鉴权拦。按其语义有界重试至 200；若变成 401 或
+            # 持续非 200 仍判红，不屏蔽真实未就绪。
+            for _ in range(10):
+                if resp.status_code != 503:
+                    break
+                time.sleep(1)
+                resp = client.get(path)
+            assert resp.status_code == 200, (path, resp.status_code, resp.text)
 
     def test_protected_endpoints_are_401_without_a_token(self, client):
         for path in self.PROTECTED:

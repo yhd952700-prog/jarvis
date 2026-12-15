@@ -228,19 +228,23 @@ class TestLiveSearch:
 
 # ------------------------------------------------------------------- switches
 class TestConfiguration:
-    def test_default_is_off(self, monkeypatch, tmp_path):
+    def test_default_is_on(self, monkeypatch, tmp_path):
+        # 验收 D4 口径：只读联网检索默认开启（缺失偏好文件按开启），
+        # 只有用户明确关掉或环境变量强制关才关。
         monkeypatch.delenv(wr.ENABLE_ENV, raising=False)
         monkeypatch.setenv(wr.SETTINGS_FILE_ENV, str(tmp_path / "privacy.json"))
-        assert wr.enabled() is False
+        assert wr.enabled() is True
+        assert wr.stored_research_enabled() is True
 
     def test_ui_choice_is_persisted_and_respected(self, monkeypatch, tmp_path):
         monkeypatch.delenv(wr.ENABLE_ENV, raising=False)
         monkeypatch.setenv(wr.SETTINGS_FILE_ENV, str(tmp_path / "privacy.json"))
-        assert wr.enabled() is False
-        wr.set_research_enabled(True)
         assert wr.enabled() is True
         wr.set_research_enabled(False)
         assert wr.enabled() is False
+        assert wr.stored_research_enabled() is False
+        wr.set_research_enabled(True)
+        assert wr.enabled() is True
 
     def test_explicit_env_wins_over_ui_choice(self, monkeypatch, tmp_path):
         monkeypatch.setenv(wr.SETTINGS_FILE_ENV, str(tmp_path / "privacy.json"))

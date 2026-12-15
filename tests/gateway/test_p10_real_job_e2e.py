@@ -88,12 +88,20 @@ def _isolate():
 def client(_isolate):
     app = get_app()
     with TestClient(app) as c:
-        yield c, _auth_headers()
+        yield c
 
 
-def test_real_goal_writes_real_file_and_surfaces_artifact(client):
+@pytest.fixture()
+def headers(client):
+    # 逐用例现铸令牌：conftest 的 autouse JWT 复位会在撤销库父目录
+    # 被 retention 删除时换掉签名密钥，module 级预铸令牌随即 401
+    # （acceptance2 分片实发）。现铸走同一签发路径，仍是真实令牌。
+    return _auth_headers()
+
+
+def test_real_goal_writes_real_file_and_surfaces_artifact(client, headers):
     """真实目标 -> 真实落盘 -> 产物进入 artifacts -> 读取面能读到同一文件。"""
-    c, headers = client
+    c = client
 
     r = c.post(
         "/v1/goals",
@@ -132,9 +140,9 @@ def test_real_goal_writes_real_file_and_surfaces_artifact(client):
     assert r2.json()["content"] == EXPECTED_CONTENT, r2.json()
 
 
-def test_real_goal_writes_audit_trail(client):
+def test_real_goal_writes_audit_trail(client, headers):
     """目标完成后，审计链里存在以该目标 correlation_id 为索引的真实审计行。"""
-    c, headers = client
+    c = client
 
     r = c.post(
         "/v1/goals",
@@ -154,6 +162,6 @@ def test_real_goal_writes_audit_trail(client):
 
 def test_goal_requires_auth(client):
     """未带令牌 -> 401（真实鉴权闸门，而非装饰性）。"""
-    c, _headers = client
+    c = client
     r = c.post("/v1/goals", json={"natural_language": GOAL, "scope": "L1"})
     assert r.status_code == 401, r.text
