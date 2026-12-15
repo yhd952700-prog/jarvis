@@ -1,4 +1,10 @@
 # Docker Compose for Jarvis AI OS Observability Stack
+#
+# 安全护栏（AUDIT2 A2-01）：全部宿主端口只绑 127.0.0.1（监控面不对局域网/
+# 公网敞开；需要远程看 Grafana 时走 SSH 隧道/反代并自行加鉴权）；
+# Grafana 管理员密码必填、无默认值；node-exporter/cAdvisor（宿主高权限挂载）
+# 与 Phoenix（Elastic-2.0、镜像须钉版）默认不启，分别用
+# --profile host-metrics / --profile phoenix 显式打开。
 version: '3.8'
 
 services:
@@ -7,7 +13,7 @@ services:
     image: prom/prometheus:v2.47.0
     container_name: jarvis-prometheus
     ports:
-      - "9090:9090"
+      - "127.0.0.1:9090:9090"
     volumes:
       - ./configs/observability/prometheus.yml:/etc/prometheus/prometheus.yml
       - ./configs/observability/rules:/etc/prometheus/rules
@@ -17,7 +23,6 @@ services:
       - '--storage.tsdb.path=/prometheus'
       - '--web.console.libraries=/usr/share/prometheus/console_libraries'
       - '--web.console.templates=/usr/share/prometheus/consoles'
-      - '--web.enable-lifecycle'
     restart: unless-stopped
     networks:
       - observability
@@ -27,7 +32,7 @@ services:
     image: prom/alertmanager:v0.26.0
     container_name: jarvis-alertmanager
     ports:
-      - "9093:9093"
+      - "127.0.0.1:9093:9093"
     volumes:
       - ./configs/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml
       - alertmanager_data:/alertmanager
@@ -43,13 +48,13 @@ services:
     image: grafana/grafana:10.1.0
     container_name: jarvis-grafana
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     volumes:
       - ./configs/grafana/dashboards:/etc/grafana/provisioning/dashboards
       - grafana_data:/var/lib/grafana
     environment:
       - GF_SECURITY_ADMIN_USER=admin
-      - GF_SECURITY_ADMIN_PASSWORD=admin
+      - "GF_SECURITY_ADMIN_PASSWORD=${GF_SECURITY_ADMIN_PASSWORD:?GF_SECURITY_ADMIN_PASSWORD must be set (no default)}"
       - GF_USERS_ALLOW_SIGN_UP=false
       - GF_INSTALL_PLUGINS=grafana-piechart-panel
     restart: unless-stopped
@@ -63,9 +68,9 @@ services:
     image: otel/opentelemetry-collector-contrib:0.88.0
     container_name: jarvis-otel-collector
     ports:
-      - "4318:4318"  # OTLP gRPC (alt port; 4317 host-reserved)
-      - "4319:4318"  # OTLP HTTP
-      - "8889:8889"  # Prometheus metrics
+      - "127.0.0.1:4317:4317"  # OTLP gRPC
+      - "127.0.0.1:4318:4318"  # OTLP HTTP
+      - "127.0.0.1:8889:8889"  # Prometheus metrics
     volumes:
       - ./configs/observability/otel-collector.yml:/etc/otel-collector-config.yml
     command:
@@ -79,8 +84,7 @@ services:
     image: grafana/tempo:2.3.0
     container_name: jarvis-tempo
     ports:
-      - "3200:3200"  # Tempo HTTP
-      - "4317:4317"  # OTLP gRPC (if needed)
+      - "127.0.0.1:3200:3200"  # Tempo HTTP
     volumes:
       - ./configs/observability/tempo.yaml:/etc/tempo.yaml
       - tempo_data:/var/tempo
@@ -95,7 +99,7 @@ services:
     image: grafana/loki:2.9.0
     container_name: jarvis-loki
     ports:
-      - "3100:3100"
+      - "127.0.0.1:3100:3100"
     volumes:
       - ./configs/observability/loki.yml:/etc/loki/local-config.yaml
       - loki_data:/loki
@@ -122,10 +126,11 @@ services:
 
   # Node Exporter - System metrics
   node-exporter:
+    profiles: ["host-metrics"]
     image: prom/node-exporter:v1.6.1
     container_name: jarvis-node-exporter
     ports:
-      - "9100:9100"
+      - "127.0.0.1:9100:9100"
     volumes:
       - /proc:/host/proc:ro
       - /sys:/host/sys:ro
@@ -140,10 +145,11 @@ services:
 
   # cAdvisor - Container metrics
   cadvisor:
+    profiles: ["host-metrics"]
     image: gcr.io/cadvisor/cadvisor:v0.47.0
     container_name: jarvis-cadvisor
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     volumes:
       - /:/rootfs:ro
       - /var/run:/var/run:ro
@@ -156,10 +162,14 @@ services:
 
   # Phoenix - LLM Observability & Evaluation
   phoenix:
-    image: arizephoenix/phoenix:latest
+    profiles: ["phoenix"]
+    # 钉版必填：启用 phoenix profile 前把 PHOENIX_IMAGE_TAG 设为已核实的
+    # 固定 tag（不用 :latest）；未设时 tag 为 pinned-tag-required，拉取必然
+    # 失败（fail-closed），不会悄悄跑未钉版镜像。
+    image: arizephoenix/phoenix:${PHOENIX_IMAGE_TAG:-pinned-tag-required}
     container_name: jarvis-phoenix
     ports:
-      - "6006:6006"  # Phoenix UI
+      - "127.0.0.1:6006:6006"  # Phoenix UI
     volumes:
       - phoenix_data:/data
     environment:

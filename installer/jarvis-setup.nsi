@@ -16,7 +16,9 @@
 ; 模型 Key：安装器不含任何 Key，用户在首次向导里自己填。
 ;
 ; 加固（v1.0，2026-12-06）：注册表旧 InstallDir 不再由 InstallDirRegKey 盲目沿用，
-; .onInit 手动校验（三件齐全才沿用）；.onVerifyInstDir 拦截 D:\JarvisData；
+; .onInit 手动校验（三件齐全才沿用）；.onVerifyInstDir 拦截数据目录/盘根/
+; 系统目录等危险安装目录（AUDIT2 A2-04 护栏）；卸载递归删目录前先校验
+; 目录内确有 Jarvis 标志文件，缺失即中止、不删任何文件；
 ; 解压后按 diagnostics.py _INSTALL_REQUIRED_ENTRIES 逐项核对，缺失即中止。
 ; 本文件除顶端 !define VERSION 外不再有任何写死的版本号：其余版本字串
 ; （Name/OutFile/VI*/图标路径/解压路径/注册表）全部用 ${VERSION} 派生。
@@ -65,6 +67,73 @@ VIAddVersionKey "FileVersion" "${VERSION}.0"
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "SimpChinese"
 
+; ---- 目录护栏宏（AUDIT2 A2-04）----
+; 背景：卸载是 RMDir /r "$INSTDIR" 递归删整树。若安装时误选盘根/系统
+; 目录/数据目录/用户目录根，卸载即删整树。安装侧 .onVerifyInstDir 与
+; 卸载侧共用下面两个宏拦截；卸载侧另加标志文件校验（见 Uninstall 段）。
+; 不改变双安装器分工与证书方案，只加护栏。
+Var JarvisGuardDir
+
+!macro JarvisRejectDirExact DIR MSG
+  ${If} $JarvisGuardDir == "${DIR}"
+    MessageBox MB_ICONSTOP "${MSG}"
+    Abort
+  ${EndIf}
+!macroend
+
+!macro JarvisRejectDirUnder DIR MSG
+  ; 拦截 DIR 本身及其子目录（下一字符须为 \ 或串尾，避免误伤同前缀兄弟目录）
+  StrLen $R1 "${DIR}"
+  StrCpy $R0 $JarvisGuardDir $R1
+  ${If} $R0 == "${DIR}"
+    StrCpy $R2 $JarvisGuardDir 1 $R1
+    ${If} $R2 == ""
+    ${OrIf} $R2 == "\"
+      MessageBox MB_ICONSTOP "${MSG}"
+      Abort
+    ${EndIf}
+  ${EndIf}
+!macroend
+
+!macro JarvisGuardInstDir MSG
+  ; 在副本上校验，不改写 $INSTDIR 本身（目录页打字时 .onVerifyInstDir
+  ; 会反复触发）。去掉尾部反斜杠（盘根 "D:\" 长度 3 不动），使精确
+  ; 匹配不被尾斜杠绕过。
+  StrCpy $JarvisGuardDir $INSTDIR
+  StrLen $R1 $JarvisGuardDir
+  ${If} $R1 > 3
+    StrCpy $R2 $JarvisGuardDir 1 -1
+    ${If} $R2 == "\"
+      IntOp $R1 $R1 - 1
+      StrCpy $JarvisGuardDir $JarvisGuardDir $R1
+    ${EndIf}
+  ${EndIf}
+  ; 盘根/过短路径与非盘符路径（相对路径、UNC）一律拒绝
+  StrLen $R1 $JarvisGuardDir
+  ${If} $R1 <= 3
+    MessageBox MB_ICONSTOP "${MSG}"
+    Abort
+  ${EndIf}
+  StrCpy $R2 $JarvisGuardDir 1 1
+  ${If} $R2 != ":"
+    MessageBox MB_ICONSTOP "${MSG}"
+    Abort
+  ${EndIf}
+  ; 数据目录与系统树：本身及子目录都拒绝
+  !insertmacro JarvisRejectDirUnder "D:\JarvisData" "${MSG}"
+  !insertmacro JarvisRejectDirUnder "$WINDIR" "${MSG}"
+  !insertmacro JarvisRejectDirUnder "$SYSDIR" "${MSG}"
+  ; 以下目录根精确拒绝（其子目录如 Program Files\Jarvis 是合法安装位置）
+  !insertmacro JarvisRejectDirExact "$PROGRAMFILES" "${MSG}"
+  !insertmacro JarvisRejectDirExact "$PROGRAMFILES64" "${MSG}"
+  !insertmacro JarvisRejectDirExact "$PROFILE" "${MSG}"
+  !insertmacro JarvisRejectDirExact "$DOCUMENTS" "${MSG}"
+  !insertmacro JarvisRejectDirExact "$DESKTOP" "${MSG}"
+  !insertmacro JarvisRejectDirExact "$LOCALAPPDATA" "${MSG}"
+  !insertmacro JarvisRejectDirExact "$APPDATA" "${MSG}"
+  !insertmacro JarvisRejectDirExact "$TEMP" "${MSG}"
+!macroend
+
 Function .onInit
   ; 无 D 盘时安装目录回退到 %LOCALAPPDATA%\Programs\Jarvis（与 Install-Jarvis.ps1 同口径）
   System::Call 'kernel32::GetDriveType(t "D:\") i .r0'
@@ -88,12 +157,10 @@ Function .onInit
 FunctionEnd
 
 Function .onVerifyInstDir
-  ; 程序目录绝不能是数据目录（与 Install-Jarvis.ps1 的同名保护同口径）；
-  ; 在解压之前拦住，避免程序文件被解进 D:\JarvisData。
-  ${If} $INSTDIR == "D:\JarvisData"
-    MessageBox MB_ICONSTOP "程序目录不能是数据目录 D:\JarvisData。$\r$\n请选其它目录（默认 D:\Jarvis）；数据目录仍为 D:\JarvisData，不会被删除。"
-    Abort
-  ${EndIf}
+  ; 程序目录绝不能是数据目录（与 Install-Jarvis.ps1 的同名保护同口径），
+  ; 也不能是盘根/系统目录/用户目录根：在解压之前拦住，避免程序文件被
+  ; 解进危险目录、卸载时 RMDir /r 递归删整树（AUDIT2 A2-04）。
+  !insertmacro JarvisGuardInstDir "不能把 Jarvis 装到这个目录：$INSTDIR$\r$\n它可能是数据目录（D:\JarvisData）、盘根、系统目录或用户目录根，卸载时会递归删除整个目录。$\r$\n请选一个专用目录（默认 D:\Jarvis）；数据目录仍为 D:\JarvisData，不会被删除。"
 FunctionEnd
 
 Section "Jarvis 程序文件" SecMain
@@ -155,6 +222,19 @@ Section "Jarvis 程序文件" SecMain
 SectionEnd
 
 Section "Uninstall"
+  ; 递归删目录前的最后护栏（AUDIT2 A2-04）：先过目录黑名单，再校验
+  ; 目录内确有 Jarvis 标志文件；任一不满足即中止卸载、不删任何文件，
+  ; 避免 $INSTDIR 被改指/误指时 RMDir /r 删掉无关整树。
+  !insertmacro JarvisGuardInstDir "卸载已中止：安装目录 $INSTDIR 是数据目录、盘根、系统目录或用户目录根，拒绝递归删除。$\r$\n未删除任何文件；请人工核对该目录后再手动处理。"
+  IfFileExists "$INSTDIR\src\__init__.py" 0 uninstall_guard_fail
+  IfFileExists "$INSTDIR\Jarvis.bat" 0 uninstall_guard_fail
+  IfFileExists "$INSTDIR\console\index.html" 0 uninstall_guard_fail
+  IfFileExists "$INSTDIR\Uninstall-Jarvis.exe" 0 uninstall_guard_fail
+  Goto uninstall_guard_ok
+  uninstall_guard_fail:
+    MessageBox MB_ICONSTOP "卸载已中止：$INSTDIR 里缺少 Jarvis 标志文件（src\__init__.py / Jarvis.bat / console\index.html / Uninstall-Jarvis.exe），无法确认这是 Jarvis 安装目录。$\r$\n未删除任何文件；请人工核对该目录后再手动删除。"
+    Abort
+  uninstall_guard_ok:
   Delete "$DESKTOP\Jarvis.lnk"
   Delete "$SMPROGRAMS\Jarvis.lnk"
   DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis"

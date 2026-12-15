@@ -24,10 +24,13 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: jarvis-ai-os:latest
+    # 钉发布版（与 src/version.py APP_VERSION 同步升版），不用 :latest。
+    image: jarvis-ai-os:1.0.0
     container_name: jarvis-api
     ports:
-      - "8080:8080"
+      # 只绑回环：公网入口只有 nginx:80（限流/安全头在那一层），
+      # 8080 直达只供本机调试/健康检查，不绕过 nginx 对外敞开。
+      - "127.0.0.1:8080:8080"
     environment:
       # Posture: the canonical, app-namespaced signal. Previously the codebase
       # read JARVIS_ENV for production-posture but it was never set here, so the
@@ -175,7 +178,9 @@ services:
     environment:
       - POSTGRES_DB=jarvis_ai_os
       - POSTGRES_USER=${POSTGRES_USER:-jarvis}
-      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-jarvis}
+      # 无弱默认：未设 POSTGRES_PASSWORD 时为空，postgres 官方镜像拒绝
+      # 初始化（fail-closed）；启用 infra profile 前必须显式设置。
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-}
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -191,11 +196,21 @@ services:
     profiles: ["infra"]
     image: redis:7-alpine
     container_name: jarvis-redis
-    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:-jarvis}
+    environment:
+      # 无弱默认：未设 REDIS_PASSWORD 时容器直接退出（fail-closed），
+      # 不带口令起 redis；启用 infra profile 前必须显式设置。
+      - REDIS_PASSWORD=${REDIS_PASSWORD:-}
+    command:
+      - sh
+      - -c
+      - >-
+        if [ -z "$$REDIS_PASSWORD" ]; then
+        echo 'REDIS_PASSWORD must be set (no default)' >&2; exit 1; fi;
+        exec redis-server --appendonly yes --requirepass "$$REDIS_PASSWORD"
     volumes:
       - redis_data:/data
     healthcheck:
-      test: ["CMD", "redis-cli", "--raw", "incr", "healthcheck"]
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" --no-auth-warning ping | grep -q PONG"]
       interval: 10s
       timeout: 5s
       retries: 5
