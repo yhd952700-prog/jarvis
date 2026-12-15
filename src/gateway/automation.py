@@ -370,7 +370,14 @@ def automation_shell(
 def automation_shell_execute_approved(
     approval_id: str, principal: str = Depends(require_human_principal)
 ) -> Dict[str, Any]:
-    """执行一条已在审批中心通过的危险命令：先查审批状态，通过了才跑。"""
+    """执行一条已在审批中心通过的危险命令：批准一次、只执行一次。
+
+    顺序即安全语义：Owner/通道闸 → 审批存在且已批准 → 绑定校验
+    （必须是本 Owner 提交的 shell.dangerous 待办，别人的/别类的批准
+    绝不借道执行）→ 批准后执行窗口 → 命令原文可取 → 原子消费
+    （approved→executed CAS，消费成功者才跑）。任一步不过都不消费，
+    唯有真正执行的那一次把批准用掉，重放/并发第二路一律 409。
+    """
     if not _is_owner(principal):
         raise HTTPException(
             status_code=403,
@@ -381,7 +388,11 @@ def automation_shell_execute_approved(
             status_code=403,
             detail={"code": "shell_disabled", "message": "Shell 通道已关闭。"},
         )
-    from .decision_approval import decision_status
+    from .decision_approval import (
+        SHELL_APPROVED_EXECUTE_TTL_SECONDS,
+        SHELL_DEF_ID,
+        decision_status,
+    )
 
     approval = decision_status(approval_id)
     if approval is None:
@@ -389,22 +400,81 @@ def automation_shell_execute_approved(
             status_code=404,
             detail={"code": "approval_not_found", "message": f"审批不存在：{approval_id}"},
         )
-    if str(approval.get("status")) != "approved":
+    status = str(approval.get("status"))
+    if status == "pending":
         return {
             "status": "waiting",
-            "approval_status": str(approval.get("status")),
+            "approval_status": status,
             "message": "还在等审批：Hughes 还没点确认，这条命令不会执行。",
         }
+    if status == "executed":
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "approval_already_executed",
+                "message": "这条命令已经执行过了，一次批准只能执行一次；要再跑请重新提交审批。",
+            },
+        )
+    if status != "approved":
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "approval_not_approved",
+                "message": f"这条审批的状态是 {status}，不是已批准，不会执行。",
+            },
+        )
+    if (
+        str(approval.get("operation") or "") != "shell.dangerous"
+        or str(approval.get("def_id") or "") != SHELL_DEF_ID
+        or str(approval.get("owner_account_id") or "") != principal
+        or str(approval.get("submitted_by") or "") != principal
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "code": "approval_binding_mismatch",
+                "message": "这条审批不是你提交的危险命令待办，不能借道执行。",
+            },
+        )
+    decided_at = approval.get("decided_at")
+    decided_after = time.time() - SHELL_APPROVED_EXECUTE_TTL_SECONDS
+    if decided_at is None or float(decided_at) < decided_after:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "approval_execute_expired",
+                "message": "批准已超过执行窗口（10 分钟），这条命令不会执行；要跑请重新提交审批。",
+            },
+        )
     # 命令原文从 run 的 inputs 里原样取出（建待办时存的完整命令），绝不
-    # 从截断过的标题里反推 —— 标题只截 80 字展示用。
+    # 从截断过的标题里反推 —— 标题只截 80 字展示用。取不到就不消费，
+    # 批准留着（窗口内修好数据还能执行）。
     from src.workflow.store import get_workflow_store
 
-    run = get_workflow_store().get_run(str(approval.get("run_id") or ""))
+    store = get_workflow_store()
+    run = store.get_run(str(approval.get("run_id") or ""))
     command = str((run or {}).get("inputs", {}).get("command") or "").strip()
     if not command:
         raise HTTPException(
             status_code=400,
             detail={"code": "command_not_recoverable", "message": "审批里没有可执行的命令原文。"},
+        )
+    consumed = store.consume_approval(
+        approval_id,
+        operation="shell.dangerous",
+        def_id=SHELL_DEF_ID,
+        owner_account_id=principal,
+        submitted_by=principal,
+        decided_after=decided_after,
+    )
+    if not consumed:
+        # 先读后消费之间被并发/重放抢先，或批准刚滑出窗口：以消费结果为准。
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "approval_already_executed",
+                "message": "这条批准已被消费（已执行或已过期），一次批准只能执行一次。",
+            },
         )
     outcome = _run_shell_command(command, use_shell=True, dangerous=True)
     return {"status": "executed", "deferred": False, "approval_id": approval_id, **outcome}

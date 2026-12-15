@@ -60,7 +60,7 @@ import sqlite3
 import threading
 import time
 from contextlib import contextmanager
-from typing import Any, Dict, Iterator, List, Optional
+from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 from fastapi import APIRouter, Body, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -167,6 +167,10 @@ def login_timeout_seconds() -> float:
 # fallback is logged, and the window then behaves like the old in-memory one
 # until the DB is writable again.
 MAX_FAILURES = 5
+#: 同一来源 IP 在窗口内的尝试上限（跨账号喷洒的闸）。比单账号宽，
+#: 给共享出口（办公室 NAT）留余量；成功登录会释放自己那条预留，
+#: 只有失败尝试留在计数里。
+MAX_FAILURES_PER_IP = 20
 FAILURE_WINDOW_SECONDS = 300
 
 #: Explicit override for the throttle DB (tests / operators).
@@ -590,53 +594,107 @@ def _recent_failures(key: str) -> List[float]:
         return [stamp for stamp in _failures.get(key, []) if stamp >= cutoff]
 
 
-def _assert_not_throttled(key: str) -> None:
-    with _failures_lock:
-        recent = _recent_failures(key)
-        _failures[key] = recent
-        if len(recent) >= MAX_FAILURES:
-            wait = FAILURE_WINDOW_SECONDS - (time.time() - recent[0])
-            retry_after = max(1, int(wait))
-            _audit(
-                "login_throttled",
-                key,
-                {"reason": "too_many_failures", "failures": len(recent)},
-                event_type="LOGIN_THROTTLED",
-            )
-            raise AuthError(
-                429,
-                f"登录失败次数过多，请在 {retry_after} 秒后重试",
-                headers={
-                    "Retry-After": str(retry_after),
-                    "X-RateLimit-Limit": str(MAX_FAILURES),
-                    "X-RateLimit-Remaining": "0",
-                    "X-RateLimit-Reset": str(retry_after),
-                },
-            )
+def _throttled_error(key: str, recent: List[float], limit: int) -> AuthError:
+    wait = FAILURE_WINDOW_SECONDS - (time.time() - recent[0])
+    retry_after = max(1, int(wait))
+    _audit(
+        "login_throttled",
+        key,
+        {"reason": "too_many_failures", "failures": len(recent)},
+        event_type="LOGIN_THROTTLED",
+    )
+    return AuthError(
+        429,
+        f"登录失败次数过多，请在 {retry_after} 秒后重试",
+        headers={
+            "Retry-After": str(retry_after),
+            "X-RateLimit-Limit": str(limit),
+            "X-RateLimit-Remaining": "0",
+            "X-RateLimit-Reset": str(retry_after),
+        },
+    )
 
 
-def _register_failure(key: str) -> None:
+def _reserve_login_attempt(
+    keys: List[Tuple[str, int]],
+) -> Dict[str, Optional[int]]:
+    """原子预留一次登录尝试：检查与计数同一事务，先到先得。
+
+    旧顺序是先查计数、PBKDF2 验完才记失败——并发 N 个请求全部通过
+    检查后才逐个记账，5 次上限在并发下失效。预留式把尝试本身先记
+    进窗口（失败就留作失败记录，成功由调用方释放/清零），检查与
+    写入在 BEGIN IMMEDIATE 事务内完成，跨进程也原子。``keys`` 是
+    (计数键, 上限) 列表（账号键 + 来源 IP 键），任一键满额整单拒绝
+    且不写入任何键。返回 {键: rowid} 供成功时精确释放；节流库不可
+    用时退回内存计数（进程内锁保证原子），rowid 为 None。
+    """
+    now = time.time()
+    cutoff = now - FAILURE_WINDOW_SECONDS
     with _failures_lock:
-        now = time.time()
         try:
             conn = _throttle_connect()
             try:
+                conn.execute("BEGIN IMMEDIATE")
                 conn.execute(
-                    "INSERT INTO login_failures (principal, failed_at) VALUES (?, ?)",
-                    (key, now),
+                    "DELETE FROM login_failures WHERE failed_at < ?", (cutoff,)
                 )
-                conn.execute(
-                    "DELETE FROM login_failures WHERE failed_at < ?",
-                    (now - FAILURE_WINDOW_SECONDS,),
-                )
+                for key, limit in keys:
+                    rows = conn.execute(
+                        "SELECT failed_at FROM login_failures"
+                        " WHERE principal = ? ORDER BY failed_at",
+                        (key,),
+                    ).fetchall()
+                    if len(rows) >= limit:
+                        conn.rollback()
+                        raise _throttled_error(
+                            key, [float(r[0]) for r in rows], limit
+                        )
+                reserved: Dict[str, Optional[int]] = {}
+                for key, _limit in keys:
+                    cursor = conn.execute(
+                        "INSERT INTO login_failures (principal, failed_at)"
+                        " VALUES (?, ?)",
+                        (key, now),
+                    )
+                    reserved[key] = int(cursor.lastrowid)
                 conn.commit()
+                return reserved
             finally:
                 conn.close()
+        except AuthError:
+            raise
         except Exception as exc:  # noqa: BLE001 - throttle DB must never break login
             logger.warning("登录节流库不可用，退回内存计数：%s", exc)
-            _failures[key] = _recent_failures(key) + [now]
-        else:
-            _failures[key] = _recent_failures(key)
+            for key, limit in keys:
+                recent = [s for s in _failures.get(key, []) if s >= cutoff]
+                _failures[key] = recent
+                if len(recent) >= limit:
+                    raise _throttled_error(key, recent, limit)
+            for key, _limit in keys:
+                _failures[key] = _failures.get(key, []) + [now]
+            return {key: None for key, _limit in keys}
+
+
+def _release_reservation(key: str, rowid: Optional[int]) -> None:
+    """成功登录释放自己那条预留（IP 键用；账号键成功时整键清零）。"""
+    with _failures_lock:
+        if rowid is not None:
+            try:
+                conn = _throttle_connect()
+                try:
+                    conn.execute(
+                        "DELETE FROM login_failures WHERE rowid = ? AND principal = ?",
+                        (rowid, key),
+                    )
+                    conn.commit()
+                finally:
+                    conn.close()
+                return
+            except Exception as exc:  # noqa: BLE001 - 释放失败只多占一个窗口名额
+                logger.warning("登录节流预留释放失败：%s", exc)
+        stamps = _failures.get(key, [])
+        if stamps:
+            _failures[key] = stamps[:-1]
 
 
 def _clear_failures(key: str) -> None:
@@ -856,6 +914,7 @@ def authenticate(
     client: str = "web",
     totp_code: Optional[str] = None,
     local: bool = False,
+    client_ip: str = "",
 ) -> Dict[str, Any]:
     """Verify a credential and mint an access token.
 
@@ -875,12 +934,18 @@ def authenticate(
         client_value = "web"
 
     throttle_key = pid.lower()
-    _assert_not_throttled(throttle_key)
+    # 原子预留：尝试先计数、成功清零（见 _reserve_login_attempt）。
+    # 账号键防单账号撞库，IP 键防跨账号喷洒；失败路径不再二次记账，
+    # 预留行本身就是失败记录。
+    ip_key = f"ip:{client_ip.strip().lower()}" if client_ip.strip() else ""
+    throttle_keys: List[Tuple[str, int]] = [(throttle_key, MAX_FAILURES)]
+    if ip_key:
+        throttle_keys.append((ip_key, MAX_FAILURES_PER_IP))
+    reserved = _reserve_login_attempt(throttle_keys)
 
     record = resolve_secret_store().credential_for(pid)
     ok = verify_credential(secret, record) if record else _burn_equivalent_time(secret)
     if not ok:
-        _register_failure(throttle_key)
         _audit("login_denied", pid, {"reason": "bad_credential", "client": client_value})
         # Same message whether the account is unknown or the password is wrong:
         # a different message would let callers probe which accounts exist.
@@ -888,7 +953,6 @@ def authenticate(
 
     identity = _human_identity(pid)
     if identity is None:
-        _register_failure(throttle_key)
         _audit(
             "login_denied",
             pid,
@@ -966,7 +1030,6 @@ def authenticate(
     if totp_enabled:
         code = (totp_code or "").strip()
         if not code:
-            _register_failure(throttle_key)
             _audit(
                 "login_denied",
                 pid,
@@ -985,7 +1048,6 @@ def authenticate(
         except TotpStoreError as exc:
             raise AuthError(503, "服务暂时不可用，请稍后重试") from exc
         except TotpError:
-            _register_failure(throttle_key)
             _audit(
                 "login_denied",
                 pid,
@@ -998,6 +1060,10 @@ def authenticate(
 
     pair = _issue_token_pair(pid, identity, client_value, permissions, scope)
     _clear_failures(throttle_key)
+    if ip_key:
+        # IP 键只释放本次预留，窗口内其他失败记录保留（防喷洒计数
+        # 被一次成功登录洗掉），成功尝试本身不占名额。
+        _release_reservation(ip_key, reserved.get(ip_key))
     login_details: Dict[str, Any] = {
         "client": client_value,
         "scope": scope,
@@ -1289,6 +1355,7 @@ async def auth_login(req: LoginRequest, request: Request) -> Dict[str, Any]:
                 client=req.client,
                 totp_code=req.totp_code,
                 local=local,
+                client_ip=peer,
             ),
             timeout=timeout,
         )
@@ -1419,7 +1486,11 @@ def auth_refresh(req: RefreshRequest) -> Dict[str, Any]:
         raise HTTPException(
             status_code=401, detail="账号权限已变更，请重新登录"
         )
-    pair = handler.refresh_access_token(req.refresh_token, rotate=True)
+    try:
+        pair = handler.refresh_access_token(req.refresh_token, rotate=True)
+    except Exception as exc:  # noqa: BLE001 - 并发轮换输家/刚被吊销都回 401，不漏 500
+        logger.warning("refresh rotation rejected: %s", type(exc).__name__)
+        raise HTTPException(status_code=401, detail="登录信息已失效，请重新登录") from exc
     _audit("token_refreshed", principal, {"client": metadata.get("client", "web")})
     return {
         **pair,

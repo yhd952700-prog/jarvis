@@ -24,6 +24,10 @@ DECISION_TIMEOUT_SECONDS = 7 * 24 * 3600
 #: 7 天太长——Hughes 应该在命令还新鲜的时候就决定，过期未决的待办
 #: 自动失效，不再能批。小队拍板（team.decision）仍用 7 天。
 SHELL_DANGEROUS_TIMEOUT_SECONDS = 30 * 60
+#: 危险 shell 命令批准后的执行窗口：10 分钟。批准不等于永久通行证——
+#: 点了确认就应马上执行（前端即刻调用 execute），拖过窗口的批准自动
+#: 作废，要执行须重新走一遍审批。消费时与状态翻转同一条 UPDATE 判定。
+SHELL_APPROVED_EXECUTE_TTL_SECONDS = 10 * 60
 
 
 def _definition(name: str) -> Dict[str, Any]:
@@ -115,6 +119,7 @@ def decision_status(approval_id: str) -> Optional[Dict[str, Any]]:
 __all__ = [
     "DECISION_NODE_ID",
     "DECISION_TIMEOUT_SECONDS",
+    "SHELL_APPROVED_EXECUTE_TTL_SECONDS",
     "SHELL_DANGEROUS_TIMEOUT_SECONDS",
     "SHELL_DEF_ID",
     "TEAM_DEF_ID",
