@@ -54,6 +54,13 @@
 
 ## 4. dist 变更账（护栏 4 留痕）
 
+### 2026-12-15 · V1.0.0 修复线 fix/v1-frontend（B1/B2）· PWA 图标与 favicon 修正后重签
+
+- **来源**：Hughes 令直接修复 V1.0.0，基底 `df22c441`，worktree `YHD-v1-fix3` 分支 `fix/v1-frontend`。改动前先验：`check_frontend_guardrails.py all --strict` 五项全 PASS（canon/reachability/fingerprint/dom/copy），孤儿 0、签章指纹与 dist 一致——B1 孤儿/签章缺陷在 V1 不存在，不照搬 0.6 修法；`frontend_version=0.6.0-a3` 按本文件 §3.5 沿用（打包期 stage_payload/build_release 以发布版本重新签章，freeze gate 比对的是 payload 签章）。
+- **变更**（dist 字节变更三处，源码同步）：① `icon-512-maskable.png` 原与 `icon-512.png` 同文件（md5 同为 `a3450a4c…`），安卓圆形裁切会切主体；改为真 maskable（吉祥物图缩放至 338px 居中于 512 画布，主体落在 80% 安全圆内，与 `scripts/generate_pwa_icons_xiaotie.py` 的 64% 口径一致），`console/` 与 `console-src/public/` 双处同字节。② favicon 原用非方形 `jarvis-soft-companion-icon.png`（392x338）会被拉伸，`console/index.html` 与 `console-src/index.html` 改指方形 `/icon-192.png`。③ `sw.js` VERSION 升为 `V1-FIX3-20261215`（dist 已变，旧缓存名必须失效）；PWA 件（manifest/sw/splash/pwa-shot）补入 `console-src/public/` 源码侧，`stage.mjs` 不再从旧 dist 回拷 PWA 件（主题叠加层仍按正典从 `console/theme/` 复制）。
+- **签章**：`scripts/resign_console.py` 重签（保留 `api_contract`/`frontend_version`，刷新指纹/文件数/built_at），随后护栏全套复跑，结果见修复日志 `github-fix/FIX3.md`。
+- **时态**：本地提交待审，不合并、不发布、不覆盖安装包。
+
 ### 2026-12-11 · Jarvis V1.0 封版收尾合线准备 · A+B 统一重建重签
 
 - **来源**：合线克隆 `YHD-s3-v1-closeout-merge`，分支 `jarvis-v1-closeout-merge`，基底整合分支 `jarvis-step2-wave4` HEAD `805cc43d`；依次合并 A 核心数据迁移包 `eba8a012`（快进）与 B 急停七项 `77484c4b`（Hughes 2026-12-11 20:08/20:09 PST 三项裁定），并提交 `docs/STRATEGY-MATRIX-POLICY.md`（R0–R3 口径定版，引擎未实现）。
