@@ -1227,6 +1227,39 @@ def _reset_rate_limiter_singleton():
 
 
 @pytest.fixture(autouse=True)
+def _reset_jwt_handler_singleton():
+    """复位 JWT handler 单例与身份降级闩锁，隔离撤销库路径的跨用例污染。
+
+    ``get_jwt_handler()`` 是进程级单例：首次调用时按当时的
+    ``JARVIS_DATA_DIR``（conftest 逐用例指向 ``tmp_path/data``）绑定撤销库
+    路径，之后永不重解析。只要那个 tmp 目录被删（验收全量跑用
+    ``tmp_path_retention_policy=failed`` 只保留失败用例的目录，通过用例的
+    目录即删），后续**每个**带 token 的请求都会在撤销库 ``contains()`` 连不上
+    文件 → ``IdentityStoreUnavailable`` → 中间件统一 503
+    ``IDENTITY_UNAVAILABLE``，整进程级联（2026-12-15 V1.0 验收 700 failed
+    中约 650 例即此链；同文件去掉 retention 参数单跑全绿，实证在案）。
+
+    与上面一串单例隔离同构：逐用例把 ``_default_handler`` 戳回 ``None``，
+    让每个用例按自己的数据目录重建 handler；同时清身份校验降级闩锁
+    （``_identity_degraded`` / 连续超时计数），免得某个用例故意打出的降级
+    泄漏给后续用例。生产语义不变：撤销库读不出仍 fail-closed 503，
+    这里只是不让测试继承上一个用例已删除的临时目录。
+    """
+    import src.gateway.rate_limiter as rate_limiter_module
+    import src.security.jwt_handler as jwt_module
+
+    def _reset() -> None:
+        jwt_module._default_handler = None
+        with rate_limiter_module._lane_state_lock:
+            rate_limiter_module._identity_degraded = False
+            rate_limiter_module._consecutive_identity_timeouts = 0
+
+    _reset()
+    yield
+    _reset()
+
+
+@pytest.fixture(autouse=True)
 def _isolate_knowledge_vector_store(tmp_path, monkeypatch):
     """隔离知识库向量库到每个用例独占的临时文件，并复位进程级单例。"""
     import src.knowledge.documents as knowledge_documents
