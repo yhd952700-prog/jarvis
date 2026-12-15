@@ -41,6 +41,40 @@ REQUIRED_CHECKS = {
 }
 
 
+@pytest.fixture(autouse=True)
+def _isolate_http_metrics_globals(monkeypatch):
+    """指标预热全局状态隔离（B3）。
+
+    ``src.gateway.main`` 的三个模块全局（``_metrics_import_attempted`` /
+    ``_get_metric_collector`` / ``_RECORD_HTTP_REQUEST``）会被三条路径
+    异步/跨用例改写：lifespan 后台预热线程（首屏后或
+    ``JARVIS_WARMUP_GRACE_S`` 兜底到期时调 ``_ensure_http_metrics``）、
+    logging 中间件的内联触发、以及本文件探针用例的直接调用。没有隔离时
+    ``TestMetricsReadiness`` 两条用例的结果取决于执行顺序与预热线程是否
+    恰好在 patch 后、断言前翻转全局（flaky）。
+
+    隔离手段：① 把预热兜底窗口拉到远超单条用例时长，预热线程在用例
+    期间不会自己醒来翻转状态（autouse fixture 先于 ``client`` 运行，
+    env 在 lifespan 读取前就位）；② 快照并在用例后还原三个全局，任何
+    用例内的改写（包括探针用例的真实 ``_ensure_http_metrics()``）不
+    泄漏到下一条。
+    """
+    from src.gateway import main as main_module
+
+    monkeypatch.setenv("JARVIS_WARMUP_GRACE_S", "3600")
+    saved = (
+        main_module._metrics_import_attempted,
+        main_module._get_metric_collector,
+        main_module._RECORD_HTTP_REQUEST,
+    )
+    yield
+    (
+        main_module._metrics_import_attempted,
+        main_module._get_metric_collector,
+        main_module._RECORD_HTTP_REQUEST,
+    ) = saved
+
+
 @pytest.fixture
 def client():
     with TestClient(get_app()) as test_client:
@@ -245,6 +279,10 @@ class TestMetricsReadiness:
         monkeypatch.setattr(main_module, "_metrics_import_attempted", True, raising=False)
         monkeypatch.setattr(main_module, "_get_metric_collector", None, raising=False)
         monkeypatch.setattr(main_module, "_RECORD_HTTP_REQUEST", None, raising=False)
+        # 中间件在 recorder 为 None 时会内联调 _ensure_http_metrics，
+        # 桩掉它，保证请求全程状态不被翻转（预热线程另由 autouse
+        # fixture 的 grace 窗口隔离）。
+        monkeypatch.setattr(main_module, "_ensure_http_metrics", lambda: None)
 
         response = client.get("/v1/ready")
         body = response.json()
@@ -260,7 +298,13 @@ class TestMetricsReadiness:
     def test_metrics_before_warmup_is_not_a_problem(self, client, monkeypatch):
         from src.gateway import main as main_module
 
+        # 三个全局一起 patch（只 patch attempted 时 collector/recorder
+        # 残留上一条用例的状态，判定依赖执行顺序）；_ensure 桩为 no-op
+        # 防止中间件内联触发把 attempted 翻回 True。
         monkeypatch.setattr(main_module, "_metrics_import_attempted", False, raising=False)
+        monkeypatch.setattr(main_module, "_get_metric_collector", None, raising=False)
+        monkeypatch.setattr(main_module, "_RECORD_HTTP_REQUEST", None, raising=False)
+        monkeypatch.setattr(main_module, "_ensure_http_metrics", lambda: None)
         body = client.get("/v1/ready").json()
         metrics = body["checks"]["metrics"]
         assert metrics["status"] == "healthy"
