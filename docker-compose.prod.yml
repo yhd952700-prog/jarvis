@@ -77,6 +77,13 @@ services:
       # the endpoint fail-closed (403); set a long random value and put the
       # same value in the Prometheus credentials file to enable scraping.
       - JARVIS_METRICS_TOKEN=${JARVIS_METRICS_TOKEN:-}
+      # 无账号墙直达（docker 部署）：浏览器经宿主回环发布端口进来时，
+      # 容器看到的对端是 docker 桥网关而非回环；api 端口只绑宿主回环，
+      # 故显式允许「私有对端 + 回环 Host/Origin + 无转发头」换本机会话
+      # （见 src/gateway/auth.py _docker_gateway_peer_allowed 的残余风险
+      # 说明：同桥容器可伪造，同桥只有 nginx/api）。删掉即回到严格回环，
+      # 届时 docker 部署打开控制台只会看到「直达只在本机可用」。
+      - JARVIS_LOCAL_SESSION_DOCKER_GATEWAY=1
       # JWT 吊销黑名单（SQLite，重启/多 worker 共享）。默认路径是
       # <bundle_root>/.jarvis_jwt_revocation.db（容器内 /app/.jarvis_jwt_revocation.db），
       # 既不在唯一卷 jarvis_data:/app/data 内，也不一定可写（USER app）——

@@ -37,9 +37,15 @@ jobs:
           pip install -e .
 
       # Prometheus scrapes the gateway directly on :8010, so the process under
-      # test must already answer before the compose stack comes up. Loopback
-      # only: nothing here publishes to the runner's external interface.
-      - name: Start the gateway under test (loopback only)
+      # test must already answer before the compose stack comes up. The
+      # scraper runs in a container and reaches the host via
+      # host.docker.internal (bridge gateway IP), so a loopback-only bind is
+      # unreachable from it and the Host guard rejects
+      # "host.docker.internal" -- the target then never goes healthy
+      # (Actions run 49572501314). Bind all interfaces on the ephemeral
+      # runner and allow that one extra Host name; the metrics endpoint
+      # itself stays bearer-token fail-closed.
+      - name: Start the gateway under test (container-scrapable)
         env:
           # A2: without AUDIT_DB_PATH the gateway runs with no audit chain
           # (AuditStore refuses the frozen default) and no fence; point both
@@ -51,9 +57,10 @@ jobs:
           # A3: /v1/metrics/prometheus requires this bearer token (403
           # otherwise). CI-only value, loopback gateway, not a real secret.
           JARVIS_METRICS_TOKEN: ci-observability-scrape-token
+          JARVIS_TRUSTED_HOSTS: 127.0.0.1,localhost,host.docker.internal
         run: |
           mkdir -p /tmp/jarvis-obs-audit
-          python -m uvicorn src.gateway.main:app --host 127.0.0.1 --port 8010 --log-level warning &
+          python -m uvicorn src.gateway.main:app --host 0.0.0.0 --port 8010 --log-level warning &
           echo $! > /tmp/gw.pid
           for i in $(seq 1 90); do
             if curl -fsS http://127.0.0.1:8010/v1/health >/dev/null 2>&1; then break; fi

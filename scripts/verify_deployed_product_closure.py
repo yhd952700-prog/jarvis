@@ -16,11 +16,13 @@ This script closes that gap end to end:
   1. build + ``up`` the real compose stack in an **isolated** deployment;
   2. wait for the stack to be healthy through the published port;
   3. prove the first-human bootstrap is fail-closed, then bootstrap one;
-  4. drive a **headless browser** against the deployed console -- log in with a
-     real credential, hire a real employee, create a real goal, stop it;
+  4. drive a **headless browser** against the deployed console -- no account
+     wall: opening it must land straight in the workbench (the connect-a-
+     model screen is skippable), with the prebuilt Jarvis bot chat open;
+     then upload a real artifact file through the Files page;
   5. assert with ``docker exec`` that the artifact really exists **on the
      container filesystem** with the exact expected content;
-  6. assert audit records exist and are tied to that goal;
+  6. assert audit records exist and are tied to that session;
   7. tear down with ``docker compose down -v`` so nothing leaks.
 
 Hard rules
@@ -40,8 +42,9 @@ Hard rules
   project name, a fresh temp ``.env`` with generated secrets, and fresh named
   volumes that are deleted at the end. Nothing here mounts, reads or reuses
   the frozen HC-01 production audit database.
-* **Never weaken the test to get green.** If the goal does not really produce
-  the artifact, or the audit rows are not really tied to the goal, this FAILS.
+* **Never weaken the test to get green.** If the UI does not really produce
+  the artifact, or the audit rows are not really tied to the session, this
+  FAILS.
 
 Portability
 ===========
@@ -134,9 +137,6 @@ def set_host_port(port: int) -> None:
 # could have produced it.
 ARTIFACT_NAME = "deploy_closure_proof.txt"
 ARTIFACT_CONTENT = "JARVIS-DEPLOY-CLOSURE-%s"
-GOAL_TEXT = (
-    "在工作区根目录创建文件 %s，文件内容恰好是 %s，不要加任何其他内容。"
-)
 
 BOOTSTRAP_PRINCIPAL = "deploy-closure-operator"
 
@@ -461,6 +461,18 @@ class Browser(object):
                 EC.element_to_be_clickable(
                     (By.XPATH, "//%s[normalize-space()=%r]" % (tag, text)))).click()
 
+    def set_file_input(self, selector: str, path: str,
+                       timeout: float = 20.0) -> None:
+        if self._kind == "playwright":
+            self._page.set_input_files(selector, path, timeout=timeout * 1000)
+        else:
+            from selenium.webdriver.support.ui import WebDriverWait  # type: ignore
+            from selenium.webdriver.support import expected_conditions as EC  # type: ignore
+            from selenium.webdriver.common.by import By  # type: ignore
+            el = WebDriverWait(self._raw, timeout).until(
+                EC.presence_of_element_located((By.CSS_SELECTOR, selector)))
+            el.send_keys(path)
+
     def wait_for_text(self, needle: str, timeout: float = 30.0) -> bool:
         deadline = time.time() + timeout
         while time.time() < deadline:
@@ -737,7 +749,17 @@ def login_http(password: str) -> Optional[str]:
 def drive_console(rep: Report, password: str, artifact_content: str,
                   shot_dir: Path, binary: Optional[str] = None
                   ) -> Dict[str, Any]:
-    """The click-through, through the real UI, against the deployed stack."""
+    """The click-through, through the real UI, against the deployed stack.
+
+    No account wall (Hughes 2026-12-15): there is no login step to drive.
+    Opening the console must silently take the local session and land in
+    the workbench; the only gate is the skippable connect-a-model screen.
+    The deterministic real job available without a model key is the Files
+    page upload, whose artifact is then asserted on the container fs.
+    (The previous revision drove the deleted os-generation login/hire/
+    goal UI and timed out waiting for text that no longer exists --
+    Actions run 49572501314.)
+    """
     out: Dict[str, Any] = {}
     try:
         browser = Browser(binary)
@@ -754,139 +776,55 @@ def drive_console(rep: Report, password: str, artifact_content: str,
               "%s -- %s" % (browser.kind, browser.source))
 
     try:
-        # 1. load the console from the container (single-port: API serves the SPA)
+        # 1. load the console from the container (single-port: API serves SPA)
         browser.get(BASE_URL + "/")
-        rep.check("console loads from deployed container",
-                  browser.wait_for_text("登录", 30),
-                  "title-ish: %s" % browser.text()[:80].replace("\n", " "))
-
-        # 2. log in with the real bootstrapped credential
-        browser.fill("#os-principal", BOOTSTRAP_PRINCIPAL)
-        browser.fill("#os-secret", password)
-        browser.screenshot(str(shot_dir / "01-login.png"))
-        browser.click("button[type=submit]")
-        logged = browser.wait_for_text("总览", 45)
-        browser.screenshot(str(shot_dir / "02-after-login.png"))
-        rep.check("login with real credential through the UI", logged,
-                  "" if logged else browser.text()[:200].replace("\n", " "))
-        if not logged:
+        landed = browser.wait_for_text("先跳过，直接进控制台", 45) or \
+            browser.wait_for_text("新建 Bot", 10)
+        browser.screenshot(str(shot_dir / "01-landing.png"))
+        rep.check("console loads from deployed container (no login wall)",
+                  landed,
+                  "title-ish: %s" % browser.text()[:120].replace("\n", " "))
+        if not landed:
             return out
 
-        # 3. hire a real AI employee
-        browser.click_text("button", "我AI员工", 20)
-        time.sleep(1.5)
-        emp = "closure-team"
-        inputs = _form_inputs(browser, "员工名（唯一）")
-        if inputs is None:
-            rep.check("hire employee through the UI", False, "hire form not found")
+        # 2. skip the connect-a-model screen when it is shown
+        if "先跳过，直接进控制台" in browser.text():
+            browser.click_text("button", "先跳过，直接进控制台", 15)
+        direct = browser.wait_for_text("新建 Bot", 45)
+        browser.screenshot(str(shot_dir / "02-workbench.png"))
+        rep.check("direct entry to workbench without account login", direct,
+                  "" if direct else browser.text()[:200].replace("\n", " "))
+        if not direct:
             return out
-        browser.fill(inputs["name"], emp)
-        browser.fill(inputs["count"], "2")
-        browser.fill(inputs["types"], "researcher, coder")
-        browser.click_text("button", "雇佣员工", 15)
-        hired = browser.wait_for_text("已雇佣", 30)
-        rep.check("hire a real AI employee through the UI", hired, emp)
 
-        # 4. create a real goal that performs real work
-        goal = GOAL_TEXT % (ARTIFACT_NAME, artifact_content)
-        ginputs = _form_inputs(browser, "目标描述")
-        if ginputs is None:
-            rep.check("create goal through the UI", False, "goal form not found")
+        # 3. prebuilt Jarvis bot chat is open (starter panel / composer)
+        prebuilt = browser.wait_for_text("你好，我是「贾维斯」", 30) or \
+            "贾维斯工作台" in browser.text()
+        rep.check("prebuilt Jarvis bot workbench is open", prebuilt,
+                  "" if prebuilt else browser.text()[:200].replace("\n", " "))
+
+        # 4. upload the artifact through the Files page (file manager)
+        artifact_path = shot_dir / ARTIFACT_NAME
+        artifact_path.write_text(artifact_content, encoding="utf-8")
+        browser.get(BASE_URL + "/#/p/Files")
+        files_page = browser.wait_for_text("上传到当前目录", 45)
+        rep.check("files page loads in deployed console", files_page,
+                  "" if files_page else browser.text()[:200].replace("\n", " "))
+        if not files_page:
             return out
-        browser.fill(ginputs["name"], goal)
-        browser.click_text("button", "创建 Goal", 15)
-        created = browser.wait_for_text("已创建", 30)
-        rep.check("create a real goal through the UI", created, goal[:80])
-        out["goal_text"] = goal
-
-        # 5. observe a terminal state in the UI
-        terminal = _wait_terminal_state(browser, rep)
-        out["terminal_state"] = terminal
-
-        # 6. stop/abort sovereignty on a genuinely in-flight goal
-        out.update(_exercise_stop(browser, rep, artifact_content))
+        browser.set_file_input("input[type=file]", str(artifact_path))
+        browser.click_text("button", "上传", 15)
+        # The page reloads after upload, wiping the "已上传" status text;
+        # the durable signal is the artifact name in the directory listing.
+        listed = browser.wait_for_text(ARTIFACT_NAME, 45)
+        browser.screenshot(str(shot_dir / "03-files-after-upload.png"))
+        rep.check("artifact uploaded through the UI is listed", listed,
+                  ARTIFACT_NAME if listed
+                  else browser.text()[:200].replace("\n", " "))
+        out["artifact_listed"] = listed
         return out
     finally:
         browser.quit()
-
-
-def _form_inputs(browser: Browser, label: str) -> Optional[Dict[str, str]]:
-    """Map a form's visible labels to CSS selectors, backend-agnostically."""
-    script = """
-    (() => {
-      const label = %r;
-      const form = [...document.querySelectorAll('.os-operator-form')].find(
-        f => f.innerText.includes(label));
-      if (!form) return null;
-      const fields = [...form.querySelectorAll('.os-field')];
-      const inputs = fields.map(f => f.querySelector('input'));
-      if (inputs.length < 1 || !inputs[0]) return null;
-      inputs.forEach((el, i) => { if (el) el.setAttribute('data-closure-idx', String(i)); });
-      return { n: inputs.length };
-    })()
-    """ % label
-    try:
-        if browser.kind == "playwright":
-            result = browser._page.evaluate(script)
-        else:
-            result = browser._raw.execute_script(script)
-    except Exception:
-        return None
-    if not result:
-        return None
-    n = int(result.get("n", 0))
-    if n < 1:
-        return None
-    return {
-        "name": "[data-closure-idx='0']",
-        "count": "[data-closure-idx='1']" if n > 1 else "[data-closure-idx='0']",
-        "types": "[data-closure-idx='2']" if n > 2 else "[data-closure-idx='0']",
-    }
-
-
-def _wait_terminal_state(browser: Browser, rep: Report,
-                         timeout: float = 180.0) -> str:
-    deadline = time.time() + timeout
-    while time.time() < deadline:
-        body = browser.text()
-        for state in ("completed", "failed", "stopped", "aborted", "已停止", "已完成"):
-            if state in body:
-                rep.check("goal reaches a terminal state in the UI", True, state)
-                return state
-        time.sleep(3)
-    rep.check("goal reaches a terminal state in the UI", False,
-              "no terminal state within %.0fs" % timeout)
-    return ""
-
-
-def _exercise_stop(browser: Browser, rep: Report,
-                   artifact_content: str) -> Dict[str, Any]:
-    """Start a background goal and stop it through the UI."""
-    out: Dict[str, Any] = {}
-    ginputs = _form_inputs(browser, "目标描述")
-    if ginputs is None:
-        rep.check("stop a running goal through the UI", False, "goal form not found")
-        return out
-    # A long-running request keeps the goal in flight long enough to stop it.
-    browser.fill(ginputs["name"], "长时间运行的后台调研任务（用于验证中止主权）")
-    browser.click_text("button", "创建 Goal", 15)
-    if not browser.wait_for_text("已创建", 30):
-        rep.check("stop a running goal through the UI", False,
-                  "could not start a background goal")
-        return out
-    deadline = time.time() + 60
-    stopped = False
-    while time.time() < deadline:
-        try:
-            browser.click_text("button", "停止", 5)
-            stopped = True
-            break
-        except Exception:
-            time.sleep(1.0)
-    rep.check("stop a running goal through the UI", stopped,
-              "clicked 停止" if stopped else "no 停止 control became clickable")
-    out["stop_clicked"] = stopped
-    return out
 
 
 def assert_artifact_on_container(rep: Report, project: str, env_file: Path,
@@ -918,7 +856,7 @@ def assert_artifact_on_container(rep: Report, project: str, env_file: Path,
     return ok
 
 
-def assert_audit_tied_to_goal(rep: Report, token: Optional[str]) -> bool:
+def assert_audit_tied_to_session(rep: Report, token: Optional[str]) -> bool:
     status, payload = http_json("GET", "/v1/audit/events?limit=200",
                                 token=token)
     if status != 200 or not isinstance(payload, dict):
@@ -935,16 +873,17 @@ def assert_audit_tied_to_goal(rep: Report, token: Optional[str]) -> bool:
     rep.check("audit records exist for this session", True,
               "%d events, principals=%s" % (len(events), sorted(principals)[:4]))
 
-    # Tied to the goal: at least one event carries a correlation_id that is also
-    # used by a goal-related event. Two independent reads must agree.
+    # Tied to this session: the direct-entry local session and/or the file
+    # upload must appear in the audit trail (two independent reads agree).
     corr = [str(e.get("correlation_id")) for e in events if e.get("correlation_id")]
-    goalish = [e for e in events
-               if "goal" in str(e.get("event_type", "")).lower()
-               or "goal" in str(e.get("action") or "").lower()]
-    ok = bool(goalish) and bool(corr)
-    rep.check("audit records are tied to the goal", ok,
-              "goal-related=%d, distinct correlation_ids=%d"
-              % (len(goalish), len(set(corr))))
+    sessionish = [e for e in events
+                  if "local_session" in str(e.get("event_type", "")).lower()
+                  or "file" in str(e.get("event_type", "")).lower()
+                  or "upload" in str(e.get("action") or "").lower()]
+    ok = bool(sessionish) and bool(corr)
+    rep.check("audit records are tied to the session", ok,
+              "session-related=%d, distinct correlation_ids=%d"
+              % (len(sessionish), len(set(corr))))
     return ok
 
 
@@ -1031,15 +970,14 @@ def main(argv: Optional[List[str]] = None) -> int:
             # no browser has not disproven the product. The stack-level checks
             # above still stand as real evidence.
             for name in ("headless browser available",
-                         "console loads from deployed container",
-                         "login with real credential through the UI",
-                         "hire a real AI employee through the UI",
-                         "create a real goal through the UI",
-                         "goal reaches a terminal state in the UI",
-                         "stop a running goal through the UI",
+                         "console loads from deployed container (no login wall)",
+                         "direct entry to workbench without account login",
+                         "prebuilt Jarvis bot workbench is open",
+                         "files page loads in deployed console",
+                         "artifact uploaded through the UI is listed",
                          "artifact exists on container filesystem",
                          "artifact content matches exactly",
-                         "audit records are tied to the goal"):
+                         "audit records are tied to the session"):
                 rep.block(name, "browser prerequisite missing -- NOT VERIFIED")
         else:
             # Belt-and-braces: the browser passed preflight but may still die
@@ -1050,7 +988,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                               args.browser_binary)
                 assert_artifact_on_container(rep, project, env_file,
                                              artifact_content)
-                assert_audit_tied_to_goal(rep, token)
+                assert_audit_tied_to_session(rep, token)
             except Exception as exc:
                 rep.block("browser session survived the click-through",
                           "%s: %s -- the click-through is NOT VERIFIED"

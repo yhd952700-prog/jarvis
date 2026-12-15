@@ -1424,10 +1424,45 @@ def _host_header_parts(request: Request) -> tuple[str, str]:
     return raw, ""
 
 
+def _docker_gateway_peer_allowed(peer: str, request: Request) -> bool:
+    """Docker 部署直达（显式 opt-in，默认关）。
+
+    容器内网关看到的对端不是浏览器所在的回环，而是 docker 桥网关
+    （私有网段）；api 端口在 prod compose 里只绑宿主回环
+    （``127.0.0.1:${JARVIS_HOST_PORT}:8080``），能直连到容器端口的
+    只有宿主本机与同桥容器。开启 ``JARVIS_LOCAL_SESSION_DOCKER_GATEWAY=1``
+    时，私有对端 + 回环 Host/Origin + **无任何转发头**视为本机直达；
+    带 X-Forwarded-For 的请求（经 nginx 等反代，局域网攻击者可伪造
+    Host 绕过）一律不走这条路。残余风险：同桥其他容器可伪造回环
+    Host 换主人令牌——prod 栈同桥只有 nginx/api（infra profile 另
+    含 postgres/redis），部署者须知情，故默认关、compose 显式开。
+    """
+    if os.environ.get("JARVIS_LOCAL_SESSION_DOCKER_GATEWAY", "").strip() != "1":
+        return False
+    if request.headers.get("x-forwarded-for") or request.headers.get("forwarded"):
+        return False
+    import ipaddress
+
+    try:
+        addr = ipaddress.ip_address(peer.strip())
+    except ValueError:
+        return False
+    # 只认 RFC1918 桥网段；is_private 还含文档/保留网段（如
+    # 203.0.113.0/24 TEST-NET-3），不能拿它当「私有对端」判据。
+    return any(
+        addr in ipaddress.ip_network(net)
+        for net in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
+    )
+
+
 def local_session_allowed(request: Request) -> bool:
     """本机会话来源判定（见上方安全边界）；任何一项不过即拒绝。"""
     peer = str(getattr(request.client, "host", "") or "") if request.client else ""
-    if peer.strip().lower() == "testclient" or not _loopback_host_value(peer):
+    if peer.strip().lower() == "testclient":
+        return False
+    if not _loopback_host_value(peer) and not _docker_gateway_peer_allowed(
+        peer, request
+    ):
         return False
     host, host_port = _host_header_parts(request)
     if not _loopback_host_value(host):

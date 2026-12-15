@@ -501,6 +501,15 @@ def main(argv: Optional[List[str]] = None) -> int:
             if not run_compose():
                 print("BLOCKER: docker compose up failed")
                 return 2
+            # compose up -d returns before Prometheus/Alertmanager answer;
+            # without this wait the L3 target check races container start
+            # and reports the stack as never healthy (run 49572501314).
+            if not wait_ready(args.prom_url, "/-/ready"):
+                print("BLOCKER: Prometheus never became ready at %s" % args.prom_url)
+                return 2
+            if not wait_ready(args.am_url, "/-/ready"):
+                print("BLOCKER: Alertmanager never became ready at %s" % args.am_url)
+                return 2
 
         # -- L1 exporter ------------------------------------------------------
         live_names: Dict[str, int] = {}
@@ -536,7 +545,15 @@ def main(argv: Optional[List[str]] = None) -> int:
                     "no live scrape in this run (app stopped)")
 
         # -- L3 collector -----------------------------------------------------
+        # Poll: the first scrape lands up to one scrape_interval (10s)
+        # after Prometheus starts, so a single-shot check can read
+        # health=unknown/down on a perfectly healthy stack.
         ok, tgt, note = check_target_up(args.prom_url, args.job)
+        deadline = time.time() + 90.0
+        while not (ok and tgt and tgt.get("health") == "up") \
+                and time.time() < deadline:
+            time.sleep(3.0)
+            ok, tgt, note = check_target_up(args.prom_url, args.job)
         healthy = bool(ok and tgt and tgt.get("health") == "up")
         rep.add("L3_COLLECTOR", PASS if healthy else FAIL,
                 note if healthy else "collector link missing: %s" % note)
