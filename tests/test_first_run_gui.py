@@ -139,12 +139,22 @@ def test_cancel_leaves_no_account_and_no_console(isolated_env, capsys):
     assert not (Path(os.environ["JARVIS_DATA_DIR"]) / "config" / "current_url.txt").exists()
 
 
-def test_launcher_does_not_expose_console_when_wizard_cancelled(isolated_env, monkeypatch):
-    """首启取消时启动器必须停下：不拉起网关、不写地址、不打印驾驶舱地址。"""
+def test_launcher_starts_gateway_without_first_run_wizard(isolated_env, monkeypatch):
+    """无账号墙：启动器不再跑首启向导，数据目录默认静默沿用、直达控制台。
+
+    向导文件保留但产品路径零调用：即便 needs_setup 为真、向导会取消，
+    启动器也不得调用它，更不得因此停下不拉网关。
+    """
     from scripts import launch_installed as li
 
     monkeypatch.setattr(gui, "needs_setup", lambda: True)
-    monkeypatch.setattr(gui, "run_wizard", lambda **_: gui.EXIT_CANCELED)
+    wizard_calls = {"count": 0}
+
+    def _wizard(**_):
+        wizard_calls["count"] += 1
+        return gui.EXIT_CANCELED
+
+    monkeypatch.setattr(gui, "run_wizard", _wizard)
     monkeypatch.setattr(li, "LAUNCHER_LOG", isolated_env / "logs" / "launcher.log")
 
     started = {"gateway": False}
@@ -155,9 +165,9 @@ def test_launcher_does_not_expose_console_when_wizard_cancelled(isolated_env, mo
 
     code = li._run(isolated_env, isolated_env / "config" / "logging.yaml", [])
 
-    assert code == gui.EXIT_CANCELED
-    assert started["gateway"] is False
-    assert not (isolated_env / "config" / "current_url.txt").exists()
+    assert wizard_calls["count"] == 0
+    assert started["gateway"] is True
+    assert code != gui.EXIT_CANCELED
 
 
 # ---------------------------------------------------------------------------

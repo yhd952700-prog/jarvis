@@ -62,7 +62,8 @@ def _bearer(token: str) -> dict:
 
 def test_account_user_text_has_no_hierarchy_words(_isolate):
     app = get_app()
-    with TestClient(app) as client:
+    # 无账号墙后 self-register 只认真实回环对端；合成对端按远程拒绝。
+    with TestClient(app, client=("127.0.0.1", 50000)) as client:
         # 1) 未初始化时的公开自助注册：拒绝文案也必须中性
         response = client.post(
             "/v1/accounts/self-register",
@@ -105,11 +106,8 @@ def test_account_user_text_has_no_hierarchy_words(_isolate):
         )
         assert response.status_code == 200, response.text
         _assert_neutral(response.json())
-        # 0.4.6：自助注册不再直接发令牌（pending_approval）；根批准后登录取令牌。
-        approved = client.post(
-            "/v1/a3m/owner/registrations/self1/approve", headers=root
-        )
-        assert approved.status_code == 200, approved.text
+        # 无账号墙：本机建号直接 active（待批准链已去掉），登录取令牌。
+        assert response.json()["status"] == "active"
         member_login = client.post(
             "/v1/auth/login", json={"principal": "self1", "secret": "selfpass123"}
         )

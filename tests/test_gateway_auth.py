@@ -456,8 +456,10 @@ class TestAuthEndpoints:
 class TestAuthConfigEndpoint:
     def test_shape_and_honesty_when_unconfigured(self, client, auth_env):
         body = client.get("/v1/auth/config").json()
-        assert body["auth_required"] is True
-        assert body["methods"] == ["password"]
+        # 无账号墙：本机回环直达（local），远程仍须密码（password）。
+        assert body["auth_required"] is False
+        assert body["account_wall"] is False
+        assert body["methods"] == ["local", "password"]
         # Not wired up -- reporting otherwise would make the login page lie.
         assert body["oauth"] == {"wechat": False, "sms": False}
         assert body["secret_store"]["configured"] is False

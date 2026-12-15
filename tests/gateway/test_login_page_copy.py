@@ -132,7 +132,9 @@ def test_empty_instance_message_is_neutral(env):
     # 机器字段照旧保留（界面据此决定展示哪个入口，但它自己不渲染）。
     assert payload["secret_store"]["configured"] is False
     assert payload["initialization"]["state"] == "pending"
-    assert payload["registration_open"] is True
+    # 无账号墙（Hughes 2026-12-15）：注册入口关闭，本机直达不设墙。
+    assert payload["registration_open"] is False
+    assert payload["account_wall"] is False
 
 
 def test_incomplete_initialization_message_is_neutral(env):

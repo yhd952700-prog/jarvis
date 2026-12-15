@@ -132,7 +132,9 @@ def test_self_register_returns_one_time_recovery_code_stored_only_as_hash(
     from src.gateway.main import get_app
     from src.kernels.identity import _accounts, get_identity_manager
 
-    with TestClient(get_app()) as client:
+    # 无账号墙后 self-register 只认真实回环（成员管理/排障建号）；
+    # TestClient 默认合成对端 testclient 按远程口径会被 403 拒绝。
+    with TestClient(get_app(), client=("127.0.0.1", 50000)) as client:
         _register_root(client)
         manager = get_identity_manager()
         root_hash_before = manager.account_root().recovery_hash
@@ -173,7 +175,7 @@ def test_self_registered_account_can_reissue_and_reset_own_password(env, caplog)
     from src.gateway.main import get_app
     from src.kernels.identity import get_identity_manager
 
-    with TestClient(get_app()) as client:
+    with TestClient(get_app(), client=("127.0.0.1", 50000)) as client:
         _register_root(client)
         manager = get_identity_manager()
         root_hash_before = manager.account_root().recovery_hash
@@ -181,14 +183,10 @@ def test_self_registered_account_can_reissue_and_reset_own_password(env, caplog)
         registered = _self_register(client)
         assert registered.status_code == 200, registered.text
         first_code = registered.json()["recovery_code"]
-        # 0.4.6 新规矩（Hughes 2026-11-14）：自助注册后是 pending_approval，
-        # 不再发登录令牌；须根账号在 a3m 批准后才能登录。
+        # 无账号墙（Hughes 2026-12-15）：待批准链整条去掉，本机建号
+        # 直接 active、不发登录令牌（令牌走登录/local-session）。
         assert "token" not in registered.json()
-        approved = client.post(
-            "/v1/a3m/owner/registrations/carol/approve",
-            headers=_bearer(_root_token(client)),
-        )
-        assert approved.status_code == 200, approved.text
+        assert registered.json()["status"] == "active"
         login = _login(client, "carol", MEMBER_PASSWORD)
         assert login.status_code == 200, login.text
         token = login.json()["access_token"]
@@ -288,32 +286,39 @@ def test_loopback_self_register_is_active_and_can_login(env):
         assert login.json()["access_token"]
 
 
-def test_remote_self_register_stays_pending_and_cannot_login(env):
-    """远程自助注册维持批准制：pending_approval，登录 403。"""
+def test_remote_self_register_rejected_and_creates_no_account(env):
+    """无账号墙：远程注册整条关闭，拒绝且不产生待批准账号。"""
     from src.gateway.main import get_app
+    from src.kernels.identity import get_identity_manager
 
     app = get_app()
     with TestClient(app, client=("127.0.0.1", 50000)) as local:
         _register_root(local)
     with TestClient(app, client=("203.0.113.9", 50000)) as client:
         registered = _self_register(client, principal="remote-user")
-        assert registered.status_code == 200, registered.text
-        assert registered.json()["status"] == "pending_approval"
+        assert registered.status_code == 403, registered.text
+        assert registered.json()["code"] == "ACCOUNT_SELF_REGISTER_LOCAL_ONLY"
+        assert get_identity_manager().get_account("remote-user") is None
         login = _login(client, "remote-user", MEMBER_PASSWORD)
-        assert login.status_code == 403, login.text
-        assert login.json()["code"] == "ACCOUNT_UNAVAILABLE"
+        assert login.status_code != 200, login.text
 
 
 def test_existing_pending_account_local_login_auto_activates(env):
     """已建的 pending 账号（旧版真机遗留）本机登录自动开通，不再死锁。"""
     from src.gateway.main import get_app
 
+    from src.gateway.auth import rotate_credential
+    from src.kernels.identity import get_identity_manager
+
     app = get_app()
     with TestClient(app, client=("127.0.0.1", 50000)) as local:
         _register_root(local)
-    with TestClient(app, client=("203.0.113.9", 50000)) as remote:
-        registered = _self_register(remote, principal="legacy-pending")
-        assert registered.json()["status"] == "pending_approval"
+    # 旧版遗留的待批准账号直接构造（远程注册已关闭，无法再经 HTTP 产生）。
+    manager = get_identity_manager()
+    manager.register_self_service_account(
+        "legacy-pending", initial_status="pending_approval"
+    )
+    assert rotate_credential("legacy-pending", MEMBER_PASSWORD)
     with TestClient(app, client=("127.0.0.1", 50001)) as local:
         login = _login(local, "legacy-pending", MEMBER_PASSWORD)
         assert login.status_code == 200, login.text
