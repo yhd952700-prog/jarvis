@@ -3147,6 +3147,16 @@ components:
           title: Reason
       title: LockRequest
       type: object
+    LocalSessionRequest:
+      properties:
+        client:
+          default: web
+          description: desktop | web | mobile
+          maxLength: 16
+          title: Client
+          type: string
+      title: LocalSessionRequest
+      type: object
     LoginRequest:
       properties:
         client:
@@ -13033,157 +13043,6 @@ paths:
       summary: Http Owner Unlock
       tags:
       - a3m
-  /v1/a3m/owner/registrations/pending:
-    get:
-      description: 没批准的注册申请（第 12 条：只接受主账号，子账号调一律 403）。
-      operationId: http_owner_pending_v1_a3m_owner_registrations_pending_get
-      parameters:
-      - in: header
-        name: x-jarvis-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Jarvis-Token
-      - in: header
-        name: x-liuhao-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Liuhao-Token
-      - in: header
-        name: authorization
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Authorization
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Http Owner Pending V1 A3M Owner Registrations Pending Get
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Http Owner Pending
-      tags:
-      - a3m
-  /v1/a3m/owner/registrations/{principal}/approve:
-    post:
-      operationId: http_owner_approve_v1_a3m_owner_registrations__principal__approve_post
-      parameters:
-      - in: path
-        name: principal
-        required: true
-        schema:
-          title: Principal
-          type: string
-      - in: header
-        name: x-jarvis-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Jarvis-Token
-      - in: header
-        name: x-liuhao-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Liuhao-Token
-      - in: header
-        name: authorization
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Authorization
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Http Owner Approve V1 A3M Owner Registrations  Principal  Approve Post
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Http Owner Approve
-      tags:
-      - a3m
-  /v1/a3m/owner/registrations/{principal}/reject:
-    post:
-      operationId: http_owner_reject_v1_a3m_owner_registrations__principal__reject_post
-      parameters:
-      - in: path
-        name: principal
-        required: true
-        schema:
-          title: Principal
-          type: string
-      - in: header
-        name: x-jarvis-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Jarvis-Token
-      - in: header
-        name: x-liuhao-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Liuhao-Token
-      - in: header
-        name: authorization
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Authorization
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Http Owner Reject V1 A3M Owner Registrations  Principal  Reject Post
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Http Owner Reject
-      tags:
-      - a3m
   /v1/a3m/owner/trash:
     get:
       description: 回收站里的账号（第 6 条：只接受主账号）。
@@ -18605,6 +18464,41 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
       summary: Idle Lock Now
+      tags:
+      - auth
+  /v1/auth/local-session:
+    post:
+      description: '回环本机静默换主人令牌：打开直达控制台，无账号/注册/登录屏。
+
+
+        非回环来源 403（远程仍须密码登录）。响应与登录同形，前端直接
+
+        存会话；另带 ``model_configured`` 决定是否展示连模型一屏（可跳过）。'
+      operationId: auth_local_session_v1_auth_local_session_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              anyOf:
+              - $ref: '#/components/schemas/LocalSessionRequest'
+              - type: 'null'
+              title: Req
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Auth Local Session V1 Auth Local Session Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Auth Local Session
       tags:
       - auth
   /v1/auth/login:

@@ -192,6 +192,11 @@ def _idle_lock_precheck(payload) -> None:
     423 本身（见 idle_lock.maybe_audit_auto_lock：warning + 下次
     请求重试），但 423 detail 里显性带出 audit_written=false。
     """
+    # 本机会话令牌（回环直达、无账号墙）免离席锁：锁屏等于把登录墙
+    # 请回来。密码登录令牌的离席锁原样保留；审批/围栏不受影响。
+    metadata = getattr(payload, "metadata", None)
+    if isinstance(metadata, dict) and metadata.get("auth_method") == "local":
+        return
     subject = str(getattr(payload, "sub", "") or "").strip()
     if not subject:
         return

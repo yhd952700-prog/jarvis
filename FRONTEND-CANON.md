@@ -54,6 +54,14 @@
 
 ## 4. dist 变更账（护栏 4 留痕）
 
+### 2026-12-15 · FIX6 无账号墙（fix/v1-no-account-wall）
+
+- **来源**：Hughes 决定并入 V1.0.0：没有账号/注册/登录墙，删首次向导与本地账号链（白名单/待批准整条去掉），打开直达控制台、预建贾维斯 Bot 聊天自动打开，唯一关卡连模型一屏可跳过，数据目录默认不提问。
+- **变更**：`console-src/src/App.tsx` 删除 Login/Wizard/IdleLock 墙，启动静默取回环本机会话直达工作台，未配模型时一屏连模型（可跳过）；`auth.ts` 删除 login/selfRegister/registerRoot，新增 localSession，401 静默重换不回登录屏；`Workbench.tsx` 自动选中预建贾维斯 Bot 打开聊天。dist 经 vite build 重建，sw.js VERSION=V1-FIX6-NO-ACCOUNT-WALL-20261215、预缓存与真实产物对齐（42 assets）。
+- **签章**：随变更重签（见 console-contract.json）；api_contract/frontend_version 沿用。
+- **验证**：tsc+vite build 通过；dist 无登录屏文案、含 local-session/连模型/跳过；后端回归 tests/test_no_account_wall.py 3 passed（直达/预建 Bot/远程拒绝/旧数据迁移/第一句聊天）。
+
+
 ### 2026-12-11 · Jarvis V1.0 封版收尾合线准备 · A+B 统一重建重签
 
 - **来源**：合线克隆 `YHD-s3-v1-closeout-merge`，分支 `jarvis-v1-closeout-merge`，基底整合分支 `jarvis-step2-wave4` HEAD `805cc43d`；依次合并 A 核心数据迁移包 `eba8a012`（快进）与 B 急停七项 `77484c4b`（Hughes 2026-12-11 20:08/20:09 PST 三项裁定），并提交 `docs/STRATEGY-MATRIX-POLICY.md`（R0–R3 口径定版，引擎未实现）。

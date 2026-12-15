@@ -907,10 +907,9 @@ def authenticate(
         )
 
     node = _account_node(pid)
-    if local and node is not None and node.status == "pending_approval":
-        # 本机主人登录即批准：旧版在本机自助注册的账号停在待批准，
-        # 根账号登录信息不在手时永久死锁（2026-12-15 真机缺陷）。
-        # 密码已验过、来源是真实回环，才自动开通；远程仍须批准。
+    if node is not None and node.status == "pending_approval":
+        # 待批准链已整条去掉（Hughes 2026-12-15 并入 V1.0.0）：旧数据里
+        # 停在待批准的账号，密码验过即自动开通，不再等任何人批准。
         try:
             from ..kernels.identity import get_identity_manager
 
@@ -1101,7 +1100,7 @@ def _issue_token(principal, identity, client, permissions, ttl, scope):
     )
 
 
-def _issue_token_pair(principal, identity, client, permissions, scope) -> Dict[str, Any]:
+def _issue_token_pair(principal, identity, client, permissions, scope, auth_method: str = "password") -> Dict[str, Any]:
     """签发 access + refresh 令牌对（0.4.6 统一口径）。
 
     access 15 分钟（``_ttl_seconds()``），refresh 7 天（``_refresh_ttl_seconds()``）。
@@ -1115,6 +1114,8 @@ def _issue_token_pair(principal, identity, client, permissions, scope) -> Dict[s
         "kind": "human",
         "client": client,
         "scope": scope,
+        # 认证方式随令牌走：本机会话（回环直达）免离席锁墙，密码登录不变。
+        "auth_method": auth_method,
         # 账号树 epoch：权限/停用/Key 归属变化会 +1，刷新时比对，旧 refresh
         # 因此"下一次刷新即失效"，不需要等重新登录。
         "account_epoch": _account_epoch(principal),
@@ -1223,7 +1224,7 @@ def _account_is_root(principal: str) -> Dict[str, Any]:
     }
 
 
-def issue_token_for(principal: str, client: str = "web") -> Dict[str, Any]:
+def issue_token_for(principal: str, client: str = "web", auth_method: str = "password") -> Dict[str, Any]:
     """Mint a token for an already-authenticated principal.
 
     Used by activation / recovery flows: the caller has just proven possession
@@ -1234,7 +1235,7 @@ def issue_token_for(principal: str, client: str = "web") -> Dict[str, Any]:
         raise AuthError(403, "该账号不是可登录的账号")
     permissions = sorted(identity.permissions)
     scope = _effective_scope(identity)
-    pair = _issue_token_pair(principal, identity, client, permissions, scope)
+    pair = _issue_token_pair(principal, identity, client, permissions, scope, auth_method=auth_method)
     return {
         **pair,
         "principal": principal,
@@ -1306,6 +1307,174 @@ async def auth_login(req: LoginRequest, request: Request) -> Dict[str, Any]:
         raise HTTPException(
             status_code=exc.status_code, detail=exc.detail, headers=exc.headers
         ) from exc
+
+
+# ---------------------------------------------------------------------------
+# 本机会话（无账号墙）：回环直达控制台
+# ---------------------------------------------------------------------------
+# Hughes 2026-12-15 决定并入 V1.0.0：没有账号/注册/登录墙，打开直达
+# 控制台。实现不是"关掉鉴权"：业务接口仍全部要求 bearer 令牌、审批与
+# 执行围栏原样保留；只是本机回环请求可静默换一枚主人令牌。安全边界：
+# * 对端必须是真实回环地址（testclient 合成对端不算）；
+# * Host 必须是回环名（防 DNS rebinding 把恶意域名解析到 127.0.0.1）；
+# * Origin 若存在必须是回环且端口与 Host 一致（防跨站借本机发请求）；
+# * 转发链任一跳非回环即拒绝（本机反代后面的远程请求不算本机）；
+# * Windows 上能判定对端进程用户时，必须与网关同一用户（同机其他
+#   Windows 账户连回环不算主人）；判定不了（非 Windows）时靠回环+Host+
+#   Origin 三重约束，网关默认只绑 127.0.0.1。
+# 非回环一律 403：远程访问仍走原密码登录，不因无账号墙而降级。
+# 已有数据保留不重建：已有根账号沿用为主人（半初始化/无凭据也直接
+# 沿用，不再逼用户补注册）；旧待批准账号迁移开通；完全没有账号时
+# 自动预建本机主人（随机不可用凭据，密码/恢复码永不展示）。
+
+_LOCAL_OWNER_PRINCIPAL = "owner"
+_LOCAL_SESSION_LOCK = threading.Lock()
+
+
+def _loopback_host_value(value: str) -> bool:
+    import ipaddress
+
+    raw = str(value or "").strip().lower()
+    if raw.startswith("[") and "]" in raw:
+        raw = raw[1:raw.find("]")]
+    if raw in ("localhost",):
+        return True
+    try:
+        return ipaddress.ip_address(raw).is_loopback
+    except ValueError:
+        return False
+
+
+def _host_header_parts(request: Request) -> tuple[str, str]:
+    raw = str(request.headers.get("host") or "").strip().lower()
+    if raw.startswith("[") and "]" in raw:
+        host = raw[1:raw.find("]")]
+        rest = raw[raw.find("]") + 1:]
+        return host, rest[1:] if rest.startswith(":") else ""
+    if ":" in raw:
+        host, _, port = raw.rpartition(":")
+        return host, port
+    return raw, ""
+
+
+def local_session_allowed(request: Request) -> bool:
+    """本机会话来源判定（见上方安全边界）；任何一项不过即拒绝。"""
+    peer = str(getattr(request.client, "host", "") or "") if request.client else ""
+    if peer.strip().lower() == "testclient" or not _loopback_host_value(peer):
+        return False
+    host, host_port = _host_header_parts(request)
+    if not _loopback_host_value(host):
+        return False
+    forwarded = str(request.headers.get("x-forwarded-for") or "")
+    for hop in forwarded.split(","):
+        hop = hop.strip()
+        if hop and not _loopback_host_value(hop):
+            return False
+    if request.headers.get("forwarded"):
+        return False
+    origin = str(request.headers.get("origin") or "").strip()
+    if origin:
+        from urllib.parse import urlsplit
+
+        parts = urlsplit(origin)
+        if parts.scheme not in ("http", "https"):
+            return False
+        if not _loopback_host_value(parts.hostname or ""):
+            return False
+        if host_port and parts.port and str(parts.port) != host_port:
+            return False
+    try:
+        from .local_proof import peer_is_same_user
+
+        if peer_is_same_user(request) is False:
+            return False
+    except Exception:  # noqa: BLE001 - 判定模块不可用时靠回环三重约束
+        pass
+    return True
+
+
+def _model_configured() -> bool:
+    """是否已有启用模型（决定前端是否展示唯一关卡「连模型」一屏）。"""
+    try:
+        from ..ai.model_config import get_model_config_store
+
+        return any(m.get("enabled") for m in get_model_config_store().list_models())
+    except Exception:  # noqa: BLE001 - 探测失败按未配置处理，可跳过不阻塞
+        return False
+
+
+def _ensure_local_owner() -> tuple[str, bool]:
+    """返回 (主人 principal, 是否本次预建)；已有数据一律沿用不重建。"""
+    from ..kernels.identity import get_identity_manager
+
+    manager = get_identity_manager()
+    root = manager.account_root()
+    if root is not None:
+        # 迁移兼容：旧待批准账号整批开通（待批准链已去掉），数据保留。
+        try:
+            for node in manager.account_nodes().values():
+                if node.status == "pending_approval":
+                    manager.set_account_status(
+                        root.principal, node.principal, "active",
+                        "无账号墙迁移：待批准链已去掉，自动开通",
+                    )
+                    _audit("registration_auto_approved_migration", node.principal, {})
+        except Exception as exc:  # noqa: BLE001 - 迁移失败不阻断主人进入
+            logger.warning("待批准旧账号迁移开通失败: %s", exc)
+        return root.principal, False
+    # 无根：老库只有人类身份时内核启动迁移本应已建根；仍无根即全新
+    # 数据目录，自动预建本机主人。先写随机凭据再建身份（与 register
+    # 同序：失败可原样重试，不留半初始化）。
+    principal = _LOCAL_OWNER_PRINCIPAL
+    if _human_identity(principal) is not None:
+        # 同名人类身份已存在但不在账号树：沿用它，不覆盖凭据。
+        return principal, False
+    if not rotate_credential(principal, _secrets.token_urlsafe(48)):
+        raise AuthError(500, "本机主人初始化失败，请重试")
+    manager.register_root_account(principal, display_name="贾维斯主人")
+    _audit("local_owner_provisioned", principal, {})
+    return principal, True
+
+
+class LocalSessionRequest(BaseModel):
+    client: str = Field("web", max_length=16, description="desktop | web | mobile")
+
+
+@router.post("/auth/local-session", response_model=Dict[str, Any])
+def auth_local_session(
+    req: Optional[LocalSessionRequest] = Body(default=None), request: Request = None
+) -> Dict[str, Any]:
+    """回环本机静默换主人令牌：打开直达控制台，无账号/注册/登录屏。
+
+    非回环来源 403（远程仍须密码登录）。响应与登录同形，前端直接
+    存会话；另带 ``model_configured`` 决定是否展示连模型一屏（可跳过）。
+    """
+    if request is None or not local_session_allowed(request):
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "code": "LOCAL_SESSION_LOCAL_ONLY",
+                "message": "直达控制台只在本机可用：请在这台机器上打开贾维斯。",
+            },
+        )
+    client_value = str((req.client if req else "web") or "web").strip().lower()
+    if client_value not in CLIENT_MODES:
+        client_value = "web"
+    with _LOCAL_SESSION_LOCK:
+        try:
+            principal, provisioned = _ensure_local_owner()
+        except AuthError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+    try:
+        response = issue_token_for(principal, client_value, auth_method="local")
+    except AuthError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+    _audit("local_session_issued", principal, {"client": client_value})
+    response["auth_method"] = "local"
+    response["provisioned"] = provisioned
+    response["model_configured"] = _model_configured()
+    response["needs_model_setup"] = not response["model_configured"]
+    return response
 
 
 class ThrottleUnlockRequest(BaseModel):
@@ -1636,8 +1805,14 @@ def auth_config(request: Request) -> Dict[str, Any]:
         message = f"已登记 {len(humans)} 个账号，其中 {len(eligible)} 个可以登录。"
 
     return {
-        "auth_required": True,
-        "methods": ["password"],
+        # 无账号墙：本机回环直达（local-session），远程仍须密码。
+        "auth_required": False,
+        "account_wall": False,
+        "local_session": {
+            "available": local_session_allowed(request),
+            "endpoint": "/v1/auth/local-session",
+        },
+        "methods": ["local", "password"],
         # Honest: no third-party login is wired up. Reporting these as
         # available would make the login page lie.
         "oauth": {"wechat": False, "sms": False},
@@ -1652,9 +1827,9 @@ def auth_config(request: Request) -> Dict[str, Any]:
         # 扁平字段是驾驶舱 `AuthConfig` 契约（已上线），嵌套字段是文档 §2.5 契约；
         # 两个都返回，避免任一消费方读到 undefined 后自己猜。
         "root_account_exists": root_exists,
-        "registration_open": registration_open,
+        "registration_open": False,
         "root": {"exists": root_exists},
-        "registration": {"open": registration_open},
+        "registration": {"open": False},
         # 初始化状态：pending（还没有账号）/ complete / incomplete（可恢复）。
         # 前端用 ``recoverable`` 决定是展示"首次初始化"还是"补全初始化"。
         "initialization": {

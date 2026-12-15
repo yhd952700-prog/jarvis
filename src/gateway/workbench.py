@@ -179,12 +179,46 @@ def _clean_optional_text(value: Optional[str], label: str, max_chars: int) -> Op
 # -- Bot ---------------------------------------------------------------
 
 
+#: 预建贾维斯 Bot（Hughes 2026-12-15 无账号墙：打开直达控制台，
+#: 贾维斯聊天自动打开）。已有同名 Bot 一律沿用不重建、不动其数据；
+#: 没有才预建一枚置顶的「贾维斯」，前端据此自动选中打开聊天。
+JARVIS_BOT_NAME = "贾维斯"
+
+
+def _ensure_jarvis_bot(context: AccountContext) -> None:
+    store = get_workbench_store()
+    existing = store.list_bots(_principals(context))
+    if any(str(b.get("name") or "") == JARVIS_BOT_NAME for b in existing):
+        return
+    import hashlib
+
+    suffix = hashlib.sha1(context.principal.encode("utf-8")).hexdigest()[:12]
+    try:
+        store.create_bot(
+            context.principal,
+            {
+                "id": f"jarvis-bot-{suffix}",
+                "name": JARVIS_BOT_NAME,
+                "job": "你的贾维斯：直接跟我说要做什么，我来执行并验证交付。",
+                "pinned": True,
+                "shape": "blob",
+                "color": "#e8821e",
+            },
+        )
+    except Exception:  # noqa: BLE001 - 并发预建撞 id 时已有行即达成目的
+        logger.info("预建贾维斯 Bot 已存在或创建竞态，沿用现有列表")
+
+
 @router.get("/bots")
 def list_bots(
     q: Optional[str] = Query(default=None, max_length=200, description="按名字/职责/简介搜索（P1-7）"),
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
+    if not q:
+        _ensure_jarvis_bot(context)
     bots = get_workbench_store().list_bots(_principals(context), q=q)
+    for bot in bots:
+        bot["prebuilt"] = str(bot.get("name") or "") == JARVIS_BOT_NAME
     # ① Bot 列表即导航：每行带最后一条消息预览（Grok 左栏的 snippet）。
     # 预览是"调用者本人与该 Bot 的最后一条消息"，会话键与聊天口径一致
     # （jarvis-{principal}-workbench-{bot_id}，含旧键回落）；历史库读

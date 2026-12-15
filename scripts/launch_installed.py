@@ -17,15 +17,14 @@
 1. 创建并锁定用户数据目录（可用 ``JARVIS_DATA_DIR`` 覆盖，便于测试隔离）；
 2. 首次生成并持久化机器级密钥（JWT 签名密钥、人类身份注册表完整性密钥），
    之后每次启动原样复用；
-3. 先跑首次运行向导（已配置则秒退），再由 ``scripts/start_jarvis.py`` 拉起
-   网关 + 驾驶舱并打开浏览器。
+3. 不跑任何首次向导（无账号墙）：数据目录默认沿用/落默认，再由
+   ``scripts/start_jarvis.py`` 拉起网关 + 驾驶舱并打开浏览器直达控制台。
 
 除 ``--skip-wizard`` / ``--console`` 外的参数全部原样转交给 ``start_jarvis.py``
 （例如 ``--no-browser``、``--backend-only``、``--https``）。
 
-首启默认走**图形化向导**（``scripts/first_run_gui.py``，tkinter）：不读 stdin，
-双击 / 计划任务 / ``pythonw`` 都能完成；``--console`` 保留原命令行向导作为
-无桌面会话时的回退。
+无账号墙：没有首启向导、没有注册/登录屏；``--skip-wizard`` / ``--console``
+只作兼容参数保留（无操作）。连模型是控制台里唯一一屏，可跳过。
 """
 from __future__ import annotations
 
@@ -965,116 +964,20 @@ def _forwarded_with_port(args: list[str], port: int) -> list[str]:
 
 
 def _run(data_dir: Path, logging_config: Path, args: list[str]) -> int:
-    # 图形化首启是默认路径：命令行窗口不再要求输入账号/密码。``--console``
-    # 保留原命令行向导，供无桌面会话（计划任务、远程 shell）的排障场景。
-    console_wizard = "--console" in args
-    skip_wizard = "--skip-wizard" in args
+    # 无账号墙（Hughes 2026-12-15 并入 V1.0.0）：首次向导整条去掉——
+    # 不问数据目录（prepare_environment 已按 data-dir.txt 沿用旧目录，
+    # 没有标记就落默认目录）、不建管理员账号、不选模型。打开直达
+    # 控制台，预建贾维斯 Bot 聊天自动打开；唯一关卡是控制台里连模型
+    # 一屏，可跳过。--skip-wizard / --console 保留为无操作兼容参数，
+    # 旧快捷方式/脚本带了也不报错。
     forwarded = [
         a
         for a in args
         if a not in ("--skip-wizard", "--console", "--allow-data-downgrade")
     ]
-
-    print("正在启动…（无需在此窗口输入任何内容，浏览器会自动打开）")
-
-    if console_wizard and not skip_wizard:
-        import scripts.first_run_wizard as wizard
-
-        # 命令行向导必须在**能输入**的窗口里完成。无控制台时（pythonw、
-        # 计划任务、隐藏窗口）不要抛 EOFError，也不要假装启动成功。
-        if wizard.needs_setup() and not wizard.stdin_is_interactive():
-            print("[FAIL] 首次运行需要在命令行窗口里完成向导，但当前没有可交互的终端。")
-            print("       请从开始菜单/桌面快捷方式启动（会打开命令行窗口），")
-            print("       或在「命令提示符」里执行：")
-            print(f'       "{APP_ROOT / "Jarvis.bat"}" --console')
-            print(f"       日志：{LAUNCHER_LOG}")
-            return 2
-
-        if wizard.run_wizard() != 0:
-            print(
-                "[FAIL] 首次运行向导未通过，已停止启动（不会打开控制台）。",
-                file=sys.stderr,
-            )
-            print(f"       原因见窗口输出与日志：{LAUNCHER_LOG}", file=sys.stderr)
-            return 1
-
-        # 向导"跑完"不等于"能登录"：没有可用账号就不放行，否则用户拿到的是
-        # 一个能打开但永远登不进去的页面。
-        if not wizard._has_loginable_human():
-            print(
-                "[FAIL] 向导结束后仍没有可登录的账号，已停止启动。",
-                file=sys.stderr,
-            )
-            print(
-                "       请重跑向导，或在程序目录下执行：",
-                file=sys.stderr,
-            )
-            print(
-                "       runtime\\python.exe scripts\\register_human_identity.py "
-                "--principal <name> --password-stdin",
-                file=sys.stderr,
-            )
-            print(f"       日志：{LAUNCHER_LOG}", file=sys.stderr)
-            return 3
-    else:
-        import scripts.first_run_gui as gui
-
-        if skip_wizard:
-            print("[skip] 已按 --skip-wizard 跳过首启检查。")
-        elif gui.needs_setup():
-            # 首启未完成前不暴露任何控制台地址：先删旧地址文件，再开窗口。
-            gui.clear_current_url(data_dir)
-            print(
-                "首次运行：正在打开图形化设置向导"
-                "（数据目录 → 管理员账号 → 选择模型 → 完成前请确认 → 自检结果，共五页）…"
-            )
-            try:
-                code = gui.run_wizard(port=_arg_api_port(forwarded))
-            except Exception as exc:  # noqa: BLE001 - 图形向导起不来就走命令行向导
-                # tkinter 缺失/坏掉时（嵌入版 runtime 嫁接失败、tcl 数据不全）
-                # 图形向导会在建窗口时抛 ImportError/TclError：不要让启动直接
-                # 崩掉，改走命令行向导（黑窗口里按提示完成首次设置）。
-                print(
-                    "[!!] 图形向导打不开"
-                    f"（{type(exc).__name__}），改用命令行向导继续。",
-                    file=sys.stderr,
-                )
-                print("       请在这个黑窗口里按提示完成首次设置。")
-                return _run(data_dir, logging_config, [*args, "--console"])
-            if code != 0:
-                print(
-                    "[FAIL] 首次设置未完成，已停止启动（不会打开控制台）。",
-                    file=sys.stderr,
-                )
-                print(f"       日志：{gui.focus_log_path(data_dir)}", file=sys.stderr)
-                return code
-
-            # 用户在向导里可能换了数据目录：重新按新目录准备环境与日志，
-            # 否则网关会去旧目录找刚创建的账号。
-            chosen = gui.chosen_data_dir()
-            if chosen is not None and not _same_path(str(chosen), str(data_dir)):
-                data_dir, logging_config = prepare_environment()
-
-            # 双保险：只有真的存在可登录管理员才放行网关。
-            if gui.needs_setup():
-                print(
-                    "[FAIL] 设置结束后仍没有可登录的管理员账号，已停止启动。",
-                    file=sys.stderr,
-                )
-                print(f"       日志：{gui.focus_log_path(data_dir)}", file=sys.stderr)
-                return 3
-            print(f"已初始化：数据目录 {data_dir}")
-            print("浏览器会在服务就绪后自动打开。")
-        else:
-            print("已初始化：浏览器会自动打开登录页。")
-
-        # 端口冲突的处理统一由 start_jarvis 负责：有桌面就弹「关掉占用程序再试 /
-        # 换一个端口继续」，没有桌面就打印明确中文。这里只把向导里选过的端口
-        # 透传过去（绝不自动顺延）。
-        chosen_port = gui.chosen_api_port()
-        if chosen_port is not None:
-            forwarded = _forwarded_with_port(forwarded, chosen_port)
-        print(f"日志：{LAUNCHER_LOG}")
+    print(f"正在启动…数据目录 {data_dir}（默认沿用，不提问）")
+    print("浏览器会自动打开控制台，直达贾维斯聊天，无需账号登录。")
+    print(f"日志：{LAUNCHER_LOG}")
 
     import scripts.start_jarvis as launcher
 
