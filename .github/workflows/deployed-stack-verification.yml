@@ -98,4 +98,12 @@ jobs:
 
       - name: Tear down the deployment
         if: always()
-        run: docker compose -f docker-compose.prod.yml down -v || true
+        env:
+          # compose requires JWT_SECRET_KEY (${...:?}); without a placeholder
+          # the teardown parse fails and `|| true` silently leaves the stack up.
+          JWT_SECRET_KEY: teardown-only-not-a-real-secret
+        run: |
+          docker compose -f docker-compose.prod.yml down -v --remove-orphans || true
+          for proj in $(docker ps -aq --filter "label=com.docker.compose.project" --format '{{.Label "com.docker.compose.project"}}' | sort -u | grep '^jarvis-closure-' || true); do
+            docker compose -p "$proj" -f docker-compose.prod.yml down -v --remove-orphans || true
+          done

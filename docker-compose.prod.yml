@@ -25,9 +25,8 @@ services:
       context: .
       dockerfile: Dockerfile
     image: jarvis-ai-os:latest
-    container_name: jarvis-api
     ports:
-      - "8080:8080"
+      - "${JARVIS_HOST_PORT:-8080}:8080"
     environment:
       # Posture: the canonical, app-namespaced signal. Previously the codebase
       # read JARVIS_ENV for production-posture but it was never set here, so the
@@ -156,13 +155,13 @@ services:
   # 反向代理：把 80 转到 api。驾驶舱由 api 自己服务，这里不需要再配置静态目录。
   nginx:
     image: nginx:1.25-alpine
-    container_name: jarvis-nginx
     ports:
-      - "80:80"
+      - "${JARVIS_NGINX_HOST_PORT:-80}:80"
     volumes:
       - ./nginx.conf/jarvis.conf:/etc/nginx/conf.d/default.conf:ro
     depends_on:
-      - api
+      api:
+        condition: service_healthy
     restart: unless-stopped
     networks:
       - jarvis-network
@@ -171,7 +170,6 @@ services:
   postgres:
     profiles: ["infra"]
     image: postgres:15-alpine
-    container_name: jarvis-postgres
     environment:
       - POSTGRES_DB=jarvis_ai_os
       - POSTGRES_USER=${POSTGRES_USER:-jarvis}
@@ -190,7 +188,6 @@ services:
   redis:
     profiles: ["infra"]
     image: redis:7-alpine
-    container_name: jarvis-redis
     command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:-jarvis}
     volumes:
       - redis_data:/data
@@ -212,4 +209,4 @@ networks:
   # 每个 service 都显式挂到这个网络上，所以它必须是顶层声明过的网络名；
   # 只写 `default: name:` 的话，service 里引用 jarvis-network 会报未定义。
   jarvis-network:
-    name: jarvis-network
+    driver: bridge

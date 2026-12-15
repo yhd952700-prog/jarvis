@@ -596,6 +596,11 @@ def write_env(tmp: Path, password: str) -> Path:
         # design), so a fresh deployment has zero recognised humans.
         "JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY=%s" % secrets.token_urlsafe(32),
         "JARVIS_KERNEL_POLICY_ENFORCE=CRITICAL",
+        # Host ports are env-driven in docker-compose.prod.yml; without these
+        # the closure stack would bind the fixed 8080/80 and collide with any
+        # other deployment (and ignore --host-port).
+        "JARVIS_HOST_PORT=%d" % HOST_PORT,
+        "JARVIS_NGINX_HOST_PORT=%d" % (HOST_PORT + 1),
     ]
     env_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return env_file
