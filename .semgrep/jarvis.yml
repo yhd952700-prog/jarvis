@@ -13,7 +13,7 @@ rules:
   # ------------------------------------------------------------------
   # B1 分层：内核层不得反向依赖 AI 应用层
   # ------------------------------------------------------------------
-  - id: liuhao-kernel-imports-ai-layer
+  - id: jarvis-kernel-imports-ai-layer
     severity: ERROR
     languages: [python]
     paths:
@@ -32,7 +32,7 @@ rules:
   # ------------------------------------------------------------------
   # B2 谎报成功家族：吞掉异常后返回「成功」
   # ------------------------------------------------------------------
-  - id: liuhao-swallow-exception-return-success
+  - id: jarvis-swallow-exception-return-success
     severity: ERROR
     languages: [python]
     paths:
@@ -69,7 +69,7 @@ rules:
   # ------------------------------------------------------------------
   # B3 谎报成功家族：适配器/工具桩恒定返回成功
   # ------------------------------------------------------------------
-  - id: liuhao-stub-returns-empty-success
+  - id: jarvis-stub-returns-empty-success
     severity: ERROR
     languages: [python]
     paths:
@@ -89,7 +89,7 @@ rules:
   # ------------------------------------------------------------------
   # B4 命令注入面
   # ------------------------------------------------------------------
-  - id: liuhao-subprocess-shell-true
+  - id: jarvis-subprocess-shell-true
     severity: ERROR
     languages: [python]
     paths:
@@ -105,7 +105,7 @@ rules:
   # ------------------------------------------------------------------
   # B5 动态执行任意代码
   # ------------------------------------------------------------------
-  - id: liuhao-dynamic-code-execution
+  - id: jarvis-dynamic-code-execution
     severity: ERROR
     languages: [python]
     paths:

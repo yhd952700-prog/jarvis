@@ -275,6 +275,9 @@ def _cmd_app(args: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    from ..common.stdio import ensure_utf8_streams
+
+    ensure_utf8_streams()
     parser = build_parser()
     args = parser.parse_args(argv)
     command = args.command or "app"

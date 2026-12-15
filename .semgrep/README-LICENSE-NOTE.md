@@ -1,6 +1,6 @@
 # Semgrep 规则集 —— 许可证边界说明
 
-本目录只包含 **YAML 规则文本**（`liuhao.yml`），不含也不派生 Semgrep 的任何代码。
+本目录只包含 **YAML 规则文本**（`jarvis.yml`），不含也不派生 Semgrep 的任何代码。
 
 ## Semgrep 自身的许可证
 

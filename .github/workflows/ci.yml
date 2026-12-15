@@ -79,7 +79,9 @@ jobs:
           # TestRedisLuaScriptsActuallyExecute 在 CI 上**真正执行**（不再 skip）。
           # 缺 lupa 时该组在测试内优雅 skip（nodes fixture 的 eval 自检），不会把
           # 收集搞挂；但 CI 显式装齐才能把"skip"变成"已验证"。
-          pip install -e .[tests]
+          # [migrations] 一并装：tests/test_migrations_runtime_baseline.py
+          # 函数内 import alembic，只装 [tests] 时该组必 ModuleNotFoundError（A7）。
+          pip install -e .[tests,migrations]
           pip install flake8
 
       # tests/test_console_single_port.py 的 console_dist fixture 在无构建产物时
@@ -1368,7 +1370,7 @@ jobs:
           pip install -e .
 
       - name: Quick Health Check
-        run: python -c "from src.security import RBACManager, VaultTransitCrypto; from src.security.abac import ABACEngine; from src.security.rotation import KeyRotationManager, KeyType; from src.integrations.storage import StorageManager, Repository; from src.integrations.vault import VaultClient; from src.plugins.sandbox.backends import SandboxBackendManager; print('All modules load OK')"
+        run: python -c "from src.security import RbacManager, VaultTransitCrypto; from src.security.rbac import RBACManager; from src.security.abac import ABACEngine; from src.security.rotation import KeyRotationManager, KeyType; from src.integrations.storage import StorageManager, Repository; from src.integrations.vault import VaultClient; from src.plugins.sandbox.backends import SandboxBackendManager; print('All modules load OK')"
 
   # Build Verification
   build:
@@ -1390,7 +1392,7 @@ jobs:
           pip install -e .
 
       - name: Quick Import Check
-        run: python -c "from src.security import RBACManager, VaultTransitCrypto, CryptoAuditLogger; from src.security.abac import ABACEngine; from src.security.rotation import KeyRotationManager, KeyType; from src.integrations.storage import StorageManager, Repository; from src.integrations.vault import VaultClient; from src.plugins.sandbox.backends import SandboxBackendManager; print('All major modules import successfully')"
+        run: python -c "from src.security import RbacManager, VaultTransitCrypto; from src.security.rbac import RBACManager; from src.security.audit_logger import CryptoAuditLogger; from src.security.abac import ABACEngine; from src.security.rotation import KeyRotationManager, KeyType; from src.integrations.storage import StorageManager, Repository; from src.integrations.vault import VaultClient; from src.plugins.sandbox.backends import SandboxBackendManager; print('All major modules import successfully')"
 
       # The console (console-src) was never built in CI, so a broken
       # TypeScript change could reach main unnoticed. Round 76 wires the
@@ -1493,7 +1495,9 @@ jobs:
           # 实测（2026-11-06）：只装 semgrep 时作业 install 后立刻退出，日志里
           # 一条 finding 都没有，却被 CRITICAL-5 判成"架构门禁失败"——那是假红。
           # 钉 mcp<2 后本仓实测 5 rules / 593 files / 0 findings。
-          python -m pip install semgrep "mcp<2"
+          # semgrep 钉实测版 1.183.0（见 pyproject mcp 注释的实测记录），
+          # 裸装会让上游发版无预警改门禁行为（A8）。
+          python -m pip install "semgrep==1.183.0" "mcp<2"
 
       # 关键：必须带 --error，否则 semgrep 在命中时仍 exit 0，门禁形同虚设。
       # 实测：默认 exit 0（即便 4 条 blocking findings），加 --error 后命中即 exit 1。

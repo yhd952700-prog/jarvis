@@ -3,7 +3,8 @@ name: First-Run End-to-End
 # 为什么是「定时 + 手动」而不是每次推送都跑：
 # `scripts/verify_first_run_e2e.py` 会起一个真实网关进程、用真实厂商 Key 走完
 # 「填 Key → 测连接 → 立即对话 → 杀进程重启再对话」的完整链路。它需要两样
-# 每次推送都拿不到的东西：一把真实 Key（`LIUHAO_E2E_API_KEY`）和已构建的
+# 每次推送都拿不到的东西：一把真实 Key（外部 Secret `JARVIS_E2E_API_KEY`，
+# 须由仓库管理员在 GitHub Settings → Secrets 配置，本仓不伪造、不内置）和已构建的
 # `console/dist`。因此登记为 scheduled-only 门禁（见
 # `tests/test_guardrail_scripts.py::SCHEDULED_ONLY_GATES`），
 # 不在每次提交上假装自己守住了什么。
@@ -32,10 +33,11 @@ jobs:
           if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
       - name: Validate real-key secret
         env:
-          E2E_API_KEY: ${{ secrets.LIUHAO_E2E_API_KEY }}
+          # 外部 Secret：JARVIS_E2E_API_KEY（旧名 LIUHAO_E2E_API_KEY 仅作迁移期 fallback）
+          E2E_API_KEY: ${{ secrets.JARVIS_E2E_API_KEY || secrets.LIUHAO_E2E_API_KEY }}
         run: |
           if [ -z "$E2E_API_KEY" ]; then
-            echo "LIUHAO_E2E_API_KEY is not configured. The real-key path is NOT verified; failing instead of faking green."
+            echo "JARVIS_E2E_API_KEY secret is not configured (external secret, set it in GitHub Settings). The real-key path is NOT verified; failing instead of faking green."
             exit 1
           fi
       - name: Build console SPA
@@ -54,16 +56,17 @@ jobs:
       - name: Run first-run end-to-end check
         # exit 3 = NOT VERIFIED: some check (e.g. a revoked/quota-exhausted key)
         # could not obtain evidence. The script lists each gap; it never claims
-        # PASS, and CI surfaces the gap instead of hiding it.
+        # PASS. CI keeps it RED (A9): converting exit 3 to a warning + exit 0
+        # made the scheduled job fake-green indefinitely.
+        # Key 只走环境变量，绝不进 argv（ps/审计日志可见面）。
         env:
-          JARVIS_E2E_API_KEY: ${{ secrets.LIUHAO_E2E_API_KEY }}
+          JARVIS_E2E_API_KEY: ${{ secrets.JARVIS_E2E_API_KEY || secrets.LIUHAO_E2E_API_KEY }}
         run: |
           set +e
-          python -u scripts/verify_first_run_e2e.py --api-key "$JARVIS_E2E_API_KEY"
+          python -u scripts/verify_first_run_e2e.py
           code=$?
           set -e
           if [ "$code" -eq 3 ]; then
-            echo "::warning::NOT VERIFIED (exit 3): first-run e2e did not obtain evidence for every check; this is NOT a pass"
-            exit 0
+            echo "::error::NOT VERIFIED (exit 3): first-run e2e did not obtain evidence for every check; this is NOT a pass"
           fi
           exit "$code"

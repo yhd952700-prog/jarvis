@@ -190,6 +190,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     Returns:
         Exit code (0 for success, 1 for error).
     """
+    from src.common.stdio import ensure_utf8_streams
+
+    ensure_utf8_streams()
     parser = build_parser()
     args = parser.parse_args(argv)
 

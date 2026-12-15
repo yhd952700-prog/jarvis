@@ -343,6 +343,9 @@ def _ensure_default_data_dir() -> None:
 
 
 def main() -> int:
+    from ..common.stdio import ensure_utf8_streams
+
+    ensure_utf8_streams()
     _ensure_default_data_dir()
     host, requested_port = resolve_bind()
 
