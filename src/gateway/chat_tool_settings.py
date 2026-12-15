@@ -14,11 +14,11 @@
 * 未知工具（表里没有的 id）：一律按 C 档处理——默认关、要正式确认，
   绝不默认当安全；前端显示“来源未知 / 权限未知”。
 
-例外 —— ``jarvis.web.search``（联网检索）：
+例外 —— ``jarvis.web.search``（联网检索，默认开）：
 
 开关本体**不在**本文件，在 ``src/ai/web_research.py`` 的
 ``data/privacy_settings.json``（``web_research_enabled``），与设置页是
-同一个开关，不许做两套。本模块只登记它的分档（B 档 / 联网 / 默认关），
+同一个开关，不许做两套。本模块只登记它的分档（B 档 / 联网 / 默认开，验收 D4），
 ``is_chat_tool_enabled`` / ``set_chat_tool_enabled`` 遇到它时转调
 ``web_research``（函数内懒导入，避免 gateway → ai 的模块级循环）。
 
@@ -332,14 +332,17 @@ CHAT_TOOL_GRADES: Dict[str, Dict[str, Any]] = {
         "default_enabled": True,
     },
     # 联网检索：分档登记在这里，开关本体在 web_research（见模块 docstring）。
+    # 验收 D4：只读联网默认给模型（目录标可用、运行时没给等于功能不存在）；
+    # Owner 显式关掉仍尊重。
     "jarvis.web.search": {
         "grade": "B",
         "permissions": ["network"],
         "confirm": "none",
         "source_kind": "builtin",
-        "default_enabled": False,
+        "default_enabled": True,
     },
-    # 真浏览器（能力阶段，宪章决定 ④ 第二项）：读动作 B 档默认关；
+    # 真浏览器（能力阶段，宪章决定 ④ 第二项）：读动作 B 档、默认开（验收 D4，
+    # 只读浏览不提交；navigate 内有 SSRF 守卫，见 browser_tools）；
     # 只有提交表单是对外动作，C 档（开关要正式确认）+ 每次提交另须
     # 工作流审批单 approved（工具内实查 store，见 browser_tools.py）。
     "jarvis.browser.navigate": {
@@ -347,28 +350,28 @@ CHAT_TOOL_GRADES: Dict[str, Dict[str, Any]] = {
         "permissions": ["network"],
         "confirm": "none",
         "source_kind": "plugin",
-        "default_enabled": False,
+        "default_enabled": True,
     },
     "jarvis.browser.read": {
         "grade": "B",
         "permissions": ["network"],
         "confirm": "none",
         "source_kind": "plugin",
-        "default_enabled": False,
+        "default_enabled": True,
     },
     "jarvis.browser.click": {
         "grade": "B",
         "permissions": ["network"],
         "confirm": "none",
         "source_kind": "plugin",
-        "default_enabled": False,
+        "default_enabled": True,
     },
     "jarvis.browser.fill": {
         "grade": "B",
         "permissions": ["exec"],
         "confirm": "none",
         "source_kind": "plugin",
-        "default_enabled": False,
+        "default_enabled": True,
     },
     "jarvis.browser.submit": {
         "grade": "C",

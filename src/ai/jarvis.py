@@ -1803,6 +1803,34 @@ class JarvisAssistant:
                 "\n\n## 用户画像（来自 KAREN Personal Intelligence）\n" + summary
             )
 
+        # 记忆召回注入（验收 D2）：/v1/memory/entries 与聊天同源——
+        # 本轮问题相关的本人记忆条目直接进上下文，模型不用先猜要调
+        # 工具才「记得」。只召回 audit_principal 本人条目（不聚合
+        # 子树），相关性阈值见 recall_entries_for_owners；失败降级
+        # 不打断对话。
+        try:
+            from src.gateway.account_memory import recall_entries_for_owners
+
+            owner = str(self.audit_principal or "")
+            if owner.startswith("user-"):
+                owner = owner[len("user-"):]
+            recalled = (
+                recall_entries_for_owners([owner], message, limit=5)
+                if owner
+                else []
+            )
+            if recalled:
+                lines = "\n".join(
+                    f"- {entry.get('text')}" for entry in recalled
+                )
+                system_content += (
+                    "\n\n## 与本轮问题相关的记忆（主人此前记下的）\n"
+                    + lines
+                    + "\n回答时以这些记忆为准；没有提到的不要编造。"
+                )
+        except Exception:  # noqa: BLE001 - 召回失败不打断对话
+            pass
+
         # 机主纠错规矩（S3-2 纠错回路）：主助手注入全局规矩；针对单个
         # Bot 的规矩在该 Bot 的 Agent.execute 处注入（见
         # src/ai/correction_rules.py）。每轮动态读取，撤销立即失效。

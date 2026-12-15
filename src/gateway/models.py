@@ -44,7 +44,14 @@ from ..ai.model_config import (
     normalize_api_key,
     vendor_for,
 )
-from ..ai.net_guard import is_local_inference_target, is_loopback_target
+from ..ai.net_guard import (
+    classify_address,
+    is_local_inference_target,
+    is_loopback_target,
+    is_trusted_host,
+    normalize_host,
+    request_uses_proxy,
+)
 from ..ai.providers import (
     ProviderFactory,
     invalidate_provider_cache,
@@ -1193,33 +1200,29 @@ def _audit_probe(cfg: Dict[str, Any], outcome: str, reason: str) -> None:
             pass
 
 
-_PRIVATE_IP_FLAGS = (
-    "is_private",
-    "is_loopback",
-    "is_link_local",
-    "is_reserved",
-    "is_unspecified",
-    "is_multicast",
-)
-
-
 def _assert_url_allowed(
     raw: str, *, allow_private: bool, allow_loopback: bool = False
 ) -> str:
-    """校验待探测的 ``base_url``，堵住管理员 SSRF 面。
+    """校验待保存/待探测的 ``base_url``，与运行时 net_guard 同一套口径。
 
-    * 只接受 ``http`` / ``https``：``file://`` / ``gopher://`` 等一律 400；
-    * 调用方**现填**的地址必须是公网可达主机 —— 解析后任一地址落在私网/
-      链路本地/保留段即 400（否则管理员端点可被用来探测内网与元数据
-      服务，例如 ``169.254.169.254``）。
+    验收 D1：保存时校验曾只看解析 IP 的 ``is_private`` 等标志，在假
+    DNS/代理环境（公网域名解析进 198.18.0.0/15）把内置厂商
+    （api.deepseek.com 等）误拦，界面连模型走不通；运行时
+    ``net_guard.assert_safe_runtime_target`` 却按三层判定放行。两套
+    口径必须同源，本函数直接复用 net_guard 的分类与身份判定：
 
-    ``allow_loopback=True`` 时跳过回环判定（``127.0.0.0/8``、``::1``、
-    ``localhost``，端口不限）：本地模型服务都在回环上，且回环到不了内网。
-    链路本地/元数据地址不受此开关影响，永远拒绝。
+    * 第 0 层形状：只许 http/https、URL 不带用户名/密码；
+    * 第 1 层身份：内置可信厂商 + Owner 白名单（``is_trusted_host``）；
+    * 第 2 层地址：A 类（回环/RFC1918/链路本地/组播/未指定）永远拒
+      （回环仅 ``allow_loopback`` 时放行，链路本地/元数据不受影响）；
+      B 类（198.18/15、100.64/10 等保留段）只在第 1 层通过时放行；
+      C 类公网正常放行；
+    * 第 3 层传输：本次请求走代理时本地 DNS 答案不是连接目标，域名
+      主机跳过第 2 层（IP 字面量永远走第 2 层）。
 
-    ``allow_private=True`` 只用于**已保存配置**里的地址，或与已保存配置逐字
-    相同的地址：它们由管理员事先落盘批准（``OLLAMA_BASE_URL`` 指向的局域网
-    Ollama 就是正常用法），不是本次请求凭空构造的探测目标。
+    ``allow_private=True`` 只用于**已保存配置**里的地址，或与已保存配置
+    逐字相同的地址：它们由管理员事先落盘批准（``OLLAMA_BASE_URL``
+    指向的局域网 Ollama 就是正常用法），不是本次请求凭空构造的探测目标。
     """
     value = (raw or "").strip()
     if not value:
@@ -1240,6 +1243,16 @@ def _assert_url_allowed(
         raise HTTPException(status_code=400, detail="base_url 缺少合法主机名")
     if allow_private:
         return value
+    normalized = normalize_host(host)
+    try:
+        ipaddress.ip_address(normalized.strip("[]"))
+        host_is_literal = True
+    except ValueError:
+        host_is_literal = False
+    # 第 3 层：走代理时域名由代理解析，本地假 DNS 答案不作数。
+    if not host_is_literal and request_uses_proxy(value):
+        return value
+    trusted = is_trusted_host(normalized)
     try:
         port = parsed.port or (443 if parsed.scheme == "https" else 80)
         infos = socket.getaddrinfo(host, port, proto=socket.IPPROTO_TCP)
@@ -1259,16 +1272,25 @@ def _assert_url_allowed(
             address = address.ipv4_mapped
         if allow_loopback and address.is_loopback:
             continue
-        if any(getattr(address, flag) for flag in _PRIVATE_IP_FLAGS):
+        ip_class, _segment = classify_address(address)
+        if ip_class == "A":
             raise HTTPException(
                 status_code=400,
                 detail=(
-                    "base_url 指向私网/回环/链路本地地址，已拒绝（SSRF 防护）："
-                    f"{host} -> {address}"
+                    "这个服务地址指向本机或内网，出于安全已拒绝保存（SSRF 防护）。"
+                    "本地模型请用 Ollama/本地推理端口，公网厂商请填官方地址。"
+                ),
+            )
+        if ip_class == "B" and not trusted:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"主机名「{host}」解析到了运营商保留段，且不在可信名单里，"
+                    "已拒绝保存（SSRF 防护）。如果这是你确认过的服务地址，请先在设置里把"
+                    "该域名加入白名单，或检查代理/DNS 设置后重试。"
                 ),
             )
     return value
-
 
 def _test_cfg(payload: TestPayload, scope=None) -> Dict[str, Any]:
     stored = None

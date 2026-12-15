@@ -199,6 +199,22 @@ def _classify_address(address) -> Tuple[str, str]:
     return "B", "non-global-unknown"
 
 
+def classify_address(address) -> Tuple[str, str]:
+    """公开版地址分类（A/B/C），供保存时校验与浏览器工具复用同一口径。
+
+    保存时校验（``gateway.models._assert_url_allowed``）与运行时校验
+    （:func:`assert_safe_runtime_target`）必须同源：同一主机在保存时被
+    拦、运行时却放行（或反之）就是缺陷（验收 D1）。各调用方只决定
+    B 类是否放行（可信厂商/白名单/代理），分类本身只有这一份。
+    """
+    return _classify_address(address)
+
+
+def normalize_host(host: Optional[str]) -> str:
+    """公开版主机名归一化，与 :func:`is_trusted_host` 内部口径一致。"""
+    return _normalize_host(host)
+
+
 def _log_decision(
     *,
     host: str,

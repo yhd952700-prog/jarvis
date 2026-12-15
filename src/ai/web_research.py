@@ -161,7 +161,7 @@ def _settings_path() -> Path:
 
 
 def _read_settings() -> Dict[str, Any]:
-    """读取本地偏好文件。缺失/损坏一律当作"没有开过"——绝不猜成开启。"""
+    """读取本地偏好文件。缺失/损坏按默认（开启）处理，见 enabled()。"""
     try:
         payload = json.loads(read_text_with_retry(_settings_path()))
     except (FileNotFoundError, OSError, ValueError):
@@ -170,8 +170,13 @@ def _read_settings() -> Dict[str, Any]:
 
 
 def stored_research_enabled() -> bool:
-    """用户在界面上保存的选择。只有明确的 ``true`` 才算开启。"""
-    return _read_settings().get("web_research_enabled") is True
+    """界面开关的有效值：默认开启，只有明确保存 ``false`` 才算关。
+
+    验收 D4：联网检索是只读能力，默认给模型；用户在设置里关掉后
+    持久尊重。缺失/损坏的偏好文件按默认开启（与 enabled() 一致，
+    界面开关显示与真实生效值不许两样）。
+    """
+    return _read_settings().get("web_research_enabled") is not False
 
 
 def set_research_enabled(value: bool) -> bool:
@@ -188,7 +193,8 @@ def set_research_enabled(value: bool) -> bool:
 def enabled() -> bool:
     """Whether live retrieval is on.
 
-    **默认关闭**。优先级：显式环境变量 > 界面保存的选择 > 关闭。
+    **默认开启**（验收 D4：只读联网检索默认给模型）。优先级：
+    显式环境变量 > 界面保存的选择（明确关才关）> 默认开启。
     环境变量是运维/测试的强制开关；普通用户只在设置页里切换。
     """
     raw = (os.environ.get(ENABLE_ENV) or "").strip().lower()

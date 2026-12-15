@@ -139,7 +139,8 @@ def make_tools(
                 accounts = set(subtree) or accounts
             # 成员传 subtree 一律按 self 处理：越权不能由模型一句话打开。
         entries = filter_memory(MemoryScope.L1)
-        q = str(q).lower()
+        q_text = str(q)
+        q = q_text.lower()
         matches = [
             e for e in entries
             if _memory_visible_to(e, accounts, subtree)
@@ -148,13 +149,32 @@ def make_tools(
                 or any(q in t.lower() for t in e.tags)
             )
         ]
-        if not matches:
-            return "无匹配记忆。"
         items = [
             {"key": e.key, "value": e.value, "tags": sorted(e.tags)}
             for e in matches[:5]
         ]
-        return _serialize(items)
+        # 验收 D2 同源：/v1/memory/entries 存的是 account_memory 表，
+        # 只搜 kernel L1 会「存了对话里用不上」。同一账号可见范围
+        # （self/subtree 已在上面收敛）内合并召回 entries。
+        try:
+            from src.gateway.account_memory import recall_entries_for_owners
+
+            for entry in recall_entries_for_owners(
+                sorted(accounts), q_text, limit=5, min_score=2
+            ):
+                items.append(
+                    {
+                        "key": f"memory:{entry.get('id')}",
+                        "value": entry.get("text"),
+                        "tags": list(entry.get("tags") or []),
+                        "source": entry.get("source"),
+                    }
+                )
+        except Exception:  # noqa: BLE001 - entries 召回失败不拖垮工具
+            pass
+        if not items:
+            return "无匹配记忆。"
+        return _serialize(items[:10])
 
     def query_audit(limit: int = 10, **kwargs: Any) -> str:
         """查询本主体最近的审计事件（留痕）。"""

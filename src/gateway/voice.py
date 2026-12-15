@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from typing import Any, Dict
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
@@ -44,6 +45,8 @@ from .account_context import (
 from .policy import require_write_principal
 
 router = APIRouter(prefix="/v1/voice", tags=["voice"])
+
+logger = logging.getLogger(__name__)
 
 
 def _require_self(context: AccountContext) -> str:
@@ -104,7 +107,13 @@ async def voice_transcribe(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except RuntimeError as exc:
-        raise HTTPException(status_code=502, detail=f"语音识别失败：{exc}") from exc
+        # 原始异常只进日志，用户面只给人话（验收 D3）。
+        logger.warning("voice transcribe failed: %s", exc, exc_info=True)
+        raise HTTPException(
+            status_code=502,
+            detail="语音识别失败：这段录音没能转成文字，请重新录一段再试；"
+            "反复失败请检查语音模型是否已下载完整。",
+        ) from exc
     return {
         "text": result.text,
         "language": result.language,
@@ -142,7 +151,12 @@ async def voice_speak(body: SpeakRequest) -> Response:
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except RuntimeError as exc:
-        raise HTTPException(status_code=502, detail=f"语音合成失败：{exc}") from exc
+        logger.warning("voice speak failed: %s", exc, exc_info=True)
+        raise HTTPException(
+            status_code=502,
+            detail="语音合成失败：没能把文字读出来，请稍后再试；"
+            "反复失败请检查语音模型是否已下载完整。",
+        ) from exc
     headers = {
         "Content-Disposition": 'attachment; filename="reply.wav"',
         "X-Voice": result.voice,

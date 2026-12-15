@@ -106,15 +106,23 @@ def stt_status() -> dict:
         engine = "faster-whisper"
     elif cpp:
         engine = "whisper.cpp"
+    model_dir = stt_model_dir()
+    # 模型是否已在本地：目录里有非空文件才算下好。available 只说引擎
+    # 装没装，model_ready 单说模型——首次使用要联网下载这件事不许藏。
+    model_ready = model_dir.is_dir() and any(
+        path.is_file() and path.stat().st_size > 0
+        for path in model_dir.rglob("*")
+    )
     return {
         "available": engine is not None,
         "engine": engine,
         "model": stt_model_name(),
-        "model_dir": str(stt_model_dir()),
+        "model_ready": model_ready,
+        "model_dir": str(model_dir),
         "faster_whisper_installed": faster,
         "whisper_cpp_binary": cpp,
         "install_hint": "" if engine else _FASTER_WHISPER_HINT,
-        "note": "离线本机识别，录音不送上云；模型首次使用需联网下载一次。",
+        "note": ("离线本机识别，录音不送上云；模型已在本地。" if model_ready else "离线本机识别，录音不送上云；模型还没下载，首次使用需联网下载一次。"),
     }
 
 
@@ -148,6 +156,47 @@ def _sanitize_no_proxy() -> None:
             os.environ[name] = ",".join(kept)
 
 
+
+def _model_load_error(exc: Exception, model_name: str) -> EngineUnavailableError:
+    """模型下载/加载失败 → 人话 503（验收 D3）。
+
+    首次使用要从 Hugging Face 下载模型：限流（429）、断网、本地缓存
+    不完整（LocalEntryNotFoundError）都不是服务端故障，不许以通用
+    500 + 追踪编号甩给用户。原始异常只进日志（调用方 logger），
+    这里只给可行动的人话。
+    """
+    text = f"{type(exc).__name__}: {exc}".lower()
+    if "429" in text or "rate limit" in text or "too many requests" in text:
+        detail = (
+            f"语音识别模型（{model_name}）还没下载好：下载服务正在限流，"
+            "请过几分钟再试一次；下好之后就完全离线可用了。"
+        )
+    elif (
+        "localentrynotfound" in text
+        or "connection" in text
+        or "timeout" in text
+        or "timed out" in text
+        or "network" in text
+        or "name resolution" in text
+        or "offline" in text
+    ):
+        detail = (
+            f"语音识别模型（{model_name}）还没下载好：首次使用需要联网"
+            "下载一次，现在连不上下载服务。请检查网络后重试；"
+            "下好之后就完全离线可用了。"
+        )
+    else:
+        detail = (
+            f"语音识别模型（{model_name}）加载失败，可能是模型文件不完整。"
+            "请重试一次；仍失败可删掉模型目录后重新下载，或换更小的模型。"
+        )
+    hint = (
+        "也可以先换更小的模型试试：设置环境变量 JARVIS_STT_MODEL=tiny"
+        "（约 75MB）后重启。"
+    )
+    return EngineUnavailableError(detail, hint)
+
+
 def _transcribe_faster_whisper(data: bytes, suffix: str, language: str) -> TranscribeResult:
     from faster_whisper import WhisperModel
 
@@ -160,9 +209,13 @@ def _transcribe_faster_whisper(data: bytes, suffix: str, language: str) -> Trans
         tmp_path = tmp.name
     try:
         # CPU + int8：普通 Windows 笔记本能跑；有显卡的用户以后可改 device="cuda"。
-        model = WhisperModel(
-            model_name, device="cpu", compute_type="int8", download_root=str(model_dir)
-        )
+        try:
+            model = WhisperModel(
+                model_name, device="cpu", compute_type="int8",
+                download_root=str(model_dir),
+            )
+        except Exception as exc:  # noqa: BLE001 - 下载/加载失败转人话 503
+            raise _model_load_error(exc, model_name) from exc
         try:
             # 防静音幻觉（7-5 §5.1）：VAD 过滤 + 不以前文为条件，否则
             # Whisper 会在静音段编出“谢谢”类的话；min_silence 取设置值

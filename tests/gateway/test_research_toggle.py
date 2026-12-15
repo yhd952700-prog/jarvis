@@ -15,7 +15,8 @@ def isolated_settings(tmp_path, monkeypatch):
 
 
 def test_toggle_takes_effect_immediately_without_restart(isolated_settings):
-    assert web_research.enabled() is False
+    # 验收 D4：联网检索默认开启，明确关闭才关。
+    assert web_research.enabled() is True
 
     state = networks.set_research_setting(
         networks.ResearchToggle(enabled=True), principal="user:alice"
@@ -39,6 +40,8 @@ def test_enabling_writes_audit_with_actor_and_targets(isolated_settings, monkeyp
 
     monkeypatch.setattr(networks._audit, "emit", fake_emit)
 
+    # 验收 D4 后默认开启：先关掉，开启动作才是真实变化。
+    web_research.set_research_enabled(False)
     networks.set_research_setting(
         networks.ResearchToggle(enabled=True), principal="user:alice"
     )

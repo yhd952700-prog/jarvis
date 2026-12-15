@@ -2093,3 +2093,65 @@ def ensure_legacy_memory_migrated(*, force: bool = False) -> Dict[str, Any]:
             report.get("unassigned_rows"),
         )
         return report
+
+
+# ─── 对话召回：与 entries API 同源（验收 D2） ─────────────────────
+# 聊天记忆工具与每轮上下文注入都必须读这张表：API 存得进、对话里
+# 用不上等于没记住。召回口径与 a3s.recall_with_corrections 一致：
+# 纠正条目优先、被纠正划掉的旧说法不出现；相关性用确定性词项打分
+# （整句包含 +10，共享词项计数），不走 embedding。
+
+
+def _entry_is_superseded(entry: Dict[str, Any]) -> bool:
+    return any(
+        str(tag).startswith("superseded-by:") for tag in (entry.get("tags") or [])
+    )
+
+
+def _entry_is_correction(entry: Dict[str, Any]) -> bool:
+    return str(entry.get("source") or "") == "correction" or "correction" in (
+        entry.get("tags") or []
+    )
+
+
+def recall_entries_for_owners(
+    owners: Iterable[str],
+    query: str,
+    *,
+    limit: int = 5,
+    min_score: int = 3,
+) -> List[Dict[str, Any]]:
+    """按相关性召回指定 owner 的记忆条目（对话工具/注入共用）。
+
+    ``owners`` 必须由调用方按账号可见性收敛（self 或主账号 subtree），
+    本函数不做越权放宽。查询整句命中正文/标签直接入选；否则共享
+    词项数须达到 ``min_score``，避免虚词把无关条目捞进上下文。
+    """
+    owner_list = [str(item) for item in owners if item]
+    needle = str(query or "").strip()
+    if not owner_list or not needle:
+        return []
+    entries = _query_entries(owner_list, "")
+    scored: List[Tuple[int, int, str, Dict[str, Any]]] = []
+    for entry in entries:
+        if _entry_is_superseded(entry):
+            continue
+        hay = " ".join(
+            [str(entry.get("text") or "")]
+            + [str(tag) for tag in (entry.get("tags") or [])]
+        )
+        score = _match_score(needle, hay)
+        if needle.lower() in hay.lower():
+            score += 10
+        if score < min_score:
+            continue
+        scored.append(
+            (
+                1 if _entry_is_correction(entry) else 0,
+                score,
+                str(entry.get("created_at") or ""),
+                entry,
+            )
+        )
+    scored.sort(key=lambda item: (item[0], item[1], item[2]), reverse=True)
+    return [item[3] for item in scored[: max(1, int(limit))]]

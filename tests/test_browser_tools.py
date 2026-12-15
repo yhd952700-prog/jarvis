@@ -351,7 +351,15 @@ def test_chat_grades_cover_browser_tools():
         "jarvis.browser.submit",
     ):
         assert tool_id in CHAT_TOOL_GRADES
-        assert CHAT_TOOL_GRADES[tool_id]["default_enabled"] is False
+    # 验收 D4：只读浏览默认给模型；提交仍 C 档默认关 + 正式确认。
+    for tool_id in (
+        "jarvis.browser.navigate",
+        "jarvis.browser.read",
+        "jarvis.browser.click",
+        "jarvis.browser.fill",
+    ):
+        assert CHAT_TOOL_GRADES[tool_id]["default_enabled"] is True
+    assert CHAT_TOOL_GRADES["jarvis.browser.submit"]["default_enabled"] is False
     assert CHAT_TOOL_GRADES["jarvis.browser.submit"]["grade"] == "C"
     assert CHAT_TOOL_GRADES["jarvis.browser.submit"]["confirm"] == "formal"
 

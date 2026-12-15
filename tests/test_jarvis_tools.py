@@ -68,6 +68,12 @@ def test_make_tools_builtin_set_is_exact():
         "android_app_status",
         # 第三季 S3-2 新增 A 档（只读，默认开）：机主纠错规矩查询。
         "list_correction_rules",
+        # 验收 D4：只读浏览器默认给模型（submit 仍默认关；web_search
+        # 同为默认开，但 conftest 强制 JARVIS_WEB_RESEARCH=0 故不在集内）。
+        "browser_navigate",
+        "browser_read",
+        "browser_click",
+        "browser_fill",
     }
     assert {t.name for t in tools} == expected
 
@@ -137,8 +143,10 @@ def test_tools_registered_active():
     # + 第二季 V7 新增 A 档 2 个（list_skill_packages / inspect_skill_package）
     # + 第二季 V3 新增 A 档 1 个（android_app_status）
     # + 第三季 S3-2 新增 A 档 1 个（list_correction_rules，纠错规矩查询）。
-    # B 档默认关，不进注册表。
-    assert len(a._tool_list) == 19
+    # + 验收 D4 只读浏览器 4 个默认开（navigate/read/click/fill；
+    #   web_search 同默认开但 conftest 强制关，submit 仍默认关）。
+    # 其余 B/C 档默认关，不进注册表。
+    assert len(a._tool_list) == 23
     for t in a._tool_list:
         assert a.tools.status(t.tool_id).value == "active"
 

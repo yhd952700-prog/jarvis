@@ -29,6 +29,8 @@
 
 from __future__ import annotations
 
+import ipaddress
+import socket
 import threading
 import time
 from typing import Any, Dict, List, Optional, Tuple
@@ -56,6 +58,85 @@ _SUBMIT_SELECTOR = (
 
 class BrowserError(ValueError):
     """浏览器工具的诚实失败：调用方按 error 原样报给用户，不编结果。"""
+
+
+def _assert_browsable(url: str) -> None:
+    """SSRF 守卫（验收 D4 默认开启的前提）：只读浏览也不许打内网。
+
+    与 net_guard 同一分类口径：A 类（RFC1918/链路本地含云元数据
+    169.254.169.254/组播/未指定）一律拒绝；回环放行（本机控制台/
+    本地开发页是正常浏览目标）；B 类保留段放行——公网浏览的目标
+    本就是任意主机，且假 DNS/代理环境把公网域名解析进 198.18/15，
+    按模型厂商的可信名单拦会让浏览器在该环境整体不可用。走代理时
+    本地 DNS 不是连接目标，域名跳过解析判定；IP 字面量永远判定。
+    浏览器自行解析带来的 TOCTOU 残余风险靠无凭据的隔离上下文兜底，
+    提交动作另有审批闸。
+    """
+    from ..net_guard import classify_address, normalize_host, request_uses_proxy
+
+    parsed = urlparse(url)
+    host = parsed.hostname or ""
+    normalized = normalize_host(host)
+    try:
+        literal = ipaddress.ip_address(normalized.strip("[]"))
+    except ValueError:
+        literal = None
+    if literal is None and request_uses_proxy(url):
+        return
+    if literal is not None:
+        addresses = [literal]
+    else:
+        try:
+            port = parsed.port or (443 if parsed.scheme == "https" else 80)
+            infos = socket.getaddrinfo(host, port, proto=socket.IPPROTO_TCP)
+        except (socket.gaierror, UnicodeError, ValueError) as exc:
+            raise BrowserError(
+                f"这个链接的主机名「{host}」解析不了，请检查链接或网络后重试。"
+            ) from exc
+        addresses = []
+        for info in infos:
+            try:
+                addresses.append(ipaddress.ip_address(info[4][0]))
+            except ValueError:
+                continue
+    for address in addresses:
+        if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped:
+            address = address.ipv4_mapped
+        if address.is_loopback:
+            continue
+        ip_class, _segment = classify_address(address)
+        if ip_class == "A":
+            raise BrowserError(
+                "这个链接指向本机内网或链路本地地址，出于安全已拒绝打开。"
+            )
+
+
+def _route_guard(route) -> None:
+    """页面内子请求/跳转的 IP 字面量守卫：A 类非回环直接 abort。
+
+    域名子请求不在此逐个解析（量大且假 DNS 误报）；主导航已过
+    :func:`_assert_browsable`，这里堵页面脚本直连内网 IP 的路。
+    """
+    try:
+        from ..net_guard import classify_address, normalize_host
+
+        host = urlparse(route.request.url).hostname or ""
+        try:
+            address = ipaddress.ip_address(normalize_host(host).strip("[]"))
+        except ValueError:
+            route.continue_()
+            return
+        if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped:
+            address = address.ipv4_mapped
+        if not address.is_loopback and classify_address(address)[0] == "A":
+            route.abort()
+            return
+        route.continue_()
+    except Exception:  # noqa: BLE001 - 守卫异常不许挂死页面加载
+        try:
+            route.continue_()
+        except Exception:
+            pass
 
 
 class BrowserSession:
@@ -94,6 +175,7 @@ class BrowserSession:
             self._playwright = sync_playwright().start()
             self._browser = self._playwright.chromium.launch(headless=True)
             self._page = self._browser.new_page()
+            self._page.route("**/*", _route_guard)
         except Exception as exc:
             self.close()
             raise BrowserError(f"浏览器启动失败：{exc}") from exc
@@ -136,6 +218,9 @@ class BrowserSession:
             raise BrowserError(
                 f"只打开 http/https 链接，拒绝：{target[:120]!r}"
             )
+        if parsed.username or parsed.password:
+            raise BrowserError("链接里不能带用户名或密码，已拒绝打开。")
+        _assert_browsable(target)
         with self._lock:
             page = self._ensure()
             response = page.goto(

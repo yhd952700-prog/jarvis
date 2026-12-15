@@ -1498,9 +1498,13 @@ def local_session_allowed(request: Request) -> bool:
 def _model_configured() -> bool:
     """是否已有启用模型（决定前端是否展示唯一关卡「连模型」一屏）。"""
     try:
-        from ..ai.model_config import get_model_config_store
+        from ..ai.model_config import env_model_configured, get_model_config_store
 
-        return any(m.get("enabled") for m in get_model_config_store().list_models())
+        if any(m.get("enabled") for m in get_model_config_store().list_models()):
+            return True
+        # env 已配好真实模型（迁移被跳过/失败时记录可能还没生成）：
+        # 实际能真聊就不提示连模型（验收 D1）。
+        return env_model_configured()
     except Exception:  # noqa: BLE001 - 探测失败按未配置处理，可跳过不阻塞
         return False
 

@@ -89,7 +89,7 @@ def get_network_messages(
 
 
 class ResearchToggle(BaseModel):
-    """联网检索的开关。默认关闭，只有明确开启才会出网。"""
+    """联网检索的开关。默认开启（验收 D4），明确关闭后不出网。"""
 
     enabled: bool
 
@@ -98,7 +98,7 @@ def _research_state() -> Dict[str, Any]:
     providers = web_research.provider_names()
     env_raw = (os.environ.get(web_research.ENABLE_ENV) or "").strip().lower()
     return {
-        # 真实生效值（环境变量优先，其次界面选择，默认 False）。
+        # 真实生效值（环境变量优先，其次界面选择，默认开启）。
         "enabled": web_research.enabled(),
         # 界面里保存的选择，便于前端显示"开关状态"而不被环境变量误导。
         "stored_enabled": web_research.stored_research_enabled(),

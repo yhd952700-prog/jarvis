@@ -1479,6 +1479,24 @@ def _migration_skipped() -> bool:
     return flag in {"0", "off", "false", "no"}
 
 
+def env_model_configured() -> bool:
+    """旧 ``AI_PROVIDER_*`` env 是否已构成一套可用模型配置。
+
+    供 ``needs_model_setup`` 判定：env 已配好真实模型时，哪怕迁移被
+    开关跳过或一时失败，界面也不该继续提示「连模型」（验收 D1）。
+    """
+    provider = _legacy_env("AI_PROVIDER_TYPE").lower()
+    if provider == "claude":
+        provider = "anthropic"
+    elif provider in {"gemini", "google-genai"}:
+        provider = "google"
+    return (
+        provider in SUPPORTED_PROVIDERS
+        and provider != "mock"
+        and bool(_legacy_env("AI_PROVIDER_MODEL"))
+    )
+
+
 def migrate_env_config_to_store(
     store: Optional[ModelConfigStore] = None,
 ) -> Optional[Dict[str, Any]]:
@@ -1505,13 +1523,19 @@ def migrate_env_config_to_store(
                 "SELECT value FROM ai_model_config_meta WHERE key = ?",
                 (_ENV_MIGRATION_MARKER,),
             ).fetchone()
-            if marker is not None:
-                return None
             existing = conn.execute(
                 "SELECT COUNT(*) AS n FROM ai_model_configs"
             ).fetchone()["n"]
+            if marker is not None:
+                # 旧版标记值恒为 "1"，且旧版在「当时没有 env 配置」时也
+                # 落标记——先无 env 启动、后带 env 启动时迁移被永久跳过
+                # （验收 D1 附带缺陷）。旧标记 + 空库按「还没判定」自愈
+                # 重跑；新标记（migrated/already_configured）才是终局，
+                # 用户删掉迁移记录后不会被加回来。
+                if str(marker["value"]) != "1" or existing:
+                    return None
             if existing:
-                _set_migration_marker(conn)
+                _set_migration_marker(conn, "already_configured")
                 return {"migrated": False, "reason": "already_configured"}
 
             provider = _legacy_env("AI_PROVIDER_TYPE").lower()
@@ -1525,7 +1549,8 @@ def migrate_env_config_to_store(
                 or provider == "mock"
                 or not model
             ):
-                _set_migration_marker(conn)
+                # 没有旧配置时**不落标记**：之后带 env 配置再启动还要能
+                # 迁移（验收 D1）。落标记只发生在真正迁移或已有配置时。
                 return {"migrated": False, "reason": "no_legacy_config"}
 
             api_key = _legacy_env("AI_PROVIDER_KEY")
@@ -1564,7 +1589,7 @@ def migrate_env_config_to_store(
             if api_key:
                 payload["api_key"] = api_key
             created = target.create(payload, "env-migration", owner_principal="")
-            _set_migration_marker(conn)
+            _set_migration_marker(conn, "migrated")
         logger.info(
             "legacy AI_PROVIDER_* config migrated into editable model %s (%s/%s)",
             created["id"],
@@ -1581,10 +1606,10 @@ def migrate_env_config_to_store(
         return {"migrated": False, "reason": "migration_failed"}
 
 
-def _set_migration_marker(conn: sqlite3.Connection) -> None:
+def _set_migration_marker(conn: sqlite3.Connection, value: str = "migrated") -> None:
     conn.execute(
         "INSERT OR REPLACE INTO ai_model_config_meta (key, value) VALUES (?, ?)",
-        (_ENV_MIGRATION_MARKER, "1"),
+        (_ENV_MIGRATION_MARKER, value),
     )
     conn.commit()
 
