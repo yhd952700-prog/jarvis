@@ -96,9 +96,9 @@ def test_browser_identity_never_reports_desktop() -> None:
     assert "export function detectClient" in mode_ts
     assert "return w < MOBILE_MAX_WIDTH ? 'mobile' : 'web'" in mode_ts
 
-    # 登录组件与 wb 代控制台同在 App.tsx（无独立 Login.tsx）。
-    login = (CONSOLE_SRC / "App.tsx").read_text(encoding="utf-8")
-    assert "CLIENT_LABELS[detectClient()]" in login
+    # 无账号墙后无登录页：身份由 auth.ts 实发 detectClient() 给本机会话。
+    auth = (CONSOLE_SRC / "auth.ts").read_text(encoding="utf-8")
+    assert "client: detectClient()" in auth
 
 
 def test_download_entry_is_web_only() -> None:
@@ -111,10 +111,8 @@ def test_download_entry_is_web_only() -> None:
     block = css.split(".os-download-link{", 1)[1].split("}", 1)[0]
     assert "display:none" in block
 
-    # 登录页在 App.tsx，壳（wb-shell）在 pages/Workbench.tsx。
-    login = (CONSOLE_SRC / "App.tsx").read_text(encoding="utf-8")
+    # 无账号墙后无登录页：下载入口在主屏壳（wb-shell，pages/Workbench.tsx）。
     shell = (CONSOLE_SRC / "pages" / "Workbench.tsx").read_text(encoding="utf-8")
-    assert "DesktopDownloadLink" in login
     assert "DesktopDownloadLink" in shell
 
 
