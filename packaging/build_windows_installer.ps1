@@ -285,7 +285,7 @@ if (-not $SkipSigning) {
 if ($SkipSigning) {
     $signingNote = "本次构建跳过签名（-SkipSigning），安装器未做代码签名。"
 } elseif ($signAvailable) {
-    $signingNote = "安装器使用项目自签名证书（非公开权威 CA）；证书内嵌安装包，安装时自动导入当前用户信任存储，首次运行 Windows 仍可能提示未知发布者。"
+    $signingNote = "安装器使用项目自签名证书（非公开权威 CA，内部验证版）；安装不自动导入信任存储，测试证书须由用户主动运行独立工具确认后导入当前用户存储，首次运行 Windows 仍可能提示未知发布者。"
 } else {
     $signingNote = "安装器未做代码签名（未找到签名证书）。"
 }
@@ -351,6 +351,8 @@ Copy-Item (Join-Path $Root "installer\*") $buildDir -Recurse -Force
 New-Item -ItemType Directory -Path (Join-Path $buildDir "signing") -Force | Out-Null
 Copy-Item (Join-Path $Root "signing\Jarvis-CodeSigning.cer") (Join-Path $buildDir "signing\Jarvis-CodeSigning.cer") -Force
 Copy-Item (Join-Path $Root "signing\trust-jarvis-signing.ps1") (Join-Path $buildDir "signing\trust-jarvis-signing.ps1") -Force
+Copy-Item (Join-Path $Root "signing\信任签名证书.cmd") (Join-Path $buildDir "signing\信任签名证书.cmd") -Force
+Copy-Item (Join-Path $Root "signing\移除测试证书.cmd") (Join-Path $buildDir "signing\移除测试证书.cmd") -Force
 
 $iconSource = Join-Path $PayloadApp "assets\jarvis.ico"
 if (Test-Path $iconSource) {
@@ -486,7 +488,7 @@ if ($SkipSigning) {
 }
 
 # 把信任脚本与公钥证书随安装包一起放到产物目录，方便交付后一步信任。
-foreach ($name in @("Jarvis-CodeSigning.cer", "trust-jarvis-signing.ps1", "信任签名证书.cmd")) {
+foreach ($name in @("Jarvis-CodeSigning.cer", "trust-jarvis-signing.ps1", "信任签名证书.cmd", "移除测试证书.cmd")) {
     $source = Join-Path $Root "signing\$name"
     if (Test-Path $source) {
         Copy-Item -LiteralPath $source -Destination $InstallerOut -Force

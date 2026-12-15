@@ -167,11 +167,14 @@ Source: "{#PayloadDir}\licenses\*"; DestDir: "{app}\licenses"; Flags: ignorevers
 ; LICENSE 全删掉。实测：`\licenses\*` + `\LICENSE` 只排根级，嵌套仍入包。
 Source: "{#PayloadDir}\*"; DestDir: "{app}"; Excludes: "\licenses\*,\LICENSE,\THIRD-PARTY-NOTICES.txt,\sbom-cyclonedx.json"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "assets\BEFORE-INSTALL.txt"; DestDir: "{app}"; Flags: ignoreversion
-; 签名公钥证书内嵌进安装包：[Run] 在安装时自动导入当前用户信任存储，
-; 用户只需装 Setup 一步，不再需要单独运行「信任签名证书.cmd」。
-; trust 脚本一并落盘，仅作手动修复/审计入口（证书被误删时可重跑）。
+; 签名公钥证书随包落盘，但安装绝不自动/静默导入 Trusted Root
+; （2026-12-15 政策）：导入只能由用户主动运行独立测试证书工具，
+; 工具先显示主体/用途/有效期/SHA-256 指纹，明确确认后才写当前用户存储。
+; 包内只有公钥 .cer，签名私钥永不进安装包。
 Source: "signing\Jarvis-CodeSigning.cer"; DestDir: "{app}\signing"; Flags: ignoreversion
 Source: "signing\trust-jarvis-signing.ps1"; DestDir: "{app}\signing"; Flags: ignoreversion
+Source: "signing\信任签名证书.cmd"; DestDir: "{app}\signing"; Flags: ignoreversion
+Source: "signing\移除测试证书.cmd"; DestDir: "{app}\signing"; Flags: ignoreversion
 
 [InstallDelete]
 ; 覆盖升级只复制新清单里的文件，**不会删除**旧版留下、新版已排除的文件。
@@ -245,23 +248,16 @@ Name: "{group}\收集诊断信息（离线）"; Filename: "{app}\scripts\collect
 ; 手机访问：0.1.2 不提供 8090 配对中继（/__relay/pair 无失败限速，6 位码在
 ; 10 分钟有效期内可被穷举），因此不再安装任何手机访问快捷方式。手机端本版
 ; 只走桌面壳里的「允许手机访问」开关（直连 0.0.0.0，登录自带 5 次/300 秒锁定）。
+Name: "{group}\测试证书工具（安装信任）"; Filename: "{app}\signing\信任签名证书.cmd"; WorkingDir: "{app}\signing"; Comment: "内部验证版自签名证书：查看指纹并确认后导入当前用户存储"
+Name: "{group}\测试证书工具（移除信任）"; Filename: "{app}\signing\移除测试证书.cmd"; WorkingDir: "{app}\signing"; Comment: "只移除测试证书工具自己装入的证书，不动此前已存在的同一证书"
 Name: "{group}\卸载 {#AppName}"; Filename: "{uninstallexe}"; IconFilename: "{app}\assets\jarvis.ico"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\runtime\pythonw.exe"; Parameters: """{app}\scripts\jarvis_desktop.py"" app"; WorkingDir: "{app}"; IconFilename: "{app}\assets\jarvis.ico"; Tasks: desktopicon
 
 [Run]
-; 自动信任签名证书（LIUHAO GLOBAL 自签名）：导入当前用户的受信任根与
-; 受信任发布者存储，之后本机对本产品签名包显示已验证发布者，升级包不再
-; 弹「未知发布者」。用 -user 只写当前用户存储，与 PrivilegesRequired=lowest
-; 一致：不需要管理员、不弹 UAC；写机器级 Root 才需要提权，故不用。
-; -f 覆盖同名旧证、幂等。当前用户 Root 导入时 Windows 会弹一次「安全警告」
-; 确认框（系统行为，runhidden 藏不掉），用户点「是」即完成，仍是一步安装。
-; 导入失败（策略锁定/杀软拦截/用户点否）不阻断安装：
-; Inno 对 [Run] 失败只记日志，产品照常可用，用户可手动跑
-; {app}\signing\trust-jarvis-signing.ps1 补导入。
-; 注意：这只能消除本机后续提示；首次双击本 Setup 时的 SmartScreen 提示
-; 发生在安装之前，仍需「更多信息 → 仍要运行」（自签名无公开信誉）。
-Filename: "{sys}\certutil.exe"; Parameters: "-user -addstore -f Root ""{app}\signing\Jarvis-CodeSigning.cer"""; Flags: runhidden waituntilterminated
-Filename: "{sys}\certutil.exe"; Parameters: "-user -addstore -f TrustedPublisher ""{app}\signing\Jarvis-CodeSigning.cer"""; Flags: runhidden waituntilterminated
+; 证书政策（2026-12-15）：安装不导入任何信任存储、不静默写 Trusted Root。
+; 需要信任内部测试证书时，用户主动运行开始菜单「测试证书工具（安装信任）」，
+; 工具显示主体/用途/有效期/SHA-256 指纹并经明确确认后才导入当前用户存储。
+; 首次双击 Setup 的 SmartScreen/未知发布者提示发生在安装前，属自签名预期行为。
 Filename: "{app}\runtime\pythonw.exe"; Parameters: """{app}\scripts\jarvis_desktop.py"" app"; WorkingDir: "{app}"; Description: "立即启动贾维斯（首次启动会进入向导）"; Flags: postinstall nowait skipifsilent; Tasks: launchnow
 ; 覆盖升级清理：按 packaging/stage_payload.py 的同一份排除清单，删除程序目录
 ; config/ 下“新版已不随包”的旧文件（production.yaml 等）。用 payload 自带运行时
@@ -322,10 +318,9 @@ Filename: "{app}\runtime\python.exe"; Parameters: "-m src.desktop autostart disa
 ; 用随包 python 而不是 PowerShell：'...' 字面量遇到路径里的单引号（O'Brien）
 ; 会提前闭合，& ^ ( ) 也有各自的转义规则；CreateProcess 直传 argv 最安全。
 Filename: "{app}\runtime\python.exe"; Parameters: """{app}\scripts\purge_pycache.py"" --root ""{app}"""; Flags: runhidden waituntilterminated; RunOnceId: "PurgePycache"
-; 卸载时移除安装时自动导入的信任（按 SHA-1 指纹精确删除，不动其它证书）。
-; 证书不在存储里时 certutil 返回非零，Inno 只记日志，不阻断卸载。
-Filename: "{sys}\certutil.exe"; Parameters: "-user -delstore Root 6C5F2A20C6DA405AA631E3B1CA1A62BE613E7C16"; Flags: runhidden waituntilterminated; RunOnceId: "UntrustRoot"
-Filename: "{sys}\certutil.exe"; Parameters: "-user -delstore TrustedPublisher 6C5F2A20C6DA405AA631E3B1CA1A62BE613E7C16"; Flags: runhidden waituntilterminated; RunOnceId: "UntrustPublisher"
+; 卸载只移除测试证书工具自己装入的证书：工具按所有权记录删除，
+; 此前已存在的同一证书（preExisting）绝不删除；无记录时什么都不删。
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\signing\trust-jarvis-signing.ps1"" -Action Remove -Yes"; WorkingDir: "{app}\signing"; Flags: runhidden waituntilterminated; RunOnceId: "RemoveOwnedTestCert"
 
 [Code]
 const

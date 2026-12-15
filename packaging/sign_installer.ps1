@@ -118,10 +118,10 @@ Say "  文件    $InstallerPath" "Gray"
 Say "  证书    $($cert.Subject)" "Gray"
 Say "  指纹    $($cert.Thumbprint)" "Gray"
 
-# 自签名不附带 RFC3161 时间戳：时间戳服务器只对公开 CA 签发的证书有意义，
-# 且需要联网。证书有效期 10 年，到期后重新生成并重新分发即可。
+# DigiCert RFC3161 时间戳保留（2026-12-15 政策）：签名是打包的最后一步，
+# 签名之后不得再修改安装包字节，否则签名与 SHA256 全部失效、必须重签重算。
 try {
-    $signature = Set-AuthenticodeSignature -FilePath $InstallerPath -Certificate $cert -HashAlgorithm SHA256
+    $signature = Set-AuthenticodeSignature -FilePath $InstallerPath -Certificate $cert -HashAlgorithm SHA256 -TimestampServer "http://timestamp.digicert.com"
 } catch {
     Say "签名失败：$($_.Exception.Message)" "Red"
     exit 1
@@ -138,7 +138,8 @@ Say "  StatusMessage $($verified.StatusMessage)" "Gray"
 Say "  签名者主体    $($verified.SignerCertificate.Subject)" "Gray"
 Say "  指纹          $($verified.SignerCertificate.Thumbprint)" "Gray"
 Say "  签名时间      $now" "Gray"
-Say "  时间戳        $(if ($verified.TimeStamperCertificate) { '有' } else { '无（自签名未加 RFC3161 时间戳）' })" "Gray"
+Say "  时间戳        $(if ($verified.TimeStamperCertificate) { $verified.TimeStamperCertificate.Subject } else { '无（时间戳失败）' })" "Gray"
+if (-not $verified.TimeStamperCertificate) { Say "DigiCert 时间戳缺失，签名不合规，停止交付。" "Red"; exit 1 }
 
 if ($verified.Status -ne "Valid") {
     Say "" "Gray"

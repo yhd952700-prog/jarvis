@@ -1,18 +1,9 @@
 @echo off
-rem Jarvis AI OS / 贾维斯智能中枢 —— 一键信任自签名代码签名证书
-rem 双击运行即可（只信任当前 Windows 用户，不需要管理员权限）。
-rem 如需信任所有用户：右键此文件 →「以管理员身份运行」后，再执行
-rem   powershell -ExecutionPolicy Bypass -File "%~dp0trust-jarvis-signing.ps1" -AllUsers
-
+rem Jarvis 内部测试证书工具（安装信任）：显示证书信息，用户确认后才导入当前用户存储。
+rem 普通安装 JARVIS 不会自动导入证书；本工具由用户主动运行。
 chcp 65001 >nul
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0trust-jarvis-signing.ps1" %*
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0trust-jarvis-signing.ps1" -Action Install %*
 set "RC=%ERRORLEVEL%"
-echo.
-if "%RC%"=="0" (
-  echo 完成：证书已导入信任。
-) else (
-  echo 未完成：退出码 %RC%，请查看上方中文原因。
-)
 echo.
 pause
 exit /b %RC%

@@ -195,7 +195,9 @@ iscc /DAppVersion=<版本> installer\jarvis.iss
 ## 五、验证与信任安装包签名
 
 安装包 `Jarvis-Setup-*.exe` 使用本项目的**自签名代码签名证书**签名，证书主体
-`CN=贾维斯, O=Jarvis, C=CN`，有效期 10 年。它能让 Windows 在属性里
+`CN=LIUHAO GLOBAL, O=Liuhao International Trading Limited`，有效期至 2036-12-11，
+SHA-256 指纹 `5A8C1CE34253150FA633BF567FAF720DE1B6BD51C6F51D0921E38A2C613DF399`，
+带 DigiCert 时间戳。普通安装不自动导入信任存储。它能让 Windows 在属性里
 显示真实签名者，但**不是**公开权威 CA 签发的证书，也不具备公信力信誉。
 
 ### 验证签名
@@ -215,12 +217,13 @@ Get-AuthenticodeSignature "D:\Jarvis-Setup-0.1.1.exe" | Format-List Status, Sign
 
 `dist\installer` 与仓库 `signing\` 目录随包提供：
 
-- `信任签名证书.cmd`：双击即可，只信任当前 Windows 用户，**不需要管理员权限**；
-- `trust-jarvis-signing.ps1`：命令行版本，`-AllUsers` 需要管理员权限（写入机器级存储）；
-- `Jarvis-CodeSigning.cer`：公钥证书，脚本会自动导入
-  `Cert:\CurrentUser\TrustedPublisher` 与 `Cert:\CurrentUser\Root`。
+- `信任签名证书.cmd`：独立测试证书工具，显示主体/用途/有效期/SHA-256 指纹，
+  用户输入 YES 确认后才导入当前 Windows 用户存储，不需要管理员权限；
+- `移除测试证书.cmd`：只移除工具自己装入的证书，此前已存在的同一证书不删；
+- `trust-jarvis-signing.ps1 -Action Install|Remove|Status`：命令行版本；
+- `Jarvis-CodeSigning.cer`：公钥证书（私钥不进安装包/仓库）。
 
-脚本幂等，可重复运行；执行前后都会打印证书指纹，失败会给出中文原因。
+验收方案见 `docs/WINDOWS-SIGNING-ACCEPTANCE.md`。
 
 ### 诚实说明
 
@@ -229,7 +232,7 @@ Get-AuthenticodeSignature "D:\Jarvis-Setup-0.1.1.exe" | Format-List Status, Sign
 - **导入信任后**：属性 → 数字签名里能看到真实签名者，`Get-AuthenticodeSignature`
   的 `Status` 变为 `Valid`；但 SmartScreen 仍可能因「文件信誉不足」给出提示 ——
   自签名证书不会获得公开 CA 的信誉积累，这并不代表信任脚本没装好。
-- 自签名不附带 RFC3161 时间戳；证书到期（2036 年）后需要重新生成证书并重新分发
+- 签名带 DigiCert RFC3161 时间戳且为打包最后一步；证书到期（2036 年）后需要重新生成证书并重新分发
   信任脚本，届时签名指纹会变化。
 
 ### 重新签名（维护者）
