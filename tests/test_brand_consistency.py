@@ -40,10 +40,11 @@ def test_single_source_matches_exports():
 
 def test_frontend_lockup_matches_brand_json():
     """wb 代控制台没有 ``brand.ts``（旧 os 前端已删）：锁文直接硬编码在
-    ``console-src/src/App.tsx``。钉住它与 ``src/brand.json`` 的锁文一致，
-    且不含旧称——改名只改一处（App.tsx）即改全站，不再要求前端读 json。
+    工作台侧栏 ``console-src/src/pages/Workbench.tsx``（无账号墙后 App.tsx
+    只剩连模型一屏）。钉住它与 ``src/brand.json`` 的锁文一致，
+    且不含旧称——改名只改一处（Workbench.tsx）即改全站，不再要求前端读 json。
     """
-    app_tsx = _read(REPO / "console-src" / "src" / "App.tsx")
+    app_tsx = _read(REPO / "console-src" / "src" / "pages" / "Workbench.tsx")
     assert BRAND_LOCKUP in app_tsx
     assert "鎏灏 LIUHAO X" not in app_tsx
 

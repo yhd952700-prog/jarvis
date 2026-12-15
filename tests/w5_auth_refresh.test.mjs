@@ -188,19 +188,22 @@ test('网络失败不清会话、不回登录；下次 401 再试成功', async 
   assert.equal(res.status, 200)
 })
 
-test('防循环：登录/刷新端点 401 不触发刷新；重试后仍 401 只刷一次并回登录', async () => {
+test('防循环：本机直达/刷新端点 401 不触发刷新；重试后仍 401 只刷一次并静默重换本机会话', async () => {
   saveSession(session(), true)
   handler = (url, token) => url.includes('/refresh')
     ? jsonRes(200, { access_token: 'access-2', refresh_token: 'refresh-2', expires_at: 9999999999, refresh_expires_at: 9999999999 })
     : jsonRes(401, {})
-  let res = await authFetch('/v1/auth/login', { method: 'POST' })
+  let res = await authFetch('/v1/auth/local-session', { method: 'POST' })
   assert.equal(res.status, 401); assert.equal(refreshCalls().length, 0)
   res = await authFetch('/v1/auth/me')
   assert.equal(res.status, 401)
   assert.equal(refreshCalls().length, 1)
   assert.equal(calls.filter(c => c.url.includes('/me')).length, 2)
-  assert.equal(loadSession(), null)
-  assert.equal(expiredEvents, 1)
+  // 无账号墙：重试仍 401 后静默重换本机会话（此处 handler 对
+  // local-session 也回 401，重换失败），绝不回登录屏、不清会话、
+  // 不派发过期事件；原 401 如实返回。
+  assert.ok(loadSession(), '会话保留，不回登录屏')
+  assert.equal(expiredEvents, 0)
 })
 
 test('只被动：无请求时不刷新（无到期前定时器）', async () => {

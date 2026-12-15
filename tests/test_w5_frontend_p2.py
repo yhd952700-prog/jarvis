@@ -52,10 +52,14 @@ def test_all_authenticated_fetch_sites_use_auth_fetch():
 
 
 def test_remember_me_wired_to_storage_choice():
+    # 无账号墙：无登录表单/记住我勾选，本机直达静默换会话并持久保存；
+    # saveSession 的 remember 存储选择参数保留（解锁/刷新回写仍用）。
     app = (SRC / "App.tsx").read_text(encoding="utf-8")
-    assert "login(u.trim(),p,remember)" in app
-    assert "记住我" in app
-    assert "saveSession(session, remember)" in AUTH
+    assert "login(u.trim(),p,remember)" not in app
+    assert "记住我" not in app
+    assert '"/v1/auth/local-session"' in AUTH
+    assert "saveSession(session, true)" in AUTH
+    assert "export function saveSession(s: Session, remember = true)" in AUTH
     # 解锁/刷新回写保持原存储类型，不升级仅本标签页会话
     assert AUTH.count('sessionStorageKind() !== "tab"') >= 1
     assert 'kind !== "tab"' in AUTH

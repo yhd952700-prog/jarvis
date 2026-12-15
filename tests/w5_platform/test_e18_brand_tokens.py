@@ -23,7 +23,8 @@ def test_brand_lockup_unchanged_everywhere():
     lockup = f"{brand['name_en']} · {brand['name_zh']}"
     assert lockup == "Jarvis · 贾维斯"
     assert (ROOT / "README.md").read_text(encoding="utf-8").splitlines()[0] == f"# {lockup}"
-    assert lockup in (ROOT / "console-src" / "src" / "App.tsx").read_text(encoding="utf-8")
+    # 无账号墙后锁文在工作台侧栏（Workbench.tsx wb-rail），不在 App.tsx。
+    assert lockup in (ROOT / "console-src" / "src" / "pages" / "Workbench.tsx").read_text(encoding="utf-8")
     assert lockup in (ROOT / "design" / "VISUAL-SPEC.md").read_text(encoding="utf-8")
     site = (ROOT / "design" / "site" / "index.html").read_text(encoding="utf-8")
     assert f"<title>{lockup}</title>" in site
