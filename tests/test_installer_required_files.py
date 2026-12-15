@@ -161,7 +161,13 @@ def test_nsi_registry_guards():
     stop = text.index("FunctionEnd", start)
     block = text[start:stop]
     assert "D:\\JarvisData" in block, ".onVerifyInstDir 未拦截 D:\\JarvisData"
-    assert "Abort" in block, ".onVerifyInstDir 拦截后未 Abort"
+    # AUDIT2 A2-04：拦截逻辑收进 JarvisGuardInstDir 宏（安装/卸载共用，
+    # 另拦盘根/系统目录/用户目录根）；Abort 在宏展开的拒绝宏里。
+    assert "JarvisGuardInstDir" in block, ".onVerifyInstDir 未调用目录护栏宏"
+    macro_start = text.index("!macro JarvisGuardInstDir")
+    macro = text[macro_start:text.index("!macroend", macro_start)]
+    assert 'JarvisRejectDirUnder "D:\\JarvisData"' in macro, "护栏宏未拦截数据目录树"
+    assert "Abort" in text[:macro_start], "拒绝宏拦截后未 Abort"
 
 
 def test_ps1_missing_files_hint():

@@ -43,15 +43,20 @@ def test_committed_sbom_is_real_cyclonedx():
     assert "cyclonedx-py" in tool_names
     root = data.get("metadata", {}).get("component", {})
     assert root.get("name") == "jarvis-ai-os"
-    # 194 个 requirements 钉 + 5 个 lxml native 组件（libiconv/libxml2/
-    # libxslt/libexslt/zlib，2026-12-12 LGPL 核实后补入，见 generate_sbom）。
-    assert len(data.get("components", [])) == 199
+    # 194 个 requirements 钉 + 7 个 native 组件：5 个 lxml 静态链入
+    # （libiconv/libxml2/libxslt/libexslt/zlib，2026-12-12 LGPL 核实后
+    # 补入）+ cpython/bzip2（runtime 整树随包，2026-12-13 核查后补入，
+    # 见 scripts/generate_sbom.py NATIVE_COMPONENTS）。AUDIT2 A2-02：
+    # SBOM 已含 201 组件，期望曾滞留 199 致门禁实测红，现同步。
+    assert len(data.get("components", [])) == 201
     by_name = {c["name"]: c for c in data["components"]}
     assert by_name["libiconv"]["version"] == "1.17.1"
     assert by_name["libxml2"]["version"] == "2.11.9"
     assert by_name["libxslt"]["version"] == "1.1.45"
     assert by_name["libexslt"]["version"] == "0.8.25"
     assert by_name["zlib"]["version"] == "1.3.2"
+    assert by_name["cpython"]["version"] == "3.12.14"
+    assert by_name["bzip2"]["version"] == "1.0.8"
 
 
 def test_sbom_matches_requirements_exactly():
