@@ -72,4 +72,6 @@ def test_http_search_returns_one_of_three(http_env, auth_headers):
     assert payload["count"] == 1, payload
     assert [b["name"] for b in payload["bots"]] == ["红茶管家"]
     all_resp = client.get("/v1/workbench/bots", headers=auth_headers)
-    assert all_resp.json()["count"] == 3
+    # 无账号墙预建贾维斯 Bot 也在全列表里：3 只自建 + 1 只预建。
+    assert all_resp.json()["count"] == 4
+    assert any(b["id"].startswith("jarvis-bot") for b in all_resp.json()["bots"])

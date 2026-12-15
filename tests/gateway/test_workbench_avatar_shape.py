@@ -175,7 +175,9 @@ def test_gateway_create_bot_with_valid_shape(client):
     assert created.json()["bot"]["shape"] == "flower"
     listed = client.get("/v1/workbench/bots", headers=headers)
     assert listed.status_code == 200
-    assert listed.json()["bots"][0]["shape"] == "flower"
+    # 无账号墙预建贾维斯 Bot 也在列表里，按 id 选刚建的这只。
+    mine = [b for b in listed.json()["bots"] if b["id"] == created.json()["bot"]["id"]]
+    assert len(mine) == 1 and mine[0]["shape"] == "flower"
 
 
 def test_gateway_create_bot_with_invalid_shape_422(client):

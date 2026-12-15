@@ -123,6 +123,7 @@ def test_member_reads_but_cannot_write(_isolate):
         research = client.get("/v1/network/research", headers=member)
         assert research.status_code == 200, research.text
         _assert_no_absolute_path(research.json())
+        stored_before = research.json()["stored_enabled"]
 
         for method, path, kwargs in (
             ("put", "/v1/settings/logs", {"json": {"retention_days": 3, "max_total_bytes": 1024}}),
@@ -134,7 +135,8 @@ def test_member_reads_but_cannot_write(_isolate):
 
         # 被拒绝的写入不能改掉当前策略。
         assert client.get("/v1/settings/logs", headers=member).json()["retention_days"] != 3
-        assert client.get("/v1/network/research", headers=member).json()["stored_enabled"] is False
+        # D4 后联网检索默认开启；被拒写入不得改变保存值（前后一致）。
+        assert client.get("/v1/network/research", headers=member).json()["stored_enabled"] is stored_before
 
 
 def test_member_about_has_no_absolute_paths(_isolate):

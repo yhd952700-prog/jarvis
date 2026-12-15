@@ -105,9 +105,10 @@ def test_failed_credential_write_persists_nothing_and_retry_completes(env, monke
         assert not Path(env["JARVIS_HUMAN_IDENTITIES_FILE"]).exists()
         assert not Path(env["JARVIS_AUTH_SECRETS_FILE"]).exists()
 
-        # /v1/auth/config 必须仍允许初始化（旧实现这里会报已初始化）。
+        # 无账号墙：registration_open 恒 False（不展示注册入口），
+        # 初始化状态仍须如实报 pending（旧实现这里会报已初始化）。
         config = client.get("/v1/auth/config").json()
-        assert config["registration_open"] is True
+        assert config["registration_open"] is False
         assert config["root_account_exists"] is False
         assert config["initialization"] == {
             "state": "pending",
@@ -141,7 +142,8 @@ def test_legacy_half_initialized_root_is_recoverable(env):
     with TestClient(get_app()) as client:
         config = client.get("/v1/auth/config").json()
         assert config["root_account_exists"] is True
-        assert config["registration_open"] is True
+        # 无账号墙：registration_open 恒 False，可恢复性看 initialization。
+        assert config["registration_open"] is False
         assert config["initialization"]["state"] == "incomplete"
         assert config["initialization"]["recoverable"] is True
         # 匿名接口绝不回显根账号名：同机其他账户不能靠它接管半初始化实例。

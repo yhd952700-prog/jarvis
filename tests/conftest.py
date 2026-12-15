@@ -1239,17 +1239,27 @@ def _reset_jwt_handler_singleton():
     ``IDENTITY_UNAVAILABLE``，整进程级联（2026-12-15 V1.0 验收 700 failed
     中约 650 例即此链；同文件去掉 retention 参数单跑全绿，实证在案）。
 
-    与上面一串单例隔离同构：逐用例把 ``_default_handler`` 戳回 ``None``，
-    让每个用例按自己的数据目录重建 handler；同时清身份校验降级闩锁
-    （``_identity_degraded`` / 连续超时计数），免得某个用例故意打出的降级
-    泄漏给后续用例。生产语义不变：撤销库读不出仍 fail-closed 503，
-    这里只是不让测试继承上一个用例已删除的临时目录。
+    与上面一串单例隔离同构，但复位条件收窄为「撤销库父目录已消失」：
+    无条件逐用例复位会换掉签名密钥，误伤 module 级 fixture 预铸的令牌
+    （``test_p10_real_job_e2e`` 的 module client token 即因此 401）。
+    父目录还在时 handler 原样保留（令牌照常验、撤销照常读）；目录已被
+    retention 删掉时才戳回 ``None``，让本用例按自己的数据目录重建。
+    同时清身份校验降级闩锁（``_identity_degraded`` / 连续超时计数），
+    免得某个用例故意打出的降级泄漏给后续用例。生产语义不变：撤销库
+    读不出仍 fail-closed 503，这里只是不让测试继承已删除的临时目录。
     """
+    import os
+
     import src.gateway.rate_limiter as rate_limiter_module
     import src.security.jwt_handler as jwt_module
 
     def _reset() -> None:
-        jwt_module._default_handler = None
+        handler = jwt_module._default_handler
+        if handler is not None:
+            store = getattr(handler, "_revocations", None)
+            path = getattr(store, "path", None)
+            if path and not os.path.isdir(os.path.dirname(os.path.abspath(path))):
+                jwt_module._default_handler = None
         with rate_limiter_module._lane_state_lock:
             rate_limiter_module._identity_degraded = False
             rate_limiter_module._consecutive_identity_timeouts = 0

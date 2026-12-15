@@ -146,8 +146,10 @@ def test_group_crud_and_bot_assignment(client):
     deleted = client.delete(f"/v1/workbench/groups/{group_id}", headers=headers)
     assert deleted.status_code == 200, deleted.text
     bots = client.get("/v1/workbench/bots", headers=headers).json()["bots"]
-    assert [b["id"] for b in bots] == [bot_id]
-    assert bots[0]["group_id"] == ""
+    # 无账号墙预建贾维斯 Bot 同在列表；删组只把刚建的 Bot 退回未分组。
+    mine = [b for b in bots if b["id"] == bot_id]
+    assert len(mine) == 1
+    assert mine[0]["group_id"] == ""
     assert client.get("/v1/workbench/groups", headers=headers).json()["count"] == 0
 
 
