@@ -34,9 +34,9 @@
    现有接口的过滤情况见 ``docs/a3m-account-filter-audit.md``（逐个过了一
    遍）；本模块的新接口一律先认调用者是谁，再决定能看谁的数据，子账号
    越权一律 403（不返回空列表假装没有）。
-6. 注册改成自己注册＋主账号批准：不要邀请码了。账号加 ``pending_approval``
-   状态；注册接口只建“待批准”账号（见 ``accounts.py`` 的 self-register，
-   不发令牌）；批准/停用/删除接口只接受主账号；停用＝锁登录、数据留着；
+6. 无账号墙（Hughes 2026-12-15）：注册＋批准整条去掉——远程无注册
+   入口、不产生待批准账号，旧待批准账号迁移自动开通；停用/删除接口
+   只接受主账号；停用＝锁登录、数据留着；
    删除＝进回收站、30 天后真删（本模块的 ``account_trash`` 登记 +
    ``purge_expired_trash``；审计链永不删，工作区文件留着，见函数注释）。
    A2a 邀请链接入口已关（``a2a.py`` 三个端点返回 410，底层函数保留）。
@@ -272,46 +272,10 @@ def list_owner_audit(limit: int = 100) -> List[Dict[str, Any]]:
 # 第 6 条：注册＋批准 / 停用 / 删除（回收站 30 天）/ 恢复
 # --------------------------------------------------------------------------- #
 
-def record_pending_registration(principal: str, display_name: Optional[str] = None) -> Dict[str, Any]:
-    """自助注册成功后记一笔待批准（``accounts.py`` 的 self-register 调用）。"""
-    state = load_state()
-    entry = {
-        "principal": str(principal),
-        "display_name": display_name or "",
-        "created_at": _now_iso(),
-        "status": _accounts.ACCOUNT_STATUS_PENDING,
-    }
-    state.setdefault("pending", {})[str(principal)] = entry
-    save_state(state)
-    return entry
-
-
-def list_pending_registrations() -> List[Dict[str, Any]]:
-    """待批准的注册申请（第 12 条：只接受主账号，见 HTTP 层）。
-
-    以账号节点状态为准（``pending_approval``），状态文件只补 display_name
-    与注册时间；节点已批准/已删的申请不会出现在这里。
-    """
-    manager = _manager()
-    nodes = manager.account_nodes()
-    pending_state = load_state().get("pending", {})
-    out: List[Dict[str, Any]] = []
-    for principal, node in sorted(nodes.items()):
-        if node.status != _accounts.ACCOUNT_STATUS_PENDING:
-            continue
-        entry = dict(pending_state.get(principal, {}))
-        entry.setdefault("principal", principal)
-        entry.setdefault("display_name", "")
-        entry.setdefault("created_at", node.created_at or "")
-        entry["status"] = _accounts.ACCOUNT_STATUS_PENDING
-        out.append(entry)
-    return out
-
-
 def list_members() -> List[Dict[str, Any]]:
     """成员名单（第 12 条：只接受主账号，见 HTTP 层）。
 
-    含根以外的全部账号：待批准/已开通/已停用/已删除都在内（状态字段写明），
+    含根以外的全部账号：已开通/已停用/已删除都在内（状态字段写明），
     另带助手名与吸取开关，B 组的成员管理页直接用这份。
     """
     manager = _manager()
@@ -349,43 +313,6 @@ def _set_member_status(manager, owner: str, principal: str, status: str, reason:
                                           allow_deleted=allow_deleted)
     except _accounts.AccountError as exc:
         raise from_account_error(exc) from exc
-
-
-def approve_registration(owner: str, principal: str) -> Dict[str, Any]:
-    """批准注册申请：待批准 → 已开通（active）。只接受主账号（HTTP 层拦）。"""
-    manager = _manager()
-    node = _target_node(manager, principal)
-    if node.is_root:
-        raise deny(409, "A3M_NOT_A_MEMBER", "该账号不需要批准")
-    if node.status != _accounts.ACCOUNT_STATUS_PENDING:
-        raise deny(409, "A3M_NOT_PENDING", "该账号不是待批准状态")
-    _set_member_status(manager, owner, principal, _accounts.ACCOUNT_STATUS_ACTIVE, "批准开通")
-    state = load_state()
-    state.get("pending", {}).pop(str(principal), None)
-    save_state(state)
-    _owner_audit("registration.approve", owner, principal, {})
-    return {"account": _public_account(_target_node(manager, principal)), "status": "active"}
-
-
-def reject_registration(owner: str, principal: str) -> Dict[str, Any]:
-    """驳回注册申请：待批准 → 已删除（进回收站登记，30 天后可真删）。
-
-    驳回的账号从未开通、没有任何业务数据；进回收站只是留一条可核查的
-    记录，不会因此保留任何聊天/文件。
-    """
-    manager = _manager()
-    node = _target_node(manager, principal)
-    if node.is_root:
-        raise deny(409, "A3M_NOT_A_MEMBER", "该账号不需要批准")
-    if node.status != _accounts.ACCOUNT_STATUS_PENDING:
-        raise deny(409, "A3M_NOT_PENDING", "该账号不是待批准状态")
-    _set_member_status(manager, owner, principal, _accounts.ACCOUNT_STATUS_DELETED, "驳回注册申请")
-    state = load_state()
-    state.get("pending", {}).pop(str(principal), None)
-    _record_trash(state, principal, reason="registration_rejected")
-    save_state(state)
-    _owner_audit("registration.reject", owner, principal, {})
-    return {"account": _public_account(_target_node(manager, principal)), "status": "deleted"}
 
 
 def suspend_member(owner: str, principal: str) -> Dict[str, Any]:
@@ -1465,7 +1392,7 @@ def http_decide_confirmation(
     return decide_pending_confirmation(context, confirmation_id, body.decision)
 
 
-# -- 主账号专属：成员名单 / 注册批准 ----------------------------------------- #
+# -- 主账号专属：成员名单（待批准注册链已整条去掉，Hughes 2026-12-15） ---- #
 
 @router.get("/owner/members")
 def http_owner_members(context: AccountContext = Depends(_principal)) -> Dict[str, Any]:
@@ -1473,26 +1400,6 @@ def http_owner_members(context: AccountContext = Depends(_principal)) -> Dict[st
     _require_owner(context)
     members = list_members()
     return {"members": members, "count": len(members)}
-
-
-@router.get("/owner/registrations/pending")
-def http_owner_pending(context: AccountContext = Depends(_principal)) -> Dict[str, Any]:
-    """没批准的注册申请（第 12 条：只接受主账号，子账号调一律 403）。"""
-    _require_owner(context)
-    pending = list_pending_registrations()
-    return {"pending": pending, "count": len(pending)}
-
-
-@router.post("/owner/registrations/{principal}/approve")
-def http_owner_approve(principal: str, context: AccountContext = Depends(_principal)) -> Dict[str, Any]:
-    _require_owner(context)
-    return approve_registration(context.principal, principal)
-
-
-@router.post("/owner/registrations/{principal}/reject")
-def http_owner_reject(principal: str, context: AccountContext = Depends(_principal)) -> Dict[str, Any]:
-    _require_owner(context)
-    return reject_registration(context.principal, principal)
 
 
 @router.post("/owner/members/{principal}/suspend")

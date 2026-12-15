@@ -804,30 +804,12 @@ def recovery_reset(payload: RecoveryResetRequest, request: Request) -> Dict[str,
 
 @router.post("/self-register")
 def self_register(payload: SelfRegisterRequest, request: Request) -> Dict[str, Any]:
-    """自助注册：用户名 + 密码即可，无需邀请码；远程注册**要等批准才开通**。
+    """自助注册（仅本机）：无账号墙后远程注册整条关闭，待批准链已去掉。
 
-    新规矩（Hughes 2026-11-14 亲口定，取代旧的“注册即开通”口径）：
-
-    * 上级恒为本机根账号的第 1 层（不接受请求体里的父子/深度字段）；
-    * 作用域恒为最小集合（不能建下级、不能授权、不能借 Key）；
-    * **本机回环来源**（桌面壳/本机浏览器）视为机器主人操作，注册完直接
-      ``active`` 可登录——否则主人自己在本机建号也要等根账号批准，根账号
-      登录信息不在手时创建成功却报「该账号当前不可用」，形成死锁
-      （2026-12-15 真机缺陷）。远程来源注册完是 ``pending_approval``
-      （等批准）状态：**不发登录令牌**，
-      登录即被拒（``auth.py`` 的 ``authenticate`` 在人类身份分支也查
-      状态，非 active 一律 403 ``ACCOUNT_UNAVAILABLE``），任何业务接口
-      也过不了 ``require_account_principal`` 的 active 检查；主账号在
-      成员管理里点一下批准（``POST /v1/a3m/owner/registrations/{principal}/approve``）
-      才变 active；
-    * 主账号关闭开关后返回结构化拒绝 ``ACCOUNT_SELF_REGISTER_DISABLED``。
-
-    恢复码：自助注册的账号没有管理员可代发激活码，因此与根账号一样**当场**
-    签发一枚恢复码（库中只存 sha256，明文只出现在本次响应里）。签发失败
-    不回滚已经建好的账号（用户会误以为没建成功并重试同名 → 409），而是
-    如实返回空码并指路「我的 → 恢复码」补发。
-
-    文案中性：响应里不出现任何关于“谁能看到什么”的字样。
+    Hughes 2026-12-15 并入 V1.0.0：主人打开直达控制台，不需要注册；
+    远程没有注册入口、不产生待批准账号，只能用已有账号登录。本机
+    保留此端点供成员管理/排障建号，直接 ``active`` 开通；上级恒为
+    根账号第 1 层、作用域恒为最小集合。恢复码当场签发、只显示一次。
     """
     if not account_settings.allow_self_registration():
         raise deny(
@@ -840,9 +822,16 @@ def self_register(payload: SelfRegisterRequest, request: Request) -> Dict[str, A
     # 既有批准流测试与生产语义都不被测试替身改变。
     peer = str(getattr(request.client, "host", "") or "") if request.client else ""
     local = peer.strip().lower() != "testclient" and request_is_local(request)
-    initial_status = (
-        _accounts.ACCOUNT_STATUS_ACTIVE if local else _accounts.ACCOUNT_STATUS_PENDING
-    )
+    if not local:
+        # 无账号墙（Hughes 2026-12-15）：远程不再有注册入口，也不再产生
+        # 待批准账号；远程访问只能用已有账号登录。主人本机直达控制台，
+        # 不需要先注册。本机保留此端点供成员管理/排障建号，直接开通。
+        raise deny(
+            403,
+            "ACCOUNT_SELF_REGISTER_LOCAL_ONLY",
+            "注册已关闭：请在本机打开贾维斯直达控制台，远程请用已有账号登录。",
+        )
+    initial_status = _accounts.ACCOUNT_STATUS_ACTIVE
     node = _kernel_call(
         manager.register_self_service_account,
         payload.principal,
@@ -859,33 +848,13 @@ def self_register(payload: SelfRegisterRequest, request: Request) -> Dict[str, A
         logger.warning(
             "自助注册后未能签发恢复码 principal=%s，可在设置页补发", payload.principal
         )
-    if not local:
-        try:
-            from .a3m import record_pending_registration
-
-            record_pending_registration(
-                payload.principal, display_name=payload.display_name
-            )
-        except Exception:  # noqa: BLE001 - 待批准名单写失败不改变“已注册待批准”的事实
-            logger.warning(
-                "自助注册后待批准名单写入失败 principal=%s", payload.principal
-            )
-    if local:
-        notice = (
-            "本机账号已创建，可直接登录。恢复码只显示这一次，"
-            "请离线保存；换机或忘记密码时用它重置。"
-            if recovery_code
-            else "本机账号已创建，可直接登录；恢复码暂未生成，"
-            "可在登录后到「我的 → 恢复码」补发。"
-        )
-    else:
-        notice = (
-            "注册已提交，请等待批准，批准后即可登录。恢复码只显示这一次，"
-            "请离线保存；换机或忘记密码时用它重置。"
-            if recovery_code
-            else "注册已提交，请等待批准，批准后即可登录；恢复码暂未生成，"
-            "可在开通后到「我的 → 恢复码」补发。"
-        )
+    notice = (
+        "本机账号已创建，可直接登录。恢复码只显示这一次，"
+        "请离线保存；换机或忘记密码时用它重置。"
+        if recovery_code
+        else "本机账号已创建，可直接登录；恢复码暂未生成，"
+        "可在登录后到「我的 → 恢复码」补发。"
+    )
     response = {
         "account": _public_member(node),
         "status": initial_status,

@@ -1,27 +1,12 @@
-// Auth session handling, copied from the shipped wb bundle contract
-// (console/assets/api-*.js, programmatic extraction — see the A3 fix
-// line evidence for the full transcript):
-// - Storage keys: localStorage "jarvis.session" (remembered) or
-//   sessionStorage "jarvis.session.tab" (tab-only); the stored value is
-//   a JSON session object {token, refreshToken, principal, displayName,
-//   scope, permissions, expiresAt, client, isRoot, isOwner,
-//   canRotateRecovery}. Last principal is kept at "jarvis.last_principal".
+// 无账号墙（Hughes 2026-12-15 并入 V1.0.0）：没有账号/注册/登录屏。
+// 打开控制台即静默 POST /v1/auth/local-session（仅回环本机可用）换
+// 主人令牌，直达工作台；令牌过期/刷新失败时同样静默重换，不回登录页。
+// 远程访问仍由后端密码登录保护，前端不再提供登录入口。
+// - Storage keys: localStorage "jarvis.session" / sessionStorage
+//   "jarvis.session.tab"，值 {token, refreshToken, principal, ...}。
 // - Every authenticated request carries BOTH headers:
 //   "X-Jarvis-Token: Bearer <token>" and "Authorization: Bearer <token>".
-// - Login: POST /v1/auth/login {principal, secret, client}
-//   -> {access_token, refresh_token, principal, display_name, scope,
-//   permissions, expires_at, client, is_root, is_owner,
-//   can_rotate_recovery}.
-// - Self-register: POST /v1/accounts/self-register {principal, password,
-//   client}. The current backend creates a pending-approval account and
-//   returns {account, status, recovery_code, notice} with NO token; the
-//   wb bundle also accepts a token/access_token response and then
-//   confirms it via GET /v1/auth/me — both shapes are handled here.
-// - First owner on a fresh install: POST /v1/accounts/register
-//   {principal, password, display_name} (register-root; only open while
-//   /v1/auth/config reports registration_open), then a normal login.
-// - Refresh: POST /v1/auth/refresh {refresh_token}
-//   -> {access_token, refresh_token?, expires_at}.
+// - Refresh: POST /v1/auth/refresh {refresh_token}.
 
 import type { ClientKind } from "./lib/mode";
 
@@ -46,7 +31,7 @@ export const LAST_PRINCIPAL_KEY = "jarvis.last_principal";
 export const TOKEN_HEADER = "X-Jarvis-Token";
 // Wave 2（登录接线）：登录的 client 不再硬编码 'web'——用 E0 的
 // detectClient()（lib/mode.ts）按实发：桌面壳 'desktop'、窄屏 'mobile'、
-// 其余 'web'。selfRegister 不发 client（后端无此字段，E1 已定）。
+// 其余 'web'。
 import { detectClient } from "./lib/mode";
 export const CLIENT = "web";
 // 前端声明的 client 词表，与网关 src/gateway/auth.py 的 CLIENT_MODES
@@ -176,27 +161,9 @@ function sessionFromLoginBody(a: any): Session {
   };
 }
 
-export async function login(principal: string, secret: string, remember = true): Promise<Session> {
-  const res = await fetch("/v1/auth/login", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    // Wave 2：client 按 detectClient() 实发（desktop/web/mobile），不再硬编码 'web'。
-    body: JSON.stringify({ principal, secret, client: detectClient() }),
-  });
-  if (!res.ok) {
-    throw new AuthError(res.status, await errorMessage(res, "登录未成功，请检查账号和密码后再试。"));
-  }
-  const body = await res.json();
-  const session = sessionFromLoginBody(body);
-  /* W4M-9⑤: 记住我 -> localStorage（7 天 refresh 内跨重启存续）；
-     未勾选 -> sessionStorage（仅本标签页，随标签页消亡）。 */
-  saveSession(session, remember);
-  return session;
-}
-
 export async function fetchMe(): Promise<any> {
   const res = await authFetch("/v1/auth/me", { cache: "no-store" });
-  if (!res.ok) throw new AuthError(res.status, "登录状态已失效，请重新登录。");
+  if (!res.ok) throw new AuthError(res.status, "会话已失效，正在重新直达控制台。");
   return res.json();
 }
 
@@ -206,7 +173,7 @@ export async function adoptToken(token: string, refreshToken: string | null = nu
     headers: { [TOKEN_HEADER]: `Bearer ${token}`, Authorization: `Bearer ${token}` },
     cache: "no-store",
   });
-  if (!res.ok) throw new AuthError(res.status, "登录状态已失效，请重新登录。");
+  if (!res.ok) throw new AuthError(res.status, "会话已失效，正在重新直达控制台。");
   const a = await res.json();
   const session: Session = {
     token,
@@ -226,70 +193,33 @@ export async function adoptToken(token: string, refreshToken: string | null = nu
   return session;
 }
 
-export interface SelfRegisterResult {
-  session: Session | null;
-  notice: string;
-  recoveryCode: string;
-  status: string;
+export interface LocalSessionResult {
+  session: Session;
+  modelConfigured: boolean;
+  needsModelSetup: boolean;
+  provisioned: boolean;
 }
 
-export async function selfRegister(principal: string, password: string): Promise<SelfRegisterResult> {
-  const res = await fetch("/v1/accounts/self-register", {
+/** 静默本机会话：回环直达，无账号屏。失败抛 AuthError（非本机/网关未起）。 */
+export async function localSession(): Promise<LocalSessionResult> {
+  const res = await fetch("/v1/auth/local-session", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ principal, password }),
-    // 注：不发 client——后端 SelfRegisterRequest 无此字段（E1 §12-2 2-2 重推导
-    // 门禁钉死：多余键会被 Pydantic 静默丢弃；client 只在登录时由 LoginRequest 接收）。
+    body: JSON.stringify({ client: detectClient() }),
+    cache: "no-store",
   });
   if (!res.ok) {
-    throw new AuthError(res.status, await errorMessage(res, "创建账户未成功，请稍后再试。"));
+    throw new AuthError(res.status, await errorMessage(res, "直达控制台只在本机可用：请在这台机器上打开贾维斯。"));
   }
-  const a = await res.json();
-  const token = a.token || a.access_token || "";
-  const recoveryCode = typeof a.recovery_code === "string" ? a.recovery_code : "";
-  if (token) {
-    const session = await adoptToken(token);
-    return { session, notice: a.notice || "", recoveryCode, status: a.status || "active" };
-  }
+  const body = await res.json();
+  const session = sessionFromLoginBody(body);
+  saveSession(session, true);
   return {
-    session: null,
-    notice: a.notice || "注册已提交，请等待批准，批准后即可登录。",
-    recoveryCode,
-    status: a.status || "pending_approval",
+    session,
+    modelConfigured: body.model_configured === true,
+    needsModelSetup: body.needs_model_setup === true,
+    provisioned: body.provisioned === true,
   };
-}
-
-export interface RegisterRootResult {
-  recoveryCode: string;
-  notice: string;
-}
-
-/** First-owner bootstrap: register-root, then a normal login. */
-export async function registerRoot(principal: string, password: string, displayName?: string): Promise<RegisterRootResult> {
-  const res = await fetch("/v1/accounts/register", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ principal, password, display_name: displayName || undefined }),
-  });
-  if (!res.ok) {
-    throw new AuthError(res.status, await errorMessage(res, "创建本机账号未成功，请稍后再试。"));
-  }
-  const a = await res.json();
-  await login(principal, password);
-  return {
-    recoveryCode: typeof a.recovery_code === "string" ? a.recovery_code : "",
-    notice: a.notice || "",
-  };
-}
-
-export async function getAuthConfig(): Promise<any | null> {
-  try {
-    const res = await fetch("/v1/auth/config", { cache: "no-store" });
-    if (!res.ok) return null;
-    return await res.json();
-  } catch {
-    return null;
-  }
 }
 
 /* ================= P2(a) 自动刷新（Wave 5，裁定 W4M-9） =================
@@ -354,7 +284,7 @@ export function refreshSession(): Promise<Session> {
     }
     if (!res.ok) {
       expireSession();
-      throw new AuthError(res.status, "登录状态已失效，请重新登录。");
+      throw new AuthError(res.status, "会话已失效，正在重新直达控制台。");
     }
     const body = await res.json();
     if (!body?.access_token) {
@@ -378,8 +308,7 @@ export function refreshSession(): Promise<Session> {
 
 /* 这些端点的 401 是凭据本身的问题，绝不触发刷新（防循环）。 */
 const NO_REFRESH_PATHS = [
-  "/v1/auth/login", "/v1/auth/refresh", "/v1/auth/unlock",
-  "/v1/accounts/register", "/v1/accounts/self-register",
+  "/v1/auth/local-session", "/v1/auth/refresh", "/v1/auth/unlock",
 ];
 
 function requestPath(input: RequestInfo | URL): string {
@@ -415,24 +344,29 @@ export async function authFetch(input: RequestInfo | URL, init: RequestInit = {}
     return res;
   }
   if (!loadSession()?.refreshToken) {
-    expireSession();
+    // 无账号墙：静默重换本机会话并重试一次，绝不回登录屏。
+    try { await localSession(); } catch { return res; }
+    res = await doFetch();
     return res;
   }
   /* 并发请求已把令牌换新：直接用新令牌重试，不重复刷新。 */
   if (getToken() && getToken() !== tokenAtStart) {
     res = await doFetch();
-    if (res.status === 401) expireSession();
+    if (res.status === 401) {
+      try { await localSession(); res = await doFetch(); } catch { /* keep 401 */ }
+    }
     return res;
   }
   try {
     await refreshSession();
   } catch {
-    /* 刷新被网关拒绝时 refreshSession 已清会话并派发回登录；
-       网络失败保留会话。两种情况都把原 401 交回调用方。 */
-    return res;
+    /* 刷新失败：静默重换本机会话（回环直达），不回登录屏。 */
+    try { await localSession(); } catch { return res; }
   }
   res = await doFetch();
-  if (res.status === 401) expireSession();
+  if (res.status === 401) {
+    try { await localSession(); res = await doFetch(); } catch { /* keep 401 */ }
+  }
   return res;
 }
 

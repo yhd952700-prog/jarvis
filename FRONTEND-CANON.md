@@ -60,6 +60,13 @@
 - **变更**（dist 字节变更三处，源码同步）：① `icon-512-maskable.png` 原与 `icon-512.png` 同文件（md5 同为 `a3450a4c…`），安卓圆形裁切会切主体；改为真 maskable（吉祥物图缩放至 338px 居中于 512 画布，主体落在 80% 安全圆内，与 `scripts/generate_pwa_icons_xiaotie.py` 的 64% 口径一致），`console/` 与 `console-src/public/` 双处同字节。② favicon 原用非方形 `jarvis-soft-companion-icon.png`（392x338）会被拉伸，`console/index.html` 与 `console-src/index.html` 改指方形 `/icon-192.png`。③ `sw.js` VERSION 升为 `V1-FIX3-20261215`（dist 已变，旧缓存名必须失效）；PWA 件（manifest/sw/splash/pwa-shot）补入 `console-src/public/` 源码侧，`stage.mjs` 不再从旧 dist 回拷 PWA 件（主题叠加层仍按正典从 `console/theme/` 复制）。
 - **签章**：`scripts/resign_console.py` 重签（保留 `api_contract`/`frontend_version`，刷新指纹/文件数/built_at），随后护栏全套复跑，结果见修复日志 `github-fix/FIX3.md`。
 - **时态**：本地提交待审，不合并、不发布、不覆盖安装包。
+### 2026-12-15 · FIX6 无账号墙（fix/v1-no-account-wall）
+
+- **来源**：Hughes 决定并入 V1.0.0：没有账号/注册/登录墙，删首次向导与本地账号链（白名单/待批准整条去掉），打开直达控制台、预建贾维斯 Bot 聊天自动打开，唯一关卡连模型一屏可跳过，数据目录默认不提问。
+- **变更**：`console-src/src/App.tsx` 删除 Login/Wizard/IdleLock 墙，启动静默取回环本机会话直达工作台，未配模型时一屏连模型（可跳过）；`auth.ts` 删除 login/selfRegister/registerRoot，新增 localSession，401 静默重换不回登录屏；`Workbench.tsx` 自动选中预建贾维斯 Bot 打开聊天。dist 经 vite build 重建，sw.js VERSION=V1-FIX6-NO-ACCOUNT-WALL-20261215、预缓存与真实产物对齐（42 assets）。
+- **签章**：随变更重签（见 console-contract.json）；api_contract/frontend_version 沿用。
+- **验证**：tsc+vite build 通过；dist 无登录屏文案、含 local-session/连模型/跳过；后端回归 tests/test_no_account_wall.py 3 passed（直达/预建 Bot/远程拒绝/旧数据迁移/第一句聊天）。
+
 
 ### 2026-12-11 · Jarvis V1.0 封版收尾合线准备 · A+B 统一重建重签
 
