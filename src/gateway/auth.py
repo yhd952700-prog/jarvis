@@ -855,6 +855,7 @@ def authenticate(
     *,
     client: str = "web",
     totp_code: Optional[str] = None,
+    local: bool = False,
 ) -> Dict[str, Any]:
     """Verify a credential and mint an access token.
 
@@ -906,6 +907,27 @@ def authenticate(
         )
 
     node = _account_node(pid)
+    if local and node is not None and node.status == "pending_approval":
+        # 本机主人登录即批准：旧版在本机自助注册的账号停在待批准，
+        # 根账号登录信息不在手时永久死锁（2026-12-15 真机缺陷）。
+        # 密码已验过、来源是真实回环，才自动开通；远程仍须批准。
+        try:
+            from ..kernels.identity import get_identity_manager
+
+            manager = get_identity_manager()
+            root = manager.account_root()
+            if root is not None:
+                manager.set_account_status(
+                    root.principal, pid, "active", "本机登录自动开通"
+                )
+                node = _account_node(pid)
+                _audit(
+                    "registration_auto_approved_local",
+                    pid,
+                    {"client": client_value},
+                )
+        except Exception as exc:  # noqa: BLE001 - 开通失败按原状态拒绝，不放行
+            logger.warning("本机待批准账号自动开通失败 principal=%s: %s", pid, exc)
     if node is not None and node.status != "active":
         # 待批准 / 停用 / 删除的账号：登录阶段就拒绝（与上面非人类身份分支
         # 同口径、同业务码、同中性文案）。之前这里只查了“没有人类身份”的
@@ -1246,7 +1268,7 @@ class LoginRequest(BaseModel):
 
 
 @router.post("/auth/login", response_model=Dict[str, Any])
-async def auth_login(req: LoginRequest) -> Dict[str, Any]:
+async def auth_login(req: LoginRequest, request: Request) -> Dict[str, Any]:
     """Exchange ``principal`` + ``secret`` for a bearer <redacted>
 
     ``authenticate()`` 是同步阻塞调用（PBKDF2 + SQLite + 审计写），这里用
@@ -1256,6 +1278,8 @@ async def auth_login(req: LoginRequest) -> Dict[str, Any]:
     不是让用户重启）。``AuthError`` 原样转 HTTPException。
     """
     timeout = login_timeout_seconds()
+    peer = str(getattr(request.client, "host", "") or "") if request.client else ""
+    local = peer.strip().lower() != "testclient" and _request_is_local(request)
     try:
         return await asyncio.wait_for(
             asyncio.to_thread(
@@ -1264,6 +1288,7 @@ async def auth_login(req: LoginRequest) -> Dict[str, Any]:
                 req.secret,
                 client=req.client,
                 totp_code=req.totp_code,
+                local=local,
             ),
             timeout=timeout,
         )

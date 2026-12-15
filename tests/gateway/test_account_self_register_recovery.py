@@ -266,3 +266,55 @@ def test_admin_created_member_still_has_no_recovery_entry(env):
         )
         assert rotated.status_code == 403, rotated.text
         assert rotated.json().get("code") != "ACCOUNT_RECOVERY_CODE_INVALID"
+
+
+def test_loopback_self_register_is_active_and_can_login(env):
+    """真机死锁回归：本机桌面创建账户后须能直接登录。
+
+    根账号已存在时登录页「创建账户」走 self-register；此前恒为
+    pending_approval，主人自己在本机建号也要等根账号批准，而根账号
+    登录信息未必在手 → 创建成功却报「该账号当前不可用」。
+    回环来源视为本机主人操作，直接 active；远程来源仍待批准。
+    """
+    from src.gateway.main import get_app
+
+    with TestClient(get_app(), client=("127.0.0.1", 50000)) as client:
+        _register_root(client)
+        registered = _self_register(client, principal="owner-local")
+        assert registered.status_code == 200, registered.text
+        assert registered.json()["status"] == "active"
+        login = _login(client, "owner-local", MEMBER_PASSWORD)
+        assert login.status_code == 200, login.text
+        assert login.json()["access_token"]
+
+
+def test_remote_self_register_stays_pending_and_cannot_login(env):
+    """远程自助注册维持批准制：pending_approval，登录 403。"""
+    from src.gateway.main import get_app
+
+    app = get_app()
+    with TestClient(app, client=("127.0.0.1", 50000)) as local:
+        _register_root(local)
+    with TestClient(app, client=("203.0.113.9", 50000)) as client:
+        registered = _self_register(client, principal="remote-user")
+        assert registered.status_code == 200, registered.text
+        assert registered.json()["status"] == "pending_approval"
+        login = _login(client, "remote-user", MEMBER_PASSWORD)
+        assert login.status_code == 403, login.text
+        assert login.json()["code"] == "ACCOUNT_UNAVAILABLE"
+
+
+def test_existing_pending_account_local_login_auto_activates(env):
+    """已建的 pending 账号（旧版真机遗留）本机登录自动开通，不再死锁。"""
+    from src.gateway.main import get_app
+
+    app = get_app()
+    with TestClient(app, client=("127.0.0.1", 50000)) as local:
+        _register_root(local)
+    with TestClient(app, client=("203.0.113.9", 50000)) as remote:
+        registered = _self_register(remote, principal="legacy-pending")
+        assert registered.json()["status"] == "pending_approval"
+    with TestClient(app, client=("127.0.0.1", 50001)) as local:
+        login = _login(local, "legacy-pending", MEMBER_PASSWORD)
+        assert login.status_code == 200, login.text
+        assert login.json()["access_token"]

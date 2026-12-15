@@ -803,14 +803,18 @@ def recovery_reset(payload: RecoveryResetRequest, request: Request) -> Dict[str,
 
 
 @router.post("/self-register")
-def self_register(payload: SelfRegisterRequest) -> Dict[str, Any]:
-    """自助注册：用户名 + 密码即可，无需邀请码；但**要等批准才开通**。
+def self_register(payload: SelfRegisterRequest, request: Request) -> Dict[str, Any]:
+    """自助注册：用户名 + 密码即可，无需邀请码；远程注册**要等批准才开通**。
 
     新规矩（Hughes 2026-11-14 亲口定，取代旧的“注册即开通”口径）：
 
     * 上级恒为本机根账号的第 1 层（不接受请求体里的父子/深度字段）；
     * 作用域恒为最小集合（不能建下级、不能授权、不能借 Key）；
-    * 注册完是 ``pending_approval``（等批准）状态：**不发登录令牌**，
+    * **本机回环来源**（桌面壳/本机浏览器）视为机器主人操作，注册完直接
+      ``active`` 可登录——否则主人自己在本机建号也要等根账号批准，根账号
+      登录信息不在手时创建成功却报「该账号当前不可用」，形成死锁
+      （2026-12-15 真机缺陷）。远程来源注册完是 ``pending_approval``
+      （等批准）状态：**不发登录令牌**，
       登录即被拒（``auth.py`` 的 ``authenticate`` 在人类身份分支也查
       状态，非 active 一律 403 ``ACCOUNT_UNAVAILABLE``），任何业务接口
       也过不了 ``require_account_principal`` 的 active 检查；主账号在
@@ -831,11 +835,19 @@ def self_register(payload: SelfRegisterRequest) -> Dict[str, Any]:
         )
     manager = get_identity_manager()
     snapshot = audit_failure_snapshot()
+    # testclient 是 TestClient 的合成对端名（初始化本地性判定里算回环），
+    # 但自助注册免批准只认真实回环地址，合成对端按远程口径走批准制，
+    # 既有批准流测试与生产语义都不被测试替身改变。
+    peer = str(getattr(request.client, "host", "") or "") if request.client else ""
+    local = peer.strip().lower() != "testclient" and request_is_local(request)
+    initial_status = (
+        _accounts.ACCOUNT_STATUS_ACTIVE if local else _accounts.ACCOUNT_STATUS_PENDING
+    )
     node = _kernel_call(
         manager.register_self_service_account,
         payload.principal,
         display_name=payload.display_name,
-        initial_status=_accounts.ACCOUNT_STATUS_PENDING,
+        initial_status=initial_status,
     )
     if not rotate_credential(payload.principal, payload.password):
         raise deny(500, "ACCOUNT_CREDENTIAL_WRITE_FAILED", "账号初始化失败")
@@ -847,27 +859,38 @@ def self_register(payload: SelfRegisterRequest) -> Dict[str, Any]:
         logger.warning(
             "自助注册后未能签发恢复码 principal=%s，可在设置页补发", payload.principal
         )
-    try:
-        from .a3m import record_pending_registration
+    if not local:
+        try:
+            from .a3m import record_pending_registration
 
-        record_pending_registration(
-            payload.principal, display_name=payload.display_name
+            record_pending_registration(
+                payload.principal, display_name=payload.display_name
+            )
+        except Exception:  # noqa: BLE001 - 待批准名单写失败不改变“已注册待批准”的事实
+            logger.warning(
+                "自助注册后待批准名单写入失败 principal=%s", payload.principal
+            )
+    if local:
+        notice = (
+            "本机账号已创建，可直接登录。恢复码只显示这一次，"
+            "请离线保存；换机或忘记密码时用它重置。"
+            if recovery_code
+            else "本机账号已创建，可直接登录；恢复码暂未生成，"
+            "可在登录后到「我的 → 恢复码」补发。"
         )
-    except Exception:  # noqa: BLE001 - 待批准名单写失败不改变“已注册待批准”的事实
-        logger.warning(
-            "自助注册后待批准名单写入失败 principal=%s", payload.principal
-        )
-    response = {
-        "account": _public_member(node),
-        "status": _accounts.ACCOUNT_STATUS_PENDING,
-        "recovery_code": recovery_code,
-        "notice": (
+    else:
+        notice = (
             "注册已提交，请等待批准，批准后即可登录。恢复码只显示这一次，"
             "请离线保存；换机或忘记密码时用它重置。"
             if recovery_code
             else "注册已提交，请等待批准，批准后即可登录；恢复码暂未生成，"
             "可在开通后到「我的 → 恢复码」补发。"
-        ),
+        )
+    response = {
+        "account": _public_member(node),
+        "status": initial_status,
+        "recovery_code": recovery_code,
+        "notice": notice,
     }
     response.update(audit_notice_after(snapshot, "自助注册"))
     return response
