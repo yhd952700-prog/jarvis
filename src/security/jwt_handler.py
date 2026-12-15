@@ -404,6 +404,33 @@ class RevocationStore:
                 (str(jti), kind, subject, expiry),
             )
 
+    def add_if_absent(
+        self,
+        jti: str,
+        kind: str = "access",
+        expires_at: Optional[float] = None,
+        subject: Optional[str] = None,
+    ) -> bool:
+        """原子吊销：只有第一个写入者返回 True，后来者 False。
+
+        refresh 轮换的 CAS 就靠它——并发拿同一旧 refresh 换新令牌时，
+        只有吊销写入成功的那一路能继续签发，其余一律按已吊销拒绝。
+        先清过期行再 INSERT OR IGNORE：过期行不算「已吊销」（contains
+        本就按未吊销处理），不能让它挡住这次真吊销。
+        """
+        expiry = float(expires_at) if expires_at else stable_now_epoch() + 3600.0
+        with self._lock, self._connect() as conn:
+            conn.execute(
+                "DELETE FROM revoked_tokens WHERE expires_at <= ?",
+                (stable_now_epoch(),),
+            )
+            cursor = conn.execute(
+                "INSERT OR IGNORE INTO revoked_tokens (jti, kind, subject, expires_at) "
+                "VALUES (?, ?, ?, ?)",
+                (str(jti), kind, subject, expiry),
+            )
+            return int(cursor.rowcount or 0) == 1
+
     def contains(self, jti: str, kind: str = "access") -> bool:
         if not jti:
             return False
@@ -945,9 +972,19 @@ class JWTHandler:
                 "Refresh token predates kind tracking; please sign in again"
             )
 
-        # Revoke old refresh token if rotating
+        # Revoke old refresh token if rotating. 原子吊销（CAS）：并发
+        # 拿同一旧 refresh 来换时只有第一个写入吊销行的能继续签发，
+        # 其余在这里按已吊销拒绝——先 validate 后 revoke 的旧顺序下
+        # 两路都能通过校验、各换一对，轮换语义在竞态下不成立。
         if rotate:
-            self.revoke_refresh_token(payload.jti)
+            claimed = self._revocations.add_if_absent(
+                payload.jti,
+                kind="refresh",
+                expires_at=payload.exp or self._revocation_ttl(),
+                subject=payload.sub,
+            )
+            if not claimed:
+                raise jwt.InvalidTokenError("Refresh token has been revoked")
 
         # Create new token pair
         return self.create_token_pair(

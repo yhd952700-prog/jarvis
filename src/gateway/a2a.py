@@ -79,6 +79,12 @@ WONDER_PRICING = {
 PUSH_CONTRACT = {
     "endpoint": "/v1/a2a/ws/status",
     "transport": "WebSocket",
+    "auth": (
+        "握手必须带登录令牌：X-Jarvis-Token / X-Liuhao-Token / "
+        "Authorization: Bearer 任一（浏览器端可用 ?token= 兜底）；"
+        "带 Origin 时必须与 Host 同源。无令牌/跨站来源 close 1008。"
+        "轮询回落口 GET /v1/a2a/overview 同样要登录令牌。"
+    ),
     "events": [
         {
             "name": "overview.snapshot",
@@ -565,6 +571,11 @@ def ack_all_notices(owner: str = "") -> int:
 # 第 5 项：推送（WebSocket 事件合同）
 # ---------------------------------------------------------------------------
 
+#: 每个订阅者的队列上限。状态推送是「最新为准」语义：慢/恶意订阅者
+#: 积压到上限后丢最旧的、保最新的，内存有界，绝不无限涨。
+PUSH_QUEUE_MAXSIZE = 100
+
+
 class PushHub:
     """进程内推送总线：总览/小队状态变化时发布，WS 连接订阅。
 
@@ -572,13 +583,14 @@ class PushHub:
     ``PUSH_CONTRACT["fallback"]`` 回落轮询，再连上先拿 snapshot。
     """
 
-    def __init__(self) -> None:
+    def __init__(self, maxsize: int = PUSH_QUEUE_MAXSIZE) -> None:
         self._lock = threading.Lock()
+        self._maxsize = max(1, int(maxsize))
         self._queues: List["queue.Queue[Dict[str, Any]]"] = []
         self._last: Dict[str, Dict[str, Any]] = {}
 
     def subscribe(self) -> "queue.Queue[Dict[str, Any]]":
-        q: queue.Queue[Dict[str, Any]] = queue.Queue()
+        q: queue.Queue[Dict[str, Any]] = queue.Queue(maxsize=self._maxsize)
         with self._lock:
             self._queues.append(q)
             # 只重放快照（overview/team snapshot）：刚连上要先知道当前状态。
@@ -602,8 +614,22 @@ class PushHub:
             try:
                 q.put_nowait(event)
             except queue.Full:
-                pass
+                # 满了丢最旧的一条再放新的：状态以最新为准，慢订阅者
+                # 只会跳过中间态，不会把内存拖到无界。
+                try:
+                    q.get_nowait()
+                except queue.Empty:
+                    pass
+                try:
+                    q.put_nowait(event)
+                except queue.Full:
+                    pass
         return event
+
+    def last_events(self) -> Dict[str, Dict[str, Any]]:
+        """每类事件的最新一条（新连接补 snapshot 用，只发给它自己）。"""
+        with self._lock:
+            return dict(self._last)
 
 
 _HUB = PushHub()
@@ -1779,9 +1805,13 @@ def get_push_contract() -> Dict[str, Any]:
 
 
 @router.get("/overview")
-def get_overview_snapshot() -> Dict[str, Any]:
-    """推送断线后的轮询回落口：返回最后一次推送的快照；没有就老实说没有。"""
-    last = dict(_HUB._last)
+def get_overview_snapshot(context=Depends(_principal)) -> Dict[str, Any]:
+    """推送断线后的轮询回落口：返回最后一次推送的快照；没有就老实说没有。
+
+    与 WS 同口径鉴权（登录的人类账号）：快照含总览/小队状态，轮询口
+    不能比推送口更松，否则关掉 WS 的门、轮询口照样漏。
+    """
+    last = _HUB.last_events()
     return {
         "snapshot_available": bool(last),
         "overview": last.get("overview.snapshot") or last.get("overview.updated"),
@@ -1790,21 +1820,72 @@ def get_overview_snapshot() -> Dict[str, Any]:
     }
 
 
+def _ws_authorized(websocket: WebSocket) -> bool:
+    """WS 握手鉴权：令牌必验，Origin 若带必须与 Host 同源。
+
+    令牌走与 HTTP 相同的三头（X-Jarvis-Token / X-Liuhao-Token /
+    Authorization: Bearer，桌宠已发 Bearer）；浏览器 WebSocket 不能设
+    自定义头，允许 ``?token=`` 查询参数兜底。校验复用 policy 的唯一
+    实现（含账号撤销/离席锁预检）并要求 human 主体，与 HTTP 端点同
+    口径。Origin：跨站页面直连回环端口时 Origin 是外站来源、与 Host
+    不一致 → 拒绝；无 Origin 的本机客户端（桌宠）靠令牌放行。
+    """
+    origin = str(websocket.headers.get("origin") or "").strip()
+    if origin:
+        from urllib.parse import urlparse
+
+        host = str(websocket.headers.get("host") or "").strip().lower()
+        if urlparse(origin).netloc.lower() != host:
+            return False
+    from .policy import _human_claims, require_bearer_payload
+
+    query_token = str(websocket.query_params.get("token") or "").strip()
+    try:
+        payload = require_bearer_payload(
+            websocket.headers.get("x-jarvis-token"),
+            websocket.headers.get("x-liuhao-token"),
+            websocket.headers.get("authorization")
+            or (f"Bearer {query_token}" if query_token else None),
+        )
+        _human_claims(payload)
+    except Exception:  # noqa: BLE001 - 无令牌/假令牌/非人类一律拒绝握手
+        return False
+    return True
+
+
 @router.websocket("/ws/status")
 async def status_websocket(websocket: WebSocket) -> None:
     """总览/小队状态推送。先发 snapshot，重连也一样；断了按合同回落轮询。
 
-    注意（D 组 2026-11-14 如实记录，未改）：本端点目前不验 Origin、不收令牌，
-    只靠外层的 HostGuard（已覆盖 websocket scope，伪造 Host 会被 close 1008
-    拒绝）+ 网关默认只绑回环。跨站页面直连回环端口仍可读快照——后续要么在端点
-    加 Origin 校验、要么走 ?token= 鉴权（桌宠已发 Bearer，浏览器端订阅要改），
-    由总协调定，不在本轮悄悄改掉订阅契约。
+    握手先验令牌 + Origin（见 ``_ws_authorized``），不过 close 1008，
+    不再只靠 HostGuard + 回环绑定。snapshot 只发给新连接自己，不向
+    全体订阅者广播，也不覆盖总线里已有的真实快照。
     """
+    if not _ws_authorized(websocket):
+        await websocket.close(code=1008)
+        return
     await websocket.accept()
     q = _HUB.subscribe()
     try:
-        push_overview({"tasks": None, "bots": [], "source": "snapshot"}, snapshot=True)
-        push_team({"members": [], "source": "snapshot"}, snapshot=True)
+        last = _HUB.last_events()
+        # subscribe 已把总线里现成的 snapshot 重放进本连接队列；缺哪类
+        # 就只给本连接补哪类的空 snapshot（老实空，不编数据）。
+        if "overview.snapshot" not in last and "overview.updated" not in last:
+            await websocket.send_json(
+                {
+                    "type": "overview.snapshot",
+                    "at": _now_iso(),
+                    "data": {"tasks": None, "bots": [], "source": "snapshot"},
+                }
+            )
+        if "team.snapshot" not in last and "team.updated" not in last:
+            await websocket.send_json(
+                {
+                    "type": "team.snapshot",
+                    "at": _now_iso(),
+                    "data": {"members": [], "source": "snapshot"},
+                }
+            )
         while True:
             try:
                 event = await asyncio.get_event_loop().run_in_executor(None, q.get, True, 30)

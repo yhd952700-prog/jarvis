@@ -1026,6 +1026,45 @@ class WorkflowStore:
                 )
         return self.get_approval(approval_id) or {}
 
+    def consume_approval(
+        self,
+        approval_id: str,
+        *,
+        operation: str,
+        def_id: str,
+        owner_account_id: str,
+        submitted_by: str,
+        decided_after: float,
+    ) -> bool:
+        """原子消费一条已批准审批：approved → executed，只成功一次。
+
+        单条 UPDATE 把全部绑定谓词写进 WHERE（状态、操作类型、定义、
+        归属人、提交人、批准时刻下限），行数 1 才算消费成功。并发或
+        重放的第二个调用者谓词不再成立（状态已是 executed），返回
+        False —— 「批准一次、执行一次」由数据库保证，不靠调用方先查
+        后改。绑定不符 / 批准已过期（decided_at 早于 decided_after）
+        同样返回 False 且不改状态，调用方据先读到的记录区分原因。
+        """
+        now = time.time()
+        with self._tx() as conn:
+            cursor = conn.execute(
+                "UPDATE workflow_approvals SET status='executed', updated_at=?"
+                " WHERE approval_id=? AND status='approved'"
+                " AND operation=? AND def_id=?"
+                " AND owner_account_id=? AND submitted_by=?"
+                " AND decided_at IS NOT NULL AND decided_at >= ?",
+                (
+                    now,
+                    approval_id,
+                    operation,
+                    def_id,
+                    owner_account_id,
+                    submitted_by,
+                    float(decided_after),
+                ),
+            )
+            return int(cursor.rowcount or 0) == 1
+
     def supersede_approval(
         self,
         approval_id: str,
