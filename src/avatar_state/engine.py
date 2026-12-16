@@ -37,6 +37,14 @@ connection.* 被锁定拦截，审批未决须由审批队列重发 approval.req
   working/tool_running）或排队/运行中任务时，单任务受阻不标员工 Blocked；
   受阻任务仍在 snapshot.blocked_tasks 暴露原因。无其他可执行任务时员工
   才显示 blocked。
+- Waiting 聚合（mascot-waiting）：员工有其他作用域真在执行
+  （listening/thinking/planning/working/tool_running）时，单处等输入不标
+  员工 Waiting for Input（不误报停工），等待仍在 snapshot.waiting_tasks
+  暴露所等信息（employee_id/task_id/run_id/session_id/seq/prompt）；
+  仅有排队任务不抑制 waiting——等 Hughes 输入本身是瓶颈，须显形
+  （与 blocked 的 queued 抑制区分）。无其他执行作用域时才显示 waiting。
+  等输入（user_input.*，等 Hughes 回复/补信息）与等依赖
+  （dependency.*，等材料/依赖满足）是两条锁定通道，互不解除。
 - 任务状态独立层 TaskStatus（queued/running/blocked/completed/failed/
   cancelled）：queued 不是员工状态，task.queued 不改变员工状态。
 - Collaborating 是 Working 的活动类型（snapshot.activity），不是第 14
@@ -656,10 +664,16 @@ class AvatarStateEngine:
                 "reason": str(reason),
                 "waiting_on": str(waiting_on),
             }
+        # 明细带全归属：employee_id/task_id/run_id/session_id/序号 seq，
+        # 前端与解除方按此对位，不靠猜（mascot-waiting）。
+        detail.setdefault("employee_id", event.agent_id)
+        detail.setdefault("seq", event.seq)
         if event.task_id:
             detail.setdefault("task_id", event.task_id)
         if event.run_id:
             detail.setdefault("run_id", event.run_id)
+        if event.session_id:
+            detail.setdefault("session_id", event.session_id)
         return detail
 
     def _update_scope_detail(
@@ -722,6 +736,13 @@ class AvatarStateEngine:
         if not event.task_id:
             return
         status = _TASK_STATUS_BY_EVENT.get(event.type)
+        if (
+            event.type == "user_input.received"
+            and event.payload.get("task_completed") is True
+        ):
+            # 聊天澄清轮：输入收到即该轮关闭，任务层 completed，
+            # 不留 running 僵尸任务误抑制其他受阻/等待聚合。
+            status = TaskStatus.COMPLETED
         if status is None:
             # approval.rejected 带 task_failed -> failed，否则回 running 池外
             if event.type == "approval.rejected":
@@ -783,6 +804,11 @@ class AvatarStateEngine:
             "dependency.resolved",
             "collaboration.ended",
         ):
+            if (
+                event.type == "user_input.received"
+                and event.payload.get("task_completed") is True
+            ):
+                return AvatarState.COMPLETED
             if event.payload.get("has_active_task") is False:
                 return AvatarState.IDLE
             return AvatarState.WORKING
@@ -899,11 +925,27 @@ class AvatarStateEngine:
             )
             for task_id, task in agent.tasks.items()
         )
+        # Waiting 聚合抑制（mascot-waiting）：其他作用域真在执行时
+        # 不把员工标成等输入（waiting_tasks 仍暴露）；仅排队任务
+        # 不抑制——等 Hughes 输入是瓶颈须显形。has_executable 含
+        # 排队口径只用于 blocked，故 waiting 单独按执行作用域判。
+        # 员工级作用域（本轮聊天 msg.sent 的 thinking）不算「其他
+        # 可执行任务」：它正是发出澄清问题的这一轮，算进去会把
+        # waiting 永远抑制掉（live 实跑抓到）。只看任务作用域。
+        has_executing_scope = any(
+            scope.state in EXECUTABLE_STATES
+            for key, scope in agent.scopes.items()
+            if key is not None
+        )
         candidates = [
             (key, scope)
             for key, scope in agent.scopes.items()
             if not (
                 has_executable and scope.state is AvatarState.BLOCKED
+            )
+            and not (
+                has_executing_scope
+                and scope.state is AvatarState.WAITING_FOR_INPUT
             )
         ] or list(agent.scopes.items())
         aggregate_key, aggregate_scope = max(
@@ -921,10 +963,13 @@ class AvatarStateEngine:
         blocked_tasks = tuple(
             MappingProxyType(
                 {
+                    "employee_id": agent_id,
                     "task_id": key,
                     "reason": str(scope.detail.get("reason") or ""),
                     "waiting_on": str(scope.detail.get("waiting_on") or ""),
                     "run_id": scope.detail.get("run_id"),
+                    "session_id": scope.detail.get("session_id"),
+                    "seq": scope.detail.get("seq"),
                 }
             )
             for key, scope in agent.scopes.items()
@@ -933,9 +978,17 @@ class AvatarStateEngine:
         waiting_tasks = tuple(
             MappingProxyType(
                 {
+                    "employee_id": agent_id,
                     "task_id": key,
                     "prompt": str(scope.detail.get("prompt") or ""),
+                    "waiting_for": str(
+                        scope.detail.get("waiting_for")
+                        or scope.detail.get("prompt")
+                        or ""
+                    ),
                     "run_id": scope.detail.get("run_id"),
+                    "session_id": scope.detail.get("session_id"),
+                    "seq": scope.detail.get("seq"),
                 }
             )
             for key, scope in agent.scopes.items()
