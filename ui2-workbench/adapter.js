@@ -1227,6 +1227,8 @@
     restoreEmployee: restoreEmployee,
     loadUsage: loadUsage,
     loadConnections: function(){return request("/v1/connection-center")},
+    createMcpServer: function(body){return request("/v1/mcp/servers",{method:"POST",body:body})},
+    listMcpServers: function(){return request("/v1/mcp/servers")},
     loadHistory: loadHistory,
     chatStream: chatStream,
     uploadFile: uploadFile,
