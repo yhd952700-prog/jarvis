@@ -590,12 +590,16 @@ function migrateIds(){const nameToId={};for(const e of state.employees)nameToId[
   if(!e.sessionId)e.sessionId="sess-"+uuid();e.status=normalizeStatus(e.status)}
  for(const e of state.employees){if(e.parentAgentId===undefined){e.parentAgentId=(e.reportsTo&&e.reportsTo!=="贾维斯"&&nameToId[e.reportsTo])?nameToId[e.reportsTo]:JARVIS_ID}delete e.reportsTo}}
 migrateIds();
+function normalizeWelcome(){for(const e of state.employees){const ms=state.chats[e.id];if(!ms||!ms.length)continue;const m=ms[0];if(m.from===e.id&&typeof m.text==="string"&&m.text.indexOf("这是我自己的聊天和记忆空间")>=0){const chief=advCfgOf(e).identity.collaboration_role==="chief";m.text=chief?`你好，Hughes。我是 ${e.name}，总负责人。管所有空间，向 Hughes 汇报。想让我先做什么？`:`你好，Hughes。我是${e.name}${e.role&&e.role!==e.name?"，"+e.role:""}，向${bossName(e)}汇报。职责：${e.desc}。想让我先做什么？`}}}
+normalizeWelcome();
 function bossName(e){if(!e)return"JARVIS";const c=(typeof advCfgOf==="function")?advCfgOf(e):null;
  /* 总负责人是 JARVIS：管所有空间、向 Hughes 汇报；空间主管向 JARVIS 汇报；成员向空间主管汇报 */
  if(c&&c.identity.collaboration_role==="chief")return"Hughes";
  if(c&&c.identity.collaboration_role==="lead"){const ch=existingChief(e.id);return ch?ch.name+"（JARVIS）":"JARVIS"}
  if(e.parentAgentId&&e.parentAgentId!==JARVIS_ID){const b=emp(e.parentAgentId);if(b)return b.name}
  const lead=existingLead(e.companyId||"",e.id);return lead?lead.name:"JARVIS"}
+function chatModelLabel(e){const v=e&&e.model;if(!v||v==="inherit"||v==="继承全局默认"){const gd=(typeof liveMH!=="undefined"&&liveMH.globalDefault&&liveMH.globalDefault.model)?liveMH.globalDefault.model.display:null;return gd||"未连模型"}return modelDisplay(v)}
+function chatHeadSub(e){if(!e)return"总负责人 · 向 Hughes 汇报";const chief=advCfgOf(e).identity.collaboration_role==="chief";const parts=[];const push=x=>{if(x&&!parts.includes(x))parts.push(x)};if(chief)push("总负责人");else{if(e.role&&e.role!==e.name)push(e.role);if(e.dept&&e.dept!==e.role)push(e.dept)}push(STATES[statusOf(e)].n);push(chatModelLabel(e));return parts.join(" · ")}
 function save(){if(LIVE)return;try{localStorage.setItem(KEY,JSON.stringify(state));}catch(e){}}
 /* ===== Avatar Studio：以官方蛋形吉祥物为母版的 14 种吉祥物家族角色（正式素材，非 SVG 换色） =====
    JARVIS 本体保留原版吉祥物；员工头像以 avatar_id 绑定，Hughes 创建时自主选择。 */
@@ -869,7 +873,7 @@ function renderPhone(){const n=visibleEmployees().length;_sec(renderSpace);
  $("#phChatAv").className="face av-anim-"+(e?statusOf(e):"idle");
  $("#phChatAv").innerHTML=e?avatarIMG(e):`<img loading="lazy" decoding="async" src="${EGG}" alt="">`;
  $("#phChatName").textContent=e?e.name:"JARVIS";
- $("#phChatState").textContent=e?`${e.role} · ${STATES[statusOf(e)].n} · 当前模型 ${modelDisplay(e.model)}` :"总负责人 · 向 Hughes 汇报";
+ $("#phChatState").textContent=chatHeadSub(e);
  $("#phInput").placeholder="跟"+curName()+"说点什么…";
  $("#phDetailBtn").onclick=()=>{if(e)openEdit(e.id);else toast("JARVIS 是总负责人，管所有空间，向 Hughes 汇报")};
  $("#phComp").innerHTML=`<b>电脑执行状态：未连接</b><br>连接后这里显示真实画面与任务，授权后可暂停 / 接管 / 恢复。原型不放假画面。${e?`<br>当前员工：${esc(e.name)} · ${STATES[statusOf(e)].n}`:""}`;
@@ -889,14 +893,14 @@ function msgsHTML(e){const msgs=state.chats[sel]||[];
   const time=tail?`<time>${m.time}</time>`:"";
   return m.from==="me"
   ?`<div class="msg me${cont?" cont":""}"><div><div class="bub">${esc(m.text)}</div>${time}</div></div>`
-  :`<div class="msg${cont?" cont":""}">${cont?`<div class="mav-sp"></div>`:`<div class="mav">${e?avatarIMG(e):`<img loading="lazy" decoding="async" src="${EGG}" alt="">`}</div>`}<div>${cont?"":`<div class="who"><b>${esc(curName())}</b>${e?" · "+esc(e.role):""}</div>`}<div class="bub">${esc(m.text)}</div>${time}</div></div>`}).join("")}
+  :`<div class="msg${cont?" cont":""}">${cont?`<div class="mav-sp"></div>`:`<div class="mav">${e?avatarIMG(e):`<img loading="lazy" decoding="async" src="${EGG}" alt="">`}</div>`}<div>${cont?"":`<div class="who"><b>${esc(curName())}</b>${e&&e.role&&e.role!==e.name?" · "+esc(e.role):e&&advCfgOf(e).identity.collaboration_role==="chief"?" · 总负责人":""}</div>`}<div class="bub">${esc(m.text)}</div>${time}</div></div>`}).join("")}
 function decideApproval(i,ok){const m=(state.chats[sel]||[])[i];if(!m)return;m.decided=ok?"你已批准（演示，未执行真实动作）":"你已拒绝";const e=emp(sel);if(e)e.status=ok?"working":"idle";renderAll()}
 function compToggleHTML(){return "<button class=\"chip comp-toggle\" onclick=\"document.getElementById('compPanel').classList.toggle('open')\">电脑工作区</button>"}
 function renderChat(){const e=sel==="jarvis"?null:emp(sel);if(sel!=="jarvis"&&!e){sel="jarvis";return renderChat()}
  $("#chatAv").className="face av-anim-"+(e?statusOf(e):"idle");
  $("#chatAv").innerHTML=e?avatarIMG(e):`<img loading="lazy" decoding="async" src="${EGG}" alt="">`;
  $("#chatName").textContent=e?e.name:"JARVIS";
- $("#chatState").textContent=e?`${e.role} · ${e.dept} · ${STATES[statusOf(e)].n} · 当前模型 ${modelDisplay(e.model)}` :"总负责人 · 向 Hughes 汇报";
+ $("#chatState").textContent=chatHeadSub(e);
  $("#input").placeholder="跟"+curName()+"说点什么…";
  $("#chatActs").innerHTML=e?`<button class="chip" onclick="openEdit('${e.id}')">员工详情</button><button class="chip" onclick="togglePause('${e.id}')">${e.paused?"恢复工作":"暂停"}</button>`:`<button class="chip" onclick="openCreate()">＋ 创建员工</button>`;document.querySelector("#chatActs").innerHTML+=compToggleHTML();
  let h=`<div class="day">今天</div>`;
@@ -952,7 +956,7 @@ function sendCore(t){if(LIVE){liveSend(t);return}const agentId=sel;const e0=agen
  if(e0)e0.status="thinking";renderAll();
  setTimeout(()=>{const e=agentId==="jarvis"?null:emp(agentId);if(agentId!=="jarvis"&&!e)return;
   const needApproval=/发送|付款|购买|合同|对外/.test(t);
-  const reply=e?(e.paused?`【原型模拟回复 · 未接通真实 Runtime】我是${e.name}，目前被你暂停了。恢复工作后我再处理这件事。`:`【原型模拟回复 · 未接通真实 Runtime】收到。我是${e.name}（${e.role}）。这只是原型演示确认，没有真实执行、没有记入真实任务；live 模式走真实 Runtime。`)
+  const reply=e?(e.paused?`【原型模拟回复 · 未接通真实 Runtime】我是${e.name}，目前被你暂停了。恢复工作后我再处理这件事。`:`【原型模拟回复 · 未接通真实 Runtime】收到。我是${e.name}${e.role&&e.role!==e.name?"（"+e.role+"）":""}。这只是原型演示确认，没有真实执行、没有记入真实任务；live 模式走真实 Runtime。`)
    :(t.includes("创建")||t.includes("招")?"【原型模拟回复 · 未接通真实 Runtime】好。点「＋ 创建 AI 员工」用一句话描述，我先拟草案，你确认后才创建。":"【原型模拟回复 · 未接通真实 Runtime】收到。这只是原型演示确认，没有真实执行；live 模式走真实 Runtime，重要动作先经你批准。");
   state.chats[agentId].push({from:agentId,text:reply,time:now(),requestId,sessionId});
   if(needApproval&&e){e.status="awaiting_approval";state.chats[agentId].push({kind:"approval",text:"这件事涉及对外/支出动作，需要你批准后才继续（演示审批卡）。",time:now(),requestId,sessionId})}
@@ -1534,7 +1538,7 @@ function refreshLeadOption(){const sel=document.getElementById("fCollabRole");if
  if(boss){if(sel.value==="chief"||sel.value==="lead"){boss.value=JARVIS_ID;boss.disabled=true}
   else{boss.disabled=false;if(lead&&(!boss.value||boss.value===JARVIS_ID))boss.value=lead.id}}
  const roleIn=document.getElementById("fRole"),compIn=document.getElementById("fCompany");
- if(sel.value==="chief"){const posIn=document.getElementById("fPosition");if(posIn&&(!posIn.value.trim()||posIn.value.trim()==="JARVIS"))posIn.value="管所有空间，向 Hughes 汇报";if(roleIn){roleIn.value="JARVIS";roleIn.disabled=true}if(compIn){compIn.value="";compIn.disabled=true}}
+ if(sel.value==="chief"){if(roleIn){roleIn.value="JARVIS";roleIn.disabled=true}if(compIn){compIn.value="";compIn.disabled=true}}
  else{if(roleIn)roleIn.disabled=false;if(compIn)compIn.disabled=false}
  if(compIn){const emptyOpt=compIn.querySelector('option[value=""]');if(emptyOpt)emptyOpt.textContent=sel.value==="chief"?"全部空间":"未归属空间"}
  const hint=document.getElementById("leadHint");if(!hint)return;
@@ -1605,7 +1609,6 @@ function draftForm(title,sub,btn,fn,isCreate,opts){const d=draft;opts=opts||{};c
  <details class="adv"${advOpen}><summary>高级设置</summary>
  <details class="adv-group"><summary>1 身份组织</summary>
  <label>岗位</label><input id="fRole" value="${esc(d.role||"")}">
- <label>岗位说明（可选）</label><input id="fPosition" value="${esc(cfg.identity.position||"")}" placeholder="例如：负责东南亚市场调研">
  <label>归属空间（默认当前空间，不误选其他空间）</label><select id="fCompany" onchange="refreshLeadOption()"><option value="" ${effRole==="chief"||!d.companyId?"selected":""}>${effRole==="chief"?"全部空间":"未归属空间"}</option>${state.companies.map(c=>`<option value="${esc(c.companyId)}" ${effRole!=="chief"&&c.companyId===d.companyId?"selected":""}>${esc(c.name)}${c.companyId===state.curCompanyId?"（当前）":""}</option>`).join("")}</select>
  <details class="adv"><summary>部门（可选，折叠）</summary>
  <label>所属部门（自己填写，填新名即创建新部门）</label><input id="fDept" list="deptList" value="${esc(d.dept||"")}" placeholder="例如：增长 / 财务 / 你新建的部门" oninput="draft.deptManual=true"><datalist id="deptList">${[...new Set(["增长","产品与技术","财务","管理层","运营","未分部门",...state.employees.map(e=>e.dept).filter(Boolean)])].map(x=>`<option value="${esc(x)}">`).join("")}</datalist><div class="field-hint">可从已有部门里选，也可以直接打字新建部门；部门共享记忆须先有部门。</div></details>
@@ -1676,7 +1679,7 @@ function readForm(){const desc=$("#fDesc").value.trim();const[gr,gd]=guessRole(d
  const memoryScope=mem.company_knowledge?"company":mem.space_knowledge?"space":mem.department_shared?"department":"private";
  const permText=$("#fPermProfile").value,apprText=$("#fApproval").value;
  const advancedConfig={version:1,
-  identity:{position:($("#fPosition")?$("#fPosition").value.trim():""),collaboration_role:$("#fCollabRole")?$("#fCollabRole").value:"member",is_chief:!!($("#fCollabRole")&&$("#fCollabRole").value==="chief")},
+  identity:{position:desc,collaboration_role:$("#fCollabRole")?$("#fCollabRole").value:"member",is_chief:!!($("#fCollabRole")&&$("#fCollabRole").value==="chief")},
   model_memory:{provider_id:$("#fProvider")?$("#fProvider").value:"",memory:mem},
   skills_tools:{disabled_skills:skillsDisabled($("#fSkills").value),disabled_apps:[...document.querySelectorAll(".fApp:not(:checked)")].map(x=>x.value),
    plugins_enabled:!!($("#fPlugins")&&$("#fPlugins").checked),mcp_enabled:!!($("#fMcp")&&$("#fMcp").checked),
@@ -1743,7 +1746,7 @@ function confirmCreate(){if(__creating){toast("正在创建中…点「取消创
  const ctl=createStartBusy("创建中…（原型本地）");
  try{const _demoted=demoteOtherLeads(f,null);const e={id:uuid(),sessionId:"sess-"+uuid(),status:"idle",...f,createdAt:new Date().toISOString(),personality:"",paused:false};
  state.employees.push(e);
- state.chats[e.id]=[{from:e.id,text:`你好，Hughes。我是${e.name}，${e.role}，向${bossName(e)}汇报。我的职责：${e.desc}。这是我自己的聊天和记忆空间——你可以在这里继续补充我的工作职责、来源和工作规则，想让我先做什么？`,time:now()}];
+ const _chief=advCfgOf(e).identity.collaboration_role==="chief";state.chats[e.id]=[{from:e.id,text:_chief?`你好，Hughes。我是 ${e.name}，总负责人。管所有空间，向 Hughes 汇报。想让我先做什么？`:`你好，Hughes。我是${e.name}${e.role&&e.role!==e.name?"，"+e.role:""}，向${bossName(e)}汇报。职责：${e.desc}。想让我先做什么？`,time:now()}];
  createEndBusy(ctl);closeModal();sel=e.id;show("chat");if(document.body.classList.contains("mobile"))phShow("detail");renderAll();toast(`已创建员工「${e.name}」（原型本地保存，未写入后端）${_demoted.length?"，「"+_demoted.join("、")+"」已自动交接":""}，已进入它的独立聊天`)}catch(err){createInlineErr("创建失败："+(err&&err.message||err)+"。可修改后重试。",true)}finally{createEndBusy(ctl)}}
 function openEdit(id){const e=emp(id);if(!e)return;editing=id;draft={...e,advancedConfig:advCfgOf(e),companyId:e.companyId||"",avatar_id:e.avatar_id||(e.custom_avatar?null:recommendAvatar(e.role,e.desc)),custom_avatar:e.custom_avatar||null,avRecommended:null};delete draft.avatar;
  if(LIVE){const acc=liveAccess[id];draft.modelPk=(acc&&acc.binding&&acc.binding.defaultModelPk)||"";draft.backupModelPk=(acc&&acc.binding&&acc.binding.fallbackModelPk)||""}
@@ -2910,7 +2913,7 @@ function advGroupsHTML(e,row){
  var bud=c.budget;
  var budTxt=bud.soft_limit_usd!=null?("软上限 $"+bud.soft_limit_usd+" · "+Math.round((bud.warn_at_ratio||0.8)*100)+"% 提醒"):"未设软上限";
  return grp(1,"1 身份组织",
-   row("岗位",esc(isChief?"JARVIS":(e.role||"未设置")))+row("岗位说明",esc(c.identity.position||"未填写"))
+   row("岗位",esc(isChief?"JARVIS":(e.role||"未设置")))
    +row("部门",esc(e.dept||"未分部门"))
    +row("归属空间",esc(isChief?"全部空间":(comp?comp.name:(e.companyId?"已归属(空间名未加载)":"未归属"))))
    +row("汇报对象",esc(bossName(e)))+row("协作角色",esc(roleLbl)))

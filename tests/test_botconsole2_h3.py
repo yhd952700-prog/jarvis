@@ -4,7 +4,7 @@
 - bc-drawer 从 advanced_config 真值（advCfgOf 归一）渲染六组，
   每组带 data-adv-group 标记，桌面/手机共用同一 openDrawer；
 - 配置来源明示后端真值/本地/后端未提供，不把默认结构冒充真值；
-- 六组关键行齐全（岗位说明/记忆开关/工具类别/保留边界/通知/预算），
+- 六组关键行齐全（职责/记忆开关/工具类别/保留边界/通知/预算），
   编辑仍走既有 openEdit，抽屉本身只读。
 """
 
@@ -40,7 +40,7 @@ def test_drawer_source_honesty():
 
 def test_drawer_group_rows_complete():
     for label in (
-        "岗位说明", "协作角色", "归属公司", "记忆开关", "工具类别(配置意图)",
+        "职责", "协作角色", "归属公司", "记忆开关", "工具类别(配置意图)",
         "Permission Profile", "Approval Policy", "保留边界",
         "协作范围", "通知", "月预算", "月 Token 软上限", "模型资源说明",
         "配置生效", "软提醒不中断", "只同 Space,禁跨公司",
