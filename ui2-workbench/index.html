@@ -422,6 +422,7 @@ body.doc-hidden .stage-emp .face{animation-play-state:paused}
 body.dark{--paper:#1c1913;--panel:#262219;--raised:#2e2a1f;--surface-selected:#3d3423;--surface-chip:#38311f;--ink:#f0ead9;--ink2:#c9c0a8;--ink3:#a79f8d;--line:#403a2c;--border-strong:#554d38;--stream-top:#221f16;--panel-glass:rgba(38,34,25,.94);--panel-glass-soft:rgba(38,34,25,.8)}
 .set-row{display:flex;align-items:center;gap:var(--sp-3);padding:10px 0;border-bottom:1px solid var(--line)}.set-row:last-child{border-bottom:0}.set-row .tx{flex:1}.set-row small{display:block;color:var(--ink2);font-size:var(--fs-12);margin-top:2px}
 .set-tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:var(--sp-4);max-width:980px}.set-tab{border:1px solid var(--line);background:var(--panel);color:var(--ink2);border-radius:var(--rd-pill);padding:8px 16px;font-size:var(--fs-13);cursor:pointer}.set-tab.on{background:var(--surface-selected);color:var(--amber);border-color:var(--amber);font-weight:650}.phone .set-tab{min-height:44px;padding:10px 16px}.vault-badge{font-size:var(--fs-12);border:1px solid var(--line);border-radius:var(--rd-pill);padding:3px 10px;color:var(--ink2);white-space:nowrap}.vault-badge.ok{color:#2e7d4f;border-color:#2e7d4f}
+.set-sel{border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:var(--rd-pill);padding:7px 12px;font-size:var(--fs-13);max-width:190px}.phone .set-sel{min-height:44px}.set-kbd{border:1px solid var(--line);border-bottom-width:2px;border-radius:6px;padding:1px 7px;font-size:var(--fs-12);background:var(--surface-chip);color:var(--ink2)}body.no-anim *,body.no-anim *::before,body.no-anim *::after{animation:none!important;transition:none!important}.point-bar{position:fixed;left:50%;top:18px;transform:translateX(-50%);z-index:999;background:var(--ink);color:var(--on-ink);border-radius:99px;padding:10px 18px;font-size:var(--fs-13);box-shadow:0 8px 28px rgba(0,0,0,.25);display:flex;gap:12px;align-items:center}.point-bar button{background:transparent;border:0;color:inherit;cursor:pointer;font-size:15px}
 </style></head><body>
 <div id="liveBanner" role="status"><span class="dot2"></span><span id="liveBannerText"></span><button id="liveRetry" style="display:none" onclick="liveBoot()">重试连接</button></div>
 <div class="app">
@@ -896,16 +897,25 @@ function sendCore(t){if(LIVE){liveSend(t);return}const agentId=sel;const e0=agen
 function consumeAttach(t){const fs=window.__pendingAttach||[];window.__pendingAttach=[];document.querySelectorAll(".attach-chips").forEach(c=>c.innerHTML="");if(!fs.length)return t;window.__attachFiles=fs;return t+"\n（附件："+fs.map(f=>f.name).join("、")+"）"}
 function send(){const inp=$("#input"),t=inp.value.trim();if(!t&&!(window.__pendingAttach||[]).length)return;inp.value="";sendCore(consumeAttach(t||"（发送附件）"))}
 function sendMobile(){const inp=$("#phInput"),t=inp.value.trim();if(!t&&!(window.__pendingAttach||[]).length)return;inp.value="";sendCore(consumeAttach(t||"（发送附件）"))}
-$("#input").addEventListener("keydown",e=>{if(e.key==="Enter")send()});
-$("#phInput").addEventListener("keydown",e=>{if(e.key==="Enter")sendMobile()});
+function sendKeyHit(e){const mode=(typeof uiSet!=="undefined"&&uiSet.sendKey)||"enter";return mode==="ctrl-enter"?(e.key==="Enter"&&(e.ctrlKey||e.metaKey)):(e.key==="Enter"&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey)}
+$("#input").addEventListener("keydown",e=>{if(sendKeyHit(e))send()});
+$("#phInput").addEventListener("keydown",e=>{if(sendKeyHit(e))sendMobile()});
 for(const _sid of["#q","#phQ"]){const _si=$(_sid);if(_si)_si.addEventListener("input",()=>{const o=$(_sid==="#q"?"#phQ":"#q");if(o)o.value=_si.value;const h=rosterHTML();$("#roster").innerHTML=h;$("#phList").innerHTML=h;mountListRig()})}
 
-const SET_KEY="jarvis-ui-settings-v1";let uiSet={theme:"light",notifyDone:true,notifyBlocked:true,notifyApproval:true,notifyBudget:true};
+const SET_KEY="jarvis-ui-settings-v1";let uiSet={theme:"light",accent:"amber",language:"zh-CN",spellcheck:true,sendKey:"enter",micId:"default",pointChat:true,pointCombo:"alt-space",pointVoice:false,launchAtLogin:false,tray:true,autoUpdate:true,hwAccel:true,notifyDone:true,notifyBlocked:true,notifyApproval:true,notifyBudget:true};
 try{const r=localStorage.getItem(SET_KEY);if(r)uiSet={...uiSet,...JSON.parse(r)}}catch(e){}
-function applyTheme(){document.body.classList.toggle("dark",uiSet.theme==="dark")}
+const ACCENTS={amber:["#c9731d","#a65210"],blue:["#3b82c4","#2b6396"],green:["#2e9e63","#1f7a4a"],violet:["#7a6fd0","#5d53ad"]};
+function applyTheme(){const dark=uiSet.theme==="dark"||(uiSet.theme==="system"&&window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches);document.body.classList.toggle("dark",dark);const ac=ACCENTS[uiSet.accent]||ACCENTS.amber;document.documentElement.style.setProperty("--amber",ac[0]);document.documentElement.style.setProperty("--focus-ring",ac[1]);document.documentElement.lang=uiSet.language||"zh-CN";document.body.classList.toggle("no-anim",uiSet.hwAccel===false);document.querySelectorAll("#input,#phInput").forEach(i=>i.spellcheck=uiSet.spellcheck!==false)}
+if(window.matchMedia)matchMedia("(prefers-color-scheme: dark)").addEventListener("change",()=>{if(uiSet.theme==="system")applyTheme()});
 function saveUiSet(){try{localStorage.setItem(SET_KEY,JSON.stringify(uiSet))}catch(e){}applyTheme();renderSettings()}
-function setTheme(t){uiSet.theme=t;saveUiSet();toast(t==="dark"?"已切换深色外观":"已切换浅色外观")}
-function setNotify(k,v){uiSet[k]=!!v;saveUiSet();toast("通知偏好已保存（本机）")}
+function setTheme(t){uiSet.theme=t;saveUiSet();toast(t==="dark"?"已切换深色外观":t==="system"?"外观跟随系统":"已切换浅色外观")}
+function setNotify(k,v){uiSet[k]=!!v;saveUiSet();toast("设置已保存（本机）")}
+function setUi(k,v){uiSet[k]=v;saveUiSet();toast("设置已保存（本机）")}
+let micDevices=[];
+async function refreshMics(){try{if(!navigator.mediaDevices||!navigator.mediaDevices.enumerateDevices)return;const ds=await navigator.mediaDevices.enumerateDevices();micDevices=ds.filter(d=>d.kind==="audioinput");renderSettings()}catch(e){}}
+function checkUpdate(){toast("更新服务未接通：正式桌面版接入后在此检查，当前为 JARVIS 2.0 开发版")}
+function pointChatOpen(){if(document.querySelector(".point-bar"))return;const bar=document.createElement("div");bar.className="point-bar";bar.innerHTML="<span>指点聊天：点击页面任意内容，或直接语音/打字提问</span><button aria-label=\"关闭指点聊天\">✕</button>";document.body.appendChild(bar);const close=()=>{bar.remove();document.removeEventListener("click",pick,true)};bar.querySelector("button").onclick=close;function pick(e){if(bar.contains(e.target))return;e.preventDefault();e.stopPropagation();const t=(e.target.innerText||e.target.value||"").trim().slice(0,80);close();const inp=window.innerWidth<=760?$("#phInput"):$("#input");if(inp){inp.value=(t?("关于「"+t+"」："):"")+inp.value;inp.focus()}if(uiSet.pointVoice){const vb=document.querySelector(".voice-btn");if(vb)vb.click()}}document.addEventListener("click",pick,true)}
+document.addEventListener("keydown",e=>{if(!uiSet.pointChat)return;const c=uiSet.pointCombo||"alt-space";const hit=(c==="alt-space"&&e.altKey&&e.code==="Space")||(c==="ctrl-space"&&e.ctrlKey&&e.code==="Space")||(c==="alt-j"&&e.altKey&&(e.key==="j"||e.key==="J"));if(hit){e.preventDefault();pointChatOpen()}});
 function exportBackup(){const blob=new Blob([JSON.stringify({exportedAt:new Date().toISOString(),settings:uiSet,employees:state.employees,companies:state.companies},null,2)],{type:"application/json"});const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="jarvis-settings-backup.json";a.click();URL.revokeObjectURL(a.href);toast("已导出本机备份 JSON")}
 let setTab="general";
 function setSetTab(t){setTab=t;renderSettings()}
@@ -927,7 +937,27 @@ function settingsHTML(mobile){const gd=(typeof liveMH!=="undefined"&&liveMH.glob
  const tabs=[["general","通用"],["bot","Bot 默认"],["perm","权限"],["vault","保险库"]].map(t=>`<button class="set-tab ${setTab===t[0]?"on":""}" data-set-tab="${t[0]}" onclick="setSetTab('${t[0]}')" aria-pressed="${setTab===t[0]}">${t[1]}</button>`).join("");
  let body="";
  if(setTab==="general")body=`
- <div class="card"><div class="k">外观主题</div><div class="set-row"><div class="tx"><b>${uiSet.theme==="dark"?"深色":"浅色"}</b><small>立即生效，本机保存</small></div><button class="chip" onclick="setTheme('light')">浅色</button><button class="chip" onclick="setTheme('dark')">深色</button></div></div>
+ <div class="card"><div class="k">外观</div>
+ <div class="set-row"><div class="tx"><b>主题</b><small>立即生效，本机保存</small></div><select class="set-sel" aria-label="主题" onchange="setTheme(this.value)">${[["system","跟随系统"],["light","浅色"],["dark","深色"]].map(o=>`<option value="${o[0]}" ${uiSet.theme===o[0]?"selected":""}>${o[1]}</option>`).join("")}</select></div>
+ <div class="set-row"><div class="tx"><b>强调色</b><small>按钮、选中态与发送键颜色</small></div><select class="set-sel" aria-label="强调色" onchange="setUi('accent',this.value)">${[["amber","暖橙"],["blue","深蓝"],["green","墨绿"],["violet","紫藤"]].map(o=>`<option value="${o[0]}" ${uiSet.accent===o[0]?"selected":""}>${o[1]}</option>`).join("")}</select></div>
+ <div class="set-row"><div class="tx"><b>语言</b><small>${uiSet.language==="en"?"界面英文翻译未完成，当前仍显示中文":"界面语言"}</small></div><select class="set-sel" aria-label="语言" onchange="setUi('language',this.value)"><option value="zh-CN" ${uiSet.language!=="en"?"selected":""}>简体中文</option><option value="en" ${uiSet.language==="en"?"selected":""}>English</option></select></div></div>
+ <div class="card"><div class="k">输入</div>
+ ${sw("spellcheck","输入时检查拼写","聊天输入框拼写检查")}
+ <div class="set-row"><div class="tx"><b>发送消息快捷键</b><small>${uiSet.sendKey==="ctrl-enter"?"Ctrl + Enter 发送，Enter 换行":"Enter 直接发送"}</small></div><select class="set-sel" aria-label="发送快捷键" onchange="setUi('sendKey',this.value)"><option value="enter" ${uiSet.sendKey!=="ctrl-enter"?"selected":""}>Enter</option><option value="ctrl-enter" ${uiSet.sendKey==="ctrl-enter"?"selected":""}>Ctrl + Enter</option></select></div>
+ <div class="set-row"><div class="tx"><b>麦克风</b><small>${micDevices.length?"语音输入设备（浏览器识别可能仍用系统默认）":"点刷新读取设备；未授权时只显示系统默认"}</small></div><select class="set-sel" aria-label="麦克风" onchange="setUi('micId',this.value)"><option value="default">系统默认</option>${micDevices.map((d,ix)=>`<option value="${esc(d.deviceId)}" ${uiSet.micId===d.deviceId?"selected":""}>${esc(d.label||("麦克风 "+(ix+1)))}</option>`).join("")}</select><button class="chip" onclick="refreshMics()">刷新</button></div></div>
+ <div class="card"><div class="k">指点聊天</div>
+ ${sw("pointChat","键盘快捷键唤起","指向屏幕内容时，无需动手即可与 Bot 对话")}
+ <div class="set-row"><div class="tx"><b>快捷键组合</b><small>唤起后点击任意内容带入聊天框</small></div><select class="set-sel" aria-label="指点聊天快捷键" onchange="setUi('pointCombo',this.value)">${[["alt-space","Alt + Space"],["ctrl-space","Ctrl + Space"],["alt-j","Alt + J"]].map(o=>`<option value="${o[0]}" ${uiSet.pointCombo===o[0]?"selected":""}>${o[1]}</option>`).join("")}</select></div>
+ ${sw("pointVoice","打开指点聊天时发起语音聊天","唤起并点选内容后自动开始语音输入")}
+ <div class="set-row"><div class="tx"><b>试一试</b><small>立即打开指点聊天</small></div><button class="chip" onclick="pointChatOpen()">打开</button></div></div>
+ <div class="card"><div class="k">系统</div>
+ ${sw("launchAtLogin","登录时打开","桌面版生效；网页版只保存偏好")}
+ ${sw("tray","在系统托盘中显示","桌面版生效；网页版只保存偏好")}</div>
+ <div class="card"><div class="k">更新</div>
+ ${sw("autoUpdate","在你离开时自动更新","桌面版生效；网页版只保存偏好")}
+ <div class="set-row"><div class="tx"><b>版本</b><small>JARVIS 2.0 开发版 · 更新服务未接通</small></div><button class="chip" onclick="checkUpdate()">检查更新</button></div></div>
+ <div class="card"><div class="k">性能</div>
+ ${sw("hwAccel","使用硬件加速","关闭后网页版停用动画；桌面版控制 GPU 加速")}</div>
  <div class="card"><div class="k">通知</div>${sw("notifyDone","任务完成通知","员工完成任务时提醒")}${sw("notifyBlocked","受阻通知","员工受阻或等待输入时提醒")}${sw("notifyApproval","审批通知","有待审批操作时提醒")}${sw("notifyBudget","预算提醒","超阈值软提醒，不中断任务")}<p class="sub" style="margin-top:var(--sp-2)">偏好保存在本机；员工级通知过滤在高级设置，系统推送通道未接通时以工作台内提醒为准。</p></div>
  <div class="card"><div class="k">数据备份</div><div class="set-row"><div class="tx"><b>导出本机备份</b><small>${LIVE?"后端数据备份接口未接通；此处只导出本机设置与员工清单":"导出设置、员工与空间清单 JSON"}</small></div><button class="chip" onclick="exportBackup()">导出 JSON</button></div></div>`;
  else if(setTab==="bot")body=`
