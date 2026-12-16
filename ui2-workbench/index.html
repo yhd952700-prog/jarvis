@@ -37,7 +37,7 @@ body{background:var(--paper);color:var(--ink)}
 button{cursor:pointer;border:0;background:none;color:inherit;font:inherit}
 .app{display:grid;grid-template-columns:272px 1fr;height:100vh;transition:grid-template-columns var(--dur-slow) var(--ease-out)}
 .app.roster-off{grid-template-columns:0 1fr}.app.roster-off .side{visibility:hidden;overflow:hidden;border-right:0}
-.app.roster-off .chat-top{padding-left:222px}.app.roster-off .page{padding-left:222px}
+/* roster-off is 76px narrow rail (not hidden): no extra chat/page offset */
 .side-top{display:flex;align-items:center;gap:var(--sp-2);padding:var(--sp-4) var(--sp-4) 0}
 .iconbtn{width:38px;height:38px;border-radius:var(--rd-12);display:grid;place-items:center;color:var(--ink2);flex:none}
 .iconbtn:hover{background:var(--paper);color:var(--ink)}.iconbtn svg{width:20px;height:20px}
@@ -2600,7 +2600,11 @@ var e0=curEmp();if(e0)fetchConsole(e0,false);
 
 <style>
 /* chat polish: slim head, bubbles, composer row */
-.chat-top{padding:6px var(--sp-5);min-height:44px}
+.chat-top{padding:6px var(--sp-5);min-height:52px}
+.company-bar{min-height:52px;padding:7px var(--sp-3);align-items:center;border-bottom:1px solid var(--line)}
+.app.roster-off .chat-top{padding-left:var(--sp-5)}
+.app.roster-off .roster{padding-top:4px}.app.roster-off .bot{height:44px;min-height:44px}
+.app.roster-off .side{border-top:0}
 .pill{gap:8px;min-width:0}.pill .face{width:30px;height:30px;border-radius:9px}
 .pill>div{display:flex;align-items:baseline;gap:8px;min-width:0}
 .pill b{font-size:15px;white-space:nowrap}
