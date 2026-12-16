@@ -1,0 +1,882 @@
+"""Model Hub 业务层（D 线核心实体，SPEC §2）。
+
+职责：校验、CRUD、凭证 write-only 接入、绑定解析（resolve）、审计脱敏。
+不做真实连接测试/模型发现（后续工人经 ``set_provider_status`` 回写结果）。
+
+硬规则（SPEC §2.6）：
+- 凭证原文只出现在创建/更新**请求**参数里，立即写入注入的 SecretStore，
+  DB 只存 ``credential_ref``（键名）；任何 public 视图、resolve 结果、
+  审计 detail 永不含原文，也不含 ``api_key`` 字段。
+- 默认 SecretStore 为 ``LocalEncryptedSecretStore``（加密落盘）；
+  测试注入 ``InMemorySecretStore``。
+- Agent 永不直接拿到 Key：``fetch_credential`` 仅供受控调用运行时内部使用，
+  不得经 API 暴露。
+
+绑定失效语义（SPEC §2.2/§2.5）：删除供应商/模型不改绑、不删绑定行；
+resolve 命中悬空/停用/禁用引用时抛 ``BindingInvalidError`` 明确报错。
+备用模型只用于调用期失败（fallback_policy），不掩盖配置失效。
+"""
+
+from __future__ import annotations
+
+import sqlite3
+import uuid
+from typing import Any, Dict, List, Optional
+
+from src.security.secret_store import SecretStore
+
+from .store import ModelHubStore, utc_now_iso
+
+# 已知 adapter 类型（可扩展：新增供应商注册新类型即可，校验不写死清单）
+KNOWN_ADAPTER_TYPES = (
+    "openai", "anthropic", "google_gemini", "openrouter", "ollama",
+    "lm_studio", "vllm", "openai_compatible", "custom_endpoint",
+)
+PROTOCOLS = ("openai_chat", "anthropic_messages", "gemini_generate", "ollama", "custom")
+AUTH_KINDS = ("api_key", "subscription_oauth", "none")
+PROVIDER_STATUSES = ("not_connected", "testing", "connected", "failed", "disabled")
+MODEL_SOURCES = ("discovered", "manual", "subscription")
+CAPABILITY_SOURCES = ("provider", "manual", "unknown")
+BINDING_MODES = ("inherit_global", "independent")
+FALLBACK_POLICIES = ("on_error", "on_rate_limit", "never")
+
+# SPEC §2.4 已知能力键；capabilities JSON 全开放（可加任意键），
+# 默认全部 False——只标可确认项，未知不编造。
+KNOWN_CAPABILITIES = (
+    "text_chat", "image_input", "file_input", "audio_input",
+    "audio_output", "video_input", "tool_calling",
+)
+
+_SENSITIVE_KEY_PARTS = ("api_key", "secret", "token", "password", "credential_value", "authorization")
+
+
+class ModelHubError(Exception):
+    """带机器可读 code 的业务错误（对应 SPEC §4 错误信封）。"""
+
+    code = "model_hub_error"
+
+    def __init__(self, message: str, code: Optional[str] = None) -> None:
+        super().__init__(message)
+        self.message = message
+        if code:
+            self.code = code
+
+    def to_envelope(self) -> Dict[str, Any]:
+        return {"error": {"code": self.code, "message": self.message}}
+
+
+class ValidationError(ModelHubError):
+    code = "validation_error"
+
+
+class NotFoundError(ModelHubError):
+    code = "not_found"
+
+
+class ConflictError(ModelHubError):
+    code = "conflict"
+
+
+class BindingInvalidError(ModelHubError):
+    """绑定指向已删除/停用/禁用模型，或无可用模型配置。绝不静默换模型。"""
+
+    code = "binding_invalid"
+
+
+def _new_id() -> str:
+    return str(uuid.uuid4())
+
+
+def _require(value: Any, field: str) -> Any:
+    if value is None or (isinstance(value, str) and not value.strip()):
+        raise ValidationError(f"{field} 不能为空")
+    return value
+
+
+def _check_enum(value: str, allowed: tuple, field: str) -> str:
+    if value not in allowed:
+        raise ValidationError(f"{field} 必须是 {list(allowed)} 之一，收到 {value!r}")
+    return value
+
+
+def _reject_immutable(changes: Dict[str, Any], immutable: tuple) -> None:
+    for key in immutable:
+        if key in changes:
+            raise ValidationError(f"{key} 不可变，不允许修改", code="immutable_field")
+
+
+def redact(detail: Any) -> Any:
+    """递归脱敏：敏感键名的值一律替换，审计落盘前最后一道防线。"""
+    if isinstance(detail, dict):
+        out = {}
+        for key, value in detail.items():
+            lowered = str(key).lower()
+            if any(part in lowered for part in _SENSITIVE_KEY_PARTS):
+                out[key] = "[redacted]"
+            else:
+                out[key] = redact(value)
+        return out
+    if isinstance(detail, (list, tuple)):
+        return [redact(v) for v in detail]
+    return detail
+
+
+def _default_secret_store() -> SecretStore:
+    from src.security.secret_store import (
+        LocalEncryptedSecretStore,
+        resolve_secret_store_dir,
+    )
+
+    return LocalEncryptedSecretStore(resolve_secret_store_dir())
+
+
+def normalize_capabilities(capabilities: Optional[Dict[str, Any]]) -> Dict[str, bool]:
+    caps = {name: False for name in KNOWN_CAPABILITIES}
+    if capabilities:
+        if not isinstance(capabilities, dict):
+            raise ValidationError("capabilities 必须是对象")
+        for key, value in capabilities.items():
+            caps[str(key)] = bool(value)
+    return caps
+
+
+class ModelHubService:
+    def __init__(
+        self,
+        store: Optional[ModelHubStore] = None,
+        secret_store: Optional[SecretStore] = None,
+        db_path: Optional[str] = None,
+    ) -> None:
+        self.store = store or ModelHubStore(db_path)
+        self._secrets = secret_store or _default_secret_store()
+
+    def close(self) -> None:
+        self.store.close()
+
+    # ------------------------------------------------------------------ #
+    # 审计
+    # ------------------------------------------------------------------ #
+    def _audit(self, actor: str, kind: str, detail: Dict[str, Any],
+               agent_id: Optional[str] = None) -> None:
+        self.store.append_audit(_new_id(), actor, kind, redact(detail), agent_id)
+
+    def list_audit(self, agent_id: Optional[str] = None, limit: int = 200) -> List[Dict[str, Any]]:
+        return self.store.list_audit(agent_id=agent_id, limit=limit)
+
+    # ------------------------------------------------------------------ #
+    # Public 视图（永不含凭证原文 / credential_ref / api_key 字段）
+    # ------------------------------------------------------------------ #
+    def _account_public(self, account: Dict[str, Any]) -> Dict[str, Any]:
+        return {
+            "account_id": account["account_id"],
+            "provider_id": account["provider_id"],
+            "label": account["label"],
+            "credential": {
+                "present": account["credential_present"],
+                "updated_at": account["updated_at"] if account["credential_present"] else None,
+            },
+            "created_at": account["created_at"],
+            "updated_at": account["updated_at"],
+        }
+
+    def _provider_public(self, provider: Dict[str, Any]) -> Dict[str, Any]:
+        accounts = self.store.list_accounts(provider["provider_id"])
+        present = [a for a in accounts if a["credential_present"]]
+        return {
+            "provider_id": provider["provider_id"],
+            "display_name": provider["display_name"],
+            "adapter_type": provider["adapter_type"],
+            "protocol": provider["protocol"],
+            "base_url": provider["base_url"],
+            "auth_kind": provider["auth_kind"],
+            "is_mock": provider["is_mock"],
+            "status": provider["status"],
+            "oauth_config": provider["oauth_config"],
+            "last_error": provider["last_error"],
+            "credential": {
+                "present": bool(present),
+                "updated_at": max((a["updated_at"] for a in present), default=None),
+            },
+            "accounts": [self._account_public(a) for a in accounts],
+            "created_at": provider["created_at"],
+            "updated_at": provider["updated_at"],
+        }
+
+    def _model_public(self, model: Dict[str, Any]) -> Dict[str, Any]:
+        return {
+            "model_pk": model["model_pk"],
+            "model_ref": f"{model['provider_id']}:{model['upstream_model_id']}",
+            "provider_id": model["provider_id"],
+            "account_id": model["account_id"],
+            "upstream_model_id": model["upstream_model_id"],
+            "display_name": model["display_name"],
+            "capabilities": model["capabilities"],
+            "capability_source": model["capability_source"],
+            "context_length": model["context_length"],
+            "pricing": model["pricing"],
+            "enabled": model["enabled"],
+            "source": model["source"],
+            "created_at": model["created_at"],
+            "updated_at": model["updated_at"],
+        }
+
+    # ------------------------------------------------------------------ #
+    # Provider CRUD
+    # ------------------------------------------------------------------ #
+    def create_provider(
+        self,
+        display_name: str,
+        adapter_type: str,
+        protocol: str = "openai_chat",
+        base_url: Optional[str] = None,
+        auth_kind: str = "api_key",
+        is_mock: bool = False,
+        oauth_config: Optional[Dict[str, Any]] = None,
+        api_key: Optional[str] = None,
+        account_label: Optional[str] = None,
+        actor: str = "owner",
+    ) -> Dict[str, Any]:
+        _require(display_name, "display_name")
+        _require(adapter_type, "adapter_type")  # 可扩展，不限于 KNOWN_ADAPTER_TYPES
+        _check_enum(protocol, PROTOCOLS, "protocol")
+        _check_enum(auth_kind, AUTH_KINDS, "auth_kind")
+        if api_key is not None and auth_kind == "none":
+            raise ValidationError("auth_kind=none 的供应商不接受凭证")
+        now = utc_now_iso()
+        provider_id = _new_id()
+        self.store.insert_provider({
+            "provider_id": provider_id,
+            "display_name": display_name,
+            "adapter_type": adapter_type,
+            "protocol": protocol,
+            "base_url": base_url,
+            "auth_kind": auth_kind,
+            "is_mock": bool(is_mock),
+            "status": "not_connected",  # 提交凭证不等于已连接；只有真实测试可达 connected
+            "oauth_config": oauth_config,
+            "last_error": None,
+            "created_at": now,
+            "updated_at": now,
+        })
+        # 每个供应商至少一个账号承载凭证引用（无凭证型也建，便于多账号统一结构）
+        account = self._insert_account(provider_id, account_label or "默认账号")
+        if api_key:
+            self._write_credential(account, api_key)
+        self._audit(actor, "provider_created", {
+            "provider_id": provider_id, "display_name": display_name,
+            "adapter_type": adapter_type, "auth_kind": auth_kind,
+            "is_mock": bool(is_mock),
+            "credential_submitted": bool(api_key),
+        })
+        return self.get_provider(provider_id)
+
+    def get_provider(self, provider_id: str) -> Dict[str, Any]:
+        provider = self.store.get_provider(provider_id)
+        if provider is None:
+            raise NotFoundError(f"供应商不存在: {provider_id}", code="provider_not_found")
+        return self._provider_public(provider)
+
+    def list_providers(self) -> List[Dict[str, Any]]:
+        return [self._provider_public(p) for p in self.store.list_providers()]
+
+    def update_provider(self, provider_id: str,
+                        changes: Optional[Dict[str, Any]] = None,
+                        actor: str = "owner", **kw: Any) -> Dict[str, Any]:
+        changes = {**(changes or {}), **kw}
+        _reject_immutable(changes, ("provider_id", "created_at"))
+        provider = self.store.get_provider(provider_id)
+        if provider is None:
+            raise NotFoundError(f"供应商不存在: {provider_id}", code="provider_not_found")
+        api_key = changes.pop("api_key", None)  # write-only，不进 DB 明文字段
+        allowed = {"display_name", "adapter_type", "protocol", "base_url",
+                   "auth_kind", "is_mock", "oauth_config"}
+        unknown = set(changes) - allowed
+        if unknown:
+            raise ValidationError(f"不允许修改的字段: {sorted(unknown)}")
+        if "protocol" in changes:
+            _check_enum(changes["protocol"], PROTOCOLS, "protocol")
+        if "auth_kind" in changes:
+            _check_enum(changes["auth_kind"], AUTH_KINDS, "auth_kind")
+        if "display_name" in changes:
+            _require(changes["display_name"], "display_name")
+        if changes:
+            changes["updated_at"] = utc_now_iso()
+            self.store.update_provider(provider_id, changes)
+        credential_submitted = False
+        if api_key:
+            accounts = self.store.list_accounts(provider_id)
+            account = accounts[0] if accounts else self._insert_account(provider_id, "默认账号")
+            self._write_credential(account, api_key)
+            credential_submitted = True
+        self._audit(actor, "provider_updated", {
+            "provider_id": provider_id,
+            "changed_fields": sorted(k for k in changes if k != "updated_at"),
+            "credential_submitted": credential_submitted,
+        })
+        return self.get_provider(provider_id)
+
+    def delete_provider(self, provider_id: str, actor: str = "owner") -> Dict[str, Any]:
+        provider = self.store.get_provider(provider_id)
+        if provider is None:
+            raise NotFoundError(f"供应商不存在: {provider_id}", code="provider_not_found")
+        model_pks = {m["model_pk"] for m in self.store.list_models(provider_id)}
+        invalidated = [
+            b["agent_id"] for b in self.store.list_bindings()
+            if b["default_model_pk"] in model_pks
+            or b["fallback_model_pk"] in model_pks
+            or any(r.get("model_pk") in model_pks for r in b["task_rules"])
+        ]
+        global_invalidated = self.store.get_global_default_pk() in model_pks
+        for account in self.store.list_accounts(provider_id):
+            self._secrets.delete(account["credential_ref"])
+        self.store.delete_provider(provider_id)  # 账号/模型级联删；绑定行保留悬空
+        self._audit(actor, "provider_deleted", {
+            "provider_id": provider_id,
+            "display_name": provider["display_name"],
+            "invalidated_bindings": invalidated,
+            "global_default_invalidated": global_invalidated,
+        })
+        return {
+            "deleted": True,
+            "provider_id": provider_id,
+            "invalidated_bindings": invalidated,
+            "global_default_invalidated": global_invalidated,
+        }
+
+    def set_provider_status(self, provider_id: str, status: str,
+                            error: Optional[Dict[str, Any]] = None,
+                            actor: str = "system") -> Dict[str, Any]:
+        """供真实 test-connection 回写状态机结果（SPEC §2.3）。"""
+        _check_enum(status, PROVIDER_STATUSES, "status")
+        if self.store.get_provider(provider_id) is None:
+            raise NotFoundError(f"供应商不存在: {provider_id}", code="provider_not_found")
+        self.store.update_provider(provider_id, {
+            "status": status,
+            "last_error": error if status == "failed" else None,
+            "updated_at": utc_now_iso(),
+        })
+        self._audit(actor, "provider_status_changed", {
+            "provider_id": provider_id, "status": status,
+            "error_code": (error or {}).get("code") if status == "failed" else None,
+        })
+        return self.get_provider(provider_id)
+
+    # ------------------------------------------------------------------ #
+    # ProviderAccount / 凭证
+    # ------------------------------------------------------------------ #
+    def _insert_account(self, provider_id: str, label: str) -> Dict[str, Any]:
+        now = utc_now_iso()
+        account_id = _new_id()
+        return self.store.insert_account({
+            "account_id": account_id,
+            "provider_id": provider_id,
+            "label": label,
+            "credential_ref": f"model_hub:account:{account_id}",
+            "credential_present": False,
+            "created_at": now,
+            "updated_at": now,
+        })
+
+    def _write_credential(self, account: Dict[str, Any], secret_value: str) -> None:
+        _require(secret_value, "credential")
+        self._secrets.set(account["credential_ref"], secret_value)
+        self.store.update_account(account["account_id"], {
+            "credential_present": True, "updated_at": utc_now_iso(),
+        })
+
+    def create_account(self, provider_id: str, label: str,
+                       api_key: Optional[str] = None,
+                       actor: str = "owner") -> Dict[str, Any]:
+        if self.store.get_provider(provider_id) is None:
+            raise NotFoundError(f"供应商不存在: {provider_id}", code="provider_not_found")
+        _require(label, "label")
+        account = self._insert_account(provider_id, label)
+        if api_key:
+            self._write_credential(account, api_key)
+            account = self.store.get_account(account["account_id"])  # type: ignore[assignment]
+        self._audit(actor, "account_created", {
+            "provider_id": provider_id, "account_id": account["account_id"],
+            "label": label, "credential_submitted": bool(api_key),
+        })
+        return self._account_public(account)
+
+    def list_accounts(self, provider_id: str) -> List[Dict[str, Any]]:
+        if self.store.get_provider(provider_id) is None:
+            raise NotFoundError(f"供应商不存在: {provider_id}", code="provider_not_found")
+        return [self._account_public(a) for a in self.store.list_accounts(provider_id)]
+
+    def update_account(self, account_id: str,
+                       changes: Optional[Dict[str, Any]] = None,
+                       actor: str = "owner", **kw: Any) -> Dict[str, Any]:
+        changes = {**(changes or {}), **kw}
+        _reject_immutable(changes, ("account_id", "provider_id", "credential_ref", "created_at"))
+        account = self.store.get_account(account_id)
+        if account is None:
+            raise NotFoundError(f"账号不存在: {account_id}", code="account_not_found")
+        api_key = changes.pop("api_key", None)
+        unknown = set(changes) - {"label"}
+        if unknown:
+            raise ValidationError(f"不允许修改的字段: {sorted(unknown)}")
+        if "label" in changes:
+            _require(changes["label"], "label")
+            self.store.update_account(account_id, {
+                "label": changes["label"], "updated_at": utc_now_iso(),
+            })
+        if api_key:
+            self._write_credential(account, api_key)
+        self._audit(actor, "account_updated", {
+            "account_id": account_id, "provider_id": account["provider_id"],
+            "credential_submitted": bool(api_key),
+        })
+        return self._account_public(self.store.get_account(account_id))  # type: ignore[arg-type]
+
+    def delete_account(self, account_id: str, actor: str = "owner") -> Dict[str, Any]:
+        account = self.store.get_account(account_id)
+        if account is None:
+            raise NotFoundError(f"账号不存在: {account_id}", code="account_not_found")
+        self._secrets.delete(account["credential_ref"])
+        self.store.delete_account(account_id)  # 模型 account_id 置空（FK SET NULL）
+        self._audit(actor, "account_deleted", {
+            "account_id": account_id, "provider_id": account["provider_id"],
+        })
+        return {"deleted": True, "account_id": account_id}
+
+    def set_credential(self, account_id: str, secret_value: str,
+                       actor: str = "owner") -> Dict[str, Any]:
+        """write-only 提交/轮换凭证；审计只记「已提交凭证」。"""
+        account = self.store.get_account(account_id)
+        if account is None:
+            raise NotFoundError(f"账号不存在: {account_id}", code="account_not_found")
+        self._write_credential(account, secret_value)
+        self._audit(actor, "credential_submitted", {
+            "account_id": account_id, "provider_id": account["provider_id"],
+            "note": "已提交凭证",
+        })
+        return self._account_public(self.store.get_account(account_id))  # type: ignore[arg-type]
+
+    def clear_credential(self, account_id: str, actor: str = "owner") -> Dict[str, Any]:
+        account = self.store.get_account(account_id)
+        if account is None:
+            raise NotFoundError(f"账号不存在: {account_id}", code="account_not_found")
+        self._secrets.delete(account["credential_ref"])
+        self.store.update_account(account_id, {
+            "credential_present": False, "updated_at": utc_now_iso(),
+        })
+        self._audit(actor, "credential_cleared", {
+            "account_id": account_id, "provider_id": account["provider_id"],
+        })
+        return self._account_public(self.store.get_account(account_id))  # type: ignore[arg-type]
+
+    @property
+    def secret_store(self) -> SecretStore:
+        """内部运行时专用（OAuth token 束存取），不经 API 暴露。"""
+        return self._secrets
+
+    def credential_ref(self, account_id: str) -> str:
+        account = self.store.get_account(account_id)
+        if account is None:
+            raise NotFoundError(f"账号不存在: {account_id}", code="account_not_found")
+        return account["credential_ref"]
+
+    def mark_credential_present(self, account_id: str,
+                                actor: str = "owner") -> Dict[str, Any]:
+        """OAuth 换 token 成功后标记凭证在位（token 本体已由 oauth 写入 SecretStore）。"""
+        account = self.store.get_account(account_id)
+        if account is None:
+            raise NotFoundError(f"账号不存在: {account_id}", code="account_not_found")
+        self.store.update_account(account_id, {
+            "credential_present": True, "updated_at": utc_now_iso()})
+        self._audit(actor, "credential_submitted", {
+            "account_id": account_id, "provider_id": account["provider_id"],
+            "note": "已提交凭证（订阅授权）"})
+        return self._account_public(self.store.get_account(account_id))  # type: ignore[arg-type]
+
+    def fetch_credential(self, account_id: str) -> Optional[str]:
+        """内部运行时专用：取凭证原文做受控调用。严禁经 API/响应暴露给 Agent 或前端。"""
+        account = self.store.get_account(account_id)
+        if account is None:
+            raise NotFoundError(f"账号不存在: {account_id}", code="account_not_found")
+        return self._secrets.get(account["credential_ref"])
+
+    # ------------------------------------------------------------------ #
+    # Model CRUD
+    # ------------------------------------------------------------------ #
+    def create_model(
+        self,
+        provider_id: str,
+        upstream_model_id: str,
+        display_name: Optional[str] = None,
+        account_id: Optional[str] = None,
+        capabilities: Optional[Dict[str, Any]] = None,
+        capability_source: str = "unknown",
+        context_length: Optional[int] = None,
+        pricing: Optional[Dict[str, Any]] = None,
+        enabled: bool = True,
+        source: str = "manual",
+        actor: str = "owner",
+    ) -> Dict[str, Any]:
+        if self.store.get_provider(provider_id) is None:
+            raise NotFoundError(f"供应商不存在: {provider_id}", code="provider_not_found")
+        _require(upstream_model_id, "upstream_model_id")
+        _check_enum(capability_source, CAPABILITY_SOURCES, "capability_source")
+        _check_enum(source, MODEL_SOURCES, "source")
+        if account_id is not None:
+            account = self.store.get_account(account_id)
+            if account is None or account["provider_id"] != provider_id:
+                raise ValidationError("account_id 不属于该供应商", code="account_mismatch")
+        if context_length is not None and (not isinstance(context_length, int) or context_length <= 0):
+            raise ValidationError("context_length 必须是正整数或 null")
+        now = utc_now_iso()
+        try:
+            model = self.store.insert_model({
+                "model_pk": _new_id(),
+                "provider_id": provider_id,
+                "account_id": account_id,
+                "upstream_model_id": upstream_model_id,
+                "display_name": display_name or upstream_model_id,
+                "capabilities": normalize_capabilities(capabilities),
+                "capability_source": capability_source,
+                "context_length": context_length,
+                "pricing": pricing,
+                "enabled": bool(enabled),
+                "source": source,
+                "created_at": now,
+                "updated_at": now,
+            })
+        except sqlite3.IntegrityError:
+            raise ConflictError(
+                f"该供应商下模型已存在: {upstream_model_id}", code="model_exists"
+            ) from None
+        self._audit(actor, "model_created", {
+            "provider_id": provider_id, "model_pk": model["model_pk"],
+            "upstream_model_id": upstream_model_id, "source": source,
+        })
+        return self._model_public(model)
+
+    def get_model(self, model_pk: str) -> Dict[str, Any]:
+        model = self.store.get_model(model_pk)
+        if model is None:
+            raise NotFoundError(f"模型不存在: {model_pk}", code="model_not_found")
+        return self._model_public(model)
+
+    def list_models(self, provider_id: Optional[str] = None,
+                    capability: Optional[str] = None,
+                    q: Optional[str] = None) -> List[Dict[str, Any]]:
+        models = self.store.list_models(provider_id)
+        if capability:
+            models = [m for m in models if m["capabilities"].get(capability)]
+        if q:
+            needle = q.lower()
+            models = [m for m in models
+                      if needle in m["upstream_model_id"].lower()
+                      or needle in m["display_name"].lower()]
+        return [self._model_public(m) for m in models]
+
+    def update_model(self, model_pk: str,
+                     changes: Optional[Dict[str, Any]] = None,
+                     actor: str = "owner", **kw: Any) -> Dict[str, Any]:
+        changes = {**(changes or {}), **kw}
+        _reject_immutable(changes, ("model_pk", "provider_id", "created_at"))
+        model = self.store.get_model(model_pk)
+        if model is None:
+            raise NotFoundError(f"模型不存在: {model_pk}", code="model_not_found")
+        allowed = {"upstream_model_id", "display_name", "account_id", "capabilities",
+                   "capability_source", "context_length", "pricing", "enabled", "source"}
+        unknown = set(changes) - allowed
+        if unknown:
+            raise ValidationError(f"不允许修改的字段: {sorted(unknown)}")
+        if "capability_source" in changes:
+            _check_enum(changes["capability_source"], CAPABILITY_SOURCES, "capability_source")
+        if "source" in changes:
+            _check_enum(changes["source"], MODEL_SOURCES, "source")
+        if "capabilities" in changes:
+            changes["capabilities"] = normalize_capabilities(changes["capabilities"])
+        if changes.get("account_id") is not None:
+            account = self.store.get_account(changes["account_id"])
+            if account is None or account["provider_id"] != model["provider_id"]:
+                raise ValidationError("account_id 不属于该供应商", code="account_mismatch")
+        if changes:
+            changes["updated_at"] = utc_now_iso()
+            try:
+                updated = self.store.update_model(model_pk, changes)
+            except sqlite3.IntegrityError:
+                raise ConflictError("该供应商下模型已存在", code="model_exists") from None
+        else:
+            updated = model
+        self._audit(actor, "model_updated", {
+            "model_pk": model_pk, "provider_id": model["provider_id"],
+            "changed_fields": sorted(k for k in changes if k != "updated_at"),
+        })
+        return self._model_public(updated)  # type: ignore[arg-type]
+
+    def delete_model(self, model_pk: str, actor: str = "owner") -> Dict[str, Any]:
+        model = self.store.get_model(model_pk)
+        if model is None:
+            raise NotFoundError(f"模型不存在: {model_pk}", code="model_not_found")
+        invalidated = [
+            b["agent_id"] for b in self.store.list_bindings()
+            if model_pk in (b["default_model_pk"], b["fallback_model_pk"])
+            or any(r.get("model_pk") == model_pk for r in b["task_rules"])
+        ]
+        global_invalidated = self.store.get_global_default_pk() == model_pk
+        self.store.delete_model(model_pk)  # 绑定行保留悬空，resolve 明确报错
+        self._audit(actor, "model_deleted", {
+            "model_pk": model_pk, "provider_id": model["provider_id"],
+            "upstream_model_id": model["upstream_model_id"],
+            "invalidated_bindings": invalidated,
+            "global_default_invalidated": global_invalidated,
+        })
+        return {
+            "deleted": True, "model_pk": model_pk,
+            "invalidated_bindings": invalidated,
+            "global_default_invalidated": global_invalidated,
+        }
+
+    # ------------------------------------------------------------------ #
+    # 全局默认 / 员工绑定
+    # ------------------------------------------------------------------ #
+    def _validate_model_ref(self, model_pk: Optional[str], field: str) -> None:
+        if model_pk is not None and self.store.get_model(model_pk) is None:
+            raise ValidationError(f"{field} 指向不存在的模型: {model_pk}",
+                                  code="model_not_found")
+
+    def set_global_default(self, model_pk: Optional[str],
+                           actor: str = "owner") -> Dict[str, Any]:
+        self._validate_model_ref(model_pk, "global_default")
+        self.store.set_global_default_pk(model_pk)
+        self._audit(actor, "global_default_set", {"model_pk": model_pk})
+        return self.get_global_default()
+
+    def get_global_default(self) -> Dict[str, Any]:
+        model_pk = self.store.get_global_default_pk()
+        if model_pk is None:
+            return {"model_pk": None, "model": None, "invalid": False}
+        model = self.store.get_model(model_pk)
+        return {
+            "model_pk": model_pk,
+            "model": self._model_public(model) if model else None,
+            "invalid": model is None,
+        }
+
+    def set_binding(
+        self,
+        agent_id: str,
+        mode: str = "inherit_global",
+        default_model_pk: Optional[str] = None,
+        fallback_model_pk: Optional[str] = None,
+        fallback_policy: str = "on_error",
+        task_rules: Optional[List[Dict[str, Any]]] = None,
+        actor: str = "owner",
+    ) -> Dict[str, Any]:
+        _require(agent_id, "agent_id")
+        _check_enum(mode, BINDING_MODES, "mode")
+        _check_enum(fallback_policy, FALLBACK_POLICIES, "fallback_policy")
+        self._validate_model_ref(default_model_pk, "default_model_pk")
+        self._validate_model_ref(fallback_model_pk, "fallback_model_pk")
+        rules = []
+        for rule in task_rules or []:
+            if not isinstance(rule, dict) or not rule.get("task_type") or not rule.get("model_pk"):
+                raise ValidationError("task_rules 每项须含 task_type 与 model_pk")
+            self._validate_model_ref(rule["model_pk"], "task_rules.model_pk")
+            rules.append({"task_type": str(rule["task_type"]), "model_pk": rule["model_pk"]})
+        existing = self.store.get_binding(agent_id)
+        now = utc_now_iso()
+        binding = self.store.upsert_binding({
+            "agent_id": agent_id,
+            "mode": mode,
+            "default_model_pk": default_model_pk,
+            "fallback_model_pk": fallback_model_pk,
+            "fallback_policy": fallback_policy,
+            "task_rules": rules,
+            "created_at": existing["created_at"] if existing else now,
+            "updated_at": now,
+        })
+        self._audit(actor, "binding_set", {
+            "agent_id": agent_id, "mode": mode,
+            "default_model_pk": default_model_pk,
+            "fallback_model_pk": fallback_model_pk,
+            "fallback_policy": fallback_policy,
+            "task_types": [r["task_type"] for r in rules],
+        }, agent_id=agent_id)
+        return self._binding_public(binding)
+
+    def _binding_public(self, binding: Dict[str, Any]) -> Dict[str, Any]:
+        def ref(model_pk: Optional[str]) -> Optional[str]:
+            if model_pk is None:
+                return None
+            model = self.store.get_model(model_pk)
+            return f"{model['provider_id']}:{model['upstream_model_id']}" if model else None
+
+        return {
+            "agent_id": binding["agent_id"],
+            "mode": binding["mode"],
+            "default_model_pk": binding["default_model_pk"],
+            "default_model_ref": ref(binding["default_model_pk"]),
+            "fallback_model_pk": binding["fallback_model_pk"],
+            "fallback_model_ref": ref(binding["fallback_model_pk"]),
+            "fallback_policy": binding["fallback_policy"],
+            "task_rules": [
+                {"task_type": r["task_type"], "model_pk": r["model_pk"],
+                 "model_ref": ref(r["model_pk"])}
+                for r in binding["task_rules"]
+            ],
+            "created_at": binding["created_at"],
+            "updated_at": binding["updated_at"],
+        }
+
+    def get_binding(self, agent_id: str) -> Optional[Dict[str, Any]]:
+        binding = self.store.get_binding(agent_id)
+        return self._binding_public(binding) if binding else None
+
+    def delete_binding(self, agent_id: str, actor: str = "owner") -> Dict[str, Any]:
+        deleted = self.store.delete_binding(agent_id)
+        if deleted:
+            self._audit(actor, "binding_deleted", {"agent_id": agent_id},
+                        agent_id=agent_id)
+        return {"deleted": deleted, "agent_id": agent_id}
+
+    # ------------------------------------------------------------------ #
+    # Resolve
+    # ------------------------------------------------------------------ #
+    @staticmethod
+    def _source_label(provider: Dict[str, Any]) -> str:
+        if provider["is_mock"]:
+            return "Mock"
+        if provider["auth_kind"] == "subscription_oauth":
+            return f"订阅·{provider['display_name']}"
+        if provider["auth_kind"] == "api_key":
+            return f"API Key·{provider['display_name']}"
+        return f"本地·{provider['display_name']}"
+
+    def _resolve_model_pk(self, model_pk: str, role: str) -> Dict[str, Any]:
+        """把 model_pk 解析为可调用目标；失效抛 BindingInvalidError，绝不换模型。"""
+        model = self.store.get_model(model_pk)
+        if model is None:
+            raise BindingInvalidError(
+                f"{role}绑定的模型已被删除（model_pk={model_pk}），请重新绑定",
+                code="bound_model_deleted",
+            )
+        if not model["enabled"]:
+            raise BindingInvalidError(
+                f"{role}绑定的模型已停用: {model['upstream_model_id']}",
+                code="bound_model_disabled",
+            )
+        provider = self.store.get_provider(model["provider_id"])
+        if provider is None:  # 级联删除下不应发生，仍明确报错
+            raise BindingInvalidError(
+                f"{role}绑定的供应商已被删除", code="bound_provider_deleted"
+            )
+        if provider["status"] == "disabled":
+            raise BindingInvalidError(
+                f"供应商已停用: {provider['display_name']}",
+                code="provider_disabled",
+            )
+        if provider["status"] == "failed":
+            err = provider["last_error"] or {}
+            raise BindingInvalidError(
+                f"供应商连接失败: {provider['display_name']}"
+                f"（{err.get('code', 'failed')}: {err.get('message', '')}）",
+                code="provider_failed",
+            )
+        account = self._pick_account(provider, model)
+        return {
+            "model_pk": model["model_pk"],
+            "model_ref": f"{provider['provider_id']}:{model['upstream_model_id']}",
+            "upstream_model_id": model["upstream_model_id"],
+            "display_name": model["display_name"],
+            "provider_id": provider["provider_id"],
+            "provider_display_name": provider["display_name"],
+            "adapter_type": provider["adapter_type"],
+            "protocol": provider["protocol"],
+            "base_url": provider["base_url"],
+            "auth_kind": provider["auth_kind"],
+            "is_mock": provider["is_mock"],
+            "provider_status": provider["status"],
+            "account_id": account["account_id"] if account else None,
+            "account_label": account["label"] if account else None,
+            "credential_present": bool(account and account["credential_present"]),
+            "source_label": self._source_label(provider),
+            "capabilities": model["capabilities"],
+            "context_length": model["context_length"],
+            "pricing": model["pricing"],
+        }
+
+    def _pick_account(self, provider: Dict[str, Any],
+                      model: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        accounts = self.store.list_accounts(provider["provider_id"])
+        if model["account_id"]:
+            for account in accounts:
+                if account["account_id"] == model["account_id"]:
+                    chosen = account
+                    break
+            else:
+                raise BindingInvalidError(
+                    "模型绑定的账号已被删除，请重新绑定账号",
+                    code="bound_account_deleted",
+                )
+        else:
+            # 未绑账号：确定性选最早创建且有凭证的账号；无凭证时取最早账号报错定位
+            chosen = next((a for a in accounts if a["credential_present"]),
+                          accounts[0] if accounts else None)
+        needs_credential = provider["auth_kind"] != "none" and not provider["is_mock"]
+        if needs_credential and not (chosen and chosen["credential_present"]):
+            raise BindingInvalidError(
+                f"供应商缺少凭证: {provider['display_name']}",
+                code="missing_credential",
+            )
+        return chosen
+
+    def resolve(self, agent_id: str, task_type: Optional[str] = None) -> Dict[str, Any]:
+        """解析员工当前应使用的模型（含来源标注与备用候选）。
+
+        优先级：independent 模式下 task_rules 命中 > 员工默认；
+        inherit_global / 无绑定 > 全局默认。任一命中引用失效即明确报错，
+        不静默改绑、不自动切备用（备用仅供调用期按 fallback_policy 使用）。
+        """
+        _require(agent_id, "agent_id")
+        binding = self.store.get_binding(agent_id)
+        selection = "global_default"
+        model_pk: Optional[str] = None
+        fallback_pk: Optional[str] = None
+        fallback_policy = "never"
+        if binding and binding["mode"] == "independent":
+            fallback_pk = binding["fallback_model_pk"]
+            fallback_policy = binding["fallback_policy"]
+            if task_type:
+                for rule in binding["task_rules"]:
+                    if rule["task_type"] == task_type:
+                        model_pk = rule["model_pk"]
+                        selection = "task_rule"
+                        break
+            if model_pk is None:
+                model_pk = binding["default_model_pk"]
+                selection = "agent_default"
+            if model_pk is None:
+                raise BindingInvalidError(
+                    f"员工 {agent_id} 为独立绑定但未设置默认模型",
+                    code="no_model_configured",
+                )
+        else:
+            model_pk = self.store.get_global_default_pk()
+            if model_pk is None:
+                raise BindingInvalidError(
+                    "未设置全局默认模型，员工无可用模型",
+                    code="no_model_configured",
+                )
+            if binding:  # inherit_global 仍可带备用配置
+                fallback_pk = binding["fallback_model_pk"]
+                fallback_policy = binding["fallback_policy"]
+        resolved = self._resolve_model_pk(model_pk, "当前")
+        resolved["agent_id"] = agent_id
+        resolved["task_type"] = task_type
+        resolved["selection"] = selection
+        resolved["fallback_policy"] = fallback_policy
+        resolved["fallback"] = None
+        resolved["fallback_error"] = None
+        if fallback_pk and fallback_policy != "never":
+            try:
+                resolved["fallback"] = self._resolve_model_pk(fallback_pk, "备用")
+            except BindingInvalidError as exc:
+                # 主模型可用时备用失效只标注，不掩盖、不静默丢弃
+                resolved["fallback_error"] = {"code": exc.code, "message": exc.message}
+        return resolved

@@ -1,0 +1,319 @@
+"""权限中心真实后端 API（D 线第 3 步，SPEC §3.2）。
+
+端点：
+- GET/PUT  /api/v2/permissions/global-default
+- GET/PUT  /api/v2/agents/{agent_id}/permission-profile
+- POST     /api/v2/agents/{agent_id}/permission-profile/grant-all（须 confirm）
+- POST     /api/v2/agents/{agent_id}/permission-profile/revoke-all
+- POST     /api/v2/agents/{agent_id}/pause | /resume
+- GET/PUT  /api/v2/agents/{agent_id}/approval-policy
+- POST     /api/v2/permissions/evaluate（Runtime 执行前双轴评估）
+- GET/POST /api/v2/permissions/profiles | /policies（模板与策略实体）
+- GET/POST /api/v2/approval-requests（聊天审批卡）
+- POST     /api/v2/approval-requests/{request_id}/approve | /reject
+- GET      /api/v2/permissions/audit
+
+挂载时在 main.py 套 _require_human（零账号本地会话满足）。
+保留边界付款/购买/合同/支出/API Key 始终须 Hughes 审批。
+"""
+
+from __future__ import annotations
+
+import threading
+from typing import Any, Dict, List, Optional
+
+from fastapi import APIRouter, HTTPException, Query
+from pydantic import BaseModel
+
+from ..permission_center.service import (
+    PermissionCenterError,
+    PermissionCenterService,
+)
+
+router = APIRouter(tags=["permission-center"])
+
+_lock = threading.Lock()
+_service: Optional[PermissionCenterService] = None
+
+
+def get_service() -> PermissionCenterService:
+    global _service
+    with _lock:
+        if _service is None:
+            _service = PermissionCenterService()
+        return _service
+
+
+def _err(exc: PermissionCenterError) -> HTTPException:
+    status = 400
+    if exc.__class__.__name__ == "NotFoundError":
+        status = 404
+    elif exc.__class__.__name__ == "ConflictError":
+        status = 409
+    return HTTPException(status_code=status, detail=exc.to_envelope())
+
+
+class GlobalDefaultPut(BaseModel):
+    permission_grants: Optional[Dict[str, Any]] = None
+    approval_mode: Optional[str] = None
+    approval_rules: Optional[Dict[str, Any]] = None
+
+
+class ProfileCreate(BaseModel):
+    name: str
+    description: str = ""
+    grants: Optional[Dict[str, Any]] = None
+    is_template: bool = True
+
+
+class ProfilePatch(BaseModel):
+    name: Optional[str] = None
+    description: Optional[str] = None
+    grants: Optional[Dict[str, Any]] = None
+
+
+class PolicyCreate(BaseModel):
+    name: str
+    description: str = ""
+    mode: str = "ask_risky"
+    rules: Optional[Dict[str, Any]] = None
+
+
+class PolicyPatch(BaseModel):
+    name: Optional[str] = None
+    description: Optional[str] = None
+    mode: Optional[str] = None
+    rules: Optional[Dict[str, Any]] = None
+
+
+class AgentPermissionPut(BaseModel):
+    mode: str
+    profile_id: Optional[str] = None
+    grants: Optional[Dict[str, Any]] = None
+    expires_at: Optional[str] = None
+
+
+class GrantAllPost(BaseModel):
+    confirm: bool = False
+    expires_at: Optional[str] = None
+
+
+class AgentApprovalPut(BaseModel):
+    mode: Optional[str] = None
+    policy_id: Optional[str] = None
+    rules: Optional[Dict[str, Any]] = None
+
+
+class EvaluatePost(BaseModel):
+    agent_id: str
+    category: str
+    action: str
+    operation_type: Optional[str] = None
+    resource: Optional[str] = None
+    create_request: bool = False
+    session_id: Optional[str] = None
+    title: Optional[str] = None
+
+
+class ApprovalRequestCreate(BaseModel):
+    agent_id: str
+    title: str
+    category: Optional[str] = None
+    action: Optional[str] = None
+    operation_type: Optional[str] = None
+    session_id: Optional[str] = None
+    detail: str = ""
+    timeout_seconds: int = 86400
+
+
+class DecidePost(BaseModel):
+    note: str = ""
+
+
+@router.get("/api/v2/permissions/global-default")
+def get_global_default() -> Dict[str, Any]:
+    return get_service().get_global_default()
+
+
+@router.put("/api/v2/permissions/global-default")
+def put_global_default(body: GlobalDefaultPut) -> Dict[str, Any]:
+    try:
+        return get_service().set_global_default(
+            grants=body.permission_grants, approval_mode=body.approval_mode,
+            approval_rules=body.approval_rules)
+    except PermissionCenterError as exc:
+        raise _err(exc)
+
+
+@router.get("/api/v2/permissions/profiles")
+def list_profiles() -> List[Dict[str, Any]]:
+    return get_service().list_profiles()
+
+
+@router.post("/api/v2/permissions/profiles", status_code=201)
+def create_profile(body: ProfileCreate) -> Dict[str, Any]:
+    try:
+        return get_service().create_profile(
+            body.name, grants=body.grants, description=body.description,
+            is_template=body.is_template)
+    except PermissionCenterError as exc:
+        raise _err(exc)
+
+
+@router.patch("/api/v2/permissions/profiles/{profile_id}")
+def patch_profile(profile_id: str, body: ProfilePatch) -> Dict[str, Any]:
+    try:
+        return get_service().update_profile(
+            profile_id, name=body.name, grants=body.grants,
+            description=body.description)
+    except PermissionCenterError as exc:
+        raise _err(exc)
+
+
+@router.delete("/api/v2/permissions/profiles/{profile_id}")
+def delete_profile(profile_id: str) -> Dict[str, Any]:
+    try:
+        get_service().delete_profile(profile_id)
+        return {"deleted": True, "profile_id": profile_id}
+    except PermissionCenterError as exc:
+        raise _err(exc)
+
+
+@router.get("/api/v2/permissions/policies")
+def list_policies() -> List[Dict[str, Any]]:
+    return get_service().list_policies()
+
+
+@router.post("/api/v2/permissions/policies", status_code=201)
+def create_policy(body: PolicyCreate) -> Dict[str, Any]:
+    try:
+        return get_service().create_policy(
+            body.name, mode=body.mode, rules=body.rules,
+            description=body.description)
+    except PermissionCenterError as exc:
+        raise _err(exc)
+
+
+@router.patch("/api/v2/permissions/policies/{policy_id}")
+def patch_policy(policy_id: str, body: PolicyPatch) -> Dict[str, Any]:
+    try:
+        return get_service().update_policy(
+            policy_id, name=body.name, mode=body.mode, rules=body.rules,
+            description=body.description)
+    except PermissionCenterError as exc:
+        raise _err(exc)
+
+
+@router.delete("/api/v2/permissions/policies/{policy_id}")
+def delete_policy(policy_id: str) -> Dict[str, Any]:
+    try:
+        get_service().delete_policy(policy_id)
+        return {"deleted": True, "policy_id": policy_id}
+    except PermissionCenterError as exc:
+        raise _err(exc)
+
+
+@router.get("/api/v2/agents/{agent_id}/permission-profile")
+def get_agent_permission(agent_id: str) -> Dict[str, Any]:
+    return get_service().get_agent_permission(agent_id)
+
+
+@router.put("/api/v2/agents/{agent_id}/permission-profile")
+def put_agent_permission(agent_id: str, body: AgentPermissionPut) -> Dict[str, Any]:
+    try:
+        return get_service().set_agent_permission(
+            agent_id, body.mode, profile_id=body.profile_id,
+            grants=body.grants, expires_at=body.expires_at)
+    except PermissionCenterError as exc:
+        raise _err(exc)
+
+
+@router.post("/api/v2/agents/{agent_id}/permission-profile/grant-all")
+def grant_all(agent_id: str, body: GrantAllPost) -> Dict[str, Any]:
+    try:
+        return get_service().grant_all(
+            agent_id, confirm=body.confirm, expires_at=body.expires_at)
+    except PermissionCenterError as exc:
+        raise _err(exc)
+
+
+@router.post("/api/v2/agents/{agent_id}/permission-profile/revoke-all")
+def revoke_all(agent_id: str) -> Dict[str, Any]:
+    return get_service().revoke_all(agent_id)
+
+
+@router.post("/api/v2/agents/{agent_id}/pause")
+def pause_agent(agent_id: str) -> Dict[str, Any]:
+    return get_service().set_paused(agent_id, True)
+
+
+@router.post("/api/v2/agents/{agent_id}/resume")
+def resume_agent(agent_id: str) -> Dict[str, Any]:
+    return get_service().set_paused(agent_id, False)
+
+
+@router.get("/api/v2/agents/{agent_id}/approval-policy")
+def get_agent_approval(agent_id: str) -> Dict[str, Any]:
+    return get_service().get_agent_approval(agent_id)
+
+
+@router.put("/api/v2/agents/{agent_id}/approval-policy")
+def put_agent_approval(agent_id: str, body: AgentApprovalPut) -> Dict[str, Any]:
+    try:
+        return get_service().set_agent_approval(
+            agent_id, mode=body.mode, policy_id=body.policy_id, rules=body.rules)
+    except PermissionCenterError as exc:
+        raise _err(exc)
+
+
+@router.post("/api/v2/permissions/evaluate")
+def evaluate(body: EvaluatePost) -> Dict[str, Any]:
+    try:
+        return get_service().evaluate(
+            body.agent_id, body.category, body.action,
+            operation_type=body.operation_type, resource=body.resource,
+            create_request=body.create_request, session_id=body.session_id,
+            title=body.title)
+    except PermissionCenterError as exc:
+        raise _err(exc)
+
+
+@router.get("/api/v2/approval-requests")
+def list_approval_requests(
+        agent_id: Optional[str] = Query(default=None),
+        status: Optional[str] = Query(default=None),
+        session_id: Optional[str] = Query(default=None)) -> List[Dict[str, Any]]:
+    return get_service().list_approval_requests(agent_id, status, session_id)
+
+
+@router.post("/api/v2/approval-requests", status_code=201)
+def create_approval_request(body: ApprovalRequestCreate) -> Dict[str, Any]:
+    return get_service().create_approval_request(
+        agent_id=body.agent_id, title=body.title, category=body.category,
+        action=body.action, operation_type=body.operation_type,
+        session_id=body.session_id, detail=body.detail,
+        timeout_seconds=body.timeout_seconds)
+
+
+@router.post("/api/v2/approval-requests/{request_id}/approve")
+def approve_request(request_id: str, body: DecidePost) -> Dict[str, Any]:
+    try:
+        return get_service().decide_approval_request(
+            request_id, True, note=body.note)
+    except PermissionCenterError as exc:
+        raise _err(exc)
+
+
+@router.post("/api/v2/approval-requests/{request_id}/reject")
+def reject_request(request_id: str, body: DecidePost) -> Dict[str, Any]:
+    try:
+        return get_service().decide_approval_request(
+            request_id, False, note=body.note)
+    except PermissionCenterError as exc:
+        raise _err(exc)
+
+
+@router.get("/api/v2/permissions/audit")
+def list_audit(agent_id: Optional[str] = Query(default=None),
+               limit: int = Query(default=100)) -> List[Dict[str, Any]]:
+    return get_service().list_audit(agent_id, limit)
