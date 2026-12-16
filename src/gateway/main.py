@@ -3604,6 +3604,11 @@ def get_app() -> FastAPI:
     from .ai_management import router as ai_mgmt_router
     app.include_router(ai_mgmt_router, dependencies=[Depends(_require_human)])
 
+    # Model Hub（D 线第 2 步）：Provider/账号/模型实体、订阅 OAuth、发现/测试/绑定。
+    from .model_hub_api import router as model_hub_router
+
+    app.include_router(model_hub_router, dependencies=[Depends(_require_human)])
+
     # 工作流编排与人工审批：复用 ai_management 的 _goal_viewer 作为可见范围口径。
     # 工作流走 /v1/workflow（单数），避免与上面 ai_management 的
     # /v1/workflows/{goal_id} 抢占同一路径段。
