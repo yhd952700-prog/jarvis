@@ -311,6 +311,14 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 #liveBanner.bad .dot2{background:var(--red)}
 #liveBanner button{color:var(--amber);font-weight:700;flex:none;min-height:32px}
 .avph{width:100%;height:100%;display:grid;place-items:center;background:var(--surface-chip);color:var(--ink3);font-weight:700}
+/* W2 live 权限分类开关 + 审批卡头（沿用令牌） */
+.perm-cat{margin-top:var(--sp-3)}.perm-cat b{font-size:var(--fs-13)}
+.perm-acts{display:flex;flex-wrap:wrap;gap:var(--sp-1);margin-top:var(--sp-1)}
+.perm-act{border:1px solid var(--line);background:var(--panel);border-radius:var(--rd-pill);padding:var(--sp-1) var(--sp-2);font-size:var(--fs-11);color:var(--ink3);min-height:32px}
+.perm-act.granted{background:var(--surface-selected);color:var(--amber);border-color:var(--amber);font-weight:650}
+.perm-act.unconnected{opacity:.55;cursor:not-allowed}
+body.mobile .perm-act{min-height:44px}
+.appr-head{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-2);max-width:680px;margin:0 auto;width:100%;font-size:var(--fs-12);color:var(--ink3)}
 </style></head><body>
 <div id="liveBanner" role="status"><span class="dot2"></span><span id="liveBannerText"></span><button id="liveRetry" style="display:none" onclick="liveBoot()">重试连接</button></div>
 <div class="app">
@@ -344,7 +352,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     <div class="cards"><div class="card"><div class="k">你的 AI 员工</div><div class="big" id="usageCount">0 位</div><p>由你亲自创建</p></div>
     <div class="card"><div class="k">本月已用</div><div class="big">—</div><p>未连接模型，无数据</p></div>
     <div class="card"><div class="k">预算</div><div class="big">—</div><p>连接模型后设置</p></div></div></div></main>
-  <main class="view" id="view-models"><div class="page"><h2>连接模型</h2><p class="sub">Model Hub 原型面板（D 线规格）：可添加任意供应商与 Endpoint。当前为原型模拟——不发真实请求、不保存 API Key，测试结果不代表已连接；正式版由后端加密保存凭证并真实测试。</p>
+  <main class="view" id="view-models"><div class="page"><h2>连接模型</h2><p class="sub" id="modelsSub">Model Hub 原型面板（D 线规格）：可添加任意供应商与 Endpoint。当前为原型模拟——不发真实请求、不保存 API Key，测试结果不代表已连接；正式版由后端加密保存凭证并真实测试。</p>
     <div class="mh" id="models"></div></div></main>
 </div>
 <div class="floatbar" id="floatBar">
@@ -375,7 +383,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
   </section>
   <section class="ph-view" id="ph-org"><div class="ph-page-h"><button class="iconbtn" onclick="toggleDrawer(true)" aria-label="打开菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><h2>组织架构</h2></div><div class="ph-page"><p class="sub">由你创建的员工与汇报关系自动生成。</p><div id="phOrgWrap"></div></div></section>
   <section class="ph-view" id="ph-usage"><div class="ph-page-h"><button class="iconbtn" onclick="toggleDrawer(true)" aria-label="打开菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><h2>用量与预算</h2></div><div class="ph-page"><p class="sub">还没有真实用量数据——连接模型后显示真实消耗。</p><div id="phUsage"></div></div></section>
-  <section class="ph-view" id="ph-models"><div class="ph-page-h"><button class="iconbtn" onclick="toggleDrawer(true)" aria-label="打开菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><h2>连接模型</h2></div><div class="ph-page"><p class="sub">Model Hub 原型模拟：不发真实请求、不保存 API Key。</p><div class="mh" id="phModels"></div></div></section>
+  <section class="ph-view" id="ph-models"><div class="ph-page-h"><button class="iconbtn" onclick="toggleDrawer(true)" aria-label="打开菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><h2>连接模型</h2></div><div class="ph-page"><p class="sub" id="phModelsSub">Model Hub 原型模拟：不发真实请求、不保存 API Key。</p><div class="mh" id="phModels"></div></div></section>
   <div class="ph-scrim" id="phScrim" onclick="toggleDrawer(false)"></div>
   <aside class="ph-drawer" id="phDrawer">
     <div class="mp-h"><img data-egg alt="贾维斯"><div><b>JARVIS</b><span>AI 员工工作台</span></div><div style="flex:1"></div>
@@ -482,7 +490,7 @@ function renderAll(){
  renderChat();renderOrg();renderPhone();save();
 }
 function phShow(v){phView=v;toggleDrawer(false);document.querySelectorAll(".ph-view").forEach(x=>x.classList.toggle("on",x.id==="ph-"+v||(v==="chat"&&x.id==="ph-chat")));
- navHTML($("#phNav"),true);renderPhone()}
+ navHTML($("#phNav"),true);renderPhone();if(v==="models"&&LIVE)liveLoadModelHub()}
 function renderPhone(){const n=state.employees.length;
  $("#phUsage").innerHTML=`<div class="empty-state"><img src="${EGG}" alt="贾维斯"><h3>还没有真实用量数据</h3><p>连接模型并开始工作后，这里显示真实消耗，不放假数字。</p><button class="btn-p" onclick="phShow('models')">去连接模型</button></div><div class="cards" style="grid-template-columns:1fr"><div class="card"><div class="k">你的 AI 员工</div><div class="big">${n} 位</div><p>由你亲自创建</p></div><div class="card"><div class="k">本月已用</div><div class="big">—</div><p>未连接模型，无数据</p></div></div>`;
  renderModels();
@@ -498,11 +506,11 @@ function renderPhone(){const n=state.employees.length;
  $("#phCol").innerHTML=msgsHTML(e);
  const ps=$(".ph-stream");if(ps)ps.scrollTop=1e6;
 }
-function pick(id){sel=id;show("chat");if(document.body.classList.contains("mobile"))phShow("detail");renderAll();if(LIVE)liveLoadHistory(id)}
+function pick(id){sel=id;show("chat");if(document.body.classList.contains("mobile"))phShow("detail");renderAll();if(LIVE){liveLoadHistory(id);if(id!=="jarvis")liveLoadAccess(id);liveRefreshApprovals(false)}}
 function curName(){return sel==="jarvis"?"贾维斯":(emp(sel)?emp(sel).name:"贾维斯")}
 const KIND={task:["任务开始","kind-task"],tool:["工具运行","kind-tool"],progress:["进度更新","kind-progress"],approval:["审批请求","kind-approval"],error:["异常","kind-error"],result:["完成结果","kind-result"],file:["文件与交付成果","kind-file"]};
 function msgsHTML(e){const msgs=state.chats[sel]||[];
- return msgs.map((m,i)=>{if(m.kind&&KIND[m.kind]){const[k,cls]=KIND[m.kind];
+ return (LIVE?liveApprovalCardsHTML():"")+msgs.map((m,i)=>{if(m.kind&&KIND[m.kind]){const[k,cls]=KIND[m.kind];
    return `<div class="kindcard ${cls}"><div class="kk">${k}</div>${esc(m.text)}${m.kind==="approval"&&!m.decided?`<div class="acts"><button class="ok" onclick="decideApproval(${i},true)">批准</button><button class="no" onclick="decideApproval(${i},false)">拒绝</button></div>`:m.decided?`<div style="margin-top:var(--sp-1);color:var(--ink2)">${m.decided}</div>`:""}<time>${m.time}</time></div>`}
   const prev=msgs[i-1],next=msgs[i+1];
   const cont=!!(prev&&!prev.kind&&prev.from===m.from);
@@ -583,7 +591,7 @@ function toggleRoster(collapse){document.querySelector(".app").classList.toggle(
 function toggleDrawer(open){$("#phDrawer").classList.toggle("on",!!open);$("#phScrim").classList.toggle("on",!!open)}
 document.addEventListener("click",e=>{const m=$("#menuPop");if(m.classList.contains("on")&&!m.contains(e.target)&&!e.target.closest("#menuBtn")&&!e.target.closest("#floatBar"))toggleMenu(false)});
 document.addEventListener("keydown",e=>{if(e.key==="Escape"){toggleMenu(false);toggleDrawer(false)}});
-function show(v){view=v;toggleMenu(false);document.querySelectorAll(".view").forEach(x=>x.classList.toggle("on",x.id==="view-"+v));navHTML($("#nav"));navHTML($("#phNav"),true);if(v==="org")renderOrg()}
+function show(v){view=v;toggleMenu(false);document.querySelectorAll(".view").forEach(x=>x.classList.toggle("on",x.id==="view-"+v));navHTML($("#nav"));navHTML($("#phNav"),true);if(v==="org")renderOrg();if(v==="models"&&LIVE)liveLoadModelHub()}
 /* D 线 Model Hub 连接面板并入 UI8（原型模拟档）：
    连接状态机对齐 D 线规格 not_connected→testing→connected/failed（+disabled），
    但原型绝不置 connected：形状校验通过只置 simulated_prototype 并明示未真实连接。
@@ -600,7 +608,7 @@ providers=providers.filter(p=>p&&p.provider_id).map(p=>{const q={...p};delete q.
  if(!CONN_STATES[q.connection_state]||q.connection_state==="testing"||q.connection_state==="connected")q.connection_state="not_connected"; /* prototype never claims connected */
  return q});
 function saveProviders(){try{localStorage.setItem(MH_KEY,JSON.stringify(providers))}catch(e){}}
-function mhPanelHTML(px){
+function mhPanelHTML(px){if(LIVE)return liveMHPanelHTML(px);
  const list=providers.length?providers.map(p=>{const st=CONN_STATES[p.connection_state]||CONN_STATES.not_connected;
   return `<div class="card" data-provider="${p.provider_id}"><div style="display:flex;align-items:center;gap:var(--sp-3);flex-wrap:wrap"><b style="font-size:var(--fs-17);flex:1">${esc(p.display_name||p.provider_type)}</b><span class="mh-badge" style="color:${st.c};border-color:${st.c}">${st.n}</span></div>
   <div class="mh-meta">类型 ${esc(p.provider_type)} · 协议 ${esc(p.protocol||"openai-compatible")}<br>Base URL ${esc(p.base_url||"（默认）")} · Model ID ${esc(p.model_id||"（未填）")}<br>能力全部开放（自动识别） · 凭证 ${p.credential.present?"已提供（原型未保存）":"未提供"}</div>
@@ -671,7 +679,10 @@ function discoverModels(px){const g=id=>document.getElementById(px+"-"+id);const
 function pickModel(px,id,el){const input=document.getElementById(px+"-mhModel");if(input)input.value=id;
  const box=document.getElementById(px+"-mhDisc");if(box)box.querySelectorAll(".disc-item").forEach(b=>b.setAttribute("aria-pressed",b===el?"true":"false"));
  toast("已设为默认模型（原型模拟示例，未真实连接）")}
-function renderModels(){const d=$("#models"),m=$("#phModels");if(d)d.innerHTML=mhPanelHTML("d");if(m)m.innerHTML=mhPanelHTML("ph")}
+const _mhCache={};
+function renderModels(){const d=$("#models"),m=$("#phModels");
+ for(const[el,px]of[[d,"d"],[m,"ph"]]){if(!el)continue;const h=mhPanelHTML(px);
+  if(_mhCache[px]!==h){_mhCache[px]=h;el.innerHTML=h}}}
 function addProvider(px){const g=id=>document.getElementById(px+"-"+id);
  const keyEl=g("mhKey");const hasKey=!!(keyEl&&keyEl.value.trim())||!!mhKeyPresent[px];if(keyEl)keyEl.value=""; /* write-only: clear immediately, never persist */
  delete mhKeyPresent[px];
@@ -714,11 +725,17 @@ function guessRole(t){const map=[["市场|调研|竞品","市场研究员","增�
    已连接 API 供应商具体模型 / 订阅模型；每个模型标注来源
    （订阅·ChatGPT / API Key·供应商名），分得清订阅还是 API。
    原型订阅项为示例，正式版读 Model Hub 真实已连接模型。 */
-function hasApiModels(){return (typeof providers!=="undefined"?providers:[]).some(x=>x.model_id)}
+function hasApiModels(){return LIVE?liveMH.models.length>0:(typeof providers!=="undefined"?providers:[]).some(x=>x.model_id)}
 function modelDisplay(v){if(!v)return "继承全局默认";return v}
 function memScopeLabel(v){return {private:"私有（private）",department:"部门（department）",global:"全局（global）"}[v]||(v?String(v):(LIVE?"后端未提供":"私有（private，默认）"))}
 function providerIdLabel(e){return e.providerId?String(e.providerId):(LIVE?"后端未提供 / 未设置":"未设置（继承全局默认供应商）")}
-function concreteModelOptions(current){
+function concreteModelOptions(current,currentPk){
+ if(LIVE){let h=`<option value="" ${!currentPk?"selected":""}>继承全局默认</option>`;
+  const groups={};
+  for(const m of liveMH.models){(groups[m.sourceLabel]=groups[m.sourceLabel]||[]).push(m)}
+  h+=Object.keys(groups).map(g=>`<optgroup label="${esc(g)}">${groups[g].map(m=>`<option value="pk:${m.modelPk}" ${m.modelPk===currentPk?"selected":""}>${esc(m.display)}</option>`).join("")}</optgroup>`).join("");
+  if(!liveMH.models.length)h+=`<option value="" disabled>尚未连接模型，去「连接模型」添加后这里出现具体模型</option>`;
+  return h}
  const seen=new Set(["继承全局默认"]);const groups=[];
  const mine=(typeof providers!=="undefined"?providers:[]).filter(x=>x.model_id).map(x=>`API Key·${x.display_name||x.provider_type} · ${x.model_id}`);
  const mineU=mine.filter(m=>!seen.has(m)&&seen.add(m));
@@ -761,8 +778,8 @@ function draftForm(title,sub,btn,fn,isCreate){const d=draft;
  <label>职位</label><input id="fRole" value="${esc(d.role||"")}">
  <label>所属部门</label><input id="fDept" value="${esc(d.dept||"")}">
  <label>汇报对象（Parent Agent）</label><select id="fBoss">${bosses.map(b=>`<option value="${b[0]}" ${b[0]===(d.parentAgentId||JARVIS_ID)?"selected":""}>${esc(b[1])}</option>`).join("")}</select>
- <label>模型（选具体模型，标注来源：订阅 / API Key）</label><select id="fModel">${concreteModelOptions(d.model||"继承全局默认")}</select>
- <label>备用模型（与主模型同源，同样选具体模型）</label><select id="fBackup">${concreteModelOptions(d.backupModel||"继承全局默认")}</select>
+ <label>模型（选具体模型，标注来源：订阅 / API Key）</label><select id="fModel">${concreteModelOptions(d.model||"继承全局默认",d.modelPk||"")}</select>
+ <label>备用模型（与主模型同源，同样选具体模型）</label><select id="fBackup">${concreteModelOptions(d.backupModel||"继承全局默认",d.backupModelPk||"")}</select>
  <div class="mh-note" id="modelSourceNote">${hasApiModels()?"主模型和备用模型同源：继承全局默认 / 已连接 API 供应商具体模型 / 订阅模型，每个都标注来源。原型中订阅项为示例，正式版订阅授权后自动拉取可用模型、API 用 Key 拉取。":"尚未连接 API 供应商，连接后这里会出现你的具体模型。主模型和备用模型同源，现在只能看到继承全局默认与订阅示例，不是备用只能选订阅。"}</div>
  <label>Memory Scope（记忆范围）</label><select id="fMemoryScope">${[["private","私有（private）：只有该员工自己的记忆空间"],["department","部门（department）：与同部门员工共享部门记忆"],["global","全局（global）：全团队共享的全局记忆"]].map(o=>`<option value="${o[0]}" ${o[0]===(d.memoryScope||"private")?"selected":""}>${o[1]}</option>`).join("")}</select>
  <label>Provider ID（独立不可变 ID，可空）</label><input id="fProviderId" value="${esc(d.providerId||"")}" placeholder="可空；填写后作为该员工独立的 Provider 标识，创建后不可改" ${isCreate?"":"readonly"}>
@@ -772,6 +789,7 @@ function draftForm(title,sub,btn,fn,isCreate){const d=draft;
  <label>Permission Profile（权限：它能做什么）</label><select id="fPermProfile">${["安全默认","只读与拟稿","开发工程师","运营执行","全部开放（权限范围；保留边界审批不变）"].map(p=>`<option ${p===(d.permProfile||"安全默认")?"selected":""}>${p}</option>`).join("")}</select>
  <label>Approval Policy（审批：做之前要不要等你批准）</label><select id="fApproval" onchange="onApprovalChange(this.value)">${["付款 / 购买 / 合同 / 支出 / API Key 始终需 Hughes 确认","重要动作先经你批准","全部动作先经你批准",APPROVAL_OPEN].map(p=>`<option ${p===(d.approval||"付款 / 购买 / 合同 / 支出 / API Key 始终需 Hughes 确认")?"selected":""}>${p}</option>`).join("")}</select>
  <div class="mh-note" id="approvalHint">${approvalHintText(d.approval||"付款 / 购买 / 合同 / 支出 / API Key 始终需 Hughes 确认")}</div>
+ ${LIVE&&editing?'<div id="livePermBox"></div>':""}
  </details>
  <div class="safenote">默认使用安全权限与审批边界；若你在高级设置里主动选「全部开放」，保留边界以外的动作按你的选择执行，可随时改回、暂停或撤销。${APPROVAL_BOUNDARY}。</div>
  <button class="btn-p" onclick="${fn}">${btn}</button>
@@ -787,7 +805,7 @@ function uploadAvatar(ev){const f=ev.target.files[0];if(!f)return;const r=new Fi
  r.readAsDataURL(f)}
 function readForm(){const desc=$("#fDesc").value.trim();const[gr,gd]=guessRole(desc);
  return{name:$("#fName").value.trim(),desc,role:$("#fRole").value.trim()||gr,dept:$("#fDept").value.trim()||gd||"未分部门",
- parentAgentId:$("#fBoss").value,model:$("#fModel").value,backupModel:$("#fBackup").value,memoryScope:$("#fMemoryScope").value,providerId:$("#fProviderId").value.trim(),skills:$("#fSkills").value.trim(),
+ parentAgentId:$("#fBoss").value,model:$("#fModel").value,backupModel:$("#fBackup").value,modelPk:$("#fModel").value.indexOf("pk:")===0?$("#fModel").value.slice(3):"",backupModelPk:$("#fBackup").value.indexOf("pk:")===0?$("#fBackup").value.slice(3):"",memoryScope:$("#fMemoryScope").value,providerId:$("#fProviderId").value.trim(),skills:$("#fSkills").value.trim(),
  toolPerm:$("#fToolPerm").value,permProfile:$("#fPermProfile").value,approval:$("#fApproval").value,perm:$("#fApproval").value,avatar_id:draft.avatar_id||null,custom_avatar:draft.custom_avatar||null}}
 function confirmCreate(){const f=readForm();if(!f.name){toast("先给员工起个名字");return}if(!f.desc){toast("用一句话说清它负责什么");return}
  if(LIVE){liveCreate(f);return}
@@ -796,11 +814,13 @@ function confirmCreate(){const f=readForm();if(!f.name){toast("先给员工起�
  state.chats[e.id]=[{from:e.id,text:`你好，Hughes。我是${e.name}，${e.role}，向${bossName(e)}汇报。我的职责：${e.desc}。这是我自己的聊天和记忆空间——你可以在这里继续补充我的工作职责、来源和工作规则，想让我先做什么？`,time:now()}];
  closeModal();sel=e.id;show("chat");if(document.body.classList.contains("mobile"))phShow("detail");renderAll();toast(`已创建员工「${e.name}」，已进入它的独立聊天`)}
 function openEdit(id){const e=emp(id);if(!e)return;editing=id;draft={...e,avatar_id:e.avatar_id||(e.custom_avatar?null:recommendAvatar(e.role,e.desc)),custom_avatar:e.custom_avatar||null,avRecommended:null};delete draft.avatar;
- draftForm("员工详情 · "+e.name,"名称、职责与头像在上面；部门、模型与权限在高级设置里，保存后列表与组织架构同步更新。","保存修改","saveEdit()",false)}
-function saveEdit(){if(LIVE){toast("live 模式暂未接入编辑保存，未写入后端");closeModal();return}const e=emp(editing);if(!e)return;const f=readForm();if(!f.name||!f.desc){toast("名称和职责不能为空");return}
+ if(LIVE){const acc=liveAccess[id];draft.modelPk=(acc&&acc.binding&&acc.binding.defaultModelPk)||"";draft.backupModelPk=(acc&&acc.binding&&acc.binding.fallbackModelPk)||""}
+ draftForm("员工详情 · "+e.name,LIVE?"模型绑定、权限与审批保存到真实后端；名称/职责等资料编辑后端暂未接入。":"名称、职责与头像在上面；部门、模型与权限在高级设置里，保存后列表与组织架构同步更新。","保存修改","saveEdit()",false);
+ if(LIVE){liveLoadModelHub();liveLoadAccess(id,true).then(()=>{const acc=liveAccess[id];if(acc&&acc.binding&&editing===id){const fm=$("#fModel"),fb=$("#fBackup");if(fm&&acc.binding.defaultModelPk)fm.value="pk:"+acc.binding.defaultModelPk;if(fb&&acc.binding.fallbackModelPk)fb.value="pk:"+acc.binding.fallbackModelPk}renderLivePermBox()})}}
+function saveEdit(){if(LIVE){liveSaveEdit();return}const e=emp(editing);if(!e)return;const f=readForm();if(!f.name||!f.desc){toast("名称和职责不能为空");return}
  Object.assign(e,f);delete e.avatar; /* avatar_id contract; parentAgentId immutable-id based: rename never breaks org relations */
  closeModal();renderAll();toast("已保存，列表与组织架构已同步")}
-function togglePause(id){if(LIVE){toast("live 模式暂未接入暂停/恢复，未写入后端");return}const e=emp(id);if(!e)return;e.paused=!e.paused;e.status=e.paused?"paused":"idle";renderAll();toast(e.paused?`已暂停「${e.name}」，资料与记录保留`:`「${e.name}」已恢复工作`)}
+function togglePause(id){if(LIVE){liveTogglePause(id);return}const e=emp(id);if(!e)return;e.paused=!e.paused;e.status=e.paused?"paused":"idle";renderAll();toast(e.paused?`已暂停「${e.name}」，资料与记录保留`:`「${e.name}」已恢复工作`)}
 function archiveEmp(id){if(LIVE){toast("live 模式暂未接入归档，未写入后端");return}const e=emp(id);if(!e)return;
  $("#modal").innerHTML=`<img class="egg" src="${EGG}" alt=""><h3>归档员工「${esc(e.name)}」？</h3>
  <p>归档后它会从员工列表和组织架构中移除。它的聊天记录、记忆与任务数据在原型中保留在本机，不会直接清除；正式版删除前会再次向你确认数据处理方式。</p>
@@ -813,15 +833,19 @@ function doArchive(id){const i=state.employees.findIndex(e=>e.id===id);if(i<0)re
 /* ===== live 适配钩子实现（页面只调 JarvisAdapter，不直接发请求） ===== */
 let liveHistLoaded={},liveSending={};
 function liveBanner(cls,text,retry){const b=$("#liveBanner");b.className="on "+cls;$("#liveBannerText").textContent=text;$("#liveRetry").style.display=retry?"":"none";
- document.querySelectorAll(".foot-note").forEach(el=>el.textContent=cls==="ok"?"live 模式 · 员工与聊天已接真实后端；连接模型面板仍为原型模拟":"live 模式 · 尚未连接真实后端，不显示假数据")}
+ document.querySelectorAll(".foot-note").forEach(el=>el.textContent=cls==="ok"?"live 模式 · 员工、聊天、模型、权限与审批卡已接真实后端":"live 模式 · 尚未连接真实后端，不显示假数据");
+ const ms=$("#modelsSub"),pms=$("#phModelsSub");
+ if(ms)ms.textContent="Model Hub 真面板：订阅快捷入口（非固定名单）+ 自定义 OAuth，API Key 只进后端加密存储、写入后不回显；发现模型与连接测试均为真实请求。";
+ if(pms)pms.textContent="Model Hub 真面板：API Key 只进后端加密存储、写入后不回显。"}
 async function liveBoot(){liveBanner("","正在连接真实后端…",false);
- try{await JarvisAdapter.connect();const r=await JarvisAdapter.listEmployees();
+ try{await JarvisAdapter.connect();await liveOAuthReturn();const r=await JarvisAdapter.listEmployees();
   state.employees=r.employees;state.archived=[];
   for(const e of r.employees)if(e.lastMessage&&!state.chats[e.id])state.chats[e.id]=[{from:e.lastMessage.role==="user"?"me":e.id,text:e.lastMessage.text,time:""}];
   if(sel!=="jarvis"&&!emp(sel))sel="jarvis";
   const info=JarvisAdapter.sessionInfo();
   liveBanner("ok",`已连接真实后端 · ${r.count} 位员工${info&&info.needsModelSetup?" · 尚未连接模型，去「连接模型」添加":""}`,false);
-  renderAll();liveLoadHistory(sel,true);
+  renderAll();liveLoadHistory(sel,true);liveLoadModelHub();liveStartApprovalPoll();
+  if(sel!=="jarvis")liveLoadAccess(sel);
  }catch(e){liveBanner("bad","未连接真实后端："+JarvisAdapter.errorText(e)+"。员工与聊天未加载，不显示假数据。",true);renderAll()}}
 async function liveLoadHistory(agentId,force){if(liveSending[agentId])return;if(liveHistLoaded[agentId]&&!force)return;
  try{const h=await JarvisAdapter.loadHistory(agentId);if(liveSending[agentId])return;
@@ -831,6 +855,8 @@ async function liveLoadHistory(agentId,force){if(liveSending[agentId])return;if(
   renderAll();
  }catch(e){toast("历史加载失败："+JarvisAdapter.errorText(e))}}
 async function liveCreate(f){try{const e=await JarvisAdapter.createEmployee(f);
+  try{const notes=await liveApplyBindingApproval(e.id,f);if(notes.length)toast("已创建并写入后端："+notes.join("；"))}
+  catch(err){toast("员工已创建，但模型/权限写入失败："+JarvisAdapter.errorText(err))}
   state.employees.push(e);state.chats[e.id]=[{kind:"result",text:`已在后端创建员工「${e.name}」，这是它的独立聊天。`,time:now()}];
   liveHistLoaded[e.id]=true;liveBanner("ok",`已连接真实后端 · ${state.employees.length} 位员工`,false);
   closeModal();sel=e.id;show("chat");if(document.body.classList.contains("mobile"))phShow("detail");renderAll();
@@ -857,6 +883,231 @@ async function liveSend(t){const agentId=sel;const e0=agentId==="jarvis"?null:em
  }catch(e){if(e0)e0.status="error";if(!started)msgs.splice(msgs.indexOf(reply),1);
   msgs.push({kind:"error",text:"发送失败，没有收到回复："+JarvisAdapter.errorText(e),time:now(),requestId,sessionId})}
  liveSending[agentId]=false;liveHistLoaded[agentId]=true;renderAll()}
+/* ===== W2 live：Model Hub / 权限中心 / 审批卡（真 API，页面零网络请求） =====
+   原型模式不进本区任何函数；live 失败诚实显示错误，不回退假数据。
+   API Key 只读一次进 adapter 请求体，读后立即清字段，不存浏览器。 */
+let liveMH={loaded:false,loading:false,error:"",presets:[],customOAuth:true,providers:[],models:[],globalDefault:null};
+let liveAccess={}; /* agentId -> {permission,approval,binding,resolve,resolveError,error} */
+let liveApprovals={list:[],error:"",loaded:false};
+let liveDisc={}; /* px -> {providerId,note,error} 发现结果经 liveMH.models 渲染 */
+const CAP_LABEL={text_chat:"对话",text:"对话",image_input:"图片输入",vision:"视觉",file_input:"文件",audio_input:"音频输入",audio_output:"音频输出",video_input:"视频",tool_calling:"工具调用",tools:"工具调用",streaming:"流式"};
+function capText(caps){const ks=Object.keys(caps||{}).filter(k=>caps[k]);return ks.length?ks.map(k=>CAP_LABEL[k]||k).join(" / "):"能力全部开放（自动识别）"}
+async function liveLoadModelHub(force){if(!LIVE||liveMH.loading||(liveMH.loaded&&!force))return;
+ liveMH.loading=true;
+ try{const d=await JarvisAdapter.loadModelHub();liveMH={...liveMH,...d,loaded:true,loading:false,error:""}}
+ catch(e){liveMH.loading=false;liveMH.error=JarvisAdapter.errorText(e)}
+ renderModels();renderAll()}
+function liveProviderModels(pid){return liveMH.models.filter(m=>m.providerId===pid)}
+function liveMHPanelHTML(px){
+ if(liveMH.error)return `<div class="card"><b style="font-size:var(--fs-17)">模型面板加载失败</b><div class="mh-err">${esc(liveMH.error)}</div><div class="mh-actions"><button class="chip disc-btn" onclick="liveLoadModelHub(true)">重试</button></div></div>`;
+ if(!liveMH.loaded)return `<div class="card"><b style="font-size:var(--fs-17)">正在从后端加载模型…</b><p style="font-size:var(--fs-13);color:var(--ink2);margin-top:var(--sp-2)">live 模式：供应商、模型与全局默认都来自真实后端。</p></div>`;
+ const gd=liveMH.globalDefault;
+ const gdText=gd&&gd.model?esc(gd.model.display):(gd&&gd.invalid?"全局默认指向已删除模型，请重新选择":"尚未设置全局默认模型");
+ const list=liveMH.providers.length?liveMH.providers.map(p=>{const st=CONN_STATES[p.status]||CONN_STATES.not_connected;
+  const ms=liveProviderModels(p.providerId);
+  return `<div class="card" data-provider="${p.providerId}"><div style="display:flex;align-items:center;gap:var(--sp-3);flex-wrap:wrap"><b style="font-size:var(--fs-17);flex:1">${esc(p.displayName)}</b><span class="mh-badge" style="color:${st.c};border-color:${st.c}">${st.n}</span></div>
+  <div class="mh-meta">来源 ${esc(p.sourceLabel)} · 类型 ${esc(p.adapterType)} · 协议 ${esc(p.protocol)}<br>Base URL ${esc(p.baseUrl||"（默认）")}<br>能力全部开放（自动识别，无需勾选） · 凭证 ${p.credentialPresent?"已写入后端加密存储（不回显）":"未提供"}</div>
+  ${p.lastError?`<div class="mh-err">最近失败 ${esc(p.lastError.code)}：${esc(p.lastError.message)}</div>`:""}
+  ${ms.length?`<div class="disc-list">${ms.map(m=>`<button class="disc-item" aria-pressed="${gd&&gd.modelPk===m.modelPk}" onclick="liveSetGlobalDefault('${m.modelPk}')">${esc(m.displayName)}${gd&&gd.modelPk===m.modelPk?" · 全局默认":""}<small>${esc(m.display)} · ${esc(capText(m.capabilities))}${m.enabled?"":" · 已停用"}</small></button>`).join("")}</div><div class="mh-note">点模型设为全局默认；员工主/备用模型在员工详情里选具体模型。</div>`:`<div class="mh-note">还没有模型：点「发现模型」从供应商真实拉取，或在下方手动添加 Model ID。</div>`}
+  <div class="grid2"><div><label>手动添加 Model ID</label><input id="${px}-addModel-${p.providerId}" placeholder="例如：gpt-… / claude-…"></div>
+  <div><label>更新 API Key（写入后不回显）</label><input id="${px}-updKey-${p.providerId}" type="password" autocomplete="off" placeholder="留空不改"></div></div>
+  <div class="mh-actions"><button class="chip" onclick="liveTestProvider('${p.providerId}')">测试连接</button><button class="chip" onclick="liveDiscover('${p.providerId}')">发现模型</button><button class="chip" onclick="liveAddModel('${px}','${p.providerId}')">添加模型</button><button class="chip" onclick="liveUpdateKey('${px}','${p.providerId}')">保存 API Key</button><button class="chip" onclick="liveToggleProvider('${p.providerId}','${p.status}')">${p.status==="disabled"?"启用":"停用"}</button><button class="chip" onclick="liveRemoveProvider('${p.providerId}')">删除</button></div></div>`}).join("")
+  :`<div class="empty-state"><img src="${EGG}" alt="贾维斯"><h3>还没有连接模型</h3><p>用订阅账号连接，或用 API Key 添加供应商；连接状态以真实测试为准。</p></div>`;
+ const sub=`<div class="card"><b style="font-size:var(--fs-17)">用订阅账号连接（推荐）</b>
+  <p style="font-size:var(--fs-13);color:var(--ink2);line-height:var(--lh-relaxed);margin-top:var(--sp-2)">下面是常用订阅的快捷入口，不是固定名单：任何支持官方 OAuth / OIDC 授权的供应商，都可以用「添加其他订阅」自己添加。授权在官方页面完成，Jarvis 内不输入账号密码；标注待接入的还没开放官方授权，只能用 API Key 兜底，不绕过官方限制。</p>
+  <p style="font-size:var(--fs-13);color:var(--ink2);line-height:var(--lh-relaxed);margin-top:var(--sp-2)"><b>当前全局默认：</b>${gdText}</p>
+  <div class="grid2"><div><label>Client ID（你自己注册的官方应用）</label><input id="${px}-oauthClient" autocomplete="off" placeholder="供应商官方发放的 Client ID"></div>
+  <div><label>Redirect URI（须与官方应用登记一致）</label><input id="${px}-oauthRedirect" placeholder="默认回本页"></div></div>
+  <div class="sub-grid">${liveMH.presets.map(s=>`<button class="sub-btn" onclick="liveSubConnect('${px}','${s.id}',${s.supported?1:0})">用 ${esc(s.displayName)} 订阅连接<small>${esc(s.message)}</small></button>`).join("")}</div>
+  <div class="mh-actions"><button class="chip disc-btn" onclick="toggleCustomSub('${px}')">添加其他订阅（自定义 OAuth / OIDC）</button></div>
+  <div id="${px}-customSub" style="display:none">
+   <div class="grid2"><div><label>订阅名称</label><input id="${px}-csName" placeholder="例如：某供应商订阅"></div>
+   <div><label>授权地址（Authorization URL）</label><input id="${px}-csAuth" placeholder="https://…/oauth/authorize"></div>
+   <div><label>Token 地址（Token URL）</label><input id="${px}-csToken" placeholder="https://…/oauth/token"></div>
+   <div><label>Client ID</label><input id="${px}-csClient" autocomplete="off" placeholder="供应商官方发放的 Client ID"></div>
+   <div><label>Scopes（空格分隔）</label><input id="${px}-csScopes" placeholder="例如：openid profile model.read"></div></div>
+   <div class="mh-actions"><button class="chip disc-btn" onclick="liveCustomSub('${px}')">添加并走官方授权</button></div>
+   <div class="safenote">按标准 OAuth / OIDC 跳转官方授权页，授权凭证只进后端加密存储。</div>
+  </div></div>
+  <div class="sub-or">没有订阅？用 API Key 兜底</div>`;
+ const form=`<div class="card"><b style="font-size:var(--fs-17)">兜底方式：用 API Key 添加供应商</b>
+  <div class="mh-step">第一步：选供应商类型，填 API Key（只进后端加密存储，写入后不回显）</div>
+  <div class="grid2"><div><label>供应商类型</label><select id="${px}-mhType">${PROVIDER_TYPES.map(t=>`<option value="${t[0]}">${t[1]}</option>`).join("")}</select></div>
+  <div><label>显示名称</label><input id="${px}-mhName" placeholder="例如：我的 OpenAI 账号"></div>
+  <div><label>Base URL（可选）</label><input id="${px}-mhBase" placeholder="https://api.example.com/v1"></div>
+  <div><label>协议</label><select id="${px}-mhProto"><option>openai-compatible</option><option>anthropic</option><option>gemini</option><option>ollama</option></select></div>
+  <div><label>API Key</label><input id="${px}-mhKey" type="password" autocomplete="off" placeholder="提交后立即清空，不回显"></div></div>
+  <div class="mh-actions"><button class="chip disc-btn" onclick="liveDiscoverNew('${px}')">添加并获取可用模型</button></div>
+  <div id="${px}-mhDisc">${liveDisc[px]?`<div class="${liveDisc[px].error?"mh-err":"mh-note"}">${esc(liveDisc[px].error||liveDisc[px].note||"")}</div>`:""}</div>
+  <div class="mh-step">第二步：或手动填 Model ID 添加</div>
+  <div><label>Model ID（供应商不支持发现时手动填写）</label><input id="${px}-mhModel" placeholder="例如：gpt-… / claude-…"></div>
+  <div class="mh-note">模型能力全部开放：对话/视觉/工具调用等按模型实际能力自动识别，无需手动勾选。发现到的模型出现在上方供应商卡片里，点选设为全局默认。</div>
+  <div class="mh-actions"><button class="chip disc-btn" onclick="liveAddProvider('${px}')">添加供应商</button><button class="chip disc-btn" onclick="liveLoadModelHub(true)">刷新</button></div></div>`;
+ return sub+(liveMH.providers.length?form+list:list+form)}
+function liveFormProvider(px){const g=id=>document.getElementById(px+"-"+id);
+ const keyEl=g("mhKey");const apiKey=keyEl?keyEl.value.trim():"";if(keyEl)keyEl.value=""; /* write-only: clear immediately */
+ const type=g("mhType").value;
+ return{adapterType:type,displayName:g("mhName").value.trim()||(PROVIDER_TYPES.find(t=>t[0]===type)||[])[1]||type,
+  baseUrl:g("mhBase").value.trim(),protocol:g("mhProto").value,apiKey,
+  authKind:LOCAL_TYPES.has(type)&&!apiKey?"none":"api_key",modelId:g("mhModel").value.trim()}}
+async function liveAddProvider(px){const f=liveFormProvider(px);
+ try{const p=await JarvisAdapter.createProvider(f);
+  if(f.modelId)await JarvisAdapter.createModel(p.providerId,f.modelId);
+  toast(`供应商「${p.displayName}」已写入后端${f.apiKey?"，API Key 已加密保存不回显":""}`);
+  await liveLoadModelHub(true);
+ }catch(e){toast("添加失败，未写入："+JarvisAdapter.errorText(e))}}
+async function liveDiscoverNew(px){const f=liveFormProvider(px);
+ try{const p=await JarvisAdapter.createProvider(f);
+  const d=await JarvisAdapter.discoverModels(p.providerId);
+  liveDisc[px]=d.error?{error:`已添加供应商，但发现模型失败 ${d.error.code}：${d.error.message}（可手动填 Model ID）`}
+   :{note:`已从供应商真实拉取 ${d.discovered.length} 个模型，见上方「${p.displayName}」卡片，点选设为全局默认。`};
+  await liveLoadModelHub(true);
+ }catch(e){liveDisc[px]={error:"获取可用模型失败："+JarvisAdapter.errorText(e)};renderModels()}}
+async function liveDiscover(pid){try{const d=await JarvisAdapter.discoverModels(pid);
+  toast(d.error?`发现模型失败 ${d.error.code}：${d.error.message}`:`已真实拉取 ${d.discovered.length} 个模型`);
+  await liveLoadModelHub(true);
+ }catch(e){toast("发现模型失败："+JarvisAdapter.errorText(e))}}
+async function liveTestProvider(pid){try{const r=await JarvisAdapter.testConnection(pid);
+  toast(r.ok?(r.isMock?"Mock 供应商：不代表真实连接":`连接成功，供应商返回 ${r.modelCount} 个模型`):`连接失败 ${r.error?r.error.code+"："+r.error.message:""}`);
+  await liveLoadModelHub(true);
+ }catch(e){toast("测试连接失败："+JarvisAdapter.errorText(e))}}
+async function liveSetGlobalDefault(pk){try{await JarvisAdapter.setGlobalDefault(pk,liveMH.providers);
+  toast("已设为全局默认模型");await liveLoadModelHub(true);
+ }catch(e){toast("设置全局默认失败："+JarvisAdapter.errorText(e))}}
+async function liveAddModel(px,pid){const el=document.getElementById(px+"-addModel-"+pid);const mid=el?el.value.trim():"";
+ if(!mid){toast("先填 Model ID");return}
+ try{await JarvisAdapter.createModel(pid,mid);toast("模型已添加");await liveLoadModelHub(true)}
+ catch(e){toast("添加模型失败："+JarvisAdapter.errorText(e))}}
+async function liveUpdateKey(px,pid){const el=document.getElementById(px+"-updKey-"+pid);
+ const key=el?el.value.trim():"";if(el)el.value=""; /* write-only: clear immediately */
+ if(!key){toast("先填新的 API Key");return}
+ try{await JarvisAdapter.updateProviderKey(pid,key);toast("API Key 已写入后端加密存储，不回显");await liveLoadModelHub(true)}
+ catch(e){toast("保存 API Key 失败："+JarvisAdapter.errorText(e))}}
+async function liveToggleProvider(pid,status){try{await JarvisAdapter.setProviderStatus(pid,status==="disabled"?"not_connected":"disabled");
+  await liveLoadModelHub(true)}catch(e){toast("操作失败："+JarvisAdapter.errorText(e))}}
+async function liveRemoveProvider(pid){if(!confirm("删除这个供应商？绑定它的员工模型会失效并明确报错，不会静默换模型。"))return;
+ try{await JarvisAdapter.deleteProvider(pid);toast("供应商已删除");await liveLoadModelHub(true)}
+ catch(e){toast("删除失败："+JarvisAdapter.errorText(e))}}
+function liveOAuthRedirect(px){const el=document.getElementById(px+"-oauthRedirect");
+ return(el&&el.value.trim())||(location.origin+location.pathname+"?live=1")}
+async function liveStartOAuth(pending){try{const r=await JarvisAdapter.startOAuth(pending);
+  if(!r.authorizationUrl)throw new Error("后端未返回授权地址");
+  try{sessionStorage.setItem("jarvis-oauth-pending",JSON.stringify(pending))}catch(e){}
+  window.open(r.authorizationUrl,"_blank");toast("已打开官方授权页，完成后回到本页完成连接");
+ }catch(e){toast("发起订阅授权失败："+JarvisAdapter.errorText(e))}}
+function liveSubConnect(px,presetId,supported){if(!supported){toast("这个订阅还没开放官方授权，先用下面 API Key 兜底");return}
+ const clientEl=document.getElementById(px+"-oauthClient");const clientId=clientEl?clientEl.value.trim():"";
+ if(!clientId){toast("先填你自己注册的 Client ID（官方授权需要）");return}
+ liveStartOAuth({presetId,clientId,redirectUri:liveOAuthRedirect(px)})}
+function liveCustomSub(px){const g=id=>document.getElementById(px+"-"+id);
+ const custom={name:g("csName").value.trim(),authorization_url:g("csAuth").value.trim(),
+  token_url:g("csToken").value.trim(),client_id:g("csClient").value.trim(),
+  scopes:g("csScopes").value.trim().split(/\s+/).filter(Boolean),redirect_uri:liveOAuthRedirect(px)};
+ if(!custom.name||!custom.authorization_url||!custom.token_url||!custom.client_id){toast("请填订阅名称、授权地址、Token 地址和 Client ID");return}
+ liveStartOAuth({custom,clientId:custom.client_id,redirectUri:custom.redirect_uri,displayName:custom.name})}
+async function liveOAuthReturn(){const q=new URLSearchParams(location.search);
+ const code=q.get("code"),state=q.get("state");if(!code||!state)return;
+ let pending=null;try{pending=JSON.parse(sessionStorage.getItem("jarvis-oauth-pending")||"null")}catch(e){}
+ try{sessionStorage.removeItem("jarvis-oauth-pending")}catch(e){}
+ history.replaceState(null,"",location.pathname+"?live=1");
+ if(!pending){toast("收到授权回调但找不到发起记录，请重新发起订阅连接");return}
+ try{const r=await JarvisAdapter.completeOAuth({...pending,code,state});
+  toast(`订阅已连接：${r.provider?r.provider.displayName:""}，去发现模型选默认`);
+  await liveLoadModelHub(true);
+ }catch(e){toast("订阅授权兑换失败："+JarvisAdapter.errorText(e))}}
+
+/* ---- 员工权限 / 审批 / 模型绑定（live 真数据） ---- */
+async function liveLoadAccess(agentId,force){if(!LIVE||agentId==="jarvis"&&!JarvisAdapter.jarvisBotId())return;
+ if(liveAccess[agentId]&&!force)return;
+ try{const d=await JarvisAdapter.loadAgentAccess(agentId);liveAccess[agentId]=d;
+  const e=emp(agentId);
+  if(e){e.permProfile=d.permission.modeLabel+`（${d.permission.counts.granted}/${d.permission.counts.available} 项可用已开放）`;
+   e.approval=d.approval.modeLabel;e.perm=d.approval.modeLabel;
+   e.toolPerm=d.permission.modeLabel;
+   if(d.resolve){e.model=d.resolve.display;e.backupModel=d.resolve.fallback?d.resolve.fallback.display:"继承全局默认"}
+   else if(d.binding&&d.binding.mode==="independent")e.model=d.binding.defaultModelRef||"已绑定（解析失败）";
+   if(d.permission.paused!==e.paused){e.paused=d.permission.paused;e.status=e.paused?"paused":"offline"}}
+ }catch(err){liveAccess[agentId]={error:JarvisAdapter.errorText(err)}}
+ renderAll();renderLivePermBox()}
+function livePermBoxHTML(agentId){const d=liveAccess[agentId];
+ if(!d)return `<div class="mh-note">正在从后端加载权限、审批与模型绑定…</div>`;
+ if(d.error)return `<div class="mh-err">权限加载失败：${esc(d.error)}</div><div class="mh-actions"><button class="chip" onclick="liveLoadAccess('${agentId}',true)">重试</button></div>`;
+ const p=d.permission,a=d.approval;
+ return `<label>权限中心（真数据）：${esc(p.modeLabel)} · ${p.counts.granted}/${p.counts.available} 项可用已开放${p.paused?" · 已暂停":""}</label>
+ <div class="mh-note">${esc(p.scopeSummary||"")}分类开关即时写入后端（自定义模式）；未连接能力显示为未连接，不伪装授权。</div>
+ ${p.categories.map(c=>`<div class="perm-cat"><b>${esc(c.label)}${c.available?"":"（未连接）"}</b><div class="perm-acts">${c.actions.map(x=>`<button type="button" class="perm-act ${x.state}" ${x.state==="unconnected"?"disabled":""} onclick="liveTogglePermAction('${agentId}','${c.key}','${x.action}')">${esc(x.action)} · ${x.state==="granted"?"已开放":x.state==="unconnected"?"未连接":"未开放"}</button>`).join("")}</div></div>`).join("")}
+ <div class="mh-actions"><button type="button" class="chip" onclick="liveGrantAll('${agentId}')">开放该员工全部权限</button><button type="button" class="chip" onclick="liveRevokeAll('${agentId}')">撤销全部权限</button><button type="button" class="chip" onclick="togglePause('${agentId}')">${p.paused?"恢复工作":"暂停"}</button></div>
+ <label>审批策略（真数据）：${esc(a.modeLabel)}</label>
+ <div class="mh-note">${esc(a.reservedNote||APPROVAL_BOUNDARY)}。审批全部开放不含保留边界。</div>
+ <label>当前模型解析（真数据）</label>
+ <div class="mh-note">${d.resolve?esc(d.resolve.display)+" · 来源 "+esc(d.resolve.sourceLabel)+(d.resolve.fallback?" · 备用 "+esc(d.resolve.fallback.display):"")+(d.resolve.fallbackError?" · 备用失效："+esc(d.resolve.fallbackError.message):""):"无可用模型："+esc(d.resolveError||"未设置")}</div>`}
+function renderLivePermBox(){const box=document.getElementById("livePermBox");
+ if(box&&editing)box.innerHTML=livePermBoxHTML(editing)}
+async function liveTogglePermAction(agentId,cat,act){const d=liveAccess[agentId];if(!d||!d.permission)return;
+ const grants=JSON.parse(JSON.stringify(d.permission.grants));
+ grants[cat]=grants[cat]||{};grants[cat][act]=grants[cat][act]==="granted"?"denied":"granted";
+ Object.keys(grants).forEach(c=>Object.keys(grants[c]).forEach(k=>{if(grants[c][k]==="unconnected")grants[c][k]="denied"}));
+ try{await JarvisAdapter.setPermission(agentId,"custom",grants);
+  await liveLoadAccess(agentId,true);toast("权限已写入后端");
+ }catch(e){toast("权限写入失败："+JarvisAdapter.errorText(e))}}
+async function liveGrantAll(agentId){try{const pv=await JarvisAdapter.grantAll(agentId,false);
+  if(!confirm(pv.scopeSummary+"\n\n确认开放该员工全部可用权限？"))return;
+  await JarvisAdapter.grantAll(agentId,true);
+  await liveLoadAccess(agentId,true);toast("已开放该员工全部可用权限（保留边界审批不变）");
+ }catch(e){toast("全部开放失败："+JarvisAdapter.errorText(e))}}
+async function liveRevokeAll(agentId){if(!confirm("撤销该员工全部权限？资料与记录保留。"))return;
+ try{await JarvisAdapter.revokeAll(agentId);await liveLoadAccess(agentId,true);toast("已撤销全部权限")}
+ catch(e){toast("撤销失败："+JarvisAdapter.errorText(e))}}
+async function liveTogglePause(id){const e=emp(id);if(!e)return;
+ try{if(e.paused)await JarvisAdapter.resumeAgent(id);else await JarvisAdapter.pauseAgent(id);
+  e.paused=!e.paused;e.status=e.paused?"paused":"offline";
+  await liveLoadAccess(id,true);renderAll();
+  toast(e.paused?`已暂停「${e.name}」，资料与记录保留`:`「${e.name}」已恢复工作`);
+ }catch(err){toast("暂停/恢复失败，未写入后端："+JarvisAdapter.errorText(err))}}
+const LIVE_APPROVAL_MAP={"全部开放":"auto_all","重要动作":"ask_risky","全部动作":"ask_all"};
+function liveApprovalMode(text){for(const k in LIVE_APPROVAL_MAP)if((text||"").indexOf(k)===0)return LIVE_APPROVAL_MAP[k];return "ask_risky"}
+async function liveApplyBindingApproval(agentId,f){const notes=[];
+ if(f.modelPk||f.backupModelPk){await JarvisAdapter.setModelBinding(agentId,{defaultModelPk:f.modelPk||null,fallbackModelPk:f.backupModelPk||null});notes.push("模型绑定已写入")}
+ await JarvisAdapter.setApprovalPolicy(agentId,liveApprovalMode(f.approval));notes.push("审批策略已写入（保留边界不变）");
+ if((f.permProfile||"").indexOf("全部开放")===0){const pv=await JarvisAdapter.grantAll(agentId,false);
+  if(confirm(pv.scopeSummary+"\n\n确认开放该员工全部可用权限？")){await JarvisAdapter.grantAll(agentId,true);notes.push("全部可用权限已开放")}}
+ else if((f.permProfile||"").indexOf("只读")===0){await JarvisAdapter.setPermission(agentId,"readonly");notes.push("只读权限已写入")}
+ else if((f.permProfile||"").indexOf("安全默认")===0){await JarvisAdapter.setPermission(agentId,"inherit_global");notes.push("权限已设为继承全局默认")}
+ else notes.push("所选权限模板后端暂无对应模板，未改权限（可在下方分类开关逐项设置）");
+ return notes}
+async function liveSaveEdit(){const e=emp(editing);if(!e)return;const f=readForm();
+ if(!f.name||!f.desc){toast("名称和职责不能为空");return}
+ try{const notes=await liveApplyBindingApproval(editing,f);
+  await liveLoadAccess(editing,true);closeModal();renderAll();
+  toast("已保存到后端："+notes.join("；")+"。名称/职责等资料编辑后端暂未接入，未写入。");
+ }catch(err){toast("保存失败："+JarvisAdapter.errorText(err))}}
+
+/* ---- 审批卡（live 真数据，轮询+手动刷新） ---- */
+function liveApprovalCardsHTML(){const mine=liveApprovals.list.filter(r=>{
+  const jid=JarvisAdapter.jarvisBotId();
+  return sel==="jarvis"||r.agentId===sel||(jid&&r.agentId===jid&&sel==="jarvis")});
+ const pending=mine.filter(r=>r.status==="pending");
+ const decided=mine.filter(r=>r.status!=="pending").slice(0,3);
+ let h=`<div class="appr-head"><span>审批卡（后端真数据）· 待批 ${pending.length} 件</span><button class="chip" onclick="liveRefreshApprovals(true)">刷新</button></div>`;
+ if(liveApprovals.error)h+=`<div class="kindcard kind-error"><div class="kk">审批加载失败</div>${esc(liveApprovals.error)}</div>`;
+ h+=pending.map(r=>`<div class="kindcard kind-approval"><div class="kk">审批请求${r.reserved?" · 保留边界（始终须 Hughes 确认）":""}</div><b>${esc(r.title)}</b>${r.detail?`<div>${esc(r.detail)}</div>`:""}<div style="color:var(--ink2);font-size:var(--fs-12)">${esc(r.operationType)}${r.category?" · "+esc(r.category):""}${r.action?"."+esc(r.action):""} · ${esc(r.createdAt)}</div><div class="acts"><button class="ok" onclick="liveDecideApproval('${r.requestId}',true)">批准</button><button class="no" onclick="liveDecideApproval('${r.requestId}',false)">拒绝</button></div></div>`).join("");
+ h+=decided.map(r=>`<div class="kindcard ${r.status==="approved"?"kind-result":"kind-error"}"><div class="kk">审批${r.status==="approved"?"已批准":r.status==="rejected"?"已拒绝":esc(r.status)}</div>${esc(r.title)}</div>`).join("");
+ return h}
+async function liveRefreshApprovals(manual){if(!LIVE)return;
+ try{const list=await JarvisAdapter.listApprovalRequests({});
+  const sig=JSON.stringify(list.map(r=>[r.requestId,r.status]));
+  const changed=sig!==liveApprovals._sig;liveApprovals={list,error:"",loaded:true,_sig:sig};
+  if(changed||manual)renderAll();
+ }catch(e){liveApprovals.error=JarvisAdapter.errorText(e);if(manual)renderAll()}}
+async function liveDecideApproval(requestId,ok){try{const r=await JarvisAdapter.decideApprovalRequest(requestId,ok);
+  toast(ok?"已批准（后端已记录）":"已拒绝（后端已记录）");
+  await liveRefreshApprovals(true);
+ }catch(e){toast("审批处置失败："+JarvisAdapter.errorText(e));liveRefreshApprovals(true)}}
+let liveApprovalTimer=null;
+function liveStartApprovalPoll(){if(liveApprovalTimer)return;
+ liveRefreshApprovals(false);
+ liveApprovalTimer=setInterval(()=>liveRefreshApprovals(false),15000)}
+
 migrateAvatars();navHTML($("#nav"));navHTML($("#phNav"),true);renderAll();
 /* T5-1:真手机首载自动进手机档(≤640px),桌面手动切换不变 */
 if(matchMedia("(max-width:640px)").matches)setMobile(true);

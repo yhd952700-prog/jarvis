@@ -33,8 +33,10 @@
       var body = JSON.parse(bodyText);
       var d = body && body.detail;
       if (d && typeof d === "object" && !Array.isArray(d)) {
-        if (d.code) code = String(d.code);
-        if (d.message) message = String(d.message);
+        /* D 线信封 detail={error:{code,message}}；旧面 detail={code,message} */
+        var inner = (d.error && typeof d.error === "object") ? d.error : d;
+        if (inner.code) code = String(inner.code);
+        if (inner.message) message = String(inner.message);
       } else if (typeof d === "string" && d) {
         message = d;
       } else if (Array.isArray(d) && d.length) {
@@ -140,10 +142,10 @@
       memoryScope: ["private", "department", "global"].indexOf(bot.memory_scope) >= 0 ? bot.memory_scope : "",
       providerId: bot.provider_id ? String(bot.provider_id) : "",
       skills: Array.isArray(bot.tools) && bot.tools.length ? bot.tools.join("、") : "未设置（后端未提供）",
-      toolPerm: "后端未提供（待权限中心接入）",
-      permProfile: "后端未提供（待权限中心接入）",
-      approval: "后端未提供（待权限中心接入）",
-      perm: "后端未提供（待权限中心接入）",
+      toolPerm: "见员工详情权限区（live 真数据）",
+      permProfile: "加载中（权限中心）",
+      approval: "加载中（权限中心）",
+      perm: "加载中（权限中心）",
       paused: paused,
       status: status,
       sessionId: "workbench-" + String(bot.id),
@@ -316,6 +318,380 @@
     });
   }
 
+  /* ===== W2：D 线 Model Hub / 权限中心 / 审批卡真 API =====
+     形状实查 src/gateway/model_hub_api.py + permission_center_api.py
+     及 src/model_hub/service.py、src/permission_center/service.py。
+     凭证 write-only：api_key 只进请求体，响应只有 credential.present，
+     本层永不保存/回显 Key。错误信封 detail.error.{code,message}。 */
+  function enc(v) { return encodeURIComponent(String(v)); }
+  function agentPath(agentId) {
+    /* 贾维斯系统入口绑定/权限挂在预建 Bot 的不可变 ID 上 */
+    return enc(agentId === "jarvis" ? (jarvisBotId || "jarvis") : agentId);
+  }
+
+  /* 页面旧值 → 后端枚举（adapter_type / protocol 实查 service 常量） */
+  var ADAPTER_TYPE_MAP = { gemini: "google_gemini", lmstudio: "lm_studio", custom: "custom_endpoint" };
+  var PROTOCOL_MAP = {
+    "openai-compatible": "openai_chat", openai: "openai_chat",
+    anthropic: "anthropic_messages", gemini: "gemini_generate", ollama: "ollama"
+  };
+  function sourceLabelOf(authKind, displayName, isMock) {
+    if (isMock) return "Mock·" + displayName;
+    if (authKind === "subscription_oauth") return "订阅·" + displayName;
+    if (authKind === "api_key") return "API Key·" + displayName;
+    return "本地·" + displayName;
+  }
+  function mapProvider(p) {
+    if (!p || !p.provider_id) return null;
+    return {
+      providerId: String(p.provider_id),
+      displayName: String(p.display_name || ""),
+      adapterType: String(p.adapter_type || ""),
+      protocol: String(p.protocol || ""),
+      baseUrl: p.base_url || "",
+      authKind: String(p.auth_kind || ""),
+      isMock: !!p.is_mock,
+      status: String(p.status || "not_connected"),
+      lastError: p.last_error ? { code: String(p.last_error.code || ""), message: String(p.last_error.message || "") } : null,
+      credentialPresent: !!(p.credential && p.credential.present),
+      credentialUpdatedAt: (p.credential && p.credential.updated_at) || null,
+      sourceLabel: sourceLabelOf(p.auth_kind, p.display_name || "", !!p.is_mock),
+      accounts: (Array.isArray(p.accounts) ? p.accounts : []).map(function (a) {
+        return { accountId: String(a.account_id), label: String(a.label || ""),
+                 credentialPresent: !!(a.credential && a.credential.present) };
+      })
+    };
+  }
+  function mapModel(m, providerById) {
+    if (!m || !m.model_pk) return null;
+    var prov = providerById && providerById[m.provider_id];
+    var label = prov ? prov.sourceLabel : sourceLabelOf("", m.provider_id, false);
+    return {
+      modelPk: String(m.model_pk),
+      modelRef: String(m.model_ref || ""),
+      providerId: String(m.provider_id || ""),
+      upstreamModelId: String(m.upstream_model_id || ""),
+      displayName: String(m.display_name || m.upstream_model_id || ""),
+      capabilities: m.capabilities || {},
+      capabilitySource: String(m.capability_source || "unknown"),
+      contextLength: m.context_length || null,
+      enabled: m.enabled !== false,
+      source: String(m.source || ""),
+      sourceLabel: label,
+      /* 页面显示串：来源 + 具体模型，分得清订阅 vs API */
+      display: label + " · " + String(m.upstream_model_id || "")
+    };
+  }
+  function mapBinding(b) {
+    if (!b) return null;
+    return {
+      agentId: String(b.agent_id || ""), mode: String(b.mode || "inherit_global"),
+      defaultModelPk: b.default_model_pk || null, defaultModelRef: b.default_model_ref || null,
+      fallbackModelPk: b.fallback_model_pk || null, fallbackModelRef: b.fallback_model_ref || null,
+      fallbackPolicy: String(b.fallback_policy || "on_error"),
+      taskRules: Array.isArray(b.task_rules) ? b.task_rules : []
+    };
+  }
+  function mapResolve(r) {
+    if (!r) return null;
+    return {
+      modelPk: r.model_pk || null, upstreamModelId: String(r.upstream_model_id || ""),
+      displayName: String(r.display_name || ""), providerId: String(r.provider_id || ""),
+      providerDisplayName: String(r.provider_display_name || ""),
+      authKind: String(r.auth_kind || ""), isMock: !!r.is_mock,
+      providerStatus: String(r.provider_status || ""),
+      credentialPresent: !!r.credential_present,
+      sourceLabel: String(r.source_label || ""),
+      display: String(r.source_label || "") + " · " + String(r.upstream_model_id || ""),
+      selection: String(r.selection || ""), fallbackPolicy: String(r.fallback_policy || ""),
+      fallback: r.fallback ? {
+        modelPk: r.fallback.model_pk || null,
+        display: String(r.fallback.source_label || "") + " · " + String(r.fallback.upstream_model_id || "")
+      } : null,
+      fallbackError: r.fallback_error ? { code: String(r.fallback_error.code || ""), message: String(r.fallback_error.message || "") } : null
+    };
+  }
+
+  function listSubscriptionPresets() {
+    return request("/api/v2/model-hub/subscription-presets").then(function (d) {
+      return {
+        customOAuthSupported: !!(d && d.custom_oauth_supported),
+        presets: ((d && d.presets) || []).map(function (p) {
+          return { id: String(p.id), displayName: String(p.display_name || p.id),
+                   status: String(p.status || ""), supported: !!p.supported,
+                   fallback: p.fallback || null, message: String(p.message || ""),
+                   note: String(p.note || "") };
+        })
+      };
+    });
+  }
+  /* OAuth 发起：{preset_id|custom, client_id, redirect_uri} → {authorization_url,state} */
+  function startOAuth(opts) {
+    var body = { redirect_uri: String(opts.redirectUri || "") };
+    if (opts.presetId) body.preset_id = String(opts.presetId);
+    if (opts.custom) body.custom = opts.custom;
+    if (opts.clientId) body.client_id = String(opts.clientId);
+    return request("/api/v2/model-hub/oauth/start", { method: "POST", body: body })
+      .then(function (d) { return { authorizationUrl: String(d.authorization_url || ""), state: String(d.state || "") }; });
+  }
+  /* OAuth 回调兑换：{code,state,preset_id|custom,client_id,redirect_uri} → {provider,token}；
+     token 形状不回显凭证原文（后端只回状态），页面只用 provider。 */
+  function completeOAuth(opts) {
+    var body = { code: String(opts.code || ""), state: String(opts.state || ""),
+                 redirect_uri: String(opts.redirectUri || "") };
+    if (opts.presetId) body.preset_id = String(opts.presetId);
+    if (opts.custom) body.custom = opts.custom;
+    if (opts.clientId) body.client_id = String(opts.clientId);
+    if (opts.displayName) body.display_name = String(opts.displayName);
+    return request("/api/v2/model-hub/oauth/callback", { method: "POST", body: body, timeoutMs: 60000 })
+      .then(function (d) { return { provider: mapProvider(d && d.provider) }; });
+  }
+
+  function listProviders() {
+    return request("/api/v2/model-hub/providers").then(function (d) {
+      return ((d && d.providers) || []).map(mapProvider).filter(Boolean);
+    });
+  }
+  /* 添加供应商：apiKey write-only，进请求体后本层不留副本。 */
+  function createProvider(form) {
+    var type = String(form.adapterType || "openai_compatible");
+    var body = {
+      display_name: String(form.displayName || ""),
+      adapter_type: ADAPTER_TYPE_MAP[type] || type,
+      protocol: PROTOCOL_MAP[String(form.protocol || "")] || String(form.protocol || "openai_chat"),
+      base_url: String(form.baseUrl || "").trim() || null,
+      auth_kind: form.authKind || "api_key"
+    };
+    if (form.apiKey) body.api_key = String(form.apiKey);
+    if (form.accountLabel) body.account_label = String(form.accountLabel);
+    return request("/api/v2/model-hub/providers", { method: "POST", body: body })
+      .then(mapProvider);
+  }
+  function updateProviderKey(providerId, apiKey) {
+    return request("/api/v2/model-hub/providers/" + enc(providerId),
+      { method: "PATCH", body: { api_key: String(apiKey || "") } }).then(mapProvider);
+  }
+  function setProviderStatus(providerId, status) {
+    return request("/api/v2/model-hub/providers/" + enc(providerId),
+      { method: "PATCH", body: { status: String(status) } }).then(mapProvider);
+  }
+  function deleteProvider(providerId) {
+    return request("/api/v2/model-hub/providers/" + enc(providerId), { method: "DELETE" });
+  }
+  function testConnection(providerId) {
+    return request("/api/v2/model-hub/providers/" + enc(providerId) + "/test-connection",
+      { method: "POST", body: {}, timeoutMs: 60000 }).then(function (d) {
+      return { ok: !!d.ok, isMock: !!d.is_mock,
+               discoverySupported: d.discovery_supported !== false,
+               modelCount: Number(d.model_count || 0),
+               error: d.error ? { code: String(d.error.code || ""), message: String(d.error.message || "") } : null,
+               note: String(d.note || "") };
+    });
+  }
+  /* 发现模型：后端真拉上游并持久化；响应 {discovery_supported,models,error,persisted} */
+  function discoverModels(providerId) {
+    return request("/api/v2/model-hub/providers/" + enc(providerId) + "/discover-models",
+      { method: "POST", body: {}, timeoutMs: 60000 }).then(function (d) {
+      return {
+        discoverySupported: !!(d && d.discovery_supported),
+        error: (d && d.error) ? { code: String(d.error.code || ""), message: String(d.error.message || "") } : null,
+        discovered: ((d && d.models) || []).map(function (m) {
+          return { upstreamModelId: String(m.upstream_model_id || ""),
+                   displayName: String(m.display_name || m.upstream_model_id || ""),
+                   capabilities: m.capabilities || {},
+                   capabilitySource: String(m.capability_source || "unknown"),
+                   contextLength: m.context_length || null };
+        }),
+        persisted: ((d && d.persisted) || []).map(function (m) { return mapModel(m, null); }).filter(Boolean)
+      };
+    });
+  }
+  function listModels(providers) {
+    var byId = {};
+    (providers || []).forEach(function (p) { byId[p.providerId] = p; });
+    return request("/api/v2/model-hub/models").then(function (d) {
+      return ((d && d.models) || []).map(function (m) { return mapModel(m, byId); }).filter(Boolean);
+    });
+  }
+  function createModel(providerId, upstreamModelId, displayName) {
+    return request("/api/v2/model-hub/providers/" + enc(providerId) + "/models",
+      { method: "POST", body: { upstream_model_id: String(upstreamModelId || ""),
+          display_name: displayName || null, source: "manual" } })
+      .then(function (m) { return mapModel(m, null); });
+  }
+  function getGlobalDefault(providers) {
+    var byId = {};
+    (providers || []).forEach(function (p) { byId[p.providerId] = p; });
+    return request("/api/v2/model-hub/global-default").then(function (d) {
+      return { modelPk: (d && d.model_pk) || null,
+               model: d && d.model ? mapModel(d.model, byId) : null,
+               invalid: !!(d && d.invalid) };
+    });
+  }
+  function setGlobalDefault(modelPk, providers) {
+    return request("/api/v2/model-hub/global-default",
+      { method: "PUT", body: { model_pk: modelPk || null } }).then(function (d) {
+      var byId = {};
+      (providers || []).forEach(function (p) { byId[p.providerId] = p; });
+      return { modelPk: (d && d.model_pk) || null,
+               model: d && d.model ? mapModel(d.model, byId) : null,
+               invalid: !!(d && d.invalid) };
+    });
+  }
+  /* 模型面板一次加载：预设 + 供应商 + 模型 + 全局默认（来源标注齐全） */
+  function loadModelHub() {
+    return Promise.all([listSubscriptionPresets(), listProviders()]).then(function (r) {
+      var presets = r[0], providers = r[1];
+      return Promise.all([listModels(providers), getGlobalDefault(providers)])
+        .then(function (r2) {
+          return { presets: presets.presets, customOAuthSupported: presets.customOAuthSupported,
+                   providers: providers, models: r2[0], globalDefault: r2[1] };
+        });
+    });
+  }
+  function getModelBinding(agentId) {
+    return request("/api/v2/agents/" + agentPath(agentId) + "/model-binding")
+      .then(function (d) { return mapBinding(d && d.binding); });
+  }
+  /* 员工绑定具体模型+备用：mode independent 须 default_model_pk；
+     inherit_global 可带备用。task_rules 本步不改（传空保持后端语义）。 */
+  function setModelBinding(agentId, opts) {
+    var body = {
+      mode: opts.defaultModelPk ? "independent" : "inherit_global",
+      default_model_pk: opts.defaultModelPk || null,
+      fallback_model_pk: opts.fallbackModelPk || null,
+      fallback_policy: opts.fallbackModelPk ? (opts.fallbackPolicy || "on_error") : "never",
+      task_rules: opts.taskRules || []
+    };
+    return request("/api/v2/agents/" + agentPath(agentId) + "/model-binding",
+      { method: "PUT", body: body }).then(mapBinding);
+  }
+  function resolveModel(agentId) {
+    return request("/api/v2/agents/" + agentPath(agentId) + "/model-resolve").then(mapResolve);
+  }
+
+  /* ---- 权限中心 ---- */
+  var PERM_MODE_LABEL = { inherit_global: "继承全局默认", all_open: "全部开放（可用能力）",
+    readonly: "只读", custom: "自定义（逐项）", template: "模板" };
+  var APPROVAL_MODE_LABEL = { ask_all: "全部动作先经你批准", ask_risky: "重要动作先经你批准",
+    auto_all: "全部开放（不逐项审批；付款 / 购买 / 合同 / 支出 / API Key 仍需 Hughes 确认）" };
+  function mapPermission(d) {
+    if (!d) return null;
+    var cats = d.categories || {}, grants = d.grants || {};
+    return {
+      agentId: String(d.agent_id || ""), mode: String(d.mode || "inherit_global"),
+      modeLabel: PERM_MODE_LABEL[d.mode] || String(d.mode || ""),
+      profileId: d.profile_id || null,
+      counts: d.counts || { granted: 0, available: 0, total: 0 },
+      paused: !!d.paused, expired: !!d.expired, expiresAt: d.expires_at || null,
+      scopeSummary: String(d.scope_summary || ""),
+      grants: grants,
+      categories: Object.keys(cats).map(function (key) {
+        return { key: key, label: String(cats[key].label || key),
+                 available: cats[key].available !== false,
+                 actions: (cats[key].actions || []).map(function (act) {
+                   return { action: act, state: (grants[key] && grants[key][act]) || "denied" };
+                 }) };
+      })
+    };
+  }
+  function mapApprovalPolicy(d) {
+    if (!d) return null;
+    return {
+      agentId: String(d.agent_id || ""), bindingMode: String(d.binding_mode || "inherit_global"),
+      mode: String(d.mode || "ask_risky"),
+      modeLabel: APPROVAL_MODE_LABEL[d.mode] || String(d.mode || ""),
+      rules: d.rules || {}, source: String(d.source || ""),
+      reservedOperations: d.reserved_operations || [],
+      reservedNote: String(d.reserved_note || "")
+    };
+  }
+  function getPermission(agentId) {
+    return request("/api/v2/agents/" + agentPath(agentId) + "/permission-profile").then(mapPermission);
+  }
+  /* 分类开关：mode custom + 全量 grants（缺项后端补 denied，故传全量） */
+  function setPermission(agentId, mode, grants) {
+    var body = { mode: String(mode) };
+    if (grants) body.grants = grants;
+    return request("/api/v2/agents/" + agentPath(agentId) + "/permission-profile",
+      { method: "PUT", body: body }).then(mapPermission);
+  }
+  /* grant-all 两段式：confirm=false 只回范围预览不生效；确认后才全开可用能力 */
+  function grantAll(agentId, confirm) {
+    return request("/api/v2/agents/" + agentPath(agentId) + "/permission-profile/grant-all",
+      { method: "POST", body: { confirm: !!confirm } }).then(function (d) {
+      if (!confirm) return { preview: true, scopeSummary: String(d.scope_summary || ""),
+        counts: d.counts || {}, unconnectedCategories: d.unconnected_categories || [],
+        reservedOperations: d.reserved_operations || [] };
+      var mapped = mapPermission(d);
+      mapped.grantAll = d.grant_all || null;
+      return mapped;
+    });
+  }
+  function revokeAll(agentId) {
+    return request("/api/v2/agents/" + agentPath(agentId) + "/permission-profile/revoke-all",
+      { method: "POST", body: {} }).then(mapPermission);
+  }
+  function pauseAgent(agentId) {
+    return request("/api/v2/agents/" + agentPath(agentId) + "/pause",
+      { method: "POST", body: {} }).then(mapPermission);
+  }
+  function resumeAgent(agentId) {
+    return request("/api/v2/agents/" + agentPath(agentId) + "/resume",
+      { method: "POST", body: {} }).then(mapPermission);
+  }
+  function getApprovalPolicy(agentId) {
+    return request("/api/v2/agents/" + agentPath(agentId) + "/approval-policy").then(mapApprovalPolicy);
+  }
+  function setApprovalPolicy(agentId, mode) {
+    return request("/api/v2/agents/" + agentPath(agentId) + "/approval-policy",
+      { method: "PUT", body: { mode: String(mode) } }).then(mapApprovalPolicy);
+  }
+  /* 员工详情一次加载：权限 + 审批 + 绑定 + 解析（解析失败诚实带回，不拖垮其余） */
+  function loadAgentAccess(agentId) {
+    return Promise.all([
+      getPermission(agentId), getApprovalPolicy(agentId), getModelBinding(agentId),
+      resolveModel(agentId).then(function (r) { return { resolve: r, resolveError: null }; },
+        function (e) { return { resolve: null, resolveError: errorText(e) }; })
+    ]).then(function (r) {
+      return { permission: r[0], approval: r[1], binding: r[2],
+               resolve: r[3].resolve, resolveError: r[3].resolveError };
+    });
+  }
+
+  /* ---- 审批卡 ---- */
+  function mapApprovalRequest(r) {
+    if (!r || !r.request_id) return null;
+    var card = r.card || {};
+    return {
+      requestId: String(r.request_id), agentId: String(r.agent_id || ""),
+      sessionId: r.session_id || null, category: r.category || null,
+      action: r.action || null, operationType: String(r.operation_type || "general"),
+      title: String(r.title || ""), detail: String(r.detail || ""),
+      reserved: !!(r.reserved || card.reserved_boundary),
+      status: String(r.status || "pending"),
+      createdAt: String(r.created_at || ""), expiresAt: r.expires_at || null,
+      decidedBy: r.decided_by || null, decidedAt: r.decided_at || null,
+      note: String(r.decision_note || r.note || "")
+    };
+  }
+  function listApprovalRequests(opts) {
+    opts = opts || {};
+    var qs2 = [];
+    if (opts.agentId) qs2.push("agent_id=" + enc(opts.agentId === "jarvis" ? (jarvisBotId || "jarvis") : opts.agentId));
+    if (opts.status) qs2.push("status=" + enc(opts.status));
+    if (opts.sessionId) qs2.push("session_id=" + enc(opts.sessionId));
+    return request("/api/v2/approval-requests" + (qs2.length ? "?" + qs2.join("&") : ""))
+      .then(function (d) {
+        return (Array.isArray(d) ? d : []).map(mapApprovalRequest).filter(Boolean);
+      });
+  }
+  function decideApprovalRequest(requestId, approve, note) {
+    return request("/api/v2/approval-requests/" + enc(requestId) + (approve ? "/approve" : "/reject"),
+      { method: "POST", body: { note: String(note || "") } }).then(mapApprovalRequest);
+  }
+
+
   window.JarvisAdapter = {
     live: live,
     apiBase: apiBase,
@@ -328,6 +704,35 @@
     createEmployee: createEmployee,
     loadHistory: loadHistory,
     chatStream: chatStream,
-    sessionIdFor: sessionIdFor
+    sessionIdFor: sessionIdFor,
+    listSubscriptionPresets: listSubscriptionPresets,
+    startOAuth: startOAuth,
+    completeOAuth: completeOAuth,
+    listProviders: listProviders,
+    createProvider: createProvider,
+    updateProviderKey: updateProviderKey,
+    setProviderStatus: setProviderStatus,
+    deleteProvider: deleteProvider,
+    testConnection: testConnection,
+    discoverModels: discoverModels,
+    listModels: listModels,
+    createModel: createModel,
+    getGlobalDefault: getGlobalDefault,
+    setGlobalDefault: setGlobalDefault,
+    loadModelHub: loadModelHub,
+    getModelBinding: getModelBinding,
+    setModelBinding: setModelBinding,
+    resolveModel: resolveModel,
+    getPermission: getPermission,
+    setPermission: setPermission,
+    grantAll: grantAll,
+    revokeAll: revokeAll,
+    pauseAgent: pauseAgent,
+    resumeAgent: resumeAgent,
+    getApprovalPolicy: getApprovalPolicy,
+    setApprovalPolicy: setApprovalPolicy,
+    loadAgentAccess: loadAgentAccess,
+    listApprovalRequests: listApprovalRequests,
+    decideApprovalRequest: decideApprovalRequest
   };
 })();
