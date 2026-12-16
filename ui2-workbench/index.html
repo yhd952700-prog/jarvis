@@ -351,6 +351,16 @@ body.mobile .perm-act{min-height:44px}
 .mascot-anim-paused .face,.mascot-anim-offline .face{filter:grayscale(.8);opacity:.6}
 body.doc-hidden .stage-emp .face{animation-play-state:paused}
 @media (prefers-reduced-motion:reduce){.stage-emp .face{animation:none!important}}
+/* realfix-E rig 舞台：canvas 覆盖工位区，工位按钮保留点击/标签 */
+.stage.rig-stage{position:relative;display:block;overflow:hidden}
+.rig-canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.stage-desks{position:relative;display:flex;flex-wrap:wrap;gap:var(--sp-4)}
+.stage-emp{width:116px}
+.stage-emp .face{width:96px;height:96px}
+.stage-emp.rig-on .face{animation:none}
+.stage-emp.rig-on .face img{opacity:0}
+.stage-emp .desk{display:block;width:88px;height:9px;border-radius:4px;background:var(--line);margin-top:-6px}
+@media (max-width:640px){.stage-emp{width:96px}.stage-emp .face{width:80px;height:80px}.stage-emp .desk{width:72px}}
 </style></head><body>
 <div id="liveBanner" role="status"><span class="dot2"></span><span id="liveBannerText"></span><button id="liveRetry" style="display:none" onclick="liveBoot()">重试连接</button></div>
 <div class="app">
@@ -431,6 +441,7 @@ body.doc-hidden .stage-emp .face{animation-play-state:paused}
 
 <!-- W4 基线切换：adapter 外置完整版（网关 StaticFiles 整目录挂 /ui2，同源可达；单文件原型模式无 adapter 时页面守卫降级为原型标注，不发请求） -->
 <script src="adapter.js"></script>
+<script src="rig/rig-engine.js"></script>
 <script>
 const EGG="data:image/webp;base64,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";
 document.querySelectorAll("[data-egg]").forEach(i=>i.src=EGG);
@@ -535,20 +546,109 @@ async function confirmCreateCompany(){const name=($("#newCompanyName").value||""
   const el=$("#companyErr");if(el)el.innerHTML=`<div class="field-err-msg" role="alert">创建公司失败：${esc(LIVE?JarvisAdapter.errorText(e):(e.message||e))}</div>`}}
 /* Space 舞台：只渲染当前 Space 员工，状态类 mascot-anim-* 与 E 线 13 态对齐 */
 let liveSpaceData={loaded:false,tasks:[],sessions:[],error:""};
-function stageHTML(){const list=visibleEmployees();const c=curCompany();
- if(!list.length)return `<div class="empty-state"><h3>${c?`「${esc(c.name)}」还没有员工`:"还没有员工"}</h3><p>创建员工时选择归属公司，它会出现在本 Space 舞台上；其他公司的员工不会出现在这里。</p><button class="btn-p" onclick="openCreate()">＋ 创建 AI 员工</button></div>`;
- return `<div class="stage" data-space-stage="${esc(c?c.spaceId:"all")}">${list.map(e=>{const st=statusOf(e);
-  return `<button class="stage-emp mascot-anim-${st}" data-bot-id="${esc(e.id)}" data-state="${st}" onclick="pick('${e.id}')" title="进 ${esc(e.name)} 的独立聊天"><span class="face">${avatarIMG(e)}</span><b>${esc(e.name)}</b><span class="st">${esc(e.role)} · ${STATES[st].n}</span></button>`}).join("")}</div>`}
-function spaceHTML(){const c=curCompany();let h=stageHTML();
+/* realfix-E：Space 舞台 rig 渲染。单 canvas WebGL 分层绑定（rig/rig-engine.js
+   + rig/assets/rig-NN，网关 /ui2 StaticFiles 同源）；每位员工一个工位，
+   13 状态由 E 线 SSE（applyAvatarItem→renderAll→renderSpace）驱动 rig，
+   working/tool_running 且汇报对象在场时走近协作、离开状态回工位；
+   点击工位进独立聊天（pick 不变）。WebGL 不可用 / reduced-motion /
+   自定义头像 / 无 avatar_id / rig 加载失败 → 整图 + CSS 动画降级。
+   舞台 DOM 只在员工集合/头像签名变化时重建，状态更新原地进行，
+   SSE 高频 renderAll 不销毁 canvas、不重载纹理。 */
+const rigStages={}; /* wrapId -> {sig, stage|null, ro} */
+function rigIdOf(e){const m=/^jarvis-family-(\d\d)$/.exec((e&&e.avatar_id)||"");
+ return (e&&!e.custom_avatar&&m)?"rig-"+m[1]:null}
+function rigEnabled(){return !!window.JarvisRig&&
+ !matchMedia("(prefers-reduced-motion: reduce)").matches}
+function stageEmptyHTML(c){return `<div class="empty-state"><h3>${c?`「${esc(c.name)}」还没有员工`:"还没有员工"}</h3><p>创建员工时选择归属公司，它会出现在本 Space 舞台上；其他公司的员工不会出现在这里。</p><button class="btn-p" onclick="openCreate()">＋ 创建 AI 员工</button></div>`}
+function stageButtonsHTML(list){return list.map(e=>{const st=statusOf(e);const rig=rigIdOf(e);
+ return `<button class="stage-emp mascot-anim-${st}" data-bot-id="${esc(e.id)}" data-state="${st}" data-rig="${rig||"fallback"}" onclick="pick('${e.id}')" title="进 ${esc(e.name)} 的独立聊天"><span class="face">${avatarIMG(e)}</span><span class="desk" aria-hidden="true"></span><b>${esc(e.name)}</b><span class="st">${esc(e.role)} · ${STATES[st].n}</span></button>`}).join("")}
+function spaceExtraHTML(){let h="";
  if(LIVE){if(liveSpaceData.error)h+=`<p class="sub">本 Space 任务/会话加载失败：${esc(liveSpaceData.error)}</p>`;
   else if(!liveSpaceData.loaded)h+=`<p class="sub">正在从后端加载本 Space 的任务与聊天会话…</p>`;
   else h+=`<div class="card" style="margin-top:var(--sp-4)"><div class="k">本 Space 任务（后端按 space_id 过滤）</div>${liveSpaceData.tasks.length?liveSpaceData.tasks.map(t=>`<div class="row"><span>${esc(t.title||t.id)}</span><b>${esc(t.status)}${t.assigneeName?" · "+esc(t.assigneeName):""}</b></div>`).join(""):"<p>暂无任务</p>"}</div>
   <div class="card" style="margin-top:var(--sp-4)"><div class="k">本 Space 聊天会话</div><p>${liveSpaceData.sessions.length} 个会话（只含本 Space 员工）</p></div>`}
  else h+=`<p class="sub">原型模式：舞台与归属为本地模拟；live 模式任务/会话由后端按 Space 过滤。</p>`;
  return h}
+function layoutRigStage(wrap){const rec=rigStages[wrap.id];if(!rec||!rec.stage)return;
+ const stageEl=wrap.querySelector(".stage");if(!stageEl)return;
+ const sr=stageEl.getBoundingClientRect();if(sr.width<10)return;
+ rec.stage.resize();
+ wrap.querySelectorAll(".stage-emp").forEach(btn=>{
+  const face=btn.querySelector(".face");if(!face)return;
+  const fr=face.getBoundingClientRect();
+  const cx=fr.left-sr.left+fr.width/2;
+  const floorY=sr.height-(fr.bottom-sr.top)+4;
+  rec.stage.place(btn.dataset.botId,cx,floorY,fr.height*1.12)})}
+function mountRigStage(wrap,slot,list,c,sig){
+ const old=rigStages[wrap.id];
+ if(old){if(old.stage)old.stage.destroy();if(old.ro)old.ro.disconnect()}
+ slot.innerHTML=`<div class="stage rig-stage" data-space-stage="${esc(c?c.spaceId:"all")}"><canvas class="rig-canvas" aria-hidden="true"></canvas><div class="stage-desks">${stageButtonsHTML(list)}</div></div>`;
+ const rec={sig,stage:null,ro:null};rigStages[wrap.id]=rec;
+ if(rigEnabled()){
+  try{rec.stage=new JarvisRig.RigStage(slot.querySelector(".rig-canvas"),{textureSize:256})}
+  catch(err){rec.stage=null;slot.querySelector(".stage").dataset.rigFallback="webgl-unavailable"}
+ }
+ if(rec.stage){
+  if(document.hidden)rec.stage.pause();
+  for(const e of list){const rig=rigIdOf(e);if(!rig)continue;
+   rec.stage.loadRig(rig,"rig/assets/"+rig).then(()=>{
+     if(rigStages[wrap.id]!==rec)return; /* 已重建，丢弃过期加载 */
+     if(!rec.stage.chars.has(e.id))rec.stage.addCharacter(e.id,rig,{});
+     const btn=slot.querySelector(`.stage-emp[data-bot-id="${e.id}"]`);
+     if(btn)btn.classList.add("rig-on");
+     layoutRigStage(wrap);updateRigStates(wrap,visibleEmployees());
+   }).catch(()=>{const btn=slot.querySelector(`.stage-emp[data-bot-id="${e.id}"]`);
+     if(btn)btn.dataset.rig="fallback"})} /* 加载失败保留整图 */
+  if(window.ResizeObserver){rec.ro=new ResizeObserver(()=>layoutRigStage(wrap));
+   rec.ro.observe(slot.querySelector(".stage"))}
+ }
+ requestAnimationFrame(()=>layoutRigStage(wrap))}
+function updateRigStates(wrap,list){const rec=rigStages[wrap.id];if(!rec)return;
+ const byId={};list.forEach(e=>byId[e.id]=e);
+ wrap.querySelectorAll(".stage-emp").forEach(btn=>{
+  const e=byId[btn.dataset.botId];if(!e)return;
+  const st=statusOf(e),prev=btn.dataset.state;
+  if(prev!==st){btn.dataset.state=st;
+   btn.className=btn.className.replace(/mascot-anim-\S+/,"mascot-anim-"+st);
+   const stEl=btn.querySelector(".st");
+   if(stEl)stEl.textContent=e.role+" · "+STATES[st].n}
+  if(!rec.stage)return;
+  const ch=rec.stage.chars.get(e.id);if(!ch)return;
+  rec.stage.setState(e.id,st);
+  if(st==="completed"&&prev!=="completed")rec.stage.spin(e.id);
+  /* 协作靠近：working/tool_running 且汇报对象同在舞台 → 走到其工位旁 */
+  const parent=e.parentAgentId?byId[e.parentAgentId]:null;
+  const pch=parent?rec.stage.chars.get(parent.id):null;
+  if(pch&&(st==="working"||st==="tool_running")){
+   const dir=ch.homeX<pch.homeX?1:-1,tx=pch.homeX-dir*82;
+   ch.faceDir=dir;ch.activity="collaborating";btn.dataset.collab=parent.id;
+   if(Math.abs(ch.x-tx)>6&&ch.walkTo!==tx)rec.stage.walkTo(e.id,tx);
+  }else if(ch.activity==="collaborating"){
+   ch.activity=null;delete btn.dataset.collab;
+   rec.stage.walkTo(e.id,ch.homeX)}})}
+function renderSpaceInto(wrap){if(!wrap)return;
+ if(!wrap.querySelector(":scope > .space-stage-slot"))
+  wrap.innerHTML='<div class="space-stage-slot"></div><div class="space-extra"></div>';
+ const slot=wrap.querySelector(".space-stage-slot");
+ wrap.querySelector(".space-extra").innerHTML=spaceExtraHTML();
+ const list=visibleEmployees(),c=curCompany();
+ if(!list.length){const old=rigStages[wrap.id];
+  if(old){if(old.stage)old.stage.destroy();if(old.ro)old.ro.disconnect();
+   delete rigStages[wrap.id]}
+  slot.innerHTML=stageEmptyHTML(c);return}
+ const sig=(c?c.spaceId:"all")+"|"+list.map(e=>e.id+":"+(rigIdOf(e)||"fb")).join(",");
+ const rec=rigStages[wrap.id];
+ if(!rec||rec.sig!==sig||!slot.querySelector(".stage"))mountRigStage(wrap,slot,list,c,sig);
+ updateRigStates(wrap,list)}
 function renderSpace(){const c=curCompany();const t=$("#spaceTitle");if(t)t.textContent=c?c.name+" · 公司空间":"公司空间（全部员工）";
- const w=$("#spaceWrap");if(w)w.innerHTML=spaceHTML();
- const pw=$("#phSpaceWrap");if(pw)pw.innerHTML=spaceHTML()}
+ renderSpaceInto($("#spaceWrap"));renderSpaceInto($("#phSpaceWrap"))}
+window.JarvisRigStageUI={stages:rigStages,layout:layoutRigStage,
+ stats:function(){const out={};for(const k in rigStages){const s=rigStages[k].stage;
+  out[k]=s?{chars:s.chars.size,fps:s.stats.fps,jsMs:s.stats.jsMs,
+   drawCalls:s.stats.drawCalls,frames:s.stats.frames}:null}return out}};
+if(matchMedia("(prefers-reduced-motion: reduce)").addEventListener)
+ matchMedia("(prefers-reduced-motion: reduce)").addEventListener("change",()=>{
+  for(const k in rigStages)rigStages[k].sig="";renderSpace()});
 async function liveLoadSpaceData(){if(!LIVE)return;const c=curCompany();
  try{const[tasks,sessions]=await Promise.all([JarvisAdapter.listTasks(c?c.spaceId:""),JarvisAdapter.listChatSessions(c?c.spaceId:"")]);
   liveSpaceData={loaded:true,tasks:tasks.tasks,sessions,error:""}}
@@ -1356,8 +1456,10 @@ window.JarvisLivingSpace={applyState:function(detail){if(!detail)return;
  connectSSE:function(){liveStartAvatarSSE()},disconnectSSE:function(){liveStopAvatarSSE()}};
 document.addEventListener("visibilitychange",()=>{
  document.body.classList.toggle("doc-hidden",document.hidden);
- if(document.hidden){liveStopAvatarSSE();liveStopApprovalPoll()}
- else if(LIVE){liveStartAvatarSSE();liveStartApprovalPoll();renderAll()}});
+ if(document.hidden){liveStopAvatarSSE();liveStopApprovalPoll();
+  Object.values(rigStages).forEach(r=>{if(r.stage)r.stage.pause()})}
+ else{Object.values(rigStages).forEach(r=>{if(r.stage)r.stage.resume()});
+  if(LIVE){liveStartAvatarSSE();liveStartApprovalPoll();renderAll()}}});
 
 migrateAvatars();navHTML($("#nav"));navHTML($("#phNav"),true);renderAll();
 /* T5-1:真手机首载自动进手机档(≤640px),桌面手动切换不变 */
