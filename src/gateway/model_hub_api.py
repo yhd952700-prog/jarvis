@@ -2,7 +2,9 @@
 
 端点见 D 线契约 SPEC §2.2，另加订阅预设/授权与 resolve。
 凭证 write-only：api_key/token 只进 SecretStore，响应永不回显。
-挂载时在 main.py 套 _require_human（零账号本地会话满足）。
+挂载时在 main.py 套 _require_human；fullaudit-F3 起端点内再加账号门控：
+Provider/模型/global-default 管理面仅根账号（含零账号本地会话），成员
+仅可读自己员工的绑定；带 ?space_id= 时员工不在该 Space 一律 404。
 """
 
 from __future__ import annotations
@@ -10,12 +12,16 @@ from __future__ import annotations
 import threading
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from ..model_hub import discovery as _discovery
 from ..model_hub import oauth as _oauth
 from ..model_hub.service import BindingInvalidError, ModelHubError, ModelHubService
+from .account_context import AccountContext, require_account_principal
+from .space_guard import (own_bot_ids, require_agent_admin,
+                          require_agent_read, require_owner_admin,
+                          space_bot_ids_owned)
 
 router = APIRouter(tags=["model-hub"])
 
@@ -133,13 +139,15 @@ def _custom_cfg(raw: Optional[Dict[str, Any]]):
 
 
 @router.get("/api/v2/model-hub/subscription-presets")
-def subscription_presets() -> Dict[str, Any]:
+def subscription_presets(context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    require_owner_admin(context)
     return {"presets": _oauth.list_subscription_presets(),
             "custom_oauth_supported": True}
 
 
 @router.post("/api/v2/model-hub/oauth/start")
-def oauth_start(body: OAuthStart) -> Dict[str, Any]:
+def oauth_start(body: OAuthStart, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    require_owner_admin(context)
     state = _oauth.generate_state()
     verifier = _oauth.generate_code_verifier()
     try:
@@ -155,7 +163,8 @@ def oauth_start(body: OAuthStart) -> Dict[str, Any]:
 
 
 @router.post("/api/v2/model-hub/oauth/callback")
-def oauth_callback(body: OAuthCallback) -> Dict[str, Any]:
+def oauth_callback(body: OAuthCallback, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    require_owner_admin(context)
     verifier = _pending_oauth.pop(body.state, None)
     if not verifier:
         raise HTTPException(status_code=400, detail={"error": {
@@ -188,12 +197,14 @@ def oauth_callback(body: OAuthCallback) -> Dict[str, Any]:
 
 
 @router.get("/api/v2/model-hub/providers")
-def list_providers() -> Dict[str, Any]:
+def list_providers(context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    require_owner_admin(context)
     return {"providers": get_service().list_providers()}
 
 
 @router.post("/api/v2/model-hub/providers", status_code=201)
-def create_provider(body: ProviderCreate) -> Dict[str, Any]:
+def create_provider(body: ProviderCreate, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    require_owner_admin(context)
     try:
         return get_service().create_provider(**body.model_dump())
     except ModelHubError as exc:
@@ -201,7 +212,8 @@ def create_provider(body: ProviderCreate) -> Dict[str, Any]:
 
 
 @router.get("/api/v2/model-hub/providers/{provider_id}")
-def get_provider(provider_id: str) -> Dict[str, Any]:
+def get_provider(provider_id: str, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    require_owner_admin(context)
     try:
         return get_service().get_provider(provider_id)
     except ModelHubError as exc:
@@ -209,7 +221,8 @@ def get_provider(provider_id: str) -> Dict[str, Any]:
 
 
 @router.patch("/api/v2/model-hub/providers/{provider_id}")
-def patch_provider(provider_id: str, body: ProviderPatch) -> Dict[str, Any]:
+def patch_provider(provider_id: str, body: ProviderPatch, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    require_owner_admin(context)
     svc = get_service()
     data = {k: v for k, v in body.model_dump().items() if v is not None}
     api_key = data.pop("api_key", None)
@@ -228,7 +241,8 @@ def patch_provider(provider_id: str, body: ProviderPatch) -> Dict[str, Any]:
 
 
 @router.delete("/api/v2/model-hub/providers/{provider_id}")
-def delete_provider(provider_id: str) -> Dict[str, Any]:
+def delete_provider(provider_id: str, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    require_owner_admin(context)
     try:
         return get_service().delete_provider(provider_id)
     except ModelHubError as exc:
@@ -236,7 +250,8 @@ def delete_provider(provider_id: str) -> Dict[str, Any]:
 
 
 @router.post("/api/v2/model-hub/providers/{provider_id}/accounts", status_code=201)
-def create_account(provider_id: str, body: AccountCreate) -> Dict[str, Any]:
+def create_account(provider_id: str, body: AccountCreate, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    require_owner_admin(context)
     try:
         return get_service().create_account(provider_id, body.label,
                                             api_key=body.api_key)
@@ -252,7 +267,8 @@ def _credential_for(svc: ModelHubService, provider: Dict[str, Any]) -> Optional[
 
 
 @router.post("/api/v2/model-hub/providers/{provider_id}/test-connection")
-def test_connection(provider_id: str) -> Dict[str, Any]:
+def test_connection(provider_id: str, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    require_owner_admin(context)
     svc = get_service()
     try:
         provider = svc.get_provider(provider_id)
@@ -273,7 +289,8 @@ def test_connection(provider_id: str) -> Dict[str, Any]:
 
 
 @router.post("/api/v2/model-hub/providers/{provider_id}/discover-models")
-def discover(provider_id: str, persist: bool = True) -> Dict[str, Any]:
+def discover(provider_id: str, persist: bool = True, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    require_owner_admin(context)
     svc = get_service()
     try:
         provider = svc.get_provider(provider_id)
@@ -309,12 +326,14 @@ def discover(provider_id: str, persist: bool = True) -> Dict[str, Any]:
 
 
 @router.get("/api/v2/model-hub/providers/{provider_id}/models")
-def list_provider_models(provider_id: str) -> Dict[str, Any]:
+def list_provider_models(provider_id: str, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    require_owner_admin(context)
     return {"models": get_service().list_models(provider_id=provider_id)}
 
 
 @router.post("/api/v2/model-hub/providers/{provider_id}/models", status_code=201)
-def create_model(provider_id: str, body: ModelCreate) -> Dict[str, Any]:
+def create_model(provider_id: str, body: ModelCreate, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    require_owner_admin(context)
     try:
         return get_service().create_model(provider_id, **body.model_dump())
     except ModelHubError as exc:
@@ -322,7 +341,8 @@ def create_model(provider_id: str, body: ModelCreate) -> Dict[str, Any]:
 
 
 @router.patch("/api/v2/model-hub/models/{model_pk}")
-def patch_model(model_pk: str, body: ModelPatch) -> Dict[str, Any]:
+def patch_model(model_pk: str, body: ModelPatch, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    require_owner_admin(context)
     data = {k: v for k, v in body.model_dump().items() if v is not None}
     try:
         return get_service().update_model(model_pk, data)
@@ -331,7 +351,8 @@ def patch_model(model_pk: str, body: ModelPatch) -> Dict[str, Any]:
 
 
 @router.delete("/api/v2/model-hub/models/{model_pk}")
-def delete_model(model_pk: str) -> Dict[str, Any]:
+def delete_model(model_pk: str, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    require_owner_admin(context)
     try:
         return get_service().delete_model(model_pk)
     except ModelHubError as exc:
@@ -340,53 +361,57 @@ def delete_model(model_pk: str) -> Dict[str, Any]:
 
 @router.get("/api/v2/model-hub/models")
 def list_models(capability: Optional[str] = None,
-                q: Optional[str] = None) -> Dict[str, Any]:
+                q: Optional[str] = None, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    require_owner_admin(context)
     return {"models": get_service().list_models(capability=capability, q=q)}
 
 
 @router.get("/api/v2/model-hub/global-default")
-def get_global_default() -> Dict[str, Any]:
+def get_global_default(context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    require_owner_admin(context)
     return get_service().get_global_default()
 
 
 @router.put("/api/v2/model-hub/global-default")
-def put_global_default(body: GlobalDefaultPut) -> Dict[str, Any]:
+def put_global_default(body: GlobalDefaultPut, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    require_owner_admin(context)
     try:
         return get_service().set_global_default(body.model_pk)
     except ModelHubError as exc:
         raise _err(exc)
 
 
-def _space_bot_ids(space_id):
-    """realfix2-B：Space -> 员工集合；不存在 404。本路由无账号
-    上下文（main 套 _require_human，单主人本地口径与既有
-    per-agent 端点一致），只校验存在性。"""
-    if not space_id:
-        return None
-    from ..company_space import get_company_space_store
-    store = get_company_space_store()
-    if not store.get_space(space_id):
-        raise HTTPException(404, detail={"code": "company_or_space_not_found",
-                                          "message": "找不到该 Space"})
-    return {b["bot_id"] for b in store.bots_in_space(space_id)}
+def _space_bot_ids(context, space_id):
+    """realfix2-B Space 员工集合 + fullaudit-F3 归属校验（他人 Space 404）。"""
+    return space_bot_ids_owned(context, space_id)
 
 
 @router.get("/api/v2/model-bindings")
-def list_bindings(space_id: Optional[str] = Query(default=None, max_length=128)) -> Dict[str, Any]:
+def list_bindings(space_id: Optional[str] = Query(default=None, max_length=128),
+                  context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
     """员工模型绑定列表；?space_id= 只留该 Space 员工的绑定。
-    Provider/模型目录本身是全局实体，不按 Space 过滤。"""
-    bot_ids = _space_bot_ids(space_id)
+    Provider/模型目录本身是全局实体，不按 Space 过滤。成员仅自己员工。"""
+    bot_ids = _space_bot_ids(context, space_id)
+    own = own_bot_ids(context)
+    if own is not None:
+        bot_ids = own if bot_ids is None else (bot_ids & own)
     bindings = get_service().list_bindings(bot_ids)
     return {"bindings": bindings, "count": len(bindings), "space_id": space_id}
 
 
 @router.get("/api/v2/agents/{agent_id}/model-binding")
-def get_binding(agent_id: str) -> Dict[str, Any]:
+def get_binding(agent_id: str,
+                space_id: Optional[str] = Query(default=None, max_length=128),
+                context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    require_agent_read(context, agent_id, space_id)
     return {"binding": get_service().get_binding(agent_id)}
 
 
 @router.put("/api/v2/agents/{agent_id}/model-binding")
-def put_binding(agent_id: str, body: BindingPut) -> Dict[str, Any]:
+def put_binding(agent_id: str, body: BindingPut,
+                space_id: Optional[str] = Query(default=None, max_length=128),
+                context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    require_agent_admin(context, agent_id, space_id)
     try:
         return get_service().set_binding(agent_id, **body.model_dump())
     except ModelHubError as exc:
@@ -394,11 +419,15 @@ def put_binding(agent_id: str, body: BindingPut) -> Dict[str, Any]:
 
 
 @router.get("/api/v2/agents/{agent_id}/model-resolve")
-def resolve(agent_id: str, task_type: Optional[str] = None) -> Dict[str, Any]:
+def resolve(agent_id: str, task_type: Optional[str] = None,
+            space_id: Optional[str] = Query(default=None, max_length=128),
+            context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
     """无模型配置是正常空状态（新装/未连接模型），返回 200 空结果，
     不让页面每次打开员工详情都在 console 里报 400；绑定失效（模型被删/
     停用/缺凭证）仍是真错误，保留 400。service.resolve 语义不变
-    （runtime.provider_for_agent 靠 BindingInvalidError 判无模型）。"""
+    （runtime.provider_for_agent 靠 BindingInvalidError 判无模型）。
+    fullaudit-F3：成员仅可解析自己员工，带 Space 上下文须同 Space。"""
+    require_agent_read(context, agent_id, space_id)
     try:
         resolved = get_service().resolve(agent_id, task_type=task_type)
         resolved["resolved"] = True

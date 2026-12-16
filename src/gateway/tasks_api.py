@@ -156,6 +156,17 @@ def _require_visible(ledger, viewer: Any, task_id: str) -> Dict[str, Any]:
     return task
 
 
+def _require_visible_space(ledger, viewer: Any, task_id: str, space_id) -> Dict[str, Any]:
+    """fullaudit-F3：可见性 + Space 上下文双门；跨 Space 与不存在同形 404。"""
+    task = _require_visible(ledger, viewer, task_id)
+    if space_id and task.get("space_id") != space_id:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "task_not_found", "message": f"任务不存在：{task_id}"},
+        )
+    return task
+
+
 def _require_root(viewer: Any) -> None:
     from .ai_management import _as_viewer
 
@@ -311,10 +322,12 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
 
     @router.get("/{task_id}/steps")
     def list_steps(
-        task_id: str, viewer: Any = Depends(dependency)
+        task_id: str,
+        space_id: Optional[str] = Query(default=None, max_length=128),
+        viewer: Any = Depends(dependency),
     ) -> Dict[str, Any]:
         ledger = _ledger()
-        _require_visible(ledger, viewer, task_id)
+        _require_visible_space(ledger, viewer, task_id, space_id)
         steps = ledger.list_steps(task_id)
         return {"task_id": task_id, "count": len(steps), "steps": steps}
 
@@ -322,10 +335,11 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     def list_runs(
         task_id: str,
         limit: int = Query(default=50, ge=1, le=200),
+        space_id: Optional[str] = Query(default=None, max_length=128),
         viewer: Any = Depends(dependency),
     ) -> Dict[str, Any]:
         ledger = _ledger()
-        _require_visible(ledger, viewer, task_id)
+        _require_visible_space(ledger, viewer, task_id, space_id)
         runs = ledger.list_runs(task_id, limit=limit)
         return {"task_id": task_id, "count": len(runs), "runs": runs}
 
@@ -335,6 +349,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     def retry_task_endpoint(
         task_id: str,
         req: Optional[RetryRequest] = Body(default=None),
+        space_id: Optional[str] = Query(default=None, max_length=128),
         viewer: Any = Depends(dependency),
     ) -> Dict[str, Any]:
         """失败重试：委托 ``AIStateManager.retry_task``，不另造执行路径。"""
@@ -342,7 +357,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
 
         body = req or RetryRequest()
         ledger = _ledger()
-        task = _require_visible(ledger, viewer, task_id)
+        task = _require_visible_space(ledger, viewer, task_id, space_id)
         real = _as_viewer(viewer)
         if task.get("human_hold"):
             raise HTTPException(
@@ -416,6 +431,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     def takeover_task(
         task_id: str,
         req: Optional[TakeoverRequest] = Body(default=None),
+        space_id: Optional[str] = Query(default=None, max_length=128),
         viewer: Any = Depends(dependency),
     ) -> Dict[str, Any]:
         """人工接管：转给人类操作员，状态落"待执行"，不伪造执行。"""
@@ -429,7 +445,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 detail={"code": "principal_required", "message": "人工接管需要操作员身份"},
             )
         ledger = _ledger()
-        _require_visible(ledger, viewer, task_id)
+        _require_visible_space(ledger, viewer, task_id, space_id)
         try:
             task = ledger.takeover(
                 task_id, principal=real.principal, reason=body.reason or ""
@@ -444,13 +460,14 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     def create_subtask_endpoint(
         task_id: str,
         req: CreateSubtaskRequest,
+        space_id: Optional[str] = Query(default=None, max_length=128),
         viewer: Any = Depends(dependency),
     ) -> Dict[str, Any]:
         """手动给任务拆一个子任务（挂父任务下、带七态；与 goal 投影步骤同一张表）。"""
         from .ai_management import _as_viewer
 
         ledger = _ledger()
-        _require_visible(ledger, viewer, task_id)
+        _require_visible_space(ledger, viewer, task_id, space_id)
         real = _as_viewer(viewer)
         try:
             step = ledger.create_subtask(
@@ -472,13 +489,14 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         task_id: str,
         step_key: str,
         req: UpdateSubtaskRequest,
+        space_id: Optional[str] = Query(default=None, max_length=128),
         viewer: Any = Depends(dependency),
     ) -> Dict[str, Any]:
         """改一个子任务：改名 / 改状态 / 改负责人。"""
         from .ai_management import _as_viewer
 
         ledger = _ledger()
-        _require_visible(ledger, viewer, task_id)
+        _require_visible_space(ledger, viewer, task_id, space_id)
         real = _as_viewer(viewer)
         try:
             step = ledger.update_subtask(
@@ -500,13 +518,14 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     def delete_subtask_endpoint(
         task_id: str,
         step_key: str,
+        space_id: Optional[str] = Query(default=None, max_length=128),
         viewer: Any = Depends(dependency),
     ) -> Dict[str, Any]:
         """删一个子任务（删前记一条执行记录，可追溯）。"""
         from .ai_management import _as_viewer
 
         ledger = _ledger()
-        _require_visible(ledger, viewer, task_id)
+        _require_visible_space(ledger, viewer, task_id, space_id)
         real = _as_viewer(viewer)
         if not ledger.delete_subtask(
             task_id, step_key, actor=real.principal if real is not None else ""
@@ -522,6 +541,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     @router.post("/batch")
     def batch_tasks(
         req: BatchTasksRequest,
+        space_id: Optional[str] = Query(default=None, max_length=128),
         viewer: Any = Depends(dependency),
     ) -> Dict[str, Any]:
         """批量操作一批任务：批量改状态 / 批量派活 / 批量删除 / 批量移桶。
@@ -561,6 +581,8 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         goal_sourced_deleted = False
         for task_id in dict.fromkeys(str(item) for item in req.task_ids):
             task = _visible_task_or_none(ledger, viewer, task_id)
+            if task is not None and space_id and task.get("space_id") != space_id:
+                task = None  # 跨 Space 批量项按 not_found 计（同形）
             if task is None:
                 results.append({"task_id": task_id, "status": "not_found"})
                 continue

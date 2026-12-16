@@ -47,6 +47,14 @@ def client(tmp_path):
     model_hub_api._service = svc
     app = FastAPI()
     app.include_router(model_hub_api.router)
+    # fullaudit-F3: 端点带账号门控，裸路由测试注入根账号上下文
+    # （等价零账号本地会话）。
+    from src.gateway.account_context import (AccountContext,
+                                             _standalone_node,
+                                             require_account_principal)
+    app.dependency_overrides[require_account_principal] = lambda: AccountContext(
+        principal="alice", node=_standalone_node("alice"),
+        subtree=("alice",), standalone=True)
     yield TestClient(app)
     model_hub_api._service = None
     svc.close()

@@ -1634,12 +1634,47 @@ def _enforce_usage_caps(req: "ChatRequest", principal: str) -> None:
             logger.info("owner monthly cap warning: %s", gate.get("warning"))
 
 
+def _assert_chat_space(principal: str, session_id, space_id) -> None:
+    """fullaudit-F3：带 Space 上下文的聊天/会话操作，目标会话员工
+    不在该 Space（或 Space 不属于调用者）一律中性 404。无 space_id
+    沿用旧口径（账号归属仍是第一道门）。"""
+    if not space_id:
+        return
+    from ..company_space import get_company_space_store
+    from ..kernels.identity import get_identity_manager
+    try:
+        owners = list(get_identity_manager().subtree_principals(principal)) or [principal]
+    except Exception:
+        owners = [principal]
+    if principal not in owners:
+        owners = [principal, *owners]
+    store = get_company_space_store()
+    if not store.get_space(space_id, owners):
+        raise _neutral_not_found()
+    bot_id = _workbench_bot_id(session_id)
+    if bot_id:
+        binding = store.bot_binding(bot_id)
+        if not binding or binding.get("space_id") != space_id:
+            raise _neutral_not_found()
+        return
+    conv = get_conversation_store()
+    try:
+        conv.backfill_chat_session_space_ids()
+    except Exception:
+        pass
+    row = conv.get_chat_session(str(session_id or "default"), principal)
+    if row is None or row.get("space_id") != space_id:
+        raise _neutral_not_found()
+
+
 @router.post("/chat", response_model=ChatResponse)
 def chat(
     req: ChatRequest,
     principal: str = Depends(require_human_principal),
     idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
+    space_id: Optional[str] = Query(default=None, max_length=128),
 ) -> ChatResponse:
+    _assert_chat_space(principal, req.session_id, space_id)
     # 去重必须在任何生成/计费之前：连点两次或网络重发只执行一次。
     dedup_key, dedup_ttl = _dedup_token(principal, req, idempotency_key)
     dedup_entry, cached = _dedup_claim(dedup_key, dedup_ttl)
@@ -1849,7 +1884,9 @@ class ChatPresaveRetractRequest(BaseModel):
 def chat_presave(
     req: ChatPresaveRequest,
     principal: str = Depends(require_human_principal),
+    space_id: Optional[str] = Query(default=None, max_length=128),
 ) -> Dict[str, object]:
+    _assert_chat_space(principal, req.session_id, space_id)
     """发送时即时保存 user turn（Wave 3 P1(b)，Hughes 2026-12-09 12:39
     第 2 条原文验收：“用户发送消息后立即保存”）。
 
@@ -1926,7 +1963,9 @@ def chat_stream(
     req: ChatRequest,
     principal: str = Depends(require_human_principal),
     idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
+    space_id: Optional[str] = Query(default=None, max_length=128),
 ) -> StreamingResponse:
+    _assert_chat_space(principal, req.session_id, space_id)
     """流式对话（Server-Sent Events）。
 
     每个事件一行 ``data: {json}``：
@@ -2581,6 +2620,7 @@ def search_sessions(
     q: str = Query(..., min_length=1, max_length=200, description="搜索词（中文子串可直接搜）"),
     limit: int = Query(20, ge=1, le=200, description="本页结果数"),
     offset: int = Query(0, ge=0, description="跳过多少条结果"),
+    space_id: Optional[str] = Query(default=None, max_length=128),
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, object]:
     """在当前账号可读的会话历史里全文搜索。
@@ -2593,7 +2633,27 @@ def search_sessions(
 
     根账号合并子树搜索；每条结果的 ``account`` 标出它属于哪个账号。
     """
-    result = _search_in_scope(context, q, limit, offset)
+    if space_id:
+        # fullaudit-F3：搜索结果只留该 Space 会话（此前参数被忽略，
+        # 乙公司对话 snippet 会泄入甲上下文）。
+        from .space_guard import space_bot_ids_owned
+        bot_ids = space_bot_ids_owned(context, space_id)
+        allowed = {f"workbench-{b}" for b in bot_ids}
+        conv = get_conversation_store()
+        try:
+            conv.backfill_chat_session_space_ids()
+        except Exception:
+            pass
+        allowed |= {row["bare_session_id"]
+                    for row in conv.list_chat_sessions(space_id=space_id)}
+        result = _search_in_scope(context, q, 200, 0)
+        kept = [r for r in result.get("results") or []
+                if str(r.get("session_id")) in allowed]
+        result["results"] = kept[offset:offset + limit]
+        result["count"] = len(result["results"])
+        result["space_id"] = space_id
+    else:
+        result = _search_in_scope(context, q, limit, offset)
     result["query"] = q
     return result
 
@@ -2601,9 +2661,11 @@ def search_sessions(
 @router.delete("/chat/sessions/{session_id}")
 def chat_delete_session(
     session_id: str,
+    space_id: Optional[str] = Query(default=None, max_length=128),
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, object]:
     """删除**自己的**会话（清空历史 + 移除实例）；别人的会话按不存在处理（404）。"""
+    _assert_chat_space(context.principal, session_id, space_id)
     if not delete_session(session_id, context.principal):
         raise _neutral_not_found()
     return {"session_id": session_id, "deleted": True}
@@ -2617,8 +2679,10 @@ class RenameSessionRequest(BaseModel):
 def chat_rename_session(
     session_id: str,
     body: RenameSessionRequest,
+    space_id: Optional[str] = Query(default=None, max_length=128),
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, object]:
+    _assert_chat_space(context.principal, session_id, space_id)
     """给**自己的**会话改名（只改展示标题，不动历史）。
 
     别人的会话与不存在的会话一律按不存在处理（404），不创建空会话。
