@@ -3609,6 +3609,12 @@ def get_app() -> FastAPI:
 
     app.include_router(model_hub_router, dependencies=[Depends(_require_human)])
 
+    # 权限中心（D 线第 3 步）：Permission Profile/Approval Policy 实体、双轴
+    # evaluate、聊天审批卡。保留边界始终须 Hughes 审批。
+    from .permission_center_api import router as permission_center_router
+
+    app.include_router(permission_center_router, dependencies=[Depends(_require_human)])
+
     # 工作流编排与人工审批：复用 ai_management 的 _goal_viewer 作为可见范围口径。
     # 工作流走 /v1/workflow（单数），避免与上面 ai_management 的
     # /v1/workflows/{goal_id} 抢占同一路径段。

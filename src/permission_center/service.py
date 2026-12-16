@@ -1,0 +1,728 @@
+"""权限中心业务层（D 线第 3 步，SPEC §3）。
+
+双轴：Permission（能不能执行，八大类逐项）与 Approval（执行前是否
+请示，独立策略）分开配置、evaluate 同时返回两轴结果。
+保留边界 payment/purchase/contract/spending/credential 始终须批、
+审批人只能是 Hughes，auto_all（全部开放）与逐项 rules 都不能放宽。
+一键全部开放只授予当前可用能力（unconnected 不计入、不伪装），
+须确认范围后生效，可即时撤销/暂停，全部变更写审计并镜像 RBAC。
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime, timedelta, timezone
+from typing import Any, Callable, Dict, List, Optional
+
+from .store import PermissionCenterStore, utc_now_iso
+
+# 八大类与逐项动作（SPEC §3.1）
+CATEGORIES: Dict[str, List[str]] = {
+    "filesystem": ["read", "create", "edit", "move", "delete",
+                   "scoped_dirs", "workspace_wide"],
+    "computer_terminal": ["exec_command", "run_script", "install_software",
+                          "process_manage", "dev_env", "computer_control"],
+    "browser_network": ["browse", "search", "download", "upload",
+                        "login_authorized", "interact", "scoped_network"],
+    "development": ["git", "code_edit", "build", "test", "publish", "deploy"],
+    "external_mcp": ["connect_tool", "call_tool", "manage_tool_config",
+                     "use_authorized_account"],
+    "agent_collaboration": ["call_agent", "dispatch_task", "receive_task",
+                            "share_files", "share_results", "manage_department"],
+    "communication": ["read_email", "draft_email", "send_email",
+                      "read_message", "send_message", "use_channel"],
+    "data_management": ["read", "modify", "export", "delete",
+                        "manage_scoped_dirs"],
+}
+
+CATEGORY_LABELS = {
+    "filesystem": "文件系统",
+    "computer_terminal": "电脑与终端",
+    "browser_network": "浏览器与网络",
+    "development": "开发工具",
+    "external_mcp": "MCP 与外部应用",
+    "agent_collaboration": "Agent 协作",
+    "communication": "邮件与消息",
+    "data_management": "数据管理",
+}
+
+READONLY_ACTIONS = {"read", "browse", "search", "scoped_dirs", "read_email",
+                    "read_message", "receive_task", "scoped_network"}
+
+# 保留边界：始终须 Hughes 审批（SPEC §3.3 / 总纲 §6.2 §16）
+RESERVED_OPERATIONS = {"payment", "purchase", "contract", "spending", "credential"}
+RESERVED_ALIASES = {
+    "pay": "payment", "付款": "payment", "支付": "payment",
+    "buy": "purchase", "购买": "purchase",
+    "合同": "contract", "支出": "spending", "花费": "spending",
+    "api_key": "credential", "apikey": "credential", "凭证": "credential",
+    "密钥": "credential",
+}
+
+RISKY_OPERATIONS = {"delete", "deploy", "publish", "send_email", "send_message",
+                    "exec_command", "install_software", "export", "upload"}
+
+APPROVAL_MODES = ("ask_all", "ask_risky", "auto_all")
+PERMISSION_MODES = ("inherit_global", "all_open", "readonly", "custom", "template")
+
+
+class PermissionCenterError(Exception):
+    code = "permission_center_error"
+
+    def to_envelope(self) -> Dict[str, Any]:
+        return {"error": {"code": self.code, "message": str(self)}}
+
+
+class ValidationError(PermissionCenterError):
+    code = "validation_error"
+
+
+class NotFoundError(PermissionCenterError):
+    code = "not_found"
+
+
+class ConflictError(PermissionCenterError):
+    code = "conflict"
+
+
+class ConfirmationRequiredError(PermissionCenterError):
+    code = "confirmation_required"
+
+
+def _uuid() -> str:
+    return str(uuid.uuid4())
+
+
+def normalize_operation(operation_type: Optional[str]) -> str:
+    op = str(operation_type or "general").strip().lower()
+    return RESERVED_ALIASES.get(op, op)
+
+
+def empty_grants() -> Dict[str, Dict[str, str]]:
+    return {cat: {act: "denied" for act in acts} for cat, acts in CATEGORIES.items()}
+
+
+def validate_grants(grants: Any) -> Dict[str, Dict[str, str]]:
+    """校验并补全 grants：未知类别/动作拒绝，缺项补 denied。"""
+    if grants is None:
+        return empty_grants()
+    if not isinstance(grants, dict):
+        raise ValidationError("grants 必须是对象")
+    out = empty_grants()
+    for cat, acts in grants.items():
+        if cat not in CATEGORIES:
+            raise ValidationError(f"未知权限类别: {cat}")
+        if not isinstance(acts, dict):
+            raise ValidationError(f"类别 {cat} 的 grants 必须是对象")
+        for act, state in acts.items():
+            if act not in CATEGORIES[cat]:
+                raise ValidationError(f"类别 {cat} 未知动作: {act}")
+            if state not in ("granted", "denied"):
+                raise ValidationError(f"权限状态只能 granted|denied: {state}")
+            out[cat][act] = state
+    return out
+
+
+def validate_rules(rules: Any) -> Dict[str, str]:
+    if rules is None:
+        return {}
+    if not isinstance(rules, dict):
+        raise ValidationError("rules 必须是对象")
+    out: Dict[str, str] = {}
+    for op, decision in rules.items():
+        if decision not in ("auto", "ask", "deny"):
+            raise ValidationError(f"审批规则只能 auto|ask|deny: {decision}")
+        nop = normalize_operation(op)
+        if nop in RESERVED_OPERATIONS and decision == "auto":
+            raise ValidationError(
+                f"保留边界 {nop} 不可设为免批（付款/购买/合同/支出/API Key 始终须 Hughes 审批）")
+        out[nop] = decision
+    return out
+
+
+class PermissionCenterService:
+    def __init__(self, store: Optional[PermissionCenterStore] = None,
+                 availability: Optional[Dict[str, bool]] = None,
+                 rbac_manager: Any = None,
+                 push_notifier: Optional[Callable[[Dict[str, Any]], None]] = None,
+                 ) -> None:
+        self.store = store or PermissionCenterStore()
+        # 类别可用性：工具未接入 = unconnected。默认全部可用，
+        # 部署侧可按实际连接情况注入（如无 MCP 时 external_mcp=False）。
+        self.availability = {cat: True for cat in CATEGORIES}
+        if availability:
+            for cat, ok in availability.items():
+                if cat in self.availability:
+                    self.availability[cat] = bool(ok)
+        self._rbac = rbac_manager
+        self._push_notifier = push_notifier
+
+    # -- helpers ------------------------------------------------------------
+    def _audit(self, actor: str, agent_id: Optional[str], kind: str,
+               detail: Dict[str, Any]) -> None:
+        self.store.append_audit(_uuid(), actor, agent_id, kind, detail)
+
+    def _grants_with_state(self, grants: Dict[str, Dict[str, str]]
+                           ) -> Dict[str, Dict[str, str]]:
+        """叠加 unconnected：不可用类别整类显示 unconnected，不伪装授权。"""
+        out: Dict[str, Dict[str, str]] = {}
+        for cat, acts in grants.items():
+            if not self.availability.get(cat, True):
+                out[cat] = {act: "unconnected" for act in acts}
+            else:
+                out[cat] = dict(acts)
+        return out
+
+    def _count_granted(self, grants: Dict[str, Dict[str, str]]) -> Dict[str, int]:
+        granted = available = total = 0
+        for cat, acts in grants.items():
+            for state in acts.values():
+                total += 1
+                if self.availability.get(cat, True):
+                    available += 1
+                    if state == "granted":
+                        granted += 1
+        return {"granted": granted, "available": available, "total": total}
+
+    def _all_open_grants(self) -> Dict[str, Dict[str, str]]:
+        return {cat: {act: ("granted" if self.availability.get(cat, True)
+                            else "denied") for act in acts}
+                for cat, acts in CATEGORIES.items()}
+
+    def _readonly_grants(self) -> Dict[str, Dict[str, str]]:
+        return {cat: {act: ("granted" if act in READONLY_ACTIONS
+                            and self.availability.get(cat, True) else "denied")
+                      for act in acts}
+                for cat, acts in CATEGORIES.items()}
+
+    def _mirror_rbac(self, agent_id: str, grants: Dict[str, Dict[str, str]]) -> None:
+        """把逐项授权镜像到现有 RBAC（user 直接权限），供旧路径 check_access。"""
+        try:
+            from src.security.rbac import Permission, PermissionAction, ResourceType
+            mgr = self._rbac
+            if mgr is None:
+                from src.security.rbac import get_rbac_manager
+                mgr = get_rbac_manager()
+            mgr.revoke_permissions_from_user(agent_id)
+            perms = []
+            for cat, acts in grants.items():
+                if not self.availability.get(cat, True):
+                    continue
+                for act, state in acts.items():
+                    if state == "granted":
+                        perms.append(Permission(
+                            resource_type=ResourceType.TOOL,
+                            action=PermissionAction.EXECUTE,
+                            target=f"{cat}:{act}"))
+            if perms:
+                mgr.assign_permissions_to_user(agent_id, perms)
+        except Exception:
+            # RBAC 镜像失败不阻断权限中心本身，但记审计如实暴露
+            self._audit("system", agent_id, "rbac_mirror_failed", {})
+
+    # -- profiles / policies CRUD --------------------------------------------
+    def create_profile(self, name: str, grants: Any = None,
+                       description: str = "", is_template: bool = True,
+                       actor: str = "hughes") -> Dict[str, Any]:
+        if not str(name or "").strip():
+            raise ValidationError("name 必填")
+        now = utc_now_iso()
+        row = self.store.upsert_profile({
+            "profile_id": _uuid(), "name": name.strip(),
+            "description": description, "grants": validate_grants(grants),
+            "is_template": is_template, "created_at": now, "updated_at": now})
+        self._audit(actor, None, "profile_created",
+                    {"profile_id": row["profile_id"], "name": row["name"]})
+        return self._profile_view(row)
+
+    def update_profile(self, profile_id: str, name: Optional[str] = None,
+                       grants: Any = None, description: Optional[str] = None,
+                       actor: str = "hughes") -> Dict[str, Any]:
+        row = self.store.get_profile(profile_id)
+        if not row:
+            raise NotFoundError(f"permission profile 不存在: {profile_id}")
+        if name is not None:
+            row["name"] = name
+        if grants is not None:
+            row["grants"] = validate_grants(grants)
+        if description is not None:
+            row["description"] = description
+        row["updated_at"] = utc_now_iso()
+        row = self.store.upsert_profile(row)
+        self._audit(actor, None, "profile_updated", {"profile_id": profile_id})
+        return self._profile_view(row)
+
+    def _profile_view(self, row: Dict[str, Any]) -> Dict[str, Any]:
+        view = dict(row)
+        view["grants"] = self._grants_with_state(row["grants"])
+        view["counts"] = self._count_granted(row["grants"])
+        return view
+
+    def list_profiles(self) -> List[Dict[str, Any]]:
+        return [self._profile_view(r) for r in self.store.list_profiles()]
+
+    def delete_profile(self, profile_id: str, actor: str = "hughes") -> bool:
+        if not self.store.delete_profile(profile_id):
+            raise NotFoundError(f"permission profile 不存在: {profile_id}")
+        self._audit(actor, None, "profile_deleted", {"profile_id": profile_id})
+        return True
+
+    def create_policy(self, name: str, mode: str = "ask_risky",
+                      rules: Any = None, description: str = "",
+                      actor: str = "hughes") -> Dict[str, Any]:
+        if mode not in APPROVAL_MODES:
+            raise ValidationError(f"approval mode 只能 {APPROVAL_MODES}")
+        if not str(name or "").strip():
+            raise ValidationError("name 必填")
+        now = utc_now_iso()
+        row = self.store.upsert_policy({
+            "policy_id": _uuid(), "name": name.strip(), "description": description,
+            "mode": mode, "rules": validate_rules(rules),
+            "created_at": now, "updated_at": now})
+        self._audit(actor, None, "approval_policy_created",
+                    {"policy_id": row["policy_id"], "mode": mode})
+        return self._policy_view(row)
+
+    def update_policy(self, policy_id: str, name: Optional[str] = None,
+                      mode: Optional[str] = None, rules: Any = None,
+                      description: Optional[str] = None,
+                      actor: str = "hughes") -> Dict[str, Any]:
+        row = self.store.get_policy(policy_id)
+        if not row:
+            raise NotFoundError(f"approval policy 不存在: {policy_id}")
+        if mode is not None:
+            if mode not in APPROVAL_MODES:
+                raise ValidationError(f"approval mode 只能 {APPROVAL_MODES}")
+            row["mode"] = mode
+        if rules is not None:
+            row["rules"] = validate_rules(rules)
+        if name is not None:
+            row["name"] = name
+        if description is not None:
+            row["description"] = description
+        row["updated_at"] = utc_now_iso()
+        row = self.store.upsert_policy(row)
+        self._audit(actor, None, "approval_policy_updated", {"policy_id": policy_id})
+        return self._policy_view(row)
+
+    @staticmethod
+    def _policy_view(row: Dict[str, Any]) -> Dict[str, Any]:
+        view = dict(row)
+        view["reserved_operations"] = sorted(RESERVED_OPERATIONS)
+        view["reserved_note"] = "付款/购买/合同/支出/API Key 始终须 Hughes 审批，不随全部开放取消"
+        return view
+
+    def list_policies(self) -> List[Dict[str, Any]]:
+        return [self._policy_view(r) for r in self.store.list_policies()]
+
+    def delete_policy(self, policy_id: str, actor: str = "hughes") -> bool:
+        if not self.store.delete_policy(policy_id):
+            raise NotFoundError(f"approval policy 不存在: {policy_id}")
+        self._audit(actor, None, "approval_policy_deleted", {"policy_id": policy_id})
+        return True
+
+    # -- global defaults ------------------------------------------------------
+    def get_global_default(self) -> Dict[str, Any]:
+        g = self.store.get_global_default()
+        grants = validate_grants(g.get("permission_grants") or None)
+        return {
+            "permission_grants": self._grants_with_state(grants),
+            "approval_mode": g.get("approval_mode", "ask_risky"),
+            "approval_rules": g.get("approval_rules", {}),
+            "counts": self._count_granted(grants),
+            "reserved_operations": sorted(RESERVED_OPERATIONS),
+        }
+
+    def set_global_default(self, grants: Any = None,
+                           approval_mode: Optional[str] = None,
+                           approval_rules: Any = None,
+                           actor: str = "hughes") -> Dict[str, Any]:
+        cur = self.store.get_global_default()
+        new_grants = (validate_grants(grants) if grants is not None
+                      else validate_grants(cur.get("permission_grants") or None))
+        mode = approval_mode or cur.get("approval_mode", "ask_risky")
+        if mode not in APPROVAL_MODES:
+            raise ValidationError(f"approval mode 只能 {APPROVAL_MODES}")
+        rules = (validate_rules(approval_rules) if approval_rules is not None
+                 else cur.get("approval_rules", {}))
+        self.store.set_global_default(new_grants, mode, rules)
+        self._audit(actor, None, "global_default_updated",
+                    {"approval_mode": mode,
+                     "counts": self._count_granted(new_grants)})
+        return self.get_global_default()
+
+    # -- agent permission -------------------------------------------------------
+    def _resolve_grants(self, binding: Optional[Dict[str, Any]]
+                        ) -> Dict[str, Dict[str, str]]:
+        if binding is None or binding["mode"] == "inherit_global":
+            g = self.store.get_global_default()
+            return validate_grants(g.get("permission_grants") or None)
+        if binding["mode"] == "all_open":
+            return self._all_open_grants()
+        if binding["mode"] == "readonly":
+            return self._readonly_grants()
+        if binding["mode"] == "template" and binding.get("profile_id"):
+            profile = self.store.get_profile(binding["profile_id"])
+            if profile:
+                base = validate_grants(profile["grants"])
+                # 模板后逐项微调：binding.grants 覆盖模板
+                for cat, acts in (binding.get("grants") or {}).items():
+                    if cat in base and isinstance(acts, dict):
+                        for act, state in acts.items():
+                            if act in base[cat] and state in ("granted", "denied"):
+                                base[cat][act] = state
+                return base
+        return validate_grants(binding.get("grants") or None)
+
+    def get_agent_permission(self, agent_id: str) -> Dict[str, Any]:
+        binding = self.store.get_agent_permission(agent_id)
+        grants = self._resolve_grants(binding)
+        expired = bool(binding and binding.get("expires_at")
+                       and binding["expires_at"] < utc_now_iso())
+        return {
+            "agent_id": agent_id,
+            "mode": binding["mode"] if binding else "inherit_global",
+            "profile_id": binding.get("profile_id") if binding else None,
+            "grants": self._grants_with_state(grants),
+            "counts": self._count_granted(grants),
+            "paused": bool(binding and binding.get("paused")),
+            "granted_by": binding.get("granted_by") if binding else None,
+            "granted_at": binding.get("granted_at") if binding else None,
+            "expires_at": binding.get("expires_at") if binding else None,
+            "expired": expired,
+            "scope_summary": binding.get("scope_summary", "") if binding else "",
+            "categories": {cat: {"label": CATEGORY_LABELS[cat], "actions": acts,
+                                 "available": self.availability.get(cat, True)}
+                           for cat, acts in CATEGORIES.items()},
+        }
+
+    def set_agent_permission(self, agent_id: str, mode: str,
+                             profile_id: Optional[str] = None,
+                             grants: Any = None,
+                             expires_at: Optional[str] = None,
+                             actor: str = "hughes") -> Dict[str, Any]:
+        if mode not in PERMISSION_MODES:
+            raise ValidationError(f"permission mode 只能 {PERMISSION_MODES}")
+        if mode == "template":
+            if not profile_id or not self.store.get_profile(profile_id):
+                raise ValidationError("template 模式须提供存在的 profile_id")
+        cur = self.store.get_agent_permission(agent_id)
+        row = {
+            "agent_id": agent_id, "mode": mode, "profile_id": profile_id,
+            "grants": validate_grants(grants) if grants is not None else {},
+            "paused": bool(cur and cur.get("paused")),
+            "granted_by": actor, "granted_at": utc_now_iso(),
+            "expires_at": expires_at,
+            "scope_summary": self._scope_summary(mode),
+            "updated_at": utc_now_iso(),
+        }
+        self.store.upsert_agent_permission(row)
+        resolved = self._resolve_grants(row)
+        self._mirror_rbac(agent_id, resolved)
+        self._audit(actor, agent_id, "permission_set",
+                    {"mode": mode, "profile_id": profile_id,
+                     "counts": self._count_granted(resolved)})
+        return self.get_agent_permission(agent_id)
+
+    def _scope_summary(self, mode: str) -> str:
+        counts = self._count_granted(self._all_open_grants())
+        if mode == "all_open":
+            return (f"开放该员工全部可用权限（{counts['available']} 项可用，"
+                    f"未连接能力不计入）；保留边界付款/购买/合同/支出/API Key "
+                    f"仍须 Hughes 审批；可随时暂停/撤销")
+        return f"权限模式 {mode}"
+
+    def grant_all(self, agent_id: str, confirm: bool = False,
+                  expires_at: Optional[str] = None,
+                  actor: str = "hughes") -> Dict[str, Any]:
+        """一键全部开放：未确认只返回范围预览，不生效。"""
+        grants = self._all_open_grants()
+        counts = self._count_granted(grants)
+        preview = {
+            "agent_id": agent_id,
+            "scope_summary": self._scope_summary("all_open"),
+            "counts": counts,
+            "unconnected_categories": [c for c in CATEGORIES
+                                       if not self.availability.get(c, True)],
+            "reserved_operations": sorted(RESERVED_OPERATIONS),
+            "requires_confirmation": not confirm,
+        }
+        if not confirm:
+            return preview
+        result = self.set_agent_permission(
+            agent_id, "all_open", expires_at=expires_at, actor=actor)
+        self._audit(actor, agent_id, "permission_grant_all", {"counts": counts})
+        result["grant_all"] = preview
+        return result
+
+    def revoke_all(self, agent_id: str, actor: str = "hughes") -> Dict[str, Any]:
+        cur = self.store.get_agent_permission(agent_id)
+        row = {
+            "agent_id": agent_id, "mode": "custom", "profile_id": None,
+            "grants": empty_grants(),
+            "paused": bool(cur and cur.get("paused")),
+            "granted_by": actor, "granted_at": utc_now_iso(),
+            "expires_at": None, "scope_summary": "已撤销全部权限",
+            "updated_at": utc_now_iso(),
+        }
+        self.store.upsert_agent_permission(row)
+        self._mirror_rbac(agent_id, empty_grants())
+        self._audit(actor, agent_id, "permission_revoke_all", {})
+        return self.get_agent_permission(agent_id)
+
+    def set_paused(self, agent_id: str, paused: bool,
+                   actor: str = "hughes") -> Dict[str, Any]:
+        cur = self.store.get_agent_permission(agent_id)
+        if cur is None:
+            cur = {"agent_id": agent_id, "mode": "inherit_global",
+                   "profile_id": None, "grants": {}, "paused": False,
+                   "granted_by": None, "granted_at": None, "expires_at": None,
+                   "scope_summary": "", "updated_at": utc_now_iso()}
+        cur["paused"] = paused
+        cur["updated_at"] = utc_now_iso()
+        self.store.upsert_agent_permission(cur)
+        self._audit(actor, agent_id,
+                    "agent_paused" if paused else "agent_resumed", {})
+        return self.get_agent_permission(agent_id)
+
+    # -- agent approval ---------------------------------------------------------
+    def _resolve_approval(self, agent_id: str) -> Dict[str, Any]:
+        binding = self.store.get_agent_approval(agent_id)
+        if binding is None or binding["mode"] == "inherit_global":
+            g = self.store.get_global_default()
+            return {"mode": g.get("approval_mode", "ask_risky"),
+                    "rules": g.get("approval_rules", {}),
+                    "source": "global_default", "policy_id": None}
+        if binding["mode"] == "policy" and binding.get("policy_id"):
+            policy = self.store.get_policy(binding["policy_id"])
+            if policy:
+                return {"mode": policy["mode"], "rules": policy["rules"],
+                        "source": "policy", "policy_id": policy["policy_id"]}
+        return {"mode": binding.get("policy_mode") or "ask_risky",
+                "rules": binding.get("rules", {}),
+                "source": "custom", "policy_id": None}
+
+    def get_agent_approval(self, agent_id: str) -> Dict[str, Any]:
+        resolved = self._resolve_approval(agent_id)
+        binding = self.store.get_agent_approval(agent_id)
+        return {
+            "agent_id": agent_id,
+            "binding_mode": binding["mode"] if binding else "inherit_global",
+            "policy_id": resolved["policy_id"],
+            "mode": resolved["mode"],
+            "rules": resolved["rules"],
+            "source": resolved["source"],
+            "reserved_operations": sorted(RESERVED_OPERATIONS),
+            "reserved_note": "付款/购买/合同/支出/API Key 始终须 Hughes 审批，"
+                             "全部开放（auto_all）不取消保留边界",
+        }
+
+    def set_agent_approval(self, agent_id: str, mode: Optional[str] = None,
+                           policy_id: Optional[str] = None,
+                           rules: Any = None,
+                           actor: str = "hughes") -> Dict[str, Any]:
+        if policy_id:
+            if not self.store.get_policy(policy_id):
+                raise ValidationError(f"approval policy 不存在: {policy_id}")
+            row = {"agent_id": agent_id, "mode": "policy", "policy_id": policy_id,
+                   "policy_mode": None, "rules": {},
+                   "granted_by": actor, "granted_at": utc_now_iso(),
+                   "updated_at": utc_now_iso()}
+        elif mode == "inherit_global":
+            row = {"agent_id": agent_id, "mode": "inherit_global",
+                   "policy_id": None, "policy_mode": None, "rules": {},
+                   "granted_by": actor, "granted_at": utc_now_iso(),
+                   "updated_at": utc_now_iso()}
+        else:
+            if mode not in APPROVAL_MODES:
+                raise ValidationError(f"approval mode 只能 {APPROVAL_MODES}")
+            row = {"agent_id": agent_id, "mode": "custom", "policy_id": None,
+                   "policy_mode": mode, "rules": validate_rules(rules),
+                   "granted_by": actor, "granted_at": utc_now_iso(),
+                   "updated_at": utc_now_iso()}
+        self.store.upsert_agent_approval(row)
+        self._audit(actor, agent_id, "approval_policy_set",
+                    {"binding_mode": row["mode"], "policy_id": policy_id,
+                     "mode": mode})
+        return self.get_agent_approval(agent_id)
+
+    # -- evaluate (runtime gate) --------------------------------------------------
+    def evaluate(self, agent_id: str, category: str, action: str,
+                 operation_type: Optional[str] = None,
+                 resource: Optional[str] = None,
+                 create_request: bool = False,
+                 session_id: Optional[str] = None,
+                 title: Optional[str] = None,
+                 actor: str = "runtime") -> Dict[str, Any]:
+        """执行前双轴评估。Runtime 在工具执行前调用，真实拦截/放行。"""
+        if category not in CATEGORIES:
+            raise ValidationError(f"未知权限类别: {category}")
+        if action not in CATEGORIES[category]:
+            raise ValidationError(f"类别 {category} 未知动作: {action}")
+        op = normalize_operation(operation_type or action)
+        reserved = op in RESERVED_OPERATIONS
+        binding = self.store.get_agent_permission(agent_id)
+        paused = bool(binding and binding.get("paused"))
+        expired = bool(binding and binding.get("expires_at")
+                       and binding["expires_at"] < utc_now_iso())
+        grants = self._resolve_grants(binding)
+
+        if not self.availability.get(category, True):
+            capability_state = "unconnected"
+            allowed = False
+            reason = f"{CATEGORY_LABELS[category]} 未连接，能力不可用"
+        elif paused:
+            capability_state = "denied"
+            allowed = False
+            reason = "员工已暂停"
+        elif expired:
+            capability_state = "denied"
+            allowed = False
+            reason = "临时授权已过期"
+        elif grants[category][action] == "granted":
+            capability_state = "granted"
+            allowed = True
+            reason = None
+        else:
+            capability_state = "denied"
+            allowed = False
+            reason = f"未授予 {CATEGORY_LABELS[category]}.{action}"
+
+        # 审批轴（与权限独立）
+        approval = self._resolve_approval(agent_id)
+        rule = approval["rules"].get(op)
+        if reserved:
+            requires_approval = True
+            approval_reason = "保留边界（付款/购买/合同/支出/API Key），须 Hughes 审批"
+        elif rule == "deny":
+            allowed = False
+            capability_state = "denied" if capability_state == "granted" else capability_state
+            requires_approval = False
+            approval_reason = f"审批策略禁止操作 {op}"
+            reason = approval_reason
+        elif rule == "ask":
+            requires_approval = True
+            approval_reason = f"审批策略要求请示操作 {op}"
+        elif rule == "auto":
+            requires_approval = False
+            approval_reason = None
+        elif approval["mode"] == "ask_all":
+            requires_approval = True
+            approval_reason = "审批策略：全部请示"
+        elif approval["mode"] == "auto_all":
+            requires_approval = False
+            approval_reason = None
+        else:  # ask_risky
+            requires_approval = op in RISKY_OPERATIONS or action in RISKY_OPERATIONS
+            approval_reason = "审批策略：高风险操作请示" if requires_approval else None
+
+        if not allowed:
+            requires_approval = requires_approval and reserved
+        result: Dict[str, Any] = {
+            "agent_id": agent_id, "category": category, "action": action,
+            "operation_type": op, "resource": resource,
+            "allowed": allowed,
+            "requires_approval": bool(requires_approval),
+            "approval_reason": approval_reason,
+            "capability_state": capability_state,
+            "reserved_boundary": reserved,
+            "approver": "hughes" if requires_approval else None,
+            "reason": reason,
+            "approval_mode": approval["mode"],
+        }
+        self._audit(actor, agent_id, "evaluate",
+                    {"category": category, "action": action, "operation_type": op,
+                     "allowed": allowed, "requires_approval": bool(requires_approval),
+                     "capability_state": capability_state, "reserved": reserved})
+        if create_request and allowed and requires_approval:
+            req = self.create_approval_request(
+                agent_id=agent_id, category=category, action=action,
+                operation_type=op, session_id=session_id,
+                title=title or f"{CATEGORY_LABELS[category]}.{action} 待审批",
+                detail=approval_reason or "", actor=actor)
+            result["approval_request"] = req
+        return result
+
+    # -- approval requests (chat cards) --------------------------------------------
+    def create_approval_request(self, agent_id: str, title: str,
+                                category: Optional[str] = None,
+                                action: Optional[str] = None,
+                                operation_type: Optional[str] = None,
+                                session_id: Optional[str] = None,
+                                detail: str = "",
+                                timeout_seconds: int = 86400,
+                                actor: str = "runtime") -> Dict[str, Any]:
+        op = normalize_operation(operation_type or action)
+        expires = (datetime.now(timezone.utc)
+                   + timedelta(seconds=max(60, timeout_seconds))).isoformat()
+        row = self.store.insert_request({
+            "request_id": _uuid(), "agent_id": agent_id, "session_id": session_id,
+            "category": category, "action": action, "operation_type": op,
+            "title": title, "detail": detail,
+            "reserved": op in RESERVED_OPERATIONS,
+            "created_at": utc_now_iso(), "expires_at": expires})
+        self._audit(actor, agent_id, "approval_request_created",
+                    {"request_id": row["request_id"], "operation_type": op,
+                     "reserved": row["reserved"]})
+        if self._push_notifier is not None:
+            try:
+                self._push_notifier(row)
+            except Exception:
+                pass  # 推送 best-effort，不阻断审批创建（同 approval_push 口径）
+        return self._request_view(row)
+
+    @staticmethod
+    def _request_view(row: Dict[str, Any]) -> Dict[str, Any]:
+        view = dict(row)
+        view["card"] = {
+            "type": "approval_request",
+            "request_id": row["request_id"],
+            "agent_id": row["agent_id"],
+            "session_id": row.get("session_id"),
+            "title": row["title"],
+            "detail": row.get("detail", ""),
+            "operation_type": row["operation_type"],
+            "reserved_boundary": bool(row["reserved"]),
+            "status": row["status"],
+            "approver": "hughes",
+            "actions": ["approve", "reject"] if row["status"] == "pending" else [],
+        }
+        return view
+
+    def list_approval_requests(self, agent_id: Optional[str] = None,
+                               status: Optional[str] = None,
+                               session_id: Optional[str] = None
+                               ) -> List[Dict[str, Any]]:
+        return [self._request_view(r) for r in
+                self.store.list_requests(agent_id, status, session_id)]
+
+    def decide_approval_request(self, request_id: str, approve: bool,
+                                decided_by: str = "hughes",
+                                note: str = "") -> Dict[str, Any]:
+        row = self.store.get_request(request_id)
+        if not row:
+            raise NotFoundError(f"approval request 不存在: {request_id}")
+        if row["status"] != "pending":
+            raise ConflictError(f"审批已处置（{row['status']}），不可重复决定")
+        if row.get("expires_at") and row["expires_at"] < utc_now_iso():
+            self.store.decide_request(request_id, "expired", "system",
+                                      "超时未批", utc_now_iso())
+            raise ConflictError("审批已过期")
+        # 保留边界审批人只能是 Hughes；普通审批同样只认 Hughes（单管理员口径）
+        if decided_by != "hughes":
+            raise ValidationError("审批人只能是 Hughes")
+        decided = self.store.decide_request(
+            request_id, "approved" if approve else "rejected",
+            decided_by, note, utc_now_iso())
+        if decided is None:
+            raise ConflictError("审批已被处置")
+        self._audit(decided_by, row["agent_id"],
+                    "approval_approved" if approve else "approval_rejected",
+                    {"request_id": request_id,
+                     "operation_type": row["operation_type"],
+                     "reserved": row["reserved"]})
+        return self._request_view(decided)
+
+    def list_audit(self, agent_id: Optional[str] = None,
+                   limit: int = 100) -> List[Dict[str, Any]]:
+        return self.store.list_audit(agent_id, limit)
