@@ -78,7 +78,7 @@ _INCLUDED_CATEGORIES = (
     ("employees", "员工", "Employees"),
     ("goals", "目标", "Goals"),
     ("knowledge_vectors", "知识库文档检索索引（向量与内容哈希）", "Knowledge-base retrieval index (vectors and content hashes)"),
-    ("workbench", "工作台分组与 Bot（含群聊、日常安排与头像；bots 全 24 列）", "Workbench groups and Bots (group chats, routines, avatars; all 24 bot columns)"),
+    ("workbench", "工作台分组与 Bot（含群聊、日常安排与头像；bots 全 30 列）", "Workbench groups and Bots (group chats, routines, avatars; all 30 bot columns)"),
     ("knowledge_enterprise", "企业知识文档（含分类、历史版本与分块）", "Enterprise knowledge documents (categories, versions, chunks)"),
     ("long_term_memory", "长期记忆与记忆修订", "Long-term memory and memory revisions"),
     ("account_memory", "个人记忆条目与托管设置", "Personal memory entries and custody settings"),
@@ -540,14 +540,18 @@ _WORKBENCH_TABLES: Dict[str, Tuple[str, ...]] = {
     "bot_groups": (
         "id", "owner", "name", "folded", "order_index", "created_at", "updated_at",
     ),
-    # bots 全 24 列（与 workbench/store.py 表定义同序）。shape/system_prompt/
+    # bots 全 30 列（与 workbench/store.py 表定义同序）。shape/system_prompt/
     # tools/probation 四列曾漏列：probation 空被解读为 promoted（最高信任）、
     # tools NULL = 不限制，跨机迁移静默提权（V1.0 封版必修，架构建议 §1）。
+    # UI/UX 2.0 Registry 四列 + 补充决议两列（memory_scope/provider_id）
+    # 同样全列带走，跨机迁移不丢头像/上级/部门/模型/记忆范围/provider。
     "bots": (
         "id", "owner", "name", "job", "personality", "idea", "direction", "mood",
         "gender", "color", "accessory", "shape", "model_id", "system_prompt",
         "tools", "pinned", "hidden", "group_id", "routines", "order_index",
-        "avatar_url", "probation", "created_at", "updated_at",
+        "avatar_url", "probation", "avatar_id", "parent_agent_id",
+        "department", "fallback_model_id", "memory_scope", "provider_id",
+        "created_at", "updated_at",
     ),
     "group_chats": (
         "id", "owner", "name", "archived", "left_group", "created_at", "updated_at",
@@ -3239,7 +3243,27 @@ _BOT_LEGACY_DEFAULT_KEYS = ("shape", "system_prompt", "tools", "probation")
 
 
 def _bot_row_with_legacy_defaults(row: Dict[str, Any]) -> bool:
-    """旧包 bots 行缺四键时原地补保守默认值；返回是否补过。"""
+    """旧包 bots 行缺四键时原地补保守默认值；返回是否补过。
+
+    UI/UX 2.0 六键（Registry 四 + memory_scope/provider_id）缺失
+    同样补默认（空串 / memory_scope=private 最保守），但不计入
+    bots_legacy_defaults——那是四列封版口径的计数，不混。
+    """
+    for key in (
+        "avatar_id",
+        "parent_agent_id",
+        "department",
+        "fallback_model_id",
+        "provider_id",
+    ):
+        if row.get(key) is None:
+            row[key] = ""
+    if str(row.get("memory_scope") or "").strip().lower() not in (
+        "private",
+        "department",
+        "global",
+    ):
+        row["memory_scope"] = "private"
     missing = [key for key in _BOT_LEGACY_DEFAULT_KEYS if key not in row]
     if not missing:
         return False

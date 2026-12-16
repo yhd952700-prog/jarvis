@@ -31,9 +31,12 @@ from ..common.input_guard import normalize_required_text, reject_unsafe_text
 from ..workbench.store import (
     JARVIS_ID,
     MAX_AVATAR_BYTES,
+    RegistryFieldError,
     avatar_media_type,
     get_workbench_store,
     validate_avatar_bytes,
+    validate_avatar_id,
+    validate_memory_scope,
     _safe_avatar_stem,
 )
 from .account_context import (
@@ -95,6 +98,18 @@ class BotCreateRequest(BaseModel):
     system_prompt: str = Field(default="", max_length=8000)
     tools: Optional[List[str]] = None
     group_id: str = Field(default="", max_length=64)
+    # UI/UX 2.0 Registry 增量字段：吉祥物家族头像 / 上级（组织图
+    # reportsTo，可空或 jarvis 或同账号 Bot）/ 部门 / 备用模型。
+    # 全部可空：不传或 null/空串 = 未设，落库空串、读回空串。
+    avatar_id: Optional[str] = Field(default=None, max_length=32)
+    parent_agent_id: Optional[str] = Field(default=None, max_length=128)
+    department: Optional[str] = Field(default=None, max_length=100)
+    fallback_model_id: Optional[str] = Field(default=None, max_length=128)
+    # 补充决议：memory_scope 记忆可见范围（private 默认 /
+    # department / global，非法 422）；provider_id 独立不可变
+    # ID 字符串（Model Hub provider 记录 id，与 model_id 分开），可空。
+    memory_scope: Optional[str] = Field(default=None, max_length=32)
+    provider_id: Optional[str] = Field(default=None, max_length=128)
     pinned: bool = False
     hidden: bool = False
     routines: List[str] = Field(default_factory=list)
@@ -120,6 +135,15 @@ class BotPatchRequest(BaseModel):
     # P0-6：显式 null = 清回不限制；显式 [] = 一个工具都不许。
     tools: Optional[List[str]] = None
     group_id: Optional[str] = Field(default=None, max_length=64)
+    # Registry 增量字段：显式 null/空串 = 清空（可空字段语义）。
+    avatar_id: Optional[str] = Field(default=None, max_length=32)
+    parent_agent_id: Optional[str] = Field(default=None, max_length=128)
+    department: Optional[str] = Field(default=None, max_length=100)
+    fallback_model_id: Optional[str] = Field(default=None, max_length=128)
+    # memory_scope 显式 null/空串 = 回默认 private；provider_id
+    # 显式 null/空串 = 解绑 provider。
+    memory_scope: Optional[str] = Field(default=None, max_length=32)
+    provider_id: Optional[str] = Field(default=None, max_length=128)
     pinned: Optional[bool] = None
     hidden: Optional[bool] = None
     routines: Optional[List[str]] = None
@@ -177,6 +201,45 @@ def _clean_optional_text(value: Optional[str], label: str, max_chars: int) -> Op
             status_code=422, detail=f"{label}过长，最多允许 {max_chars} 个字符。"
         )
     return value
+
+
+def _registry_422(exc: RegistryFieldError) -> HTTPException:
+    """存储层 Registry 字段校验失败 → 422（code 定位字段，人话 message）。"""
+    return HTTPException(
+        status_code=422, detail={"code": exc.code, "message": str(exc)}
+    )
+
+
+def _clean_registry_fields(fields: Dict[str, Any]) -> None:
+    """就地清洗 create/patch 里的 Registry 字段（只处理出现的键）。
+
+    文本安全与长度先过；avatar_id 再过吉祥物家族白名单（00/15/乱填
+    一律 422），memory_scope 过三值白名单（非法 422、空回 private）。
+    parent_agent_id 的存在性/自指/成环要查库，留给存储层
+    在落库事务里判，失败经 _registry_422 同样转 422。
+    """
+    for key, label, limit in (
+        ("avatar_id", "头像", 32),
+        ("parent_agent_id", "上级", 128),
+        ("department", "部门", 100),
+        ("fallback_model_id", "备用模型", 128),
+        ("memory_scope", "记忆范围", 32),
+        ("provider_id", "Provider", 128),
+    ):
+        if key in fields:
+            fields[key] = _clean_optional_text(fields[key], label, limit)
+    if fields.get("avatar_id"):
+        try:
+            fields["avatar_id"] = validate_avatar_id(fields["avatar_id"])
+        except RegistryFieldError as exc:
+            raise _registry_422(exc) from exc
+    if "memory_scope" in fields:
+        try:
+            fields["memory_scope"] = validate_memory_scope(
+                fields["memory_scope"]
+            )
+        except RegistryFieldError as exc:
+            raise _registry_422(exc) from exc
 
 
 # -- Bot ---------------------------------------------------------------
@@ -316,6 +379,7 @@ def create_bot(
     fields = body.model_dump()
     fields.pop("sentence", None)
     fields["name"] = name
+    _clean_registry_fields(fields)
     # 默认值零提问：岗位/颜色/形状缺省即填默认（轮换避开全同头像）。
     if not str(fields.get("job") or "").strip():
         fields["job"] = sentence[:200] if sentence else "通用助手"
@@ -324,7 +388,10 @@ def create_bot(
         fields["color"] = _DEFAULT_BOT_COLORS[slot % len(_DEFAULT_BOT_COLORS)]
     if not str(fields.get("shape") or "").strip():
         fields["shape"] = _DEFAULT_BOT_SHAPES[slot % len(_DEFAULT_BOT_SHAPES)]
-    bot = get_workbench_store().create_bot(context.principal, fields)
+    try:
+        bot = get_workbench_store().create_bot(context.principal, fields)
+    except RegistryFieldError as exc:
+        raise _registry_422(exc) from exc
     if brief:
         # 简报进 Bot 记忆：失败只记日志，不拖垮建 Bot（Bot 行已落盘）。
         try:
@@ -406,7 +473,13 @@ def update_bot(
                 "message": f"头像形状不在可选列表里：{patch['shape']}",
             },
         )
-    bot = get_workbench_store().update_bot(_principals(context), bot_id, patch)
+    _clean_registry_fields(patch)
+    try:
+        bot = get_workbench_store().update_bot(
+            _principals(context), bot_id, patch
+        )
+    except RegistryFieldError as exc:
+        raise _registry_422(exc) from exc
     if bot is None:
         raise _not_found()
     return {"bot": bot}

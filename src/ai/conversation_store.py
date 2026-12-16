@@ -218,6 +218,64 @@ def _session_id_from_key(principal_id: str, principal: Optional[str]) -> str:
     return raw
 
 
+def _bare_session_from_key(
+    principal_id: str, owner_principal: str = ""
+) -> str:
+    """持久化键 → 裸 session_id（chat_sessions 的 agent 解析用）。
+
+    新键 ``jarvis-{owner}-{session}`` 在 owner 已知时精确剥前缀；
+    旧键 ``jarvis-{session}`` 剥 ``jarvis-``；其余原样返回。
+    """
+    raw = str(principal_id or "")
+    owner = str(owner_principal or "").strip()
+    if owner:
+        prefix = f"jarvis-{owner}-"
+        if raw.startswith(prefix):
+            return raw[len(prefix):]
+    if raw.startswith("jarvis-"):
+        return raw[len("jarvis-"):]
+    return raw
+
+
+def agent_id_from_session_key(
+    session_key: str, owner_principal: str = ""
+) -> str:
+    """会话键 → agent_id：``workbench-{bot_id}`` 会话归该 Bot，
+    其余（default / 普通会话）归贾维斯本人 ``jarvis``。
+
+    接受裸 session_id（``workbench-bot-1``）与持久化键
+    （``jarvis-{owner}-workbench-bot-1`` / 旧键
+    ``jarvis-workbench-bot-1``）；owner 未知时按 ``-workbench-``
+    段定位（回填老标题行时 owner 可能缺失）。
+    """
+    bare = _bare_session_from_key(session_key, owner_principal)
+    if bare.startswith("workbench-"):
+        bot_id = bare[len("workbench-"):].strip()
+        return bot_id or "jarvis"
+    marker = "-workbench-"
+    if marker in bare:
+        bot_id = bare.split(marker, 1)[1].strip()
+        if bot_id:
+            return bot_id
+    return "jarvis"
+
+
+def _chat_session_dict(row: Sequence[Any]) -> Dict[str, Any]:
+    session_id, agent_id, owner, title, archived, created, updated = row
+    return {
+        "session_id": str(session_id),
+        "bare_session_id": _bare_session_from_key(
+            str(session_id), str(owner or "")
+        ),
+        "agent_id": str(agent_id or "jarvis"),
+        "owner_principal": str(owner or ""),
+        "title": str(title or ""),
+        "archived": bool(archived),
+        "created_at": float(created or 0),
+        "updated_at": float(updated or 0),
+    }
+
+
 def _attachments_json(
     attachments: Optional[Sequence[Dict[str, Any]]],
 ) -> str:
@@ -264,6 +322,327 @@ class ConversationStore:
         """实际落盘的库路径（账号备份按此路径取一致快照）。"""
         return self._db_path
 
+    # ------------------------------------------------------------------ #
+    # ChatSession 持久化实体（UI/UX 2.0 补充决议）
+    # ------------------------------------------------------------------ #
+
+    def _backup_before_chat_sessions(self) -> None:
+        """老库首次加 chat_sessions 表前留整库备份（只备一次）。
+
+        条件：库里已有历史表且有行、chat_sessions 还不存在、备份
+        文件还不存在。备份失败只记日志不阻断启动——加表回填本身
+        是只加不删，备份是双保险不是前置门。
+        """
+        assert self._conn is not None
+        try:
+            tables = {
+                row[0]
+                for row in self._conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type = 'table'"
+                ).fetchall()
+            }
+            if "chat_sessions" in tables:
+                return
+            has_history = False
+            for table in ("conversation_turns", "conversation_session_titles"):
+                if table in tables:
+                    row = self._conn.execute(
+                        f"SELECT 1 FROM {table} LIMIT 1"
+                    ).fetchone()
+                    if row is not None:
+                        has_history = True
+                        break
+            if not has_history:
+                return
+            backup_path = f"{self._db_path}.pre-chat-sessions.bak"
+            if os.path.exists(backup_path):
+                return
+            dest = sqlite3.connect(backup_path)
+            try:
+                self._conn.backup(dest)
+            finally:
+                dest.close()
+            logger.info(
+                "conversation store backed up before chat_sessions: %s",
+                backup_path,
+            )
+        except (sqlite3.Error, OSError):
+            logger.warning(
+                "conversation store pre-chat-sessions backup failed",
+                exc_info=True,
+            )
+
+    def _backfill_chat_sessions(self) -> int:
+        """从消息表 + 标题表回填 chat_sessions，返回新插入行数。
+
+        幂等：``INSERT OR IGNORE``，已登记会话（可能已归档/改名）
+        不覆盖；历史行只读不删。owner 取消息行 owner_principal
+        （多值时取非空最大值仅作确定性选择，正常同会话同 owner）；
+        agent_id 由会话键解析（workbench-{bot_id} → bot_id，
+        其余 jarvis）；created/updated 取消息时间范围，纯标题行
+        取标题 updated_at。
+        """
+        assert self._conn is not None
+        with self._lock:
+            rows = self._conn.execute(
+                """
+                SELECT keys.principal_id,
+                       COALESCE(turns.owner_principal, ''),
+                       COALESCE(titles.title, ''),
+                       COALESCE(turns.first_at, titles.updated_at,
+                                strftime('%s', 'now')),
+                       COALESCE(turns.last_at, titles.updated_at,
+                                strftime('%s', 'now'))
+                FROM (
+                    SELECT principal_id FROM conversation_turns
+                    UNION
+                    SELECT principal_id FROM conversation_session_titles
+                ) AS keys
+                LEFT JOIN (
+                    SELECT principal_id,
+                           MAX(owner_principal) AS owner_principal,
+                           MIN(created_at) AS first_at,
+                           MAX(created_at) AS last_at
+                    FROM conversation_turns
+                    GROUP BY principal_id
+                ) AS turns ON turns.principal_id = keys.principal_id
+                LEFT JOIN conversation_session_titles AS titles
+                    ON titles.principal_id = keys.principal_id
+                """
+            ).fetchall()
+            inserted = 0
+            for principal_id, owner, title, created, updated in rows:
+                key = str(principal_id or "")
+                if not key:
+                    continue
+                owner_text = str(owner or "")
+                cursor = self._conn.execute(
+                    "INSERT OR IGNORE INTO chat_sessions "
+                    "(session_id, agent_id, owner_principal, title,"
+                    " archived, created_at, updated_at) "
+                    "VALUES (?, ?, ?, ?, 0, ?, ?)",
+                    (
+                        key,
+                        agent_id_from_session_key(key, owner_text),
+                        owner_text,
+                        str(title or ""),
+                        float(created or 0),
+                        float(updated or 0),
+                    ),
+                )
+                inserted += cursor.rowcount
+            self._conn.commit()
+            return inserted
+
+    def backfill_chat_sessions(self) -> int:
+        """公开回填口（幂等）：返回本次新补的会话行数。"""
+        return self._backfill_chat_sessions()
+
+    @staticmethod
+    def _chat_session_key(session_id: str, owner_principal: str = "") -> str:
+        """裸 session_id / 持久化键 → chat_sessions.session_id（PK）。
+
+        已是 ``jarvis-`` 开头的持久化键原样用；裸 id 有 owner 时
+        拼新键 ``jarvis-{owner}-{session}``，无 owner 拼旧键
+        ``jarvis-{session}``，与消息表 principal_id 口径一致。
+        """
+        raw = str(session_id or "").strip()
+        if raw.startswith("jarvis-"):
+            return raw
+        owner = str(owner_principal or "").strip()
+        return f"jarvis-{owner}-{raw}" if owner else f"jarvis-{raw}"
+
+    def _upsert_chat_session_conn(
+        self,
+        session_id: str,
+        owner_principal: str = "",
+        agent_id: Optional[str] = None,
+        title: Optional[str] = None,
+    ) -> str:
+        """登记/刷新一行 chat_sessions（调用方持锁、负责 commit）。
+
+        已存在时：created_at 与 archived 不动（登记不取消归档）；
+        owner 只在原值为空时补；agent_id 显式给或解析出 Bot 时
+        更新、解析为 jarvis 时不冲掉已登记的 Bot；title 显式给
+        （含空串）才改。返回 PK。
+        """
+        assert self._conn is not None
+        owner = str(owner_principal or "").strip()
+        key = self._chat_session_key(session_id, owner)
+        resolved_agent = str(agent_id or "").strip() or agent_id_from_session_key(
+            key, owner
+        )
+        now = time.time()
+        self._conn.execute(
+            "INSERT INTO chat_sessions "
+            "(session_id, agent_id, owner_principal, title, archived,"
+            " created_at, updated_at) VALUES (?, ?, ?, ?, 0, ?, ?) "
+            "ON CONFLICT(session_id) DO UPDATE SET "
+            "agent_id = CASE WHEN excluded.agent_id != 'jarvis'"
+            " THEN excluded.agent_id ELSE chat_sessions.agent_id END, "
+            "owner_principal = CASE"
+            " WHEN chat_sessions.owner_principal = ''"
+            " THEN excluded.owner_principal"
+            " ELSE chat_sessions.owner_principal END, "
+            "title = CASE WHEN ? IS NOT NULL THEN excluded.title"
+            " ELSE chat_sessions.title END, "
+            "updated_at = excluded.updated_at",
+            (key, resolved_agent, owner, str(title or ""), now, now, title),
+        )
+        return key
+
+    def register_chat_session(
+        self,
+        session_id: str,
+        owner_principal: str = "",
+        agent_id: Optional[str] = None,
+        title: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """登记一个 ChatSession（发送/历史路径调用，幂等）。
+
+        ``session_id`` 可传裸 id（``workbench-{bot_id}`` /
+        ``default``）或持久化键；agent_id 缺省由
+        ``workbench-{bot_id}`` 解析、其余为 ``jarvis``。
+        """
+        with self._lock:
+            try:
+                key = self._upsert_chat_session_conn(
+                    session_id, owner_principal, agent_id, title
+                )
+                self._conn.commit()
+            except (sqlite3.Error, OSError) as exc:
+                raise ConversationStoreError(
+                    self._write_failure_message(exc)
+                ) from exc
+        row = self.get_chat_session(key)
+        assert row is not None
+        return row
+
+    def get_chat_session(
+        self, session_id: str, owner_principal: Optional[str] = None
+    ) -> Optional[Dict[str, Any]]:
+        """读一个 ChatSession；裸 id 按 owner 拼键，owner 未知时
+        后缀唯一命中才返回（多账号同名会话不猜）。"""
+        raw = str(session_id or "").strip()
+        candidates = [raw]
+        if owner_principal:
+            candidates.append(
+                self._chat_session_key(raw, str(owner_principal))
+            )
+        candidates.append(self._chat_session_key(raw))
+        with self._lock:
+            for candidate in dict.fromkeys(candidates):
+                row = self._conn.execute(
+                    "SELECT session_id, agent_id, owner_principal, title,"
+                    " archived, created_at, updated_at FROM chat_sessions"
+                    " WHERE session_id = ?",
+                    (candidate,),
+                ).fetchone()
+                if row is not None:
+                    return _chat_session_dict(row)
+            if not owner_principal and not raw.startswith("jarvis-"):
+                rows = self._conn.execute(
+                    "SELECT session_id, agent_id, owner_principal, title,"
+                    " archived, created_at, updated_at FROM chat_sessions"
+                ).fetchall()
+                suffix = f"-{raw}"
+                hits = [r for r in rows if str(r[0]).endswith(suffix)]
+                if len(hits) == 1:
+                    return _chat_session_dict(hits[0])
+        return None
+
+    def list_chat_sessions(
+        self,
+        owner_principal: Optional[str] = None,
+        agent_id: Optional[str] = None,
+        include_archived: bool = True,
+    ) -> List[Dict[str, Any]]:
+        """列 ChatSession（updated_at 倒序）；可按 owner/agent 过滤。"""
+        clauses: List[str] = []
+        params: List[Any] = []
+        if owner_principal is not None:
+            clauses.append("owner_principal = ?")
+            params.append(str(owner_principal))
+        if agent_id is not None:
+            clauses.append("agent_id = ?")
+            params.append(str(agent_id))
+        if not include_archived:
+            clauses.append("archived = 0")
+        where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT session_id, agent_id, owner_principal, title,"
+                " archived, created_at, updated_at FROM chat_sessions"
+                + where
+                + " ORDER BY updated_at DESC, session_id ASC",
+                params,
+            ).fetchall()
+        return [_chat_session_dict(row) for row in rows]
+
+    def set_chat_session_archived(
+        self,
+        session_id: str,
+        archived: bool,
+        owner_principal: Optional[str] = None,
+    ) -> Optional[Dict[str, Any]]:
+        """归档/取消归档一个 ChatSession；不存在返回 None。
+
+        只翻 archived 字段，不删消息、不删标题（归档是展示态）。
+        """
+        existing = self.get_chat_session(session_id, owner_principal)
+        if existing is None:
+            return None
+        with self._lock:
+            try:
+                self._conn.execute(
+                    "UPDATE chat_sessions SET archived = ?,"
+                    " updated_at = ? WHERE session_id = ?",
+                    (1 if archived else 0, time.time(), existing["session_id"]),
+                )
+                self._conn.commit()
+            except (sqlite3.Error, OSError) as exc:
+                raise ConversationStoreError(
+                    self._write_failure_message(exc)
+                ) from exc
+        return self.get_chat_session(existing["session_id"])
+
+    def delete_chat_sessions_for_owner(self, owner_principal: str) -> int:
+        """删某 owner 的全部 ChatSession 实体行，返回删除行数。
+
+        账号擦除用：消息已逐会话清掉后，标题-only/归档空会话的
+        实体（带标题，属个人数据）不能残留。只删实体行本身，
+        消息/标题走各自既有清理路径。
+        """
+        with self._lock:
+            cursor = self._conn.execute(
+                "DELETE FROM chat_sessions WHERE owner_principal = ?",
+                (str(owner_principal or ""),),
+            )
+            self._conn.commit()
+            return int(cursor.rowcount or 0)
+
+    def delete_chat_sessions_for_agent(
+        self, agent_id: str, owner_principal: Optional[str] = None
+    ) -> int:
+        """删某 agent（Bot）的 ChatSession 实体行，返回删除行数。
+
+        删 Bot 级联用：无消息的登记实体也要随 Bot 一起走。
+        """
+        with self._lock:
+            if owner_principal is None:
+                cursor = self._conn.execute(
+                    "DELETE FROM chat_sessions WHERE agent_id = ?",
+                    (str(agent_id or ""),),
+                )
+            else:
+                cursor = self._conn.execute(
+                    "DELETE FROM chat_sessions"
+                    " WHERE agent_id = ? AND owner_principal = ?",
+                    (str(agent_id or ""), str(owner_principal or "")),
+                )
+            self._conn.commit()
+            return int(cursor.rowcount or 0)
+
     def _init_db(self) -> None:
         try:
             os.makedirs(os.path.dirname(os.path.abspath(self._db_path)), exist_ok=True)
@@ -275,6 +654,10 @@ class ConversationStore:
             self._conn.execute(
                 f"PRAGMA busy_timeout={_CONVERSATION_BUSY_TIMEOUT_MS}"
             )
+            # 补充决议「先备份式只加表」：老库首次加 chat_sessions
+            # 前先留一份整库备份（已有备份不覆盖），回填只读历史、
+            # 只写新表，任何一步出问题都能拿备份对照/回退。
+            self._backup_before_chat_sessions()
             self._conn.executescript(
                 """
                 CREATE TABLE IF NOT EXISTS conversation_turns (
@@ -303,6 +686,27 @@ class ConversationStore:
                     title TEXT NOT NULL DEFAULT '',
                     updated_at REAL NOT NULL DEFAULT (strftime('%s', 'now'))
                 );
+                -- UI/UX 2.0 补充决议：ChatSession 持久化实体。此前会话
+                -- 只有消息行 + 标题行，会话本身（归哪个 agent、归谁、
+                -- 是否归档）无处落盘，前端只能从 session_id 猜。
+                -- session_id 存既有持久化键（jarvis-{owner}-{session}
+                -- / 旧键 jarvis-{session}）：它与 conversation_turns /
+                -- conversation_session_titles 的 principal_id 一一对应
+                -- 且全局唯一（裸 session_id 如 default 跨账号会撞 PK）。
+                -- 只加表 + 回填，绝不删/改历史消息与标题行。
+                CREATE TABLE IF NOT EXISTS chat_sessions (
+                    session_id TEXT PRIMARY KEY,
+                    agent_id TEXT NOT NULL DEFAULT 'jarvis',
+                    owner_principal TEXT NOT NULL DEFAULT '',
+                    title TEXT NOT NULL DEFAULT '',
+                    archived INTEGER NOT NULL DEFAULT 0,
+                    created_at REAL NOT NULL DEFAULT (strftime('%s', 'now')),
+                    updated_at REAL NOT NULL DEFAULT (strftime('%s', 'now'))
+                );
+                CREATE INDEX IF NOT EXISTS idx_chat_sessions_owner
+                    ON chat_sessions(owner_principal, updated_at DESC);
+                CREATE INDEX IF NOT EXISTS idx_chat_sessions_agent
+                    ON chat_sessions(agent_id, updated_at DESC);
                 -- G5 (A10) 共享话题：一个话题可有多个 Bot 参与者（participants
                 -- JSON 数组），active_bot 为当前负责发言的 Bot。消息与交接事件
                 -- 同存 shared_thread_messages（kind=message/event），交接是
@@ -389,6 +793,10 @@ class ConversationStore:
                 "ON shared_threads(owner)"
             )
             self._conn.commit()
+            # chat_sessions 回填（幂等 INSERT OR IGNORE）：从既有
+            # 消息表 + 标题表补齐会话实体，已登记行不覆盖
+            # （归档/标题等后续编辑不被重启回填冲掉）。
+            self._backfill_chat_sessions()
             self._init_search_index()
         except (sqlite3.Error, OSError) as exc:
             if self._conn is not None:
@@ -694,6 +1102,11 @@ class ConversationStore:
                         _attachments_json(attachments),
                     ),
                 )
+                # 发送路径登记 ChatSession（同事务：消息落盘则会话
+                # 实体必在，agent 由 workbench-{bot_id} 解析）。
+                self._upsert_chat_session_conn(
+                    principal_id, str(owner_principal or "")
+                )
                 self._conn.commit()
                 return cursor
 
@@ -752,6 +1165,9 @@ class ConversationStore:
                         ),
                     )
                     seqs.append(int(cursor.lastrowid))
+                self._upsert_chat_session_conn(
+                    principal_id, str(owner_principal or "")
+                )
                 self._conn.commit()
                 return seqs
 
@@ -815,6 +1231,9 @@ class ConversationStore:
                         _attachments_json(attachments),
                         key,
                     ),
+                )
+                self._upsert_chat_session_conn(
+                    principal_id, str(owner_principal or "")
                 )
                 self._conn.commit()
                 return cursor
@@ -1077,6 +1496,11 @@ class ConversationStore:
                     "DELETE FROM conversation_session_titles WHERE principal_id = ?",
                     (principal_id,),
                 )
+                # 会话实体随历史一起清（删会话不留空壳实体）。
+                self._conn.execute(
+                    "DELETE FROM chat_sessions WHERE session_id = ?",
+                    (principal_id,),
+                )
                 self._conn.commit()
             except (sqlite3.Error, OSError) as exc:
                 raise ConversationStoreError(
@@ -1185,6 +1609,10 @@ class ConversationStore:
                     "title = excluded.title, updated_at = excluded.updated_at",
                     (principal_id, title),
                 )
+                # 标题同步进 ChatSession 实体（不存在则登记一行）。
+                self._upsert_chat_session_conn(
+                    principal_id, "", title=title
+                )
                 self._conn.commit()
             except (sqlite3.Error, OSError) as exc:
                 raise ConversationStoreError(
@@ -1206,6 +1634,11 @@ class ConversationStore:
             try:
                 self._conn.execute(
                     "DELETE FROM conversation_session_titles WHERE principal_id = ?",
+                    (principal_id,),
+                )
+                self._conn.execute(
+                    "UPDATE chat_sessions SET title = ''"
+                    " WHERE session_id = ?",
                     (principal_id,),
                 )
                 self._conn.commit()

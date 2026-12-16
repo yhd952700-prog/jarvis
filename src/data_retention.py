@@ -198,6 +198,12 @@ def prune_conversations(
                     (principal,),
                 )
                 titles_deleted += cur.rowcount or 0
+            # ChatSession 实体随历史清理（消息全删不留空壳）。
+            if _table_exists(conn, "chat_sessions"):
+                conn.execute(
+                    "DELETE FROM chat_sessions WHERE session_id = ?",
+                    (principal,),
+                )
         conn.commit()
         return {
             "skipped": False,

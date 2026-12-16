@@ -33,6 +33,132 @@ _log = logging.getLogger(__name__)
 #: 贾维斯本人的固定 id：不是 Bot，不进 bots 表。
 JARVIS_ID = "jarvis"
 
+#: 吉祥物家族头像 id（UI/UX 2.0 Registry 字段 avatar_id 的合法取值）：
+#: jarvis-family-01 .. jarvis-family-14 共 14 款；空串 = 未选（前端走
+#: 默认头像）。00 不存在（贾维斯本体不占编号、永不换装），15 起亦非法。
+MASCOT_AVATAR_IDS = frozenset(
+    f"jarvis-family-{index:02d}" for index in range(1, 15)
+)
+
+
+class RegistryFieldError(ValueError):
+    """Registry 增量字段（avatar_id / parent_agent_id 等）不合规。
+
+    继承 ValueError 方便既有调用方按值错误处理；``code`` 给网关层
+    原样放进 422 的 detail.code，前端据此定位字段。
+    """
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+
+
+def validate_avatar_id(value: Any) -> str:
+    """avatar_id 归一化校验：None/空串 = 未选；合法家族 id 原样返回。
+
+    其余一律抛 RegistryFieldError（网关转 422），绝不悄悄存进一个
+    前端画不出来的头像 id。
+    """
+    avatar_id = str(value or "").strip()
+    if not avatar_id or avatar_id in MASCOT_AVATAR_IDS:
+        return avatar_id
+    raise RegistryFieldError(
+        "invalid_avatar_id",
+        f"头像不在吉祥物家族列表里：{avatar_id}"
+        "（可选 jarvis-family-01 至 jarvis-family-14，或留空）。",
+    )
+
+
+def _sanitized_avatar_id(value: Any) -> str:
+    """同步/迁移路径的宽容版：合法保留，非法按未选处理，不拖垮整批同步。"""
+    avatar_id = str(value or "").strip()
+    return avatar_id if avatar_id in MASCOT_AVATAR_IDS else ""
+
+
+def _registry_text(value: Any) -> str:
+    """department / fallback_model_id 等自由字符串字段的归一化。"""
+    return str(value or "").strip()
+
+
+#: memory_scope 合法取值（UI/UX 2.0 补充决议）：记忆可见范围。
+#: private = 仅本 Bot；department = 同部门共享；global = 全局共享。
+MEMORY_SCOPES = frozenset({"private", "department", "global"})
+DEFAULT_MEMORY_SCOPE = "private"
+
+
+def validate_memory_scope(value: Any) -> str:
+    """memory_scope 归一化校验：None/空串 = 默认 private。
+
+    合法三值（大小写不敏感、去空白）原样小写返回；其余抛
+    RegistryFieldError（网关转 422），绝不悄悄存一个记忆层不认的
+    范围值（存错范围 = 记忆可能被错误共享或错误隔离）。
+    """
+    scope = str(value or "").strip().lower()
+    if not scope:
+        return DEFAULT_MEMORY_SCOPE
+    if scope in MEMORY_SCOPES:
+        return scope
+    raise RegistryFieldError(
+        "invalid_memory_scope",
+        f"记忆范围不合法：{scope}"
+        "（可选 private / department / global，或留空走默认 private）。",
+    )
+
+
+def _sanitized_memory_scope(value: Any) -> str:
+    """同步/迁移/读老行路径的宽容版：合法保留，非法/缺失按 private。"""
+    scope = str(value or "").strip().lower()
+    return scope if scope in MEMORY_SCOPES else DEFAULT_MEMORY_SCOPE
+
+
+def _validate_parent_agent_id(
+    conn: sqlite3.Connection, owner: str, bot_id: str, value: Any
+) -> str:
+    """parent_agent_id 归一化校验，返回落库值（空串 = 无上级）。
+
+    规则（UI/UX 2.0 组织图 reportsTo 的后端事实源）：
+    - None/空串合法（顶层员工）；
+    - ``jarvis`` 合法（直属贾维斯本人，贾维斯不是 Bot 行）；
+    - 否则必须是同 owner 的既有 Bot（同 owner 即调用者可见：能看见
+      本 Bot 的主体集合必然含该 owner，也就看得见上级）；
+    - 禁自指；禁环（沿上级链上溯，回到本 Bot 或链内自环都拒绝）。
+    不合规抛 RegistryFieldError（网关转 422）。
+    """
+    parent_id = str(value or "").strip()
+    if not parent_id or parent_id == JARVIS_ID:
+        return parent_id
+    if parent_id == bot_id:
+        raise RegistryFieldError(
+            "invalid_parent_agent_id", "上级不能是 Bot 自己。"
+        )
+    seen = {bot_id}
+    cursor_id = parent_id
+    is_direct_parent = True
+    while cursor_id and cursor_id != JARVIS_ID:
+        if cursor_id in seen:
+            raise RegistryFieldError(
+                "invalid_parent_agent_id",
+                "上级关系成环：沿上级链会回到本 Bot 或形成闭环。",
+            )
+        seen.add(cursor_id)
+        row = conn.execute(
+            "SELECT owner, parent_agent_id FROM bots WHERE id = ?",
+            (cursor_id,),
+        ).fetchone()
+        if row is None or str(row[0]) != owner:
+            if is_direct_parent:
+                raise RegistryFieldError(
+                    "invalid_parent_agent_id",
+                    f"上级 Bot 不存在或不属于同一账号：{parent_id}",
+                )
+            # 更上层是历史悬空引用（旧版删 Bot 未清子级 / 同步未到齐）：
+            # 链到此为止，不因祖先行缺失拒绝一个本身合法的直接上级。
+            break
+        is_direct_parent = False
+        cursor_id = str(row[1] or "").strip()
+    return parent_id
+
+
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS bots (
     id TEXT PRIMARY KEY,
@@ -57,6 +183,12 @@ CREATE TABLE IF NOT EXISTS bots (
     order_index INTEGER NOT NULL DEFAULT 0,
     avatar_url TEXT NOT NULL DEFAULT '',
     probation TEXT NOT NULL DEFAULT '',
+    avatar_id TEXT NOT NULL DEFAULT '',
+    parent_agent_id TEXT NOT NULL DEFAULT '',
+    department TEXT NOT NULL DEFAULT '',
+    fallback_model_id TEXT NOT NULL DEFAULT '',
+    memory_scope TEXT NOT NULL DEFAULT 'private',
+    provider_id TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -176,6 +308,18 @@ def _bot_row(row: sqlite3.Row) -> Dict[str, Any]:
     elif isinstance(raw_tools, list):
         parsed_tools = [str(item) for item in raw_tools]
     data["tools"] = parsed_tools
+    # UI/UX 2.0 Registry 增量字段：老库没有这四列时行里也没有键，
+    # 一律默认空串（未选头像 / 无上级 / 未分部门 / 无备用模型）。
+    data["avatar_id"] = str(data.get("avatar_id") or "")
+    data["parent_agent_id"] = str(data.get("parent_agent_id") or "")
+    data["department"] = str(data.get("department") or "")
+    data["fallback_model_id"] = str(data.get("fallback_model_id") or "")
+    # 补充决议两字段：memory_scope 老库缺列/非法值一律 private
+    # （最保守的记忆可见范围）；provider_id 是与 model_id 分开的
+    # 独立不可变 ID 字符串（指向 Model Hub 的 provider 记录，
+    # 改名不换 id），可空 = 未绑定 provider、走默认路由。
+    data["memory_scope"] = _sanitized_memory_scope(data.get("memory_scope"))
+    data["provider_id"] = str(data.get("provider_id") or "")
     return data
 
 
@@ -284,6 +428,31 @@ class WorkbenchStore:
             # （沿用全局工具开关），区别于显式 []（一个工具都不许）。
             if "tools" not in columns:
                 conn.execute("ALTER TABLE bots ADD COLUMN tools TEXT")
+            # UI/UX 2.0 Registry 增量字段：老库只加列、不改已有列与数据；
+            # 已有行四字段默认空串，逐列判断、重复打开幂等。
+            for column in (
+                "avatar_id",
+                "parent_agent_id",
+                "department",
+                "fallback_model_id",
+            ):
+                if column not in columns:
+                    conn.execute(
+                        f"ALTER TABLE bots ADD COLUMN {column}"
+                        " TEXT NOT NULL DEFAULT ''"
+                    )
+            # 补充决议两字段：memory_scope 老行默认 private（最保守），
+            # provider_id 老行默认空串（未绑定）。同样只加列、幂等。
+            if "memory_scope" not in columns:
+                conn.execute(
+                    "ALTER TABLE bots ADD COLUMN memory_scope"
+                    " TEXT NOT NULL DEFAULT 'private'"
+                )
+            if "provider_id" not in columns:
+                conn.execute(
+                    "ALTER TABLE bots ADD COLUMN provider_id"
+                    " TEXT NOT NULL DEFAULT ''"
+                )
             conn.commit()
 
     def avatar_dir(self) -> Path:
@@ -373,14 +542,26 @@ class WorkbenchStore:
             if isinstance(probation_in, dict)
             else new_probation_record(origin="workbench")
         )
+        # Registry 增量字段先校验再落库：avatar_id 非法、parent 自指/
+        # 不存在/跨账号/成环一律 RegistryFieldError，不建半成品 Bot。
+        avatar_id = validate_avatar_id(fields.get("avatar_id"))
+        department = _registry_text(fields.get("department"))
+        fallback_model_id = _registry_text(fields.get("fallback_model_id"))
+        memory_scope = validate_memory_scope(fields.get("memory_scope"))
+        provider_id = _registry_text(fields.get("provider_id"))
         with self._lock, self._connect() as conn:
+            parent_agent_id = _validate_parent_agent_id(
+                conn, owner, bot_id, fields.get("parent_agent_id")
+            )
             conn.execute(
                 "INSERT INTO bots (id, owner, name, job, personality, idea,"
                 " direction, mood, gender, color, accessory, shape, model_id,"
                 " system_prompt, tools,"
                 " pinned, hidden, group_id, routines, order_index,"
-                " avatar_url, probation, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?,"
-                " ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " avatar_url, probation, avatar_id, parent_agent_id,"
+                " department, fallback_model_id, memory_scope, provider_id,"
+                " created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?,"
+                " ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     bot_id,
                     owner,
@@ -404,6 +585,12 @@ class WorkbenchStore:
                     int(fields.get("order_index") or 0),
                     "",
                     json.dumps(probation_record, ensure_ascii=False),
+                    avatar_id,
+                    parent_agent_id,
+                    department,
+                    fallback_model_id,
+                    memory_scope,
+                    provider_id,
                     str(fields.get("created_at") or now),
                     str(fields.get("updated_at") or now),
                 ),
@@ -446,6 +633,11 @@ class WorkbenchStore:
         bot_id: str,
         patch: Dict[str, Any],
     ) -> Optional[Dict[str, Any]]:
+        # 先取可见行：不存在/无权返回 None（404 口径），且 parent 校验
+        # 需要本 Bot 的 owner 与 id（同 owner / 自指 / 成环判断）。
+        existing = self.get_bot(principals, bot_id)
+        if existing is None:
+            return None
         allowed = {
             "name", "job", "personality", "idea", "direction", "mood",
             "gender", "color", "accessory", "shape", "model_id",
@@ -457,6 +649,37 @@ class WorkbenchStore:
             if key in patch and patch[key] is not None:
                 sets.append(f"{key} = ?")
                 values.append(str(patch[key]))
+        # Registry 增量字段：显式出现才改，None/空串 = 清空（可空字段，
+        # 与 tools 的显式 null 语义一致，不同于上面 None=不改的字段）。
+        if "avatar_id" in patch:
+            sets.append("avatar_id = ?")
+            values.append(validate_avatar_id(patch["avatar_id"]))
+        if "department" in patch:
+            sets.append("department = ?")
+            values.append(_registry_text(patch["department"]))
+        if "fallback_model_id" in patch:
+            sets.append("fallback_model_id = ?")
+            values.append(_registry_text(patch["fallback_model_id"]))
+        if "memory_scope" in patch:
+            # 显式 null/空串 = 回默认 private；非法值 422（存储层抛
+            # RegistryFieldError），原值不动。
+            sets.append("memory_scope = ?")
+            values.append(validate_memory_scope(patch["memory_scope"]))
+        if "provider_id" in patch:
+            # provider_id 本身是独立不可变 ID（改名不换 id）；Bot 改绑
+            # 另一个 provider 是正常编辑，显式 null/空串 = 解绑。
+            sets.append("provider_id = ?")
+            values.append(_registry_text(patch["provider_id"]))
+        if "parent_agent_id" in patch:
+            with self._lock, self._connect() as conn:
+                parent_agent_id = _validate_parent_agent_id(
+                    conn,
+                    str(existing.get("owner") or ""),
+                    bot_id,
+                    patch["parent_agent_id"],
+                )
+            sets.append("parent_agent_id = ?")
+            values.append(parent_agent_id)
         for key in ("pinned", "hidden"):
             if key in patch and patch[key] is not None:
                 sets.append(f"{key} = ?")
@@ -516,6 +739,14 @@ class WorkbenchStore:
                 [bot_id, *principals],
             )
             conn.execute("DELETE FROM group_chat_members WHERE bot_id = ?", (bot_id,))
+            if cursor.rowcount > 0:
+                # 子级 Bot 的上级指向已删 Bot 时清回无上级，不留悬空
+                # parent_agent_id（组织图不画指向不存在节点的边）。
+                conn.execute(
+                    "UPDATE bots SET parent_agent_id = '', updated_at = ?"
+                    " WHERE parent_agent_id = ? AND owner = ?",
+                    [_now_iso(), bot_id, owner],
+                )
             conn.commit()
             deleted = cursor.rowcount > 0
         if deleted:
@@ -545,6 +776,23 @@ class WorkbenchStore:
             except Exception:  # noqa: BLE001 - 级联失败不复活 Bot 行
                 _log.warning(
                     "delete_bot %s: legacy session clear failed",
+                    bot_id,
+                    exc_info=True,
+                )
+            try:
+                # ChatSession 实体随 Bot 走（含无消息的登记行）。
+                from ..gateway.chat import get_conversation_store
+
+                purge = getattr(
+                    get_conversation_store(),
+                    "delete_chat_sessions_for_agent",
+                    None,
+                )
+                if callable(purge):
+                    purge(bot_id, owner)
+            except Exception:  # noqa: BLE001 - 级联失败不复活 Bot 行
+                _log.warning(
+                    "delete_bot %s: chat session purge failed",
                     bot_id,
                     exc_info=True,
                 )
@@ -711,8 +959,11 @@ class WorkbenchStore:
                 " direction, mood, gender, color, accessory, shape, model_id,"
                 " system_prompt, tools,"
                 " pinned, hidden, group_id, routines, order_index,"
-                " avatar_url, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?,"
-                " ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                " avatar_url, avatar_id, parent_agent_id, department,"
+                " fallback_model_id, memory_scope, provider_id,"
+                " created_at, updated_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?,"
+                " ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
                 " ON CONFLICT(id) DO UPDATE SET owner=excluded.owner,"
                 " name=excluded.name, job=excluded.job, personality=excluded.personality,"
                 " idea=excluded.idea, direction=excluded.direction, mood=excluded.mood,"
@@ -722,7 +973,14 @@ class WorkbenchStore:
                 " system_prompt=excluded.system_prompt, tools=excluded.tools,"
                 " pinned=excluded.pinned, hidden=excluded.hidden,"
                 " group_id=excluded.group_id, routines=excluded.routines,"
-                " order_index=excluded.order_index, updated_at=excluded.updated_at",
+                " order_index=excluded.order_index,"
+                " avatar_id=excluded.avatar_id,"
+                " parent_agent_id=excluded.parent_agent_id,"
+                " department=excluded.department,"
+                " fallback_model_id=excluded.fallback_model_id,"
+                " memory_scope=excluded.memory_scope,"
+                " provider_id=excluded.provider_id,"
+                " updated_at=excluded.updated_at",
                 (
                     bot_id,
                     owner,
@@ -745,6 +1003,14 @@ class WorkbenchStore:
                     json.dumps(list(row.get("routines") or []), ensure_ascii=False),
                     int(row.get("order_index") or 0),
                     "",
+                    # Registry 字段随整行同步：avatar 非法按未选（宽容，
+                    # 不拖垮同步）；parent 原样保留（上级行可能后到）。
+                    _sanitized_avatar_id(row.get("avatar_id")),
+                    _registry_text(row.get("parent_agent_id")),
+                    _registry_text(row.get("department")),
+                    _registry_text(row.get("fallback_model_id")),
+                    _sanitized_memory_scope(row.get("memory_scope")),
+                    _registry_text(row.get("provider_id")),
                     str(row.get("created_at") or now),
                     str(row.get("updated_at") or now),
                 ),
@@ -1046,6 +1312,8 @@ class WorkbenchStore:
                     "gender", "color", "accessory", "shape", "model_id",
                     "system_prompt", "tools", "pinned",
                     "hidden", "group_id", "routines", "order_index", "avatar_url",
+                    "avatar_id", "parent_agent_id", "department",
+                    "fallback_model_id", "memory_scope", "provider_id",
                     "created_at",
                 ):
                     if _key in raw:
@@ -1055,8 +1323,11 @@ class WorkbenchStore:
                     " direction, mood, gender, color, accessory, shape, model_id,"
                     " system_prompt, tools,"
                     " pinned, hidden, group_id, routines, order_index,"
-                    " avatar_url, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?,"
-                    " ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                    " avatar_url, avatar_id, parent_agent_id, department,"
+                    " fallback_model_id, memory_scope, provider_id,"
+                    " created_at, updated_at)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?,"
+                    " ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
                     " ON CONFLICT(id) DO UPDATE SET name = excluded.name,"
                     " job = excluded.job, personality = excluded.personality,"
                     " idea = excluded.idea, direction = excluded.direction,"
@@ -1070,6 +1341,12 @@ class WorkbenchStore:
                     " routines = excluded.routines,"
                     " order_index = excluded.order_index,"
                     " avatar_url = excluded.avatar_url,"
+                    " avatar_id = excluded.avatar_id,"
+                    " parent_agent_id = excluded.parent_agent_id,"
+                    " department = excluded.department,"
+                    " fallback_model_id = excluded.fallback_model_id,"
+                    " memory_scope = excluded.memory_scope,"
+                    " provider_id = excluded.provider_id,"
                     " updated_at = excluded.updated_at"
                     " WHERE excluded.updated_at >= bots.updated_at",
                     (
@@ -1096,6 +1373,12 @@ class WorkbenchStore:
                         ),
                         int(merged.get("order_index") or 0),
                         str(merged.get("avatar_url") or ""),
+                        _sanitized_avatar_id(merged.get("avatar_id")),
+                        _registry_text(merged.get("parent_agent_id")),
+                        _registry_text(merged.get("department")),
+                        _registry_text(merged.get("fallback_model_id")),
+                        _sanitized_memory_scope(merged.get("memory_scope")),
+                        _registry_text(merged.get("provider_id")),
                         str(merged.get("created_at") or now),
                         updated_at,
                     ),

@@ -53,6 +53,20 @@ def _erase_conversations(principal: str, *, dry_run: bool) -> int:
                 "account erasure: delete session %s failed", session_id,
                 exc_info=True,
             )
+    # ChatSession 实体残留清理：标题-only/归档空会话不在消息列表
+    # 里，实体行（带标题）属个人数据，随账号一并擦除。
+    try:
+        from .chat import get_conversation_store
+
+        purge = getattr(
+            get_conversation_store(), "delete_chat_sessions_for_owner", None
+        )
+        if callable(purge):
+            purge(principal)
+    except Exception:  # noqa: BLE001 - 实体清理失败不阻断其余删除
+        logger.warning(
+            "account erasure: purge chat sessions failed", exc_info=True
+        )
     return removed
 
 
