@@ -21,7 +21,10 @@ lan_relay）：
   ``token_jtis``（网关为它签发的 access/refresh JTI）；
 * 撤销设备时逐个吊销已记 JTI（持久吊销表），已发令牌立即失效；
 * relay 同步网关撤销名单后 pop 自己的设备表，Cookie 随之失效；
-  ``/v1/auth/device`` 对已撤销 relay 设备拒绝再换令牌（tombstone）。
+  ``/v1/auth/device`` 对已撤销 relay 设备拒绝再换令牌（tombstone）；
+* 配对码 claim 经 relay 到达时绑定 relay 设备（bind_pairing_claim），
+  配对码身份与 relay 身份统一为一条记录，桌面撤销与 relay 管理面
+  撤销作用于同一条：都踢 Cookie、都吊销已发令牌、verify 都失败。
 
 明文配对码与 device_secret 永不落盘，只存 sha256 哈希；列表永不回哈希。
 """
@@ -165,6 +168,12 @@ def register_relay_device(
             existing["last_seen_at"] = now
             if name and not existing.get("name"):
                 existing["name"] = name[:64]
+            # 配对码 claim 先行绑定的记录被 relay 登记/换令牌复用时，
+            # 来源升级为双入口同一条（撤销任一入口都作用于这条）。
+            if existing.get("secret_hash"):
+                existing["source"] = "pairing-code+relay"
+            if not existing.get("relay_device_id"):
+                existing["relay_device_id"] = relay_device_id
         return existing
     device = {
         "device_id": "dev-" + secrets.token_hex(8),
@@ -182,6 +191,77 @@ def register_relay_device(
     }
     data["devices"].append(device)
     return device
+
+
+def bind_pairing_claim(
+    data: Dict[str, Any],
+    *,
+    relay_device_id: str,
+    principal: str,
+    name: str,
+    secret_hash: str,
+    device_principal_value: Optional[str] = None,
+    now: Optional[float] = None,
+):
+    """配对码 claim 绑定 relay 设备：统一为一条记录。
+
+    返回 ``(device, None)`` 或 ``(None, error_code)``，error_code 为
+    ``device_revoked`` / ``pairing_principal_mismatch``；出错时不改
+    注册表（调用方据此不烧配对码）。
+
+    * 已有同 relay id 记录（同主体、未撤销）：合并进最早一条，保留
+      device_id / token_jtis / created_at，写入配对码的 secret_hash；
+      同 relay id 的重复记录一并吸收（token_jtis 并入后删除重复行），
+      保证一台物理设备在注册表里恰好一条。
+    * 无已有记录：新建即带 relay_device_id，后续 relay 登记/换令牌
+      按 relay id 复用同一条。此时配对码主体必须等于设备主体
+      （device_principal_value，relay 令牌的签发主体），否则统一记录
+      会出现「A 的设备记着 B 的令牌」且 B 在列表里看不见它。
+    * 已撤销 tombstone 不复活；主体不一致不跨主体合并、不回对方
+      设备任何信息（跨主体不可见口径保持）。
+    """
+    now = time.time() if now is None else now
+    matches = [
+        d for d in data["devices"]
+        if d.get("relay_device_id") == relay_device_id
+        or d.get("device_id") == relay_device_id
+    ]
+    if any(d.get("revoked_at") for d in matches):
+        return None, "device_revoked"
+    if any(d.get("principal") != principal for d in matches):
+        return None, "pairing_principal_mismatch"
+    if not matches:
+        if device_principal_value and device_principal_value != principal:
+            return None, "pairing_principal_mismatch"
+        device = {
+            "device_id": "dev-" + secrets.token_hex(8),
+            "name": (name or "手机").strip()[:64] or "手机",
+            "principal": principal,
+            "source": "pairing-code+relay",
+            "relay_device_id": relay_device_id,
+            "secret_hash": secret_hash,
+            "created_at": now,
+            "last_seen_at": now,
+            "revoked_at": None,
+            "token_jtis": [],
+        }
+        data["devices"].append(device)
+        return device, None
+    matches.sort(key=lambda d: d.get("created_at") or 0)
+    device = matches[0]
+    for dup in matches[1:]:
+        device.setdefault("token_jtis", []).extend(dup.get("token_jtis") or [])
+        if not device.get("secret_hash") and dup.get("secret_hash"):
+            device["secret_hash"] = dup["secret_hash"]
+        data["devices"].remove(dup)
+    del device.setdefault("token_jtis", [])[:-MAX_TOKEN_JTIS_PER_DEVICE]
+    device["relay_device_id"] = relay_device_id
+    device["secret_hash"] = secret_hash
+    device["source"] = "pairing-code+relay"
+    if name and not device.get("name"):
+        device["name"] = name.strip()[:64]
+    device["last_seen_at"] = now
+    return device, None
 
 
 def record_token_jtis(
