@@ -1436,7 +1436,6 @@ function draftForm(title,sub,btn,fn,isCreate){const d=draft;
  <div id="saveErr"></div>
  </details>
  ${editing?`<div style="display:flex;gap:var(--sp-2);flex-wrap:wrap;margin-top:var(--sp-3)"><button type="button" class="chip" onclick="togglePause('${editing}');closeModal()">${(emp(editing)&&emp(editing).paused)?"恢复工作":"暂停工作"}</button><button type="button" class="chip" style="color:var(--red)" onclick="archiveEmp('${editing}')">归档员工</button></div>`:""}
- <div class="safenote">${APPROVAL_BOUNDARY}。</div>
  <button class="btn-p" onclick="${fn}">${btn}</button>
  ${isCreate?'<button class="btn-g" id="createCancelBtn" onclick="createCancelClick()">取消</button>':'<button class="btn-g" onclick="closeModal()">取消</button>'}`;renderAvGrid()}
 function renderAvGrid(){const g=$("#avGrid");if(!g)return;
