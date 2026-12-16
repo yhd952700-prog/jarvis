@@ -2919,7 +2919,7 @@ function resultsHTML(e,c){
 /* mascot13b：受阻任务区（桌面右侧控制台 + 手机电脑区同源 consoleHTML）。
    数据来自 avatar_state snapshot 的 blocked_tasks（task_id/reason/
    waiting_on 真事件）。只有 waiting_on==="Hughes"（a2b 缺材料语义）
-   才出「材料已补齐」按钮接 POST /v1/a2b/tasks/{id}/material-supplied；
+   才出「材料已补齐」按钮（经 adapter supplyMaterial）；
    依赖/模型/计划回话类受阻只显原因，不出补材料按钮冒充能解。
    原型模式不出按钮（未接后端不假装）。 */
 function blockedHTML(e,c){
