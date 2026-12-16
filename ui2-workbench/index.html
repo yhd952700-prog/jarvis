@@ -485,7 +485,7 @@ body.dark .app-cat.on-all{background:#f0ead9;color:#16130e}
       <div class="stream"><div class="col" id="col"></div></div>
       <div class="composer"><div class="comp-in"><input id="input" placeholder="" autocomplete="off">
       <button class="send" onclick="send()" aria-label="发送"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></div>
-      <div class="foot-note">原型演示 · 员工数据保存在本机浏览器（本地持久化模拟），正式版接真实后端</div></div>
+      </div>
     </section>
     <aside class="comp" id="compPanel"></aside>
   </main>
@@ -523,7 +523,7 @@ body.dark .app-cat.on-all{background:#f0ead9;color:#16130e}
     <div class="ph-stream"><div class="col" id="phCol"></div></div>
     <div class="composer"><div class="comp-in"><input id="phInput" placeholder="" autocomplete="off">
       <button class="send" onclick="sendMobile()" aria-label="发送"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></div>
-      <div class="foot-note">手机独立工作台 · 与桌面同一组员工数据（原型本地模拟）</div></div>
+      </div>
   </section>
   <section class="ph-view" id="ph-org"><div class="ph-page-h"><button class="iconbtn" onclick="toggleDrawer(true)" aria-label="打开菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><h2>组织架构</h2></div><div class="ph-page"><p class="sub">由你创建的员工与汇报关系自动生成。</p><div id="phOrgWrap"></div></div></section>
   <section class="ph-view" id="ph-space"><div class="ph-page-h"><button class="iconbtn" onclick="toggleDrawer(true)" aria-label="打开菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><h2>空间</h2></div><div class="ph-page"><div id="phSpaceWrap"></div></div></section>
@@ -881,7 +881,7 @@ function renderPhone(){const n=visibleEmployees().length;_sec(renderSpace);
  $("#phInput").placeholder="跟"+curName()+"说点什么…";
  $("#phDetailBtn").onclick=()=>{if(e)openEdit(e.id);else toast("JARVIS 是总负责人，管所有空间，向 Hughes 汇报")};
  $("#phComp").innerHTML=`<b>电脑执行状态：未连接</b><br>连接后这里显示真实画面与任务，授权后可暂停 / 接管 / 恢复。原型不放假画面。${e?`<br>当前员工：${esc(e.name)} · ${STATES[statusOf(e)].n}`:""}`;
- $("#phCol").innerHTML=msgsHTML(e);
+ $("#phCol").innerHTML=(sel==="jarvis"?welcomeHTML():"")+(onlySeedGreeting()?"":msgsHTML(e));
  const ps=$(".ph-stream");if(ps)ps.scrollTop=1e6;
 }
 function pick(id){sel=id;show("chat");if(document.body.classList.contains("mobile"))phShow("detail");renderAll();if(LIVE){liveLoadHistory(id);if(id!=="jarvis")liveLoadAccess(id);liveRefreshApprovals(false)}}
@@ -900,6 +900,14 @@ function msgsHTML(e){const msgs=state.chats[sel]||[];
   :`<div class="msg${cont?" cont":""}">${cont?`<div class="mav-sp"></div>`:`<div class="mav">${e?avatarIMG(e):`<img loading="lazy" decoding="async" src="${EGG}" alt="">`}</div>`}<div>${cont?"":`<div class="who"><b>${esc(curName())}</b>${e&&e.role&&e.role!==e.name?" · "+esc(e.role):e&&advCfgOf(e).identity.collaboration_role==="chief"?" · 总负责人":""}</div>`}<div class="bub">${esc(m.text)}</div>${time}</div></div>`}).join("")}
 function decideApproval(i,ok){const m=(state.chats[sel]||[])[i];if(!m)return;m.decided=ok?"你已批准（演示，未执行真实动作）":"你已拒绝";const e=emp(sel);if(e)e.status=ok?"working":"idle";renderAll()}
 function compToggleHTML(){return "<button class=\"chip comp-toggle\" onclick=\"document.getElementById('compPanel').classList.toggle('open')\">电脑工作区</button>"}
+function welcomeHTML(){const has=state.employees.length>0;
+ return has?`<div class="welcome empty-state"><img loading="lazy" decoding="async" src="${EGG}" alt="JARVIS"><h2>JARVIS 已就位</h2>
+  <p>总负责人管所有空间、向 Hughes 汇报。下一位员工自己填名称、职责、头像。</p>
+  <button class="btn-p" onclick="openCreate()">＋ 创建下一位员工</button></div>`
+ :`<div class="welcome empty-state"><img loading="lazy" decoding="async" src="${EGG}" alt="JARVIS"><h2>先创建 JARVIS</h2>
+  <p>第一位就是总负责人 JARVIS，管所有空间、向 Hughes 汇报。名称、职责、头像已预填，确认即可，也可修改。</p>
+  <button class="btn-p" onclick="openCreate()">＋ 创建 JARVIS（第一位）</button></div>`}
+function onlySeedGreeting(){if(state.employees.length||sel!=="jarvis")return false;const m=state.chats[sel]||[];return m.length===1&&m[0].from==="jarvis"}
 function renderChat(){const e=sel==="jarvis"?null:emp(sel);if(sel!=="jarvis"&&!e){sel="jarvis";return renderChat()}
  $("#chatAv").className="face av-anim-"+(e?statusOf(e):"idle");
  $("#chatAv").innerHTML=e?avatarIMG(e):`<img loading="lazy" decoding="async" src="${EGG}" alt="">`;
@@ -908,11 +916,8 @@ function renderChat(){const e=sel==="jarvis"?null:emp(sel);if(sel!=="jarvis"&&!e
  $("#input").placeholder="跟"+curName()+"说点什么…";
  $("#chatActs").innerHTML=e?`<button class="chip" onclick="openEdit('${e.id}')">员工详情</button><button class="chip" onclick="togglePause('${e.id}')">${e.paused?"恢复工作":"暂停"}</button>`:`<button class="chip" onclick="openCreate()">＋ 创建员工</button>`;document.querySelector("#chatActs").innerHTML+=compToggleHTML();
  let h=`<div class="day">今天</div>`;
- if(!state.employees.length&&sel==="jarvis")h+=`<div class="welcome empty-state"><img loading="lazy" decoding="async" src="${EGG}" alt="JARVIS"><h2>你的 AI 团队从这里开始</h2>
-  <p>JARVIS 不预置任何员工——起个名字、一句话说清职责、选一款吉祥物家族头像，三步创建第一位。</p>
-  <button class="btn-p" onclick="openCreate()">＋ 创建第一位 AI 员工</button>
-  <div class="simnote">${LIVE?"live 模式：员工数据来自真实后端；未连接时这里保持为空，不显示假数据。":"原型演示：员工数据保存在本机浏览器（本地持久化模拟），刷新不丢失；正式版使用真实后端存储。"}</div></div>`;
- h+=msgsHTML(e);
+ if(sel==="jarvis")h+=welcomeHTML();
+ h+=onlySeedGreeting()?"":msgsHTML(e);
  $("#col").innerHTML=h;$(".stream").scrollTop=1e6;
  renderComp(e);
 }
@@ -933,7 +938,7 @@ function renderComp(e){$("#compPanel").innerHTML=`
 function nodeHTML(e){const rl=collabRoleLabel(advCfgOf(e).identity.collaboration_role);return `<button class="node" onclick="pick('${e.id}')"><span class="face">${avatarIMG(e)}</span><span><b>${esc(e.name)}${e.paused?"（已暂停）":""}</b><span>${rl} · ${esc(e.role)} · ${esc(e.dept)} · ${STATES[statusOf(e)].n}</span></span></button>`}
 function archivedHTML(){if(!state.archived.length)return "";
  return `<div class="cards" style="margin:var(--sp-8) auto 0"><div class="card"><div class="k">已归档员工</div><div class="big">${state.archived.length} 位</div><p>归档只隐藏，聊天、记忆与模型绑定全部保留，可随时恢复。</p>${state.archived.map(e=>`<div class="row"><span>${esc(e.name)} · ${esc(e.role)} · ${esc(e.dept)}</span><button class="chip" onclick="restoreEmp('${e.id}')">恢复</button></div>`).join("")}</div></div>`}
-function renderOrg(){const w=$("#orgWrap");const orgEmps=visibleEmployees();if(!orgEmps.length){w.innerHTML=`<div class="empty-state"><img loading="lazy" decoding="async" src="${EGG}" alt="JARVIS"><h3>组织里还只有 JARVIS</h3><p>JARVIS 是总负责人，管所有空间、向 Hughes 汇报。创建员工后自动生成组织图：空间主管向 JARVIS 汇报，成员向主管汇报。</p><button class="btn-p" onclick="openCreate()">＋ 创建第一位 AI 员工</button></div>`+archivedHTML();return}
+function renderOrg(){const w=$("#orgWrap");const orgEmps=visibleEmployees();if(!orgEmps.length){w.innerHTML=`<div class="empty-state"><img loading="lazy" decoding="async" src="${EGG}" alt="JARVIS"><h3>还没有员工</h3><p>先创建总负责人 JARVIS，管所有空间、向 Hughes 汇报。之后创建的员工自动生成组织图：空间主管向 JARVIS 汇报，成员向主管汇报。</p><button class="btn-p" onclick="openCreate()">＋ 创建 JARVIS（第一位）</button></div>`+archivedHTML();return}
  /* 身份组织自动成树：JARVIS 总负责人管所有空间 -> 每空间一位空间主管
     -> 本空间成员；显式上级优先，无显式上级成员自动挂本空间主管。 */
  const isLead=e=>advCfgOf(e).identity.collaboration_role==="lead";
