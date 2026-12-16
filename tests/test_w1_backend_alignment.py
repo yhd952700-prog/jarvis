@@ -179,11 +179,13 @@ def test_source_status_honest_unconnected():
     assert by_source["tool execution (ai.jarvis _execute_tool)"] == "connected"
     assert by_source["chat runtime (ai.jarvis JarvisAssistant)"] == "connected"
     assert by_source["permission_center pause/approval"] == "connected"
-    # E 线四类事件源接通后 listening/offline 为 connected；
-    # 无真实源的诚实保留未接入，不伪造。
+    # F4 诚实标注：listening connected；offline 只有 stop/recover，
+    # connection.lost 无真实生产者 -> partial，不冒充全接通。
     assert by_source["voice session (voice.session VoiceSession + wake)"] == "connected"
-    assert by_source["agent stop/recover (ai.employee Agent)"] == "connected"
-    assert by_source["D4 打包管线 / D5 埋点 sink"] == "not_connected"
+    assert by_source["agent stop/recover (ai.employee Agent)"] == "partial"
+    assert by_source["collaboration delegate (ai.collaboration MultiAgentTeam)"] == "connected"
+    # D4/D5 Hughes 2026-12-16 永久关闭。
+    assert by_source["D4 打包管线 / D5 埋点 sink"] == "permanently_off"
 
 
 def _fake_assistant(bot_id):

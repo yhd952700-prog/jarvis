@@ -42,6 +42,41 @@ from .audit import audited
 DEFAULT_DELEGATE_TIMEOUT_SECONDS = 120.0
 
 
+def _avatar_collaboration(started: bool, manager_id: str, target: str,
+                          task_id: str = "", step: str = "") -> None:
+    """真实协作开始/结束 -> E 线引擎 Collaborating 活动（双向归属）。
+
+    只在真实执行开始/结束时调用；状态面失败绝不拖垮派活业务。
+    """
+    try:
+        from src.avatar_state_adapters import (
+            notify_collaboration_ended,
+            notify_collaboration_started,
+        )
+
+        if started:
+            notify_collaboration_started(
+                target, collaborators=[manager_id],
+                task_id=task_id or None, step=step)
+            notify_collaboration_started(
+                manager_id, collaborators=[target],
+                task_id=task_id or None, step=step)
+        else:
+            notify_collaboration_ended(target, task_id=task_id or None)
+            notify_collaboration_ended(manager_id, task_id=task_id or None)
+    except Exception:  # noqa: BLE001 - 状态面不拖垮业务
+        pass
+
+
+def _avatar_event(agent_id: str, event_type: str, **payload) -> None:
+    try:
+        from src.avatar_state_adapters import emit_runtime_event
+
+        emit_runtime_event(agent_id, event_type, payload=payload)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 class Role(Enum):
     """Specialized agent roles (MASTER-SPEC §63, scenario §228)."""
     MANAGER = "manager"
@@ -310,7 +345,12 @@ class MultiAgentTeam:
             return {"status": "failed", "error": f"delegate message lost for {target}"}
 
         # The task actually travels in the DELEGATE message payload.
-        result = worker.agent.execute(received[0].payload.get("task", task), **kwargs)
+        _avatar_collaboration(True, manager_id, target, step=task[:120])
+        try:
+            result = worker.agent.execute(
+                received[0].payload.get("task", task), **kwargs)
+        finally:
+            _avatar_collaboration(False, manager_id, target)
         result["delegated_by"] = manager_id
         result["role"] = role.value
 
@@ -378,6 +418,9 @@ class MultiAgentTeam:
                 kind=MessageKind.DELEGATE.value, summary=task[:200],
                 correlation_id=correlation_id,
             )
+            _avatar_event(target, "approval.requested",
+                          source="collaboration.delegate_async",
+                          danger_kind=danger_kind)
             return {
                 "status": "awaiting_approval",
                 "task_id": task_id,
@@ -464,6 +507,8 @@ class MultiAgentTeam:
         if target is None:
             return {"status": "failed", "error": f"no available {role.value} agent"}
         self.members[target].agent.status = AgentStatus.RUNNING
+        _avatar_event(target, "approval.granted",
+                      source="collaboration.approve_and_run")
         store.mark_running(task_id)
         store.ensure_member(role.value, agent_id=target)
         timeout = float(meta.get("timeout") or DEFAULT_DELEGATE_TIMEOUT_SECONDS)
@@ -503,6 +548,23 @@ class MultiAgentTeam:
     def _run_delegated(self, *, task_id: str, manager_id: str, target: str,
                        role: Role, task: str, msg_id: str, correlation_id: str,
                        timeout: float, kwargs: Dict[str, Any]) -> None:
+        _avatar_collaboration(True, manager_id, target,
+                              task_id=task_id, step=task[:120])
+        try:
+            self._run_delegated_inner(
+                task_id=task_id, manager_id=manager_id, target=target,
+                role=role, task=task, msg_id=msg_id,
+                correlation_id=correlation_id, timeout=timeout,
+                kwargs=kwargs)
+        finally:
+            _avatar_collaboration(False, manager_id, target,
+                                  task_id=task_id)
+
+    def _run_delegated_inner(self, *, task_id: str, manager_id: str,
+                             target: str, role: Role, task: str,
+                             msg_id: str, correlation_id: str,
+                             timeout: float,
+                             kwargs: Dict[str, Any]) -> None:
         """队员执行线程：取件 → 执行（超时/连接失败重试 1 次）→ 回报告。
 
         超时仍以后台线程晚归不改写终态记录（_mark_final 守卫）。完成时
@@ -631,6 +693,18 @@ class MultiAgentTeam:
                 MODEL_NOT_CONFIGURED_MESSAGE.strip(),
                 DEMO_MODEL_NOT_CONFIGURED_MESSAGE.strip(),
             ):
+                try:
+                    from src.avatar_state_adapters import (
+                        notify_dependency_blocked,
+                    )
+
+                    notify_dependency_blocked(
+                        target,
+                        reason="没有配置模型，队员没法干活",
+                        waiting_on="模型配置",
+                        task_id=task_id or None)
+                except Exception:  # noqa: BLE001
+                    pass
                 _safe(
                     store.block_task,
                     task_id,

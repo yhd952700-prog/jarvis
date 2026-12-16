@@ -213,6 +213,8 @@ body.mobile .phone{display:flex;flex-direction:column;height:100vh;max-width:430
 .av-anim-completed img{animation:celebrate .9s var(--ease-out) 1}
 .av-anim-error img{animation:shake .5s ease-in-out 3;outline:2.5px solid var(--red);outline-offset:2px}
 .av-anim-paused img,.av-anim-offline img{animation:none;filter:grayscale(.55);opacity:.75}
+.av-anim-waiting_for_input img{animation:mascot-pulse .8s ease-in-out infinite;outline:2.5px solid var(--amber2);outline-offset:2px}
+.av-anim-blocked img{animation:none;filter:grayscale(.35);outline:2.5px solid var(--red);outline-offset:2px}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 .kindcard{max-width:680px;margin:0 auto;width:100%;border-radius:var(--rd-16);padding:var(--sp-3) var(--sp-4);font-size:var(--fs-13);line-height:var(--lh-relaxed);background:var(--raised);box-shadow:var(--shadow-card)}
 .kindcard .kk{font-size:var(--fs-11);letter-spacing:.1em;font-weight:700;margin-bottom:var(--sp-1)}
@@ -561,7 +563,7 @@ function rigEnabled(){return !!window.JarvisRig&&
  !matchMedia("(prefers-reduced-motion: reduce)").matches}
 function stageEmptyHTML(c){return `<div class="empty-state"><h3>${c?`「${esc(c.name)}」还没有员工`:"还没有员工"}</h3><p>创建员工时选择归属公司，它会出现在本 Space 舞台上；其他公司的员工不会出现在这里。</p><button class="btn-p" onclick="openCreate()">＋ 创建 AI 员工</button></div>`}
 function stageButtonsHTML(list){return list.map(e=>{const st=statusOf(e);const rig=rigIdOf(e);
- return `<button class="stage-emp mascot-anim-${st}" data-bot-id="${esc(e.id)}" data-state="${st}" data-rig="${rig||"fallback"}" onclick="pick('${e.id}')" title="进 ${esc(e.name)} 的独立聊天"><span class="face">${avatarIMG(e)}</span><span class="desk" aria-hidden="true"></span><b>${esc(e.name)}</b><span class="st">${esc(e.role)} · ${STATES[st].n}</span></button>`}).join("")}
+ return `<button class="stage-emp mascot-anim-${st}" data-bot-id="${esc(e.id)}" data-state="${st}" data-rig="${rig||"fallback"}" onclick="pick('${e.id}')" title="进 ${esc(e.name)} 的独立聊天"><span class="face">${avatarIMG(e)}</span><span class="desk" aria-hidden="true"></span><b>${esc(e.name)}</b><span class="st">${esc(e.role)} · ${STATES[st].n}${stateDetailText(e)?" · "+esc(stateDetailText(e)):""}</span></button>`}).join("")}
 function spaceExtraHTML(){let h="";
  if(LIVE){if(liveSpaceData.error)h+=`<p class="sub">本 Space 任务/会话加载失败：${esc(liveSpaceData.error)}</p>`;
   else if(!liveSpaceData.loaded)h+=`<p class="sub">正在从后端加载本 Space 的任务与聊天会话…</p>`;
@@ -609,19 +611,24 @@ function updateRigStates(wrap,list){const rec=rigStages[wrap.id];if(!rec)return;
   const e=byId[btn.dataset.botId];if(!e)return;
   const st=statusOf(e),prev=btn.dataset.state;
   if(prev!==st){btn.dataset.state=st;
-   btn.className=btn.className.replace(/mascot-anim-\S+/,"mascot-anim-"+st);
-   const stEl=btn.querySelector(".st");
-   if(stEl)stEl.textContent=e.role+" · "+STATES[st].n}
+   btn.className=btn.className.replace(/mascot-anim-\S+/,"mascot-anim-"+st)}
+  const stEl=btn.querySelector(".st");
+  if(stEl)stEl.textContent=e.role+" · "+STATES[st].n+(stateDetailText(e)?" · "+stateDetailText(e):"")
   if(!rec.stage)return;
   const ch=rec.stage.chars.get(e.id);if(!ch)return;
   rec.stage.setState(e.id,st);
   if(st==="completed"&&prev!=="completed")rec.stage.spin(e.id);
-  /* 协作靠近：working/tool_running 且汇报对象同在舞台 → 走到其工位旁 */
-  const parent=e.parentAgentId?byId[e.parentAgentId]:null;
+  /* 协作靠近：只认后端真实 activity.type=collaborating（E 线引擎
+     collaboration.started），走到协作者工位旁；working 本身不推导
+     协作，不冒充。协作者不在本舞台时不走近汇报对象。 */
+  const act=(LIVE&&e.activity&&e.activity.type==="collaborating")?e.activity:null;
+  const collabId=act&&Array.isArray(act.collaborators)?act.collaborators.find(id=>byId[id]&&id!==e.id):null;
+  const parent=collabId?byId[collabId]:null;
   const pch=parent?rec.stage.chars.get(parent.id):null;
-  if(pch&&(st==="working"||st==="tool_running")){
+  if(act)btn.dataset.collab=collabId||"";
+  if(pch&&act){
    const dir=ch.homeX<pch.homeX?1:-1,tx=pch.homeX-dir*82;
-   ch.faceDir=dir;ch.activity="collaborating";btn.dataset.collab=parent.id;
+   ch.faceDir=dir;ch.activity="collaborating";
    if(Math.abs(ch.x-tx)>6&&ch.walkTo!==tx)rec.stage.walkTo(e.id,tx);
   }else if(ch.activity==="collaborating"){
    ch.activity=null;delete btn.dataset.collab;
@@ -744,7 +751,7 @@ function renderComp(e){$("#compPanel").innerHTML=`
   <div class="row"><span>汇报对象</span><b>${esc(bossName(e))}</b></div><div class="row"><span>当前模型（来源）</span><b>${esc(modelDisplay(e.model))}</b></div>
   <div class="row"><span>Skills / 工具</span><b>${esc(e.skills)}</b></div><div class="row"><span>Memory Scope（记忆范围）</span><b>${esc(memScopeLabel(e.memoryScope))}</b></div>
   <div class="row"><span>Provider ID</span><b>${esc(providerIdLabel(e))}</b></div>
-  <div class="row"><span>备用模型（来源）</span><b>${esc(modelDisplay(e.backupModel))}</b></div><div class="row"><span>权限</span><b>${esc(e.permProfile||"安全默认")}</b></div><div class="row"><span>审批边界</span><b>${esc((e.approval||e.perm||"重要动作先经你批准")+(((e.approval||e.perm||"").indexOf("全部开放")===0&&(e.approval||e.perm||"").indexOf("仍需 Hughes 确认")<0)?"（付款 / 购买 / 合同 / 支出 / API Key 仍需 Hughes 确认）":""))}</b></div><div class="row"><span>状态</span><b>${STATES[statusOf(e)].n}${LIVE?"（以真实聊天状态为准）":"（演示，待 Runtime 接入）"}</b></div><div class="row"><span>Agent ID</span><b style="font-size:var(--fs-11)">${e.id.slice(0,13)}…</b></div></div>
+  <div class="row"><span>备用模型（来源）</span><b>${esc(modelDisplay(e.backupModel))}</b></div><div class="row"><span>权限</span><b>${esc(e.permProfile||"安全默认")}</b></div><div class="row"><span>审批边界</span><b>${esc((e.approval||e.perm||"重要动作先经你批准")+(((e.approval||e.perm||"").indexOf("全部开放")===0&&(e.approval||e.perm||"").indexOf("仍需 Hughes 确认")<0)?"（付款 / 购买 / 合同 / 支出 / API Key 仍需 Hughes 确认）":""))}</b></div><div class="row"><span>状态</span><b>${STATES[statusOf(e)].n}${stateDetailText(e)?" · "+esc(stateDetailText(e)):""}${LIVE?"（以真实 Runtime 事件为准）":"（演示，待 Runtime 接入）"}</b></div><div class="row"><span>Agent ID</span><b style="font-size:var(--fs-11)">${e.id.slice(0,13)}…</b></div></div>
   <div class="dacts"><button onclick="openEdit('${e.id}')">修改资料</button>
   <button onclick="togglePause('${e.id}')">${e.paused?"恢复工作":"暂停工作"}</button>
   <button class="danger" onclick="archiveEmp('${e.id}')">归档员工</button></div>`
@@ -770,8 +777,8 @@ function sendCore(t){if(LIVE){liveSend(t);return}const agentId=sel;const e0=agen
  if(e0)e0.status="thinking";renderAll();
  setTimeout(()=>{const e=agentId==="jarvis"?null:emp(agentId);if(agentId!=="jarvis"&&!e)return;
   const needApproval=/发送|付款|购买|合同|对外/.test(t);
-  const reply=e?(e.paused?`我是${e.name}，目前被你暂停了。恢复工作后我再处理这件事。`:`收到。我是${e.name}（${e.role}），这件事记在我的独立任务记录里。原型阶段先确认收到，正式版接真实模型与工具后实际执行。`)
-   :(t.includes("创建")||t.includes("招")?"好。点「＋ 创建 AI 员工」用一句话描述，我先拟草案，你确认后才创建。":"收到。原型阶段先记录在这里；正式版实际执行，重要动作先经你批准。");
+  const reply=e?(e.paused?`【原型模拟回复 · 未接通真实 Runtime】我是${e.name}，目前被你暂停了。恢复工作后我再处理这件事。`:`【原型模拟回复 · 未接通真实 Runtime】收到。我是${e.name}（${e.role}）。这只是原型演示确认，没有真实执行、没有记入真实任务；live 模式走真实 Runtime。`)
+   :(t.includes("创建")||t.includes("招")?"【原型模拟回复 · 未接通真实 Runtime】好。点「＋ 创建 AI 员工」用一句话描述，我先拟草案，你确认后才创建。":"【原型模拟回复 · 未接通真实 Runtime】收到。这只是原型演示确认，没有真实执行；live 模式走真实 Runtime，重要动作先经你批准。");
   state.chats[agentId].push({from:agentId,text:reply,time:now(),requestId,sessionId});
   if(needApproval&&e){e.status="awaiting_approval";state.chats[agentId].push({kind:"approval",text:"这件事涉及对外/支出动作，需要你批准后才继续（演示审批卡）。",time:now(),requestId,sessionId})}
   else if(e){e.status="completed";state.chats[agentId].push({kind:"result",text:"本轮演示任务已完成，状态回待命（正式版以真实执行结果为准）。",time:now(),requestId,sessionId});setTimeout(()=>{const x=emp(agentId);if(x&&x.status==="completed"){x.status="idle";renderAll()}},900)}
@@ -814,24 +821,7 @@ async function liveLoadUsage(force){if(!LIVE||liveUsage.loading||(liveUsage.load
  catch(e){liveUsage.error=JarvisAdapter.errorText(e)}
  liveUsage.loading=false;renderUsage();renderPhone()}
 function now(){const d=new Date();return String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0")}
-function sendCore(t){if(LIVE){liveSend(t);return}const agentId=sel;const e0=agentId==="jarvis"?null:emp(agentId);
- const sessionId=e0?e0.sessionId:"sess-jarvis";const requestId="req-"+uuid();
- (state.chats[agentId]=state.chats[agentId]||[]).push({from:"me",text:t,time:now(),requestId,sessionId});
- (state.chats[agentId]).push({kind:"task",text:"已收到任务，开始处理（演示事件，正式版由 Runtime 事件驱动）。",time:now(),requestId,sessionId});
- if(e0)e0.status="thinking";renderAll();
- setTimeout(()=>{const e=agentId==="jarvis"?null:emp(agentId);if(agentId!=="jarvis"&&!e)return;
-  const needApproval=/发送|付款|购买|合同|对外/.test(t);
-  const reply=e?(e.paused?`我是${e.name}，目前被你暂停了。恢复工作后我再处理这件事。`:`收到。我是${e.name}（${e.role}），这件事记在我的独立任务记录里。原型阶段先确认收到，正式版接真实模型与工具后实际执行。`)
-   :(t.includes("创建")||t.includes("招")?"好。点「＋ 创建 AI 员工」用一句话描述，我先拟草案，你确认后才创建。":"收到。原型阶段先记录在这里；正式版实际执行，重要动作先经你批准。");
-  state.chats[agentId].push({from:agentId,text:reply,time:now(),requestId,sessionId});
-  if(needApproval&&e){e.status="awaiting_approval";state.chats[agentId].push({kind:"approval",text:"这件事涉及对外/支出动作，需要你批准后才继续（演示审批卡）。",time:now(),requestId,sessionId})}
-  else if(e){e.status="completed";state.chats[agentId].push({kind:"result",text:"本轮演示任务已完成，状态回待命（正式版以真实执行结果为准）。",time:now(),requestId,sessionId});setTimeout(()=>{const x=emp(agentId);if(x&&x.status==="completed"){x.status="idle";renderAll()}},900)}
-  renderAll()},650)}
-function send(){const inp=$("#input"),t=inp.value.trim();if(!t)return;inp.value="";sendCore(t)}
-function sendMobile(){const inp=$("#phInput"),t=inp.value.trim();if(!t)return;inp.value="";sendCore(t)}
-$("#input").addEventListener("keydown",e=>{if(e.key==="Enter")send()});
-$("#phInput").addEventListener("keydown",e=>{if(e.key==="Enter")sendMobile()});
-$("#q").addEventListener("input",()=>{$("#roster").innerHTML=rosterHTML()});function show(v){view=v;toggleMenu(false);document.querySelectorAll(".view").forEach(x=>x.classList.toggle("on",x.id==="view-"+v));navHTML($("#nav"));navHTML($("#phNav"),true);if(v==="org")renderOrg();if(v==="usage"){renderUsage();if(LIVE)liveLoadUsage()}if(v==="models"&&LIVE)liveLoadModelHub();if(v==="space"){renderSpace();liveLoadSpaceData()}}
+function show(v){view=v;toggleMenu(false);document.querySelectorAll(".view").forEach(x=>x.classList.toggle("on",x.id==="view-"+v));navHTML($("#nav"));navHTML($("#phNav"),true);if(v==="org")renderOrg();if(v==="usage"){renderUsage();if(LIVE)liveLoadUsage()}if(v==="models"&&LIVE)liveLoadModelHub();if(v==="space"){renderSpace();liveLoadSpaceData()}}
 /* D 线 Model Hub 连接面板并入 UI8（原型模拟档）：
    连接状态机对齐 D 线规格 not_connected→testing→connected/failed（+disabled），
    但原型绝不置 connected：形状校验通过只置 simulated_prototype 并明示未真实连接。
@@ -1441,7 +1431,14 @@ function liveStopApprovalPoll(){if(liveApprovalTimer){clearInterval(liveApproval
    可见时重连拿新快照（不重复渲染、不在后台轮询）。 */
 let liveAvatarSSE=null;
 function applyAvatarItem(item){if(!item)return;const e=emp(item.botId)||state.archived.find(x=>x.id===item.botId);
- if(!e)return;e.status=normalizeStatus(item.state);e.avatarSeq=item.seq}
+ if(!e)return;e.status=normalizeStatus(item.state);e.avatarSeq=item.seq;
+ e.activity=item.activity||null;e.stateDetail=item.detail||{};
+ e.blockedTasks=item.blockedTasks||[];e.waitingTasks=item.waitingTasks||[]}
+function stateDetailText(e){const d=(e&&e.stateDetail)||{};const st=statusOf(e);
+ if(st==="waiting_for_input"&&d.prompt)return "等待输入："+d.prompt;
+ if(st==="blocked"&&(d.reason||d.waiting_on))return "受阻："+(d.reason||"")+(d.waiting_on?"（等 "+d.waiting_on+"）":"");
+ if(e&&e.activity&&e.activity.type==="collaborating")return "协作中"+(e.activity.step?"："+e.activity.step:"");
+ return ""}
 function liveStartAvatarSSE(){if(!LIVE||liveAvatarSSE||document.hidden)return;
  liveAvatarSSE=JarvisAdapter.connectAvatarSSE(evt=>{
   if(document.hidden)return;
@@ -1452,7 +1449,8 @@ function liveStartAvatarSSE(){if(!LIVE||liveAvatarSSE||document.hidden)return;
 function liveStopAvatarSSE(){if(liveAvatarSSE){liveAvatarSSE.close();liveAvatarSSE=null}}
 window.JarvisLivingSpace={applyState:function(detail){if(!detail)return;
   applyAvatarItem({botId:String(detail.bot_id||detail.employee_id||detail.id||""),
-   state:detail.state||detail.status||"idle",seq:detail.seq||0});renderAll()},
+   state:detail.state||detail.status||"idle",seq:detail.seq||0,
+   activity:detail.activity||null,detail:detail.detail||{}});renderAll()},
  connectSSE:function(){liveStartAvatarSSE()},disconnectSSE:function(){liveStopAvatarSSE()}};
 document.addEventListener("visibilitychange",()=>{
  document.body.classList.toggle("doc-hidden",document.hidden);

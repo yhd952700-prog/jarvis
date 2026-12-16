@@ -323,7 +323,7 @@ def takeover_stalled(task_id: str, bot_id: str, *, owner: str = "") -> Dict[str,
     return record
 
 
-def report_missing_material(task_id: str, missing: str, *, owner: str = "") -> Dict[str, Any]:
+def report_missing_material(task_id: str, missing: str, *, owner: str = "", bot_id: str = "") -> Dict[str, Any]:
     """缺材料先通知 Hughes：缺什么、缺了就停下来等他补，补上了再继续，
     不要闷头瞎猜。走 A2a 的结果通知（要他拍板那类）。"""
     from .a2a import report_needs_decision
@@ -338,10 +338,19 @@ def report_missing_material(task_id: str, missing: str, *, owner: str = "") -> D
     state = load_state()
     state.setdefault("stalled", []).append({
         "task_id": str(task_id), "missing": what, "owner": str(owner or ""),
+        "bot_id": str(bot_id or ""),
         "reported_at": _now_iso(), "status": "waiting_material",
         "notice_id": notice.get("id"),
     })
     save_state(state)
+    # 真实受阻事件：带 bot_id 才归属到员工（dependency.blocked），
+    # 不带则适配层丢弃计数，绝不猜员工。
+    _emit("task.lifecycle", {"task_id": str(task_id),
+                             "event": "waiting_material",
+                             "status": "waiting_material",
+                             "bot_id": str(bot_id or ""),
+                             "missing": what, "reason": what,
+                             "waiting_on": "Hughes"})
     return {"task_id": str(task_id), "missing": what, "notice_id": notice.get("id"),
             "message": "已经告诉 Hughes 缺什么了，等他补上再继续，不会自己猜着干。"}
 
@@ -392,8 +401,10 @@ def delegate_subtask(
     state = load_state()
     state.setdefault("delegations", []).append(record)
     save_state(state)
+    # 派活者真实进入等待审批（还没真正派下去，不发协作活动）。
     _emit("approval.changed", {"approval_id": created["approval_id"],
-                               "operation": "team.subtask", "status": "pending"})
+                               "operation": "team.subtask", "status": "pending",
+                               "bot_id": str(from_bot)})
     return record
 
 
@@ -427,6 +438,7 @@ def request_human_decision(
     submitted_by: str,
     owner: str,
     person: str = "",
+    bot_id: str = "",
 ) -> Dict[str, Any]:
     """Bot 判断不了、要人拍板时：停下来，带着上下文问，等答复再继续。
 
@@ -462,7 +474,10 @@ def request_human_decision(
     state.setdefault("human_waits", {})[str(task_id)] = record
     save_state(state)
     _emit("task.lifecycle", {"task_id": str(task_id), "event": "waiting_human",
-                             "status": "等你确认"})
+                             "status": "等你确认",
+                             "bot_id": str(bot_id or ""),
+                             "prompt": question_clean,
+                             "question": question_clean})
     return record
 
 
@@ -1436,6 +1451,7 @@ class TakeoverBody(BaseModel):
 
 class MissingMaterialBody(BaseModel):
     missing: str = ""
+    bot_id: str = ""
 
 
 class DelegateBody(BaseModel):
@@ -1450,6 +1466,7 @@ class HumanDecisionBody(BaseModel):
     question: str = ""
     context: str = ""
     person: str = ""
+    bot_id: str = ""
 
 
 class VerifyApprovalBody(BaseModel):
@@ -1537,7 +1554,7 @@ def post_takeover(task_id: str, body: TakeoverBody,
 def post_missing_material(task_id: str, body: MissingMaterialBody,
                           context=Depends(_principal)) -> Dict[str, Any]:
     try:
-        return report_missing_material(task_id, body.missing, owner=context.principal)
+        return report_missing_material(task_id, body.missing, owner=context.principal, bot_id=body.bot_id)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
 
@@ -1565,7 +1582,8 @@ def post_human_decision(body: HumanDecisionBody,
         return request_human_decision(task_id=body.task_id, question=body.question,
                                       context_text=body.context,
                                       submitted_by=context.principal,
-                                      owner=context.principal, person=body.person)
+                                      owner=context.principal, person=body.person,
+                                      bot_id=body.bot_id)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
 

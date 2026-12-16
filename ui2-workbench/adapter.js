@@ -882,7 +882,12 @@
     if (!x || !(x.bot_id || x.agent_id)) return null;
     return { botId: String(x.bot_id || x.agent_id), state: String(x.state || "offline"),
              labelZh: String(x.label_zh || x.label || ""), locked: !!x.locked,
-             seq: Number(x.seq || x.last_seq || 0), tasks: x.tasks || {} };
+             seq: Number(x.seq || x.last_seq || 0), tasks: x.tasks || {},
+             /* F4：协作活动/等待/受阻详情真透传，不在前端推导 */
+             activity: (x.activity && typeof x.activity === "object") ? x.activity : null,
+             detail: (x.detail && typeof x.detail === "object") ? x.detail : {},
+             blockedTasks: Array.isArray(x.blocked_tasks) ? x.blocked_tasks : [],
+             waitingTasks: Array.isArray(x.waiting_tasks) ? x.waiting_tasks : [] };
   }
   function connectAvatarSSE(onEvent, onError) {
     var closed = false, ctl = null, retryMs = 1000, lastSeq = -1;

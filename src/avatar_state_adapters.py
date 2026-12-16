@@ -38,7 +38,6 @@ agent_id，无归属丢弃计数）。
 from __future__ import annotations
 
 import logging
-import os
 import re
 import sqlite3
 import threading
@@ -141,48 +140,38 @@ def rollback_avatar_id_column(conn: sqlite3.Connection) -> bool:
 
 
 # ---------------------------------------------------------------------------
-# D4 素材分发 / D5 埋点开关（待 Hughes 定夺，默认全关）
+# D4 素材分发 / D5 埋点：Hughes 2026-12-16 定版永久关闭。
 # ---------------------------------------------------------------------------
 #
-# 切换方式：启动前设环境变量为 1/true/yes/on（大小写不敏感）：
-#   JARVIS_AVATAR_ASSETS_BUNDLED=1   # D4：允许素材随包分发
-#   JARVIS_AVATAR_TELEMETRY_ENABLED=1  # D5：允许新增埋点
-# 默认（未设/其它值）一律关：素材不随包分发（avatar_asset_url 返回
-# None，前端走占位/自定义头像）、零新增埋点（record_avatar_telemetry
-# 直接返回 False，不写任何地方）。开关只在本模块读取；打包管线与
-# 埋点 sink 尚未接线（见 SOURCE_STATUS），Hughes 定夺后由集成方
-# 把打包脚本/sink 接到这两个函数上，届时改 env 即可切换，不改代码。
+# 不再是待定开关：环境变量也不能打开（旧 env 名保留仅供兼容读取
+# 诊断，值一律忽略）。素材不随包分发（avatar_asset_url 返回 None）、
+# 零新增埋点（record_avatar_telemetry 直接返回 False）。恢复须
+# Hughes 新的明确决定并改代码，不许靠 env 悄悄打开。
 
 ENV_ASSETS_BUNDLED = "JARVIS_AVATAR_ASSETS_BUNDLED"
 ENV_TELEMETRY_ENABLED = "JARVIS_AVATAR_TELEMETRY_ENABLED"
-_TRUE_VALUES = frozenset({"1", "true", "yes", "on"})
-
-
-def _env_flag(name: str) -> bool:
-    return os.environ.get(name, "").strip().lower() in _TRUE_VALUES
 
 
 @dataclass(frozen=True)
 class AvatarFeatureConfig:
-    """D4/D5 开关快照。"""
+    """D4/D5 永久关闭快照（Hughes 2026-12-16 定版）。"""
 
     assets_bundled: bool = False
     telemetry_enabled: bool = False
 
     @classmethod
     def from_env(cls) -> "AvatarFeatureConfig":
-        return cls(
-            assets_bundled=_env_flag(ENV_ASSETS_BUNDLED),
-            telemetry_enabled=_env_flag(ENV_TELEMETRY_ENABLED),
-        )
+        # 永久关闭：env 一律忽略，见上方定版说明。
+        return cls(assets_bundled=False, telemetry_enabled=False)
 
     def to_dict(self) -> Dict[str, Any]:
         return {
-            "assets_bundled": self.assets_bundled,
-            "telemetry_enabled": self.telemetry_enabled,
+            "assets_bundled": False,
+            "telemetry_enabled": False,
             "assets_env": ENV_ASSETS_BUNDLED,
             "telemetry_env": ENV_TELEMETRY_ENABLED,
-            "pending_hughes_decision": ["D4素材随包分发", "D5新增埋点"],
+            "pending_hughes_decision": [],
+            "permanently_off": ["D4素材随包分发", "D5新增埋点"],
         }
 
 
@@ -191,26 +180,13 @@ def get_feature_config() -> AvatarFeatureConfig:
 
 
 def avatar_asset_url(avatar_id: str) -> Optional[str]:
-    """家族素材 URL；D4 开关关（默认）时返回 None，不随包分发素材。"""
-    clean = validate_avatar_id(avatar_id)
-    if clean in ("", CUSTOM_AVATAR_ID):
-        return None
-    if not get_feature_config().assets_bundled:
-        return None
-    return "/assets/avatar-family/%s.png" % clean
+    """家族素材 URL；D4 永久关闭，一律返回 None，不随包分发素材。"""
+    validate_avatar_id(avatar_id)
+    return None
 
 
 def record_avatar_telemetry(name: str, fields: Optional[Mapping] = None) -> bool:
-    """埋点入口。D5 开关关（默认）时零埋点：什么都不写，返回 False。
-
-    开关打开后目前仍无 sink 接线（待 Hughes 定夺后集成），同样返回
-    False 并记一条 warning，绝不假装已上报。
-    """
-    if not get_feature_config().telemetry_enabled:
-        return False
-    logger.warning(
-        "avatar telemetry enabled but no sink wired yet; dropped %s", name
-    )
+    """埋点入口。D5 永久关闭：零埋点，什么都不写，返回 False。"""
     return False
 
 # ---------------------------------------------------------------------------
@@ -276,13 +252,16 @@ SOURCE_STATUS: List[Dict[str, Any]] = [
         "events": ["session.open", "idle.timeout"],
         "status": "connected",
         "note": "E 线接通：真实聆听进入发 session.open、会话关闭发 "
-        "idle.timeout；agent_id 由 VoiceSession 构造绑定（默认 jarvis）。",
+        "idle.timeout；VoiceSession 按构造 agent_id 归属，wake 常驻监听"
+        "只归属 jarvis 本体，不冒充某位员工在聆听。",
     },
     {
         "source": "agent stop/recover (ai.employee Agent)",
         "events": ["connection.restored", "process.exit"],
-        "status": "connected",
-        "note": "E 线接通：Agent.stop/recover 真状态迁移时发出 offline/恢复。",
+        "status": "partial",
+        "note": "partial：Agent.stop/recover 真状态迁移时发出 offline/恢复；"
+        "connection.lost 无真实生产者（断连检测未接），不冒充。进程重启后"
+        "无事件员工由 API 呈现 offline（no_runtime_event_yet），不冒充待命。",
     },
     {
         "source": "agent pause/resume (ai.employee Agent, gateway.a3m)",
@@ -298,24 +277,32 @@ SOURCE_STATUS: List[Dict[str, Any]] = [
         "实例；仅提供 map_employee_status 纯映射，未接线。",
     },
     {
-        "source": "13 状态增量事件（waiting_for_input/blocked/queued/collaborating）",
-        "events": [
-            "user_input.required", "user_input.received",
-            "dependency.blocked", "dependency.resolved",
-            "task.queued", "collaboration.started", "collaboration.ended",
-        ],
+        "source": "collaboration delegate (ai.collaboration MultiAgentTeam)",
+        "events": ["collaboration.started", "collaboration.ended"],
+        "status": "connected",
+        "note": "F4 接通：delegate 同步执行与 _run_delegated 异步执行"
+        "真实开始/结束时对执行者与派活者发 Collaborating 活动"
+        "（Working 活动类型，非第 14 状态）；审批待批的 delegate_subtask"
+        "不发协作（还没真正派下去，不冒充）。",
+    },
+    {
+        "source": "waiting/blocked (gateway.a2b missing-material/human-decision)",
+        "events": ["dependency.blocked", "user_input.required",
+                   "user_input.received"],
         "status": "partial",
-        "note": "引擎+notify_* 入口+kernel/push 映射已备；现有真实发出点"
-        "尚无带 bot_id 的 waiting_input/blocked 生产者（a2b waiting_human "
-        "是审批背书、保持 approval.requested；waiting_material 无 bot_id "
-        "归属），生产者补 bot_id 后自动生效，绝不猜员工。",
+        "note": "F4 接通带 bot_id 的缺材料（dependency.blocked，"
+        "reason=缺什么、waiting_on=Hughes）与等人拍板"
+        "（waiting_human=approval.requested，审批背书）；不带 bot_id "
+        "无归属丢弃计数。waiting_for_input 的真实解除源是用户在该员工"
+        "聊天里回复（msg.sent 先发 user_input.received）；尚无聊天内"
+        "主动索取输入的生产者，不冒充。",
     },
     {
         "source": "D4 打包管线 / D5 埋点 sink",
         "events": [],
-        "status": "not_connected",
-        "note": "开关已备（默认关），打包脚本与埋点 sink 待 Hughes "
-        "定夺后接线。",
+        "status": "permanently_off",
+        "note": "Hughes 2026-12-16 定版永久关闭；env 不能打开，"
+        "不分发素材、零新增埋点。",
     },
 ]
 
@@ -385,7 +372,7 @@ TASK_LIFECYCLE_EVENT_MAP: Dict[str, Optional[str]] = {
     "started": "task.accepted",
     "taken_over": "plan.done",
     "waiting_human": "approval.requested",
-    "waiting_material": "approval.requested",
+    "waiting_material": "dependency.blocked",  # 缺材料受阻，非审批
     "completed": "task.done",
     "done": "task.done",
     "failed": "task.failed",
@@ -534,6 +521,16 @@ def emit_runtime_event(
             current = engine.snapshot(value)
             if current.state is AvatarState.ERROR:
                 engine.emit(value, "user.retry", task_id=task_id)
+            elif current.state is AvatarState.WAITING_FOR_INPUT:
+                # 用户在该员工聊天里回复 = 等待的输入已收到（真实解除）。
+                engine.emit(value, "user_input.received", task_id=task_id)
+        elif event_type in ("plan.done", "task.done"):
+            # 同一轮工具失败进 error 锁定后，Runtime 继续生成/完成
+            # 是真实恢复：先解锁再进 working/completed，否则员工
+            # 永远卡在异常（与实际已回复矛盾）。
+            current = engine.snapshot(value)
+            if current.state is AvatarState.ERROR:
+                engine.emit(value, "user.ack", task_id=task_id)
         result = engine.emit(
             value, event_type, task_id=task_id, session_id=session_id,
             payload=dict(payload or {}),
@@ -865,7 +862,13 @@ def apply_push_event(engine: AvatarStateEngine, event: Any) -> bool:
         if engine_type == "user_input.required" and not payload.get("prompt"):
             payload["prompt"] = str(data.get("title") or "")
         if engine_type == "dependency.blocked" and not payload.get("reason"):
-            payload["reason"] = str(data.get("title") or "")
+            payload["reason"] = str(
+                data.get("missing") or data.get("title") or ""
+            )
+        if engine_type == "dependency.blocked" and not payload.get(
+            "waiting_on"
+        ):
+            payload["waiting_on"] = str(data.get("waiting_on") or "")
         return _emit(
             engine, agent_id, engine_type,
             task_id=_extract_task_id(data),

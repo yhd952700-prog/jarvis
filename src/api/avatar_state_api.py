@@ -74,6 +74,15 @@ def _employee_item(bot: Dict[str, Any]) -> Dict[str, Any]:
     snap = engine.snapshot(str(bot["id"]))
     seq = snap.last_seq if snap.last_seq >= 0 else 0
     avatar_id = str(bot.get("avatar_id") or "")
+    # 诚实态：本进程从未收到该员工真实 Runtime 事件时不冒充待命，
+    # 呈现 offline + detail.source=no_runtime_event_yet（与前端
+    # mapBot 口径一致；paused 由前端 bot.paused 覆盖）。引擎 idle
+    # 快照语义不变，只在 API 呈现层标注。
+    no_event = not snap.last_event_id
+    state = AvatarState.OFFLINE if no_event else snap.state
+    detail = dict(snap.detail)
+    if no_event:
+        detail.setdefault("source", "no_runtime_event_yet")
     return {
         "bot_id": str(bot["id"]),
         "agent_id": str(bot["id"]),
@@ -82,10 +91,10 @@ def _employee_item(bot: Dict[str, Any]) -> Dict[str, Any]:
         "avatar_id": avatar_id,
         "avatar_url": str(bot.get("avatar_url") or ""),
         "avatar_asset_url": avatar_asset_url(avatar_id),
-        "state": snap.state.value,
-        "label_zh": snap.label_zh,
-        "label": snap.label_zh,
-        "locked": snap.locked,
+        "state": state.value,
+        "label_zh": STATE_LABELS_ZH[state],
+        "label": STATE_LABELS_ZH[state],
+        "locked": snap.locked and not no_event,
         "seq": seq,
         "last_seq": seq,
         "last_event_id": snap.last_event_id,
@@ -93,7 +102,7 @@ def _employee_item(bot: Dict[str, Any]) -> Dict[str, Any]:
         "tasks": {k: v.value for k, v in snap.tasks.items()},
         # 13 状态增量：等待内容/受阻原因+等待对象、协作活动、任务层、
         # 受阻/等待任务清单、14 吉祥物表现映射（徽标/动画/reduced-motion）。
-        "detail": dict(snap.detail),
+        "detail": detail,
         "activity": dict(snap.activity) if snap.activity else None,
         "task_states": {
             k: v.to_dict() for k, v in snap.task_states.items()
@@ -101,7 +110,7 @@ def _employee_item(bot: Dict[str, Any]) -> Dict[str, Any]:
         "blocked_tasks": [dict(item) for item in snap.blocked_tasks],
         "waiting_tasks": [dict(item) for item in snap.waiting_tasks],
         "presentation": presentation_for(
-            avatar_id, snap.state, snap.activity, snap.detail
+            avatar_id, state, snap.activity, detail
         ),
     }
 
