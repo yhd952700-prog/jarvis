@@ -97,6 +97,26 @@ def _storage_http_error(exc: BaseException) -> Optional[HTTPException]:
     )
 
 
+def _binding_http_error(exc: BaseException) -> Optional[HTTPException]:
+    """Model Hub 绑定失效（供应商缺 Base URL/凭证、模型停用等）是用户
+    可修复的配置问题，不是服务端故障：映射 409 + 诚实原因，绝不
+    静默换模型，也不再以通用 500「意外问题」甩给聊天面（F1 实点）。"""
+    try:
+        from ..model_hub.service import BindingInvalidError
+    except Exception:
+        return None
+    if not isinstance(exc, BindingInvalidError):
+        return None
+    logger.warning("chat model binding invalid -> 409: %s", exc)
+    return HTTPException(
+        status_code=409,
+        detail={
+            "code": getattr(exc, "code", None) or "model_binding_invalid",
+            "message": str(exc) or "当前模型绑定不可用，请到「连接模型」检查供应商配置",
+        },
+    )
+
+
 router = APIRouter(prefix="/v1", tags=["chat"])
 
 logger = logging.getLogger(__name__)
@@ -1668,7 +1688,7 @@ def chat(
             )
             fewshot = _distill_fewshot_block(req, principal, route_grade, _route_active)
         except Exception as exc:
-            mapped = _storage_http_error(exc)
+            mapped = _storage_http_error(exc) or _binding_http_error(exc)
             if mapped is not None:
                 raise mapped from exc
             raise
@@ -1990,7 +2010,7 @@ def chat_stream(
                 assistant.adopt_presaved_turn(int(presaved_turn))
     except Exception as exc:
         _dedup_fail(dedup_entry)
-        mapped = _storage_http_error(exc)
+        mapped = _storage_http_error(exc) or _binding_http_error(exc)
         if mapped is not None:
             raise mapped from exc
         raise
