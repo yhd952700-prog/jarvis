@@ -402,6 +402,12 @@ body.doc-hidden .stage-emp .face{animation-play-state:paused}
 .app.roster-off .side-brand{flex:none;padding:var(--sp-1)}
 .app.roster-off .side-brand .sb-tx,.app.roster-off .side-brand .sb-chev{display:none}
 .app.roster-off .roster-toggle svg{transform:rotate(180deg)}
+/* 折叠窄栏对称:头像/底部吉祥物/箭头同一中轴 */
+.app.roster-off .roster{padding:var(--sp-2) 0;overflow-x:hidden}
+.app.roster-off .bot{width:52px;height:52px;min-height:52px;margin:0 auto;padding:0;justify-content:center;border-radius:var(--rd-16)}
+.app.roster-off .side-acct{flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:var(--sp-2) 0}
+.app.roster-off .side-brand{margin:0 auto}
+.app.roster-off .roster-toggle{margin:0 auto}
 .menu-pop{top:auto;bottom:84px}
 .menu-pop.on{animation:pop-up var(--dur) var(--ease-out)}
 @keyframes pop-up{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
