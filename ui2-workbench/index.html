@@ -369,6 +369,18 @@ body.doc-hidden .stage-emp .face{animation-play-state:paused}
 .jarvis-face{position:relative}.list-rig-canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}.jarvis-face.rig-on img{opacity:0}
 .stage-emp .desk{display:block;width:88px;height:9px;border-radius:4px;background:var(--line);margin-top:-6px}
 @media (max-width:640px){.stage-emp{width:96px}.stage-emp .face{width:80px;height:80px}.stage-emp .desk{width:72px}}
+.side-emp-head{display:flex;align-items:center;gap:var(--sp-2)}.side-emp-head h1{flex:1}
+.plusbtn{width:32px;height:32px;border-radius:50%;background:var(--ink);color:var(--on-ink);font-size:20px;line-height:1;display:grid;place-items:center;flex:none}
+.side-empty{text-align:center;padding:var(--sp-8) var(--sp-4)}.side-empty h3{font-size:var(--fs-17);margin-bottom:var(--sp-2)}.side-empty p{color:var(--ink2);font-size:var(--fs-13);margin-bottom:var(--sp-4)}
+.side-foot{border-top:1px solid var(--line);padding:var(--sp-2);display:flex;flex-direction:column;gap:2px}
+.side-foot button{text-align:left;padding:var(--sp-2) var(--sp-3);border-radius:var(--rd-12);color:var(--ink2);font-size:var(--fs-13)}
+.side-foot button:hover{background:var(--paper);color:var(--ink)}
+.bot.sys-bot{background:var(--surface-selected)}
+.app.roster-off{grid-template-columns:76px 1fr}.app.roster-off .side{visibility:visible}
+.app.roster-off .side-h,.app.roster-off .search,.app.roster-off .company-bar,.app.roster-off .side-foot,.app.roster-off .brand,.app.roster-off .sec,.app.roster-off .bot .tx,.app.roster-off .side-empty{display:none}
+.app.roster-off .side-top{flex-direction:column;padding:var(--sp-3) 0}.app.roster-off .bot{justify-content:center;padding:var(--sp-2) 0}
+.app.roster-off~.floatbar{display:none}
+.ph-emp-head{display:flex;align-items:center;padding:var(--sp-2) var(--sp-4)}.ph-emp-head h2{flex:1;font-size:var(--fs-17)}
 </style></head><body>
 <div id="liveBanner" role="status"><span class="dot2"></span><span id="liveBannerText"></span><button id="liveRetry" style="display:none" onclick="liveBoot()">重试连接</button></div>
 <div class="app">
@@ -376,13 +388,13 @@ body.doc-hidden .stage-emp .face{animation-play-state:paused}
     <div class="side-top">
       <button class="iconbtn" id="menuBtn" onclick="toggleMenu()" aria-label="打开菜单" aria-haspopup="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
       <div class="brand"><img data-egg alt="贾维斯">JARVIS</div><div class="sp"></div>
-      <button class="iconbtn" onclick="toggleRoster(true)" aria-label="折叠员工列表" title="折叠员工列表"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="m14 6-6 6 6 6"/></svg></button>
+      <button class="iconbtn" onclick="toggleRoster()" aria-label="折叠或展开员工列表" title="折叠员工列表"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="m14 6-6 6 6 6"/></svg></button>
     </div>
-    <div class="side-h"><div class="greet">早上好，Hughes</div><h1>AI 员工</h1><p id="sideSub"></p></div>
-    <div class="company-bar"><select id="companySel" aria-label="当前公司" onchange="switchCompany(this.value)"></select><button class="chip" id="newCompanyBtn" onclick="openCreateCompany()">＋ 建公司</button></div>
+    <div class="company-bar"><select id="companySel" aria-label="当前公司 Space" onchange="switchCompany(this.value)"></select><button class="chip" id="newCompanyBtn" onclick="openCreateCompany()">＋ 建公司</button></div>
+    <div class="side-h"><div class="side-emp-head"><h1>AI 员工</h1><button class="plusbtn" id="sideCreateBtn" onclick="openCreate()" aria-label="创建员工" title="创建员工">＋</button></div><p id="sideSub"></p></div>
     <label class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="q" placeholder="搜索员工"></label>
     <div class="roster" id="roster"></div>
-    <button class="newbot" onclick="openCreate()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 5v14M5 12h14"/></svg>＋ 创建 AI 员工</button>
+    <nav class="side-foot" aria-label="工作台功能"><button onclick="show('space')">公司空间</button><button onclick="show('org')">组织架构</button><button onclick="show('usage')">用量与预算</button><button onclick="show('models')">连接模型</button></nav>
   </aside>
 
   <main class="view on" id="view-chat">
@@ -417,8 +429,8 @@ body.doc-hidden .stage-emp .face{animation-play-state:paused}
   <section class="ph-view on" id="ph-chat">
     <div class="ph-h"><button class="iconbtn" onclick="toggleDrawer(true)" aria-label="打开菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><img data-egg alt=""><div><h1>贾维斯</h1><p id="phSub"></p></div></div>
     <div class="ph-company"><select id="phCompanySel" aria-label="当前公司" onchange="switchCompany(this.value)"></select><button class="chip" onclick="openCreateCompany()">＋ 建公司</button></div>
+    <div class="ph-emp-head"><h2>AI 员工</h2><button class="plusbtn" id="phCreateBtn" onclick="openCreate()" aria-label="创建员工">＋</button></div>
     <div class="ph-list" id="phList"></div>
-    <button class="newbot ph-create" onclick="openCreate()">＋ 创建 AI 员工</button>
   </section>
   <section class="ph-view" id="ph-detail">
     <div class="ph-chat-top"><button class="ph-back" onclick="phShow('chat')" aria-label="返回">‹</button>
@@ -719,15 +731,15 @@ function avHTML(e){if(!e)return `<span class="av"><span class="face jarvis-face"
  const st=statusOf(e);return `<span class="av"><span class="face">${avatarIMG(e)}</span><span class="dot" style="background:${STATES[st].c}"></span></span>`}
 function lastPv(id){const c=state.chats[id]||[];return c.length?c[c.length-1].text:"还没有聊过，打个招呼吧"}
 const TEMPLATES=[["市场研究员","负责市场调研与竞品跟踪"],["软件工程师","负责 JARVIS 开发与维护"],["财务分析","负责预算和成本监控"],["销售员工","负责寻找海外买家、准备开发信"],["项目经理","负责监督其他 AI 员工的任务"]];
-function emptyHTML(){return `<p class="empty-short">还没有员工。点下方按钮创建第一位。</p>`}
+function emptyHTML(){return `<div class="side-empty"><h3>还没有 AI 员工</h3><p>创建你的第一位 AI 员工，开始组建团队</p><button class="btn-p" onclick="openCreate()">创建第一位员工</button></div>`}
 function rosterHTML(){const q=($("#q")?$("#q").value:"").trim();let h="";
- if(!q||"贾维斯总管".includes(q))h+=`<div class="sec">系统</div><button class="bot ${sel==="jarvis"?"sel":""}" onclick="pick('jarvis')">${avHTML(null)}
-  <span class="tx"><span class="nm"><b>贾维斯</b><span>总管</span><span class="tagchip">系统入口</span></span><span class="pv" style="display:block">${esc(lastPv("jarvis"))}</span></span></button>`;
+ if(!q||"贾维斯总管".includes(q))h+=`<div class="sec">系统</div><button class="bot sys-bot ${sel==="jarvis"?"sel":""}" onclick="pick('jarvis')">${avHTML(null)}
+  <span class="tx"><span class="nm"><b>贾维斯</b><span>总管</span><span class="tagchip">系统入口</span></span><span class="pv" style="display:block">总管 · 系统入口</span></span></button>`;
  const list=visibleEmployees().filter(e=>!q||(e.name+e.role+e.dept).includes(q));
  if(list.length){let last="";for(const e of list){if(e.dept!==last){h+=`<div class="sec">${esc(e.dept)}</div>`;last=e.dept}
   const st=statusOf(e);h+=`<button class="bot ${sel===e.id?"sel":""}" onclick="pick('${e.id}')">${avHTML(e)}
    <span class="tx"><span class="nm"><b>${esc(e.name)}</b><span>${esc(e.role)}</span></span>
-   ${st==="idle"?`<span class="pv" style="display:block">${esc(lastPv(e.id))}</span>`:`<span class="pv pv-st" style="display:block;color:${STATES[st].c}">${STATES[st].n}</span>`}</span></button>`}}
+   <span class="pv pv-st" style="display:block;color:${STATES[st].c}">${esc(e.dept||"直接在公司")} · ${STATES[st].n}</span></span></button>`}}
  else if(!visibleEmployees().length&&!q)h+=emptyHTML();
  else if(q)h+=`<p style="padding:var(--sp-4);color:var(--ink3);font-size:var(--fs-13)">没有找到这位员工</p>`;
  return h}
@@ -744,7 +756,8 @@ function renderAll(){
  _sec(()=>{$("#roster").innerHTML=_rh});
  _sec(mountListRig);
  $("#phSub").textContent=n?`你的团队 · ${n} 位员工`:"还没有员工";
- $("#sideSub").innerHTML=n?`你创建了 ${n} 位员工`:"还没有员工";
+ $("#sideSub").innerHTML=n?`当前公司 Space · ${n} 位员工`:"当前公司 Space 还没有员工";
+ for(const id of["#sideCreateBtn","#phCreateBtn"]){const b=$(id);if(b)b.style.display=n?"":"none"}
  if(document.body.classList.contains("mobile")){
   _sec(renderPhone);
  }else{
@@ -857,7 +870,7 @@ const NAV=[["chat","聊天",'<path d="M21 12a8 8 0 0 1-8 8H4l2-3a8 8 0 1 1 15-5z
 function navHTML(el,mobile){const cur=mobile?(phView==="detail"?"chat":phView):view;
  el.innerHTML=NAV.map(n=>`<button data-v="${n[0]}" class="${n[0]===cur?"on":""}" onclick="${mobile?`phShow('${n[0]}')`:`show('${n[0]}')`}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">${n[2]}</svg>${n[1]}</button>`).join("")}
 function toggleMenu(force){const m=$("#menuPop");const on=force!==undefined?force:!m.classList.contains("on");m.classList.toggle("on",on)}
-function toggleRoster(collapse){document.querySelector(".app").classList.toggle("roster-off",!!collapse);toggleMenu(false)}
+function toggleRoster(collapse){const a=document.querySelector(".app");a.classList.toggle("roster-off",collapse===undefined?!a.classList.contains("roster-off"):!!collapse);toggleMenu(false)}
 function toggleDrawer(open){const d=$("#phDrawer");d.classList.toggle("on",!!open);d.inert=!open;d.setAttribute("aria-hidden",open?"false":"true");$("#phScrim").classList.toggle("on",!!open)}
 document.addEventListener("click",e=>{const m=$("#menuPop");if(m.classList.contains("on")&&!m.contains(e.target)&&!e.target.closest("#menuBtn")&&!e.target.closest("#floatBar"))toggleMenu(false)});
 document.addEventListener("keydown",e=>{if(e.key==="Escape"){toggleMenu(false);toggleDrawer(false)}});
