@@ -936,9 +936,10 @@
     });
   }
 
-  /* ===== 跨设备同数据：版本探针 + 设备配对（桌面管理面） =====
+  /* ===== 跨设备同数据：版本探针 + 设备配对 =====
      双端轮询 /version 比 snapshot_version，变了才重拉各集合；
-     配对码生成/设备列表/撤销只在本机桌面可用（后端回环门禁）。 */
+     配对码生成/设备列表/撤销只在本机桌面可用（后端回环门禁）；
+     claim 输入配对码在手机（经 relay 转发）与桌面同一界面。 */
   function crossDeviceVersion() {
     return request("/v1/cross-device/version");
   }
@@ -955,6 +956,35 @@
   }
   function revokePairedDevice(deviceId) {
     return request("/v1/cross-device/devices/" + enc(deviceId), { method: "DELETE" });
+  }
+  /* 手机输入配对码 claim：POST 既有 claim 端点。body 只发 code 与
+     device_name，绝不带 relay id——绑定哪个 relay 设备由网关按
+     relay 转发的可信头判定，body 里的 relay id 网关永不采信。
+     成功回绑定结果 boundToRelay 明示（true=已与手机中继统一为
+     一条记录；false=未经中继、仅配对码身份）；device_secret 是
+     设备凭证、页面不需要，不回页面少暴露一份。失败原样抛
+     {code,message,status}（pairing_code_invalid / device_revoked /
+     pairing_principal_mismatch），调用方明示错误码、不冒充成功。 */
+  function claimPairingCode(code, deviceName) {
+    var c = String(code || "").trim();
+    if (c.length < 4 || c.length > 32) {
+      return Promise.reject(err("validation_error", "配对码长度不对，请核对电脑上显示的配对码"));
+    }
+    var name = String(deviceName || "").trim().slice(0, 64);
+    return request("/v1/cross-device/pair", {
+      method: "POST",
+      body: { code: c, device_name: name || "手机" }
+    }).then(function (d) {
+      d = d || {};
+      return {
+        deviceId: String(d.device_id || ""),
+        name: String(d.name || ""),
+        principal: String(d.principal || ""),
+        source: String(d.source || ""),
+        relayDeviceId: d.relay_device_id ? String(d.relay_device_id) : null,
+        boundToRelay: d.bound_to_relay === true
+      };
+    });
   }
 
   /* ===== realfix-D：E 线 avatar_state SSE（fetch 流，鉴权走请求头，
@@ -1795,6 +1825,7 @@
     createPairingCode: createPairingCode,
     listPairedDevices: listPairedDevices,
     revokePairedDevice: revokePairedDevice,
+    claimPairingCode: claimPairingCode,
     avatarSnapshot: avatarSnapshot,
     supplyMaterial: supplyMaterial,
     connectAvatarSSE: connectAvatarSSE,
