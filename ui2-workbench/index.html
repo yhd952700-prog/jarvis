@@ -421,7 +421,7 @@ body.doc-hidden .stage-emp .face{animation-play-state:paused}
 .roster-edge svg{width:14px;height:14px;transition:transform var(--dur) var(--ease-out)}
 .app.roster-off .side{overflow:visible}
 .app.roster-off .roster-edge svg{transform:rotate(180deg)}
-body.dark{--comp-bg:#211e16;--comp-panel:#2b2820;--comp-ink:#f0ead9;--comp-muted:#a79f8d;--comp-screen-a:#3a3423;--comp-screen-b:#241f13;--comp-danger:#f0a49c;--comp-overlay:rgba(255,255,255,.08);--comp-overlay-soft:rgba(255,255,255,.05);--comp-overlay-strong:rgba(255,255,255,.09);--comp-line:rgba(255,255,255,.06);--paper:#1c1913;--panel:#262219;--raised:#2e2a1f;--surface-selected:#3d3423;--surface-chip:#38311f;--ink:#f0ead9;--ink2:#c9c0a8;--ink3:#a79f8d;--line:#403a2c;--border-strong:#554d38;--stream-top:#221f16;--panel-glass:rgba(38,34,25,.94);--panel-glass-soft:rgba(38,34,25,.8)}
+body.dark{color-scheme:dark;--on-ink:#262219;--comp-bg:#211e16;--comp-panel:#2b2820;--comp-ink:#f0ead9;--comp-muted:#a79f8d;--comp-screen-a:#3a3423;--comp-screen-b:#241f13;--comp-danger:#f0a49c;--comp-overlay:rgba(255,255,255,.08);--comp-overlay-soft:rgba(255,255,255,.05);--comp-overlay-strong:rgba(255,255,255,.09);--comp-line:rgba(255,255,255,.06);--paper:#1c1913;--panel:#262219;--raised:#2e2a1f;--surface-selected:#3d3423;--surface-chip:#38311f;--ink:#f0ead9;--ink2:#c9c0a8;--ink3:#a79f8d;--line:#403a2c;--border-strong:#554d38;--stream-top:#221f16;--panel-glass:rgba(38,34,25,.94);--panel-glass-soft:rgba(38,34,25,.8)}
 .set-row{display:flex;align-items:center;gap:var(--sp-3);padding:10px 0;border-bottom:1px solid var(--line)}.set-row:last-child{border-bottom:0}.set-row .tx{flex:1}.set-row small{display:block;color:var(--ink2);font-size:var(--fs-12);margin-top:2px}
 .set-tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:var(--sp-4);max-width:980px}.set-tab{border:1px solid var(--line);background:var(--panel);color:var(--ink2);border-radius:var(--rd-pill);padding:8px 16px;font-size:var(--fs-13);cursor:pointer}.set-tab.on{background:var(--surface-selected);color:var(--amber);border-color:var(--amber);font-weight:650}.phone .set-tab{min-height:44px;padding:10px 16px}.vault-badge{font-size:var(--fs-12);border:1px solid var(--line);border-radius:var(--rd-pill);padding:3px 10px;color:var(--ink2);white-space:nowrap}.vault-badge.ok{color:#2e7d4f;border-color:#2e7d4f}
 .set-sel{border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:var(--rd-pill);padding:7px 12px;font-size:var(--fs-13);max-width:190px}.phone .set-sel{min-height:44px}.set-kbd{border:1px solid var(--line);border-bottom-width:2px;border-radius:6px;padding:1px 7px;font-size:var(--fs-12);background:var(--surface-chip);color:var(--ink2)}body.no-anim *,body.no-anim *::before,body.no-anim *::after{animation:none!important;transition:none!important}.point-bar{position:fixed;left:50%;top:18px;transform:translateX(-50%);z-index:999;background:var(--ink);color:var(--on-ink);border-radius:99px;padding:10px 18px;font-size:var(--fs-13);box-shadow:0 8px 28px rgba(0,0,0,.25);display:flex;gap:12px;align-items:center}.point-bar button{background:transparent;border:0;color:inherit;cursor:pointer;font-size:15px}
@@ -830,7 +830,7 @@ function avHTML(e){if(!e)return `<span class="av"><span class="face jarvis-face"
  const st=statusOf(e);return `<span class="av"><span class="face">${avatarIMG(e)}</span><span class="dot" style="background:${STATES[st].c}"></span></span>`}
 function lastPv(id){const c=state.chats[id]||[];return c.length?c[c.length-1].text:"还没有聊过，打个招呼吧"}
 const TEMPLATES=[["市场研究员","负责市场调研与竞品跟踪"],["软件工程师","负责 JARVIS 开发与维护"],["财务分析","负责预算和成本监控"],["销售员工","负责寻找海外买家、准备开发信"],["项目经理","负责监督其他 AI 员工的任务"]];
-function emptyHTML(){return ''}
+function emptyHTML(){return `<div class="ph-empty"><img loading="lazy" decoding="async" src="${EGG}" alt="JARVIS"><h3>先创建 JARVIS</h3><p>第一位就是总负责人，管所有空间、向 Hughes 汇报。</p><button class="btn-p" onclick="openCreate()">＋ 创建 JARVIS（第一位）</button></div>`}
 function toggleSearch(which){const wrap=$(which==="ph"?"#phSearchWrap":"#deskSearchWrap"),btn=$(which==="ph"?"#phSearchBtn":"#deskSearchBtn"),inp=$(which==="ph"?"#phQ":"#q");
  const on=wrap.classList.toggle("on");btn.classList.toggle("on",on);
  if(on)inp.focus();else if(inp.value){inp.value="";const o=$(which==="ph"?"#q":"#phQ");if(o)o.value="";const h=rosterHTML();$("#roster").innerHTML=h;$("#phList").innerHTML=h;mountListRig()}}
@@ -2203,6 +2203,20 @@ body.mobile .ph-comp-in,body.mobile .comp-in{margin-bottom:64px}
 .skill-chips button{min-height:40px;border:1px solid var(--line);background:var(--bg);border-radius:999px;padding:0 var(--sp-3);cursor:pointer;font:inherit}
 .skill-chips button[aria-pressed="true"]{background:var(--accent);color:var(--on-accent,#fff);border-color:var(--accent)}
 .field-hint{font-size:var(--fs-12);color:var(--ink3);margin-top:2px}
+
+/* ui100: dark contrast, mobile empty, touch targets */
+.ph-empty{display:none}
+body.mobile .ph-empty{display:flex;flex-direction:column;align-items:center;text-align:center;gap:10px;padding:48px 24px}
+body.mobile .ph-empty img{width:84px;height:84px;border-radius:24px;object-fit:cover}
+body.mobile .ph-empty h3{font-size:var(--fs-17)}
+body.mobile .ph-empty p{color:var(--ink2);font-size:var(--fs-13);line-height:1.6}
+body.mobile .ph-empty .btn-p{min-height:48px;padding:0 22px}
+.app-more{min-height:36px;padding:0 12px}
+body.mobile .app-more{min-height:44px}
+.roster-edge{width:28px}
+input[type=checkbox]{width:24px;height:24px;accent-color:var(--amber);cursor:pointer;flex:none}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--focus-ring,var(--amber));outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
 </style>
 <script id="walkfix-js">
 (function(){
