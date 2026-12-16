@@ -1,0 +1,93 @@
+# JARVIS 2.0 · 35页迁移核销表（pages35 推进轮）
+
+- 日期：2026-12-16；基线 integration/jarvis-2.0 `e0fb112a`；分支 `feature/pages35`（worktree `~/workspace/recovery/YHD-pages35`，未合并）。
+- 依据：MASTER-INDEX、V1-TO-V2-MIGRATION-MATRIX、programme/04-原有页面逐页核销（35 routes / 39 page files）。
+- 2.0 新家实盘：`ui2-workbench/index.html` 9 views（chat/org/space/usage/settings/skills/tools/apps/models，桌面+手机双渲染）+ `adapter.js` 单接缝（页面零后端路径）。旧 35 页仍在 `console-src/`，本轮未删任何旧入口代码、未删任何 API（196 候选 API 只观察）。
+- 状态口径：**已有**=核心操作在 2.0 可用（残余操作列「待补」）；**待接**=无入口或仅本地/部分数据，核心操作未通；**入口已移除保留后端**=零账号定版冲突，2.0 不设入口，后端/API/数据保留待 Hughes 裁定。
+
+## 计数对账（35 路由）
+
+| 状态 | 数 | 路由 |
+|---|---|---|
+| 已有（核心已迁） | 16 | workbench, approvals, routines*, usage, verification*, inbox*, settings, governance*, Butler, Computers, ModelManager, MyEmployees, Notifications*, Office, Reminders*, TasksAudit（*本轮补接） |
+| 待接 | 16 | connections, ops, About, Allowlist, Backup, CapabilityCenter, Files, Knowledge, SharedThreads, Support, Memory, MyData, Operations, Overview, SelfModReview, SystemDiagnostics |
+| 入口已移除保留后端 | 3 | Members, MembersPermissions, MyAccountSecurity |
+| 合计 | 35 | 16+16+3=35，与 registry.ts 实测 35 条、pages/*.tsx 39 文件（35 路由文件+4 非路由）对账一致 |
+
+## 逐页核销（35 路由）
+
+| # | 路由 | 2.0 新家 | 状态 | 证据（adapter/index 实盘） | 待补精确项（API 已在后端，只差接线/UI） |
+|---|---|---|---|---|---|
+| 1 | workbench 工作台 | chat 三区本体 | 已有 | bots CRUD/归档、chat/stream、history、files/upload、审批卡、电脑右栏 | groups 拖拽排序、chat presave/retract、voice transcribe/speak、sessions/search、a2b/delegate、打印/翻译等低频项 |
+| 2 | approvals 审批中心 | chat 审批卡+员工审批策略 | 已有 | /api/v2/approval-requests 列表/批准/拒绝、approval-policy | 旧 approvals-center rules 新建/撤销、apply-rules、批量批准/拒绝、委托、summary 徽标 |
+| 3 | routines 例行程序 | 设置小卡（查看）+adapter 全套 | 已有* | 本轮 list/summary/create/update/enable/disable/run/skip-next/delete/runs/pause-all 接 /v1/routines*；设置页真列表 | 新建/编辑表单 UI、share/import-share、calendar/events 月历、scheduler/jobs 失败列表 |
+| 4 | usage 用量与成本 | usage view | 已有 | /v1/usage/summary 按模型/员工真数据 | usage/report、by-task、a2a/usage/caps 上限设置、CSV/JSON 导出、balance-alerts |
+| 5 | verification 验证交付 | 设置小卡（run_id 查看）+adapter | 已有* | 本轮 checklist/check 接 /v1/verification/*；小卡按 run_id 显示通过/待确认/失败数 | 逐条打勾 UI（adapter checkVerificationItem 已备）、任务详情内嵌段 |
+| 6 | inbox 收件箱 | 设置小卡（未读汇总）+adapter | 已有* | 本轮 list/summary/markRead 接 /v1/inbox/*，与通知合并 | 消息列表 UI、channel/source 筛选、分页、sync/gmail 入口 |
+| 7 | settings 设置 | settings view（通用/Bot/权限/保险库四 tab） | 已有 | 主题/语言/通知偏好本机、审计日志真读、数据导出本机 JSON | system/settings、a2a/settings、voice/wake、network/research 开关、upgrade check、lan/remote-access 状态、idle-lock |
+| 8 | connections 连接中心 | apps view | 待接 | connection-center 列表状态真读、MCP 连接器创建真写 | oauth/start、revoke、visible-bots、notion/wordpress/slack token 表单、详情 |
+| 9 | ops 操作台 | chat 右栏（观察/接管/回放） | 待接 | ops observe/takeover/release/replay、tasks 取消 | ops/layer0 四数字、fleet、inbox、daily-summary、ledger drilldown/export、lock/unlock、每助手 budget |
+| 10 | governance 治理面 | 设置小卡（状态查看）+adapter 全套 | 已有* | 本轮 status/pause/resume/emergency-stop/clear/claims/tool-whitelist grant/revoke 接 /v1/governance/*（后端 owner 门） | 急停/暂停确认流程 UI（小卡故意不触发）、工具名单编辑 UI、认领列表 UI |
+| 11 | About 关于与隐私 | settings（无关于段） | 待接 | 无 | GET /v1/about、/v1/network/egress 出站清单人话段 |
+| 12 | Allowlist 主机命令白名单 | 无入口 | 待接 | 无 | /v1/owner/host-command/allowlist GET/POST/rollback + 确认勾选 UI（owner 专属） |
+| 13 | Backup 备份与恢复 | settings 数据段（仅本机导出） | 待接 | 本机 JSON 导出，明示后端备份未接通 | a2a/backup status/list/run-now/restore-latest、accounts/backup/export 迁移包（Bundle 口径） |
+| 14 | Butler 管家 | chat 首页（消页合并） | 已有 | 员工/待审批在 chat 可见 | goals/projects 概览卡（/v1/goals、/v1/projects） |
+| 15 | CapabilityCenter 能力中心 | skills/tools/apps 三 view | 待接 | 本地技能/工具目录、连接状态真读；自定义技能仅 localStorage | /v1/skills 列表/详情/enable/disable/bind/unbind/audit/rating/test、import、install/local、library、plugins 列表 |
+| 16 | Files 文件 | chat 附件+成果文件 | 待接 | files/upload、download、content | files?path= 目录浏览、search-all 全库搜索、面包屑 UI |
+| 17 | Computers 电脑 | chat 右栏电脑面板 | 已有 | desktop-control sessions/screen/browser navigate/close/status | 按键/键入/鼠标 actions UI、sessions/{id}/audit、lan-access/devices、未接入占位删除或标注 |
+| 18 | Knowledge 知识中心 | 无入口 | 待接 | 无（员工记忆开关仅配置） | knowledge/documents 列表/上传/异步任务、search、status、maintenance/reindex、enterprise status/expiring |
+| 19 | Members 成员 | 无入口（零账号定版） | 入口已移除保留后端 | 2.0 无账号/注册/登录墙；员工走 workbench bots | 后端 /v1/accounts、roles 保留；是否保留团队成员管理待 Hughes 裁定，不原样搬入 |
+| 20 | MembersPermissions 成员与权限 | 员工级权限中心（替代面） | 入口已移除保留后端 | per-employee permission-profile/grant-all/revoke-all 已有 | 旧 accounts/{principal}/permissions 保留；账号成员权限页不设入口，待裁定 |
+| 21 | SharedThreads 共享话题 | 无入口 | 待接 | 无 | threads/shared 列表/详情/新建、threads/{id}/message、handoff |
+| 22 | Support 反馈与支持 | 无入口 | 待接 | 无（本机反馈亦未见） | support/feedback、tickets 列表/close；与 E6 本机反馈合并口径 |
+| 23 | Memory 记忆 | 员工高级设置记忆开关/范围 | 待接 | advanced_config 记忆开关、memory_scope 显示 | memory/layers、decisions、entries 搜索/遗忘、export JSON/Markdown、bots/{id}/memory 列表 UI |
+| 24 | ModelManager 模型管理 | models view（Model Hub） | 已有 | providers CRUD/key/test/discover、models、global-default、员工 binding/resolve、订阅 OAuth | 旧 models/presets/local/auto-pick 试算口径与 Model Hub 对齐核销 |
+| 25 | MyAccountSecurity 我的账号与安全 | 无入口（零账号定版） | 入口已移除保留后端 | 无密码/TOTP/退出登录面 | 后端 accounts password/totp、auth logout 保留；离席锁/Vault 另行裁定 |
+| 26 | MyData 我的数据 | settings 数据段（仅本机删除） | 待接 | 本机数据删除/导出 | accounts/export/all、chat/export、a3m/me/export、delete-my-data 预览+确认两段（高危）、usage-policy |
+| 27 | MyEmployees 我的员工 | 左联系人栏+org（消页合并） | 已有 | 一句话创建/归档/恢复/删除、吉祥物家族头像 | employees/capabilities 能力倾倒口径核销 |
+| 28 | Notifications 通知中心 | 设置小卡+adapter（与 inbox 合并） | 已有* | 本轮 list/ack/ack-all/delete 接 /v1/a2a/notifications*；通知偏好本机开关已有 | 通知列表 UI、免打扰/声音/浏览器通知、导出记录 |
+| 29 | Office 办公室 | org view（消页合并） | 已有 | 真实员工数据组织图、点员工进聊天 | team/members/tasks、policy/approvals/pending 概览口径 |
+| 30 | Operations 运行概况 | 无入口 | 待接 | 无 | dashboard/summary/analytics、metrics、alerts/rules、ready；与 Overview/ops 合并统一口径 |
+| 31 | Overview 总览 | usage/org 分散数字 | 待接 | 员工数/用量卡 | dashboard/activity/roster、production/preflight、首页概览卡统一 |
+| 32 | Reminders 提醒 | 设置小卡（查看）+adapter 全套 | 已有* | 本轮 list/pending/create/update/delete 接 /v1/reminders*；设置页真列表 | 新建表单 UI（标题+时间/自然语言）、deliveries ack/close、时区换算显示 |
+| 33 | SelfModReview 自改审查 | 无入口 | 待接 | 无 | selfmod/proposals 列表/diff；批准/拒绝端点先确认后端再补 |
+| 34 | SystemDiagnostics 系统状态 | settings 审计日志段（部分） | 待接 | audit/events 真读 | health、system/health、status、identity summary/principals/permissions、死亡报告 |
+| 35 | TasksAudit 活动日志 | chat 任务台账+settings 审计 | 已有 | tasks 列表/详情/取消、audit/events | tasks/{id}/retry、batch、导出 CSV/JSON、日历/筛选、audit/summary |
+
+## 非路由页面文件（4）
+
+| 文件 | 2.0 新家 | 状态 | 待补 |
+|---|---|---|---|
+| E6Settings.tsx | settings 通用/Bot tab（部分） | 待接 | 通知级别/字体/快捷键/日期格式逐项核销；反馈与 Support 合并 |
+| VaultSection.tsx | settings 保险库 tab（本机条目） | 待接 | /v1/vault status/unlock/lock/entries/export(掩码)/generate-password/strength 真接线，解锁门 |
+| TimezoneForm.tsx | settings Bot tab 时区选择（本机） | 待接 | PUT /v1/a2a/settings {timezone} 后端持久化，reminders/routines 共用 |
+| TasksAudit.tsx（孤儿） | 活动日志/审计段 | 入口已移除保留后端 | audit/export、audit/verify 补入口；孤儿文件删除须批准，本轮不删 |
+
+## 全局组件（9）
+
+| 组件 | 状态 | 说明 |
+|---|---|---|
+| GlobalSearch | 待接 | 搜索框在位；files/search、memory/search、sessions/search、bots?q= 聚合待核销 |
+| MobileNav | 已有 | 手机独立布局/底栏按 2.0 视图重排 |
+| LiveComputer | 已有 | 右栏电脑面板 observe/screen |
+| SharedThread | 待接 | 随 SharedThreads 页 |
+| BotModelPicker | 已有 | 员工模型绑定进 Model Hub |
+| HealthBar | 待接 | system/health 主机健康条 |
+| UsageFigure | 已有 | usage summary 数字 |
+| DesktopDownloadLink | 待接 | 设置关于段或左栏底 |
+| IdleLock（孤儿） | 入口已移除保留后端 | 零账号口径下去留待裁定；auth idle-lock 后端保留 |
+
+## 本轮补接证据
+
+- adapter 新增 33 个导出函数（例行 10 / 提醒 5 / 收件箱+通知 7 / 治理 9 / 验证 2，含 needId 校验），全部走既有后端路由，零后端改动、零 API 删除。
+- index.html 设置通用 tab 新增小卡「例行 · 提醒 · 收件箱 · 治理 · 验证」：五项真后端只读查看（例行/提醒真列表、收件箱未读汇总、治理状态、run_id 验证清单计数），原型模式明示未连接、失败明示错误，不摆假数据；急停/新建表单不在小卡冒充完成。
+- 单测 `tests/test_pages35_migration.py` 4 项全过：35 路由/39 文件计数、33 导出在位、小卡标签+页面零后端路径、Node mock fetch 实跑 18 条调用路径/方法/编码/空 ID 校验。
+- 既有失败（非本轮引入）：`test_botconsole2_h3.py` 2 项在基线 e0fb112a 即失败（index 无「归属公司」等标签，integration 与 pages35 两处 grep 均为 0），本轮未改该区域。
+
+## 下一轮优先序（待接 16 中）
+
+1. CapabilityCenter 后端 skills 真列表/绑定（现本地目录冒充风险最高）。
+2. Memory entries 搜索/遗忘/导出 + Knowledge 文档/搜索（员工记忆与知识是核心能力）。
+3. Connections oauth/revoke/visible-bots + Backup 后端迁移包。
+4. Files 浏览/搜索、SharedThreads、SystemDiagnostics/About/Allowlist 安全段。
+5. Operations/Overview/Ops 三页指标合并、MyData 高危删除两段、Support/SelfModReview。
