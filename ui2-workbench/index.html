@@ -430,6 +430,13 @@ body.dark{--paper:#1c1913;--panel:#262219;--raised:#2e2a1f;--surface-selected:#3
 .app-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;max-width:980px}.phone .app-grid{grid-template-columns:1fr}
 .app-sec-h{display:flex;align-items:center;justify-content:space-between;gap:12px;max-width:980px;margin:16px 0 10px}.app-sec-h .k{margin:0}.app-more{flex:none;border:0;background:none;color:var(--ink2);font-size:var(--fs-13);cursor:pointer;padding:6px 2px}.app-more:hover{color:var(--ink)}.phone .app-more{min-height:44px;padding:6px 8px}
 .app-card{display:flex;gap:12px;align-items:center;border:1px solid var(--line);border-radius:16px;padding:14px;background:var(--panel)}.app-ico{width:42px;height:42px;flex:none;border-radius:12px;display:grid;place-items:center;color:#fff}.app-ico svg{width:25px;height:25px;display:block}.app-card .tx{flex:1;min-width:0}.app-card small{display:block;color:var(--ink2);font-size:var(--fs-12);margin-top:2px}
+.app-pick-list{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:6px 0}
+.modal label.app-pick{display:flex;margin:0}.app-pick{display:flex;align-items:center;gap:8px;min-width:0;padding:8px 10px;border:1px solid var(--line);border-radius:12px;cursor:pointer;font-size:var(--fs-13)}
+.app-pick input{width:18px;height:18px;flex:none}
+.app-pick .app-ico{width:30px;height:30px;border-radius:9px}.app-pick .app-ico svg{width:18px;height:18px}
+.app-pick .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.app-pick.unconn{opacity:.75}.app-pick .vault-badge{overflow:hidden;text-overflow:ellipsis;flex:none;max-width:46%}
+@media(max-width:640px){.app-pick-list{grid-template-columns:1fr}.app-pick{min-height:44px}}
 .app-search{width:100%;max-width:980px;border:1px solid var(--line);border-radius:99px;padding:11px 18px;background:var(--panel);color:var(--ink);font-size:var(--fs-14)}
 /* 简约化:减边框/加留白/标题降档/说明弱化 */
 :root{--paper:#faf8f2;--panel:#fffefa;--line:#eee7d8;--border-strong:#e3dac6;--shadow-card:0 4px 16px rgba(80,60,20,.04);--shadow-float:0 12px 36px rgba(80,60,20,.10)}
@@ -1333,7 +1340,7 @@ function toggleSkill(btn,sk){const on=btn.getAttribute("aria-pressed")==="true";
 const EFFECT_NOTE="已保存后新消息/新任务起生效；运行中任务不热更新，继续按启动时配置执行，不会中途换模型/权限。";
 function defaultAdvCfg(){return{version:1,identity:{position:"",collaboration_role:"member"},
  model_memory:{provider_id:"",memory:{private:true,department_shared:false,space_knowledge:false,company_knowledge:false}},
- skills_tools:{disabled_skills:[],plugins_enabled:true,mcp_enabled:true,tool_categories:{browser:true,computer:true,terminal:true,files:true,mcp:true,plugins:true}},
+ skills_tools:{disabled_skills:[],disabled_apps:[],plugins_enabled:true,mcp_enabled:true,tool_categories:{browser:true,computer:true,terminal:true,files:true,mcp:true,plugins:true}},
  security:{permission_profile:"inherit_global",approval_policy:"ask_risky",reserved_boundary:["payment","purchase","contract","spending","credential"]},
  collaboration:{mode:"same_space",peer_agent_ids:[],scope:"same_space",notifications:{completed:true,blocked:true,approval:true,budget:true}},
  budget:{soft_limit_usd:null,warn_at_ratio:0.8,monthly_token_limit:null,model_resource_note:"",soft_only:true}}}
@@ -1342,7 +1349,7 @@ function advCfgOf(e){const c=(e&&e.advancedConfig)||null;const d=defaultAdvCfg()
  const _ident=m(d.identity,c.identity);_ident.collaboration_role=_ident.collaboration_role==="lead"?"lead":"member";
  return{version:1,identity:_ident,
   model_memory:{provider_id:(c.model_memory||{}).provider_id||"",memory:m(d.model_memory.memory,(c.model_memory||{}).memory)},
-  skills_tools:{...m(d.skills_tools,c.skills_tools),tool_categories:m(d.skills_tools.tool_categories,(c.skills_tools||{}).tool_categories)},
+  skills_tools:{...m(d.skills_tools,c.skills_tools),disabled_apps:(()=>{const st=c.skills_tools||{};if(Array.isArray(st.disabled_apps))return st.disabled_apps;if(Array.isArray(st.connected_apps)&&st.connected_apps.length)return APPS.filter(a=>a[5]&&!st.connected_apps.includes(a[0])).map(a=>a[0]);return[]})(),tool_categories:m(d.skills_tools.tool_categories,(c.skills_tools||{}).tool_categories)},
   security:m(d.security,c.security),
   collaboration:{...m(d.collaboration,c.collaboration),notifications:m(d.collaboration.notifications,(c.collaboration||{}).notifications)},
   budget:m(d.budget,c.budget)}}
@@ -1366,6 +1373,12 @@ function advSummaryHTML(e){const c=advCfgOf(e);const mem=c.model_memory.memory;
   <div class="row"><span>高级·协作通知</span><b>${esc(colTxt)} · 通知 ${Object.keys(col.notifications).filter(k=>col.notifications[k]).length}/4 开</b></div>
   <div class="row"><span>高级·预算</span><b>${esc(budTxt)}</b></div>
   <div class="row"><span>配置生效</span><b>${LIVE?"后端真值 · ":"本地保存 · "}${EFFECT_NOTE}</b></div>`}
+function connectedAppsHTML(disabled){const sel=disabled||[];const conn=APPS.filter(a=>appStatus(a)[1]);
+ const list=APPS.filter(a=>a[5]||appStatus(a)[1]||sel.includes(a[0]))
+  .sort((x,y)=>appStatus(y)[1]-appStatus(x)[1]);
+ const rows=list.map(a=>{const st=appStatus(a);return `<label class="app-pick ${st[1]?"":"unconn"}"><input type="checkbox" class="fApp" value="${a[0]}" ${sel.includes(a[0])?"":"checked"}>${appIcon(a)}<span class="nm">${esc(a[1])}</span><span class="vault-badge ${st[1]?"ok":""}">${st[0].replace(" · 原型","")}</span></label>`}).join("");
+ return `<div class="field-hint">已连接 ${conn.length} 个 · 共 ${APPS.length} 个应用。应用默认全开，取消勾选 = 关闭个别应用；未连接的明示「未连接」，连接后才生效。${LIVE?"":"原型模式未连接真实账号。"} <button type="button" class="chip" onclick="closeModal();document.body.classList.contains('mobile')?phShow('apps'):show('apps')">去连接应用</button></div><div class="app-pick-list">${rows}</div>`}
+function refreshAppsBox(){const box=document.getElementById("fAppsBox");if(!box)return;const sel=[...box.querySelectorAll(".fApp:not(:checked)")].map(x=>x.value);box.innerHTML=connectedAppsHTML(sel)}
 function draftForm(title,sub,btn,fn,isCreate){const d=draft;
  if((d.approval||"").indexOf("全部开放")===0)d.approval=APPROVAL_OPEN; /* 旧存值归一到带保留边界的新文案 */
  if(d.permProfile==="全部开放")d.permProfile="全部开放（权限范围；保留边界审批不变）";
@@ -1413,12 +1426,14 @@ function draftForm(title,sub,btn,fn,isCreate){const d=draft;
  <div class="mh-note">部门共享须有部门，空间知识须归属空间，否则后端拒绝保存，不假装已共享。</div>
  </details>
  <details class="adv-group"><summary>3 Skills 与工具</summary>
- <div class="field-hint">Skill 可用 ≠ 工具获准：这里关 Skill/Plugins/MCP；浏览器/电脑/终端/文件等工具执行授权在第 4 组权限中心逐项授予，Runtime 执行时双轴判定。</div>
- <label>Skills（全部默认可用）</label><input type="hidden" id="fSkills" value="${esc((()=>{const off=[...new Set([...(cfg.skills_tools.disabled_skills||[]),...skillsDisabled(d.skills)])];return off.length?'全部可用（已关闭：'+off.join('、')+'）':'全部可用'})())}"><details class="adv" style="margin-top:6px"><summary>关闭个别 Skills（可选）</summary><div class="skill-chips">${ALL_SKILLS.map(sk=>`<button type="button" aria-pressed="${(cfg.skills_tools.disabled_skills||[]).includes(sk)||skillsDisabled(d.skills).includes(sk)?"false":"true"}" onclick="toggleSkill(this,'${sk}')">${sk}</button>`).join("")}</div><div class="field-hint">亮着=可用，点一下关闭，再点恢复。关闭后 Runtime 立即拒绝该 Skill 的新调用。</div></details>
+ <details class="adv"><summary>全部默认可用（含连接应用）</summary>
+ <input type="hidden" id="fSkills" value="${esc((()=>{const off=[...new Set([...(cfg.skills_tools.disabled_skills||[]),...skillsDisabled(d.skills)])];return off.length?'全部可用（已关闭：'+off.join('、')+'）':'全部可用'})())}"><label>Skills（点一下关闭个别）</label><div class="skill-chips">${ALL_SKILLS.map(sk=>`<button type="button" aria-pressed="${(cfg.skills_tools.disabled_skills||[]).includes(sk)||skillsDisabled(d.skills).includes(sk)?"false":"true"}" onclick="toggleSkill(this,'${sk}')">${sk}</button>`).join("")}</div>
  <div class="field-hint"><label><input type="checkbox" id="fPlugins" ${cfg.skills_tools.plugins_enabled?"checked":""}> Plugins</label>
  <label><input type="checkbox" id="fMcp" ${cfg.skills_tools.mcp_enabled?"checked":""}> MCP</label>
  ${[["browser","浏览器"],["computer","电脑"],["terminal","终端"],["files","文件"]].map(o=>`<label><input type="checkbox" class="fToolCat" value="${o[0]}" ${cfg.skills_tools.tool_categories[o[0]]?"checked":""}> ${o[1]}</label>`).join("")}</div>
- <div class="mh-note">工具类别开关是配置意图；真正能不能执行以第 4 组权限中心 grants 为准，未授予的类别不会因这里勾选就放行。</div>
+ <label>连接应用（默认全开，取消勾选关闭个别）</label><div id="fAppsBox">${connectedAppsHTML(cfg.skills_tools.disabled_apps||[])}</div>
+ <div class="mh-note">未连接的应用连接后才生效；真正执行仍以第 4 组权限中心 grants 为准。</div>
+ </details>
  </details>
  <details class="adv-group"><summary>4 安全与审批</summary>
  <label>工具权限（粗模板，逐项在下方权限中心）</label><select id="fToolPerm">${["安全默认（只读与拟稿优先）","可执行本地工具，重要动作先批准","全部开放（当前环境实际支持的权限；保留边界仍需确认）"].map(p=>`<option ${p===(d.toolPerm||"安全默认（只读与拟稿优先）")?"selected":""}>${p}</option>`).join("")}</select>
@@ -1445,7 +1460,7 @@ function draftForm(title,sub,btn,fn,isCreate){const d=draft;
  </details>
  ${editing?`<div style="display:flex;gap:var(--sp-2);flex-wrap:wrap;margin-top:var(--sp-3)"><button type="button" class="chip" onclick="togglePause('${editing}');closeModal()">${(emp(editing)&&emp(editing).paused)?"恢复工作":"暂停工作"}</button><button type="button" class="chip" style="color:var(--red)" onclick="archiveEmp('${editing}')">归档员工</button></div>`:""}
  <button class="btn-p" onclick="${fn}">${btn}</button>
- ${isCreate?'<button class="btn-g" id="createCancelBtn" onclick="createCancelClick()">取消</button>':'<button class="btn-g" onclick="closeModal()">取消</button>'}`;renderAvGrid()}
+ ${isCreate?'<button class="btn-g" id="createCancelBtn" onclick="createCancelClick()">取消</button>':'<button class="btn-g" onclick="closeModal()">取消</button>'}`;renderAvGrid();if(LIVE&&!liveApps.loaded)liveLoadApps().then(refreshAppsBox)}
 function renderAvGrid(){const g=$("#avGrid");if(!g)return;
  g.innerHTML=AVATARS.map(a=>`<button type="button" class="avopt ${draft.avatar_id===a.id?"sel":""}" onclick="pickAvatar('${a.id}')" aria-label="${a.name}"><img loading="lazy" decoding="async" src="${a.src}" alt="${a.name}"><span>${a.name}${draft.avRecommended===a.id?" · 推荐":""}</span></button>`).join("");
  const a=avatarOf(draft);$("#avPreview").innerHTML=avatarIMG(draft);
@@ -1464,7 +1479,7 @@ function readForm(){const desc=$("#fDesc").value.trim();const[gr,gd]=guessRole(d
  const advancedConfig={version:1,
   identity:{position:($("#fPosition")?$("#fPosition").value.trim():""),collaboration_role:$("#fCollabRole")?$("#fCollabRole").value:"member"},
   model_memory:{provider_id:$("#fProvider")?$("#fProvider").value:"",memory:mem},
-  skills_tools:{disabled_skills:skillsDisabled($("#fSkills").value),
+  skills_tools:{disabled_skills:skillsDisabled($("#fSkills").value),disabled_apps:[...document.querySelectorAll(".fApp:not(:checked)")].map(x=>x.value),
    plugins_enabled:!!($("#fPlugins")&&$("#fPlugins").checked),mcp_enabled:!!($("#fMcp")&&$("#fMcp").checked),
    tool_categories:Object.fromEntries(["browser","computer","terminal","files","mcp","plugins"].map(k=>{const el=document.querySelector('.fToolCat[value="'+k+'"]');return[k,el?el.checked:(k==="mcp"?!!($("#fMcp")&&$("#fMcp").checked):k==="plugins"?!!($("#fPlugins")&&$("#fPlugins").checked):true)]}))},
   security:{permission_profile:permText.indexOf("全部开放")===0?"all_open":permText.indexOf("只读")===0?"readonly":permText==="安全默认"?"inherit_global":"custom",
@@ -2649,6 +2664,7 @@ function advGroupsHTML(e,row){
    +row("记忆开关",esc(memTxt)))
  +grp(3,"3 Skills 与工具",
    row("Skills",esc(off.length?("已关闭:"+off.join("、")):"全部可用"))
+   +row("连接应用",esc((c.skills_tools.disabled_apps||[]).length?("已关闭:"+(c.skills_tools.disabled_apps||[]).map(function(id){var a=(typeof APPS!=="undefined")?APPS.find(function(x){return x[0]===id}):null;return a?a[1]:id}).join("、")):"全部默认可用(含连接应用,未连接的连接后生效)"))
    +row("Plugins / MCP",esc("Plugins "+onOff(c.skills_tools.plugins_enabled)+" · MCP "+onOff(c.skills_tools.mcp_enabled)))
    +row("工具类别(配置意图)",esc(catTxt))
    +'<div class="bc-dnote">工具类别是配置意图;真正执行授权以权限中心 grants 为准。</div>')

@@ -47,6 +47,7 @@ DEFAULT_ADVANCED_CONFIG: Dict[str, Any] = {
     },
     "skills_tools": {
         "disabled_skills": [],
+        "disabled_apps": [],
         "plugins_enabled": True,
         "mcp_enabled": True,
         "tool_categories": {k: True for k in TOOL_CATEGORY_KEYS},
@@ -190,6 +191,17 @@ def validate_advanced_config(
     st = _as_dict(data.get("skills_tools"), "invalid_skills_tools")
     cfg["skills_tools"]["disabled_skills"] = _str_list(
         st.get("disabled_skills"), "invalid_skills_tools")
+    # 连接应用默认全开（含未连接，连接后才生效；执行层须同时查
+    # 连接状态），disabled_apps 是关闭个别应用名单，关掉即失效。
+    # 旧 connected_apps 白名单保留兼容判定，不再由前端写入。
+    cfg["skills_tools"]["disabled_apps"] = _str_list(
+        st.get("disabled_apps"), "invalid_skills_tools")
+    if st.get("connected_apps") is not None:
+        cfg["skills_tools"]["connected_apps"] = _str_list(
+            st.get("connected_apps"), "invalid_skills_tools")
+        if st.get("disabled_apps") is None:
+            # 纯旧白名单配置不注入空 disabled_apps，否则判定会误判全开
+            cfg["skills_tools"].pop("disabled_apps", None)
     cfg["skills_tools"]["plugins_enabled"] = _bool(st.get("plugins_enabled"), True)
     cfg["skills_tools"]["mcp_enabled"] = _bool(st.get("mcp_enabled"), True)
     cats_in = _as_dict(st.get("tool_categories"), "invalid_skills_tools")
@@ -352,6 +364,19 @@ def notification_allowed(config: Any, event: str) -> bool:
         return True
     notif = ((config or {}).get("collaboration") or {}).get("notifications") or {}
     return notif.get(event) is not False
+
+
+def app_allowed(config: Any, app_id: str) -> bool:
+    """连接应用默认全开，disabled_apps 关闭个别（还须应用已连接）。
+
+    旧配置只有 connected_apps 白名单时按白名单判定，兼容已保存员工。
+    """
+    st = (config or {}).get("skills_tools") or {}
+    if isinstance(st.get("disabled_apps"), list):
+        return str(app_id or "") not in st["disabled_apps"]
+    if st.get("connected_apps"):
+        return str(app_id or "") in st["connected_apps"]
+    return True
 
 
 def skill_enabled(config: Any, skill_name: str) -> bool:
