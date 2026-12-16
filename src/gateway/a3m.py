@@ -1096,6 +1096,11 @@ def pause_bot(owner: str, target: str, bot_id: str) -> Dict[str, Any]:
             stopped.append(goal_id)
         except Exception:  # noqa: BLE001 - 单个停失败不阻断其余，记下来
             logger.warning("a3m pause: stop failed goal=%s", goal_id, exc_info=True)
+    if stopped:
+        # 真中止了在跑 goal 才发暂停状态，bot_id 归属对应员工。
+        from ..avatar_state_adapters import notify_agent_paused
+
+        notify_agent_paused(bot_id)
     record = _record_bot_control(
         owner, target, bot_id, "pause",
         status="paused" if stopped else "no_running_goal",

@@ -222,7 +222,11 @@ class VoiceSession:
         prompt_out: Optional[Callable[[str], None]] = None,
         sample_rate: int = 16000,
         clock: Callable[[], float] = time.monotonic,
+        agent_id: str = "jarvis",
     ) -> None:
+        # 11 状态归属：语音默认是 Jarvis 本体聆听；员工语音会话
+        # 由构造方绑 bot_id，状态只更新对应员工。
+        self.agent_id = str(agent_id or "jarvis")
         self._spot_fn = spot_fn
         self._stt = stt_provider
         self._tts = tts_provider
@@ -243,10 +247,25 @@ class VoiceSession:
 
     def _set_state(self, state: str, turn: Optional[TurnRecord] = None) -> None:
         with self._lock:
+            previous = self._state
             self._state = state
             self._state_since = self._clock()
             if turn is not None and (not turn.states or turn.states[-1] != state):
                 turn.states.append(state)
+        # 真实聆听开始/结束 -> 11 状态（同状态重复设置不重发）。
+        if state != previous and state in (STATE_LISTENING, STATE_OFF):
+            try:
+                from ..avatar_state_adapters import (
+                    notify_listening_ended,
+                    notify_listening_started,
+                )
+
+                if state == STATE_LISTENING:
+                    notify_listening_started(self.agent_id)
+                else:
+                    notify_listening_ended(self.agent_id)
+            except Exception:  # noqa: BLE001 - 状态面不拖垮语音会话
+                pass
 
     @property
     def state(self) -> str:

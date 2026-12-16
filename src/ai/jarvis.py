@@ -694,6 +694,9 @@ class JarvisAssistant:
     ) -> None:
         self.name = name
         self.principal = name
+        # 11 状态归属 id：默认 Jarvis 本体；工作台 Bot 会话由网关
+        # 在 get_assistant 里绑成 bot_id，工具事件只更新对应员工。
+        self.agent_id = "jarvis"
         # 审计归属主体：会话主体（name）可能是 gateway 拼出的会话级 id
         # （如 `jarvis-alice-s1`），而审计页按账号主体读；显式传入账号主体，
         # 使账本 actor（账号）与审计 principal_id（账号）能够一一对应。
@@ -1529,6 +1532,13 @@ class JarvisAssistant:
                 # 的 turn/history，因此把 assistant 放进上下文中，执行完即还原
                 # （保留外层上下文，避免嵌套调用时被清空）。
                 token = _TURN_CONTEXT.set(self)
+                from ..avatar_state_adapters import (
+                    notify_tool_finished,
+                    notify_tool_started,
+                )
+
+                notify_tool_started(
+                    getattr(self, "agent_id", "jarvis"), tool.name)
                 try:
                     # 在途登记：同步工具调用不可取消，急停在此期间
                     # 触发时状态面显示「停止请求中」直到本调用返回。
@@ -1538,8 +1548,16 @@ class JarvisAssistant:
                             principal_id=self.audit_principal,
                             correlation_id=self.last_turn_correlation_id or None,
                         )
+                except Exception:
+                    notify_tool_finished(
+                        getattr(self, "agent_id", "jarvis"), tool.name,
+                        success=False)
+                    raise
                 finally:
                     _TURN_CONTEXT.reset(token)
+                notify_tool_finished(
+                    getattr(self, "agent_id", "jarvis"), tool.name,
+                    success=bool(result.success))
                 if result.success:
                     return coerce_tool_output(result.output)
                 return {

@@ -477,6 +477,7 @@ def get_assistant(
         # 热加载：显式 model_id 优先；否则按「对话」任务类型在模型管理里
         # 路由，未命中回落默认模型。替换时按活跃轮次安全关闭旧 provider。
         assistant.set_provider(provider)
+        assistant.agent_id = _workbench_bot_id(session_id) or "jarvis"
         return assistant
 
     # 全局锁只用于「查缓存 + 登记按会话的构造锁」；真正的构造在锁外进行。
@@ -489,6 +490,7 @@ def get_assistant(
             build_lock = _session_build_locks.setdefault(key, threading.Lock())
     if assistant is not None:
         assistant.set_provider(provider)
+        assistant.agent_id = _workbench_bot_id(session_id) or "jarvis"
         return assistant
     assert build_lock is not None
 
@@ -548,6 +550,7 @@ def get_assistant(
         # 等待期间别人已构造完成（或极端重试竞争下自己这份被丢弃）：复用现有
         # 实例，并把本次解析到的 provider 交给它。
         assistant.set_provider(provider)
+    assistant.agent_id = _workbench_bot_id(session_id) or "jarvis"
     return assistant
 
 
