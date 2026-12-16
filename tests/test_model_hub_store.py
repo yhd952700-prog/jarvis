@@ -21,6 +21,20 @@ from src.model_hub import (
     ValidationError,
 )
 from src.security.secret_store import InMemorySecretStore
+from src.workbench.agent_registry import WorkbenchAgentRegistry
+from src.workbench.store import WorkbenchStore
+
+
+def _agent_registry(tmp_path):
+    """W1: 权威注册表——临时 workbench 库里建真实 Bot 行。"""
+    db = str(tmp_path / "workbench.db")
+    registry = WorkbenchAgentRegistry(db)
+    store = WorkbenchStore(db)
+    for agent_id in ("agent-1", "agent-2", "agent-l", "agent-m",
+                     "agent-other", "agent-x", "agent-y"):
+        if not registry.exists(agent_id):
+            store.create_bot("alice", {"id": agent_id, "name": agent_id})
+    return registry
 
 SECRET = "sk-test-SECRET-VALUE-12345"
 
@@ -35,6 +49,7 @@ def svc(tmp_path, secrets) -> ModelHubService:
     service = ModelHubService(
         store=ModelHubStore(str(tmp_path / "model_hub.db")),
         secret_store=secrets,
+        agent_exists=_agent_registry(tmp_path).exists,
     )
     yield service
     service.close()
@@ -426,7 +441,9 @@ def test_secret_never_in_public_views_or_audit(svc):
 # ---------------------------------------------------------------------- #
 def test_restart_persistence(tmp_path, secrets):
     db_path = str(tmp_path / "model_hub.db")
-    svc1 = ModelHubService(store=ModelHubStore(db_path), secret_store=secrets)
+    exists = _agent_registry(tmp_path).exists
+    svc1 = ModelHubService(store=ModelHubStore(db_path), secret_store=secrets,
+                           agent_exists=exists)
     provider = make_provider(svc1)
     model = make_model(svc1, provider["provider_id"], "gpt-x")
     svc1.set_global_default(model["model_pk"])
@@ -435,7 +452,8 @@ def test_restart_persistence(tmp_path, secrets):
     svc1.close()
 
     # 重开同一 DB（建表幂等），数据与凭证在位标记保留
-    svc2 = ModelHubService(store=ModelHubStore(db_path), secret_store=secrets)
+    svc2 = ModelHubService(store=ModelHubStore(db_path), secret_store=secrets,
+                           agent_exists=exists)
     try:
         assert svc2.get_provider(provider["provider_id"])["credential"]["present"] is True
         assert svc2.get_model(model["model_pk"])["upstream_model_id"] == "gpt-x"

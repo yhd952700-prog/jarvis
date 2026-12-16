@@ -69,6 +69,11 @@ PERMISSION_MODES = ("inherit_global", "all_open", "readonly", "custom", "templat
 class PermissionCenterError(Exception):
     code = "permission_center_error"
 
+    def __init__(self, message: str = "", code: Optional[str] = None) -> None:
+        super().__init__(message)
+        if code:
+            self.code = code
+
     def to_envelope(self) -> Dict[str, Any]:
         return {"error": {"code": self.code, "message": str(self)}}
 
@@ -145,8 +150,13 @@ class PermissionCenterService:
                  availability: Optional[Dict[str, bool]] = None,
                  rbac_manager: Any = None,
                  push_notifier: Optional[Callable[[Dict[str, Any]], None]] = None,
+                 agent_exists: Optional[Callable[[str], bool]] = None,
                  ) -> None:
         self.store = store or PermissionCenterStore()
+        # 权威 Agent ID 校验（W1）：权限/审批/暂停写入前查 workbench
+        # bots 表（或固定 jarvis）。None = 默认注册表（只读）；
+        # 测试注入指向临时库的注册表。
+        self._agent_exists = agent_exists
         # 类别可用性：工具未接入 = unconnected。默认全部可用，
         # 部署侧可按实际连接情况注入（如无 MCP 时 external_mcp=False）。
         self.availability = {cat: True for cat in CATEGORIES}
@@ -158,6 +168,74 @@ class PermissionCenterService:
         self._push_notifier = push_notifier
 
     # -- helpers ------------------------------------------------------------
+    def agent_exists(self, agent_id: str) -> bool:
+        """员工是否在权威注册表（workbench bots / 固定 jarvis）。"""
+        from src.workbench.agent_registry import default_agent_exists
+
+        value = str(agent_id or "").strip()
+        if self._agent_exists is not None:
+            return bool(self._agent_exists(value))
+        return default_agent_exists(value)
+
+    def _require_agent(self, agent_id: str) -> str:
+        """写入前校验员工存在，不存在抛 agent_not_found（404）。"""
+        from src.workbench.agent_registry import (
+            AgentNotFoundError,
+            require_agent,
+        )
+
+        try:
+            return require_agent(agent_id, self._agent_exists)
+        except AgentNotFoundError as exc:
+            raise NotFoundError(str(exc), code=exc.code) from exc
+
+    def configuration_state(self, agent_id: str) -> Dict[str, bool]:
+        """双轴各自是否已配置（Runtime 兼容语义判据，W1）。
+
+        - permission_configured：员工权限绑定行存在（含显式
+          inherit_global/暂停行），或全局默认 grants 有任一 granted；
+        - approval_configured：员工审批绑定行存在，或全局审批
+          rules 非空，或全局审批 mode 非默认 ask_risky。
+        未配置轴的默认值（grants 全 denied / ask_risky）是
+        「未表态」而非「拒绝一切」：Runtime 对未配置轴兼容放行
+        非保留操作（见 runtime_gate），避免一接闸就锁死现有功能；
+        已配置轴严格按 evaluate 双轴结果拦截/请示。
+        """
+        g = self.store.get_global_default()
+        grants = g.get("permission_grants") or {}
+        permission_configured = (
+            self.store.get_agent_permission(agent_id) is not None
+            or any(
+                state == "granted"
+                for acts in grants.values() if isinstance(acts, dict)
+                for state in acts.values()
+            )
+        )
+        approval_configured = (
+            self.store.get_agent_approval(agent_id) is not None
+            or bool(g.get("approval_rules"))
+            or g.get("approval_mode", "ask_risky") != "ask_risky"
+        )
+        return {
+            "permission_configured": bool(permission_configured),
+            "approval_configured": bool(approval_configured),
+            "configured": bool(permission_configured or approval_configured),
+        }
+
+    def is_configured(self, agent_id: str) -> bool:
+        return self.configuration_state(agent_id)["configured"]
+
+    @staticmethod
+    def _emit_avatar(agent_id: str, event_type: str,
+                     payload: Optional[Dict[str, Any]] = None) -> None:
+        """真实状态事件进 11 状态引擎（暂停/审批）；失败不阻断业务。"""
+        try:
+            from src.avatar_state_adapters import emit_runtime_event
+
+            emit_runtime_event(agent_id, event_type, payload=payload)
+        except Exception:  # noqa: BLE001 - 状态表演不拖垮权限业务
+            pass
+
     def _audit(self, actor: str, agent_id: Optional[str], kind: str,
                detail: Dict[str, Any]) -> None:
         self.store.append_audit(_uuid(), actor, agent_id, kind, detail)
@@ -381,6 +459,8 @@ class PermissionCenterService:
                        and binding["expires_at"] < utc_now_iso())
         return {
             "agent_id": agent_id,
+            "agent_exists": self.agent_exists(agent_id),
+            "configured": self.is_configured(agent_id),
             "mode": binding["mode"] if binding else "inherit_global",
             "profile_id": binding.get("profile_id") if binding else None,
             "grants": self._grants_with_state(grants),
@@ -406,6 +486,7 @@ class PermissionCenterService:
         if mode == "template":
             if not profile_id or not self.store.get_profile(profile_id):
                 raise ValidationError("template 模式须提供存在的 profile_id")
+        agent_id = self._require_agent(agent_id)
         cur = self.store.get_agent_permission(agent_id)
         row = {
             "agent_id": agent_id, "mode": mode, "profile_id": profile_id,
@@ -436,6 +517,7 @@ class PermissionCenterService:
                   expires_at: Optional[str] = None,
                   actor: str = "hughes") -> Dict[str, Any]:
         """一键全部开放：未确认只返回范围预览，不生效。"""
+        agent_id = self._require_agent(agent_id)
         grants = self._all_open_grants()
         counts = self._count_granted(grants)
         preview = {
@@ -456,6 +538,7 @@ class PermissionCenterService:
         return result
 
     def revoke_all(self, agent_id: str, actor: str = "hughes") -> Dict[str, Any]:
+        agent_id = self._require_agent(agent_id)
         cur = self.store.get_agent_permission(agent_id)
         row = {
             "agent_id": agent_id, "mode": "custom", "profile_id": None,
@@ -472,6 +555,7 @@ class PermissionCenterService:
 
     def set_paused(self, agent_id: str, paused: bool,
                    actor: str = "hughes") -> Dict[str, Any]:
+        agent_id = self._require_agent(agent_id)
         cur = self.store.get_agent_permission(agent_id)
         if cur is None:
             cur = {"agent_id": agent_id, "mode": "inherit_global",
@@ -483,6 +567,10 @@ class PermissionCenterService:
         self.store.upsert_agent_permission(cur)
         self._audit(actor, agent_id,
                     "agent_paused" if paused else "agent_resumed", {})
+        # 真实暂停/恢复源 -> 11 状态 paused（W1 接通）。
+        self._emit_avatar(
+            agent_id, "agent.paused" if paused else "agent.resumed",
+            {"source": "permission_center.set_paused"})
         return self.get_agent_permission(agent_id)
 
     # -- agent approval ---------------------------------------------------------
@@ -507,6 +595,7 @@ class PermissionCenterService:
         binding = self.store.get_agent_approval(agent_id)
         return {
             "agent_id": agent_id,
+            "agent_exists": self.agent_exists(agent_id),
             "binding_mode": binding["mode"] if binding else "inherit_global",
             "policy_id": resolved["policy_id"],
             "mode": resolved["mode"],
@@ -540,6 +629,8 @@ class PermissionCenterService:
                    "policy_mode": mode, "rules": validate_rules(rules),
                    "granted_by": actor, "granted_at": utc_now_iso(),
                    "updated_at": utc_now_iso()}
+        agent_id = self._require_agent(agent_id)
+        row["agent_id"] = agent_id
         self.store.upsert_agent_approval(row)
         self._audit(actor, agent_id, "approval_policy_set",
                     {"binding_mode": row["mode"], "policy_id": policy_id,
@@ -561,13 +652,19 @@ class PermissionCenterService:
             raise ValidationError(f"类别 {category} 未知动作: {action}")
         op = normalize_operation(operation_type or action)
         reserved = op in RESERVED_OPERATIONS
+        agent_id = str(agent_id or "").strip()
+        exists = self.agent_exists(agent_id)
         binding = self.store.get_agent_permission(agent_id)
         paused = bool(binding and binding.get("paused"))
         expired = bool(binding and binding.get("expires_at")
                        and binding["expires_at"] < utc_now_iso())
         grants = self._resolve_grants(binding)
 
-        if not self.availability.get(category, True):
+        if not exists:
+            capability_state = "denied"
+            allowed = False
+            reason = f"员工不存在: {agent_id}（不在 workbench bots 注册表）"
+        elif not self.availability.get(category, True):
             capability_state = "unconnected"
             allowed = False
             reason = f"{CATEGORY_LABELS[category]} 未连接，能力不可用"
@@ -591,6 +688,7 @@ class PermissionCenterService:
         # 审批轴（与权限独立）
         approval = self._resolve_approval(agent_id)
         rule = approval["rules"].get(op)
+        approval_denied = rule == "deny" and not reserved
         if reserved:
             requires_approval = True
             approval_reason = "保留边界（付款/购买/合同/支出/API Key），须 Hughes 审批"
@@ -619,13 +717,18 @@ class PermissionCenterService:
         if not allowed:
             requires_approval = requires_approval and reserved
         result: Dict[str, Any] = {
-            "agent_id": agent_id, "category": category, "action": action,
+            "agent_id": agent_id, "agent_exists": exists,
+            **(self.configuration_state(agent_id) if exists else {
+                "permission_configured": False,
+                "approval_configured": False, "configured": False}),
+            "category": category, "action": action,
             "operation_type": op, "resource": resource,
             "allowed": allowed,
             "requires_approval": bool(requires_approval),
             "approval_reason": approval_reason,
             "capability_state": capability_state,
             "reserved_boundary": reserved,
+            "approval_denied": approval_denied,
             "approver": "hughes" if requires_approval else None,
             "reason": reason,
             "approval_mode": approval["mode"],
@@ -652,6 +755,7 @@ class PermissionCenterService:
                                 detail: str = "",
                                 timeout_seconds: int = 86400,
                                 actor: str = "runtime") -> Dict[str, Any]:
+        agent_id = self._require_agent(agent_id)
         op = normalize_operation(operation_type or action)
         expires = (datetime.now(timezone.utc)
                    + timedelta(seconds=max(60, timeout_seconds))).isoformat()
@@ -669,6 +773,11 @@ class PermissionCenterService:
                 self._push_notifier(row)
             except Exception:
                 pass  # 推送 best-effort，不阻断审批创建（同 approval_push 口径）
+        # 真实审批源 -> 11 状态 awaiting_approval（W1 接通）。
+        self._emit_avatar(agent_id, "approval.requested",
+                          {"source": "permission_center.approval_request",
+                           "request_id": row["request_id"],
+                           "operation_type": op})
         return self._request_view(row)
 
     @staticmethod
@@ -721,7 +830,31 @@ class PermissionCenterService:
                     {"request_id": request_id,
                      "operation_type": row["operation_type"],
                      "reserved": row["reserved"]})
+        self._emit_avatar(
+            row["agent_id"],
+            "approval.granted" if approve else "approval.rejected",
+            {"source": "permission_center.approval_decision",
+             "request_id": request_id})
         return self._request_view(decided)
+
+    def consume_approved_request(
+        self, agent_id: str, category: Optional[str],
+        action: Optional[str], operation_type: Optional[str],
+    ) -> Optional[Dict[str, Any]]:
+        """消费一条已批准未消费的同类审批（Runtime 重试放行凭据）。
+
+        审批通过后员工重试同一操作时凭此放行一次，消费后即失效，
+        不是长期免批。无匹配返回 None。
+        """
+        row = self.store.consume_approved_request(
+            agent_id, category, action,
+            normalize_operation(operation_type or action))
+        if row is None:
+            return None
+        self._audit("runtime", agent_id, "approval_consumed",
+                    {"request_id": row["request_id"],
+                     "operation_type": row["operation_type"]})
+        return self._request_view(row)
 
     def list_audit(self, agent_id: Optional[str] = None,
                    limit: int = 100) -> List[Dict[str, Any]]:

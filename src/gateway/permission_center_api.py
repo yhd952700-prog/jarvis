@@ -239,17 +239,26 @@ def grant_all(agent_id: str, body: GrantAllPost) -> Dict[str, Any]:
 
 @router.post("/api/v2/agents/{agent_id}/permission-profile/revoke-all")
 def revoke_all(agent_id: str) -> Dict[str, Any]:
-    return get_service().revoke_all(agent_id)
+    try:
+        return get_service().revoke_all(agent_id)
+    except PermissionCenterError as exc:
+        raise _err(exc)
 
 
 @router.post("/api/v2/agents/{agent_id}/pause")
 def pause_agent(agent_id: str) -> Dict[str, Any]:
-    return get_service().set_paused(agent_id, True)
+    try:
+        return get_service().set_paused(agent_id, True)
+    except PermissionCenterError as exc:
+        raise _err(exc)
 
 
 @router.post("/api/v2/agents/{agent_id}/resume")
 def resume_agent(agent_id: str) -> Dict[str, Any]:
-    return get_service().set_paused(agent_id, False)
+    try:
+        return get_service().set_paused(agent_id, False)
+    except PermissionCenterError as exc:
+        raise _err(exc)
 
 
 @router.get("/api/v2/agents/{agent_id}/approval-policy")
@@ -288,11 +297,14 @@ def list_approval_requests(
 
 @router.post("/api/v2/approval-requests", status_code=201)
 def create_approval_request(body: ApprovalRequestCreate) -> Dict[str, Any]:
-    return get_service().create_approval_request(
-        agent_id=body.agent_id, title=body.title, category=body.category,
-        action=body.action, operation_type=body.operation_type,
-        session_id=body.session_id, detail=body.detail,
-        timeout_seconds=body.timeout_seconds)
+    try:
+        return get_service().create_approval_request(
+            agent_id=body.agent_id, title=body.title, category=body.category,
+            action=body.action, operation_type=body.operation_type,
+            session_id=body.session_id, detail=body.detail,
+            timeout_seconds=body.timeout_seconds)
+    except PermissionCenterError as exc:
+        raise _err(exc)
 
 
 @router.post("/api/v2/approval-requests/{request_id}/approve")

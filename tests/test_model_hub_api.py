@@ -11,6 +11,8 @@ from fastapi.testclient import TestClient
 from src.gateway import model_hub_api
 from src.model_hub.service import ModelHubService
 from src.security.secret_store import InMemorySecretStore
+from src.workbench.agent_registry import WorkbenchAgentRegistry
+from src.workbench.store import WorkbenchStore
 
 
 class _Upstream(BaseHTTPRequestHandler):
@@ -34,8 +36,14 @@ class _Upstream(BaseHTTPRequestHandler):
 
 @pytest.fixture()
 def client(tmp_path):
-    svc = ModelHubService(db_path=str(tmp_path / "mh.db"),
-                          secret_store=InMemorySecretStore())
+    # W1: 权威注册表里建真实 Bot 行，绑定写入才合法。
+    wb_db = str(tmp_path / "workbench.db")
+    WorkbenchStore(wb_db).create_bot(
+        "alice", {"id": "agent-1", "name": "agent-1"})
+    svc = ModelHubService(
+        db_path=str(tmp_path / "mh.db"),
+        secret_store=InMemorySecretStore(),
+        agent_exists=WorkbenchAgentRegistry(wb_db).exists)
     model_hub_api._service = svc
     app = FastAPI()
     app.include_router(model_hub_api.router)

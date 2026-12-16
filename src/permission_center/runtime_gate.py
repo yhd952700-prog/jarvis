@@ -1,0 +1,313 @@
+"""Runtime 工具执行闸（JARVIS 2.0 集成波 W1）。
+
+真实工具分发入口（``JarvisAssistant._execute_tool``）在执行前
+调用 :func:`check_tool`，把 D 线 ``PermissionCenterService.evaluate``
+双轴评估接进 Runtime：
+
+- denied -> 拦截，不执行，返回明确原因；
+- requires_approval -> 生成审批请求（聊天审批卡）并暂停该
+  操作（不执行）；Hughes 批准后员工重试同一操作，凭一次性
+  消费凭据放行（``consume_approved_request``），不是长期免批；
+- 保留边界 payment/purchase/contract/spending/credential
+  （付款/购买/合同/支出/API Key）必审批，auto_all 与兼容
+  模式都不能放宽。
+
+默认兼容语义（为什么不一接闸就全锁死）：
+实查默认状态——无绑定员工 inherit_global，全局默认 grants
+为空（validate 后全 denied）、审批 ask_risky。若直接严格
+evaluate，所有现有员工/jarvis 的一切工具都会被 denied，
+功能全锁死。故默认 ``compat`` 模式按轴判定「是否已配置」
+（``configuration_state``）：未配置轴视为未表态，兼容放行
+非保留操作；已配置轴严格拦截/请示。Hughes 给某员工设了
+权限（哪怕 readonly）或审批策略后，该员工立即进入严格
+双轴。保留边界在 compat 下仍必审批。
+
+环境开关 ``JARVIS_PERMISSION_RUNTIME_GATE``：
+- 未设 / ``compat``（默认）：上述兼容语义；
+- ``enforce``：全严格，未配置员工也按 evaluate 拦截
+  （配置齐全后可切）；
+- ``off``：关闭闸门（显式运维选择，保留边界亦不拦，
+  仅作故障回退，不要长期开）。
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import threading
+from typing import Any, Dict, Optional, Tuple
+
+from .service import (
+    RESERVED_OPERATIONS,
+    PermissionCenterService,
+    normalize_operation,
+)
+
+logger = logging.getLogger(__name__)
+
+ENV_GATE_MODE = "JARVIS_PERMISSION_RUNTIME_GATE"
+
+#: 聊天工具名 -> (权限类别, 动作, operation_type)。
+#: 覆盖 kernel_tools.make_tools 的全部工具；未知工具走
+#: external_mcp/call_tool 兜底（已配置员工须显式授予）。
+TOOL_PERMISSION_MAP: Dict[str, Tuple[str, str, str]] = {
+    "search_memory": ("data_management", "read", "read"),
+    "query_audit": ("data_management", "read", "read"),
+    "system_status": ("data_management", "read", "read"),
+    "python_compute": ("computer_terminal", "exec_command", "exec_command"),
+    "personal_set_preference": ("data_management", "modify", "modify"),
+    "personal_add_fact": ("data_management", "modify", "modify"),
+    "personal_set_display_name": ("data_management", "modify", "modify"),
+    "read_file": ("filesystem", "read", "read"),
+    "list_files": ("filesystem", "read", "read"),
+    "list_correction_rules": ("data_management", "read", "read"),
+    "manage_correction_rules": ("data_management", "modify", "modify"),
+    "manage_bots": ("agent_collaboration", "manage_department", "manage_department"),
+    "backup_now": ("data_management", "export", "export"),
+    "cloud_backup": ("browser_network", "upload", "upload"),
+    "team_orchestrate": ("agent_collaboration", "dispatch_task", "dispatch_task"),
+    "delegate_to_team": ("agent_collaboration", "dispatch_task", "dispatch_task"),
+    "morning_briefing": ("data_management", "read", "read"),
+    "briefing_broadcast": ("communication", "send_message", "send_message"),
+    "push_notifications": ("communication", "send_message", "send_message"),
+    "routine_templates": ("data_management", "read", "read"),
+    "device_sync": ("external_mcp", "use_authorized_account", "use_authorized_account"),
+    "voice_status": ("data_management", "read", "read"),
+    "android_app_status": ("data_management", "read", "read"),
+    "check_update": ("data_management", "read", "read"),
+    "apply_update": ("development", "deploy", "deploy"),
+    "usage_report": ("data_management", "read", "read"),
+    "cost_routing": ("data_management", "modify", "modify"),
+    "run_skill": ("external_mcp", "call_tool", "call_tool"),
+    "list_skill_packages": ("data_management", "read", "read"),
+    "inspect_skill_package": ("data_management", "read", "read"),
+    "install_skill_package": ("computer_terminal", "install_software", "install_software"),
+    "upgrade_skill_package": ("computer_terminal", "install_software", "install_software"),
+    "uninstall_skill_package": ("filesystem", "delete", "delete"),
+    "desktop_control_status": ("data_management", "read", "read"),
+    "control_desktop": ("computer_terminal", "computer_control", "computer_control"),
+}
+
+#: args 里显式声明操作类型的键（保留边界据此识别，不扫全文
+#: 猜测——读一篇提到 payment 的文件不是付款操作）。
+_OPERATION_ARG_KEYS = ("operation_type", "operation", "action_type")
+
+_service: Optional[PermissionCenterService] = None
+_service_db_path: Optional[str] = None
+_service_lock = threading.Lock()
+
+
+def get_gate_service() -> PermissionCenterService:
+    """进程内闸门 service 单例（与网关 API 同一 DB 文件）。
+
+    按解析出的 DB 路径缓存：环境变量切换数据目录时重建，
+    避免单例钉死旧库（测试隔离/运维切目录都靠这个）。
+    """
+    global _service, _service_db_path
+    from .store import default_db_path
+
+    path = default_db_path()
+    with _service_lock:
+        if _service is None or _service_db_path != path:
+            _service = PermissionCenterService()
+            _service_db_path = path
+        return _service
+
+
+def _reset_gate_service() -> None:
+    """测试用：丢弃单例，下次按当前环境重建。"""
+    global _service, _service_db_path
+    with _service_lock:
+        _service = None
+        _service_db_path = None
+
+
+def gate_mode() -> str:
+    raw = os.environ.get(ENV_GATE_MODE, "").strip().lower()
+    if raw in ("off", "0", "false", "disabled", "disable"):
+        return "off"
+    if raw in ("enforce", "strict", "on"):
+        return "enforce"
+    if raw in ("", "compat", "ask_risky", "compatible"):
+        return "compat"
+    logger.warning(
+        "未知 %s=%r，按 compat 处理", ENV_GATE_MODE, raw)
+    return "compat"
+
+
+def map_tool(
+    tool_name: str,
+    tool_id: Optional[str] = None,
+    args: Optional[Dict[str, Any]] = None,
+) -> Tuple[str, str, str]:
+    """工具 -> (category, action, operation_type)。
+
+    operation_type 优先取 args 显式声明（保留边界识别），
+    其次工具名本身命中保留词（如 pay_invoice），最后映射表。
+    """
+    name = str(tool_name or "").strip()
+    category, action, operation = TOOL_PERMISSION_MAP.get(
+        name, ("external_mcp", "call_tool", name or "call_tool"))
+    declared = None
+    if isinstance(args, dict):
+        for key in _OPERATION_ARG_KEYS:
+            value = args.get(key)
+            if isinstance(value, str) and value.strip():
+                declared = value.strip()
+                break
+    if declared:
+        operation = normalize_operation(declared)
+    else:
+        lowered = name.lower()
+        tokens = set(lowered.replace("-", "_").split("_"))
+        for token in tokens:
+            normalized = normalize_operation(token)
+            if normalized in RESERVED_OPERATIONS:
+                operation = normalized
+                break
+        else:
+            for reserved in RESERVED_OPERATIONS:
+                if reserved in lowered:
+                    operation = reserved
+                    break
+    return category, action, operation
+
+
+def _decision(
+    decision: str,
+    *,
+    mode: str,
+    category: str,
+    action: str,
+    operation: str,
+    reason: Optional[str] = None,
+    evaluation: Optional[Dict[str, Any]] = None,
+    approval_request: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    return {
+        "decision": decision,
+        "allowed": decision == "allow",
+        "requires_approval": decision == "awaiting_approval",
+        "gate_mode": mode,
+        "category": category,
+        "action": action,
+        "operation_type": operation,
+        "reserved_boundary": operation in RESERVED_OPERATIONS,
+        "reason": reason,
+        "evaluation": evaluation,
+        "approval_request": approval_request,
+    }
+
+
+def check_tool(
+    agent_id: str,
+    tool_name: str,
+    *,
+    tool_id: Optional[str] = None,
+    args: Optional[Dict[str, Any]] = None,
+    session_id: Optional[str] = None,
+    service: Optional[PermissionCenterService] = None,
+) -> Dict[str, Any]:
+    """工具执行前双轴闸。返回 decision: allow/deny/awaiting_approval。
+
+    awaiting_approval 时审批请求已创建、操作未执行（暂停）；
+    批准后重试同一工具即消费凭据放行一次。
+    闸门自身故障（DB 不可读等）fail-closed 为 deny 并写明
+    原因，绝不静默放行已配置员工的操作。
+    """
+    mode = gate_mode()
+    category, action, operation = map_tool(tool_name, tool_id, args)
+    if mode == "off":
+        return _decision(
+            "allow", mode=mode, category=category, action=action,
+            operation=operation,
+            reason="权限闸已由 JARVIS_PERMISSION_RUNTIME_GATE=off 关闭")
+    svc = service or get_gate_service()
+    try:
+        evaluation = svc.evaluate(
+            agent_id, category, action, operation_type=operation,
+            resource=tool_id or tool_name, session_id=session_id)
+    except Exception as exc:  # noqa: BLE001 - 闸故障 fail-closed
+        logger.warning("permission gate evaluate failed: %s", exc,
+                       exc_info=True)
+        return _decision(
+            "deny", mode=mode, category=category, action=action,
+            operation=operation,
+            reason=f"权限评估失败，已拦截（fail-closed）：{exc}")
+
+    if not evaluation.get("agent_exists"):
+        return _decision(
+            "deny", mode=mode, category=category, action=action,
+            operation=operation, evaluation=evaluation,
+            reason=evaluation.get("reason") or "员工不存在")
+
+    reserved = bool(evaluation.get("reserved_boundary"))
+    permission_configured = bool(evaluation.get("permission_configured"))
+    approval_configured = bool(evaluation.get("approval_configured"))
+    strict_permission = mode == "enforce" or permission_configured
+
+    def _approval_path(reason: str) -> Dict[str, Any]:
+        # 先查已批准未消费凭据：批准后重试放行一次。
+        consumed = svc.consume_approved_request(
+            agent_id, category, action, operation)
+        if consumed is not None:
+            return _decision(
+                "allow", mode=mode, category=category, action=action,
+                operation=operation, evaluation=evaluation,
+                approval_request=consumed,
+                reason="已获 Hughes 批准，凭审批凭据放行一次")
+        request = svc.create_approval_request(
+            agent_id=agent_id,
+            title=f"工具 {tool_name} 待审批"
+                  f"（{category}.{action} / {operation}）",
+            category=category, action=action, operation_type=operation,
+            session_id=session_id, detail=reason, actor="runtime")
+        return _decision(
+            "awaiting_approval", mode=mode, category=category,
+            action=action, operation=operation, evaluation=evaluation,
+            approval_request=request, reason=reason)
+
+    # 保留边界：必审批。仅当权限轴已配置且明确 denied（暂停/
+    # 撤销/未授予）时先按权限轴拦截——审批不替代授权。
+    if reserved:
+        if strict_permission and not evaluation.get("allowed"):
+            return _decision(
+                "deny", mode=mode, category=category, action=action,
+                operation=operation, evaluation=evaluation,
+                reason=evaluation.get("reason")
+                or "保留边界操作未获权限授予")
+        return _approval_path(
+            evaluation.get("approval_reason")
+            or "保留边界（付款/购买/合同/支出/API Key），须 Hughes 审批")
+
+    # 权限轴：已配置（或 enforce）严格，未配置 compat 放行。
+    if strict_permission and not evaluation.get("allowed"):
+        return _decision(
+            "deny", mode=mode, category=category, action=action,
+            operation=operation, evaluation=evaluation,
+            reason=evaluation.get("reason") or "权限未授予")
+
+    # 审批规则 deny 是明确禁止，兼容模式也不放行。
+    if evaluation.get("approval_denied"):
+        return _decision(
+            "deny", mode=mode, category=category, action=action,
+            operation=operation, evaluation=evaluation,
+            reason=evaluation.get("approval_reason")
+            or evaluation.get("reason") or "审批策略禁止该操作")
+
+    # 审批轴：任一轴已配置（或 enforce）按 evaluate 请示——
+    # 已给员工配过权限，默认 ask_risky 就该生效；全未配置时
+    # compat 不请示（旧行为），否则 python_compute 等高风险
+    # 工具会被逐次暂停锁死现有功能。
+    if (mode == "enforce" or approval_configured
+            or permission_configured) and \
+            evaluation.get("requires_approval"):
+        return _approval_path(
+            evaluation.get("approval_reason") or "审批策略要求请示")
+
+    reason = None
+    if mode == "compat" and not permission_configured:
+        reason = "员工未配置权限，兼容放行（配置后严格双轴）"
+    return _decision(
+        "allow", mode=mode, category=category, action=action,
+        operation=operation, evaluation=evaluation, reason=reason)

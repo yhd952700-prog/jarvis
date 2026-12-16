@@ -783,6 +783,32 @@ class JarvisAssistant:
         self._tool_prompt = tool_prompt
         self.allowed_tools: Optional[set] = None
 
+    # -- W1: 权威 agent 归属 + 11 状态真实事件 -------------------------- #
+    def _avatar_agent_id(self) -> str:
+        """本轮员工归属：工作台会话 bot_row.id，否则固定 jarvis。
+
+        bot_row 由网关每轮按 ``workbench-{bot_id}`` 会话刷新挂上
+        （gateway/chat._assistant_for）；普通会话没有 Bot，
+        执行主体就是贾维斯本人（固定 id jarvis，权威注册表口径）。
+        """
+        bot_row = getattr(self, "bot_row", None)
+        if isinstance(bot_row, dict):
+            bot_id = str(bot_row.get("id") or "").strip()
+            if bot_id:
+                return bot_id
+        return "jarvis"
+
+    def _emit_avatar(self, event_type: str, **payload: Any) -> None:
+        """真实状态事件进 11 状态引擎；失败绝不拖垮聊天/工具。"""
+        try:
+            from src.avatar_state_adapters import emit_runtime_event
+
+            emit_runtime_event(
+                self._avatar_agent_id(), event_type,
+                payload={"source": "ai.jarvis", **payload})
+        except Exception:  # noqa: BLE001
+            pass
+
     def set_allowed_tools(self, tool_ids: Optional[Sequence[str]]) -> None:
         """按 Bot 限制本会话可用工具（P0-6 工具权限）。
 
@@ -1126,6 +1152,8 @@ class JarvisAssistant:
         denial = self._authorize_chat(message, phase="non_stream")
         if denial is not None:
             return denial
+        # W1: 真实聊天开始 -> thinking（带权威 agent_id）。
+        self._emit_avatar("msg.sent", turn=getattr(self, "turn", 0))
 
         # 2-3. 构建 messages（system + 历史 + 当前）+ 生成（真实 LLM / mock）。
         #    构建也放进 try：历史裁剪超出模型窗口时抛 ``ContextBudgetExceeded``
@@ -1189,6 +1217,11 @@ class JarvisAssistant:
         self._commit_turn(
             message, reply, correlation_id, status, attachments=attachments
         )
+        # W1: 本轮真实终态 -> completed / error / idle(truncated)。
+        self._emit_avatar(
+            "task.done" if status == "completed"
+            else "task.failed" if status == "error" else "idle.timeout",
+            turn=getattr(self, "turn", 0), status=status)
 
         return {
             "reply": reply,
@@ -1237,6 +1270,8 @@ class JarvisAssistant:
         if denial is not None:
             yield denial["reply"]
             return
+        # W1: 真实聊天开始 -> thinking（带权威 agent_id）。
+        self._emit_avatar("msg.sent", turn=getattr(self, "turn", 0))
 
         # P0-2 乐观保存 backstop：网关已在 event_stream 里预存时
         # _presaved_turn 已置位，这里不再重复；直接消费生成器（无 preflight）
@@ -1261,6 +1296,8 @@ class JarvisAssistant:
                 message, local_reply, correlation_id, "completed",
                 attachments=attachments,
             )
+            self._emit_avatar("task.done", turn=getattr(self, "turn", 0),
+                              status="completed")
             self._log.info("EXIT chat_stream status=completed")
             return
 
@@ -1284,6 +1321,8 @@ class JarvisAssistant:
                     reason = "client_disconnected"
                     break
                 round_chunks = []
+                # W1: 进入真实生成轮 -> working。
+                self._emit_avatar("plan.done", turn=getattr(self, "turn", 0))
                 stream_call = getattr(self.provider, "stream_with_retry", None)
                 if callable(stream_call):
                     stream = (
@@ -1437,6 +1476,11 @@ class JarvisAssistant:
         self._commit_turn(
             message, final_reply, correlation_id, status, attachments=attachments
         )
+        # W1: 本轮真实终态 -> completed / error / idle(中断·截断)。
+        self._emit_avatar(
+            "task.done" if status == "completed"
+            else "task.failed" if status == "error" else "idle.timeout",
+            turn=getattr(self, "turn", 0), status=status)
         self._log.info("EXIT chat_stream status=%s", status)
 
     # ------------------------------------------------------------------ #
@@ -1450,6 +1494,8 @@ class JarvisAssistant:
         纯文本回复（或达到 ``MAX_TOOL_ROUNDS`` 上限防死循环）。
         """
         for _ in range(MAX_TOOL_ROUNDS):
+            # W1: 进入真实生成轮 -> working。
+            self._emit_avatar("plan.done", turn=getattr(self, "turn", 0))
             chat_call = getattr(self.provider, "chat_with_retry", None)
             if callable(chat_call):
                 # 非流式路径没有 SSE 通道：把"正在重试"经回调写到本轮状态上，
@@ -1525,6 +1571,45 @@ class JarvisAssistant:
                         "status": "forbidden",
                         "error": f"该 Bot 未被授权调用工具: {tool_name}",
                     }
+                # W1 权限中心双轴闸：执行前 evaluate。denied 拦截；
+                # requires_approval 生成审批请求并暂停该操作（不
+                # 执行，批准后重试凭一次性凭据放行）；保留边界
+                # 必审批。未配置员工 compat 放行非保留操作，
+                # 不锁死现有功能（见 permission_center.runtime_gate）。
+                from src.permission_center.runtime_gate import check_tool
+
+                gate = check_tool(
+                    self._avatar_agent_id(), tool.name,
+                    tool_id=tool.tool_id,
+                    args=args if isinstance(args, dict) else {},
+                )
+                if gate["decision"] == "deny":
+                    return {
+                        "success": False,
+                        "status": "forbidden",
+                        "error": (
+                            f"权限中心拦截工具 {tool_name}："
+                            f"{gate.get('reason') or '权限未授予'}"
+                        ),
+                        "permission_gate": gate,
+                    }
+                if gate["decision"] == "awaiting_approval":
+                    request = gate.get("approval_request") or {}
+                    return {
+                        "success": False,
+                        "status": "awaiting_approval",
+                        "error": (
+                            f"工具 {tool_name} 已暂停，等待 Hughes 审批"
+                            f"（{gate.get('reason') or '审批策略要求请示'}）；"
+                            "批准后重试同一操作即可执行。"
+                        ),
+                        "approval_request_id": request.get("request_id"),
+                        "permission_gate": gate,
+                    }
+                # W1: 工具真实开始 -> tool_running（带 agent_id）。
+                self._emit_avatar(
+                    "tool.start", tool=tool.name, tool_id=tool.tool_id,
+                    turn=getattr(self, "turn", 0))
                 # 工具表是跨会话共享的：``system_status`` 需要看到"当前这一轮"
                 # 的 turn/history，因此把 assistant 放进上下文中，执行完即还原
                 # （保留外层上下文，避免嵌套调用时被清空）。
@@ -1541,7 +1626,18 @@ class JarvisAssistant:
                 finally:
                     _TURN_CONTEXT.reset(token)
                 if result.success:
+                    # W1: 工具真实结束 -> 回到 working（仍在本轮
+                    # 生成中；员工级作用域 tool.end 本身回 idle，
+                    # 故紧跟 plan.done 表明确实还在干活）。
+                    self._emit_avatar(
+                        "tool.end", tool=tool.name, tool_id=tool.tool_id,
+                        turn=getattr(self, "turn", 0), has_active_task=True)
+                    self._emit_avatar(
+                        "plan.done", tool=tool.name, turn=getattr(self, "turn", 0))
                     return coerce_tool_output(result.output)
+                self._emit_avatar(
+                    "tool.error", tool=tool.name, tool_id=tool.tool_id,
+                    turn=getattr(self, "turn", 0))
                 return {
                     "success": False,
                     "status": "failed",

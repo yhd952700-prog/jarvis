@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import sqlite3
 import uuid
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from src.security.secret_store import SecretStore
 
@@ -146,9 +146,31 @@ class ModelHubService:
         store: Optional[ModelHubStore] = None,
         secret_store: Optional[SecretStore] = None,
         db_path: Optional[str] = None,
+        agent_exists: Optional[Callable[[str], bool]] = None,
     ) -> None:
         self.store = store or ModelHubStore(db_path)
         self._secrets = secret_store or _default_secret_store()
+        # 权威 Agent ID 校验（W1）：绑定写入/resolve 前查 workbench
+        # bots 表（或固定 jarvis）。None = 默认注册表（按环境解析
+        # workbench 库，只读）；测试注入指向临时库的注册表。
+        self._agent_exists = agent_exists
+
+    def _require_agent(self, agent_id: str) -> str:
+        """校验员工在权威注册表存在，不存在抛 agent_not_found。
+
+        绝不给不存在的员工建绑定行（悬空绑定会让 resolve 误以为
+        已配置）；删除绑定（delete_binding）是清理悬空行的出口，
+        不走此校验。
+        """
+        from src.workbench.agent_registry import (
+            AgentNotFoundError,
+            require_agent,
+        )
+
+        try:
+            return require_agent(agent_id, self._agent_exists)
+        except AgentNotFoundError as exc:
+            raise NotFoundError(str(exc), code=exc.code) from exc
 
     def close(self) -> None:
         self.store.close()
@@ -679,6 +701,7 @@ class ModelHubService:
                 raise ValidationError("task_rules 每项须含 task_type 与 model_pk")
             self._validate_model_ref(rule["model_pk"], "task_rules.model_pk")
             rules.append({"task_type": str(rule["task_type"]), "model_pk": rule["model_pk"]})
+        agent_id = self._require_agent(agent_id)
         existing = self.store.get_binding(agent_id)
         now = utc_now_iso()
         binding = self.store.upsert_binding({
@@ -834,6 +857,7 @@ class ModelHubService:
         不静默改绑、不自动切备用（备用仅供调用期按 fallback_policy 使用）。
         """
         _require(agent_id, "agent_id")
+        agent_id = self._require_agent(agent_id)
         binding = self.store.get_binding(agent_id)
         selection = "global_default"
         model_pk: Optional[str] = None

@@ -9,7 +9,9 @@
 - GlobalDefault      全局默认权限/审批（单行）
 - Audit              变更与使用审计（detail 已脱敏）
 
-agent_id 为字符串契约桩，与 Model Hub 同口径，C 线员工库落地后对齐。
+agent_id 为权威员工 id（workbench bots.id 或固定 jarvis），与
+Model Hub 同口径，写入时由 service 经
+src/workbench/agent_registry.py 只读校验存在性（W1 对齐）。
 DB 路径 env JARVIS_PERMISSION_CENTER_DB 优先，否则 resolve_store_path。
 建表幂等，重启保留。
 """
@@ -103,7 +105,8 @@ CREATE TABLE IF NOT EXISTS approval_requests (
     expires_at     TEXT,
     decided_at     TEXT,
     decided_by     TEXT,
-    decision_note  TEXT NOT NULL DEFAULT ''
+    decision_note  TEXT NOT NULL DEFAULT '',
+    consumed_at    TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_appr_agent ON approval_requests(agent_id, status);
 CREATE TABLE IF NOT EXISTS global_defaults (
@@ -141,6 +144,13 @@ class PermissionCenterStore:
         self._lock = threading.RLock()
         with self._tx() as conn:
             conn.executescript(_SCHEMA)
+            # W1：老库 approval_requests 无 consumed_at 列时补上
+            # （审批批准后 Runtime 重试的一次性消费凭据）。
+            columns = [r[1] for r in conn.execute(
+                "PRAGMA table_info(approval_requests)")]
+            if "consumed_at" not in columns:
+                conn.execute(
+                    "ALTER TABLE approval_requests ADD COLUMN consumed_at TEXT")
 
     @contextmanager
     def _tx(self) -> Iterator[sqlite3.Connection]:
@@ -353,6 +363,37 @@ class PermissionCenterStore:
             )
             if cur.rowcount == 0:
                 return None
+        return self.get_request(request_id)
+
+    def consume_approved_request(
+        self, agent_id: str, category: Optional[str],
+        action: Optional[str], operation_type: str,
+    ) -> Optional[Dict[str, Any]]:
+        """原子消费一条已批准、未过期、未消费的同类审批请求。
+
+        匹配键 agent+category+action+operation_type；消费即写
+        consumed_at，同一批准只能放行一次重试。
+        """
+        now = utc_now_iso()
+        with self._tx() as conn:
+            row = conn.execute(
+                "SELECT request_id FROM approval_requests WHERE agent_id=? "
+                "AND category IS ? AND action IS ? AND operation_type=? "
+                "AND status='approved' AND consumed_at IS NULL "
+                "AND (expires_at IS NULL OR expires_at > ?) "
+                "ORDER BY decided_at DESC LIMIT 1",
+                (agent_id, category, action, operation_type, now),
+            ).fetchone()
+            if row is None:
+                return None
+            cur = conn.execute(
+                "UPDATE approval_requests SET consumed_at=? "
+                "WHERE request_id=? AND consumed_at IS NULL",
+                (now, row[0]),
+            )
+            if cur.rowcount == 0:
+                return None
+            request_id = row[0]
         return self.get_request(request_id)
 
     # -- global defaults --------------------------------------------------------

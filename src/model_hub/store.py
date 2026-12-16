@@ -8,7 +8,9 @@
 - Provider        供应商/Endpoint，一条记录一个接入点，可多账号多 Endpoint
 - ProviderAccount 供应商下的账号（多账号），持有 credential_ref
 - Model           模型，UNIQUE(provider_id, upstream_model_id)
-- AgentModelBinding 员工模型绑定（agent_id 为字符串契约桩，C 线员工库落地后对齐）
+- AgentModelBinding 员工模型绑定（agent_id 为权威员工 id：workbench
+  bots.id 或固定 jarvis，写入时由 service 经
+  src/workbench/agent_registry.py 只读校验存在性，W1 对齐）
 - GlobalDefault   全局默认模型（单行）
 - Audit           审计事件，detail 必须已脱敏（由 service 层保证）
 

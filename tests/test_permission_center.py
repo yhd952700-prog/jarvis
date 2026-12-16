@@ -17,12 +17,26 @@ from src.permission_center.service import (
     empty_grants,
 )
 from src.permission_center.store import PermissionCenterStore
+from src.workbench.agent_registry import WorkbenchAgentRegistry
+from src.workbench.store import WorkbenchStore
+
+
+def _agent_registry(tmp_path):
+    """W1: 权威注册表——临时 workbench 库里建真实 Bot 行。"""
+    db = str(tmp_path / "workbench.db")
+    registry = WorkbenchAgentRegistry(db)
+    store = WorkbenchStore(db)
+    for agent_id in ("agent-1", "agent-new", "a1"):
+        if not registry.exists(agent_id):
+            store.create_bot("alice", {"id": agent_id, "name": agent_id})
+    return registry
 
 
 @pytest.fixture()
 def svc(tmp_path):
     store = PermissionCenterStore(str(tmp_path / "perm.db"))
-    return PermissionCenterService(store=store)
+    return PermissionCenterService(
+        store=store, agent_exists=_agent_registry(tmp_path).exists)
 
 
 def test_default_inherit_denied(svc):
@@ -91,8 +105,9 @@ def test_template_with_overrides(svc):
 
 def test_unconnected_category_not_counted(tmp_path):
     store = PermissionCenterStore(str(tmp_path / "perm.db"))
-    svc = PermissionCenterService(store=store,
-                                  availability={"external_mcp": False})
+    svc = PermissionCenterService(
+        store=store, availability={"external_mcp": False},
+        agent_exists=_agent_registry(tmp_path).exists)
     done = svc.grant_all("agent-1", confirm=True)
     assert done["counts"]["available"] < done["counts"]["total"]
     assert done["grants"]["external_mcp"]["call_tool"] == "unconnected"
@@ -194,7 +209,9 @@ def test_rbac_mirror(tmp_path):
     from src.security.rbac import (PermissionAction, RBACManager, ResourceType)
     rbac = RBACManager(store_path=str(tmp_path / "rbac.json"))
     store = PermissionCenterStore(str(tmp_path / "perm.db"))
-    svc = PermissionCenterService(store=store, rbac_manager=rbac)
+    svc = PermissionCenterService(
+        store=store, rbac_manager=rbac,
+        agent_exists=_agent_registry(tmp_path).exists)
     svc.grant_all("agent-1", confirm=True)
     assert rbac.user_has_permission(
         "agent-1", ResourceType.TOOL, PermissionAction.EXECUTE,
@@ -207,16 +224,21 @@ def test_rbac_mirror(tmp_path):
 
 def test_persistence_across_restart(tmp_path):
     db = str(tmp_path / "perm.db")
-    svc = PermissionCenterService(store=PermissionCenterStore(db))
+    exists = _agent_registry(tmp_path).exists
+    svc = PermissionCenterService(
+        store=PermissionCenterStore(db), agent_exists=exists)
     svc.grant_all("agent-1", confirm=True)
     svc.set_agent_approval("agent-1", mode="auto_all")
-    svc2 = PermissionCenterService(store=PermissionCenterStore(db))
+    svc2 = PermissionCenterService(
+        store=PermissionCenterStore(db), agent_exists=exists)
     assert svc2.evaluate("agent-1", "filesystem", "read")["allowed"] is True
     assert svc2.get_agent_approval("agent-1")["mode"] == "auto_all"
 
 
 def test_api_endpoints(tmp_path, monkeypatch):
     monkeypatch.setenv("JARVIS_PERMISSION_CENTER_DB", str(tmp_path / "api.db"))
+    _agent_registry(tmp_path)
+    monkeypatch.setenv("JARVIS_WORKBENCH_DB", str(tmp_path / "workbench.db"))
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 

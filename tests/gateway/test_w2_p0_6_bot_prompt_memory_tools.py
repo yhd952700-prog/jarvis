@@ -247,6 +247,10 @@ def test_bot_prompt_no_bot_passthrough(store):
 
 @pytest.fixture
 def http_env(monkeypatch, tmp_path, store, memory_db):
+    # W1: 权威注册表/权限闸按 env 解析库路径，与注入的 store 对齐。
+    monkeypatch.setenv("JARVIS_WORKBENCH_DB", str(tmp_path / "workbench.db"))
+    monkeypatch.setenv(
+        "JARVIS_PERMISSION_CENTER_DB", str(tmp_path / "perm.db"))
     chat_module._sessions.clear()
     chat_module._dedup_entries.clear()
     conv = ConversationStore(db_path=str(tmp_path / "conv.db"))

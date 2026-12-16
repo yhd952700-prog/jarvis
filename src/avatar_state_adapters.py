@@ -25,6 +25,19 @@
   真实发出点，未接入。src/ai/employee.py Employee.current_status()
   是可读状态函数、不是事件源，网关 Bot 流程不持有 Employee 实例，
   只提供纯映射函数，未接线。
+
+W1 集成对齐（2026-12-16）后新接通的真实发出点：
+- 聊天 thinking/working/completed/error：JarvisAssistant.chat /
+  chat_stream / _generate_with_tools（agent_id = 本轮 bot_row.id，
+  无 Bot 会话为固定 jarvis）；
+- tool_running：JarvisAssistant._execute_tool 工具开始/结束/失败
+  （tool.start/tool.end/tool.error，带 agent_id 与 tool 名）；
+- paused：PermissionCenterService.set_paused（agent.paused/resumed）；
+- awaiting_approval：审批请求创建/批准/驳回
+  （approval.requested/granted/rejected）。
+仍未接入（无真实源，诚实保留）：listening（无输入活动事件源）、
+offline（无连接断开事件源）、内核 EventBus 事件的 agent 归属
+（发出点 data 仍无 agent_id，无归属丢弃计数）。
 """
 
 from __future__ import annotations
@@ -241,23 +254,40 @@ SOURCE_STATUS: List[Dict[str, Any]] = [
         "上游补 agent_id 后自动生效。",
     },
     {
-        "source": "tool execution (ai.tools.executor 等)",
+        "source": "chat runtime (ai.jarvis JarvisAssistant)",
+        "events": ["msg.sent", "plan.done", "task.done", "task.failed"],
+        "status": "connected",
+        "note": "W1 接通：chat/chat_stream 授权后 msg.sent(thinking)，"
+        "生成轮 plan.done(working)，收尾 task.done/task.failed；"
+        "agent_id 为本轮 bot_row.id，无 Bot 会话为固定 jarvis。",
+    },
+    {
+        "source": "tool execution (ai.jarvis _execute_tool)",
         "events": ["tool.start", "tool.end", "tool.error"],
-        "status": "not_connected",
-        "note": "无任何工具开始/结束事件发出点，tool_running 未接入。",
+        "status": "connected",
+        "note": "W1 接通：聊天工具分发入口开始/结束/失败真实发出，"
+        "带 agent_id；kernel ToolRouter/MCP 等旁路执行面未覆盖。",
+    },
+    {
+        "source": "permission_center pause/approval",
+        "events": ["agent.paused", "agent.resumed",
+                   "approval.requested", "approval.granted",
+                   "approval.rejected"],
+        "status": "connected",
+        "note": "W1 接通：set_paused 与审批请求创建/决定真实发出。",
     },
     {
         "source": "session/voice input",
-        "events": ["session.open", "user.activity", "msg.sent"],
+        "events": ["session.open", "user.activity"],
         "status": "not_connected",
-        "note": "无真实发出点，listening 未接入（msg.sent 亦无源）。",
+        "note": "无真实发出点，listening 未接入（不伪造聆听状态）。",
     },
     {
-        "source": "agent pause/resume, connection",
-        "events": ["agent.paused", "agent.resumed", "connection.lost",
-                   "connection.restored", "process.exit"],
+        "source": "connection",
+        "events": ["connection.lost", "connection.restored",
+                   "process.exit"],
         "status": "not_connected",
-        "note": "无真实发出点，paused/offline 未接入。",
+        "note": "无真实发出点，offline 未接入（不伪造离线状态）。",
     },
     {
         "source": "ai.employee Employee.current_status()",
@@ -423,6 +453,54 @@ def reset_avatar_engine() -> AvatarStateEngine:
         engine = _engine
     reset_adapter_stats()
     return engine
+
+
+def emit_runtime_event(
+    agent_id: str,
+    event_type: str,
+    *,
+    task_id: Optional[str] = None,
+    session_id: Optional[str] = None,
+    payload: Optional[Mapping] = None,
+) -> bool:
+    """Runtime 真实事件直发 11 状态引擎（W1 发出点统一入口）。
+
+    调用方是真实执行点本身（聊天轮次、工具分发、暂停、审批），
+    agent_id 已在调用处归属（bot_row.id 或固定 jarvis），这里
+    不猜归属：agent_id 为空直接丢弃计数。永不抛异常——状态
+    表演失败绝不拖垮聊天/工具/权限业务。
+
+    锁定态处理：error 锁定后用户再发消息（msg.sent）即重试，
+    先发 user.retry 解锁再进 thinking；paused / awaiting_approval
+    锁定不因聊天事件解除（暂停须 resume、审批须决定），引擎
+    按锁定规则拦截并计数。
+    """
+    _bump("received")
+    value = str(agent_id or "").strip()
+    if not value:
+        _bump("dropped_unattributed")
+        return False
+    try:
+        engine = get_avatar_engine()
+        if event_type == "msg.sent":
+            current = engine.snapshot(value)
+            if current.state is AvatarState.ERROR:
+                engine.emit(value, "user.retry", task_id=task_id)
+        result = engine.emit(
+            value, event_type, task_id=task_id, session_id=session_id,
+            payload=dict(payload or {}),
+        )
+    except Exception:  # noqa: BLE001 - 状态发出失败不拖垮业务
+        logger.warning("avatar runtime emit failed: %s %s",
+                       value, event_type, exc_info=True)
+        return False
+    if result.applied:
+        _bump("applied")
+    elif result.reason.value == "blocked_locked":
+        _bump("blocked_locked")
+    elif result.reason.value == "unknown_type":
+        _bump("dropped_unmapped")
+    return result.applied
 
 
 # 锁定态的解除事件（bot.status 是权威当前状态：状态从锁定态变走，
