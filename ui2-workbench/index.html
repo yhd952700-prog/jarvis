@@ -51,8 +51,9 @@ button{cursor:pointer;border:0;background:none;color:inherit;font:inherit}
 .menu-pop .mp-h img{width:36px;height:36px;border-radius:var(--rd-12);object-fit:cover}
 .menu-pop .mp-h b{font-size:var(--fs-15);display:block}.menu-pop .mp-h span{font-size:var(--fs-12);color:var(--ink3)}
 .nav{display:flex;flex-direction:column;gap:var(--sp-1)}
-.nav button{display:flex;align-items:center;gap:var(--sp-3);width:100%;text-align:left;padding:var(--sp-3);border-radius:var(--rd-12);font-size:var(--fs-15);color:var(--ink2)}
-.nav button svg{width:19px;height:19px;flex:none}
+.nav button{display:flex;align-items:center;gap:var(--sp-3);width:calc(100% - 12px);margin:0 6px;text-align:left;padding:10px 12px;border-radius:var(--rd-12);font-size:var(--fs-15);color:var(--ink2)}
+.nav button svg{width:20px;height:20px;flex:none;display:block}
+.mp-close{display:flex;justify-content:flex-end;margin-bottom:var(--sp-2)}
 .nav button:hover{background:var(--paper)}
 .nav button.on{background:var(--surface-selected);color:var(--amber);font-weight:700}
 .menu-foot{display:flex;align-items:center;gap:var(--sp-2);padding:var(--sp-2) var(--sp-2) var(--sp-1);border-top:1px solid var(--line);margin-top:var(--sp-2);font-size:var(--fs-13);color:var(--ink2)}
@@ -446,7 +447,6 @@ body.doc-hidden .stage-emp .face{animation-play-state:paused}
   <button onclick="toggleRoster(false)" aria-label="展开员工列表"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="m10 6 6 6-6 6"/></svg>员工</button>
 </div>
 <div class="menu-pop" id="menuPop" role="menu">
-  <div class="mp-h"><img data-egg alt="JARVIS"><div><b>JARVIS</b><span>AI 员工工作台</span></div></div>
   <nav class="nav" id="nav"></nav>
   <div class="menu-foot"><img data-egg alt="JARVIS 吉祥物">JARVIS · AI 员工工作台</div>
 </div>
@@ -474,8 +474,7 @@ body.doc-hidden .stage-emp .face{animation-play-state:paused}
   <section class="ph-view" id="ph-models"><div class="ph-page-h"><button class="iconbtn" onclick="toggleDrawer(true)" aria-label="打开菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><h2>连接模型</h2></div><div class="ph-page"><p class="sub" id="phModelsSub">Model Hub 原型模拟：不发真实请求、不保存 API Key。</p><div class="mh" id="phModels"></div></div></section>
   <div class="ph-scrim" id="phScrim" onclick="toggleDrawer(false)"></div>
   <aside class="ph-drawer" id="phDrawer" inert aria-hidden="true">
-    <div class="mp-h"><img data-egg alt="JARVIS"><div><b>JARVIS</b><span>AI 员工工作台</span></div><div style="flex:1"></div>
-    <button class="iconbtn" onclick="toggleDrawer(false)" aria-label="关闭菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <div class="mp-close"><button class="iconbtn" onclick="toggleDrawer(false)" aria-label="关闭菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
     <nav class="nav" id="phNav"></nav>
     <div class="menu-foot"><img data-egg alt="JARVIS 吉祥物">JARVIS · AI 员工工作台</div>
   </aside>
