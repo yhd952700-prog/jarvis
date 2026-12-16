@@ -69,3 +69,19 @@ in this package.
   into any polling loop or Runtime path.
 - LICENSE.txt / NOTICE.txt: verbatim copies of the upstream root
   LICENSE / NOTICE (true copies, license text only).
+
+## Code-level true port batch 2 (feature/f-true2-port, 2026-12-16)
+
+- admin_scope.py: code-level rewrite (TypeScript -> Python) of
+  src/lib/admin-scope.ts @ a6a2b8b, read as plain text only (not
+  checked out, not executed, not imported). The source file carries
+  no copyright header; the root NOTICE does not mention this file.
+  The upstream enterprise/ directory was never checked out, read, or
+  copied. Refusal predicate (status 403 + "lacks the admin scope")
+  and per-route refusal latch carried over item by item; modified
+  files are marked as modified in the module docstring (Apache-2.0
+  section 4(b)). Flag JARVIS_OPENMAUSBOT_ADMIN_SCOPE_ENABLED, default
+  OFF; not wired into any API client, session, or Runtime path.
+- LICENSE.txt / NOTICE.txt: verbatim copies of the upstream root
+  LICENSE / NOTICE (true copies, license text only; md5 re-verified
+  against upstream this batch).

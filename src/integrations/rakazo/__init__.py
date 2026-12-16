@@ -12,6 +12,13 @@ from .email_typo import (
     email_typo_enabled,
     suggest_email_correction,
 )
+from .organization_domains import (
+    MAX_ORGANIZATION_ALLOWED_DOMAINS,
+    RakazoOrganizationDomainsDisabled,
+    email_matches_allowed_domains,
+    normalize_allowed_domain,
+    organization_domains_enabled,
+)
 from .layout_ratios import (
     CHAT_MIN_WIDTH,
     MOBILE_BREAKPOINT,
@@ -42,5 +49,10 @@ __all__ = [
     "RakazoLayoutDisabled",
     "clamp_roster_width",
     "layout_enabled",
+    "MAX_ORGANIZATION_ALLOWED_DOMAINS",
+    "RakazoOrganizationDomainsDisabled",
+    "email_matches_allowed_domains",
+    "normalize_allowed_domain",
+    "organization_domains_enabled",
     "resolve_layout",
 ]
