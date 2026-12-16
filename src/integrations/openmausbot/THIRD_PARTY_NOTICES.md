@@ -20,10 +20,9 @@ of:
 - Redistribution must include the full Apache-2.0 license text,
   retain copyright/attribution notices and the upstream NOTICE,
   and mark changed files as modified (Apache-2.0 section 4). The
-  full license text is not yet bundled in this package because this
-  flag-off design port is not redistributed; bundling it verbatim
-  from the upstream LICENSE is a required step before any
-  distribution.
+  full license text is bundled verbatim as LICENSE.txt and the
+  upstream NOTICE verbatim as NOTICE.txt in this package
+  (md5-verified copies).
 - Trademark: the OpenMausBot and MausBot names and the mascot are
   trademarks of Supamaus Software Private Limited (upstream
   LICENSING.md); Apache-2.0 grants no trademark rights. The name is
@@ -40,9 +39,8 @@ Code, Cache Tax, hermes-official-plugins, hpke-js, psychoscript,
 WebRTC, Simple Icons, Lobe Icons, models.dev, OpenCode, Puppeteer,
 Hermes Agent, MiniMock, Lucide, noVNC, Vexa, Open Bot Avatar).
 None of those components, and no upstream code, is included in this
-package; this attribution summary is retained so the NOTICE
-obligation travels with any future redistribution, at which point
-the upstream NOTICE must be reproduced in full.
+package; the upstream NOTICE is reproduced in full as NOTICE.txt
+in this package.
 
 ## Modification record
 
@@ -56,3 +54,18 @@ the upstream NOTICE must be reproduced in full.
   Flag JARVIS_OPENMAUSBOT_CREATION_DRAFT_ENABLED, default OFF.
 - Dependencies introduced: none (Python standard library only).
 - Vendored / third_party components introduced: none.
+
+## Code-level true port (feature/f-true-port, 2026-12-16)
+
+- adaptive_poll.py: code-level rewrite (TypeScript -> Python) of
+  src/lib/adaptive-poll.ts @ a6a2b8b, read as plain text only (not
+  checked out, not executed, not imported). The source file carries
+  no copyright header; the root NOTICE does not mention this file.
+  The upstream enterprise/ directory was never checked out, read, or
+  copied. Schedule/cancel semantics carried over item by item;
+  modified files are marked as modified in the module docstring
+  (Apache-2.0 section 4(b)). Flag
+  JARVIS_OPENMAUSBOT_ADAPTIVE_POLL_ENABLED, default OFF; not wired
+  into any polling loop or Runtime path.
+- LICENSE.txt / NOTICE.txt: verbatim copies of the upstream root
+  LICENSE / NOTICE (true copies, license text only).

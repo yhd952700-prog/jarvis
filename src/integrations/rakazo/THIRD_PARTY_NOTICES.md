@@ -14,9 +14,8 @@ of:
   the full Apache-2.0 license text, retain copyright/attribution
   notices, retain the upstream NOTICE attribution below, and mark
   changed files as modified (Apache-2.0 section 4). The full license
-  text is not yet bundled in this package because this flag-off
-  design port is not redistributed; bundling it verbatim from the
-  upstream LICENSE is a required step before any distribution.
+  text is bundled verbatim as LICENSE.txt and the upstream NOTICE
+  verbatim as NOTICE.txt in this package (md5-verified copies).
 - Trademark: Apache-2.0 grants no trademark rights. The Rakazo name
   is used only for source attribution, not as a Jarvis brand; no
   Rakazo logo, wordmark, mascot shape, or brand font is used.
@@ -45,3 +44,18 @@ section 4(d) so it travels with any future redistribution.
   Flag JARVIS_RAKAZO_LAYOUT_ENABLED, default OFF.
 - Dependencies introduced: none (Python standard library only).
 - Vendored / third_party components introduced: none.
+
+## Code-level true port (feature/f-true-port, 2026-12-16)
+
+- email_typo.py: code-level rewrite (TypeScript -> Python) of
+  packages/core/src/account/email-typo.ts @ 1cf4ae3, read as plain
+  text only (not checked out, not executed, not imported). The source
+  file carries no copyright header; packages/core/package.json
+  declares Apache-2.0 and the root NOTICE does not mention this file.
+  Known-domain list, .com-typo set, edit-distance algorithm, and
+  guard rules carried over item by item; modified files are marked as
+  modified in the module docstring (Apache-2.0 section 4(b)).
+  Flag JARVIS_RAKAZO_EMAIL_TYPO_ENABLED, default OFF; not wired into
+  any account or Runtime path.
+- LICENSE.txt / NOTICE.txt: verbatim copies of the upstream root
+  LICENSE / NOTICE (true copies, license text only).

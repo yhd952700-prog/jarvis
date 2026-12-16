@@ -54,3 +54,18 @@ SOFTWARE.
   Flag JARVIS_OPENCLAW_CHANNEL_ENABLED, default OFF.
 - Dependencies introduced: none (Python standard library only).
 - Vendored / third_party components introduced: none.
+
+## Code-level true port (feature/f-true-port, 2026-12-16)
+
+- balanced_json.py: code-level rewrite (TypeScript -> Python) of
+  packages/normalization-core/src/balanced-json.ts @ 66c4daa, read as
+  plain text only (not checked out, not executed, not imported). The
+  source file carries no copyright header; the upstream root
+  THIRD_PARTY_NOTICES.md was checked and does not mention
+  balanced-json or normalization-core. Stack scan, quoted-string /
+  escape handling, skip_quoted_openers mode, opener restriction, and
+  index contract carried over item by item. Flag
+  JARVIS_OPENCLAW_BALANCED_JSON_ENABLED, default OFF; not wired into
+  any channel, parser, or Runtime path.
+- LICENSE.txt: verbatim copy of the upstream root MIT LICENSE
+  (true copy, license text only), also reproduced above.

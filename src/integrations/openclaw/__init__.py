@@ -1,4 +1,4 @@
-"""OpenClaw design ports for Jarvis (F line, feature/f-three-port).
+"""OpenClaw ports for Jarvis (F line).
 
 First module: unified channel envelope + session lock, design-ported
 from openclaw/openclaw (MIT). No upstream code was checked out,
@@ -8,6 +8,13 @@ defaults OFF; no real channel is connected and nothing is wired into
 the Runtime main path.
 """
 
+from .balanced_json import (
+    BalancedJsonFragment,
+    OpenClawBalancedJsonDisabled,
+    balanced_json_enabled,
+    extract_balanced_json_fragments,
+    extract_balanced_json_prefix,
+)
 from .channel_envelope import (
     DELIVERY_CONFIRMED,
     DELIVERY_FAILED,
@@ -24,6 +31,11 @@ from .channel_envelope import (
 )
 
 __all__ = [
+    "BalancedJsonFragment",
+    "OpenClawBalancedJsonDisabled",
+    "balanced_json_enabled",
+    "extract_balanced_json_fragments",
+    "extract_balanced_json_prefix",
     "DELIVERY_CONFIRMED",
     "DELIVERY_FAILED",
     "DELIVERY_SUBMITTED",

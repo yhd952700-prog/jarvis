@@ -1,1 +1,41 @@
-{"modules":[{"dependencies_introduced":[],"feature_flag":"JARVIS_RAKAZO_LAYOUT_ENABLED (default off)","jarvis_path":"src/integrations/rakazo/layout_ratios.py","license":"Apache-2.0","modifications":"Design/contract port only: three-zone ratio rules re-implemented as pure Python presentation arithmetic; no workbench or Runtime wiring.","upstream_paths":["apps/web/src/pages/Shell.tsx","shell/chat/chat-column.tsx","pages/shell/resizable-side-panel.tsx"],"vendored_or_third_party":[]}],"note":"Per-module SBOM registration for F-line integration review; merge into the generated CycloneDX SBOM (docs/compliance/sbom-cyclonedx.json) at integration time, do not hand-edit generated inventories. Design port: no upstream code checked out, copied, or executed.","sbom_entry":"jarvis-f-rakazo-first-module","upstream":{"license":"Apache-2.0","notice":"present at repository root; attribution retained in THIRD_PARTY_NOTICES.md","project":"Rakazo","repository":"elie222/rakazo","trademark":"name used for source attribution only"}}
+{
+  "modules": [
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "JARVIS_RAKAZO_LAYOUT_ENABLED (default off)",
+      "jarvis_path": "src/integrations/rakazo/layout_ratios.py",
+      "license": "Apache-2.0",
+      "modifications": "Design/contract port only: three-zone ratio rules re-implemented as pure Python presentation arithmetic; no workbench or Runtime wiring.",
+      "upstream_paths": [
+        "apps/web/src/pages/Shell.tsx",
+        "shell/chat/chat-column.tsx",
+        "pages/shell/resizable-side-panel.tsx"
+      ],
+      "vendored_or_third_party": []
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "JARVIS_RAKAZO_EMAIL_TYPO_ENABLED (default off)",
+      "jarvis_path": "src/integrations/rakazo/email_typo.py",
+      "license": "Apache-2.0",
+      "license_file": "src/integrations/rakazo/LICENSE.txt (verbatim upstream LICENSE)",
+      "modifications": "Code-level rewrite TypeScript->Python; flag gate added; not wired into account/Runtime paths.",
+      "notice_file": "src/integrations/rakazo/NOTICE.txt (verbatim upstream NOTICE)",
+      "port_type": "rewrite (algorithm/constants item-by-item; no TS text copied verbatim)",
+      "upstream_paths": [
+        "packages/core/src/account/email-typo.ts"
+      ],
+      "vendored_or_third_party": []
+    }
+  ],
+  "note": "Per-module SBOM registration for F-line integration review; merge into the generated CycloneDX SBOM (docs/compliance/sbom-cyclonedx.json) at integration time, do not hand-edit generated inventories. First module design port; second module code-level rewrite from plain-text reading (not checked out/executed/imported), license text bundled verbatim.",
+  "sbom_entry": "jarvis-f-rakazo-first-module",
+  "upstream": {
+    "commit": "1cf4ae3",
+    "license": "Apache-2.0",
+    "notice": "present at repository root; attribution retained in THIRD_PARTY_NOTICES.md",
+    "project": "Rakazo",
+    "repository": "elie222/rakazo",
+    "trademark": "name used for source attribution only"
+  }
+}

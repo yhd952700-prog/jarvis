@@ -1,1 +1,40 @@
-{"modules":[{"dependencies_introduced":[],"feature_flag":"JARVIS_OPENMAUSBOT_CREATION_DRAFT_ENABLED (default off)","jarvis_path":"src/integrations/openmausbot/creation_draft.py","license":"Apache-2.0","modifications":"Design/contract port only: one-sentence draft plus Jarvis confirmation gate; confirmation calls injected employee_create callback; no Registry write or Runtime wiring in this package.","upstream_paths":["DESIGN.md creation flow (New bot + /setup interview), as registered in F-line preparation docs"],"vendored_or_third_party":[]}],"note":"Per-module SBOM registration for F-line integration review; merge into the generated CycloneDX SBOM (docs/compliance/sbom-cyclonedx.json) at integration time, do not hand-edit generated inventories. Design port: no upstream code checked out, copied, or executed; upstream enterprise/ never checked out or read.","sbom_entry":"jarvis-f-openmausbot-first-module","upstream":{"copyright":"Copyright 2026 Milind Soni and OpenMausBot contributors","license":"Apache-2.0 (enterprise/ carve-out excluded)","notice":"present at repository root; attribution retained in THIRD_PARTY_NOTICES.md","project":"OpenMausBot","repository":"milind-soni/OpenMausBot","trademark":"OpenMausBot/MausBot names and mascot are trademarks of Supamaus Software Private Limited; name used for source attribution only"}}
+{
+  "modules": [
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "JARVIS_OPENMAUSBOT_CREATION_DRAFT_ENABLED (default off)",
+      "jarvis_path": "src/integrations/openmausbot/creation_draft.py",
+      "license": "Apache-2.0",
+      "modifications": "Design/contract port only: one-sentence draft plus Jarvis confirmation gate; confirmation calls injected employee_create callback; no Registry write or Runtime wiring in this package.",
+      "upstream_paths": [
+        "DESIGN.md creation flow (New bot + /setup interview), as registered in F-line preparation docs"
+      ],
+      "vendored_or_third_party": []
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "JARVIS_OPENMAUSBOT_ADAPTIVE_POLL_ENABLED (default off)",
+      "jarvis_path": "src/integrations/openmausbot/adaptive_poll.py",
+      "license": "Apache-2.0",
+      "license_file": "src/integrations/openmausbot/LICENSE.txt (verbatim upstream LICENSE)",
+      "modifications": "Code-level rewrite TypeScript->Python; injectable timer factory; flag gate added; enterprise/ never checked out/read/copied; not wired into Runtime.",
+      "notice_file": "src/integrations/openmausbot/NOTICE.txt (verbatim upstream NOTICE)",
+      "port_type": "rewrite (semantics item-by-item; no TS text copied verbatim)",
+      "upstream_paths": [
+        "src/lib/adaptive-poll.ts"
+      ],
+      "vendored_or_third_party": []
+    }
+  ],
+  "note": "Per-module SBOM registration for F-line integration review; merge into the generated CycloneDX SBOM (docs/compliance/sbom-cyclonedx.json) at integration time, do not hand-edit generated inventories. First module design port; second module code-level rewrite from plain-text reading (not checked out/executed/imported), license text bundled verbatim; upstream enterprise/ never checked out, read, or copied.",
+  "sbom_entry": "jarvis-f-openmausbot-first-module",
+  "upstream": {
+    "commit": "a6a2b8b",
+    "copyright": "Copyright 2026 Milind Soni and OpenMausBot contributors",
+    "license": "Apache-2.0 (enterprise/ carve-out excluded)",
+    "notice": "present at repository root; attribution retained in THIRD_PARTY_NOTICES.md",
+    "project": "OpenMausBot",
+    "repository": "milind-soni/OpenMausBot",
+    "trademark": "OpenMausBot/MausBot names and mascot are trademarks of Supamaus Software Private Limited; name used for source attribution only"
+  }
+}

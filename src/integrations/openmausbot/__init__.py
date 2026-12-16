@@ -1,4 +1,4 @@
-"""OpenMausBot design ports for Jarvis (F line, feature/f-three-port).
+"""OpenMausBot ports for Jarvis (F line).
 
 First module: one-sentence creation draft + confirmation gate,
 design-ported from milind-soni/OpenMausBot (Apache-2.0 outside the
@@ -9,6 +9,12 @@ Behind a feature flag that defaults OFF; not wired into the
 workbench, Registry, or Runtime.
 """
 
+from .adaptive_poll import (
+    AdaptiveScheduler,
+    OpenMausBotAdaptivePollDisabled,
+    adaptive_poll_enabled,
+    create_adaptive_scheduler,
+)
 from .creation_draft import (
     STATUS_CONFIRMED,
     STATUS_DISCARDED,
@@ -24,6 +30,10 @@ from .creation_draft import (
 )
 
 __all__ = [
+    "AdaptiveScheduler",
+    "OpenMausBotAdaptivePollDisabled",
+    "adaptive_poll_enabled",
+    "create_adaptive_scheduler",
     "STATUS_CONFIRMED",
     "STATUS_DISCARDED",
     "STATUS_DRAFT",
