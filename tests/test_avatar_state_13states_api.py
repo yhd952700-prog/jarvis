@@ -129,7 +129,11 @@ def test_config_states_matrix_and_switches_default_off(client):
     assert len(matrix) == 14
     assert all(len(states_map) == 13 for states_map in matrix.values())
     sources = {item["source"]: item for item in body["sources"]}
-    partial = [item for item in body["sources"]
-               if item["status"] == "partial"
-               and "user_input.required" in item["events"]]
-    assert partial, sources.keys()
+    # waiting/blocked 真实生产者已接通（jarvis 澄清 / employee 依赖 /
+    # a2b 缺材料补齐 / collaboration 没模型解除，见
+    # test_mascot13_producers.py），不再标 partial。
+    connected = [item for item in body["sources"]
+                 if item["status"] == "connected"
+                 and "user_input.required" in item["events"]
+                 and "dependency.resolved" in item["events"]]
+    assert connected, sources.keys()

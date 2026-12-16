@@ -215,6 +215,11 @@ body.mobile .phone{display:flex;flex-direction:column;height:100vh;max-width:430
 .av-anim-paused img,.av-anim-offline img{animation:none;filter:grayscale(.55);opacity:.75}
 .av-anim-waiting_for_input img{animation:mascot-pulse .8s ease-in-out infinite;outline:2.5px solid var(--amber2);outline-offset:2px}
 .av-anim-blocked img{animation:none;filter:grayscale(.35);outline:2.5px solid var(--red);outline-offset:2px}
+.state-badge{display:inline-flex;align-items:center;gap:4px;font-size:var(--fs-11);line-height:1;padding:3px 8px;border-radius:999px;border:1px solid currentColor;white-space:nowrap}
+.state-badge::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.state-badge-waiting_for_input,.state-badge-awaiting_approval{animation:mascot-pulse 1.4s ease-in-out infinite}
+.state-badge-blocked,.state-badge-error{font-weight:700}
+
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 .kindcard{max-width:680px;margin:0 auto;width:100%;border-radius:var(--rd-16);padding:var(--sp-3) var(--sp-4);font-size:var(--fs-13);line-height:var(--lh-relaxed);background:var(--raised);box-shadow:var(--shadow-card)}
 .kindcard .kk{font-size:var(--fs-11);letter-spacing:.1em;font-weight:700;margin-bottom:var(--sp-1)}
@@ -603,7 +608,7 @@ function bossName(e){if(!e)return"JARVIS";const c=(typeof advCfgOf==="function")
  if(e.parentAgentId&&e.parentAgentId!==JARVIS_ID){const b=emp(e.parentAgentId);if(b)return b.name}
  const lead=existingLead(e.companyId||"",e.id);return lead?lead.name:"JARVIS"}
 function chatModelLabel(e){const v=e&&e.model;if(!v||v==="inherit"||v==="继承全局默认"){const gd=(typeof liveMH!=="undefined"&&liveMH.globalDefault&&liveMH.globalDefault.model)?liveMH.globalDefault.model.display:null;return gd||"未连模型"}return modelDisplay(v)}
-function chatHeadSub(e){if(!e)return"总负责人 · 向 Hughes 汇报";const chief=advCfgOf(e).identity.collaboration_role==="chief";const parts=[];const push=x=>{if(x&&!parts.includes(x))parts.push(x)};if(chief)push("总负责人");else{if(e.role&&e.role!==e.name)push(e.role);if(e.dept&&e.dept!==e.role)push(e.dept)}push(STATES[statusOf(e)].n);push(chatModelLabel(e));return parts.join(" · ")}
+function chatHeadSub(e){if(!e)return"总负责人 · 向 Hughes 汇报";const chief=advCfgOf(e).identity.collaboration_role==="chief";const parts=[];const push=x=>{if(x&&!parts.includes(x))parts.push(x)};if(chief)push("总负责人");else{if(e.role&&e.role!==e.name)push(e.role);if(e.dept&&e.dept!==e.role)push(e.dept)}push(STATES[statusOf(e)].n);push(stateDetailText(e));push(chatModelLabel(e));return parts.join(" · ")}
 function save(){if(LIVE)return;try{localStorage.setItem(KEY,JSON.stringify(state));}catch(e){}}
 /* ===== Avatar Studio：以官方蛋形吉祥物为母版的 14 种吉祥物家族角色（正式素材，非 SVG 换色） =====
    JARVIS 本体保留原版吉祥物；员工头像以 avatar_id 绑定，Hughes 创建时自主选择。 */
@@ -686,7 +691,7 @@ function rigEnabled(){return !!window.JarvisRig&&
  !matchMedia("(prefers-reduced-motion: reduce)").matches}
 function stageEmptyHTML(c){return `<div class="empty-state"><h3>${c?`「${esc(c.name)}」还没有员工`:"还没有员工"}</h3><p>创建员工时选择归属空间，它会出现在本空间舞台上；其他空间的员工不会出现在这里。</p><button class="btn-p" onclick="openCreate()">＋ 创建 AI 员工</button></div>`}
 function stageButtonsHTML(list){return list.map(e=>{const st=statusOf(e);const rig=rigIdOf(e);
- return `<button class="stage-emp mascot-anim-${st}" data-bot-id="${esc(e.id)}" data-state="${st}" data-rig="${rig||"fallback"}" onclick="pick('${e.id}')" title="进 ${esc(e.name)} 的独立聊天"><span class="face">${avatarIMG(e)}</span><span class="desk" aria-hidden="true"></span><b>${esc(e.name)}</b><span class="st">${esc(e.role)} · ${STATES[st].n}${stateDetailText(e)?" · "+esc(stateDetailText(e)):""}</span></button>`}).join("")}
+ return `<button class="stage-emp mascot-anim-${st}" data-bot-id="${esc(e.id)}" data-state="${st}" data-rig="${rig||"fallback"}" onclick="pick('${e.id}')" title="进 ${esc(e.name)} 的独立聊天"><span class="face">${avatarIMG(e)}</span><span class="desk" aria-hidden="true"></span>${stateBadgeHTML(e)}<b>${esc(e.name)}</b><span class="st">${esc(e.role)} · ${STATES[st].n}${stateDetailText(e)?" · "+esc(stateDetailText(e)):""}</span></button>`}).join("")}
 function spaceExtraHTML(){let h="";
  if(!visibleEmployees().length)h+=stageEmptyHTML(curCompany());
  if(LIVE){if(liveSpaceData.error)h+=`<p class="sub">本 Space 任务/会话加载失败：${esc(liveSpaceData.error)}</p>`;
@@ -831,7 +836,7 @@ async function liveLoadSpaceData(){if(!LIVE)return;const c=curCompany();
  catch(e){liveSpaceData={loaded:true,tasks:[],sessions:[],error:JarvisAdapter.errorText(e)}}
  renderSpace()}
 function avHTML(e){if(!e)return `<span class="av"><span class="face jarvis-face" data-rig="rig-00"><img loading="lazy" decoding="async" src="${EGG}" alt=""></span><span class="dot sys"></span></span>`;
- const st=statusOf(e);return `<span class="av"><span class="face">${avatarIMG(e)}</span><span class="dot" style="background:${STATES[st].c}"></span></span>`}
+ const st=statusOf(e);return `<span class="av"><span class="face av-anim-${st}">${avatarIMG(e)}</span><span class="dot" style="background:${STATES[st].c}"></span></span>`}
 function lastPv(id){const c=state.chats[id]||[];return c.length?c[c.length-1].text:"还没有聊过，打个招呼吧"}
 const TEMPLATES=[["市场研究员","负责市场调研与竞品跟踪"],["软件工程师","负责 JARVIS 开发与维护"],["财务分析","负责预算和成本监控"],["销售员工","负责寻找海外买家、准备开发信"],["项目经理","负责监督其他 AI 员工的任务"]];
 function emptyHTML(){return `<div class="ph-empty"><img loading="lazy" decoding="async" src="${EGG}" alt="JARVIS"><h3>先创建 JARVIS</h3><p>第一位就是总负责人，管所有空间、向 Hughes 汇报。</p><button class="btn-p" onclick="openCreate()">＋ 创建 JARVIS（第一位）</button></div>`}
@@ -843,8 +848,8 @@ function rosterHTML(){const q=((($("#q")&&$("#q").value)||($("#phQ")&&$("#phQ").
  const list=visibleEmployees().filter(e=>!q||(e.name+e.role+e.dept).includes(q));
  if(list.length){let last="";for(const e of list){if(e.dept!==last){h+=`<div class="sec">${esc(e.dept)}</div>`;last=e.dept}
   const st=statusOf(e);h+=`<button class="bot ${sel===e.id?"sel":""}" onclick="pick('${e.id}')">${avHTML(e)}
-   <span class="tx"><span class="nm"><b>${esc(e.name)}</b>${e.role&&e.role!==e.name?`<span>${esc(e.role)}</span>`:""}</span>
-   <span class="pv pv-st" style="display:block;color:${STATES[st].c}">${advCfgOf(e).identity.collaboration_role==="chief"?"总负责人":esc(e.dept||"直接在空间")+(advCfgOf(e).identity.collaboration_role==="lead"?" · 空间主管":"")} · ${STATES[st].n}</span></span></button>`}}
+   <span class="tx"><span class="nm"><b>${esc(e.name)}</b>${stateBadgeHTML(e)}${e.role&&e.role!==e.name?`<span>${esc(e.role)}</span>`:""}</span>
+   <span class="pv pv-st" style="display:block;color:${STATES[st].c}">${advCfgOf(e).identity.collaboration_role==="chief"?"总负责人":esc(e.dept||"直接在空间")+(advCfgOf(e).identity.collaboration_role==="lead"?" · 空间主管":"")} · ${STATES[st].n}${stateDetailText(e)?" · "+esc(stateDetailText(e)):""}</span></span></button>`}}
  if(list.length&&!q)h+=`<button type="button" class="roster-create-hint" onclick="openCreate()" title="创建 Bot"><span class="hint-desk">右键创建 Bot</span><span class="hint-ph">长按创建 Bot</span></button>`;
  else if(!visibleEmployees().length&&!q)h+=emptyHTML();
  else if(q)h+=`<p style="padding:var(--sp-4);color:var(--ink3);font-size:var(--fs-13)">没有找到这位员工</p>`;
@@ -886,7 +891,7 @@ function renderPhone(){const n=visibleEmployees().length;_sec(renderSpace);
  $("#phChatState").textContent=chatHeadSub(e);
  $("#phInput").placeholder="跟"+curName()+"说点什么…";
  $("#phDetailBtn").onclick=()=>{if(e)openEdit(e.id);else toast("JARVIS 是总负责人，管所有空间，向 Hughes 汇报")};
- $("#phComp").innerHTML=`<b>电脑执行状态：未连接</b><br>连接后这里显示真实画面与任务，授权后可暂停 / 接管 / 恢复。原型不放假画面。${e?`<br>当前员工：${esc(e.name)} · ${STATES[statusOf(e)].n}`:""}`;
+ $("#phComp").innerHTML=`<b>电脑执行状态：未连接</b><br>连接后这里显示真实画面与任务，授权后可暂停 / 接管 / 恢复。原型不放假画面。${e?`<br>当前员工：${esc(e.name)} · ${STATES[statusOf(e)].n}${stateDetailText(e)?" · "+esc(stateDetailText(e)):""}`:""}`;
  $("#phCol").innerHTML=(sel==="jarvis"?welcomeHTML():"")+(onlySeedGreeting()?"":msgsHTML(e));
  const ps=$(".ph-stream");if(ps)ps.scrollTop=1e6;
 }
@@ -935,13 +940,13 @@ function renderComp(e){$("#compPanel").innerHTML=`
   <div class="row"><span>汇报对象</span><b>${esc(bossName(e))}</b></div><div class="row"><span>当前模型（来源）</span><b>${esc(modelDisplay(e.model))}</b></div>
   <div class="row"><span>Skills / 工具</span><b>${esc(e.skills)}</b></div><div class="row"><span>Memory Scope（记忆范围）</span><b>${esc(memScopeLabel(e.memoryScope))}</b></div>
   <div class="row"><span>Provider ID</span><b>${esc(providerIdLabel(e))}</b></div>
-  <div class="row"><span>备用模型（来源）</span><b>${esc(modelDisplay(e.backupModel))}</b></div><div class="row"><span>权限</span><b>${esc(e.permProfile||"安全默认")}</b></div><div class="row"><span>审批边界</span><b>${esc((e.approval||e.perm||"重要动作先经你批准")+(((e.approval||e.perm||"").indexOf("全部开放")===0&&(e.approval||e.perm||"").indexOf("仍需 Hughes 确认")<0)?"（付款 / 购买 / 合同 / 支出 / API Key 仍需 Hughes 确认）":""))}</b></div>${advSummaryHTML(e)}<div class="row"><span>状态</span><b>${STATES[statusOf(e)].n}${stateDetailText(e)?" · "+esc(stateDetailText(e)):""}${LIVE?"（以真实 Runtime 事件为准）":"（演示，待 Runtime 接入）"}</b></div><div class="row"><span>Agent ID</span><b style="font-size:var(--fs-11)">${e.id.slice(0,13)}…</b></div></div>
+  <div class="row"><span>备用模型（来源）</span><b>${esc(modelDisplay(e.backupModel))}</b></div><div class="row"><span>权限</span><b>${esc(e.permProfile||"安全默认")}</b></div><div class="row"><span>审批边界</span><b>${esc((e.approval||e.perm||"重要动作先经你批准")+(((e.approval||e.perm||"").indexOf("全部开放")===0&&(e.approval||e.perm||"").indexOf("仍需 Hughes 确认")<0)?"（付款 / 购买 / 合同 / 支出 / API Key 仍需 Hughes 确认）":""))}</b></div>${advSummaryHTML(e)}<div class="row"><span>状态</span><b>${stateBadgeHTML(e)} ${STATES[statusOf(e)].n}${stateDetailText(e)?" · "+esc(stateDetailText(e)):""}${LIVE?"（以真实 Runtime 事件为准）":"（演示，待 Runtime 接入）"}</b></div><div class="row"><span>Agent ID</span><b style="font-size:var(--fs-11)">${e.id.slice(0,13)}…</b></div></div>
   <div class="dacts"><button onclick="openEdit('${e.id}')">修改资料</button>
   <button onclick="togglePause('${e.id}')">${e.paused?"恢复工作":"暂停工作"}</button>
   <button class="danger" onclick="archiveEmp('${e.id}')">归档员工</button></div>`
  :`<div class="detail"><h4>团队</h4><div class="row"><span>你创建的员工</span><b>${state.employees.length} 位</b></div>
   <div class="row"><span>已归档</span><b>${state.archived.length} 位</b></div></div>`}`}
-function nodeHTML(e){const rl=collabRoleLabel(advCfgOf(e).identity.collaboration_role);const parts=[];[rl,e.role,e.dept,STATES[statusOf(e)].n].forEach(x=>{if(x&&x!==e.name&&!parts.includes(x))parts.push(x)});return `<button class="node" onclick="pick('${e.id}')"><span class="face">${avatarIMG(e)}</span><span><b>${esc(e.name)}${e.paused?"（已暂停）":""}</b><span>${esc(parts.join(" · "))}</span></span></button>`}
+function nodeHTML(e){const rl=collabRoleLabel(advCfgOf(e).identity.collaboration_role);const parts=[];[rl,e.role,e.dept,STATES[statusOf(e)].n,stateDetailText(e)].forEach(x=>{if(x&&x!==e.name&&!parts.includes(x))parts.push(x)});return `<button class="node" onclick="pick('${e.id}')"><span class="face av-anim-${statusOf(e)}">${avatarIMG(e)}</span>${stateBadgeHTML(e)}<span><b>${esc(e.name)}${e.paused?"（已暂停）":""}</b><span>${esc(parts.join(" · "))}</span></span></button>`}
 function archivedHTML(){if(!state.archived.length)return "";
  return `<div class="cards" style="margin:var(--sp-8) auto 0"><div class="card"><div class="k">已归档员工</div><div class="big">${state.archived.length} 位</div><p>归档只隐藏，聊天、记忆与模型绑定全部保留，可随时恢复。</p>${state.archived.map(e=>`<div class="row"><span>${esc(e.name)} · ${esc(e.role)} · ${esc(e.dept)}</span><button class="chip" onclick="restoreEmp('${e.id}')">恢复</button></div>`).join("")}</div></div>`}
 function renderOrg(){const w=$("#orgWrap");const orgEmps=visibleEmployees();if(!orgEmps.length){w.innerHTML=`<div class="empty-state"><img loading="lazy" decoding="async" src="${EGG}" alt="JARVIS"><h3>还没有员工</h3><p>先创建总负责人 JARVIS，管所有空间、向 Hughes 汇报。之后创建的员工自动生成组织图：空间主管向 JARVIS 汇报，成员向主管汇报。</p><button class="btn-p" onclick="openCreate()">＋ 创建 JARVIS（第一位）</button></div>`+archivedHTML();return}
@@ -2167,8 +2172,15 @@ function applyAvatarItem(item){if(!item)return;const e=emp(item.botId)||state.ar
 function stateDetailText(e){const d=(e&&e.stateDetail)||{};const st=statusOf(e);
  if(st==="waiting_for_input"&&d.prompt)return "等待输入："+d.prompt;
  if(st==="blocked"&&(d.reason||d.waiting_on))return "受阻："+(d.reason||"")+(d.waiting_on?"（等 "+d.waiting_on+"）":"");
+ /* 聚合抑制时员工级不是 blocked/waiting，但受阻/等待任务的真实
+    原因仍要显示（snapshot.blocked_tasks/waiting_tasks），不藏。 */
+ const bt=e&&Array.isArray(e.blockedTasks)?e.blockedTasks.find(t=>t&&(t.reason||t.waiting_on)):null;
+ if(bt)return "有任务受阻："+(bt.reason||"")+(bt.waiting_on?"（等 "+bt.waiting_on+"）":"");
+ const wt=e&&Array.isArray(e.waitingTasks)?e.waitingTasks.find(t=>t&&t.prompt):null;
+ if(wt)return "有任务等待输入："+wt.prompt;
  if(e&&e.activity&&e.activity.type==="collaborating")return "协作中"+(e.activity.step?"："+e.activity.step:"");
  return ""}
+function stateBadgeHTML(e){const st=statusOf(e);return `<span class="state-badge state-badge-${st}" data-state="${st}" style="color:${STATES[st].c}" title="${esc(STATES[st].n+(stateDetailText(e)?" · "+stateDetailText(e):""))}">${esc(STATES[st].n)}</span>`}
 function liveStartAvatarSSE(){if(!LIVE||liveAvatarSSE||document.hidden)return;
  liveAvatarSSE=JarvisAdapter.connectAvatarSSE(evt=>{
   if(document.hidden)return;

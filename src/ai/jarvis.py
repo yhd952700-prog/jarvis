@@ -581,6 +581,26 @@ def _empty_tool_output_hint(tool_name: str, value: Any) -> Optional[str]:
     return None
 
 
+def _clarification_question(value: Any) -> str:
+    """工具结果是否在等用户澄清：是则返回要问用户的问题原文，否则空串。
+
+    与 ``_tool_feedback_text`` 同一判定（needs_clarification 或带
+    question），供轮末 waiting_for_input 真实生产者复用，不另立口径。
+    """
+    payload = value
+    if isinstance(value, str) and value.lstrip()[:1] in "{[":
+        try:
+            payload = json.loads(value)
+        except ValueError:
+            payload = None
+    if isinstance(payload, dict):
+        status = str(payload.get("status") or "")
+        question = str(payload.get("question") or "").strip()
+        if status == "needs_clarification" or question:
+            return question or "缺少必要信息。"
+    return ""
+
+
 def _tool_feedback_text(tool_name: str, value: Any) -> str:
     """把工具结果回喂模型时，失败/需澄清必须是"人话指令"，不是 JSON 原文。
 
@@ -804,7 +824,7 @@ class JarvisAssistant:
         return agent_id or "jarvis"
 
     def _emit_avatar(self, event_type: str, **payload: Any) -> None:
-        """真实状态事件进 11 状态引擎；失败绝不拖垮聊天/工具。"""
+        """真实状态事件进 13 状态引擎；失败绝不拖垮聊天/工具。"""
         try:
             from src.avatar_state_adapters import emit_runtime_event
 
@@ -813,6 +833,39 @@ class JarvisAssistant:
                 payload={"source": "ai.jarvis", **payload})
         except Exception:  # noqa: BLE001
             pass
+
+    def _note_tool_output(self, tool_output: Any) -> None:
+        """记下本轮工具的澄清问题（waiting_for_input 生产者暂存）。
+
+        工具 needs_clarification 时模型会把问题原样问用户；轮次结束
+        后员工真实在等用户回复，轮末据此发 user_input.required
+        （prompt=问题原文），用户下一条消息 msg.sent 已发
+        user_input.received 解除锁定。只记最后一个问题。
+        """
+        question = _clarification_question(tool_output)
+        if question:
+            self._pending_clarification = question
+
+    def _finish_avatar_turn(self, status: str) -> None:
+        """轮末状态：完成且有待澄清问题 → waiting_for_input（锁定，
+        显示等待内容）；否则原 task.done/task.failed/idle 口径不变。"""
+        question = str(getattr(self, "_pending_clarification", "") or "")
+        self._pending_clarification = ""
+        if status == "completed" and question:
+            try:
+                from src.avatar_state_adapters import (
+                    notify_user_input_required,
+                )
+
+                notify_user_input_required(
+                    self._avatar_agent_id(), prompt=question)
+                return
+            except Exception:  # noqa: BLE001 - 状态面不拖垮聊天
+                pass
+        self._emit_avatar(
+            "task.done" if status == "completed"
+            else "task.failed" if status == "error" else "idle.timeout",
+            turn=getattr(self, "turn", 0), status=status)
 
     def set_allowed_tools(self, tool_ids: Optional[Sequence[str]]) -> None:
         """按 Bot 限制本会话可用工具（P0-6 工具权限）。
@@ -1158,6 +1211,7 @@ class JarvisAssistant:
         if denial is not None:
             return denial
         # W1: 真实聊天开始 -> thinking（带权威 agent_id）。
+        self._pending_clarification = ""
         self._emit_avatar("msg.sent", turn=getattr(self, "turn", 0))
 
         # 2-3. 构建 messages（system + 历史 + 当前）+ 生成（真实 LLM / mock）。
@@ -1222,11 +1276,9 @@ class JarvisAssistant:
         self._commit_turn(
             message, reply, correlation_id, status, attachments=attachments
         )
-        # W1: 本轮真实终态 -> completed / error / idle(truncated)。
-        self._emit_avatar(
-            "task.done" if status == "completed"
-            else "task.failed" if status == "error" else "idle.timeout",
-            turn=getattr(self, "turn", 0), status=status)
+        # W1: 本轮真实终态 -> completed / error / idle(truncated)；
+        # 有待澄清问题时完成轮进 waiting_for_input 等用户回复。
+        self._finish_avatar_turn(status)
 
         return {
             "reply": reply,
@@ -1276,6 +1328,7 @@ class JarvisAssistant:
             yield denial["reply"]
             return
         # W1: 真实聊天开始 -> thinking（带权威 agent_id）。
+        self._pending_clarification = ""
         self._emit_avatar("msg.sent", turn=getattr(self, "turn", 0))
 
         # P0-2 乐观保存 backstop：网关已在 event_stream 里预存时
@@ -1389,6 +1442,7 @@ class JarvisAssistant:
                     break
                 tool_name, args = tool_call
                 tool_output = self._execute_tool(tool_name, args)
+                self._note_tool_output(tool_output)
                 yield {
                     "type": "tool",
                     "name": tool_name,
@@ -1481,11 +1535,9 @@ class JarvisAssistant:
         self._commit_turn(
             message, final_reply, correlation_id, status, attachments=attachments
         )
-        # W1: 本轮真实终态 -> completed / error / idle(中断·截断)。
-        self._emit_avatar(
-            "task.done" if status == "completed"
-            else "task.failed" if status == "error" else "idle.timeout",
-            turn=getattr(self, "turn", 0), status=status)
+        # W1: 本轮真实终态 -> completed / error / idle(中断·截断)；
+        # 有待澄清问题时完成轮进 waiting_for_input 等用户回复。
+        self._finish_avatar_turn(status)
         self._log.info("EXIT chat_stream status=%s", status)
 
     # ------------------------------------------------------------------ #
@@ -1522,6 +1574,7 @@ class JarvisAssistant:
                 return reply
             tool_name, args = tool_call
             tool_output = self._execute_tool(tool_name, args)
+            self._note_tool_output(tool_output)
             # 把工具调用与结果加入上下文，继续生成最终回复。
             messages.append({"role": "assistant", "content": reply})
             messages.append(

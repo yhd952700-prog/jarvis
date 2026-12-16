@@ -405,6 +405,9 @@ class Employee:
         # Task management
         self.tasks: Dict[str, Task] = {}
         self.task_queue: List[str] = []
+        # 已发过 dependency.blocked 的任务（去重：分派轮询不重复刷事件；
+        # 依赖满足分派时发同 task_id 的 dependency.resolved 解除锁定）。
+        self._avatar_blocked_tasks: set = set()
         self.completed_tasks: List[str] = []
         self.failed_tasks: List[str] = []
 
@@ -585,16 +588,22 @@ class Employee:
         distribution = {}
         available_agents = [a for a in self.agents.values() if a.status == AgentStatus.IDLE]
 
-        for i, task_id in enumerate(tasks):
-            if i >= len(available_agents):
-                break  # No more available agents
-
-            agent = available_agents[i]
+        agent_idx = 0
+        for task_id in tasks:
             task = self.tasks[task_id]
 
-            # Check dependencies
+            # Check dependencies：未满足是真实受阻，发带归属的
+            # dependency.blocked（原因+等待对象），不再静默跳过
+            # （即使暂时没有空闲 agent 也要如实报受阻）；
+            # 满足且此前报过受阻，分派时先发 resolved 解除锁定。
             if not self._dependencies_met(task):
+                self._notify_task_blocked(task)
                 continue
+            if agent_idx >= len(available_agents):
+                continue  # No more available agents（排队，非受阻）
+            agent = available_agents[agent_idx]
+            agent_idx += 1
+            self._notify_task_unblocked(task)
 
             task.status = TaskStatus.ASSIGNED
             task.assigned_agent = agent.id
@@ -611,6 +620,62 @@ class Employee:
             if self.tasks[dep_id].status != TaskStatus.COMPLETED:
                 return False
         return True
+
+    # ── 吉祥物 13 状态真实生产者：依赖受阻 / 解除 ──
+    # 归属键与 Agent._avatar_agent_id 一致（bot_key=员工名）；状态面
+    # 故障绝不拖垮分派主流程（notify_* 本身已隔离异常，这里再兜一层）。
+
+    def _blocked_set(self) -> set:
+        blocked = getattr(self, "_avatar_blocked_tasks", None)
+        if blocked is None:
+            blocked = set()
+            self._avatar_blocked_tasks = blocked
+        return blocked
+
+    def _unmet_dependencies(self, task: Task) -> List[str]:
+        """未满足的前置任务的人话清单（描述优先，缺失/失败写明）。"""
+        unmet = []
+        for dep_id in task.depends_on:
+            dep = self.tasks.get(dep_id)
+            if dep is None:
+                unmet.append(f"不存在的前置任务 {dep_id}")
+            elif dep.status == TaskStatus.FAILED:
+                unmet.append(f"已失败的前置任务「{dep.description}」")
+            elif dep.status != TaskStatus.COMPLETED:
+                unmet.append(f"前置任务「{dep.description}」")
+        return unmet
+
+    def _notify_task_blocked(self, task: Task) -> None:
+        blocked = self._blocked_set()
+        if task.id in blocked:
+            return
+        unmet = self._unmet_dependencies(task)
+        if not unmet:
+            return
+        blocked.add(task.id)
+        try:
+            from ..avatar_state_adapters import notify_dependency_blocked
+
+            notify_dependency_blocked(
+                self.name,
+                reason=f"任务「{task.description}」在等前置任务完成",
+                waiting_on="、".join(unmet),
+                task_id=task.id,
+            )
+        except Exception:  # noqa: BLE001 - 状态面不拖垮分派
+            pass
+
+    def _notify_task_unblocked(self, task: Task) -> None:
+        blocked = self._blocked_set()
+        if task.id not in blocked:
+            return
+        blocked.discard(task.id)
+        try:
+            from ..avatar_state_adapters import notify_dependency_resolved
+
+            notify_dependency_resolved(self.name, task_id=task.id)
+        except Exception:  # noqa: BLE001
+            pass
 
     def execute_tasks(self, tasks: Optional[List[str]] = None, max_workers: int = None) -> Dict[str, Any]:
         """
@@ -797,9 +862,17 @@ class Employee:
                 t for t in remaining_tasks
                 if self._dependencies_met(self.tasks[t])
             ]
+            # 还在等前置的任务如实报受阻（员工同时在跑别的任务时
+            # 引擎聚合抑制员工级 Blocked，blocked_tasks 仍暴露原因）。
+            for task_id in sorted(remaining_tasks - set(ready_tasks)):
+                self._notify_task_blocked(self.tasks[task_id])
 
             if not ready_tasks:
-                # Check for circular dependency or all failed
+                # 循环依赖 / 前置全失败 / 前置不存在：剩余任务真实受阻，
+                # 逐个发 dependency.blocked（原因+等待对象）再停，
+                # 不静默放弃让吉祥物还显示待命。
+                for task_id in sorted(remaining_tasks):
+                    self._notify_task_blocked(self.tasks[task_id])
                 break
 
             # Distribute ready tasks

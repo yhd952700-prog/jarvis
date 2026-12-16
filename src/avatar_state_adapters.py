@@ -286,16 +286,20 @@ SOURCE_STATUS: List[Dict[str, Any]] = [
         "不发协作（还没真正派下去，不冒充）。",
     },
     {
-        "source": "waiting/blocked (gateway.a2b missing-material/human-decision)",
-        "events": ["dependency.blocked", "user_input.required",
-                   "user_input.received"],
-        "status": "partial",
-        "note": "F4 接通带 bot_id 的缺材料（dependency.blocked，"
-        "reason=缺什么、waiting_on=Hughes）与等人拍板"
-        "（waiting_human=approval.requested，审批背书）；不带 bot_id "
-        "无归属丢弃计数。waiting_for_input 的真实解除源是用户在该员工"
-        "聊天里回复（msg.sent 先发 user_input.received）；尚无聊天内"
-        "主动索取输入的生产者，不冒充。",
+        "source": "waiting/blocked (jarvis clarification / employee "
+        "dependencies / a2b missing-material / collaboration no-model)",
+        "events": ["dependency.blocked", "dependency.resolved",
+                   "user_input.required", "user_input.received"],
+        "status": "connected",
+        "note": "waiting_for_input 生产者：工具 needs_clarification 时"
+        "轮末 notify_user_input_required（prompt=问题原文），用户在该"
+        "员工聊天回复（msg.sent 先发 user_input.received）解除。"
+        "blocked 生产者：Employee 依赖未满足分派/run_workflow、"
+        "a2b 缺材料（waiting_on=Hughes）、collaboration 没配模型；"
+        "解除源：依赖满足分派、material-supplied 端点、队员后来真"
+        "完成（模型已配证据），均同 task_id 发 dependency.resolved。"
+        "等人拍板仍是审批背书（waiting_human=approval.requested）；"
+        "plans 步骤 blocked 无 bot_id 归属，不猜员工、不发事件。",
     },
     {
         "source": "D4 打包管线 / D5 埋点 sink",
