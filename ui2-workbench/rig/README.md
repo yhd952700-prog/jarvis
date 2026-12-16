@@ -2,8 +2,8 @@
 
 自研 2.5D 分层 + WebGL1 网格变形引擎（`rig-engine.js`，零第三方依赖），
 吉祥物定版 PNG 程序切分（`segment.py`，离线 OpenCV/Pillow，不进运行时），
-不重绘。14 款各 5 层（base/accessory/eyeL/eyeR/mouth）+ `rig.json`，
-在 `assets/rig-01` … `assets/rig-14`，由网关 StaticFiles 同源挂载在
+不重绘。14 款员工吉祥物 + 00 Jarvis 本体各 5 层（base/accessory/eyeL/eyeR/mouth）+ `rig.json`，
+在 `assets/rig-00` … `assets/rig-14`，由网关 StaticFiles 同源挂载在
 `/ui2/rig/…`，舞台按员工 `avatar_id` 按需加载（约 250KB/款）。
 
 重新切分：`python segment.py <吉祥物源图目录> <输出目录> [03,04,…]`
@@ -23,10 +23,25 @@ CONFIGS，依据剪影内色相直方图实测）。
 - 05/08/12/14 等：配饰下 base 为列插值补绘，配饰滞后会露淡色幽灵带
   （小幅滞后可接受；消除需人工绘遮挡层=重绘，与定版约束冲突）。
 - 家族原图无手臂/腿：无肢体骨骼，工作靠前倾+bob 表达；转身为
-  压缩+视差 2.5D 伪转身。00 Jarvis 本体非 512，未切分，舞台不渲染
-  本体 rig（员工 14 款全覆盖）。
+  压缩+视差 2.5D 伪转身。
+- 00 Jarvis 本体（realfix2-C 切分）：源图 380×391 非 512，segment.py
+  `fit_h=460` 等比缩放+边框中位色垫边到 512 画布（放大 1.18×，略软于
+  512 家族图；舞台纹理 256 显示无可见差）。无配饰层（金点/蓝边留在
+  base，accessory 退化为空，同 11 珍珠先例）；静置差均 0.055、
+  >10 差 0.030%。背景中性平灰与白色高光同色，GrabCut 分不开
+  （首切剪影整矩形），改 flood-fill+closing 剪影（segment.py
+  flat_bg_alpha）：爆炸图目检耳朵/蓝边/金点无损，耳尖/头顶有
+  小缺口、脚下残一线地板影，base 脸心有一粒嘴部补绘微点。00 固定绑 Jarvis 本体（舞台+列表 rig），员工不可选
+  （后端 422、创建表单只列 01–14）。
 
 ## 降级
 
 WebGL 不可用、`prefers-reduced-motion`、自定义头像、无 avatar_id、
 rig 加载失败：该员工（或全舞台）降级为整图 + CSS 动画，不空白。
+
+## 单实例舞台（realfix2-C）
+
+桌面/手机双 wrap 共用单个 RigStage + 单 canvas 跨 wrap 迁移，同一 rig
+资产只上传一份 GPU 纹理（旧版两 wrap 各一份、隐藏者双份）。列表本体
+小 rig（128 纹理）同样单实例在 roster/phList 间迁移。引擎
+`textureStats()` 报活纹理数/估算字节（RGBA+mipmap）。

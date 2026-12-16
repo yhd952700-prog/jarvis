@@ -123,3 +123,15 @@ def test_api_key_write_only_and_presets(client):
                    "redirect_uri": "http://127.0.0.1:8765/cb"}})
     assert r.status_code == 200, r.text
     assert "code_challenge" in r.json()["authorization_url"]
+
+
+def test_resolve_no_model_is_200_empty_not_400(client):
+    """realfix2-C: 无全局默认/无绑定是正常空状态，200 {resolved:false}，
+    页面打开员工详情不再 console 400；不假装有模型。"""
+    r = client.get("/api/v2/agents/agent-1/model-resolve")
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["resolved"] is False
+    assert body["model_pk"] is None
+    assert body["code"] == "no_model_configured"
+    assert body["message"]

@@ -36,11 +36,41 @@ def bg_alpha(img):
     if n > 2:
         main = 1 + int(np.argmax(stats[1:, 4]))
         fg[lab != main] = 0
+    return soft_alpha(fg), fg == 0
+
+def soft_alpha(fg):
+    fg = (fg > 0).astype(np.uint8) * 255
     d_in = cv2.distanceTransform(fg, cv2.DIST_L2, 5)
     d_out = cv2.distanceTransform(255 - fg, cv2.DIST_L2, 5)
     sd = d_in - d_out  # signed distance to silhouette edge, px
     a = np.clip((sd - 0.5) / 2.5 + 0.5, 0, 1)
-    return (a * 255).astype(np.uint8), fg == 0
+    return (a * 255).astype(np.uint8)
+
+def flat_bg_alpha(img):
+    """00 本体专用：背景是中性平灰（232）与白色本体高光同色，GrabCut
+    颜色模型分不开（首切剪影=整矩形、背景盒可见）。改法：边框中位色
+    flood-fill（tol=3）+ 27px 椭圆 closing 补高光漏吃缺口 + 去地板影
+    （底部带低饱和亮像素）+ 最大连通域 + 填洞。耳尖/头顶仍有小缺口，
+    诚实标注在 rig/README。"""
+    border = np.concatenate([img[0], img[-1], img[:, 0], img[:, -1]])
+    bg = np.median(border, axis=0)
+    dist = np.abs(img.astype(int) - bg).max(axis=2)
+    n, lab = cv2.connectedComponents((dist <= 3).astype(np.uint8), 4)
+    bl = set(np.unique(np.concatenate(
+        [lab[0], lab[-1], lab[:, 0], lab[:, -1]]))) - {0}
+    fg = ~np.isin(lab, list(bl))
+    fg = cv2.morphologyEx(fg.astype(np.uint8), cv2.MORPH_CLOSE,
+                          cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (27, 27))) > 0
+    hsv = cv2.cvtColor(img, cv2.COLOR_RGB2HSV)
+    shadow = np.zeros_like(fg); shadow[440:, :] = True
+    fg = fg & ~(shadow & (hsv[:, :, 1] < 22) & (hsv[:, :, 2] > 180))
+    n, lab, stats, _ = cv2.connectedComponentsWithStats(fg.astype(np.uint8), 8)
+    fg = lab == (1 + int(np.argmax(stats[1:, 4])))
+    n, lab = cv2.connectedComponents((~fg).astype(np.uint8), 4)
+    bl = set(np.unique(np.concatenate(
+        [lab[0], lab[-1], lab[:, 0], lab[:, -1]]))) - {0}
+    fg = ~np.isin(lab, list(bl))
+    return soft_alpha(fg)
 
 def dark_blobs(img, alpha):
     """Eyes: darkest connected components in upper-middle band."""
@@ -139,6 +169,12 @@ def save_rgba(path, rgb, alpha):
     Image.fromarray(np.dstack([rgb, alpha]).astype(np.uint8), 'RGBA').save(path, optimize=True)
 
 CONFIGS = {
+    # 00 Jarvis 本体: source is 380x391 (not 512 family sheet). No accessory
+    # (gold dots / blue rim stay in base); fit_h scales+pads onto the 512
+    # canvas in run(). 00 is never selectable for employees (backend 422,
+    # frontend AVATARS 01-14 only); it is bound to Jarvis itself as rig-00.
+    '00': dict(src='jarvis-family-00-jarvis.png', name='贾维斯本体',
+               accessory=None, eye_patch_scale=1.9, fit_h=460, alpha='flat'),
     '01': dict(src='jarvis-family-01.png', name='智者围巾',
                accessory=dict(hsv_lo=[8, 125, 80], hsv_hi=[32, 255, 255], y0=225, y1=512),
                eye_patch_scale=1.55),   # inside glasses ring
@@ -193,8 +229,22 @@ CONFIGS = {
 
 def run(key, src_dir, out_dir):
     cfg = CONFIGS[key]
-    img = np.array(Image.open(f'{src_dir}/{cfg["src"]}').convert('RGB'))
-    alpha, _ = bg_alpha(img)
+    pil = Image.open(f'{src_dir}/{cfg["src"]}').convert('RGB')
+    if cfg.get('fit_h') and pil.size != (512, 512):
+        # Non-512 source (00 本体 380x391): scale to fit_h, pad to 512x512
+        # with the border-median backdrop colour so GrabCut sees the same
+        # flat backdrop as the family sheets. No redraw, uniform scale only.
+        w0, h0 = pil.size
+        nw = round(w0 * cfg['fit_h'] / h0)
+        pil = pil.resize((nw, cfg['fit_h']), Image.LANCZOS)
+        arr = np.array(pil)
+        border = np.concatenate([arr[0], arr[-1], arr[:, 0], arr[:, -1]])
+        bg = tuple(int(v) for v in np.median(border, axis=0))
+        canvas = Image.new('RGB', (512, 512), bg)
+        canvas.paste(pil, ((512 - nw) // 2, (512 - cfg['fit_h']) // 2))
+        pil = canvas
+    img = np.array(pil)
+    alpha = flat_bg_alpha(img) if cfg.get('alpha') == 'flat' else bg_alpha(img)[0]
     eyes, gray = dark_blobs(img, alpha)
     assert len(eyes) == 2, f'{key} eyes={eyes}'
     mouth = find_mouth(gray, alpha, eyes)

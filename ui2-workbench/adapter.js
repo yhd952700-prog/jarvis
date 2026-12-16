@@ -513,6 +513,11 @@
   }
   function mapResolve(r) {
     if (!r) return null;
+    /* realfix2-C: 无模型是正常空状态，后端 200 {resolved:false}，
+       不假装有模型，也不产生 console 400。 */
+    if (r.resolved === false) return { unresolved: true,
+      code: String(r.code || "no_model_configured"),
+      message: String(r.message || "未设置模型"), modelPk: null, display: "" };
     return {
       modelPk: r.model_pk || null, upstreamModelId: String(r.upstream_model_id || ""),
       displayName: String(r.display_name || ""), providerId: String(r.provider_id || ""),
