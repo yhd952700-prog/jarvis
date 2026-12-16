@@ -954,8 +954,29 @@
       return (d && d.devices) || [];
     });
   }
+  /* 撤销已配对设备：Owner 专属 + 后端二次确认语义。调用方必须先
+     双重确认（看清设备名、再次确认），这里才带 confirm=true；后端
+     缺 confirm 回 confirm_required 且不撤销，非 Owner 回
+     device_revoke_owner_only / 他人设备 404，错误码原样透传。
+     成功回归一化结果（含 auditRecorded 是否已记审计、alreadyRevoked
+     是否此前已撤销），不回任何令牌/secret。 */
   function revokePairedDevice(deviceId) {
-    return request("/v1/cross-device/devices/" + enc(deviceId), { method: "DELETE" });
+    var id = String(deviceId || "").trim();
+    if (!id) {
+      return Promise.reject(err("validation_error", "缺少设备 ID，不能撤销"));
+    }
+    return request("/v1/cross-device/devices/" + enc(id) + "?confirm=true",
+      { method: "DELETE" }).then(function (d) {
+      d = d || {};
+      return {
+        device: d.device || null,
+        alreadyRevoked: d.already_revoked === true,
+        revokedTokenJtis: Number(d.revoked_token_jtis || 0),
+        revokedRelayTokens: Number(d.revoked_relay_tokens || 0),
+        relayCookieDropped: d.relay_cookie_dropped === true,
+        auditRecorded: d.audit_recorded === true
+      };
+    });
   }
   /* 手机输入配对码 claim：POST 既有 claim 端点。body 只发 code 与
      device_name，绝不带 relay id——绑定哪个 relay 设备由网关按

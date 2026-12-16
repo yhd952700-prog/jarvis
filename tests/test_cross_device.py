@@ -167,7 +167,7 @@ def test_pairing_loop_and_revoke(desktop, mobile, env):
     assert r.status_code == 403
 
     # 撤销后 verify 立即失败，列表标记 revoked
-    r = desktop.delete(f"/v1/cross-device/devices/{device['device_id']}",
+    r = desktop.delete(f"/v1/cross-device/devices/{device['device_id']}?confirm=true",
                        headers=hd)
     assert r.status_code == 200 and r.json()["device"]["revoked"] is True
     r = mobile.post("/v1/cross-device/devices/verify",
@@ -249,7 +249,7 @@ def test_relay_mint_registers_and_revoke_kills_token_and_cookie_path(desktop, en
     assert len(mine) == 1 and mine[0]["source"] == "relay" and not mine[0]["revoked"]
 
     # 撤销：已发令牌立即失效
-    r = desktop.delete(f"/v1/cross-device/devices/{mine[0]['device_id']}", headers=hd)
+    r = desktop.delete(f"/v1/cross-device/devices/{mine[0]['device_id']}?confirm=true", headers=hd)
     assert r.status_code == 200, r.text
     assert r.json()["revoked_token_jtis"] >= 1
     assert desktop.get("/v1/cross-device/snapshot", headers=hm).status_code == 401
@@ -319,7 +319,7 @@ def test_legacy_relay_device_listed_and_revocable(desktop, env):
     assert len(legacy) == 1 and legacy[0]["registered"] is False
     assert "secret" not in json.dumps(legacy)
     # 撤销存量设备：relay 存的令牌失效，再换令牌被 tombstone 挡
-    r = desktop.delete(f"/v1/cross-device/devices/{relay_id}", headers=hd)
+    r = desktop.delete(f"/v1/cross-device/devices/{relay_id}?confirm=true", headers=hd)
     assert r.status_code == 200, r.text
     assert r.json()["revoked_relay_tokens"] >= 1
     hm = {"Authorization": f"Bearer {token}"}
@@ -465,7 +465,7 @@ def test_claim_binds_existing_relay_device_into_one_record(desktop, env):
 
     # 桌面撤销统一记录：已发令牌失效、verify 失败、relay 名单含该 id、
     # Cookie 单独再换令牌被拒（独立 relay 靠名单 pop，内嵌当场掐）。
-    r = desktop.delete(f"/v1/cross-device/devices/{registry_id}", headers=hd)
+    r = desktop.delete(f"/v1/cross-device/devices/{registry_id}?confirm=true", headers=hd)
     assert r.status_code == 200 and r.json()["revoked_token_jtis"] >= 1
     assert desktop.get("/v1/cross-device/snapshot", headers=hm).status_code == 401
     r = desktop.post("/v1/cross-device/devices/verify",
@@ -549,7 +549,7 @@ def test_claim_revoked_relay_device_not_resurrected_code_not_burned(desktop, env
                      json={"relay_device_id": relay_id, "device_name": "旧手机"})
     assert r.status_code == 201, r.text
     registry_id = r.json()["device"]["device_id"]
-    assert desktop.delete(f"/v1/cross-device/devices/{registry_id}",
+    assert desktop.delete(f"/v1/cross-device/devices/{registry_id}?confirm=true",
                           headers=hd).status_code == 200
     code = desktop.post("/v1/cross-device/pairing-codes", headers=hd).json()["code"]
     r = desktop.post("/v1/cross-device/pair", headers=rh,

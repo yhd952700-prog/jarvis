@@ -22,8 +22,14 @@
 安全边界（不放宽）
 ------------------
 * 网关仍只绑 localhost，本模块不新增任何公网入口；
-* 生成配对码 / 列设备 / 撤销：已登录主体 **且** 本机回环
+* 生成配对码 / 列设备：已登录主体 **且** 本机回环
   （``local_session_allowed`` 同口径）或 relay 身份；
+* 撤销设备：仅 Owner（Hughes，账号树根/单人独立根）的人侧令牌
+  **且** 本机回环或 relay 身份 **且** 显式二次确认
+  ``confirm=true``；普通成员（哪怕 operator）与 Bot 令牌
+  （``kind != human``）一律拒绝，非 Owner 动他人设备回 404 防枚举；
+  撤销与拒绝都写审计（``cross_device.device.revoked`` /
+  ``cross_device.device.revoke_denied``，details 无令牌/secret）；
 * 认领配对码 / verify：本机回环或 relay 身份（手机只能经 relay 到达
   网关，relay 侧另有自己的配对与 Cookie；这里是网关侧注册表）；
 * 配对码与 device_secret 明文永不落盘（sha256 哈希），列表永不回哈希。
@@ -52,12 +58,13 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import re
 import secrets
 import time
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
@@ -68,6 +75,8 @@ from .account_context import (
     require_write_account_principal,
 )
 from .device_sessions import DEVICE_HEADER, device_principal, relay_authorized
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/v1/cross-device", tags=["cross-device"])
 
@@ -104,6 +113,42 @@ def _require_relay(request: Request) -> None:
                 "message": "这个接口只供本机手机中继同步设备状态。",
             },
         )
+
+
+def _is_owner(ctx: Any) -> bool:
+    """Owner = 账号树根（含单人模式独立根），即 Hughes 本人侧。
+
+    ``AccountContext.is_root`` 是唯一判据；缺该属性的上下文一律非
+    Owner（fail-closed），绝不因上下文形状异常放行撤销。
+    """
+    return bool(getattr(ctx, "is_root", False))
+
+
+def _audit_device_revoke(
+    action: str,
+    actor: str,
+    target: str,
+    outcome: str,
+    details: Dict[str, Any],
+) -> bool:
+    """撤销/拒绝写 identity 哈希链审计；失败只记日志不改判定结果。
+
+    details 只放计数与来源，绝不放令牌、device_secret、配对码。
+    返回是否真正写入，响应里如实回报 ``audit_recorded``。
+    """
+    try:
+        from ..kernels.identity import get_identity_manager
+
+        return bool(get_identity_manager().record_event(
+            action=action,
+            actor=str(actor or ""),
+            target=str(target or ""),
+            outcome=outcome,
+            details=details,
+        ))
+    except Exception:  # noqa: BLE001 - 审计不可用不阻断已判定结果
+        logger.warning("device revoke audit failed for %s -> %s", actor, target)
+        return False
 
 
 def _drop_inline_relay_device(relay_device_id: str) -> bool:
@@ -332,16 +377,30 @@ def list_devices(
     request: Request,
     ctx: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
-    """已登记设备 + 存量 relay 设备（未登记也列出，可直接撤销建 tombstone）。"""
+    """已登记设备 + 存量 relay 设备（未登记也列出，可直接撤销建 tombstone）。
+
+    Owner（Hughes）见全部主体设备（成员设备也须有人能撤销）；
+    普通成员只见自己名下。每台带 ``can_revoke``（仅 Owner 且未撤销
+    为 True），前端据此显示撤销入口，不摆点了必失败的按钮。
+    """
     _require_local_or_relay(request)
+    owner = _is_owner(ctx)
     data = device_registry.load()
-    mine = [d for d in data["devices"] if d.get("principal") == ctx.principal]
-    mine.sort(key=lambda d: d.get("created_at") or 0)
-    devices = [device_registry.public_device(d) for d in mine]
+    visible = [
+        d for d in data["devices"]
+        if owner or d.get("principal") == ctx.principal
+    ]
+    visible.sort(key=lambda d: d.get("created_at") or 0)
+    devices = []
+    for d in visible:
+        pub = device_registry.public_device(d)
+        pub["can_revoke"] = bool(owner and not pub["revoked"])
+        devices.append(pub)
     # 未登记的存量 relay 设备归属是设备主体（开手机访问的人/根账号），
-    # 只对该主体列出，不让其它本地账号看到或撤销别人的手机。
-    if device_principal() != ctx.principal:
-        return {"devices": devices, "count": len(devices)}
+    # 只对该主体或 Owner 列出，不让其它本地账号看到别人的手机。
+    if not owner and device_principal() != ctx.principal:
+        return {"devices": devices, "count": len(devices),
+                "can_revoke_devices": owner}
     known_relay_ids = {
         str(d.get("relay_device_id")) for d in data["devices"] if d.get("relay_device_id")
     }
@@ -351,7 +410,7 @@ def list_devices(
         devices.append({
             "device_id": entry["relay_device_id"],
             "name": entry["name"],
-            "principal": ctx.principal,
+            "principal": device_principal() or ctx.principal,
             "source": "relay",
             "relay_device_id": entry["relay_device_id"],
             "registered": False,
@@ -359,71 +418,138 @@ def list_devices(
             "last_seen_at": entry["last_seen_at"],
             "revoked": False,
             "revoked_at": None,
+            "can_revoke": bool(owner),
         })
-    return {"devices": devices, "count": len(devices)}
+    return {"devices": devices, "count": len(devices),
+            "can_revoke_devices": owner}
 
 
 @router.delete("/devices/{device_id}")
 def revoke_device(
     device_id: str,
     request: Request,
+    confirm: bool = Query(
+        False, description="二次确认：确认框点过才为 true，缺失不撤销"
+    ),
     ctx: AccountContext = Depends(require_write_account_principal),
 ) -> Dict[str, Any]:
-    """撤销设备：标记 + 吊销已发令牌 + relay Cookie 失效（内嵌当场掐，
-    独立 relay 数秒内同步名单 pop；auth/device 拒绝再换令牌兜底）。"""
+    """撤销设备（Owner 专属 + 二次确认 + 审计）。
+
+    标记 + 吊销已发令牌 + relay Cookie 失效（内嵌当场掐，独立 relay
+    数秒内同步名单 pop；auth/device 拒绝再换令牌兜底）。撤销后该
+    设备令牌立即 401、verify/mint 拒绝、旧配对码不可复用、claim 不
+    复活 tombstone；重新配对须走新码（relay 设备还须先在 relay 侧
+    重新配对拿到新 relay 身份）。普通成员/Bot 不能撤销：Bot 令牌
+    在人侧门禁即被挡，成员动自己设备 403、动他人设备 404 防枚举。
+    """
     _require_local_or_relay(request)
+    owner = _is_owner(ctx)
+
+    def _denied(status: int, code: str, message: str) -> HTTPException:
+        _audit_device_revoke(
+            "cross_device.device.revoke_denied",
+            ctx.principal,
+            device_id,
+            "denied",
+            {"error_code": code, "via": "workbench"},
+        )
+        return HTTPException(status, detail={"code": code, "message": message})
+
+    # 先只读定位目标判权限（不落盘）：已登记设备按 device_id 或
+    # relay id 命中；未登记存量 relay 设备归属设备主体。
+    data = device_registry.load()
+    target = device_registry.find_device(data, device_id) or (
+        device_registry.find_by_relay_id(data, device_id)
+    )
+    legacy_entry = None
+    if target is not None:
+        target_principal = str(target.get("principal") or "")
+    else:
+        legacy_entry = next(
+            (e for e in device_registry.relay_store_devices()
+             if e["relay_device_id"] == device_id),
+            None,
+        )
+        target_principal = device_principal()
+    if target is None and legacy_entry is None:
+        raise _denied(404, "device_not_found", "找不到这台设备。")
+    if not owner:
+        if target_principal != ctx.principal:
+            # 跨主体/跨 Space 篡改设备 ID：与不存在不可区分。
+            raise _denied(404, "device_not_found", "找不到这台设备。")
+        raise _denied(
+            403,
+            "device_revoke_owner_only",
+            "只有 Hughes（Owner）能撤销已配对设备，请让 Hughes 在电脑上撤销。",
+        )
+    if not confirm:
+        raise _denied(
+            400,
+            "confirm_required",
+            "撤销设备要二次确认：请看清设备名称后再次确认，确认前不会撤销。",
+        )
+
     outcome: Dict[str, Any] = {}
 
     def _revoke(data):
-        device = device_registry.find_device(data, device_id)
-        if device is None or device.get("principal") != ctx.principal:
-            # 按 relay id 撤销：已登记在别人名下的设备不许跨主体撤销
-            # （register_relay_device 会返回既有记录，必须先挡）。
-            existing = device_registry.find_by_relay_id(data, device_id)
-            if existing is not None and existing.get("principal") != ctx.principal:
+        device = device_registry.find_device(data, device_id) or (
+            device_registry.find_by_relay_id(data, device_id)
+        )
+        if device is None:
+            relay_entry = next(
+                (e for e in device_registry.relay_store_devices()
+                 if e["relay_device_id"] == device_id),
+                None,
+            )
+            if relay_entry is None:
                 outcome["not_found"] = True
                 return
-            if existing is not None:
-                device = existing
-            else:
-                # 存量 relay 设备未登记：归属设备主体，只有该主体能建
-                # tombstone 撤销，防它再换令牌。
-                if device_principal() != ctx.principal:
-                    outcome["not_found"] = True
-                    return
-                relay_entry = next(
-                    (e for e in device_registry.relay_store_devices()
-                     if e["relay_device_id"] == device_id),
-                    None,
-                )
-                if relay_entry is None:
-                    outcome["not_found"] = True
-                    return
-                device = device_registry.register_relay_device(
-                    data,
-                    relay_device_id=device_id,
-                    name=relay_entry["name"],
-                    principal=ctx.principal,
-                )
+            # 存量 relay 设备未登记：建 tombstone 撤销，防它再换令牌；
+            # 归属记设备主体（无主体时记 Owner），不冒充 Owner 的设备。
+            device = device_registry.register_relay_device(
+                data,
+                relay_device_id=device_id,
+                name=relay_entry["name"],
+                principal=device_principal() or ctx.principal,
+            )
+        outcome["already_revoked"] = bool(device.get("revoked_at"))
         outcome["revoked_jtis"] = device_registry.revoke_device_record(device)
         outcome["device"] = device_registry.public_device(device)
         outcome["relay_device_id"] = device.get("relay_device_id") or ""
 
     device_registry.mutate(_revoke)
     if outcome.get("not_found"):
-        raise HTTPException(404, detail={"code": "device_not_found",
-                                         "message": "找不到这台设备。"})
+        raise _denied(404, "device_not_found", "找不到这台设备。")
     relay_id = str(outcome.get("relay_device_id") or "")
     stored_revoked = _revoke_relay_stored_tokens(relay_id)
     cookie_dropped = _drop_inline_relay_device(relay_id)
+    device_pub = outcome["device"]
+    audit_recorded = _audit_device_revoke(
+        "cross_device.device.revoked",
+        ctx.principal,
+        str(device_pub.get("device_id") or device_id),
+        "allowed",
+        {
+            "via": "workbench",
+            "device_principal": device_pub.get("principal") or "",
+            "source": device_pub.get("source") or "",
+            "relay_bound": bool(relay_id),
+            "already_revoked": bool(outcome.get("already_revoked")),
+            "revoked_token_jtis": outcome.get("revoked_jtis", 0),
+            "revoked_relay_tokens": stored_revoked,
+            "relay_cookie_dropped": cookie_dropped,
+        },
+    )
     return {
         "ok": True,
-        "device": outcome["device"],
+        "device": device_pub,
+        "already_revoked": bool(outcome.get("already_revoked")),
         "revoked_token_jtis": outcome.get("revoked_jtis", 0),
         "revoked_relay_tokens": stored_revoked,
         # 内嵌 relay 当场掐掉为 True；独立 relay 靠撤销名单同步，
         # 数秒内 pop 设备使 Cookie 失效，这里如实不冒充已掐。
         "relay_cookie_dropped": cookie_dropped,
+        "audit_recorded": audit_recorded,
     }
 
 
@@ -456,7 +582,11 @@ def register_relay_device(body: RelayDeviceRegister, request: Request) -> Dict[s
 
 @router.post("/relay-devices/{relay_device_id}/revoke")
 def revoke_relay_device(relay_device_id: str, request: Request) -> Dict[str, Any]:
-    """relay 管理面撤销设备时同步网关注册表（标记 + 吊销 JTI）。"""
+    """relay 管理面撤销设备时同步网关注册表（标记 + 吊销 JTI + 审计）。
+
+    relay 身份专属（回环 + relay.secret），手机/Bot 直达不了；这是
+    Hughes 在 relay 管理面撤销的同步入口，与桌面撤销同审计口径。
+    """
     _require_relay(request)
     outcome: Dict[str, Any] = {}
 
@@ -473,6 +603,7 @@ def revoke_relay_device(relay_device_id: str, request: Request) -> Dict[str, Any
                 name="手机",
                 principal=principal,
             )
+        outcome["already_revoked"] = bool(device.get("revoked_at"))
         outcome["revoked_jtis"] = device_registry.revoke_device_record(device)
         outcome["device"] = device_registry.public_device(device)
 
@@ -483,11 +614,29 @@ def revoke_relay_device(relay_device_id: str, request: Request) -> Dict[str, Any
     # 与桌面撤销同口径：relay 存量令牌也逐个吊销（统一记录的已记
     # JTI 之外不留活令牌；relay 侧 pop 后读不到时如实计 0）。
     stored_revoked = _revoke_relay_stored_tokens(relay_device_id)
+    device_pub = outcome["device"]
+    audit_recorded = _audit_device_revoke(
+        "cross_device.device.revoked",
+        device_principal() or "relay",
+        str(device_pub.get("device_id") or relay_device_id),
+        "allowed",
+        {
+            "via": "relay_admin",
+            "device_principal": device_pub.get("principal") or "",
+            "source": device_pub.get("source") or "",
+            "relay_bound": True,
+            "already_revoked": bool(outcome.get("already_revoked")),
+            "revoked_token_jtis": outcome.get("revoked_jtis", 0),
+            "revoked_relay_tokens": stored_revoked,
+        },
+    )
     return {
         "ok": True,
-        "device": outcome["device"],
+        "device": device_pub,
+        "already_revoked": bool(outcome.get("already_revoked")),
         "revoked_token_jtis": outcome.get("revoked_jtis", 0),
         "revoked_relay_tokens": stored_revoked,
+        "audit_recorded": audit_recorded,
     }
 
 
