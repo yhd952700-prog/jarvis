@@ -30,6 +30,7 @@ from __future__ import annotations
 from typing import Any, Callable, Dict, Optional
 
 from fastapi import APIRouter, Body, Depends, HTTPException
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 
@@ -46,6 +47,10 @@ class ActionRequest(BaseModel):
 
 class PauseRequest(BaseModel):
     reason: str = Field(default="manual", max_length=500)
+
+
+class BrowserNavigateRequest(BaseModel):
+    url: str = Field(min_length=1, max_length=2000)
 
 
 def _http(status: int, code: str, message: str) -> HTTPException:
@@ -173,6 +178,89 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
             return {"audit": _svc().audit(session_id)}
         except Exception as exc:  # noqa: BLE001
             raise _map_error(exc)
+
+    # -- H1 电脑区：真画面帧 / per-bot 电脑汇总 / per-bot 浏览器 --------
+    @router.get("/sessions/{session_id}/screen")
+    def session_screen(session_id: str, viewer: Any = Depends(dependency)) -> Response:
+        """一帧真桌面画面（图片字节）；无真画面 409 明示，绝不回假图。"""
+        _require_owner(viewer)
+        try:
+            frame = _svc().screen_frame(session_id)
+        except Exception as exc:  # noqa: BLE001
+            raise _map_error(exc)
+        if not frame.get("available"):
+            raise _http(409, "screen_unavailable",
+                        str(frame.get("reason") or "无真画面"))
+        return Response(content=frame["data"], media_type=frame["media_type"],
+                        headers={"Cache-Control": "no-store",
+                                 "X-Jarvis-Frame-Sha256": str(frame.get("sha256") or "")})
+
+    def _browser_state(bot_key: str) -> Dict[str, Any]:
+        from src.ai.tools.browser_tools import BrowserError, bot_session_state
+
+        try:
+            state = bot_session_state(bot_key)
+        except BrowserError as exc:
+            return {"bot_id": bot_key, "started": False, "url": "", "title": "",
+                    "error": str(exc)}
+        state["real"] = True  # Playwright 真浏览器（headless）
+        state["kind"] = "playwright_headless"
+        return state
+
+    @router.get("/bots/{bot_key}/computer")
+    def bot_computer(bot_key: str, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        """per-bot 电脑汇总：桌面会话 + 真浏览器状态 + 终端诚实态。"""
+        _require_owner(viewer)
+        sessions = [s for s in _svc().list_sessions()
+                    if s.get("bot_key") == bot_key or s.get("actor") == bot_key]
+        return {
+            "bot_key": bot_key,
+            "desktop_sessions": sessions,
+            "browser": _browser_state(bot_key),
+            # 无 per-bot 终端会话服务：host-command 只有 allowlist 能力
+            # 命令 broker（无交互会话/输出流面），明示未接通不造假终端。
+            "terminal": {"connected": False,
+                         "reason": "无 per-bot 终端会话接口（host-command 仅 allowlist 能力命令，无交互终端/输出流），未接通"},
+        }
+
+    @router.get("/bots/{bot_key}/browser")
+    def bot_browser(bot_key: str, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        _require_owner(viewer)
+        return {"browser": _browser_state(bot_key)}
+
+    @router.post("/bots/{bot_key}/browser/navigate")
+    def bot_browser_navigate(bot_key: str, payload: BrowserNavigateRequest,
+                             viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        """Owner 在该 Bot 的专属浏览器里打开网页（只读浏览，复用 SSRF guard）。"""
+        _require_owner(viewer)
+        from src.ai.tools.browser_tools import BrowserError, get_bot_session
+
+        try:
+            result = get_bot_session(bot_key).navigate(payload.url)
+        except BrowserError as exc:
+            raise _http(422, "browser_navigate_failed", str(exc))
+        return {"browser": _browser_state(bot_key), "result": result}
+
+    @router.post("/bots/{bot_key}/browser/close")
+    def bot_browser_close(bot_key: str, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        _require_owner(viewer)
+        from src.ai.tools.browser_tools import close_bot_session
+
+        closed = close_bot_session(bot_key)
+        return {"closed": closed, "browser": _browser_state(bot_key)}
+
+    @router.get("/bots/{bot_key}/browser/screen")
+    def bot_browser_screen(bot_key: str, viewer: Any = Depends(dependency)) -> Response:
+        """该 Bot 浏览器当前页真截图 PNG；未启动 409 明示。"""
+        _require_owner(viewer)
+        from src.ai.tools.browser_tools import BrowserError, get_bot_session
+
+        try:
+            data = get_bot_session(bot_key).screenshot_png()
+        except BrowserError as exc:
+            raise _http(409, "browser_screen_unavailable", str(exc))
+        return Response(content=data, media_type="image/png",
+                        headers={"Cache-Control": "no-store"})
 
     return router
 

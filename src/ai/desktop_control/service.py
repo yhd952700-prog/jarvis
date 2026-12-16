@@ -181,7 +181,41 @@ class DesktopSessionService:
             "holder": ctl.holder, "created_at": sess["created_at"],
             "pending_approval_id": sess["pending_approval_id"] or None,
             "tool_category": TOOL_CATEGORY, "tool_name": TOOL_NAME,
+            # H1: backend identity so the console can label real vs fake
+            # instead of implying a live screen that does not exist.
+            "desktop_backend": ctl.desktop_backend_name,
+            "desktop_backend_real": ctl.desktop_backend_real,
+            "browser_backend": ctl.browser_backend_name,
+            "browser_backend_real": ctl.browser_backend_real,
         }
+
+    def screen_frame(self, session_id: str) -> Dict[str, Any]:
+        """One real screen frame for the owner console (H1).
+
+        Returns {available, media_type, data, sha256} only when the
+        backend produced actual image bytes; a fake/non-image frame is
+        reported unavailable with the reason -- never rendered."""
+        sess = self._session(session_id)
+        if sess["status"] == "closed":
+            raise SessionClosedError(f"session closed: {session_id}")
+        self._check_whitelist(sess["bot_key"])
+        ctl: DesktopController = sess["controller"]
+        if not ctl.desktop_backend_real:
+            return {"available": False,
+                    "reason": (f"桌面后端 {ctl.desktop_backend_name or '未配置'} "
+                               "不是真机画面后端（本机无真桌面捕获），不显示假画面"),
+                    "desktop_backend": ctl.desktop_backend_name}
+        data = ctl.capture_frame()
+        media = _image_media_type(data)
+        if media is None:
+            return {"available": False,
+                    "reason": "桌面后端返回的帧不是可显示的图片字节，不显示假画面",
+                    "desktop_backend": ctl.desktop_backend_name}
+        import hashlib
+
+        return {"available": True, "media_type": media, "data": data,
+                "sha256": hashlib.sha256(data).hexdigest(),
+                "desktop_backend": ctl.desktop_backend_name}
 
     def list_sessions(self) -> list:
         with self._guard:
@@ -325,6 +359,21 @@ class DesktopSessionService:
             raise BlockedError("approval_not_for_this_session", kind)
         if str(approval.get("status") or "") != "approved":
             raise BlockedError(f"approval_not_approved:{approval.get('status')}", kind)
+
+
+def _image_media_type(data: bytes) -> Optional[str]:
+    """Sniff real image bytes (PNG/JPEG/BMP/GIF/WebP); else None."""
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data.startswith(b"BM"):
+        return "image/bmp"
+    if data.startswith((b"GIF87a", b"GIF89a")):
+        return "image/gif"
+    if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    return None
 
 
 def _browser_state_result(controller: DesktopController) -> Any:
