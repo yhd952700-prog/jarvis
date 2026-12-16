@@ -1422,6 +1422,106 @@
       { method: "POST", body: { run_id: needId(runId, "run_id"), comment: String(comment || "") } });
   }
 
+
+  /* ===== pages35b 核销补接：能力中心/记忆/知识/文件/关于/系统状态 =====
+     后端均为既有 /v1 路由，本段只补 adapter 接线，不删旧 API、不改后端。
+     高危/确认类（技能启用风险确认、记忆遗忘、文档删除）只透传后端门，
+     页面小卡只做只读查看，不冒充表单/确认流程完成。 */
+  function qsOf(pairs) {
+    var q = pairs.filter(function (p) { return p[1] !== undefined && p[1] !== null && p[1] !== ""; })
+      .map(function (p) { return p[0] + "=" + enc(p[1]); });
+    return q.length ? "?" + q.join("&") : "";
+  }
+  /* 能力中心（旧 CapabilityCenter：技能/技能库/绑定/插件） */
+  function listSkills(opts) {
+    opts = opts || {};
+    return request("/v1/skills" + qsOf([["q", opts.q], ["category", opts.category], ["source_tier", opts.sourceTier]]));
+  }
+  function skillLibraryCatalog() { return request("/v1/skills/library/catalog"); }
+  function skillLibraryCategories() { return request("/v1/skills/library/categories"); }
+  function skillLibraryUsage() { return request("/v1/skills/library/usage"); }
+  function listSkillBindings(employee) {
+    return request("/v1/skills/bindings" + qsOf([["employee", employee]]));
+  }
+  function skillBindings(skillId) {
+    return request("/v1/skills/" + enc(needId(skillId, "技能 ID")) + "/bindings");
+  }
+  function setSkillEnabled(skillId, enabled, confirmBody) {
+    return request("/v1/skills/" + enc(needId(skillId, "技能 ID")) + (enabled ? "/enable" : "/disable"),
+      { method: "POST", body: confirmBody || {} });
+  }
+  function bindSkill(skillId, employee) {
+    return request("/v1/skills/" + enc(needId(skillId, "技能 ID")) + "/bind",
+      { method: "POST", body: { employee: needId(employee, "员工名") } });
+  }
+  function unbindSkill(skillId, employee) {
+    return request("/v1/skills/" + enc(needId(skillId, "技能 ID")) + "/bind/" + enc(needId(employee, "员工名")),
+      { method: "DELETE" });
+  }
+  function skillAudit(skillId, limit) {
+    return request("/v1/skills/" + enc(needId(skillId, "技能 ID")) + "/audit?limit=" + (Number(limit) || 50));
+  }
+  function listPlugins() { return request("/v1/plugins"); }
+  /* 记忆（旧 Memory：条目/搜索/分层/决定/导出/遗忘） */
+  function listMemoryEntries(opts) {
+    opts = opts || {};
+    return request("/v1/memory/entries" + qsOf([["scope", opts.scope], ["q", opts.q],
+      ["limit", opts.limit], ["offset", opts.offset], ["space_id", opts.spaceId]]));
+  }
+  function searchMemory(query, limit) {
+    return request("/v1/memory/search?q=" + enc(needId(query, "搜索词")) + "&limit=" + (Number(limit) || 5));
+  }
+  function memoryLayers() { return request("/v1/memory/layers"); }
+  function listMemoryDecisions(botId) {
+    return request("/v1/memory/decisions" + qsOf([["bot_id", botId]]));
+  }
+  function exportMemory(format, scope) {
+    return request("/v1/memory/export",
+      { method: "POST", body: { format: format || "json", scope: scope || "self" } });
+  }
+  function deleteMemoryEntry(entryId) {
+    return request("/v1/memory/entries/" + enc(needId(entryId, "记忆条目 ID")), { method: "DELETE" });
+  }
+  /* 知识中心（旧 Knowledge：状态/文档/检索/删除 + 企业知识） */
+  function knowledgeStatus() { return request("/v1/knowledge/status"); }
+  function listKnowledgeDocuments(limit, offset) {
+    return request("/v1/knowledge/documents?limit=" + (Number(limit) || 50) + "&offset=" + (Number(offset) || 0));
+  }
+  function searchKnowledge(query, topK) {
+    return request("/v1/knowledge/search",
+      { method: "POST", body: { query: needId(query, "检索问题"), top_k: Number(topK) || 4 } });
+  }
+  function deleteKnowledgeDocument(documentId) {
+    return request("/v1/knowledge/documents/" + enc(needId(documentId, "文档 ID")), { method: "DELETE" });
+  }
+  function knowledgeEnterpriseStatus() { return request("/v1/knowledge/enterprise/status"); }
+  function listEnterpriseDocuments(opts) {
+    opts = opts || {};
+    return request("/v1/knowledge/enterprise/documents" + qsOf([["q", opts.q],
+      ["category_id", opts.categoryId], ["limit", opts.limit], ["offset", opts.offset]]));
+  }
+  function expiringEnterpriseDocuments(days, limit) {
+    return request("/v1/knowledge/enterprise/expiring?days=" + (Number(days) || 30) + "&limit=" + (Number(limit) || 100));
+  }
+  /* 文件（旧 Files：目录浏览/搜索/三库搜索；上传已有 uploadFile） */
+  function listFiles(path) {
+    return request("/v1/files" + qsOf([["path", path]]));
+  }
+  function searchFiles(query, limit) {
+    return request("/v1/files/search?q=" + enc(needId(query, "搜索词")) + "&limit=" + (Number(limit) || 60));
+  }
+  function searchAllFiles(query, limit) {
+    return request("/v1/files/search-all?q=" + enc(needId(query, "搜索词")) + "&limit=" + (Number(limit) || 60));
+  }
+  /* 关于与隐私（旧 About：版本/许可证 + 出站清单） */
+  function aboutInfo() { return request("/v1/about"); }
+  function networkEgress() { return request("/v1/network/egress"); }
+  /* 系统状态（旧 SystemDiagnostics：宿主健康 + 身份总览） */
+  function systemHealth() { return request("/v1/system/health"); }
+  function identitySummary() { return request("/v1/identity/summary"); }
+  function identityPrincipals() { return request("/v1/identity/principals"); }
+  function identityPermissions() { return request("/v1/identity/permissions"); }
+
   window.JarvisAdapter = {
     live: live,
     apiBase: apiBase,
@@ -1530,6 +1630,26 @@
     governanceClaims: governanceClaims, toolWhitelist: toolWhitelist,
     grantTool: grantTool, revokeTool: revokeTool,
     verificationChecklist: verificationChecklist,
-    checkVerificationItem: checkVerificationItem
+    checkVerificationItem: checkVerificationItem,
+    listSkills: listSkills, skillLibraryCatalog: skillLibraryCatalog,
+    skillLibraryCategories: skillLibraryCategories,
+    skillLibraryUsage: skillLibraryUsage,
+    listSkillBindings: listSkillBindings, skillBindings: skillBindings,
+    setSkillEnabled: setSkillEnabled, bindSkill: bindSkill,
+    unbindSkill: unbindSkill, skillAudit: skillAudit, listPlugins: listPlugins,
+    listMemoryEntries: listMemoryEntries, searchMemory: searchMemory,
+    memoryLayers: memoryLayers, listMemoryDecisions: listMemoryDecisions,
+    exportMemory: exportMemory, deleteMemoryEntry: deleteMemoryEntry,
+    knowledgeStatus: knowledgeStatus,
+    listKnowledgeDocuments: listKnowledgeDocuments,
+    searchKnowledge: searchKnowledge,
+    deleteKnowledgeDocument: deleteKnowledgeDocument,
+    knowledgeEnterpriseStatus: knowledgeEnterpriseStatus,
+    listEnterpriseDocuments: listEnterpriseDocuments,
+    expiringEnterpriseDocuments: expiringEnterpriseDocuments,
+    listFiles: listFiles, searchFiles: searchFiles, searchAllFiles: searchAllFiles,
+    aboutInfo: aboutInfo, networkEgress: networkEgress,
+    systemHealth: systemHealth, identitySummary: identitySummary,
+    identityPrincipals: identityPrincipals, identityPermissions: identityPermissions
   };
 })();
