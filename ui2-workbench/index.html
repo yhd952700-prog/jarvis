@@ -1273,7 +1273,7 @@ function suggestName(){const names=["小衡","阿澈","小屿","阿澄","小澜"
 function openCreate(prefill){editing=null;const t=(prefill||"").trim();const[role,dept]=guessRole(t);
  draft={companyId:state.curCompanyId||"",desc:t,name:suggestName(),nameAuto:true,role,dept,parentAgentId:JARVIS_ID,model:"继承全局默认",backupModel:"继承全局默认",memoryScope:"private",providerId:"",skills:"全部可用",toolPerm:"安全默认（只读与拟稿优先）",permProfile:"安全默认",approval:"付款 / 购买 / 合同 / 支出 / API Key 始终需 Hughes 确认",perm:"重要动作先经你批准",avManual:false};
  draft.advancedConfig=defaultAdvCfg();draft.avatar_id=recommendAvatar(role,t);draft.custom_avatar=null;draft.avRecommended=draft.avatar_id;
- draftForm("创建一位 AI 员工","三步就好：名字、一句话职责、选一款吉祥物家族头像。JARVIS 会按职责建议，你确认后才创建。","确认创建","confirmCreate()",true)}
+ draftForm("创建一位 AI 员工","","确认创建","confirmCreate()",true)}
 function quickPick(i){const t=TEMPLATES[i];if(!t)return;const d=$("#fDesc");if(d)d.value=t[0]+"："+t[1];suggestFromDesc(true)}
 function suggestFromDesc(force){const d=$("#fDesc");if(!d||!draft)return;draft.desc=d.value.trim();
  const[role,dept]=guessRole(draft.desc);draft.role=role;draft.dept=dept;
@@ -1368,8 +1368,7 @@ function draftForm(title,sub,btn,fn,isCreate){const d=draft;
  const bosses=[[JARVIS_ID,"JARVIS"],...state.employees.filter(e=>(!editing||e.id!==editing)&&(e.companyId||"")===(d.companyId||"")).map(e=>[e.id,e.name])];
  const peers=state.employees.filter(e=>(!editing||e.id!==editing)&&(e.companyId||"")===(d.companyId||""));
  const advOpen=isCreate?"":" open";
- $("#modal").innerHTML=`<img class="egg" src="${EGG}" alt=""><h3>${title}</h3><p>${sub}</p>
- ${isCreate?`<label>快速选择（可选，点选后仍由你确认）</label><div class="quick">${TEMPLATES.map((t,i)=>`<button type="button" onclick="quickPick(${i})">${t[0]}</button>`).join("")}</div>`:""}
+ $("#modal").innerHTML=`<img class="egg" src="${EGG}" alt=""><h3>${title}</h3>${sub?`<p>${sub}</p>`:""}
  <label><span class="stepk">1</span>员工名称</label><input id="fName" value="${esc(d.name)}" placeholder="给它起个名字" oninput="draft.nameAuto=false;document.getElementById('avName').textContent=this.value+' 的专属头像'">
  <label><span class="stepk">2</span>一句话描述工作职责</label><textarea id="fDesc" rows="2" placeholder="例如：负责市场调研，盯东南亚竞品" oninput="suggestFromDesc()">${esc(d.desc||"")}</textarea>
  <label><span class="stepk">3</span>选择吉祥物家族头像（14 款，由你决定）</label>
