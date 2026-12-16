@@ -35,7 +35,7 @@ TOOL_CATEGORY_KEYS = ("browser", "computer", "terminal", "files", "mcp", "plugin
 
 DEFAULT_ADVANCED_CONFIG: Dict[str, Any] = {
     "version": 1,
-    "identity": {"position": "", "collaboration_role": "member"},
+    "identity": {"position": "", "collaboration_role": "member", "is_chief": False},
     "model_memory": {
         "provider_id": "",
         "memory": {
@@ -163,6 +163,10 @@ def validate_advanced_config(
     if role not in ("member", "lead"):
         raise _err("invalid_identity", "协作角色不合法")
     cfg["identity"]["collaboration_role"] = role
+    # 总负责人是 JARVIS 本人（管所有空间、向 Hughes 汇报），
+    # 员工最高为空间主管（向 JARVIS 汇报）；is_chief 恒 False，
+    # 字段保留兼容旧数据，不让员工冒充总负责人。
+    cfg["identity"]["is_chief"] = False
 
     mm = _as_dict(data.get("model_memory"), "invalid_model_memory")
     pid = str(mm.get("provider_id") or provider_id or "").strip()

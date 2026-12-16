@@ -21,6 +21,8 @@ localStorage 只留作离线缓存，首次把已有的本地数据迁移一次�
 
 from __future__ import annotations
 
+import copy
+
 import logging
 import os
 from typing import Any, Dict, List, Optional, Sequence
@@ -298,21 +300,6 @@ def _assert_advanced_config_refs(context, config, eff_space_id, self_id="") -> N
                 "code": "provider_not_found",
                 "message": "Provider 须从已有账号中选择（存稳定 ID），不能手填不存在的 ID。"})
     store = get_workbench_store()
-    if str(((config.get("identity") or {}).get("collaboration_role")) or "") == "lead":
-        for other in store.list_bots(_principals(context)):
-            if str(other.get("id") or "") == str(self_id or ""):
-                continue
-            if other.get("archived"):
-                continue
-            if str(other.get("space_id") or "") != str(eff_space_id or ""):
-                continue
-            orole = str((((other.get("advanced_config") or {}).get("identity")
-                          or {}).get("collaboration_role")) or "")
-            if orole == "lead":
-                raise HTTPException(status_code=422, detail={
-                    "code": "lead_already_exists",
-                    "message": "本空间负责人已是「%s」，每个空间只能一位负责人。"
-                               % (other.get("name") or other.get("id") or "")})
     peers = ((config.get("collaboration") or {}).get("peer_agent_ids")) or []
     for peer_id in peers:
         peer_id = str(peer_id or "").strip()
@@ -328,6 +315,54 @@ def _assert_advanced_config_refs(context, config, eff_space_id, self_id="") -> N
                 "code": "collaboration_cross_space",
                 "message": "协作对象须为同公司 Space 员工，禁止跨公司协作。"})
 
+
+def _bot_role(bot) -> str:
+    return str((((bot or {}).get("advanced_config") or {}).get("identity")
+                or {}).get("collaboration_role") or "")
+
+
+def _demote_other_leads(context, bot) -> list:
+    """换空间主管：新主管落库后，同空间原主管自动降为成员
+    （每空间一位主管）。总负责人是 JARVIS 本人，管所有空间、
+    向 Hughes 汇报；空间主管向 JARVIS 汇报，员工不任总负责人。"""
+    if _bot_role(bot) != "lead":
+        return []
+    store = get_workbench_store()
+    demoted = []
+    for other in store.list_bots(_principals(context)):
+        if str(other.get("id") or "") == str(bot.get("id") or ""):
+            continue
+        if other.get("archived"):
+            continue
+        if str(other.get("space_id") or "") != str(bot.get("space_id") or ""):
+            continue
+        if _bot_role(other) != "lead":
+            continue
+        cfg = copy.deepcopy(other.get("advanced_config") or {})
+        cfg.setdefault("identity", {})["collaboration_role"] = "member"
+        cfg["identity"]["is_chief"] = False
+        store.update_bot(_principals(context), other["id"],
+                         {"advanced_config": cfg})
+        demoted.append(str(other.get("name") or other.get("id") or ""))
+    return demoted
+
+
+def _default_first_lead(context, fields) -> None:
+    """首个默认空间主管：本空间尚无员工且调用方未指定角色时
+    默认主管（向总负责人 JARVIS 汇报）。显式选成员不覆盖。"""
+    cfg = fields.get("advanced_config")
+    ident = (cfg or {}).get("identity") if isinstance(cfg, dict) else None
+    if isinstance(ident, dict) and str(ident.get("collaboration_role") or "").strip():
+        return
+    same_space = [b for b in get_workbench_store().list_bots(_principals(context))
+                  if not b.get("archived")
+                  and str(b.get("space_id") or "") == str(fields.get("space_id") or "")]
+    if same_space:
+        return
+    cfg = copy.deepcopy(cfg) if isinstance(cfg, dict) else {}
+    cfg.setdefault("identity", {})["collaboration_role"] = "lead"
+    cfg["identity"]["is_chief"] = False
+    fields["advanced_config"] = cfg
 
 def _assert_group_members(context, member_ids, existing_ids=()) -> None:
     """群聊成员须调用者可见且同 Space（fullaudit-F3：此前不验归属，
@@ -570,6 +605,7 @@ def create_bot(
     _clean_registry_fields(fields)
     _assert_parent_same_space(context, fields.get("parent_agent_id"),
                               fields.get("space_id"))
+    _default_first_lead(context, fields)
     _assert_advanced_config_refs(context, fields.get("advanced_config"),
                                  fields.get("space_id"))
     # 默认值零提问：岗位/颜色/形状缺省即填默认（轮换避开全同头像）。
@@ -590,6 +626,7 @@ def create_bot(
         except Exception:
             get_workbench_store().delete_bot(_principals(context), bot["id"])
             raise HTTPException(status_code=403, detail={"code": "space_isolation", "message": "Bot 绑定 Space 失败，已回滚创建"})
+    demoted_leads = _demote_other_leads(context, bot)
     if brief:
         # 简报进 Bot 记忆：失败只记日志，不拖垮建 Bot（Bot 行已落盘）。
         try:
@@ -603,7 +640,7 @@ def create_bot(
             logger.warning(
                 "create bot: brief memory write failed: %s", bot["id"], exc_info=True
             )
-    return {"bot": bot}
+    return {"bot": bot, "demoted_leads": demoted_leads}
 
 
 @router.get("/bots/{bot_id}")
@@ -706,7 +743,8 @@ def update_bot(
         raise _not_found()
     if _company_touched or bot.get("company_id"):
         _sync_bot_binding(bot)
-    return {"bot": bot}
+    demoted_leads = _demote_other_leads(context, bot)
+    return {"bot": bot, "demoted_leads": demoted_leads}
 
 
 @router.delete("/bots/{bot_id}")

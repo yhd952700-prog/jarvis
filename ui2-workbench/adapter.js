@@ -256,6 +256,7 @@
       .then(function (data) {
         var e = mapBot(data && data.bot);
         if (!e) throw err("bad_response", "后端保存响应缺少员工记录");
+        e.demotedLeads = (data && data.demoted_leads) || [];
         return e;
       });
   }
@@ -341,6 +342,7 @@
       { method: "POST", body: body, signal: opts.signal, timeoutMs: opts.timeoutMs }).then(function (data) {
       var e = mapBot(data && data.bot);
       if (!e) throw err("bad_response", "后端创建响应缺少员工记录");
+      e.demotedLeads = (data && data.demoted_leads) || [];
       return e;
     });
   }
