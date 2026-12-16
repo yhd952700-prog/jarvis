@@ -334,10 +334,10 @@ body.mobile .perm-act{min-height:44px}
 
 /* realfix-D 公司/Space 舞台 */
 .company-bar{display:flex;gap:var(--sp-2);align-items:center;padding:0 var(--sp-4) var(--sp-2)}
-.company-bar select{flex:1;min-width:0;min-height:36px;border:1px solid var(--line);border-radius:var(--rd-12);background:var(--panel);color:var(--ink);padding:0 var(--sp-2)}
-.company-bar button{min-height:36px;white-space:nowrap}
+.company-bar select{flex:1;min-width:0;height:36px;border:1px solid var(--line);border-radius:var(--rd-pill);background:var(--panel);color:var(--ink);padding:0 var(--sp-3);font-size:var(--fs-12);line-height:1}
+.company-bar button{height:36px;white-space:nowrap}
 .ph-company{display:flex;gap:var(--sp-2);padding:var(--sp-2) var(--sp-4)}
-.ph-company select{flex:1;min-width:0;min-height:44px;border:1px solid var(--line);border-radius:var(--rd-12);background:var(--panel);color:var(--ink);padding:0 var(--sp-2)}
+.ph-company select{flex:1;min-width:0;height:44px;border:1px solid var(--line);border-radius:var(--rd-pill);background:var(--panel);color:var(--ink);padding:0 var(--sp-3);font-size:var(--fs-13);line-height:1}
 .stage{display:flex;flex-wrap:wrap;gap:var(--sp-4);padding:var(--sp-5);border:1px solid var(--line);border-radius:var(--rd-16);background:linear-gradient(180deg,var(--panel),var(--surface-muted,var(--panel)));contain:content}
 .stage-emp{display:flex;flex-direction:column;align-items:center;gap:4px;background:none;border:0;cursor:pointer;color:var(--ink);width:104px}
 .stage-emp .face{width:72px;height:72px;display:block}
@@ -382,10 +382,10 @@ body.doc-hidden .stage-emp .face{animation-play-state:paused}
 .app.roster-off~.floatbar{display:none}
 .ph-emp-head{display:flex;align-items:center;padding:var(--sp-2) var(--sp-4)}.ph-emp-head h2{flex:1;font-size:var(--fs-17)}
 /* 左栏干净化:建公司/+Bot/搜索图标并排,搜索点开展开,底部账号区 */
-.company-bar{padding:var(--sp-3) var(--sp-3) var(--sp-2);gap:6px}.company-bar select{min-width:72px;flex:1 1 72px;padding:0 4px;font-size:12px}.company-bar .chip{padding:6px 7px;font-size:12px;flex:none;white-space:nowrap}.bar-search{width:34px;height:34px;border:1px solid var(--line);border-radius:50%;display:grid;place-items:center;color:var(--ink2);flex:none;background:var(--panel)}.bar-search svg{width:17px;height:17px}.bar-search.on{background:var(--surface-selected);color:var(--amber)}
+.company-bar{padding:var(--sp-3) var(--sp-3) var(--sp-2);gap:6px}.company-bar select{min-width:72px;flex:1 1 72px;height:36px;padding:0 10px;font-size:12px;border-radius:var(--rd-pill)}.company-bar .chip{height:36px;padding:0 10px;font-size:12px;line-height:1;flex:none;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;border-radius:var(--rd-pill)}.bar-search{width:36px;height:36px;border:1px solid var(--line);border-radius:var(--rd-pill);display:grid;place-items:center;color:var(--ink2);flex:none;background:var(--panel);padding:0}.bar-search svg{width:17px;height:17px}.bar-search.on{background:var(--surface-selected);color:var(--amber)}
 .searchwrap{display:none}.searchwrap.on{display:block}.searchwrap .search{margin-top:var(--sp-2);margin-bottom:0}
 .side-acct{display:flex;align-items:center;gap:var(--sp-2);padding:var(--sp-3) var(--sp-4);border-top:1px solid var(--line);font-size:var(--fs-13);color:var(--ink2);flex:none}
-.ph-company{align-items:center}.ph-company{gap:6px}.ph-company select{min-width:64px;flex:1 1 64px;padding:0 6px}.ph-company .chip{padding:6px 8px;flex:none;white-space:nowrap}.ph-company .bar-search{width:44px;height:44px}.ph-searchwrap .search{margin:0 var(--sp-4)}
+.ph-company{align-items:center}.ph-company{gap:6px}.ph-company select{min-width:64px;flex:1 1 64px;height:44px;padding:0 12px;border-radius:var(--rd-pill)}.ph-company .chip{height:44px;min-height:44px;padding:0 12px;line-height:1;flex:none;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;border-radius:var(--rd-pill)}.ph-company .bar-search{width:44px;height:44px;border-radius:var(--rd-pill)}.ph-searchwrap .search{margin:0 var(--sp-4)}
 .app.roster-off .searchwrap{display:none}
 /* 左栏底部JARVIS品牌区:吉祥物+品牌点击展开菜单,顶部只留公司切换行 */
 .company-bar{padding-top:var(--sp-4)}
