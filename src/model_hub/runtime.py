@@ -58,7 +58,15 @@ def _provider_from_resolved(
     credential = None
     account_id = resolved.get("account_id")
     if account_id:
-        credential = service.fetch_credential(str(account_id))
+        # 订阅 OAuth 取 access_token（过期自动刷新），绝不把 token
+        # 束 JSON 当 api_key；过期无 refresh 诚实报错，不静默换模型。
+        from .oauth import OAuthError
+
+        try:
+            credential = service.fetch_bearer_credential(
+                str(resolved.get("provider_id") or ""), str(account_id))
+        except OAuthError as exc:
+            raise BindingInvalidError(exc.message, code=exc.code) from None
     if resolved.get("auth_kind") != "none" and not credential:
         raise BindingInvalidError(
             f"供应商缺少凭证: {resolved.get('provider_display_name') or ''}",

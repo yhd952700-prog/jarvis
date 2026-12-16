@@ -594,6 +594,10 @@
     if (opts.presetId) body.preset_id = String(opts.presetId);
     if (opts.custom) body.custom = opts.custom;
     if (opts.clientId) body.client_id = String(opts.clientId);
+    /* 发起时绑定建号配置，callback 以后端 pending 记录为准 */
+    if (opts.displayName) body.display_name = String(opts.displayName);
+    if (opts.baseUrl) body.base_url = String(opts.baseUrl);
+    if (opts.protocol) body.protocol = String(opts.protocol);
     return request("/api/v2/model-hub/oauth/start", { method: "POST", body: body })
       .then(function (d) { return { authorizationUrl: String(d.authorization_url || ""), state: String(d.state || "") }; });
   }
@@ -606,8 +610,28 @@
     if (opts.custom) body.custom = opts.custom;
     if (opts.clientId) body.client_id = String(opts.clientId);
     if (opts.displayName) body.display_name = String(opts.displayName);
+    if (opts.baseUrl) body.base_url = String(opts.baseUrl);
+    if (opts.protocol) body.protocol = String(opts.protocol);
     return request("/api/v2/model-hub/oauth/callback", { method: "POST", body: body, timeoutMs: 60000 })
       .then(function (d) { return { provider: mapProvider(d && d.provider) }; });
+  }
+  /* OIDC discovery：issuer → 校验后的授权/token 端点（后端校验） */
+  function oidcDiscover(issuerUrl) {
+    return request("/api/v2/model-hub/oauth/oidc-discover",
+      { method: "POST", body: { issuer_url: String(issuerUrl || "") }, timeoutMs: 30000 })
+      .then(function (d) {
+        return { issuer: String(d.issuer || ""),
+                 authorizationUrl: String(d.authorization_url || ""),
+                 tokenUrl: String(d.token_url || ""),
+                 scopesSupported: Array.isArray(d.scopes_supported) ? d.scopes_supported : [],
+                 pkceS256: d.pkce_s256 === undefined ? null : d.pkce_s256 };
+      });
+  }
+  /* 显式刷新订阅 token；失败由后端诚实报错，不假装已连接 */
+  function refreshOAuth(providerId) {
+    return request("/api/v2/model-hub/providers/" + enc(providerId) + "/oauth/refresh",
+      { method: "POST", body: {}, timeoutMs: 60000 })
+      .then(function (d) { return { ok: !!d.ok, provider: mapProvider(d && d.provider) }; });
   }
 
   function listProviders() {
@@ -1245,6 +1269,8 @@
     listSubscriptionPresets: listSubscriptionPresets,
     startOAuth: startOAuth,
     completeOAuth: completeOAuth,
+    oidcDiscover: oidcDiscover,
+    refreshOAuth: refreshOAuth,
     listProviders: listProviders,
     createProvider: createProvider,
     updateProviderKey: updateProviderKey,

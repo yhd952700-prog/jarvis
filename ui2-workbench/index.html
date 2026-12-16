@@ -1913,7 +1913,7 @@ function liveMHPanelHTML(px){
   ${ms.length?`<div class="disc-list">${ms.map(m=>`<button class="disc-item" aria-pressed="${gd&&gd.modelPk===m.modelPk}" onclick="liveSetGlobalDefault('${m.modelPk}')">${esc(m.displayName)}${gd&&gd.modelPk===m.modelPk?" · 全局默认":""}<small>${esc(m.display)} · ${esc(capText(m.capabilities))}${m.enabled?"":" · 已停用"}</small></button>`).join("")}</div><div class="mh-note">点模型设为全局默认；员工主/备用模型在员工详情里选具体模型。</div>`:`<div class="mh-note">还没有模型：点「发现模型」从供应商真实拉取，或在下方手动添加 Model ID。</div>`}
   <div class="grid2"><div><label>手动添加 Model ID</label><input id="${px}-addModel-${p.providerId}" placeholder="例如：gpt-… / claude-…"></div>
   <div><label>更新 API Key（写入后不回显）</label><input id="${px}-updKey-${p.providerId}" type="password" autocomplete="off" placeholder="留空不改"></div></div>
-  <div class="mh-actions"><button class="chip" onclick="liveTestProvider('${p.providerId}')">测试连接</button><button class="chip" onclick="liveDiscover('${p.providerId}')">发现模型</button><button class="chip" onclick="liveAddModel('${px}','${p.providerId}')">添加模型</button><button class="chip" onclick="liveUpdateKey('${px}','${p.providerId}')">保存 API Key</button><button class="chip" onclick="liveToggleProvider('${p.providerId}','${p.status}')">${p.status==="disabled"?"启用":"停用"}</button><button class="chip" onclick="liveRemoveProvider('${p.providerId}')">删除</button></div></div>`}).join("")
+  <div class="mh-actions"><button class="chip" onclick="liveTestProvider('${p.providerId}')">测试连接</button><button class="chip" onclick="liveDiscover('${p.providerId}')">发现模型</button>${p.authKind==="subscription_oauth"?`<button class="chip" onclick="liveRefreshOAuth('${p.providerId}')">刷新订阅授权</button>`:""}<button class="chip" onclick="liveAddModel('${px}','${p.providerId}')">添加模型</button><button class="chip" onclick="liveUpdateKey('${px}','${p.providerId}')">保存 API Key</button><button class="chip" onclick="liveToggleProvider('${p.providerId}','${p.status}')">${p.status==="disabled"?"启用":"停用"}</button><button class="chip" onclick="liveRemoveProvider('${p.providerId}')">删除</button></div></div>`}).join("")
   :`<div class="empty-state"><img loading="lazy" decoding="async" src="${EGG}" alt="JARVIS"><h3>还没有连接模型</h3><p>用订阅账号连接，或用 API Key 添加供应商；连接状态以真实测试为准。</p></div>`;
  const sub=`<div class="card"><b style="font-size:var(--fs-17)">用订阅账号连接（推荐）</b>
   <p style="font-size:var(--fs-13);color:var(--ink2);line-height:var(--lh-relaxed);margin-top:var(--sp-2)">下面是常用订阅的快捷入口，不是固定名单：任何支持官方 OAuth / OIDC 授权的供应商，都可以用「添加其他订阅」自己添加。授权在官方页面完成，Jarvis 内不输入账号密码；标注待接入的还没开放官方授权，只能用 API Key 兜底，不绕过官方限制。</p>
@@ -1927,8 +1927,11 @@ function liveMHPanelHTML(px){
    <div><label>授权地址（Authorization URL）</label><input id="${px}-csAuth" placeholder="https://…/oauth/authorize"></div>
    <div><label>Token 地址（Token URL）</label><input id="${px}-csToken" placeholder="https://…/oauth/token"></div>
    <div><label>Client ID</label><input id="${px}-csClient" autocomplete="off" placeholder="供应商官方发放的 Client ID"></div>
-   <div><label>Scopes（空格分隔）</label><input id="${px}-csScopes" placeholder="例如：openid profile model.read"></div></div>
-   <div class="mh-actions"><button class="chip disc-btn" onclick="liveCustomSub('${px}')">添加并走官方授权</button></div>
+   <div><label>Scopes（空格分隔）</label><input id="${px}-csScopes" placeholder="例如：openid profile model.read"></div>
+   <div><label>OIDC Issuer（可选，自动填授权/Token 地址）</label><input id="${px}-csIssuer" placeholder="https://…（issuer 根地址）"></div>
+   <div><label>模型 Base URL（授权后发现模型用）</label><input id="${px}-csBase" placeholder="https://api.example.com/v1"></div>
+   <div><label>模型协议</label><select id="${px}-csProto"><option value="openai_chat">OpenAI 兼容</option><option value="anthropic_messages">Anthropic</option><option value="gemini_generate">Gemini</option></select></div></div>
+   <div class="mh-actions"><button class="chip" onclick="liveOidcFill('${px}')">从 Issuer 自动填</button><button class="chip disc-btn" onclick="liveCustomSub('${px}')">添加并走官方授权</button></div>
    <div class="safenote">按标准 OAuth / OIDC 跳转官方授权页，授权凭证只进后端加密存储。</div>
   </div></div>
   <div class="sub-or">没有订阅？用 API Key 兜底</div>`;
@@ -1994,6 +1997,7 @@ function liveOAuthRedirect(px){const el=document.getElementById(px+"-oauthRedire
  return(el&&el.value.trim())||(location.origin+location.pathname+"?live=1")}
 async function liveStartOAuth(pending){try{const r=await JarvisAdapter.startOAuth(pending);
   if(!r.authorizationUrl)throw new Error("后端未返回授权地址");
+  pending.state=r.state||"";
   try{sessionStorage.setItem("jarvis-oauth-pending",JSON.stringify(pending))}catch(e){}
   window.open(r.authorizationUrl,"_blank");toast("已打开官方授权页，完成后回到本页完成连接");
  }catch(e){toast("发起订阅授权失败："+JarvisAdapter.errorText(e))}}
@@ -2006,13 +2010,25 @@ function liveCustomSub(px){const g=id=>document.getElementById(px+"-"+id);
   token_url:g("csToken").value.trim(),client_id:g("csClient").value.trim(),
   scopes:g("csScopes").value.trim().split(/\s+/).filter(Boolean),redirect_uri:liveOAuthRedirect(px)};
  if(!custom.name||!custom.authorization_url||!custom.token_url||!custom.client_id){toast("请填订阅名称、授权地址、Token 地址和 Client ID");return}
- liveStartOAuth({custom,clientId:custom.client_id,redirectUri:custom.redirect_uri,displayName:custom.name})}
+ if(!custom.scopes.length)custom.scopes=["openid"];
+ liveStartOAuth({custom,clientId:custom.client_id,redirectUri:custom.redirect_uri,displayName:custom.name,baseUrl:g("csBase").value.trim(),protocol:g("csProto").value})}
+async function liveOidcFill(px){const g=id=>document.getElementById(px+"-"+id);const issuer=g("csIssuer").value.trim();
+ if(!issuer){toast("先填 OIDC Issuer 地址");return}
+ try{const d=await JarvisAdapter.oidcDiscover(issuer);g("csAuth").value=d.authorizationUrl;g("csToken").value=d.tokenUrl;
+  if(d.scopesSupported.length&&!g("csScopes").value.trim())g("csScopes").value=d.scopesSupported.filter(s=>["openid","profile","email","offline_access"].includes(s)).join(" ")||"openid";
+  toast(d.pkceS256===false?"已填端点，但该 issuer 未声明 PKCE S256":"已从 issuer 填好授权/Token 地址（后端已校验）");
+ }catch(e){toast("OIDC 自动填失败："+JarvisAdapter.errorText(e))}}
+async function liveRefreshOAuth(providerId){try{await JarvisAdapter.refreshOAuth(providerId);toast("订阅授权已刷新");await liveLoadModelHub(true)}
+ catch(e){toast("刷新订阅授权失败："+JarvisAdapter.errorText(e));await liveLoadModelHub(true)}}
 async function liveOAuthReturn(){const q=new URLSearchParams(location.search);
- const code=q.get("code"),state=q.get("state");if(!code||!state)return;
+ const code=q.get("code"),state=q.get("state"),err=q.get("error");
+ if(!state||(!code&&!err))return;
  let pending=null;try{pending=JSON.parse(sessionStorage.getItem("jarvis-oauth-pending")||"null")}catch(e){}
  try{sessionStorage.removeItem("jarvis-oauth-pending")}catch(e){}
  history.replaceState(null,"",location.pathname+"?live=1");
+ if(err){toast(err==="access_denied"?"你在官方授权页取消了授权，订阅未连接":"官方授权未完成（"+err+"），订阅未连接");return}
  if(!pending){toast("收到授权回调但找不到发起记录，请重新发起订阅连接");return}
+ if(pending.state&&pending.state!==state){toast("授权回调 state 与发起记录不一致，已拒绝，请重新发起");return}
  try{const r=await JarvisAdapter.completeOAuth({...pending,code,state});
   toast(`订阅已连接：${r.provider?r.provider.displayName:""}，去发现模型选默认`);
   await liveLoadModelHub(true);
