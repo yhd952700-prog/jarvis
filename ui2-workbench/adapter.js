@@ -961,6 +961,16 @@
      令牌不进 URL；先 snapshot 对齐再 changed。close() 真断开，
      页面 visibilitychange 隐藏时 close、可见时重连拿新快照，
      隐藏页不轮询不重复渲染。断线自动退避重连（未 close 时）。 ===== */
+  /* mascot13b：缺材料补齐入口。POST /v1/a2b/tasks/{id}/material-supplied
+     （后端 resolve_missing_material）：真在等材料回 material_supplied
+     并发 unblocked 解除受阻；没在等回 not_waiting、不发事件——调用方
+     必须把 not_waiting 明示给用户，不冒充补齐成功。botId 为当前员工
+     id，记录当时没带 bot_id 时靠它归属解除事件。 */
+  function supplyMaterial(taskId, botId) {
+    return request("/v1/a2b/tasks/" + enc(needId(taskId, "任务 ID")) +
+      "/material-supplied",
+      { method: "POST", body: { bot_id: String(botId || "") } });
+  }
   function avatarSnapshot() {
     return request("/v1/avatar-state/snapshot").then(function (d) {
       return { seq: Number((d && d.seq) || 0),
@@ -1588,6 +1598,7 @@
     listPairedDevices: listPairedDevices,
     revokePairedDevice: revokePairedDevice,
     avatarSnapshot: avatarSnapshot,
+    supplyMaterial: supplyMaterial,
     connectAvatarSSE: connectAvatarSSE,
     listBotTasks: listBotTasks,
     getTaskDetail: getTaskDetail,

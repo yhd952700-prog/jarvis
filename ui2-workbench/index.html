@@ -2911,6 +2911,30 @@ function resultsHTML(e,c){
           +'<button class="bc-btn" data-bc="art-dl" data-path="'+esc(a.path)+'" data-name="'+esc(a.name)+'">下载</button>'
          :'<span class="bc-note">后端未给可打开链接或文件路径</span>')+'</div>'}).join("");
  return h+'</details>'}
+/* mascot13b：受阻任务区（桌面右侧控制台 + 手机电脑区同源 consoleHTML）。
+   数据来自 avatar_state snapshot 的 blocked_tasks（task_id/reason/
+   waiting_on 真事件）。只有 waiting_on==="Hughes"（a2b 缺材料语义）
+   才出「材料已补齐」按钮接 POST /v1/a2b/tasks/{id}/material-supplied；
+   依赖/模型/计划回话类受阻只显原因，不出补材料按钮冒充能解。
+   原型模式不出按钮（未接后端不假装）。 */
+function blockedHTML(e,c){
+ var tasks=(e.blockedTasks||[]).filter(function(t){return t&&(t.task_id||t.reason||t.waiting_on)});
+ if(!tasks.length&&!(c&&c.materialMsg))return"";
+ var h='<section class="bc-sec" id="bcBlocked"><h4>受阻任务<span class="bc-tag">'
+  +(LIVE?"真实状态事件":"未接通")+'</span></h4>';
+ h+=tasks.map(function(t){
+  var canSupply=LIVE&&t.waiting_on==="Hughes"&&t.task_id;
+  return '<div class="bc-item"><b>受阻</b>'
+   +(t.reason?"："+esc(t.reason):"")
+   +(t.waiting_on?'<small>等 '+esc(t.waiting_on)+'</small>':"")
+   +(canSupply?'<small><button class="bc-btn" data-bc="material" data-task-id="'
+     +esc(t.task_id)+'">材料已补齐，继续</button></small>'
+     :(LIVE&&t.waiting_on&&t.waiting_on!=="Hughes"
+       ?'<small>不是等补材料，补齐入口不适用</small>':""))
+   +'</div>'}).join("");
+ if(c&&c.materialMsg)h+='<div class="'+(c.materialError?"bc-err":"bc-note")+'">'
+  +esc(c.materialMsg)+'</div>';
+ return h+'</section>'}
 function consoleHTML(e){
  if(!e){var pend=typeof liveApprovals!=="undefined"?liveApprovals.list.filter(function(r){return r.status==="pending"}).length:0;
   return '<div class="bc-head bc-head-jarvis"><span class="bc-av"><img loading="lazy" decoding="async" src="'+EGG+'" alt="JARVIS"></span>'
@@ -2922,7 +2946,7 @@ function consoleHTML(e){
   +(LIVE?'<div class="bc-row"><span>待审批(全队)</span><b>'+pend+' 件</b></div>':"")
   +'</section>'}
  var c=cache[e.id]||null;
- return headHTML(e,c)+actsHTML(e,c)+computerHTML(e,c)+taskHTML(e,c)+activityHTML(e,c)+resultsHTML(e,c)}
+ return headHTML(e,c)+actsHTML(e,c)+blockedHTML(e,c)+computerHTML(e,c)+taskHTML(e,c)+activityHTML(e,c)+resultsHTML(e,c)}
 function loadFrame(e){
  if(!LIVE||!e)return;
  document.querySelectorAll("#bcFrame").forEach(function(img){
@@ -3178,6 +3202,31 @@ document.addEventListener("click",function(ev){
    toast("桌面会话已"+({pause:"暂停",resume:"恢复",close:"关闭"}[b.dataset.act]||b.dataset.act));
    if(e)fetchConsole(e,true)},
   function(err){busy(b,false);toast("桌面会话操作失败:"+JarvisAdapter.errorText(err))});return}
+ if(kind==="material"){var e4=curEmp();
+  if(!e4||!LIVE){toast("原型模式未接真实 Runtime，补材料入口未接通");return}
+  busy(b,true);
+  JarvisAdapter.supplyMaterial(b.dataset.taskId,e4.id).then(function(r){
+   var c=cache[e4.id]=cache[e4.id]||{};
+   if(r&&r.status==="material_supplied"){
+    c.materialError=false;
+    c.materialMsg=r.message||"材料补齐了，任务可以继续。";
+    toast(c.materialMsg);
+   }else{
+    /* not_waiting 等非成功回执：明示，不冒充补齐成功，受阻态不本地清除，
+       等后端状态事件（SSE）说了算。 */
+    c.materialError=true;
+    c.materialMsg="补材料未生效："+((r&&r.message)||("后端回执 "+((r&&r.status)||"未知")))
+     +"受阻状态以真实状态事件为准。";
+    toast(c.materialMsg);
+   }
+   busy(b,false);paint();fetchConsole(e4,true);
+  },function(err){
+   var c=cache[e4.id]=cache[e4.id]||{};
+   c.materialError=true;
+   c.materialMsg="补材料失败："+JarvisAdapter.errorText(err)+"（受阻未解除，可重试）";
+   busy(b,false);toast(c.materialMsg);paint();
+  });
+  return}
  act(kind,b);
 });
 /* 覆盖右侧渲染 + 手机包裹;中间聊天 renderChat 不动 */

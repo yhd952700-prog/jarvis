@@ -1099,6 +1099,9 @@ def validate_plan_steps(raw: Any) -> List[Dict[str, Any]]:
             "title": title,
             "what": what,
             "assignee": assignee,
+            # 可选 bot_id：与 gateway/plans.py 同口径，步骤 blocked
+            # 归属员工的唯一确证；assignee 固定角色不猜员工。
+            "bot_id": str(item.get("bot_id") or "").strip(),
             "tool": str(item.get("tool") or "").strip(),
             "risk": risk,
             "expected_impact": str(item.get("expected_impact") or "").strip(),
