@@ -1046,6 +1046,44 @@ class AIStateManager:
                 "批准后带审批号重新派活即可；也可以在员工管理里直接转正。",
             )
 
+    def _employee_takeover_gate(
+        self, employee: Optional["Employee"],
+        pinned_agent: Optional[str] = None,
+    ) -> None:
+        """接管阻断派工（H1，与预算/试用期闸并列）：目标 Bot 被 Hughes
+        接管（或 ops 暂停）期间，Goal 派活直接 423，不进入模型调用；
+        释放接管后恢复。接管记录以工作台 bot id 为键，员工侧候选键
+        pinned_agent / stable_id / name 任一命中即拦。状态面读不到时
+        不拦（控制面故障不拖垮派活主链）。"""
+        keys = []
+        for raw in (pinned_agent,
+                    employee.stable_id() if employee is not None else None,
+                    employee.name if employee is not None else None):
+            key = str(raw or "").strip()
+            if key and key not in keys:
+                keys.append(key)
+        if not keys:
+            return
+        try:
+            from ..ai.ops_console import get_ops_store
+
+            store = get_ops_store()
+            blocked = [k for k in keys if store.is_dispatch_blocked(k)]
+            taken = any(store.takeover_of(k) is not None for k in keys)
+        except Exception:  # noqa: BLE001
+            logger.warning("takeover dispatch check failed keys=%s", keys,
+                           exc_info=True)
+            return
+        if blocked:
+            name = employee.name if employee is not None else blocked[0]
+            raise GoalWorkError(
+                423,
+                "bot_dispatch_blocked",
+                f"员工「{name}」正被 Hughes 接管，派工已阻断；"
+                "释放接管后才能继续派工。" if taken else
+                f"员工「{name}」已被暂停（ops），派工已阻断；恢复后才能继续派工。",
+            )
+
     def _skill_scope_for(self, pinned_agent: Optional[str]):
         """本次目标所属员工的技能注入作用域。
 
@@ -2105,6 +2143,8 @@ class AIStateManager:
         # 指名派活时驱动的是**被点名的那位员工**，不是默认管家 —— 否则它的
         # 状态永远显示空闲、KPI 永远为 0（重启后更无迹可查）。
         employee = self._goal_employee(pinned_agent)
+        # 接管阻断派工（H1）：被接管/ops 暂停的 Bot 不接新活（423）。
+        self._employee_takeover_gate(employee, pinned_agent=pinned_agent)
         # 员工预算硬闸：超限在这里就 402，绝不"先跑完再提示"。
         self._employee_budget_gate(employee)
         # 试用期硬闸：试用期员工无已批准凭单不接活（409，见闸门 docstring）。
@@ -2957,6 +2997,9 @@ class AIStateManager:
 
         task_name = str(target.get("name") or "")
         original_agent = target.get("assigned_agent")
+        # 接管阻断同理：被接管期间重试派工同样 423。
+        self._employee_takeover_gate(
+            self._goal_employee(original_agent), pinned_agent=original_agent)
         # 单任务重试同样会调用模型：预算硬闸必须覆盖，否则失败任务可绕过上限。
         self._employee_budget_gate(self._goal_employee(original_agent))
         # 试用期硬闸同理：重试也是一次任务执行，试用期员工照样先过审批。

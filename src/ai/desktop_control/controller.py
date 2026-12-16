@@ -98,6 +98,37 @@ class DesktopController:
         self._log(kind, params, True, True); self._emit(kind, params)
         return ActionResult(kind=kind, ok=True, verified=True, detail=detail or {})
 
+    # ---- backend identity (H1: UI must know real vs fake, never guess) ----
+    @property
+    def desktop_backend_name(self) -> str:
+        return type(self._desktop).__name__ if self._desktop is not None else ""
+
+    @property
+    def browser_backend_name(self) -> str:
+        return type(self._browser).__name__ if self._browser is not None else ""
+
+    @property
+    def desktop_backend_real(self) -> bool:
+        name = self.desktop_backend_name
+        return bool(name) and not name.startswith("Fake")
+
+    @property
+    def browser_backend_real(self) -> bool:
+        name = self.browser_backend_name
+        return bool(name) and not name.startswith("Fake")
+
+    def capture_frame(self) -> bytes:
+        """Raw screenshot bytes for the owner screen view (H1).
+
+        Same pause gate + audit record as capture_screenshot; the caller
+        (service) decides whether the bytes are a real image worth
+        showing -- a fake backend's frame must never be rendered as a
+        screen."""
+        self._gate("wait", {})
+        data = self._desktop.screenshot()
+        self._log("screenshot", {}, True, True)
+        return bytes(data or b"")
+
     # ---- desktop actions ----
     def capture_screenshot(self) -> ActionResult:
         self._gate("wait", {})  # screenshot is read-only; gated only by pause

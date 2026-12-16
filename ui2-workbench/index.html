@@ -2074,6 +2074,9 @@ body.mobile .ph-comp-in,body.mobile .comp-in{margin-bottom:64px}
 .bc-err{font-size:var(--fs-12);color:var(--comp-danger);line-height:var(--lh-relaxed);overflow-wrap:anywhere}
 .bc-screen{background:linear-gradient(150deg,var(--comp-screen-a),var(--comp-screen-b));border-radius:var(--rd-12);padding:var(--sp-4);text-align:center;margin-bottom:var(--sp-3)}
 .bc-screen b{font-size:var(--fs-13)}.bc-screen p{font-size:var(--fs-12);color:var(--comp-muted);margin-top:2px;line-height:var(--lh-relaxed)}
+.bc-screen img.bc-frame{width:100%;border-radius:var(--rd-12);display:block}
+.bc-urlrow{display:flex;gap:var(--sp-2);margin:var(--sp-2) 0}
+.bc-urlrow input{flex:1;min-width:0;min-height:40px;border-radius:var(--rd-12);border:1px solid var(--comp-line);background:var(--comp-overlay);color:var(--comp-ink);padding:0 var(--sp-3);font-size:var(--fs-13)}
 .bc-item{font-size:var(--fs-13);line-height:var(--lh-snug);padding:var(--sp-2) var(--sp-1);border-bottom:1px solid var(--comp-line);overflow-wrap:anywhere}
 .bc-item small{display:block;color:var(--comp-muted);font-size:var(--fs-11);margin-top:1px}
 .bc-bar{height:6px;border-radius:var(--rd-pill);background:var(--comp-overlay);overflow:hidden;margin:var(--sp-2) 0}
@@ -2113,12 +2116,13 @@ function currentTask(tasks){var order=["running","reviewing","pending","pending_
  return null}
 function artifactsOf(c){var out=[],seen={};
  function push(a,from){if(a==null)return;
-  var name="",url="";
-  if(typeof a==="string"){name=a;if(/^https?:\/\//.test(a))url=a}
+  var name="",url="",path="";
+  if(typeof a==="string"){name=a;if(/^https?:\/\//.test(a))url=a;else path=a}
   else if(typeof a==="object"){name=String(a.name||a.title||a.path||a.file||a.url||"成果");
-   url=String(a.url||a.href||(/^https?:\/\//.test(String(a.path||""))?a.path:"")||"")}
-  if(!name||seen[name+"|"+url])return;seen[name+"|"+url]=1;
-  out.push({name:name,url:url,from:from})}
+   url=String(a.url||a.href||(/^https?:\/\//.test(String(a.path||""))?a.path:"")||"");
+   path=url?"":String(a.path||a.file||"")}
+  if(!name||seen[name+"|"+url+"|"+path])return;seen[name+"|"+url+"|"+path]=1;
+  out.push({name:name,url:url,path:path,from:from})}
  (c.tasks||[]).forEach(function(t){(t.artifacts||[]).forEach(function(a){push(a,t.title||t.id)})});
  if(c.detail)(c.detail.steps||[]).forEach(function(s){(s.artifacts||[]).forEach(function(a){push(a,s.name||"步骤")})});
  return out}
@@ -2138,7 +2142,9 @@ function fetchConsole(e,force){
   JarvisAdapter.observeBot(e.id).then(function(o){c.observe=o;c.observeError=""},
    function(err){c.observe=null;c.observeError=JarvisAdapter.errorText(err)}),
   JarvisAdapter.desktopStatus().then(function(d){c.desktop=d;c.desktopError=""},
-   function(err){c.desktop=null;c.desktopError=JarvisAdapter.errorText(err)})];
+   function(err){c.desktop=null;c.desktopError=JarvisAdapter.errorText(err)}),
+  JarvisAdapter.computerSummary(e.id).then(function(d){c.computer=d;c.computerError=""},
+   function(err){c.computer=null;c.computerError=JarvisAdapter.errorText(err)})];
  Promise.all(jobs).then(function(){c.loading=false;c.at=Date.now();paint()});
 }
 function approvalsFor(e){if(typeof liveApprovals==="undefined")return[];
@@ -2166,28 +2172,57 @@ function actsHTML(e,c){
  +'<button data-bc="log"'+dis+'>执行日志</button>'
  +'<button data-bc="refresh"'+dis+'>刷新</button></div>'
  +(LIVE&&c&&c.observeError?'<div class="bc-err">接管状态读取失败:'+esc(c.observeError)+'</div>':"")
- +(taken?'<div class="bc-note">已由 Hughes 接管:后端 ops 已记录接管并标记 dispatch_blocked,释放后恢复。</div>':"")}
+ +(taken?'<div class="bc-note">已由 Hughes 接管:派工已真阻断(聊天/Goal 派活返回 423),释放接管后恢复派工。</div>':"")}
 function computerHTML(e,c){
  var h='<section class="bc-sec" id="bcComputer"><h4>电脑<span class="bc-tag">'
   +(LIVE?"真实状态":"未接通")+'</span></h4>';
- if(!LIVE)return h+'<div class="bc-screen"><b>未连接真实电脑</b><p>原型模式不放假画面;live 模式显示真实桌面会话状态。</p></div></section>';
- if(c&&c.desktopError)return h+'<div class="bc-err">桌面状态读取失败:'+esc(c.desktopError)+'</div></section>';
- var sessions=(c&&c.desktop?c.desktop.sessions:[]).filter(function(s){
-   return s.botKey===e.id||s.actor===e.id});
+ if(!LIVE)return h+'<div class="bc-screen"><b>未连接真实电脑</b><p>原型模式不放假画面;live 模式显示该员工的真实浏览器/桌面画面。</p></div></section>';
+ if(c&&c.computerError&&c.desktopError)return h+'<div class="bc-err">电脑状态读取失败:'+esc(c.computerError)+'</div></section>';
+ var comp=c?c.computer:null;
+ var sessions=comp?comp.sessions:((c&&c.desktop?c.desktop.sessions:[]).filter(function(x){
+   return x.botKey===e.id||x.actor===e.id}));
  var held=c&&c.desktop?c.desktop.heldByOther:null;
- h+='<div class="bc-screen"><b>'+(sessions.length?"桌面会话 "+sessions.length+" 个":"无桌面会话")
-  +'</b><p>真实画面流未接通:后端截图动作只回哈希与字节数,不回画面;此处只显示真实会话/连接状态,不放假画面。</p></div>';
- h+='<div class="bc-row"><span>屏幕</span><b>未接通画面流</b></div>'
-  +'<div class="bc-row"><span>浏览器</span><b>未接通(无 per-bot 浏览器接口)</b></div>'
-  +'<div class="bc-row"><span>终端</span><b>未接通(无 per-bot 终端接口)</b></div>'
-  +'<div class="bc-row"><span>桌面锁</span><b>'+(held?("被占用:"+esc(String(held.holder||held.bot_key||JSON.stringify(held)))):"空闲")+'</b></div>';
- sessions.forEach(function(s){
-  h+='<div class="bc-item">会话 '+esc(s.sessionId.slice(0,13))+'… · '+esc(s.status)
-   +(s.paused?" · 已暂停":"")+(s.holder?" · 持有者 "+esc(s.holder):"")
-   +(s.pendingApprovalId?" · 待审批 "+esc(s.pendingApprovalId):"")
-   +'<small><button class="bc-btn" data-bc="desk" data-act="'+(s.paused?"resume":"pause")+'" data-sid="'+esc(s.sessionId)+'">'
-   +(s.paused?"恢复会话":"暂停会话")+'</button> '
-   +'<button class="bc-btn" data-bc="desk" data-act="close" data-sid="'+esc(s.sessionId)+'">关闭会话</button></small></div>'});
+ var br=comp?comp.browser:null;
+ var realSess=sessions.filter(function(x){return x.desktopBackendReal&&x.status!=="closed"})[0];
+ if(br&&br.started){
+  h+='<div class="bc-screen" id="bcScreen"><b>浏览器画面(真截图)</b>'
+   +'<p>'+esc(br.title||"")+(br.url?" · "+esc(br.url):"")+'</p>'
+   +'<img class="bc-frame" id="bcFrame" alt="该员工浏览器当前页面截图">'
+   +'<p><button class="bc-btn" data-bc="screen">刷新画面</button></p></div>';
+ }else if(realSess){
+  h+='<div class="bc-screen" id="bcScreen"><b>桌面画面(真帧)</b>'
+   +'<p>后端 '+esc(realSess.desktopBackend)+'</p>'
+   +'<img class="bc-frame" id="bcFrame" alt="该员工桌面画面" data-sid="'+esc(realSess.sessionId)+'">'
+   +'<p><button class="bc-btn" data-bc="screen">刷新画面</button></p></div>';
+ }else{
+  var why=sessions.length
+   ?("桌面后端 "+esc(sessions[0].desktopBackend||"未配置")+" 非真机画面;打开下方浏览器网页后这里显示真截图。")
+   :"还没有桌面会话,也没打开浏览器网页;打开网页后这里显示真截图。";
+  h+='<div class="bc-screen"><b>'+(sessions.length?"桌面会话 "+sessions.length+" 个":"无桌面会话")
+   +'</b><p>'+why+'不放假画面。</p></div>';
+ }
+ h+='<div class="bc-row"><span>浏览器</span><b>'
+  +(br?(br.started?("已打开:"+(br.title||br.url||"页面")):"未启动(真浏览器,打开网页即启动)")
+       :"状态读取中…")+'</b></div>';
+ if(br&&br.error)h+='<div class="bc-err">浏览器状态异常:'+esc(br.error)+'</div>';
+ h+='<div class="bc-urlrow"><input id="bcBrowserUrl" type="url" placeholder="https://… 在该员工浏览器打开">'
+  +'<button class="bc-btn" data-bc="browser-open">打开网页</button>'
+  +(br&&br.started?'<button class="bc-btn" data-bc="browser-close">关闭浏览器</button>':"")
+  +'</div>';
+ var term=comp?comp.terminal:null;
+ h+='<div class="bc-row"><span>终端</span><b>'
+  +(term&&term.connected?"已连接":"未接通")+'</b></div>'
+  +(term&&!term.connected&&term.reason?'<div class="bc-note">'+esc(term.reason)+'</div>':"");
+ h+='<div class="bc-row"><span>桌面锁</span><b>'+(held?("被占用:"+esc(String(held.holder||held.bot_key||JSON.stringify(held)))):"空闲")+'</b></div>'
+  +'<div class="bc-urlrow"><button class="bc-btn" data-bc="desk-start">启动桌面会话</button></div>';
+ sessions.forEach(function(x){
+  h+='<div class="bc-item">会话 '+esc(x.sessionId.slice(0,13))+'… · '+esc(x.status)
+   +(x.paused?" · 已暂停":"")+(x.holder?" · 持有者 "+esc(x.holder):"")
+   +(x.desktopBackend?" · 后端 "+esc(x.desktopBackend)+(x.desktopBackendReal?"(真机)":"(非真机)"):"")
+   +(x.pendingApprovalId?" · 待审批 "+esc(x.pendingApprovalId):"")
+   +'<small><button class="bc-btn" data-bc="desk" data-act="'+(x.paused?"resume":"pause")+'" data-sid="'+esc(x.sessionId)+'">'
+   +(x.paused?"恢复会话":"暂停会话")+'</button> '
+   +'<button class="bc-btn" data-bc="desk" data-act="close" data-sid="'+esc(x.sessionId)+'">关闭会话</button></small></div>'});
  return h+'</section>'}
 function taskHTML(e,c){
  var h='<section class="bc-sec" id="bcTasks"><h4>任务<span class="bc-tag">'
@@ -2242,8 +2277,10 @@ function resultsHTML(e,c){
  if(!arts.length)return h+'<div class="bc-note">暂无成果文件记录(任务台账 artifacts 为空)。</div></section>';
  h+=arts.map(function(a){return '<div class="bc-item">'+esc(a.name)
   +'<small>来自:'+esc(a.from)+'</small>'
-  +(a.url?'<button class="bc-btn" data-bc="open" data-url="'+esc(a.url)+'">打开</button>'
-         :'<span class="bc-note">后端未给可打开链接</span>')+'</div>'}).join("");
+  +(a.url?'<button class="bc-btn" data-bc="open" data-url="'+esc(a.url)+'">打开链接</button>'
+   :a.path?'<button class="bc-btn" data-bc="art-view" data-path="'+esc(a.path)+'">查看</button> '
+          +'<button class="bc-btn" data-bc="art-dl" data-path="'+esc(a.path)+'" data-name="'+esc(a.name)+'">下载</button>'
+         :'<span class="bc-note">后端未给可打开链接或文件路径</span>')+'</div>'}).join("");
  return h+'</section>'}
 function consoleHTML(e){
  if(!e){var pend=typeof liveApprovals!=="undefined"?liveApprovals.list.filter(function(r){return r.status==="pending"}).length:0;
@@ -2258,6 +2295,19 @@ function consoleHTML(e){
   +'</section>'}
  var c=cache[e.id]||null;
  return headHTML(e,c)+actsHTML(e,c)+computerHTML(e,c)+taskHTML(e,c)+activityHTML(e,c)+resultsHTML(e,c)}
+function loadFrame(e){
+ if(!LIVE||!e)return;
+ document.querySelectorAll("#bcFrame").forEach(function(img){
+  if(img.dataset.loading)return;img.dataset.loading="1";
+  var sid=img.dataset.sid;
+  var job=sid?JarvisAdapter.desktopScreenUrl(sid):JarvisAdapter.browserScreenUrl(e.id);
+  job.then(function(url){
+    if(img.dataset.objurl)URL.revokeObjectURL(img.dataset.objurl);
+    img.dataset.objurl=url;img.src=url;delete img.dataset.loading;
+   },function(err){delete img.dataset.loading;
+    img.alt="画面读取失败:"+JarvisAdapter.errorText(err)});
+ });
+}
 function paint(){
  var e=curEmp(),panel=document.getElementById("compPanel");
  if(panel)panel.innerHTML=consoleHTML(e);
@@ -2267,6 +2317,7 @@ function paint(){
   var db=document.getElementById("phDetailBtn");
   if(db)db.onclick=function(){if(e)openDrawer(e);else toast("贾维斯是系统入口")};
  }
+ loadFrame(e);
 }
 /* 员工资料独立详情/配置抽屉(配置走既有 openEdit,归档走 archiveEmp) */
 var drawer=null,scrim=null,drawerEmp=null;
@@ -2382,7 +2433,7 @@ function act(kind,btn){
  if(kind==="results"){var arts=artifactsOf(c),openable=arts.filter(function(a){return a.url})[0];
   if(openable)window.open(openable.url,"_blank","noopener");
   else{var s=document.getElementById("bcResults");if(s)s.scrollIntoView({behavior:"smooth",block:"start"});
-   toast(arts.length?"成果在下方,后端未给可打开链接":"暂无成果文件记录")}return}
+   toast(arts.length?"成果在下方,可查看/下载":"暂无成果文件记录")}return}
  if(!LIVE){toast("原型模式未接真实 Runtime");return}
  if(kind==="stop"){var cur=c.tasks?currentTask(c.tasks):null;
   if(!cur){toast("当前无进行中任务可停止");return}
@@ -2392,7 +2443,7 @@ function act(kind,btn){
    function(err){busy(btn,false);toast("停止失败,未写入台账:"+JarvisAdapter.errorText(err))});return}
  if(kind==="takeover"||kind==="release"){busy(btn,true);
   var fn=kind==="takeover"?JarvisAdapter.takeoverBot:JarvisAdapter.releaseBot;
-  fn(e.id).then(function(r){toast(kind==="takeover"?"已接管:后端 ops 已记录接管":"已释放接管"+(r.released?"":"(此前未接管)"));
+  fn(e.id).then(function(r){toast(kind==="takeover"?"已接管:派工已阻断,释放后恢复":"已释放接管"+(r.released?"":"(此前未接管)"));
     fetchConsole(e,true)},
    function(err){busy(btn,false);toast((kind==="takeover"?"接管":"释放")+"失败:"+JarvisAdapter.errorText(err))});return}
  if(kind==="log"){showLog(e,c);return}
@@ -2417,11 +2468,53 @@ function showLog(e,c){
   function(err){done(["ops 回放读取失败:"+JarvisAdapter.errorText(err)])});
  else done([]);
 }
+function showArtifact(e,d){
+ ensureDrawer();drawerEmp=e;
+ drawer.innerHTML='<div class="bc-head"><div style="flex:1"><h3>'+esc(d.path.split("/").pop())+'</h3>'
+  +'<div class="bc-cur" style="color:var(--ink3)">'+esc(d.path)+' · '+d.size+' 字节(真文件内容)</div></div>'
+  +'<button data-bc="close" aria-label="关闭" style="width:44px;height:44px;font-size:20px">×</button></div>'
+  +'<div class="bc-log"></div>';
+ drawer.querySelector(".bc-log").textContent=d.content||"(空文件)";
+ scrim.classList.add("on");drawer.classList.add("on");
+}
 document.addEventListener("click",function(ev){
  var b=ev.target.closest("[data-bc]");if(!b)return;
  if(b.closest(".bc-drawer"))return; /* 抽屉自有处理 */
  var kind=b.dataset.bc;
  if(kind==="open"){if(b.dataset.url)window.open(b.dataset.url,"_blank","noopener");return}
+ if(kind==="screen"){var e1=curEmp();document.querySelectorAll("#bcFrame").forEach(function(i){delete i.dataset.loading});loadFrame(e1);return}
+ if(kind==="browser-open"||kind==="browser-close"||kind==="desk-start"){
+  var e2=curEmp();if(!e2||!LIVE){toast("原型模式未接真实 Runtime");return}
+  busy(b,true);
+  var job;
+  if(kind==="browser-open"){
+   var inp=document.getElementById("bcBrowserUrl"),url=inp?inp.value.trim():"";
+   if(!url){busy(b,false);toast("先输入要打开的网址");return}
+   job=JarvisAdapter.browserNavigate(e2.id,url).then(function(){toast("已在该员工浏览器打开")});
+  }else if(kind==="browser-close"){
+   job=JarvisAdapter.browserClose(e2.id).then(function(r){toast(r.closed?"浏览器已关闭":"浏览器本来就没启动")});
+  }else{
+   job=JarvisAdapter.startDesktopSession(e2.id).then(function(){toast("桌面会话已启动")});
+  }
+  job.then(function(){fetchConsole(e2,true)},
+   function(err){busy(b,false);toast("操作失败:"+JarvisAdapter.errorText(err))});
+  return}
+ if(kind==="art-dl"||kind==="art-view"){
+  var e3=curEmp();if(!e3||!LIVE){toast("原型模式未接真实 Runtime");return}
+  busy(b,true);
+  if(kind==="art-dl"){
+   JarvisAdapter.artifactDownloadUrl(b.dataset.path).then(function(url){
+     var a=document.createElement("a");a.href=url;
+     a.download=(b.dataset.name||"artifact").split("/").pop();document.body.appendChild(a);a.click();a.remove();
+     setTimeout(function(){URL.revokeObjectURL(url)},4000);busy(b,false);toast("成果已下载")},
+    function(err){busy(b,false);toast("下载失败:"+JarvisAdapter.errorText(err))});
+  }else{
+   JarvisAdapter.artifactText(b.dataset.path).then(function(d){
+     busy(b,false);showArtifact(e3,d)},
+    function(err){busy(b,false);
+     toast("查看失败(可能是二进制/过大,请用下载):"+JarvisAdapter.errorText(err))});
+  }
+  return}
  if(kind==="desk"){var e=curEmp();busy(b,true);
   JarvisAdapter.desktopSessionControl(b.dataset.sid,b.dataset.act).then(function(){
    toast("桌面会话已"+({pause:"暂停",resume:"恢复",close:"关闭"}[b.dataset.act]||b.dataset.act));

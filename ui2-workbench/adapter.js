@@ -1114,7 +1114,86 @@
     return { sessionId: String(s.session_id), botKey: String(s.bot_key || ""),
       actor: String(s.actor || ""), status: String(s.status || ""),
       paused: !!s.paused, holder: s.holder ? String(s.holder) : "",
-      pendingApprovalId: s.pending_approval_id ? String(s.pending_approval_id) : "" };
+      pendingApprovalId: s.pending_approval_id ? String(s.pending_approval_id) : "",
+      desktopBackend: String(s.desktop_backend || ""),
+      desktopBackendReal: !!s.desktop_backend_real,
+      browserBackend: String(s.browser_backend || ""),
+      browserBackendReal: !!s.browser_backend_real };
+  }
+  /* 带鉴权二进制请求（画面帧/成果下载）：window.open 带不了 token，
+     一律 fetch blob -> objectURL；401 换会话重试一次（同 request）。 */
+  function requestBlob(path) {
+    function once() {
+      return rawFetch(path, { timeoutMs: 30000 }, 30000).then(function (resp) {
+        if (!resp.ok) {
+          return readText(resp).then(function (text) {
+            throw parseError(resp.status, text); });
+        }
+        return resp.blob().then(function (blob) {
+          if (resp.__jarvisDone) resp.__jarvisDone();
+          return blob;
+        }, function (e) {
+          if (resp.__jarvisMapAbort) resp.__jarvisMapAbort(e);
+          throw e;
+        });
+      });
+    }
+    if (!token) return connect().then(once);
+    return once().catch(function (e) {
+      if (e && e.status === 401) { token = null; return connect().then(once); }
+      throw e;
+    });
+  }
+  function blobUrl(path) {
+    return requestBlob(path).then(function (blob) {
+      return URL.createObjectURL(blob); });
+  }
+  /* H1 per-bot 电脑汇总：桌面会话 + 真浏览器状态 + 终端诚实态 */
+  function computerSummary(botId) {
+    return request("/v1/desktop-control/bots/" + enc(botId) + "/computer")
+      .then(function (d) {
+        var b = (d && d.browser) || {};
+        var t = (d && d.terminal) || {};
+        return { botKey: String((d && d.bot_key) || botId),
+          sessions: ((d && d.desktop_sessions) || []).map(mapDesktopSession).filter(Boolean),
+          browser: { started: !!b.started, url: String(b.url || ""),
+            title: String(b.title || ""), real: !!b.real,
+            kind: String(b.kind || ""), error: String(b.error || "") },
+          terminal: { connected: !!t.connected, reason: String(t.reason || "") } };
+      });
+  }
+  function startDesktopSession(botId) {
+    return request("/v1/desktop-control/sessions", { method: "POST",
+      body: { bot_key: String(botId), actor: String(botId) } })
+      .then(function (d) { return mapDesktopSession(d && d.session); });
+  }
+  function desktopScreenUrl(sessionId) {
+    return blobUrl("/v1/desktop-control/sessions/" + enc(sessionId) + "/screen");
+  }
+  function browserNavigate(botId, url) {
+    return request("/v1/desktop-control/bots/" + enc(botId) + "/browser/navigate",
+      { method: "POST", body: { url: String(url || "") }, timeoutMs: 45000 })
+      .then(function (d) { return (d && d.browser) || {}; });
+  }
+  function browserClose(botId) {
+    return request("/v1/desktop-control/bots/" + enc(botId) + "/browser/close",
+      { method: "POST", body: {} })
+      .then(function (d) { return { closed: !!(d && d.closed),
+        browser: (d && d.browser) || {} }; });
+  }
+  function browserScreenUrl(botId) {
+    return blobUrl("/v1/desktop-control/bots/" + enc(botId) + "/browser/screen");
+  }
+  /* 成果文件：path 走既有 /v1/files 真接口（下载 blob / 文本查看） */
+  function artifactDownloadUrl(path) {
+    return blobUrl("/v1/files/download?path=" + enc(path));
+  }
+  function artifactText(path) {
+    return request("/v1/files/content?path=" + enc(path)).then(function (d) {
+      return { path: String((d && d.path) || path),
+        size: Number((d && d.size) || 0),
+        content: String((d && d.content) || "") };
+    });
   }
   function desktopStatus() {
     return request("/v1/desktop-control/status").then(function (d) {
@@ -1196,6 +1275,14 @@
     releaseBot: releaseBot,
     replayTask: replayTask,
     desktopStatus: desktopStatus,
-    desktopSessionControl: desktopSessionControl
+    desktopSessionControl: desktopSessionControl,
+    computerSummary: computerSummary,
+    startDesktopSession: startDesktopSession,
+    desktopScreenUrl: desktopScreenUrl,
+    browserNavigate: browserNavigate,
+    browserClose: browserClose,
+    browserScreenUrl: browserScreenUrl,
+    artifactDownloadUrl: artifactDownloadUrl,
+    artifactText: artifactText
   };
 })();

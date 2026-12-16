@@ -207,6 +207,29 @@ class BrowserSession:
         """浏览器是否已经启动（测试用；不触发启动）。"""
         return self._page is not None
 
+    def state(self) -> Dict[str, Any]:
+        """当前状态（不触发启动）：未启动诚实报 started=False。"""
+        if self._page is None:
+            return {"started": False, "url": "", "title": ""}
+        with self._lock:
+            if self._page is None:
+                return {"started": False, "url": "", "title": ""}
+            try:
+                return {"started": True, "url": self._page.url or "",
+                        "title": self._page.title() or ""}
+            except Exception as exc:  # 页面已崩/已关：诚实报错不编状态
+                raise BrowserError(f"浏览器状态读取失败：{exc}") from exc
+
+    def screenshot_png(self) -> bytes:
+        """当前页真截图（PNG 字节）。未启动/无页面诚实报错，不触发启动。"""
+        with self._lock:
+            if self._page is None:
+                raise BrowserError("浏览器还没启动：先打开一个网页再看画面")
+            try:
+                return bytes(self._page.screenshot(type="png"))
+            except Exception as exc:
+                raise BrowserError(f"浏览器截图失败：{exc}") from exc
+
     # ------------------------------------------------------------------
     # 读动作（无审批）
     # ------------------------------------------------------------------
@@ -389,6 +412,109 @@ def close_default_session() -> None:
         if _default_session is not None:
             _default_session.close()
             _default_session = None
+
+
+# ----------------------------------------------------------------------
+# per-bot 会话注册表（H1 电脑区）：每个 Bot 一份独立 BrowserSession，
+# 与 default 单例互不干扰；懒建（建对象不拉浏览器，navigate 才启动）。
+# ----------------------------------------------------------------------
+class BotBrowserHandle:
+    """per-bot 浏览器句柄：Playwright sync API 有 greenlet 线程亲和，
+    会话的全部操作必须在同一线程执行。网关同步端点跑在线程池、每次
+    请求线程不同，直接跨线程用 BrowserSession 会报
+    "Cannot switch to a different thread"（H1 真网关实测）。故每 Bot
+    一条专属单线程 executor 持有会话，外部只投递操作。"""
+
+    def __init__(self, bot_id: str) -> None:
+        from concurrent.futures import ThreadPoolExecutor
+
+        self.bot_id = bot_id
+        self._session = BrowserSession()
+        self._executor = ThreadPoolExecutor(
+            max_workers=1, thread_name_prefix=f"bot-browser-{bot_id[:12]}")
+        self._closed = False
+
+    def _run(self, fn, timeout: float):
+        if self._closed:
+            raise BrowserError("浏览器会话已关闭")
+        try:
+            return self._executor.submit(fn).result(timeout=timeout)
+        except BrowserError:
+            raise
+        except Exception as exc:
+            raise BrowserError(f"浏览器操作失败：{exc}") from exc
+
+    @property
+    def started(self) -> bool:
+        return self._session.started
+
+    def navigate(self, url: str) -> Dict[str, Any]:
+        return self._run(lambda: self._session.navigate(url), 60)
+
+    def state(self) -> Dict[str, Any]:
+        if not self._session.started:
+            return {"started": False, "url": "", "title": ""}
+        return self._run(self._session.state, 15)
+
+    def screenshot_png(self) -> bytes:
+        return self._run(self._session.screenshot_png, 20)
+
+    def close(self) -> None:
+        if self._closed:
+            return
+        try:
+            self._executor.submit(self._session.close).result(timeout=15)
+        except Exception:
+            pass
+        self._closed = True
+        self._executor.shutdown(wait=False)
+
+
+_bot_sessions: Dict[str, BotBrowserHandle] = {}
+_bot_sessions_lock = threading.Lock()
+
+
+def get_bot_session(bot_id: str) -> BotBrowserHandle:
+    """取（或懒建）某 Bot 的专属浏览器句柄（专属线程持有会话）。"""
+    key = str(bot_id or "").strip()
+    if not key:
+        raise BrowserError("bot_id 不能为空")
+    with _bot_sessions_lock:
+        sess = _bot_sessions.get(key)
+        if sess is None:
+            sess = BotBrowserHandle(key)
+            _bot_sessions[key] = sess
+        return sess
+
+
+def bot_session_state(bot_id: str) -> Dict[str, Any]:
+    """某 Bot 浏览器状态；从未建过会话 = 未启动（不为查询而建）。"""
+    key = str(bot_id or "").strip()
+    with _bot_sessions_lock:
+        sess = _bot_sessions.get(key)
+    if sess is None:
+        return {"bot_id": key, "started": False, "url": "", "title": ""}
+    return {"bot_id": key, **sess.state()}
+
+
+def close_bot_session(bot_id: str) -> bool:
+    """关掉并移除某 Bot 的浏览器会话；本来没有返回 False。"""
+    key = str(bot_id or "").strip()
+    with _bot_sessions_lock:
+        sess = _bot_sessions.pop(key, None)
+    if sess is None:
+        return False
+    sess.close()
+    return True
+
+
+def close_all_bot_sessions() -> None:
+    """关掉全部 per-bot 会话（进程退出 / 测试清理用）。"""
+    with _bot_sessions_lock:
+        sessions = list(_bot_sessions.values())
+        _bot_sessions.clear()
+    for sess in sessions:
+        sess.close()
 
 
 # ----------------------------------------------------------------------

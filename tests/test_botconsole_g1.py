@@ -55,9 +55,10 @@ def test_console_four_zones_and_controls():
 
 
 def test_honest_unconnected_no_fake_screen():
-    assert "未接通画面流" in INDEX
-    assert "无 per-bot 浏览器接口" in INDEX
-    assert "无 per-bot 终端接口" in INDEX
+    # H1 后：浏览器/画面走真接口，终端仍明示未接通；无真画面不放假画面。
+    assert "浏览器画面(真截图)" in INDEX
+    assert "打开网页" in INDEX
+    assert "终端" in INDEX and "未接通" in INDEX
     assert "不放假画面" in INDEX
 
 
