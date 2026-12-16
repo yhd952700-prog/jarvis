@@ -14,7 +14,7 @@
 
   var token = null;          /* 凭证：仅内存 */
   var sessionInfo = null;    /* principal / model_configured 等非凭证信息 */
-  var jarvisBotId = null;    /* 后端预建贾维斯 Bot 的不可变 ID（prebuilt） */
+  var jarvisBotId = null;    /* 后端预建JARVIS Bot 的不可变 ID（prebuilt） */
 
   function err(code, message, status) {
     var e = new Error(message);
@@ -206,7 +206,7 @@
   }
 
   /* ② 员工列表：GET /v1/workbench/bots?include_archived=true → {bots,count,archived_count}
-     预建贾维斯 Bot（prebuilt）不是员工：单独记 ID 供聊天会话用，不进列表。
+     预建JARVIS Bot（prebuilt）不是员工：单独记 ID 供聊天会话用，不进列表。
      W3：已归档员工单独分流（默认列表/组织图隐藏，组织页「已归档」区可恢复）。 */
   function listEmployees(spaceId) {
     var path = "/v1/workbench/bots?include_archived=true" +
@@ -476,7 +476,7 @@
      本层永不保存/回显 Key。错误信封 detail.error.{code,message}。 */
   function enc(v) { return encodeURIComponent(String(v)); }
   function agentPath(agentId) {
-    /* 贾维斯系统入口绑定/权限挂在预建 Bot 的不可变 ID 上 */
+    /* JARVIS系统入口绑定/权限挂在预建 Bot 的不可变 ID 上 */
     return enc(agentId === "jarvis" ? (jarvisBotId || "jarvis") : agentId);
   }
 
