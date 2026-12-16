@@ -817,7 +817,10 @@ def start_listener(
         )
         _LISTENER_THREAD = thread
         thread.start()
-        return True
+    from ..avatar_state_adapters import notify_listening_started
+
+    notify_listening_started("jarvis")
+    return True
 
 
 def stop_listener() -> bool:
@@ -830,6 +833,9 @@ def stop_listener() -> bool:
         return False
     _LISTENER_STOP.set()
     thread.join(timeout=2.0)
+    from ..avatar_state_adapters import notify_listening_ended
+
+    notify_listening_ended("jarvis")
     return True
 
 

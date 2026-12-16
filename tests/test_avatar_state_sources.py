@@ -146,3 +146,31 @@ def test_multi_employee_concurrent_isolation():
     a.resume()
     assert _state("emp-a") is AvatarState.IDLE
     assert _state("emp-b") is AvatarState.OFFLINE
+
+
+def test_governance_and_ops_pause_resume(tmp_path):
+    from src.ai.governance_control import GovernanceControl
+    from src.ai.ops_console import OpsStateStore, control_bot
+
+    ctl = GovernanceControl(tmp_path / "gov.json", audit_fn=lambda *a, **k: None)
+    ctl.pause(scope="bot", target="bot-gov", actor="owner")
+    assert _state("bot-gov") is AvatarState.PAUSED
+    ctl.resume(scope="bot", target="bot-gov", actor="owner", owner=True)
+    assert _state("bot-gov") is AvatarState.IDLE
+
+    store = OpsStateStore(tmp_path / "ops.json")
+    control_bot("bot-ops", "pause", store=store, pumps={})
+    assert _state("bot-ops") is AvatarState.PAUSED
+    control_bot("bot-ops", "resume", store=store, pumps={})
+    assert _state("bot-ops") is AvatarState.IDLE
+
+
+def test_wake_listener_real_entry():
+    from src.voice import wake
+
+    assert wake.start_listener(audio_source=iter([])) is True
+    try:
+        assert _state("jarvis") is AvatarState.LISTENING
+    finally:
+        assert wake.stop_listener() is True
+    assert _state("jarvis") is AvatarState.IDLE
