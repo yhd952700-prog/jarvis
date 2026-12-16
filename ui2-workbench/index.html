@@ -812,6 +812,7 @@ function curName(){return sel==="jarvis"?"JARVIS":(emp(sel)?emp(sel).name:"JARVI
 const KIND={task:["任务开始","kind-task"],tool:["工具运行","kind-tool"],progress:["进度更新","kind-progress"],approval:["审批请求","kind-approval"],error:["异常","kind-error"],result:["完成结果","kind-result"],file:["文件与交付成果","kind-file"]};
 function msgsHTML(e){const msgs=state.chats[sel]||[];
  return (LIVE?liveApprovalCardsHTML():"")+msgs.map((m,i)=>{if(m.kind&&KIND[m.kind]){const[k,cls]=KIND[m.kind];
+   if(["tool","progress","task"].includes(m.kind))return `<details class="kindcard kind-fold ${cls}"><summary><span class="kk">${k}</span><time>${m.time}</time></summary><div class="fold-body">${esc(m.text)}</div></details>`;
    return `<div class="kindcard ${cls}"><div class="kk">${k}</div>${esc(m.text)}${m.kind==="approval"&&!m.decided?`<div class="acts"><button class="ok" onclick="decideApproval(${i},true)">批准</button><button class="no" onclick="decideApproval(${i},false)">拒绝</button></div>`:m.decided?`<div style="margin-top:var(--sp-1);color:var(--ink2)">${m.decided}</div>`:""}<time>${m.time}</time></div>`}
   const prev=msgs[i-1],next=msgs[i+1];
   const cont=!!(prev&&!prev.kind&&prev.from===m.from);
@@ -2587,6 +2588,58 @@ var e0=curEmp();if(e0)fetchConsole(e0,false);
   el.addEventListener('touchstart',function(e){if(!blank(e.target))return;var t=e.touches[0];sx=t.clientX;sy=t.clientY;timer=setTimeout(function(){show(sx,sy)},550)},{passive:true});
   ['touchend','touchcancel'].forEach(function(ev){el.addEventListener(ev,function(){clearTimeout(timer)},{passive:true})});
   el.addEventListener('touchmove',function(e){var t=e.touches[0];if(Math.abs(t.clientX-sx)>10||Math.abs(t.clientY-sy)>10)clearTimeout(timer)},{passive:true});
+ });
+})();
+</script>
+
+<style>
+/* chat polish: slim head, bubbles, composer row */
+.chat-top{padding:6px var(--sp-5);min-height:44px}
+.pill{gap:8px;min-width:0}.pill .face{width:30px;height:30px;border-radius:9px}
+.pill>div{display:flex;align-items:baseline;gap:8px;min-width:0}
+.pill b{font-size:15px;white-space:nowrap}
+.pill span{display:inline;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ph-chat-top{padding:6px 12px;min-height:44px}.ph-chat-top .face{width:30px;height:30px}
+.ph-chat-top>div{display:flex;align-items:baseline;gap:8px;min-width:0}
+#phChatState{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.msg{max-width:78%}.msg .bub{border-radius:18px 18px 18px 6px;white-space:pre-wrap;word-break:break-word}
+.msg.me .bub{border-radius:18px 18px 6px 18px}
+.msg time{font-size:11px;opacity:.75}
+.msg.me time{text-align:right}
+.kind-fold{padding:8px 14px}
+.kind-fold summary{display:flex;align-items:center;gap:8px;cursor:pointer;list-style:none}
+.kind-fold summary::-webkit-details-marker{display:none}
+.kind-fold summary::after{content:"▸";margin-left:auto;color:var(--ink3);font-size:12px}
+.kind-fold[open] summary::after{content:"▾"}
+.kind-fold .kk{margin:0}.kind-fold time{margin:0}
+.kind-fold .fold-body{margin-top:6px;color:var(--ink2);white-space:pre-wrap;word-break:break-word}
+.comp-in{gap:6px;padding:6px 8px}
+.comp-btn{flex:0 0 auto;height:40px;min-width:40px;border:0;border-radius:999px;background:var(--bg);color:var(--ink2);cursor:pointer;display:grid;place-items:center;font-size:13px;padding:0 10px}
+.comp-btn svg{width:18px;height:18px}
+.comp-btn.on{background:var(--amber);color:var(--on-accent)}
+.comp-btn.rec{background:#c0392b;color:#fff}
+@media(max-width:760px){.msg{max-width:88%}.comp-btn{height:40px;min-width:36px}.task-btn{padding:0 6px;font-size:12px}.composer{padding:8px 10px}.comp-in{max-width:100%}.comp-in input{min-width:0}.attach-btn{width:36px;height:36px}.send{width:38px;height:38px;flex:none}}
+</style>
+<script>
+(function(){
+ document.querySelectorAll('.comp-in').forEach(function(box){
+  if(box.querySelector('.task-btn'))return;
+  var send=box.querySelector('.send'),input=box.querySelector('input');
+  var task=document.createElement('button');task.type='button';task.className='comp-btn task-btn';task.textContent='派任务';task.title='派任务给当前员工';
+  task.onclick=function(){if(!input.value.startsWith('【派任务】'))input.value='【派任务】'+input.value;input.focus()};
+  var voice=document.createElement('button');voice.type='button';voice.className='comp-btn voice-btn';voice.setAttribute('aria-label','语音输入');voice.title='语音输入';
+  voice.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
+  voice.onclick=function(){
+   var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+   if(!SR){if(window.toast)toast('当前浏览器不支持语音输入，请打字发送');return}
+   var r=new SR();r.lang='zh-CN';r.interimResults=false;
+   voice.classList.add('rec');
+   r.onresult=function(e){input.value+=e.results[0][0].transcript;input.focus()};
+   r.onerror=function(){if(window.toast)toast('语音识别失败，请重试或打字')};
+   r.onend=function(){voice.classList.remove('rec')};
+   r.start();
+  };
+  box.insertBefore(task,send);box.insertBefore(voice,send);
  });
 })();
 </script>
