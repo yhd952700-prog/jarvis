@@ -45,7 +45,7 @@ button{cursor:pointer;border:0;background:none;color:inherit;font:inherit}
 .brand img{width:34px;height:34px;border-radius:var(--rd-12);object-fit:cover}
 .side-top .sp{flex:1}
 .menu-pop{position:fixed;left:14px;top:62px;width:236px;background:var(--raised);border-radius:var(--rd-16);box-shadow:var(--shadow-float);padding:var(--sp-2);z-index:58;display:none}
-.menu-pop.on{display:block;animation:pop var(--dur) var(--ease-out)}
+.menu-pop.on{display:block;animation:pop var(--dur) var(--ease-out);box-shadow:var(--shadow-float),0 0 0 100vmax rgba(30,25,18,.28)}
 @keyframes pop{from{opacity:0;transform:translateY(-5px)}to{opacity:1;transform:none}}
 .menu-pop .mp-h{display:flex;align-items:center;gap:var(--sp-2);padding:var(--sp-1) var(--sp-2);border-bottom:1px solid var(--line);margin-bottom:var(--sp-2)}
 .menu-pop .mp-h img{width:36px;height:36px;border-radius:var(--rd-12);object-fit:cover}
@@ -381,20 +381,41 @@ body.doc-hidden .stage-emp .face{animation-play-state:paused}
 .app.roster-off .side-top{flex-direction:column;padding:var(--sp-3) 0}.app.roster-off .bot{justify-content:center;padding:var(--sp-2) 0}
 .app.roster-off~.floatbar{display:none}
 .ph-emp-head{display:flex;align-items:center;padding:var(--sp-2) var(--sp-4)}.ph-emp-head h2{flex:1;font-size:var(--fs-17)}
+/* 左栏干净化:建公司/+Bot/搜索图标并排,搜索点开展开,底部账号区 */
+.company-bar{padding:var(--sp-3) var(--sp-3) var(--sp-2);gap:6px}.company-bar select{min-width:72px;flex:1 1 72px;padding:0 4px;font-size:12px}.company-bar .chip{padding:6px 7px;font-size:12px;flex:none;white-space:nowrap}.bar-search{width:34px;height:34px;border:1px solid var(--line);border-radius:50%;display:grid;place-items:center;color:var(--ink2);flex:none;background:var(--panel)}.bar-search svg{width:17px;height:17px}.bar-search.on{background:var(--surface-selected);color:var(--amber)}
+.searchwrap{display:none}.searchwrap.on{display:block}.searchwrap .search{margin-top:var(--sp-2);margin-bottom:0}
+.side-acct{display:flex;align-items:center;gap:var(--sp-2);padding:var(--sp-3) var(--sp-4);border-top:1px solid var(--line);font-size:var(--fs-13);color:var(--ink2);flex:none}
+.ph-company{align-items:center}.ph-company{gap:6px}.ph-company select{min-width:64px;flex:1 1 64px;padding:0 6px}.ph-company .chip{padding:6px 8px;flex:none;white-space:nowrap}.ph-company .bar-search{width:44px;height:44px}.ph-searchwrap .search{margin:0 var(--sp-4)}
+.app.roster-off .searchwrap{display:none}
+/* 左栏底部JARVIS品牌区:吉祥物+品牌点击展开菜单,顶部只留公司切换行 */
+.company-bar{padding-top:var(--sp-4)}
+.side-brand-wrap{padding:var(--sp-2) var(--sp-3);gap:2px}
+.side-brand{display:flex;align-items:center;gap:var(--sp-2);flex:1;min-width:0;text-align:left;padding:var(--sp-1) var(--sp-2);border-radius:var(--rd-12)}
+.side-brand:hover{background:var(--paper)}
+.side-brand img{width:36px;height:36px;border-radius:var(--rd-12);object-fit:cover;flex:none}
+.side-brand .sb-tx{display:flex;flex-direction:column;min-width:0}
+.side-brand b{font-size:var(--fs-15);letter-spacing:.14em;color:var(--ink);line-height:1.25}
+.side-brand small{font-size:var(--fs-11);color:var(--ink3);white-space:nowrap}
+.side-brand .sb-chev{width:16px;height:16px;color:var(--ink3);flex:none;margin-left:auto}
+.roster-toggle svg{transition:transform var(--dur) var(--ease-out)}
+.app.roster-off .side-acct{display:flex;justify-content:center;padding:var(--sp-2) 0}
+.app.roster-off .side-brand{flex:none;padding:var(--sp-1)}
+.app.roster-off .side-brand .sb-tx,.app.roster-off .side-brand .sb-chev{display:none}
+.app.roster-off .roster-toggle svg{transform:rotate(180deg)}
+.menu-pop{top:auto;bottom:84px}
+.menu-pop.on{animation:pop-up var(--dur) var(--ease-out)}
+@keyframes pop-up{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
+.menu-foot img{width:32px;height:32px;border-radius:50%;object-fit:cover;flex:none}
+.ph-company{padding-top:var(--sp-4)}
 </style></head><body>
 <div id="liveBanner" role="status"><span class="dot2"></span><span id="liveBannerText"></span><button id="liveRetry" style="display:none" onclick="liveBoot()">重试连接</button></div>
 <div class="app">
   <aside class="side" id="side">
-    <div class="side-top">
-      <button class="iconbtn" id="menuBtn" onclick="toggleMenu()" aria-label="打开菜单" aria-haspopup="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
-      <div class="brand"><img data-egg alt="贾维斯">JARVIS</div><div class="sp"></div>
-      <button class="iconbtn" onclick="toggleRoster()" aria-label="折叠或展开员工列表" title="折叠员工列表"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="m14 6-6 6 6 6"/></svg></button>
-    </div>
-    <div class="company-bar"><select id="companySel" aria-label="当前公司 Space" onchange="switchCompany(this.value)"></select><button class="chip" id="newCompanyBtn" onclick="openCreateCompany()">＋ 建公司</button></div>
-    <div class="side-h"><div class="side-emp-head"><h1>AI 员工</h1><button class="plusbtn" id="sideCreateBtn" onclick="openCreate()" aria-label="创建员工" title="创建员工">＋</button></div><p id="sideSub"></p></div>
-    <label class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="q" placeholder="搜索员工"></label>
+    <div class="company-bar"><select id="companySel" aria-label="当前公司 Space" onchange="switchCompany(this.value)"></select><button class="chip" id="newCompanyBtn" onclick="openCreateCompany()">＋ 建公司</button><button class="chip" id="sideCreateBtn" onclick="openCreate()" aria-label="创建员工" title="创建员工">＋ Bot</button><button class="bar-search" id="deskSearchBtn" onclick="toggleSearch('desk')" aria-label="搜索员工" title="搜索员工"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button></div>
+    <div class="searchwrap" id="deskSearchWrap"><label class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="q" placeholder="搜索员工"></label></div>
+    <div class="side-h"><h1>AI 员工</h1></div>
     <div class="roster" id="roster"></div>
-    <nav class="side-foot" aria-label="工作台功能"><button onclick="show('space')">公司空间</button><button onclick="show('org')">组织架构</button><button onclick="show('usage')">用量与预算</button><button onclick="show('models')">连接模型</button></nav>
+    <div class="side-acct side-brand-wrap"><button class="side-brand" id="menuBtn" onclick="toggleMenu()" aria-label="打开菜单" aria-haspopup="true" title="菜单"><img data-egg alt="贾维斯吉祥物"><span class="sb-tx"><b>JARVIS</b><small>AI 员工工作台</small></span><svg class="sb-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="m6 14 6-6 6 6"/></svg></button><button class="iconbtn roster-toggle" onclick="toggleRoster()" aria-label="折叠或展开员工列表" title="折叠员工列表"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="m14 6-6 6 6 6"/></svg></button></div>
   </aside>
 
   <main class="view on" id="view-chat">
@@ -422,15 +443,16 @@ body.doc-hidden .stage-emp .face{animation-play-state:paused}
 <div class="menu-pop" id="menuPop" role="menu">
   <div class="mp-h"><img data-egg alt="贾维斯"><div><b>JARVIS</b><span>AI 员工工作台</span></div></div>
   <nav class="nav" id="nav"></nav>
-  <div class="menu-foot"><span class="meAv">H</span>Hughes · 管理员</div>
+  <div class="menu-foot"><img data-egg alt="贾维斯吉祥物">JARVIS · AI 员工工作台</div>
 </div>
 
 <div class="phone" id="phone">
   <section class="ph-view on" id="ph-chat">
-    <div class="ph-h"><button class="iconbtn" onclick="toggleDrawer(true)" aria-label="打开菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><img data-egg alt=""><div><h1>贾维斯</h1><p id="phSub"></p></div></div>
-    <div class="ph-company"><select id="phCompanySel" aria-label="当前公司" onchange="switchCompany(this.value)"></select><button class="chip" onclick="openCreateCompany()">＋ 建公司</button></div>
-    <div class="ph-emp-head"><h2>AI 员工</h2><button class="plusbtn" id="phCreateBtn" onclick="openCreate()" aria-label="创建员工">＋</button></div>
+    <div class="ph-company"><select id="phCompanySel" aria-label="当前公司" onchange="switchCompany(this.value)"></select><button class="chip" onclick="openCreateCompany()">＋ 建公司</button><button class="chip" id="phCreateBtn" onclick="openCreate()" aria-label="创建员工">＋ Bot</button><button class="bar-search" id="phSearchBtn" onclick="toggleSearch('ph')" aria-label="搜索员工"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button></div>
+    <div class="searchwrap ph-searchwrap" id="phSearchWrap"><label class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="phQ" placeholder="搜索员工"></label></div>
+    <div class="ph-emp-head"><h2>AI 员工</h2></div>
     <div class="ph-list" id="phList"></div>
+    <div class="side-acct side-brand-wrap"><button class="side-brand" id="phBrandBtn" onclick="toggleDrawer(true)" aria-label="打开菜单" aria-haspopup="true" title="菜单"><img data-egg alt="贾维斯吉祥物"><span class="sb-tx"><b>JARVIS</b><small>AI 员工工作台</small></span><svg class="sb-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="m6 14 6-6 6 6"/></svg></button></div>
   </section>
   <section class="ph-view" id="ph-detail">
     <div class="ph-chat-top"><button class="ph-back" onclick="phShow('chat')" aria-label="返回">‹</button>
@@ -451,7 +473,7 @@ body.doc-hidden .stage-emp .face{animation-play-state:paused}
     <div class="mp-h"><img data-egg alt="贾维斯"><div><b>JARVIS</b><span>AI 员工工作台</span></div><div style="flex:1"></div>
     <button class="iconbtn" onclick="toggleDrawer(false)" aria-label="关闭菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
     <nav class="nav" id="phNav"></nav>
-    <div class="menu-foot"><span class="meAv">H</span>Hughes · 管理员</div>
+    <div class="menu-foot"><img data-egg alt="贾维斯吉祥物">JARVIS · AI 员工工作台</div>
   </aside>
 </div>
 
@@ -536,9 +558,10 @@ function emp(id){return state.employees.find(e=>e.id===id)}
 function curCompany(){return state.companies.find(c=>c.companyId===state.curCompanyId)||null}
 function visibleEmployees(){const c=curCompany();if(!c)return state.employees;
  return state.employees.filter(e=>e.spaceId===c.spaceId||e.companyId===c.companyId)}
-function companyOptionsHTML(){return `<option value="" ${!state.curCompanyId?"selected":""}>全部员工</option>`+
- state.companies.map(c=>`<option value="${esc(c.companyId)}" ${c.companyId===state.curCompanyId?"selected":""}>${esc(c.name)}</option>`).join("")}
-function renderCompanyBar(){for(const id of["#companySel","#phCompanySel"]){const el=$(id);if(el)el.innerHTML=companyOptionsHTML()}}
+function companyOptionsHTML(){if(!state.companies.length)return `<option value="" selected>未建公司</option>`;
+ return state.companies.map(c=>`<option value="${esc(c.companyId)}" ${c.companyId===state.curCompanyId?"selected":""}>${esc(c.name)}</option>`).join("")}
+function renderCompanyBar(){if(state.companies.length&&!curCompany())state.curCompanyId=state.companies[0].companyId;
+ for(const id of["#companySel","#phCompanySel"]){const el=$(id);if(el)el.innerHTML=companyOptionsHTML()}}
 async function switchCompany(companyId){state.curCompanyId=companyId||"";
  if(LIVE){try{const c=curCompany();const r=await JarvisAdapter.listEmployees(c?c.spaceId:undefined);
    state.employees=r.employees;state.archived=r.archived||[];
@@ -663,7 +686,7 @@ function updateRigStates(wrap,list){const rec=rigRec;if(!rec||rec.wrapId!==wrap.
   }else if(ch.activity==="collaborating"){
    ch.activity=null;delete btn.dataset.collab;
    rec.stage.walkTo(e.id,ch.homeX)}})}
-function renderSpace(){const c=curCompany();const t=$("#spaceTitle");if(t)t.textContent=c?c.name+" · 公司空间":"公司空间（全部员工）";
+function renderSpace(){const c=curCompany();const t=$("#spaceTitle");if(t)t.textContent=c?c.name+" · 公司空间":"公司空间";
  const mobile=document.body.classList.contains("mobile");
  const wrap=$(mobile?"#phSpaceWrap":"#spaceWrap");
  const other=$(mobile?"#spaceWrap":"#phSpaceWrap");
@@ -731,8 +754,11 @@ function avHTML(e){if(!e)return `<span class="av"><span class="face jarvis-face"
  const st=statusOf(e);return `<span class="av"><span class="face">${avatarIMG(e)}</span><span class="dot" style="background:${STATES[st].c}"></span></span>`}
 function lastPv(id){const c=state.chats[id]||[];return c.length?c[c.length-1].text:"还没有聊过，打个招呼吧"}
 const TEMPLATES=[["市场研究员","负责市场调研与竞品跟踪"],["软件工程师","负责 JARVIS 开发与维护"],["财务分析","负责预算和成本监控"],["销售员工","负责寻找海外买家、准备开发信"],["项目经理","负责监督其他 AI 员工的任务"]];
-function emptyHTML(){return `<div class="side-empty"><h3>还没有 AI 员工</h3><p>创建你的第一位 AI 员工，开始组建团队</p><button class="btn-p" onclick="openCreate()">创建第一位员工</button></div>`}
-function rosterHTML(){const q=($("#q")?$("#q").value:"").trim();let h="";
+function emptyHTML(){return ''}
+function toggleSearch(which){const wrap=$(which==="ph"?"#phSearchWrap":"#deskSearchWrap"),btn=$(which==="ph"?"#phSearchBtn":"#deskSearchBtn"),inp=$(which==="ph"?"#phQ":"#q");
+ const on=wrap.classList.toggle("on");btn.classList.toggle("on",on);
+ if(on)inp.focus();else if(inp.value){inp.value="";const o=$(which==="ph"?"#q":"#phQ");if(o)o.value="";const h=rosterHTML();$("#roster").innerHTML=h;$("#phList").innerHTML=h;mountListRig()}}
+function rosterHTML(){const q=((($("#q")&&$("#q").value)||($("#phQ")&&$("#phQ").value)||"")).trim();let h="";
  if(!q||"贾维斯总管".includes(q))h+=`<div class="sec">系统</div><button class="bot sys-bot ${sel==="jarvis"?"sel":""}" onclick="pick('jarvis')">${avHTML(null)}
   <span class="tx"><span class="nm"><b>贾维斯</b><span>总管</span><span class="tagchip">系统入口</span></span><span class="pv" style="display:block">总管 · 系统入口</span></span></button>`;
  const list=visibleEmployees().filter(e=>!q||(e.name+e.role+e.dept).includes(q));
@@ -747,7 +773,7 @@ let _saveT=null;function saveSoon(){if(LIVE)return;clearTimeout(_saveT);_saveT=s
 window.addEventListener("beforeunload",()=>{if(_saveT){clearTimeout(_saveT);save()}});
 function _sec(fn){try{fn()}catch(e){console.error("[render]",e)}}
 function renderAll(){
- const n=visibleEmployees().length;renderCompanyBar();
+ renderCompanyBar();const n=visibleEmployees().length;
  /* 双 roster 同源同渲:只渲当前模式会让另一侧停留在 live 加载前的
     「还没有员工」空态(手机首载时桌面 #roster、桌面首载时手机 #phList),
     切换/抽屉读到 stale 文本。两份名单与副标题每次都从同一 state 重渲。 */
@@ -755,9 +781,8 @@ function renderAll(){
  _sec(()=>{$("#phList").innerHTML=_rh});
  _sec(()=>{$("#roster").innerHTML=_rh});
  _sec(mountListRig);
- $("#phSub").textContent=n?`你的团队 · ${n} 位员工`:"还没有员工";
- $("#sideSub").innerHTML=n?`当前公司 Space · ${n} 位员工`:"当前公司 Space 还没有员工";
- for(const id of["#sideCreateBtn","#phCreateBtn"]){const b=$(id);if(b)b.style.display=n?"":"none"}
+ const _phSub=$("#phSub");if(_phSub)_phSub.textContent=n?`你的团队 · ${n} 位员工`:"还没有员工";
+ for(const id of["#sideCreateBtn","#phCreateBtn"]){const b=$(id);if(b)b.style.display=""}
  if(document.body.classList.contains("mobile")){
   _sec(renderPhone);
  }else{
@@ -861,7 +886,7 @@ function send(){const inp=$("#input"),t=inp.value.trim();if(!t&&!(window.__pendi
 function sendMobile(){const inp=$("#phInput"),t=inp.value.trim();if(!t&&!(window.__pendingAttach||[]).length)return;inp.value="";sendCore(consumeAttach(t||"（发送附件）"))}
 $("#input").addEventListener("keydown",e=>{if(e.key==="Enter")send()});
 $("#phInput").addEventListener("keydown",e=>{if(e.key==="Enter")sendMobile()});
-$("#q").addEventListener("input",()=>{const h=rosterHTML();$("#roster").innerHTML=h;$("#phList").innerHTML=h;mountListRig()});
+for(const _sid of["#q","#phQ"]){const _si=$(_sid);if(_si)_si.addEventListener("input",()=>{const o=$(_sid==="#q"?"#phQ":"#q");if(o)o.value=_si.value;const h=rosterHTML();$("#roster").innerHTML=h;$("#phList").innerHTML=h;mountListRig()})}
 const NAV=[["chat","聊天",'<path d="M21 12a8 8 0 0 1-8 8H4l2-3a8 8 0 1 1 15-5z"/>'],
 ["space","公司空间",'<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>'],
 ["org","组织架构",'<circle cx="12" cy="5" r="2.6"/><circle cx="5" cy="19" r="2.6"/><circle cx="19" cy="19" r="2.6"/><path d="M12 8v4m0 0-6 4m6-4 6 4"/>'],
@@ -1121,7 +1146,7 @@ function draftForm(title,sub,btn,fn,isCreate){const d=draft;
  <details class="adv-group" open><summary>1 身份组织</summary>
  <label>岗位</label><input id="fRole" value="${esc(d.role||"")}">
  <label>岗位说明（可选）</label><input id="fPosition" value="${esc(cfg.identity.position||"")}" placeholder="例如：负责东南亚市场调研">
- <label>归属公司 Space（默认当前公司，不误选其他公司）</label><select id="fCompany"><option value="" ${!d.companyId?"selected":""}>未归属（全部员工中可见）</option>${state.companies.map(c=>`<option value="${esc(c.companyId)}" ${c.companyId===d.companyId?"selected":""}>${esc(c.name)}${c.companyId===state.curCompanyId?"（当前）":""}</option>`).join("")}</select>
+ <label>归属公司 Space（默认当前公司，不误选其他公司）</label><select id="fCompany"><option value="" ${!d.companyId?"selected":""}>未归属公司</option>${state.companies.map(c=>`<option value="${esc(c.companyId)}" ${c.companyId===d.companyId?"selected":""}>${esc(c.name)}${c.companyId===state.curCompanyId?"（当前）":""}</option>`).join("")}</select>
  <details class="adv"><summary>部门（可选，折叠）</summary>
  <label>所属部门（自己填写，填新名即创建新部门）</label><input id="fDept" list="deptList" value="${esc(d.dept||"")}" placeholder="例如：增长 / 财务 / 你新建的部门" oninput="draft.deptManual=true"><datalist id="deptList">${[...new Set(["增长","产品与技术","财务","管理层","运营","未分部门",...state.employees.map(e=>e.dept).filter(Boolean)])].map(x=>`<option value="${esc(x)}">`).join("")}</datalist><div class="field-hint">可从已有部门里选，也可以直接打字新建部门；部门共享记忆须先有部门。</div></details>
  <label>汇报对象 Parent（只列同 Space 员工）</label><select id="fBoss">${bosses.map(b=>`<option value="${b[0]}" ${b[0]===(d.parentAgentId||JARVIS_ID)?"selected":""}>${esc(b[1])}</option>`).join("")}</select>
