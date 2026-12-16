@@ -1450,15 +1450,13 @@ function draftForm(title,sub,btn,fn,isCreate){const d=draft;
  <label><input type="checkbox" id="fMemCompany" ${cfg.model_memory.memory.company_knowledge?"checked":""}> 空间共享知识</label></div>
  <div class="mh-note">部门共享须有部门，空间知识须归属空间，否则后端拒绝保存，不假装已共享。</div>
  </details>
- <details class="adv-group"><summary>3 Skills 与工具</summary>
- <details class="adv"><summary>全部默认可用（含连接应用）</summary>
- <input type="hidden" id="fSkills" value="${esc((()=>{const off=[...new Set([...(cfg.skills_tools.disabled_skills||[]),...skillsDisabled(d.skills)])];return off.length?'全部可用（已关闭：'+off.join('、')+'）':'全部可用'})())}"><label>Skills（点一下关闭个别）</label><div class="skill-chips">${ALL_SKILLS.map(sk=>`<button type="button" aria-pressed="${(cfg.skills_tools.disabled_skills||[]).includes(sk)||skillsDisabled(d.skills).includes(sk)?"false":"true"}" onclick="toggleSkill(this,'${sk}')">${sk}</button>`).join("")}</div>
+ <details class="adv-group"><summary>3 Skills 与工具（全部默认可用）</summary>
+ <input type="hidden" id="fSkills" value="${esc((()=>{const off=[...new Set([...(cfg.skills_tools.disabled_skills||[]),...skillsDisabled(d.skills)])];return off.length?'全部可用（已关闭：'+off.join('、')+'）':'全部可用'})())}"><div class="skill-chips">${ALL_SKILLS.map(sk=>`<button type="button" aria-pressed="${(cfg.skills_tools.disabled_skills||[]).includes(sk)||skillsDisabled(d.skills).includes(sk)?"false":"true"}" onclick="toggleSkill(this,'${sk}')">${sk}</button>`).join("")}</div>
  <div class="field-hint"><label><input type="checkbox" id="fPlugins" ${cfg.skills_tools.plugins_enabled?"checked":""}> Plugins</label>
  <label><input type="checkbox" id="fMcp" ${cfg.skills_tools.mcp_enabled?"checked":""}> MCP</label>
  ${[["browser","浏览器"],["computer","电脑"],["terminal","终端"],["files","文件"]].map(o=>`<label><input type="checkbox" class="fToolCat" value="${o[0]}" ${cfg.skills_tools.tool_categories[o[0]]?"checked":""}> ${o[1]}</label>`).join("")}</div>
  <label>连接应用（默认全开，取消勾选关闭个别）</label><div id="fAppsBox">${connectedAppsHTML(cfg.skills_tools.disabled_apps||[])}</div>
  <div class="mh-note">未连接的应用连接后才生效；真正执行仍以第 4 组权限中心 grants 为准。</div>
- </details>
  </details>
  <details class="adv-group"><summary>4 安全与审批</summary>
  <label>工具权限（粗模板，逐项在下方权限中心）</label><select id="fToolPerm">${["安全默认（只读与拟稿优先）","可执行本地工具，重要动作先批准","全部开放（当前环境实际支持的权限；保留边界仍需确认）"].map(p=>`<option ${p===(d.toolPerm||"安全默认（只读与拟稿优先）")?"selected":""}>${p}</option>`).join("")}</select>
