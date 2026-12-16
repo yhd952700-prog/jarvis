@@ -1502,6 +1502,15 @@ def _model_configured() -> bool:
 
         if any(m.get("enabled") for m in get_model_config_store().list_models()):
             return True
+        # W3：Model Hub 已设全局默认（工作台连接模型页）同样算已配置，
+        # 否则连完模型横幅仍提示「尚未连接模型」。
+        try:
+            from .model_hub_api import get_service
+
+            if get_service().get_global_default().get("model_pk"):
+                return True
+        except Exception:  # noqa: BLE001 - Model Hub 探测失败不阻塞
+            pass
         # env 已配好真实模型（迁移被跳过/失败时记录可能还没生成）：
         # 实际能真聊就不提示连模型（验收 D1）。
         return env_model_configured()

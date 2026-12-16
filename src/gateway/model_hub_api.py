@@ -283,6 +283,14 @@ def discover(provider_id: str, persist: bool = True) -> Dict[str, Any]:
         protocol=provider["protocol"], base_url=provider["base_url"] or "",
         api_key=_credential_for(svc, provider),
         provider_type=provider["adapter_type"])
+    # W3: 发现是带凭证的真实请求，成功即已连接（此前卡片在发现成功
+    # 后仍显示「未连接」，与事实不符）；不支持发现不改状态。
+    if not provider["is_mock"] and provider["status"] != "disabled":
+        if result["error"] is None:
+            svc.set_provider_status(provider_id, "connected")
+        elif result.get("discovery_supported"):
+            svc.set_provider_status(provider_id, "failed",
+                                    error=result["error"])
     created = []
     if persist and result["error"] is None:
         source = ("subscription" if provider["auth_kind"] == "subscription_oauth"

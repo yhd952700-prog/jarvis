@@ -18,6 +18,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import os
 import re
 import secrets
 from dataclasses import dataclass, field
@@ -72,6 +73,27 @@ class TransportTimeout(TransportError):
 Transport = Callable[..., HttpResponse]
 
 
+def _env_proxy_for(url: str) -> Optional[str]:
+    """该 URL 按环境配置应走的代理（无则 None；回环目标永不走代理）。"""
+    try:
+        import urllib.request
+
+        parsed = urlparse(url or "")
+        host = (parsed.hostname or "").lower()
+        scheme = (parsed.scheme or "").lower()
+        if not host or host in ("localhost", "127.0.0.1", "::1"):
+            return None
+        proxies = urllib.request.getproxies()
+        proxy = proxies.get(scheme) or proxies.get(
+            "https" if scheme == "http" else "http"
+        )
+        if not proxy or urllib.request.proxy_bypass_environment(host):
+            return None
+        return proxy
+    except Exception:  # noqa: BLE001 - 代理判断异常按直连处理
+        return None
+
+
 def default_transport(
     method: str,
     url: str,
@@ -81,14 +103,38 @@ def default_transport(
     data: Optional[Dict[str, str]] = None,
     timeout: float = 10.0,
 ) -> HttpResponse:
-    """真实 HTTP：httpx 优先，urllib 回退；不跟随重定向（防 SSRF 跳转）。"""
+    """真实 HTTP：httpx 优先，urllib 回退；不跟随重定向（防 SSRF 跳转）。
+
+    出站代理：按环境代理配置（HTTP_PROXY/HTTPS_PROXY/NO_PROXY，与
+    ``net_guard.request_uses_proxy`` 同口径）显式挂载——许多部署环境
+    只允许经代理出站，``trust_env=False`` 直连会全部 network_error
+    （W3 真联调实测）。代理地址只进 httpx 挂载，绝不进日志/异常；
+    目标 SSRF 校验在调用方（discovery）发请求前已完成，回环目标
+    不走代理。
+    """
+    proxy = _env_proxy_for(url)
     try:
         import httpx
     except ImportError:
         httpx = None  # type: ignore[assignment]
     if httpx is not None:
+        # trust_env=False 会连 SSL_CERT_FILE 一起忽略：企业/代理环境
+        # 自定义 CA 时证书校验必失败（W3 真联调实测）。显式按
+        # SSL_CERT_FILE 建上下文，其余仍不读环境。
+        verify: Any = True
+        ca_file = (os.environ.get("SSL_CERT_FILE") or "").strip()
+        if ca_file and os.path.isfile(ca_file):
+            import ssl
+
+            verify = ssl.create_default_context(cafile=ca_file)
         try:
-            with httpx.Client(timeout=timeout, follow_redirects=False, trust_env=False) as client:
+            with httpx.Client(
+                timeout=timeout,
+                follow_redirects=False,
+                trust_env=False,
+                proxy=proxy,
+                verify=verify,
+            ) as client:
                 resp = client.request(
                     method, url, headers=headers or {}, params=params, data=data
                 )

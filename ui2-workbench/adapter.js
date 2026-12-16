@@ -45,6 +45,9 @@
       } else if (body && body.message) {
         message = String(body.message);
       }
+      /* 网关 structured_error_body 把 code/message 摊到顶层 */
+      if (body && body.code) code = String(body.code);
+      if (body && body.message && typeof d !== "string") message = String(body.message);
     } catch (ignore) { /* 非 JSON 错误体：保留 HTTP 状态文案 */ }
     return err(code, message, status);
   }
@@ -147,6 +150,8 @@
       approval: "加载中（权限中心）",
       perm: "加载中（权限中心）",
       paused: paused,
+      archived: bot.archived === true || bot.archived === 1,
+      archivedAt: bot.archived_at ? String(bot.archived_at) : "",
       status: status,
       sessionId: "workbench-" + String(bot.id),
       prebuilt: bot.prebuilt === true,
@@ -171,19 +176,95 @@
     return "";
   }
 
-  /* ② 员工列表：GET /v1/workbench/bots → {bots,count}
-     预建贾维斯 Bot（prebuilt）不是员工：单独记 ID 供聊天会话用，不进列表。 */
+  /* ② 员工列表：GET /v1/workbench/bots?include_archived=true → {bots,count,archived_count}
+     预建贾维斯 Bot（prebuilt）不是员工：单独记 ID 供聊天会话用，不进列表。
+     W3：已归档员工单独分流（默认列表/组织图隐藏，组织页「已归档」区可恢复）。 */
   function listEmployees() {
-    return request("/v1/workbench/bots").then(function (data) {
+    return request("/v1/workbench/bots?include_archived=true").then(function (data) {
       var bots = (data && Array.isArray(data.bots)) ? data.bots : [];
-      var employees = [];
+      var employees = [], archived = [];
       bots.forEach(function (bot) {
         var e = mapBot(bot);
         if (!e) return;
         if (e.prebuilt) { jarvisBotId = e.id; return; }
-        employees.push(e);
+        if (e.archived) archived.push(e); else employees.push(e);
       });
-      return { employees: employees, jarvisBotId: jarvisBotId, count: employees.length };
+      return { employees: employees, archived: archived, jarvisBotId: jarvisBotId,
+               count: employees.length, archivedCount: archived.length };
+    });
+  }
+
+  /* W3 编辑资料真写：PATCH /v1/workbench/bots/{id}（名称/职责/部门/
+     头像/上级/记忆范围/备用模型，校验口径与创建一致）。
+     一句话职责落 idea（mapBot desc 读回同字段）；provider_id 创建后
+     不可改（表单只读），此处不发送。模型绑定走 Model Hub 绑定接口。 */
+  function updateEmployee(agentId, form) {
+    var scope = ["private", "department", "global"].indexOf(form.memoryScope) >= 0 ? form.memoryScope : "private";
+    var body = {
+      name: String(form.name || ""),
+      job: String(form.role || ""),
+      idea: String(form.desc || ""),
+      department: String(form.dept || ""),
+      avatar_id: form.avatar_id || null,
+      parent_agent_id: (form.parentAgentId && form.parentAgentId !== "jarvis") ? String(form.parentAgentId) : null,
+      memory_scope: scope,
+      fallback_model_id: extractModelId(form.backupModel)
+    };
+    return request("/v1/workbench/bots/" + enc(agentId), { method: "PATCH", body: body })
+      .then(function (data) {
+        var e = mapBot(data && data.bot);
+        if (!e) throw err("bad_response", "后端保存响应缺少员工记录");
+        return e;
+      });
+  }
+
+  /* W3 软归档/恢复真接口：归档须 confirm + 数据保留语义（后端校验），
+     聊天/记忆/绑定不删；恢复原样回列表。 */
+  function archiveEmployee(agentId) {
+    return request("/v1/workbench/bots/" + enc(agentId) + "/archive",
+      { method: "POST", body: { confirm: true, data_handling: "retain" } })
+      .then(function (data) {
+        var e = mapBot(data && data.bot);
+        if (!e) throw err("bad_response", "后端归档响应缺少员工记录");
+        return e;
+      });
+  }
+  function restoreEmployee(agentId) {
+    return request("/v1/workbench/bots/" + enc(agentId) + "/restore",
+      { method: "POST", body: {} }).then(function (data) {
+        var e = mapBot(data && data.bot);
+        if (!e) throw err("bad_response", "后端恢复响应缺少员工记录");
+        return e;
+      });
+  }
+
+  /* W3 用量真数据：GET /v1/usage/summary?days=30（账本汇总，费用未知
+     价记 null + unknown_models，绝不按 0 充数）。无调用时 calls=0，
+     页面诚实空态。 */
+  function loadUsage(days) {
+    return request("/v1/usage/summary?days=" + (Number(days) || 30)).then(function (d) {
+      d = d || {};
+      return {
+        days: d.days || null, scope: String(d.scope || ""),
+        calls: Number(d.calls || 0),
+        tokensIn: Number(d.tokens_in || 0), tokensOut: Number(d.tokens_out || 0),
+        totalTokens: Number(d.total_tokens || 0),
+        cost: (d.cost === null || d.cost === undefined) ? null : Number(d.cost),
+        costComplete: !!d.cost_complete,
+        unknownModels: Array.isArray(d.unknown_models) ? d.unknown_models.map(String) : [],
+        costMessage: String(d.cost_message || ""), budgetNote: String(d.budget_note || ""),
+        byModel: (Array.isArray(d.by_model) ? d.by_model : []).map(function (m) {
+          return { model: String(m.model || ""), calls: Number(m.calls || 0),
+                   tokensIn: Number(m.tokens_in || 0), tokensOut: Number(m.tokens_out || 0),
+                   cost: (m.cost === null || m.cost === undefined) ? null : Number(m.cost) };
+        }),
+        byBot: (Array.isArray(d.by_bot) ? d.by_bot : []).map(function (b) {
+          return { botId: String(b.bot_id || ""), calls: Number(b.calls || 0),
+                   totalTokens: Number(b.total_tokens || 0),
+                   cost: (b.cost === null || b.cost === undefined) ? null : Number(b.cost),
+                   models: Array.isArray(b.models) ? b.models.map(String) : [] };
+        })
+      };
     });
   }
 
@@ -702,6 +783,10 @@
     connect: connect,
     listEmployees: listEmployees,
     createEmployee: createEmployee,
+    updateEmployee: updateEmployee,
+    archiveEmployee: archiveEmployee,
+    restoreEmployee: restoreEmployee,
+    loadUsage: loadUsage,
     loadHistory: loadHistory,
     chatStream: chatStream,
     sessionIdFor: sessionIdFor,

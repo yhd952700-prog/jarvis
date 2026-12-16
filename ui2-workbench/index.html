@@ -347,11 +347,7 @@ body.mobile .perm-act{min-height:44px}
   </main>
 
   <main class="view" id="view-org"><div class="page"><h2>组织架构</h2><p class="sub">由你创建的员工与汇报关系自动生成。点任意员工直接进聊天。</p><div id="orgWrap"></div></div></main>
-  <main class="view" id="view-usage"><div class="page"><h2>用量与预算</h2><p class="sub">真实消耗只来自已连接模型的工作记录。</p>
-    <div class="empty-state"><img data-egg alt="贾维斯"><h3>还没有真实用量数据</h3><p>连接模型并开始工作后，这里显示真实消耗，不放假数字。</p><button class="btn-p" onclick="show('models')">去连接模型</button></div>
-    <div class="cards"><div class="card"><div class="k">你的 AI 员工</div><div class="big" id="usageCount">0 位</div><p>由你亲自创建</p></div>
-    <div class="card"><div class="k">本月已用</div><div class="big">—</div><p>未连接模型，无数据</p></div>
-    <div class="card"><div class="k">预算</div><div class="big">—</div><p>连接模型后设置</p></div></div></div></main>
+  <main class="view" id="view-usage"><div class="page"><h2>用量与预算</h2><p class="sub">真实消耗只来自已连接模型的工作记录。</p><div id="usageWrap"></div></div></main>
   <main class="view" id="view-models"><div class="page"><h2>连接模型</h2><p class="sub" id="modelsSub">Model Hub 原型面板（D 线规格）：可添加任意供应商与 Endpoint。当前为原型模拟——不发真实请求、不保存 API Key，测试结果不代表已连接；正式版由后端加密保存凭证并真实测试。</p>
     <div class="mh" id="models"></div></div></main>
 </div>
@@ -486,13 +482,12 @@ function renderAll(){
  const n=state.employees.length;
  $("#sideSub").innerHTML=n?`你创建了 ${n} 位员工`:"还没有员工";
  $("#phSub").textContent=n?`你的团队 · ${n} 位员工`:"还没有员工";
- $("#usageCount").textContent=n+" 位";
- renderChat();renderOrg();renderPhone();save();
+ renderChat();renderOrg();renderUsage();renderPhone();save();
 }
 function phShow(v){phView=v;toggleDrawer(false);document.querySelectorAll(".ph-view").forEach(x=>x.classList.toggle("on",x.id==="ph-"+v||(v==="chat"&&x.id==="ph-chat")));
- navHTML($("#phNav"),true);renderPhone();if(v==="models"&&LIVE)liveLoadModelHub()}
+ navHTML($("#phNav"),true);renderPhone();if(v==="usage"&&LIVE)liveLoadUsage();if(v==="models"&&LIVE)liveLoadModelHub()}
 function renderPhone(){const n=state.employees.length;
- $("#phUsage").innerHTML=`<div class="empty-state"><img src="${EGG}" alt="贾维斯"><h3>还没有真实用量数据</h3><p>连接模型并开始工作后，这里显示真实消耗，不放假数字。</p><button class="btn-p" onclick="phShow('models')">去连接模型</button></div><div class="cards" style="grid-template-columns:1fr"><div class="card"><div class="k">你的 AI 员工</div><div class="big">${n} 位</div><p>由你亲自创建</p></div><div class="card"><div class="k">本月已用</div><div class="big">—</div><p>未连接模型，无数据</p></div></div>`;
+ $("#phUsage").innerHTML=usageHTML(true);
  renderModels();
  $("#phOrgWrap").innerHTML=$("#orgWrap").innerHTML;
  const e=sel==="jarvis"?null:emp(sel);
@@ -552,7 +547,9 @@ function renderComp(e){$("#compPanel").innerHTML=`
  :`<div class="detail"><h4>团队</h4><div class="row"><span>你创建的员工</span><b>${state.employees.length} 位</b></div>
   <div class="row"><span>已归档</span><b>${state.archived.length} 位</b></div></div>`}`}
 function nodeHTML(e){return `<button class="node" onclick="pick('${e.id}')"><span class="face">${avatarIMG(e)}</span><span><b>${esc(e.name)}${e.paused?"（已暂停）":""}</b><span>${esc(e.role)} · ${esc(e.dept)} · ${STATES[statusOf(e)].n}</span></span></button>`}
-function renderOrg(){const w=$("#orgWrap");if(!state.employees.length){w.innerHTML=`<div class="empty-state"><img src="${EGG}" alt="贾维斯"><h3>组织里还只有贾维斯</h3><p>你创建员工并设置汇报关系后，这里自动生成组织图，不虚构成员。</p><button class="btn-p" onclick="openCreate()">＋ 创建第一位 AI 员工</button></div>`;return}
+function archivedHTML(){if(!state.archived.length)return "";
+ return `<div class="cards" style="margin:var(--sp-8) auto 0"><div class="card"><div class="k">已归档员工</div><div class="big">${state.archived.length} 位</div><p>归档只隐藏，聊天、记忆与模型绑定全部保留，可随时恢复。</p>${state.archived.map(e=>`<div class="row"><span>${esc(e.name)} · ${esc(e.role)} · ${esc(e.dept)}</span><button class="chip" onclick="restoreEmp('${e.id}')">恢复</button></div>`).join("")}</div></div>`}
+function renderOrg(){const w=$("#orgWrap");if(!state.employees.length){w.innerHTML=`<div class="empty-state"><img src="${EGG}" alt="贾维斯"><h3>组织里还只有贾维斯</h3><p>你创建员工并设置汇报关系后，这里自动生成组织图，不虚构成员。</p><button class="btn-p" onclick="openCreate()">＋ 创建第一位 AI 员工</button></div>`+archivedHTML();return}
  const roots=state.employees.filter(e=>!e.parentAgentId||e.parentAgentId===JARVIS_ID||!emp(e.parentAgentId));
  const kidsOf=id=>state.employees.filter(e=>e.parentAgentId===id);
  function tree(e){const k=kidsOf(e.id);return `<div class="kid">${nodeHTML(e)}${k.length?`<div class="kids">${k.map(tree).join("")}</div>`:""}</div>`}
@@ -560,7 +557,27 @@ function renderOrg(){const w=$("#orgWrap");if(!state.employees.length){w.innerHT
  <div class="kids">${roots.map(tree).join("")}</div></div>
  <div class="cards" style="margin:var(--sp-8) auto 0"><div class="card"><div class="k">你的员工</div><div class="big">${state.employees.length} 位</div><p>${[...new Set(state.employees.map(e=>e.dept))].join(" · ")}</p></div>
  <div class="card"><div class="k">已暂停</div><div class="big">${state.employees.filter(e=>e.paused).length} 位</div><p>暂停不删除资料与记录</p></div>
- <div class="card"><div class="k">已归档</div><div class="big">${state.archived.length} 位</div><p>归档员工不在列表与组织图中</p></div></div>`}
+ <div class="card"><div class="k">已归档</div><div class="big">${state.archived.length} 位</div><p>归档员工不在列表与组织图中</p></div></div>`+archivedHTML()}
+let liveUsage={loaded:false,loading:false,error:"",data:null};
+function fmtCost(c){return c===null||c===undefined?"未知价":"$"+Number(c).toFixed(4)}
+function usageHTML(mobile){const n=state.employees.length;const u=LIVE?liveUsage.data:null;
+ const cards=`<div class="cards"${mobile?' style="grid-template-columns:1fr"':""}><div class="card"><div class="k">你的 AI 员工</div><div class="big">${n} 位</div><p>由你亲自创建${state.archived.length?` · 已归档 ${state.archived.length} 位`:""}</p></div>
+ <div class="card"><div class="k">近 30 天调用</div><div class="big">${u?u.calls+" 次":"—"}</div><p>${u?`输入 ${u.tokensIn} · 输出 ${u.tokensOut} tokens`:(LIVE?"正在从后端加载真实用量…":"未连接模型，无数据")}</p></div>
+ <div class="card"><div class="k">近 30 天费用</div><div class="big">${u?fmtCost(u.cost):"—"}</div><p>${u?(u.costComplete?"按后端价格表汇总":esc(u.costMessage||"含未定价模型，费用不完整")):"连接模型并开始工作后显示"}</p></div></div>`;
+ if(!LIVE)return `<div class="empty-state"><img src="${EGG}" alt="贾维斯"><h3>还没有真实用量数据</h3><p>连接模型并开始工作后，这里显示真实消耗，不放假数字。</p><button class="btn-p" onclick="${mobile?"phShow('models')":"show('models')"}">去连接模型</button></div>`+cards;
+ if(liveUsage.error)return `<div class="empty-state"><img src="${EGG}" alt="贾维斯"><h3>用量加载失败</h3><p>${esc(liveUsage.error)}</p><button class="btn-p" onclick="liveLoadUsage(true)">重试</button></div>`+cards;
+ if(!u)return cards;
+ if(!u.calls)return `<div class="empty-state"><img src="${EGG}" alt="贾维斯"><h3>还没有真实用量数据</h3><p>后端账本近 30 天 0 次调用。连接模型并开始工作后，这里显示真实消耗，不放假数字。</p><button class="btn-p" onclick="${mobile?"phShow('models')":"show('models')"}">去连接模型</button></div>`+cards;
+ const nameOf=id=>{const e=emp(id)||state.archived.find(x=>x.id===id);return e?e.name:(id==="jarvis"?"贾维斯":id)};
+ const byModel=u.byModel.length?`<div class="card" style="margin-top:var(--sp-4)"><div class="k">按模型（近 30 天）</div>${u.byModel.map(m=>`<div class="row"><span>${esc(m.model)}</span><b>${m.calls} 次 · ${m.tokensIn+m.tokensOut} tokens · ${fmtCost(m.cost)}</b></div>`).join("")}</div>`:"";
+ const byBot=u.byBot.length?`<div class="card" style="margin-top:var(--sp-4)"><div class="k">按员工（近 30 天）</div>${u.byBot.map(b=>`<div class="row"><span>${esc(nameOf(b.botId))}</span><b>${b.calls} 次 · ${b.totalTokens} tokens · ${fmtCost(b.cost)}</b></div>`).join("")}</div>`:"";
+ return cards+byModel+byBot+(u.budgetNote?`<p class="sub" style="margin-top:var(--sp-3)">${esc(u.budgetNote)}</p>`:"")}
+function renderUsage(){const w=$("#usageWrap");if(w)w.innerHTML=usageHTML(false)}
+async function liveLoadUsage(force){if(!LIVE||liveUsage.loading||(liveUsage.loaded&&!force))return;
+ liveUsage.loading=true;
+ try{liveUsage.data=await JarvisAdapter.loadUsage(30);liveUsage.loaded=true;liveUsage.error=""}
+ catch(e){liveUsage.error=JarvisAdapter.errorText(e)}
+ liveUsage.loading=false;renderUsage();renderPhone()}
 function now(){const d=new Date();return String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0")}
 function sendCore(t){if(LIVE){liveSend(t);return}const agentId=sel;const e0=agentId==="jarvis"?null:emp(agentId);
  const sessionId=e0?e0.sessionId:"sess-jarvis";const requestId="req-"+uuid();
@@ -591,7 +608,7 @@ function toggleRoster(collapse){document.querySelector(".app").classList.toggle(
 function toggleDrawer(open){$("#phDrawer").classList.toggle("on",!!open);$("#phScrim").classList.toggle("on",!!open)}
 document.addEventListener("click",e=>{const m=$("#menuPop");if(m.classList.contains("on")&&!m.contains(e.target)&&!e.target.closest("#menuBtn")&&!e.target.closest("#floatBar"))toggleMenu(false)});
 document.addEventListener("keydown",e=>{if(e.key==="Escape"){toggleMenu(false);toggleDrawer(false)}});
-function show(v){view=v;toggleMenu(false);document.querySelectorAll(".view").forEach(x=>x.classList.toggle("on",x.id==="view-"+v));navHTML($("#nav"));navHTML($("#phNav"),true);if(v==="org")renderOrg();if(v==="models"&&LIVE)liveLoadModelHub()}
+function show(v){view=v;toggleMenu(false);document.querySelectorAll(".view").forEach(x=>x.classList.toggle("on",x.id==="view-"+v));navHTML($("#nav"));navHTML($("#phNav"),true);if(v==="org")renderOrg();if(v==="usage"){renderUsage();if(LIVE)liveLoadUsage()}if(v==="models"&&LIVE)liveLoadModelHub()}
 /* D 线 Model Hub 连接面板并入 UI8（原型模拟档）：
    连接状态机对齐 D 线规格 not_connected→testing→connected/failed（+disabled），
    但原型绝不置 connected：形状校验通过只置 simulated_prototype 并明示未真实连接。
@@ -726,7 +743,12 @@ function guessRole(t){const map=[["市场|调研|竞品","市场研究员","增�
    （订阅·ChatGPT / API Key·供应商名），分得清订阅还是 API。
    原型订阅项为示例，正式版读 Model Hub 真实已连接模型。 */
 function hasApiModels(){return LIVE?liveMH.models.length>0:(typeof providers!=="undefined"?providers:[]).some(x=>x.model_id)}
-function modelDisplay(v){if(!v)return "继承全局默认";return v}
+function modelDisplay(v){if(!v)return "继承全局默认";
+ /* W3: pk:<model_pk> 是 Model Hub 引用，显示真模型名不露内部 id */
+ if(typeof v==="string"&&v.indexOf("pk:")===0){const pk=v.slice(3);
+  const m=(typeof liveMH!=="undefined"&&liveMH.models||[]).find(x=>x.model_pk===pk);
+  return m?(m.display_name||m.upstream_model_id):"已绑定模型（加载中）"}
+ return v}
 function memScopeLabel(v){return {private:"私有（private）",department:"部门（department）",global:"全局（global）"}[v]||(v?String(v):(LIVE?"后端未提供":"私有（private，默认）"))}
 function providerIdLabel(e){return e.providerId?String(e.providerId):(LIVE?"后端未提供 / 未设置":"未设置（继承全局默认供应商）")}
 function concreteModelOptions(current,currentPk){
@@ -815,31 +837,41 @@ function confirmCreate(){const f=readForm();if(!f.name){toast("先给员工起�
  closeModal();sel=e.id;show("chat");if(document.body.classList.contains("mobile"))phShow("detail");renderAll();toast(`已创建员工「${e.name}」，已进入它的独立聊天`)}
 function openEdit(id){const e=emp(id);if(!e)return;editing=id;draft={...e,avatar_id:e.avatar_id||(e.custom_avatar?null:recommendAvatar(e.role,e.desc)),custom_avatar:e.custom_avatar||null,avRecommended:null};delete draft.avatar;
  if(LIVE){const acc=liveAccess[id];draft.modelPk=(acc&&acc.binding&&acc.binding.defaultModelPk)||"";draft.backupModelPk=(acc&&acc.binding&&acc.binding.fallbackModelPk)||""}
- draftForm("员工详情 · "+e.name,LIVE?"模型绑定、权限与审批保存到真实后端；名称/职责等资料编辑后端暂未接入。":"名称、职责与头像在上面；部门、模型与权限在高级设置里，保存后列表与组织架构同步更新。","保存修改","saveEdit()",false);
+ draftForm("员工详情 · "+e.name,LIVE?"名称、职责、部门、头像、模型绑定、权限与审批全部保存到真实后端。":"名称、职责与头像在上面；部门、模型与权限在高级设置里，保存后列表与组织架构同步更新。","保存修改","saveEdit()",false);
  if(LIVE){liveLoadModelHub();liveLoadAccess(id,true).then(()=>{const acc=liveAccess[id];if(acc&&acc.binding&&editing===id){const fm=$("#fModel"),fb=$("#fBackup");if(fm&&acc.binding.defaultModelPk)fm.value="pk:"+acc.binding.defaultModelPk;if(fb&&acc.binding.fallbackModelPk)fb.value="pk:"+acc.binding.fallbackModelPk}renderLivePermBox()})}}
 function saveEdit(){if(LIVE){liveSaveEdit();return}const e=emp(editing);if(!e)return;const f=readForm();if(!f.name||!f.desc){toast("名称和职责不能为空");return}
  Object.assign(e,f);delete e.avatar; /* avatar_id contract; parentAgentId immutable-id based: rename never breaks org relations */
  closeModal();renderAll();toast("已保存，列表与组织架构已同步")}
 function togglePause(id){if(LIVE){liveTogglePause(id);return}const e=emp(id);if(!e)return;e.paused=!e.paused;e.status=e.paused?"paused":"idle";renderAll();toast(e.paused?`已暂停「${e.name}」，资料与记录保留`:`「${e.name}」已恢复工作`)}
-function archiveEmp(id){if(LIVE){toast("live 模式暂未接入归档，未写入后端");return}const e=emp(id);if(!e)return;
+function archiveEmp(id){const e=emp(id);if(!e)return;
  $("#modal").innerHTML=`<img class="egg" src="${EGG}" alt=""><h3>归档员工「${esc(e.name)}」？</h3>
- <p>归档后它会从员工列表和组织架构中移除。它的聊天记录、记忆与任务数据在原型中保留在本机，不会直接清除；正式版删除前会再次向你确认数据处理方式。</p>
+ <p>归档后它会从员工列表和组织架构中隐藏。它的聊天记录、记忆与模型绑定全部保留，不会删除；随时可在组织架构的「已归档」区恢复。删除数据是另一条独立确认流程，归档不删数据。</p>
  <button class="btn-p" style="background:var(--red)" onclick="doArchive('${e.id}')">确认归档</button>
  <button class="btn-g" onclick="closeModal()">取消</button>`;
  $("#scrim").classList.add("on")}
-function doArchive(id){const i=state.employees.findIndex(e=>e.id===id);if(i<0)return;
+async function doArchive(id){const i=state.employees.findIndex(e=>e.id===id);if(i<0)return;
+ if(LIVE){try{const e=await JarvisAdapter.archiveEmployee(id);
+   state.employees.splice(i,1);state.archived.push(e);if(sel===id)sel="jarvis";
+   closeModal();renderAll();toast(`已归档「${e.name}」（已写入后端），记录保留未清除，可在组织架构恢复`);
+  }catch(err){toast("归档失败，未写入后端："+JarvisAdapter.errorText(err))}return}
  const[e]=state.employees.splice(i,1);state.archived.push(e);if(sel===id)sel="jarvis";
  closeModal();renderAll();toast(`已归档「${e.name}」，记录保留未清除`)}
+async function restoreEmp(id){const i=state.archived.findIndex(e=>e.id===id);if(i<0)return;
+ if(LIVE){try{const e=await JarvisAdapter.restoreEmployee(id);
+   state.archived.splice(i,1);state.employees.push(e);renderAll();
+   toast(`已恢复「${e.name}」（已写入后端），回到员工列表与组织架构`);
+  }catch(err){toast("恢复失败，未写入后端："+JarvisAdapter.errorText(err))}return}
+ const[e]=state.archived.splice(i,1);state.employees.push(e);renderAll();toast(`已恢复「${e.name}」`)}
 /* ===== live 适配钩子实现（页面只调 JarvisAdapter，不直接发请求） ===== */
 let liveHistLoaded={},liveSending={};
 function liveBanner(cls,text,retry){const b=$("#liveBanner");b.className="on "+cls;$("#liveBannerText").textContent=text;$("#liveRetry").style.display=retry?"":"none";
- document.querySelectorAll(".foot-note").forEach(el=>el.textContent=cls==="ok"?"live 模式 · 员工、聊天、模型、权限与审批卡已接真实后端":"live 模式 · 尚未连接真实后端，不显示假数据");
+ document.querySelectorAll(".foot-note").forEach(el=>el.textContent=cls==="ok"?"live 模式 · 员工、聊天、模型、权限、审批卡、编辑/归档与用量已接真实后端":"live 模式 · 尚未连接真实后端，不显示假数据");
  const ms=$("#modelsSub"),pms=$("#phModelsSub");
  if(ms)ms.textContent="Model Hub 真面板：订阅快捷入口（非固定名单）+ 自定义 OAuth，API Key 只进后端加密存储、写入后不回显；发现模型与连接测试均为真实请求。";
  if(pms)pms.textContent="Model Hub 真面板：API Key 只进后端加密存储、写入后不回显。"}
 async function liveBoot(){liveBanner("","正在连接真实后端…",false);
  try{await JarvisAdapter.connect();await liveOAuthReturn();const r=await JarvisAdapter.listEmployees();
-  state.employees=r.employees;state.archived=[];
+  state.employees=r.employees;state.archived=r.archived||[];
   for(const e of r.employees)if(e.lastMessage&&!state.chats[e.id])state.chats[e.id]=[{from:e.lastMessage.role==="user"?"me":e.id,text:e.lastMessage.text,time:""}];
   if(sel!=="jarvis"&&!emp(sel))sel="jarvis";
   const info=JarvisAdapter.sessionInfo();
@@ -1077,9 +1109,11 @@ async function liveApplyBindingApproval(agentId,f){const notes=[];
  return notes}
 async function liveSaveEdit(){const e=emp(editing);if(!e)return;const f=readForm();
  if(!f.name||!f.desc){toast("名称和职责不能为空");return}
- try{const notes=await liveApplyBindingApproval(editing,f);
+ try{const saved=await JarvisAdapter.updateEmployee(editing,f);
+  const notes=["员工资料已写入"];Object.assign(e,saved);
+  notes.push(...await liveApplyBindingApproval(editing,f));
   await liveLoadAccess(editing,true);closeModal();renderAll();
-  toast("已保存到后端："+notes.join("；")+"。名称/职责等资料编辑后端暂未接入，未写入。");
+  toast("已保存到后端："+notes.join("；"));
  }catch(err){toast("保存失败："+JarvisAdapter.errorText(err))}}
 
 /* ---- 审批卡（live 真数据，轮询+手动刷新） ---- */
@@ -1157,6 +1191,7 @@ body.comp-expanded #view-chat.on{grid-template-columns:1fr 380px}
 </style>
 <script id="walkfix-js">
 (function(){
+ var IS_LIVE=!!(window.JarvisAdapter&&JarvisAdapter.live);
  // ① nav: delegate by data-v so landing always matches the tapped entry
  document.addEventListener("click",function(e){
    var b=e.target.closest("#nav button[data-v]"); if(b){show(b.dataset.v);}
@@ -1238,7 +1273,7 @@ body.comp-expanded #view-chat.on{grid-template-columns:1fr 380px}
   ["已有 AI 订阅的话","用订阅账号直接连接，不用 API Key。快捷入口不是固定名单，其他订阅可自加。"],
   ["订阅用哪个模型","授权后自动拉取可用模型，你选默认；每个模型标注来源（订阅 / API Key）。"],
   ["还没有连接模型",""],["添加供应商后可测试连接","选一种方式连接，模型列表自动拉取。"]];
- function compressModels(){
+ function compressModels(){if(IS_LIVE)return;
    ["models","phModels"].forEach(function(id){var root=document.getElementById(id);if(!root)return;
      root.querySelectorAll("p,.safenote,.mh-note").forEach(function(el){
        var t=el.textContent.trim();
@@ -1319,8 +1354,10 @@ body.comp-expanded #view-chat.on{grid-template-columns:1fr 380px}
    // department select with Department ID, hidden name sync for readForm
    var sel=document.createElement("select");sel.id="fDeptSel";
    var cur=fDept.value;
-   sel.innerHTML=DEPTS.map(function(d){return '<option value="'+d[0]+'"'+(d[1]===cur?' selected':'')+'>'+d[1]+'（'+d[0]+'）</option>';}).join("");
-   if(!DEPTS.some(function(d){return d[1]===cur}))sel.value="dept-unassigned";
+   var deptOpts=DEPTS.slice();
+   if(cur&&!DEPTS.some(function(d){return d[1]===cur}))deptOpts.unshift(["dept-custom",cur]);
+   sel.innerHTML=deptOpts.map(function(d){return '<option value="'+d[0]+'"'+(d[1]===cur?' selected':'')+'>'+d[1]+'（'+d[0]+'）</option>';}).join("");
+   if(!cur)sel.value="dept-unassigned";
    fDept.type="hidden";fDept.after(sel);
    var syncDept=function(){var o=sel.selectedOptions[0];
      fDept.value=o.textContent.replace(/（.*）$/,"");
@@ -1364,7 +1401,7 @@ body.comp-expanded #view-chat.on{grid-template-columns:1fr 380px}
      if(/上传自己的头像/.test(l.textContent))l.remove();});
    // model selects rebuild
    var main=document.getElementById("fModel"),back=document.getElementById("fBackup");
-   if(main&&back){var mv=main.value,bv=back.value;
+   if(main&&back&&!IS_LIVE){var mv=main.value,bv=back.value;
      main.innerHTML=modelOpts(mv==="继承全局默认"?"inherit":mv);
      back.innerHTML=modelOpts(bv==="继承全局默认"?"inherit":bv);
      main.addEventListener("change",syncModelFields);

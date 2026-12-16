@@ -4149,7 +4149,10 @@ def get_app() -> FastAPI:
     # 机制是 **404 异常处理器**（见 console_static.py）：只在没有任何路由匹配时
     # 被调用，因此不可能遮蔽任何 API 路由，也与注册时机无关。没有构建产物时
     # 自动跳过，API-only 部署行为不变。
-    from .console_static import mount_console
+    from .console_static import mount_console, mount_ui2_workbench
+
+    # W3：UI/UX 2.0 工作台同源挂 /ui2（零账号本地会话要求同源端口一致）。
+    mount_ui2_workbench(app)
     mount_console(app)
 
     _startup_mark("全部路由 + 静态驾驶舱挂载完成")

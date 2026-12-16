@@ -7,6 +7,8 @@ localStorage 只留作离线缓存，首次把已有的本地数据迁移一次�
 
 端点一览：
 - Bot：``GET/POST /bots``、``GET/PATCH/DELETE /bots/{id}``、
+  ``POST /bots/{id}/archive|restore``（W3 软归档：须 confirm + 数据保留
+  语义，列表默认隐藏归档、``?include_archived=true`` 带回可恢复）、
   ``POST /bots/reorder``、``POST/GET/DELETE /bots/{id}/avatar``（传图做头像）
 - 分组：``GET/POST /groups``、``PATCH/DELETE /groups/{id}``、
   ``POST /groups/reorder``（删组后组里的 Bot 回到未分组）
@@ -149,6 +151,15 @@ class BotPatchRequest(BaseModel):
     routines: Optional[List[str]] = None
 
 
+class BotArchiveRequest(BaseModel):
+    # 数据处理确认语义（W3）：归档是软隐藏——聊天/记忆/绑定全部保留、
+    # 可恢复；调用方必须显式 confirm 并声明 data_handling="retain"。
+    # 想删数据走 DELETE /bots/{id}（独立确认面），归档接口绝不删数据，
+    # 传 "delete" 一律 422 拒绝，不静默降级。
+    confirm: bool = False
+    data_handling: str = Field(default="retain", max_length=32)
+
+
 class BotMemoryWriteRequest(BaseModel):
     text: str = Field(min_length=1, max_length=8000)
 
@@ -275,16 +286,38 @@ def _ensure_jarvis_bot(context: AccountContext) -> None:
         logger.info("预建贾维斯 Bot 已存在或创建竞态，沿用现有列表")
 
 
+def _bot_paused(bot_id: str) -> bool:
+    """权限中心暂停真状态（W3 列表注入，刷新后暂停态不丢）。
+
+    best-effort：权限库读不到时按未暂停呈现，不拖垮 Bot 列表；
+    暂停/恢复写入仍走 /api/v2/agents/{id}/pause|resume 真接口。
+    """
+    try:
+        from .permission_center_api import get_service
+
+        binding = get_service().store.get_agent_permission(bot_id)
+        return bool(binding and binding.get("paused"))
+    except Exception:  # noqa: BLE001 - 暂停态读失败不拖垮列表
+        logger.warning("bot paused lookup failed: %s", bot_id, exc_info=True)
+        return False
+
+
 @router.get("/bots")
 def list_bots(
     q: Optional[str] = Query(default=None, max_length=200, description="按名字/职责/简介搜索（P1-7）"),
+    include_archived: bool = Query(
+        default=False, description="W3：true 时带回已归档 Bot（默认隐藏）"
+    ),
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
     if not q:
         _ensure_jarvis_bot(context)
-    bots = get_workbench_store().list_bots(_principals(context), q=q)
+    bots = get_workbench_store().list_bots(
+        _principals(context), q=q, include_archived=include_archived
+    )
     for bot in bots:
         bot["prebuilt"] = str(bot.get("name") or "") == JARVIS_BOT_NAME
+        bot["paused"] = _bot_paused(str(bot["id"]))
     # ① Bot 列表即导航：每行带最后一条消息预览（Grok 左栏的 snippet）。
     # 预览是"调用者本人与该 Bot 的最后一条消息"，会话键与聊天口径一致
     # （jarvis-{principal}-workbench-{bot_id}，含旧键回落）；历史库读
@@ -293,7 +326,11 @@ def list_bots(
         bot["last_message"] = _bot_last_message(
             context.principal, str(bot["id"])
         )
-    return {"bots": bots, "count": len(bots)}
+    return {
+        "bots": bots,
+        "count": len(bots),
+        "archived_count": sum(1 for bot in bots if bot.get("archived")),
+    }
 
 
 #: 列表预览截断：左栏只放一行摘要，超长截断并标记。
@@ -416,6 +453,8 @@ def get_bot(
     bot = get_workbench_store().get_bot(_principals(context), bot_id)
     if bot is None:
         raise _not_found()
+    bot["prebuilt"] = str(bot.get("name") or "") == JARVIS_BOT_NAME
+    bot["paused"] = _bot_paused(bot_id)
     return {"bot": bot}
 
 
@@ -495,6 +534,68 @@ def delete_bot(
     if not get_workbench_store().delete_bot(_principals(context), bot_id):
         raise _not_found()
     return {"ok": True}
+
+
+@router.post("/bots/{bot_id}/archive")
+def archive_bot(
+    bot_id: str,
+    body: BotArchiveRequest,
+    context: AccountContext = Depends(require_account_principal),
+) -> Dict[str, Any]:
+    """软归档员工（W3）：列表/组织图隐藏，聊天/记忆/绑定保留，可恢复。
+
+    数据处理确认：必须 confirm=true 且 data_handling="retain"；
+    未确认或要求删数据一律 422（删数据是 DELETE 的独立确认面）。
+    """
+    if bot_id == JARVIS_ID:
+        raise HTTPException(status_code=400, detail="贾维斯本人不能归档。")
+    if not body.confirm:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "archive_confirmation_required",
+                "message": "归档前须确认：归档后员工从列表与组织架构隐藏，"
+                "聊天记录、记忆与模型绑定全部保留，可随时恢复。",
+            },
+        )
+    if body.data_handling != "retain":
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "archive_data_handling_unsupported",
+                "message": "归档只保留数据（data_handling=retain）；"
+                "删除数据请走删除员工的独立确认流程，归档接口不删数据。",
+            },
+        )
+    existing = get_workbench_store().get_bot(_principals(context), bot_id)
+    if existing is None:
+        raise _not_found()
+    if str(existing.get("name") or "") == JARVIS_BOT_NAME:
+        raise HTTPException(status_code=400, detail="贾维斯本人不能归档。")
+    bot = get_workbench_store().set_bot_archived(
+        _principals(context), bot_id, True
+    )
+    if bot is None:
+        raise _not_found()
+    bot["prebuilt"] = False
+    bot["paused"] = _bot_paused(bot_id)
+    return {"bot": bot, "data_handling": "retain"}
+
+
+@router.post("/bots/{bot_id}/restore")
+def restore_bot(
+    bot_id: str,
+    context: AccountContext = Depends(require_account_principal),
+) -> Dict[str, Any]:
+    """恢复已归档员工（W3）：原样回列表/组织图，数据从未删除。"""
+    bot = get_workbench_store().set_bot_archived(
+        _principals(context), bot_id, False
+    )
+    if bot is None:
+        raise _not_found()
+    bot["prebuilt"] = str(bot.get("name") or "") == JARVIS_BOT_NAME
+    bot["paused"] = _bot_paused(bot_id)
+    return {"bot": bot}
 
 
 @router.post("/bots/reorder")

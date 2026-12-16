@@ -3030,6 +3030,8 @@ class OpenAIProvider(BaseProvider):
     PROVIDER_KEY = "openai"
 
     def __init__(self, name: str, model: str, api_key: Optional[str] = None, **kwargs):
+        # verify 只属本类传输层，BaseProvider 不认，先弹出再上交。
+        _verify = kwargs.pop("verify", True)
         super().__init__(name, model, api_key, **kwargs)
         # Store proxy config. Resolve through ``_provider_env`` so a value written
         # in ``.env`` actually takes effect: ConfigManager loads .env into its own
@@ -3037,6 +3039,9 @@ class OpenAIProvider(BaseProvider):
         # here silently ignored OPENAI_BASE_URL / OPENAI_PROXY from ``.env``.
         self.proxy = kwargs.get("proxy") or _provider_env("OPENAI_PROXY") or None
         self.base_url = kwargs.get("base_url") or _provider_env("OPENAI_BASE_URL") or None
+        # W3: 显式 CA 上下文（企业/沙箱代理 MITM 自定义 CA 经
+        # SSL_CERT_FILE 注入时由调用方传入）；缺省 True 保持系统信任。
+        self._verify = _verify
         # 复用同一个 SDK client：此前每次 ``_get_client()`` 都新建
         # openai.OpenAI + httpx.Client 且从不关闭，长跑会话会不断累积句柄。
         self._client = None
@@ -3077,7 +3082,7 @@ class OpenAIProvider(BaseProvider):
                 # 显式 proxies=None 的既有行为对齐。SSL 上下文的 trust_env
                 # 语义不变；显式配置的 OPENAI_PROXY 仍然生效。
                 guarded_transport = _guarded_transport_cls(httpx)(
-                    verify=True,
+                    verify=self._verify,
                     trust_env=self._env_proxy_applies(),
                     proxy=self.proxy or None,
                     context="模型服务",

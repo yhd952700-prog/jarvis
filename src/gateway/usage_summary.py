@@ -181,15 +181,26 @@ def _group_tasks(events: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 
 
 def _group_bots(events: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """按调用者（Bot/账号）分组：与 ops ``unit_cost_view`` 同一维度
-    （``bot_id = actor``），费用口径同样是未知价记 null。"""
+    """按员工/调用者分组，费用口径未知价记 null。
+
+    W3：工作台聊天行 ``session_id=workbench-{bot_id}``——actor 是账号
+    本人，按 actor 分组用量页对不上员工；这类行按会话里的 bot_id
+    归员工（``source=workbench_session``）。其余行沿用 ops
+    ``unit_cost_view`` 维度（``bot_id = actor``）。
+    """
     buckets: Dict[str, Dict[str, Any]] = {}
     for event in events:
-        bot_id = str(event.get("actor") or "")
+        session_id = str(event.get("session_id") or "")
+        if session_id.startswith("workbench-") and len(session_id) > 10:
+            bot_id = session_id[len("workbench-"):]
+            source = "workbench_session"
+        else:
+            bot_id = str(event.get("actor") or "")
+            source = "actor"
         bucket = buckets.setdefault(
             bot_id,
-            {"bot_id": bot_id, "rows": [], "calls": 0, "tokens_in": 0,
-             "tokens_out": 0, "models": {}},
+            {"bot_id": bot_id, "source": source, "rows": [], "calls": 0,
+             "tokens_in": 0, "tokens_out": 0, "models": {}},
         )
         bucket["rows"].append(event)
         bucket["calls"] += 1
@@ -204,6 +215,7 @@ def _group_bots(events: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         items.append(
             {
                 "bot_id": bucket["bot_id"],
+                "source": bucket["source"],
                 "calls": bucket["calls"],
                 "tokens_in": bucket["tokens_in"],
                 "tokens_out": bucket["tokens_out"],
@@ -280,6 +292,16 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             owners=owners,
             since=since,
         )
+        # W3：by_model 原形状只有 token/费用、没有调用次数，用量页
+        # 「按模型 N 次」无从显示——从同一批 events 补 calls，不另算价。
+        calls_by_model: Dict[str, int] = {}
+        for event in events:
+            model = str(event.get("model") or "")
+            calls_by_model[model] = calls_by_model.get(model, 0) + 1
+        by_model = [
+            {**entry, "calls": calls_by_model.get(str(entry.get("model") or ""), 0)}
+            for entry in by_model
+        ]
         return {
             "principal": principal,
             "scope": "subtree" if include_callers else "self",

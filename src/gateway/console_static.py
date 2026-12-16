@@ -433,3 +433,39 @@ def mount_console(app: FastAPI, dist: Optional[Path] = None) -> Optional[str]:
         app.state.console_static_warm_thread = _warm_static_in_thread()
         logger.info("console fallback installed from %s", resolved)
     return str(resolved) if resolved is not None else None
+
+
+#: UI/UX 2.0 工作台目录环境覆盖（安装版可指向打包内目录）。
+UI2_DIR_ENV = "JARVIS_UI2_DIR"
+
+
+def mount_ui2_workbench(app: FastAPI) -> Optional[str]:
+    """把 UI/UX 2.0 工作台（``ui2-workbench/``）同源挂到 ``/ui2``。
+
+    W3 真联调实查：零账号本地会话（local-session）要求 Origin 端口与
+    Host 端口一致，工作台跨端口静态托管必然 403
+    LOCAL_SESSION_LOCAL_ONLY——工作台必须与网关同源。挂载只占
+    ``/ui2`` 前缀，不遮蔽任何 API 路由；目录不存在时跳过（API-only
+    部署行为不变），只记日志不拖垮启动。
+    """
+    override = (os.environ.get(UI2_DIR_ENV) or "").strip()
+    candidate = (
+        Path(override)
+        if override
+        else Path(__file__).resolve().parents[2] / "ui2-workbench"
+    )
+    if not (candidate / "index.html").is_file():
+        logger.warning(
+            "未找到 UI/UX 2.0 工作台（已检查 %s）——/ui2 不挂载；"
+            "可用 %s 指向含 index.html 的目录后重启",
+            candidate,
+            UI2_DIR_ENV,
+        )
+        return None
+    app.mount(
+        "/ui2",
+        StaticFiles(directory=str(candidate), html=True),
+        name="ui2-workbench",
+    )
+    logger.info("ui2 workbench mounted at /ui2 from %s", candidate)
+    return str(candidate)

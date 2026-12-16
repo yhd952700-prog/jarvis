@@ -453,8 +453,19 @@ def get_assistant(
     # 模型失败自动换下一个（A2a 第 10 项）：指定模型解析失败时，按
     # “指定 → 默认 → 其余已配模型”的顺序换下一个，每次失败都记日志；
     # 全部失败才把原始错误抛回，绝不编造一个能用的 provider。
+    # W3 Model Hub 运行时桥：工作台员工会话优先按员工绑定/全局默认
+    # 构造真实 provider（用户在连接模型页添加的供应商必须真的驱动
+    # 聊天）；未配置时回落旧配置链，绑定失效原样上抛不静默换模型。
+    provider = None
+    if not model_id or str(model_id).startswith("pk:"):
+        _agent_id = _workbench_bot_id(session_id)
+        if _agent_id:
+            from ..model_hub.runtime import provider_for_agent
+
+            provider = provider_for_agent(_agent_id)
     try:
-        provider = provider_for_task("chat", model_id=model_id, key_scope=key_scope, light_first=light_first, sensitivity=sensitivity, metadata=metadata, bot_card=bot_card)
+        if provider is None:
+            provider = provider_for_task("chat", model_id=model_id, key_scope=key_scope, light_first=light_first, sensitivity=sensitivity, metadata=metadata, bot_card=bot_card)
     except Exception as _sens_exc:
         from ..ai.sensitive_routing import SensitiveTaskHeldError as _Held
         if isinstance(_sens_exc, _Held):
@@ -911,7 +922,9 @@ def _bot_model_for_session(
     bot = _bot_row_for_session(session_id, principal)
     if bot is not None:
         model_id = str(bot.get("model_id") or "").strip()
-        if model_id:
+        # W3: pk:<model_pk> 是 Model Hub 引用，不是旧配置中心 id；
+        # 运行时桥按绑定解析，这里不把它当显式 model_id 传下去。
+        if model_id and not model_id.startswith("pk:"):
             return model_id
     # E24: 员工模型端点（PUT /v1/employees/{name}/model）写的是
     # EmployeeStore，与 workbench bots 表双写未同步——只读 workbench

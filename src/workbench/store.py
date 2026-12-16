@@ -189,6 +189,8 @@ CREATE TABLE IF NOT EXISTS bots (
     fallback_model_id TEXT NOT NULL DEFAULT '',
     memory_scope TEXT NOT NULL DEFAULT 'private',
     provider_id TEXT NOT NULL DEFAULT '',
+    archived INTEGER NOT NULL DEFAULT 0,
+    archived_at TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -322,6 +324,9 @@ def _bot_row(row: sqlite3.Row) -> Dict[str, Any]:
     # 改名不换 id），可空 = 未绑定 provider、走默认路由。
     data["memory_scope"] = _sanitized_memory_scope(data.get("memory_scope"))
     data["provider_id"] = str(data.get("provider_id") or "")
+    # W3 软归档：老库无此列默认未归档；归档只隐藏、不删任何数据。
+    data["archived"] = bool(data.get("archived"))
+    data["archived_at"] = str(data.get("archived_at") or "")
     return data
 
 
@@ -464,6 +469,17 @@ class WorkbenchStore:
                     "ALTER TABLE bots ADD COLUMN provider_id"
                     " TEXT NOT NULL DEFAULT ''"
                 )
+            # W3 软归档两列：老行默认未归档，只加列、幂等、不丢数据。
+            if "archived" not in columns:
+                conn.execute(
+                    "ALTER TABLE bots ADD COLUMN archived"
+                    " INTEGER NOT NULL DEFAULT 0"
+                )
+            if "archived_at" not in columns:
+                conn.execute(
+                    "ALTER TABLE bots ADD COLUMN archived_at"
+                    " TEXT NOT NULL DEFAULT ''"
+                )
             conn.commit()
 
     def avatar_dir(self) -> Path:
@@ -489,13 +505,20 @@ class WorkbenchStore:
     # -- Bot ---------------------------------------------------------
 
     def list_bots(
-        self, principals: Sequence[str], q: Optional[str] = None
+        self,
+        principals: Sequence[str],
+        q: Optional[str] = None,
+        include_archived: bool = False,
     ) -> List[Dict[str, Any]]:
         """列出可见的 Bot；``q`` 非空时按名字/职责/性格/想法/方向子串过滤（P1-7）。
 
         子串匹配用 ``casefold``（中文无大小写、英文不敏感），在已取行上做：
         Bot 列表是导航级小数据，SQL LIKE 的大小写与 Unicode 口径反而不稳。
         空白 ``q`` 等同于不过滤。
+
+        W3 软归档：默认隐藏已归档 Bot（列表/组织图口径）；显式
+        ``include_archived=True`` 才带回（行上 ``archived`` 标记），
+        供「已归档」区恢复用。归档不删行、不删聊天/记忆。
         """
         with self._lock, self._connect() as conn:
             rows = conn.execute(
@@ -505,6 +528,8 @@ class WorkbenchStore:
                 list(principals),
             ).fetchall()
         bots = [_bot_row(row) for row in rows]
+        if not include_archived:
+            bots = [bot for bot in bots if not bot.get("archived")]
         needle = (q or "").strip().casefold()
         if not needle:
             return bots
@@ -821,6 +846,34 @@ class WorkbenchStore:
                 )
         return deleted
 
+    def set_bot_archived(
+        self, principals: Sequence[str], bot_id: str, archived: bool
+    ) -> Optional[Dict[str, Any]]:
+        """软归档/恢复（W3）：只翻 archived 标记与 archived_at 时间。
+
+        归档不删 Bot 行、不删聊天/记忆/绑定，列表与组织图默认隐藏，
+        恢复后原样回来。Bot 不存在或不在可见范围返回 None（404 口径，
+        与 update_bot 一致）。重复归档/恢复幂等。
+        """
+        now = _now_iso()
+        with self._lock, self._connect() as conn:
+            cursor = conn.execute(
+                "UPDATE bots SET archived = ?, archived_at = ?,"
+                " updated_at = ? WHERE id = ? AND owner IN (%s)"
+                % ",".join("?" * len(principals)),
+                [
+                    1 if archived else 0,
+                    now if archived else "",
+                    now,
+                    bot_id,
+                    *principals,
+                ],
+            )
+            conn.commit()
+            if cursor.rowcount == 0:
+                return None
+        return self.get_bot(principals, bot_id)
+
     def set_bot_avatar(
         self, principals: Sequence[str], bot_id: str
     ) -> Optional[Dict[str, Any]]:
@@ -999,9 +1052,9 @@ class WorkbenchStore:
                 " pinned, hidden, group_id, routines, order_index,"
                 " avatar_url, avatar_id, parent_agent_id, department,"
                 " fallback_model_id, memory_scope, provider_id,"
-                " created_at, updated_at)"
+                " archived, archived_at, created_at, updated_at)"
                 " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?,"
-                " ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                " ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
                 " ON CONFLICT(id) DO UPDATE SET owner=excluded.owner,"
                 " name=excluded.name, job=excluded.job, personality=excluded.personality,"
                 " idea=excluded.idea, direction=excluded.direction, mood=excluded.mood,"
@@ -1018,6 +1071,8 @@ class WorkbenchStore:
                 " fallback_model_id=excluded.fallback_model_id,"
                 " memory_scope=excluded.memory_scope,"
                 " provider_id=excluded.provider_id,"
+                " archived=excluded.archived,"
+                " archived_at=excluded.archived_at,"
                 " updated_at=excluded.updated_at",
                 (
                     bot_id,
@@ -1049,6 +1104,8 @@ class WorkbenchStore:
                     _registry_text(row.get("fallback_model_id")),
                     _sanitized_memory_scope(row.get("memory_scope")),
                     _registry_text(row.get("provider_id")),
+                    1 if row.get("archived") else 0,
+                    str(row.get("archived_at") or ""),
                     str(row.get("created_at") or now),
                     str(row.get("updated_at") or now),
                 ),
@@ -1352,7 +1409,7 @@ class WorkbenchStore:
                     "hidden", "group_id", "routines", "order_index", "avatar_url",
                     "avatar_id", "parent_agent_id", "department",
                     "fallback_model_id", "memory_scope", "provider_id",
-                    "created_at",
+                    "archived", "archived_at", "created_at",
                 ):
                     if _key in raw:
                         merged[_key] = raw[_key]
@@ -1363,9 +1420,9 @@ class WorkbenchStore:
                     " pinned, hidden, group_id, routines, order_index,"
                     " avatar_url, avatar_id, parent_agent_id, department,"
                     " fallback_model_id, memory_scope, provider_id,"
-                    " created_at, updated_at)"
+                    " archived, archived_at, created_at, updated_at)"
                     " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?,"
-                    " ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                    " ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
                     " ON CONFLICT(id) DO UPDATE SET name = excluded.name,"
                     " job = excluded.job, personality = excluded.personality,"
                     " idea = excluded.idea, direction = excluded.direction,"
@@ -1385,6 +1442,8 @@ class WorkbenchStore:
                     " fallback_model_id = excluded.fallback_model_id,"
                     " memory_scope = excluded.memory_scope,"
                     " provider_id = excluded.provider_id,"
+                    " archived = excluded.archived,"
+                    " archived_at = excluded.archived_at,"
                     " updated_at = excluded.updated_at"
                     " WHERE excluded.updated_at >= bots.updated_at",
                     (
@@ -1417,6 +1476,8 @@ class WorkbenchStore:
                         _registry_text(merged.get("fallback_model_id")),
                         _sanitized_memory_scope(merged.get("memory_scope")),
                         _registry_text(merged.get("provider_id")),
+                        1 if merged.get("archived") else 0,
+                        str(merged.get("archived_at") or ""),
                         str(merged.get("created_at") or now),
                         updated_at,
                     ),
