@@ -1092,7 +1092,57 @@ def _find_disk_plugin_class(module: Any) -> Optional[type]:
     return found_disk
 
 
-def register_builtin_plugins() -> None:
+#: auto_start 后台激活的真实状态（realfix2-A）。冷启动实测：60 个盘上插件
+#: 同步激活 = 240 次审计 append（每插件 policy_eval/intent/lifecycle/
+#: outcome 各一次 fsync commit），占冷启动 47.5s/61.3s，且全部发生在
+#: 端口打开之前。discover（import+登记，实测 0.31s）保持同步，/v1/plugins
+#: 启动即可见全部条目；激活改后台线程逐个完成，状态在此如实暴露
+#: （pending/running/done + 计数），绝不假装已激活。
+_auto_start_state: Dict[str, Any] = {
+    "status": "idle", "total": 0, "activated": 0, "failed": 0,
+    "started_at": None, "finished_at": None,
+}
+_auto_start_lock = threading.Lock()
+
+
+def plugin_auto_start_status() -> Dict[str, Any]:
+    """Snapshot of the background disk-plugin auto-start (honest state)."""
+    with _auto_start_lock:
+        return dict(_auto_start_state)
+
+
+def _activate_disk_plugins(reg: "PluginRegistry") -> None:
+    _log = logging.getLogger(__name__)
+    candidates = [
+        info for info in reg.list_plugins()
+        if info.kernel_type == "plugin"
+        and info.status == PluginStatus.REGISTERED
+    ]
+    with _auto_start_lock:
+        _auto_start_state.update(
+            status="running", total=len(candidates), activated=0, failed=0,
+            started_at=datetime.now(timezone.utc).isoformat(),
+            finished_at=None)
+    for info in candidates:
+        try:
+            reg.activate_plugin(info.plugin_id)
+            with _auto_start_lock:
+                _auto_start_state["activated"] += 1
+        except Exception as exc:  # noqa: BLE001 - 单个激活失败不中断其余
+            with _auto_start_lock:
+                _auto_start_state["failed"] += 1
+            _log.warning("盘上插件自启失败 %s：%s", info.plugin_id, exc)
+    with _auto_start_lock:
+        _auto_start_state.update(
+            status="done",
+            finished_at=datetime.now(timezone.utc).isoformat())
+    _log.info(
+        "盘上插件自启完成：%d/%d 激活，%d 失败",
+        _auto_start_state["activated"], _auto_start_state["total"],
+        _auto_start_state["failed"])
+
+
+def register_builtin_plugins(auto_start_background: bool = False) -> None:
     """Register the shipped built-in plugins with clean, loadable ids.
 
     Called once at gateway boot (right after ``install_production_rules``).
@@ -1103,6 +1153,11 @@ def register_builtin_plugins() -> None:
     ``PluginInterface`` subclass, so ``load_plugin`` / ``activate_plugin`` can
     actually import and instantiate it — closing the loop that was previously
     left as ``# UNIMPLEMENTED``.
+
+    ``auto_start_background=True``（网关 lifespan 用）：盘上插件发现仍同步，
+    auto_start 激活移到后台线程，不阻塞端口打开/就绪；激活语义不变
+    （含 HIGH 风险 intent 审计先落盘），只是不再串行堵在冷启动路径上。
+    默认 False 保持同步语义（测试与直接调用方不变）。
     """
     reg = get_plugin_registry()
 
@@ -1177,13 +1232,16 @@ def register_builtin_plugins() -> None:
     except Exception:
         auto_start = True
     if auto_start:
-        for info in reg.list_plugins():
-            if info.kernel_type != "plugin" or info.status != PluginStatus.REGISTERED:
-                continue
-            try:
-                reg.activate_plugin(info.plugin_id)
-            except Exception as exc:  # noqa: BLE001 - 单个激活失败不中断启动
-                _log.warning("盘上插件自启失败 %s：%s", info.plugin_id, exc)
+        if auto_start_background:
+            with _auto_start_lock:
+                already = _auto_start_state["status"] in ("running",)
+            if not already:
+                threading.Thread(
+                    target=_activate_disk_plugins, args=(reg,),
+                    name="plugin-auto-start", daemon=True,
+                ).start()
+        else:
+            _activate_disk_plugins(reg)
 
 
 # 此处曾有**导入期急切实例化**（``_global_plugin_registry = PluginRegistry()``

@@ -651,6 +651,29 @@ class AuditStore:
         # lock object underneath a held lock would open a window in which a
         # second thread serialises against a different lock.
         self._lock = threading.RLock()
+        # Group-commit state (realfix2-A): concurrent log_event callers
+        # coalesce into ONE batch transaction instead of queueing behind
+        # each other's fsync. Measured root cause: a single append is
+        # ~146 ms p50 on this machine and ~all of it is the DELETE-journal
+        # + synchronous=FULL commit (raw sqlite single-row commit p50
+        # 135 ms); the scheduler alone appends ~1.5 events/s, so the
+        # append lock was saturated and user requests queued behind
+        # heartbeat audit writes (lock held 1.0-4.7 s spikes). Semantics
+        # are unchanged: every caller still blocks until ITS event is
+        # durable, order is enqueue order, and a failed batch fails every
+        # caller in it (fail-closed). JARVIS_AUDIT_GROUP_COMMIT=0 restores
+        # the one-transaction-per-append path.
+        self._gc_cond = threading.Condition()
+        self._gc_queue: List[Dict[str, Any]] = []
+        self._gc_leader_active = False
+        self._gc_local = threading.local()
+        self._gc_enabled = os.environ.get(
+            "JARVIS_AUDIT_GROUP_COMMIT", "1").strip().lower() not in (
+                "0", "false", "no", "off")
+        self._gc_window_sec = max(0.0, _env_int(
+            "JARVIS_AUDIT_GROUP_COMMIT_WINDOW_MS", 2)) / 1000.0
+        self._gc_max_batch = max(1, _env_int(
+            "JARVIS_AUDIT_GROUP_COMMIT_MAX_BATCH", 256, minimum=1))
         # Retention policy is resolved once per store; the pruner is throttled
         # to at most one pass per ``interval`` seconds from the append path.
         self._retention = _retention_settings()
@@ -1151,7 +1174,7 @@ class AuditStore:
                 merged = {**origin_details(), **(details or {})}
             except Exception:  # noqa: BLE001 - 审计不能因为来源标注失败而丢事件
                 merged = details
-            event = self._log_event_locked(
+            event = self._append_event(
                 event_type, principal_id, scope, outcome, merged, correlation_id
             )
         except BaseException as exc:
@@ -1161,6 +1184,118 @@ class AuditStore:
             _end_audit_write(token, True)
             self._maybe_prune()
             return event
+
+    def _append_event(
+        self,
+        event_type: AuditEventType,
+        principal_id: str,
+        scope: AuditScope,
+        outcome: str,
+        details: Optional[Dict[str, Any]],
+        correlation_id: Optional[str],
+    ) -> AuditEvent:
+        """Append one event, group-committing with concurrent callers.
+
+        The direct single-append path is kept for the opt-out env and for
+        a re-entrant call from the group-commit leader thread itself
+        (which must never wait on its own batch).
+        """
+        if not self._gc_enabled or getattr(self._gc_local, "leader", False):
+            return self._log_event_locked(
+                event_type, principal_id, scope, outcome, details,
+                correlation_id)
+        event = AuditEvent(
+            event_id=uuid.uuid4().hex,
+            event_type=event_type,
+            principal_id=principal_id,
+            scope=scope,
+            timestamp=time.time(),
+            correlation_id=correlation_id or uuid.uuid4().hex,
+            outcome=outcome,
+            details=_redact_details(details or {}),
+        )
+        item: Dict[str, Any] = {
+            "event": event, "done": threading.Event(), "error": None}
+        with self._gc_cond:
+            self._gc_queue.append(item)
+            self._gc_cond.notify_all()
+            if self._gc_leader_active:
+                leader = False
+            else:
+                self._gc_leader_active = True
+                leader = True
+        if leader:
+            self._gc_run_leader()
+        item["done"].wait()
+        if item["error"] is not None:
+            raise item["error"]
+        return event
+
+    def _gc_run_leader(self) -> None:
+        """Drain the group-commit queue batch by batch until it is empty.
+
+        Runs in the first caller's thread. Each batch is ONE
+        ``_log_event_batch_locked`` transaction (one lease, one commit,
+        one fsync set) no matter how many callers queued during the
+        previous commit -- that queue-drain is the whole point: under
+        load the lock was held by a stream of single appends and every
+        waiter paid a full commit serially.
+        """
+        self._gc_local.leader = True
+        try:
+            while True:
+                # Brief collection window so near-simultaneous arrivals
+                # share the first commit; waiters that queued during the
+                # previous commit are already here and skip the wait.
+                if self._gc_window_sec > 0:
+                    deadline = time.perf_counter() + self._gc_window_sec
+                    with self._gc_cond:
+                        while len(self._gc_queue) < self._gc_max_batch:
+                            remaining = deadline - time.perf_counter()
+                            if remaining <= 0:
+                                break
+                            self._gc_cond.wait(timeout=remaining)
+                with self._gc_cond:
+                    batch = self._gc_queue[: self._gc_max_batch]
+                    del self._gc_queue[: len(batch)]
+                if not batch:
+                    with self._gc_cond:
+                        self._gc_leader_active = False
+                    return
+                # _gc_leader_active stays True across the commit: arrivals
+                # during it must queue behind THIS batch, never become a
+                # second leader whose batch could commit first and invert
+                # enqueue order.
+                error: Optional[BaseException] = None
+                try:
+                    self._log_event_batch_locked(
+                        [it["event"] for it in batch], name="group_commit")
+                except BaseException as exc:  # noqa: BLE001 - fan out below
+                    error = exc
+                for it in batch:
+                    it["error"] = error
+                    it["done"].set()
+                with self._gc_cond:
+                    if not self._gc_queue:
+                        self._gc_leader_active = False
+                        return
+                # Queue non-empty (or this batch failed): stay leader and
+                # drain the next batch; a failed batch's error is NOT
+                # inherited by the next batch's callers.
+        finally:
+            self._gc_local.leader = False
+            with self._gc_cond:
+                # Never strand waiters: if we exit with a queue and no
+                # leader (exception path), hand leadership to a waiter by
+                # re-running the drain here is impossible (we are leaving),
+                # so wake everyone with an error instead of hanging.
+                if self._gc_queue and not self._gc_leader_active:
+                    stranded, self._gc_queue = self._gc_queue, []
+                    for it in stranded:
+                        if it["error"] is None:
+                            it["error"] = RuntimeError(
+                                "audit group-commit leader exited")
+                        it["done"].set()
 
     def _log_event_locked(
         self,
@@ -1401,11 +1536,13 @@ class AuditStore:
             self._maybe_prune()
             return result
 
-    def _log_event_batch_locked(self, events: List[AuditEvent]) -> "AuditBatchResult":
+    def _log_event_batch_locked(
+        self, events: List[AuditEvent], name: str = "_attempt_log_event_batch"
+    ) -> "AuditBatchResult":
         try:
             return self._write_with_retry(
                 lambda: self._attempt_log_event_batch(events),
-                name="_attempt_log_event_batch",
+                name=name,
             )
         except Exception as exc:
             # Same fail-closed contract as the single append (CRIT-1C / D17).

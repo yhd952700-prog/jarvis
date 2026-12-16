@@ -2075,7 +2075,10 @@ async def lifespan(app: FastAPI):
     try:
         from src.kernels.plugin import register_builtin_plugins
 
-        register_builtin_plugins()
+        # realfix2-A：发现同步、激活后台。60 个盘上插件同步激活实测占
+        # 冷启动 47.5s（240 次审计 fsync commit 串行堵在端口打开前）；
+        # 后台激活语义不变，就绪不再等它，状态见 plugin_auto_start_status。
+        register_builtin_plugins(auto_start_background=True)
         logger.info("Built-in plugins registered (Apps surface enabled)")
     except Exception as _plugin_exc:  # noqa: BLE001 - loud, never crash boot
         logger.error(
