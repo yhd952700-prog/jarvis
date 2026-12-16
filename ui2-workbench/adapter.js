@@ -168,7 +168,8 @@
       model: bot.model_id ? String(bot.model_id) : "继承全局默认",
       backupModel: bot.fallback_model_id ? String(bot.fallback_model_id) : "继承全局默认",
       /* Memory Scope / Provider ID：后端未回字段时留空，页面诚实显示「后端未提供」，不冒充默认值 */
-      memoryScope: ["private", "department", "global"].indexOf(bot.memory_scope) >= 0 ? bot.memory_scope : "",
+      memoryScope: ["private", "department", "space", "company", "global"].indexOf(bot.memory_scope) >= 0 ? bot.memory_scope : "",
+      advancedConfig: (bot.advanced_config && typeof bot.advanced_config === "object") ? bot.advanced_config : null,
       providerId: bot.provider_id ? String(bot.provider_id) : "",
       skills: Array.isArray(bot.tools) && bot.tools.length ? bot.tools.join("、") : "未设置（后端未提供）",
       toolPerm: "见员工详情权限区（live 真数据）",
@@ -229,7 +230,7 @@
      一句话职责落 idea（mapBot desc 读回同字段）；provider_id 创建后
      不可改（表单只读），此处不发送。模型绑定走 Model Hub 绑定接口。 */
   function updateEmployee(agentId, form) {
-    var scope = ["private", "department", "global"].indexOf(form.memoryScope) >= 0 ? form.memoryScope : "private";
+    var scope = ["private", "department", "space", "company", "global"].indexOf(form.memoryScope) >= 0 ? form.memoryScope : "private";
     var body = {
       name: String(form.name || ""),
       job: String(form.role || ""),
@@ -243,6 +244,11 @@
     if (Object.prototype.hasOwnProperty.call(form, "companyId")) {
       body.company_id = form.companyId || null;
       body.space_id = form.spaceId || null;
+    }
+    if (form.advancedConfig) {
+      body.advanced_config = form.advancedConfig;
+      body.provider_id = (form.advancedConfig.model_memory &&
+        form.advancedConfig.model_memory.provider_id) || null;
     }
     return request("/v1/workbench/bots/" + enc(agentId), { method: "PATCH", body: body })
       .then(function (data) {
@@ -309,7 +315,7 @@
      provider_id 为独立不可变 ID，可空（空 → null，不指定供应商）。 */
   function createEmployee(form, opts) {
     opts = opts || {};
-    var scope = ["private", "department", "global"].indexOf(form.memoryScope) >= 0 ? form.memoryScope : "private";
+    var scope = ["private", "department", "space", "company", "global"].indexOf(form.memoryScope) >= 0 ? form.memoryScope : "private";
     var providerId = String(form.providerId || "").trim();
     var body = {
       name: String(form.name || ""),
@@ -323,7 +329,8 @@
       memory_scope: scope,
       provider_id: providerId || null,
       company_id: form.companyId || null,
-      space_id: form.spaceId || null
+      space_id: form.spaceId || null,
+      advanced_config: form.advancedConfig || null
     };
     return request("/v1/workbench/bots",
       { method: "POST", body: body, signal: opts.signal, timeoutMs: opts.timeoutMs }).then(function (data) {

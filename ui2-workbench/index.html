@@ -265,6 +265,7 @@ body.mobile #liveBanner{top:64px;max-width:94vw;font-size:var(--fs-12);text-alig
 .quick button{border:1px solid var(--line);background:var(--paper);border-radius:var(--rd-pill);padding:var(--sp-2) var(--sp-3);font-size:var(--fs-13);color:var(--ink2);transition:border-color var(--dur-fast) var(--ease-out),color var(--dur-fast) var(--ease-out)}
 .quick button:hover{border-color:var(--amber2);color:var(--amber)}
 details.adv{margin-top:var(--sp-4);border-top:1px solid var(--line);padding-top:var(--sp-1)}
+details.adv-group{border:1px solid var(--line);border-radius:var(--rd-12);padding:var(--sp-2) var(--sp-3);margin-top:var(--sp-2)}
 details.adv summary{cursor:pointer;font-size:var(--fs-13);font-weight:650;color:var(--ink2);padding:var(--sp-1) 2px;list-style:none}
 details.adv summary::-webkit-details-marker{display:none}
 details.adv summary::after{content:" ▸";color:var(--ink3)}
@@ -805,7 +806,7 @@ function renderComp(e){$("#compPanel").innerHTML=`
   <div class="row"><span>汇报对象</span><b>${esc(bossName(e))}</b></div><div class="row"><span>当前模型（来源）</span><b>${esc(modelDisplay(e.model))}</b></div>
   <div class="row"><span>Skills / 工具</span><b>${esc(e.skills)}</b></div><div class="row"><span>Memory Scope（记忆范围）</span><b>${esc(memScopeLabel(e.memoryScope))}</b></div>
   <div class="row"><span>Provider ID</span><b>${esc(providerIdLabel(e))}</b></div>
-  <div class="row"><span>备用模型（来源）</span><b>${esc(modelDisplay(e.backupModel))}</b></div><div class="row"><span>权限</span><b>${esc(e.permProfile||"安全默认")}</b></div><div class="row"><span>审批边界</span><b>${esc((e.approval||e.perm||"重要动作先经你批准")+(((e.approval||e.perm||"").indexOf("全部开放")===0&&(e.approval||e.perm||"").indexOf("仍需 Hughes 确认")<0)?"（付款 / 购买 / 合同 / 支出 / API Key 仍需 Hughes 确认）":""))}</b></div><div class="row"><span>状态</span><b>${STATES[statusOf(e)].n}${stateDetailText(e)?" · "+esc(stateDetailText(e)):""}${LIVE?"（以真实 Runtime 事件为准）":"（演示，待 Runtime 接入）"}</b></div><div class="row"><span>Agent ID</span><b style="font-size:var(--fs-11)">${e.id.slice(0,13)}…</b></div></div>
+  <div class="row"><span>备用模型（来源）</span><b>${esc(modelDisplay(e.backupModel))}</b></div><div class="row"><span>权限</span><b>${esc(e.permProfile||"安全默认")}</b></div><div class="row"><span>审批边界</span><b>${esc((e.approval||e.perm||"重要动作先经你批准")+(((e.approval||e.perm||"").indexOf("全部开放")===0&&(e.approval||e.perm||"").indexOf("仍需 Hughes 确认")<0)?"（付款 / 购买 / 合同 / 支出 / API Key 仍需 Hughes 确认）":""))}</b></div>${advSummaryHTML(e)}<div class="row"><span>状态</span><b>${STATES[statusOf(e)].n}${stateDetailText(e)?" · "+esc(stateDetailText(e)):""}${LIVE?"（以真实 Runtime 事件为准）":"（演示，待 Runtime 接入）"}</b></div><div class="row"><span>Agent ID</span><b style="font-size:var(--fs-11)">${e.id.slice(0,13)}…</b></div></div>
   <div class="dacts"><button onclick="openEdit('${e.id}')">修改资料</button>
   <button onclick="togglePause('${e.id}')">${e.paused?"恢复工作":"暂停工作"}</button>
   <button class="danger" onclick="archiveEmp('${e.id}')">归档员工</button></div>`
@@ -988,7 +989,7 @@ $("#scrim").addEventListener("click",e=>{if(e.target.id==="scrim")closeModal()})
 function suggestName(){const names=["小衡","阿澈","小屿","阿澄","小澜","阿默","小霁","阿遥"];const used=new Set(state.employees.map(e=>e.name));return names.find(n=>!used.has(n))||"新员工"}
 function openCreate(prefill){editing=null;const t=(prefill||"").trim();const[role,dept]=guessRole(t);
  draft={companyId:state.curCompanyId||"",desc:t,name:suggestName(),nameAuto:true,role,dept,parentAgentId:JARVIS_ID,model:"继承全局默认",backupModel:"继承全局默认",memoryScope:"private",providerId:"",skills:"全部可用",toolPerm:"安全默认（只读与拟稿优先）",permProfile:"安全默认",approval:"付款 / 购买 / 合同 / 支出 / API Key 始终需 Hughes 确认",perm:"重要动作先经你批准",avManual:false};
- draft.avatar_id=recommendAvatar(role,t);draft.custom_avatar=null;draft.avRecommended=draft.avatar_id;
+ draft.advancedConfig=defaultAdvCfg();draft.avatar_id=recommendAvatar(role,t);draft.custom_avatar=null;draft.avRecommended=draft.avatar_id;
  draftForm("创建一位 AI 员工","三步就好：名字、一句话职责、选一款吉祥物家族头像。贾维斯会按职责建议，你确认后才创建。","确认创建","confirmCreate()",true)}
 function quickPick(i){const t=TEMPLATES[i];if(!t)return;const d=$("#fDesc");if(d)d.value=t[0]+"："+t[1];suggestFromDesc(true)}
 function suggestFromDesc(force){const d=$("#fDesc");if(!d||!draft)return;draft.desc=d.value.trim();
@@ -1010,7 +1011,7 @@ function modelDisplay(v){if(!v)return "继承全局默认";
   const m=(typeof liveMH!=="undefined"&&liveMH.models||[]).find(x=>(x.modelPk||x.model_pk)===pk);
   return m?(m.display||m.displayName||m.display_name||m.upstream_model_id):"已绑定模型（加载中）"}
  return v}
-function memScopeLabel(v){return {private:"私有（private）",department:"部门（department）",global:"全局（global）"}[v]||(v?String(v):(LIVE?"后端未提供":"私有（private，默认）"))}
+function memScopeLabel(v){return {private:"私有（private）",department:"部门共享（department）",space:"Space 知识（space）",company:"公司知识（company）",global:"全局（global，旧）"}[v]||(v?String(v):(LIVE?"后端未提供":"私有（private，默认）"))}
 function providerIdLabel(e){return e.providerId?String(e.providerId):(LIVE?"后端未提供 / 未设置":"未设置（继承全局默认供应商）")}
 function concreteModelOptions(current,currentPk){
  if(LIVE){let h=`<option value="" ${!currentPk?"selected":""}>继承全局默认</option>`;
@@ -1040,12 +1041,49 @@ function skillsValue(v){const off=skillsDisabled(v);return off.length?"全部可
 function toggleSkill(btn,sk){const on=btn.getAttribute("aria-pressed")==="true";btn.setAttribute("aria-pressed",on?"false":"true");
  const off=ALL_SKILLS.filter(x=>{const b=[...document.querySelectorAll(".skill-chips button")].find(y=>y.textContent===x);return b&&b.getAttribute("aria-pressed")==="false"});
  const f=document.getElementById("fSkills");if(f)f.value=off.length?"全部可用（已关闭："+off.join("、")+"）":"全部可用"}
+
+/* G2 六组高级配置：创建/编辑同一结构，后端 advanced_config 为事实源；
+   详情显示后端真值。生效：保存即落库，新消息/新任务起生效，
+   运行中任务不热更新（按启动时配置跑完），界面明示不假装即时全效。 */
+const EFFECT_NOTE="已保存后新消息/新任务起生效；运行中任务不热更新，继续按启动时配置执行，不会中途换模型/权限。";
+function defaultAdvCfg(){return{version:1,identity:{position:"",collaboration_role:"member"},
+ model_memory:{provider_id:"",memory:{private:true,department_shared:false,space_knowledge:false,company_knowledge:false}},
+ skills_tools:{disabled_skills:[],plugins_enabled:true,mcp_enabled:true,tool_categories:{browser:true,computer:true,terminal:true,files:true,mcp:true,plugins:true}},
+ security:{permission_profile:"inherit_global",approval_policy:"ask_risky",reserved_boundary:["payment","purchase","contract","spending","credential"]},
+ collaboration:{mode:"same_space",peer_agent_ids:[],scope:"same_space",notifications:{completed:true,blocked:true,approval:true,budget:true}},
+ budget:{soft_limit_usd:null,warn_at_ratio:0.8,monthly_token_limit:null,model_resource_note:"",soft_only:true}}}
+function advCfgOf(e){const c=(e&&e.advancedConfig)||null;const d=defaultAdvCfg();if(!c)return d;
+ const m=(a,b)=>({...a,...(b||{})});
+ return{version:1,identity:m(d.identity,c.identity),
+  model_memory:{provider_id:(c.model_memory||{}).provider_id||"",memory:m(d.model_memory.memory,(c.model_memory||{}).memory)},
+  skills_tools:{...m(d.skills_tools,c.skills_tools),tool_categories:m(d.skills_tools.tool_categories,(c.skills_tools||{}).tool_categories)},
+  security:m(d.security,c.security),
+  collaboration:{...m(d.collaboration,c.collaboration),notifications:m(d.collaboration.notifications,(c.collaboration||{}).notifications)},
+  budget:m(d.budget,c.budget)}}
+function providerOptionsHTML(current){const list=LIVE?liveMH.providers.map(p=>[p.providerId,p.displayName+"（"+p.sourceLabel+"）"]):providers.map(p=>[p.provider_id,(p.display_name||p.provider_type)+"（原型账号）"]);
+ let h=`<option value="" ${!current?"selected":""}>继承全局默认供应商</option>`;
+ if(current&&!list.find(x=>x[0]===current))h+=`<option value="${esc(current)}" selected>已绑定供应商（加载中/已删除时保存会报错，不静默换）</option>`;
+ h+=list.map(x=>`<option value="${esc(x[0])}" ${x[0]===current?"selected":""}>${esc(x[1])}</option>`).join("");
+ if(!list.length)h+=`<option value="" disabled>尚无已连接账号，去「连接模型」添加后这里可选</option>`;
+ return h}
+function advSummaryHTML(e){const c=advCfgOf(e);const mem=c.model_memory.memory;
+ const memTxt=["私有",mem.department_shared?"部门共享":"",mem.space_knowledge?"Space 知识":"",mem.company_knowledge?"公司知识":""].filter(Boolean).join(" + ");
+ const col=c.collaboration;const colTxt=col.mode==="none"?"不协作":col.mode==="selected"?("指定 "+(col.peer_agent_ids||[]).length+" 位同 Space 员工"):"同 Space 员工可协作";
+ const bud=c.budget;const budTxt=bud.soft_limit_usd?("软上限 $"+bud.soft_limit_usd+"（"+Math.round((bud.warn_at_ratio||0.8)*100)+"% 提醒，不中断）"):"未设软上限（只提醒不中断）";
+ const off=c.skills_tools.disabled_skills||[];
+ return `<div class="row"><span>高级·记忆</span><b>${esc(memTxt)}</b></div>
+  <div class="row"><span>高级·Skills</span><b>${off.length?("已关闭："+esc(off.join("、"))):"全部可用"} · Plugins ${c.skills_tools.plugins_enabled?"开":"关"} · MCP ${c.skills_tools.mcp_enabled?"开":"关"}</b></div>
+  <div class="row"><span>高级·协作通知</span><b>${esc(colTxt)} · 通知 ${Object.keys(col.notifications).filter(k=>col.notifications[k]).length}/4 开</b></div>
+  <div class="row"><span>高级·预算</span><b>${esc(budTxt)}</b></div>
+  <div class="row"><span>配置生效</span><b>${LIVE?"后端真值 · ":"本地保存 · "}${EFFECT_NOTE}</b></div>`}
 function draftForm(title,sub,btn,fn,isCreate){const d=draft;
  if((d.approval||"").indexOf("全部开放")===0)d.approval=APPROVAL_OPEN; /* 旧存值归一到带保留边界的新文案 */
  if(d.permProfile==="全部开放")d.permProfile="全部开放（权限范围；保留边界审批不变）";
  if(d.toolPerm==="全部开放（当前环境实际支持的权限）")d.toolPerm="全部开放（当前环境实际支持的权限；保留边界仍需确认）";
  document.querySelector("#scrim").classList.add("on");
- const bosses=[[JARVIS_ID,"贾维斯"],...state.employees.filter(e=>!editing||e.id!==editing).map(e=>[e.id,e.name])];
+ const cfg=advCfgOf(d);
+ const bosses=[[JARVIS_ID,"贾维斯"],...state.employees.filter(e=>(!editing||e.id!==editing)&&(e.companyId||"")===(d.companyId||"")).map(e=>[e.id,e.name])];
+ const peers=state.employees.filter(e=>(!editing||e.id!==editing)&&(e.companyId||"")===(d.companyId||""));
  const advOpen=isCreate?"":" open";
  $("#modal").innerHTML=`<img class="egg" src="${EGG}" alt=""><h3>${title}</h3><p>${sub}</p>
  ${isCreate?`<label>快速选择（可选，点选后仍由你确认）</label><div class="quick">${TEMPLATES.map((t,i)=>`<button type="button" onclick="quickPick(${i})">${t[0]}</button>`).join("")}</div>`:""}
@@ -1060,23 +1098,60 @@ function draftForm(title,sub,btn,fn,isCreate){const d=draft;
    <button type="button" class="avshuffle" onclick="randomAvatar()">随机推荐一款</button>
    <label class="avshuffle" style="cursor:pointer;margin:0">上传自己的头像<input type="file" accept="image/*" style="display:none" onchange="uploadAvatar(event)"></label>
    <span style="font-size:var(--fs-12);color:var(--ink3)">AI 生成专属角色：后续开放</span></div>
- <details class="adv"${advOpen}><summary>高级设置（可选，创建后也能在员工详情里改）</summary>
- <label>职位</label><input id="fRole" value="${esc(d.role||"")}">
- <label>所属部门（自己填写，填新名即创建新部门）</label><input id="fDept" list="deptList" value="${esc(d.dept||"")}" placeholder="例如：增长 / 财务 / 你新建的部门" oninput="draft.deptManual=true"><datalist id="deptList">${[...new Set(["增长","产品与技术","财务","管理层","运营","未分部门",...state.employees.map(e=>e.dept).filter(Boolean)])].map(x=>`<option value="${esc(x)}">`).join("")}</datalist><div class="field-hint">可从已有部门里选，也可以直接打字新建部门。</div>
- <label>归属公司（Space 隔离：只在本公司内可见）</label><select id="fCompany"><option value="" ${!d.companyId?"selected":""}>未归属（全部员工中可见）</option>${state.companies.map(c=>`<option value="${esc(c.companyId)}" ${c.companyId===d.companyId?"selected":""}>${esc(c.name)}</option>`).join("")}</select>
-  <label>汇报对象（Parent Agent）</label><select id="fBoss">${bosses.map(b=>`<option value="${b[0]}" ${b[0]===(d.parentAgentId||JARVIS_ID)?"selected":""}>${esc(b[1])}</option>`).join("")}</select>
- <label>模型（选具体模型，标注来源：订阅 / API Key）</label><select id="fModel">${concreteModelOptions(d.model||"继承全局默认",d.modelPk||"")}</select>
+ <details class="adv"${advOpen}><summary>高级设置（六组，可选，创建后也能在员工详情里改）</summary>
+ <div class="mh-note">${EFFECT_NOTE}</div>
+ <details class="adv-group" open><summary>1 身份组织</summary>
+ <label>岗位</label><input id="fRole" value="${esc(d.role||"")}">
+ <label>岗位说明（可选）</label><input id="fPosition" value="${esc(cfg.identity.position||"")}" placeholder="例如：负责东南亚市场调研">
+ <label>归属公司 Space（默认当前公司，不误选其他公司）</label><select id="fCompany"><option value="" ${!d.companyId?"selected":""}>未归属（全部员工中可见）</option>${state.companies.map(c=>`<option value="${esc(c.companyId)}" ${c.companyId===d.companyId?"selected":""}>${esc(c.name)}${c.companyId===state.curCompanyId?"（当前）":""}</option>`).join("")}</select>
+ <details class="adv"><summary>部门（可选，折叠）</summary>
+ <label>所属部门（自己填写，填新名即创建新部门）</label><input id="fDept" list="deptList" value="${esc(d.dept||"")}" placeholder="例如：增长 / 财务 / 你新建的部门" oninput="draft.deptManual=true"><datalist id="deptList">${[...new Set(["增长","产品与技术","财务","管理层","运营","未分部门",...state.employees.map(e=>e.dept).filter(Boolean)])].map(x=>`<option value="${esc(x)}">`).join("")}</datalist><div class="field-hint">可从已有部门里选，也可以直接打字新建部门；部门共享记忆须先有部门。</div></details>
+ <label>汇报对象 Parent（只列同 Space 员工）</label><select id="fBoss">${bosses.map(b=>`<option value="${b[0]}" ${b[0]===(d.parentAgentId||JARVIS_ID)?"selected":""}>${esc(b[1])}</option>`).join("")}</select>
+ <label>协作角色</label><select id="fCollabRole">${[["member","成员"],["lead","负责人"],["observer","观察者"]].map(o=>`<option value="${o[0]}" ${o[0]===cfg.identity.collaboration_role?"selected":""}>${o[1]}</option>`).join("")}</select>
+ </details>
+ <details class="adv-group"><summary>2 模型与记忆</summary>
+ <label>Provider 账号（选已有账号，存稳定 ID，不可手填）</label><select id="fProvider">${providerOptionsHTML(cfg.model_memory.provider_id||d.providerId||"")}</select>
+ <div class="mh-note">改名不换 ID；选错/已删除账号保存时后端报错，不静默换供应商。换模型保存后下一条消息起用新模型，运行中任务不中途换。</div>
+ <label>主模型（选具体模型，标注来源：订阅 / API Key）</label><select id="fModel">${concreteModelOptions(d.model||"继承全局默认",d.modelPk||"")}</select>
  <label>备用模型（与主模型同源，同样选具体模型）</label><select id="fBackup">${concreteModelOptions(d.backupModel||"继承全局默认",d.backupModelPk||"")}</select>
- <div class="mh-note" id="modelSourceNote">${hasApiModels()?"主模型和备用模型同源，每个都标注来源（订阅 / API Key·供应商）。订阅授权后自动拉取该账号真实可用模型。":'还没有已连接的模型，现在只能继承全局默认。<button type="button" class="chip" onclick="closeModal();document.body.classList.contains(\'mobile\')?phShow(\'models\'):show(\'models\')">去连接模型</button> 连接后这里会出现真实模型名。'}</div>
- <label>Memory Scope（记忆范围）</label><select id="fMemoryScope">${[["private","私有（private）：只有该员工自己的记忆空间"],["department","部门（department）：与同部门员工共享部门记忆"],["global","全局（global）：全团队共享的全局记忆"]].map(o=>`<option value="${o[0]}" ${o[0]===(d.memoryScope||"private")?"selected":""}>${o[1]}</option>`).join("")}</select>
- <label>Provider ID（独立不可变 ID，可空）</label><input id="fProviderId" value="${esc(d.providerId||"")}" placeholder="可空；填写后作为该员工独立的 Provider 标识，创建后不可改" ${isCreate?"":"readonly"}>
- <div class="mh-note">Provider ID 与员工名称、模型无关，是独立的不可变标识；留空表示不指定（继承全局默认供应商）。${isCreate?"":"员工详情里只读显示，创建后不可在此修改。"}</div>
- <label>Skills</label><div class="field-hint" style="font-size:14px;color:var(--ink)">全部 Skills 默认可用，无需逐个勾选。</div><input type="hidden" id="fSkills" value="${esc(skillsValue(d.skills))}"><details class="adv" style="margin-top:6px"><summary>关闭个别 Skills（可选）</summary><div class="skill-chips">${ALL_SKILLS.map(sk=>`<button type="button" aria-pressed="${skillsDisabled(d.skills).includes(sk)?"false":"true"}" onclick="toggleSkill(this,'${sk}')">${sk}</button>`).join("")}</div><div class="field-hint">亮着=可用，点一下关闭，再点恢复。不动就是全部可用。</div></details>
- <label>工具权限</label><select id="fToolPerm">${["安全默认（只读与拟稿优先）","可执行本地工具，重要动作先批准","全部开放（当前环境实际支持的权限；保留边界仍需确认）"].map(p=>`<option ${p===(d.toolPerm||"安全默认（只读与拟稿优先）")?"selected":""}>${p}</option>`).join("")}</select>
+ <div class="mh-note" id="modelSourceNote">${hasApiModels()?"主模型和备用模型同源，每个都标注来源（订阅 / API Key·供应商）。":'还没有已连接的模型，现在只能继承全局默认。<button type="button" class="chip" onclick="closeModal();document.body.classList.contains(\'mobile\')?phShow(\'models\'):show(\'models\')">去连接模型</button> 连接后这里会出现真实模型名。'}</div>
+ <label>记忆范围（不越权：共享须先有归属）</label>
+ <div class="field-hint"><label><input type="checkbox" checked disabled> 私有记忆（恒开）</label>
+ <label><input type="checkbox" id="fMemDept" ${cfg.model_memory.memory.department_shared?"checked":""}> 部门共享</label>
+ <label><input type="checkbox" id="fMemSpace" ${cfg.model_memory.memory.space_knowledge?"checked":""}> Space 知识</label>
+ <label><input type="checkbox" id="fMemCompany" ${cfg.model_memory.memory.company_knowledge?"checked":""}> 公司知识</label></div>
+ <div class="mh-note">部门共享须有部门，Space/公司知识须归属公司 Space，否则后端拒绝保存，不假装已共享。</div>
+ </details>
+ <details class="adv-group"><summary>3 Skills 与工具</summary>
+ <div class="field-hint">Skill 可用 ≠ 工具获准：这里关 Skill/Plugins/MCP；浏览器/电脑/终端/文件等工具执行授权在第 4 组权限中心逐项授予，Runtime 执行时双轴判定。</div>
+ <label>Skills（全部默认可用）</label><input type="hidden" id="fSkills" value="${esc(skillsValue(d.skills))}"><details class="adv" style="margin-top:6px"><summary>关闭个别 Skills（可选）</summary><div class="skill-chips">${ALL_SKILLS.map(sk=>`<button type="button" aria-pressed="${(cfg.skills_tools.disabled_skills||[]).includes(sk)||skillsDisabled(d.skills).includes(sk)?"false":"true"}" onclick="toggleSkill(this,'${sk}')">${sk}</button>`).join("")}</div><div class="field-hint">亮着=可用，点一下关闭，再点恢复。关闭后 Runtime 立即拒绝该 Skill 的新调用。</div></details>
+ <div class="field-hint"><label><input type="checkbox" id="fPlugins" ${cfg.skills_tools.plugins_enabled?"checked":""}> Plugins</label>
+ <label><input type="checkbox" id="fMcp" ${cfg.skills_tools.mcp_enabled?"checked":""}> MCP</label>
+ ${[["browser","浏览器"],["computer","电脑"],["terminal","终端"],["files","文件"]].map(o=>`<label><input type="checkbox" class="fToolCat" value="${o[0]}" ${cfg.skills_tools.tool_categories[o[0]]?"checked":""}> ${o[1]}</label>`).join("")}</div>
+ <div class="mh-note">工具类别开关是配置意图；真正能不能执行以第 4 组权限中心 grants 为准，未授予的类别不会因这里勾选就放行。</div>
+ </details>
+ <details class="adv-group"><summary>4 安全与审批</summary>
+ <label>工具权限（粗模板，逐项在下方权限中心）</label><select id="fToolPerm">${["安全默认（只读与拟稿优先）","可执行本地工具，重要动作先批准","全部开放（当前环境实际支持的权限；保留边界仍需确认）"].map(p=>`<option ${p===(d.toolPerm||"安全默认（只读与拟稿优先）")?"selected":""}>${p}</option>`).join("")}</select>
  <label>Permission Profile（权限：它能做什么）</label><select id="fPermProfile">${["安全默认","只读与拟稿","开发工程师","运营执行","全部开放（权限范围；保留边界审批不变）"].map(p=>`<option ${p===(d.permProfile||"安全默认")?"selected":""}>${p}</option>`).join("")}</select>
  <label>Approval Policy（审批：做之前要不要等你批准）</label><select id="fApproval" onchange="onApprovalChange(this.value)">${["付款 / 购买 / 合同 / 支出 / API Key 始终需 Hughes 确认","重要动作先经你批准","全部动作先经你批准",APPROVAL_OPEN].map(p=>`<option ${p===(d.approval||"付款 / 购买 / 合同 / 支出 / API Key 始终需 Hughes 确认")?"selected":""}>${p}</option>`).join("")}</select>
  <div class="mh-note" id="approvalHint">${approvalHintText(d.approval||"付款 / 购买 / 合同 / 支出 / API Key 始终需 Hughes 确认")}</div>
+ <div class="safenote">保留边界：付款 / 购买 / 合同 / 支出 / API Key 始终需 Hughes 确认，「全部开放」也不能绕过；新审批规则对保存后的新操作立即生效，已发出的审批卡按原规则处置。</div>
  ${LIVE&&editing?'<div id="livePermBox"></div>':""}
+ </details>
+ <details class="adv-group"><summary>5 协作与通知</summary>
+ <label>协作范围（只同 Space，禁跨公司）</label><select id="fCollabMode">${[["same_space","同 Space 员工可协作"],["selected","只与指定员工协作"],["none","不协作"]].map(o=>`<option value="${o[0]}" ${o[0]===cfg.collaboration.mode?"selected":""}>${o[1]}</option>`).join("")}</select>
+ <div class="field-hint">${peers.length?peers.map(e=>`<label><input type="checkbox" class="fPeer" value="${esc(e.id)}" ${(cfg.collaboration.peer_agent_ids||[]).includes(e.id)?"checked":""}> ${esc(e.name)}</label>`).join(""):"当前 Space 暂无其他员工可选"}</div>
+ <div class="mh-note">移出指定名单或改「不协作」保存后立即失效，后续协作判定读最新配置。</div>
+ <label>通知</label><div class="field-hint">${[["completed","任务完成"],["blocked","受阻"],["approval","待审批"],["budget","预算提醒"]].map(o=>`<label><input type="checkbox" class="fNotify" value="${o[0]}" ${cfg.collaboration.notifications[o[0]]?"checked":""}> ${o[1]}</label>`).join("")}</div>
+ </details>
+ <details class="adv-group"><summary>6 预算与限制（软提醒不中断）</summary>
+ <label>单员工月软上限 USD（空=不设）</label><input id="fBudgetSoft" type="number" min="0" step="0.01" value="${cfg.budget.soft_limit_usd==null?"":cfg.budget.soft_limit_usd}">
+ <label>提醒阈值（0-1，如 0.8 = 用到 80% 提醒）</label><input id="fBudgetRatio" type="number" min="0.01" max="1" step="0.01" value="${cfg.budget.warn_at_ratio||0.8}">
+ <label>月 Token 软上限（空=不设）</label><input id="fBudgetTokens" type="number" min="0" step="1" value="${cfg.budget.monthly_token_limit==null?"":cfg.budget.monthly_token_limit}">
+ <label>模型资源限制说明</label><input id="fBudgetNote" value="${esc(cfg.budget.model_resource_note||"")}" placeholder="例如：优先用便宜模型，长任务先提醒">
+ <div class="mh-note">预算只做软提醒：达到阈值通知 Hughes，不中断员工工作、不硬停任务。</div>
+ </details>
+ <div id="saveErr"></div>
  </details>
  ${editing?`<div style="display:flex;gap:var(--sp-2);flex-wrap:wrap;margin-top:var(--sp-3)"><button type="button" class="chip" onclick="togglePause('${editing}');closeModal()">${(emp(editing)&&emp(editing).paused)?"恢复工作":"暂停工作"}</button><button type="button" class="chip" style="color:var(--red)" onclick="archiveEmp('${editing}')">归档员工</button></div>`:""}
  <div class="safenote">默认使用安全权限与审批边界；若你在高级设置里主动选「全部开放」，保留边界以外的动作按你的选择执行，可随时改回、暂停或撤销。${APPROVAL_BOUNDARY}。</div>
@@ -1092,10 +1167,31 @@ function uploadAvatar(ev){const f=ev.target.files[0];if(!f)return;const r=new Fi
  r.onload=()=>{draft.avatar_id=null;draft.custom_avatar=r.result;draft.avManual=true;renderAvGrid();toast("已使用你上传的头像")};
  r.readAsDataURL(f)}
 function readForm(){const desc=$("#fDesc").value.trim();const[gr,gd]=guessRole(desc);
+ const mem={private:true,department_shared:!!($("#fMemDept")&&$("#fMemDept").checked),
+  space_knowledge:!!($("#fMemSpace")&&$("#fMemSpace").checked),
+  company_knowledge:!!($("#fMemCompany")&&$("#fMemCompany").checked)};
+ const memoryScope=mem.company_knowledge?"company":mem.space_knowledge?"space":mem.department_shared?"department":"private";
+ const permText=$("#fPermProfile").value,apprText=$("#fApproval").value;
+ const advancedConfig={version:1,
+  identity:{position:($("#fPosition")?$("#fPosition").value.trim():""),collaboration_role:$("#fCollabRole")?$("#fCollabRole").value:"member"},
+  model_memory:{provider_id:$("#fProvider")?$("#fProvider").value:"",memory:mem},
+  skills_tools:{disabled_skills:skillsDisabled($("#fSkills").value),
+   plugins_enabled:!!($("#fPlugins")&&$("#fPlugins").checked),mcp_enabled:!!($("#fMcp")&&$("#fMcp").checked),
+   tool_categories:Object.fromEntries(["browser","computer","terminal","files","mcp","plugins"].map(k=>{const el=document.querySelector('.fToolCat[value="'+k+'"]');return[k,el?el.checked:(k==="mcp"?!!($("#fMcp")&&$("#fMcp").checked):k==="plugins"?!!($("#fPlugins")&&$("#fPlugins").checked):true)]}))},
+  security:{permission_profile:permText.indexOf("全部开放")===0?"all_open":permText.indexOf("只读")===0?"readonly":permText==="安全默认"?"inherit_global":"custom",
+   approval_policy:apprText.indexOf("全部开放")===0?"auto_all":apprText.indexOf("全部动作")===0?"ask_all":"ask_risky",
+   reserved_boundary:["payment","purchase","contract","spending","credential"]},
+  collaboration:{mode:$("#fCollabMode")?$("#fCollabMode").value:"same_space",
+   peer_agent_ids:[...document.querySelectorAll(".fPeer:checked")].map(x=>x.value),scope:"same_space",
+   notifications:Object.fromEntries(["completed","blocked","approval","budget"].map(k=>{const el=document.querySelector('.fNotify[value="'+k+'"]');return[k,el?el.checked:true]}))},
+  budget:{soft_limit_usd:($("#fBudgetSoft")&&$("#fBudgetSoft").value!=="")?Number($("#fBudgetSoft").value):null,
+   warn_at_ratio:($("#fBudgetRatio")&&$("#fBudgetRatio").value!=="")?Number($("#fBudgetRatio").value):0.8,
+   monthly_token_limit:($("#fBudgetTokens")&&$("#fBudgetTokens").value!=="")?Number($("#fBudgetTokens").value):null,
+   model_resource_note:$("#fBudgetNote")?$("#fBudgetNote").value.trim():"",soft_only:true}};
  return{name:$("#fName").value.trim(),desc,role:$("#fRole").value.trim()||gr,dept:$("#fDept").value.trim()||gd||"未分部门",
- parentAgentId:$("#fBoss").value,model:$("#fModel").value,backupModel:$("#fBackup").value,modelPk:$("#fModel").value.indexOf("pk:")===0?$("#fModel").value.slice(3):"",backupModelPk:$("#fBackup").value.indexOf("pk:")===0?$("#fBackup").value.slice(3):"",memoryScope:$("#fMemoryScope").value,providerId:$("#fProviderId").value.trim(),skills:$("#fSkills").value.trim(),
+ parentAgentId:$("#fBoss").value,model:$("#fModel").value,backupModel:$("#fBackup").value,modelPk:$("#fModel").value.indexOf("pk:")===0?$("#fModel").value.slice(3):"",backupModelPk:$("#fBackup").value.indexOf("pk:")===0?$("#fBackup").value.slice(3):"",memoryScope,providerId:advancedConfig.model_memory.provider_id,skills:$("#fSkills").value.trim(),
  companyId:$("#fCompany")?$("#fCompany").value:"",spaceId:(()=>{const c=state.companies.find(x=>x.companyId===($("#fCompany")?$("#fCompany").value:""));return c?c.spaceId:""})(),
- toolPerm:$("#fToolPerm").value,permProfile:$("#fPermProfile").value,approval:$("#fApproval").value,perm:$("#fApproval").value,avatar_id:draft.avatar_id||null,custom_avatar:draft.custom_avatar||null}}
+ toolPerm:$("#fToolPerm").value,permProfile:permText,approval:apprText,perm:apprText,advancedConfig,avatar_id:draft.avatar_id||null,custom_avatar:draft.custom_avatar||null}}
 /* 创建进行中状态机：阶段文案+已用时计时+真取消（AbortController 贯穿
    adapter 请求）。取消只停等待不关弹窗假装没发生；已落库后取消只停
    后置审批/权限写入，员工照常进入。守卫命中必须有反馈，绝不静默。 */
@@ -1147,13 +1243,13 @@ function confirmCreate(){if(__creating){toast("正在创建中…点「取消创
  state.employees.push(e);
  state.chats[e.id]=[{from:e.id,text:`你好，Hughes。我是${e.name}，${e.role}，向${bossName(e)}汇报。我的职责：${e.desc}。这是我自己的聊天和记忆空间——你可以在这里继续补充我的工作职责、来源和工作规则，想让我先做什么？`,time:now()}];
  createEndBusy(ctl);closeModal();sel=e.id;show("chat");if(document.body.classList.contains("mobile"))phShow("detail");renderAll();toast(`已创建员工「${e.name}」（原型本地保存，未写入后端），已进入它的独立聊天`)}catch(err){createInlineErr("创建失败："+(err&&err.message||err)+"。可修改后重试。",true)}finally{createEndBusy(ctl)}}
-function openEdit(id){const e=emp(id);if(!e)return;editing=id;draft={...e,companyId:e.companyId||"",avatar_id:e.avatar_id||(e.custom_avatar?null:recommendAvatar(e.role,e.desc)),custom_avatar:e.custom_avatar||null,avRecommended:null};delete draft.avatar;
+function openEdit(id){const e=emp(id);if(!e)return;editing=id;draft={...e,advancedConfig:advCfgOf(e),companyId:e.companyId||"",avatar_id:e.avatar_id||(e.custom_avatar?null:recommendAvatar(e.role,e.desc)),custom_avatar:e.custom_avatar||null,avRecommended:null};delete draft.avatar;
  if(LIVE){const acc=liveAccess[id];draft.modelPk=(acc&&acc.binding&&acc.binding.defaultModelPk)||"";draft.backupModelPk=(acc&&acc.binding&&acc.binding.fallbackModelPk)||""}
  draftForm("员工详情 · "+e.name,LIVE?"名称、职责、部门、头像、模型绑定、权限与审批全部保存到真实后端。":"名称、职责与头像在上面；部门、模型与权限在高级设置里，保存后列表与组织架构同步更新。","保存修改","saveEdit()",false);
  if(LIVE){liveLoadModelHub();liveLoadAccess(id,true).then(()=>{const acc=liveAccess[id];if(acc&&acc.binding&&editing===id){const fm=$("#fModel"),fb=$("#fBackup");if(fm&&acc.binding.defaultModelPk)fm.value="pk:"+acc.binding.defaultModelPk;if(fb&&acc.binding.fallbackModelPk)fb.value="pk:"+acc.binding.fallbackModelPk}renderLivePermBox()})}}
 function saveEdit(){if(LIVE){liveSaveEdit();return}const e=emp(editing);if(!e)return;const f=readForm();if(!f.name||!f.desc){toast("名称和职责不能为空");return}
  Object.assign(e,f);delete e.avatar; /* avatar_id contract; parentAgentId immutable-id based: rename never breaks org relations */
- closeModal();renderAll();toast("已保存，列表与组织架构已同步")}
+ closeModal();renderAll();toast("已保存（原型本地）。"+EFFECT_NOTE)}
 function togglePause(id){if(LIVE){liveTogglePause(id);return}const e=emp(id);if(!e)return;e.paused=!e.paused;e.status=e.paused?"paused":"idle";renderAll();toast(e.paused?`已暂停「${e.name}」，资料与记录保留`:`「${e.name}」已恢复工作`)}
 function archiveEmp(id){const e=emp(id);if(!e)return;
  $("#modal").innerHTML=`<img class="egg" src="${EGG}" alt=""><h3>归档员工「${esc(e.name)}」？</h3>
@@ -1222,7 +1318,7 @@ async function liveCreate(f,ctl){const signal=ctl&&ctl.controller?ctl.controller
   state.employees.push(e);state.chats[e.id]=[{kind:"result",text:`已在后端创建员工「${e.name}」，这是它的独立聊天。`,time:now()}];
   liveHistLoaded[e.id]=true;liveBanner("ok",`已连接真实后端 · ${state.employees.length} 位员工`,false);
   createEndBusy(ctl);closeModal();sel=e.id;show("chat");if(document.body.classList.contains("mobile"))phShow("detail");renderAll();liveLoadAccess(e.id);
-  toast(`已创建员工「${e.name}」（已落库），已进入它的独立聊天`+(postNote?"；"+postNote:""));
+  toast(`已创建员工「${e.name}」（已落库，六组配置已保存），已进入它的独立聊天。`+EFFECT_NOTE+(postNote?"；"+postNote:""));
  }catch(err){
   if(err&&err.code==="cancelled"){
    createInlineErr("已取消等待创建。若后端已收到请求，员工可能仍会出现在列表中——先刷新确认，再决定是否重试，避免重复创建。",true);
@@ -1454,13 +1550,16 @@ async function liveApplyBindingApproval(agentId,f,opts){opts=opts||{};const note
  return notes}
 async function liveSaveEdit(){const e=emp(editing);if(!e)return;const f=readForm();
  if(!f.name||!f.desc){toast("名称和职责不能为空");return}
+ const done=[];const errBox=document.getElementById("saveErr");
  try{const saved=await JarvisAdapter.updateEmployee(editing,f);
-  const notes=["员工资料已写入"];Object.assign(e,saved);
-  notes.push(...await liveApplyBindingApproval(editing,f));
+  done.push("员工资料与六组高级配置已写入后端");Object.assign(e,saved);
+  done.push(...await liveApplyBindingApproval(editing,f));
   await liveLoadAccess(editing,true);closeModal();renderAll();
-  toast("已保存到后端："+notes.join("；"));
- }catch(err){toast("保存失败："+JarvisAdapter.errorText(err))}}
-
+  toast("已保存到后端："+done.join("；")+"。已生效："+EFFECT_NOTE);
+ }catch(err){/* 部分失败不假关闭：留在弹窗明示已写/未写，改完可重试保存 */
+  const msg="保存未完成："+JarvisAdapter.errorText(err)+(done.length?("。已写入："+done.join("；")+"；其余未写入，弹窗未关闭，修正后点「保存修改」重试。"):"。未写入后端，弹窗未关闭。");
+  if(errBox)errBox.innerHTML=`<div class="mh-err" role="alert">${esc(msg)}</div>`;
+  toast(msg);renderAll()}}
 /* ---- 审批卡（live 真数据，轮询+手动刷新） ---- */
 function liveApprovalCardsHTML(){const mine=liveApprovals.list.filter(r=>{
   const jid=JarvisAdapter.jarvisBotId();

@@ -114,6 +114,8 @@ class BotCreateRequest(BaseModel):
     provider_id: Optional[str] = Field(default=None, max_length=128)
     company_id: Optional[str] = Field(default=None, max_length=128)
     space_id: Optional[str] = Field(default=None, max_length=128)
+    # G2 六组高级配置（身份/模型记忆/Skills工具/安全审批/协作通知/预算）
+    advanced_config: Optional[Dict[str, Any]] = None
     pinned: bool = False
     hidden: bool = False
     routines: List[str] = Field(default_factory=list)
@@ -150,6 +152,7 @@ class BotPatchRequest(BaseModel):
     provider_id: Optional[str] = Field(default=None, max_length=128)
     company_id: Optional[str] = Field(default=None, max_length=128)
     space_id: Optional[str] = Field(default=None, max_length=128)
+    advanced_config: Optional[Dict[str, Any]] = None
     pinned: Optional[bool] = None
     hidden: Optional[bool] = None
     routines: Optional[List[str]] = None
@@ -277,6 +280,40 @@ def _assert_parent_same_space(context, parent_agent_id, space_id) -> None:
             "message": "上级员工与本员工不在同一公司 Space。"})
 
 
+def _assert_advanced_config_refs(context, config, eff_space_id, self_id="") -> None:
+    """G2 配置引用校验：Provider 须选已有账号（稳定 ID，禁手填假 ID）；
+    协作对象须同 Space 员工（禁跨公司），撤销名单后判定即时失效。"""
+    if not isinstance(config, dict):
+        return
+    pid = str(((config.get("model_memory") or {}).get("provider_id")) or "").strip()
+    if pid:
+        try:
+            from .model_hub_api import get_service as _mh_service
+
+            providers = _mh_service().list_providers()
+        except Exception:  # noqa: BLE001 - Model Hub 不可用时不放行假 ID
+            providers = []
+        if pid not in {str(p.get("provider_id") or "") for p in providers}:
+            raise HTTPException(status_code=422, detail={
+                "code": "provider_not_found",
+                "message": "Provider 须从已有账号中选择（存稳定 ID），不能手填不存在的 ID。"})
+    peers = ((config.get("collaboration") or {}).get("peer_agent_ids")) or []
+    store = get_workbench_store()
+    for peer_id in peers:
+        peer_id = str(peer_id or "").strip()
+        if not peer_id or peer_id == self_id:
+            raise HTTPException(status_code=422, detail={
+                "code": "invalid_collaboration_peer",
+                "message": "协作对象不能是自己。"})
+        peer = store.get_bot(_principals(context), peer_id)
+        if peer is None:
+            raise _not_found()
+        if str(peer.get("space_id") or "") != str(eff_space_id or ""):
+            raise HTTPException(status_code=422, detail={
+                "code": "collaboration_cross_space",
+                "message": "协作对象须为同公司 Space 员工，禁止跨公司协作。"})
+
+
 def _assert_group_members(context, member_ids, existing_ids=()) -> None:
     """群聊成员须调用者可见且同 Space（fullaudit-F3：此前不验归属，
     成员可把他人员工拉进群、两公司员工可混群）。无绑定员工只与
@@ -294,6 +331,22 @@ def _assert_group_members(context, member_ids, existing_ids=()) -> None:
         raise HTTPException(status_code=422, detail={
             "code": "group_chat_cross_space",
             "message": "群聊成员不在同一公司 Space，不能混群。"})
+    # G2 协作配置判定（读最新配置，撤销即失效）：mode=none 或
+    # selected 名单外的成员不许同群协作。
+    from ..workbench.advanced_config import collaboration_allowed
+
+    all_ids = [b for b in list(existing_ids) + list(member_ids)
+               if b and b != JARVIS_ID]
+    for bid in all_ids:
+        bot = store.get_bot(_principals(context), bid)
+        if bot is None:
+            continue
+        for other in all_ids:
+            if other != bid and not collaboration_allowed(
+                    bot.get("advanced_config"), other, same_space=True):
+                raise HTTPException(status_code=422, detail={
+                    "code": "collaboration_not_allowed",
+                    "message": "该员工的协作设置不允许与所选成员协作（撤销后即时失效）。"})
 
 
 def _clean_registry_fields(fields: Dict[str, Any]) -> None:
@@ -502,6 +555,8 @@ def create_bot(
     _clean_registry_fields(fields)
     _assert_parent_same_space(context, fields.get("parent_agent_id"),
                               fields.get("space_id"))
+    _assert_advanced_config_refs(context, fields.get("advanced_config"),
+                                 fields.get("space_id"))
     # 默认值零提问：岗位/颜色/形状缺省即填默认（轮换避开全同头像）。
     if not str(fields.get("job") or "").strip():
         fields["job"] = sentence[:200] if sentence else "通用助手"
@@ -620,6 +675,9 @@ def update_bot(
     _eff_space = patch.get("space_id", existing.get("space_id") or "")
     _eff_parent = patch.get("parent_agent_id", existing.get("parent_agent_id"))
     _assert_parent_same_space(context, _eff_parent, _eff_space)
+    if patch.get("advanced_config") is not None:
+        _assert_advanced_config_refs(context, patch["advanced_config"],
+                                     _eff_space, self_id=bot_id)
     try:
         bot = get_workbench_store().update_bot(
             _principals(context), bot_id, patch
