@@ -35,8 +35,11 @@ Jarvis adaptations (modification record):
   * Feature flag JARVIS_HERMES_TEXT_SANITIZE_ENABLED, default OFF.
     Calling any function while the flag is off raises
     HermesTextSanitizeDisabled unless the caller passes enabled=True
-    explicitly (tests / approved wiring). Not wired into the Runtime
-    main path; enabling and wiring require separate review.
+    explicitly (tests / approved wiring). Wired (feature/f-wire) into
+    the bot-terminal subprocess output path
+    (src/ai/desktop_control/terminal.py _cap_output), still flag-gated
+    default OFF: flag off output is byte-identical, rollback = unset
+    the env var.
   * No new dependencies (standard library only), no I/O.
 """
 

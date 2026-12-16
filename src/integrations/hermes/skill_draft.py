@@ -25,7 +25,12 @@ Jarvis adaptations (modification record):
   * Identity is by immutable ID: skill_id / draft_id / employee_id /
     session_id / request_id. The skill name is a slug, never a key for
     employee relationships.
-  * Feature flag JARVIS_HERMES_SKILL_DRAFT_ENABLED, default OFF.
+  * Feature flag JARVIS_HERMES_SKILL_DRAFT_ENABLED, default OFF. The
+    risk scan (scan_skill_text) is wired (feature/f-wire) into the skill
+    install preview (src/gateway/skill_packages.py declaration_summary)
+    as advisory hermes_risk_findings, still flag-gated default OFF:
+    flag off preview is byte-identical, rollback = unset the env var.
+    Draft creation/approval remain unwired.
   * Pure standard library; frontmatter parsing is deliberately minimal
     (name/description only) rather than a YAML dependency.
 """

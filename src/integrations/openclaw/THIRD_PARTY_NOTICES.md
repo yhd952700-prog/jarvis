@@ -85,3 +85,11 @@ SOFTWARE.
 - LICENSE.txt: verbatim copy of the upstream root MIT LICENSE
   (true copy, license text only; md5 re-verified against upstream
   this batch).
+
+## Wiring (feature/f-wire)
+
+- balanced_json.py wired into the planner LLM-output parser
+  (src/ai/planner/parser.py), flag JARVIS_OPENCLAW_BALANCED_JSON_ENABLED
+  still default OFF, rollback = unset it. channel_envelope and
+  utf16_slice remain unwired. License/NOTICE/SBOM unchanged; no new
+  dependencies.

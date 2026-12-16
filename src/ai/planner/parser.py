@@ -200,6 +200,24 @@ class PlanParser:
         if m:
             return m.group(1).strip()
 
+        # F-wire (OpenClaw balanced_json, flag
+        # JARVIS_OPENCLAW_BALANCED_JSON_ENABLED, default OFF): when
+        # explicitly enabled, take the first *balanced* JSON object
+        # instead of the greedy regex below, so trailing prose containing
+        # "}" (or a second object) cannot swallow the plan into invalid
+        # JSON. Flag off (default) extraction is byte-identical to
+        # before; rollback = unset the env var. No balanced fragment
+        # falls through to the existing regex path unchanged.
+        from src.integrations.openclaw.balanced_json import (
+            balanced_json_enabled,
+            extract_balanced_json_prefix,
+        )
+
+        if balanced_json_enabled():
+            fragment = extract_balanced_json_prefix(text, openers=("{",))
+            if fragment is not None:
+                return fragment.json.strip()
+
         # Try to find a JSON object
         m = self._JSON_OBJECT.search(text)
         if m:

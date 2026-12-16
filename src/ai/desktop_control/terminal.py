@@ -71,6 +71,20 @@ def _command_hash(bot_key: str, session_id: str, command: str,
 def _cap_output(data: bytes) -> Dict[str, Any]:
     truncated = len(data) > MAX_OUTPUT_BYTES
     text = data[:MAX_OUTPUT_BYTES].decode("utf-8", errors="replace")
+    # F-wire (Hermes text_sanitize, flag JARVIS_HERMES_TEXT_SANITIZE_ENABLED,
+    # default OFF): when explicitly enabled, terminal output is stripped of
+    # ANSI/ECMA-48 escapes and bare control chars before it reaches the
+    # console/model, so subprocess output cannot spoof the display or smuggle
+    # escape bytes into stored text. Flag off (default) the text above is
+    # returned byte-identical to before; rollback = unset the env var.
+    # ``bytes``/``truncated`` always describe the original subprocess output.
+    from src.integrations.hermes.text_sanitize import (
+        sanitize_display_text,
+        text_sanitize_enabled,
+    )
+
+    if text_sanitize_enabled():
+        text = sanitize_display_text(text)
     return {"text": text, "truncated": truncated, "bytes": len(data)}
 
 

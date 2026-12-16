@@ -32,7 +32,7 @@
       "feature_flag": "JARVIS_HERMES_SKILL_DRAFT_ENABLED (default off)",
       "dependencies_introduced": [],
       "vendored_or_third_party": [],
-      "modifications": "Draft-only validation and risk scan; no skills-directory writes; no self-enablement; immutable IDs."
+      "modifications": "Draft-only validation and risk scan; no skills-directory writes; no self-enablement; immutable IDs. Risk scan wired (feature/f-wire) into skill install preview as advisory findings, flag default off."
     },
     {
       "jarvis_path": "src/integrations/hermes/text_sanitize.py",
@@ -47,7 +47,7 @@
       "feature_flag": "JARVIS_HERMES_TEXT_SANITIZE_ENABLED (default off)",
       "dependencies_introduced": [],
       "vendored_or_third_party": [],
-      "modifications": "Code-level rewrite (not verbatim, no upstream code executed); flag-gated, not wired into Runtime main path; Unicode-TAG behaviour credited upstream to block/goose#10746, credit retained."
+      "modifications": "Code-level rewrite (not verbatim, no upstream code executed); flag-gated default off, wired (feature/f-wire) into bot-terminal subprocess output; Unicode-TAG behaviour credited upstream to block/goose#10746, credit retained."
     }
   ]
 }

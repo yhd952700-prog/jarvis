@@ -189,7 +189,7 @@ class ModelHubService:
     # Public 视图（永不含凭证原文 / credential_ref / api_key 字段）
     # ------------------------------------------------------------------ #
     def _account_public(self, account: Dict[str, Any]) -> Dict[str, Any]:
-        return {
+        public = {
             "account_id": account["account_id"],
             "provider_id": account["provider_id"],
             "label": account["label"],
@@ -200,6 +200,23 @@ class ModelHubService:
             "created_at": account["created_at"],
             "updated_at": account["updated_at"],
         }
+        # F-wire (Paperclip account_handle, flag
+        # JARVIS_PAPERCLIP_ACCOUNT_HANDLE_ENABLED, default OFF): when
+        # explicitly enabled, expose the canonical handle for the account
+        # id -- the form proven safe as a directory segment / secret-key
+        # segment (credential_ref is built from this id), or None for a
+        # legacy/foreign id that is not handle-safe. Advisory only: it
+        # never renames, normalises, or rejects an existing account, and
+        # flag off (default) the public view is byte-identical to before;
+        # rollback = unset the env var.
+        from src.integrations.paperclip.account_handle import (
+            account_handle_enabled,
+            to_account_handle,
+        )
+
+        if account_handle_enabled():
+            public["account_handle"] = to_account_handle(account["account_id"])
+        return public
 
     def _provider_public(self, provider: Dict[str, Any]) -> Dict[str, Any]:
         accounts = self.store.list_accounts(provider["provider_id"])
@@ -389,6 +406,21 @@ class ModelHubService:
     def _insert_account(self, provider_id: str, label: str) -> Dict[str, Any]:
         now = utc_now_iso()
         account_id = _new_id()
+        # F-wire (Paperclip account_handle, default OFF; see
+        # _account_public): when enabled, the id about to be embedded in
+        # the credential_ref secret key must be handle-safe, fail-closed
+        # before any row/secret exists. Generated ids already satisfy
+        # this; the guard pins the invariant if id generation changes.
+        from src.integrations.paperclip.account_handle import (
+            account_handle_enabled,
+            to_account_handle,
+        )
+
+        if account_handle_enabled() and to_account_handle(account_id) is None:
+            raise ValidationError(
+                "生成的账号 id 不是安全的 account handle，已拒绝创建",
+                code="account_handle_unsafe",
+            )
         return self.store.insert_account({
             "account_id": account_id,
             "provider_id": provider_id,

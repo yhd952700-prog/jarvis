@@ -21,7 +21,10 @@ item; no TypeScript source text is copied verbatim. Modified for
 Jarvis: feature flag (default OFF), dataclass result, opener
 validation, Python naming/typing.
 
-Not wired into any channel, parser, or Runtime path.
+Wired (feature/f-wire) into the planner LLM-output parser
+(src/ai/planner/parser.py PlanParser._extract_json), still flag-gated
+default OFF: flag off extraction is byte-identical, rollback = unset
+the env var. Not wired into any channel path.
 """
 
 from __future__ import annotations
