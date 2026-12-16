@@ -499,7 +499,13 @@ class IdentityManager:
         #: 写入。空 dict 表示"尚未 bootstrap"，不是"没有账号"。
         self._accounts: Dict[str, _accounts.AccountNode] = {}
         self._accounts_booted = False
-        if self._store.location and not _persistence.integrity_enforced():
+        #: fullaudit-F3：构造时完整性密钥未就绪（注册表行被 fail-closed
+        #: 全拒）。``python -m src.gateway`` 直启时包导入先建 app/身份
+        #: 内核、__main__ 后自举密钥——密钥到位后 get_identity_manager
+        #: 必须重载，否则重启后所有已注册账号都登不上。
+        self._loaded_without_integrity_key = bool(
+            self._store.location and not _persistence.integrity_enforced())
+        if self._loaded_without_integrity_key:
             # A registry is in use but no integrity key is configured. Per the
             # "enforce key" posture (HC-11 / U6) the store therefore refuses
             # every row at load time (fail-closed): it holds zero admitted
@@ -2867,11 +2873,22 @@ _global_lock = threading.Lock()
 
 
 def get_identity_manager() -> IdentityManager:
-    """Get or create the global identity manager."""
+    """Get or create the global identity manager.
+
+    fullaudit-F3：管理器在完整性密钥自举前构造时注册表行被全拒；
+    密钥到位（env 已设置）后首次取用即重建重载，恢复已签名行。
+    密钥从一开始就就绪的部署（安装版/测试）永不触发重建。
+    """
     global _global_manager
-    if _global_manager is None:
+    if _global_manager is None or (
+        getattr(_global_manager, "_loaded_without_integrity_key", False)
+        and _persistence.integrity_enforced()
+    ):
         with _global_lock:
-            if _global_manager is None:
+            if _global_manager is None or (
+                getattr(_global_manager, "_loaded_without_integrity_key", False)
+                and _persistence.integrity_enforced()
+            ):
                 _global_manager = IdentityManager()
                 _global_manager.initialize()  # 存在即 READY：构造完成即视为就绪
     return _global_manager

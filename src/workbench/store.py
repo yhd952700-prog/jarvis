@@ -1385,6 +1385,12 @@ class WorkbenchStore:
 
         返回各表并入的条数。``jarvis`` 本人跳过；不存在的分组 id 引用
         在 Bot 行里保留原样（前端按“未分组”展示，不会因此丢 Bot）。
+
+        fullaudit-F3：同 id 行属于他人时整行跳过——此前 ON CONFLICT
+        无 owner 校验，任一可写成员带他人 Bot id + 新 updated_at 即可
+        覆写他人员工（含 system_prompt/company/space）。Bot 的
+        company/space 配对须属于迁移者本人，否则清掉配对（不冒充
+        归属）；群聊成员只并入迁移者自己的 Bot。
         """
         counts = {"bots": 0, "groups": 0, "group_chats": 0}
         now = _now_iso()
@@ -1399,6 +1405,8 @@ class WorkbenchStore:
                 _existing = conn.execute(
                     "SELECT * FROM bot_groups WHERE id = ?", (group_id,)
                 ).fetchone()
+                if _existing is not None and str(_existing["owner"]) != owner:
+                    continue
                 merged = dict(_existing) if _existing is not None else {}
                 for _key in ("name", "folded", "order_index", "created_at"):
                     if _key in raw:
@@ -1431,6 +1439,8 @@ class WorkbenchStore:
                 _existing = conn.execute(
                     "SELECT * FROM bots WHERE id = ?", (bot_id,)
                 ).fetchone()
+                if _existing is not None and str(_existing["owner"]) != owner:
+                    continue
                 merged = _bot_row(_existing) if _existing is not None else {}
                 for _key in (
                     "name", "job", "personality", "idea", "direction", "mood",
@@ -1444,6 +1454,23 @@ class WorkbenchStore:
                 ):
                     if _key in raw:
                         merged[_key] = raw[_key]
+                # company/space 配对归属校验：不属于迁移者/配对不一致
+                # 一律清掉，绝不借快照把员工塞进他人公司。
+                _cid = str(merged.get("company_id") or "").strip()
+                _sid = str(merged.get("space_id") or "").strip()
+                if _cid or _sid:
+                    try:
+                        from src.company_space.store import _store_if_exists
+                        _cs = _store_if_exists()
+                        if _cs is None:
+                            raise LookupError("no company store")
+                        _resolved = _cs.validate_company_space(
+                            _cid, _sid, [owner])
+                        merged["company_id"] = _resolved["company_id"]
+                        merged["space_id"] = _resolved["space_id"]
+                    except Exception:
+                        merged["company_id"] = ""
+                        merged["space_id"] = ""
                 conn.execute(
                     "INSERT INTO bots (id, owner, name, job, personality, idea,"
                     " direction, mood, gender, color, accessory, shape, model_id,"
@@ -1528,6 +1555,8 @@ class WorkbenchStore:
                 _existing = conn.execute(
                     "SELECT * FROM group_chats WHERE id = ?", (chat_id,)
                 ).fetchone()
+                if _existing is not None and str(_existing["owner"]) != owner:
+                    continue
                 merged = dict(_existing) if _existing is not None else {}
                 merged["left"] = bool(merged.get("left_group"))
                 for _key in ("name", "archived", "left", "created_at"):
@@ -1554,6 +1583,11 @@ class WorkbenchStore:
                 )
                 for bot_id in dict.fromkeys(raw.get("member_bot_ids") or []):
                     if str(bot_id) == JARVIS_ID:
+                        continue
+                    _own = conn.execute(
+                        "SELECT 1 FROM bots WHERE id = ? AND owner = ?",
+                        (str(bot_id), owner)).fetchone()
+                    if _own is None:
                         continue
                     conn.execute(
                         "INSERT OR IGNORE INTO group_chat_members"

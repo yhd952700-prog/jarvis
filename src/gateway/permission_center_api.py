@@ -13,7 +13,9 @@
 - POST     /api/v2/approval-requests/{request_id}/approve | /reject
 - GET      /api/v2/permissions/audit
 
-挂载时在 main.py 套 _require_human（零账号本地会话满足）。
+挂载时在 main.py 套 _require_human；fullaudit-F3 起端点内再加账号门控：
+管理写/approve 仅根账号（含零账号本地会话），成员仅读自己员工；
+带 ?space_id= 时员工不在该 Space 一律 404。
 保留边界付款/购买/合同/支出/API Key 始终须 Hughes 审批。
 """
 
@@ -22,13 +24,17 @@ from __future__ import annotations
 import threading
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 
 from ..permission_center.service import (
     PermissionCenterError,
     PermissionCenterService,
 )
+from .account_context import AccountContext, require_account_principal
+from .space_guard import (assert_agent_in_space, own_bot_ids,
+                          require_agent_admin, require_agent_read,
+                          require_owner_admin, space_bot_ids_owned)
 
 router = APIRouter(tags=["permission-center"])
 
@@ -131,12 +137,14 @@ class DecidePost(BaseModel):
 
 
 @router.get("/api/v2/permissions/global-default")
-def get_global_default() -> Dict[str, Any]:
+def get_global_default(context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    require_owner_admin(context)
     return get_service().get_global_default()
 
 
 @router.put("/api/v2/permissions/global-default")
-def put_global_default(body: GlobalDefaultPut) -> Dict[str, Any]:
+def put_global_default(body: GlobalDefaultPut, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    require_owner_admin(context)
     try:
         return get_service().set_global_default(
             grants=body.permission_grants, approval_mode=body.approval_mode,
@@ -146,12 +154,14 @@ def put_global_default(body: GlobalDefaultPut) -> Dict[str, Any]:
 
 
 @router.get("/api/v2/permissions/profiles")
-def list_profiles() -> List[Dict[str, Any]]:
+def list_profiles(context: AccountContext = Depends(require_account_principal)) -> List[Dict[str, Any]]:
+    require_owner_admin(context)
     return get_service().list_profiles()
 
 
 @router.post("/api/v2/permissions/profiles", status_code=201)
-def create_profile(body: ProfileCreate) -> Dict[str, Any]:
+def create_profile(body: ProfileCreate, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    require_owner_admin(context)
     try:
         return get_service().create_profile(
             body.name, grants=body.grants, description=body.description,
@@ -161,7 +171,8 @@ def create_profile(body: ProfileCreate) -> Dict[str, Any]:
 
 
 @router.patch("/api/v2/permissions/profiles/{profile_id}")
-def patch_profile(profile_id: str, body: ProfilePatch) -> Dict[str, Any]:
+def patch_profile(profile_id: str, body: ProfilePatch, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    require_owner_admin(context)
     try:
         return get_service().update_profile(
             profile_id, name=body.name, grants=body.grants,
@@ -171,7 +182,8 @@ def patch_profile(profile_id: str, body: ProfilePatch) -> Dict[str, Any]:
 
 
 @router.delete("/api/v2/permissions/profiles/{profile_id}")
-def delete_profile(profile_id: str) -> Dict[str, Any]:
+def delete_profile(profile_id: str, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    require_owner_admin(context)
     try:
         get_service().delete_profile(profile_id)
         return {"deleted": True, "profile_id": profile_id}
@@ -180,12 +192,14 @@ def delete_profile(profile_id: str) -> Dict[str, Any]:
 
 
 @router.get("/api/v2/permissions/policies")
-def list_policies() -> List[Dict[str, Any]]:
+def list_policies(context: AccountContext = Depends(require_account_principal)) -> List[Dict[str, Any]]:
+    require_owner_admin(context)
     return get_service().list_policies()
 
 
 @router.post("/api/v2/permissions/policies", status_code=201)
-def create_policy(body: PolicyCreate) -> Dict[str, Any]:
+def create_policy(body: PolicyCreate, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    require_owner_admin(context)
     try:
         return get_service().create_policy(
             body.name, mode=body.mode, rules=body.rules,
@@ -195,7 +209,8 @@ def create_policy(body: PolicyCreate) -> Dict[str, Any]:
 
 
 @router.patch("/api/v2/permissions/policies/{policy_id}")
-def patch_policy(policy_id: str, body: PolicyPatch) -> Dict[str, Any]:
+def patch_policy(policy_id: str, body: PolicyPatch, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    require_owner_admin(context)
     try:
         return get_service().update_policy(
             policy_id, name=body.name, mode=body.mode, rules=body.rules,
@@ -205,7 +220,8 @@ def patch_policy(policy_id: str, body: PolicyPatch) -> Dict[str, Any]:
 
 
 @router.delete("/api/v2/permissions/policies/{policy_id}")
-def delete_policy(policy_id: str) -> Dict[str, Any]:
+def delete_policy(policy_id: str, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    require_owner_admin(context)
     try:
         get_service().delete_policy(policy_id)
         return {"deleted": True, "policy_id": policy_id}
@@ -214,12 +230,18 @@ def delete_policy(policy_id: str) -> Dict[str, Any]:
 
 
 @router.get("/api/v2/agents/{agent_id}/permission-profile")
-def get_agent_permission(agent_id: str) -> Dict[str, Any]:
+def get_agent_permission(agent_id: str,
+                         space_id: Optional[str] = Query(default=None, max_length=128),
+                         context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    require_agent_read(context, agent_id, space_id)
     return get_service().get_agent_permission(agent_id)
 
 
 @router.put("/api/v2/agents/{agent_id}/permission-profile")
-def put_agent_permission(agent_id: str, body: AgentPermissionPut) -> Dict[str, Any]:
+def put_agent_permission(agent_id: str, body: AgentPermissionPut,
+                         space_id: Optional[str] = Query(default=None, max_length=128),
+                         context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    require_agent_admin(context, agent_id, space_id)
     try:
         return get_service().set_agent_permission(
             agent_id, body.mode, profile_id=body.profile_id,
@@ -229,7 +251,10 @@ def put_agent_permission(agent_id: str, body: AgentPermissionPut) -> Dict[str, A
 
 
 @router.post("/api/v2/agents/{agent_id}/permission-profile/grant-all")
-def grant_all(agent_id: str, body: GrantAllPost) -> Dict[str, Any]:
+def grant_all(agent_id: str, body: GrantAllPost,
+              space_id: Optional[str] = Query(default=None, max_length=128),
+              context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    require_agent_admin(context, agent_id, space_id)
     try:
         return get_service().grant_all(
             agent_id, confirm=body.confirm, expires_at=body.expires_at)
@@ -238,7 +263,10 @@ def grant_all(agent_id: str, body: GrantAllPost) -> Dict[str, Any]:
 
 
 @router.post("/api/v2/agents/{agent_id}/permission-profile/revoke-all")
-def revoke_all(agent_id: str) -> Dict[str, Any]:
+def revoke_all(agent_id: str,
+               space_id: Optional[str] = Query(default=None, max_length=128),
+               context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    require_agent_admin(context, agent_id, space_id)
     try:
         return get_service().revoke_all(agent_id)
     except PermissionCenterError as exc:
@@ -246,7 +274,10 @@ def revoke_all(agent_id: str) -> Dict[str, Any]:
 
 
 @router.post("/api/v2/agents/{agent_id}/pause")
-def pause_agent(agent_id: str) -> Dict[str, Any]:
+def pause_agent(agent_id: str,
+                space_id: Optional[str] = Query(default=None, max_length=128),
+                context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    require_agent_admin(context, agent_id, space_id)
     try:
         return get_service().set_paused(agent_id, True)
     except PermissionCenterError as exc:
@@ -254,7 +285,10 @@ def pause_agent(agent_id: str) -> Dict[str, Any]:
 
 
 @router.post("/api/v2/agents/{agent_id}/resume")
-def resume_agent(agent_id: str) -> Dict[str, Any]:
+def resume_agent(agent_id: str,
+                 space_id: Optional[str] = Query(default=None, max_length=128),
+                 context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    require_agent_admin(context, agent_id, space_id)
     try:
         return get_service().set_paused(agent_id, False)
     except PermissionCenterError as exc:
@@ -262,12 +296,18 @@ def resume_agent(agent_id: str) -> Dict[str, Any]:
 
 
 @router.get("/api/v2/agents/{agent_id}/approval-policy")
-def get_agent_approval(agent_id: str) -> Dict[str, Any]:
+def get_agent_approval(agent_id: str,
+                       space_id: Optional[str] = Query(default=None, max_length=128),
+                       context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    require_agent_read(context, agent_id, space_id)
     return get_service().get_agent_approval(agent_id)
 
 
 @router.put("/api/v2/agents/{agent_id}/approval-policy")
-def put_agent_approval(agent_id: str, body: AgentApprovalPut) -> Dict[str, Any]:
+def put_agent_approval(agent_id: str, body: AgentApprovalPut,
+                       space_id: Optional[str] = Query(default=None, max_length=128),
+                       context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    require_agent_admin(context, agent_id, space_id)
     try:
         return get_service().set_agent_approval(
             agent_id, mode=body.mode, policy_id=body.policy_id, rules=body.rules)
@@ -276,7 +316,9 @@ def put_agent_approval(agent_id: str, body: AgentApprovalPut) -> Dict[str, Any]:
 
 
 @router.post("/api/v2/permissions/evaluate")
-def evaluate(body: EvaluatePost) -> Dict[str, Any]:
+def evaluate(body: EvaluatePost, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    # 评估只读判定；成员仅可评估自己员工（create_request 同口径）。
+    require_agent_read(context, body.agent_id)
     try:
         return get_service().evaluate(
             body.agent_id, body.category, body.action,
@@ -287,24 +329,33 @@ def evaluate(body: EvaluatePost) -> Dict[str, Any]:
         raise _err(exc)
 
 
-def _space_bot_ids(space_id):
-    """realfix2-B：Space -> 员工集合；不存在 404（口径同 model-hub）。"""
-    if not space_id:
-        return None
-    from ..company_space import get_company_space_store
-    store = get_company_space_store()
-    if not store.get_space(space_id):
-        raise HTTPException(404, detail={"code": "company_or_space_not_found",
-                                          "message": "找不到该 Space"})
-    return {b["bot_id"] for b in store.bots_in_space(space_id)}
+def _space_bot_ids(context, space_id):
+    """realfix2-B Space 员工集合 + fullaudit-F3 归属校验（他人 Space 404）。"""
+    return space_bot_ids_owned(context, space_id)
+
+
+def _decide_guard(context, request_id, space_id):
+    """批准/拒绝仅根账号；带 Space 上下文时审批单员工须在该 Space。"""
+    require_owner_admin(context)
+    if space_id:
+        rows = [r for r in get_service().list_approval_requests()
+                if str(r.get("request_id")) == str(request_id)]
+        if not rows:
+            raise HTTPException(404, detail={"code": "approval_not_found",
+                                              "message": "找不到该审批单"})
+        assert_agent_in_space(str(rows[0].get("agent_id") or ""), space_id)
 
 
 @router.get("/api/v2/permissions/agent-permissions")
 def list_agent_permissions(
-        space_id: Optional[str] = Query(default=None, max_length=128)) -> Dict[str, Any]:
-    """已配置员工权限列表；?space_id= 只留该 Space 员工。
+        space_id: Optional[str] = Query(default=None, max_length=128),
+        context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    """已配置员工权限列表；?space_id= 只留该 Space 员工。成员仅自己员工。
     权限模板/策略/global-default 是全局实体，不按 Space 过滤。"""
-    bot_ids = _space_bot_ids(space_id)
+    bot_ids = _space_bot_ids(context, space_id)
+    own = own_bot_ids(context)
+    if own is not None:
+        bot_ids = own if bot_ids is None else (bot_ids & own)
     items = get_service().list_agent_permissions(bot_ids)
     return {"agent_permissions": items, "count": len(items),
             "space_id": space_id}
@@ -315,16 +366,21 @@ def list_approval_requests(
         agent_id: Optional[str] = Query(default=None),
         status: Optional[str] = Query(default=None),
         session_id: Optional[str] = Query(default=None),
-        space_id: Optional[str] = Query(default=None, max_length=128)) -> List[Dict[str, Any]]:
+        space_id: Optional[str] = Query(default=None, max_length=128),
+        context: AccountContext = Depends(require_account_principal)) -> List[Dict[str, Any]]:
     rows = get_service().list_approval_requests(agent_id, status, session_id)
-    bot_ids = _space_bot_ids(space_id)
+    bot_ids = _space_bot_ids(context, space_id)
+    own = own_bot_ids(context)
+    if own is not None:
+        bot_ids = own if bot_ids is None else (bot_ids & own)
     if bot_ids is not None:
         rows = [r for r in rows if str(r.get("agent_id")) in bot_ids]
     return rows
 
 
 @router.post("/api/v2/approval-requests", status_code=201)
-def create_approval_request(body: ApprovalRequestCreate) -> Dict[str, Any]:
+def create_approval_request(body: ApprovalRequestCreate, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    require_agent_read(context, body.agent_id)
     try:
         return get_service().create_approval_request(
             agent_id=body.agent_id, title=body.title, category=body.category,
@@ -336,7 +392,10 @@ def create_approval_request(body: ApprovalRequestCreate) -> Dict[str, Any]:
 
 
 @router.post("/api/v2/approval-requests/{request_id}/approve")
-def approve_request(request_id: str, body: DecidePost) -> Dict[str, Any]:
+def approve_request(request_id: str, body: DecidePost,
+                    space_id: Optional[str] = Query(default=None, max_length=128),
+                    context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    _decide_guard(context, request_id, space_id)
     try:
         return get_service().decide_approval_request(
             request_id, True, note=body.note)
@@ -345,7 +404,10 @@ def approve_request(request_id: str, body: DecidePost) -> Dict[str, Any]:
 
 
 @router.post("/api/v2/approval-requests/{request_id}/reject")
-def reject_request(request_id: str, body: DecidePost) -> Dict[str, Any]:
+def reject_request(request_id: str, body: DecidePost,
+                   space_id: Optional[str] = Query(default=None, max_length=128),
+                   context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    _decide_guard(context, request_id, space_id)
     try:
         return get_service().decide_approval_request(
             request_id, False, note=body.note)
@@ -355,5 +417,7 @@ def reject_request(request_id: str, body: DecidePost) -> Dict[str, Any]:
 
 @router.get("/api/v2/permissions/audit")
 def list_audit(agent_id: Optional[str] = Query(default=None),
-               limit: int = Query(default=100)) -> List[Dict[str, Any]]:
+               limit: int = Query(default=100),
+               context: AccountContext = Depends(require_account_principal)) -> List[Dict[str, Any]]:
+    require_owner_admin(context)
     return get_service().list_audit(agent_id, limit)

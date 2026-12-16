@@ -246,6 +246,13 @@ def test_api_endpoints(tmp_path, monkeypatch):
     api._service = None
     app = FastAPI()
     app.include_router(api.router)
+    # fullaudit-F3: 端点带账号门控，裸路由测试注入根账号上下文。
+    from src.gateway.account_context import (AccountContext,
+                                             _standalone_node,
+                                             require_account_principal)
+    app.dependency_overrides[require_account_principal] = lambda: AccountContext(
+        principal="alice", node=_standalone_node("alice"),
+        subtree=("alice",), standalone=True)
     client = TestClient(app)
 
     r = client.post("/api/v2/agents/a1/permission-profile/grant-all",

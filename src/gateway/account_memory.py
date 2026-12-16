@@ -545,6 +545,36 @@ def _space_bot_ids_or_404(space_id: str, context: AccountContext):
     return {b["bot_id"] for b in store.bots_in_space(space_id)}
 
 
+def _assert_entry_in_space(tags_raw, space_id, context) -> None:
+    """fullaudit-F3：带 Space 上下文时条目须带该 Space 员工的
+    bot:<id> 标签，否则中性 404（此前单条读/改/删忽略 space_id）。"""
+    if not space_id:
+        return
+    bot_ids = _space_bot_ids_or_404(space_id, context)
+    try:
+        tags = json.loads(tags_raw or "[]")
+    except Exception:
+        tags = []
+    if not any(str(t).startswith("bot:") and str(t)[4:] in bot_ids
+               for t in tags if isinstance(t, str)):
+        raise deny(404, _accounts.CODE_MEMORY_FOREIGN_DENIED,
+                   _accounts.NEUTRAL_NOT_FOUND_MESSAGE)
+
+
+def _assert_decision_in_space(decision_id, space_id, context) -> None:
+    if not space_id:
+        return
+    bot_ids = _space_bot_ids_or_404(space_id, context)
+    with _connect() as connection:
+        row = connection.execute(
+            "SELECT bot_id FROM account_memory_decisions "
+            "WHERE id = ? AND owner = ?",
+            (str(decision_id), context.principal)).fetchone()
+    if row is None or str(row["bot_id"]) not in bot_ids:
+        raise deny(404, _accounts.CODE_MEMORY_FOREIGN_DENIED,
+                   _accounts.NEUTRAL_NOT_FOUND_MESSAGE)
+
+
 @router.get("/entries")
 def list_entries(
     scope: str = Query("self", description="self 或 subtree"),
@@ -721,7 +751,9 @@ def delete_quarantined_row(
 
 @router.get("/entries/{entry_id}")
 def get_entry(
-    entry_id: str, context: AccountContext = Depends(require_account_principal)
+    entry_id: str,
+    space_id: Optional[str] = Query(None, max_length=128),
+    context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
     """单条读取：不是自己的条目与"不存在"完全相同（404）。"""
     with _connect() as connection:
@@ -734,6 +766,7 @@ def get_entry(
         raise deny(
             404, _accounts.CODE_MEMORY_FOREIGN_DENIED, _accounts.NEUTRAL_NOT_FOUND_MESSAGE
         )
+    _assert_entry_in_space(row["tags"], space_id, context)
     return {"entry": _row_to_entry(row)}
 
 
@@ -804,6 +837,7 @@ def write_entry(
 def patch_entry(
     entry_id: str,
     payload: MemoryPatchRequest,
+    space_id: Optional[str] = Query(None, max_length=128),
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
     """纠正**自己**的一条记忆（改正文/来源/标签），并写审计。
@@ -823,6 +857,7 @@ def patch_entry(
                 _accounts.CODE_MEMORY_FOREIGN_DENIED,
                 _accounts.NEUTRAL_NOT_FOUND_MESSAGE,
             )
+        _assert_entry_in_space(row["tags"], space_id, context)
         new_text = payload.text if payload.text is not None else row["text"]
         new_source = payload.source if payload.source is not None else row["source"]
         new_tags = (
@@ -860,7 +895,9 @@ def patch_entry(
 
 @router.delete("/entries/{entry_id}")
 def delete_entry(
-    entry_id: str, context: AccountContext = Depends(require_account_principal)
+    entry_id: str,
+    space_id: Optional[str] = Query(None, max_length=128),
+    context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
     """删除**自己**的一条记忆，并清理同 owner 的 ``origin:<id>`` 派生副本。
 
@@ -868,7 +905,7 @@ def delete_entry(
     """
     with _connect() as connection:
         row = connection.execute(
-            "SELECT id, owner FROM account_memory_entries WHERE id = ?",
+            "SELECT id, owner, tags FROM account_memory_entries WHERE id = ?",
             (str(entry_id),),
         ).fetchone()
         if row is None or str(row["owner"]) != str(context.principal):
@@ -877,6 +914,7 @@ def delete_entry(
                 _accounts.CODE_MEMORY_FOREIGN_DENIED,
                 _accounts.NEUTRAL_NOT_FOUND_MESSAGE,
             )
+        _assert_entry_in_space(row["tags"], space_id, context)
         cursor = connection.execute(
             "DELETE FROM account_memory_entries WHERE id = ? AND owner = ?",
             (str(entry_id), context.principal),
@@ -1372,8 +1410,10 @@ def match_decisions_endpoint(
 @router.post("/decisions/{decision_id}/apply")
 def apply_decision_endpoint(
     decision_id: str,
+    space_id: Optional[str] = Query(None, max_length=128),
     context: AccountContext = Depends(require_write_account_principal),
 ) -> Dict[str, Any]:
+    _assert_decision_in_space(decision_id, space_id, context)
     applied = apply_decision(context.principal, decision_id)
     if applied is None:
         raise deny(404, _accounts.CODE_SUBTREE_DENIED, _accounts.NEUTRAL_NOT_FOUND_MESSAGE)
@@ -1383,8 +1423,10 @@ def apply_decision_endpoint(
 @router.delete("/decisions/{decision_id}")
 def delete_decision_endpoint(
     decision_id: str,
+    space_id: Optional[str] = Query(None, max_length=128),
     context: AccountContext = Depends(require_write_account_principal),
 ) -> Dict[str, Any]:
+    _assert_decision_in_space(decision_id, space_id, context)
     if not delete_decision(context.principal, decision_id):
         raise deny(404, _accounts.CODE_SUBTREE_DENIED, _accounts.NEUTRAL_NOT_FOUND_MESSAGE)
     return {"deleted": decision_id, "ok": True}
@@ -1394,13 +1436,23 @@ def delete_decision_endpoint(
 def search_memories_endpoint(
     q: str = Query(..., min_length=1, max_length=2000),
     limit: int = Query(5, ge=1, le=20),
+    space_id: Optional[str] = Query(None, max_length=128),
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
-    """跨 Bot 检索本人的长期记忆：一次问题，最贴切的条目排第一，带 Bot 归属。"""
-    return {
-        "query": q,
-        "results": search_memories_cross_bot(context.principal, q, limit=limit),
-    }
+    """跨 Bot 检索本人的长期记忆：一次问题，最贴切的条目排第一，带 Bot 归属。
+    带 space_id 时只留该 Space 员工条目（fullaudit-F3）。"""
+    results = search_memories_cross_bot(
+        context.principal, q, limit=20 if space_id else limit)
+    if space_id:
+        bot_ids = _space_bot_ids_or_404(space_id, context)
+        def _in_space(item):
+            tags = item.get("tags") or []
+            bot_id = str(item.get("bot_id") or "")
+            return bot_id in bot_ids or any(
+                str(t).startswith("bot:") and str(t)[4:] in bot_ids
+                for t in tags if isinstance(t, str))
+        results = [r for r in results if _in_space(r)][:limit]
+    return {"query": q, "results": results, "space_id": space_id}
 
 
 @router.get("/layers")

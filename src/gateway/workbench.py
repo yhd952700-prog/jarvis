@@ -247,6 +247,55 @@ def _sync_bot_binding(bot):
         store.unbind_bot(bot["id"])
 
 
+def _assert_bot_space(bot, space_id) -> None:
+    """fullaudit-F3：带 Space 上下文操作员工时，员工不在该 Space 一律
+    中性 404（此前参数被忽略，甲上下文可改删乙员工）。"""
+    if space_id and str((bot or {}).get("space_id") or "") != space_id:
+        raise _not_found()
+
+
+def _visible_bot_or_404(context, bot_id, space_id=None):
+    bot = get_workbench_store().get_bot(_principals(context), bot_id)
+    if bot is None:
+        raise _not_found()
+    _assert_bot_space(bot, space_id)
+    return bot
+
+
+def _assert_parent_same_space(context, parent_agent_id, space_id) -> None:
+    """上级员工须与本员工同 Space（jarvis/空合法）；跨 Space 422。
+    上级不可见时留给存储层同 owner 校验报错，这里只判 Space。"""
+    parent_id = str(parent_agent_id or "").strip()
+    if not parent_id or parent_id == JARVIS_ID:
+        return
+    parent = get_workbench_store().get_bot(_principals(context), parent_id)
+    if parent is None:
+        return
+    if str(parent.get("space_id") or "") != str(space_id or ""):
+        raise HTTPException(status_code=422, detail={
+            "code": "parent_cross_space",
+            "message": "上级员工与本员工不在同一公司 Space。"})
+
+
+def _assert_group_members(context, member_ids, existing_ids=()) -> None:
+    """群聊成员须调用者可见且同 Space（fullaudit-F3：此前不验归属，
+    成员可把他人员工拉进群、两公司员工可混群）。无绑定员工只与
+    无绑定员工同群（旧群聊口径），已绑定只与同 Space 同群。"""
+    store = get_workbench_store()
+    spaces = set()
+    for bid in list(existing_ids) + list(member_ids):
+        if not bid or bid == JARVIS_ID:
+            continue
+        bot = store.get_bot(_principals(context), bid)
+        if bot is None:
+            raise _not_found()
+        spaces.add(str(bot.get("space_id") or ""))
+    if len(spaces) > 1:
+        raise HTTPException(status_code=422, detail={
+            "code": "group_chat_cross_space",
+            "message": "群聊成员不在同一公司 Space，不能混群。"})
+
+
 def _clean_registry_fields(fields: Dict[str, Any]) -> None:
     """就地清洗 create/patch 里的 Registry 字段（只处理出现的键）。
 
@@ -451,6 +500,8 @@ def create_bot(
     fields["space_id"] = resolved["space_id"] if resolved else ""
     fields["name"] = name
     _clean_registry_fields(fields)
+    _assert_parent_same_space(context, fields.get("parent_agent_id"),
+                              fields.get("space_id"))
     # 默认值零提问：岗位/颜色/形状缺省即填默认（轮换避开全同头像）。
     if not str(fields.get("job") or "").strip():
         fields["job"] = sentence[:200] if sentence else "通用助手"
@@ -503,8 +554,10 @@ def get_bot(
 def update_bot(
     bot_id: str,
     body: BotPatchRequest,
+    space_id: Optional[str] = Query(default=None, max_length=128),
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
+    existing = _visible_bot_or_404(context, bot_id, space_id)
     patch = body.model_dump(exclude_unset=True)
     if "name" in patch and patch["name"] is not None:
         try:
@@ -564,6 +617,9 @@ def update_bot(
             _resolved = _resolve_company_space(context, _cid, _sid)
             patch["company_id"] = _resolved["company_id"]
             patch["space_id"] = _resolved["space_id"]
+    _eff_space = patch.get("space_id", existing.get("space_id") or "")
+    _eff_parent = patch.get("parent_agent_id", existing.get("parent_agent_id"))
+    _assert_parent_same_space(context, _eff_parent, _eff_space)
     try:
         bot = get_workbench_store().update_bot(
             _principals(context), bot_id, patch
@@ -580,8 +636,10 @@ def update_bot(
 @router.delete("/bots/{bot_id}")
 def delete_bot(
     bot_id: str,
+    space_id: Optional[str] = Query(default=None, max_length=128),
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
+    _visible_bot_or_404(context, bot_id, space_id)
     if bot_id == JARVIS_ID:
         raise HTTPException(status_code=400, detail="贾维斯本人不能删除。")
     if not get_workbench_store().delete_bot(_principals(context), bot_id):
@@ -593,6 +651,7 @@ def delete_bot(
 def archive_bot(
     bot_id: str,
     body: BotArchiveRequest,
+    space_id: Optional[str] = Query(default=None, max_length=128),
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
     """软归档员工（W3）：列表/组织图隐藏，聊天/记忆/绑定保留，可恢复。
@@ -620,9 +679,7 @@ def archive_bot(
                 "删除数据请走删除员工的独立确认流程，归档接口不删数据。",
             },
         )
-    existing = get_workbench_store().get_bot(_principals(context), bot_id)
-    if existing is None:
-        raise _not_found()
+    existing = _visible_bot_or_404(context, bot_id, space_id)
     if str(existing.get("name") or "") == JARVIS_BOT_NAME:
         raise HTTPException(status_code=400, detail="贾维斯本人不能归档。")
     bot = get_workbench_store().set_bot_archived(
@@ -638,9 +695,11 @@ def archive_bot(
 @router.post("/bots/{bot_id}/restore")
 def restore_bot(
     bot_id: str,
+    space_id: Optional[str] = Query(default=None, max_length=128),
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
     """恢复已归档员工（W3）：原样回列表/组织图，数据从未删除。"""
+    _visible_bot_or_404(context, bot_id, space_id)
     bot = get_workbench_store().set_bot_archived(
         _principals(context), bot_id, False
     )
@@ -672,12 +731,11 @@ def reorder_bots(
 async def upload_bot_avatar(
     bot_id: str,
     file: UploadFile = File(...),
+    space_id: Optional[str] = Query(default=None, max_length=128),
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
     store = get_workbench_store()
-    bot = store.get_bot(_principals(context), bot_id)
-    if bot is None:
-        raise _not_found()
+    bot = _visible_bot_or_404(context, bot_id, space_id)
     # 只读上限+1 字节：超了就知道超了，又不把几个 G 的文件读进内存。
     content = await file.read(MAX_AVATAR_BYTES + 1)
     try:
@@ -714,10 +772,11 @@ async def upload_bot_avatar(
 @router.get("/bots/{bot_id}/avatar")
 def get_bot_avatar(
     bot_id: str,
+    space_id: Optional[str] = Query(default=None, max_length=128),
     context: AccountContext = Depends(require_account_principal),
 ) -> FileResponse:
     store = get_workbench_store()
-    bot = store.get_bot(_principals(context), bot_id)
+    bot = _visible_bot_or_404(context, bot_id, space_id)
     if bot is None or not bot.get("avatar_url"):
         raise _not_found()
     path = store.find_bot_avatar_file(bot_id)
@@ -729,8 +788,10 @@ def get_bot_avatar(
 @router.delete("/bots/{bot_id}/avatar")
 def delete_bot_avatar(
     bot_id: str,
+    space_id: Optional[str] = Query(default=None, max_length=128),
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
+    _visible_bot_or_404(context, bot_id, space_id)
     store = get_workbench_store()
     bot = store.clear_bot_avatar(_principals(context), bot_id)
     if bot is None:
@@ -749,11 +810,10 @@ def delete_bot_avatar(
 @router.get("/bots/{bot_id}/memory")
 def list_bot_memory(
     bot_id: str,
+    space_id: Optional[str] = Query(default=None, max_length=128),
     context: AccountContext = Depends(require_account_principal),
 ) -> dict[str, Any]:
-    bot = get_workbench_store().get_bot(_principals(context), bot_id)
-    if bot is None:
-        raise _not_found()
+    bot = _visible_bot_or_404(context, bot_id, space_id)
     entries = list_bot_entries(str(bot["owner"]), bot_id)
     return {"entries": entries, "count": len(entries)}
 
@@ -762,11 +822,10 @@ def list_bot_memory(
 def write_bot_memory(
     bot_id: str,
     body: BotMemoryWriteRequest,
+    space_id: Optional[str] = Query(default=None, max_length=128),
     context: AccountContext = Depends(require_account_principal),
 ) -> dict[str, Any]:
-    bot = get_workbench_store().get_bot(_principals(context), bot_id)
-    if bot is None:
-        raise _not_found()
+    bot = _visible_bot_or_404(context, bot_id, space_id)
     try:
         text = normalize_required_text(body.text, "记忆内容", max_chars=8000)
     except ValueError as exc:
@@ -781,11 +840,10 @@ def write_bot_memory(
 def delete_bot_memory(
     bot_id: str,
     entry_id: str,
+    space_id: Optional[str] = Query(default=None, max_length=128),
     context: AccountContext = Depends(require_account_principal),
 ) -> dict[str, Any]:
-    bot = get_workbench_store().get_bot(_principals(context), bot_id)
-    if bot is None:
-        raise _not_found()
+    bot = _visible_bot_or_404(context, bot_id, space_id)
     if not delete_bot_entry(str(bot["owner"]), bot_id, entry_id):
         raise _not_found()
     try:
@@ -897,6 +955,7 @@ def create_group_chat(
         raise HTTPException(
             status_code=422, detail="群聊至少要有一个 Bot 参加。"
         )
+    _assert_group_members(context, member_ids)
     chat = get_workbench_store().create_group_chat(
         context.principal, name, member_ids
     )
@@ -942,6 +1001,11 @@ def add_group_chat_member(
     body: MemberAddRequest,
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
+    existing = get_workbench_store().get_group_chat(_principals(context), chat_id)
+    if existing is None:
+        raise _not_found()
+    _assert_group_members(context, [body.bot_id],
+                          existing.get("member_bot_ids") or [])
     chat = get_workbench_store().add_group_chat_member(
         _principals(context), chat_id, body.bot_id
     )
@@ -1168,4 +1232,15 @@ def migrate_snapshot(
             "group_chats": body.group_chats,
         },
     )
+    # fullaudit-F3：迁移后同步 bot_bindings（此前只写 bots 行，
+    # 绑定表与行内 company/space 可不一致）。只动自己可见的 Bot。
+    for raw in body.bots:
+        bot = get_workbench_store().get_bot(
+            _principals(context), str(raw.get("id") or ""))
+        if bot is not None and str(bot.get("owner")) == context.principal:
+            try:
+                _sync_bot_binding(bot)
+            except Exception:
+                logger.warning("migrate binding sync failed: %s",
+                               bot.get("id"), exc_info=True)
     return {"migrated": counts}
