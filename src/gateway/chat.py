@@ -393,6 +393,35 @@ def _resolve_history_principal(principal: Optional[str], session_id: str) -> str
     return candidates[0]
 
 
+def _register_chat_session(
+    session_id: Optional[str], principal: Optional[str]
+) -> None:
+    """登记 ChatSession 实体（UI/UX 2.0 补充决议，best-effort）。
+
+    发送路径（``_assistant_for``，chat/stream 共用）与历史路径
+    （``read_history``）调用：agent_id 由 ``workbench-{bot_id}``
+    解析、其余为 ``jarvis``（解析在 conversation_store 内）。
+    登记失败只记日志不阻断聊天/读历史——消息落盘路径
+    （append/append_turn/presave）同事务还会再登记一次兜底。
+    测试桩 store 没有该方法时静默跳过。
+    """
+    try:
+        store = get_conversation_store()
+        register = getattr(store, "register_chat_session", None)
+        if callable(register):
+            history_principal = _resolve_history_principal(
+                principal, session_id or "default"
+            )
+            register(history_principal, principal or "")
+    except Exception:  # noqa: BLE001 - 登记失败不拖垮聊天主链
+        logger.warning(
+            "chat session registration failed (session=%s principal=%s)",
+            session_id,
+            principal,
+            exc_info=True,
+        )
+
+
 def get_assistant(
     session_id: str,
     principal: Optional[str] = None,
@@ -996,6 +1025,8 @@ def _assistant_for(req: "ChatRequest", principal: str) -> JarvisAssistant:
     全局默认模型。Bot 模型只在工作台会话（``workbench-<bot>``）上有意义；
     普通会话没有归属 Bot，直接走全局默认。
     """
+    # 发送路径登记 ChatSession 实体（chat/stream 共用此口）。
+    _register_chat_session(req.session_id, principal)
     scope = key_scope_for(principal=principal)
     effective_model_id = req.model_id or _bot_model_for_session(req.session_id, principal)
     effective_req = (
@@ -2390,6 +2421,9 @@ def read_history(
     """
     history_principal = _resolve_history_principal(principal, session_id)
     profile_principal = f"user-{principal}" if principal else history_principal
+    # 历史路径登记 ChatSession 实体（老会话首次读历史即补实体；
+    # 已归档会话登记不取消归档，见 store 口径）。
+    _register_chat_session(session_id, principal)
     page = get_conversation_store().load_page(
         history_principal, limit=limit, offset=offset
     )
