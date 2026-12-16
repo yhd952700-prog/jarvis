@@ -985,6 +985,147 @@
   }
 
 
+  /* ===== G1 Bot 操作台：任务台账 / ops 接管观察 / 桌面会话（真接口） =====
+     任务走 /v1/tasks 台账（七态）；接管/释放/观察/回放走 /v1/ops
+     （owner-only，ops 锁定返回 423，错误原样抛给页面诚实显示）；
+     电脑走 /v1/desktop-control（截图只回哈希不回画面，页面明示）。 */
+  function mapLedgerTask(t) {
+    if (!t || !(t.task_id || t.id)) return null;
+    var asg = (t.assignee && typeof t.assignee === "object") ? t.assignee : {};
+    return {
+      id: String(t.task_id || t.id), title: String(t.title || t.name || ""),
+      description: String(t.description || ""), status: String(t.status || ""),
+      assigneeId: String(asg.id || t.assignee_id || ""),
+      assigneeName: String(asg.name || t.assignee_name || ""),
+      artifacts: Array.isArray(t.artifacts) ? t.artifacts : [],
+      error: t.error ? String(t.error) : "",
+      humanHold: !!t.human_hold, attemptCount: Number(t.attempt_count || 0),
+      createdAt: t.created_at || null, startedAt: t.started_at || null,
+      completedAt: t.completed_at || null, updatedAt: t.updated_at || null
+    };
+  }
+  function mapLedgerStep(s) {
+    if (!s) return null;
+    return {
+      stepId: String(s.step_id || ""), stepKey: String(s.step_key || ""),
+      seq: Number(s.seq || 0), name: String(s.name || ""),
+      status: String(s.status || ""),
+      artifacts: Array.isArray(s.artifacts) ? s.artifacts : [],
+      error: s.error ? String(s.error) : ""
+    };
+  }
+  function mapLedgerRun(r) {
+    if (!r) return null;
+    var actor = (r.actor && typeof r.actor === "object") ? r.actor : {};
+    return {
+      runId: String(r.run_id || ""), event: String(r.event || ""),
+      statusFrom: String(r.status_from || ""), statusTo: String(r.status_to || ""),
+      actorType: String(actor.type || ""), actorId: String(actor.id || ""),
+      reason: r.reason ? String(r.reason) : "",
+      error: r.error ? String(r.error) : "",
+      detail: (r.detail && typeof r.detail === "object") ? r.detail : {},
+      at: r.at || null
+    };
+  }
+  /* 台账负责人 id 口径:点名派活存员工名、agent 派活存 agent id
+     (task_ledger._resolve_assignee),故按 id 与名字双查合并去重。 */
+  function listBotTasks(agentId, agentName) {
+    var keys = [String(agentId || "")];
+    if (agentName && String(agentName) !== keys[0]) keys.push(String(agentName));
+    return Promise.all(keys.map(function (k) {
+      return request("/v1/tasks?limit=50&assignee_id=" + enc(k)).then(function (d) {
+        return ((d && (d.items || d.tasks)) || []).map(mapLedgerTask).filter(Boolean);
+      });
+    })).then(function (lists) {
+      var seen = {}, out = [];
+      lists.forEach(function (l) { l.forEach(function (t) {
+        if (!seen[t.id]) { seen[t.id] = 1; out.push(t); } }); });
+      return out;
+    });
+  }
+  function getTaskDetail(taskId) {
+    return request("/v1/tasks/" + enc(taskId) + "?run_limit=50").then(function (d) {
+      var task = mapLedgerTask(d);
+      if (!task) throw err("bad_response", "后端任务详情响应缺少任务记录");
+      task.steps = ((d && d.steps) || []).map(mapLedgerStep).filter(Boolean);
+      task.runs = ((d && d.runs) || []).map(mapLedgerRun).filter(Boolean);
+      return task;
+    });
+  }
+  /* 停止当前任务 = 台账批量改状态 cancelled（真写入，逐条结果汇总） */
+  function cancelTask(taskId) {
+    return request("/v1/tasks/batch", { method: "POST",
+      body: { task_ids: [String(taskId)], action: "set_status", status: "cancelled" } })
+      .then(function (d) {
+        var results = (d && d.results) || [];
+        var mine = results.filter(function (r) { return String(r.task_id) === String(taskId); })[0];
+        if (!mine || mine.status !== "ok") {
+          throw err("cancel_failed", "停止未写入台账：" + ((mine && mine.status) || "无结果"));
+        }
+        return { taskId: String(taskId), status: "cancelled" };
+      });
+  }
+  function observeBot(botId) {
+    return request("/v1/ops/bots/" + enc(botId) + "/observe").then(function (d) {
+      return {
+        botId: String((d && d.bot_id) || botId),
+        state: (d && d.state) || null,
+        currentItemId: (d && d.current_item_id) || null,
+        takenOver: !!(d && d.taken_over),
+        dispatchBlocked: !!(d && d.dispatch_blocked),
+        recentActivity: ((d && d.recent_activity) || []).map(function (a) {
+          return { eventType: String(a.event_type || ""), outcome: String(a.outcome || ""),
+                   timestamp: a.timestamp || null,
+                   correlationId: a.correlation_id ? String(a.correlation_id) : "" };
+        })
+      };
+    });
+  }
+  function takeoverBot(botId) {
+    return request("/v1/ops/bots/" + enc(botId) + "/takeover", { method: "POST", body: {} })
+      .then(function (d) { return { takenOver: !!(d && d.taken_over),
+        dispatchBlocked: !!(d && d.dispatch_blocked) }; });
+  }
+  function releaseBot(botId) {
+    return request("/v1/ops/bots/" + enc(botId) + "/release", { method: "POST", body: {} })
+      .then(function (d) { return { takenOver: !!(d && d.taken_over),
+        released: !!(d && d.released),
+        dispatchBlocked: !!(d && d.dispatch_blocked) }; });
+  }
+  function replayTask(taskId) {
+    return request("/v1/ops/replay/" + enc(taskId)).then(function (d) {
+      return { taskId: String((d && d.task_id) || taskId),
+        steps: ((d && d.steps) || []).map(function (s) {
+          return { step: Number(s.step || 0), eventType: String(s.event_type || ""),
+                   outcome: String(s.outcome || ""), timestamp: s.timestamp || null,
+                   principal: s.principal ? String(s.principal) : "" };
+        }) };
+    });
+  }
+  function mapDesktopSession(s) {
+    if (!s || !s.session_id) return null;
+    return { sessionId: String(s.session_id), botKey: String(s.bot_key || ""),
+      actor: String(s.actor || ""), status: String(s.status || ""),
+      paused: !!s.paused, holder: s.holder ? String(s.holder) : "",
+      pendingApprovalId: s.pending_approval_id ? String(s.pending_approval_id) : "" };
+  }
+  function desktopStatus() {
+    return request("/v1/desktop-control/status").then(function (d) {
+      return { heldByOther: (d && d.desktop_held_by_other) || null,
+        sessions: ((d && d.sessions) || []).map(mapDesktopSession).filter(Boolean) };
+    });
+  }
+  function desktopSessionControl(sessionId, action) {
+    if (["pause", "resume", "close"].indexOf(action) < 0) {
+      return Promise.reject(err("bad_action", "未知桌面会话动作：" + action));
+    }
+    return request("/v1/desktop-control/sessions/" + enc(sessionId) + "/" + action,
+      { method: "POST", body: {} }).then(function (d) {
+        return mapDesktopSession(d && d.session);
+      });
+  }
+
+
   window.JarvisAdapter = {
     live: live,
     apiBase: apiBase,
@@ -1039,6 +1180,15 @@
     listTasks: listTasks,
     listChatSessions: listChatSessions,
     avatarSnapshot: avatarSnapshot,
-    connectAvatarSSE: connectAvatarSSE
+    connectAvatarSSE: connectAvatarSSE,
+    listBotTasks: listBotTasks,
+    getTaskDetail: getTaskDetail,
+    cancelTask: cancelTask,
+    observeBot: observeBot,
+    takeoverBot: takeoverBot,
+    releaseBot: releaseBot,
+    replayTask: replayTask,
+    desktopStatus: desktopStatus,
+    desktopSessionControl: desktopSessionControl
   };
 })();

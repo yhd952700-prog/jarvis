@@ -1,0 +1,79 @@
+"""G1 右侧 Bot 操作台：四区真接口接线与诚实未接通（静态契约）。
+
+覆盖：
+- adapter 新增任务台账/ops 接管观察回放/桌面会话真接口并导出；
+- 页面操作台四区（电脑/任务/活动/成果）+ 顶部状态 + 控制按钮齐全；
+- 无真能力（画面流/浏览器/终端）明示未接通，无假按钮文案；
+- 员工资料移独立抽屉，右侧不再渲染资料行；
+- 状态复用 E 线 avatar_state 字段，不建第二状态机。
+"""
+
+from __future__ import annotations
+
+import pathlib
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+INDEX = (ROOT / "ui2-workbench" / "index.html").read_text(encoding="utf-8")
+ADAPTER = (ROOT / "ui2-workbench" / "adapter.js").read_text(encoding="utf-8")
+
+
+def test_adapter_real_endpoints_exported():
+    for path in (
+        "/v1/tasks?limit=50&assignee_id=",
+        "/v1/tasks/batch",
+        "/v1/ops/bots/",
+        "/takeover",
+        "/release",
+        "/observe",
+        "/v1/ops/replay/",
+        "/v1/desktop-control/status",
+        "/v1/desktop-control/sessions/",
+    ):
+        assert path in ADAPTER, path
+    for name in (
+        "listBotTasks",
+        "getTaskDetail",
+        "cancelTask",
+        "observeBot",
+        "takeoverBot",
+        "releaseBot",
+        "replayTask",
+        "desktopStatus",
+        "desktopSessionControl",
+    ):
+        assert f"{name}: {name}" in ADAPTER, name
+
+
+def test_console_four_zones_and_controls():
+    assert 'id="botconsole-g1-js"' in INDEX
+    for zone in ("电脑", "任务", "活动", "成果"):
+        assert zone in INDEX
+    for action in ("pause", "stop", "takeover", "release", "results", "log", "drawer"):
+        assert f'data-bc="{action}"' in INDEX or f'data-bc=\\"{action}\\"' in INDEX, action
+    assert "Hughes 接管" in INDEX and "释放接管" in INDEX
+    assert "停止当前任务" in INDEX and "打开成果" in INDEX and "执行日志" in INDEX
+
+
+def test_honest_unconnected_no_fake_screen():
+    assert "未接通画面流" in INDEX
+    assert "无 per-bot 浏览器接口" in INDEX
+    assert "无 per-bot 终端接口" in INDEX
+    assert "不放假画面" in INDEX
+
+
+def test_profile_moved_to_drawer():
+    assert "bc-drawer" in INDEX
+    assert "openBotDrawer" in INDEX
+    # 抽屉内配置走既有 openEdit、归档走 archiveEmp（不另造保存路径）
+    assert "openEdit(drawerEmp.id)" in INDEX
+    assert "archiveEmp(drawerEmp.id)" in INDEX
+
+
+def test_reuses_e_line_state_no_second_machine():
+    # 操作台只读 E 线已写入的 activity/stateDetail/blocked/waiting
+    assert "e.activity" in INDEX
+    assert "e.blockedTasks" in INDEX
+    assert "statusOf(e)" in INDEX
+    # 页面零后端路径字符串（adapter 单接缝口径不变）
+    g1 = INDEX.split('id="botconsole-g1-js"', 1)[1]
+    assert "/v1/" not in g1 and "/api/v2/" not in g1
