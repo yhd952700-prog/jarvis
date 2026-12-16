@@ -222,6 +222,18 @@ class PermissionCenterStore:
             )
         return self.get_agent_permission(row["agent_id"])
 
+    def list_agent_permissions(self) -> List[Dict[str, Any]]:
+        with self._tx() as conn:
+            rows = conn.execute(
+                "SELECT * FROM agent_permissions ORDER BY agent_id").fetchall()
+        out = []
+        for r in rows:
+            d = dict(r)
+            d["grants"] = _loads(d["grants"], {})
+            d["paused"] = bool(d["paused"])
+            out.append(d)
+        return out
+
     def get_agent_permission(self, agent_id: str) -> Optional[Dict[str, Any]]:
         with self._tx() as conn:
             r = conn.execute(

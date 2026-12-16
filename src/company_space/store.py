@@ -178,6 +178,12 @@ class CompanySpaceStore:
         if space_id and space_id!=comp["space_id"]:
             raise IsolationError("space_id does not belong to company_id")
         return {"company_id":company_id,"space_id":comp["space_id"]}
+    def all_bindings(self):
+        return [dict(r) for r in self._conn.execute(
+            "SELECT * FROM bot_bindings ORDER BY created_at")]
+    def bot_space_map(self):
+        """bot_id -> space_id 全量映射（任务/会话存量回填用）。"""
+        return {b["bot_id"]: b["space_id"] for b in self.all_bindings()}
     def unbind_bot(self, bot_id):
         b=self.bot_binding(bot_id)
         if not b: return False
@@ -202,6 +208,40 @@ def get_company_space_store():
             p=_default_db_path(); Path(p).parent.mkdir(parents=True,exist_ok=True)
             _store=CompanySpaceStore(p)
         return _store
+def _store_if_exists():
+    """已有单例或 DB 文件已存在才打开；绝不为一次解析副作用建库
+    （任务台账/会话库在无公司数据的部署里不应凭空多一个库文件）。"""
+    global _store
+    with _store_lock:
+        if _store is not None:
+            return _store
+        p = _default_db_path()
+        if not os.path.exists(p):
+            return None
+        _store = CompanySpaceStore(p)
+        return _store
+
+def resolve_bot_space(bot_id):
+    """员工 -> space_id；无绑定/无公司库返回 None（无主，不进任何 Space）。"""
+    bot_id = str(bot_id or "").strip()
+    if not bot_id or bot_id == "jarvis":
+        return None
+    try:
+        store = _store_if_exists()
+        if store is None:
+            return None
+        b = store.bot_binding(bot_id)
+        return b["space_id"] if b else None
+    except Exception:
+        return None
+
+def bot_space_map_if_exists():
+    try:
+        store = _store_if_exists()
+        return store.bot_space_map() if store is not None else {}
+    except Exception:
+        return {}
+
 def _reset_company_space_store():
     global _store
     with _store_lock:

@@ -255,15 +255,15 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                     "message": f"未知状态：{status}；可选 {', '.join(ALL_STATUSES)}",
                 },
             )
-        # realfix-B：space_id 过滤——只看该 Space 内员工(assignee_id=bot)任务。
-        _space_bot_ids = None
+        # realfix2-B：space_id 真列过滤（tasks.space_id）；存量 NULL 行
+        # 先按员工绑定回填一次（幂等），无主行留 NULL 不进任何 Space。
         if space_id:
             from ..company_space import get_company_space_store
             owners = _owners_for(viewer)
             store = get_company_space_store()
             if owners is not None and not store.get_space(space_id, owners):
                 raise HTTPException(404, detail={"code": "company_or_space_not_found", "message": "找不到该 Space"})
-            _space_bot_ids = {b["bot_id"] for b in store.bots_in_space(space_id)}
+            _ledger().backfill_space_ids()
         try:
             result = _ledger().list_tasks(
                 status=status,
@@ -275,13 +275,13 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 deferred=deferred,
                 limit=limit,
                 offset=offset,
-                assignee_ids=sorted(_space_bot_ids) if _space_bot_ids is not None else None,
+                space_id=space_id,
                 sort_by=sort_by,
                 sort_order=sort_order,
             )
         except LedgerError as exc:
             raise _http_from_ledger(exc) from exc
-        if _space_bot_ids is not None:
+        if space_id:
             result["space_id"] = space_id
         result["visible_scope"] = _scope_label(viewer)
         return result
@@ -290,10 +290,17 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     def get_task(
         task_id: str,
         run_limit: int = Query(default=50, ge=1, le=200),
+        space_id: Optional[str] = Query(default=None, max_length=128),
         viewer: Any = Depends(dependency),
     ) -> Dict[str, Any]:
         ledger = _ledger()
-        _require_visible(ledger, viewer, task_id)
+        _task = _require_visible(ledger, viewer, task_id)
+        if space_id and _task.get("space_id") != space_id:
+            # 跨 Space 单查与不存在同形 404（既有口径，不泄露存在性）。
+            raise HTTPException(
+                status_code=404,
+                detail={"code": "task_not_found", "message": f"任务不存在：{task_id}"},
+            )
         detail = ledger.task_detail(task_id, run_limit=run_limit)
         if detail is None:  # pragma: no cover - 竞态下被删
             raise HTTPException(

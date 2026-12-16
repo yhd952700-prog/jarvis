@@ -29,7 +29,7 @@ import logging
 from datetime import timedelta
 from typing import Any, Callable, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 from src._time import utc_now
 
@@ -228,6 +228,39 @@ def _group_bots(events: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return items
 
 
+def _event_bot_id(event: Dict[str, Any]) -> str:
+    """用量行归属员工：workbench 会话行取会话 bot，其余取 actor
+    （与 _group_bots 同口径）。"""
+    session_id = str(event.get("session_id") or "")
+    if session_id.startswith("workbench-") and len(session_id) > 10:
+        return session_id[len("workbench-"):]
+    return str(event.get("actor") or "")
+
+
+def _space_filter(viewer: Any, space_id: Optional[str]):
+    """realfix2-B：校验 Space 并返回员工集合；无 space_id 返回 None。
+    不存在/不属于调用者 -> 404。"""
+    if not space_id:
+        return None
+    from ..company_space import get_company_space_store
+    from .approvals import _owners_for, _principal
+    owners = _owners_for(viewer)
+    if not owners:
+        principal = _principal(viewer)
+        owners = [principal] if principal else None
+    store = get_company_space_store()
+    if owners is not None and not store.get_space(space_id, owners):
+        raise HTTPException(404, detail={"code": "company_or_space_not_found",
+                                          "message": "找不到该 Space"})
+    return {b["bot_id"] for b in store.bots_in_space(space_id)}
+
+
+def _filter_space_events(events, bot_ids):
+    if bot_ids is None:
+        return events
+    return [e for e in events if _event_bot_id(e) in bot_ids]
+
+
 def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIRouter:
     from .approvals import _is_root, _owners_for, _principal
 
@@ -248,9 +281,11 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     @router.get("/summary")
     def get_summary(
         days: Optional[int] = Query(default=None, ge=1, le=365),
+        space_id: Optional[str] = Query(default=None, max_length=128),
         viewer: Any = Depends(dependency),
     ) -> Dict[str, Any]:
         principal, include_callers, owners = _scope(viewer)
+        bot_ids = _space_filter(viewer, space_id)
         since = _window_since(days)
         if since is None:
             base = usage_summary(
@@ -292,6 +327,33 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             owners=owners,
             since=since,
         )
+        if bot_ids is not None:
+            # Space 口径：总量/by_model 全部从过滤后明细重算，
+            # 不拿全局合计冒充（费用仍用行上已算好的 cost 求和）。
+            events = _filter_space_events(events, bot_ids)
+            rollup = _cost_rollup(events)
+            calls = len(events)
+            tokens_in = sum(int(e.get("tokens_in") or 0) for e in events)
+            tokens_out = sum(int(e.get("tokens_out") or 0) for e in events)
+            cost = rollup["cost"]
+            cost_complete = rollup["cost_complete"]
+            unknown_models = rollup["unknown_models"]
+            cost_message = "" if cost_complete else "存在未定价模型，费用为已知部分"
+            by_model_map: Dict[str, Dict[str, Any]] = {}
+            for e in events:
+                m = str(e.get("model") or "")
+                entry = by_model_map.setdefault(m, {
+                    "model": m, "calls": 0, "tokens_in": 0, "tokens_out": 0,
+                    "rows": []})
+                entry["calls"] += 1
+                entry["tokens_in"] += int(e.get("tokens_in") or 0)
+                entry["tokens_out"] += int(e.get("tokens_out") or 0)
+                entry["rows"].append(e)
+            by_model = []
+            for entry in by_model_map.values():
+                rows = entry.pop("rows")
+                by_model.append({**entry, **_cost_rollup(rows)})
+            by_model.sort(key=lambda x: x["model"])
         # W3：by_model 原形状只有 token/费用、没有调用次数，用量页
         # 「按模型 N 次」无从显示——从同一批 events 补 calls，不另算价。
         calls_by_model: Dict[str, int] = {}
@@ -304,7 +366,8 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         ]
         return {
             "principal": principal,
-            "scope": "subtree" if include_callers else "self",
+            "scope": "space" if bot_ids is not None else ("subtree" if include_callers else "self"),
+            "space_id": space_id,
             "days": days,
             "since": since,
             "calls": calls,
@@ -326,16 +389,18 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         days: Optional[int] = Query(default=None, ge=1, le=365),
         limit: int = Query(default=50, ge=1, le=200),
         offset: int = Query(default=0, ge=0),
+        space_id: Optional[str] = Query(default=None, max_length=128),
         viewer: Any = Depends(dependency),
     ) -> Dict[str, Any]:
         principal, include_callers, owners = _scope(viewer)
+        bot_ids = _space_filter(viewer, space_id)
         since = _window_since(days)
-        events = _iter_window_events(
+        events = _filter_space_events(_iter_window_events(
             principal,
             include_callers=include_callers,
             owners=owners,
             since=since,
-        )
+        ), bot_ids)
         tasks = _group_tasks(events)
         page = tasks[offset : offset + limit]
         return {

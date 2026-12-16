@@ -476,6 +476,16 @@ class PermissionCenterService:
                            for cat, acts in CATEGORIES.items()},
         }
 
+    def list_agent_permissions(self, agent_ids=None) -> List[Dict[str, Any]]:
+        """已配置员工的权限列表（realfix2-B）；agent_ids 给定时只留
+        这些员工（Space 过滤在 API 层解析）。未配置员工不在列表
+        （其权限为 inherit_global，单查端点仍可查）。"""
+        rows = self.store.list_agent_permissions()
+        if agent_ids is not None:
+            keep = {str(a) for a in agent_ids}
+            rows = [r for r in rows if str(r.get("agent_id")) in keep]
+        return [self.get_agent_permission(str(r["agent_id"])) for r in rows]
+
     def set_agent_permission(self, agent_id: str, mode: str,
                              profile_id: Optional[str] = None,
                              grants: Any = None,

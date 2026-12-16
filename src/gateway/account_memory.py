@@ -533,26 +533,52 @@ def delete_all_bot_entries(owner: str, bot_id: str) -> int:
     return removed
 
 
+def _space_bot_ids_or_404(space_id: str, context: AccountContext):
+    """realfix2-B：校验 Space 归属并返回其员工 bot id 集合。
+    不存在/不属于调用者子树 -> 中性 404（与 memory 既有口径一致）。"""
+    from ..company_space import get_company_space_store
+    owners = list(context.subtree) if context.subtree else [context.principal]
+    store = get_company_space_store()
+    if not store.get_space(space_id, owners):
+        raise deny(404, _accounts.CODE_MEMORY_FOREIGN_DENIED,
+                   _accounts.NEUTRAL_NOT_FOUND_MESSAGE)
+    return {b["bot_id"] for b in store.bots_in_space(space_id)}
+
+
 @router.get("/entries")
 def list_entries(
     scope: str = Query("self", description="self 或 subtree"),
     q: str = Query("", description="关键词；匹配正文/来源/标签（按字面量，不解释通配符）"),
     limit: int = Query(100, ge=1, le=500, description="单页条数上限"),
     offset: int = Query(0, ge=0, le=1000000, description="分页偏移"),
+    space_id: Optional[str] = Query(None, max_length=128, description="realfix2-B：只看该 Space 员工(bot:<id> tag)产生的记忆"),
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
     """列表与检索共用同一过滤：先按 owner 收敛，再做关键词匹配。
 
     ``q`` 里的 ``%`` / ``_`` 按字面量匹配（显式 ``ESCAPE '\\'``）；分页保证
     一次请求不可能吐出本人（或子树）的全部记忆。
+
+    realfix2-B ``space_id``：条目无 bot 列，员工归属在 tags 的
+    ``bot:<bot_id>``（workbench 写入定式）；只留 tag 命中该 Space
+    员工的条目，无 tag 的账号级记忆不进任何 Space。
     """
     owners = _visible_owners(context, scope)
-    # 多取一条判断是否还有下一页，但绝不把它返回给调用方。
-    page = _query_entries(owners, q, limit=limit + 1, offset=offset)
+    if space_id:
+        bot_ids = _space_bot_ids_or_404(space_id, context)
+        wanted = {bot_tag(b) for b in bot_ids}
+        all_entries = _query_entries(owners, q)
+        filtered = [e for e in all_entries
+                    if wanted.intersection(e.get("tags") or [])]
+        page = filtered[offset:offset + limit + 1]
+    else:
+        # 多取一条判断是否还有下一页，但绝不把它返回给调用方。
+        page = _query_entries(owners, q, limit=limit + 1, offset=offset)
     has_more = len(page) > limit
     entries = page[:limit]
     return {
         "entries": entries,
+        "space_id": space_id,
         "scope": "subtree" if len(owners) > 1 else "self",
         "count": len(entries),
         "limit": limit,
@@ -1316,11 +1342,17 @@ def create_decision(
 @router.get("/decisions")
 def list_decisions_endpoint(
     bot_id: Optional[str] = Query(None, description="只看全局 + 该 Bot 的决定"),
+    space_id: Optional[str] = Query(None, max_length=128, description="realfix2-B：只看该 Space 员工的决定(bot_id 列真过滤,全局决定不进)"),
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
+    decisions = list_decisions(context.principal, bot_id=bot_id)
+    if space_id:
+        bot_ids = _space_bot_ids_or_404(space_id, context)
+        decisions = [d for d in decisions if d.get("bot_id") in bot_ids]
     return {
-        "decisions": list_decisions(context.principal, bot_id=bot_id),
-        "scope": "bot" if bot_id else "all",
+        "decisions": decisions,
+        "scope": "space" if space_id else ("bot" if bot_id else "all"),
+        "space_id": space_id,
     }
 
 
