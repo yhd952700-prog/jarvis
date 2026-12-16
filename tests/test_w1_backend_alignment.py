@@ -179,9 +179,11 @@ def test_source_status_honest_unconnected():
     assert by_source["tool execution (ai.jarvis _execute_tool)"] == "connected"
     assert by_source["chat runtime (ai.jarvis JarvisAssistant)"] == "connected"
     assert by_source["permission_center pause/approval"] == "connected"
+    # E 线四类事件源接通后 listening/offline 为 connected；
     # 无真实源的诚实保留未接入，不伪造。
-    assert by_source["session/voice input"] == "not_connected"
-    assert by_source["connection"] == "not_connected"
+    assert by_source["voice session (voice.session VoiceSession + wake)"] == "connected"
+    assert by_source["agent stop/recover (ai.employee Agent)"] == "connected"
+    assert by_source["D4 打包管线 / D5 埋点 sink"] == "not_connected"
 
 
 def _fake_assistant(bot_id):
@@ -294,7 +296,12 @@ def test_gate_enforce_and_off_modes(wb, tmp_path, monkeypatch):
                       args={"operation_type": "payment"}, service=svc)
     assert gate["decision"] == "allow" and gate["gate_mode"] == "off"
     monkeypatch.delenv("JARVIS_PERMISSION_RUNTIME_GATE")
-    assert check_tool("ghost", "read_file", service=svc)["decision"] == "deny"
+    # 身份收敛过渡：未入注册表旧 ID compat 非保留兼容放行，
+    # 保留边界仍拦截（不存在员工无法建审批请求）。
+    assert check_tool("ghost", "read_file", service=svc)["decision"] == "allow"
+    assert check_tool("ghost", "read_file",
+                      args={"operation_type": "payment"},
+                      service=svc)["decision"] == "deny"
 
 
 def test_map_tool_reserved_detection():

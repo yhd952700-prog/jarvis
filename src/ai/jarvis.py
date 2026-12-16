@@ -799,7 +799,9 @@ class JarvisAssistant:
             bot_id = str(bot_row.get("id") or "").strip()
             if bot_id:
                 return bot_id
-        return "jarvis"
+        # E 线归属绑定：显式 agent_id（员工运行时实例）次之。
+        agent_id = str(getattr(self, "agent_id", "") or "").strip()
+        return agent_id or "jarvis"
 
     def _emit_avatar(self, event_type: str, **payload: Any) -> None:
         """真实状态事件进 11 状态引擎；失败绝不拖垮聊天/工具。"""
@@ -1640,10 +1642,6 @@ class JarvisAssistant:
                     self._avatar_agent_id(), tool.name,
                     success=bool(result.success))
                 if result.success:
-                    # 工具结束已由 notify_tool_finished 发出；紧跟
-                    # plan.done 表明确实还在本轮生成中（working）。
-                    self._emit_avatar(
-                        "plan.done", tool=tool.name, turn=getattr(self, "turn", 0))
                     return coerce_tool_output(result.output)
                 return {
                     "success": False,

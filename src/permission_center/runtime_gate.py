@@ -235,13 +235,21 @@ def check_tool(
             operation=operation,
             reason=f"权限评估失败，已拦截（fail-closed）：{exc}")
 
+    reserved = bool(evaluation.get("reserved_boundary"))
     if not evaluation.get("agent_exists"):
+        # 身份收敛过渡：员工运行时旧 ID（未入权威注册表）在 compat
+        # 模式非保留操作兼容放行（不锁死现有功能），enforce 或
+        # 保留边界一律拦截（不存在员工无法建审批请求）。
+        if mode == "compat" and not reserved:
+            return _decision(
+                "allow", mode=mode, category=category, action=action,
+                operation=operation, evaluation=evaluation,
+                reason="员工未入权威注册表，compat 兼容放行非保留操作")
         return _decision(
             "deny", mode=mode, category=category, action=action,
             operation=operation, evaluation=evaluation,
             reason=evaluation.get("reason") or "员工不存在")
 
-    reserved = bool(evaluation.get("reserved_boundary"))
     permission_configured = bool(evaluation.get("permission_configured"))
     approval_configured = bool(evaluation.get("approval_configured"))
     strict_permission = mode == "enforce" or permission_configured
