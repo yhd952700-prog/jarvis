@@ -56,7 +56,6 @@ button{cursor:pointer;border:0;background:none;color:inherit;font:inherit}
 .mp-close{display:flex;justify-content:flex-end;margin-bottom:var(--sp-2)}
 .nav button:hover{background:var(--paper)}
 .nav button.on{background:var(--surface-selected);color:var(--amber);font-weight:700}
-.menu-foot{display:flex;align-items:center;gap:var(--sp-2);padding:var(--sp-2) var(--sp-2) var(--sp-1);border-top:1px solid var(--line);margin-top:var(--sp-2);font-size:var(--fs-13);color:var(--ink2)}
 .meAv{width:32px;height:32px;border-radius:50%;background:var(--amber);color:var(--on-accent);display:grid;place-items:center;font-weight:700;font-size:var(--fs-13);flex:none}
 .floatbar{position:fixed;left:14px;top:14px;z-index:57;display:none;gap:var(--sp-1);background:var(--panel-glass);border-radius:var(--rd-16);padding:var(--sp-1);box-shadow:var(--shadow-float);backdrop-filter:blur(8px)}
 .app.roster-off~.floatbar{display:flex}
@@ -193,7 +192,6 @@ body.mobile .phone{display:flex;flex-direction:column;height:100vh;max-width:430
 .ph-drawer .mp-h{display:flex;align-items:center;gap:var(--sp-2);padding:2px var(--sp-1) var(--sp-3);border-bottom:1px solid var(--line);margin-bottom:var(--sp-3)}
 .ph-drawer .mp-h img{width:40px;height:40px;border-radius:var(--rd-12);object-fit:cover}
 .ph-drawer .mp-h b{font-size:var(--fs-15);display:block}.ph-drawer .mp-h span{font-size:var(--fs-12);color:var(--ink3)}
-.ph-drawer .menu-foot{margin-top:auto}
 .ph-page-h{display:flex;align-items:center;gap:var(--sp-2);padding:var(--sp-4) var(--sp-4) 0}
 .ph-page-h h2{font-size:var(--fs-20)}
 .ph-create{margin:var(--sp-2) var(--sp-4) var(--sp-3)}
@@ -412,7 +410,6 @@ body.doc-hidden .stage-emp .face{animation-play-state:paused}
 .menu-pop{top:auto;bottom:84px}
 .menu-pop.on{animation:pop-up var(--dur) var(--ease-out)}
 @keyframes pop-up{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
-.menu-foot img{width:32px;height:32px;border-radius:50%;object-fit:cover;flex:none}
 .ph-company{padding-top:var(--sp-4)}
 
 /* 底部箭头合并:点品牌区开菜单,折叠改左栏边缘小把手 */
@@ -460,7 +457,6 @@ body.dark{--paper:#1c1913;--panel:#262219;--raised:#2e2a1f;--surface-selected:#3
 </div>
 <div class="menu-pop" id="menuPop" role="menu">
   <nav class="nav" id="nav"></nav>
-  <div class="menu-foot"><img data-egg alt="JARVIS 吉祥物">JARVIS · AI 员工工作台</div>
 </div>
 
 <div class="phone" id="phone">
@@ -489,7 +485,6 @@ body.dark{--paper:#1c1913;--panel:#262219;--raised:#2e2a1f;--surface-selected:#3
   <aside class="ph-drawer" id="phDrawer" inert aria-hidden="true">
     <div class="mp-close"><button class="iconbtn" onclick="toggleDrawer(false)" aria-label="关闭菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
     <nav class="nav" id="phNav"></nav>
-    <div class="menu-foot"><img data-egg alt="JARVIS 吉祥物">JARVIS · AI 员工工作台</div>
   </aside>
 </div>
 
