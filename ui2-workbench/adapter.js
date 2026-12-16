@@ -1730,6 +1730,116 @@
       { method: "POST", body: body || {} });
   }
 
+
+  /* ===== pages35d 收尾补接：非路由件 =====
+     E6Settings/VaultSection/TimezoneForm/GlobalSearch/HealthBar/
+     DesktopDownloadLink。后端均为既有 /v1 路由（vault/a2a settings/
+     workbench bots/sessions+files+memory search/system health），
+     零后端改动、零 API 删除、旧入口保留。保险库完整凭据只经单条
+     GET（getVaultEntry）按需取回，列表/导出后端只回掩码；锁/解锁/
+     删除/生成密码只透传后端 owner 门，页面小卡只读查看不触发。
+     E6 通知级别/免打扰/声音/日期格式/字体/快捷键/反馈本机记录
+     无后端契约（旧页即 localStorage），不编造同步；版本走已有
+     aboutInfo，反馈提交走已接 submitFeedback。DesktopDownloadLink
+     无后端，纯外链常量，与旧组件写死地址一致。 */
+  /* 保险库（旧 VaultSection：状态/锁/解锁/生成/强度/掩码导出/条目 CRUD） */
+  function vaultStatus() { return request("/v1/vault/status"); }
+  function vaultLock() {
+    return request("/v1/vault/lock", { method: "POST", body: {} });
+  }
+  function vaultUnlock() {
+    return request("/v1/vault/unlock", { method: "POST", body: {} });
+  }
+  function vaultGeneratePassword(length) {
+    return request("/v1/vault/generate-password",
+      { method: "POST", body: { length: Number(length) || 20 } });
+  }
+  function vaultPasswordStrength(password) {
+    return request("/v1/vault/strength",
+      { method: "POST", body: { password: needId(password, "密码") } });
+  }
+  function vaultExportMasked() { return request("/v1/vault/export"); }
+  function listVaultEntries(opts) {
+    opts = opts || {};
+    return request("/v1/vault/entries" + qsOf([["type", opts.type], ["q", opts.q]]));
+  }
+  function createVaultEntry(type, label, fields) {
+    return request("/v1/vault/entries",
+      { method: "POST", body: { type: needId(type, "条目类型"),
+        label: needId(label, "条目名称"), fields: fields || {} } });
+  }
+  function getVaultEntry(entryId) {
+    return request("/v1/vault/entries/" + enc(needId(entryId, "条目 ID")));
+  }
+  function updateVaultEntry(entryId, patch) {
+    return request("/v1/vault/entries/" + enc(needId(entryId, "条目 ID")),
+      { method: "PATCH", body: patch || {} });
+  }
+  function deleteVaultEntry(entryId) {
+    return request("/v1/vault/entries/" + enc(needId(entryId, "条目 ID")),
+      { method: "DELETE" });
+  }
+  /* 时区与账号设置（旧 TimezoneForm：GET/PUT 同路，乐观锁 409 透传） */
+  function accountSettings() { return request("/v1/a2a/settings"); }
+  function updateAccountSettings(patch) {
+    return request("/v1/a2a/settings", { method: "PUT", body: patch || {} });
+  }
+  function saveTimezone(timezone) {
+    return updateAccountSettings({ timezone: needId(timezone, "时区") });
+  }
+  /* 全局搜索（旧 GlobalSearch 四源：员工/会话/文件/记忆；
+     文件与记忆复用已有 searchFiles/searchMemory，页面注册表为本机） */
+  function searchBots(query) {
+    return request("/v1/workbench/bots?q=" + enc(needId(query, "搜索词")));
+  }
+  function searchSessions(query, limit) {
+    return request("/v1/sessions/search?q=" + enc(needId(query, "搜索词")) +
+      "&limit=" + (Number(limit) || 10));
+  }
+  function globalSearch(query, limit) {
+    var q = needId(query, "搜索词");
+    var n = Number(limit) || 10;
+    var out = { query: q, bots: [], sessions: [], files: [], memory: [],
+      errors: {} };
+    function rows(d, keys) {
+      for (var i = 0; i < keys.length; i++) {
+        if (d && Array.isArray(d[keys[i]])) return d[keys[i]];
+      }
+      return [];
+    }
+    function job(key, promise, keys) {
+      return promise.then(function (d) { out[key] = rows(d, keys); },
+        function (e) { out.errors[key] = errorText(e); });
+    }
+    return Promise.all([
+      job("bots", searchBots(q), ["bots"]),
+      job("sessions", searchSessions(q, n), ["results", "items"]),
+      job("files", searchFiles(q, n), ["results", "items", "files"]),
+      job("memory", searchMemory(q, Math.min(n, 20)), ["results", "items"])
+    ]).then(function () { return out; });
+  }
+  /* 主机健康条（旧 HealthBar：七字段，-1 哨兵映射为 null 绝不当真值） */
+  function healthBar() {
+    return systemHealth().then(function (d) {
+      d = d || {};
+      function num(v) {
+        return (typeof v === "number" && isFinite(v) && v >= 0) ? v : null;
+      }
+      return { cpuPercent: num(d.cpu_percent),
+        memoryPercent: num(d.memory_percent),
+        diskUsedPercent: num(d.disk_used_percent),
+        diskFreeGb: num(d.disk_free_gb),
+        gatewayStatus: d.gateway_status || null,
+        gatewayPort: num(d.gateway_port),
+        uptimeSeconds: num(d.uptime_seconds) };
+    });
+  }
+  /* 桌面版下载（旧 DesktopDownloadLink：无后端契约，纯外链常量） */
+  function desktopDownloadLink() {
+    return { label: "下载 Windows 桌面版",
+      url: "https://github.com/yhd952700-prog/YHD/releases/latest" };
+  }
+
   window.JarvisAdapter = {
     live: live,
     apiBase: apiBase,
@@ -1901,6 +2011,17 @@
     getSelfModProposal: getSelfModProposal,
     selfModConfirmTest: selfModConfirmTest, selfModRunOnCopy: selfModRunOnCopy,
     selfModConfirmPromote: selfModConfirmPromote,
-    selfModFinalize: selfModFinalize, selfModRollback: selfModRollback
+    selfModFinalize: selfModFinalize, selfModRollback: selfModRollback,
+    vaultStatus: vaultStatus, vaultLock: vaultLock,
+    vaultUnlock: vaultUnlock, vaultGeneratePassword: vaultGeneratePassword,
+    vaultPasswordStrength: vaultPasswordStrength,
+    vaultExportMasked: vaultExportMasked, listVaultEntries: listVaultEntries,
+    createVaultEntry: createVaultEntry, getVaultEntry: getVaultEntry,
+    updateVaultEntry: updateVaultEntry, deleteVaultEntry: deleteVaultEntry,
+    accountSettings: accountSettings,
+    updateAccountSettings: updateAccountSettings, saveTimezone: saveTimezone,
+    searchBots: searchBots, searchSessions: searchSessions,
+    globalSearch: globalSearch, healthBar: healthBar,
+    desktopDownloadLink: desktopDownloadLink
   };
 })();
