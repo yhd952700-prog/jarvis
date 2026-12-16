@@ -60,7 +60,7 @@ def validate_avatar_id(value: Any) -> str:
     前端画不出来的头像 id。
     """
     avatar_id = str(value or "").strip()
-    if not avatar_id or avatar_id in MASCOT_AVATAR_IDS:
+    if not avatar_id or avatar_id == "custom" or avatar_id in MASCOT_AVATAR_IDS:
         return avatar_id
     raise RegistryFieldError(
         "invalid_avatar_id",
@@ -72,7 +72,7 @@ def validate_avatar_id(value: Any) -> str:
 def _sanitized_avatar_id(value: Any) -> str:
     """同步/迁移路径的宽容版：合法保留，非法按未选处理，不拖垮整批同步。"""
     avatar_id = str(value or "").strip()
-    return avatar_id if avatar_id in MASCOT_AVATAR_IDS else ""
+    return avatar_id if avatar_id == "custom" or avatar_id in MASCOT_AVATAR_IDS else ""
 
 
 def _registry_text(value: Any) -> str:
@@ -290,6 +290,8 @@ def _bot_row(row: sqlite3.Row) -> Dict[str, Any]:
     data["probation"] = normalise_probation(parsed_probation)
     # 老库（本轮之前建的）没有 avatar_url 列时，行里也没有这个键。
     data["avatar_url"] = str(data.get("avatar_url") or "")
+    # E 线：吉祥物家族绑定（jarvis-family-01..14/custom/空），老库无此列默认空。
+    data["avatar_id"] = str(data.get("avatar_id") or "")
     # 同上：老库没有 shape 列时默认空串（未选形状）。
     data["shape"] = str(data.get("shape") or "")
     # P0-6：独立系统提示词（老库无此列时默认空串，走默认 prompt）。
@@ -321,6 +323,15 @@ def _bot_row(row: sqlite3.Row) -> Dict[str, Any]:
     data["memory_scope"] = _sanitized_memory_scope(data.get("memory_scope"))
     data["provider_id"] = str(data.get("provider_id") or "")
     return data
+
+
+def _safe_avatar_id(value: Any) -> str:
+    """同步/迁移来的 avatar_id：合法保留，非法按未绑定（不拖垮同步）。"""
+
+    try:
+        return validate_avatar_id(value)
+    except ValueError:
+        return ""
 
 
 #: 头像图片上限：2MB。头像是小图，超过这个多半是误传了原图/照片。
@@ -641,8 +652,11 @@ class WorkbenchStore:
         allowed = {
             "name", "job", "personality", "idea", "direction", "mood",
             "gender", "color", "accessory", "shape", "model_id",
-            "system_prompt", "group_id",
+            "system_prompt", "group_id", "avatar_id",
         }
+        if "avatar_id" in patch and patch["avatar_id"] is not None:
+
+            patch = {**patch, "avatar_id": validate_avatar_id(patch["avatar_id"])}
         sets: List[str] = []
         values: List[Any] = []
         for key in allowed:
@@ -850,6 +864,30 @@ class WorkbenchStore:
                 " WHERE id = ? AND owner IN (%s)"
                 % ",".join("?" * len(principals)),
                 [_now_iso(), bot_id, *principals],
+            )
+            conn.commit()
+            if cursor.rowcount == 0:
+                return None
+            row = conn.execute("SELECT * FROM bots WHERE id = ?", (bot_id,)).fetchone()
+        return _bot_row(row)
+
+    def set_bot_avatar_id(
+        self, principals: Sequence[str], bot_id: str, avatar_id: str
+    ) -> Optional[Dict[str, Any]]:
+        """绑定/更换吉祥物 avatar_id：只动 avatar_id 一列（+updated_at）。
+
+        改头像不影响聊天/记忆/任务/模型/权限等其它数据。校验口径：
+        jarvis-family-01..14 / custom / 空（解绑），00 本体不可选，
+        非法抛 ValueError。Bot 不存在或不在可见范围返回 None。
+        """
+
+        clean = validate_avatar_id(avatar_id)
+        with self._lock, self._connect() as conn:
+            cursor = conn.execute(
+                "UPDATE bots SET avatar_id = ?, updated_at = ?"
+                " WHERE id = ? AND owner IN (%s)"
+                % ",".join("?" * len(principals)),
+                [clean, _now_iso(), bot_id, *principals],
             )
             conn.commit()
             if cursor.rowcount == 0:

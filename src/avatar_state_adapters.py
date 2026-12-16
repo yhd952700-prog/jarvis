@@ -1,0 +1,650 @@
+"""E 线工人2：真实事件源 -> 11 状态引擎（src/avatar_state）适配层。
+
+本模块只做三件事，不另建状态机：
+1. avatar_id 校验与 bots.avatar_id 兼容迁移/回滚 SQL；
+2. 把现有真实事件（内核 EventBus、a2a PushHub 的 bot.status /
+   task.lifecycle / approval.changed）映射进工人1 的 AvatarStateEngine；
+3. D4 素材分发 / D5 埋点两个待 Hughes 定夺的配置开关（默认全关）。
+
+实查结论（2026-12-16，基线 75ae3c8e）——诚实标注，不假装接入：
+- 内核 publish_event 发出点只有三处文件：src/kernels/execution
+  （goal_decomposed/plan_created/execution_*/task_*/action_*）、
+  src/ai/lcore（action_failed/action_replayed*）、src/workflow/engine
+  （workflow.run.*/workflow.approval.*）。这些事件的 data 里**没有**
+  agent_id/bot_id（只有 goal_id/task_id/run_id 等），无法归属到具体
+  员工：映射表已备好，但无归属事件一律丢弃并计数，绝不猜员工。
+  上游补上 agent_id/bot_id 后同一映射自动生效。
+- a2a PushHub 事件里 bot.status 带 bot_id（src/gateway/a2b.py
+  set_bot_status），是当前唯一可归属到员工的真实状态源，已接入。
+  task.lifecycle 仅部分发出点带 bot_id；approval.changed 发出点
+  （a2b delegate_subtask / emit_approval_event）不带 bot_id，
+  无归属时丢弃计数。
+- 工具执行（src/ai/tools/executor.py 等）没有任何 tool 开始/结束
+  事件发出点：tool_running 未接入。聆听（session.open/user.activity）、
+  暂停/恢复（agent.paused/resumed）、离线（connection.lost）同样无
+  真实发出点，未接入。src/ai/employee.py Employee.current_status()
+  是可读状态函数、不是事件源，网关 Bot 流程不持有 Employee 实例，
+  只提供纯映射函数，未接线。
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import re
+import sqlite3
+import threading
+from dataclasses import dataclass
+from typing import Any, Dict, List, Mapping, Optional, Tuple
+
+from src.avatar_state import AvatarState, AvatarStateEngine
+
+logger = logging.getLogger(__name__)
+
+# ---------------------------------------------------------------------------
+# avatar_id 校验（manifest ~/workspace/jarvis-avatar-studio/manifest.json v1.1）
+# ---------------------------------------------------------------------------
+
+#: 吉祥物家族 14 款（jarvis-family-01..14），与 manifest.json avatars[].id 一致。
+VALID_AVATAR_IDS: Tuple[str, ...] = tuple(
+    "jarvis-family-%02d" % index for index in range(1, 15)
+)
+
+#: Jarvis 本体（manifest master），不可选作员工头像。
+JARVIS_MASTER_AVATAR_ID = "jarvis-family-00"
+
+#: 自定义上传头像（配合 bots.avatar_url 既有上传接口）。
+CUSTOM_AVATAR_ID = "custom"
+
+_AVATAR_ID_RE = re.compile(r"^jarvis-family-(\d{2})$")
+
+
+def validate_avatar_id(value: Any) -> str:
+    """校验并规范化 avatar_id，返回可落库的字符串。
+
+    允许：空串/None（未绑定）、jarvis-family-01..14、"custom"。
+    拒绝：jarvis-family-00（Jarvis 本体不可选）与其它一切值，
+    抛 ValueError（中文原因，API 层转 422）。
+    """
+    if value is None:
+        return ""
+    if not isinstance(value, str):
+        raise ValueError("avatar_id 必须是字符串")
+    clean = value.strip()
+    if clean == "" or clean == CUSTOM_AVATAR_ID:
+        return clean
+    if clean == JARVIS_MASTER_AVATAR_ID:
+        raise ValueError("jarvis-family-00 是 Jarvis 本体，不能选作员工头像")
+    match = _AVATAR_ID_RE.match(clean)
+    if match and clean in VALID_AVATAR_IDS:
+        return clean
+    raise ValueError(
+        "avatar_id 只认 jarvis-family-01..14、custom 或空（未绑定），"
+        "收到的是：%s" % clean
+    )
+
+
+def is_valid_avatar_id(value: Any) -> bool:
+    try:
+        validate_avatar_id(value)
+    except ValueError:
+        return False
+    return True
+
+
+# ---------------------------------------------------------------------------
+# bots.avatar_id 兼容迁移 / 回滚
+# ---------------------------------------------------------------------------
+#
+# 迁移：老库 bots 表无 avatar_id 列时 ADD COLUMN ... DEFAULT ''，
+# 已有行读出空串（未绑定），不丢任何已有数据；新库由 store 的
+# _SCHEMA 直接建列。WorkbenchStore._init_db 已内联同一迁移（与
+# avatar_url/shape 等列同惯例），这里的函数供外部脚本/测试复用。
+# 回滚：ALTER TABLE bots DROP COLUMN avatar_id（SQLite >= 3.35；
+# 本机 sqlite3 实测支持）。回滚只删这一列的绑定值，Bot 其它数据
+# 不受影响；回滚后再打开新版 store 会自动把列加回（值为空串）。
+
+AVATAR_ID_MIGRATION_SQL = (
+    "ALTER TABLE bots ADD COLUMN avatar_id TEXT NOT NULL DEFAULT ''"
+)
+AVATAR_ID_ROLLBACK_SQL = "ALTER TABLE bots DROP COLUMN avatar_id"
+
+
+def _bots_columns(conn: sqlite3.Connection) -> List[str]:
+    return [row[1] for row in conn.execute("PRAGMA table_info(bots)")]
+
+
+def ensure_avatar_id_column(conn: sqlite3.Connection) -> bool:
+    """幂等补列；本次真的加了列返回 True，已有列返回 False。"""
+    if "avatar_id" in _bots_columns(conn):
+        return False
+    conn.execute(AVATAR_ID_MIGRATION_SQL)
+    conn.commit()
+    return True
+
+
+def rollback_avatar_id_column(conn: sqlite3.Connection) -> bool:
+    """回滚删列；列不存在返回 False。只删 avatar_id 一列。"""
+    if "avatar_id" not in _bots_columns(conn):
+        return False
+    conn.execute(AVATAR_ID_ROLLBACK_SQL)
+    conn.commit()
+    return True
+
+
+# ---------------------------------------------------------------------------
+# D4 素材分发 / D5 埋点开关（待 Hughes 定夺，默认全关）
+# ---------------------------------------------------------------------------
+#
+# 切换方式：启动前设环境变量为 1/true/yes/on（大小写不敏感）：
+#   JARVIS_AVATAR_ASSETS_BUNDLED=1   # D4：允许素材随包分发
+#   JARVIS_AVATAR_TELEMETRY_ENABLED=1  # D5：允许新增埋点
+# 默认（未设/其它值）一律关：素材不随包分发（avatar_asset_url 返回
+# None，前端走占位/自定义头像）、零新增埋点（record_avatar_telemetry
+# 直接返回 False，不写任何地方）。开关只在本模块读取；打包管线与
+# 埋点 sink 尚未接线（见 SOURCE_STATUS），Hughes 定夺后由集成方
+# 把打包脚本/sink 接到这两个函数上，届时改 env 即可切换，不改代码。
+
+ENV_ASSETS_BUNDLED = "JARVIS_AVATAR_ASSETS_BUNDLED"
+ENV_TELEMETRY_ENABLED = "JARVIS_AVATAR_TELEMETRY_ENABLED"
+_TRUE_VALUES = frozenset({"1", "true", "yes", "on"})
+
+
+def _env_flag(name: str) -> bool:
+    return os.environ.get(name, "").strip().lower() in _TRUE_VALUES
+
+
+@dataclass(frozen=True)
+class AvatarFeatureConfig:
+    """D4/D5 开关快照。"""
+
+    assets_bundled: bool = False
+    telemetry_enabled: bool = False
+
+    @classmethod
+    def from_env(cls) -> "AvatarFeatureConfig":
+        return cls(
+            assets_bundled=_env_flag(ENV_ASSETS_BUNDLED),
+            telemetry_enabled=_env_flag(ENV_TELEMETRY_ENABLED),
+        )
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "assets_bundled": self.assets_bundled,
+            "telemetry_enabled": self.telemetry_enabled,
+            "assets_env": ENV_ASSETS_BUNDLED,
+            "telemetry_env": ENV_TELEMETRY_ENABLED,
+            "pending_hughes_decision": ["D4素材随包分发", "D5新增埋点"],
+        }
+
+
+def get_feature_config() -> AvatarFeatureConfig:
+    return AvatarFeatureConfig.from_env()
+
+
+def avatar_asset_url(avatar_id: str) -> Optional[str]:
+    """家族素材 URL；D4 开关关（默认）时返回 None，不随包分发素材。"""
+    clean = validate_avatar_id(avatar_id)
+    if clean in ("", CUSTOM_AVATAR_ID):
+        return None
+    if not get_feature_config().assets_bundled:
+        return None
+    return "/assets/avatar-family/%s.png" % clean
+
+
+def record_avatar_telemetry(name: str, fields: Optional[Mapping] = None) -> bool:
+    """埋点入口。D5 开关关（默认）时零埋点：什么都不写，返回 False。
+
+    开关打开后目前仍无 sink 接线（待 Hughes 定夺后集成），同样返回
+    False 并记一条 warning，绝不假装已上报。
+    """
+    if not get_feature_config().telemetry_enabled:
+        return False
+    logger.warning(
+        "avatar telemetry enabled but no sink wired yet; dropped %s", name
+    )
+    return False
+
+# ---------------------------------------------------------------------------
+# 事件源清单（诚实标注接入状态，API /config 原样暴露）
+# ---------------------------------------------------------------------------
+
+SOURCE_STATUS: List[Dict[str, Any]] = [
+    {
+        "source": "gateway.a2b bot.status (a2a PushHub)",
+        "events": ["bot.status"],
+        "status": "connected",
+        "note": "带 bot_id，当前唯一可归属到员工的真实状态源；"
+        "六种状态 thinking/working/researching/waiting_confirmation/done/error。",
+    },
+    {
+        "source": "gateway.a2b task.lifecycle / approval.changed (a2a PushHub)",
+        "events": ["task.lifecycle", "approval.changed"],
+        "status": "partial",
+        "note": "映射已备；仅带 bot_id/agent_id 的事件可归属，"
+        "现有 approval.changed 发出点不带 bot_id，无归属丢弃计数。",
+    },
+    {
+        "source": "kernels.execution / ai.lcore / workflow.engine (EventBus)",
+        "events": [
+            "goal_decomposed", "plan_created", "execution_started",
+            "execution_resumed", "execution_completed", "task_started",
+            "task_completed", "task_failed", "task_retrying",
+            "action_completed", "action_failed",
+            "workflow.approval.requested", "workflow.approval.expired",
+            "workflow.run.completed", "workflow.run.failed",
+            "workflow.run.cancelled",
+        ],
+        "status": "partial",
+        "note": "映射已备并已订阅 EventBus；但现有发出点 data 无 "
+        "agent_id/bot_id，无法归属员工，无归属丢弃计数。"
+        "上游补 agent_id 后自动生效。",
+    },
+    {
+        "source": "tool execution (ai.tools.executor 等)",
+        "events": ["tool.start", "tool.end", "tool.error"],
+        "status": "not_connected",
+        "note": "无任何工具开始/结束事件发出点，tool_running 未接入。",
+    },
+    {
+        "source": "session/voice input",
+        "events": ["session.open", "user.activity", "msg.sent"],
+        "status": "not_connected",
+        "note": "无真实发出点，listening 未接入（msg.sent 亦无源）。",
+    },
+    {
+        "source": "agent pause/resume, connection",
+        "events": ["agent.paused", "agent.resumed", "connection.lost",
+                   "connection.restored", "process.exit"],
+        "status": "not_connected",
+        "note": "无真实发出点，paused/offline 未接入。",
+    },
+    {
+        "source": "ai.employee Employee.current_status()",
+        "events": [],
+        "status": "not_connected",
+        "note": "可读状态函数非事件源，网关 Bot 流程不持有 Employee "
+        "实例；仅提供 map_employee_status 纯映射，未接线。",
+    },
+    {
+        "source": "D4 打包管线 / D5 埋点 sink",
+        "events": [],
+        "status": "not_connected",
+        "note": "开关已备（默认关），打包脚本与埋点 sink 待 Hughes "
+        "定夺后接线。",
+    },
+]
+
+
+# ---------------------------------------------------------------------------
+# 映射表：现有真实事件 -> 引擎事件名（src/avatar_state EVENT_STATE_MAP）
+# ---------------------------------------------------------------------------
+
+#: 内核 EventBus 事件 type -> 引擎事件 type。None = 明确不映射。
+KERNEL_EVENT_MAP: Dict[str, Optional[str]] = {
+    "goal_decomposed": "plan.started",       # 拆解出任务 -> 规划
+    "plan_created": "plan.done",             # 计划就绪 -> 工作中
+    "execution_started": "task.accepted",    # 开始执行 -> 思考
+    "execution_resumed": "plan.done",        # 恢复执行 -> 工作中
+    "execution_completed": "task.done",      # -> 已完成（瞬态回待命）
+    "task_started": "task.accepted",
+    "task_completed": "task.done",
+    "task_failed": "task.failed",            # -> 异常（锁定）
+    "task_retrying": "user.retry",           # -> 思考
+    "action_completed": "tool.end",          # 动作完成 -> 工作中/待命
+    "action_failed": "tool.error",           # -> 异常（锁定）
+    "action_replayed": None,                 # 幂等回放，不改变状态
+    "action_replayed_unknown": None,         # 结果未知，不猜状态
+    "workflow.approval.requested": "approval.requested",
+    "workflow.approval.expired": "approval.rejected",
+    "workflow.run.completed": "task.done",
+    "workflow.run.failed": "task.failed",
+    "workflow.run.cancelled": "user.cancel",
+    "workflow.notification": None,
+}
+
+#: a2b bot.status 六种状态 -> 引擎事件 type。
+BOT_STATUS_EVENT_MAP: Dict[str, str] = {
+    "thinking": "task.accepted",
+    "working": "plan.done",
+    "researching": "plan.done",
+    "waiting_confirmation": "approval.requested",
+    "done": "task.done",
+    "error": "task.failed",
+}
+
+#: a2b task.lifecycle 的 event 字段 -> 引擎事件 type。
+TASK_LIFECYCLE_EVENT_MAP: Dict[str, Optional[str]] = {
+    "created": None,                # 刚创建还没开始，不表演
+    "started": "task.accepted",
+    "taken_over": "plan.done",
+    "waiting_human": "approval.requested",
+    "waiting_material": "approval.requested",
+    "completed": "task.done",
+    "done": "task.done",
+    "failed": "task.failed",
+    "cancelled": "user.cancel",
+}
+
+#: a2b approval.changed 的 status 字段 -> 引擎事件 type。
+APPROVAL_STATUS_EVENT_MAP: Dict[str, Optional[str]] = {
+    "pending": "approval.requested",
+    "approved": "approval.granted",
+    "rejected": "approval.rejected",
+    "expired": "approval.rejected",
+}
+
+#: Employee.current_status() 取值 -> 11 状态（纯映射，未接线）。
+EMPLOYEE_STATUS_MAP: Dict[str, AvatarState] = {
+    "idle": AvatarState.IDLE,
+    "running": AvatarState.WORKING,
+    "error": AvatarState.ERROR,
+    "completed": AvatarState.COMPLETED,
+    "disabled": AvatarState.PAUSED,
+}
+
+
+def map_employee_status(status: str) -> Optional[AvatarState]:
+    return EMPLOYEE_STATUS_MAP.get(str(status or "").strip().lower())
+
+
+_AGENT_ID_KEYS = ("agent_id", "bot_id", "employee_id", "assigned_agent", "botId")
+
+
+def extract_agent_id(data: Any) -> Optional[str]:
+    """从事件 data 里取员工归属；取不到返回 None（绝不猜）。"""
+    if not isinstance(data, Mapping):
+        return None
+    for key in _AGENT_ID_KEYS:
+        value = data.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return None
+
+
+def _extract_task_id(data: Any) -> Optional[str]:
+    if isinstance(data, Mapping):
+        value = data.get("task_id")
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return None
+
+
+# ---------------------------------------------------------------------------
+# 适配统计（丢弃也要看得见）
+# ---------------------------------------------------------------------------
+
+_stats_lock = threading.Lock()
+_stats: Dict[str, int] = {
+    "received": 0,
+    "applied": 0,
+    "dropped_unattributed": 0,
+    "dropped_unmapped": 0,
+    "blocked_locked": 0,
+}
+
+
+def _bump(key: str, amount: int = 1) -> None:
+    with _stats_lock:
+        _stats[key] = _stats.get(key, 0) + amount
+
+
+def get_adapter_stats() -> Dict[str, int]:
+    with _stats_lock:
+        return dict(_stats)
+
+
+def reset_adapter_stats() -> None:
+    with _stats_lock:
+        for key in _stats:
+            _stats[key] = 0
+
+# ---------------------------------------------------------------------------
+# 引擎单例（API 与适配层共用一个进程内引擎）
+# ---------------------------------------------------------------------------
+
+_engine: Optional[AvatarStateEngine] = None
+_engine_lock = threading.Lock()
+
+
+def get_avatar_engine() -> AvatarStateEngine:
+    global _engine
+    with _engine_lock:
+        if _engine is None:
+            _engine = AvatarStateEngine()
+        return _engine
+
+
+def reset_avatar_engine() -> AvatarStateEngine:
+    """测试用：换一个全新引擎并清统计（不影响已订阅的旧引擎回调）。"""
+    global _engine
+    with _engine_lock:
+        _engine = AvatarStateEngine()
+        engine = _engine
+    reset_adapter_stats()
+    return engine
+
+
+# 锁定态的解除事件（bot.status 是权威当前状态：状态从锁定态变走，
+# 说明审批已决/异常已处理，先发解除事件再发目标事件，否则引擎会
+# 按锁定规则拦截新状态，员工永远卡在等待审批/异常）。
+_UNLOCK_FOR_STATE = {
+    AvatarState.AWAITING_APPROVAL: "approval.granted",
+    AvatarState.ERROR: "user.ack",
+    AvatarState.PAUSED: "agent.resumed",
+}
+
+
+def _emit(
+    engine: AvatarStateEngine,
+    agent_id: str,
+    engine_type: str,
+    *,
+    task_id: Optional[str] = None,
+    payload: Optional[Mapping] = None,
+    authoritative: bool = False,
+) -> bool:
+    """发一个引擎事件；authoritative 时先解除与目标冲突的锁定态。"""
+    if authoritative:
+        current = engine.snapshot(agent_id)
+        unlock = _UNLOCK_FOR_STATE.get(current.state)
+        target_state = None
+        from src.avatar_state import EVENT_STATE_MAP
+
+        target_state = EVENT_STATE_MAP.get(engine_type)
+        if unlock and current.state is not target_state:
+            engine.emit(agent_id, unlock, task_id=task_id)
+    result = engine.emit(
+        agent_id, engine_type, task_id=task_id, payload=dict(payload or {})
+    )
+    if result.applied:
+        _bump("applied")
+    elif result.reason.value == "blocked_locked":
+        _bump("blocked_locked")
+    return result.applied
+
+
+def apply_kernel_event(engine: AvatarStateEngine, event: Any) -> bool:
+    """把一个内核 EventBus 事件映射进引擎。生效返回 True。
+
+    event 可以是 kernels.event.Event（有 .type/.data）或 dict
+    （{"type":..., "data":{...}}）。无映射或无员工归属时丢弃计数。
+    """
+    _bump("received")
+    if isinstance(event, Mapping):
+        event_type = str(event.get("type") or "")
+        data = event.get("data")
+    else:
+        event_type = str(getattr(event, "type", "") or "")
+        data = getattr(event, "data", None)
+    engine_type = KERNEL_EVENT_MAP.get(event_type)
+    if engine_type is None:
+        _bump("dropped_unmapped")
+        return False
+    agent_id = extract_agent_id(data)
+    if agent_id is None:
+        _bump("dropped_unattributed")
+        return False
+    payload: Dict[str, Any] = {"source_event": event_type}
+    if isinstance(data, Mapping) and isinstance(
+        data.get("has_active_task"), bool
+    ):
+        payload["has_active_task"] = data["has_active_task"]
+    return _emit(
+        engine, agent_id, engine_type,
+        task_id=_extract_task_id(data), payload=payload,
+    )
+
+
+def apply_push_event(engine: AvatarStateEngine, event: Any) -> bool:
+    """把一个 a2a PushHub 事件（{"type","at","data"}）映射进引擎。"""
+    _bump("received")
+    if not isinstance(event, Mapping):
+        _bump("dropped_unmapped")
+        return False
+    event_type = str(event.get("type") or "")
+    data = event.get("data") if isinstance(event.get("data"), Mapping) else {}
+
+    if event_type == "bot.status":
+        agent_id = extract_agent_id(data)
+        engine_type = BOT_STATUS_EVENT_MAP.get(str(data.get("status") or ""))
+        if engine_type is None:
+            _bump("dropped_unmapped")
+            return False
+        if agent_id is None:
+            _bump("dropped_unattributed")
+            return False
+        # bot.status 是权威当前状态，允许解除锁定态（见 _emit）。
+        return _emit(
+            engine, agent_id, engine_type,
+            payload={"source_event": "bot.status",
+                     "bot_status": str(data.get("status") or "")},
+            authoritative=True,
+        )
+
+    if event_type == "task.lifecycle":
+        engine_type = TASK_LIFECYCLE_EVENT_MAP.get(
+            str(data.get("event") or data.get("status") or "")
+        )
+        if engine_type is None:
+            _bump("dropped_unmapped")
+            return False
+        agent_id = extract_agent_id(data)
+        if agent_id is None:
+            _bump("dropped_unattributed")
+            return False
+        return _emit(
+            engine, agent_id, engine_type,
+            task_id=_extract_task_id(data),
+            payload={"source_event": "task.lifecycle"},
+        )
+
+    if event_type == "approval.changed":
+        engine_type = APPROVAL_STATUS_EVENT_MAP.get(
+            str(data.get("status") or "")
+        )
+        if engine_type is None:
+            _bump("dropped_unmapped")
+            return False
+        agent_id = extract_agent_id(data)
+        if agent_id is None:
+            _bump("dropped_unattributed")
+            return False
+        return _emit(
+            engine, agent_id, engine_type,
+            task_id=_extract_task_id(data),
+            payload={"source_event": "approval.changed"},
+        )
+
+    _bump("dropped_unmapped")
+    return False
+
+
+# ---------------------------------------------------------------------------
+# 接线：订阅内核 EventBus + a2a PushHub（幂等，只接一次）
+# ---------------------------------------------------------------------------
+
+_attach_lock = threading.Lock()
+_attached = {"kernel": False, "push_hub": False}
+_push_stop = threading.Event()
+
+
+def attach_kernel_event_bus(
+    engine: Optional[AvatarStateEngine] = None, bus: Any = None
+) -> bool:
+    """订阅内核 EventBus 全部事件。本次新接返回 True，已接返回 False。"""
+    with _attach_lock:
+        if _attached["kernel"]:
+            return False
+        _attached["kernel"] = True
+    target = engine or get_avatar_engine()
+    if bus is None:
+        from src.kernels.event import get_event_bus
+
+        bus = get_event_bus()
+
+    def _handler(event: Any) -> None:
+        try:
+            # 引擎单例可能被 reset（测试）；始终喂当前单例。
+            apply_kernel_event(get_avatar_engine(), event)
+        except Exception:  # noqa: BLE001 - 适配失败不拖垮事件发布方
+            logger.warning("avatar kernel adapter failed", exc_info=True)
+
+    bus.subscribe("*", _handler)
+    logger.info("avatar_state adapter attached to kernel EventBus")
+    return True
+
+
+def attach_push_hub(engine: Optional[AvatarStateEngine] = None) -> bool:
+    """订阅 a2a PushHub 并起守护线程消费。本次新接返回 True。"""
+    with _attach_lock:
+        if _attached["push_hub"]:
+            return False
+        _attached["push_hub"] = True
+    from src.gateway.a2a import _HUB
+
+    queue_obj = _HUB.subscribe()
+    _push_stop.clear()
+
+    def _consume() -> None:
+        while not _push_stop.is_set():
+            try:
+                event = queue_obj.get(timeout=1.0)
+            except Exception:  # noqa: BLE001 - queue.Empty 等，继续等
+                continue
+            try:
+                apply_push_event(get_avatar_engine(), event)
+            except Exception:  # noqa: BLE001 - 单条坏事件不杀消费线程
+                logger.warning("avatar push adapter failed", exc_info=True)
+
+    thread = threading.Thread(
+        target=_consume, name="avatar-state-push-adapter", daemon=True
+    )
+    thread.start()
+    logger.info("avatar_state adapter attached to a2a PushHub")
+    return True
+
+
+def ensure_adapters_attached() -> Dict[str, bool]:
+    """幂等接线两个真实事件源；任一失败记日志不抛（API 仍可读快照）。"""
+    result = {"kernel": False, "push_hub": False}
+    try:
+        result["kernel"] = attach_kernel_event_bus()
+    except Exception:  # noqa: BLE001
+        logger.warning("avatar kernel attach failed", exc_info=True)
+    try:
+        result["push_hub"] = attach_push_hub()
+    except Exception:  # noqa: BLE001
+        logger.warning("avatar push hub attach failed", exc_info=True)
+    result["kernel_attached"] = _attached["kernel"]
+    result["push_hub_attached"] = _attached["push_hub"]
+    return result
+
+
+def adapter_status() -> Dict[str, Any]:
+    return {
+        "attached": dict(_attached),
+        "stats": get_adapter_stats(),
+        "sources": SOURCE_STATUS,
+        "config": get_feature_config().to_dict(),
+    }
