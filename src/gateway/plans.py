@@ -67,6 +67,61 @@ class StepStatusRequest(BaseModel):
     note: str = Field(default="", max_length=2000)
 
 
+def _step_task_id(plan_id: str, step_n: int) -> str:
+    return f"plan:{plan_id}:step:{step_n}"
+
+
+def _emit_step_blocked(plan: Dict[str, Any], step: Dict[str, Any]) -> None:
+    """计划步骤 blocked -> 员工受阻事件（吉祥物 13 状态）。
+
+    归属确证口径（2026-12-16 mascot13b 实查）：计划数据里只有
+    assignee 固定角色（captain/researcher/organizer/reminder/coder，
+    无 role->bot 映射，员工由 Hughes 自建、无预设员工）、created_by
+    （owner principal / routine: / email_rule:）与 owner_account_id，
+    都不能确证步骤归哪个员工。只有步骤自带 bot_id（派活方真派给某
+    员工时写入）才发 dependency.blocked；无 bot_id 保持不发，
+    绝不拿角色/创建者猜员工。解除走 _emit_step_resolved 同 task_id。
+    """
+    bot_id = str(step.get("bot_id") or "").strip()
+    if not bot_id:
+        return
+    try:
+        from src.avatar_state_adapters import notify_dependency_blocked
+
+        note = str(step.get("note") or "").strip()
+        notify_dependency_blocked(
+            bot_id,
+            reason=note or f"计划「{plan.get('title') or ''}」第 "
+            f"{step.get('n')} 步「{step.get('title') or ''}」受阻",
+            # 步骤 blocked 的状态机语义就是等 Hughes 回话后继续/跳过。
+            # 与 a2b 缺材料的 waiting_on="Hughes" 区分：前端「材料已
+            # 补齐」按钮只认后者，计划步骤不冒充缺材料。
+            waiting_on="Hughes 回话",
+            task_id=_step_task_id(str(plan.get("plan_id") or ""),
+                                  int(step.get("n") or 0)),
+        )
+    except Exception:  # noqa: BLE001 - 状态事件失败不拖垮计划操作
+        logger.warning("plan step blocked event failed", exc_info=True)
+
+
+def _emit_step_resolved(plan: Dict[str, Any], step: Dict[str, Any]) -> None:
+    """步骤离开 blocked（继续/跳过/计划终局）-> 同 task_id 解除锁定。
+    无 bot_id 的步骤从未发过 blocked，这里同样不发。"""
+    bot_id = str(step.get("bot_id") or "").strip()
+    if not bot_id:
+        return
+    try:
+        from src.avatar_state_adapters import notify_dependency_resolved
+
+        notify_dependency_resolved(
+            bot_id,
+            task_id=_step_task_id(str(plan.get("plan_id") or ""),
+                                  int(step.get("n") or 0)),
+        )
+    except Exception:  # noqa: BLE001
+        logger.warning("plan step resolved event failed", exc_info=True)
+
+
 def _audit(
     action: str,
     *,
@@ -147,6 +202,10 @@ def _validate_steps(raw: Any) -> List[Dict[str, Any]]:
                 "title": title,
                 "what": what,
                 "assignee": assignee,
+                # 可选 bot_id：步骤真派给某个员工时由派活方写入，是步骤
+                # blocked 归属到员工的唯一确证（assignee 只是固定角色，
+                # 无 role->bot 映射，绝不拿角色猜员工）。不写就是没有。
+                "bot_id": str(item.get("bot_id") or "").strip(),
                 "tool": str(item.get("tool") or "").strip(),
                 "risk": risk,
                 "expected_impact": str(item.get("expected_impact") or "").strip(),
@@ -649,6 +708,18 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             details={"step": step_n, "status": new_status, "plan_status": plan_status},
             correlation_id=plan_id,
         )
+        # 吉祥物受阻/解除：仅步骤带 bot_id 才发（见 _emit_step_blocked
+        # 归属口径）；进 blocked 发、离开 blocked 发同 task_id 解除。
+        if new_status == "blocked" and current != "blocked":
+            _emit_step_blocked(updated, target)
+        elif current == "blocked" and new_status != "blocked":
+            _emit_step_resolved(updated, target)
+        if plan_status in ("failed", "completed"):
+            # 计划终局：仍 blocked 的带 bot_id 步骤一并解除锁定，
+            # 不留无人能解的受阻态。
+            for other in steps:
+                if other is not target and other.get("status") == "blocked":
+                    _emit_step_resolved(updated, other)
         return {"plan": _view(updated)}
 
     @router.post("/{plan_id}/complete")
@@ -713,6 +784,10 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             finished_at=time.time(),
         )
         report = _stop_report(updated, reason=reason)
+        # 叫停后 blocked 步骤不再等回话：带 bot_id 的解除受阻锁定。
+        for step in steps:
+            if step.get("status") == "blocked":
+                _emit_step_resolved(updated, step)
         _audit(
             "workflow.plan.cancelled",
             principal_id=owner,

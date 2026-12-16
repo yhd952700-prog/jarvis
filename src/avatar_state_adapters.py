@@ -299,7 +299,10 @@ SOURCE_STATUS: List[Dict[str, Any]] = [
         "解除源：依赖满足分派、material-supplied 端点、队员后来真"
         "完成（模型已配证据），均同 task_id 发 dependency.resolved。"
         "等人拍板仍是审批背书（waiting_human=approval.requested）；"
-        "plans 步骤 blocked 无 bot_id 归属，不猜员工、不发事件。",
+        "plans 步骤 blocked：assignee 固定角色/created_by 不能确证"
+        "员工归属，无 bot_id 不猜员工、不发事件；步骤自带 bot_id"
+        "（派活方真派给某员工时写入）才发 blocked/resolved"
+        "（task_id=plan:{id}:step:{n}，mascot13b）。",
     },
     {
         "source": "D4 打包管线 / D5 埋点 sink",
