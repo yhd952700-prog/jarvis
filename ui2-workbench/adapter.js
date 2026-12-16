@@ -179,6 +179,8 @@
       archived: bot.archived === true || bot.archived === 1,
       archivedAt: bot.archived_at ? String(bot.archived_at) : "",
       status: status,
+      companyId: bot.company_id ? String(bot.company_id) : "",
+      spaceId: bot.space_id ? String(bot.space_id) : "",
       sessionId: "workbench-" + String(bot.id),
       prebuilt: bot.prebuilt === true,
       lastMessage: (bot.last_message && bot.last_message.text) ? {
@@ -205,8 +207,10 @@
   /* ② 员工列表：GET /v1/workbench/bots?include_archived=true → {bots,count,archived_count}
      预建贾维斯 Bot（prebuilt）不是员工：单独记 ID 供聊天会话用，不进列表。
      W3：已归档员工单独分流（默认列表/组织图隐藏，组织页「已归档」区可恢复）。 */
-  function listEmployees() {
-    return request("/v1/workbench/bots?include_archived=true").then(function (data) {
+  function listEmployees(spaceId) {
+    var path = "/v1/workbench/bots?include_archived=true" +
+      (spaceId ? "&space_id=" + encodeURIComponent(spaceId) : "");
+    return request(path).then(function (data) {
       var bots = (data && Array.isArray(data.bots)) ? data.bots : [];
       var employees = [], archived = [];
       bots.forEach(function (bot) {
@@ -236,6 +240,10 @@
       memory_scope: scope,
       fallback_model_id: extractModelId(form.backupModel)
     };
+    if (Object.prototype.hasOwnProperty.call(form, "companyId")) {
+      body.company_id = form.companyId || null;
+      body.space_id = form.spaceId || null;
+    }
     return request("/v1/workbench/bots/" + enc(agentId), { method: "PATCH", body: body })
       .then(function (data) {
         var e = mapBot(data && data.bot);
@@ -313,7 +321,9 @@
       department: String(form.dept || ""),
       fallback_model_id: extractModelId(form.backupModel),
       memory_scope: scope,
-      provider_id: providerId || null
+      provider_id: providerId || null,
+      company_id: form.companyId || null,
+      space_id: form.spaceId || null
     };
     return request("/v1/workbench/bots",
       { method: "POST", body: body, signal: opts.signal, timeoutMs: opts.timeoutMs }).then(function (data) {
@@ -804,6 +814,142 @@
   }
 
 
+  /* ===== realfix-D：公司 / Space 真 API（一公司一 Space，后端自动建） ===== */
+  function mapCompany(c) {
+    if (!c || !c.company_id) return null;
+    return { companyId: String(c.company_id), spaceId: c.space_id ? String(c.space_id) : "",
+             name: String(c.name || ""), owner: String(c.owner || ""),
+             createdAt: c.created_at || null };
+  }
+  function listCompanies() {
+    return request("/v1/companies").then(function (d) {
+      return ((d && d.companies) || []).map(mapCompany).filter(Boolean);
+    });
+  }
+  function createCompany(name, opts) {
+    opts = opts || {};
+    return request("/v1/companies", { method: "POST", body: { name: String(name || "") },
+      signal: opts.signal, timeoutMs: opts.timeoutMs }).then(function (d) {
+      var c = mapCompany(d && d.company);
+      if (!c) throw err("bad_response", "后端建公司响应缺少公司记录");
+      return c;
+    });
+  }
+  function renameCompany(companyId, name) {
+    return request("/v1/companies/" + enc(companyId),
+      { method: "PATCH", body: { name: String(name || "") } })
+      .then(function (d) { return mapCompany(d && d.company); });
+  }
+  function deleteCompany(companyId) {
+    return request("/v1/companies/" + enc(companyId), { method: "DELETE" });
+  }
+  /* 任务按 Space 真过滤（后端台账 assignee 归属推导，见 JOURNAL-realfix-B） */
+  function listTasks(spaceId) {
+    var path = "/v1/tasks?limit=100" + (spaceId ? "&space_id=" + enc(spaceId) : "");
+    return request(path).then(function (d) {
+      var items = (d && (d.tasks || d.items)) || [];
+      return { spaceId: (d && d.space_id) || spaceId || "",
+        tasks: items.map(function (t) {
+          return { id: String(t.id || t.task_id || ""), title: String(t.title || t.name || ""),
+                   status: String(t.status || ""), assigneeId: String(t.assignee_id || ""),
+                   assigneeName: String(t.assignee_name || "") };
+        }) };
+    });
+  }
+  /* 聊天会话按 Space 真过滤（只留该 Space 员工 workbench 会话） */
+  function listChatSessions(spaceId) {
+    var path = "/v1/chat/sessions" + (spaceId ? "?space_id=" + enc(spaceId) : "");
+    return request(path).then(function (d) {
+      var items = (d && (d.sessions || d.items)) || [];
+      return items.map(function (x) {
+        return { sessionId: String(x.session_id || x.id || ""),
+                 title: String(x.title || ""), updatedAt: x.updated_at || null };
+      });
+    });
+  }
+
+  /* ===== realfix-D：E 线 avatar_state SSE（fetch 流，鉴权走请求头，
+     令牌不进 URL；先 snapshot 对齐再 changed。close() 真断开，
+     页面 visibilitychange 隐藏时 close、可见时重连拿新快照，
+     隐藏页不轮询不重复渲染。断线自动退避重连（未 close 时）。 ===== */
+  function avatarSnapshot() {
+    return request("/v1/avatar-state/snapshot").then(function (d) {
+      return { seq: Number((d && d.seq) || 0),
+               employees: ((d && d.employees) || []).map(mapAvatarItem).filter(Boolean) };
+    });
+  }
+  function mapAvatarItem(x) {
+    if (!x || !(x.bot_id || x.agent_id)) return null;
+    return { botId: String(x.bot_id || x.agent_id), state: String(x.state || "offline"),
+             labelZh: String(x.label_zh || x.label || ""), locked: !!x.locked,
+             seq: Number(x.seq || x.last_seq || 0), tasks: x.tasks || {} };
+  }
+  function connectAvatarSSE(onEvent, onError) {
+    var closed = false, ctl = null, retryMs = 1000, lastSeq = -1;
+    function emit(evt) {
+      if (!evt || typeof evt !== "object") return;
+      if (evt.type === "avatar_state.snapshot") {
+        lastSeq = Number(evt.seq || 0);
+        onEvent({ type: "snapshot", seq: lastSeq,
+                  employees: (evt.employees || []).map(mapAvatarItem).filter(Boolean) });
+      } else if (evt.employee) {
+        var item = mapAvatarItem(evt.employee);
+        if (!item) return;
+        if (item.seq && item.seq < lastSeq) return; /* 乱序旧帧丢弃 */
+        if (item.seq) lastSeq = item.seq;
+        onEvent({ type: "changed", seq: lastSeq, employee: item });
+      }
+    }
+    function attempt() {
+      if (closed) return;
+      ctl = (typeof AbortController !== "undefined") ? new AbortController() : null;
+      var headers = { "Accept": "text/event-stream" };
+      if (token) headers["Authorization"] = "Bearer " + token;
+      fetch(apiBase + "/v1/avatar-state/stream", {
+        headers: headers, credentials: "same-origin",
+        signal: ctl ? ctl.signal : undefined
+      }).then(function (resp) {
+        if (!resp.ok || !resp.body || !resp.body.getReader) {
+          return resp.text().then(function (t) { throw parseError(resp.status, t); });
+        }
+        retryMs = 1000;
+        var reader = resp.body.getReader(), decoder = new TextDecoder("utf-8"), buf = "";
+        function pump() {
+          return reader.read().then(function (r) {
+            if (closed) return;
+            if (r.done) throw err("stream_closed", "状态流已断开");
+            buf += decoder.decode(r.value, { stream: true });
+            var idx;
+            while ((idx = buf.indexOf("\n\n")) >= 0) {
+              var frame = buf.slice(0, idx); buf = buf.slice(idx + 2);
+              frame.split("\n").forEach(function (line) {
+                line = line.trim();
+                if (line.indexOf("data:") !== 0) return;
+                try { emit(JSON.parse(line.slice(5).trim())); } catch (e) { /* 心跳/坏帧忽略 */ }
+              });
+            }
+            return pump();
+          });
+        }
+        return pump();
+      }).catch(function (e) {
+        if (closed) return;
+        if (e && e.status === 401) { token = null; }
+        if (onError) onError(e);
+        var wait = retryMs; retryMs = Math.min(retryMs * 2, 15000);
+        setTimeout(function () {
+          if (closed) return;
+          if (!token) connect().then(attempt, function () { attempt(); });
+          else attempt();
+        }, wait);
+      });
+    }
+    if (!token) connect().then(attempt, function (e) { if (onError) onError(e); attempt(); });
+    else attempt();
+    return { close: function () { closed = true; if (ctl) ctl.abort(); } };
+  }
+
+
   window.JarvisAdapter = {
     live: live,
     apiBase: apiBase,
@@ -849,6 +995,14 @@
     setApprovalPolicy: setApprovalPolicy,
     loadAgentAccess: loadAgentAccess,
     listApprovalRequests: listApprovalRequests,
-    decideApprovalRequest: decideApprovalRequest
+    decideApprovalRequest: decideApprovalRequest,
+    listCompanies: listCompanies,
+    createCompany: createCompany,
+    renameCompany: renameCompany,
+    deleteCompany: deleteCompany,
+    listTasks: listTasks,
+    listChatSessions: listChatSessions,
+    avatarSnapshot: avatarSnapshot,
+    connectAvatarSSE: connectAvatarSSE
   };
 })();
