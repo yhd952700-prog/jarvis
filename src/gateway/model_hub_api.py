@@ -10,7 +10,7 @@ from __future__ import annotations
 import threading
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from ..model_hub import discovery as _discovery
@@ -355,6 +355,29 @@ def put_global_default(body: GlobalDefaultPut) -> Dict[str, Any]:
         return get_service().set_global_default(body.model_pk)
     except ModelHubError as exc:
         raise _err(exc)
+
+
+def _space_bot_ids(space_id):
+    """realfix2-B：Space -> 员工集合；不存在 404。本路由无账号
+    上下文（main 套 _require_human，单主人本地口径与既有
+    per-agent 端点一致），只校验存在性。"""
+    if not space_id:
+        return None
+    from ..company_space import get_company_space_store
+    store = get_company_space_store()
+    if not store.get_space(space_id):
+        raise HTTPException(404, detail={"code": "company_or_space_not_found",
+                                          "message": "找不到该 Space"})
+    return {b["bot_id"] for b in store.bots_in_space(space_id)}
+
+
+@router.get("/api/v2/model-bindings")
+def list_bindings(space_id: Optional[str] = Query(default=None, max_length=128)) -> Dict[str, Any]:
+    """员工模型绑定列表；?space_id= 只留该 Space 员工的绑定。
+    Provider/模型目录本身是全局实体，不按 Space 过滤。"""
+    bot_ids = _space_bot_ids(space_id)
+    bindings = get_service().list_bindings(bot_ids)
+    return {"bindings": bindings, "count": len(bindings), "space_id": space_id}
 
 
 @router.get("/api/v2/agents/{agent_id}/model-binding")

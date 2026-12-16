@@ -287,12 +287,40 @@ def evaluate(body: EvaluatePost) -> Dict[str, Any]:
         raise _err(exc)
 
 
+def _space_bot_ids(space_id):
+    """realfix2-B：Space -> 员工集合；不存在 404（口径同 model-hub）。"""
+    if not space_id:
+        return None
+    from ..company_space import get_company_space_store
+    store = get_company_space_store()
+    if not store.get_space(space_id):
+        raise HTTPException(404, detail={"code": "company_or_space_not_found",
+                                          "message": "找不到该 Space"})
+    return {b["bot_id"] for b in store.bots_in_space(space_id)}
+
+
+@router.get("/api/v2/permissions/agent-permissions")
+def list_agent_permissions(
+        space_id: Optional[str] = Query(default=None, max_length=128)) -> Dict[str, Any]:
+    """已配置员工权限列表；?space_id= 只留该 Space 员工。
+    权限模板/策略/global-default 是全局实体，不按 Space 过滤。"""
+    bot_ids = _space_bot_ids(space_id)
+    items = get_service().list_agent_permissions(bot_ids)
+    return {"agent_permissions": items, "count": len(items),
+            "space_id": space_id}
+
+
 @router.get("/api/v2/approval-requests")
 def list_approval_requests(
         agent_id: Optional[str] = Query(default=None),
         status: Optional[str] = Query(default=None),
-        session_id: Optional[str] = Query(default=None)) -> List[Dict[str, Any]]:
-    return get_service().list_approval_requests(agent_id, status, session_id)
+        session_id: Optional[str] = Query(default=None),
+        space_id: Optional[str] = Query(default=None, max_length=128)) -> List[Dict[str, Any]]:
+    rows = get_service().list_approval_requests(agent_id, status, session_id)
+    bot_ids = _space_bot_ids(space_id)
+    if bot_ids is not None:
+        rows = [r for r in rows if str(r.get("agent_id")) in bot_ids]
+    return rows
 
 
 @router.post("/api/v2/approval-requests", status_code=201)

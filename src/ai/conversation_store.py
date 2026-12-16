@@ -261,7 +261,11 @@ def agent_id_from_session_key(
 
 
 def _chat_session_dict(row: Sequence[Any]) -> Dict[str, Any]:
-    session_id, agent_id, owner, title, archived, created, updated = row
+    session_id, agent_id, owner, title, archived = row[:5]
+    if len(row) > 7:  # 新 SELECT: archived, space_id, created, updated
+        space_id, created, updated = row[5], row[6], row[7]
+    else:
+        created, updated, space_id = row[5], row[6], None
     return {
         "session_id": str(session_id),
         "bare_session_id": _bare_session_from_key(
@@ -271,6 +275,7 @@ def _chat_session_dict(row: Sequence[Any]) -> Dict[str, Any]:
         "owner_principal": str(owner or ""),
         "title": str(title or ""),
         "archived": bool(archived),
+        "space_id": space_id,
         "created_at": float(created or 0),
         "updated_at": float(updated or 0),
     }
@@ -312,6 +317,8 @@ class ConversationStore:
         self._fts_available = False
         self._fts_mode = "unavailable"
         self._fts_error = ""
+        self.space_migration_backup = ""
+        self.space_backfill_count = 0
         # P0-8：默认路径首次建库时领养仓库根旧库（显式传路径的不动）。
         if not explicit:
             _adopt_legacy_db(self._db_path)
@@ -434,6 +441,29 @@ class ConversationStore:
             self._conn.commit()
             return inserted
 
+    def backfill_chat_session_space_ids(self) -> int:
+        """存量会话 space_id 回填：agent_id 员工 -> 其 Space，只填
+        NULL（幂等）；jarvis/未绑定留 NULL。返回本次回填行数。"""
+        try:
+            from src.company_space import bot_space_map_if_exists
+            mapping = bot_space_map_if_exists()
+        except Exception:
+            mapping = {}
+        if not mapping:
+            return 0
+        filled = 0
+        with self._lock:
+            for bot_id, space_id in mapping.items():
+                cur = self._conn.execute(
+                    "UPDATE chat_sessions SET space_id=? "
+                    "WHERE space_id IS NULL AND agent_id=?",
+                    (space_id, bot_id),
+                )
+                filled += int(cur.rowcount or 0)
+            self._conn.commit()
+        self.space_backfill_count = getattr(self, "space_backfill_count", 0) + filled
+        return filled
+
     def backfill_chat_sessions(self) -> int:
         """公开回填口（幂等）：返回本次新补的会话行数。"""
         return self._backfill_chat_sessions()
@@ -458,6 +488,7 @@ class ConversationStore:
         owner_principal: str = "",
         agent_id: Optional[str] = None,
         title: Optional[str] = None,
+        space_id: Optional[str] = None,
     ) -> str:
         """登记/刷新一行 chat_sessions（调用方持锁、负责 commit）。
 
@@ -472,11 +503,20 @@ class ConversationStore:
         resolved_agent = str(agent_id or "").strip() or agent_id_from_session_key(
             key, owner
         )
+        # realfix2-B：space_id 按归属员工绑定写入；显式给优先，
+        # 解析不到（jarvis 本人/未绑定）留 NULL，不进任何 Space。
+        resolved_space = str(space_id or "").strip() or None
+        if resolved_space is None:
+            try:
+                from src.company_space import resolve_bot_space
+                resolved_space = resolve_bot_space(resolved_agent)
+            except Exception:
+                resolved_space = None
         now = time.time()
         self._conn.execute(
             "INSERT INTO chat_sessions "
             "(session_id, agent_id, owner_principal, title, archived,"
-            " created_at, updated_at) VALUES (?, ?, ?, ?, 0, ?, ?) "
+            " space_id, created_at, updated_at) VALUES (?, ?, ?, ?, 0, ?, ?, ?) "
             "ON CONFLICT(session_id) DO UPDATE SET "
             "agent_id = CASE WHEN excluded.agent_id != 'jarvis'"
             " THEN excluded.agent_id ELSE chat_sessions.agent_id END, "
@@ -486,8 +526,11 @@ class ConversationStore:
             " ELSE chat_sessions.owner_principal END, "
             "title = CASE WHEN ? IS NOT NULL THEN excluded.title"
             " ELSE chat_sessions.title END, "
+            "space_id = CASE WHEN excluded.space_id IS NOT NULL"
+            " THEN excluded.space_id ELSE chat_sessions.space_id END, "
             "updated_at = excluded.updated_at",
-            (key, resolved_agent, owner, str(title or ""), now, now, title),
+            (key, resolved_agent, owner, str(title or ""),
+             resolved_space, now, now, title),
         )
         return key
 
@@ -497,6 +540,7 @@ class ConversationStore:
         owner_principal: str = "",
         agent_id: Optional[str] = None,
         title: Optional[str] = None,
+        space_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         """登记一个 ChatSession（发送/历史路径调用，幂等）。
 
@@ -507,7 +551,7 @@ class ConversationStore:
         with self._lock:
             try:
                 key = self._upsert_chat_session_conn(
-                    session_id, owner_principal, agent_id, title
+                    session_id, owner_principal, agent_id, title, space_id
                 )
                 self._conn.commit()
             except (sqlite3.Error, OSError) as exc:
@@ -534,7 +578,7 @@ class ConversationStore:
             for candidate in dict.fromkeys(candidates):
                 row = self._conn.execute(
                     "SELECT session_id, agent_id, owner_principal, title,"
-                    " archived, created_at, updated_at FROM chat_sessions"
+                    " archived, space_id, created_at, updated_at FROM chat_sessions"
                     " WHERE session_id = ?",
                     (candidate,),
                 ).fetchone()
@@ -543,7 +587,7 @@ class ConversationStore:
             if not owner_principal and not raw.startswith("jarvis-"):
                 rows = self._conn.execute(
                     "SELECT session_id, agent_id, owner_principal, title,"
-                    " archived, created_at, updated_at FROM chat_sessions"
+                    " archived, space_id, created_at, updated_at FROM chat_sessions"
                 ).fetchall()
                 suffix = f"-{raw}"
                 hits = [r for r in rows if str(r[0]).endswith(suffix)]
@@ -556,8 +600,9 @@ class ConversationStore:
         owner_principal: Optional[str] = None,
         agent_id: Optional[str] = None,
         include_archived: bool = True,
+        space_id: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
-        """列 ChatSession（updated_at 倒序）；可按 owner/agent 过滤。"""
+        """列 ChatSession（updated_at 倒序）；可按 owner/agent/space 真列过滤。"""
         clauses: List[str] = []
         params: List[Any] = []
         if owner_principal is not None:
@@ -566,13 +611,16 @@ class ConversationStore:
         if agent_id is not None:
             clauses.append("agent_id = ?")
             params.append(str(agent_id))
+        if space_id is not None:
+            clauses.append("space_id = ?")
+            params.append(str(space_id))
         if not include_archived:
             clauses.append("archived = 0")
         where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
         with self._lock:
             rows = self._conn.execute(
                 "SELECT session_id, agent_id, owner_principal, title,"
-                " archived, created_at, updated_at FROM chat_sessions"
+                " archived, space_id, created_at, updated_at FROM chat_sessions"
                 + where
                 + " ORDER BY updated_at DESC, session_id ASC",
                 params,
@@ -658,6 +706,22 @@ class ConversationStore:
             # 前先留一份整库备份（已有备份不覆盖），回填只读历史、
             # 只写新表，任何一步出问题都能拿备份对照/回退。
             self._backup_before_chat_sessions()
+            # realfix2-B：老库 chat_sessions 加 space_id 前整库备份
+            # （只备一次 .pre-space-id.bak；回滚=停服后备份覆盖原 DB）。
+            _cs_tables = {r[0] for r in self._conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'")}
+            if "chat_sessions" in _cs_tables:
+                _cs_cols = {r[1] for r in self._conn.execute(
+                    "PRAGMA table_info(chat_sessions)")}
+                if "space_id" not in _cs_cols:
+                    _bak = f"{self._db_path}.pre-space-id.bak"
+                    if not os.path.exists(_bak):
+                        _dest = sqlite3.connect(_bak)
+                        try:
+                            self._conn.backup(_dest)
+                        finally:
+                            _dest.close()
+                    self.space_migration_backup = _bak
             self._conn.executescript(
                 """
                 CREATE TABLE IF NOT EXISTS conversation_turns (
@@ -700,6 +764,7 @@ class ConversationStore:
                     owner_principal TEXT NOT NULL DEFAULT '',
                     title TEXT NOT NULL DEFAULT '',
                     archived INTEGER NOT NULL DEFAULT 0,
+                    space_id TEXT,
                     created_at REAL NOT NULL DEFAULT (strftime('%s', 'now')),
                     updated_at REAL NOT NULL DEFAULT (strftime('%s', 'now'))
                 );
@@ -792,11 +857,22 @@ class ConversationStore:
                 "CREATE INDEX IF NOT EXISTS idx_shared_threads_owner "
                 "ON shared_threads(owner)"
             )
+            _cs_cols2 = {r[1] for r in self._conn.execute(
+                "PRAGMA table_info(chat_sessions)")}
+            if "space_id" not in _cs_cols2:
+                self._conn.execute(
+                    "ALTER TABLE chat_sessions ADD COLUMN space_id TEXT"
+                )
+            self._conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_chat_sessions_space "
+                "ON chat_sessions(space_id, updated_at DESC)"
+            )
             self._conn.commit()
             # chat_sessions 回填（幂等 INSERT OR IGNORE）：从既有
             # 消息表 + 标题表补齐会话实体，已登记行不覆盖
             # （归档/标题等后续编辑不被重启回填冲掉）。
             self._backfill_chat_sessions()
+            self.backfill_chat_session_space_ids()
             self._init_search_index()
         except (sqlite3.Error, OSError) as exc:
             if self._conn is not None:

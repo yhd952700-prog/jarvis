@@ -2393,7 +2393,7 @@ def chat_sessions(
         description="本页会话数；省略=全量（旧客户端兼容）。前端默认 50。",
     ),
     offset: int = Query(0, ge=0, description="跳过多少条（按稳定字母序）"),
-    space_id: Optional[str] = Query(default=None, max_length=128, description="realfix-B：只看该 Space 内员工的 workbench 会话"),
+    space_id: Optional[str] = Query(default=None, max_length=128, description="realfix2-B：chat_sessions.space_id 真列过滤"),
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, object]:
     """列出当前主体可读的会话。
@@ -2407,10 +2407,18 @@ def chat_sessions(
         store = get_company_space_store()
         if not store.get_space(space_id, owners):
             raise HTTPException(404, detail={"code": "company_or_space_not_found", "message": "找不到该 Space"})
-        bot_ids = {b["bot_id"] for b in store.bots_in_space(space_id)}
+        # realfix2-B 真列过滤：先回填存量 NULL（幂等），再按
+        # chat_sessions.space_id 取裸会话 id，与账号可读范围求交
+        # （owner 范围仍是第一道门，space 列是第二道）。
+        conv = get_conversation_store()
+        try:
+            conv.backfill_chat_session_space_ids()
+        except Exception:
+            pass
+        in_space = {row["bare_session_id"]
+                    for row in conv.list_chat_sessions(space_id=space_id)}
         page, users = _list_sessions_in_scope(context, None, 0)
-        keep = [sid for sid in page["sessions"]
-                if sid.startswith("workbench-") and sid[len("workbench-"):] in bot_ids]
+        keep = [sid for sid in page["sessions"] if sid in in_space]
         total = len(keep)
         sliced = keep[offset: offset + limit] if limit else keep[offset:]
         page = {"sessions": sliced, "total": total,
@@ -2481,6 +2489,7 @@ def chat_history(
         description="本页消息数（从最近一条往前）；省略=全量（旧客户端兼容）",
     ),
     offset: int = Query(0, ge=0, description="从最近一条往前跳过多少条消息"),
+    space_id: Optional[str] = Query(default=None, max_length=128, description="realfix2-B：会话须属该 Space，否则中性 404"),
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, object]:
     """返回某会话的历史消息（按可读范围读，跨后端重启有效）。
@@ -2490,6 +2499,15 @@ def chat_history(
     属于别人"，所以无法据此探测会话是否存在。
     """
     owner = _session_owner_for_read(context, session_id)
+    if space_id and owner is not None:
+        conv = get_conversation_store()
+        try:
+            conv.backfill_chat_session_space_ids()
+        except Exception:
+            pass
+        row = conv.get_chat_session(session_id, owner)
+        if row is None or row.get("space_id") != space_id:
+            raise _neutral_not_found()
     if owner is None:
         if context.standalone or limit is not None:
             return _empty_history_payload(

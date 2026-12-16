@@ -1,2 +1,2 @@
-from .store import CompanySpaceStore, IsolationError, get_company_space_store, _reset_company_space_store
-__all__=["CompanySpaceStore","IsolationError","get_company_space_store","_reset_company_space_store"]
+from .store import CompanySpaceStore, IsolationError, get_company_space_store, _reset_company_space_store, resolve_bot_space, bot_space_map_if_exists
+__all__=["CompanySpaceStore","IsolationError","get_company_space_store","_reset_company_space_store","resolve_bot_space","bot_space_map_if_exists"]

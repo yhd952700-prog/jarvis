@@ -751,6 +751,15 @@ class ModelHubService:
         binding = self.store.get_binding(agent_id)
         return self._binding_public(binding) if binding else None
 
+    def list_bindings(self, agent_ids=None) -> List[Dict[str, Any]]:
+        """全部员工模型绑定（realfix2-B 列表面）；agent_ids 给定时
+        只留这些员工（Space 过滤在 API 层按绑定表解析）。"""
+        rows = self.store.list_bindings()
+        if agent_ids is not None:
+            keep = {str(a) for a in agent_ids}
+            rows = [r for r in rows if str(r.get("agent_id")) in keep]
+        return [self._binding_public(r) for r in rows]
+
     def delete_binding(self, agent_id: str, actor: str = "owner") -> Dict[str, Any]:
         deleted = self.store.delete_binding(agent_id)
         if deleted:

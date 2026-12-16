@@ -288,6 +288,7 @@ CREATE TABLE IF NOT EXISTS tasks (
     assignee_id       TEXT NOT NULL DEFAULT '',
     assignee_name     TEXT NOT NULL DEFAULT '',
     owner_account_id  TEXT NOT NULL DEFAULT '',
+    space_id          TEXT,
     project_id        TEXT,
     artifacts_json    TEXT NOT NULL DEFAULT '[]',
     error             TEXT,
@@ -385,6 +386,9 @@ class TaskLedger:
         self._write_failures = 0
         self._last_failure_at: Optional[float] = None
         self._last_failure_reason = ""
+        # realfix2-B：space_id 迁移证据（备份路径/本次回填行数）
+        self.space_migration_backup = ""
+        self.space_backfill_count = 0
         self._ensure_schema()
 
     # ── 连接 / 事务 ─────────────────────────────────────────
@@ -412,6 +416,22 @@ class TaskLedger:
     def _ensure_schema(self) -> None:
         with self._lock:
             conn = self._connection()
+            # realfix2-B：老库加 space_id 列前先整库备份（只备一次，
+            # .pre-space-id.bak；回滚=停服后用备份文件覆盖原 DB）。
+            # 新库 CREATE 已含该列，不触发备份。只加列不删数据。
+            _tables = {r[0] for r in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'")}
+            if "tasks" in _tables:
+                _cols = {r[1] for r in conn.execute("PRAGMA table_info(tasks)")}
+                if "space_id" not in _cols:
+                    backup_path = f"{self._db_path}.pre-space-id.bak"
+                    if not os.path.exists(backup_path):
+                        dest = sqlite3.connect(backup_path)
+                        try:
+                            conn.backup(dest)
+                        finally:
+                            dest.close()
+                    self.space_migration_backup = backup_path
             conn.executescript(_SCHEMA)
             # v2：已有库补一列 `deferred`（“以后再说”分桶，0=进行中，1=以后再说）。
             # CREATE TABLE 里已有该列时 ALTER 会报 duplicate column，拦下即可。
@@ -422,6 +442,11 @@ class TaskLedger:
                 conn.execute(
                     "ALTER TABLE tasks ADD COLUMN deferred INTEGER NOT NULL DEFAULT 0"
                 )
+            if "space_id" not in columns:
+                conn.execute("ALTER TABLE tasks ADD COLUMN space_id TEXT")
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_tasks_space ON tasks(space_id)"
+            )
             conn.execute(
                 "INSERT INTO schema_meta(key, value) VALUES('schema_version', ?) "
                 "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
@@ -429,6 +454,51 @@ class TaskLedger:
             )
             conn.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
             conn.commit()
+            # 存量回填：assignee 员工 -> 其 Space；无主/未绑定留 NULL。
+            self.space_backfill_count = self._backfill_space_ids_locked(conn)
+
+    @staticmethod
+    def _resolve_space(assignee_type: str, assignee_id: str,
+                       explicit: Any = None) -> Optional[str]:
+        """任务归属 Space：显式 space_id 优先，否则按负责人员工绑定解析；
+        人类/无负责人/未绑定员工 -> None（不进任何 Space）。"""
+        explicit = str(explicit or "").strip()
+        if explicit:
+            return explicit
+        if str(assignee_type or "") in ("", "none", "human"):
+            return None
+        try:
+            from ..company_space import resolve_bot_space
+            return resolve_bot_space(str(assignee_id or ""))
+        except Exception:
+            return None
+
+    def _backfill_space_ids_locked(self, conn) -> int:
+        """存量行 space_id 回填（只填 NULL，幂等）；返回本次回填行数。"""
+        try:
+            from ..company_space import bot_space_map_if_exists
+            mapping = bot_space_map_if_exists()
+        except Exception:
+            mapping = {}
+        if not mapping:
+            return 0
+        filled = 0
+        for bot_id, space_id in mapping.items():
+            cur = conn.execute(
+                "UPDATE tasks SET space_id=? WHERE space_id IS NULL "
+                "AND assignee_id=? AND assignee_type NOT IN ('', 'none', 'human')",
+                (space_id, bot_id),
+            )
+            filled += int(cur.rowcount or 0)
+        conn.commit()  # 即使 0 行也要关事务，否则后续 BEGIN IMMEDIATE 嵌套报错
+        return filled
+
+    def backfill_space_ids(self) -> int:
+        """公开回填口（公司/绑定后建时列表端点触发）；返回本次行数。"""
+        with self._lock:
+            n = self._backfill_space_ids_locked(self._connection())
+            self.space_backfill_count += n
+            return n
 
     @contextmanager
     def _tx(self) -> Iterator[sqlite3.Connection]:
@@ -620,6 +690,9 @@ class TaskLedger:
                 "assignee_type": proj_assignee[0],
                 "assignee_id": proj_assignee[1],
                 "assignee_name": proj_assignee[2],
+                "space_id": self._resolve_space(
+                    proj_assignee[0], proj_assignee[1], entry.get("space_id")
+                ),
                 "owner_account_id": str(entry.get("owner_account_id") or "")
                 or str(default_owner or ""),
                 "project_id": entry.get("project_id"),
@@ -637,16 +710,17 @@ class TaskLedger:
                 conn.execute(
                     "INSERT INTO tasks(task_id, goal_id, title, description, status, "
                     "status_source, assignee_type, assignee_id, assignee_name, "
-                    "owner_account_id, project_id, artifacts_json, error, technical_detail, "
+                    "owner_account_id, space_id, project_id, artifacts_json, error, technical_detail, "
                     "created_at, started_at, completed_at, updated_at, attempt_count, "
                     "archived, human_hold, source, migration_id, last_seen_at) "
-                    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     (
                         goal_id, payload["goal_id"], payload["title"],
                         payload["description"], payload["status"],
                         payload["status_source"], payload["assignee_type"],
                         payload["assignee_id"], payload["assignee_name"],
-                        payload["owner_account_id"], payload["project_id"],
+                        payload["owner_account_id"], payload["space_id"],
+                        payload["project_id"],
                         payload["artifacts_json"], payload["error"],
                         payload["technical_detail"], payload["created_at"],
                         payload["started_at"], payload["completed_at"],
@@ -681,7 +755,7 @@ class TaskLedger:
                     conn.execute(
                         "UPDATE tasks SET goal_id=?, title=?, description=?, status=?, "
                         "status_source=?, assignee_type=?, assignee_id=?, assignee_name=?, "
-                        "owner_account_id=?, project_id=?, artifacts_json=?, error=?, "
+                        "owner_account_id=?, space_id=?, project_id=?, artifacts_json=?, error=?, "
                         "technical_detail=?, created_at=?, started_at=?, completed_at=?, "
                         "updated_at=?, archived=?, attempt_count=?, last_seen_at=? "
                         "WHERE task_id=?",
@@ -690,7 +764,8 @@ class TaskLedger:
                             payload["status"], payload["status_source"],
                             payload["assignee_type"], payload["assignee_id"],
                             payload["assignee_name"], payload["owner_account_id"],
-                            payload["project_id"], payload["artifacts_json"],
+                            payload["space_id"], payload["project_id"],
+                            payload["artifacts_json"],
                             payload["error"], payload["technical_detail"],
                             payload["created_at"], payload["started_at"],
                             payload["completed_at"], payload["updated_at"],
@@ -720,7 +795,8 @@ class TaskLedger:
     def _task_changed(previous: sqlite3.Row, payload: Dict[str, Any]) -> bool:
         for column in (
             "title", "description", "status", "status_source", "assignee_type",
-            "assignee_id", "assignee_name", "owner_account_id", "artifacts_json",
+            "assignee_id", "assignee_name", "owner_account_id", "space_id",
+            "artifacts_json",
             "error", "technical_detail", "project_id", "archived", "started_at",
             "completed_at",
         ):
@@ -989,6 +1065,7 @@ class TaskLedger:
                 "name": row["assignee_name"],
             },
             "owner_account_id": row["owner_account_id"],
+            "space_id": row["space_id"] if "space_id" in keys else None,
             "project_id": row["project_id"],
             "artifacts": _json_loads(row["artifacts_json"], []),
             "error": row["error"],
@@ -1074,6 +1151,7 @@ class TaskLedger:
         goal_id: Optional[str] = None,
         owners: Optional[Sequence[str]] = None,
         assignee_ids: Optional[Sequence[str]] = None,
+        space_id: Optional[str] = None,
         deferred: Optional[bool] = None,
         limit: int = 20,
         offset: int = 0,
@@ -1097,6 +1175,10 @@ class TaskLedger:
                 return {"total": 0, "limit": limit, "offset": offset, "items": []}
             where.append(f"assignee_id IN ({','.join('?' for _ in ids)})")
             params.extend(ids)
+        if space_id:
+            # realfix2-B 真列过滤（不再靠 assignee 推导）；NULL 无主行不进。
+            where.append("space_id = ?")
+            params.append(space_id)
         if assignee_name:
             where.append("assignee_name = ?")
             params.append(assignee_name)
@@ -1181,8 +1263,10 @@ class TaskLedger:
                 raise LedgerError(404, "task_not_found", f"任务不存在：{task_id}")
             conn.execute(
                 "UPDATE tasks SET assignee_type=?, assignee_id=?, assignee_name=?, "
-                "updated_at=? WHERE task_id=?",
-                (assignee_type, assignee_id, assignee_name, time.time(), task_id),
+                "space_id=?, updated_at=? WHERE task_id=?",
+                (assignee_type, assignee_id, assignee_name,
+                 self._resolve_space(assignee_type, assignee_id),
+                 time.time(), task_id),
             )
             self._append_run(
                 conn, task_id=task_id, step_id=None, step_key=None,
@@ -1231,7 +1315,7 @@ class TaskLedger:
                 raise LedgerError(409, "task_cancelled", "任务已取消，不能人工接管")
             conn.execute(
                 "UPDATE tasks SET status=?, assignee_type='human', assignee_id=?, "
-                "assignee_name=?, human_hold=1, updated_at=?, last_seen_at=? "
+                "assignee_name=?, space_id=NULL, human_hold=1, updated_at=?, last_seen_at=? "
                 "WHERE task_id=?",
                 (LedgerStatus.PENDING.value, principal, principal, now, now, task_id),
             )
@@ -1457,10 +1541,10 @@ class TaskLedger:
             conn.execute(
                 "INSERT INTO tasks(task_id, goal_id, title, description, status, "
                 "status_source, assignee_type, assignee_id, assignee_name, "
-                "owner_account_id, project_id, artifacts_json, error, technical_detail, "
+                "owner_account_id, space_id, project_id, artifacts_json, error, technical_detail, "
                 "created_at, started_at, completed_at, updated_at, attempt_count, "
                 "archived, human_hold, source, migration_id, last_seen_at) "
-                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     goal_id, goal_id,
                     str(entry.get("natural_language") or "") or goal_id,
@@ -1469,6 +1553,8 @@ class TaskLedger:
                     assignee_id, assignee_name,
                     str(entry.get("owner_account_id") or "")
                     or str(default_owner or ""),
+                    self._resolve_space(assignee_type, assignee_id,
+                                        entry.get("space_id")),
                     entry.get("project_id"),
                     _json_dumps(_json_list(entry.get("artifacts"))),
                     entry.get("error"), entry.get("technical_detail"),
