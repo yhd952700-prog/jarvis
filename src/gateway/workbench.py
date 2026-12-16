@@ -28,7 +28,7 @@ import os
 from typing import Any, Dict, List, Optional, Sequence
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 
 from ..common.input_guard import normalize_required_text, reject_unsafe_text
@@ -158,6 +158,9 @@ class BotPatchRequest(BaseModel):
     pinned: Optional[bool] = None
     hidden: Optional[bool] = None
     routines: Optional[List[str]] = None
+    # 跨设备乐观并发：带上读到的 updated_at，期间被另一端改过则 409，
+    # 不静默覆盖。不带 = 旧行为（无条件写）。
+    expected_updated_at: Optional[str] = Field(default=None, max_length=64)
 
 
 class BotArchiveRequest(BaseModel):
@@ -708,6 +711,18 @@ def update_bot(
 ) -> Dict[str, Any]:
     existing = _visible_bot_or_404(context, bot_id, space_id)
     patch = body.model_dump(exclude_unset=True)
+    expected = patch.pop("expected_updated_at", None)
+    if expected is not None and str(existing.get("updated_at") or "") != str(expected):
+        # 直回 JSONResponse：HTTPException 的 detail 会被全局脱敏压成
+        # 字符串，current_updated_at（客户端刷新重试所需）会丢。
+        return JSONResponse(
+            status_code=409,
+            content={"detail": {
+                "code": "version_conflict",
+                "message": "这名员工刚被另一台设备修改过，请刷新后再改。",
+                "current_updated_at": existing.get("updated_at"),
+            }},
+        )
     if "name" in patch and patch["name"] is not None:
         try:
             patch["name"] = normalize_required_text(

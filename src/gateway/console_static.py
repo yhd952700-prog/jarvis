@@ -462,9 +462,25 @@ def mount_ui2_workbench(app: FastAPI) -> Optional[str]:
             UI2_DIR_ENV,
         )
         return None
+    # PWA：manifest 须 application/manifest+json；sw.js / manifest /
+    # index 不可强缓存（SW 更新检查与外壳版本靠它），其余静态短缓存。
+    import mimetypes
+
+    mimetypes.add_type("application/manifest+json", ".webmanifest")
+
+    class _Ui2StaticFiles(StaticFiles):
+        async def get_response(self, path, scope):
+            response = await super().get_response(path, scope)
+            name = str(path or "").rsplit("/", 1)[-1]
+            if name in ("sw.js", "manifest.webmanifest", "index.html", ""):
+                response.headers["Cache-Control"] = "no-cache, must-revalidate"
+            if name == "sw.js":
+                response.headers["Service-Worker-Allowed"] = "/ui2/"
+            return response
+
     app.mount(
         "/ui2",
-        StaticFiles(directory=str(candidate), html=True),
+        _Ui2StaticFiles(directory=str(candidate), html=True),
         name="ui2-workbench",
     )
     logger.info("ui2 workbench mounted at /ui2 from %s", candidate)
