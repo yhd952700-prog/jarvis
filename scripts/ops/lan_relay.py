@@ -227,6 +227,10 @@ class DeviceStore:
         self._path = path
         self._lock = threading.RLock()
         self._devices: Dict[str, Dict[str, Any]] = {}
+        # 旧版网关注册表与本表共用 devices.json（pairing_codes/devices 键）；
+        # 保存时原样保留未知顶层键，过渡期不抹掉网关数据（网关已迁往
+        # gateway_devices.json，见 src/gateway/device_registry.py）。
+        self._foreign_keys: Dict[str, Any] = {}
         self._load()
 
     def _load(self) -> None:
@@ -236,6 +240,8 @@ class DeviceStore:
                 for key, value in raw.items():
                     if isinstance(value, dict) and value.get("secret"):
                         self._devices[str(key)] = value
+                    else:
+                        self._foreign_keys[str(key)] = value
         except FileNotFoundError:
             pass
         except (OSError, ValueError):
@@ -243,8 +249,13 @@ class DeviceStore:
             self._devices = {}
 
     def _save(self) -> None:
-        payload = json.dumps(self._devices, ensure_ascii=False, indent=2, sort_keys=True)
+        merged = {**self._foreign_keys, **self._devices}
+        payload = json.dumps(merged, ensure_ascii=False, indent=2, sort_keys=True)
         _write_private(self._path, payload)
+
+    def has(self, device_id: str) -> bool:
+        with self._lock:
+            return device_id in self._devices
 
     def add(self, *, name: str, ip: str) -> Dict[str, Any]:
         with self._lock:
@@ -484,6 +495,11 @@ class RelayState:
             self._lan_urls = [lan_host]
         else:
             self._lan_urls = probed
+        # 网关撤销名单同步缓存：桌面撤销设备后，中继数秒内 pop 掉该设备，
+        # Cookie 随之失效。缓存 3 秒，避免每个手机请求都打网关。
+        self._revoked_cache: set = set()
+        self._revoked_cache_at = 0.0
+        self._revoked_lock = threading.Lock()
         self.pair_code = self._new_code()
         self.pair_expires_at = time.time() + PAIR_TTL_SECONDS
         self.started_at = time.time()
@@ -580,6 +596,78 @@ class RelayState:
             )
         return items
 
+    # ---- 网关设备注册表互通 ---------------------------------------------
+    def _gateway_call(self, method: str, path: str, body: Optional[Dict[str, Any]] = None):
+        """回环调网关互通端点（relay.secret 身份）；失败返回 None 不抛。"""
+        raw = None
+        headers = {
+            "Host": f"127.0.0.1:{self.backend_port}",
+            "X-Jarvis-Relay": _relay_secret(),
+        }
+        if body is not None:
+            raw = json.dumps(body, ensure_ascii=False).encode("utf-8")
+            headers["Content-Type"] = "application/json"
+            headers["Content-Length"] = str(len(raw))
+        connection = http.client.HTTPConnection(
+            self.backend_host, self.backend_port, timeout=2
+        )
+        try:
+            connection.request(method, path, body=raw, headers=headers)
+            response = connection.getresponse()
+            payload = response.read()
+            if response.status >= 400:
+                return None
+            return json.loads(payload.decode("utf-8")) if payload else {}
+        except (OSError, ValueError, UnicodeDecodeError):
+            return None
+        finally:
+            connection.close()
+
+    def sync_gateway_revocations(self) -> set:
+        """拉网关撤销名单（3 秒缓存），pop 本地对应设备并掐连接。
+
+        网关不可达时保留旧名单（转发本身也会失败）；桌面撤销后最迟
+        下一次缓存过期（≤3 秒）的手机请求即被挡回配对页。
+        """
+        now = time.time()
+        with self._revoked_lock:
+            if now - self._revoked_cache_at < 3:
+                return set(self._revoked_cache)
+            self._revoked_cache_at = now
+        payload = self._gateway_call("GET", "/v1/cross-device/relay-revocations")
+        if not isinstance(payload, dict):
+            with self._revoked_lock:
+                return set(self._revoked_cache)
+        revoked = {
+            str(item)
+            for item in (payload.get("revoked_relay_device_ids") or [])
+            if item
+        }
+        with self._revoked_lock:
+            self._revoked_cache = revoked
+        for device_id in revoked:
+            if self.devices.pop(device_id) is not None:
+                self.close_device_connections(device_id)
+        return revoked
+
+    def register_with_gateway(self, record: Dict[str, Any]) -> None:
+        """配对成功后向网关注册表登记（尽力而为；换令牌时还会自动登记）。"""
+        self._gateway_call(
+            "POST",
+            "/v1/cross-device/relay-devices",
+            {
+                "relay_device_id": str(record.get("id") or ""),
+                "device_name": str(record.get("name") or "手机"),
+            },
+        )
+
+    def notify_gateway_revoked(self, device_id: str) -> None:
+        """管理面撤销设备时同步网关注册表（标记 + 吊销已发令牌）。"""
+        if device_id:
+            self._gateway_call(
+                "POST", f"/v1/cross-device/relay-devices/{device_id}/revoke", {}
+            )
+
     def status(self) -> Dict[str, Any]:
         snapshot = self.pair_snapshot()
         return {
@@ -649,6 +737,7 @@ class AdminHandler(BaseHTTPRequestHandler):
             records = self.relay.devices.clear()
             for record in records:
                 _revoke_tokens(self.relay, record)
+                self.relay.notify_gateway_revoked(str(record.get("id") or ""))
             self.relay.close_all_connections()
             self.relay.rotate_pair_code()
             self._json(200, {"revoked": len(records)})
@@ -660,6 +749,7 @@ class AdminHandler(BaseHTTPRequestHandler):
                 self._json(404, {"detail": "设备不存在"})
                 return
             _revoke_tokens(self.relay, record)
+            self.relay.notify_gateway_revoked(str(record.get("id") or ""))
             self.relay.close_device_connections(str(record.get("id")))
             self._json(200, {"revoked": 1, "id": record.get("id")})
             return
@@ -938,6 +1028,15 @@ class RelayHandler(BaseHTTPRequestHandler):
             )
             return
 
+        if device is not None:
+            # 桌面刚撤销了这台设备：同步名单 pop 掉它，Cookie 立即失效。
+            revoked = self.relay.sync_gateway_revocations()
+            if str(device.get("id") or "") in revoked or not self.relay.devices.has(
+                str(device.get("id") or "")
+            ):
+                device = None
+                had_cookie = True
+
         if device is None:
             if self.command in ("GET", "HEAD") and path in ("/", "/index.html"):
                 # 带着已失效的设备 Cookie 回来，多半是电脑端刚把它踢了。
@@ -965,6 +1064,9 @@ class RelayHandler(BaseHTTPRequestHandler):
             return
 
         session = self._ensure_session(device)
+        if session is None and not self.relay.devices.has(str(device.get("id") or "")):
+            self._json(401, {"detail": "这台设备已被电脑端撤销，请重新配对。"})
+            return
         if session is None:
             self._json(
                 502,
@@ -1056,6 +1158,7 @@ class RelayHandler(BaseHTTPRequestHandler):
             name=_device_name(self.headers.get("user-agent", "")),
             ip=ip,
         )
+        self.relay.register_with_gateway(record)
         cookie = self._set_device_cookie(record)
         if self.command == "HEAD":
             self.send_response(303)
@@ -1073,6 +1176,10 @@ class RelayHandler(BaseHTTPRequestHandler):
     def _relay_session(self) -> None:
         """已配对设备换一份浏览器可用的会话（bootstrap 之外的人工排查入口）。"""
         device = self._cookie_device()
+        if device is not None:
+            revoked = self.relay.sync_gateway_revocations()
+            if str(device.get("id") or "") in revoked:
+                device = None
         if device is None:
             self._json(401, {"detail": "设备未配对。"})
             return
@@ -1169,11 +1276,26 @@ class RelayHandler(BaseHTTPRequestHandler):
             return None
         finally:
             connection.close()
-        if response.status != 200:
-            return None
         try:
             payload = json.loads(raw.decode("utf-8"))
         except (ValueError, UnicodeDecodeError):
+            payload = None
+        if response.status != 200:
+            # 网关注册表已撤销这台设备：本地设备表同步 pop，Cookie 失效，
+            # 不再拿着旧 Cookie 反复换令牌。
+            # 网关结构化错误体把 code 摊平到顶层（detail 是文案字符串）；
+            # 兼容 detail 为 dict 的形状。
+            code = ""
+            if isinstance(payload, dict):
+                code = str(payload.get("code") or "")
+                detail = payload.get("detail")
+                if not code and isinstance(detail, dict):
+                    code = str(detail.get("code") or "")
+            if code == "device_revoked":
+                device_id = str(device.get("id") or "")
+                # 只 pop 不掐连接：当前这条连接还要回 401，掐了客户端只看到断开；
+                # 其它连接在下一次撤销名单同步时被掐。
+                self.relay.devices.pop(device_id)
             return None
         return payload if isinstance(payload, dict) else None
 

@@ -28,6 +28,10 @@ class _FakeBackend(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     seen_origin: list[str] = []
     seen_host: list[str] = []
+    # 网关注册表互通的假后端状态：撤销名单 / 登记记录 / 管理撤销通知
+    revoked_relay_ids: set = set()
+    registered_relay_ids: list = []
+    gateway_revoked_ids: list = []
 
     def log_message(self, *args) -> None:
         pass
@@ -61,6 +65,9 @@ class _FakeBackend(BaseHTTPRequestHandler):
         if self.path.startswith("/docs"):
             self._json(200, {"openapi": "leaked"})
             return
+        if self.path == "/v1/cross-device/relay-revocations":
+            self._json(200, {"revoked_relay_device_ids": sorted(_FakeBackend.revoked_relay_ids)})
+            return
         self._json(200, {"ok": True})
 
     def do_POST(self) -> None:
@@ -80,6 +87,25 @@ class _FakeBackend(BaseHTTPRequestHandler):
             return
         if self.path == "/v1/auth/logout":
             self._json(200, {"revoked": True})
+            return
+        if self.path == "/v1/auth/device":
+            payload = json.loads(raw.decode("utf-8") or "{}")
+            if payload.get("device_id") in _FakeBackend.revoked_relay_ids:
+                # 与真网关结构化错误体同形：code 摊平顶层，detail 是文案
+                self._json(403, {"code": "device_revoked",
+                                 "message": "这台设备已被撤销",
+                                 "detail": "这台设备已被撤销"})
+                return
+            self._json(200, {"access_token": "token-device", "expires_in": 3600})
+            return
+        if self.path == "/v1/cross-device/relay-devices":
+            payload = json.loads(raw.decode("utf-8") or "{}")
+            _FakeBackend.registered_relay_ids.append(payload.get("relay_device_id"))
+            self._json(201, {"ok": True})
+            return
+        if self.path.startswith("/v1/cross-device/relay-devices/") and self.path.endswith("/revoke"):
+            _FakeBackend.gateway_revoked_ids.append(self.path.split("/")[4])
+            self._json(200, {"ok": True})
             return
         self._json(200, {"ok": True})
 
@@ -275,6 +301,85 @@ class LanRelayTests(unittest.TestCase):
         self.assertEqual(status, 403)
         self.assertIn("手机端不支持这项操作", raw.decode("utf-8"))
         self.assertEqual(_FakeBackend.seen_origin, [])
+
+    def _device_id_for_cookie(self, cookie: str) -> str:
+        return cookie.split("=", 1)[1].split(":", 1)[0]
+
+    def test_pair_registers_with_gateway(self) -> None:
+        _FakeBackend.registered_relay_ids.clear()
+        cookie = self._pair()
+        self.assertIn(self._device_id_for_cookie(cookie),
+                      _FakeBackend.registered_relay_ids)
+
+    def test_gateway_revocation_sync_pops_cookie(self) -> None:
+        """桌面在网关撤销设备后，中继同步名单 pop 设备，Cookie 立即失效。"""
+        cookie = self._pair()
+        device_id = self._device_id_for_cookie(cookie)
+        status, _, _ = self._request("GET", "/v1/health", cookie=cookie)
+        self.assertEqual(status, 200)
+        _FakeBackend.revoked_relay_ids.add(device_id)
+        try:
+            self.state._revoked_cache_at = 0  # 强制下一次请求同步
+            status, _, raw = self._request("GET", "/v1/health", cookie=cookie)
+            self.assertEqual(status, 401)
+            self.assertIn("未配对", raw.decode("utf-8"))
+            self.assertFalse(self.state.devices.has(device_id))
+        finally:
+            _FakeBackend.revoked_relay_ids.discard(device_id)
+            self.state._revoked_cache_at = 0
+
+    def test_mint_device_revoked_pops_cookie(self) -> None:
+        """名单同步还没赶上时，换令牌遇 device_revoked 也 pop 设备。"""
+        cookie = self._pair()
+        device_id = self._device_id_for_cookie(cookie)
+        _FakeBackend.revoked_relay_ids.add(device_id)
+        try:
+            # 冻结名单缓存为空，逼请求走换令牌路径
+            import time as _time
+            self.state._revoked_cache = set()
+            self.state._revoked_cache_at = _time.time()
+            status, _, raw = self._request("GET", "/v1/cross-device/version",
+                                           cookie=cookie)
+            self.assertEqual(status, 401)
+            self.assertIn("已被电脑端撤销", raw.decode("utf-8"))
+            self.assertFalse(self.state.devices.has(device_id))
+        finally:
+            _FakeBackend.revoked_relay_ids.discard(device_id)
+            self.state._revoked_cache_at = 0
+
+    def test_admin_revoke_notifies_gateway(self) -> None:
+        cookie = self._pair()
+        device_id = self._device_id_for_cookie(cookie)
+        _FakeBackend.gateway_revoked_ids.clear()
+        connection = http.client.HTTPConnection("127.0.0.1", self.admin.server_port, timeout=10)
+        connection.request(
+            "POST",
+            f"/devices/{device_id}/revoke",
+            headers={"Authorization": "Bearer test-token", "Content-Length": "0"},
+        )
+        response = connection.getresponse()
+        self.assertEqual(response.status, 200)
+        response.read()
+        connection.close()
+        self.assertIn(device_id, _FakeBackend.gateway_revoked_ids)
+
+    def test_device_store_preserves_foreign_keys(self) -> None:
+        """旧合并文件里的网关键（pairing_codes/devices）保存时不被抹掉。"""
+        import tempfile
+        handle = tempfile.NamedTemporaryFile(delete=False, suffix=".json")
+        handle.close()
+        path = Path(handle.name)
+        path.write_text(json.dumps({
+            "pairing_codes": [{"code_hash": "abc"}],
+            "devices": [{"device_id": "dev-1"}],
+        }), encoding="utf-8")
+        store = self.relay_module.DeviceStore(path)
+        record = store.add(name="手机", ip="192.168.1.2")
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(raw["pairing_codes"], [{"code_hash": "abc"}])
+        self.assertEqual(raw["devices"], [{"device_id": "dev-1"}])
+        self.assertIn(record["id"], raw)
+        path.unlink(missing_ok=True)
 
     def test_device_list_and_revoke(self) -> None:
         cookie = self._pair()

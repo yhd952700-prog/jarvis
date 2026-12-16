@@ -27,67 +27,42 @@
 * 认领配对码 / verify：本机回环或 relay 身份（手机只能经 relay 到达
   网关，relay 侧另有自己的配对与 Cookie；这里是网关侧注册表）；
 * 配对码与 device_secret 明文永不落盘（sha256 哈希），列表永不回哈希。
+
+relay 互通（本轮）
+------------------
+注册表存储在 ``device_registry``（``gateway_devices.json``，与 relay
+设备表 ``devices.json`` 分家——上一轮共用同一文件会被 relay 保存整表
+抹掉）。relay 配对后向网关登记（``POST /relay-devices``），换令牌
+（``/v1/auth/device``）自动登记并记录令牌 JTI；桌面撤销设备时吊销
+全部已发令牌，内嵌 relay 当场 pop 设备掐连接，独立 relay 同步
+``GET /relay-revocations`` 名单 pop 设备使 Cookie 失效，且已撤销
+设备在 ``/v1/auth/device`` 被拒绝再换令牌。relay 管理面撤销设备时
+经 ``POST /relay-devices/{id}/revoke`` 同步网关注册表。
 """
 from __future__ import annotations
 
 import hashlib
 import json
-import os
 import secrets
-import threading
 import time
-from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
+from . import device_registry
 from .account_context import (
     AccountContext,
     require_account_principal,
     require_write_account_principal,
 )
-from .device_sessions import relay_authorized, relay_dir
+from .device_sessions import device_principal, relay_authorized
 
 router = APIRouter(prefix="/v1/cross-device", tags=["cross-device"])
 
 PAIR_CODE_TTL_SECONDS = 300
 PAIR_CODE_MAX_ATTEMPTS = 5
-_STORE_FILE = "devices.json"
-_lock = threading.Lock()
-
-
-# ---------------------------------------------------------------- store
-def _store_path() -> Path:
-    return relay_dir() / _STORE_FILE
-
-
-def _load() -> Dict[str, Any]:
-    try:
-        data = json.loads(_store_path().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        data = {}
-    if not isinstance(data, dict):
-        data = {}
-    data.setdefault("pairing_codes", [])
-    data.setdefault("devices", [])
-    return data
-
-
-def _save(data: Dict[str, Any]) -> None:
-    path = _store_path()
-    tmp = path.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-    try:
-        os.chmod(tmp, 0o600)
-    except OSError:
-        pass
-    tmp.replace(path)
-
-
-def _hash(value: str) -> str:
-    return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
 def _local_or_relay(request: Request) -> bool:
@@ -109,16 +84,62 @@ def _require_local_or_relay(request: Request) -> None:
         )
 
 
-def _public_device(d: Dict[str, Any]) -> Dict[str, Any]:
-    return {
-        "device_id": d["device_id"],
-        "name": d.get("name") or "",
-        "principal": d.get("principal") or "",
-        "created_at": d.get("created_at"),
-        "last_seen_at": d.get("last_seen_at"),
-        "revoked": bool(d.get("revoked_at")),
-        "revoked_at": d.get("revoked_at"),
-    }
+def _require_relay(request: Request) -> None:
+    """relay 互通端点只认中继身份（回环 + relay.secret），手机直达不了。"""
+    if not relay_authorized(request):
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "code": "relay_only",
+                "message": "这个接口只供本机手机中继同步设备状态。",
+            },
+        )
+
+
+def _drop_inline_relay_device(relay_device_id: str) -> bool:
+    """内嵌 relay（lan_access 开关）运行时直接 pop 设备掐连接。
+
+    独立 relay 进程靠 relay-revocations 同步（数秒内）；这里返回是否
+    当场掐掉，如实回报，不假装 Cookie 已失效。
+    """
+    if not relay_device_id:
+        return False
+    try:
+        from . import lan_access
+
+        runtime = lan_access._state._current()
+        if runtime is None:
+            return False
+        relay_state = runtime.relay
+        record = relay_state.devices.pop(relay_device_id)
+        relay_state.close_device_connections(relay_device_id)
+        return record is not None
+    except Exception:  # noqa: BLE001 - 内嵌 relay 不可用时靠同步兜底
+        return False
+
+
+def _revoke_relay_stored_tokens(relay_device_id: str) -> int:
+    """吊销 relay 设备表里存的令牌（注册表 JTI 之外的存量令牌）。"""
+    if not relay_device_id:
+        return 0
+    tokens: List[str] = []
+    for entry in device_registry.relay_store_devices():
+        if entry["relay_device_id"] == relay_device_id:
+            tokens = entry["tokens"]
+            break
+    if not tokens:
+        return 0
+    revoked = 0
+    try:
+        from ..security.jwt_handler import get_jwt_handler
+
+        handler = get_jwt_handler()
+        for token in tokens:
+            if handler.revoke_token(token):
+                revoked += 1
+    except Exception:  # noqa: BLE001
+        pass
+    return revoked
 
 
 # ---------------------------------------------------------------- pairing
@@ -132,6 +153,11 @@ class DeviceVerify(BaseModel):
     device_secret: str = Field(min_length=8, max_length=256)
 
 
+class RelayDeviceRegister(BaseModel):
+    relay_device_id: str = Field(min_length=4, max_length=64)
+    device_name: str = Field(default="手机", max_length=64)
+
+
 @router.post("/pairing-codes", status_code=201)
 def create_pairing_code(
     request: Request,
@@ -141,22 +167,23 @@ def create_pairing_code(
     _require_local_or_relay(request)
     code = "".join(secrets.choice("0123456789") for _ in range(8))
     now = time.time()
-    with _lock:
-        data = _load()
+
+    def _create(data):
         # 同主体旧码作废：任一时刻至多一枚有效码，减小猜测面。
         data["pairing_codes"] = [
             c for c in data["pairing_codes"]
             if c.get("principal") != ctx.principal and c.get("expires_at", 0) > now
         ]
         data["pairing_codes"].append({
-            "code_hash": _hash(code),
+            "code_hash": device_registry.hash_value(code),
             "principal": ctx.principal,
             "created_at": now,
             "expires_at": now + PAIR_CODE_TTL_SECONDS,
             "attempts": 0,
             "used_at": None,
         })
-        _save(data)
+
+    device_registry.mutate(_create)
     return {
         "code": code,
         "expires_in": PAIR_CODE_TTL_SECONDS,
@@ -169,9 +196,10 @@ def claim_pairing_code(body: PairClaim, request: Request) -> Dict[str, Any]:
     """手机经 relay 用一次性码换设备身份；码用后即焚。"""
     _require_local_or_relay(request)
     now = time.time()
-    code_hash = _hash(body.code.strip())
-    with _lock:
-        data = _load()
+    code_hash = device_registry.hash_value(body.code.strip())
+    outcome: Dict[str, Any] = {}
+
+    def _claim(data):
         entry = next(
             (c for c in data["pairing_codes"]
              if secrets.compare_digest(str(c.get("code_hash") or ""), code_hash)),
@@ -187,12 +215,11 @@ def claim_pairing_code(body: PairClaim, request: Request) -> Dict[str, Any]:
                 if int(c.get("attempts") or 0) < PAIR_CODE_MAX_ATTEMPTS
                 and c.get("expires_at", 0) > now
             ]
-            _save(data)
-            raise HTTPException(403, detail={"code": "pairing_code_invalid",
-                                             "message": "配对码不正确或已失效，请在电脑上重新生成。"})
+            outcome["error"] = True
+            return
         if entry.get("used_at") or entry.get("expires_at", 0) <= now:
-            raise HTTPException(403, detail={"code": "pairing_code_invalid",
-                                             "message": "配对码不正确或已失效，请在电脑上重新生成。"})
+            outcome["error"] = True
+            return
         entry["used_at"] = now
         device_id = "dev-" + secrets.token_hex(8)
         device_secret = secrets.token_urlsafe(32)
@@ -200,19 +227,27 @@ def claim_pairing_code(body: PairClaim, request: Request) -> Dict[str, Any]:
             "device_id": device_id,
             "name": (body.device_name or "手机").strip()[:64] or "手机",
             "principal": entry["principal"],
-            "secret_hash": _hash(device_secret),
+            "source": "pairing-code",
+            "relay_device_id": None,
+            "secret_hash": device_registry.hash_value(device_secret),
             "created_at": now,
             "last_seen_at": now,
             "revoked_at": None,
+            "token_jtis": [],
         }
         data["devices"].append(device)
-        _save(data)
-    return {
-        "device_id": device_id,
-        "device_secret": device_secret,
-        "principal": device["principal"],
-        "name": device["name"],
-    }
+        outcome.update({
+            "device_id": device_id,
+            "device_secret": device_secret,
+            "principal": device["principal"],
+            "name": device["name"],
+        })
+
+    device_registry.mutate(_claim)
+    if outcome.get("error"):
+        raise HTTPException(403, detail={"code": "pairing_code_invalid",
+                                         "message": "配对码不正确或已失效，请在电脑上重新生成。"})
+    return outcome
 
 
 @router.post("/devices/verify")
@@ -220,26 +255,28 @@ def verify_device(body: DeviceVerify, request: Request) -> Dict[str, Any]:
     """已配对设备自证身份（relay 转发）；撤销后立即失败。"""
     _require_local_or_relay(request)
     now = time.time()
-    with _lock:
-        data = _load()
-        device = next(
-            (d for d in data["devices"] if d.get("device_id") == body.device_id),
-            None,
-        )
+    outcome: Dict[str, Any] = {}
+
+    def _verify(data):
+        device = device_registry.find_device(data, body.device_id)
         ok = bool(
             device
             and not device.get("revoked_at")
+            and device.get("secret_hash")
             and secrets.compare_digest(
-                str(device.get("secret_hash") or ""), _hash(body.device_secret)
+                str(device.get("secret_hash") or ""),
+                device_registry.hash_value(body.device_secret),
             )
         )
         if ok:
             device["last_seen_at"] = now
-            _save(data)
-    if not ok:
+            outcome["device"] = device_registry.public_device(device)
+
+    device_registry.mutate(_verify)
+    if "device" not in outcome:
         raise HTTPException(403, detail={"code": "device_not_authorized",
                                          "message": "这台设备未配对或已被撤销，请重新配对。"})
-    return {"ok": True, "device": _public_device(device)}
+    return {"ok": True, "device": outcome["device"]}
 
 
 @router.get("/devices")
@@ -247,12 +284,35 @@ def list_devices(
     request: Request,
     ctx: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
+    """已登记设备 + 存量 relay 设备（未登记也列出，可直接撤销建 tombstone）。"""
     _require_local_or_relay(request)
-    with _lock:
-        data = _load()
+    data = device_registry.load()
     mine = [d for d in data["devices"] if d.get("principal") == ctx.principal]
     mine.sort(key=lambda d: d.get("created_at") or 0)
-    return {"devices": [_public_device(d) for d in mine], "count": len(mine)}
+    devices = [device_registry.public_device(d) for d in mine]
+    # 未登记的存量 relay 设备归属是设备主体（开手机访问的人/根账号），
+    # 只对该主体列出，不让其它本地账号看到或撤销别人的手机。
+    if device_principal() != ctx.principal:
+        return {"devices": devices, "count": len(devices)}
+    known_relay_ids = {
+        str(d.get("relay_device_id")) for d in data["devices"] if d.get("relay_device_id")
+    }
+    for entry in device_registry.relay_store_devices():
+        if entry["relay_device_id"] in known_relay_ids:
+            continue
+        devices.append({
+            "device_id": entry["relay_device_id"],
+            "name": entry["name"],
+            "principal": ctx.principal,
+            "source": "relay",
+            "relay_device_id": entry["relay_device_id"],
+            "registered": False,
+            "created_at": entry["paired_at"],
+            "last_seen_at": entry["last_seen_at"],
+            "revoked": False,
+            "revoked_at": None,
+        })
+    return {"devices": devices, "count": len(devices)}
 
 
 @router.delete("/devices/{device_id}")
@@ -261,22 +321,130 @@ def revoke_device(
     request: Request,
     ctx: AccountContext = Depends(require_write_account_principal),
 ) -> Dict[str, Any]:
+    """撤销设备：标记 + 吊销已发令牌 + relay Cookie 失效（内嵌当场掐，
+    独立 relay 数秒内同步名单 pop；auth/device 拒绝再换令牌兜底）。"""
     _require_local_or_relay(request)
-    with _lock:
-        data = _load()
-        device = next(
-            (d for d in data["devices"]
-             if d.get("device_id") == device_id
-             and d.get("principal") == ctx.principal),
-            None,
+    outcome: Dict[str, Any] = {}
+
+    def _revoke(data):
+        device = device_registry.find_device(data, device_id)
+        if device is None or device.get("principal") != ctx.principal:
+            # 按 relay id 撤销：已登记在别人名下的设备不许跨主体撤销
+            # （register_relay_device 会返回既有记录，必须先挡）。
+            existing = device_registry.find_by_relay_id(data, device_id)
+            if existing is not None and existing.get("principal") != ctx.principal:
+                outcome["not_found"] = True
+                return
+            if existing is not None:
+                device = existing
+            else:
+                # 存量 relay 设备未登记：归属设备主体，只有该主体能建
+                # tombstone 撤销，防它再换令牌。
+                if device_principal() != ctx.principal:
+                    outcome["not_found"] = True
+                    return
+                relay_entry = next(
+                    (e for e in device_registry.relay_store_devices()
+                     if e["relay_device_id"] == device_id),
+                    None,
+                )
+                if relay_entry is None:
+                    outcome["not_found"] = True
+                    return
+                device = device_registry.register_relay_device(
+                    data,
+                    relay_device_id=device_id,
+                    name=relay_entry["name"],
+                    principal=ctx.principal,
+                )
+        outcome["revoked_jtis"] = device_registry.revoke_device_record(device)
+        outcome["device"] = device_registry.public_device(device)
+        outcome["relay_device_id"] = device.get("relay_device_id") or ""
+
+    device_registry.mutate(_revoke)
+    if outcome.get("not_found"):
+        raise HTTPException(404, detail={"code": "device_not_found",
+                                         "message": "找不到这台设备。"})
+    relay_id = str(outcome.get("relay_device_id") or "")
+    stored_revoked = _revoke_relay_stored_tokens(relay_id)
+    cookie_dropped = _drop_inline_relay_device(relay_id)
+    return {
+        "ok": True,
+        "device": outcome["device"],
+        "revoked_token_jtis": outcome.get("revoked_jtis", 0),
+        "revoked_relay_tokens": stored_revoked,
+        # 内嵌 relay 当场掐掉为 True；独立 relay 靠撤销名单同步，
+        # 数秒内 pop 设备使 Cookie 失效，这里如实不冒充已掐。
+        "relay_cookie_dropped": cookie_dropped,
+    }
+
+
+# ---------------------------------------------------------------- relay 互通
+@router.post("/relay-devices", status_code=201)
+def register_relay_device(body: RelayDeviceRegister, request: Request) -> Dict[str, Any]:
+    """relay 配对成功后登记设备（relay 身份专属）；已撤销不复活。"""
+    _require_relay(request)
+    principal = device_principal()
+    if not principal:
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "no_principal",
+                    "message": "这台电脑还没有可登录的账号，设备未登记。"},
         )
+    outcome: Dict[str, Any] = {}
+
+    def _register(data):
+        device = device_registry.register_relay_device(
+            data,
+            relay_device_id=body.relay_device_id,
+            name=body.device_name,
+            principal=principal,
+        )
+        outcome["device"] = device_registry.public_device(device)
+
+    device_registry.mutate(_register)
+    return {"ok": True, "device": outcome["device"]}
+
+
+@router.post("/relay-devices/{relay_device_id}/revoke")
+def revoke_relay_device(relay_device_id: str, request: Request) -> Dict[str, Any]:
+    """relay 管理面撤销设备时同步网关注册表（标记 + 吊销 JTI）。"""
+    _require_relay(request)
+    outcome: Dict[str, Any] = {}
+
+    def _revoke(data):
+        device = device_registry.find_by_relay_id(data, relay_device_id)
         if device is None:
-            raise HTTPException(404, detail={"code": "device_not_found",
-                                             "message": "找不到这台设备。"})
-        if not device.get("revoked_at"):
-            device["revoked_at"] = time.time()
-            _save(data)
-    return {"ok": True, "device": _public_device(device)}
+            principal = device_principal()
+            if not principal:
+                outcome["not_found"] = True
+                return
+            device = device_registry.register_relay_device(
+                data,
+                relay_device_id=relay_device_id,
+                name="手机",
+                principal=principal,
+            )
+        outcome["revoked_jtis"] = device_registry.revoke_device_record(device)
+        outcome["device"] = device_registry.public_device(device)
+
+    device_registry.mutate(_revoke)
+    if outcome.get("not_found"):
+        raise HTTPException(404, detail={"code": "device_not_found",
+                                         "message": "找不到这台设备。"})
+    return {
+        "ok": True,
+        "device": outcome["device"],
+        "revoked_token_jtis": outcome.get("revoked_jtis", 0),
+    }
+
+
+@router.get("/relay-revocations")
+def relay_revocations(request: Request) -> Dict[str, Any]:
+    """relay 同步撤销名单：名单里的 relay 设备应立即 pop，Cookie 失效。"""
+    _require_relay(request)
+    data = device_registry.load()
+    return {"revoked_relay_device_ids": device_registry.revoked_relay_ids(data)}
 
 
 # ---------------------------------------------------------------- snapshot

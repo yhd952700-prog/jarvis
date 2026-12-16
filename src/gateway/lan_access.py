@@ -334,6 +334,8 @@ class _Runtime:
                 raise HTTPException(status_code=404, detail="设备不存在（可能已经被移除）。")
             module = _load_relay()
             module._revoke_tokens(relay_state, record)
+            # 同步网关设备注册表：设置页设备列表标记已撤销、JTI 吊销。
+            relay_state.notify_gateway_revoked(device_id)
             relay_state.close_device_connections(device_id)
             return {"revoked": 1, "id": device_id}
 
@@ -346,6 +348,7 @@ class _Runtime:
             module = _load_relay()
             for record in records:
                 module._revoke_tokens(relay_state, record)
+                relay_state.notify_gateway_revoked(str(record.get("id") or ""))
             relay_state.close_all_connections()
             relay_state.rotate_pair_code()
             relay_state.pair_guard.reset()

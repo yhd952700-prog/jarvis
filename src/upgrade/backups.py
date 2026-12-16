@@ -79,6 +79,9 @@ _PROTECTED_BASENAME_PREFIXES = (
     # 10 个会话令牌，持有者可以冒充该手机连上本机 relay。同机恢复时磁盘上
     # 那份才是有效的，跨机恢复带过去也没有意义。
     "devices.json",
+    # 网关设备注册表（配对码/设备 secret 哈希 + 已发令牌 JTI 索引）：
+    # 与 devices.json 同理不进备份，恢复旧注册表等于复活已撤销设备。
+    "gateway_devices.json",
     # relay 的进程状态（admin/lan 端口、backend 地址、pid、lan_urls）：不含
     # 令牌，但整体属于运行期状态，恢复过来就是错的（端口/pid 是另一台机器
     # 的）。与 admin.token 同目录，一起挡掉，让 ``mobile_access/`` 整个目录
@@ -110,6 +113,7 @@ _PROTECTED_BACKUP_NAMES = frozenset(
         "master.key",
         "admin.token",
         "devices.json",
+        "gateway_devices.json",
         "relay.json",
         # TOTP 双重验证材料（2026-11-15）：密钥密文与 AES-GCM 钥匙文件。
         # 备份不带 Key 的规矩同样适用：丢了它们顶多重新开启双重验证，
@@ -154,6 +158,7 @@ _SECRET_BASENAME_PREFIXES = (
     "master.key",
     "admin.token",
     "devices.json",
+    "gateway_devices.json",
     "relay.json",
 )
 
