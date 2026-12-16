@@ -1314,7 +1314,7 @@ function openCreate(prefill){editing=null;const t=(prefill||"").trim();const[rol
   ?{companyId:"",desc:"管所有空间，向 Hughes 汇报",name:"JARVIS",nameAuto:false,role:"JARVIS",dept:"管理层",parentAgentId:null,model:"继承全局默认",backupModel:"继承全局默认",memoryScope:"private",providerId:"",skills:"全部可用",toolPerm:"全部开放（当前环境实际支持的权限；保留边界仍需确认）",permProfile:"全部开放（权限范围；保留边界审批不变）",approval:APPROVAL_OPEN,perm:APPROVAL_OPEN,avManual:true}
   :{companyId:state.curCompanyId||"",desc:t,name:suggestName(),nameAuto:true,role,dept,parentAgentId:JARVIS_ID,model:"继承全局默认",backupModel:"继承全局默认",memoryScope:"private",providerId:"",skills:"全部可用",toolPerm:"安全默认（只读与拟稿优先）",permProfile:"安全默认",approval:"付款 / 购买 / 合同 / 支出 / API Key 始终需 Hughes 确认",perm:"重要动作先经你批准",avManual:false};
  draft.advancedConfig=defaultAdvCfg();
- if(first){draft.advancedConfig.identity={position:"JARVIS",collaboration_role:"chief",is_chief:true};
+ if(first){draft.advancedConfig.identity={position:"管所有空间，向 Hughes 汇报",collaboration_role:"chief",is_chief:true};
   draft.advancedConfig.security.permission_profile="all_open";
   draft.advancedConfig.security.approval_policy="auto_all"}
  draft.avatar_id=first?"jarvis-family-00":recommendAvatar(role,t);draft.custom_avatar=null;draft.avRecommended=draft.avatar_id;
@@ -1534,7 +1534,7 @@ function refreshLeadOption(){const sel=document.getElementById("fCollabRole");if
  if(boss){if(sel.value==="chief"||sel.value==="lead"){boss.value=JARVIS_ID;boss.disabled=true}
   else{boss.disabled=false;if(lead&&(!boss.value||boss.value===JARVIS_ID))boss.value=lead.id}}
  const roleIn=document.getElementById("fRole"),compIn=document.getElementById("fCompany");
- if(sel.value==="chief"){if(roleIn){roleIn.value="JARVIS";roleIn.disabled=true}if(compIn){compIn.value="";compIn.disabled=true}}
+ if(sel.value==="chief"){const posIn=document.getElementById("fPosition");if(posIn&&(!posIn.value.trim()||posIn.value.trim()==="JARVIS"))posIn.value="管所有空间，向 Hughes 汇报";if(roleIn){roleIn.value="JARVIS";roleIn.disabled=true}if(compIn){compIn.value="";compIn.disabled=true}}
  else{if(roleIn)roleIn.disabled=false;if(compIn)compIn.disabled=false}
  if(compIn){const emptyOpt=compIn.querySelector('option[value=""]');if(emptyOpt)emptyOpt.textContent=sel.value==="chief"?"全部空间":"未归属空间"}
  const hint=document.getElementById("leadHint");if(!hint)return;

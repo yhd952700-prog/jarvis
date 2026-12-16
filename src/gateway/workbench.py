@@ -353,8 +353,9 @@ def _demote_other_leads(context, bot) -> list:
             cfg = copy.deepcopy(other.get("advanced_config") or {})
             cfg.setdefault("identity", {})["collaboration_role"] = "lead"
             cfg["identity"]["is_chief"] = False
-            if str(cfg["identity"].get("position") or "") == "JARVIS":
-                cfg["identity"]["position"] = "空间主管"
+            if str(cfg["identity"].get("position") or "") in (
+                    "JARVIS", "管所有空间，向 Hughes 汇报"):
+                cfg["identity"]["position"] = "管本空间，向 JARVIS 汇报"
             store.update_bot(_principals(context), other["id"],
                              {"advanced_config": cfg})
             demoted.append(str(other.get("name") or other.get("id") or "")
@@ -382,7 +383,9 @@ def _default_first_lead(context, fields) -> None:
     if isinstance(ident, dict) and str(ident.get("collaboration_role") or "").strip():
         if str(ident.get("collaboration_role")) == "chief":
             cfg = copy.deepcopy(cfg)
-            cfg.setdefault("identity", {})["position"] = "JARVIS"
+            if str(cfg.setdefault("identity", {}).get("position") or "") in (
+                    "", "JARVIS"):
+                cfg["identity"]["position"] = "管所有空间，向 Hughes 汇报"
             cfg["identity"]["is_chief"] = True
             fields["advanced_config"] = cfg
             fields["parent_agent_id"] = None
@@ -398,7 +401,8 @@ def _default_first_lead(context, fields) -> None:
     cfg.setdefault("identity", {})["collaboration_role"] = "chief" if chief else "lead"
     cfg["identity"]["is_chief"] = chief
     if chief:
-        cfg["identity"]["position"] = "JARVIS"
+        if str(cfg["identity"].get("position") or "") in ("", "JARVIS"):
+            cfg["identity"]["position"] = "管所有空间，向 Hughes 汇报"
         fields["parent_agent_id"] = None
     fields["advanced_config"] = cfg
 

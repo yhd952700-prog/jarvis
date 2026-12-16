@@ -186,14 +186,14 @@ def test_first_default_chief_and_promotion_demotes_previous(client):
     a = r.json()["bot"]
     assert a["advanced_config"]["identity"]["collaboration_role"] == "chief"
     assert a["advanced_config"]["identity"]["is_chief"] is True
-    assert a["advanced_config"]["identity"]["position"] == "JARVIS"
+    assert a["advanced_config"]["identity"]["position"] == "管所有空间，向 Hughes 汇报"
     # 乙升 JARVIS -> 甲自动降空间主管
     r = client.post("/v1/workbench/bots", headers=h, json={
         "name": "乙",
         "advanced_config": {"identity": {"collaboration_role": "chief"}}})
     assert r.status_code == 201, r.text
     b = r.json()["bot"]
-    assert b["advanced_config"]["identity"]["position"] == "JARVIS"
+    assert b["advanced_config"]["identity"]["position"] == "管所有空间，向 Hughes 汇报"
     assert any("原 JARVIS 降空间主管" in x for x in r.json()["demoted_leads"])
     r = client.get(f"/v1/workbench/bots/{a['id']}", headers=h)
     ident = r.json()["bot"]["advanced_config"]["identity"]
