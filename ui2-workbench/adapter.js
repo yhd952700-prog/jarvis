@@ -1226,6 +1226,7 @@
     archiveEmployee: archiveEmployee,
     restoreEmployee: restoreEmployee,
     loadUsage: loadUsage,
+    loadConnections: function(){return request("/v1/connection-center")},
     loadHistory: loadHistory,
     chatStream: chatStream,
     uploadFile: uploadFile,

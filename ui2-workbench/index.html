@@ -423,6 +423,11 @@ body.dark{--paper:#1c1913;--panel:#262219;--raised:#2e2a1f;--surface-selected:#3
 .set-row{display:flex;align-items:center;gap:var(--sp-3);padding:10px 0;border-bottom:1px solid var(--line)}.set-row:last-child{border-bottom:0}.set-row .tx{flex:1}.set-row small{display:block;color:var(--ink2);font-size:var(--fs-12);margin-top:2px}
 .set-tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:var(--sp-4);max-width:980px}.set-tab{border:1px solid var(--line);background:var(--panel);color:var(--ink2);border-radius:var(--rd-pill);padding:8px 16px;font-size:var(--fs-13);cursor:pointer}.set-tab.on{background:var(--surface-selected);color:var(--amber);border-color:var(--amber);font-weight:650}.phone .set-tab{min-height:44px;padding:10px 16px}.vault-badge{font-size:var(--fs-12);border:1px solid var(--line);border-radius:var(--rd-pill);padding:3px 10px;color:var(--ink2);white-space:nowrap}.vault-badge.ok{color:#2e7d4f;border-color:#2e7d4f}
 .set-sel{border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:var(--rd-pill);padding:7px 12px;font-size:var(--fs-13);max-width:190px}.phone .set-sel{min-height:44px}.set-kbd{border:1px solid var(--line);border-bottom-width:2px;border-radius:6px;padding:1px 7px;font-size:var(--fs-12);background:var(--surface-chip);color:var(--ink2)}body.no-anim *,body.no-anim *::before,body.no-anim *::after{animation:none!important;transition:none!important}.point-bar{position:fixed;left:50%;top:18px;transform:translateX(-50%);z-index:999;background:var(--ink);color:var(--on-ink);border-radius:99px;padding:10px 18px;font-size:var(--fs-13);box-shadow:0 8px 28px rgba(0,0,0,.25);display:flex;gap:12px;align-items:center}.point-bar button{background:transparent;border:0;color:inherit;cursor:pointer;font-size:15px}
+.apps-btn{width:40px;height:40px;flex:none;border:1px solid var(--line);border-radius:99px;background:var(--panel);color:var(--ink2);display:grid;place-items:center;cursor:pointer}.apps-btn:hover{color:var(--ink);background:var(--paper)}.apps-btn svg{width:19px;height:19px}.side-brand-wrap{display:flex;align-items:center}.app.roster-off .apps-btn{display:none}
+.app-cats{display:flex;gap:6px;flex-wrap:wrap;margin:14px 0}.app-cat{border:1px solid var(--line);background:var(--panel);color:var(--ink2);border-radius:99px;padding:7px 14px;font-size:var(--fs-13);cursor:pointer}.app-cat.on{background:var(--ink);color:var(--on-ink,#fff);font-weight:650}.phone .app-cat{min-height:44px}
+.app-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;max-width:980px}.phone .app-grid{grid-template-columns:1fr}
+.app-card{display:flex;gap:12px;align-items:center;border:1px solid var(--line);border-radius:16px;padding:14px;background:var(--panel)}.app-ico{width:42px;height:42px;flex:none;border-radius:12px;display:grid;place-items:center;font-weight:800;color:#fff;font-size:17px}.app-card .tx{flex:1;min-width:0}.app-card small{display:block;color:var(--ink2);font-size:var(--fs-12);margin-top:2px}
+.app-search{width:100%;max-width:980px;border:1px solid var(--line);border-radius:99px;padding:11px 18px;background:var(--panel);color:var(--ink);font-size:var(--fs-14)}
 </style></head><body>
 <div id="liveBanner" role="status"><span class="dot2"></span><span id="liveBannerText"></span><button id="liveRetry" style="display:none" onclick="liveBoot()">重试连接</button></div>
 <div class="app">
@@ -431,7 +436,7 @@ body.dark{--paper:#1c1913;--panel:#262219;--raised:#2e2a1f;--surface-selected:#3
     <div class="searchwrap" id="deskSearchWrap"><label class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="q" placeholder="搜索员工"></label></div>
     <div class="roster" id="roster"></div>
     <button class="roster-edge" onclick="toggleRoster()" aria-label="折叠或展开员工列表" title="折叠员工列表"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="m14 6-6 6 6 6"/></svg></button>
-    <div class="side-acct side-brand-wrap"><button class="side-brand" id="menuBtn" onclick="toggleMenu()" aria-label="打开菜单" aria-haspopup="true" title="菜单"><img data-egg alt="JARVIS 吉祥物"><span class="sb-tx"><b>JARVIS</b><small>AI 员工工作台</small></span></button></div>
+    <div class="side-acct side-brand-wrap"><button class="side-brand" id="menuBtn" onclick="toggleMenu()" aria-label="打开菜单" aria-haspopup="true" title="菜单"><img data-egg alt="JARVIS 吉祥物"><span class="sb-tx"><b>JARVIS</b><small>AI 员工工作台</small></span></button><button class="apps-btn" onclick="show('apps')" aria-label="连接应用" title="连接应用"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><path d="M17.5 14v7M14 17.5h7"/></svg></button></div>
   </aside>
 
   <main class="view on" id="view-chat">
@@ -450,6 +455,7 @@ body.dark{--paper:#1c1913;--panel:#262219;--raised:#2e2a1f;--surface-selected:#3
   <main class="view" id="view-space"><div class="page"><h2 id="spaceTitle">空间</h2><p class="sub" id="spaceSub">当前空间舞台：JARVIS 与本空间员工，状态由后端实时事件驱动。点吉祥物进独立聊天。</p><div id="spaceWrap"></div></div></main>
   <main class="view" id="view-usage"><div class="page"><h2>用量与预算</h2><p class="sub">真实消耗只来自已连接模型的工作记录。</p><div id="usageWrap"></div></div></main>
   <main class="view" id="view-settings"><div class="page"><h2>设置</h2><p class="sub">全局设置。员工级模型、权限与审批在员工高级设置里。</p><div id="settingsWrap"></div></div></main>
+  <main class="view" id="view-apps"><div class="page"><h2>连接应用</h2><p class="sub">员工能用哪些应用在权限里管。连接状态以真实后端为准，未接通明示，不摆假连接。</p><div id="appsWrap"></div></div></main>
   <main class="view" id="view-models"><div class="page"><h2>连接模型</h2><p class="sub" id="modelsSub">Model Hub 原型面板（D 线规格）：可添加任意供应商与 Endpoint。当前为原型模拟——不发真实请求、不保存 API Key，测试结果不代表已连接；正式版由后端加密保存凭证并真实测试。</p>
     <div class="mh" id="models"></div></div></main>
 </div>
@@ -466,7 +472,7 @@ body.dark{--paper:#1c1913;--panel:#262219;--raised:#2e2a1f;--surface-selected:#3
     <div class="ph-company"><select id="phCompanySel" aria-label="当前空间" onchange="switchCompany(this.value)"></select><button class="chip" onclick="openCreateCompany()">＋ 建空间</button><button class="bar-search" id="phSearchBtn" onclick="toggleSearch('ph')" aria-label="搜索员工"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button></div>
     <div class="searchwrap ph-searchwrap" id="phSearchWrap"><label class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="phQ" placeholder="搜索员工"></label></div>
     <div class="ph-list" id="phList"></div>
-    <div class="side-acct side-brand-wrap"><button class="side-brand" id="phBrandBtn" onclick="toggleDrawer(true)" aria-label="打开菜单" aria-haspopup="true" title="菜单"><img data-egg alt="JARVIS 吉祥物"><span class="sb-tx"><b>JARVIS</b><small>AI 员工工作台</small></span></button></div>
+    <div class="side-acct side-brand-wrap"><button class="side-brand" id="phBrandBtn" onclick="toggleDrawer(true)" aria-label="打开菜单" aria-haspopup="true" title="菜单"><img data-egg alt="JARVIS 吉祥物"><span class="sb-tx"><b>JARVIS</b><small>AI 员工工作台</small></span></button><button class="apps-btn" onclick="phShow('apps')" aria-label="连接应用" title="连接应用"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><path d="M17.5 14v7M14 17.5h7"/></svg></button></div>
   </section>
   <section class="ph-view" id="ph-detail">
     <div class="ph-chat-top"><button class="ph-back" onclick="phShow('chat')" aria-label="返回">‹</button>
@@ -482,6 +488,7 @@ body.dark{--paper:#1c1913;--panel:#262219;--raised:#2e2a1f;--surface-selected:#3
   <section class="ph-view" id="ph-space"><div class="ph-page-h"><button class="iconbtn" onclick="toggleDrawer(true)" aria-label="打开菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><h2>空间</h2></div><div class="ph-page"><div id="phSpaceWrap"></div></div></section>
   <section class="ph-view" id="ph-usage"><div class="ph-page-h"><button class="iconbtn" onclick="toggleDrawer(true)" aria-label="打开菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><h2>用量与预算</h2></div><div class="ph-page"><p class="sub">还没有真实用量数据——连接模型后显示真实消耗。</p><div id="phUsage"></div></div></section>
   <section class="ph-view" id="ph-settings"><div class="ph-page-h"><button class="iconbtn" onclick="toggleDrawer(true)" aria-label="打开菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><h2>设置</h2></div><div class="ph-page"><div id="phSettings"></div></div></section>
+  <section class="ph-view" id="ph-apps"><div class="ph-page-h"><button class="iconbtn" onclick="toggleDrawer(true)" aria-label="打开菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><h2>连接应用</h2></div><div class="ph-page"><div id="phApps"></div></div></section>
   <section class="ph-view" id="ph-models"><div class="ph-page-h"><button class="iconbtn" onclick="toggleDrawer(true)" aria-label="打开菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><h2>连接模型</h2></div><div class="ph-page"><p class="sub" id="phModelsSub">Model Hub 原型模拟：不发真实请求、不保存 API Key。</p><div class="mh" id="phModels"></div></div></section>
   <div class="ph-scrim" id="phScrim" onclick="toggleDrawer(false)"></div>
   <aside class="ph-drawer" id="phDrawer" inert aria-hidden="true">
@@ -806,7 +813,7 @@ function renderAll(){
  saveSoon();
 }
 function phShow(v){phView=v;toggleDrawer(false);document.querySelectorAll(".ph-view").forEach(x=>x.classList.toggle("on",x.id==="ph-"+v||(v==="chat"&&x.id==="ph-chat")));
- navHTML($("#phNav"),true);renderPhone();if(v==="usage"&&LIVE)liveLoadUsage();if(v==="models"){renderModels();if(LIVE)liveLoadModelHub()}if(v==="space"){renderSpace();liveLoadSpaceData()}if(v==="settings"){renderSettings();if(LIVE)liveLoadModelHub()}}
+ navHTML($("#phNav"),true);renderPhone();if(v==="usage"&&LIVE)liveLoadUsage();if(v==="models"){renderModels();if(LIVE)liveLoadModelHub()}if(v==="space"){renderSpace();liveLoadSpaceData()}if(v==="settings"){renderSettings();if(LIVE)liveLoadModelHub()}if(v==="apps"){renderApps();if(LIVE)liveLoadApps()}}
 function renderPhone(){const n=visibleEmployees().length;_sec(renderSpace);
  $("#phUsage").innerHTML=usageHTML(true);
  if(typeof phView!=="undefined"&&phView==="models")renderModels();
@@ -1034,6 +1041,34 @@ function settingsHTML(mobile){const gd=(typeof liveMH!=="undefined"&&liveMH.glob
  else if(setTab==="perm")body=permHTML(mobile,sw);
  else body=vaultHTML(mobile);
  return `<div class="set-tabs" role="tablist">${tabs}</div><div class="cards" style="grid-template-columns:1fr">${body}</div>`}
+
+/* 连接应用:应用商店式分类/搜索/推荐/已连接计数;live读后端连接中心,原型明示未连接 */
+const APP_CATS=["全部","效率","通信","开发者工具","密码管理器","设计与媒体","数据与分析","销售","财务","研究"];
+const APPS=[
+["gmail","Gmail","效率","搜索、阅读和发送邮件","#ea4335",1],["drive","Google Drive","效率","搜索、读取、创建和分享文件","#34a853",1],
+["calendar","Google Calendar","效率","搜索日程和安排会议","#4285f4",1],["notion","Notion","效率","搜索页面和数据库","#111111",1],
+["whatsapp","WhatsApp","通信","收发消息与客户沟通","#25d366",1],["slack","Slack","通信","频道消息与协作","#611f69",1],
+["telegram","Telegram","通信","Bot 消息通道","#229ed9",0],["github","GitHub","开发者工具","仓库、Issue 与 PR","#24292e",1],
+["gitlab","GitLab","开发者工具","仓库与 CI","#fc6d26",0],["onepassword","1Password","密码管理器","登录信息保险库","#1a8cff",0],
+["figma","Figma","设计与媒体","设计文件与评论","#a259ff",0],["youtube","YouTube","设计与媒体","视频搜索与发布","#ff0000",0],
+["sheets","Google Sheets","数据与分析","表格读写与分析","#0f9d58",0],["stripe","Stripe","财务","客户、付款与发票","#635bff",0],
+["shopify","Shopify","销售","店铺、商品与订单","#96bf48",0],["wordpress","WordPress","销售","网站内容与发布","#21759b",0]];
+let appCat="全部",appQ="",liveApps={loaded:false,map:{},error:""};
+function appStatus(a){if(LIVE&&liveApps.loaded){const c=liveApps.map[a[0]];if(c&&(c.status==="connected"||c.connected))return["已连接",1];return["未连接",0]}return LIVE?["读取中…",0]:["未连接 · 原型",0]}
+function appsHTML(){const conn=APPS.filter(a=>appStatus(a)[1]).length;
+ const list=APPS.filter(a=>(appCat==="全部"||a[2]===appCat)&&(!appQ||(a[1]+a[3]).toLowerCase().includes(appQ)));
+ const card=a=>{const st=appStatus(a);return `<div class="app-card"><span class="app-ico" style="background:${a[4]}">${esc(a[1][0])}</span><div class="tx"><b>${esc(a[1])}</b><small>${esc(a[3])}</small></div><span class="vault-badge ${st[1]?"ok":""}">${st[0]}</span><button class="chip" onclick="toast('${st[1]?"已连接，在权限里管理员工可用范围":"未接通：正式版走官方授权连接，不摆假连接"}')">${st[1]?"管理":"连接"}</button></div>`};
+ const rec=list.filter(a=>a[5]),rest=list.filter(a=>!a[5]);
+ return `<div class="set-row" style="max-width:980px"><div class="tx"><b>已连接 ${conn} 个</b><small>${LIVE?(liveApps.error?"后端连接中心读取失败："+esc(liveApps.error):"状态来自后端连接中心"):"原型模式未连接真实账号"}</small></div></div>
+ <input class="app-search" placeholder="在应用和技能中搜索" value="${esc(appQ)}" oninput="appQ=this.value.toLowerCase();renderApps(true)">
+ <div class="app-cats">${APP_CATS.map(c=>`<button class="app-cat ${c===appCat?"on":""}" onclick="appCat='${c}';renderApps()">${c}</button>`).join("")}</div>
+ ${rec.length?`<div class="k" style="margin:10px 0">为你推荐</div><div class="app-grid">${rec.map(card).join("")}</div>`:""}
+ ${rest.length?`<div class="k" style="margin:16px 0 10px">${appCat==="全部"?"全部应用":esc(appCat)}</div><div class="app-grid">${rest.map(card).join("")}</div>`:""}
+ ${!list.length?`<p class="sub">没有匹配的应用</p>`:""}`}
+function renderApps(keepFocus){const h=appsHTML();const w=$("#appsWrap");if(w)w.innerHTML=h;const m=$("#phApps");if(m)m.innerHTML=h;
+ if(keepFocus){const inp=document.querySelector(document.body.classList.contains("mobile")?"#phApps .app-search":"#appsWrap .app-search");if(inp){inp.focus();inp.setSelectionRange(inp.value.length,inp.value.length)}}}
+async function liveLoadApps(){if(!LIVE||liveApps.loaded)return;try{const d=await JarvisAdapter.loadConnections();(d.connections||[]).forEach(c=>{liveApps.map[String(c.service_id||c.id||"").toLowerCase()]=c});liveApps.loaded=true}catch(e){liveApps.error=JarvisAdapter.errorText(e);liveApps.loaded=true}renderApps()}
+
 function renderSettings(){const w=$("#settingsWrap");if(w)w.innerHTML=settingsHTML(false);const m=$("#phSettings");if(m)m.innerHTML=settingsHTML(true)}
 applyTheme();
 const NAV=[["org","组织架构",'<circle cx="12" cy="5" r="2.6"/><circle cx="5" cy="19" r="2.6"/><circle cx="19" cy="19" r="2.6"/><path d="M12 8v4m0 0-6 4m6-4 6 4"/>'],
@@ -1068,7 +1103,7 @@ async function liveLoadUsage(force){if(!LIVE||liveUsage.loading||(liveUsage.load
  catch(e){liveUsage.error=JarvisAdapter.errorText(e)}
  liveUsage.loading=false;renderUsage();renderPhone()}
 function now(){const d=new Date();return String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0")}
-function show(v){view=v;toggleMenu(false);document.querySelectorAll(".view").forEach(x=>x.classList.toggle("on",x.id==="view-"+v));navHTML($("#nav"));navHTML($("#phNav"),true);if(v==="chat")renderAll();if(v==="org")renderOrg();if(v==="usage"){renderUsage();if(LIVE)liveLoadUsage()}if(v==="models"){renderModels();if(LIVE)liveLoadModelHub()}if(v==="space"){renderSpace();liveLoadSpaceData()}if(v==="settings"){renderSettings();if(LIVE)liveLoadModelHub()}} /* F1桌面模型面板渲染 + F4删重复sendCore块 */
+function show(v){view=v;toggleMenu(false);document.querySelectorAll(".view").forEach(x=>x.classList.toggle("on",x.id==="view-"+v));navHTML($("#nav"));navHTML($("#phNav"),true);if(v==="chat")renderAll();if(v==="org")renderOrg();if(v==="usage"){renderUsage();if(LIVE)liveLoadUsage()}if(v==="models"){renderModels();if(LIVE)liveLoadModelHub()}if(v==="space"){renderSpace();liveLoadSpaceData()}if(v==="settings"){renderSettings();if(LIVE)liveLoadModelHub()}if(v==="apps"){renderApps();if(LIVE)liveLoadApps()}} /* F1桌面模型面板渲染 + F4删重复sendCore块 */
 /* D 线 Model Hub 连接面板并入 UI8（原型模拟档）：
    连接状态机对齐 D 线规格 not_connected→testing→connected/failed（+disabled），
    但原型绝不置 connected：形状校验通过只置 simulated_prototype 并明示未真实连接。
