@@ -144,6 +144,11 @@ def _device_principal() -> Optional[str]:
     return _root_principal()
 
 
+def device_principal() -> Optional[str]:
+    """手机设备令牌的签发主体（供 cross_device relay 登记共用同一口径）。"""
+    return _device_principal()
+
+
 def _root_principal() -> Optional[str]:
     """本机最高权限账号；没有账号树时返回 ``None``（不猜、不降级）。"""
     try:
@@ -202,7 +207,13 @@ class DeviceLoginRequest(BaseModel):
 
 @router.post("/auth/device", response_model=Dict)
 def auth_device(req: DeviceLoginRequest, request: Request) -> Dict:
-    """用设备身份换一张令牌：只接受局域网中继的回环请求。"""
+    """用设备身份换一张令牌：只接受局域网中继的回环请求。
+
+    与网关设备注册表互通（device_registry）：已撤销的 relay 设备
+    在这里被拒绝再换令牌（relay Cookie 单独不再够用）；未登记的
+    设备自动登记进注册表，桌面设置页能看到、能撤销；签发的令牌
+    JTI 记到设备名下，撤销时逐个吊销。
+    """
     if not relay_authorized(request):
         raise HTTPException(
             status_code=403,
@@ -216,6 +227,55 @@ def auth_device(req: DeviceLoginRequest, request: Request) -> Dict:
             status_code=409,
             detail="这台电脑还没有可登录的账号，先在电脑上完成账号设置再开启手机访问。",
         )
+
+    from . import device_registry
+
+    def _check_and_register(data):
+        device = device_registry.register_relay_device(
+            data,
+            relay_device_id=req.device_id,
+            name=req.device_name,
+            principal=principal,
+        )
+        return device["device_id"], bool(device.get("revoked_at"))
+
+    registry_device_id, revoked = device_registry.mutate(_check_and_register)
+    if revoked:
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "code": "device_revoked",
+                "message": "这台设备已被撤销，请在电脑上重新配对。",
+            },
+        )
     payload = issue_token_for(principal, "mobile")
+
+    def _record(data):
+        device = device_registry.find_device(data, registry_device_id)
+        if device is not None and not device.get("revoked_at"):
+            device_registry.record_token_jtis(
+                data,
+                device,
+                access_jti=str(payload.get("access_jti") or ""),
+                refresh_jti=str(payload.get("refresh_jti") or ""),
+            )
+            return False
+        # 竞态：签发与记录之间桌面刚撤销了这台设备——这对令牌还没记到
+        # 设备名下，撤销那侧吊销不到，这里当场吊销，不让它活着出去。
+        return True
+
+    if device_registry.mutate(_record):
+        device_registry.revoke_token_jtis(
+            str(payload.get("access_jti") or ""),
+            str(payload.get("refresh_jti") or ""),
+        )
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "code": "device_revoked",
+                "message": "这台设备已被撤销，请在电脑上重新配对。",
+            },
+        )
     payload["device_id"] = req.device_id
+    payload["registry_device_id"] = registry_device_id
     return payload
