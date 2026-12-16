@@ -2401,6 +2401,12 @@ body.mobile .ph-comp-in,body.mobile .comp-in{margin-bottom:64px}
 .bc-state{display:inline-flex;align-items:center;gap:6px;font-size:var(--fs-12);margin-top:2px}
 .bc-state i{width:9px;height:9px;border-radius:50%;flex:none}
 .bc-cur{font-size:var(--fs-12);color:var(--comp-muted);margin-top:2px;overflow-wrap:anywhere}
+.bc-head-jarvis{align-items:center}
+.bc-head-jarvis .bc-titleline{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.bc-head-jarvis .bc-state{margin-top:0}
+.bc-team .bc-row{align-items:center;padding:10px 2px}
+.bc-team .bc-row:last-child{border-bottom:0}
+.bc-team .bc-row b{min-width:56px;text-align:right;font-variant-numeric:tabular-nums}
 .bc-acts{display:flex;flex-wrap:wrap;gap:var(--sp-2);position:sticky;top:calc(var(--sp-5) * -1);z-index:5;background:var(--comp-bg);padding:var(--sp-3) 0;margin-top:calc(var(--sp-2) * -1)}.ph-comp .bc-acts{top:0;background:var(--comp-panel)}details.bc-fold>summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:var(--sp-2);font-size:var(--fs-13);letter-spacing:.08em;color:var(--comp-muted);min-height:40px}details.bc-fold>summary::-webkit-details-marker{display:none}details.bc-fold>summary::after{content:"›";margin-left:var(--sp-1);font-size:16px;transition:transform var(--dur-fast) var(--ease-out)}details.bc-fold[open]>summary::after{transform:rotate(90deg)}details.bc-fold>summary .bc-tag{margin-left:auto;letter-spacing:0;font-size:var(--fs-11);background:var(--comp-overlay);padding:2px var(--sp-2);border-radius:var(--rd-pill)}#bcComputer .bc-screen{min-height:300px;display:flex;flex-direction:column;justify-content:center}#bcComputer .bc-screen img.bc-frame{flex:1;object-fit:contain;min-height:260px;background:#0002}
 .bc-acts button,.bc-sec button.bc-btn{background:var(--comp-overlay-strong);color:var(--comp-ink);border-radius:var(--rd-12);padding:var(--sp-2) var(--sp-3);font-size:var(--fs-13);min-height:40px}
 .bc-acts button:disabled,.bc-sec button.bc-btn:disabled{opacity:.45;cursor:not-allowed}
@@ -2651,10 +2657,9 @@ function resultsHTML(e,c){
  return h+'</details>'}
 function consoleHTML(e){
  if(!e){var pend=typeof liveApprovals!=="undefined"?liveApprovals.list.filter(function(r){return r.status==="pending"}).length:0;
-  return '<div class="bc-head"><span class="bc-av"><img loading="lazy" decoding="async" src="'+EGG+'" alt="JARVIS"></span>'
-  +'<div><h2>JARVIS</h2><span class="bc-state"><i style="background:var(--green)"></i>系统入口</span>'
-  +'<div class="bc-cur">点左侧任意员工,这里切换为该员工的运行操作台。</div></div></div>'
-  +'<section class="bc-sec"><h4>团队</h4>'
+  return '<div class="bc-head bc-head-jarvis"><span class="bc-av"><img loading="lazy" decoding="async" src="'+EGG+'" alt="JARVIS"></span>'
+  +'<div class="bc-titleline"><h2>JARVIS</h2><span class="bc-state"><i style="background:var(--green)"></i>系统入口</span></div></div>'
+  +'<section class="bc-sec bc-team"><h4>团队</h4>'
   +'<div class="bc-row"><span>你创建的员工</span><b>'+state.employees.length+' 位</b></div>'
   +'<div class="bc-row"><span>已暂停</span><b>'+state.employees.filter(function(x){return x.paused}).length+' 位</b></div>'
   +'<div class="bc-row"><span>已归档</span><b>'+state.archived.length+' 位</b></div>'
