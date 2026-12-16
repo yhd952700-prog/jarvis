@@ -1,4 +1,4 @@
-"""Rakazo design ports for Jarvis (F line, feature/f-three-port).
+"""Rakazo ports for Jarvis (F line).
 
 First module: three-zone shell layout ratio resolver, design-ported
 from elie222/rakazo (Apache-2.0). No upstream code was checked out,
@@ -7,6 +7,11 @@ in this package. Behind a feature flag that defaults OFF; not wired
 into the workbench or Runtime.
 """
 
+from .email_typo import (
+    RakazoEmailTypoDisabled,
+    email_typo_enabled,
+    suggest_email_correction,
+)
 from .layout_ratios import (
     CHAT_MIN_WIDTH,
     MOBILE_BREAKPOINT,
@@ -24,6 +29,9 @@ from .layout_ratios import (
 
 __all__ = [
     "CHAT_MIN_WIDTH",
+    "RakazoEmailTypoDisabled",
+    "email_typo_enabled",
+    "suggest_email_correction",
     "MOBILE_BREAKPOINT",
     "PANEL_DEFAULT_WIDTH",
     "ROSTER_COLLAPSED_WIDTH",
