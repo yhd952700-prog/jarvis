@@ -583,3 +583,121 @@ console.log(JSON.stringify({ calls, gs, hb, dl, v1, v2, v3 }));
     assert hb["gatewayStatus"] == "ok" and hb["gatewayPort"] == 8993
     assert data["dl"]["url"].endswith("/releases/latest")
     assert data["v1"] == data["v2"] == data["v3"] == "validation_error"
+
+
+# pages35e 可操作：写动作在页面真触发（adapter 单接缝、危险确认、失败诚实）
+P35E_WRITE_OPS = [
+    "createReminder", "deleteReminder",
+    "setRoutineEnabled", "runRoutine", "skipNextRoutine", "deleteRoutine",
+    "setRoutinesPauseAll",
+    "listNotifications", "ackNotification", "ackAllNotifications",
+    "deleteNotification", "listInbox", "markInboxRead",
+    "submitFeedback", "closeSupportTicket",
+    "backupRunNow", "backupRestoreLatest", "saveTimezone",
+    "governancePause", "governanceResume", "governanceEmergencyStop",
+    "governanceEmergencyStopClear", "setSkillEnabled",
+    "searchMemory", "searchKnowledge", "searchFiles",
+    "deleteMemoryEntry", "deleteKnowledgeDocument",
+    "createSharedThread", "sendSharedThreadMessage",
+    "vaultLock", "revokeConnection",
+]
+
+
+def test_index_pages35e_operable_card_wiring():
+    assert "p35eCardHTML" in INDEX and "${p35eCardHTML()}" in INDEX
+    for name in P35E_WRITE_OPS:
+        assert name in INDEX, name  # 页面真触发，不再只接 adapter
+    for label in ("可操作", "新建提醒", "手动跑", "全部确认", "提交反馈",
+                  "立即备份", "恢复最近备份", "同步时区", "紧急停止",
+                  "锁定保险库", "撤销连接", "原型模式未连接后端"):
+        assert label in INDEX, label
+    # 单接缝：index 零后端路径
+    assert "/v1/" not in INDEX
+    # 危险动作二次确认文案在位（删除/撤销/恢复/急停）
+    for msg in ("删除例行", "删除提醒", "撤销连接", "再次确认：真的恢复最近备份",
+                "再次确认：真的紧急停止", "风险档位"):
+        assert msg in INDEX, msg
+
+
+def test_pages35e_actions_behavior_via_node_harness(tmp_path):
+    start = INDEX.index("let p35eState")
+    end = INDEX.index("function p35eCardHTML")
+    snippet = INDEX[start:end]
+    harness = tmp_path / "p35e_harness.mjs"
+    harness.write_text(
+        """
+let LIVE = false;
+let confirmQueue = [];
+let calls = [];
+globalThis.window = globalThis;
+globalThis.renderSettings = () => {};
+globalThis.confirm = () => confirmQueue.length ? confirmQueue.shift() : false;
+globalThis.document = { querySelector: () => null };
+globalThis.uiSet = { timezone: "Asia/Shanghai" };
+globalThis.detectedTZ = () => "UTC";
+globalThis.esc = (s) => String(s || "");
+window.JarvisAdapter = {
+  errorText: (e) => (e.message || String(e)) + (e.code ? "(" + e.code + ")" : ""),
+  deleteReminder: async (id) => { calls.push(["deleteReminder", id]); return {}; },
+  setSkillEnabled: async (id, en, body) => { calls.push(["setSkillEnabled", id, en, body]); return {}; },
+  governanceEmergencyStop: async (r) => { calls.push(["estop", r]); return {}; },
+  backupRestoreLatest: async () => { const e = new Error("boom"); e.code = "restore_failed"; throw e; },
+  listReminders: async () => ({ reminders: [] }),
+  listSkills: async () => ({ skills: [], total: 0 }),
+  governanceStatus: async () => ({}),
+  backupStatus: async () => ({}),
+};
+""" + snippet + """
+const out = {};
+// 原型模式：不执行、不假成功
+p35eState.lists.reminders = [{ id: "r1", title: "开会" }];
+confirmQueue = [true];
+await p35eAct("reminders-delete", 0);
+out.protoCalls = calls.length;
+out.protoText = p35eState.text;
+LIVE = true;
+// 取消确认：不调用后端
+confirmQueue = [false];
+await p35eAct("reminders-delete", 0);
+out.cancelCalls = calls.length;
+// 确认删除：真调用
+confirmQueue = [true];
+await p35eAct("reminders-delete", 0);
+out.deleteCalls = calls.filter(c => c[0] === "deleteReminder");
+// 高危技能启用：确认后带 confirm+acknowledge_risk
+p35eState.lists.skills = [{ id: "s1", name: "危险技能", enabled: false, risk: "high" }];
+confirmQueue = [true];
+await p35eAct("skills-toggle", 0);
+out.skillCalls = calls.filter(c => c[0] === "setSkillEnabled");
+// 急停双确认：只确认一次不执行
+confirmQueue = [true, false];
+await p35eDo("gov-estop");
+out.estopAfterOneConfirm = calls.filter(c => c[0] === "estop").length;
+confirmQueue = [true, true];
+await p35eDo("gov-estop");
+out.estopAfterDoubleConfirm = calls.filter(c => c[0] === "estop").length;
+// 恢复备份失败：诚实报错不假成功
+confirmQueue = [true, true];
+await p35eDo("backup-restore");
+out.restoreFailText = p35eState.text;
+console.log(JSON.stringify(out));
+""",
+        encoding="utf-8",
+    )
+    proc = subprocess.run(
+        ["node", str(harness)], capture_output=True, text=True, timeout=60,
+    )
+    assert proc.returncode == 0, proc.stderr
+    out = json.loads(proc.stdout.strip().splitlines()[-1])
+    assert out["protoCalls"] == 0 and "未执行" in out["protoText"]
+    assert out["cancelCalls"] == 0
+    assert out["deleteCalls"] == [["deleteReminder", "r1"]]
+    assert out["skillCalls"] == [[
+        "setSkillEnabled", "s1", True,
+        {"confirm": True, "acknowledge_risk": "high"},
+    ]]
+    assert out["estopAfterOneConfirm"] == 0
+    assert out["estopAfterDoubleConfirm"] == 1
+    assert "失败" in out["restoreFailText"]
+    assert "restore_failed" in out["restoreFailText"]
+    assert "已恢复" not in out["restoreFailText"]
