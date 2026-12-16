@@ -1,4 +1,4 @@
-"""E 线工人2：吉祥物 11 状态快照 API + SSE 推送 + avatar_id 绑定。
+"""E 线工人2：吉祥物 13 状态快照 API + SSE 推送 + avatar_id 绑定。
 
 路由（产品 app src/gateway/main.py 注册；每个端点走
 require_account_principal / write 版做账号鉴权与视角，SSE 另允许
@@ -33,6 +33,12 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
+from src.avatar_state import (
+    STATE_LABELS_ZH,
+    AvatarState,
+    full_presentation_matrix,
+    presentation_for,
+)
 from src.avatar_state_adapters import (
     CUSTOM_AVATAR_ID,
     VALID_AVATAR_IDS,
@@ -68,22 +74,44 @@ def _employee_item(bot: Dict[str, Any]) -> Dict[str, Any]:
     snap = engine.snapshot(str(bot["id"]))
     seq = snap.last_seq if snap.last_seq >= 0 else 0
     avatar_id = str(bot.get("avatar_id") or "")
+    # 诚实态：本进程从未收到该员工真实 Runtime 事件时不冒充待命，
+    # 呈现 offline + detail.source=no_runtime_event_yet（与前端
+    # mapBot 口径一致；paused 由前端 bot.paused 覆盖）。引擎 idle
+    # 快照语义不变，只在 API 呈现层标注。
+    no_event = not snap.last_event_id
+    state = AvatarState.OFFLINE if no_event else snap.state
+    detail = dict(snap.detail)
+    if no_event:
+        detail.setdefault("source", "no_runtime_event_yet")
     return {
         "bot_id": str(bot["id"]),
         "agent_id": str(bot["id"]),
+        "employee_id": str(bot["id"]),
         "name": str(bot.get("name") or ""),
         "avatar_id": avatar_id,
         "avatar_url": str(bot.get("avatar_url") or ""),
         "avatar_asset_url": avatar_asset_url(avatar_id),
-        "state": snap.state.value,
-        "label_zh": snap.label_zh,
-        "label": snap.label_zh,
-        "locked": snap.locked,
+        "state": state.value,
+        "label_zh": STATE_LABELS_ZH[state],
+        "label": STATE_LABELS_ZH[state],
+        "locked": snap.locked and not no_event,
         "seq": seq,
         "last_seq": seq,
         "last_event_id": snap.last_event_id,
         "updated_at": snap.updated_at_iso,
         "tasks": {k: v.value for k, v in snap.tasks.items()},
+        # 13 状态增量：等待内容/受阻原因+等待对象、协作活动、任务层、
+        # 受阻/等待任务清单、14 吉祥物表现映射（徽标/动画/reduced-motion）。
+        "detail": detail,
+        "activity": dict(snap.activity) if snap.activity else None,
+        "task_states": {
+            k: v.to_dict() for k, v in snap.task_states.items()
+        },
+        "blocked_tasks": [dict(item) for item in snap.blocked_tasks],
+        "waiting_tasks": [dict(item) for item in snap.waiting_tasks],
+        "presentation": presentation_for(
+            avatar_id, state, snap.activity, detail
+        ),
     }
 
 
@@ -140,6 +168,11 @@ def get_config(
         "adapters_attached": status["attached"],
         "adapter_stats": status["stats"],
         "sources": status["sources"],
+        "states": [
+            {"state": state.value, "label_zh": STATE_LABELS_ZH[state]}
+            for state in AvatarState
+        ],
+        "presentation_matrix": full_presentation_matrix(),
     }
 
 
@@ -255,6 +288,21 @@ def stream_avatar_state(
                 "last_event_id": snap.last_event_id,
                 "updated_at": snap.updated_at_iso,
                 "tasks": {k: v.value for k, v in snap.tasks.items()},
+                "detail": dict(snap.detail),
+                "activity": dict(snap.activity) if snap.activity else None,
+                "task_states": {
+                    k: v.to_dict() for k, v in snap.task_states.items()
+                },
+                "blocked_tasks": [
+                    dict(item) for item in snap.blocked_tasks
+                ],
+                "waiting_tasks": [
+                    dict(item) for item in snap.waiting_tasks
+                ],
+                "presentation": presentation_for(
+                    str(base.get("avatar_id") or ""),
+                    snap.state, snap.activity, snap.detail,
+                ),
             }
         )
         # avatar_id 可能刚被换过：以库为准刷新这一项。

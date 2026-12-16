@@ -65,13 +65,13 @@ def test_d4_d5_switches_default_off(monkeypatch):
     # 默认不随包分发素材、零埋点。
     assert avatar_asset_url("jarvis-family-01") is None
     assert record_avatar_telemetry("avatar.viewed") is False
-    # 切换方式：环境变量打开后素材 URL 才出现；埋点无 sink 仍不假装。
+    # Hughes 2026-12-16 定版永久关闭：env 也不能打开。
     monkeypatch.setenv("JARVIS_AVATAR_ASSETS_BUNDLED", "1")
     monkeypatch.setenv("JARVIS_AVATAR_TELEMETRY_ENABLED", "true")
-    assert get_feature_config().assets_bundled is True
-    assert avatar_asset_url("jarvis-family-01") == (
-        "/assets/avatar-family/jarvis-family-01.png"
-    )
+    assert get_feature_config().assets_bundled is False
+    assert get_feature_config().telemetry_enabled is False
+    assert get_feature_config().to_dict()["pending_hughes_decision"] == []
+    assert avatar_asset_url("jarvis-family-01") is None
     assert avatar_asset_url("custom") is None
     assert record_avatar_telemetry("avatar.viewed") is False
 
@@ -283,7 +283,9 @@ def test_snapshot_all_and_one_and_avatar_binding(client):
     assert len(mine) == 1
     item = mine[0]
     assert item["avatar_id"] == ""
-    assert item["state"] == "idle"
+    # F4 诚实态：无真实 Runtime 事件不冒充待命。
+    assert item["state"] == "offline"
+    assert item["detail"]["source"] == "no_runtime_event_yet"
     assert item["label_zh"]  # 中文标签来自引擎
     assert item["locked"] is False
     assert isinstance(item["seq"], int)

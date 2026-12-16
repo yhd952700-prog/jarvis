@@ -1,7 +1,11 @@
-"""吉祥物 11 状态事件核心引擎（E 线）。规格见 jarvis-e-avatar-spec/SPEC.md §3。"""
+"""吉祥物 13 状态事件核心引擎（E 线）。原 11 状态 + waiting_for_input/blocked。"""
 
 from .engine import (
+    DEPENDENCY_BLOCKED,
+    DEPENDENCY_RESOLVED,
+    EVENT_ALIASES,
     EVENT_STATE_MAP,
+    EXECUTABLE_STATES,
     LOCKED_STATES,
     PRIORITY_ORDER,
     STATE_LABELS_ZH,
@@ -13,10 +17,32 @@ from .engine import (
     AvatarStateEngine,
     Event,
     Snapshot,
+    TaskSnapshot,
+    TaskStatus,
+    USER_INPUT_RECEIVED,
+    USER_INPUT_REQUIRED,
+)
+from .presentation import (
+    COLLABORATING_BADGE,
+    MASCOT_IDS,
+    full_presentation_matrix,
+    presentation_for,
 )
 
 __all__ = [
     "AvatarState",
+    "TaskStatus",
+    "TaskSnapshot",
+    "EVENT_ALIASES",
+    "EXECUTABLE_STATES",
+    "USER_INPUT_REQUIRED",
+    "USER_INPUT_RECEIVED",
+    "DEPENDENCY_BLOCKED",
+    "DEPENDENCY_RESOLVED",
+    "MASCOT_IDS",
+    "COLLABORATING_BADGE",
+    "presentation_for",
+    "full_presentation_matrix",
     "STATE_LABELS_ZH",
     "PRIORITY_ORDER",
     "STATE_PRIORITY",
