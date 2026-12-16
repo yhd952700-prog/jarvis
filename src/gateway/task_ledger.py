@@ -1073,6 +1073,7 @@ class TaskLedger:
         assignee_name: Optional[str] = None,
         goal_id: Optional[str] = None,
         owners: Optional[Sequence[str]] = None,
+        assignee_ids: Optional[Sequence[str]] = None,
         deferred: Optional[bool] = None,
         limit: int = 20,
         offset: int = 0,
@@ -1090,6 +1091,12 @@ class TaskLedger:
         if assignee_id:
             where.append("assignee_id = ?")
             params.append(assignee_id)
+        if assignee_ids is not None:
+            ids = list(dict.fromkeys(str(i) for i in assignee_ids if str(i)))
+            if not ids:
+                return {"total": 0, "limit": limit, "offset": offset, "items": []}
+            where.append(f"assignee_id IN ({','.join('?' for _ in ids)})")
+            params.extend(ids)
         if assignee_name:
             where.append("assignee_name = ?")
             params.append(assignee_name)

@@ -4055,6 +4055,11 @@ def get_app() -> FastAPI:
 
     app.include_router(workbench_router, dependencies=[Depends(_require_human)])
 
+    # realfix-B：公司/Space 后端持久化（一公司一 Space，Bot 真归属）。
+    from .company_space_api import router as company_space_router
+
+    app.include_router(company_space_router, dependencies=[Depends(_require_human)])
+
     # E 线 Living Mascots：11 状态快照/SSE 推送/avatar_id 绑定。
     # 路由自带账号鉴权（require_account_principal；SSE 另允许 ?token=
     # 兜底，与 a2a /ws/status 同口径），故不整组挂 _require_human

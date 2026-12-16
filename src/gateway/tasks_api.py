@@ -244,6 +244,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         offset: int = Query(default=0, ge=0),
         sort_by: str = Query(default="created_at"),
         sort_order: str = Query(default="desc"),
+        space_id: Optional[str] = Query(default=None, max_length=128),
         viewer: Any = Depends(dependency),
     ) -> Dict[str, Any]:
         if status is not None and status not in ALL_STATUSES:
@@ -254,6 +255,15 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                     "message": f"未知状态：{status}；可选 {', '.join(ALL_STATUSES)}",
                 },
             )
+        # realfix-B：space_id 过滤——只看该 Space 内员工(assignee_id=bot)任务。
+        _space_bot_ids = None
+        if space_id:
+            from ..company_space import get_company_space_store
+            owners = _owners_for(viewer)
+            store = get_company_space_store()
+            if owners is not None and not store.get_space(space_id, owners):
+                raise HTTPException(404, detail={"code": "company_or_space_not_found", "message": "找不到该 Space"})
+            _space_bot_ids = {b["bot_id"] for b in store.bots_in_space(space_id)}
         try:
             result = _ledger().list_tasks(
                 status=status,
@@ -265,11 +275,14 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 deferred=deferred,
                 limit=limit,
                 offset=offset,
+                assignee_ids=sorted(_space_bot_ids) if _space_bot_ids is not None else None,
                 sort_by=sort_by,
                 sort_order=sort_order,
             )
         except LedgerError as exc:
             raise _http_from_ledger(exc) from exc
+        if _space_bot_ids is not None:
+            result["space_id"] = space_id
         result["visible_scope"] = _scope_label(viewer)
         return result
 

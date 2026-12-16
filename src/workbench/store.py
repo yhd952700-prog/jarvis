@@ -189,6 +189,8 @@ CREATE TABLE IF NOT EXISTS bots (
     fallback_model_id TEXT NOT NULL DEFAULT '',
     memory_scope TEXT NOT NULL DEFAULT 'private',
     provider_id TEXT NOT NULL DEFAULT '',
+    company_id TEXT NOT NULL DEFAULT '',
+    space_id TEXT NOT NULL DEFAULT '',
     archived INTEGER NOT NULL DEFAULT 0,
     archived_at TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
@@ -324,6 +326,8 @@ def _bot_row(row: sqlite3.Row) -> Dict[str, Any]:
     # 改名不换 id），可空 = 未绑定 provider、走默认路由。
     data["memory_scope"] = _sanitized_memory_scope(data.get("memory_scope"))
     data["provider_id"] = str(data.get("provider_id") or "")
+    data["company_id"] = str(data.get("company_id") or "")
+    data["space_id"] = str(data.get("space_id") or "")
     # W3 软归档：老库无此列默认未归档；归档只隐藏、不删任何数据。
     data["archived"] = bool(data.get("archived"))
     data["archived_at"] = str(data.get("archived_at") or "")
@@ -475,6 +479,10 @@ class WorkbenchStore:
                     "ALTER TABLE bots ADD COLUMN archived"
                     " INTEGER NOT NULL DEFAULT 0"
                 )
+            for column in ("company_id", "space_id"):
+                if column not in columns:
+                    conn.execute(f"ALTER TABLE bots ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_bots_space ON bots(space_id)")
             if "archived_at" not in columns:
                 conn.execute(
                     "ALTER TABLE bots ADD COLUMN archived_at"
@@ -509,6 +517,8 @@ class WorkbenchStore:
         principals: Sequence[str],
         q: Optional[str] = None,
         include_archived: bool = False,
+        space_id: Optional[str] = None,
+        company_id: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
         """列出可见的 Bot；``q`` 非空时按名字/职责/性格/想法/方向子串过滤（P1-7）。
 
@@ -528,6 +538,10 @@ class WorkbenchStore:
                 list(principals),
             ).fetchall()
         bots = [_bot_row(row) for row in rows]
+        if space_id:
+            bots = [b for b in bots if b.get("space_id") == space_id]
+        if company_id:
+            bots = [b for b in bots if b.get("company_id") == company_id]
         if not include_archived:
             bots = [bot for bot in bots if not bot.get("archived")]
         needle = (q or "").strip().casefold()
@@ -596,8 +610,9 @@ class WorkbenchStore:
                 " pinned, hidden, group_id, routines, order_index,"
                 " avatar_url, probation, avatar_id, parent_agent_id,"
                 " department, fallback_model_id, memory_scope, provider_id,"
+                " company_id, space_id,"
                 " created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?,"
-                " ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     bot_id,
                     owner,
@@ -627,6 +642,8 @@ class WorkbenchStore:
                     fallback_model_id,
                     memory_scope,
                     provider_id,
+                    str(fields.get("company_id") or "").strip(),
+                    str(fields.get("space_id") or "").strip(),
                     str(fields.get("created_at") or now),
                     str(fields.get("updated_at") or now),
                 ),
@@ -709,6 +726,10 @@ class WorkbenchStore:
             # 另一个 provider 是正常编辑，显式 null/空串 = 解绑。
             sets.append("provider_id = ?")
             values.append(_registry_text(patch["provider_id"]))
+        for _k in ("company_id", "space_id"):
+            if _k in patch:
+                sets.append(f"{_k} = ?")
+                values.append(str(patch[_k] or "").strip())
         if "parent_agent_id" in patch:
             with self._lock, self._connect() as conn:
                 parent_agent_id = _validate_parent_agent_id(
@@ -789,6 +810,11 @@ class WorkbenchStore:
             conn.commit()
             deleted = cursor.rowcount > 0
         if deleted:
+            try:
+                from src.company_space import get_company_space_store
+                get_company_space_store().unbind_bot(bot_id)
+            except Exception:
+                pass
             # Bot 删了，头像文件一起删，不留孤儿文件占地方。
             try:
                 avatar = self.find_bot_avatar_file(bot_id)
@@ -1052,9 +1078,10 @@ class WorkbenchStore:
                 " pinned, hidden, group_id, routines, order_index,"
                 " avatar_url, avatar_id, parent_agent_id, department,"
                 " fallback_model_id, memory_scope, provider_id,"
+                " company_id, space_id,"
                 " archived, archived_at, created_at, updated_at)"
                 " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?,"
-                " ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                " ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
                 " ON CONFLICT(id) DO UPDATE SET owner=excluded.owner,"
                 " name=excluded.name, job=excluded.job, personality=excluded.personality,"
                 " idea=excluded.idea, direction=excluded.direction, mood=excluded.mood,"
@@ -1071,6 +1098,7 @@ class WorkbenchStore:
                 " fallback_model_id=excluded.fallback_model_id,"
                 " memory_scope=excluded.memory_scope,"
                 " provider_id=excluded.provider_id,"
+                " company_id=excluded.company_id, space_id=excluded.space_id,"
                 " archived=excluded.archived,"
                 " archived_at=excluded.archived_at,"
                 " updated_at=excluded.updated_at",
@@ -1104,6 +1132,8 @@ class WorkbenchStore:
                     _registry_text(row.get("fallback_model_id")),
                     _sanitized_memory_scope(row.get("memory_scope")),
                     _registry_text(row.get("provider_id")),
+                    _registry_text(row.get("company_id")),
+                    _registry_text(row.get("space_id")),
                     1 if row.get("archived") else 0,
                     str(row.get("archived_at") or ""),
                     str(row.get("created_at") or now),
@@ -1409,6 +1439,7 @@ class WorkbenchStore:
                     "hidden", "group_id", "routines", "order_index", "avatar_url",
                     "avatar_id", "parent_agent_id", "department",
                     "fallback_model_id", "memory_scope", "provider_id",
+                    "company_id", "space_id",
                     "archived", "archived_at", "created_at",
                 ):
                     if _key in raw:
@@ -1420,9 +1451,10 @@ class WorkbenchStore:
                     " pinned, hidden, group_id, routines, order_index,"
                     " avatar_url, avatar_id, parent_agent_id, department,"
                     " fallback_model_id, memory_scope, provider_id,"
+                    " company_id, space_id,"
                     " archived, archived_at, created_at, updated_at)"
                     " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?,"
-                    " ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                    " ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
                     " ON CONFLICT(id) DO UPDATE SET name = excluded.name,"
                     " job = excluded.job, personality = excluded.personality,"
                     " idea = excluded.idea, direction = excluded.direction,"
@@ -1442,6 +1474,8 @@ class WorkbenchStore:
                     " fallback_model_id = excluded.fallback_model_id,"
                     " memory_scope = excluded.memory_scope,"
                     " provider_id = excluded.provider_id,"
+                    " company_id = excluded.company_id,"
+                    " space_id = excluded.space_id,"
                     " archived = excluded.archived,"
                     " archived_at = excluded.archived_at,"
                     " updated_at = excluded.updated_at"
@@ -1476,6 +1510,8 @@ class WorkbenchStore:
                         _registry_text(merged.get("fallback_model_id")),
                         _sanitized_memory_scope(merged.get("memory_scope")),
                         _registry_text(merged.get("provider_id")),
+                        _registry_text(merged.get("company_id")),
+                        _registry_text(merged.get("space_id")),
                         1 if merged.get("archived") else 0,
                         str(merged.get("archived_at") or ""),
                         str(merged.get("created_at") or now),
