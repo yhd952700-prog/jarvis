@@ -1,0 +1,33 @@
+{
+  "sbom_entry": "jarvis-f-hermes-first-batch",
+  "note": "Per-module SBOM registration for F-line integration review; merge into the generated CycloneDX SBOM (docs/compliance/sbom-cyclonedx.json) at integration time, do not hand-edit generated inventories.",
+  "upstream": {
+    "project": "Hermes Agent",
+    "repository": "NousResearch/hermes-agent",
+    "commit": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+    "license": "MIT",
+    "copyright": "Copyright (c) 2025 Nous Research",
+    "notice": "none present at repository root at pinned commit",
+    "trademark": "name used for source attribution only"
+  },
+  "modules": [
+    {
+      "jarvis_path": "src/integrations/hermes/bounded_memory.py",
+      "upstream_paths": ["tools/memory_tool.py", "tools/memory_tool_store.py"],
+      "license": "MIT",
+      "feature_flag": "JARVIS_HERMES_MEMORY_ENABLED (default off)",
+      "dependencies_introduced": [],
+      "vendored_or_third_party": [],
+      "modifications": "Scopes keyed by employee_id/project_id; in-memory store, no HERMES_HOME file I/O; approval staging with pinned matched entry; frozen snapshot; over-limit rejection without silent pruning."
+    },
+    {
+      "jarvis_path": "src/integrations/hermes/skill_draft.py",
+      "upstream_paths": ["tools/skill_manager_tool.py"],
+      "license": "MIT",
+      "feature_flag": "JARVIS_HERMES_SKILL_DRAFT_ENABLED (default off)",
+      "dependencies_introduced": [],
+      "vendored_or_third_party": [],
+      "modifications": "Draft-only validation and risk scan; no skills-directory writes; no self-enablement; immutable IDs."
+    }
+  ]
+}

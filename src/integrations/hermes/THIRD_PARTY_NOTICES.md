@@ -1,0 +1,60 @@
+# Third-party notices — Hermes Agent ports (F line)
+
+This package contains behaviour adapted (re-implemented for Jarvis, no
+upstream code copied verbatim, no upstream code executed) from:
+
+- Project: Hermes Agent (NousResearch/hermes-agent)
+- Pinned upstream commit: f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785
+- Upstream paths: tools/memory_tool.py, tools/memory_tool_store.py
+  (bounded_memory.py); tools/skill_manager_tool.py (skill_draft.py)
+- Upstream NOTICE: none present at repository root at the pinned commit
+  (recorded as "none"; if upstream adds one, retain it verbatim here).
+- Trademark: the Hermes name is used only for source attribution, not
+  as a Jarvis brand. No Nous Research OAuth client credentials are used
+  (see the fork notice in the upstream LICENSE).
+
+## MIT License
+
+Copyright (c) 2025 Nous Research
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+---
+
+Third-Party Credentials and Fork Notice (upstream LICENSE, retained):
+Open-source forks and redistributions of Hermes Agent need their own Google
+Cloud OAuth client and must not reuse Nous Research's Google Cloud OAuth
+Client ID. A fork's or redistribution's own OAuth client will not get
+Connect with Gemini access unless it is approved by Google. The MIT License
+above applies to the software source code and does not grant permission to
+reuse Nous Research's registered client credentials.
+
+## Modification record
+
+- bounded_memory.py: Hermes profile files become Jarvis Memory Scopes
+  (global/user/project/agent) keyed by employee_id/project_id; in-memory
+  store with render/parse instead of HERMES_HOME file I/O; approval
+  staging with pinned matched entry retained; frozen snapshot retained;
+  over-limit writes rejected, never silently pruned; flag
+  JARVIS_HERMES_MEMORY_ENABLED default OFF.
+- skill_draft.py: SKILL.md frontmatter validation + risk scan produce a
+  pending_approval draft only; no skills-directory writes, no
+  self-enablement; flag JARVIS_HERMES_SKILL_DRAFT_ENABLED default OFF.
+- Dependencies introduced: none (Python standard library only).
+- Vendored / third_party components introduced: none.
