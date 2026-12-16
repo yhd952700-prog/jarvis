@@ -1219,6 +1219,130 @@
   }
 
 
+  /* ===== pages35 核销补接（35页迁移）：例行/提醒/收件箱+通知/治理/验证 =====
+     后端均为既有 /v1 路由（routines/reminders/inbox/a2a/governance/verification），
+     本段只补 2.0 adapter 接线，不删旧 API、不改后端契约。页面只调下列函数，
+     不得在 index.html 写后端路径（单接缝纪律）。 */
+  function needId(v, label) {
+    var s = String(v == null ? "" : v).trim();
+    if (!s) throw err("validation_error", label + "不能为空");
+    return s;
+  }
+  /* 例行程序（旧 routines 页核心操作） */
+  function listRoutines() { return request("/v1/routines"); }
+  function routinesSummary() { return request("/v1/routines/summary"); }
+  function createRoutine(body) {
+    return request("/v1/routines", { method: "POST", body: body || {} });
+  }
+  function updateRoutine(routineId, body) {
+    return request("/v1/routines/" + enc(needId(routineId, "例行程序 ID")),
+      { method: "PATCH", body: body || {} });
+  }
+  function setRoutineEnabled(routineId, enabled) {
+    return request("/v1/routines/" + enc(needId(routineId, "例行程序 ID")) +
+      (enabled ? "/enable" : "/disable"), { method: "POST", body: {} });
+  }
+  function runRoutine(routineId) {
+    return request("/v1/routines/" + enc(needId(routineId, "例行程序 ID")) + "/run",
+      { method: "POST", body: {} });
+  }
+  function skipNextRoutine(routineId) {
+    return request("/v1/routines/" + enc(needId(routineId, "例行程序 ID")) + "/skip-next",
+      { method: "POST", body: {} });
+  }
+  function deleteRoutine(routineId) {
+    return request("/v1/routines/" + enc(needId(routineId, "例行程序 ID")),
+      { method: "DELETE" });
+  }
+  function routineRuns(routineId) {
+    return request("/v1/routines/" + enc(needId(routineId, "例行程序 ID")) + "/runs");
+  }
+  function setRoutinesPauseAll(paused) {
+    return request("/v1/routines/settings/pause-all",
+      { method: "POST", body: { paused: !!paused } });
+  }
+  /* 提醒/待办（旧 Reminders 页核心操作） */
+  function listReminders(includeCancelled) {
+    return request("/v1/reminders" + (includeCancelled ? "?include_cancelled=true" : ""));
+  }
+  function pendingReminders() { return request("/v1/reminders/pending"); }
+  function createReminder(body) {
+    return request("/v1/reminders", { method: "POST", body: body || {} });
+  }
+  function updateReminder(reminderId, body) {
+    return request("/v1/reminders/" + enc(needId(reminderId, "提醒 ID")),
+      { method: "PATCH", body: body || {} });
+  }
+  function deleteReminder(reminderId) {
+    return request("/v1/reminders/" + enc(needId(reminderId, "提醒 ID")),
+      { method: "DELETE" });
+  }
+  /* 收件箱 + 通知合并（旧 inbox/Notifications 两页合一新家） */
+  function listInbox(opts) {
+    opts = opts || {};
+    var q = [];
+    if (opts.channel) q.push("channel=" + enc(opts.channel));
+    if (opts.source) q.push("source=" + enc(opts.source));
+    q.push("limit=" + (Number(opts.limit) || 50));
+    q.push("offset=" + (Number(opts.offset) || 0));
+    return request("/v1/inbox/messages?" + q.join("&"));
+  }
+  function inboxSummary() { return request("/v1/inbox/summary"); }
+  function markInboxRead(messageId) {
+    return request("/v1/inbox/messages/" + enc(needId(messageId, "消息 ID")) + "/read",
+      { method: "POST", body: {} });
+  }
+  function listNotifications(onlyUnacked) {
+    return request("/v1/a2a/notifications?only_unacked=" + (onlyUnacked ? "true" : "false"));
+  }
+  function ackNotification(noticeId) {
+    return request("/v1/a2a/notifications/" + enc(needId(noticeId, "通知 ID")) + "/ack",
+      { method: "POST", body: {} });
+  }
+  function ackAllNotifications() {
+    return request("/v1/a2a/notifications/ack-all", { method: "POST", body: {} });
+  }
+  function deleteNotification(noticeId) {
+    return request("/v1/a2a/notifications/" + enc(needId(noticeId, "通知 ID")),
+      { method: "DELETE" });
+  }
+  /* 治理面（旧 governance 页：全局暂停/急停/工具名单/认领；后端 owner 门） */
+  function governanceStatus() { return request("/v1/governance/control/status"); }
+  function governancePause(body) {
+    return request("/v1/governance/control/pause", { method: "POST", body: body || {} });
+  }
+  function governanceResume(body) {
+    return request("/v1/governance/control/resume", { method: "POST", body: body || {} });
+  }
+  function governanceEmergencyStop(reason) {
+    return request("/v1/governance/control/emergency-stop",
+      { method: "POST", body: { reason: String(reason || "") } });
+  }
+  function governanceEmergencyStopClear() {
+    return request("/v1/governance/control/emergency-stop/clear",
+      { method: "POST", body: {} });
+  }
+  function governanceClaims() { return request("/v1/governance/claims"); }
+  function toolWhitelist(botKey) {
+    return request("/v1/governance/tool-whitelist/" + enc(needId(botKey, "员工标识")));
+  }
+  function grantTool(botKey, toolName) {
+    return request("/v1/governance/tool-whitelist/grant",
+      { method: "POST", body: { bot_key: needId(botKey, "员工标识"), tool_name: needId(toolName, "工具名") } });
+  }
+  function revokeTool(botKey, toolName) {
+    return request("/v1/governance/tool-whitelist/revoke",
+      { method: "POST", body: { bot_key: needId(botKey, "员工标识"), tool_name: needId(toolName, "工具名") } });
+  }
+  /* 验证交付（旧 verification 页：清单 + 人工打勾，失败证据不可覆盖由后端 409） */
+  function verificationChecklist(runId) {
+    return request("/v1/verification/checklist?run_id=" + enc(needId(runId, "run_id")));
+  }
+  function checkVerificationItem(runId, itemId, comment) {
+    return request("/v1/verification/checklist/" + enc(needId(itemId, "清单条目 ID")) + "/check",
+      { method: "POST", body: { run_id: needId(runId, "run_id"), comment: String(comment || "") } });
+  }
+
   window.JarvisAdapter = {
     live: live,
     apiBase: apiBase,
@@ -1295,6 +1419,25 @@
     browserClose: browserClose,
     browserScreenUrl: browserScreenUrl,
     artifactDownloadUrl: artifactDownloadUrl,
-    artifactText: artifactText
+    artifactText: artifactText,
+    listRoutines: listRoutines, routinesSummary: routinesSummary,
+    createRoutine: createRoutine, updateRoutine: updateRoutine,
+    setRoutineEnabled: setRoutineEnabled, runRoutine: runRoutine,
+    skipNextRoutine: skipNextRoutine, deleteRoutine: deleteRoutine,
+    routineRuns: routineRuns, setRoutinesPauseAll: setRoutinesPauseAll,
+    listReminders: listReminders, pendingReminders: pendingReminders,
+    createReminder: createReminder, updateReminder: updateReminder,
+    deleteReminder: deleteReminder,
+    listInbox: listInbox, inboxSummary: inboxSummary, markInboxRead: markInboxRead,
+    listNotifications: listNotifications, ackNotification: ackNotification,
+    ackAllNotifications: ackAllNotifications, deleteNotification: deleteNotification,
+    governanceStatus: governanceStatus, governancePause: governancePause,
+    governanceResume: governanceResume,
+    governanceEmergencyStop: governanceEmergencyStop,
+    governanceEmergencyStopClear: governanceEmergencyStopClear,
+    governanceClaims: governanceClaims, toolWhitelist: toolWhitelist,
+    grantTool: grantTool, revokeTool: revokeTool,
+    verificationChecklist: verificationChecklist,
+    checkVerificationItem: checkVerificationItem
   };
 })();
