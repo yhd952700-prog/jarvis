@@ -38,11 +38,21 @@ relay 互通（本轮）
 ``GET /relay-revocations`` 名单 pop 设备使 Cookie 失效，且已撤销
 设备在 ``/v1/auth/device`` 被拒绝再换令牌。relay 管理面撤销设备时
 经 ``POST /relay-devices/{id}/revoke`` 同步网关注册表。
+
+配对码 claim 绑定 relay 设备（本轮）：手机 claim 经 relay 转发到达时，
+relay 带可信头 ``X-Jarvis-Device=<relay_id>``（仅 relay 身份成立时
+采信，请求体里的 relay id 永不采信，防手机伪造绑别人设备），claim
+把配对码身份合并进 relay 设备那一条记录（或新建即带 relay id，
+后续登记/换令牌复用同一条）。统一后桌面撤销与 relay 管理面撤销
+作用于同一条记录：都踢 relay Cookie、都吊销已发令牌、verify 都
+失败。已撤销 tombstone 不复活；主体不一致不跨主体合并、不烧码、
+不回对方设备信息。无 relay 身份的本机 claim 保持原样（不绑）。
 """
 from __future__ import annotations
 
 import hashlib
 import json
+import re
 import secrets
 import time
 from typing import Any, Dict, List, Optional
@@ -57,7 +67,7 @@ from .account_context import (
     require_account_principal,
     require_write_account_principal,
 )
-from .device_sessions import device_principal, relay_authorized
+from .device_sessions import DEVICE_HEADER, device_principal, relay_authorized
 
 router = APIRouter(prefix="/v1/cross-device", tags=["cross-device"])
 
@@ -193,10 +203,20 @@ def create_pairing_code(
 
 @router.post("/pair", status_code=201)
 def claim_pairing_code(body: PairClaim, request: Request) -> Dict[str, Any]:
-    """手机经 relay 用一次性码换设备身份；码用后即焚。"""
+    """手机经 relay 用一次性码换设备身份；码用后即焚。
+
+    经 relay 转发到达时（relay 身份 + X-Jarvis-Device 头）把配对码
+    身份绑定到该 relay 设备，统一为一条记录；绑定失败（已撤销 /
+    主体不一致）不烧码。无 relay 身份的本机 claim 不绑定，行为不变。
+    """
     _require_local_or_relay(request)
     now = time.time()
     code_hash = device_registry.hash_value(body.code.strip())
+    relay_device_id = ""
+    if relay_authorized(request):
+        candidate = (request.headers.get(DEVICE_HEADER) or "").strip()
+        if re.fullmatch(r"[A-Za-z0-9_-]{4,64}", candidate):
+            relay_device_id = candidate
     outcome: Dict[str, Any] = {}
 
     def _claim(data):
@@ -215,36 +235,64 @@ def claim_pairing_code(body: PairClaim, request: Request) -> Dict[str, Any]:
                 if int(c.get("attempts") or 0) < PAIR_CODE_MAX_ATTEMPTS
                 and c.get("expires_at", 0) > now
             ]
-            outcome["error"] = True
+            outcome["error"] = "pairing_code_invalid"
             return
         if entry.get("used_at") or entry.get("expires_at", 0) <= now:
-            outcome["error"] = True
+            outcome["error"] = "pairing_code_invalid"
             return
-        entry["used_at"] = now
-        device_id = "dev-" + secrets.token_hex(8)
         device_secret = secrets.token_urlsafe(32)
-        device = {
-            "device_id": device_id,
-            "name": (body.device_name or "手机").strip()[:64] or "手机",
-            "principal": entry["principal"],
-            "source": "pairing-code",
-            "relay_device_id": None,
-            "secret_hash": device_registry.hash_value(device_secret),
-            "created_at": now,
-            "last_seen_at": now,
-            "revoked_at": None,
-            "token_jtis": [],
-        }
-        data["devices"].append(device)
+        secret_hash = device_registry.hash_value(device_secret)
+        name = (body.device_name or "手机").strip()[:64] or "手机"
+        if relay_device_id:
+            device, error = device_registry.bind_pairing_claim(
+                data,
+                relay_device_id=relay_device_id,
+                principal=entry["principal"],
+                name=name,
+                secret_hash=secret_hash,
+                device_principal_value=device_principal(),
+                now=now,
+            )
+            if error:
+                # 已撤销/主体不一致：不烧码、不建第二条记录。
+                outcome["error"] = error
+                return
+        else:
+            device = {
+                "device_id": "dev-" + secrets.token_hex(8),
+                "name": name,
+                "principal": entry["principal"],
+                "source": "pairing-code",
+                "relay_device_id": None,
+                "secret_hash": secret_hash,
+                "created_at": now,
+                "last_seen_at": now,
+                "revoked_at": None,
+                "token_jtis": [],
+            }
+            data["devices"].append(device)
+        entry["used_at"] = now
         outcome.update({
-            "device_id": device_id,
+            "device_id": device["device_id"],
             "device_secret": device_secret,
             "principal": device["principal"],
             "name": device["name"],
+            "source": device.get("source") or "pairing-code",
+            "relay_device_id": device.get("relay_device_id") or None,
+            "bound_to_relay": bool(device.get("relay_device_id")),
         })
 
     device_registry.mutate(_claim)
-    if outcome.get("error"):
+    error = outcome.get("error")
+    if error == "device_revoked":
+        raise HTTPException(403, detail={
+            "code": "device_revoked",
+            "message": "这台设备已被撤销，请在电脑上重新配对后再输入配对码。"})
+    if error == "pairing_principal_mismatch":
+        raise HTTPException(403, detail={
+            "code": "pairing_principal_mismatch",
+            "message": "配对码的账号与手机中继的账号不一致，请用开启手机访问的账号在电脑上重新生成配对码。"})
+    if error:
         raise HTTPException(403, detail={"code": "pairing_code_invalid",
                                          "message": "配对码不正确或已失效，请在电脑上重新生成。"})
     return outcome
@@ -432,10 +480,14 @@ def revoke_relay_device(relay_device_id: str, request: Request) -> Dict[str, Any
     if outcome.get("not_found"):
         raise HTTPException(404, detail={"code": "device_not_found",
                                          "message": "找不到这台设备。"})
+    # 与桌面撤销同口径：relay 存量令牌也逐个吊销（统一记录的已记
+    # JTI 之外不留活令牌；relay 侧 pop 后读不到时如实计 0）。
+    stored_revoked = _revoke_relay_stored_tokens(relay_device_id)
     return {
         "ok": True,
         "device": outcome["device"],
         "revoked_token_jtis": outcome.get("revoked_jtis", 0),
+        "revoked_relay_tokens": stored_revoked,
     }
 
 

@@ -424,3 +424,209 @@ def test_relay_device_not_visible_or_revocable_by_other_principal(env, monkeypat
     device = device_registry.find_by_relay_id(data, relay_id)
     assert device is not None and not device.get("revoked_at")
     assert device_registry.find_by_relay_id(data, legacy_id) is None
+
+
+def _claim_headers(env, relay_id):
+    from src.gateway.device_sessions import load_relay_secret
+    load_relay_secret()
+    return {**_relay_headers(env), "X-Jarvis-Device": relay_id}
+
+
+def test_claim_binds_existing_relay_device_into_one_record(desktop, env):
+    """relay 先行：claim 合并进 relay 那一条；桌面撤销踢 Cookie 路径+令牌+verify。"""
+    hd = _auth(desktop)
+    relay_id = "a1b2c3d4e5f60001"
+    rh = _claim_headers(env, relay_id)
+    r = desktop.post("/v1/auth/device", headers=rh,
+                     json={"device_id": relay_id, "device_name": "Hughes 的手机"})
+    assert r.status_code == 200, r.text
+    mobile_token = r.json()["access_token"]
+    hm = {"Authorization": f"Bearer {mobile_token}"}
+    devices = desktop.get("/v1/cross-device/devices", headers=hd).json()["devices"]
+    assert len(devices) == 1 and devices[0]["source"] == "relay"
+    registry_id = devices[0]["device_id"]
+
+    code = desktop.post("/v1/cross-device/pairing-codes", headers=hd).json()["code"]
+    r = desktop.post("/v1/cross-device/pair", headers=rh,
+                     json={"code": code, "device_name": "Hughes 的手机"})
+    assert r.status_code == 201, r.text
+    claimed = r.json()
+    # 同一条记录：device_id 不变，绑定 relay，来源双入口
+    assert claimed["device_id"] == registry_id
+    assert claimed["bound_to_relay"] is True
+    assert claimed["relay_device_id"] == relay_id
+    assert claimed["source"] == "pairing-code+relay"
+    devices = desktop.get("/v1/cross-device/devices", headers=hd).json()["devices"]
+    assert len(devices) == 1 and devices[0]["source"] == "pairing-code+relay"
+    r = desktop.post("/v1/cross-device/devices/verify",
+                     json={"device_id": registry_id,
+                           "device_secret": claimed["device_secret"]})
+    assert r.status_code == 200 and r.json()["ok"] is True
+
+    # 桌面撤销统一记录：已发令牌失效、verify 失败、relay 名单含该 id、
+    # Cookie 单独再换令牌被拒（独立 relay 靠名单 pop，内嵌当场掐）。
+    r = desktop.delete(f"/v1/cross-device/devices/{registry_id}", headers=hd)
+    assert r.status_code == 200 and r.json()["revoked_token_jtis"] >= 1
+    assert desktop.get("/v1/cross-device/snapshot", headers=hm).status_code == 401
+    r = desktop.post("/v1/cross-device/devices/verify",
+                     json={"device_id": registry_id,
+                           "device_secret": claimed["device_secret"]})
+    assert r.status_code == 403
+    r = desktop.get("/v1/cross-device/relay-revocations", headers=rh)
+    assert relay_id in r.json()["revoked_relay_device_ids"]
+    r = desktop.post("/v1/auth/device", headers=rh,
+                     json={"device_id": relay_id, "device_name": "Hughes 的手机"})
+    assert r.status_code == 403 and r.json()["code"] == "device_revoked"
+
+
+def test_claim_first_then_relay_reuses_and_relay_revoke_kills_all(desktop, env):
+    """claim 先行（带 relay 头）：后续登记/换令牌复用同一条；
+    relay 入口撤销使 verify 与已发令牌一并失效。"""
+    hd = _auth(desktop)
+    relay_id = "a1b2c3d4e5f60002"
+    rh = _claim_headers(env, relay_id)
+    code = desktop.post("/v1/cross-device/pairing-codes", headers=hd).json()["code"]
+    r = desktop.post("/v1/cross-device/pair", headers=rh,
+                     json={"code": code, "device_name": "iPhone"})
+    assert r.status_code == 201, r.text
+    claimed = r.json()
+    assert claimed["bound_to_relay"] is True
+    assert claimed["source"] == "pairing-code+relay"
+
+    # relay 配对登记复用同一条，不新建第二条
+    r = desktop.post("/v1/cross-device/relay-devices", headers=rh,
+                     json={"relay_device_id": relay_id, "device_name": "iPhone"})
+    assert r.status_code == 201, r.text
+    assert r.json()["device"]["device_id"] == claimed["device_id"]
+    devices = desktop.get("/v1/cross-device/devices", headers=hd).json()["devices"]
+    assert len(devices) == 1
+
+    # 换令牌记在同一条名下
+    r = desktop.post("/v1/auth/device", headers=rh,
+                     json={"device_id": relay_id, "device_name": "iPhone"})
+    assert r.status_code == 200, r.text
+    assert r.json()["registry_device_id"] == claimed["device_id"]
+    hm = {"Authorization": f"Bearer {r.json()['access_token']}"}
+    assert desktop.get("/v1/cross-device/snapshot", headers=hm).status_code == 200
+
+    # relay 管理面入口撤销：统一记录被撤销，verify/令牌/再换全失效
+    r = desktop.post(f"/v1/cross-device/relay-devices/{relay_id}/revoke", headers=rh)
+    assert r.status_code == 200 and r.json()["device"]["revoked"] is True
+    assert r.json()["revoked_token_jtis"] >= 1
+    assert desktop.get("/v1/cross-device/snapshot", headers=hm).status_code == 401
+    r = desktop.post("/v1/cross-device/devices/verify",
+                     json={"device_id": claimed["device_id"],
+                           "device_secret": claimed["device_secret"]})
+    assert r.status_code == 403
+    r = desktop.post("/v1/auth/device", headers=rh,
+                     json={"device_id": relay_id, "device_name": "iPhone"})
+    assert r.status_code == 403 and r.json()["code"] == "device_revoked"
+    devices = desktop.get("/v1/cross-device/devices", headers=hd).json()["devices"]
+    assert len(devices) == 1 and devices[0]["revoked"] is True
+
+
+def test_claim_without_relay_identity_does_not_bind(desktop, env):
+    """无 relay 身份时伪造 X-Jarvis-Device 头/请求体 relay id 都不绑定。"""
+    hd = _auth(desktop)
+    code = desktop.post("/v1/cross-device/pairing-codes", headers=hd).json()["code"]
+    r = desktop.post(
+        "/v1/cross-device/pair",
+        headers={"X-Jarvis-Device": "a1b2c3d4e5f60003"},
+        json={"code": code, "device_name": "手机",
+              "relay_device_id": "a1b2c3d4e5f60003"})
+    assert r.status_code == 201, r.text
+    assert r.json()["bound_to_relay"] is False
+    assert r.json()["relay_device_id"] is None
+    assert r.json()["source"] == "pairing-code"
+
+
+def test_claim_revoked_relay_device_not_resurrected_code_not_burned(desktop, env):
+    """已撤销 relay 设备 claim 被拒、不复活，配对码不烧（可另行认领）。"""
+    hd = _auth(desktop)
+    relay_id = "a1b2c3d4e5f60004"
+    rh = _claim_headers(env, relay_id)
+    r = desktop.post("/v1/cross-device/relay-devices", headers=rh,
+                     json={"relay_device_id": relay_id, "device_name": "旧手机"})
+    assert r.status_code == 201, r.text
+    registry_id = r.json()["device"]["device_id"]
+    assert desktop.delete(f"/v1/cross-device/devices/{registry_id}",
+                          headers=hd).status_code == 200
+    code = desktop.post("/v1/cross-device/pairing-codes", headers=hd).json()["code"]
+    r = desktop.post("/v1/cross-device/pair", headers=rh,
+                     json={"code": code, "device_name": "旧手机"})
+    assert r.status_code == 403 and r.json()["code"] == "device_revoked"
+    devices = desktop.get("/v1/cross-device/devices", headers=hd).json()["devices"]
+    assert len(devices) == 1 and devices[0]["revoked"] is True
+    # 码未烧：无 relay 绑定的本机认领仍成功（新设备记录）
+    r = desktop.post("/v1/cross-device/pair", json={"code": code})
+    assert r.status_code == 201, r.text
+    assert r.json()["bound_to_relay"] is False
+
+
+def test_claim_cross_principal_does_not_merge(env):
+    """跨主体 claim 不合并、不改对方记录（bind 层口径）。"""
+    from src.gateway import device_registry
+
+    relay_id = "a1b2c3d4e5f60005"
+    device_registry.mutate(
+        lambda data: device_registry.register_relay_device(
+            data, relay_device_id=relay_id, name="老板手机", principal="boss"))
+
+    def _bind(data):
+        return device_registry.bind_pairing_claim(
+            data, relay_device_id=relay_id, principal="other",
+            name="别人的手机", secret_hash="x" * 64,
+            device_principal_value="boss")
+
+    device, error = device_registry.mutate(_bind)
+    assert device is None and error == "pairing_principal_mismatch"
+    data = device_registry.load()
+    assert len(data["devices"]) == 1
+    kept = data["devices"][0]
+    assert kept["principal"] == "boss" and not kept.get("secret_hash")
+    assert kept["source"] == "relay" and not kept.get("revoked_at")
+    # 无已有记录时配对码主体≠设备主体同样不建统一记录
+    def _bind_new(data):
+        return device_registry.bind_pairing_claim(
+            data, relay_device_id="a1b2c3d4e5f60006", principal="other",
+            name="手机", secret_hash="y" * 64, device_principal_value="boss")
+
+    device, error = device_registry.mutate(_bind_new)
+    assert device is None and error == "pairing_principal_mismatch"
+    assert len(device_registry.load()["devices"]) == 1
+
+
+def test_bind_merges_duplicate_relay_records(env):
+    """同 relay id 历史重复记录在 claim 绑定时吸收为一条，JTI 并入。"""
+    from src.gateway import device_registry
+
+    relay_id = "a1b2c3d4e5f60007"
+
+    def _seed(data):
+        data["devices"].extend([
+            {"device_id": "dev-first", "name": "手机", "principal": "boss",
+             "source": "relay", "relay_device_id": relay_id, "secret_hash": "",
+             "created_at": 1, "last_seen_at": 1, "revoked_at": None,
+             "token_jtis": [{"access_jti": "a1", "refresh_jti": "r1",
+                             "issued_at": 1}]},
+            {"device_id": "dev-dup", "name": "手机", "principal": "boss",
+             "source": "relay", "relay_device_id": relay_id, "secret_hash": "",
+             "created_at": 2, "last_seen_at": 2, "revoked_at": None,
+             "token_jtis": [{"access_jti": "a2", "refresh_jti": "r2",
+                             "issued_at": 2}]},
+        ])
+
+    device_registry.mutate(_seed)
+
+    def _bind(data):
+        return device_registry.bind_pairing_claim(
+            data, relay_device_id=relay_id, principal="boss", name="手机",
+            secret_hash="z" * 64, device_principal_value="boss")
+
+    device, error = device_registry.mutate(_bind)
+    assert error is None and device["device_id"] == "dev-first"
+    data = device_registry.load()
+    assert len(data["devices"]) == 1
+    kept = data["devices"][0]
+    assert kept["source"] == "pairing-code+relay"
+    assert {e["access_jti"] for e in kept["token_jtis"]} == {"a1", "a2"}
