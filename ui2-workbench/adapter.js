@@ -1227,6 +1227,7 @@
     restoreEmployee: restoreEmployee,
     loadUsage: loadUsage,
     loadConnections: function(){return request("/v1/connection-center")},
+    loadAuditEvents: function(limit){return request("/v1/audit/events?limit="+(limit||30)+"&reverse=true")},
     createMcpServer: function(body){return request("/v1/mcp/servers",{method:"POST",body:body})},
     listMcpServers: function(){return request("/v1/mcp/servers")},
     loadHistory: loadHistory,
