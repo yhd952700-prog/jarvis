@@ -54,12 +54,18 @@ class PlanCreateRequest(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     goal: str = Field(min_length=1, max_length=2000)
     steps: List[Dict[str, Any]] = Field(min_length=1, max_length=50)
+    # mascot-live 写入方：整份计划派给某员工时写员工编号/名字，
+    # 后端确证成员工 ID 后填入未写 bot_id 的步骤；确证不了 422
+    # 明示，不静默丢弃、不拿角色猜员工。可空=未派给具体员工。
+    bot_id: str = Field(default="", max_length=200)
 
 
 class PlanAmendRequest(BaseModel):
     title: Optional[str] = Field(default=None, max_length=200)
     goal: Optional[str] = Field(default=None, max_length=2000)
     steps: Optional[List[Dict[str, Any]]] = Field(default=None, max_length=50)
+    # 同 PlanCreateRequest.bot_id：改计划时（重）派给某员工。
+    bot_id: Optional[str] = Field(default=None, max_length=200)
 
 
 class StepStatusRequest(BaseModel):
@@ -218,6 +224,30 @@ def _validate_steps(raw: Any) -> List[Dict[str, Any]]:
     return steps
 
 
+def _stamp_dispatch_bot(steps: List[Dict[str, Any]], bot_ref: Any,
+                        owner: str) -> List[Dict[str, Any]]:
+    """顶层 bot_id（整计划派活）确证后写入步骤；确证不了 422。
+
+    派活方显式写了员工却查无此人/重名时必须明示失败，不能静默
+    建一份无归属计划冒充已派活。未写 bot_ref 时原样返回。
+    """
+    wanted = str(bot_ref or "").strip()
+    if not wanted:
+        return steps
+    from src.tasks.routines import resolve_agent_bot_id, stamp_plan_steps_bot_id
+
+    bot_id = resolve_agent_bot_id(wanted, owner)
+    if not bot_id:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "unknown_bot",
+                "message": f"找不到要派活的员工：{wanted}（请写员工编号，或不重名的员工名字）",
+            },
+        )
+    return stamp_plan_steps_bot_id(steps, bot_id)
+
+
 def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIRouter:
     from .approvals import _no_viewer
 
@@ -370,7 +400,8 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     @router.post("", status_code=201)
     def create_plan(payload: PlanCreateRequest, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
         owner = _require_root(viewer)
-        steps = _validate_steps(payload.steps)
+        steps = _stamp_dispatch_bot(
+            _validate_steps(payload.steps), payload.bot_id, owner)
         plan = _store().create_plan(
             title=payload.title.strip(),
             goal=payload.goal.strip(),
@@ -543,6 +574,11 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 },
             )
         steps = _validate_steps(payload.steps) if payload.steps is not None else None
+        if payload.bot_id is not None and str(payload.bot_id).strip():
+            # 改计划时派活：有新步骤填新步骤，没新步骤填现有步骤的空位。
+            base = steps if steps is not None else [
+                dict(step) for step in (plan.get("steps") or [])]
+            steps = _stamp_dispatch_bot(base, payload.bot_id, owner)
         version = int(plan.get("version") or 1) + 1
         updated = _store().update_plan(
             plan_id,
