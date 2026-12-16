@@ -112,6 +112,8 @@ class BotCreateRequest(BaseModel):
     # ID 字符串（Model Hub provider 记录 id，与 model_id 分开），可空。
     memory_scope: Optional[str] = Field(default=None, max_length=32)
     provider_id: Optional[str] = Field(default=None, max_length=128)
+    company_id: Optional[str] = Field(default=None, max_length=128)
+    space_id: Optional[str] = Field(default=None, max_length=128)
     pinned: bool = False
     hidden: bool = False
     routines: List[str] = Field(default_factory=list)
@@ -146,6 +148,8 @@ class BotPatchRequest(BaseModel):
     # 显式 null/空串 = 解绑 provider。
     memory_scope: Optional[str] = Field(default=None, max_length=32)
     provider_id: Optional[str] = Field(default=None, max_length=128)
+    company_id: Optional[str] = Field(default=None, max_length=128)
+    space_id: Optional[str] = Field(default=None, max_length=128)
     pinned: Optional[bool] = None
     hidden: Optional[bool] = None
     routines: Optional[List[str]] = None
@@ -219,6 +223,28 @@ def _registry_422(exc: RegistryFieldError) -> HTTPException:
     return HTTPException(
         status_code=422, detail={"code": exc.code, "message": str(exc)}
     )
+
+
+def _resolve_company_space(context, company_id, space_id):
+    """校验 company/space 归属并补齐配对；都空返回 None。
+    公司/Space 不存在或不属于调用者=404；配对不一致(跨Space改ID)=403。"""
+    from ..company_space import IsolationError, get_company_space_store
+    try:
+        return get_company_space_store().validate_company_space(
+            company_id or "", space_id or "", _principals(context))
+    except LookupError:
+        raise HTTPException(status_code=404, detail={"code": "company_or_space_not_found", "message": "找不到该公司/Space"})
+    except IsolationError as exc:
+        raise HTTPException(status_code=403, detail={"code": "space_isolation", "message": str(exc)})
+
+
+def _sync_bot_binding(bot):
+    from ..company_space import get_company_space_store
+    store = get_company_space_store()
+    if bot.get("company_id"):
+        store.bind_bot(bot["id"], bot["company_id"], bot.get("department") or "")
+    else:
+        store.unbind_bot(bot["id"])
 
 
 def _clean_registry_fields(fields: Dict[str, Any]) -> None:
@@ -308,12 +334,17 @@ def list_bots(
     include_archived: bool = Query(
         default=False, description="W3：true 时带回已归档 Bot（默认隐藏）"
     ),
+    space_id: Optional[str] = Query(default=None, max_length=128),
+    company_id: Optional[str] = Query(default=None, max_length=128),
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
-    if not q:
+    resolved = _resolve_company_space(context, company_id, space_id)
+    if not q and not resolved:
         _ensure_jarvis_bot(context)
     bots = get_workbench_store().list_bots(
-        _principals(context), q=q, include_archived=include_archived
+        _principals(context), q=q, include_archived=include_archived,
+        space_id=resolved["space_id"] if resolved else None,
+        company_id=resolved["company_id"] if resolved else None,
     )
     for bot in bots:
         bot["prebuilt"] = str(bot.get("name") or "") == JARVIS_BOT_NAME
@@ -415,6 +446,9 @@ def create_bot(
             raise HTTPException(status_code=422, detail=str(exc)) from exc
     fields = body.model_dump()
     fields.pop("sentence", None)
+    resolved = _resolve_company_space(context, fields.get("company_id"), fields.get("space_id"))
+    fields["company_id"] = resolved["company_id"] if resolved else ""
+    fields["space_id"] = resolved["space_id"] if resolved else ""
     fields["name"] = name
     _clean_registry_fields(fields)
     # 默认值零提问：岗位/颜色/形状缺省即填默认（轮换避开全同头像）。
@@ -429,6 +463,12 @@ def create_bot(
         bot = get_workbench_store().create_bot(context.principal, fields)
     except RegistryFieldError as exc:
         raise _registry_422(exc) from exc
+    if resolved:
+        try:
+            _sync_bot_binding(bot)
+        except Exception:
+            get_workbench_store().delete_bot(_principals(context), bot["id"])
+            raise HTTPException(status_code=403, detail={"code": "space_isolation", "message": "Bot 绑定 Space 失败，已回滚创建"})
     if brief:
         # 简报进 Bot 记忆：失败只记日志，不拖垮建 Bot（Bot 行已落盘）。
         try:
@@ -448,10 +488,11 @@ def create_bot(
 @router.get("/bots/{bot_id}")
 def get_bot(
     bot_id: str,
+    space_id: Optional[str] = Query(default=None, max_length=128),
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
     bot = get_workbench_store().get_bot(_principals(context), bot_id)
-    if bot is None:
+    if bot is None or (space_id and bot.get("space_id") != space_id):
         raise _not_found()
     bot["prebuilt"] = str(bot.get("name") or "") == JARVIS_BOT_NAME
     bot["paused"] = _bot_paused(bot_id)
@@ -513,6 +554,16 @@ def update_bot(
             },
         )
     _clean_registry_fields(patch)
+    _company_touched = "company_id" in patch or "space_id" in patch
+    if _company_touched:
+        _cid = str(patch.get("company_id") or "").strip()
+        _sid = str(patch.get("space_id") or "").strip()
+        if not _cid and not _sid:
+            patch["company_id"] = ""; patch["space_id"] = ""
+        else:
+            _resolved = _resolve_company_space(context, _cid, _sid)
+            patch["company_id"] = _resolved["company_id"]
+            patch["space_id"] = _resolved["space_id"]
     try:
         bot = get_workbench_store().update_bot(
             _principals(context), bot_id, patch
@@ -521,6 +572,8 @@ def update_bot(
         raise _registry_422(exc) from exc
     if bot is None:
         raise _not_found()
+    if _company_touched or bot.get("company_id"):
+        _sync_bot_binding(bot)
     return {"bot": bot}
 
 

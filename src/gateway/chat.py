@@ -2393,6 +2393,7 @@ def chat_sessions(
         description="本页会话数；省略=全量（旧客户端兼容）。前端默认 50。",
     ),
     offset: int = Query(0, ge=0, description="跳过多少条（按稳定字母序）"),
+    space_id: Optional[str] = Query(default=None, max_length=128, description="realfix-B：只看该 Space 内员工的 workbench 会话"),
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, object]:
     """列出当前主体可读的会话。
@@ -2400,7 +2401,22 @@ def chat_sessions(
     ``users`` 给出 会话→主体 归属：成员恒为自己；根账号会看到子树里的会话
     并在这里标出它实际属于哪个账号。归属是服务端派生事实，不接受客户端声明。
     """
-    page, users = _list_sessions_in_scope(context, limit, offset)
+    if space_id:
+        from ..company_space import get_company_space_store
+        owners = list(context.subtree) if context.subtree else [context.principal]
+        store = get_company_space_store()
+        if not store.get_space(space_id, owners):
+            raise HTTPException(404, detail={"code": "company_or_space_not_found", "message": "找不到该 Space"})
+        bot_ids = {b["bot_id"] for b in store.bots_in_space(space_id)}
+        page, users = _list_sessions_in_scope(context, None, 0)
+        keep = [sid for sid in page["sessions"]
+                if sid.startswith("workbench-") and sid[len("workbench-"):] in bot_ids]
+        total = len(keep)
+        sliced = keep[offset: offset + limit] if limit else keep[offset:]
+        page = {"sessions": sliced, "total": total,
+                "has_more": offset + len(sliced) < total, "offset": offset}
+    else:
+        page, users = _list_sessions_in_scope(context, limit, offset)
     sessions = page["sessions"]
     titles = {
         session_id: session_title(session_id, users.get(session_id))
