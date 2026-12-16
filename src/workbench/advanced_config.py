@@ -157,7 +157,9 @@ def validate_advanced_config(
     ident = _as_dict(data.get("identity"), "invalid_identity")
     cfg["identity"]["position"] = str(ident.get("position") or "")[:200]
     role = str(ident.get("collaboration_role") or "member").strip()
-    if role not in ("member", "lead", "observer"):
+    if role == "observer":  # 观察者已删：旧数据归一为成员
+        role = "member"
+    if role not in ("member", "lead"):
         raise _err("invalid_identity", "协作角色不合法")
     cfg["identity"]["collaboration_role"] = role
 

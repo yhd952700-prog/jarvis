@@ -297,8 +297,23 @@ def _assert_advanced_config_refs(context, config, eff_space_id, self_id="") -> N
             raise HTTPException(status_code=422, detail={
                 "code": "provider_not_found",
                 "message": "Provider 须从已有账号中选择（存稳定 ID），不能手填不存在的 ID。"})
-    peers = ((config.get("collaboration") or {}).get("peer_agent_ids")) or []
     store = get_workbench_store()
+    if str(((config.get("identity") or {}).get("collaboration_role")) or "") == "lead":
+        for other in store.list_bots(_principals(context)):
+            if str(other.get("id") or "") == str(self_id or ""):
+                continue
+            if other.get("archived"):
+                continue
+            if str(other.get("space_id") or "") != str(eff_space_id or ""):
+                continue
+            orole = str((((other.get("advanced_config") or {}).get("identity")
+                          or {}).get("collaboration_role")) or "")
+            if orole == "lead":
+                raise HTTPException(status_code=422, detail={
+                    "code": "lead_already_exists",
+                    "message": "本空间负责人已是「%s」，每个空间只能一位负责人。"
+                               % (other.get("name") or other.get("id") or "")})
+    peers = ((config.get("collaboration") or {}).get("peer_agent_ids")) or []
     for peer_id in peers:
         peer_id = str(peer_id or "").strip()
         if not peer_id or peer_id == self_id:
@@ -677,6 +692,9 @@ def update_bot(
     _assert_parent_same_space(context, _eff_parent, _eff_space)
     if patch.get("advanced_config") is not None:
         _assert_advanced_config_refs(context, patch["advanced_config"],
+                                     _eff_space, self_id=bot_id)
+    elif _company_touched and isinstance(existing.get("advanced_config"), dict):
+        _assert_advanced_config_refs(context, existing["advanced_config"],
                                      _eff_space, self_id=bot_id)
     try:
         bot = get_workbench_store().update_bot(
