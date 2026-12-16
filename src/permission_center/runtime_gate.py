@@ -222,6 +222,33 @@ def check_tool(
             "allow", mode=mode, category=category, action=action,
             operation=operation,
             reason="权限闸已由 JARVIS_PERMISSION_RUNTIME_GATE=off 关闭")
+    # G2 Skills/Plugins/MCP 启停（与工具授权分开：Skill 可用 != 工具
+    # 获准，两轴都过才执行）。读最新 advanced_config，关闭即时失效；
+    # 配置读不到时不额外拦截（权限双轴仍照常判定）。
+    try:
+        from src.workbench.advanced_config import skill_enabled
+        from src.workbench.store import get_workbench_store
+
+        _bot = get_workbench_store().get_bot_unscoped(agent_id)
+        _cfg = (_bot or {}).get("advanced_config") or {}
+        _st = _cfg.get("skills_tools") or {}
+        if tool_name == "run_skill":
+            _sid = ""
+            if isinstance(args, dict):
+                _sid = str(args.get("skill_id") or args.get("skill") or "")
+            if _sid and not skill_enabled(_cfg, _sid):
+                return _decision(
+                    "deny", mode=mode, category=category, action=action,
+                    operation=operation,
+                    reason=f"Skill「{_sid}」已在该员工高级设置中关闭")
+        if category == "external_mcp" and _st.get("mcp_enabled") is False:
+            return _decision(
+                "deny", mode=mode, category=category, action=action,
+                operation=operation,
+                reason="MCP 已在该员工高级设置中关闭")
+    except Exception:  # noqa: BLE001 - 配置层故障不拖垮权限闸
+        logger.warning("advanced_config gate lookup failed: %s", agent_id,
+                       exc_info=True)
     svc = service or get_gate_service()
     try:
         evaluation = svc.evaluate(

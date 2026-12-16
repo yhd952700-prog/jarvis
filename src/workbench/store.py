@@ -82,7 +82,7 @@ def _registry_text(value: Any) -> str:
 
 #: memory_scope 合法取值（UI/UX 2.0 补充决议）：记忆可见范围。
 #: private = 仅本 Bot；department = 同部门共享；global = 全局共享。
-MEMORY_SCOPES = frozenset({"private", "department", "global"})
+MEMORY_SCOPES = frozenset({"private", "department", "space", "company", "global"})
 DEFAULT_MEMORY_SCOPE = "private"
 
 
@@ -101,7 +101,7 @@ def validate_memory_scope(value: Any) -> str:
     raise RegistryFieldError(
         "invalid_memory_scope",
         f"记忆范围不合法：{scope}"
-        "（可选 private / department / global，或留空走默认 private）。",
+        "（可选 private / department / space / company / global，或留空走默认 private）。",
     )
 
 
@@ -193,6 +193,7 @@ CREATE TABLE IF NOT EXISTS bots (
     space_id TEXT NOT NULL DEFAULT '',
     archived INTEGER NOT NULL DEFAULT 0,
     archived_at TEXT NOT NULL DEFAULT '',
+    advanced_config TEXT NOT NULL DEFAULT '{}',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -331,6 +332,36 @@ def _bot_row(row: sqlite3.Row) -> Dict[str, Any]:
     # W3 软归档：老库无此列默认未归档；归档只隐藏、不删任何数据。
     data["archived"] = bool(data.get("archived"))
     data["archived_at"] = str(data.get("archived_at") or "")
+    # G2 六组高级配置：列里存 JSON；老库缺列/损坏按列字段生成默认六组，
+    # 详情永远读到完整后端真值，不靠前端拼默认值冒充已保存。
+    raw_cfg = data.get("advanced_config")
+    parsed_cfg = None
+    if isinstance(raw_cfg, str) and raw_cfg.strip() not in ("", "{}"):
+        try:
+            candidate = json.loads(raw_cfg)
+        except (ValueError, TypeError):
+            candidate = None
+        if isinstance(candidate, dict):
+            parsed_cfg = candidate
+    elif isinstance(raw_cfg, dict) and raw_cfg:
+        parsed_cfg = raw_cfg
+    from .advanced_config import AdvancedConfigError, validate_advanced_config
+
+    try:
+        data["advanced_config"] = validate_advanced_config(
+            parsed_cfg,
+            department=data["department"], space_id=data["space_id"],
+            company_id=data["company_id"], provider_id=data["provider_id"],
+            memory_scope=data["memory_scope"],
+        )
+    except AdvancedConfigError:
+        # 历史行配置与现归属冲突（如已移出 Space 仍留公司知识）：
+        # 读时收敛到不越权默认，不拖垮列表；下次保存按新规则校验。
+        data["advanced_config"] = validate_advanced_config(
+            None, department=data["department"], space_id=data["space_id"],
+            company_id=data["company_id"], provider_id=data["provider_id"],
+            memory_scope="private",
+        )
     return data
 
 
@@ -488,6 +519,12 @@ class WorkbenchStore:
                     "ALTER TABLE bots ADD COLUMN archived_at"
                     " TEXT NOT NULL DEFAULT ''"
                 )
+            # G2 六组高级配置 JSON 列：老行默认 '{}'，读时按列字段生成。
+            if "advanced_config" not in columns:
+                conn.execute(
+                    "ALTER TABLE bots ADD COLUMN advanced_config"
+                    " TEXT NOT NULL DEFAULT '{}'"
+                )
             conn.commit()
 
     def avatar_dir(self) -> Path:
@@ -565,6 +602,15 @@ class WorkbenchStore:
             ).fetchone()
         return _bot_row(row) if row is not None else None
 
+    def get_bot_unscoped(self, bot_id: str) -> Optional[Dict[str, Any]]:
+        """运行时闸专用：按 id 读 Bot（含 advanced_config），不做可见性
+        判断——调用方只用配置做执行判定，不回显给用户。"""
+        with self._lock, self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM bots WHERE id = ?", [str(bot_id)]
+            ).fetchone()
+        return _bot_row(row) if row is not None else None
+
     def get_bot_owner(self, bot_id: str) -> Optional[str]:
         """R6 Fix-A (R6-2, C-0289/C-0292): the owning account of a Bot, or
         ``None`` when no such Bot exists. Visibility-free by design -- the
@@ -599,6 +645,32 @@ class WorkbenchStore:
         fallback_model_id = _registry_text(fields.get("fallback_model_id"))
         memory_scope = validate_memory_scope(fields.get("memory_scope"))
         provider_id = _registry_text(fields.get("provider_id"))
+        from .advanced_config import (
+            AdvancedConfigError, derive_memory_scope, validate_advanced_config,
+        )
+
+        try:
+            advanced_config = validate_advanced_config(
+                fields.get("advanced_config"),
+                department=department,
+                space_id=str(fields.get("space_id") or "").strip(),
+                company_id=str(fields.get("company_id") or "").strip(),
+                provider_id=provider_id, memory_scope=memory_scope,
+            )
+        except AdvancedConfigError as exc:
+            if fields.get("advanced_config") is not None:
+                raise RegistryFieldError(exc.code, str(exc)) from exc
+            # 旧路径只传 memory_scope 列（如 department 无部门）：
+            # 配置收敛为不越权默认，列值原样保留不破坏旧语义。
+            advanced_config = validate_advanced_config(
+                None, department=department,
+                space_id=str(fields.get("space_id") or "").strip(),
+                company_id=str(fields.get("company_id") or "").strip(),
+                provider_id=provider_id, memory_scope="private")
+        if fields.get("advanced_config") is not None:
+            memory_scope = derive_memory_scope(
+                advanced_config["model_memory"]["memory"])
+            provider_id = advanced_config["model_memory"]["provider_id"]
         with self._lock, self._connect() as conn:
             parent_agent_id = _validate_parent_agent_id(
                 conn, owner, bot_id, fields.get("parent_agent_id")
@@ -610,9 +682,9 @@ class WorkbenchStore:
                 " pinned, hidden, group_id, routines, order_index,"
                 " avatar_url, probation, avatar_id, parent_agent_id,"
                 " department, fallback_model_id, memory_scope, provider_id,"
-                " company_id, space_id,"
+                " company_id, space_id, advanced_config,"
                 " created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?,"
-                " ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     bot_id,
                     owner,
@@ -644,6 +716,7 @@ class WorkbenchStore:
                     provider_id,
                     str(fields.get("company_id") or "").strip(),
                     str(fields.get("space_id") or "").strip(),
+                    json.dumps(advanced_config, ensure_ascii=False),
                     str(fields.get("created_at") or now),
                     str(fields.get("updated_at") or now),
                 ),
@@ -763,6 +836,37 @@ class WorkbenchStore:
         if "order_index" in patch and patch["order_index"] is not None:
             sets.append("order_index = ?")
             values.append(int(patch["order_index"]))
+        if "advanced_config" in patch and patch["advanced_config"] is not None:
+            # 与创建同一规则：按 patch 后的有效归属校验，Memory 不越权、
+            # 保留边界不可绕；同步回写 memory_scope/provider_id 列保持一致。
+            from .advanced_config import (
+                AdvancedConfigError, derive_memory_scope,
+                validate_advanced_config,
+            )
+
+            eff_dept = (_registry_text(patch["department"])
+                        if "department" in patch else existing.get("department") or "")
+            eff_space = (str(patch.get("space_id") or "").strip()
+                         if "space_id" in patch else existing.get("space_id") or "")
+            eff_company = (str(patch.get("company_id") or "").strip()
+                           if "company_id" in patch else existing.get("company_id") or "")
+            eff_provider = (_registry_text(patch["provider_id"])
+                            if "provider_id" in patch else existing.get("provider_id") or "")
+            try:
+                cfg = validate_advanced_config(
+                    patch["advanced_config"], department=eff_dept,
+                    space_id=eff_space, company_id=eff_company,
+                    provider_id=eff_provider,
+                    memory_scope=existing.get("memory_scope") or "private",
+                )
+            except AdvancedConfigError as exc:
+                raise RegistryFieldError(exc.code, str(exc)) from exc
+            sets.append("advanced_config = ?")
+            values.append(json.dumps(cfg, ensure_ascii=False))
+            sets.append("memory_scope = ?")
+            values.append(derive_memory_scope(cfg["model_memory"]["memory"]))
+            sets.append("provider_id = ?")
+            values.append(cfg["model_memory"]["provider_id"])
         if not sets:
             return self.get_bot(principals, bot_id)
         sets.append("updated_at = ?")
@@ -1078,10 +1182,10 @@ class WorkbenchStore:
                 " pinned, hidden, group_id, routines, order_index,"
                 " avatar_url, avatar_id, parent_agent_id, department,"
                 " fallback_model_id, memory_scope, provider_id,"
-                " company_id, space_id,"
+                " company_id, space_id, advanced_config,"
                 " archived, archived_at, created_at, updated_at)"
                 " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?,"
-                " ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                " ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
                 " ON CONFLICT(id) DO UPDATE SET owner=excluded.owner,"
                 " name=excluded.name, job=excluded.job, personality=excluded.personality,"
                 " idea=excluded.idea, direction=excluded.direction, mood=excluded.mood,"
@@ -1099,6 +1203,7 @@ class WorkbenchStore:
                 " memory_scope=excluded.memory_scope,"
                 " provider_id=excluded.provider_id,"
                 " company_id=excluded.company_id, space_id=excluded.space_id,"
+                " advanced_config=excluded.advanced_config,"
                 " archived=excluded.archived,"
                 " archived_at=excluded.archived_at,"
                 " updated_at=excluded.updated_at",
@@ -1134,6 +1239,9 @@ class WorkbenchStore:
                     _registry_text(row.get("provider_id")),
                     _registry_text(row.get("company_id")),
                     _registry_text(row.get("space_id")),
+                    json.dumps(row.get("advanced_config")
+                               if isinstance(row.get("advanced_config"), dict)
+                               else {}, ensure_ascii=False),
                     1 if row.get("archived") else 0,
                     str(row.get("archived_at") or ""),
                     str(row.get("created_at") or now),

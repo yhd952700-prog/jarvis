@@ -1,0 +1,177 @@
+"""G2 高级设置六组 + 真保存闭环测试。
+
+覆盖：六组创建/编辑同一规则落库读回、重启（重开 store）保留、
+Memory 越权拒绝、保留边界不可绕、Provider 手填假 ID 拒绝、
+协作同 Space 校验与撤销即失效、预算软提醒不中断、Skill 关闭判定。
+"""
+from __future__ import annotations
+
+import pytest
+from fastapi.testclient import TestClient
+
+from src.workbench.advanced_config import (
+    AdvancedConfigError,
+    budget_status,
+    collaboration_allowed,
+    memory_visible_to,
+    skill_enabled,
+    validate_advanced_config,
+)
+from src.workbench.store import RegistryFieldError, WorkbenchStore, _reset_workbench_store
+
+PASSWORD = "g2-advanced-config-password-1"
+ALICE = ["alice"]
+
+
+def _cfg(**over):
+    cfg = {
+        "identity": {"position": "盯竞品", "collaboration_role": "lead"},
+        "model_memory": {"provider_id": "",
+                         "memory": {"private": True, "department_shared": True,
+                                    "space_knowledge": False,
+                                    "company_knowledge": False}},
+        "skills_tools": {"disabled_skills": ["财务核算"], "plugins_enabled": False,
+                         "mcp_enabled": True,
+                         "tool_categories": {"browser": True, "terminal": False}},
+        "security": {"permission_profile": "custom", "approval_policy": "auto_all"},
+        "collaboration": {"mode": "same_space", "peer_agent_ids": [],
+                          "notifications": {"completed": True, "blocked": True,
+                                            "approval": False, "budget": True}},
+        "budget": {"soft_limit_usd": 20, "warn_at_ratio": 0.8,
+                   "monthly_token_limit": 100000, "model_resource_note": "优先便宜模型"},
+    }
+    cfg.update(over)
+    return cfg
+
+
+@pytest.fixture
+def store(tmp_path):
+    return WorkbenchStore(str(tmp_path / "workbench.db"))
+
+
+def test_six_groups_create_patch_restart_roundtrip(store, tmp_path):
+    bot = store.create_bot("alice", {
+        "name": "研究员", "department": "增长", "advanced_config": _cfg()})
+    cfg = bot["advanced_config"]
+    assert cfg["identity"]["collaboration_role"] == "lead"
+    assert cfg["skills_tools"]["disabled_skills"] == ["财务核算"]
+    assert cfg["security"]["reserved_boundary"] == [
+        "payment", "purchase", "contract", "spending", "credential"]
+    assert bot["memory_scope"] == "department"
+    # 编辑同一规则
+    cfg2 = _cfg(budget={"soft_limit_usd": 5, "warn_at_ratio": 0.5})
+    updated = store.update_bot(ALICE, bot["id"], {"advanced_config": cfg2})
+    assert updated["advanced_config"]["budget"]["soft_limit_usd"] == 5
+    # 重启保留：重开 store 读回真值
+    reopened = WorkbenchStore(str(tmp_path / "workbench.db")).get_bot(ALICE, bot["id"])
+    assert reopened["advanced_config"]["budget"]["soft_limit_usd"] == 5
+    assert reopened["advanced_config"]["identity"]["position"] == "盯竞品"
+
+
+def test_memory_exceeds_scope_rejected(store):
+    with pytest.raises(RegistryFieldError):
+        store.create_bot("alice", {"name": "x", "advanced_config": _cfg()})  # 无部门却部门共享
+    cfg = _cfg(model_memory={"provider_id": "", "memory": {
+        "private": True, "department_shared": False,
+        "space_knowledge": True, "company_knowledge": False}})
+    with pytest.raises(RegistryFieldError):
+        store.create_bot("alice", {"name": "y", "department": "增长",
+                                   "advanced_config": cfg})  # 无 Space 却 Space 知识
+
+
+def test_reserved_boundary_cannot_bypass():
+    with pytest.raises(AdvancedConfigError):
+        validate_advanced_config(
+            {"security": {"approval_policy": "auto_all",
+                          "reserved_auto_approve": True}},
+            department="增长")
+    with pytest.raises(AdvancedConfigError):
+        validate_advanced_config(
+            {"security": {"reserved_boundary": ["payment"]}}, department="增长")
+    with pytest.raises(AdvancedConfigError):
+        validate_advanced_config({"budget": {"hard_stop": True}}, department="增长")
+
+
+def test_collaboration_revoke_immediate_and_cross_space():
+    cfg = validate_advanced_config(
+        {"collaboration": {"mode": "selected", "peer_agent_ids": ["bot-a"]}},
+        department="增长")
+    assert collaboration_allowed(cfg, "bot-a", same_space=True)
+    assert not collaboration_allowed(cfg, "bot-a", same_space=False)
+    revoked = validate_advanced_config(
+        {"collaboration": {"mode": "selected", "peer_agent_ids": ["bot-b"]}},
+        department="增长")
+    assert not collaboration_allowed(revoked, "bot-a", same_space=True)
+
+
+def test_memory_visibility_and_skill_and_budget_soft():
+    cfg = validate_advanced_config(_cfg(), department="增长")
+    assert memory_visible_to(cfg, same_department=True, same_space=True,
+                             same_company=True, is_self=False)
+    assert not memory_visible_to(cfg, same_department=False, same_space=True,
+                                 same_company=True, is_self=False)
+    assert not skill_enabled(cfg, "财务核算")
+    assert skill_enabled(cfg, "市场调研")
+    st = budget_status(cfg, spent_usd=999)
+    assert st["level"] == "over_soft_limit" and st["blocks_work"] is False
+
+
+@pytest.fixture
+def env(tmp_path, monkeypatch):
+    values = {
+        "JARVIS_HUMAN_IDENTITIES_BACKEND": "file",
+        "JARVIS_HUMAN_IDENTITIES_FILE": str(tmp_path / "identities.json"),
+        "JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY": "g2-test-key",
+        "JARVIS_AUTH_SECRETS_FILE": str(tmp_path / "auth_secrets.json"),
+        "JARVIS_WORKBENCH_DB": str(tmp_path / "workbench.db"),
+        "JARVIS_DATA_DIR": str(tmp_path / "data"),
+    }
+    for k, v in values.items():
+        monkeypatch.setenv(k, v)
+    import src.kernels.identity as identity_module
+    monkeypatch.setattr(identity_module, "_global_manager", None)
+    _reset_workbench_store()
+    yield values
+    _reset_workbench_store()
+
+
+@pytest.fixture
+def client(env):
+    from src.gateway.main import get_app
+    with TestClient(get_app()) as c:
+        yield c
+
+
+def _headers(client):
+    r = client.post("/v1/accounts/register",
+                    json={"principal": "boss", "password": PASSWORD})
+    assert r.status_code == 200, r.text
+    r = client.post("/v1/auth/login",
+                    json={"principal": "boss", "secret": PASSWORD})
+    assert r.status_code == 200, r.text
+    return {"Authorization": f"Bearer {r.json()['access_token']}"}
+
+
+def test_gateway_provider_handfill_rejected_and_config_saved(client):
+    h = _headers(client)
+    bad = _cfg(model_memory={"provider_id": "fake-handfilled-id",
+                             "memory": {"private": True, "department_shared": True}})
+    r = client.post("/v1/workbench/bots", headers=h, json={
+        "name": "假Provider", "department": "增长", "advanced_config": bad})
+    assert r.status_code == 422, r.text
+    r = client.post("/v1/workbench/bots", headers=h, json={
+        "name": "真保存", "department": "增长", "advanced_config": _cfg()})
+    assert r.status_code == 201, r.text
+    bot = r.json()["bot"]
+    assert bot["advanced_config"]["budget"]["soft_limit_usd"] == 20
+    # 编辑保存 + 读回后端真值
+    r = client.patch(f"/v1/workbench/bots/{bot['id']}", headers=h, json={
+        "advanced_config": _cfg(budget={"soft_limit_usd": 7, "warn_at_ratio": 0.9})})
+    assert r.status_code == 200, r.text
+    r = client.get(f"/v1/workbench/bots/{bot['id']}", headers=h)
+    assert r.json()["bot"]["advanced_config"]["budget"]["soft_limit_usd"] == 7
+    # 协作跨 Space/不存在对象拒绝
+    r = client.patch(f"/v1/workbench/bots/{bot['id']}", headers=h, json={
+        "advanced_config": _cfg(collaboration={
+            "mode": "selected", "peer_agent_ids": ["bot-nonexistent"]})})
+    assert r.status_code == 404, r.text
