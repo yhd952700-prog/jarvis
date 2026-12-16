@@ -69,3 +69,19 @@ SOFTWARE.
   any channel, parser, or Runtime path.
 - LICENSE.txt: verbatim copy of the upstream root MIT LICENSE
   (true copy, license text only), also reproduced above.
+
+## Code-level true port batch 2 (feature/f-true2-port, 2026-12-16)
+
+- utf16_slice.py: code-level rewrite (TypeScript -> Python) of
+  packages/normalization-core/src/utf16-slice.ts @ 66c4daa, read as
+  plain text only (not checked out, not executed, not imported). The
+  source file carries no copyright header; the upstream root
+  THIRD_PARTY_NOTICES.md does not mention utf16-slice or
+  normalization-core. Surrogate-pair boundary rules, negative-index
+  handling, and truncation semantics carried over item by item on
+  UTF-16 code units (utf-16-le/surrogatepass) to keep the JS index
+  contract exact. Flag JARVIS_OPENCLAW_UTF16_SLICE_ENABLED, default
+  OFF; not wired into any channel, parser, or Runtime path.
+- LICENSE.txt: verbatim copy of the upstream root MIT LICENSE
+  (true copy, license text only; md5 re-verified against upstream
+  this batch).

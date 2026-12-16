@@ -15,6 +15,14 @@ from .balanced_json import (
     extract_balanced_json_fragments,
     extract_balanced_json_prefix,
 )
+from .utf16_slice import (
+    OpenClawUtf16SliceDisabled,
+    avoid_trailing_high_surrogate_break,
+    slice_utf16_safe,
+    truncate_utf16_safe,
+    truncate_with_marker,
+    utf16_slice_enabled,
+)
 from .channel_envelope import (
     DELIVERY_CONFIRMED,
     DELIVERY_FAILED,
@@ -36,6 +44,12 @@ __all__ = [
     "balanced_json_enabled",
     "extract_balanced_json_fragments",
     "extract_balanced_json_prefix",
+    "OpenClawUtf16SliceDisabled",
+    "avoid_trailing_high_surrogate_break",
+    "slice_utf16_safe",
+    "truncate_utf16_safe",
+    "truncate_with_marker",
+    "utf16_slice_enabled",
     "DELIVERY_CONFIRMED",
     "DELIVERY_FAILED",
     "DELIVERY_SUBMITTED",

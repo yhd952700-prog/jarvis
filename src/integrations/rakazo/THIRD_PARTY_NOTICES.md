@@ -59,3 +59,22 @@ section 4(d) so it travels with any future redistribution.
   any account or Runtime path.
 - LICENSE.txt / NOTICE.txt: verbatim copies of the upstream root
   LICENSE / NOTICE (true copies, license text only).
+
+## Code-level true port batch 2 (feature/f-true2-port, 2026-12-16)
+
+- organization_domains.py: code-level rewrite (TypeScript -> Python)
+  of packages/core/src/account/organization-domains.ts @ 1cf4ae3, read
+  as plain text only (not checked out, not executed, not imported).
+  The source file carries no copyright header; packages/core/
+  package.json declares Apache-2.0 and the root NOTICE does not
+  mention this file. Its one imported constant MESSAGING_EMAIL_SUFFIX
+  ("@messaging.invalid") was read the same way from
+  packages/core/src/account/signup-policy.ts line 20. Domain regex,
+  length caps, messaging-domain exclusion, and whole-domain match
+  rule carried over item by item; modified files are marked as
+  modified in the module docstring (Apache-2.0 section 4(b)).
+  Flag JARVIS_RAKAZO_ORGANIZATION_DOMAINS_ENABLED, default OFF; not
+  wired into any account, organization, or Runtime path.
+- LICENSE.txt / NOTICE.txt: verbatim copies of the upstream root
+  LICENSE / NOTICE (true copies, license text only; md5 re-verified
+  against upstream this batch).

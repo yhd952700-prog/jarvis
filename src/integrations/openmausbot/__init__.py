@@ -15,6 +15,13 @@ from .adaptive_poll import (
     adaptive_poll_enabled,
     create_adaptive_scheduler,
 )
+from .admin_scope import (
+    OpenMausBotAdminScopeDisabled,
+    admin_scope_enabled,
+    lacks_admin_scope,
+    reset_refused_routes,
+    unless_refused,
+)
 from .creation_draft import (
     STATUS_CONFIRMED,
     STATUS_DISCARDED,
@@ -34,6 +41,11 @@ __all__ = [
     "OpenMausBotAdaptivePollDisabled",
     "adaptive_poll_enabled",
     "create_adaptive_scheduler",
+    "OpenMausBotAdminScopeDisabled",
+    "admin_scope_enabled",
+    "lacks_admin_scope",
+    "reset_refused_routes",
+    "unless_refused",
     "STATUS_CONFIRMED",
     "STATUS_DISCARDED",
     "STATUS_DRAFT",
