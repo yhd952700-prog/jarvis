@@ -4063,6 +4063,13 @@ def get_app() -> FastAPI:
 
     app.include_router(company_space_router, dependencies=[Depends(_require_human)])
 
+    # 跨设备同数据快照/版本 + 设备配对注册表。端点自带门禁（已登录主体
+    # 或本机回环/relay 身份）；配对认领时手机尚无令牌，故不整组挂
+    # _require_human，边界判定在 cross_device 模块内。
+    from .cross_device import router as cross_device_router
+
+    app.include_router(cross_device_router)
+
     # E 线 Living Mascots：11 状态快照/SSE 推送/avatar_id 绑定。
     # 路由自带账号鉴权（require_account_principal；SSE 另允许 ?token=
     # 兜底，与 a2a /ws/status 同口径），故不整组挂 _require_human

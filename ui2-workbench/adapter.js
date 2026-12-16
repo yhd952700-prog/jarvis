@@ -912,6 +912,27 @@
     });
   }
 
+  /* ===== 跨设备同数据：版本探针 + 设备配对（桌面管理面） =====
+     双端轮询 /version 比 snapshot_version，变了才重拉各集合；
+     配对码生成/设备列表/撤销只在本机桌面可用（后端回环门禁）。 */
+  function crossDeviceVersion() {
+    return request("/v1/cross-device/version");
+  }
+  function crossDeviceSnapshot() {
+    return request("/v1/cross-device/snapshot");
+  }
+  function createPairingCode() {
+    return request("/v1/cross-device/pairing-codes", { method: "POST", body: {} });
+  }
+  function listPairedDevices() {
+    return request("/v1/cross-device/devices").then(function (d) {
+      return (d && d.devices) || [];
+    });
+  }
+  function revokePairedDevice(deviceId) {
+    return request("/v1/cross-device/devices/" + enc(deviceId), { method: "DELETE" });
+  }
+
   /* ===== realfix-D：E 线 avatar_state SSE（fetch 流，鉴权走请求头，
      令牌不进 URL；先 snapshot 对齐再 changed。close() 真断开，
      页面 visibilitychange 隐藏时 close、可见时重连拿新快照，
@@ -1277,6 +1298,11 @@
     deleteCompany: deleteCompany,
     listTasks: listTasks,
     listChatSessions: listChatSessions,
+    crossDeviceVersion: crossDeviceVersion,
+    crossDeviceSnapshot: crossDeviceSnapshot,
+    createPairingCode: createPairingCode,
+    listPairedDevices: listPairedDevices,
+    revokePairedDevice: revokePairedDevice,
     avatarSnapshot: avatarSnapshot,
     connectAvatarSSE: connectAvatarSSE,
     listBotTasks: listBotTasks,
