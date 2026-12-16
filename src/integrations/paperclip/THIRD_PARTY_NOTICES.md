@@ -49,3 +49,19 @@ SOFTWARE.
   JARVIS_PAPERCLIP_BUDGET_ENABLED defaults OFF; zero new dependencies;
   no DB schema, server routes, UI, adapters/plugins, or Cloud paths
   taken.
+
+## Batch 2 (feature/f-hp2-port)
+
+- account_handle.py: behaviour adapted (TypeScript-to-Python code-level
+  rewrite, not a verbatim copy, no upstream code executed) from
+  packages/shared/src/account-handle.ts at the same pinned commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77; upstream tests
+  packages/shared/src/account-handle.test.ts (its final case references
+  the validators/secret.ts schema of another module; only the semantic
+  constraint is carried, that module was not ported).
+- LICENSE.txt in this package is the upstream root LICENSE copied
+  verbatim (md5 31cc2759948d61013f84ef7935e74560, verified against
+  `git show HEAD:LICENSE`); upstream NOTICE: none at repository root.
+- Flag JARVIS_PAPERCLIP_ACCOUNT_HANDLE_ENABLED default OFF; not wired
+  into the Runtime main path, account creation, or any credential
+  store. Dependencies introduced: none.

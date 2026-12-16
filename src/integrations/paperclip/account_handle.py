@@ -1,0 +1,91 @@
+"""Canonical account-handle validation, adapted for Jarvis from Paperclip.
+
+Provenance
+----------
+Upstream project : Paperclip (paperclipai/paperclip)
+Upstream commit  : 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77
+Upstream paths   : packages/shared/src/account-handle.ts
+                   (packages/shared/src/account-handle.test.ts)
+License          : MIT, Copyright (c) 2025 Paperclip AI
+                   (full text in LICENSE.txt / THIRD_PARTY_NOTICES.md
+                   beside this package)
+Upstream NOTICE  : none present at repository root at the pinned commit.
+
+What was ported (behaviour, re-implemented for Jarvis; this is a
+TypeScript-to-Python code-level rewrite, not a verbatim copy of the
+upstream source, and no upstream code was executed):
+  * to_account_handle accepts a raw account identifier only when it can
+    safely name both a directory segment and a secret key, returning
+    None instead of raising so the caller decides how to fail;
+  * the identifier is an identity key, so it is never normalised first
+    (no trimming): surrounding whitespace is a rejection, because
+    normalising could alias two distinct identifiers onto one handle;
+  * rules: non-empty string, no leading/trailing whitespace, matches
+    ^[a-zA-Z0-9_.-]+$, at most ACCOUNT_HANDLE_MAX_LENGTH (100) chars
+    (the upstream secret-key limit is 120 and the longest caller prefix
+    is 11 chars, so 100 leaves headroom), neither "." nor "..", and no
+    leading "-" (which would read as a command-line option).
+
+Jarvis adaptations (modification record):
+  * Feature flag JARVIS_PAPERCLIP_ACCOUNT_HANDLE_ENABLED, default OFF.
+    Calling while the flag is off raises PaperclipAccountHandleDisabled
+    unless the caller passes enabled=True explicitly (tests / approved
+    wiring). Not wired into the Runtime main path, account creation, or
+    any credential store; enabling requires separate review.
+  * Non-string inputs return None, mirroring the upstream typeof check.
+  * No new dependencies (standard library only), no I/O, no DB schema,
+    routes, UI, adapters/plugins, or Cloud paths taken.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+from typing import Any
+
+ENABLED_ENV = "JARVIS_PAPERCLIP_ACCOUNT_HANDLE_ENABLED"
+
+ACCOUNT_HANDLE_MAX_LENGTH = 100
+
+# Same character class the upstream secret-key schema allows.
+_ACCOUNT_HANDLE_RE = re.compile(r"^[a-zA-Z0-9_.-]+$")
+
+
+class PaperclipAccountHandleDisabled(RuntimeError):
+    """Raised when the Paperclip account-handle port is used while disabled."""
+
+
+def account_handle_enabled() -> bool:
+    return (os.environ.get(ENABLED_ENV) or "").strip().lower() in {
+        "1", "true", "yes", "on",
+    }
+
+
+def to_account_handle(
+    raw_account_id: Any, *, enabled: bool | None = None
+) -> str | None:
+    """Return the canonical handle for a raw identifier, or None.
+
+    The value is returned unchanged when accepted; it is never trimmed
+    or otherwise normalised (see module docstring for the aliasing risk).
+    """
+    if enabled is None:
+        enabled = account_handle_enabled()
+    if not enabled:
+        raise PaperclipAccountHandleDisabled(
+            f"{ENABLED_ENV} is off (default); Paperclip account handles "
+            "are not enabled"
+        )
+    if not isinstance(raw_account_id, str) or not raw_account_id:
+        return None
+    if raw_account_id.strip() != raw_account_id:
+        return None
+    if not _ACCOUNT_HANDLE_RE.match(raw_account_id):
+        return None
+    if len(raw_account_id) > ACCOUNT_HANDLE_MAX_LENGTH:
+        return None
+    if raw_account_id in {".", ".."}:
+        return None
+    if raw_account_id.startswith("-"):
+        return None
+    return raw_account_id
