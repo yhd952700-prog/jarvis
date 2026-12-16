@@ -520,6 +520,29 @@ class ModelHubService:
             raise NotFoundError(f"账号不存在: {account_id}", code="account_not_found")
         return self._secrets.get(account["credential_ref"])
 
+    def fetch_bearer_credential(
+        self, provider_id: str, account_id: str, *, transport: Any = None
+    ) -> Optional[str]:
+        """取可直接发给上游的凭证：API Key 原样；订阅 OAuth 取
+        access_token（过期自动 refresh，无 refresh 抛 OAuthError
+        token_expired）。绝不把 token 束 JSON 整串当 Bearer 发出。
+        返回原文仅供受控调用内部使用。"""
+        provider = self.store.get_provider(provider_id)
+        if provider is None:
+            raise NotFoundError(f"供应商不存在: {provider_id}", code="provider_not_found")
+        account = self.store.get_account(account_id)
+        if account is None or account["provider_id"] != provider_id:
+            raise NotFoundError(f"账号不存在: {account_id}", code="account_not_found")
+        if provider["auth_kind"] != "subscription_oauth":
+            return self._secrets.get(account["credential_ref"])
+        from . import oauth as _oauth
+
+        config = _oauth.config_from_stored(provider.get("oauth_config"))
+        return _oauth.ensure_fresh_access_token(
+            custom=config, secret_store=self._secrets,
+            secret_name=account["credential_ref"], transport=transport,
+        )
+
     # ------------------------------------------------------------------ #
     # Model CRUD
     # ------------------------------------------------------------------ #

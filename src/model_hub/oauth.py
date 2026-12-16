@@ -21,6 +21,7 @@ import json
 import os
 import re
 import secrets
+import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Protocol
 from urllib.parse import urlencode, urlparse
@@ -46,6 +47,13 @@ __all__ = [
     "build_authorization_url",
     "exchange_code",
     "refresh_token",
+    "resolve_oauth_config",
+    "config_from_stored",
+    "discover_oidc_config",
+    "parse_token_bundle",
+    "bundle_expired",
+    "ensure_fresh_access_token",
+    "is_loopback_url",
 ]
 
 # ---------------------------------------------------------------------------
@@ -239,6 +247,11 @@ class SubscriptionPreset:
     scopes: tuple = ()
     extra_authorize_params: Dict[str, str] = field(default_factory=dict)
     note: str = ""
+    # 授权成功后建 provider 用的模型协议与官方 API 基址。注意：订阅
+    # OAuth token 是否被官方 API 端点接受以各家政策为准，发现/测试
+    # 会如实呈现上游结果（401 即 401），不假装已连接。
+    protocol: str = "openai_chat"
+    default_base_url: Optional[str] = None
 
     @property
     def supported(self) -> bool:
@@ -258,6 +271,8 @@ class SubscriptionPreset:
                 else "暂无官方订阅授权，请改用 API Key 连接"
             ),
             "note": self.note,
+            "protocol": self.protocol,
+            "default_base_url": self.default_base_url,
         }
 
 
@@ -272,6 +287,8 @@ SUBSCRIPTION_PRESETS: Dict[str, SubscriptionPreset] = {
             token_url="https://auth.openai.com/oauth/token",
             scopes=("openid", "profile", "email", "offline_access"),
             note="OpenAI 官方 OAuth 端点；client_id 须为调用方在 OpenAI 注册的应用。",
+            protocol="openai_chat",
+            default_base_url="https://api.openai.com/v1",
         ),
         SubscriptionPreset(
             id="claude",
@@ -281,6 +298,8 @@ SUBSCRIPTION_PRESETS: Dict[str, SubscriptionPreset] = {
             token_url="https://console.anthropic.com/v1/oauth/token",
             scopes=("org:create_api_key", "user:profile", "user:inference"),
             note="Anthropic 官方 OAuth 端点；client_id 须为调用方注册的应用。",
+            protocol="anthropic_messages",
+            default_base_url="https://api.anthropic.com",
         ),
         SubscriptionPreset(
             id="gemini",
@@ -295,6 +314,8 @@ SUBSCRIPTION_PRESETS: Dict[str, SubscriptionPreset] = {
             ),
             extra_authorize_params={"access_type": "offline", "prompt": "consent"},
             note="Google 官方 OAuth 2.0 端点；client_id 须为调用方在 Google Cloud 注册的应用。",
+            protocol="gemini_generate",
+            default_base_url="https://generativelanguage.googleapis.com",
         ),
         SubscriptionPreset(
             id="grok",
@@ -347,6 +368,23 @@ def get_subscription_preset(preset_id: str) -> SubscriptionPreset:
 
 _LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 _SCOPE_RE = re.compile(r"^[\w\-.:/]+$")
+# extra_authorize_params 绝不许覆盖的保留参数（state/PKCE 被覆盖即
+# 防 CSRF 与 PKCE 失效）。
+_RESERVED_AUTHORIZE_PARAMS = frozenset({
+    "response_type", "client_id", "redirect_uri", "scope", "state",
+    "code_challenge", "code_challenge_method",
+})
+
+
+def is_loopback_url(url: str) -> bool:
+    """URL 主机是否为 loopback 字面量（127.0.0.1/localhost/::1）。
+
+    只认字面量不做 DNS：owner 显式配置的本机端点（本地 IdP、本地
+    模型服务）可走 http 且豁免 SSRF 地址层；私网 LAN/元数据地址
+    不在此列，仍一律拦截。
+    """
+    host = (urlparse(url or "").hostname or "").lower()
+    return host in _LOOPBACK_HOSTS
 
 
 @dataclass
@@ -380,19 +418,47 @@ def _validate_endpoint(url: str, label: str, *, allow_http_loopback: bool) -> No
 
 
 def validate_custom_oauth_config(config: CustomOAuthConfig) -> CustomOAuthConfig:
-    """校验自定义 OAuth/OIDC 配置；不合法抛 OAuthError(invalid_config)。"""
-    if not (config.name or "").strip():
-        raise OAuthError("invalid_config", "自定义 OAuth 必须填写名称。")
-    if not (config.client_id or "").strip():
+    """校验自定义 OAuth/OIDC 配置；不合法抛 OAuthError(invalid_config)。
+
+    端点必须 https；唯一例外是 loopback 字面量 http（本机 IdP /
+    本地开发授权服务，凭证只发往本机）。私网/公网 http 一律拒绝。
+    """
+    if not (config.name or "").strip() or len(config.name.strip()) > 80:
+        raise OAuthError("invalid_config", "自定义 OAuth 必须填写名称（≤80 字）。")
+    if not (config.client_id or "").strip() or len(config.client_id.strip()) > 512:
         raise OAuthError("invalid_config", "自定义 OAuth 必须填写 client_id。")
-    _validate_endpoint(config.authorization_url, "authorization_url", allow_http_loopback=False)
-    _validate_endpoint(config.token_url, "token_url", allow_http_loopback=False)
+    if any(ch.isspace() for ch in config.client_id.strip()):
+        raise OAuthError("invalid_config", "client_id 不能包含空白字符。")
+    _validate_endpoint(config.authorization_url, "authorization_url", allow_http_loopback=True)
+    _validate_endpoint(config.token_url, "token_url", allow_http_loopback=True)
     _validate_endpoint(config.redirect_uri, "redirect_uri", allow_http_loopback=True)
-    if not config.scopes:
-        raise OAuthError("invalid_config", "自定义 OAuth 至少需要一个 scope。")
+    if not config.scopes or len(config.scopes) > 32:
+        raise OAuthError("invalid_config", "自定义 OAuth 需要 1–32 个 scope。")
+    seen = set()
     for scope in config.scopes:
-        if not isinstance(scope, str) or not _SCOPE_RE.match(scope):
+        if not isinstance(scope, str) or len(scope) > 256 or not _SCOPE_RE.match(scope):
             raise OAuthError("invalid_config", f"scope 不合法：{scope!r}。")
+        if scope in seen:
+            raise OAuthError("invalid_config", f"scope 重复：{scope!r}。")
+        seen.add(scope)
+    for key, value in (config.extra_authorize_params or {}).items():
+        if key in _RESERVED_AUTHORIZE_PARAMS:
+            raise OAuthError(
+                "invalid_config",
+                f"extra_authorize_params 不能覆盖保留参数 {key!r}。",
+            )
+        if not isinstance(value, str) or len(value) > 512:
+            raise OAuthError("invalid_config", f"授权附加参数 {key!r} 不合法。")
+    if config.client_secret_ref is not None:
+        ref = config.client_secret_ref
+        if not isinstance(ref, str) or not ref.strip() or any(
+            ch.isspace() for ch in ref
+        ) or len(ref) > 256:
+            raise OAuthError(
+                "invalid_config",
+                "client_secret_ref 必须是 SecretStore 中的键名（不含空白），"
+                "不能直接填写 client_secret 明文。",
+            )
     return config
 
 
@@ -439,6 +505,131 @@ def resolve_oauth_config(
     raise OAuthError("invalid_config", "必须提供订阅预设或自定义 OAuth 配置。")
 
 
+def custom_config_from_dict(raw: Optional[Dict[str, Any]]) -> Optional[CustomOAuthConfig]:
+    """API/落库的 custom dict → CustomOAuthConfig（不丢 secret_ref/extra）。"""
+    if not raw:
+        return None
+    scopes = raw.get("scopes") or []
+    return CustomOAuthConfig(
+        name=str(raw.get("name") or ""),
+        authorization_url=str(raw.get("authorization_url") or ""),
+        token_url=str(raw.get("token_url") or ""),
+        client_id=str(raw.get("client_id") or ""),
+        scopes=[str(s) for s in scopes] if isinstance(scopes, list) else [],
+        redirect_uri=str(raw.get("redirect_uri") or ""),
+        client_secret_ref=raw.get("client_secret_ref") or None,
+        extra_authorize_params={
+            str(k): str(v)
+            for k, v in (raw.get("extra_authorize_params") or {}).items()
+        } if isinstance(raw.get("extra_authorize_params"), dict) else {},
+    )
+
+
+def config_from_stored(oauth_config: Optional[Dict[str, Any]]) -> CustomOAuthConfig:
+    """provider 落库的 oauth_config → 已校验配置（刷新/取 token 时重建）。
+
+    落库形状与 callback 写入一致：{preset_id, custom, client_id,
+    redirect_uri}。缺失/损坏时诚实抛 invalid_config，不猜端点。
+    """
+    stored = oauth_config or {}
+    return resolve_oauth_config(
+        preset_id=stored.get("preset_id") or None,
+        custom=custom_config_from_dict(stored.get("custom")),
+        client_id=stored.get("client_id") or None,
+        redirect_uri=str(stored.get("redirect_uri") or ""),
+    )
+
+
+# ---------------------------------------------------------------------------
+# OIDC discovery（自定义 OIDC 校验）
+# ---------------------------------------------------------------------------
+
+
+def discover_oidc_config(
+    issuer_url: str,
+    *,
+    transport: Optional[Transport] = None,
+    timeout: float = 10.0,
+    validate_target: Optional[Callable[[str], None]] = None,
+) -> Dict[str, Any]:
+    """拉 {issuer}/.well-known/openid-configuration 并校验后返回端点。
+
+    校验：issuer 必须 https（loopback 字面量可 http）、无内嵌凭据/
+    fragment；文档 issuer 与请求 issuer 一致（防张冠李戴）；授权/
+    token 端点齐全且同等校验；声明支持 authorization code；若文档
+    明示 PKCE 方法则必须含 S256（未声明时 pkce_s256=None 诚实标注
+    未知，不假装支持）。返回值不含任何凭证。
+    """
+    issuer = (issuer_url or "").strip().rstrip("/")
+    _validate_endpoint(issuer, "issuer_url", allow_http_loopback=True)
+    well_known = issuer + "/.well-known/openid-configuration"
+    validator = validate_target or _default_validate_target
+    try:
+        validator(well_known)
+    except OAuthError:
+        raise
+    except Exception:
+        raise OAuthError(
+            "ssrf_blocked", "issuer 地址未通过出站安全校验，已拒绝请求。"
+        ) from None
+    send = transport or default_transport
+    try:
+        resp = send(
+            "GET", well_known,
+            headers={"Accept": "application/json"},
+            params=None, data=None, timeout=timeout,
+        )
+    except TransportTimeout:
+        raise OAuthError("timeout", "请求 OIDC discovery 文档超时。") from None
+    except TransportError:
+        raise OAuthError("network_error", "无法连接 OIDC issuer。") from None
+    doc = resp.json_data if isinstance(resp.json_data, dict) else None
+    if resp.status_code != 200 or doc is None:
+        raise OAuthError(
+            "oidc_discovery_failed",
+            f"OIDC discovery 返回 HTTP {resp.status_code}，"
+            "请确认 issuer 地址正确且支持 OpenID Connect Discovery。",
+        )
+    doc_issuer = str(doc.get("issuer") or "").rstrip("/")
+    if doc_issuer != issuer:
+        raise OAuthError(
+            "oidc_issuer_mismatch",
+            "discovery 文档声明的 issuer 与填写的 issuer 不一致，已拒绝。",
+        )
+    authorization_url = str(doc.get("authorization_endpoint") or "")
+    token_url = str(doc.get("token_endpoint") or "")
+    _validate_endpoint(authorization_url, "authorization_endpoint",
+                       allow_http_loopback=True)
+    _validate_endpoint(token_url, "token_endpoint", allow_http_loopback=True)
+    response_types = doc.get("response_types_supported")
+    if isinstance(response_types, list) and "code" not in response_types:
+        raise OAuthError(
+            "oidc_unsupported",
+            "该 issuer 不支持 authorization code 流程，无法用订阅授权连接。",
+        )
+    methods = doc.get("code_challenge_methods_supported")
+    if isinstance(methods, list):
+        if "S256" not in methods:
+            raise OAuthError(
+                "oidc_unsupported",
+                "该 issuer 不支持 PKCE S256，Jarvis 不降级为无 PKCE 授权。",
+            )
+        pkce_s256: Optional[bool] = True
+    else:
+        pkce_s256 = None
+    scopes = doc.get("scopes_supported")
+    return {
+        "issuer": issuer,
+        "authorization_url": authorization_url,
+        "token_url": token_url,
+        "scopes_supported": (
+            [str(s) for s in scopes if isinstance(s, str)][:64]
+            if isinstance(scopes, list) else []
+        ),
+        "pkce_s256": pkce_s256,
+    }
+
+
 # ---------------------------------------------------------------------------
 # PKCE / state
 # ---------------------------------------------------------------------------
@@ -480,7 +671,10 @@ def build_authorization_url(
         raise OAuthError("invalid_config", "授权请求必须带 state。")
     if not code_challenge:
         raise OAuthError("invalid_config", "授权请求必须带 PKCE code_challenge。")
-    params = {
+    # 附加参数先放、核心参数后放：即便校验被绕过，state/PKCE 等
+    # 保留参数也绝不被覆盖。
+    params = dict(config.extra_authorize_params or {})
+    params.update({
         "response_type": "code",
         "client_id": config.client_id,
         "redirect_uri": config.redirect_uri,
@@ -488,20 +682,26 @@ def build_authorization_url(
         "state": state,
         "code_challenge": code_challenge,
         "code_challenge_method": "S256",
-    }
-    params.update(config.extra_authorize_params)
+    })
     sep = "&" if "?" in config.authorization_url else "?"
     return config.authorization_url + sep + urlencode(params)
 
 
 def _default_validate_target(url: str) -> None:
-    """复用仓库 SSRF 校验（src/ai/net_guard.py），每次请求前执行。"""
+    """复用仓库 SSRF 校验（src/ai/net_guard.py），每次请求前执行。
+
+    窄例外：loopback 字面量端点（owner 显式配置的本机 IdP）允许
+    http + 回环；私网 LAN/链路本地/元数据地址仍一律拦截。
+    """
     try:
         from ..ai.net_guard import assert_safe_runtime_target
     except ImportError:  # src 在 sys.path 时 model_hub 为顶层包
         from src.ai.net_guard import assert_safe_runtime_target
 
-    assert_safe_runtime_target(url, context="OAuth token 端点", has_credential=True)
+    assert_safe_runtime_target(
+        url, context="OAuth token 端点", has_credential=True,
+        allow_loopback=is_loopback_url(url),
+    )
 
 
 _SAFE_ERROR_CODE_RE = re.compile(r"^[a-z0-9_\-]{1,64}$")
@@ -559,11 +759,20 @@ def _token_request(
             "token_exchange_failed",
             f"token 端点返回 HTTP {resp.status_code}，授权未完成{detail}。",
         )
+    obtained_at = int(time.time())
+    expires_in = payload.get("expires_in")
+    if not isinstance(expires_in, (int, float)) or isinstance(expires_in, bool) \
+            or expires_in <= 0:
+        expires_in = None
     bundle = {
         "access_token": payload["access_token"],
         "refresh_token": payload.get("refresh_token") or previous_refresh_token,
         "token_type": payload.get("token_type") or "Bearer",
-        "expires_in": payload.get("expires_in"),
+        "expires_in": expires_in,
+        "obtained_at": obtained_at,
+        # 上游没给 expires_in 时过期时刻未知（None）：不编造，
+        # 使用时直发、上游 401 如实呈现。
+        "expires_at": obtained_at + int(expires_in) if expires_in else None,
         "scope": payload.get("scope") or " ".join(config.scopes),
     }
     secret_store.set(secret_name, json.dumps(bundle))
@@ -572,6 +781,7 @@ def _token_request(
         "secret_name": secret_name,
         "token_type": bundle["token_type"],
         "expires_in": bundle["expires_in"],
+        "expires_at": bundle["expires_at"],
         "scope": bundle["scope"],
         "has_refresh_token": bool(bundle["refresh_token"]),
     }
@@ -597,6 +807,8 @@ def exchange_code(
     )
     if not code or not code_verifier:
         raise OAuthError("invalid_config", "缺少授权码或 code_verifier。")
+    if not re.fullmatch(r"[A-Za-z0-9\-._~]{43,128}", code_verifier):
+        raise OAuthError("invalid_config", "code_verifier 形状不合法（RFC 7636）。")
     return _token_request(
         config,
         {
@@ -654,3 +866,77 @@ def refresh_token(
         validate_target=validate_target,
         previous_refresh_token=stored_refresh,
     )
+
+
+# ---------------------------------------------------------------------------
+# Token 束读取 / 过期 / 按需刷新（发现与聊天运行时的统一入口）
+# ---------------------------------------------------------------------------
+
+
+def parse_token_bundle(raw: Optional[str]) -> Optional[Dict[str, Any]]:
+    """SecretStore 原文 → token 束；不是 OAuth 束返回 None。
+
+    订阅凭证存的是 JSON 束，绝不能把整串 JSON 当 Bearer/api_key
+    发给上游（此前发现/聊天正是这样断的）。
+    """
+    if not raw:
+        return None
+    try:
+        bundle = json.loads(raw)
+    except (ValueError, TypeError):
+        return None
+    if not isinstance(bundle, dict) or not bundle.get("access_token"):
+        return None
+    return bundle
+
+
+def bundle_expired(
+    bundle: Dict[str, Any], *, now: Optional[float] = None, skew_seconds: int = 60
+) -> bool:
+    """已知 expires_at 且已过（含提前量）才判过期；未知不编造。"""
+    expires_at = bundle.get("expires_at")
+    if not isinstance(expires_at, (int, float)) or isinstance(expires_at, bool):
+        return False
+    return (time.time() if now is None else now) >= expires_at - skew_seconds
+
+
+def ensure_fresh_access_token(
+    *,
+    preset_id: Optional[str] = None,
+    custom: Optional[CustomOAuthConfig] = None,
+    client_id: Optional[str] = None,
+    redirect_uri: str = "",
+    secret_store: SecretStoreLike,
+    secret_name: str,
+    transport: Optional[Transport] = None,
+    timeout: float = 15.0,
+    validate_target: Optional[Callable[[str], None]] = _default_validate_target,
+    now: Optional[float] = None,
+) -> str:
+    """取可用的 access_token：未过期直返，过期且有 refresh 先刷新。
+
+    诚实失败：无束 → no_credential；过期无 refresh → token_expired
+    （请重新授权）；刷新被上游拒绝 → token_exchange_failed 原样抛。
+    返回值是凭证原文，仅供受控调用内部使用，绝不进响应/日志。
+    """
+    bundle = parse_token_bundle(secret_store.get(secret_name))
+    if bundle is None:
+        raise OAuthError(
+            "no_credential", "该订阅连接没有可用凭证，请重新走授权流程。")
+    if not bundle_expired(bundle, now=now):
+        return str(bundle["access_token"])
+    if not bundle.get("refresh_token"):
+        raise OAuthError(
+            "token_expired",
+            "订阅授权已过期且没有 refresh_token，请重新走授权流程。")
+    refresh_token(
+        preset_id=preset_id, custom=custom, client_id=client_id,
+        redirect_uri=redirect_uri, secret_store=secret_store,
+        secret_name=secret_name, transport=transport, timeout=timeout,
+        validate_target=validate_target,
+    )
+    refreshed = parse_token_bundle(secret_store.get(secret_name))
+    if refreshed is None:
+        raise OAuthError(
+            "no_credential", "刷新后凭证不可用，请重新走授权流程。")
+    return str(refreshed["access_token"])

@@ -12,9 +12,12 @@ capability_source, context_length}。能力默认全开放并标
 ``capability_source="unknown"``；上游明确给出能力信息时标 ``"provider"``。
 不支持的 protocol 返回 ``discovery_supported: False``，不假装。
 
-SSRF：每次请求前复用仓库 ``src/ai/net_guard.py`` 校验；私网/回环
-endpoint 仅本地类型（ollama / lm_studio / vllm）允许 loopback，
-其余类型在发请求前即拒绝。HTTP 经可注入 transport（见 oauth.py）。
+SSRF：每次请求前复用仓库 ``src/ai/net_guard.py`` 校验；私网 LAN/
+链路本地/元数据 endpoint 仅本地类型（ollama / lm_studio / vllm）
+可达，其余类型在发请求前即拒绝。loopback 字面量（127.0.0.1/
+localhost/::1）是 owner 显式配置的本机端点，任何类型放行——
+凭证只发往本机；域名解析到私网仍由 net_guard 拦截。
+HTTP 经可注入 transport（见 oauth.py）。
 """
 from __future__ import annotations
 
@@ -209,6 +212,16 @@ def _is_private_literal_host(base_url: str) -> bool:
     )
 
 
+def _is_loopback_literal_host(base_url: str) -> bool:
+    host = (urlparse(base_url or "").hostname or "").lower()
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
 def _default_validate_target(base_url: str, *, allow_loopback: bool, has_credential: bool) -> None:
     try:
         from ..ai.net_guard import assert_safe_runtime_target
@@ -264,20 +277,23 @@ def discover_models(
         }
 
     is_local = (provider_type or proto).strip().lower() in LOCAL_PROVIDER_TYPES
-    # 私网/回环字面量：非本地类型发请求前即拒（确定性，不依赖 DNS）。
-    if _is_private_literal_host(base_url) and not is_local:
+    is_loopback = _is_loopback_literal_host(base_url)
+    # 私网字面量（非 loopback）：非本地类型发请求前即拒（确定性，
+    # 不依赖 DNS）。loopback 字面量为显式本机端点，放行。
+    if _is_private_literal_host(base_url) and not is_local and not is_loopback:
         return {
             "discovery_supported": True,
             "models": [],
             "error": _error(
                 "ssrf_blocked",
-                "该地址指向私网/本机，仅 Ollama / LM Studio / vLLM 本地类型允许，已拒绝请求。",
+                "该地址指向私网，仅 Ollama / LM Studio / vLLM 本地类型允许，已拒绝请求。",
             ),
         }
     if validate_target is not None:
         try:
             validate_target(
-                base_url, allow_loopback=is_local, has_credential=bool(api_key)
+                base_url, allow_loopback=is_local or is_loopback,
+                has_credential=bool(api_key)
             )
         except Exception:
             return {
