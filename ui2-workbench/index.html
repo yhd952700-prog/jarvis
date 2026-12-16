@@ -310,6 +310,11 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 #liveBanner.ok .dot2{background:var(--green)}
 #liveBanner.bad .dot2{background:var(--red)}
 #liveBanner button{color:var(--amber);font-weight:700;flex:none;min-height:32px}
+/* 创建员工进行中：阶段文案+已用时（live 串行写后端时不再静止假死） */
+#createStage{display:flex;align-items:center;gap:var(--sp-2);margin:var(--sp-2) 0;padding:var(--sp-2) var(--sp-3);border-radius:var(--rd-12);background:var(--surface-chip);color:var(--ink2);font-size:var(--fs-13)}
+#createStage .spin{flex:none;width:14px;height:14px;border-radius:50%;border:2px solid var(--border);border-top-color:var(--amber);animation:createSpin .8s linear infinite}
+@keyframes createSpin{to{transform:rotate(360deg)}}
+#createErr .retry-btn{margin-left:var(--sp-2);color:var(--amber);font-weight:700;text-decoration:underline;min-height:32px}
 .avph{width:100%;height:100%;display:grid;place-items:center;background:var(--surface-chip);color:var(--ink3);font-weight:700}
 /* W2 live 权限分类开关 + 审批卡头（沿用令牌） */
 .perm-cat{margin-top:var(--sp-3)}.perm-cat b{font-size:var(--fs-13)}
@@ -741,7 +746,9 @@ function toggleProvider(id){const p=providers.find(x=>x.provider_id===id);if(!p)
 function removeProvider(id){providers=providers.filter(x=>x.provider_id!==id);saveProviders();renderModels();toast("供应商已删除（原型数据）")}
 function toast(t){const el=$("#toast");el.textContent=t;el.classList.add("on");clearTimeout(el._t);el._t=setTimeout(()=>el.classList.remove("on"),2600)}
 function setMobile(m){document.body.classList.toggle("mobile",m);$("#mbD").classList.toggle("on",!m);$("#mbM").classList.toggle("on",m);renderAll()}
-function closeModal(){$("#scrim").classList.remove("on");draft=null;editing=null}
+function closeModal(){/* 创建进行中点遮罩/关闭=取消等待（abort 请求），不留孤儿请求 */
+ if(window.__jarvisCreating&&typeof createCancelClick==="function"){createCancelClick();return}
+ $("#scrim").classList.remove("on");draft=null;editing=null}
 $("#scrim").addEventListener("click",e=>{if(e.target.id==="scrim")closeModal()});
 function suggestName(){const names=["小衡","阿澈","小屿","阿澄","小澜","阿默","小霁","阿遥"];const used=new Set(state.employees.map(e=>e.name));return names.find(n=>!used.has(n))||"新员工"}
 function openCreate(prefill){editing=null;const t=(prefill||"").trim();const[role,dept]=guessRole(t);
@@ -837,7 +844,7 @@ function draftForm(title,sub,btn,fn,isCreate){const d=draft;
  </details>
  <div class="safenote">默认使用安全权限与审批边界；若你在高级设置里主动选「全部开放」，保留边界以外的动作按你的选择执行，可随时改回、暂停或撤销。${APPROVAL_BOUNDARY}。</div>
  <button class="btn-p" onclick="${fn}">${btn}</button>
- <button class="btn-g" onclick="closeModal()">取消</button>`;renderAvGrid()}
+ ${isCreate?'<button class="btn-g" id="createCancelBtn" onclick="createCancelClick()">取消</button>':'<button class="btn-g" onclick="closeModal()">取消</button>'}`;renderAvGrid()}
 function renderAvGrid(){const g=$("#avGrid");if(!g)return;
  g.innerHTML=AVATARS.map(a=>`<button type="button" class="avopt ${draft.avatar_id===a.id?"sel":""}" onclick="pickAvatar('${a.id}')" aria-label="${a.name}"><img loading="lazy" decoding="async" src="${a.src}" alt="${a.name}"><span>${a.name}${draft.avRecommended===a.id?" · 推荐":""}</span></button>`).join("");
  const a=avatarOf(draft);$("#avPreview").innerHTML=avatarIMG(draft);
@@ -851,18 +858,57 @@ function readForm(){const desc=$("#fDesc").value.trim();const[gr,gd]=guessRole(d
  return{name:$("#fName").value.trim(),desc,role:$("#fRole").value.trim()||gr,dept:$("#fDept").value.trim()||gd||"未分部门",
  parentAgentId:$("#fBoss").value,model:$("#fModel").value,backupModel:$("#fBackup").value,modelPk:$("#fModel").value.indexOf("pk:")===0?$("#fModel").value.slice(3):"",backupModelPk:$("#fBackup").value.indexOf("pk:")===0?$("#fBackup").value.slice(3):"",memoryScope:$("#fMemoryScope").value,providerId:$("#fProviderId").value.trim(),skills:$("#fSkills").value.trim(),
  toolPerm:$("#fToolPerm").value,permProfile:$("#fPermProfile").value,approval:$("#fApproval").value,perm:$("#fApproval").value,avatar_id:draft.avatar_id||null,custom_avatar:draft.custom_avatar||null}}
-let __creating=false;
+/* 创建进行中状态机：阶段文案+已用时计时+真取消（AbortController 贯穿
+   adapter 请求）。取消只停等待不关弹窗假装没发生；已落库后取消只停
+   后置审批/权限写入，员工照常进入。守卫命中必须有反馈，绝不静默。 */
+let __creating=false,__createCtl=null;
 function createBtn(){const m=document.getElementById("modal");return m?m.querySelector(".modal-foot .btn-p, :scope > .btn-p"):null}
-function createSetBusy(busy,label){__creating=busy;const b=createBtn();if(!b)return;if(busy){b.dataset.orig=b.textContent;b.disabled=true;b.textContent=label||"创建中…"}else{b.disabled=false;if(b.dataset.orig)b.textContent=b.dataset.orig}}
-function createInlineErr(msg){let el=document.getElementById("createErr");const b=createBtn();if(!el&&b){el=document.createElement("div");el.id="createErr";el.className="field-err-msg";el.setAttribute("role","alert");b.parentNode.insertBefore(el,b)}if(el){el.textContent=msg;el.scrollIntoView({block:"nearest"})}}
+function createStageEl(){let el=document.getElementById("createStage");const b=createBtn();
+ if(!el&&b){el=document.createElement("div");el.id="createStage";el.setAttribute("aria-live","polite");
+  el.innerHTML='<span class="spin" aria-hidden="true"></span><span id="createStageText"></span>';
+  b.parentNode.insertBefore(el,b)}return el}
+function createRenderStage(ctl){const el=createStageEl();if(!el)return;
+ const secs=Math.floor((Date.now()-ctl.startedAt)/1000);
+ const t=document.getElementById("createStageText");
+ if(t)t.textContent=ctl.stageText+(secs>=1?`（已等待 ${secs} 秒，可点「取消创建」停止等待）`:"");
+ const b=createBtn();if(b)b.textContent=ctl.stageText}
+function createSetStage(ctl,text){if(!ctl||__createCtl!==ctl)return;ctl.stageText=text;createRenderStage(ctl)}
+function createStartBusy(stageText){const ctl={controller:(typeof AbortController!=="undefined")?new AbortController():null,
+  startedAt:Date.now(),stageText:stageText||"创建中…",landed:null,timer:null};
+ __creating=true;__createCtl=ctl;window.__jarvisCreating=true;createClearErr();
+ const b=createBtn();if(b){b.dataset.orig=b.textContent;b.disabled=true}
+ const c=document.getElementById("createCancelBtn");
+ if(c){c.dataset.orig=c.textContent;c.textContent="取消创建";c.disabled=false}
+ createRenderStage(ctl);
+ ctl.timer=setInterval(()=>createRenderStage(ctl),250);return ctl}
+function createEndBusy(ctl){if(!ctl||ctl.ended)return;ctl.ended=true;
+ if(ctl.timer)clearInterval(ctl.timer);
+ const st=document.getElementById("createStage");if(st)st.remove();
+ const b=createBtn();if(b){b.disabled=false;if(b.dataset.orig)b.textContent=b.dataset.orig}
+ const c=document.getElementById("createCancelBtn");
+ if(c){c.disabled=false;if(c.dataset.orig)c.textContent=c.dataset.orig}
+ if(__createCtl===ctl){__createCtl=null;__creating=false;window.__jarvisCreating=false}}
+function createCancelClick(){if(!__creating||!__createCtl){closeModal();return}
+ const ctl=__createCtl;
+ if(ctl.controller)ctl.controller.abort();
+ createSetStage(ctl,ctl.landed?"正在取消审批/权限写入…":"正在取消创建…");
+ const c=document.getElementById("createCancelBtn");if(c)c.disabled=true}
+function createInlineErr(msg,retry){let el=document.getElementById("createErr");const b=createBtn();
+ if(!el&&b){el=document.createElement("div");el.id="createErr";el.className="field-err-msg";el.setAttribute("role","alert");b.parentNode.insertBefore(el,b)}
+ if(el){el.textContent=msg;
+  if(retry){const r=document.createElement("button");r.type="button";r.className="retry-btn";
+   r.textContent="重试创建";r.onclick=()=>confirmCreate();el.appendChild(r)}
+  el.scrollIntoView({block:"nearest"})}}
 function createClearErr(){const el=document.getElementById("createErr");if(el)el.remove()}
-function confirmCreate(){if(__creating)return;const f=readForm();if(!f.name){toast("先给员工起个名字");return}if(!f.desc){toast("用一句话说清它负责什么");return}
- createClearErr();createSetBusy(true,LIVE?"创建中…（写入后端）":"创建中…（原型本地）");
- if(LIVE){liveCreate(f);return}
+function confirmCreate(){if(__creating){toast("正在创建中…点「取消创建」可停止等待");return}
+ const f=readForm();if(!f.name){toast("先给员工起个名字");return}if(!f.desc){toast("用一句话说清它负责什么");return}
+ if(LIVE){const ctl=createStartBusy(JarvisAdapter.connected()?"正在创建员工（写入后端）…":"正在连接后端（换取本地会话）…");
+  liveCreate(f,ctl);return}
+ const ctl=createStartBusy("创建中…（原型本地）");
  try{const e={id:uuid(),sessionId:"sess-"+uuid(),status:"idle",...f,paused:false};
  state.employees.push(e);
  state.chats[e.id]=[{from:e.id,text:`你好，Hughes。我是${e.name}，${e.role}，向${bossName(e)}汇报。我的职责：${e.desc}。这是我自己的聊天和记忆空间——你可以在这里继续补充我的工作职责、来源和工作规则，想让我先做什么？`,time:now()}];
- closeModal();sel=e.id;show("chat");if(document.body.classList.contains("mobile"))phShow("detail");renderAll();toast(`已创建员工「${e.name}」（原型本地保存，未写入后端），已进入它的独立聊天`)}catch(err){createInlineErr("创建失败："+(err&&err.message||err)+"。可修改后重试。")}finally{createSetBusy(false)}}
+ createEndBusy(ctl);closeModal();sel=e.id;show("chat");if(document.body.classList.contains("mobile"))phShow("detail");renderAll();toast(`已创建员工「${e.name}」（原型本地保存，未写入后端），已进入它的独立聊天`)}catch(err){createInlineErr("创建失败："+(err&&err.message||err)+"。可修改后重试。",true)}finally{createEndBusy(ctl)}}
 function openEdit(id){const e=emp(id);if(!e)return;editing=id;draft={...e,avatar_id:e.avatar_id||(e.custom_avatar?null:recommendAvatar(e.role,e.desc)),custom_avatar:e.custom_avatar||null,avRecommended:null};delete draft.avatar;
  if(LIVE){const acc=liveAccess[id];draft.modelPk=(acc&&acc.binding&&acc.binding.defaultModelPk)||"";draft.backupModelPk=(acc&&acc.binding&&acc.binding.fallbackModelPk)||""}
  draftForm("员工详情 · "+e.name,LIVE?"名称、职责、部门、头像、模型绑定、权限与审批全部保存到真实后端。":"名称、职责与头像在上面；部门、模型与权限在高级设置里，保存后列表与组织架构同步更新。","保存修改","saveEdit()",false);
@@ -914,14 +960,31 @@ async function liveLoadHistory(agentId,force){if(liveSending[agentId])return;if(
   else if(agentId==="jarvis"&&!(state.chats[agentId]||[]).length)state.chats[agentId]=[{kind:"result",text:"已连接真实后端。跟贾维斯说点什么，或点左侧员工进入它的独立聊天。",time:now()}];
   renderAll();
  }catch(e){toast("历史加载失败："+JarvisAdapter.errorText(e))}}
-async function liveCreate(f){try{const e=await JarvisAdapter.createEmployee(f);
-  try{const notes=await liveApplyBindingApproval(e.id,f);if(notes.length)toast("已创建并写入后端："+notes.join("；"))}
-  catch(err){toast("员工已创建，但模型/权限写入失败："+JarvisAdapter.errorText(err))}
+async function liveCreate(f,ctl){const signal=ctl&&ctl.controller?ctl.controller.signal:undefined;
+ try{
+  if(!JarvisAdapter.connected()){await JarvisAdapter.connect({signal});
+   createSetStage(ctl,"正在创建员工（写入后端）…")}
+  const e=await JarvisAdapter.createEmployee(f,{signal,timeoutMs:20000});
+  if(ctl)ctl.landed=e;
+  createSetStage(ctl,"员工已创建，正在写入审批与权限…");
+  let postNote="";
+  try{const notes=await liveApplyBindingApproval(e.id,f,
+    {signal,onStage:t=>createSetStage(ctl,t)});
+   if(notes.length)postNote=notes.join("；")}
+  catch(err){postNote=(err&&err.code==="cancelled")
+    ?"审批/权限写入已取消，可在员工详情里补设"
+    :"模型/权限写入失败："+JarvisAdapter.errorText(err)+"，可在员工详情重试"}
   state.employees.push(e);state.chats[e.id]=[{kind:"result",text:`已在后端创建员工「${e.name}」，这是它的独立聊天。`,time:now()}];
   liveHistLoaded[e.id]=true;liveBanner("ok",`已连接真实后端 · ${state.employees.length} 位员工`,false);
-  closeModal();sel=e.id;show("chat");if(document.body.classList.contains("mobile"))phShow("detail");renderAll();liveLoadAccess(e.id);
-  toast(`已创建员工「${e.name}」（已落库），已进入它的独立聊天`);
- }catch(err){createInlineErr("创建失败，未落库："+JarvisAdapter.errorText(err)+"。可重试。");toast("创建失败，未落库，可重试")}finally{createSetBusy(false)}}
+  createEndBusy(ctl);closeModal();sel=e.id;show("chat");if(document.body.classList.contains("mobile"))phShow("detail");renderAll();liveLoadAccess(e.id);
+  toast(`已创建员工「${e.name}」（已落库），已进入它的独立聊天`+(postNote?"；"+postNote:""));
+ }catch(err){
+  if(err&&err.code==="cancelled"){
+   createInlineErr("已取消等待创建。若后端已收到请求，员工可能仍会出现在列表中——先刷新确认，再决定是否重试，避免重复创建。",true);
+   toast("已取消创建等待")}
+  else{createInlineErr("创建失败，未确认落库："+JarvisAdapter.errorText(err)+"。可点「重试创建」。",true);
+   toast("创建失败，未确认落库，可重试")}
+ }finally{createEndBusy(ctl)}}
 async function liveSend(t){const agentId=sel;const e0=agentId==="jarvis"?null:emp(agentId);
  const sessionId=JarvisAdapter.sessionIdFor(agentId);const requestId="req-"+uuid();
  const msgs=(state.chats[agentId]=state.chats[agentId]||[]);
@@ -1126,13 +1189,18 @@ async function liveTogglePause(id){const e=emp(id);if(!e)return;
  }catch(err){toast("暂停/恢复失败，未写入后端："+JarvisAdapter.errorText(err))}}
 const LIVE_APPROVAL_MAP={"全部开放":"auto_all","重要动作":"ask_risky","全部动作":"ask_all"};
 function liveApprovalMode(text){for(const k in LIVE_APPROVAL_MAP)if((text||"").indexOf(k)===0)return LIVE_APPROVAL_MAP[k];return "ask_risky"}
-async function liveApplyBindingApproval(agentId,f){const notes=[];
- if(f.modelPk||f.backupModelPk){await JarvisAdapter.setModelBinding(agentId,{defaultModelPk:f.modelPk||null,fallbackModelPk:f.backupModelPk||null});notes.push("模型绑定已写入")}
- await JarvisAdapter.setApprovalPolicy(agentId,liveApprovalMode(f.approval));notes.push("审批策略已写入（保留边界不变）");
- if((f.permProfile||"").indexOf("全部开放")===0){const pv=await JarvisAdapter.grantAll(agentId,false);
-  if(confirm(pv.scopeSummary+"\n\n确认开放该员工全部可用权限？")){await JarvisAdapter.grantAll(agentId,true);notes.push("全部可用权限已开放")}}
- else if((f.permProfile||"").indexOf("只读")===0){await JarvisAdapter.setPermission(agentId,"readonly");notes.push("只读权限已写入")}
- else if((f.permProfile||"").indexOf("安全默认")===0){await JarvisAdapter.setPermission(agentId,"inherit_global");notes.push("权限已设为继承全局默认")}
+async function liveApplyBindingApproval(agentId,f,opts){opts=opts||{};const notes=[];
+ const o={signal:opts.signal,timeoutMs:10000};
+ const stage=t=>{if(opts.onStage)opts.onStage(t)};
+ if(f.modelPk||f.backupModelPk){stage("员工已创建，正在写入模型绑定…");
+  await JarvisAdapter.setModelBinding(agentId,{defaultModelPk:f.modelPk||null,fallbackModelPk:f.backupModelPk||null,signal:o.signal,timeoutMs:o.timeoutMs});notes.push("模型绑定已写入")}
+ stage("员工已创建，正在写入审批策略…");
+ await JarvisAdapter.setApprovalPolicy(agentId,liveApprovalMode(f.approval),o);notes.push("审批策略已写入（保留边界不变）");
+ stage("员工已创建，正在写入权限…");
+ if((f.permProfile||"").indexOf("全部开放")===0){const pv=await JarvisAdapter.grantAll(agentId,false,o);
+  if(confirm(pv.scopeSummary+"\n\n确认开放该员工全部可用权限？")){await JarvisAdapter.grantAll(agentId,true,o);notes.push("全部可用权限已开放")}}
+ else if((f.permProfile||"").indexOf("只读")===0){await JarvisAdapter.setPermission(agentId,"readonly",null,o);notes.push("只读权限已写入")}
+ else if((f.permProfile||"").indexOf("安全默认")===0){await JarvisAdapter.setPermission(agentId,"inherit_global",null,o);notes.push("权限已设为继承全局默认")}
  else notes.push("所选权限模板后端暂无对应模板，未改权限（可在下方分类开关逐项设置）");
  return notes}
 async function liveSaveEdit(){const e=emp(editing);if(!e)return;const f=readForm();

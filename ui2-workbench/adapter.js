@@ -52,15 +52,29 @@
     return err(code, message, status);
   }
 
+  /* 超时 + 外部取消信号（opts.signal，页面「取消」按钮）合并为一个
+     AbortController：外部取消抛 code=cancelled，与超时 timeout 严格区分。
+     计时器不在响应头到达时清除——调用方读完响应体后调
+     resp.__jarvisDone() 清除，响应体停滞同样受超时/取消约束。 */
   function rawFetch(path, opts, timeoutMs) {
     opts = opts || {};
     var headers = { "Accept": "application/json" };
     if (opts.body !== undefined) headers["Content-Type"] = "application/json";
     if (token && !opts.noAuth) headers["Authorization"] = "Bearer " + token;
-    var ctl = null, timer = null;
-    if (timeoutMs && typeof AbortController !== "undefined") {
+    var ctl = null, timer = null, timedOut = false;
+    var ext = opts.signal || null;
+    if (ext && ext.aborted) return Promise.reject(err("cancelled", "已取消"));
+    if (typeof AbortController !== "undefined" && (timeoutMs || ext)) {
       ctl = new AbortController();
-      timer = setTimeout(function () { ctl.abort(); }, timeoutMs);
+      if (timeoutMs) timer = setTimeout(function () { timedOut = true; ctl.abort(); }, timeoutMs);
+      if (ext) ext.addEventListener("abort", function () { ctl.abort(); }, { once: true });
+    }
+    function done() { if (timer) { clearTimeout(timer); timer = null; } }
+    function mapAbort(e) {
+      done();
+      if (ext && ext.aborted && !timedOut) throw err("cancelled", "已取消");
+      if (e && e.name === "AbortError") throw err("timeout", "请求后端超时（" + Math.round(timeoutMs / 1000) + " 秒无响应）");
+      throw err("network_unreachable", "连不上后端（" + (apiBase || location.origin) + "）：" + ((e && e.message) || e));
     }
     return fetch(apiBase + path, {
       method: opts.method || "GET",
@@ -69,21 +83,31 @@
       signal: ctl ? ctl.signal : undefined,
       credentials: "same-origin"
     }).then(function (resp) {
-      if (timer) clearTimeout(timer);
+      resp.__jarvisDone = done;
+      resp.__jarvisMapAbort = mapAbort;
       return resp;
+    }, mapAbort);
+  }
+  /* 读响应体并在读完/失败后清计时器；读体期 abort 同样映射 cancelled/timeout。 */
+  function readText(resp) {
+    return resp.text().then(function (text) {
+      if (resp.__jarvisDone) resp.__jarvisDone();
+      return text;
     }, function (e) {
-      if (timer) clearTimeout(timer);
-      if (e && e.name === "AbortError") throw err("timeout", "请求后端超时（" + Math.round(timeoutMs / 1000) + " 秒无响应）");
-      throw err("network_unreachable", "连不上后端（" + (apiBase || location.origin) + "）：" + ((e && e.message) || e));
+      if (resp.__jarvisMapAbort) resp.__jarvisMapAbort(e);
+      throw e;
     });
   }
 
   /* ① 本地会话：回环静默换令牌（无账号/注册/登录屏）。
      非回环来源后端返回 403 LOCAL_SESSION_LOCAL_ONLY，诚实上抛。 */
-  function connect() {
-    return rawFetch("/v1/auth/local-session", { method: "POST", body: { client: "web" }, noAuth: true }, 15000)
+  function connect(opts) {
+    opts = opts || {};
+    return rawFetch("/v1/auth/local-session",
+      { method: "POST", body: { client: "web" }, noAuth: true, signal: opts.signal },
+      opts.timeoutMs || 15000)
       .then(function (resp) {
-        return resp.text().then(function (text) {
+        return readText(resp).then(function (text) {
           if (!resp.ok) throw parseError(resp.status, text);
           var data;
           try { data = JSON.parse(text); } catch (e) { throw err("bad_response", "后端会话响应不是合法 JSON"); }
@@ -106,7 +130,7 @@
     opts = opts || {};
     function once() {
       return rawFetch(path, opts, opts.timeoutMs || 15000).then(function (resp) {
-        return resp.text().then(function (text) {
+        return readText(resp).then(function (text) {
           if (!resp.ok) throw parseError(resp.status, text);
           if (!text) return {};
           try { return JSON.parse(text); }
@@ -114,9 +138,11 @@
         });
       });
     }
-    if (!token) return connect().then(once);
+    if (!token) return connect({ signal: opts.signal }).then(once);
     return once().catch(function (e) {
-      if (e && e.status === 401) { token = null; return connect().then(once); }
+      if (e && e.status === 401 && !(opts.signal && opts.signal.aborted)) {
+        token = null; return connect({ signal: opts.signal }).then(once);
+      }
       throw e;
     });
   }
@@ -273,7 +299,8 @@
      provider_id 为 Registry 增量字段：后端列落地前会被忽略（不报错），
      落地后同请求直接持久化。memory_scope 枚举 private/department/global；
      provider_id 为独立不可变 ID，可空（空 → null，不指定供应商）。 */
-  function createEmployee(form) {
+  function createEmployee(form, opts) {
+    opts = opts || {};
     var scope = ["private", "department", "global"].indexOf(form.memoryScope) >= 0 ? form.memoryScope : "private";
     var providerId = String(form.providerId || "").trim();
     var body = {
@@ -288,7 +315,8 @@
       memory_scope: scope,
       provider_id: providerId || null
     };
-    return request("/v1/workbench/bots", { method: "POST", body: body }).then(function (data) {
+    return request("/v1/workbench/bots",
+      { method: "POST", body: body, signal: opts.signal, timeoutMs: opts.timeoutMs }).then(function (data) {
       var e = mapBot(data && data.bot);
       if (!e) throw err("bad_response", "后端创建响应缺少员工记录");
       return e;
@@ -645,7 +673,7 @@
       task_rules: opts.taskRules || []
     };
     return request("/api/v2/agents/" + agentPath(agentId) + "/model-binding",
-      { method: "PUT", body: body }).then(mapBinding);
+      { method: "PUT", body: body, signal: opts.signal, timeoutMs: opts.timeoutMs }).then(mapBinding);
   }
   function resolveModel(agentId) {
     return request("/api/v2/agents/" + agentPath(agentId) + "/model-resolve").then(mapResolve);
@@ -691,16 +719,18 @@
     return request("/api/v2/agents/" + agentPath(agentId) + "/permission-profile").then(mapPermission);
   }
   /* 分类开关：mode custom + 全量 grants（缺项后端补 denied，故传全量） */
-  function setPermission(agentId, mode, grants) {
+  function setPermission(agentId, mode, grants, opts) {
+    opts = opts || {};
     var body = { mode: String(mode) };
     if (grants) body.grants = grants;
     return request("/api/v2/agents/" + agentPath(agentId) + "/permission-profile",
-      { method: "PUT", body: body }).then(mapPermission);
+      { method: "PUT", body: body, signal: opts.signal, timeoutMs: opts.timeoutMs }).then(mapPermission);
   }
   /* grant-all 两段式：confirm=false 只回范围预览不生效；确认后才全开可用能力 */
-  function grantAll(agentId, confirm) {
+  function grantAll(agentId, confirm, opts) {
+    opts = opts || {};
     return request("/api/v2/agents/" + agentPath(agentId) + "/permission-profile/grant-all",
-      { method: "POST", body: { confirm: !!confirm } }).then(function (d) {
+      { method: "POST", body: { confirm: !!confirm }, signal: opts.signal, timeoutMs: opts.timeoutMs }).then(function (d) {
       if (!confirm) return { preview: true, scopeSummary: String(d.scope_summary || ""),
         counts: d.counts || {}, unconnectedCategories: d.unconnected_categories || [],
         reservedOperations: d.reserved_operations || [] };
@@ -724,9 +754,10 @@
   function getApprovalPolicy(agentId) {
     return request("/api/v2/agents/" + agentPath(agentId) + "/approval-policy").then(mapApprovalPolicy);
   }
-  function setApprovalPolicy(agentId, mode) {
+  function setApprovalPolicy(agentId, mode, opts) {
+    opts = opts || {};
     return request("/api/v2/agents/" + agentPath(agentId) + "/approval-policy",
-      { method: "PUT", body: { mode: String(mode) } }).then(mapApprovalPolicy);
+      { method: "PUT", body: { mode: String(mode) }, signal: opts.signal, timeoutMs: opts.timeoutMs }).then(mapApprovalPolicy);
   }
   /* 员工详情一次加载：权限 + 审批 + 绑定 + 解析（解析失败诚实带回，不拖垮其余） */
   function loadAgentAccess(agentId) {
