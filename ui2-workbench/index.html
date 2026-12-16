@@ -1383,7 +1383,6 @@ function draftForm(title,sub,btn,fn,isCreate){const d=draft;
    <label class="avshuffle" style="cursor:pointer;margin:0">上传自己的头像<input type="file" accept="image/*" style="display:none" onchange="uploadAvatar(event)"></label>
    <span style="font-size:var(--fs-12);color:var(--ink3)">AI 生成专属角色：后续开放</span></div>
  <details class="adv"${advOpen}><summary>高级设置</summary>
- <div class="mh-note">${EFFECT_NOTE}</div>
  <details class="adv-group" open><summary>1 身份组织</summary>
  <label>岗位</label><input id="fRole" value="${esc(d.role||"")}">
  <label>岗位说明（可选）</label><input id="fPosition" value="${esc(cfg.identity.position||"")}" placeholder="例如：负责东南亚市场调研">
