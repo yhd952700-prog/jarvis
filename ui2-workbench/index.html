@@ -734,11 +734,12 @@ function renderAll(){
   _sec(renderChat);_sec(renderUsage);
   if(typeof view!=="undefined"&&view==="org")_sec(renderOrg);
   if(typeof view!=="undefined"&&view==="space")_sec(renderSpace);
+  if(typeof view!=="undefined"&&view==="models")_sec(renderModels);
  }
  saveSoon();
 }
 function phShow(v){phView=v;toggleDrawer(false);document.querySelectorAll(".ph-view").forEach(x=>x.classList.toggle("on",x.id==="ph-"+v||(v==="chat"&&x.id==="ph-chat")));
- navHTML($("#phNav"),true);renderPhone();if(v==="usage"&&LIVE)liveLoadUsage();if(v==="models"&&LIVE)liveLoadModelHub();if(v==="space"){renderSpace();liveLoadSpaceData()}}
+ navHTML($("#phNav"),true);renderPhone();if(v==="usage"&&LIVE)liveLoadUsage();if(v==="models"){renderModels();if(LIVE)liveLoadModelHub()}if(v==="space"){renderSpace();liveLoadSpaceData()}}
 function renderPhone(){const n=visibleEmployees().length;_sec(renderSpace);
  $("#phUsage").innerHTML=usageHTML(true);
  if(typeof phView!=="undefined"&&phView==="models")renderModels();
@@ -880,7 +881,7 @@ function send(){const inp=$("#input"),t=inp.value.trim();if(!t)return;inp.value=
 function sendMobile(){const inp=$("#phInput"),t=inp.value.trim();if(!t)return;inp.value="";sendCore(t)}
 $("#input").addEventListener("keydown",e=>{if(e.key==="Enter")send()});
 $("#phInput").addEventListener("keydown",e=>{if(e.key==="Enter")sendMobile()});
-$("#q").addEventListener("input",()=>{$("#roster").innerHTML=rosterHTML()});function show(v){view=v;toggleMenu(false);document.querySelectorAll(".view").forEach(x=>x.classList.toggle("on",x.id==="view-"+v));navHTML($("#nav"));navHTML($("#phNav"),true);if(v==="org")renderOrg();if(v==="usage"){renderUsage();if(LIVE)liveLoadUsage()}if(v==="models"&&LIVE)liveLoadModelHub();if(v==="space"){renderSpace();liveLoadSpaceData()}}
+$("#q").addEventListener("input",()=>{$("#roster").innerHTML=rosterHTML()});function show(v){view=v;toggleMenu(false);document.querySelectorAll(".view").forEach(x=>x.classList.toggle("on",x.id==="view-"+v));navHTML($("#nav"));navHTML($("#phNav"),true);if(v==="chat")renderAll();if(v==="org")renderOrg();if(v==="usage"){renderUsage();if(LIVE)liveLoadUsage()}if(v==="models"){renderModels();if(LIVE)liveLoadModelHub()}if(v==="space"){renderSpace();liveLoadSpaceData()}}
 /* D 线 Model Hub 连接面板并入 UI8（原型模拟档）：
    连接状态机对齐 D 线规格 not_connected→testing→connected/failed（+disabled），
    但原型绝不置 connected：形状校验通过只置 simulated_prototype 并明示未真实连接。
@@ -1180,6 +1181,7 @@ async function restoreEmp(id){const i=state.archived.findIndex(e=>e.id===id);if(
 /* ===== live 适配钩子实现（页面只调 JarvisAdapter，不直接发请求） ===== */
 let liveHistLoaded={},liveSending={};
 function liveBanner(cls,text,retry){const b=$("#liveBanner");b.className="on "+cls;$("#liveBannerText").textContent=text;$("#liveRetry").style.display=retry?"":"none";
+ clearTimeout(b._hideT);if(cls==="ok")b._hideT=setTimeout(()=>{if(b.classList.contains("ok"))b.classList.remove("on")},4500); /* 成功横幅自动收起不遮挡页面,失败/重试常驻 */
  document.querySelectorAll(".foot-note").forEach(el=>el.textContent=cls==="ok"?"live 模式 · 公司/Space、员工、聊天、任务、模型、权限、审批卡、编辑/归档与用量已接真实后端（桌面手机同一后端数据）":"live 模式 · 尚未连接真实后端，不显示假数据");
  const ms=$("#modelsSub"),pms=$("#phModelsSub");
  if(ms)ms.textContent="Model Hub 真面板：订阅快捷入口（非固定名单）+ 自定义 OAuth，API Key 只进后端加密存储、写入后不回显；发现模型与连接测试均为真实请求。";
@@ -1262,7 +1264,7 @@ let liveApprovals={list:[],error:"",loaded:false};
 let liveDisc={}; /* px -> {providerId,note,error} 发现结果经 liveMH.models 渲染 */
 const CAP_LABEL={text_chat:"对话",text:"对话",image_input:"图片输入",vision:"视觉",file_input:"文件",audio_input:"音频输入",audio_output:"音频输出",video_input:"视频",tool_calling:"工具调用",tools:"工具调用",streaming:"流式"};
 function capText(caps){const ks=Object.keys(caps||{}).filter(k=>caps[k]);return ks.length?ks.map(k=>CAP_LABEL[k]||k).join(" / "):"能力全部开放（自动识别）"}
-async function liveLoadModelHub(force){if(!LIVE||liveMH.loading||(liveMH.loaded&&!force))return;
+async function liveLoadModelHub(force){if(!LIVE)return;if(liveMH.loading||(liveMH.loaded&&!force)){renderModels();return}
  liveMH.loading=true;
  try{const d=await JarvisAdapter.loadModelHub();liveMH={...liveMH,...d,loaded:true,loading:false,error:""}}
  catch(e){liveMH.loading=false;liveMH.error=JarvisAdapter.errorText(e)}
