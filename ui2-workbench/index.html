@@ -263,12 +263,14 @@ body.mobile #liveBanner{top:64px;max-width:94vw;font-size:var(--fs-12);text-alig
 .quick{display:flex;flex-wrap:wrap;gap:var(--sp-2);margin:var(--sp-1) 0 var(--sp-1)}
 .quick button{border:1px solid var(--line);background:var(--paper);border-radius:var(--rd-pill);padding:var(--sp-2) var(--sp-3);font-size:var(--fs-13);color:var(--ink2);transition:border-color var(--dur-fast) var(--ease-out),color var(--dur-fast) var(--ease-out)}
 .quick button:hover{border-color:var(--amber2);color:var(--amber)}
-details.adv{margin-top:var(--sp-4);border-top:1px solid var(--line);padding-top:var(--sp-1)}
+details.adv{margin-top:var(--sp-5);border:0;background:transparent;padding:0}
 details.adv-group{border:1px solid var(--line);border-radius:var(--rd-12);padding:var(--sp-2) var(--sp-3);margin-top:var(--sp-2)}
-details.adv summary{cursor:pointer;font-size:var(--fs-13);font-weight:650;color:var(--ink2);padding:var(--sp-1) 2px;list-style:none}
-details.adv summary::-webkit-details-marker{display:none}
-details.adv summary::after{content:" ▸";color:var(--ink3)}
-details.adv[open] summary::after{content:" ▾"}
+details.adv>summary{cursor:pointer;font-size:var(--fs-13);font-weight:650;color:var(--ink2);padding:var(--sp-3) 2px;list-style:none;display:flex;align-items:center;justify-content:space-between;gap:var(--sp-3);border:0;background:transparent}
+details.adv>summary::-webkit-details-marker{display:none}
+details.adv>summary::after{content:"›";color:var(--ink3);font-size:18px;line-height:1;margin-left:auto;transition:transform var(--dur-fast) var(--ease-out)}
+details.adv[open]>summary::after{transform:rotate(90deg)}
+details.adv-group details.adv{margin-top:var(--sp-2)}
+details.adv-group details.adv>summary{padding:var(--sp-2) 2px}
 .safenote{margin-top:var(--sp-3);font-size:var(--fs-12);color:var(--ink3);line-height:var(--lh-relaxed);background:var(--paper);border-radius:var(--rd-12);padding:var(--sp-2) var(--sp-3)}
 .stepk{display:inline-grid;place-items:center;width:19px;height:19px;border-radius:50%;background:var(--amber);color:var(--on-accent);font-size:var(--fs-11);font-weight:700;margin-right:var(--sp-2);vertical-align:-3px}
 
