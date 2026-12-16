@@ -1534,8 +1534,9 @@ function refreshLeadOption(){const sel=document.getElementById("fCollabRole");if
  if(boss){if(sel.value==="chief"||sel.value==="lead"){boss.value=JARVIS_ID;boss.disabled=true}
   else{boss.disabled=false;if(lead&&(!boss.value||boss.value===JARVIS_ID))boss.value=lead.id}}
  const roleIn=document.getElementById("fRole"),compIn=document.getElementById("fCompany");
- if(sel.value==="chief"){if(roleIn){roleIn.value="JARVIS";roleIn.disabled=true}if(compIn)compIn.disabled=true}
+ if(sel.value==="chief"){if(roleIn){roleIn.value="JARVIS";roleIn.disabled=true}if(compIn){compIn.value="";compIn.disabled=true}}
  else{if(roleIn)roleIn.disabled=false;if(compIn)compIn.disabled=false}
+ if(compIn){const emptyOpt=compIn.querySelector('option[value=""]');if(emptyOpt)emptyOpt.textContent=sel.value==="chief"?"全部空间":"未归属空间"}
  const hint=document.getElementById("leadHint");if(!hint)return;
  hint.textContent=sel.value==="chief"
   ?("身份自动：岗位 JARVIS、归属全部空间、汇报 Hughes。"+(chief?("保存后原 JARVIS「"+chief.name+"」自动降为空间主管。"):"管所有空间，空间主管向它汇报。"))
@@ -1605,7 +1606,7 @@ function draftForm(title,sub,btn,fn,isCreate,opts){const d=draft;opts=opts||{};c
  <details class="adv-group"><summary>1 身份组织</summary>
  <label>岗位</label><input id="fRole" value="${esc(d.role||"")}">
  <label>岗位说明（可选）</label><input id="fPosition" value="${esc(cfg.identity.position||"")}" placeholder="例如：负责东南亚市场调研">
- <label>归属空间（默认当前空间，不误选其他空间）</label><select id="fCompany" onchange="refreshLeadOption()"><option value="" ${!d.companyId?"selected":""}>未归属空间</option>${state.companies.map(c=>`<option value="${esc(c.companyId)}" ${c.companyId===d.companyId?"selected":""}>${esc(c.name)}${c.companyId===state.curCompanyId?"（当前）":""}</option>`).join("")}</select>
+ <label>归属空间（默认当前空间，不误选其他空间）</label><select id="fCompany" onchange="refreshLeadOption()"><option value="" ${effRole==="chief"||!d.companyId?"selected":""}>${effRole==="chief"?"全部空间":"未归属空间"}</option>${state.companies.map(c=>`<option value="${esc(c.companyId)}" ${effRole!=="chief"&&c.companyId===d.companyId?"selected":""}>${esc(c.name)}${c.companyId===state.curCompanyId?"（当前）":""}</option>`).join("")}</select>
  <details class="adv"><summary>部门（可选，折叠）</summary>
  <label>所属部门（自己填写，填新名即创建新部门）</label><input id="fDept" list="deptList" value="${esc(d.dept||"")}" placeholder="例如：增长 / 财务 / 你新建的部门" oninput="draft.deptManual=true"><datalist id="deptList">${[...new Set(["增长","产品与技术","财务","管理层","运营","未分部门",...state.employees.map(e=>e.dept).filter(Boolean)])].map(x=>`<option value="${esc(x)}">`).join("")}</datalist><div class="field-hint">可从已有部门里选，也可以直接打字新建部门；部门共享记忆须先有部门。</div></details>
  <label>汇报对象（自动：JARVIS→Hughes，空间主管→JARVIS，成员→空间主管）</label><select id="fBoss">${bosses.map(b=>`<option value="${b[0]}" ${b[0]===(effRole==="lead"?JARVIS_ID:((d.parentAgentId&&d.parentAgentId!==JARVIS_ID)?d.parentAgentId:(leadExisting?leadExisting.id:JARVIS_ID)))?"selected":""}>${esc(b[1])}</option>`).join("")}</select>
