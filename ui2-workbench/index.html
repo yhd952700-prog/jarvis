@@ -2406,14 +2406,14 @@ body.mobile .ph-comp-in,body.mobile .comp-in{margin-bottom:64px}
 .bc-drawer{position:fixed;right:0;top:0;bottom:0;width:min(400px,94vw);background:var(--raised);color:var(--ink);z-index:61;box-shadow:var(--shadow-float);padding:var(--sp-5);overflow-y:auto;transform:translateX(105%);transition:transform var(--dur-drawer) var(--ease-out)}
 .bc-drawer.on{transform:none}
 .bc-drawer h3{font-size:var(--fs-17);margin-bottom:var(--sp-1)}
-.bc-drawer .bc-drow{display:flex;justify-content:space-between;gap:var(--sp-3);font-size:var(--fs-13);padding:var(--sp-2) 0;border-bottom:1px solid var(--line)}
-.bc-drawer .bc-drow span{color:var(--ink3);flex:none}
-.bc-drawer .bc-drow b{text-align:right;max-width:66%;overflow-wrap:anywhere}
-.bc-drawer .bc-dgroup{margin-top:var(--sp-4)}
+.bc-drawer .bc-drow{display:flex;align-items:baseline;gap:var(--sp-3);font-size:var(--fs-13);padding:10px 0;border-bottom:1px solid var(--line)}
+.bc-drawer .bc-drow span{color:var(--ink3);flex:0 0 88px;text-align:left}
+.bc-drawer .bc-drow b{flex:1;text-align:right;font-weight:500;overflow-wrap:anywhere}
+.bc-drawer .bc-dgroup{margin-top:var(--sp-2)}.bc-drawer .bc-dgroup summary{cursor:pointer;list-style:none;display:flex;justify-content:space-between;align-items:center;min-height:44px;font-size:var(--fs-13);font-weight:600}.bc-drawer .bc-dgroup summary::-webkit-details-marker{display:none}.bc-drawer .bc-dgroup summary::after{content:'›';color:var(--ink3);font-size:18px;transition:transform .15s}.bc-drawer .bc-dgroup[open] summary::after{transform:rotate(90deg)}
 .bc-drawer .bc-dgroup h4{font-size:var(--fs-13);letter-spacing:.08em;color:var(--ink3);margin-bottom:var(--sp-1)}
 .bc-drawer .bc-dnote{font-size:var(--fs-12);color:var(--ink3);line-height:var(--lh-relaxed);margin-top:var(--sp-2)}
-.bc-drawer .bc-dacts{display:flex;flex-wrap:wrap;gap:var(--sp-2);margin-top:var(--sp-4)}
-.bc-drawer .bc-dacts button{min-height:44px;border:1px solid var(--line);border-radius:var(--rd-12);padding:0 var(--sp-4);font-size:var(--fs-13)}
+.bc-drawer .bc-dacts{display:grid;grid-template-columns:1fr 1fr;gap:var(--sp-2);margin-top:var(--sp-5)}
+.bc-drawer .bc-dacts button{min-height:44px;width:100%;border:1px solid var(--line);border-radius:var(--rd-12);padding:0 var(--sp-2);font-size:var(--fs-13);text-align:center}
 .bc-drawer .bc-dacts button.bc-danger{color:var(--err-ink,#c0392b)}
 .bc-log{font-size:var(--fs-12);line-height:var(--lh-relaxed);white-space:pre-wrap;overflow-wrap:anywhere;background:var(--paper);border-radius:var(--rd-12);padding:var(--sp-3);max-height:50vh;overflow-y:auto}
 body.mobile .bc-acts button,body.mobile .bc-sec button.bc-btn{min-height:44px}body.mobile #bcComputer .bc-screen{min-height:220px}body.mobile #bcComputer .bc-screen img.bc-frame{min-height:180px}
@@ -2661,7 +2661,7 @@ function advGroupsHTML(e,row){
  var hasCfg=!!(e&&e.advancedConfig&&typeof e.advancedConfig==="object");
  var c=(typeof advCfgOf==="function")?advCfgOf(e):null;
  if(!c)return row("高级配置","配置结构不可用");
- function grp(n,title,rows){return '<section class="bc-dgroup" data-adv-group="'+n+'"><h4>'+title+'</h4>'+rows+'</section>'}
+ function grp(n,title,rows){return '<details class="bc-dgroup" data-adv-group="'+n+'"><summary>'+title+'</summary>'+rows+'</details>'}
  function onOff(v){return v?"开":"关"}
  var src=LIVE?(hasCfg?"后端 advanced_config 真值":"后端未提供高级配置(以下为默认结构,非后端真值)")
    :(hasCfg?"本地保存的配置(原型模式)":"本地默认结构(原型模式)");
@@ -2676,7 +2676,7 @@ function advGroupsHTML(e,row){
    +" · 空间知识 "+onOff(mem.space_knowledge)+" · 空间共享知识 "+onOff(mem.company_knowledge);
  var off=c.skills_tools.disabled_skills||[];
  var cats=c.skills_tools.tool_categories||{};
- var catTxt=[["browser","浏览器"],["computer","电脑"],["terminal","终端"],["files","文件"],["mcp","MCP"],["plugins","Plugins"]]
+ var catTxt=[["browser","浏览器"],["computer","电脑"],["terminal","终端"],["files","文件"],["mcp","扩展"],["plugins","插件"]]
    .map(function(o){return o[1]+" "+onOff(cats[o[0]])}).join(" · ");
  var permLbl={inherit_global:"继承全局默认",readonly:"只读与拟稿",all_open:"全部开放(保留边界审批不变)",custom:"自定义"}[c.security.permission_profile]||c.security.permission_profile;
  var apprLbl={ask_risky:"重要动作先经你批准",ask_all:"全部动作先经你批准",auto_all:"全部开放(保留边界仍需确认)"}[c.security.approval_policy]||c.security.approval_policy;
@@ -2690,37 +2690,33 @@ function advGroupsHTML(e,row){
    .map(function(o){return o[1]+" "+onOff(ntf[o[0]])}).join(" · ");
  var bud=c.budget;
  var budTxt=bud.soft_limit_usd!=null?("软上限 $"+bud.soft_limit_usd+" · "+Math.round((bud.warn_at_ratio||0.8)*100)+"% 提醒"):"未设软上限";
- return row("高级配置来源",esc(src))
- +grp(1,"1 身份组织",
+ return grp(1,"1 身份组织",
    row("岗位",esc(e.role||"未设置"))+row("岗位说明",esc(c.identity.position||"未填写"))
    +row("部门",esc(e.dept||"未分部门"))
    +row("归属空间",esc(comp?comp.name:(e.companyId?"已归属(空间名未加载)":"未归属")))
    +row("汇报对象",esc(bossName(e)))+row("协作角色",esc(roleLbl)))
  +grp(2,"2 模型与记忆",
-   row("Provider",esc(provName||providerIdLabel(e)))
-   +row("当前模型(来源)",esc(modelDisplay(e.model)))
-   +row("备用模型(来源)",esc(modelDisplay(e.backupModel)))
-   +row("Memory Scope(记忆范围)",esc(memScopeLabel(e.memoryScope)))
+   row("供应商",esc(provName||providerIdLabel(e)))
+   +row("当前模型",esc(String(modelDisplay(e.model)).replace(/^inherit$/,"继承全局默认")))
+   +row("备用模型",esc(String(modelDisplay(e.backupModel)).replace(/^inherit$/,"继承全局默认")))
+   +row("记忆范围",esc(memScopeLabel(e.memoryScope).replace(/（[^）]*）/g,"")))
    +row("记忆开关",esc(memTxt)))
  +grp(3,"3 Skills 与应用",
    row("Skills",esc(off.length?("已关闭:"+off.join("、")):"全部可用"))
-   +row("连接应用",esc((c.skills_tools.disabled_apps||[]).length?("已关闭:"+(c.skills_tools.disabled_apps||[]).map(function(id){var a=(typeof APPS!=="undefined")?APPS.find(function(x){return x[0]===id}):null;return a?a[1]:id}).join("、")):"全部默认可用(含连接应用,未连接的连接后生效)"))
-   +row("Plugins / MCP",esc("Plugins "+onOff(c.skills_tools.plugins_enabled)+" · MCP "+onOff(c.skills_tools.mcp_enabled)))
-   +row("工具类别(配置意图)",esc(catTxt))
-   +'<div class="bc-dnote">工具类别是配置意图;真正执行授权以权限中心 grants 为准。</div>')
+   +row("连接应用",esc((c.skills_tools.disabled_apps||[]).length?("已关闭:"+(c.skills_tools.disabled_apps||[]).map(function(id){var a=(typeof APPS!=="undefined")?APPS.find(function(x){return x[0]===id}):null;return a?a[1]:id}).join("、")):"全部默认可用"))
+   +row("插件 / 扩展",esc("插件 "+onOff(c.skills_tools.plugins_enabled)+" · 扩展 "+onOff(c.skills_tools.mcp_enabled)))
+   +row("工具",esc(catTxt))
+)
  +grp(4,"4 安全与审批",
-   row("Permission Profile",esc(permLbl+(e.permProfile?" · "+e.permProfile:"")))
-   +row("Approval Policy",esc(apprLbl+(e.approval?" · "+e.approval:"")))
+   row("权限",esc(permLbl))
+   +row("审批",esc(apprLbl))
    +row("保留边界",esc(boundTxt+" 始终需 Hughes 确认")))
  +grp(5,"5 协作与通知",
-   row("协作范围",esc(colTxt))+row("协作边界","只同空间,禁跨空间")
-   +row("通知",esc(ntfTxt)))
+   row("协作范围",esc(colTxt))   +row("通知",esc(ntfTxt)))
  +grp(6,"6 预算与限制",
    row("月预算",esc(budTxt+" · 软提醒不中断"))
-   +row("月 Token 软上限",esc(bud.monthly_token_limit!=null?String(bud.monthly_token_limit):"未设"))
+   +row("月额度软上限",esc(bud.monthly_token_limit!=null?String(bud.monthly_token_limit):"未设"))
    +row("模型资源说明",esc(bud.model_resource_note||"未填写")))
- +row("配置生效",esc((LIVE?"后端真值 · ":"本地保存 · ")
-   +(typeof EFFECT_NOTE!=="undefined"?EFFECT_NOTE:"新消息/新任务起生效;运行中任务不热更新。")));
 }
 function openDrawer(e){
  ensureDrawer();drawerEmp=e;
@@ -2730,12 +2726,11 @@ function openDrawer(e){
   +'<div style="flex:1"><h3>'+esc(e.name)+'</h3><div class="bc-cur" style="color:var(--ink3)">'
   +esc(e.role)+' · '+esc(e.dept)+' · '+STATES[st].n+'</div></div>'
   +'<button data-bc="close" aria-label="关闭" style="width:44px;height:44px;font-size:20px">×</button></div>'
-  +row("专属头像","吉祥物家族 · "+esc(avatarName(e)))
   +row("职责",esc(e.desc||e.role))
   +advGroupsHTML(e,row)
-  +row("状态",STATES[st].n+(LIVE?"(以真实 Runtime 事件为准)":"(演示,待 Runtime 接入)"))
-  +row("Agent ID",'<span style="font-size:var(--fs-11)">'+esc(e.id)+'</span>')
-  +'<div class="bc-dacts"><button data-bc="edit">修改资料 / 配置</button>'
+  +row("状态",STATES[st].n)
+  +row("编号",'<span style="font-size:var(--fs-11)">'+esc(String(e.id).slice(0,13))+'…</span>')
+  +'<div class="bc-dacts"><button data-bc="edit">修改资料</button>'
   +'<button data-bc="archive" class="bc-danger">归档员工</button></div>';
  scrim.classList.add("on");drawer.classList.add("on");
 }
