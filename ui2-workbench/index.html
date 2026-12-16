@@ -902,7 +902,7 @@ $("#input").addEventListener("keydown",e=>{if(sendKeyHit(e))send()});
 $("#phInput").addEventListener("keydown",e=>{if(sendKeyHit(e))sendMobile()});
 for(const _sid of["#q","#phQ"]){const _si=$(_sid);if(_si)_si.addEventListener("input",()=>{const o=$(_sid==="#q"?"#phQ":"#q");if(o)o.value=_si.value;const h=rosterHTML();$("#roster").innerHTML=h;$("#phList").innerHTML=h;mountListRig()})}
 
-const SET_KEY="jarvis-ui-settings-v1";let uiSet={theme:"light",accent:"amber",language:"zh-CN",spellcheck:true,sendKey:"enter",micId:"default",pointChat:true,pointCombo:"alt-space",pointVoice:false,launchAtLogin:false,tray:true,autoUpdate:true,hwAccel:true,notifyDone:true,notifyBlocked:true,notifyApproval:true,notifyBudget:true,timezone:"auto"};
+const SET_KEY="jarvis-ui-settings-v1";let uiSet={theme:"light",accent:"amber",language:"zh-CN",spellcheck:true,sendKey:"enter",micId:"default",pointChat:true,pointCombo:"alt-space",pointVoice:false,launchAtLogin:false,tray:true,autoUpdate:true,hwAccel:true,notifyDone:true,notifyBlocked:true,notifyApproval:true,notifyBudget:true,timezone:"auto",reviewMode:"ask_risky",askRules:[],neverRules:[],localComputer:"ask",routeTraffic:false,securityKey:true,devicePolicy:"ask"};
 try{const r=localStorage.getItem(SET_KEY);if(r)uiSet={...uiSet,...JSON.parse(r)}}catch(e){}
 const ACCENTS={amber:["#c9731d","#a65210"],blue:["#3b82c4","#2b6396"],green:["#2e9e63","#1f7a4a"],violet:["#7a6fd0","#5d53ad"]};
 function applyTheme(){const dark=uiSet.theme==="dark"||(uiSet.theme==="system"&&window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches);document.body.classList.toggle("dark",dark);const ac=ACCENTS[uiSet.accent]||ACCENTS.amber;document.documentElement.style.setProperty("--amber",ac[0]);document.documentElement.style.setProperty("--focus-ring",ac[1]);document.documentElement.lang=uiSet.language||"zh-CN";document.body.classList.toggle("no-anim",uiSet.hwAccel===false);document.querySelectorAll("#input,#phInput").forEach(i=>i.spellcheck=uiSet.spellcheck!==false)}
@@ -919,19 +919,74 @@ document.addEventListener("keydown",e=>{if(!uiSet.pointChat)return;const c=uiSet
 function exportBackup(){const blob=new Blob([JSON.stringify({exportedAt:new Date().toISOString(),settings:uiSet,employees:state.employees,companies:state.companies},null,2)],{type:"application/json"});const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="jarvis-settings-backup.json";a.click();URL.revokeObjectURL(a.href);toast("已导出本机备份 JSON")}
 let setTab="general";
 function setSetTab(t){setTab=t;renderSettings()}
+let vaultCat="all",vaultQuery="",vaultAddCat="";
+const VAULT_CATS=[["all","全部"],["login","登录信息"],["payment","支付"],["contact","联系信息"],["env","环境密钥"]];
+function vaultMeta(){try{return JSON.parse(localStorage.getItem("jarvis-vault-meta-v1")||"[]")}catch(e){return[]}}
+function saveVaultMeta(a){try{localStorage.setItem("jarvis-vault-meta-v1",JSON.stringify(a))}catch(e){}}
+function vaultItems(){
+ const items=vaultMeta().map(x=>({...x,src:"本机保险库"}));
+ if(LIVE){((typeof liveMH!=="undefined"&&liveMH.providers)||[]).forEach(pr=>items.push({id:"mh-"+pr.id,cat:"env",title:pr.displayName,account:pr.sourceLabel||"API Key / 订阅",present:!!pr.credentialPresent,src:"连接模型"}))}
+ else{((typeof providers!=="undefined")?providers:[]).forEach(pr=>items.push({id:"mh-"+(pr.id||pr.provider_type),cat:"env",title:pr.display_name||pr.provider_type,account:"API Key",present:!!(pr.credential&&pr.credential.present),src:"连接模型"}))}
+ return items}
+function setVaultCat(c){vaultCat=c;renderSettings()}
+function vaultSearch(v){vaultQuery=v;renderSettings();const el=[...document.querySelectorAll(".vault-q")].find(e=>e.offsetParent!==null);if(el){el.focus();el.setSelectionRange(el.value.length,el.value.length)}}
+function toggleVaultAdd(c){vaultAddCat=vaultAddCat===c?"":c;renderSettings()}
+function addVaultItem(){
+ const pick=c=>{const els=[...document.querySelectorAll(c)];const v=els.find(e=>e.offsetParent!==null)||els[0];return v?v.value:""};const t=pick(".vault-f-title"),a=pick(".vault-f-account"),sec=pick(".vault-f-secret");
+ if(!t.trim()){toast("请填写名称");return}
+ const items=vaultMeta();items.push({id:"v"+Date.now(),cat:vaultAddCat||"login",title:t.trim(),account:a.trim(),present:!!sec,at:new Date().toISOString()});
+ saveVaultMeta(items);vaultAddCat="";toast(sec?"已添加（明文不保存、不回显；正式版进后端加密存储）":"已添加条目");renderSettings()}
+function delVaultItem(id){if(!confirm("删除这条保险库条目？"))return;saveVaultMeta(vaultMeta().filter(x=>x.id!==id));toast("已删除");renderSettings()}
+function importVaultFile(inp){const f=inp.files&&inp.files[0];if(!f)return;f.text().then(t=>{let arr=[];try{const j=JSON.parse(t);arr=Array.isArray(j)?j:(j.items||[])}catch(e){toast("导入失败：需要 JSON 文件");return}
+ const items=vaultMeta();let n=0;arr.forEach(x=>{if(x&&(x.title||x.name)){items.push({id:"v"+Date.now()+"-"+n,cat:["login","payment","contact","env"].includes(x.cat||x.category)?(x.cat||x.category):"login",title:String(x.title||x.name),account:String(x.account||x.username||""),present:!!(x.present||x.secret||x.password),at:new Date().toISOString()});n++}});
+ saveVaultMeta(items);toast("已导入 "+n+" 条（只保存条目信息，明文不落盘）");renderSettings()}).catch(()=>toast("导入失败：文件读取错误"));inp.value=""}
 function vaultHTML(mobile){
  const go=mobile?"phShow('models')":"show('models')";
- let rows="";
- if(LIVE){
-  const list=(typeof liveMH!=="undefined"&&liveMH.providers)||[];
-  rows=list.length?list.map(pr=>`<div class="set-row"><div class="tx"><b>${esc(pr.displayName)}</b><small>${esc(pr.sourceLabel||"")} · 凭证${pr.credentialPresent?"已写入后端加密存储":"未提供"}</small></div><span class="vault-badge ${pr.credentialPresent?"ok":""}">${pr.credentialPresent?"已保存":"未保存"}</span></div>`).join(""):`<p class="sub">后端还没有已连接的供应商账号。</p>`;
- }else{
-  const list=(typeof providers!=="undefined")?providers:[];
-  rows=list.length?list.map(pr=>`<div class="set-row"><div class="tx"><b>${esc(pr.display_name||pr.provider_type)}</b><small>API Key · 原型模式未保存凭证，正式版只进后端加密存储</small></div><span class="vault-badge ${pr.credential&&pr.credential.present?"ok":""}">${pr.credential&&pr.credential.present?"已提供":"未提供"}</span></div>`).join(""):`<p class="sub">原型模式还没有供应商账号，连接模型后这里显示凭证状态。</p>`;
- }
- return `<div class="card"><div class="k">保险库</div>${rows}<p class="sub" style="margin-top:var(--sp-2)">API Key 与订阅凭证只显示保存状态，永不回显明文；新增、更新、删除在「连接模型」里操作，凭证只进后端加密存储，不进浏览器存储、不发给员工。</p><div class="set-row"><div class="tx"><b>管理凭证</b><small>连接订阅或填写 API Key</small></div><button class="chip" onclick="${go}">去连接模型</button></div></div>`;
+ const all=vaultItems();
+ const counts=c=>c==="all"?all.length:all.filter(x=>x.cat===c).length;
+ const cats=VAULT_CATS.map(c=>`<button class="set-tab ${vaultCat===c[0]?"on":""}" onclick="setVaultCat('${c[0]}')" aria-pressed="${vaultCat===c[0]}">${c[1]} ${counts(c[0])}</button>`).join("");
+ const q=vaultQuery.trim().toLowerCase();
+ const list=all.filter(x=>(vaultCat==="all"||x.cat===vaultCat)&&(!q||(x.title+" "+(x.account||"")).toLowerCase().includes(q)));
+ const rows=list.length?list.map(x=>`<div class="set-row"><div class="tx"><b>${esc(x.title)}</b><small>${esc(x.account||"")} · ${esc((VAULT_CATS.find(c=>c[0]===x.cat)||[])[1]||"")} · ${esc(x.src||"")}</small></div><span class="vault-badge ${x.present?"ok":""}">${x.present?"已保存":"未保存"}</span>${String(x.id).startsWith("mh-")?"":`<button class="chip" onclick="delVaultItem('${x.id}')">删除</button>`}</div>`).join(""):`<p class="sub">${q?"没有匹配的条目。":"这个分类还没有条目，点「添加项目」新增。"}</p>`;
+ const addBtns=VAULT_CATS.slice(1).map(c=>`<button class="chip" onclick="toggleVaultAdd('${c[0]}')">＋ ${c[1]}</button>`).join(" ");
+ const form=vaultAddCat?`<div class="card" style="margin-top:var(--sp-2)"><div class="k">添加${esc((VAULT_CATS.find(c=>c[0]===vaultAddCat)||[])[1]||"")}</div>
+ <div class="set-row"><div class="tx"><b>名称</b><small>网站或服务名</small></div><input class="vault-f-title" placeholder="例如 example.com" style="min-height:40px"></div>
+ <div class="set-row"><div class="tx"><b>账号</b><small>邮箱或用户名（可空）</small></div><input class="vault-f-account" placeholder="name@example.com" style="min-height:40px"></div>
+ <div class="set-row"><div class="tx"><b>密钥 / 密码</b><small>只确认已提供，明文不保存、不回显；正式版进后端加密存储</small></div><input class="vault-f-secret" type="password" autocomplete="off" placeholder="••••••••" style="min-height:40px"></div>
+ <div class="set-row"><div class="tx"><b>保存</b><small>Bot 使用任何一项前都要经 Hughes 批准</small></div><button class="chip" onclick="addVaultItem()">添加项目</button></div></div>`:"";
+ return `<div class="card"><div class="k">保险库</div>
+ <div class="set-tabs" style="margin-bottom:var(--sp-2)">${cats}</div>
+ <div class="set-row"><div class="tx"><b>搜索</b><small>按名称或账号查找</small></div><input class="vault-q" value="${esc(vaultQuery)}" placeholder="搜索保险库" oninput="vaultSearch(this.value)" style="min-height:40px"></div>
+ ${rows}
+ <div class="set-row" style="flex-wrap:wrap;gap:8px"><div class="tx" style="flex:1 1 150px"><b>添加项目</b><small>登录信息 / 卡 / 联系信息 / 环境密钥</small></div><span style="display:flex;gap:6px;flex-wrap:wrap">${addBtns}<label class="chip" style="cursor:pointer">导入<input type="file" accept=".json" style="display:none" onchange="importVaultFile(this)"></label></span></div>
+ ${form}
+ <p class="sub" style="margin-top:var(--sp-2)">明文永不回显、不进浏览器存储、不发给员工；模型 API Key 与订阅凭证在「连接模型」管理，只进后端加密存储。Bot 使用保险库任何一项前都要经 Hughes 批准。</p>
+ <div class="set-row"><div class="tx"><b>管理模型凭证</b><small>连接订阅或填写 API Key</small></div><button class="chip" onclick="${go}">去连接模型</button></div></div>`;
 }
-
+function addRule(kind){const els=[...document.querySelectorAll(".rule-"+kind)];const el=els.find(e=>e.offsetParent!==null)||els[0];const v=el?el.value.trim():"";if(!v){toast("先输入规则");return}const k=kind==="ask"?"askRules":"neverRules";uiSet[k]=[...(uiSet[k]||[]),v];saveUiSet();toast("规则已保存（本机）")}
+function delRule(kind,i){const k=kind==="ask"?"askRules":"neverRules";uiSet[k]=(uiSet[k]||[]).filter((_,x)=>x!==i);saveUiSet();toast("规则已删除")}
+function permHTML(mobile,sw){
+ const ruleCard=(kind,title,sub)=>{const arr=uiSet[kind==="ask"?"askRules":"neverRules"]||[];return `<div class="card"><div class="k">${title}</div><p class="sub">${sub}</p>${arr.length?arr.map((r,i)=>`<div class="set-row"><div class="tx"><b>${esc(r)}</b></div><button class="chip" onclick="delRule('${kind}',${i})">删除</button></div>`).join(""):`<p class="sub">还没有规则。</p>`}<div class="set-row"><div class="tx"><b>添加规则</b><small>例如：删除文件、发送邮件、运行终端命令</small></div><input class="rule-${kind}" placeholder="输入操作名称" style="min-height:40px"><button class="chip" onclick="addRule('${kind}')">添加</button></div></div>`};
+ return `
+ <div class="card"><div class="k">审批</div>
+ <div class="set-row"><div class="tx"><b>审核模式</b><small>${uiSet.reviewMode==="auto_all"?"全部运行：保留边界以外直接运行，不逐项检查":uiSet.reviewMode==="ask_all"?"全部先询问：每项操作都等你批准":"风险操作先询问，普通操作直接运行"}</small></div><select class="set-sel" aria-label="审核模式" onchange="setUi('reviewMode',this.value)">${[["ask_risky","风险先询问"],["ask_all","全部先询问"],["auto_all","全部运行"]].map(o=>`<option value="${o[0]}" ${uiSet.reviewMode===o[0]?"selected":""}>${o[1]}</option>`).join("")}</select></div>
+ <p class="sub" style="margin-top:var(--sp-2)">规则仅在开启自动审核时生效。付款、购买、合同、支出、API Key 始终保留 Hughes 确认，全部运行也不能绕过。</p></div>
+ ${ruleCard("ask","例外 · 先询问","命中这些操作时，即使全部运行也先问你")}
+ ${ruleCard("never","例外 · 从不询问","命中这些操作时直接运行（保留边界除外）")}
+ <div class="card"><div class="k">应用权限</div><div class="set-row"><div class="tx"><b>${state.employees.length} 位员工 · ${state.companies.length} 个空间</b><small>每位员工的工具权限与审批在员工详情高级设置里逐项管理，JARVIS 会遵循你为每个应用的工具选择的批准设置</small></div><button class="chip" onclick="toast('点左侧员工进入详情高级设置逐项管理')">打开应用</button></div></div>
+ <div class="card"><div class="k">这台电脑</div>
+ <div class="set-row"><div class="tx"><b>在这台电脑打开文件并运行任务</b><small>Bot 操作本机文件与终端的默认批准方式</small></div><select class="set-sel" aria-label="本机电脑权限" onchange="setUi('localComputer',this.value)">${[["always","始终允许"],["ask","每次询问"],["never","不允许"]].map(o=>`<option value="${o[0]}" ${uiSet.localComputer===o[0]?"selected":""}>${o[1]}</option>`).join("")}</select></div></div>
+ <div class="card"><div class="k">网络</div>
+ ${sw("routeTraffic","通过这台电脑路由 Bot 的流量","Bot 的电脑休眠时已暂停；网页版只保存偏好")}
+ <div class="set-row"><div class="tx"><b>受信任的证书</b><small>Bot 的本机电脑和已连接的应用会在下次空闲后信任这些证书</small></div><button class="chip" onclick="toast('证书管理未接通：正式桌面版接入后在此添加')">添加</button></div></div>
+ <div class="card"><div class="k">登录和购买</div>
+ ${sw("securityKey","安全密钥","在你批准每次使用后，Bot 可以使用插在这里的密钥，例如 YubiKey")}
+ <div class="set-row"><div class="tx"><b>通行密钥</b><small>在这台电脑上用通行密钥确认购买；购买始终需 Hughes 确认</small></div><button class="chip" onclick="toast('通行密钥未接通：正式桌面版接入后在此添加')">添加通行密钥</button></div></div>
+ <div class="card"><div class="k">设备</div>
+ <div class="set-row"><div class="tx"><b>这台电脑</b><small>电脑 · 当前在线</small></div><span class="vault-badge ok">在线</span></div>
+ <div class="set-row"><div class="tx"><b>手机 Companion</b><small>手机 · 与桌面同一后端数据（正式版配对后显示）</small></div><select class="set-sel" aria-label="设备批准方式" onchange="setUi('devicePolicy',this.value)">${[["ask","每次询问"],["always","始终允许"],["never","不允许"]].map(o=>`<option value="${o[0]}" ${uiSet.devicePolicy===o[0]?"selected":""}>${o[1]}</option>`).join("")}</select></div></div>
+ <div class="card"><div class="k">数据共享</div><div class="set-row"><div class="tx"><b>不共享数据</b><small>数据不出本机，不用于改进任何产品或模型；没有数据共享开关可开</small></div><span class="vault-badge ok">已关闭</span></div></div>`;
+}
 function detectedTZ(){try{return Intl.DateTimeFormat().resolvedOptions().timeZone||"未知"}catch(e){return "未知"}}
 function importedMemoryInfo(){try{return JSON.parse(localStorage.getItem("jarvis-imported-memory-v1")||"null")}catch(e){return null}}
 function importMemoryFile(inp){const f=inp.files&&inp.files[0];if(!f)return;f.text().then(t=>{let n=0;try{const j=JSON.parse(t);n=Array.isArray(j)?j.length:Object.keys(j).length}catch(e){n=t.split(/\n+/).filter(x=>x.trim()).length}localStorage.setItem("jarvis-imported-memory-v1",JSON.stringify({at:new Date().toISOString(),count:n,source:f.name}));toast("已导入记忆 "+n+" 条（本机保存，正式版写入后端 Memory）");renderSettings()}).catch(()=>toast("导入失败：文件读取错误"));inp.value=""}
@@ -976,8 +1031,7 @@ function settingsHTML(mobile){const gd=(typeof liveMH!=="undefined"&&liveMH.glob
  <div class="card"><div class="k">本机电脑</div>
  <div class="set-row"><div class="tx"><b>更新电脑</b><small>为你的所有 Bot 更新软件并保存快照。你的文件、登录信息和应用都会保留。${snap?("最近快照 "+snap.at.slice(0,16).replace("T"," ")):""}</small></div><button class="chip" onclick="updateLocalComputer()">更新</button></div>
  <div class="set-row"><div class="tx"><b>重置电脑</b><small>恢复到你最近的快照。最近的更改可能会丢失。</small></div><button class="chip" style="background:#d33;color:#fff;border-color:#d33" onclick="resetLocalComputer()">重置</button></div></div>`}
- else if(setTab==="perm")body=`
- <div class="card"><div class="k">权限总览</div><div class="set-row"><div class="tx"><b>${state.employees.length} 位员工 · ${state.companies.length} 个空间</b><small>付款、购买、合同、支出、API Key 始终保留 Hughes 确认，全部开放不能绕过</small></div></div><p class="sub" style="margin-top:var(--sp-2)">每位员工的权限与审批在员工详情高级设置里逐项管理；权限（能做什么）与审批（做之前要不要等批准）分开设置。</p></div>`;
+ else if(setTab==="perm")body=permHTML(mobile,sw);
  else body=vaultHTML(mobile);
  return `<div class="set-tabs" role="tablist">${tabs}</div><div class="cards" style="grid-template-columns:1fr">${body}</div>`}
 function renderSettings(){const w=$("#settingsWrap");if(w)w.innerHTML=settingsHTML(false);const m=$("#phSettings");if(m)m.innerHTML=settingsHTML(true)}
