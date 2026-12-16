@@ -19,25 +19,20 @@
   task.lifecycle 仅部分发出点带 bot_id；approval.changed 发出点
   （a2b delegate_subtask / emit_approval_event）不带 bot_id，
   无归属时丢弃计数。
-- 工具执行（src/ai/tools/executor.py 等）没有任何 tool 开始/结束
-  事件发出点：tool_running 未接入。聆听（session.open/user.activity）、
-  暂停/恢复（agent.paused/resumed）、离线（connection.lost）同样无
-  真实发出点，未接入。src/ai/employee.py Employee.current_status()
-  是可读状态函数、不是事件源，网关 Bot 流程不持有 Employee 实例，
-  只提供纯映射函数，未接线。
-
-W1 集成对齐（2026-12-16）后新接通的真实发出点：
+W1+E 集成对齐（2026-12-16）后真实发出点：
 - 聊天 thinking/working/completed/error：JarvisAssistant.chat /
   chat_stream / _generate_with_tools（agent_id = 本轮 bot_row.id，
   无 Bot 会话为固定 jarvis）；
-- tool_running：JarvisAssistant._execute_tool 工具开始/结束/失败
-  （tool.start/tool.end/tool.error，带 agent_id 与 tool 名）；
-- paused：PermissionCenterService.set_paused（agent.paused/resumed）；
-- awaiting_approval：审批请求创建/批准/驳回
-  （approval.requested/granted/rejected）。
-仍未接入（无真实源，诚实保留）：listening（无输入活动事件源）、
-offline（无连接断开事件源）、内核 EventBus 事件的 agent 归属
-（发出点 data 仍无 agent_id，无归属丢弃计数）。
+- tool_running：ai.jarvis._execute_tool 真分发点 notify_tool_*
+  单点发出（集成去重，归属 _avatar_agent_id()）；被治理闸/权限
+  拒绝未执行的工具不发 start；
+- listening：voice.session VoiceSession 真状态机 + wake 入口；
+- paused：PermissionCenterService.set_paused 与 ai.employee
+  Agent.pause/resume、gateway.a3m pause_bot；
+- offline：Agent.stop/recover；
+- awaiting_approval：审批请求创建/批准/驳回。
+仍未接入：内核 EventBus 事件的 agent 归属（发出点 data 仍无
+agent_id，无归属丢弃计数）。
 """
 
 from __future__ import annotations
@@ -277,17 +272,23 @@ SOURCE_STATUS: List[Dict[str, Any]] = [
         "note": "W1 接通：set_paused 与审批请求创建/决定真实发出。",
     },
     {
-        "source": "session/voice input",
-        "events": ["session.open", "user.activity"],
-        "status": "not_connected",
-        "note": "无真实发出点，listening 未接入（不伪造聆听状态）。",
+        "source": "voice session (voice.session VoiceSession + wake)",
+        "events": ["session.open", "idle.timeout"],
+        "status": "connected",
+        "note": "E 线接通：真实聆听进入发 session.open、会话关闭发 "
+        "idle.timeout；agent_id 由 VoiceSession 构造绑定（默认 jarvis）。",
     },
     {
-        "source": "connection",
-        "events": ["connection.lost", "connection.restored",
-                   "process.exit"],
-        "status": "not_connected",
-        "note": "无真实发出点，offline 未接入（不伪造离线状态）。",
+        "source": "agent stop/recover (ai.employee Agent)",
+        "events": ["connection.restored", "process.exit"],
+        "status": "connected",
+        "note": "E 线接通：Agent.stop/recover 真状态迁移时发出 offline/恢复。",
+    },
+    {
+        "source": "agent pause/resume (ai.employee Agent, gateway.a3m)",
+        "events": ["agent.paused", "agent.resumed"],
+        "status": "connected",
+        "note": "E 线接通：Agent.pause/resume 与 a3m pause_bot 真中止后发出。",
     },
     {
         "source": "ai.employee Employee.current_status()",
@@ -331,6 +332,16 @@ KERNEL_EVENT_MAP: Dict[str, Optional[str]] = {
     "workflow.run.failed": "task.failed",
     "workflow.run.cancelled": "user.cancel",
     "workflow.notification": None,
+    # 四类真实发出点若经 EventBus 发布同名事件亦可归属（data 带 agent_id）。
+    "tool.start": "tool.start",
+    "tool.end": "tool.end",
+    "tool.error": "tool.error",
+    "session.open": "session.open",
+    "agent.paused": "agent.paused",
+    "agent.resumed": "agent.resumed",
+    "connection.lost": "connection.lost",
+    "connection.restored": "connection.restored",
+    "process.exit": "process.exit",
 }
 
 #: a2b bot.status 六种状态 -> 引擎事件 type。
@@ -354,6 +365,8 @@ TASK_LIFECYCLE_EVENT_MAP: Dict[str, Optional[str]] = {
     "done": "task.done",
     "failed": "task.failed",
     "cancelled": "user.cancel",
+    "paused": "agent.paused",
+    "resumed": "agent.resumed",
 }
 
 #: a2b approval.changed 的 status 字段 -> 引擎事件 type。
@@ -540,6 +553,106 @@ def _emit(
     elif result.reason.value == "blocked_locked":
         _bump("blocked_locked")
     return result.applied
+
+
+# ---------------------------------------------------------------------------
+# 真实发出点直连入口（tool/voice/pause/offline 四类）
+# ---------------------------------------------------------------------------
+#
+# 发出点只调用这些函数：归属校验（agent_id 非空才发，绝不猜）、
+# 异常隔离（状态注入失败绝不拖垮工具/语音/生命周期主流程）、
+# 统计与 SSE 同流都收敛在这里。返回是否被引擎接受。
+
+def _notify(
+    agent_id: Any,
+    engine_type: str,
+    *,
+    task_id: Optional[str] = None,
+    session_id: Optional[str] = None,
+    payload: Optional[Mapping] = None,
+) -> bool:
+    clean = agent_id.strip() if isinstance(agent_id, str) else ""
+    if not clean:
+        _bump("received")
+        _bump("dropped_unattributed")
+        return False
+    try:
+        _bump("received")
+        result = get_avatar_engine().emit(
+            clean,
+            engine_type,
+            task_id=task_id or None,
+            session_id=session_id or None,
+            payload=dict(payload or {}),
+        )
+    except Exception:  # noqa: BLE001 - 状态面故障不拖垮发出方
+        logger.warning("avatar notify %s failed", engine_type, exc_info=True)
+        return False
+    if result.applied:
+        _bump("applied")
+    elif result.reason.value == "blocked_locked":
+        _bump("blocked_locked")
+    return result.applied
+
+
+def notify_tool_started(agent_id: Any, tool_name: str = "",
+                        task_id: Optional[str] = None) -> bool:
+    return _notify(agent_id, "tool.start", task_id=task_id,
+                   payload={"source_event": "tool.start",
+                            "tool": str(tool_name or "")})
+
+
+def notify_tool_finished(agent_id: Any, tool_name: str = "",
+                         success: bool = True,
+                         task_id: Optional[str] = None,
+                         has_active_task: Optional[bool] = None) -> bool:
+    payload: Dict[str, Any] = {
+        "source_event": "tool.end" if success else "tool.error",
+        "tool": str(tool_name or ""),
+    }
+    if isinstance(has_active_task, bool):
+        payload["has_active_task"] = has_active_task
+    return _notify(agent_id, "tool.end" if success else "tool.error",
+                   task_id=task_id, payload=payload)
+
+
+def notify_listening_started(agent_id: Any,
+                             session_id: Optional[str] = None) -> bool:
+    return _notify(agent_id, "session.open", session_id=session_id,
+                   payload={"source_event": "voice.listening"})
+
+
+def notify_listening_ended(agent_id: Any,
+                           session_id: Optional[str] = None) -> bool:
+    return _notify(agent_id, "idle.timeout", session_id=session_id,
+                   payload={"source_event": "voice.off"})
+
+
+def notify_agent_paused(agent_id: Any,
+                        task_id: Optional[str] = None) -> bool:
+    return _notify(agent_id, "agent.paused", task_id=task_id,
+                   payload={"source_event": "agent.paused"})
+
+
+def notify_agent_resumed(agent_id: Any,
+                         task_id: Optional[str] = None) -> bool:
+    return _notify(agent_id, "agent.resumed", task_id=task_id,
+                   payload={"source_event": "agent.resumed"})
+
+
+def notify_connection_lost(agent_id: Any) -> bool:
+    return _notify(agent_id, "connection.lost",
+                   payload={"source_event": "connection.lost"})
+
+
+def notify_connection_restored(agent_id: Any) -> bool:
+    return _notify(agent_id, "connection.restored",
+                   payload={"source_event": "connection.restored"})
+
+
+def notify_process_exit(agent_id: Any) -> bool:
+    return _notify(agent_id, "process.exit",
+                   payload={"source_event": "process.exit"})
 
 
 def apply_kernel_event(engine: AvatarStateEngine, event: Any) -> bool:

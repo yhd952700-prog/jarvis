@@ -373,6 +373,10 @@ class GovernanceControl:
             self._save(state)
         self._audit("governance.pause", details={
             "scope": scope, "target": target, "actor": actor, "reason": reason})
+        if scope == "bot" and target:
+            from ..avatar_state_adapters import notify_agent_paused
+
+            notify_agent_paused(str(target))
         return self.status()
 
     def resume(self, *, scope: str = "all", target: str = "", actor: str = "",
@@ -399,6 +403,10 @@ class GovernanceControl:
             self._save(state)
         self._audit("governance.resume", details={
             "scope": scope, "target": target, "actor": actor})
+        if scope == "bot" and target:
+            from ..avatar_state_adapters import notify_agent_resumed
+
+            notify_agent_resumed(str(target))
         return self.status()
 
     # -- in-flight registry (急停七项②③: 在途取消 + 停止请求中) --------

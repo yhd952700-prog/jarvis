@@ -220,10 +220,19 @@ class Agent:
                 "error": str(e),
             }
 
+    def _avatar_agent_id(self) -> str:
+        # 员工归属优先 metadata.bot_key（Employee 注入），否则自身 id。
+        key = (self.metadata or {}).get("bot_key")
+        return str(key) if isinstance(key, str) and key.strip() else self.id
+
     def pause(self) -> bool:
         """Pause the agent if it is idle or running (lifecycle: pause)."""
         if self.status in (AgentStatus.IDLE, AgentStatus.RUNNING):
             self.status = AgentStatus.PAUSED
+            from ..avatar_state_adapters import notify_agent_paused
+
+            notify_agent_paused(self._avatar_agent_id(),
+                                task_id=self.current_task)
             return True
         return False
 
@@ -231,6 +240,10 @@ class Agent:
         """Resume a paused agent (lifecycle: resume)."""
         if self.status == AgentStatus.PAUSED:
             self.status = AgentStatus.IDLE
+            from ..avatar_state_adapters import notify_agent_resumed
+
+            notify_agent_resumed(self._avatar_agent_id(),
+                                 task_id=self.current_task)
             return True
         return False
 
@@ -238,6 +251,9 @@ class Agent:
         """Stop the agent (terminal; not resumable — lifecycle: stop)."""
         self.status = AgentStatus.STOPPED
         self.current_task = None
+        from ..avatar_state_adapters import notify_process_exit
+
+        notify_process_exit(self._avatar_agent_id())
         return True
 
     def checkpoint(self) -> Dict[str, Any]:
@@ -266,6 +282,9 @@ class Agent:
         if isinstance(meta, dict):
             self.metadata = dict(meta)
         self.status = AgentStatus.IDLE
+        from ..avatar_state_adapters import notify_connection_restored
+
+        notify_connection_restored(self._avatar_agent_id())
         return True
 
 

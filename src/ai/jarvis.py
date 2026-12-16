@@ -694,6 +694,9 @@ class JarvisAssistant:
     ) -> None:
         self.name = name
         self.principal = name
+        # 11 状态归属 id：默认 Jarvis 本体；工作台 Bot 会话由网关
+        # 在 get_assistant 里绑成 bot_id，工具事件只更新对应员工。
+        self.agent_id = "jarvis"
         # 审计归属主体：会话主体（name）可能是 gateway 拼出的会话级 id
         # （如 `jarvis-alice-s1`），而审计页按账号主体读；显式传入账号主体，
         # 使账本 actor（账号）与审计 principal_id（账号）能够一一对应。
@@ -1606,14 +1609,18 @@ class JarvisAssistant:
                         "approval_request_id": request.get("request_id"),
                         "permission_gate": gate,
                     }
-                # W1: 工具真实开始 -> tool_running（带 agent_id）。
-                self._emit_avatar(
-                    "tool.start", tool=tool.name, tool_id=tool.tool_id,
-                    turn=getattr(self, "turn", 0))
+                # tool_running 由 E 线 notify_tool_started 单点发出
+                # （集成去重：W1 _emit_avatar tool.start 已移除）。
                 # 工具表是跨会话共享的：``system_status`` 需要看到"当前这一轮"
                 # 的 turn/history，因此把 assistant 放进上下文中，执行完即还原
                 # （保留外层上下文，避免嵌套调用时被清空）。
                 token = _TURN_CONTEXT.set(self)
+                from ..avatar_state_adapters import (
+                    notify_tool_finished,
+                    notify_tool_started,
+                )
+
+                notify_tool_started(self._avatar_agent_id(), tool.name)
                 try:
                     # 在途登记：同步工具调用不可取消，急停在此期间
                     # 触发时状态面显示「停止请求中」直到本调用返回。
@@ -1623,21 +1630,21 @@ class JarvisAssistant:
                             principal_id=self.audit_principal,
                             correlation_id=self.last_turn_correlation_id or None,
                         )
+                except Exception:
+                    notify_tool_finished(
+                        self._avatar_agent_id(), tool.name, success=False)
+                    raise
                 finally:
                     _TURN_CONTEXT.reset(token)
+                notify_tool_finished(
+                    self._avatar_agent_id(), tool.name,
+                    success=bool(result.success))
                 if result.success:
-                    # W1: 工具真实结束 -> 回到 working（仍在本轮
-                    # 生成中；员工级作用域 tool.end 本身回 idle，
-                    # 故紧跟 plan.done 表明确实还在干活）。
-                    self._emit_avatar(
-                        "tool.end", tool=tool.name, tool_id=tool.tool_id,
-                        turn=getattr(self, "turn", 0), has_active_task=True)
+                    # 工具结束已由 notify_tool_finished 发出；紧跟
+                    # plan.done 表明确实还在本轮生成中（working）。
                     self._emit_avatar(
                         "plan.done", tool=tool.name, turn=getattr(self, "turn", 0))
                     return coerce_tool_output(result.output)
-                self._emit_avatar(
-                    "tool.error", tool=tool.name, tool_id=tool.tool_id,
-                    turn=getattr(self, "turn", 0))
                 return {
                     "success": False,
                     "status": "failed",

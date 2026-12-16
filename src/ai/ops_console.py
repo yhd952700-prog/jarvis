@@ -554,6 +554,14 @@ def control_bot(bot_id: str, action: str, *, actor: str = "owner",
     else:
         raise ValueError(f"unknown control action: {action}")
     _audit(f"ops.control.{action}", actor, bot_id=bot_id, amount=amount)
+    if action in ("pause", "resume"):
+        from ..avatar_state_adapters import (
+            notify_agent_paused,
+            notify_agent_resumed,
+        )
+
+        (notify_agent_paused if action == "pause"
+         else notify_agent_resumed)(bot_id)
     return result
 
 
