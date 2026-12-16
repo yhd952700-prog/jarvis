@@ -322,46 +322,84 @@ def _bot_role(bot) -> str:
 
 
 def _demote_other_leads(context, bot) -> list:
-    """换空间主管：新主管落库后，同空间原主管自动降为成员
-    （每空间一位主管）。总负责人是 JARVIS 本人，管所有空间、
-    向 Hughes 汇报；空间主管向 JARVIS 汇报，员工不任总负责人。"""
-    if _bot_role(bot) != "lead":
+    """交接：新 JARVIS 总负责人落库后，原 JARVIS 自动降空间主管
+    （其空间原主管降成员）；新空间主管落库后，同空间原主管降成员。
+    JARVIS 管所有空间、向 Hughes 汇报；空间主管向 JARVIS 汇报。"""
+    role = _bot_role(bot)
+    if role not in ("lead", "chief"):
         return []
     store = get_workbench_store()
     demoted = []
-    for other in store.list_bots(_principals(context)):
-        if str(other.get("id") or "") == str(bot.get("id") or ""):
-            continue
-        if other.get("archived"):
-            continue
-        if str(other.get("space_id") or "") != str(bot.get("space_id") or ""):
-            continue
-        if _bot_role(other) != "lead":
-            continue
-        cfg = copy.deepcopy(other.get("advanced_config") or {})
-        cfg.setdefault("identity", {})["collaboration_role"] = "member"
-        cfg["identity"]["is_chief"] = False
-        store.update_bot(_principals(context), other["id"],
-                         {"advanced_config": cfg})
-        demoted.append(str(other.get("name") or other.get("id") or ""))
+    others = [o for o in store.list_bots(_principals(context))
+              if str(o.get("id") or "") != str(bot.get("id") or "")
+              and not o.get("archived")]
+    if role == "chief":
+        for other in others:
+            if _bot_role(other) != "chief":
+                continue
+            for x in others:
+                if str(x.get("id") or "") == str(other.get("id") or ""):
+                    continue
+                if str(x.get("space_id") or "") != str(other.get("space_id") or ""):
+                    continue
+                if _bot_role(x) != "lead":
+                    continue
+                cfg = copy.deepcopy(x.get("advanced_config") or {})
+                cfg.setdefault("identity", {})["collaboration_role"] = "member"
+                cfg["identity"]["is_chief"] = False
+                store.update_bot(_principals(context), x["id"],
+                                 {"advanced_config": cfg})
+                demoted.append(str(x.get("name") or x.get("id") or ""))
+            cfg = copy.deepcopy(other.get("advanced_config") or {})
+            cfg.setdefault("identity", {})["collaboration_role"] = "lead"
+            cfg["identity"]["is_chief"] = False
+            if str(cfg["identity"].get("position") or "") == "JARVIS":
+                cfg["identity"]["position"] = "空间主管"
+            store.update_bot(_principals(context), other["id"],
+                             {"advanced_config": cfg})
+            demoted.append(str(other.get("name") or other.get("id") or "")
+                           + "（原 JARVIS 降空间主管）")
+    if role == "lead":
+        for other in others:
+            if str(other.get("space_id") or "") != str(bot.get("space_id") or ""):
+                continue
+            if _bot_role(other) != "lead":
+                continue
+            cfg = copy.deepcopy(other.get("advanced_config") or {})
+            cfg.setdefault("identity", {})["collaboration_role"] = "member"
+            cfg["identity"]["is_chief"] = False
+            store.update_bot(_principals(context), other["id"],
+                             {"advanced_config": cfg})
+            demoted.append(str(other.get("name") or other.get("id") or ""))
     return demoted
 
 
 def _default_first_lead(context, fields) -> None:
-    """首个默认空间主管：本空间尚无员工且调用方未指定角色时
-    默认主管（向总负责人 JARVIS 汇报）。显式选成员不覆盖。"""
+    """首位员工默认 JARVIS 总负责人；新空间首位默认空间主管。
+    调用方未指定角色时才默认，显式选择不覆盖。"""
     cfg = fields.get("advanced_config")
     ident = (cfg or {}).get("identity") if isinstance(cfg, dict) else None
     if isinstance(ident, dict) and str(ident.get("collaboration_role") or "").strip():
+        if str(ident.get("collaboration_role")) == "chief":
+            cfg = copy.deepcopy(cfg)
+            cfg.setdefault("identity", {})["position"] = "JARVIS"
+            cfg["identity"]["is_chief"] = True
+            fields["advanced_config"] = cfg
+            fields["parent_agent_id"] = None
         return
-    same_space = [b for b in get_workbench_store().list_bots(_principals(context))
-                  if not b.get("archived")
-                  and str(b.get("space_id") or "") == str(fields.get("space_id") or "")]
+    all_bots = [b for b in get_workbench_store().list_bots(_principals(context))
+                if not b.get("archived")]
+    same_space = [b for b in all_bots
+                  if str(b.get("space_id") or "") == str(fields.get("space_id") or "")]
     if same_space:
         return
     cfg = copy.deepcopy(cfg) if isinstance(cfg, dict) else {}
-    cfg.setdefault("identity", {})["collaboration_role"] = "lead"
-    cfg["identity"]["is_chief"] = False
+    chief = not all_bots
+    cfg.setdefault("identity", {})["collaboration_role"] = "chief" if chief else "lead"
+    cfg["identity"]["is_chief"] = chief
+    if chief:
+        cfg["identity"]["position"] = "JARVIS"
+        fields["parent_agent_id"] = None
     fields["advanced_config"] = cfg
 
 def _assert_group_members(context, member_ids, existing_ids=()) -> None:

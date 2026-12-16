@@ -177,35 +177,41 @@ def test_gateway_provider_handfill_rejected_and_config_saved(client):
     assert r.status_code == 404, r.text
 
 
-def test_first_default_lead_and_handover_demotes_previous(client):
-    """首位默认空间主管；换主管原降成员；每空间一位。
-    总负责人是 JARVIS 本人，员工 is_chief 恒 False。"""
+def test_first_default_chief_and_promotion_demotes_previous(client):
+    """首位默认 JARVIS 总负责人；员工可升 JARVIS，原降空间主管；
+    空间主管交接原降成员。"""
     h = _headers(client)
     r = client.post("/v1/workbench/bots", headers=h, json={"name": "甲"})
     assert r.status_code == 201, r.text
     a = r.json()["bot"]
-    assert a["advanced_config"]["identity"]["collaboration_role"] == "lead"
-    assert a["advanced_config"]["identity"]["is_chief"] is False
-    # 第二位设为空间主管 -> 甲自动降成员
+    assert a["advanced_config"]["identity"]["collaboration_role"] == "chief"
+    assert a["advanced_config"]["identity"]["is_chief"] is True
+    assert a["advanced_config"]["identity"]["position"] == "JARVIS"
+    # 乙升 JARVIS -> 甲自动降空间主管
     r = client.post("/v1/workbench/bots", headers=h, json={
         "name": "乙",
-        "advanced_config": {"identity": {"collaboration_role": "lead",
-                                         "is_chief": True}}})
+        "advanced_config": {"identity": {"collaboration_role": "chief"}}})
     assert r.status_code == 201, r.text
     b = r.json()["bot"]
-    assert r.json()["demoted_leads"] == ["甲"]
-    assert b["advanced_config"]["identity"]["is_chief"] is False
+    assert b["advanced_config"]["identity"]["position"] == "JARVIS"
+    assert any("原 JARVIS 降空间主管" in x for x in r.json()["demoted_leads"])
     r = client.get(f"/v1/workbench/bots/{a['id']}", headers=h)
     ident = r.json()["bot"]["advanced_config"]["identity"]
-    assert ident["collaboration_role"] == "member"
-    # 编辑甲回空间主管 -> 乙降成员（可换主管）
-    r = client.patch(f"/v1/workbench/bots/{a['id']}", headers=h, json={
+    assert ident["collaboration_role"] == "lead"
+    assert ident["is_chief"] is False
+    # 丙设空间主管 -> 甲降成员；再把甲升回 JARVIS -> 乙降空间主管
+    r = client.post("/v1/workbench/bots", headers=h, json={
+        "name": "丙",
         "advanced_config": {"identity": {"collaboration_role": "lead"}}})
+    assert r.status_code == 201, r.text
+    assert r.json()["demoted_leads"] == ["甲"]
+    r = client.patch(f"/v1/workbench/bots/{a['id']}", headers=h, json={
+        "advanced_config": {"identity": {"collaboration_role": "chief"}}})
     assert r.status_code == 200, r.text
-    assert r.json()["demoted_leads"] == ["乙"]
+    assert any("原 JARVIS 降空间主管" in x for x in r.json()["demoted_leads"])
     r = client.get(f"/v1/workbench/bots/{b['id']}", headers=h)
     assert r.json()["bot"]["advanced_config"]["identity"][
-        "collaboration_role"] == "member"
+        "collaboration_role"] == "lead"
     cfg = validate_advanced_config(
-        {"identity": {"collaboration_role": "lead", "is_chief": True}})
-    assert cfg["identity"]["is_chief"] is False
+        {"identity": {"collaboration_role": "chief"}})
+    assert cfg["identity"]["is_chief"] is True
