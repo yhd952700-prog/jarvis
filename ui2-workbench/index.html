@@ -411,7 +411,7 @@ body.doc-hidden .stage-emp .face{animation-play-state:paused}
 <div id="liveBanner" role="status"><span class="dot2"></span><span id="liveBannerText"></span><button id="liveRetry" style="display:none" onclick="liveBoot()">重试连接</button></div>
 <div class="app">
   <aside class="side" id="side">
-    <div class="company-bar"><select id="companySel" aria-label="当前公司 Space" onchange="switchCompany(this.value)"></select><button class="chip" id="newCompanyBtn" onclick="openCreateCompany()">＋ 建公司</button><button class="chip" id="sideCreateBtn" onclick="openCreate()" aria-label="创建员工" title="创建员工">＋ Bot</button><button class="bar-search" id="deskSearchBtn" onclick="toggleSearch('desk')" aria-label="搜索员工" title="搜索员工"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button></div>
+    <div class="company-bar"><select id="companySel" aria-label="当前公司 Space" onchange="switchCompany(this.value)"></select><button class="chip" id="newCompanyBtn" onclick="openCreateCompany()">＋ 建公司</button><button class="bar-search" id="deskSearchBtn" onclick="toggleSearch('desk')" aria-label="搜索员工" title="搜索员工"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button></div>
     <div class="searchwrap" id="deskSearchWrap"><label class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="q" placeholder="搜索员工"></label></div>
     <div class="side-h"><h1>AI 员工</h1></div>
     <div class="roster" id="roster"></div>
@@ -448,7 +448,7 @@ body.doc-hidden .stage-emp .face{animation-play-state:paused}
 
 <div class="phone" id="phone">
   <section class="ph-view on" id="ph-chat">
-    <div class="ph-company"><select id="phCompanySel" aria-label="当前公司" onchange="switchCompany(this.value)"></select><button class="chip" onclick="openCreateCompany()">＋ 建公司</button><button class="chip" id="phCreateBtn" onclick="openCreate()" aria-label="创建员工">＋ Bot</button><button class="bar-search" id="phSearchBtn" onclick="toggleSearch('ph')" aria-label="搜索员工"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button></div>
+    <div class="ph-company"><select id="phCompanySel" aria-label="当前公司" onchange="switchCompany(this.value)"></select><button class="chip" onclick="openCreateCompany()">＋ 建公司</button><button class="bar-search" id="phSearchBtn" onclick="toggleSearch('ph')" aria-label="搜索员工"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button></div>
     <div class="searchwrap ph-searchwrap" id="phSearchWrap"><label class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="phQ" placeholder="搜索员工"></label></div>
     <div class="ph-emp-head"><h2>AI 员工</h2></div>
     <div class="ph-list" id="phList"></div>
@@ -782,7 +782,6 @@ function renderAll(){
  _sec(()=>{$("#roster").innerHTML=_rh});
  _sec(mountListRig);
  const _phSub=$("#phSub");if(_phSub)_phSub.textContent=n?`你的团队 · ${n} 位员工`:"还没有员工";
- for(const id of["#sideCreateBtn","#phCreateBtn"]){const b=$(id);if(b)b.style.display=""}
  if(document.body.classList.contains("mobile")){
   _sec(renderPhone);
  }else{
@@ -2564,6 +2563,33 @@ setInterval(function(){if(document.hidden||!LIVE)return;
  var e=curEmp();if(e)fetchConsole(e,false)},15000);
 paint();
 var e0=curEmp();if(e0)fetchConsole(e0,false);
+})();
+</script>
+
+<style>
+.ctxmenu{position:fixed;z-index:300;min-width:168px;background:var(--panel,#fff);border:1px solid var(--line,#e5ddd2);border-radius:12px;box-shadow:0 12px 32px rgba(60,40,20,.18);padding:6px;display:none}
+.ctxmenu.on{display:block}
+.ctxmenu button{display:flex;width:100%;align-items:center;gap:8px;padding:10px 12px;border-radius:8px;font-size:14px;color:var(--ink,#2b2118);text-align:left;background:none;border:0;cursor:pointer}
+.ctxmenu button:hover{background:var(--paper,#f7f1e8)}
+</style>
+<div class="ctxmenu" id="ctxMenu" role="menu"><button id="ctxCreate" role="menuitem">＋ 创建 Bot</button></div>
+<script>
+(function(){
+ var menu=document.getElementById('ctxMenu');
+ function blank(t){return t&&!t.closest('button,select,input,a,textarea,.bot,.side-brand,.menu-pop,.ph-drawer')}
+ function show(x,y){menu.classList.add('on');var w=180,h=56;menu.style.left=Math.min(x,innerWidth-w-8)+'px';menu.style.top=Math.min(y,innerHeight-h-8)+'px'}
+ function hide(){menu.classList.remove('on')}
+ document.getElementById('ctxCreate').addEventListener('click',function(){hide();openCreate()});
+ document.addEventListener('click',function(e){if(!menu.contains(e.target))hide()});
+ document.addEventListener('keydown',function(e){if(e.key==='Escape')hide()});
+ ['side','ph-chat'].forEach(function(id){
+  var el=document.getElementById(id);if(!el)return;
+  el.addEventListener('contextmenu',function(e){if(!blank(e.target))return;e.preventDefault();show(e.clientX,e.clientY)});
+  var timer=null,sx=0,sy=0;
+  el.addEventListener('touchstart',function(e){if(!blank(e.target))return;var t=e.touches[0];sx=t.clientX;sy=t.clientY;timer=setTimeout(function(){show(sx,sy)},550)},{passive:true});
+  ['touchend','touchcancel'].forEach(function(ev){el.addEventListener(ev,function(){clearTimeout(timer)},{passive:true})});
+  el.addEventListener('touchmove',function(e){var t=e.touches[0];if(Math.abs(t.clientX-sx)>10||Math.abs(t.clientY-sy)>10)clearTimeout(timer)},{passive:true});
+ });
 })();
 </script>
 </body></html>
