@@ -280,6 +280,16 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 raise RoutineError(422, "empty_action", "让贾维斯干活的例程要先写目标描述")
             if action_kind == ACTION_CREATE_PLAN:
                 plan_steps = validate_plan_steps(payload.plan_steps)
+                # mascot-live 写入方：agent_bot 能确证成员工 ID 时先
+                # 写入 plan_steps 空位；此刻确证不了不报错（员工可能
+                # 后建），到点建计划时 RoutineRunner 再确证一次。
+                from src.tasks.routines import (
+                    resolve_agent_bot_id,
+                    stamp_plan_steps_bot_id,
+                )
+
+                stamp_plan_steps_bot_id(plan_steps, resolve_agent_bot_id(
+                    payload.agent_bot, owner))
                 if not (payload.plan_title or "").strip():
                     raise RoutineError(422, "empty_plan_title", "建计划的例程要先写计划标题")
         except RoutineError as exc:

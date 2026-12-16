@@ -302,7 +302,10 @@ SOURCE_STATUS: List[Dict[str, Any]] = [
         "plans 步骤 blocked：assignee 固定角色/created_by 不能确证"
         "员工归属，无 bot_id 不猜员工、不发事件；步骤自带 bot_id"
         "（派活方真派给某员工时写入）才发 blocked/resolved"
-        "（task_id=plan:{id}:step:{n}，mascot13b）。",
+        "（task_id=plan:{id}:step:{n}，mascot13b）。写入方"
+        "（mascot-live，能确证才写）：POST /v1/plans 顶层 bot_id"
+        "整计划派活、routines create_plan 的 agent_bot 到点确证"
+        "后写入；无命中/重名不写，teach/email 无归属不写。",
     },
     {
         "source": "D4 打包管线 / D5 埋点 sink",

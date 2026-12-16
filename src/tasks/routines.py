@@ -1113,6 +1113,46 @@ def validate_plan_steps(raw: Any) -> List[Dict[str, Any]]:
     return steps
 
 
+def resolve_agent_bot_id(agent_bot: Any, owner_account_id: Any) -> str:
+    """把派活方写的 agent_bot（员工编号或名字）确证成员工 ID。
+
+    mascot-live 写入方口径：只有在 owner 可见的 workbench 员工里
+    id 精确命中、或名字唯一命中，才算确证归属并回员工 ID；空、
+    无命中、重名多命中、员工已归档（list_bots 默认隐藏）一律回
+    空串——不能确证就不猜，步骤 bot_id 保持空、blocked 不发事件。
+    解析失败（存储不可用）同样回空，不拖垮建计划本身。
+    """
+    wanted = str(agent_bot or "").strip()
+    owner = str(owner_account_id or "").strip()
+    if not wanted or not owner:
+        return ""
+    try:
+        from src.workbench.store import get_workbench_store
+
+        bots = get_workbench_store().list_bots([owner])
+    except Exception:  # noqa: BLE001 - 确证不了就不写，不猜
+        logger.warning("agent_bot resolve failed", exc_info=True)
+        return ""
+    for bot in bots or []:
+        if str(bot.get("id") or "") == wanted:
+            return wanted
+    named = [str(bot.get("id") or "") for bot in bots or []
+             if str(bot.get("name") or "").strip() == wanted
+             and str(bot.get("id") or "")]
+    return named[0] if len(named) == 1 else ""
+
+
+def stamp_plan_steps_bot_id(steps: List[Dict[str, Any]],
+                            bot_id: str) -> List[Dict[str, Any]]:
+    """把确证的员工 ID 写入步骤 bot_id（只填空，不覆盖显式值）。"""
+    clean = str(bot_id or "").strip()
+    if clean:
+        for step in steps:
+            if isinstance(step, dict) and not str(step.get("bot_id") or "").strip():
+                step["bot_id"] = clean
+    return steps
+
+
 # ── 执行 ─────────────────────────────────────────────────────
 
 def _cron_interval_seconds(routine: Dict[str, Any]) -> Optional[float]:
@@ -1967,6 +2007,12 @@ class RoutineRunner:
             from src.workflow.store import get_workflow_store
 
             steps = validate_plan_steps(routine.get("plan_steps") or [])
+            # mascot-live 写入方：例程 agent_bot 是派活方指定员工，
+            # 能确证成员工 ID 才写入步骤 bot_id（存量例程到点亦覆盖；
+            # 不能确证保持空，blocked 不发、不猜）。
+            stamp_plan_steps_bot_id(steps, resolve_agent_bot_id(
+                routine.get("agent_bot"),
+                routine.get("owner_account_id")))
             plan = get_workflow_store().create_plan(
                 title=str(routine.get("plan_title") or routine.get("name") or ""),
                 goal=str(routine.get("plan_goal") or ""),
