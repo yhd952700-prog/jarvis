@@ -429,6 +429,20 @@ body.dark{--paper:#1c1913;--panel:#262219;--raised:#2e2a1f;--surface-selected:#3
 .app-sec-h{display:flex;align-items:center;justify-content:space-between;gap:12px;max-width:980px;margin:16px 0 10px}.app-sec-h .k{margin:0}.app-more{flex:none;border:0;background:none;color:var(--ink2);font-size:var(--fs-13);cursor:pointer;padding:6px 2px}.app-more:hover{color:var(--ink)}.phone .app-more{min-height:44px;padding:6px 8px}
 .app-card{display:flex;gap:12px;align-items:center;border:1px solid var(--line);border-radius:16px;padding:14px;background:var(--panel)}.app-ico{width:42px;height:42px;flex:none;border-radius:12px;display:grid;place-items:center;font-weight:800;color:#fff;font-size:17px}.app-card .tx{flex:1;min-width:0}.app-card small{display:block;color:var(--ink2);font-size:var(--fs-12);margin-top:2px}
 .app-search{width:100%;max-width:980px;border:1px solid var(--line);border-radius:99px;padding:11px 18px;background:var(--panel);color:var(--ink);font-size:var(--fs-14)}
+/* 简约化:减边框/加留白/标题降档/说明弱化 */
+:root{--paper:#faf8f2;--panel:#fffefa;--line:#eee7d8;--border-strong:#e3dac6;--shadow-card:0 4px 16px rgba(80,60,20,.04);--shadow-float:0 12px 36px rgba(80,60,20,.10)}
+.page h2{font-size:var(--fs-24);font-weight:700}.modal h3{font-size:var(--fs-17)}.side-h h1,.empty-state h2,.ph-page h2{font-size:var(--fs-17)}
+.sub{font-size:var(--fs-13);margin-bottom:var(--sp-5)}
+.card,.app-card,.kindcard,details.adv-group,.stage{border-color:transparent;box-shadow:none}
+.chip,.app-cat,.set-tab,.quick button,.company-bar select,.ph-company select,.bar-search,.apps-btn{border-color:transparent;background:var(--paper)}
+.app-cat.on,.set-tab.on{background:var(--surface-selected)}
+.set-row{padding:14px 0;border-bottom-color:var(--line)}
+.set-row small,.app-card small,.card p,.modal>p,.safenote{font-size:var(--fs-12);color:var(--ink3)}
+.app-grid{gap:14px}.app-card{padding:16px;background:var(--panel)}
+.page{padding:var(--sp-8)}.roster{padding:var(--sp-2)}
+.bot{padding:10px 12px}.bub{box-shadow:none}
+.detail .row{border-bottom-color:transparent}
+.tpl button{border-style:solid;border-color:transparent;background:var(--paper)}
 </style></head><body>
 <div id="liveBanner" role="status"><span class="dot2"></span><span id="liveBannerText"></span><button id="liveRetry" style="display:none" onclick="liveBoot()">重试连接</button></div>
 <div class="app">
