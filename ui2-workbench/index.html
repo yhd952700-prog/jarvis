@@ -285,9 +285,11 @@ details.adv-group details.adv>summary{padding:var(--sp-2) 2px}
 .mh-meta{font-size:var(--fs-12);color:var(--ink2);line-height:var(--lh-relaxed);word-break:break-all}
 .mh-actions{display:flex;gap:var(--sp-2);flex-wrap:wrap;margin-top:var(--sp-3)}
 /* 订阅账号连接（推荐）卡片：订阅登录优先、API Key 兜底（Hughes 裁定） */
-.sub-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:var(--sp-2);margin-top:var(--sp-3)}
-.sub-btn{min-height:44px;border:1px solid var(--line);background:var(--panel);border-radius:var(--rd-12);padding:var(--sp-3);font-size:var(--fs-15);font-weight:650;color:var(--ink)}
-.sub-btn small{display:block;font-size:var(--fs-12);font-weight:500;color:var(--ink3);margin-top:var(--sp-1)}
+.sub-grid{display:flex;flex-wrap:wrap;gap:var(--sp-2);margin-top:var(--sp-3)}
+.sub-btn{display:inline-flex;align-items:center;gap:var(--sp-2);min-height:44px;border:0;background:var(--panel);border-radius:var(--rd-pill);padding:var(--sp-2) var(--sp-4) var(--sp-2) var(--sp-2);font-size:var(--fs-15);font-weight:650;color:var(--ink)}
+.sub-btn small{font-size:var(--fs-12);font-weight:500;color:var(--ink3)}
+.sub-ico{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:50%;color:#fff;font-size:13px;font-weight:700;flex:none}
+details.mh-apifold{margin-top:var(--sp-3)}details.mh-apifold>summary{font-size:var(--fs-15)}
 .sub-or{display:flex;align-items:center;gap:var(--sp-3);margin:var(--sp-4) 0 var(--sp-1);font-size:var(--fs-12);color:var(--ink3)}
 .sub-or::before,.sub-or::after{content:"";flex:1;border-top:1px solid var(--line)}
 /* 模型发现分步（Hughes 两问修正）：填 Key 后获取可用模型列表点选默认，沿用令牌 */
@@ -497,7 +499,7 @@ body.dark .app-cat.on-all{background:#f0ead9;color:#16130e}
   <main class="view" id="view-skills"><div class="page"><h2>Skills</h2><p class="sub">全部技能，员工默认可用，在员工高级设置里可关个别。</p><div id="skillsWrap"></div></div></main>
   <main class="view" id="view-tools"><div class="page"><h2>工具</h2><p class="sub">员工干活的手段，默认可用，在员工高级设置里可关个别。</p><div id="toolsWrap"></div></div></main>
   <main class="view" id="view-apps"><div class="page"><h2>连接应用</h2><p class="sub">员工能用哪些应用在权限里管。连接状态以真实后端为准，未接通明示，不摆假连接。</p><div id="appsWrap"></div></div></main>
-  <main class="view" id="view-models"><div class="page"><h2>连接模型</h2><p class="sub" id="modelsSub">Model Hub 原型面板（D 线规格）：可添加任意供应商与 Endpoint。当前为原型模拟——不发真实请求、不保存 API Key，测试结果不代表已连接；正式版由后端加密保存凭证并真实测试。</p>
+  <main class="view" id="view-models"><div class="page"><h2>连接模型</h2><p class="sub" id="modelsSub">订阅或 API Key，选一种连接。</p>
     <div class="mh" id="models"></div></div></main>
 </div>
 <div class="floatbar" id="floatBar">
@@ -532,7 +534,7 @@ body.dark .app-cat.on-all{background:#f0ead9;color:#16130e}
   <section class="ph-view" id="ph-skills"><div class="ph-page-h"><button class="iconbtn" onclick="toggleDrawer(true)" aria-label="打开菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><h2>Skills</h2></div><div class="ph-page"><div id="phSkills"></div></div></section>
   <section class="ph-view" id="ph-tools"><div class="ph-page-h"><button class="iconbtn" onclick="toggleDrawer(true)" aria-label="打开菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><h2>工具</h2></div><div class="ph-page"><div id="phTools"></div></div></section>
   <section class="ph-view" id="ph-apps"><div class="ph-page-h"><button class="iconbtn" onclick="toggleDrawer(true)" aria-label="打开菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><h2>连接应用</h2></div><div class="ph-page"><div id="phApps"></div></div></section>
-  <section class="ph-view" id="ph-models"><div class="ph-page-h"><button class="iconbtn" onclick="toggleDrawer(true)" aria-label="打开菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><h2>连接模型</h2></div><div class="ph-page"><p class="sub" id="phModelsSub">Model Hub 原型模拟：不发真实请求、不保存 API Key。</p><div class="mh" id="phModels"></div></div></section>
+  <section class="ph-view" id="ph-models"><div class="ph-page-h"><button class="iconbtn" onclick="toggleDrawer(true)" aria-label="打开菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><h2>连接模型</h2></div><div class="ph-page"><p class="sub" id="phModelsSub">订阅或 API Key，选一种连接。</p><div class="mh" id="phModels"></div></div></section>
   <div class="ph-scrim" id="phScrim" onclick="toggleDrawer(false)"></div>
   <aside class="ph-drawer" id="phDrawer" inert aria-hidden="true">
     <div class="mp-close"><button class="iconbtn" onclick="toggleDrawer(false)" aria-label="关闭菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
@@ -1228,6 +1230,8 @@ providers=providers.filter(p=>p&&p.provider_id).map(p=>{const q={...p};delete q.
  if(!CONN_STATES[q.connection_state]||q.connection_state==="testing"||q.connection_state==="connected")q.connection_state="not_connected"; /* prototype never claims connected */
  return q});
 function saveProviders(){try{localStorage.setItem(MH_KEY,JSON.stringify(providers))}catch(e){}}
+const SUB_ICO={ChatGPT:["G","#10a37f"],Claude:["C","#d97757"],Gemini:["✦","#4285f4"],Grok:["𝕏","#111"],Copilot:["◐","#7b5ea7"],"通义千问 Qwen":["千","#6c3ce9"],Kimi:["K","#111"],智谱:["智","#3859ff"]};
+function subIco(name){const k=Object.keys(SUB_ICO).find(x=>String(name).includes(x));const v=k?SUB_ICO[k]:[String(name).trim().charAt(0).toUpperCase()||"·","#8a7a5f"];return `<span class="sub-ico" style="background:${v[1]}" aria-hidden="true">${v[0]}</span>`}
 function mhPanelHTML(px){if(LIVE)return liveMHPanelHTML(px);
  const list=providers.length?providers.map(p=>{const st=CONN_STATES[p.connection_state]||CONN_STATES.not_connected;
   return `<div class="card" data-provider="${p.provider_id}"><div style="display:flex;align-items:center;gap:var(--sp-3);flex-wrap:wrap"><b style="font-size:var(--fs-17);flex:1">${esc(p.display_name||p.provider_type)}</b><span class="mh-badge" style="color:${st.c};border-color:${st.c}">${st.n}</span></div>
@@ -1235,11 +1239,9 @@ function mhPanelHTML(px){if(LIVE)return liveMHPanelHTML(px);
   ${p.connection_state==="failed"&&p.error?`<div class="mh-err">失败原因 ${esc(p.error.code)}：${esc(p.error.message)}</div>`:""}
   ${p.connection_state==="simulated_prototype"?`<div class="mh-note">原型模拟：仅通过形状校验，未发真实请求，不代表已连接。正式版由后端真实测试。</div>`:""}
   <div class="mh-actions"><button class="chip" onclick="testProvider('${p.provider_id}')">测试连接</button><button class="chip" onclick="toggleProvider('${p.provider_id}')">${p.connection_state==="disabled"?"启用":"停用"}</button><button class="chip" onclick="removeProvider('${p.provider_id}')">删除</button></div></div>`}).join("")
-  :`<div class="empty-state"><img loading="lazy" decoding="async" src="${EGG}" alt="JARVIS"><h3>还没有连接模型</h3><p>添加供应商后可测试连接（原型模拟，未真实连接）；正式版支持动态发现模型与真实连接测试。</p><button class="btn-p" onclick="document.getElementById('${px}-mhName').focus()">添加第一个供应商</button></div>`;
- const sub=`<div class="card"><b style="font-size:var(--fs-17)">用订阅账号连接（推荐）</b>
-  <p style="font-size:var(--fs-13);color:var(--ink2);line-height:var(--lh-relaxed);margin-top:var(--sp-2)">已有 AI 订阅的话，直接用订阅账号连接，不用另外申请 API Key。下面是常用订阅的快捷入口，不是固定名单：任何支持官方 OAuth / OIDC 授权的供应商，都可以用「添加其他订阅」自己添加。正式版逐家走各家官方授权，跳转到官方授权页完成登录，Jarvis 内不输入、也不保存你的账号密码；连接后可用范围以各家官方授权为准。标注「待接入」的还没开放官方授权；对方不开放官方第三方授权的订阅无法直连，只能用其 API Key 或兼容 Endpoint 兜底，Jarvis 不绕过官方限制。</p>
-  <p style="font-size:var(--fs-13);color:var(--ink2);line-height:var(--lh-relaxed);margin-top:var(--sp-2)"><b>订阅用哪个模型：</b>官方授权登录后，正式版自动拉取该订阅账号可用模型列表，你选默认模型；每个模型都标注来源（订阅·ChatGPT / API Key·供应商名），聊天顶部和员工详情显示当前模型+来源，分得清在用订阅还是 API。原型里订阅模型只是示例，未真实连接订阅。</p>
-  <div class="sub-grid">${[["ChatGPT","OpenAI 订阅 · 官方授权",1],["Claude","Anthropic 订阅 · 官方授权",1],["Gemini","Google 订阅 · 官方授权",1],["Grok","xAI 订阅 · 待官方授权接入",0],["Copilot","Microsoft 订阅 · 待官方授权接入",0],["通义千问 Qwen","阿里云订阅 · 待官方授权接入",0],["Kimi","月之暗面订阅 · 待官方授权接入",0],["智谱 GLM","智谱订阅 · 待官方授权接入",0]].map(s=>`<button class="sub-btn" onclick="subConnect('${s[0]}',${s[2]})">用 ${s[0]} 订阅连接<small>${s[1]}</small></button>`).join("")}</div>
+  :"";
+ const sub=`<div class="card"><b style="font-size:var(--fs-17)">订阅连接</b>
+  <div class="sub-grid">${[["ChatGPT",1],["Claude",1],["Gemini",1],["Grok",0],["Copilot",0],["通义千问 Qwen",0],["Kimi",0],["智谱 GLM",0]].map(s=>`<button class="sub-btn" title="${s[1]?"官方授权":"待官方授权接入"}" onclick="subConnect('${s[0]}',${s[1]})">${subIco(s[0])}${s[0]}${s[1]?"":"<small>待接入</small>"}</button>`).join("")}</div>
   <div class="mh-actions"><button class="chip disc-btn" onclick="toggleCustomSub('${px}')">添加其他订阅（自定义 OAuth / OIDC）</button></div>
   <div id="${px}-customSub" style="display:none">
    <div class="grid2"><div><label>订阅名称</label><input id="${px}-csName" placeholder="例如：某供应商订阅"></div>
@@ -1248,24 +1250,17 @@ function mhPanelHTML(px){if(LIVE)return liveMHPanelHTML(px);
    <div><label>Client ID</label><input id="${px}-csClient" autocomplete="off" placeholder="供应商官方发放的 Client ID"></div>
    <div><label>Scopes（空格分隔）</label><input id="${px}-csScopes" placeholder="例如：openid profile model.read"></div></div>
    <div class="mh-actions"><button class="chip disc-btn" onclick="addCustomSub('${px}')">添加并走官方授权</button></div>
-   <div class="safenote">正式版按标准 OAuth / OIDC 授权流程跳转官方授权页，授权凭证只进后端加密存储；原型提交只演示表单，不跳转、不保存任何凭证。</div>
-  </div>
-  <div class="safenote">原型模拟：点击只演示入口，未真实连接、未跳转授权、未保存任何凭证。正式版由后端完成官方授权流程并真实测试连接状态。</div></div>
-  <div class="sub-or">没有订阅？用 API Key 兜底</div>`;
- const form=`<div class="card"><b style="font-size:var(--fs-17)">兜底方式：用 API Key 添加供应商</b>
-  <div class="mh-step">第一步：选供应商类型，填 API Key</div>
+  </div></div>`;
+ const form=`<details class="adv-group mh-apifold"><summary>用 API Key 连接</summary>
   <div class="grid2"><div><label>供应商类型</label><select id="${px}-mhType">${PROVIDER_TYPES.map(t=>`<option value="${t[0]}">${t[1]}</option>`).join("")}</select></div>
   <div><label>显示名称</label><input id="${px}-mhName" placeholder="例如：我的 OpenAI 账号"></div>
   <div><label>Base URL（可选）</label><input id="${px}-mhBase" placeholder="https://api.example.com/v1"></div>
   <div><label>协议</label><select id="${px}-mhProto"><option>openai-compatible</option><option>anthropic</option><option>gemini</option><option>ollama</option></select></div>
-  <div><label>API Key（原型不保存，正式版只进后端加密存储）</label><input id="${px}-mhKey" type="password" autocomplete="off" placeholder="只判是否提供，立即清空"></div></div>
+  <div><label>API Key</label><input id="${px}-mhKey" type="password" autocomplete="off" placeholder="只判是否提供，立即清空"></div></div>
   <div class="mh-actions"><button class="chip disc-btn" onclick="discoverModels('${px}')">获取可用模型</button></div>
   <div id="${px}-mhDisc"></div>
-  <div class="mh-step">第二步：选默认模型（或手动填 Model ID）</div>
-  <div><label>Model ID（点选上方发现结果自动回填；供应商不支持发现时手动填写）</label><input id="${px}-mhModel" placeholder="例如：gpt-… / claude-…"></div>
-  <div class="mh-note">模型能力全部开放：对话/视觉/工具调用/推理等按模型实际能力自动识别，无需手动勾选。</div>
-  <div class="mh-actions"><button class="chip disc-btn" onclick="addProvider('${px}')">添加供应商</button></div>
-  <div class="safenote">原型模拟：不发真实请求，API Key 不写入浏览器存储；正式版填 Key 后由后端用你的 Key 调供应商 /models 接口真实拉取可用模型列表（D 线 discover-models 规格），凭证只进后端加密存储，连接状态以真实测试为准，失败显示真实原因。</div></div>`;return sub+(providers.length?form+list:list+form)}
+  <div><label>Model ID</label><input id="${px}-mhModel" placeholder="例如：gpt-… / claude-…"></div>
+  <div class="mh-actions"><button class="chip disc-btn" onclick="addProvider('${px}')">添加供应商</button></div></details>`;return sub+form+list}
 function subConnect(name,ready){toast(ready?name+" 订阅连接为原型模拟，未真实连接、未保存任何凭证":name+" 还没开放官方授权（待接入），先用下面 API Key 兜底")}
 /* 自定义订阅（Hughes 02:48 裁定：订阅入口绝不能是固定名单）：
    任何支持官方 OAuth/OIDC 的供应商可自加；不开放官方第三方授权的无法直连，
@@ -1810,8 +1805,8 @@ function liveBanner(cls,text,retry){const b=$("#liveBanner");b.className="on "+c
  clearTimeout(b._hideT);if(cls==="ok")b._hideT=setTimeout(()=>{if(b.classList.contains("ok"))b.classList.remove("on")},4500); /* F1+F2: 成功横幅自动收起不遮挡页面,失败/重试常驻 */
  document.querySelectorAll(".foot-note").forEach(el=>el.textContent=cls==="ok"?"live 模式 · 空间、员工、聊天、任务、模型、权限、审批卡、编辑/归档与用量已接真实后端（桌面手机同一后端数据）":"live 模式 · 尚未连接真实后端，不显示假数据");
  const ms=$("#modelsSub"),pms=$("#phModelsSub");
- if(ms)ms.textContent="Model Hub 真面板：订阅快捷入口（非固定名单）+ 自定义 OAuth，API Key 只进后端加密存储、写入后不回显；发现模型与连接测试均为真实请求。";
- if(pms)pms.textContent="Model Hub 真面板：API Key 只进后端加密存储、写入后不回显。"}
+ if(ms)ms.textContent="订阅或 API Key，选一种连接。";
+ if(pms)pms.textContent="订阅或 API Key，选一种连接。"}
 async function liveBoot(){liveBanner("","正在连接真实后端…",false);
  try{await JarvisAdapter.connect();await liveOAuthReturn();
   await JarvisAdapter.listEmployees(); /* 先无过滤取预建 JARVIS ID（其无 Space 归属） */
@@ -1914,13 +1909,13 @@ function liveMHPanelHTML(px){
   <div class="grid2"><div><label>手动添加 Model ID</label><input id="${px}-addModel-${p.providerId}" placeholder="例如：gpt-… / claude-…"></div>
   <div><label>更新 API Key（写入后不回显）</label><input id="${px}-updKey-${p.providerId}" type="password" autocomplete="off" placeholder="留空不改"></div></div>
   <div class="mh-actions"><button class="chip" onclick="liveTestProvider('${p.providerId}')">测试连接</button><button class="chip" onclick="liveDiscover('${p.providerId}')">发现模型</button><button class="chip" onclick="liveAddModel('${px}','${p.providerId}')">添加模型</button><button class="chip" onclick="liveUpdateKey('${px}','${p.providerId}')">保存 API Key</button><button class="chip" onclick="liveToggleProvider('${p.providerId}','${p.status}')">${p.status==="disabled"?"启用":"停用"}</button><button class="chip" onclick="liveRemoveProvider('${p.providerId}')">删除</button></div></div>`}).join("")
-  :`<div class="empty-state"><img loading="lazy" decoding="async" src="${EGG}" alt="JARVIS"><h3>还没有连接模型</h3><p>用订阅账号连接，或用 API Key 添加供应商；连接状态以真实测试为准。</p></div>`;
- const sub=`<div class="card"><b style="font-size:var(--fs-17)">用订阅账号连接（推荐）</b>
-  <p style="font-size:var(--fs-13);color:var(--ink2);line-height:var(--lh-relaxed);margin-top:var(--sp-2)">下面是常用订阅的快捷入口，不是固定名单：任何支持官方 OAuth / OIDC 授权的供应商，都可以用「添加其他订阅」自己添加。授权在官方页面完成，Jarvis 内不输入账号密码；标注待接入的还没开放官方授权，只能用 API Key 兜底，不绕过官方限制。</p>
-  <p style="font-size:var(--fs-13);color:var(--ink2);line-height:var(--lh-relaxed);margin-top:var(--sp-2)"><b>当前全局默认：</b>${gdText}</p>
-  <div class="grid2"><div><label>Client ID（你自己注册的官方应用）</label><input id="${px}-oauthClient" autocomplete="off" placeholder="供应商官方发放的 Client ID"></div>
-  <div><label>Redirect URI（须与官方应用登记一致）</label><input id="${px}-oauthRedirect" placeholder="默认回本页"></div></div>
-  <div class="sub-grid">${liveMH.presets.map(s=>`<button class="sub-btn" onclick="liveSubConnect('${px}','${s.id}',${s.supported?1:0})">用 ${esc(s.displayName)} 订阅连接<small>${esc(s.message)}</small></button>`).join("")}</div>
+  :"";
+ const sub=`<div class="card"><b style="font-size:var(--fs-17)">订阅连接</b>
+  <p style="font-size:var(--fs-13);color:var(--ink2);margin-top:var(--sp-2)">当前默认：${gdText}</p>
+  <details class="adv"><summary>授权设置</summary>
+  <div class="grid2"><div><label>Client ID</label><input id="${px}-oauthClient" autocomplete="off" placeholder="供应商官方发放的 Client ID"></div>
+  <div><label>Redirect URI</label><input id="${px}-oauthRedirect" placeholder="默认回本页"></div></div></details>
+  <div class="sub-grid">${liveMH.presets.map(s=>`<button class="sub-btn" title="${esc(s.message)}" onclick="liveSubConnect('${px}','${s.id}',${s.supported?1:0})">${subIco(s.displayName)}${esc(s.displayName)}${s.supported?"":"<small>待接入</small>"}</button>`).join("")}</div>
   <div class="mh-actions"><button class="chip disc-btn" onclick="toggleCustomSub('${px}')">添加其他订阅（自定义 OAuth / OIDC）</button></div>
   <div id="${px}-customSub" style="display:none">
    <div class="grid2"><div><label>订阅名称</label><input id="${px}-csName" placeholder="例如：某供应商订阅"></div>
@@ -1929,11 +1924,8 @@ function liveMHPanelHTML(px){
    <div><label>Client ID</label><input id="${px}-csClient" autocomplete="off" placeholder="供应商官方发放的 Client ID"></div>
    <div><label>Scopes（空格分隔）</label><input id="${px}-csScopes" placeholder="例如：openid profile model.read"></div></div>
    <div class="mh-actions"><button class="chip disc-btn" onclick="liveCustomSub('${px}')">添加并走官方授权</button></div>
-   <div class="safenote">按标准 OAuth / OIDC 跳转官方授权页，授权凭证只进后端加密存储。</div>
-  </div></div>
-  <div class="sub-or">没有订阅？用 API Key 兜底</div>`;
- const form=`<div class="card"><b style="font-size:var(--fs-17)">兜底方式：用 API Key 添加供应商</b>
-  <div class="mh-step">第一步：选供应商类型，填 API Key（只进后端加密存储，写入后不回显）</div>
+  </div></div>`;
+ const form=`<details class="adv-group mh-apifold"><summary>用 API Key 连接</summary>
   <div class="grid2"><div><label>供应商类型</label><select id="${px}-mhType">${PROVIDER_TYPES.map(t=>`<option value="${t[0]}">${t[1]}</option>`).join("")}</select></div>
   <div><label>显示名称</label><input id="${px}-mhName" placeholder="例如：我的 OpenAI 账号"></div>
   <div><label>Base URL（可选）</label><input id="${px}-mhBase" placeholder="https://api.example.com/v1"></div>
@@ -1941,11 +1933,9 @@ function liveMHPanelHTML(px){
   <div><label>API Key</label><input id="${px}-mhKey" type="password" autocomplete="off" placeholder="提交后立即清空，不回显"></div></div>
   <div class="mh-actions"><button class="chip disc-btn" onclick="liveDiscoverNew('${px}')">添加并获取可用模型</button></div>
   <div id="${px}-mhDisc">${liveDisc[px]?`<div class="${liveDisc[px].error?"mh-err":"mh-note"}">${esc(liveDisc[px].error||liveDisc[px].note||"")}</div>`:""}</div>
-  <div class="mh-step">第二步：或手动填 Model ID 添加</div>
-  <div><label>Model ID（供应商不支持发现时手动填写）</label><input id="${px}-mhModel" placeholder="例如：gpt-… / claude-…"></div>
-  <div class="mh-note">模型能力全部开放：对话/视觉/工具调用等按模型实际能力自动识别，无需手动勾选。发现到的模型出现在上方供应商卡片里，点选设为全局默认。</div>
-  <div class="mh-actions"><button class="chip disc-btn" onclick="liveAddProvider('${px}')">添加供应商</button><button class="chip disc-btn" onclick="liveRefreshModelHub()">刷新</button></div></div>`;
- return sub+(liveMH.providers.length?form+list:list+form)}
+  <div><label>Model ID</label><input id="${px}-mhModel" placeholder="例如：gpt-… / claude-…"></div>
+  <div class="mh-actions"><button class="chip disc-btn" onclick="liveAddProvider('${px}')">添加供应商</button><button class="chip disc-btn" onclick="liveRefreshModelHub()">刷新</button></div></details>`;
+ return sub+form+list}
 function liveFormProvider(px){const g=id=>document.getElementById(px+"-"+id);
  const keyEl=g("mhKey");const apiKey=keyEl?keyEl.value.trim():"";if(keyEl)keyEl.value=""; /* write-only: clear immediately */
  const type=g("mhType").value;
@@ -2303,9 +2293,6 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{ou
        if(/原型|正式版|未真实|不保存|不发真实/.test(t))el.remove();});
      root.querySelectorAll("label").forEach(function(el){
        el.textContent=el.textContent.replace(/（原型[^）]*）/g,"").replace(/（点选[^）]*）/g,"");});
-     if(!root.querySelector(".mh-oneline")){
-       var n=document.createElement("p");n.className="mh-oneline";
-       n.textContent="原型模拟：不发真实请求、不保存凭证。";root.prepend(n);}
    });}
  var _rm=window.renderModels;
  if(_rm)window.renderModels=function(){_rm();compressModels();};
