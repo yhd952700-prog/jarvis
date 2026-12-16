@@ -13,7 +13,10 @@
   "modules": [
     {
       "jarvis_path": "src/integrations/hermes/bounded_memory.py",
-      "upstream_paths": ["tools/memory_tool.py", "tools/memory_tool_store.py"],
+      "upstream_paths": [
+        "tools/memory_tool.py",
+        "tools/memory_tool_store.py"
+      ],
       "license": "MIT",
       "feature_flag": "JARVIS_HERMES_MEMORY_ENABLED (default off)",
       "dependencies_introduced": [],
@@ -22,12 +25,29 @@
     },
     {
       "jarvis_path": "src/integrations/hermes/skill_draft.py",
-      "upstream_paths": ["tools/skill_manager_tool.py"],
+      "upstream_paths": [
+        "tools/skill_manager_tool.py"
+      ],
       "license": "MIT",
       "feature_flag": "JARVIS_HERMES_SKILL_DRAFT_ENABLED (default off)",
       "dependencies_introduced": [],
       "vendored_or_third_party": [],
       "modifications": "Draft-only validation and risk scan; no skills-directory writes; no self-enablement; immutable IDs."
+    },
+    {
+      "jarvis_path": "src/integrations/hermes/text_sanitize.py",
+      "upstream_paths": [
+        "utils/text.py"
+      ],
+      "upstream_tests": [
+        "tests/utils/test_ansi_strip.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/hermes/LICENSE.txt (verbatim upstream LICENSE, md5 c7de7da4ec9c9467918a90ba7d616e98)",
+      "feature_flag": "JARVIS_HERMES_TEXT_SANITIZE_ENABLED (default off)",
+      "dependencies_introduced": [],
+      "vendored_or_third_party": [],
+      "modifications": "Code-level rewrite (not verbatim, no upstream code executed); flag-gated, not wired into Runtime main path; Unicode-TAG behaviour credited upstream to block/goose#10746, credit retained."
     }
   ]
 }

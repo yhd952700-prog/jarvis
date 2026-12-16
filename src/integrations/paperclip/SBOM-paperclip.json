@@ -1,1 +1,43 @@
-{"modules":[{"dependencies_introduced":[],"feature_flag":"JARVIS_PAPERCLIP_BUDGET_ENABLED (default off)","jarvis_path":"src/integrations/paperclip/budget_policy.py","license":"MIT","modifications":"Behaviour re-implemented in Python (no verbatim copy, no upstream code executed); scopes company/agent/project adapted to Jarvis global/agent/department keyed by immutable IDs; read-only metering only, hard_stop reported with an approval recommendation and never enforced; no DB schema, routes, UI, adapters, or Cloud paths taken.","upstream_paths":["packages/shared/src/types/budget.ts","packages/shared/src/validators/budget.ts","packages/shared/src/constants.ts"],"vendored_or_third_party":[]}],"note":"Per-module SBOM registration for F-line integration review; merge into the generated CycloneDX SBOM (docs/compliance/sbom-cyclonedx.json) at integration time, do not hand-edit generated inventories.","sbom_entry":"jarvis-f-paperclip-first-module","upstream":{"commit":"76e93e69032b5e95ea6023fbfba7c8f02b5ffb77","copyright":"Copyright (c) 2025 Paperclip AI","license":"MIT","notice":"none present at repository root at pinned commit","project":"Paperclip","repository":"paperclipai/paperclip","trademark":"name used for source attribution only; no Paperclip branding, Cloud hosting, or paid services taken"}}
+{
+  "modules": [
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "JARVIS_PAPERCLIP_BUDGET_ENABLED (default off)",
+      "jarvis_path": "src/integrations/paperclip/budget_policy.py",
+      "license": "MIT",
+      "modifications": "Behaviour re-implemented in Python (no verbatim copy, no upstream code executed); scopes company/agent/project adapted to Jarvis global/agent/department keyed by immutable IDs; read-only metering only, hard_stop reported with an approval recommendation and never enforced; no DB schema, routes, UI, adapters, or Cloud paths taken.",
+      "upstream_paths": [
+        "packages/shared/src/types/budget.ts",
+        "packages/shared/src/validators/budget.ts",
+        "packages/shared/src/constants.ts"
+      ],
+      "vendored_or_third_party": []
+    },
+    {
+      "jarvis_path": "src/integrations/paperclip/account_handle.py",
+      "upstream_paths": [
+        "packages/shared/src/account-handle.ts"
+      ],
+      "upstream_tests": [
+        "packages/shared/src/account-handle.test.ts"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "feature_flag": "JARVIS_PAPERCLIP_ACCOUNT_HANDLE_ENABLED (default off)",
+      "dependencies_introduced": [],
+      "vendored_or_third_party": [],
+      "modifications": "TypeScript-to-Python code-level rewrite (not verbatim, no upstream code executed); flag-gated, not wired into Runtime main path/account creation/credential store; secret-validator module not ported, only its semantic constraint carried."
+    }
+  ],
+  "note": "Per-module SBOM registration for F-line integration review; merge into the generated CycloneDX SBOM (docs/compliance/sbom-cyclonedx.json) at integration time, do not hand-edit generated inventories.",
+  "sbom_entry": "jarvis-f-paperclip-first-module",
+  "upstream": {
+    "commit": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+    "copyright": "Copyright (c) 2025 Paperclip AI",
+    "license": "MIT",
+    "notice": "none present at repository root at pinned commit",
+    "project": "Paperclip",
+    "repository": "paperclipai/paperclip",
+    "trademark": "name used for source attribution only; no Paperclip branding, Cloud hosting, or paid services taken"
+  }
+}

@@ -58,3 +58,18 @@ reuse Nous Research's registered client credentials.
   self-enablement; flag JARVIS_HERMES_SKILL_DRAFT_ENABLED default OFF.
 - Dependencies introduced: none (Python standard library only).
 - Vendored / third_party components introduced: none.
+
+## Batch 2 (feature/f-hp2-port)
+
+- text_sanitize.py: behaviour adapted (code-level rewrite, not a
+  verbatim copy, no upstream code executed) from utils/text.py at the
+  same pinned commit f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785
+  (tools/ansi_strip.py upstream is only a generated shim to utils.text
+  and was not taken); upstream tests tests/utils/test_ansi_strip.py.
+  The Unicode-TAG stripping behaviour is credited in the upstream
+  source to block/goose#10746; that credit is retained in the module.
+- LICENSE.txt in this package is the upstream root LICENSE copied
+  verbatim (md5 c7de7da4ec9c9467918a90ba7d616e98, verified against
+  `git show HEAD:LICENSE`); upstream NOTICE: none at repository root.
+- Flag JARVIS_HERMES_TEXT_SANITIZE_ENABLED default OFF; not wired into
+  the Runtime main path. Dependencies introduced: none.
