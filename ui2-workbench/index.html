@@ -1583,7 +1583,7 @@ function confirmCreate(){if(__creating){toast("正在创建中…点「取消创
  if(LIVE){const ctl=createStartBusy(JarvisAdapter.connected()?"正在创建员工（写入后端）…":"正在连接后端（换取本地会话）…");
   liveCreate(f,ctl);return}
  const ctl=createStartBusy("创建中…（原型本地）");
- try{const e={id:uuid(),sessionId:"sess-"+uuid(),status:"idle",...f,paused:false};
+ try{const e={id:uuid(),sessionId:"sess-"+uuid(),status:"idle",...f,createdAt:new Date().toISOString(),personality:"",paused:false};
  state.employees.push(e);
  state.chats[e.id]=[{from:e.id,text:`你好，Hughes。我是${e.name}，${e.role}，向${bossName(e)}汇报。我的职责：${e.desc}。这是我自己的聊天和记忆空间——你可以在这里继续补充我的工作职责、来源和工作规则，想让我先做什么？`,time:now()}];
  createEndBusy(ctl);closeModal();sel=e.id;show("chat");if(document.body.classList.contains("mobile"))phShow("detail");renderAll();toast(`已创建员工「${e.name}」（原型本地保存，未写入后端），已进入它的独立聊天`)}catch(err){createInlineErr("创建失败："+(err&&err.message||err)+"。可修改后重试。",true)}finally{createEndBusy(ctl)}}
@@ -2412,6 +2412,8 @@ body.mobile .ph-comp-in,body.mobile .comp-in{margin-bottom:64px}
 .bc-drawer .bc-dgroup{margin-top:var(--sp-2)}.bc-drawer .bc-dgroup summary{cursor:pointer;list-style:none;display:flex;justify-content:space-between;align-items:center;min-height:44px;font-size:var(--fs-13);font-weight:600}.bc-drawer .bc-dgroup summary::-webkit-details-marker{display:none}.bc-drawer .bc-dgroup summary::after{content:'›';color:var(--ink3);font-size:18px;transition:transform .15s}.bc-drawer .bc-dgroup[open] summary::after{transform:rotate(90deg)}
 .bc-drawer .bc-dgroup h4{font-size:var(--fs-13);letter-spacing:.08em;color:var(--ink3);margin-bottom:var(--sp-1)}
 .bc-drawer .bc-dnote{font-size:var(--fs-12);color:var(--ink3);line-height:var(--lh-relaxed);margin-top:var(--sp-2)}
+.bc-drawer .bc-profile{margin-top:var(--sp-2)}
+.bc-drawer .bc-copyid{min-height:36px;border:1px solid var(--line);border-radius:999px;padding:0 14px;font-size:var(--fs-12);color:var(--ink2);background:transparent;cursor:pointer}
 .bc-drawer .bc-dacts{display:grid;grid-template-columns:1fr 1fr;gap:var(--sp-2);margin-top:var(--sp-5)}
 .bc-drawer .bc-dacts button{min-height:44px;width:100%;border:1px solid var(--line);border-radius:var(--rd-12);padding:0 var(--sp-2);font-size:var(--fs-13);text-align:center}
 .bc-drawer .bc-dacts button.bc-danger{color:var(--err-ink,#c0392b)}
@@ -2664,6 +2666,11 @@ function ensureDrawer(){
   if(b.dataset.bc==="close")closeDrawer();
   else if(b.dataset.bc==="edit"){closeDrawer();openEdit(drawerEmp.id)}
   else if(b.dataset.bc==="archive"){closeDrawer();archiveEmp(drawerEmp.id)}
+  else if(b.dataset.bc==="copyid"){var id=String(drawerEmp.id||"");
+    function done(){toast("编号已复制")}
+    if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(id).then(done,function(){toast("复制失败,请手动复制:"+id)})}
+    else{var ta=document.createElement("textarea");ta.value=id;document.body.appendChild(ta);ta.select();
+      try{document.execCommand("copy");done()}catch(err){toast("复制失败,请手动复制:"+id)}ta.remove()}}
  });
 }
 /* H3 详情抽屉高级六组:从后端 advanced_config 真值(advCfgOf 归一)渲染,
@@ -2729,6 +2736,16 @@ function advGroupsHTML(e,row){
    +row("月额度软上限",esc(bud.monthly_token_limit!=null?String(bud.monthly_token_limit):"未设"))
    +row("模型资源说明",esc(bud.model_resource_note||"未填写")))
 }
+function birthdayText(e){
+ var raw=(e&&(e.createdAt||e.created_at||e.birthday))||"";
+ var d=raw?new Date(raw):null;
+ if(!d||isNaN(d.getTime()))return "未记录";
+ return d.getFullYear()+"年"+(d.getMonth()+1)+"月"+d.getDate()+"日";
+}
+function personalityText(e){
+ var p=(e&&typeof e.personality==="string")?e.personality.trim():"";
+ return p||"接通模型后由它自己讲述";
+}
 function openDrawer(e){
  ensureDrawer();drawerEmp=e;
  var st=statusOf(e);
@@ -2737,10 +2754,14 @@ function openDrawer(e){
   +'<div style="flex:1"><h3>'+esc(e.name)+'</h3><div class="bc-cur" style="color:var(--ink3)">'
   +esc(e.role)+' · '+esc(e.dept)+' · '+STATES[st].n+'</div></div>'
   +'<button data-bc="close" aria-label="关闭" style="width:44px;height:44px;font-size:20px">×</button></div>'
+  +'<div class="bc-profile">'
+  +row("生日",esc(birthdayText(e)))
+  +row("性格",esc(personalityText(e)))
   +row("职责",esc(e.desc||e.role))
+  +'</div>'
   +advGroupsHTML(e,row)
   +row("状态",STATES[st].n)
-  +row("编号",'<span style="font-size:var(--fs-11)">'+esc(String(e.id).slice(0,13))+'…</span>')
+  +'<div class="bc-drow"><span>编号</span><b><button type="button" class="bc-copyid" data-bc="copyid" aria-label="复制员工编号">复制编号</button></b></div>'
   +'<div class="bc-dacts"><button data-bc="edit">修改资料</button>'
   +'<button data-bc="archive" class="bc-danger">归档员工</button></div>';
  scrim.classList.add("on");drawer.classList.add("on");

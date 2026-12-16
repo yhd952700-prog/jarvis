@@ -177,6 +177,8 @@
       approval: "加载中（权限中心）",
       perm: "加载中（权限中心）",
       paused: paused,
+      createdAt: bot.created_at ? String(bot.created_at) : "",
+      personality: bot.personality ? String(bot.personality) : "",
       archived: bot.archived === true || bot.archived === 1,
       archivedAt: bot.archived_at ? String(bot.archived_at) : "",
       status: status,
