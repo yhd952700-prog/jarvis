@@ -919,6 +919,38 @@ def delete_bot_memory(
     return {"ok": True}
 
 
+@router.get("/bots/{bot_id}/memory/shared")
+def list_shared_memory(
+    bot_id: str,
+    q: str = Query(default="", max_length=2000),
+    limit: int = Query(default=20, ge=1, le=100),
+    space_id: Optional[str] = Query(default=None, max_length=128),
+    context: AccountContext = Depends(require_account_principal),
+) -> dict[str, Any]:
+    """H2：该员工按 Memory scope 能检索到的共享记忆（部门/Space/
+    公司），越权条目不返回；每条带来源员工与 scope 标注。"""
+    bot = _visible_bot_or_404(context, bot_id, space_id)
+    from .config_consumption import retrieve_shared_memories
+
+    entries = retrieve_shared_memories(
+        str(bot["owner"]), bot, query=q, limit=limit)
+    return {"entries": entries, "count": len(entries)}
+
+
+@router.get("/bots/{bot_id}/budget-status")
+def bot_budget_status(
+    bot_id: str,
+    space_id: Optional[str] = Query(default=None, max_length=128),
+    context: AccountContext = Depends(require_account_principal),
+) -> dict[str, Any]:
+    """H2：预算软提醒状态（前端钩子）；评估即主动推送超阈值事件
+    （同月去重），只提醒不中断，blocks_work 恒 False。"""
+    bot = _visible_bot_or_404(context, bot_id, space_id)
+    from .config_consumption import check_budget_alert
+
+    return check_budget_alert(str(bot["owner"]), bot)
+
+
 # -- 分组 --------------------------------------------------------------
 
 

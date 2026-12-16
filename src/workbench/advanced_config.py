@@ -289,17 +289,67 @@ def collaboration_allowed(config: Any, peer_agent_id: str,
 def memory_visible_to(config: Any, *, same_department: bool,
                       same_space: bool, same_company: bool,
                       is_self: bool) -> bool:
-    """Memory 可见判定：私有仅自己；共享按归属逐级放行不越权。"""
+    """Memory 可见判定：私有仅自己；共享按归属逐级放行不越权。
+
+    H2 修正：公司知识的语义就是跨 Space 同公司可见，不再叠加
+    same_space（否则与 Space 知识无区别）；Space 知识须同 Space；
+    部门共享须同部门且 Space 相容（调用方以 space_id 精确相等
+    传 same_space，未绑定员工只与未绑定员工相容，防同名部门跨
+    Space 串读）。
+    """
     if is_self:
         return True
     mem = ((config or {}).get("model_memory") or {}).get("memory") or {}
-    if mem.get("company_knowledge") and same_company and same_space:
+    if mem.get("company_knowledge") and same_company:
         return True
     if mem.get("space_knowledge") and same_space:
         return True
     if mem.get("department_shared") and same_department and same_space:
         return True
     return False
+
+
+def bot_memory_visible(reader: Any, source: Any) -> bool:
+    """reader 员工能否检索 source 员工的记忆（按 source 的配置判定）。
+
+    reader/source 为 Bot 行 dict（id/department/space_id/company_id/
+    advanced_config）。归属字段须非空才算同归属：两个未绑定员工
+    不因 company_id 同为空串就互读公司知识；部门同名但分属不同
+    Space 不互读。每次读最新配置，撤销共享即时失效。
+    """
+    reader = reader or {}
+    source = source or {}
+    if str(reader.get("id") or "") and \
+            str(reader.get("id")) == str(source.get("id") or ""):
+        return True
+    r_dept = str(reader.get("department") or "").strip()
+    s_dept = str(source.get("department") or "").strip()
+    r_space = str(reader.get("space_id") or "").strip()
+    s_space = str(source.get("space_id") or "").strip()
+    r_company = str(reader.get("company_id") or "").strip()
+    s_company = str(source.get("company_id") or "").strip()
+    return memory_visible_to(
+        source.get("advanced_config"),
+        same_department=bool(r_dept and r_dept == s_dept),
+        # Space 相容 = 精确相等（含双未绑定）；Space/公司知识的
+        # 配置校验已保证 source 绑定了 Space，未绑定 reader 的
+        # space_id 为空串，天然不相等、读不到。
+        same_space=(r_space == s_space),
+        same_company=bool(r_company and r_company == s_company),
+        is_self=False,
+    )
+
+
+def notification_allowed(config: Any, event: str) -> bool:
+    """通知偏好判定：completed/blocked/approval/budget 四类开关。
+
+    未知事件一律放行（不吞新事件）；配置缺失按默认全开。每次读
+    最新配置，关掉即时过滤。
+    """
+    if event not in NOTIFY_EVENTS:
+        return True
+    notif = ((config or {}).get("collaboration") or {}).get("notifications") or {}
+    return notif.get(event) is not False
 
 
 def skill_enabled(config: Any, skill_name: str) -> bool:

@@ -482,19 +482,61 @@ def recall_memories(owner: str, query: str, limit: int = 5) -> List[Dict[str, An
 # 第 14 项：只报三类结果的通知
 # ---------------------------------------------------------------------------
 
-NOTICE_KINDS = ("done", "stuck", "needs_decision")
+NOTICE_KINDS = ("done", "stuck", "needs_decision", "budget")
+
+#: H2：通知 kind -> 高级设置通知偏好事件名（发送过滤口径）。
+_NOTICE_KIND_EVENT = {
+    "done": "completed",
+    "stuck": "blocked",
+    "needs_decision": "approval",
+    "budget": "budget",
+}
 
 
-def push_notice(kind: str, title: str, body: str, *, owner: str = "") -> Dict[str, Any]:
-    """记一条结果级通知。只允许三类：做完了 / 卡住了 / 要他拍板。"""
+def _notice_filtered_by_preference(owner: str, bot_id: str, event: str) -> bool:
+    """员工通知偏好关掉该事件时过滤发送。查不到员工/读配置失败
+    时放行（通知宁可多发不可因配置读不到而丢）。"""
+    if not bot_id or not event:
+        return False
+    try:
+        from ..workbench.advanced_config import notification_allowed
+        from ..workbench.store import get_workbench_store
+
+        bot = get_workbench_store().get_bot([str(owner)], str(bot_id))
+        if bot is None:
+            return False
+        return not notification_allowed(bot.get("advanced_config"), event)
+    except Exception:  # noqa: BLE001 - 偏好读不到不丢通知
+        logger.warning("notice preference lookup failed: %s", bot_id, exc_info=True)
+        return False
+
+
+def push_notice(kind: str, title: str, body: str, *, owner: str = "",
+                bot_id: str = "", event: str = "") -> Dict[str, Any]:
+    """记一条结果级通知。只允许四类：做完了 / 卡住了 / 要他拍板 /
+    预算软提醒（H2）。
+
+    带 bot_id 时按该员工高级设置的通知偏好过滤：关掉的事件不记
+    通知、不推送，返回 suppressed 标记（不是发送失败）。
+    """
     if kind not in NOTICE_KINDS:
-        raise ValueError(f"通知只分三类：{', '.join(NOTICE_KINDS)}，不推过程流水")
+        raise ValueError(f"通知只分四类：{', '.join(NOTICE_KINDS)}，不推过程流水")
+    resolved_event = str(event or _NOTICE_KIND_EVENT.get(kind) or "")
+    if _notice_filtered_by_preference(owner, bot_id, resolved_event):
+        return {
+            "id": None, "kind": kind, "title": str(title), "body": str(body),
+            "owner": str(owner or ""), "bot_id": str(bot_id),
+            "event": resolved_event, "suppressed": True,
+            "suppressed_reason": "notification_preference_off",
+        }
     notice = {
         "id": str(uuid.uuid4()),
         "kind": kind,
         "title": str(title),
         "body": str(body),
         "owner": str(owner or ""),
+        "bot_id": str(bot_id or ""),
+        "event": resolved_event,
         "created_at": _now_iso(),
         "acked": False,
     }
@@ -508,16 +550,22 @@ def push_notice(kind: str, title: str, body: str, *, owner: str = "") -> Dict[st
     return notice
 
 
-def report_done(what: str, where: str, *, owner: str = "") -> Dict[str, Any]:
-    return push_notice("done", f"搞定了：{what}", f"结果在{where}。", owner=owner)
+def report_done(what: str, where: str, *, owner: str = "",
+                bot_id: str = "") -> Dict[str, Any]:
+    return push_notice("done", f"搞定了：{what}", f"结果在{where}。",
+                       owner=owner, bot_id=bot_id)
 
 
-def report_stuck(where: str, missing: str, *, owner: str = "") -> Dict[str, Any]:
-    return push_notice("stuck", f"卡住了：{where}", f"缺的是：{missing}。", owner=owner)
+def report_stuck(where: str, missing: str, *, owner: str = "",
+                 bot_id: str = "") -> Dict[str, Any]:
+    return push_notice("stuck", f"卡住了：{where}", f"缺的是：{missing}。",
+                       owner=owner, bot_id=bot_id)
 
 
-def report_needs_decision(what: str, *, owner: str = "") -> Dict[str, Any]:
-    return push_notice("needs_decision", "要你拍板", str(what), owner=owner)
+def report_needs_decision(what: str, *, owner: str = "",
+                          bot_id: str = "") -> Dict[str, Any]:
+    return push_notice("needs_decision", "要你拍板", str(what),
+                       owner=owner, bot_id=bot_id)
 
 
 def list_notices(owner: str = "", *, only_unacked: bool = False) -> List[Dict[str, Any]]:
