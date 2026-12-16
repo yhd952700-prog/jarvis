@@ -1,0 +1,56 @@
+# Third-party notices — OpenClaw design ports (F line)
+
+This package contains a design / contract port (behaviour
+re-implemented for Jarvis from the F-line preparation documents; no
+upstream code copied verbatim, no upstream code executed, upstream
+source not checked out beyond root-level plain-text license reading)
+of:
+
+- Project: OpenClaw (openclaw/openclaw)
+- Upstream basis registered in preparation docs: multi-channel
+  inbound/outbound abstraction, session routing and session lock
+  (channel_envelope.py)
+- Upstream THIRD_PARTY_NOTICES.md exists at the repository root and
+  registers incorporated/adapted code; none of that code is included
+  in this package. Before any redistribution that incorporates
+  upstream code, that file must be reviewed item by item and
+  retained.
+- Trademark: MIT grants no trademark rights. The OpenClaw name is
+  used only for source attribution, not as a Jarvis brand; no logo,
+  mascot, or brand font is used.
+
+## MIT License
+
+Copyright (c) 2026 OpenClaw Foundation
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+## Modification record
+
+- channel_envelope.py: unified channel message shape re-implemented
+  as in-memory Jarvis routing/dedupe/receipt bookkeeping — routing
+  keys channel_id + channel_account_id + external_message_id,
+  external sender as routing key only (no auto-create, no widened
+  authorization), employee_id + session_id + request_id lock,
+  external_message_id idempotent dedupe, delivery receipts where
+  submitted is not delivered and no receipt means unknown. No real
+  channel, no network, no Runtime wiring, no second scheduler.
+  Flag JARVIS_OPENCLAW_CHANNEL_ENABLED, default OFF.
+- Dependencies introduced: none (Python standard library only).
+- Vendored / third_party components introduced: none.
