@@ -1166,7 +1166,11 @@
           browser: { started: !!b.started, url: String(b.url || ""),
             title: String(b.title || ""), real: !!b.real,
             kind: String(b.kind || ""), error: String(b.error || "") },
-          terminal: { connected: !!t.connected, reason: String(t.reason || "") } };
+          terminal: { connected: !!t.connected, enabled: !!t.enabled,
+            approvalRequired: t.approval_required !== false,
+            flagEnv: String(t.flag_env || ""),
+            sessions: Array.isArray(t.sessions) ? t.sessions : [],
+            reason: String(t.reason || "") } };
       });
   }
   function startDesktopSession(botId) {
@@ -1190,6 +1194,36 @@
   }
   function browserScreenUrl(botId) {
     return blobUrl("/v1/desktop-control/bots/" + enc(botId) + "/browser/screen");
+  }
+  /* 画面流契约：SSE 真帧（event: frame, data_b64）；无真画面后端 409，
+     前端轮询 /screen 亦可。EventSource 带不了鉴权头时以轮询为准。 */
+  function desktopScreenStreamPath(sessionId) {
+    return "/v1/desktop-control/sessions/" + enc(sessionId) + "/screen/stream";
+  }
+  function browserScreenStreamPath(botId) {
+    return "/v1/desktop-control/bots/" + enc(botId) + "/browser/screen/stream";
+  }
+  /* per-bot 终端：flag 默认关；命令无 approvalId 只建待批单不执行 */
+  function terminalState(botId) {
+    return request("/v1/desktop-control/bots/" + enc(botId) + "/terminal")
+      .then(function (d) { return (d && d.terminal) || {}; });
+  }
+  function terminalStart(botId) {
+    return request("/v1/desktop-control/bots/" + enc(botId) + "/terminal/sessions",
+      { method: "POST", body: {} })
+      .then(function (d) { return (d && d.session) || null; });
+  }
+  function terminalCommand(botId, sessionId, command, approvalId) {
+    return request("/v1/desktop-control/bots/" + enc(botId) +
+      "/terminal/sessions/" + enc(sessionId) + "/commands",
+      { method: "POST", body: { command: String(command || ""),
+        approval_id: String(approvalId || "") }, timeoutMs: 45000 });
+  }
+  function terminalClose(botId, sessionId) {
+    return request("/v1/desktop-control/bots/" + enc(botId) +
+      "/terminal/sessions/" + enc(sessionId) + "/close",
+      { method: "POST", body: {} })
+      .then(function (d) { return (d && d.session) || null; });
   }
   /* 成果文件：path 走既有 /v1/files 真接口（下载 blob / 文本查看） */
   function artifactDownloadUrl(path) {
@@ -1294,6 +1328,12 @@
     browserNavigate: browserNavigate,
     browserClose: browserClose,
     browserScreenUrl: browserScreenUrl,
+    desktopScreenStreamPath: desktopScreenStreamPath,
+    browserScreenStreamPath: browserScreenStreamPath,
+    terminalState: terminalState,
+    terminalStart: terminalStart,
+    terminalCommand: terminalCommand,
+    terminalClose: terminalClose,
     artifactDownloadUrl: artifactDownloadUrl,
     artifactText: artifactText
   };

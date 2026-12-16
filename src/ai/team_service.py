@@ -195,6 +195,11 @@ class TeamService:
             raise ValueError(
                 f"未知的危险动作种类：{danger_kind}（只认 {list(DANGER_KINDS)}）"
             )
+        # 接管阻断覆盖 team delegate：队员（role/显示名任一键）被
+        # Hughes 接管/ops 暂停期间不派活（423）；释放后恢复。
+        from .takeover_gate import assert_dispatch_allowed
+
+        assert_dispatch_allowed(role_key, self._display_name(role_key))
         team = self._ensure_team()
         result = team.delegate_async(
             self._manager_id,

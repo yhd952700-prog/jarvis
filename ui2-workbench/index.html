@@ -2726,7 +2726,7 @@ function actsHTML(e,c){
  +'<button data-bc="log" title="执行日志" aria-label="执行日志"'+dis+'>'+IC.log+'<span>日志</span></button>'
  +'<button data-bc="refresh" title="刷新" aria-label="刷新"'+dis+'>'+IC.refresh+'<span>刷新</span></button></div>'
  +(LIVE&&c&&c.observeError?'<div class="bc-err">接管状态读取失败:'+esc(c.observeError)+'</div>':"")
- +(taken?'<div class="bc-note">已由 Hughes 接管:派工已真阻断(聊天/Goal 派活返回 423),释放接管后恢复派工。</div>':"")}
+ +(taken?'<div class="bc-note">已由 Hughes 接管:派工已真阻断(聊天/Goal/delegate 派活返回 423,常驻泵 defer 不执行),释放接管后恢复派工。</div>':"")}
 function computerHTML(e,c){
  var h='<section class="bc-sec" id="bcComputer"><h4>电脑<span class="bc-tag">'
   +(LIVE?"真实状态":"未接通")+'</span></h4>';
@@ -2765,7 +2765,7 @@ function computerHTML(e,c){
   +'</div>';
  var term=comp?comp.terminal:null;
  h+='<div class="bc-row"><span>终端</span><b>'
-  +(term&&term.connected?"已连接":"未接通")+'</b></div>'
+  +(term&&term.connected?"已接通(每命令须逐条审批)":"未接通")+'</b></div>'
   +(term&&!term.connected&&term.reason?'<div class="bc-note">'+esc(term.reason)+'</div>':"");
  h+='<div class="bc-row"><span>桌面锁</span><b>'+(held?("被占用:"+esc(String(held.holder||held.bot_key||JSON.stringify(held)))):"空闲")+'</b></div>'
   +'<div class="bc-urlrow"><button class="bc-btn" data-bc="desk-start">启动桌面会话</button></div>';

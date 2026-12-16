@@ -384,6 +384,11 @@ def delegate_subtask(
         raise ValueError("子任务标题不能为空")
     if str(from_bot or "").strip() == str(to_bot or "").strip():
         raise ValueError("不能把子任务派给自己")
+    # 接管阻断覆盖 delegate：派活方或接活方被 Hughes 接管/ops 暂停
+    # 期间不建审批、不派活（423）；释放接管后恢复。
+    from ..ai.takeover_gate import assert_dispatch_allowed
+
+    assert_dispatch_allowed(from_bot, to_bot)
     # H2 delegate 协作判定：只允许协作名单内同 Space 员工（双向
     # 最新配置），撤销即失效；不合规在建审批前就拒绝，不派不批。
     from .config_consumption import assert_delegate_allowed
@@ -1579,11 +1584,15 @@ def post_missing_material(task_id: str, body: MissingMaterialBody,
 
 @router.post("/delegate")
 def post_delegate(body: DelegateBody, context=Depends(_write_principal)) -> Dict[str, Any]:
+    from ..ai.takeover_gate import DispatchBlockedError
+
     try:
         return delegate_subtask(from_bot=body.from_bot, to_bot=body.to_bot,
                                 title=body.title, reason=body.reason,
                                 submitted_by=context.principal,
                                 owner=context.principal)
+    except DispatchBlockedError as exc:
+        raise HTTPException(status_code=423, detail=exc.block)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
 

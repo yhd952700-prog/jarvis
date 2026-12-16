@@ -29,8 +29,8 @@ from __future__ import annotations
 
 from typing import Any, Callable, Dict, Optional
 
-from fastapi import APIRouter, Body, Depends, HTTPException
-from fastapi.responses import Response
+from fastapi import APIRouter, Body, Depends, HTTPException, Query
+from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 
 
@@ -53,17 +53,26 @@ class BrowserNavigateRequest(BaseModel):
     url: str = Field(min_length=1, max_length=2000)
 
 
+class TerminalCommandRequest(BaseModel):
+    command: str = Field(min_length=1, max_length=2000)
+    approval_id: str = Field(default="", max_length=100)
+    # 服务层钳制到 [1,30]s；这里只挡荒谬值，钳制结果回显给调用方
+    timeout_seconds: Optional[float] = Field(default=None, ge=0.1, le=86400)
+
+
 def _http(status: int, code: str, message: str) -> HTTPException:
     return HTTPException(status_code=status, detail={"code": code, "message": message})
 
 
 def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
-                 service: Optional[Any] = None) -> APIRouter:
+                 service: Optional[Any] = None,
+                 terminal_service: Optional[Any] = None) -> APIRouter:
     from .approvals import _is_root, _no_viewer, _principal
 
     dependency = viewer_dependency or _no_viewer
     router = APIRouter(prefix="/v1/desktop-control", tags=["desktop-control"])
     _service = service
+    _terminal = terminal_service
 
     def _svc():
         nonlocal _service
@@ -72,6 +81,30 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
 
             _service = get_default_service()
         return _service
+
+    def _term():
+        nonlocal _terminal
+        if _terminal is None:
+            from src.ai.desktop_control.terminal import (
+                get_default_terminal_service)
+
+            _terminal = get_default_terminal_service()
+        return _terminal
+
+    def _map_terminal_error(exc: Exception) -> HTTPException:
+        from src.ai.desktop_control.terminal import (
+            TerminalBlockedError, TerminalDisabledError,
+            TerminalSessionNotFoundError)
+
+        if isinstance(exc, TerminalSessionNotFoundError):
+            return _http(404, "terminal_session_not_found", str(exc))
+        if isinstance(exc, TerminalDisabledError):
+            return _http(409, "terminal_disabled", str(exc))
+        if isinstance(exc, TerminalBlockedError):
+            return _http(403, "terminal_blocked", str(exc))
+        if isinstance(exc, ValueError):
+            return _http(422, "bad_terminal_command", str(exc))
+        return _http(500, "terminal_failed", str(exc))
 
     def _require_owner(viewer: Any) -> str:
         from .ai_management import _as_viewer
@@ -217,10 +250,9 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
             "bot_key": bot_key,
             "desktop_sessions": sessions,
             "browser": _browser_state(bot_key),
-            # 无 per-bot 终端会话服务：host-command 只有 allowlist 能力
-            # 命令 broker（无交互会话/输出流面），明示未接通不造假终端。
-            "terminal": {"connected": False,
-                         "reason": "无 per-bot 终端会话接口（host-command 仅 allowlist 能力命令，无交互终端/输出流），未接通"},
+            # per-bot 终端真面：flag 默认关时 connected=False 明示未接通；
+            # 启用后 connected=True 且每命令仍须逐条审批（见 terminal.py）。
+            "terminal": _term().state(bot_key),
         }
 
     @router.get("/bots/{bot_key}/browser")
@@ -261,6 +293,126 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
             raise _http(409, "browser_screen_unavailable", str(exc))
         return Response(content=data, media_type="image/png",
                         headers={"Cache-Control": "no-store"})
+
+    # -- 画面流（SSE）：真帧逐帧推；首帧不可用即 409 JSON，绝不推假画面 --
+    def _sse_frames(fetch, interval_ms: int, max_frames: int):
+        import base64
+        import json as _json
+        import time as _time
+
+        interval = min(max(int(interval_ms), 200), 10000) / 1000.0
+        frames = min(max(int(max_frames), 1), 600)
+        for seq in range(frames):
+            try:
+                media_type, data, sha = fetch()
+            except Exception as exc:  # noqa: BLE001 - stream ends honestly
+                yield ("event: unavailable\ndata: " + _json.dumps(
+                    {"reason": str(exc)}, ensure_ascii=False) + "\n\n")
+                return
+            yield ("event: frame\ndata: " + _json.dumps({
+                "seq": seq, "media_type": media_type, "sha256": sha,
+                "data_b64": base64.b64encode(data).decode("ascii"),
+            }) + "\n\n")
+            if seq + 1 < frames:
+                _time.sleep(interval)
+
+    @router.get("/sessions/{session_id}/screen/stream")
+    def session_screen_stream(session_id: str,
+                              interval_ms: int = Query(default=1000),
+                              max_frames: int = Query(default=60),
+                              viewer: Any = Depends(dependency)) -> StreamingResponse:
+        """桌面真帧 SSE 流；无真画面首帧即 409（Linux/fake 明示）。"""
+        _require_owner(viewer)
+        try:
+            first = _svc().screen_frame(session_id)
+        except Exception as exc:  # noqa: BLE001
+            raise _map_error(exc)
+        if not first.get("available"):
+            raise _http(409, "screen_unavailable",
+                        str(first.get("reason") or "无真画面"))
+
+        def fetch():
+            frame = _svc().screen_frame(session_id)
+            if not frame.get("available"):
+                raise RuntimeError(str(frame.get("reason") or "无真画面"))
+            return frame["media_type"], frame["data"], str(frame.get("sha256") or "")
+
+        return StreamingResponse(
+            _sse_frames(fetch, interval_ms, max_frames),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+
+    @router.get("/bots/{bot_key}/browser/screen/stream")
+    def bot_browser_screen_stream(bot_key: str,
+                                  interval_ms: int = Query(default=1000),
+                                  max_frames: int = Query(default=60),
+                                  viewer: Any = Depends(dependency)) -> StreamingResponse:
+        """该 Bot 浏览器真截图 SSE 流；未启动首帧即 409 明示。"""
+        _require_owner(viewer)
+        from src.ai.tools.browser_tools import BrowserError, get_bot_session
+
+        try:
+            get_bot_session(bot_key).screenshot_png()
+        except BrowserError as exc:
+            raise _http(409, "browser_screen_unavailable", str(exc))
+
+        def fetch():
+            import hashlib
+
+            data = get_bot_session(bot_key).screenshot_png()
+            return "image/png", data, hashlib.sha256(data).hexdigest()
+
+        return StreamingResponse(
+            _sse_frames(fetch, interval_ms, max_frames),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+
+    # -- per-bot 终端：flag 默认关 + 每命令逐条审批（terminal.py）--------
+    @router.get("/bots/{bot_key}/terminal")
+    def bot_terminal_state(bot_key: str, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        _require_owner(viewer)
+        return {"terminal": _term().state(bot_key)}
+
+    @router.post("/bots/{bot_key}/terminal/sessions", status_code=201)
+    def bot_terminal_start(bot_key: str, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        owner = _require_owner(viewer)
+        try:
+            sess = _term().start_session(bot_key=bot_key, owner_account_id=owner)
+        except Exception as exc:  # noqa: BLE001
+            raise _map_terminal_error(exc)
+        return {"session": sess}
+
+    @router.get("/bots/{bot_key}/terminal/sessions/{session_id}")
+    def bot_terminal_session(bot_key: str, session_id: str,
+                             viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        _require_owner(viewer)
+        try:
+            return {"session": _term().session_status(bot_key, session_id)}
+        except Exception as exc:  # noqa: BLE001
+            raise _map_terminal_error(exc)
+
+    @router.post("/bots/{bot_key}/terminal/sessions/{session_id}/commands")
+    def bot_terminal_command(bot_key: str, session_id: str,
+                             payload: TerminalCommandRequest,
+                             viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        """无 approval_id 只建待批单不执行；批准后凭 id 执行一次。"""
+        _require_owner(viewer)
+        try:
+            return _term().run_command(
+                bot_key=bot_key, session_id=session_id, command=payload.command,
+                approval_id=payload.approval_id,
+                timeout_seconds=payload.timeout_seconds)
+        except Exception as exc:  # noqa: BLE001
+            raise _map_terminal_error(exc)
+
+    @router.post("/bots/{bot_key}/terminal/sessions/{session_id}/close")
+    def bot_terminal_close(bot_key: str, session_id: str,
+                           viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        _require_owner(viewer)
+        try:
+            return {"session": _term().close_session(bot_key, session_id)}
+        except Exception as exc:  # noqa: BLE001
+            raise _map_terminal_error(exc)
 
     return router
 
