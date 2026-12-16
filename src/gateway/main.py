@@ -4044,6 +4044,21 @@ def get_app() -> FastAPI:
 
     app.include_router(workbench_router, dependencies=[Depends(_require_human)])
 
+    # E 线 Living Mascots：11 状态快照/SSE 推送/avatar_id 绑定。
+    # 路由自带账号鉴权（require_account_principal；SSE 另允许 ?token=
+    # 兜底，与 a2a /ws/status 同口径），故不整组挂 _require_human
+    # （其只读请求头，会挡住 EventSource 的 query 令牌）。
+    # 适配层订阅内核 EventBus + a2a PushHub（幂等，失败不阻断启动）。
+    from ..api.avatar_state_api import router as avatar_state_router
+
+    app.include_router(avatar_state_router)
+    try:
+        from ..avatar_state_adapters import ensure_adapters_attached
+
+        ensure_adapters_attached()
+    except Exception:  # noqa: BLE001 - 状态适配接线失败不阻断网关启动
+        logger.warning("avatar_state adapter attach failed", exc_info=True)
+
     # 手机设备的会话换发：只对「回环 + 中继共享密钥」签发，手机永远不输密码。
     from .device_sessions import router as device_auth_router
     app.include_router(device_auth_router)

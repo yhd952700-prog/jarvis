@@ -56,6 +56,7 @@ CREATE TABLE IF NOT EXISTS bots (
     routines TEXT NOT NULL DEFAULT '[]',
     order_index INTEGER NOT NULL DEFAULT 0,
     avatar_url TEXT NOT NULL DEFAULT '',
+    avatar_id TEXT NOT NULL DEFAULT '',
     probation TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
@@ -158,6 +159,8 @@ def _bot_row(row: sqlite3.Row) -> Dict[str, Any]:
     data["probation"] = normalise_probation(parsed_probation)
     # 老库（本轮之前建的）没有 avatar_url 列时，行里也没有这个键。
     data["avatar_url"] = str(data.get("avatar_url") or "")
+    # E 线：吉祥物家族绑定（jarvis-family-01..14/custom/空），老库无此列默认空。
+    data["avatar_id"] = str(data.get("avatar_id") or "")
     # 同上：老库没有 shape 列时默认空串（未选形状）。
     data["shape"] = str(data.get("shape") or "")
     # P0-6：独立系统提示词（老库无此列时默认空串，走默认 prompt）。
@@ -177,6 +180,16 @@ def _bot_row(row: sqlite3.Row) -> Dict[str, Any]:
         parsed_tools = [str(item) for item in raw_tools]
     data["tools"] = parsed_tools
     return data
+
+
+def _safe_avatar_id(value: Any) -> str:
+    """同步/迁移来的 avatar_id：合法保留，非法按未绑定（不拖垮同步）。"""
+    from src.avatar_state_adapters import validate_avatar_id
+
+    try:
+        return validate_avatar_id(value)
+    except ValueError:
+        return ""
 
 
 #: 头像图片上限：2MB。头像是小图，超过这个多半是误传了原图/照片。
@@ -284,6 +297,13 @@ class WorkbenchStore:
             # （沿用全局工具开关），区别于显式 []（一个工具都不许）。
             if "tools" not in columns:
                 conn.execute("ALTER TABLE bots ADD COLUMN tools TEXT")
+            # E 线 avatar_id 绑定：老库补列，已有行默认空串（未绑定），
+            # 不丢数据。回滚：ALTER TABLE bots DROP COLUMN avatar_id
+            # （只删绑定值；见 src/avatar_state_adapters.py）。
+            if "avatar_id" not in columns:
+                conn.execute(
+                    "ALTER TABLE bots ADD COLUMN avatar_id TEXT NOT NULL DEFAULT ''"
+                )
             conn.commit()
 
     def avatar_dir(self) -> Path:
@@ -367,6 +387,10 @@ class WorkbenchStore:
         # 的调用方（如恢复/迁移的定制路径）按其原样写入。
         from src.ai.probation import new_probation_record
 
+        # E 线：创建时可选绑定吉祥物（校验口径见 avatar_state_adapters）。
+        from src.avatar_state_adapters import validate_avatar_id
+
+        avatar_id = validate_avatar_id(fields.get("avatar_id"))
         probation_in = fields.get("probation")
         probation_record = (
             probation_in
@@ -379,8 +403,8 @@ class WorkbenchStore:
                 " direction, mood, gender, color, accessory, shape, model_id,"
                 " system_prompt, tools,"
                 " pinned, hidden, group_id, routines, order_index,"
-                " avatar_url, probation, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?,"
-                " ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " avatar_url, avatar_id, probation, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?,"
+                " ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     bot_id,
                     owner,
@@ -403,6 +427,7 @@ class WorkbenchStore:
                     json.dumps(list(fields.get("routines") or []), ensure_ascii=False),
                     int(fields.get("order_index") or 0),
                     "",
+                    avatar_id,
                     json.dumps(probation_record, ensure_ascii=False),
                     str(fields.get("created_at") or now),
                     str(fields.get("updated_at") or now),
@@ -449,8 +474,12 @@ class WorkbenchStore:
         allowed = {
             "name", "job", "personality", "idea", "direction", "mood",
             "gender", "color", "accessory", "shape", "model_id",
-            "system_prompt", "group_id",
+            "system_prompt", "group_id", "avatar_id",
         }
+        if "avatar_id" in patch and patch["avatar_id"] is not None:
+            from src.avatar_state_adapters import validate_avatar_id
+
+            patch = {**patch, "avatar_id": validate_avatar_id(patch["avatar_id"])}
         sets: List[str] = []
         values: List[Any] = []
         for key in allowed:
@@ -609,6 +638,31 @@ class WorkbenchStore:
             row = conn.execute("SELECT * FROM bots WHERE id = ?", (bot_id,)).fetchone()
         return _bot_row(row)
 
+    def set_bot_avatar_id(
+        self, principals: Sequence[str], bot_id: str, avatar_id: str
+    ) -> Optional[Dict[str, Any]]:
+        """绑定/更换吉祥物 avatar_id：只动 avatar_id 一列（+updated_at）。
+
+        改头像不影响聊天/记忆/任务/模型/权限等其它数据。校验口径：
+        jarvis-family-01..14 / custom / 空（解绑），00 本体不可选，
+        非法抛 ValueError。Bot 不存在或不在可见范围返回 None。
+        """
+        from src.avatar_state_adapters import validate_avatar_id
+
+        clean = validate_avatar_id(avatar_id)
+        with self._lock, self._connect() as conn:
+            cursor = conn.execute(
+                "UPDATE bots SET avatar_id = ?, updated_at = ?"
+                " WHERE id = ? AND owner IN (%s)"
+                % ",".join("?" * len(principals)),
+                [clean, _now_iso(), bot_id, *principals],
+            )
+            conn.commit()
+            if cursor.rowcount == 0:
+                return None
+            row = conn.execute("SELECT * FROM bots WHERE id = ?", (bot_id,)).fetchone()
+        return _bot_row(row)
+
     def reorder_bots(self, principals: Sequence[str], ordered_ids: List[str]) -> None:
         with self._lock, self._connect() as conn:
             for index, bot_id in enumerate(ordered_ids):
@@ -711,8 +765,8 @@ class WorkbenchStore:
                 " direction, mood, gender, color, accessory, shape, model_id,"
                 " system_prompt, tools,"
                 " pinned, hidden, group_id, routines, order_index,"
-                " avatar_url, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?,"
-                " ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                " avatar_url, avatar_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?,"
+                " ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
                 " ON CONFLICT(id) DO UPDATE SET owner=excluded.owner,"
                 " name=excluded.name, job=excluded.job, personality=excluded.personality,"
                 " idea=excluded.idea, direction=excluded.direction, mood=excluded.mood,"
@@ -722,7 +776,8 @@ class WorkbenchStore:
                 " system_prompt=excluded.system_prompt, tools=excluded.tools,"
                 " pinned=excluded.pinned, hidden=excluded.hidden,"
                 " group_id=excluded.group_id, routines=excluded.routines,"
-                " order_index=excluded.order_index, updated_at=excluded.updated_at",
+                " order_index=excluded.order_index, avatar_id=excluded.avatar_id,"
+                " updated_at=excluded.updated_at",
                 (
                     bot_id,
                     owner,
@@ -745,6 +800,7 @@ class WorkbenchStore:
                     json.dumps(list(row.get("routines") or []), ensure_ascii=False),
                     int(row.get("order_index") or 0),
                     "",
+                    _safe_avatar_id(row.get("avatar_id")),
                     str(row.get("created_at") or now),
                     str(row.get("updated_at") or now),
                 ),
@@ -1046,7 +1102,7 @@ class WorkbenchStore:
                     "gender", "color", "accessory", "shape", "model_id",
                     "system_prompt", "tools", "pinned",
                     "hidden", "group_id", "routines", "order_index", "avatar_url",
-                    "created_at",
+                    "avatar_id", "created_at",
                 ):
                     if _key in raw:
                         merged[_key] = raw[_key]
@@ -1055,8 +1111,8 @@ class WorkbenchStore:
                     " direction, mood, gender, color, accessory, shape, model_id,"
                     " system_prompt, tools,"
                     " pinned, hidden, group_id, routines, order_index,"
-                    " avatar_url, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?,"
-                    " ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                    " avatar_url, avatar_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?,"
+                    " ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
                     " ON CONFLICT(id) DO UPDATE SET name = excluded.name,"
                     " job = excluded.job, personality = excluded.personality,"
                     " idea = excluded.idea, direction = excluded.direction,"
@@ -1070,6 +1126,7 @@ class WorkbenchStore:
                     " routines = excluded.routines,"
                     " order_index = excluded.order_index,"
                     " avatar_url = excluded.avatar_url,"
+                    " avatar_id = excluded.avatar_id,"
                     " updated_at = excluded.updated_at"
                     " WHERE excluded.updated_at >= bots.updated_at",
                     (
@@ -1096,6 +1153,7 @@ class WorkbenchStore:
                         ),
                         int(merged.get("order_index") or 0),
                         str(merged.get("avatar_url") or ""),
+                        _safe_avatar_id(merged.get("avatar_id")),
                         str(merged.get("created_at") or now),
                         updated_at,
                     ),
