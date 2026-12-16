@@ -317,7 +317,7 @@ def takeover_stalled(task_id: str, bot_id: str, *, owner: str = "") -> Dict[str,
     _emit("task.lifecycle", {"task_id": str(task_id), "event": "taken_over",
                              "status": "taken_over", "bot_id": str(bot_id)})
     try:
-        report_stuck(f"搁置的任务 {task_id}", f"已经很久没进展，{bot_id} 先接过来推进了，缺材料会再来问你。", owner=str(owner or ""))
+        report_stuck(f"搁置的任务 {task_id}", f"已经很久没进展，{bot_id} 先接过来推进了，缺材料会再来问你。", owner=str(owner or ""), bot_id=str(bot_id or ""))
     except Exception:  # noqa: BLE001 - 通知失败不影响承接记录
         logger.warning("a2b takeover notice failed", exc_info=True)
     return record
@@ -325,15 +325,18 @@ def takeover_stalled(task_id: str, bot_id: str, *, owner: str = "") -> Dict[str,
 
 def report_missing_material(task_id: str, missing: str, *, owner: str = "", bot_id: str = "") -> Dict[str, Any]:
     """缺材料先通知 Hughes：缺什么、缺了就停下来等他补，补上了再继续，
-    不要闷头瞎猜。走 A2a 的结果通知（要他拍板那类）。"""
-    from .a2a import report_needs_decision
+    不要闷头瞎猜。走 A2a 的结果通知（卡住了那类，H2 起按
+    blocked 通知偏好过滤）。"""
+    from .a2a import report_stuck
 
     what = str(missing or "").strip()
     if not what:
         raise ValueError("请先写清楚缺的是什么材料")
-    notice = report_needs_decision(
-        f"任务 {task_id} 缺材料，停下来等你：缺的是 {what}。补上之后我再继续，不会自己猜着干。",
-        owner=str(owner or ""),
+    # H2：缺材料属 blocked 事件，按该员工通知偏好过滤发送。
+    notice = report_stuck(
+        f"任务 {task_id} 缺材料，停下来等你",
+        f"缺的是 {what}。补上之后我再继续，不会自己猜着干。",
+        owner=str(owner or ""), bot_id=str(bot_id or ""),
     )
     state = load_state()
     state.setdefault("stalled", []).append({
@@ -381,6 +384,11 @@ def delegate_subtask(
         raise ValueError("子任务标题不能为空")
     if str(from_bot or "").strip() == str(to_bot or "").strip():
         raise ValueError("不能把子任务派给自己")
+    # H2 delegate 协作判定：只允许协作名单内同 Space 员工（双向
+    # 最新配置），撤销即失效；不合规在建审批前就拒绝，不派不批。
+    from .config_consumption import assert_delegate_allowed
+
+    assert_delegate_allowed(str(owner), str(from_bot), str(to_bot))
     created = create_decision_approval(
         title=f"Bot 分派子任务：{title_clean}",
         operation="team.subtask",
@@ -405,6 +413,16 @@ def delegate_subtask(
     _emit("approval.changed", {"approval_id": created["approval_id"],
                                "operation": "team.subtask", "status": "pending",
                                "bot_id": str(from_bot)})
+    # H2：待审批通知按派活员工的 approval 偏好过滤发送。
+    try:
+        from .config_consumption import notify_bot_event
+
+        notify_bot_event(
+            str(owner), str(from_bot), "approval",
+            f"要你拍板：Bot 分派子任务「{title_clean}」",
+            f"{from_bot} 想把子任务派给 {to_bot}，通过后才真正派下去。")
+    except Exception:  # noqa: BLE001 - 通知失败不影响分派记录
+        logger.warning("a2b delegate notice failed", exc_info=True)
     return record
 
 

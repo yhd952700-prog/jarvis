@@ -1023,6 +1023,24 @@ def _bot_prompt(
         if memory_lines:
             lines.append("【Bot 记忆】")
             lines.extend(memory_lines)
+        # H2 Memory scope 消费：按其他员工的共享配置（部门/Space/
+        # 公司）检索共享记忆注入，越权条目不进上下文；撤销共享
+        # 后下一轮即失效。读失败只丢共享段，不拖垮聊天。
+        try:
+            from .config_consumption import retrieve_shared_memories
+
+            shared = retrieve_shared_memories(
+                owner, bot, query=str(message or ""), limit=5)
+            shared_lines = [
+                f"- （{item['source_bot_name'] or item['source_bot_id']}"
+                f"·{item['scope']}共享）{str(item.get('text') or '').strip()}"
+                for item in shared if str(item.get("text") or "").strip()
+            ]
+            if shared_lines:
+                lines.append("【共享记忆】")
+                lines.extend(shared_lines)
+        except Exception:  # noqa: BLE001 - 共享记忆读失败只丢该段
+            logger.warning("chat: shared memory read failed", exc_info=True)
     if message and owner:
         try:
             from .account_memory import apply_decision, match_decisions
@@ -1236,6 +1254,15 @@ def _record_chat_usage(
         logger.error(
             "chat usage was NOT recorded (session=%s actor=%s)", req.session_id, principal
         )
+    else:
+        # H2 预算主动推送：记账后评估该员工软上限，超阈值主动推
+        # 事件+通知（同月去重、软提醒不中断）；失败不拖垮聊天。
+        try:
+            from .config_consumption import check_budget_alert_for_session
+
+            check_budget_alert_for_session(principal, req.session_id)
+        except Exception:  # noqa: BLE001
+            logger.warning("chat: budget alert check failed", exc_info=True)
     return recorded
 
 

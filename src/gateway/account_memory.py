@@ -1265,12 +1265,16 @@ def _bot_id_of_entry(entry: Dict[str, Any]) -> str:
 
 
 def search_memories_cross_bot(
-    owner: str, query: str, *, limit: int = 5
+    owner: str, query: str, *, limit: int = 5, reader_bot_id: str = ""
 ) -> List[Dict[str, Any]]:
     """跨 Bot 检索：一次问题，在本人全部 Bot 的长期记忆里找最贴切的条目。
 
     先按词项 LIKE 缩小候选（避免全表扫），再用同一套确定性打分排序；
     每条结果带 bot_id 与 matched_terms，调用方能回答“这是哪个 Bot 记得的”。
+
+    H2：带 reader_bot_id 时按 Memory scope 过滤——reader 只能检索
+    自己 + 按部门/Space/公司共享给它的员工记忆，私有/越权条目
+    不进结果；不带 reader 是账号本人检索，口径不变。
     """
     needle = str(query or "").strip()
     if not needle:
@@ -1290,6 +1294,12 @@ def search_memories_cross_bot(
     scored = []
     for row in rows:
         entry = _row_to_entry(row)
+        if reader_bot_id:
+            from .config_consumption import memory_entry_visible_to_reader
+
+            if not memory_entry_visible_to_reader(
+                    owner, reader_bot_id, _bot_id_of_entry(entry)):
+                continue
         score = _match_score(needle, entry["text"])
         if score < _SEARCH_MATCH_MIN_SCORE:
             continue
@@ -1437,12 +1447,15 @@ def search_memories_endpoint(
     q: str = Query(..., min_length=1, max_length=2000),
     limit: int = Query(5, ge=1, le=20),
     space_id: Optional[str] = Query(None, max_length=128),
+    reader_bot_id: str = Query("", max_length=128),
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
     """跨 Bot 检索本人的长期记忆：一次问题，最贴切的条目排第一，带 Bot 归属。
-    带 space_id 时只留该 Space 员工条目（fullaudit-F3）。"""
+    带 space_id 时只留该 Space 员工条目（fullaudit-F3）。
+    带 reader_bot_id 时按 Memory scope 过滤（H2：私有/越权不返回）。"""
     results = search_memories_cross_bot(
-        context.principal, q, limit=20 if space_id else limit)
+        context.principal, q, limit=20 if space_id else limit,
+        reader_bot_id=reader_bot_id)
     if space_id:
         bot_ids = _space_bot_ids_or_404(space_id, context)
         def _in_space(item):
