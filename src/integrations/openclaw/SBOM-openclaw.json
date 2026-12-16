@@ -17,7 +17,7 @@
       "jarvis_path": "src/integrations/openclaw/balanced_json.py",
       "license": "MIT",
       "license_file": "src/integrations/openclaw/LICENSE.txt (verbatim upstream LICENSE)",
-      "modifications": "Code-level rewrite TypeScript->Python; dataclass result and opener validation; flag gate added; not wired into Runtime.",
+      "modifications": "Code-level rewrite TypeScript->Python; dataclass result and opener validation; flag gate default off; wired (feature/f-wire) into planner LLM-output parser.",
       "port_type": "rewrite (algorithm/index contract item-by-item; no TS text copied verbatim)",
       "upstream_paths": [
         "packages/normalization-core/src/balanced-json.ts"

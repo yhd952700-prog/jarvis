@@ -172,7 +172,7 @@ def declaration_summary(
         spec.dependencies, store, exclude_skill_id=exclude_skill_id
     )
     files = list(staged.files) if staged is not None else list(spec.files)
-    return {
+    summary: Dict[str, Any] = {
         "name": spec.name,
         "version": spec.version,
         "author": spec.author,
@@ -215,6 +215,25 @@ def declaration_summary(
         ),
         "import_report": list(spec.import_report),
     }
+    # F-wire (Hermes skill_draft scan, flag
+    # JARVIS_HERMES_SKILL_DRAFT_ENABLED, default OFF): when explicitly
+    # enabled, the install preview also carries the Hermes risk scan of
+    # the skill document (pipe-to-shell / destructive-rm / secret-read /
+    # privilege-escalation / dynamic-exec / instruction-injection) so the
+    # approver sees it before installing. Advisory only: findings never
+    # block or allow installation by themselves (existing declared-risk
+    # and approval gates decide), and flag off (default) the preview is
+    # byte-identical to before; rollback = unset the env var.
+    from src.integrations.hermes.skill_draft import (
+        scan_skill_text,
+        skill_draft_enabled,
+    )
+
+    if skill_draft_enabled():
+        summary["hermes_risk_findings"] = list(
+            scan_skill_text(spec.content or "")
+        )
+    return summary
 
 
 def _parse_staged(staged: StagedPackage, manifest_name: str) -> ImportedSkill:

@@ -73,3 +73,14 @@ reuse Nous Research's registered client credentials.
   `git show HEAD:LICENSE`); upstream NOTICE: none at repository root.
 - Flag JARVIS_HERMES_TEXT_SANITIZE_ENABLED default OFF; not wired into
   the Runtime main path. Dependencies introduced: none.
+
+## Wiring (feature/f-wire)
+
+- text_sanitize.py wired into bot-terminal subprocess output
+  (src/ai/desktop_control/terminal.py), flag still default OFF, rollback
+  = unset JARVIS_HERMES_TEXT_SANITIZE_ENABLED.
+- skill_draft.py risk scan wired into the skill install preview
+  (src/gateway/skill_packages.py) as advisory findings, flag
+  JARVIS_HERMES_SKILL_DRAFT_ENABLED still default OFF, rollback = unset
+  it. Draft creation/approval and bounded_memory remain unwired.
+- License/NOTICE/SBOM unchanged; no new dependencies.

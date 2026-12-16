@@ -65,3 +65,11 @@ SOFTWARE.
 - Flag JARVIS_PAPERCLIP_ACCOUNT_HANDLE_ENABLED default OFF; not wired
   into the Runtime main path, account creation, or any credential
   store. Dependencies introduced: none.
+
+## Wiring (feature/f-wire)
+
+- account_handle.py wired into Model Hub account handling
+  (src/model_hub/service.py: advisory public account_handle + insert
+  guard), flag still default OFF, rollback = unset
+  JARVIS_PAPERCLIP_ACCOUNT_HANDLE_ENABLED. budget_policy remains
+  unwired. License/NOTICE/SBOM unchanged; no new dependencies.

@@ -30,8 +30,12 @@ Jarvis adaptations (modification record):
   * Feature flag JARVIS_PAPERCLIP_ACCOUNT_HANDLE_ENABLED, default OFF.
     Calling while the flag is off raises PaperclipAccountHandleDisabled
     unless the caller passes enabled=True explicitly (tests / approved
-    wiring). Not wired into the Runtime main path, account creation, or
-    any credential store; enabling requires separate review.
+    wiring). Wired (feature/f-wire) into Model Hub account handling
+    (src/model_hub/service.py: advisory account_handle in the public
+    view + handle-safety guard before credential_ref construction),
+    still flag-gated default OFF: flag off behaviour is byte-identical,
+    rollback = unset the env var. Never renames/rejects existing
+    accounts.
   * Non-string inputs return None, mirroring the upstream typeof check.
   * No new dependencies (standard library only), no I/O, no DB schema,
     routes, UI, adapters/plugins, or Cloud paths taken.
