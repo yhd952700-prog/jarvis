@@ -610,14 +610,14 @@ function recommendAvatar(role,desc){const t=(role||"")+(desc||"");
  [/顾问|决策|战略/,"jarvis-family-01"],[/维护|交付|工匠/,"jarvis-family-12"]];
  for(const[m,id]of map)if(m.test(t))return id;return "jarvis-family-03"}
 function avatarOf(e){if(!e)return null;const custom=e.custom_avatar||(e.avatar&&e.avatar.custom);if(custom)return{custom,name:"自定义头像",feature:"Hughes 上传",personality:"专属",src:custom};
- const id=e.avatar_id||(e.avatar&&e.avatar.id);return AV_BY_ID[id]||null}
+ const id=e.avatar_id||(e.avatar&&e.avatar.id);if(id==="jarvis-family-00")return{id,name:"JARVIS",feature:"总负责人",personality:"管所有空间",src:EGG};return AV_BY_ID[id]||null}
 function avatarIMG(e){if(e&&e.id===JARVIS_ID)return `<img loading="lazy" decoding="async" src="${EGG}" alt="JARVIS">`;const a=avatarOf(e);if(!a)return e?`<span class="avph" title="头像未设置">${esc((e.name||"?").slice(0,1))}</span>`:`<img loading="lazy" decoding="async" src="${EGG}" alt="JARVIS">`;
  return `<img loading="lazy" decoding="async" src="${a.src}" alt="${esc(a.name||"自定义头像")}">`}
 function avatarName(e){if(e&&e.id===JARVIS_ID)return "JARVIS · jarvis-family-00";const a=avatarOf(e);return a?(a.name+(a.id?" · "+a.id:"")):"未设置"}
 function migrateAvatars(){for(const e of state.employees){/* contract: avatar_id (jarvis-family-XX|null) + custom_avatar; legacy avatar:{id|custom} migrated then dropped */
  if(!e.custom_avatar&&e.avatar&&e.avatar.custom)e.custom_avatar=e.avatar.custom;
  if(!e.avatar_id&&e.avatar&&e.avatar.id)e.avatar_id=e.avatar.id;
- e.custom_avatar=e.custom_avatar||null;if(e.custom_avatar)e.avatar_id=null;else if(!AV_BY_ID[e.avatar_id])e.avatar_id=recommendAvatar(e.role,e.desc);
+ e.custom_avatar=e.custom_avatar||null;if(e.custom_avatar)e.avatar_id=null;else if(e.avatar_id!=="jarvis-family-00"&&!AV_BY_ID[e.avatar_id])e.avatar_id=recommendAvatar(e.role,e.desc);
  delete e.avatar}}
 function esc(s){return String(s||"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))}
 function emp(id){return state.employees.find(e=>e.id===id)}
@@ -1309,8 +1309,15 @@ function closeModal(){/* 创建进行中点遮罩/关闭=取消等待（abort �
 $("#scrim").addEventListener("click",e=>{if(e.target.id==="scrim")closeModal()});
 function suggestName(){const names=["小衡","阿澈","小屿","阿澄","小澜","阿默","小霁","阿遥"];const used=new Set(state.employees.map(e=>e.name));return names.find(n=>!used.has(n))||"新员工"}
 function openCreate(prefill){editing=null;const t=(prefill||"").trim();const[role,dept]=guessRole(t);
- draft={companyId:state.curCompanyId||"",desc:t,name:suggestName(),nameAuto:true,role,dept,parentAgentId:JARVIS_ID,model:"继承全局默认",backupModel:"继承全局默认",memoryScope:"private",providerId:"",skills:"全部可用",toolPerm:"安全默认（只读与拟稿优先）",permProfile:"安全默认",approval:"付款 / 购买 / 合同 / 支出 / API Key 始终需 Hughes 确认",perm:"重要动作先经你批准",avManual:false};
- draft.advancedConfig=defaultAdvCfg();draft.avatar_id=recommendAvatar(role,t);draft.custom_avatar=null;draft.avRecommended=draft.avatar_id;
+ const first=!state.employees.length;
+ draft=first
+  ?{companyId:"",desc:"管所有空间，向 Hughes 汇报",name:"JARVIS",nameAuto:false,role:"JARVIS",dept:"管理层",parentAgentId:null,model:"继承全局默认",backupModel:"继承全局默认",memoryScope:"private",providerId:"",skills:"全部可用",toolPerm:"全部开放（当前环境实际支持的权限；保留边界仍需确认）",permProfile:"全部开放（权限范围；保留边界审批不变）",approval:APPROVAL_OPEN,perm:APPROVAL_OPEN,avManual:true}
+  :{companyId:state.curCompanyId||"",desc:t,name:suggestName(),nameAuto:true,role,dept,parentAgentId:JARVIS_ID,model:"继承全局默认",backupModel:"继承全局默认",memoryScope:"private",providerId:"",skills:"全部可用",toolPerm:"安全默认（只读与拟稿优先）",permProfile:"安全默认",approval:"付款 / 购买 / 合同 / 支出 / API Key 始终需 Hughes 确认",perm:"重要动作先经你批准",avManual:false};
+ draft.advancedConfig=defaultAdvCfg();
+ if(first){draft.advancedConfig.identity={position:"JARVIS",collaboration_role:"chief",is_chief:true};
+  draft.advancedConfig.security.permission_profile="all_open";
+  draft.advancedConfig.security.approval_policy="auto_all"}
+ draft.avatar_id=first?"jarvis-family-00":recommendAvatar(role,t);draft.custom_avatar=null;draft.avRecommended=draft.avatar_id;
  draftForm("创建一位 AI 员工","","确认创建","confirmCreate()",true)}
 function quickPick(i){const t=TEMPLATES[i];if(!t)return;const d=$("#fDesc");if(d)d.value=t[0]+"："+t[1];suggestFromDesc(true)}
 function suggestFromDesc(force){const d=$("#fDesc");if(!d||!draft)return;draft.desc=d.value.trim();
