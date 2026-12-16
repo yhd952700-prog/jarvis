@@ -628,14 +628,18 @@ function emp(id){return state.employees.find(e=>e.id===id)}
 /* realfix-D 空间/Space：curCompanyId=""=全部；live 时 state.employees 已是后端按 space_id 过滤结果，
    原型时按本地归属字段过滤（原型标注保留）。 */
 function curCompany(){return state.companies.find(c=>c.companyId===state.curCompanyId)||null}
-function visibleEmployees(){const c=curCompany();if(!c)return state.employees;
- return state.employees.filter(e=>e.spaceId===c.spaceId||e.companyId===c.companyId)}
+function isChiefEmp(e){return advCfgOf(e).identity.collaboration_role==="chief"}
+function visibleEmployees(){const c=curCompany();const chief=state.employees.find(isChiefEmp)||null;
+ const rest=state.employees.filter(e=>e!==chief&&(!c||e.spaceId===c.spaceId||e.companyId===c.companyId));
+ return chief?[chief,...rest]:rest}
 function companyOptionsHTML(){if(!state.companies.length)return `<option value="" selected>未建空间</option>`;
- return state.companies.map(c=>`<option value="${esc(c.companyId)}" ${c.companyId===state.curCompanyId?"selected":""}>${esc(c.name)}</option>`).join("")}
-function renderCompanyBar(){if(state.companies.length&&!curCompany())state.curCompanyId=state.companies[0].companyId;
+ return `<option value="" ${!state.curCompanyId?"selected":""}>全部空间</option>`+state.companies.map(c=>`<option value="${esc(c.companyId)}" ${c.companyId===state.curCompanyId?"selected":""}>${esc(c.name)}</option>`).join("")}
+function renderCompanyBar(){if(state.curCompanyId&&!curCompany())state.curCompanyId="";
  for(const id of["#companySel","#phCompanySel"]){const el=$(id);if(el)el.innerHTML=companyOptionsHTML()}}
 async function switchCompany(companyId){state.curCompanyId=companyId||"";
  if(LIVE){try{const c=curCompany();const r=await JarvisAdapter.listEmployees(c?c.spaceId:undefined);
+   if(c){const all=await JarvisAdapter.listEmployees();const chief=all.employees.find(isChiefEmp);
+    if(chief&&!r.employees.find(e=>e.id===chief.id))r.employees.unshift(chief)}
    state.employees=r.employees;state.archived=r.archived||[];
    for(const e of r.employees)if(e.lastMessage&&!state.chats[e.id])state.chats[e.id]=[{from:e.lastMessage.role==="user"?"me":e.id,text:e.lastMessage.text,time:""}];
    liveSpaceData={loaded:false,tasks:[],sessions:[],error:""};
@@ -668,7 +672,7 @@ async function confirmCreateCompany(){const name=($("#newCompanyName").value||""
    头像签名或 wrap 变化时重建，SSE 状态原地更新不销毁 canvas。 */
 let liveSpaceData={loaded:false,tasks:[],sessions:[],error:""};
 const JARVIS_STAGE={id:JARVIS_ID,name:"JARVIS",role:"总负责人",avatar_id:"jarvis-family-00",status:"idle",parentAgentId:null};
-function stageList(){return [JARVIS_STAGE,...visibleEmployees()]}
+function stageList(){return [JARVIS_STAGE,...visibleEmployees().filter(e=>!isChiefEmp(e))]}
 let rigRec=null; /* {sig,stage,canvas,wrapId,ro} 全局唯一舞台 RigStage */
 let listRigRec=null; /* {stage,canvas} 列表本体小 rig，同样单实例 */
 function rigIdOf(e){if(e&&e.id===JARVIS_ID)return "rig-00";
@@ -758,7 +762,7 @@ function updateRigStates(wrap,list){const rec=rigRec;if(!rec||rec.wrapId!==wrap.
   }else if(ch.activity==="collaborating"){
    ch.activity=null;delete btn.dataset.collab;
    rec.stage.walkTo(e.id,ch.homeX)}})}
-function renderSpace(){const c=curCompany();const t=$("#spaceTitle");if(t)t.textContent=c?c.name+" · 空间":"空间";
+function renderSpace(){const c=curCompany();const t=$("#spaceTitle");if(t)t.textContent=c?c.name+" · 空间":(state.companies.length?"全部空间":"空间");
  const mobile=document.body.classList.contains("mobile");
  const wrap=$(mobile?"#phSpaceWrap":"#spaceWrap");
  const other=$(mobile?"#spaceWrap":"#phSpaceWrap");
@@ -835,7 +839,7 @@ function rosterHTML(){const q=((($("#q")&&$("#q").value)||($("#phQ")&&$("#phQ").
  const list=visibleEmployees().filter(e=>!q||(e.name+e.role+e.dept).includes(q));
  if(list.length){let last="";for(const e of list){if(e.dept!==last){h+=`<div class="sec">${esc(e.dept)}</div>`;last=e.dept}
   const st=statusOf(e);h+=`<button class="bot ${sel===e.id?"sel":""}" onclick="pick('${e.id}')">${avHTML(e)}
-   <span class="tx"><span class="nm"><b>${esc(e.name)}</b><span>${esc(e.role)}</span></span>
+   <span class="tx"><span class="nm"><b>${esc(e.name)}</b>${e.role&&e.role!==e.name?`<span>${esc(e.role)}</span>`:""}</span>
    <span class="pv pv-st" style="display:block;color:${STATES[st].c}">${esc(e.dept||"直接在空间")}${advCfgOf(e).identity.collaboration_role==="chief"?" · JARVIS":advCfgOf(e).identity.collaboration_role==="lead"?" · 空间主管":""} · ${STATES[st].n}</span></span></button>`}}
  else if(!visibleEmployees().length&&!q)h+=emptyHTML();
  else if(q)h+=`<p style="padding:var(--sp-4);color:var(--ink3);font-size:var(--fs-13)">没有找到这位员工</p>`;
@@ -1807,8 +1811,8 @@ async function liveBoot(){liveBanner("","正在连接真实后端…",false);
  try{await JarvisAdapter.connect();await liveOAuthReturn();
   await JarvisAdapter.listEmployees(); /* 先无过滤取预建 JARVIS ID（其无 Space 归属） */
   state.companies=await JarvisAdapter.listCompanies();
-  if(!state.companies.find(c=>c.companyId===state.curCompanyId))
-   state.curCompanyId=state.companies.length?state.companies[0].companyId:"";
+  if(state.curCompanyId&&!state.companies.find(c=>c.companyId===state.curCompanyId))
+   state.curCompanyId="";
   const _cc=curCompany();
   const r=await JarvisAdapter.listEmployees(_cc?_cc.spaceId:undefined);
   state.employees=r.employees;state.archived=r.archived||[];
