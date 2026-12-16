@@ -902,7 +902,7 @@ $("#input").addEventListener("keydown",e=>{if(sendKeyHit(e))send()});
 $("#phInput").addEventListener("keydown",e=>{if(sendKeyHit(e))sendMobile()});
 for(const _sid of["#q","#phQ"]){const _si=$(_sid);if(_si)_si.addEventListener("input",()=>{const o=$(_sid==="#q"?"#phQ":"#q");if(o)o.value=_si.value;const h=rosterHTML();$("#roster").innerHTML=h;$("#phList").innerHTML=h;mountListRig()})}
 
-const SET_KEY="jarvis-ui-settings-v1";let uiSet={theme:"light",accent:"amber",language:"zh-CN",spellcheck:true,sendKey:"enter",micId:"default",pointChat:true,pointCombo:"alt-space",pointVoice:false,launchAtLogin:false,tray:true,autoUpdate:true,hwAccel:true,notifyDone:true,notifyBlocked:true,notifyApproval:true,notifyBudget:true};
+const SET_KEY="jarvis-ui-settings-v1";let uiSet={theme:"light",accent:"amber",language:"zh-CN",spellcheck:true,sendKey:"enter",micId:"default",pointChat:true,pointCombo:"alt-space",pointVoice:false,launchAtLogin:false,tray:true,autoUpdate:true,hwAccel:true,notifyDone:true,notifyBlocked:true,notifyApproval:true,notifyBudget:true,timezone:"auto"};
 try{const r=localStorage.getItem(SET_KEY);if(r)uiSet={...uiSet,...JSON.parse(r)}}catch(e){}
 const ACCENTS={amber:["#c9731d","#a65210"],blue:["#3b82c4","#2b6396"],green:["#2e9e63","#1f7a4a"],violet:["#7a6fd0","#5d53ad"]};
 function applyTheme(){const dark=uiSet.theme==="dark"||(uiSet.theme==="system"&&window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches);document.body.classList.toggle("dark",dark);const ac=ACCENTS[uiSet.accent]||ACCENTS.amber;document.documentElement.style.setProperty("--amber",ac[0]);document.documentElement.style.setProperty("--focus-ring",ac[1]);document.documentElement.lang=uiSet.language||"zh-CN";document.body.classList.toggle("no-anim",uiSet.hwAccel===false);document.querySelectorAll("#input,#phInput").forEach(i=>i.spellcheck=uiSet.spellcheck!==false)}
@@ -931,10 +931,17 @@ function vaultHTML(mobile){
  }
  return `<div class="card"><div class="k">保险库</div>${rows}<p class="sub" style="margin-top:var(--sp-2)">API Key 与订阅凭证只显示保存状态，永不回显明文；新增、更新、删除在「连接模型」里操作，凭证只进后端加密存储，不进浏览器存储、不发给员工。</p><div class="set-row"><div class="tx"><b>管理凭证</b><small>连接订阅或填写 API Key</small></div><button class="chip" onclick="${go}">去连接模型</button></div></div>`;
 }
+
+function detectedTZ(){try{return Intl.DateTimeFormat().resolvedOptions().timeZone||"未知"}catch(e){return "未知"}}
+function importedMemoryInfo(){try{return JSON.parse(localStorage.getItem("jarvis-imported-memory-v1")||"null")}catch(e){return null}}
+function importMemoryFile(inp){const f=inp.files&&inp.files[0];if(!f)return;f.text().then(t=>{let n=0;try{const j=JSON.parse(t);n=Array.isArray(j)?j.length:Object.keys(j).length}catch(e){n=t.split(/\n+/).filter(x=>x.trim()).length}localStorage.setItem("jarvis-imported-memory-v1",JSON.stringify({at:new Date().toISOString(),count:n,source:f.name}));toast("已导入记忆 "+n+" 条（本机保存，正式版写入后端 Memory）");renderSettings()}).catch(()=>toast("导入失败：文件读取错误"));inp.value=""}
+function computerSnapshot(){try{return JSON.parse(localStorage.getItem("jarvis-computer-snapshot-v1")||"null")}catch(e){return null}}
+function updateLocalComputer(){localStorage.setItem("jarvis-computer-snapshot-v1",JSON.stringify({at:new Date().toISOString(),settings:uiSet}));toast("本机电脑已更新并保存快照，文件与登录信息保留");renderSettings()}
+function resetLocalComputer(){const snap=computerSnapshot();if(!snap){toast("还没有快照，先点更新电脑保存快照");return}if(!confirm("重置本机电脑到最近快照？最近的更改可能会丢失。"))return;if(!confirm("再次确认：真的要重置吗？此操作不可撤销。"))return;if(snap.settings){uiSet={...uiSet,...snap.settings};saveUiSet();applyTheme()}toast("已重置到快照 "+snap.at.slice(0,16).replace("T"," "));renderSettings()}
 function settingsHTML(mobile){const gd=(typeof liveMH!=="undefined"&&liveMH.globalDefault)?liveMH.globalDefault:null;
  const gdText=LIVE?(gd&&gd.model?esc(gd.model.display)+" · "+esc(gd.model.sourceLabel||""):"尚未设置全局默认模型"):"原型模式未连接后端，无全局默认模型数据";
  const sw=(k,label,sub)=>`<div class="set-row"><div class="tx"><b>${label}</b><small>${sub}</small></div><input type="checkbox" ${uiSet[k]?"checked":""} onchange="setNotify('${k}',this.checked)" aria-label="${label}" style="width:22px;height:22px"></div>`;
- const tabs=[["general","通用"],["bot","Bot 默认"],["perm","权限"],["vault","保险库"]].map(t=>`<button class="set-tab ${setTab===t[0]?"on":""}" data-set-tab="${t[0]}" onclick="setSetTab('${t[0]}')" aria-pressed="${setTab===t[0]}">${t[1]}</button>`).join("");
+ const tabs=[["general","通用"],["bot","Bot"],["perm","权限"],["vault","保险库"]].map(t=>`<button class="set-tab ${setTab===t[0]?"on":""}" data-set-tab="${t[0]}" onclick="setSetTab('${t[0]}')" aria-pressed="${setTab===t[0]}">${t[1]}</button>`).join("");
  let body="";
  if(setTab==="general")body=`
  <div class="card"><div class="k">外观</div>
@@ -960,9 +967,15 @@ function settingsHTML(mobile){const gd=(typeof liveMH!=="undefined"&&liveMH.glob
  ${sw("hwAccel","使用硬件加速","关闭后网页版停用动画；桌面版控制 GPU 加速")}</div>
  <div class="card"><div class="k">通知</div>${sw("notifyDone","任务完成通知","员工完成任务时提醒")}${sw("notifyBlocked","受阻通知","员工受阻或等待输入时提醒")}${sw("notifyApproval","审批通知","有待审批操作时提醒")}${sw("notifyBudget","预算提醒","超阈值软提醒，不中断任务")}<p class="sub" style="margin-top:var(--sp-2)">偏好保存在本机；员工级通知过滤在高级设置，系统推送通道未接通时以工作台内提醒为准。</p></div>
  <div class="card"><div class="k">数据备份</div><div class="set-row"><div class="tx"><b>导出本机备份</b><small>${LIVE?"后端数据备份接口未接通；此处只导出本机设置与员工清单":"导出设置、员工与空间清单 JSON"}</small></div><button class="chip" onclick="exportBackup()">导出 JSON</button></div></div>`;
- else if(setTab==="bot")body=`
+ else if(setTab==="bot"){const im=importedMemoryInfo(),snap=computerSnapshot();body=`
+ <div class="card"><div class="k">个性化</div>
+ <div class="set-row"><div class="tx"><b>时区</b><small>Bot 安排任务与提醒按此时区</small></div><select class="set-sel" aria-label="时区" onchange="setUi('timezone',this.value)"><option value="auto" ${uiSet.timezone==="auto"?"selected":""}>自动检测（${detectedTZ()}）</option>${["America/Tijuana","America/Los_Angeles","Asia/Shanghai","Asia/Hong_Kong","Asia/Singapore","Europe/London","UTC"].map(z=>`<option value="${z}" ${uiSet.timezone===z?"selected":""}>${z}</option>`).join("")}</select></div>
+ <div class="set-row"><div class="tx"><b>从其他 AI 助手导入记忆</b><small>${im?("已导入 "+im.count+" 条 · "+esc(im.source)):"支持 JSON / 文本文件，本机保存"}</small></div><label class="chip" style="cursor:pointer">导入<input type="file" accept=".json,.txt,.md" style="display:none" onchange="importMemoryFile(this)"></label></div></div>
  <div class="card"><div class="k">模型默认</div><div class="set-row"><div class="tx"><b>${gdText}</b><small>新员工未单独选模型时继承全局默认；员工级主/备用模型在高级设置里改</small></div><button class="chip" onclick="${mobile?"phShow('models')":"show('models')"}">去连接模型</button></div></div>
- <div class="card"><div class="k">新员工默认</div><div class="set-row"><div class="tx"><b>Skills 全部可用 · 安全默认权限</b><small>创建时可在高级设置逐项关闭；预算只做软提醒，不中断任务</small></div></div><p class="sub" style="margin-top:var(--sp-2)">部门默认直接在当前空间，协作默认只限同空间员工。</p></div>`;
+ <div class="card"><div class="k">新员工默认</div><div class="set-row"><div class="tx"><b>Skills 全部可用 · 安全默认权限</b><small>创建时可在高级设置逐项关闭；预算只做软提醒，不中断任务</small></div></div><p class="sub" style="margin-top:var(--sp-2)">部门默认直接在当前空间，协作默认只限同空间员工。</p></div>
+ <div class="card"><div class="k">本机电脑</div>
+ <div class="set-row"><div class="tx"><b>更新电脑</b><small>为你的所有 Bot 更新软件并保存快照。你的文件、登录信息和应用都会保留。${snap?("最近快照 "+snap.at.slice(0,16).replace("T"," ")):""}</small></div><button class="chip" onclick="updateLocalComputer()">更新</button></div>
+ <div class="set-row"><div class="tx"><b>重置电脑</b><small>恢复到你最近的快照。最近的更改可能会丢失。</small></div><button class="chip" style="background:#d33;color:#fff;border-color:#d33" onclick="resetLocalComputer()">重置</button></div></div>`}
  else if(setTab==="perm")body=`
  <div class="card"><div class="k">权限总览</div><div class="set-row"><div class="tx"><b>${state.employees.length} 位员工 · ${state.companies.length} 个空间</b><small>付款、购买、合同、支出、API Key 始终保留 Hughes 确认，全部开放不能绕过</small></div></div><p class="sub" style="margin-top:var(--sp-2)">每位员工的权限与审批在员工详情高级设置里逐项管理；权限（能做什么）与审批（做之前要不要等批准）分开设置。</p></div>`;
  else body=vaultHTML(mobile);
