@@ -1,6 +1,6 @@
 # JARVIS 2.0 · 35页迁移核销表（pages35 推进轮）
 
-- 日期：2026-12-16；基线 integration/jarvis-2.0 `aece2f44`（含 pages35 合并 6355cdd5）；分支 `feature/pages35b`（worktree `~/workspace/recovery/YHD-pages35b`，未合并）。
+- 日期：2026-12-16；基线 integration/jarvis-2.0 `012ab4e3`（含 pages35b 合并 34477cdf、mascot13、cross-device2）；分支 `feature/pages35c`（worktree `~/workspace/recovery/YHD-pages35c`，未合并）。
 - 依据：MASTER-INDEX、V1-TO-V2-MIGRATION-MATRIX、programme/04-原有页面逐页核销（35 routes / 39 page files）。
 - 2.0 新家实盘：`ui2-workbench/index.html` 9 views（chat/org/space/usage/settings/skills/tools/apps/models，桌面+手机双渲染）+ `adapter.js` 单接缝（页面零后端路径）。旧 35 页仍在 `console-src/`，本轮未删任何旧入口代码、未删任何 API（196 候选 API 只观察）。
 - 状态口径：**已有**=核心操作在 2.0 可用（残余操作列「待补」）；**待接**=无入口或仅本地/部分数据，核心操作未通；**入口已移除保留后端**=零账号定版冲突，2.0 不设入口，后端/API/数据保留待 Hughes 裁定。
@@ -9,10 +9,10 @@
 
 | 状态 | 数 | 路由 |
 |---|---|---|
-| 已有（核心已迁） | 22 | workbench, approvals, routines*, usage, verification*, inbox*, settings, governance*, Butler, Computers, ModelManager, MyEmployees, Notifications*, Office, Reminders*, TasksAudit, CapabilityCenter**, Memory**, Knowledge**, Files**, About**, SystemDiagnostics**（*pages35 补接，**pages35b 补接） |
-| 待接 | 10 | connections, ops, Allowlist, Backup, SharedThreads, Support, MyData, Operations, Overview, SelfModReview |
+| 已有（核心已迁） | 32 | workbench, approvals, routines*, usage, verification*, inbox*, settings, governance*, Butler, Computers, ModelManager, MyEmployees, Notifications*, Office, Reminders*, TasksAudit, CapabilityCenter**, Memory**, Knowledge**, Files**, About**, SystemDiagnostics**, connections***, ops***, Allowlist***, Backup***, SharedThreads***, Support***, MyData***, Operations***, Overview***, SelfModReview***（*pages35，**pages35b，***pages35c 补接） |
+| 待接 | 0 | （35 路由中无待接；残余操作见逐页「待补」列） |
 | 入口已移除保留后端 | 3 | Members, MembersPermissions, MyAccountSecurity |
-| 合计 | 35 | 22+10+3=35，与 registry.ts 实测 35 条、pages/*.tsx 39 文件（35 路由文件+4 非路由）对账一致 |
+| 合计 | 35 | 32+0+3=35，与 registry.ts 实测 35 条、pages/*.tsx 39 文件（35 路由文件+4 非路由）对账一致 |
 
 ## 逐页核销（35 路由）
 
@@ -25,12 +25,12 @@
 | 5 | verification 验证交付 | 设置小卡（run_id 查看）+adapter | 已有* | 本轮 checklist/check 接 /v1/verification/*；小卡按 run_id 显示通过/待确认/失败数 | 逐条打勾 UI（adapter checkVerificationItem 已备）、任务详情内嵌段 |
 | 6 | inbox 收件箱 | 设置小卡（未读汇总）+adapter | 已有* | 本轮 list/summary/markRead 接 /v1/inbox/*，与通知合并 | 消息列表 UI、channel/source 筛选、分页、sync/gmail 入口 |
 | 7 | settings 设置 | settings view（通用/Bot/权限/保险库四 tab） | 已有 | 主题/语言/通知偏好本机、审计日志真读、数据导出本机 JSON | system/settings、a2a/settings、voice/wake、network/research 开关、upgrade check、lan/remote-access 状态、idle-lock |
-| 8 | connections 连接中心 | apps view | 待接 | connection-center 列表状态真读、MCP 连接器创建真写 | oauth/start、revoke、visible-bots、notion/wordpress/slack token 表单、详情 |
-| 9 | ops 操作台 | chat 右栏（观察/接管/回放） | 待接 | ops observe/takeover/release/replay、tasks 取消 | ops/layer0 四数字、fleet、inbox、daily-summary、ledger drilldown/export、lock/unlock、每助手 budget |
+| 8 | connections 连接中心 | apps view + 设置小卡（服务真列表）+adapter 全套 | 已有*** | pages35c detail/oauth-start/revoke/visible-bots/wordpress/notion/slack connect 接 /v1/connection-center*；列表+MCP 已有 | token 表单 UI、OAuth 跳转回跳 UI、详情 UI |
+| 9 | ops 操作台 | chat 右栏 + 设置小卡（四数字）+adapter 全套 | 已有*** | pages35c layer0/fleet/inbox/unit-cost/routing/balance-alerts/ledger-drilldown/daily-summary/token-efficiency/lock/unlock/control/employees budget 接 /v1/ops*；观察/接管/回放已有 | ledger export 下载面（CSV/JSON 文件）、锁密码表单 UI、预算编辑 UI |
 | 10 | governance 治理面 | 设置小卡（状态查看）+adapter 全套 | 已有* | 本轮 status/pause/resume/emergency-stop/clear/claims/tool-whitelist grant/revoke 接 /v1/governance/*（后端 owner 门） | 急停/暂停确认流程 UI（小卡故意不触发）、工具名单编辑 UI、认领列表 UI |
 | 11 | About 关于与隐私 | 设置小卡（版本查看）+adapter | 已有** | pages35b aboutInfo/networkEgress 接 /v1/about、/v1/network/egress | 许可证全文点开 UI、出站清单人话段 UI |
-| 12 | Allowlist 主机命令白名单 | 无入口 | 待接 | 无 | /v1/owner/host-command/allowlist GET/POST/rollback + 确认勾选 UI（owner 专属） |
-| 13 | Backup 备份与恢复 | settings 数据段（仅本机导出） | 待接 | 本机 JSON 导出，明示后端备份未接通 | a2a/backup status/list/run-now/restore-latest、accounts/backup/export 迁移包（Bundle 口径） |
+| 12 | Allowlist 主机命令白名单 | 设置小卡（允许项真列表）+adapter 全套 | 已有*** | pages35c list/versions/add/replace/delete/rollback 接 /v1/owner/host-command/allowlist*（owner 门+confirm 后端校验） | 新增/回滚确认勾选表单 UI |
+| 13 | Backup 备份与恢复 | 设置小卡（后端备份真状态）+adapter 全套 | 已有*** | pages35c status/list/run-now/restore-latest/accounts backup export 接 /v1/a2a/backup*、/v1/accounts/backup/export；本机 JSON 导出保留 | 立即备份/恢复确认 UI、迁移包口令表单 UI（Bundle 口径） |
 | 14 | Butler 管家 | chat 首页（消页合并） | 已有 | 员工/待审批在 chat 可见 | goals/projects 概览卡（/v1/goals、/v1/projects） |
 | 15 | CapabilityCenter 能力中心 | 设置小卡（技能真列表）+adapter 全套 | 已有** | pages35b listSkills/library/bindings/setSkillEnabled/bind/unbind/audit/listPlugins 接 /v1/skills*、/v1/plugins；小卡真列表（不再只靠本地目录） | 启停风险确认表单 UI、import/install 表单、rating/test、技能详情 UI |
 | 16 | Files 文件 | 设置小卡（根目录真列表）+adapter | 已有** | pages35b listFiles/searchFiles/searchAllFiles 接 /v1/files*；上传已有 | 目录浏览/面包屑 UI、搜索结果 UI、重命名/删除确认 UI |
@@ -38,19 +38,19 @@
 | 18 | Knowledge 知识中心 | 设置小卡（状态+文档真列表）+adapter | 已有** | pages35b status/documents/search/delete/enterprise status/documents/expiring 接 /v1/knowledge* | 上传/异步任务 UI、检索结果 UI、reindex、分类管理 UI |
 | 19 | Members 成员 | 无入口（零账号定版） | 入口已移除保留后端 | 2.0 无账号/注册/登录墙；员工走 workbench bots | 后端 /v1/accounts、roles 保留；是否保留团队成员管理待 Hughes 裁定，不原样搬入 |
 | 20 | MembersPermissions 成员与权限 | 员工级权限中心（替代面） | 入口已移除保留后端 | per-employee permission-profile/grant-all/revoke-all 已有 | 旧 accounts/{principal}/permissions 保留；账号成员权限页不设入口，待裁定 |
-| 21 | SharedThreads 共享话题 | 无入口 | 待接 | 无 | threads/shared 列表/详情/新建、threads/{id}/message、handoff |
-| 22 | Support 反馈与支持 | 无入口 | 待接 | 无（本机反馈亦未见） | support/feedback、tickets 列表/close；与 E6 本机反馈合并口径 |
+| 21 | SharedThreads 共享话题 | 设置小卡（话题真列表）+adapter 全套 | 已有*** | pages35c list/detail/create/message/handoff 接 /v1/threads/shared*、/v1/threads/{id}/* | 话题详情/发言/交接 UI |
+| 22 | Support 反馈与支持 | 设置小卡（工单真列表）+adapter 全套 | 已有*** | pages35c feedback/tickets create/list/detail/status/close 接 /v1/support* | 反馈表单 UI；与 E6 本机反馈合并口径 |
 | 23 | Memory 记忆 | 设置小卡（条目真列表）+adapter 全套 | 已有** | pages35b entries/search/layers/decisions/export/delete 接 /v1/memory* | 搜索/遗忘确认 UI、导出下载 UI、bots/{id}/memory 列表 UI |
 | 24 | ModelManager 模型管理 | models view（Model Hub） | 已有 | providers CRUD/key/test/discover、models、global-default、员工 binding/resolve、订阅 OAuth | 旧 models/presets/local/auto-pick 试算口径与 Model Hub 对齐核销 |
 | 25 | MyAccountSecurity 我的账号与安全 | 无入口（零账号定版） | 入口已移除保留后端 | 无密码/TOTP/退出登录面 | 后端 accounts password/totp、auth logout 保留；离席锁/Vault 另行裁定 |
-| 26 | MyData 我的数据 | settings 数据段（仅本机删除） | 待接 | 本机数据删除/导出 | accounts/export/all、chat/export、a3m/me/export、delete-my-data 预览+确认两段（高危）、usage-policy |
+| 26 | MyData 我的数据 | 设置小卡（用量规则真查看）+adapter | 已有*** | pages35c a3m/me/export、usage-policy、chat/export、delete-my-data 预览(dry_run)+确认两段接既有路由；本机删除/导出保留 | accounts/export/all ZIP 下载面、删除两段确认 UI（高危） |
 | 27 | MyEmployees 我的员工 | 左联系人栏+org（消页合并） | 已有 | 一句话创建/归档/恢复/删除、吉祥物家族头像 | employees/capabilities 能力倾倒口径核销 |
 | 28 | Notifications 通知中心 | 设置小卡+adapter（与 inbox 合并） | 已有* | 本轮 list/ack/ack-all/delete 接 /v1/a2a/notifications*；通知偏好本机开关已有 | 通知列表 UI、免打扰/声音/浏览器通知、导出记录 |
 | 29 | Office 办公室 | org view（消页合并） | 已有 | 真实员工数据组织图、点员工进聊天 | team/members/tasks、policy/approvals/pending 概览口径 |
-| 30 | Operations 运行概况 | 无入口 | 待接 | 无 | dashboard/summary/analytics、metrics、alerts/rules、ready；与 Overview/ops 合并统一口径 |
-| 31 | Overview 总览 | usage/org 分散数字 | 待接 | 员工数/用量卡 | dashboard/activity/roster、production/preflight、首页概览卡统一 |
+| 30 | Operations 运行概况 | 设置小卡（汇总+告警真数据）+adapter | 已有*** | pages35c dashboard summary/analytics、metrics、alerts、alerts/rules、ready 接既有路由 | 指标图表 UI；与 Overview/ops 合并统一口径 |
+| 31 | Overview 总览 | 设置小卡（名册真数据）+adapter | 已有*** | pages35c dashboard activity/roster、policy/approvals/pending、production/preflight 接既有路由 | 首页概览卡统一 UI |
 | 32 | Reminders 提醒 | 设置小卡（查看）+adapter 全套 | 已有* | 本轮 list/pending/create/update/delete 接 /v1/reminders*；设置页真列表 | 新建表单 UI（标题+时间/自然语言）、deliveries ack/close、时区换算显示 |
-| 33 | SelfModReview 自改审查 | 无入口 | 待接 | 无 | selfmod/proposals 列表/diff；批准/拒绝端点先确认后端再补 |
+| 33 | SelfModReview 自改审查 | 设置小卡（提案真列表）+adapter 全套 | 已有*** | pages35c proposals list/detail + confirm-test/run-on-copy/confirm-promote/finalize/rollback 接 /v1/selfmod*（批准链后端已确认存在） | diff 查看 UI、批准/回滚确认 UI |
 | 34 | SystemDiagnostics 系统状态 | 设置小卡（宿主健康真测量）+adapter | 已有** | pages35b systemHealth/identitySummary/principals/permissions 接 /v1/system/health、/v1/identity*；审计日志已有 | 身份清单 UI、死亡报告、HealthBar 常驻条 |
 | 35 | TasksAudit 活动日志 | chat 任务台账+settings 审计 | 已有 | tasks 列表/详情/取消、audit/events | tasks/{id}/retry、batch、导出 CSV/JSON、日历/筛选、audit/summary |
 
@@ -70,7 +70,7 @@
 | GlobalSearch | 待接 | 搜索框在位；files/search、memory/search、sessions/search、bots?q= 聚合待核销 |
 | MobileNav | 已有 | 手机独立布局/底栏按 2.0 视图重排 |
 | LiveComputer | 已有 | 右栏电脑面板 observe/screen |
-| SharedThread | 待接 | 随 SharedThreads 页 |
+| SharedThread | 已有***（adapter） | pages35c 共享话题 adapter 全套已接；组件级详情/发言 UI 待补 |
 | BotModelPicker | 已有 | 员工模型绑定进 Model Hub |
 | HealthBar | 待接 | system/health 主机健康条 |
 | UsageFigure | 已有 | usage summary 数字 |
@@ -90,8 +90,15 @@
 - index.html 设置通用 tab 新增第二小卡「能力 · 记忆 · 知识 · 文件 · 关于 · 系统状态」：六项真后端只读查看，原型明示未连接、失败明示；启停/绑定/遗忘/删除/导出只接 adapter，不在小卡冒充表单/确认完成。
 - 计数更新：已有 22 / 待接 10 / 入口已移除保留后端 3 = 35。
 
-## 下一轮优先序（待接 10 中）
+## pages35c 补接证据
 
-1. Connections oauth/revoke/visible-bots + Backup 后端迁移包。
-2. SharedThreads、Allowlist 安全段。
-3. Operations/Overview/Ops 三页指标合并、MyData 高危删除两段、Support/SelfModReview。
+- adapter 新增 68 个导出（连接 7 / 操作台 17 / 白名单 6 / 备份 5 / 共享话题 5 / 支持 6 / 我的数据 5 / 运行概况 6 / 总览 4 / 自改审查 7），全部走既有后端路由（connection_center/ops_console/host_command_allowlist/a2a backup/shared_threads/support_api/data_portability+account_erasure/dashboard+observability+health/roster/selfmod 源码实查），零后端改动、零 API 删除、旧入口保留。
+- index.html 设置通用 tab 新增第三小卡「连接 · 操作台 · 白名单 · 备份 · 共享话题 · 支持 · 我的数据 · 运行概况 · 总览 · 自改审查」：十项真后端只读查看，原型明示未连接、失败明示；撤销/恢复/删除/批准/白名单写入只接 adapter，不在小卡冒充表单/确认完成。页面零 /v1/ 路径（grep=0）。
+- 诚实未接通：ZIP/CSV 下载面（accounts/export/all、ops/ledger/export，adapter request 只解析 JSON）未硬接；各页表单/确认/diff/图表 UI 未做（adapter 已备）；未连真实后端实跑（mock fetch 契约测试），真机/真后端联调待合并后。
+- 计数更新：已有 32 / 待接 0 / 入口已移除保留后端 3 = 35。35 路由补接完成，余 3 页为零账号定版冲突、待 Hughes 裁定。
+
+## 下一轮优先序
+
+1. 下载面（export/all ZIP、ledger export）+ 各页表单/确认 UI（删除两段、迁移包口令、白名单确认、自改 diff/批准）。
+2. 非路由 4 文件（E6Settings/VaultSection/TimezoneForm）与全局组件（GlobalSearch/HealthBar/DesktopDownloadLink）核销。
+3. 入口已移除 3 页（Members/MembersPermissions/MyAccountSecurity）待 Hughes 裁定，不原样搬入。

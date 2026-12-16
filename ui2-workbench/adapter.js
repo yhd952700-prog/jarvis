@@ -1522,6 +1522,204 @@
   function identityPrincipals() { return request("/v1/identity/principals"); }
   function identityPermissions() { return request("/v1/identity/permissions"); }
 
+  /* ===== pages35c 核销补接：余10页 =====
+     connections/ops/Allowlist/Backup/SharedThreads/Support/MyData/
+     Operations/Overview/SelfModReview。后端均为既有 /v1 路由
+     （connection_center/ops_console/host_command_allowlist/a2a backup/
+     shared_threads/support_api/data_portability+account_erasure/
+     dashboard+observability+health/roster/selfmod），零后端改动、
+     零 API 删除、旧入口保留。高危类（撤销连接、恢复备份、删除我的
+     数据、自改批准/回滚、白名单写入）只透传后端门（confirm/owner），
+     页面小卡只做只读查看，不冒充表单/确认流程完成。ZIP/CSV 下载面
+     （accounts/export/all、ops/ledger/export）request 只解析 JSON，
+     本轮不硬接，留待下载面。 */
+  /* 连接中心（旧 connections：详情/OAuth/撤销/可见员工/token 连接；
+     列表 loadConnections、MCP createMcpServer 已有） */
+  function connectionDetail(serviceId) {
+    return request("/v1/connection-center/" + enc(needId(serviceId, "服务 ID")));
+  }
+  function startConnectionOAuth(serviceId, redirectUri, scopes) {
+    return request("/v1/connection-center/" + enc(needId(serviceId, "服务 ID")) + "/oauth/start",
+      { method: "POST", body: { redirect_uri: needId(redirectUri, "回调地址"), scopes: scopes || null } });
+  }
+  function revokeConnection(serviceId) {
+    return request("/v1/connection-center/" + enc(needId(serviceId, "服务 ID")) + "/revoke",
+      { method: "POST", body: {} });
+  }
+  function setConnectionVisibleBots(serviceId, visibleBots) {
+    return request("/v1/connection-center/" + enc(needId(serviceId, "服务 ID")) + "/visible-bots",
+      { method: "PUT", body: { visible_bots: Array.isArray(visibleBots) ? visibleBots : [] } });
+  }
+  function connectWordpress(body) {
+    return request("/v1/connection-center/wordpress/connect", { method: "POST", body: body || {} });
+  }
+  function connectNotion(body) {
+    return request("/v1/connection-center/notion/connect", { method: "POST", body: body || {} });
+  }
+  function connectSlack(body) {
+    return request("/v1/connection-center/slack/connect", { method: "POST", body: body || {} });
+  }
+  /* 操作台（旧 ops：四数字/舰队/收件箱/单位成本/路由/余额告警/账本/
+     日报/token 效率/锁/控制/每助手预算；观察/接管/释放/回放已有） */
+  function opsLayer0() { return request("/v1/ops/layer0"); }
+  function opsFleet() { return request("/v1/ops/fleet"); }
+  function opsInbox() { return request("/v1/ops/inbox"); }
+  function opsUnitCost() { return request("/v1/ops/unit-cost"); }
+  function opsRouting() { return request("/v1/ops/routing"); }
+  function opsBalanceAlerts() { return request("/v1/ops/balance-alerts"); }
+  function setOpsBalanceAlert(provider, body) {
+    return request("/v1/ops/balance-alerts/" + enc(needId(provider, "供应商")),
+      { method: "PUT", body: body || {} });
+  }
+  function opsLedgerDrilldown(opts) {
+    opts = opts || {};
+    return request("/v1/ops/ledger/drilldown" + qsOf([["bot", opts.bot], ["task", opts.task],
+      ["model", opts.model], ["key_id", opts.keyId], ["since", opts.since], ["until", opts.until]]));
+  }
+  function opsDailySummary() { return request("/v1/ops/daily-summary"); }
+  function opsTokenWeekly() { return request("/v1/ops/token-efficiency/weekly"); }
+  function opsTokenRanking() { return request("/v1/ops/token-efficiency/ranking"); }
+  function opsLockStatus() { return request("/v1/ops/lock/status"); }
+  function opsLock(body) {
+    return request("/v1/ops/lock", { method: "POST", body: body || {} });
+  }
+  function opsUnlock(body) {
+    return request("/v1/ops/unlock", { method: "POST", body: body || {} });
+  }
+  function opsControl(botId, action, amount) {
+    return request("/v1/ops/control/" + enc(needId(botId, "员工 ID")),
+      { method: "POST", body: { action: needId(action, "控制动作"), amount: amount == null ? null : amount } });
+  }
+  function employeeBudget(name) {
+    return request("/v1/employees/" + enc(needId(name, "员工名")) + "/budget");
+  }
+  function setEmployeeBudget(name, body) {
+    return request("/v1/employees/" + enc(needId(name, "员工名")) + "/budget",
+      { method: "PUT", body: body || {} });
+  }
+  /* 主机命令白名单（旧 Allowlist，owner 专属；写入须 confirm 由后端门校验） */
+  function hostAllowlist() { return request("/v1/owner/host-command/allowlist"); }
+  function hostAllowlistVersions() { return request("/v1/owner/host-command/allowlist/versions"); }
+  function addHostAllowlist(body) {
+    return request("/v1/owner/host-command/allowlist", { method: "POST", body: body || {} });
+  }
+  function replaceHostAllowlist(body) {
+    return request("/v1/owner/host-command/allowlist", { method: "PUT", body: body || {} });
+  }
+  function deleteHostAllowlist(capabilityId, body) {
+    return request("/v1/owner/host-command/allowlist/" + enc(needId(capabilityId, "条目 ID")),
+      { method: "DELETE", body: body || {} });
+  }
+  function rollbackHostAllowlist(version, confirm) {
+    return request("/v1/owner/host-command/allowlist/rollback",
+      { method: "POST", body: { version: needId(version, "旧版本"), confirm: !!confirm } });
+  }
+  /* 备份与恢复（旧 Backup：状态/列表/立即备份/恢复最近/迁移包导出；
+     口令只透传后端，不在本文件保存） */
+  function backupStatus() { return request("/v1/a2a/backup/status"); }
+  function backupList() { return request("/v1/a2a/backup/list"); }
+  function backupRunNow() {
+    return request("/v1/a2a/backup/run-now", { method: "POST", body: {} });
+  }
+  function backupRestoreLatest() {
+    return request("/v1/a2a/backup/restore-latest", { method: "POST", body: {} });
+  }
+  function backupExportBundle(passphrase, scope) {
+    return request("/v1/accounts/backup/export",
+      { method: "POST", body: { scope: scope || "all", passphrase: needId(passphrase, "迁移包口令") } });
+  }
+  /* 共享话题（旧 SharedThreads：列表/详情/新建/发言/交接） */
+  function listSharedThreads() { return request("/v1/threads/shared"); }
+  function getSharedThread(threadId) {
+    return request("/v1/threads/shared/" + enc(needId(threadId, "话题 ID")));
+  }
+  function createSharedThread(title, botNames) {
+    return request("/v1/threads/shared",
+      { method: "POST", body: { title: String(title || ""), bot_names: Array.isArray(botNames) ? botNames : [] } });
+  }
+  function sendSharedThreadMessage(threadId, botName, text) {
+    return request("/v1/threads/" + enc(needId(threadId, "话题 ID")) + "/message",
+      { method: "POST", body: { bot_name: needId(botName, "发言员工"), text: needId(text, "发言内容") } });
+  }
+  function handoffSharedThread(threadId, toBot) {
+    return request("/v1/threads/" + enc(needId(threadId, "话题 ID")) + "/handoff",
+      { method: "POST", body: { to_bot: needId(toBot, "交接给谁") } });
+  }
+  /* 反馈与支持（旧 Support：反馈/工单列表/详情/状态/关闭） */
+  function submitFeedback(subject, body, category) {
+    return request("/v1/support/feedback",
+      { method: "POST", body: { subject: needId(subject, "主题"), body: needId(body, "内容"), category: category || "feedback" } });
+  }
+  function createSupportTicket(body) {
+    return request("/v1/support/tickets", { method: "POST", body: body || {} });
+  }
+  function listSupportTickets() { return request("/v1/support/tickets"); }
+  function getSupportTicket(ticketId) {
+    return request("/v1/support/tickets/" + enc(needId(ticketId, "工单 ID")));
+  }
+  function setSupportTicketStatus(ticketId, status) {
+    return request("/v1/support/tickets/" + enc(needId(ticketId, "工单 ID")) + "/status",
+      { method: "PATCH", body: { status: needId(status, "工单状态") } });
+  }
+  function closeSupportTicket(ticketId) {
+    return request("/v1/support/tickets/" + enc(needId(ticketId, "工单 ID")) + "/close",
+      { method: "POST", body: {} });
+  }
+  /* 我的数据（旧 MyData：导出面/用量规则/聊天导出/删除两段；
+     删除预览 dry_run 与确认分开，确认只透传后端门，小卡不触发） */
+  function myDataExport() { return request("/v1/a3m/me/export"); }
+  function myUsagePolicy() { return request("/v1/a3m/me/usage-policy"); }
+  function exportChat(sessionId, format) {
+    return request("/v1/chat/export",
+      { method: "POST", body: { session_id: sessionId || undefined, format: format || "json" } });
+  }
+  function deleteMyDataPreview() {
+    return request("/v1/accounts/delete-my-data",
+      { method: "POST", body: { confirm: true, dry_run: true } });
+  }
+  function deleteMyDataConfirm() {
+    return request("/v1/accounts/delete-my-data",
+      { method: "POST", body: { confirm: true, dry_run: false } });
+  }
+  /* 运行概况（旧 Operations：汇总/分析/指标/告警/规则/就绪） */
+  function dashboardSummary() { return request("/v1/dashboard/summary"); }
+  function dashboardAnalytics() { return request("/v1/dashboard/analytics"); }
+  function systemMetrics() { return request("/v1/metrics"); }
+  function listAlerts() { return request("/v1/alerts"); }
+  function alertRules() { return request("/v1/alerts/rules"); }
+  function readyCheck() { return request("/v1/ready"); }
+  /* 总览（旧 Overview：动态/名册/待审批/生产预检；汇总共用 dashboardSummary） */
+  function dashboardActivity() { return request("/v1/dashboard/activity"); }
+  function dashboardRoster() { return request("/v1/dashboard/roster"); }
+  function pendingPolicyApprovals() { return request("/v1/policy/approvals/pending"); }
+  function productionPreflight() { return request("/v1/production/preflight"); }
+  /* 自改审查（旧 SelfModReview：提案列表/详情 + 后端确认链；
+     批准类只透传后端门，小卡不触发） */
+  function listSelfModProposals() { return request("/v1/selfmod/proposals"); }
+  function getSelfModProposal(proposalId) {
+    return request("/v1/selfmod/proposals/" + enc(needId(proposalId, "提案 ID")));
+  }
+  function selfModConfirmTest(proposalId, body) {
+    return request("/v1/selfmod/proposals/" + enc(needId(proposalId, "提案 ID")) + "/confirm-test",
+      { method: "POST", body: body || {} });
+  }
+  function selfModRunOnCopy(proposalId, body) {
+    return request("/v1/selfmod/proposals/" + enc(needId(proposalId, "提案 ID")) + "/run-on-copy",
+      { method: "POST", body: body || {} });
+  }
+  function selfModConfirmPromote(proposalId, body) {
+    return request("/v1/selfmod/proposals/" + enc(needId(proposalId, "提案 ID")) + "/confirm-promote",
+      { method: "POST", body: body || {} });
+  }
+  function selfModFinalize(proposalId, body) {
+    return request("/v1/selfmod/proposals/" + enc(needId(proposalId, "提案 ID")) + "/finalize",
+      { method: "POST", body: body || {} });
+  }
+  function selfModRollback(proposalId, body) {
+    return request("/v1/selfmod/proposals/" + enc(needId(proposalId, "提案 ID")) + "/rollback",
+      { method: "POST", body: body || {} });
+  }
+
   window.JarvisAdapter = {
     live: live,
     apiBase: apiBase,
@@ -1650,6 +1848,48 @@
     listFiles: listFiles, searchFiles: searchFiles, searchAllFiles: searchAllFiles,
     aboutInfo: aboutInfo, networkEgress: networkEgress,
     systemHealth: systemHealth, identitySummary: identitySummary,
-    identityPrincipals: identityPrincipals, identityPermissions: identityPermissions
+    identityPrincipals: identityPrincipals, identityPermissions: identityPermissions,
+    connectionDetail: connectionDetail, startConnectionOAuth: startConnectionOAuth,
+    revokeConnection: revokeConnection,
+    setConnectionVisibleBots: setConnectionVisibleBots,
+    connectWordpress: connectWordpress, connectNotion: connectNotion,
+    connectSlack: connectSlack,
+    opsLayer0: opsLayer0, opsFleet: opsFleet, opsInbox: opsInbox,
+    opsUnitCost: opsUnitCost, opsRouting: opsRouting,
+    opsBalanceAlerts: opsBalanceAlerts, setOpsBalanceAlert: setOpsBalanceAlert,
+    opsLedgerDrilldown: opsLedgerDrilldown, opsDailySummary: opsDailySummary,
+    opsTokenWeekly: opsTokenWeekly, opsTokenRanking: opsTokenRanking,
+    opsLockStatus: opsLockStatus, opsLock: opsLock, opsUnlock: opsUnlock,
+    opsControl: opsControl, employeeBudget: employeeBudget,
+    setEmployeeBudget: setEmployeeBudget,
+    hostAllowlist: hostAllowlist, hostAllowlistVersions: hostAllowlistVersions,
+    addHostAllowlist: addHostAllowlist, replaceHostAllowlist: replaceHostAllowlist,
+    deleteHostAllowlist: deleteHostAllowlist,
+    rollbackHostAllowlist: rollbackHostAllowlist,
+    backupStatus: backupStatus, backupList: backupList,
+    backupRunNow: backupRunNow, backupRestoreLatest: backupRestoreLatest,
+    backupExportBundle: backupExportBundle,
+    listSharedThreads: listSharedThreads, getSharedThread: getSharedThread,
+    createSharedThread: createSharedThread,
+    sendSharedThreadMessage: sendSharedThreadMessage,
+    handoffSharedThread: handoffSharedThread,
+    submitFeedback: submitFeedback, createSupportTicket: createSupportTicket,
+    listSupportTickets: listSupportTickets, getSupportTicket: getSupportTicket,
+    setSupportTicketStatus: setSupportTicketStatus,
+    closeSupportTicket: closeSupportTicket,
+    myDataExport: myDataExport, myUsagePolicy: myUsagePolicy,
+    exportChat: exportChat, deleteMyDataPreview: deleteMyDataPreview,
+    deleteMyDataConfirm: deleteMyDataConfirm,
+    dashboardSummary: dashboardSummary, dashboardAnalytics: dashboardAnalytics,
+    systemMetrics: systemMetrics, listAlerts: listAlerts,
+    alertRules: alertRules, readyCheck: readyCheck,
+    dashboardActivity: dashboardActivity, dashboardRoster: dashboardRoster,
+    pendingPolicyApprovals: pendingPolicyApprovals,
+    productionPreflight: productionPreflight,
+    listSelfModProposals: listSelfModProposals,
+    getSelfModProposal: getSelfModProposal,
+    selfModConfirmTest: selfModConfirmTest, selfModRunOnCopy: selfModRunOnCopy,
+    selfModConfirmPromote: selfModConfirmPromote,
+    selfModFinalize: selfModFinalize, selfModRollback: selfModRollback
   };
 })();

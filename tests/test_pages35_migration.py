@@ -253,3 +253,197 @@ console.log(JSON.stringify({ calls, validation, validation2 }));
         assert item in calls, (item, calls)
     assert data["validation"] == "validation_error"
     assert data["validation2"] == "validation_error"
+
+
+# ===== pages35c：余10页 connections/ops/Allowlist/Backup/SharedThreads/
+# Support/MyData/Operations/Overview/SelfModReview =====
+NEW_EXPORTS_C = [
+    "connectionDetail", "startConnectionOAuth", "revokeConnection",
+    "setConnectionVisibleBots", "connectWordpress", "connectNotion",
+    "connectSlack",
+    "opsLayer0", "opsFleet", "opsInbox", "opsUnitCost", "opsRouting",
+    "opsBalanceAlerts", "setOpsBalanceAlert", "opsLedgerDrilldown",
+    "opsDailySummary", "opsTokenWeekly", "opsTokenRanking", "opsLockStatus",
+    "opsLock", "opsUnlock", "opsControl", "employeeBudget",
+    "setEmployeeBudget",
+    "hostAllowlist", "hostAllowlistVersions", "addHostAllowlist",
+    "replaceHostAllowlist", "deleteHostAllowlist", "rollbackHostAllowlist",
+    "backupStatus", "backupList", "backupRunNow", "backupRestoreLatest",
+    "backupExportBundle",
+    "listSharedThreads", "getSharedThread", "createSharedThread",
+    "sendSharedThreadMessage", "handoffSharedThread",
+    "submitFeedback", "createSupportTicket", "listSupportTickets",
+    "getSupportTicket", "setSupportTicketStatus", "closeSupportTicket",
+    "myDataExport", "myUsagePolicy", "exportChat", "deleteMyDataPreview",
+    "deleteMyDataConfirm",
+    "dashboardSummary", "dashboardAnalytics", "systemMetrics", "listAlerts",
+    "alertRules", "readyCheck",
+    "dashboardActivity", "dashboardRoster", "pendingPolicyApprovals",
+    "productionPreflight",
+    "listSelfModProposals", "getSelfModProposal", "selfModConfirmTest",
+    "selfModRunOnCopy", "selfModConfirmPromote", "selfModFinalize",
+    "selfModRollback",
+]
+
+
+def test_adapter_exports_pages35c_wiring():
+    assert len(NEW_EXPORTS_C) == 68
+    for name in NEW_EXPORTS_C:
+        assert f"function {name}(" in ADAPTER, name
+        assert f"{name}: {name}" in ADAPTER, name
+
+
+def test_index_pages35c_card_uses_adapter_only_no_backend_paths():
+    assert "p35cCardHTML" in INDEX and "p35cLoad" in INDEX
+    for label in ("连接中心", "操作台", "主机命令白名单", "备份与恢复",
+                  "共享话题", "反馈与支持", "我的数据", "运行概况",
+                  "总览", "自改审查"):
+        assert label in INDEX, label
+    # 单接缝纪律：页面零后端路径
+    assert "/v1/" not in INDEX
+
+
+def test_adapter_pages35c_calls_real_backend_paths_via_mock_fetch(tmp_path):
+    harness = tmp_path / "harness_c.mjs"
+    harness.write_text(
+        """
+import fs from "node:fs";
+const calls = [];
+globalThis.window = globalThis;
+globalThis.location = { search: "?live=1", origin: "http://127.0.0.1" };
+globalThis.fetch = async (url, opts={}) => {
+  calls.push([opts.method || "GET", String(url),
+              opts.body ? JSON.parse(opts.body) : null]);
+  const body = String(url).includes("local-session")
+    ? { access_token: "test-token", principal: "owner" } : {};
+  return { ok: true, status: 200, text: async () => JSON.stringify(body) };
+};
+eval(fs.readFileSync(process.argv[2], "utf8"));
+const A = globalThis.JarvisAdapter;
+await A.connectionDetail("notion x");
+await A.startConnectionOAuth("notion", "http://127.0.0.1/cb", ["read"]);
+await A.revokeConnection("notion");
+await A.setConnectionVisibleBots("notion", ["b1"]);
+await A.connectWordpress({ site_url: "https://example.com" });
+await A.connectNotion({ token: "x" });
+await A.connectSlack({ token: "x" });
+await A.opsLayer0(); await A.opsFleet(); await A.opsInbox();
+await A.opsUnitCost(); await A.opsRouting(); await A.opsBalanceAlerts();
+await A.setOpsBalanceAlert("open ai", { alert_ratio: 0.8 });
+await A.opsLedgerDrilldown({ bot: "Mia", since: "2026-12-01" });
+await A.opsDailySummary(); await A.opsTokenWeekly();
+await A.opsTokenRanking(); await A.opsLockStatus();
+await A.opsLock({}); await A.opsUnlock({});
+await A.opsControl("bot 1", "pause");
+await A.employeeBudget("Mia");
+await A.setEmployeeBudget("Mia", { monthly_cap: 10 });
+await A.hostAllowlist(); await A.hostAllowlistVersions();
+await A.addHostAllowlist({ capability_id: "git-status", program: "git", confirm: true });
+await A.replaceHostAllowlist({ entries: [], confirm: true });
+await A.deleteHostAllowlist("git-status", { confirm: true });
+await A.rollbackHostAllowlist("v1.json", true);
+await A.backupStatus(); await A.backupList();
+await A.backupRunNow(); await A.backupRestoreLatest();
+await A.backupExportBundle("passphrase123", "all");
+await A.listSharedThreads(); await A.getSharedThread("t 1");
+await A.createSharedThread("话题", ["Mia", "Nadia"]);
+await A.sendSharedThreadMessage("t1", "Mia", "你好");
+await A.handoffSharedThread("t1", "Nadia");
+await A.submitFeedback("主题", "内容");
+await A.createSupportTicket({ subject: "s" });
+await A.listSupportTickets(); await A.getSupportTicket("tk1");
+await A.setSupportTicketStatus("tk1", "closed");
+await A.closeSupportTicket("tk1");
+await A.myDataExport(); await A.myUsagePolicy();
+await A.exportChat(null, "json");
+await A.deleteMyDataPreview(); await A.deleteMyDataConfirm();
+await A.dashboardSummary(); await A.dashboardAnalytics();
+await A.systemMetrics(); await A.listAlerts(); await A.alertRules();
+await A.readyCheck();
+await A.dashboardActivity(); await A.dashboardRoster();
+await A.pendingPolicyApprovals(); await A.productionPreflight();
+await A.listSelfModProposals(); await A.getSelfModProposal("p 1");
+await A.selfModConfirmTest("p1", {});
+await A.selfModRunOnCopy("p1", {});
+await A.selfModConfirmPromote("p1", {});
+await A.selfModFinalize("p1", {});
+await A.selfModRollback("p1", {});
+let v1 = "", v2 = "", v3 = "";
+try { await A.revokeConnection("  "); } catch (e) { v1 = e.code; }
+try { await A.backupExportBundle(""); } catch (e) { v2 = e.code; }
+try { await A.sendSharedThreadMessage("t1", "Mia", " "); } catch (e) { v3 = e.code; }
+console.log(JSON.stringify({ calls, v1, v2, v3 }));
+""",
+        encoding="utf-8",
+    )
+    out = subprocess.run(
+        ["node", str(harness), str(ROOT / "ui2-workbench" / "adapter.js")],
+        capture_output=True, text=True, timeout=60,
+    )
+    assert out.returncode == 0, out.stderr
+    data = json.loads(out.stdout.strip().splitlines()[-1])
+    calls = [(c[0], c[1]) for c in data["calls"]]
+    expected = [
+        ("GET", "/v1/connection-center/notion%20x"),
+        ("POST", "/v1/connection-center/notion/oauth/start"),
+        ("POST", "/v1/connection-center/notion/revoke"),
+        ("PUT", "/v1/connection-center/notion/visible-bots"),
+        ("POST", "/v1/connection-center/wordpress/connect"),
+        ("POST", "/v1/connection-center/notion/connect"),
+        ("POST", "/v1/connection-center/slack/connect"),
+        ("GET", "/v1/ops/layer0"), ("GET", "/v1/ops/fleet"),
+        ("GET", "/v1/ops/inbox"), ("GET", "/v1/ops/unit-cost"),
+        ("GET", "/v1/ops/routing"), ("GET", "/v1/ops/balance-alerts"),
+        ("PUT", "/v1/ops/balance-alerts/open%20ai"),
+        ("GET", "/v1/ops/ledger/drilldown?bot=Mia&since=2026-12-01"),
+        ("GET", "/v1/ops/daily-summary"),
+        ("GET", "/v1/ops/token-efficiency/weekly"),
+        ("GET", "/v1/ops/token-efficiency/ranking"),
+        ("GET", "/v1/ops/lock/status"),
+        ("POST", "/v1/ops/lock"), ("POST", "/v1/ops/unlock"),
+        ("POST", "/v1/ops/control/bot%201"),
+        ("GET", "/v1/employees/Mia/budget"),
+        ("PUT", "/v1/employees/Mia/budget"),
+        ("GET", "/v1/owner/host-command/allowlist"),
+        ("GET", "/v1/owner/host-command/allowlist/versions"),
+        ("POST", "/v1/owner/host-command/allowlist"),
+        ("PUT", "/v1/owner/host-command/allowlist"),
+        ("DELETE", "/v1/owner/host-command/allowlist/git-status"),
+        ("POST", "/v1/owner/host-command/allowlist/rollback"),
+        ("GET", "/v1/a2a/backup/status"), ("GET", "/v1/a2a/backup/list"),
+        ("POST", "/v1/a2a/backup/run-now"),
+        ("POST", "/v1/a2a/backup/restore-latest"),
+        ("POST", "/v1/accounts/backup/export"),
+        ("GET", "/v1/threads/shared"), ("GET", "/v1/threads/shared/t%201"),
+        ("POST", "/v1/threads/shared"),
+        ("POST", "/v1/threads/t1/message"),
+        ("POST", "/v1/threads/t1/handoff"),
+        ("POST", "/v1/support/feedback"), ("POST", "/v1/support/tickets"),
+        ("GET", "/v1/support/tickets"), ("GET", "/v1/support/tickets/tk1"),
+        ("PATCH", "/v1/support/tickets/tk1/status"),
+        ("POST", "/v1/support/tickets/tk1/close"),
+        ("GET", "/v1/a3m/me/export"), ("GET", "/v1/a3m/me/usage-policy"),
+        ("POST", "/v1/chat/export"),
+        ("POST", "/v1/accounts/delete-my-data"),
+        ("GET", "/v1/dashboard/summary"), ("GET", "/v1/dashboard/analytics"),
+        ("GET", "/v1/metrics"), ("GET", "/v1/alerts"),
+        ("GET", "/v1/alerts/rules"), ("GET", "/v1/ready"),
+        ("GET", "/v1/dashboard/activity"), ("GET", "/v1/dashboard/roster"),
+        ("GET", "/v1/policy/approvals/pending"),
+        ("GET", "/v1/production/preflight"),
+        ("GET", "/v1/selfmod/proposals"),
+        ("GET", "/v1/selfmod/proposals/p%201"),
+        ("POST", "/v1/selfmod/proposals/p1/confirm-test"),
+        ("POST", "/v1/selfmod/proposals/p1/run-on-copy"),
+        ("POST", "/v1/selfmod/proposals/p1/confirm-promote"),
+        ("POST", "/v1/selfmod/proposals/p1/finalize"),
+        ("POST", "/v1/selfmod/proposals/p1/rollback"),
+    ]
+    for item in expected:
+        assert item in calls, (item, calls)
+    # 删除两段 body 必须区分 dry_run
+    deletes = [c[2] for c in data["calls"]
+               if c[1] == "/v1/accounts/delete-my-data"]
+    assert deletes == [{"confirm": True, "dry_run": True},
+                       {"confirm": True, "dry_run": False}]
+    assert data["v1"] == data["v2"] == data["v3"] == "validation_error"
