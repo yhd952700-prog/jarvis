@@ -722,6 +722,22 @@ class MultiAgentTeam:
                     tokens_used=int(tokens) if isinstance(tokens, int) else None,
                     tokens_estimated=not isinstance(tokens, int),
                 )
+                # 队员这次真干完了 = 模型已配置的真实证据：解除此前
+                # 「没有配置模型」留下的 blocked scope（同 task_id
+                # 发 dependency.resolved），不让吉祥物永久受阻。
+                try:
+                    from src.avatar_state_adapters import (
+                        get_avatar_engine,
+                        notify_dependency_resolved,
+                    )
+
+                    for item in get_avatar_engine().snapshot(
+                            target).blocked_tasks:
+                        if item.get("waiting_on") == "模型配置":
+                            notify_dependency_resolved(
+                                target, task_id=item.get("task_id"))
+                except Exception:  # noqa: BLE001 - 状态面不拖垮派活
+                    pass
 
     def cancel_team_task(self, task_id: str, reason: str = "") -> Dict[str, Any]:
         """叫停一个在跑的队员任务：记录标已取消；后台晚归的结果不再采用。"""

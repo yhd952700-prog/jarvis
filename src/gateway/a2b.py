@@ -358,6 +358,41 @@ def report_missing_material(task_id: str, missing: str, *, owner: str = "", bot_
             "message": "已经告诉 Hughes 缺什么了，等他补上再继续，不会自己猜着干。"}
 
 
+def resolve_missing_material(task_id: str, *, owner: str = "",
+                             bot_id: str = "") -> Dict[str, Any]:
+    """材料补齐：把该任务的 waiting_material 记录标已补齐，并发
+    task.lifecycle/unblocked（dependency.resolved，同 task_id 解除
+    blocked 锁定，带记录里的 bot_id 归属）。
+
+    没有在等材料的记录就老实回 not_waiting、不发事件——解除事件
+    只由真实补齐产生，不冒充。bot_id 显式传入时覆盖记录归属
+    （记录当时没带 bot_id 的情况）。
+    """
+    state = load_state()
+    resolved = []
+    for record in state.get("stalled", []):
+        if (str(record.get("task_id")) == str(task_id)
+                and record.get("status") == "waiting_material"):
+            record["status"] = "material_supplied"
+            record["supplied_at"] = _now_iso()
+            resolved.append(record)
+    if not resolved:
+        return {"task_id": str(task_id), "status": "not_waiting",
+                "message": "这个任务没有在等材料，不用补。"}
+    save_state(state)
+    effective_bot = str(bot_id or "").strip() or str(
+        resolved[-1].get("bot_id") or "")
+    _emit("task.lifecycle", {"task_id": str(task_id),
+                             "event": "unblocked",
+                             "status": "material_supplied",
+                             "bot_id": effective_bot,
+                             "missing": str(resolved[-1].get("missing") or "")})
+    return {"task_id": str(task_id), "status": "material_supplied",
+            "bot_id": effective_bot,
+            "missing": str(resolved[-1].get("missing") or ""),
+            "message": "材料补齐了，任务可以继续。"}
+
+
 # ---------------------------------------------------------------------------
 # A3. 任意 Bot 协调别的 Bot
 # ---------------------------------------------------------------------------
@@ -1477,6 +1512,10 @@ class MissingMaterialBody(BaseModel):
     bot_id: str = ""
 
 
+class MaterialSuppliedBody(BaseModel):
+    bot_id: str = ""
+
+
 class DelegateBody(BaseModel):
     from_bot: str = ""
     to_bot: str = ""
@@ -1580,6 +1619,13 @@ def post_missing_material(task_id: str, body: MissingMaterialBody,
         return report_missing_material(task_id, body.missing, owner=context.principal, bot_id=body.bot_id)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
+
+
+@router.post("/tasks/{task_id}/material-supplied")
+def post_material_supplied(task_id: str, body: MaterialSuppliedBody,
+                           context=Depends(_principal)) -> Dict[str, Any]:
+    return resolve_missing_material(task_id, owner=context.principal,
+                                    bot_id=body.bot_id)
 
 
 @router.post("/delegate")
