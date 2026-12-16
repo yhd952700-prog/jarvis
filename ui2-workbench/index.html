@@ -1421,17 +1421,18 @@ function connectedAppsHTML(disabled){const sel=disabled||[];const conn=APPS.filt
  const rows=list.map(a=>{const st=appStatus(a);return `<label class="app-pick ${st[1]?"":"unconn"}"><input type="checkbox" class="fApp" value="${a[0]}" ${sel.includes(a[0])?"":"checked"}>${appIcon(a)}<span class="nm">${esc(a[1])}</span><span class="vault-badge ${st[1]?"ok":""}">${st[0].replace(" · 原型","")}</span></label>`}).join("");
  return `<div class="field-hint">已连接 ${conn.length} 个 · 共 ${APPS.length} 个应用。应用默认全开，取消勾选 = 关闭个别应用；未连接的明示「未连接」，连接后才生效。${LIVE?"":"原型模式未连接真实账号。"} <button type="button" class="chip" onclick="closeModal();document.body.classList.contains('mobile')?phShow('apps'):show('apps')">去连接应用</button></div><div class="app-pick-list">${rows}</div>`}
 function refreshAppsBox(){const box=document.getElementById("fAppsBox");if(!box)return;const sel=[...box.querySelectorAll(".fApp:not(:checked)")].map(x=>x.value);box.innerHTML=connectedAppsHTML(sel)}
-function draftForm(title,sub,btn,fn,isCreate){const d=draft;
+function draftForm(title,sub,btn,fn,isCreate,opts){const d=draft;opts=opts||{};const inDrawer=!!opts.container;
  if((d.approval||"").indexOf("全部开放")===0)d.approval=APPROVAL_OPEN; /* 旧存值归一到带保留边界的新文案 */
  if(d.permProfile==="全部开放")d.permProfile="全部开放（权限范围；保留边界审批不变）";
  if(d.toolPerm==="全部开放（当前环境实际支持的权限）")d.toolPerm="全部开放（当前环境实际支持的权限；保留边界仍需确认）";
- document.querySelector("#scrim").classList.add("on");
+ if(!inDrawer)document.querySelector("#scrim").classList.add("on");
  const cfg=advCfgOf(d);
  const bosses=[[JARVIS_ID,"JARVIS"],...state.employees.filter(e=>(!editing||e.id!==editing)&&(e.companyId||"")===(d.companyId||"")).map(e=>[e.id,e.name])];
  const peers=state.employees.filter(e=>(!editing||e.id!==editing)&&(e.companyId||"")===(d.companyId||""));
  const leadExisting=existingLead(d.companyId||"",editing);
  const advOpen=isCreate?"":" open";
- $("#modal").innerHTML=`<img class="egg" src="${EGG}" alt=""><h3>${title}</h3>${sub?`<p>${sub}</p>`:""}
+ if(inDrawer)$("#modal").innerHTML="";else{const _df=document.getElementById("drawerEditForm");if(_df)_df.innerHTML=""}
+ (inDrawer?opts.container:$("#modal")).innerHTML=`${inDrawer?"":`<img class="egg" src="${EGG}" alt=""><h3>${title}</h3>${sub?`<p>${sub}</p>`:""}`}
  <label><span class="stepk">1</span>员工名称</label><input id="fName" value="${esc(d.name)}" placeholder="给它起个名字" oninput="draft.nameAuto=false;document.getElementById('avName').textContent=this.value+' 的专属头像'">
  <label><span class="stepk">2</span>一句话描述工作职责</label><textarea id="fDesc" rows="2" placeholder="例如：负责市场调研，盯东南亚竞品" oninput="suggestFromDesc()">${esc(d.desc||"")}</textarea>
  <label><span class="stepk">3</span>选择吉祥物家族头像（14 款，由你决定）</label>
@@ -1498,9 +1499,9 @@ function draftForm(title,sub,btn,fn,isCreate){const d=draft;
  </details>
  <div id="saveErr"></div>
  </details>
- ${editing?`<div style="display:flex;gap:var(--sp-2);flex-wrap:wrap;margin-top:var(--sp-3)"><button type="button" class="chip" onclick="togglePause('${editing}');closeModal()">${(emp(editing)&&emp(editing).paused)?"恢复工作":"暂停工作"}</button><button type="button" class="chip" style="color:var(--red)" onclick="archiveEmp('${editing}')">归档员工</button></div>`:""}
- <button class="btn-p" onclick="${fn}">${btn}</button>
- ${isCreate?'<button class="btn-g" id="createCancelBtn" onclick="createCancelClick()">取消</button>':'<button class="btn-g" onclick="closeModal()">取消</button>'}`;renderAvGrid();if(LIVE&&!liveApps.loaded)liveLoadApps().then(refreshAppsBox)}
+ ${editing&&!inDrawer?`<div style="display:flex;gap:var(--sp-2);flex-wrap:wrap;margin-top:var(--sp-3)"><button type="button" class="chip" onclick="togglePause('${editing}');closeModal()">${(emp(editing)&&emp(editing).paused)?"恢复工作":"暂停工作"}</button><button type="button" class="chip" style="color:var(--red)" onclick="archiveEmp('${editing}')">归档员工</button></div>`:""}
+ ${inDrawer?`<div class="bc-edit-foot"><button class="btn-g" onclick="cancelEditDrawer()">取消</button><button class="btn-p" onclick="${fn}">${btn}</button></div>`:`<button class="btn-p" onclick="${fn}">${btn}</button>
+ ${isCreate?'<button class="btn-g" id="createCancelBtn" onclick="createCancelClick()">取消</button>':'<button class="btn-g" onclick="closeModal()">取消</button>'}`}`;renderAvGrid();if(LIVE&&!liveApps.loaded)liveLoadApps().then(refreshAppsBox)}
 function renderAvGrid(){const g=$("#avGrid");if(!g)return;
  g.innerHTML=AVATARS.map(a=>`<button type="button" class="avopt ${draft.avatar_id===a.id?"sel":""}" onclick="pickAvatar('${a.id}')" aria-label="${a.name}"><img loading="lazy" decoding="async" src="${a.src}" alt="${a.name}"><span>${a.name}${draft.avRecommended===a.id?" · 推荐":""}</span></button>`).join("");
  const a=avatarOf(draft);$("#avPreview").innerHTML=avatarIMG(draft);
@@ -1589,11 +1590,18 @@ function confirmCreate(){if(__creating){toast("正在创建中…点「取消创
  createEndBusy(ctl);closeModal();sel=e.id;show("chat");if(document.body.classList.contains("mobile"))phShow("detail");renderAll();toast(`已创建员工「${e.name}」（原型本地保存，未写入后端），已进入它的独立聊天`)}catch(err){createInlineErr("创建失败："+(err&&err.message||err)+"。可修改后重试。",true)}finally{createEndBusy(ctl)}}
 function openEdit(id){const e=emp(id);if(!e)return;editing=id;draft={...e,advancedConfig:advCfgOf(e),companyId:e.companyId||"",avatar_id:e.avatar_id||(e.custom_avatar?null:recommendAvatar(e.role,e.desc)),custom_avatar:e.custom_avatar||null,avRecommended:null};delete draft.avatar;
  if(LIVE){const acc=liveAccess[id];draft.modelPk=(acc&&acc.binding&&acc.binding.defaultModelPk)||"";draft.backupModelPk=(acc&&acc.binding&&acc.binding.fallbackModelPk)||""}
- draftForm("员工详情 · "+e.name,LIVE?"名称、职责、部门、头像、模型绑定、权限与审批全部保存到真实后端。":"名称、职责与头像在上面；部门、模型与权限在高级设置里，保存后列表与组织架构同步更新。","保存修改","saveEdit()",false);
+ /* 修改资料:抽屉内直接编辑,不跳弹窗;保存回详情,取消不保存 */
+ const _D=window.ensureDrawer(e);
+ _D.drawer.innerHTML='<div class="bc-head"><span class="bc-av av-anim-'+statusOf(e)+'">'+avatarIMG(e)+'</span>'
+  +'<div style="flex:1"><h3>修改资料</h3><div class="bc-cur" style="color:var(--ink3)">'+esc(e.name)+'</div></div>'
+  +'<button data-bc="close" aria-label="关闭" style="width:44px;height:44px;font-size:20px">×</button></div>'
+  +'<div id="drawerEditForm"></div>';
+ _D.scrim.classList.add("on");_D.drawer.classList.add("on");_D.drawer.scrollTop=0;
+ draftForm("修改资料","","保存","saveEdit()",false,{container:document.getElementById("drawerEditForm")});
  if(LIVE){liveLoadModelHub();liveLoadAccess(id,true).then(()=>{const acc=liveAccess[id];if(acc&&acc.binding&&editing===id){const fm=$("#fModel"),fb=$("#fBackup");if(fm&&acc.binding.defaultModelPk)fm.value="pk:"+acc.binding.defaultModelPk;if(fb&&acc.binding.fallbackModelPk)fb.value="pk:"+acc.binding.fallbackModelPk}renderLivePermBox()})}}
+function cancelEditDrawer(){const e=emp(editing);editing=null;if(e)window.openDrawer(e);else window.closeDrawer()}
 function saveEdit(){if(LIVE){liveSaveEdit();return}const e=emp(editing);if(!e)return;const f=readForm();if(!f.name||!f.desc){toast("名称和职责不能为空");return}const _lc=leadConflict(f,editing);if(_lc){toast("本空间负责人已是「"+_lc.name+"」，每个空间只能一位负责人");return}
- Object.assign(e,f);delete e.avatar; /* avatar_id contract; parentAgentId immutable-id based: rename never breaks org relations */
- closeModal();renderAll();toast("已保存（原型本地）。"+EFFECT_NOTE)}
+ Object.assign(e,f);delete e.avatar;editing=null;renderAll();window.openDrawer(e);toast("已保存（原型本地）。"+EFFECT_NOTE)}
 function togglePause(id){if(LIVE){liveTogglePause(id);return}const e=emp(id);if(!e)return;e.paused=!e.paused;e.status=e.paused?"paused":"idle";renderAll();toast(e.paused?`已暂停「${e.name}」，资料与记录保留`:`「${e.name}」已恢复工作`)}
 function archiveEmp(id){const e=emp(id);if(!e)return;
  $("#modal").innerHTML=`<img class="egg" src="${EGG}" alt=""><h3>归档员工「${esc(e.name)}」？</h3>
@@ -1608,6 +1616,20 @@ async function doArchive(id){const i=state.employees.findIndex(e=>e.id===id);if(
   }catch(err){toast("归档失败，未写入后端："+JarvisAdapter.errorText(err))}return}
  const[e]=state.employees.splice(i,1);state.archived.push(e);if(sel===id)sel="jarvis";
  closeModal();if(document.body.classList.contains("mobile"))phShow("chat");renderAll();toast(`已归档「${e.name}」，记录保留未清除`)}
+function deleteEmpAsk(id){const e=emp(id)||state.archived.find(x=>x.id===id);if(!e)return;
+ const z=document.getElementById("bcDangerZone");if(!z)return;
+ z.innerHTML='<h4>危险区</h4><p>删除「'+esc(e.name)+'」？删除后员工、聊天与配置将移除，不能恢复。只想暂时隐藏请用归档。</p>'
+ +'<div class="bc-del-confirm"><button data-bc="del-cancel">取消</button><button class="bc-del-yes" data-bc="del-step2">继续删除</button></div>'}
+function deleteEmpAsk2(id){const e=emp(id)||state.archived.find(x=>x.id===id);if(!e)return;
+ const z=document.getElementById("bcDangerZone");if(!z)return;
+ z.innerHTML='<h4>危险区</h4><p>再次确认：永久删除「'+esc(e.name)+'」？此操作不可撤销。</p>'
+ +'<div class="bc-del-confirm"><button data-bc="del-cancel">取消</button><button class="bc-del-yes" data-bc="del-yes">确认永久删除</button></div>'}
+async function doDeleteEmp(id){const e=emp(id)||state.archived.find(x=>x.id===id);if(!e)return;
+ if(LIVE){try{await JarvisAdapter.deleteEmployee(id)}catch(err){toast("删除失败，未写入后端："+JarvisAdapter.errorText(err));return}}
+ state.employees=state.employees.filter(x=>x.id!==id);
+ state.archived=state.archived.filter(x=>x.id!==id);
+ delete state.chats[id];if(sel===id)sel="jarvis";
+ if(window.closeDrawer)window.closeDrawer();renderAll();toast("已删除员工「"+e.name+"」")}
 async function restoreEmp(id){const i=state.archived.findIndex(e=>e.id===id);if(i<0)return;
  if(LIVE){try{const e=await JarvisAdapter.restoreEmployee(id);
    state.archived.splice(i,1);state.employees.push(e);renderAll();
@@ -1898,10 +1920,10 @@ async function liveSaveEdit(){const e=emp(editing);if(!e)return;const f=readForm
  try{const saved=await JarvisAdapter.updateEmployee(editing,f);
   done.push("员工资料与六组高级配置已写入后端");Object.assign(e,saved);
   done.push(...await liveApplyBindingApproval(editing,f));
-  await liveLoadAccess(editing,true);closeModal();renderAll();
+  await liveLoadAccess(editing,true);const _savedId=editing;editing=null;renderAll();window.openDrawer(emp(_savedId)||e);
   toast("已保存到后端："+done.join("；")+"。已生效："+EFFECT_NOTE);
- }catch(err){/* 部分失败不假关闭：留在弹窗明示已写/未写，改完可重试保存 */
-  const msg="保存未完成："+JarvisAdapter.errorText(err)+(done.length?("。已写入："+done.join("；")+"；其余未写入，弹窗未关闭，修正后点「保存修改」重试。"):"。未写入后端，弹窗未关闭。");
+ }catch(err){/* 部分失败不假关闭：留在抽屉明示已写/未写，改完可重试保存 */
+  const msg="保存未完成："+JarvisAdapter.errorText(err)+(done.length?("。已写入："+done.join("；")+"；其余未写入，抽屉未关闭，修正后点「保存」重试。"):"。未写入后端，抽屉未关闭。");
   if(errBox)errBox.innerHTML=`<div class="mh-err" role="alert">${esc(msg)}</div>`;
   toast(msg);renderAll()}}
 /* ---- 审批卡（live 真数据，轮询+手动刷新） ---- */
@@ -2417,6 +2439,18 @@ body.mobile .ph-comp-in,body.mobile .comp-in{margin-bottom:64px}
 .bc-drawer .bc-dacts{display:grid;grid-template-columns:1fr 1fr;gap:var(--sp-2);margin-top:var(--sp-5)}
 .bc-drawer .bc-dacts button{min-height:44px;width:100%;border:1px solid var(--line);border-radius:var(--rd-12);padding:0 var(--sp-2);font-size:var(--fs-13);text-align:center}
 .bc-drawer .bc-dacts button.bc-danger{color:var(--err-ink,#c0392b)}
+.bc-drawer label{display:block;font-size:var(--fs-12);font-weight:650;color:var(--ink2);margin:var(--sp-3) 0 var(--sp-1)}
+.bc-drawer input,.bc-drawer select,.bc-drawer textarea{width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:var(--rd-12);padding:var(--sp-3);font-size:var(--fs-15);background:var(--raised);color:var(--ink);outline:0}
+.bc-drawer input[type=checkbox]{width:auto;padding:0}
+.bc-drawer .bc-edit-foot{position:sticky;bottom:72px;display:grid;grid-template-columns:1fr 1fr;gap:var(--sp-2);background:var(--raised);padding:var(--sp-3) 0 var(--sp-1);margin-top:var(--sp-4)}
+.bc-drawer .bc-edit-foot .btn-p,.bc-drawer .bc-edit-foot .btn-g{margin-top:0;min-height:48px}
+.bc-drawer .bc-danger-zone{margin-top:var(--sp-6);padding-top:var(--sp-4);border-top:1px solid var(--line)}
+.bc-drawer .bc-danger-zone h4{font-size:var(--fs-13);color:var(--err-ink,#c0392b);margin-bottom:var(--sp-2)}
+.bc-drawer .bc-danger-zone p{font-size:var(--fs-12);color:var(--ink3);line-height:var(--lh-relaxed);margin-bottom:var(--sp-3)}
+.bc-drawer .bc-danger-zone .bc-del{width:100%;min-height:44px;border:1px solid var(--err-ink,#c0392b);border-radius:var(--rd-12);color:var(--err-ink,#c0392b);background:transparent;font-size:var(--fs-13)}
+.bc-drawer .bc-danger-zone .bc-del-confirm{display:grid;grid-template-columns:1fr 1fr;gap:var(--sp-2)}
+.bc-drawer .bc-danger-zone .bc-del-confirm button{min-height:44px;border:1px solid var(--line);border-radius:var(--rd-12);font-size:var(--fs-13)}
+.bc-drawer .bc-danger-zone .bc-del-confirm .bc-del-yes{background:var(--err-ink,#c0392b);border-color:var(--err-ink,#c0392b);color:#fff}
 .bc-log{font-size:var(--fs-12);line-height:var(--lh-relaxed);white-space:pre-wrap;overflow-wrap:anywhere;background:var(--paper);border-radius:var(--rd-12);padding:var(--sp-3);max-height:50vh;overflow-y:auto}
 body.mobile .bc-acts button,body.mobile .bc-sec button.bc-btn{min-height:44px}body.mobile #bcComputer .bc-screen{min-height:220px}body.mobile #bcComputer .bc-screen img.bc-frame{min-height:180px}
 .ph-comp .bc-sec{margin-top:var(--sp-3)}
@@ -2654,8 +2688,9 @@ function paint(){
 }
 /* 员工资料独立详情/配置抽屉(配置走既有 openEdit,归档走 archiveEmp) */
 var drawer=null,scrim=null,drawerEmp=null;
-function ensureDrawer(){
- if(drawer)return;
+function ensureDrawer(empArg){
+ if(empArg)drawerEmp=empArg;
+ if(drawer)return{drawer:drawer,scrim:scrim};
  scrim=document.createElement("div");scrim.className="bc-drawer-scrim";
  scrim.onclick=closeDrawer;
  drawer=document.createElement("aside");drawer.className="bc-drawer";
@@ -2664,15 +2699,21 @@ function ensureDrawer(){
  drawer.addEventListener("click",function(ev){
   var b=ev.target.closest("[data-bc]");if(!b||!drawerEmp)return;
   if(b.dataset.bc==="close")closeDrawer();
-  else if(b.dataset.bc==="edit"){closeDrawer();openEdit(drawerEmp.id)}
+  else if(b.dataset.bc==="edit"){openEdit(drawerEmp.id)}
   else if(b.dataset.bc==="archive"){closeDrawer();archiveEmp(drawerEmp.id)}
+  else if(b.dataset.bc==="delete"){deleteEmpAsk(drawerEmp.id)}
+  else if(b.dataset.bc==="del-step2"){deleteEmpAsk2(drawerEmp.id)}
+  else if(b.dataset.bc==="del-yes"){doDeleteEmp(drawerEmp.id)}
+  else if(b.dataset.bc==="del-cancel"){openDrawer(drawerEmp)}
   else if(b.dataset.bc==="copyid"){var id=String(drawerEmp.id||"");
     function done(){toast("编号已复制")}
     if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(id).then(done,function(){toast("复制失败,请手动复制:"+id)})}
     else{var ta=document.createElement("textarea");ta.value=id;document.body.appendChild(ta);ta.select();
       try{document.execCommand("copy");done()}catch(err){toast("复制失败,请手动复制:"+id)}ta.remove()}}
  });
+ return{drawer:drawer,scrim:scrim};
 }
+window.ensureDrawer=ensureDrawer;window.openDrawer=openDrawer;window.closeDrawer=closeDrawer;
 /* H3 详情抽屉高级六组:从后端 advanced_config 真值(advCfgOf 归一)渲染,
    桌面/手机共用同一 openDrawer 故双端一致;只读展示,编辑走 openEdit。 */
 function advGroupsHTML(e,row){
@@ -2763,7 +2804,10 @@ function openDrawer(e){
   +row("状态",STATES[st].n)
   +'<div class="bc-drow"><span>编号</span><b><button type="button" class="bc-copyid" data-bc="copyid" aria-label="复制员工编号">复制编号</button></b></div>'
   +'<div class="bc-dacts"><button data-bc="edit">修改资料</button>'
-  +'<button data-bc="archive" class="bc-danger">归档员工</button></div>';
+  +'<button data-bc="archive" class="bc-danger">归档员工</button></div>'
+  +'<div class="bc-danger-zone" id="bcDangerZone"><h4>危险区</h4>'
+  +'<p>删除员工不可恢复；只想暂时隐藏请用归档。</p>'
+  +'<button class="bc-del" data-bc="delete">删除员工</button></div>';
  scrim.classList.add("on");drawer.classList.add("on");
 }
 function closeDrawer(){if(drawer){drawer.classList.remove("on");scrim.classList.remove("on")}}

@@ -271,6 +271,9 @@
         return e;
       });
   }
+  function deleteEmployee(agentId) {
+    return request("/v1/workbench/bots/" + enc(agentId), { method: "DELETE" });
+  }
   function restoreEmployee(agentId) {
     return request("/v1/workbench/bots/" + enc(agentId) + "/restore",
       { method: "POST", body: {} }).then(function (data) {
@@ -1226,6 +1229,7 @@
     createEmployee: createEmployee,
     updateEmployee: updateEmployee,
     archiveEmployee: archiveEmployee,
+    deleteEmployee: deleteEmployee,
     restoreEmployee: restoreEmployee,
     loadUsage: loadUsage,
     loadConnections: function(){return request("/v1/connection-center")},
