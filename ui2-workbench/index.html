@@ -264,7 +264,7 @@ body.mobile #liveBanner{top:64px;max-width:94vw;font-size:var(--fs-12);text-alig
 .quick button{border:1px solid var(--line);background:var(--paper);border-radius:var(--rd-pill);padding:var(--sp-2) var(--sp-3);font-size:var(--fs-13);color:var(--ink2);transition:border-color var(--dur-fast) var(--ease-out),color var(--dur-fast) var(--ease-out)}
 .quick button:hover{border-color:var(--amber2);color:var(--amber)}
 details.adv{margin-top:var(--sp-5);border:0;background:transparent;padding:0}
-details.adv-group{border:1px solid var(--line);border-radius:var(--rd-12);padding:var(--sp-2) var(--sp-3);margin-top:var(--sp-2)}
+details.adv-group{border:1px solid var(--line);border-radius:var(--rd-12);padding:0 var(--sp-3);margin-top:var(--sp-2)}details.adv-group>summary{cursor:pointer;list-style:none;display:flex;align-items:center;justify-content:space-between;min-height:44px;font-size:var(--fs-13);font-weight:650;color:var(--ink2);white-space:nowrap}details.adv-group>summary::-webkit-details-marker{display:none}details.adv-group>summary::after{content:"›";color:var(--ink3);font-size:18px;line-height:1;transition:transform var(--dur-fast) var(--ease-out)}details.adv-group[open]>summary::after{transform:rotate(90deg)}details.adv-group[open]{padding-bottom:var(--sp-3)}
 details.adv>summary{cursor:pointer;font-size:var(--fs-13);font-weight:650;color:var(--ink2);padding:var(--sp-3) 2px;list-style:none;display:flex;align-items:center;justify-content:space-between;gap:var(--sp-3);border:0;background:transparent}
 details.adv>summary::-webkit-details-marker{display:none}
 details.adv>summary::after{content:"›";color:var(--ink3);font-size:18px;line-height:1;margin-left:auto;transition:transform var(--dur-fast) var(--ease-out)}
@@ -1427,7 +1427,7 @@ function draftForm(title,sub,btn,fn,isCreate){const d=draft;
    <label class="avshuffle" style="cursor:pointer;margin:0">上传自己的头像<input type="file" accept="image/*" style="display:none" onchange="uploadAvatar(event)"></label>
    <span style="font-size:var(--fs-12);color:var(--ink3)">AI 生成专属角色：后续开放</span></div>
  <details class="adv"${advOpen}><summary>高级设置</summary>
- <details class="adv-group" open><summary>1 身份组织</summary>
+ <details class="adv-group"><summary>1 身份组织</summary>
  <label>岗位</label><input id="fRole" value="${esc(d.role||"")}">
  <label>岗位说明（可选）</label><input id="fPosition" value="${esc(cfg.identity.position||"")}" placeholder="例如：负责东南亚市场调研">
  <label>归属空间（默认当前空间，不误选其他空间）</label><select id="fCompany" onchange="refreshLeadOption()"><option value="" ${!d.companyId?"selected":""}>未归属空间</option>${state.companies.map(c=>`<option value="${esc(c.companyId)}" ${c.companyId===d.companyId?"selected":""}>${esc(c.name)}${c.companyId===state.curCompanyId?"（当前）":""}</option>`).join("")}</select>
@@ -1438,19 +1438,19 @@ function draftForm(title,sub,btn,fn,isCreate){const d=draft;
  <div class="field-hint" id="leadHint">${leadExisting?("本空间负责人已是「"+esc(leadExisting.name)+"」，每个空间只能一位负责人。"):""}</div>
  </details>
  <details class="adv-group"><summary>2 模型与记忆</summary>
- <label>Provider 账号（选已有账号，存稳定 ID，不可手填）</label><select id="fProvider">${providerOptionsHTML(cfg.model_memory.provider_id||d.providerId||"")}</select>
- <div class="mh-note">改名不换 ID；选错/已删除账号保存时后端报错，不静默换供应商。换模型保存后下一条消息起用新模型，运行中任务不中途换。</div>
- <label>主模型（选具体模型，标注来源：订阅 / API Key）</label><select id="fModel">${concreteModelOptions(d.model||"继承全局默认",d.modelPk||"")}</select>
- <label>备用模型（与主模型同源，同样选具体模型）</label><select id="fBackup">${concreteModelOptions(d.backupModel||"继承全局默认",d.backupModelPk||"")}</select>
- <div class="mh-note" id="modelSourceNote">${hasApiModels()?"主模型和备用模型同源，每个都标注来源（订阅 / API Key·供应商）。":'还没有已连接的模型，现在只能继承全局默认。<button type="button" class="chip" onclick="closeModal();document.body.classList.contains(\'mobile\')?phShow(\'models\'):show(\'models\')">去连接模型</button> 连接后这里会出现真实模型名。'}</div>
- <label>记忆范围（不越权：共享须先有归属）</label>
+ <label>Provider 账号</label><select id="fProvider">${providerOptionsHTML(cfg.model_memory.provider_id||d.providerId||"")}</select>
+ <div class="mh-note">换模型下一条消息起生效。</div>
+ <label>主模型</label><select id="fModel">${concreteModelOptions(d.model||"继承全局默认",d.modelPk||"")}</select>
+ <label>备用模型</label><select id="fBackup">${concreteModelOptions(d.backupModel||"继承全局默认",d.backupModelPk||"")}</select>
+ <div class="mh-note" id="modelSourceNote">${hasApiModels()?"来源已标注。":'未连接模型，继承全局默认。<button type="button" class="chip" onclick="closeModal();document.body.classList.contains(\'mobile\')?phShow(\'models\'):show(\'models\')">去连接模型</button>'}</div>
+ <label>记忆范围</label>
  <div class="field-hint"><label><input type="checkbox" checked disabled> 私有记忆（恒开）</label>
  <label><input type="checkbox" id="fMemDept" ${cfg.model_memory.memory.department_shared?"checked":""}> 部门共享</label>
  <label><input type="checkbox" id="fMemSpace" ${cfg.model_memory.memory.space_knowledge?"checked":""}> 空间知识</label>
  <label><input type="checkbox" id="fMemCompany" ${cfg.model_memory.memory.company_knowledge?"checked":""}> 空间共享知识</label></div>
- <div class="mh-note">部门共享须有部门，空间知识须归属空间，否则后端拒绝保存，不假装已共享。</div>
+ <div class="mh-note">共享须先有归属。</div>
  </details>
- <details class="adv-group"><summary>3 Skills 与工具（全部默认可用）</summary>
+ <details class="adv-group"><summary>3 Skills 与应用（全部默认可用）</summary>
  <input type="hidden" id="fSkills" value="${esc((()=>{const off=[...new Set([...(cfg.skills_tools.disabled_skills||[]),...skillsDisabled(d.skills)])];return off.length?'全部可用（已关闭：'+off.join('、')+'）':'全部可用'})())}"><div class="skill-chips">${ALL_SKILLS.map(sk=>`<button type="button" aria-pressed="${(cfg.skills_tools.disabled_skills||[]).includes(sk)||skillsDisabled(d.skills).includes(sk)?"false":"true"}" onclick="toggleSkill(this,'${sk}')">${sk}</button>`).join("")}</div>
  <div class="field-hint"><label><input type="checkbox" id="fPlugins" ${cfg.skills_tools.plugins_enabled?"checked":""}> Plugins</label>
  <label><input type="checkbox" id="fMcp" ${cfg.skills_tools.mcp_enabled?"checked":""}> MCP</label>
@@ -2362,7 +2362,7 @@ body.mobile .ph-comp-in,body.mobile .comp-in{margin-bottom:64px}
 .bc-state{display:inline-flex;align-items:center;gap:6px;font-size:var(--fs-12);margin-top:2px}
 .bc-state i{width:9px;height:9px;border-radius:50%;flex:none}
 .bc-cur{font-size:var(--fs-12);color:var(--comp-muted);margin-top:2px;overflow-wrap:anywhere}
-.bc-acts{display:flex;flex-wrap:wrap;gap:var(--sp-2)}
+.bc-acts{display:flex;flex-wrap:wrap;gap:var(--sp-2);position:sticky;top:calc(var(--sp-5) * -1);z-index:5;background:var(--comp-bg);padding:var(--sp-3) 0;margin-top:calc(var(--sp-2) * -1)}.ph-comp .bc-acts{top:0;background:var(--comp-panel)}details.bc-fold>summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:var(--sp-2);font-size:var(--fs-13);letter-spacing:.08em;color:var(--comp-muted);min-height:40px}details.bc-fold>summary::-webkit-details-marker{display:none}details.bc-fold>summary::after{content:"›";margin-left:var(--sp-1);font-size:16px;transition:transform var(--dur-fast) var(--ease-out)}details.bc-fold[open]>summary::after{transform:rotate(90deg)}details.bc-fold>summary .bc-tag{margin-left:auto;letter-spacing:0;font-size:var(--fs-11);background:var(--comp-overlay);padding:2px var(--sp-2);border-radius:var(--rd-pill)}#bcComputer .bc-screen{min-height:300px;display:flex;flex-direction:column;justify-content:center}#bcComputer .bc-screen img.bc-frame{flex:1;object-fit:contain;min-height:260px;background:#0002}
 .bc-acts button,.bc-sec button.bc-btn{background:var(--comp-overlay-strong);color:var(--comp-ink);border-radius:var(--rd-12);padding:var(--sp-2) var(--sp-3);font-size:var(--fs-13);min-height:40px}
 .bc-acts button:disabled,.bc-sec button.bc-btn:disabled{opacity:.45;cursor:not-allowed}
 .bc-acts button.bc-danger{color:var(--comp-danger)}
@@ -2399,7 +2399,7 @@ body.mobile .ph-comp-in,body.mobile .comp-in{margin-bottom:64px}
 .bc-drawer .bc-dacts button{min-height:44px;border:1px solid var(--line);border-radius:var(--rd-12);padding:0 var(--sp-4);font-size:var(--fs-13)}
 .bc-drawer .bc-dacts button.bc-danger{color:var(--err-ink,#c0392b)}
 .bc-log{font-size:var(--fs-12);line-height:var(--lh-relaxed);white-space:pre-wrap;overflow-wrap:anywhere;background:var(--paper);border-radius:var(--rd-12);padding:var(--sp-3);max-height:50vh;overflow-y:auto}
-body.mobile .bc-acts button,body.mobile .bc-sec button.bc-btn{min-height:44px}
+body.mobile .bc-acts button,body.mobile .bc-sec button.bc-btn{min-height:44px}body.mobile #bcComputer .bc-screen{min-height:220px}body.mobile #bcComputer .bc-screen img.bc-frame{min-height:180px}
 .ph-comp .bc-sec{margin-top:var(--sp-3)}
 </style>
 <script id="botconsole-g1-js">
@@ -2528,9 +2528,9 @@ function computerHTML(e,c){
    +'<button class="bc-btn" data-bc="desk" data-act="close" data-sid="'+esc(x.sessionId)+'">关闭会话</button></small></div>'});
  return h+'</section>'}
 function taskHTML(e,c){
- var h='<section class="bc-sec" id="bcTasks"><h4>任务<span class="bc-tag">'
-  +(LIVE?"台账真数据":"未接通")+'</span></h4>';
- if(!LIVE)return h+'<div class="bc-note">原型模式:未接任务台账,不显示假任务。</div></section>';
+ var h='<details class="bc-sec bc-fold" id="bcTasks"><summary>任务<span class="bc-tag">'
+  +(LIVE?"台账真数据":"未接通")+'</span></summary>';
+ if(!LIVE)return h+'<div class="bc-note">原型模式:未接任务台账,不显示假任务。</div></details>';
  if(c&&c.error)h+='<div class="bc-err">'+esc(c.error)+'</div>';
  var tasks=(c&&c.tasks)||[],cur=currentTask(tasks);
  if(c&&c.loading&&!tasks.length)h+='<div class="bc-note">正在从后端加载…</div>';
@@ -2554,11 +2554,11 @@ function taskHTML(e,c){
  if(recent.length)h+='<div class="bc-note" style="margin-top:var(--sp-2)">最近结束</div>'
   +recent.map(function(t){return '<div class="bc-item">'+esc(t.title||t.id)+' · '+taskSt(t.status)
     +(t.completedAt?'<small>'+esc(fmtAt(t.completedAt))+'</small>':"")+'</div>'}).join("");
- return h+'</section>'}
+ return h+'</details>'}
 function activityHTML(e,c){
- var h='<section class="bc-sec" id="bcActivity"><h4>活动<span class="bc-tag">'
-  +(LIVE?"Runtime 记录":"未接通")+'</span></h4>';
- if(!LIVE)return h+'<div class="bc-note">原型模式:未接 Runtime 事件,不显示假活动。</div></section>';
+ var h='<details class="bc-sec bc-fold" id="bcActivity"><summary>活动<span class="bc-tag">'
+  +(LIVE?"Runtime 记录":"未接通")+'</span></summary>';
+ if(!LIVE)return h+'<div class="bc-note">原型模式:未接 Runtime 事件,不显示假活动。</div></details>';
  var items=[];
  if(e.activity&&e.activity.type)items.push({t:"协作活动:"+e.activity.type+(e.activity.step?" · "+e.activity.step:""),s:"E 线状态事件"});
  (e.blockedTasks||[]).forEach(function(t){items.push({t:"受阻任务:"+String(t.title||t.task_id||t.id||t),s:"E 线状态事件"})});
@@ -2571,20 +2571,20 @@ function activityHTML(e,c){
  if(!items.length)h+='<div class="bc-note">暂无工具调用 / Runtime 事件记录。</div>';
  else h+=items.slice(0,12).map(function(i){return '<div class="bc-item">'+esc(i.t)
    +(i.s?'<small>'+esc(i.s)+'</small>':"")+'</div>'}).join("");
- return h+'</section>'}
+ return h+'</details>'}
 function resultsHTML(e,c){
- var h='<section class="bc-sec" id="bcResults"><h4>成果<span class="bc-tag">'
-  +(LIVE?"真文件/交付":"未接通")+'</span></h4>';
- if(!LIVE)return h+'<div class="bc-note">原型模式:未接交付台账,不显示假成果。</div></section>';
+ var h='<details class="bc-sec bc-fold" id="bcResults"><summary>成果<span class="bc-tag">'
+  +(LIVE?"真文件/交付":"未接通")+'</span></summary>';
+ if(!LIVE)return h+'<div class="bc-note">原型模式:未接交付台账,不显示假成果。</div></details>';
  var arts=c?artifactsOf(c):[];
- if(!arts.length)return h+'<div class="bc-note">暂无成果文件记录(任务台账 artifacts 为空)。</div></section>';
+ if(!arts.length)return h+'<div class="bc-note">暂无成果文件记录(任务台账 artifacts 为空)。</div></details>';
  h+=arts.map(function(a){return '<div class="bc-item">'+esc(a.name)
   +'<small>来自:'+esc(a.from)+'</small>'
   +(a.url?'<button class="bc-btn" data-bc="open" data-url="'+esc(a.url)+'">打开链接</button>'
    :a.path?'<button class="bc-btn" data-bc="art-view" data-path="'+esc(a.path)+'">查看</button> '
           +'<button class="bc-btn" data-bc="art-dl" data-path="'+esc(a.path)+'" data-name="'+esc(a.name)+'">下载</button>'
          :'<span class="bc-note">后端未给可打开链接或文件路径</span>')+'</div>'}).join("");
- return h+'</section>'}
+ return h+'</details>'}
 function consoleHTML(e){
  if(!e){var pend=typeof liveApprovals!=="undefined"?liveApprovals.list.filter(function(r){return r.status==="pending"}).length:0;
   return '<div class="bc-head"><span class="bc-av"><img loading="lazy" decoding="async" src="'+EGG+'" alt="JARVIS"></span>'
@@ -2685,7 +2685,7 @@ function advGroupsHTML(e,row){
    +row("备用模型(来源)",esc(modelDisplay(e.backupModel)))
    +row("Memory Scope(记忆范围)",esc(memScopeLabel(e.memoryScope)))
    +row("记忆开关",esc(memTxt)))
- +grp(3,"3 Skills 与工具",
+ +grp(3,"3 Skills 与应用",
    row("Skills",esc(off.length?("已关闭:"+off.join("、")):"全部可用"))
    +row("连接应用",esc((c.skills_tools.disabled_apps||[]).length?("已关闭:"+(c.skills_tools.disabled_apps||[]).map(function(id){var a=(typeof APPS!=="undefined")?APPS.find(function(x){return x[0]===id}):null;return a?a[1]:id}).join("、")):"全部默认可用(含连接应用,未连接的连接后生效)"))
    +row("Plugins / MCP",esc("Plugins "+onOff(c.skills_tools.plugins_enabled)+" · MCP "+onOff(c.skills_tools.mcp_enabled)))
