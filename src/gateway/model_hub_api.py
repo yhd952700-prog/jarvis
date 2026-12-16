@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 
 from ..model_hub import discovery as _discovery
 from ..model_hub import oauth as _oauth
-from ..model_hub.service import ModelHubError, ModelHubService
+from ..model_hub.service import BindingInvalidError, ModelHubError, ModelHubService
 
 router = APIRouter(tags=["model-hub"])
 
@@ -372,7 +372,19 @@ def put_binding(agent_id: str, body: BindingPut) -> Dict[str, Any]:
 
 @router.get("/api/v2/agents/{agent_id}/model-resolve")
 def resolve(agent_id: str, task_type: Optional[str] = None) -> Dict[str, Any]:
+    """无模型配置是正常空状态（新装/未连接模型），返回 200 空结果，
+    不让页面每次打开员工详情都在 console 里报 400；绑定失效（模型被删/
+    停用/缺凭证）仍是真错误，保留 400。service.resolve 语义不变
+    （runtime.provider_for_agent 靠 BindingInvalidError 判无模型）。"""
     try:
-        return get_service().resolve(agent_id, task_type=task_type)
+        resolved = get_service().resolve(agent_id, task_type=task_type)
+        resolved["resolved"] = True
+        return resolved
+    except BindingInvalidError as exc:
+        if exc.code == "no_model_configured":
+            return {"resolved": False, "agent_id": agent_id,
+                    "task_type": task_type, "model_pk": None,
+                    "code": exc.code, "message": exc.message}
+        raise _err(exc)
     except ModelHubError as exc:
         raise _err(exc)

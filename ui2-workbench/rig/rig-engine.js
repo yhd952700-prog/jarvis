@@ -114,6 +114,7 @@ class RigStage {
        the same textures, so this costs memory (~5MB/rig), not fill. */
     this.textureSize = opts.textureSize ?? 512;
     this.stats = {fps:0, frameMs:0, jsMs:0, frames:0, drawCalls:0};
+    this._texCount = 0; this._texBytes = 0; /* live GPU texture accounting */
     this._last = performance.now(); this._acc = 0; this._accN = 0; this._jsAcc = 0;
     this._running = true; this._raf = 0; this._draws = 0;
     this.W = 0; this.H = 0;
@@ -198,6 +199,9 @@ class RigStage {
     const gl = this.gl;
     for(const layer of LAYERS){
       const img = rig.sources[layer];
+      const oldTex = rig.textures[layer];
+      if(oldTex){ gl.deleteTexture(oldTex);
+        this._texCount--; this._texBytes -= rig._texBytes?.[layer] || 0; }
       const tex = gl.createTexture();
       gl.bindTexture(gl.TEXTURE_2D, tex);
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
@@ -214,6 +218,10 @@ class RigStage {
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
       gl.generateMipmap(gl.TEXTURE_2D);
       rig.textures[layer] = tex;
+      const dim = src.width || img.width;
+      const bytes = Math.round(dim * dim * 4 * 4 / 3); /* RGBA + mipmap chain */
+      (rig._texBytes = rig._texBytes || {})[layer] = bytes;
+      this._texCount++; this._texBytes += bytes;
     }
   }
   addCharacter(id, rigId, opts={}){
@@ -266,12 +274,19 @@ class RigStage {
     ch.homeX = x; ch.y = y; if(size) ch.size = size;
     if(ch.walkTo === null && ch.activity !== 'collaborating') ch.x = x;
   }
+  removeCharacter(id){ this.chars.delete(id); }
+  textureStats(){ return {textures:this._texCount, textureBytes:this._texBytes,
+    rigs:this.rigs.size, chars:this.chars.size}; }
   pause(){ this._paused = true; }
   resume(){ this._paused = false; this._last = performance.now(); }
   destroy(){
     this._running = false;
     cancelAnimationFrame(this._raf);
     if(this._ro) this._ro.disconnect();
+    for(const rig of this.rigs.values())
+      for(const layer of LAYERS)
+        if(rig.textures[layer]) this.gl.deleteTexture(rig.textures[layer]);
+    this._texCount = 0; this._texBytes = 0;
     const ext = this.gl.getExtension('WEBGL_lose_context');
     if(ext) ext.loseContext(); /* free the context slot on stage rebuild */
   }
