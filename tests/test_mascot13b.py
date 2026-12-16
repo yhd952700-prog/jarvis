@@ -152,7 +152,8 @@ def test_frontend_material_supplied_wiring():
     html = (ROOT / "ui2-workbench" / "index.html").read_text(encoding="utf-8")
     # 受阻区进 consoleHTML（桌面 compPanel + 手机 phComp 同源渲染）。
     assert "function blockedHTML(e,c)" in html
-    assert "actsHTML(e,c)+blockedHTML(e,c)+computerHTML(e,c)" in html
+    # mascot-waiting 起等待区在受阻区之前，同进 consoleHTML 同源渲染。
+    assert "actsHTML(e,c)+waitingHTML(e)+blockedHTML(e,c)+computerHTML(e,c)" in html
     # 只有缺材料语义（waiting_on=Hughes）才出补材料按钮。
     assert 't.waiting_on==="Hughes"&&t.task_id' in html
     assert 'data-bc="material"' in html

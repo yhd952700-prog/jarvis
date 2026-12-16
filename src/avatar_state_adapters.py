@@ -291,9 +291,22 @@ SOURCE_STATUS: List[Dict[str, Any]] = [
         "events": ["dependency.blocked", "dependency.resolved",
                    "user_input.required", "user_input.received"],
         "status": "connected",
-        "note": "waiting_for_input 生产者：工具 needs_clarification 时"
-        "轮末 notify_user_input_required（prompt=问题原文），用户在该"
-        "员工聊天回复（msg.sent 先发 user_input.received）解除。"
+        "note": "waiting_for_input 生产者（mascot-waiting 真触发点）："
+        "①工具 needs_clarification 轮末 ②本地无模型提醒澄清反问"
+        "（NeedsClarification），均发 USER_INPUT_REQUIRED 带 "
+        "employee_id/task_id=chat:{principal}:turn:{n}/run_id="
+        "correlation/session_id/prompt 所等信息/引擎 seq；用户在该"
+        "员工同会话聊天回复，msg.sent 按 waiting_tasks 逐作用域发 "
+        "USER_INPUT_RECEIVED 退出锁定（聚合被其他执行任务抑制时"
+        "同样解锁，异会话回复不解锁）。其他作用域真在执行时员工"
+        "不标 waiting（waiting_tasks 仍暴露），仅排队不抑制。"
+        "等输入与等依赖分开：缺材料/依赖=blocked，补材料走 "
+        "material-supplied 发 dependency.resolved，不冒充 "
+        "USER_INPUT_RECEIVED；plans 步骤 blocked 无结构化原因分类"
+        "（等回话还是等依赖不能确证）保持 blocked 不猜。未接通："
+        "模型纯文本提问（无工具 needs_clarification 信号）不检测"
+        "不猜；引擎/待澄清为进程内状态，重启后 waiting 不恢复"
+        "（无持久化生产者记录，不冒充）。"
         "blocked 生产者：Employee 依赖未满足分派/run_workflow、"
         "a2b 缺材料（waiting_on=Hughes）、collaboration 没配模型；"
         "解除源：依赖满足分派、material-supplied 端点、队员后来真"
@@ -531,9 +544,39 @@ def emit_runtime_event(
             current = engine.snapshot(value)
             if current.state is AvatarState.ERROR:
                 engine.emit(value, "user.retry", task_id=task_id)
-            elif current.state is AvatarState.WAITING_FOR_INPUT:
-                # 用户在该员工聊天里回复 = 等待的输入已收到（真实解除）。
-                engine.emit(value, "user_input.received", task_id=task_id)
+            # 用户在该员工聊天里回复 = 等待的输入已收到（真实解除，
+            # mascot-waiting）：按 waiting_tasks 逐作用域发
+            # USER_INPUT_RECEIVED（同 task_id/run_id 对位），不看聚合
+            # 态——聚合被其他执行任务抑制时回复同样要能解锁；任务级
+            # waiting 也不能靠员工级事件蒙混。session 两边都已知且
+            # 不同 = 在别的会话说话，不是这条等待的答复，不解锁；
+            # 任一边未知按旧口径兼容（存量无 session 明细）。
+            # 聊天澄清轮（task_id=chat:…）输入收到即该轮关闭。
+            for item in current.waiting_tasks:
+                wait_session = item.get("session_id")
+                if (
+                    session_id and wait_session
+                    and str(wait_session) != str(session_id)
+                ):
+                    continue
+                wait_task = item.get("task_id")
+                received_payload: Dict[str, Any] = {
+                    "source_event": "USER_INPUT_RECEIVED",
+                    "employee_id": value,
+                }
+                if isinstance(wait_task, str) and wait_task.startswith(
+                    "chat:"
+                ):
+                    received_payload["task_completed"] = True
+                engine.emit(
+                    value, "user_input.received",
+                    task_id=wait_task if isinstance(wait_task, str)
+                    else None,
+                    session_id=session_id,
+                    run_id=item.get("run_id")
+                    if isinstance(item.get("run_id"), str) else None,
+                    payload=received_payload,
+                )
         elif event_type in ("plan.done", "task.done"):
             # 同一轮工具失败进 error 锁定后，Runtime 继续生成/完成
             # 是真实恢复：先解锁再进 working/completed，否则员工
@@ -703,24 +746,56 @@ def notify_process_exit(agent_id: Any) -> bool:
 
 def notify_user_input_required(
     agent_id: Any, prompt: str = "", task_id: Optional[str] = None,
-    run_id: Optional[str] = None,
+    run_id: Optional[str] = None, session_id: Optional[str] = None,
 ) -> bool:
-    """等待用户输入（锁定态，显示等待内容 prompt）。"""
+    """等待用户输入（锁定态，显示等待内容 prompt）。
+
+    USER_INPUT_REQUIRED 带 employee_id/task_id/run_id/session_id 与
+    所等信息 prompt/waiting_for，序号 seq 由引擎分配并进 detail/
+    waiting_tasks（mascot-waiting）。等输入与等依赖（blocked）分开：
+    本事件只由 USER_INPUT_RECEIVED 解除，dependency.resolved 不解。
+    """
+    clean = agent_id.strip() if isinstance(agent_id, str) else ""
     return _notify(
         agent_id, "user_input.required", task_id=task_id, run_id=run_id,
-        payload={"source_event": "USER_INPUT_REQUIRED", "prompt": str(prompt or "")},
+        session_id=session_id,
+        payload={
+            "source_event": "USER_INPUT_REQUIRED",
+            "employee_id": clean,
+            "task_id": task_id,
+            "run_id": run_id,
+            "session_id": session_id,
+            "prompt": str(prompt or ""),
+            "waiting_for": str(prompt or ""),
+        },
     )
 
 
 def notify_user_input_received(
     agent_id: Any, task_id: Optional[str] = None,
     run_id: Optional[str] = None, has_active_task: Optional[bool] = None,
+    session_id: Optional[str] = None, task_completed: bool = False,
 ) -> bool:
-    payload: Dict[str, Any] = {"source_event": "USER_INPUT_RECEIVED"}
+    """输入已收到（Hughes 回复/补信息），退出 waiting 锁定。
+
+    task_completed=True 表示该等待所属轮次/任务随输入关闭
+    （聊天澄清轮），任务层 completed；否则回 working 继续执行。
+    """
+    clean = agent_id.strip() if isinstance(agent_id, str) else ""
+    payload: Dict[str, Any] = {
+        "source_event": "USER_INPUT_RECEIVED",
+        "employee_id": clean,
+        "task_id": task_id,
+        "run_id": run_id,
+        "session_id": session_id,
+    }
     if isinstance(has_active_task, bool):
         payload["has_active_task"] = has_active_task
+    if task_completed:
+        payload["task_completed"] = True
     return _notify(
         agent_id, "user_input.received", task_id=task_id, run_id=run_id,
+        session_id=session_id,
         payload=payload,
     )
 

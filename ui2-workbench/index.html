@@ -2220,7 +2220,9 @@ function liveStopAvatarSSE(){if(liveAvatarSSE){liveAvatarSSE.close();liveAvatarS
 window.JarvisLivingSpace={applyState:function(detail){if(!detail)return;
   applyAvatarItem({botId:String(detail.bot_id||detail.employee_id||detail.id||""),
    state:detail.state||detail.status||"idle",seq:detail.seq||0,
-   activity:detail.activity||null,detail:detail.detail||{}});renderAll()},
+   activity:detail.activity||null,detail:detail.detail||{},
+   blockedTasks:detail.blocked_tasks||detail.blockedTasks||[],
+   waitingTasks:detail.waiting_tasks||detail.waitingTasks||[]});renderAll()},
  connectSSE:function(){liveStartAvatarSSE()},disconnectSSE:function(){liveStopAvatarSSE()}};
 document.addEventListener("visibilitychange",()=>{
  document.body.classList.toggle("doc-hidden",document.hidden);
@@ -2949,6 +2951,24 @@ function blockedHTML(e,c){
  if(c&&c.materialMsg)h+='<div class="'+(c.materialError?"bc-err":"bc-note")+'">'
   +esc(c.materialMsg)+'</div>';
  return h+'</section>'}
+/* mascot-waiting：等待输入区（桌面右侧控制台 + 手机电脑区同源
+   consoleHTML）。数据来自 avatar_state snapshot/SSE 的 waiting_tasks
+   （employee_id/task_id/run_id/seq/prompt 真事件，聚合被其他执行任务
+   抑制时仍显示）。等输入≠等依赖：这里不做假按钮，明示在该员工聊天
+   回复/补信息后由后端 USER_INPUT_RECEIVED 自动退出等待。 */
+function waitingHTML(e){
+ var tasks=(e.waitingTasks||[]).filter(function(t){return t&&(t.prompt||t.waiting_for||t.task_id)});
+ if(!tasks.length)return"";
+ var h='<section class="bc-sec" id="bcWaiting"><h4>等待输入<span class="bc-tag">'
+  +(LIVE?"真实状态事件":"未接通")+'</span></h4>';
+ h+=tasks.map(function(t){
+  return '<div class="bc-item"><b>等待输入</b>'
+   +((t.prompt||t.waiting_for)?"："+esc(t.prompt||t.waiting_for):"")
+   +(t.task_id?'<small>任务 '+esc(t.task_id)+'</small>':"")
+   +(t.run_id?'<small>运行 '+esc(t.run_id)+'</small>':"")
+   +'<small>在该员工聊天里回复/补信息后自动退出等待</small>'
+   +'</div>'}).join("");
+ return h+'</section>'}
 function consoleHTML(e){
  if(!e){var pend=typeof liveApprovals!=="undefined"?liveApprovals.list.filter(function(r){return r.status==="pending"}).length:0;
   return '<div class="bc-head bc-head-jarvis"><span class="bc-av"><img loading="lazy" decoding="async" src="'+EGG+'" alt="JARVIS"></span>'
@@ -2960,7 +2980,7 @@ function consoleHTML(e){
   +(LIVE?'<div class="bc-row"><span>待审批(全队)</span><b>'+pend+' 件</b></div>':"")
   +'</section>'}
  var c=cache[e.id]||null;
- return headHTML(e,c)+actsHTML(e,c)+blockedHTML(e,c)+computerHTML(e,c)+taskHTML(e,c)+activityHTML(e,c)+resultsHTML(e,c)}
+ return headHTML(e,c)+actsHTML(e,c)+waitingHTML(e)+blockedHTML(e,c)+computerHTML(e,c)+taskHTML(e,c)+activityHTML(e,c)+resultsHTML(e,c)}
 function loadFrame(e){
  if(!LIVE||!e)return;
  document.querySelectorAll("#bcFrame").forEach(function(img){

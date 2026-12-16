@@ -830,6 +830,8 @@ class JarvisAssistant:
 
             emit_runtime_event(
                 self._avatar_agent_id(), event_type,
+                session_id=str(getattr(self, "principal", "") or "")
+                or None,
                 payload={"source": "ai.jarvis", **payload})
         except Exception:  # noqa: BLE001
             pass
@@ -844,13 +846,35 @@ class JarvisAssistant:
         """
         question = _clarification_question(tool_output)
         if question:
-            self._pending_clarification = question
+            self._note_clarification(question)
+
+    def _note_clarification(self, question: str) -> None:
+        """暂存待澄清问题 + 本轮归属（mascot-waiting 真生产者）。
+
+        task_id=chat:{principal}:turn:{n}（本轮聊天任务）、
+        run_id=本轮 correlation、session_id=principal（会话主体）；
+        轮末 USER_INPUT_REQUIRED 带全，回复解除按同 id 对位。
+        """
+        self._pending_clarification = str(question or "")
+        principal = str(getattr(self, "principal", "") or "")
+        self._pending_clarification_meta = {
+            "task_id": f"chat:{principal}:turn:{getattr(self, 'turn', 0)}",
+            "run_id": str(
+                getattr(self, "last_turn_correlation_id", "") or ""
+            ) or None,
+            "session_id": principal or None,
+        }
+
+    def _clear_pending_clarification(self) -> None:
+        self._pending_clarification = ""
+        self._pending_clarification_meta = {}
 
     def _finish_avatar_turn(self, status: str) -> None:
         """轮末状态：完成且有待澄清问题 → waiting_for_input（锁定，
         显示等待内容）；否则原 task.done/task.failed/idle 口径不变。"""
         question = str(getattr(self, "_pending_clarification", "") or "")
-        self._pending_clarification = ""
+        meta = dict(getattr(self, "_pending_clarification_meta", {}) or {})
+        self._clear_pending_clarification()
         if status == "completed" and question:
             try:
                 from src.avatar_state_adapters import (
@@ -858,7 +882,10 @@ class JarvisAssistant:
                 )
 
                 notify_user_input_required(
-                    self._avatar_agent_id(), prompt=question)
+                    self._avatar_agent_id(), prompt=question,
+                    task_id=meta.get("task_id"),
+                    run_id=meta.get("run_id"),
+                    session_id=meta.get("session_id"))
                 return
             except Exception:  # noqa: BLE001 - 状态面不拖垮聊天
                 pass
@@ -1185,6 +1212,9 @@ class JarvisAssistant:
                 user_id, cleaned, tz=read_account_timezone(user_id)
             )
         except NeedsClarification as exc:
+            # 真在等 Hughes 补具体时间：记待澄清，轮末发
+            # USER_INPUT_REQUIRED（mascot-waiting），回复后解除。
+            self._note_clarification(str(exc))
             return str(exc)
         except Exception as exc:  # noqa: BLE001 - 兜底失败不挡聊天
             self._log.warning("本地提醒兜底失败，走原来没配模型提示：%s", exc)
@@ -1211,7 +1241,7 @@ class JarvisAssistant:
         if denial is not None:
             return denial
         # W1: 真实聊天开始 -> thinking（带权威 agent_id）。
-        self._pending_clarification = ""
+        self._clear_pending_clarification()
         self._emit_avatar("msg.sent", turn=getattr(self, "turn", 0))
 
         # 2-3. 构建 messages（system + 历史 + 当前）+ 生成（真实 LLM / mock）。
@@ -1328,7 +1358,7 @@ class JarvisAssistant:
             yield denial["reply"]
             return
         # W1: 真实聊天开始 -> thinking（带权威 agent_id）。
-        self._pending_clarification = ""
+        self._clear_pending_clarification()
         self._emit_avatar("msg.sent", turn=getattr(self, "turn", 0))
 
         # P0-2 乐观保存 backstop：网关已在 event_stream 里预存时
@@ -1354,8 +1384,9 @@ class JarvisAssistant:
                 message, local_reply, correlation_id, "completed",
                 attachments=attachments,
             )
-            self._emit_avatar("task.done", turn=getattr(self, "turn", 0),
-                              status="completed")
+            # 与 chat() 同口径：本地澄清反问进 waiting_for_input，
+            # 否则 task.done（mascot-waiting 修流式绕过）。
+            self._finish_avatar_turn("completed")
             self._log.info("EXIT chat_stream status=completed")
             return
 
