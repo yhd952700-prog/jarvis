@@ -1,4 +1,4 @@
-"""E 线工人2：吉祥物 11 状态快照 API + SSE 推送 + avatar_id 绑定。
+"""E 线工人2：吉祥物 13 状态快照 API + SSE 推送 + avatar_id 绑定。
 
 路由（产品 app src/gateway/main.py 注册；每个端点走
 require_account_principal / write 版做账号鉴权与视角，SSE 另允许
@@ -33,6 +33,12 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
+from src.avatar_state import (
+    STATE_LABELS_ZH,
+    AvatarState,
+    full_presentation_matrix,
+    presentation_for,
+)
 from src.avatar_state_adapters import (
     CUSTOM_AVATAR_ID,
     VALID_AVATAR_IDS,
@@ -71,6 +77,7 @@ def _employee_item(bot: Dict[str, Any]) -> Dict[str, Any]:
     return {
         "bot_id": str(bot["id"]),
         "agent_id": str(bot["id"]),
+        "employee_id": str(bot["id"]),
         "name": str(bot.get("name") or ""),
         "avatar_id": avatar_id,
         "avatar_url": str(bot.get("avatar_url") or ""),
@@ -84,6 +91,18 @@ def _employee_item(bot: Dict[str, Any]) -> Dict[str, Any]:
         "last_event_id": snap.last_event_id,
         "updated_at": snap.updated_at_iso,
         "tasks": {k: v.value for k, v in snap.tasks.items()},
+        # 13 状态增量：等待内容/受阻原因+等待对象、协作活动、任务层、
+        # 受阻/等待任务清单、14 吉祥物表现映射（徽标/动画/reduced-motion）。
+        "detail": dict(snap.detail),
+        "activity": dict(snap.activity) if snap.activity else None,
+        "task_states": {
+            k: v.to_dict() for k, v in snap.task_states.items()
+        },
+        "blocked_tasks": [dict(item) for item in snap.blocked_tasks],
+        "waiting_tasks": [dict(item) for item in snap.waiting_tasks],
+        "presentation": presentation_for(
+            avatar_id, snap.state, snap.activity, snap.detail
+        ),
     }
 
 
@@ -140,6 +159,11 @@ def get_config(
         "adapters_attached": status["attached"],
         "adapter_stats": status["stats"],
         "sources": status["sources"],
+        "states": [
+            {"state": state.value, "label_zh": STATE_LABELS_ZH[state]}
+            for state in AvatarState
+        ],
+        "presentation_matrix": full_presentation_matrix(),
     }
 
 
@@ -255,6 +279,21 @@ def stream_avatar_state(
                 "last_event_id": snap.last_event_id,
                 "updated_at": snap.updated_at_iso,
                 "tasks": {k: v.value for k, v in snap.tasks.items()},
+                "detail": dict(snap.detail),
+                "activity": dict(snap.activity) if snap.activity else None,
+                "task_states": {
+                    k: v.to_dict() for k, v in snap.task_states.items()
+                },
+                "blocked_tasks": [
+                    dict(item) for item in snap.blocked_tasks
+                ],
+                "waiting_tasks": [
+                    dict(item) for item in snap.waiting_tasks
+                ],
+                "presentation": presentation_for(
+                    str(base.get("avatar_id") or ""),
+                    snap.state, snap.activity, snap.detail,
+                ),
             }
         )
         # avatar_id 可能刚被换过：以库为准刷新这一项。

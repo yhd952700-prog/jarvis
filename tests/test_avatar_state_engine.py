@@ -1,4 +1,4 @@
-"""E 线 11 状态事件核心引擎测试（SPEC §3）。
+"""E 线 13 状态事件核心引擎测试（原 11 状态 SPEC §3 + 13 状态增量）。
 
 覆盖：事件映射全表、锁定/解除、乱序/重复/过期、多员工独立、
 多任务优先级聚合、completed 瞬态逻辑时钟、快照、订阅回调。
@@ -48,23 +48,30 @@ def make_engine(**kwargs):
 # ---------------------------------------------------------------------- #
 # 枚举 / 标签 / 优先级定版
 # ---------------------------------------------------------------------- #
-def test_eleven_states_labels_and_priority_order():
+def test_thirteen_states_labels_and_priority_order():
     assert [s.value for s in AvatarState] == [
         "idle", "listening", "thinking", "planning", "working",
         "tool_running", "awaiting_approval", "completed", "error",
-        "paused", "offline",
+        "paused", "offline", "waiting_for_input", "blocked",
     ]
     assert set(STATE_LABELS_ZH) == set(AvatarState)
     assert all(STATE_LABELS_ZH[s] for s in AvatarState)
     assert [s.value for s in PRIORITY_ORDER] == [
-        "awaiting_approval", "error", "paused", "offline", "tool_running",
+        "awaiting_approval", "waiting_for_input", "error", "paused",
+        "offline", "blocked", "tool_running",
         "working", "planning", "thinking", "listening", "completed", "idle",
     ]
     assert LOCKED_STATES == {
         AvatarState.AWAITING_APPROVAL,
         AvatarState.ERROR,
         AvatarState.PAUSED,
+        AvatarState.WAITING_FOR_INPUT,
+        AvatarState.BLOCKED,
     }
+    assert UNLOCK_EVENTS[AvatarState.WAITING_FOR_INPUT] == {
+        "user_input.received"
+    }
+    assert UNLOCK_EVENTS[AvatarState.BLOCKED] == {"dependency.resolved"}
     assert UNLOCK_EVENTS[AvatarState.PAUSED] == {"agent.resumed"}
 
 
@@ -105,6 +112,17 @@ MAPPING_CASES = [
     ([("task.failed", TASK)], "user.retry", TASK, "thinking"),
     ([("task.failed", TASK)], "user.cancel", TASK, "idle"),
     ([("approval.requested", TASK)], "user.cancel", TASK, "idle"),
+    # 13 状态增量
+    ([], "user_input.required", TASK, "waiting_for_input"),
+    ([("user_input.required", TASK)], "user_input.received", TASK, "working"),
+    ([], "dependency.blocked", TASK, "blocked"),
+    ([("dependency.blocked", TASK)], "dependency.resolved", TASK, "working"),
+    ([], "task.queued", TASK, "idle"),  # queued 非员工状态
+    ([], "task.started", TASK, "thinking"),
+    ([], "task.cancelled", TASK, "idle"),
+    ([], "collaboration.started", TASK, "working"),
+    ([("collaboration.started", TASK)], "collaboration.step", TASK, "working"),
+    ([("collaboration.started", TASK)], "collaboration.ended", TASK, "working"),
 ]
 
 
@@ -130,6 +148,11 @@ def test_mapping_table_covers_every_spec_event():
         "task.done", "idle.timeout", "task.failed", "tool.error",
         "agent.paused", "agent.resumed", "connection.lost", "process.exit",
         "connection.restored", "user.ack", "user.cancel", "user.retry",
+        "user_input.required", "user_input.received",
+        "dependency.blocked", "dependency.resolved",
+        "task.queued", "task.started", "task.cancelled",
+        "collaboration.started", "collaboration.step",
+        "collaboration.ended",
     }
     covered = {case[1] for case in MAPPING_CASES}
     assert covered == set(EVENT_STATE_MAP)

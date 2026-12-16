@@ -1,4 +1,4 @@
-"""E 线四类真实事件源集成测试：真实发出点 -> 11 状态引擎。
+"""E 线四类真实事件源集成测试：真实发出点 -> 13 状态引擎。
 
 不用 Mock 代替发出点：工具走 JarvisAssistant._execute_tool 真分发 +
 ToolRegistry 真执行；聆听走 VoiceSession 真状态机；暂停/离线走

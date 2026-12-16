@@ -1,4 +1,4 @@
-"""E 线工人2：真实事件源 -> 11 状态引擎（src/avatar_state）适配层。
+"""E 线工人2：真实事件源 -> 13 状态引擎（src/avatar_state）适配层。
 
 本模块只做三件事，不另建状态机：
 1. avatar_id 校验与 bots.avatar_id 兼容迁移/回滚 SQL；
@@ -298,6 +298,19 @@ SOURCE_STATUS: List[Dict[str, Any]] = [
         "实例；仅提供 map_employee_status 纯映射，未接线。",
     },
     {
+        "source": "13 状态增量事件（waiting_for_input/blocked/queued/collaborating）",
+        "events": [
+            "user_input.required", "user_input.received",
+            "dependency.blocked", "dependency.resolved",
+            "task.queued", "collaboration.started", "collaboration.ended",
+        ],
+        "status": "partial",
+        "note": "引擎+notify_* 入口+kernel/push 映射已备；现有真实发出点"
+        "尚无带 bot_id 的 waiting_input/blocked 生产者（a2b waiting_human "
+        "是审批背书、保持 approval.requested；waiting_material 无 bot_id "
+        "归属），生产者补 bot_id 后自动生效，绝不猜员工。",
+    },
+    {
         "source": "D4 打包管线 / D5 埋点 sink",
         "events": [],
         "status": "not_connected",
@@ -342,6 +355,18 @@ KERNEL_EVENT_MAP: Dict[str, Optional[str]] = {
     "connection.lost": "connection.lost",
     "connection.restored": "connection.restored",
     "process.exit": "process.exit",
+    # 13 状态增量（data 带 agent_id 时归属）
+    "user_input.required": "user_input.required",
+    "user_input.received": "user_input.received",
+    "USER_INPUT_REQUIRED": "user_input.required",
+    "USER_INPUT_RECEIVED": "user_input.received",
+    "dependency.blocked": "dependency.blocked",
+    "dependency.resolved": "dependency.resolved",
+    "DEPENDENCY_BLOCKED": "dependency.blocked",
+    "DEPENDENCY_RESOLVED": "dependency.resolved",
+    "task.queued": "task.queued",
+    "collaboration.started": "collaboration.started",
+    "collaboration.ended": "collaboration.ended",
 }
 
 #: a2b bot.status 六种状态 -> 引擎事件 type。
@@ -367,6 +392,16 @@ TASK_LIFECYCLE_EVENT_MAP: Dict[str, Optional[str]] = {
     "cancelled": "user.cancel",
     "paused": "agent.paused",
     "resumed": "agent.resumed",
+    # 13 状态增量：waiting_human 是审批背书，保持 approval.requested；
+    # 下面为新生产者约定名（带 bot_id 才归属）。
+    "queued": "task.queued",
+    "waiting_input": "user_input.required",
+    "input_received": "user_input.received",
+    "blocked": "dependency.blocked",
+    "stuck": "dependency.blocked",
+    "unblocked": "dependency.resolved",
+    "collaborating": "collaboration.started",
+    "collaboration_ended": "collaboration.ended",
 }
 
 #: a2b approval.changed 的 status 字段 -> 引擎事件 type。
@@ -377,7 +412,7 @@ APPROVAL_STATUS_EVENT_MAP: Dict[str, Optional[str]] = {
     "expired": "approval.rejected",
 }
 
-#: Employee.current_status() 取值 -> 11 状态（纯映射，未接线）。
+#: Employee.current_status() 取值 -> 13 状态（纯映射，未接线）。
 EMPLOYEE_STATUS_MAP: Dict[str, AvatarState] = {
     "idle": AvatarState.IDLE,
     "running": AvatarState.WORKING,
@@ -523,6 +558,8 @@ _UNLOCK_FOR_STATE = {
     AvatarState.AWAITING_APPROVAL: "approval.granted",
     AvatarState.ERROR: "user.ack",
     AvatarState.PAUSED: "agent.resumed",
+    AvatarState.WAITING_FOR_INPUT: "user_input.received",
+    AvatarState.BLOCKED: "dependency.resolved",
 }
 
 
@@ -570,6 +607,7 @@ def _notify(
     task_id: Optional[str] = None,
     session_id: Optional[str] = None,
     payload: Optional[Mapping] = None,
+    run_id: Optional[str] = None,
 ) -> bool:
     clean = agent_id.strip() if isinstance(agent_id, str) else ""
     if not clean:
@@ -583,6 +621,7 @@ def _notify(
             engine_type,
             task_id=task_id or None,
             session_id=session_id or None,
+            run_id=run_id or None,
             payload=dict(payload or {}),
         )
     except Exception:  # noqa: BLE001 - 状态面故障不拖垮发出方
@@ -655,6 +694,96 @@ def notify_process_exit(agent_id: Any) -> bool:
                    payload={"source_event": "process.exit"})
 
 
+def notify_user_input_required(
+    agent_id: Any, prompt: str = "", task_id: Optional[str] = None,
+    run_id: Optional[str] = None,
+) -> bool:
+    """等待用户输入（锁定态，显示等待内容 prompt）。"""
+    return _notify(
+        agent_id, "user_input.required", task_id=task_id, run_id=run_id,
+        payload={"source_event": "USER_INPUT_REQUIRED", "prompt": str(prompt or "")},
+    )
+
+
+def notify_user_input_received(
+    agent_id: Any, task_id: Optional[str] = None,
+    run_id: Optional[str] = None, has_active_task: Optional[bool] = None,
+) -> bool:
+    payload: Dict[str, Any] = {"source_event": "USER_INPUT_RECEIVED"}
+    if isinstance(has_active_task, bool):
+        payload["has_active_task"] = has_active_task
+    return _notify(
+        agent_id, "user_input.received", task_id=task_id, run_id=run_id,
+        payload=payload,
+    )
+
+
+def notify_dependency_blocked(
+    agent_id: Any, reason: str = "", waiting_on: str = "",
+    task_id: Optional[str] = None, run_id: Optional[str] = None,
+) -> bool:
+    """依赖受阻（锁定态，显示原因 + 等待对象）。"""
+    return _notify(
+        agent_id, "dependency.blocked", task_id=task_id, run_id=run_id,
+        payload={
+            "source_event": "DEPENDENCY_BLOCKED",
+            "reason": str(reason or ""),
+            "waiting_on": str(waiting_on or ""),
+        },
+    )
+
+
+def notify_dependency_resolved(
+    agent_id: Any, task_id: Optional[str] = None,
+    run_id: Optional[str] = None, has_active_task: Optional[bool] = None,
+) -> bool:
+    payload: Dict[str, Any] = {"source_event": "DEPENDENCY_RESOLVED"}
+    if isinstance(has_active_task, bool):
+        payload["has_active_task"] = has_active_task
+    return _notify(
+        agent_id, "dependency.resolved", task_id=task_id, run_id=run_id,
+        payload=payload,
+    )
+
+
+def notify_task_queued(
+    agent_id: Any, task_id: str, run_id: Optional[str] = None,
+) -> bool:
+    """任务排队（任务层 queued，非员工状态）。"""
+    return _notify(
+        agent_id, "task.queued", task_id=task_id, run_id=run_id,
+        payload={"source_event": "task.queued"},
+    )
+
+
+def notify_collaboration_started(
+    agent_id: Any, collaborators: Any = None, step: str = "",
+    task_id: Optional[str] = None, run_id: Optional[str] = None,
+) -> bool:
+    """协作开始（Working 活动类型，非第 14 状态）。"""
+    return _notify(
+        agent_id, "collaboration.started", task_id=task_id, run_id=run_id,
+        payload={
+            "source_event": "collaboration.started",
+            "collaborators": [str(item) for item in (collaborators or [])],
+            "step": str(step or ""),
+        },
+    )
+
+
+def notify_collaboration_ended(
+    agent_id: Any, task_id: Optional[str] = None,
+    run_id: Optional[str] = None, has_active_task: Optional[bool] = None,
+) -> bool:
+    payload: Dict[str, Any] = {"source_event": "collaboration.ended"}
+    if isinstance(has_active_task, bool):
+        payload["has_active_task"] = has_active_task
+    return _notify(
+        agent_id, "collaboration.ended", task_id=task_id, run_id=run_id,
+        payload=payload,
+    )
+
+
 def apply_kernel_event(engine: AvatarStateEngine, event: Any) -> bool:
     """把一个内核 EventBus 事件映射进引擎。生效返回 True。
 
@@ -677,10 +806,13 @@ def apply_kernel_event(engine: AvatarStateEngine, event: Any) -> bool:
         _bump("dropped_unattributed")
         return False
     payload: Dict[str, Any] = {"source_event": event_type}
-    if isinstance(data, Mapping) and isinstance(
-        data.get("has_active_task"), bool
-    ):
-        payload["has_active_task"] = data["has_active_task"]
+    if isinstance(data, Mapping):
+        if isinstance(data.get("has_active_task"), bool):
+            payload["has_active_task"] = data["has_active_task"]
+        for key in ("prompt", "question", "reason", "waiting_on",
+                    "waiting_for", "dependency", "step", "collaborators"):
+            if key in data:
+                payload[key] = data[key]
     return _emit(
         engine, agent_id, engine_type,
         task_id=_extract_task_id(data), payload=payload,
@@ -724,10 +856,20 @@ def apply_push_event(engine: AvatarStateEngine, event: Any) -> bool:
         if agent_id is None:
             _bump("dropped_unattributed")
             return False
+        payload = {"source_event": "task.lifecycle"}
+        for key in ("prompt", "question", "reason", "waiting_on",
+                    "waiting_for", "dependency", "step", "collaborators",
+                    "title"):
+            if key in data:
+                payload[key] = data[key]
+        if engine_type == "user_input.required" and not payload.get("prompt"):
+            payload["prompt"] = str(data.get("title") or "")
+        if engine_type == "dependency.blocked" and not payload.get("reason"):
+            payload["reason"] = str(data.get("title") or "")
         return _emit(
             engine, agent_id, engine_type,
             task_id=_extract_task_id(data),
-            payload={"source_event": "task.lifecycle"},
+            payload=payload,
         )
 
     if event_type == "approval.changed":

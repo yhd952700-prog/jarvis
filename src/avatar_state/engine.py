@@ -1,4 +1,4 @@
-"""11 状态吉祥物状态核心引擎（E 线，规格见 jarvis-e-avatar-spec/SPEC.md §3）。
+"""13 状态吉祥物状态核心引擎（E 线，规格见 jarvis-e-avatar-spec/SPEC.md §3）。
 
 纯标准库、无外部依赖。设计要点：
 
@@ -25,6 +25,24 @@
 - approval.rejected -> idle，或 payload task_failed=True 时 -> error。
 connection.restored -> idle，不复活旧锁定：员工级 awaiting_approval 时
 connection.* 被锁定拦截，审批未决须由审批队列重发 approval.requested。
+
+13 状态增量（2026-12-16 E 线，增量不推倒）：
+- 新增 waiting_for_input（等待用户输入，detail.prompt 显示等待内容）与
+  blocked（受阻，detail.reason + detail.waiting_on 显示原因与等待对象），
+  均为锁定态，只由各自解除事件 user_input.received / dependency.resolved
+  退出（user.cancel 亦不退出）。事件名双写：规范点分小写，大写
+  USER_INPUT_REQUIRED / USER_INPUT_RECEIVED / DEPENDENCY_BLOCKED /
+  DEPENDENCY_RESOLVED 作为别名归一（EVENT_ALIASES）。
+- Blocked 聚合：员工有其他可执行作用域（listening/thinking/planning/
+  working/tool_running）或排队/运行中任务时，单任务受阻不标员工 Blocked；
+  受阻任务仍在 snapshot.blocked_tasks 暴露原因。无其他可执行任务时员工
+  才显示 blocked。
+- 任务状态独立层 TaskStatus（queued/running/blocked/completed/failed/
+  cancelled）：queued 不是员工状态，task.queued 不改变员工状态。
+- Collaborating 是 Working 的活动类型（snapshot.activity），不是第 14
+  状态：collaboration.started/step/ended 维护协作员工/任务/步骤。
+- Event 带 employee_id（agent_id 别名）/task_id/run_id/时间/seq；
+  乱序/重复/过期处理与原 11 状态一致。export_state/restore 支持恢复。
 """
 
 from __future__ import annotations
@@ -40,6 +58,14 @@ from typing import Callable, Dict, List, Mapping, Optional, Tuple
 
 __all__ = [
     "AvatarState",
+    "TaskStatus",
+    "TaskSnapshot",
+    "EVENT_ALIASES",
+    "USER_INPUT_REQUIRED",
+    "USER_INPUT_RECEIVED",
+    "DEPENDENCY_BLOCKED",
+    "DEPENDENCY_RESOLVED",
+    "EXECUTABLE_STATES",
     "STATE_LABELS_ZH",
     "PRIORITY_ORDER",
     "STATE_PRIORITY",
@@ -55,7 +81,7 @@ __all__ = [
 
 
 class AvatarState(str, Enum):
-    """11 状态枚举（值即对外字符串）。"""
+    """13 状态枚举（值即对外字符串）。原 11 + waiting_for_input/blocked。"""
 
     IDLE = "idle"
     LISTENING = "listening"
@@ -68,6 +94,8 @@ class AvatarState(str, Enum):
     ERROR = "error"
     PAUSED = "paused"
     OFFLINE = "offline"
+    WAITING_FOR_INPUT = "waiting_for_input"
+    BLOCKED = "blocked"
 
 
 STATE_LABELS_ZH: Dict[AvatarState, str] = {
@@ -82,14 +110,18 @@ STATE_LABELS_ZH: Dict[AvatarState, str] = {
     AvatarState.ERROR: "异常",
     AvatarState.PAUSED: "已暂停",
     AvatarState.OFFLINE: "离线",
+    AvatarState.WAITING_FOR_INPUT: "等待输入",
+    AvatarState.BLOCKED: "受阻",
 }
 
 # 优先级从高到低（SPEC §3 定版顺序）。
 PRIORITY_ORDER: Tuple[AvatarState, ...] = (
     AvatarState.AWAITING_APPROVAL,
+    AvatarState.WAITING_FOR_INPUT,
     AvatarState.ERROR,
     AvatarState.PAUSED,
     AvatarState.OFFLINE,
+    AvatarState.BLOCKED,
     AvatarState.TOOL_RUNNING,
     AvatarState.WORKING,
     AvatarState.PLANNING,
@@ -105,7 +137,24 @@ STATE_PRIORITY: Dict[AvatarState, int] = {
 }
 
 LOCKED_STATES = frozenset(
-    {AvatarState.AWAITING_APPROVAL, AvatarState.ERROR, AvatarState.PAUSED}
+    {
+        AvatarState.AWAITING_APPROVAL,
+        AvatarState.ERROR,
+        AvatarState.PAUSED,
+        AvatarState.WAITING_FOR_INPUT,
+        AvatarState.BLOCKED,
+    }
+)
+
+#: 可执行作用域：存在时单任务 blocked 不标员工 Blocked（聚合抑制）。
+EXECUTABLE_STATES = frozenset(
+    {
+        AvatarState.LISTENING,
+        AvatarState.THINKING,
+        AvatarState.PLANNING,
+        AvatarState.WORKING,
+        AvatarState.TOOL_RUNNING,
+    }
 )
 
 # 锁定状态各自的解除事件（SPEC §3；paused 只由 agent.resumed 解除）。
@@ -115,7 +164,37 @@ UNLOCK_EVENTS: Dict[AvatarState, frozenset] = {
     ),
     AvatarState.ERROR: frozenset({"user.ack", "user.retry", "user.cancel"}),
     AvatarState.PAUSED: frozenset({"agent.resumed"}),
+    # 只由解除事件退出（user.cancel 亦不退出，严守锁定语义）。
+    AvatarState.WAITING_FOR_INPUT: frozenset({"user_input.received"}),
+    AvatarState.BLOCKED: frozenset({"dependency.resolved"}),
 }
+
+#: 13 状态增量事件（规范名；大写名为别名，见 EVENT_ALIASES）。
+USER_INPUT_REQUIRED = "user_input.required"
+USER_INPUT_RECEIVED = "user_input.received"
+DEPENDENCY_BLOCKED = "dependency.blocked"
+DEPENDENCY_RESOLVED = "dependency.resolved"
+
+EVENT_ALIASES: Dict[str, str] = {
+    "USER_INPUT_REQUIRED": USER_INPUT_REQUIRED,
+    "USER_INPUT_RECEIVED": USER_INPUT_RECEIVED,
+    "DEPENDENCY_BLOCKED": DEPENDENCY_BLOCKED,
+    "DEPENDENCY_RESOLVED": DEPENDENCY_RESOLVED,
+    "TASK_QUEUED": "task.queued",
+    "COLLABORATION_STARTED": "collaboration.started",
+    "COLLABORATION_ENDED": "collaboration.ended",
+}
+
+
+class TaskStatus(str, Enum):
+    """任务状态独立层（与员工 13 状态正交；queued 不是员工状态）。"""
+
+    QUEUED = "queued"
+    RUNNING = "running"
+    BLOCKED = "blocked"
+    COMPLETED = "completed"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
 
 EVENT_STATE_MAP: Dict[str, AvatarState] = {
     "session.open": AvatarState.LISTENING,
@@ -141,6 +220,45 @@ EVENT_STATE_MAP: Dict[str, AvatarState] = {
     "user.ack": AvatarState.IDLE,
     "user.cancel": AvatarState.IDLE,
     "user.retry": AvatarState.THINKING,
+    # 13 状态增量
+    "user_input.required": AvatarState.WAITING_FOR_INPUT,
+    "user_input.received": AvatarState.WORKING,  # 或 idle（无活跃任务）
+    "dependency.blocked": AvatarState.BLOCKED,
+    "dependency.resolved": AvatarState.WORKING,  # 或 idle（无活跃任务）
+    "task.queued": AvatarState.IDLE,  # 占位：实际不改变员工状态
+    "task.started": AvatarState.THINKING,
+    "task.cancelled": AvatarState.IDLE,
+    "collaboration.started": AvatarState.WORKING,
+    "collaboration.step": AvatarState.WORKING,
+    "collaboration.ended": AvatarState.WORKING,  # 或 idle（无活跃任务）
+}
+
+#: 不改变员工头像状态、只动任务层/活动层的事件。
+_NO_AVATAR_CHANGE = frozenset({"task.queued"})
+
+#: 事件 -> 任务层状态（带 task_id 时生效；未列出者不改变任务层）。
+_TASK_STATUS_BY_EVENT: Dict[str, TaskStatus] = {
+    "task.queued": TaskStatus.QUEUED,
+    "task.accepted": TaskStatus.RUNNING,
+    "task.started": TaskStatus.RUNNING,
+    "msg.sent": TaskStatus.RUNNING,
+    "plan.started": TaskStatus.RUNNING,
+    "plan.done": TaskStatus.RUNNING,
+    "tool.start": TaskStatus.RUNNING,
+    "tool.end": TaskStatus.RUNNING,
+    "approval.requested": TaskStatus.RUNNING,
+    "approval.granted": TaskStatus.RUNNING,
+    "user_input.required": TaskStatus.RUNNING,  # 等待输入，任务未终结
+    "user_input.received": TaskStatus.RUNNING,
+    "dependency.blocked": TaskStatus.BLOCKED,
+    "dependency.resolved": TaskStatus.RUNNING,
+    "collaboration.started": TaskStatus.RUNNING,
+    "task.done": TaskStatus.COMPLETED,
+    "task.failed": TaskStatus.FAILED,
+    "tool.error": TaskStatus.FAILED,
+    "task.cancelled": TaskStatus.CANCELLED,
+    "user.cancel": TaskStatus.CANCELLED,
+    "user.retry": TaskStatus.RUNNING,
 }
 
 
@@ -160,6 +278,7 @@ class Event:
     seq: int = 0
     task_id: Optional[str] = None
     session_id: Optional[str] = None
+    run_id: Optional[str] = None
     timestamp: Optional[float] = None
     payload: Mapping = field(default_factory=dict)
 
@@ -174,7 +293,7 @@ class Event:
             raise ValueError("seq must be an int")
         if self.seq < 0:
             raise ValueError("seq must be >= 0")
-        for name in ("task_id", "session_id"):
+        for name in ("task_id", "session_id", "run_id"):
             value = getattr(self, name)
             if value is not None and (
                 not isinstance(value, str) or not value.strip()
@@ -187,6 +306,11 @@ class Event:
         )
 
     @property
+    def employee_id(self) -> str:
+        """employee_id 即 agent_id（13 状态契约用名，同一标识）。"""
+        return self.agent_id
+
+    @property
     def timestamp_iso(self) -> Optional[str]:
         if self.timestamp is None:
             return None
@@ -197,9 +321,11 @@ class Event:
             "event_id": self.event_id,
             "seq": self.seq,
             "agent_id": self.agent_id,
+            "employee_id": self.agent_id,
             "type": self.type,
             "task_id": self.task_id,
             "session_id": self.session_id,
+            "run_id": self.run_id,
             "timestamp": self.timestamp,
             "timestamp_iso": self.timestamp_iso,
             "payload": dict(self.payload),
@@ -216,6 +342,30 @@ class ApplyReason(str, Enum):
 
 
 @dataclass(frozen=True)
+class TaskSnapshot:
+    """任务层快照（独立于员工状态）。"""
+
+    task_id: str
+    employee_id: str
+    status: TaskStatus
+    run_id: Optional[str] = None
+    detail: Mapping = field(default_factory=dict)
+    last_seq: int = -1
+    updated_at: Optional[float] = None
+
+    def to_dict(self) -> dict:
+        return {
+            "task_id": self.task_id,
+            "employee_id": self.employee_id,
+            "status": self.status.value,
+            "run_id": self.run_id,
+            "detail": dict(self.detail),
+            "last_seq": self.last_seq,
+            "updated_at": self.updated_at,
+        }
+
+
+@dataclass(frozen=True)
 class Snapshot:
     """单员工状态快照：state + 中文标签 + 锁定标志 + 各任务状态。"""
 
@@ -228,6 +378,17 @@ class Snapshot:
     last_seq: int
     last_event_id: Optional[str]
     updated_at: Optional[float]
+    # 13 状态增量：聚合作用域详情（等待内容/受阻原因+等待对象）、
+    # Working 活动（Collaborating）、任务层、受阻/等待任务清单。
+    detail: Mapping = field(default_factory=dict)
+    activity: Optional[Mapping] = None
+    task_states: Mapping = field(default_factory=dict)
+    blocked_tasks: Tuple[Mapping, ...] = ()
+    waiting_tasks: Tuple[Mapping, ...] = ()
+
+    @property
+    def employee_id(self) -> str:
+        return self.agent_id
 
     @property
     def label(self) -> str:
@@ -254,6 +415,14 @@ class Snapshot:
             "last_event_id": self.last_event_id,
             "updated_at": self.updated_at,
             "updated_at_iso": self.updated_at_iso,
+            "employee_id": self.agent_id,
+            "detail": dict(self.detail),
+            "activity": dict(self.activity) if self.activity else None,
+            "task_states": {
+                k: v.to_dict() for k, v in self.task_states.items()
+            },
+            "blocked_tasks": [dict(item) for item in self.blocked_tasks],
+            "waiting_tasks": [dict(item) for item in self.waiting_tasks],
         }
 
 
@@ -275,6 +444,17 @@ class ApplyResult:
 class _Scope:
     state: AvatarState = AvatarState.IDLE
     completed_deadline: Optional[float] = None
+    detail: Dict[str, object] = field(default_factory=dict)
+    activity: Optional[Dict[str, object]] = None
+
+
+@dataclass
+class _Task:
+    status: TaskStatus = TaskStatus.QUEUED
+    run_id: Optional[str] = None
+    detail: Dict[str, object] = field(default_factory=dict)
+    last_seq: int = -1
+    updated_at: Optional[float] = None
 
 
 @dataclass
@@ -286,6 +466,7 @@ class _Agent:
     last_seq: int = -1
     last_event_id: Optional[str] = None
     updated_at: Optional[float] = None
+    tasks: Dict[str, _Task] = field(default_factory=dict)
 
 
 # 订阅回调签名：callback(snapshot, event)；tick 到期通知时 event 为 None。
@@ -294,7 +475,7 @@ _Notification = Tuple[Snapshot, Optional[Event]]
 
 
 class AvatarStateEngine:
-    """11 状态事件核心引擎（线程安全，纯标准库）。
+    """13 状态事件核心引擎（线程安全，纯标准库）。
 
     clock: 可注入逻辑时钟，返回秒（float）；缺省 time.time。
     completed_ttl_seconds: completed 瞬态存续秒数，到期回 idle。
@@ -327,20 +508,32 @@ class AvatarStateEngine:
     # ------------------------------------------------------------------ #
     def emit(
         self,
-        agent_id: str,
-        type: str,
+        agent_id: Optional[str] = None,
+        type: str = "",
         task_id: Optional[str] = None,
         session_id: Optional[str] = None,
         payload: Optional[Mapping] = None,
         event_id: Optional[str] = None,
+        employee_id: Optional[str] = None,
+        run_id: Optional[str] = None,
     ) -> ApplyResult:
-        """服务端发事件：引擎分配 event_id（可指定）/全局 seq/时间戳并应用。"""
+        """服务端发事件：引擎分配 event_id（可指定）/全局 seq/时间戳并应用。
+
+        agent_id 与 employee_id 同一标识，二选一（都给须一致）。
+        """
+        if employee_id is not None:
+            if agent_id is not None and agent_id != employee_id:
+                raise ValueError("agent_id and employee_id differ")
+            agent_id = employee_id
+        if not agent_id:
+            raise ValueError("agent_id/employee_id is required")
         event = Event(
             agent_id=agent_id,
             type=type,
             event_id=event_id or str(uuid.uuid4()),
             task_id=task_id,
             session_id=session_id,
+            run_id=run_id,
             payload=payload or {},
         )
         return self.apply(event)
@@ -362,6 +555,10 @@ class AvatarStateEngine:
     def _apply_locked(
         self, event: Event, now: float, notifications: List[_Notification]
     ) -> ApplyResult:
+        # 大写事件名别名归一（USER_INPUT_REQUIRED 等 -> 点分规范名）。
+        canonical = EVENT_ALIASES.get(event.type)
+        if canonical is not None:
+            event = replace(event, type=canonical)
         # 补全 seq（全局单调）与服务端时间戳。
         if event.seq == 0:
             event = replace(event, seq=self._next_seq)
@@ -413,13 +610,18 @@ class AvatarStateEngine:
             return reject(ApplyReason.BLOCKED_LOCKED)
 
         before = self._signature_locked(agent)
-        target = self._resolve_target(event, agent, scope_key)
-        scope.state = target
-        scope.completed_deadline = (
-            now + self._completed_ttl
-            if target is AvatarState.COMPLETED
-            else None
-        )
+        if event.type in _NO_AVATAR_CHANGE:
+            target = scope.state  # queued 非员工状态，不改变头像状态
+        else:
+            target = self._resolve_target(event, agent, scope_key)
+            scope.state = target
+            scope.completed_deadline = (
+                now + self._completed_ttl
+                if target is AvatarState.COMPLETED
+                else None
+            )
+            self._update_scope_detail(scope, event, target)
+        self._update_task_layer(agent, event, now)
         agent.last_seq = event.seq
         agent.last_event_id = event.event_id
         agent.updated_at = now
@@ -427,6 +629,139 @@ class AvatarStateEngine:
         if self._signature_locked(agent) != before:
             notifications.append((snapshot, event))
         return ApplyResult(True, ApplyReason.APPLIED, event, snapshot)
+
+    @staticmethod
+    def _detail_from_payload(event: Event, target: AvatarState) -> dict:
+        payload = event.payload
+        detail: Dict[str, object] = {}
+        if target is AvatarState.WAITING_FOR_INPUT:
+            prompt = (
+                payload.get("prompt")
+                or payload.get("question")
+                or payload.get("waiting_for")
+                or payload.get("content")
+                or ""
+            )
+            detail = {"prompt": str(prompt), "waiting_for": str(prompt)}
+        elif target is AvatarState.BLOCKED:
+            reason = payload.get("reason") or payload.get("blocked_reason") or ""
+            waiting_on = (
+                payload.get("waiting_on")
+                or payload.get("waiting_for")
+                or payload.get("dependency")
+                or payload.get("blocked_on")
+                or ""
+            )
+            detail = {
+                "reason": str(reason),
+                "waiting_on": str(waiting_on),
+            }
+        if event.task_id:
+            detail.setdefault("task_id", event.task_id)
+        if event.run_id:
+            detail.setdefault("run_id", event.run_id)
+        return detail
+
+    def _update_scope_detail(
+        self, scope: _Scope, event: Event, target: AvatarState
+    ) -> None:
+        if target in (AvatarState.WAITING_FOR_INPUT, AvatarState.BLOCKED):
+            scope.detail = self._detail_from_payload(event, target)
+        elif event.type in (
+            "user_input.received",
+            "dependency.resolved",
+            "approval.granted",
+            "approval.rejected",
+            "user.ack",
+            "user.cancel",
+            "user.retry",
+            "agent.resumed",
+            "connection.restored",
+        ):
+            scope.detail = {}
+        # Collaborating：Working 活动类型，非独立状态。
+        payload = event.payload
+        if event.type in ("collaboration.started", "collaboration.step"):
+            collaborators = (
+                payload.get("collaborators")
+                or payload.get("collaborating_with")
+                or payload.get("employee_ids")
+                or []
+            )
+            if isinstance(collaborators, (list, tuple)):
+                collaborators = [str(item) for item in collaborators]
+            else:
+                collaborators = [str(collaborators)]
+            scope.activity = {
+                "type": "collaborating",
+                "collaborators": collaborators,
+                "task_id": event.task_id,
+                "step": str(payload.get("step") or ""),
+            }
+        elif event.type == "collaboration.ended":
+            scope.activity = None
+        elif payload.get("activity") == "collaborating" and target in (
+            AvatarState.WORKING,
+            AvatarState.TOOL_RUNNING,
+        ):
+            scope.activity = {
+                "type": "collaborating",
+                "collaborators": [
+                    str(item)
+                    for item in (payload.get("collaborators") or [])
+                ],
+                "task_id": event.task_id,
+                "step": str(payload.get("step") or ""),
+            }
+        elif target not in (AvatarState.WORKING, AvatarState.TOOL_RUNNING):
+            scope.activity = None
+
+    def _update_task_layer(
+        self, agent: _Agent, event: Event, now: float
+    ) -> None:
+        if not event.task_id:
+            return
+        status = _TASK_STATUS_BY_EVENT.get(event.type)
+        if status is None:
+            # approval.rejected 带 task_failed -> failed，否则回 running 池外
+            if event.type == "approval.rejected":
+                status = (
+                    TaskStatus.FAILED
+                    if event.payload.get("task_failed") is True
+                    else TaskStatus.RUNNING
+                )
+            else:
+                return
+        task = agent.tasks.setdefault(event.task_id, _Task())
+        task.status = status
+        if event.run_id:
+            task.run_id = event.run_id
+        if status is TaskStatus.BLOCKED:
+            task.detail = self._detail_from_payload(
+                event, AvatarState.BLOCKED
+            )
+        elif event.type == "user_input.required":
+            task.detail = self._detail_from_payload(
+                event, AvatarState.WAITING_FOR_INPUT
+            )
+        elif status in (
+            TaskStatus.RUNNING,
+            TaskStatus.COMPLETED,
+            TaskStatus.FAILED,
+            TaskStatus.CANCELLED,
+        ) and event.type not in ("user_input.required",):
+            if event.type in (
+                "dependency.resolved",
+                "user_input.received",
+                "task.done",
+                "task.failed",
+                "tool.error",
+                "task.cancelled",
+                "user.cancel",
+            ):
+                task.detail = {}
+        task.last_seq = event.seq
+        task.updated_at = now
 
     def _resolve_target(
         self, event: Event, agent: _Agent, scope_key: Optional[str]
@@ -441,6 +776,14 @@ class AvatarStateEngine:
                 for key, scope in agent.scopes.items()
                 if key is not None
             ):
+                return AvatarState.IDLE
+            return AvatarState.WORKING
+        if event.type in (
+            "user_input.received",
+            "dependency.resolved",
+            "collaboration.ended",
+        ):
+            if event.payload.get("has_active_task") is False:
                 return AvatarState.IDLE
             return AvatarState.WORKING
         if event.type == "approval.rejected" and (
@@ -541,10 +884,33 @@ class AvatarStateEngine:
         return self.snapshot(agent_id).state
 
     def _snapshot_locked(self, agent_id: str, agent: _Agent) -> Snapshot:
-        aggregate = max(
-            (scope.state for scope in agent.scopes.values()),
-            key=lambda state: STATE_PRIORITY[state],
+        # Blocked 聚合抑制：有其他可执行作用域或排队/运行中任务时，
+        # 单任务受阻不标员工 Blocked（blocked_tasks 仍暴露）。
+        has_executable = any(
+            scope.state in EXECUTABLE_STATES
+            for scope in agent.scopes.values()
+        ) or any(
+            task.status in (TaskStatus.QUEUED, TaskStatus.RUNNING)
+            and not (
+                task.status is TaskStatus.RUNNING
+                and agent.scopes.get(task_id) is not None
+                and agent.scopes[task_id].state
+                in (AvatarState.WAITING_FOR_INPUT, AvatarState.BLOCKED)
+            )
+            for task_id, task in agent.tasks.items()
         )
+        candidates = [
+            (key, scope)
+            for key, scope in agent.scopes.items()
+            if not (
+                has_executable and scope.state is AvatarState.BLOCKED
+            )
+        ] or list(agent.scopes.items())
+        aggregate_key, aggregate_scope = max(
+            candidates,
+            key=lambda item: STATE_PRIORITY[item[1].state],
+        )
+        aggregate = aggregate_scope.state
         tasks = MappingProxyType(
             {
                 key: scope.state
@@ -552,6 +918,36 @@ class AvatarStateEngine:
                 if key is not None
             }
         )
+        blocked_tasks = tuple(
+            MappingProxyType(
+                {
+                    "task_id": key,
+                    "reason": str(scope.detail.get("reason") or ""),
+                    "waiting_on": str(scope.detail.get("waiting_on") or ""),
+                    "run_id": scope.detail.get("run_id"),
+                }
+            )
+            for key, scope in agent.scopes.items()
+            if scope.state is AvatarState.BLOCKED
+        )
+        waiting_tasks = tuple(
+            MappingProxyType(
+                {
+                    "task_id": key,
+                    "prompt": str(scope.detail.get("prompt") or ""),
+                    "run_id": scope.detail.get("run_id"),
+                }
+            )
+            for key, scope in agent.scopes.items()
+            if scope.state is AvatarState.WAITING_FOR_INPUT
+        )
+        # 活动取聚合作用域，聚合无活动时取任一 Working 作用域活动。
+        activity = aggregate_scope.activity
+        if activity is None:
+            for scope in agent.scopes.values():
+                if scope.activity:
+                    activity = scope.activity
+                    break
         return Snapshot(
             agent_id=agent_id,
             state=aggregate,
@@ -562,6 +958,26 @@ class AvatarStateEngine:
             last_seq=agent.last_seq,
             last_event_id=agent.last_event_id,
             updated_at=agent.updated_at,
+            detail=MappingProxyType(dict(aggregate_scope.detail)),
+            activity=(
+                MappingProxyType(dict(activity)) if activity else None
+            ),
+            task_states=MappingProxyType(
+                {
+                    task_id: TaskSnapshot(
+                        task_id=task_id,
+                        employee_id=agent_id,
+                        status=task.status,
+                        run_id=task.run_id,
+                        detail=MappingProxyType(dict(task.detail)),
+                        last_seq=task.last_seq,
+                        updated_at=task.updated_at,
+                    )
+                    for task_id, task in agent.tasks.items()
+                }
+            ),
+            blocked_tasks=blocked_tasks,
+            waiting_tasks=waiting_tasks,
         )
 
     @staticmethod
@@ -580,12 +996,116 @@ class AvatarStateEngine:
 
     @staticmethod
     def _signature_locked(agent: _Agent) -> tuple:
-        return tuple(
+        scopes_sig = tuple(
             sorted(
-                (str(key), scope.state.value)
+                (
+                    str(key),
+                    scope.state.value,
+                    tuple(sorted(scope.detail.items())),
+                    tuple(sorted(scope.activity.items()))
+                    if scope.activity
+                    else (),
+                )
                 for key, scope in agent.scopes.items()
             )
         )
+        tasks_sig = tuple(
+            sorted(
+                (task_id, task.status.value)
+                for task_id, task in agent.tasks.items()
+            )
+        )
+        return (scopes_sig, tasks_sig)
+
+    # ------------------------------------------------------------------ #
+    # 恢复：导出/导入全量状态（进程重启、断线重连对齐）
+    # ------------------------------------------------------------------ #
+    def export_state(self) -> dict:
+        with self._lock:
+            return {
+                "version": 2,
+                "next_seq": self._next_seq,
+                "seen_event_ids": sorted(self._seen_event_ids),
+                "agents": {
+                    agent_id: {
+                        "last_seq": agent.last_seq,
+                        "last_event_id": agent.last_event_id,
+                        "updated_at": agent.updated_at,
+                        "scopes": [
+                            {
+                                "task_id": key,
+                                "state": scope.state.value,
+                                "completed_deadline": scope.completed_deadline,
+                                "detail": dict(scope.detail),
+                                "activity": dict(scope.activity)
+                                if scope.activity
+                                else None,
+                            }
+                            for key, scope in agent.scopes.items()
+                        ],
+                        "tasks": [
+                            {
+                                "task_id": task_id,
+                                "status": task.status.value,
+                                "run_id": task.run_id,
+                                "detail": dict(task.detail),
+                                "last_seq": task.last_seq,
+                                "updated_at": task.updated_at,
+                            }
+                            for task_id, task in agent.tasks.items()
+                        ],
+                    }
+                    for agent_id, agent in self._agents.items()
+                },
+            }
+
+    @classmethod
+    def restore(cls, data: Mapping, **kwargs) -> "AvatarStateEngine":
+        engine = cls(**kwargs)
+        engine.import_state(data)
+        return engine
+
+    def import_state(self, data: Mapping) -> None:
+        with self._lock:
+            self._next_seq = int(data.get("next_seq") or 1)
+            self._seen_event_ids = set(data.get("seen_event_ids") or [])
+            self._agents = {}
+            for agent_id, raw in (data.get("agents") or {}).items():
+                agent = _Agent(
+                    last_seq=int(raw.get("last_seq", -1)),
+                    last_event_id=raw.get("last_event_id"),
+                    updated_at=raw.get("updated_at"),
+                )
+                agent.scopes = {}
+                for scope_raw in raw.get("scopes") or []:
+                    activity = scope_raw.get("activity")
+                    if activity and isinstance(
+                        activity.get("collaborators"), list
+                    ):
+                        activity = dict(activity)
+                        activity["collaborators"] = list(
+                            activity["collaborators"]
+                        )
+                    agent.scopes[scope_raw.get("task_id")] = _Scope(
+                        state=AvatarState(scope_raw["state"]),
+                        completed_deadline=scope_raw.get(
+                            "completed_deadline"
+                        ),
+                        detail=dict(scope_raw.get("detail") or {}),
+                        activity=activity,
+                    )
+                agent.scopes.setdefault(None, _Scope())
+                agent.tasks = {
+                    item["task_id"]: _Task(
+                        status=TaskStatus(item["status"]),
+                        run_id=item.get("run_id"),
+                        detail=dict(item.get("detail") or {}),
+                        last_seq=int(item.get("last_seq", -1)),
+                        updated_at=item.get("updated_at"),
+                    )
+                    for item in raw.get("tasks") or []
+                }
+                self._agents[str(agent_id)] = agent
 
     # ------------------------------------------------------------------ #
     # 订阅
