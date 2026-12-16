@@ -59,7 +59,7 @@
   function rawFetch(path, opts, timeoutMs) {
     opts = opts || {};
     var headers = { "Accept": "application/json" };
-    if (opts.body !== undefined) headers["Content-Type"] = "application/json";
+    if (opts.body !== undefined && !opts.formData) headers["Content-Type"] = "application/json";
     if (token && !opts.noAuth) headers["Authorization"] = "Bearer " + token;
     var ctl = null, timer = null, timedOut = false;
     var ext = opts.signal || null;
@@ -79,7 +79,7 @@
     return fetch(apiBase + path, {
       method: opts.method || "GET",
       headers: headers,
-      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+      body: opts.formData ? opts.body : (opts.body !== undefined ? JSON.stringify(opts.body) : undefined),
       signal: ctl ? ctl.signal : undefined,
       credentials: "same-origin"
     }).then(function (resp) {
@@ -369,6 +369,30 @@
     });
   }
 
+  /* ④a 附件上传：POST /v1/files/upload（multipart，只写自己账号空间，
+     返回逻辑 path；随聊天 attachments 引用，服务端校验归属与存在性）。 */
+  function uploadFile(file) {
+    function attempt() {
+      var fd = new FormData();
+      fd.append("file", file, file.name);
+      return rawFetch("/v1/files/upload", { method: "POST", body: fd, formData: true }, 60000)
+        .then(function (resp) {
+          return readText(resp).then(function (text) {
+            if (!resp.ok) throw parseError(resp.status, text);
+            var data;
+            try { data = JSON.parse(text); } catch (e) { throw err("bad_response", "附件上传响应不是合法 JSON"); }
+            if (!data || !data.path) throw err("bad_response", "附件上传响应缺少 path");
+            return { path: data.path, name: file.name, size: data.size };
+          });
+        });
+    }
+    if (!token) return connect().then(attempt);
+    return attempt().catch(function (e) {
+      if (e && e.status === 401) { token = null; return connect().then(attempt); }
+      throw e;
+    });
+  }
+
   /* ④ 聊天流式：POST /v1/chat/stream（SSE，data: {json} 逐帧）
      帧型 token{content} / tool{name,args,output} / error{code,message} /
      done{status,turn,session_id,correlation_id,error?,reason?,truncated?}。
@@ -379,7 +403,8 @@
     var body = {
       message: String(opts.message || ""),
       session_id: sid,
-      client_request_id: opts.clientRequestId || undefined
+      client_request_id: opts.clientRequestId || undefined,
+      attachments: (opts.attachments && opts.attachments.length) ? opts.attachments : undefined
     };
     function attempt() {
       return rawFetch("/v1/chat/stream", { method: "POST", body: body }, 0).then(function (resp) {
@@ -971,6 +996,7 @@
     loadUsage: loadUsage,
     loadHistory: loadHistory,
     chatStream: chatStream,
+    uploadFile: uploadFile,
     sessionIdFor: sessionIdFor,
     listSubscriptionPresets: listSubscriptionPresets,
     startOAuth: startOAuth,
