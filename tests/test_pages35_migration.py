@@ -447,3 +447,139 @@ console.log(JSON.stringify({ calls, v1, v2, v3 }));
     assert deletes == [{"confirm": True, "dry_run": True},
                        {"confirm": True, "dry_run": False}]
     assert data["v1"] == data["v2"] == data["v3"] == "validation_error"
+
+
+# ===== pages35d：非路由件收尾 + 零账号3页定版 =====
+NEW_EXPORTS_D = [
+    "vaultStatus", "vaultLock", "vaultUnlock", "vaultGeneratePassword",
+    "vaultPasswordStrength", "vaultExportMasked", "listVaultEntries",
+    "createVaultEntry", "getVaultEntry", "updateVaultEntry",
+    "deleteVaultEntry",
+    "accountSettings", "updateAccountSettings", "saveTimezone",
+    "searchBots", "searchSessions", "globalSearch", "healthBar",
+    "desktopDownloadLink",
+]
+
+
+def test_adapter_exports_pages35d_wiring():
+    assert len(NEW_EXPORTS_D) == 19
+    for name in NEW_EXPORTS_D:
+        assert f"function {name}(" in ADAPTER, name
+        assert f"{name}: {name}" in ADAPTER, name
+
+
+def test_index_pages35d_card_uses_adapter_only_no_backend_paths():
+    assert "p35dCardHTML" in INDEX and "p35dLoad" in INDEX
+    for label in ("保险库（后端凭据库）", "时区与账号设置", "全局搜索",
+                  "主机健康", "桌面版下载", "设置聚合"):
+        assert label in INDEX, label
+    # 单接缝纪律：页面零后端路径；完整凭据不在小卡取回
+    assert "/v1/" not in INDEX
+    assert "getVaultEntry" not in INDEX
+    assert "vaultUnlock" not in INDEX
+
+
+def test_zero_account_pages_finalized_no_entry_backend_kept():
+    # 定版：Members/MembersPermissions/MyAccountSecurity 入口移除、
+    # 后端保留、API 零删除——2.0 页面不设入口，旧页文件与后端路由仍在。
+    for label in ("Members", "MembersPermissions", "MyAccountSecurity"):
+        assert (ROOT / "console-src" / "src" / "pages" / f"{label}.tsx").exists(), label
+    doc = (ROOT / "docs" / "jarvis-2.0-pages35-migration.md").read_text(encoding="utf-8")
+    assert "零账号3页定版" in doc
+    assert "入口移除" in doc and "后端保留" in doc and "API零删除" in doc
+
+
+def test_adapter_pages35d_calls_real_backend_paths_via_mock_fetch(tmp_path):
+    harness = tmp_path / "harness_d.mjs"
+    harness.write_text(
+        """
+import fs from "node:fs";
+const calls = [];
+globalThis.window = globalThis;
+globalThis.location = { search: "?live=1", origin: "http://127.0.0.1" };
+globalThis.fetch = async (url, opts={}) => {
+  const u = String(url);
+  calls.push([opts.method || "GET", u, opts.body ? JSON.parse(opts.body) : null]);
+  let body = {};
+  if (u.includes("local-session")) body = { access_token: "t", principal: "owner" };
+  else if (u.includes("/v1/system/health")) body = { cpu_percent: 12.4,
+    memory_percent: -1.0, disk_used_percent: 55, disk_free_gb: 40.5,
+    gateway_status: "ok", gateway_port: 8993, uptime_seconds: 3600 };
+  else if (u.includes("/v1/workbench/bots")) body = { bots: [{ name: "Mia" }] };
+  else if (u.includes("/v1/sessions/search")) body = { results: [{ title: "s" }] };
+  else if (u.includes("/v1/files/search")) throw new Error("boom");
+  else if (u.includes("/v1/memory/search")) body = { results: [{ key: "k" }] };
+  return { ok: true, status: 200, text: async () => JSON.stringify(body) };
+};
+eval(fs.readFileSync(process.argv[2], "utf8"));
+const A = globalThis.JarvisAdapter;
+await A.vaultStatus(); await A.vaultLock(); await A.vaultUnlock();
+await A.vaultGeneratePassword(24);
+await A.vaultPasswordStrength("Abc123!xyz");
+await A.vaultExportMasked();
+await A.listVaultEntries({ type: "login", q: "git hub" });
+await A.createVaultEntry("login", "GitHub", { username: "u", password: "p" });
+await A.getVaultEntry("e 1");
+await A.updateVaultEntry("e1", { label: "新名" });
+await A.deleteVaultEntry("e1");
+await A.accountSettings();
+await A.updateAccountSettings({ language: "zh" });
+await A.saveTimezone("America/Tijuana");
+await A.searchBots("Mia x");
+await A.searchSessions("你好 世界", 10);
+const gs = await A.globalSearch("Mia", 10);
+const hb = await A.healthBar();
+const dl = A.desktopDownloadLink();
+let v1 = "", v2 = "", v3 = "";
+try { await A.createVaultEntry("login", "  ", {}); } catch (e) { v1 = e.code; }
+try { await A.saveTimezone(""); } catch (e) { v2 = e.code; }
+try { await A.globalSearch("  "); } catch (e) { v3 = e.code; }
+console.log(JSON.stringify({ calls, gs, hb, dl, v1, v2, v3 }));
+""",
+        encoding="utf-8",
+    )
+    out = subprocess.run(
+        ["node", str(harness), str(ROOT / "ui2-workbench" / "adapter.js")],
+        capture_output=True, text=True, timeout=60,
+    )
+    assert out.returncode == 0, out.stderr
+    data = json.loads(out.stdout.strip().splitlines()[-1])
+    calls = [(c[0], c[1]) for c in data["calls"]]
+    expected = [
+        ("GET", "/v1/vault/status"),
+        ("POST", "/v1/vault/lock"), ("POST", "/v1/vault/unlock"),
+        ("POST", "/v1/vault/generate-password"),
+        ("POST", "/v1/vault/strength"),
+        ("GET", "/v1/vault/export"),
+        ("GET", "/v1/vault/entries?type=login&q=git%20hub"),
+        ("POST", "/v1/vault/entries"),
+        ("GET", "/v1/vault/entries/e%201"),
+        ("PATCH", "/v1/vault/entries/e1"),
+        ("DELETE", "/v1/vault/entries/e1"),
+        ("GET", "/v1/a2a/settings"),
+        ("PUT", "/v1/a2a/settings"),
+        ("GET", "/v1/workbench/bots?q=Mia%20x"),
+        ("GET", "/v1/sessions/search?q=%E4%BD%A0%E5%A5%BD%20%E4%B8%96%E7%95%8C&limit=10"),
+        ("GET", "/v1/system/health"),
+    ]
+    for item in expected:
+        assert item in calls, (item, calls)
+    bodies = {(c[0], c[1]): c[2] for c in data["calls"]}
+    assert bodies[("POST", "/v1/vault/generate-password")] == {"length": 24}
+    assert bodies[("POST", "/v1/vault/entries")] == {
+        "type": "login", "label": "GitHub",
+        "fields": {"username": "u", "password": "p"}}
+    tz_bodies = [c[2] for c in data["calls"]
+                 if c[0] == "PUT" and c[1] == "/v1/a2a/settings"]
+    assert tz_bodies == [{"language": "zh"}, {"timezone": "America/Tijuana"}]
+    # 全局搜索：文件源失败明示进 errors，其余三源真结果不冒充
+    gs = data["gs"]
+    assert [b["name"] for b in gs["bots"]] == ["Mia"]
+    assert len(gs["sessions"]) == 1 and len(gs["memory"]) == 1
+    assert gs["files"] == [] and "files" in gs["errors"]
+    # 健康条：-1 哨兵映射 null，绝不当真值
+    hb = data["hb"]
+    assert hb["cpuPercent"] == 12.4 and hb["memoryPercent"] is None
+    assert hb["gatewayStatus"] == "ok" and hb["gatewayPort"] == 8993
+    assert data["dl"]["url"].endswith("/releases/latest")
+    assert data["v1"] == data["v2"] == data["v3"] == "validation_error"

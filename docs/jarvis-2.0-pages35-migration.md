@@ -1,6 +1,6 @@
 # JARVIS 2.0 · 35页迁移核销表（pages35 推进轮）
 
-- 日期：2026-12-16；基线 integration/jarvis-2.0 `012ab4e3`（含 pages35b 合并 34477cdf、mascot13、cross-device2）；分支 `feature/pages35c`（worktree `~/workspace/recovery/YHD-pages35c`，未合并）。
+- 日期：2026-12-16；基线 integration/jarvis-2.0 `012ab4e3`（含 pages35b 合并 34477cdf、mascot13、cross-device2）；分支 `feature/pages35c`（worktree `~/workspace/recovery/YHD-pages35c`，未合并）；pages35d 收尾轮基线 `b0286582`、分支 `feature/pages35d`（worktree `~/workspace/recovery/YHD-pages35d`，未合并）。
 - 依据：MASTER-INDEX、V1-TO-V2-MIGRATION-MATRIX、programme/04-原有页面逐页核销（35 routes / 39 page files）。
 - 2.0 新家实盘：`ui2-workbench/index.html` 9 views（chat/org/space/usage/settings/skills/tools/apps/models，桌面+手机双渲染）+ `adapter.js` 单接缝（页面零后端路径）。旧 35 页仍在 `console-src/`，本轮未删任何旧入口代码、未删任何 API（196 候选 API 只观察）。
 - 状态口径：**已有**=核心操作在 2.0 可用（残余操作列「待补」）；**待接**=无入口或仅本地/部分数据，核心操作未通；**入口已移除保留后端**=零账号定版冲突，2.0 不设入口，后端/API/数据保留待 Hughes 裁定。
@@ -58,23 +58,23 @@
 
 | 文件 | 2.0 新家 | 状态 | 待补 |
 |---|---|---|---|
-| E6Settings.tsx | settings 通用/Bot tab（部分） | 待接 | 通知级别/字体/快捷键/日期格式逐项核销；反馈与 Support 合并 |
-| VaultSection.tsx | settings 保险库 tab（本机条目） | 待接 | /v1/vault status/unlock/lock/entries/export(掩码)/generate-password/strength 真接线，解锁门 |
-| TimezoneForm.tsx | settings Bot tab 时区选择（本机） | 待接 | PUT /v1/a2a/settings {timezone} 后端持久化，reminders/routines 共用 |
+| E6Settings.tsx | settings 通用第四小卡「设置聚合」+ 通用/Bot tab | 已有****（本机口径） | 通知级别/免打扰/声音/日期格式/字体/快捷键/反馈本机记录无后端契约（旧页即 localStorage），明示仅本机不编造同步；版本走 aboutInfo 真查看，反馈提交走已接 submitFeedback 后端工单；账号段属零账号3页定版不设入口 |
+| VaultSection.tsx | settings 通用第四小卡（后端保险库只读）+ 保险库 tab 本机条目 | 已有**** | pages35d adapter 11 导出接 /v1/vault status/lock/unlock/generate-password/strength/export(掩码)/entries CRUD（owner 门、锁定 423）；小卡只显锁定态+掩码标签，完整凭据不在小卡取回，锁/解锁/增删/生成不在小卡触发；条目表单 UI 待补 |
+| TimezoneForm.tsx | settings 通用第四小卡（后端真查看）+ Bot tab 时区选择（本机） | 已有**** | pages35d accountSettings/updateAccountSettings/saveTimezone 接 GET/PUT /v1/a2a/settings（时区/语言/摘要/成本路由，乐观锁 409 透传）；小卡真查看，本机选择尚未自动同步后端（明示），自动同步接线待补 |
 | TasksAudit.tsx（孤儿） | 活动日志/审计段 | 入口已移除保留后端 | audit/export、audit/verify 补入口；孤儿文件删除须批准，本轮不删 |
 
 ## 全局组件（9）
 
 | 组件 | 状态 | 说明 |
 |---|---|---|
-| GlobalSearch | 待接 | 搜索框在位；files/search、memory/search、sessions/search、bots?q= 聚合待核销 |
+| GlobalSearch | 已有**** | pages35d searchBots/searchSessions/globalSearch 四源聚合（员工/会话/文件/记忆，单源失败明示进 errors 不冒充无结果）+ 设置小卡搜索行；页面注册表/历史/收藏/快捷键为本机，完整搜索面板 UI 待补 |
 | MobileNav | 已有 | 手机独立布局/底栏按 2.0 视图重排 |
 | LiveComputer | 已有 | 右栏电脑面板 observe/screen |
 | SharedThread | 已有***（adapter） | pages35c 共享话题 adapter 全套已接；组件级详情/发言 UI 待补 |
 | BotModelPicker | 已有 | 员工模型绑定进 Model Hub |
-| HealthBar | 待接 | system/health 主机健康条 |
+| HealthBar | 已有**** | pages35d healthBar 接 system/health 七字段（-1 哨兵映射 null 绝不当真值）+ 设置小卡手动查看；常驻 30 秒轮询健康条待补 |
 | UsageFigure | 已有 | usage summary 数字 |
-| DesktopDownloadLink | 待接 | 设置关于段或左栏底 |
+| DesktopDownloadLink | 已有**** | pages35d desktopDownloadLink 外链常量（无后端契约，与旧组件写死地址一致）+ 设置小卡下载行；桌面壳/手机端 CSS 隐藏分流待补 |
 | IdleLock（孤儿） | 入口已移除保留后端 | 零账号口径下去留待裁定；auth idle-lock 后端保留 |
 
 ## 本轮补接证据
@@ -97,8 +97,21 @@
 - 诚实未接通：ZIP/CSV 下载面（accounts/export/all、ops/ledger/export，adapter request 只解析 JSON）未硬接；各页表单/确认/diff/图表 UI 未做（adapter 已备）；未连真实后端实跑（mock fetch 契约测试），真机/真后端联调待合并后。
 - 计数更新：已有 32 / 待接 0 / 入口已移除保留后端 3 = 35。35 路由补接完成，余 3 页为零账号定版冲突、待 Hughes 裁定。
 
+## pages35d 收尾证据
+
+- adapter 新增 19 个导出（保险库 11 / 账号设置与时区 3 / 全局搜索 3 / 健康条 1 / 桌面下载 1），全部走既有后端路由（vault/a2a settings/workbench bots/sessions+files+memory search/system health 源码实查），零后端改动、零 API 删除、旧入口保留、吉祥物 14 款未动。
+- index.html 设置通用 tab 新增第四小卡「保险库 · 时区 · 全局搜索 · 主机健康 · 桌面版 · 设置聚合」：六行只读真查看，原型明示未连接、失败明示；保险库只显锁定态与掩码标签，完整凭据不在小卡取回，锁/解锁/增删/生成密码只接 adapter 不在小卡触发。页面零 /v1/ 路径（grep=0）。
+- 诚实未接通：E6 本机偏好（通知级别/免打扰/声音/日期格式/字体/快捷键/反馈本机记录）无后端契约、明示仅本机；时区本机选择尚未自动同步后端；全局搜索历史/收藏/快捷键/完整面板、HealthBar 常驻轮询条、DesktopDownloadLink 桌面壳/手机端隐藏分流、保险库条目表单 UI 未做；未连真实后端实跑（mock fetch 契约测试），真机/真后端联调待合并后。
+- 计数不变：已有 32 / 待接 0 / 入口已移除保留后端 3 = 35；非路由件与全局组件待接清零（残余 UI 见各行待补）。
+
+## 零账号3页定版（pages35d 记录，不擅自恢复入口）
+
+- Members、MembersPermissions、MyAccountSecurity 三页按 Hughes 零账号定版（无账号/注册/登录墙，2026-12-15）**入口移除**：2.0 工作台不设入口、不原样搬入；员工与员工级权限走 workbench bots 与权限中心替代面。
+- **后端保留**：旧页文件（console-src）与后端 accounts/roles/permissions/password/totp/auth 路由、数据全部保留，**API零删除**（196 候选 API 只观察口径不变）。
+- 恢复入口或删除后端均须 Hughes 另行裁定；本轮只记录定版，不恢复入口、不删任何 API/文件。
+
 ## 下一轮优先序
 
-1. 下载面（export/all ZIP、ledger export）+ 各页表单/确认 UI（删除两段、迁移包口令、白名单确认、自改 diff/批准）。
-2. 非路由 4 文件（E6Settings/VaultSection/TimezoneForm）与全局组件（GlobalSearch/HealthBar/DesktopDownloadLink）核销。
-3. 入口已移除 3 页（Members/MembersPermissions/MyAccountSecurity）待 Hughes 裁定，不原样搬入。
+1. 下载面（export/all ZIP、ledger export）+ 各页表单/确认 UI（删除两段、迁移包口令、白名单确认、自改 diff/批准、保险库条目表单）。
+2. 时区本机选择自动同步后端、全局搜索完整面板（历史/收藏/快捷键）、HealthBar 常驻轮询条、DesktopDownloadLink 客户端分流隐藏。
+3. 入口已移除 3 页已定版（上节），恢复/删除待 Hughes 裁定。
