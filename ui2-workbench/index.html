@@ -1112,4 +1112,268 @@ migrateAvatars();navHTML($("#nav"));navHTML($("#phNav"),true);renderAll();
 /* T5-1:真手机首载自动进手机档(≤640px),桌面手动切换不变 */
 if(matchMedia("(max-width:640px)").matches)setMobile(true);
 if(LIVE)liveBoot();
-</script></body></html>
+</script><style id="walkfix-css">
+/* walkthrough fix 2026-12-16: preview comp card, compact create, onboarding, attach */
+#view-chat.on{grid-template-columns:1fr 252px}
+body.comp-expanded #view-chat.on{grid-template-columns:1fr 380px}
+.comp{padding:var(--sp-3);gap:var(--sp-3)}
+.comp .screen{aspect-ratio:auto;padding:var(--sp-3);cursor:pointer}
+.comp .screen img,.comp .screen .bigav{width:52px;height:52px;margin:0 auto var(--sp-1)}
+.comp .screen b{font-size:var(--fs-13)} .comp .screen p{font-size:var(--fs-12);margin:2px 0 0}
+.comp .detail .row{font-size:var(--fs-12);padding:5px 0}
+.comp-expand{width:100%;min-height:44px;border:1px solid var(--line);border-radius:var(--rd-12);background:transparent;color:inherit;cursor:pointer;font:inherit}
+.modal{padding:var(--sp-4);max-height:94vh}
+.modal img.egg{width:40px;height:40px;border-radius:var(--rd-12);margin-bottom:var(--sp-1)}
+.modal>p{margin-bottom:var(--sp-2)}
+.modal .avgrid button img{height:44px;width:44px;object-fit:cover}
+.modal .acts{position:sticky;bottom:calc(-1*var(--sp-4));background:var(--raised);padding:var(--sp-3) 0 var(--sp-1);margin-top:var(--sp-3)}
+.onboard{background:var(--raised);border:1px solid var(--line);border-radius:var(--rd-16);padding:var(--sp-4);margin-bottom:var(--sp-4);box-shadow:var(--shadow-card)}
+.onboard h3{margin:0 0 var(--sp-1);font-size:var(--fs-16)} .onboard p{margin:0 0 var(--sp-3);color:var(--ink2);font-size:var(--fs-13)}
+.onboard .steps{display:flex;gap:var(--sp-2);flex-wrap:wrap}
+.onboard .steps button{min-height:44px;border:1px solid var(--line);background:var(--bg);border-radius:var(--rd-12);padding:0 var(--sp-3);cursor:pointer;font:inherit}
+.onboard .steps button b{color:var(--accent)}
+.attach-btn{flex:0 0 auto;width:44px;height:44px;border:0;border-radius:50%;background:var(--bg);color:var(--ink2);font-size:22px;cursor:pointer;line-height:1}
+.attach-chips{display:flex;gap:var(--sp-1);flex-wrap:wrap;max-width:680px;margin:0 auto var(--sp-1)}
+.attach-chips span{background:var(--bg);border:1px solid var(--line);border-radius:999px;padding:4px 10px;font-size:var(--fs-12)}
+.modal .acts{bottom:0;z-index:2;border-top:1px solid var(--line)}
+.modal .avpreview{padding:var(--sp-2)} .modal .avpreview img{width:56px;height:56px}
+.modal textarea{min-height:44px} .modal label{margin:var(--sp-2) 0 var(--sp-1)}
+.modal>.btn-p{position:sticky;bottom:0;z-index:2;width:100%;min-height:48px;box-shadow:0 -8px 16px var(--raised)}
+.next-steps{max-width:680px;margin:var(--sp-3) auto;text-align:left;color:var(--ink2);font-size:var(--fs-13);line-height:1.9}
+
+.modal{position:relative}
+.modal-close{position:absolute;top:10px;right:10px;width:44px;height:44px;border:0;border-radius:50%;background:var(--bg);color:var(--ink2);font-size:20px;cursor:pointer;z-index:3}
+.modal-adv-jump{min-height:44px;border:1px solid var(--line);background:var(--bg);border-radius:var(--rd-12);padding:0 var(--sp-3);cursor:pointer;font:inherit;margin-bottom:var(--sp-2)}
+.modal-foot{position:sticky;bottom:0;z-index:2;display:flex;gap:var(--sp-2);background:var(--raised);padding:var(--sp-2) 0;border-top:1px solid var(--line)}
+.modal-foot .btn-p{flex:1;width:auto;position:static;box-shadow:none}
+.modal-foot .btn-g{min-height:48px;padding:0 var(--sp-4)}
+.mh-oneline{color:var(--ink2);font-size:var(--fs-13);margin:0 0 var(--sp-3)}
+
+.comp{padding-bottom:84px}
+.skill-chips{display:flex;gap:var(--sp-1);flex-wrap:wrap;margin:var(--sp-1) 0 var(--sp-2)}
+.skill-chips button{min-height:40px;border:1px solid var(--line);background:var(--bg);border-radius:999px;padding:0 var(--sp-3);cursor:pointer;font:inherit}
+.skill-chips button[aria-pressed="true"]{background:var(--accent);color:var(--on-accent,#fff);border-color:var(--accent)}
+.field-hint{font-size:var(--fs-12);color:var(--ink3);margin-top:2px}
+</style>
+<script id="walkfix-js">
+(function(){
+ // ① nav: delegate by data-v so landing always matches the tapped entry
+ document.addEventListener("click",function(e){
+   var b=e.target.closest("#nav button[data-v]"); if(b){show(b.dataset.v);}
+   var pb=e.target.closest("#phNav button[data-v]"); if(pb){phShow(pb.dataset.v);}
+   if(e.target.closest(".comp .screen")||e.target.closest(".comp-expand")){
+     document.body.classList.toggle("comp-expanded");
+     var x=document.querySelector(".comp-expand"); if(x)x.textContent=document.body.classList.contains("comp-expanded")?"收起电脑区":"展开电脑区（接管时）";
+   }
+ },true);
+ // ③ comp preview expand button (re-added after each renderComp via observer)
+ function addExpand(){var p=document.getElementById("compPanel");if(p&&!p.querySelector(".comp-expand")){
+   var btn=document.createElement("button");btn.className="comp-expand";btn.textContent="展开电脑区（接管时）";p.appendChild(btn);}}
+ new MutationObserver(addExpand).observe(document.getElementById("compPanel"),{childList:true}); addExpand();
+ // ④ first-run 3-step onboarding when no employees
+ function onboard(){
+   var col=document.getElementById("col"); if(!col||col.querySelector(".onboard"))return;
+   if(window.state&&state.employees&&state.employees.length)return;
+   if(localStorage.getItem("jarvis-onboard-done"))return;
+   var d=document.createElement("div");d.className="onboard";
+   d.innerHTML="<h3>三步开始用贾维斯</h3><p>先连模型，再建第一位员工，然后派第一个活。</p><div class='steps'>"+
+   "<button onclick=\"show('models')\"><b>1</b> 连接模型</button>"+
+   "<button onclick=\"openCreate()\"><b>2</b> 创建员工</button>"+
+   "<button onclick=\"document.getElementById('input').focus()\"><b>3</b> 派第一个活</button>"+
+   "<button onclick=\"localStorage.setItem('jarvis-onboard-done','1');this.closest('.onboard').remove()\">知道了</button></div>";
+   col.prepend(d);
+ }
+ setTimeout(onboard,300);
+ // ⑤ composer attach +
+ document.querySelectorAll(".comp-in").forEach(function(box){
+   if(box.querySelector(".attach-btn"))return;
+   var btn=document.createElement("button");btn.className="attach-btn";btn.type="button";
+   btn.setAttribute("aria-label","添加附件");btn.textContent="+";
+   var file=document.createElement("input");file.type="file";file.multiple=true;file.hidden=true;
+   var chips=document.createElement("div");chips.className="attach-chips";
+   box.parentElement.insertBefore(chips,box);
+   btn.onclick=function(){file.click()};
+   file.onchange=function(){chips.innerHTML="";Array.from(file.files).forEach(function(f){
+     var s=document.createElement("span");s.textContent="📎 "+f.name;chips.appendChild(s);});
+     if(file.files.length&&window.toast)toast("附件已选（原型：正式版随消息发给员工）");};
+   box.prepend(btn);box.appendChild(file);
+ });
+ // ⑥ usage/org empty -> next steps
+ function guide(id,html){var v=document.getElementById(id);if(!v)return;var e=v.querySelector(".empty-state");
+   if(e&&!e.querySelector(".next-steps")){var d=document.createElement("div");d.className="next-steps";d.innerHTML=html;e.appendChild(d);}}
+ var _show=window.show;
+ window.show=function(v){_show(v);
+   if(v==="usage")guide("view-usage","下一步：<b>1</b> 去连接模型 → <b>2</b> 创建员工派活 → <b>3</b> 回这里看真实消耗与预算。");
+   if(v==="org")guide("view-org","下一步：<b>1</b> 创建第一位员工 → <b>2</b> 在高级设置里定汇报对象 → <b>3</b> 组织图自动生成。");};
+
+ // ⑦ modal: Escape close, visible close/cancel, background inert, advanced jump
+ var scrim=document.getElementById("scrim"),modal=document.getElementById("modal");
+ function setInert(on){Array.from(document.body.children).forEach(function(el){
+   if(el===scrim||el.id==="toast"||el.tagName==="SCRIPT"||el.tagName==="STYLE")return;
+   if(on)el.setAttribute("inert","");else el.removeAttribute("inert");});}
+ document.addEventListener("keydown",function(e){
+   if(e.key==="Escape"&&scrim.classList.contains("on")){closeModal();}});
+ function enhanceModal(){
+   if(!scrim.classList.contains("on")||!modal.children.length){setInert(false);return;}
+   setInert(true);
+   if(!modal.querySelector(".modal-close")){
+     var x=document.createElement("button");x.className="modal-close";x.type="button";
+     x.setAttribute("aria-label","关闭");x.textContent="×";x.onclick=function(){closeModal()};
+     modal.prepend(x);}
+   var adv=modal.querySelector("details.adv");
+   if(adv&&!modal.querySelector(".modal-adv-jump")){
+     var j=document.createElement("button");j.className="modal-adv-jump";j.type="button";
+     j.textContent="高级设置（模型 / 权限 / 审批）";
+     j.onclick=function(){adv.open=true;adv.scrollIntoView({behavior:"smooth",block:"start"});};
+     var sub=modal.querySelector("p"); if(sub)sub.after(j); else modal.prepend(j);}
+   var ok=modal.querySelector(":scope > .btn-p"),cancel=modal.querySelector(":scope > .btn-g");
+   if(ok&&cancel&&!modal.querySelector(".modal-foot")){
+     var foot=document.createElement("div");foot.className="modal-foot";
+     modal.appendChild(foot);foot.appendChild(cancel);foot.appendChild(ok);}
+ }
+ new MutationObserver(enhanceModal).observe(scrim,{attributes:true,attributeFilter:["class"]});
+ new MutationObserver(enhanceModal).observe(modal,{childList:true});
+ // ⑧ models page: compress text wall, one-line prototype notice
+ var SHORT=[
+  ["已有 AI 订阅的话","用订阅账号直接连接，不用 API Key。快捷入口不是固定名单，其他订阅可自加。"],
+  ["订阅用哪个模型","授权后自动拉取可用模型，你选默认；每个模型标注来源（订阅 / API Key）。"],
+  ["还没有连接模型",""],["添加供应商后可测试连接","选一种方式连接，模型列表自动拉取。"]];
+ function compressModels(){
+   ["models","phModels"].forEach(function(id){var root=document.getElementById(id);if(!root)return;
+     root.querySelectorAll("p,.safenote,.mh-note").forEach(function(el){
+       var t=el.textContent.trim();
+       for(var i=0;i<SHORT.length;i++){if(t.indexOf(SHORT[i][0])===0||t.indexOf(SHORT[i][0])>0&&SHORT[i][0].length>6){el.textContent=SHORT[i][1];return;}}
+       if(/原型|正式版|未真实|不保存|不发真实/.test(t))el.remove();});
+     root.querySelectorAll("label").forEach(function(el){
+       el.textContent=el.textContent.replace(/（原型[^）]*）/g,"").replace(/（点选[^）]*）/g,"");});
+     if(!root.querySelector(".mh-oneline")){
+       var n=document.createElement("p");n.className="mh-oneline";
+       n.textContent="原型模拟：不发真实请求、不保存凭证。";root.prepend(n);}
+   });}
+ var _rm=window.renderModels;
+ if(_rm)window.renderModels=function(){_rm();compressModels();};
+ compressModels();
+ document.querySelectorAll("#view-models .sub,#ph-models .sub").forEach(function(el){
+   el.textContent="订阅或 API Key，选一种连接。";});
+ // ⑨ one create entry: keep left-bottom main; drop topbar/welcome/org duplicates
+ function dedupeCreate(){
+   document.querySelectorAll("#chatActs button").forEach(function(b){
+     if(/创建员工/.test(b.textContent))b.remove();});
+   document.querySelectorAll(".welcome button,.empty-state button").forEach(function(b){
+     if(/创建第一位/.test(b.textContent))b.remove();});
+   document.querySelectorAll(".empty-short").forEach(function(el){
+     if(el.textContent!=="还没有员工。")el.textContent="还没有员工。";});
+   var ob=document.querySelector(".onboard");
+   if(ob){var p=ob.querySelector("p");
+     if(p&&p.textContent.indexOf("按顺序点")!==0)p.textContent="按顺序点：1 连接模型 → 2 创建第一位 → 3 派第一个活。";
+     ob.querySelectorAll(".steps button").forEach(function(b){
+       if(/创建员工/.test(b.textContent)&&!/创建第一位/.test(b.textContent))b.innerHTML="<b>2</b> 创建第一位";});}
+ }
+ new MutationObserver(dedupeCreate).observe(document.body,{childList:true,subtree:true});
+ dedupeCreate();
+
+ // ⑩ model options: value=immutable model ID, label=source; backup!=main; provider auto
+ function modelOpts(current){
+   var groups=[],seen={};
+   var mine=(typeof providers!=="undefined"?providers:[]).filter(function(x){return x.model_id})
+     .map(function(x){return{v:x.model_id,p:x.provider_id,l:"API Key·"+(x.display_name||x.provider_type)+" · "+x.model_id}});
+   if(mine.length)groups.push(["已连接 API 供应商的模型",mine]);
+   var subNames={openai:"ChatGPT",anthropic:"Claude",gemini:"Gemini"};
+   var subs=Object.keys(subNames).flatMap(function(k){return (DISC_EXAMPLES[k]||[]).map(function(m){
+     return{v:m[0],p:"sub-"+k,l:"订阅·"+subNames[k]+" · "+m[0]+"（示例）"};});});
+   groups.push(["订阅模型（示例，正式版授权后自动拉取）",subs]);
+   var html='<option value="inherit"'+((!current||current==="继承全局默认"||current==="inherit")?' selected':'')+'>继承全局默认</option>';
+   var found=!current||current==="继承全局默认"||current==="inherit";
+   groups.forEach(function(g){html+='<optgroup label="'+g[0]+'">'+g[1].map(function(m){
+     if(m.v===current)found=true;
+     return '<option value="'+m.v+'" data-provider="'+m.p+'"'+(m.v===current?' selected':'')+'>'+m.l+'</option>';}).join("")+'</optgroup>';});
+   if(!found)html+='<option value="'+current+'" selected>'+current+'（旧值）</option>';
+   return html;}
+ function syncModelFields(){
+   var main=document.getElementById("fModel"),back=document.getElementById("fBackup"),
+       prov=document.getElementById("fProviderId"),note=document.getElementById("modelSourceNote");
+   if(!main||!back)return;
+   Array.from(back.options).forEach(function(o){
+     o.disabled=(o.value!=="inherit"&&o.value===main.value);});
+   if(back.value!=="inherit"&&back.value===main.value){back.value="inherit";
+     if(window.toast)toast("备用模型不能与主模型相同，已改回继承全局默认");}
+   if(prov){var pl=prov.previousElementSibling;
+     if(pl&&pl.tagName==="LABEL")pl.textContent="Provider（由所选模型自动带出）";
+     var pn=prov.nextElementSibling;
+     if(pn&&pn.classList.contains("mh-note"))pn.remove();
+     var sel=main.selectedOptions[0];
+     prov.value=(sel&&sel.dataset.provider)||"";prov.readOnly=true;
+     prov.placeholder="由所选模型自动带出";}
+   if(note&&!(typeof providers!=="undefined"&&providers.some(function(x){return x.model_id}))){
+     note.innerHTML='还没有已连接的 API 模型。<button type="button" class="chip" onclick="closeModal();show(\'models\')">先去连接模型</button> 订阅项为示例，正式版列表来自 Model Hub。';}
+ }
+ // ⑪ advanced fields deep fix
+ var DEPTS=[["dept-growth","增长"],["dept-product","产品与技术"],["dept-finance","财务"],
+   ["dept-management","管理层"],["dept-ops","运营"],["dept-unassigned","未分部门"]];
+ var SKILLS=["市场调研","文案写作","数据分析","开发编程","客户沟通","财务核算","项目统筹","日常运营"];
+ function enhanceAdvanced(){
+   var modal=document.getElementById("modal");
+   if(!modal||(modal.dataset.advDone&&document.getElementById("fDeptSel")))return;
+   var fDept=document.getElementById("fDept"); if(!fDept)return;
+   modal.dataset.advDone="1";
+   // department select with Department ID, hidden name sync for readForm
+   var sel=document.createElement("select");sel.id="fDeptSel";
+   var cur=fDept.value;
+   sel.innerHTML=DEPTS.map(function(d){return '<option value="'+d[0]+'"'+(d[1]===cur?' selected':'')+'>'+d[1]+'（'+d[0]+'）</option>';}).join("");
+   if(!DEPTS.some(function(d){return d[1]===cur}))sel.value="dept-unassigned";
+   fDept.type="hidden";fDept.after(sel);
+   var syncDept=function(){var o=sel.selectedOptions[0];
+     fDept.value=o.textContent.replace(/（.*）$/,"");
+     if(window.draft)draft.department_id=sel.value;};
+   sel.onchange=syncDept;syncDept();
+   // role hint
+   var fRole=document.getElementById("fRole");
+   if(fRole&&!modal.querySelector(".role-hint")){
+     var h=document.createElement("div");h.className="field-hint role-hint";
+     h.textContent="职位按职责自动建议，可直接修改。";fRole.after(h);}
+   // skills selector chips sync hidden input
+   var fSkills=document.getElementById("fSkills");
+   if(fSkills){var chosen=new Set(fSkills.value.split(/[,，、]/).map(function(x){return x.trim()}).filter(Boolean));
+     var box=document.createElement("div");box.className="skill-chips";
+     SKILLS.forEach(function(sk){var b=document.createElement("button");b.type="button";b.textContent=sk;
+       b.setAttribute("aria-pressed",chosen.has(sk)?"true":"false");
+       b.onclick=function(){chosen.has(sk)?chosen.delete(sk):chosen.add(sk);
+         b.setAttribute("aria-pressed",chosen.has(sk)?"true":"false");
+         fSkills.value=Array.from(chosen).join("、")||"按职责自动配初始技能";};
+       box.appendChild(b);});
+     fSkills.type="hidden";fSkills.after(box);}
+   // merge tool permission into Permission Profile (one permission choice)
+   var fTool=document.getElementById("fToolPerm"),fPerm=document.getElementById("fPermProfile");
+   if(fTool&&fPerm){var lab=fTool.previousElementSibling;
+     if(lab&&lab.tagName==="LABEL")lab.style.display="none";
+     fTool.style.display="none";
+     var syncPerm=function(){fTool.value=/全部开放/.test(fPerm.value)
+       ?"全部开放（当前环境实际支持的权限；保留边界仍需确认）"
+       :(/只读/.test(fPerm.value)?"安全默认（只读与拟稿优先）":"可执行本地工具，重要动作先批准");};
+     fPerm.addEventListener("change",syncPerm);syncPerm();}
+   // approval: clear policy options + fixed boundary hint
+   var fAppr=document.getElementById("fApproval");
+   if(fAppr){var curA=fAppr.value;
+     var pol=/全部开放/.test(curA)?"全部开放（不逐项审批）":(/全部动作/.test(curA)?"全部动作先经你批准":"重要动作先经你批准");
+     fAppr.innerHTML=["重要动作先经你批准","全部动作先经你批准","全部开放（不逐项审批）"]
+       .map(function(o){return '<option'+(o===pol?' selected':'')+'>'+o+'</option>';}).join("");
+     var hint=document.getElementById("approvalHint");
+     if(hint)hint.textContent="保留边界：付款 / 购买 / 合同 / 支出 / API Key 始终需 Hughes 确认，不在「全部开放」范围内。";}
+   // remove upload-own-avatar (mascot family only)
+   modal.querySelectorAll("label").forEach(function(l){
+     if(/上传自己的头像/.test(l.textContent))l.remove();});
+   // model selects rebuild
+   var main=document.getElementById("fModel"),back=document.getElementById("fBackup");
+   if(main&&back){var mv=main.value,bv=back.value;
+     main.innerHTML=modelOpts(mv==="继承全局默认"?"inherit":mv);
+     back.innerHTML=modelOpts(bv==="继承全局默认"?"inherit":bv);
+     main.addEventListener("change",syncModelFields);
+     back.addEventListener("change",syncModelFields);
+     syncModelFields();}
+ }
+ new MutationObserver(enhanceAdvanced).observe(document.getElementById("modal"),{childList:true});
+ enhanceAdvanced();
+})();
+</script>
+</body></html>
+
