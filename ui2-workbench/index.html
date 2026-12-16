@@ -1035,6 +1035,119 @@ function p35cCardHTML(){const row=(kind,label,sub)=>`<div class="set-row"><div c
 let p35dState={busy:"",text:""};
 async function p35dLoad(kind){if(p35dState.busy)return;const A=window.JarvisAdapter;if(kind==="e6"){const about=LIVE&&A?await A.aboutInfo().catch(e=>({error:A.errorText?A.errorText(e):String(e)})):null;p35dState.text="设置聚合（本机偏好，无后端同步）：通知开关与免打扰、日期格式、字体、快捷键、反馈本机记录只存本浏览器；本机时区选择 "+(uiSet.timezone==="auto"?("自动检测（"+detectedTZ()+"）"):uiSet.timezone)+(about?(about.error?("；版本读取失败："+about.error):("；后端版本 "+(about.version||about.app_version||"—"))):"；原型模式未连接后端，版本未读取")+"。反馈提交走「反馈与支持」后端工单。";renderSettings();return}if(!LIVE||!A){p35dState.text="原型模式未连接后端，连接后从后端读取，不显示假数据。";renderSettings();return}p35dState.busy=kind;p35dState.text="正在从后端读取…";renderSettings();try{let t="";if(kind==="vault"){const s=await A.vaultStatus();if(s.locked){t="后端保险库已锁定（解锁需确认流程，不在此小卡触发；完整凭据永不在此显示）"}else{const d=await A.listVaultEntries({});const rows=d.entries||[];t="后端保险库未锁定，条目共 "+(d.total!=null?d.total:rows.length)+" 条（只显掩码标签）"+(rows.length?"："+rows.slice(0,5).map(r=>r.label||"未命名").join("、"):"（暂无）")}}else if(kind==="timezone"){const d=await A.accountSettings();t="后端账号设置：时区 "+(d.timezone||"—")+"，语言 "+(d.language||"—")+"，每日摘要 "+(d.daily_digest_enabled?"开":"关")+"，成本路由 "+(d.cost_routing_enabled?"开":"关")+"（保存时区接口已接后端，本机选择尚未自动同步）"}else if(kind==="search"){const inp=[...document.querySelectorAll(".p35d-q")].find(x=>x.value.trim());if(!inp){t="先填搜索词再全局搜索。"}else{const d=await A.globalSearch(inp.value.trim(),10);const names=(rows,ks)=>rows.slice(0,3).map(r=>{for(const k of ks){if(r&&r[k])return String(r[k]).slice(0,40)}return "未命名"}).join("、");const errs=Object.keys(d.errors||{});t="全局搜索「"+d.query+"」：员工 "+d.bots.length+"（"+names(d.bots,["name"])+"），会话 "+d.sessions.length+"（"+names(d.sessions,["title","session_id"])+"），文件 "+d.files.length+"（"+names(d.files,["name","path"])+"），记忆 "+d.memory.length+"（"+names(d.memory,["title","key","text"])+"）"+(errs.length?("；以下来源这次没查成（不是没结果）："+errs.join("、")):"")}}else if(kind==="health"){const d=await A.healthBar();const pct=v=>v==null?"—":Math.round(v)+"%";t="主机健康：CPU "+pct(d.cpuPercent)+"，内存 "+pct(d.memoryPercent)+"，磁盘已用 "+pct(d.diskUsedPercent)+"，磁盘剩余 "+(d.diskFreeGb==null?"—":d.diskFreeGb+" GB")+"，网关 "+(d.gatewayStatus==="ok"?"正常":d.gatewayStatus==="degraded"?"降级":"—")+"（常驻健康条轮询未做，此为手动查看）"}p35dState.text=t}catch(e){p35dState.text="读取失败："+(A.errorText?A.errorText(e):e)}p35dState.busy="";renderSettings()}
 function p35dCardHTML(){const A=window.JarvisAdapter;const dl=A&&A.desktopDownloadLink?A.desktopDownloadLink():null;const row=(kind,label,sub)=>`<div class="set-row"><div class="tx"><b>${label}</b><small>${sub}</small></div><button class="chip" ${p35dState.busy?"disabled":""} onclick="p35dLoad('${kind}')">${p35dState.busy===kind?"读取中…":"查看"}</button></div>`;return `<div class="card"><div class="k">保险库 · 时区 · 全局搜索 · 主机健康 · 桌面版 · 设置聚合</div>${row("vault","保险库（后端凭据库）","锁定态与掩码条目真查看（锁/解锁/增删/生成密码/掩码导出已接后端接口，完整凭据不在此显示）")}${row("timezone","时区与账号设置","后端时区/语言/摘要/成本路由真查看（保存时区已接后端接口）")}<div class="set-row"><div class="tx"><b>全局搜索</b><small>员工/会话/文件/记忆四源真搜索，单源失败明示（历史/收藏/快捷键为本机，未做）</small></div><input class="p35d-q" placeholder="搜索词" aria-label="全局搜索词" style="max-width:150px"><button class="chip" ${p35dState.busy?"disabled":""} onclick="p35dLoad('search')">搜索</button></div>${row("health","主机健康","CPU/内存/磁盘/网关真测量（测量不可用显示 —，不伪造数值）")}<div class="set-row"><div class="tx"><b>桌面版下载</b><small>无后端契约，纯外链（网页端入口；桌面壳/手机端隐藏未做）</small></div>${dl?`<a class="chip" href="${esc(dl.url)}" target="_blank" rel="noreferrer">${esc(dl.label)}</a>`:""}</div>${row("e6","设置聚合","通知/日期格式/字体/快捷键为本机偏好，无后端同步；版本真查看")}${p35dState.text?`<p class="sub" style="margin-top:var(--sp-2)">${esc(p35dState.text)}</p>`:""}</div>`}
+/* pages35e 可操作卡：把 pages35/b/c/d 只接 adapter 未在页面触发的写动作做成真操作。
+   全部经 adapter 单接缝（本文件零后端路径）；危险动作（删除/撤销/恢复/急停/关闭）
+   二次确认，急停与恢复备份双确认；失败诚实报错不假成功；原型模式明示未连接。
+   无后端契约项不在此造假：E6 本机偏好、桌面下载外链仍在上一卡明示。 */
+let p35eState={busy:"",text:"",lists:{},forms:{}};
+function p35eForm(k,v){p35eState.forms[k]=String(v||"")}
+function p35eVal(k){const els=[...document.querySelectorAll('[data-p35e="'+k+'"]')];const el=els.find(e=>e.offsetParent!==null)||els[0];const v=el?el.value.trim():"";return v||(p35eState.forms[k]||"").trim()}
+function p35eErr(e){const A=window.JarvisAdapter;return (A&&A.errorText)?A.errorText(e):String(e||"未知错误")}
+async function p35eRun(label,fn,okText){
+  const A=window.JarvisAdapter;
+  if(!LIVE||!A){p35eState.text="原型模式未连接后端，「"+label+"」未执行，不显示假成功。连接后端后在此真操作。";renderSettings();return false}
+  if(p35eState.busy)return false;
+  p35eState.busy=label;p35eState.text="正在"+label+"…";renderSettings();
+  try{const d=await fn(A);p35eState.text=typeof okText==="function"?okText(d):(okText||(label+"完成（后端已确认）。"));p35eState.busy="";renderSettings();return true}
+  catch(e){p35eState.text=label+"失败："+p35eErr(e)+"（未假装成功，状态以刷新列表为准）";p35eState.busy="";renderSettings();return false}
+}
+function p35eConfirm(msg){return confirm(msg)}
+async function p35eLoad(kind){
+  const loaders={
+    routines:async A=>{const d=await A.listRoutines();p35eState.lists.routines=d.routines||d.items||[];p35eState.lists.routinesPausedAll=!!d.paused_all;return "例行程序共 "+p35eState.lists.routines.length+" 条"+(d.paused_all?"（全部暂停中）":"")+"，可启停/手动跑/跳过/删除。"},
+    reminders:async A=>{const d=await A.listReminders();p35eState.lists.reminders=d.reminders||[];return "提醒共 "+p35eState.lists.reminders.length+" 条，可新建/删除。"},
+    notices:async A=>{const d=await A.listNotifications(false);p35eState.lists.notices=d.notifications||d.items||[];return "通知共 "+p35eState.lists.notices.length+" 条，可确认/全部确认/删除。"},
+    inbox:async A=>{const d=await A.listInbox({limit:20});p35eState.lists.inbox=d.messages||d.items||[];return "收件箱本页 "+p35eState.lists.inbox.length+" 条，可标已读。"},
+    skills:async A=>{const d=await A.listSkills();p35eState.lists.skills=(d.skills||[]).slice(0,12);return "技能共 "+(d.total!=null?d.total:p35eState.lists.skills.length)+" 个（显示前 "+p35eState.lists.skills.length+" 个），可启停；高危启用须确认风险。"},
+    tickets:async A=>{const d=await A.listSupportTickets();p35eState.lists.tickets=d.tickets||d.items||[];return "支持工单共 "+p35eState.lists.tickets.length+" 张，可提交反馈/关闭工单。"},
+    connections:async A=>{const d=await A.loadConnections();p35eState.lists.connections=d.services||d.connections||d.items||[];return "连接服务共 "+p35eState.lists.connections.length+" 个，已连接的可撤销（二次确认）。"},
+    shared:async A=>{const d=await A.listSharedThreads();p35eState.lists.shared=d.threads||d.items||[];return "共享话题共 "+p35eState.lists.shared.length+" 个，可新建/发言（发言员工须为参与者）。"},
+    governance:async A=>{const d=await A.governanceStatus();return "治理状态："+(d.emergency_stopped||d.estop_active?"紧急停止中":d.paused_all?"全局暂停中":"正常运行")+"（paused_all="+!!d.paused_all+"，emergency_stopped="+!!(d.emergency_stopped||d.estop_active)+"）"},
+    backup:async A=>{const d=await A.backupStatus();return "备份状态："+JSON.stringify(d).slice(0,240)},
+    vault:async A=>{const d=await A.vaultStatus();return d.locked?"后端保险库已锁定。":"后端保险库未锁定，可在此锁定（完整凭据不在此显示）。"}
+  };
+  if(loaders[kind]){const keep=/后端已确认/.test(p35eState.text)?p35eState.text:"";await p35eRun("读取",loaders[kind],t=>keep?keep+" "+t:t)}
+}
+async function p35eAct(kind,idx){
+  if(!LIVE){p35eState.text="原型模式未连接后端，操作未执行，不显示假成功。连接后端后在此真操作。";renderSettings();return}
+  const L=p35eState.lists,row=(L[kind.split("-")[0]]||[])[idx]||{};
+  const idOf=(...ks)=>{for(const k of ks){if(row[k]!=null&&row[k]!=="")return String(row[k])}return ""};
+  const name=String(row.name||row.title||row.subject||row.label||"未命名");
+  const reload=async k=>{await p35eLoad(k)};
+  if(kind==="routines-toggle"){const id=idOf("routine_id","id");const en=!!row.enabled;if(await p35eRun(en?"停用例行":"启用例行",A=>A.setRoutineEnabled(id,!en),"例行「"+name+"」已"+(en?"停用":"启用")+"（后端已确认）。"))await reload("routines")}
+  else if(kind==="routines-run"){const id=idOf("routine_id","id");if(p35eConfirm("立即手动跑一次例行「"+name+"」？会真实执行它的动作。")&&await p35eRun("手动跑例行",A=>A.runRoutine(id),"例行「"+name+"」已触发手动跑（后端已确认，结果看通知/活动日志）。"))await reload("routines")}
+  else if(kind==="routines-skip"){const id=idOf("routine_id","id");if(await p35eRun("跳过下次例行",A=>A.skipNextRoutine(id),"例行「"+name+"」下一次已跳过（后端已确认）。"))await reload("routines")}
+  else if(kind==="routines-delete"){const id=idOf("routine_id","id");if(p35eConfirm("删除例行「"+name+"」？删除后不再按计划执行。")&&await p35eRun("删除例行",A=>A.deleteRoutine(id),"例行「"+name+"」已删除（后端已确认）。"))await reload("routines")}
+  else if(kind==="reminders-delete"){const id=idOf("id","reminder_id");if(p35eConfirm("删除提醒「"+name+"」？")&&await p35eRun("删除提醒",A=>A.deleteReminder(id),"提醒「"+name+"」已删除（后端已确认）。"))await reload("reminders")}
+  else if(kind==="notices-ack"){const id=idOf("id");if(await p35eRun("确认通知",A=>A.ackNotification(id),"通知「"+name+"」已确认（后端已确认）。"))await reload("notices")}
+  else if(kind==="notices-delete"){const id=idOf("id");if(p35eConfirm("删除通知「"+name+"」？")&&await p35eRun("删除通知",A=>A.deleteNotification(id),"通知「"+name+"」已删除（后端已确认）。"))await reload("notices")}
+  else if(kind==="inbox-read"){const id=idOf("id","message_id");if(await p35eRun("标已读",A=>A.markInboxRead(id),"消息「"+name+"」已标已读（后端已确认）。"))await reload("inbox")}
+  else if(kind==="skills-toggle"){const id=idOf("id","skill_id");const en=!!row.enabled;const risk=String(row.risk||"");let body={};if(!en&&(risk==="high"||risk==="unknown")){if(!p35eConfirm("启用技能「"+name+"」？它的风险档位是「"+risk+"」（"+(risk==="high"?"高危":"风险未知")+"），启用后员工可能调用它。"))return;body={confirm:true,acknowledge_risk:risk}}else if(!en&&!p35eConfirm("启用技能「"+name+"」？"))return;if(await p35eRun(en?"停用技能":"启用技能",A=>A.setSkillEnabled(id,!en,body),"技能「"+name+"」已"+(en?"停用":"启用")+"（后端已确认）。"))await reload("skills")}
+  else if(kind==="tickets-close"){const id=idOf("id","ticket_id");if(p35eConfirm("关闭工单「"+name+"」？")&&await p35eRun("关闭工单",A=>A.closeSupportTicket(id),"工单「"+name+"」已关闭（后端已确认）。"))await reload("tickets")}
+  else if(kind==="connections-revoke"){const id=idOf("service_id","id","name");if(p35eConfirm("撤销连接「"+name+"」？撤销后该服务的授权立即失效，员工将不能再用它，需要时要重新连接。")&&await p35eRun("撤销连接",A=>A.revokeConnection(id),"连接「"+name+"」已撤销（后端已确认）。"))await reload("connections")}
+  else if(kind==="memory-delete"){const id=idOf("id","entry_id");if(p35eConfirm("遗忘这条记忆？删除后员工不再记得它。")&&await p35eRun("遗忘记忆",A=>A.deleteMemoryEntry(id),"记忆已遗忘（后端已确认）。"))p35eState.lists.memory=[]}
+  else if(kind==="knowledge-delete"){const id=idOf("doc_id","id","document_id");if(p35eConfirm("删除知识文档「"+name+"」？")&&await p35eRun("删除知识文档",A=>A.deleteKnowledgeDocument(id),"知识文档「"+name+"」已删除（后端已确认）。"))p35eState.lists.knowledge=[]}
+  else if(kind==="shared-send"){const id=idOf("thread_id","id");const bot=p35eVal("sharedBot"),text=p35eVal("sharedText");if(!bot||!text){p35eState.text="发言失败：先填发言员工名（须为话题参与者）和发言内容。";renderSettings();return}if(await p35eRun("共享话题发言",A=>A.sendSharedThreadMessage(id,bot,text),"已在话题「"+name+"」以「"+bot+"」发言（后端已确认）。")){p35eState.forms.sharedText="";await reload("shared")}}
+}
+async function p35eDo(kind){
+  if(!LIVE){p35eState.text="原型模式未连接后端，操作未执行，不显示假成功。连接后端后在此真操作。";renderSettings();return}
+  if(kind==="reminder-create"){const text=p35eVal("reminderText");if(!text){p35eState.text="新建提醒失败：先写一句提醒，例如「明天下午3点提醒我开会」。";renderSettings();return}if(await p35eRun("新建提醒",A=>A.createReminder({text}),d=>"提醒已创建（后端已确认）："+String((d.reminder&&(d.reminder.title||d.reminder.text))||text))){p35eState.forms.reminderText="";await p35eLoad("reminders")}}
+  else if(kind==="routines-pause-all"){const paused=!!p35eState.lists.routinesPausedAll;if(p35eConfirm(paused?"恢复全部例行程序？":"暂停全部例行程序？暂停期间例行不会自动执行。")&&await p35eRun(paused?"恢复全部例行":"暂停全部例行",A=>A.setRoutinesPauseAll(!paused),"全部例行已"+(paused?"恢复":"暂停")+"（后端已确认）。"))await p35eLoad("routines")}
+  else if(kind==="notices-ack-all"){if(await p35eRun("全部确认通知",A=>A.ackAllNotifications(),d=>"通知已全部确认（后端已确认"+(d&&d.acked!=null?"，共 "+d.acked+" 条":"")+"）。"))await p35eLoad("notices")}
+  else if(kind==="feedback"){const subject=p35eVal("fbSubject"),body=p35eVal("fbBody");if(!subject){p35eState.text="提交反馈失败：先填主题。";renderSettings();return}if(await p35eRun("提交反馈",A=>A.submitFeedback(subject,body||subject,"feedback"),"反馈已提交为后端工单（后端已确认）。")){p35eState.forms.fbSubject="";p35eState.forms.fbBody="";await p35eLoad("tickets")}}
+  else if(kind==="backup-run"){if(p35eConfirm("立即做一次后端备份？")&&await p35eRun("立即备份",A=>A.backupRunNow(),d=>"备份已完成（后端已确认）："+JSON.stringify(d).slice(0,160)))await p35eLoad("backup")}
+  else if(kind==="backup-restore"){if(p35eConfirm("恢复最近一次备份？这会把后端数据回退到备份时点，之后的新数据可能丢失。")&&p35eConfirm("再次确认：真的恢复最近备份？此操作不可撤销，建议先立即备份一次。")&&await p35eRun("恢复最近备份",A=>A.backupRestoreLatest(),d=>"已恢复最近备份（后端已确认）："+JSON.stringify(d).slice(0,160)))await p35eLoad("backup")}
+  else if(kind==="timezone-sync"){const tz=uiSet.timezone==="auto"?detectedTZ():uiSet.timezone;if(await p35eRun("同步时区到后端",A=>A.saveTimezone(tz),d=>"时区已同步到后端："+String((d&&d.timezone)||tz)+"（后端已确认，提醒/例行按此时区）。")){}}
+  else if(kind==="gov-pause"){if(p35eConfirm("全局暂停？暂停后员工的自动执行会被挡住，直到恢复。")&&await p35eRun("全局暂停",A=>A.governancePause({scope:"all",reason:"工作台手动暂停"}),"已全局暂停（后端已确认）。"))await p35eLoad("governance")}
+  else if(kind==="gov-resume"){if(p35eConfirm("恢复全局执行？")&&await p35eRun("恢复全局执行",A=>A.governanceResume({scope:"all"}),"已恢复全局执行（后端已确认）。"))await p35eLoad("governance")}
+  else if(kind==="gov-estop"){if(p35eConfirm("紧急停止？会立即停住自动执行，需要手动解除后才能恢复。")&&p35eConfirm("再次确认：真的紧急停止？")&&await p35eRun("紧急停止",A=>A.governanceEmergencyStop("工作台手动急停"),"已紧急停止（后端已确认），解除前自动执行不会恢复。"))await p35eLoad("governance")}
+  else if(kind==="gov-estop-clear"){if(p35eConfirm("解除紧急停止？解除后自动执行可恢复。")&&await p35eRun("解除紧急停止",A=>A.governanceEmergencyStopClear(),"紧急停止已解除（后端已确认）。"))await p35eLoad("governance")}
+  else if(kind==="vault-lock"){if(p35eConfirm("锁定后端保险库？锁定后凭据条目不可读，需要解锁才能再用。")&&await p35eRun("锁定保险库",A=>A.vaultLock(),"后端保险库已锁定（后端已确认）。"))await p35eLoad("vault")}
+  else if(kind==="search"){const q=p35eVal("searchQ");if(!q){p35eState.text="搜索失败：先填搜索词。";renderSettings();return}await p35eRun("搜索记忆/知识/文件",async A=>{const out={};const errs=[];try{const d=await A.searchMemory(q,10);out.memory=d.results||d.items||d.entries||[]}catch(e){errs.push("记忆："+p35eErr(e))}try{const d=await A.searchKnowledge(q,6);out.knowledge=d.results||d.items||d.documents||[]}catch(e){errs.push("知识："+p35eErr(e))}try{const d=await A.searchFiles(q,10);out.files=d.results||d.items||d.files||[]}catch(e){errs.push("文件："+p35eErr(e))}p35eState.lists.memory=out.memory||[];p35eState.lists.knowledge=out.knowledge||[];p35eState.lists.files=out.files||[];return{errs}},d=>"搜索「"+q+"」：记忆 "+(p35eState.lists.memory||[]).length+" 条，知识 "+(p35eState.lists.knowledge||[]).length+" 篇，文件 "+(p35eState.lists.files||[]).length+" 项"+(d.errs.length?"；没查成的来源（不是没结果）："+d.errs.join("；"):"")+"。记忆/知识结果可删除（二次确认）。")}
+  else if(kind==="shared-create"){const title=p35eVal("sharedTitle");const bots=p35eVal("sharedBots").split(/[,，、\s]+/).filter(Boolean);if(!bots.length){p35eState.text="新建共享话题失败：先填参与员工名（逗号分隔，须为真实员工）。";renderSettings();return}if(await p35eRun("新建共享话题",A=>A.createSharedThread(title||"共享话题",bots),"共享话题已新建（后端已确认），参与者："+bots.join("、")+"。")){p35eState.forms.sharedTitle="";await p35eLoad("shared")}}
+}
+function p35eCardHTML(){
+  const busy=!!p35eState.busy,L=p35eState.lists,F=p35eState.forms;
+  const btn=(label,onclick,extra)=>`<button class="chip" ${busy?"disabled":""} ${extra||""} onclick="${onclick}">${label}</button>`;
+  const head=(label,sub,loadKind)=>`<div class="set-row"><div class="tx"><b>${label}</b><small>${sub}</small></div>${btn("刷新列表","p35eLoad('"+loadKind+"')")}</div>`;
+  const inp=(k,ph,style)=>`<input data-p35e="${k}" aria-label="${ph}" placeholder="${ph}" value="${esc(F[k]||"")}" oninput="p35eForm('${k}',this.value)" style="${style||"max-width:220px"}">`;
+  const rows=(kind,items,labelFn,actionsFn)=>!items?"":(items.length?items.slice(0,8).map((r,i)=>`<div class="set-row"><div class="tx"><b>${esc(labelFn(r))}</b></div><span style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">${actionsFn(r,i)}</span></div>`).join(""):`<p class="sub" style="margin-top:var(--sp-2)">（暂无）</p>`);
+  let h=`<div class="card"><div class="k">可操作 · 提醒/例行/通知/反馈/备份/治理/技能/搜索/共享话题/保险库/连接</div>`;
+  if(!LIVE)h+=`<p class="sub">原型模式未连接后端：下面的操作按钮点了只会明示未连接，不会假装成功；连接后端后全部走真接口，删除/撤销/恢复/急停有二次确认。</p>`;
+  h+=head("提醒","一句话新建（按后端时区解析），列表可删除","reminders");
+  h+=`<div class="set-row"><div class="tx"><b>新建提醒</b><small>例如：明天下午3点提醒我开会</small></div><span style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">${inp("reminderText","明天下午3点提醒我开会")}${btn("新建提醒","p35eDo('reminder-create')")}</span></div>`;
+  h+=rows("reminders",L.reminders,r=>String(r.title||r.text||"未命名提醒")+(r.run_at_local||r.next_run_at?" · "+String(r.run_at_local||r.next_run_at):""),(r,i)=>btn("删除","p35eAct('reminders-delete',"+i+")"));
+  h+=head("例行程序","启停/手动跑/跳过下次/删除；新建表单未做（可经聊天让员工建）","routines");
+  h+=`<div class="set-row"><div class="tx"><b>全部例行</b><small>${L.routinesPausedAll?"当前全部暂停中":"暂停后例行不自动执行"}</small></div>${btn(L.routinesPausedAll?"恢复全部":"暂停全部","p35eDo('routines-pause-all')")}</div>`;
+  h+=rows("routines",L.routines,r=>String(r.name||"未命名例行")+" · "+(r.enabled?"已启用":"已停用"),(r,i)=>btn(r.enabled?"停用":"启用","p35eAct('routines-toggle',"+i+")")+btn("手动跑","p35eAct('routines-run',"+i+")")+btn("跳过下次","p35eAct('routines-skip',"+i+")")+btn("删除","p35eAct('routines-delete',"+i+")"));
+  h+=head("通知","确认/全部确认/删除","notices");
+  h+=`<div class="set-row"><div class="tx"><b>全部通知</b><small>一键确认全部未确认通知</small></div>${btn("全部确认","p35eDo('notices-ack-all')")}</div>`;
+  h+=rows("notices",L.notices,r=>String(r.title||"通知")+(r.acked?" · 已确认":" · 未确认"),(r,i)=>(r.acked?"":btn("确认","p35eAct('notices-ack',"+i+")"))+btn("删除","p35eAct('notices-delete',"+i+")"));
+  h+=head("收件箱","消息列表标已读","inbox");
+  h+=rows("inbox",L.inbox,r=>String(r.title||r.snippet||"消息"),(r,i)=>btn("标已读","p35eAct('inbox-read',"+i+")"));
+  h+=head("反馈与支持","提交反馈生成后端工单，工单可关闭","tickets");
+  h+=`<div class="set-row"><div class="tx"><b>提交反馈</b><small>主题必填，内容可空</small></div><span style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">${inp("fbSubject","反馈主题","max-width:160px")}${inp("fbBody","反馈内容","max-width:200px")}${btn("提交反馈","p35eDo('feedback')")}</span></div>`;
+  h+=rows("tickets",L.tickets,r=>String(r.subject||"工单")+" · "+String(r.status||""),(r,i)=>String(r.status||"")==="closed"?"":btn("关闭","p35eAct('tickets-close',"+i+")"));
+  h+=`<div class="set-row"><div class="tx"><b>备份与恢复</b><small>立即备份；恢复最近备份双确认（回退后端数据）</small></div><span style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">${btn("查看状态","p35eLoad('backup')")}${btn("立即备份","p35eDo('backup-run')")}${btn("恢复最近备份","p35eDo('backup-restore')")}</span></div>`;
+  h+=`<div class="set-row"><div class="tx"><b>时区同步到后端</b><small>把本机时区选择（${esc(uiSet.timezone==="auto"?("自动检测 "+detectedTZ()):uiSet.timezone)}）写入后端，提醒/例行按它走</small></div>${btn("同步时区","p35eDo('timezone-sync')")}</div>`;
+  h+=`<div class="set-row"><div class="tx"><b>治理</b><small>全局暂停/恢复；紧急停止双确认，解除需确认</small></div><span style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">${btn("查看状态","p35eLoad('governance')")}${btn("全局暂停","p35eDo('gov-pause')")}${btn("恢复执行","p35eDo('gov-resume')")}${btn("紧急停止","p35eDo('gov-estop')")}${btn("解除急停","p35eDo('gov-estop-clear')")}</span></div>`;
+  h+=head("能力中心（技能）","启停真开关；高危/风险未知启用须确认并复述风险档位","skills");
+  h+=rows("skills",L.skills,r=>String(r.name||r.id||"技能")+" · "+(r.enabled?"已启用":"已停用")+(r.risk?" · 风险 "+String(r.risk):""),(r,i)=>btn(r.enabled?"停用":"启用","p35eAct('skills-toggle',"+i+")"));
+  h+=`<div class="set-row"><div class="tx"><b>记忆 / 知识 / 文件搜索</b><small>三源真搜索，单源失败明示；记忆与知识结果可删除</small></div><span style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">${inp("searchQ","搜索词","max-width:160px")}${btn("三源搜索","p35eDo('search')")}</span></div>`;
+  h+=rows("memory",L.memory,r=>String(r.text||r.content||r.title||"记忆条目").slice(0,60),(r,i)=>btn("遗忘","p35eAct('memory-delete',"+i+")"));
+  h+=rows("knowledge",L.knowledge,r=>String(r.title||r.doc_id||r.id||"知识文档").slice(0,60),(r,i)=>btn("删除","p35eAct('knowledge-delete',"+i+")"));
+  h+=rows("files",L.files,r=>String(r.name||r.path||"文件").slice(0,60),()=>``);
+  h+=head("共享话题","新建（参与员工逗号分隔）/以参与者身份发言","shared");
+  h+=`<div class="set-row"><div class="tx"><b>新建话题</b><small>标题可空，参与员工必填</small></div><span style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">${inp("sharedTitle","话题标题","max-width:140px")}${inp("sharedBots","参与员工，逗号分隔","max-width:180px")}${btn("新建话题","p35eDo('shared-create')")}</span></div>`;
+  h+=`<div class="set-row"><div class="tx"><b>发言</b><small>填发言员工（须为参与者）与内容，再点话题行的发言</small></div><span style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">${inp("sharedBot","发言员工","max-width:120px")}${inp("sharedText","发言内容","max-width:200px")}</span></div>`;
+  h+=rows("shared",L.shared,r=>String(r.title||"共享话题"),(r,i)=>btn("发言","p35eAct('shared-send',"+i+")"));
+  h+=`<div class="set-row"><div class="tx"><b>后端保险库</b><small>锁定需确认；解锁/条目增删/生成密码未在此做，完整凭据不在此显示</small></div><span style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">${btn("查看状态","p35eLoad('vault')")}${btn("锁定保险库","p35eDo('vault-lock')")}</span></div>`;
+  h+=head("连接中心","已连接服务可撤销授权（二次确认）；OAuth/token 连接表单未做","connections");
+  h+=rows("connections",L.connections,r=>String(r.name||r.service_id||r.id||"服务")+" · "+String(r.status||(r.connected?"已连接":"未连接")),(r,i)=>(r.connected||r.status==="connected")?btn("撤销连接","p35eAct('connections-revoke',"+i+")"):"");
+  h+=`<p class="sub" style="margin-top:var(--sp-2)">未在此做（不造假）：例行新建表单、白名单新增/回滚、自改批准链、我的数据删除、保险库解锁/条目表单、连接 OAuth/token 表单、下载面（ZIP/CSV）——后端接口已接 adapter，确认/表单 UI 待下一轮；E6 本机偏好无后端契约，仅本机。</p>`;
+  if(p35eState.text)h+=`<p class="sub" style="margin-top:var(--sp-2)">${esc(p35eState.text)}</p>`;
+  return h+"</div>";
+}
 /* cross-device2 配对管理卡:生成配对码/设备列表/撤销走 adapter 真后端;
    cross-device4 加输入配对码 claim(手机+桌面同一界面,成功明示
    bound_to_relay 绑定结果,失败明示错误码不冒充成功)。
@@ -1158,6 +1271,7 @@ function settingsHTML(mobile){const gd=(typeof liveMH!=="undefined"&&liveMH.glob
  ${p35bCardHTML()}
  ${p35cCardHTML()}
  ${p35dCardHTML()}
+ ${p35eCardHTML()}
  ${pairCardHTML()}
  <div class="card"><div class="k">数据与隐私</div>
  <div class="set-row"><div class="tx"><b>导出全部数据</b><small>${LIVE?"导出本机设置、员工与空间清单、聊天与保险库条目信息（无明文）；后端数据备份接口未接通":"导出设置、员工、空间、聊天与保险库条目信息 JSON（无明文）"}</small></div><button class="chip" onclick="exportBackup()">导出 JSON</button></div>
