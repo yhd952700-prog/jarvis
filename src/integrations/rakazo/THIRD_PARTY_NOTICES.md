@@ -1,0 +1,47 @@
+# Third-party notices — Rakazo design ports (F line)
+
+This package contains a design / contract port (behaviour
+re-implemented for Jarvis from the F-line preparation documents; no
+upstream code copied verbatim, no upstream code executed, upstream
+source not checked out beyond root-level plain-text license reading)
+of:
+
+- Project: Rakazo (elie222/rakazo)
+- Upstream paths registered in preparation docs:
+  apps/web/src/pages/Shell.tsx, shell/chat/chat-column.tsx,
+  pages/shell/resizable-side-panel.tsx (layout_ratios.py)
+- License: Apache License, Version 2.0. Redistribution must include
+  the full Apache-2.0 license text, retain copyright/attribution
+  notices, retain the upstream NOTICE attribution below, and mark
+  changed files as modified (Apache-2.0 section 4). The full license
+  text is not yet bundled in this package because this flag-off
+  design port is not redistributed; bundling it verbatim from the
+  upstream LICENSE is a required step before any distribution.
+- Trademark: Apache-2.0 grants no trademark rights. The Rakazo name
+  is used only for source attribution, not as a Jarvis brand; no
+  Rakazo logo, wordmark, mascot shape, or brand font is used.
+
+## Upstream NOTICE attribution (retained)
+
+Rakazo includes third-party code under the notices in its root
+NOTICE file, including: importing a Grok Bot
+(packages/core/src/agent-import/grok-bot.ts) adapts OpenMausBot's
+shared/grok-import.ts, Copyright 2026 Milind Soni and OpenMausBot
+contributors, used under the Apache License, Version 2.0; that code
+in turn adapts the agent-importers plugin in
+hermes-official-plugins, Copyright (c) 2026 Nous Research, used
+under the MIT License. None of that third-party code is included in
+this package; the attribution is retained here per Apache-2.0
+section 4(d) so it travels with any future redistribution.
+
+## Modification record
+
+- layout_ratios.py: three-zone ratio rules (roster 316 default,
+  256-480 draggable, 72 collapsed; right panel 384 default; chat
+  320 hard floor; panel overlays before chat is squeezed; roster
+  collapses next; mobile overlay drawer) re-implemented as pure
+  Python presentation arithmetic for the Jarvis workbench contract.
+  No employee/session state, no events, no workbench/Runtime wiring.
+  Flag JARVIS_RAKAZO_LAYOUT_ENABLED, default OFF.
+- Dependencies introduced: none (Python standard library only).
+- Vendored / third_party components introduced: none.

@@ -1,0 +1,38 @@
+"""Rakazo design ports for Jarvis (F line, feature/f-three-port).
+
+First module: three-zone shell layout ratio resolver, design-ported
+from elie222/rakazo (Apache-2.0). No upstream code was checked out,
+copied, or executed; see THIRD_PARTY_NOTICES.md and SBOM-rakazo.json
+in this package. Behind a feature flag that defaults OFF; not wired
+into the workbench or Runtime.
+"""
+
+from .layout_ratios import (
+    CHAT_MIN_WIDTH,
+    MOBILE_BREAKPOINT,
+    PANEL_DEFAULT_WIDTH,
+    ROSTER_COLLAPSED_WIDTH,
+    ROSTER_DEFAULT_WIDTH,
+    ROSTER_MAX_WIDTH,
+    ROSTER_MIN_WIDTH,
+    LayoutResolution,
+    RakazoLayoutDisabled,
+    clamp_roster_width,
+    layout_enabled,
+    resolve_layout,
+)
+
+__all__ = [
+    "CHAT_MIN_WIDTH",
+    "MOBILE_BREAKPOINT",
+    "PANEL_DEFAULT_WIDTH",
+    "ROSTER_COLLAPSED_WIDTH",
+    "ROSTER_DEFAULT_WIDTH",
+    "ROSTER_MAX_WIDTH",
+    "ROSTER_MIN_WIDTH",
+    "LayoutResolution",
+    "RakazoLayoutDisabled",
+    "clamp_roster_width",
+    "layout_enabled",
+    "resolve_layout",
+]
