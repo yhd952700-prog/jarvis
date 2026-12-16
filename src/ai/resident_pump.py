@@ -179,9 +179,18 @@ class ResidentPump:
         return self.status()
 
     # -- status (read-only surface for S3-4) -------------------------------
+    def _takeover_block(self) -> Optional[Dict[str, Any]]:
+        """接管阻断覆盖 resident dispatch：被接管/暂停时不执行新活。"""
+        from .takeover_gate import dispatch_block
+
+        return dispatch_block(self.bot_id, self.employee_name)
+
     def status(self) -> Dict[str, Any]:
+        block = self._takeover_block()
         return {
             "bot_id": self.bot_id,
+            "dispatch_blocked": block is not None,
+            "dispatch_block": block,
             "state": self.state,
             "stop_reason": self.stop_reason,
             "resident": self._task is not None and not self._task.done(),
@@ -337,7 +346,13 @@ class ResidentPump:
         return {"status": "completed", "output": out}
 
     async def _run_item(self, item: Dict[str, Any]) -> str:
-        """Returns final item status: completed|failed|cancelled."""
+        """Returns final item status: completed|failed|cancelled|deferred."""
+        # 接管阻断：被接管/暂停期间 defer 不执行（不失败不取消），
+        # 释放接管后由主循环从 deferred 队列恢复派工。
+        if self._takeover_block() is not None:
+            if all(existing is not item for existing in self._deferred):
+                self._deferred.append(item)
+            return "deferred"
         gid = str(item.get("goal_id") or item.get("id") or "")
         # Budget gate BEFORE execution (stop condition 2).
         try:
@@ -451,6 +466,10 @@ class ResidentPump:
                     # Resident but unbound: stay alive and observable, but
                     # never claim work we cannot honestly execute.
                     await self._wait_interval()
+                    continue
+                if self._takeover_block() is not None:
+                    # 接管阻断：不领新活、不跑 deferred，释放后自动恢复。
+                    await self._wait_interval(multiplier=2.0)
                     continue
                 # Deferred heavy items first when pressure eases.
                 item: Optional[Dict[str, Any]] = None

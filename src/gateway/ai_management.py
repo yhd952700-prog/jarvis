@@ -5410,6 +5410,10 @@ def delegate_team_task(
             danger_kind=payload.danger_kind,
         )
     except ValueError as exc:
+        from ..ai.takeover_gate import DispatchBlockedError
+
+        if isinstance(exc, DispatchBlockedError):
+            raise HTTPException(status_code=423, detail=exc.block) from exc
         message = str(exc)
         if "没有这个队员角色" in message or "任务不能为空" in message:
             raise HTTPException(status_code=404, detail=message) from exc
