@@ -1380,7 +1380,7 @@ function draftForm(title,sub,btn,fn,isCreate){const d=draft;
    <button type="button" class="avshuffle" onclick="randomAvatar()">随机推荐一款</button>
    <label class="avshuffle" style="cursor:pointer;margin:0">上传自己的头像<input type="file" accept="image/*" style="display:none" onchange="uploadAvatar(event)"></label>
    <span style="font-size:var(--fs-12);color:var(--ink3)">AI 生成专属角色：后续开放</span></div>
- <details class="adv"${advOpen}><summary>高级设置（六组，可选，创建后也能在员工详情里改）</summary>
+ <details class="adv"${advOpen}><summary>高级设置</summary>
  <div class="mh-note">${EFFECT_NOTE}</div>
  <details class="adv-group" open><summary>1 身份组织</summary>
  <label>岗位</label><input id="fRole" value="${esc(d.role||"")}">
@@ -1436,7 +1436,7 @@ function draftForm(title,sub,btn,fn,isCreate){const d=draft;
  <div id="saveErr"></div>
  </details>
  ${editing?`<div style="display:flex;gap:var(--sp-2);flex-wrap:wrap;margin-top:var(--sp-3)"><button type="button" class="chip" onclick="togglePause('${editing}');closeModal()">${(emp(editing)&&emp(editing).paused)?"恢复工作":"暂停工作"}</button><button type="button" class="chip" style="color:var(--red)" onclick="archiveEmp('${editing}')">归档员工</button></div>`:""}
- <div class="safenote">默认使用安全权限与审批边界；若你在高级设置里主动选「全部开放」，保留边界以外的动作按你的选择执行，可随时改回、暂停或撤销。${APPROVAL_BOUNDARY}。</div>
+ <div class="safenote">${APPROVAL_BOUNDARY}。</div>
  <button class="btn-p" onclick="${fn}">${btn}</button>
  ${isCreate?'<button class="btn-g" id="createCancelBtn" onclick="createCancelClick()">取消</button>':'<button class="btn-g" onclick="closeModal()">取消</button>'}`;renderAvGrid()}
 function renderAvGrid(){const g=$("#avGrid");if(!g)return;
@@ -2018,12 +2018,6 @@ body.mobile .ph-comp-in,body.mobile .comp-in{margin-bottom:64px}
      var x=document.createElement("button");x.className="modal-close";x.type="button";
      x.setAttribute("aria-label","关闭");x.textContent="×";x.onclick=function(){closeModal()};
      modal.prepend(x);}
-   var adv=modal.querySelector("details.adv");
-   if(adv&&!modal.querySelector(".modal-adv-jump")){
-     var j=document.createElement("button");j.className="modal-adv-jump";j.type="button";
-     j.textContent="高级设置（模型 / 权限 / 审批）";
-     j.onclick=function(){adv.open=true;adv.scrollIntoView({behavior:"smooth",block:"start"});};
-     var sub=modal.querySelector("p"); if(sub)sub.after(j); else modal.prepend(j);}
    var ok=modal.querySelector(":scope > .btn-p"),cancel=modal.querySelector(":scope > .btn-g");
    if(ok&&cancel&&!modal.querySelector(".modal-foot")){
      var foot=document.createElement("div");foot.className="modal-foot";
