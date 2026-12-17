@@ -550,9 +550,9 @@ body.mobile #ph-detail{position:relative}
 .ph-bottom .apps-btn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;width:auto;min-width:48px;height:auto;min-height:48px;padding:4px 6px;border-radius:14px}
 .ph-bottom .apps-btn svg{width:20px;height:20px}
 .ph-nav-lb{font-size:10px;line-height:1.2;color:inherit}
-/* 手机空状态简化(Hughes 2026-12-17):无Bot时隐藏空间选择/搜索/底部JARVIS,只留左上设置+右上+;桌面不动 */
-#ph-chat.ph-no-emp .ph-company .cpick,#ph-chat.ph-no-emp #phCompanySel,#ph-chat.ph-no-emp #phSearchBtn,#ph-chat.ph-no-emp #phSearchWrap,#ph-chat.ph-no-emp #phBrandBtn{display:none!important}
-#ph-chat.ph-no-emp .ph-plus{margin-left:auto}
+/* 手机空状态(Hughes 2026-12-17 截图回归定版):顶行空间选择/搜索/+一行常驻,
+   无Bot时也不隐藏(旧空态简化隐藏空间/搜索已废止);只隐底部JARVIS品牌 */
+#ph-chat.ph-no-emp #phBrandBtn{display:none!important}
 /* 桌面空状态 2026-12-17 Hughes:无员工只留中央创建,右栏/顶栏/禁用输入框全隐(手机不动) */
 body.desk-empty:not(.mobile) #view-chat.on{grid-template-columns:1fr}
 body.desk-empty:not(.mobile) #compPanel,body.desk-empty:not(.mobile) .chat-top,body.desk-empty:not(.mobile) .composer,body.desk-empty:not(.mobile) .day,body.desk-empty:not(.mobile) .roster-edge{display:none}
@@ -561,16 +561,15 @@ body.desk-empty:not(.mobile) .stream .col{width:100%}
 body.desk-empty:not(.mobile) .welcome{padding-top:0}
 /* accept-fixes 2026-12-17 Hughes定版:桌面左栏顶行只留空间/搜索/+创建Bot一行;
    手机顶行空间/搜索/+一行搜索常驻完整可见;手机底部应用/工具/技能缩成一个展开入口 */
-.company-bar .cpick{flex:1.45 1 0;min-width:0}
+.company-bar .cpick{flex:1.45 1 0;min-width:76px}
 .company-bar .cpick-btn{padding:0 6px;gap:2px}
 .bar-inline-search{flex:1 1 0;min-width:0;margin:0;height:36px;padding:0 8px;gap:5px;border-radius:var(--rd-pill)}
 .bar-inline-search svg{width:15px;height:15px;flex:none;color:var(--ink3)}
 .bar-inline-search input{flex:1;min-width:0;border:0;outline:0;background:none;font-size:12px;color:var(--ink)}
 .create-bot-btn{height:36px;flex:none;white-space:nowrap;padding:0 6px;font-size:12px;border-radius:var(--rd-pill);background:var(--amber);color:#fff;font-weight:650;cursor:pointer}
-.ph-company .cpick{flex:1 1 0;min-width:0}
+.ph-company .cpick{flex:1 1 0;min-width:84px}
 .ph-company .bar-inline-search{height:44px;background:var(--panel);flex:1.3 1 0}
 .ph-company .bar-inline-search input{font-size:13px}
-#ph-chat.ph-no-emp .ph-company .bar-inline-search{display:none!important}
 .ph-more-wrap{position:relative;flex:none}
 .ph-more-pop{position:absolute;left:0;bottom:calc(100% + 10px);display:none;flex-direction:column;gap:2px;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:6px;box-shadow:var(--shadow-float);z-index:60;min-width:172px}
 .ph-more-pop.on{display:flex}
@@ -589,7 +588,7 @@ body.desk-empty:not(.mobile) .welcome{padding-top:0}
 <div id="liveBanner" role="status"><span class="dot2"></span><span id="liveBannerText"></span><button id="liveRetry" style="display:none" onclick="liveBoot()">重试连接</button></div>
 <div class="app">
   <aside class="side" id="side">
-    <div class="company-bar"><select id="companySel" aria-label="当前空间" onchange="switchCompany(this.value)"></select><label class="search bar-inline-search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="q" placeholder="搜索" aria-label="搜索名字或职责"></label><button class="chip create-bot-btn" onclick="openCreate()" aria-label="创建 Bot" title="创建 Bot">＋ 创建Bot</button></div>
+    <div class="company-bar"><select id="companySel" aria-label="当前空间" onchange="switchCompany(this.value)"><option value="" selected>全部空间</option></select><label class="search bar-inline-search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="q" placeholder="搜索" aria-label="搜索名字或职责"></label><button class="chip create-bot-btn" onclick="openCreate()" aria-label="创建 Bot" title="创建 Bot">＋ 创建Bot</button></div>
     <div class="roster" id="roster"></div>
     <button class="roster-edge" onclick="toggleRoster()" aria-label="折叠或展开员工列表" title="折叠员工列表"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="m14 6-6 6 6 6"/></svg></button>
     <div class="side-acct side-brand-wrap"><button class="side-brand" id="brandBtn" onclick="pick('jarvis')" aria-label="与 JARVIS 聊天" title="与 JARVIS 聊天"><img data-egg alt="JARVIS 吉祥物"><span class="sb-tx"><b>JARVIS</b></span></button><button class="apps-btn" data-nav="skills" onclick="show('skills')" aria-label="Skills" title="Skills"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/></svg></button><button class="apps-btn" data-nav="apps" onclick="show('apps')" aria-label="连接应用" title="连接应用"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><path d="M17.5 14v7M14 17.5h7"/></svg></button><button class="apps-btn" data-nav="tools" onclick="show('tools')" aria-label="工具" title="工具"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4.2 4.2 0 0 0-5.6 5.6L3 18l3 3 6.1-6.1a4.2 4.2 0 0 0 5.6-5.6L14 13l-3-3z"/></svg></button><button class="apps-btn menu-entry" id="menuBtn" onclick="toggleMenu()" aria-label="打开菜单" aria-haspopup="true" title="菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button></div>
@@ -623,7 +622,7 @@ body.desk-empty:not(.mobile) .welcome{padding-top:0}
 
 <div class="phone" id="phone">
   <section class="ph-view on" id="ph-chat">
-    <div class="ph-company"><button class="ph-set-btn" onclick="phShow('settings')" aria-label="打开设置" title="设置"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h11M19 17h1"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="12" r="2.2"/><circle cx="17" cy="17" r="2.2"/></svg></button><select id="phCompanySel" aria-label="当前空间" onchange="switchCompany(this.value)"></select><label class="search bar-inline-search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="phQ" placeholder="搜索" aria-label="搜索名字或职责"></label><button class="ph-plus" onclick="openCreate()" aria-label="创建 Bot" title="创建 Bot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button></div>
+    <div class="ph-company"><button class="ph-set-btn" onclick="phShow('settings')" aria-label="打开设置" title="设置"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h11M19 17h1"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="12" r="2.2"/><circle cx="17" cy="17" r="2.2"/></svg></button><select id="phCompanySel" aria-label="当前空间" onchange="switchCompany(this.value)"><option value="" selected>全部空间</option></select><label class="search bar-inline-search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="phQ" placeholder="搜索" aria-label="搜索名字或职责"></label><button class="ph-plus" onclick="openCreate()" aria-label="创建 Bot" title="创建 Bot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button></div>
     <div class="ph-list" id="phList"></div>
     <div class="side-acct side-brand-wrap ph-bottom"><div class="ph-more-wrap"><button class="apps-btn" id="phMoreBtn" onclick="togglePhMore()" aria-haspopup="true" aria-expanded="false" aria-label="应用、工具与技能" title="应用 · 工具 · 技能"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><path d="M17.5 14v7M14 17.5h7"/></svg><span class="ph-nav-lb">应用</span></button><div class="ph-more-pop" id="phMorePop" role="menu"><button role="menuitem" data-nav="apps" onclick="togglePhMore(false);phShow('apps')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><path d="M17.5 14v7M14 17.5h7"/></svg>连接应用</button><button role="menuitem" data-nav="tools" onclick="togglePhMore(false);phShow('tools')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4.2 4.2 0 0 0-5.6 5.6L3 18l3 3 6.1-6.1a4.2 4.2 0 0 0 5.6-5.6L14 13l-3-3z"/></svg>工具</button><button role="menuitem" data-nav="skills" onclick="togglePhMore(false);phShow('skills')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/></svg>技能</button></div></div><span class="spacer"></span><button class="side-brand" id="phBrandBtn" onclick="pick('jarvis')" aria-label="与 JARVIS 聊天" title="与 JARVIS 聊天"><img data-egg alt="JARVIS 吉祥物"><span class="sb-tx"><b>JARVIS</b></span></button></div>
   </section>
