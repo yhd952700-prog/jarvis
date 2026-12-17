@@ -114,8 +114,8 @@ HUGE_DIRS = frozenset({
 #: ``scripts/`` is scanned too, not just ``src/``. The gate's whole claim is
 #: "every third-party import this project needs is declared", and the shipped
 #: verify scripts are part of that need: ``verify_deployed_product_closure.py``
-#: imports ``playwright.sync_api``, and scanning only ``src/`` left that (and
-#: selenium) completely invisible -- a gate that looks like it holds the line
+#: imports ``playwright.sync_api``, and scanning only ``src/`` left that
+#: completely invisible -- a gate that looks like it holds the line
 #: while a real undeclared dependency walks straight through it.
 SCAN_ROOTS: Tuple[Tuple[str, Path], ...] = (
     ("src", SRC),

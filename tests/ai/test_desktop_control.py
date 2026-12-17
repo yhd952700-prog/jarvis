@@ -1,8 +1,11 @@
-"""S3-2 desktop_control tests: serial / pause / verify / audit / record-hook / hard-rules / CDP / Windows-import."""
+"""S3-2 desktop_control tests: serial / pause / verify / audit / record-hook / hard-rules / Windows-import.
+
+Browser-backend shadow tests live in test_playwright_browser_backend.py
+(replace-audit B #11: hand-rolled CDP client deleted, Playwright only).
+"""
 import sys, threading, pytest
 from src.ai.desktop_control.controller import DesktopController
 from src.ai.desktop_control.fake_backend import FakeBrowserBackend, FakeDesktopBackend
-from src.ai.desktop_control.cdp_client import CDPBrowserBackend, FakeCDPTransport
 from src.ai.desktop_control.models import (BlockedError, DesktopPausedError, LockBusyError,
                                        VerificationFailedError, RECORD_KINDS)
 from src.ai.desktop_control import windows_backend
@@ -68,15 +71,6 @@ def test_browser_verify_url_and_element_state():
 def test_screenshot_hash():
     c = make(); a = c.capture_screenshot(); c.mouse_move(9, 9); b = c.capture_screenshot()
     assert a.detail["sha256"] != b.detail["sha256"] and a.detail["bytes"] > 0
-
-def test_cdp_protocol_layer_via_fake_server():
-    t = FakeCDPTransport(PAGES); b = CDPBrowserBackend(t)
-    c = DesktopController(FakeDesktopBackend(), b, approver=lambda k, p: True)
-    assert c.browser_navigate("https://example.test/").verified
-    c.browser_click("#go"); c.browser_type("#q", "hello")
-    methods = [m["method"] for m in t.sent]
-    assert methods[0] == "Page.navigate" and "Runtime.evaluate" in methods
-    assert all("id" in m for m in t.sent)  # id correlation present
 
 def test_windows_backend_importable_and_guarded_on_linux():
     wb = windows_backend.WindowsDesktopBackend()

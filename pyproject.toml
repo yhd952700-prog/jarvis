@@ -273,14 +273,15 @@ tests = [
 # 实现都会伤到其它依赖，因此从客户端这一侧彻底去掉 protobuf 依赖。
 # scripts/verify_deployed_product_closure.py 的浏览器后端。**可选**，且不进运行期
 # 依赖：这个门禁跑在**宿主/CI runner** 上（它驱动浏览器去访问已部署的栈），
-# 进运行期依赖会把生产镜像和每个 CI job 的安装都拖垮。此前 playwright/selenium
-# 完全没出现在任何声明面 —— 门禁 :193 `from playwright.sync_api import ...`
+# 进运行期依赖会把生产镜像和每个 CI job 的安装都拖垮。此前 playwright
+# 完全没出现在任何声明面 —— 门禁 `from playwright.sync_api import ...`
 # 只能靠"碰巧装了"才跑得起来，属于依赖声明面缺失（见 UNVERIFIED #4-a）。
 # 装上后仍需一个浏览器二进制：playwright 自带 chromium（`playwright install
 # chromium`），或用 --browser-binary / $JARVIS_BROWSER_BINARY 指定系统 chromium。
+# Playwright 是唯一浏览器栈（替换审计 B 第 11 类）：原第二套浏览器驱动
+# 依赖已删除，desktop_control 与本门禁都只走 Playwright。
 deploy-closure = [
     "playwright>=1.44",
-    "selenium>=4.20",
 ]
 # scripts/ops/audit_console_readability.py 的 WebSocket 客户端（读审计控制台
 # 实时事件流）。**可选**：这条运维脚本把 websockets 当可选导入（缺了就打印
