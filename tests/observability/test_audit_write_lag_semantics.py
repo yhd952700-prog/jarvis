@@ -62,13 +62,48 @@ def _isolated(tmp_path, monkeypatch):
     # test's isolated store and inflate inflight by one (observed
     # blocked 2 == 1 / idle 1 == 0 in the n full-regression fr-00 batch,
     # where the transient-retry test ran immediately before this file).
-    deadline = time.time() + 15.0
+    # Pre-warm the global policy engine BEFORE rebinding the audit store:
+    # its lazy bootstrap registers builtin rules and audit-writes each
+    # mutation via the process-global store. If a delayed background
+    # thread (e.g. an anyio portal thread from an earlier gateway test
+    # running plugin activation) triggers that bootstrap after the
+    # rebind, the mutation writes land in THIS test's isolated store and
+    # health state (observed p-batch recheck: failed 2 == 1 / inflight
+    # 2 == 1 / lag_seconds != 0 when a gateway test ran before this
+    # file). Initializing here makes those writes land in the previous
+    # store; the engine init is lock-guarded double-checked.
+    from src.kernels.policy import get_policy_engine
+
+    get_policy_engine()
+    # Quiesce foreign audit writers generally, not only workflow-*
+    # threads: portal/background threads from earlier tests keep
+    # appending via the global store after their test returns. Wait
+    # (bounded) until no workflow thread is alive, nothing is in
+    # flight, and the attempted counter has been stable for a
+    # continuous quiet window -- only then rebind, so a draining
+    # backlog cannot leak into the isolated state. Assertions below
+    # keep their exact values; this only fixes test isolation.
+    deadline = time.time() + 20.0
+    quiet_since = None
+    last_attempted = None
     while time.time() < deadline:
-        if not any(
+        health = get_audit_write_health()
+        workflow_alive = any(
             t.name.startswith("workflow-") and t.is_alive()
             for t in threading.enumerate()
+        )
+        if (
+            not workflow_alive
+            and health["inflight"] == 0
+            and health["attempted"] == last_attempted
         ):
-            break
+            if quiet_since is None:
+                quiet_since = time.time()
+            elif time.time() - quiet_since >= 1.5:
+                break
+        else:
+            quiet_since = None
+            last_attempted = health["attempted"]
         time.sleep(0.05)
     audit_db = tmp_path / "audit.db"
     monkeypatch.setenv("AUDIT_DB_PATH", str(audit_db))
