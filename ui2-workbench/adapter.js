@@ -9,7 +9,11 @@
 (function () {
   "use strict";
   var qs = new URLSearchParams(location.search);
-  var live = qs.get("live") === "1" || qs.get("live") === "true";
+  /* OAuth 回跳形状（code|error，含缺 state 的坏回跳）也进 live：自定义
+     Redirect URI 漏带 live=1 时回跳仍能在页内完成/诚实拒绝并 scrub，
+     不把 code 留在原型页地址栏。 */
+  var oauthReturn = !!(qs.get("code") || qs.get("error"));
+  var live = qs.get("live") === "1" || qs.get("live") === "true" || oauthReturn;
   var apiBase = (qs.get("api") || "").replace(/\/+$/, "");
 
   var token = null;          /* 凭证：仅内存 */
@@ -628,6 +632,9 @@
     if (opts.displayName) body.display_name = String(opts.displayName);
     if (opts.baseUrl) body.base_url = String(opts.baseUrl);
     if (opts.protocol) body.protocol = String(opts.protocol);
+    /* 官方页拒绝/出错：透传 error 让后端消费 pending（state 不可复用）。 */
+    if (opts.error) body.error = String(opts.error);
+    if (opts.errorDescription) body.error_description = String(opts.errorDescription).slice(0, 300);
     return request("/api/v2/model-hub/oauth/callback", { method: "POST", body: body, timeoutMs: 60000 })
       .then(function (d) { return { provider: mapProvider(d && d.provider) }; });
   }

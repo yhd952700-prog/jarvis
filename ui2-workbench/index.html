@@ -2244,6 +2244,7 @@ function liveBanner(cls,text,retry){const b=$("#liveBanner");b.className="on "+c
  if(ms)ms.textContent="订阅或 API Key，选一种连接。";
  if(pms)pms.textContent="订阅或 API Key，选一种连接。"}
 async function liveBoot(){liveBanner("","正在连接真实后端…",false);
+ liveOAuthCapture(); /* 先捕获并 scrub 回跳参数，连不上后端也不留 code 在地址栏 */
  try{await JarvisAdapter.connect();await liveOAuthReturn();
   await JarvisAdapter.listEmployees(); /* 先无过滤取预建 JARVIS ID（其无 Space 归属） */
   state.companies=await JarvisAdapter.listCompanies();
@@ -2323,6 +2324,9 @@ let liveAccess={}; /* agentId -> {permission,approval,binding,resolve,resolveErr
 let liveApprovals={list:[],error:"",loaded:false};
 let liveDisc={}; /* px -> {providerId,note,error} 发现结果经 liveMH.models 渲染 */
 let livePreview={}; /* px -> {models,error,loading} 保存前预览发现（不落库） */
+let liveOAuthNotice=null; /* OAuth 回跳结果常驻提示 {kind,text}，渲染在连接模型面板顶部 */
+let liveOAuthCaptured=null; /* 回跳参数内存捕获（地址栏已 scrub；connect 失败供重试，不落存储） */
+let liveOAuthProcessing=false; /* 重入守卫：同一回跳只兑换一次 */
 const CAP_LABEL={text_chat:"对话",text:"对话",image_input:"图片输入",vision:"视觉",file_input:"文件",audio_input:"音频输入",audio_output:"音频输出",video_input:"视频",tool_calling:"工具调用",tools:"工具调用",streaming:"流式"};
 function capText(caps){const ks=Object.keys(caps||{}).filter(k=>caps[k]);return ks.length?ks.map(k=>CAP_LABEL[k]||k).join(" / "):"能力全部开放（自动识别）"}
 async function liveRefreshModelHub(){await liveLoadModelHub(true);toast(liveMH.error?"模型面板刷新失败："+liveMH.error:"模型面板已刷新（后端真数据）")} /* F2 手机刷新入口 */
@@ -2332,9 +2336,11 @@ async function liveLoadModelHub(force){if(!LIVE)return;if(liveMH.loading||(liveM
  catch(e){liveMH.loading=false;liveMH.error=JarvisAdapter.errorText(e)}
  renderModels();renderAll()}
 function liveProviderModels(pid){return liveMH.models.filter(m=>m.providerId===pid)}
+function liveOAuthNoticeHTML(){const n=liveOAuthNotice;if(!n)return"";
+ return `<div class="card" role="${n.kind==="ok"?"status":"alert"}" data-oauth-notice="${n.kind}"><b style="font-size:var(--fs-17)">${n.kind==="ok"?"订阅授权已完成":"订阅授权未完成"}</b><div class="${n.kind==="ok"?"mh-note":"mh-err"}">${esc(n.text)}</div><div class="mh-actions"><button class="chip" onclick="liveOAuthNotice=null;renderModels()">知道了</button></div></div>`}
 function liveMHPanelHTML(px){
- if(liveMH.error)return `<div class="card"><b style="font-size:var(--fs-17)">模型面板加载失败</b><div class="mh-err">${esc(liveMH.error)}</div><div class="mh-actions"><button class="chip disc-btn" onclick="liveLoadModelHub(true)">重试</button></div></div>`;
- if(!liveMH.loaded)return `<div class="card"><b style="font-size:var(--fs-17)">正在从后端加载模型…</b><p style="font-size:var(--fs-13);color:var(--ink2);margin-top:var(--sp-2)">live 模式：供应商、模型与全局默认都来自真实后端。</p></div>`;
+ if(liveMH.error)return liveOAuthNoticeHTML()+`<div class="card"><b style="font-size:var(--fs-17)">模型面板加载失败</b><div class="mh-err">${esc(liveMH.error)}</div><div class="mh-actions"><button class="chip disc-btn" onclick="liveLoadModelHub(true)">重试</button></div></div>`;
+ if(!liveMH.loaded)return liveOAuthNoticeHTML()+`<div class="card"><b style="font-size:var(--fs-17)">正在从后端加载模型…</b><p style="font-size:var(--fs-13);color:var(--ink2);margin-top:var(--sp-2)">live 模式：供应商、模型与全局默认都来自真实后端。</p></div>`;
  const gd=liveMH.globalDefault;
  const gdText=(gd&&gd.model?esc(gd.model.display):(gd&&gd.invalid?"全局默认指向已删除模型，请重新选择":"尚未设置全局默认模型"))+(gd&&gd.fallbackModel?" · 备用 "+esc(gd.fallbackModel.display):(gd&&gd.fallbackInvalid?" · 全局备用指向已删除模型，请重新选择":""));
  const list=liveMH.providers.length?liveMH.providers.map(p=>{const st=CONN_STATES[p.status]||CONN_STATES.not_connected;
@@ -2376,7 +2382,7 @@ function liveMHPanelHTML(px){
   <div id="${px}-mhDisc">${livePreviewHTML(px)}</div>
   <div><label>Model ID</label><input id="${px}-mhModel" placeholder="例如：gpt-… / claude-…"></div>
   <div class="mh-actions"><button class="chip disc-btn" onclick="liveAddProvider('${px}')">添加供应商</button><button class="chip disc-btn" onclick="liveRefreshModelHub()">刷新</button></div></details>`;
- return sub+form+list}
+ return liveOAuthNoticeHTML()+sub+form+list}
 function liveFormProvider(px){const g=id=>document.getElementById(px+"-"+id);
  const keyEl=g("mhKey");const apiKey=keyEl?keyEl.value.trim():"";if(keyEl)keyEl.value=""; /* write-only: clear immediately */
  const type=g("mhType").value;
@@ -2463,9 +2469,12 @@ function liveOAuthRedirect(px){const el=document.getElementById(px+"-oauthRedire
  return(el&&el.value.trim())||(location.origin+location.pathname+"?live=1")}
 async function liveStartOAuth(pending){try{const r=await JarvisAdapter.startOAuth(pending);
   if(!r.authorizationUrl)throw new Error("后端未返回授权地址");
-  pending.state=r.state||"";
+  pending.state=r.state||"";pending.startedAt=Date.now();
   try{sessionStorage.setItem("jarvis-oauth-pending",JSON.stringify(pending))}catch(e){}
-  window.open(r.authorizationUrl,"_blank");toast("已打开官方授权页，完成后回到本页完成连接");
+  /* 页内完成：同页跳官方授权页，供应商 redirect 回本页后 liveOAuthReturn
+     在页内兑换并落连接模型页；不再新窗口（原页状态与落点脱节）。 */
+  toast("正在前往官方授权页，授权后自动回到本页完成连接");
+  location.assign(r.authorizationUrl);
  }catch(e){toast("发起订阅授权失败："+JarvisAdapter.errorText(e))}}
 function liveSubConnect(px,presetId,supported){if(!supported){toast("这个订阅还没开放官方授权，先用下面 API Key 兜底");return}
  const clientEl=document.getElementById(px+"-oauthClient");const clientId=clientEl?clientEl.value.trim():"";
@@ -2486,19 +2495,56 @@ async function liveOidcFill(px){const g=id=>document.getElementById(px+"-"+id);c
  }catch(e){toast("OIDC 自动填失败："+JarvisAdapter.errorText(e))}}
 async function liveRefreshOAuth(providerId){try{await JarvisAdapter.refreshOAuth(providerId);toast("订阅授权已刷新");await liveLoadModelHub(true)}
  catch(e){toast("刷新订阅授权失败："+JarvisAdapter.errorText(e));await liveLoadModelHub(true)}}
-async function liveOAuthReturn(){const q=new URLSearchParams(location.search);
+/* OAuth 回跳页内完成：捕获→scrub 地址栏→（connect 后）兑换/拒绝处理
+   →落连接模型页+常驻提示。参数一捕获即从地址栏清除防泄漏；刷新页面
+   参数已清、pending 已删，不重放兑换（后端 pending 亦一次性）。 */
+function liveOAuthCapture(){if(liveOAuthCaptured||liveOAuthProcessing)return;
+ const q=new URLSearchParams(location.search);
  const code=q.get("code"),state=q.get("state"),err=q.get("error");
- if(!state||(!code&&!err))return;
+ if(!code&&!err&&!q.get("error_description"))return;
+ liveOAuthCaptured={code:code||"",state:state||"",error:err||"",
+  errorDescription:q.get("error_description")||""};
+ const keep=new URLSearchParams();keep.set("live","1");
+ if(q.get("api"))keep.set("api",q.get("api")); /* 联调参数保留，其余全清（含 hash） */
+ history.replaceState(null,"",location.pathname+"?"+keep.toString())}
+function liveOAuthLand(kind,text){liveOAuthNotice={kind,text};toast(text);
+ if(document.body.classList.contains("mobile"))phShow("models");else show("models");
+ renderModels()}
+async function liveOAuthReturn(){liveOAuthCapture();
+ const cap=liveOAuthCaptured;if(!cap||liveOAuthProcessing)return;
+ liveOAuthProcessing=true;liveOAuthCaptured=null; /* 先摘除，失败重试也不重放同一 code */
  let pending=null;try{pending=JSON.parse(sessionStorage.getItem("jarvis-oauth-pending")||"null")}catch(e){}
  try{sessionStorage.removeItem("jarvis-oauth-pending")}catch(e){}
- history.replaceState(null,"",location.pathname+"?live=1");
- if(err){toast(err==="access_denied"?"你在官方授权页取消了授权，订阅未连接":"官方授权未完成（"+err+"），订阅未连接");return}
- if(!pending){toast("收到授权回调但找不到发起记录，请重新发起订阅连接");return}
- if(pending.state&&pending.state!==state){toast("授权回调 state 与发起记录不一致，已拒绝，请重新发起");return}
- try{const r=await JarvisAdapter.completeOAuth({...pending,code,state});
-  toast(`订阅已连接：${r.provider?r.provider.displayName:""}，去发现模型选默认`);
+ try{
+  if(!cap.state){liveOAuthLand("bad","授权回调缺少 state，已拒绝，订阅未连接。请重新发起订阅连接。");return}
+  if(pending&&pending.state&&pending.state!==cap.state){
+   liveOAuthLand("bad","授权回调 state 与发起记录不一致，已拒绝，订阅未连接。请重新发起订阅连接。");return}
+  if(cap.error){
+   /* 通知后端消费 pending，state 不可再被拿去兑换；后端诚实码为准。 */
+   try{await JarvisAdapter.completeOAuth({...(pending||{}),state:cap.state,
+     error:cap.error,errorDescription:cap.errorDescription});
+    liveOAuthLand("bad","官方授权未完成，订阅未连接。请重新发起订阅连接。");
+   }catch(e){liveOAuthLand("bad",JarvisAdapter.errorText(e)+"。请重新发起订阅连接。")}
+   await liveLoadModelHub(true);return}
+  if(!cap.code){liveOAuthLand("bad","授权回调缺少授权码，订阅未连接。请重新发起订阅连接。");return}
+  /* pending 丢失也凭 code+state 交后端权威校验（配置绑在后端 pending）。 */
+  const r=await JarvisAdapter.completeOAuth({...(pending||{}),code:cap.code,state:cap.state});
+  const p=r.provider,name=(p&&p.displayName)||"订阅";
+  if(p&&p.providerId){
+   let d=null,dErr="";
+   try{d=await JarvisAdapter.discoverModels(p.providerId)}
+   catch(e){dErr=JarvisAdapter.errorText(e)}
+   await liveLoadModelHub(true);
+   if(dErr)liveOAuthLand("bad",`「${name}」授权已完成、凭证已保存，但发现模型失败：${dErr}。尚未验证连接，可在下方重试「发现模型」或手动添加 Model ID。`);
+   else if(d.error)liveOAuthLand("bad",`「${name}」授权已完成、凭证已保存，但发现模型失败 ${d.error.code}：${d.error.message}。尚未验证连接，可在下方重试「发现模型」或手动添加 Model ID。`);
+   else{liveBanner("ok",`已连接真实后端 · 「${name}」订阅已连接`,false);
+    liveOAuthLand("ok",`「${name}」已连接，已发现 ${d.discovered.length} 个模型。在下方供应商卡片里点「设为默认」选默认模型。`)}
+  }else{await liveLoadModelHub(true);
+   liveOAuthLand("ok",`「${name}」授权已完成。在下方点「发现模型」拉取模型后选默认。`)}
+ }catch(e){
+  liveOAuthLand("bad","订阅授权兑换失败："+JarvisAdapter.errorText(e)+"。订阅未连接，请重新发起。");
   await liveLoadModelHub(true);
- }catch(e){toast("订阅授权兑换失败："+JarvisAdapter.errorText(e))}}
+ }finally{liveOAuthProcessing=false}}
 
 /* ---- 员工权限 / 审批 / 模型绑定（live 真数据） ---- */
 async function liveLoadAccess(agentId,force){if(!LIVE||agentId==="jarvis"&&!JarvisAdapter.jarvisBotId())return;
