@@ -196,12 +196,35 @@ def _metadata_owner(metadata: Optional[Dict[str, Any]]) -> str:
     return str((metadata or {}).get("owner_account_id") or "").strip()
 
 
+def _metadata_space(metadata: Optional[Dict[str, Any]]) -> str:
+    """Chunk 所属 Space；缺失/空 = ``global_legacy``（归属不明，不猜）。"""
+    return str((metadata or {}).get("space_id") or "").strip()
+
+
+def _space_visible(
+    metadata: Optional[Dict[str, Any]], space_id: Optional[str]
+) -> bool:
+    """Space 过滤（fail-closed）：``space_id=None`` 是旧口径不过滤（仅内部/
+    评测与未带 Space 上下文的账号级调用）；给定（含 ``""``）时须与条目
+    ``space_id`` 精确相等——global_legacy（``""``）不进任何 Space，跨
+    Space 条目不可见。"""
+    if space_id is None:
+        return True
+    return _metadata_space(metadata) == str(space_id).strip()
+
+
 def _owner_visible(
     metadata: Optional[Dict[str, Any]],
     owners: Optional[Iterable[str]],
     include_unowned: bool,
+    space_id: Optional[str] = None,
 ) -> bool:
-    """``owners=None`` 表示不限制（主账号聚合读）；空归属单独开关。"""
+    """``owners=None`` 表示不限制（主账号聚合读）；空归属单独开关。
+
+    Space 维度与账号维度取交集：带 Space 上下文时先过
+    :func:`_space_visible`（fail-closed），再判账号归属。"""
+    if not _space_visible(metadata, space_id):
+        return False
     owner = _metadata_owner(metadata)
     if not owner:
         return bool(include_unowned)
@@ -249,6 +272,7 @@ class VectorStore:
         *,
         owners: Optional[Iterable[str]] = None,
         include_unowned: bool = True,
+        space_id: Optional[str] = None,
     ) -> List[Tuple[str, float, Dict[str, Any]]]:
         """Search for the most similar documents to a query embedding.
 
@@ -275,7 +299,7 @@ class VectorStore:
         results: List[Tuple[str, float, Dict[str, Any]]] = []
 
         for doc_id, (stored_embedding, metadata) in snapshot:
-            if not _owner_visible(metadata, owners, include_unowned):
+            if not _owner_visible(metadata, owners, include_unowned, space_id):
                 continue
             similarity = cosine_similarity(query_embedding, stored_embedding)
             if threshold is None or similarity >= threshold:
@@ -297,6 +321,7 @@ class VectorStore:
         *,
         owners: Optional[Iterable[str]] = None,
         include_unowned: bool = True,
+        space_id: Optional[str] = None,
     ) -> Tuple[List[Tuple[str, float, Dict[str, Any]]], Dict[str, Any]]:
         """Vector-only fallback for stores without an FTS index.
 
@@ -311,10 +336,11 @@ class VectorStore:
             threshold=threshold,
             owners=owners,
             include_unowned=include_unowned,
+            space_id=space_id,
         )
         with self._lock:
             empty_corpus = not any(
-                _owner_visible(meta, owners, include_unowned)
+                _owner_visible(meta, owners, include_unowned, space_id)
                 for _, (_, meta) in self._store.items()
             )
         assessment = assess_confidence(
@@ -381,13 +407,14 @@ class VectorStore:
         *,
         owners: Optional[Iterable[str]] = None,
         include_unowned: bool = True,
+        space_id: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
         """按文档聚合的原始记录（迁移/重建索引用，含 owner 与展示名）。"""
         with self._lock:
             snapshot = list(self._store.items())
         documents: Dict[str, Dict[str, Any]] = {}
         for chunk_id, (_, metadata) in snapshot:
-            if not _owner_visible(metadata, owners, include_unowned):
+            if not _owner_visible(metadata, owners, include_unowned, space_id):
                 continue
             document_id = _document_id_of(chunk_id, metadata)
             entry = documents.get(document_id)
@@ -514,6 +541,7 @@ class VectorStore:
         *,
         owners: Optional[Iterable[str]] = None,
         include_unowned: bool = True,
+        space_id: Optional[str] = None,
     ) -> Tuple[List[Dict[str, Any]], int]:
         """Document summaries aggregated from chunks (in-memory store)."""
         limit = max(1, int(limit))
@@ -526,13 +554,14 @@ class VectorStore:
         documents: Dict[str, Dict[str, Any]] = {}
         for chunk_id, (_, metadata) in snapshot:
             meta = metadata or {}
-            if not _owner_visible(meta, owners, include_unowned):
+            if not _owner_visible(meta, owners, include_unowned, space_id):
                 continue
             document_id = _document_id_of(chunk_id, meta)
             entry = documents.get(document_id)
             if entry is None:
                 entry = {
                     "document_id": document_id,
+                    "space_id": _metadata_space(meta),
                     "chunks": 0,
                     "source": meta.get("source") or meta.get("filename"),
                     "title": meta.get("title"),
@@ -563,6 +592,7 @@ class VectorStore:
                 "heading_path": list(meta.get("heading_path") or []),
                 "context_header": str(meta.get("context_header") or ""),
                 "owner_account_id": _metadata_owner(meta),
+                "space_id": _metadata_space(meta),
                 "page": meta.get("page"),
                 "pages": (
                     meta.get("pages")
@@ -1052,6 +1082,7 @@ class PersistentVectorStore(VectorStore):
         *,
         owners: Optional[Iterable[str]] = None,
         include_unowned: bool = True,
+        space_id: Optional[str] = None,
     ) -> Tuple[List[Dict[str, Any]], int]:
         """Document summaries with ingest time and content hash from SQLite."""
         limit = max(1, int(limit))
@@ -1074,13 +1105,14 @@ class PersistentVectorStore(VectorStore):
                 meta = {}
             if not isinstance(meta, dict):
                 meta = {}
-            if not _owner_visible(meta, owners, include_unowned):
+            if not _owner_visible(meta, owners, include_unowned, space_id):
                 continue
             document_id = _document_id_of(row["doc_id"], meta)
             entry = documents.get(document_id)
             if entry is None:
                 entry = {
                     "document_id": document_id,
+                    "space_id": _metadata_space(meta),
                     "chunks": 0,
                     "source": meta.get("source") or meta.get("filename"),
                     "title": meta.get("title"),
@@ -1256,6 +1288,7 @@ class PersistentVectorStore(VectorStore):
         *,
         owners: Optional[Iterable[str]] = None,
         include_unowned: bool = True,
+        space_id: Optional[str] = None,
     ) -> Tuple[List[Tuple[str, float, Dict[str, Any]]], Dict[str, Any]]:
         """Vector + BM25(FTS5) candidates fused with RRF, then gated.
 
@@ -1281,7 +1314,7 @@ class PersistentVectorStore(VectorStore):
         candidate_k = max(40, top_k * 4)
         with self._lock:
             empty_corpus = not any(
-                _owner_visible(meta, owners, include_unowned)
+                _owner_visible(meta, owners, include_unowned, space_id)
                 for _, (_, meta) in self._store.items()
             )
             vector_results = self.search(
@@ -1290,13 +1323,14 @@ class PersistentVectorStore(VectorStore):
                 threshold=threshold,
                 owners=owners,
                 include_unowned=include_unowned,
+                space_id=space_id,
             )
             vector_ids = [doc_id for doc_id, _, _ in vector_results]
 
             def _visible(chunk_id: str) -> bool:
                 stored = self._store.get(chunk_id)
                 return stored is not None and _owner_visible(
-                    stored[1], owners, include_unowned
+                    stored[1], owners, include_unowned, space_id
                 )
 
             lexical = self._fts_search_scored(

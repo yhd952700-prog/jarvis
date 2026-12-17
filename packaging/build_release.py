@@ -302,6 +302,8 @@ def _stage_linux_app_tree(app_dir: Path, *, version: str, released_at: str) -> D
     # 否则 console-build.json 原样进包会让包字节随时间漂移）+ 契约签章。
     console_src = stage.CANONICAL_CONSOLE_DIST
     console_count = stage._copy_tree(console_src, app_dir / "console")
+    ui2_count = stage.copy_ui2_workbench(app_dir)
+    _log(f"      ui2-workbench -> {ui2_count} 个文件（/ui2 同源挂载）")
     _log(f"      console  -> {console_count} 个文件（来源 {console_src}，正典 dist）")
     meta = console_provenance.write_canonical_dist_metadata(
         app_dir / "console",
@@ -692,7 +694,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                         help="NSIS 后签名+验签（E10；证书经 JARVIS_SIGN_CERT/JARVIS_SIGN_KEY 注入，"
                              "默认自签证书；无签/签坏即停。也可用 JARVIS_SIGN_INSTALLER=1 启用）")
     parser.add_argument("--nsis-version", default=None,
-                        help="NSIS 安装器版本（默认 APP_VERSION；NSI 默认 VERSION 0.6.0，可用 -DVERSION 覆盖）")
+                        help="NSIS 安装器版本（默认 APP_VERSION；NSI 默认 VERSION 与真源一致，可用 -DVERSION 覆盖）")
     parser.add_argument("--allow-dirty", action="store_true", help="允许脏树构建（默认拒绝；验证数字须用干净树）")
     parser.add_argument("--clean-app-tree", action="store_true", help="构建后删除探测安装树 app/（省配额；产物清单不受影响）")
     args = parser.parse_args(argv)

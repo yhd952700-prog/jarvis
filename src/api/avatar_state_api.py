@@ -13,7 +13,7 @@ require_account_principal / write 版做账号鉴权与视角，SSE 另允许
 src/gateway/policy.require_bearer_payload（X-Jarvis-Token /
 X-Liuhao-Token / Authorization: Bearer，含账号撤销与离席锁预检）
 + account_context.require_account_principal。绝不搬
-src/api/events_ws.py 的无鉴权 WebSocket。SSE 的 EventSource 不能设
+已删除的无鉴权 WebSocket 先例（events_ws）。SSE 的 EventSource 不能设
 请求头，/stream 额外允许 ?token= 兜底（与 a2a /ws/status 同口径）。
 
 可见性：只返回调用者账号子树内可见的 Bot（与 workbench 同口径，
@@ -31,6 +31,7 @@ SSE 中本体或 chief 变化都推一条 jarvis changed，桌面/手机同源�
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import json
 import logging
@@ -39,8 +40,8 @@ import threading
 from typing import Any, Dict, List, Optional, Set
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
+from sse_starlette.sse import EventSourceResponse, ServerSentEvent
 
 from src.avatar_state import (
     STATE_LABELS_ZH,
@@ -83,6 +84,14 @@ def _employee_item(bot: Dict[str, Any]) -> Dict[str, Any]:
     snap = engine.snapshot(str(bot["id"]))
     seq = snap.last_seq if snap.last_seq >= 0 else 0
     avatar_id = str(bot.get("avatar_id") or "")
+    # chief 员工合法持有本体头像 jarvis-family-00（创建表单 _isChief
+    # 写死、后端落库接受）；员工素材校验拒绝 00 可选，但呈现层绝不能
+    # 因此抛错拖垮整份 snapshot/stream（fullaccept 实测全员 400）。
+    # 与 _jarvis_item 同口径：00 的 asset_url 为 None。
+    try:
+        asset_url = avatar_asset_url(avatar_id)
+    except ValueError:
+        asset_url = None
     # 诚实态：本进程从未收到该员工真实 Runtime 事件时不冒充待命，
     # 呈现 offline + detail.source=no_runtime_event_yet（与前端
     # mapBot 口径一致；paused 由前端 bot.paused 覆盖）。引擎 idle
@@ -99,7 +108,7 @@ def _employee_item(bot: Dict[str, Any]) -> Dict[str, Any]:
         "name": str(bot.get("name") or ""),
         "avatar_id": avatar_id,
         "avatar_url": str(bot.get("avatar_url") or ""),
-        "avatar_asset_url": avatar_asset_url(avatar_id),
+        "avatar_asset_url": asset_url,
         "state": state.value,
         "label_zh": STATE_LABELS_ZH[state],
         "label": STATE_LABELS_ZH[state],
@@ -371,7 +380,7 @@ def _stream_context(request: Request) -> AccountContext:
 def stream_avatar_state(
     request: Request,
     since_seq: Optional[int] = Query(default=None, ge=0),
-) -> StreamingResponse:
+) -> EventSourceResponse:
     """SSE 状态流：连接先发全量快照（重连对齐），再推状态变化。
 
     since_seq 为客户端上次见到的最大 seq；服务端不做增量重放，
@@ -426,6 +435,10 @@ def stream_avatar_state(
                 return
             visible_ids.add(snap.agent_id)
             avatar_by_bot[snap.agent_id] = _employee_item(bot)
+            # 同步 avatar.changed 广播可见集，新员工换头像也推得到。
+            with _listeners_lock:
+                _listener_visible.setdefault(id(events), set()).add(
+                    snap.agent_id)
         base = dict(avatar_by_bot.get(snap.agent_id) or {})
         seq = snap.last_seq if snap.last_seq >= 0 else 0
         base.update(
@@ -488,30 +501,39 @@ def stream_avatar_state(
         _listeners.add(events)
         _listener_visible[id(events)] = set(visible_ids)
 
-    def _generate():
+    async def _generate():
+        # 帧/心跳/断连层 sse-starlette（BSD-3）：sep="\n" 保旧帧
+        # 字节形状；心跳由 ping 发 ``: heartbeat`` 注释帧（与旧
+        # 手写心跳同形）；断连取消本生成器，finally 退订。
         try:
-            yield "event: snapshot\ndata: %s\n\n" % json.dumps(
-                snapshot, ensure_ascii=False
-            )
+            yield {
+                "event": "snapshot",
+                "data": json.dumps(snapshot, ensure_ascii=False),
+            }
             while True:
                 try:
-                    event = events.get(timeout=HEARTBEAT_SECONDS)
+                    event = await asyncio.to_thread(
+                        events.get, True, HEARTBEAT_SECONDS
+                    )
                 except queue.Empty:
-                    yield ": heartbeat\n\n"
                     continue
-                yield "event: %s\ndata: %s\n\n" % (
-                    event.get("type", "message"),
-                    json.dumps(event, ensure_ascii=False),
-                )
+                yield {
+                    "event": event.get("type", "message"),
+                    "data": json.dumps(event, ensure_ascii=False),
+                }
         finally:
             unsubscribe()
             with _listeners_lock:
                 _listeners.discard(events)
                 _listener_visible.pop(id(events), None)
 
-    return StreamingResponse(
+    return EventSourceResponse(
         _generate(),
-        media_type="text/event-stream",
+        sep="\n",
+        ping=HEARTBEAT_SECONDS,
+        ping_message_factory=lambda: ServerSentEvent(
+            comment="heartbeat", sep="\n"
+        ),
         headers={
             "Cache-Control": "no-cache",
             "X-Accel-Buffering": "no",

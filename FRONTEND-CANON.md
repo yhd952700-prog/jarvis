@@ -61,6 +61,14 @@
 
 ## 4. dist 变更账（护栏 4 留痕）
 
+### 2026-12-17 · fullaccept 分片1前端修复晋升 · voice令牌/store形状/治理守卫
+
+- **来源**：fullaccept/frontend 分支（基线 1033d36f）真浏览器桌面1440+手机390全路由点击验收。修复：未来主题 /v1/voice/status 轮询带 X-Jarvis-Token（原每3秒401、桌面32页98次）；e4/e5/e6 store 损坏形状回退；治理页空助手编号不发请求。按 §1 正典 stage.mjs 重建并 rsync promote（排除 console-contract.json，--delete）；ui2 未碰。
+- **变更**：sw.js VERSION=`FULLACCEPT-FRONTEND-20261217`、预缓存 40 assets 对齐；主题 overlay 含 voice 令牌修复。
+- **签章**：resign_console.py 重签（68 文件，指纹 `a0bdb4a3…`）。
+- **时态**：本地分支待合并，不合并 integration、不发布、不推送。
+
+
 ### 2026-12-17 · 三零账号页退役 · Members/MembersPermissions/MyAccountSecurity 删除
 
 - **来源**：Hughes 批准「前端都没有，后端留着做什么」「查清没人用的后端就删掉」。逐接口查调用方后删旧控制台三页文件、registry 入口与 Settings/E6/Workbench 链接；专属后端端点同步删除（见 docs/jarvis-2.0-pages35-migration.md 零账号3页退役节），共用身份底座保留。按 §1 正典 stage.mjs 重建并 rsync promote（排除 console-contract.json，--delete）；ui2 未碰。

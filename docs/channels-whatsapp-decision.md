@@ -10,7 +10,7 @@
   白名单、模板诚实拒绝的代码都在 `src/ai/channels.py` 与
   `src/gateway/channels.py` 里；发信号码用 Twilio 自己的号码
   （沙箱 `whatsapp:+14155238886` 或自有生产号）。
-- **不走 维护者自己的 [personal number]**：那是个人号；Twilio 路
+- **不走 Hughes 自己的 +852 9871 8421**：那是个人号；Twilio 路
   不动用它。该号码只作为 Owner 身份绑定出现
   （`JARVIS_WHATSAPP_OWNER_NUMBER`，`whatsapp:+86...` 形态）。
 - Meta 企业号路（转企业号、用自己号码）是另一条路，代码要新写，

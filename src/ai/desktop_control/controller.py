@@ -166,7 +166,7 @@ class DesktopController:
         p = {"seconds": float(seconds)}; self._gate("wait", p)
         time.sleep(float(seconds)); return self._done("wait", p)
 
-    # ---- browser actions (via BrowserBackend = CDP; never via simulated mouse on browser UI) ----
+    # ---- browser actions (via BrowserBackend = Playwright; never via simulated mouse on browser UI) ----
     def browser_navigate(self, url):
         p = {"url": url}; self._gate("browser_navigate", p)
         try: guard.check_url(url)

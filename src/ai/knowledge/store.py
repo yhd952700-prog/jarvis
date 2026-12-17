@@ -61,6 +61,7 @@ CREATE TABLE IF NOT EXISTS kb_categories (
     visibility  TEXT NOT NULL DEFAULT 'team'
                 CHECK (visibility IN ('private', 'team', 'enterprise')),
     created_by  TEXT NOT NULL,
+    space_id    TEXT NOT NULL DEFAULT '',
     system      INTEGER NOT NULL DEFAULT 0,
     sort_order  INTEGER NOT NULL DEFAULT 0,
     created_at  TEXT NOT NULL,
@@ -73,6 +74,7 @@ CREATE INDEX IF NOT EXISTS idx_kb_categories_parent ON kb_categories(parent_id);
 CREATE TABLE IF NOT EXISTS kb_documents (
     id                 TEXT PRIMARY KEY,
     owner              TEXT NOT NULL,
+    space_id           TEXT NOT NULL DEFAULT '',
     project_id         TEXT NOT NULL DEFAULT '',
     category_id        TEXT REFERENCES kb_categories(id) ON DELETE SET NULL,
     doc_key            TEXT NOT NULL,
@@ -135,6 +137,7 @@ _MEMORY_SCHEMA = """
 CREATE TABLE IF NOT EXISTS lt_memories (
     id          TEXT PRIMARY KEY,
     owner       TEXT NOT NULL,
+    space_id    TEXT NOT NULL DEFAULT '',
     project_id  TEXT NOT NULL DEFAULT '',
     employee_id TEXT NOT NULL DEFAULT '',
     scope       TEXT NOT NULL DEFAULT 'personal'
@@ -230,11 +233,73 @@ def fts_available(connection: sqlite3.Connection) -> bool:
     return row is not None
 
 
+def _ensure_space_columns(
+    connection: sqlite3.Connection, tables: Iterable[str]
+) -> None:
+    """幂等补 ``space_id`` 列（老库 ALTER，新库已在建表语句里）。
+
+    ``''`` = global_legacy（归属不明，不猜）：带 Space 上下文的读取
+    精确相等过滤，legacy 行不进任何 Space（fail-closed），待回填
+    脚本按唯一归属映射后才可见。重复调用无副作用。
+    """
+    for table in tables:
+        columns = {
+            row[1]
+            for row in connection.execute(f"PRAGMA table_info({table})")
+        }
+        if columns and "space_id" not in columns:
+            connection.execute(
+                f"ALTER TABLE {table} ADD COLUMN space_id"
+                " TEXT NOT NULL DEFAULT ''"
+            )
+        if columns:
+            connection.execute(
+                f"CREATE INDEX IF NOT EXISTS idx_{table}_space"
+                f" ON {table}(space_id)"
+            )
+
+
+def backfill_space_ids(connection: sqlite3.Connection, table: str, resolver) -> Dict[str, int]:
+    """把 ``space_id=''`` 的存量行按唯一归属回填（幂等）。
+
+    ``resolver(owner) -> space_id | None``：只有能唯一确定归属时才
+    返回 Space；歧义/未知返回 None，行保持 ``''``（global_legacy）
+    并计数，绝不猜。已填行不动，重复运行结果不变。调用方负责
+    变更前备份与 commit。
+    """
+    if table not in ("kb_documents", "kb_categories", "lt_memories"):
+        raise ValueError(f"unsupported backfill table: {table}")
+    owner_column = "created_by" if table == "kb_categories" else "owner"
+    rows = connection.execute(
+        f"SELECT id, {owner_column} AS owner FROM {table}"
+        " WHERE space_id = ''"
+    ).fetchall()
+    filled = 0
+    unresolved = 0
+    cache: Dict[str, Optional[str]] = {}
+    for row in rows:
+        owner = str(row["owner"] or "")
+        if owner not in cache:
+            resolved = resolver(owner) if owner and owner != "__system__" else None
+            cache[owner] = str(resolved).strip() if resolved else None
+        space_id = cache[owner]
+        if not space_id:
+            unresolved += 1
+            continue
+        connection.execute(
+            f"UPDATE {table} SET space_id = ? WHERE id = ? AND space_id = ''",
+            (space_id, row["id"]),
+        )
+        filled += 1
+    return {"filled": filled, "unresolved": unresolved, "scanned": len(rows)}
+
+
 def ensure_enterprise_schema(connection: sqlite3.Connection) -> bool:
     """建表 + 写入系统预置分类。返回 FTS5 是否可用。"""
     global _fts_available
     with _schema_lock:
         connection.executescript(_ENTERPRISE_SCHEMA)
+        _ensure_space_columns(connection, ("kb_categories", "kb_documents"))
         try:
             connection.executescript(
                 "CREATE VIRTUAL TABLE IF NOT EXISTS kb_chunk_fts USING fts5("
@@ -257,6 +322,7 @@ def ensure_enterprise_schema(connection: sqlite3.Connection) -> bool:
 def ensure_memory_schema(connection: sqlite3.Connection) -> None:
     with _schema_lock:
         connection.executescript(_MEMORY_SCHEMA)
+        _ensure_space_columns(connection, ("lt_memories",))
         connection.commit()
 
 

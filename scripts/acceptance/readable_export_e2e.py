@@ -34,8 +34,8 @@ from scripts.acceptance.account_tree_e2e import (  # noqa: E402
     request,
 )
 
-ROOT_KEY = "sk-fake-test-key-not-real"
-MEMBER_KEY = "sk-fake-test-key-not-real"
+ROOT_KEY = "sk-readable-export-root-plain-000001"
+MEMBER_KEY = "sk-readable-export-member-plain-0002"
 GOAL_ID = "goal-readable-1"
 
 

@@ -361,6 +361,8 @@ class SlackAdapter(BaseIntegrationAdapter):
         except (ValueError, TypeError):
             return False
 
+        if not isinstance(body, str) or not isinstance(signature, str):
+            return False
         sig_basestring = f"v0:{timestamp}:{body}"
         computed = "v0=" + hmac.new(
             self.config.webhook_secret.encode("utf-8"),
@@ -368,7 +370,9 @@ class SlackAdapter(BaseIntegrationAdapter):
             hashlib.sha256,
         ).hexdigest()
 
-        return hmac.compare_digest(computed, signature)
+        # 非 ASCII 签名头 compare_digest(str) 会抛 TypeError，按字节比。
+        return hmac.compare_digest(
+            computed.encode("utf-8"), signature.encode("utf-8"))
 
     def parse_webhook_payload(self, payload: Dict[str, Any]
                               ) -> Optional[SlackMessage]:

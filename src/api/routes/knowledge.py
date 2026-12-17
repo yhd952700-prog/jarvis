@@ -176,6 +176,28 @@ def _not_found() -> HTTPException:
     )
 
 
+def _apply_space_context(
+    scope: KnowledgeScope, context: Any, space_id: Optional[str]
+) -> KnowledgeScope:
+    """把经服务端校验的 Space 上下文并入账号 scope（fail-closed）。
+
+    ``space_id=None``（未传）= 旧账号口径；``""`` = 只看
+    global_legacy；非空必须过 ``require_space_context``
+    （membership 权威校验，根账号子树等效 owner，非成员中性 404），
+    客户端自报 Space 不构成上下文。
+    """
+    if space_id is None:
+        return scope
+    cleaned = str(space_id).strip()
+    if cleaned:
+        from src.gateway.space_guard import require_space_context
+
+        require_space_context(context, cleaned)
+    from dataclasses import replace
+
+    return replace(scope, space_id=cleaned)
+
+
 def _scope_from_account_context(context: Any) -> KnowledgeScope:
     """账号树位置 -> 知识库读写范围（每个账号只看/只删自己的）。
 
@@ -209,8 +231,15 @@ def _scope_from_account_context(context: Any) -> KnowledgeScope:
     )
 
 
-def _knowledge_scope(request: Request) -> KnowledgeScope:
-    """Per-request knowledge scope derived from the *verified* token only."""
+def _knowledge_scope(
+    request: Request,
+    space_id: Optional[str] = Query(default=None, max_length=128),
+) -> KnowledgeScope:
+    """Per-request knowledge scope derived from the *verified* token only.
+
+    ``?space_id=`` 给定时再叠加服务端 SpaceContext 校验与精确
+    Space 过滤（跨 Space/global_legacy 不可见）。
+    """
     from src.gateway.account_context import require_account_principal
     from src.gateway.policy import (
         LEGACY_TOKEN_HEADER,
@@ -223,10 +252,16 @@ def _knowledge_scope(request: Request) -> KnowledgeScope:
         x_jarvis_token=request.headers.get(TOKEN_HEADER) or request.headers.get(LEGACY_TOKEN_HEADER),
         authorization=request.headers.get(STANDARD_TOKEN_HEADER),
     )
-    return _scope_from_account_context(require_account_principal(payload=payload))
+    context = require_account_principal(payload=payload)
+    return _apply_space_context(
+        _scope_from_account_context(context), context, space_id
+    )
 
 
-def _knowledge_write_scope(request: Request) -> KnowledgeScope:
+def _knowledge_write_scope(
+    request: Request,
+    space_id: Optional[str] = Query(default=None, max_length=128),
+) -> KnowledgeScope:
     """Write variant of :func:`_knowledge_scope` (R5-1).
 
     Same account scope, but a viewer (read-only scopes only) is refused
@@ -247,7 +282,10 @@ def _knowledge_write_scope(request: Request) -> KnowledgeScope:
         authorization=request.headers.get(STANDARD_TOKEN_HEADER),
     )
     require_write_principal(payload=payload)
-    return _scope_from_account_context(require_account_principal(payload=payload))
+    context = require_account_principal(payload=payload)
+    return _apply_space_context(
+        _scope_from_account_context(context), context, space_id
+    )
 
 
 @core.get("/status")
@@ -267,6 +305,7 @@ def knowledge_ingest(
             doc_id=payload.doc_id,
             metadata=payload.metadata,
             owner_account_id=scope.write_owner,
+            space_id=scope.space_id,
         )
     except EmbeddingUnavailableError as exc:
         raise _unavailable(exc)
@@ -630,6 +669,7 @@ async def knowledge_upload_document(
                 metadata=metadata,
                 pages=extracted.pages or None,
                 owner_account_id=scope.write_owner,
+                space_id=scope.space_id,
             )
         except EmbeddingUnavailableError as exc:
             raise _unavailable(exc)
@@ -743,6 +783,7 @@ async def knowledge_submit_upload_job(
                     doc_id=doc_id,
                     allow_low_quality=allow_low_quality,
                     owner_account_id=scope.write_owner,
+                    space_id=scope.space_id or "",
                 )
             except BaseException:
                 # 入队失败（队列满 / 执行器已关闭 / 请求被取消）由这里清理；
@@ -784,6 +825,7 @@ def knowledge_submit_ingest_job(
             doc_id=payload.doc_id,
             metadata=payload.metadata,
             owner_account_id=scope.write_owner,
+            space_id=scope.space_id,
         )
     except IngestQueueFull as exc:
         raise HTTPException(

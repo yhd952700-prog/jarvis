@@ -208,8 +208,9 @@ def test_ui2_frontend_13states_wiring():
     # 左栏/手机名单：动画类 + 原因行（rosterHTML 双渲同源）
     assert 'class="face av-anim-${st}"' in html
     assert 'stateDetailText(e)?" · "+esc(stateDetailText(e))' in html
-    assert '$("#phList").innerHTML=_rh' in html
-    assert '$("#roster").innerHTML=_rh' in html
+    # 只渲当前端（双 DOM 清理后）：同一 _rh 按端写入 phList/roster。
+    assert "_rh=rosterHTML()" in html
+    assert '$(_m?"#phList":"#roster").innerHTML=_rh' in html
     # 聚合 blocked/waiting 任务原因不藏
     assert "e.blockedTasks" in html
     assert "有任务受阻" in html

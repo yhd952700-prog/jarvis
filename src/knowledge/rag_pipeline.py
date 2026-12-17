@@ -1,4 +1,5 @@
-"""Phase 2.3 RAG pipeline prototype.
+"""Phase 2.3 RAG pipeline prototype.（Legacy Adapter，只读；
+新检索走 KnowledgeDocumentService.search，见 authority.py）
 
 Implements a minimal retrieval augmented generation orchestration that:
 query -> embeddings -> vector store -> context -> provider -> structured output.
@@ -46,7 +47,7 @@ class RAGPipeline:
         self.embedding_service = EmbeddingService(provider_name)
         self.retriever = Retriever(vector_store, provider_name=provider_name)
 
-    async def query(self, query: str, limit: int = 5, user: Optional[Any] = None, documents: Optional[Sequence[Dict[str, Any]]] = None) -> Dict[str, Any]:
+    async def query(self, query: str, limit: int = 5, user: Optional[Any] = None, documents: Optional[Sequence[Dict[str, Any]]] = None, owners: Optional[Any] = None, space_id: Optional[str] = None) -> Dict[str, Any]:
         """Execute the complete RAG flow for a plain-text user question.
 
         Security hook:
@@ -75,7 +76,7 @@ class RAGPipeline:
                 },
             }
 
-        hits = await self.retriever.search(query, limit=limit)
+        hits = await self.retriever.search(query, limit=limit, owners=owners, space_id=space_id)
         context = self.retriever.assemble_context(hits)
 
         # Context security check to keep small but consistent.

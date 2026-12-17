@@ -5,13 +5,18 @@
       "feature_flag": "JARVIS_OPENCLAW_CHANNEL_ENABLED (default off)",
       "jarvis_path": "src/integrations/openclaw/channel_envelope.py",
       "license": "MIT",
+      "license_file": "src/integrations/openclaw/LICENSE.txt (verbatim upstream LICENSE)",
       "modifications": "Design/contract port only: unified channel envelope, routing-key to session mapping, idempotent dedupe, delivery receipts; no real channel, network, or Runtime wiring.",
+      "notice_file": null,
+      "port_type": "design/contract port (re-implemented for Jarvis; no upstream code copied)",
       "upstream_paths": [
         "multi-channel inbound/outbound abstraction and session routing, as registered in F-line preparation docs"
       ],
       "vendored_or_third_party": [],
-      "wired_into": null,
-      "wiring_status": "unwired"
+      "wired_into": [
+        "src/ai/channels.py"
+      ],
+      "wiring_status": "wired: channels inbound dedupe (flag default off, fail-open)"
     },
     {
       "dependencies_introduced": [],
@@ -20,6 +25,7 @@
       "license": "MIT",
       "license_file": "src/integrations/openclaw/LICENSE.txt (verbatim upstream LICENSE)",
       "modifications": "Code-level rewrite TypeScript->Python; dataclass result and opener validation; flag gate default off; wired (feature/f-wire) into planner LLM-output parser.",
+      "notice_file": null,
       "port_type": "rewrite (algorithm/index contract item-by-item; no TS text copied verbatim)",
       "upstream_paths": [
         "packages/normalization-core/src/balanced-json.ts"
@@ -37,13 +43,16 @@
       "license": "MIT",
       "license_file": "src/integrations/openclaw/LICENSE.txt (verbatim upstream LICENSE)",
       "modifications": "Code-level rewrite TypeScript->Python on UTF-16 code units (utf-16-le/surrogatepass) to keep JS index contract; flag gate added; not wired into Runtime.",
+      "notice_file": null,
       "port_type": "rewrite (semantics item-by-item; no TS text copied verbatim)",
       "upstream_paths": [
         "packages/normalization-core/src/utf16-slice.ts"
       ],
       "vendored_or_third_party": [],
-      "wired_into": null,
-      "wiring_status": "unwired"
+      "wired_into": [
+        "src/ai/channels.py"
+      ],
+      "wiring_status": "wired: channels outbound truncation (flag default off, fail-open)"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

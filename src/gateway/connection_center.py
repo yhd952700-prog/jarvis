@@ -9,6 +9,9 @@
   GET    "/oauth/callback/{service_id}"  本机 OAuth 回调（state 校验→换 token→存 vault）
   POST   "/wordpress/connect"            WordPress 应用密码连接（不经 OAuth、不收站点密码以外的口径）
   POST   "/notion/connect"               Notion 内部 Integration token 连接（API Key 型，不走 OAuth；提交时实测 GET users/me 校验）
+  POST   "/test-field/run"              真实工作测试场只读运行（禁外发）
+  GET    "/test-field/runs"             测试场运行记录（重启保留）
+  GET    "/google-drive/files"          Drive 只读列/搜（员工分配校验）
   POST   "/slack/connect"                 Slack Bot Token + Signing Secret 连接（不经 OAuth、不走环境变量）
 审批衔接：连接/撤销是写操作，路由在 main.py 挂 _require_human；技能包
 首次运行授权仍走 skill_runtime 既有审批，本面不新增执行入口。
@@ -38,6 +41,7 @@ from src.integrations.connection_center import (
 from src.company_space import IsolationError
 from src.security.secret_store import SecretBackendUnavailable
 from .space_guard import effective_space_scope
+from .display import UserReadableHTTPException
 
 router = APIRouter(prefix="/v1/connection-center", tags=["connection-center"])
 
@@ -144,6 +148,78 @@ def list_center(space_id: Optional[str] = Query(default=None, max_length=200), c
     center = get_center()
     return {"connections": aggregate_statuses(center, space_id=eff),
             "center": center.list(space_id=eff)}
+
+
+class TestFieldIn(BaseModel):
+    service_id: str = Field(..., min_length=1, max_length=100)
+    operation: str = Field(..., min_length=1, max_length=100)
+    bot_id: str = Field(default="", max_length=200)
+    space_id: Optional[str] = None
+    query: str = Field(default="", max_length=500)
+    file_id: str = Field(default="", max_length=200)
+
+
+@router.post("/test-field/run")
+def test_field_run(body: TestFieldIn, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    """真实工作测试场：只读白名单运行（禁真实外发）。
+
+    写/发/删/分享类操作 403 硬拒并落审计；未连接/员工未分配
+    返回 200 + status=blocked 如实阻塞，不冒充成功。每次运行
+    落 Run 记录 + 审计 + [测试场] 团队任务，重启保留。
+    """
+    from src.integrations.test_field import run_test_field
+    from src.team.store import TeamStore
+    eff = effective_space_scope(context, body.space_id)
+    run = run_test_field(
+        get_center(), service_id=body.service_id, operation=body.operation,
+        bot_id=body.bot_id, space_id=eff, query=body.query,
+        file_id=body.file_id, team_store=TeamStore(),
+        actor=context.principal)
+    if run["status"] == "refused":
+        raise HTTPException(status_code=403, detail={
+            "code": "test_field_refused", "message": run["detail"],
+            "run_id": run["run_id"]})
+    return {"run": run}
+
+
+@router.get("/test-field/runs")
+def test_field_runs(limit: int = Query(default=20, ge=1, le=100), context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    from src.integrations.test_field import list_runs
+    runs = list_runs(get_center(), limit=limit)
+    return {"runs": runs, "count": len(runs)}
+
+
+@router.get("/google-drive/files")
+def drive_files(query: str = Query(default="", max_length=500), page_size: int = Query(default=20, ge=1, le=100), bot_id: str = Query(default="", max_length=200), space_id: Optional[str] = Query(default=None, max_length=200), context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    """Google Drive 只读列/搜文件。带 bot_id 时先过员工分配
+    fail-closed 校验；未连接 409，撤销后旧凭证不可调用。"""
+    from src.integrations.connection_center import BotNotVisibleError
+    from src.integrations.google_drive import DriveClient, drive_status
+    center = get_center()
+    eff = effective_space_scope(context, space_id)
+    st = drive_status(center, space_id=eff)
+    if not st["connected"]:
+        raise HTTPException(status_code=409, detail={
+            "code": "not_configured",
+            "message": "Google Drive 还没接通：需 Hughes 提供 Google OAuth "
+                       "Client ID/Secret 并用测试账号完成 drive.readonly 授权。",
+            "missing": st["missing"]})
+    if bot_id:
+        try:
+            center.assert_bot_can_use("google-drive", bot_id, space_id=eff)
+        except BotNotVisibleError as exc:
+            raise HTTPException(status_code=403, detail={
+                "code": "bot_not_allocated", "message": str(exc)}) from exc
+    try:
+        token = center.valid_access_token(
+            "google-drive", actor=context.principal, space_id=eff)
+        files = DriveClient(token).list_files(query=query, page_size=page_size)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=502, detail=f"Google Drive 只读失败：{exc}") from exc
+    center.record_audit("google-drive", "drive_list_files",
+                        actor=bot_id or context.principal,
+                        detail=f"count={len(files)}")
+    return {"files": files, "count": len(files), "readonly": True}
 
 
 @router.get("/{service_id}")
@@ -271,10 +347,10 @@ def wordpress_connect(body: WordPressConnectIn, context: AccountContext = Depend
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except SecretBackendUnavailable as exc:
-        raise HTTPException(status_code=502, detail=f"凭据后端不可用，WordPress 连接暂无法保存：{exc}") from exc
+        raise UserReadableHTTPException(status_code=502, detail="凭据后端不可用，WordPress 连接暂无法保存：请先配置加密凭据存储后重试，连接未保存。") from exc
     except (URLError, OSError) as exc:
         # ConnectionError / TimeoutError 均为 OSError 子类，一并归入 502。
-        raise HTTPException(status_code=502, detail=f"WordPress 连接失败：{exc}") from exc
+        raise UserReadableHTTPException(status_code=502, detail="WordPress 连接失败：无法连通站点，请检查站点地址与网络后重试，连接未保存。") from exc
 
 
 class NotionConnectIn(BaseModel):
@@ -307,11 +383,11 @@ def notion_connect(body: NotionConnectIn, context: AccountContext = Depends(requ
         # 其余上游错误（限速/服务端）按 502 回，不漏成 500。
         if getattr(exc, "status_code", None) in (401, 403):
             raise HTTPException(status_code=400, detail=f"Notion token 校验失败（上游返回 {exc.status_code}）：请确认 token 复制完整、Integration 仍有效。") from exc
-        raise HTTPException(status_code=502, detail=f"Notion 连接失败：{exc}") from exc
+        raise UserReadableHTTPException(status_code=502, detail="Notion 连接失败：上游服务暂时不可用或网络不通，请稍后重试，连接未保存。") from exc
     except SecretBackendUnavailable as exc:
-        raise HTTPException(status_code=502, detail=f"凭据后端不可用，Notion 连接暂无法保存：{exc}") from exc
+        raise UserReadableHTTPException(status_code=502, detail="凭据后端不可用，Notion 连接暂无法保存：请先配置加密凭据存储后重试，连接未保存。") from exc
     except (URLError, OSError) as exc:
-        raise HTTPException(status_code=502, detail=f"Notion 连接失败：{exc}") from exc
+        raise UserReadableHTTPException(status_code=502, detail="Notion 连接失败：无法连通上游服务，请检查网络后重试，连接未保存。") from exc
 class SlackConnectIn(BaseModel):
     bot_token: str = Field(..., min_length=1, max_length=500)
     signing_secret: str = Field(..., min_length=1, max_length=500)
@@ -336,6 +412,6 @@ def slack_connect(body: SlackConnectIn, context: AccountContext = Depends(requir
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except SecretBackendUnavailable as exc:
-        raise HTTPException(status_code=502, detail=f"凭据后端不可用，Slack 连接暂无法保存：{exc}") from exc
+        raise UserReadableHTTPException(status_code=502, detail="凭据后端不可用，Slack 连接暂无法保存：请先配置加密凭据存储后重试，连接未保存。") from exc
     except (URLError, OSError) as exc:
-        raise HTTPException(status_code=502, detail=f"Slack 连接失败：{exc}") from exc
+        raise UserReadableHTTPException(status_code=502, detail="Slack 连接失败：无法连通上游服务，请检查网络后重试，连接未保存。") from exc

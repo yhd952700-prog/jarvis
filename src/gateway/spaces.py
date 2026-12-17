@@ -1,12 +1,15 @@
-"""协作空间 HTTP API（0.4.6-big A1 组）。
+"""协作空间 HTTP API（/v1/spaces 兼容面，P0 双 store 收敛）。
 
-空间 = 名字 + 一句话介绍 + 成员 + 任务墙。此前只存在于预览里，
-全仓库搜不到"协作空间"；本模块是它第一次进真代码：数据落 SQLite
-（``spaces.db``，随现有数据目录走），重启/刷新还在。
+唯一权威 = company_spaces + space_memberships：本面写一律经
+src/spaces/adapter.py 落权威 store（建空间=建公司+唯一 Space），
+旧 spaces.db 协作空间只读可见、写 409（禁止双权威写入），回填后
+legacy id 别名解析到权威 Space。路径与响应形状不变。
+回滚：JARVIS_SPACE_CONVERGE=0 回旧 legacy 读写（应急；收敛期新建
+的权威 Space 在旧模式不可见，数据无损、切回即恢复）。
 
-可见范围按现有 Owner/成员机制过滤（与文件/任务台账同口径）：
-根账号（Hughes）见子树内所有空间，普通用户只见自己创建的、
-或自己是成员的空间；看不见与不存在一律 404，不泄露存在性。
+可见范围：根账号见子树内所有空间，普通用户只见自己创建的、或
+自己是成员的空间；看不见与不存在一律 404，不泄露存在性。
+viewer 角色只读（不可写任务墙）。
 """
 
 from __future__ import annotations
@@ -17,6 +20,9 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from ..common.input_guard import normalize_required_text
+from ..company_space.store import DuplicateCompanyName, get_company_space_store
+from ..spaces.adapter import (
+    ConvergedSpaces, LegacySpaceReadOnly, SpaceHasBots, converge_enabled)
 from ..spaces.store import SPACE_TASK_STATUSES, get_space_store
 from .account_context import AccountContext, deny, require_account_principal
 from ..kernels.identity import _accounts
@@ -56,8 +62,29 @@ def _principals(context: AccountContext) -> List[str]:
     return [context.principal]
 
 
+def _adapter() -> ConvergedSpaces:
+    import os
+    from ..spaces.store import _default_db_path, _space_store
+    legacy = _space_store
+    if legacy is None and os.path.isfile(_default_db_path()):
+        legacy = get_space_store()
+    return ConvergedSpaces(get_company_space_store(), legacy)
+
+
+def _legacy_read_only() -> HTTPException:
+    return HTTPException(
+        status_code=409,
+        detail={"code": "legacy_space_read_only",
+                "message": "旧协作空间已只读（权威 Space 收敛）；"
+                           "请先运行回填脚本映射到权威 Space 再写。"})
+
+
 def _visible_space(context: AccountContext, space_id: str) -> Dict[str, Any]:
-    space = get_space_store().get_space(space_id, principals=_principals(context))
+    if converge_enabled():
+        space = _adapter().get_space(space_id, _principals(context))
+    else:
+        space = get_space_store().get_space(
+            space_id, principals=_principals(context))
     if space is None:
         raise _neutral_not_found()
     return space
@@ -67,9 +94,10 @@ def _can_act(context: AccountContext, space: Dict[str, Any]) -> bool:
     """能在空间里加任务/加人：创建者、成员，或能读该空间的根账号。"""
     if str(space.get("owner") or "") == context.principal:
         return True
-    members = {str(item.get("principal") or "") for item in space.get("members") or []}
-    if context.principal in members:
-        return True
+    roles = {str(item.get("principal") or ""): str(item.get("role") or "")
+             for item in space.get("members") or []}
+    if context.principal in roles:
+        return roles[context.principal] != "viewer"
     return bool(
         context.is_root and context.can_read(str(space.get("owner") or ""))
     )
@@ -106,7 +134,17 @@ def create_space(
         intro = normalize_required_text(body.intro, "空间介绍", max_chars=200) if body.intro.strip() else ""
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    space = get_space_store().create_space(context.principal, name, intro)
+    if converge_enabled():
+        try:
+            space = _adapter().create_space(context.principal, name, intro)
+        except DuplicateCompanyName as exc:
+            raise HTTPException(
+                status_code=409,
+                detail={"code": "company_name_exists",
+                        "message": "同名公司/Space 已存在",
+                        "existing_company_id": exc.existing_company_id}) from exc
+    else:
+        space = get_space_store().create_space(context.principal, name, intro)
     return {"space": space}
 
 
@@ -115,7 +153,10 @@ def list_spaces(
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
     """空间列表（根账号见子树全部，普通用户只见自己的/自己加入的）。"""
-    spaces = get_space_store().list_spaces(_principals(context))
+    if converge_enabled():
+        spaces = _adapter().list_spaces(_principals(context))
+    else:
+        spaces = get_space_store().list_spaces(_principals(context))
     return {"spaces": spaces, "count": len(spaces)}
 
 
@@ -136,7 +177,18 @@ def delete_space(
     """删除空间（连同任务墙与成员一起删；只有创建者或根账号能删）。"""
     space = _visible_space(context, space_id)
     _require_owner_or_root(context, space)
-    get_space_store().delete_space(space_id)
+    if converge_enabled():
+        try:
+            _adapter().delete_space(space_id, _principals(context))
+        except LegacySpaceReadOnly as exc:
+            raise _legacy_read_only() from exc
+        except SpaceHasBots as exc:
+            raise HTTPException(
+                status_code=409,
+                detail={"code": "space_has_bots",
+                        "message": "Space 仍有绑定员工，先移走员工再删。"}) from exc
+    else:
+        get_space_store().delete_space(space_id)
     return {"space_id": space_id, "deleted": True}
 
 
@@ -150,9 +202,16 @@ def add_space_task(
     space = _visible_space(context, space_id)
     _require_act(context, space)
     try:
-        item = get_space_store().add_task(
-            space_id, body.title, context.principal, assignee=body.assignee or ""
-        )
+        if converge_enabled():
+            item = _adapter().add_task(
+                space_id, body.title, context.principal,
+                assignee=body.assignee or "")
+        else:
+            item = get_space_store().add_task(
+                space_id, body.title, context.principal,
+                assignee=body.assignee or "")
+    except LegacySpaceReadOnly as exc:
+        raise _legacy_read_only() from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if item is None:  # pragma: no cover - 竞态下空间被删
@@ -178,12 +237,19 @@ def update_space_task(
     if body.assignee is not None:
         changes["assignee"] = body.assignee
     if not changes:
-        item = get_space_store().get_task(item_id, space_id)
+        item = (_adapter().get_task(item_id, space_id)
+                if converge_enabled()
+                else get_space_store().get_task(item_id, space_id))
         if item is None:
             raise HTTPException(status_code=404, detail="任务墙里没有这一条")
         return {"task": item}
     try:
-        item = get_space_store().update_task(item_id, space_id, **changes)
+        if converge_enabled():
+            item = _adapter().update_task(item_id, space_id, **changes)
+        else:
+            item = get_space_store().update_task(item_id, space_id, **changes)
+    except LegacySpaceReadOnly as exc:
+        raise _legacy_read_only() from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if item is None:
@@ -200,7 +266,13 @@ def delete_space_task(
     """从任务墙上删一条。"""
     space = _visible_space(context, space_id)
     _require_act(context, space)
-    if not get_space_store().delete_task(item_id, space_id):
+    try:
+        deleted = (_adapter().delete_task(item_id, space_id)
+                   if converge_enabled()
+                   else get_space_store().delete_task(item_id, space_id))
+    except LegacySpaceReadOnly as exc:
+        raise _legacy_read_only() from exc
+    if not deleted:
         raise HTTPException(status_code=404, detail="任务墙里没有这一条")
     return {"item_id": item_id, "deleted": True}
 
@@ -219,7 +291,13 @@ def add_space_member(
         # 成员拉"自己树外的人"与"不存在的人"同一响应，不泄露账号存在性。
         raise _neutral_not_found()
     try:
-        member = get_space_store().add_member(space_id, target, role=body.role)
+        if converge_enabled():
+            member = _adapter().add_member(space_id, target, role=body.role)
+        else:
+            member = get_space_store().add_member(
+                space_id, target, role=body.role)
+    except LegacySpaceReadOnly as exc:
+        raise _legacy_read_only() from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if member is None:  # pragma: no cover - 竞态下空间被删
@@ -236,7 +314,13 @@ def remove_space_member(
     """把人移出空间（空间创建者不能被移出）。"""
     space = _visible_space(context, space_id)
     _require_owner_or_root(context, space)
-    if not get_space_store().remove_member(space_id, principal):
+    try:
+        removed = (_adapter().remove_member(space_id, principal)
+                   if converge_enabled()
+                   else get_space_store().remove_member(space_id, principal))
+    except LegacySpaceReadOnly as exc:
+        raise _legacy_read_only() from exc
+    if not removed:
         raise HTTPException(
             status_code=409,
             detail={"code": "space_member_remove_failed", "message": "移不出去：空间创建者不能被移出，或这个人本来就不在空间里。"},

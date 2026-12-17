@@ -19,6 +19,9 @@ localStorage 只留作离线缓存，首次把已有的本地数据迁移一次�
   ``POST /group-chats/{id}/archive|restore|leave|rejoin``、
   ``DELETE /group-chats/{id}``（解散）
 - ``POST /migrate``：浏览器本地快照一次性并入后端（幂等，updated_at 新的赢）
+- ``GET /layout-config``：三区布局只读配置/解析（F 线 Rakazo
+  layout_ratios 真接线；flag ``JARVIS_RAKAZO_LAYOUT_ENABLED`` 默认关，
+  关时只回 ``enabled=false`` 且 config/layout 为 null，现行布局不变）
 """
 
 from __future__ import annotations
@@ -31,7 +34,7 @@ import threading
 import time
 from typing import Any, Dict, List, Optional, Sequence
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Header, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 
@@ -53,6 +56,7 @@ from .account_context import (
     require_account_principal,
     require_write_account_principal,
 )
+from .idempotency import MAX_KEY_LENGTH, IdempotencyConflict, run_idempotent
 from .account_memory import (
     BOT_SOURCE,
     bot_tag,
@@ -288,8 +292,9 @@ def _resolve_company_space(context, company_id, space_id):
     公司/Space 不存在或不属于调用者=404；配对不一致(跨Space改ID)=403。"""
     from ..company_space import IsolationError, get_company_space_store
     try:
+        from .space_guard import space_principals
         return get_company_space_store().validate_company_space(
-            company_id or "", space_id or "", _principals(context))
+            company_id or "", space_id or "", space_principals(context))
     except LookupError:
         raise HTTPException(status_code=404, detail={"code": "company_or_space_not_found", "message": "找不到该公司/Space"})
     except IsolationError as exc:
@@ -313,6 +318,12 @@ def _assert_bot_space(bot, space_id) -> None:
 
 
 def _visible_bot_or_404(context, bot_id, space_id=None):
+    if space_id:
+        # space-tighten: 带 Space 上下文先验本人 membership
+        # (root 子树等效 owner); 祖先/被移出成员借员工归属进
+        # Space 上下文一律中性 404。
+        from .space_guard import require_space_context
+        require_space_context(context, space_id)
     bot = get_workbench_store().get_bot(_principals(context), bot_id)
     if bot is None:
         raise _not_found()
@@ -592,6 +603,99 @@ def _bot_paused(bot_id: str) -> bool:
         return False
 
 
+@router.get("/layout-config")
+def workbench_layout_config(
+    viewport_width: Optional[int] = Query(
+        default=None, ge=1, le=100000,
+        description="视口宽（px）；给了才附三区解析结果",
+    ),
+    roster_width: Optional[int] = Query(
+        default=None, ge=1, le=100000,
+        description="拖拽后的左栏宽（px），服务端按契约夹到 256-480",
+    ),
+    roster_collapsed: bool = Query(default=False),
+    panel_width: int = Query(default=384, ge=1, le=100000),
+    panel_open: bool = Query(default=True),
+    context: AccountContext = Depends(require_account_principal),
+) -> Dict[str, Any]:
+    """三区布局只读配置（Rakazo layout_ratios 后端真接线）。
+
+    纯呈现算术的只读下发：不读不写任何员工/Session 状态。flag
+    ``JARVIS_RAKAZO_LAYOUT_ENABLED`` 默认关——关时只回
+    ``enabled=false``、config/layout 均为 null，调用方维持现行布局
+    不变；开时回契约常量，给了 viewport_width 再附 resolve_layout
+    的解析结果（面板先 overlay、左栏后折叠、聊天不低于 320 地板）。
+    """
+    from ..integrations.rakazo.layout_ratios import (
+        CHAT_MIN_WIDTH,
+        ENABLED_ENV,
+        MOBILE_BREAKPOINT,
+        PANEL_DEFAULT_WIDTH,
+        ROSTER_COLLAPSED_WIDTH,
+        ROSTER_DEFAULT_WIDTH,
+        ROSTER_MAX_WIDTH,
+        ROSTER_MIN_WIDTH,
+        RakazoLayoutDisabled,
+        layout_enabled,
+        resolve_layout,
+    )
+
+    if not layout_enabled():
+        return {
+            "enabled": False,
+            "feature_flag": ENABLED_ENV,
+            "config": None,
+            "layout": None,
+        }
+    layout = None
+    if viewport_width is not None:
+        try:
+            resolved = resolve_layout(
+                viewport_width,
+                roster_width=roster_width,
+                roster_collapsed=roster_collapsed,
+                panel_width=panel_width,
+                panel_open=panel_open,
+            )
+        except RakazoLayoutDisabled:
+            return {
+                "enabled": False,
+                "feature_flag": ENABLED_ENV,
+                "config": None,
+                "layout": None,
+            }
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=422,
+                detail={"code": "invalid_layout_input",
+                        "message": str(exc)},
+            ) from exc
+        layout = {
+            "mode": resolved.mode,
+            "roster_width": resolved.roster_width,
+            "roster_overlay": resolved.roster_overlay,
+            "panel_width": resolved.panel_width,
+            "panel_inline": resolved.panel_inline,
+            "panel_overlay": resolved.panel_overlay,
+            "chat_width": resolved.chat_width,
+            "chat_meets_min": resolved.chat_meets_min,
+        }
+    return {
+        "enabled": True,
+        "feature_flag": ENABLED_ENV,
+        "config": {
+            "roster_default_width": ROSTER_DEFAULT_WIDTH,
+            "roster_min_width": ROSTER_MIN_WIDTH,
+            "roster_max_width": ROSTER_MAX_WIDTH,
+            "roster_collapsed_width": ROSTER_COLLAPSED_WIDTH,
+            "panel_default_width": PANEL_DEFAULT_WIDTH,
+            "chat_min_width": CHAT_MIN_WIDTH,
+            "mobile_breakpoint": MOBILE_BREAKPOINT,
+        },
+        "layout": layout,
+    }
+
+
 @router.get("/bots")
 def list_bots(
     q: Optional[str] = Query(default=None, max_length=200, description="按名字/职责/简介搜索（P1-7）"),
@@ -700,8 +804,23 @@ def create_bot(
     body: BotCreateRequest,
     # R6 Fix-A (R6-2, C-0889): workbench Bot creation -- viewer gets 403.
     context: AccountContext = Depends(require_write_account_principal),
-) -> Dict[str, Any]:
-    return _create_bot(context, body)
+    idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
+):
+    """建员工：Idempotency-Key 同键同体回放原员工（只建一份）；
+    员工同名合法，无键/异键同名照常新建（见 idempotency.py 同名语义）。"""
+    if idempotency_key and len(idempotency_key.strip()) > MAX_KEY_LENGTH:
+        raise HTTPException(status_code=422, detail="Idempotency-Key too long")
+    try:
+        status, payload, replayed = run_idempotent(
+            context.principal, idempotency_key, "POST",
+            "/v1/workbench/bots", body.model_dump(), 201,
+            lambda: _create_bot(context, body))
+    except IdempotencyConflict as e:
+        raise HTTPException(status_code=409,
+                            detail={"code": e.code, "message": e.message})
+    return JSONResponse(
+        status_code=status, content=payload,
+        headers={"Idempotency-Replayed": "true"} if replayed else None)
 
 
 def _create_bot(context: AccountContext, body: BotCreateRequest) -> Dict[str, Any]:
@@ -777,6 +896,7 @@ def _create_bot(context: AccountContext, body: BotCreateRequest) -> Dict[str, An
                 brief,
                 source=BOT_SOURCE,
                 tags=[bot_tag(bot["id"]), "brief"],
+                space_id=str(bot.get("space_id") or ""),
             )
         except Exception:  # noqa: BLE001
             logger.warning(
@@ -1307,7 +1427,7 @@ def list_bot_memory(
     context: AccountContext = Depends(require_account_principal),
 ) -> dict[str, Any]:
     bot = _visible_bot_or_404(context, bot_id, space_id)
-    entries = list_bot_entries(str(bot["owner"]), bot_id)
+    entries = list_bot_entries(str(bot["owner"]), bot_id, space_id=space_id)
     return {"entries": entries, "count": len(entries)}
 
 
@@ -1324,7 +1444,8 @@ def write_bot_memory(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     entry = record_entry_for_owner(
-        str(bot["owner"]), text, source=BOT_SOURCE, tags=[bot_tag(bot_id)]
+        str(bot["owner"]), text, source=BOT_SOURCE, tags=[bot_tag(bot_id)],
+        space_id=str(bot.get("space_id") or ""),
     )
     return {"entry": entry}
 

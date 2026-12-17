@@ -430,6 +430,7 @@ def import_memories(
         record = record_entry_for_owner(
             str(owner), entry["text"], source=entry.get("source") or "import",
             tags=entry.get("tags") or [],
+            space_id=(str(entry["space_id"]) if entry.get("space_id") else None),
         )
         added_ids.append(str(record["id"]))
     result = {
@@ -972,6 +973,77 @@ def set_monthly_cap(bot_id: str, cap_usd: Optional[float], *, owner: str = "") -
     return {"bot_id": str(bot_id), "cap_usd": cap_usd}
 
 
+def _paperclip_budget_view(
+    bot_id: str, cap_usd: float, summary: Dict[str, Any]
+) -> Optional[Dict[str, Any]]:
+    """Paperclip budget_policy 只读评估接线（五家融合 B 线）。
+
+    flag ``JARVIS_PAPERCLIP_BUDGET_ENABLED`` 默认关：关时返回 None，
+    调用方不加任何键，汇总结构与接线前逐字一致。开时把现有每 Bot
+    月上限 + 本月真实费用换算成 billed_cents 评估一遍，附软提醒
+    视图。Hughes 定版预算只软提醒、绝不硬拦截：``hard_stop_enabled``
+    恒为 False，评估结果不参与 ``capped``/``warning`` 判定、不发
+    通知、不写任何状态；超限也只报 warning + notify 建议。费用
+    未知（未定价模型，cost 为 None）时不评估——不拿 0 充数。
+    import/评估失败一律 fail-open 返回 None，不拖垮用量汇总。
+    """
+    cost = summary.get("cost")
+    if cost is None:
+        return None
+    try:
+        from ..integrations.paperclip.budget_policy import (
+            BudgetPolicy,
+            BudgetScopeType,
+            budget_enabled,
+            evaluate_budget,
+        )
+
+        if not budget_enabled():
+            return None
+        policy = BudgetPolicy(
+            scope_type=BudgetScopeType.AGENT,
+            scope_id=str(bot_id),
+            amount=max(0, round(float(cap_usd) * 100)),
+            warn_percent=int(WARNING_RATIO * 100),
+            hard_stop_enabled=False,
+        )
+        result = evaluate_budget(
+            policy,
+            max(0, round(float(cost) * 100)),
+            unpriced_event_count=len(summary.get("unknown_models") or []),
+        )
+    except Exception:  # noqa: BLE001 - 只读评估 fail-open，不拖垮汇总
+        logger.warning(
+            "paperclip budget_policy evaluation failed; omitting view",
+            exc_info=True,
+        )
+        return None
+    return {
+        "source": "paperclip_budget_policy",
+        "read_only": True,
+        "hard_stop_enabled": False,
+        "scope_type": result.scope_type.value,
+        "scope_id": result.scope_id,
+        "metric": result.metric.value,
+        "window_kind": result.window_kind.value,
+        "amount_cents": result.amount,
+        "observed_cents": result.observed_amount,
+        "remaining_cents": result.remaining_amount,
+        "utilization_percent": result.utilization_percent,
+        "warn_percent": result.warn_percent,
+        "status": result.status.value,
+        "threshold_type": (
+            result.threshold_type.value if result.threshold_type else None
+        ),
+        "unpriced_event_count": result.unpriced_event_count,
+        "recommended_action": result.recommended_action,
+        "window_start": (
+            result.window_start.isoformat() if result.window_start else None
+        ),
+        "window_end": result.window_end.isoformat() if result.window_end else None,
+    }
+
+
 def bot_cap_status(bot_id: str, *, month: Optional[str] = None) -> Dict[str, Any]:
     """查某 Bot 本月是否到上限：纯计算，**不发任何通知**。
 
@@ -992,8 +1064,14 @@ def bot_cap_status(bot_id: str, *, month: Optional[str] = None) -> Dict[str, Any
     if cost is not None and float(cap["cap_usd"]) > 0:
         ratio = float(cost) / float(cap["cap_usd"])
     warning = bool(ratio is not None and ratio >= WARNING_RATIO and not reached)
-    return {"bot_id": str(bot_id), "capped": bool(reached), "cap_usd": cap["cap_usd"],
-            "warning": warning, "usage_ratio": ratio, "warning_ratio": WARNING_RATIO, **summary}
+    status = {"bot_id": str(bot_id), "capped": bool(reached), "cap_usd": cap["cap_usd"],
+              "warning": warning, "usage_ratio": ratio, "warning_ratio": WARNING_RATIO, **summary}
+    # Paperclip 只读软提醒视图（flag 默认关，关时不加键、结构不变；
+    # 开时也绝不改 capped/warning，见 _paperclip_budget_view）。
+    budget_view = _paperclip_budget_view(str(bot_id), float(cap["cap_usd"]), summary)
+    if budget_view is not None:
+        status["budget_policy"] = budget_view
+    return status
 
 
 def check_monthly_cap(bot_id: str, *, month: Optional[str] = None) -> Dict[str, Any]:

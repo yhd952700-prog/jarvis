@@ -1054,13 +1054,15 @@ def import_migration(payload: Dict[str, Any], owner: str) -> Dict[str, Any]:
         existing = [e.get("text", "") for e in _query_entries((str(owner),), "")]
         to_add, duplicates = dedup_entries(
             [{"text": str(e.get("text") or ""), "source": str(e.get("source") or "import"),
-              "tags": list(e.get("tags") or [])} for e in entries
+              "tags": list(e.get("tags") or []),
+              "space_id": str(e.get("space_id") or "")} for e in entries
              if isinstance(e, dict) and str(e.get("text") or "").strip()],
             existing,
         )
         for entry in to_add:
             record_entry_for_owner(str(owner), entry["text"], source=entry.get("source") or "import",
-                                   tags=entry.get("tags") or [])
+                                   tags=entry.get("tags") or [],
+                                   space_id=(str(entry["space_id"]) if entry.get("space_id") else None))
         result["imported"]["memories"] = len(to_add)
         result["skipped"]["memories_duplicates"] = len(duplicates)
     except Exception as exc:  # noqa: BLE001

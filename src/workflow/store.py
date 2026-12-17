@@ -985,6 +985,7 @@ class WorkflowStore:
         if decision not in ("approved", "rejected"):
             raise StoreError(400, "invalid_decision", "审批结论只能是 approved 或 rejected")
         now = time.time()
+        expired = False
         with self._tx() as conn:
             row = conn.execute(
                 "SELECT * FROM workflow_approvals WHERE approval_id=?", (approval_id,)
@@ -999,31 +1000,38 @@ class WorkflowStore:
                 )
             expires_at = row["expires_at"]
             if expires_at is not None and float(expires_at) <= now:
+                # F4：expired 必须真落盘。旧写法在 _tx 内 UPDATE 后
+                # raise，事务回滚把 expired 一并撤销，单仍 pending。
+                # 现只标记并正常退出事务（提交 expired），出事务后
+                # 再抛 409；决定本身不生效、不误放行。
                 conn.execute(
                     "UPDATE workflow_approvals SET status='expired', updated_at=?"
-                    " WHERE approval_id=?",
+                    " WHERE approval_id=? AND status='pending'",
                     (now, approval_id),
                 )
-                raise StoreError(
-                    409, "approval_expired", "该审批已超时自动失效，不能再处理"
-                )
-            conn.execute(
-                "UPDATE workflow_approvals SET status=?, decided_by=?, comment=?,"
-                " decided_at=?, updated_at=? WHERE approval_id=?",
-                (decision, decided_by, comment, now, now, approval_id),
-            )
-            # 计划审批与计划状态同一事务同步：审批中心点通过/拒绝，计划页同步变；
-            # 计划页点通过/拒绝同样走本方法（经引擎），审批中心同步变。
-            # 只同步尚在待批的计划，防止已叫停/已完成的计划被旧审批翻回去。
-            kind = str(row["kind"] or "workflow")
-            ref_id = str(row["ref_id"] or "")
-            if kind == "plan" and ref_id:
-                plan_status = "approved" if decision == "approved" else "rejected"
+                expired = True
+            if not expired:
                 conn.execute(
-                    "UPDATE workflow_plans SET status=?, updated_at=?"
-                    " WHERE plan_id=? AND status='pending_approval'",
-                    (plan_status, now, ref_id),
+                    "UPDATE workflow_approvals SET status=?, decided_by=?, comment=?,"
+                    " decided_at=?, updated_at=? WHERE approval_id=?",
+                    (decision, decided_by, comment, now, now, approval_id),
                 )
+                # 计划审批与计划状态同一事务同步：审批中心点通过/拒绝，计划页同步变；
+                # 计划页点通过/拒绝同样走本方法（经引擎），审批中心同步变。
+                # 只同步尚在待批的计划，防止已叫停/已完成的计划被旧审批翻回去。
+                kind = str(row["kind"] or "workflow")
+                ref_id = str(row["ref_id"] or "")
+                if kind == "plan" and ref_id:
+                    plan_status = "approved" if decision == "approved" else "rejected"
+                    conn.execute(
+                        "UPDATE workflow_plans SET status=?, updated_at=?"
+                        " WHERE plan_id=? AND status='pending_approval'",
+                        (plan_status, now, ref_id),
+                    )
+        if expired:
+            raise StoreError(
+                409, "approval_expired", "该审批已超时自动失效，不能再处理"
+            )
         return self.get_approval(approval_id) or {}
 
     def consume_approval(

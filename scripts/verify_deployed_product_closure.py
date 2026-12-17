@@ -67,9 +67,9 @@ made the gate meaningless on every non-Windows host (see UNVERIFIED #4-a).
 
 Dependencies
 ============
-``playwright`` and ``selenium`` are **optional** -- declaring them as runtime
-dependencies would bloat the production image and every CI install for a gate
-most jobs cannot run. They live in the ``deploy-closure`` extra::
+``playwright`` is **optional** -- declaring it as a runtime
+dependency would bloat the production image and every CI install for a gate
+most jobs cannot run. It lives in the ``deploy-closure`` extra::
 
     pip install -e ".[deploy-closure]"
 
@@ -259,7 +259,7 @@ def http_json(method: str, path: str, token: Optional[str] = None,
 # Headless browser
 # --------------------------------------------------------------------------- #
 def classify_binary(path: str) -> str:
-    """Chromium-family or Edge? They need different Selenium drivers."""
+    """Chromium-family or Edge? Reported for provenance; Playwright launches both."""
     return "edge" if "edge" in os.path.basename(path).lower() else "chromium"
 
 
@@ -322,12 +322,16 @@ class BrowserUnavailable(RuntimeError):
 
 
 class Browser(object):
-    """Thin driver-agnostic facade over Playwright or Selenium.
+    """Playwright facade (the single browser stack; replace-audit B #11).
 
-    Both backends are tried, and both honour the resolved browser binary
-    instead of a hardcoded path. If neither can drive a browser this raises
-    :class:`BrowserUnavailable` and the caller reports BLOCKED -- the
-    click-through is the point of the exercise and must never be skipped.
+    The former second driver stack was removed: it duplicated Playwright and was
+    ever a fallback here, and cost a second driver stack to maintain. The
+    resolved browser binary (Chromium-family or Edge -- both are Chromium
+    engines Playwright can launch via ``executable_path``) is honoured
+    instead of a hardcoded path. If Playwright cannot drive a browser this
+    raises :class:`BrowserUnavailable` and the caller reports BLOCKED --
+    the click-through is the point of the exercise and must never be
+    skipped.
     """
 
     #: where the binary came from, for honest reporting
@@ -337,7 +341,6 @@ class Browser(object):
         self._kind = ""
         self._raw: Any = None
         self._page: Any = None
-        self._By: Any = None
         self._open(binary)
 
     def _open(self, binary: Optional[str]) -> None:
@@ -348,61 +351,26 @@ class Browser(object):
             self.source = "%s (%s)" % (executable, kind)
         errors: List[str] = []
 
-        # -- 1. Playwright (preferred: it manages its own driver) ------------ #
         try:
             from playwright.sync_api import sync_playwright  # type: ignore
         except Exception as exc:
-            sync_playwright = None  # type: ignore
-            errors.append("playwright not importable: %s" % exc)
-        if sync_playwright is not None:
-            try:
-                pw = sync_playwright().start()
-                launch = {"args": ["--no-sandbox", "--disable-dev-shm-usage"]}
-                if executable:
-                    launch["executable_path"] = executable
-                self._raw = pw
-                self._page = pw.chromium.launch(**launch).new_page()
-                self._kind = "playwright"
-                if not self.source:
-                    self.source = "playwright bundled chromium"
-                return
-            except Exception as exc:
-                errors.append("playwright launch failed: %s" % str(exc)[:160])
-                self._close()
-
-        # -- 2. Selenium (Chromium or Edge, whichever the binary is) --------- #
-        try:
-            from selenium import webdriver  # type: ignore
-            from selenium.webdriver.common.by import By  # type: ignore
-        except Exception as exc:
             raise BrowserUnavailable(
-                "no browser backend importable (%s); %s"
-                % (exc, " | ".join(errors)))
+                "playwright not importable (%s); install the "
+                "'deploy-closure' extra" % exc)
         try:
-            if kind == "edge":
-                from selenium.webdriver.edge.options import Options  # type: ignore
-                driver = webdriver.Edge
-                label = "selenium-edge"
-            else:
-                from selenium.webdriver.chrome.options import Options  # type: ignore
-                driver = webdriver.Chrome
-                label = "selenium-chromium"
-            options = Options()
-            for arg in ("--headless=new", "--no-sandbox",
-                        "--disable-dev-shm-usage", "--disable-gpu",
-                        "--window-size=1440,900"):
-                options.add_argument(arg)
+            pw = sync_playwright().start()
+            launch = {"args": ["--no-sandbox", "--disable-dev-shm-usage"]}
             if executable:
-                options.binary_location = executable
-            self._raw = driver(options=options)
-            self._kind = label
-            self._page = self._raw
-            self._By = By
-            self.source = "%s via %s" % (executable or "default", label)
+                launch["executable_path"] = executable
+            self._raw = pw
+            self._page = pw.chromium.launch(**launch).new_page()
+            self._kind = "playwright"
+            if not self.source:
+                self.source = "playwright bundled chromium"
             return
         except Exception as exc:
-            errors.append("%s launch failed: %s"
-                          % (kind or "chromium", str(exc)[:160]))
+            errors.append("playwright launch failed: %s" % str(exc)[:160])
+            self._close()
 
         raise BrowserUnavailable(
             "could not start a headless browser (tried: %s). Set "
@@ -416,62 +384,25 @@ class Browser(object):
         return self._kind
 
     def get(self, url: str) -> None:
-        if self._kind == "playwright":
-            self._page.goto(url, wait_until="domcontentloaded")
-        else:
-            self._raw.get(url)
+        self._page.goto(url, wait_until="domcontentloaded")
 
     def text(self) -> str:
-        if self._kind == "playwright":
-            return self._page.inner_text("body")
-        return self._raw.find_element(self._By.TAG_NAME, "body").text
+        return self._page.inner_text("body")
 
     def fill(self, selector: str, value: str, timeout: float = 20.0) -> None:
-        if self._kind == "playwright":
-            self._page.fill(selector, value, timeout=timeout * 1000)
-        else:
-            from selenium.webdriver.support.ui import WebDriverWait  # type: ignore
-            from selenium.webdriver.support import expected_conditions as EC  # type: ignore
-            from selenium.webdriver.common.by import By  # type: ignore
-            el = WebDriverWait(self._raw, timeout).until(
-                EC.presence_of_element_located((By.CSS_SELECTOR, selector)))
-            el.clear()
-            el.send_keys(value)
+        self._page.fill(selector, value, timeout=timeout * 1000)
 
     def click(self, selector: str, timeout: float = 20.0) -> None:
-        if self._kind == "playwright":
-            self._page.click(selector, timeout=timeout * 1000)
-        else:
-            from selenium.webdriver.support.ui import WebDriverWait  # type: ignore
-            from selenium.webdriver.support import expected_conditions as EC  # type: ignore
-            from selenium.webdriver.common.by import By  # type: ignore
-            WebDriverWait(self._raw, timeout).until(
-                EC.element_to_be_clickable((By.CSS_SELECTOR, selector))).click()
+        self._page.click(selector, timeout=timeout * 1000)
 
     def click_text(self, tag: str, text: str, timeout: float = 20.0) -> None:
         """Click an element by its visible text (nav items, buttons)."""
-        if self._kind == "playwright":
-            self._page.click("xpath=//%s[normalize-space()=%r]" % (tag, text),
-                             timeout=timeout * 1000)
-        else:
-            from selenium.webdriver.support.ui import WebDriverWait  # type: ignore
-            from selenium.webdriver.support import expected_conditions as EC  # type: ignore
-            from selenium.webdriver.common.by import By  # type: ignore
-            WebDriverWait(self._raw, timeout).until(
-                EC.element_to_be_clickable(
-                    (By.XPATH, "//%s[normalize-space()=%r]" % (tag, text)))).click()
+        self._page.click("xpath=//%s[normalize-space()=%r]" % (tag, text),
+                         timeout=timeout * 1000)
 
     def set_file_input(self, selector: str, path: str,
                        timeout: float = 20.0) -> None:
-        if self._kind == "playwright":
-            self._page.set_input_files(selector, path, timeout=timeout * 1000)
-        else:
-            from selenium.webdriver.support.ui import WebDriverWait  # type: ignore
-            from selenium.webdriver.support import expected_conditions as EC  # type: ignore
-            from selenium.webdriver.common.by import By  # type: ignore
-            el = WebDriverWait(self._raw, timeout).until(
-                EC.presence_of_element_located((By.CSS_SELECTOR, selector)))
-            el.send_keys(path)
+        self._page.set_input_files(selector, path, timeout=timeout * 1000)
 
     def wait_for_text(self, needle: str, timeout: float = 30.0) -> bool:
         deadline = time.time() + timeout
@@ -483,20 +414,14 @@ class Browser(object):
 
     def screenshot(self, path: str) -> None:
         try:
-            if self._kind == "playwright":
-                self._page.screenshot(path=path, full_page=True)
-            else:
-                self._raw.save_screenshot(path)
+            self._page.screenshot(path=path, full_page=True)
         except Exception:
             pass
 
     def _close(self) -> None:
         try:
-            if self._kind == "playwright":
-                if self._raw:
-                    self._raw.stop()
-            elif self._raw:
-                self._raw.quit()
+            if self._raw:
+                self._raw.stop()
         except Exception:
             pass
         self._raw, self._page, self._kind = None, None, ""
@@ -574,9 +499,9 @@ def preflight_browser(rep: Report, binary: Optional[str]) -> bool:
             return False
 
     # A resolvable binary is not the same as a *usable* browser. Launch it and
-    # navigate once: observed on the authoring host, Edge + selenium start
-    # cleanly and then fail with "WebDriverException: unhandled request", which
-    # would otherwise crash the gate mid-run instead of reporting BLOCKED.
+    # navigate once: a browser can start cleanly and then fail on first
+    # navigation, which would otherwise crash the gate mid-run instead of
+    # reporting BLOCKED.
     try:
         browser = Browser(binary)
     except BrowserUnavailable as exc:

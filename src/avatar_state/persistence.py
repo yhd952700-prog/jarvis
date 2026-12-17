@@ -133,7 +133,7 @@ class AvatarStateStore:
                      session_id, run_id, ts, payload, applied) in rows:
                     if not applied:
                         # 被拒事件不重放状态，但 seen/seq 须保留。
-                        engine._seen_event_ids.add(event_id)  # noqa: SLF001
+                        engine.remember_event_id(event_id)
                         engine._next_seq = max(  # noqa: SLF001
                             engine._next_seq, int(seq) + 1)  # noqa: SLF001
                         continue
@@ -302,5 +302,10 @@ def attach_persistence(
 ) -> AvatarStateStore:
     """建 store、恢复、挂 sink，一步完成。"""
     store = AvatarStateStore(db_path, **kwargs)
-    store.attach(engine)
+    try:
+        store.attach(engine)
+    except Exception:
+        # 恢复失败不留悬空 SQLite 连接/WAL 锁（资源释放）。
+        store.close()
+        raise
     return store

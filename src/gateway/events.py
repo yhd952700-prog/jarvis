@@ -1,7 +1,7 @@
 """事件产品面 —— 把内核事件总线的真实事件摊开给人看（只读）。
 
-LHX-C-008 事件内核长期只有内部 publisher/subscriber 与一条只挂在
-``src/api/server.py``（非产品 app）的 WebSocket，没有任何"人类可见"的出口。
+LHX-C-008 事件内核长期只有内部 publisher/subscriber（无鉴权事件
+WebSocket 已删除，replace9），没有任何"人类可见"的出口。
 本模块给产品 app（``src/gateway/main.py``）补上第一个诚实的只读出口：
 
 - ``GET /v1/events?limit=50`` 返回内核总线里**真实发生**的近期事件
@@ -121,6 +121,7 @@ def _summarize(event: Event) -> Dict[str, Any]:
 @router.get("")
 def list_events(
     limit: int = Query(50, ge=1, le=1000),
+    space_id: Optional[str] = Query(default=None, max_length=128),
     payload=Depends(require_bearer_payload),
 ) -> Dict[str, Any]:
     """近期真实事件（只读）。
@@ -132,10 +133,23 @@ def list_events(
     归属的事件按跨主体处理，一律不下发。
     """
     subject, sovereign = _caller(payload)
+    if space_id and not sovereign:
+        # space-tighten: 带 Space 上下文先服务端验本人 membership,
+        # 非成员中性 404; 事件无 space_id 归属一律不进该 Space 视图。
+        from ..company_space import IsolationError, resolve_space_context
+        try:
+            resolve_space_context(space_id, subject)
+        except IsolationError:
+            raise HTTPException(status_code=404, detail={
+                "code": "company_or_space_not_found",
+                "message": "找不到该 Space"}) from None
     bus = get_event_bus()
     events = bus.get_event_history(limit=limit)
     if not sovereign:
         events = [e for e in events if _belongs_to(e, subject)]
+    if space_id:
+        events = [e for e in events if isinstance(e.data, dict)
+                  and str(e.data.get("space_id") or "") == space_id]
     summaries = [_summarize(e) for e in events]
     truncated = len(summaries) == limit
     return {

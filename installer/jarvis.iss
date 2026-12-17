@@ -21,11 +21,11 @@
 ;      才会按 marker 记录的实际数据目录删除（不再写死 C 盘那个路径）。
 ;
 ; 构建：packaging\build_windows_installer.ps1（会传 /DAppVersion=...）。
-; 直接编译：iscc /DAppVersion=0.4.6 installer\jarvis.iss
+; 直接编译：iscc /DAppVersion=2.0.0 installer\jarvis.iss
 ; ==========================================================================
 
 #ifndef AppVersion
-  #define AppVersion "1.0.0"
+  #define AppVersion "2.0.0"
 #endif
 
 #ifndef PayloadDir
@@ -242,7 +242,7 @@ Name: "{group}\{#AppName}"; Filename: "{app}\runtime\pythonw.exe"; Parameters: "
 Name: "{group}\使用说明"; Filename: "{app}\START-HERE.txt"
 ; 离线合规入口：不联网也能看许可证全文与声明。打开程序根目录——licenses\、
 ; THIRD-PARTY-NOTICES.txt、sbom-cyclonedx.json 与 LICENSE 都在这一层。
-Name: "{group}\许可证与合规材料（离线）"; Filename: "{sys}\explorer.exe"; Parameters: """{app}"""; Comment: "断网查看 licenses\（18 项全文）、THIRD-PARTY-NOTICES.txt、sbom-cyclonedx.json 与 LICENSE"
+Name: "{group}\许可证与合规材料（离线）"; Filename: "{sys}\explorer.exe"; Parameters: """{app}"""; Comment: "断网查看 licenses\（19 项全文）、THIRD-PARTY-NOTICES.txt、sbom-cyclonedx.json 与 LICENSE"
 ; 离线诊断入口：不启动网关也能出包，服务起不来时用户可直接双击。
 Name: "{group}\收集诊断信息（离线）"; Filename: "{app}\scripts\collect_diagnostics.bat"; WorkingDir: "{app}"; IconFilename: "{app}\assets\jarvis.ico"; Comment: "服务未启动也能采集脱敏诊断包到桌面"
 ; 手机访问：0.1.2 不提供 8090 配对中继（/__relay/pair 无失败限速，6 位码在

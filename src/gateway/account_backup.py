@@ -564,10 +564,12 @@ _WORKBENCH_TABLES: Dict[str, Tuple[str, ...]] = {
 _KB_ENTERPRISE_TABLES: Dict[str, Tuple[str, ...]] = {
     "kb_categories": (
         "id", "name", "parent_id", "path", "description", "visibility",
-        "created_by", "system", "sort_order", "created_at", "updated_at",
+        "created_by", "space_id", "system", "sort_order", "created_at",
+        "updated_at",
     ),
     "kb_documents": (
-        "id", "owner", "project_id", "category_id", "doc_key", "title",
+        "id", "owner", "space_id", "project_id", "category_id", "doc_key",
+        "title",
         "current_version", "source_type", "source_ref", "origin_filename", "mime",
         "visibility", "tags", "description", "expires_at", "expiry_notice_days",
         "status", "created_at", "updated_at", "deleted_at",
@@ -584,7 +586,8 @@ _KB_ENTERPRISE_TABLES: Dict[str, Tuple[str, ...]] = {
 }
 _KB_MEMORY_TABLES: Dict[str, Tuple[str, ...]] = {
     "lt_memories": (
-        "id", "owner", "project_id", "employee_id", "scope", "title", "content",
+        "id", "owner", "space_id", "project_id", "employee_id", "scope",
+        "title", "content",
         "source", "source_ref", "tags", "confidence", "expires_at", "created_at",
         "updated_at", "deleted_at",
     ),
@@ -3434,6 +3437,8 @@ def _resurrect_soft_deleted_document(
             values.append("active")
         elif column == "deleted_at":
             values.append(None)
+        elif column == "space_id":
+            values.append(str(row.get(column) or ""))
         else:
             values.append(row.get(column))
     assignments = ", ".join(f"{column} = ?" for column in columns)
@@ -3477,6 +3482,9 @@ def _restore_knowledge_enterprise(payload: Any) -> Dict[str, int]:
         # 恢复期关外键：分类父子、文档分类的引用顺序不保证，写完统一修悬空。
         connection.execute("PRAGMA foreign_keys=OFF")
         categories = payload.get("categories") or []
+        for _row in categories if isinstance(categories, list) else []:
+            if isinstance(_row, dict) and _row.get("space_id") is None:
+                _row["space_id"] = ""  # 旧包无此列 = global_legacy
         for row in categories if isinstance(categories, list) else []:
             if not isinstance(row, dict) or not str(row.get("id") or ""):
                 report["categories_skipped"] += 1
@@ -3489,6 +3497,9 @@ def _restore_knowledge_enterprise(payload: Any) -> Dict[str, int]:
             else:
                 report["categories_skipped"] += 1
         documents = payload.get("documents") or []
+        for _row in documents if isinstance(documents, list) else []:
+            if isinstance(_row, dict) and _row.get("space_id") is None:
+                _row["space_id"] = ""  # 旧包无此列 = global_legacy
         payload_document_ids: List[str] = []
         for row in documents if isinstance(documents, list) else []:
             if not isinstance(row, dict) or not str(row.get("id") or ""):
@@ -3646,6 +3657,9 @@ def _restore_knowledge_enterprise(payload: Any) -> Dict[str, int]:
     memory_connection = kb_store.open_memory()
     try:
         memories = payload.get("memories") or []
+        for _row in memories if isinstance(memories, list) else []:
+            if isinstance(_row, dict) and _row.get("space_id") is None:
+                _row["space_id"] = ""  # 旧包无此列 = global_legacy
         payload_memory_ids: List[str] = []
         for row in memories if isinstance(memories, list) else []:
             if not isinstance(row, dict) or not str(row.get("id") or ""):

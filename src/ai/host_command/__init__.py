@@ -30,7 +30,7 @@ is NOT taken here; only the safe, default-DENY machinery is provided.
 
 from __future__ import annotations
 
-from .approval import ApprovalInterface, ApprovalRequest
+from .approval import ApprovalInterface, ApprovalRequest, HostApprovalPersistError
 from .broker import CommandExecutor, HostCommandBroker
 from .capability import CapabilityCatalog, HostCommandCapability
 from .enablement import ENV_VAR, describe, is_enabled, parse_enablement, reload
@@ -58,6 +58,7 @@ __all__ = [
     "CapabilityBasedPolicy",
     "ApprovalInterface",
     "ApprovalRequest",
+    "HostApprovalPersistError",
     "ENV_VAR",
     "is_enabled",
     "parse_enablement",

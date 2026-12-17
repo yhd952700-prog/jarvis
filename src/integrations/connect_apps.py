@@ -1,0 +1,1036 @@
+"""连接应用中心后端（2026-12-17 任务书后端线）。
+
+在既有连接中心（``connection_center.ConnectionCenter``）之上补齐，
+不重建、不建第二套 Secret Store / RBAC / Approval / Audit：
+
+* 同一 DB 文件加表（账号/授权/健康/撤销指纹），审计复用
+  ``connection_audit`` 表；凭据只进既有 vault（SecretStore），
+  DB 永不见明文，只存 ``credential_ref`` 与不可逆指纹。
+* 八种连接状态：not_connected / pending_authorization / connected /
+  degraded / expired / invalid / revoked / disabled。
+* 多账号：同一 service 可有多个独立账号（各自 label/凭据/归属/
+  授权/撤销），旧单账号条目（connections 表）原样保留不动。
+* 撤销后旧凭证拒绝：撤销时记录凭据指纹（sha256，不可逆）；
+  同一旧凭证重新连接被拒；vault 被手工塞回旧凭证时，取用路径
+  指纹命中撤销表同样拒绝并记异常（防重放）。
+* 三级权限后端执行（fail-closed，默认拒绝）：
+  L1 用户账号（账号 owner_principal，他人不可见不可用，根账号除外）；
+  L2 Space 授权（账号绑定 Space 或显式 space grant，含
+  read/write 上限天花板；跨 Space 无授权即拒；员工须属该 Space）；
+  L3 员工工具（tool grant：Read/Write 访问级 × 四种策略
+  allow / ask_each_time / read_only / deny）。
+  ask_each_time 经既有 permission_center 建 Hughes 审批单；
+  注入 permission_service 时再叠加其 evaluate（RBAC/ABAC/保留边界）。
+* 健康检查与异常中心：本地凭据探活（存在/过期/撤销指纹，不冒充
+  上游网络探活；可注入真实 probe），失败转 degraded/expired/invalid
+  并开异常单，恢复自动关单；异常中心聚合待处理账号+未关异常单。
+* 员工不读 Token：HTTP 面只回授权裁定，永不回凭证明文；
+  ``credential_for_tool`` 仅供服务端 Runtime 内部取用。
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import secrets
+import sqlite3
+import time
+import urllib.parse
+import uuid
+from typing import Any, Callable, Dict, List, Optional
+
+from .connection_center import PROVIDERS, ConnectionCenter, OAuthStateError
+
+#: 八种连接状态（任务书口径，顺序即 UI 三区归类参考）
+ACCOUNT_STATUSES = (
+    "not_connected",        # 未连接
+    "pending_authorization",  # 待授权（OAuth 已发起未完成）
+    "connected",            # 已连接
+    "degraded",             # 异常降级（健康检查失败，凭据仍在）
+    "expired",              # 已过期
+    "invalid",              # 凭证无效
+    "revoked",              # 已撤销
+    "disabled",             # 已停用（凭据保留，取用拒绝）
+)
+ATTENTION_STATUSES = ("degraded", "expired", "invalid",
+                      "pending_authorization")
+ACCESS_LEVELS = ("read", "write")
+SPACE_MAX_ACCESS = ("none", "read", "write")
+#: 工具级四种策略
+TOOL_POLICIES = ("allow", "ask_each_time", "read_only", "deny")
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS connection_accounts (
+  account_id TEXT PRIMARY KEY,
+  service_id TEXT NOT NULL,
+  label TEXT NOT NULL DEFAULT '',
+  owner_principal TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'not_connected',
+  auth_method TEXT NOT NULL DEFAULT '',
+  credential_ref TEXT,
+  credential_fingerprint TEXT,
+  scopes TEXT NOT NULL DEFAULT '[]',
+  space_id TEXT, company_id TEXT,
+  generation INTEGER NOT NULL DEFAULT 1,
+  created_at REAL NOT NULL, updated_at REAL NOT NULL,
+  connected_at REAL, last_used_at REAL,
+  last_health_at REAL, health_detail TEXT NOT NULL DEFAULT '',
+  revoked_at REAL
+);
+CREATE INDEX IF NOT EXISTS idx_conn_accounts_service
+  ON connection_accounts(service_id);
+CREATE INDEX IF NOT EXISTS idx_conn_accounts_owner
+  ON connection_accounts(owner_principal);
+CREATE INDEX IF NOT EXISTS idx_conn_accounts_space
+  ON connection_accounts(space_id);
+CREATE TABLE IF NOT EXISTS connection_space_grants (
+  account_id TEXT NOT NULL, space_id TEXT NOT NULL,
+  company_id TEXT, max_access TEXT NOT NULL DEFAULT 'read',
+  enabled INTEGER NOT NULL DEFAULT 1,
+  granted_by TEXT NOT NULL DEFAULT '', updated_at REAL NOT NULL,
+  PRIMARY KEY (account_id, space_id)
+);
+CREATE TABLE IF NOT EXISTS connection_tool_grants (
+  account_id TEXT NOT NULL, agent_id TEXT NOT NULL,
+  tool_id TEXT NOT NULL,
+  access TEXT NOT NULL DEFAULT 'read',
+  policy TEXT NOT NULL DEFAULT 'allow',
+  granted_by TEXT NOT NULL DEFAULT '', updated_at REAL NOT NULL,
+  PRIMARY KEY (account_id, agent_id, tool_id)
+);
+CREATE TABLE IF NOT EXISTS connection_revoked_credentials (
+  fingerprint TEXT PRIMARY KEY,
+  service_id TEXT NOT NULL, account_id TEXT NOT NULL DEFAULT '',
+  revoked_at REAL NOT NULL, actor TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS connection_health_incidents (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  account_id TEXT NOT NULL, kind TEXT NOT NULL,
+  detail TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'open',
+  opened_at REAL NOT NULL, resolved_at REAL,
+  ack_by TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS connection_oauth_pending (
+  state_hash TEXT PRIMARY KEY,
+  account_id TEXT NOT NULL, service_id TEXT NOT NULL,
+  redirect_uri TEXT NOT NULL, scopes TEXT NOT NULL DEFAULT '[]',
+  expires_at REAL NOT NULL, created_at REAL NOT NULL
+);
+"""
+
+
+class ConnectAppsError(Exception):
+    code = "connect_apps_error"
+
+
+class AccountNotFoundError(ConnectAppsError, LookupError):
+    code = "account_not_found"
+
+
+class RevokedCredentialError(ConnectAppsError, PermissionError):
+    code = "revoked_credential_rejected"
+
+
+class ToolNotAuthorizedError(ConnectAppsError, PermissionError):
+    code = "tool_not_authorized"
+
+    def __init__(self, decision: Dict[str, Any]):
+        super().__init__(decision.get("reason") or "工具未获授权")
+        self.decision = decision
+
+
+def credential_fingerprint(service_id: str, material: str) -> str:
+    """不可逆指纹：只用于撤销后拒绝同一旧凭证，不可还原明文。"""
+    return hashlib.sha256(
+        f"{service_id}\x00{material}".encode("utf-8")).hexdigest()
+
+
+def _material_from_stored(raw: str) -> str:
+    try:
+        doc = json.loads(raw)
+    except (TypeError, ValueError):
+        return raw or ""
+    if isinstance(doc, dict):
+        parts = [str(doc.get(k) or "") for k in
+                 ("access_token", "refresh_token", "api_key",
+                  "app_password", "bot_token")]
+        joined = "\x00".join(p for p in parts if p)
+        return joined or raw
+    return raw or ""
+
+
+def _default_space_validator(meta: Dict[str, Any], owners=None) -> None:
+    from src.company_space import assert_ownership_space_exists
+    assert_ownership_space_exists(meta, owners=owners)
+
+
+def _default_agent_in_space(agent_id: str, space_id: str) -> bool:
+    try:
+        from src.company_space import JARVIS_AGENT_ID, resolve_bot_space
+        if str(agent_id or "").strip() == JARVIS_AGENT_ID:
+            return True  # 本体归属全部空间（与 space_guard 同口径）
+        return resolve_bot_space(agent_id) == space_id
+    except Exception:
+        return False
+
+
+class ConnectAppsService:
+    """多账号连接 + 三级权限 + 健康/异常。复用 ConnectionCenter 的
+    DB 路径、vault 与审计表；旧单账号 API 完全不动。"""
+
+    def __init__(self, center: ConnectionCenter, *,
+                 space_validator: Optional[Callable] = None,
+                 agent_in_space: Optional[Callable[[str, str], bool]] = None,
+                 permission_service: Any = None) -> None:
+        self.center = center
+        self.path = center.path
+        self._space_validator = space_validator or _default_space_validator
+        self._agent_in_space = agent_in_space or _default_agent_in_space
+        self._permission_service = permission_service
+        with self._conn() as c:
+            c.executescript(_SCHEMA)
+
+    # -- 基础 ---------------------------------------------------------
+    def _conn(self) -> sqlite3.Connection:
+        conn = sqlite3.connect(self.path, timeout=5.0)
+        conn.row_factory = sqlite3.Row
+        return conn
+
+    @property
+    def vault(self) -> Any:
+        return self.center.vault
+
+    def _audit(self, c, account_id, action, actor="", detail=""):
+        # 复用既有 connection_audit（service_id 列存 account 坐标，
+        # detail 带 service 前缀可检索；不建第二套审计）
+        c.execute(
+            "INSERT INTO connection_audit(service_id,action,actor,detail,at)"
+            " VALUES(?,?,?,?,?)",
+            (f"account:{account_id}", action, actor, detail, time.time()))
+
+    def audit_log(self, account_id: str = "") -> List[Dict[str, Any]]:
+        key = f"account:{account_id}" if account_id else ""
+        with self._conn() as c:
+            rows = c.execute(
+                "SELECT * FROM connection_audit WHERE service_id LIKE"
+                " 'account:%' AND (?='' OR service_id=?) ORDER BY id",
+                (key, key)).fetchall()
+        return [dict(r) for r in rows]
+
+    @staticmethod
+    def _out(row: sqlite3.Row) -> Dict[str, Any]:
+        return {
+            "account_id": row["account_id"],
+            "service_id": row["service_id"],
+            "display_name": PROVIDERS.get(
+                row["service_id"], {}).get("display_name", row["service_id"]),
+            "label": row["label"],
+            "owner_principal": row["owner_principal"],
+            "status": row["status"],
+            "auth_method": row["auth_method"],
+            "credential_ref": row["credential_ref"],
+            "has_credential": bool(row["credential_ref"]),
+            "scopes": json.loads(row["scopes"] or "[]"),
+            "default_scopes": list(PROVIDERS.get(
+                row["service_id"], {}).get("default_scopes") or []),
+            "space_id": row["space_id"], "company_id": row["company_id"],
+            "generation": row["generation"],
+            "created_at": row["created_at"], "updated_at": row["updated_at"],
+            "connected_at": row["connected_at"],
+            "last_used_at": row["last_used_at"],
+            "last_health_at": row["last_health_at"],
+            "health_detail": row["health_detail"],
+            "revoked_at": row["revoked_at"],
+        }
+
+    def _row(self, account_id: str) -> Optional[sqlite3.Row]:
+        with self._conn() as c:
+            return c.execute(
+                "SELECT * FROM connection_accounts WHERE account_id=?",
+                (account_id,)).fetchone()
+
+    def _require(self, account_id: str) -> Dict[str, Any]:
+        row = self._row(account_id)
+        if row is None:
+            raise AccountNotFoundError(f"没有连接账号：{account_id}")
+        return self._out(row)
+
+    def _set_status(self, c, account_id, status, **fields):
+        assert status in ACCOUNT_STATUSES, status
+        sets = ["status=?", "updated_at=?"]
+        vals: List[Any] = [status, time.time()]
+        for k, v in fields.items():
+            sets.append(f"{k}=?")
+            vals.append(v)
+        vals.append(account_id)
+        c.execute(
+            f"UPDATE connection_accounts SET {','.join(sets)}"
+            " WHERE account_id=?", vals)
+
+    def _validate_space(self, space_id, company_id, owners=None):
+        if space_id:
+            self._space_validator(
+                {"space_id": space_id, "company_id": company_id},
+                owners=owners)
+        elif company_id:
+            raise ValueError("company_id 必须与 space_id 一起绑定")
+
+    def _is_revoked_fingerprint(self, fingerprint: str) -> bool:
+        if not fingerprint:
+            return False
+        with self._conn() as c:
+            row = c.execute(
+                "SELECT 1 FROM connection_revoked_credentials"
+                " WHERE fingerprint=?", (fingerprint,)).fetchone()
+        return row is not None
+
+    # -- 账号 CRUD / 多账号 -------------------------------------------
+    def create_account(self, service_id: str, *, label: str = "",
+                       owner_principal: str = "",
+                       space_id: Optional[str] = None,
+                       company_id: Optional[str] = None,
+                       auth_method: str = "", actor: str = "",
+                       owners=None) -> Dict[str, Any]:
+        service_id = str(service_id or "").strip()
+        if not service_id:
+            raise ValueError("service_id 不能为空")
+        self._validate_space(space_id, company_id, owners=owners)
+        label = str(label or "").strip() or service_id
+        with self._conn() as c:
+            dup = c.execute(
+                "SELECT account_id FROM connection_accounts"
+                " WHERE service_id=? AND owner_principal=? AND label=?"
+                " AND COALESCE(space_id,'')=COALESCE(?,'')"
+                " AND status!='revoked'",
+                (service_id, owner_principal, label, space_id)).fetchone()
+            if dup:
+                raise ValueError(
+                    f"同服务同归属下已有同名账号「{label}」，请换个名称")
+            account_id = uuid.uuid4().hex
+            now = time.time()
+            meta = PROVIDERS.get(service_id, {})
+            c.execute(
+                "INSERT INTO connection_accounts(account_id,service_id,"
+                "label,owner_principal,status,auth_method,space_id,"
+                "company_id,created_at,updated_at)"
+                " VALUES(?,?,?,?,'not_connected',?,?,?,?,?)",
+                (account_id, service_id, label, owner_principal,
+                 auth_method or meta.get("auth_method", ""),
+                 space_id, company_id, now, now))
+            self._audit(c, account_id, "account_created", actor or owner_principal,
+                        f"service={service_id} space={space_id or 'global'}")
+        return self._require(account_id)
+
+    def get_account(self, account_id: str, *,
+                    owner_principal: Optional[str] = None,
+                    is_root: bool = False) -> Optional[Dict[str, Any]]:
+        row = self._row(account_id)
+        if row is None:
+            return None
+        out = self._out(row)
+        # L1：他人账号不可见（中性 None，不泄漏存在性）
+        if (owner_principal is not None and not is_root
+                and out["owner_principal"] != owner_principal):
+            return None
+        return out
+
+    def list_accounts(self, *, service_id: Optional[str] = None,
+                      status: Optional[str] = None,
+                      owner_principal: Optional[str] = None,
+                      is_root: bool = False,
+                      space_id: Optional[str] = None) -> List[Dict[str, Any]]:
+        with self._conn() as c:
+            rows = c.execute(
+                "SELECT * FROM connection_accounts ORDER BY created_at,"
+                " account_id").fetchall()
+            grants = {}
+            if space_id:
+                grants = {r["account_id"]: dict(r) for r in c.execute(
+                    "SELECT * FROM connection_space_grants WHERE space_id=?",
+                    (space_id,)).fetchall()}
+        out = []
+        for row in rows:
+            item = self._out(row)
+            if service_id and item["service_id"] != service_id:
+                continue
+            if status and item["status"] != status:
+                continue
+            if (owner_principal is not None and not is_root
+                    and item["owner_principal"] != owner_principal):
+                continue
+            if space_id:
+                # 多公司 Space 隔离：本 Space 绑定或有显式授权才可见；
+                # 他 Space 账号不可见（global 未绑账号亦不可见，
+                # 须显式 space grant 才进该 Space）
+                if item["space_id"] != space_id \
+                        and item["account_id"] not in grants:
+                    continue
+            out.append(item)
+        return out
+
+    def status_counts(self, **filters) -> Dict[str, int]:
+        counts = {s: 0 for s in ACCOUNT_STATUSES}
+        for item in self.list_accounts(**filters):
+            counts[item["status"]] = counts.get(item["status"], 0) + 1
+        return counts
+
+    # -- 连接：API Key / OAuth ----------------------------------------
+    def _store_credential(self, account: Dict[str, Any], stored: str,
+                          material: str, scopes: List[str],
+                          actor: str) -> Dict[str, Any]:
+        fingerprint = credential_fingerprint(
+            account["service_id"], material)
+        if self._is_revoked_fingerprint(fingerprint):
+            with self._conn() as c:
+                self._audit(c, account["account_id"],
+                            "revoked_credential_rejected", actor,
+                            f"service={account['service_id']}")
+            raise RevokedCredentialError(
+                "该凭证已被撤销，旧凭证不可重新连接；请在服务商处"
+                "生成新凭证后再连。")
+        ref = f"connctr/{account['service_id']}/{account['account_id']}"
+        ownership = ({"space_id": account["space_id"],
+                      "company_id": account["company_id"]}
+                     if account["space_id"] else None)
+        try:
+            self.vault.set(ref, stored, ownership=ownership)
+        except TypeError:
+            self.vault.set(ref, stored)
+        now = time.time()
+        with self._conn() as c:
+            self._set_status(
+                c, account["account_id"], "connected",
+                credential_ref=ref, credential_fingerprint=fingerprint,
+                scopes=json.dumps(list(scopes)), connected_at=now,
+                revoked_at=None, health_detail="")
+            self._audit(c, account["account_id"], "connected", actor,
+                        f"service={account['service_id']}")
+        return self._require(account["account_id"])
+
+    def connect_api_key(self, account_id: str, *, api_key: str,
+                        scopes: Optional[List[str]] = None,
+                        actor: str = "",
+                        validator: Optional[Callable[[str], bool]] = None
+                        ) -> Dict[str, Any]:
+        account = self._require(account_id)
+        api_key = str(api_key or "").strip()
+        if not api_key:
+            raise ValueError("API Key 不能为空")
+        if validator is not None and not validator(api_key):
+            with self._conn() as c:
+                self._set_status(c, account_id, "invalid",
+                                 health_detail="api_key_validation_failed")
+                self._audit(c, account_id, "connect_invalid", actor, "")
+            raise ValueError("API Key 校验失败，未保存")
+        use_scopes = scopes or list(PROVIDERS.get(
+            account["service_id"], {}).get("default_scopes") or [])
+        stored = json.dumps({"access_token": api_key,
+                             "auth_method": "api_key"})
+        return self._store_credential(
+            account, stored, api_key, use_scopes, actor)
+
+    def begin_oauth(self, account_id: str, *, redirect_uri: str,
+                    scopes: Optional[List[str]] = None,
+                    client_id: str = "", state_ttl: float = 600.0,
+                    actor: str = "") -> Dict[str, Any]:
+        account = self._require(account_id)
+        meta = PROVIDERS.get(account["service_id"])
+        if not meta or meta.get("auth_method") != "oauth_authorization_code":
+            raise ValueError(f"{account['service_id']} 不是 OAuth 连接")
+        cid = client_id or os.environ.get(meta["client_id_env"], "")
+        if not cid:
+            raise ValueError(
+                f"未配置 {meta['client_id_env']}，无法发起 OAuth"
+                "（外部凭证阻塞：需 Hughes 提供 Client ID/Secret）")
+        state = secrets.token_urlsafe(24)
+        use_scopes = list(scopes or meta["default_scopes"])
+        with self._conn() as c:
+            c.execute(
+                "INSERT INTO connection_oauth_pending(state_hash,"
+                "account_id,service_id,redirect_uri,scopes,expires_at,"
+                "created_at) VALUES(?,?,?,?,?,?,?)",
+                (hashlib.sha256(state.encode()).hexdigest(), account_id,
+                 account["service_id"], redirect_uri,
+                 json.dumps(use_scopes), time.time() + state_ttl,
+                 time.time()))
+            self._set_status(c, account_id, "pending_authorization")
+            self._audit(c, account_id, "oauth_started", actor, "")
+        params = {"client_id": cid, "redirect_uri": redirect_uri,
+                  "state": state, "scope": " ".join(use_scopes),
+                  "response_type": "code", "access_type": "offline"}
+        if urllib.parse.urlparse(
+                meta["authorize_url"]).hostname == "accounts.google.com":
+            params["prompt"] = "consent"
+        return {"authorize_url": meta["authorize_url"] + "?"
+                + urllib.parse.urlencode(params),
+                "state": state, "scopes": use_scopes,
+                "account_id": account_id}
+
+    def handle_oauth_callback(self, service_id: str, *, code: str,
+                              state: str,
+                              token_exchange: Optional[Callable] = None,
+                              actor: str = "") -> Dict[str, Any]:
+        state_hash = hashlib.sha256(
+            str(state or "").encode()).hexdigest()
+        with self._conn() as c:
+            pending = c.execute(
+                "SELECT * FROM connection_oauth_pending"
+                " WHERE state_hash=?", (state_hash,)).fetchone()
+            if pending is not None:
+                c.execute("DELETE FROM connection_oauth_pending"
+                          " WHERE state_hash=?", (state_hash,))
+        if (pending is None or pending["service_id"] != service_id
+                or pending["expires_at"] < time.time()):
+            raise OAuthStateError("state 校验失败或已过期（fail-closed）")
+        account = self._require(pending["account_id"])
+        meta = PROVIDERS[service_id]
+        payload = {"code": code, "redirect_uri": pending["redirect_uri"],
+                   "grant_type": "authorization_code",
+                   "client_id": os.environ.get(meta["client_id_env"], ""),
+                   "client_secret": os.environ.get(
+                       meta["client_secret_env"], "")}
+        try:
+            token = (token_exchange(payload) if token_exchange
+                     else ConnectionCenter._default_token_exchange(
+                         meta["token_url"], payload))
+        except Exception as exc:
+            with self._conn() as c:
+                self._set_status(c, account["account_id"], "invalid",
+                                 health_detail="oauth_exchange_failed")
+                self._audit(c, account["account_id"],
+                            "oauth_exchange_failed", actor, str(exc)[:200])
+            raise OAuthStateError(f"换 token 失败：{exc}") from exc
+        if not isinstance(token, dict) or not token.get("access_token"):
+            with self._conn() as c:
+                self._set_status(c, account["account_id"], "invalid",
+                                 health_detail="oauth_no_access_token")
+            raise OAuthStateError("换 token 失败：响应无 access_token")
+        token = dict(token)
+        if token.get("expires_in") is not None:
+            try:
+                token["expires_at"] = time.time() + float(token["expires_in"])
+            except (TypeError, ValueError):
+                pass
+        scopes = (str(token.get("scope") or "").replace(",", " ").split()
+                  or json.loads(pending["scopes"] or "[]"))
+        stored = json.dumps(token)
+        return self._store_credential(
+            account, stored, _material_from_stored(stored), scopes, actor)
+
+    # -- 撤销 / 停用 ----------------------------------------------------
+    def revoke_account(self, account_id: str, actor: str = ""
+                       ) -> Dict[str, Any]:
+        account = self._require(account_id)
+        row = self._row(account_id)
+        fingerprint = row["credential_fingerprint"] if row else None
+        ref = account["credential_ref"]
+        if ref:
+            try:
+                self.vault.delete(ref)
+            except Exception:
+                pass
+        with self._conn() as c:
+            if fingerprint:
+                c.execute(
+                    "INSERT OR IGNORE INTO"
+                    " connection_revoked_credentials(fingerprint,"
+                    "service_id,account_id,revoked_at,actor)"
+                    " VALUES(?,?,?,?,?)",
+                    (fingerprint, account["service_id"], account_id,
+                     time.time(), actor))
+            c.execute("DELETE FROM connection_oauth_pending"
+                      " WHERE account_id=?", (account_id,))
+            self._set_status(
+                c, account_id, "revoked", credential_ref=None,
+                credential_fingerprint=None, revoked_at=time.time(),
+                generation=int(account["generation"]) + 1,
+                health_detail="")
+            self._audit(c, account_id, "revoked", actor,
+                        f"service={account['service_id']}")
+        return self._require(account_id)
+
+    def set_disabled(self, account_id: str, disabled: bool,
+                     actor: str = "") -> Dict[str, Any]:
+        account = self._require(account_id)
+        if disabled:
+            if account["status"] not in ("connected", "degraded"):
+                raise ValueError(
+                    f"状态 {account['status']} 不可停用（仅已连接可停用）")
+            target = "disabled"
+        else:
+            if account["status"] != "disabled":
+                raise ValueError("仅已停用账号可恢复")
+            target = "connected"
+        with self._conn() as c:
+            self._set_status(c, account_id, target)
+            self._audit(c, account_id,
+                        "disabled" if disabled else "enabled", actor, "")
+        return self._require(account_id)
+
+    # -- L2 Space 授权 / L3 员工工具授权 --------------------------------
+    def set_space_grant(self, account_id: str, *, space_id: str,
+                        company_id: Optional[str] = None,
+                        max_access: str = "read", enabled: bool = True,
+                        actor: str = "", owners=None) -> Dict[str, Any]:
+        self._require(account_id)
+        if max_access not in SPACE_MAX_ACCESS:
+            raise ValueError(f"max_access 只能 {'|'.join(SPACE_MAX_ACCESS)}")
+        self._validate_space(space_id, company_id, owners=owners)
+        with self._conn() as c:
+            c.execute(
+                "INSERT INTO connection_space_grants(account_id,space_id,"
+                "company_id,max_access,enabled,granted_by,updated_at)"
+                " VALUES(?,?,?,?,?,?,?) ON CONFLICT(account_id,space_id)"
+                " DO UPDATE SET company_id=excluded.company_id,"
+                "max_access=excluded.max_access,enabled=excluded.enabled,"
+                "granted_by=excluded.granted_by,"
+                "updated_at=excluded.updated_at",
+                (account_id, space_id, company_id, max_access,
+                 1 if enabled else 0, actor, time.time()))
+            self._audit(c, account_id, "space_grant_set", actor,
+                        f"space={space_id} max={max_access}"
+                        f" enabled={bool(enabled)}")
+        return {
+            "account_id": account_id, "space_id": space_id,
+            "company_id": company_id, "max_access": max_access,
+            "enabled": bool(enabled)}
+
+    def space_grants(self, account_id: str) -> List[Dict[str, Any]]:
+        with self._conn() as c:
+            rows = c.execute(
+                "SELECT * FROM connection_space_grants"
+                " WHERE account_id=? ORDER BY space_id",
+                (account_id,)).fetchall()
+        return [{**dict(r), "enabled": bool(r["enabled"])} for r in rows]
+
+    def set_tool_grant(self, account_id: str, *, agent_id: str,
+                       tool_id: str, access: str = "read",
+                       policy: str = "allow", actor: str = ""
+                       ) -> Dict[str, Any]:
+        self._require(account_id)
+        if access not in ACCESS_LEVELS:
+            raise ValueError(f"access 只能 {'|'.join(ACCESS_LEVELS)}")
+        if policy not in TOOL_POLICIES:
+            raise ValueError(f"policy 只能 {'|'.join(TOOL_POLICIES)}")
+        if not str(agent_id or "").strip() or not str(tool_id or "").strip():
+            raise ValueError("agent_id 与 tool_id 不能为空")
+        with self._conn() as c:
+            c.execute(
+                "INSERT INTO connection_tool_grants(account_id,agent_id,"
+                "tool_id,access,policy,granted_by,updated_at)"
+                " VALUES(?,?,?,?,?,?,?)"
+                " ON CONFLICT(account_id,agent_id,tool_id) DO UPDATE SET"
+                " access=excluded.access,policy=excluded.policy,"
+                "granted_by=excluded.granted_by,"
+                "updated_at=excluded.updated_at",
+                (account_id, agent_id, tool_id, access, policy, actor,
+                 time.time()))
+            self._audit(c, account_id, "tool_grant_set", actor,
+                        f"agent={agent_id} tool={tool_id}"
+                        f" access={access} policy={policy}")
+        return {"account_id": account_id, "agent_id": agent_id,
+                "tool_id": tool_id, "access": access, "policy": policy}
+
+    def tool_grants(self, account_id: str,
+                    agent_id: Optional[str] = None) -> List[Dict[str, Any]]:
+        with self._conn() as c:
+            rows = c.execute(
+                "SELECT * FROM connection_tool_grants WHERE account_id=?"
+                " AND (? IS NULL OR agent_id=?)"
+                " ORDER BY agent_id, tool_id",
+                (account_id, agent_id, agent_id)).fetchall()
+        return [dict(r) for r in rows]
+
+    def _tool_grant(self, account_id, agent_id, tool_id):
+        with self._conn() as c:
+            row = c.execute(
+                "SELECT * FROM connection_tool_grants WHERE account_id=?"
+                " AND agent_id=? AND tool_id IN (?, '*')"
+                " ORDER BY (tool_id='*') LIMIT 1",
+                (account_id, agent_id, tool_id)).fetchone()
+        return dict(row) if row else None
+
+    def _space_grant(self, account_id, space_id):
+        with self._conn() as c:
+            row = c.execute(
+                "SELECT * FROM connection_space_grants"
+                " WHERE account_id=? AND space_id=?",
+                (account_id, space_id)).fetchone()
+        return dict(row) if row else None
+
+    # -- 三级权限执行 ---------------------------------------------------
+    def authorize(self, account_id: str, *, agent_id: str, tool_id: str,
+                  operation: str = "read",
+                  space_id: Optional[str] = None,
+                  principal: Optional[str] = None,
+                  is_root: bool = False,
+                  create_approval: bool = False,
+                  actor: str = "runtime") -> Dict[str, Any]:
+        """三级权限裁定（fail-closed）。只回裁定，永不回凭证。
+
+        L1 用户 -> L2 Space（天花板+员工归属）-> L3 员工工具
+        （Read/Write × 四策略）；注入 permission_service 时叠加
+        既有 RBAC/ABAC/审批轴。ask_each_time 未批前 allowed=False。
+        """
+        if operation not in ACCESS_LEVELS:
+            raise ValueError(f"operation 只能 {'|'.join(ACCESS_LEVELS)}")
+        decision: Dict[str, Any] = {
+            "account_id": account_id, "agent_id": agent_id,
+            "tool_id": tool_id, "operation": operation,
+            "space_id": space_id, "allowed": False,
+            "requires_approval": False, "approver": None,
+            "level": None, "reason": None, "status": None,
+        }
+
+        def deny(level, reason):
+            decision.update(level=level, reason=reason)
+            with self._conn() as c:
+                self._audit(c, account_id, "tool_authorize_denied", actor,
+                            json.dumps({"agent": agent_id, "tool": tool_id,
+                                        "op": operation, "level": level,
+                                        "reason": reason},
+                                       ensure_ascii=False)[:400])
+            return decision
+
+        row = self._row(account_id)
+        if row is None:
+            return deny("account", "连接账号不存在")
+        account = self._out(row)
+        decision["status"] = account["status"]
+        decision["service_id"] = account["service_id"]
+        # 状态门：撤销/停用/过期/无效/未连接一律拒；degraded 只读
+        if account["status"] == "revoked":
+            return deny("status", "连接已撤销，旧凭证不可调用")
+        if account["status"] != "connected":
+            if not (account["status"] == "degraded"
+                    and operation == "read"):
+                return deny("status",
+                            f"连接状态 {account['status']} 不可调用")
+        # L1 用户账号
+        if (principal is not None and not is_root
+                and account["owner_principal"] != principal):
+            return deny("user", "该连接属于其他用户账号")
+        # L2 Space
+        effective_space = space_id or account["space_id"]
+        decision["space_id"] = effective_space
+        if effective_space:
+            grant = self._space_grant(account_id, effective_space)
+            if account["space_id"] == effective_space and grant is None:
+                max_access = "write"  # 本 Space 绑定账号默认天花板
+            elif grant is not None:
+                if not grant["enabled"] or grant["max_access"] == "none":
+                    return deny("space", "该 Space 未获授权使用此连接")
+                max_access = grant["max_access"]
+            else:
+                return deny("space",
+                            "该连接未授权给此 Space（跨 Space 隔离）")
+            if operation == "write" and max_access != "write":
+                return deny("space", "Space 授权上限为只读，不可写")
+            if agent_id and not self._agent_in_space(
+                    agent_id, effective_space):
+                return deny("space", "员工不属于该 Space")
+        # L3 员工工具
+        tool_grant = self._tool_grant(account_id, agent_id, tool_id)
+        if tool_grant is None:
+            return deny("tool", "员工未获该工具授权（默认拒绝）")
+        decision["grant"] = {k: tool_grant[k] for k in
+                             ("access", "policy", "tool_id")}
+        if tool_grant["policy"] == "deny":
+            return deny("tool", "工具策略为禁止")
+        if operation == "write" and (
+                tool_grant["access"] != "write"
+                or tool_grant["policy"] == "read_only"):
+            return deny("tool", "工具授权为只读，不可写")
+        # 既有权限中心叠加（RBAC/ABAC/审批轴/保留边界）
+        if self._permission_service is not None:
+            ev = self._permission_service.evaluate(
+                agent_id, "external_mcp",
+                "call_tool" if operation == "write"
+                else "use_authorized_account",
+                operation_type=f"connected_app_{operation}",
+                resource=f"{account['service_id']}/{tool_id}",
+                actor=actor)
+            decision["permission_center"] = {
+                k: ev.get(k) for k in
+                ("allowed", "requires_approval", "capability_state",
+                 "reason", "reserved_boundary")}
+            if not ev.get("allowed"):
+                return deny("permission_center",
+                            ev.get("reason") or "权限中心拒绝")
+            if ev.get("requires_approval"):
+                decision.update(requires_approval=True, approver="hughes",
+                                level="approval",
+                                reason=ev.get("approval_reason"))
+                return self._maybe_create_approval(
+                    decision, account, create_approval, actor)
+        if tool_grant["policy"] == "ask_each_time":
+            decision.update(requires_approval=True, approver="hughes",
+                            level="approval",
+                            reason="工具策略为每次询问，须 Hughes 审批")
+            return self._maybe_create_approval(
+                decision, account, create_approval, actor)
+        decision.update(allowed=True, level="tool", reason=None)
+        with self._conn() as c:
+            c.execute("UPDATE connection_accounts SET last_used_at=?"
+                      " WHERE account_id=?", (time.time(), account_id))
+            self._audit(c, account_id, "tool_authorize_allowed", actor,
+                        json.dumps({"agent": agent_id, "tool": tool_id,
+                                    "op": operation},
+                                   ensure_ascii=False)[:400])
+        return decision
+
+    def _maybe_create_approval(self, decision, account,
+                               create_approval, actor):
+        if create_approval and self._permission_service is not None:
+            req = self._permission_service.create_approval_request(
+                agent_id=decision["agent_id"],
+                title=(f"连接应用 {account['display_name']}"
+                       f"（{account['label']}）工具"
+                       f" {decision['tool_id']} {decision['operation']}"
+                       " 待审批"),
+                category="external_mcp", action="call_tool",
+                operation_type=f"connected_app_{decision['operation']}",
+                detail=decision.get("reason") or "", actor=actor,
+                resource=(f"connect-app:{decision['account_id']}:"
+                          f"{decision['tool_id']}"),
+                space_id=decision.get("space_id"))
+            decision["approval_request"] = {
+                k: req.get(k) for k in ("request_id", "status", "approver")}
+        with self._conn() as c:
+            self._audit(c, decision["account_id"],
+                        "tool_authorize_approval_required", actor,
+                        json.dumps({"agent": decision["agent_id"],
+                                    "tool": decision["tool_id"],
+                                    "op": decision["operation"]},
+                                   ensure_ascii=False)[:400])
+        return decision
+
+    def credential_for_tool(self, account_id: str, *, agent_id: str,
+                            tool_id: str, operation: str = "read",
+                            space_id: Optional[str] = None,
+                            principal: Optional[str] = None,
+                            is_root: bool = False) -> str:
+        """服务端 Runtime 内部取用（无 HTTP 入口，员工不读 Token）。
+
+        先三级授权，再查撤销指纹与过期；任一不过抛错，绝不回旧凭证。
+        """
+        decision = self.authorize(
+            account_id, agent_id=agent_id, tool_id=tool_id,
+            operation=operation, space_id=space_id, principal=principal,
+            is_root=is_root)
+        if not decision["allowed"]:
+            raise ToolNotAuthorizedError(decision)
+        account = self._require(account_id)
+        ref = account["credential_ref"]
+        eff_space = account["space_id"] or ""
+        try:
+            raw = self.vault.get(ref, space_id=eff_space) if ref else None
+        except TypeError:
+            raw = self.vault.get(ref) if ref else None
+        if not raw:
+            self._open_incident(account_id, "credential_missing",
+                                "vault 中无凭据")
+            with self._conn() as c:
+                self._set_status(c, account_id, "invalid",
+                                 health_detail="credential_missing")
+            raise ToolNotAuthorizedError(
+                {**decision, "allowed": False, "level": "credential",
+                 "reason": "凭据缺失"})
+        fingerprint = credential_fingerprint(
+            account["service_id"], _material_from_stored(raw))
+        if self._is_revoked_fingerprint(fingerprint):
+            self._open_incident(account_id, "revoked_credential_replay",
+                                "vault 中检出已撤销旧凭证")
+            with self._conn() as c:
+                self._audit(c, account_id,
+                            "revoked_credential_rejected", "runtime", "")
+            raise RevokedCredentialError(
+                "检出已撤销的旧凭证，拒绝调用")
+        try:
+            doc = json.loads(raw)
+        except (TypeError, ValueError):
+            doc = {}
+        if isinstance(doc, dict) and doc.get("expires_at"):
+            try:
+                if float(doc["expires_at"]) <= time.time():
+                    with self._conn() as c:
+                        self._set_status(c, account_id, "expired",
+                                         health_detail="token_expired")
+                    self._open_incident(account_id, "token_expired",
+                                        "access token 已过期")
+                    raise ToolNotAuthorizedError(
+                        {**decision, "allowed": False, "level": "status",
+                         "reason": "连接已过期，请重新授权"})
+            except (TypeError, ValueError):
+                pass
+        if isinstance(doc, dict) and doc.get("access_token"):
+            return str(doc["access_token"])
+        return raw
+
+    # -- 健康检查 / 异常中心 --------------------------------------------
+    def _open_incident(self, account_id, kind, detail=""):
+        with self._conn() as c:
+            existing = c.execute(
+                "SELECT id FROM connection_health_incidents"
+                " WHERE account_id=? AND kind=? AND status='open'",
+                (account_id, kind)).fetchone()
+            if existing:
+                return int(existing["id"])
+            cur = c.execute(
+                "INSERT INTO connection_health_incidents(account_id,kind,"
+                "detail,status,opened_at) VALUES(?,?,?,'open',?)",
+                (account_id, kind, detail, time.time()))
+            return int(cur.lastrowid)
+
+    def _resolve_incidents(self, account_id):
+        with self._conn() as c:
+            c.execute(
+                "UPDATE connection_health_incidents SET status='resolved',"
+                "resolved_at=? WHERE account_id=? AND status IN"
+                " ('open','acknowledged')",
+                (time.time(), account_id))
+
+    def health_check(self, account_id: str, *,
+                     probe: Optional[Callable] = None,
+                     actor: str = "health") -> Dict[str, Any]:
+        """健康检查。默认本地探活（凭据存在/未过期/非撤销指纹），
+        不冒充上游网络探活；注入 probe(account, raw_or_none) 可做
+        真实上游校验，返回 bool 或 (ok, detail) 或
+        (ok, detail, kind)。"""
+        account = self._require(account_id)
+        if account["status"] in ("not_connected", "revoked", "disabled",
+                                 "pending_authorization"):
+            return {**account, "health": {
+                "ok": False, "checked": False,
+                "detail": f"status_{account['status']}_not_checked"}}
+        ref = account["credential_ref"]
+        eff_space = account["space_id"] or ""
+        try:
+            raw = self.vault.get(ref, space_id=eff_space) if ref else None
+        except TypeError:
+            raw = self.vault.get(ref) if ref else None
+        ok, detail, kind = True, "local_credential_ok", ""
+        if not raw:
+            ok, detail, kind = False, "credential_missing", "credential_missing"
+        else:
+            fingerprint = credential_fingerprint(
+                account["service_id"], _material_from_stored(raw))
+            if self._is_revoked_fingerprint(fingerprint):
+                ok, detail, kind = (False, "revoked_credential_present",
+                                    "revoked_credential_replay")
+            else:
+                try:
+                    doc = json.loads(raw)
+                except (TypeError, ValueError):
+                    doc = {}
+                if isinstance(doc, dict) and doc.get("expires_at"):
+                    try:
+                        if float(doc["expires_at"]) <= time.time():
+                            ok, detail, kind = (False, "token_expired",
+                                                "token_expired")
+                    except (TypeError, ValueError):
+                        pass
+        if ok and probe is not None:
+            result = probe(account, raw)
+            if isinstance(result, tuple):
+                ok = bool(result[0])
+                detail = str(result[1]) if len(result) > 1 else detail
+                kind = str(result[2]) if len(result) > 2 else (
+                    "" if ok else "probe_failed")
+            else:
+                ok = bool(result)
+                if not ok:
+                    detail, kind = "probe_failed", "probe_failed"
+        now = time.time()
+        if ok:
+            with self._conn() as c:
+                self._set_status(c, account_id, "connected",
+                                 last_health_at=now, health_detail=detail)
+                self._audit(c, account_id, "health_ok", actor, detail)
+            self._resolve_incidents(account_id)
+        else:
+            target = ("expired" if kind == "token_expired"
+                      else "invalid" if kind in (
+                          "credential_missing",
+                          "revoked_credential_replay")
+                      else "degraded")
+            with self._conn() as c:
+                self._set_status(c, account_id, target,
+                                 last_health_at=now, health_detail=detail)
+                self._audit(c, account_id, "health_failed", actor,
+                            f"{kind}:{detail}"[:400])
+            self._open_incident(account_id, kind or "probe_failed", detail)
+        out = self._require(account_id)
+        out["health"] = {"ok": ok, "checked": True, "detail": detail,
+                         "kind": kind or None}
+        return out
+
+    def health_check_all(self, *, probe: Optional[Callable] = None,
+                         actor: str = "health", **filters
+                         ) -> List[Dict[str, Any]]:
+        return [self.health_check(a["account_id"], probe=probe,
+                                  actor=actor)
+                for a in self.list_accounts(**filters)
+                if a["status"] in ("connected", "degraded", "expired",
+                                   "invalid")]
+
+    def incidents(self, *, status: Optional[str] = "open",
+                  account_id: Optional[str] = None) -> List[Dict[str, Any]]:
+        with self._conn() as c:
+            rows = c.execute(
+                "SELECT * FROM connection_health_incidents"
+                " WHERE (? IS NULL OR status=?)"
+                " AND (? IS NULL OR account_id=?) ORDER BY id DESC",
+                (status, status, account_id, account_id)).fetchall()
+        return [dict(r) for r in rows]
+
+    def ack_incident(self, incident_id: int, actor: str = ""
+                     ) -> Dict[str, Any]:
+        with self._conn() as c:
+            cur = c.execute(
+                "UPDATE connection_health_incidents"
+                " SET status='acknowledged', ack_by=?"
+                " WHERE id=? AND status='open'", (actor, incident_id))
+            if cur.rowcount == 0:
+                raise AccountNotFoundError(
+                    f"没有待处理异常单：{incident_id}")
+            row = c.execute(
+                "SELECT * FROM connection_health_incidents WHERE id=?",
+                (incident_id,)).fetchone()
+        return dict(row)
+
+    def resolve_incident(self, incident_id: int, actor: str = ""
+                         ) -> Dict[str, Any]:
+        with self._conn() as c:
+            cur = c.execute(
+                "UPDATE connection_health_incidents SET status='resolved',"
+                "resolved_at=?, ack_by=? WHERE id=?"
+                " AND status IN ('open','acknowledged')",
+                (time.time(), actor, incident_id))
+            if cur.rowcount == 0:
+                raise AccountNotFoundError(
+                    f"没有待处理异常单：{incident_id}")
+            row = c.execute(
+                "SELECT * FROM connection_health_incidents WHERE id=?",
+                (incident_id,)).fetchone()
+        return dict(row)
+
+    def exception_center(self, **filters) -> Dict[str, Any]:
+        """异常中心：待处理账号（降级/过期/无效/待授权）+ 未关异常单
+        + 八状态动态计数。撤销/停用是人为状态，不进异常。"""
+        accounts = self.list_accounts(**filters)
+        attention = [a for a in accounts
+                     if a["status"] in ATTENTION_STATUSES]
+        visible_ids = {a["account_id"] for a in accounts}
+        open_incidents = [i for i in self.incidents(status=None)
+                          if i["status"] in ("open", "acknowledged")
+                          and i["account_id"] in visible_ids]
+        counts = {s: 0 for s in ACCOUNT_STATUSES}
+        for a in accounts:
+            counts[a["status"]] = counts.get(a["status"], 0) + 1
+        return {"attention_accounts": attention,
+                "open_incidents": open_incidents,
+                "status_counts": counts,
+                "needs_attention": len(attention),
+                "open_incident_count": len(open_incidents)}

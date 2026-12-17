@@ -5,15 +5,20 @@
       "feature_flag": "JARVIS_PAPERCLIP_BUDGET_ENABLED (default off)",
       "jarvis_path": "src/integrations/paperclip/budget_policy.py",
       "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
       "modifications": "Behaviour re-implemented in Python (no verbatim copy, no upstream code executed); scopes company/agent/project adapted to Jarvis global/agent/department keyed by immutable IDs; read-only metering only, hard_stop reported with an approval recommendation and never enforced; no DB schema, routes, UI, adapters, or Cloud paths taken.",
+      "notice_file": null,
+      "port_type": "behaviour port (re-implemented for Jarvis; no upstream code copied verbatim)",
       "upstream_paths": [
         "packages/shared/src/types/budget.ts",
         "packages/shared/src/validators/budget.ts",
         "packages/shared/src/constants.ts"
       ],
       "vendored_or_third_party": [],
-      "wired_into": null,
-      "wiring_status": "unwired"
+      "wired_into": [
+        "src/gateway/a2a.py"
+      ],
+      "wiring_status": "wired: bot cap status read-only soft view (flag default off, never hard-stops)"
     },
     {
       "dependencies_introduced": [],
@@ -22,6 +27,8 @@
       "license": "MIT",
       "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
       "modifications": "TypeScript-to-Python code-level rewrite (not verbatim, no upstream code executed); flag-gated default off, wired (feature/f-wire) into Model Hub account handling (advisory handle + insert guard); secret-validator module not ported, only its semantic constraint carried.",
+      "notice_file": null,
+      "port_type": "rewrite (TypeScript->Python code-level; no TS text copied verbatim)",
       "upstream_paths": [
         "packages/shared/src/account-handle.ts"
       ],

@@ -8,13 +8,14 @@
         src/                   ← 网关 / 内核源码
         config/                ← 配置模板（已剔除任何凭据与密钥）
         console/               ← 驾驶舱构建产物（前端 build 输出）
+        ui2-workbench/         ← JARVIS 2.0 工作台（网关同源挂 /ui2）
         scripts/               ← 启动器 / 首次运行向导 / 身份注册
         runtime/               ← 离线 Python 运行时（含全部第三方依赖）
         capability-registry.yaml
         Jarvis.bat             ← 快捷方式目标
         START-HERE.txt         ← 首次使用说明（中文）
         assets/jarvis.ico      ← 安装器/快捷方式图标（由前端图标自动转换）
-        install-manifest.json  ← 10 项必备文件 SHA256（随包安装，装后自检凭它比对）
+        install-manifest.json  ← 12 项必备文件 SHA256（随包安装，装后自检凭它比对）
       manifest.json            ← 本次构建的内容清单（不随安装复制）
 
 设计约束
@@ -50,6 +51,10 @@ DEFAULT_OUT = REPO_ROOT / "dist" / "payload"
 #: 现行发布口径：仓库根 ``console/`` 就是随包发布的 wb 世代正典 dist
 #: （含主题叠加层），组装时原样复制并写入 canonical-dist 来源记录。
 CANONICAL_CONSOLE_DIST = REPO_ROOT / "console"
+#: JARVIS 2.0 工作台源目录。网关 ``mount_ui2_workbench`` 按
+#: ``<程序根>/ui2-workbench/index.html`` 挂载 /ui2；不随包复制时安装版
+#: 只有旧 console、/ui2 静默不挂载（2026-12-17 打包盘点缺陷）。
+UI2_WORKBENCH_DIR = REPO_ROOT / "ui2-workbench"
 APP_ICON_ICO = REPO_ROOT / "packaging" / "assets" / "jarvis-app.ico"
 LICENSES_DIR = REPO_ROOT / "packaging" / "licenses"
 
@@ -109,7 +114,7 @@ SOURCE_DIRS: Tuple[str, ...] = ("src",)
 
 #: 安装器装后自检的必备文件（与 src/desktop/diagnostics.py 的
 #: _INSTALL_REQUIRED_ENTRIES 逐项一致；改动须同步四处，见
-#: tests/test_installer_required_files.py）。打包时对这 10 项逐项算 SHA256
+#: tests/test_installer_required_files.py）。打包时对这 12 项逐项算 SHA256
 #: 写进随包的 install-manifest.json（app 根，随安装复制）。
 _INSTALL_REQUIRED_PATHS: tuple[str, ...] = (
     "src/__init__.py",
@@ -121,6 +126,8 @@ _INSTALL_REQUIRED_PATHS: tuple[str, ...] = (
     "runtime/pythonw.exe",
     "scripts/jarvis_desktop.py",
     "console/index.html",
+    "ui2-workbench/index.html",
+    "ui2-workbench/adapter.js",
     "START-HERE.txt",
 )
 
@@ -878,6 +885,24 @@ _IGNORE_SOURCES = (
 )
 
 
+def copy_ui2_workbench(app_dir: Path) -> int:
+    """把 JARVIS 2.0 工作台整树复制进安装树（/ui2 挂载前提）。
+
+    缺 index.html/adapter.js 即显性失败：少了任一，装完打开 /ui2 不是
+    404 就是白屏，绝不静默出一个没有 2.0 工作台的包。单文件构建脚本
+    本身不随包（交付单文件由构建脚本另行生成，见
+    ``build_windows_installer.ps1``）。
+    """
+    for rel in ("index.html", "adapter.js"):
+        if not (UI2_WORKBENCH_DIR / rel).is_file():
+            raise SystemExit(
+                f"JARVIS 2.0 工作台缺失：{UI2_WORKBENCH_DIR / rel} 不存在，拒绝出包。"
+            )
+    return _copy_tree(
+        UI2_WORKBENCH_DIR, app_dir / "ui2-workbench",
+        extra_ignore=("build-single-file.py", "single-file.html"),
+    )
+
 def _reset_out(out_dir: Path) -> None:
     resolved = out_dir.resolve()
     if resolved == REPO_ROOT or resolved in REPO_ROOT.parents:
@@ -1160,38 +1185,22 @@ def _write_start_here(app_dir: Path, version: str) -> None:
    关闭窗口只会隐藏到托盘，服务继续运行；托盘菜单里可打开控制台 / 停止服务 / 退出。
    只有排障时才用本目录下的 Jarvis.bat（会打开命令行并带上 --console）。
 
-2. 首次启动会弹出一个图形化设置窗口，按五页完成即可（不需要在命令行输入）：
-   ① 第 1 步 · 数据目录：默认 D:\\JarvisData（没有 D 盘时预填 %LOCALAPPDATA%\\Jarvis\\data）；
-      重装或升级不会动它，换电脑时把整个目录复制过去；确认路径可写后点「下一步」。
-   ② 第 2 步 · 管理员账号：填账号（英文）、显示名（可中文）、登录密码、确认密码；
-      密码至少 8 位且同时包含字母和数字。请记下来——之后登录就是用它。点「下一步」。
-   ③ 第 3 步 · 选择模型（可跳过）：
-      a) 「跳过，稍后在『系统设置 → 模型管理』里添加」；
-      b) 本机 Ollama：先到 https://ollama.com 下载安装，再执行
-         ollama pull qwen2.5:7b（约 2GB），并保持 Ollama 在运行（地址默认 http://localhost:11434）；
-      c) 云端 API Key（OpenAI 兼容，如 DeepSeek）：填 base_url、模型名和 API Key。
-         没有 Key 也可以先装：DeepSeek 开放平台 https://platform.deepseek.com
-         注册后到「API Keys」页创建（形如 sk-...，按量计费）。
-         DeepSeek 填 base_url=https://api.deepseek.com/v1、模型名=deepseek-chat。
-      同页下方「服务端口」默认 8080；被占用时在这里换一个空闲端口（不会自动换）。点「下一步」。
-   ④ 第 4 步 · 完成前请确认：核对数据目录、加密边界、备份、卸载与联网范围；
-      本页的下一步按钮显示为「完成并自检」，点它写入设置并开始自检。
-   ⑤ 第 5 步 · 自检结果：四项都是刚才在这台电脑上实测的（网关端口、数据目录、
-      托盘驻留、默认模型）；失败项右侧有可点的「下一步」，按提示处理后点「重试」；
-      全部通过后点「进入控制台」（本页的下一步按钮就是这个字）。
-   任意一页点「取消」或直接关窗 = 放弃本次设置：不创建账号、不启动控制台；
-   下次双击桌面快捷方式会重新从第 1 页开始。
-   没有桌面会话的环境（计划任务 / 远程 shell）可在命令行改用：
-     Jarvis.bat --console
+2. 无账号、无注册、无登录墙：双击后直接打开控制台，预置 Jarvis 本体。
+   唯一需要你决定的是连接模型（可跳过）：
+   a) 跳过：先进入控制台，之后在「连接模型」里随时补，不需要重装；
+   b) 本机 Ollama：先到 https://ollama.com 下载安装，再执行
+      ollama pull qwen2.5:7b（约 2GB），并保持 Ollama 在运行；
+   c) 云端 API Key（OpenAI 兼容，如 DeepSeek）：在「连接模型」填
+      base_url、模型名和 API Key。DeepSeek 填
+      base_url=https://api.deepseek.com/v1、模型名=deepseek-chat；
+      Key 在 https://platform.deepseek.com 的「API Keys」页创建。
+   数据目录默认 D:\\JarvisData（安装时已确认/改选，实际位置见
+   程序目录 data-dir.txt），不需要再建账号或记密码。
 
-3. 向导结束后服务会继续启动，不需要关窗重开。默认会打开原生控制台窗口
-   （网页模式 --web 才用浏览器）；
-   若端口被占用，窗口会说明是哪个端口、被谁占用：先关闭占用程序再重试，
-   或直接在界面里选择「改用其他端口」（不会自动换端口，以免地址对不上）。
-   地址同时显示在状态窗口底部的「控制台：」一行。
-
-4. 在登录页用第 2 步刚建的账号和密码登录。登录后落在「总览」，
-   聊天入口在左侧「自由对话」→「直接对话」，在输入框里说第一句话即可。
+3. 连接或跳过模型后，在控制台新建你的第一个 Bot（一句话职责 +
+   选吉祥物），打开它的聊天即可开始。JARVIS 2.0 工作台同源挂在
+   /ui2（随包 ui2-workbench/）；桌面快捷方式默认入口以发布说明为准。
+   若端口被占用，窗口会说明占用情况，按提示处理后重试。
 
 程序目录：默认 D:\\Jarvis。D 盘不可用时会回退：普通双击安装退到
           %LOCALAPPDATA%\\Programs\\Jarvis（当前用户目录，不需要管理员权限）；
@@ -1221,14 +1230,15 @@ def _write_start_here(app_dir: Path, version: str) -> None:
 联网说明：默认不主动联网。只有你自己配置云端模型后，对话内容与检索到的知识片段
           才会发到你填的 base_url；本机 Ollama 只连 127.0.0.1，完全不出网；
           不收集使用统计、不做遥测上报。
-程序使用项目自签名证书（签名者 CN=贾维斯）：导入安装器附带的信任脚本后
-属性里签名状态为「有效」并能看到签名者，但按微软口径自签名在 SmartScreen 上
+程序使用项目自签名证书（签名者 CN=LIUHAO GLOBAL）：安装不自动导入信任；
+主动运行开始菜单「测试证书工具（安装信任）」、核对指纹并确认后才导入
+当前用户存储。按微软口径自签名在 SmartScreen 上
 等同未签名，仍可能提示“未知发布者”，点「更多信息 → 仍要运行」即可继续。
-数据与隐私：登录后点左侧导航底部的「关于与隐私」，可看到版本、数据目录、许可证、
+数据与隐私：在控制台设置里查看「关于与隐私」，可看到版本、数据目录、许可证、
           第三方组件声明与联网说明。
-第三方软件许可证：优先在控制台「关于与隐私」查看（0.1.1 起）；
+第三方软件许可证：优先在控制台「关于与隐私」查看；
 程序目录里另有三份离线材料，断网也能打开：
-  licenses\\                 第三方许可证全文（18 项）
+  licenses\\                 第三方许可证全文（19 项）
   THIRD-PARTY-NOTICES.txt    逐项索引（含 LGPL 组件与源码要约位置）
   sbom-cyclonedx.json        软件物料清单（本安装包实际随包组件）
 LICENSE 是本产品自身的许可证（若本版本未附带，说明产品许可条款尚未定稿，可向发布方索取）。
@@ -1613,6 +1623,8 @@ def build(out_dir: Path, version: str, prune: bool = True,
         f"{console_stamp['console_files']} 个文件，"
         f"指纹 {console_stamp['console_fingerprint'][:12]}…"
     )
+    ui2_count = copy_ui2_workbench(app_dir)
+    print(f"      ui2-workbench -> {ui2_count} 个文件（/ui2 同源挂载）")
     script_count = _copy_scripts(app_dir)
     print(f"      scripts  -> {script_count} 个文件")
 
@@ -1640,7 +1652,7 @@ def build(out_dir: Path, version: str, prune: bool = True,
     sbom_bytes = _write_installed_sbom(app_dir)
     license_count = _copy_product_license(app_dir)
     icon_ok = _write_ico(APP_ICON_ICO, app_dir / "assets" / "jarvis.ico")
-    # 随包哈希清单：对 10 项必备文件逐项算 SHA256 写进安装树根（随包安装，
+    # 随包哈希清单：对 12 项必备文件逐项算 SHA256 写进安装树根（随包安装，
     # 装后自检与运行期诊断凭它比对；任一缺失即打包失败，不出坏包）。
     try:
         install_manifest = write_install_manifest(
@@ -1688,7 +1700,8 @@ def build(out_dir: Path, version: str, prune: bool = True,
     # 缺一个入口文件，装完的桌面快捷方式就会断）。
     entry_files = {
         rel: (app_dir / rel).is_file()
-        for rel in ("Jarvis.bat", "START-HERE.txt", "assets/jarvis.ico")
+        for rel in ("Jarvis.bat", "START-HERE.txt", "assets/jarvis.ico",
+                    "ui2-workbench/index.html", "ui2-workbench/adapter.js")
     }
 
     manifest = {
@@ -1708,6 +1721,7 @@ def build(out_dir: Path, version: str, prune: bool = True,
         "contains_model_weights": False,
         "contains_secrets": False,
         "desktop_entry": "scripts/jarvis_desktop.py",
+        "ui2_workbench_files": ui2_count,
         "desktop_runtime": "runtime/pythonw.exe",
         "dev_path_hits": dev_hits,
         "prune": {

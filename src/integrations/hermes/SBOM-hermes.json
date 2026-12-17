@@ -25,7 +25,10 @@
       "wired_into": [
         "src/gateway/account_memory.py"
       ],
-      "wiring_status": "partially-wired: content scan advisory in account-memory write/patch responses (flag default off, fail-open); bounded store itself unwired"
+      "wiring_status": "partially-wired: content scan advisory in account-memory write/patch responses (flag default off, fail-open); bounded store itself unwired",
+      "license_file": "src/integrations/hermes/LICENSE.txt (verbatim upstream LICENSE, md5 c7de7da4ec9c9467918a90ba7d616e98)",
+      "notice_file": null,
+      "port_type": "behaviour port (re-implemented for Jarvis; no upstream code copied verbatim)"
     },
     {
       "jarvis_path": "src/integrations/hermes/skill_draft.py",
@@ -42,7 +45,10 @@
         "src/gateway/skill_draft_chain.py",
         "src/gateway/skills.py"
       ],
-      "wiring_status": "wired: (1) skill install preview risk scan in skill_packages.py (flag JARVIS_HERMES_SKILL_DRAFT_ENABLED default off, advisory, fail-open); (2) skill-draft chain validation parse+scan in skill_draft_chain.py validate_draft (gated by JARVIS_SKILL_DRAFT_CHAIN_ENABLED default on, not by the Hermes flag; module fault fail-open); (3) POST /learn/drafts frontmatter parse in skills.py (unconditional in endpoint, format errors fall through to chain validation). Draft creation/approval helpers in this module remain unwired."
+      "wiring_status": "wired: (1) skill install preview risk scan in skill_packages.py (flag JARVIS_HERMES_SKILL_DRAFT_ENABLED default off, advisory, fail-open); (2) skill-draft chain validation parse+scan in skill_draft_chain.py validate_draft (gated by JARVIS_SKILL_DRAFT_CHAIN_ENABLED default on, not by the Hermes flag; module fault fail-open); (3) POST /learn/drafts frontmatter parse in skills.py (unconditional in endpoint, format errors fall through to chain validation). Draft creation/approval helpers in this module remain unwired.",
+      "license_file": "src/integrations/hermes/LICENSE.txt (verbatim upstream LICENSE, md5 c7de7da4ec9c9467918a90ba7d616e98)",
+      "notice_file": null,
+      "port_type": "behaviour port (re-implemented for Jarvis; no upstream code copied verbatim)"
     },
     {
       "jarvis_path": "src/integrations/hermes/text_sanitize.py",
@@ -61,7 +67,9 @@
       "wired_into": [
         "src/ai/desktop_control/terminal.py"
       ],
-      "wiring_status": "wired: bot-terminal subprocess output (flag default off, fail-open)"
+      "wiring_status": "wired: bot-terminal subprocess output (flag default off, fail-open)",
+      "notice_file": null,
+      "port_type": "rewrite (code-level; no upstream text copied verbatim)"
     }
   ]
 }

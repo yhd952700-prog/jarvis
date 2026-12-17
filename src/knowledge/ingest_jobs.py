@@ -170,6 +170,7 @@ class _Job:
     job_id: str
     document_id: str
     owner_account_id: str = ""
+    space_id: str = ""
     source: str = "text"
     file_name: Optional[str] = None
     file_type: Optional[str] = None
@@ -215,6 +216,7 @@ class _Job:
             "job_id": self.job_id,
             "document_id": self.document_id,
             "owner_account_id": self.owner_account_id,
+            "space_id": self.space_id,
             "source": self.source,
             "file_name": self.file_name,
             "file_type": self.file_type,
@@ -268,9 +270,11 @@ class IngestJobManager:
         metadata: Optional[Dict[str, Any]] = None,
         *,
         owner_account_id: str = "",
+        space_id: str = "",
     ) -> Dict[str, Any]:
         return self._submit(
-            "text", text, None, doc_id, metadata, False, owner_account_id
+            "text", text, None, doc_id, metadata, False,
+            owner_account_id, space_id,
         )
 
     def submit_file(
@@ -282,6 +286,7 @@ class IngestJobManager:
         allow_low_quality: bool = False,
         *,
         owner_account_id: str = "",
+        space_id: str = "",
     ) -> Dict[str, Any]:
         """Queue an ingest job that starts from an upload source.
 
@@ -302,6 +307,7 @@ class IngestJobManager:
             metadata,
             allow_low_quality,
             owner_account_id,
+            space_id,
         )
 
     def _submit(
@@ -313,12 +319,17 @@ class IngestJobManager:
         metadata: Optional[Dict[str, Any]],
         allow_low_quality: bool,
         owner_account_id: str = "",
+        space_id: str = "",
     ) -> Dict[str, Any]:
         owner = str(owner_account_id or "").strip()
+        space = str(space_id or "").strip()
         job = _Job(
             job_id=uuid.uuid4().hex,
-            document_id=scoped_document_id(owner, doc_id or filename),
+            document_id=scoped_document_id(
+                owner, doc_id or filename, space or None
+            ),
             owner_account_id=owner,
+            space_id=space,
             source=source,
             file_name=filename,
             allow_low_quality=allow_low_quality,
@@ -343,6 +354,7 @@ class IngestJobManager:
             dict(metadata or {}),
             allow_low_quality,
             owner,
+            space,
             cancel_event,
             done_event,
         )
@@ -355,7 +367,9 @@ class IngestJobManager:
             job = self._jobs.get(job_id)
             if job is None:
                 return None
-            if scope is not None and not scope.covers(job.owner_account_id):
+            if scope is not None and not scope.covers(
+                job.owner_account_id, job.space_id
+            ):
                 return None
             return job.snapshot()
 
@@ -367,7 +381,9 @@ class IngestJobManager:
             job = self._jobs.get(job_id)
             if job is None:
                 return None
-            if scope is not None and not scope.may_write(job.owner_account_id):
+            if scope is not None and not scope.may_write(
+                job.owner_account_id, job.space_id
+            ):
                 return None
             if job.status in _TERMINAL:
                 return {
@@ -414,6 +430,7 @@ class IngestJobManager:
         metadata: Dict[str, Any],
         allow_low_quality: bool,
         owner_account_id: str,
+        space_id: str,
         cancel_event: threading.Event,
         done_event: threading.Event,
     ) -> None:
@@ -438,6 +455,7 @@ class IngestJobManager:
                 on_progress=on_progress,
                 cancel_event=cancel_event,
                 owner_account_id=owner_account_id,
+                space_id=space_id or None,
             )
         except IngestCancelled as exc:
             with self._lock:
@@ -502,6 +520,7 @@ class IngestJobManager:
         metadata: Dict[str, Any],
         allow_low_quality: bool,
         owner_account_id: str,
+        space_id: str,
         cancel_event: threading.Event,
         done_event: threading.Event,
     ) -> None:
@@ -514,6 +533,7 @@ class IngestJobManager:
                 metadata,
                 allow_low_quality,
                 owner_account_id,
+                space_id,
                 cancel_event,
             )
         finally:
@@ -528,6 +548,7 @@ class IngestJobManager:
         metadata: Dict[str, Any],
         allow_low_quality: bool,
         owner_account_id: str,
+        space_id: str,
         cancel_event: threading.Event,
     ) -> None:
         """Extract -> embed -> commit, with page-counted progress throughout."""
@@ -621,6 +642,7 @@ class IngestJobManager:
                 on_page_progress=on_page_progress,
                 cancel_event=cancel_event,
                 owner_account_id=owner_account_id,
+                space_id=space_id or None,
             )
         except IngestCancelled as exc:
             self._mark_cancelled(

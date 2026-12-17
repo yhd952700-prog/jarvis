@@ -6,16 +6,19 @@
       "jarvis_path": "src/integrations/rakazo/layout_ratios.py",
       "license": "Apache-2.0",
       "license_file": "src/integrations/rakazo/LICENSE.txt (verbatim upstream LICENSE)",
-      "modifications": "Design/contract port only: three-zone ratio rules re-implemented as pure Python presentation arithmetic; no workbench or Runtime wiring.",
+      "modifications": "Design/contract port only: three-zone ratio rules re-implemented as pure Python presentation arithmetic; wired into the backend read-only GET /v1/workbench/layout-config endpoint (flag default off); no employee/session state, no Runtime wiring, frontend untouched.",
       "notice_file": "src/integrations/rakazo/NOTICE.txt (verbatim upstream NOTICE)",
+      "port_type": "design/contract port (re-implemented for Jarvis; no upstream code copied)",
       "upstream_paths": [
         "apps/web/src/pages/Shell.tsx",
         "shell/chat/chat-column.tsx",
         "pages/shell/resizable-side-panel.tsx"
       ],
       "vendored_or_third_party": [],
-      "wired_into": null,
-      "wiring_status": "unwired"
+      "wired_into": [
+        "src/gateway/workbench.py"
+      ],
+      "wiring_status": "wired: GET /v1/workbench/layout-config read-only layout config/resolution in src/gateway/workbench.py (flag JARVIS_RAKAZO_LAYOUT_ENABLED default off; flag off returns enabled=false with null config/layout, current layout untouched; ui2-workbench frontend untouched)"
     },
     {
       "dependencies_introduced": [],
@@ -46,7 +49,8 @@
       "notice_file": "src/integrations/rakazo/NOTICE.txt (verbatim upstream NOTICE)",
       "port_type": "rewrite (semantics item-by-item; no TS text copied verbatim)",
       "upstream_paths": [
-        "packages/core/src/account/organization-domains.ts"
+        "packages/core/src/account/organization-domains.ts",
+        "packages/core/src/account/signup-policy.ts"
       ],
       "vendored_or_third_party": [],
       "wired_into": [

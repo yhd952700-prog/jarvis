@@ -29,7 +29,7 @@
 ; 安装树组装在 Windows 构建机完成）。不要再手改文件里的版本字串。
 
 !ifndef VERSION
-  !define VERSION "1.0.0"
+  !define VERSION "2.0.0"
 !endif
 
 !include "MUI2.nsh"
@@ -196,6 +196,12 @@ Section "Jarvis 程序文件" SecMain
   Abort
   IfFileExists "$INSTDIR\START-HERE.txt" +2 0
   MessageBox MB_ICONSTOP "安装不完整：缺少 START-HERE.txt。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
+  Abort
+  IfFileExists "$INSTDIR\ui2-workbench\index.html" +2 0
+  MessageBox MB_ICONSTOP "安装不完整：缺少 ui2-workbench/index.html。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
+  Abort
+  IfFileExists "$INSTDIR\ui2-workbench\adapter.js" +2 0
+  MessageBox MB_ICONSTOP "安装不完整：缺少 ui2-workbench/adapter.js。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
   Abort
   ; REQUIRED-FILES-CHECK-END
   ; 随包哈希清单必须在位（缺失 = 安装包不完整，哈希无从比对，显性失败）。

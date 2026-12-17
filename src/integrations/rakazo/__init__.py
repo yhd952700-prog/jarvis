@@ -4,7 +4,9 @@ First module: three-zone shell layout ratio resolver, design-ported
 from elie222/rakazo (Apache-2.0). No upstream code was checked out,
 copied, or executed; see THIRD_PARTY_NOTICES.md and SBOM-rakazo.json
 in this package. layout_ratios stays behind a default-OFF flag and
-is not wired into the workbench; email_typo and
+is wired into the backend read-only ``GET /v1/workbench/layout-config``
+endpoint (flag off returns enabled=false, current layout untouched;
+frontend untouched); email_typo and
 organization_domains default ON (explicit opt-out) and are wired
 into the company member-email / allowed-domain check endpoints
 via src/company_space/email_policy.py (advisory, fail-open).

@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 194 项，未登记 13 项（标 UNREGISTERED，不编造许可证）。
+> 共 196 项，未登记 13 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -52,6 +52,7 @@
 | h11 | 0.16.0 | MIT License | low |
 | h2 | 4.4.1 | MIT | low |
 | hpack | 4.2.0 | MIT | low |
+| http-ece | 1.2.3 | MIT | low |
 | httpcore | 1.0.9 | BSD-3-Clause | low |
 | httpcore2 | 2.16.0 | BSD-3-Clause | low |
 | httpx | 0.28.1 | BSD-3-Clause | low |
@@ -83,7 +84,6 @@
 | langchain-openai | 1.7.4 | MIT License | low |
 | langchain-protocol | 0.0.21 | MIT License | low |
 | langchain-text-splitters | 1.1.3 | MIT License | low |
-| langfuse | 5.2.0 | MIT | low |
 | langgraph | 1.2.21 | MIT | low |
 | langgraph-checkpoint | 4.3.1 | MIT | low |
 | langgraph-prebuilt | 1.1.1 | MIT | low |
@@ -129,6 +129,7 @@
 | proxy-tools | 0.1.0 | MIT License | low |
 | psutil | 7.2.2 | BSD-3-Clause | low |
 | py-key-value-aio | 0.4.6 | Apache-2.0 | low |
+| py-vapid | 1.9.6 | MPL-2.0 | review |
 | pyasn1 | 0.6.5 | BSD-2-Clause | low |
 | pyasn1-modules | 0.4.2 | BSD License | low |
 | pycparser | 3.12 | BSD-3-Clause | low |
@@ -156,6 +157,7 @@
 | python-multipart | 0.0.33 | Apache-2.0 | low |
 | pythonnet | 3.2.1 | MIT | low |
 | pytz | 2026.6 | MIT License | low |
+| pywebpush | 2.5.0 | MPL-2.0 | review |
 | pywebview | 6.2.1 | BSD License | low |
 | pywin32 | 312 | Python Software Foundation License | low |
 | pywin32-ctypes | 0.2.3 | BSD-3-Clause | low |

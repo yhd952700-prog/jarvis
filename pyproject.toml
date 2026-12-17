@@ -1,10 +1,10 @@
 [project]
 name = "jarvis-ai-os"
-version = "1.0.0"
+version = "2.0.0"
 description = "Jarvis · 贾维斯 - Y1 Implementation"
 readme = "README.md"
-# 专有软件（非开源）：条款见仓库根 LICENSE，与 SBOM 里的 license 名称 Proprietary 一致。
-license = { text = "Proprietary" }
+# 开源快照：MIT，条款见仓库根 LICENSE。
+license = { text = "MIT" }
 # 上界 <3.13 是**有意**的：3.13 尚未验证通过（本轮不扩解释器范围），
 # 下界 3.12 与 .python-version / Dockerfile / CI 矩阵单腿 3.12 一致
 # （B组第二轮统一：不再维护 3.11 腿）。注意：旧注释称“numpy 1.26.4 /
@@ -63,19 +63,28 @@ dependencies = [
     # `pip install -e .`，dev 依赖不会安装，否则 CI 收集测试时 ModuleNotFoundError。
     "hypothesis>=6.100",
     "pyyaml>=6.0.1",
+    # PyCasbin（Apache-2.0）：Space membership 影子双跑判定
+    # （src/company_space/casbin_shadow.py，RBAC with domains，
+    # domain=space_id；只对比记录、绝不改变现行放行/拒绝，开关
+    # JARVIS_CASBIN_SHADOW）。钉死 ==2.8.0 为影子一致率实测版本，
+    # 升级须重跑 tests/company_space/test_casbin_shadow.py 全矩阵。
+    "pycasbin==2.8.0",
     "mem0ai>=2.0.20",
     "langgraph>=0.2.0",
     "langchain>=0.3.0",
     "langchain-openai>=0.2.0",
     "langchain-community>=0.3.0",
-    "langfuse>=4.0.0",
+    # langfuse 已于 2026-12-17（P0-2）从依赖中移除：唯一引用方是未接线的
+    # 遗留包 src/adapters/observability/（自标 LEGACY/NOT WIRED，且用的是
+    # 已移除的旧 SDK API），该包已整包删除，src/ 内 langfuse 零 import。
+    # Langfuse 保留为 LLM 可观测候选（oss-registry.yaml 登记 used: no）：
+    # 部署形态（自有服务器常驻 vs 随包分发）未定前不重写适配、不预装依赖；
+    # 真接入时按当时 SDK 重写并注意 ee/ 企业目录红线（见 oss-registry）。
     # arize-phoenix 已于 0.4.6 从分发依赖中移除：它是 Elastic-2.0 许可证，
     # 打包合规门禁（packaging/third_party_notices.py）禁止随安装包分发；
     # 其传递依赖 arize-phoenix-evals（Elastic-2.0）与 ldap3（LGPL v3）同理。
-    # 代码侧已有优雅降级：src/adapters/observability/observability_adapter.py
-    # 用 try/except import，缺失时 PHOENIX_AVAILABLE=False，本机 .venv 本来就
-    # 没装它，后端 9,976 个用例照样全过。Phoenix 可观测后端如需恢复，须先解决
-    # 许可证问题（例如改走 Langfuse，后者已在依赖里）。
+    # 其唯一 guarded import 亦在上述遗留包内，随包删除后 src/ 内 phoenix
+    # 亦零 import。Phoenix 可观测后端如需恢复，须先解决许可证问题。
     # MCP SDK：src/adapters/mcp/mcp_adapter.py 顶层 `from mcp.types import ...`，
     # 因此它是硬依赖，不是可选依赖。此前未在此声明，只靠
     # arize-phoenix → fastmcp-slim[client,server] → mcp 这条**受 extras 控制**的
@@ -100,6 +109,12 @@ dependencies = [
     "fastmcp-slim[client,server]==4.0.3",
     "hvac>=2.0.0",
     "cryptography>=42.0.0",
+    # Web Push 加密/VAPID（2026-12-17 替换审计 16 类）：手写 RFC 8291/
+    # 8292 协议换成熟实现 pywebpush（MPL-2.0，文件级 copyleft，未修改
+    # 其源码；传递 py-vapid MPL-2.0 / http-ece MIT）。旧手写实现保留
+    # 一版，JARVIS_WEBPUSH_BACKEND=legacy 可回退。pywebpush 2.5 要求
+    # cryptography>=47（requirements 已锁 50.0.2，满足）。
+    "pywebpush>=2.5.0",
     # TOTP 设置二维码：segno 是纯 Python 库（BSD-3-Clause，合规可进包），
     # 无 Pillow 也能输出 SVG；缺失时惰性导入失败，前端退到手动输入密钥
     # （见 src/gateway/totp.py qr_svg_data_uri），绝不因此拦住设置。
@@ -140,6 +155,10 @@ dependencies = [
     # starlette：src/gateway/console_static.py 顶层 from starlette.staticfiles /
     #   exceptions。它是 fastapi 的传递依赖，但本仓直接用其符号，应显式声明。
     "starlette>=0.36.3",
+    # sse-starlette（BSD-3-Clause，oss-registry 已登记）：三处 SSE
+    # （chat/avatar/desktop）的帧/心跳/断连层，替代手搓帧
+    # （replace9）。此前仅为传递依赖，现为直接 import 须显式声明。
+    "sse-starlette>=3.4.0",
     # packaging：src/kernels/plugin/__init__.py 顶层 from packaging.version import
     #   Version/InvalidVersion（插件版本解析）。
     "packaging>=23.0",
@@ -263,14 +282,15 @@ tests = [
 # 实现都会伤到其它依赖，因此从客户端这一侧彻底去掉 protobuf 依赖。
 # scripts/verify_deployed_product_closure.py 的浏览器后端。**可选**，且不进运行期
 # 依赖：这个门禁跑在**宿主/CI runner** 上（它驱动浏览器去访问已部署的栈），
-# 进运行期依赖会把生产镜像和每个 CI job 的安装都拖垮。此前 playwright/selenium
-# 完全没出现在任何声明面 —— 门禁 :193 `from playwright.sync_api import ...`
+# 进运行期依赖会把生产镜像和每个 CI job 的安装都拖垮。此前 playwright
+# 完全没出现在任何声明面 —— 门禁 `from playwright.sync_api import ...`
 # 只能靠"碰巧装了"才跑得起来，属于依赖声明面缺失（见 UNVERIFIED #4-a）。
 # 装上后仍需一个浏览器二进制：playwright 自带 chromium（`playwright install
 # chromium`），或用 --browser-binary / $JARVIS_BROWSER_BINARY 指定系统 chromium。
+# Playwright 是唯一浏览器栈（替换审计 B 第 11 类）：原第二套浏览器驱动
+# 依赖已删除，desktop_control 与本门禁都只走 Playwright。
 deploy-closure = [
     "playwright>=1.44",
-    "selenium>=4.20",
 ]
 # scripts/ops/audit_console_readability.py 的 WebSocket 客户端（读审计控制台
 # 实时事件流）。**可选**：这条运维脚本把 websockets 当可选导入（缺了就打印
@@ -349,6 +369,25 @@ taskiq-redis = [
 # 不为一个试点拖慢生产安装。
 dbos = [
     "dbos>=3.4.0,<4.0",
+]
+# Pydantic AI pilot（**可选，默认关闭**）：类型化单 Agent 适配层试点
+# （src/ai/pydantic_ai_pilot.py，flag JARVIS_PYDANTIC_AI_PILOT_ENABLED
+# 默认关）。MIT（仓 LICENSE 实读，2026-12-17）；钉死 ==2.82.0 为实装
+# 实测版本（TestModel/FunctionModel 结构化输出+延迟审批闭环），上游
+# v2 小版本节奏快，升级须重跑 tests/test_pydantic_ai_pilot.py。
+# 不进运行期依赖：不为试点加重生产安装；不用 Logfire/Gateway。
+pydantic-ai = [
+    "pydantic-ai-slim==2.82.0",
+]
+# LangGraph 持久 checkpoint 实测（**可选，默认关闭**）：
+# src/ai/langgraph_checkpoint.py，flag JARVIS_LANGGRAPH_CHECKPOINT_ENABLED
+# 默认关。MIT（PyPI 元数据 + wheel LICENSE 实读，2026-12-17）；钉死
+# ==3.2.0 为子进程重启续跑实测版本，升级须重跑
+# tests/test_langgraph_checkpoint.py。传递依赖新增 meteorjson /
+# sqlite-vec（原生扩展，Windows 打包未验）——晋升生产前须先过打包
+# 复核，故不进运行期依赖。证据 docs/langgraph-checkpoint-20261217.md。
+langgraph-checkpoint = [
+    "langgraph-checkpoint-sqlite==3.2.0",
 ]
 # 0.4.6 F 组（语音 / OCR / 日历记账）：全部**可选 extra**，不进运行期依赖。
 # 基础包不拉模型、不拉重框架；缺了时各端点返回 503 + 安装提示，不编结果。

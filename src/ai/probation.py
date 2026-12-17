@@ -65,6 +65,7 @@ Bot 记录 dict（员工序列化 dict 或工作台 bots 行 dict 均可）、�
 
 from __future__ import annotations
 
+import copy
 import logging
 import time
 from typing import Any, Callable, Dict, Optional
@@ -393,13 +394,37 @@ class ProbationGate:
         approver: str,
         approved: bool,
         reason: str = "",
+        persist: Optional[Callable[[Dict[str, Any]], None]] = None,
     ) -> Dict[str, Any]:
         """机主对一条待审动作做决定：走审批流决策，并计达标数/触发放权。
 
         返回更新后的 ``probation_state`` 视图 + ``promoted_to``（若本次
         决策触发升级）。未知/已决的 approval_id 返回 ``ok=False``，
         不计数、不改状态（与审批流自身的诚实口径一致）。
+
+        F3：传 ``persist`` 时计数/放权与落盘同成同败——persist 抛错
+        则 record 内存态回滚到决定前快照、workflow 决定补偿回滚为
+        pending，异常上抛（503 语义由调用方翻译），整件可重试且
+        不双计、不丢计数。workflow 落盘失败（ApprovalPersistError）
+        同样在计数前上抛，record 不推进。
         """
+        snapshot = copy.deepcopy(record)
+        try:
+            return self._decide_inner(record, approval_id, approver, approved, reason, persist)
+        except Exception:
+            record.clear()
+            record.update(snapshot)
+            raise
+
+    def _decide_inner(
+        self,
+        record: Dict[str, Any],
+        approval_id: str,
+        approver: str,
+        approved: bool,
+        reason: str,
+        persist: Optional[Callable[[Dict[str, Any]], None]],
+    ) -> Dict[str, Any]:
         pending = record.setdefault("pending", {})
         entry = pending.get(approval_id)
         if not isinstance(entry, dict) or entry.get("status") != "pending":
@@ -459,6 +484,19 @@ class ProbationGate:
                 "reason": str(reason or ""),
             },
         )
+        if persist is not None:
+            try:
+                persist(record)
+            except Exception:
+                # 承载记录落盘失败：补偿回滚 workflow 决定，计数由
+                # 外层快照回滚；异常上抛，决定整体未生效。
+                try:
+                    self.workflow.rollback_decision(approval_id)
+                except Exception:  # noqa: BLE001 - 原异常优先，诚实上抛
+                    logger.exception(
+                        "probation decide rollback failed: %s", approval_id
+                    )
+                raise
         view = probation_state({"probation": record})
         view.update({"ok": True, "promoted_to": promoted_to, "approval_id": approval_id})
         return view

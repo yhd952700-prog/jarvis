@@ -71,6 +71,16 @@ Contract
 * **Deep links work.** Any other unknown ``GET``/``HEAD`` path serves
   ``index.html`` so client-side routes survive a page reload; a non-GET/HEAD
   request keeps its JSON 404.
+* **The default entry is the UI/UX 2.0 workbench.** ``/`` and unknown
+  non-API ``GET``/``HEAD`` paths resolve ui2 static files first, then the
+  legacy console bundle (its hashed ``/assets/*`` stay reachable), and an
+  unknown path falls back to the ui2 shell. The legacy console keeps its
+  own prefix: ``/console/*`` always serves the old bundle, and ``/ui2``
+  stays as the workbench alias (mounted separately). Setting
+  ``JARVIS_DEFAULT_ENTRY=console`` rolls the root entry back to the legacy
+  console exactly as before. If the preferred bundle is missing, the other
+  one serves instead and a warning is logged -- never a silent swap, and
+  no API route is removed or shadowed either way.
 """
 from __future__ import annotations
 
@@ -82,7 +92,7 @@ import threading
 from typing import Optional
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.staticfiles import StaticFiles
@@ -191,7 +201,7 @@ def _apply_cache_control(response, served_path: str):
 
 
 def is_installed(app: FastAPI) -> bool:
-    """True when ``app`` is serving a console bundle.
+    """True when ``app`` is serving a default-entry bundle (ui2 or console).
 
     The source of truth is ``app.state.console_fallback``, not
     ``app.exception_handlers``: the fallback is now reached through a chaining
@@ -303,8 +313,87 @@ def _warm_static_in_thread() -> threading.Thread:
     return thread
 
 
-def mount_console(app: FastAPI, dist: Optional[Path] = None) -> Optional[str]:
-    """Install the console fallback on ``app``. Returns the served path, or ``None``.
+#: UI/UX 2.0 工作台目录环境覆盖（安装版可指向打包内目录）。
+UI2_DIR_ENV = "JARVIS_UI2_DIR"
+
+#: 默认入口开关：``ui2``（默认，根路径直达 2.0 工作台）或 ``console``
+#: （回滚：根路径恢复旧驾驶舱，行为与切换前一致）。
+DEFAULT_ENTRY_ENV = "JARVIS_DEFAULT_ENTRY"
+
+
+def resolve_default_entry() -> str:
+    """返回默认入口 ``"ui2"`` 或 ``"console"``。
+
+    未设置或 ``ui2`` → 2.0 工作台；``console`` → 回滚旧驾驶舱。无法识别
+    的值不静默吞掉：记警告并按默认 ``ui2`` 处理，避免一个拼写错误把
+    入口悄悄切到谁都没预期的那一侧还无日志可查。
+    """
+    raw = (os.environ.get(DEFAULT_ENTRY_ENV) or "").strip().lower()
+    if raw in ("", "ui2"):
+        return "ui2"
+    if raw == "console":
+        return "console"
+    logger.warning(
+        "%s=%r 无法识别（只认 ui2 / console）——默认入口按 ui2 处理",
+        DEFAULT_ENTRY_ENV,
+        raw,
+    )
+    return "ui2"
+
+
+def resolve_ui2_dir(override: Optional[Path] = None) -> Optional[Path]:
+    """返回可用的 ui2 工作台目录，无可用目录时 ``None``（不记日志）。
+
+    顺序：显式 ``override`` 参数 → ``JARVIS_UI2_DIR`` 环境变量 → 仓库根
+    ``ui2-workbench/``。与 :func:`resolve_console_dist` 同规矩：显式配置
+    指向坏目录时拒绝并返回 ``None``，绝不悄悄改用别处。是否记日志由
+    调用方决定（``/ui2`` 挂载与默认入口回落各记各的，不重复刷屏）。
+    """
+    if override is not None:
+        candidate = Path(override)
+    else:
+        configured = (os.environ.get(UI2_DIR_ENV) or "").strip()
+        candidate = (
+            Path(configured).expanduser()
+            if configured
+            else Path(__file__).resolve().parents[2] / "ui2-workbench"
+        )
+    return candidate if (candidate / "index.html").is_file() else None
+
+
+class _Ui2StaticFiles(StaticFiles):
+    """ui2 静态服务：PWA 外壳文件不可强缓存，SW 作用域放行 ``/ui2/``。
+
+    ``/ui2`` 挂载与根默认入口回落共用同一套头，保证两个入口拿到的
+    ``sw.js`` / manifest / 外壳缓存策略一致。
+    """
+
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        name = str(path or "").rsplit("/", 1)[-1]
+        if name in ("sw.js", "manifest.webmanifest", "index.html", ""):
+            response.headers["Cache-Control"] = "no-cache, must-revalidate"
+        if name == "sw.js":
+            response.headers["Service-Worker-Allowed"] = "/ui2/"
+        return response
+
+
+def _register_manifest_mime() -> None:
+    """manifest 须 ``application/manifest+json``，否则浏览器直接忽略。"""
+    import mimetypes
+
+    mimetypes.add_type("application/manifest+json", ".webmanifest")
+
+
+def mount_console(
+    app: FastAPI,
+    dist: Optional[Path] = None,
+    ui2_dir: Optional[Path] = None,
+) -> Optional[str]:
+    """Install the default-entry fallback on ``app``.
+
+    Returns the directory serving the root entry, or ``None`` when neither
+    bundle exists (API-only, with the Chinese hint on navigation).
 
     Self-sufficient by design: the fallback is registered on ``app`` here, and it
     chains to whatever ``StarletteHTTPException`` handler was already present
@@ -315,25 +404,166 @@ def mount_console(app: FastAPI, dist: Optional[Path] = None) -> Optional[str]:
 
     Unlike a catch-all route this needs no ordering guarantee, so it is safe to
     call before other routers are added.
+
+    Default entry (see module contract): ui2 first, legacy console assets
+    second, unknown paths to the ui2 shell; ``/console/*`` always the legacy
+    bundle; ``JARVIS_DEFAULT_ENTRY=console`` rolls the root back to the
+    legacy console only. A missing preferred bundle falls back to the other
+    one with a warning -- the swap is logged, never silent.
     """
-    resolved = dist if dist is not None else resolve_console_dist()
-    static = StaticFiles(directory=str(resolved), html=True) if resolved is not None else None
-    if resolved is None:
+    entry = resolve_default_entry()
+    if dist is not None:
+        # 显式 dist 同样校验：指向不存在/无入口页的目录时拒绝并走回落，
+        # 而不是让 StaticFiles 构造期抛错拖垮启动。
+        resolved = dist if _has_entry_page(dist) else None
+        if resolved is None:
+            logger.warning(
+                "显式 console 目录 %s 不可用（不存在或无 index.html）——"
+                "按旧 console 缺失处理",
+                dist,
+            )
+    else:
+        resolved = resolve_console_dist()
+    console_static = (
+        StaticFiles(directory=str(resolved), html=True)
+        if resolved is not None
+        else None
+    )
+    # ui2 只在默认入口需要它时解析：回滚模式（console）下根路径行为与
+    # 切换前逐字一致，ui2 资产不进根回落（/ui2 别名由 mount_ui2_workbench
+    # 独立挂载，不受影响）；仅当旧 console 本体缺失时才拿 ui2 兜底，
+    # 保证「回滚开关 + 旧包没打」时仍有界面而不是中文 404。
+    ui2_resolved = resolve_ui2_dir(ui2_dir)
+    ui2_static = (
+        _Ui2StaticFiles(directory=str(ui2_resolved), html=True)
+        if ui2_resolved is not None
+        else None
+    )
+    if entry == "ui2" and ui2_static is None and console_static is not None:
         logger.warning(
-            "未找到控制台构建产物（已检查 %s）——网关仅提供 API；浏览器访问非 "
-            "API 路径会收到中文提示。构建方式：执行 node console-src/scripts/stage.mjs "
-            "构建，或用 %s 指向含 index.html 的目录后重启",
+            "默认入口为 ui2 但未找到 UI/UX 2.0 工作台（已检查 %s）——"
+            "诚实回落旧 console 服务根路径；可用 %s 指向含 index.html "
+            "的目录后重启",
+            ui2_dir
+            or os.environ.get(UI2_DIR_ENV)
+            or Path(__file__).resolve().parents[2] / "ui2-workbench",
+            UI2_DIR_ENV,
+        )
+    if entry == "console" and console_static is None and ui2_static is not None:
+        logger.warning(
+            "默认入口已回滚为 console 但未找到旧 console 构建产物（已检查 "
+            "%s）——回落 ui2 工作台服务根路径；构建方式：执行 node "
+            "console-src/scripts/stage.mjs，或用 %s 指向含 index.html "
+            "的目录后重启",
             os.environ.get(CONSOLE_DIST_ENV) or DEFAULT_CONSOLE_DIST,
             CONSOLE_DIST_ENV,
         )
+    if console_static is None and ui2_static is None:
+        logger.warning(
+            "未找到控制台构建产物（已检查 %s）且未找到 ui2 工作台——网关仅"
+            "提供 API；浏览器访问非 API 路径会收到中文提示。构建方式：执行 "
+            "node console-src/scripts/stage.mjs 构建，或用 %s / %s 指向含 "
+            "index.html 的目录后重启",
+            os.environ.get(CONSOLE_DIST_ENV) or DEFAULT_CONSOLE_DIST,
+            CONSOLE_DIST_ENV,
+            UI2_DIR_ENV,
+        )
+    _register_manifest_mime()
+
+    # 根/未知路径的候选顺序。回滚模式只认旧 console（本体缺失时才 ui2
+    # 兜底，见上）；ui2 模式 ui2 优先、旧 console 资产其次，外壳取
+    # 第一个可用候选。
+    if entry == "ui2":
+        root_candidates = [
+            ("ui2", ui2_static, ui2_resolved),
+            ("console", console_static, resolved),
+        ]
+    elif console_static is not None:
+        root_candidates = [("console", console_static, resolved)]
+    else:
+        root_candidates = [("ui2", ui2_static, ui2_resolved)]
+    root_candidates = [c for c in root_candidates if c[1] is not None]
+    root_dir = root_candidates[0][2] if root_candidates else None
+
+    def _not_built():
+        """两套界面都缺失（或显式 /console/ 而旧包缺失）时的中文 404。"""
+        return JSONResponse(
+            status_code=404,
+            content={
+                "detail": {
+                    "code": "CONSOLE_NOT_BUILT",
+                    "message": (
+                        "控制台构建产物不存在：请执行 node console-src/scripts/stage.mjs "
+                        "构建（或用 JARVIS_CONSOLE_DIST / JARVIS_UI2_DIR 指向含 "
+                        "index.html 的目录）后重启网关。"
+                    ),
+                }
+            },
+        )
+
+    def _asset_missing(path: str, method: str):
+        """缺失静态资源真 404：绝不用外壳顶上（白屏而日志全绿的故障 6）。"""
+        logger.warning(
+            'evt=console.asset.missing path=%s method=%s action="缺少'
+            '构建产物：执行 node console-src/scripts/stage.mjs 构建后'
+            '重新部署（或检查 JARVIS_CONSOLE_DIST / JARVIS_UI2_DIR）"',
+            path,
+            method,
+        )
+        return JSONResponse(
+            status_code=404,
+            content={
+                "detail": {
+                    "code": "CONSOLE_ASSET_NOT_FOUND",
+                    "message": f"静态资源不存在：{path}",
+                }
+            },
+        )
+
+    def _serve_ui2_shell(request: Request):
+        """根入口的 ui2 外壳：注入 ``<base href="/">`` 后返回。
+
+        ui2 外壳用相对引用（``adapter.js``、``rig/rig-engine.js``、
+        ``rig/assets/...``），在 ``/ui2/`` 下靠挂载前缀解析；搬到根
+        入口后，单段未知路径（如 ``/approvals``）相对解析仍落根，
+        但深层未知路径（``/a/b``）会解析到 ``/a/adapter.js`` 而断。
+        服务端注入 base 把相对引用钉回根，不改 ``index.html`` 本体
+        （``/ui2`` 别名与单文件版不受影响）。外壳一律 ``no-store``：
+        升级后必须拿到新外壳，旧外壳会引用旧资产清单。
+        """
+        html = (ui2_resolved / "index.html").read_text(encoding="utf-8")
+        if "<base " not in html:
+            html = re.sub(
+                r"(<head[^>]*>)",
+                r'\1<base href="/">',
+                html,
+                count=1,
+                flags=re.IGNORECASE,
+            )
+        _mark_first_screen(request)
+        return HTMLResponse(
+            content=html, headers={"Cache-Control": "no-store"}
+        )
+
+    async def _try_serve(static, rel: str, request: Request, cache_path: str):
+        """从一个候选目录服务 ``rel``；缺失返回 ``None`` 交给下一候选。"""
+        try:
+            response = await static.get_response(rel, request.scope)
+        except StarletteHTTPException as inner:
+            if inner.status_code != 404:
+                raise
+            return None
+        _mark_first_screen(request)
+        return _apply_cache_control(response, cache_path)
 
     async def console_fallback(request: Request, exc: StarletteHTTPException):
         """仅接管"浏览器导航的 404"；其余返回 ``None`` 交给下一个处理器。
 
         没有构建产物时返回一条明确的**中文** 404（``CONSOLE_NOT_BUILT`` 与构建
-        命令），而不是让浏览器只看到一句 ``Not Found``。有产物时先按静态文件
-        解析，再回落到入口 HTML；缺失的静态资源仍返回真 404，绝不用 ``index.html``
-        顶上（否则浏览器把 HTML 当 JS 解析，白屏而访问日志仍是 200）。
+        命令），而不是让浏览器只看到一句 ``Not Found``。有产物时按默认入口
+        候选顺序解析静态文件（ui2 优先、旧 console 资产其次；``/console/*``
+        恒为旧包），未知路径回落默认入口外壳；缺失的静态资源仍返回真 404，
+        绝不用外壳顶上（否则浏览器把 HTML 当 JS 解析，白屏而日志仍是 200）。
         """
         path = str(request.scope.get("path") or "")
         method = str(request.scope.get("method") or "").upper()
@@ -358,55 +588,46 @@ def mount_console(app: FastAPI, dist: Optional[Path] = None) -> Optional[str]:
                     }
                 },
             )
-        if static is None:
-            return JSONResponse(
-                status_code=404,
-                content={
-                    "detail": {
-                        "code": "CONSOLE_NOT_BUILT",
-                        "message": (
-                            "控制台构建产物不存在：请执行 node console-src/scripts/stage.mjs "
-                            "构建（或用 JARVIS_CONSOLE_DIST 指向含 "
-                            "index.html 的目录）后重启网关。"
-                        ),
-                    }
-                },
-            )
-        try:
-            response = await static.get_response(path.lstrip("/"), request.scope)
-            _mark_first_screen(request)
-            return _apply_cache_control(response, path)
-        except StarletteHTTPException as inner:
-            if inner.status_code != 404:
-                raise
-            # A missing static asset is NOT a client-side route. Returning the
-            # shell here is what turned "build output incomplete" into a白屏
-            # that looked like a healthy 200 in every access log.
+        rel = path.lstrip("/")
+        # /console/* 永远是旧驾驶舱（默认入口切 ui2 后它的保留前缀）。
+        # 显式点名旧包而旧包缺失时诚实 404 提示，不拿 ui2 外壳冒充。
+        if rel == "console" or rel.startswith("console/"):
+            if console_static is None:
+                return _not_built()
+            sub = rel[len("console"):].lstrip("/") or "index.html"
+            served = await _try_serve(console_static, sub, request, sub)
+            if served is not None:
+                return served
             if _looks_like_asset(path):
-                logger.warning(
-                    'evt=console.asset.missing path=%s method=%s action="缺少'
-                    '构建产物：执行 node console-src/scripts/stage.mjs 构建后'
-                    '重新部署（或检查 JARVIS_CONSOLE_DIST）"',
-                    path,
-                    method,
-                )
-                return JSONResponse(
-                    status_code=404,
-                    content={
-                        "detail": {
-                            "code": "CONSOLE_ASSET_NOT_FOUND",
-                            "message": f"静态资源不存在：{path}",
-                        }
-                    },
-                )
-            # Client-side route (e.g. /approvals): hand over the shell and let
-            # the router resolve it. 入口 HTML 一律 no-store，保证升级后拿到
-            # 的是新的哈希引用清单。
-            _mark_first_screen(request)
-            return _apply_cache_control(
-                await static.get_response("index.html", request.scope),
-                "index.html",
+                return _asset_missing(path, method)
+            # 旧 console 的客户端路由（hash 路由为主，深链兜底同根入口）。
+            return await _try_serve(
+                console_static, "index.html", request, "index.html"
             )
+        if not root_candidates:
+            return _not_built()
+        # 根外壳本身：ui2 模式注入 base 后返回（见 _serve_ui2_shell）；
+        # 回滚模式走旧 console 静态文件，与切换前一致。
+        if rel in ("", "index.html") and root_candidates[0][0] == "ui2":
+            return _serve_ui2_shell(request)
+        # 先 ui2 静态、再旧 console 资产（回滚模式只有旧 console 一家）。
+        for _name, static, _dir in root_candidates:
+            served = await _try_serve(static, rel, request, path)
+            if served is not None:
+                return served
+        # A missing static asset is NOT a client-side route. Returning the
+        # shell here is what turned "build output incomplete" into a白屏
+        # that looked like a healthy 200 in every access log.
+        if _looks_like_asset(path):
+            return _asset_missing(path, method)
+        # Client-side route (e.g. /approvals): hand over the default-entry
+        # shell and let the router resolve it. 入口 HTML 一律 no-store，
+        # 保证升级后拿到的是新的资产引用清单。
+        if root_candidates[0][0] == "ui2":
+            return _serve_ui2_shell(request)
+        return await _try_serve(
+            root_candidates[0][1], "index.html", request, "index.html"
+        )
 
     # 链住原有处理器：真实网关这里是 main.py 的结构化／脱敏处理器，裸 FastAPI
     # 这里是框架默认处理器。只“问一句”而不替换，脱敏与 JSON 形状因此完全不变。
@@ -428,15 +649,24 @@ def mount_console(app: FastAPI, dist: Optional[Path] = None) -> Optional[str]:
 
     app.add_exception_handler(StarletteHTTPException, console_http_error_handler)
 
-    if resolved is not None:
+    if root_candidates:
         app.state.console_fallback = console_fallback
         app.state.console_static_warm_thread = _warm_static_in_thread()
-        logger.info("console fallback installed from %s", resolved)
-    return str(resolved) if resolved is not None else None
-
-
-#: UI/UX 2.0 工作台目录环境覆盖（安装版可指向打包内目录）。
-UI2_DIR_ENV = "JARVIS_UI2_DIR"
+        # 诊断面：实际生效的默认入口与两套目录（回落时与配置意图不同，
+        # 排障时以这里为准，不靠猜环境变量）。
+        app.state.default_entry = root_candidates[0][0]
+        app.state.console_dist = str(resolved) if resolved is not None else None
+        app.state.ui2_dir = (
+            str(ui2_resolved) if ui2_resolved is not None else None
+        )
+        logger.info(
+            "default entry %s installed (root from %s, legacy console at "
+            "/console/ from %s)",
+            root_candidates[0][0],
+            root_dir,
+            resolved,
+        )
+    return str(root_dir) if root_dir is not None else None
 
 
 def mount_ui2_workbench(app: FastAPI) -> Optional[str]:
@@ -446,38 +676,20 @@ def mount_ui2_workbench(app: FastAPI) -> Optional[str]:
     Host 端口一致，工作台跨端口静态托管必然 403
     LOCAL_SESSION_LOCAL_ONLY——工作台必须与网关同源。挂载只占
     ``/ui2`` 前缀，不遮蔽任何 API 路由；目录不存在时跳过（API-only
-    部署行为不变），只记日志不拖垮启动。
+    部署行为不变），只记日志不拖垮启动。默认入口切 ui2 后 ``/ui2``
+    仍是同一工作台的别名，行为不变。
     """
-    override = (os.environ.get(UI2_DIR_ENV) or "").strip()
-    candidate = (
-        Path(override)
-        if override
-        else Path(__file__).resolve().parents[2] / "ui2-workbench"
-    )
-    if not (candidate / "index.html").is_file():
+    candidate = resolve_ui2_dir()
+    if candidate is None:
         logger.warning(
             "未找到 UI/UX 2.0 工作台（已检查 %s）——/ui2 不挂载；"
             "可用 %s 指向含 index.html 的目录后重启",
-            candidate,
+            os.environ.get(UI2_DIR_ENV)
+            or Path(__file__).resolve().parents[2] / "ui2-workbench",
             UI2_DIR_ENV,
         )
         return None
-    # PWA：manifest 须 application/manifest+json；sw.js / manifest /
-    # index 不可强缓存（SW 更新检查与外壳版本靠它），其余静态短缓存。
-    import mimetypes
-
-    mimetypes.add_type("application/manifest+json", ".webmanifest")
-
-    class _Ui2StaticFiles(StaticFiles):
-        async def get_response(self, path, scope):
-            response = await super().get_response(path, scope)
-            name = str(path or "").rsplit("/", 1)[-1]
-            if name in ("sw.js", "manifest.webmanifest", "index.html", ""):
-                response.headers["Cache-Control"] = "no-cache, must-revalidate"
-            if name == "sw.js":
-                response.headers["Service-Worker-Allowed"] = "/ui2/"
-            return response
-
+    _register_manifest_mime()
     app.mount(
         "/ui2",
         _Ui2StaticFiles(directory=str(candidate), html=True),

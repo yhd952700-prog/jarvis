@@ -302,8 +302,10 @@ CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 14 个移植模块
   允许域名校验端点（经 src/company_space/email_policy.py，
   JARVIS_RAKAZO_EMAIL_TYPO_ENABLED /
   JARVIS_RAKAZO_ORGANIZATION_DOMAINS_ENABLED 默认开、显式可关，
-  advisory、fail-open）；layout_ratios 未接线
-  （JARVIS_RAKAZO_LAYOUT_ENABLED，默认关）。
+  advisory、fail-open）；layout_ratios 已接后端只读布局配置端点
+  GET /v1/workbench/layout-config（JARVIS_RAKAZO_LAYOUT_ENABLED，
+  默认关；关时回 enabled=false 且 config/layout 为 null，现行布局
+  不变，前端未改）。
 - 完整登记：src/integrations/rakazo/THIRD_PARTY_NOTICES.md、
   src/integrations/rakazo/SBOM-rakazo.json。
 

@@ -1,4 +1,6 @@
-"""Retriever for the RAG pipeline.
+"""Retriever for the RAG pipeline.（Legacy Adapter，只读；新检索走
+KnowledgeDocumentService.search，见 authority.py。归属过滤
+fail-closed：默认只看 global_legacy，显式传 owners/space_id 放宽。）
 
 Responsible for:
 - Query embedding generation via the Phase 2.1 provider registry
@@ -8,7 +10,7 @@ Responsible for:
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Iterable, List, Optional
 
 from .embedding import EmbeddingPipeline
 from .vector_store import VectorStore
@@ -41,7 +43,51 @@ class Retriever:
             self.embedding_pipeline = EmbeddingPipeline(provider_key=self.provider_name)
         return self.embedding_pipeline
 
-    def retrieve(self, query: str) -> Dict[str, Any]:
+    def _filter_kwargs(self, owners, space_id) -> Dict[str, Any]:
+        if owners is None and space_id is None:
+            return {"owners": (), "include_unowned": True, "space_id": ""}
+        return {"owners": owners, "include_unowned": True, "space_id": space_id}
+
+    def _search(self, query_embedding, top_k, owners, space_id):
+        """带归属过滤检索；旧 store 不认过滤参数时后过滤兜底。
+
+        后过滤与 store 内过滤同口径（``_owner_visible``），fail-closed
+        不因 store 老旧而放宽。
+        """
+        kwargs = self._filter_kwargs(owners, space_id)
+        try:
+            return self.vector_store.search(
+                query_embedding,
+                top_k=top_k,
+                threshold=self.similarity_threshold,
+                **kwargs,
+            )
+        except TypeError:
+            from .vector_store import _owner_visible
+
+            results = self.vector_store.search(
+                query_embedding,
+                top_k=max(top_k, 40),
+                threshold=self.similarity_threshold,
+            )
+            return [
+                hit
+                for hit in results
+                if _owner_visible(
+                    hit[2],
+                    kwargs["owners"],
+                    kwargs["include_unowned"],
+                    kwargs["space_id"],
+                )
+            ][:top_k]
+
+    def retrieve(
+        self,
+        query: str,
+        *,
+        owners: Optional[Iterable[str]] = None,
+        space_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
         """Retrieve relevant context chunks for a query.
 
         Args:
@@ -57,10 +103,8 @@ class Retriever:
         query_embedding = self.embedding_pipeline.embed(query)
 
         # Step 2: Search the vector store
-        search_results = self.vector_store.search(
-            query_embedding,
-            top_k=self.top_k,
-            threshold=self.similarity_threshold,
+        search_results = self._search(
+            query_embedding, self.top_k, owners, space_id
         )
 
         # Step 3: Extract sources and build context
@@ -90,17 +134,19 @@ class Retriever:
         }
 
     def retrieve_with_scores(
-        self, query: str
+        self,
+        query: str,
+        *,
+        owners: Optional[Iterable[str]] = None,
+        space_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Retrieve with detailed similarity scores included.
 
         Returns additional score information for each source.
         """
         query_embedding = self.embedding_pipeline.embed(query)
-        search_results = self.vector_store.search(
-            query_embedding,
-            top_k=self.top_k,
-            threshold=self.similarity_threshold,
+        search_results = self._search(
+            query_embedding, self.top_k, owners, space_id
         )
 
         sources_with_scores = []
@@ -125,7 +171,14 @@ class Retriever:
             },
         }
 
-    async def search(self, query: str, limit: Optional[int] = None) -> List[Dict[str, Any]]:
+    async def search(
+        self,
+        query: str,
+        limit: Optional[int] = None,
+        *,
+        owners: Optional[Iterable[str]] = None,
+        space_id: Optional[str] = None,
+    ) -> List[Dict[str, Any]]:
         """Async vector search returning a list of hit dicts.
 
         Each hit has ``chunk_id``, ``document_id``, ``score``, ``content`` and
@@ -133,10 +186,8 @@ class Retriever:
         """
         top_k = limit or self.top_k
         query_embedding = self._ensure_pipeline().embed(query)
-        search_results = self.vector_store.search(
-            query_embedding,
-            top_k=top_k,
-            threshold=self.similarity_threshold,
+        search_results = self._search(
+            query_embedding, top_k, owners, space_id
         )
         hits: List[Dict[str, Any]] = []
         for doc_id, similarity, metadata in search_results:

@@ -146,16 +146,16 @@ components:
     category: observability
     # 2026-11-12（0.4.6）已从分发依赖中移除：Elastic-2.0 禁止随包分发。
     # 本条目保留为合规记录（不是现役依赖）：两锁里已零命中，payload 里也没有。
-    # src/ 里只剩 src/adapters/observability/observability_adapter.py 的
-    # try/except 保护性 import，缺失时 PHOENIX_AVAILABLE=False 优雅降级。
-    used: "guarded"
+    # 其唯一 try/except 保护性 import 在遗留包 src/adapters/observability/
+    # 内，该包已于 2026-12-17（P0-2）整包删除，src/ 内 phoenix 零 import。
+    used: "no"
     risk: high
     acknowledged: >-
       Elastic License 2.0 属 source-available，非 OSI 开源：禁止将 Phoenix
       作为托管服务提供给第三方，禁止规避其付费功能。0.4.6 起本项目不再分发
-      Phoenix（不在任何依赖声明与锁文件里），仅保留保护性 import 的降级路径；
-      若未来要恢复可观测后端，须先解决许可证问题（例如改走已在依赖里的
-      MIT Langfuse），不得直接把本条目改回现役依赖。
+      Phoenix（不在任何依赖声明与锁文件里），2026-12-17 起代码侧亦无任何
+      import；若未来要恢复可观测后端，须先解决许可证问题（候选见下方
+      Langfuse 条目，同为未接入），不得直接把本条目改回现役依赖。
     action: 已移除（0.4.6）：不随包分发、不进锁；恢复须先解决许可证问题
 
   # ---------------- 工具接入 ----------------
@@ -221,9 +221,12 @@ components:
       队列与周期投递，不存在第二套调度器。
 
   # ---------------- LLM / Agent ----------------
-  # ⚠️ 2026-09-13 更正：以下三项原记为 `used: no`（「声明了但 src/ 零引用」）属**误判** ——
-  #    初版扫描只认顶层 import，漏掉了 try/except ImportError 保护块内的受保护导入。
-  #    已改为 `used: guarded`，并在 action 里写明真实引用位置。
+  # ⚠️ 2026-09-13 更正：以下 mem0ai / langgraph 原记为 `used: no`（「声明了但
+  #    src/ 零引用」）属**误判** —— 初版扫描只认顶层 import，漏掉了
+  #    try/except ImportError 保护块内的受保护导入。已改为 `used: guarded`，
+  #    并在 action 里写明真实引用位置。（同批 langfuse 的 guarded import 在
+  #    遗留包 src/adapters/observability/ 内，该包与 langfuse 依赖已于
+  #    2026-12-17 P0-2 删除，langfuse 条目改回 used: no 候选登记，见下。）
   - name: mem0ai
     import_name: mem0
     license: Apache-2.0
@@ -241,6 +244,26 @@ components:
     action: 受保护导入于 src/ai/langgraph_workflow.py（带 LANGGRAPH_AVAILABLE 标志）。
       该模块已裁决为「已评估未采纳」（模块常量 ENGINE_AUTHORITY=experimental），
       SSOT 权威是手写 DAG src/ai/goal_task_graph.py，详见 Jarvis-O/packages/MAPPING.md。
+      2026-12-17 分片2决策：分阶段采用子集（shadow 先行），
+      src/ai/langgraph_shadow.py flag 默认关真执行 interrupt/checkpoint
+      对比；不晋升权威、不接生产，晋升/移除门见
+      docs/langgraph-decision-20261217.md。实测旧模块因缺
+      langgraph-checkpoint-sqlite 包 LANGGRAPH_AVAILABLE=False。
+  - name: langgraph-checkpoint-sqlite
+    import_name: langgraph.checkpoint.sqlite
+    license: MIT
+    category: agent
+    used: "guarded"
+    risk: low
+    action: 可选 extra [langgraph-checkpoint] 钉 ==3.2.0，不进运行期
+      依赖。受保护导入于 src/ai/langgraph_checkpoint.py（flag
+      JARVIS_LANGGRAPH_CHECKPOINT_ENABLED 默认关，未装抛
+      CheckpointUnavailableError 不降级）。2026-12-17 分片4子进程
+      重启续跑实测通过（interrupt 跨重启、状态不丢不重、拒绝零
+      执行）；上游 setup 切 WAL 已硬化回 DELETE（no-mmap 章程），
+      invoke 强制 durability=sync。传递依赖 meteorjson/sqlite-vec
+      （原生扩展）Windows 打包未验，晋升生产前先过打包复核。
+      证据 docs/langgraph-checkpoint-20261217.md。
   - name: langchain
     import_name: langchain
     license: MIT
@@ -253,10 +276,23 @@ components:
     import_name: langfuse
     license: MIT
     category: observability
-    used: "guarded"
-    risk: low
-    action: 受保护导入于 src/adapters/observability/observability_adapter.py。
-      建议用它替代 Elastic-2.0 的 Phoenix（后者仍在承担许可证约束）。
+    # 候选未接入（2026-12-17 P0-2）：唯一引用方是未接线的遗留包
+    # src/adapters/observability/（旧 SDK API），已整包删除；langfuse
+    # 依赖同步从 pyproject / requirements.txt / uv.lock 移除，src/ 零
+    # import。本条目保留为候选登记（不是现役依赖），勿仅凭登记宣布已接线。
+    used: "no"
+    risk: review
+    acknowledged: >-
+      Langfuse 核心为 MIT，但服务端仓库 ee/、web/src/ee/、worker/src/ee/、
+      packages/shared/src/server/ee/ 为企业许可证：不得随包分发、无商业
+      协议时不得使用（SSO/SCIM、审计日志、数据保留、ingestion masking、
+      加密、计量导出等在 EE 内）。自托管须只跑 MIT 核心，所需功能逐项
+      对照 ee 清单；Python SDK 本体 MIT 不等于服务端全功能可用。
+    action: >-
+      LLM 可观测候选（trace/评估/数据集/prompt/成本），与 Opik 同池。
+      部署形态（自有服务器常驻 vs 随安装包分发）未定前不接入、不预装
+      依赖、不重写适配；定形态后按当时 SDK（OTel 式 observation API）
+      新写 exporter 并做 ee/ 功能逐项核查，再改 used 与依赖声明。
 
   # ---------------- 存储 / 缓存 ----------------
   - name: redis
@@ -329,6 +365,51 @@ components:
     used: "yes"
     risk: low
     action: 保持，并纳入定期 CVE 扫描
+  - name: pywebpush
+    import_name: pywebpush
+    license: MPL-2.0
+    category: security
+    used: "yes"
+    risk: review
+    acknowledged: >-
+      MPL-2.0 文件级 copyleft。仅以未修改的 PyPI 轮子使用（WebPusher
+      加密），不修改其源码，不触发 MPL 源码公开义务。2026-12-17 替换
+      审计 16 类引入，替代手写 RFC 8291 加密；单维护者风险以
+      JARVIS_WEBPUSH_BACKEND=legacy 回退旧实现一版对冲。
+    action: 保持；src/tasks/webpush.py 函数级导入，随包版本 2.5.0。
+  - name: py-vapid
+    import_name: py_vapid
+    license: MPL-2.0
+    category: security
+    used: "yes"
+    risk: review
+    acknowledged: >-
+      MPL-2.0 文件级 copyleft。仅以未修改的 PyPI 轮子使用（Vapid02
+      RFC 8292 签名），不修改其源码。pywebpush 的依赖，同时被
+      src/tasks/webpush.py 直接导入。
+    action: 保持；随包版本 1.9.6。
+  - name: http-ece
+    import_name: http_ece
+    license: MIT
+    category: security
+    used: "yes"
+    risk: low
+    action: 保持；pywebpush 的加密底座，src/tasks/webpush.py 解密面直接导入，随包版本 1.2.3。
+  - name: pycasbin
+    import_name: casbin
+    license: Apache-2.0
+    category: security
+    used: "yes"
+    risk: low
+    acknowledged: >-
+      Apache Casbin 的 Python 实现（apache/casbin-pycasbin），
+      2026-12-17 P0 影子双跑引入：RBAC with domains
+      （domain=space_id）复算 space_memberships 判定，只对比记录
+      差异、绝不改变现行放行/拒绝（开关 JARVIS_CASBIN_SHADOW，
+      默认开）。policy 由 space_memberships 派生，不另存权威关系；
+      matcher 只用内置模型，不开放用户自定义。传递依赖
+      simpleeval（MIT）、wcmatch、bracex 随 requirements 锁定。
+    action: 保持；src/company_space/casbin_shadow.py 惰性导入，随包版本 2.8.0（pyproject 钉死）。
 
   # ---------------- 序列化 / 性能 ----------------
   - name: orjson
@@ -920,9 +1001,9 @@ components:
     import_name: sse_starlette
     license: "BSD-3-Clause"
     category: api
-    used: "no"
+    used: "yes"
     risk: low
-    action: "随包传递依赖（实测 3.4.11）；src/ 无直接 import。"
+    action: "SSE 帧/心跳/断连层（replace9）：chat/avatar/desktop 三处 EventSourceResponse 直接 import；requirements 锁定 3.7.0。"
   - name: taskiq-dependencies
     import_name: taskiq_dependencies
     license: "MIT"
@@ -1646,12 +1727,15 @@ components:
     action: 保持；0.4.6 随包版本 3.3.0，传递依赖。
 
   - name: pydantic-ai-slim
-    import_name: pydantic_ai_slim
+    import_name: pydantic_ai
     license: MIT
-    category: runtime-transitive
-    used: "no"
+    category: agent
+    used: "guarded"
     risk: low
-    action: 保持；0.4.6 随包版本 2.40.0，传递依赖。
+    action: 2026-12-17 分片2试点：可选 extra [pydantic-ai] 钉 ==2.82.0，
+      受保护导入于 src/ai/pydantic_ai_pilot.py（flag 默认关，未装抛
+      PilotUnavailableError）。不用 Logfire/Gateway；晋升运行期依赖须
+      过 docs/langgraph-decision-20261217.md 的 Pydantic AI 门。
 
   - name: pydantic-graph
     import_name: pydantic_graph

@@ -63,7 +63,7 @@ D:\JarvisData\                用户数据（卸载默认保留）
 | **源码仓库的 `.env`** | 不进包；安装版在 `data/config/app.env` 首次生成 |
 | 开发/测试依赖 | pytest、ruff、mypy、semgrep 等不随包 |
 | Docker / 数据库服务 | 安装版是单机单进程 + SQLite，不依赖 Docker/Postgres |
-| 代码签名 | 项目自签名（`CN=贾维斯`）；导入随包信任脚本后属性显示「有效」，但 SmartScreen 仍按未签名处理，可能提示「未知发布者」 |
+| 代码签名 | 项目自签名（`CN=LIUHAO GLOBAL`）；安装不自动导入信任，主动运行独立测试证书工具确认后才导入当前用户存储，但 SmartScreen 仍按未签名处理，可能提示「未知发布者」 |
 
 ## 与仓库便携包的区别
 
@@ -87,3 +87,6 @@ D:\JarvisData\                用户数据（卸载默认保留）
 `src/workflow/checkpoint.py` 的默认落盘路径此前已改为按 `JARVIS_WORKSPACE_ROOT` / 仓库
 `data` 解析）；`docs/` 中的历史开发机链接单独归类（本轮 490 个文档文件命中），
 不影响安装与升级，详见 `dist\release\dev-path-report.txt`。
+
+## JARVIS 2.0 工作台（2026-12-17 打包盘点补齐）
+`ui2-workbench/`（index.html + adapter.js + rig/icons/sw.js，约 100 文件 / 4.7MB）随 payload、升级包一并分发，网关同源挂载 `/ui2`；`ui2-workbench/index.html`、`adapter.js` 已入 12 项必备文件清单（diagnostics/Install-Jarvis.ps1/NSI/stage_payload 四处同步）。此前 payload 只带旧 `console/`，安装版 `/ui2` 静默不挂载。单文件工作台由构建脚本同源生成到 `dist/installer/JARVIS-2.0-workbench-single-file.html` 并登记 SHA256SUMS；LGPL 材料复制到 `dist/release-gate/lgpl-sources/` 随交付归档。默认入口已切 ui2：桌面快捷方式开 `/` 直达 2.0 工作台（同源自动接真实后端，`?live=0` 可关回原型）；旧 console 保留在 `/console/`，`/ui2/` 为同一工作台别名。回滚开关 `JARVIS_DEFAULT_ENTRY=console` 把根入口恢复为旧 console；ui2 目录缺失时诚实回落旧 console 并记日志，不删任何 API。

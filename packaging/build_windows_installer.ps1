@@ -84,7 +84,9 @@ function Resolve-Python {
 }
 
 function Resolve-Version {
-    if ($Version) { return $Version }
+    # -Version 只允许与真源相同（显式确认用）：覆盖成别的版本会让安装器/
+    # 升级包版本与随包 src/version.py 的 APP_VERSION 脱节。升版先改
+    # src/version.py + pyproject.toml 镜像，再构建。
     # 版本号唯一可编辑真源是 src/version.py 的 APP_VERSION；pyproject.toml
     # 只是构建元数据的镜像。此前这里与 stage_payload.py 各兜底一个 "0.1.1"
     # 字面量，改版本时会悄悄漂移，已全部删除：读不到真源就明确失败。
@@ -97,7 +99,11 @@ function Resolve-Version {
     if (-not $match) {
         throw "无法从 $versionPy 解析 APP_VERSION（版本号唯一真源缺失）"
     }
-    return $match.Matches[0].Groups[1].Value
+    $sourceVersion = $match.Matches[0].Groups[1].Value
+    if ($Version -and $Version -ne $sourceVersion) {
+        throw "-Version $Version 与版本号唯一真源 src/version.py 的 APP_VERSION $sourceVersion 不一致；升版请先改真源与 pyproject.toml 镜像，拒绝出版本脱节的包。"
+    }
+    return $sourceVersion
 }
 
 $Python = Resolve-Python
@@ -206,7 +212,7 @@ Write-Step "组装 payload（源码 + 配置 + 驾驶舱 + 离线运行时）"
 if ($LASTEXITCODE -ne 0) { throw "payload 组装失败（exit $LASTEXITCODE）" }
 
 Write-Step "安装树入口完整性（升级会删掉新版缺失的旧文件）"
-$requiredEntries = @("Jarvis.bat", "START-HERE.txt", "assets\jarvis.ico")
+$requiredEntries = @("Jarvis.bat", "START-HERE.txt", "assets\jarvis.ico", "ui2-workbench\index.html", "ui2-workbench\adapter.js")
 $missingEntries = @()
 foreach ($rel in $requiredEntries) {
     if (-not (Test-Path (Join-Path $PayloadApp $rel) -PathType Leaf)) { $missingEntries += $rel }
@@ -216,6 +222,27 @@ if ($missingEntries.Count -gt 0) {
     throw "payload 缺少必需入口文件：$($missingEntries -join '、')；升级会删除旧版对应文件，拒绝出包。"
 }
 Write-Host ("  入口文件齐全：{0}" -f ($requiredEntries -join "、"))
+
+# ------------------------------------------------- 2.1 LGPL 材料 + 单文件工作台
+# LGPL 首选方式是材料随发行交付物一并提供（见 licenses/LGPL-SOURCE-OFFER.txt）：
+# 此前只有 package-frozen.ps1 复制，单跑本脚本的交付物缺 lgpl-sources/。
+# 单文件工作台与随包 ui2-workbench 同源同构建生成，避免交付单文件与安装版漂移。
+Write-Step "LGPL 材料归档 + 单文件工作台生成"
+$lgplSrc = Join-Path $Root "packaging\lgpl-sources"
+$lgplDst = Join-Path $OutRoot "release-gate\lgpl-sources"
+if (-not (Test-Path (Join-Path $lgplSrc "MANIFEST.json"))) {
+    throw "LGPL 材料缺失：$lgplSrc\MANIFEST.json 不存在，拒绝出包（书面要约承诺随交付提供）。"
+}
+if (Test-Path $lgplDst) { Remove-Item $lgplDst -Recurse -Force }
+New-Item -ItemType Directory -Path (Split-Path -Parent $lgplDst) -Force | Out-Null
+Copy-Item $lgplSrc $lgplDst -Recurse -Force
+$lgplCount = (Get-ChildItem $lgplDst -Recurse -File).Count
+Write-Host "  lgpl-sources -> $lgplDst（$lgplCount 个文件，随发布交付物归档）"
+New-Item -ItemType Directory -Path $InstallerOut -Force | Out-Null
+$singleFile = Join-Path $InstallerOut "JARVIS-2.0-workbench-single-file.html"
+& $Python (Join-Path $Root "ui2-workbench\build-single-file.py") $singleFile
+if ($LASTEXITCODE -ne 0) { throw "单文件工作台生成失败（exit $LASTEXITCODE）" }
+Write-Host "  单文件工作台 -> $singleFile"
 
 Write-Step "凭据泄漏检查"
 # 注意：不能一刀切拦 *.pem —— certifi 等运行依赖会带 CA 证书包。
@@ -410,9 +437,10 @@ $iscc = $null
 $candidates = @(
     "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
     "${env:ProgramFiles}\Inno Setup 6\ISCC.exe",
-    "${env:LOCALAPPDATA}\Programs\Inno Setup 6\ISCC.exe",
-    "${env:ProgramFiles(x86)}\Inno Setup 5\ISCC.exe"
+    "${env:LOCALAPPDATA}\Programs\Inno Setup 6\ISCC.exe"
 )
+# 工具链钉死 Inno Setup ==6（packaging/toolchain.py）：不回退 ISCC 5，
+# 旧版编译出的安装器与受审口径不一致，缺 6 即按未编译显性退出。
 foreach ($candidate in $candidates) {
     if ($candidate -and (Test-Path $candidate)) { $iscc = $candidate; break }
 }
@@ -508,6 +536,15 @@ if ($releaseZip) {
     Copy-Item -LiteralPath $releaseZip.FullName -Destination $installedZip -Force
     $releaseHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $installedZip).Hash
     $sumsLines += "$releaseHash  $($releaseZip.Name)"
+}
+if (Test-Path $singleFile) {
+    $singleHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $singleFile).Hash
+    $sumsLines += "$singleHash  $(Split-Path -Leaf $singleFile)"
+}
+$lgplManifest = Join-Path $lgplDst "MANIFEST.json"
+if (Test-Path $lgplManifest) {
+    $lgplHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $lgplManifest).Hash
+    $sumsLines += "$lgplHash  release-gate/lgpl-sources/MANIFEST.json"
 }
 $sumsLines | Set-Content -Path $sums -Encoding ASCII
 

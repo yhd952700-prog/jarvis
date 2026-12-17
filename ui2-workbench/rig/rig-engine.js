@@ -100,7 +100,7 @@ const ease=t=>t*t*(3-2*t);
 class RigStage {
   constructor(canvas, opts={}){
     this.canvas = canvas;
-    this.gl = canvas.getContext('webgl', {alpha:true, antialias:true, premultipliedAlpha:false});
+    this.gl = canvas.getContext('webgl', {alpha:true, antialias:opts.antialias!==false, premultipliedAlpha:false});
     if(!this.gl) throw new Error('WebGL unavailable');
     this.chars = new Map();
     this.rigs = new Map();
@@ -163,7 +163,13 @@ class RigStage {
     gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
   }
   _measure(){
-    const dpr = Math.min(window.devicePixelRatio||1, 2);
+    let dpr = Math.min(window.devicePixelRatio||1, 2);
+    /* E分片3:300 人舞台画布高数千 px, backing store 面积封顶
+       ~1.5M px(超限降采样,坐标仍按 CSS px,仅清晰度让步),
+       否则每帧 clear/合成数百万像素,软件渲染直接拖死主线程。 */
+    const cw0 = this.canvas.clientWidth, ch0 = this.canvas.clientHeight;
+    if(cw0 && ch0 && cw0*ch0*dpr*dpr > 1500000)
+      dpr = Math.max(0.35, Math.sqrt(1500000/(cw0*ch0)));
     const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
     if(!w || !h) return;
     if(this.canvas.width !== Math.round(w*dpr) || this.canvas.height !== Math.round(h*dpr)){
@@ -276,7 +282,7 @@ class RigStage {
   }
   removeCharacter(id){ this.chars.delete(id); }
   textureStats(){ return {textures:this._texCount, textureBytes:this._texBytes,
-    rigs:this.rigs.size, chars:this.chars.size}; }
+    rigs:this.rigs.size, chars:this.chars.size, culled:this._culled||0}; }
   pause(){ this._paused = true; }
   resume(){ this._paused = false; this._last = performance.now(); }
   destroy(){
@@ -399,6 +405,10 @@ class RigStage {
     if(!this._running) return;
     this._raf = requestAnimationFrame(this._loop);
     if(this._paused || this._contextLost || !this.W || !this.H){ this._last = now; return; }
+    /* E分片3:大舞台(>80 人)限 30fps 绘制,吉祥物慢动作无感,
+       光栅/合成成本减半;小舞台保持显示器刷新率。 */
+    if(this.chars.size > 80 && this._lastDraw && now - this._lastDraw < 33) return;
+    this._lastDraw = now;
     const jsStart = performance.now();
     /* Real elapsed time, substepped in _update calls below. Clamping dt to
        0.05 made every timed motion (spin/jump/blink/walk) run in slow
@@ -422,10 +432,24 @@ class RigStage {
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
     gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT);
     this._draws = 0;
+    /* E分片3 视口裁剪:只画与视口相交的行。300 人全画=1800 draw/帧,
+       可见行通常 <20 人。画布 rect 每帧只读一次;读不到(隐藏)全画
+       交由宿主 IntersectionObserver 暂停,不在此误裁。 */
+    let visTop = -Infinity, visBot = Infinity;
+    try{
+      const r = this.canvas.getBoundingClientRect();
+      if(r.height > 0 && window.innerHeight){
+        visTop = -r.top - 160; visBot = -r.top + window.innerHeight + 160;
+      }
+    }catch(e){}
+    this._culled = 0;
     const sorted = [...this.chars.values()].sort((a,b)=>a.y-b.y);
     const steps = Math.max(1, Math.ceil(dt / (1/30)));
     for(const ch of sorted){
       const rig = this.rigs.get(ch.rigId); if(!rig) continue;
+      /* ch.y 为距画布底的地板偏移;换算为距画布顶的区间再判交 */
+      const topPx = this.H - (ch.y + ch.size), botPx = this.H - ch.y;
+      if(botPx < visTop || topPx > visBot){ this._culled++; continue; }
       let s = null;
       for(let i=1;i<=steps;i++)
         s = this._update(ch, dt/steps, t - dt + dt*i/steps);

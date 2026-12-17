@@ -313,20 +313,22 @@ jobs:
           python-version: '3.12'
 
       - name: Install Dependencies
+        # 2026-12-17 P0-2: langfuse/arize-phoenix 不再安装——遗留死适配包
+        # src/adapters/observability 已删除，检查对象是权威 src/observability
+        # （自研 OTel + Prometheus），Langfuse 仅为候选登记（oss-registry）。
         run: |
           pip install -e .
-          pip install langfuse arize-phoenix
 
       - name: Run Observability Checks
-        # exit 3 = NOT VERIFIED (a required export backend is missing). Report it
-        # as an explicit warning; never let a missing backend read as a pass.
+        # exit 3 = NOT VERIFIED (OTel wrapper degraded to no-op). Report it
+        # as an explicit warning; never let a fallback read as a pass.
         run: |
           set +e
           python scripts/ci_observability_check.py
           code=$?
           set -e
           if [ "$code" -eq 3 ]; then
-            echo "::warning::NOT VERIFIED (exit 3): an observability export backend is unavailable; the export path was not exercised"
+            echo "::warning::NOT VERIFIED (exit 3): OpenTelemetry wrapper degraded to no-op; real tracing was not exercised"
             exit 0
           fi
           exit "$code"

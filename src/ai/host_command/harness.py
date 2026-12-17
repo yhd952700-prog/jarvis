@@ -52,7 +52,8 @@ def build_test_broker(
     broker = HostCommandBroker(
         catalog=catalog,
         policy=policy,
-        approvals=approvals,
+        # 测试隔离：harness 显式内存审批账，不碰生产统一账本。
+        approvals=approvals if approvals is not None else ApprovalInterface(),
         executor=executor,
         simulate=simulate,
         event_sink=event_sink,

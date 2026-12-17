@@ -45,16 +45,73 @@ capability than the grant covers is refused, because "the human approved
 ``net.admin``". Equality would also pass here in the safe direction but would
 wrongly refuse a *narrower* re-submission, which is the legitimate retry this
 method exists to serve.
+
+Durability (P0 F2)
+------------------
+Approvals used to be pure in-memory: a restart silently dropped both
+pending requests and granted-but-unconsumed approvals, with no audit
+evidence. ``ApprovalInterface(persist_path=...)`` (or
+:meth:`ApprovalInterface.persistent`, the production default wired in
+the broker / WorldInterface) stores every request in the unified
+approval ledger -- the same SQLite file as the workflow store, new
+table ``host_command_approvals`` (added, never replacing old tables).
+Pending and granted-unconsumed approvals survive restart; grants are
+consumed exactly once by a compare-and-swap UPDATE, so replay across
+processes/restarts is refused by the database, not by memory.
+Approvals expire (default 24h); an expired pending request cannot be
+granted and an expired grant cannot be consumed. Every transition
+(request / grant / deny / revoke / consume / expire / refused
+self-approval) fires the audit hook; if the hook or the ledger write
+fails, the transition does not take effect (fail-closed).
 """
 
 from __future__ import annotations
 
+import json
+import logging
+import sqlite3
+import threading
 import time
 import uuid
 from dataclasses import dataclass, field
-from typing import Dict, FrozenSet, Optional
+from pathlib import Path
+from typing import Any, Callable, Dict, FrozenSet, Optional
 
 from .models import HostCommandRequest
+
+logger = logging.getLogger("jarvis.ai.host_command.approval")
+
+DEFAULT_TTL_SECONDS = 24 * 3600.0
+
+# Principals that may decide a host-command approval. The requester
+# (summary["actor"]) may never approve its own command unless it is
+# the human owner themselves.
+_HUMAN_PRINCIPALS = frozenset({"human", "hughes", "owner"})
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS host_command_approvals (
+    approval_id  TEXT PRIMARY KEY,
+    reason       TEXT NOT NULL DEFAULT '',
+    summary_json TEXT NOT NULL DEFAULT '{}',
+    status       TEXT NOT NULL DEFAULT 'pending',
+    created_at   REAL NOT NULL DEFAULT 0,
+    expires_at   REAL,
+    decided_by   TEXT,
+    decided_at   REAL,
+    consumed_at  REAL
+);
+"""
+
+
+class HostApprovalPersistError(RuntimeError):
+    """Ledger/audit failure: the transition did not take effect (503)."""
+
+    status_code = 503
+    code = "host_approval_ledger_unavailable"
+
+    def __init__(self, message: str = "host-command approval ledger unavailable") -> None:
+        super().__init__(message)
+        self.message = message
 
 
 @dataclass
@@ -65,7 +122,12 @@ class ApprovalRequest:
     reason: str
     request_summary: Dict[str, object]
     created_at: float = field(default_factory=time.time)
-    status: str = "pending"  # pending | granted | denied
+    # pending | granted | denied | revoked | consumed | expired
+    status: str = "pending"
+    expires_at: Optional[float] = None
+    decided_by: Optional[str] = None
+    decided_at: Optional[float] = None
+    consumed_at: Optional[float] = None
 
 
 def _capabilities(req: HostCommandRequest) -> FrozenSet[str]:
@@ -106,77 +168,404 @@ def _same_request(summary: Dict[str, object], req: HostCommandRequest) -> bool:
     return True
 
 
-class ApprovalInterface:
-    """In-process approval registry. Default: nothing granted."""
+def _default_audit_hook(event: Dict[str, Any]) -> None:
+    """Production audit hook: audit kernel, principal = decider."""
+    from src.kernels.audit import AuditEventType, AuditScope, get_audit_store
 
-    def __init__(self) -> None:
+    get_audit_store().log_event(
+        event_type=AuditEventType.HUMAN_SOVEREIGNTY_OVERRIDE,
+        principal_id=str(event.get("by") or "system"),
+        scope=AuditScope.L0,
+        outcome=str(event.get("outcome") or "deny"),
+        details={
+            "action": f"host_command_approval.{event.get('event')}",
+            "approval_id": event.get("approval_id"),
+            "status": event.get("status"),
+            "actor": event.get("actor"),
+            "command": event.get("command"),
+            "cwd": event.get("cwd"),
+            "capabilities_required": event.get("capabilities_required"),
+        },
+    )
+
+
+class ApprovalInterface:
+    """Human-sovereign approval registry. Default: nothing granted.
+
+    Bare ``ApprovalInterface()`` is in-memory (unit tests / hermetic
+    harness). Production wiring uses :meth:`persistent` so pending
+    requests and unconsumed grants survive restart in the unified
+    SQLite approval ledger. ``audit_hook`` receives one dict per
+    transition; persistent instances default to the audit kernel.
+    """
+
+    def __init__(
+        self,
+        persist_path: Any = None,
+        *,
+        ttl_seconds: float = DEFAULT_TTL_SECONDS,
+        audit_hook: Optional[Callable[[Dict[str, Any]], None]] = None,
+        now_fn: Optional[Callable[[], float]] = None,
+    ) -> None:
         self._pending: Dict[str, ApprovalRequest] = {}
         self._granted: set = set()
+        self._lock = threading.RLock()
+        self._ttl = float(ttl_seconds)
+        self._now = now_fn or time.time
+        self._persist_path: Optional[str] = (
+            str(persist_path) if persist_path is not None else None
+        )
+        if audit_hook is not None:
+            self._audit_hook: Optional[Callable[[Dict[str, Any]], None]] = audit_hook
+        elif self._persist_path:
+            self._audit_hook = _default_audit_hook
+        else:
+            self._audit_hook = None
+        if self._persist_path:
+            self._load_persisted()
+
+    @classmethod
+    def persistent(cls, **kwargs: Any) -> "ApprovalInterface":
+        """Production instance: unified ledger (workflow DB file)."""
+        from src.workflow.store import default_workflow_path
+
+        return cls(persist_path=default_workflow_path(), **kwargs)
+
+    # -- ledger ----------------------------------------------------
+
+    def _conn(self) -> sqlite3.Connection:
+        path = Path(self._persist_path or "")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(str(path), timeout=10.0)
+        conn.row_factory = sqlite3.Row
+        conn.execute(_SCHEMA)
+        return conn
+
+    def _load_persisted(self) -> None:
+        with self._lock:
+            try:
+                with self._conn() as conn:
+                    rows = conn.execute(
+                        "SELECT * FROM host_command_approvals"
+                    ).fetchall()
+            except Exception as exc:  # noqa: BLE001
+                # Fail-closed: a ledger we cannot read must not look
+                # like "nothing pending, nothing granted" while a
+                # grant may exist. Refuse to start deciding.
+                raise HostApprovalPersistError(
+                    "host-command approval ledger unreadable"
+                ) from exc
+            self._pending = {}
+            self._granted = set()
+            for row in rows:
+                try:
+                    summary = json.loads(row["summary_json"] or "{}")
+                except ValueError:
+                    summary = {}
+                ar = ApprovalRequest(
+                    approval_id=row["approval_id"],
+                    reason=row["reason"],
+                    request_summary=summary if isinstance(summary, dict) else {},
+                    created_at=float(row["created_at"] or 0),
+                    status=str(row["status"] or "pending"),
+                    expires_at=row["expires_at"],
+                    decided_by=row["decided_by"],
+                    decided_at=row["decided_at"],
+                    consumed_at=row["consumed_at"],
+                )
+                self._pending[ar.approval_id] = ar
+                if ar.status == "granted":
+                    self._granted.add(ar.approval_id)
+            self._expire_overdue_locked()
+
+    def _refresh_locked(self) -> None:
+        """Re-read the ledger (DB is truth across processes/sessions).
+
+        This is what makes revocation effective for an already-running
+        session: a grant revoked elsewhere disappears here before the
+        next ``granted_id_for`` / ``consume`` check.
+        """
+        if self._persist_path:
+            self._load_persisted()
+
+    def _audit(self, event: str, ar: ApprovalRequest, by: str, outcome: str) -> None:
+        if self._audit_hook is None:
+            return
+        payload = {
+            "event": event,
+            "approval_id": ar.approval_id,
+            "status": ar.status,
+            "by": by,
+            "outcome": outcome,
+            "actor": ar.request_summary.get("actor"),
+            "command": ar.request_summary.get("command"),
+            "cwd": ar.request_summary.get("cwd"),
+            "capabilities_required": ar.request_summary.get("capabilities_required"),
+        }
+        try:
+            self._audit_hook(payload)
+        except Exception as exc:  # noqa: BLE001
+            raise HostApprovalPersistError(
+                f"host-command approval audit failed for {ar.approval_id}"
+            ) from exc
+
+    def _is_expired(self, ar: ApprovalRequest) -> bool:
+        return ar.expires_at is not None and float(ar.expires_at) <= self._now()
+
+    def _expire_overdue_locked(self) -> None:
+        now = self._now()
+        for ar in list(self._pending.values()):
+            if ar.status in ("pending", "granted") and self._is_expired(ar):
+                if self._persist_path:
+                    try:
+                        with self._conn() as conn:
+                            conn.execute(
+                                "UPDATE host_command_approvals SET status='expired'"
+                                " WHERE approval_id=? AND status IN ('pending','granted')",
+                                (ar.approval_id,),
+                            )
+                            conn.commit()
+                    except Exception:  # noqa: BLE001 - expiry still enforced in memory
+                        logger.warning(
+                            "host approval expire persist failed: %s",
+                            ar.approval_id, exc_info=True,
+                        )
+                ar.status = "expired"
+                self._granted.discard(ar.approval_id)
+                # Expiry audit is best-effort: the safe direction
+                # (refusing) must not depend on the audit sink.
+                try:
+                    self._audit("expired", ar, "system", "deny")
+                except HostApprovalPersistError:
+                    logger.warning("host approval expire audit failed: %s", ar.approval_id)
+
+    def _transition_locked(
+        self,
+        ar: ApprovalRequest,
+        *,
+        from_statuses: tuple,
+        to_status: str,
+        by: str,
+        outcome: str,
+        event: str,
+    ) -> bool:
+        """CAS transition: audit first, ledger CAS, then memory.
+
+        Returns False when the current status does not allow the
+        transition (already decided / consumed / expired / revoked).
+        Raises HostApprovalPersistError when audit or ledger fails --
+        in that case memory is not advanced (fail-closed).
+        """
+        if ar.status not in from_statuses:
+            return False
+        if to_status in ("granted",) and self._is_expired(ar):
+            self._expire_overdue_locked()
+            return False
+        now = self._now()
+        # Audit evidence before state (same order as ai gate).
+        probe = ApprovalRequest(
+            approval_id=ar.approval_id, reason=ar.reason,
+            request_summary=ar.request_summary, created_at=ar.created_at,
+            status=to_status, expires_at=ar.expires_at,
+        )
+        self._audit(event, probe, by, outcome)
+        if self._persist_path:
+            placeholders = ",".join("?" for _ in from_statuses)
+            try:
+                with self._conn() as conn:
+                    cursor = conn.execute(
+                        "UPDATE host_command_approvals SET status=?,"
+                        " decided_by=?, decided_at=?"
+                        + (", consumed_at=?" if to_status == "consumed" else "")
+                        + f" WHERE approval_id=? AND status IN ({placeholders})"
+                        + (" AND (expires_at IS NULL OR expires_at>?)"
+                           if to_status in ("granted", "consumed") else ""),
+                        (
+                            (to_status, by, now, now, ar.approval_id)
+                            if to_status == "consumed"
+                            else (to_status, by, now, ar.approval_id)
+                        )
+                        + tuple(from_statuses)
+                        + ((now,) if to_status in ("granted", "consumed") else ()),
+                    )
+                    if cursor.rowcount != 1:
+                        conn.rollback()
+                        self._refresh_locked()
+                        return False
+                    conn.commit()
+            except HostApprovalPersistError:
+                raise
+            except Exception as exc:  # noqa: BLE001
+                raise HostApprovalPersistError(
+                    f"host-command approval {ar.approval_id} persist failed"
+                ) from exc
+        ar.status = to_status
+        ar.decided_by = by
+        ar.decided_at = now
+        if to_status == "consumed":
+            ar.consumed_at = now
+        if to_status == "granted":
+            self._granted.add(ar.approval_id)
+        else:
+            self._granted.discard(ar.approval_id)
+        return True
+
+    def _decider_allowed(self, ar: ApprovalRequest, by: str) -> bool:
+        """No self-approval: the requesting actor cannot decide its own
+        sensitive command; only a human principal (or a decider
+        distinct from the requester) may grant/deny/revoke."""
+        decider = str(by or "").strip().lower()
+        if not decider:
+            return False
+        actor = str(ar.request_summary.get("actor") or "").strip().lower()
+        if decider == actor and decider not in _HUMAN_PRINCIPALS:
+            return False
+        return True
+
+    # -- public API --------------------------------------------------
 
     def request(self, req: HostCommandRequest, reason: str) -> ApprovalRequest:
-        approval_id = f"approval-{uuid.uuid4().hex[:12]}"
-        ar = ApprovalRequest(
-            approval_id=approval_id,
-            reason=reason,
-            # Fingerprint ALL of the request: a summary that omits a
-            # behavioural field is a wider grant than the human gave.
-            request_summary={
-                "command": req.command,
-                "adapter": req.adapter,
-                "use_shell": req.use_shell,
-                "actor": req.actor,
-                "cwd": req.cwd,
-                "capabilities_required": sorted(_capabilities(req)),
-            },
-        )
-        self._pending[approval_id] = ar
-        return ar
+        with self._lock:
+            now = self._now()
+            ar = ApprovalRequest(
+                approval_id=f"approval-{uuid.uuid4().hex[:12]}",
+                reason=reason,
+                # Fingerprint ALL of the request: a summary that omits a
+                # behavioural field is a wider grant than the human gave.
+                request_summary={
+                    "command": req.command,
+                    "adapter": req.adapter,
+                    "use_shell": req.use_shell,
+                    "actor": req.actor,
+                    "cwd": req.cwd,
+                    "capabilities_required": sorted(_capabilities(req)),
+                },
+                created_at=now,
+                expires_at=now + self._ttl,
+            )
+            # Ledger first, memory second: a request that could not be
+            # persisted does not exist (fail-closed, 503 semantics).
+            self._audit("requested", ar, str(req.actor or "system"), "deny")
+            if self._persist_path:
+                try:
+                    with self._conn() as conn:
+                        conn.execute(
+                            "INSERT INTO host_command_approvals VALUES"
+                            " (?,?,?,?,?,?,?,?,?)",
+                            (
+                                ar.approval_id, ar.reason,
+                                json.dumps(ar.request_summary, ensure_ascii=False),
+                                ar.status, ar.created_at, ar.expires_at,
+                                None, None, None,
+                            ),
+                        )
+                        conn.commit()
+                except Exception as exc:  # noqa: BLE001
+                    raise HostApprovalPersistError(
+                        "host-command approval request persist failed"
+                    ) from exc
+            self._pending[ar.approval_id] = ar
+            return ar
 
     def grant(self, approval_id: str, by: str = "human") -> bool:
-        ar = self._pending.get(approval_id)
-        if ar is None:
-            return False
-        ar.status = "granted"
-        self._granted.add(approval_id)
-        return True
+        with self._lock:
+            self._refresh_locked()
+            ar = self._pending.get(approval_id)
+            if ar is None:
+                return False
+            if not self._decider_allowed(ar, by):
+                try:
+                    self._audit("self_approval_refused", ar, by, "deny")
+                except HostApprovalPersistError:
+                    pass
+                return False
+            return self._transition_locked(
+                ar, from_statuses=("pending",), to_status="granted",
+                by=by, outcome="allow", event="granted",
+            )
 
     def deny(self, approval_id: str, by: str = "human") -> bool:
-        ar = self._pending.get(approval_id)
-        if ar is None:
-            return False
-        ar.status = "denied"
-        self._granted.discard(approval_id)
-        return True
+        with self._lock:
+            self._refresh_locked()
+            ar = self._pending.get(approval_id)
+            if ar is None:
+                return False
+            if not self._decider_allowed(ar, by):
+                return False
+            return self._transition_locked(
+                ar, from_statuses=("pending", "granted"), to_status="denied",
+                by=by, outcome="deny", event="denied",
+            )
+
+    def revoke(self, approval_id: str, by: str = "human") -> bool:
+        """Revoke a pending/granted approval; old sessions re-read the
+        ledger before matching, so a revoked grant stops working
+        immediately (no stale in-memory grant)."""
+        with self._lock:
+            self._refresh_locked()
+            ar = self._pending.get(approval_id)
+            if ar is None:
+                return False
+            if not self._decider_allowed(ar, by):
+                return False
+            return self._transition_locked(
+                ar, from_statuses=("pending", "granted"), to_status="revoked",
+                by=by, outcome="deny", event="revoked",
+            )
 
     def is_granted(self, approval_id: str) -> bool:
-        return approval_id in self._granted
+        with self._lock:
+            self._refresh_locked()
+            ar = self._pending.get(approval_id)
+            return bool(
+                ar is not None
+                and ar.status == "granted"
+                and not self._is_expired(ar)
+                and approval_id in self._granted
+            )
 
     def granted_id_for(self, req: HostCommandRequest) -> Optional[str]:
         """Return the id of a *granted* approval matching ``req``, else ``None``.
 
-        The broker uses this so a re-submitted (previously-escalated) command that
-        a human has since granted is allowed without creating a new escalation on
-        every retry. Matching is by the full request fingerprint captured at
-        request time -- command / adapter / use_shell / actor / cwd, plus
-        ``capabilities_required`` as a subset check. Anything that differs in
-        what the command *does* is a new command and needs a new approval; see
-        :func:`_same_request` and the module docstring for the measured rows
-        that this excludes.
+        Matching is by the full request fingerprint captured at request
+        time -- command / adapter / use_shell / actor / cwd, plus
+        ``capabilities_required`` as a subset check. Anything that
+        differs in what the command *does* is a new command and needs
+        a new approval; see :func:`_same_request` and the module
+        docstring for the measured rows that this excludes. Expired,
+        revoked, denied or already-consumed grants never match, and
+        the ledger is re-read first so revocation by another session
+        takes effect here.
         """
-        for approval_id in self._granted:
-            ar = self._pending.get(approval_id)
-            if ar is None:
-                continue
-            if _same_request(ar.request_summary, req):
-                return approval_id
-        return None
+        with self._lock:
+            self._refresh_locked()
+            for approval_id in list(self._granted):
+                ar = self._pending.get(approval_id)
+                if ar is None or ar.status != "granted" or self._is_expired(ar):
+                    continue
+                if _same_request(ar.request_summary, req):
+                    return approval_id
+            return None
 
     def consume(self, approval_id: str) -> bool:
-        """One-shot use: returns True once, then invalidates the grant."""
-        if approval_id in self._granted:
-            self._granted.discard(approval_id)
-            return True
-        return False
+        """One-shot use: returns True once, then invalidates the grant.
+
+        The ledger CAS (granted -> consumed) is the guarantee: a
+        second consume -- same process, another session, or after
+        restart -- finds status != granted and is refused.
+        """
+        with self._lock:
+            self._refresh_locked()
+            ar = self._pending.get(approval_id)
+            if ar is None:
+                return False
+            return self._transition_locked(
+                ar, from_statuses=("granted",), to_status="consumed",
+                by=str(ar.decided_by or "human"), outcome="allow",
+                event="consumed",
+            )
 
     def pending(self) -> Dict[str, ApprovalRequest]:
-        return dict(self._pending)
+        with self._lock:
+            self._refresh_locked()
+            return dict(self._pending)

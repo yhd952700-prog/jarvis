@@ -134,6 +134,7 @@ INSTALL_ROOTS = (
     "config",
     "scripts",
     "console",
+    "ui2-workbench",
     "assets",
     "docs",
     "capability-registry.yaml",
@@ -165,7 +166,7 @@ _STALE_PRESERVE = (
 #: 清理旧文件时不碰的后缀：密钥/锁文件，以及无需清理的字节码缓存。
 _STALE_SKIP_SUFFIX = (".pyc", ".pyo", ".lock", ".pem", ".key", ".crt")
 #: 完全由构建产物决定的安装根：旧文件必须清干净（旧哈希前端资源会让自检回滚）。
-_STRICT_PRUNE_ROOTS = ("console",)
+_STRICT_PRUNE_ROOTS = ("console", "ui2-workbench")
 
 #: 上一版安装清单：apply 成功后落 ``<data>/upgrade-state``，下一次升级以它为
 #: 唯一删除依据。用户自建文件不在我方任何清单里，因此不会被升级删掉。

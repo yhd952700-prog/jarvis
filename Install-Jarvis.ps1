@@ -77,6 +77,8 @@ $RequiredFiles = @(
   "runtime/pythonw.exe",
   "scripts/jarvis_desktop.py",
   "console/index.html",
+  "ui2-workbench/index.html",
+  "ui2-workbench/adapter.js",
   "START-HERE.txt"
 )
 # REQUIRED-FILES-LIST-END

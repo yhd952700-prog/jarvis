@@ -7,9 +7,11 @@ rewrites from plain-text reading). No upstream code was checked out,
 copied verbatim, or executed; see THIRD_PARTY_NOTICES.md and
 SBOM-openclaw.json in this package. All flags default OFF;
 balanced_json is wired into the planner LLM-output parser
-(src/ai/planner/parser.py, fail-open to the regex path), while
-channel_envelope and utf16_slice remain unwired and no real channel
-is connected.
+(src/ai/planner/parser.py, fail-open to the regex path);
+utf16_slice is wired into channel outbound truncation and
+channel_envelope into inbound dedupe (both src/ai/channels.py,
+flags default OFF, fail-open to the pre-wire behaviour). No new
+channel is connected by these ports.
 """
 
 from .balanced_json import (

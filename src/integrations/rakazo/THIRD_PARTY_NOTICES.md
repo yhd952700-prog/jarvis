@@ -93,3 +93,15 @@ section 4(d) so it travels with any future redistribution.
   default OFF, not wired into the workbench UI.
 - No new upstream code, dependencies, or vendored components;
   LICENSE.txt / NOTICE.txt unchanged verbatim copies.
+
+## Layout wiring (feature/five-rakazo-layout-audit; supersedes above)
+
+- layout_ratios.py is now called from a real backend path:
+  GET /v1/workbench/layout-config (src/gateway/workbench.py),
+  read-only layout config/resolution. Flag
+  JARVIS_RAKAZO_LAYOUT_ENABLED still defaults OFF; flag off the
+  endpoint returns enabled=false with null config/layout and the
+  current layout behaviour is untouched. The ui2-workbench
+  frontend is not modified by this wiring.
+- No new upstream code, dependencies, or vendored components;
+  LICENSE.txt / NOTICE.txt unchanged verbatim copies.

@@ -61,6 +61,10 @@ from src.workflow.store import (
     TERMINAL_APPROVAL_STATUSES,
     get_workflow_store,
 )
+from src.common.reserved_boundary import (
+    approval_reserved_operation,
+    rule_reserved_operation,
+)
 from .approvals import (
     DecisionRequest,
     _is_root,
@@ -148,8 +152,14 @@ def _save_rules(path: str, rules: List[Dict[str, Any]]) -> None:
 
 
 def _match_rule(rules: Sequence[Dict[str, Any]], approval: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    # F5/P0-2 保留边界前置闸（命中侧）：保留操作永不命中常驻规则，
+    # 存量规则若指向保留操作同样不命中——只能逐件由 Hughes 批准。
+    if approval_reserved_operation(approval):
+        return None
     fingerprint = approval_fingerprint(approval)
     for rule in rules:
+        if rule_reserved_operation(rule):
+            continue
         if str(rule.get("fingerprint") or "") == fingerprint:
             return dict(rule)
     return None
@@ -410,6 +420,20 @@ def build_router(
         return {"approval": item}
 
     def _create_rule(approval: Dict[str, Any], viewer: Any) -> Dict[str, Any]:
+        # F5/P0-2 保留边界前置闸（创建侧）：保留操作禁止建常驻规则。
+        reserved = approval_reserved_operation(approval)
+        if reserved:
+            raise HTTPException(
+                status_code=403,
+                detail={
+                    "code": "reserved_operation_rule_forbidden",
+                    "message": (
+                        f"保留边界操作（{reserved}：付款/购买/合同/支出/API Key）"
+                        "始终须 Hughes 逐件批准，不能创建常驻允许规则；"
+                        "请改用 allow-once 逐件批准"
+                    ),
+                },
+            )
         rules = _rules()
         fingerprint = approval_fingerprint(approval)
         for rule in rules:
@@ -670,11 +694,66 @@ def build_router(
         payload: Optional[DecisionRequest] = Body(default=None),
         viewer: Any = Depends(dependency),
     ) -> Dict[str, Any]:
-        # 先批（_decide 内含 404/403/409 与 gate-409 判定），再按已决
-        # 记录的 kind/动作/目标指纹落规则；指纹与状态无关，决后取亦同。
-        result = _decide(approval_id, "approved", payload, viewer)
-        approval = _store().get_approval(approval_id) or {}
-        created = _create_rule(approval, viewer)
+        # F5：保留边界在决定之前判定——保留操作 allow-always 直接
+        # 403 且不落决定（Hughes 仍可 allow-once 逐件批准）。
+        # 规则落盘在决定之前：落盘失败则决定不发生、规则不生效；
+        # 决定失败则回滚刚建的规则，不留孤儿常驻规则。
+        if gate_factory is not None and any(
+            str(item.get("approval_id") or "") == approval_id
+            for item in _gate_pending(viewer)
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "gate_approval_not_decidable_here",
+                    "message": "闸门审批（apr_*）请走 /v1/gate-approvals 决定，本面只做只读聚合",
+                },
+            )
+        approval = _require_approval(approval_id, viewer)
+        if approval["status"] in TERMINAL_APPROVAL_STATUSES:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "approval_already_decided",
+                    "message": f"该审批已是 {approval['status']}，不能重复处理",
+                },
+            )
+        if not _can_decide(approval, viewer):
+            raise HTTPException(
+                status_code=403,
+                detail={"code": "not_an_approver", "message": "你不在本审批的审批人范围内"},
+            )
+        try:
+            created = _create_rule(approval, viewer)
+        except HTTPException:
+            raise
+        except Exception as exc:  # noqa: BLE001 - 规则落盘失败不生效、不决定
+            logger.exception("approvals-center rule persist failed")
+            raise HTTPException(
+                status_code=503,
+                detail={
+                    "code": "rule_persist_failed",
+                    "message": "常驻规则落盘失败，规则未生效、本次未批准，请稍后重试",
+                },
+            ) from exc
+        try:
+            result = _decide(approval_id, "approved", payload, viewer)
+        except Exception:
+            if created.get("created"):
+                # 决定未成立：回滚刚落盘的规则（best-effort，失败留痕）。
+                try:
+                    kept = [
+                        rule for rule in _rules()
+                        if str(rule.get("rule_id") or "")
+                        != str(created["rule"].get("rule_id") or "")
+                    ]
+                    _save_rules(_rules_file, kept)
+                except Exception:  # noqa: BLE001
+                    logger.exception(
+                        "approvals-center rule rollback failed: %s",
+                        created["rule"].get("rule_id"),
+                    )
+            raise
         result["rule"] = created["rule"]
         result["rule_created"] = created["created"]
         return result

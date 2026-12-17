@@ -12,6 +12,7 @@ aiohttp==3.14.5
     # via
     #   -c requirements.txt
     #   langchain-community
+    #   pywebpush
     #   taskiq
 aiosignal==1.4.0
     # via
@@ -69,7 +70,6 @@ authlib==1.9.5
 backoff==2.2.1
     # via
     #   -c requirements.txt
-    #   langfuse
     #   posthog
 bcrypt==5.0.0
     # via
@@ -79,6 +79,10 @@ beartype==0.23.1
     # via
     #   -c requirements.txt
     #   py-key-value-aio
+bracex==3.3
+    # via
+    #   -c requirements.txt
+    #   wcmatch
 bottle==0.13.4
     # via
     #   -c requirements.txt
@@ -137,8 +141,11 @@ cryptography==50.0.2
     #   jarvis-ai-os (pyproject.toml)
     #   authlib
     #   google-auth
+    #   http-ece
     #   joserfc
+    #   py-vapid
     #   pyjwt
+    #   pywebpush
     #   secretstorage
 cyclopts==5.4.2
     # via
@@ -222,6 +229,10 @@ hpack==4.2.0
     # via
     #   -c requirements.txt
     #   h2
+http-ece==1.2.3
+    # via
+    #   -c requirements.txt
+    #   pywebpush
 httpcore==1.0.9
     # via
     #   -c requirements.txt
@@ -235,7 +246,6 @@ httpx==0.28.1
     #   -c requirements.txt
     #   jarvis-ai-os (pyproject.toml)
     #   langchain-core
-    #   langfuse
     #   langgraph-sdk
     #   mem0ai
     #   qdrant-client
@@ -374,10 +384,6 @@ langchain-text-splitters==1.1.3
     # via
     #   -c requirements.txt
     #   langchain-classic
-langfuse==5.2.0
-    # via
-    #   -c requirements.txt
-    #   jarvis-ai-os (pyproject.toml)
 langgraph==1.2.21
     # via
     #   -c requirements.txt
@@ -461,7 +467,6 @@ opentelemetry-api==1.45.2
     #   anthropic
     #   fastapi
     #   fastmcp-slim
-    #   langfuse
     #   mcp
     #   opentelemetry-exporter-http-transport
     #   opentelemetry-exporter-otlp-proto-grpc
@@ -496,7 +501,6 @@ opentelemetry-exporter-otlp-proto-grpc==1.45.2
 opentelemetry-exporter-otlp-proto-http==1.45.2
     # via
     #   -c requirements.txt
-    #   langfuse
     #   opentelemetry-exporter-otlp
 opentelemetry-instrumentation==0.66b2
     # via
@@ -521,7 +525,6 @@ opentelemetry-sdk==1.45.2
     # via
     #   -c requirements.txt
     #   jarvis-ai-os (pyproject.toml)
-    #   langfuse
     #   opentelemetry-exporter-otlp-common
     #   opentelemetry-exporter-otlp-proto-grpc
     #   opentelemetry-exporter-otlp-proto-http
@@ -552,7 +555,6 @@ packaging==26.3
     #   jarvis-ai-os (pyproject.toml)
     #   fastmcp-slim
     #   langchain-core
-    #   langfuse
     #   langsmith
     #   opentelemetry-instrumentation
     #   pytest
@@ -610,6 +612,10 @@ py-key-value-aio==0.4.6
     # via
     #   -c requirements.txt
     #   fastmcp-slim
+py-vapid==1.9.6
+    # via
+    #   -c requirements.txt
+    #   pywebpush
 pyasn1==0.6.5
     # via
     #   -c packaging/google-extra-constraints.txt
@@ -624,6 +630,10 @@ pycparser==3.12 ; implementation_name != 'PyPy' and (platform_python_implementat
     # via
     #   -c requirements.txt
     #   cffi
+pycasbin==2.8.0
+    # via
+    #   -c requirements.txt
+    #   jarvis-ai-os (pyproject.toml)
 pycron==3.3.0
     # via
     #   -c requirements.txt
@@ -639,7 +649,6 @@ pydantic==2.14.3
     #   langchain
     #   langchain-classic
     #   langchain-core
-    #   langfuse
     #   langgraph
     #   langsmith
     #   mcp
@@ -758,6 +767,10 @@ pytz==2026.6
     # via
     #   -c requirements.txt
     #   mem0ai
+pywebpush==2.5.0
+    # via
+    #   -c requirements.txt
+    #   jarvis-ai-os (pyproject.toml)
 pywebview==6.2.1
     # via
     #   -c requirements.txt
@@ -821,6 +834,7 @@ requests==2.34.2
     #   opentelemetry-exporter-http-transport
     #   opentelemetry-exporter-otlp-proto-http
     #   posthog
+    #   pywebpush
     #   requests-toolbelt
     #   tiktoken
 requests-toolbelt==1.0.0
@@ -862,6 +876,10 @@ sherpa-onnx-core==2.0.1
     # via
     #   -c requirements.txt
     #   sherpa-onnx
+simpleeval==1.0.8
+    # via
+    #   -c requirements.txt
+    #   pycasbin
 six==1.17.0
     # via
     #   -c requirements.txt
@@ -888,6 +906,7 @@ sqlalchemy==2.1.8
 sse-starlette==3.7.0
     # via
     #   -c requirements.txt
+    #   jarvis-ai-os (pyproject.toml)
     #   mcp
 starlette==1.10.0
     # via
@@ -941,7 +960,6 @@ typing-extensions==4.16.0
     #   httpx2
     #   langchain-core
     #   langchain-protocol
-    #   langfuse
     #   langsmith
     #   mcp
     #   mcp-types
@@ -999,6 +1017,10 @@ watchfiles==1.3.0
     # via
     #   -c requirements.txt
     #   fastmcp-slim
+wcmatch==13.0.1
+    # via
+    #   -c requirements.txt
+    #   pycasbin
 websockets==17.4
     # via
     #   -c requirements.txt
@@ -1009,7 +1031,6 @@ websockets==17.4
 wrapt==2.5.2
     # via
     #   -c requirements.txt
-    #   langfuse
     #   opentelemetry-instrumentation
 xxhash==4.1.0
     # via

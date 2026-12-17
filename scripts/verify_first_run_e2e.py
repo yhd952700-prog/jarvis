@@ -348,7 +348,7 @@ def _wrong_key_probe(
         "provider": preset.get("provider") or "deepseek",
         "base_url": preset.get("base_url") or "https://api.deepseek.com",
         "model": preset.get("model") or "deepseek-chat",
-        "api_key": "sk-fake-test-key-not-real",
+        "api_key": "sk-definitely-not-a-real-key-000000",
         "timeout": 20,
     }
     started = time.monotonic()

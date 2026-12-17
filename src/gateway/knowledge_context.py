@@ -322,16 +322,29 @@ def _score_gate(hits: List[Dict[str, Any]]) -> tuple[bool, str, Dict[str, Any]]:
     return True, "inject", diagnostics
 
 
-def _scope_for_principal(principal: Optional[str]):
+def _scope_for_principal(
+    principal: Optional[str], space_id: Optional[str] = None
+):
     """把调用者账号映射成知识库检索范围；没有账号内核时退化为"只有自己"。
 
     知识库是账号自有资产：主账号与成员一样只检索自己的文档（外加单机老
     部署的无归属历史），不聚合子账号资料。这样成员资料不会被混进主账号的
-    回答，也让"检索不串"与删除边界同口径。
+    回答，也让"检索不串"与删除边界同口径。``space_id`` 是聊天入口已
+    服务端校验的 Space 上下文：给定（含 ``""``）时精确过滤，
+    global_legacy 不进 Space。无 principal 时 fail-closed 只看
+    global_legacy，绝不全局检索他人文档。
     """
-    if not principal:
-        return None
     from src.knowledge.documents import KnowledgeScope
+
+    cleaned_space = None if space_id is None else str(space_id).strip()
+    if not principal:
+        return KnowledgeScope(
+            principal="",
+            owners=(),
+            include_unowned=True,
+            owns_legacy=False,
+            space_id="" if cleaned_space is None else cleaned_space,
+        )
 
     try:
         from src.kernels.identity import get_identity_manager
@@ -346,6 +359,7 @@ def _scope_for_principal(principal: Optional[str]):
             include_unowned=True,
             owns_legacy=True,
             unowned_writes=True,
+            space_id=cleaned_space,
         )
     if node.is_root:
         return KnowledgeScope(
@@ -353,12 +367,14 @@ def _scope_for_principal(principal: Optional[str]):
             owners=(principal,),
             include_unowned=True,
             owns_legacy=True,
+            space_id=cleaned_space,
         )
     return KnowledgeScope(
         principal=principal,
         owners=(principal,),
         include_unowned=False,
         owns_legacy=False,
+        space_id=cleaned_space,
     )
 
 
@@ -366,14 +382,16 @@ def build_knowledge_context(
     query: str,
     enabled: Optional[bool] = None,
     principal: Optional[str] = None,
+    space_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """检索与 ``query`` 相关的知识片段，返回注入用的上下文与引用。
 
     ``enabled=False`` 时完全跳过（用户显式关闭）。``enabled=None`` 时自动：
     知识库可用才检索；空库/弃答由知识库侧的 ``retrieval`` 判定并原样透传。
     ``principal`` 是经核验的令牌主体：每个账号只检索自己的文档（主账号也
-    不聚合子账号资料）；缺省（内部/评测调用）保持不限制，绝不据此绕过 HTTP
-    侧判定。任何失败都返回 ``used=False`` 并说明原因，不抛异常、不影响普通对话。
+    不聚合子账号资料）；缺省时 fail-closed 只看 global_legacy。
+    ``space_id`` 为聊天入口已校验的 Space 上下文。任何失败都返回
+    ``used=False`` 并说明原因，不抛异常、不影响普通对话。
     """
     if enabled is False:
         return _not_used("disabled_by_user", "用户已关闭本次检索")
@@ -408,7 +426,7 @@ def build_knowledge_context(
             query,
             top_k=_DEFAULT_TOP_K,
             threshold=threshold,
-            scope=_scope_for_principal(principal),
+            scope=_scope_for_principal(principal, space_id),
         )
     except Exception as exc:  # 检索失败：静默降级，但记录真实原因
         logger.warning("knowledge_context: retrieval failed: %s", exc, exc_info=True)
