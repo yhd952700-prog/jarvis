@@ -35,7 +35,7 @@
 | 2 | 禁重建断言：可达资产集含 `wb-shell` + 主题四文件齐全 | `canon` |
 | 3 | 资产可达性：孤儿 chunk 报警，打包默认剔除 | `reachability --strict` |
 | 4 | 指纹对账：dist 变更必须重新签章 + 在本文件第 4 节留变更说明 | `fingerprint` |
-| 5 | 发布冒烟：包内 dist 冷启 + 三屏截图零 pageerror | `scripts/smoke_release_ui.py` |
+| 5 | 发布冒烟：包内 dist 冷启 + 零账号四屏截图零 pageerror（连模型一屏/未来/经典/重开，另含接口断言） | `scripts/smoke_release_ui.py` |
 | 6 | 测试口径纠偏：dist 契约测试 `tests/test_console_dist_contract.py`；vitest 标注见上 | pytest 子集 |
 | 7 | 成果落点双查：含前端改动的交付逐项写「落点文件 + 是否在发布物内 + 发布物内验证方式」 | 发布清单 |
 | 8 | os 树已删除 | 脚本 `scripts/verify_no_os_console.py`（禁重现） |
@@ -44,8 +44,15 @@
 
 1. `python scripts/check_frontend_guardrails.py all --strict` 全 PASS。
 2. `python scripts/verify_openapi_contract.py` PASS（后端契约与运行时一致）。
-3. 打包后以包内 dist 跑 `scripts/smoke_release_ui.py`：未来全景 / 经典 / 登录三屏
-   截图与基线比对、零 pageerror。
+3. 打包后以包内 dist 跑 `scripts/smoke_release_ui.py`（零账号口径，
+   2026-12-15 Hughes 决策：无账号/注册/登录墙）：四屏截图
+   （`01-model-gate` 连模型一屏可跳过 / `02-future` 未来外观工作台 /
+   `03-classic` 经典外观工作台 / `04-reopen` 全新上下文重开仍为
+   连模型一屏或工作台、绝不出现登录页或首启建号）与接口断言
+   （auth/config 报 account_wall=false、local-session 回环 200 且
+   非回环 Origin 403、无令牌访问被拒）全过、零 pageerror；
+   任一屏出现旧账号墙文案（建号/恢复码/时区向导/登录屏）即 FAIL。
+   旧「未来全景 / 经典 / 登录三屏」口径已随零账号决策作废，勿复活。
 4. 本次交付含前端改动时，逐项列落点双查表（护栏 7）。
 5. dist 有任何字节变更：先在本文件第 4 节登记变更说明（来源、原因、验证证据），
    再用 `src/upgrade/console_contract.py::build_stamp` 重新签章
