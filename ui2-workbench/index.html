@@ -22,7 +22,7 @@
 --comp-screen-a:#faf6ea;--comp-screen-b:#efe6d2;--comp-danger:#c6453a;
 --comp-overlay:rgba(38,35,28,.06);--comp-overlay-soft:rgba(38,35,28,.04);
 --comp-overlay-strong:rgba(38,35,28,.07);--comp-line:rgba(38,35,28,.08);
---stream-top:#faf6ea;--modebar-ink:#b8b09a;--err-ink:#c0392b;--note-ink:#7a5fd0;
+--stream-top:#faf6ea;--modebar-ink:#b8b09a;--err-ink:#c0392b;--note-ink:#8a8171;
 --conn-neutral:#8a8f98;--conn-testing:#d98a1f;
 --panel-glass:rgba(255,253,247,.94);--panel-glass-soft:rgba(255,253,247,.8);
 --scrim:rgba(38,35,28,.45);--scrim-soft:rgba(38,35,28,.42);
@@ -509,11 +509,11 @@ body.dark{color-scheme:dark;--on-ink:#262219;--comp-bg:#211e16;--comp-panel:#2b2
 .ico-preview .app-ico{width:56px;height:56px;border-radius:18px}
 .ico-preview .app-ico .mbadge{width:22px;height:22px}
 .ico-preview .app-ico .mbadge svg{width:14px;height:14px}.app-card .tx{flex:1;min-width:0}.app-card small{display:block;color:var(--ink2);font-size:var(--fs-12);margin-top:2px}
-.app-pick-list{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:6px 0}
+.app-pick-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:6px;margin:6px 0}
 .modal label.app-pick{display:flex;margin:0}.app-pick{display:flex;align-items:center;gap:8px;min-width:0;padding:8px 10px;border:1px solid var(--line);border-radius:12px;cursor:pointer;font-size:var(--fs-13)}
 .app-pick input{width:18px;height:18px;flex:none}
 .app-pick .app-ico{width:30px;height:30px;border-radius:9px}.app-pick .app-ico svg{width:18px;height:18px}
-.app-pick .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.app-pick .nm{flex:1;min-width:0;white-space:normal;word-break:break-word;line-height:1.25}
 .app-pick.unconn{opacity:.75}.app-pick .vault-badge{overflow:hidden;text-overflow:ellipsis;flex:none;max-width:46%}
 @media(max-width:640px){.app-pick-list{grid-template-columns:1fr}.app-pick{min-height:44px}}
 .app-search{width:100%;max-width:980px;border:1px solid var(--line);border-radius:99px;padding:11px 18px;background:var(--panel);color:var(--ink);font-size:var(--fs-14)}
@@ -2528,7 +2528,7 @@ function connectedAppsHTML(disabled){const sel=disabled||[];const conn=APPS.filt
  const list=APPS.filter(a=>a[5]||appStatus(a)[1]||sel.includes(a[0]))
   .sort((x,y)=>appStatus(y)[1]-appStatus(x)[1]);
  const rows=list.map(a=>{const st=appStatus(a);return `<label class="app-pick ${st[1]?"":"unconn"}"><input type="checkbox" class="fApp" value="${a[0]}" ${sel.includes(a[0])?"":"checked"}>${appIcon(a)}<span class="nm">${esc(a[1])}</span><span class="vault-badge ${st[1]?"ok":""}">${st[0].replace(" · 原型","")}</span></label>`}).join("");
- return `<div class="field-hint">已连接 ${conn.length} 个 · 共 ${APPS.length} 个应用。应用默认全开，取消勾选 = 关闭个别应用；未连接的明示「未连接」，连接后才生效。${LIVE?"":"原型模式未连接真实账号。"} <button type="button" class="chip" onclick="closeModal();document.body.classList.contains('mobile')?phShow('apps'):show('apps')">去连接应用</button></div><div class="app-pick-list">${rows}</div>`}
+ return `<div class="field-hint">已连接 ${conn.length} 个 <button type="button" class="chip" onclick="closeModal();document.body.classList.contains('mobile')?phShow('apps'):show('apps')">去连接应用</button></div><div class="app-pick-list">${rows}</div>`}
 function refreshAppsBox(){const box=document.getElementById("fAppsBox");if(!box)return;const sel=[...box.querySelectorAll(".fApp:not(:checked)")].map(x=>x.value);box.innerHTML=connectedAppsHTML(sel)}
 function draftForm(title,sub,btn,fn,isCreate,opts){const d=draft;opts=opts||{};const inDrawer=!!opts.container;
  if((d.approval||"").indexOf("全部开放")===0)d.approval=APPROVAL_OPEN; /* 旧存值归一到带保留边界的新文案 */
@@ -2557,7 +2557,7 @@ function draftForm(title,sub,btn,fn,isCreate,opts){const d=draft;opts=opts||{};c
    <button type="button" class="avshuffle" onclick="randomAvatar()">随机推荐一款</button>
    <span style="font-size:var(--fs-12);color:var(--ink3)">头像只从吉祥物家族 14 款里选，不上传自定义头像</span></div>`}
  <details class="adv"${advOpen}><summary>高级设置</summary>
- <details class="adv-group"><summary>1 身份组织</summary>
+ <details class="adv-group" name="advGroups"><summary>1 身份组织</summary>
  <label>岗位（自动建议，可改）</label><input id="fRole" value="${esc(d.role||"")}" oninput="draft.roleManual=true;refreshInferHint()">
  ${effRole==="chief"?`<input type="hidden" id="fCompany" value="">`:""}
  <details class="adv"><summary>部门（可选，折叠）</summary>
@@ -2566,9 +2566,9 @@ function draftForm(title,sub,btn,fn,isCreate,opts){const d=draft;opts=opts||{};c
  <div style="display:flex;align-items:center;justify-content:space-between;gap:16px;margin:14px 0 6px"><label for="fCollabRole" style="margin:0">协作角色</label><select id="fCollabRole" onchange="refreshLeadOption()" style="width:auto;min-width:160px;margin:0"><option value="member" ${effRole==="member"?"selected":""}>成员</option><option value="lead" ${effRole==="lead"?"selected":""}>空间主管${leadExisting?("（现任："+esc(leadExisting.name)+"，保存后自动交接）"):""}</option><option value="chief" ${effRole==="chief"?"selected":""}>JARVIS（总负责人）${chiefExisting?("（现任："+esc(chiefExisting.name)+"，保存后原降空间主管）"):""}</option></select></div>
  <div class="field-hint" id="leadHint">${effRole==="chief"?("身份自动：岗位 JARVIS、归属全部空间、汇报 Hughes。"+(chiefExisting?("保存后原 JARVIS「"+esc(chiefExisting.name)+"」自动降为空间主管。"):"管所有空间，空间主管向它汇报。")):effRole==="lead"?(leadExisting?("保存后「"+esc(leadExisting.name)+"」自动降为成员，每空间一位主管。向 JARVIS 汇报。"):"向 JARVIS 汇报。"):(leadExisting?("本空间主管是「"+esc(leadExisting.name)+"」，成员向主管汇报。"):"")}</div>
  </details>
- <details class="adv-group"><summary>2 模型与记忆</summary>
+ <details class="adv-group" name="advGroups"><summary>2 模型与记忆</summary>
  <label>Provider 账号</label><select id="fProvider">${providerOptionsHTML(cfg.model_memory.provider_id||d.providerId||"")}</select>
- <div class="mh-note">换模型下一条消息起生效。</div>
+
  <label>主模型</label><select id="fModel">${concreteModelOptions(d.model||"继承全局默认",d.modelPk||"")}</select>
  <label>备用模型</label><select id="fBackup">${concreteModelOptions(d.backupModel||"继承全局默认",d.backupModelPk||"")}</select>
  <div class="mh-note" id="modelSourceNote">${hasApiModels()?"来源已标注。":'未连接模型，继承全局默认。<button type="button" class="chip" onclick="closeModal();document.body.classList.contains(\'mobile\')?phShow(\'models\'):show(\'models\')">去连接模型</button>'}</div>
@@ -2577,36 +2577,36 @@ function draftForm(title,sub,btn,fn,isCreate,opts){const d=draft;opts=opts||{};c
  <label><input type="checkbox" id="fMemDept" ${cfg.model_memory.memory.department_shared?"checked":""}> 部门共享</label>
  <label><input type="checkbox" id="fMemSpace" ${cfg.model_memory.memory.space_knowledge?"checked":""}> 空间知识</label>
  <label><input type="checkbox" id="fMemCompany" ${cfg.model_memory.memory.company_knowledge?"checked":""}> 空间共享知识</label></div>
- <div class="mh-note">共享须先有归属。</div>
+
  </details>
- <details class="adv-group"><summary>3 Skills 与应用（全部默认可用）</summary>
+ <details class="adv-group" name="advGroups"><summary>3 Skills 与应用（全部默认可用）</summary>
  <input type="hidden" id="fSkills" value="${esc((()=>{const off=[...new Set([...(cfg.skills_tools.disabled_skills||[]),...skillsDisabled(d.skills)])];return off.length?'全部可用（已关闭：'+off.join('、')+'）':'全部可用'})())}"><div class="skill-chips">${ALL_SKILLS.map(sk=>`<button type="button" aria-pressed="${(cfg.skills_tools.disabled_skills||[]).includes(sk)||skillsDisabled(d.skills).includes(sk)?"false":"true"}" onclick="toggleSkill(this,'${sk}')">${sk}</button>`).join("")}</div>
  <div class="field-hint"><label><input type="checkbox" id="fPlugins" ${cfg.skills_tools.plugins_enabled?"checked":""}> Plugins</label>
  <label><input type="checkbox" id="fMcp" ${cfg.skills_tools.mcp_enabled?"checked":""}> MCP</label>
  ${[["browser","浏览器"],["computer","电脑"],["terminal","终端（未接通）"],["files","文件"]].map(o=>`<label${o[0]==="terminal"?' style="opacity:.55" title="终端未接通，后端接入后开放"':""}><input type="checkbox" class="fToolCat" value="${o[0]}" ${cfg.skills_tools.tool_categories[o[0]]?"checked":""}${o[0]==="terminal"?" disabled":""}> ${o[1]}</label>`).join("")}</div>
  <label>连接应用（默认全开，取消勾选关闭个别）</label><div id="fAppsBox">${connectedAppsHTML(cfg.skills_tools.disabled_apps||[])}</div>
- <div class="mh-note">未连接的应用连接后才生效；真正执行仍以第 4 组权限中心 grants 为准。</div>
+
  </details>
- <details class="adv-group"><summary>4 安全与审批</summary>
+ <details class="adv-group" name="advGroups"><summary>4 安全与审批</summary>
  <label>工具权限（粗模板，逐项在下方权限中心）</label><select id="fToolPerm">${["安全默认（只读与拟稿优先）","可执行本地工具，重要动作先批准","全部开放（当前环境实际支持的权限；保留边界仍需确认）"].map(p=>`<option ${p===(d.toolPerm||"安全默认（只读与拟稿优先）")?"selected":""}>${p}</option>`).join("")}</select>
  <label>Permission Profile（权限：它能做什么）</label><select id="fPermProfile">${["安全默认","只读与拟稿","开发工程师","运营执行","全部开放（权限范围；保留边界审批不变）"].map(p=>`<option ${p===(d.permProfile||"安全默认")?"selected":""}>${p}</option>`).join("")}</select>
  <label>Approval Policy（审批：做之前要不要等你批准）</label><select id="fApproval" onchange="onApprovalChange(this.value)">${["付款 / 购买 / 合同 / 支出 / API Key 始终需 Hughes 确认","重要动作先经你批准","全部动作先经你批准",APPROVAL_OPEN].map(p=>`<option ${p===(d.approval||"付款 / 购买 / 合同 / 支出 / API Key 始终需 Hughes 确认")?"selected":""}>${p}</option>`).join("")}</select>
  <div class="mh-note" id="approvalHint">${approvalHintText(d.approval||"付款 / 购买 / 合同 / 支出 / API Key 始终需 Hughes 确认")}</div>
- <div class="safenote">员工级审批优先于全局审核模式；保留边界：付款 / 购买 / 合同 / 支出 / API Key 始终需 Hughes 确认，员工级与全局「全部开放」都不能绕过；新审批规则对保存后的新操作立即生效，已发出的审批卡按原规则处置。</div>
+ <div class="safenote">付款 / 购买 / 合同 / 支出 / API Key 始终需 Hughes 确认。</div>
  ${LIVE&&editing?'<div id="livePermBox"></div>':""}
  </details>
- <details class="adv-group"><summary>5 协作与通知</summary>
+ <details class="adv-group" name="advGroups"><summary>5 协作与通知</summary>
  <label>协作范围（只同空间，禁跨空间）</label><select id="fCollabMode">${[["same_space","同空间员工可协作"],["selected","只与指定员工协作"],["none","不协作"]].map(o=>`<option value="${o[0]}" ${o[0]===cfg.collaboration.mode?"selected":""}>${o[1]}</option>`).join("")}</select>
  <div class="field-hint">${peers.length?peers.map(e=>`<label><input type="checkbox" class="fPeer" value="${esc(e.id)}" ${(cfg.collaboration.peer_agent_ids||[]).includes(e.id)?"checked":""}> ${esc(e.name)}</label>`).join(""):"当前 Space 暂无其他员工可选"}</div>
- <div class="mh-note">移出指定名单或改「不协作」保存后立即失效，后续协作判定读最新配置。</div>
+
  <label>通知</label><div class="field-hint">${[["completed","任务完成"],["blocked","受阻"],["approval","待审批"],["budget","预算提醒"]].map(o=>`<label><input type="checkbox" class="fNotify" value="${o[0]}" ${cfg.collaboration.notifications[o[0]]?"checked":""}> ${o[1]}</label>`).join("")}</div>
  </details>
- <details class="adv-group"><summary>6 预算与限制（软提醒不中断）</summary>
+ <details class="adv-group" name="advGroups"><summary>6 预算与限制（软提醒不中断）</summary>
  <label>单员工月软上限 USD（空=不设）</label><input id="fBudgetSoft" type="number" min="0" step="0.01" value="${cfg.budget.soft_limit_usd==null?"":cfg.budget.soft_limit_usd}">
  <label>提醒阈值（0-1，如 0.8 = 用到 80% 提醒）</label><input id="fBudgetRatio" type="number" min="0.01" max="1" step="0.01" value="${cfg.budget.warn_at_ratio||0.8}">
  <label>月 Token 软上限（空=不设）</label><input id="fBudgetTokens" type="number" min="0" step="1" value="${cfg.budget.monthly_token_limit==null?"":cfg.budget.monthly_token_limit}">
  <label>模型资源限制说明</label><input id="fBudgetNote" value="${esc(cfg.budget.model_resource_note||"")}" placeholder="例如：优先用便宜模型，长任务先提醒">
- <div class="mh-note">预算只做软提醒：达到阈值通知 Hughes，不中断员工工作、不硬停任务。</div>
+
  </details>
  <div id="saveErr"></div>
  </details>
@@ -3291,7 +3291,7 @@ body.comp-expanded #view-chat.on{grid-template-columns:1fr 380px}
 #createErr .warn-acts button{flex:1;min-height:44px;border-radius:var(--rd-pill);font:inherit;font-weight:700;cursor:pointer;white-space:nowrap}
 #createErr .warn-primary{background:var(--amber);color:#fff;border:0}
 #createErr .warn-secondary{background:var(--panel);color:var(--ink2);border:1px solid var(--line)}
-.modal-foot .btn-p{flex:1 1 auto;min-width:0;width:auto;position:static;box-shadow:none;white-space:nowrap;margin-top:0}
+.modal-foot .btn-p{flex:1 1 180px;min-width:180px;width:auto;position:static;box-shadow:none;white-space:nowrap;margin-top:0;overflow:visible}
 .modal-foot .btn-g{flex:0 0 auto;width:auto;min-height:48px;padding:0 var(--sp-4);white-space:nowrap}
 body.mobile .modal{max-height:96dvh}
 body.mobile .ph-comp-in,body.mobile .comp-in{margin-bottom:64px}
@@ -3318,7 +3318,7 @@ body.mobile .ph-empty .btn-p{min-height:48px;padding:0 22px}
 .app-more{min-height:36px;padding:0 12px}
 body.mobile .app-more{min-height:44px}
 .roster-edge{width:28px}
-input[type=checkbox]{width:24px;height:24px;accent-color:var(--amber);cursor:pointer;flex:none}
+input[type=checkbox]{appearance:none;-webkit-appearance:none;width:22px;height:22px;border:1.5px solid var(--line);border-radius:6px;background:var(--raised);cursor:pointer;flex:none;vertical-align:-5px;margin:0 4px 0 0}input[type=checkbox]:checked{background:var(--amber) url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 12 12%27%3E%3Cpath d=%27M2 6.5 4.8 9 10 3%27 fill=%27none%27 stroke=%27white%27 stroke-width=%272%27 stroke-linecap=%27round%27/%3E%3C/svg%3E") center/14px no-repeat;border-color:var(--amber)}input[type=checkbox]:disabled{opacity:.45;cursor:default}
 button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--focus-ring,var(--amber));outline-offset:2px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
 </style>
