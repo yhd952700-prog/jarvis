@@ -116,6 +116,7 @@ def _plugins_text(plugins: dict[str, Any]) -> str:
     failed = int(plugins.get("failed") or 0)
     if status in ("pending", "running"):
         return f"插件后台激活中（{activated}/{total}）"
+    parts = []
     if status == "failed" or failed > 0:
         failures = [
             item for item in (plugins.get("failures") or [])
@@ -126,8 +127,22 @@ def _plugins_text(plugins: dict[str, Any]) -> str:
             pid = failures[0].get("plugin_id") or "插件自启流程"
             err = str(failures[0].get("error") or "").strip()
             first = f"，首个失败 {pid}：{err}" if err else f"，首个失败 {pid}"
-        return f"插件激活失败 {failed}/{total}{first}"
-    return ""
+        parts.append(f"插件激活失败 {failed}/{total}{first}")
+    discover = plugins.get("discover") or {}
+    if isinstance(discover, dict) and int(discover.get("failed") or 0) > 0:
+        failures = [
+            item for item in (discover.get("failures") or [])
+            if isinstance(item, dict)
+        ]
+        first = ""
+        if failures:
+            name = failures[0].get("plugin") or "未知插件"
+            stage = str(failures[0].get("stage") or "").strip()
+            err = str(failures[0].get("error") or "").strip()
+            where = f"{name}（{stage}）" if stage else str(name)
+            first = f"，首个失败 {where}：{err}" if err else f"，首个失败 {where}"
+        parts.append(f"插件发现失败 {int(discover['failed'])} 个{first}")
+    return "；".join(parts)
 
 
 def describe_startup(result: dict[str, Any]) -> str:

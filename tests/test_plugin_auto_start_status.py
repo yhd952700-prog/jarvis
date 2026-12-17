@@ -245,3 +245,166 @@ def test_desktop_gate_describes_plugin_state():
         log_dir=None,
     )
     assert result["plugins"] == {"status": "done", "total": 1}
+
+
+# ---------------------------------------------------------------------------
+# batch t：discover 失败明细（插件名/阶段/脱敏原因）进 startup
+# ---------------------------------------------------------------------------
+
+_FAKE_SECRET = "sk-testsecretvalue123456"
+
+
+def _write_discover_fixture(root):
+    """tmp 配置根：一个好插件 + 导入失败 + 坏 manifest，各一。"""
+    good = root / "goodone"
+    good.mkdir(parents=True)
+    (good / "goodone_plugin.py").write_text(
+        "from src.plugins.base import Plugin, PluginMetadata\n"
+        "\n"
+        "class GoodOnePlugin(Plugin):\n"
+        "    def __init__(self, metadata=None):\n"
+        "        super().__init__(metadata or PluginMetadata(\n"
+        "            name='goodone', version='1.0.0'))\n"
+        "    async def initialize(self): pass\n"
+        "    async def start(self): pass\n"
+        "    async def stop(self): pass\n"
+        "    async def reload(self): pass\n"
+        "    async def execute(self, context): return {}\n",
+        encoding="utf-8",
+    )
+    bad_import = root / "badimport"
+    bad_import.mkdir(parents=True)
+    (bad_import / "badimport_plugin.py").write_text(
+        "raise RuntimeError(\n"
+        f"    'import boom at {root}/badimport/badimport_plugin.py "
+        f"api_key={_FAKE_SECRET}'\n"
+        "    '\\nTraceback (most recent call last): fake stack line')\n",
+        encoding="utf-8",
+    )
+    bad_manifest = root / "badmanifest"
+    bad_manifest.mkdir(parents=True)
+    (bad_manifest / "badmanifest_plugin.py").write_text(
+        "from src.plugins.base import Plugin, PluginMetadata\n"
+        "\n"
+        "class BadManifestPlugin(Plugin):\n"
+        "    def __init__(self, metadata=None):\n"
+        "        super().__init__(metadata or PluginMetadata(\n"
+        "            name='badmanifest', version='1.0.0'))\n"
+        "    @property\n"
+        "    def metadata(self):\n"
+        "        raise ValueError(\n"
+        f"            'bad manifest at {root}/badmanifest/manifest.json "
+        f"api_key={_FAKE_SECRET}'\n"
+        "            '\\nTraceback (most recent call last): fake stack')\n"
+        "    @metadata.setter\n"
+        "    def metadata(self, value):\n"
+        "        self._metadata = value\n"
+        "    async def initialize(self): pass\n"
+        "    async def start(self): pass\n"
+        "    async def stop(self): pass\n"
+        "    async def reload(self): pass\n"
+        "    async def execute(self, context): return {}\n",
+        encoding="utf-8",
+    )
+    return root
+
+
+def _run_discover_fixture(monkeypatch, tmp_path):
+    root = _write_discover_fixture(tmp_path / "disk-plugins")
+    registry = plugin_mod.PluginRegistry(
+        registry_path=str(tmp_path / "registry"))
+    monkeypatch.setattr(plugin_mod, "_disk_plugin_roots", lambda: [root])
+    result = plugin_mod.discover_disk_plugins(registry)
+    return root, registry, result
+
+
+def test_discover_failures_recorded_with_stage_and_sanitized(
+        monkeypatch, tmp_path):
+    root, registry, result = _run_discover_fixture(monkeypatch, tmp_path)
+
+    # 成功路径不变：好插件照常发现，两个坏插件不中断发现。
+    assert result["discovered"] == 1
+    assert result["plugin_ids"] == ["goodone"]
+    assert set(result["failed"]) == {
+        "badimport/badimport_plugin.py",
+        "badmanifest/badmanifest_plugin.py",
+    }
+
+    status = plugin_mod.plugin_auto_start_status()
+    discover = status["discover"]
+    assert discover["discovered"] == 1
+    assert discover["failed"] == 2
+    by_plugin = {item["plugin"]: item for item in discover["failures"]}
+    assert by_plugin["badimport"]["stage"] == "import"
+    assert by_plugin["badmanifest"]["stage"] == "manifest"
+    for item in discover["failures"]:
+        error = item["error"]
+        # 脱敏：无本机路径、无密钥、无堆栈原文（只剩类型+首行）。
+        assert str(root) not in error
+        assert str(tmp_path) not in error
+        assert _FAKE_SECRET not in error
+        assert "Traceback" not in error
+        assert "fake stack" not in error
+        assert "\n" not in error
+    assert "RuntimeError" in by_plugin["badimport"]["error"]
+    assert "ValueError" in by_plugin["badmanifest"]["error"]
+
+    # 返回值 failures 与状态同源；快照是副本，改它不污染内部状态。
+    assert result["failures"] == discover["failures"]
+    discover["failures"].append({"plugin": "x", "stage": "import",
+                                  "error": "y"})
+    assert plugin_mod.plugin_auto_start_status()["discover"]["failed"] == 2
+
+    # 幂等早退不覆盖已记录明细。
+    again = plugin_mod.discover_disk_plugins(registry)
+    assert again["discovered"] == 0
+    assert len(again["failures"]) == 2
+    assert plugin_mod.plugin_auto_start_status()["discover"]["failed"] == 2
+
+
+def test_startup_exposes_discover_failures_without_500(
+        monkeypatch, tmp_path):
+    root, _registry, _result = _run_discover_fixture(monkeypatch, tmp_path)
+    # lifespan 里 register_builtin_plugins 会对全局注册表再 discover；
+    # 标记已发现，避免真实扫描覆盖本测试记录的明细（幂等早退保留明细）。
+    global_registry = plugin_mod.get_plugin_registry()
+    monkeypatch.setattr(
+        global_registry, "_disk_plugins_discovered", True, raising=False)
+
+    with TestClient(get_app()) as client:
+        response = client.get("/v1/startup")
+    assert response.status_code == 200
+    body = response.json()
+    discover = body["plugins"]["discover"]
+    assert discover["failed"] == 2
+    stages = {item["plugin"]: item["stage"]
+              for item in discover["failures"]}
+    assert stages == {"badimport": "import", "badmanifest": "manifest"}
+    # 整份响应脱敏：路径与密钥 nowhere。
+    assert str(root) not in response.text
+    assert _FAKE_SECRET not in response.text
+    assert "Traceback" not in response.text
+    # discover 失败是非关键后台失败：degraded，但核心可用。
+    assert body["state"] == "degraded"
+    assert body["core_ready"] is True
+
+
+def test_desktop_gate_describes_discover_failures():
+    from src.desktop.startup import describe_startup
+
+    text = describe_startup({
+        "state": "degraded", "elapsed": 1.2, "errors": [],
+        "plugins": {
+            "status": "done", "total": 1, "activated": 1, "failed": 0,
+            "failures": [],
+            "discover": {
+                "discovered": 1, "skipped": 0, "failed": 2,
+                "failures": [{
+                    "plugin": "badimport", "stage": "import",
+                    "error": "RuntimeError: import boom",
+                }],
+            },
+        },
+    })
+    assert "插件发现失败 2 个" in text
+    assert "badimport（import）" in text

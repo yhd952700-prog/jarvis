@@ -144,7 +144,13 @@ lifespan 在标记核心就绪后启动一个 daemon 线程：
     "status": "idle | disabled | pending | running | done | failed",
     "total": 60, "activated": 60, "failed": 0, "pending": 0,
     "failures": [{"plugin_id": "...", "error": "..."}],
-    "started_at": "2026-...", "finished_at": "2026-..."
+    "started_at": "2026-...", "finished_at": "2026-...",
+    "discover": {
+      "discovered": 60, "skipped": 0, "failed": 0,
+      "failures": [{"plugin": "...",
+                    "stage": "scan | import | manifest | register",
+                    "error": "..."}]
+    }
   },
   "degraded": [],
   "startup_check": {}
@@ -155,7 +161,11 @@ lifespan 在标记核心就绪后启动一个 daemon 线程：
 `pending`/`running` 时核心已可用、插件逐个激活中；`failed > 0`
 或 `status="failed"` 时整体 `state="degraded"`，失败原因在
 `plugins.failures` 脱敏可见。`disabled` 表示配置关闭 auto_start，
-与尚未调度的 `idle` 区分。
+与尚未调度的 `idle` 区分。`plugins.discover` 是最近一次盘上插件
+发现扫描明细（加法字段）：发现失败的插件进不了激活候选集，其
+插件名 / 阶段（`scan|import|manifest|register`）/ 脱敏原因
+（无本机路径、无密钥、无堆栈原文）在 `plugins.discover.failures`
+可见，`discover.failed > 0` 同样使整体 `state="degraded"`。
 
 前端建议行为：
 
@@ -164,7 +174,8 @@ lifespan 在标记核心就绪后启动一个 daemon 线程：
   "正在预热对话能力"（不影响登录 / 配模型）；`plugins.status` 为
   `pending`/`running` 时可选提示"插件后台激活中（activated/total）"。
 * `state="degraded"`：核心可用，但后台有组件失败；用
-  `background.errors[*].error` 与 `plugins.failures[*].error`
+  `background.errors[*].error`、`plugins.failures[*].error` 与
+  `plugins.discover.failures[*]`（插件名 + 阶段 + 原因）
   展示真实原因，不要笼统成"启动失败"。
 
 ## 安全边界：反向代理与显式开关

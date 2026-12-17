@@ -33,7 +33,13 @@
         "status": "idle" | "disabled" | "pending" | "running" | "done" | "failed",
         "total": 60, "activated": 58, "failed": 2, "pending": 0,
         "failures": [{"plugin_id": "...", "error": "..."}],
-        "started_at": "2026-..." | null, "finished_at": "2026-..." | null
+        "started_at": "2026-..." | null, "finished_at": "2026-..." | null,
+        "discover": {
+          "discovered": 60, "skipped": 0, "failed": 0,
+          "failures": [{"plugin": "...",
+                        "stage": "scan" | "import" | "manifest" | "register",
+                        "error": "..."}]
+        }
       }
     }
 
@@ -42,6 +48,11 @@
 逐个激活；个别插件激活失败（``failed > 0``）或激活流程本身异常
 （``status="failed"``）时整体 ``state="degraded"``，失败原因在
 ``plugins.failures`` 里脱敏可见，不假装全部就绪。
+``plugins.discover`` 是最近一次盘上插件发现扫描的明细（加法字段）：
+发现失败的插件进不了激活候选集，其插件名 / 阶段
+（``scan|import|manifest|register``）/ 脱敏原因（无本机路径、无密钥、
+无堆栈原文）在 ``plugins.discover.failures`` 可见，
+``discover.failed > 0`` 同样使整体 ``state="degraded"``。
 
 语义：``core_ready=true`` 时用户已能登录、发消息、配模型（与 ``/v1/health``
 返回 200 等价）。``state="degraded"`` 表示核心可用、但有**非关键**后台初始化
@@ -131,11 +142,13 @@ def get_startup_status(request: Request) -> JSONResponse:
     if state == "ready" and snapshot["background"]["status"] == "failed":
         state = "degraded"
     plugins = _plugin_auto_start_status()
+    discover = plugins.get("discover") or {}
     if state == "ready" and (
         plugins.get("status") in ("failed", "unknown")
         or plugins.get("failed", 0) > 0
+        or (isinstance(discover, dict) and discover.get("failed", 0) > 0)
     ):
-        # 插件激活失败是非关键后台组件失败：核心可用，但不许报全就绪。
+        # 插件发现/激活失败是非关键后台组件失败：核心可用，但不许报全就绪。
         state = "degraded"
     degraded = boot_report.degraded_components()
     if degraded:
@@ -178,4 +191,6 @@ def _plugin_auto_start_status() -> dict:
             ],
             "started_at": None,
             "finished_at": None,
+            "discover": {"discovered": 0, "skipped": 0,
+                         "failed": 0, "failures": []},
         }
