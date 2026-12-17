@@ -303,9 +303,13 @@ SOURCE_STATUS: List[Dict[str, Any]] = [
         "模型断连：test-connection/discover 真实失败、provider "
         "停用/删除 -> 默认模型绑该 provider 且无异 provider 备用"
         "模型的员工 connection.lost；真实成功且当前 offline 才 "
-        "restored（不踩 working/锁定态，无定时器探活）。设备断连"
-        "无员工绑定字段（device_registry/cross_device 实查），"
-        "仍无生产者，不冒充；进程重启后无事件员工 API 呈 offline"
+        "restored（不踩 working/锁定态，无定时器探活）。"
+        "device-disconnect 补设备断连：设备-员工加法绑定"
+        "（不可变 Agent ID+Space 快照，绑/解绑 API），撤销/心跳"
+        "超时（有效 last_seen 超阈值、机会式评估挂真实请求路径，"
+        "无定时器冒充）只对绑定员工发 lost，claim/verify/relay "
+        "登记/auth 换令牌真实成功且当前 offline 才 restored，"
+        "无绑定丢弃计数；进程重启后无事件员工 API 呈 offline"
         "（no_runtime_event_yet），不冒充待命。",
     },
     {
@@ -850,14 +854,18 @@ def notify_agent_resumed(agent_id: Any,
                    payload={"source_event": "agent.resumed"})
 
 
-def notify_connection_lost(agent_id: Any) -> bool:
-    return _notify(agent_id, "connection.lost",
-                   payload={"source_event": "connection.lost"})
+def notify_connection_lost(agent_id: Any,
+                           payload: Optional[Mapping] = None) -> bool:
+    merged = {"source_event": "connection.lost"}
+    merged.update(dict(payload or {}))
+    return _notify(agent_id, "connection.lost", payload=merged)
 
 
-def notify_connection_restored(agent_id: Any) -> bool:
-    return _notify(agent_id, "connection.restored",
-                   payload={"source_event": "connection.restored"})
+def notify_connection_restored(agent_id: Any,
+                               payload: Optional[Mapping] = None) -> bool:
+    merged = {"source_event": "connection.restored"}
+    merged.update(dict(payload or {}))
+    return _notify(agent_id, "connection.restored", payload=merged)
 
 
 def notify_process_exit(agent_id: Any) -> bool:

@@ -58,6 +58,15 @@ relay 带可信头 ``X-Jarvis-Device=<relay_id>``（仅 relay 身份成立时
 作用于同一条记录：都踢 relay Cookie、都吊销已发令牌、verify 都
 失败。已撤销 tombstone 不复活；主体不一致不跨主体合并、不烧码、
 不回对方设备信息。无 relay 身份的本机 claim 保持原样（不绑）。
+
+设备-员工绑定与断连生产者（device-disconnect）：设备记录加法
+字段 employee_bindings（不可变 Agent ID + Space 快照）与
+connection_state；PUT/DELETE /devices/{id}/employee-bindings/
+{agent_id} 绑/解绑（跨 Space 拒绝、已撤销不可新绑、审计）；
+撤销/心跳超时（机会式评估挂列设备与 relay 名单同步，无定时
+器）只对绑定员工发 connection.lost，claim/verify/relay 登记/
+auth 换令牌真实成功且当前 offline 才 connection.restored，
+无绑定丢弃计数（见 device_connection）。
 """
 from __future__ import annotations
 
@@ -73,7 +82,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
-from . import device_registry
+from . import device_connection, device_registry
 from .account_context import (
     AccountContext,
     require_account_principal,
@@ -334,6 +343,11 @@ def claim_pairing_code(body: PairClaim, request: Request) -> Dict[str, Any]:
                 "last_seen_at": now,
                 "revoked_at": None,
                 "token_jtis": [],
+                "employee_bindings": [],
+                "connection_state": "connected",
+                "disconnect_reason": None,
+                "connection_changed_at": now,
+                "disconnect_notified_agent_ids": [],
             }
             data["devices"].append(device)
         entry["used_at"] = now
@@ -375,6 +389,10 @@ def claim_pairing_code(body: PairClaim, request: Request) -> Dict[str, Any]:
     if error:
         raise HTTPException(403, detail={"code": "pairing_code_invalid",
                                          "message": "配对码不正确或已失效，请在电脑上重新生成。"})
+    # claim 成功是设备真实在线信号：此前断连通知过的绑定员工
+    # 当前 offline 才 restored（device_connection 内判定）。
+    device_connection.note_device_connected(
+        str(outcome.get("device_id") or ""), source="pairing_claim")
     outcome["audit_recorded"] = _audit_device_event(
         "cross_device.device.claimed",
         str(outcome.get("principal") or ""),
@@ -415,6 +433,10 @@ def verify_device(body: DeviceVerify, request: Request) -> Dict[str, Any]:
     if "device" not in outcome:
         raise HTTPException(403, detail={"code": "device_not_authorized",
                                          "message": "这台设备未配对或已被撤销，请重新配对。"})
+    device_connection.note_device_connected(
+        body.device_id, source="device_verify")
+    outcome["device"]["connection_state"] = "connected"
+    outcome["device"]["disconnect_reason"] = None
     return {"ok": True, "device": outcome["device"]}
 
 
@@ -431,6 +453,8 @@ def list_devices(
     """
     _require_local_or_relay(request)
     owner = _is_owner(ctx)
+    # 机会式心跳超时评估（真实请求路径，无后台定时器冒充探活）。
+    device_connection.evaluate_heartbeat_timeouts()
     data = device_registry.load()
     visible = [
         d for d in data["devices"]
@@ -465,6 +489,9 @@ def list_devices(
             "revoked": False,
             "revoked_at": None,
             "can_revoke": bool(owner),
+            "employee_bindings": [],
+            "connection_state": "unknown",
+            "disconnect_reason": None,
         })
     return {"devices": devices, "count": len(devices),
             "can_revoke_devices": owner}
@@ -567,6 +594,10 @@ def revoke_device(
     if outcome.get("not_found"):
         raise _denied(404, "device_not_found", "找不到这台设备。")
     relay_id = str(outcome.get("relay_device_id") or "")
+    # 撤销是真实断连信号：只对绑定员工发 connection.lost。
+    disconnect = device_connection.note_device_disconnected(
+        str(outcome["device"].get("device_id") or device_id),
+        reason="revoked")
     stored_revoked = _revoke_relay_stored_tokens(relay_id)
     cookie_dropped = _drop_inline_relay_device(relay_id)
     device_pub = outcome["device"]
@@ -595,6 +626,199 @@ def revoke_device(
         # 内嵌 relay 当场掐掉为 True；独立 relay 靠撤销名单同步，
         # 数秒内 pop 设备使 Cookie 失效，这里如实不冒充已掐。
         "relay_cookie_dropped": cookie_dropped,
+        "audit_recorded": audit_recorded,
+        "notified_agent_ids": disconnect.get("notified") or [],
+    }
+
+
+# ------------------------------------------------------- 设备-员工绑定
+class EmployeeBindingBody(BaseModel):
+    # 可选的预期 Space：给了就必须与员工实际 Space 一致（跨
+    # Space 校验）；落盘快照一律以服务端读到的员工 Space 为准，
+    # 客户端不能自报 Space 把绑定挂到别的空间。
+    space_id: Optional[str] = Field(default=None, max_length=128)
+
+
+def _binding_target_device(device_id: str, ctx: AccountContext):
+    """定位可绑定设备：Owner 任意，成员仅自己名下，他人设备 404。"""
+    data = device_registry.load()
+    target = device_registry.find_device(data, device_id) or (
+        device_registry.find_by_relay_id(data, device_id)
+    )
+    if target is None or (
+        not _is_owner(ctx)
+        and str(target.get("principal") or "") != ctx.principal
+    ):
+        raise HTTPException(404, detail={
+            "code": "device_not_found", "message": "找不到这台设备。"})
+    return target
+
+
+@router.put("/devices/{device_id}/employee-bindings/{agent_id}")
+def bind_device_employee(
+    device_id: str,
+    agent_id: str,
+    body: EmployeeBindingBody,
+    request: Request,
+    ctx: AccountContext = Depends(require_write_account_principal),
+) -> Dict[str, Any]:
+    """把设备绑到一位员工（不可变 Agent ID + Space 快照）。
+
+    绑定后设备真实断连（撤销/心跳超时）只对该员工发
+    connection.lost，真实恢复信号才 connection.restored。
+    员工须对调用者可见、未归档；请求 space_id 与员工实际
+    Space 不符拒绝（跨 Space 不绑）；已撤销设备不可新绑。
+    重复绑定幂等；员工已迁 Space 时重绑更新快照。绑定本身
+    不是设备在线信号，不发 restored。
+    """
+    _require_local_or_relay(request)
+    target = _binding_target_device(device_id, ctx)
+    if target.get("revoked_at"):
+        raise HTTPException(409, detail={
+            "code": "device_revoked",
+            "message": "这台设备已被撤销，不能再绑定员工。"})
+    agent_id = agent_id.strip()
+    if agent_id == "jarvis":
+        if not _is_owner(ctx):
+            raise HTTPException(403, detail={
+                "code": "device_binding_owner_only",
+                "message": "只有 Hughes（Owner）能把设备绑到 Jarvis 本体。"})
+        space_id = ""
+    else:
+        from src.workbench.store import get_workbench_store
+
+        bot = get_workbench_store().get_bot(tuple(ctx.subtree), agent_id)
+        if bot is None:
+            # 不存在与不可见同响应，防枚举他人员工。
+            raise HTTPException(404, detail={
+                "code": "employee_not_found",
+                "message": "找不到这位员工。"})
+        if bot.get("archived"):
+            raise HTTPException(409, detail={
+                "code": "employee_archived",
+                "message": "这位员工已归档，不能绑定设备。"})
+        space_id = str(bot.get("space_id") or "")
+    if body.space_id is not None and body.space_id.strip() != space_id:
+        raise HTTPException(422, detail={
+            "code": "device_binding_space_mismatch",
+            "message": "员工不在所选空间里，跨空间不绑定。"})
+    now = time.time()
+    outcome: Dict[str, Any] = {}
+
+    def _bind(data):
+        device = device_registry.find_device(
+            data, str(target["device_id"]))
+        if device is None:
+            outcome["error"] = "device_not_found"
+            return
+        if device.get("revoked_at"):
+            outcome["error"] = "device_revoked"
+            return
+        bindings = device.setdefault("employee_bindings", [])
+        existing = next(
+            (b for b in bindings
+             if isinstance(b, dict) and b.get("agent_id") == agent_id),
+            None,
+        )
+        if existing is not None and str(
+                existing.get("space_id") or "") == space_id:
+            outcome["already_bound"] = True
+        elif existing is not None:
+            existing["space_id"] = space_id
+            existing["bound_at"] = now
+            existing["bound_by"] = ctx.principal
+            outcome["already_bound"] = False
+        else:
+            bindings.append({
+                "agent_id": agent_id,
+                "space_id": space_id,
+                "bound_at": now,
+                "bound_by": ctx.principal,
+            })
+            outcome["already_bound"] = False
+        outcome["device"] = device_registry.public_device(device)
+
+    device_registry.mutate(_bind)
+    if outcome.get("error") == "device_revoked":
+        raise HTTPException(409, detail={
+            "code": "device_revoked",
+            "message": "这台设备已被撤销，不能再绑定员工。"})
+    if outcome.get("error"):
+        raise HTTPException(404, detail={
+            "code": "device_not_found", "message": "找不到这台设备。"})
+    audit_recorded = _audit_device_event(
+        "cross_device.device.employee_bound",
+        ctx.principal,
+        str(target["device_id"]),
+        "allowed",
+        {"agent_id": agent_id, "space_id": space_id,
+         "already_bound": bool(outcome.get("already_bound"))},
+    )
+    return {
+        "ok": True,
+        "device": outcome["device"],
+        "binding": {"agent_id": agent_id, "space_id": space_id},
+        "already_bound": bool(outcome.get("already_bound")),
+        "audit_recorded": audit_recorded,
+    }
+
+
+@router.delete("/devices/{device_id}/employee-bindings/{agent_id}")
+def unbind_device_employee(
+    device_id: str,
+    agent_id: str,
+    request: Request,
+    ctx: AccountContext = Depends(require_write_account_principal),
+) -> Dict[str, Any]:
+    """解绑设备-员工（幂等：无此绑定 removed=false 不报错）。
+
+    解绑本身不发状态事件；此后该设备断连不再归属该员工。
+    已撤销设备也可解绑清理。
+    """
+    _require_local_or_relay(request)
+    target = _binding_target_device(device_id, ctx)
+    agent_id = agent_id.strip()
+    outcome: Dict[str, Any] = {}
+
+    def _unbind(data):
+        device = device_registry.find_device(
+            data, str(target["device_id"]))
+        if device is None:
+            outcome["error"] = "device_not_found"
+            return
+        bindings = device.get("employee_bindings") or []
+        kept = [
+            b for b in bindings
+            if not (isinstance(b, dict)
+                    and b.get("agent_id") == agent_id)
+        ]
+        outcome["removed"] = len(kept) != len(bindings)
+        device["employee_bindings"] = kept
+        # 断连通知名单同步清掉，恢复信号不再归属已解绑员工。
+        device["disconnect_notified_agent_ids"] = [
+            item for item in (
+                device.get("disconnect_notified_agent_ids") or [])
+            if item != agent_id
+        ]
+        outcome["device"] = device_registry.public_device(device)
+
+    device_registry.mutate(_unbind)
+    if outcome.get("error"):
+        raise HTTPException(404, detail={
+            "code": "device_not_found", "message": "找不到这台设备。"})
+    audit_recorded = False
+    if outcome.get("removed"):
+        audit_recorded = _audit_device_event(
+            "cross_device.device.employee_unbound",
+            ctx.principal,
+            str(target["device_id"]),
+            "allowed",
+            {"agent_id": agent_id},
+        )
+    return {
+        "ok": True,
+        "device": outcome["device"],
+        "removed": bool(outcome.get("removed")),
         "audit_recorded": audit_recorded,
     }
 
@@ -628,6 +852,9 @@ def register_relay_device(body: RelayDeviceRegister, request: Request) -> Dict[s
 
     device_registry.mutate(_register)
     device_pub = outcome["device"]
+    device_connection.note_device_connected(
+        str(device_pub.get("device_id") or body.relay_device_id),
+        source="relay_register")
     audit_recorded = False
     if not outcome.get("existed") or device_pub.get("revoked"):
         audit_recorded = _audit_device_event(
@@ -678,6 +905,9 @@ def revoke_relay_device(relay_device_id: str, request: Request) -> Dict[str, Any
                                          "message": "找不到这台设备。"})
     # 与桌面撤销同口径：relay 存量令牌也逐个吊销（统一记录的已记
     # JTI 之外不留活令牌；relay 侧 pop 后读不到时如实计 0）。
+    disconnect = device_connection.note_device_disconnected(
+        str(outcome["device"].get("device_id") or relay_device_id),
+        reason="revoked")
     stored_revoked = _revoke_relay_stored_tokens(relay_device_id)
     device_pub = outcome["device"]
     audit_recorded = _audit_device_revoke(
@@ -702,6 +932,7 @@ def revoke_relay_device(relay_device_id: str, request: Request) -> Dict[str, Any
         "revoked_token_jtis": outcome.get("revoked_jtis", 0),
         "revoked_relay_tokens": stored_revoked,
         "audit_recorded": audit_recorded,
+        "notified_agent_ids": disconnect.get("notified") or [],
     }
 
 
@@ -709,6 +940,9 @@ def revoke_relay_device(relay_device_id: str, request: Request) -> Dict[str, Any
 def relay_revocations(request: Request) -> Dict[str, Any]:
     """relay 同步撤销名单：名单里的 relay 设备应立即 pop，Cookie 失效。"""
     _require_relay(request)
+    # relay 同步轮询是真实请求路径：顺带做心跳超时评估，
+    # 不起后台定时器冒充探活。
+    device_connection.evaluate_heartbeat_timeouts()
     data = device_registry.load()
     return {"revoked_relay_device_ids": device_registry.revoked_relay_ids(data)}
 

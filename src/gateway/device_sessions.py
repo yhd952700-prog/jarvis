@@ -276,6 +276,12 @@ def auth_device(req: DeviceLoginRequest, request: Request) -> Dict:
                 "message": "这台设备已被撤销，请在电脑上重新配对。",
             },
         )
+    # 换令牌成功是设备真实在线信号：此前断连通知过的绑定员工
+    # 当前 offline 才 restored（函数内 import 防模块环）。
+    from . import device_connection
+
+    device_connection.note_device_connected(
+        registry_device_id, source="auth_device")
     payload["device_id"] = req.device_id
     payload["registry_device_id"] = registry_device_id
     return payload
