@@ -139,17 +139,33 @@ lifespan 在标记核心就绪后启动一个 daemon 线程：
       {"name": "预热对话链（LLM/provider/会话存储）", "ok": true, "elapsed_ms": 4411.0, "error": ""}
     ],
     "errors": []
-  }
+  },
+  "plugins": {
+    "status": "idle | disabled | pending | running | done | failed",
+    "total": 60, "activated": 60, "failed": 0, "pending": 0,
+    "failures": [{"plugin_id": "...", "error": "..."}],
+    "started_at": "2026-...", "finished_at": "2026-..."
+  },
+  "degraded": [],
+  "startup_check": {}
 }
 ```
+
+`plugins` 是盘上插件后台 auto_start 激活的真实状态（加法字段）：
+`pending`/`running` 时核心已可用、插件逐个激活中；`failed > 0`
+或 `status="failed"` 时整体 `state="degraded"`，失败原因在
+`plugins.failures` 脱敏可见。`disabled` 表示配置关闭 auto_start，
+与尚未调度的 `idle` 区分。
 
 前端建议行为：
 
 * `state="starting"`：显示"正在启动"，继续轮询。
 * `state="ready"`：正常进入控制台；`background.status="running"` 时可选提示
-  "正在预热对话能力"（不影响登录 / 配模型）。
+  "正在预热对话能力"（不影响登录 / 配模型）；`plugins.status` 为
+  `pending`/`running` 时可选提示"插件后台激活中（activated/total）"。
 * `state="degraded"`：核心可用，但后台有组件失败；用
-  `background.errors[*].error` 展示真实原因，不要笼统成"启动失败"。
+  `background.errors[*].error` 与 `plugins.failures[*].error`
+  展示真实原因，不要笼统成"启动失败"。
 
 ## 安全边界：反向代理与显式开关
 

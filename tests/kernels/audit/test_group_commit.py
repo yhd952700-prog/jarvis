@@ -276,7 +276,11 @@ def test_plugin_auto_start_background_reports_honest_status(monkeypatch):
         def activate_plugin(self, plugin_id):
             started.set()
             release.wait(timeout=10)
-            return FakeInfo()
+            # 真实 activate_plugin 成功时返回 ACTIVE info；计数按真值，
+            # 返回 REGISTERED 会被如实计为失败（batch s）。
+            info = FakeInfo()
+            info.status = plugin_mod.PluginStatus.ACTIVE
+            return info
 
     thread = threading.Thread(
         target=plugin_mod._activate_disk_plugins, args=(FakeRegistry(),),

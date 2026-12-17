@@ -579,7 +579,9 @@ class PluginRegistry:
 
             incompatibility = _check_plugin_kernel_compat(info)
             if incompatibility:
-                info.status = PluginStatus.ERROR
+                # PluginStatus 没有 ERROR 成员：旧代码在此抛 AttributeError，
+                # 把真实的不兼容原因掩盖成崩溃。失败就是 FAILED + error 原因。
+                info.status = PluginStatus.FAILED
                 info.error = incompatibility
                 mark_action_denied(f"activate rejected: {incompatibility}")
                 self._save_index()
@@ -899,6 +901,9 @@ def discover_disk_plugins(
         return {"discovered": 0, "skipped": 0, "failed": {}, "plugin_ids": [], "roots": []}
     reg._disk_plugins_discovered = True
     repo_plugins_dir = legacy_plugins_dir().resolve()
+    # 配置根分支算 dotted 路径要用仓库根；旧代码漏定义 repo_root，
+    # 每个配置根插件都以 NameError 记进 failed（冒烟实测）。
+    repo_root = repo_plugins_dir.parent
     roots = _disk_plugin_roots()
     seen_paths = set()
     for info in reg.list_plugins():
@@ -996,12 +1001,21 @@ def discover_disk_plugins(
                         metadata["module_path"] = module_path
                     if module_file:
                         metadata["module_file"] = module_file
+                    # 两套基类能力读取不同：盘上 BasePlugin 有
+                    # get_capabilities()，PluginInterface 没有（能力在
+                    # metadata.scopes）。缺失时如实空清单，不让发现失败。
+                    get_caps = getattr(instance, "get_capabilities", None)
+                    if callable(get_caps):
+                        capabilities = list(get_caps())
+                    else:
+                        capabilities = list(
+                            getattr(meta, "scopes", []) or [])
                     info = PluginInfo(
                         plugin_id=plugin_id,
                         name=meta.name,
                         version=str(meta.version or "1.0.0"),
                         kernel_type="plugin",
-                        capabilities=list(instance.get_capabilities()),
+                        capabilities=capabilities,
                         scope="L1",
                         compatibility={},
                         status=PluginStatus.REGISTERED,
@@ -1096,42 +1110,98 @@ def _find_disk_plugin_class(module: Any) -> Optional[type]:
 #: 同步激活 = 240 次审计 append（每插件 policy_eval/intent/lifecycle/
 #: outcome 各一次 fsync commit），占冷启动 47.5s/61.3s，且全部发生在
 #: 端口打开之前。discover（import+登记，实测 0.31s）保持同步，/v1/plugins
-#: 启动即可见全部条目；激活改后台线程逐个完成，状态在此如实暴露
-#: （pending/running/done + 计数），绝不假装已激活。
+#: 启动即可见全部条目；激活改后台线程逐个完成，状态在此如实暴露，
+#: 经 ``GET /v1/startup`` 的 ``plugins`` 字段对外（仅回环、脱敏），
+#: 绝不假装已激活。
+#:
+#: status 真值集合：
+#: - ``idle``：本进程尚未调度 auto_start（注册还没跑到这一步）；
+#: - ``disabled``：``plugins.auto_start`` 关闭，明确不激活；
+#: - ``pending``：已调度后台线程、尚未开始逐个激活；
+#: - ``running``：后台线程逐个激活中（``pending`` 计数 = 尚未处理数）；
+#: - ``done``：逐个处理完（个别失败见 ``failed`` / ``failures``）；
+#: - ``failed``：激活流程本身异常中断（不是单个插件失败）。
 _auto_start_state: Dict[str, Any] = {
     "status": "idle", "total": 0, "activated": 0, "failed": 0,
-    "started_at": None, "finished_at": None,
+    "failures": [], "started_at": None, "finished_at": None,
 }
 _auto_start_lock = threading.Lock()
 
 
 def plugin_auto_start_status() -> Dict[str, Any]:
-    """Snapshot of the background disk-plugin auto-start (honest state)."""
+    """Snapshot of the background disk-plugin auto-start (honest state).
+
+    ``pending`` 是派生计数（total - activated - failed，下限 0），
+    不单独存储，避免与三项计数漂移。``failures`` 返回副本，
+    调用方改动不污染内部状态。错误原文可能含本机路径，
+    对外暴露前必须经调用方脱敏（/v1/startup 已做）。
+    """
     with _auto_start_lock:
-        return dict(_auto_start_state)
+        snapshot = dict(_auto_start_state)
+        snapshot["failures"] = [
+            dict(item) for item in _auto_start_state["failures"]
+        ]
+    snapshot["pending"] = max(
+        0,
+        snapshot["total"] - snapshot["activated"] - snapshot["failed"],
+    )
+    return snapshot
+
+
+def _record_auto_start_failure(plugin_id: Optional[str], error: str) -> None:
+    with _auto_start_lock:
+        _auto_start_state["failed"] += 1
+        _auto_start_state["failures"].append(
+            {"plugin_id": plugin_id, "error": error}
+        )
 
 
 def _activate_disk_plugins(reg: "PluginRegistry") -> None:
     _log = logging.getLogger(__name__)
-    candidates = [
-        info for info in reg.list_plugins()
-        if info.kernel_type == "plugin"
-        and info.status == PluginStatus.REGISTERED
-    ]
+    try:
+        candidates = [
+            info for info in reg.list_plugins()
+            if info.kernel_type == "plugin"
+            and info.status == PluginStatus.REGISTERED
+        ]
+    except Exception as exc:  # noqa: BLE001 - 流程本身失败必须可见，不许卡 running
+        with _auto_start_lock:
+            _auto_start_state.update(
+                status="failed", total=0, activated=0, failed=0,
+                failures=[{
+                    "plugin_id": None,
+                    "error": f"插件自启流程异常中断：{exc}",
+                }],
+                started_at=datetime.now(timezone.utc).isoformat(),
+                finished_at=datetime.now(timezone.utc).isoformat())
+        _log.warning("盘上插件自启流程异常中断：%s", exc)
+        return
     with _auto_start_lock:
         _auto_start_state.update(
             status="running", total=len(candidates), activated=0, failed=0,
+            failures=[],
             started_at=datetime.now(timezone.utc).isoformat(),
             finished_at=None)
     for info in candidates:
         try:
-            reg.activate_plugin(info.plugin_id)
+            result = reg.activate_plugin(info.plugin_id)
+        except Exception as exc:  # noqa: BLE001 - 单个激活失败不中断其余
+            _record_auto_start_failure(info.plugin_id, str(exc))
+            _log.warning("盘上插件自启失败 %s：%s", info.plugin_id, exc)
+            continue
+        # activate_plugin 加载失败不抛错：返回 FAILED info 并把原因写进
+        # info.error。旧代码无条件 activated+=1，失败被误报成已激活。
+        if result is not None and result.status == PluginStatus.ACTIVE:
             with _auto_start_lock:
                 _auto_start_state["activated"] += 1
-        except Exception as exc:  # noqa: BLE001 - 单个激活失败不中断其余
-            with _auto_start_lock:
-                _auto_start_state["failed"] += 1
-            _log.warning("盘上插件自启失败 %s：%s", info.plugin_id, exc)
+        else:
+            reason = (
+                getattr(result, "error", None)
+                or getattr(info, "error", None)
+                or "激活未成功（未返回 ACTIVE 状态）"
+            )
+            _record_auto_start_failure(info.plugin_id, str(reason))
+            _log.warning("盘上插件自启失败 %s：%s", info.plugin_id, reason)
     with _auto_start_lock:
         _auto_start_state.update(
             status="done",
@@ -1234,7 +1304,13 @@ def register_builtin_plugins(auto_start_background: bool = False) -> None:
     if auto_start:
         if auto_start_background:
             with _auto_start_lock:
-                already = _auto_start_state["status"] in ("running",)
+                already = _auto_start_state["status"] in ("pending", "running")
+                if not already:
+                    # 同步先标 pending：线程真正跑起来之前 /v1/startup
+                    # 也能如实显示"已调度、未开始"，而不是 idle 假装没这回事。
+                    _auto_start_state.update(
+                        status="pending", total=0, activated=0, failed=0,
+                        failures=[], started_at=None, finished_at=None)
             if not already:
                 threading.Thread(
                     target=_activate_disk_plugins, args=(reg,),
@@ -1242,6 +1318,13 @@ def register_builtin_plugins(auto_start_background: bool = False) -> None:
                 ).start()
         else:
             _activate_disk_plugins(reg)
+    else:
+        # 明确关闭也要可见：disabled 与"还没调度到"（idle）是两回事。
+        with _auto_start_lock:
+            if _auto_start_state["status"] not in ("pending", "running"):
+                _auto_start_state.update(
+                    status="disabled", total=0, activated=0, failed=0,
+                    failures=[], started_at=None, finished_at=None)
 
 
 # 此处曾有**导入期急切实例化**（``_global_plugin_registry = PluginRegistry()``
