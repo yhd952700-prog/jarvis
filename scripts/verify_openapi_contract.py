@@ -135,6 +135,59 @@ def _operations(paths):
     return ops
 
 
+def _canonical(obj) -> str:
+    """Order-insensitive canonical form, so YAML/JSON key order is not drift."""
+    import json
+
+    return json.dumps(obj, sort_keys=True, ensure_ascii=False, default=str)
+
+
+def compare_contracts(runtime, committed, documented_excluded=()):
+    """Pure drift comparison (unit-testable without building the gateway).
+
+    Returns dict with ghosts / absent / method_drift / schema_drift /
+    components_drift. ``documented_excluded`` paths (schema-hidden but
+    documented, e.g. /v1/startup) are never ghosts and skip schema diff.
+    Schema drift = same path+methods but parameters/responses changed:
+    a route *change* without regenerating openapi.yaml must fail too,
+    not only route additions/removals.
+    """
+    runtime_paths = _normalise(_paths_of(runtime))
+    committed_paths = _normalise(_paths_of(committed))
+    excluded = set(documented_excluded) & committed_paths
+
+    ghosts = sorted((committed_paths - runtime_paths) - excluded)
+    absent = sorted(runtime_paths - committed_paths)
+
+    rt_raw = (runtime or {}).get("paths") or {}
+    cm_raw = (committed or {}).get("paths") or {}
+    rt_ops = _operations({p: rt_raw[p] for p in runtime_paths if p in rt_raw})
+    cm_ops = _operations({p: cm_raw[p] for p in committed_paths if p in cm_raw})
+    common = sorted(set(cm_ops) & set(rt_ops))
+    method_drift = sorted(
+        f"{p}: committed={sorted(cm_ops.get(p, set()))} runtime={sorted(rt_ops.get(p, set()))}"
+        for p in common
+        if cm_ops.get(p) != rt_ops.get(p)
+    )
+    schema_drift = sorted(
+        p
+        for p in common
+        if p not in excluded and _canonical(cm_raw.get(p)) != _canonical(rt_raw.get(p))
+    )
+    components_drift = _canonical((committed or {}).get("components")) != _canonical(
+        (runtime or {}).get("components")
+    )
+    return {
+        "ghosts": ghosts,
+        "absent": absent,
+        "method_drift": method_drift,
+        "schema_drift": schema_drift,
+        "components_drift": components_drift,
+        "runtime_paths": runtime_paths,
+        "committed_paths": committed_paths,
+    }
+
+
 def _route_origin(path, route_sources):
     """Look up the module:line that registered ``path`` (tolerant of a stray slash).
 
@@ -269,16 +322,12 @@ def main(argv=None) -> int:
             print(f"FAIL: could not probe the whitelisted paths: {type(exc).__name__}: {exc}")
             return 2
 
-    ghosts = sorted((committed_paths - runtime_paths) - documented_excluded)
-    absent = sorted(runtime_paths - committed_paths)
-
-    rt_ops = _operations({p: runtime["paths"][p] for p in runtime_paths if p in runtime["paths"]})
-    cm_ops = _operations({p: committed["paths"][p] for p in committed_paths if p in committed["paths"]})
-    method_drift = sorted(
-        f"{p}: committed={sorted(cm_ops.get(p, set()))} runtime={sorted(rt_ops.get(p, set()))}"
-        for p in sorted(set(cm_ops) & set(rt_ops))
-        if cm_ops.get(p) != rt_ops.get(p)
-    )
+    drift = compare_contracts(runtime, committed, documented_excluded)
+    ghosts = drift["ghosts"]
+    absent = drift["absent"]
+    method_drift = drift["method_drift"]
+    schema_drift = drift["schema_drift"]
+    components_drift = drift["components_drift"]
 
     ok = True
     if ghosts:
@@ -301,6 +350,17 @@ def main(argv=None) -> int:
         print(f"FAIL: {len(method_drift)} path(s) disagree on HTTP method:")
         for d in method_drift:
             print(f"  ~ {d}")
+    if schema_drift:
+        ok = False
+        print(f"FAIL: {len(schema_drift)} path(s) changed schema (params/responses) "
+              "without regenerating the contract:")
+        for p in schema_drift:
+            origin = _route_origin(p, route_sources)
+            where = ", ".join(origin) if origin else "来源模块未知"
+            print(f"  ~ {p}   <- {where}")
+    if components_drift:
+        ok = False
+        print("FAIL: components (shared schemas) drifted from runtime.")
 
     for key in IGNORED_TOP_LEVEL_KEYS:
         if key in committed and key in runtime and committed[key] == runtime[key]:
@@ -310,13 +370,19 @@ def main(argv=None) -> int:
         print(
             f"PASS: contract matches runtime -- {len(runtime_paths)} paths "
             f"(+{len(documented_excluded)} documented schema-excluded), "
-            f"0 ghosts, 0 missing, methods agree."
+            f"0 ghosts, 0 missing, methods and schemas agree."
         )
         print("      (freshness only: this does NOT assert the endpoints work)")
         return 0
 
-    print(f"\nRESULT: FAIL ({len(ghosts)} ghost, {len(absent)} missing, {len(method_drift)} method drift)")
-    print("Regenerate with: python scripts/verify_openapi_contract.py --write")
+    print(
+        f"\nRESULT: FAIL ({len(ghosts)} ghost, {len(absent)} missing, "
+        f"{len(method_drift)} method drift, {len(schema_drift)} schema drift, "
+        f"components {'drifted' if components_drift else 'ok'})"
+    )
+    print("openapi.yaml is stale relative to the routes. Fix in the SAME batch:")
+    print("  python scripts/verify_openapi_contract.py --write")
+    print("then commit the regenerated openapi.yaml together with the route change.")
     return 1
 
 

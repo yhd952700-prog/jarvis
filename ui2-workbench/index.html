@@ -1745,7 +1745,7 @@ const PROVIDER_TYPES=[["openai","OpenAI"],["anthropic","Anthropic"],["gemini","G
 const LOCAL_TYPES=new Set(["ollama","lmstudio","vllm"]);
 const TYPE_PROTOCOL={openai:"openai-compatible",anthropic:"anthropic",gemini:"gemini",openrouter:"openai-compatible",deepseek:"openai-compatible",ollama:"ollama",lmstudio:"openai-compatible",vllm:"openai-compatible",openai_compatible:"openai-compatible",custom:"openai-compatible"};
 const TYPE_BASE={openai:"https://api.openai.com/v1",anthropic:"https://api.anthropic.com",gemini:"https://generativelanguage.googleapis.com",openrouter:"https://openrouter.ai/api/v1",deepseek:"https://api.deepseek.com",ollama:"http://127.0.0.1:11434",lmstudio:"http://127.0.0.1:1234/v1",vllm:"http://127.0.0.1:8000/v1",openai_compatible:"",custom:""};
-function mhTypeChanged(px){const t=document.getElementById(px+"-mhType"),pr=document.getElementById(px+"-mhProto");if(!t)return;if(pr&&TYPE_PROTOCOL[t.value])pr.value=TYPE_PROTOCOL[t.value];
+function mhTypeChanged(px){const t=document.getElementById(px+"-mhType"),pr=document.getElementById(px+"-mhProto");if(!t)return;if(pr&&TYPE_PROTOCOL[t.value]){pr.value=TYPE_PROTOCOL[t.value];protopickSync(px)}
  const base=document.getElementById(px+"-mhBase");if(base){const cur=base.value.trim();
   /* 官方 Base URL 预置（与后端 ADAPTER_DEFAULTS 同值）：只填空或替换旧预置，绝不覆盖用户自填地址 */
   if(!cur||Object.values(TYPE_BASE).includes(cur))base.value=TYPE_BASE[t.value]||""}}
@@ -1807,6 +1807,47 @@ function ppickKey(ev,px){const root=ppickEl(px);if(!root)return;
  else if(ev.key==="Tab"){ppickClose(px,false)}}
 document.addEventListener("click",function(e){if(!e.target.isConnected)return;document.querySelectorAll(".ppick.open").forEach(function(p){
  if(!p.contains(e.target)){p.classList.remove("open");const b=p.querySelector(".ppick-btn");if(b)b.setAttribute("aria-expanded","false")}})});
+/* 协议自绘选择器（与供应商 ppick 同风格）：只换显示标签，隐藏字段 id 仍为
+   ${px}-mhProto、选项值仍为 openai-compatible/anthropic/gemini/ollama，
+   提交/发现路径与供应商→协议联动（mhTypeChanged 回填后 protopickSync）不变。
+   根节点同带 .ppick 类，复用奶油色面板 CSS 与点击外部关闭监听。 */
+const PROTO_OPTS=[["openai-compatible","OpenAI 兼容","大多数供应商选这个","link"],["anthropic","Anthropic","Claude 官方接口","anthropic"],["gemini","Gemini","Google 官方接口","gemini"],["ollama","Ollama（本地）","跑在自己电脑上的本地模型","local"]];
+function protopickOptHTML(px,o){return `<button type="button" class="ppick-opt" role="option" aria-selected="false" data-val="${o[0]}" onclick="protopickPick('${px}','${o[0]}')" onkeydown="protopickKey(event,'${px}')">${ppickIco(o[3])}<span class="ppick-name">${o[1]}<small>${o[2]}</small></span><span class="ppick-check" aria-hidden="true">✓</span></button>`}
+function protopickHTML(px){const cur=PROTO_OPTS[0];
+ return `<input type="hidden" id="${px}-mhProto" value="openai-compatible"><div class="ppick" id="${px}-protopick"><button type="button" class="ppick-btn" id="${px}-protopickBtn" aria-haspopup="listbox" aria-expanded="false" onclick="protopickToggle('${px}')" onkeydown="protopickBtnKey(event,'${px}')">${ppickIco(cur[3])}<span class="ppick-name">${cur[1]}<small>${cur[2]}</small></span><span class="ppick-chev" aria-hidden="true">▾</span></button><div class="ppick-pop" role="listbox" aria-label="选择协议" id="${px}-protopickPop">${PROTO_OPTS.map(o=>protopickOptHTML(px,o)).join("")}</div></div>`}
+function protopickEl(px){return document.getElementById(px+"-protopick")}
+function protopickSync(px){const root=protopickEl(px),hid=document.getElementById(px+"-mhProto");if(!root||!hid)return;
+ const cur=PROTO_OPTS.find(o=>o[0]===hid.value)||PROTO_OPTS[0];
+ const btn=document.getElementById(px+"-protopickBtn");
+ if(btn)btn.innerHTML=`${ppickIco(cur[3])}<span class="ppick-name">${cur[1]}<small>${cur[2]}</small></span><span class="ppick-chev" aria-hidden="true">▾</span>`;
+ root.querySelectorAll(".ppick-opt").forEach(el=>el.setAttribute("aria-selected",el.dataset.val===hid.value?"true":"false"))}
+function protopickClose(px,refocus){const root=protopickEl(px);if(!root)return;root.classList.remove("open");
+ const btn=document.getElementById(px+"-protopickBtn");if(btn){btn.setAttribute("aria-expanded","false");if(refocus)btn.focus()}}
+function protopickToggle(px){const root=protopickEl(px);if(!root)return;
+ const willOpen=!root.classList.contains("open");
+ document.querySelectorAll(".ppick.open").forEach(p=>{if(p!==root){p.classList.remove("open");const b=p.querySelector(".ppick-btn");if(b)b.setAttribute("aria-expanded","false")}});
+ if(!willOpen){protopickClose(px,false);return}
+ root.classList.add("open");
+ const btn=document.getElementById(px+"-protopickBtn");if(btn)btn.setAttribute("aria-expanded","true");
+ protopickSync(px);
+ const sel=root.querySelector('.ppick-opt[aria-selected="true"]')||root.querySelector(".ppick-opt");
+ if(sel)sel.focus()}
+function protopickPick(px,val){const hid=document.getElementById(px+"-mhProto");if(!hid)return;
+ hid.value=val;protopickSync(px);protopickClose(px,true)}
+function protopickBtnKey(ev,px){if(ev.key==="ArrowDown"||ev.key==="ArrowUp"||ev.key==="Enter"||ev.key===" "){
+  ev.preventDefault();const root=protopickEl(px);if(root&&!root.classList.contains("open"))protopickToggle(px)}
+ else if(ev.key==="Escape"){protopickClose(px,false)}}
+function protopickKey(ev,px){const root=protopickEl(px);if(!root)return;
+ const items=Array.from(root.querySelectorAll(".ppick-opt")).filter(el=>el.offsetParent!==null);
+ const i=items.indexOf(document.activeElement);
+ if(ev.key==="Escape"){ev.preventDefault();protopickClose(px,true)}
+ else if(ev.key==="ArrowDown"){ev.preventDefault();const n=items[Math.min(i+1,items.length-1)];if(n)n.focus()}
+ else if(ev.key==="ArrowUp"){ev.preventDefault();if(i<=0){protopickClose(px,true)}else items[i-1].focus()}
+ else if(ev.key==="Home"){ev.preventDefault();if(items[0])items[0].focus()}
+ else if(ev.key==="End"){ev.preventDefault();const n=items[items.length-1];if(n)n.focus()}
+ else if((ev.key==="Enter"||ev.key===" ")&&document.activeElement&&document.activeElement.classList.contains("ppick-opt")){
+  ev.preventDefault();protopickPick(px,document.activeElement.dataset.val)}
+ else if(ev.key==="Tab"){protopickClose(px,false)}}
 const CONN_STATES={not_connected:{n:"未连接",c:"var(--conn-neutral)"},testing:{n:"测试中…",c:"var(--conn-testing)"},connected:{n:"已连接",c:"var(--green)"},failed:{n:"连接失败",c:"var(--err-ink)"},disabled:{n:"已停用",c:"var(--conn-neutral)"},simulated_prototype:{n:"原型模拟 · 未真实连接",c:"var(--note-ink)"}};
 let providers=[];
 try{const raw=localStorage.getItem(MH_KEY);if(raw){const p=JSON.parse(raw);if(Array.isArray(p))providers=p;}}catch(e){}
@@ -1845,7 +1886,7 @@ function mhPanelHTML(px){if(LIVE)return liveMHPanelHTML(px);
   <details class="adv-group mh-adv"><summary>高级设置</summary><div class="grid2">
   <div><label>显示名称</label><input id="${px}-mhName" placeholder="例如：我的 OpenAI 账号"></div>
   <div><label>Base URL（可选）</label><input id="${px}-mhBase" placeholder="https://api.example.com/v1"></div>
-  <div><label>协议</label><select id="${px}-mhProto"><option>openai-compatible</option><option>anthropic</option><option>gemini</option><option>ollama</option></select></div>
+  <div><label for="${px}-protopickBtn">协议</label>${protopickHTML(px)}</div>
   <div><label>归属空间</label>${ownPickHTML(px+"-mhSpace",undefined,"供应商归属空间")}<div class="safenote">选了空间就只有那个空间能用；不选则所有空间都能用</div></div>
   <div><label>Model ID（手动填写，可选）</label><input id="${px}-mhModel" placeholder="例如：gpt-… / claude-…"></div>
   </div></details>
@@ -2577,7 +2618,7 @@ function liveMHPanelHTML(px){
   <details class="adv-group mh-adv"><summary>高级设置</summary><div class="grid2">
   <div><label>显示名称</label><input id="${px}-mhName" placeholder="例如：我的 OpenAI 账号"></div>
   <div><label>Base URL（可选）</label><input id="${px}-mhBase" placeholder="https://api.example.com/v1"></div>
-  <div><label>协议</label><select id="${px}-mhProto"><option>openai-compatible</option><option>anthropic</option><option>gemini</option><option>ollama</option></select></div>
+  <div><label for="${px}-protopickBtn">协议</label>${protopickHTML(px)}</div>
   <div><label>归属空间</label>${ownPickHTML(px+"-mhSpace",undefined,"供应商归属空间")}<div class="safenote">选了空间就只有那个空间能用；不选则所有空间都能用</div></div>
   <div><label>Model ID（手动填写，可选）</label><input id="${px}-mhModel" placeholder="例如：gpt-… / claude-…"></div>
   </div></details>

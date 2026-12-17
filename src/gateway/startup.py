@@ -28,8 +28,20 @@
         "finished_at_ms": 2000.0 | null,
         "steps": [{"name": "...", "ok": true, "elapsed_ms": 1.2, "error": ""}],
         "errors": [{"step": "...", "error": "..."}]
+      },
+      "plugins": {
+        "status": "idle" | "disabled" | "pending" | "running" | "done" | "failed",
+        "total": 60, "activated": 58, "failed": 2, "pending": 0,
+        "failures": [{"plugin_id": "...", "error": "..."}],
+        "started_at": "2026-..." | null, "finished_at": "2026-..." | null
       }
     }
+
+``plugins`` 是盘上插件后台 auto_start 激活的真实状态（加法字段，
+旧客户端忽略即可）：``pending``/``running`` 表示核心已可用、插件还在
+逐个激活；个别插件激活失败（``failed > 0``）或激活流程本身异常
+（``status="failed"``）时整体 ``state="degraded"``，失败原因在
+``plugins.failures`` 里脱敏可见，不假装全部就绪。
 
 语义：``core_ready=true`` 时用户已能登录、发消息、配模型（与 ``/v1/health``
 返回 200 等价）。``state="degraded"`` 表示核心可用、但有**非关键**后台初始化
@@ -118,6 +130,13 @@ def get_startup_status(request: Request) -> JSONResponse:
     state = snapshot["state"]
     if state == "ready" and snapshot["background"]["status"] == "failed":
         state = "degraded"
+    plugins = _plugin_auto_start_status()
+    if state == "ready" and (
+        plugins.get("status") in ("failed", "unknown")
+        or plugins.get("failed", 0) > 0
+    ):
+        # 插件激活失败是非关键后台组件失败：核心可用，但不许报全就绪。
+        state = "degraded"
     degraded = boot_report.degraded_components()
     if degraded:
         state = "degraded"
@@ -129,8 +148,34 @@ def get_startup_status(request: Request) -> JSONResponse:
             "started_at_unix": snapshot["started_at_unix"],
             "stages": snapshot["stages"],
             "background": _sanitize(snapshot["background"]),
+            "plugins": _sanitize(plugins),
             "degraded": _sanitize(degraded),
             "startup_check": _sanitize(boot_report.last_startup_check()),
         },
         headers={"Cache-Control": "no-store"},
     )
+
+
+def _plugin_auto_start_status() -> dict:
+    """插件后台激活状态（同源：``plugin_auto_start_status()``）。
+
+    惰性导入避免启动接口拖进插件内核导入链；读不到状态时如实报
+    ``status="unknown"`` + 原因，绝不编造 idle/done 假装正常。
+    """
+    try:
+        from src.kernels.plugin import plugin_auto_start_status
+
+        return plugin_auto_start_status()
+    except Exception as exc:  # noqa: BLE001 - 状态面本身坏了也要可见
+        return {
+            "status": "unknown",
+            "total": 0,
+            "activated": 0,
+            "failed": 0,
+            "pending": 0,
+            "failures": [
+                {"plugin_id": None, "error": f"插件状态读取失败：{exc}"}
+            ],
+            "started_at": None,
+            "finished_at": None,
+        }

@@ -106,21 +106,50 @@ def _log_hint(log_dir: Path | str | None, hint: str | None = None) -> str:
     return "logs/desktop.log、logs/desktop-gateway.log"
 
 
+def _plugins_text(plugins: dict[str, Any]) -> str:
+    """插件后台激活一句话摘要（与 /v1/startup.plugins 同源，无字段则空）。"""
+    if not isinstance(plugins, dict) or not plugins:
+        return ""
+    status = str(plugins.get("status") or "")
+    total = int(plugins.get("total") or 0)
+    activated = int(plugins.get("activated") or 0)
+    failed = int(plugins.get("failed") or 0)
+    if status in ("pending", "running"):
+        return f"插件后台激活中（{activated}/{total}）"
+    if status == "failed" or failed > 0:
+        failures = [
+            item for item in (plugins.get("failures") or [])
+            if isinstance(item, dict)
+        ]
+        first = ""
+        if failures:
+            pid = failures[0].get("plugin_id") or "插件自启流程"
+            err = str(failures[0].get("error") or "").strip()
+            first = f"，首个失败 {pid}：{err}" if err else f"，首个失败 {pid}"
+        return f"插件激活失败 {failed}/{total}{first}"
+    return ""
+
+
 def describe_startup(result: dict[str, Any]) -> str:
     """把启动门结果翻译成用户能看懂的一句话（含可执行的下一步）。"""
     state = result.get("state")
     elapsed = result.get("elapsed", 0.0)
     hint = _log_hint(result.get("log_dir"), result.get("log_hint") or None)
     diag = result.get("diagnose_hint") or DIAGNOSE_HINT
+    plugins_text = _plugins_text(result.get("plugins") or {})
     if state == "ready":
         text = f"已就绪（{elapsed}s）"
+        if plugins_text:
+            text += f"；{plugins_text}"
         if result.get("legacy"):
             text += "（旧版网关无 /v1/startup，按 /v1/health 判定）"
         return text
     if state == "degraded":
         errors = _errors_text(list(result.get("errors") or []))
+        parts = [part for part in (errors, plugins_text) if part]
         return (
-            f"核心可用，但后台组件未就绪（{elapsed}s）：{errors or '原因未上报'}"
+            f"核心可用，但后台组件未就绪（{elapsed}s）："
+            f"{'；'.join(parts) or '原因未上报'}"
             f"。日志：{hint}；诊断包：{diag}"
         )
     if state == "timeout":
@@ -163,6 +192,9 @@ def _build_result(
     background = body.get("background")
     if not isinstance(background, dict):
         background = {}
+    plugins = body.get("plugins")
+    if not isinstance(plugins, dict):
+        plugins = {}
     errors = [item for item in (background.get("errors") or []) if isinstance(item, dict)]
     result: dict[str, Any] = {
         "state": state,
@@ -173,6 +205,7 @@ def _build_result(
         "legacy": bool(snapshot.get("legacy")),
         "errors": errors,
         "background": background,
+        "plugins": plugins,
         "last_stage": _last_stage(snapshot),
         "console_ok": state in ENTER_STATES,
         "log_dir": str(log_dir) if log_dir else "",
@@ -206,6 +239,7 @@ def unavailable_gate(
         "legacy": False,
         "errors": [],
         "background": {},
+        "plugins": {},
         "last_stage": "",
         "console_ok": False,
         "log_dir": str(log_dir) if log_dir else "",
