@@ -25,17 +25,23 @@ Jarvis adaptations (modification record):
   * Identity is by immutable ID: skill_id / draft_id / employee_id /
     session_id / request_id. The skill name is a slug, never a key for
     employee relationships.
-  * Feature flag JARVIS_HERMES_SKILL_DRAFT_ENABLED, default OFF. The
-    risk scan (scan_skill_text) is wired (feature/f-wire) into the skill
-    install preview (src/gateway/skill_packages.py declaration_summary)
-    as advisory hermes_risk_findings, still flag-gated default OFF:
-    flag off preview is byte-identical, rollback = unset the env var.
-    Draft validation (parse + scan) is also wired into the F-line
-    draft chain (src/gateway/skill_draft_chain.py, flag
-    JARVIS_SKILL_DRAFT_CHAIN_ENABLED default ON / explicit OFF):
+  * Two distinct flags -- do not conflate them (doc alignment
+    2026-12-17). (a) The F-line draft chain
+    (src/gateway/skill_draft_chain.py) is ON by default: flag
+    JARVIS_SKILL_DRAFT_CHAIN_ENABLED defaults ON, explicit
+    0/false/no/off turns it off. The chain calls parse_skill_markdown
+    + scan_skill_text directly (not gated by the Hermes flag below):
     task/dialogue drafts are validated here, queued pending, decided
     through the workflow approval chain, and only an approved draft
-    registers as a usable skill.
+    registers as a usable skill. Rolling the chain back means setting
+    JARVIS_SKILL_DRAFT_CHAIN_ENABLED=0 -- unsetting the Hermes flag
+    does NOT stop chain validation. (b) Feature flag
+    JARVIS_HERMES_SKILL_DRAFT_ENABLED, default OFF, gates only
+    create_skill_draft in this module and the risk scan wired
+    (feature/f-wire) into the skill install preview
+    (src/gateway/skill_packages.py declaration_summary) as advisory
+    hermes_risk_findings: flag off preview is byte-identical,
+    rollback of that preview wiring = unset the env var.
   * Pure standard library; frontmatter parsing is deliberately minimal
     (name/description only) rather than a YAML dependency.
 """

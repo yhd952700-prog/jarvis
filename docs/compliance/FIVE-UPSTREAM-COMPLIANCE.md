@@ -1,0 +1,1509 @@
+# JARVIS 五家上游合规总清单（F 线移植）
+本文件由 `scripts/build_five_upstream_compliance.py` 机械合并生成：五家上游移植包（hermes / openclaw / openmausbot / paperclip / rakazo，位于 `src/integrations/<house>/`）各自的 THIRD_PARTY_NOTICES.md、SBOM-<house>.json、LICENSE.txt 与 NOTICE.txt（如有）原文逐字嵌入，每份附源路径与 md5，不改写、不摘要、不删减。源文件变更后重跑脚本同步；`--check` 可验漂移。
+同目录的 THIRD-PARTY-NOTICES.txt 与 sbom-cyclonedx.json 是安装包生成清单（Python 依赖与运行时组件），与本清单互补，本脚本不触碰它们。OpenMausBot 的 `enterprise/` 目录从未检出或读取，不在本清单内。
+## 索引
+- Hermes Agent (NousResearch/hermes-agent) — `src/integrations/hermes/`
+- OpenClaw — `src/integrations/openclaw/`
+- OpenMausBot (milind-soni/OpenMausBot) — `src/integrations/openmausbot/`
+- Paperclip — `src/integrations/paperclip/`
+- Rakazo — `src/integrations/rakazo/`
+
+## Hermes Agent (NousResearch/hermes-agent)
+移植包：`src/integrations/hermes/`
+
+#### `src/integrations/hermes/THIRD_PARTY_NOTICES.md` (md5 `7581fa647900084b0060ec3ef983a1e0`, 5810 bytes, verbatim)
+
+````markdown
+# Third-party notices — Hermes Agent ports (F line)
+
+This package contains behaviour adapted (re-implemented for Jarvis, no
+upstream code copied verbatim, no upstream code executed) from:
+
+- Project: Hermes Agent (NousResearch/hermes-agent)
+- Pinned upstream commit: f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785
+- Upstream paths: tools/memory_tool.py, tools/memory_tool_store.py
+  (bounded_memory.py); tools/skill_manager_tool.py (skill_draft.py)
+- Upstream NOTICE: none present at repository root at the pinned commit
+  (recorded as "none"; if upstream adds one, retain it verbatim here).
+- Trademark: the Hermes name is used only for source attribution, not
+  as a Jarvis brand. No Nous Research OAuth client credentials are used
+  (see the fork notice in the upstream LICENSE).
+
+## MIT License
+
+Copyright (c) 2025 Nous Research
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+---
+
+Third-Party Credentials and Fork Notice (upstream LICENSE, retained):
+Open-source forks and redistributions of Hermes Agent need their own Google
+Cloud OAuth client and must not reuse Nous Research's Google Cloud OAuth
+Client ID. A fork's or redistribution's own OAuth client will not get
+Connect with Gemini access unless it is approved by Google. The MIT License
+above applies to the software source code and does not grant permission to
+reuse Nous Research's registered client credentials.
+
+## Modification record
+
+- bounded_memory.py: Hermes profile files become Jarvis Memory Scopes
+  (global/user/project/agent) keyed by employee_id/project_id; in-memory
+  store with render/parse instead of HERMES_HOME file I/O; approval
+  staging with pinned matched entry retained; frozen snapshot retained;
+  over-limit writes rejected, never silently pruned; flag
+  JARVIS_HERMES_MEMORY_ENABLED default OFF.
+- skill_draft.py: SKILL.md frontmatter validation + risk scan produce a
+  pending_approval draft only; no skills-directory writes, no
+  self-enablement; flag JARVIS_HERMES_SKILL_DRAFT_ENABLED default OFF.
+- Dependencies introduced: none (Python standard library only).
+- Vendored / third_party components introduced: none.
+
+## Batch 2 (feature/f-hp2-port)
+
+- text_sanitize.py: behaviour adapted (code-level rewrite, not a
+  verbatim copy, no upstream code executed) from utils/text.py at the
+  same pinned commit f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785
+  (tools/ansi_strip.py upstream is only a generated shim to utils.text
+  and was not taken); upstream tests tests/utils/test_ansi_strip.py.
+  The Unicode-TAG stripping behaviour is credited in the upstream
+  source to block/goose#10746; that credit is retained in the module.
+- LICENSE.txt in this package is the upstream root LICENSE copied
+  verbatim (md5 c7de7da4ec9c9467918a90ba7d616e98, verified against
+  `git show HEAD:LICENSE`); upstream NOTICE: none at repository root.
+- Flag JARVIS_HERMES_TEXT_SANITIZE_ENABLED default OFF; not wired into
+  the Runtime main path. Dependencies introduced: none.
+
+## Wiring (feature/f-wire)
+
+- text_sanitize.py wired into bot-terminal subprocess output
+  (src/ai/desktop_control/terminal.py), flag still default OFF, rollback
+  = unset JARVIS_HERMES_TEXT_SANITIZE_ENABLED.
+- skill_draft.py risk scan wired into the skill install preview
+  (src/gateway/skill_packages.py) as advisory findings, flag
+  JARVIS_HERMES_SKILL_DRAFT_ENABLED still default OFF, rollback = unset
+  it. Draft creation/approval and bounded_memory remain unwired.
+- License/NOTICE/SBOM unchanged; no new dependencies.
+
+## Soak (feature/f-soak)
+
+- text_sanitize.py terminal wiring now also strips Unicode TAG / bidi
+  controls and fails open to pre-wire text on any port error; flag
+  still default OFF.
+- skill_draft.py preview scan fails open (field absent) on any port
+  error; flag still default OFF.
+- bounded_memory.py content scan wired into account-memory
+  write/patch responses as advisory hermes_memory_finding, flag
+  JARVIS_HERMES_MEMORY_ENABLED still default OFF, rollback = unset it,
+  port errors fail open. The bounded store remains unwired.
+- License/NOTICE unchanged; no new dependencies.
+
+## Draft chain (current state; supersedes the flag wording above)
+
+- skill_draft.py parse/scan validation runs in the F-line draft chain
+  (src/gateway/skill_draft_chain.py), which is ON by default: flag
+  JARVIS_SKILL_DRAFT_CHAIN_ENABLED defaults ON, explicit
+  0/false/no/off turns it off. The chain calls parse_skill_markdown +
+  scan_skill_text directly, not gated by
+  JARVIS_HERMES_SKILL_DRAFT_ENABLED. Rollback of the chain =
+  JARVIS_SKILL_DRAFT_CHAIN_ENABLED=0; unsetting the Hermes flag does
+  not stop chain validation.
+- JARVIS_HERMES_SKILL_DRAFT_ENABLED (default OFF) gates only
+  create_skill_draft and the skill-install-preview advisory scan;
+  rollback of that preview wiring = unset it, as recorded above.
+- License/NOTICE unchanged; no new dependencies.
+````
+
+#### `src/integrations/hermes/SBOM-hermes.json` (md5 `ed9e7ae878e84f09553fd6e80c0c241f`, 3183 bytes, verbatim)
+
+````json
+{
+  "sbom_entry": "jarvis-f-hermes-first-batch",
+  "note": "Per-module SBOM registration for F-line integration review; merge into the generated CycloneDX SBOM (docs/compliance/sbom-cyclonedx.json) at integration time, do not hand-edit generated inventories.",
+  "upstream": {
+    "project": "Hermes Agent",
+    "repository": "NousResearch/hermes-agent",
+    "commit": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+    "license": "MIT",
+    "copyright": "Copyright (c) 2025 Nous Research",
+    "notice": "none present at repository root at pinned commit",
+    "trademark": "name used for source attribution only"
+  },
+  "modules": [
+    {
+      "jarvis_path": "src/integrations/hermes/bounded_memory.py",
+      "upstream_paths": [
+        "tools/memory_tool.py",
+        "tools/memory_tool_store.py"
+      ],
+      "license": "MIT",
+      "feature_flag": "JARVIS_HERMES_MEMORY_ENABLED (default off)",
+      "dependencies_introduced": [],
+      "vendored_or_third_party": [],
+      "modifications": "Scopes keyed by employee_id/project_id; in-memory store, no HERMES_HOME file I/O; approval staging with pinned matched entry; frozen snapshot; over-limit rejection without silent pruning. Content scan wired (feature/f-soak) into account-memory write/patch responses as advisory finding, flag default off; store itself unwired."
+    },
+    {
+      "jarvis_path": "src/integrations/hermes/skill_draft.py",
+      "upstream_paths": [
+        "tools/skill_manager_tool.py"
+      ],
+      "license": "MIT",
+      "feature_flag": "JARVIS_HERMES_SKILL_DRAFT_ENABLED (default off; gates create_skill_draft + install-preview advisory scan only). Draft-chain validation runs by default under JARVIS_SKILL_DRAFT_CHAIN_ENABLED (default on; explicit 0/false/no/off is the chain rollback)",
+      "dependencies_introduced": [],
+      "vendored_or_third_party": [],
+      "modifications": "Draft-only validation and risk scan; no skills-directory writes; no self-enablement; immutable IDs. Risk scan wired (feature/f-wire) into skill install preview as advisory findings, Hermes flag default off. Parse/scan validation also wired into the F-line draft chain (src/gateway/skill_draft_chain.py), default ON via JARVIS_SKILL_DRAFT_CHAIN_ENABLED, called directly without the Hermes flag; chain rollback = JARVIS_SKILL_DRAFT_CHAIN_ENABLED=0."
+    },
+    {
+      "jarvis_path": "src/integrations/hermes/text_sanitize.py",
+      "upstream_paths": [
+        "utils/text.py"
+      ],
+      "upstream_tests": [
+        "tests/utils/test_ansi_strip.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/hermes/LICENSE.txt (verbatim upstream LICENSE, md5 c7de7da4ec9c9467918a90ba7d616e98)",
+      "feature_flag": "JARVIS_HERMES_TEXT_SANITIZE_ENABLED (default off)",
+      "dependencies_introduced": [],
+      "vendored_or_third_party": [],
+      "modifications": "Code-level rewrite (not verbatim, no upstream code executed); flag-gated default off, wired (feature/f-wire) into bot-terminal subprocess output, soak-hardened (feature/f-soak: TAG/bidi stripping composed in, fail-open on port error); Unicode-TAG behaviour credited upstream to block/goose#10746, credit retained."
+    }
+  ]
+}
+````
+
+#### `src/integrations/hermes/LICENSE.txt` (md5 `c7de7da4ec9c9467918a90ba7d616e98`, 1540 bytes, verbatim)
+
+````text
+MIT License
+
+Copyright (c) 2025 Nous Research
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+---
+
+Third-Party Credentials and Fork Notice
+
+Open-source forks and redistributions of Hermes Agent need their own Google
+Cloud OAuth client and must not reuse Nous Research's Google Cloud OAuth Client
+ID. A fork's or redistribution's own OAuth client will not get Connect with
+Gemini access unless it is approved by Google. The MIT License above applies to
+the software source code and does not grant permission to reuse Nous Research's
+registered client credentials.
+````
+
+## OpenClaw
+移植包：`src/integrations/openclaw/`
+
+#### `src/integrations/openclaw/THIRD_PARTY_NOTICES.md` (md5 `58fd77c0456596876cd26e27477404a2`, 4951 bytes, verbatim)
+
+````markdown
+# Third-party notices — OpenClaw design ports (F line)
+
+This package contains a design / contract port (behaviour
+re-implemented for Jarvis from the F-line preparation documents; no
+upstream code copied verbatim, no upstream code executed, upstream
+source not checked out beyond root-level plain-text license reading)
+of:
+
+- Project: OpenClaw (openclaw/openclaw)
+- Upstream basis registered in preparation docs: multi-channel
+  inbound/outbound abstraction, session routing and session lock
+  (channel_envelope.py)
+- Upstream THIRD_PARTY_NOTICES.md exists at the repository root and
+  registers incorporated/adapted code; none of that code is included
+  in this package. Before any redistribution that incorporates
+  upstream code, that file must be reviewed item by item and
+  retained.
+- Trademark: MIT grants no trademark rights. The OpenClaw name is
+  used only for source attribution, not as a Jarvis brand; no logo,
+  mascot, or brand font is used.
+
+## MIT License
+
+Copyright (c) 2026 OpenClaw Foundation
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+## Modification record
+
+- channel_envelope.py: unified channel message shape re-implemented
+  as in-memory Jarvis routing/dedupe/receipt bookkeeping — routing
+  keys channel_id + channel_account_id + external_message_id,
+  external sender as routing key only (no auto-create, no widened
+  authorization), employee_id + session_id + request_id lock,
+  external_message_id idempotent dedupe, delivery receipts where
+  submitted is not delivered and no receipt means unknown. No real
+  channel, no network, no Runtime wiring, no second scheduler.
+  Flag JARVIS_OPENCLAW_CHANNEL_ENABLED, default OFF.
+- Dependencies introduced: none (Python standard library only).
+- Vendored / third_party components introduced: none.
+
+## Code-level true port (feature/f-true-port, 2026-12-16)
+
+- balanced_json.py: code-level rewrite (TypeScript -> Python) of
+  packages/normalization-core/src/balanced-json.ts @ 66c4daa, read as
+  plain text only (not checked out, not executed, not imported). The
+  source file carries no copyright header; the upstream root
+  THIRD_PARTY_NOTICES.md was checked and does not mention
+  balanced-json or normalization-core. Stack scan, quoted-string /
+  escape handling, skip_quoted_openers mode, opener restriction, and
+  index contract carried over item by item. Flag
+  JARVIS_OPENCLAW_BALANCED_JSON_ENABLED, default OFF; not wired into
+  any channel, parser, or Runtime path.
+- LICENSE.txt: verbatim copy of the upstream root MIT LICENSE
+  (true copy, license text only), also reproduced above.
+
+## Code-level true port batch 2 (feature/f-true2-port, 2026-12-16)
+
+- utf16_slice.py: code-level rewrite (TypeScript -> Python) of
+  packages/normalization-core/src/utf16-slice.ts @ 66c4daa, read as
+  plain text only (not checked out, not executed, not imported). The
+  source file carries no copyright header; the upstream root
+  THIRD_PARTY_NOTICES.md does not mention utf16-slice or
+  normalization-core. Surrogate-pair boundary rules, negative-index
+  handling, and truncation semantics carried over item by item on
+  UTF-16 code units (utf-16-le/surrogatepass) to keep the JS index
+  contract exact. Flag JARVIS_OPENCLAW_UTF16_SLICE_ENABLED, default
+  OFF; not wired into any channel, parser, or Runtime path.
+- LICENSE.txt: verbatim copy of the upstream root MIT LICENSE
+  (true copy, license text only; md5 re-verified against upstream
+  this batch).
+
+## Wiring (feature/f-wire)
+
+- balanced_json.py wired into the planner LLM-output parser
+  (src/ai/planner/parser.py), flag JARVIS_OPENCLAW_BALANCED_JSON_ENABLED
+  still default OFF, rollback = unset it. channel_envelope and
+  utf16_slice remain unwired. License/NOTICE/SBOM unchanged; no new
+  dependencies.
+- Soak (feature/f-soak): planner wiring walks balanced fragments to
+  the first that parses as a JSON object (prose braces no longer win
+  over the plan) and fails open to the regex path on any port error;
+  flag still default OFF.
+````
+
+#### `src/integrations/openclaw/SBOM-openclaw.json` (md5 `9a395724819ac19e5a05e6bcbc726c9a`, 2798 bytes, verbatim)
+
+````json
+{
+  "modules": [
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "JARVIS_OPENCLAW_CHANNEL_ENABLED (default off)",
+      "jarvis_path": "src/integrations/openclaw/channel_envelope.py",
+      "license": "MIT",
+      "modifications": "Design/contract port only: unified channel envelope, routing-key to session mapping, idempotent dedupe, delivery receipts; no real channel, network, or Runtime wiring.",
+      "upstream_paths": [
+        "multi-channel inbound/outbound abstraction and session routing, as registered in F-line preparation docs"
+      ],
+      "vendored_or_third_party": []
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "JARVIS_OPENCLAW_BALANCED_JSON_ENABLED (default off)",
+      "jarvis_path": "src/integrations/openclaw/balanced_json.py",
+      "license": "MIT",
+      "license_file": "src/integrations/openclaw/LICENSE.txt (verbatim upstream LICENSE)",
+      "modifications": "Code-level rewrite TypeScript->Python; dataclass result and opener validation; flag gate default off; wired (feature/f-wire) into planner LLM-output parser.",
+      "port_type": "rewrite (algorithm/index contract item-by-item; no TS text copied verbatim)",
+      "upstream_paths": [
+        "packages/normalization-core/src/balanced-json.ts"
+      ],
+      "vendored_or_third_party": []
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "JARVIS_OPENCLAW_UTF16_SLICE_ENABLED (default off)",
+      "jarvis_path": "src/integrations/openclaw/utf16_slice.py",
+      "license": "MIT",
+      "license_file": "src/integrations/openclaw/LICENSE.txt (verbatim upstream LICENSE)",
+      "modifications": "Code-level rewrite TypeScript->Python on UTF-16 code units (utf-16-le/surrogatepass) to keep JS index contract; flag gate added; not wired into Runtime.",
+      "port_type": "rewrite (semantics item-by-item; no TS text copied verbatim)",
+      "upstream_paths": [
+        "packages/normalization-core/src/utf16-slice.ts"
+      ],
+      "vendored_or_third_party": []
+    }
+  ],
+  "note": "Per-module SBOM registration for F-line integration review; merge into the generated CycloneDX SBOM (docs/compliance/sbom-cyclonedx.json) at integration time, do not hand-edit generated inventories. First module design port; second module code-level rewrite from plain-text reading (not checked out/executed/imported), license text bundled verbatim.",
+  "sbom_entry": "jarvis-f-openclaw-first-module",
+  "upstream": {
+    "commit": "66c4daa",
+    "copyright": "Copyright (c) 2026 OpenClaw Foundation",
+    "license": "MIT",
+    "notice": "THIRD_PARTY_NOTICES.md present at repository root; no incorporated code included here",
+    "project": "OpenClaw",
+    "repository": "openclaw/openclaw",
+    "trademark": "name used for source attribution only"
+  }
+}
+````
+
+#### `src/integrations/openclaw/LICENSE.txt` (md5 `1d9fea5de9f3e5105623d22397670584`, 1076 bytes, verbatim)
+
+````text
+MIT License
+
+Copyright (c) 2026 OpenClaw Foundation
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+````
+
+## OpenMausBot (milind-soni/OpenMausBot)
+移植包：`src/integrations/openmausbot/`
+
+#### `src/integrations/openmausbot/THIRD_PARTY_NOTICES.md` (md5 `7b74b81a52e89ffd36fa3da6c3b2443b`, 5181 bytes, verbatim)
+
+````markdown
+# Third-party notices — OpenMausBot ports (F line)
+
+This package contains one design / contract port (creation_draft.py,
+behaviour re-implemented for Jarvis from the F-line preparation
+documents) and two code-level rewrites (adaptive_poll.py,
+admin_scope.py, TypeScript -> Python from plain-text reading; no
+upstream code copied verbatim, no upstream code executed, upstream
+source not checked out beyond plain-text reading) of:
+
+- Project: OpenMausBot (milind-soni/OpenMausBot)
+- Copyright: Copyright 2026 Milind Soni and OpenMausBot contributors
+  (upstream root NOTICE, retained here)
+- Upstream basis registered in preparation docs: DESIGN.md creation
+  flow (New bot + /setup interview) (creation_draft.py)
+- License: Apache License, Version 2.0, with one carve-out stated in
+  upstream LICENSING.md: everything under the upstream
+  ``enterprise/`` directory is source-available under a separate
+  enterprise license, not Apache-2.0. That directory was never
+  checked out, read, run, or used as a design basis for this port,
+  and nothing from it is included here.
+- Redistribution must include the full Apache-2.0 license text,
+  retain copyright/attribution notices and the upstream NOTICE,
+  and mark changed files as modified (Apache-2.0 section 4). The
+  full license text is bundled verbatim as LICENSE.txt and the
+  upstream NOTICE verbatim as NOTICE.txt in this package
+  (md5-verified copies).
+- Trademark: the OpenMausBot and MausBot names and the mascot are
+  trademarks of Supamaus Software Private Limited (upstream
+  LICENSING.md); Apache-2.0 grants no trademark rights. The name is
+  used here only for source attribution; no name, logo, mascot,
+  body asset, or brand font is used as Jarvis branding. Jarvis
+  mascot family 01-14 and the Jarvis body are unchanged.
+
+## Upstream NOTICE (retained in summary)
+
+The upstream root NOTICE records that OpenMausBot was relicensed
+from MIT to Apache-2.0 with contributor consent, and lists bundled
+third-party components under their own licenses (among others T3
+Code, Cache Tax, hermes-official-plugins, hpke-js, psychoscript,
+WebRTC, Simple Icons, Lobe Icons, models.dev, OpenCode, Puppeteer,
+Hermes Agent, MiniMock, Lucide, noVNC, Vexa, Open Bot Avatar).
+None of those components, and no upstream code, is included in this
+package; the upstream NOTICE is reproduced in full as NOTICE.txt
+in this package.
+
+## Modification record
+
+- creation_draft.py: the zero-form one-sentence entry is adapted to
+  the Jarvis confirmation gate — a draft allocates no employee_id,
+  binds no model/permissions, and only confirmation calls the single
+  Registry employee_create entry point (injected callback); avatar
+  choice is mascot family 01-14, body 00 not selectable; advanced
+  settings are reference keys only, secrets are rejected. Wired
+  (feature/openmaus-wire) into src/gateway/workbench.py
+  POST /v1/workbench/bots/creation-drafts (+confirm/discard):
+  drafts are held owner-scoped in gateway memory and confirmation
+  calls the real Bot creation path (_create_bot ->
+  WorkbenchStore.create_bot) via the injected callback.
+  Flag JARVIS_OPENMAUSBOT_CREATION_DRAFT_ENABLED, default ON
+  (explicit 0/false/no/off disables; endpoints then return 503).
+- Dependencies introduced: none (Python standard library only).
+- Vendored / third_party components introduced: none.
+
+## Code-level true port (feature/f-true-port, 2026-12-16)
+
+- adaptive_poll.py: code-level rewrite (TypeScript -> Python) of
+  src/lib/adaptive-poll.ts @ a6a2b8b, read as plain text only (not
+  checked out, not executed, not imported). The source file carries
+  no copyright header; the root NOTICE does not mention this file.
+  The upstream enterprise/ directory was never checked out, read, or
+  copied. Schedule/cancel semantics carried over item by item;
+  modified files are marked as modified in the module docstring
+  (Apache-2.0 section 4(b)). Flag
+  JARVIS_OPENMAUSBOT_ADAPTIVE_POLL_ENABLED, default ON since wiring
+  (feature/openmaus-wire) into the preview-server idle watchdog
+  (src/ai/preview_server.py), replacing its fixed 5-second poll
+  loop; explicit 0/false/no/off disables and restores the legacy
+  loop.
+- LICENSE.txt / NOTICE.txt: verbatim copies of the upstream root
+  LICENSE / NOTICE (true copies, license text only).
+
+## Code-level true port batch 2 (feature/f-true2-port, 2026-12-16)
+
+- admin_scope.py: code-level rewrite (TypeScript -> Python) of
+  src/lib/admin-scope.ts @ a6a2b8b, read as plain text only (not
+  checked out, not executed, not imported). The source file carries
+  no copyright header; the root NOTICE does not mention this file.
+  The upstream enterprise/ directory was never checked out, read, or
+  copied. Refusal predicate (status 403 + "lacks the admin scope")
+  and per-route refusal latch carried over item by item; modified
+  files are marked as modified in the module docstring (Apache-2.0
+  section 4(b)). Flag JARVIS_OPENMAUSBOT_ADMIN_SCOPE_ENABLED, default
+  OFF; not wired into any API client, session, or Runtime path.
+- LICENSE.txt / NOTICE.txt: verbatim copies of the upstream root
+  LICENSE / NOTICE (true copies, license text only; md5 re-verified
+  against upstream this batch).
+````
+
+#### `src/integrations/openmausbot/SBOM-openmausbot.json` (md5 `e41439bde2ca5debc3dc7569bcda47b2`, 4119 bytes, verbatim)
+
+````json
+{
+  "modules": [
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "JARVIS_OPENMAUSBOT_CREATION_DRAFT_ENABLED (default on; explicit 0/false/no/off disables)",
+      "jarvis_path": "src/integrations/openmausbot/creation_draft.py",
+      "license": "Apache-2.0",
+      "license_file": "src/integrations/openmausbot/LICENSE.txt (verbatim upstream LICENSE)",
+      "modifications": "Design/contract port only: one-sentence draft plus Jarvis confirmation gate. Wired feature/openmaus-wire into src/gateway/workbench.py draft/confirm/discard endpoints; confirmation calls the real Bot creation path (_create_bot -> WorkbenchStore.create_bot) via injected callback; flag defaults ON.",
+      "notice_file": "src/integrations/openmausbot/NOTICE.txt (verbatim upstream NOTICE)",
+      "port_type": "design/contract port (re-implemented for Jarvis; no upstream code copied)",
+      "upstream_paths": [
+        "DESIGN.md creation flow (New bot + /setup interview), as registered in F-line preparation docs"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": "src/gateway/workbench.py POST /v1/workbench/bots/creation-drafts (+confirm/discard)"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "JARVIS_OPENMAUSBOT_ADAPTIVE_POLL_ENABLED (default on; explicit 0/false/no/off disables)",
+      "jarvis_path": "src/integrations/openmausbot/adaptive_poll.py",
+      "license": "Apache-2.0",
+      "license_file": "src/integrations/openmausbot/LICENSE.txt (verbatim upstream LICENSE)",
+      "modifications": "Code-level rewrite TypeScript->Python; injectable timer factory; flag gate added; enterprise/ never checked out/read/copied. Wired feature/openmaus-wire into the preview-server idle watchdog (src/ai/preview_server.py) replacing the fixed 5s poll loop; flag defaults ON, explicit off restores legacy loop.",
+      "notice_file": "src/integrations/openmausbot/NOTICE.txt (verbatim upstream NOTICE)",
+      "port_type": "rewrite (semantics item-by-item; no TS text copied verbatim)",
+      "upstream_paths": [
+        "src/lib/adaptive-poll.ts"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": "src/ai/preview_server.py PreviewServerManager idle watchdog"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "JARVIS_OPENMAUSBOT_ADMIN_SCOPE_ENABLED (default off)",
+      "jarvis_path": "src/integrations/openmausbot/admin_scope.py",
+      "license": "Apache-2.0",
+      "license_file": "src/integrations/openmausbot/LICENSE.txt (verbatim upstream LICENSE)",
+      "modifications": "Code-level rewrite TypeScript->Python; flag gate and test reset helper added; enterprise/ never checked out/read/copied; not wired into Runtime.",
+      "notice_file": "src/integrations/openmausbot/NOTICE.txt (verbatim upstream NOTICE)",
+      "port_type": "rewrite (semantics item-by-item; no TS text copied verbatim)",
+      "upstream_paths": [
+        "src/lib/admin-scope.ts"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": null
+    }
+  ],
+  "note": "Per-module SBOM registration for F-line integration review; merge into the generated CycloneDX SBOM (docs/compliance/sbom-cyclonedx.json) at integration time, do not hand-edit generated inventories. creation_draft design port wired into workbench Bot creation draft/confirm endpoints and adaptive_poll code-level rewrite wired into preview idle watchdog (both flags default ON, feature/openmaus-wire); admin_scope remains unwired default OFF. License text bundled verbatim; upstream enterprise/ never checked out, read, or copied.",
+  "sbom_entry": "jarvis-f-openmausbot-first-module",
+  "upstream": {
+    "commit": "a6a2b8b",
+    "copyright": "Copyright 2026 Milind Soni and OpenMausBot contributors",
+    "license": "Apache-2.0 (enterprise/ carve-out excluded)",
+    "notice": "present at repository root; attribution retained in THIRD_PARTY_NOTICES.md",
+    "project": "OpenMausBot",
+    "repository": "milind-soni/OpenMausBot",
+    "trademark": "OpenMausBot/MausBot names and mascot are trademarks of Supamaus Software Private Limited; name used for source attribution only"
+  }
+}
+````
+
+#### `src/integrations/openmausbot/LICENSE.txt` (md5 `3b83ef96387f14655fc854ddc3c6bd57`, 11358 bytes, verbatim)
+
+````text
+
+                                 Apache License
+                           Version 2.0, January 2004
+                        http://www.apache.org/licenses/
+
+   TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
+
+   1. Definitions.
+
+      "License" shall mean the terms and conditions for use, reproduction,
+      and distribution as defined by Sections 1 through 9 of this document.
+
+      "Licensor" shall mean the copyright owner or entity authorized by
+      the copyright owner that is granting the License.
+
+      "Legal Entity" shall mean the union of the acting entity and all
+      other entities that control, are controlled by, or are under common
+      control with that entity. For the purposes of this definition,
+      "control" means (i) the power, direct or indirect, to cause the
+      direction or management of such entity, whether by contract or
+      otherwise, or (ii) ownership of fifty percent (50%) or more of the
+      outstanding shares, or (iii) beneficial ownership of such entity.
+
+      "You" (or "Your") shall mean an individual or Legal Entity
+      exercising permissions granted by this License.
+
+      "Source" form shall mean the preferred form for making modifications,
+      including but not limited to software source code, documentation
+      source, and configuration files.
+
+      "Object" form shall mean any form resulting from mechanical
+      transformation or translation of a Source form, including but
+      not limited to compiled object code, generated documentation,
+      and conversions to other media types.
+
+      "Work" shall mean the work of authorship, whether in Source or
+      Object form, made available under the License, as indicated by a
+      copyright notice that is included in or attached to the work
+      (an example is provided in the Appendix below).
+
+      "Derivative Works" shall mean any work, whether in Source or Object
+      form, that is based on (or derived from) the Work and for which the
+      editorial revisions, annotations, elaborations, or other modifications
+      represent, as a whole, an original work of authorship. For the purposes
+      of this License, Derivative Works shall not include works that remain
+      separable from, or merely link (or bind by name) to the interfaces of,
+      the Work and Derivative Works thereof.
+
+      "Contribution" shall mean any work of authorship, including
+      the original version of the Work and any modifications or additions
+      to that Work or Derivative Works thereof, that is intentionally
+      submitted to Licensor for inclusion in the Work by the copyright owner
+      or by an individual or Legal Entity authorized to submit on behalf of
+      the copyright owner. For the purposes of this definition, "submitted"
+      means any form of electronic, verbal, or written communication sent
+      to the Licensor or its representatives, including but not limited to
+      communication on electronic mailing lists, source code control systems,
+      and issue tracking systems that are managed by, or on behalf of, the
+      Licensor for the purpose of discussing and improving the Work, but
+      excluding communication that is conspicuously marked or otherwise
+      designated in writing by the copyright owner as "Not a Contribution."
+
+      "Contributor" shall mean Licensor and any individual or Legal Entity
+      on behalf of whom a Contribution has been received by Licensor and
+      subsequently incorporated within the Work.
+
+   2. Grant of Copyright License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      copyright license to reproduce, prepare Derivative Works of,
+      publicly display, publicly perform, sublicense, and distribute the
+      Work and such Derivative Works in Source or Object form.
+
+   3. Grant of Patent License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      (except as stated in this section) patent license to make, have made,
+      use, offer to sell, sell, import, and otherwise transfer the Work,
+      where such license applies only to those patent claims licensable
+      by such Contributor that are necessarily infringed by their
+      Contribution(s) alone or by combination of their Contribution(s)
+      with the Work to which such Contribution(s) was submitted. If You
+      institute patent litigation against any entity (including a
+      cross-claim or counterclaim in a lawsuit) alleging that the Work
+      or a Contribution incorporated within the Work constitutes direct
+      or contributory patent infringement, then any patent licenses
+      granted to You under this License for that Work shall terminate
+      as of the date such litigation is filed.
+
+   4. Redistribution. You may reproduce and distribute copies of the
+      Work or Derivative Works thereof in any medium, with or without
+      modifications, and in Source or Object form, provided that You
+      meet the following conditions:
+
+      (a) You must give any other recipients of the Work or
+          Derivative Works a copy of this License; and
+
+      (b) You must cause any modified files to carry prominent notices
+          stating that You changed the files; and
+
+      (c) You must retain, in the Source form of any Derivative Works
+          that You distribute, all copyright, patent, trademark, and
+          attribution notices from the Source form of the Work,
+          excluding those notices that do not pertain to any part of
+          the Derivative Works; and
+
+      (d) If the Work includes a "NOTICE" text file as part of its
+          distribution, then any Derivative Works that You distribute must
+          include a readable copy of the attribution notices contained
+          within such NOTICE file, excluding those notices that do not
+          pertain to any part of the Derivative Works, in at least one
+          of the following places: within a NOTICE text file distributed
+          as part of the Derivative Works; within the Source form or
+          documentation, if provided along with the Derivative Works; or,
+          within a display generated by the Derivative Works, if and
+          wherever such third-party notices normally appear. The contents
+          of the NOTICE file are for informational purposes only and
+          do not modify the License. You may add Your own attribution
+          notices within Derivative Works that You distribute, alongside
+          or as an addendum to the NOTICE text from the Work, provided
+          that such additional attribution notices cannot be construed
+          as modifying the License.
+
+      You may add Your own copyright statement to Your modifications and
+      may provide additional or different license terms and conditions
+      for use, reproduction, or distribution of Your modifications, or
+      for any such Derivative Works as a whole, provided Your use,
+      reproduction, and distribution of the Work otherwise complies with
+      the conditions stated in this License.
+
+   5. Submission of Contributions. Unless You explicitly state otherwise,
+      any Contribution intentionally submitted for inclusion in the Work
+      by You to the Licensor shall be under the terms and conditions of
+      this License, without any additional terms or conditions.
+      Notwithstanding the above, nothing herein shall supersede or modify
+      the terms of any separate license agreement you may have executed
+      with Licensor regarding such Contributions.
+
+   6. Trademarks. This License does not grant permission to use the trade
+      names, trademarks, service marks, or product names of the Licensor,
+      except as required for reasonable and customary use in describing the
+      origin of the Work and reproducing the content of the NOTICE file.
+
+   7. Disclaimer of Warranty. Unless required by applicable law or
+      agreed to in writing, Licensor provides the Work (and each
+      Contributor provides its Contributions) on an "AS IS" BASIS,
+      WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+      implied, including, without limitation, any warranties or conditions
+      of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
+      PARTICULAR PURPOSE. You are solely responsible for determining the
+      appropriateness of using or redistributing the Work and assume any
+      risks associated with Your exercise of permissions under this License.
+
+   8. Limitation of Liability. In no event and under no legal theory,
+      whether in tort (including negligence), contract, or otherwise,
+      unless required by applicable law (such as deliberate and grossly
+      negligent acts) or agreed to in writing, shall any Contributor be
+      liable to You for damages, including any direct, indirect, special,
+      incidental, or consequential damages of any character arising as a
+      result of this License or out of the use or inability to use the
+      Work (including but not limited to damages for loss of goodwill,
+      work stoppage, computer failure or malfunction, or any and all
+      other commercial damages or losses), even if such Contributor
+      has been advised of the possibility of such damages.
+
+   9. Accepting Warranty or Additional Liability. While redistributing
+      the Work or Derivative Works thereof, You may choose to offer,
+      and charge a fee for, acceptance of support, warranty, indemnity,
+      or other liability obligations and/or rights consistent with this
+      License. However, in accepting such obligations, You may act only
+      on Your own behalf and on Your sole responsibility, not on behalf
+      of any other Contributor, and only if You agree to indemnify,
+      defend, and hold each Contributor harmless for any liability
+      incurred by, or claims asserted against, such Contributor by reason
+      of your accepting any such warranty or additional liability.
+
+   END OF TERMS AND CONDITIONS
+
+   APPENDIX: How to apply the Apache License to your work.
+
+      To apply the Apache License to your work, attach the following
+      boilerplate notice, with the fields enclosed by brackets "[]"
+      replaced with your own identifying information. (Don't include
+      the brackets!)  The text should be enclosed in the appropriate
+      comment syntax for the file format. We also recommend that a
+      file or class name and description of purpose be included on the
+      same "printed page" as the copyright notice for easier
+      identification within third-party archives.
+
+   Copyright [yyyy] [name of copyright owner]
+
+   Licensed under the Apache License, Version 2.0 (the "License");
+   you may not use this file except in compliance with the License.
+   You may obtain a copy of the License at
+
+       http://www.apache.org/licenses/LICENSE-2.0
+
+   Unless required by applicable law or agreed to in writing, software
+   distributed under the License is distributed on an "AS IS" BASIS,
+   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+   See the License for the specific language governing permissions and
+   limitations under the License.
+````
+
+#### `src/integrations/openmausbot/NOTICE.txt` (md5 `dccb5f4189c60f2cd8e9da9d1a07619e`, 9576 bytes, verbatim)
+
+````text
+OpenMausBot
+Copyright 2026 Milind Soni and OpenMausBot contributors
+
+OpenMausBot was relicensed from the MIT License to the Apache License,
+Version 2.0, with the consent of all contributors whose copyright was
+incorporated before the transition.
+
+The Google Antigravity ACP integration adapts release, installation, profile,
+authentication, sign-out, session setup, client name, turn-outcome,
+usage-limit, and runtime temporary-folder behavior from T3 Code, Copyright 2026 T3 Tools Inc., used under the MIT License
+(third_party/t3-code/LICENSE).
+
+Selected-text citation matching adapts T3 Code's assistant citation selection,
+Copyright 2026 T3 Tools Inc., used under the MIT License.
+
+Streaming reply rendering (src/state/live-reply.ts), its Markdown block
+splitting (src/lib/markdown-stream-blocks.ts), the transcript's follow and
+per-visit scroll restore (src/lib/transcript-follow.ts), and the server's
+per-message ids for streamed reply text (server/harness/text-items.ts) adapt
+T3 Code's chat timeline, provider text-delta coalescing and ACP assistant
+segments, Copyright 2026 T3 Tools Inc., used under the MIT License
+(third_party/t3-code/LICENSE).
+
+The egress gate for the bots' browser (server/browser/egress/) adapts T3 Code's
+public-only SOCKS5 proxy for HTML previews and the Linux listener-ownership
+scan of its preview port scanner, Copyright 2026 T3 Tools Inc., used under the
+MIT License (third_party/t3-code/LICENSE).
+
+The updatable model manifest (server/model-manifest/) adapts the model manifest
+cache and schema of an MIT-licensed project, Copyright 2026 T3 Tools Inc., used
+under the MIT License (third_party/t3-code/LICENSE).
+
+The remote access diagnosis (src/lib/remote-access-diagnosis.ts) adapts the
+connection diagnosis model (packages/client-runtime/src/connection/diagnosis.ts)
+of an MIT-licensed project, Copyright 2026 T3 Tools Inc., used under the MIT
+License (third_party/t3-code/LICENSE).
+
+Prompt-cache keep-warm (server/cache-keepwarm.ts and
+server/drivers/claude-keepwarm.ts) ports the design of Cache Tax,
+https://github.com/karanb192/claude-code-mods, Copyright (c) 2026 Karan
+Bansal, used under the MIT License (third_party/cache-tax/LICENSE).
+
+Moving a Grok Bot (shared/grok-import.ts and server/grok-local.ts) adapts the
+export message, reader repairs, credential refusal and desktop cache reading of
+the agent-importers plugin in hermes-official-plugins,
+https://github.com/NousResearch/hermes-official-plugins, Copyright (c) 2026
+Nous Research, used under the MIT License: Permission is hereby granted, free
+of charge, to any person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the Software without
+restriction, including without limitation the rights to use, copy, modify,
+merge, publish, distribute, sublicense, and/or sell copies of the Software, and
+to permit persons to whom the Software is furnished to do so, subject to the
+following conditions: The above copyright notice and this permission notice
+shall be included in all copies or substantial portions of the Software. THE
+SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED,
+INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+The secure phone credential transport uses @hpke/core and @hpke/common from
+hpke-js, Copyright 2023-2024 Ajitomi Daisuke, used under the MIT License.
+
+Script Skill Burgers (server/skill-burger/script/) run in psychoscript,
+Copyright (c) 2026 Anomaly, used under the MIT License
+(third_party/psychoscript/psychoscript-LICENSE.txt), which parses programs with
+acorn, Copyright (C) 2012-2022 by various contributors (see AUTHORS), used under the MIT License
+(third_party/psychoscript/acorn-LICENSE.txt).
+
+The Android companion app bundles a prebuilt WebRTC library for Live calls
+(io.github.webrtc-sdk:android), built from the WebRTC project, Copyright (c)
+2011, The WebRTC project authors, used under the BSD 3-Clause License. WebRTC
+includes third-party components under their own licenses, listed with the
+library.
+
+Selected provider icon paths are from Simple Icons, used under CC0 1.0.
+The Cohere and Z.ai provider icon paths are from Lobe Icons, Copyright 2023 LobeHub,
+used under the MIT License.
+
+The Cursor provider mark (src/components/CursorMark.tsx) adapts the Cursor
+provider icon path of T3 Code (packages/provider-cursor/src/client.ts),
+Copyright 2026 T3 Tools Inc., used under the MIT License
+(third_party/t3-code/LICENSE). The mark is Cursor's trademark and is shown
+only to identify the Cursor provider.
+
+The model provider catalog bundles provider and model data from models.dev,
+https://github.com/anomalyco/models.dev, Copyright (c) 2025 models.dev, used
+under the MIT License. Its cache and refresh logic is adapted from OpenCode,
+https://github.com/anomalyco/opencode, Copyright (c) 2025 opencode, used under
+the MIT License. The full license texts are in third_party/models-dev/LICENSE
+and third_party/opencode/LICENSE.
+
+The browser driver's US keyboard layout and key-event rules
+(server/browser/cdp/keyboard.ts) come from Puppeteer, Copyright 2017 Google
+Inc., used under the Apache License, Version 2.0 (third_party/puppeteer).
+
+The browser driver's action semantics, error messages, limits and test cases,
+its copy capture and its browser host diagnosis adapt T3 Code's server
+browser (apps/server/src/preview), Copyright 2026 T3 Tools Inc., used under
+the MIT License (third_party/t3-code/LICENSE).
+
+The bots' browser service on that driver (server/browser/) adapts T3 Code's
+server browser and preview tools: its session control, tab lifecycle,
+viewers and screencast pacing, tool definitions and snapshot bound
+(apps/server/src/preview and apps/server/src/mcp), Copyright 2026 T3 Tools
+Inc., used under the MIT License (third_party/t3-code/LICENSE).
+
+The input gate of the bots' browser desktop view
+(server/browser/desktop/rfb-filter.ts) adapts the RFB client-message filter of
+Hermes Agent, https://github.com/NousResearch/hermes-agent, Copyright (c) 2025
+Nous Research, used under the MIT License (third_party/hermes-agent/LICENSE).
+
+The social post previews template (skills/social-posts/posts.html) adapts the
+post card markup and platform styling of MiniMock,
+https://github.com/minianon/MiniMock, Copyright (c) 2026 Tushar Bhardwaj, used
+under the MIT License (third_party/minimock/LICENSE). Its icon paths are from
+Lucide, https://lucide.dev, Copyright Lucide Contributors, used under the ISC
+License; the template carries both notices, so every copy of it keeps them.
+
+The browser desktop viewer bundles the unmodified noVNC 1.7.0 library,
+Copyright the noVNC authors, under MPL-2.0 and its accompanying licenses.
+Attribution, license terms and the corresponding source location are in
+public/novnc-NOTICE.txt (novnc-NOTICE.txt in the built UI).
+The iOS companion app bundles a prebuilt WebRTC library for Live calls
+(stasel/WebRTC), built from the WebRTC project, Copyright (c) 2011, The WebRTC
+project authors, used under the BSD 3-Clause License. WebRTC includes
+third-party components under their own licenses, listed with the library.
+
+The meeting bot (server/meetings/meetbot.ts) adapts parts of the Google Meet and
+Microsoft Teams page handling of Vexa, https://github.com/vexa-ai/vexa (its
+meeting join, Google Meet capture and Teams capture modules): lobby, refusal
+and removal wording, chat panel and message selectors, speaking indicators and
+Teams' display-name rule. Copyright 2025-2026 Vexa.ai Inc. and the Vexa
+contributors, used under the Apache License, Version 2.0
+(third_party/vexa/LICENSE). The adapted parts were rewritten in our own code;
+no Vexa file is included unmodified.
+
+The object avatars bots can wear include the engine and avatar definitions of
+Open Bot Avatar 0.3.0, with the changes its vendored README lists,
+https://github.com/DominikScholz/open-bot-avatar, Copyright (c) 2026 Dominik
+Scholz, used under the MIT License
+(packages/phone-protocol/src/open-bot-avatar/LICENSE).
+
+The Grok Build engine (server/drivers/grok-build/) runs Cursor's @cursor/sdk,
+https://www.npmjs.com/package/@cursor/sdk, Copyright Anysphere, Inc. It is
+proprietary software, not open source, used under Cursor's Terms of Service,
+https://cursor.com/terms-of-service. The desktop app ships it unmodified with
+its platform package; it is not covered by this project's license.
+
+The Pointer helper (native/pointer) links WhisperKit, Copyright 2024 Argmax,
+Inc., used under the MIT License (third_party/whisperkit/LICENSE), with
+portions derived from swift-transformers, Copyright 2022 Hugging Face SAS, used
+under the Apache License, Version 2.0 (third_party/whisperkit/NOTICES), and
+FluidAudio, Copyright FluidInference, used under the Apache License, Version
+2.0 (third_party/fluidaudio/LICENSE), with its fastcluster code under the
+BSD 2-Clause License (third_party/fluidaudio/fastcluster-LICENSE.md). No speech
+model ships with the app: on request it downloads OpenAI's Whisper models as
+converted to Core ML by Argmax (MIT License) with OpenAI's tokenizer files
+(Apache License, Version 2.0), and NVIDIA's Parakeet TDT 0.6B v3 as converted
+to Core ML by FluidInference, used under the Creative Commons Attribution 4.0
+International License and credited to NVIDIA where Settings lists it.
+````
+
+## Paperclip
+移植包：`src/integrations/paperclip/`
+
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `38e2a17225b37bc1d54e6357d55d04b9`, 3936 bytes, verbatim)
+
+````markdown
+# Third-party notices — Paperclip ports (F line)
+
+This package contains behaviour adapted (re-implemented for Jarvis, no
+upstream code copied verbatim, no upstream code executed) from:
+
+- Project: Paperclip (paperclipai/paperclip)
+- Pinned upstream commit: 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77
+- Upstream paths: packages/shared/src/types/budget.ts,
+  packages/shared/src/validators/budget.ts,
+  packages/shared/src/constants.ts (budget enums)
+- Upstream NOTICE: none present at repository root at the pinned commit
+  (recorded as "none"; if upstream adds one, retain it verbatim here).
+- Trademark: the Paperclip name is used only for source attribution,
+  not as a Jarvis brand. No Paperclip Cloud hosting, paid services, or
+  proprietary paths are taken.
+
+## MIT License
+
+Copyright (c) 2025 Paperclip AI
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+## Modification record
+
+- budget_policy.py: upstream budget policy / summary / incident shapes
+  and validator bounds re-implemented as pure Python dataclasses;
+  scopes company/agent/project become Jarvis global/agent/department
+  keyed by immutable IDs (names never relationship keys); evaluation
+  is read-only metering — hard_stop produces a reported status, an
+  incident suggestion record, and an approval recommendation, and
+  never pauses or blocks anything (enforcement requires integration
+  review and Hughes acceptance); feature flag
+  JARVIS_PAPERCLIP_BUDGET_ENABLED defaults OFF; zero new dependencies;
+  no DB schema, server routes, UI, adapters/plugins, or Cloud paths
+  taken.
+
+## Batch 2 (feature/f-hp2-port)
+
+- account_handle.py: behaviour adapted (TypeScript-to-Python code-level
+  rewrite, not a verbatim copy, no upstream code executed) from
+  packages/shared/src/account-handle.ts at the same pinned commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77; upstream tests
+  packages/shared/src/account-handle.test.ts (its final case references
+  the validators/secret.ts schema of another module; only the semantic
+  constraint is carried, that module was not ported).
+- LICENSE.txt in this package is the upstream root LICENSE copied
+  verbatim (md5 31cc2759948d61013f84ef7935e74560, verified against
+  `git show HEAD:LICENSE`); upstream NOTICE: none at repository root.
+- Flag JARVIS_PAPERCLIP_ACCOUNT_HANDLE_ENABLED default OFF; not wired
+  into the Runtime main path, account creation, or any credential
+  store. Dependencies introduced: none.
+
+## Wiring (feature/f-wire)
+
+- account_handle.py wired into Model Hub account handling
+  (src/model_hub/service.py: advisory public account_handle + insert
+  guard), flag still default OFF, rollback = unset
+  JARVIS_PAPERCLIP_ACCOUNT_HANDLE_ENABLED. budget_policy remains
+  unwired. License/NOTICE/SBOM unchanged; no new dependencies.
+- Soak (feature/f-soak): Model Hub wiring fails open on any port
+  error (advisory field absent / pre-wire creation); a definite
+  unsafe-handle verdict still fails closed. Flag still default OFF.
+````
+
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `04d04aa8c74461133dfde06472a8a54b`, 2332 bytes, verbatim)
+
+````json
+{
+  "modules": [
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "JARVIS_PAPERCLIP_BUDGET_ENABLED (default off)",
+      "jarvis_path": "src/integrations/paperclip/budget_policy.py",
+      "license": "MIT",
+      "modifications": "Behaviour re-implemented in Python (no verbatim copy, no upstream code executed); scopes company/agent/project adapted to Jarvis global/agent/department keyed by immutable IDs; read-only metering only, hard_stop reported with an approval recommendation and never enforced; no DB schema, routes, UI, adapters, or Cloud paths taken.",
+      "upstream_paths": [
+        "packages/shared/src/types/budget.ts",
+        "packages/shared/src/validators/budget.ts",
+        "packages/shared/src/constants.ts"
+      ],
+      "vendored_or_third_party": []
+    },
+    {
+      "jarvis_path": "src/integrations/paperclip/account_handle.py",
+      "upstream_paths": [
+        "packages/shared/src/account-handle.ts"
+      ],
+      "upstream_tests": [
+        "packages/shared/src/account-handle.test.ts"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "feature_flag": "JARVIS_PAPERCLIP_ACCOUNT_HANDLE_ENABLED (default off)",
+      "dependencies_introduced": [],
+      "vendored_or_third_party": [],
+      "modifications": "TypeScript-to-Python code-level rewrite (not verbatim, no upstream code executed); flag-gated default off, wired (feature/f-wire) into Model Hub account handling (advisory handle + insert guard); secret-validator module not ported, only its semantic constraint carried."
+    }
+  ],
+  "note": "Per-module SBOM registration for F-line integration review; merge into the generated CycloneDX SBOM (docs/compliance/sbom-cyclonedx.json) at integration time, do not hand-edit generated inventories.",
+  "sbom_entry": "jarvis-f-paperclip-first-module",
+  "upstream": {
+    "commit": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+    "copyright": "Copyright (c) 2025 Paperclip AI",
+    "license": "MIT",
+    "notice": "none present at repository root at pinned commit",
+    "project": "Paperclip",
+    "repository": "paperclipai/paperclip",
+    "trademark": "name used for source attribution only; no Paperclip branding, Cloud hosting, or paid services taken"
+  }
+}
+````
+
+#### `src/integrations/paperclip/LICENSE.txt` (md5 `31cc2759948d61013f84ef7935e74560`, 1069 bytes, verbatim)
+
+````text
+MIT License
+
+Copyright (c) 2025 Paperclip AI
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+````
+
+## Rakazo
+移植包：`src/integrations/rakazo/`
+
+#### `src/integrations/rakazo/THIRD_PARTY_NOTICES.md` (md5 `3498b8ed956b6978a6bd145018abc348`, 5036 bytes, verbatim)
+
+````markdown
+# Third-party notices — Rakazo design ports (F line)
+
+This package contains a design / contract port (behaviour
+re-implemented for Jarvis from the F-line preparation documents; no
+upstream code copied verbatim, no upstream code executed, upstream
+source not checked out beyond root-level plain-text license reading)
+of:
+
+- Project: Rakazo (elie222/rakazo)
+- Upstream paths registered in preparation docs:
+  apps/web/src/pages/Shell.tsx, shell/chat/chat-column.tsx,
+  pages/shell/resizable-side-panel.tsx (layout_ratios.py)
+- License: Apache License, Version 2.0. Redistribution must include
+  the full Apache-2.0 license text, retain copyright/attribution
+  notices, retain the upstream NOTICE attribution below, and mark
+  changed files as modified (Apache-2.0 section 4). The full license
+  text is bundled verbatim as LICENSE.txt and the upstream NOTICE
+  verbatim as NOTICE.txt in this package (md5-verified copies).
+- Trademark: Apache-2.0 grants no trademark rights. The Rakazo name
+  is used only for source attribution, not as a Jarvis brand; no
+  Rakazo logo, wordmark, mascot shape, or brand font is used.
+
+## Upstream NOTICE attribution (retained)
+
+Rakazo includes third-party code under the notices in its root
+NOTICE file, including: importing a Grok Bot
+(packages/core/src/agent-import/grok-bot.ts) adapts OpenMausBot's
+shared/grok-import.ts, Copyright 2026 Milind Soni and OpenMausBot
+contributors, used under the Apache License, Version 2.0; that code
+in turn adapts the agent-importers plugin in
+hermes-official-plugins, Copyright (c) 2026 Nous Research, used
+under the MIT License. None of that third-party code is included in
+this package; the attribution is retained here per Apache-2.0
+section 4(d) so it travels with any future redistribution.
+
+## Modification record
+
+- layout_ratios.py: three-zone ratio rules (roster 316 default,
+  256-480 draggable, 72 collapsed; right panel 384 default; chat
+  320 hard floor; panel overlays before chat is squeezed; roster
+  collapses next; mobile overlay drawer) re-implemented as pure
+  Python presentation arithmetic for the Jarvis workbench contract.
+  No employee/session state, no events, no workbench/Runtime wiring.
+  Flag JARVIS_RAKAZO_LAYOUT_ENABLED, default OFF.
+- Dependencies introduced: none (Python standard library only).
+- Vendored / third_party components introduced: none.
+
+## Code-level true port (feature/f-true-port, 2026-12-16)
+
+- email_typo.py: code-level rewrite (TypeScript -> Python) of
+  packages/core/src/account/email-typo.ts @ 1cf4ae3, read as plain
+  text only (not checked out, not executed, not imported). The source
+  file carries no copyright header; packages/core/package.json
+  declares Apache-2.0 and the root NOTICE does not mention this file.
+  Known-domain list, .com-typo set, edit-distance algorithm, and
+  guard rules carried over item by item; modified files are marked as
+  modified in the module docstring (Apache-2.0 section 4(b)).
+  Flag JARVIS_RAKAZO_EMAIL_TYPO_ENABLED, originally default OFF;
+  wired default-ON by feature/rakazo-wire (see below).
+- LICENSE.txt / NOTICE.txt: verbatim copies of the upstream root
+  LICENSE / NOTICE (true copies, license text only).
+
+## Code-level true port batch 2 (feature/f-true2-port, 2026-12-16)
+
+- organization_domains.py: code-level rewrite (TypeScript -> Python)
+  of packages/core/src/account/organization-domains.ts @ 1cf4ae3, read
+  as plain text only (not checked out, not executed, not imported).
+  The source file carries no copyright header; packages/core/
+  package.json declares Apache-2.0 and the root NOTICE does not
+  mention this file. Its one imported constant MESSAGING_EMAIL_SUFFIX
+  ("@messaging.invalid") was read the same way from
+  packages/core/src/account/signup-policy.ts line 20. Domain regex,
+  length caps, messaging-domain exclusion, and whole-domain match
+  rule carried over item by item; modified files are marked as
+  modified in the module docstring (Apache-2.0 section 4(b)).
+  Flag JARVIS_RAKAZO_ORGANIZATION_DOMAINS_ENABLED, originally
+  default OFF; wired default-ON by feature/rakazo-wire (below).
+- LICENSE.txt / NOTICE.txt: verbatim copies of the upstream root
+  LICENSE / NOTICE (true copies, license text only; md5 re-verified
+  against upstream this batch).
+
+## Wiring batch (feature/rakazo-wire)
+
+- email_typo.py + organization_domains.py are now called from real
+  backend paths: POST /v1/companies/{company_id}/member-email/check
+  and POST /v1/companies/{company_id}/allowed-domains/validate
+  (src/gateway/company_space_api.py) through the service layer
+  src/company_space/email_policy.py. Both flags default ON with
+  explicit opt-out (=0/false/no/off); calls are advisory and
+  fail-open (typo = suggestion only, mismatch reported not
+  enforced, disabled/broken port never blocks the main flow).
+- layout_ratios.py is unchanged: flag JARVIS_RAKAZO_LAYOUT_ENABLED
+  default OFF, not wired into the workbench UI.
+- No new upstream code, dependencies, or vendored components;
+  LICENSE.txt / NOTICE.txt unchanged verbatim copies.
+````
+
+#### `src/integrations/rakazo/SBOM-rakazo.json` (md5 `6517696abd573b421663235a883797b5`, 3506 bytes, verbatim)
+
+````json
+{
+  "modules": [
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "JARVIS_RAKAZO_LAYOUT_ENABLED (default off)",
+      "jarvis_path": "src/integrations/rakazo/layout_ratios.py",
+      "license": "Apache-2.0",
+      "license_file": "src/integrations/rakazo/LICENSE.txt (verbatim upstream LICENSE)",
+      "modifications": "Design/contract port only: three-zone ratio rules re-implemented as pure Python presentation arithmetic; no workbench or Runtime wiring.",
+      "notice_file": "src/integrations/rakazo/NOTICE.txt (verbatim upstream NOTICE)",
+      "upstream_paths": [
+        "apps/web/src/pages/Shell.tsx",
+        "shell/chat/chat-column.tsx",
+        "pages/shell/resizable-side-panel.tsx"
+      ],
+      "vendored_or_third_party": []
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "JARVIS_RAKAZO_EMAIL_TYPO_ENABLED (default on, explicit opt-out)",
+      "jarvis_path": "src/integrations/rakazo/email_typo.py",
+      "license": "Apache-2.0",
+      "license_file": "src/integrations/rakazo/LICENSE.txt (verbatim upstream LICENSE)",
+      "modifications": "Code-level rewrite TypeScript->Python; flag gate added; wired default-ON into POST /v1/companies/{company_id}/member-email/check via src/company_space/email_policy.py (advisory suggestion, fail-open).",
+      "notice_file": "src/integrations/rakazo/NOTICE.txt (verbatim upstream NOTICE)",
+      "port_type": "rewrite (algorithm/constants item-by-item; no TS text copied verbatim)",
+      "upstream_paths": [
+        "packages/core/src/account/email-typo.ts"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/company_space/email_policy.py",
+        "src/gateway/company_space_api.py"
+      ]
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "JARVIS_RAKAZO_ORGANIZATION_DOMAINS_ENABLED (default on, explicit opt-out)",
+      "jarvis_path": "src/integrations/rakazo/organization_domains.py",
+      "license": "Apache-2.0",
+      "license_file": "src/integrations/rakazo/LICENSE.txt (verbatim upstream LICENSE)",
+      "modifications": "Code-level rewrite TypeScript->Python; MESSAGING_EMAIL_SUFFIX constant read from signup-policy.ts line 20; flag gate added; wired default-ON into POST /v1/companies/{company_id}/allowed-domains/validate and member-email/check via src/company_space/email_policy.py (advisory, fail-open).",
+      "notice_file": "src/integrations/rakazo/NOTICE.txt (verbatim upstream NOTICE)",
+      "port_type": "rewrite (semantics item-by-item; no TS text copied verbatim)",
+      "upstream_paths": [
+        "packages/core/src/account/organization-domains.ts"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/company_space/email_policy.py",
+        "src/gateway/company_space_api.py"
+      ]
+    }
+  ],
+  "note": "Per-module SBOM registration for F-line integration review; merge into the generated CycloneDX SBOM (docs/compliance/sbom-cyclonedx.json) at integration time, do not hand-edit generated inventories. First module design port; second module code-level rewrite from plain-text reading (not checked out/executed/imported), license text bundled verbatim.",
+  "sbom_entry": "jarvis-f-rakazo-first-module",
+  "upstream": {
+    "commit": "1cf4ae3",
+    "license": "Apache-2.0",
+    "notice": "present at repository root; attribution retained in THIRD_PARTY_NOTICES.md",
+    "project": "Rakazo",
+    "repository": "elie222/rakazo",
+    "trademark": "name used for source attribution only"
+  }
+}
+````
+
+#### `src/integrations/rakazo/LICENSE.txt` (md5 `274cfbec5fa8f893d7d9a9aeae9f7b62`, 9717 bytes, verbatim)
+
+````text
+Apache License
+Version 2.0, January 2004
+http://www.apache.org/licenses/
+
+TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
+
+1. Definitions.
+
+"License" shall mean the terms and conditions for use, reproduction, and
+distribution as defined by Sections 1 through 9 of this document.
+
+"Licensor" shall mean the copyright owner or entity authorized by the
+copyright owner that is granting the License.
+
+"Legal Entity" shall mean the union of the acting entity and all other
+entities that control, are controlled by, or are under common control with
+that entity. For the purposes of this definition, "control" means (i) the
+power, direct or indirect, to cause the direction or management of such
+entity, whether by contract or otherwise, or (ii) ownership of fifty percent
+(50%) or more of the outstanding shares, or (iii) beneficial ownership of
+such entity.
+
+"You" (or "Your") shall mean an individual or Legal Entity exercising
+permissions granted by this License.
+
+"Source" form shall mean the preferred form for making modifications,
+including but not limited to software source code, documentation source, and
+configuration files.
+
+"Object" form shall mean any form resulting from mechanical transformation or
+translation of a Source form, including but not limited to compiled object
+code, generated documentation, and conversions to other media types.
+
+"Work" shall mean the work of authorship, whether in Source or Object form,
+made available under the License, as indicated by a copyright notice that is
+included in or attached to the work (an example is provided in the Appendix
+below).
+
+"Derivative Works" shall mean any work, whether in Source or Object form,
+that is based on (or derived from) the Work and for which the editorial
+revisions, annotations, elaborations, or other modifications represent, as a
+whole, an original work of authorship. For the purposes of this License,
+Derivative Works shall not include works that remain separable from, or
+merely link (or bind by name) to the interfaces of, the Work and Derivative
+Works thereof.
+
+"Contribution" shall mean any work of authorship, including the original
+version of the Work and any modifications or additions to that Work or
+Derivative Works thereof, that is intentionally submitted to Licensor for
+inclusion in the Work by the copyright owner or by an individual or Legal
+Entity authorized to submit on behalf of the copyright owner. For the
+purposes of this definition, "submitted" means any form of electronic,
+verbal, or written communication sent to the Licensor or its representatives,
+including but not limited to communication on electronic mailing lists,
+source code control systems, and issue tracking systems that are managed by,
+or on behalf of, the Licensor for the purpose of discussing and improving
+the Work, but excluding communication that is conspicuously marked or
+otherwise designated in writing by the copyright owner as "Not a Contribution."
+
+"Contributor" shall mean Licensor and any individual or Legal Entity on
+behalf of whom a Contribution has been received by Licensor and subsequently
+incorporated within the Work.
+
+2. Grant of Copyright License. Subject to the terms and conditions of this
+License, each Contributor hereby grants to You a perpetual, worldwide,
+non-exclusive, no-charge, royalty-free, irrevocable copyright license to
+reproduce, prepare Derivative Works of, publicly display, publicly perform,
+sublicense, and distribute the Work and such Derivative Works in Source or
+Object form.
+
+3. Grant of Patent License. Subject to the terms and conditions of this
+License, each Contributor hereby grants to You a perpetual, worldwide,
+non-exclusive, no-charge, royalty-free, irrevocable (except as stated in
+this section) patent license to make, have made, use, offer to sell, sell,
+import, and otherwise transfer the Work, where such license applies only to
+those patent claims licensable by such Contributor that are necessarily
+infringed by their Contribution(s) alone or by combination of their
+Contribution(s) with the Work to which such Contribution(s) was submitted.
+If You institute patent litigation against any entity (including a
+cross-claim or counterclaim in a lawsuit) alleging that the Work or a
+Contribution incorporated within the Work constitutes direct or contributory
+patent infringement, then any patent licenses granted to You under this
+License for that Work shall terminate as of the date such litigation is
+filed.
+
+4. Redistribution. You may reproduce and distribute copies of the Work or
+Derivative Works thereof in any medium, with or without modifications, and
+in Source or Object form, provided that You meet the following conditions:
+
+(a) You must give any other recipients of the Work or Derivative Works a
+copy of this License; and
+
+(b) You must cause any modified files to carry prominent notices stating
+that You changed the files; and
+
+(c) You must retain, in the Source form of any Derivative Works that You
+distribute, all copyright, patent, trademark, and attribution notices from
+the Source form of the Work, excluding those notices that do not pertain to
+any part of the Derivative Works; and
+
+(d) If the Work includes a "NOTICE" text file as part of its distribution,
+then any Derivative Works that You distribute must include a readable copy
+of the attribution notices contained within such NOTICE file, excluding
+those notices that do not pertain to any part of the Derivative Works, in at
+least one of the following places: within a NOTICE text file distributed as
+part of the Derivative Works; within the Source form or documentation, if
+provided along with the Derivative Works; or, within a display generated by
+the Derivative Works, if and wherever such third-party notices normally
+appear. The contents of the NOTICE file are for informational purposes only
+and do not modify the License. You may add Your own attribution notices
+within Derivative Works that You distribute, alongside or as an addendum to
+the NOTICE text from the Work, provided that such additional attribution
+notices cannot be construed as modifying the License.
+
+You may add Your own copyright statement to Your modifications and may
+provide additional or different license terms and conditions for use,
+reproduction, or distribution of Your modifications, or for any such
+Derivative Works as a whole, provided Your use, reproduction, and
+distribution of the Work otherwise complies with the conditions stated in
+this License.
+
+5. Submission of Contributions. Unless You explicitly state otherwise, any
+Contribution intentionally submitted for inclusion in the Work by You to the
+Licensor shall be under the terms and conditions of this License, without
+any additional terms or conditions. Notwithstanding the above, nothing
+herein shall supersede or modify the terms of any separate license agreement
+you may have executed with Licensor regarding such Contributions.
+
+6. Trademarks. This License does not grant permission to use the trade
+names, trademarks, service marks, or product names of the Licensor, except
+as required for reasonable and customary use in describing the origin of the
+Work and reproducing the content of the NOTICE file.
+
+7. Disclaimer of Warranty. Unless required by applicable law or agreed to
+in writing, Licensor provides the Work (and each Contributor provides its
+Contributions) on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+KIND, either express or implied, including, without limitation, any
+warranties or conditions of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or
+FITNESS FOR A PARTICULAR PURPOSE. You are solely responsible for determining
+the appropriateness of using or redistributing the Work and assume any risks
+associated with Your exercise of permissions under this License.
+
+8. Limitation of Liability. In no event and under no legal theory, whether
+in tort (including negligence), contract, or otherwise, unless required by
+applicable law (such as deliberate and grossly negligent acts) or agreed to
+in writing, shall any Contributor be liable to You for damages, including
+any direct, indirect, special, incidental, or consequential damages of any
+character arising as a result of this License or out of the use or inability
+to use the Work (including but not limited to damages for loss of goodwill,
+work stoppage, computer failure or malfunction, or any and all other
+commercial damages or losses), even if such Contributor has been advised of
+the possibility of such damages.
+
+9. Accepting Warranty or Additional Liability. While redistributing the
+Work or Derivative Works thereof, You may choose to offer, and charge a fee
+for, acceptance of support, warranty, indemnity, or other liability
+obligations and/or rights consistent with this License. However, in
+accepting such obligations, You may act only on Your own behalf and on Your
+sole responsibility, not on behalf of any other Contributor, and only if
+You agree to indemnify, defend, and hold each Contributor harmless for any
+liability incurred by, or claims asserted against, such Contributor by
+reason of your accepting any such warranty or additional liability.
+
+END OF TERMS AND CONDITIONS
+
+Copyright 2026 Rakazo contributors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+````
+
+#### `src/integrations/rakazo/NOTICE.txt` (md5 `4f5922bb4c20106ff6d10f751665f50b`, 1623 bytes, verbatim)
+
+````text
+Rakazo includes third-party code under the notices below.
+
+Importing a Grok Bot (packages/core/src/agent-import/grok-bot.ts) adapts the
+export prompt, reply repairs and export reading of
+OpenMausBot's shared/grok-import.ts, https://github.com/milind-soni/OpenMausBot,
+Copyright 2026 Milind Soni and OpenMausBot contributors, used under the Apache
+License, Version 2.0.
+
+That code in turn adapts the agent-importers plugin in hermes-official-plugins,
+https://github.com/NousResearch/hermes-official-plugins, Copyright (c) 2026
+Nous Research, used under the MIT License:
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in
+  all copies or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  SOFTWARE.
+````

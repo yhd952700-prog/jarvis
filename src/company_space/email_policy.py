@@ -14,22 +14,65 @@ called fail-open from here: a disabled or broken port degrades to
 the caller, so these checks can never block company/member flows.
 A typo is a suggestion only -- the address as entered always stands.
 A domain mismatch is reported, not enforced, by this layer.
+
+Import fail-open (audit fix 2026-12-17): if a Rakazo port module
+itself fails to import, this module still loads with inert fallbacks
+(ports report disabled), so ``company_space_api`` and the member
+flows never die at import time over an advisory check.
 """
 from __future__ import annotations
 
+import logging
 from collections.abc import Sequence
 from typing import Any
 
-from ..integrations.rakazo.email_typo import (
-    email_typo_enabled,
-    suggest_email_correction,
-)
-from ..integrations.rakazo.organization_domains import (
-    MAX_ORGANIZATION_ALLOWED_DOMAINS,
-    email_matches_allowed_domains,
-    normalize_allowed_domain,
-    organization_domains_enabled,
-)
+logger = logging.getLogger(__name__)
+
+try:
+    from ..integrations.rakazo.email_typo import (
+        email_typo_enabled,
+        suggest_email_correction,
+    )
+except Exception:  # noqa: BLE001 - advisory port; import fail-open
+    logger.warning(
+        "rakazo email_typo port unavailable; typo suggestions disabled",
+        exc_info=True,
+    )
+
+    def email_typo_enabled() -> bool:  # type: ignore[no-redef]
+        return False
+
+    def suggest_email_correction(email: Any) -> None:  # type: ignore[no-redef]
+        return None
+
+
+try:
+    from ..integrations.rakazo.organization_domains import (
+        MAX_ORGANIZATION_ALLOWED_DOMAINS,
+        email_matches_allowed_domains,
+        normalize_allowed_domain,
+        organization_domains_enabled,
+    )
+except Exception:  # noqa: BLE001 - advisory port; import fail-open
+    logger.warning(
+        "rakazo organization_domains port unavailable; "
+        "allowed-domain checks report unchecked",
+        exc_info=True,
+    )
+    # Mirror of the port cap so the response shape stays stable while
+    # the port is unavailable (checked=False carries the real signal).
+    MAX_ORGANIZATION_ALLOWED_DOMAINS = 20  # type: ignore[no-redef]
+
+    def organization_domains_enabled() -> bool:  # type: ignore[no-redef]
+        return False
+
+    def normalize_allowed_domain(domain: Any) -> None:  # type: ignore[no-redef]
+        return None
+
+    def email_matches_allowed_domains(  # type: ignore[no-redef]
+        email: Any, allowed_domains: Any
+    ) -> None:
+        return None
 
 __all__ = ["check_member_email", "validate_allowed_domains"]
 

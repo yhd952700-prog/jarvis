@@ -3,8 +3,11 @@
 Low-coupling modules adapted from NousResearch/hermes-agent
 (commit f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785, MIT):
 bounded curated memory, skill-draft validation, and (batch 2)
-terminal-text sanitizing. All are behind
-feature flags that default OFF; neither forms a second runtime.
+terminal-text sanitizing. The module-level feature flags default OFF,
+with one exception: skill-draft parse/scan validation also runs in
+the F-line draft chain (src/gateway/skill_draft_chain.py), which is
+ON by default (JARVIS_SKILL_DRAFT_CHAIN_ENABLED; explicit
+0/false/no/off is the rollback). Neither forms a second runtime.
 See THIRD_PARTY_NOTICES.md and SBOM-hermes.json in this package.
 """
 

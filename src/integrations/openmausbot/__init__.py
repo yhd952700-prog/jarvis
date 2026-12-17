@@ -26,6 +26,7 @@ from .admin_scope import (
 )
 from .creation_draft import (
     STATUS_CONFIRMED,
+    STATUS_CONFIRMING,
     STATUS_DISCARDED,
     STATUS_DRAFT,
     CreationDraft,
@@ -49,6 +50,7 @@ __all__ = [
     "reset_refused_routes",
     "unless_refused",
     "STATUS_CONFIRMED",
+    "STATUS_CONFIRMING",
     "STATUS_DISCARDED",
     "STATUS_DRAFT",
     "CreationDraft",

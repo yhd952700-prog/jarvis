@@ -365,20 +365,47 @@ class PreviewServerManager:
                 scheduler.schedule()
 
     def _ensure_watchdog(self) -> None:
-        from src.integrations.openmausbot.adaptive_poll import (
-            adaptive_poll_enabled,
-            create_adaptive_scheduler,
-        )
+        # Import fail-open（审计小修 2026-12-17）：adaptive_poll 移植
+        # 模块 import/构造失败绝不拖垮预览启动，回落旧 5 秒线程循环，
+        # 空闲回收照常工作，只是唤醒节奏回到固定间隔。
+        try:
+            from src.integrations.openmausbot.adaptive_poll import (
+                adaptive_poll_enabled,
+                create_adaptive_scheduler,
+            )
 
-        if adaptive_poll_enabled():
-            if self._watchdog_scheduler is None:
-                self._watchdog_scheduler = create_adaptive_scheduler(
-                    self._watchdog_delay_ms, self._watchdog_tick
+            use_scheduler = adaptive_poll_enabled()
+        except Exception:  # noqa: BLE001 - watchdog 接线 fail-open
+            logger.warning(
+                "preview watchdog adaptive_poll import failed; "
+                "falling back to legacy fixed-interval loop",
+                exc_info=True,
+            )
+            use_scheduler = False
+            create_adaptive_scheduler = None  # type: ignore[assignment]
+
+        if use_scheduler:
+            try:
+                if self._watchdog_scheduler is None:
+                    self._watchdog_scheduler = create_adaptive_scheduler(
+                        self._watchdog_delay_ms, self._watchdog_tick
+                    )
+                # schedule() 先清待发计时再按当前状态重算延迟：新预览
+                # 启动后下一次唤醒立刻对齐最近过期点。
+                self._watchdog_scheduler.schedule()
+                return
+            except Exception:  # noqa: BLE001 - 调度器故障同样 fail-open
+                logger.warning(
+                    "preview watchdog scheduler failed; "
+                    "falling back to legacy fixed-interval loop",
+                    exc_info=True,
                 )
-            # schedule() 先清待发计时再按当前状态重算延迟：新预览
-            # 启动后下一次唤醒立刻对齐最近过期点。
-            self._watchdog_scheduler.schedule()
-            return
+                if self._watchdog_scheduler is not None:
+                    try:
+                        self._watchdog_scheduler.cancel()
+                    except Exception:  # noqa: BLE001
+                        pass
+                    self._watchdog_scheduler = None
         if self._watchdog_scheduler is not None:
             # flag 运行期被关：取消自适应调度，只留旧循环一条路径。
             self._watchdog_scheduler.cancel()
