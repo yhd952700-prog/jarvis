@@ -1235,15 +1235,19 @@
   }
   /* 带鉴权二进制请求（画面帧/成果下载）：window.open 带不了 token，
      一律 fetch blob -> objectURL；401 换会话重试一次（同 request）。 */
-  function requestBlob(path) {
+  function requestBlob(path, opts) {
+    opts = opts || {};
     function once() {
-      return rawFetch(path, { timeoutMs: 30000 }, 30000).then(function (resp) {
+      return rawFetch(path, { method: opts.method, body: opts.body, timeoutMs: 60000 }, 60000).then(function (resp) {
         if (!resp.ok) {
           return readText(resp).then(function (text) {
             throw parseError(resp.status, text); });
         }
+        var cd = resp.headers.get("content-disposition") || "";
+        var fm = /filename="?([^";]+)"?/.exec(cd);
         return resp.blob().then(function (blob) {
           if (resp.__jarvisDone) resp.__jarvisDone();
+          if (fm) blob.__filename = fm[1];
           return blob;
         }, function (e) {
           if (resp.__jarvisMapAbort) resp.__jarvisMapAbort(e);
@@ -1668,8 +1672,10 @@
     return request("/v1/owner/host-command/allowlist", { method: "PUT", body: body || {} });
   }
   function deleteHostAllowlist(capabilityId, body) {
-    return request("/v1/owner/host-command/allowlist/" + enc(needId(capabilityId, "条目 ID")),
-      { method: "DELETE", body: body || {} });
+    /* 后端契约:confirm 是查询参数(非 body),pages35f 实查修复 */
+    var confirm = !body || body.confirm !== false;
+    return request("/v1/owner/host-command/allowlist/" + enc(needId(capabilityId, "条目 ID"))
+      + "?confirm=" + (confirm ? "true" : "false"), { method: "DELETE" });
   }
   function rollbackHostAllowlist(version, confirm) {
     return request("/v1/owner/host-command/allowlist/rollback",
@@ -1885,6 +1891,21 @@
         uptimeSeconds: num(d.uptime_seconds) };
     });
   }
+  /* pages35f 下载面:带鉴权 blob(ZIP/CSV),文件名取后端 Content-Disposition */
+  function downloadMyDataZip() {
+    return requestBlob("/v1/accounts/export/all",
+      { method: "POST", body: { include_files: true } });
+  }
+  function downloadOpsLedger(format) {
+    return requestBlob("/v1/ops/ledger/export?format=" + enc(format || "csv"));
+  }
+  /* pages35f 技能导入:multipart 文件(.zip/.md/.json),后端安全解包、默认未启用 */
+  function importSkill(file) {
+    if (!file) throw err("validation_error", "先选择技能文件");
+    var fd = new FormData();
+    fd.append("file", file);
+    return request("/v1/skills/import", { method: "POST", body: fd, formData: true, timeoutMs: 60000 });
+  }
   /* 桌面版下载（旧 DesktopDownloadLink：无后端契约，纯外链常量） */
   function desktopDownloadLink() {
     return { label: "下载 Windows 桌面版",
@@ -2074,6 +2095,8 @@
     updateAccountSettings: updateAccountSettings, saveTimezone: saveTimezone,
     searchBots: searchBots, searchSessions: searchSessions,
     globalSearch: globalSearch, healthBar: healthBar,
+    downloadMyDataZip: downloadMyDataZip, downloadOpsLedger: downloadOpsLedger,
+    importSkill: importSkill,
     desktopDownloadLink: desktopDownloadLink
   };
 })();
