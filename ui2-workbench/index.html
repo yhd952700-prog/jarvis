@@ -467,6 +467,20 @@ body.doc-hidden .stage-emp .face{animation-play-state:paused}
 body.dark{color-scheme:dark;--on-ink:#262219;--comp-bg:#211e16;--comp-panel:#2b2820;--comp-ink:#f0ead9;--comp-muted:#a79f8d;--comp-screen-a:#3a3423;--comp-screen-b:#241f13;--comp-danger:#f0a49c;--comp-overlay:rgba(255,255,255,.08);--comp-overlay-soft:rgba(255,255,255,.05);--comp-overlay-strong:rgba(255,255,255,.09);--comp-line:rgba(255,255,255,.06);--paper:#1c1913;--panel:#262219;--raised:#2e2a1f;--surface-selected:#3d3423;--surface-chip:#38311f;--ink:#f0ead9;--ink2:#c9c0a8;--ink3:#a79f8d;--line:#403a2c;--border-strong:#554d38;--stream-top:#221f16;--panel-glass:rgba(38,34,25,.94);--panel-glass-soft:rgba(38,34,25,.8)}
 .set-row{display:flex;align-items:center;gap:var(--sp-3);padding:10px 0;border-bottom:1px solid var(--line)}.set-row:last-child{border-bottom:0}.set-row .tx{flex:1}.set-row small{display:block;color:var(--ink2);font-size:var(--fs-12);margin-top:2px}
 .set-tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:var(--sp-4);max-width:980px}.set-tab{border:1px solid var(--line);background:var(--panel);color:var(--ink2);border-radius:var(--rd-pill);padding:8px 16px;font-size:var(--fs-13);cursor:pointer}.set-tab.on{background:var(--surface-selected);color:var(--amber);border-color:var(--amber);font-weight:650}.phone .set-tab{min-height:44px;padding:10px 16px}.vault-badge{font-size:var(--fs-12);border:1px solid var(--line);border-radius:var(--rd-pill);padding:3px 10px;color:var(--ink2);white-space:nowrap}.vault-badge.ok{color:#2e7d4f;border-color:#2e7d4f}
+/* 设置·通用折叠子组（accept2）：桌面/手机共用 settingsHTML 同一结构，默认只展开外观，
+   展开状态存 setGroupOpen 跨重渲染保留（点「查看」等触发 renderSettings 不折回） */
+.set-group{background:var(--panel);border:1px solid var(--line);border-radius:var(--rd-16);padding:0 var(--sp-4)}
+.set-group>summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:var(--sp-3);min-height:56px;padding:var(--sp-2) 0}
+.set-group>summary::-webkit-details-marker{display:none}
+.set-group>summary::after{content:"›";margin-left:auto;color:var(--ink3);font-size:20px;line-height:1;transition:transform var(--dur-fast) var(--ease-out)}
+.set-group[open]>summary::after{transform:rotate(90deg)}
+.set-group .sg-tx{display:flex;flex-direction:column;gap:2px;min-width:0}
+.set-group .sg-tx b{font-size:var(--fs-15)}
+.set-group .sg-tx small{color:var(--ink3);font-size:var(--fs-12);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.set-group .sg-body{padding-bottom:var(--sp-4);display:flex;flex-direction:column;gap:var(--sp-3)}
+.set-group .sg-body>.card{border:1px solid var(--line)}
+.set-group .sg-body>details.adv-group{margin-top:0}
+.set-sw{display:grid;place-items:center;flex:none}
 .set-sel{border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:var(--rd-pill);padding:7px 12px;font-size:var(--fs-13);max-width:190px}.phone .set-sel{min-height:44px}.set-kbd{border:1px solid var(--line);border-bottom-width:2px;border-radius:6px;padding:1px 7px;font-size:var(--fs-12);background:var(--surface-chip);color:var(--ink2)}body.no-anim *,body.no-anim *::before,body.no-anim *::after{animation:none!important;transition:none!important}.point-bar{position:fixed;left:50%;top:18px;transform:translateX(-50%);z-index:999;background:var(--ink);color:var(--on-ink);border-radius:99px;padding:10px 18px;font-size:var(--fs-13);box-shadow:0 8px 28px rgba(0,0,0,.25);display:flex;gap:12px;align-items:center}.point-bar button{background:transparent;border:0;color:inherit;cursor:pointer;font-size:15px}
 .apps-btn{width:32px;height:32px;flex:none;border:1px solid var(--line);border-radius:99px;background:var(--panel);color:var(--ink2);display:grid;place-items:center;cursor:pointer}.apps-btn:hover{color:var(--ink);background:var(--paper)}.apps-btn svg{width:18px;height:18px}.apps-btn.on{background:var(--ink);color:#fff}.side-brand-wrap{display:flex;align-items:center}.app.roster-off .apps-btn{display:none}.app.roster-off .apps-btn.menu-entry{display:grid}
 .app-cats{display:flex;gap:6px;flex-wrap:wrap;margin:14px 0}.app-cat{border:1px solid var(--line);background:var(--panel);color:var(--ink2);border-radius:99px;padding:7px 14px;font-size:var(--fs-13);cursor:pointer}.app-cat.on{background:var(--ink);color:var(--on-ink,#fff);font-weight:650}.phone .app-cat{min-height:44px}
@@ -1800,6 +1814,8 @@ function pairCardHTML(){const head=`<div class="card"><div class="k">手机与�
 async function toggleAuditLog(){auditState.open=!auditState.open;renderSettings();if(!auditState.open||auditState.events||auditState.loading)return;if(!LIVE||!window.JarvisAdapter||!JarvisAdapter.loadAuditEvents){auditState.error="原型模式未连接后端，审计日志在正式版从后端读取";renderSettings();return}auditState.loading=true;renderSettings();try{const r=await JarvisAdapter.loadAuditEvents(30);auditState.events=(r&&r.events)||[]}catch(e){auditState.error="审计日志读取失败："+(JarvisAdapter.errorText?JarvisAdapter.errorText(e):e)}auditState.loading=false;renderSettings()}
 function auditRowsHTML(){if(auditState.loading)return `<p class="sub">正在读取审计日志…</p>`;if(auditState.error)return `<p class="sub">${esc(auditState.error)}</p>`;const ev=auditState.events||[];if(!ev.length)return `<p class="sub">暂无审计事件。</p>`;return ev.map(e=>{const t=e.timestamp?new Date(e.timestamp*1000).toLocaleString("zh-CN",{hour12:false}):"";return `<div class="set-row"><div class="tx"><b>${esc(e.action||e.event_type||"事件")}</b><small>${esc(t)} · ${esc(e.principal_id||"")} · ${esc(e.outcome||"")}${e.target?(" · "+esc(e.target)):""}</small></div><span class="vault-badge ${e.outcome==="success"?"ok":""}">${esc(e.outcome||"")}</span></div>`}).join("")}
 let setTab="general";
+let setGroupOpen={appearance:true}; /* 通用子组展开态：默认只展开外观，重渲染不折回 */
+function setGroupToggle(k,open){setGroupOpen[k]=!!open}
 function setSetTab(t){setTab=t;renderSettings()}
 let vaultCat="all",vaultQuery="",vaultAddCat="",vaultEditId="",vaultUseId="";
 const VAULT_CATS=[["all","全部"],["login","登录信息"],["payment","支付"],["contact","联系信息"],["env","环境密钥"]];
@@ -1972,14 +1988,15 @@ function saveComputerSnapshot(){try{localStorage.setItem("jarvis-computer-snapsh
 async function resetLocalComputer(){const snap=computerSnapshot();if(!snap){toast("暂无快照：在「通用」检查更新时会保存快照");return}if(!await window.inlineConfirm("重置本机电脑到最近快照？最近的更改可能会丢失。"))return;if(!await window.inlineConfirm("再次确认：真的要重置吗？此操作不可撤销。"))return;if(snap.settings){uiSet={...uiSet,...snap.settings};saveUiSet();applyTheme()}toast("已重置到快照 "+snap.at.slice(0,16).replace("T"," "));renderSettings()}
 function settingsHTML(mobile){const gd=(typeof liveMH!=="undefined"&&liveMH.globalDefault)?liveMH.globalDefault:null;
  const gdText=LIVE?(gd&&gd.model?esc(gd.model.display)+" · "+esc(gd.model.sourceLabel||""):"尚未设置全局默认模型"):"原型模式未连接后端，无全局默认模型数据";
- const sw=(k,label,sub,badge)=>`<div class="set-row"><div class="tx"><b>${label}</b>${badge?' <span class="vault-badge">未接通 · 只保存偏好</span>':""}<small>${sub}</small></div><input type="checkbox" ${uiSet[k]?"checked":""} onchange="setNotify('${k}',this.checked)" aria-label="${label}" style="width:22px;height:22px${badge?";opacity:.55":""}"></div>`;
+ const sw=(k,label,sub,badge)=>`<div class="set-row"><div class="tx"><b>${label}</b>${badge?' <span class="vault-badge">未接通 · 只保存偏好</span>':""}<small>${sub}</small></div><label class="set-sw"><input type="checkbox" ${uiSet[k]?"checked":""} onchange="setNotify('${k}',this.checked)" aria-label="${label}" style="width:22px;height:22px${badge?";opacity:.55":""}"></label></div>`;
  const tabs=[["general","通用"],["bot","Bot"],["perm","权限"],["vault","保险库"]].map(t=>`<button class="set-tab ${setTab===t[0]?"on":""}" data-set-tab="${t[0]}" onclick="setSetTab('${t[0]}')" aria-pressed="${setTab===t[0]}">${t[1]}</button>`).join("");
+ const grp=(k,title,sub,inner)=>`<details class="set-group" data-set-group="${k}" ${setGroupOpen[k]?"open":""} ontoggle="setGroupToggle('${k}',this.open)"><summary><span class="sg-tx"><b>${title}</b><small>${sub}</small></span></summary><div class="sg-body">${inner}</div></details>`;
  let body="";
- if(setTab==="general")body=`
+ if(setTab==="general")body=grp("appearance","外观","主题 · 强调色 · 语言",`
  <div class="card"><div class="k">外观</div>
  <div class="set-row"><div class="tx"><b>主题</b><small>立即生效，本机保存</small></div><select class="set-sel" aria-label="主题" onchange="setTheme(this.value)">${[["system","跟随系统"],["light","浅色"],["dark","深色"]].map(o=>`<option value="${o[0]}" ${uiSet.theme===o[0]?"selected":""}>${o[1]}</option>`).join("")}</select></div>
  <div class="set-row"><div class="tx"><b>强调色</b><small>按钮、选中态与发送键颜色</small></div><select class="set-sel" aria-label="强调色" onchange="setUi('accent',this.value)">${[["amber","暖橙"],["blue","深蓝"],["green","墨绿"],["violet","紫藤"]].map(o=>`<option value="${o[0]}" ${uiSet.accent===o[0]?"selected":""}>${o[1]}</option>`).join("")}</select></div>
- <div class="set-row"><div class="tx"><b>语言</b><small>${uiSet.language==="en"?"界面英文翻译未完成，当前仍显示中文":"界面语言"}</small></div><select class="set-sel" aria-label="语言" onchange="setUi('language',this.value)"><option value="zh-CN" ${uiSet.language!=="en"?"selected":""}>简体中文</option><option value="en" ${uiSet.language==="en"?"selected":""}>English</option></select></div></div>
+ <div class="set-row"><div class="tx"><b>语言</b><small>${uiSet.language==="en"?"界面英文翻译未完成，当前仍显示中文":"界面语言"}</small></div><select class="set-sel" aria-label="语言" onchange="setUi('language',this.value)"><option value="zh-CN" ${uiSet.language!=="en"?"selected":""}>简体中文</option><option value="en" ${uiSet.language==="en"?"selected":""}>English</option></select></div></div>`)+grp("input","输入与语音","拼写 · 发送快捷键 · 麦克风 · 指点聊天",`
  <div class="card"><div class="k">输入</div>
  ${sw("spellcheck","输入时检查拼写","聊天输入框拼写检查")}
  <div class="set-row"><div class="tx"><b>发送消息快捷键</b><small>${uiSet.sendKey==="ctrl-enter"?"Ctrl + Enter 发送，Enter 换行":"Enter 直接发送"}</small></div><select class="set-sel" aria-label="发送快捷键" onchange="setUi('sendKey',this.value)"><option value="enter" ${uiSet.sendKey!=="ctrl-enter"?"selected":""}>Enter</option><option value="ctrl-enter" ${uiSet.sendKey==="ctrl-enter"?"selected":""}>Ctrl + Enter</option></select></div>
@@ -1988,7 +2005,7 @@ function settingsHTML(mobile){const gd=(typeof liveMH!=="undefined"&&liveMH.glob
  ${sw("pointChat","键盘快捷键唤起","指向屏幕内容时，无需动手即可与 Bot 对话")}
  <div class="set-row"><div class="tx"><b>快捷键组合</b><small>唤起后点击任意内容带入聊天框</small></div><select class="set-sel" aria-label="指点聊天快捷键" onchange="setUi('pointCombo',this.value)">${[["alt-space","Alt + Space"],["ctrl-space","Ctrl + Space"],["alt-j","Alt + J"]].map(o=>`<option value="${o[0]}" ${uiSet.pointCombo===o[0]?"selected":""}>${o[1]}</option>`).join("")}</select></div>
  ${sw("pointVoice","打开指点聊天时发起语音聊天","唤起并点选内容后自动开始语音输入")}
- <div class="set-row"><div class="tx"><b>试一试</b><small>立即打开指点聊天</small></div><button class="chip" onclick="pointChatOpen()">打开</button></div></div>
+ <div class="set-row"><div class="tx"><b>试一试</b><small>立即打开指点聊天</small></div><button class="chip" onclick="pointChatOpen()">打开</button></div></div>`)+grp("system","系统、更新与性能","登录与托盘 · 自动更新 · 硬件加速",`
  <div class="card"><div class="k">系统</div>
  ${sw("launchAtLogin","登录时打开","桌面版生效；网页版只保存偏好",true)}
  ${sw("tray","在系统托盘中显示","桌面版生效；网页版只保存偏好",true)}</div>
@@ -1996,20 +2013,20 @@ function settingsHTML(mobile){const gd=(typeof liveMH!=="undefined"&&liveMH.glob
  ${sw("autoUpdate","在你离开时自动更新","桌面版生效；网页版只保存偏好",true)}
  <div class="set-row"><div class="tx"><b>版本</b><small>JARVIS 2.0 开发版 · 更新服务未接通</small></div><button class="chip" onclick="checkUpdate()">检查更新</button></div></div>
  <div class="card"><div class="k">性能</div>
- ${sw("hwAccel","使用硬件加速","关闭后网页版停用动画；桌面版控制 GPU 加速")}</div>
- <div class="card"><div class="k">通知</div>${sw("notifyDone","任务完成通知","员工完成任务时提醒",true)}${sw("notifyBlocked","受阻通知","员工受阻或等待输入时提醒",true)}${sw("notifyApproval","审批通知","有待审批操作时提醒",true)}${sw("notifyBudget","预算提醒","超阈值软提醒，不中断任务",true)}${pushRowHTML()}<p class="sub" style="margin-top:var(--sp-2)">上方四项是本机偏好（只保存、不控制后端推送分类）；员工级通知过滤在高级设置。系统推送登记后，待批/提醒经浏览器推送到这台设备（手机通知可镜像到手表），点通知回对应审批卡。</p></div>
+ ${sw("hwAccel","使用硬件加速","关闭后网页版停用动画；桌面版控制 GPU 加速")}</div>`)+grp("notify","通知","任务 · 受阻 · 审批 · 预算 · 系统推送",`
+ <div class="card"><div class="k">通知</div>${sw("notifyDone","任务完成通知","员工完成任务时提醒",true)}${sw("notifyBlocked","受阻通知","员工受阻或等待输入时提醒",true)}${sw("notifyApproval","审批通知","有待审批操作时提醒",true)}${sw("notifyBudget","预算提醒","超阈值软提醒，不中断任务",true)}${pushRowHTML()}<p class="sub" style="margin-top:var(--sp-2)">上方四项是本机偏好（只保存、不控制后端推送分类）；员工级通知过滤在高级设置。系统推送登记后，待批/提醒经浏览器推送到这台设备（手机通知可镜像到手表），点通知回对应审批卡。</p></div>`)+grp("advanced","高级状态与工具","例行 · 能力 · 连接 · 后端查看 · 操作与审查",`
  ${p35CardHTML()}
  ${p35bCardHTML()}
  ${p35cCardHTML()}
  ${p35dCardHTML()}
  ${p35eCardHTML()}
  ${p35fCardHTML()}
- ${pluginStatusCardHTML()}
+ ${pluginStatusCardHTML()}`)+grp("device","设备与数据","手机配对 · 导出 · 删除本机数据",`
  ${pairCardHTML()}
  <div class="card"><div class="k">数据与隐私</div>
  <div class="set-row"><div class="tx"><b>导出全部数据</b><small>${LIVE?"导出本机设置、员工与空间清单、聊天与保险库条目信息（无明文）；后端数据备份接口未接通":"导出设置、员工、空间、聊天与保险库条目信息 JSON（无明文）"}</small></div><button class="chip" onclick="exportBackup()">导出 JSON</button></div>
  <div class="set-row"><div class="tx"><b>删除本机数据</b><small>清除本浏览器里的设置、员工清单、保险库条目与快照；后端数据不受影响，建议先导出</small></div><button class="chip" style="background:#d33;color:#fff;border-color:#d33" onclick="deleteLocalData()">删除</button></div>
- <p class="sub" style="margin-top:var(--sp-2)">数据不出本机，不用于改进任何产品或模型。</p></div>`;
+ <p class="sub" style="margin-top:var(--sp-2)">数据不出本机，不用于改进任何产品或模型。</p></div>`);
  else if(setTab==="bot"){const im=importedMemoryInfo(),snap=computerSnapshot();body=`
  <div class="card"><div class="k">个性化</div>
  <div class="set-row"><div class="tx"><b>时区</b><small>Bot 安排任务与提醒按此时区</small></div><select class="set-sel" aria-label="时区" onchange="setUi('timezone',this.value)"><option value="auto" ${uiSet.timezone==="auto"?"selected":""}>自动检测（${detectedTZ()}）</option>${["America/Tijuana","America/Los_Angeles","Asia/Shanghai","Asia/Hong_Kong","Asia/Singapore","Europe/London","UTC"].map(z=>`<option value="${z}" ${uiSet.timezone===z?"selected":""}>${z}</option>`).join("")}</select></div>
@@ -4612,6 +4629,27 @@ body.mobile .modal{padding:var(--sp-3)}
 /* 资料按钮三等分对称 */
 .bc-drawer .bc-dacts{grid-template-columns:1fr 1fr 1fr}
 .dacts{display:grid;grid-template-columns:1fr 1fr 1fr}
+</style>
+<style>
+/* accept2 手机触控目标 ≥44px：全部 body.mobile 作用域，桌面不动。
+   !important 只为压过个别后置/内联小尺寸（如 #phone .apps-btn 40px、内联 min-height:40px、
+   @media(max-width:760px) 把 attach/send/comp-btn 缩到 36-40px）；cpick 隐藏原生 select 除外，
+   其可见目标 cpick-btn 本身已是 44px。 */
+body.mobile button{min-height:44px!important;min-width:44px!important}
+body.mobile summary{min-height:44px}
+body.mobile input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="hidden"]){min-height:44px!important}
+body.mobile select{min-height:44px}
+body.mobile .cpick>select{min-height:0}
+body.mobile textarea{min-height:44px}
+body.mobile a.chip,body.mobile label.chip{min-height:44px;min-width:44px;display:inline-flex;align-items:center;justify-content:center}
+body.mobile label:has(>input[type="checkbox"]):not(.app-pick){display:inline-flex;align-items:center;gap:6px;min-height:44px}
+body.mobile label.fld:has(input[type="checkbox"]){display:flex;align-items:center;min-height:44px}
+body.mobile .app-pick{min-height:44px}
+body.mobile .set-sw{min-width:44px;min-height:44px;cursor:pointer}
+body.mobile .set-row{min-height:44px}
+body.mobile .bar-inline-search{min-height:44px}
+body.mobile .side-brand{min-height:44px}
+body.mobile #phMoreBtn{min-width:48px!important;min-height:48px!important}
 </style>
 </body>
 </html>
