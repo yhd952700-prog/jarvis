@@ -60,3 +60,33 @@ LIKE 缩小候选，再用确定性打分排序（整句包含 +10，共享词�
 - 导出记忆：`POST /v1/memory/export`（既有）与一键导出
 `POST /v1/accounts/export/all`（E11）；记忆时间线 UI 在控制台
 “记忆”页（E14 UI，`console-src/src/pages/Memory.tsx`）。
+
+## Memory Space 列（P0，2026-12-17）
+
+`account_memory_entries` 与 `account_memory_decisions` 均有
+`space_id TEXT NOT NULL DEFAULT ''` 权威列（索引
+`(owner, space_id)`）。`space_id=''` = global_legacy：账号级/
+归属未定，不属于任何 Space，绝不猜、绝不跨 Space 生效；
+非空 = 只属于该 Space。global 决定带 `space_id` 时只在该
+Space 共享；legacy global（`space_id=''`）不对已绑 Space 的
+Bot 生效，只保留无 Space 上下文的账号级会话兼容。API 只增
+`space_id` / `space_scope`（`space`|`global_legacy`）字段，
+旧字段不变；`POST /v1/memory/entries|decisions` 可带
+`space_id`（服务端校验 Space 可见性，否则中性 404）。
+
+迁移：连接时幂等补列（`_ensure_space_columns`），每库每进程
+跑一次回填（`backfill_memory_space_ids`）：条目按
+`bot:`/`employee:` 标签、决定按 `bot_id` 唯一解析到 Space
+才填（bot_bindings 权威、workbench bots 行兜底）；无引用、
+解析不到、多引用跨 Space 歧义一律留 `''` 并计数。写入路径
+显式 `space_id` 优先，省略时由标签推导。Space 过滤（列表/
+单条/检索/决定）一律认权威列；共享检索另校验条目 Space 与
+reader 相容（公司知识同公司例外见 config_consumption）。
+
+备份/回滚：回填有变更前整库备份
+`<db>.bak-memory-space-<ts>`（SQLite backup API）；
+`rollback_memory_space_backfill(backup_path)` 整库恢复。
+只回退代码也可：新列有默认值，旧代码忽略该列、旧 INSERT
+不受影响（但 Space 隔离随之失效，须知悉）。mem0/InMemory
+后端同口径：`MemoryItem.space_id` 进 metadata，检索带
+`space_id` 时上游过滤 + 精确后过滤 fail-closed。

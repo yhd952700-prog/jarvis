@@ -430,6 +430,7 @@ def import_memories(
         record = record_entry_for_owner(
             str(owner), entry["text"], source=entry.get("source") or "import",
             tags=entry.get("tags") or [],
+            space_id=(str(entry["space_id"]) if entry.get("space_id") else None),
         )
         added_ids.append(str(record["id"]))
     result = {

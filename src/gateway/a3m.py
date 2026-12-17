@@ -912,6 +912,7 @@ def absorb_from_member(owner: str, source: str, *, limit: int = 200) -> Dict[str
             str(entry.get("text") or ""),
             source="absorbed",
             tags=[f"absorbed_from:{source}", f"source:{entry.get('source') or ''}"],
+            space_id=str(entry.get("space_id") or ""),
         )
         absorbed.append(
             {
