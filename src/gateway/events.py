@@ -1,7 +1,7 @@
 """事件产品面 —— 把内核事件总线的真实事件摊开给人看（只读）。
 
-LHX-C-008 事件内核长期只有内部 publisher/subscriber 与一条只挂在
-``src/api/server.py``（非产品 app）的 WebSocket，没有任何"人类可见"的出口。
+LHX-C-008 事件内核长期只有内部 publisher/subscriber（无鉴权事件
+WebSocket 已删除，replace9），没有任何"人类可见"的出口。
 本模块给产品 app（``src/gateway/main.py``）补上第一个诚实的只读出口：
 
 - ``GET /v1/events?limit=50`` 返回内核总线里**真实发生**的近期事件

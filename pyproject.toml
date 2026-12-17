@@ -146,6 +146,10 @@ dependencies = [
     # starlette：src/gateway/console_static.py 顶层 from starlette.staticfiles /
     #   exceptions。它是 fastapi 的传递依赖，但本仓直接用其符号，应显式声明。
     "starlette>=0.36.3",
+    # sse-starlette（BSD-3-Clause，oss-registry 已登记）：三处 SSE
+    # （chat/avatar/desktop）的帧/心跳/断连层，替代手搓帧
+    # （replace9）。此前仅为传递依赖，现为直接 import 须显式声明。
+    "sse-starlette>=3.4.0",
     # packaging：src/kernels/plugin/__init__.py 顶层 from packaging.version import
     #   Version/InvalidVersion（插件版本解析）。
     "packaging>=23.0",

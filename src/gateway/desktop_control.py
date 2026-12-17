@@ -27,11 +27,13 @@ pass; a real viewer must be root/Owner.
 """
 from __future__ import annotations
 
+import asyncio
 from typing import Any, Callable, Dict, Optional
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
-from fastapi.responses import Response, StreamingResponse
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
+from sse_starlette.sse import EventSourceResponse
 
 
 class SessionStartRequest(BaseModel):
@@ -295,32 +297,33 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
                         headers={"Cache-Control": "no-store"})
 
     # -- 画面流（SSE）：真帧逐帧推；首帧不可用即 409 JSON，绝不推假画面 --
-    def _sse_frames(fetch, interval_ms: int, max_frames: int):
+    async def _sse_frames(fetch, interval_ms: int, max_frames: int):
+        # 帧层 sse-starlette（BSD-3）：sep="\n" 保旧帧字节形状；
+        # fetch 是同步截图，走线程；断连取消等待，不再推帧。
         import base64
         import json as _json
-        import time as _time
 
         interval = min(max(int(interval_ms), 200), 10000) / 1000.0
         frames = min(max(int(max_frames), 1), 600)
         for seq in range(frames):
             try:
-                media_type, data, sha = fetch()
+                media_type, data, sha = await asyncio.to_thread(fetch)
             except Exception as exc:  # noqa: BLE001 - stream ends honestly
-                yield ("event: unavailable\ndata: " + _json.dumps(
-                    {"reason": str(exc)}, ensure_ascii=False) + "\n\n")
+                yield {"event": "unavailable", "data": _json.dumps(
+                    {"reason": str(exc)}, ensure_ascii=False)}
                 return
-            yield ("event: frame\ndata: " + _json.dumps({
+            yield {"event": "frame", "data": _json.dumps({
                 "seq": seq, "media_type": media_type, "sha256": sha,
                 "data_b64": base64.b64encode(data).decode("ascii"),
-            }) + "\n\n")
+            })}
             if seq + 1 < frames:
-                _time.sleep(interval)
+                await asyncio.sleep(interval)
 
     @router.get("/sessions/{session_id}/screen/stream")
     def session_screen_stream(session_id: str,
                               interval_ms: int = Query(default=1000),
                               max_frames: int = Query(default=60),
-                              viewer: Any = Depends(dependency)) -> StreamingResponse:
+                              viewer: Any = Depends(dependency)) -> EventSourceResponse:
         """桌面真帧 SSE 流；无真画面首帧即 409（Linux/fake 明示）。"""
         _require_owner(viewer)
         try:
@@ -337,16 +340,15 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
                 raise RuntimeError(str(frame.get("reason") or "无真画面"))
             return frame["media_type"], frame["data"], str(frame.get("sha256") or "")
 
-        return StreamingResponse(
-            _sse_frames(fetch, interval_ms, max_frames),
-            media_type="text/event-stream",
+        return EventSourceResponse(
+            _sse_frames(fetch, interval_ms, max_frames), sep="\n",
             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
     @router.get("/bots/{bot_key}/browser/screen/stream")
     def bot_browser_screen_stream(bot_key: str,
                                   interval_ms: int = Query(default=1000),
                                   max_frames: int = Query(default=60),
-                                  viewer: Any = Depends(dependency)) -> StreamingResponse:
+                                  viewer: Any = Depends(dependency)) -> EventSourceResponse:
         """该 Bot 浏览器真截图 SSE 流；未启动首帧即 409 明示。"""
         _require_owner(viewer)
         from src.ai.tools.browser_tools import BrowserError, get_bot_session
@@ -362,9 +364,8 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
             data = get_bot_session(bot_key).screenshot_png()
             return "image/png", data, hashlib.sha256(data).hexdigest()
 
-        return StreamingResponse(
-            _sse_frames(fetch, interval_ms, max_frames),
-            media_type="text/event-stream",
+        return EventSourceResponse(
+            _sse_frames(fetch, interval_ms, max_frames), sep="\n",
             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
     # -- per-bot 终端：flag 默认关 + 每命令逐条审批（terminal.py）--------

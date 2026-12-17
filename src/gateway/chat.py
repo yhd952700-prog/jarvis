@@ -23,8 +23,8 @@ from contextlib import contextmanager
 from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
-from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, field_validator
+from sse_starlette.sse import EventSourceResponse
 
 from .knowledge_context import (
     _prompt_lock,
@@ -124,7 +124,7 @@ logger = logging.getLogger(__name__)
 
 # ─── 流式生成与客户端断开的桥接 ──────────────────────────────
 #
-# ``StreamingResponse`` 在 uvicorn（ASGI spec 2.3）下会在收到 ``http.disconnect``
+# ``EventSourceResponse``（sse-starlette）在 uvicorn（ASGI spec 2.3）下会在收到 ``http.disconnect``
 # 时取消消费任务。问题在于：同步生成器默认经 ``iterate_in_threadpool`` 消费，
 # anyio 的取消会**等待**线程返回；而线程往往正阻塞在 provider 的读取上，于是
 # 「客户端已走、会话锁还被占着」。这里改成生产者线程 + 队列：消费端被取消时
@@ -1421,7 +1421,7 @@ def _prune_dedup(now: float) -> None:
 def _enforce_dedup_capacity() -> None:
     """容量上限：优先淘汰已完成最久的；全是在途时淘汰最早的占位。
 
-    在途占位不能无限累积（客户端拿到 StreamingResponse 却永不消费时，生成器
+    在途占位不能无限累积（客户端拿到流式响应却永不消费时，生成器
     不会启动也不会收口）。超过上限时按下限淘汰，保证内存有界；去重本身是
     尽力而为，宁可少去重也不能拖垮进程。
     """
@@ -1522,7 +1522,7 @@ def _replay_cached_stream(req: "ChatRequest", cached: Dict[str, object]):
 
     def replay():
         if reply:
-            yield f"data: {json.dumps({'type': 'token', 'content': reply}, ensure_ascii=False)}\n\n"
+            yield {"data": json.dumps({'type': 'token', 'content': reply}, ensure_ascii=False)}
         done = {
             "type": "done",
             "status": str(cached.get("status") or "completed"),
@@ -1534,7 +1534,7 @@ def _replay_cached_stream(req: "ChatRequest", cached: Dict[str, object]):
             "structured": dict(cached.get("structured") or {}),
             "deduplicated": True,
         }
-        yield f"data: {json.dumps(done, ensure_ascii=False)}\n\n"
+        yield {"data": json.dumps(done, ensure_ascii=False)}
 
     return replay()
 
@@ -2058,7 +2058,7 @@ def chat_stream(
     principal: str = Depends(require_human_principal),
     idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
     space_id: Optional[str] = Query(default=None, max_length=128),
-) -> StreamingResponse:
+) -> EventSourceResponse:
     _assert_chat_space(principal, req.session_id, space_id)
     """流式对话（Server-Sent Events）。
 
@@ -2080,8 +2080,8 @@ def chat_stream(
     dedup_key, dedup_ttl = _dedup_token(principal, req, idempotency_key)
     dedup_entry, cached = _dedup_claim(dedup_key, dedup_ttl)
     if cached is not None:
-        return StreamingResponse(
-            _replay_cached_stream(req, cached), media_type="text/event-stream"
+        return EventSourceResponse(
+            _replay_cached_stream(req, cached), sep="\n"
         )
     turn_prepared = False
     try:
@@ -2095,7 +2095,7 @@ def chat_stream(
         assistant = _assistant_for(req, principal)
         # S3-3：本轮分级随调用下传，provider 据此决定是否带深度参数。
         assistant.route_grade = route_grade
-        # 授权闸门必须在 build_knowledge_context / StreamingResponse 之前：
+        # 授权闸门必须在 build_knowledge_context / 建流之前：
         # 被拒绝的请求不该先做检索，更不该先拿到 200 + SSE 再被告知拒绝。
         preflight = getattr(assistant, "preflight_chat", None)
         if callable(preflight):
@@ -2190,12 +2190,12 @@ def chat_stream(
                         break
                     if isinstance(item, dict):
                         # 工具调用事件：结构化透传（type/name/args/output）。
-                        yield f"data: {json.dumps(item, ensure_ascii=False)}\n\n"
+                        yield {"data": json.dumps(item, ensure_ascii=False)}
                     else:
                         reply_chars += len(str(item))
                         reply_text += str(item)
                         payload = {"type": "token", "content": item}
-                        yield f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
+                        yield {"data": json.dumps(payload, ensure_ascii=False)}
             finished = True
         except _STORAGE_ERRORS as exc:
             # 落盘失败发生在最后一个 token 之后：若不发错误帧，客户端只会看到
@@ -2296,9 +2296,9 @@ def chat_stream(
                 "code": "storage_unavailable",
                 "message": message,
             }
-            yield f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
+            yield {"data": json.dumps(payload, ensure_ascii=False)}
             # G+：错误帧之后仍必须补 done，否则前端只看到"流结束了"却没有结论。
-            yield f"data: {json.dumps(_done_payload(req, assistant, knowledge, status='error', reason='storage_unavailable', error=message, usage_recorded=usage_recorded), ensure_ascii=False)}\n\n"
+            yield {"data": json.dumps(_done_payload(req, assistant, knowledge, status='error', reason='storage_unavailable', error=message, usage_recorded=usage_recorded), ensure_ascii=False)}
             return
         if unexpected_error is not None:
             from ..ai.providers import technical_detail_for, user_facing_failure
@@ -2318,7 +2318,7 @@ def chat_stream(
             detail = technical_detail_for(unexpected_error)
             if detail:
                 done["technical_detail"] = detail
-            yield f"data: {json.dumps(done, ensure_ascii=False)}\n\n"
+            yield {"data": json.dumps(done, ensure_ascii=False)}
             return
         if not finished:
             return
@@ -2378,7 +2378,7 @@ def chat_stream(
                 "usage_recorded": usage_recorded,
                 "knowledge": public_metadata(knowledge),
             }
-        yield f"data: {json.dumps(done, ensure_ascii=False)}\n\n"
+        yield {"data": json.dumps(done, ensure_ascii=False)}
 
     def serialized_stream():
         # 与 /v1/chat 一致：整轮（含 done 帧与记账）占用会话锁，避免两个标签页
@@ -2399,9 +2399,12 @@ def chat_stream(
             else:
                 _dedup_fail(dedup_entry)
 
-    return StreamingResponse(
+    # 帧层 sse-starlette（BSD-3）：sep="\n" 保旧帧字节形状
+    # ``data: {json}\n\n``；断连由其 task group 取消消费端，
+    # _stream_with_cancel 的 finally 置位 cancel_token 收口。
+    return EventSourceResponse(
         _stream_with_cancel(serialized_stream(), cancel_token),
-        media_type="text/event-stream",
+        sep="\n",
     )
 
 

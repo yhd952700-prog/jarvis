@@ -611,7 +611,7 @@ def test_websocket_routes_must_not_bypass_the_host_guard(client):
 
 def test_gateway_websocket_handshake_is_denied_and_the_channel_is_legacy_only(client):
     """钉住当前真实状态：网关只有 a2a 状态通道一条 WS 路由（经 HostGuard）；
-    无鉴权事件通道 /ws/events 握手被拒、只在 legacy。"""
+    无鉴权事件通道 /ws/events 已删除（replace9），网关与 legacy 均无。"""
     assert _websocket_route_paths(client.app.routes) == ["/v1/a2a/ws/status"]
 
     # 无匹配路由时 Starlette 直接发 ``websocket.close``（不 accept）：TestClient
@@ -620,11 +620,11 @@ def test_gateway_websocket_handshake_is_denied_and_the_channel_is_legacy_only(cl
         with client.websocket_connect("/ws/events") as websocket:
             websocket.send_text("ping")
 
-    # ``src/api/events_ws.py`` 那个无鉴权、订阅全量事件的事件通道只挂在 legacy
-    # 独立服务 ``src/api/server.py`` 上，没有进网关。
+    # 无鉴权、订阅全量事件的 /ws/events 已整体删除（replace9）：
+    # legacy 独立服务 ``src/api/server.py`` 上也不再挂载。
     from src.api.server import app as legacy_app
 
-    assert "/ws/events" in _websocket_route_paths(legacy_app.routes)
+    assert "/ws/events" not in _websocket_route_paths(legacy_app.routes)
 
 
 @pytest.fixture

@@ -950,9 +950,9 @@ components:
     import_name: sse_starlette
     license: "BSD-3-Clause"
     category: api
-    used: "no"
+    used: "yes"
     risk: low
-    action: "随包传递依赖（实测 3.4.11）；src/ 无直接 import。"
+    action: "SSE 帧/心跳/断连层（replace9）：chat/avatar/desktop 三处 EventSourceResponse 直接 import；requirements 锁定 3.7.0。"
   - name: taskiq-dependencies
     import_name: taskiq_dependencies
     license: "MIT"
