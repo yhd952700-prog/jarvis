@@ -931,6 +931,78 @@
       { method: "POST", body: { note: String(note || "") } }).then(mapApprovalRequest);
   }
 
+  /* ---- 技能草稿（f-draft-chain 后端：校验→待审队列→审批卡→注册） ----
+     草稿队列与决定走技能端点（有待批卡时后端同走决定漏斗）；
+     审批中心卡走 workflow 审批中心 allow-once/deny（决定漏斗），
+     卡本身不带校验/风险，按 ref_id 与草稿队列合并补齐。 */
+  function mapSkillDraft(r) {
+    if (!r || !r.id) return null;
+    var m = r.metadata || {};
+    var findings = Array.isArray(m.risk_findings) ? m.risk_findings.map(String) : [];
+    return {
+      id: String(r.id), name: String(r.name || "未命名草稿"),
+      description: String(r.description || ""), enabled: !!r.enabled,
+      status: String(m.status || ""), grade: String(m.grade || ""),
+      slug: String(m.slug || ""),
+      validationStatus: String(m.validation_status || ""),
+      riskFindings: findings,
+      blocked: String(m.grade || "") === "D" || findings.length > 0 ||
+        String(m.validation_status || "") === "blocked",
+      approvalId: String(m.approval_id || ""),
+      approvalStatus: String(m.approval_status || ""),
+      defaultAvailable: !!m.default_available,
+      submittedBy: String(m.submitted_by || ""), taskId: String(m.task_id || ""),
+      contentPreview: String(r.content_preview || ""),
+      contentTruncated: !!r.content_truncated,
+      createdAt: String(r.created_at || "")
+    };
+  }
+  function listSkillDrafts() {
+    return request("/v1/skills/learn/drafts").then(function (d) {
+      return ((d && d.drafts) || []).map(mapSkillDraft).filter(Boolean);
+    });
+  }
+  function decideSkillDraft(skillId, approve) {
+    return request("/v1/skills/learn/" + enc(needId(skillId, "草稿 ID")) +
+      (approve ? "/approve" : "/reject"), { method: "POST", body: {} })
+      .then(mapSkillDraft);
+  }
+  function listSkillDraftApprovals() {
+    var cards = request("/v1/approvals-center?status=pending&kind=skill_draft")
+      .then(function (d) {
+        var out = [];
+        ((d && d.groups) || []).forEach(function (g) {
+          (g.approvals || []).forEach(function (a) { out.push(a); });
+        });
+        return out;
+      });
+    /* 草稿队列读不到时卡仍要显示（校验/风险标未知，不冒充已校验） */
+    var drafts = listSkillDrafts().then(
+      function (rows) { return { rows: rows, error: "" }; },
+      function (e) { return { rows: [], error: errorText(e) }; });
+    return Promise.all([cards, drafts]).then(function (pair) {
+      var byId = {};
+      pair[1].rows.forEach(function (r) { byId[r.id] = r; });
+      return pair[0].map(function (a) {
+        var draft = byId[String(a.ref_id || "")] || null;
+        return {
+          approvalId: String(a.approval_id || ""), kind: "skill_draft",
+          refId: String(a.ref_id || ""), title: String(a.title || ""),
+          reason: String(a.reason || ""), impact: String(a.impact || ""),
+          status: String(a.status || "pending"),
+          canDecide: a.can_decide !== false,
+          createdAt: a.created_at || null, expiresAt: a.expires_at || null,
+          draft: draft, draftError: draft ? "" : pair[1].error
+        };
+      }).filter(function (c) { return c.approvalId; });
+    });
+  }
+  function decideSkillDraftApproval(approvalId, approve) {
+    return request("/v1/approvals-center/" + enc(needId(approvalId, "审批 ID")) +
+      (approve ? "/allow-once" : "/deny"),
+      { method: "POST", body: { comment: "审批中心决定" } });
+  }
+
 
   /* ===== realfix-D：公司 / Space 真 API（一公司一 Space，后端自动建） ===== */
   function mapCompany(c) {
@@ -2053,6 +2125,9 @@
     loadAgentAccess: loadAgentAccess,
     listApprovalRequests: listApprovalRequests,
     decideApprovalRequest: decideApprovalRequest,
+    listSkillDrafts: listSkillDrafts, decideSkillDraft: decideSkillDraft,
+    listSkillDraftApprovals: listSkillDraftApprovals,
+    decideSkillDraftApproval: decideSkillDraftApproval,
     listCompanies: listCompanies,
     createCompany: createCompany,
     renameCompany: renameCompany,

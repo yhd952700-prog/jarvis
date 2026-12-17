@@ -1888,12 +1888,39 @@ function icoPreviewHTML(kind){const els=document.querySelectorAll(".ico-src");co
  return autoMascotIco(name,cat,kind,sp)+`<div class="tx"><b>图标已自动生成</b><small>${MASCOT_VARIANTS[sp.m%14]} · 原创吉祥物风</small></div><button class="chip" type="button" onclick="icoSeed++;refreshIcoPreview('${kind}')">换一款</button>`}
 function refreshIcoPreview(kind){const w=$("#icoPreview");if(w)w.innerHTML=icoPreviewHTML(kind)}
 function currentIcoSpec(kind){const els=document.querySelectorAll(".ico-src");const name=(els[0]||{}).value||"",cat=(els[1]||{}).value||"";return genMascotIcon(name.trim(),cat,kind,icoSeed)}
+/* ---- 技能草稿待审（后端真队列；原型明示未连接，不摆假草稿） ---- */
+let liveDrafts={list:[],approved:[],error:"",loaded:false,loading:false,busyId:""};
+function draftValidationLabel(d){if(!d)return"校验未知";return d.validationStatus==="passed"?"校验通过":d.validationStatus==="blocked"?"校验拦截（不可批）":d.validationStatus==="error_fail_open"?"校验未完成（模块故障）":d.validationStatus==="rejected"?"校验未过":"校验状态未知"}
+function draftMetaLine(d){const parts=[draftValidationLabel(d)];if(d.grade)parts.push("分级 "+d.grade);parts.push(d.riskFindings&&d.riskFindings.length?"风险命中："+d.riskFindings.join("、"):"无风险命中");if(d.taskId)parts.push("来源任务 "+d.taskId);return parts.join(" · ")}
+function draftPreviewHTML(d){if(!d||!d.contentPreview)return"";return `<details class="adv-group" style="margin-top:var(--sp-2)"><summary>草稿内容</summary><pre style="white-space:pre-wrap;word-break:break-word;font-size:var(--fs-12);color:var(--ink2);margin:var(--sp-2) 0">${esc(d.contentPreview)}${d.contentTruncated?"\n…（预览截断，全文在后端）":""}</pre></details>`}
+function draftSectionHTML(){
+ if(!LIVE)return `<details class="adv-group" style="max-width:980px"><summary>待审草稿</summary><p class="sub" style="margin-top:var(--sp-2)">原型模式未连接后端，连接后在这里审核员工自写的技能草稿，不显示假草稿。</p></details>`;
+ const pending=liveDrafts.list.filter(d=>d.status==="draft");
+ const head=liveDrafts.loading?"待审草稿 · 读取中…":"待审草稿 "+pending.length+" 件";
+ let body="";
+ if(liveDrafts.error)body=`<p class="sub" style="margin-top:var(--sp-2)">草稿队列读取失败：${esc(liveDrafts.error)} <button class="chip" onclick="liveLoadDrafts(true)">重试</button></p>`;
+ else if(!liveDrafts.loaded)body=`<p class="sub" style="margin-top:var(--sp-2)">正在从后端读取…</p>`;
+ else if(!pending.length)body=`<p class="sub" style="margin-top:var(--sp-2)">暂无待审草稿。员工自写的技能草稿经校验后会出现在这里，批准后员工默认可用。</p>`;
+ else body=pending.map(d=>`<div class="set-row" style="align-items:flex-start"><div class="tx"><b>${esc(d.name)}</b>${d.blocked?' <span class="vault-badge">不可批</span>':""}<small>${esc(d.description||"")}</small><small>${esc(draftMetaLine(d))}</small>${draftPreviewHTML(d)}</div><span style="display:flex;gap:8px;flex:none"><button class="chip primary" ${d.blocked||liveDrafts.busyId?"disabled":""} onclick="liveDecideDraft('${esc(d.id)}',true)">${liveDrafts.busyId===d.id?"处理中…":"批准"}</button><button class="chip" ${liveDrafts.busyId?"disabled":""} onclick="liveDecideDraft('${esc(d.id)}',false)">拒绝</button></span></div>`).join("");
+ return `<details class="adv-group" style="max-width:980px" ${pending.length||liveDrafts.error?"open":""}><summary>${head}</summary>${body}</details>`}
+async function liveLoadDrafts(force){if(!LIVE||liveDrafts.loading||(liveDrafts.loaded&&!force))return;const A=window.JarvisAdapter;if(!A||!A.listSkillDrafts)return;
+ liveDrafts.loading=true;renderSkills();
+ try{const [drafts,skills]=await Promise.all([A.listSkillDrafts(),A.listSkills().catch(()=>({skills:[]}))]);
+  liveDrafts.list=drafts;liveDrafts.error="";liveDrafts.loaded=true;
+  liveDrafts.approved=((skills&&skills.skills)||[]).filter(s=>s.enabled&&(s.metadata||{}).default_available&&(s.metadata||{}).status==="approved");
+ }catch(e){liveDrafts.error=A.errorText?A.errorText(e):String(e);liveDrafts.loaded=true}
+ liveDrafts.loading=false;renderSkills()}
+async function liveDecideDraft(id,ok){if(liveDrafts.busyId)return;liveDrafts.busyId=id;renderSkills();
+ try{await JarvisAdapter.decideSkillDraft(id,ok);toast(ok?"草稿已批准，技能已注册，员工默认可用":"草稿已拒绝，留痕不启用");
+  liveDrafts.busyId="";await liveLoadDrafts(true);if(typeof liveRefreshApprovals==="function")liveRefreshApprovals(false);
+ }catch(e){liveDrafts.busyId="";toast("草稿处置失败："+JarvisAdapter.errorText(e));renderSkills()}}
 function skillsHTML(){const all=[...BUILTIN_SKILLS,...customSkills()];const list=all.filter(x=>(skillCat==="全部"||x[1]===skillCat)&&(!skillQ||(x[0]+x[1]+x[2]).toLowerCase().includes(skillQ)));
- return `<div class="set-row" style="max-width:980px"><div class="tx"><b>共 ${all.length} 个技能</b><small>新加的技能自动出现在员工高级设置，默认可用</small></div><button class="chip primary" onclick="openAddSkill()">＋ 添加技能</button></div>
+ const approvedCards=(LIVE?liveDrafts.approved:[]).filter(s=>!all.some(x=>x[0]===s.name)&&(!skillQ||String(s.name+" "+(s.description||"")).toLowerCase().includes(skillQ))).map(s=>`<div class="app-card"><div class="tx"><b>${esc(s.name)}</b><small>自写技能 · ${esc(s.description||"已批准注册")}</small></div><span class="vault-badge ok">默认可用</span></div>`).join("");
+ return draftSectionHTML()+`<div class="set-row" style="max-width:980px"><div class="tx"><b>共 ${all.length+(LIVE?liveDrafts.approved.filter(s=>!all.some(x=>x[0]===s.name)).length:0)} 个技能</b><small>新加的技能自动出现在员工高级设置，默认可用</small></div><button class="chip primary" onclick="openAddSkill()">＋ 添加技能</button></div>
  <input class="app-search" placeholder="搜索技能" value="${esc(skillQ)}" oninput="skillQ=this.value.toLowerCase();renderSkills(true)">
  <div class="app-cats">${SKILL_CATS.map(c=>`<button class="app-cat ${c===skillCat?(c==="全部"?"on on-all":"on"):""}" aria-pressed="${c===skillCat}" onclick="skillCat='${c}';renderSkills()">${c}</button>`).join("")}</div>
- ${list.length?`<div class="app-grid">${list.map((x,xi)=>`<div class="app-card">${SKILL_MASCOT[x[0]]!=null?mascotIco(x[0],SKILL_MASCOT,xi):autoMascotIco(x[0],x[1],"skill",x[3])}<div class="tx"><b>${esc(x[0])}</b><small>${esc(x[1])} · ${esc(x[2])}</small></div><span class="vault-badge ok">默认可用</span></div>`).join("")}</div>`:`<p class="sub">没有匹配的技能</p>`}`}
-function renderSkills(keepFocus){const h=skillsHTML();const w=$("#skillsWrap");if(w)w.innerHTML=h;const m=$("#phSkills");if(m)m.innerHTML=h;
+ ${(list.length||approvedCards)?`<div class="app-grid">${list.map((x,xi)=>`<div class="app-card">${SKILL_MASCOT[x[0]]!=null?mascotIco(x[0],SKILL_MASCOT,xi):autoMascotIco(x[0],x[1],"skill",x[3])}<div class="tx"><b>${esc(x[0])}</b><small>${esc(x[1])} · ${esc(x[2])}</small></div><span class="vault-badge ok">默认可用</span></div>`).join("")}${approvedCards}</div>`:`<p class="sub">没有匹配的技能</p>`}`}
+function renderSkills(keepFocus){if(LIVE&&!liveDrafts.loaded&&!liveDrafts.loading)liveLoadDrafts(false);const h=skillsHTML();const w=$("#skillsWrap");if(w)w.innerHTML=h;const m=$("#phSkills");if(m)m.innerHTML=h;
  if(keepFocus){const inp=document.querySelector(document.body.classList.contains("mobile")?"#phSkills .app-search":"#skillsWrap .app-search");if(inp){inp.focus();inp.setSelectionRange(inp.value.length,inp.value.length)}}}
 /* 工具:员工干活的手段;与 Skills(本事)/连接应用(账号)并列,新工具接入后自动出现 */
 const TOOLS=[
@@ -2320,7 +2347,7 @@ async function liveSend(t){const agentId=sel;const e0=agentId==="jarvis"?null:em
    API Key 只读一次进 adapter 请求体，读后立即清字段，不存浏览器。 */
 let liveMH={loaded:false,loading:false,error:"",presets:[],customOAuth:true,providers:[],models:[],globalDefault:null};
 let liveAccess={}; /* agentId -> {permission,approval,binding,resolve,resolveError,error} */
-let liveApprovals={list:[],error:"",loaded:false};
+let liveApprovals={list:[],error:"",loaded:false,draftCards:[],draftError:"",draftBusyId:""};
 let liveDisc={}; /* px -> {providerId,note,error} 发现结果经 liveMH.models 渲染 */
 let livePreview={}; /* px -> {models,error,loading} 保存前预览发现（不落库） */
 const CAP_LABEL={text_chat:"对话",text:"对话",image_input:"图片输入",vision:"视觉",file_input:"文件",audio_input:"音频输入",audio_output:"音频输出",video_input:"视频",tool_calling:"工具调用",tools:"工具调用",streaming:"流式"};
@@ -2582,17 +2609,27 @@ function liveApprovalCardsHTML(){const mine=liveApprovals.list.filter(r=>{
   return sel==="jarvis"||r.agentId===sel||(jid&&r.agentId===jid&&sel==="jarvis")});
  const pending=mine.filter(r=>r.status==="pending");
  const decided=mine.filter(r=>r.status!=="pending").slice(0,3);
- let h=`<div class="appr-head"><span>审批卡（后端真数据）· 待批 ${pending.length} 件</span><button class="chip" onclick="liveRefreshApprovals(true)">刷新</button></div>`;
+ const draftCards=sel==="jarvis"?(liveApprovals.draftCards||[]):[];
+ let h=`<div class="appr-head"><span>审批卡（后端真数据）· 待批 ${pending.length+draftCards.length} 件</span><button class="chip" onclick="liveRefreshApprovals(true)">刷新</button></div>`;
  if(liveApprovals.error)h+=`<div class="kindcard kind-error"><div class="kk">审批加载失败</div>${esc(liveApprovals.error)}</div>`;
+ if(sel==="jarvis"&&liveApprovals.draftError)h+=`<div class="kindcard kind-error"><div class="kk">技能草稿审批加载失败</div>${esc(liveApprovals.draftError)}</div>`;
+ h+=draftCards.map(c=>{const d=c.draft;const blocked=!!(d&&d.blocked);const busy=liveApprovals.draftBusyId===c.approvalId;
+  return `<div class="kindcard kind-approval"><div class="kk">技能草稿待审${blocked?" · 不可批":""}</div><b>${esc(d?d.name:c.title)}</b>${d&&d.description?`<div>${esc(d.description)}</div>`:""}<div style="color:var(--ink2);font-size:var(--fs-12)">${esc(d?draftMetaLine(d):"校验未知（草稿队列未读到）")}${c.impact?" · "+esc(c.impact):""}</div>${d?draftPreviewHTML(d):""}<div class="acts"><button class="ok" ${blocked||!c.canDecide||liveApprovals.draftBusyId?"disabled":""} onclick="liveDecideDraftApproval('${esc(c.approvalId)}',true)">${busy?"处理中…":"批准"}</button><button class="no" ${!c.canDecide||liveApprovals.draftBusyId?"disabled":""} onclick="liveDecideDraftApproval('${esc(c.approvalId)}',false)">拒绝</button></div></div>`}).join("");
  h+=pending.map(r=>`<div class="kindcard kind-approval"><div class="kk">审批请求${r.reserved?" · 保留边界（始终须 Hughes 确认）":""}</div><b>${esc(r.title)}</b>${r.detail?`<div>${esc(r.detail)}</div>`:""}<div style="color:var(--ink2);font-size:var(--fs-12)">${esc(r.operationType)}${r.category?" · "+esc(r.category):""}${r.action?"."+esc(r.action):""} · ${esc(r.createdAt)}</div><div class="acts"><button class="ok" onclick="liveDecideApproval('${r.requestId}',true)">批准</button><button class="no" onclick="liveDecideApproval('${r.requestId}',false)">拒绝</button></div></div>`).join("");
  h+=decided.map(r=>`<div class="kindcard ${r.status==="approved"?"kind-result":"kind-error"}"><div class="kk">审批${r.status==="approved"?"已批准":r.status==="rejected"?"已拒绝":esc(r.status)}</div>${esc(r.title)}</div>`).join("");
  return h}
 async function liveRefreshApprovals(manual){if(!LIVE)return;
- try{const list=await JarvisAdapter.listApprovalRequests({});
-  const sig=JSON.stringify(list.map(r=>[r.requestId,r.status]));
-  const changed=sig!==liveApprovals._sig;liveApprovals={list,error:"",loaded:true,_sig:sig};
-  if(changed||manual)renderAll();if(manual)toast("审批卡已刷新 · 待批 "+list.filter(r=>r.status==="pending").length+" 件");
+ const draftP=JarvisAdapter.listSkillDraftApprovals?JarvisAdapter.listSkillDraftApprovals().then(cards=>({cards,error:""}),e=>({cards:liveApprovals.draftCards||[],error:JarvisAdapter.errorText(e)})):Promise.resolve({cards:[],error:""});
+ try{const [list,draft]=await Promise.all([JarvisAdapter.listApprovalRequests({}),draftP]);
+  const sig=JSON.stringify([list.map(r=>[r.requestId,r.status]),draft.cards.map(c=>c.approvalId),draft.error]);
+  const changed=sig!==liveApprovals._sig;liveApprovals={list,error:"",loaded:true,_sig:sig,draftCards:draft.cards,draftError:draft.error,draftBusyId:""};
+  if(changed||manual)renderAll();if(manual)toast("审批卡已刷新 · 待批 "+(list.filter(r=>r.status==="pending").length+draft.cards.length)+" 件");
  }catch(e){liveApprovals.error=JarvisAdapter.errorText(e);if(manual){renderAll();toast("审批刷新失败："+liveApprovals.error)}}}
+async function liveDecideDraftApproval(approvalId,ok){if(liveApprovals.draftBusyId)return;liveApprovals.draftBusyId=approvalId;renderAll();
+ try{await JarvisAdapter.decideSkillDraftApproval(approvalId,ok);
+  toast(ok?"草稿已批准，技能已注册，员工默认可用":"草稿已拒绝，留痕不启用");
+  liveApprovals.draftBusyId="";await liveRefreshApprovals(false);if(typeof liveLoadDrafts==="function")liveLoadDrafts(true);
+ }catch(e){liveApprovals.draftBusyId="";toast("草稿审批失败："+JarvisAdapter.errorText(e));liveRefreshApprovals(false)}}
 async function liveDecideApproval(requestId,ok){try{const r=await JarvisAdapter.decideApprovalRequest(requestId,ok);
   toast(ok?"已批准（后端已记录）":"已拒绝（后端已记录）");
   await liveRefreshApprovals(true);
@@ -3383,7 +3420,7 @@ function waitingHTML(e){
    +'</div>'}).join("");
  return h+'</section>'}
 function consoleHTML(e){
- if(!e){var pend=typeof liveApprovals!=="undefined"?liveApprovals.list.filter(function(r){return r.status==="pending"}).length:0;
+ if(!e){var pend=typeof liveApprovals!=="undefined"?liveApprovals.list.filter(function(r){return r.status==="pending"}).length+(liveApprovals.draftCards||[]).length:0;
   return '<div class="bc-head bc-head-jarvis"><span class="bc-av"><img loading="lazy" decoding="async" src="'+EGG+'" alt="JARVIS"></span>'
   +'<div class="bc-titleline"><h2>JARVIS</h2><span class="bc-state"><i style="background:var(--green)"></i>总负责人 · 管所有空间 · 向 Hughes 汇报</span></div></div>'
   +'<section class="bc-sec bc-team"><h4>团队</h4>'

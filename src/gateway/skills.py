@@ -1535,11 +1535,22 @@ def create_learn_draft(
 def list_learn_drafts(
     principal: str = Depends(require_admin_principal),
 ) -> Dict[str, Any]:
-    """审核队列：全部自写草稿（待审核 + 已批 + 已拒，含校验/审批状态）。"""
+    """审核队列：全部自写草稿（待审核 + 已批 + 已拒，含校验/审批状态）。
+
+    每条带 content_preview（草稿全文前 6000 字 + 是否截断）供审核
+    预览——Hughes 批准前要看得见自己在批什么；本端点 admin 专属，
+    通用技能列表仍不带 content。
+    """
     from src.ai.skill_learn import list_drafts
 
-    drafts = list_drafts(_store())
-    return {"drafts": [_evaluate_current(record) for record in drafts]}
+    rows = []
+    for record in list_drafts(_store()):
+        row = _evaluate_current(record)
+        content = str(record.get("content") or "")
+        row["content_preview"] = content[:6000]
+        row["content_truncated"] = len(content) > 6000
+        rows.append(row)
+    return {"drafts": rows}
 
 
 def _decide_learn_draft(skill_id: str, decision: str, principal: str) -> Dict[str, Any]:
