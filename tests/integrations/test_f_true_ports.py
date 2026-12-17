@@ -1,4 +1,7 @@
-"""F-line code-level true-port contract tests (flags default off).
+"""F-line code-level true-port contract tests.
+
+Rakazo email_typo defaults ON since feature/rakazo-wire (wired,
+advisory/fail-open; explicit opt-out); other ports default off.
 
 Rakazo and OpenClaw cases are carried over from the upstream test
 files read as plain text (email-typo.test.ts, balanced-json.test.ts);
@@ -46,14 +49,18 @@ def oc_on(monkeypatch):
     monkeypatch.setenv(OC_ENV, "1")
 
 
-def test_all_flags_default_off(monkeypatch):
+def test_rakazo_flag_defaults_on_others_off(monkeypatch):
     for env in (RAKAZO_ENV, OMB_ENV, OC_ENV):
         monkeypatch.delenv(env, raising=False)
+    # Wired default-ON (feature/rakazo-wire); explicit opt-out below.
+    assert email_typo_enabled() is True
+    assert suggest_email_correction("sam@gmial.com") == "sam@gmail.com"
+    monkeypatch.setenv(RAKAZO_ENV, "0")
     assert email_typo_enabled() is False
-    assert adaptive_poll_enabled() is False
-    assert balanced_json_enabled() is False
     with pytest.raises(RakazoEmailTypoDisabled):
         suggest_email_correction("sam@gmial.com")
+    assert adaptive_poll_enabled() is False
+    assert balanced_json_enabled() is False
     with pytest.raises(OpenMausBotAdaptivePollDisabled):
         create_adaptive_scheduler(lambda: 1, lambda: None)
     with pytest.raises(OpenClawBalancedJsonDisabled):

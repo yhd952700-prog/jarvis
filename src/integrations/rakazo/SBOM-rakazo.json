@@ -5,7 +5,9 @@
       "feature_flag": "JARVIS_RAKAZO_LAYOUT_ENABLED (default off)",
       "jarvis_path": "src/integrations/rakazo/layout_ratios.py",
       "license": "Apache-2.0",
+      "license_file": "src/integrations/rakazo/LICENSE.txt (verbatim upstream LICENSE)",
       "modifications": "Design/contract port only: three-zone ratio rules re-implemented as pure Python presentation arithmetic; no workbench or Runtime wiring.",
+      "notice_file": "src/integrations/rakazo/NOTICE.txt (verbatim upstream NOTICE)",
       "upstream_paths": [
         "apps/web/src/pages/Shell.tsx",
         "shell/chat/chat-column.tsx",
@@ -15,31 +17,39 @@
     },
     {
       "dependencies_introduced": [],
-      "feature_flag": "JARVIS_RAKAZO_EMAIL_TYPO_ENABLED (default off)",
+      "feature_flag": "JARVIS_RAKAZO_EMAIL_TYPO_ENABLED (default on, explicit opt-out)",
       "jarvis_path": "src/integrations/rakazo/email_typo.py",
       "license": "Apache-2.0",
       "license_file": "src/integrations/rakazo/LICENSE.txt (verbatim upstream LICENSE)",
-      "modifications": "Code-level rewrite TypeScript->Python; flag gate added; not wired into account/Runtime paths.",
+      "modifications": "Code-level rewrite TypeScript->Python; flag gate added; wired default-ON into POST /v1/companies/{company_id}/member-email/check via src/company_space/email_policy.py (advisory suggestion, fail-open).",
       "notice_file": "src/integrations/rakazo/NOTICE.txt (verbatim upstream NOTICE)",
       "port_type": "rewrite (algorithm/constants item-by-item; no TS text copied verbatim)",
       "upstream_paths": [
         "packages/core/src/account/email-typo.ts"
       ],
-      "vendored_or_third_party": []
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/company_space/email_policy.py",
+        "src/gateway/company_space_api.py"
+      ]
     },
     {
       "dependencies_introduced": [],
-      "feature_flag": "JARVIS_RAKAZO_ORGANIZATION_DOMAINS_ENABLED (default off)",
+      "feature_flag": "JARVIS_RAKAZO_ORGANIZATION_DOMAINS_ENABLED (default on, explicit opt-out)",
       "jarvis_path": "src/integrations/rakazo/organization_domains.py",
       "license": "Apache-2.0",
       "license_file": "src/integrations/rakazo/LICENSE.txt (verbatim upstream LICENSE)",
-      "modifications": "Code-level rewrite TypeScript->Python; MESSAGING_EMAIL_SUFFIX constant read from signup-policy.ts line 20; flag gate added; not wired into Runtime.",
+      "modifications": "Code-level rewrite TypeScript->Python; MESSAGING_EMAIL_SUFFIX constant read from signup-policy.ts line 20; flag gate added; wired default-ON into POST /v1/companies/{company_id}/allowed-domains/validate and member-email/check via src/company_space/email_policy.py (advisory, fail-open).",
       "notice_file": "src/integrations/rakazo/NOTICE.txt (verbatim upstream NOTICE)",
       "port_type": "rewrite (semantics item-by-item; no TS text copied verbatim)",
       "upstream_paths": [
         "packages/core/src/account/organization-domains.ts"
       ],
-      "vendored_or_third_party": []
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/company_space/email_policy.py",
+        "src/gateway/company_space_api.py"
+      ]
     }
   ],
   "note": "Per-module SBOM registration for F-line integration review; merge into the generated CycloneDX SBOM (docs/compliance/sbom-cyclonedx.json) at integration time, do not hand-edit generated inventories. First module design port; second module code-level rewrite from plain-text reading (not checked out/executed/imported), license text bundled verbatim.",
