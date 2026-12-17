@@ -179,3 +179,10 @@ def test_build_release_help_has_no_stale_nsi_version():
     script = _read(REPO / "packaging" / "build_release.py")
     assert not re.search(r"NSI 默认 VERSION \d+\.\d+\.\d+", script)
     assert "NSI 默认 VERSION 与真源一致" in script
+
+
+def test_openapi_snapshot_version_matches():
+    """openapi.yaml 快照的 info.version 必须与真源一致（brand_guard 同口径）。"""
+    text = _read(REPO / "openapi.yaml")
+    matches = re.findall(r"^  version: (\S+)$", text, flags=re.MULTILINE)
+    assert matches == [APP_VERSION], matches
