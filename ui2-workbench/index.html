@@ -452,7 +452,7 @@ body.doc-hidden .stage-emp .face{animation-play-state:paused}
 .ph-emp-head{display:flex;align-items:center;padding:var(--sp-2) var(--sp-4)}.ph-emp-head h2{flex:1;font-size:var(--fs-17)}
 /* 左栏干净化:建空间/+Bot/搜索图标并排,搜索点开展开,底部账号区 */
 .company-bar{padding:var(--sp-3) var(--sp-3) var(--sp-2);gap:6px}.company-bar select{min-width:72px;flex:1 1 72px;height:36px;padding:0 10px;font-size:12px;border-radius:var(--rd-pill)}.company-bar .chip{height:36px;padding:0 10px;font-size:12px;line-height:1;flex:none;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;border-radius:var(--rd-pill)}.bar-search{width:36px;height:36px;border:1px solid var(--line);border-radius:var(--rd-pill);display:grid;place-items:center;color:var(--ink2);flex:none;background:var(--panel);padding:0}.bar-search svg{width:17px;height:17px}.bar-search.on{background:var(--surface-selected);color:var(--amber)}
-.searchwrap{display:none}.searchwrap.on{display:block}.searchwrap .search{margin-top:var(--sp-2);margin-bottom:0}
+.searchwrap{display:block}.searchwrap.on{display:block}#deskSearchBtn,#phSearchBtn{display:none}.grp-h{display:flex;align-items:center;gap:6px;width:100%;padding:10px 14px 4px;background:none;border:0;cursor:pointer;color:var(--ink2);font-size:var(--fs-13);font-weight:600;text-align:left}.grp-h .cnt{color:var(--ink3);font-weight:400;font-size:var(--fs-12)}.grp-h .chev{margin-left:auto;color:var(--ink3);transition:transform .15s}.grp-h.closed .chev{transform:rotate(-90deg)}.roster-more{display:block;width:calc(100% - 28px);margin:8px 14px;padding:10px;border:1px solid var(--line);border-radius:var(--rd-12);background:var(--paper);color:var(--ink2);cursor:pointer;font-size:var(--fs-13)}.searchwrap .search{margin-top:var(--sp-2);margin-bottom:0}
 .side-acct{display:flex;align-items:center;gap:var(--sp-2);padding:var(--sp-3) var(--sp-4);border-top:1px solid var(--line);font-size:var(--fs-13);color:var(--ink2);flex:none}
 .ph-company{align-items:center}.ph-company{gap:6px}.ph-company select{min-width:64px;flex:1 1 64px;height:44px;padding:0 12px;border-radius:var(--rd-pill)}.ph-company .chip{height:44px;min-height:44px;padding:0 12px;line-height:1;flex:none;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;border-radius:var(--rd-pill)}.ph-company .bar-search{width:44px;height:44px;border-radius:var(--rd-pill)}.ph-searchwrap .search{margin:0 var(--sp-4)}
 .app.roster-off .searchwrap{display:none}
@@ -580,7 +580,7 @@ body.mobile #ph-detail{position:relative}
 <div class="app">
   <aside class="side" id="side">
     <div class="company-bar"><select id="companySel" aria-label="当前空间" onchange="switchCompany(this.value)"></select><button class="chip" id="newCompanyBtn" onclick="openCreateCompany()">＋ 建空间</button><button class="bar-search" id="deskSearchBtn" onclick="toggleSearch('desk')" aria-label="搜索员工" title="搜索员工"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button></div>
-    <div class="searchwrap" id="deskSearchWrap"><label class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="q" placeholder="搜索员工"></label></div>
+    <div class="searchwrap" id="deskSearchWrap"><label class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="q" placeholder="搜索名字或职责"></label></div>
     <div class="roster" id="roster"></div>
     <button class="roster-edge" onclick="toggleRoster()" aria-label="折叠或展开员工列表" title="折叠员工列表"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="m14 6-6 6 6 6"/></svg></button>
     <div class="side-acct side-brand-wrap"><button class="side-brand" id="brandBtn" onclick="pick('jarvis')" aria-label="与 JARVIS 聊天" title="与 JARVIS 聊天"><img data-egg alt="JARVIS 吉祥物"><span class="sb-tx"><b>JARVIS</b></span></button><button class="apps-btn" data-nav="skills" onclick="show('skills')" aria-label="Skills" title="Skills"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/></svg></button><button class="apps-btn" data-nav="apps" onclick="show('apps')" aria-label="连接应用" title="连接应用"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><path d="M17.5 14v7M14 17.5h7"/></svg></button><button class="apps-btn" data-nav="tools" onclick="show('tools')" aria-label="工具" title="工具"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4.2 4.2 0 0 0-5.6 5.6L3 18l3 3 6.1-6.1a4.2 4.2 0 0 0 5.6-5.6L14 13l-3-3z"/></svg></button><button class="apps-btn menu-entry" id="menuBtn" onclick="toggleMenu()" aria-label="打开菜单" aria-haspopup="true" title="菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button></div>
@@ -619,7 +619,7 @@ body.mobile #ph-detail{position:relative}
 <div class="phone" id="phone">
   <section class="ph-view on" id="ph-chat">
     <div class="ph-company"><button class="ph-set-btn" onclick="phShow('settings')" aria-label="打开设置" title="设置"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h11M19 17h1"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="12" r="2.2"/><circle cx="17" cy="17" r="2.2"/></svg></button><select id="phCompanySel" aria-label="当前空间" onchange="switchCompany(this.value)"></select><button class="bar-search" id="phSearchBtn" onclick="toggleSearch('ph')" aria-label="搜索员工"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button><button class="ph-plus" onclick="openCreate()" aria-label="创建 Bot" title="创建 Bot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button></div>
-    <div class="searchwrap ph-searchwrap" id="phSearchWrap"><label class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="phQ" placeholder="搜索员工"></label></div>
+    <div class="searchwrap ph-searchwrap" id="phSearchWrap"><label class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="phQ" placeholder="搜索名字或职责"></label></div>
     <div class="ph-list" id="phList"></div>
     <div class="side-acct side-brand-wrap ph-bottom"><button class="apps-btn" data-nav="apps" onclick="phShow('apps')" aria-label="连接应用" title="连接应用"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><path d="M17.5 14v7M14 17.5h7"/></svg><span class="ph-nav-lb">应用</span></button><button class="apps-btn" data-nav="tools" onclick="phShow('tools')" aria-label="工具" title="工具"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4.2 4.2 0 0 0-5.6 5.6L3 18l3 3 6.1-6.1a4.2 4.2 0 0 0 5.6-5.6L14 13l-3-3z"/></svg><span class="ph-nav-lb">工具</span></button><button class="apps-btn" data-nav="skills" onclick="phShow('skills')" aria-label="Skills" title="Skills"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/></svg><span class="ph-nav-lb">技能</span></button><span class="spacer"></span><button class="side-brand" id="phBrandBtn" onclick="pick('jarvis')" aria-label="与 JARVIS 聊天" title="与 JARVIS 聊天"><img data-egg alt="JARVIS 吉祥物"><span class="sb-tx"><b>JARVIS</b></span></button></div>
   </section>
@@ -974,20 +974,47 @@ function avHTML(e){if(!e)return `<span class="av"><span class="face jarvis-face"
 function lastPv(id){const c=state.chats[id]||[];return c.length?c[c.length-1].text:"还没有聊过，打个招呼吧"}
 const TEMPLATES=[["市场研究员","负责市场调研与竞品跟踪"],["软件工程师","负责 JARVIS 开发与维护"],["财务分析","负责预算和成本监控"],["销售员工","负责寻找海外买家、准备开发信"],["项目经理","负责监督其他 AI 员工的任务"]];
 function emptyHTML(){return `<div class="ph-empty"><img loading="lazy" decoding="async" src="${EGG}" alt="JARVIS"><h3>先创建 JARVIS</h3><p>第一位就是总负责人，管所有空间、向 Hughes 汇报。</p></div>`}
-function toggleSearch(which){const wrap=$(which==="ph"?"#phSearchWrap":"#deskSearchWrap"),btn=$(which==="ph"?"#phSearchBtn":"#deskSearchBtn"),inp=$(which==="ph"?"#phQ":"#q");
- const on=wrap.classList.toggle("on");btn.classList.toggle("on",on);
- if(on)inp.focus();else if(inp.value){inp.value="";const o=$(which==="ph"?"#q":"#phQ");if(o)o.value="";const h=rosterHTML();$(document.body.classList.contains("mobile")?"#phList":"#roster").innerHTML=h;mountListRig()}}
-function rosterHTML(){const q=((($("#q")&&$("#q").value)||($("#phQ")&&$("#phQ").value)||"")).trim();let h="";
- /* 左栏只列员工：JARVIS 不占行，入口在底部品牌；空白处右键/长按创建 Bot */
- const vis=visibleEmployees();
- const list=vis.filter(e=>!q||(e.name+e.role+e.dept).includes(q));
- if(list.length){let last="";for(const e of list){if(e.dept!==last){h+=`<div class="sec">${esc(e.dept)}</div>`;last=e.dept}
-  const st=statusOf(e);h+=`<button class="bot ${sel===e.id?"sel":""}" onclick="pick('${e.id}')">${avHTML(e)}
+function toggleSearch(which){const inp=$(which==="ph"?"#phQ":"#q");if(inp)inp.focus()}
+/* Hughes 2026-12-17 几十到几百个 Bot:搜索常驻即时过滤;按空间分组折叠
+   (总数>12 默认折叠,当前空间/选中所在组/搜索结果展开);JARVIS 置顶;
+   组内活跃优先、其次最近聊天;分页渲染上限防 300 行同渲卡顿;
+   部门子分组仅组内>12 人时出现。 */
+let rosterLimit=60;const rosterGrpOpen={};
+function rosterMore(){rosterLimit+=60;const h=rosterHTML();$(document.body.classList.contains("mobile")?"#phList":"#roster").innerHTML=h;mountListRig()}
+function rosterToggleGrp(k){rosterGrpOpen[k]=!rosterGrpOpen[k];const h=rosterHTML();$(document.body.classList.contains("mobile")?"#phList":"#roster").innerHTML=h;mountListRig()}
+function botRowHTML(e){const st=statusOf(e);return `<button class="bot ${sel===e.id?"sel":""}" onclick="pick('${e.id}')">${avHTML(e)}
    <span class="tx"><span class="nm"><b>${esc(e.name)}</b>${stateBadgeHTML(e)}${e.role&&e.role!==e.name?`<span>${esc(e.role)}</span>`:""}</span>
-   <span class="pv pv-st" style="display:block;color:${STATES[st].c}">${advCfgOf(e).identity.collaboration_role==="chief"?"总负责人":esc(e.dept||"直接在空间")+(advCfgOf(e).identity.collaboration_role==="lead"?" · 空间主管":"")}${stateDetailText(e)?" · "+esc(stateDetailText(e)):""}</span></span></button>`}}
-
- else if(!visibleEmployees().length&&!q)h+=emptyHTML();
- else if(q)h+=`<p style="padding:var(--sp-4);color:var(--ink3);font-size:var(--fs-13)">没有找到这位员工</p>`;
+   <span class="pv pv-st" style="display:block;color:${STATES[st].c}">${advCfgOf(e).identity.collaboration_role==="chief"?"总负责人":esc(e.dept||"直接在空间")+(advCfgOf(e).identity.collaboration_role==="lead"?" · 空间主管":"")}${stateDetailText(e)?" · "+esc(stateDetailText(e)):""}</span></span></button>`}
+function rosterHTML(){const q=((($("#q")&&$("#q").value)||($("#phQ")&&$("#phQ").value)||"")).trim().toLowerCase();let h="";
+ const vis=visibleEmployees();
+ if(!vis.length&&!q)return emptyHTML();
+ const match=e=>!q||(e.name+" "+(e.role||"")+" "+(e.dept||"")+" "+(e.desc||"")).toLowerCase().includes(q);
+ const chief=vis.find(isChiefEmp)||null;
+ const ACT={error:0,blocked:1,awaiting_approval:2,waiting_input:3,working:4,tool_running:5,planning:6,thinking:7,listening:8,completed:9,idle:10,paused:11,offline:12};
+ const recent=e=>{const c=state.chats[e.id]||[];return c.length?1:0};
+ const sortFn=(a,b)=>((ACT[statusOf(a)]??10)-(ACT[statusOf(b)]??10))||(recent(b)-recent(a))||String(a.name).localeCompare(String(b.name),"zh");
+ let rendered=0,hidden=0;
+ const emit=e=>{if(rendered>=rosterLimit){hidden++;return}rendered++;h+=botRowHTML(e)};
+ if(chief&&match(chief))emit(chief);
+ const rest=vis.filter(e=>e!==chief&&match(e));
+ if(q&&!rest.length&&!(chief&&match(chief)))return `<p style="padding:var(--sp-4);color:var(--ink3);font-size:var(--fs-13)">没有找到这位员工</p>`;
+ const groups=new Map();
+ for(const e of rest){const c=state.companies.find(x=>x.companyId===e.companyId||x.spaceId===e.spaceId);
+  const k=c?c.companyId:"__none",name=c?c.name:"未归属";
+  if(!groups.has(k))groups.set(k,{k,name,list:[]});groups.get(k).list.push(e)}
+ const cur=curCompany();
+ for(const g of groups.values()){g.list.sort(sortFn);
+  const defOpen=q||vis.length<=12||(cur&&g.k===cur.companyId)||g.list.some(e=>e.id===sel);
+  const open=g.k in rosterGrpOpen?rosterGrpOpen[g.k]:!!defOpen;
+  if(groups.size>1||vis.length>12)h+=`<button class="grp-h${open?"":" closed"}" onclick="rosterToggleGrp('${esc(g.k)}')" aria-expanded="${open}">${esc(g.name)}<span class="cnt">${g.list.length}</span><span class="chev">▾</span></button>`;
+  if(!open)continue;
+  const depts=[...new Set(g.list.map(e=>e.dept||""))];
+  let lastDept=null;
+  for(const e of g.list){
+   if(g.list.length>12&&depts.length>1&&(e.dept||"")!==lastDept){lastDept=e.dept||"";
+    if(rendered<rosterLimit)h+=`<div class="sec">${esc(lastDept||"未分部门")}</div>`}
+   emit(e)}}
+ if(hidden>0)h+=`<button class="roster-more" onclick="rosterMore()">显示更多（还有 ${hidden} 位）</button>`;
  return h}
 let _saveT=null;function saveSoon(){if(LIVE)return;clearTimeout(_saveT);_saveT=setTimeout(save,400)}
 window.addEventListener("beforeunload",()=>{if(_saveT){clearTimeout(_saveT);save()}});
@@ -1133,7 +1160,7 @@ function sendMobile(){if(noEmployeeGate()){gateToast();return}const inp=$("#phIn
 function sendKeyHit(e){const mode=(typeof uiSet!=="undefined"&&uiSet.sendKey)||"enter";return mode==="ctrl-enter"?(e.key==="Enter"&&(e.ctrlKey||e.metaKey)):(e.key==="Enter"&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey)}
 $("#input").addEventListener("keydown",e=>{if(sendKeyHit(e))send()});
 $("#phInput").addEventListener("keydown",e=>{if(sendKeyHit(e))sendMobile()});
-for(const _sid of["#q","#phQ"]){const _si=$(_sid);if(_si)_si.addEventListener("input",()=>{const o=$(_sid==="#q"?"#phQ":"#q");if(o)o.value=_si.value;const h=rosterHTML();$(document.body.classList.contains("mobile")?"#phList":"#roster").innerHTML=h;mountListRig()})}
+for(const _sid of["#q","#phQ"]){const _si=$(_sid);if(_si)_si.addEventListener("input",()=>{rosterLimit=60;const o=$(_sid==="#q"?"#phQ":"#q");if(o)o.value=_si.value;const h=rosterHTML();$(document.body.classList.contains("mobile")?"#phList":"#roster").innerHTML=h;mountListRig()})}
 
 const SET_KEY="jarvis-ui-settings-v1";let uiSet={theme:"light",accent:"amber",language:"zh-CN",spellcheck:true,sendKey:"enter",micId:"default",pointChat:true,pointCombo:"alt-space",pointVoice:false,launchAtLogin:false,tray:true,autoUpdate:true,hwAccel:true,notifyDone:true,notifyBlocked:true,notifyApproval:true,notifyBudget:true,timezone:"auto",reviewMode:"ask_risky",askRules:[],neverRules:[],localComputer:"ask",routeTraffic:false,securityKey:true,devicePolicy:"ask",defaultWorkdir:"",autoDispatch:true};
 try{const r=localStorage.getItem(SET_KEY);if(r)uiSet={...uiSet,...JSON.parse(r)}}catch(e){}
