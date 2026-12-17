@@ -107,8 +107,15 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             )
         return _principal(viewer)
 
-    def _vault_pause(payload: Dict[str, Any]) -> HTTPException:
-        """vault 未放行映射：待批 202 / 拒绝 403，payload 无明文。"""
+    def _vault_pause(payload: Dict[str, Any],
+                     write_approval_id: str = "") -> HTTPException:
+        """vault 未放行映射：待批 202 / 拒绝 403，payload 无明文。
+
+        写类两单暂停时两张单号都回：``approval_id`` /
+        ``write_approval_id`` 是写单（恢复执行凭它），
+        ``vault_approval_request_id`` 是保险库单；
+        ``approval_request_id`` 保留旧口径（保险库单号）。
+        """
         status = payload.get("status")
         detail = {
             "code": payload.get("code") or (
@@ -117,8 +124,14 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             "message": payload.get("error") or "保险库取用未放行",
             "status": status,
             "approval_request_id": payload.get("approval_request_id"),
+            "vault_approval_request_id":
+                payload.get("approval_request_id"),
             "vault_entry_id": payload.get("vault_entry_id"),
         }
+        if write_approval_id:
+            detail["approval_id"] = write_approval_id
+            detail["write_approval_id"] = write_approval_id
+            detail["write_status"] = "approved"
         return HTTPException(
             status_code=202 if status == "awaiting_approval" else 403,
             detail=detail)
@@ -423,9 +436,11 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     @router.post("/servers/{name}/call")
     async def mcp_server_call(name: str, payload: MCPExternalCallRequest,
                               viewer: Any = Depends(dependency)) -> Dict[str, Any]:
-        """调一个已发现的外部工具。写类走 S3-4 正式审批流：先建待批
-        记录（202 + approval_id），机主在审批中心批准后带 approval_id
-        回调才执行一次；confirm 字段已不再能放行写类调用。"""
+        """调一个已发现的外部工具。写类走 S3-4 正式审批流：提交建
+        待批记录（202 + approval_id），机主批准后带 approval_id 回调
+        才执行一次；confirm 字段已不再能放行写类调用。带 vault_ref
+        时提交即建保险库单、写单绑定员工+Space，两单任意顺序批准，
+        暂停响应双单号、恢复只凭写单号（vault-write-order）。"""
         owner = _require_root(viewer)
         store = _store()
         cfg = store.get_server(name)
@@ -450,18 +465,83 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         bot_id = _avatar_bot(payload.bot_id)
         kind = classify_tool(known[tool_name])
         if kind == "write":
-            # S3-4 正式审批流：写类调用先建待批记录（审批中心同一条），
-            # 机主批准后带 approval_id 回来才执行，且只执行一次。
+            # S3-4 正式审批流 + vault-write-order 两单顺序定版：
+            # 提交时先校验/建保险库单，再建（或复用）写单并绑定
+            # 员工+Space——两张单一次齐备、响应双单号，机主可任意
+            # 顺序批准；两单都批准后带写单 approval_id 回调才执行
+            # 一次。保险库引用非法/锁定/条目不存在/身份或 Space
+            # 不符在建写单前拒绝，不留孤儿写单。任一单拒绝/过期
+            # 都不执行、不消费另一单；暂停恢复只凭写单号，参数与
+            # 身份以写单已存值为准，回调体换身份拒绝。
+            from src.ai.vault_runtime import preflight_vault_execution
             from src.mcp_client import approval_flow
 
+            claimed_agent = str(payload.agent_id or "").strip()
+            if bot_id and claimed_agent and claimed_agent != bot_id:
+                raise HTTPException(status_code=422, detail={
+                    "code": "approval_identity_mismatch",
+                    "message": "agent_id 与 bot_id 不是同一位员工，"
+                               "不能把写调用与保险库取用记到两个人头上。"})
             if not payload.approval_id:
+                agent_id = claimed_agent or bot_id or owner
+                space_id = payload.space_id
+                vault_status = "not_required"
+                vault_approval_id = ""
+                vault_entry_id = None
+                from src.ai.vault_runtime import vault_runtime_enabled
+
+                if isinstance(payload.arguments, dict) \
+                        and "vault_ref" in payload.arguments \
+                        and vault_runtime_enabled():
+                    if space_id is not None:
+                        # 保险库审批绑员工实际 Space；自报不等直接
+                        # 拒绝，避免建一张永远消费不了的单反复暂停。
+                        from src.gateway.vault import agent_space_id
+
+                        actual_space = agent_space_id(agent_id)
+                        if str(space_id or "") != actual_space:
+                            raise HTTPException(status_code=403, detail={
+                                "code": "vault_space_mismatch",
+                                "message": "space_id 与该员工实际 Space "
+                                           "不一致，保险库取用拒绝；"
+                                           "请省略 space_id 或传实际值。",
+                                "status": "forbidden"})
+                    else:
+                        from src.gateway.vault import agent_space_id
+
+                        space_id = agent_space_id(agent_id)
+                    vault_pause = preflight_vault_execution(
+                        payload.arguments, agent_id=agent_id,
+                        space_id=space_id, tool_name=tool_name)
+                    if vault_pause is not None:
+                        if vault_pause.get("status") \
+                                != "awaiting_approval":
+                            _audit(
+                                "mcp.external_call_vault_paused",
+                                principal_id=owner, outcome="deny",
+                                details={
+                                    "server": name, "tool": tool_name,
+                                    "agent_id": agent_id,
+                                    "vault_entry_id": vault_pause.get(
+                                        "vault_entry_id")},
+                                correlation_id="")
+                            raise _vault_pause(vault_pause)
+                        vault_status = "awaiting_approval"
+                        vault_approval_id = str(
+                            vault_pause.get("approval_request_id") or "")
+                        vault_entry_id = vault_pause.get("vault_entry_id")
+                    else:
+                        # 已有批准在位（未消费）；执行时才一次性消费。
+                        vault_status = "approved"
                 record = approval_flow.request_write_call(
                     server=name, tool=tool_name, arguments=payload.arguments,
                     submitted_by=owner, owner_account_id=owner,
-                    bot_id=bot_id)
-                if bot_id:
+                    bot_id=bot_id, agent_id=agent_id, space_id=space_id,
+                    vault_approval_request_id=vault_approval_id)
+                if bot_id and not record.get("reused"):
                     # 建单即真等待：员工进 awaiting_approval；决定时
                     # workflow.approval.decided 按 inputs.bot_id 解除。
+                    # 复用单不重复发事件。
                     from .a2b import emit_approval_event
 
                     emit_approval_event(
@@ -470,13 +550,55 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 _audit("mcp.external_call_pending_approval", principal_id=owner,
                        outcome="pending",
                        details={"server": name, "tool": tool_name,
-                                "approval_id": record["approval_id"]},
+                                "approval_id": record["approval_id"],
+                                "agent_id": agent_id,
+                                "vault_status": vault_status,
+                                "vault_approval_request_id":
+                                    vault_approval_id,
+                                "reused": bool(record.get("reused"))},
                        correlation_id="")
+                write_status = str(record.get("status") or "pending")
+                if write_status == "approved" \
+                        and vault_status != "awaiting_approval":
+                    code = "write_tool_pending_approval"
+                    message = (
+                        f"写单 {record['approval_id']} 已批准"
+                        f"{'、保险库批准在位' if vault_status == 'approved' else ''}，"
+                        "带 approval_id 再调一次即执行。")
+                elif write_status == "approved" \
+                        and vault_status == "awaiting_approval":
+                    code = "vault_use_pending_approval"
+                    message = (
+                        f"写单 {record['approval_id']} 已批准，保险库单 "
+                        f"{vault_approval_id} 待批；批准后带 approval_id "
+                        "再调一次才执行。")
+                elif vault_status == "awaiting_approval":
+                    code = "write_tool_pending_approval"
+                    message = (
+                        f"工具「{tool_name}」是写类工具，写单 "
+                        f"{record['approval_id']} 与保险库单 "
+                        f"{vault_approval_id} 均待批（任意顺序批准）；"
+                        "两单都批准后带 approval_id 再调一次才执行。")
+                else:
+                    code = "write_tool_pending_approval"
+                    message = (
+                        f"工具「{tool_name}」是写类工具，已生成待批记录 "
+                        f"{record['approval_id']}，机主批准后带 approval_id "
+                        "再调一次才执行。")
                 raise HTTPException(status_code=202, detail={
-                    "code": "write_tool_pending_approval",
-                    "message": f"工具「{tool_name}」是写类工具，已生成待批记录 "
-                               f"{record['approval_id']}，机主批准后带 approval_id 再调一次才执行。",
-                    "approval_id": record["approval_id"]})
+                    "code": code,
+                    "message": message,
+                    "approval_id": record["approval_id"],
+                    "write_approval_id": record["approval_id"],
+                    "write_status": write_status,
+                    "vault_status": vault_status,
+                    "vault_approval_request_id":
+                        vault_approval_id or None,
+                    "approval_request_id": vault_approval_id or None,
+                    "vault_entry_id": vault_entry_id,
+                    "agent_id": agent_id,
+                    "space_id": space_id,
+                    "reused": bool(record.get("reused"))})
             status = approval_flow.write_call_status(payload.approval_id)
             if status is None:
                 raise HTTPException(status_code=404, detail={
@@ -486,25 +608,92 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 raise HTTPException(status_code=409, detail={
                     "code": "approval_mismatch",
                     "message": "该审批单批的不是这次调用（server/工具不一致），不能挪用。"})
-            if status["status"] != "approved":
+            # 身份绑定校验先于一切消费：回调换员工/Space/bot 一律
+            # 拒绝，写单与保险库批准都不消费。旧单未绑定（agent
+            # 为空、space 为 None）按旧口径用回调身份。
+            bound_agent = str(status.get("agent_id") or "")
+            bound_space = status.get("space_id")
+            stored_args = status.get("arguments") or {}
+            has_vault_ref = isinstance(stored_args, dict) \
+                and "vault_ref" in stored_args
+            if bound_agent and claimed_agent \
+                    and claimed_agent != bound_agent:
                 raise HTTPException(status_code=409, detail={
-                    "code": "write_tool_not_approved",
-                    "message": f"审批单当前状态是 {status['status']}，未获批准前不会执行。"})
+                    "code": "approval_identity_mismatch",
+                    "message": "该写单绑定的是另一位员工，不能换 "
+                               "agent_id 回调执行。",
+                    "approval_id": payload.approval_id})
+            if has_vault_ref and bound_space is not None \
+                    and payload.space_id is not None \
+                    and str(payload.space_id or "") != str(bound_space):
+                raise HTTPException(status_code=409, detail={
+                    "code": "approval_identity_mismatch",
+                    "message": "该写单绑定的 Space 与回调 space_id "
+                               "不一致，不能换 Space 执行。",
+                    "approval_id": payload.approval_id})
+            bound_bot = str(status.get("bot_id") or "")
+            if bound_bot and bot_id and bot_id != bound_bot:
+                raise HTTPException(status_code=409, detail={
+                    "code": "approval_identity_mismatch",
+                    "message": "该写单绑定的员工与回调 bot_id 不一致。",
+                    "approval_id": payload.approval_id})
+            agent_id = bound_agent or claimed_agent or bot_id or owner
+            space_id = bound_space if bound_space is not None \
+                else payload.space_id
+            if status["status"] != "approved":
+                # 拒绝/过期/待批先于保险库预检：不建新保险库单、
+                # 不消费已有保险库批准，绝不误写。
+                import time as _time
+
+                expired = status["status"] == "expired" or (
+                    status["status"] == "pending"
+                    and status.get("expires_at") is not None
+                    and float(status["expires_at"]) <= _time.time())
+                raise HTTPException(status_code=409, detail={
+                    "code": "write_tool_approval_expired" if expired
+                    else "write_tool_not_approved",
+                    "message": f"审批单当前状态是 {status['status']}"
+                               f"{'（已过决策期限）' if expired else ''}，"
+                               "未获批准前不会执行。",
+                    "approval_id": payload.approval_id,
+                    "write_status": status["status"]})
             if status["executed"]:
                 raise HTTPException(status_code=409, detail={
                     "code": "write_tool_already_executed",
-                    "message": "该审批单已执行过一次，不会重复执行。"})
+                    "message": "该审批单已执行过一次，不会重复执行。",
+                    "approval_id": payload.approval_id})
 
-            # vault-mcp：claim 前先预检保险库批准（不消费）——未批
-            # 先建 vault 审批暂停，写类 claim 不烧；批准后带同一
-            # approval_id 回调，执行时 adapter 面一次性消费注入。
-            # 预检对象是审批单已存 arguments（执行真值），非回调体。
-            from src.ai.vault_runtime import preflight_vault_execution
+            # 员工已迁 Space：绑定 Space 与实际不等即旧批准失效，
+            # 拒绝执行且不消费、不烧 claim（须在新 Space 重新提交
+            # 建新两单），不能靠写单冻结的旧 Space 绕过迁移失效。
+            from src.ai.vault_runtime import vault_runtime_enabled
 
+            if has_vault_ref and bound_space is not None \
+                    and vault_runtime_enabled():
+                from src.gateway.vault import agent_space_id
+
+                if agent_space_id(agent_id) != str(bound_space):
+                    _audit("mcp.external_call_vault_paused",
+                           principal_id=owner, outcome="deny",
+                           details={"server": name, "tool": tool_name,
+                                    "approval_id": payload.approval_id,
+                                    "agent_id": agent_id,
+                                    "reason": "vault_space_mismatch"},
+                           correlation_id="")
+                    raise HTTPException(status_code=403, detail={
+                        "code": "vault_space_mismatch",
+                        "message": "该员工已不在写单绑定的 Space，"
+                                   "旧保险库批准失效；请重新提交建新单。",
+                        "status": "forbidden",
+                        "approval_id": payload.approval_id,
+                        "write_approval_id": payload.approval_id})
+            # claim 前先预检保险库批准（不消费）——未批/已拒/已过期
+            # 建（或复用）保险库单暂停，写类 claim 不烧；批准后带
+            # 同一 approval_id 回调，执行时 adapter 面一次性消费
+            # 注入。预检对象与身份都是写单已存值，非回调体。
             vault_pause = preflight_vault_execution(
-                status.get("arguments") or {},
-                agent_id=payload.agent_id or owner,
-                space_id=payload.space_id, tool_name=tool_name)
+                stored_args, agent_id=agent_id,
+                space_id=space_id, tool_name=tool_name)
             if vault_pause is not None:
                 _audit("mcp.external_call_vault_paused",
                        principal_id=owner,
@@ -517,15 +706,15 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                                     vault_pause.get(
                                         "approval_request_id")},
                        correlation_id="")
-                raise _vault_pause(vault_pause)
+                raise _vault_pause(
+                    vault_pause, write_approval_id=payload.approval_id)
 
             def _exec(server_: str, tool_: str, arguments_: Dict[str, Any]) -> str:
                 from src.mcp_client.bridge import call_external_tool_sync
 
                 return call_external_tool_sync(
                     cfg, tool_, arguments_,
-                    agent_id=payload.agent_id or owner,
-                    space_id=payload.space_id)
+                    agent_id=agent_id, space_id=space_id)
 
             from src.adapters.mcp.mcp_adapter import MCPVaultError
 
@@ -538,11 +727,29 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                     "approved", bot_id=exec_bot)
             _tool_started(exec_bot, tool_name)
             try:
+                # MCPVaultError 在工具调用前抛出（adapter 连接后、
+                # 调用前解析保险库）：工具确定未执行，claim 释放，
+                # 预检与执行之间保险库被锁/批准被别处消费/过期也
+                # 不丢写单，暂停解除后同一 approval_id 恢复。
                 outcome = approval_flow.execute_write_call(
-                    payload.approval_id, executor=_exec, actor=owner)
+                    payload.approval_id, executor=_exec, actor=owner,
+                    pause_exceptions=(MCPVaultError,))
             except MCPVaultError as exc:
                 _tool_finished(exec_bot, tool_name, False)
-                raise _vault_pause(exc.payload) from exc
+                _audit("mcp.external_call_vault_paused",
+                       principal_id=owner,
+                       outcome="pending"
+                       if exc.payload.get("status") == "awaiting_approval"
+                       else "deny",
+                       details={"server": name, "tool": tool_name,
+                                "approval_id": payload.approval_id,
+                                "vault_approval_request_id":
+                                    exc.payload.get(
+                                        "approval_request_id")},
+                       correlation_id="")
+                raise _vault_pause(
+                    exc.payload,
+                    write_approval_id=payload.approval_id) from exc
             except Exception:
                 _tool_finished(exec_bot, tool_name, False)
                 raise

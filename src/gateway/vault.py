@@ -308,6 +308,16 @@ def _agent_space_id(agent_id: str) -> str:
         return ""
 
 
+def agent_space_id(agent_id: str) -> str:
+    """员工当前 Space 的公开只读口径（网关建单绑定校验用）。
+
+    保险库审批绑的是这个实际 Space，不是调用方自报的 Space；
+    自报与实际不等时建单方应直接拒绝，而不是建一张永远消费
+    不了的审批单反复暂停。
+    """
+    return _agent_space_id(agent_id)
+
+
 def _deny_bot_use(entry_id: str, agent_id: str, code: str,
                   entry: Optional[Dict[str, Any]] = None) -> PermissionError:
     """拒绝审计只记谁/哪条/结果，绝不记明文。"""
