@@ -861,11 +861,10 @@ async function switchCompany(companyId){if(companyId==="__new"){renderCompanyBar
   if(typeof liveApps!=="undefined"&&liveApps.loaded){liveApps.loaded=false;liveLoadApps()}}
  renderAll();if(view==="space")liveLoadSpaceData();saveSoon()}
 function openCreateCompany(){$("#modal").innerHTML=`<img class="egg" src="${EGG}" alt=""><h3>创建空间</h3>
- <p>${LIVE?"后端会为新空间落库，员工归属该空间后只在本空间内可见。":"原型模式：空间保存在本机浏览器（本地模拟），正式版由后端持久化。"}</p>
  <label>空间名称</label><input id="newCompanyName" placeholder="例如：鎏灏环球">
  <div id="companyErr"></div>
- <button class="btn-p" id="confirmCompanyBtn" onclick="confirmCreateCompany()">确认创建空间</button>
- <button class="btn-g" onclick="cancelCreateCompany()">取消</button>`;
+ <div class="modal-foot equal"><button class="btn-g" onclick="cancelCreateCompany()">取消</button>
+ <button class="btn-p" id="confirmCompanyBtn" onclick="confirmCreateCompany()">确认创建空间</button></div>`;
  $("#scrim").classList.add("on");const i=$("#newCompanyName");if(i)i.focus()}
 function cancelCreateCompany(){if(window.__returnToCreate){window.__returnToCreate=false;draftForm("创建一位 AI 员工","","确认创建","confirmCreate()",true)}else closeModal()}
 async function confirmCreateCompany(){const name=($("#newCompanyName").value||"").trim();
@@ -3764,6 +3763,9 @@ body.comp-expanded #view-chat.on{grid-template-columns:1fr 380px}
 #createErr .warn-secondary{background:var(--panel);color:var(--ink2);border:1px solid var(--line)}
 .modal-foot .btn-p{display:flex;align-items:center;justify-content:center;line-height:1.2;flex:1 1 180px;min-width:180px;width:auto;position:static;box-shadow:none;white-space:nowrap;margin-top:0;overflow:visible}
 .modal-foot .btn-g{flex:0 0 auto;width:auto;min-height:48px;padding:0 var(--sp-4);white-space:nowrap}
+.modal-foot.equal{flex-wrap:nowrap;border-top:0}
+.modal-foot.equal .btn-p,.modal-foot.equal .btn-g{flex:1 1 0;min-width:0;width:auto;min-height:48px;margin-top:0;text-align:center;box-sizing:border-box;border:1px solid transparent;padding:0 var(--sp-3)}
+.modal-foot.equal .btn-g{background:var(--paper);border-color:var(--line);color:var(--ink)}
 #draftPreviewBox:not(:empty){padding-bottom:76px} /* five-audit: 预览面板底部按钮不被 sticky 底栏遮挡 */
 body.mobile .modal{max-height:96dvh}
 body.mobile .ph-comp-in,body.mobile .comp-in{margin-bottom:64px}
