@@ -430,9 +430,20 @@
       if (hint) hint.textContent = "按 住 说 话";
     }
   }
+  function voiceSessionToken() {
+    try {
+      var raw = localStorage.getItem("jarvis.session") || sessionStorage.getItem("jarvis.session.tab") || "";
+      var s = raw ? JSON.parse(raw) : null;
+      return s && typeof s.token === "string" ? s.token : "";
+    } catch (e) { return ""; }
+  }
   setInterval(function () {
     if (!document.body || !document.body.classList.contains("jf-on")) return;
-    fetch("/v1/voice/status", { credentials: "same-origin" })
+    var voiceToken = voiceSessionToken();
+    if (!voiceToken) return;
+    fetch("/v1/voice/status", { credentials: "same-origin",
+      headers: { "X-Jarvis-Token": "Bearer " + voiceToken,
+                 "Authorization": "Bearer " + voiceToken } })
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (data) {
         if (data && data.session) applyVoiceState(data.session.state || "");

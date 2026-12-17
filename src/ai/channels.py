@@ -648,7 +648,10 @@ def verify_telegram_webhook(headers: Dict[str, Any], secret: Optional[str] = Non
             break
     if not got:
         return False
-    return hmac.compare_digest(got, expected)
+    # compare_digest 对非 ASCII str 抛 TypeError：攻击者带非 ASCII 头
+    # 时应 401 而非 500，一律按字节比。
+    return hmac.compare_digest(
+        got.encode("utf-8"), str(expected).encode("utf-8"))
 
 
 def verify_twilio_signature(
@@ -660,14 +663,16 @@ def verify_twilio_signature(
     没配 Auth Token 时拒绝一切推送，不猜。
     """
     token = auth_token if auth_token is not None else _env("JARVIS_TWILIO_AUTH_TOKEN")
-    if not token or not signature:
+    if not token or not signature or not isinstance(params, dict):
         return False
     data = str(url or "")
-    for key in sorted(params.keys()):
+    for key in sorted(params.keys(), key=str):
         data += str(key) + str(params[key])
-    digest = hmac.new(token.encode("utf-8"), data.encode("utf-8"), hashlib.sha1).digest()
+    digest = hmac.new(
+        str(token).encode("utf-8"), data.encode("utf-8"), hashlib.sha1).digest()
     expected = base64.b64encode(digest).decode("utf-8")
-    return hmac.compare_digest(str(signature), expected)
+    return hmac.compare_digest(
+        str(signature).encode("utf-8"), expected.encode("utf-8"))
 
 
 def fetch_telegram_updates(

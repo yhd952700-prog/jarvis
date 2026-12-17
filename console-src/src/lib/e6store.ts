@@ -4,7 +4,15 @@ const PREFIX = "jarvis.e6.v1:";
 function read<T>(key: string, fallback: T): T {
   try {
     const raw = localStorage.getItem(PREFIX + key);
-    return raw == null ? fallback : (JSON.parse(raw) as T);
+    if (raw == null) return fallback;
+    const parsed: unknown = JSON.parse(raw);
+    /* 形状守卫：损坏/旧版 localStorage 可能是任意 JSON（数字/字符串/
+       数组/对象互串），类型与 fallback 不一致即回退，防 .map/.split
+       等调用方崩溃（fullaccept 损坏状态验收）。 */
+    if (Array.isArray(fallback) !== Array.isArray(parsed)) return fallback;
+    if (typeof parsed !== typeof fallback) return fallback;
+    if (fallback !== null && typeof fallback === "object" && parsed === null) return fallback;
+    return parsed as T;
   } catch { return fallback; }
 }
 function write(key: string, value: unknown) {

@@ -83,6 +83,14 @@ def _employee_item(bot: Dict[str, Any]) -> Dict[str, Any]:
     snap = engine.snapshot(str(bot["id"]))
     seq = snap.last_seq if snap.last_seq >= 0 else 0
     avatar_id = str(bot.get("avatar_id") or "")
+    # chief 员工合法持有本体头像 jarvis-family-00（创建表单 _isChief
+    # 写死、后端落库接受）；员工素材校验拒绝 00 可选，但呈现层绝不能
+    # 因此抛错拖垮整份 snapshot/stream（fullaccept 实测全员 400）。
+    # 与 _jarvis_item 同口径：00 的 asset_url 为 None。
+    try:
+        asset_url = avatar_asset_url(avatar_id)
+    except ValueError:
+        asset_url = None
     # 诚实态：本进程从未收到该员工真实 Runtime 事件时不冒充待命，
     # 呈现 offline + detail.source=no_runtime_event_yet（与前端
     # mapBot 口径一致；paused 由前端 bot.paused 覆盖）。引擎 idle
@@ -99,7 +107,7 @@ def _employee_item(bot: Dict[str, Any]) -> Dict[str, Any]:
         "name": str(bot.get("name") or ""),
         "avatar_id": avatar_id,
         "avatar_url": str(bot.get("avatar_url") or ""),
-        "avatar_asset_url": avatar_asset_url(avatar_id),
+        "avatar_asset_url": asset_url,
         "state": state.value,
         "label_zh": STATE_LABELS_ZH[state],
         "label": STATE_LABELS_ZH[state],

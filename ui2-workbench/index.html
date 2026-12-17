@@ -816,7 +816,7 @@ const $=s=>document.querySelector(s);
    防配额已满时每次 save 都弹）。 */
 const _lsCorruptMsgs=[];let _lsCorruptTimer=null;const _lsSaveFailAt={};const _lsCorruptSeen={};
 function lsNoteCorrupt(key,backupKey){_lsCorruptMsgs.push("本机数据「"+key+"」已损坏，"+(backupKey?"原文已备份为 "+backupKey+"，":"原文备份也失败（存储已满），")+"已回落默认数据");clearTimeout(_lsCorruptTimer);_lsCorruptTimer=setTimeout(()=>{try{toast(_lsCorruptMsgs.join("；"))}catch(e){}},1200)}
-function lsLoadJSON(key,valid){let raw=null;try{raw=localStorage.getItem(key)}catch(e){return null}if(!raw)return null;let p;try{p=JSON.parse(raw)}catch(e){p=undefined}let _ok=true;try{_ok=!valid||valid(p)}catch(e){_ok=false}if(p===undefined||!_ok){let h=5381;for(let i=0;i<raw.length;i++)h=((h<<5)+h+raw.charCodeAt(i))|0;const sig=raw.length+":"+h;if(_lsCorruptSeen[key]!==sig){_lsCorruptSeen[key]=sig;let backupKey=key+".corrupt-"+Date.now();try{localStorage.setItem(backupKey,raw)}catch(e){backupKey=null}lsNoteCorrupt(key,backupKey)}return null}return p}
+function lsLoadJSON(key,valid){let raw=null;try{raw=localStorage.getItem(key)}catch(e){return null}if(!raw)return null;let p;try{p=JSON.parse(raw)}catch(e){p=undefined}let _ok=true;try{_ok=!valid||valid(p)}catch(e){_ok=false}if(p===undefined||!_ok){let h=5381;for(let i=0;i<raw.length;i++)h=((h<<5)+h+raw.charCodeAt(i))|0;const sig=raw.length+":"+h;if(_lsCorruptSeen[key]!==sig){_lsCorruptSeen[key]=sig;let backupKey=key+".corrupt-"+Date.now();try{/* 损坏备份先脱敏：旧数据可能含明文凭证，绝不原样长期留存；同键旧备份只留最新一份防配额膨胀 */const safe=raw.replace(/"(api_key|apiKey|access_token|refresh_token|token|secret|password|authorization)"(\s*:\s*)"(?:[^"\\]|\\.)*"/gi,'"$1"$2"***"');for(let i=localStorage.length-1;i>=0;i--){const k=localStorage.key(i);if(k&&k.startsWith(key+".corrupt-"))localStorage.removeItem(k)}localStorage.setItem(backupKey,safe)}catch(e){backupKey=null}lsNoteCorrupt(key,backupKey)}return null}return p}
 function lsSaveJSON(key,value,label){try{localStorage.setItem(key,JSON.stringify(value));return true}catch(e){const now=Date.now();if(now-(_lsSaveFailAt[key]||0)>30000){_lsSaveFailAt[key]=now;try{toast("本机保存失败（"+(label||key)+"）：浏览器存储不可用或已满，刷新后可能丢失本次修改")}catch(_){}}return false}}
 function lsSaveRaw(key,value,label){try{localStorage.setItem(key,String(value));return true}catch(e){const now=Date.now();if(now-(_lsSaveFailAt[key]||0)>30000){_lsSaveFailAt[key]=now;try{toast("本机保存失败（"+(label||key)+"）：浏览器存储不可用或已满，刷新后可能丢失本次修改")}catch(_){}}return false}}
 /* storage 形状清洗（Hughes 手机设置空白 P1）：顶层形状对不等于元素对——
@@ -2855,11 +2855,15 @@ new MutationObserver(()=>{
  queueMicrotask(()=>{_cpickQueued=false;cpickEnhanceAll()});
 }).observe(document.body,{childList:true,subtree:true});
 {try{const p=lsLoadJSON(MH_KEY,Array.isArray);if(p)providers=p}catch(e){providers=[]}}
-providers=providers.filter(p=>_isObj(p)&&typeof p.provider_id==="string"&&p.provider_id).map(p=>{const q={...p};delete q.api_key;delete q.apiKey;delete q.key; /* defense: never keep credential values */
+function _stripProviderSecrets(p){const q={...p};for(const k of["api_key","apiKey","key","token","access_token","refresh_token","secret","password","authorization","Authorization"])delete q[k];return q}
+{let _hadSecret=false;providers=providers.filter(p=>_isObj(p)&&typeof p.provider_id==="string"&&p.provider_id).map(p=>{if(["api_key","apiKey","key","token","access_token","refresh_token","secret","password","authorization","Authorization"].some(k=>k in p))_hadSecret=true;const q=_stripProviderSecrets(p); /* defense: never keep credential values */
  q.credential={present:!!(p.credential&&p.credential.present),updated_at:(p.credential&&p.credential.updated_at)||null};
  if(!CONN_STATES[q.connection_state]||q.connection_state==="testing"||q.connection_state==="connected")q.connection_state="not_connected"; /* prototype never claims connected */
  return q});
-function saveProviders(){lsSaveJSON(MH_KEY,providers,"供应商列表")}
+ /* 旧版若把明文 Key 写进了 localStorage，加载剥离后立即回写清洗版，
+    不让明文继续躺在磁盘上等下一次保存。 */
+ if(_hadSecret)lsSaveJSON(MH_KEY,providers,"供应商列表")}
+function saveProviders(){providers=providers.map(_stripProviderSecrets);lsSaveJSON(MH_KEY,providers,"供应商列表")}
 const SUB_ICO={ChatGPT:["G","#10a37f"],Claude:["C","#d97757"],Gemini:["✦","#4285f4"],Grok:["𝕏","#111"],Copilot:["◐","#7b5ea7"],"通义千问 Qwen":["千","#6c3ce9"],Kimi:["K","#111"],智谱:["智","#3859ff"]};
 function subIco(name){const k=Object.keys(SUB_ICO).find(x=>String(name).includes(x));const v=k?SUB_ICO[k]:[String(name).trim().charAt(0).toUpperCase()||"·","#8a7a5f"];return `<span class="sub-ico" style="background:${v[1]}" aria-hidden="true">${v[0]}</span>`}
 function mhPanelHTML(px){if(LIVE)return liveMHPanelHTML(px);
