@@ -10,9 +10,11 @@ from .cross_process_lock import DesktopCrossProcessLock
 from .models import (ActionResult, BlockedError, DesktopPausedError,
                      LockBusyError, VerificationFailedError)
 from .fake_backend import FakeBrowserBackend, FakeDesktopBackend
+from .playwright_backend import PlaywrightBrowserBackend, PlaywrightBrowserError
 from .service import DesktopSessionService
 
 __all__ = ["DesktopController", "DesktopCrossProcessLock", "DesktopSessionService",
            "ActionResult", "BlockedError", "DesktopPausedError",
            "LockBusyError", "VerificationFailedError",
-           "FakeBrowserBackend", "FakeDesktopBackend"]
+           "FakeBrowserBackend", "FakeDesktopBackend",
+           "PlaywrightBrowserBackend", "PlaywrightBrowserError"]

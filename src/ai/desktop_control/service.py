@@ -86,10 +86,14 @@ def _default_backends():
     import sys
 
     if sys.platform == "win32":
-        from .cdp_client import CDPBrowserBackend  # noqa: F401  (seam kept explicit)
+        from .playwright_backend import PlaywrightBrowserBackend
         from .windows_backend import WindowsDesktopBackend
 
-        return WindowsDesktopBackend(), FakeBrowserBackend()
+        # Real browser via Playwright (replace-audit B #11); lazy launch,
+        # so constructing the session still opens nothing. Previously this
+        # returned FakeBrowserBackend while importing the hand-rolled CDP
+        # client unused -- a fake silently standing in for a real browser.
+        return WindowsDesktopBackend(), PlaywrightBrowserBackend(headless=False)
     return FakeDesktopBackend(), FakeBrowserBackend()
 
 

@@ -23,7 +23,7 @@ class FakeDesktopBackend:
     def key_text(self, text): self.typed += text; self.log.append({"op":"key_text","text":text})
 
 class FakeBrowserBackend:
-    """In-memory page model; also usable as the fake CDP peer's state holder."""
+    """In-memory page model for Linux CI; shadow counterpart of the Playwright backend."""
     def __init__(self, pages=None):
         self.pages = pages or {}
         self.url = "about:blank"; self.title = ""; self.text = ""
