@@ -101,7 +101,7 @@ def browser_audit(apps, tiers):
             # 分类按钮动态计数
             cats = page.evaluate("""[...document.querySelectorAll('#view-apps .app-cat,#ph-apps .app-cat')]
                 .filter(e=>e.offsetParent).map(e=>e.textContent.trim())""")
-            exp_cats = ["全部 · %d" % len(apps)] + [f"{c} · {n}" for c, n in
+            exp_cats = ["全部%d" % len(apps)] + [f"{c}{n}" for c, n in
                         collections.Counter(a[2] for a in apps).items()]
             if cats != exp_cats: errors.append(f"{vp_name} 分类计数不符 {cats} != {exp_cats}")
             for a in apps:  # 逐个：搜索定位 -> 点击按钮 -> toast 内容须与该应用匹配
@@ -112,13 +112,25 @@ def browser_audit(apps, tiers):
                     '.app-card[data-app-id="{a[0]}"]');return c&&c.offsetParent?c.innerText:null}})()""")
                 ok = bool(card) and a[1] in card and a[3] in card and tier_label[tiers[a[0]]] in card
                 if not ok: errors.append(f"{vp_name} 卡片不符 {a[0]}: {card}")
-                page.evaluate(f"""(()=>{{const b=document.querySelector(
-                    '.app-card[data-app-id="{a[0]}"] button'); if(b)b.click()}})()""")
-                page.wait_for_timeout(30)
-                toast = page.evaluate("""(()=>{const t=document.querySelector('#toast,.toast');
-                    return t?t.textContent:''})()""")
-                if a[1] not in toast:
-                    errors.append(f"{vp_name} 点击 toast 未匹配应用 {a[0]}: {toast!r}")
+                page.evaluate(f"""(()=>{{const c=document.querySelector(
+                    '.app-card[data-app-id="{a[0]}"]'); if(c)c.click()}})()""")
+                page.wait_for_timeout(60)
+                detail = page.evaluate("""(()=>{const d=document.querySelector('.detail-head');
+                    const tabs=[...document.querySelectorAll('[data-detail-tab]')].map(e=>e.textContent.trim());
+                    const body=document.querySelector('.detail-body');
+                    return {head:d?d.innerText:null,tabs,body:body?body.innerText:null}})()""")
+                if not detail["head"] or a[1] not in detail["head"] or a[3] not in detail["head"] \
+                        or tier_label[tiers[a[0]]] not in detail["head"]:
+                    errors.append(f"{vp_name} 详情不符 {a[0]}: {detail['head']}")
+                if detail["tabs"] != ["概览", "功能工具", "权限账号", "调用活动"]:
+                    errors.append(f"{vp_name} 详情四标签不符 {a[0]}: {detail['tabs']}")
+                for tab in ("tools", "perm", "activity", "overview"):
+                    page.evaluate(f"setAppDetailTab('{tab}')"); page.wait_for_timeout(20)
+                    body = page.evaluate("document.querySelector('.detail-body')?.innerText||''")
+                    if not body.strip():
+                        errors.append(f"{vp_name} 详情标签空 {a[0]} {tab}")
+                page.evaluate("closeAppDetail()"); page.wait_for_timeout(20)
+                toast = detail["head"] or ""
                 results.append({"vp": vp_name, "id": a[0], "tier": tiers[a[0]], "card_ok": ok, "toast": toast})
             # Skills 8 / Tools 6 逐个点击
             for view, expect in (("skills", 8), ("tools", 6)):
@@ -131,10 +143,12 @@ def browser_audit(apps, tiers):
                     page.evaluate(f"""(()=>{{const cs=[...document.querySelectorAll('.app-card')]
                         .filter(e=>e.offsetParent); cs[{i}].click()}})()""")
                     page.wait_for_timeout(30)
-                    toast = page.evaluate("""(()=>{const t=document.querySelector('#toast,.toast');
-                        return t?t.textContent:''})()""")
+                    toast = page.evaluate("""(()=>{const d=document.querySelector('.detail-head');
+                        return d?d.innerText:''})()""")
                     if names[i] not in toast:
-                        errors.append(f"{vp_name} {view} 点击 toast 未匹配 {names[i]}: {toast!r}")
+                        errors.append(f"{vp_name} {view} 详情未匹配 {names[i]}: {toast!r}")
+                    page.evaluate(f"{'closeSkillDetail()' if view=='skills' else 'closeToolDetail()'}")
+                    page.wait_for_timeout(30)
                     results.append({"vp": vp_name, "id": f"{view}:{names[i]}", "toast": toast})
             page.close()
         browser.close()
@@ -178,15 +192,22 @@ def live_status_audit():
                     r.continue_()
             page.route("**/*", route)
             page.goto(base + "&audit=" + mode, wait_until="load"); page.wait_for_timeout(1200)
-            page.evaluate("show('apps')"); page.wait_for_timeout(800)
+            page.evaluate("show('apps')")
+            try:
+                page.wait_for_function("liveApps.loaded", timeout=15000)
+            except Exception:
+                errors.append(f"live {mode} 连接状态未加载完成")
+            page.wait_for_timeout(300)
             for aid in ("drive", "gmail", "notion", "figma"):
+                # 已连接/需要处理的应用在各自区，按 appState 切区后精确选卡
                 seen[f"{mode}:{aid}"] = page.evaluate(
-                    f"""(()=>{{appQ='{aid}';renderApps();const c=document.querySelector(
+                    f"""(()=>{{const a=APPS.find(x=>x[0]==='{aid}');appZone=appState(a).zone;
+                    appQ='{aid}';appDetail=null;renderApps();const c=document.querySelector(
                     '.app-card[data-app-id="{aid}"]');return c?c.innerText:null}})()""")
             ctx.close()
         browser.close()
     srv.shutdown()
-    expect = {"ok:drive": "已连接", "ok:gmail": "需要处理", "ok:notion": "未连接",
+    expect = {"ok:drive": "已连接", "ok:gmail": "凭证失效", "ok:notion": "未连接",
               "ok:figma": "未接入", "error:drive": "状态读取失败", "error:figma": "状态读取失败"}
     for k, v in expect.items():
         if not seen.get(k) or v not in seen[k]:

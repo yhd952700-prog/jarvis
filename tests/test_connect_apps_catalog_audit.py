@@ -27,7 +27,7 @@ def test_categories_dynamic_and_honest_labels():
     html = (ROOT / "ui2-workbench/index.html").read_text(encoding="utf-8")
     assert "const APP_CATS=[" not in html          # 分类不写死
     assert "function appCats()" in html            # 由 APPS 数据生成
-    assert "appCatCount(c)" in html                # 分类计数动态
+    assert "appCatCounts" in html                  # 分类计数动态
     assert '"未接入"' in html and "状态读取失败" in html and "需要处理" in html
     assert '"drive":"google-drive"' in html        # 别名对齐后端 service_id
 
