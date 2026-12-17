@@ -79,6 +79,10 @@ beartype==0.23.1
     # via
     #   -c requirements.txt
     #   py-key-value-aio
+bracex==3.3
+    # via
+    #   -c requirements.txt
+    #   wcmatch
 bottle==0.13.4
     # via
     #   -c requirements.txt
@@ -626,6 +630,10 @@ pycparser==3.12 ; implementation_name != 'PyPy' and (platform_python_implementat
     # via
     #   -c requirements.txt
     #   cffi
+pycasbin==2.8.0
+    # via
+    #   -c requirements.txt
+    #   jarvis-ai-os (pyproject.toml)
 pycron==3.3.0
     # via
     #   -c requirements.txt
@@ -868,6 +876,10 @@ sherpa-onnx-core==2.0.1
     # via
     #   -c requirements.txt
     #   sherpa-onnx
+simpleeval==1.0.8
+    # via
+    #   -c requirements.txt
+    #   pycasbin
 six==1.17.0
     # via
     #   -c requirements.txt
@@ -1005,6 +1017,10 @@ watchfiles==1.3.0
     # via
     #   -c requirements.txt
     #   fastmcp-slim
+wcmatch==13.0.1
+    # via
+    #   -c requirements.txt
+    #   pycasbin
 websockets==17.4
     # via
     #   -c requirements.txt
