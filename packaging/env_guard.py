@@ -62,8 +62,9 @@ def _normalise(value: str) -> Optional[Path]:
     # https://host/a/b 变成相对当前目录的怪路径，再被判成「指向源码仓库」。
     if "://" in text:
         return None
-    # 非路径值（例如完整性密钥）没有盘符/分隔符，不参与目录判断。
-    if not (len(text) > 2 and text[1] == ":" or text.startswith("\\\\") or "/" in text or "\\" in text):
+    # 只判绝对路径：相对值（如时区 America/Tijuana）不是文件系统指向，
+    # 按相对路径 resolve 会误报成「指向源码仓库」。
+    if not (len(text) > 2 and text[1] == ":" and text[2] in "\\/" or text.startswith("\\\\") or text.startswith("/")):
         return None
     try:
         return Path(text)
@@ -177,6 +178,12 @@ def format_findings(findings: List[Dict[str, str]]) -> str:
 
 
 def main(argv: Optional[List[str]] = None) -> int:
+    # Windows 管道下 stdout 默认 cp1252，中文 print 会 UnicodeEncodeError。
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[union-attr]
+        except (AttributeError, ValueError):
+            pass
     parser = argparse.ArgumentParser(description="构建/冒烟前置环境闸")
     parser.add_argument("--repo", default=str(Path(__file__).resolve().parent.parent))
     parser.add_argument("--json", action="store_true")
