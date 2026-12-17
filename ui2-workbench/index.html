@@ -4859,7 +4859,16 @@ summary:active{background:var(--surface-selected);border-radius:var(--rd-8)}
 button:focus-visible,summary:focus-visible,.tap-card:focus-visible,.comp .screen:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--focus-ring,var(--amber));outline-offset:2px}
 .bot:focus-visible,.ph-set-entry:focus-visible,.nav button:focus-visible{outline-offset:-2px}
 @media(prefers-reduced-motion:reduce){button:not(:disabled):active,summary:active,.tap-card:active,.comp .screen:active{transform:none}}
+/* Hughes 2026-12-17 space must be readable: expanded rail, space name never squeezed out */
+.company-bar .cpick{flex:1.6 1 96px;min-width:96px}
+.app:not(.roster-off) .company-bar .cpick-btn .cpick-name{display:block!important;visibility:visible!important;opacity:1!important}
+.bar-inline-search{flex:1 1 64px;min-width:64px}
 </style>
+<script>
+/* Default expanded roster; versioned reset clears any persisted collapsed state once. */
+(function(){try{var K="jarvis-roster-state-v2";if(localStorage.getItem(K)!=="expanded-default"){localStorage.setItem(K,"expanded-default");localStorage.removeItem("jarvis-roster-off");localStorage.removeItem("jarvis-roster-collapsed");}}catch(e){}
+ var a=document.querySelector(".app");if(a)a.classList.remove("roster-off");})();
+</script>
 <script>
 /* accept2 tap-card 激活:应用卡点空白处=点卡内主钮(内钮/下拉/输入各自处理,不劫持);
    技能/工具卡点开 data-toast 真实说明;键盘 Enter/空格同效。 */
