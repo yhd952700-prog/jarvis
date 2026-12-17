@@ -348,8 +348,8 @@ def test_http_markdown_format_rejected_and_reject_trace(env, client):
     assert rejected.json()["metadata"]["status"] == "rejected"
     queue = client.get("/v1/skills/learn/drafts", headers=_headers())
     assert queue.status_code == 200
-    assert any(
-        row["id"] == draft["id"]
-        and row["metadata"]["status"] == "rejected"
-        for row in queue.json()["drafts"]
-    )
+    rows = [row for row in queue.json()["drafts"] if row["id"] == draft["id"]]
+    assert rows and rows[0]["metadata"]["status"] == "rejected"
+    # 审核预览：队列带草稿内容（批准前看得见在批什么），未截断明示
+    assert "先汇总本周产出" in rows[0]["content_preview"]
+    assert rows[0]["content_truncated"] is False
