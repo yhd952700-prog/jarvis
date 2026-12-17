@@ -3,7 +3,7 @@
 - 日期：2026-12-16；基线 integration/jarvis-2.0 `012ab4e3`（含 pages35b 合并 34477cdf、mascot13、cross-device2）；分支 `feature/pages35c`（worktree `~/workspace/recovery/YHD-pages35c`，未合并）；pages35d 收尾轮基线 `b0286582`、分支 `feature/pages35d`（worktree `~/workspace/recovery/YHD-pages35d`，未合并）。
 - 依据：MASTER-INDEX、V1-TO-V2-MIGRATION-MATRIX、programme/04-原有页面逐页核销（35 routes / 39 page files）。
 - 2.0 新家实盘：`ui2-workbench/index.html` 9 views（chat/org/space/usage/settings/skills/tools/apps/models，桌面+手机双渲染）+ `adapter.js` 单接缝（页面零后端路径）。旧 35 页仍在 `console-src/`，本轮未删任何旧入口代码、未删任何 API（196 候选 API 只观察）。
-- 状态口径：**已有**=核心操作在 2.0 可用（残余操作列「待补」）；**待接**=无入口或仅本地/部分数据，核心操作未通；**入口已移除保留后端**=零账号定版冲突，2.0 不设入口，后端/API/数据保留待 Hughes 裁定。
+- 状态口径：**已有**=核心操作在 2.0 可用（残余操作列「待补」）；**待接**=无入口或仅本地/部分数据，核心操作未通；**已退役**=零账号定版冲突，2.0 不设入口，后端/API/数据保留待 Hughes 裁定。
 
 ## 计数对账（35 路由）
 
@@ -11,8 +11,8 @@
 |---|---|---|
 | 已有（核心已迁） | 32 | workbench, approvals, routines*, usage, verification*, inbox*, settings, governance*, Butler, Computers, ModelManager, MyEmployees, Notifications*, Office, Reminders*, TasksAudit, CapabilityCenter**, Memory**, Knowledge**, Files**, About**, SystemDiagnostics**, connections***, ops***, Allowlist***, Backup***, SharedThreads***, Support***, MyData***, Operations***, Overview***, SelfModReview***（*pages35，**pages35b，***pages35c 补接） |
 | 待接 | 0 | （35 路由中无待接；残余操作见逐页「待补」列） |
-| 入口已移除保留后端 | 3 | Members, MembersPermissions, MyAccountSecurity |
-| 合计 | 35 | 32+0+3=35，与 registry.ts 实测 35 条、pages/*.tsx 39 文件（35 路由文件+4 非路由）对账一致 |
+| 已退役（2026-12-17） | 3 | Members, MembersPermissions, MyAccountSecurity（前端页+专属后端已删） |
+| 合计 | 35 | 32+0+3=35（历史口径）；退役后 registry.ts 实测 32 条、pages/*.tsx 36 文件 |
 
 ## 逐页核销（35 路由）
 
@@ -36,13 +36,13 @@
 | 16 | Files 文件 | 设置小卡（根目录真列表）+adapter | 已有** | pages35b listFiles/searchFiles/searchAllFiles 接 /v1/files*；上传已有 | 目录浏览/面包屑 UI、搜索结果 UI、重命名/删除确认 UI |
 | 17 | Computers 电脑 | chat 右栏电脑面板 | 已有 | desktop-control sessions/screen/browser navigate/close/status | 按键/键入/鼠标 actions UI、sessions/{id}/audit、lan-access/devices、未接入占位删除或标注 |
 | 18 | Knowledge 知识中心 | 设置小卡（状态+文档真列表）+adapter | 已有** | pages35b status/documents/search/delete/enterprise status/documents/expiring 接 /v1/knowledge* | 上传/异步任务 UI、检索结果 UI、reindex、分类管理 UI |
-| 19 | Members 成员 | 无入口（零账号定版） | 入口已移除保留后端 | 2.0 无账号/注册/登录墙；员工走 workbench bots | 后端 /v1/accounts、roles 保留；是否保留团队成员管理待 Hughes 裁定，不原样搬入 |
-| 20 | MembersPermissions 成员与权限 | 员工级权限中心（替代面） | 入口已移除保留后端 | per-employee permission-profile/grant-all/revoke-all 已有 | 旧 accounts/{principal}/permissions 保留；账号成员权限页不设入口，待裁定 |
+| 19 | Members 成员 | 无入口（零账号定版） | 已退役 | 2.0 无账号/注册/登录墙；员工走 workbench bots | 专属后端已删（GET /v1/accounts、/roles）；共用身份底座保留 |
+| 20 | MembersPermissions 成员与权限 | 员工级权限中心（替代面） | 已退役 | per-employee permission-profile/grant-all/revoke-all 已有 | 专属后端已删（PATCH accounts/{principal}/permissions）；owner 权限面保留 |
 | 21 | SharedThreads 共享话题 | 设置小卡（话题真列表）+adapter 全套 | 已有*** | pages35c list/detail/create/message/handoff 接 /v1/threads/shared*、/v1/threads/{id}/* | 话题详情/发言/交接 UI |
 | 22 | Support 反馈与支持 | 设置小卡（工单真列表）+adapter 全套 | 已有*** | pages35c feedback/tickets create/list/detail/status/close 接 /v1/support* | 反馈表单 UI；与 E6 本机反馈合并口径 |
 | 23 | Memory 记忆 | 设置小卡（条目真列表）+adapter 全套 | 已有** | pages35b entries/search/layers/decisions/export/delete 接 /v1/memory* | 搜索/遗忘确认 UI、导出下载 UI、bots/{id}/memory 列表 UI |
 | 24 | ModelManager 模型管理 | models view（Model Hub） | 已有 | providers CRUD/key/test/discover、models、global-default、员工 binding/resolve、订阅 OAuth | 旧 models/presets/local/auto-pick 试算口径与 Model Hub 对齐核销 |
-| 25 | MyAccountSecurity 我的账号与安全 | 无入口（零账号定版） | 入口已移除保留后端 | 无密码/TOTP/退出登录面 | 后端 accounts password/totp、auth logout 保留；离席锁/Vault 另行裁定 |
+| 25 | MyAccountSecurity 我的账号与安全 | 无入口（零账号定版） | 已退役 | 无密码/TOTP/退出登录面 | 专属后端已删（password、totp 管理端点）；auth/me、logout、totp 登录校验共用保留 |
 | 26 | MyData 我的数据 | 设置小卡（用量规则真查看）+adapter | 已有*** | pages35c a3m/me/export、usage-policy、chat/export、delete-my-data 预览(dry_run)+确认两段接既有路由；本机删除/导出保留 | accounts/export/all ZIP 下载面、删除两段确认 UI（高危） |
 | 27 | MyEmployees 我的员工 | 左联系人栏+org（消页合并） | 已有 | 一句话创建/归档/恢复/删除、吉祥物家族头像 | employees/capabilities 能力倾倒口径核销 |
 | 28 | Notifications 通知中心 | 设置小卡+adapter（与 inbox 合并） | 已有* | 本轮 list/ack/ack-all/delete 接 /v1/a2a/notifications*；通知偏好本机开关已有 | 通知列表 UI、免打扰/声音/浏览器通知、导出记录 |
@@ -61,7 +61,7 @@
 | E6Settings.tsx | settings 通用第四小卡「设置聚合」+ 通用/Bot tab | 已有****（本机口径） | 通知级别/免打扰/声音/日期格式/字体/快捷键/反馈本机记录无后端契约（旧页即 localStorage），明示仅本机不编造同步；版本走 aboutInfo 真查看，反馈提交走已接 submitFeedback 后端工单；账号段属零账号3页定版不设入口 |
 | VaultSection.tsx | settings 通用第四小卡（后端保险库只读）+ 保险库 tab 本机条目 | 已有**** | pages35d adapter 11 导出接 /v1/vault status/lock/unlock/generate-password/strength/export(掩码)/entries CRUD（owner 门、锁定 423）；小卡只显锁定态+掩码标签，完整凭据不在小卡取回，锁/解锁/增删/生成不在小卡触发；条目表单 UI 待补 |
 | TimezoneForm.tsx | settings 通用第四小卡（后端真查看）+ Bot tab 时区选择（本机） | 已有**** | pages35d accountSettings/updateAccountSettings/saveTimezone 接 GET/PUT /v1/a2a/settings（时区/语言/摘要/成本路由，乐观锁 409 透传）；小卡真查看，本机选择尚未自动同步后端（明示），自动同步接线待补 |
-| TasksAudit.tsx（孤儿） | 活动日志/审计段 | 入口已移除保留后端 | audit/export、audit/verify 补入口；孤儿文件删除须批准，本轮不删 |
+| TasksAudit.tsx（孤儿） | 活动日志/审计段 | 已退役 | audit/export、audit/verify 补入口；孤儿文件删除须批准，本轮不删 |
 
 ## 全局组件（9）
 
@@ -75,7 +75,7 @@
 | HealthBar | 已有**** | pages35d healthBar 接 system/health 七字段（-1 哨兵映射 null 绝不当真值）+ 设置小卡手动查看；常驻 30 秒轮询健康条待补 |
 | UsageFigure | 已有 | usage summary 数字 |
 | DesktopDownloadLink | 已有**** | pages35d desktopDownloadLink 外链常量（无后端契约，与旧组件写死地址一致）+ 设置小卡下载行；桌面壳/手机端 CSS 隐藏分流待补 |
-| IdleLock（孤儿） | 入口已移除保留后端 | 零账号口径下去留待裁定；auth idle-lock 后端保留 |
+| IdleLock（孤儿） | 已退役 | 零账号口径下去留待裁定；auth idle-lock 后端保留 |
 
 ## 本轮补接证据
 
@@ -88,27 +88,27 @@
 
 - adapter 新增 33 个导出（能力 11 / 记忆 6 / 知识 7 / 文件 3 / 关于 2 / 系统状态 4），全部走既有后端路由，零后端改动、零 API 删除、旧入口保留。
 - index.html 设置通用 tab 新增第二小卡「能力 · 记忆 · 知识 · 文件 · 关于 · 系统状态」：六项真后端只读查看，原型明示未连接、失败明示；启停/绑定/遗忘/删除/导出只接 adapter，不在小卡冒充表单/确认完成。
-- 计数更新：已有 22 / 待接 10 / 入口已移除保留后端 3 = 35。
+- 计数更新：已有 22 / 待接 10 / 已退役 3 = 35。
 
 ## pages35c 补接证据
 
 - adapter 新增 68 个导出（连接 7 / 操作台 17 / 白名单 6 / 备份 5 / 共享话题 5 / 支持 6 / 我的数据 5 / 运行概况 6 / 总览 4 / 自改审查 7），全部走既有后端路由（connection_center/ops_console/host_command_allowlist/a2a backup/shared_threads/support_api/data_portability+account_erasure/dashboard+observability+health/roster/selfmod 源码实查），零后端改动、零 API 删除、旧入口保留。
 - index.html 设置通用 tab 新增第三小卡「连接 · 操作台 · 白名单 · 备份 · 共享话题 · 支持 · 我的数据 · 运行概况 · 总览 · 自改审查」：十项真后端只读查看，原型明示未连接、失败明示；撤销/恢复/删除/批准/白名单写入只接 adapter，不在小卡冒充表单/确认完成。页面零 /v1/ 路径（grep=0）。
 - 诚实未接通：ZIP/CSV 下载面（accounts/export/all、ops/ledger/export，adapter request 只解析 JSON）未硬接；各页表单/确认/diff/图表 UI 未做（adapter 已备）；未连真实后端实跑（mock fetch 契约测试），真机/真后端联调待合并后。
-- 计数更新：已有 32 / 待接 0 / 入口已移除保留后端 3 = 35。35 路由补接完成，余 3 页为零账号定版冲突、待 Hughes 裁定。
+- 计数更新：已有 32 / 待接 0 / 已退役 3 = 35。35 路由补接完成，余 3 页为零账号定版冲突、待 Hughes 裁定。
 
 ## pages35d 收尾证据
 
 - adapter 新增 19 个导出（保险库 11 / 账号设置与时区 3 / 全局搜索 3 / 健康条 1 / 桌面下载 1），全部走既有后端路由（vault/a2a settings/workbench bots/sessions+files+memory search/system health 源码实查），零后端改动、零 API 删除、旧入口保留、吉祥物 14 款未动。
 - index.html 设置通用 tab 新增第四小卡「保险库 · 时区 · 全局搜索 · 主机健康 · 桌面版 · 设置聚合」：六行只读真查看，原型明示未连接、失败明示；保险库只显锁定态与掩码标签，完整凭据不在小卡取回，锁/解锁/增删/生成密码只接 adapter 不在小卡触发。页面零 /v1/ 路径（grep=0）。
 - 诚实未接通：E6 本机偏好（通知级别/免打扰/声音/日期格式/字体/快捷键/反馈本机记录）无后端契约、明示仅本机；时区本机选择尚未自动同步后端；全局搜索历史/收藏/快捷键/完整面板、HealthBar 常驻轮询条、DesktopDownloadLink 桌面壳/手机端隐藏分流、保险库条目表单 UI 未做；未连真实后端实跑（mock fetch 契约测试），真机/真后端联调待合并后。
-- 计数不变：已有 32 / 待接 0 / 入口已移除保留后端 3 = 35；非路由件与全局组件待接清零（残余 UI 见各行待补）。
+- 计数不变：已有 32 / 待接 0 / 已退役 3 = 35；非路由件与全局组件待接清零（残余 UI 见各行待补）。
 
-## 零账号3页定版（pages35d 记录，不擅自恢复入口）
+## 零账号3页退役（Hughes 2026-12-17 批准）
 
-- Members、MembersPermissions、MyAccountSecurity 三页按 Hughes 零账号定版（无账号/注册/登录墙，2026-12-15）**入口移除**：2.0 工作台不设入口、不原样搬入；员工与员工级权限走 workbench bots 与权限中心替代面。
-- **后端保留**：旧页文件（console-src）与后端 accounts/roles/permissions/password/totp/auth 路由、数据全部保留，**API零删除**（196 候选 API 只观察口径不变）。
-- 恢复入口或删除后端均须 Hughes 另行裁定；本轮只记录定版，不恢复入口、不删任何 API/文件。
+- Members、MembersPermissions、MyAccountSecurity：Hughes 问「前端都没有，后端留着做什么」，批准「查清没人用的后端就删掉」。逐接口查调用方后：旧控制台三页文件、registry 入口、Settings/E6/Workbench 链接已删。
+- **专属后端已删**：GET /v1/accounts、GET /v1/accounts/roles、PATCH /v1/accounts/{principal}/permissions、POST /v1/accounts/{principal}/password、/v1/accounts/totp/* 管理端点（status/setup/confirm/cancel/disable/admin-reset/backup-codes）。
+- **共用身份底座保留**：auth login/local-session/me/refresh/logout/config、totp 登录第二因子校验与恢复钩子、accounts register/activate/self-register/recovery/backup、export/delete-my-data、POST /v1/accounts 建号（隔离测试与底座 provisioning）、owner 权限面。数据文件未删，git 标签 pre-zeroaccount-retire-20261217 可回滚。
 
 ## pages35e 可操作证据（只读/半接→真写动作）
 
@@ -123,7 +123,7 @@
 - adapter 修复与新增：deleteHostAllowlist 改后端契约 ?confirm=true 查询参数（原发 body，后端不认）；requestBlob 支持 method/body 并透传 Content-Disposition 文件名；新增 downloadMyDataZip/downloadOpsLedger/importSkill（multipart）。凭据类输入只读 DOM 可见框、用后清空，绝不进 forms/localStorage/日志；危险动作二次/双确认；失败诚实报错；原型明示未连接。
 - 实测：tests/test_pages35_migration.py 18/18（新增接线+Node 行为 harness：原型不执行/例行新建契约/白名单取消不调用与 confirm 体/删除未打字与单确认不执行双确认执行/自改令牌链式且文案不含令牌/保险库密码不进 forms/验证打勾；旧断言两处按新现实更新：白名单删除路径带 ?confirm=true、vaultUnlock 已在可操作二卡触发而 getVaultEntry 仍不在页面）；index 内联 12 段 node --check 全过；adapter node --check 过。
 - headless 实点（隔离 HOME/JARVIS_DATA_DIR=/tmp/p35f-*、真网关 18754、/ui2/，Playwright headless shell）：原型桌面 1440/手机 390 卡可见、点新建例行明示未连接未执行、零 JS 错误；live 桌面 1440/手机 390 例行新建后端确认入列表、白名单新增确认后入列表（手机首轮同 id 重复被后端诚实拒绝、换 id 后成功）、全局搜索四源 0/0/0/0+历史入列、删除预览 dry_run 明示未删、ZIP 真下载（jarvis-my-data-*.zip）、健康轮询文本真数值更新；确认弹窗实弹。零 JS 异常。
-- 计数不变：已有 32 / 待接 0 / 入口已移除保留后端 3 = 35（本轮是已接页内操作深度补齐，不改变路由计数口径）。
+- 计数不变：已有 32 / 待接 0 / 已退役 3 = 35（本轮是已接页内操作深度补齐，不改变路由计数口径）。
 
 ## 下一轮优先序
 

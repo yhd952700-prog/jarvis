@@ -1,4 +1,4 @@
-"""改密接口的真实 HTTP 回归（QA-003）。
+"""账号审计失败可见性回归（改密端点已随 MyAccountSecurity 退役，2026-12-17）。
 
 `POST /v1/accounts/{principal}/password` 此前全仓零用例引用。本文件把它变成
 可执行契约：
@@ -110,104 +110,9 @@ def _create_child(client: TestClient, root_headers: Dict[str, str], principal: s
     assert activated.status_code == 200, activated.text
 
 
-def test_admin_reset_member_password_rotates_credential(client):
-    root = _register_root(client)
-    _create_child(client, root, "child1")
-
-    changed = client.post(
-        "/v1/accounts/child1/password",
-        json={"password": NEW_PASSWORD},
-        headers=root,
-    )
-    assert changed.status_code == 200, changed.text
-    assert changed.json()["ok"] is True
-
-    # 旧密码立即失效，新密码能建立会话并真实访问接口。
-    assert _login(client, "child1").status_code == 401
-    fresh = _login(client, "child1", NEW_PASSWORD)
-    assert fresh.status_code == 200, fresh.text
-    token = fresh.json()["access_token"]
-    assert client.get("/v1/accounts", headers=_bearer(token)).status_code == 200
 
 
-def test_self_change_requires_current_password_and_old_token_dies(client):
-    root = _register_root(client)
 
-    changed = client.post(
-        "/v1/accounts/root1/password",
-        json={"password": NEW_PASSWORD, "current_password": PASSWORD},
-        headers=root,
-    )
-    assert changed.status_code == 200, changed.text
-    body = changed.json()
-    assert body["ok"] is True
-    assert body["requires_reauth"] is True
-    assert "重新登录" in body["notice"]
-
-    # 旧令牌与旧密码都必须失效；新密码能登录。
-    assert client.get("/v1/accounts", headers=root).status_code == 401
-    assert _login(client, "root1").status_code == 401
-    fresh = _login(client, "root1", NEW_PASSWORD)
-    assert fresh.status_code == 200, fresh.text
-
-
-def test_wrong_current_password_is_rejected_without_killing_session(client):
-    root = _register_root(client)
-
-    rejected = client.post(
-        "/v1/accounts/root1/password",
-        json={"password": NEW_PASSWORD, "current_password": "wrong-password"},
-        headers=root,
-    )
-    assert rejected.status_code == 400, rejected.text
-    assert rejected.json()["code"] == "ACCOUNT_CURRENT_PASSWORD_REJECTED"
-
-    # 拒绝不能误伤现有会话，也不能改动凭据。
-    assert client.get("/v1/accounts", headers=root).status_code == 200
-    assert _login(client, "root1").status_code == 200
-
-
-def test_cross_account_change_is_identical_to_missing_account(client):
-    root = _register_root(client)
-    _create_child(client, root, "child1")
-    _create_child(client, root, "child2")
-    child1 = _login(client, "child1").json()["access_token"]
-
-    sibling = client.post(
-        "/v1/accounts/child2/password",
-        json={"password": NEW_PASSWORD},
-        headers=_bearer(child1),
-    )
-    missing = client.post(
-        "/v1/accounts/ghost/password",
-        json={"password": NEW_PASSWORD},
-        headers=_bearer(child1),
-    )
-
-    assert sibling.status_code == 404, sibling.text
-    assert missing.status_code == 404, missing.text
-    # 越权与不存在必须同形：不能让人用状态/文案探测账号是否存在。
-    assert sibling.json() == missing.json()
-
-
-def test_short_and_blank_passwords_are_rejected(client):
-    root = _register_root(client)
-
-    short = client.post(
-        "/v1/accounts/root1/password",
-        json={"password": "short", "current_password": PASSWORD},
-        headers=root,
-    )
-    blank = client.post(
-        "/v1/accounts/root1/password",
-        json={"password": "        ", "current_password": PASSWORD},
-        headers=root,
-    )
-
-    assert short.status_code == 422, short.text
-    assert blank.status_code == 422, blank.text
-    # 被拒的请求不能已经改掉密码。
-    assert _login(client, "root1").status_code == 200
 
 
 def _break_audit(monkeypatch):
@@ -226,7 +131,6 @@ def _assert_audit_notice(payload: Dict, caplog) -> None:
     assert "审计未写入" in payload["audit_warning"]
     assert any("审计未写入" in record.getMessage() for record in caplog.records)
 
-
 def test_login_audit_failure_is_visible_but_still_issues_token(client, monkeypatch, caplog):
     _register_root(client)
     _break_audit(monkeypatch)
@@ -238,25 +142,6 @@ def test_login_audit_failure_is_visible_but_still_issues_token(client, monkeypat
     assert payload["access_token"]
     _assert_audit_notice(payload, caplog)
 
-
-def test_password_reset_audit_failure_is_visible_but_not_blocking(
-    client, monkeypatch, caplog
-):
-    root = _register_root(client)
-    _create_child(client, root, "child1")
-    _break_audit(monkeypatch)
-
-    changed = client.post(
-        "/v1/accounts/child1/password",
-        json={"password": NEW_PASSWORD},
-        headers=root,
-    )
-
-    assert changed.status_code == 200, changed.text
-    assert changed.json()["ok"] is True
-    _assert_audit_notice(changed.json(), caplog)
-    # 操作未被阻断：新密码确实生效。
-    assert _login(client, "child1", NEW_PASSWORD).status_code == 200
 
 
 def test_create_member_audit_failure_is_visible_but_not_blocking(

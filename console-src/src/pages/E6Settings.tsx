@@ -36,7 +36,7 @@ export default function E6Settings() {
   return <>
     <section id="settings-account-e6"><h2>账号设置（551）</h2>
       <p className="a3-sub">账号信息、改密、双重验证、登录设备与退出登录在「我的账号与安全」页。</p>
-      <p><a href="#/p/MyAccountSecurity">去账号与安全</a></p></section>
+      </section>
     <section id="settings-notifications-e6"><h2>通知设置（556）</h2>
       <div className="a3-row" aria-label="通知级别开关">{Object.keys(KIND_LABEL).map((k) => <label key={k}><input type="checkbox" aria-label={"显示" + KIND_LABEL[k] + "通知"} checked={levels[k] !== false} onChange={(e) => { const v = { ...levels, [k]: e.target.checked }; setLevels(v); e4store.setNotifLevels(v); setMsg("通知级别已保存（仅本机）。"); }} /> {KIND_LABEL[k]}</label>)}</div>
       <div className="a3-row"><label><input type="checkbox" aria-label="启用免打扰" checked={dnd.enabled} onChange={(e) => { const v = { ...dnd, enabled: e.target.checked }; setDnd(v); e4store.setDnd(v); }} /> 启用免打扰</label>

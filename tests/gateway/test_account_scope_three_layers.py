@@ -268,31 +268,6 @@ def _goal_owners(client: TestClient, headers: Dict[str, str]) -> Dict[str, str]:
 # --------------------------------------------------------------------------- #
 
 
-def test_tree_lists_only_direct_children_and_hides_structure(tree, client):
-    listed = client.get("/v1/accounts", headers=tree.root)
-    assert listed.status_code == 200, listed.text
-    body = listed.json()
-    assert {m["principal"] for m in body["members"]} == {"child1", "child2"}
-    assert body["count"] == 2
-    _assert_no_hierarchy_leak(body)
-
-    child_view = client.get("/v1/accounts", headers=tree.child1).json()
-    assert {m["principal"] for m in child_view["members"]} == {"grand1"}
-    _assert_no_hierarchy_leak(child_view)
-
-    grand_view = client.get("/v1/accounts", headers=tree.grand1).json()
-    assert {m["principal"] for m in grand_view["members"]} == {"great1", "leaf"}
-    assert grand_view["count"] == 2
-
-    leaf_view = client.get("/v1/accounts", headers=tree.great1).json()
-    assert leaf_view["members"] == [] and leaf_view["count"] == 0
-
-    whole = client.get("/v1/accounts/tree", headers=tree.root)
-    assert whole.status_code == 200, whole.text
-    _assert_no_hierarchy_leak(whole.json())
-    flat = str(whole.json())
-    assert "child1" in flat and "child2" in flat and "grand1" in flat
-
 
 def test_cross_branch_account_access_is_neutral_404(tree, client):
     # 兄弟、父级：与不存在逐字一致，不暴露"存在但无权"。
@@ -317,20 +292,17 @@ def test_cross_branch_account_access_is_neutral_404(tree, client):
 
     # 写类：越界 404；子树内但非直接下级 403（越级）。
     _assert_neutral_404(
-        client.patch(
-            "/v1/accounts/child2/permissions",
-            json={"grant": [], "revoke": []},
+        client.post(
+            "/v1/accounts/child2/activation-code",
             headers=tree.child1,
         ),
-        missing=client.patch(
-            "/v1/accounts/no-such-account/permissions",
-            json={"grant": [], "revoke": []},
+        missing=client.post(
+            "/v1/accounts/no-such-account/activation-code",
             headers=tree.child1,
         ),
     )
-    leapfrog = client.patch(
-        "/v1/accounts/great1/permissions",
-        json={"grant": [], "revoke": []},
+    leapfrog = client.post(
+        "/v1/accounts/great1/activation-code",
         headers=tree.child1,
     )
     assert leapfrog.status_code == 403, leapfrog.text
@@ -338,13 +310,11 @@ def test_cross_branch_account_access_is_neutral_404(tree, client):
     _assert_no_hierarchy_leak(leapfrog.json())
 
     # 直接下级仍可管理（不误伤）。
-    direct = client.patch(
-        "/v1/accounts/grand1/permissions",
-        json={"grant": [], "revoke": []},
+    direct = client.post(
+        "/v1/accounts/grand1/activation-code",
         headers=tree.child1,
     )
-    assert direct.status_code == 400, direct.text  # 空变更，但已通过权限判定
-    assert _error_code(direct) == "ACCOUNT_NO_CHANGE"
+    assert direct.status_code == 200, direct.text  # 直接下级可管理
 
     # 无管理权限的叶子账号建下级：与"接口不存在"同为中性 404。
     assert tree.leaf
@@ -1041,11 +1011,9 @@ def test_concurrent_child_creation_is_atomic(tree, client):
     codes = {f"concurrent{i}": responses[i].json()["activation_code"] for i in range(count)}
 
     # 每个新账号都必须同时具备"可激活的身份"和"账号树节点"，否则就是半成品。
-    listed = client.get("/v1/accounts", headers=tree.root).json()
-    assert {f"concurrent{i}" for i in range(count)} <= {
-        m["principal"] for m in listed["members"]
-    }
-    assert len({m["principal"] for m in listed["members"]}) == len(listed["members"])
+    for i in range(count):
+        got = client.get(f"/v1/accounts/concurrent{i}", headers=tree.root)
+        assert got.status_code == 200, got.text
 
     def activate(index: int):
         return client.post(
@@ -1062,11 +1030,9 @@ def test_concurrent_child_creation_is_atomic(tree, client):
         (r.status_code, r.text) for r in activations
     ]
 
-    # 每个账号都能登录，且树里只有一份。
-    tree_view = client.get("/v1/accounts/tree", headers=tree.root).json()
-    flat = str(tree_view)
+    # 每个账号都能登录（activate 已证），且各自可读。
     for index in range(count):
-        assert flat.count(f"concurrent{index}") == 1, (index, flat)
+        assert client.get(f"/v1/accounts/concurrent{index}", headers=tree.root).status_code == 200
 
 
 def test_concurrent_permission_updates_are_consistent(client):
@@ -1079,7 +1045,7 @@ def test_concurrent_permission_updates_are_consistent(client):
 
     def grant(scope: str):
         return client.patch(
-            "/v1/accounts/permchild/permissions",
+            "/v1/owner/members/permchild/permissions",
             json={"grant": [scope], "revoke": []},
             headers=root,
         )
@@ -1094,7 +1060,7 @@ def test_concurrent_permission_updates_are_consistent(client):
 
     def revoke(scope: str):
         return client.patch(
-            "/v1/accounts/permchild/permissions",
+            "/v1/owner/members/permchild/permissions",
             json={"grant": [], "revoke": [scope]},
             headers=root,
         )
@@ -1119,9 +1085,6 @@ def test_auth_me_is_root_false_for_second_and_third_level(tree):
         me = tree.client.get("/v1/auth/me", headers=headers)
         assert me.status_code == 200, me.text
         assert me.json()["is_root"] is expected, (principal, me.text)
-        # 整棵树只对根可用；成员一律得到与"不存在"一致的 404。
-        tree_view = tree.client.get("/v1/accounts/tree", headers=headers)
-        assert tree_view.status_code == (200 if expected else 404), tree_view.text
 
 
 def test_token_outside_account_tree_is_not_root(client):
