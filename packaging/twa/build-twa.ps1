@@ -1,4 +1,4 @@
-# Jarvis 安卓 App（TWA）一键打包脚本 —— 在 Hughes 的 Windows 电脑上运行。
+﻿# Jarvis 安卓 App（TWA）一键打包脚本 —— 在 Hughes 的 Windows 电脑上运行。
 #
 # 用法：在本目录（packaging\twa）打开 PowerShell，执行
 #     powershell -ExecutionPolicy Bypass -File .\build-twa.ps1

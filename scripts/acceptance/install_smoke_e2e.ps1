@@ -1,4 +1,4 @@
-#requires -Version 5.1
+﻿#requires -Version 5.1
 <#
 .SYNOPSIS
     贾维斯安装冒烟 E2E：一条命令跑完 docs/DELIVERY-CHECKLIST.md §0.2 的 S-01～S-11，

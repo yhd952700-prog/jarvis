@@ -1,4 +1,4 @@
-# Jarvis · 贾维斯 —— 给安装包做自签名（Set-AuthenticodeSignature）
+﻿# Jarvis · 贾维斯 —— 给安装包做自签名（Set-AuthenticodeSignature）
 #
 # 不依赖 signtool / Windows SDK，只用 PowerShell 内置的签名与证书接口。
 # 证书来源优先级：
