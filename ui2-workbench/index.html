@@ -504,6 +504,19 @@ body.dark .app-cat.on-all{background:#f0ead9;color:#16130e}
 .bot{padding:10px 12px}.bub{box-shadow:none}
 .detail .row{border-bottom-color:transparent}
 .tpl button{border-style:solid;border-color:transparent;background:var(--paper)}
+
+/* 手机走查小修 2026-12-17 */
+@media(max-width:760px){
+ .ph-drawer{background:var(--bg)}
+ .set-row{flex-wrap:wrap}
+ .set-row .tx{flex:1 1 160px}
+ .set-row input[type=text],.set-row input:not([type]){flex:1 1 140px;min-width:0;border-radius:12px;border:1px solid var(--line);padding:0 12px;background:var(--raised);color:var(--ink)}
+ .card input[type=text],.card input:not([type]),.card input[type=search]{border-radius:12px}
+ textarea{resize:none}
+ #phone .apps-btn,#phone .iconbtn{min-width:40px;min-height:40px}
+ .app-card{flex-wrap:wrap}
+ .app-card .tx{flex:1 1 120px}
+}
 </style></head><body>
 <div id="liveBanner" role="status"><span class="dot2"></span><span id="liveBannerText"></span><button id="liveRetry" style="display:none" onclick="liveBoot()">重试连接</button></div>
 <div class="app">
@@ -564,7 +577,7 @@ body.dark .app-cat.on-all{background:#f0ead9;color:#16130e}
   </section>
   <section class="ph-view" id="ph-org"><div class="ph-page-h"><button class="iconbtn" onclick="toggleDrawer(true)" aria-label="打开菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><h2>组织架构</h2></div><div class="ph-page"><p class="sub">由你创建的员工与汇报关系自动生成。</p><div id="phOrgWrap"></div></div></section>
   <section class="ph-view" id="ph-space"><div class="ph-page-h"><button class="iconbtn" onclick="toggleDrawer(true)" aria-label="打开菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><h2>空间</h2></div><div class="ph-page"><div id="phSpaceWrap"></div></div></section>
-  <section class="ph-view" id="ph-usage"><div class="ph-page-h"><button class="iconbtn" onclick="toggleDrawer(true)" aria-label="打开菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><h2>用量与预算</h2></div><div class="ph-page"><p class="sub">还没有真实用量数据——连接模型后显示真实消耗。</p><div id="phUsage"></div></div></section>
+  <section class="ph-view" id="ph-usage"><div class="ph-page-h"><button class="iconbtn" onclick="toggleDrawer(true)" aria-label="打开菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><h2>用量与预算</h2></div><div class="ph-page"><div id="phUsage"></div></div></section>
   <section class="ph-view" id="ph-settings"><div class="ph-page-h"><button class="iconbtn" onclick="toggleDrawer(true)" aria-label="打开菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><h2>设置</h2></div><div class="ph-page"><div id="phSettings"></div></div></section>
   <section class="ph-view" id="ph-skills"><div class="ph-page-h"><button class="iconbtn" onclick="toggleDrawer(true)" aria-label="打开菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><h2>Skills</h2></div><div class="ph-page"><div id="phSkills"></div></div></section>
   <section class="ph-view" id="ph-tools"><div class="ph-page-h"><button class="iconbtn" onclick="toggleDrawer(true)" aria-label="打开菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><h2>工具</h2></div><div class="ph-page"><div id="phTools"></div></div></section>
@@ -890,7 +903,7 @@ function rosterHTML(){const q=((($("#q")&&$("#q").value)||($("#phQ")&&$("#phQ").
   const st=statusOf(e);h+=`<button class="bot ${sel===e.id?"sel":""}" onclick="pick('${e.id}')">${avHTML(e)}
    <span class="tx"><span class="nm"><b>${esc(e.name)}</b>${stateBadgeHTML(e)}${e.role&&e.role!==e.name?`<span>${esc(e.role)}</span>`:""}</span>
    <span class="pv pv-st" style="display:block;color:${STATES[st].c}">${advCfgOf(e).identity.collaboration_role==="chief"?"总负责人":esc(e.dept||"直接在空间")+(advCfgOf(e).identity.collaboration_role==="lead"?" · 空间主管":"")} · ${STATES[st].n}${stateDetailText(e)?" · "+esc(stateDetailText(e)):""}</span></span></button>`}}
- if(list.length&&!q)h+=`<button type="button" class="roster-create-hint" onclick="openCreate()" title="创建 Bot"><span class="hint-desk">右键创建 Bot</span><span class="hint-ph">长按创建 Bot</span></button>`;
+
  else if(!visibleEmployees().length&&!q)h+=emptyHTML();
  else if(q)h+=`<p style="padding:var(--sp-4);color:var(--ink3);font-size:var(--fs-13)">没有找到这位员工</p>`;
  return h}
@@ -3539,7 +3552,7 @@ function actsHTML(e,c){
  +'<button data-bc="refresh" title="刷新" aria-label="刷新"'+dis+'>'+IC.refresh+'<span>刷新</span></button></div>'
  +(LIVE&&c&&c.observeError?'<div class="bc-err">接管状态读取失败:'+esc(c.observeError)+'</div>':"")
  +(taken?'<div class="bc-note">已由 Hughes 接管:派工已真阻断(聊天/Goal/delegate 派活返回 423,常驻泵 defer 不执行),释放接管后恢复派工。</div>':"")
- +(!LIVE?'<div class="bc-note">原型未连模型:右侧任务/接管/成果/日志按钮未接通(已禁用),先去「连接模型」;暂停/恢复只是本机状态。</div>':"")}
+ +(!LIVE?'<div class="bc-note">还没连接模型:任务/接管/成果/日志暂时用不了,先去「连接模型」;暂停/恢复只是本机状态。</div>':"")}
 function computerHTML(e,c){
  var h='<section class="bc-sec" id="bcComputer"><h4>电脑<span class="bc-tag">'
   +(LIVE?"真实状态":"未接通")+'</span></h4>';
