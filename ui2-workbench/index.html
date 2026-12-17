@@ -192,15 +192,13 @@ body.mobile .phone{display:flex;flex-direction:column;height:100vh;max-width:430
 .ph-h h1{font-size:var(--fs-20)}.ph-h p{font-size:var(--fs-12);color:var(--ink2)}
 .ph-list{flex:1;overflow-y:auto;padding:var(--sp-1) var(--sp-3)}
 .phone{position:relative}
-.ph-scrim{position:absolute;inset:0;background:var(--scrim-soft);z-index:46;opacity:0;visibility:hidden;transition:opacity var(--dur-scrim) var(--ease-out),visibility 0s linear var(--dur-scrim)}
-.ph-scrim.on{opacity:1;visibility:visible;transition:opacity var(--dur-scrim) var(--ease-out)}
-.ph-drawer{position:absolute;left:0;top:0;bottom:0;width:min(300px,86%);box-sizing:border-box;background:var(--raised);z-index:47;box-shadow:var(--shadow-float);padding:var(--sp-3);transform:translateX(-105%);transition:transform var(--dur-drawer) var(--ease-out);display:flex;flex-direction:column}
-.ph-drawer.on{transform:none}
-.ph-drawer .mp-h{display:flex;align-items:center;gap:var(--sp-2);padding:2px var(--sp-1) var(--sp-3);border-bottom:1px solid var(--line);margin-bottom:var(--sp-3)}
-.ph-drawer .mp-h img{width:40px;height:40px;border-radius:var(--rd-12);object-fit:cover}
-.ph-drawer .mp-h b{font-size:var(--fs-15);display:block}.ph-drawer .mp-h span{font-size:var(--fs-12);color:var(--ink3)}
 .ph-page-h{display:flex;align-items:center;gap:var(--sp-2);padding:var(--sp-4) var(--sp-4) 0}
 .ph-page-h h2{font-size:var(--fs-20)}
+.ph-back-btn{flex:none}
+.ph-set-entries{padding:var(--sp-2);margin-bottom:var(--sp-3)}
+.ph-set-entry{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:48px;padding:0 var(--sp-3);border-radius:var(--rd-12);font-size:var(--fs-15);color:var(--ink);text-align:left}
+.ph-set-entry:active{background:var(--paper)}
+.ph-set-entry span:last-child{color:var(--ink3);font-size:20px}
 .ph-create{margin:var(--sp-2) var(--sp-4) var(--sp-3)}
 /* UI8: hierarchy, status, chat kinds, mobile routes, expandable comp */
 /* V-7 层级与阴影:三级表面 paper(底/内凹)>panel(侧栏/顶栏)>raised(卡/气泡/浮层);两级阴影 float(菜单/弹窗/抽屉/toast)/card(气泡/kindcard/卡/节点/composer);卡类去边框只留影,不双叠,边框只留结构分隔与表单控件 */
@@ -543,7 +541,6 @@ body.dark .app-cat.on-all{background:#f0ead9;color:#16130e}
 
 /* 手机走查小修 2026-12-17 */
 @media(max-width:760px){
- .ph-drawer{background:var(--bg)}
  .set-row{flex-wrap:wrap}
  .set-row .tx{flex:1 1 160px}
  .set-row input[type=text],.set-row input:not([type]){flex:1 1 140px;min-width:0;border-radius:12px;border:1px solid var(--line);padding:0 12px;background:var(--raised);color:var(--ink)}
@@ -627,7 +624,7 @@ body.mobile #ph-detail{position:relative}
     <div class="searchwrap ph-searchwrap" id="phSearchWrap"><label class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="phQ" placeholder="搜索员工"></label></div>
     <div class="ph-list-head"><div><b>员工</b><span id="phSub">还没有员工</span></div></div>
     <div class="ph-list" id="phList"></div>
-    <div class="side-acct side-brand-wrap ph-bottom"><button class="apps-btn" data-nav="apps" onclick="phShow('apps')" aria-label="连接应用" title="连接应用"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><path d="M17.5 14v7M14 17.5h7"/></svg></button><button class="apps-btn" data-nav="tools" onclick="phShow('tools')" aria-label="工具" title="工具"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4.2 4.2 0 0 0-5.6 5.6L3 18l3 3 6.1-6.1a4.2 4.2 0 0 0 5.6-5.6L14 13l-3-3z"/></svg></button><button class="apps-btn" data-nav="skills" onclick="phShow('skills')" aria-label="Skills" title="Skills"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/></svg></button><span class="spacer"></span><button class="side-brand" id="phBrandBtn" onclick="pick('jarvis')" aria-label="与 JARVIS 聊天" title="与 JARVIS 聊天"><img data-egg alt="JARVIS 吉祥物"><span class="sb-tx"><b>JARVIS</b></span></button><button class="apps-btn menu-entry" onclick="toggleDrawer(true)" aria-label="打开菜单" aria-haspopup="true" title="菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button></div>
+    <div class="side-acct side-brand-wrap ph-bottom"><button class="apps-btn" data-nav="apps" onclick="phShow('apps')" aria-label="连接应用" title="连接应用"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><path d="M17.5 14v7M14 17.5h7"/></svg></button><button class="apps-btn" data-nav="tools" onclick="phShow('tools')" aria-label="工具" title="工具"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4.2 4.2 0 0 0-5.6 5.6L3 18l3 3 6.1-6.1a4.2 4.2 0 0 0 5.6-5.6L14 13l-3-3z"/></svg></button><button class="apps-btn" data-nav="skills" onclick="phShow('skills')" aria-label="Skills" title="Skills"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/></svg></button><span class="spacer"></span><button class="side-brand" id="phBrandBtn" onclick="pick('jarvis')" aria-label="与 JARVIS 聊天" title="与 JARVIS 聊天"><img data-egg alt="JARVIS 吉祥物"><span class="sb-tx"><b>JARVIS</b></span></button></div>
   </section>
   <section class="ph-view" id="ph-detail">
     <div class="ph-chat-top"><button class="ph-back" onclick="phShow('chat')" aria-label="返回">‹</button>
@@ -639,20 +636,14 @@ body.mobile #ph-detail{position:relative}
       <button class="send" onclick="sendMobile()" aria-label="发送"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></div>
       </div>
   </section>
-  <section class="ph-view" id="ph-org"><div class="ph-page-h"><button class="iconbtn" onclick="toggleDrawer(true)" aria-label="打开菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><h2>组织架构</h2></div><div class="ph-page"><p class="sub">由你创建的员工与汇报关系自动生成。</p><div id="phOrgWrap"></div></div></section>
-  <section class="ph-view" id="ph-space"><div class="ph-page-h"><button class="iconbtn" onclick="toggleDrawer(true)" aria-label="打开菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><h2>空间</h2></div><div class="ph-page"><div id="phSpaceWrap"></div></div></section>
-  <section class="ph-view" id="ph-usage"><div class="ph-page-h"><button class="iconbtn" onclick="toggleDrawer(true)" aria-label="打开菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><h2>用量与预算</h2></div><div class="ph-page"><div id="phUsage"></div></div></section>
-  <section class="ph-view" id="ph-settings"><div class="ph-page-h"><button class="iconbtn" onclick="toggleDrawer(true)" aria-label="打开菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><h2>设置</h2></div><div class="ph-page"><div id="phSettings"></div></div></section>
-  <section class="ph-view" id="ph-skills"><div class="ph-page-h"><button class="iconbtn" onclick="toggleDrawer(true)" aria-label="打开菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><h2>Skills</h2></div><div class="ph-page"><div id="phSkills"></div></div></section>
-  <section class="ph-view" id="ph-tools"><div class="ph-page-h"><button class="iconbtn" onclick="toggleDrawer(true)" aria-label="打开菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><h2>工具</h2></div><div class="ph-page"><div id="phTools"></div></div></section>
-  <section class="ph-view" id="ph-apps"><div class="ph-page-h"><button class="iconbtn" onclick="toggleDrawer(true)" aria-label="打开菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><h2>连接应用</h2></div><div class="ph-page"><div id="phApps"></div></div></section>
-  <section class="ph-view" id="ph-models"><div class="ph-page-h"><button class="iconbtn" onclick="toggleDrawer(true)" aria-label="打开菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><h2>连接模型</h2></div><div class="ph-page"><p class="sub" id="phModelsSub">订阅或 API Key，选一种连接。</p><div class="mh" id="phModels"></div></div></section>
-  <div class="ph-scrim" id="phScrim" onclick="toggleDrawer(false)"></div>
-  <aside class="ph-drawer" id="phDrawer" inert aria-hidden="true">
-    <div class="mp-close"><button class="iconbtn" onclick="toggleDrawer(false)" aria-label="关闭菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
-    <nav class="nav" id="phNav"></nav>
-    <div class="ph-drawer-foot"><img data-egg alt="JARVIS 吉祥物"><span><b>JARVIS</b></span></div>
-  </aside>
+  <section class="ph-view" id="ph-org"><div class="ph-page-h"><button class="iconbtn ph-back-btn" onclick="phShow('settings')" aria-label="返回设置"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m14.5 5.5-6.5 6.5 6.5 6.5"/></svg></button><h2>组织架构</h2></div><div class="ph-page"><p class="sub">由你创建的员工与汇报关系自动生成。</p><div id="phOrgWrap"></div></div></section>
+  <section class="ph-view" id="ph-space"><div class="ph-page-h"><button class="iconbtn ph-back-btn" onclick="phShow('chat')" aria-label="返回员工"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m14.5 5.5-6.5 6.5 6.5 6.5"/></svg></button><h2>空间</h2></div><div class="ph-page"><div id="phSpaceWrap"></div></div></section>
+  <section class="ph-view" id="ph-usage"><div class="ph-page-h"><button class="iconbtn ph-back-btn" onclick="phShow('settings')" aria-label="返回设置"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m14.5 5.5-6.5 6.5 6.5 6.5"/></svg></button><h2>用量与预算</h2></div><div class="ph-page"><div id="phUsage"></div></div></section>
+  <section class="ph-view" id="ph-settings"><div class="ph-page-h"><button class="iconbtn ph-back-btn" onclick="phShow('chat')" aria-label="返回员工"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m14.5 5.5-6.5 6.5 6.5 6.5"/></svg></button><h2>设置</h2></div><div class="ph-page"><div id="phSettings"></div></div></section>
+  <section class="ph-view" id="ph-skills"><div class="ph-page-h"><button class="iconbtn ph-back-btn" onclick="phShow('chat')" aria-label="返回员工"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m14.5 5.5-6.5 6.5 6.5 6.5"/></svg></button><h2>Skills</h2></div><div class="ph-page"><div id="phSkills"></div></div></section>
+  <section class="ph-view" id="ph-tools"><div class="ph-page-h"><button class="iconbtn ph-back-btn" onclick="phShow('chat')" aria-label="返回员工"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m14.5 5.5-6.5 6.5 6.5 6.5"/></svg></button><h2>工具</h2></div><div class="ph-page"><div id="phTools"></div></div></section>
+  <section class="ph-view" id="ph-apps"><div class="ph-page-h"><button class="iconbtn ph-back-btn" onclick="phShow('chat')" aria-label="返回员工"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m14.5 5.5-6.5 6.5 6.5 6.5"/></svg></button><h2>连接应用</h2></div><div class="ph-page"><div id="phApps"></div></div></section>
+  <section class="ph-view" id="ph-models"><div class="ph-page-h"><button class="iconbtn ph-back-btn" onclick="phShow('settings')" aria-label="返回设置"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m14.5 5.5-6.5 6.5 6.5 6.5"/></svg></button><h2>连接模型</h2></div><div class="ph-page"><p class="sub" id="phModelsSub">订阅或 API Key，选一种连接。</p><div class="mh" id="phModels"></div></div></section>
 </div>
 
 <div class="scrim" id="scrim"><div class="modal" id="modal"></div></div>
@@ -1028,8 +1019,8 @@ function renderAll(){
  if(typeof syncComposerGate==="function")syncComposerGate();
  saveSoon();
 }
-function phShow(v){phView=v;toggleDrawer(false);document.querySelectorAll(".ph-view").forEach(x=>x.classList.toggle("on",x.id==="ph-"+v||(v==="chat"&&x.id==="ph-chat")));
- navHTML($("#phNav"),true);renderPhone();if(v==="usage"&&LIVE)liveLoadUsage();if(v==="models"){renderModels();if(LIVE)liveLoadModelHub()}if(v==="space"){renderSpace();liveLoadSpaceData()}if(v==="settings"){renderSettings();if(LIVE)liveLoadModelHub()}if(v==="apps"){renderApps();if(LIVE)liveLoadApps()}if(v==="skills")renderSkills();if(v==="tools")renderTools();document.querySelectorAll(".apps-btn").forEach(b=>b.classList.toggle("on",b.dataset.nav===v))}
+function phShow(v){phView=v;document.querySelectorAll(".ph-view").forEach(x=>x.classList.toggle("on",x.id==="ph-"+v||(v==="chat"&&x.id==="ph-chat")));
+ renderPhone();if(v==="usage"&&LIVE)liveLoadUsage();if(v==="models"){renderModels();if(LIVE)liveLoadModelHub()}if(v==="space"){renderSpace();liveLoadSpaceData()}if(v==="settings"){renderSettings();if(LIVE)liveLoadModelHub()}if(v==="apps"){renderApps();if(LIVE)liveLoadApps()}if(v==="skills")renderSkills();if(v==="tools")renderTools();document.querySelectorAll(".apps-btn").forEach(b=>b.classList.toggle("on",b.dataset.nav===v))}
 function renderPhone(){const n=visibleEmployees().length;_sec(renderSpace);
  $("#phUsage").innerHTML=usageHTML(true);
  if(typeof phView!=="undefined"&&phView==="models")renderModels();
@@ -1768,7 +1759,8 @@ function settingsHTML(mobile){const gd=(typeof liveMH!=="undefined"&&liveMH.glob
  <div class="set-row"><div class="tx"><b>重置电脑</b><small>恢复到最近快照，最近的更改可能会丢失。${snap?("最近快照 "+snap.at.slice(0,16).replace("T"," ")):"暂无快照"}；软件更新在「通用」里。</small></div><button class="chip" style="background:#d33;color:#fff;border-color:#d33" onclick="resetLocalComputer()">重置</button></div></div>`}
  else if(setTab==="perm")body=permHTML(mobile,sw);
  else body=vaultHTML(mobile);
- return `<div class="set-tabs" role="tablist">${tabs}</div><div class="cards" style="grid-template-columns:1fr">${body}</div>`}
+ const phEntries=mobile?`<div class="card ph-set-entries"><button class="ph-set-entry" onclick="phShow('org')"><span>组织架构</span><span aria-hidden="true">›</span></button><button class="ph-set-entry" onclick="phShow('usage')"><span>用量预算</span><span aria-hidden="true">›</span></button><button class="ph-set-entry" onclick="phShow('models')"><span>连接模型</span><span aria-hidden="true">›</span></button></div>`:"";
+ return phEntries+`<div class="set-tabs" role="tablist">${tabs}</div><div class="cards" style="grid-template-columns:1fr">${body}</div>`}
 
 /* 连接应用:应用商店式分类/搜索/推荐/已连接计数;live读后端连接中心,原型明示未连接 */
 const APP_CATS=["全部", "密码管理器", "效率", "通信", "设计与媒体", "开发者工具", "数据与分析", "销售", "营销", "财务", "研究", "业务与运营", "旅行与生活"];
@@ -1845,9 +1837,8 @@ function navHTML(el,mobile){const cur=mobile?(phView==="detail"?"chat":phView):v
  el.innerHTML=NAV.map(n=>`<button data-v="${n[0]}" class="${n[0]===cur?"on":""}" onclick="${mobile?`phShow('${n[0]}')`:`show('${n[0]}')`}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">${n[2]}</svg>${n[1]}</button>`).join("")}
 function toggleMenu(force){const m=$("#menuPop");const on=force!==undefined?force:!m.classList.contains("on");m.classList.toggle("on",on)}
 function toggleRoster(collapse){const a=document.querySelector(".app");a.classList.toggle("roster-off",collapse===undefined?!a.classList.contains("roster-off"):!!collapse);toggleMenu(false)}
-function toggleDrawer(open){const d=$("#phDrawer");d.classList.toggle("on",!!open);d.inert=!open;d.setAttribute("aria-hidden",open?"false":"true");$("#phScrim").classList.toggle("on",!!open)}
 document.addEventListener("click",e=>{const m=$("#menuPop");if(m.classList.contains("on")&&!m.contains(e.target)&&!e.target.closest("#menuBtn")&&!e.target.closest("#floatBar"))toggleMenu(false)});
-document.addEventListener("keydown",e=>{if(e.key==="Escape"){toggleMenu(false);toggleDrawer(false)}});
+document.addEventListener("keydown",e=>{if(e.key==="Escape"){toggleMenu(false)}});
 let liveUsage={loaded:false,loading:false,error:"",data:null};
 function fmtCost(c){return c===null||c===undefined?"未知价":"$"+Number(c).toFixed(4)}
 function usageHTML(mobile){const n=state.employees.length;const u=LIVE?liveUsage.data:null;
@@ -1869,7 +1860,7 @@ async function liveLoadUsage(force){if(!LIVE||liveUsage.loading||(liveUsage.load
  catch(e){liveUsage.error=JarvisAdapter.errorText(e)}
  liveUsage.loading=false;renderUsage();renderPhone()}
 function now(){const d=new Date();return String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0")}
-function show(v){view=v;toggleMenu(false);document.querySelectorAll(".view").forEach(x=>x.classList.toggle("on",x.id==="view-"+v));navHTML($("#nav"));navHTML($("#phNav"),true);if(v==="chat")renderAll();if(v==="org")renderOrg();if(v==="usage"){renderUsage();if(LIVE)liveLoadUsage()}if(v==="models"){renderModels();if(LIVE)liveLoadModelHub()}if(v==="space"){renderSpace();liveLoadSpaceData()}if(v==="settings"){renderSettings();if(LIVE)liveLoadModelHub()}if(v==="apps"){renderApps();if(LIVE)liveLoadApps()}if(v==="skills")renderSkills();if(v==="tools")renderTools();document.querySelectorAll(".apps-btn").forEach(b=>b.classList.toggle("on",b.dataset.nav===v))} /* F1桌面模型面板渲染 + F4删重复sendCore块 */
+function show(v){view=v;toggleMenu(false);document.querySelectorAll(".view").forEach(x=>x.classList.toggle("on",x.id==="view-"+v));navHTML($("#nav"));if(v==="chat")renderAll();if(v==="org")renderOrg();if(v==="usage"){renderUsage();if(LIVE)liveLoadUsage()}if(v==="models"){renderModels();if(LIVE)liveLoadModelHub()}if(v==="space"){renderSpace();liveLoadSpaceData()}if(v==="settings"){renderSettings();if(LIVE)liveLoadModelHub()}if(v==="apps"){renderApps();if(LIVE)liveLoadApps()}if(v==="skills")renderSkills();if(v==="tools")renderTools();document.querySelectorAll(".apps-btn").forEach(b=>b.classList.toggle("on",b.dataset.nav===v))} /* F1桌面模型面板渲染 + F4删重复sendCore块 */
 /* D 线 Model Hub 连接面板并入 UI8（原型模拟档）：
    连接状态机对齐 D 线规格 not_connected→testing→connected/failed（+disabled），
    但原型绝不置 connected：形状校验通过只置 simulated_prototype 并明示未真实连接。
@@ -3257,7 +3248,7 @@ document.addEventListener("visibilitychange",()=>{
  else{resumeAllRigs();
   if(LIVE){liveStartAvatarSSE();liveStartApprovalPoll();renderAll()}}});
 
-migrateAvatars();navHTML($("#nav"));navHTML($("#phNav"),true);renderAll();
+migrateAvatars();navHTML($("#nav"));renderAll();
 /* T5-1:真手机首载自动进手机档(≤640px),桌面手动切换不变;
    跨断点 resize/旋转同样跟随,否则模式停留在首载判定、名单不重渲 */
 const _mqMobile=matchMedia("(max-width:640px)");
@@ -3341,7 +3332,6 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{ou
  // ① nav: delegate by data-v so landing always matches the tapped entry
  document.addEventListener("click",function(e){
    var b=e.target.closest("#nav button[data-v]"); if(b){show(b.dataset.v);}
-   var pb=e.target.closest("#phNav button[data-v]"); if(pb){phShow(pb.dataset.v);}
    if(e.target.closest(".comp .screen")||e.target.closest(".comp-expand")){
      document.body.classList.toggle("comp-expanded");
      var x=document.querySelector(".comp-expand"); if(x)x.textContent=document.body.classList.contains("comp-expanded")?"收起电脑区":"展开电脑区（接管时）";
@@ -4334,7 +4324,7 @@ var e0=curEmp();if(e0)fetchConsole(e0,false);
 <script>
 (function(){
  var menu=document.getElementById('ctxMenu');
- function blank(t){return t&&!t.closest('select,input,textarea,a,.side-brand,.menu-pop,.ph-drawer,.company-bar,.ph-company,.side-foot')}
+ function blank(t){return t&&!t.closest('select,input,textarea,a,.side-brand,.menu-pop,.company-bar,.ph-company,.side-foot')}
  function show(x,y){menu.classList.add('on');var w=180,h=56;menu.style.left=Math.min(x,innerWidth-w-8)+'px';menu.style.top=Math.min(y,innerHeight-h-8)+'px'}
  function hide(){menu.classList.remove('on')}
  document.getElementById('ctxCreate').addEventListener('click',function(){hide();openCreate()});
@@ -4444,9 +4434,5 @@ body.mobile .modal{padding:var(--sp-3)}
 .bc-drawer .bc-dacts{grid-template-columns:1fr 1fr 1fr}
 .dacts{display:grid;grid-template-columns:1fr 1fr 1fr}
 /* 手机抽屉底部品牌填空白 */
-.ph-drawer-foot{margin-top:auto;padding-top:var(--sp-4);border-top:1px solid var(--line);display:flex;align-items:center;gap:var(--sp-2)}
-.ph-drawer-foot img{width:36px;height:36px;border-radius:var(--rd-12);object-fit:cover}
-.ph-drawer-foot b{font-size:var(--fs-13);letter-spacing:.14em;display:block}
-.ph-drawer-foot span{font-size:var(--fs-12);color:var(--ink3)}
 </style>
 </html>
