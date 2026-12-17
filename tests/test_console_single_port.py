@@ -49,6 +49,8 @@ from fastapi.testclient import TestClient
 from src.gateway import console_static
 from src.gateway.console_static import (
     CONSOLE_DIST_ENV,
+    DEFAULT_ENTRY_ENV,
+    UI2_DIR_ENV,
     _is_reserved,
     is_installed,
     resolve_console_dist,
@@ -175,18 +177,34 @@ class TestApiIsNotShadowed:
 
 
 class TestConsoleIsServed:
-    def test_root_serves_the_shell(self, client, console_dist):
+    def test_root_serves_the_ui2_shell_by_default(self, client, console_dist):
+        # 默认入口已切 ui2：根路径直达 2.0 工作台外壳（标题钉住身份，
+        # 不只验 200/html——旧 console 外壳同样满足后两者）。
         response = client.get("/")
         assert response.status_code == 200
         assert response.headers["content-type"].startswith("text/html")
         assert "<!doctype html>" in response.text.lower()
+        assert "JARVIS 工作台" in response.text
+        assert '<base href="/">' in response.text
+        assert response.headers["cache-control"] == "no-store"
 
     def test_a_deep_link_falls_back_to_the_shell(self, client, console_dist):
         # Client-side routes must survive a reload; otherwise every shareable
-        # console URL 404s.
+        # URL 404s. 未知路径回落默认入口（ui2）外壳。
         response = client.get("/approvals")
         assert response.status_code == 200
         assert response.headers["content-type"].startswith("text/html")
+        assert "JARVIS 工作台" in response.text
+
+    def test_the_legacy_console_keeps_its_prefix(self, client, console_dist):
+        # /console/* 保留旧驾驶舱；/ui2/ 是同一工作台的别名。
+        legacy = client.get("/console/")
+        assert legacy.status_code == 200
+        assert legacy.headers["content-type"].startswith("text/html")
+        assert "JARVIS 工作台" not in legacy.text
+        alias = client.get("/ui2/")
+        assert alias.status_code == 200
+        assert "JARVIS 工作台" in alias.text
 
     def test_built_assets_are_served(self, client, console_dist):
         html = (console_dist / "index.html").read_text(encoding="utf-8")
@@ -239,7 +257,10 @@ class TestStaticCacheControl:
     """
 
     @pytest.fixture
-    def cache_client(self, tmp_path):
+    def cache_client(self, tmp_path, monkeypatch):
+        # 只测旧 console 的缓存分档：默认入口回滚 + ui2 指向不存在，
+        # 不依赖仓库里 ui2-workbench 是否在位。
+        monkeypatch.setenv(DEFAULT_ENTRY_ENV, "console")
         dist = tmp_path / "dist"
         (dist / "assets").mkdir(parents=True)
         (dist / "index.html").write_text(
@@ -253,7 +274,7 @@ class TestStaticCacheControl:
             "self.addEventListener('install', () => {})", encoding="utf-8"
         )
         app = FastAPI()
-        console_static.mount_console(app, dist)
+        console_static.mount_console(app, dist, ui2_dir=tmp_path / "no-ui2")
         with TestClient(app) as client:
             yield client
 
@@ -328,6 +349,9 @@ class TestTheFallbackCannotShadowLaterRoutes:
 class TestNoBuildOutputKeepsApiOnlyBehaviour:
     def test_no_fallback_is_installed_without_a_bundle(self, monkeypatch, tmp_path):
         monkeypatch.setenv(CONSOLE_DIST_ENV, str(tmp_path / "absent"))
+        # 默认入口 ui2 同样缺席，才是真正的「无界面产物」；只缺旧包时
+        # ui2 仍服务根路径（见 TestUi2DefaultEntry）。
+        monkeypatch.setenv(UI2_DIR_ENV, str(tmp_path / "absent-ui2"))
         assert is_installed(get_app()) is False
 
     def test_the_fallback_is_installed_with_a_bundle(self, console_dist):
@@ -341,6 +365,9 @@ class TestNoBuildOutputKeepsApiOnlyBehaviour:
     ):
         """没有构建产物时，浏览器导航必须拿到能照做的中文 404，而不是 500。"""
         monkeypatch.setenv(CONSOLE_DIST_ENV, str(tmp_path / "absent"))
+        # 默认入口 ui2 同样缺席，才是真正的「无界面产物」；只缺旧包时
+        # ui2 仍服务根路径（见 TestUi2DefaultEntry）。
+        monkeypatch.setenv(UI2_DIR_ENV, str(tmp_path / "absent-ui2"))
         with TestClient(get_app()) as client:
             response = client.get("/goals")
         assert response.status_code == 404
@@ -352,6 +379,9 @@ class TestNoBuildOutputKeepsApiOnlyBehaviour:
 
     def test_the_api_still_works_without_a_bundle(self, monkeypatch, tmp_path):
         monkeypatch.setenv(CONSOLE_DIST_ENV, str(tmp_path / "absent"))
+        # 默认入口 ui2 同样缺席，才是真正的「无界面产物」；只缺旧包时
+        # ui2 仍服务根路径（见 TestUi2DefaultEntry）。
+        monkeypatch.setenv(UI2_DIR_ENV, str(tmp_path / "absent-ui2"))
         with TestClient(get_app()) as client:
             assert client.get("/v1/health").status_code == 200
             assert client.get("/").status_code == 404
@@ -433,6 +463,10 @@ def pwa_bundle(tmp_path, monkeypatch) -> Path:
         else:
             shutil.copy2(item, bundle / item.name)
     monkeypatch.setenv(CONSOLE_DIST_ENV, str(bundle))
+    # PWA 断言测的是旧 console 的 manifest/sw：默认入口 ui2 优先时根
+    # /manifest.webmanifest、/sw.js 会先命中 ui2 同名文件，断言就测错
+    # 对象了。ui2 指向不存在 → 诚实回落旧 console，测的仍是本包。
+    monkeypatch.setenv(UI2_DIR_ENV, str(tmp_path / "absent-ui2"))
     return bundle
 
 
@@ -613,3 +647,206 @@ def test_api_docs_are_closed_by_default_and_open_only_with_dev_switch(monkeypatc
     ) as prod_app:
         assert prod_app.get("/docs").status_code == 404
         assert prod_app.get("/openapi.json").status_code == 404
+
+
+# ---------------------------------------------------------------------------
+# 默认入口 ui2（根直达工作台 / /console/* 保留旧包 / 回滚开关）
+# ---------------------------------------------------------------------------
+
+def _make_bundle(root: Path, marker: str) -> Path:
+    root.mkdir(parents=True)
+    (root / "index.html").write_text(
+        f"<!doctype html><html><head><title>{marker}</title></head>"
+        f"<body>{marker}</body></html>",
+        encoding="utf-8",
+    )
+    return root
+
+
+@pytest.fixture
+def entry_bundles(tmp_path):
+    """ui2 + 旧 console 两套最小产物，文件互不重名以便分辨来源。"""
+    ui2 = _make_bundle(tmp_path / "ui2", "UI2-SHELL")
+    (ui2 / "adapter.js").write_text("// ui2 adapter", encoding="utf-8")
+    (ui2 / "manifest.webmanifest").write_text(
+        '{"name": "ui2"}', encoding="utf-8"
+    )
+    console = _make_bundle(tmp_path / "console", "CONSOLE-SHELL")
+    (console / "assets").mkdir()
+    (console / "assets" / "index-AbCd1234.js").write_text(
+        "// console bundle", encoding="utf-8"
+    )
+    (console / "favicon.svg").write_text("<svg/>", encoding="utf-8")
+    return ui2, console
+
+
+def _entry_client(monkeypatch, ui2, console, entry=None):
+    if entry is None:
+        monkeypatch.delenv(DEFAULT_ENTRY_ENV, raising=False)
+    else:
+        monkeypatch.setenv(DEFAULT_ENTRY_ENV, entry)
+    app = FastAPI()
+    console_static.mount_console(app, console, ui2_dir=ui2)
+    return app, TestClient(app)
+
+
+class TestUi2DefaultEntry:
+    """默认入口切换的契约：根=ui2、/console/*=旧包、回滚=旧行为。
+
+    用临时产物而非仓库真包：来源标记互不重名，断言能分辨每个响应
+    到底出自哪套界面，不靠「200 + html」蒙混。
+    """
+
+    def test_root_and_unknown_paths_serve_the_ui2_shell(
+        self, entry_bundles, monkeypatch
+    ):
+        ui2, console = entry_bundles
+        app, client = _entry_client(monkeypatch, ui2, console)
+        assert app.state.default_entry == "ui2"
+        for path in ("/", "/index.html", "/approvals", "/deep/unknown/route"):
+            response = client.get(path)
+            assert response.status_code == 200, path
+            assert "UI2-SHELL" in response.text, path
+            # 深层未知路径靠注入的 base 把相对引用钉回根。
+            assert '<base href="/">' in response.text, path
+            assert response.headers["cache-control"] == "no-store", path
+
+    def test_ui2_static_wins_and_console_assets_stay_reachable(
+        self, entry_bundles, monkeypatch
+    ):
+        ui2, console = entry_bundles
+        _app, client = _entry_client(monkeypatch, ui2, console)
+        adapter = client.get("/adapter.js")
+        assert adapter.status_code == 200
+        assert "ui2 adapter" in adapter.text
+        manifest = client.get("/manifest.webmanifest")
+        assert manifest.status_code == 200
+        assert manifest.headers["content-type"].startswith(
+            "application/manifest+json"
+        )
+        assert '"ui2"' in manifest.text
+        # 旧 console 的哈希资产（绝对 /assets/* 引用）经第二候选命中，
+        # 缓存分档不变。
+        asset = client.get("/assets/index-AbCd1234.js")
+        assert asset.status_code == 200
+        assert "console bundle" in asset.text
+        assert asset.headers["cache-control"] == (
+            "public, max-age=31536000, immutable"
+        )
+        favicon = client.get("/favicon.svg")
+        assert favicon.status_code == 200
+
+    def test_console_prefix_always_serves_the_legacy_bundle(
+        self, entry_bundles, monkeypatch
+    ):
+        ui2, console = entry_bundles
+        _app, client = _entry_client(monkeypatch, ui2, console)
+        for path in ("/console", "/console/", "/console/index.html",
+                     "/console/some-route"):
+            response = client.get(path)
+            assert response.status_code == 200, path
+            assert "CONSOLE-SHELL" in response.text, path
+        asset = client.get("/console/assets/index-AbCd1234.js")
+        assert asset.status_code == 200
+        assert "console bundle" in asset.text
+        missing = client.get("/console/assets/__missing__.js")
+        assert missing.status_code == 404
+        assert missing.json()["detail"]["code"] == "CONSOLE_ASSET_NOT_FOUND"
+
+    def test_missing_asset_and_non_navigation_stay_json_404(
+        self, entry_bundles, monkeypatch
+    ):
+        ui2, console = entry_bundles
+        _app, client = _entry_client(monkeypatch, ui2, console)
+        missing = client.get("/__missing__.js")
+        assert missing.status_code == 404
+        assert missing.headers["content-type"].startswith("application/json")
+        assert missing.json()["detail"]["code"] == "CONSOLE_ASSET_NOT_FOUND"
+        # API 前缀与非导航方法不被外壳吞掉。
+        for path in ("/v1/does-not-exist", "/api/does-not-exist"):
+            response = client.get(path)
+            assert response.status_code == 404, path
+            assert response.headers["content-type"].startswith(
+                "application/json"
+            ), path
+        posted = client.post("/no-such-client-route")
+        assert posted.status_code == 404
+        assert posted.headers["content-type"].startswith("application/json")
+
+    def test_rollback_switch_restores_the_legacy_root(
+        self, entry_bundles, monkeypatch
+    ):
+        ui2, console = entry_bundles
+        app, client = _entry_client(monkeypatch, ui2, console, entry="console")
+        assert app.state.default_entry == "console"
+        root = client.get("/")
+        assert root.status_code == 200
+        assert "CONSOLE-SHELL" in root.text
+        unknown = client.get("/approvals")
+        assert "CONSOLE-SHELL" in unknown.text
+        # 回滚即旧行为：ui2 资产不进根回落。
+        assert client.get("/adapter.js").status_code == 404
+        # /console/* 在回滚模式同样可用。
+        assert "CONSOLE-SHELL" in client.get("/console/").text
+
+    def test_missing_ui2_falls_back_to_console_with_a_warning(
+        self, entry_bundles, monkeypatch, tmp_path, caplog
+    ):
+        _ui2, console = entry_bundles
+        with caplog.at_level("WARNING", logger="src.gateway.console_static"):
+            app, client = _entry_client(
+                monkeypatch, tmp_path / "absent-ui2", console
+            )
+        assert app.state.default_entry == "console"
+        assert "CONSOLE-SHELL" in client.get("/").text
+        warnings = [
+            record.getMessage()
+            for record in caplog.records
+            if record.name == "src.gateway.console_static"
+        ]
+        assert any("回落旧 console" in line for line in warnings), warnings
+
+    def test_missing_console_still_serves_ui2_and_console_prefix_is_honest(
+        self, entry_bundles, monkeypatch, tmp_path
+    ):
+        ui2, _console = entry_bundles
+        app, client = _entry_client(
+            monkeypatch, ui2, tmp_path / "absent-console"
+        )
+        assert app.state.default_entry == "ui2"
+        assert is_installed(app) is True
+        assert "UI2-SHELL" in client.get("/").text
+        # 显式点名旧包而旧包缺失：诚实提示，不拿 ui2 外壳冒充。
+        legacy = client.get("/console/")
+        assert legacy.status_code == 404
+        assert legacy.json()["detail"]["code"] == "CONSOLE_NOT_BUILT"
+
+    def test_both_missing_keeps_the_chinese_hint(
+        self, monkeypatch, tmp_path
+    ):
+        app, client = _entry_client(
+            monkeypatch, tmp_path / "absent-ui2", tmp_path / "absent-console"
+        )
+        assert is_installed(app) is False
+        response = client.get("/")
+        assert response.status_code == 404
+        detail = response.json()["detail"]
+        assert detail["code"] == "CONSOLE_NOT_BUILT"
+        assert re.search(r"[\u4e00-\u9fff]", detail["message"])
+
+    def test_unrecognised_entry_value_defaults_to_ui2_with_a_warning(
+        self, entry_bundles, monkeypatch, caplog
+    ):
+        ui2, console = entry_bundles
+        with caplog.at_level("WARNING", logger="src.gateway.console_static"):
+            app, client = _entry_client(
+                monkeypatch, ui2, console, entry="banana"
+            )
+        assert app.state.default_entry == "ui2"
+        assert "UI2-SHELL" in client.get("/").text
+        warnings = [
+            record.getMessage()
+            for record in caplog.records
+            if record.name == "src.gateway.console_static"
+        ]
+        assert any("无法识别" in line for line in warnings), warnings
