@@ -1027,22 +1027,26 @@ def run_item5(ev: Evidence, instance: Instance, state: Dict[str, Any]) -> None:
         ok=status == 200 and not hit, response=members,
     )
 
-    dist = REPO / "apps" / "console" / "console" / "dist"
+    dist = REPO / "console"
     hits: List[str] = []
+    scanned = 0
     if dist.exists():
         for asset in dist.rglob("*.js"):
             try:
                 source = asset.read_text(encoding="utf-8", errors="replace")
             except Exception:
                 continue
+            scanned += 1
             for term in ("由谁创建", "创建了你", "你由", "创建者", "创建人"):
                 if term in source:
                     hits.append(f"{asset.name}:{term}")
     ev.check(
         "5", "控制台构建包不含“由谁创建”类文案",
         f"扫描 {dist}/*.js",
-        "0 命中", f"{len(hits)} 命中 {hits[:5]}",
-        ok=not hits,
+        "扫描到 JS 且 0 命中",
+        f"扫描 {scanned} 个 JS，{len(hits)} 命中 {hits[:5]}",
+        # dist 缺失/无 JS 时 hits 必为 []，旧写法空过——扫描为 0 即失败。
+        ok=scanned > 0 and not hits,
         note="只证明文案未打包，不证明接口不泄露。",
     )
 
