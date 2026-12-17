@@ -478,9 +478,15 @@ def test_gateway_invalid_avatar_and_parent_422(client):
     assert child.status_code == 201, child.text
     child_id = child.json()["bot"]["id"]
 
-    # patch 非法 avatar / 自指 / 不存在 / 成环一律 422。
+    # patch 自指 / 不存在 / 成环一律 422。首位 Bot 是总负责人
+    # （chief），本体头像 00 对它合法；成员子 Bot patch 00 仍 422。
+    rejected = client.patch(
+        f"/v1/workbench/bots/{child_id}",
+        json={"avatar_id": "jarvis-family-00"},
+        headers=headers,
+    )
+    assert rejected.status_code == 422, rejected.text
     for payload in (
-        {"avatar_id": "jarvis-family-00"},
         {"parent_agent_id": bot_id},
         {"parent_agent_id": "bot-ghost"},
         {"parent_agent_id": child_id},
@@ -493,3 +499,23 @@ def test_gateway_invalid_avatar_and_parent_422(client):
     fetched = client.get(f"/v1/workbench/bots/{bot_id}", headers=headers)
     assert fetched.json()["bot"]["avatar_id"] == ""
     assert fetched.json()["bot"]["parent_agent_id"] == ""
+
+
+def test_chief_avatar_00_allowed_only_for_chief(store):
+    """首位 JARVIS（chief）本体头像 jarvis-family-00 必须能落库；
+    普通员工选 00 仍拒绝（Hughes 第二个 Bot 创建不了根因之一）。"""
+    chief_cfg = {"identity": {"collaboration_role": "chief", "is_chief": True}}
+    chief = _bot(
+        store, name="JARVIS", avatar_id="jarvis-family-00",
+        advanced_config=chief_cfg,
+    )
+    assert chief["avatar_id"] == "jarvis-family-00"
+    # chief patch 保留 00 合法。
+    updated = store.update_bot(ALICE, chief["id"], {"avatar_id": "jarvis-family-00"})
+    assert updated["avatar_id"] == "jarvis-family-00"
+    # 普通员工创建/patch 用 00 仍拒绝。
+    with pytest.raises(RegistryFieldError):
+        _bot(store, name="成员", avatar_id="jarvis-family-00")
+    member = _bot(store, name="成员二")
+    with pytest.raises(RegistryFieldError):
+        store.update_bot(ALICE, member["id"], {"avatar_id": "jarvis-family-00"})
