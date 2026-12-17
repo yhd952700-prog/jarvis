@@ -526,23 +526,13 @@ class TaskLedger:
         employees = list(employees or ())
         with self._lock:
             conn = self._connection()
-            stamp = int(time.time())
-            backup_path = f"{self._db_path}.bak-identity-backfill-{stamp}"
-            seq = 1
-            while os.path.exists(backup_path):
-                seq += 1
-                backup_path = f"{self._db_path}.bak-identity-backfill-{stamp}-{seq}"
-            dest = sqlite3.connect(backup_path)
-            try:
-                conn.backup(dest)
-            finally:
-                dest.close()
             result: Dict[str, Any] = {
-                "backup_path": backup_path,
+                "backup_path": None,
                 "updated": 0,
                 "skipped_ambiguous": 0,
                 "skipped_unknown": 0,
             }
+            plan = []
             for table in ("tasks", "task_steps"):
                 rows = conn.execute(
                     f"SELECT rowid, assignee_id, assignee_name FROM {table} "
@@ -552,7 +542,7 @@ class TaskLedger:
                     assignee_id = str(row[1] or "").strip()
                     assignee_name = str(row[2] or "").strip()
                     if assignee_name and assignee_id != assignee_name:
-                        continue  # 已是真 id（或多名展示），不动
+                        continue
                     ref = assignee_name or assignee_id
                     resolution = canonical_agent_id(
                         ref, bots=bots, employees=employees
@@ -565,14 +555,29 @@ class TaskLedger:
                         continue
                     if resolution.agent_id == assignee_id:
                         continue
-                    conn.execute(
-                        f"UPDATE {table} SET assignee_id = ? WHERE rowid = ?",
-                        (resolution.agent_id, row[0]),
-                    )
-                    result["updated"] += 1
+                    plan.append((table, row[0], resolution.agent_id))
+            if not plan:
+                return result
+            stamp = int(time.time())
+            backup_path = f"{self._db_path}.bak-identity-backfill-{stamp}"
+            seq = 1
+            while os.path.exists(backup_path):
+                seq += 1
+                backup_path = f"{self._db_path}.bak-identity-backfill-{stamp}-{seq}"
+            dest = sqlite3.connect(backup_path)
+            try:
+                conn.backup(dest)
+            finally:
+                dest.close()
+            result["backup_path"] = backup_path
+            for table, rowid, agent_id in plan:
+                conn.execute(
+                    f"UPDATE {table} SET assignee_id = ? WHERE rowid = ?",
+                    (agent_id, rowid),
+                )
+                result["updated"] += 1
             conn.commit()
             return result
-
     def rollback_assignee_backfill(self, backup_path: str) -> None:
         """回滚 assignee 回填：关连接、整库恢复备份、重开并验 schema。"""
         from src.workbench.agent_identity import rollback_file

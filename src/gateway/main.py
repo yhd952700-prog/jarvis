@@ -1497,6 +1497,21 @@ async def lifespan(app: FastAPI):
     _enforce_startup_migration()
     _enforce_startup_data_gate()
 
+    # 身份回填启动迁移：employee/技能绑定/任务台账/org 四个
+    # backfill + team/budget/memory 收敛，全部幂等、有变更才
+    # 备份、单步失败不阻断启动（旧兼容读路径仍在，下次重试）。
+    try:
+        from ..workbench.identity_startup import run_identity_backfills
+
+        _identity_result = run_identity_backfills()
+        if _identity_result.get("changed"):
+            logger.info(
+                "身份回填启动迁移完成：%d 条收敛到不可变 Agent ID",
+                _identity_result["changed"],
+            )
+    except Exception:  # noqa: BLE001 - 回填失败不阻断启动
+        logger.warning("identity backfill startup migration failed", exc_info=True)
+
     # 有界清扫上一次进程被强杀 / 断电后留在临时目录里的自产产物（升级暂存、
     # 自检沙箱、恢复 staging、提醒脚本）。只认本程序命名模式 + pid 已退出 +
     # 超过保留期；失败只记 debug，绝不阻断启动。

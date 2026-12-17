@@ -950,7 +950,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         manager = _manager()
         emp = _visible_or_404(manager, name, viewer)
         try:
-            return get_employee_budget(emp.name)
+            return get_employee_budget(emp.name, agent_id=str(getattr(emp, "employee_id", "") or ""))
         except BudgetError as exc:
             raise _http(400, "invalid_budget", str(exc)) from exc
         except BudgetStoreError as exc:
@@ -970,7 +970,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         emp = _writable_or_404(manager, name, viewer)
         patch = req.model_dump(exclude_unset=True)
         try:
-            return set_employee_budget(emp.name, patch)
+            return set_employee_budget(emp.name, patch, agent_id=str(getattr(emp, "employee_id", "") or ""))
         except BudgetError as exc:
             raise _http(400, "invalid_budget", str(exc)) from exc
         except BudgetStoreError as exc:
@@ -985,7 +985,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         manager = _manager()
         emp = _writable_or_404(manager, name, viewer)
         try:
-            removed = delete_employee_budget(emp.name)
+            removed = delete_employee_budget(emp.name, agent_id=str(getattr(emp, "employee_id", "") or ""))
         except BudgetError as exc:
             raise _http(400, "invalid_budget", str(exc)) from exc
         except BudgetStoreError as exc:

@@ -334,6 +334,11 @@ def _assignment_dict(row: sqlite3.Row) -> Dict[str, Any]:
         "subject_agent_id": (
             row["subject_agent_id"] if "subject_agent_id" in row.keys() else ""
         ) or "",
+        # 不可变 Agent ID 别名：新调用方认 agent_id，旧 subject_id
+        # （员工名）保留兼容，不删列。
+        "agent_id": (
+            row["subject_agent_id"] if "subject_agent_id" in row.keys() else ""
+        ) or "",
         "subject_label": row["subject_label"],
         "title": row["title"],
         "is_lead": bool(row["is_lead"]),
@@ -548,7 +553,11 @@ def _would_cycle(connection: sqlite3.Connection, account_id: str, node_id: str, 
 # ── 主体校验 ──────────────────────────────────────────────────
 
 
-def _clean_subject(subject_type: Any, subject_id: Any) -> Tuple[str, str, str, str]:
+def _clean_subject(
+    subject_type: Any,
+    subject_id: Any,
+    subject_agent_id: Any = None,
+) -> Tuple[str, str, str, str]:
     """校验成员主体，返回 ``(kind, subject_id, label, subject_agent_id)``。
 
     身份统一口径：``subject_agent_id`` 是不可变 Agent ID 关联键
@@ -562,6 +571,10 @@ def _clean_subject(subject_type: Any, subject_id: Any) -> Tuple[str, str, str, s
     if kind not in SUBJECT_TYPES:
         raise deny(422, "ORG_SUBJECT_TYPE_INVALID", "成员类型只能是 employee（AI 员工）或 human（账号）。")
     sid = str(subject_id or "").strip()
+    explicit_agent_id = str(subject_agent_id or "").strip()
+    if not sid:
+        # 新调用方只给不可变 Agent ID 也可（subject_id 旧字段可空）。
+        sid = explicit_agent_id
     if not sid:
         raise deny(422, "ORG_SUBJECT_REQUIRED", "成员不能为空。")
     if kind == "human":
@@ -623,6 +636,18 @@ def _clean_subject(subject_type: Any, subject_id: Any) -> Tuple[str, str, str, s
             "UNKNOWN_EMPLOYEE",
             f"员工库里没有名为「{sid}」的 AI 员工；请先在员工管理中创建。",
         )
+    if explicit_agent_id:
+        acceptable = {
+            agent_id,
+            str((by_name.get(name) or {}).get("employee_id") or ""),
+        }
+        if explicit_agent_id not in acceptable:
+            raise deny(
+                422,
+                "ORG_SUBJECT_ID_MISMATCH",
+                "subject_id 与 subject_agent_id 不是同一个人；本次未写入。",
+            )
+        agent_id = explicit_agent_id if not agent_id else agent_id
     role = str((by_name.get(name) or {}).get("role_description") or "").strip()
     label = f"{name}（{role}）" if role else name
     return kind, name, label, agent_id
@@ -641,53 +666,63 @@ def backfill_subject_agent_ids(*, bots=(), employees=()) -> Dict[str, Any]:
     bots = list(bots or ())
     employees = list(employees or ())
     path = db_path()
-    backup_path = None
-    if os.path.exists(path):
-        stamp = int(time.time())
-        backup_path = f"{path}.bak-identity-backfill-{stamp}"
-        seq = 1
-        while os.path.exists(backup_path):
-            seq += 1
-            backup_path = f"{path}.bak-identity-backfill-{stamp}-{seq}"
-        source = _connect()
-        try:
-            dest = sqlite3.connect(backup_path)
-            try:
-                source.backup(dest)
-            finally:
-                dest.close()
-        finally:
-            source.close()
     result: Dict[str, Any] = {
-        "backup_path": backup_path,
+        "backup_path": None,
         "updated": 0,
         "skipped_ambiguous": 0,
         "skipped_unknown": 0,
     }
-    with _tx() as connection:
+    if not os.path.exists(path):
+        return result
+    # 先只读规划：无可回填行时零备份零写入（启动迁移每轮调用幂等）。
+    def _plan(connection):
         rows = connection.execute(
             "SELECT assignment_id, subject_id FROM org_assignments "
             "WHERE subject_type = 'employee' "
             "AND (subject_agent_id IS NULL OR subject_agent_id = '')"
         ).fetchall()
+        plan = []
         for row in rows:
             resolution = canonical_agent_id(
                 row["subject_id"], bots=bots, employees=employees
             )
             if resolution.ambiguous:
                 result["skipped_ambiguous"] += 1
-                continue
-            if not resolution.agent_id:
+            elif not resolution.agent_id:
                 result["skipped_unknown"] += 1
-                continue
-            connection.execute(
-                "UPDATE org_assignments SET subject_agent_id = ? "
-                "WHERE assignment_id = ?",
-                (resolution.agent_id, row["assignment_id"]),
-            )
-            result["updated"] += 1
-    return result
+            else:
+                plan.append((row["assignment_id"], resolution.agent_id))
+        return plan
 
+    plan = _read(_plan)
+    if not plan:
+        return result
+    stamp = int(time.time())
+    backup_path = f"{path}.bak-identity-backfill-{stamp}"
+    seq = 1
+    while os.path.exists(backup_path):
+        seq += 1
+        backup_path = f"{path}.bak-identity-backfill-{stamp}-{seq}"
+    source = _connect()
+    try:
+        dest = sqlite3.connect(backup_path)
+        try:
+            source.backup(dest)
+        finally:
+            dest.close()
+    finally:
+        source.close()
+    result["backup_path"] = backup_path
+    with _tx() as connection:
+        for assignment_id, agent_id in plan:
+            cursor = connection.execute(
+                "UPDATE org_assignments SET subject_agent_id = ? "
+                "WHERE assignment_id = ? "
+                "AND (subject_agent_id IS NULL OR subject_agent_id = '')",
+                (agent_id, assignment_id),
+            )
+            result["updated"] += cursor.rowcount
+    return result
 
 def rollback_subject_agent_backfill(backup_path: str) -> None:
     """回滚 org 回填：整库恢复备份（备份保留不删）。"""
@@ -788,6 +823,9 @@ def _active_tasks(viewer: Any, employees: Set[str]) -> Dict[str, Any]:
             raw = task.get("assigned_employee")
             if raw:
                 names.add(str(raw))
+            raw_id = task.get("assigned_employee_id")
+            if raw_id:
+                names.add(str(raw_id))
             for name in task.get("assigned_employees") or []:
                 if name:
                     names.add(str(name))
@@ -963,9 +1001,11 @@ def _impact(
 
     # 三类告警：有人失去负责人 / 任务无人接管 / 组织内任职失效。
     employees = {
-        item["subject_id"]
+        value
         for item in removed
-        if item["subject_type"] == "employee" and item["subject_id"]
+        if item["subject_type"] == "employee"
+        for value in (item["subject_id"], item.get("subject_agent_id") or "")
+        if value
     }
     unattended = _active_tasks(viewer, employees)
     authority_items = [
@@ -1116,13 +1156,15 @@ class NodeMoveRequest(BaseModel):
 
 class LeadRequest(BaseModel):
     subject_type: str = Field("employee", description="employee 或 human")
-    subject_id: str
+    subject_id: str = ""
+    subject_agent_id: str = ""
     title: str = ""
 
 
 class AssignmentCreateRequest(BaseModel):
     subject_type: str = Field("employee", description="employee 或 human")
-    subject_id: str
+    subject_id: str = ""
+    subject_agent_id: str = ""
     subject_label: str = ""
     title: str = ""
     is_primary: bool = False
@@ -1669,7 +1711,7 @@ def delete_node(
 def set_lead(node_id: str, req: LeadRequest, viewer=Depends(_org_viewer)) -> Dict[str, Any]:
     """设置/更换节点负责人。已在岗的成员会被就地提升为负责人，不重复建记录。"""
     account = viewer.principal
-    subject_type, subject_id, label, subject_agent_id = _clean_subject(req.subject_type, req.subject_id)
+    subject_type, subject_id, label, subject_agent_id = _clean_subject(req.subject_type, req.subject_id, req.subject_agent_id)
     title = str(req.title or "").strip()[:MAX_TITLE]
     with _tx() as connection:
         _node_row(connection, account, node_id)
@@ -1811,7 +1853,7 @@ def add_member(
 ) -> Dict[str, Any]:
     """把 AI 员工 / 账号挂到节点上，可设主岗与汇报对象。"""
     account = viewer.principal
-    subject_type, subject_id, auto_label, subject_agent_id = _clean_subject(req.subject_type, req.subject_id)
+    subject_type, subject_id, auto_label, subject_agent_id = _clean_subject(req.subject_type, req.subject_id, req.subject_agent_id)
     label = str(req.subject_label or "").strip()[:MAX_LABEL] or auto_label
     title = str(req.title or "").strip()[:MAX_TITLE]
     with _tx() as connection:
@@ -1828,6 +1870,20 @@ def add_member(
                     409,
                     "ORG_LEAD_EXISTS",
                     "该节点已经有负责人；请用 PUT /v1/org/nodes/{id}/lead 更换，避免静默覆盖。",
+                )
+        if subject_agent_id:
+            # 同一人改名后旧名行还在：按不可变 id 防重，不靠名字唯一索引。
+            duplicate = connection.execute(
+                "SELECT assignment_id FROM org_assignments "
+                "WHERE account_id = ? AND node_id = ? AND subject_type = ? "
+                "AND subject_agent_id = ?",
+                (account, node_id, subject_type, subject_agent_id),
+            ).fetchone()
+            if duplicate is not None:
+                raise deny(
+                    409,
+                    "ORG_ASSIGNMENT_EXISTS",
+                    "该成员已经在这个节点上；如需调整主兼岗或汇报关系，请修改现有任职记录。",
                 )
         assignment_id = uuid.uuid4().hex
         now = time.time()

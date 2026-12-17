@@ -722,18 +722,31 @@ def _target_skills(target: str) -> List[Dict[str, Any]]:
     except Exception:  # noqa: BLE001
         bots = []
     names = {str(item.get("name") or "") for item in bots if item.get("name")}
+    # 身份再收敛：绑定带不可变 employee_id 时按 id 认人（改名不断线、
+    # 重名不串话）；旧无 id 行才退回名字兼容。
+    agent_ids = {
+        str(item.get("employee_id") or item.get("agent_id") or "")
+        for item in bots
+        if item.get("employee_id") or item.get("agent_id")
+    }
     store = SkillBindingStore()
     out: List[Dict[str, Any]] = []
     for binding in store.list_all():
         employee = str(binding.get("employee") or "")
-        if employee in names:
-            out.append(
-                {
-                    "skill_id": binding.get("skill_id"),
-                    "employee": employee,
-                    "skill_name": binding.get("skill_name") or binding.get("skill_id"),
-                }
-            )
+        employee_id = str(binding.get("employee_id") or "")
+        if employee_id:
+            if employee_id not in agent_ids:
+                continue
+        elif employee not in names:
+            continue
+        out.append(
+            {
+                "skill_id": binding.get("skill_id"),
+                "employee": employee,
+                "employee_id": employee_id,
+                "skill_name": binding.get("skill_name") or binding.get("skill_id"),
+            }
+        )
     return out
 
 
@@ -915,7 +928,11 @@ def absorb_from_member(owner: str, source: str, *, limit: int = 200) -> Dict[str
         new_memories += 1
     new_skills = 0
     known_skills = {
-        (str(item.get("source_account") or ""), str(item.get("skill_id") or ""), str(item.get("employee") or ""))
+        (
+            str(item.get("source_account") or ""),
+            str(item.get("skill_id") or ""),
+            str(item.get("employee_id") or item.get("employee") or ""),
+        )
         for item in absorbed
         if item.get("kind") == "skill"
     }
@@ -924,7 +941,11 @@ def absorb_from_member(owner: str, source: str, *, limit: int = 200) -> Dict[str
     except Exception:  # noqa: BLE001
         skills = []
     for skill in skills:
-        key = (str(source), str(skill.get("skill_id") or ""), str(skill.get("employee") or ""))
+        key = (
+            str(source),
+            str(skill.get("skill_id") or ""),
+            str(skill.get("employee_id") or skill.get("employee") or ""),
+        )
         if key in known_skills:
             continue
         absorbed.append(
@@ -934,6 +955,7 @@ def absorb_from_member(owner: str, source: str, *, limit: int = 200) -> Dict[str
                 "source_account": str(source),
                 "skill_id": str(skill.get("skill_id") or ""),
                 "employee": str(skill.get("employee") or ""),
+                "employee_id": str(skill.get("employee_id") or ""),
                 "skill_name": str(skill.get("skill_name") or skill.get("skill_id") or ""),
                 "absorbed_at": _now_iso(),
             }
@@ -983,7 +1005,11 @@ def list_absorbed(source: Optional[str] = None, limit: int = 100) -> List[Dict[s
 
 def _find_bot(target: str, bot_id: str) -> Dict[str, Any]:
     for bot in _target_bots(target):
-        if str(bot.get("employee_id") or "") == str(bot_id) or str(bot.get("name") or "") == str(bot_id):
+        wanted = str(bot_id or "").strip()
+        if wanted and wanted in {
+            str(bot.get(key) or "").strip()
+            for key in ("employee_id", "agent_id", "id", "name")
+        } - {""}:
             return bot
     raise deny(404, _accounts.CODE_SUBTREE_DENIED, _accounts.NEUTRAL_NOT_FOUND_MESSAGE)
 

@@ -639,6 +639,15 @@ class WorkbenchStore:
             ).fetchone()
         return _bot_row(row) if row is not None else None
 
+    def list_bot_identities_unscoped(self) -> List[Dict[str, Any]]:
+        """迁移专用：全部 Bot 的 id/name/owner（不做可见性判断，
+        只供身份回填解析，不回显给用户）。"""
+        with self._lock, self._connect() as conn:
+            rows = conn.execute("SELECT id, name, owner FROM bots").fetchall()
+        return [
+            {"id": row[0], "name": row[1], "owner": row[2]} for row in rows
+        ]
+
     def resolve_bot_ref(self, ref: Any):
         """旧引用（Bot id / 唯一员工名 / 「贾维斯」）→ AgentResolution。
 

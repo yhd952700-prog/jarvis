@@ -433,15 +433,122 @@ def record_entry_for_owner(
     }
 
 
-def list_employee_entries(owner: str, stable_id: str) -> List[Dict[str, Any]]:
-    """某位员工产生的记忆（只按 owner + 稳定 id 精确取）。"""
-    wanted = employee_tag(stable_id)
+def list_employee_entries(
+    owner: str, stable_id: str, legacy_name: str = ""
+) -> List[Dict[str, Any]]:
+    """某位员工产生的记忆（owner + 不可变 id 精确取）。
+
+    ``legacy_name`` 是旧标签兼容：employee_id 补发前写入的记忆
+    标签是 ``employee:<名字>``，回填追加 id 标签前靠旧名双认；
+    stable_id 本身就是名字（旧记录无 id）时行为不变。
+    """
+    wanted = {employee_tag(stable_id)}
+    if legacy_name and str(legacy_name) != str(stable_id):
+        wanted.add(employee_tag(str(legacy_name)))
     rows = _query_entries((str(owner),), "")
     return [
         entry
         for entry in rows
-        if entry.get("source") == EMPLOYEE_SOURCE and wanted in (entry.get("tags") or [])
+        if entry.get("source") == EMPLOYEE_SOURCE
+        and wanted.intersection(entry.get("tags") or [])
     ]
+
+
+def backfill_employee_tags(*, employees=(), bots=()) -> Dict[str, Any]:
+    """存量记忆旧名标签回填：追加 ``employee:<不可变 id>`` 标签。
+
+    只追加、不删旧标签（旧读者仍可按名认）；唯一名解析才补，
+    重名/无此人跳过计数。有变更才整库备份（SQLite backup API），
+    回滚用 :func:`rollback_employee_tag_backfill`。幂等。
+    """
+    from src.workbench.agent_identity import canonical_agent_id
+
+    result: Dict[str, Any] = {
+        "backup_path": None,
+        "updated": 0,
+        "skipped_ambiguous": 0,
+        "skipped_unknown": 0,
+    }
+    path = db_path()
+    if not os.path.exists(path):
+        return result
+    bots = list(bots or ())
+    employees = list(employees or ())
+    known_ids = {
+        str(item.get("employee_id") or item.get("agent_id") or item.get("id") or "")
+        for item in list(employees) + list(bots)
+        if isinstance(item, dict)
+    }
+    connection = _raw_connect()
+    try:
+        rows = connection.execute(
+            "SELECT id, tags FROM account_memory_entries WHERE source = ?",
+            (EMPLOYEE_SOURCE,),
+        ).fetchall()
+        plan = []
+        for row in rows:
+            try:
+                tags = json.loads(row["tags"] or "[]")
+            except Exception:  # noqa: BLE001 - 坏标签行不动
+                continue
+            if not isinstance(tags, list):
+                continue
+            tag_set = {str(tag) for tag in tags}
+            new_tags = list(tags)
+            changed = False
+            for tag in list(tag_set):
+                if not tag.startswith("employee:"):
+                    continue
+                ref = tag[len("employee:"):]
+                if ref in known_ids:
+                    continue
+                resolution = canonical_agent_id(
+                    ref, bots=bots, employees=employees
+                )
+                if resolution.ambiguous:
+                    result["skipped_ambiguous"] += 1
+                    continue
+                if not resolution.agent_id:
+                    result["skipped_unknown"] += 1
+                    continue
+                wanted = employee_tag(resolution.agent_id)
+                if wanted not in tag_set:
+                    new_tags.append(wanted)
+                    tag_set.add(wanted)
+                    changed = True
+            if changed:
+                plan.append((row["id"], json.dumps(new_tags, ensure_ascii=False)))
+        if not plan:
+            return result
+        stamp = int(time.time())
+        backup_path = f"{path}.bak-identity-backfill-{stamp}"
+        seq = 1
+        while os.path.exists(backup_path):
+            seq += 1
+            backup_path = f"{path}.bak-identity-backfill-{stamp}-{seq}"
+        dest = sqlite3.connect(backup_path)
+        try:
+            connection.backup(dest)
+        finally:
+            dest.close()
+        result["backup_path"] = backup_path
+        for entry_id, tags_json in plan:
+            connection.execute(
+                "UPDATE account_memory_entries SET tags = ? WHERE id = ?",
+                (tags_json, entry_id),
+            )
+            result["updated"] += 1
+        connection.commit()
+        return result
+    finally:
+        connection.close()
+
+
+def rollback_employee_tag_backfill(backup_path: str) -> None:
+    """回滚记忆标签回填：整库恢复备份（备份保留不删）。"""
+    from src.workbench.agent_identity import rollback_file
+
+    rollback_file(db_path(), backup_path)
 
 
 # ─── Bot 记忆：内部写入 + 按 Bot 读取（归属仍是账号） ──────────────
