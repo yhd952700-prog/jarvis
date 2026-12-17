@@ -993,7 +993,7 @@ class AIStateManager:
         from ..ai.budget import BudgetExceeded, BudgetStoreError, require_employee_budget
 
         try:
-            require_employee_budget(employee.name)
+            require_employee_budget(employee.name, agent_id=str(getattr(employee, "employee_id", "") or ""))
         except BudgetExceeded as exc:
             logger.warning(
                 "evt=employee_budget_blocked employee=%s violations=%s",
@@ -2449,7 +2449,7 @@ class AIStateManager:
                 try:
                     from ..ai.budget import record_goal_usage
 
-                    record_goal_usage(employee.name, usage)
+                    record_goal_usage(employee.name, usage, agent_id=str(getattr(employee, "employee_id", "") or ""))
                 except Exception as exc:  # noqa: BLE001 - 结算异常不能吞掉目标结果
                     logger.error(
                         "evt=employee_budget_settle_failed employee=%s error=%s",
@@ -4261,7 +4261,9 @@ class AIStateManager:
             )
         from .account_memory import list_employee_entries
 
-        entries = list_employee_entries(self._employee_owner(emp), emp.stable_id())
+        entries = list_employee_entries(
+            self._employee_owner(emp), emp.stable_id(), legacy_name=emp.name
+        )
         return {
             "employee": {
                 "name": emp.name,

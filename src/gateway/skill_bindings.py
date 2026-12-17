@@ -334,10 +334,9 @@ class SkillBindingStore:
         employees = list(employees or ())
         with _PROCESS_WRITE_LOCK:
             with self._lock:
-                backup_path = backup_file(self.path)
                 document = self._load_document()
                 result: Dict[str, Any] = {
-                    "backup_path": backup_path,
+                    "backup_path": None,
                     "updated": 0,
                     "skipped_ambiguous": 0,
                     "skipped_unknown": 0,
@@ -360,6 +359,8 @@ class SkillBindingStore:
                     row["updated_at"] = _now()
                     result["updated"] += 1
                 if result["updated"]:
+                    # 有变更才备份（启动迁移每轮调用不产生备份垃圾）。
+                    result["backup_path"] = backup_file(self.path)
                     self._write_document(document)
                 return result
 

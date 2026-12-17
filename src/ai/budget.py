@@ -324,26 +324,84 @@ class _Store:
                     pass
 
     # -- 公共读写 --------------------------------------------------
-    def read_entry(self, name: str) -> Dict[str, Any]:
-        record = self._load()["employees"].get(name) or {}
+    @staticmethod
+    def _find_key(employees: Dict[str, Any], name: str = "",
+                  agent_id: str = "") -> Optional[str]:
+        """定位条目键：不可变 agent_id 优先（键本身或条目内字段），
+        其次旧名字键、条目内 employee_name（迁键后旧名仍可读）。
+        多条同 id/同名是歧义，抛错 fail-closed，绝不挑一条。"""
+        agent_id = str(agent_id or "").strip()
+        name = str(name or "").strip()
+        if agent_id:
+            matches = [
+                key for key, record in employees.items()
+                if key == agent_id
+                or (isinstance(record, dict)
+                    and str(record.get("agent_id") or "").strip() == agent_id)
+            ]
+            if len(matches) > 1:
+                raise BudgetStoreError(
+                    f"预算表里 agent_id「{agent_id}」有多条记录，无法确认额度。"
+                )
+            if matches:
+                return matches[0]
+        if name:
+            if name in employees:
+                return name
+            matches = [
+                key for key, record in employees.items()
+                if isinstance(record, dict)
+                and str(record.get("employee_name") or "").strip() == name
+            ]
+            if len(matches) > 1:
+                raise BudgetStoreError(
+                    f"预算表里员工「{name}」有多条记录，无法确认额度。"
+                )
+            if matches:
+                return matches[0]
+        return None
+
+    def read_entry(self, name: str, agent_id: str = "") -> Dict[str, Any]:
+        employees = self._load()["employees"]
+        key = self._find_key(employees, name, agent_id)
+        record = employees.get(key) if key is not None else {}
         if not isinstance(record, dict):
             record = {}
         return record
 
-    def write_entry(self, name: str, record: Dict[str, Any]) -> None:
+    def write_entry(self, name: str, record: Dict[str, Any],
+                    agent_id: str = "") -> None:
+        agent_id = str(agent_id or record.get("agent_id") or "").strip()
         with _PROCESS_WRITE_LOCK:
             with self._lock:
                 document = self._load()
-                document["employees"][name] = record
+                employees = document["employees"]
+                existing = self._find_key(employees, name, agent_id)
+                if not agent_id and existing is not None:
+                    old = employees.get(existing)
+                    if isinstance(old, dict):
+                        agent_id = str(old.get("agent_id") or "").strip()
+                entry = dict(record)
+                if agent_id:
+                    entry["agent_id"] = agent_id
+                if name:
+                    entry.setdefault("employee_name", name)
+                # 有不可变 id 时键收敛到 agent_id（旧名键条目整条
+                # 迁移，数据不删；employee_name 保留旧名可读）。
+                key = agent_id or existing or name
+                if existing is not None and existing != key:
+                    employees.pop(existing, None)
+                employees[key] = entry
                 self._write(document)
 
-    def delete_entry(self, name: str) -> bool:
+    def delete_entry(self, name: str, agent_id: str = "") -> bool:
         with _PROCESS_WRITE_LOCK:
             with self._lock:
                 document = self._load()
-                if name not in document["employees"]:
+                key = self._find_key(document["employees"], name, agent_id)
+                if key is None:
                     return False
-                del document["employees"][name]
+                del document["employees"][key]
                 self._write(document)
                 return True
 
@@ -509,15 +567,16 @@ def _evaluate(employee: str, policy: Dict[str, Any], usage: Dict[str, Any]) -> D
     }
 
 
-def _view_for(name: str, store: Optional[_Store] = None) -> Dict[str, Any]:
+def _view_for(name: str, store: Optional[_Store] = None, agent_id: str = "") -> Dict[str, Any]:
     """读取某员工的预算视图；未配置过预算时返回 ``configured=False``。"""
     store = store or _Store()
-    record = store.read_entry(name)
+    record = store.read_entry(name, agent_id)
     policy = _safe_policy(record.get("policy"))
     if policy is None:
         now = datetime.now()
         return {
             "employee": name,
+            "agent_id": str(record.get("agent_id") or agent_id or ""),
             "configured": False,
             "policy": _empty_policy(),
             "period_label": PERIOD_LABELS["day"],
@@ -540,6 +599,7 @@ def _view_for(name: str, store: Optional[_Store] = None) -> Dict[str, Any]:
         # 跨周期：读取时按 0 展示，下一次写入时把新周期落盘。
         usage = _empty_usage()
     view = _evaluate(name, policy, usage)
+    view["agent_id"] = str(record.get("agent_id") or agent_id or "")
     view["configured"] = True
     view["window"] = current
     return view
@@ -548,18 +608,18 @@ def _view_for(name: str, store: Optional[_Store] = None) -> Dict[str, Any]:
 # ─── 对外 API ──────────────────────────────────────────────────
 
 
-def get_employee_budget(name: str) -> Dict[str, Any]:
+def get_employee_budget(name: str, agent_id: str = "") -> Dict[str, Any]:
     """读取某员工的预算（含当期消耗、剩余额度、是否已超限）。"""
-    return _view_for(_clean_name(name))
+    return _view_for(_clean_name(name), agent_id=agent_id)
 
 
-def set_employee_budget(name: str, patch: Dict[str, Any]) -> Dict[str, Any]:
+def set_employee_budget(name: str, patch: Dict[str, Any], agent_id: str = "") -> Dict[str, Any]:
     """设置/修改预算；``reset_usage=True`` 时把当期用量清零。"""
     employee = _clean_name(name)
     if not isinstance(patch, dict):
         raise BudgetError("预算参数必须是一个对象。")
     store = _Store()
-    record = store.read_entry(employee)
+    record = store.read_entry(employee, agent_id)
     base = _safe_policy(record.get("policy"))
     previous_period = str((base or {}).get("period") or "day")
     policy = _normalise_policy(patch, base=base)
@@ -577,25 +637,25 @@ def set_employee_budget(name: str, patch: Dict[str, Any]) -> Dict[str, Any]:
         "usage": usage,
         "updated_at": _iso(datetime.now()),
     }
-    store.write_entry(employee, entry)
-    return _view_for(employee, store)
+    store.write_entry(employee, entry, agent_id=agent_id)
+    return _view_for(employee, store, agent_id=agent_id)
 
 
-def delete_employee_budget(name: str) -> bool:
+def delete_employee_budget(name: str, agent_id: str = "") -> bool:
     """移除某员工的预算（回到"不限"）。"""
-    return _Store().delete_entry(_clean_name(name))
+    return _Store().delete_entry(_clean_name(name), agent_id)
 
 
-def forget_employee_budget(name: str) -> bool:
+def forget_employee_budget(name: str, agent_id: str = "") -> bool:
     """员工被删除时清掉预算，避免同名新员工继承旧额度。"""
     try:
-        return delete_employee_budget(name)
+        return delete_employee_budget(name, agent_id)
     except (BudgetError, BudgetStoreError) as exc:  # 清理失败不影响删除本身
         logger.warning("employee budget cleanup failed for %r: %s", name, exc)
         return False
 
 
-def require_employee_budget(name: str) -> Dict[str, Any]:
+def require_employee_budget(name: str, agent_id: str = "") -> Dict[str, Any]:
     """派活前的硬闸：超限抛 ``BudgetExceeded``，否则返回当前视图。
 
     预算表读不出来时**按"无法确认额度"拦下**（fail-closed），
@@ -603,7 +663,7 @@ def require_employee_budget(name: str) -> Dict[str, Any]:
     """
     employee = _clean_name(name)
     try:
-        view = _view_for(employee)
+        view = _view_for(employee, agent_id=agent_id)
     except BudgetStoreError as exc:
         view = {
             "employee": employee,
@@ -630,7 +690,7 @@ def require_employee_budget(name: str) -> Dict[str, Any]:
     return view
 
 
-def record_goal_usage(name: str, usage: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+def record_goal_usage(name: str, usage: Optional[Dict[str, Any]], agent_id: str = "") -> Optional[Dict[str, Any]]:
     """目标执行结束后结算用量；未配置预算的员工不产生任何记录。
 
     返回结算后的视图；未配置预算或结算失败返回 ``None``（调用方不打断业务）。
@@ -640,7 +700,7 @@ def record_goal_usage(name: str, usage: Optional[Dict[str, Any]]) -> Optional[Di
         return None
     store = _Store()
     try:
-        record = store.read_entry(employee)
+        record = store.read_entry(employee, agent_id)
     except BudgetStoreError as exc:
         logger.error("evt=employee_budget_settle_failed employee=%s error=%s", employee, exc)
         return None
@@ -683,12 +743,88 @@ def record_goal_usage(name: str, usage: Optional[Dict[str, Any]]) -> Optional[Di
         "updated_at": _iso(datetime.now()),
     }
     try:
-        store.write_entry(employee, entry)
+        store.write_entry(employee, entry, agent_id=agent_id)
     except BudgetStoreError as exc:
         # 结算失败必须显式告警：这段用量没有计入，上限会偏松。
         logger.error("evt=employee_budget_settle_failed employee=%s error=%s", employee, exc)
         return None
     return _evaluate(employee, policy, scored) | {"configured": True}
+
+
+def backfill_budget_agent_ids(*, bots=(), employees=(),
+                              path: Optional[str] = None) -> Dict[str, Any]:
+    """存量预算名键迁到不可变 Agent ID 键（身份再收敛）。
+
+    唯一名解析（Bot id 优先、其次 employee 稳定 id）才迁；重名/
+    无此人/目标键已存在（碰撞）跳过计数，绝不覆盖、绝不删数据——
+    迁键是整条搬移并保留 employee_name 旧名可读。有变更才整文件
+    备份，回滚用 :func:`rollback_budget_agent_backfill`。幂等。
+    """
+    from src.workbench.agent_identity import backup_file, canonical_agent_id
+
+    store = _Store(path)
+    bots = list(bots or ())
+    employees = list(employees or ())
+    with _PROCESS_WRITE_LOCK:
+        with store._lock:
+            document = store._load()
+            entries = document["employees"]
+            result: Dict[str, Any] = {
+                "backup_path": None,
+                "updated": 0,
+                "skipped_ambiguous": 0,
+                "skipped_unknown": 0,
+                "skipped_collision": 0,
+            }
+            plan = []
+            for key, record in list(entries.items()):
+                if not isinstance(record, dict):
+                    continue
+                existing_id = str(record.get("agent_id") or "").strip()
+                if existing_id and key == existing_id:
+                    continue
+                name = str(record.get("employee_name") or key).strip()
+                if existing_id:
+                    agent_id = existing_id
+                else:
+                    resolution = canonical_agent_id(
+                        name, bots=bots, employees=employees
+                    )
+                    if resolution.ambiguous:
+                        result["skipped_ambiguous"] += 1
+                        continue
+                    if not resolution.agent_id:
+                        result["skipped_unknown"] += 1
+                        continue
+                    agent_id = resolution.agent_id
+                if agent_id == key:
+                    continue
+                if agent_id in entries:
+                    result["skipped_collision"] += 1
+                    continue
+                plan.append((key, agent_id, name))
+            if not plan:
+                return result
+            result["backup_path"] = backup_file(store.path)
+            for key, agent_id, name in plan:
+                record = entries.pop(key)
+                record["agent_id"] = agent_id
+                record.setdefault("employee_name", name)
+                entries[agent_id] = record
+                result["updated"] += 1
+            store._write(document)
+            return result
+
+
+def rollback_budget_agent_backfill(backup_path: str,
+                                   path: Optional[str] = None) -> None:
+    """回滚预算迁键：整文件恢复备份（备份保留不删）。"""
+    from src.workbench.agent_identity import rollback_file
+
+    store = _Store(path)
+    with _PROCESS_WRITE_LOCK:
+        with store._lock:
+            rollback_file(store.path, backup_path)
 
 
 __all__ = [
@@ -704,4 +840,6 @@ __all__ = [
     "record_goal_usage",
     "require_employee_budget",
     "set_employee_budget",
+    "backfill_budget_agent_ids",
+    "rollback_budget_agent_backfill",
 ]

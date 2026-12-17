@@ -44,6 +44,7 @@ CREATE TABLE IF NOT EXISTS team_members (
     owner TEXT NOT NULL,
     kind TEXT NOT NULL,
     name TEXT NOT NULL,
+    agent_id TEXT NOT NULL DEFAULT '',
     model_id TEXT,
     active INTEGER NOT NULL DEFAULT 1,
     created_at REAL NOT NULL,
@@ -87,6 +88,20 @@ class TeamStore:
         self._lock = threading.Lock()
         with self._connect() as conn:
             conn.executescript(_SCHEMA)
+            # 身份再收敛迁移：存量库补 agent_id 列（不可变 Agent ID
+            # 关联键；member_id/name 保留兼容，不删数据）。幂等。
+            columns = {
+                row[1] for row in conn.execute("PRAGMA table_info(team_members)")
+            }
+            if "agent_id" not in columns:
+                conn.execute(
+                    "ALTER TABLE team_members ADD COLUMN agent_id "
+                    "TEXT NOT NULL DEFAULT ''"
+                )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_team_members_agent "
+                "ON team_members(owner, agent_id)"
+            )
 
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.path, timeout=5.0)
@@ -251,7 +266,12 @@ class TeamStore:
             return dict(row) if row else None
 
     def create_member(
-        self, owner: str, kind: str, name: str, model_id: Optional[str] = None
+        self,
+        owner: str,
+        kind: str,
+        name: str,
+        model_id: Optional[str] = None,
+        agent_id: str = "",
     ) -> Dict[str, Any]:
         kind = str(kind or "").strip()
         name = str(name or "").strip()
@@ -262,10 +282,11 @@ class TeamStore:
         with self._lock, self._connect() as conn:
             conn.execute(
                 "INSERT INTO team_members(member_id, owner, kind, name,"
-                " model_id, active, created_at, updated_at)"
-                " VALUES(?,?,?,?,?,1,?,?)",
+                " agent_id, model_id, active, created_at, updated_at)"
+                " VALUES(?,?,?,?,?,?,1,?,?)",
                 (
                     member_id, owner, kind, name,
+                    str(agent_id or "").strip(),
                     (str(model_id).strip() or None) if model_id is not None else None,
                     now, now,
                 ),
@@ -285,6 +306,8 @@ class TeamStore:
             allowed["model_id"] = (str(raw).strip() or None) if raw is not None else None
         if "active" in fields:
             allowed["active"] = 1 if fields["active"] else 0
+        if "agent_id" in fields:
+            allowed["agent_id"] = str(fields["agent_id"] or "").strip()
         if "kind" in fields:
             kind = str(fields["kind"] or "").strip()
             if not kind:
@@ -302,6 +325,111 @@ class TeamStore:
             if cursor.rowcount == 0:
                 return None
         return self.get_member(member_id, owner)
+
+    def get_member_by_agent_id(
+        self, owner: str, agent_id: str
+    ) -> Optional[Dict[str, Any]]:
+        """按不可变 Agent ID 取成员（同 owner 内；空 id 不冒认）。"""
+        agent_id = str(agent_id or "").strip()
+        if not agent_id:
+            return None
+        with self._lock, self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM team_members WHERE owner=? AND agent_id=?",
+                (str(owner or "").strip(), agent_id),
+            ).fetchone()
+            return dict(row) if row else None
+
+    def backfill_agent_ids(self, *, bots=(), employees=()) -> Dict[str, Any]:
+        """存量成员补 agent_id：同 owner 内唯一名解析才补。
+
+        Bot id 优先、其次 employee 稳定 id；重名/无此人跳过计数，
+        绝不猜、绝不跨 owner 认人。有变更才整库备份（SQLite
+        backup API），回滚用 :meth:`rollback_agent_id_backfill`。
+        幂等：第二次零更新零备份。
+        """
+        import os
+        import time
+
+        from src.workbench.agent_identity import canonical_agent_id
+
+        bots = list(bots or ())
+        employees = list(employees or ())
+
+        def _scoped(rows, owner, owner_keys):
+            scoped = []
+            for row in rows:
+                row_owner = ""
+                for key in owner_keys:
+                    row_owner = str(
+                        row.get(key) if isinstance(row, dict)
+                        else getattr(row, key, "") or ""
+                    ).strip()
+                    if row_owner:
+                        break
+                if not row_owner or row_owner == owner:
+                    scoped.append(row)
+            return scoped
+
+        with self._lock, self._connect() as conn:
+            rows = conn.execute(
+                "SELECT member_id, owner, name FROM team_members "
+                "WHERE agent_id IS NULL OR agent_id = ''"
+            ).fetchall()
+            result: Dict[str, Any] = {
+                "backup_path": None,
+                "updated": 0,
+                "skipped_ambiguous": 0,
+                "skipped_unknown": 0,
+            }
+            plan = []
+            for row in rows:
+                owner = str(row["owner"] or "")
+                resolution = canonical_agent_id(
+                    row["name"],
+                    bots=_scoped(bots, owner, ("owner", "owner_principal")),
+                    employees=_scoped(
+                        employees,
+                        owner,
+                        ("owner_account_id", "owner", "owner_principal"),
+                    ),
+                )
+                if resolution.ambiguous:
+                    result["skipped_ambiguous"] += 1
+                elif not resolution.agent_id:
+                    result["skipped_unknown"] += 1
+                else:
+                    plan.append((row["member_id"], resolution.agent_id))
+            if not plan:
+                return result
+            stamp = int(time.time())
+            backup_path = f"{self.path}.bak-identity-backfill-{stamp}"
+            seq = 1
+            while os.path.exists(backup_path):
+                seq += 1
+                backup_path = f"{self.path}.bak-identity-backfill-{stamp}-{seq}"
+            dest = sqlite3.connect(backup_path)
+            try:
+                conn.backup(dest)
+            finally:
+                dest.close()
+            result["backup_path"] = backup_path
+            for member_id, agent_id in plan:
+                cursor = conn.execute(
+                    "UPDATE team_members SET agent_id=? WHERE member_id=? "
+                    "AND (agent_id IS NULL OR agent_id = '')",
+                    (agent_id, member_id),
+                )
+                result["updated"] += cursor.rowcount
+            conn.commit()
+            return result
+
+    def rollback_agent_id_backfill(self, backup_path: str) -> None:
+        """回滚成员 agent_id 回填：整库恢复备份（备份保留不删）。"""
+        from src.workbench.agent_identity import rollback_file
+
+        with self._lock:
+            rollback_file(self.path, backup_path)
 
     # ------------------------------------------------------------------ 事件
     def add_event(self, task_id: str, kind: str, message: str) -> None:

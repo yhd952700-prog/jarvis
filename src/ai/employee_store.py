@@ -203,6 +203,32 @@ class EmployeeStore:
             f"读取员工库失败（{read_path}）：{last_error}"
         )
 
+    @staticmethod
+    def _build_id_index(employees: Dict[str, Any]) -> Dict[str, str]:
+        """employee_id -> 名字键二级索引（身份再收敛）。
+
+        物理存储仍按名键（旧 API/旧文件兼容，不硬改键删数据），但
+        不可变 employee_id 成为正式可寻址键：索引随每次写重建，
+        旧文件无索引时读路径回退扫描、回填时补写。同一 id 出现在
+        多条记录（数据损坏/复制）时该 id 不入索引——歧义绝不猜，
+        按 id 加载返回 None 并靠扫描计数暴露。
+        """
+        index: Dict[str, str] = {}
+        ambiguous = set()
+        for name, record in (employees or {}).items():
+            if not isinstance(record, dict):
+                continue
+            emp_id = str(record.get("employee_id") or "").strip()
+            if not emp_id:
+                continue
+            if emp_id in index and index[emp_id] != str(name):
+                ambiguous.add(emp_id)
+            else:
+                index[emp_id] = str(name)
+        for emp_id in ambiguous:
+            index.pop(emp_id, None)
+        return index
+
     def _write_store(self, data: Dict[str, Any]) -> None:
         """Atomically replace the store (unique temp + fsync + retrying rename).
 
@@ -211,6 +237,10 @@ class EmployeeStore:
         failure it raises, and we surface that as :class:`EmployeeStoreError`
         so the caller cannot report success for data that never reached disk.
         """
+        # 二级索引与 employees 同事务落盘，永不与正文脱节。
+        data["employee_id_index"] = self._build_id_index(
+            data.get("employees") or {}
+        )
         payload = json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8")
         try:
             atomic_write_bytes(self.path, payload)
@@ -753,12 +783,61 @@ class EmployeeStore:
         if not target:
             return None
         store = self._load_store()
-        for data in (store.get("employees") or {}).values():
+        employees = store.get("employees") or {}
+        # 索引快路：命中后仍核对记录内 id，索引过期/被手改时不冒认。
+        indexed_name = (store.get("employee_id_index") or {}).get(target)
+        if indexed_name is not None:
+            data = employees.get(indexed_name)
             if isinstance(data, dict) and str(
                 data.get("employee_id") or ""
             ).strip() == target:
                 return self._deserialize_employee(data)
+        matches = [
+            data
+            for data in employees.values()
+            if isinstance(data, dict)
+            and str(data.get("employee_id") or "").strip() == target
+        ]
+        if len(matches) == 1:
+            return self._deserialize_employee(matches[0])
+        # 0 条无此人；多条同 id 是歧义，绝不挑一条。
         return None
+
+    def load_by_ref(self, ref: str) -> Optional[Employee]:
+        """按不可变 id 或旧名字加载（id 优先，名字精确兼容）。"""
+        text = str(ref or "").strip()
+        if not text:
+            return None
+        by_id = self.load_by_id(text)
+        if by_id is not None:
+            return by_id
+        return self.load(text)
+
+    def list_employee_ids(self) -> List[str]:
+        """全部不可变 employee_id（无 id 的旧记录不冒充，靠回填）。"""
+        store = self._load_store()
+        index = store.get("employee_id_index")
+        if isinstance(index, dict) and index:
+            return sorted(str(key) for key in index)
+        return sorted(self._build_id_index(store.get("employees") or {}))
+
+    def rename_by_id(
+        self, employee_id: str, new_name: str
+    ) -> Optional[Employee]:
+        """按不可变 id 改名；id 与索引目标不变，旧名键随改名迁移。"""
+        emp = self.load_by_id(employee_id)
+        if emp is None:
+            return None
+        if emp.name == new_name:
+            return emp
+        return self.rename(emp.name, new_name)
+
+    def remove_by_id(self, employee_id: str) -> bool:
+        """按不可变 id 删除；名字不冒认 id。"""
+        emp = self.load_by_id(employee_id)
+        if emp is None:
+            return False
+        return self.remove(emp.name)
 
     def backfill_employee_ids(self) -> Dict[str, Any]:
         """存量回填：employee_id 为空的记录补发 uuid（改名不变）。
@@ -770,20 +849,35 @@ class EmployeeStore:
         from src.workbench.agent_identity import backup_file
 
         with self._write_transaction():
-            backup_path = backup_file(self.path)
             store = self._load_store(strict=True)
             employees = store.setdefault("employees", {})
+            missing = [
+                str(name)
+                for name, data in employees.items()
+                if isinstance(data, dict)
+                and not str(data.get("employee_id") or "").strip()
+            ]
+            index_stale = store.get("employee_id_index") != self._build_id_index(
+                employees
+            ) and bool(employees)
+            if not missing and not index_stale:
+                # 幂等且不产生备份垃圾：启动迁移每轮调用也零动作。
+                return {
+                    "backup_path": None,
+                    "filled": [],
+                    "index_updated": False,
+                }
+            backup_path = backup_file(self.path)
             filled: List[str] = []
-            for name, data in employees.items():
-                if not isinstance(data, dict):
-                    continue
-                if str(data.get("employee_id") or "").strip():
-                    continue
-                data["employee_id"] = uuid.uuid4().hex
-                filled.append(str(name))
-            if filled:
-                self._write_store(store)
-            return {"backup_path": backup_path, "filled": filled}
+            for name in missing:
+                employees[name]["employee_id"] = uuid.uuid4().hex
+                filled.append(name)
+            self._write_store(store)
+            return {
+                "backup_path": backup_path,
+                "filled": filled,
+                "index_updated": True,
+            }
 
     def rollback_employee_id_backfill(self, backup_path: str) -> None:
         """回滚 employee_id 回填：整文件恢复备份（备份保留不删）。"""
@@ -900,6 +994,8 @@ class EmployeeStore:
                     # 不可变员工 id（旧数据可空，靠回填补齐）；"id"
                     # 仍是名字键兼容旧调用方，新代码用 employee_id。
                     "employee_id": str(data.get("employee_id") or ""),
+                    # 跨体系统一名：不可变 Agent ID（同 employee_id）。
+                    "agent_id": str(data.get("employee_id") or ""),
                     "role_description": str(data.get("role_description") or ""),
                     # 归属账号（2026-11-12 名册过滤用）：空串 = 旧数据，默认归根。
                     "owner_account_id": str(data.get("owner_account_id") or ""),
