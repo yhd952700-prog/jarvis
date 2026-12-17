@@ -31,7 +31,10 @@ def test_index_draft_ui_wired_single_seam():
     for hook in ("draftSectionHTML", "liveLoadDrafts", "liveDecideDraft",
                  "liveDecideDraftApproval", "listSkillDraftApprovals",
                  "技能草稿待审", "待审草稿", "不可批", "草稿内容",
-                 "校验通过", "风险命中"):
+                 "校验通过", "风险命中",
+                 # review 字段展示（队列与审批卡共用 draftMetaLine）
+                 "draftReviewLine", "工作流运行复盘", "目标复盘",
+                 "队员任务复盘", "reviewSourceKind", "reviewOutcome"):
         assert hook in INDEX, hook
     # 单接缝纪律：页面零后端路径
     assert "/v1/" not in INDEX
@@ -63,7 +66,12 @@ globalThis.fetch = async (url, opts = {}) => {
     payload = { access_token: "tok", principal: "hughes" };
   } else if (u.endsWith("/v1/skills/learn/drafts")) {
     payload = { drafts: [
-      draft("sk-1", "经验：对账", { approval_id: "ap-1", task_id: "t1" }),
+      draft("sk-1", "经验：对账", { approval_id: "ap-1", task_id: "t1",
+        review_source_kind: "workflow_run", review_source_id: "run-1",
+        review_outcome: "failed", review_employee_id: "employee-1",
+        review_occurred_at: "2026-12-16T10:00:00+00:00",
+        review_definition_id: "def-1",
+        review_completed_step_count: 1, review_failed_step_count: 2 }),
       draft("sk-2", "经验：危险", { grade: "D",
         validation_status: "blocked", risk_findings: ["pipe-to-shell"] }),
     ] };
@@ -99,6 +107,14 @@ console.log(JSON.stringify({ calls, drafts, cards }));
     drafts = {d["id"]: d for d in data["drafts"]}
     assert drafts["sk-1"]["blocked"] is False
     assert drafts["sk-1"]["validationStatus"] == "passed"
+    # review 字段映射（复盘来源/结局/员工/时间/成败计数）
+    assert drafts["sk-1"]["reviewSourceKind"] == "workflow_run"
+    assert drafts["sk-1"]["reviewSourceId"] == "run-1"
+    assert drafts["sk-1"]["reviewOutcome"] == "failed"
+    assert drafts["sk-1"]["reviewEmployeeId"] == "employee-1"
+    assert drafts["sk-1"]["reviewCompletedCount"] == 1
+    assert drafts["sk-1"]["reviewFailedCount"] == 2
+    assert drafts["sk-2"]["reviewSourceKind"] == ""
     assert drafts["sk-1"]["contentPreview"] == "做法正文 sk-1"
     # D 级 + 风险命中 = blocked 不可批
     assert drafts["sk-2"]["blocked"] is True

@@ -7,9 +7,12 @@
     目标完成      src/gateway/ai_management.py（final_state=completed，
                   落盘 + 台账投影后）
     复盘完成      src/gateway/skill_draft_review.py（目标终态
-                  evaluation/子任务成败、队员任务失败终态组装复盘
+                  evaluation/子任务成败、队员任务失败终态、工作流
+                  运行终态 completed/failed 的步骤成败组装复盘
                   记录后发 retrospective_completed；status 是复盘
-                  结局 succeeded/partial/failed，失败不冒充成功）
+                  结局 succeeded/partial/failed，失败不冒充成功；
+                  workflow_run_completed 预留事件不直喂，旧草稿
+                  经同源同族去重不重复）
 
 安全口径（flag 默认安全）：
 
@@ -67,6 +70,7 @@ _REVIEW_OUTCOMES = {"succeeded", "success", "partial", "failed",
 _SOURCE_KIND_BY_EVENT = {
     "goal_completed": "goal",
     "team_task_completed": "team_task",
+    "workflow_run_completed": "workflow_run",
 }
 #: 结果文本太薄不编草稿：可提炼行 <2 且总长 <120 字直接跳过。
 _MIN_LINES = 2
