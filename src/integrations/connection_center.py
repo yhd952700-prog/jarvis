@@ -652,6 +652,10 @@ class ConnectionCenter:
         meta = PROVIDERS.get(service_id)
         if not meta or meta.get("auth_method") != "oauth_authorization_code":
             raise ValueError(f"{service_id} 不是 OAuth 连接")
+        # 96目录审计: x 条目缺 authorize_url/client_id_env 等 OAuth 配置,
+        # 配置不完整如实拒绝(未接入),不得 KeyError 漏成 500 冒充可连接。
+        if not meta.get("authorize_url") or not meta.get("client_id_env"):
+            raise ValueError(f"{service_id} 的 OAuth 尚未接入（配置不完整），无法发起授权")
         cid = client_id or os.environ.get(meta["client_id_env"], "")
         if not cid:
             raise ValueError(f"未配置 {meta['client_id_env']}，无法发起 OAuth（不收密码、无后门）")
