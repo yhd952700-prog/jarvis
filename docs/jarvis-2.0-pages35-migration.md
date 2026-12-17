@@ -117,8 +117,16 @@
 - 实测：tests/test_pages35_migration.py 16/16（新增可操作接线+Node 行为 harness：原型不执行/取消确认不调用/确认删除真调用/高危技能确认体/急停双确认/恢复失败诚实报错）；headless 隔离数据目录真网关桌面 1440+手机 390 实点：提醒新建→列表 1→删除确认→0、反馈成工单、时区同步、全部确认、立即备份、治理暂停（paused_all=true）→恢复、保险库锁定因隔离环境无 secret backend 诚实 503 失败、三源搜索；原型桌面/手机明示未连接。零 JS 异常（live 仅保险库 503 资源日志）。既有失败 test_ui2_roster_dual_render 1 项在基线 integration 同样失败，非本轮引入。
 - 剩余只读/未做（明示不造假）：例行新建/编辑表单、连接 OAuth/token 表单与可见员工、共享话题交接、技能绑定/导入、白名单新增/替换/删除/回滚表单、ops 锁/预算编辑、自改批准链 diff/确认、我的数据删除两段 UI 与 ZIP/CSV 下载面、保险库解锁/条目增删/生成密码、验证逐条打勾、时区自动同步（现显式点击同步）、HealthBar 常驻轮询、全局搜索历史/收藏/快捷键、E6 本机偏好（无后端契约，仅本机）、桌面下载外链（无后端契约）。
 
+## pages35f 剩余只读处置证据
+
+- 设置通用新增第六卡「可操作二」（桌面+手机共用），pages35e 剩余清单逐项真接约 55 个操作，全部经 adapter 单接缝、index 零 /v1/ 路径、零后端改动、零 API 删除：例行新建（自然语言时间）/改名/运行记录；验证清单读取+逐条打勾；共享话题交接；技能绑定/解绑/绑定查询/文件导入（.zip/.md/.json，默认未启用）；白名单列表+版本/新增/删除/回滚（确认+审计，owner 门）；ops 锁状态/单位成本/余额告警/本周 token 真读+锁定/密码解锁/员工预算/暂停恢复控制；治理认领真读+工具授予/撤销；自改提案列表/详情/确认副本测试（confirm-test→run-on-copy 令牌内存链式不显示）/确认合入双确认（confirm-promote→finalize）/回滚双确认；我的数据 ZIP/JSON/会话/账本 CSV/记忆真下载+删除两段（dry_run 预览→打字「删除我的数据」+双确认）；迁移包口令导出下载；保险库解锁确认/条目列表（掩码）/新增登录条目/删除双确认/生成强密码（一次显示可清除）/强度评分/掩码导出；连接详情/可见员工/OAuth 发起（新窗口授权）/Notion/Slack/WordPress token 连接；工单状态设置；运行概况（活动/告警规则/待批策略/生产预检/系统指标）真读；全局搜索+历史/收藏（本机明示）；HealthBar 30 秒常驻轮询（只更新健康行不整页重渲染）；时区改选自动同步后端（失败明示，可手动重试）。
+- adapter 修复与新增：deleteHostAllowlist 改后端契约 ?confirm=true 查询参数（原发 body，后端不认）；requestBlob 支持 method/body 并透传 Content-Disposition 文件名；新增 downloadMyDataZip/downloadOpsLedger/importSkill（multipart）。凭据类输入只读 DOM 可见框、用后清空，绝不进 forms/localStorage/日志；危险动作二次/双确认；失败诚实报错；原型明示未连接。
+- 实测：tests/test_pages35_migration.py 18/18（新增接线+Node 行为 harness：原型不执行/例行新建契约/白名单取消不调用与 confirm 体/删除未打字与单确认不执行双确认执行/自改令牌链式且文案不含令牌/保险库密码不进 forms/验证打勾；旧断言两处按新现实更新：白名单删除路径带 ?confirm=true、vaultUnlock 已在可操作二卡触发而 getVaultEntry 仍不在页面）；index 内联 12 段 node --check 全过；adapter node --check 过。
+- headless 实点（隔离 HOME/JARVIS_DATA_DIR=/tmp/p35f-*、真网关 18754、/ui2/，Playwright headless shell）：原型桌面 1440/手机 390 卡可见、点新建例行明示未连接未执行、零 JS 错误；live 桌面 1440/手机 390 例行新建后端确认入列表、白名单新增确认后入列表（手机首轮同 id 重复被后端诚实拒绝、换 id 后成功）、全局搜索四源 0/0/0/0+历史入列、删除预览 dry_run 明示未删、ZIP 真下载（jarvis-my-data-*.zip）、健康轮询文本真数值更新；确认弹窗实弹。零 JS 异常。
+- 计数不变：已有 32 / 待接 0 / 入口已移除保留后端 3 = 35（本轮是已接页内操作深度补齐，不改变路由计数口径）。
+
 ## 下一轮优先序
 
-1. 下载面（export/all ZIP、ledger export）+ 剩余表单/确认 UI（例行新建、连接 OAuth/token、删除两段、迁移包口令、白名单确认、自改 diff/批准、保险库解锁/条目表单）。
-2. 时区本机选择自动同步后端、全局搜索完整面板（历史/收藏/快捷键）、HealthBar 常驻轮询条、DesktopDownloadLink 客户端分流隐藏。
+1. 仍未做（明示不造假）：操作台设锁密码（防锁死，待专门流程）、保险库卡/联系人条目表单与条目编辑、例行分享/导入与月历、连接 OAuth 回跳页内完成（现新窗口授权后刷新列表）、全局搜索快捷键/完整面板、DesktopDownloadLink 客户端分流隐藏；逐页「待补」低频项（workbench 分组/语音、审批规则/批量、usage 导出/上限、settings 开关、电脑按键/鼠标等）按使用频率再排。
+2. E6 本机偏好与桌面下载外链无后端契约，保持仅本机/外链明示，不编造同步。
 3. 入口已移除 3 页已定版（上节），恢复/删除待 Hughes 裁定。
