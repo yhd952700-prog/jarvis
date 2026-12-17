@@ -56,6 +56,11 @@ def _package_version(name: str) -> Optional[str]:
 class MCPCallRequest(BaseModel):
     tool: str = Field(default="", max_length=100)
     arguments: Dict[str, Any] = Field(default_factory=dict)
+    # vault-mcp：arguments 带 vault_ref 时绑定的员工+Space
+    # （缺省 agent 用 Owner principal；非员工身份建不了审批，
+    # 未批如实 forbidden，不假装待批）。
+    agent_id: Optional[str] = Field(default=None, max_length=128)
+    space_id: Optional[str] = Field(default=None, max_length=128)
 
 
 class MCPServerUpsert(BaseModel):
@@ -78,6 +83,8 @@ class MCPExternalCallRequest(BaseModel):
     # 写类调用（保留字段只为兼容旧客户端，置 true 也只会建待批单）。
     confirm: bool = False
     approval_id: Optional[str] = Field(default=None, max_length=128)
+    agent_id: Optional[str] = Field(default=None, max_length=128)
+    space_id: Optional[str] = Field(default=None, max_length=128)
 
 
 def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIRouter:
@@ -93,6 +100,22 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 detail={"code": "not_owner", "message": "只有 Owner 能调 MCP 内部工具"},
             )
         return _principal(viewer)
+
+    def _vault_pause(payload: Dict[str, Any]) -> HTTPException:
+        """vault 未放行映射：待批 202 / 拒绝 403，payload 无明文。"""
+        status = payload.get("status")
+        detail = {
+            "code": payload.get("code") or (
+                "vault_use_pending_approval"
+                if status == "awaiting_approval" else "vault_forbidden"),
+            "message": payload.get("error") or "保险库取用未放行",
+            "status": status,
+            "approval_request_id": payload.get("approval_request_id"),
+            "vault_entry_id": payload.get("vault_entry_id"),
+        }
+        return HTTPException(
+            status_code=202 if status == "awaiting_approval" else 403,
+            detail=detail)
 
     @router.get("/status")
     def mcp_status(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
@@ -130,13 +153,31 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         from src.adapters.mcp.mcp_adapter import (
             MCPDisabledError,
             MCPToolError,
+            MCPVaultError,
             call_internal_tool,
         )
 
         try:
             result = await call_internal_tool(
-                tool, payload.arguments, owner, timeout=30.0
+                tool, payload.arguments, owner, timeout=30.0,
+                agent_id=payload.agent_id or owner,
+                space_id=payload.space_id,
             )
+        except MCPVaultError as exc:
+            _audit(
+                "mcp.call_vault_paused", principal_id=owner,
+                outcome="pending"
+                if exc.payload.get("status") == "awaiting_approval"
+                else "deny",
+                details={"tool": tool,
+                         "status": exc.payload.get("status"),
+                         "approval_request_id":
+                             exc.payload.get("approval_request_id"),
+                         "vault_entry_id":
+                             exc.payload.get("vault_entry_id")},
+                correlation_id="",
+            )
+            raise _vault_pause(exc.payload) from exc
         except MCPDisabledError as exc:
             _audit(
                 "mcp.call_disabled", principal_id=owner, outcome="deny",
@@ -383,13 +424,46 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                     "code": "write_tool_already_executed",
                     "message": "该审批单已执行过一次，不会重复执行。"})
 
+            # vault-mcp：claim 前先预检保险库批准（不消费）——未批
+            # 先建 vault 审批暂停，写类 claim 不烧；批准后带同一
+            # approval_id 回调，执行时 adapter 面一次性消费注入。
+            # 预检对象是审批单已存 arguments（执行真值），非回调体。
+            from src.ai.vault_runtime import preflight_vault_execution
+
+            vault_pause = preflight_vault_execution(
+                status.get("arguments") or {},
+                agent_id=payload.agent_id or owner,
+                space_id=payload.space_id, tool_name=tool_name)
+            if vault_pause is not None:
+                _audit("mcp.external_call_vault_paused",
+                       principal_id=owner,
+                       outcome="pending"
+                       if vault_pause.get("status") == "awaiting_approval"
+                       else "deny",
+                       details={"server": name, "tool": tool_name,
+                                "approval_id": payload.approval_id,
+                                "vault_approval_request_id":
+                                    vault_pause.get(
+                                        "approval_request_id")},
+                       correlation_id="")
+                raise _vault_pause(vault_pause)
+
             def _exec(server_: str, tool_: str, arguments_: Dict[str, Any]) -> str:
                 from src.mcp_client.bridge import call_external_tool_sync
 
-                return call_external_tool_sync(cfg, tool_, arguments_)
+                return call_external_tool_sync(
+                    cfg, tool_, arguments_,
+                    agent_id=payload.agent_id or owner,
+                    space_id=payload.space_id)
 
-            outcome = approval_flow.execute_write_call(
-                payload.approval_id, executor=_exec, actor=owner)
+            from src.adapters.mcp.mcp_adapter import MCPVaultError
+
+            try:
+                outcome = approval_flow.execute_write_call(
+                    payload.approval_id, executor=_exec, actor=owner)
+            except MCPVaultError as exc:
+                # 预检与消费间竞态（批准被别处消费/过期）：如实暂停。
+                raise _vault_pause(exc.payload) from exc
             if not outcome.get("executed"):
                 raise HTTPException(status_code=409, detail={
                     "code": "write_tool_not_executed",
@@ -409,8 +483,23 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             transport=cfg.get("transport", "stdio") or "stdio", url=cfg.get("url"),
             headers=cfg.get("headers"), auth=cfg.get("auth"),
             timeout=float(cfg.get("timeout", 30.0)))
+        from src.adapters.mcp.mcp_adapter import MCPVaultError
+
         try:
-            result = await adapter.call_tool(name, tool_name, payload.arguments)
+            result = await adapter.call_tool(
+                name, tool_name, payload.arguments,
+                agent_id=payload.agent_id or owner,
+                space_id=payload.space_id)
+        except MCPVaultError as exc:
+            _audit("mcp.external_call_vault_paused", principal_id=owner,
+                   outcome="pending"
+                   if exc.payload.get("status") == "awaiting_approval"
+                   else "deny",
+                   details={"server": name, "tool": tool_name,
+                            "vault_approval_request_id":
+                                exc.payload.get("approval_request_id")},
+                   correlation_id="")
+            raise _vault_pause(exc.payload) from exc
         except Exception as exc:  # noqa: BLE001
             _audit("mcp.external_call_failed", principal_id=owner, outcome="deny",
                    details={"server": name, "tool": tool_name, "error": str(exc)},

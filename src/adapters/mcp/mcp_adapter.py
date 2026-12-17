@@ -67,6 +67,20 @@ class MCPDisabledError(RuntimeError):
 class MCPToolError(RuntimeError):
     """内部 MCP 工具调用本身返回了错误（不含开关未开、未知工具、超时）。"""
 
+
+class MCPVaultError(RuntimeError):
+    """保险库引用未放行（vault-mcp）：工具未执行，payload 为暂停/拒绝结果。
+
+    ``payload["status"]`` 为 ``awaiting_approval``（审批已建/复用，
+    批准后重试同一调用）或 ``forbidden``（锁定/条目或字段不存在/
+    引用非法/无员工身份）。payload 绝不含明文。
+    """
+
+    def __init__(self, payload: Dict[str, Any]):
+        self.payload = dict(payload)
+        super().__init__(
+            str(payload.get("error") or "保险库取用未放行，工具未执行"))
+
 # 显式开关。默认关闭 —— 打开后 initialize_mcp() 才会真正建立连接。
 MCP_ADAPTER_ENABLED_ENV = "JARVIS_MCP_ADAPTER_ENABLED"
 
@@ -459,7 +473,8 @@ class MCPAdapter:
         return self._prompts_cache.copy()
 
     async def call_tool(
-        self, server_name: str, tool_name: str, arguments: Dict[str, Any]
+        self, server_name: str, tool_name: str, arguments: Dict[str, Any],
+        *, agent_id: str = "", space_id: Optional[str] = None,
     ) -> CallToolResult:
         """Call a tool on a specific server.
 
@@ -468,6 +483,13 @@ class MCPAdapter:
         * 调用失败时按原因分类，并断开后重连（只修复后续调用的会话状态，
           **不自动重放本次调用**，避免有副作用工具被执行两次）；
         * 抛出的 ``MCPConnectionError`` 带中文 ``detail``，调用方可直接展示。
+
+        保险库（vault-mcp）：arguments 带 vault_ref 时先按
+        agent_id+space_id 解析（绑条目审批一次性消费）；未批抛
+        MCPVaultError 暂停建审批、工具不执行（连接后、调用前
+        解析，连接失败不烧批准）；明文只进
+        发给目标 server 的执行参数，结果/错误/日志返回前脱敏；
+        flag 关原样透传。
         """
         client = self.sessions.get(server_name)
         if not client:
@@ -484,8 +506,11 @@ class MCPAdapter:
                 )
 
         config = self.servers.get(server_name)
+        exec_arguments, secret_values = _prepare_vault_arguments(
+            arguments, agent_id=agent_id, space_id=space_id,
+            tool_name=tool_name)
         try:
-            result = await client.call_tool(tool_name, arguments)
+            result = await client.call_tool(tool_name, exec_arguments)
         except Exception as exc:  # noqa: BLE001 - 必须分类并尝试恢复会话
             if config is not None:
                 error = await self._classify_failure(config, exc)
@@ -493,6 +518,11 @@ class MCPAdapter:
                 error = MCPConnectionError(
                     server_name, MCPFailureReason.CONNECT, _exception_text(exc)
                 )
+            if secret_values:
+                # 底层异常可能回显注入明文：存档/日志/抛出前精确脱敏。
+                from ...ai.vault_runtime import scrub_secrets
+
+                error.detail = scrub_secrets(error.detail, secret_values)
             self._connection_errors[server_name] = error
             logger.warning(
                 "MCP 工具调用失败",
@@ -516,15 +546,18 @@ class MCPAdapter:
                 f"{error.detail}；已{'自动重连成功' if reconnected else '尝试自动重连失败'}，"
                 "请重试本次工具调用（本次未自动重放，避免副作用重复执行）"
             )
-            raise MCPConnectionError(server_name, error.reason, detail) from exc
+            # from None：原异常文本可能含注入明文，不进上层日志链。
+            raise MCPConnectionError(
+                server_name, error.reason, detail) from (
+                None if secret_values else exc)
 
         # FastMCP 客户端返回其自有结果类型；转换回 mcp.types.CallToolResult，
-        # 保持本适配器对外契约不变。
-        return CallToolResult(
+        # 保持本适配器对外契约不变；注入明文回显先脱敏。
+        return _scrub_call_result(CallToolResult(
             content=result.content,
             structured_content=result.structured_content,
             is_error=result.is_error,
-        )
+        ), secret_values)
 
     async def read_resource(self, server_name: str, uri: str) -> ReadResourceResult:
         """Read a resource from a specific server."""
@@ -672,6 +705,57 @@ def _redact_text(text: str) -> str:
     return text
 
 
+def _prepare_vault_arguments(
+    arguments: Dict[str, Any],
+    *,
+    agent_id: str = "",
+    space_id: Optional[str] = None,
+    tool_name: str = "",
+) -> tuple[Dict[str, Any], List[str]]:
+    """MCP 执行面解析 vault_ref（vault-mcp，复用 vault_runtime）。
+
+    flag 关/无引用原样透传；未批/拒绝抛 MCPVaultError 且工具不
+    执行（连 server 都不连）；已批一次性消费，明文只进执行参数
+    副本——外部 MCP 即发给目标 server 本身，原 arguments 不变。
+    """
+    from ...ai.vault_runtime import prepare_vault_execution
+
+    exec_args, secrets, _sensitive, error = prepare_vault_execution(
+        arguments, agent_id=agent_id, space_id=space_id,
+        tool_name=tool_name)
+    if error is not None:
+        raise MCPVaultError(error)
+    return exec_args, secrets
+
+
+def _scrub_call_result(result: Any, secrets: List[str]) -> Any:
+    """工具结果返回前按注入明文精确脱敏（content 文本+结构化）。"""
+    if not secrets:
+        return result
+    from ...ai.vault_runtime import scrub_secrets
+
+    content = []
+    for item in getattr(result, "content", None) or []:
+        text = getattr(item, "text", None)
+        if isinstance(text, str) and text:
+            scrubbed = scrub_secrets(text, secrets)
+            if scrubbed != text:
+                try:
+                    item = item.model_copy(update={"text": scrubbed})
+                except Exception:  # noqa: BLE001 - 非 pydantic 内容块
+                    try:
+                        item.text = scrubbed
+                    except Exception:  # noqa: BLE001 - 脱不掉就丢弃该块
+                        continue
+        content.append(item)
+    return CallToolResult(
+        content=content,
+        structured_content=scrub_secrets(
+            getattr(result, "structured_content", None), secrets),
+        is_error=bool(getattr(result, "is_error", False)),
+    )
+
+
 def _exception_leaves(exc: BaseException) -> List[BaseException]:
     """展开 ExceptionGroup，拿到真正的原因。"""
     leaves: List[BaseException] = []
@@ -812,6 +896,8 @@ async def call_internal_tool(
     *,
     status_fn: Optional[Callable[[], Dict[str, Any]]] = None,
     timeout: float = 30.0,
+    agent_id: str = "",
+    space_id: Optional[str] = None,
 ) -> str:
     """经真实 MCP 协议调一次内部只读工具（7-3 Step 1）。
 
@@ -824,6 +910,11 @@ async def call_internal_tool(
     不静默返回空结果；未知工具抛 :class:`ValueError`；工具本身报错抛
     :class:`MCPToolError`；超时（默认 30 秒，与 MCPServerConfig 同一口径）
     抛 :class:`asyncio.TimeoutError`。
+
+    保险库（vault-mcp）：arguments 带 vault_ref 时按 agent_id
+    （缺省 principal）+space_id 解析，未批抛 MCPVaultError 暂停
+    建审批、工具不执行；结果/错误返回前按注入明文脱敏；flag 关
+    原样透传。
     """
     if not is_adapter_enabled():
         raise MCPDisabledError(
@@ -835,10 +926,13 @@ async def call_internal_tool(
             f"内部 MCP 工具只开放 {list(MCP_INTERNAL_TOOLS)}，"
             f"不接受 {tool_name!r}（再加工具要先过技能分级与审批）"
         )
+    exec_arguments, secret_values = _prepare_vault_arguments(
+        arguments or {}, agent_id=agent_id or principal,
+        space_id=space_id, tool_name=tool_name)
     server = build_mcp_server(principal, status_fn)
     async with Client(server) as client:
         result = await asyncio.wait_for(
-            client.call_tool(tool_name, arguments or {}), timeout=timeout
+            client.call_tool(tool_name, exec_arguments), timeout=timeout
         )
     texts: List[str] = []
     for content in getattr(result, "content", None) or []:
@@ -846,10 +940,19 @@ async def call_internal_tool(
         if isinstance(text, str) and text:
             texts.append(text)
     joined = "\n".join(texts).strip()
+    if secret_values:
+        from ...ai.vault_runtime import scrub_secrets
+
+        joined = scrub_secrets(joined, secret_values)
     if getattr(result, "is_error", False):
         raise MCPToolError(joined or f"MCP 工具 {tool_name} 返回错误")
     if not joined and getattr(result, "data", None) is not None:
-        return str(result.data)
+        data = str(result.data)
+        if secret_values:
+            from ...ai.vault_runtime import scrub_secrets
+
+            data = scrub_secrets(data, secret_values)
+        return data
     return joined
 
 
@@ -860,6 +963,8 @@ def call_internal_tool_sync(
     *,
     status_fn: Optional[Callable[[], Dict[str, Any]]] = None,
     timeout: float = 30.0,
+    agent_id: str = "",
+    space_id: Optional[str] = None,
 ) -> str:
     """``call_internal_tool`` 的同步包装（测试 / 脚本入口用）。
 
@@ -872,6 +977,7 @@ def call_internal_tool_sync(
             call_internal_tool(
                 tool_name, arguments, principal,
                 status_fn=status_fn, timeout=timeout,
+                agent_id=agent_id, space_id=space_id,
             )
         )
     raise RuntimeError(
