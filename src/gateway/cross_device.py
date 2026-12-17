@@ -1000,8 +1000,12 @@ def build_snapshot(ctx: AccountContext) -> Dict[str, Any]:
     from ..company_space import get_company_space_store
 
     cs = get_company_space_store()
+    # space-tighten: 公司/Space 集合非 root 只认本人
+    # membership/owner; 员工/会话/任务仍按账号子树。
+    from .space_guard import space_principals
+    space_owners = space_principals(ctx)
     companies = {}
-    for o in owners:
+    for o in space_owners:
         for c in cs.list_companies(o):
             companies[c["company_id"]] = {
                 "company_id": c["company_id"], "space_id": c["space_id"],
@@ -1012,7 +1016,7 @@ def build_snapshot(ctx: AccountContext) -> Dict[str, Any]:
             "space_id": s["space_id"], "company_id": s.get("company_id") or "",
             "company_name": s.get("company_name") or "",
             "created_at": s.get("created_at"),
-        } for s in cs.list_spaces(owners)),
+        } for s in cs.list_spaces(space_owners)),
         key=lambda x: x["space_id"],
     )
 

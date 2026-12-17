@@ -292,8 +292,9 @@ def _resolve_company_space(context, company_id, space_id):
     公司/Space 不存在或不属于调用者=404；配对不一致(跨Space改ID)=403。"""
     from ..company_space import IsolationError, get_company_space_store
     try:
+        from .space_guard import space_principals
         return get_company_space_store().validate_company_space(
-            company_id or "", space_id or "", _principals(context))
+            company_id or "", space_id or "", space_principals(context))
     except LookupError:
         raise HTTPException(status_code=404, detail={"code": "company_or_space_not_found", "message": "找不到该公司/Space"})
     except IsolationError as exc:
@@ -317,6 +318,12 @@ def _assert_bot_space(bot, space_id) -> None:
 
 
 def _visible_bot_or_404(context, bot_id, space_id=None):
+    if space_id:
+        # space-tighten: 带 Space 上下文先验本人 membership
+        # (root 子树等效 owner); 祖先/被移出成员借员工归属进
+        # Space 上下文一律中性 404。
+        from .space_guard import require_space_context
+        require_space_context(context, space_id)
     bot = get_workbench_store().get_bot(_principals(context), bot_id)
     if bot is None:
         raise _not_found()

@@ -347,6 +347,8 @@ def _decide_guard(context, request_id, space_id):
     """批准/拒绝仅根账号；带 Space 上下文时审批单员工须在该 Space。"""
     require_owner_admin(context)
     if space_id:
+        from .space_guard import require_space_context
+        require_space_context(context, space_id)
         rows = [r for r in get_service().list_approval_requests()
                 if str(r.get("request_id")) == str(request_id)]
         if not rows:
