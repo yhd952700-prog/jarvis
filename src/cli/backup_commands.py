@@ -47,6 +47,7 @@ from src.backup.backup_manager import (
     BackupType as _FileBackupType,
     RetentionPolicy,
     RetentionPolicyType,
+    safe_join,
 )
 from src.upgrade.backups import is_protected_state_file
 
@@ -347,6 +348,9 @@ class BackupManager:
             self._manager = _SanitisingBackupManager(
                 backup_dir=self._backup_dir,
                 source_paths=self._source_paths,
+                # 数据目录内的 backups/（自动备份/恢复前快照）不套娃入包；
+                # backup.key 由底层 _NEVER_ARCHIVE_BASENAMES 永不入包。
+                exclude_names=frozenset({"backups"}),
             )
             self._load_archives(self._manager)
         return self._manager
@@ -802,6 +806,9 @@ class BackupManager:
             layout = _LAYOUT_RELATIVE.get(source) if source is not None else None
 
             if source_data.get("type") == "file":
+                if source_data.get("from_parent") or source_data.get("deleted"):
+                    skipped.append(source_value)
+                    continue
                 entry = source_data
                 size = int(entry.get("size_bytes") or 0)
                 if base is not None:
@@ -831,10 +838,21 @@ class BackupManager:
                 for rel_path, entry in files.items():
                     if not isinstance(entry, dict):
                         continue
+                    # 增量墓碑/父包占位没有内容字节：干净目录恢复直接跳过，
+                    # 不能当普通文件解码（会误报包损坏）。
+                    if entry.get("deleted") or entry.get("from_parent"):
+                        continue
+                    try:
+                        final = safe_join(Path(root), str(rel_path))
+                    except ValueError as exc:
+                        raise ValueError(
+                            "备份包内有越界路径，拒绝恢复；现有数据未被改动。"
+                            f"（{exc}）"
+                        ) from exc
                     self._append_plan(
                         plan,
                         seen,
-                        Path(root) / str(rel_path),
+                        final,
                         entry,
                         int(entry.get("size_bytes") or 0),
                     )
