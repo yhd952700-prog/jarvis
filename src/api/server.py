@@ -3,8 +3,6 @@ from __future__ import annotations
 from fastapi import FastAPI
 from pydantic import BaseModel
 
-from .events_ws import router as events_router
-
 from ..brand import BRAND_LOCKUP
 from .app import MetricsApplication
 
@@ -12,8 +10,9 @@ app = FastAPI(title=f"{BRAND_LOCKUP} Metrics API", version="0.1.0")
 
 metrics_app = MetricsApplication()
 
-# Integrate WebSocket event router (P1-7 真实性修复)
-app.include_router(events_router)
+# 无鉴权事件 WebSocket（/ws/events）已删除（replace9）：事件出口
+# 走产品网关的鉴权只读面 GET /v1/events，不再留无鉴权订阅全量
+# 事件的坏先例。
 
 
 class ProviderMetricIn(BaseModel):
