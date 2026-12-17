@@ -4,6 +4,8 @@
 空态;模式只在首载判定一次,跨断点 resize 不跟随。修复后双 roster
 同源同渲,matchMedia change 跟随断点。本测试锁静态契约,真网关
 390px 复验见 JOURNAL-fullaudit。
+o 批重锁:副标题按 c017f3a2 现行形态（sideSub 已删、phSub 守卫式
+渲染）,双 roster 同源同渲断言不变。
 """
 from pathlib import Path
 
@@ -24,9 +26,11 @@ def test_render_all_renders_both_rosters_from_same_state():
     assert '$("#roster").innerHTML=_rh' in body
     assert body.index('$("#phList")') < body.index('classList.contains("mobile")')
     assert body.index('$("#roster")') < body.index('classList.contains("mobile")')
-    # 双副标题同样无条件更新
-    assert '$("#phSub").textContent' in body
-    assert '$("#sideSub").innerHTML' in body
+    # 副标题现行形态（c017f3a2 左栏简化：sideSub 元素与渲染一并
+    # 删除、phSub 元素删除后渲染改守卫式，元素不在不报错）；
+    # 双名单同源同渲口径不变，sideSub 不得回退
+    assert 'const _phSub=$("#phSub");if(_phSub)_phSub.textContent' in body
+    assert "sideSub" not in body
 
 
 def test_mobile_breakpoint_change_follows_resize():
