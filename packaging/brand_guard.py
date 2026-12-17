@@ -309,8 +309,12 @@ def scan(
             continue
         text = _read(path)
         violations += _check_forbidden(rel, text, version)
+        if rel == "LICENSE":
+            # 开源快照为 MIT（Copyright King Ye），内部树为专有声明（含主名）；
+            # 两者任一成立即过，防 LICENSE 被换成无关文本。
+            if lockup not in text and not ("MIT License" in text and "King Ye" in text):
+                violations.append(f"{rel}: 既无主名 {lockup!r}，也不是 MIT/King Ye 开源许可证")
         if rel in (
-            "LICENSE",
             "installer/jarvis.iss",
             "installer/assets/BEFORE-INSTALL.txt",
             "packaging/third-party-notices.template.txt",
