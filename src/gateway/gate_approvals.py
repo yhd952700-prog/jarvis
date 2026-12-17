@@ -284,7 +284,27 @@ def build_router(
 
         if carrier_emp is not None and record is not None and entry is not None:
             # 唯一计数入口：ProbationGate.decide（达标计数/放权/审计都在内）。
-            result = gate.decide(record, approval_id, approver, approved, reason)
+            # F3：员工记录落盘作为 persist 回调与计数/放权同成同败——
+            # 落盘失败时计数与 workflow 决定全回滚，503 可重试，
+            # 不再出现「已批但落盘失败」的内存/账面分裂。
+            original_probation = carrier_emp.probation
+
+            def _persist(rec: Dict[str, Any]) -> None:
+                carrier_emp.probation = rec
+                manager._save_employee(carrier_emp)
+
+            try:
+                result = gate.decide(
+                    record, approval_id, approver, approved, reason,
+                    persist=_persist,
+                )
+            except Exception:  # noqa: BLE001 - 已回滚，如实 503
+                carrier_emp.probation = original_probation
+                logger.exception("gate approval persist failed: %s", approval_id)
+                raise _http(
+                    503, "gate_decide_persist_failed",
+                    "决策落盘失败且已回滚，请稍后重试",
+                )
             if not result.get("ok"):
                 status = gate.workflow.status(approval_id)
                 if status not in (None, "pending"):
@@ -296,25 +316,25 @@ def build_router(
                 raise _http(
                     500, "gate_decide_failed", "闸门决策未能落地，请稍后重试"
                 )
-            carrier_emp.probation = record
-            try:
-                manager._save_employee(carrier_emp)
-            except Exception:  # noqa: BLE001 - 落盘失败如实报错，不假装已入账
-                logger.exception("gate approval persist failed: %s", approval_id)
-                raise _http(
-                    500, "gate_decide_persist_failed", "决策已批但落盘失败，请核对员工记录"
-                )
             # req 与 workflow 内的请求是同一对象，decide 已落定其状态。
             item = _item(req, carrier_emp, record, entry, False)
             item["promoted_to"] = result.get("promoted_to")
             return {"approval": item, "probation": result}
 
         # 无 Bot 记录承载（如试跑放行）：走 ApprovalWorkflow 既有决策函数。
-        decided = (
-            gate.workflow.approve(approval_id, approver, reason)
-            if approved
-            else gate.workflow.reject(approval_id, approver, reason)
-        )
+        # F1：台账落盘失败抛 ApprovalPersistError（决定未生效）→ 503。
+        try:
+            decided = (
+                gate.workflow.approve(approval_id, approver, reason)
+                if approved
+                else gate.workflow.reject(approval_id, approver, reason)
+            )
+        except Exception:  # noqa: BLE001 - 落盘失败已回滚内存态
+            logger.exception("gate approval ledger failed: %s", approval_id)
+            raise _http(
+                503, "gate_decide_persist_failed",
+                "决策落盘失败且已回滚，请稍后重试",
+            )
         if decided is None:
             status = gate.workflow.status(approval_id)
             if status not in (None, "pending"):

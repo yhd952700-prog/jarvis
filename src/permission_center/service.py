@@ -49,15 +49,14 @@ CATEGORY_LABELS = {
 READONLY_ACTIONS = {"read", "browse", "search", "scoped_dirs", "read_email",
                     "read_message", "receive_task", "scoped_network"}
 
-# 保留边界：始终须 Hughes 审批（SPEC §3.3 / 总纲 §6.2 §16）
-RESERVED_OPERATIONS = {"payment", "purchase", "contract", "spending", "credential"}
-RESERVED_ALIASES = {
-    "pay": "payment", "付款": "payment", "支付": "payment",
-    "buy": "purchase", "购买": "purchase",
-    "合同": "contract", "支出": "spending", "花费": "spending",
-    "api_key": "credential", "apikey": "credential", "凭证": "credential",
-    "密钥": "credential",
-}
+# 保留边界：始终须 Hughes 审批（SPEC §3.3 / 总纲 §6.2 §16）。
+# P0-2：判定抽为引擎外前置闸（src/common/reserved_boundary.py 唯一
+# 真相源），此处 import 并 re-export，硬边界语义逐字不变（F6）；
+# 未来替换判定引擎时保留边界仍在引擎外先行判定。
+from src.common.reserved_boundary import (  # noqa: E402
+    RESERVED_ALIASES,
+    RESERVED_OPERATIONS,
+)
 
 RISKY_OPERATIONS = {"delete", "deploy", "publish", "send_email", "send_message",
                     "exec_command", "install_software", "export", "upload"}

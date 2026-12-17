@@ -183,7 +183,9 @@ class HostCommandBroker:
             self.policy = FullAuthorityPolicy()
         else:
             self.policy = CapabilityBasedPolicy()
-        self.approvals = approvals or ApprovalInterface()
+        # F2：生产默认落盘统一审批账（重启恢复待批/未消费 grant）；
+        # 测试经 harness 显式注入内存实例保持隔离。
+        self.approvals = approvals or ApprovalInterface.persistent()
         self.executor = executor
         self.simulate = simulate
         self._sink = event_sink or _default_sink
@@ -385,8 +387,24 @@ class HostCommandBroker:
         # 3) Human-sovereign approval escalation.
         if decision.outcome is DecisionOutcome.DEFER:
             # If a human has already granted THIS command, allow it (one-shot).
-            granted_id = self.approvals.granted_id_for(req)
-            if granted_id is not None:
+            # Fail-closed: ledger/audit failure or a failed one-shot
+            # consume (replay/revoked/expired) never becomes ALLOW.
+            try:
+                granted_id = self.approvals.granted_id_for(req)
+                consumed = (
+                    self.approvals.consume(granted_id)
+                    if granted_id is not None
+                    else False
+                )
+            except Exception as exc:  # noqa: BLE001 - 审批账不可用即拒绝执行
+                err = HostCommandDecision(
+                    DecisionOutcome.ERROR,
+                    f"approval ledger unavailable (fail-closed): {exc}",
+                    req,
+                )
+                self._emit("host_command_decision", err.as_dict())
+                return err
+            if granted_id is not None and consumed:
                 decision = HostCommandDecision(
                     DecisionOutcome.ALLOW,
                     "approved by human sovereignty",
@@ -394,10 +412,18 @@ class HostCommandBroker:
                     sandbox=decision.sandbox,
                     approval_id=granted_id,
                 )
-                self.approvals.consume(granted_id)
             else:
                 # Otherwise escalate: create a fresh escalation and defer.
-                ar = self.approvals.request(req, decision.reason)
+                try:
+                    ar = self.approvals.request(req, decision.reason)
+                except Exception as exc:  # noqa: BLE001 - 建单失败不执行
+                    err = HostCommandDecision(
+                        DecisionOutcome.ERROR,
+                        f"approval request could not be persisted (fail-closed): {exc}",
+                        req,
+                    )
+                    self._emit("host_command_decision", err.as_dict())
+                    return err
                 self._emit(
                     "host_command_decision",
                     {**decision.as_dict(), "approval_id": ar.approval_id},
