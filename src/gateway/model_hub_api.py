@@ -21,7 +21,8 @@ from pydantic import BaseModel, Field
 from ..model_hub import discovery as _discovery
 from ..model_hub import oauth as _oauth
 from ..model_hub.service import (PROTOCOLS, BindingInvalidError,
-                                 ModelHubError, ModelHubService)
+                                 ModelHubError, ModelHubService,
+                                 provider_defaults)
 from .account_context import AccountContext, require_account_principal
 from .space_guard import (own_bot_ids, require_agent_admin,
                           require_agent_read, require_owner_admin,
@@ -51,7 +52,7 @@ def _err(exc: ModelHubError) -> HTTPException:
 class ProviderCreate(BaseModel):
     display_name: str
     adapter_type: str
-    protocol: str = "openai_chat"
+    protocol: Optional[str] = None  # 省略时按 adapter_type 补官方默认
     base_url: Optional[str] = None
     auth_kind: str = "api_key"
     is_mock: bool = False
@@ -96,6 +97,16 @@ class ModelPatch(BaseModel):
 
 class GlobalDefaultPut(BaseModel):
     model_pk: Optional[str] = None
+    # 省略=保持原全局备用；显式 null=清除（用 model_fields_set 区分）
+    fallback_model_pk: Optional[str] = None
+
+
+class DiscoverPreview(BaseModel):
+    """保存前预览发现：Key 只用于本次请求，不落库、不回显。"""
+    adapter_type: str = "openai_compatible"
+    protocol: Optional[str] = None
+    base_url: Optional[str] = None
+    api_key: Optional[str] = None  # write-only，瞬态使用后即弃
 
 
 class BindingPut(BaseModel):
@@ -531,10 +542,29 @@ def get_global_default(context: AccountContext = Depends(require_account_princip
 @router.put("/api/v2/model-hub/global-default")
 def put_global_default(body: GlobalDefaultPut, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
     require_owner_admin(context)
+    fallback = (body.fallback_model_pk
+                if "fallback_model_pk" in body.model_fields_set else ...)
     try:
-        return get_service().set_global_default(body.model_pk)
+        return get_service().set_global_default(
+            body.model_pk, fallback_model_pk=fallback)
     except ModelHubError as exc:
         raise _err(exc)
+
+
+@router.post("/api/v2/model-hub/discover-preview")
+def discover_preview(body: DiscoverPreview, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    """填 Key/Base URL 先真拉模型列表再决定保存：不建 provider、
+    不存 Key、不持久化模型；失败返回真错误，UI 仍可手动填 Model ID。
+    SSRF/协议适配与正式发现同一路径（discovery.discover_models）。"""
+    require_owner_admin(context)
+    default_protocol, default_base = provider_defaults(body.adapter_type)
+    protocol = (body.protocol or "").strip() or default_protocol
+    base_url = (body.base_url or "").strip() or default_base or ""
+    result = _discovery.discover_models(
+        protocol=protocol, base_url=base_url, api_key=body.api_key,
+        provider_type=body.adapter_type)
+    return {**result, "protocol": protocol, "base_url": base_url or None,
+            "persisted": []}
 
 
 def _space_bot_ids(context, space_id):
