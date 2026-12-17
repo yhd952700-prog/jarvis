@@ -1,6 +1,7 @@
 """凭据库（Vault）HTTP 接口（`/v1/vault*`，控制台 v1.0 A7）。
 
-用户级凭据条目：登录（login）、卡片（card）、联系人（contact）。
+用户级凭据条目：登录（login）、卡片（card，UI「支付」）、联系人（contact）、
+环境密钥（env）。UI 分类名 payment 是 card 的别名，落盘统一 canonical type。
 条目以 JSON 整体加密后存在本地加密 SecretStore
 （``src.security.secret_store.LocalEncryptedSecretStore``，AES-GCM，
 每条目一个 ``vault/entry/<id>`` 密钥名）——不依赖外部 HashiCorp
@@ -8,7 +9,11 @@ Vault 服务器，磁盘与日志中绝不出现任何明文凭据。
 
 安全规则：
 * 列表响应绝不含凭据值：密码全掩码、卡号只留末四位。
-* 完整凭据只在单条 GET 由 Owner 取回。
+* 完整凭据只在单条 GET 由 Owner 取回（旧控制台「查看完整/自动填充」能力，
+  审计 + no-store）；设置保险库 UI 与列表/导出永不回显明文。
+* Bot 使用条目须 Hughes 审批：POST /entries/{id}/use-requests 只建
+  permission_center 保留边界（credential）审批请求，绝不回明文；批准后
+  服务端内部 resolve_entry_fields_for_approved_use 一次性消费审批才解析。
 * 全部端点 Owner 专属（非 Owner 403 ``not_owner``）；条目不存在 404。
 """
 
@@ -22,7 +27,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
 from .approvals import _is_root, _no_viewer, _principal
@@ -31,7 +36,16 @@ logger = logging.getLogger(__name__)
 
 STORE_PREFIX = "vault/entry/"
 
-ENTRY_TYPES = ("login", "card", "contact")
+ENTRY_TYPES = ("login", "card", "contact", "env")
+
+# UI 四类 <-> canonical type（payment 只是 card 的展示名，不另存一份）
+TYPE_ALIASES = {"payment": "card"}
+CATEGORY_OF = {"login": "login", "card": "payment", "contact": "contact", "env": "env"}
+
+
+def canonical_type(raw: str) -> str:
+    t = (raw or "").strip()
+    return TYPE_ALIASES.get(t, t)
 
 # 各类型字段：secret=True 的字段只在单条 GET 出现完整值。
 FIELD_SPECS: Dict[str, List[Dict[str, Any]]] = {
@@ -45,6 +59,11 @@ FIELD_SPECS: Dict[str, List[Dict[str, Any]]] = {
         {"name": "cardholder", "required": False, "secret": False},
         {"name": "number", "required": True, "secret": True},
         {"name": "expiry", "required": False, "secret": False},
+        {"name": "notes", "required": False, "secret": False},
+    ],
+    "env": [
+        {"name": "name", "required": True, "secret": False},
+        {"name": "value", "required": True, "secret": True},
         {"name": "notes", "required": False, "secret": False},
     ],
     "contact": [
@@ -91,7 +110,7 @@ def _audit(action: str, *, principal_id: str, details: Dict[str, Any]) -> None:
 
 
 def _mask_secret(field_name: str, value: str) -> str:
-    if field_name == "password":
+    if field_name in ("password", "value"):
         return _MASKED_PASSWORD
     if field_name == "number":
         digits = "".join(ch for ch in value if ch.isdigit())
@@ -111,9 +130,15 @@ def _public_view(entry: Dict[str, Any], *, full: bool) -> Dict[str, Any]:
             fields[spec["name"]] = _mask_secret(spec["name"], str(value))
         else:
             fields[spec["name"]] = value
+    secret_present = any(
+        str(entry["fields"].get(spec["name"]) or "").strip()
+        for spec in specs if spec["secret"]
+    )
     return {
         "id": entry["id"],
         "type": entry["type"],
+        "category": CATEGORY_OF.get(entry["type"], entry["type"]),
+        "secret_present": secret_present,
         "label": entry["label"],
         "fields": fields,
         "created_at": entry["created_at"],
@@ -178,6 +203,12 @@ def _validate_fields(entry_type: str, fields: Dict[str, Any], *, partial: bool) 
                 status_code=422,
                 detail={"code": "vault_bad_field", "message": f"字段须为字符串：{name}"},
             )
+        if specs[name]["secret"] and "•" in value:
+            raise HTTPException(
+                status_code=422,
+                detail={"code": "vault_masked_secret",
+                        "message": f"字段 {name} 是掩码占位，不是真凭据，拒绝存入"},
+            )
         if len(value) > 2000:
             raise HTTPException(
                 status_code=422,
@@ -208,6 +239,15 @@ class VaultEntryUpdate(BaseModel):
     fields: Optional[Dict[str, Any]] = Field(default=None)
 
 
+class VaultImportRequest(BaseModel):
+    entries: List[Any] = Field(default_factory=list)
+
+
+class VaultUseRequest(BaseModel):
+    agent_id: str = Field(..., min_length=1, max_length=200)
+    purpose: str = Field(default="", max_length=500)
+
+
 class GeneratePasswordRequest(BaseModel):
     """E24: typed body (was untyped Dict payload)."""
 
@@ -231,6 +271,97 @@ def password_strength(pw: str) -> Dict[str, Any]:
     if len(pw) >= 16 and classes == 4: score += 1
     label = ["很弱", "弱", "一般", "强", "很强"][score]
     return {"score": score, "label": label, "length": len(pw), "classes": classes}
+
+# Bot 使用审批在 permission_center 里的固定坐标（credential=保留边界，
+# 只有 Hughes 能批；runtime_gate 消费同一坐标的一次性批准凭据）。
+USE_CATEGORY = "data_management"
+USE_ACTION = "read"
+USE_OPERATION = "credential"
+
+
+def _approval_service():
+    """permission_center 单例（与审批卡 UI 同一服务；测试可 monkeypatch）。"""
+    from .permission_center_api import get_service
+
+    return get_service()
+
+
+def resolve_entry_fields_for_approved_use(entry_id: str, agent_id: str) -> Dict[str, str]:
+    """服务端内部：Bot 取用条目明文字段的唯一入口（无 HTTP 路由）。
+
+    必须先有 Hughes 批准且未消费的 credential 审批（use-requests 建立），
+    消费成功才解析；无批准/已消费/保险库锁定一律 PermissionError，
+    明文只回给服务端调用方，绝不经 HTTP 回浏览器。当前 Bot runtime
+    尚无调用方接此函数（诚实未接通项），接口与审批链先行就位。
+    """
+    store = _get_store()
+    try:
+        locked = store.get("vault/lock") == "1"
+    except Exception:
+        locked = False
+    if locked:
+        raise PermissionError("vault_locked")
+    entry = _load_entry(store, entry_id)
+    if entry is None:
+        raise PermissionError("vault_entry_not_found")
+    consumed = _approval_service().consume_approved_request(
+        agent_id, USE_CATEGORY, USE_ACTION, USE_OPERATION)
+    if consumed is None:
+        raise PermissionError("vault_use_not_approved")
+    _audit("vault.entry.bot_use", principal_id=agent_id,
+           details={"entry_id": entry_id, "entry_type": entry["type"],
+                    "label": entry["label"],
+                    "approval_request_id": consumed.get("request_id")})
+    return dict(entry["fields"])
+
+
+def _normalize_import_item(item: Any) -> Dict[str, Any]:
+    """导入条目归一：canonical 形 {type,label,fields} 与 UI 扁平形
+    {cat,title,account,secret,...} 都收；校验在调用方走 _validate_fields。"""
+    if not isinstance(item, dict):
+        raise HTTPException(status_code=422, detail={
+            "code": "vault_import_bad_item", "message": "导入条目须为对象"})
+    entry_type = canonical_type(str(item.get("type") or item.get("cat")
+                                    or item.get("category") or "login"))
+    if entry_type not in ENTRY_TYPES:
+        raise HTTPException(status_code=422, detail={
+            "code": "vault_bad_type", "message": f"未知条目类型：{entry_type}"})
+    label = str(item.get("label") or item.get("title") or "").strip()
+    raw_fields = item.get("fields")
+    if isinstance(raw_fields, dict):
+        fields = dict(raw_fields)
+    else:
+        def pick(*keys: str) -> str:
+            for k in keys:
+                v = item.get(k)
+                if isinstance(v, str) and v.strip():
+                    return v
+            return ""
+        if entry_type == "login":
+            fields = {"username": pick("username", "account"),
+                      "password": pick("password", "secret"),
+                      "url": pick("url"), "notes": pick("notes")}
+        elif entry_type == "card":
+            fields = {"cardholder": pick("cardholder", "account"),
+                      "number": pick("number", "secret"),
+                      "expiry": pick("expiry"), "notes": pick("notes")}
+        elif entry_type == "env":
+            fields = {"name": pick("name", "account", "title"),
+                      "value": pick("value", "secret", "password"),
+                      "notes": pick("notes")}
+        else:
+            fields = {"name": pick("name", "account", "title"),
+                      "phone": pick("phone"), "email": pick("email"),
+                      "address": pick("address"), "notes": pick("notes")}
+        fields = {k: v for k, v in fields.items() if v}
+    if not label:
+        label = str(fields.get("name") or "").strip()
+    if not label:
+        raise HTTPException(status_code=422, detail={
+            "code": "vault_bad_label", "message": "label 不能为空"})
+    return {"type": entry_type, "label": label[:200],
+            "fields": _validate_fields(entry_type, fields, partial=False)}
+
 
 def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIRouter:
     dependency = viewer_dependency or _no_viewer
@@ -268,7 +399,10 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     @router.get("/status")
     def vault_status(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
         _require_owner(viewer)
-        return {"locked": _locked(_store_or_503())}
+        store = _store_or_503()
+        locked = _locked(store)
+        return {"locked": locked,
+                "total": None if locked else len(_list_entries(store))}
 
     @router.post("/lock")
     def vault_lock(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
@@ -327,6 +461,8 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         viewer: Any = Depends(dependency),
     ) -> Dict[str, Any]:
         _require_owner(viewer)
+        if type is not None:
+            type = canonical_type(type)
         if type is not None and type not in ENTRY_TYPES:
             raise HTTPException(
                 status_code=422,
@@ -339,7 +475,8 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             needle = q.strip().lower()
             entries = [e for e in entries if needle in str(e.get("label") or "").lower()
                        or needle in str((e.get("fields") or {}).get("username") or "").lower()
-                       or needle in str((e.get("fields") or {}).get("url") or "").lower()]
+                       or needle in str((e.get("fields") or {}).get("url") or "").lower()
+                       or needle in str((e.get("fields") or {}).get("name") or "").lower()]
         if type is not None:
             entries = [e for e in entries if e["type"] == type]
         return {
@@ -354,7 +491,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         viewer: Any = Depends(dependency),
     ) -> Dict[str, Any]:
         owner = _require_owner(viewer)
-        entry_type = (payload.type or "").strip()
+        entry_type = canonical_type(payload.type or "")
         if entry_type not in ENTRY_TYPES:
             raise HTTPException(
                 status_code=422,
@@ -368,6 +505,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             )
         fields = _validate_fields(entry_type, payload.fields, partial=False)
         store = _store_or_503()
+        _require_unlocked(store)
         entry_id = uuid.uuid4().hex
         now = _now_iso()
         entry = {
@@ -390,9 +528,11 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     def get_entry(
         entry_id: str,
         request: Request,
+        response: Response,
         viewer: Any = Depends(dependency),
     ) -> Dict[str, Any]:
-        _require_owner(viewer)
+        owner = _require_owner(viewer)
+        response.headers["Cache-Control"] = "no-store"
         store = _store_or_503()
         _require_unlocked(store)
         entry = _load_entry(store, entry_id)
@@ -401,6 +541,9 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 status_code=404,
                 detail={"code": "vault_entry_not_found", "message": f"凭据条目不存在：{entry_id}"},
             )
+        _audit("vault.entry.reveal", principal_id=owner,
+               details={"entry_id": entry_id, "entry_type": entry["type"],
+                        "label": entry["label"]})
         return _public_view(entry, full=True)
 
     @router.patch("/entries/{entry_id}")
@@ -412,6 +555,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     ) -> Dict[str, Any]:
         owner = _require_owner(viewer)
         store = _store_or_503()
+        _require_unlocked(store)
         entry = _load_entry(store, entry_id)
         if entry is None:
             raise HTTPException(
@@ -428,6 +572,10 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             entry["label"] = label
         if payload.fields is not None:
             patch = _validate_fields(entry["type"], payload.fields, partial=True)
+            secret_names = {sp["name"] for sp in FIELD_SPECS[entry["type"]] if sp["secret"]}
+            # 空密钥 = 不修改（编辑表单留空），绝不把已存凭据清掉。
+            patch = {k: v for k, v in patch.items()
+                     if not (k in secret_names and not v.strip())}
             entry["fields"].update(patch)
         entry["updated_at"] = _now_iso()
         store.set(_store_key(entry_id), json.dumps(entry, ensure_ascii=False))
@@ -446,6 +594,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     ) -> Dict[str, Any]:
         owner = _require_owner(viewer)
         store = _store_or_503()
+        _require_unlocked(store)
         entry = _load_entry(store, entry_id)
         if entry is None:
             raise HTTPException(
@@ -459,5 +608,83 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             details={"entry_id": entry_id, "entry_type": entry["type"], "label": entry["label"]},
         )
         return {"deleted": True, "id": entry_id}
+
+    @router.post("/import")
+    def import_entries(payload: VaultImportRequest,
+                       viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        """JSON 导入走后端加密存储：逐条校验，合格条目加密落盘，
+        不合格逐条报告（只报字段名/原因，绝不回显明文）；掩码占位拒绝。"""
+        owner = _require_owner(viewer)
+        if len(payload.entries) > 200:
+            raise HTTPException(status_code=422, detail={
+                "code": "vault_import_too_many",
+                "message": "一次最多导入 200 条"})
+        store = _store_or_503()
+        _require_unlocked(store)
+        imported: List[Dict[str, Any]] = []
+        skipped: List[Dict[str, Any]] = []
+        for idx, item in enumerate(payload.entries):
+            try:
+                norm = _normalize_import_item(item)
+            except HTTPException as exc:
+                detail = exc.detail if isinstance(exc.detail, dict) else {}
+                skipped.append({"index": idx,
+                                "code": detail.get("code", "vault_import_bad_item"),
+                                "message": detail.get("message", "条目不合格")})
+                continue
+            entry_id = uuid.uuid4().hex
+            now = _now_iso()
+            entry = {"id": entry_id, "type": norm["type"],
+                     "label": norm["label"], "fields": norm["fields"],
+                     "created_at": now, "updated_at": now}
+            store.set(_store_key(entry_id),
+                      json.dumps(entry, ensure_ascii=False))
+            imported.append(_public_view(entry, full=False))
+        _audit("vault.import", principal_id=owner,
+               details={"imported": len(imported), "skipped": len(skipped)})
+        return {"imported": len(imported), "skipped": skipped,
+                "entries": imported}
+
+    @router.post("/entries/{entry_id}/use-requests", status_code=201)
+    def request_entry_use(entry_id: str, payload: VaultUseRequest,
+                          viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        """Bot 使用条目先建 Hughes 审批（保留边界 credential）。
+
+        只回审批状态，绝不回明文；批准后 Bot runtime 经服务端
+        resolve_entry_fields_for_approved_use 一次性消费审批取用。"""
+        owner = _require_owner(viewer)
+        store = _store_or_503()
+        _require_unlocked(store)
+        entry = _load_entry(store, entry_id)
+        if entry is None:
+            raise HTTPException(status_code=404, detail={
+                "code": "vault_entry_not_found",
+                "message": f"凭据条目不存在：{entry_id}"})
+        purpose = (payload.purpose or "").strip()
+        try:
+            req = _approval_service().create_approval_request(
+                agent_id=payload.agent_id.strip(),
+                title=f"Bot 使用保险库条目「{entry['label']}」待审批",
+                category=USE_CATEGORY, action=USE_ACTION,
+                operation_type=USE_OPERATION,
+                detail=(f"条目类型 {entry['type']}（{entry_id}）；"
+                        f"用途：{purpose or '未填写'}；"
+                        "批准后仅放行一次，明文不经浏览器回显。"),
+                actor=owner)
+        except Exception as exc:  # noqa: BLE001 - 审批链不可用明示，不假装已批
+            code = getattr(exc, "code", "vault_approval_unavailable")
+            status = 404 if code in ("not_found", "agent_not_found") else 503
+            raise HTTPException(status_code=status, detail={
+                "code": code,
+                "message": f"审批请求未建立：{exc}"}) from exc
+        _audit("vault.entry.use_request", principal_id=owner,
+               details={"entry_id": entry_id, "entry_type": entry["type"],
+                        "label": entry["label"],
+                        "agent_id": payload.agent_id.strip(),
+                        "approval_request_id": req.get("request_id")})
+        return {"status": "pending_approval", "entry_id": entry_id,
+                "agent_id": payload.agent_id.strip(),
+                "approval_request_id": req.get("request_id"),
+                "reserved_boundary": True}
 
     return router

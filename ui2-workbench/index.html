@@ -1326,48 +1326,141 @@ async function toggleAuditLog(){auditState.open=!auditState.open;renderSettings(
 function auditRowsHTML(){if(auditState.loading)return `<p class="sub">正在读取审计日志…</p>`;if(auditState.error)return `<p class="sub">${esc(auditState.error)}</p>`;const ev=auditState.events||[];if(!ev.length)return `<p class="sub">暂无审计事件。</p>`;return ev.map(e=>{const t=e.timestamp?new Date(e.timestamp*1000).toLocaleString("zh-CN",{hour12:false}):"";return `<div class="set-row"><div class="tx"><b>${esc(e.action||e.event_type||"事件")}</b><small>${esc(t)} · ${esc(e.principal_id||"")} · ${esc(e.outcome||"")}${e.target?(" · "+esc(e.target)):""}</small></div><span class="vault-badge ${e.outcome==="success"?"ok":""}">${esc(e.outcome||"")}</span></div>`}).join("")}
 let setTab="general";
 function setSetTab(t){setTab=t;renderSettings()}
-let vaultCat="all",vaultQuery="",vaultAddCat="";
+let vaultCat="all",vaultQuery="",vaultAddCat="",vaultEditId="",vaultUseId="";
 const VAULT_CATS=[["all","全部"],["login","登录信息"],["payment","支付"],["contact","联系信息"],["env","环境密钥"]];
+/* 保险库接线：live 模式条目 CRUD/导入/锁状态全走后端加密保险库
+   （经 adapter 方法），明文只在提交瞬间传输、列表只显掩码、
+   绝不回显、绝不进 localStorage；原型模式未连接后端，只存本机条目
+   信息（名称/账号/是否已提供），明文不保存，并明示未接通。
+   模型凭据行只显已保存/未保存，在「连接模型」管理。 */
+let vaultLive={loaded:false,locked:null,entries:[],error:"",busy:false,msg:""};
 function vaultMeta(){try{return JSON.parse(localStorage.getItem("jarvis-vault-meta-v1")||"[]")}catch(e){return[]}}
 function saveVaultMeta(a){try{localStorage.setItem("jarvis-vault-meta-v1",JSON.stringify(a))}catch(e){}}
+async function vaultLoad(force){
+ if(!LIVE||!window.JarvisAdapter)return;
+ if(vaultLive.busy||(vaultLive.loaded&&!force))return;
+ vaultLive.busy=true;vaultLive.error="";renderSettings();
+ try{const s=await JarvisAdapter.vaultStatus();vaultLive.locked=!!s.locked;
+  if(vaultLive.locked){vaultLive.entries=[]}
+  else{const d=await JarvisAdapter.listVaultEntries({});vaultLive.entries=d.entries||[]}
+  vaultLive.loaded=true;
+ }catch(e){vaultLive.error="后端保险库读取失败："+(JarvisAdapter.errorText?JarvisAdapter.errorText(e):e);vaultLive.loaded=true}
+ vaultLive.busy=false;renderSettings()}
+function vaultBackendItems(){
+ return vaultLive.entries.map(e=>{const f=e.fields||{};
+  return{id:e.id,cat:e.category||e.type,title:e.label||"未命名",
+   account:f.username||f.name||f.cardholder||f.email||f.phone||"",
+   masked:f.password||f.number||f.value||"",
+   present:!!e.secret_present,src:"后端保险库",backend:true}})}
 function vaultItems(){
- const items=vaultMeta().map(x=>({...x,src:"本机保险库"}));
+ const items=LIVE?vaultBackendItems():vaultMeta().map(x=>({...x,src:"原型本机条目（未连接后端）"}));
  if(LIVE){((typeof liveMH!=="undefined"&&liveMH.providers)||[]).forEach(pr=>items.push({id:"mh-"+pr.id,cat:"env",title:pr.displayName,account:pr.sourceLabel||"API Key / 订阅",present:!!pr.credentialPresent,src:"连接模型"}))}
  else{((typeof providers!=="undefined")?providers:[]).forEach(pr=>items.push({id:"mh-"+(pr.id||pr.provider_type),cat:"env",title:pr.display_name||pr.provider_type,account:"API Key",present:!!(pr.credential&&pr.credential.present),src:"连接模型"}))}
  return items}
 function setVaultCat(c){vaultCat=c;renderSettings()}
 function vaultSearch(v){vaultQuery=v;renderSettings();const el=[...document.querySelectorAll(".vault-q")].find(e=>e.offsetParent!==null);if(el){el.focus();el.setSelectionRange(el.value.length,el.value.length)}}
-function toggleVaultAdd(c){vaultAddCat=vaultAddCat===c?"":c;renderSettings()}
-function addVaultItem(){
- const pick=c=>{const els=[...document.querySelectorAll(c)];const v=els.find(e=>e.offsetParent!==null)||els[0];return v?v.value:""};const t=pick(".vault-f-title"),a=pick(".vault-f-account"),sec=pick(".vault-f-secret");
+function toggleVaultAdd(c){vaultAddCat=vaultAddCat===c?"":c;vaultEditId="";renderSettings()}
+function vaultPick(c){const els=[...document.querySelectorAll(c)];const v=els.find(e=>e.offsetParent!==null)||els[0];return v?v.value:""}
+function vaultClearSecrets(){document.querySelectorAll(".vault-f-secret").forEach(e=>e.value="")}
+function vaultFieldsFor(cat,t,a,sec,extra){
+ if(cat==="login")return{username:a,password:sec,url:extra};
+ if(cat==="payment")return{cardholder:a,number:sec,expiry:extra};
+ if(cat==="env")return{name:a||t,value:sec,notes:extra};
+ return{name:t,phone:extra,email:a}}
+async function addVaultItem(){
+ const t=vaultPick(".vault-f-title"),a=vaultPick(".vault-f-account"),sec=vaultPick(".vault-f-secret"),extra=vaultPick(".vault-f-extra");
  if(!t.trim()){toast("请填写名称");return}
- const items=vaultMeta();items.push({id:"v"+Date.now(),cat:vaultAddCat||"login",title:t.trim(),account:a.trim(),present:!!sec,at:new Date().toISOString()});
- saveVaultMeta(items);vaultAddCat="";toast(sec?"已添加（明文不保存、不回显；正式版进后端加密存储）":"已添加条目");renderSettings()}
-function delVaultItem(id){if(!confirm("删除这条保险库条目？"))return;saveVaultMeta(vaultMeta().filter(x=>x.id!==id));toast("已删除");renderSettings()}
-function importVaultFile(inp){const f=inp.files&&inp.files[0];if(!f)return;f.text().then(t=>{let arr=[];try{const j=JSON.parse(t);arr=Array.isArray(j)?j:(j.items||[])}catch(e){toast("导入失败：需要 JSON 文件");return}
- const items=vaultMeta();let n=0;arr.forEach(x=>{if(x&&(x.title||x.name)){items.push({id:"v"+Date.now()+"-"+n,cat:["login","payment","contact","env"].includes(x.cat||x.category)?(x.cat||x.category):"login",title:String(x.title||x.name),account:String(x.account||x.username||""),present:!!(x.present||x.secret||x.password),at:new Date().toISOString()});n++}});
- saveVaultMeta(items);toast("已导入 "+n+" 条（只保存条目信息，明文不落盘）");renderSettings()}).catch(()=>toast("导入失败：文件读取错误"));inp.value=""}
+ const cat=vaultAddCat||"login";
+ if(!LIVE){
+  const items=vaultMeta();items.push({id:"v"+Date.now(),cat:cat,title:t.trim(),account:a.trim(),present:!!sec,at:new Date().toISOString()});
+  saveVaultMeta(items);vaultAddCat="";vaultClearSecrets();
+  toast("原型模式：只保存条目信息，明文未保存；连接后端后进加密保险库");renderSettings();return}
+ if(vaultLive.locked){toast("后端保险库已锁定，先解锁再添加");return}
+ if(cat!=="contact"&&!vaultEditId&&!sec){toast("请填写密钥 / 密码（只发后端加密保存，不在此留存）");return}
+ vaultLive.busy=true;renderSettings();
+ try{
+  const fields=vaultFieldsFor(cat,t.trim(),a.trim(),sec,extra.trim());
+  if(vaultEditId){if(!sec)delete fields.password,delete fields.number,delete fields.value;
+   await JarvisAdapter.updateVaultEntry(vaultEditId,{label:t.trim(),fields:fields});
+   toast("已保存修改（后端已确认，明文不回显）")}
+  else{await JarvisAdapter.createVaultEntry(cat,t.trim(),fields);
+   toast("已保存到后端加密保险库（明文不回显、不进浏览器存储）")}
+  vaultAddCat="";vaultEditId="";vaultClearSecrets();
+  vaultLive.busy=false;await vaultLoad(true);
+ }catch(e){vaultLive.busy=false;vaultClearSecrets();
+  toast("保存失败："+(JarvisAdapter.errorText?JarvisAdapter.errorText(e):e));renderSettings()}}
+function editVaultItem(id){
+ const e=vaultLive.entries.find(x=>x.id===id);if(!e)return;
+ vaultEditId=id;vaultAddCat=e.category||e.type;renderSettings();
+ const f=e.fields||{};
+ const set=(c,v)=>{document.querySelectorAll(c).forEach(el=>el.value=v||"")};
+ set(".vault-f-title",e.label);set(".vault-f-account",f.username||f.email||f.cardholder||f.name||"");
+ set(".vault-f-extra",f.url||f.expiry||f.phone||f.notes||"");vaultClearSecrets()}
+async function delVaultItem(id){
+ if(!confirm("删除这条保险库条目？删除后凭据不可恢复。"))return;
+ if(!LIVE||!vaultLive.entries.some(x=>x.id===id)){
+  saveVaultMeta(vaultMeta().filter(x=>x.id!==id));toast("已删除本机条目");renderSettings();return}
+ try{await JarvisAdapter.deleteVaultEntry(id);toast("已删除（后端已确认）");await vaultLoad(true)}
+ catch(e){toast("删除失败："+(JarvisAdapter.errorText?JarvisAdapter.errorText(e):e))}}
+async function vaultToggleLock(){
+ if(!LIVE)return;
+ const lock=!vaultLive.locked;
+ if(!confirm(lock?"锁定后端保险库？锁定后条目不可读、不可增删。":"解锁后端保险库？解锁后条目可被读取（列表仍只显掩码）。"))return;
+ try{if(lock)await JarvisAdapter.vaultLock();else await JarvisAdapter.vaultUnlock();
+  toast(lock?"后端保险库已锁定":"后端保险库已解锁");await vaultLoad(true)}
+ catch(e){toast("操作失败："+(JarvisAdapter.errorText?JarvisAdapter.errorText(e):e))}}
+function toggleVaultUse(id){vaultUseId=vaultUseId===id?"":id;renderSettings()}
+async function submitVaultUse(id){
+ const agentId=vaultPick(".vault-use-agent"),purpose=vaultPick(".vault-use-purpose");
+ if(!agentId){toast("先选一位员工");return}
+ try{const r=await JarvisAdapter.requestVaultEntryUse(id,agentId,purpose.trim());
+  vaultUseId="";vaultLive.msg="已建立 Hughes 审批请求（"+(r.approval_request_id||"")+"）：批准前 Bot 不能使用该条目，明文不经浏览器回显。";
+  toast("已提交审批，等 Hughes 批准");renderSettings()}
+ catch(e){toast("提交审批失败："+(JarvisAdapter.errorText?JarvisAdapter.errorText(e):e))}}
+function importVaultFile(inp){const f=inp.files&&inp.files[0];if(!f)return;
+ f.text().then(async t=>{let arr=[];try{const j=JSON.parse(t);arr=Array.isArray(j)?j:(j.entries||j.items||[])}catch(e){toast("导入失败：需要 JSON 文件");return}
+  if(!Array.isArray(arr)||!arr.length){toast("导入失败：JSON 里没有条目数组");return}
+  if(!LIVE){const items=vaultMeta();let n=0;arr.forEach(x=>{if(x&&(x.title||x.name||x.label)){items.push({id:"v"+Date.now()+"-"+n,cat:["login","payment","contact","env"].includes(x.cat||x.category)?(x.cat||x.category):"login",title:String(x.title||x.name||x.label),account:String(x.account||x.username||""),present:!!(x.present||x.secret||x.password||x.value),at:new Date().toISOString()});n++}});
+   saveVaultMeta(items);toast("原型模式已导入 "+n+" 条条目信息（明文不落盘；连接后端后导入进加密保险库）");renderSettings();return}
+  try{const r=await JarvisAdapter.importVaultEntries(arr);
+   vaultLive.msg="后端导入完成：成功 "+r.imported+" 条，跳过 "+(r.skipped||[]).length+" 条"+((r.skipped||[]).length?"（"+r.skipped.slice(0,3).map(x=>"第"+(x.index+1)+"条 "+x.message).join("；")+"）":"")+"。明文只在提交瞬间传输，后端加密落盘。";
+   toast("已导入 "+r.imported+" 条到后端保险库");await vaultLoad(true)}
+  catch(e){toast("导入失败："+(JarvisAdapter.errorText?JarvisAdapter.errorText(e):e))}})
+ .catch(()=>toast("导入失败：文件读取错误"));inp.value=""}
 function vaultHTML(mobile){
  const go=mobile?"phShow('models')":"show('models')";
+ if(LIVE&&!vaultLive.loaded&&!vaultLive.busy)queueMicrotask(()=>vaultLoad(false));
  const all=vaultItems();
  const counts=c=>c==="all"?all.length:all.filter(x=>x.cat===c).length;
  const cats=VAULT_CATS.map(c=>`<button class="set-tab ${vaultCat===c[0]?"on":""}" onclick="setVaultCat('${c[0]}')" aria-pressed="${vaultCat===c[0]}">${c[1]} ${counts(c[0])}</button>`).join("");
  const q=vaultQuery.trim().toLowerCase();
  const list=all.filter(x=>(vaultCat==="all"||x.cat===vaultCat)&&(!q||(x.title+" "+(x.account||"")).toLowerCase().includes(q)));
- const rows=list.length?list.map(x=>`<div class="set-row"><div class="tx"><b>${esc(x.title)}</b><small>${esc(x.account||"")} · ${esc((VAULT_CATS.find(c=>c[0]===x.cat)||[])[1]||"")} · ${esc(x.src||"")}</small></div><span class="vault-badge ${x.present?"ok":""}">${x.present?"已保存":"未保存"}</span>${String(x.id).startsWith("mh-")?"":`<button class="chip" onclick="delVaultItem('${x.id}')">删除</button>`}</div>`).join(""):`<p class="sub">${q?"没有匹配的条目。":"这个分类还没有条目，点「添加项目」新增。"}</p>`;
+ const emps=(state.employees||[]).filter(e=>e.id);
+ const useForm=x=>vaultUseId===x.id?`<div class="card" style="margin-top:var(--sp-2)"><div class="k">Bot 使用「${esc(x.title)}」需 Hughes 批准</div>
+  <div class="set-row"><div class="tx"><b>员工</b><small>批准后仅放行一次；明文不经浏览器回显</small></div><select class="vault-use-agent set-sel" aria-label="选择员工">${emps.length?emps.map(e=>`<option value="${esc(e.id)}">${esc(e.name||e.id)}</option>`).join(""):`<option value="">暂无员工可选</option>`}</select></div>
+  <div class="set-row"><div class="tx"><b>用途</b><small>写清这次要用它做什么</small></div><input class="vault-use-purpose" placeholder="例如 登录供应商后台查订单" style="min-height:40px"></div>
+  <div class="set-row"><div class="tx"><b>提交</b><small>建立保留边界审批请求，等 Hughes 批准</small></div><button class="chip" onclick="submitVaultUse('${x.id}')">提交审批</button></div></div>`:"";
+ const rows=list.length?list.map(x=>`<div class="set-row"><div class="tx"><b>${esc(x.title)}</b><small>${esc(x.account||"")}${x.masked?" · "+esc(x.masked):""} · ${esc((VAULT_CATS.find(c=>c[0]===x.cat)||[])[1]||"")} · ${esc(x.src||"")}</small></div><span class="vault-badge ${x.present?"ok":""}">${x.present?"已保存":"未保存"}</span>${String(x.id).startsWith("mh-")?"":(x.backend?`<button class="chip" onclick="toggleVaultUse('${x.id}')">Bot 使用需审批</button><button class="chip" onclick="editVaultItem('${x.id}')">编辑</button>`:"")+`<button class="chip" onclick="delVaultItem('${x.id}')">删除</button>`}</div>${x.backend?useForm(x):""}`).join(""):`<p class="sub">${q?"没有匹配的条目。":LIVE?(vaultLive.locked?"后端保险库已锁定，解锁后显示条目。":vaultLive.busy?"正在从后端读取…":"这个分类还没有条目，点「添加项目」新增。"):"这个分类还没有条目，点「添加项目」新增（原型模式只存条目信息）。"}</p>`;
  const addBtns=VAULT_CATS.slice(1).map(c=>`<button class="chip" onclick="toggleVaultAdd('${c[0]}')">＋ ${c[1]}</button>`).join(" ");
- const form=vaultAddCat?`<div class="card" style="margin-top:var(--sp-2)"><div class="k">添加${esc((VAULT_CATS.find(c=>c[0]===vaultAddCat)||[])[1]||"")}</div>
+ const FL={login:["账号","邮箱或用户名","密钥 / 密码","网址（可空）"],payment:["持卡人","姓名（可空）","卡号","有效期（可空）"],contact:["邮箱","邮箱（可空）","密钥（联系信息可不填）","电话（可空）"],env:["变量名","例如 OPENAI_API_KEY","密钥值","备注（可空）"]};
+ const fl=FL[vaultAddCat]||FL.login;
+ const form=vaultAddCat?`<div class="card" style="margin-top:var(--sp-2)"><div class="k">${vaultEditId?"编辑":"添加"}${esc((VAULT_CATS.find(c=>c[0]===vaultAddCat)||[])[1]||"")}</div>
  <div class="set-row"><div class="tx"><b>名称</b><small>网站或服务名</small></div><input class="vault-f-title" placeholder="例如 example.com" style="min-height:40px"></div>
- <div class="set-row"><div class="tx"><b>账号</b><small>邮箱或用户名（可空）</small></div><input class="vault-f-account" placeholder="name@example.com" style="min-height:40px"></div>
- <div class="set-row"><div class="tx"><b>密钥 / 密码</b><small>只确认已提供，明文不保存、不回显；正式版进后端加密存储</small></div><input class="vault-f-secret" type="password" autocomplete="off" placeholder="••••••••" style="min-height:40px"></div>
- <div class="set-row"><div class="tx"><b>保存</b><small>Bot 使用任何一项前都要经 Hughes 批准</small></div><button class="chip" onclick="addVaultItem()">添加项目</button></div></div>`:"";
+ <div class="set-row"><div class="tx"><b>${fl[0]}</b><small>${fl[1]}</small></div><input class="vault-f-account" placeholder="${fl[1]}" style="min-height:40px"></div>
+ <div class="set-row"><div class="tx"><b>${fl[2]}</b><small>${LIVE?(vaultEditId?"留空表示不修改；填写则只发后端加密保存，不回显":"只发后端加密保存，明文不回显、不进浏览器存储"):"原型模式明文不保存、不回显；连接后端后进加密保险库"}</small></div><input class="vault-f-secret" type="password" autocomplete="off" placeholder="••••••••" style="min-height:40px"></div>
+ <div class="set-row"><div class="tx"><b>${fl[3]}</b><small>可空</small></div><input class="vault-f-extra" placeholder="${fl[3]}" style="min-height:40px"></div>
+ <div class="set-row"><div class="tx"><b>保存</b><small>Bot 使用任何一项前都要经 Hughes 批准</small></div><button class="chip" ${vaultLive.busy?"disabled":""} onclick="addVaultItem()">${vaultEditId?"保存修改":"添加项目"}</button></div></div>`:"";
+ const statusRow=LIVE?`<div class="set-row"><div class="tx"><b>后端保险库${vaultLive.locked===null?"":vaultLive.locked?"已锁定":"未锁定"}</b><small>${vaultLive.error?esc(vaultLive.error):"条目加密存在后端，列表只显掩码；锁定时不可读、不可增删"}</small></div><span style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end"><button class="chip" ${vaultLive.busy?"disabled":""} onclick="vaultLoad(true)">刷新</button>${vaultLive.locked===null?"":`<button class="chip" ${vaultLive.busy?"disabled":""} onclick="vaultToggleLock()">${vaultLive.locked?"解锁保险库":"锁定保险库"}</button>`}</span></div>`
+  :`<div class="set-row"><div class="tx"><b>原型模式未连接后端</b><small>条目只存本机信息，明文不保存；连接后端后条目进加密保险库真读写</small></div><span class="vault-badge">未接通</span></div>`;
  return `<div class="card"><div class="k">保险库</div>
+ ${statusRow}
  <div class="set-tabs" style="margin-bottom:var(--sp-2)">${cats}</div>
  <div class="set-row"><div class="tx"><b>搜索</b><small>按名称或账号查找</small></div><input class="vault-q" value="${esc(vaultQuery)}" placeholder="搜索保险库" oninput="vaultSearch(this.value)" style="min-height:40px"></div>
  ${rows}
- <div class="set-row" style="flex-wrap:wrap;gap:8px"><div class="tx" style="flex:1 1 150px"><b>添加项目</b><small>登录信息 / 卡 / 联系信息 / 环境密钥</small></div><span style="display:flex;gap:6px;flex-wrap:wrap">${addBtns}<label class="chip" style="cursor:pointer">导入<input type="file" accept=".json" style="display:none" onchange="importVaultFile(this)"></label></span></div>
+ <div class="set-row" style="flex-wrap:wrap;gap:8px"><div class="tx" style="flex:1 1 150px"><b>添加项目</b><small>登录信息 / 支付 / 联系信息 / 环境密钥；导入 JSON ${LIVE?"走后端加密存储":"原型只存条目信息"}</small></div><span style="display:flex;gap:6px;flex-wrap:wrap">${addBtns}<label class="chip" style="cursor:pointer">导入<input type="file" accept=".json" style="display:none" onchange="importVaultFile(this)"></label></span></div>
  ${form}
- <p class="sub" style="margin-top:var(--sp-2)">明文永不回显、不进浏览器存储、不发给员工；模型 API Key 与订阅凭证在「连接模型」管理，只进后端加密存储。Bot 使用保险库任何一项前都要经 Hughes 批准。</p>
+ ${vaultLive.msg?`<p class="sub" style="margin-top:var(--sp-2)">${esc(vaultLive.msg)}</p>`:""}
+ <p class="sub" style="margin-top:var(--sp-2)">明文永不回显、不进浏览器存储、不发给员工；模型 API Key 与订阅凭证在「连接模型」管理，只进后端加密存储。Bot 使用保险库任何一项前都要经 Hughes 批准（提交后在审批里批准，仅放行一次）。</p>
  <div class="set-row"><div class="tx"><b>管理模型凭证</b><small>连接订阅或填写 API Key</small></div><button class="chip" onclick="${go}">去连接模型</button></div></div>`;
 }
 function addRule(kind){const els=[...document.querySelectorAll(".rule-"+kind)];const el=els.find(e=>e.offsetParent!==null)||els[0];const v=el?el.value.trim():"";if(!v){toast("先输入规则");return}const k=kind==="ask"?"askRules":"neverRules";uiSet[k]=[...(uiSet[k]||[]),v];saveUiSet();toast("规则已保存（本机）")}

@@ -1876,6 +1876,18 @@
     return request("/v1/vault/entries/" + enc(needId(entryId, "条目 ID")),
       { method: "DELETE" });
   }
+  /* 保险库接线：JSON 导入走后端加密存储（明文只在提交瞬间传输，
+     后端只回掩码条目与逐条跳过原因）；Bot 使用条目只建 Hughes
+     审批请求（保留边界 credential），绝不回明文。 */
+  function importVaultEntries(entries) {
+    return request("/v1/vault/import",
+      { method: "POST", body: { entries: Array.isArray(entries) ? entries : [] } });
+  }
+  function requestVaultEntryUse(entryId, agentId, purpose) {
+    return request("/v1/vault/entries/" + enc(needId(entryId, "条目 ID")) + "/use-requests",
+      { method: "POST", body: { agent_id: needId(agentId, "员工 ID"),
+        purpose: purpose || "" } });
+  }
   /* 时区与账号设置（旧 TimezoneForm：GET/PUT 同路，乐观锁 409 透传） */
   function accountSettings() { return request("/v1/a2a/settings"); }
   function updateAccountSettings(patch) {
@@ -2130,6 +2142,8 @@
     vaultPasswordStrength: vaultPasswordStrength,
     vaultExportMasked: vaultExportMasked, listVaultEntries: listVaultEntries,
     createVaultEntry: createVaultEntry, getVaultEntry: getVaultEntry,
+    importVaultEntries: importVaultEntries,
+    requestVaultEntryUse: requestVaultEntryUse,
     updateVaultEntry: updateVaultEntry, deleteVaultEntry: deleteVaultEntry,
     accountSettings: accountSettings,
     updateAccountSettings: updateAccountSettings, saveTimezone: saveTimezone,
