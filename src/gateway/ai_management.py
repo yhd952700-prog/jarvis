@@ -2481,28 +2481,16 @@ class AIStateManager:
                     ) from exc
             # 台账投影：执行已经结束，台账失败只记日志，不回滚目标结果。
             self._project_to_ledger(entry)
-            # 技能草稿自动产出：目标真完成且已落盘/投影后才触发，
-            # flag 默认关；入口永不抛异常，失败不影响目标结果。
-            if final_state == "completed":
+            # 技能草稿复盘漏斗：目标落终态（完成/失败）且已落盘/
+            # 投影后，把 evaluation + 子任务成败组装成复盘记录喂入
+            # 草稿漏斗（flag 默认关；失败复盘如实标 failed，不冒充
+            # 成功；入口永不抛异常，失败不影响目标结果）。
+            if final_state in ("completed", "failed"):
                 try:
-                    from .skill_draft_auto import on_skill_draft_event
+                    from .skill_draft_review import on_goal_retrospective
 
-                    _lines = [
-                        f"{t.get('name') or '子任务'}：{t.get('result')}"
-                        for t in (entry.get("tasks") or [])
-                        if isinstance(t, dict) and t.get("result")
-                    ]
-                    _summary = str(
-                        (entry.get("evaluation") or {}).get("summary") or ""
-                    )
-                    if _summary:
-                        _lines.append(_summary)
-                    on_skill_draft_event(
-                        "goal_completed",
-                        task_title=natural_language,
-                        result_text="\n".join(_lines),
-                        status="completed",
-                        source_id=goal_id,
+                    on_goal_retrospective(
+                        entry,
                         role=str(getattr(employee, "name", "") or ""),
                         submitted_by=str(pinned_agent or getattr(employee, "name", "") or ""),
                         owner_account_id=str(
@@ -2511,9 +2499,9 @@ class AIStateManager:
                         ),
                         employee_id=str(pinned_agent or ""),
                     )
-                except Exception:  # noqa: BLE001 - 自动产出不拖垮目标
+                except Exception:  # noqa: BLE001 - 复盘不拖垮目标
                     logger.exception(
-                        "AIStateManager: goal %s skill draft auto failed",
+                        "AIStateManager: goal %s skill draft review failed",
                         goal_id,
                     )
             # 后台派活：任务结束必须让用户知道（托盘气泡 + 出站队列），
@@ -3281,6 +3269,23 @@ class AIStateManager:
             raise
         # 台账仅在落盘成功后跟进，避免台账先于执行真源"抢跑"。
         self._project_to_ledger(final_entry)
+
+        # 技能草稿复盘漏斗：重试落终态同样复盘（同一目标已产出过
+        # 草稿时入口去重，不刷第二份）；flag 默认关，失败不影响重试结果。
+        try:
+            from .skill_draft_review import on_goal_retrospective
+
+            on_goal_retrospective(
+                final_entry,
+                submitted_by=str(original_agent or ""),
+                owner_account_id=str(owner or ""),
+                employee_id=str(original_agent or ""),
+            )
+        except Exception:  # noqa: BLE001 - 复盘不拖垮重试
+            logger.exception(
+                "AIStateManager: goal %s retry skill draft review failed",
+                goal_id,
+            )
 
         self._audit_goal_action(
             goal_id=goal_id,
