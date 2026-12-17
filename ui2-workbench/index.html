@@ -328,7 +328,12 @@ select{position:absolute!important;width:1px!important;height:1px!important;min-
 .cpick-pill .ppick-pop{left:auto;right:0;width:max-content;max-width:min(340px,86vw);min-width:min(220px,86vw)}
 .company-bar .cpick,.ph-company .cpick{flex:1;min-width:0}
 .company-bar .cpick-btn,.ph-company .cpick-btn{border-radius:var(--rd-pill);background:var(--paper);font-size:var(--fs-12);padding:0 var(--sp-3)}
-.ph-company .cpick-btn{font-size:var(--fs-13)}
+/* 空间行三件套同高(Hughes 2026-12-17 截图一高一矮):cpick 全局 min-height:44
+   顶高了桌面选择器,与建空间/搜索的 36 不齐;桌面锁 36、手机锁 44 */
+.company-bar .cpick-btn{height:36px;min-height:36px}
+.ph-company .cpick-btn{height:44px;min-height:44px;font-size:var(--fs-13)}
+/* 手机底色=paper,三件套 paper 底会隐形只剩裸字,统一 panel 底才看得出同高 */
+.ph-company .cpick-btn,.ph-company .chip,.ph-company .bar-search{background:var(--panel)}
 .mh .grid2{display:grid;grid-template-columns:1fr 1fr;gap:0 var(--sp-3)}
 @media(max-width:640px){.mh .grid2{grid-template-columns:1fr}}
 .mh-badge{display:inline-block;padding:var(--sp-1) var(--sp-2);border-radius:var(--rd-pill);font-size:var(--fs-12);font-weight:650;border:1px solid var(--line)}
