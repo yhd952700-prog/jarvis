@@ -189,6 +189,8 @@ def test_create_provider_defaults_when_only_key_filled(client):
         ("google_gemini", "gemini_generate",
          "https://generativelanguage.googleapis.com"),
         ("openrouter", "openai_chat", "https://openrouter.ai/api/v1"),
+        # Hughes 批准：DeepSeek 进常用列表，官方 OpenAI 兼容预置
+        ("deepseek", "openai_chat", "https://api.deepseek.com"),
         ("ollama", "ollama", "http://127.0.0.1:11434"),
     ]
     for adapter, protocol, base in cases:
@@ -249,3 +251,44 @@ def test_global_default_and_fallback_saved_and_resolved(client, upstream):
     assert r.json()["fallback_model_pk"] is None
     r = c.get("/api/v2/agents/agent-1/model-resolve")
     assert r.json()["fallback"] is None
+
+
+def test_deepseek_preview_save_and_global_default(client, upstream):
+    """DeepSeek 全链（Hughes 批准）：discover-preview（假上游）→
+    保存连接（只填 Key 时官方预置）→ 手动模型 → 设全局默认 → resolve。
+    订阅区不含 DeepSeek（无官方订阅授权），只走 API Key。"""
+    from src.model_hub.service import KNOWN_ADAPTER_TYPES, provider_defaults
+    assert "deepseek" in KNOWN_ADAPTER_TYPES
+    assert provider_defaults("deepseek") == (
+        "openai_chat", "https://api.deepseek.com")
+    c, _ = client
+    # 预览发现：显式指向假上游（不打真实 DeepSeek），协议 openai_chat
+    r = c.post("/api/v2/model-hub/discover-preview", json={
+        "adapter_type": "deepseek", "protocol": "openai_chat",
+        "base_url": upstream, "api_key": FAKE_KEY})
+    assert r.status_code == 200, r.text
+    assert r.json()["discovery_supported"] is True
+    assert r.json()["error"] is None
+    assert [m["upstream_model_id"] for m in r.json()["models"]]
+    assert FAKE_KEY not in r.text
+    # 保存连接：不填协议/Base → 官方预置补齐
+    r = c.post("/api/v2/model-hub/providers", json={
+        "display_name": "DeepSeek", "adapter_type": "deepseek",
+        "api_key": FAKE_KEY})
+    assert r.status_code == 201, r.text
+    assert r.json()["protocol"] == "openai_chat"
+    assert r.json()["base_url"] == "https://api.deepseek.com"
+    assert r.json()["auth_kind"] == "api_key"
+    assert FAKE_KEY not in r.text
+    pid = r.json()["provider_id"]
+    r = c.post(f"/api/v2/model-hub/providers/{pid}/models",
+               json={"upstream_model_id": "deepseek-chat"})
+    assert r.status_code == 201, r.text
+    pk = r.json()["model_pk"]
+    r = c.put("/api/v2/model-hub/global-default",
+              json={"model_pk": pk})
+    assert r.status_code == 200, r.text
+    r = c.get("/api/v2/agents/agent-1/model-resolve")
+    assert r.json()["model_pk"] == pk
+    assert r.json()["protocol"] == "openai_chat"
+    assert r.json()["base_url"] == "https://api.deepseek.com"
