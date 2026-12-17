@@ -1250,8 +1250,11 @@ class StripeAdapter(BaseIntegrationAdapter):
         Returns:
             True if the webhook is verified.
         """
+        # Slack 硬化模式：畸形签名（None/bytes/非ASCII/空）返回 False 不抛异常。
+        if not isinstance(payload, str) or not isinstance(stripe_signature, str) or not stripe_signature:
+            return False
         secret = webhook_secret or self._webhook_secret
-        if not secret:
+        if not isinstance(secret, str) or not secret:
             return False
 
         elements = {}
@@ -1281,7 +1284,7 @@ class StripeAdapter(BaseIntegrationAdapter):
         ).hexdigest()
 
         for sig in signatures:
-            if hmac.compare_digest(sig, expected):
+            if hmac.compare_digest(sig.encode("utf-8"), expected.encode("utf-8")):
                 return True
         return False
 

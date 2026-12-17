@@ -295,7 +295,9 @@ def claim_pairing_code(body: PairClaim, request: Request) -> Dict[str, Any]:
     def _claim(data):
         entry = next(
             (c for c in data["pairing_codes"]
-             if secrets.compare_digest(str(c.get("code_hash") or ""), code_hash)),
+             if secrets.compare_digest(
+                 str(c.get("code_hash") or "").encode("utf-8"),
+                 code_hash.encode("utf-8"))),
             None,
         )
         if entry is None:
@@ -421,8 +423,8 @@ def verify_device(body: DeviceVerify, request: Request) -> Dict[str, Any]:
             and not device.get("revoked_at")
             and device.get("secret_hash")
             and secrets.compare_digest(
-                str(device.get("secret_hash") or ""),
-                device_registry.hash_value(body.device_secret),
+                str(device.get("secret_hash") or "").encode("utf-8"),
+                device_registry.hash_value(body.device_secret).encode("utf-8"),
             )
         )
         if ok:

@@ -860,7 +860,9 @@ class RoutineStore:
         if row is None or not row["webhook_secret_hash"]:
             return False
         digest = hashlib.sha256(secret.encode("utf-8")).hexdigest()
-        return hmac.compare_digest(digest, str(row["webhook_secret_hash"]))
+        return hmac.compare_digest(
+            digest.encode("utf-8"),
+            str(row["webhook_secret_hash"]).encode("utf-8"))
 
     def revoke_webhook_secret(self, routine_id: str) -> Dict[str, Any]:
         """吊销 webhook 密钥（P3）：清掉哈希，此后任何 webhook 调用都 401。

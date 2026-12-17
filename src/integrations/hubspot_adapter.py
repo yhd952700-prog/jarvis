@@ -1027,8 +1027,11 @@ class HubSpotAdapter(BaseIntegrationAdapter):
         Returns:
             True if signature is valid.
         """
+        # Slack 硬化模式：畸形签名（None/bytes/非ASCII/空）返回 False 不抛异常。
+        if not isinstance(body, str) or not isinstance(signature, str) or not signature or not isinstance(request_timestamp, str):
+            return False
         secret = self.config.webhook_secret or ""
-        if not secret:
+        if not isinstance(secret, str) or not secret:
             return False
 
         # Replay protection - reject if older than 5 minutes
@@ -1046,7 +1049,8 @@ class HubSpotAdapter(BaseIntegrationAdapter):
             hashlib.sha256,
         ).hexdigest()
 
-        return hmac.compare_digest(computed, signature)
+        return hmac.compare_digest(
+            computed.encode("utf-8"), signature.encode("utf-8"))
 
     # ------------------------------------------------------------------
     # Parsing helpers

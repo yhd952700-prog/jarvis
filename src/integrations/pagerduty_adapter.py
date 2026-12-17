@@ -1070,8 +1070,11 @@ class PagerDutyAdapter(BaseIntegrationAdapter):
         Returns:
             True if the webhook is verified.
         """
+        # Slack 硬化模式：畸形签名（None/bytes/非ASCII/空）返回 False 不抛异常。
+        if not isinstance(request_body, str) or not isinstance(signature, str) or not signature:
+            return False
         signing_secret = secret or self._webhook_secret
-        if not signing_secret:
+        if not isinstance(signing_secret, str) or not signing_secret:
             return False
 
         # Extract the v1 signature from the header
@@ -1083,7 +1086,8 @@ class PagerDutyAdapter(BaseIntegrationAdapter):
 
         # Header format: "v1=signature"
         sig_value = signature.split("=", 1)[-1] if "=" in signature else signature
-        return hmac.compare_digest(sig_value, expected)
+        return hmac.compare_digest(
+            sig_value.encode("utf-8"), expected.encode("utf-8"))
 
     # ------------------------------------------------------------------
     # Internal API call helper
