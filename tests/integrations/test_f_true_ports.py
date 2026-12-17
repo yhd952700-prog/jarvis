@@ -46,14 +46,18 @@ def oc_on(monkeypatch):
     monkeypatch.setenv(OC_ENV, "1")
 
 
-def test_all_flags_default_off(monkeypatch):
+def test_flags_default_state(monkeypatch):
+    # OpenMausBot adaptive_poll 已接 preview 空闲 watchdog
+    # (feature/openmaus-wire)：默认开、显式 0 关；其余仍默认关。
     for env in (RAKAZO_ENV, OMB_ENV, OC_ENV):
         monkeypatch.delenv(env, raising=False)
     assert email_typo_enabled() is False
-    assert adaptive_poll_enabled() is False
+    assert adaptive_poll_enabled() is True
     assert balanced_json_enabled() is False
     with pytest.raises(RakazoEmailTypoDisabled):
         suggest_email_correction("sam@gmial.com")
+    monkeypatch.setenv(OMB_ENV, "0")
+    assert adaptive_poll_enabled() is False
     with pytest.raises(OpenMausBotAdaptivePollDisabled):
         create_adaptive_scheduler(lambda: 1, lambda: None)
     with pytest.raises(OpenClawBalancedJsonDisabled):
