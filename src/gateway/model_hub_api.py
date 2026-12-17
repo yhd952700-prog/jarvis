@@ -136,6 +136,11 @@ class OAuthStart(BaseModel):
     display_name: Optional[str] = None
     base_url: Optional[str] = None
     protocol: Optional[str] = None
+    # Secret 空间归属：发起时绑定进 pending，callback 不得改绑；
+    # 省略=global_legacy（标注未隔离，不冒充）。
+    space_id: Optional[str] = None
+    company_id: Optional[str] = None
+    agent_id: Optional[str] = None
 
 
 class OAuthCallback(BaseModel):
@@ -150,6 +155,10 @@ class OAuthCallback(BaseModel):
     display_name: Optional[str] = None
     base_url: Optional[str] = None
     protocol: Optional[str] = None
+    # 归属仅作一致性核对：与 pending 发起记录不一致即拒绝。
+    space_id: Optional[str] = None
+    company_id: Optional[str] = None
+    agent_id: Optional[str] = None
     # 官方授权页拒绝/出错时回调带 error（如 access_denied）。
     error: Optional[str] = None
     error_description: Optional[str] = None
@@ -165,6 +174,18 @@ _PENDING_TTL_SECONDS = 600
 _PENDING_MAX = 32
 _pending_oauth: Dict[str, Dict[str, Any]] = {}
 _pending_lock = threading.Lock()
+
+
+def _validate_ownership_fields(space_id, company_id, agent_id):
+    """归属三字段 -> normalize dict/None；假绑定抛 HTTP 400。"""
+    from src.security.secret_store import normalize_ownership
+    try:
+        return normalize_ownership({"space_id": space_id,
+                                    "company_id": company_id,
+                                    "agent_id": agent_id})
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail={"error": {
+            "code": "bad_ownership", "message": str(exc)}}) from exc
 
 
 def _custom_cfg(raw: Optional[Dict[str, Any]]):
@@ -256,6 +277,8 @@ def subscription_presets(context: AccountContext = Depends(require_account_princ
 @router.post("/api/v2/model-hub/oauth/start")
 def oauth_start(body: OAuthStart, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
     require_owner_admin(context)
+    ownership = _validate_ownership_fields(
+        body.space_id, body.company_id, body.agent_id)
     if body.protocol and body.protocol not in PROTOCOLS:
         raise HTTPException(status_code=400, detail={"error": {
             "code": "invalid_config",
@@ -278,10 +301,12 @@ def oauth_start(body: OAuthStart, context: AccountContext = Depends(require_acco
             "preset_id": body.preset_id, "custom": body.custom,
             "client_id": body.client_id, "redirect_uri": body.redirect_uri,
             "display_name": body.display_name, "base_url": body.base_url,
-            "protocol": body.protocol,
+            "protocol": body.protocol, "ownership": ownership,
         }
+    from src.security.secret_store import ownership_view
     return {"authorization_url": url, "state": state,
-            "expires_in": _PENDING_TTL_SECONDS}
+            "expires_in": _PENDING_TTL_SECONDS,
+            "ownership": ownership_view(ownership)}
 
 
 _SAFE_OAUTH_ERROR_RE = re.compile(r"^[a-z0-9_\-]{1,64}$")
@@ -311,11 +336,19 @@ def oauth_callback(body: OAuthCallback, context: AccountContext = Depends(requir
             "message": message}})
     # 配置以发起记录为准；回调携带的配置与发起不一致即拒绝
     # （state 不能被挪用到别的供应商/token 端点）。
+    claimed_ownership = None
+    if (body.space_id is not None or body.company_id is not None
+            or body.agent_id is not None):
+        claimed_ownership = _validate_ownership_fields(
+            body.space_id, body.company_id, body.agent_id)
     mismatched = (
         (body.preset_id and body.preset_id != pending["preset_id"])
         or (body.client_id and body.client_id != pending["client_id"])
         or (body.redirect_uri and body.redirect_uri != pending["redirect_uri"])
         or (body.custom and body.custom != pending["custom"])
+        or (claimed_ownership is not None
+            and claimed_ownership != pending.get("ownership"))
+        or (body.space_id == "" and pending.get("ownership"))
     )
     if mismatched:
         raise HTTPException(status_code=400, detail={"error": {
@@ -345,19 +378,28 @@ def oauth_callback(body: OAuthCallback, context: AccountContext = Depends(requir
             code=body.code, code_verifier=pending["verifier"],
             secret_store=svc.secret_store, secret_name=staging_name)
         bundle_raw = svc.secret_store.get(staging_name)
+        ownership = pending.get("ownership") or {}
         provider = svc.create_provider(
             display_name=name, adapter_type=adapter_type, protocol=protocol,
             base_url=base_url, auth_kind="subscription_oauth",
             oauth_config={"preset_id": preset_id, "custom": pending["custom"],
                           "client_id": pending["client_id"],
-                          "redirect_uri": pending["redirect_uri"]})
+                          "redirect_uri": pending["redirect_uri"]},
+            space_id=ownership.get("space_id"),
+            company_id=ownership.get("company_id"),
+            agent_id=ownership.get("agent_id"))
         account = provider["accounts"][0]
         try:
             if not bundle_raw:
                 raise _oauth.OAuthError(
                     "no_credential", "兑换后凭证不可用，请重新授权。")
-            svc.secret_store.set(
-                svc.credential_ref(account["account_id"]), bundle_raw)
+            try:
+                svc.secret_store.set(
+                    svc.credential_ref(account["account_id"]), bundle_raw,
+                    ownership=pending.get("ownership"))
+            except TypeError:  # 旧式注入 store
+                svc.secret_store.set(
+                    svc.credential_ref(account["account_id"]), bundle_raw)
             svc.mark_credential_present(account["account_id"])
         except Exception:
             # 建号后落凭证失败：回滚 provider，不留无凭证半成品。
@@ -387,12 +429,13 @@ def oauth_oidc_discover(body: OidcDiscover, context: AccountContext = Depends(re
 
 
 @router.post("/api/v2/model-hub/providers/{provider_id}/oauth/refresh")
-def oauth_refresh(provider_id: str, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+def oauth_refresh(provider_id: str, space_id: Optional[str] = Query(default=None, max_length=200), context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
     """显式刷新订阅 token；失败诚实报错，invalid_grant 类标记 failed。"""
     require_owner_admin(context)
     svc = get_service()
     try:
-        provider = svc.get_provider(provider_id)
+        # ?space_id= 时他 Space 订阅中性 404，不可刷新不可见
+        provider = svc.get_provider(provider_id, space_id=space_id)
     except ModelHubError as exc:
         raise _err(exc)
     if provider["auth_kind"] != "subscription_oauth":
@@ -504,32 +547,34 @@ def create_account(provider_id: str, body: AccountCreate, context: AccountContex
         raise _err(exc)
 
 
-def _credential_for(svc: ModelHubService, provider: Dict[str, Any]):
+def _credential_for(svc: ModelHubService, provider: Dict[str, Any],
+                    space_id: Optional[str] = None):
     """(bearer 凭证, error)：订阅 OAuth 取 access_token 并按需刷新；
     过期无 refresh 等诚实错误结构化返回，不发过期 token 假装测试。"""
     for account in provider["accounts"]:
         if account["credential"]["present"]:
             try:
                 return svc.fetch_bearer_credential(
-                    provider["provider_id"], account["account_id"]), None
+                    provider["provider_id"], account["account_id"],
+                    space_id=space_id), None
             except _oauth.OAuthError as exc:
                 return None, {"code": exc.code, "message": exc.message}
     return None, None
 
 
 @router.post("/api/v2/model-hub/providers/{provider_id}/test-connection")
-def test_connection(provider_id: str, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+def test_connection(provider_id: str, space_id: Optional[str] = Query(default=None, max_length=200), context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
     require_owner_admin(context)
     svc = get_service()
     try:
-        provider = svc.get_provider(provider_id)
+        provider = svc.get_provider(provider_id, space_id=space_id)
     except ModelHubError as exc:
         raise _err(exc)
     if provider["is_mock"]:
         return {"ok": True, "is_mock": True, "discovery_supported": False,
                 "model_count": 0, "error": None,
                 "note": "Mock 供应商：不代表真实连接。"}
-    credential, cred_error = _credential_for(svc, provider)
+    credential, cred_error = _credential_for(svc, provider, space_id=space_id)
     if cred_error is not None:
         svc.set_provider_status(provider_id, "failed", error=cred_error)
         _notify_provider_connection(svc, provider_id, False)
@@ -547,14 +592,14 @@ def test_connection(provider_id: str, context: AccountContext = Depends(require_
 
 
 @router.post("/api/v2/model-hub/providers/{provider_id}/discover-models")
-def discover(provider_id: str, persist: bool = True, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+def discover(provider_id: str, persist: bool = True, space_id: Optional[str] = Query(default=None, max_length=200), context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
     require_owner_admin(context)
     svc = get_service()
     try:
-        provider = svc.get_provider(provider_id)
+        provider = svc.get_provider(provider_id, space_id=space_id)
     except ModelHubError as exc:
         raise _err(exc)
-    credential, cred_error = _credential_for(svc, provider)
+    credential, cred_error = _credential_for(svc, provider, space_id=space_id)
     if cred_error is not None:
         if not provider["is_mock"] and provider["status"] != "disabled":
             svc.set_provider_status(provider_id, "failed", error=cred_error)
