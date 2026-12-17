@@ -578,6 +578,12 @@ body.mobile #ph-detail{position:relative}
 /* 手机空状态简化(Hughes 2026-12-17):无Bot时隐藏空间选择/搜索/底部JARVIS,只留左上设置+右上+;桌面不动 */
 #ph-chat.ph-no-emp .ph-company .cpick,#ph-chat.ph-no-emp #phCompanySel,#ph-chat.ph-no-emp #phSearchBtn,#ph-chat.ph-no-emp #phSearchWrap,#ph-chat.ph-no-emp #phBrandBtn{display:none!important}
 #ph-chat.ph-no-emp .ph-plus{margin-left:auto}
+/* 桌面空状态 2026-12-17 Hughes:无员工只留中央创建,右栏/顶栏/禁用输入框全隐(手机不动) */
+body.desk-empty:not(.mobile) #view-chat.on{grid-template-columns:1fr}
+body.desk-empty:not(.mobile) #compPanel,body.desk-empty:not(.mobile) .chat-top,body.desk-empty:not(.mobile) .composer,body.desk-empty:not(.mobile) .day,body.desk-empty:not(.mobile) .roster-edge{display:none}
+body.desk-empty:not(.mobile) .stream{display:flex;align-items:center}
+body.desk-empty:not(.mobile) .stream .col{width:100%}
+body.desk-empty:not(.mobile) .welcome{padding-top:0}
 </style></head><body>
 <div id="liveBanner" role="status"><span class="dot2"></span><span id="liveBannerText"></span><button id="liveRetry" style="display:none" onclick="liveBoot()">重试连接</button></div>
 <div class="app">
@@ -1023,6 +1029,7 @@ let _saveT=null;function saveSoon(){if(LIVE)return;clearTimeout(_saveT);_saveT=s
 window.addEventListener("beforeunload",()=>{if(_saveT){clearTimeout(_saveT);save()}});
 function _sec(fn){try{fn()}catch(e){console.error("[render]",e)}}
 function renderAll(){
+ document.body.classList.toggle("desk-empty",!document.body.classList.contains("mobile")&&!state.employees.length);
  renderCompanyBar();const n=visibleEmployees().length;
  /* 双 roster 同源同渲:只渲当前模式会让另一侧停留在 live 加载前的
     「还没有员工」空态(手机首载时桌面 #roster、桌面首载时手机 #phList),
@@ -1081,7 +1088,7 @@ function welcomeHTML(){const has=state.employees.length>0;
   <p>总负责人管所有空间、向 Hughes 汇报。下一位员工自己填名称、职责、头像。</p>
   <button class="btn-p" onclick="openCreate()">＋ 创建下一位员工</button></div>`
  :`<div class="welcome empty-state"><img loading="lazy" decoding="async" src="${EGG}" alt="JARVIS"><h2>先创建 JARVIS</h2>
-  <p>第一位就是总负责人 JARVIS，管所有空间、向 Hughes 汇报。名称、职责、头像已预填，确认即可，也可修改。</p>
+  <p>第一位就是总负责人，管所有空间、向 Hughes 汇报。</p>
   <button class="btn-p" onclick="openCreate()">＋ 创建 JARVIS（第一位）</button></div>`}
 function onlySeedGreeting(){return false} /* logic12-1: 无种子招呼 */
 function renderChat(){const e=sel==="jarvis"?null:emp(sel);if(sel!=="jarvis"&&!e){sel="jarvis";return renderChat()}
