@@ -1,0 +1,137 @@
+# orphan-registry.yaml -- human decisions about zero-reference src/ modules.
+#
+# Enforced by scripts/verify_no_undocumented_orphans.py (CI guardrails job).
+# Contract: every src/ module with zero references in code (src/ tests/ scripts/
+# apps/ Jarvis-AI-OS Jarvis-O/ configs/ alembic/) must appear below WITH a reason.
+# A module that becomes referenced again must be REMOVED from here (the script
+# warns about stale entries so this file cannot rot).
+#
+# Why this exists: every silent defect found in this repository shared one shape --
+# code written but never called. See docs/ORPHAN-AUDIT.md.
+#
+# classification values:
+#   superseded-duplicate  a live counterpart exists; this copy is dead weight
+#   endpoint-not-mounted  a FastAPI router that no module ever includes
+#   library-staged        working library code with no consumer *yet* (not a bug)
+#   legacy-not-wired      self-declared or clearly legacy, pending removal
+#   tooling               invoked manually by a human, not on the import graph
+#   infra-artifact        generates non-runtime artifacts (charts/config text)
+
+acknowledged:
+  # --- superseded duplicates: ALL FOUR REMOVED 2026-09-15 -------------------
+  # Owner-approved deletion (boss: "1 可以"). Files were moved to the recycle
+  # bin and a byte-identical backup was taken first:
+  #   D:/WorkBuddyFiles/orphan-backup-20260915/
+  #
+  #   deleted module              live counterpart that stays
+  #   --------------------------  --------------------------------------------
+  #   src.security.vault_client   src/integrations/vault/  (guards `import hvac`)
+  #   src.security.vault_transit  src/integrations/vault/client.py:249-271
+  #   src.security.rbac_abac      src/security/rbac.py      (get_rbac_manager)
+  #   src.storage.repository      src/integrations/storage.py:32
+  #
+  # They are recorded here as *history*, not as live orphans: leaving them in
+  # the acknowledged list would make the guard report them as stale and the
+  # registry would rot -- which is the failure this file exists to prevent.
+  # Recovery: `git checkout <sha>~1 -- <path>` from the deletion commit, or the
+  # backup above.
+
+  # --- endpoint defined but never mounted -----------------------------------
+  # 2026-11-12 (jarvis-0.4.4 减法组)：src.feedback.feedback_api 已删除——该路由
+  # 从未挂载到网关（见上），反馈服务层 src/feedback/{model,service,repository}
+  # 与 tests/feedback/test_phase4_feedback.py 保留。按本文件顶部契约，模块删
+  # 除后条目随之移除，否则守护脚本会报 stale。
+
+
+  # --- 2026-11-11：两条自升级条目已撤掉，都不再是孤儿 ----------------------
+  # src.selfupgrade.rescue 是扫描器误判：runner.py 用 `from . import paths, rescue`
+  # 包内相对导入引用它，旧规则只认 "import <名字>" 的单个名字，逗号后面的就漏了。
+  # 规则已补（scripts/verify_no_undocumented_orphans.py）。
+  # src.selfupgrade.tests.test_selfupgrade 已被 00128b17 移进 tests/selfupgrade/，
+  # 这个模块本身不存在了，条目自然失效。
+
+  # --- 2026-09-28 / UBX-005：以下两条已被移出本清单 ------------------------
+  # UBX-005 把这两个模块从"从未接线的桩"改成了协调层的真实客户端，并且新增了
+  # tests/distribution/test_coordination.py 引用它们。按本文件顶部的契约
+  # （"模块一旦重新被引用就必须从清单中移除，否则清单会腐烂"），这两条不再是
+  # 孤儿，已从 acknowledged 列表删除，以免守护脚本把它们报成 stale。
+  #
+  #   removed entry          why it is no longer an orphan
+  #   ---------------------  ---------------------------------------------
+  #   src.distribution.lock    重写为 src/distribution/coordination.py 的客户端；
+  #                            被 tests/distribution/test_coordination.py 引用。
+  #   src.distribution.election 改为基于租约的选主；同样被上述测试引用。
+  #
+  # 注意：两者至今仍无**生产**调用点（只有测试）。UBX-005 的接线步骤
+  # （谁在启动时装配协调后端 / C15 deny 门装在哪）仍待实施。
+
+  # --- library / staged code (no consumer yet; not a defect) ----------------
+
+  # 注：src.logging_config 与 src.observability.logging_utils 已被删除。
+  # 运行期日志现在只有一条生效路径：config/logging.yaml（由三个入口以
+  # uvicorn --log-config / log_config= 加载）。保留两套“看起来能用、实际无人
+  # 调用”的日志配置，等于给后来者留下两个错误答案，所以删掉而不是登记。
+
+
+  - module: src.pipelines.etl
+    classification: library-staged
+    reason: >-
+      ETL pipeline (4 classes, 11 methods) with no consumer. Staged ingestion
+      capability; not on any runtime path.
+
+
+
+  - module: src.plugins.plugin_manager
+    classification: library-staged
+    reason: >-
+      Plugin manager with container-sandbox integration notes. No consumer; the
+      live plugin authority is src/kernels/plugin.
+
+  # --- tooling and non-runtime artifacts ------------------------------------
+
+  - module: src.infra.infra_charts
+    classification: infra-artifact
+    reason: >-
+      Emits Helm chart text; it is a generator of non-runtime artifacts, not
+      application code. The only textual match is inside the module itself.
+
+  - module: src.common.test_env_compat
+    classification: tooling
+    reason: >-
+      pytest test module deliberately placed under src/common/ (its docstring:
+      tests/ was outside the rename worker's shard, so the test lives here and
+      is run explicitly by path: pytest src/common/test_env_compat.py). It is
+      never imported; its only textual match is its own docstring. Verifies
+      new-name-preferred / legacy-name-fallback for common.env_compat.
+
+  # --- legacy ---------------------------------------------------------------
+  # 2026-11-12 (jarvis-0.4.4 减法组)：src.adapters.observability.opentelemetry_adapter
+  # 已删除——模块自声明 "[LEGACY / NOT WIRED]" 且已被取代，权威 OTEL 实现是
+  # src/observability/tracing.py 与 src/adapters/observability/observability_adapter.py。
+  # 模块删除后条目随之移除，否则守护脚本会报 stale。
+
+  # --- superseded by the S2 multi-platform refactor: REMOVED 2026-09-15 ------
+  # Owner-approved deletion (boss: "1 删了"). Byte-identical backup taken first:
+  #   D:/WorkBuddyFiles/cloud_models_deleted_20260915.py
+  #
+  #   deleted module                    live counterpart that stays
+  #   --------------------------------  -----------------------------------------
+  #   src.integrations.cloud_models     src/knowledge/models.py (S2 multi-platform
+  #                                     types), re-exported via
+  #                                     src/integrations/__init__.py
+  #
+  # It had zero importers (the S2 stash dropped the last `from .cloud_models
+  # import ...` line). The live SQLAlchemy Base / SessionManager lives in the
+  # sibling orm_models.py, consumed by storage.py, alembic/env.py and
+  # tests/test_orm_storage.py -- that file stays untouched. Recorded here as
+  # *history*, not as a live orphan, per the convention at the top of this file:
+  # leaving it in the acknowledged list would make the guard report it stale.
+  # Recovery: `git log -- src/integrations/cloud_models.py`, or the backup above.
+
+  # --- 2026-11-17 完善第二轮：src.ai.email_rules 已接线，条目移除 -------------
+  # 补缺口轮曾登记为 legacy-not-wired（零引用）。完善第二轮 A4 裁决为
+  # 「接线」：poll_gmail_once 经 src.integrations.google_workspace 的
+  # GmailClient（官方 API）拉未读喂规则引擎，本地排程器任务
+  # jarvis.email.poll（src/tasks/local_handlers.py）周期调用，开关
+  # JARVIS_EMAIL_RULES_ENABLED 默认关。模块已被 src/tasks 引用，按本
+  # 文件顶部契约从 acknowledged 移除；此处仅留历史说明。

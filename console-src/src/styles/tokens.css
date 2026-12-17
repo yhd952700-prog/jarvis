@@ -1,0 +1,20 @@
+/* JARVIS 设计系统 token —— 由 scripts/generate_design_tokens.py 从
+   design/tokens.json 生成（E18 单一来源），禁止手改本文件。
+   单浅色主题（2026-12-09 Wave 3 定版，唯一配色）：白底、浅灰卡、一个主色
+   （橙色强调，标志本身保持珍珠白 + 冰川蓝）、字体、间距 16px、圆角 12px。
+   经典/未来双主题覆盖层的 !important 颜色规则已合并为本套浅色；
+   两主题现为同一浅色下的两种布局，不再是深/浅切换。 */
+:root{
+  --jarvis-accent:#E8821E;
+  --jarvis-accent-ink:#A8540D;
+  --jarvis-bg:#FFFFFF;
+  --jarvis-card:#F5F5F5;
+  --jarvis-glacier:#7FB8D8;
+  --jarvis-ink:#1A1A1A;
+  --jarvis-ink-2:#5C5C5C;
+  --jarvis-line:#E5E5E5;
+  --jarvis-rail:#F5F5F5;
+  --jarvis-space:16px;
+  --jarvis-radius:12px;
+  --jarvis-font:-apple-system,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+}

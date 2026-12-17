@@ -1,0 +1,49 @@
+{
+  "modules": [
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "JARVIS_PAPERCLIP_BUDGET_ENABLED (default off)",
+      "jarvis_path": "src/integrations/paperclip/budget_policy.py",
+      "license": "MIT",
+      "modifications": "Behaviour re-implemented in Python (no verbatim copy, no upstream code executed); scopes company/agent/project adapted to Jarvis global/agent/department keyed by immutable IDs; read-only metering only, hard_stop reported with an approval recommendation and never enforced; no DB schema, routes, UI, adapters, or Cloud paths taken.",
+      "upstream_paths": [
+        "packages/shared/src/types/budget.ts",
+        "packages/shared/src/validators/budget.ts",
+        "packages/shared/src/constants.ts"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": null,
+      "wiring_status": "unwired"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "JARVIS_PAPERCLIP_ACCOUNT_HANDLE_ENABLED (default off)",
+      "jarvis_path": "src/integrations/paperclip/account_handle.py",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "TypeScript-to-Python code-level rewrite (not verbatim, no upstream code executed); flag-gated default off, wired (feature/f-wire) into Model Hub account handling (advisory handle + insert guard); secret-validator module not ported, only its semantic constraint carried.",
+      "upstream_paths": [
+        "packages/shared/src/account-handle.ts"
+      ],
+      "upstream_tests": [
+        "packages/shared/src/account-handle.test.ts"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/model_hub/service.py"
+      ],
+      "wiring_status": "wired: Model Hub account handling, advisory handle + insert guard (flag default off, fail-open)"
+    }
+  ],
+  "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",
+  "sbom_entry": "jarvis-f-paperclip-first-module",
+  "upstream": {
+    "commit": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+    "copyright": "Copyright (c) 2025 Paperclip AI",
+    "license": "MIT",
+    "notice": "none present at repository root at pinned commit",
+    "project": "Paperclip",
+    "repository": "paperclipai/paperclip",
+    "trademark": "name used for source attribution only; no Paperclip branding, Cloud hosting, or paid services taken"
+  }
+}

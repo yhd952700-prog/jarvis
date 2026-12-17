@@ -1,0 +1,11 @@
+{
+    "subject": "CN=LIUHAO GLOBAL, O=Liuhao International Trading Limited",
+    "thumbprint": "6C5F2A20C6DA405AA631E3B1CA1A62BE613E7C16",
+    "not_after": "2036-12-11T17:55:39Z",
+    "created_at": "2026-12-14T17:55:39Z",
+    "pfx_path": "(私钥不在仓库内，由发布方离线保管)",
+    "pfx_password": "signing/private/jarvis-codesign.pfx.dpapi (DPAPI CurrentUser)",
+    "cer_path": "signing/Jarvis-CodeSigning.cer",
+    "trust_script": "signing/trust-jarvis-signing.ps1",
+    "note": "自签名证书（同私钥重签，KeyUsage 含 digitalSignature/keyCertSign/cRLSign，CA:TRUE），非公开权威 CA。安装不自动导入信任存储；公钥证书随包落盘，用户主动运行独立测试证书工具、核对 SHA-256 指纹并确认后才导入当前用户 Root/TrustedPublisher，移除只删工具自己装入的；私钥不进安装包/仓库；签名带 DigiCert 时间戳且为打包最后一步；首次运行 SmartScreen 仍可能提示未知发布者。"
+}

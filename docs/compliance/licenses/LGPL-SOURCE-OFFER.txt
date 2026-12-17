@@ -1,0 +1,103 @@
+Jarvis · 贾维斯 —— LGPL 源码提供清单与书面要约（iconv / lxml）
+================================================================
+
+适用对象与链接形态（静态链接）
+------------------------------
+本产品随包的 lxml 6.1.3 Windows 二进制 wheel
+（lxml-6.1.3-cp312-cp312-win_amd64.whl，SHA256
+3e9a00d1c2c30936f7add097c41afc5da6556c580909104aafd382cac92a855c，
+与发行锁 uv.lock 锁定值一致）将 GNU libiconv 以静态库形式链入
+runtime/Lib/site-packages/lxml/etree.cp312-win_amd64.pyd。
+随包不存在 libiconv-2.dll，etree.pyd 也不导入任何 iconv DLL：
+把某个 DLL 放进 lxml 目录不会被加载，不能靠替换 DLL 换掉 libiconv。
+实际链入的资产是 libxml2-win-binaries release 2026.05.17 的
+iconv-1.17.1.win64.zip，即「1.17.1 资产（GNU libiconv 1.17，
+winlibs 源码树 880a1fa8 + libiconv.patch）」；补丁仅调整 MSVC
+工程文件，不改 libiconv 源码。本产品未修改 lxml 或 libiconv 源码。
+
+本文件按 LGPL-2.1 第 6 条提供：库的完整对应源码（含移植层与补丁）、
+使用库的作品（lxml）源码、重新链接所需的构建脚本与静态库对照件，
+以及可执行的重建步骤。接收方有权修改 libiconv 并重新链接出可用的
+etree.pyd；为调试此类修改而进行的反向工程不受本产品任何条款限制
+（见随包 LICENSE 与 THIRD-PARTY-NOTICES.txt 第 3.1.2 节）。
+LGPL-2.1 全文见随包 licenses/LGPL-2.1.txt，版权声明见
+licenses/libiconv-NOTICE.txt。
+
+源码提供方式（明确选择）
+------------------------
+首选方式：完整材料随发行交付物一并提供。发行侧材料目录
+lgpl-sources/（仓内源材料 packaging/lgpl-sources/，构建时复制到
+dist/release-gate/lgpl-sources/ 并随发布交付物归档）内含下表全部
+文件与 MANIFEST.json（逐份 SHA256/字节数/来源/许可证）；
+构建门禁逐份校验哈希与清单一致，缺项即中止出包，此为随包提供的
+证明方式。书面要约方式（下节）为并行兜底：即使某次交付未附材料
+目录，接收方仍可按要约索取同一套材料。
+
+材料清单（文件名 / SHA256 / 来源）
+----------------------------------
+1. lxml-6.1.3.tar.gz（使用库的作品源码，BSD-3-Clause）
+   SHA256：45222d94ddd511536f3b2f7d9deae3b2339b4ce0f075f1ca25703b07cad9dd21
+   来源：https://pypi.org/project/lxml/6.1.3/#files
+2. libiconv-winlibs-880a1fa8.tar.gz（与二进制对应的 libiconv 完整源码树，
+   LGPL-2.1；winlibs 移植，基于 GNU libiconv 1.17）
+   SHA256：89dd45d7f074ddae04dcd25cc4ceace3432c04b72dc36a6508854aac713f3eb6
+   来源：https://github.com/winlibs/libiconv/tree/880a1fa8b5581e37e136a7b051947d3ea39097b6
+3. libxml2-win-binaries-2026.05.17.tar.gz（构建脚本 build.ps1 +
+   libiconv.patch，重新链接必需）
+   SHA256：ed1e59196361c8753e2c2d5ce4d2ad5f2c721a1876479f08e918e93c00750813
+   来源：https://github.com/lxml/libxml2-win-binaries/tree/2026.05.17
+4. libiconv-1.17.tar.gz + libiconv-1.17.tar.gz.sig（GNU 上游原包与分离
+   签名，溯源/对照基线；它不是 1.17.1 资产的完整对应源码，不得单独
+   标为对应源码——对应源码是上表第 2 项加第 3 项补丁）
+   SHA256：8f74213b56238c85a50a5329f77e06198771e70dd9a739779f4c02f65d971313
+   签名 SHA256：06d1357471c445eb6c0b6a568b79dac3f46003b9efcb5fee2208aad33fc54cab
+   来源：https://ftp.gnu.org/pub/gnu/libiconv/libiconv-1.17.tar.gz
+   签名签署者 Bruno Haible，指纹
+   9001 B85A F9E1 B83D F1BD A942 F5BE 8B26 7C6A 406D（签时有效）；
+   公钥环 gnu-keyring.gpg 随材料提供，可离线复验。
+5. LGPL-2.1.txt（LGPL-2.1 全文，与随包 licenses/LGPL-2.1.txt 同字节）
+   SHA256：20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95
+6. 四个 win64 资产 zip（实际链入的静态库本体，重新链接对照/回退）：
+   iconv-1.17.1.win64.zip
+   SHA256：090225898fc0b37fe1f0d3ecc3938c926de77cd7f8c3636a5c9712b61e7af849
+   libxml2-2.11.9.win64.zip（libxml2 2.11.9，MIT）
+   SHA256：ff23c75d4b3991042f9bbe7fd38ccc50616349a3c1b583c328d996be22e52b64
+   libxslt-1.1.45.win64.zip（libxslt 1.1.45 / libexslt 0.8.25，MIT）
+   SHA256：e6fcfa1cf6719630e83c39a5448687db65084b0a375af366c9a857b62c3e4bf7
+   zlib-1.3.2.win64.zip（zlib 1.3.2，Zlib license）
+   SHA256：e1c1bcaa1dea202057f96614565c5773ee9c9be7033b470f2b746ab8a9070f01
+   来源：https://github.com/lxml/libxml2-win-binaries/releases/tag/2026.05.17
+
+重新链接步骤（可执行方案）
+--------------------------
+前置：Windows x64、Visual Studio 2022 + MSVC 14.44 x64 工具集
+（静态库以 /GL 全程序优化构建，编译器代次须一致）、Windows SDK、
+CPython 3.12 x64。
+1. 解压 libiconv-winlibs-880a1fa8.tar.gz 与
+   libxml2-win-binaries-2026.05.17.tar.gz；把 libiconv.patch 应用到
+   winlibs 树（仅 MSVC 工程文件 OutDir 与目标平台版本调整）。
+2. 按需修改 libiconv 源码后，用 build.ps1 的 libiconv 段
+   （MSVC17 静态工程）重建 iconv_a.lib；或整段运行 build.ps1 重建
+   四个资产（iconv 1.17.1 / libxml2 2.11.9 / libxslt 1.1.45 /
+   zlib 1.3.2），与上表资产 zip 对照。
+3. 解压 lxml-6.1.3.tar.gz，按 lxml 官方 Windows 静态构建路径重建
+   etree 扩展：STATIC_DEPS=true，静态库命名
+   libxslt_a.lib / libexslt_a.lib / libxml2_a.lib / iconv_a.lib /
+   zlib.lib（见 sdist 内 setupinfo.py 与 pyproject.toml 的
+   cibuildwheel windows 环境钉版），目标 CPython 3.12 win_amd64，
+   产物 etree.cp312-win_amd64.pyd。
+   可选的动态化路径：把 libiconv 改建为 DLL 并同步修改 lxml 链接
+   方式后重建 etree.pyd——这是重建，不是放一个 DLL 即可替换。
+4. 用重建产物替换
+   runtime/Lib/site-packages/lxml/etree.cp312-win_amd64.pyd。
+5. 自检：启动 Jarvis，并运行 lxml XML/XSLT 自检（解析、XPath、
+   XSLT 转换、非 UTF-8 编码转换各一例），确认功能正常。
+
+书面要约与承诺
+--------------
+本文件同时是 LGPL-2.1 第 6 条意义上的书面要约：任何收到本二进制
+产品的接收方，均可通过项目公开联络地址 yhd952700@gmail.com 索取上表
+全部材料与本构建说明。上述材料与构建说明自二进制分发之日起至少
+保留 3 年；提供材料不收取超过实际分发成本的费用。该承诺不改变
+LGPL-2.1 赋予接收方的法定权利，包括修改 libiconv、重新链接、
+以及为调试修改而反向工程的权利。

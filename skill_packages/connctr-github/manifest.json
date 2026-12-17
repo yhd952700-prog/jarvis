@@ -1,0 +1,38 @@
+{
+  "name": "connctr-github",
+  "version": "1.0.0",
+  "author": "JARVIS CONNCTR (S3-3)",
+  "description": "GitHub 连接器（连接中心首批）：OAuth 授权码流连接，只读仓库/issue/PR 摘要，复用 github_adapter/github_digest 存量能力。",
+  "capabilities": [
+    "github:repos:read",
+    "github:issues:read",
+    "github:pull_requests:read"
+  ],
+  "permissions": [
+    "network:api.github.com",
+    "network:github.com",
+    "vault:connctr/github"
+  ],
+  "risk": "medium",
+  "license": "proprietary",
+  "metadata": {
+    "connection": {
+      "service_id": "github",
+      "method": "oauth_authorization_code",
+      "authorize_url": "https://github.com/login/oauth/authorize",
+      "token_url": "https://github.com/login/oauth/access_token",
+      "callback": "GET /v1/connection-center/oauth/callback/github",
+      "password_collected": false,
+      "credential_ref": "connctr/github",
+      "scopes": [
+        "repo",
+        "read:org"
+      ]
+    },
+    "approval": {
+      "on_connect": "owner_oauth_consent",
+      "on_first_run": "skill_runtime_first_run_approval",
+      "on_revoke": "POST /v1/connection-center/github/revoke"
+    }
+  }
+}

@@ -1,0 +1,334 @@
+Jarvis · 贾维斯 —— 第三方软件许可声明（THIRD-PARTY-NOTICES）
+================================================================
+
+本文件随安装包分发，用于列明本产品随包使用的第三方软件、其许可证
+类型与许可证文本所在位置。
+
+本文件由构建过程自动生成：包名、版本、许可证与文本位置取自本安装包内
+runtime/Lib/site-packages 下各包的 *.dist-info/METADATA 与随包文本，
+因此与实装内容一致；手工维护的只有本模板里的说明性文字。第 3 节运行时
+组件（OpenSSL、libffi、SQLite、Tcl/Tk、MSVC）的版本为人工核对 PE
+VersionInfo 后填写，不随包清单自动变化；第 7 节五家上游移植模块
+（Hermes / Paperclip / OpenClaw / Rakazo / OpenMausBot）同为模板
+手工章节，与 src/integrations/<家>/ 的登记文件同源维护。
+
+第三方名称与商标（如 Python、OpenSSL、SQLite、Tcl/Tk、Ollama、DeepSeek 等）
+仅用于说明来源或兼容性，相关商标归其各自所有者所有，本产品与这些厂商无隶属
+或背书关系。
+
+## 1. 汇总
+
+- Python 第三方包：{{PACKAGE_COUNT}} 个（现算自本包 runtime/Lib/site-packages）。
+- 运行时/内嵌组件：{{RUNTIME_COMPONENT_COUNT}} 项（CPython、OpenSSL、libffi、SQLite、
+  Tcl/Tk、Tix、MSVC、expat、zlib、libmpdec、Unicode、bzip2、liblzma、adodbapi、
+  iconv、libxml2、libxslt 等）。本节按随包文件/DLL 逐项列示；审计脚本按逻辑
+  组件归并计数，两者条目一一对应。
+- 前端 bundle 依赖：3 个（react 19.2.8、react-dom 19.2.8、scheduler 0.27.0，均 MIT）。
+- 限制性许可证筛查：{{RESTRICTIVE_STATEMENT}}
+- 许可证文本随包情况：MIT/BSD/Apache 等包的全文在
+  runtime/Lib/site-packages/*.dist-info/licenses/ 内；运行时二进制、静态链接
+  组件（expat / zlib / libmpdec / Unicode / bzip2 / libxml2 / libxslt）、
+  LGPL 组件（adodbapi / iconv）与前端 React 的全文在本目录 licenses/ 下。
+- 不在允许清单但属宽松许可：email-validator 为 Unlicense（非 copyleft）。
+- 上游移植模块：五家（Hermes / Paperclip / OpenClaw / Rakazo /
+  OpenMausBot）共 14 个模块，MIT / Apache-2.0，零新增依赖，
+  见第 7 节；许可证与 NOTICE 全文在 src/integrations/<家>/ 下。
+
+## 2. Python 第三方包清单
+
+{{PACKAGE_TABLE}}
+
+> `许可证文本随包位置` 相对于安装目录 runtime/Lib/site-packages/。
+> 正式发布时不要删除这些 *.dist-info/licenses/ 目录。
+
+## 3. 运行时组件（runtime/ 下的二进制与数据）
+
+| # | 组件 | 版本 | 许可证 | 文本位置 | 来源链接 |
+|---|---|---|---|---|---|
+| 1 | CPython（python.exe / pythonw.exe / python312.dll / python3.dll） | 3.12.14 | PSF-2.0（PSF License v2，含历史条款） | runtime/LICENSE.txt | https://docs.python.org/3/license.html |
+| 2 | OpenSSL libcrypto-3-x64.dll | 3.5.8 | Apache-2.0 | licenses/Apache-2.0.txt | https://www.openssl.org/source/license.html |
+| 3 | OpenSSL libssl-3-x64.dll | 3.5.8 | Apache-2.0 | licenses/Apache-2.0.txt | https://www.openssl.org/source/license.html |
+| 4 | libffi libffi-8.dll | 未知（无版本资源，仅 ABI 8） | MIT | licenses/libffi-MIT.txt | https://github.com/libffi/libffi/blob/master/LICENSE |
+| 5 | SQLite sqlite3.dll | 3.53.1.0 | Public Domain | licenses/SQLite-Public-Domain.txt | https://www.sqlite.org/copyright.html |
+| 6 | Tcl tcl86t.dll | 8.6.12 | Tcl/Tk License（BSD 风格） | licenses/Tcl-Tk-license.terms、runtime/tcl/tk8.6/license.terms | https://www.tcl.tk/software/tcltk/license.html |
+| 7 | Tk tk86t.dll | 8.6.12 | Tcl/Tk License（BSD 风格） | runtime/tcl/tk8.6/license.terms | https://www.tcl.tk/software/tcltk/license.html |
+| 8 | MSVC 运行库 vcruntime140.dll | 14.44.35211.0 | Microsoft Visual Studio 2022 可分发代码条款 | licenses/Microsoft-VC-Runtime.txt | https://learn.microsoft.com/en-us/visualstudio/releases/2022/redistribution |
+| 9 | MSVC 运行库 vcruntime140_1.dll | 14.44.35211.0 | 同上 | licenses/Microsoft-VC-Runtime.txt | https://learn.microsoft.com/en-us/visualstudio/releases/2022/redistribution |
+| 10 | Tix tix84.dll | 8.4.3（上游 Tix 8.4.3） | Tix License（BSD 风格） | licenses/Tix-License.txt | https://sourceforge.net/projects/tix/files/Tix/8.4.3/ |
+| 11 | Tcl 扩展 tcldde14.dll / tclreg13.dll | 未标注 | 随 Tcl 发行版，适用 Tcl/Tk License | licenses/Tcl-Tk-license.terms | https://www.tcl.tk/software/tcltk/license.html |
+| 12 | libexpat（pyexpat.pyd 静态链接） | 2.8.3 | MIT | licenses/expat-MIT.txt | https://libexpat.github.io/ |
+| 13 | zlib（CPython 静态链接） | 1.3.2 | Zlib | licenses/zlib-License.txt | https://www.zlib.net/zlib_license.html |
+| 14 | libmpdec（_decimal.pyd） | 2.5.1 | BSD-2-Clause | licenses/libmpdec-BSD-2-Clause.txt | https://www.bytereef.org/mpdecimal/ |
+| 15 | Unicode 数据（unicodedata.pyd） | 15.0.0 | Unicode License v3 | licenses/Unicode-License.txt | https://www.unicode.org/license.txt |
+| 16 | liblzma / XZ Utils（_lzma.pyd） | 未标注（随 CPython 3.12.14） | Public Domain | 无（公版不强制署名） | https://tukaani.org/xz/ |
+| 17 | bzip2 / libbzip2（_bz2.pyd） | 1.0.8 | bzip2-1.0.8 | runtime/LICENSE.txt（第 326 行起含全文） | https://sourceware.org/bzip2/ |
+| 18 | adodbapi（pywin32 311 内置） | 2.6.2.0 | LGPL-2.1（纯 Python，源码随包） | licenses/adodbapi-LGPL-2.1.txt、runtime/Lib/site-packages/adodbapi/license.txt | https://github.com/mhammond/pywin32/tree/main/adodbapi |
+| 19 | iconv（lxml 6.1.3 内置，静态链接） | 1.17.1 资产（GNU libiconv 1.17，winlibs 880a1fa8+patch） | LGPL-2.1 | licenses/LGPL-2.1.txt、licenses/libiconv-NOTICE.txt、licenses/LGPL-SOURCE-OFFER.txt | https://www.gnu.org/software/libiconv/ |
+| 20 | libxml2（lxml 内置，静态链接） | 2.11.9 | MIT | runtime/Lib/site-packages/lxml-6.1.3.dist-info/licenses/LICENSES.txt | https://gitlab.gnome.org/GNOME/libxml2 |
+| 21 | libxslt（lxml 内置，静态链接） | 1.1.45 | MIT | runtime/Lib/site-packages/lxml-6.1.3.dist-info/licenses/LICENSES.txt | https://gitlab.gnome.org/GNOME/libxslt |
+| 22 | libexslt（lxml 内置，静态链接） | 0.8.25 | MIT | runtime/Lib/site-packages/lxml-6.1.3.dist-info/licenses/LICENSES.txt | https://gitlab.gnome.org/GNOME/libxslt |
+| 23 | zlib（lxml 内置，静态链接） | 1.3.2 | Zlib | licenses/zlib-License.txt | https://www.zlib.net/zlib_license.html |
+| 24 | httpx-aiohttp（openai 3.13.0 内置） | 0.2.0 | BSD-3-Clause | runtime/Lib/site-packages/openai/_vendor/httpx_aiohttp/LICENSE | https://github.com/karpetrosyan/httpx-aiohttp |
+| 25 | httpx-aiohttp（anthropic 1.3.0 内置） | 0.2.0 | BSD-3-Clause | runtime/Lib/site-packages/anthropic/_vendor/httpx_aiohttp/LICENSE | https://github.com/karpetrosyan/httpx-aiohttp |
+| 26 | llhttp（aiohttp 3.14.4 内置） | 未标注 | MIT | runtime/Lib/site-packages/aiohttp-3.14.4.dist-info/licenses/vendor/llhttp/LICENSE | https://github.com/nodejs/llhttp |
+
+### 3.1 LGPL-2.1 内嵌组件专项说明（adodbapi / iconv）
+
+顶层 Python 发行包的许可证声明中**没有** GPL/AGPL/LGPL 类许可证；下面两项是
+**嵌入在其它发行包内部**的 LGPL-2.1 组件，单独列示并说明义务处置。
+
+#### 3.1.1 adodbapi 2.6.2.0（pywin32 311 内置）
+
+- **来源**：pywin32 311 的 wheel 内置 `adodbapi` 子包，上游为
+  https://github.com/mhammond/pywin32/tree/main/adodbapi 。
+- **版本**：2.6.2.0（`adodbapi/adodbapi.py` 中 `__version__ = "2.6.2.0"`）。
+- **许可证**：GNU Lesser General Public License v2.1（`adodbapi/license.txt`
+  首行即 LGPL v2.1；`setup.py` 声明 `LICENSE='LGPL'`）。
+- **随包位置**：`runtime/Lib/site-packages/adodbapi/`，含 19 个 `.py` 源文件、
+  `license.txt` 与 `setup.py`。
+- **链接形态**：**纯 Python，无二进制，不存在静态链接**。分发内容本身就是
+  上游源码（未修改）。
+- **合规处置**：LGPL 的“源码可得”义务由随包源码直接满足；完整 LGPL 全文见
+  `licenses/adodbapi-LGPL-2.1.txt` 与 `licenses/LGPL-2.1.txt`。本产品未修改
+  adodbapi；若接收方修改，直接用随包 `.py` 源码替换即可，无需重链接。
+  pywin32 顶层包的 BSD-3-Clause 声明仅覆盖 pywin32 自身，不覆盖本子包。
+
+#### 3.1.2 iconv（lxml 6.1.3 内置，静态链接）
+
+- **来源**：lxml 6.1.3 官方 Windows wheel
+  （`lxml-6.1.3-cp312-cp312-win_amd64.whl`）内置的 GNU libiconv；
+  实际资产为 libxml2-win-binaries release 2026.05.17 的
+  `iconv-1.17.1.win64.zip`，上游为 https://www.gnu.org/software/libiconv/ 。
+- **版本**：1.17.1 资产（GNU libiconv 1.17，winlibs 源码树
+  `880a1fa8` + `libiconv.patch`；补丁仅调整 MSVC 工程文件，不改
+  libiconv 源码）。依据：wheel 随包头文件与该 release 资产头文件
+  逐字节一致、sdist 钉版与构建时点三路互证。GNU 官方
+  `libiconv-1.17.tar.gz` 只是上游基线，不是对应源码替代品。
+- **许可证**：GNU Lesser General Public License v2.1。
+- **随包位置**：以静态库 `iconv_a.lib` 链入
+  `runtime/Lib/site-packages/lxml/etree.cp312-win_amd64.pyd`；
+  随包**不存在** `libiconv-2.dll`，`etree.pyd` 也不导入任何
+  iconv DLL。同一 pyd 内还静态链入 libxml2 2.11.9（MIT）、
+  libxslt 1.1.45 / libexslt 0.8.25（MIT）、zlib 1.3.2（Zlib），
+  lxml 本体为 BSD-3-Clause。
+- **“静态链接”这一事实与证据**：wheel 内零个 `.dll`；
+  `etree.cp312-win_amd64.pyd` 导入表只有 python312/KERNEL32/
+  VCRUNTIME/UCRT/WS2_32/ADVAPI32，无 libxml2/libxslt/iconv/zlib
+  的 DLL 导入；lxml 构建配置的 Windows 静态链接表为
+  `libxslt_a libexslt_a libxml2_a iconv_a zlib WS2_32`。
+  因此接收方**无法**靠放入或替换某个 DLL 换掉 libiconv。
+- **合规处置**：
+  1. 随包 `licenses/LGPL-2.1.txt` 与 `licenses/libiconv-NOTICE.txt`
+     （完整 LGPL 全文 + 版权声明 + 静态链接说明）。
+  2. 完整对应源码与重新链接材料随发行交付物一并提供（材料目录
+     `lgpl-sources/`，含 `MANIFEST.json` 逐份 SHA256 清单）：
+     lxml 6.1.3 源码、winlibs libiconv 源码树 `880a1fa8`、
+     `build.ps1` + `libiconv.patch`、GNU libiconv 1.17 上游原包与
+     签名、四个 win64 资产 zip；构建门禁逐份校验哈希，缺项中止
+     出包。随包 `licenses/LGPL-SOURCE-OFFER.txt` 列明清单、来源、
+     SHA256、重链接步骤，并作为书面要约承诺自二进制分发之日起
+     至少 3 年提供同一套材料。
+  3. **修改与重新链接权利**：接收方有权修改 libiconv 并按
+     `LGPL-SOURCE-OFFER.txt` 步骤重新链接出
+     `etree.cp312-win_amd64.pyd` 后替换使用；为调试此类修改而
+     进行的反向工程不受本产品任何条款限制。改建为动态链接是
+     可选的重建路径，不是放一个 DLL 即可替换。
+  4. 本产品未修改 lxml 或 libiconv 的源码。
+
+> 结论：两项 LGPL-2.1 组件的许可证全文、对应源码与可重链接材料
+> 已按上列方式提供；静态链接方案是否满足 LGPL-2.1 第 6 条，
+> 最终属法务判断（需专业法律复核）。
+
+## 4. 前端 bundle 依赖（console/）
+
+| # | 名称 | 版本 | 许可证 | 文本位置 | 来源链接 |
+|---|---|---|---|---|---|
+| 1 | react | 19.2.8 | MIT（Copyright (c) Meta Platforms, Inc. and affiliates.） | licenses/React-MIT.txt | https://github.com/facebook/react |
+| 2 | react-dom | 19.2.8 | MIT（同上） | licenses/React-MIT.txt | https://github.com/facebook/react |
+| 3 | scheduler | 0.27.0 | MIT（同上，React 传递依赖） | licenses/React-MIT.txt | https://github.com/facebook/react/tree/main/packages/scheduler |
+
+devDependencies（vite、vitest、typescript 等）不进入浏览器产物，不在本清单。
+console/ 内的图标与 CSS 为自有资源，未检出第三方字体或 @font-face。
+
+## 5. 特别说明与口径
+
+1. pywin32 许可证口径（已复核）：安装包内 pywin32-311.dist-info/METADATA
+   的 Classifier 写 “Python Software Foundation License”，但同一个包随附的
+   win32/license.txt 实际是 BSD-3-Clause 风格文本（Copyright (c) 1994-2008,
+   Mark Hammond; 含 “Neither name of Mark Hammond…” 条款）。两者口径不一致。
+   本清单按**随包文本**列示为 BSD-3-Clause，并把该文本复制到
+   licenses/pywin32-BSD-3-Clause.txt。若后续版本升级 pywin32 后元数据变更，
+   以新版本的随包文本为准。
+2. OpenSSL 3.5.8：先前只随包二进制、无许可证全文；现在
+   licenses/Apache-2.0.txt 随包，版权声明为
+   “Copyright 1998-2026 The OpenSSL Authors. All rights reserved.”
+3. libffi：libffi-8.dll 无版本资源，只有 ABI 8 可判；按上游 MIT 文本随包，
+   实际构建版本未标注。
+4. SQLite 3.53.1：按公版（Public Domain）声明随包。
+5. Tcl 8.6.12：Tcl 与 Tk 共用 Tcl/Tk License；license.terms 现在同时出现在
+   licenses/ 与 runtime/tcl/tk8.6/。
+6. Tix 8.4.3：Tix 为独立第三方 Tcl 扩展，采用 Tix License（BSD 风格）。
+   全文已随包 licenses/Tix-License.txt（取自上游 Tix 8.4.3 源码包
+   license.terms；CPython 安装树本身不带该文本）。随包二进制位于
+   runtime/tcl/tix8.4.3/tix84.dll，产品运行时不加载 Tix。
+7. {{VERSION_NOTE}}
+8. ws 8.21.3 在控制台 package.json 中声明为运行时依赖，但源码与浏览器产物
+   均未检出引用，判断为“声明但未随包”，因此不列入前端清单。
+9. 本清单未覆盖 Windows 系统 DLL 与安装器工具（Inno Setup）本身的许可证。
+10. mcp / fastmcp-slim：pyproject.toml 里有声明、构建虚环境里也装了，但网关与
+    桌面壳的运行路径不 import `src/adapters/mcp/mcp_adapter.py`（该模块是全仓
+    唯一引用者，且没有任何调用方），因此它们不按“真实 import 图”进入 payload，
+    本清单也不列它们。若将来启用 MCP 适配器，需要同时把它加入随包依赖。
+11. 第 3 节第 12–26 项为 CPython / lxml / aiohttp / openai / anthropic 内置或
+    静态链接的库，其许可证全文已补齐到 licenses/（expat-MIT.txt、
+    zlib-License.txt、libmpdec-BSD-2-Clause.txt、Unicode-License.txt、
+    Tix-License.txt）；bzip2 与 libxml2/libxslt 的全文分别位于
+    runtime/LICENSE.txt 与 lxml 的 LICENSES.txt。liblzma/XZ Utils 为公版，
+    不强制署名。
+12. LGPL-2.1 组件：adodbapi（pywin32 311 内置）与 iconv（lxml 6.1.3 内置，
+    静态链接）是顶层“限制性许可证 0 个”结论的唯一例外；全文、对应源码与
+    可重链接材料见第 3.1 节。构建门禁按材料清单逐份校验哈希与证据检查位，
+    缺失即失败（fail-closed）。
+
+## 6. 许可证文本索引
+
+- licenses/Apache-2.0.txt           Apache License 2.0 全文（OpenSSL 及清单内 Apache-2.0 包）
+- licenses/libffi-MIT.txt           libffi MIT
+- licenses/SQLite-Public-Domain.txt SQLite 公版声明
+- licenses/Tcl-Tk-license.terms     Tcl/Tk License
+- licenses/Microsoft-VC-Runtime.txt MSVC 可再发行组件声明
+- licenses/React-MIT.txt            React / ReactDOM / Scheduler MIT
+- licenses/pywin32-BSD-3-Clause.txt pywin32 随包 BSD-3-Clause 文本
+- licenses/expat-MIT.txt            libexpat（pyexpat.pyd）MIT
+- licenses/zlib-License.txt         zlib（CPython 与 lxml 内置）Zlib
+- licenses/libmpdec-BSD-2-Clause.txt libmpdec（_decimal.pyd）BSD-2-Clause
+- licenses/Unicode-License.txt      Unicode 数据（unicodedata.pyd）Unicode License v3
+- licenses/Tix-License.txt          Tix 8.4.3 Tix License（BSD 风格）
+- licenses/LGPL-2.1.txt             GNU LGPL-2.1 全文（iconv）
+- licenses/adodbapi-LGPL-2.1.txt    adodbapi 随包 LGPL-2.1 全文
+- licenses/libiconv-NOTICE.txt      libiconv 版权与静态链接说明
+- licenses/LGPL-SOURCE-OFFER.txt    LGPL 源码提供清单（lxml/libiconv 源码与重链接步骤）
+- runtime/LICENSE.txt               CPython PSF License v2（含 bzip2 全文）
+- runtime/Lib/site-packages/*.dist-info/licenses/  各 Python 包自带全文（含 lxml 的 LICENSES.txt）
+
+## 7. 上游移植模块（F 线五家：Hermes / Paperclip / OpenClaw / Rakazo / OpenMausBot）
+
+本产品源码内含五家开源上游的行为/设计移植与代码级重写模块（TypeScript
+→ Python 或行为重实现；无上游代码逐字复制、无上游代码被执行、零新增
+依赖）。本节为模板手工章节（与第 3 节运行时组件同口径，不随包清单自动
+变化），随构建生成一并输出；每家的完整登记（上游路径、修改记录、商标
+说明）在对应包的 THIRD_PARTY_NOTICES.md 与 SBOM-<家>.json，根级
+CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 14 个移植模块
+组件（由 scripts/generate_sbom.py 读取五家 SBOM 登记生成）。五家名称
+仅用于来源署名，不作本产品品牌，与各上游无隶属或背书关系。
+
+### 7.1 Hermes Agent（NousResearch/hermes-agent）
+
+- 来源仓 / 版本：https://github.com/NousResearch/hermes-agent ，
+  commit f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785。
+- 许可证：MIT（Copyright (c) 2025 Nous Research）；上游根目录无
+  NOTICE。许可证文本：src/integrations/hermes/LICENSE.txt（上游
+  LICENSE 逐字副本，含 fork/OAuth 凭据声明：不得复用 Nous Research
+  的 Google Cloud OAuth Client ID，本产品未使用）。
+- 移植模块：bounded_memory.py（上游 tools/memory_tool.py、
+  tools/memory_tool_store.py）、skill_draft.py（上游
+  tools/skill_manager_tool.py）、text_sanitize.py（上游 utils/text.py）。
+- 接线状态：text_sanitize 已接 bot 终端子进程输出
+  （JARVIS_HERMES_TEXT_SANITIZE_ENABLED，默认关，fail-open）；
+  bounded_memory 仅内容扫描以 advisory 形式接账号记忆写/改响应
+  （JARVIS_HERMES_MEMORY_ENABLED，默认关），存储本体未接线；
+  skill_draft 风险扫描接技能安装预览
+  （JARVIS_HERMES_SKILL_DRAFT_ENABLED，默认关，advisory），另其
+  格式解析+扫描用于技能草稿链校验（JARVIS_SKILL_DRAFT_CHAIN_ENABLED
+  默认开）与 POST /learn/drafts 前置解析；草稿创建/审批辅助函数未接线。
+- 完整登记：src/integrations/hermes/THIRD_PARTY_NOTICES.md、
+  src/integrations/hermes/SBOM-hermes.json。
+
+### 7.2 Paperclip（paperclipai/paperclip）
+
+- 来源仓 / 版本：https://github.com/paperclipai/paperclip ，
+  commit 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77。
+- 许可证：MIT（Copyright (c) 2025 Paperclip AI）；上游根目录无
+  NOTICE。许可证文本：src/integrations/paperclip/LICENSE.txt
+  （上游 LICENSE 逐字副本）。未取 Paperclip Cloud 托管、付费服务
+  或专有路径。
+- 移植模块：budget_policy.py（上游 packages/shared/src/types/budget.ts、
+  validators/budget.ts、constants.ts 预算枚举）、account_handle.py
+  （上游 packages/shared/src/account-handle.ts）。
+- 接线状态：account_handle 已接 Model Hub 账号处理（advisory 公开
+  handle + 插入守卫，JARVIS_PAPERCLIP_ACCOUNT_HANDLE_ENABLED，
+  默认关，fail-open）；budget_policy 未接线
+  （JARVIS_PAPERCLIP_BUDGET_ENABLED，默认关；只读计量，hard_stop
+  只报告不强制）。
+- 完整登记：src/integrations/paperclip/THIRD_PARTY_NOTICES.md、
+  src/integrations/paperclip/SBOM-paperclip.json。
+
+### 7.3 OpenClaw（openclaw/openclaw）
+
+- 来源仓 / 版本：https://github.com/openclaw/openclaw ，
+  commit 66c4daa（代码级移植登记的短 commit）。
+- 许可证：MIT（Copyright (c) 2026 OpenClaw Foundation）。
+  许可证文本：src/integrations/openclaw/LICENSE.txt（上游 LICENSE
+  逐字副本）。上游根目录另有 THIRD_PARTY_NOTICES.md 登记其并入的
+  第三方代码，本产品未包含其中任何代码；若将来再分发并入上游
+  代码，须逐项复核并保留该文件。
+- 移植模块：channel_envelope.py（多渠道收发抽象/会话路由设计
+  移植）、balanced_json.py（上游
+  packages/normalization-core/src/balanced-json.ts）、
+  utf16_slice.py（上游 packages/normalization-core/src/utf16-slice.ts）。
+- 接线状态：balanced_json 已接 planner LLM 输出解析
+  （JARVIS_OPENCLAW_BALANCED_JSON_ENABLED，默认关，fail-open 回
+  正则路径）；channel_envelope（JARVIS_OPENCLAW_CHANNEL_ENABLED，
+  默认关）与 utf16_slice（JARVIS_OPENCLAW_UTF16_SLICE_ENABLED，
+  默认关）未接线，无真实渠道连接。
+- 完整登记：src/integrations/openclaw/THIRD_PARTY_NOTICES.md、
+  src/integrations/openclaw/SBOM-openclaw.json。
+
+### 7.4 Rakazo（elie222/rakazo）
+
+- 来源仓 / 版本：https://github.com/elie222/rakazo ，
+  commit 1cf4ae3（代码级移植登记的短 commit）。
+- 许可证：Apache License 2.0。许可证文本：
+  src/integrations/rakazo/LICENSE.txt（上游 LICENSE 逐字副本）；
+  上游 NOTICE 逐字保留于 src/integrations/rakazo/NOTICE.txt
+  （含其转述的 OpenMausBot / hermes-official-plugins 署名，该等
+  第三方代码未包含在本产品内，署名按 Apache-2.0 第 4(d) 条保留）。
+  修改文件已在模块 docstring 标明修改（Apache-2.0 第 4(b) 条）。
+- 移植模块：layout_ratios.py（三区布局比例设计移植）、
+  email_typo.py（上游 packages/core/src/account/email-typo.ts）、
+  organization_domains.py（上游
+  packages/core/src/account/organization-domains.ts）。
+- 接线状态：email_typo 与 organization_domains 已接公司成员邮箱/
+  允许域名校验端点（经 src/company_space/email_policy.py，
+  JARVIS_RAKAZO_EMAIL_TYPO_ENABLED /
+  JARVIS_RAKAZO_ORGANIZATION_DOMAINS_ENABLED 默认开、显式可关，
+  advisory、fail-open）；layout_ratios 未接线
+  （JARVIS_RAKAZO_LAYOUT_ENABLED，默认关）。
+- 完整登记：src/integrations/rakazo/THIRD_PARTY_NOTICES.md、
+  src/integrations/rakazo/SBOM-rakazo.json。
+
+### 7.5 OpenMausBot（milind-soni/OpenMausBot）
+
+- 来源仓 / 版本：https://github.com/milind-soni/OpenMausBot ，
+  commit a6a2b8b（代码级移植登记的短 commit）。
+- 许可证：Apache License 2.0（Copyright 2026 Milind Soni and
+  OpenMausBot contributors）；上游 enterprise/ 目录为单独企业
+  许可（source-available，非 Apache-2.0），本产品从未检出、阅读
+  或使用该目录，其中内容一概未包含。许可证文本：
+  src/integrations/openmausbot/LICENSE.txt（上游 LICENSE 逐字
+  副本）；上游 NOTICE 逐字保留于
+  src/integrations/openmausbot/NOTICE.txt（其登记的捆绑第三方
+  组件均未包含在本产品内）。OpenMausBot / MausBot 名称与吉祥物
+  为 Supamaus Software Private Limited 商标，本产品未使用。
+  修改文件已在模块 docstring 标明修改（Apache-2.0 第 4(b) 条）。
+- 移植模块：creation_draft.py（一句话创建草稿设计移植）、
+  adaptive_poll.py（上游 src/lib/adaptive-poll.ts）、
+  admin_scope.py（上游 src/lib/admin-scope.ts）。
+- 接线状态：creation_draft 已接工作台 Bot 创建草稿/确认/丢弃
+  端点（JARVIS_OPENMAUSBOT_CREATION_DRAFT_ENABLED，默认开）；
+  adaptive_poll 已接预览服务空闲 watchdog
+  （JARVIS_OPENMAUSBOT_ADAPTIVE_POLL_ENABLED，默认开，显式关
+  恢复旧轮询）；admin_scope 未接线
+  （JARVIS_OPENMAUSBOT_ADMIN_SCOPE_ENABLED，默认关）。
+- 完整登记：src/integrations/openmausbot/THIRD_PARTY_NOTICES.md、
+  src/integrations/openmausbot/SBOM-openmausbot.json。

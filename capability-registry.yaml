@@ -1,0 +1,639 @@
+# Jarvis AI OS · 贾维斯智能中枢 — Capability Registry (machine-readable)
+# 已与 docs/spec/CAPABILITY-REGISTRY.md 同步 (2026-09-06):
+#   14 项全含 security/audit/plugin; 状态统一 PARTIALLY_IMPLEMENTED;
+#   id 改为 LHX-C-NNN 并保留 legacy_id; 追溯用 UB-A1 锚点。
+# 2026-09-07 新增 capability-layers 段（Phase 9-21 src/ai/ 能力层，
+#   状态 IMPLEMENTED + 测试证据；id 用 LHX-L-NNN）。
+# 2026-09-07 DoD 七维字段实测同步（见 docs/spec/KERNEL-DOD-AUDIT.md）：
+#   tested/documented/observable/audited/permissioned = 14/14。
+#   permissioned 补齐：network（Route.scope 校验 + route 消息 scope 天花板强制）
+#   与 plugin（register_plugin scope 校验 L0-L7）已加 scope/permission 检查。
+#   audited 由 @kernel_action 横切装饰器织入（42 个动作方法，12 个 kernel）。
+#   policy kernel 的 audited=true 指「其判决被每个动作的审计事件记录」，
+#   非自身写审计（避免递归）；详见 KERNEL-DOD-AUDIT.md。
+# 2026-09-07 status 升级：DoD 七维收口后，14 个 kernel 的 status 由
+#   PARTIALLY_IMPLEMENTED 统一改为 IMPLEMENTED；test_coverage 同步为
+#   各 kernel 实测测试数（tests/kernels/<name>/，合计 418 用例）。
+# 2026-09-15 复核（第二批/第三批测试并入后重新实测）：tests/kernels/ 共收集 853 用例
+#   （852 passed / 1 skipped；memory 的 PostgreSQL 后端用例因本机无 PG 服务跳过），
+#   其中 14 个 kernel 子目录合计 741 用例（另 112 为 tests/kernels/ 顶层的跨内核用例）。
+#   上方「合计 418 用例」是 2026-09-07 当时的数字，已被本次实测取代；
+#   下方各 kernel 的 test_coverage 已逐条按 2026-09-15 实测更新。
+capability-registry:
+  version: v3.0
+  total_capabilities: 14
+  total_layers: 14
+  # ---------------------------------------------------------------------------
+  # 数字说明（防下一人误判「14 vs 12」）：
+  # 1) total_capabilities: 14 = 上方 capabilities: 段登记条目数
+  #    （LHX-C-001..014，一一对应 14 个 OS 内核），与 docs/spec/KERNEL-CANON.md
+  #    权威清单的 14 个内核完全一致（12 §112 + audit §113 + plugin §115）。
+  #    注意：src/kernels/capability/__init__.py 的 _register_builtin_capabilities
+  #    自动注册 12 个**内核**能力（§112 那 12 个，不含 LHX-C-013 audit 与
+  #    LHX-C-014 plugin，二者各有自己的注册/存储路径），另加 1 个非内核的
+  #    本地执行能力 python_compute（见下方 local-capabilities 段）。
+  #    「14 vs 12」是「完整内核清单(14)」与「内置自动注册的内核子集(12)」在比
+  #    不同范围，并非矛盾；14 是内核数，正确，勿改。（python_compute 不计入
+  #    内核能力，故上面那个 12 仍然成立。）
+  # 2) total_layers: 14 = 下方 capability-layers: 段条目数
+  #    （LHX-L-001..014，更高层 src/ai/ 能力层，组合内核而成），
+  #    是与 capabilities 不同的命名空间（LHX-L-* ≠ LHX-C-*），请勿混淆。
+  # ---------------------------------------------------------------------------
+  capabilities:
+  - id: LHX-C-003
+    legacy_id: context_compression
+    name: Context Kernel — 12 inputs → compressed model-ready context
+    kind: kernel
+    source: JARVIS
+    status: IMPLEMENTED
+    kernel: context
+    scope: L0-L7
+    mechanism: HYBRID attention
+    traceability:
+    - UB-A1
+    - Phase 2 Wave 1
+    evidence:
+    - src/kernels/context/__init__.py implemented
+    - 'Attention mechanisms: UNIFORM, IMPORTANCE, RECENCY, HYBRID'
+    - Compression ratio calculation
+    - '2026-09-15 fixes: compressed entries carry the input payload (ContextInput.data); ContextCompression.correlation_ids propagates input correlation ids'
+    - Scope-aware filtering L0-L7
+    test_coverage: '34/34 unit tests passing (tests/kernels/context/, 2026-09-15 verified)'
+    implementation_completeness:
+      code_exists: true
+      executable: true
+      persisted: true
+      api_exists: true
+      permissioned: true
+      observable: true
+      audited: true
+      tested: true
+      documented: true
+  - id: LHX-C-004
+    legacy_id: capability_registry
+    name: Capability Kernel — Registry + Traceability
+    kind: kernel
+    source: ALL
+    status: IMPLEMENTED
+    kernel: capability
+    traceability:
+    - UB-A1
+    - Phase 2 Wave 1
+    evidence:
+    - src/kernels/capability/__init__.py implemented
+    - CapabilityRegistry with register, lookup, query, check_scope, deprecate, retire
+    - CapabilityEntry with full metadata, traceability_chain, versioning
+    - L0-L7 scope enforcement
+    - Built-in 12 kernel capabilities auto-registered
+    test_coverage: '29/29 unit tests passing (tests/kernels/capability/, 2026-09-15 verified)'
+    implementation_completeness:
+      code_exists: true
+      executable: true
+      persisted: true
+      api_exists: true
+      permissioned: true
+      observable: true
+      audited: true
+      tested: true
+      documented: true
+  - id: LHX-C-008
+    legacy_id: event_bus
+    name: Event Kernel — Unified event bus + correlation IDs
+    kind: kernel
+    source: FRIDAY
+    status: IMPLEMENTED
+    kernel: event
+    traceability:
+    - UB-A1
+    - Phase 2 Wave 1
+    evidence:
+    - src/kernels/event/__init__.py implemented
+    - EventBus with publish, subscribe, unsubscribe, correlation chains
+    - Event with correlation_id, causation_id, scope, priority, tags
+    - Dead letter handling with retry
+    - Event history and correlation chain queries
+    - Read-only GET /v1/events surface (src/gateway/events.py, human-gated) exposes the kernel's get_event_history() in the shipping app (2026-10-20)
+    - '2026-09-15 fix: publish() no longer mutates the stored subscription list in place (concatenates type + wildcard subs, de-dups by subscription id) — stops unbounded growth and duplicate delivery'
+    test_coverage: '19/19 unit tests passing (tests/kernels/event/, 2026-09-15 verified)'
+    notes: HONESTY 2026-10-20 event kernel now has a real user-facing surface — read-only GET /v1/events (src/gateway/events.py, human-gated) backed by kernel get_event_history(); console events page polls it. Previously PRIMITIVE-ONLY (WS at src/api/events_ws.py was unmounted). Reachability now REACHABLE.
+    implementation_completeness:
+      code_exists: true
+      executable: true
+      persisted: true
+      api_exists: true
+      permissioned: true
+      observable: true
+      audited: true
+      tested: true
+      documented: true
+  - id: LHX-C-006
+    legacy_id: execution_pipeline
+    name: Execution Kernel — Goal→Task→Plan→Action→Verify
+    kind: kernel
+    source: ULTRON/JARVIS
+    status: IMPLEMENTED
+    kernel: execution
+    traceability:
+    - UB-A1
+    - Phase 2 Wave 1
+    evidence:
+    - src/kernels/execution/__init__.py implemented
+    - GoalDecomposer, PlanBuilder, ActionExecutor, Verifier, ExecutionEngine
+    - Goal→Task decomposition, Plan building (parallel/sequential/auto)
+    - Action execution with retries, scope checks, capability invocation
+    - Verification with criteria, replan triggers, escalation
+    - Checkpoints for rollback
+    test_coverage: '54/54 unit tests passing (tests/kernels/execution/, 2026-09-15 verified; batch-1 fixes EXEC-1/2/3 in place)'
+    implementation_completeness:
+      code_exists: true
+      executable: true
+      persisted: true
+      api_exists: true
+      permissioned: true
+      observable: true
+      audited: true
+      tested: true
+      documented: true
+  - id: LHX-C-007
+    legacy_id: resource_quotas
+    name: Resource Kernel — CPU/Mem/Storage/Token/Time/$ Quotas
+    kind: kernel
+    source: ULTRON
+    status: IMPLEMENTED
+    kernel: resource
+    traceability:
+    - UB-A1
+    - Phase 2 Wave 1
+    evidence:
+    - src/kernels/resource/__init__.py implemented
+    - ResourceQuotaManager with 6 resource types (CPU, MEM, STORAGE, TOKEN, TIME, COST)
+    - Quota allocation, commit, release, parent scope fallback
+    - Utilization tracking, availability checking, limit enforcement
+    - '2026-09-15 fixes: parent-scope-fallback allocations record the charged quota key (commit/release can resolve it); release() no longer reports success while freeing nothing (uncommitted reservations release from reserved, not used)'
+    - L0-L7 scope awareness
+    test_coverage: '18/18 unit tests passing (tests/kernels/resource/, 2026-09-15 verified)'
+    implementation_completeness:
+      code_exists: true
+      executable: true
+      persisted: true
+      api_exists: true
+      permissioned: true
+      observable: true
+      audited: true
+      tested: true
+      documented: true
+  - id: LHX-C-005
+    legacy_id: policy_engine
+    name: Policy Kernel — Permission boundaries + policy engine
+    kind: kernel
+    source: JOCaSTA
+    status: IMPLEMENTED
+    kernel: policy
+    traceability:
+    - UB-A1
+    - Phase 2 Wave 2
+    evidence:
+    - src/kernels/policy/__init__.py implemented
+    - PolicyEngine with ABAC, PolicyRule, PolicyCondition, PolicyDecision
+    - Precedence-based evaluation, human sovereignty override
+    - Scope enforcement (L0-L7), capability requirement, quota enforcement
+    - PolicySet for grouped policies
+    - '2026-09-06 batch-1 fixes: POL-1/2 right-value context references ($path), POL-3 evaluate_simple agent key, POL-4 type-safe comparisons'
+    test_coverage: '180/180 unit tests passing (tests/kernels/policy/, 2026-09-15 verified; batch-1 fixes POL-1..5 + P10 in place)'
+    implementation_completeness:
+      code_exists: true
+      executable: true
+      persisted: true
+      api_exists: true
+      permissioned: true
+      observable: true
+      audited: true
+      tested: true
+      documented: true
+  - id: LHX-C-009
+    legacy_id: network_bus
+    name: Network Kernel — Protocol adapters + communication bus
+    kind: kernel
+    source: EDITH
+    status: IMPLEMENTED
+    kernel: network
+    traceability:
+    - UB-A1
+    - Phase 2 Wave 2
+    evidence:
+    - src/kernels/network/__init__.py implemented
+    - NetworkBus with routing, protocol adapters: InternalAdapter (in-process), HTTPAdapter (httpx, lazy), WebSocketAdapter (registered honest-refusal); A2A/MCP/gRPC declared in ProtocolType but have NO transport adapter.
+    - Message with correlation_id, causation_id, priority, status, headers
+    - Route matching with wildcards, InternalAdapter for in-process delivery
+    - Correlation chain tracking
+    - tests/kernels/network/test_network.py::TestProtocolAwareRouting — explicit protocol is no longer overwritten by the internal catch-all
+    - tests/kernels/network/test_network.py::TestLifecycleGating — PAUSED/STOPPED buses actually refuse route()/send(); shutdown() closes adapters
+    - tests/kernels/network/test_network.py::TestHttpxIsLazy — httpx is lazy-imported; a missing dependency fails honestly instead of raising at import time
+    - tests/kernels/network/test_network.py::TestHistoryPersistence — optional JSONL history (history_path=None by default); persistence errors surface in stats().history_persist_errors
+    test_coverage: '35/35 unit tests passing (tests/kernels/network/, 2026-09-15 verified: 20 baseline + 5 TestProtocolAwareRouting + 10 for lifecycle gating / lazy httpx / history persistence)'
+    implementation_completeness:
+      code_exists: true
+      executable: true
+      persisted: true
+      api_exists: true
+      permissioned: true
+      observable: true
+      audited: true
+      tested: true
+      documented: true
+    notes: >-
+      HONESTY 2026-10-04 network kernel now has a real user-facing surface — read-only
+      GET /v1/network/messages (src/gateway/networks.py, human-gated) backed by kernel
+      get_network_bus().stats() and get_message_history(); console Network page renders it.
+      Strictly read-only (no send/write endpoint): a real external send would be a security
+      risk and has no genuine path. Reachability now REACHABLE on the real INTERNAL/HTTP/WS
+      transports. A2A/MCP/gRPC adapters remain absent (get_adapter returns None for them;
+      only INTERNAL/HTTP/WEBSOCKET registered) and are still HONESTLY PRIMITIVE-ONLY —
+      status not overstated.
+  - id: LHX-C-010
+    legacy_id: trust_chain
+    name: Trust Kernel — Trust scores + chain + revocation
+    kind: kernel
+    source: JOCaSTA
+    status: IMPLEMENTED
+    kernel: trust
+    traceability:
+    - UB-A1
+    - Phase 2 Wave 2
+    evidence:
+    - src/kernels/trust/__init__.py implemented
+    - TrustManager with scores, chains, propagation, revocation
+    - TrustScore with levels (UNTRUSTED to VERY_HIGH), confidence
+    - TrustChain with multiplicative propagation and decay
+    - Trust evaluation for access decisions
+    test_coverage: '57/57 unit tests passing (tests/kernels/trust/, 2026-09-15 verified)'
+    implementation_completeness:
+      code_exists: true
+      executable: true
+      persisted: true
+      api_exists: true
+      permissioned: true
+      observable: true
+      audited: true
+      tested: true
+      documented: true
+    notes: >-
+      HONESTY UPDATE 2026-10-21: 此前长期 PRIMITIVE-ONLY —— 决策函数
+      (is_revoked / evaluate_trust / get_score) 只在孤儿模块 src/ai/governance.py 与
+      src/ai/network_gateway.py 里被调用（零 importer，信任从不进入真实用户决策）。
+      现已接上真实决策路径：新增只读读取面 GET /v1/trust/{entity_id}（真实状态：
+      撤销标记 / 各作用域分数 / 自信任链探针 / manager.stats()），并在真实挂载路由
+      POST /employees (hire_employee) 之前调用 get_trust_manager().is_revoked(name)
+      拦截被撤销主体的（重新）雇佣（403，带原因）。默认注册表为空，is_revoked 恒 False，
+      正常路径不受影响（fail-open-but-meaningful）。persistence 仍为内存态（跨进程不持久），
+      属跨切面阻塞项，未改 status: IMPLEMENTED。
+  - id: LHX-C-011
+    legacy_id: evaluation_engine
+    name: Evaluation Kernel — Outcome evaluation + feedback loop
+    kind: kernel
+    source: ALL
+    status: IMPLEMENTED
+    kernel: evaluation
+    traceability:
+    - UB-A1
+    - Phase 2 Wave 2
+    evidence:
+    - src/kernels/evaluation/__init__.py implemented
+    - Evaluator with criteria, outcomes (SUCCESS/PARTIAL/OFF_TRACK/FAILED/NEEDS_HUMAN)
+    - Feedback generation (POSITIVE/CORRECTIVE/WARNING/CRITICAL)
+    - Replan triggers, escalation, human checkpoints
+    - FeedbackEntry, ReplanRequest tracking
+    test_coverage: '29/29 unit tests passing (tests/kernels/evaluation/, 2026-09-15 verified)'
+    implementation_completeness:
+      code_exists: true
+      executable: true
+      persisted: true
+      api_exists: true
+      permissioned: true
+      observable: true
+      audited: true
+      tested: true
+      documented: true
+  - id: LHX-C-001
+    legacy_id: agent_identity
+    name: Identity Kernel — Agent identity + permissions
+    kind: kernel
+    source: JARVIS/JOCaSTA
+    status: IMPLEMENTED
+    kernel: identity
+    traceability:
+    - UB-A1
+    - Phase 0+1
+    evidence:
+    - src/kernels/identity/__init__.py implemented
+    test_coverage: '83/83 unit tests passing (tests/kernels/identity/, 2026-09-15 verified)'
+    implementation_completeness:
+      code_exists: true
+      executable: true
+      persisted: true
+      api_exists: true
+      permissioned: true
+      observable: true
+      audited: true
+      tested: true
+      documented: true
+  - id: LHX-C-002
+    legacy_id: multi_tier_memory
+    name: Memory Kernel — Multi-tier + scoping
+    kind: kernel
+    source: KAREN/ENOCH
+    status: IMPLEMENTED
+    kernel: memory
+    traceability:
+    - UB-A1
+    - Phase 0+1
+    evidence:
+    - src/kernels/memory/__init__.py implemented
+    - '2026-09-15 fixes: TTL enforced on read; real MemoryKernel.auto_cleanup (dead MemoryTierManager removed); PERSISTENT no longer carries a 30-day expiry; scope_filter min_age/max_age semantics corrected'
+    test_coverage: '96/97 unit tests passing (1 skipped: no local PostgreSQL; tests/kernels/memory/, 2026-09-15 verified)'
+    implementation_completeness:
+      code_exists: true
+      executable: true
+      persisted: true
+      api_exists: true
+      permissioned: true
+      observable: true
+      audited: true
+      tested: true
+      documented: true
+  - id: LHX-C-012
+    legacy_id: access_control
+    name: Security Kernel — RBAC + ABAC + audit trail
+    kind: kernel
+    source: JOCaSTA
+    status: IMPLEMENTED
+    kernel: security
+    traceability:
+    - UB-A1
+    - Phase 2 Wave 2
+    evidence:
+    - src/kernels/security/__init__.py implemented
+    - SecurityEngine with RBAC rules, ABAC attribute conditions, combined access decisions
+    - Audit log for every check/grant/revoke with scope and correlation id
+    - Human sovereignty override with dedicated audit entries
+    - '2026-09-15: the 12 seeded colon permissions were cut after measuring zero production call sites; the kernel now grants no colon permission, research:read kept for registry visibility only (unseeded, fail-closed)'
+    - '2026-09-06 batch-1 fixes: SEC-1 unified permission keys, SEC-2 decision reasoning, SEC-3 human override, SEC-4 stats keys, SEC-5 unconstrained-ABAC allow, SEC-7 missing-attribute fail-closed'
+    test_coverage: '72/72 unit tests passing (tests/kernels/security/, 2026-09-15 verified; batch-1 fixes SEC-1..7 + S3/S4 in place)'
+    implementation_completeness:
+      code_exists: true
+      executable: true
+      persisted: true
+      api_exists: true
+      permissioned: true
+      observable: true
+      audited: true
+      tested: true
+      documented: true
+  - id: LHX-C-013
+    legacy_id: audit_trail
+    name: Audit Kernel — Tamper-evident hash-chain audit trail
+    kind: kernel
+    source: ENOCH
+    status: IMPLEMENTED
+    kernel: audit
+    traceability:
+    - UB-A1
+    - Phase 2 Wave 2
+    evidence:
+    - src/kernels/audit/__init__.py implemented
+    - AuditStore with SQLite backend, hash-chain linkage, monotonic sequence numbers
+    - 'verify_integrity: chain linkage + sequence continuity + content re-hash + tail-truncation detection via chain_state anchor'
+    - Correlation-aware querying (correlation_id filter) with deterministic seq ordering
+    - '2026-09-06 batch-1 fixes: AUD-1 content tampering detection, AUD-2 truncation detection, AUD-3 correlation query, AUD-4 reverse-order SQL'
+    test_coverage: 31/31 unit tests passing (tests/kernels/audit/, 2026-09-15 verified)
+    implementation_completeness:
+      code_exists: true
+      executable: true
+      persisted: true
+      api_exists: true
+      permissioned: true
+      observable: true
+      audited: true
+      tested: true
+      documented: true
+  - id: LHX-C-014
+    legacy_id: plugin_registry
+    name: Plugin Kernel — Registration, hot-loading, version compatibility
+    kind: kernel
+    source: ZOON
+    status: PARTIAL
+    reachability: UNREACHABLE
+    kernel: plugin
+    traceability:
+    - UB-A1
+    - Phase 2 Wave 2
+    evidence:
+    - src/kernels/plugin/__init__.py implemented (register/discover/activate/deactivate + 18 unit tests, 2026-09-15)
+    - '2026-09-15 fixes: PEP 440 version comparison for min_version/max_version; import-time eager PluginRegistry() removed (no more cwd ./plugins side effect on import)'
+    test_coverage: '18/18 unit tests passing (tests/kernels/plugin/, 2026-09-15 verified)'
+    implementation_completeness:
+      code_exists: true
+      executable: true
+      persisted: true
+      api_exists: true
+      permissioned: true
+      observable: true
+      audited: true
+      tested: true
+      documented: true
+    notes: HONESTY 2026-10-20 loader now REAL. src/kernels/plugin/__init__.py defines PluginInterface (aliased from src.plugins.base.Plugin), implements load_plugin() (importlib import + PluginInterface subclass instantiation) and activate_plugin(); gateway exposes GET/POST /v1/plugins and the console has an Apps page (apps key) — a real product surface. Built-in plugin builtin.example_capability is registered at bootstrap and activates end-to-end (tests/gateway/test_plugins_surface.py, 4/4). The OS-kernel self-registered colon-id entries (identity:..., memory:...) remain non-loadable (no PluginInterface subclass) and are intentionally not advertised. Reachability now REACHABLE (was UNREACHABLE at 2026-10-03).
+  # =====================================================================
+  # Phase 9-21 capability layers (src/ai/): the higher-level runtime that
+  # composes the 14 kernels. All IMPLEMENTED with unit tests; honest
+  # NOT_IMPLEMENTED stubs are explicitly marked where a transport/ML/SQL
+  # backend is not yet wired. Final combined regression: 720 passed / 0 failed.
+  # =====================================================================
+  capability-layers:
+  - id: LHX-L-001
+    phase: Phase 9
+    name: L-Core — Intent→Context→Goal→Plan→Policy→Exec→Verify→Response
+    module: src/ai/lcore.py
+    status: IMPLEMENTED
+    tests: tests/test_lcore.py
+    test_count: 16
+    notes: MS:§21 L-Core contract; provider dual-channel (real model vs deterministic)
+  - id: LHX-L-002
+    phase: Phase 10
+    name: Multi-Agent Collaboration — team/peer protocols
+    module: src/ai/collaboration.py
+    status: PARTIAL
+    reachability: REACHABLE
+    tests: tests/test_collaboration.py + tests/test_team_service.py
+    test_count: 32
+    notes: "MS:§68-69 network-mandatory chain reuse; no fake agents; 2026-11-13 (7-3 Step 2/3/4) wired into product path: src/ai/team_service.py imports MultiAgentTeam (captain singleton), src/gateway/ai_management.py exposes POST /v1/team/delegate + stop-all + approve/reject, src/ai/tools/kernel_tools.py exposes jarvis.team.delegate chat tool (B-grade, default off); async delegate + team_store persistence + approval hold + stop-all all tested. Still PARTIAL: A2A real transport NOT implemented (single-machine build does not need it), pipeline() still synchronous, members share captain model unless per-member model configured."
+  - id: LHX-L-003
+    phase: Phase 11
+    name: Perception — Observation + Perceiver + WorldModel
+    module: src/ai/perception.py
+    status: IMPLEMENTED
+    tests: tests/test_perception.py
+    test_count: 10
+    notes: image/video/audio perceivers honest NOT_IMPLEMENTED (StubPerceiver)
+  - id: LHX-L-004
+    phase: Phase 11
+    name: ADA — ComputeEngine (real subprocess) + stats + anomaly
+    module: src/ai/ada.py
+    status: IMPLEMENTED
+    tests: tests/test_ada.py
+    test_count: 11
+    notes: run_python via real SubprocessBackend w/ timeout+memory limits; run_sql/visualize NOT_IMPLEMENTED
+  - id: LHX-L-005
+    phase: Phase 12
+    name: Organization — hire/delegate/KPI + employee model
+    module: src/ai/organization.py
+    status: IMPLEMENTED
+    tests: tests/test_organization.py, tests/test_ai_employee.py
+    test_count: 15
+    notes: MS:§161 no fake organization; org.remember persists via memory kernel
+  - id: LHX-L-006
+    phase: Phase 13
+    name: ENOCH — long-running mission/checkpoint/scheduler
+    module: src/ai/enoch.py
+    status: IMPLEMENTED
+    tests: tests/test_enoch.py
+    test_count: 18
+    notes: MS:§58-60 mission loop; MissionStore JSON persistence survives restart
+  - id: LHX-L-007
+    phase: Phase 14
+    name: Network Gateway — external-agent trust (A2A/MCP/gRPC adapters NOT implemented)
+    module: src/ai/network_gateway.py
+    status: IMPLEMENTED
+    tests: tests/test_network_gateway.py
+    test_count: 12
+    notes: 5-step mandatory chain (authenticate→authorize→capability→execute→audit)
+  - id: LHX-L-008
+    phase: Phase 15
+    name: World Interface — observe/validate/authorize/execute/verify
+    module: src/ai/world_interface.py
+    status: IMPLEMENTED
+    tests: tests/test_world_interface.py
+    test_count: 11
+    notes: MS:§37 World Action Contract; filesystem writes scoped by authorize
+  - id: LHX-L-009
+    phase: Phase 16
+    name: Governance — ThreatModel + SecurityChain + EmergencyControl + Reputation
+    module: src/ai/governance.py
+    status: IMPLEMENTED
+    tests: tests/test_governance.py
+    test_count: 13
+    notes: MS:§70-72; HIGH/CRITICAL findings block; timezone-aware datetimes
+  - id: LHX-L-010
+    phase: Phase 17
+    name: Economy — Budget/Billing/Economy engines
+    module: src/ai/economy.py
+    status: IMPLEMENTED
+    tests: tests/test_economy.py
+    test_count: 14
+    notes: MS:§74-76; reserve→record→consume; over-budget/blocked rejected
+  - id: LHX-L-011
+    phase: Phase 18
+    name: Verification — Verdict + ExperienceEngine (real MemoryKernel)
+    module: src/ai/verification.py
+    status: IMPLEMENTED
+    tests: tests/test_verification.py
+    test_count: 16
+    notes: MS:§79; reuses execution-kernel Verifier (no reimplementation)
+  - id: LHX-L-012
+    phase: Phase 19
+    name: Evolution — guarded/audited self-improvement pipeline
+    module: src/ai/evolution.py
+    status: IMPLEMENTED
+    tests: tests/test_evolution.py
+    test_count: 20
+    notes: 'MS:§80 hard guard: benchmark+improve+human-approve required before deploy'
+  - id: LHX-L-013
+    phase: Phase 20
+    name: L10K/VHL — benchmark registry + real anti-cheat
+    module: src/ai/l10k.py
+    status: IMPLEMENTED
+    tests: tests/test_l10k.py
+    test_count: 17
+    notes: MS:§112-116 five properties; trivial/duplicate refused; held-out isolated
+  - id: LHX-L-014
+    phase: Phase 21
+    name: Hardening — 7 real security-invariant checks + runbook
+    module: src/ai/hardening.py
+    status: IMPLEMENTED
+    tests: tests/test_hardening.py
+    test_count: 4
+    notes: docs/operations/runbook.md; sandbox-timeout/emergency-stop/anti-cheat gates
+  # =====================================================================
+  # Local (non-kernel) executable capabilities (2026-09-13, Round 86 / WS1).
+  # NOT kernel surfaces — wired into the Execution Kernel via the
+  # CapabilityExecutor seam. Declared so the honest answer to "can the agent
+  # actually *do* local work" is machine-readable.
+  # =====================================================================
+  local-capabilities:
+  - id: LHX-LC-001
+    legacy_id: python_compute
+    name: Local Python Compute — RestrictedPython-backed real execution
+    namespace: kernel            # 执行内核按 capability_namespace="kernel" 路由
+    owner: ai_local_tools
+    status: IMPLEMENTED
+    executable_when_wired: true  # 需 register_default_local_tools() 接线；未接线则诚实失败
+    isolation: capability-only   # 能力隔离（禁 import/open/eval），**无资源隔离**
+    module: src/ai/tools_local.py
+    capability_registration: src/kernels/capability/__init__.py
+    tests: tests/test_local_tool_execution.py
+    test_count: 7
+    notes: >-
+      经 RestrictedPython 后端真执行；支持 code / expression / python: 指令三种显式
+      输入，散文一律诚实拒绝。未接线时失败信息为
+      "no active tool for capability python_compute"（非误导性的 Capability not found）。
+  # =====================================================================
+  # Known-open items —— 诚实清单（2026-09-13 实测）。逐条给：现象 / 影响 / 判据。
+  # 原则：文档承诺 ≠ 运行时事实，本清单以运行时可核实的判据为准。
+  # =====================================================================
+  known-open-items:
+  - id: OPEN-001
+    title: Context 内核默认空转
+    detail: >-
+      【已修，2026-09-14 复核实测】旧现象：保留判定用绝对阈值 weight > 0.5，
+      而权重随 N_INPUTS/计数变化不具尺度不变性，N_INPUTS=12 时默认
+      HYBRID/UNIFORM/IMPORTANCE 把每个已出现类型都丢弃（静默空转）。
+      现判定改为**相对**（归一化后取高于均值者），并保证「绝不产出空保留集」。
+      实测：默认 HYBRID 下输入 GOAL/TASK×2/MEMORY/POLICY ⇒ retained=['task']
+      （非空、确定性、与顺序无关）。
+    impact: 已消除。默认配置下上下文压缩产出非空可用上下文。
+    evidence: >-
+      tests/kernels/context/test_context_retention.py::test_retained_nonempty_for_all_mechanisms
+      （对每个机制断言保留集非空）；同目录 test_context.py 全绿（34 passed，2026-09-15）。
+    status: RESOLVED
+  - id: OPEN-002
+    title: src/adapters/ 运行时不生效
+    detail: MCP 适配器自声明 not-wired；网关实际走 src/observability/tracing。
+    impact: 该目录代码不被运行时使用（属未接线，不是死代码）。
+    status: OPEN
+  - id: OPEN-003
+    title: src/audit/ 为遗留并行实现
+    detail: >-
+      零 import，但 from src.audit import AuditStore, AuditEvent 可用，且
+      docs/quickstart.md:26 拿它当自检命令。真正的运行时审计实现在
+      src/kernels/audit/（SQLite + hash chain）。
+    impact: 文档承诺入口与运行时实现是两套；保留以兼容自检命令。
+    status: OPEN
+  - id: OPEN-004
+    title: vault_connect 未安装
+    detail: VAULT_AVAILABLE=False，Vault 读密恒为空操作。
+    impact: 机密读取路径不可用（不会伪造成功；返回空）。
+    status: OPEN
+  - id: OPEN-005
+    title: Network WebSocket 适配器诚实拒绝
+    detail: >-
+      无 WS 依赖时不再伪造成功，直接拒绝投递；HTTP 适配器仅 2xx 才标 DELIVERED
+      （Round 84 收口，护栏 tests/kernels/network/test_network_adapters_real.py）。
+    impact: WS 消息无法投递（诚实失败）；HTTP 投递语义已正确。
+    status: RESOLVED-honest-failure
+  - id: OPEN-006
+    title: C-2 策略执法生产开关
+    detail: >-
+      代码默认 OFF（AST 护栏锁死默认值），但 docker-compose.prod.yml:69 已 arm
+      CRITICAL（D24 由 HIGH,CRITICAL 收窄）。真问题不是「开不开」而是「身份表挂了没」：身份表未挂时
+      0 humans → CRITICAL 全拒（fail-closed，刻意）。
+    impact: 生产 arm 前必须确认身份表已挂，否则全部 CRITICAL 动作被拒。
+    status: DEPLOY-DECISION

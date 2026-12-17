@@ -1,0 +1,474 @@
+"""语音引擎提供者抽象（大升级 U3）。
+
+此前 STT/TTS 只有本机引擎、且调用方（gateway/voice.py）直接绑死
+``transcribe_audio`` / ``synthesize_speech`` 两个函数：想接云端识别
+只能改调用方。本模块把三段（识别 / 合成 / 唤醒后处理）收成可插拔的
+provider：
+
+* ``local``（默认）：本机离线引擎（faster-whisper / whisper.cpp、
+  Kokoro），录音不出本机——默认行为与升级前逐字一致；
+* ``openai``：OpenAI 兼容的 ``/audio/transcriptions`` 与 ``/audio/speech``，
+  显式配置才启用（环境变量或语音设置文件），Key 只从环境变量读、
+  绝不进日志/状态/响应。
+
+唤醒段：设备端流式唤醒（Vosk/sherpa，见 wake.py）之外，补一个纯文本
+后处理 ``extract_wake_command``——识别文字里命中唤醒词后剥出命令本体，
+供"整段录音转写再唤醒"的链路复用同一套唤醒词口径。
+
+配置口径（优先级：环境变量 > 语音设置文件 > 默认 local）：
+``JARVIS_VOICE_STT_PROVIDER`` / ``JARVIS_VOICE_TTS_PROVIDER``；
+云端连接：``JARVIS_VOICE_OPENAI_BASE_URL`` / ``JARVIS_VOICE_OPENAI_KEY`` /
+``JARVIS_VOICE_STT_MODEL``（默认 whisper-1）/ ``JARVIS_VOICE_TTS_MODEL``
+（默认 tts-1）/ ``JARVIS_VOICE_TTS_VOICE``（默认 alloy）。
+
+云端 TTS 成本上限（Phase 4 stubs 线，英文 TTS 真接通的条件）：
+``JARVIS_VOICE_TTS_DAILY_CAP_USD``（默认 1.00）/
+``JARVIS_VOICE_TTS_MONTHLY_CAP_USD``（默认 5.00）。每次云端合成前先
+按字符算预估成本（价目见 ``TTS_CHAR_PRICES_USD_PER_MILLION``），当日/
+当月已花 + 本次预估超任一上限即显性拒绝（``TtsBudgetExceededError``，
+调用前拒绝、不发请求、不花钱）；成功后把本次预估成本记进台账
+（``<数据目录>/voice/cloud_tts_spend.json``，按 UTC 日/月汇总）。
+本机引擎不花钱，成本恒为 0.0，不走台账。
+"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+from datetime import datetime, timezone
+from typing import Any, Dict, Optional
+
+from src.common.engines import EngineUnavailableError, data_dir
+
+from .stt import TranscribeResult, stt_status, transcribe_audio
+from .tts import DEFAULT_VOICE, SynthResult, synthesize_speech, tts_status
+from .wake import WAKE_WORD, contains_wake_word, wake_status
+
+logger = logging.getLogger("jarvis.voice.providers")
+
+_CLOUD_HINT = (
+    "云端语音还没配好：设置 JARVIS_VOICE_OPENAI_BASE_URL 与 "
+    "JARVIS_VOICE_OPENAI_KEY 后重试；或把语音引擎切回本机（local）。"
+)
+
+
+def _settings_file_providers() -> Dict[str, str]:
+    """语音设置文件里的 provider 选择（settings.py 只管调参数，这里只读原始键）。"""
+    try:
+        from .settings import settings_path
+
+        path = settings_path()
+        if path.is_file():
+            loaded = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                return {
+                    str(key): str(value)
+                    for key, value in loaded.items()
+                    if key in {"stt_provider", "tts_provider"}
+                }
+    except Exception:  # noqa: BLE001 - 设置读不到就按默认，不阻断语音
+        pass
+    return {}
+
+
+def configured_provider(kind: str) -> str:
+    """kind = 'stt' | 'tts' → 'local' | 'openai'（默认 local）。"""
+    env_name = f"JARVIS_VOICE_{kind.upper()}_PROVIDER"
+    raw = (os.environ.get(env_name) or "").strip().lower()
+    if raw in {"local", "openai"}:
+        return raw
+    from_file = _settings_file_providers().get(f"{kind}_provider", "").strip().lower()
+    if from_file in {"local", "openai"}:
+        return from_file
+    return "local"
+
+
+def _cloud_config() -> Dict[str, str]:
+    return {
+        "base_url": (os.environ.get("JARVIS_VOICE_OPENAI_BASE_URL") or "").strip(),
+        "api_key": (os.environ.get("JARVIS_VOICE_OPENAI_KEY") or "").strip(),
+        "stt_model": (os.environ.get("JARVIS_VOICE_STT_MODEL") or "whisper-1").strip(),
+        "tts_model": (os.environ.get("JARVIS_VOICE_TTS_MODEL") or "tts-1").strip(),
+        "tts_voice": (os.environ.get("JARVIS_VOICE_TTS_VOICE") or "alloy").strip(),
+    }
+
+
+def _require_cloud_config() -> Dict[str, str]:
+    config = _cloud_config()
+    if not config["base_url"] or not config["api_key"]:
+        raise EngineUnavailableError("云端语音引擎未配置。", _CLOUD_HINT)
+    return config
+
+
+def _cloud_post(path: str, config: Dict[str, str], **kwargs: Any):
+    """云端语音 HTTP 调用：Key 只进请求头；失败只抛中性 RuntimeError。"""
+    import requests
+
+    url = config["base_url"].rstrip("/") + path
+    try:
+        response = requests.post(
+            url,
+            headers={"Authorization": f"Bearer {config['api_key']}"},
+            timeout=60,
+            proxies={"http": None, "https": None},
+            **kwargs,
+        )
+    except Exception as exc:  # noqa: BLE001 - 连接类失败统一中性化
+        raise RuntimeError(f"云端语音服务连接失败（{type(exc).__name__}）") from exc
+    if response.status_code >= 400:
+        # 不回显上游原文（可能含请求细节），只报状态码这一层事实。
+        raise RuntimeError(f"云端语音服务返回 HTTP {response.status_code}")
+    return response
+
+
+# --- 云端 TTS 成本上限 --------------------------------------------------- #
+# 价目：OpenAI 官方定价页（2026-12-08 实查，developers.openai.com 模型页）：
+# tts-1 $15 / 100 万字符、tts-1-hd $30 / 100 万字符，均按发送字符计
+# （含空格标点换行）。注意：OpenAI 废弃页把 tts-1 系标为 2027-01-06 停用，
+# 换模型时须重核价目再改这张表，不许凭记忆沿用旧价。
+TTS_CHAR_PRICES_USD_PER_MILLION: Dict[str, float] = {
+    "tts-1": 15.0,
+    "tts-1-hd": 30.0,
+}
+#: 未知模型（例如 gpt-4o-mini-tts，按 token 计价、本模块不估 token）一律
+#: 按已知最高字符价保守估算，并把 price_basis 标为 fallback，不低估账。
+TTS_FALLBACK_PRICE_USD_PER_MILLION = 30.0
+#: 默认上限（USD）：云端 TTS 默认就是关闭的（provider 默认 local），上限
+#: 只在主人显式启用云端后生效；默认值取极低档，日 $1 / 月 $5。
+DEFAULT_TTS_DAILY_CAP_USD = 1.0
+DEFAULT_TTS_MONTHLY_CAP_USD = 5.0
+
+
+class TtsBudgetExceededError(RuntimeError):
+    """云端 TTS 成本上限拒绝：调用前拦住，不发请求、不花钱。"""
+
+    def __init__(
+        self,
+        estimated_cost_usd: float,
+        chars: int,
+        model: str,
+        daily_spent_usd: float,
+        daily_cap_usd: float,
+        monthly_spent_usd: float,
+        monthly_cap_usd: float,
+    ) -> None:
+        self.estimated_cost_usd = estimated_cost_usd
+        self.chars = chars
+        self.model = model
+        self.daily_spent_usd = daily_spent_usd
+        self.daily_cap_usd = daily_cap_usd
+        self.monthly_spent_usd = monthly_spent_usd
+        self.monthly_cap_usd = monthly_cap_usd
+        super().__init__(
+            "云端语音合成已超成本上限，本次未调用、未花钱："
+            f"本次预估 ${estimated_cost_usd:.4f}（{chars} 字，{model}）；"
+            f"今日已花 ${daily_spent_usd:.4f} / 上限 ${daily_cap_usd:.2f}；"
+            f"本月已花 ${monthly_spent_usd:.4f} / 上限 ${monthly_cap_usd:.2f}。"
+            "调高 JARVIS_VOICE_TTS_DAILY_CAP_USD / JARVIS_VOICE_TTS_MONTHLY_CAP_USD 后重试，"
+            "或把语音引擎切回本机（local）。"
+        )
+
+
+def _cap_from_env(name: str, default: float) -> float:
+    """读上限环境变量：非法/负数一律回落到默认值，绝不因配错而放开上限。"""
+    raw = (os.environ.get(name) or "").strip()
+    if not raw:
+        return default
+    try:
+        value = float(raw)
+    except ValueError:
+        return default
+    if value < 0:
+        return default
+    return value
+
+
+def tts_daily_cap_usd() -> float:
+    return _cap_from_env("JARVIS_VOICE_TTS_DAILY_CAP_USD", DEFAULT_TTS_DAILY_CAP_USD)
+
+
+def tts_monthly_cap_usd() -> float:
+    return _cap_from_env("JARVIS_VOICE_TTS_MONTHLY_CAP_USD", DEFAULT_TTS_MONTHLY_CAP_USD)
+
+
+def estimate_tts_cost_usd(model: str, chars: int) -> Dict[str, Any]:
+    """云端 TTS 本次预估成本（调用前算，不发请求）。
+
+    已知模型按官方字符价；未知模型按最高已知字符价保守估算，
+    ``price_basis`` 标明是官方价还是保守回落价，不谎报精确价。
+    """
+    name = (model or "").strip() or "tts-1"
+    if name in TTS_CHAR_PRICES_USD_PER_MILLION:
+        rate = TTS_CHAR_PRICES_USD_PER_MILLION[name]
+        basis = "openai-listed"
+    else:
+        rate = TTS_FALLBACK_PRICE_USD_PER_MILLION
+        basis = "fallback-highest-known"
+    count = max(0, int(chars))
+    return {
+        "model": name,
+        "chars": count,
+        "price_per_million_usd": rate,
+        "estimated_cost_usd": round(count * rate / 1_000_000, 6),
+        "price_basis": basis,
+    }
+
+
+def _tts_spend_path():
+    """云端 TTS 台账文件：环境变量可指到别处（测试隔离用），默认数据目录。"""
+    override = (os.environ.get("JARVIS_VOICE_TTS_SPEND_FILE") or "").strip()
+    if override:
+        from pathlib import Path
+
+        return Path(override)
+    return data_dir() / "voice" / "cloud_tts_spend.json"
+
+
+def _load_tts_spend() -> Dict[str, Any]:
+    """读台账：文件缺失/损坏都按空账处理（不阻断语音），损坏记一条日志。"""
+    path = _tts_spend_path()
+    try:
+        loaded = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {"days": {}, "months": {}}
+    except Exception as exc:  # noqa: BLE001 - 台账损坏不许拖垮语音
+        logger.warning("云端 TTS 台账读失败，按空账处理：%s（%s）", path, exc)
+        return {"days": {}, "months": {}}
+    if not isinstance(loaded, dict):
+        return {"days": {}, "months": {}}
+    days = loaded.get("days") if isinstance(loaded.get("days"), dict) else {}
+    months = loaded.get("months") if isinstance(loaded.get("months"), dict) else {}
+    return {"days": days, "months": months}
+
+
+def _save_tts_spend(ledger: Dict[str, Any]) -> None:
+    """写台账：临时文件 + 原子替换；写失败只记日志（本次已花过，不重算）。"""
+    path = _tts_spend_path()
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(ledger, ensure_ascii=False, sort_keys=True), encoding="utf-8")
+        os.replace(tmp, path)
+    except Exception as exc:  # noqa: BLE001 - 台账写失败不许拖垮语音
+        logger.warning("云端 TTS 台账写失败：%s（%s）", path, exc)
+
+
+def _today_month_keys(now: Optional[datetime] = None) -> tuple:
+    moment = now or datetime.now(timezone.utc)
+    return moment.strftime("%Y-%m-%d"), moment.strftime("%Y-%m")
+
+
+def tts_cloud_budget_status(now: Optional[datetime] = None) -> Dict[str, Any]:
+    """云端 TTS 成本现状：上限 / 今日已花 / 本月已花 / 各剩多少。"""
+    ledger = _load_tts_spend()
+    day_key, month_key = _today_month_keys(now)
+    daily_cap = tts_daily_cap_usd()
+    monthly_cap = tts_monthly_cap_usd()
+    spent_today = round(float(ledger["days"].get(day_key) or 0.0), 6)
+    spent_month = round(float(ledger["months"].get(month_key) or 0.0), 6)
+    model = _cloud_config()["tts_model"]
+    rate = TTS_CHAR_PRICES_USD_PER_MILLION.get(model, TTS_FALLBACK_PRICE_USD_PER_MILLION)
+    return {
+        "model": model,
+        "price_per_million_usd": rate,
+        "daily_cap_usd": daily_cap,
+        "monthly_cap_usd": monthly_cap,
+        "spent_today_usd": spent_today,
+        "spent_this_month_usd": spent_month,
+        "remaining_today_usd": round(max(0.0, daily_cap - spent_today), 6),
+        "remaining_this_month_usd": round(max(0.0, monthly_cap - spent_month), 6),
+        "ledger_path": str(_tts_spend_path()),
+    }
+
+
+def check_tts_budget(estimated_cost_usd: float, chars: int, model: str) -> None:
+    """调用前预算检查：任一上限超了就抛 TtsBudgetExceededError（不发请求）。"""
+    status = tts_cloud_budget_status()
+    if status["spent_today_usd"] + estimated_cost_usd > status["daily_cap_usd"] or (
+        status["spent_this_month_usd"] + estimated_cost_usd > status["monthly_cap_usd"]
+    ):
+        raise TtsBudgetExceededError(
+            estimated_cost_usd=estimated_cost_usd,
+            chars=chars,
+            model=model,
+            daily_spent_usd=status["spent_today_usd"],
+            daily_cap_usd=status["daily_cap_usd"],
+            monthly_spent_usd=status["spent_this_month_usd"],
+            monthly_cap_usd=status["monthly_cap_usd"],
+        )
+
+
+def record_tts_spend(cost_usd: float, now: Optional[datetime] = None) -> None:
+    """成功调用后记账：本次预估成本累进当日/当月（UTC）。失败调用不记账。"""
+    if cost_usd <= 0:
+        return
+    ledger = _load_tts_spend()
+    day_key, month_key = _today_month_keys(now)
+    ledger["days"][day_key] = round(float(ledger["days"].get(day_key) or 0.0) + cost_usd, 6)
+    ledger["months"][month_key] = round(float(ledger["months"].get(month_key) or 0.0) + cost_usd, 6)
+    _save_tts_spend(ledger)
+
+
+class LocalSttProvider:
+    name = "local"
+
+    def transcribe(self, data: bytes, filename: str, language: str = "zh") -> TranscribeResult:
+        return transcribe_audio(data, filename, language)
+
+
+class OpenAiSttProvider:
+    name = "openai"
+
+    def transcribe(self, data: bytes, filename: str, language: str = "zh") -> TranscribeResult:
+        config = _require_cloud_config()
+        response = _cloud_post(
+            "/audio/transcriptions",
+            config,
+            files={"file": (filename or "recording.webm", data)},
+            data={"model": config["stt_model"], "language": language or "zh"},
+        )
+        try:
+            payload = response.json()
+            text = str(payload.get("text") or "")
+        except Exception as exc:  # noqa: BLE001
+            raise RuntimeError("云端语音识别返回了无法解析的结果") from exc
+        if not text.strip():
+            raise RuntimeError("云端语音识别没有返回文字（录音太短或全是静音？）")
+        return TranscribeResult(
+            text=text,
+            language=language or "zh",
+            engine="openai-audio",
+            model=config["stt_model"],
+        )
+
+
+class LocalTtsProvider:
+    name = "local"
+
+    def synthesize(self, text: str, voice: str = "", speed: float = 1.0) -> SynthResult:
+        # 空音色 = 用默认音色（V1 闭环修正：会话状态机等调用方不带音色时，
+        # 此前会把空串直传引擎、被以「没有这个中文声音」拒绝，播报段断链）。
+        # 本机不花钱：estimated_cost_usd 恒为 0.0，只填计费字符数供对账。
+        # 注意：测试会把 synthesize_speech 换成返回任意值的 fake，replace
+        # 只对真正的 SynthResult 做，fake 原样透传（不断言成本字段）。
+        result = synthesize_speech(text, voice or DEFAULT_VOICE, speed)
+        if isinstance(result, SynthResult):
+            from dataclasses import replace
+
+            return replace(result, estimated_cost_usd=0.0, chars=len((text or "").strip()))
+        return result
+
+
+#: OpenAI 语音合成的已知音色；本机 Kokoro 的音色名（如 zm_010）传给云端
+#: 只会被拒，命中不了这张表的一律回落到配置的云端默认音色。
+_CLOUD_TTS_VOICES = {
+    "alloy", "ash", "ballad", "coral", "echo", "fable",
+    "nova", "onyx", "sage", "shimmer", "verse",
+}
+
+
+class OpenAiTtsProvider:
+    name = "openai"
+
+    def synthesize(self, text: str, voice: str = "", speed: float = 1.0) -> SynthResult:
+        config = _require_cloud_config()
+        # 成本上限（调用前）：先算本次预估成本，超日/月上限即显性拒绝，
+        # 不发请求、不花钱；拒绝理由里带上限与已花数，不只说“超了”。
+        chars = len((text or "").strip())
+        estimate = estimate_tts_cost_usd(config["tts_model"], chars)
+        check_tts_budget(estimate["estimated_cost_usd"], chars, estimate["model"])
+        requested = (voice or "").strip()
+        chosen_voice = requested if requested in _CLOUD_TTS_VOICES else config["tts_voice"]
+        response = _cloud_post(
+            "/audio/speech",
+            config,
+            json={
+                "model": config["tts_model"],
+                "input": text,
+                "voice": chosen_voice,
+                "response_format": "wav",
+                "speed": speed,
+            },
+        )
+        if not response.content:
+            raise RuntimeError("云端语音合成返回了空音频")
+        # 成功才记账：本次预估成本累进当日/当月台账（失败调用不记账）。
+        record_tts_spend(estimate["estimated_cost_usd"])
+        return SynthResult(
+            wav_bytes=response.content,
+            sample_rate=24000,
+            voice=chosen_voice,
+            engine="openai-audio",
+            estimated_cost_usd=estimate["estimated_cost_usd"],
+            chars=chars,
+        )
+
+
+def get_stt_provider():
+    if configured_provider("stt") == "openai":
+        return OpenAiSttProvider()
+    return LocalSttProvider()
+
+
+def get_tts_provider():
+    if configured_provider("tts") == "openai":
+        return OpenAiTtsProvider()
+    return LocalTtsProvider()
+
+
+def extract_wake_command(text: str) -> Optional[str]:
+    """识别文字命中唤醒词 → 返回剥掉唤醒词的命令本体；未命中返回 None。
+
+    命中但后面没内容时返回空串（只是喊了声"贾维斯"，等下一句）。
+    """
+    if not contains_wake_word(text):
+        return None
+    compact = (text or "").replace(" ", "").replace("　", "")
+    index = compact.find(WAKE_WORD)
+    command = compact[index + len(WAKE_WORD):] if index >= 0 else ""
+    return command.lstrip("，,。！!？?：:、 ")
+
+
+def voice_pipeline_status() -> Dict[str, Any]:
+    """语音全链路状态（设置页/聊天共用口径）：引擎、当前 provider、唤醒。"""
+    stt = stt_status()
+    tts = tts_status()
+    stt_provider = configured_provider("stt")
+    tts_provider = configured_provider("tts")
+    if stt_provider == "openai":
+        config = _cloud_config()
+        stt = {
+            **stt,
+            "available": bool(config["base_url"] and config["api_key"]),
+            "engine": "openai-audio",
+            "model": config["stt_model"],
+            "note": "云端识别：录音会发到所配置的云端服务。",
+            "install_hint": "" if config["base_url"] and config["api_key"] else _CLOUD_HINT,
+        }
+    if tts_provider == "openai":
+        config = _cloud_config()
+        tts = {
+            **tts,
+            "available": bool(config["base_url"] and config["api_key"]),
+            "engine": "openai-audio",
+            "voice": config["tts_voice"],
+            "note": "云端合成：文字会发到所配置的云端服务。",
+            "install_hint": "" if config["base_url"] and config["api_key"] else _CLOUD_HINT,
+            # 成本上限现状（日/月上限 + 今日/本月已花 + 各剩多少）：状态里
+            # 就报账，不用调一次才知道花了多少。
+            "cost": tts_cloud_budget_status(),
+        }
+    try:
+        from .session import session_status
+
+        session = session_status()
+    except Exception:  # noqa: BLE001 - 会话状态读不到不许拖垮语音状态
+        session = {"state": "unknown"}
+    return {
+        "stt": stt,
+        "tts": tts,
+        "wake": wake_status(),
+        "providers": {"stt": stt_provider, "tts": tts_provider},
+        "session": session,
+        "ready": bool(stt["available"] and tts["available"]),
+    }

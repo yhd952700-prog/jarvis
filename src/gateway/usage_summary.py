@@ -1,0 +1,484 @@
+"""用量汇总 HTTP 接口（``/v1/usage``）。
+
+只做汇总呈现，不写账本、不另建口径：
+
+* 总量 / 按模型分：复用 ``account_usage.usage_summary``（全量）或
+  ``account_usage.usage_events``（``days`` 窗口时，沿用 a3s
+  ``owner_monthly_cost`` 的先例：窗口成本取 events 自带的
+  ``_billing_report`` 合计，不自己重算价格）；
+* 按任务 / 按 Bot 分：对 ``usage_events`` 逐页取回的明细行做分组——
+  行上的 ``cost`` 已由库函数按 ``BillingEngine`` 算好，本模块只做
+  求和与分组，不碰定价、不写 SQL。
+
+账本里没有 ``task_id`` 列，任务只能从行上已有字段派生（见
+``_task_key``）：目标执行行 ``correlation_id`` 带 ``:task:<id>``
+后缀（``ai_management`` 目标快照落账格式，``session_id`` 为
+``goal:<goal_id>``）；聊天行按 ``session_id`` 归组。任务名在账本里
+没有来源，暂与任务 id 同值（见模块末尾「未决」）。
+
+价格表缺失的模型：费用记 ``None`` 并标 ``unknown_price``，绝不按
+0 元充数（与 ``account_usage`` / ops ``unit_cost_view`` 同一口径：
+``cost_complete=false`` 时 ``cost`` 只是已定价部分的合计）。
+
+挂载由收口员做；本模块只提供 ``build_router``。
+"""
+
+from __future__ import annotations
+
+import logging
+from datetime import timedelta
+from typing import Any, Callable, Dict, List, Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+
+from src._time import utc_now
+
+from .account_usage import usage_events, usage_summary
+
+logger = logging.getLogger(__name__)
+
+
+def _no_viewer() -> None:  # pragma: no cover
+    return None
+
+
+def _task_key(event: Dict[str, Any]) -> tuple:
+    """从用量行派生任务键。
+
+    返回 ``(task_id, source)``：``correlation_task``（``correlation_id``
+    含 ``:task:<id>``）、``goal_session``（``session_id`` 为
+    ``goal:<id>`` 且无任务后缀）、``chat_session``（其余按
+    ``session_id`` 归组）、``correlation``（只有 ``correlation_id``
+    时）、``unknown``（两字段都空时）。
+    """
+    correlation = str(event.get("correlation_id") or "")
+    marker = ":task:"
+    if marker in correlation:
+        task_id = correlation.split(marker, 1)[1].split(":", 1)[0].strip()
+        if task_id:
+            return task_id, "correlation_task"
+    session_id = str(event.get("session_id") or "")
+    if session_id.startswith("goal:"):
+        return session_id, "goal_session"
+    if session_id:
+        return session_id, "chat_session"
+    if correlation:
+        return correlation, "correlation"
+    return "unknown", "unknown"
+
+
+def _window_since(days: Optional[int]) -> Optional[str]:
+    if days is None:
+        return None
+    return (utc_now() - timedelta(days=int(days))).isoformat()
+
+
+def _iter_window_events(
+    principal: str,
+    *,
+    include_callers: bool,
+    owners: Optional[List[str]],
+    since: Optional[str],
+) -> List[Dict[str, Any]]:
+    """逐页取回窗口内全部明细行（``usage_events`` 单页上限 200 行）。"""
+    events: List[Dict[str, Any]] = []
+    offset = 0
+    while True:
+        page = usage_events(
+            principal,
+            include_callers=include_callers,
+            owners=owners,
+            since=since,
+            limit=200,
+            offset=offset,
+        )
+        events.extend(page.get("events") or [])
+        if not page.get("has_more"):
+            break
+        offset += len(page.get("events") or [])
+        if not page.get("events"):
+            break
+    return events
+
+
+def _cost_rollup(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """对一组已带库函数成本的明细行做求和（只加总，不重算价格）。"""
+    known = 0.0
+    unknown_models: List[str] = []
+    for row in rows:
+        cost = row.get("cost")
+        if cost is None:
+            model = str(row.get("model") or "")
+            if model and model not in unknown_models:
+                unknown_models.append(model)
+        else:
+            known += float(cost)
+    unknown_models.sort()
+    complete = not unknown_models
+    return {
+        "cost": round(known, 6) if complete else None,
+        "cost_known_part": round(known, 6),
+        "cost_complete": complete,
+        "pricing_status": "priced" if complete else "unknown_price",
+        "unknown_models": unknown_models,
+    }
+
+
+def _group_tasks(events: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    buckets: Dict[str, Dict[str, Any]] = {}
+    for event in events:
+        task_id, source = _task_key(event)
+        bucket = buckets.setdefault(
+            task_id,
+            {
+                "task_id": task_id,
+                "name": task_id,
+                "source": source,
+                "rows": [],
+                "calls": 0,
+                "tokens_in": 0,
+                "tokens_out": 0,
+                "models": {},
+            },
+        )
+        bucket["rows"].append(event)
+        bucket["calls"] += 1
+        bucket["tokens_in"] += int(event.get("tokens_in") or 0)
+        bucket["tokens_out"] += int(event.get("tokens_out") or 0)
+        model = str(event.get("model") or "")
+        bucket["models"][model] = bucket["models"].get(model, 0) + 1
+    items: List[Dict[str, Any]] = []
+    for bucket in buckets.values():
+        rows = bucket.pop("rows")
+        rollup = _cost_rollup(rows)
+        model_counts = bucket.pop("models")
+        # 主模型：调用数最多者；并列时按模型名字典序取首个（排序稳定）。
+        dominant = sorted(model_counts.items(), key=lambda kv: (-kv[1], kv[0]))[0][0]
+        items.append(
+            {
+                "task_id": bucket["task_id"],
+                "name": bucket["name"],
+                "source": bucket["source"],
+                "model": dominant,
+                "models": sorted(model_counts),
+                "calls": bucket["calls"],
+                "tokens_in": bucket["tokens_in"],
+                "tokens_out": bucket["tokens_out"],
+                "total_tokens": bucket["tokens_in"] + bucket["tokens_out"],
+                **rollup,
+            }
+        )
+    # 费用降序（未定价组沉底，按已知部分排），再按调用数、任务 id。
+    items.sort(
+        key=lambda item: (
+            1 if item["cost"] is None else 0,
+            -(item["cost"] if item["cost"] is not None else item["cost_known_part"]),
+            -item["calls"],
+            item["task_id"],
+        )
+    )
+    return items
+
+
+def _group_bots(events: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """按员工/调用者分组，费用口径未知价记 null。
+
+    W3：工作台聊天行 ``session_id=workbench-{bot_id}``——actor 是账号
+    本人，按 actor 分组用量页对不上员工；这类行按会话里的 bot_id
+    归员工（``source=workbench_session``）。其余行沿用 ops
+    ``unit_cost_view`` 维度（``bot_id = actor``）。
+    """
+    buckets: Dict[str, Dict[str, Any]] = {}
+    for event in events:
+        session_id = str(event.get("session_id") or "")
+        if session_id.startswith("workbench-") and len(session_id) > 10:
+            bot_id = session_id[len("workbench-"):]
+            source = "workbench_session"
+        else:
+            bot_id = str(event.get("actor") or "")
+            source = "actor"
+        bucket = buckets.setdefault(
+            bot_id,
+            {"bot_id": bot_id, "source": source, "rows": [], "calls": 0,
+             "tokens_in": 0, "tokens_out": 0, "models": {}},
+        )
+        bucket["rows"].append(event)
+        bucket["calls"] += 1
+        bucket["tokens_in"] += int(event.get("tokens_in") or 0)
+        bucket["tokens_out"] += int(event.get("tokens_out") or 0)
+        model = str(event.get("model") or "")
+        bucket["models"][model] = bucket["models"].get(model, 0) + 1
+    items: List[Dict[str, Any]] = []
+    for bucket in buckets.values():
+        rows = bucket.pop("rows")
+        rollup = _cost_rollup(rows)
+        items.append(
+            {
+                "bot_id": bucket["bot_id"],
+                "source": bucket["source"],
+                "calls": bucket["calls"],
+                "tokens_in": bucket["tokens_in"],
+                "tokens_out": bucket["tokens_out"],
+                "total_tokens": bucket["tokens_in"] + bucket["tokens_out"],
+                "models": sorted(bucket["models"]),
+                **rollup,
+            }
+        )
+    items.sort(key=lambda item: item["bot_id"])
+    return items
+
+
+def _event_bot_id(event: Dict[str, Any]) -> str:
+    """用量行归属员工：workbench 会话行取会话 bot，其余取 actor
+    （与 _group_bots 同口径）。"""
+    session_id = str(event.get("session_id") or "")
+    if session_id.startswith("workbench-") and len(session_id) > 10:
+        return session_id[len("workbench-"):]
+    return str(event.get("actor") or "")
+
+
+def _space_filter(viewer: Any, space_id: Optional[str]):
+    """realfix2-B：校验 Space 并返回员工集合；无 space_id 返回 None。
+    不存在/不属于调用者 -> 404。"""
+    if not space_id:
+        return None
+    from ..company_space import get_company_space_store
+    from .approvals import _owners_for, _principal
+    owners = _owners_for(viewer)
+    if not owners:
+        principal = _principal(viewer)
+        owners = [principal] if principal else None
+    store = get_company_space_store()
+    if owners is not None and not store.get_space(space_id, owners):
+        raise HTTPException(404, detail={"code": "company_or_space_not_found",
+                                          "message": "找不到该 Space"})
+    return {b["bot_id"] for b in store.bots_in_space(space_id)}
+
+
+def _filter_space_events(events, bot_ids):
+    if bot_ids is None:
+        return events
+    return [e for e in events if _event_bot_id(e) in bot_ids]
+
+
+def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIRouter:
+    from .approvals import _is_root, _owners_for, _principal
+
+    dependency = viewer_dependency or _no_viewer
+    router = APIRouter(prefix="/v1/usage", tags=["usage-summary"])
+
+    def _scope(viewer: Any) -> tuple:
+        """返回 ``(principal, include_callers, owners)``，与
+        ``accounts.py`` 的用量端点同一权限规则：根看整棵子树（含调用者
+        身份），成员只看自己发起的调用；取不到视角时不做成员收敛。"""
+        principal = _principal(viewer)
+        if not principal:
+            return "", True, None
+        if _is_root(viewer):
+            return principal, True, _owners_for(viewer)
+        return principal, False, [principal]
+
+    @router.get("/summary")
+    def get_summary(
+        days: Optional[int] = Query(default=None, ge=1, le=365),
+        space_id: Optional[str] = Query(default=None, max_length=128),
+        viewer: Any = Depends(dependency),
+    ) -> Dict[str, Any]:
+        principal, include_callers, owners = _scope(viewer)
+        bot_ids = _space_filter(viewer, space_id)
+        since = _window_since(days)
+        if since is None:
+            base = usage_summary(
+                principal, include_callers=include_callers, owners=owners
+            )
+            calls = int(base.get("calls") or 0)
+            tokens_in = int(base.get("tokens_in") or 0)
+            tokens_out = int(base.get("tokens_out") or 0)
+            cost = base.get("cost")
+            cost_complete = bool(base.get("cost_complete"))
+            unknown_models = list(base.get("unknown_models") or [])
+            cost_message = str(base.get("cost_message") or "")
+            budget_note = str(base.get("budget_note") or "")
+            by_model = list(base.get("by_model") or [])
+        else:
+            # 窗口口径：沿用 a3s owner_monthly_cost 的做法，取
+            # usage_events 自带的窗口合计（_billing_report 全量聚合），
+            # 不自己重算价格；token 总量由按模型分项加总。
+            window = usage_events(
+                principal,
+                include_callers=include_callers,
+                owners=owners,
+                since=since,
+                limit=1,
+                offset=0,
+            )
+            by_model = list(window.get("by_model") or [])
+            calls = int(window.get("total") or 0)
+            tokens_in = sum(int(entry.get("tokens_in") or 0) for entry in by_model)
+            tokens_out = sum(int(entry.get("tokens_out") or 0) for entry in by_model)
+            cost = window.get("cost")
+            cost_complete = bool(window.get("cost_complete"))
+            unknown_models = list(window.get("unknown_models") or [])
+            cost_message = str(window.get("cost_message") or "")
+            budget_note = str(window.get("budget_note") or "")
+        events = _iter_window_events(
+            principal,
+            include_callers=include_callers,
+            owners=owners,
+            since=since,
+        )
+        if bot_ids is not None:
+            # Space 口径：总量/by_model 全部从过滤后明细重算，
+            # 不拿全局合计冒充（费用仍用行上已算好的 cost 求和）。
+            events = _filter_space_events(events, bot_ids)
+            rollup = _cost_rollup(events)
+            calls = len(events)
+            tokens_in = sum(int(e.get("tokens_in") or 0) for e in events)
+            tokens_out = sum(int(e.get("tokens_out") or 0) for e in events)
+            cost = rollup["cost"]
+            cost_complete = rollup["cost_complete"]
+            unknown_models = rollup["unknown_models"]
+            cost_message = "" if cost_complete else "存在未定价模型，费用为已知部分"
+            by_model_map: Dict[str, Dict[str, Any]] = {}
+            for e in events:
+                m = str(e.get("model") or "")
+                entry = by_model_map.setdefault(m, {
+                    "model": m, "calls": 0, "tokens_in": 0, "tokens_out": 0,
+                    "rows": []})
+                entry["calls"] += 1
+                entry["tokens_in"] += int(e.get("tokens_in") or 0)
+                entry["tokens_out"] += int(e.get("tokens_out") or 0)
+                entry["rows"].append(e)
+            by_model = []
+            for entry in by_model_map.values():
+                rows = entry.pop("rows")
+                by_model.append({**entry, **_cost_rollup(rows)})
+            by_model.sort(key=lambda x: x["model"])
+        # W3：by_model 原形状只有 token/费用、没有调用次数，用量页
+        # 「按模型 N 次」无从显示——从同一批 events 补 calls，不另算价。
+        calls_by_model: Dict[str, int] = {}
+        for event in events:
+            model = str(event.get("model") or "")
+            calls_by_model[model] = calls_by_model.get(model, 0) + 1
+        by_model = [
+            {**entry, "calls": calls_by_model.get(str(entry.get("model") or ""), 0)}
+            for entry in by_model
+        ]
+        return {
+            "principal": principal,
+            "scope": "space" if bot_ids is not None else ("subtree" if include_callers else "self"),
+            "space_id": space_id,
+            "days": days,
+            "since": since,
+            "calls": calls,
+            "tokens_in": tokens_in,
+            "tokens_out": tokens_out,
+            "total_tokens": tokens_in + tokens_out,
+            "cost": cost,
+            "cost_complete": cost_complete,
+            "unknown_models": unknown_models,
+            "cost_message": cost_message,
+            "budget_note": budget_note,
+            "by_model": by_model,
+            "by_task": _group_tasks(events),
+            "by_bot": _group_bots(events),
+        }
+
+    @router.get("/by-task")
+    def list_by_task(
+        days: Optional[int] = Query(default=None, ge=1, le=365),
+        limit: int = Query(default=50, ge=1, le=200),
+        offset: int = Query(default=0, ge=0),
+        space_id: Optional[str] = Query(default=None, max_length=128),
+        viewer: Any = Depends(dependency),
+    ) -> Dict[str, Any]:
+        principal, include_callers, owners = _scope(viewer)
+        bot_ids = _space_filter(viewer, space_id)
+        since = _window_since(days)
+        events = _filter_space_events(_iter_window_events(
+            principal,
+            include_callers=include_callers,
+            owners=owners,
+            since=since,
+        ), bot_ids)
+        tasks = _group_tasks(events)
+        page = tasks[offset : offset + limit]
+        return {
+            "principal": principal,
+            "scope": "subtree" if include_callers else "self",
+            "days": days,
+            "since": since,
+            "total": len(tasks),
+            "limit": limit,
+            "offset": offset,
+            "count": len(page),
+            "has_more": offset + len(page) < len(tasks),
+            "tasks": page,
+        }
+
+    @router.get("/report")
+    def get_report(days: int = Query(default=30, ge=1, le=365),
+                   viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        """E6 537/541-550: daily series, forecast, compare, billing,
+        allocation, saving tips - all from real usage events."""
+        principal, include_callers, owners = _scope(viewer)
+        since = _window_since(days)
+        events = _iter_window_events(principal, include_callers=include_callers, owners=owners, since=since)
+        prev_since = _window_since(days * 2)
+        prev_all = _iter_window_events(principal, include_callers=include_callers, owners=owners, since=prev_since)
+        prev = [e for e in prev_all if str(e.get("created_at") or "") < str(since or "")]
+        def agg(rows):
+            r = _cost_rollup(rows)
+            return {"calls": len(rows),
+                    "total_tokens": sum(int(e.get("tokens_in") or 0) + int(e.get("tokens_out") or 0) for e in rows),
+                    **r}
+        daily_map: Dict[str, list] = {}
+        monthly_map: Dict[str, list] = {}
+        for e in events:
+            day = str(e.get("created_at") or "")[:10]
+            if day:
+                daily_map.setdefault(day, []).append(e)
+                monthly_map.setdefault(day[:7], []).append(e)
+        daily = [{"date": d, **agg(rows)} for d, rows in sorted(daily_map.items())]
+        monthly = [{"month": m, **agg(rows)} for m, rows in sorted(monthly_map.items())]
+        cur, old = agg(events), agg(prev)
+        active_days = max(1, len(daily))
+        daily_avg_cost = (cur["cost_known_part"] / active_days) if cur["cost_known_part"] else 0.0
+        forecast_30d = round(daily_avg_cost * 30, 6)
+        by_bot, by_model_rows = _group_bots(events), {}
+        for e in events:
+            by_model_rows.setdefault(str(e.get("model") or ""), []).append(e)
+        total_known = cur["cost_known_part"] or 0.0
+        def share(rows):
+            return round((_cost_rollup(rows)["cost_known_part"] / total_known * 100), 1) if total_known else None
+        allocation = {
+            "by_bot": [{"bot_id": b["bot_id"], "cost_known_part": b["cost_known_part"],
+                        "share_pct": round(b["cost_known_part"] / total_known * 100, 1) if total_known else None} for b in by_bot],
+            "by_model": [{"model": m, "cost_known_part": _cost_rollup(r)["cost_known_part"], "share_pct": share(r)}
+                         for m, r in sorted(by_model_rows.items())],
+        }
+        tips = []
+        if cur["unknown_models"]:
+            tips.append("未定价模型费用记未知价：" + "、".join(cur["unknown_models"]) + "，先定价才能控成本。")
+        if allocation["by_model"]:
+            top = max(allocation["by_model"], key=lambda x: x["cost_known_part"])
+            if top["share_pct"] and top["share_pct"] >= 50:
+                tips.append(f"模型 {top['model']} 占已知费用 {top['share_pct']}%，可评估换更便宜模型。")
+        if not events:
+            tips.append("窗口内暂无用量，先用起来再谈省钱。")
+        return {"days": days, "current": cur, "previous": old,
+                "compare": {"calls_delta": cur["calls"] - old["calls"],
+                            "tokens_delta": cur["total_tokens"] - old["total_tokens"],
+                            "cost_known_delta": round(cur["cost_known_part"] - old["cost_known_part"], 6)},
+                "daily": daily, "monthly_billing": monthly,
+                "forecast": {"daily_avg_cost_known": round(daily_avg_cost, 6), "next_30d_cost_known": forecast_30d,
+                             "basis": f"窗口内 {active_days} 个有量日的日均已知费用外推"},
+                "allocation": allocation, "saving_tips": tips,
+                "free_quota": None, "free_quota_note": "未配置免费额度，不编数字；上限见成本上限设置。",
+                "recharge": None, "recharge_note": "未接入支付/充值通道；模型密钥与账单在各渠道后台处理。",
+                "invoice_note": "发票数据即 monthly_billing（按月汇总）；正式发票需渠道后台开具，未接入。"}
+
+    return router
+
+
+__all__ = ["build_router"]

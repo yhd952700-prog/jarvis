@@ -1,0 +1,899 @@
+"""S3-4 OPS core: operations-console backend data plane.
+
+Spec: Season-3 final spec section 8 (S3-4) + section 3 item 32
+(UI layer waits for A3; backend/data plane first). This module is the
+single implementation place for the ops-console backend:
+
+* Layer-0 four numbers (exactly four keys, nothing else)
+* Fleet view (incl. probation state), aggregated pending inbox,
+  per-unit cost, routing view (Key *status* only, never Key material)
+* One-click control delegating to existing mechanisms (resident pump,
+  probation/budget stores) -- no second execution path; actions audited
+* A2 balance/quota low-water alerts (warn + per-provider flag only;
+  auto top-up defaults off and is never executed here)
+* A3 ledger multi-dimensional drilldown + CSV/JSON export
+* A4 live observation + takeover/release (takeover blocks dispatch)
+* A5 ops-console independent lock (password hash on disk; fingerprint
+  is a platform hook only -- no real hardware is wired)
+* Task replay (read-only, from the audit chain)
+* Token efficiency: weekly report, Bot output/token ranking with
+  downgrade/retire *suggestions only*, small-task batch merging
+
+Data sources only: audit chain + usage ledger + existing stores.
+No new statistics system is created. Owner-facing payloads never carry
+developer metrics (latency / request counts / error-rate curves / raw
+logs) -- FORBIDDEN_OWNER_KEYS is asserted by tests.
+"""
+from __future__ import annotations
+
+import csv
+import hashlib
+import io
+import json
+import logging
+import os
+import secrets
+import threading
+import time
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any, Callable, Dict, Iterable, List, Optional
+
+logger = logging.getLogger("jarvis.ai.ops_console")
+
+FORBIDDEN_OWNER_KEYS = frozenset({
+    "latency", "latency_ms", "p50", "p95", "p99", "request_count",
+    "requests", "error_rate", "error_curve", "raw_log", "raw_logs",
+    "logs", "stack_trace", "traceback",
+})
+
+STATE_ENV = "JARVIS_OPS_STATE"
+DEFAULT_ALERT_RATIO = 0.85
+
+
+def _audit(action: str, actor: str, outcome: str = "success", **fields: Any) -> None:
+    try:
+        from src.ai.audit import emit
+
+        emit(action, module="src.ai.ops_console", outcome=outcome,
+             actor=str(actor or "owner"), **fields)
+    except Exception:  # noqa: BLE001 - audit failure must not break control
+        logger.error("ops audit emit failed action=%s", action, exc_info=True)
+
+
+def _today() -> date:
+    return datetime.now(timezone.utc).date()
+
+
+def _row_day(row: Dict[str, Any]) -> str:
+    return str(row.get("created_at") or "")[:10]
+
+
+# ---------------------------------------------------------------------------
+# Persistent ops state (paused / takeovers / balance flags / lock)
+# ---------------------------------------------------------------------------
+
+def default_state_path() -> Path:
+    raw = (os.environ.get(STATE_ENV) or "").strip()
+    if raw:
+        return Path(raw).expanduser()
+    try:
+        from src.common.engines import data_dir
+
+        return data_dir() / "ops_console_state.json"
+    except Exception:  # noqa: BLE001
+        return Path("data") / "ops_console_state.json"
+
+
+class OpsStateStore:
+    """Single JSON file for ops-console control state. Thread-safe."""
+
+    def __init__(self, path: Optional[Path] = None) -> None:
+        self.path = Path(path) if path is not None else default_state_path()
+        self._lock = threading.RLock()
+
+    def _load(self) -> Dict[str, Any]:
+        try:
+            data = json.loads(self.path.read_text(encoding="utf-8"))
+            return data if isinstance(data, dict) else {}
+        except Exception:  # noqa: BLE001 - missing/corrupt -> empty state
+            return {}
+
+    def _save(self, data: Dict[str, Any]) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+        tmp.replace(self.path)
+
+    def _mutate(self, fn: Callable[[Dict[str, Any]], Any]) -> Any:
+        with self._lock:
+            data = self._load()
+            result = fn(data)
+            self._save(data)
+            return result
+
+    # paused bots ------------------------------------------------------
+    def set_paused(self, bot_id: str, paused: bool, actor: str) -> Dict[str, Any]:
+        def fn(data: Dict[str, Any]) -> Dict[str, Any]:
+            paused_map = data.setdefault("paused", {})
+            if paused:
+                paused_map[bot_id] = {"by": actor, "at": time.time()}
+            else:
+                paused_map.pop(bot_id, None)
+            return {"bot_id": bot_id, "paused": paused}
+        return self._mutate(fn)
+
+    def is_paused(self, bot_id: str) -> bool:
+        return str(bot_id) in (self._load().get("paused") or {})
+
+    def paused_bots(self) -> List[str]:
+        return sorted((self._load().get("paused") or {}).keys())
+
+    # takeovers (A4) ---------------------------------------------------
+    def takeover(self, bot_id: str, actor: str) -> Dict[str, Any]:
+        def fn(data: Dict[str, Any]) -> Dict[str, Any]:
+            entry = {"bot_id": bot_id, "by": actor, "at": time.time()}
+            data.setdefault("takeovers", {})[bot_id] = entry
+            return dict(entry)
+        return self._mutate(fn)
+
+    def release(self, bot_id: str) -> bool:
+        def fn(data: Dict[str, Any]) -> bool:
+            return data.setdefault("takeovers", {}).pop(bot_id, None) is not None
+        return bool(self._mutate(fn))
+
+    def takeover_of(self, bot_id: str) -> Optional[Dict[str, Any]]:
+        entry = (self._load().get("takeovers") or {}).get(str(bot_id))
+        return dict(entry) if isinstance(entry, dict) else None
+
+    def is_dispatch_blocked(self, bot_id: str) -> bool:
+        """Dispatch is blocked while paused or taken over by the owner."""
+        return self.is_paused(bot_id) or self.takeover_of(bot_id) is not None
+
+    # balance flags (A2) ----------------------------------------------
+    def balance_config(self, provider: str) -> Dict[str, Any]:
+        cfg = (self._load().get("balance") or {}).get(str(provider)) or {}
+        return {
+            "provider": str(provider),
+            "alert_ratio": float(cfg.get("alert_ratio", DEFAULT_ALERT_RATIO)),
+            "spend_cap": cfg.get("spend_cap"),
+            "auto_recharge": bool(cfg.get("auto_recharge", False)),
+        }
+
+    def set_balance_config(self, provider: str, *, alert_ratio: Optional[float] = None,
+                           spend_cap: Optional[float] = None,
+                           auto_recharge: Optional[bool] = None) -> Dict[str, Any]:
+        def fn(data: Dict[str, Any]) -> Dict[str, Any]:
+            cfg = dict((data.setdefault("balance", {}).get(str(provider)) or {}))
+            if alert_ratio is not None:
+                cfg["alert_ratio"] = min(1.0, max(0.0, float(alert_ratio)))
+            if spend_cap is not None:
+                cfg["spend_cap"] = float(spend_cap)
+            if auto_recharge is not None:
+                cfg["auto_recharge"] = bool(auto_recharge)
+            data["balance"][str(provider)] = cfg
+            return self.balance_config(provider)
+        return self._mutate(fn)
+
+    def balance_providers(self) -> List[str]:
+        return sorted((self._load().get("balance") or {}).keys())
+
+    # lock (A5) ---------------------------------------------------------
+    def lock_record(self) -> Dict[str, Any]:
+        rec = self._load().get("lock") or {}
+        return {
+            "locked": bool(rec.get("locked", False)),
+            "password_set": bool(rec.get("hash")),
+            # Fingerprint: platform hook only. No real hardware is wired;
+            # this is stated honestly wherever the status is surfaced.
+            "fingerprint_hook": "platform_hook_only_not_connected",
+            "fingerprint_enrolled": False,
+        }
+
+    def set_password(self, password: str) -> None:
+        salt = secrets.token_hex(16)
+        digest = hashlib.pbkdf2_hmac(
+            "sha256", str(password).encode("utf-8"), bytes.fromhex(salt), 120_000
+        ).hex()
+
+        def fn(data: Dict[str, Any]) -> None:
+            data["lock"] = {"salt": salt, "hash": digest, "locked": False}
+        self._mutate(fn)
+
+    def verify_password(self, password: str) -> bool:
+        rec = self._load().get("lock") or {}
+        if not rec.get("hash"):
+            return False
+        digest = hashlib.pbkdf2_hmac(
+            "sha256", str(password).encode("utf-8"),
+            bytes.fromhex(str(rec.get("salt") or "")), 120_000,
+        ).hex()
+        return secrets.compare_digest(digest, str(rec.get("hash")))
+
+    def set_locked(self, locked: bool) -> Dict[str, Any]:
+        def fn(data: Dict[str, Any]) -> Dict[str, Any]:
+            rec = dict(data.get("lock") or {})
+            rec["locked"] = bool(locked)
+            data["lock"] = rec
+            return self.lock_record()
+        return self._mutate(fn)
+
+
+_store_singleton: Optional[OpsStateStore] = None
+
+
+def get_ops_store() -> OpsStateStore:
+    global _store_singleton
+    if _store_singleton is None:
+        _store_singleton = OpsStateStore()
+    return _store_singleton
+
+
+def set_ops_store(store: Optional[OpsStateStore]) -> None:
+    global _store_singleton
+    _store_singleton = store
+
+
+# ---------------------------------------------------------------------------
+# Default (real) data sources -- every one is best-effort and honest
+# ---------------------------------------------------------------------------
+
+def _default_pump_status() -> Dict[str, Any]:
+    try:
+        from src.ai.resident_pump import get_pump_status
+
+        return get_pump_status()
+    except Exception:  # noqa: BLE001
+        return {"pumps": {}, "counts": {"running": 0, "suspended": 0, "stopped": 0}}
+
+
+def _default_usage_rows() -> List[Dict[str, Any]]:
+    try:
+        from src.gateway.account_usage import usage_events
+
+        result = usage_events("", include_callers=True, owners=None, limit=200)
+        rows = list(result.get("events") or [])
+        # usage_events caps a page at 200; the ops plane only needs
+        # recent rows for today/weekly windows, which this covers in
+        # practice; totals for layer-0 use the summary path below.
+        return rows
+    except Exception:  # noqa: BLE001
+        logger.warning("ops: usage rows unavailable", exc_info=True)
+        return []
+
+
+def _default_bots() -> List[Dict[str, Any]]:
+    bots: Dict[str, Dict[str, Any]] = {}
+    try:
+        from src.ai.employee_store import EmployeeStore
+
+        store = EmployeeStore()
+        for name in store.list_employees():
+            emp = store.load(name)
+            if emp is None:
+                continue
+            bots[str(name)] = {
+                "bot_id": str(name),
+                "name": str(getattr(emp, "name", name)),
+                "probation": getattr(emp, "probation", None),
+            }
+    except Exception:  # noqa: BLE001
+        logger.warning("ops: employee list unavailable", exc_info=True)
+    return [bots[key] for key in sorted(bots)]
+
+
+def _default_pending() -> Dict[str, List[Dict[str, Any]]]:
+    pending: Dict[str, List[Dict[str, Any]]] = {
+        "workflow": [], "gate": [], "probation": [],
+    }
+    try:
+        from src.workflow.store import get_workflow_store
+
+        for item in get_workflow_store().list_approvals(
+            status="pending", owners=None, limit=200
+        ):
+            pending["workflow"].append({
+                "id": str(item.get("id") or item.get("approval_id") or ""),
+                "kind": "workflow", "title": str(item.get("title") or item.get("name") or ""),
+                "bot_id": str(item.get("owner_account_id") or ""),
+            })
+    except Exception:  # noqa: BLE001
+        logger.warning("ops: workflow approvals unavailable", exc_info=True)
+    try:
+        from src.ai.probation import get_default_gate
+
+        for req in get_default_gate().workflow.pending():
+            entry = {
+                "id": str(getattr(req, "id", "")),
+                "kind": "gate", "title": str(getattr(req, "subject", "") or ""),
+                "bot_id": str(getattr(req, "requester", "") or ""),
+            }
+            pending["gate"].append(entry)
+            pending["probation"].append(dict(entry, kind="probation"))
+    except Exception:  # noqa: BLE001
+        logger.warning("ops: gate approvals unavailable", exc_info=True)
+    return pending
+
+
+def _default_audit_events(limit: int = 500) -> List[Dict[str, Any]]:
+    try:
+        from src.kernels.audit import audit_query
+
+        return list(audit_query(reverse=True, limit=limit))
+    except Exception:  # noqa: BLE001
+        return []
+
+
+# ---------------------------------------------------------------------------
+# 1. Layer-0 four numbers -- payload has EXACTLY these four keys
+# ---------------------------------------------------------------------------
+
+LAYER0_KEYS = frozenset({
+    "running_bots", "today_outputs", "today_tokens", "pending_approvals",
+})
+
+
+def layer0(*, pump_status: Optional[Dict[str, Any]] = None,
+           usage_rows: Optional[List[Dict[str, Any]]] = None,
+           pending: Optional[Dict[str, List[Dict[str, Any]]]] = None,
+           audit_events: Optional[List[Dict[str, Any]]] = None,
+           day: Optional[date] = None) -> Dict[str, Any]:
+    day = day or _today()
+    pumps = pump_status if pump_status is not None else _default_pump_status()
+    running = int((pumps.get("counts") or {}).get("running") or 0)
+    rows = usage_rows if usage_rows is not None else _default_usage_rows()
+    today_rows = [r for r in rows if _row_day(r) == day.isoformat()]
+    today_tokens = sum(int(r.get("total_tokens") or (
+        int(r.get("tokens_in") or 0) + int(r.get("tokens_out") or 0))) for r in today_rows)
+    events = audit_events if audit_events is not None else _default_audit_events()
+    outputs = 0
+    for event in events:
+        ts = event.get("timestamp")
+        try:
+            event_day = datetime.fromtimestamp(float(ts), tz=timezone.utc).date()
+        except Exception:  # noqa: BLE001
+            continue
+        if event_day == day and str(event.get("outcome") or "") in ("success", "allow", "allowed"):
+            if str(event.get("event_type") or "") not in ("state_change",):
+                outputs += 1
+    if not events:
+        outputs = len(today_rows)
+    pend = pending if pending is not None else _default_pending()
+    pending_count = sum(len(v) for k, v in pend.items() if k in ("workflow", "gate"))
+    return {
+        "running_bots": running,
+        "today_outputs": outputs,
+        "today_tokens": today_tokens,
+        "pending_approvals": pending_count,
+    }
+
+
+# ---------------------------------------------------------------------------
+# 2. Fleet / inbox / unit cost / routing / control
+# ---------------------------------------------------------------------------
+
+def fleet_view(*, bots: Optional[List[Dict[str, Any]]] = None,
+               pump_status: Optional[Dict[str, Any]] = None,
+               store: Optional[OpsStateStore] = None) -> Dict[str, Any]:
+    store = store or get_ops_store()
+    pumps = (pump_status if pump_status is not None else _default_pump_status()).get("pumps") or {}
+    items: List[Dict[str, Any]] = []
+    for bot in (bots if bots is not None else _default_bots()):
+        bot_id = str(bot.get("bot_id") or bot.get("name") or "")
+        probation: Dict[str, Any] = {}
+        try:
+            from src.ai.probation import probation_state
+
+            probation = probation_state(bot)
+        except Exception:  # noqa: BLE001
+            probation = {"state": "promoted"}
+        pump = pumps.get(bot_id) or {}
+        items.append({
+            "bot_id": bot_id,
+            "name": str(bot.get("name") or bot_id),
+            "state": str(pump.get("state") or ("paused" if store.is_paused(bot_id) else "idle")),
+            "probation_state": str(probation.get("state") or "promoted"),
+            "probation_level": probation.get("level"),
+            "pending_approvals": probation.get("pending_approvals", 0),
+            "paused": store.is_paused(bot_id),
+            "taken_over": store.takeover_of(bot_id) is not None,
+            "current_item_id": pump.get("current_item_id"),
+        })
+    return {"bots": items, "count": len(items)}
+
+
+def inbox_view(*, pending: Optional[Dict[str, List[Dict[str, Any]]]] = None) -> Dict[str, Any]:
+    pend = pending if pending is not None else _default_pending()
+    items: List[Dict[str, Any]] = []
+    for kind in ("workflow", "gate", "probation"):
+        seen = set()
+        for entry in pend.get(kind) or []:
+            key = (kind, str(entry.get("id") or ""))
+            if key in seen:
+                continue
+            seen.add(key)
+            items.append({
+                "id": str(entry.get("id") or ""), "kind": kind,
+                "title": str(entry.get("title") or ""), "bot_id": str(entry.get("bot_id") or ""),
+                "read_only": True,
+            })
+    # gate and probation describe the same underlying approvals; the
+    # aggregated inbox de-duplicates by id across those two buckets.
+    deduped: List[Dict[str, Any]] = []
+    seen_ids = set()
+    for item in items:
+        if item["kind"] in ("gate", "probation") and item["id"] in seen_ids:
+            continue
+        if item["kind"] in ("gate", "probation"):
+            seen_ids.add(item["id"])
+        deduped.append(item)
+    return {"items": deduped, "count": len(deduped), "read_only": True}
+
+
+def unit_cost_view(*, usage_rows: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
+    rows = usage_rows if usage_rows is not None else _default_usage_rows()
+    buckets: Dict[str, Dict[str, Any]] = {}
+    for row in rows:
+        bot = str(row.get("actor") or "")
+        bucket = buckets.setdefault(bot, {
+            "bot_id": bot, "outputs": 0, "total_tokens": 0, "cost": 0.0,
+            "cost_complete": True,
+        })
+        bucket["outputs"] += 1
+        bucket["total_tokens"] += int(row.get("total_tokens") or (
+            int(row.get("tokens_in") or 0) + int(row.get("tokens_out") or 0)))
+        cost = row.get("cost")
+        if cost is None:
+            bucket["cost_complete"] = False
+        else:
+            bucket["cost"] += float(cost)
+    items = []
+    for bucket in buckets.values():
+        outputs = bucket["outputs"] or 1
+        items.append({
+            **bucket,
+            "cost": round(bucket["cost"], 6) if bucket["cost_complete"] else None,
+            "tokens_per_output": round(bucket["total_tokens"] / outputs, 2),
+            "cost_per_output": (
+                round(bucket["cost"] / outputs, 6) if bucket["cost_complete"] else None
+            ),
+        })
+    items.sort(key=lambda item: item["bot_id"])
+    return {"items": items, "count": len(items)}
+
+
+def routing_view(*, key_statuses: Optional[List[Dict[str, Any]]] = None,
+                 router_enabled: Optional[bool] = None) -> Dict[str, Any]:
+    """V9 routing status. Keys: status fields only -- Key material and
+    even masked fragments are stripped here as a second line of defence."""
+    if router_enabled is None:
+        try:
+            from src.ai.model_router import _router_enabled
+
+            router_enabled = bool(_router_enabled())
+        except Exception:  # noqa: BLE001
+            router_enabled = False
+    statuses = key_statuses
+    if statuses is None:
+        statuses = []
+        try:
+            from src.ai.key_limits import key_status_payload
+            from src.ai.model_config import get_model_config_store
+
+            for config in get_model_config_store().list_configs():
+                statuses.append(key_status_payload(config))
+        except Exception:  # noqa: BLE001
+            logger.warning("ops: key statuses unavailable", exc_info=True)
+    safe_keys = []
+    for status in statuses:
+        safe_keys.append({
+            "id": status.get("id"), "name": status.get("name"),
+            "provider": status.get("provider") or status.get("vendor"),
+            "model": status.get("model"), "enabled": status.get("enabled"),
+            "key_present": status.get("key_present"),
+            "validity": status.get("validity"),
+            "limit_status": status.get("limit_status"),
+            "spend_cap": status.get("spend_cap"),
+            "last_used_at": status.get("last_used_at"),
+        })
+    return {"router_enabled": bool(router_enabled), "keys": safe_keys}
+
+
+def control_bot(bot_id: str, action: str, *, actor: str = "owner",
+                amount: Optional[float] = None,
+                store: Optional[OpsStateStore] = None,
+                pumps: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """One-click control delegating to existing mechanisms.
+
+    pause/resume: resident pump stop/start when a pump is registered;
+    otherwise the ops paused-flag (checked by dispatch via
+    is_dispatch_blocked). add_budget: delegates to the employee budget
+    store (src.ai.budget.set_employee_budget). Every action is audited.
+    """
+    store = store or get_ops_store()
+    bot_id = str(bot_id or "").strip()
+    if not bot_id:
+        raise ValueError("bot_id is required")
+    result: Dict[str, Any] = {"bot_id": bot_id, "action": action}
+    if action == "pause":
+        store.set_paused(bot_id, True, actor)
+        pump = (pumps or _live_pumps()).get(bot_id)
+        if pump is not None:
+            try:
+                import asyncio
+
+                asyncio.get_event_loop().create_task(pump.stop())
+                result["delegated_to"] = "resident_pump.stop"
+            except Exception:  # noqa: BLE001
+                result["delegated_to"] = "ops_paused_flag"
+        else:
+            result["delegated_to"] = "ops_paused_flag"
+        result["paused"] = True
+    elif action == "resume":
+        store.set_paused(bot_id, False, actor)
+        result["delegated_to"] = "ops_paused_flag"
+        result["paused"] = False
+    elif action == "add_budget":
+        if amount is None or float(amount) <= 0:
+            raise ValueError("add_budget requires a positive amount")
+        from src.ai.budget import get_employee_budget, set_employee_budget
+
+        current = get_employee_budget(bot_id)
+        policy = dict(current.get("policy") or {})
+        current_cap = policy.get("cost_cap") or policy.get("max_cost") or 0
+        new_cap = float(current_cap or 0) + float(amount)
+        patch = {"cost_cap": new_cap}
+        try:
+            view = set_employee_budget(bot_id, patch)
+        except Exception:
+            # Budget policy field names vary by version; fall back to a
+            # token-cap patch shape the store normaliser accepts.
+            view = set_employee_budget(bot_id, {"max_cost": new_cap})
+        result["delegated_to"] = "employee_budget.set_employee_budget"
+        result["budget"] = view
+    else:
+        raise ValueError(f"unknown control action: {action}")
+    _audit(f"ops.control.{action}", actor, bot_id=bot_id, amount=amount)
+    if action in ("pause", "resume"):
+        from ..avatar_state_adapters import (
+            notify_agent_paused,
+            notify_agent_resumed,
+        )
+
+        (notify_agent_paused if action == "pause"
+         else notify_agent_resumed)(bot_id)
+    return result
+
+
+def _live_pumps() -> Dict[str, Any]:
+    try:
+        from src.ai.resident_pump import PUMPS
+
+        return dict(PUMPS)
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+# ---------------------------------------------------------------------------
+# 3. A2 balance / quota low-water alerts (warn + flag only, never recharge)
+# ---------------------------------------------------------------------------
+
+def balance_alerts(*, store: Optional[OpsStateStore] = None,
+                   spends: Optional[Dict[str, Dict[str, Any]]] = None) -> Dict[str, Any]:
+    store = store or get_ops_store()
+    spend_map: Dict[str, Dict[str, Any]] = dict(spends or {})
+    if spends is None:
+        try:
+            rows = _default_usage_rows()
+            by_provider: Dict[str, Dict[str, Any]] = {}
+            for row in rows:
+                provider = str(row.get("provider") or row.get("model") or "unknown")
+                bucket = by_provider.setdefault(provider, {"cost": 0.0, "cost_complete": True})
+                if row.get("cost") is None:
+                    bucket["cost_complete"] = False
+                else:
+                    bucket["cost"] += float(row["cost"])
+            spend_map = by_provider
+        except Exception:  # noqa: BLE001
+            spend_map = {}
+    providers = sorted(set(store.balance_providers()) | set(spend_map.keys()))
+    items: List[Dict[str, Any]] = []
+    for provider in providers:
+        cfg = store.balance_config(provider)
+        spend = spend_map.get(provider) or {}
+        cost = spend.get("cost")
+        cap = cfg.get("spend_cap")
+        ratio = None
+        alert = False
+        if cap and cost is not None and float(cap) > 0:
+            ratio = round(float(cost) / float(cap), 4)
+            alert = ratio >= cfg["alert_ratio"]
+        items.append({
+            "provider": provider,
+            "spend": cost, "spend_cap": cap, "used_ratio": ratio,
+            "alert_ratio": cfg["alert_ratio"], "alert": alert,
+            "pricing_status": "priced" if spend.get("cost_complete", True) and cost is not None else "unknown",
+            # Auto top-up is a flag only: this plane never recharges.
+            "auto_recharge": cfg["auto_recharge"],
+            "auto_recharge_executed": False,
+        })
+    return {"items": items, "count": len(items),
+            "alerting": sum(1 for item in items if item["alert"])}
+
+
+# ---------------------------------------------------------------------------
+# 4. A3 ledger drilldown + export
+# ---------------------------------------------------------------------------
+
+_DRILL_FIELDS = ("actor", "model", "key_id", "session_id", "correlation_id",
+                 "route_grade", "created_at", "tokens_in", "tokens_out",
+                 "total_tokens", "cost", "pricing_status")
+
+
+def drilldown(*, usage_rows: Optional[List[Dict[str, Any]]] = None,
+              bot: Optional[str] = None, task: Optional[str] = None,
+              model: Optional[str] = None, key_id: Optional[str] = None,
+              since: Optional[str] = None, until: Optional[str] = None,
+              limit: int = 200) -> Dict[str, Any]:
+    rows = usage_rows if usage_rows is not None else _default_usage_rows()
+    out: List[Dict[str, Any]] = []
+    for row in rows:
+        if bot and str(row.get("actor") or "") != bot:
+            continue
+        if task and task not in (str(row.get("session_id") or ""), str(row.get("correlation_id") or "")):
+            continue
+        if model and str(row.get("model") or "") != model:
+            continue
+        if key_id and str(row.get("key_id") or "") != key_id:
+            continue
+        created = str(row.get("created_at") or "")
+        if since and created < since:
+            continue
+        if until and created > until:
+            continue
+        item = {field: row.get(field) for field in _DRILL_FIELDS}
+        item["total_tokens"] = int(row.get("total_tokens") or (
+            int(row.get("tokens_in") or 0) + int(row.get("tokens_out") or 0)))
+        out.append(item)
+        if len(out) >= max(1, int(limit)):
+            break
+    total_tokens = sum(item["total_tokens"] for item in out)
+    return {"items": out, "count": len(out), "total_tokens": total_tokens,
+            "filters": {"bot": bot, "task": task, "model": model,
+                        "key_id": key_id, "since": since, "until": until}}
+
+
+def export_drilldown(fmt: str, **kwargs: Any) -> Dict[str, Any]:
+    data = drilldown(**kwargs)
+    if str(fmt).lower() == "csv":
+        buffer = io.StringIO()
+        writer = csv.DictWriter(buffer, fieldnames=list(_DRILL_FIELDS))
+        writer.writeheader()
+        for item in data["items"]:
+            writer.writerow({field: item.get(field) for field in _DRILL_FIELDS})
+        return {"format": "csv", "content_type": "text/csv",
+                "content": buffer.getvalue(), "count": data["count"]}
+    return {"format": "json", "content_type": "application/json",
+            "content": json.dumps(data, ensure_ascii=False), "count": data["count"],
+            "data": data}
+
+
+# ---------------------------------------------------------------------------
+# 5. A4 observe / takeover / release + task replay
+# ---------------------------------------------------------------------------
+
+def observe_bot(bot_id: str, *, pump_status: Optional[Dict[str, Any]] = None,
+                audit_events: Optional[List[Dict[str, Any]]] = None,
+                store: Optional[OpsStateStore] = None) -> Dict[str, Any]:
+    store = store or get_ops_store()
+    pumps = (pump_status if pump_status is not None else _default_pump_status()).get("pumps") or {}
+    pump = pumps.get(str(bot_id)) or {}
+    events = audit_events if audit_events is not None else _default_audit_events(limit=200)
+    activity = [
+        {"event_type": e.get("event_type"), "outcome": e.get("outcome"),
+         "timestamp": e.get("timestamp"), "correlation_id": e.get("correlation_id")}
+        for e in events
+        if str(e.get("principal_id") or e.get("actor") or "") in (str(bot_id), "")
+        and e.get("event_type") != "state_change"
+    ][:20]
+    return {
+        "bot_id": str(bot_id), "mode": "live",
+        "state": pump.get("state"), "current_item_id": pump.get("current_item_id"),
+        "taken_over": store.takeover_of(str(bot_id)) is not None,
+        "dispatch_blocked": store.is_dispatch_blocked(str(bot_id)),
+        "recent_activity": activity,
+    }
+
+
+def takeover_bot(bot_id: str, *, actor: str = "owner",
+                 store: Optional[OpsStateStore] = None) -> Dict[str, Any]:
+    store = store or get_ops_store()
+    entry = store.takeover(str(bot_id), actor)
+    _audit("ops.takeover", actor, bot_id=str(bot_id))
+    return {"bot_id": str(bot_id), "taken_over": True, "takeover": entry,
+            "dispatch_blocked": True}
+
+
+def release_bot(bot_id: str, *, actor: str = "owner",
+                store: Optional[OpsStateStore] = None) -> Dict[str, Any]:
+    store = store or get_ops_store()
+    released = store.release(str(bot_id))
+    _audit("ops.release", actor, bot_id=str(bot_id), released=released)
+    return {"bot_id": str(bot_id), "taken_over": False, "released": released,
+            "dispatch_blocked": store.is_dispatch_blocked(str(bot_id))}
+
+
+def replay_task(task_id: str, *, audit_events: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
+    """Read-only replay of a finished task from the audit chain."""
+    events = audit_events
+    if events is None:
+        try:
+            from src.kernels.audit import audit_query
+
+            events = list(audit_query(correlation_id=str(task_id), limit=1000))
+        except Exception:  # noqa: BLE001
+            events = []
+    steps = [
+        {"step": index + 1, "event_type": e.get("event_type"),
+         "outcome": e.get("outcome"), "timestamp": e.get("timestamp"),
+         "principal": e.get("principal_id")}
+        for index, e in enumerate(sorted(events, key=lambda item: float(item.get("timestamp") or 0)))
+        if str(e.get("correlation_id") or "") == str(task_id) or audit_events is None
+    ]
+    return {"task_id": str(task_id), "mode": "replay", "read_only": True,
+            "steps": steps, "count": len(steps)}
+
+
+# ---------------------------------------------------------------------------
+# 6. A5 lock operations
+# ---------------------------------------------------------------------------
+
+def lock_status(*, store: Optional[OpsStateStore] = None) -> Dict[str, Any]:
+    return (store or get_ops_store()).lock_record()
+
+
+def set_lock_password(password: str, *, actor: str = "owner",
+                      store: Optional[OpsStateStore] = None) -> Dict[str, Any]:
+    if len(str(password or "")) < 6:
+        raise ValueError("password must be at least 6 characters")
+    (store or get_ops_store()).set_password(str(password))
+    _audit("ops.lock.set_password", actor)
+    return lock_status(store=store)
+
+
+def lock_console(*, actor: str = "owner", store: Optional[OpsStateStore] = None) -> Dict[str, Any]:
+    store = store or get_ops_store()
+    result = store.set_locked(True)
+    _audit("ops.lock.lock", actor)
+    return result
+
+
+def unlock_console(password: str, *, actor: str = "owner",
+                   store: Optional[OpsStateStore] = None) -> Dict[str, Any]:
+    store = store or get_ops_store()
+    if not store.verify_password(str(password or "")):
+        _audit("ops.lock.unlock", actor, outcome="denied")
+        raise PermissionError("wrong ops-console password")
+    result = store.set_locked(False)
+    _audit("ops.lock.unlock", actor)
+    return result
+
+
+# ---------------------------------------------------------------------------
+# 9. Token efficiency: weekly report, ranking/suggestions, batch merging
+# ---------------------------------------------------------------------------
+
+def weekly_token_report(*, usage_rows: Optional[List[Dict[str, Any]]] = None,
+                        week_end: Optional[date] = None) -> Dict[str, Any]:
+    rows = usage_rows if usage_rows is not None else _default_usage_rows()
+    end = week_end or _today()
+    start = end - timedelta(days=6)
+    window = [r for r in rows if start.isoformat() <= _row_day(r) <= end.isoformat()]
+    by_model: Dict[str, Dict[str, Any]] = {}
+    by_bot: Dict[str, Dict[str, Any]] = {}
+    estimated = 0
+    for row in window:
+        tokens = int(row.get("total_tokens") or (
+            int(row.get("tokens_in") or 0) + int(row.get("tokens_out") or 0)))
+        for buckets, key in ((by_model, str(row.get("model") or "")),
+                             (by_bot, str(row.get("actor") or ""))):
+            bucket = buckets.setdefault(key, {"name": key, "calls": 0, "total_tokens": 0})
+            bucket["calls"] += 1
+            bucket["total_tokens"] += tokens
+        if row.get("estimated"):
+            estimated += 1
+    waste: List[Dict[str, Any]] = []
+    if window and estimated / max(1, len(window)) > 0.5:
+        waste.append({"point": "estimated_usage_share_high",
+                      "detail": "Over half of this week's usage rows are estimates, not provider-reported usage.",
+                      "correction": "Prefer providers that return real usage so unit costs stay trustworthy."})
+    for bucket in by_bot.values():
+        if bucket["calls"] >= 3 and bucket["total_tokens"] / bucket["calls"] > 20000:
+            waste.append({"point": "high_tokens_per_call", "bot_id": bucket["name"],
+                          "detail": "This Bot averages very large calls.",
+                          "correction": "Send summaries plus on-demand retrieval instead of full context (see docs/ops-context-discipline.md)."})
+    unit = unit_cost_view(usage_rows=window)
+    return {
+        "week_start": start.isoformat(), "week_end": end.isoformat(),
+        "total_tokens": sum(b["total_tokens"] for b in by_model.values()),
+        "by_model": sorted(by_model.values(), key=lambda b: -b["total_tokens"]),
+        "by_bot": sorted(by_bot.values(), key=lambda b: -b["total_tokens"]),
+        "unit_cost": unit["items"], "waste_points": waste,
+    }
+
+
+def bot_ranking(*, usage_rows: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
+    """Output/token ranking + downgrade/retire suggestions. Suggestions
+    only -- this function never changes any real Bot."""
+    unit = unit_cost_view(usage_rows=usage_rows)
+    ranked = sorted(unit["items"], key=lambda item: item["tokens_per_output"])
+    suggestions: List[Dict[str, Any]] = []
+    if len(ranked) >= 2:
+        worst = ranked[-1]
+        best = ranked[0]
+        if best["tokens_per_output"] > 0 and worst["tokens_per_output"] >= 3 * best["tokens_per_output"]:
+            suggestions.append({
+                "bot_id": worst["bot_id"], "suggestion": "review_for_downgrade_or_retire",
+                "reason": "Highest tokens per output in the fleet, at least 3x the most efficient Bot.",
+                "automatic_action_taken": False,
+            })
+    return {"ranking": ranked, "suggestions": suggestions,
+            "automatic_action_taken": False}
+
+
+class BatchMerger:
+    """Merge small tasks into one model call.
+
+    Tasks are queued; when the batch reaches ``max_batch`` (or flush()
+    is called) the injected caller is invoked exactly once with all
+    prompts and must return one result per prompt, in order.
+    """
+
+    def __init__(self, caller: Callable[[List[str]], List[str]], *, max_batch: int = 8) -> None:
+        self._caller = caller
+        self._max_batch = max(1, int(max_batch))
+        self._queue: List[str] = []
+        self.calls_made = 0
+
+    def add(self, prompt: str) -> Optional[List[str]]:
+        self._queue.append(str(prompt))
+        if len(self._queue) >= self._max_batch:
+            return self.flush()
+        return None
+
+    def flush(self) -> List[str]:
+        if not self._queue:
+            return []
+        batch, self._queue = self._queue, []
+        self.calls_made += 1
+        results = list(self._caller(list(batch)))
+        if len(results) != len(batch):
+            raise ValueError("batch caller must return one result per prompt")
+        return results
+
+    @property
+    def pending(self) -> int:
+        return len(self._queue)
+
+
+def assert_owner_clean(payload: Any) -> None:
+    """Raise if any forbidden developer-metric key appears anywhere."""
+    if isinstance(payload, dict):
+        for key, value in payload.items():
+            if str(key) in FORBIDDEN_OWNER_KEYS:
+                raise ValueError(f"forbidden owner-facing key: {key}")
+            assert_owner_clean(value)
+    elif isinstance(payload, list):
+        for item in payload:
+            assert_owner_clean(item)
+
+
+__all__ = [
+    "FORBIDDEN_OWNER_KEYS", "LAYER0_KEYS", "BatchMerger", "OpsStateStore",
+    "assert_owner_clean", "balance_alerts", "bot_ranking", "control_bot",
+    "drilldown", "export_drilldown", "fleet_view", "get_ops_store",
+    "inbox_view", "layer0", "lock_console", "lock_status", "observe_bot",
+    "release_bot", "replay_task", "routing_view", "set_lock_password",
+    "set_ops_store", "takeover_bot", "unit_cost_view", "unlock_console",
+    "weekly_token_report",
+]

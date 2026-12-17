@@ -1,0 +1,462 @@
+"""停摆 Bot 巡检与自动拉起（S3-4 巡检监督增量，定版第八节）。
+
+巡检作业挂既有 ``LocalScheduler``（作业名 ``jarvis.bot.patrol``，
+注册在 ``src/tasks/local_handlers.py``），不新造调度器。本模块是
+巡检的大脑：判定停摆 → 带护栏地拉起 → 记审计 + 通报。
+
+## 停摆判据（写成文，逐条可测）
+
+对象是 ``resident_pump.PUMPS`` 注册表里的每个常驻泵（一泵一 Bot）。
+先判**保护态**（绝不拉起，见下节），再判终态停机（正常，不处理），
+最后判停摆——满足任一即停摆：
+
+1. **loop_dead**：泵已启动过（``started_at`` 非空）、当前无活任务
+   （``resident=False``，即 run 协程已结束）、且状态不是终态停机——
+   自循环协程死了（异常退出/被取消后无人续），Bot 无声停摆；
+   注册后从未启动（``never_started``，如网关启动泵失败）同理。
+2. **stopped_with_pending_work**：泵状态 ``stopped``、停机原因不在
+   终态集合内，且仍有待办（队列有排队件，或泵跟踪的目标有非终态）。
+3. **no_progress**：泵活着且 ``running``、有待办，但进度快照（跟踪
+   目标状态 + 队列在跑/排队数 + 月 token 用量）在
+   ``STALL_SECONDS``（默认 900 秒）内毫无变化——活着但不产出，
+   典型如 executor 未绑定空转、执行器卡死。
+
+无待办时不判停摆：没活干的 Bot 停着是正常的。
+
+## 绝不拉起（硬约束）
+
+* **急停态**：进程级急停（``src.automation.estop``）已触发 → 全部
+  跳过。注：GOV 线的统一暂停状态若未落到本基线，巡检以急停 + 泵
+  状态 + probation 既有状态为准（合并集成点见 LINE-REPORT）。
+* **暂停/挂起态**：泵 ``state == "suspended"``（主权事项等审批）是
+  「暂停即停、不得自行恢复」语义（定版第八节正式暂停语义），巡检
+  绝不碰；``stopped(budget_exceeded)`` 是预算熔断停机，同样不拉
+  （拉起只会立刻再撞预算闸）。
+* **终态**：``stopped(goal_complete)`` 目标全完成，正常收工。
+
+## 拉起护栏
+
+* 单位窗口（``WINDOW_SECONDS``，默认 3600 秒）内每 Bot 最多拉起
+  ``MAX_RESTARTS`` 次（默认 3）；**试用期 Bot 按试用期纪律从严**：
+  最多 ``PROBATION_MAX_RESTARTS`` 次（默认 1），且拉起只恢复泵的
+  自循环——试用期派活仍须过泵上既有的 probation gate，巡检不代批、
+  不绕闸。
+* 退避：两次拉起的最小间隔按窗口内已拉起次数指数增长
+  （``BASE_BACKOFF_SECONDS`` × 2^n，默认 60 秒起）。
+* 达上限/退避未到：不拉起；达上限时发一条**升级通报**给机主
+  （同窗口只发一次），如实记账。
+* 每次拉起：写审计（kernel audit，与 probation 同口径）+ 通报
+  （``alert_push`` 巡检信源）+ 记进巡检落盘状态。
+
+## 落盘状态
+
+``<数据目录>/patrol/patrol_state.json``：每 Bot 的拉起时刻列表、
+进度快照与首次无进度时刻、已升级窗口。巡检进程重启后护栏不失忆。
+
+best-effort 边界：单个 Bot 的判定/拉起失败只记进本轮报告，不拖垮
+其余 Bot 的巡检；通报失败不影响拉起本身（alert_push 自带 best-effort）。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import logging
+import time
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional
+
+logger = logging.getLogger(__name__)
+
+#: 终态停机原因：正常收工/预算熔断，都不拉起。
+TERMINAL_STOP_REASONS = frozenset({"goal_complete", "budget_exceeded"})
+TERMINAL_GOALS = frozenset({"completed", "failed", "cancelled"})
+
+STALL_SECONDS = 900.0
+WINDOW_SECONDS = 3600.0
+MAX_RESTARTS = 3
+PROBATION_MAX_RESTARTS = 1
+BASE_BACKOFF_SECONDS = 60.0
+
+
+def patrol_dir() -> Path:
+    from src.common.engines import data_dir
+
+    return data_dir() / "patrol"
+
+
+def _state_path() -> Path:
+    return patrol_dir() / "patrol_state.json"
+
+
+# --------------------------------------------------------------------------- #
+# 落盘状态（护栏记忆）
+# --------------------------------------------------------------------------- #
+
+
+def _load_state(path: Optional[Path] = None) -> Dict[str, Any]:
+    try:
+        loaded = json.loads((path or _state_path()).read_text(encoding="utf-8"))
+        if isinstance(loaded, dict):
+            loaded.setdefault("bots", {})
+            return loaded
+    except Exception:  # noqa: BLE001 - 状态不存在/损坏按空处理
+        pass
+    return {"bots": {}}
+
+
+def _save_state(state: Dict[str, Any], path: Optional[Path] = None) -> None:
+    target = path or _state_path()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_suffix(".tmp")
+    tmp.write_text(json.dumps(state, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.replace(target)
+
+
+def patrol_state(path: Optional[Path] = None) -> Dict[str, Any]:
+    """读巡检落盘状态（测试/诊断面）。"""
+    return _load_state(path)
+
+
+# --------------------------------------------------------------------------- #
+# 判定
+# --------------------------------------------------------------------------- #
+
+
+def _has_pending_work(pump_status: Dict[str, Any], queue_status: Dict[str, Any]) -> bool:
+    tracked = pump_status.get("tracked_goals") or {}
+    if any(v not in TERMINAL_GOALS for v in tracked.values()):
+        return True
+    if int(queue_status.get("queued") or 0) > 0:
+        return True
+    if int(pump_status.get("deferred") or 0) > 0:
+        return True
+    return False
+
+
+def _progress_snapshot(pump_status: Dict[str, Any], queue_status: Dict[str, Any]) -> str:
+    """进度快照指纹：跟踪目标状态 + 队列计数 + 月 token 用量。
+
+    任一变化都算「有进度」；全不变才累计无进度时长。
+    """
+    material = {
+        "tracked": pump_status.get("tracked_goals") or {},
+        "monthly_tokens": pump_status.get("monthly_tokens_used") or 0,
+        "current": pump_status.get("current_item_id"),
+        "q_running": queue_status.get("running"),
+        "q_queued": queue_status.get("queued"),
+    }
+    return hashlib.sha256(
+        json.dumps(material, sort_keys=True, default=str).encode("utf-8")
+    ).hexdigest()[:16]
+
+
+def assess_pump(
+    pump_status: Dict[str, Any],
+    queue_status: Dict[str, Any],
+    *,
+    estop_active: bool,
+    bot_state: Dict[str, Any],
+    now: float,
+    stall_seconds: float = STALL_SECONDS,
+) -> Dict[str, Any]:
+    """单泵判定（纯函数，可测）。返回 verdict：
+
+    ``protected``（绝不拉起）/ ``terminal``（正常停机）/ ``ok`` /
+    ``stalled``（带 reason）。``bot_state`` 是巡检落盘里该 Bot 的
+    观测记录（快照与首次无进度时刻由此更新，函数不落盘）。
+    """
+    bot_id = str(pump_status.get("bot_id") or "")
+    state = str(pump_status.get("state") or "")
+    stop_reason = pump_status.get("stop_reason")
+    if estop_active:
+        return {"bot_id": bot_id, "verdict": "protected", "reason": "emergency_stop"}
+    if state == "suspended":
+        return {"bot_id": bot_id, "verdict": "protected", "reason": "suspended_paused"}
+    if state == "stopped" and stop_reason in TERMINAL_STOP_REASONS:
+        return {"bot_id": bot_id, "verdict": "terminal", "reason": str(stop_reason)}
+
+    pending = _has_pending_work(pump_status, queue_status)
+    snapshot = _progress_snapshot(pump_status, queue_status)
+    if bot_state.get("snapshot") != snapshot:
+        bot_state["snapshot"] = snapshot
+        bot_state["snapshot_since"] = now
+    snapshot_since = float(bot_state.get("snapshot_since") or now)
+
+    if not pending:
+        return {"bot_id": bot_id, "verdict": "ok", "reason": "no_pending_work"}
+    if state == "stopped":
+        return {
+            "bot_id": bot_id,
+            "verdict": "stalled",
+            "reason": "stopped_with_pending_work",
+        }
+    if not pump_status.get("resident") and pump_status.get("started_at") is not None:
+        return {"bot_id": bot_id, "verdict": "stalled", "reason": "loop_dead"}
+    if not pump_status.get("resident") and state == "idle":
+        # 注册了却从未启动（或被停后置 idle）且有活等着：同样是停摆。
+        return {"bot_id": bot_id, "verdict": "stalled", "reason": "never_started"}
+    if state == "running" and now - snapshot_since >= stall_seconds:
+        return {"bot_id": bot_id, "verdict": "stalled", "reason": "no_progress"}
+    return {"bot_id": bot_id, "verdict": "ok", "reason": "progressing"}
+
+
+# --------------------------------------------------------------------------- #
+# 审计（best-effort，与 probation 同口径）
+# --------------------------------------------------------------------------- #
+
+
+def _audit(action: str, outcome: str, details: Dict[str, Any]) -> None:
+    try:
+        from src.kernels.audit import AuditEventType, AuditScope, get_audit_store
+
+        get_audit_store().log_event(
+            event_type=AuditEventType.STATE_CHANGE,
+            principal_id="bot_patrol",
+            scope=AuditScope.L1,
+            outcome=outcome,
+            details={"action": action, **details},
+        )
+    except Exception:  # noqa: BLE001 - 审计不可用不阻断巡检，但不假装成功
+        logger.warning("patrol audit failed: %s", action, exc_info=True)
+
+
+# --------------------------------------------------------------------------- #
+# 拉起（默认实现走泵自身的 start/stop；可注入替换）
+# --------------------------------------------------------------------------- #
+
+
+async def _default_restarter(pump: Any) -> None:
+    """拉起一个泵：协程还活着（no_progress 卡死）先停再启；已死直接启。
+
+    只恢复自循环本身——执行仍走泵既有 executor/gate（含 probation
+    硬闸），巡检不代跑任何一件活。
+    """
+    task = getattr(pump, "_task", None)
+    alive = task is not None and not task.done()
+    if alive:
+        await pump.stop()
+    # stop() 会把非 stopped 状态置 idle；stopped 态拉起前清掉停机标记，
+    # 让 run() 以新一轮自循环开始（跟踪目标仍在泵内，不丢账）。
+    if getattr(pump, "state", "") == "stopped":
+        pump.state = "idle"
+        pump.stop_reason = None
+    await pump.start()
+
+
+def _recent_restarts(bot_state: Dict[str, Any], now: float, window: float) -> List[float]:
+    stamps = [
+        float(t)
+        for t in (bot_state.get("restarts") or [])
+        if now - float(t) < window
+    ]
+    bot_state["restarts"] = stamps
+    return stamps
+
+
+# --------------------------------------------------------------------------- #
+# 巡检主轮
+# --------------------------------------------------------------------------- #
+
+
+async def run_patrol_once(
+    *,
+    pumps: Optional[Dict[str, Any]] = None,
+    queue: Any = None,
+    estop_fn: Optional[Callable[[], bool]] = None,
+    restarter: Optional[Callable[[Any], Any]] = None,
+    notifier: Optional[Callable[..., Dict[str, Any]]] = None,
+    anomaly_notifier: Optional[Callable[..., Dict[str, Any]]] = None,
+    probation_lookup: Optional[Callable[[str], str]] = None,
+    now: Optional[float] = None,
+    state_path: Optional[Path] = None,
+    stall_seconds: float = STALL_SECONDS,
+    window_seconds: float = WINDOW_SECONDS,
+    max_restarts: int = MAX_RESTARTS,
+    probation_max_restarts: int = PROBATION_MAX_RESTARTS,
+    base_backoff_seconds: float = BASE_BACKOFF_SECONDS,
+) -> Dict[str, Any]:
+    """跑一轮巡检：判定每个泵 → 护栏内拉起 → 审计 + 通报 → 落盘。
+
+    返回本轮报告（每 Bot 一行 verdict/action）。永不因单个 Bot 失败
+    抛给调度器。``notifier``/``anomaly_notifier`` 默认走 alert_push
+    信源（best-effort）；测试可注入捕获函数。
+    """
+    ts = float(now if now is not None else time.time())
+    if pumps is None:
+        from src.ai.resident_pump import PUMPS
+
+        pumps = PUMPS
+    if queue is None:
+        from src.gateway.a2a import DISPATCH_QUEUE
+
+        queue = DISPATCH_QUEUE
+    if estop_fn is None:
+        def estop_fn() -> bool:  # noqa: F811 - 默认读进程级急停 + S3-4 治理总急停
+            try:
+                from src.automation.estop import get_emergency_stop
+
+                if bool(get_emergency_stop().active):
+                    return True
+            except Exception:  # noqa: BLE001 - 急停读不到按未触发，但记日志
+                logger.warning("patrol: emergency stop unreadable", exc_info=True)
+            try:
+                # S3-4 GOV 总急停（落盘状态）：触发时巡检同样绝不拉起。
+                # GOV 状态文件损坏时其 status() 按 fail-closed 返回已急停。
+                from src.ai.governance_control import get_governance_control
+
+                return bool(
+                    get_governance_control().status()["emergency_stopped"]
+                )
+            except Exception:  # noqa: BLE001 - 治理面读不到时以进程级急停为准
+                logger.warning("patrol: governance estop unreadable", exc_info=True)
+                return False
+    if restarter is None:
+        restarter = _default_restarter
+    if notifier is None:
+        from src.tasks.alert_push import emit_patrol_event
+
+        notifier = emit_patrol_event
+    if anomaly_notifier is None:
+        from src.tasks.alert_push import emit_bot_anomaly
+
+        anomaly_notifier = emit_bot_anomaly
+    if probation_lookup is None:
+        def probation_lookup(bot_id: str) -> str:  # noqa: F811
+            try:
+                from src.ai.probation import probation_state
+
+                return str(probation_state(bot_id).get("state") or "promoted")
+            except Exception:  # noqa: BLE001 - 查不到按存量 promoted
+                return "promoted"
+
+    try:
+        queue_status = queue.status() if hasattr(queue, "status") else {}
+    except Exception:  # noqa: BLE001
+        queue_status = {}
+    estop_active = bool(estop_fn())
+
+    state = _load_state(state_path)
+    bots_state: Dict[str, Any] = state.setdefault("bots", {})
+    report: List[Dict[str, Any]] = []
+
+    for bot_id, pump in sorted(pumps.items()):
+        entry: Dict[str, Any] = {"bot_id": bot_id}
+        try:
+            status = pump.status()
+            bot_state = bots_state.setdefault(str(bot_id), {})
+            verdict = assess_pump(
+                status,
+                queue_status,
+                estop_active=estop_active,
+                bot_state=bot_state,
+                now=ts,
+                stall_seconds=stall_seconds,
+            )
+            entry.update(verdict)
+
+            # Bot 异常信源：泵的 stuck 上报（全路失败）逐条汇入通报。
+            # event_id 由内容派生，alert_push 台账去重，重复观测不重发。
+            for note in getattr(pump, "tried_reports", []) or []:
+                item_id = str(note.get("item_id") or "")
+                tried = note.get("tried") or []
+                digest = hashlib.sha256(
+                    json.dumps(tried, sort_keys=True, default=str).encode("utf-8")
+                ).hexdigest()[:12]
+                anomaly_notifier(
+                    str(bot_id),
+                    f"stuck:{bot_id}:{item_id}:{digest}",
+                    "一件活换了几种办法都没做成，已停下等你看一眼。",
+                )
+
+            if verdict["verdict"] != "stalled":
+                entry["action"] = "none"
+                report.append(entry)
+                continue
+
+            # ── 护栏判定 ──
+            probation = probation_lookup(str(bot_id))
+            cap = (
+                probation_max_restarts
+                if probation in ("probation", "supervised")
+                else max_restarts
+            )
+            recent = _recent_restarts(bot_state, ts, window_seconds)
+            if len(recent) >= cap:
+                entry["action"] = "escalated"
+                window_bucket = int(ts // window_seconds)
+                if bot_state.get("escalated_window") != window_bucket:
+                    bot_state["escalated_window"] = window_bucket
+                    notifier(
+                        f"escalation:{bot_id}:{window_bucket}",
+                        f"Bot 反复停摆：{bot_id}",
+                        f"{bot_id} 这一小时里已经自动拉起 {len(recent)} 次还是停摆，"
+                        "巡检不再自动拉起，需要你看一眼。",
+                    )
+                    _audit(
+                        "patrol.restart_escalated",
+                        "escalated",
+                        {"bot_id": bot_id, "restarts_in_window": len(recent),
+                         "stall_reason": verdict["reason"]},
+                    )
+                report.append(entry)
+                continue
+            backoff = base_backoff_seconds * (2 ** len(recent))
+            if recent and ts - recent[-1] < backoff:
+                entry["action"] = "backoff_wait"
+                entry["backoff_seconds"] = backoff
+                report.append(entry)
+                continue
+
+            # ── 拉起 ──
+            out = restarter(pump)
+            if asyncio.iscoroutine(out):
+                await out
+            recent.append(ts)
+            bot_state["restarts"] = recent
+            bot_state["snapshot_since"] = ts  # 拉起后重新计无进度时长
+            entry["action"] = "restarted"
+            entry["restarts_in_window"] = len(recent)
+            _audit(
+                "patrol.restart",
+                "success",
+                {"bot_id": bot_id, "stall_reason": verdict["reason"],
+                 "restarts_in_window": len(recent), "probation": probation},
+            )
+            notifier(
+                f"restart:{bot_id}:{int(ts)}",
+                f"Bot 已自动拉起：{bot_id}",
+                f"{bot_id} 刚才停摆了（{verdict['reason']}），巡检已自动拉起，"
+                "它会接着干手头的活。",
+            )
+        except Exception as exc:  # noqa: BLE001 - 单 Bot 失败不拖垮整轮
+            logger.warning("patrol failed for bot %s", bot_id, exc_info=True)
+            entry["verdict"] = "error"
+            entry["action"] = "none"
+            entry["error"] = type(exc).__name__
+        report.append(entry)
+
+    try:
+        _save_state(state, state_path)
+    except Exception:  # noqa: BLE001 - 落盘失败只记日志（护栏记忆丢失要在报告里如实标注）
+        logger.warning("patrol state save failed", exc_info=True)
+    return {
+        "at": ts,
+        "estop_active": estop_active,
+        "bots": report,
+        "restarted": sum(1 for r in report if r.get("action") == "restarted"),
+        "escalated": sum(1 for r in report if r.get("action") == "escalated"),
+    }
+
+
+__all__ = [
+    "BASE_BACKOFF_SECONDS",
+    "MAX_RESTARTS",
+    "PROBATION_MAX_RESTARTS",
+    "STALL_SECONDS",
+    "WINDOW_SECONDS",
+    "assess_pump",
+    "patrol_state",
+    "run_patrol_once",
+]

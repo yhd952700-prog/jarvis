@@ -1,0 +1,871 @@
+"""本地排程器注册的作业（单机、按时间点执行）。
+
+边界：这里的作业只跑在**本进程**内，走 `src/tasks/local_scheduler.py`
+（SQLite + 指数退避 + 死信）。跨进程 / 多 worker 的任务投递仍走
+`src/tasks/handlers.py` + taskiq 队列，两套不重复写调度逻辑。
+
+当前注册三个真实作业：
+
+* `jarvis.local.heartbeat` —— 周期性心跳，写审计、并把下一次心跳按
+  「下一次运行时刻」为 `job_key` 重新入队（重试不会产生重复心跳）。
+* `jarvis.reminder.fire` —— 定时提醒到点触发（`src/tasks/reminders.py`），
+  通知走托盘气泡/控制台，失败由排程器重试并最终进死信。
+* `jarvis.backup.daily` —— 每日自动备份（`src/backup/auto_backup.py`），
+  每天本地时间 03:00 跑一次，留最近 7 天；跑完按日期重新入队下一天。
+* `jarvis.retention.daily` —— 每日自动清理（R5-24a，
+  `src/data_retention.py`），每天本地时间 03:30 按保留期清理对话 /
+  知识 / 工作流 / 简报四类过期数据，缺文件跳过；跑完自续排下一天。
+* `jarvis.email.poll` —— 邮件规则轮询（`src/ai/email_rules.py`），
+  周期拉 Gmail 未读按规则建草稿计划；开关默认关、Google 没接通时
+  如实跳过，只按间隔重新入队自己。
+* `jarvis.morning_brief.daily` —— 晨间简报（S3-2 试点 Bot，
+  `src/tasks/morning_brief.py`），每天早上把邮箱/日历/热点/今日待办
+  只读汇总成一页简报投递到默认聊天会话并按日存档；跑完自续排下一天。
+* `jarvis.content_patrol.daily` —— 内容巡检（S3-4 试点 Bot，
+  `src/tasks/content_patrol.py`），每天只读巡检内容生产台账与进度，
+  异常即报投递到默认聊天会话并按日存档；跑完自续排下一天。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+from datetime import datetime, timedelta, timezone
+from typing import Any, Callable, Dict, List, Optional
+
+from src.backup.auto_backup import (
+    AUTO_BACKUP_HOUR,
+    AutoBackupDeferred,
+    run_daily_auto_backup,
+)
+from src.common.engines import data_dir
+from src.data_retention import prune_all, retention_settings
+from src.tasks.local_scheduler import LocalScheduler
+from src.tasks.reminder_time import local_timezone
+from src.tasks.reminders import (
+    REMINDER_DIGEST_JOB,
+    REMINDER_FIRE_JOB,
+    get_reminder_service,
+)
+from src.tasks.routines import ROUTINE_FIRE_JOB
+from src.upgrade.update_check import register_update_check_job, seed_update_check_job
+
+AuditSink = Callable[[str, str, Dict[str, Any]], None]
+
+logger = logging.getLogger(__name__)
+
+LOCAL_HEARTBEAT_JOB = "jarvis.local.heartbeat"
+HEARTBEAT_KEY_PREFIX = "jarvis.local.heartbeat"
+DEFAULT_HEARTBEAT_SECONDS = 300.0
+MIN_HEARTBEAT_SECONDS = 10.0
+
+DAILY_BACKUP_JOB = "jarvis.backup.daily"
+BACKUP_JOB_KEY_PREFIX = "jarvis.backup.daily"
+
+#: R5-24a 每日自动清理：每天本地时间 03:30 跑一次（避开 03:00 备份）。
+RETENTION_JOB = "jarvis.retention.daily"
+RETENTION_JOB_KEY_PREFIX = "jarvis.retention.daily"
+RETENTION_HOUR = 3
+RETENTION_MINUTE = 30
+
+EMAIL_POLL_JOB = "jarvis.email.poll"
+EMAIL_POLL_KEY_PREFIX = "jarvis.email.poll"
+DEFAULT_EMAIL_POLL_SECONDS = 900.0
+MIN_EMAIL_POLL_SECONDS = 60.0
+
+#: S3-2 例程邮件/日历触发轮询（src/tasks/routines.py 的 poll_*_triggers）。
+ROUTINE_TRIGGERS_JOB = "jarvis.routines.triggers"
+ROUTINE_TRIGGERS_KEY_PREFIX = "jarvis.routines.triggers"
+DEFAULT_ROUTINE_TRIGGERS_SECONDS = 300.0
+MIN_ROUTINE_TRIGGERS_SECONDS = 30.0
+
+#: S3-4 Bot 巡检（src/ai/bot_patrol.py：停摆判定 + 带护栏自动拉起）。
+BOT_PATROL_JOB = "jarvis.bot.patrol"
+BOT_PATROL_KEY_PREFIX = "jarvis.bot.patrol"
+DEFAULT_BOT_PATROL_SECONDS = 300.0
+MIN_BOT_PATROL_SECONDS = 30.0
+
+
+def heartbeat_interval_seconds() -> float:
+    """``JARVIS_LOCAL_HEARTBEAT_INTERVAL`` in seconds (default 300, min 10)."""
+    raw = os.environ.get("JARVIS_LOCAL_HEARTBEAT_INTERVAL")
+    if not raw:
+        return DEFAULT_HEARTBEAT_SECONDS
+    try:
+        value = float(raw)
+    except ValueError as exc:
+        raise ValueError(
+            f"JARVIS_LOCAL_HEARTBEAT_INTERVAL must be a number, got {raw!r}"
+        ) from exc
+    if value < MIN_HEARTBEAT_SECONDS:
+        raise ValueError(
+            f"JARVIS_LOCAL_HEARTBEAT_INTERVAL must be >= {MIN_HEARTBEAT_SECONDS:g}s"
+        )
+    return value
+
+
+async def local_heartbeat(
+    scheduler: LocalScheduler,
+    interval_seconds: float | None = None,
+    **_: Any,
+) -> Dict[str, Any]:
+    """Audit a heartbeat and chain the next one deterministically."""
+    interval = heartbeat_interval_seconds() if interval_seconds is None else float(interval_seconds)
+    if interval < MIN_HEARTBEAT_SECONDS:
+        raise ValueError(f"interval_seconds must be >= {MIN_HEARTBEAT_SECONDS:g}")
+    scheduler.audit_event(
+        "local_scheduler.heartbeat",
+        "success",
+        {"interval_seconds": interval, "scheduler_owner": scheduler.owner},
+    )
+    next_run_at = scheduler.now() + timedelta(seconds=interval)
+    # 自调度入队走工作线程（Wave 4 P1(a)）：同步 enqueue 的 COMMIT 在
+    # 积压库下会堵住网关事件循环。失败时异常照常上抛，由排程器重试/
+    # 死信处理（job_key 幂等，重试不会重复排期），不断链。
+    await scheduler.enqueue_async(
+        LOCAL_HEARTBEAT_JOB,
+        run_at=next_run_at,
+        job_key=f"{HEARTBEAT_KEY_PREFIX}:{next_run_at.isoformat()}",
+        payload={"interval_seconds": interval},
+    )
+    return {"interval_seconds": interval, "next_run_at": next_run_at.isoformat()}
+
+
+def next_daily_backup_run(now: Optional[datetime] = None) -> datetime:
+    """下一个本地时间 03:00（aware；入队时排程器转成 naive UTC 存库）。
+
+    ``now`` 只给测试用；生产永远用当前时间算。naive 的 ``now`` 按 UTC
+    理解（排程器的时钟就是 naive UTC），不按系统本地时区猜。
+    """
+    tz = local_timezone()
+    current = now or datetime.now(timezone.utc)
+    if current.tzinfo is None:
+        current = current.replace(tzinfo=timezone.utc)
+    current = current.astimezone(tz)
+    target = current.replace(
+        hour=AUTO_BACKUP_HOUR, minute=0, second=0, microsecond=0
+    )
+    if target <= current:
+        target += timedelta(days=1)
+    return target
+
+
+def _daily_backup_job_key(run_at: datetime) -> str:
+    """按目标日期派生的 job_key：种子与自调度用同一个 key，重启后重复
+    入队会返回已有的 job id，不会同一天备两次。"""
+    return f"{BACKUP_JOB_KEY_PREFIX}:{run_at.date().isoformat()}"
+
+
+async def daily_backup(
+    scheduler: LocalScheduler,
+    **_: Any,
+) -> Dict[str, Any]:
+    """跑一次每日自动备份，并按心跳的自调度模式排下一天 03:00。"""
+    try:
+        meta = await asyncio.to_thread(run_daily_auto_backup, data_dir())
+    except AutoBackupDeferred as exc:
+        # 资源让路推迟：不是失败，不进死信；记 deferred 审计并照常
+        # 排下一天（S3-1 本机资源让路）。
+        logger.warning("每日自动备份被资源管家推迟：%s", exc)
+        scheduler.audit_event(
+            "local_scheduler.daily_backup",
+            "deferred",
+            {"reason": str(exc), "scheduler_owner": scheduler.owner},
+        )
+        next_run_at = next_daily_backup_run(scheduler.now())
+        await scheduler.enqueue_async(
+            DAILY_BACKUP_JOB,
+            run_at=next_run_at,
+            job_key=_daily_backup_job_key(next_run_at),
+            payload={},
+        )
+        return {"status": "deferred", "next_run_at": next_run_at.isoformat()}
+    scheduler.audit_event(
+        "local_scheduler.daily_backup",
+        "success",
+        {"backup_id": meta.backup_id, "scheduler_owner": scheduler.owner},
+    )
+    # 下一次按排程器的时钟算（不是墙钟）：排程器的 now() 在测试里可 fake，
+    # 且正在跑的作业行还是 running 状态 —— 用墙钟会在测试里算回当天
+    # 03:00，与当前作业的 job_key 撞车、入队被去重掉。
+    next_run_at = next_daily_backup_run(scheduler.now())
+    await scheduler.enqueue_async(
+        DAILY_BACKUP_JOB,
+        run_at=next_run_at,
+        job_key=_daily_backup_job_key(next_run_at),
+        payload={},
+    )
+    return {"backup_id": meta.backup_id, "next_run_at": next_run_at.isoformat()}
+
+
+def next_daily_retention_run(now: Optional[datetime] = None) -> datetime:
+    """下一个本地时间 03:30（aware；与 next_daily_backup_run 同口径）。
+
+    03:30 刻意避开 03:00 的每日备份：清理与备份不同时抢库。
+    """
+    tz = local_timezone()
+    current = now or datetime.now(timezone.utc)
+    if current.tzinfo is None:
+        current = current.replace(tzinfo=timezone.utc)
+    current = current.astimezone(tz)
+    target = current.replace(
+        hour=RETENTION_HOUR, minute=RETENTION_MINUTE, second=0, microsecond=0
+    )
+    if target <= current:
+        target += timedelta(days=1)
+    return target
+
+
+def _retention_job_key(run_at: datetime) -> str:
+    """按目标日期派生的 job_key：种子与自调度用同一个 key，重启后重复
+    入队会返回已有的 job id，不会同一天清两次。"""
+    return f"{RETENTION_JOB_KEY_PREFIX}:{run_at.date().isoformat()}"
+
+
+async def retention_daily(
+    scheduler: LocalScheduler,
+    **_: Any,
+) -> Dict[str, Any]:
+    """跑一次四类自动清理（R5-24a），并按自调度模式排下一天 03:30。
+
+    先排下一天再清理：清理中途失败/崩溃也不丢次日链（备份是跑完再排，
+    这里刻意反过来——清理失败靠排程器重试，次日链不能断）。
+    """
+    next_run_at = next_daily_retention_run(scheduler.now())
+    await scheduler.enqueue_async(
+        RETENTION_JOB,
+        run_at=next_run_at,
+        job_key=_retention_job_key(next_run_at),
+        payload={},
+    )
+    settings = retention_settings()
+    if not settings.get("enabled", True):
+        scheduler.audit_event(
+            "local_scheduler.retention.daily",
+            "skipped",
+            {"reason": "disabled", "scheduler_owner": scheduler.owner},
+        )
+        return {"status": "skipped", "next_run_at": next_run_at.isoformat()}
+    try:
+        result = await asyncio.to_thread(prune_all, data_dir(), settings)
+    except Exception as exc:  # noqa: BLE001 - 清理失败要进死信，不能静默跳过
+        logger.exception("每日自动清理失败：%s", exc)
+        scheduler.audit_event(
+            "local_scheduler.retention.daily",
+            "error",
+            {"error": str(exc), "scheduler_owner": scheduler.owner},
+        )
+        raise
+    scheduler.audit_event(
+        "local_scheduler.retention.daily",
+        "success",
+        {"counts": result, "scheduler_owner": scheduler.owner},
+    )
+    return {**result, "next_run_at": next_run_at.isoformat()}
+
+
+def email_poll_interval_seconds() -> float:
+    """``JARVIS_EMAIL_POLL_INTERVAL`` in seconds (default 900, min 60)."""
+    raw = os.environ.get("JARVIS_EMAIL_POLL_INTERVAL")
+    if not raw:
+        return DEFAULT_EMAIL_POLL_SECONDS
+    try:
+        value = float(raw)
+    except ValueError as exc:
+        raise ValueError(
+            f"JARVIS_EMAIL_POLL_INTERVAL must be a number, got {raw!r}"
+        ) from exc
+    if value < MIN_EMAIL_POLL_SECONDS:
+        raise ValueError(
+            f"JARVIS_EMAIL_POLL_INTERVAL must be >= {MIN_EMAIL_POLL_SECONDS:g}s"
+        )
+    return value
+
+
+async def email_poll(
+    scheduler: LocalScheduler,
+    interval_seconds: float | None = None,
+    **_: Any,
+) -> Dict[str, Any]:
+    """跑一次邮件规则轮询，并按心跳的自调度模式排下一轮。
+
+    开关没开 / Google 没接通时 poll_gmail_once 如实回报原因、本轮不拉
+    邮件；无论跑没跑，都按间隔重新入队自己（翻开关不用重启排程器）。
+    """
+    from src.ai.email_rules import poll_gmail_once
+
+    interval = (
+        email_poll_interval_seconds() if interval_seconds is None else float(interval_seconds)
+    )
+    if interval < MIN_EMAIL_POLL_SECONDS:
+        raise ValueError(f"interval_seconds must be >= {MIN_EMAIL_POLL_SECONDS:g}s")
+    result = await asyncio.to_thread(poll_gmail_once)
+    scheduler.audit_event(
+        "local_scheduler.email_poll",
+        "success",
+        {
+            "ran": bool(result.get("ran")),
+            "reason": result.get("reason", ""),
+            "matched": result.get("matched", 0),
+            "scheduler_owner": scheduler.owner,
+        },
+    )
+    next_run_at = scheduler.now() + timedelta(seconds=interval)
+    await scheduler.enqueue_async(
+        EMAIL_POLL_JOB,
+        run_at=next_run_at,
+        job_key=f"{EMAIL_POLL_KEY_PREFIX}:{next_run_at.isoformat()}",
+        payload={"interval_seconds": interval},
+    )
+    return {**result, "next_run_at": next_run_at.isoformat()}
+
+
+def bot_patrol_interval_seconds() -> float:
+    """``JARVIS_BOT_PATROL_INTERVAL`` in seconds (default 300, min 30)."""
+    raw = os.environ.get("JARVIS_BOT_PATROL_INTERVAL")
+    if not raw:
+        return DEFAULT_BOT_PATROL_SECONDS
+    try:
+        value = float(raw)
+    except ValueError as exc:
+        raise ValueError(
+            f"JARVIS_BOT_PATROL_INTERVAL must be a number, got {raw!r}"
+        ) from exc
+    if value < MIN_BOT_PATROL_SECONDS:
+        raise ValueError(
+            f"JARVIS_BOT_PATROL_INTERVAL must be >= {MIN_BOT_PATROL_SECONDS:g}s"
+        )
+    return value
+
+
+async def bot_patrol(
+    scheduler: LocalScheduler,
+    interval_seconds: float | None = None,
+    **_: Any,
+) -> Dict[str, Any]:
+    """跑一轮 Bot 巡检，并按心跳的自调度模式排下一轮（S3-4）。
+
+    巡检大脑在 ``src/ai/bot_patrol.py``：停摆判定、护栏（窗口上限/
+    退避/试用期从严）、急停与暂停态绝不拉起、拉起记审计 + 通报。
+    本作业只负责按间隔续排自己；巡检本身 best-effort，单轮失败由
+    排程器重试口径处理，不静默消失。
+    """
+    from src.ai.bot_patrol import run_patrol_once
+
+    interval = (
+        bot_patrol_interval_seconds()
+        if interval_seconds is None else float(interval_seconds)
+    )
+    if interval < MIN_BOT_PATROL_SECONDS:
+        raise ValueError(f"interval_seconds must be >= {MIN_BOT_PATROL_SECONDS:g}s")
+    result = await run_patrol_once()
+    scheduler.audit_event(
+        "local_scheduler.bot_patrol",
+        "success",
+        {
+            "bots_checked": len(result.get("bots") or []),
+            "restarted": int(result.get("restarted") or 0),
+            "escalated": int(result.get("escalated") or 0),
+            "estop_active": bool(result.get("estop_active")),
+            "scheduler_owner": scheduler.owner,
+        },
+    )
+    next_run_at = scheduler.now() + timedelta(seconds=interval)
+    await scheduler.enqueue_async(
+        BOT_PATROL_JOB,
+        run_at=next_run_at,
+        job_key=f"{BOT_PATROL_KEY_PREFIX}:{next_run_at.isoformat()}",
+        payload={"interval_seconds": interval},
+    )
+    return {**result, "next_run_at": next_run_at.isoformat()}
+
+
+def routine_triggers_interval_seconds() -> float:
+    """``JARVIS_ROUTINE_TRIGGERS_INTERVAL`` in seconds (default 300, min 30)."""
+    raw = os.environ.get("JARVIS_ROUTINE_TRIGGERS_INTERVAL")
+    if not raw:
+        return DEFAULT_ROUTINE_TRIGGERS_SECONDS
+    try:
+        value = float(raw)
+    except ValueError as exc:
+        raise ValueError(
+            f"JARVIS_ROUTINE_TRIGGERS_INTERVAL must be a number, got {raw!r}"
+        ) from exc
+    if value < MIN_ROUTINE_TRIGGERS_SECONDS:
+        raise ValueError(
+            f"JARVIS_ROUTINE_TRIGGERS_INTERVAL must be >= {MIN_ROUTINE_TRIGGERS_SECONDS:g}s"
+        )
+    return value
+
+
+async def routine_fire(
+    scheduler: LocalScheduler,
+    routine_id: str,
+    occurrence: float,
+    **_: Any,
+) -> Dict[str, Any]:
+    """跑一次例程定时触发作业，并链下一次到点（能力阶段，宪章决定 ④）。
+
+    执行体在 ``src/tasks/routines.py::fire_scheduled_routine``（认领去重/
+    窗口/手动/错过口径都在那）；这里只负责跑完后按新的 ``next_run_at``
+    续排下一次。例程已删时断链，不再续排。
+    """
+    from src.tasks.routines import (
+        TRIGGER_SCHEDULE,
+        enqueue_routine_fire,
+        fire_scheduled_routine,
+        get_routine_store,
+    )
+
+    store = get_routine_store()
+    # 执行时刻取调度器自己的时钟（生产 = utc_now，与 time.time() 同义；
+    # 测试 = FakeClock）：fire_scheduled_routine 默认用真实墙钟，测试把
+    # FakeClock 钉在窗口内时墙钟仍在窗口外，_fire_one 会判窗口外跳过。
+    # 注意调度器时钟是 naive-UTC，先挂 tzinfo 再转时间戳，免得本地时区
+    # 把它读偏。
+    moment = scheduler.now().replace(tzinfo=timezone.utc).timestamp()
+    result = await asyncio.to_thread(
+        fire_scheduled_routine, store, str(routine_id), float(occurrence),
+        now=moment,
+    )
+    routine = store.get_routine(str(routine_id))
+    if routine is not None and routine.get("trigger_type") == TRIGGER_SCHEDULE:
+        # enqueue_routine_fire 是同步 SQLite 写，走工作线程（Wave 4 P1(a)）；
+        # 它内部已吞掉入队失败（返回 None、不阻断），播种会补排。
+        await asyncio.to_thread(enqueue_routine_fire, scheduler, routine)
+    return result
+
+
+def seed_routine_fire_jobs(scheduler: LocalScheduler) -> int:
+    """启动播种：为每条启用的定时例程排下一次触发作业（幂等）。
+
+    失败隔离与情报周报同口径：例程库读不到时只记 WARNING，不阻断
+    排程器启动；网关建例程/改时间时也会即时排队，播种只是兜底。
+    """
+    try:
+        from src.tasks.routines import enqueue_routine_fire, get_routine_store
+
+        store = get_routine_store()
+        count = 0
+        for routine in store.list_routines(limit=500):
+            if routine.get("trigger_type") != "schedule":
+                continue
+            if not routine.get("enabled"):
+                continue
+            if enqueue_routine_fire(scheduler, routine) is not None:
+                count += 1
+        return count
+    except Exception as exc:  # noqa: BLE001 - 播种失败不能拖垮排程器启动
+        logger.warning(
+            "例程触发作业未播种：%s: %s", type(exc).__name__, exc
+        )
+        return 0
+
+
+async def routine_triggers_poll(
+    scheduler: LocalScheduler,
+    interval_seconds: float | None = None,
+    **_: Any,
+) -> Dict[str, Any]:
+    """跑一次例程邮件/日历触发轮询，并按间隔重新入队自己（S3-2）。
+
+    邮件侧两道开关没开/未接通时 poll_email_triggers 如实回报原因、
+    不触发；日历侧走本机 CalendarStore。去重记账在例程库里落盘，
+    本作业崩溃重跑不会重复触发。
+    """
+    from src.tasks.routines import (
+        RoutineRunner,
+        get_routine_store,
+        poll_calendar_triggers,
+        poll_email_triggers,
+    )
+
+    interval = (
+        routine_triggers_interval_seconds()
+        if interval_seconds is None else float(interval_seconds)
+    )
+    if interval < MIN_ROUTINE_TRIGGERS_SECONDS:
+        raise ValueError(f"interval_seconds must be >= {MIN_ROUTINE_TRIGGERS_SECONDS:g}")
+    store = get_routine_store()
+    runner = RoutineRunner(store)
+    email_result = await asyncio.to_thread(poll_email_triggers, store, runner)
+    calendar_result = await asyncio.to_thread(poll_calendar_triggers, store, runner)
+    scheduler.audit_event(
+        "local_scheduler.routine_triggers",
+        "success",
+        {
+            "email_ran": bool(email_result.get("ran")),
+            "email_reason": email_result.get("reason", ""),
+            "email_fired": len(email_result.get("fired") or []),
+            "calendar_fired": len(calendar_result.get("fired") or []),
+            "scheduler_owner": scheduler.owner,
+        },
+    )
+    next_run_at = scheduler.now() + timedelta(seconds=interval)
+    await scheduler.enqueue_async(
+        ROUTINE_TRIGGERS_JOB,
+        run_at=next_run_at,
+        job_key=f"{ROUTINE_TRIGGERS_KEY_PREFIX}:{next_run_at.isoformat()}",
+        payload={"interval_seconds": interval},
+    )
+    return {
+        "email": email_result,
+        "calendar": calendar_result,
+        "next_run_at": next_run_at.isoformat(),
+    }
+
+
+def register_local_jobs(
+    scheduler: LocalScheduler, *, reminder_service=None
+) -> List[str]:
+    """Register every local job handler; idempotent.
+
+    ``reminder_service`` is only for tests: production resolves the process-wide
+    service lazily so the scheduler process and the AI tool share one store
+    (same SQLite database).
+    """
+    scheduler.register(
+        LOCAL_HEARTBEAT_JOB, _make_heartbeat_handler(scheduler), reentrant=True
+    )
+    # 提醒/摘要自身有 dispatch intent 幂等标记（重启后按 unknown 封口而不是
+    # 重弹），所以允许崩溃后重试；业务层保证最多响一次。
+    scheduler.register(
+        REMINDER_FIRE_JOB,
+        _make_reminder_handler(scheduler, reminder_service),
+        reentrant=True,
+    )
+    scheduler.register(
+        REMINDER_DIGEST_JOB,
+        _make_reminder_digest_handler(scheduler, reminder_service),
+        reentrant=True,
+    )
+    # 每日自动备份：备份本身是幂等的（每次新归档），崩溃后可重跑；
+    # 同名作业默认串行（concurrency_key=job_name），不会自己跟自己重叠。
+    scheduler.register(
+        DAILY_BACKUP_JOB,
+        _make_daily_backup_handler(scheduler),
+        reentrant=True,
+    )
+    # 每日自动清理（R5-24a）：四类数据按保留期删除，缺文件跳过；
+    # 同名作业默认串行（concurrency_key=job_name），不会自己跟自己重叠。
+    scheduler.register(
+        RETENTION_JOB,
+        _make_retention_handler(scheduler),
+        reentrant=True,
+    )
+    # 邮件规则轮询：处理本身有 seen 落盘去重，崩溃后重跑不会重复建计划；
+    # 开关默认关，没开时 handler 只如实跳过并续排下一轮。
+    scheduler.register(
+        EMAIL_POLL_JOB,
+        _make_email_poll_handler(scheduler),
+        reentrant=True,
+    )
+    # S3-2 例程触发轮询：去重记账落盘在例程库，崩溃后重跑不重复触发。
+    scheduler.register(
+        ROUTINE_TRIGGERS_JOB,
+        _make_routine_triggers_handler(scheduler),
+        reentrant=True,
+    )
+    # 例程定时触发（能力阶段，宪章决定 ④）：一次到点一个作业，自续排
+    # 下一次；默认不可重入——动作可能已发聊天，崩溃后不重发，进死信。
+    scheduler.register(
+        ROUTINE_FIRE_JOB,
+        _make_routine_fire_handler(scheduler),
+    )
+    # S3-4 Bot 巡检：停摆判定与护栏状态落盘在巡检库，崩溃后重跑不
+    # 重复计数；拉起本身幂等（泵已活着且有进度时判定为 ok 不动）。
+    scheduler.register(
+        BOT_PATROL_JOB,
+        _make_bot_patrol_handler(scheduler),
+        reentrant=True,
+    )
+
+    # 重试耗尽的提醒不能静默消失：排程器死信时回调提醒服务记 missed + 摘要。
+    def _on_dead_letter(info: Dict[str, Any]) -> None:
+        if info.get("job_name") in (REMINDER_FIRE_JOB, REMINDER_DIGEST_JOB):
+            try:
+                svc = reminder_service or get_reminder_service(scheduler=scheduler)
+                svc.handle_dead_letter(info)
+            except Exception:  # noqa: BLE001 - 死信已落盘，回调失败只记录
+                logger.exception(
+                    "reminder dead-letter hook failed (job_id=%s)", info.get("id")
+                )
+            return
+        # 能力阶段：例程触发作业死信同样不能静默消失——往聊天里说一句。
+        if info.get("job_name") == ROUTINE_FIRE_JOB:
+            try:
+                from src.tasks.routines import get_routine_store, notify_chat
+
+                payload = info.get("payload") or {}
+                routine = get_routine_store().get_routine(
+                    str(payload.get("routine_id") or "")
+                )
+                name = (routine or {}).get("name") or str(
+                    payload.get("routine_id") or "例程"
+                )
+                notify_chat(
+                    f"例程「{name}」定时触发重试 3 次都没跑成，已进死信："
+                    f"{info.get('last_error') or ''}。去例程页看运行记录。"
+                )
+            except Exception:  # noqa: BLE001 - 死信已落盘，回调失败只记录
+                logger.exception(
+                    "routine dead-letter hook failed (job_id=%s)", info.get("id")
+                )
+            return
+
+    scheduler.on_dead_letter(_on_dead_letter)
+    # 每周自动检查更新：只提示新版本，绝不自动安装（src/upgrade/update_check.py）。
+    register_update_check_job(scheduler)
+    _register_intel_weekly_jobs(scheduler)
+    _register_morning_brief_jobs(scheduler)
+    _register_content_patrol_jobs(scheduler)
+    _register_daily_summary_jobs(scheduler)
+    return scheduler.registered_jobs()
+
+
+def _register_intel_weekly_jobs(scheduler: LocalScheduler) -> bool:
+    """注册并预约情报周报；情报模块缺失/导入失败不能拖垮 worker 启动。
+
+    失败只记一条 WARNING 并继续（不循环重试，避免启动时刷日志）。
+    """
+    try:
+        from src.intel.scheduling import register_weekly_jobs, seed_weekly_jobs
+    except Exception as exc:  # noqa: BLE001 - 可选模块，任何导入失败都不该阻断启动
+        logger.warning(
+            "情报周报未注册：无法导入 src.intel.scheduling（%s: %s）。"
+            "本次启动继续，不做重试。",
+            type(exc).__name__,
+            exc,
+        )
+        return False
+    try:
+        register_weekly_jobs(scheduler)
+        seed_weekly_jobs(scheduler)
+    except Exception as exc:  # noqa: BLE001 - 注册失败同样不能阻断启动
+        logger.warning(
+            "情报周报未注册：注册/预约失败（%s: %s）。本次启动继续，不做重试。",
+            type(exc).__name__,
+            exc,
+        )
+        return False
+    return True
+
+
+def _register_morning_brief_jobs(scheduler: LocalScheduler) -> bool:
+    """注册并预约晨间简报（S3-2 试点 Bot）；与情报周报同一失败隔离口径：
+    模块缺失/导入失败不能拖垮 worker 启动，失败只记一条 WARNING。"""
+    try:
+        from src.tasks.morning_brief import (
+            register_morning_brief_jobs,
+            seed_morning_brief_jobs,
+        )
+    except Exception as exc:  # noqa: BLE001 - 可选模块，任何导入失败都不该阻断启动
+        logger.warning(
+            "晨间简报未注册：无法导入 src.tasks.morning_brief（%s: %s）。"
+            "本次启动继续，不做重试。",
+            type(exc).__name__,
+            exc,
+        )
+        return False
+    try:
+        register_morning_brief_jobs(scheduler)
+        seed_morning_brief_jobs(scheduler)
+    except Exception as exc:  # noqa: BLE001 - 注册失败同样不能阻断启动
+        logger.warning(
+            "晨间简报未注册：注册/预约失败（%s: %s）。本次启动继续，不做重试。",
+            type(exc).__name__,
+            exc,
+        )
+        return False
+    return True
+
+
+def _register_content_patrol_jobs(scheduler: LocalScheduler) -> bool:
+    """注册并预约内容巡检（S3-4 试点 Bot）；与晨间简报同一失败隔离口径：
+    模块缺失/导入失败不能拖垮 worker 启动，失败只记一条 WARNING。"""
+    try:
+        from src.tasks.content_patrol import (
+            register_content_patrol_jobs,
+            seed_content_patrol_jobs,
+        )
+    except Exception as exc:  # noqa: BLE001 - 可选模块，任何导入失败都不该阻断启动
+        logger.warning(
+            "内容巡检未注册：无法导入 src.tasks.content_patrol（%s: %s）。"
+            "本次启动继续，不做重试。",
+            type(exc).__name__,
+            exc,
+        )
+        return False
+    try:
+        register_content_patrol_jobs(scheduler)
+        seed_content_patrol_jobs(scheduler)
+    except Exception as exc:  # noqa: BLE001 - 注册失败同样不能阻断启动
+        logger.warning(
+            "内容巡检未注册：注册/预约失败（%s: %s）。本次启动继续，不做重试。",
+            type(exc).__name__,
+            exc,
+        )
+        return False
+    return True
+
+
+def _register_daily_summary_jobs(scheduler: LocalScheduler) -> bool:
+    """Register + seed the S3-4 daily activity summary; failure-isolated
+    exactly like the morning brief (import/registration failure must
+    never break worker startup)."""
+    try:
+        from src.tasks.daily_summary import (
+            register_daily_summary_jobs,
+            seed_daily_summary_jobs,
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("daily summary not registered: import failed (%s: %s)", type(exc).__name__, exc)
+        return False
+    try:
+        register_daily_summary_jobs(scheduler)
+        seed_daily_summary_jobs(scheduler)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("daily summary not registered: register/seed failed (%s: %s)", type(exc).__name__, exc)
+        return False
+    return True
+
+
+def build_local_scheduler(audit_sink: Optional[AuditSink] = None) -> LocalScheduler:
+    """Configured local scheduler: handlers registered, first heartbeat queued.
+
+    Used by `jarvis-worker` and `jarvis-scheduler` entrypoints. Only **one**
+    process may run it against a given database (see the module docstring of
+    `src/tasks/local_scheduler.py`); supervisor disables it on the 2-process
+    worker group and enables it on the single-instance scheduler.
+    """
+    scheduler = LocalScheduler(audit_sink=audit_sink)
+    register_local_jobs(scheduler)
+    seed_local_jobs(scheduler)
+    seed_update_check_job(scheduler)
+    return scheduler
+
+
+def seed_local_jobs(scheduler: LocalScheduler) -> List[int]:
+    """Schedule the first heartbeat immediately (idempotent across restarts)."""
+    job_key = f"{HEARTBEAT_KEY_PREFIX}:start:{scheduler.now().isoformat()}"
+    job_id = scheduler.enqueue(
+        LOCAL_HEARTBEAT_JOB,
+        delay_seconds=0.0,
+        job_key=job_key,
+        payload={"interval_seconds": heartbeat_interval_seconds()},
+    )
+    # 每日自动备份：首启时排到下一个本地时间 03:00。job_key 按目标日期
+    # 派生，重启后重复入队会返回已有 job id，不会同一天备两次。
+    # 时间按排程器的时钟算（与 handler 的自调度同一口径）。
+    backup_run_at = next_daily_backup_run(scheduler.now())
+    backup_job_id = scheduler.enqueue(
+        DAILY_BACKUP_JOB,
+        run_at=backup_run_at,
+        job_key=_daily_backup_job_key(backup_run_at),
+        payload={},
+    )
+    # 每日自动清理：首启排到下一个本地时间 03:30（避开 03:00 备份）。
+    # job_key 按目标日期派生，重启后重复入队会返回已有 job id。
+    retention_run_at = next_daily_retention_run(scheduler.now())
+    retention_job_id = scheduler.enqueue(
+        RETENTION_JOB,
+        run_at=retention_run_at,
+        job_key=_retention_job_key(retention_run_at),
+        payload={},
+    )
+    # 邮件规则轮询：首启排在第一个间隔之后；job_key 按目标时刻派生，
+    # 重启重复入队返回已有 job id。开关没开时它只空转续排，不拉邮件。
+    email_run_at = scheduler.now() + timedelta(seconds=email_poll_interval_seconds())
+    email_job_id = scheduler.enqueue(
+        EMAIL_POLL_JOB,
+        run_at=email_run_at,
+        job_key=f"{EMAIL_POLL_KEY_PREFIX}:{email_run_at.isoformat()}",
+        payload={"interval_seconds": email_poll_interval_seconds()},
+    )
+    # S3-2 例程触发轮询：首启排在第一个间隔之后，job_key 按时刻派生。
+    triggers_run_at = scheduler.now() + timedelta(seconds=routine_triggers_interval_seconds())
+    triggers_job_id = scheduler.enqueue(
+        ROUTINE_TRIGGERS_JOB,
+        run_at=triggers_run_at,
+        job_key=f"{ROUTINE_TRIGGERS_KEY_PREFIX}:{triggers_run_at.isoformat()}",
+        payload={"interval_seconds": routine_triggers_interval_seconds()},
+    )
+    # S3-4 Bot 巡检：首启排在第一个间隔之后，job_key 按时刻派生。
+    patrol_run_at = scheduler.now() + timedelta(seconds=bot_patrol_interval_seconds())
+    patrol_job_id = scheduler.enqueue(
+        BOT_PATROL_JOB,
+        run_at=patrol_run_at,
+        job_key=f"{BOT_PATROL_KEY_PREFIX}:{patrol_run_at.isoformat()}",
+        payload={"interval_seconds": bot_patrol_interval_seconds()},
+    )
+    # 能力阶段：例程定时触发作业播种（只排启用的定时例程；失败只记
+    # WARNING 不阻断启动，见 seed_routine_fire_jobs）。
+    seed_routine_fire_jobs(scheduler)
+    return [job_id, backup_job_id, retention_job_id, email_job_id, triggers_job_id, patrol_job_id]
+
+
+def _make_heartbeat_handler(scheduler: LocalScheduler):
+    async def handler(interval_seconds: float | None = None, **_: Any) -> Dict[str, Any]:
+        return await local_heartbeat(scheduler, interval_seconds)
+
+    return handler
+
+
+def _make_daily_backup_handler(scheduler: LocalScheduler):
+    async def handler(**payload: Any) -> Dict[str, Any]:
+        return await daily_backup(scheduler, **payload)
+
+    return handler
+
+
+def _make_retention_handler(scheduler: LocalScheduler):
+    async def handler(**payload: Any) -> Dict[str, Any]:
+        return await retention_daily(scheduler, **payload)
+
+    return handler
+
+
+def _make_email_poll_handler(scheduler: LocalScheduler):
+    async def handler(interval_seconds: float | None = None, **_: Any) -> Dict[str, Any]:
+        return await email_poll(scheduler, interval_seconds)
+
+    return handler
+
+
+def _make_routine_triggers_handler(scheduler: LocalScheduler):
+    async def handler(interval_seconds: float | None = None, **_: Any) -> Dict[str, Any]:
+        return await routine_triggers_poll(scheduler, interval_seconds)
+
+    return handler
+
+
+def _make_bot_patrol_handler(scheduler: LocalScheduler):
+    async def handler(interval_seconds: float | None = None, **_: Any) -> Dict[str, Any]:
+        return await bot_patrol(scheduler, interval_seconds)
+
+    return handler
+
+
+def _make_routine_fire_handler(scheduler: LocalScheduler):
+    async def handler(routine_id: str, occurrence: float, **_: Any) -> Dict[str, Any]:
+        return await routine_fire(scheduler, routine_id, occurrence)
+
+    return handler
+
+
+def _make_reminder_handler(scheduler: LocalScheduler, service=None):
+    async def handler(**payload: Any) -> Dict[str, Any]:
+        svc = service or get_reminder_service(scheduler=scheduler)
+        # 通知会阻塞（PowerShell 气泡/文件写入），放线程池执行，别卡住 tick 循环。
+        return await asyncio.to_thread(svc.handle_fire, payload)
+
+    return handler
+
+
+def _make_reminder_digest_handler(scheduler: LocalScheduler, service=None):
+    async def handler(**payload: Any) -> Dict[str, Any]:
+        svc = service or get_reminder_service(scheduler=scheduler)
+        return await asyncio.to_thread(svc.handle_digest, payload)
+
+    return handler

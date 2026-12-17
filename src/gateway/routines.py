@@ -1,0 +1,773 @@
+"""例程管理接口（任务 5）。
+
+定时 / webhook 是第一批触发器；第三季 S3-2 接入邮件（email）与日历
+（calendar）触发器及 agent_goal 动作。新消息触发器还没接，创建时
+直接 422，不画假选项。
+
+webhook 调用不走人类登录——只认密钥（``X-Routine-Secret``），密钥错了
+401 并记审计；其余端点都要人类 Owner。
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import time
+from typing import Any, Callable, Dict, List, Optional
+
+from fastapi import APIRouter, Body, Depends, Header, HTTPException, Request
+from pydantic import BaseModel, Field
+
+from src.tasks.natural_schedule import parse_natural_schedule
+from src.tasks.routines import (
+    ACTION_AGENT_GOAL,
+    ACTION_CHAT_MESSAGE,
+    ACTION_CREATE_PLAN,
+    ACTION_WEB_RESEARCH,
+    ALLOWED_ACTIONS,
+    ALLOWED_TRIGGERS,
+    DEFAULT_WINDOW_END,
+    DEFAULT_WINDOW_START,
+    TRIGGER_CALENDAR,
+    TRIGGER_EMAIL,
+    TRIGGER_SCHEDULE,
+    TRIGGER_WEBHOOK,
+    CronSchedule,
+    RoutineError,
+    RoutineRunner,
+    email_trigger_status,
+    generate_webhook_secret,
+    get_routine_store,
+    resolve_timezone,
+    routine_spend,
+    validate_plan_steps,
+    validate_trigger_config,
+    validate_window,
+)
+from .approvals import _is_root, _owners_for, _principal
+
+logger = logging.getLogger(__name__)
+
+
+def _hosted_scheduler(request: Request):
+    """网关进程内托管的那份 LocalScheduler（没有时返回 None）。"""
+    host = getattr(request.app.state, "local_scheduler_host", None)
+    return getattr(host, "scheduler", None) if host is not None else None
+
+
+def _sync_routine_fire(request: Request, routine: Dict[str, Any],
+                       *, cancel_only: bool = False) -> None:
+    """建/改/开关例程后同步触发作业（能力阶段）。
+
+    有托管排程器时即时排队（先取消该例程的旧待触发作业，再按新的
+    next_run_at 排）；本进程未托管时记 INFO——排程器启动播种会补排，
+    不静默丢任务。
+    """
+    from src.tasks.routines import ROUTINE_FIRE_KEY_PREFIX, enqueue_routine_fire
+
+    routine_id = str(routine.get("routine_id") or "")
+    if not routine_id:
+        return
+    scheduler = _hosted_scheduler(request)
+    if scheduler is None:
+        logger.info(
+            "例程 %s 的触发作业未即时排队：本进程未托管排程器，启动播种补排",
+            routine_id,
+        )
+        return
+    try:
+        scheduler.cancel_jobs_by_prefix(f"{ROUTINE_FIRE_KEY_PREFIX}:{routine_id}:")
+    except Exception:  # noqa: BLE001 - 取消旧作业失败不阻断新排队
+        logger.warning("routine fire job cancel failed: %s", routine_id, exc_info=True)
+    if cancel_only:
+        return
+    enqueue_routine_fire(scheduler, routine)
+
+
+def _cancel_routine_fire(request: Request, routine_id: str) -> None:
+    """删例程时取消其待触发作业（没有托管排程器时跳过）。"""
+    from src.tasks.routines import ROUTINE_FIRE_KEY_PREFIX
+
+    scheduler = _hosted_scheduler(request)
+    if scheduler is None:
+        return
+    try:
+        scheduler.cancel_jobs_by_prefix(f"{ROUTINE_FIRE_KEY_PREFIX}:{routine_id}:")
+    except Exception:  # noqa: BLE001 - 取消失败不阻断删除
+        logger.warning("routine fire job cancel failed: %s", routine_id, exc_info=True)
+
+
+def _http_error(exc: RoutineError) -> HTTPException:
+    return HTTPException(
+        status_code=exc.status_code,
+        detail={"code": exc.code, "message": exc.message},
+    )
+
+
+def _audit(action: str, *, principal_id: str, outcome: str,
+           details: Dict[str, Any], correlation_id: str) -> None:
+    try:
+        from src.kernels.audit import AuditEventType, AuditScope, log_event
+
+        log_event(
+            AuditEventType.STATE_CHANGE,
+            principal_id or "system",
+            AuditScope.L1,
+            outcome,
+            {"action": action, **details},
+            correlation_id=correlation_id,
+        )
+    except Exception:  # noqa: BLE001 - 审计写不进去不能拖垮例程接口
+        logger.warning("routine audit failed: %s", action)
+
+
+# 请求模型放模块级：FastAPI 要在模块全局解析到它们。
+class RoutineCreateRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    trigger_type: str = Field(min_length=1, max_length=20)
+    schedule: str = Field(default="", max_length=100)
+    # 能力阶段：自然语言时间（“每天早上 8 点”），有它时优先于 schedule。
+    schedule_text: str = Field(default="", max_length=200)
+    timezone: str = Field(default="Asia/Shanghai", max_length=100)
+    # 能力阶段：执行窗口（默认 08:00–22:00）与手动/自动开关（默认自动）。
+    window_start: str = Field(default=DEFAULT_WINDOW_START, max_length=5)
+    window_end: str = Field(default=DEFAULT_WINDOW_END, max_length=5)
+    auto_run: bool = True
+    # v1.0 301：每例程费用上限（None = 不限）与结算周期（默认 day）。
+    cost_limit: Optional[float] = Field(default=None, ge=0, le=1e9)
+    cost_period: str = Field(default="day", max_length=10)
+    action_kind: str = Field(min_length=1, max_length=20)
+    action_text: str = Field(default="", max_length=2000)
+    plan_title: str = Field(default="", max_length=200)
+    plan_goal: str = Field(default="", max_length=2000)
+    plan_steps: List[Dict[str, Any]] = Field(default_factory=list)
+    # S3-2：agent_goal 的执行 Bot/员工（可空）与 email/calendar 触发配置。
+    agent_bot: str = Field(default="", max_length=200)
+    trigger_config: Dict[str, Any] = Field(default_factory=dict)
+    # R6 Fix-C (R6-7): 同名例程确认 -- 新建时已有同名例程，先回 409 请
+    # 客户端弹确认框；用户点确认后带 confirm_duplicate=true 再调一次，
+    # 允许建第二条。缺省 false，绝不悄悄建重名。
+    confirm_duplicate: bool = False
+    e6: Dict[str, Any] = Field(default_factory=dict)
+
+
+class PauseAllRequest(BaseModel):
+    paused: bool
+
+
+class RoutineImportShareRequest(BaseModel):
+    """E24: typed body for import-share (was untyped Dict payload).
+
+    Extra keys stay allowed so a bare share definition (no ``share``
+    wrapper, the pre-E24 accepted shape) keeps working via model_extra.
+    """
+
+    model_config = {"extra": "allow"}
+
+    share: Dict[str, Any] = Field(default_factory=dict)
+
+
+class RoutineUpdateRequest(BaseModel):
+    """改名 / 改时间 / 改窗口 / 改手动自动 / 改费用上限：传了的才改，一个都不传 422。"""
+
+    name: Optional[str] = None
+    schedule: Optional[str] = None
+    schedule_text: Optional[str] = None
+    timezone: Optional[str] = None
+    window_start: Optional[str] = None
+    window_end: Optional[str] = None
+    auto_run: Optional[bool] = None
+    # v1.0 301：费用上限（显式 null = 清上限）与结算周期。
+    cost_limit: Optional[float] = None
+    cost_period: Optional[str] = None
+    e6: Optional[Dict[str, Any]] = None
+
+
+def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIRouter:
+    from .approvals import _no_viewer
+
+    dependency = viewer_dependency or _no_viewer
+    router = APIRouter(prefix="/v1/routines", tags=["routines"])
+
+    def _store():
+        return get_routine_store()
+
+    def _require_routine(routine_id: str, viewer: Any) -> Dict[str, Any]:
+        routine = _store().get_routine(routine_id)
+        owners = _owners_for(viewer)
+        if routine is None or (
+            owners is not None and routine.get("owner_account_id") not in owners
+        ):
+            raise HTTPException(
+                status_code=404,
+                detail={"code": "routine_not_found", "message": f"例程不存在：{routine_id}"},
+            )
+        return routine
+
+    def _require_root(viewer: Any) -> str:
+        if not _is_root(viewer):
+            raise HTTPException(
+                status_code=403,
+                detail={"code": "not_owner", "message": "只有 Owner 能管理例程"},
+            )
+        return _principal(viewer)
+
+    @router.post("", status_code=201)
+    def create_routine(payload: RoutineCreateRequest, request: Request,
+                       viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        owner = _require_root(viewer)
+        trigger_type = (payload.trigger_type or "").strip()
+        if trigger_type not in ALLOWED_TRIGGERS:
+            if trigger_type in ("new_email", "new_message", "calendar_event"):
+                raise HTTPException(
+                    status_code=422,
+                    detail={
+                        "code": "trigger_not_ready",
+                        "message": f"触发器「{trigger_type}」还没接，现在只有定时、webhook、邮件和日历四种",
+                    },
+                )
+            raise HTTPException(
+                status_code=422,
+                detail={"code": "bad_trigger", "message": f"没有这种触发器：{trigger_type}"},
+            )
+        action_kind = (payload.action_kind or "").strip()
+        if action_kind not in ALLOWED_ACTIONS:
+            raise HTTPException(
+                status_code=422,
+                detail={"code": "bad_action", "message": f"没有这种例程动作：{action_kind}"},
+            )
+        schedule = (payload.schedule or "").strip()
+        timezone_name = (payload.timezone or "Asia/Shanghai").strip()
+        # v1.0 301：费用上限与结算周期（所有触发类型通用；范围由模型层 ge/le 拦）。
+        from src.tasks.routines import COST_PERIODS
+
+        cost_period = (payload.cost_period or "day").strip().lower()
+        if cost_period not in COST_PERIODS:
+            raise HTTPException(
+                status_code=422,
+                detail={"code": "bad_cost_period", "message": "结算周期只能是 day / week / month"},
+            )
+        # 能力阶段：自然语言时间优先于 cron 串（“每天早上 8 点”→ 0 8 * * *）。
+        schedule_description = ""
+        schedule_text = (payload.schedule_text or "").strip()
+        if trigger_type == TRIGGER_SCHEDULE and schedule_text:
+            try:
+                parsed = parse_natural_schedule(schedule_text)
+            except ValueError as exc:
+                raise HTTPException(
+                    status_code=422,
+                    detail={"code": "bad_schedule_text", "message": str(exc)},
+                )
+            schedule = parsed["cron"]
+            schedule_description = parsed["description"]
+        plan_steps: List[Dict[str, Any]] = []
+        trigger_config: Dict[str, Any] = {}
+        try:
+            if trigger_type == TRIGGER_SCHEDULE:
+                CronSchedule(schedule)
+                resolve_timezone(timezone_name)
+                validate_window(payload.window_start)
+                validate_window(payload.window_end)
+            if trigger_type in (TRIGGER_EMAIL, TRIGGER_CALENDAR):
+                trigger_config = validate_trigger_config(
+                    trigger_type, payload.trigger_config or {}
+                )
+            if action_kind == ACTION_CHAT_MESSAGE and not (payload.action_text or "").strip():
+                raise RoutineError(422, "empty_action", "发消息的例程要先写一句话")
+            if action_kind == ACTION_WEB_RESEARCH and not (payload.action_text or "").strip():
+                raise RoutineError(422, "empty_action", "定时查询的例程要先写查询词")
+            if action_kind == ACTION_AGENT_GOAL and not (payload.action_text or "").strip():
+                raise RoutineError(422, "empty_action", "让贾维斯干活的例程要先写目标描述")
+            if action_kind == ACTION_CREATE_PLAN:
+                plan_steps = validate_plan_steps(payload.plan_steps)
+                # mascot-live 写入方：agent_bot 能确证成员工 ID 时先
+                # 写入 plan_steps 空位；此刻确证不了不报错（员工可能
+                # 后建），到点建计划时 RoutineRunner 再确证一次。
+                from src.tasks.routines import (
+                    resolve_agent_bot_id,
+                    stamp_plan_steps_bot_id,
+                )
+
+                stamp_plan_steps_bot_id(plan_steps, resolve_agent_bot_id(
+                    payload.agent_bot, owner))
+                if not (payload.plan_title or "").strip():
+                    raise RoutineError(422, "empty_plan_title", "建计划的例程要先写计划标题")
+        except RoutineError as exc:
+            raise _http_error(exc)
+        # R6 Fix-C (R6-7): 同名例程提示 -- 同一账号下已有同名例程且本次
+        # 未带确认时，409 请客户端弹「已有同名例程，是否仍要新建？」
+        # 确认框；点取消即停在这里（什么都没建），点确认带
+        # confirm_duplicate=true 再调一次才建第二条。
+        name = (payload.name or "").strip()
+        existing = _store().find_routines_by_name(name, owner)
+        if existing and not payload.confirm_duplicate:
+            first = existing[0]
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "duplicate_routine_name",
+                    "message": "已有同名例程，是否仍要新建？",
+                    "existing_routine_id": str(first.get("routine_id") or ""),
+                    "existing_routine_name": str(first.get("name") or ""),
+                    "existing_count": len(existing),
+                },
+            )
+        webhook_secret = generate_webhook_secret() if trigger_type == TRIGGER_WEBHOOK else ""
+        try:
+            routine = _store().create_routine(
+                name=payload.name.strip(),
+                owner_account_id=owner,
+                created_by=owner,
+                trigger_type=trigger_type,
+                schedule=schedule,
+                timezone_name=timezone_name,
+                action_kind=action_kind,
+                action_text=(payload.action_text or "").strip(),
+                plan_title=(payload.plan_title or "").strip(),
+                plan_goal=(payload.plan_goal or "").strip(),
+                plan_steps=plan_steps,
+                webhook_secret=webhook_secret,
+                agent_bot=(payload.agent_bot or "").strip(),
+                trigger_config=trigger_config,
+                window_start=(payload.window_start or DEFAULT_WINDOW_START),
+                window_end=(payload.window_end or DEFAULT_WINDOW_END),
+                auto_run=bool(payload.auto_run),
+                cost_limit=payload.cost_limit,
+                cost_period=cost_period,
+            )
+            if payload.e6:
+                from src.tasks.routines import validate_e6
+                routine = _store().update_routine(
+                    routine["routine_id"], e6_json=json.dumps(validate_e6(payload.e6), ensure_ascii=False))
+        except RoutineError as exc:
+            raise _http_error(exc)
+        _audit(
+            "routine.created",
+            principal_id=owner,
+            outcome="success",
+            details={
+                "routine_id": routine["routine_id"],
+                "trigger_type": trigger_type,
+                # R6 Fix-C (R6-7): 用户在同名确认框点确认后建的第二条，留痕。
+                "duplicate_confirmed": bool(payload.confirm_duplicate and existing),
+            },
+            correlation_id=str(routine["routine_id"]),
+        )
+        # 能力阶段：定时例程建好即排触发作业（无托管排程器时启动播种补排）。
+        if trigger_type == TRIGGER_SCHEDULE:
+            _sync_routine_fire(request, routine)
+        # webhook 密钥只在创建时返回一次：之后再也查不到，丢了就重建例程。
+        body: Dict[str, Any] = {"routine": routine}
+        if schedule_description:
+            body["schedule_description"] = schedule_description
+        if webhook_secret:
+            body["webhook_secret"] = webhook_secret
+            body["webhook_url"] = f"/v1/routines/{routine['routine_id']}/webhook"
+        return body
+
+    @router.get("")
+    def list_routines(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        routines = _store().list_routines(owners=_owners_for(viewer), limit=200)
+        for _r in routines:  # E6 507 spend view per routine
+            try:
+                _r["spend"] = routine_spend(_store(), _r)
+            except Exception:
+                _r["spend"] = None
+        body: Dict[str, Any] = {"routines": routines, "paused_all": _store().get_paused_all()}
+        # S3-2：有邮件触发器时如实带上接通状态（未接通就写未接通，
+        # 不假装在监听）；没有邮件例程时不加这个字段。
+        if any(r.get("trigger_type") == TRIGGER_EMAIL for r in routines):
+            body["email_trigger_status"] = email_trigger_status()
+        return body
+
+    @router.get("/trigger-status")
+    def trigger_status(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        """S3-2 触发器接通状态面：邮件转述 email_rules 真实状态；
+        日历走本机 CalendarStore + 本地排程器轮询，恒为本机可用。"""
+        _require_root(viewer)
+        return {
+            "email": email_trigger_status(),
+            "calendar": {
+                "trigger": TRIGGER_CALENDAR,
+                "listening": True,
+                "note": "日历触发走本机日历库 + 本地排程器周期轮询（jarvis.routines.triggers）。",
+            },
+        }
+
+    @router.get("/summary")
+    def routines_summary(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        owners = _owners_for(viewer)
+        routines = _store().list_routines(owners=owners, limit=500)
+        failures = _store().recent_failures(
+            owners=owners, since=time.time() - 24 * 3600, limit=200
+        )
+        return {
+            "total": len(routines),
+            "enabled": sum(1 for item in routines if item.get("enabled")),
+            "auto_paused": sum(1 for item in routines if item.get("auto_paused")),
+            "failed_24h": len(failures),
+            "paused_all": _store().get_paused_all(),
+        }
+
+    @router.get("/settings")
+    def get_settings(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        _require_root(viewer)
+        return {"paused_all": _store().get_paused_all()}
+
+    @router.post("/settings/pause-all")
+    def set_pause_all(payload: PauseAllRequest, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        owner = _require_root(viewer)
+        paused = _store().set_paused_all(bool(payload.paused))
+        _audit(
+            "routine.pause_all",
+            principal_id=owner,
+            outcome="success",
+            details={"paused": paused},
+            correlation_id="routines",
+        )
+        return {"paused_all": paused}
+
+    @router.get("/{routine_id}")
+    def get_routine(routine_id: str, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        routine = _require_routine(routine_id, viewer)
+        runs = _store().list_runs(routine_id, limit=20)
+        # v1.0 301：本期花费视图（上限/已用/是否超限；无价时如实标未知）。
+        return {
+            "routine": routine,
+            "runs": runs,
+            "spend": routine_spend(_store(), routine),
+        }
+
+    @router.get("/{routine_id}/runs")
+    def list_runs(routine_id: str, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        _require_routine(routine_id, viewer)
+        return {"runs": _store().list_runs(routine_id, limit=100)}
+
+    @router.patch("/{routine_id}")
+    def update_routine(routine_id: str, payload: RoutineUpdateRequest,
+                       request: Request,
+                       viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        """改名 / 改时间 / 改窗口 / 改手动自动：改名真的存库；改时间只对
+        定时例程有效，新时间过 cron 校验，下次到点按新时间从现在重算；
+        开关、失败计数、运行记录、错过规则都不动。改时间/窗口/手动自动
+        后同步重排触发作业。"""
+        owner = _require_root(viewer)
+        _require_routine(routine_id, viewer)
+        if (
+            payload.name is None
+            and payload.schedule is None
+            and payload.schedule_text is None
+            and payload.timezone is None
+            and payload.window_start is None
+            and payload.window_end is None
+            and payload.auto_run is None
+            and "cost_limit" not in payload.model_fields_set
+            and payload.cost_period is None
+            and payload.e6 is None
+        ):
+            raise HTTPException(
+                status_code=422,
+                detail={"code": "nothing_to_update", "message": "没传要改的东西：名字、时间、窗口、手动自动或费用上限至少传一个"},
+            )
+        schedule = payload.schedule
+        schedule_description = ""
+        if payload.schedule_text is not None and (payload.schedule_text or "").strip():
+            try:
+                parsed = parse_natural_schedule(payload.schedule_text)
+            except ValueError as exc:
+                raise HTTPException(
+                    status_code=422,
+                    detail={"code": "bad_schedule_text", "message": str(exc)},
+                )
+            schedule = parsed["cron"]
+            schedule_description = parsed["description"]
+        try:
+            # v1.0 301：cost_limit 用 model_fields_set 区分「未传」与
+            # 「显式 null = 清上限」；cost_period 只传了才改。
+            cap_kwargs: Dict[str, Any] = {}
+            if "cost_limit" in payload.model_fields_set:
+                cap_kwargs["cost_limit"] = payload.cost_limit
+            if payload.cost_period is not None:
+                cap_kwargs["cost_period"] = payload.cost_period
+            if payload.e6 is not None:
+                from src.tasks.routines import validate_e6, e6_of
+                _cur = _store().get_routine(routine_id) or {}
+                _merged = dict(e6_of(_cur)); _merged.update(validate_e6(payload.e6))
+                _store().update_routine(routine_id, e6_json=json.dumps(_merged, ensure_ascii=False))
+            updated = _store().update_routine_details(
+                routine_id,
+                name=payload.name,
+                schedule=schedule,
+                timezone_name=payload.timezone,
+                window_start=payload.window_start,
+                window_end=payload.window_end,
+                auto_run=payload.auto_run,
+                **cap_kwargs,
+            )
+        except RoutineError as exc:
+            raise _http_error(exc)
+        _audit(
+            "routine.updated",
+            principal_id=owner,
+            outcome="success",
+            details={
+                "routine_id": routine_id,
+                "changed": [
+                    field
+                    for field, value in (
+                        ("name", payload.name),
+                        ("schedule", payload.schedule),
+                        ("schedule_text", payload.schedule_text),
+                        ("timezone", payload.timezone),
+                        ("window_start", payload.window_start),
+                        ("window_end", payload.window_end),
+                        ("auto_run", payload.auto_run),
+                        (
+                            "cost_limit",
+                            payload.cost_limit
+                            if "cost_limit" in payload.model_fields_set
+                            else None,
+                        ),
+                        ("cost_period", payload.cost_period),
+                    )
+                    if value is not None
+                ],
+            },
+            correlation_id=routine_id,
+        )
+        # 能力阶段：改时间/窗口/手动自动后同步重排触发作业。
+        if updated.get("trigger_type") == TRIGGER_SCHEDULE and (
+            schedule is not None
+            or payload.timezone is not None
+            or payload.window_start is not None
+            or payload.window_end is not None
+            or payload.auto_run is not None
+        ):
+            _sync_routine_fire(request, updated)
+        body: Dict[str, Any] = {"routine": updated}
+        if schedule_description:
+            body["schedule_description"] = schedule_description
+        return body
+
+    @router.post("/{routine_id}/enable")
+    def enable_routine(routine_id: str, request: Request,
+                       viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        owner = _require_root(viewer)
+        routine = _require_routine(routine_id, viewer)
+        try:
+            # 重新打开 = Hughes 看过了：失败计数与自动暂停一起清零，运行记录还在。
+            updated = _store().update_routine(
+                routine_id, enabled=1, auto_paused=0, consecutive_failures=0
+            )
+        except RoutineError as exc:
+            raise _http_error(exc)
+        _audit(
+            "routine.enabled",
+            principal_id=owner,
+            outcome="success",
+            details={"routine_id": routine_id},
+            correlation_id=routine_id,
+        )
+        # 能力阶段：重新打开后即排触发作业（无托管排程器时启动播种补排）。
+        if updated.get("trigger_type") == TRIGGER_SCHEDULE:
+            _sync_routine_fire(request, updated)
+        return {"routine": updated}
+
+    @router.post("/{routine_id}/disable")
+    def disable_routine(routine_id: str, request: Request,
+                        viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        owner = _require_root(viewer)
+        _require_routine(routine_id, viewer)
+        try:
+            updated = _store().update_routine(routine_id, enabled=0)
+        except RoutineError as exc:
+            raise _http_error(exc)
+        _audit(
+            "routine.disabled",
+            principal_id=owner,
+            outcome="success",
+            details={"routine_id": routine_id},
+            correlation_id=routine_id,
+        )
+        # 能力阶段：停用即取消待触发作业（触发作业本身也会因 enabled=0 跳过）。
+        _sync_routine_fire(request, updated, cancel_only=True)
+        return {"routine": updated}
+
+    @router.post("/{routine_id}/run")
+    def run_routine_now(routine_id: str, first_run_approved: bool = False,
+                        viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        # first_run_approved：示教例程首跑必审的批准开关（S3-2 TEACH）。
+        # 机主在例程页点「批准首跑」时带上；不带时首跑只记待审记录。
+        owner = _require_root(viewer)
+        routine = _require_routine(routine_id, viewer)
+        if not routine.get("enabled"):
+            raise HTTPException(
+                status_code=409,
+                detail={"code": "routine_disabled", "message": "例程已停用，先打开再手动运行"},
+            )
+        if _store().get_paused_all():
+            raise HTTPException(
+                status_code=409,
+                detail={"code": "routines_paused_all", "message": "全部例程已暂停，先恢复再手动运行"},
+            )
+        record = RoutineRunner(_store()).run_once(
+            routine, trigger="manual", first_run_approved=bool(first_run_approved)
+        )
+        return {"run": record, "routine": _store().get_routine(routine_id)}
+
+    @router.delete("/{routine_id}")
+    def delete_routine(routine_id: str, request: Request,
+                       viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        owner = _require_root(viewer)
+        _require_routine(routine_id, viewer)
+        try:
+            _store().delete_routine(routine_id)
+        except RoutineError as exc:
+            raise _http_error(exc)
+        _audit(
+            "routine.deleted",
+            principal_id=owner,
+            outcome="success",
+            details={"routine_id": routine_id},
+            correlation_id=routine_id,
+        )
+        # 能力阶段：删例程即取消其待触发作业（触发作业本身遇已删例程会断链）。
+        _cancel_routine_fire(request, routine_id)
+        return {"deleted": True, "routine_id": routine_id}
+
+    @router.post("/{routine_id}/skip-next")
+    def skip_next(routine_id: str, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        """E6 501: skip the next scheduled fire once."""
+        owner = _require_root(viewer)
+        routine = _require_routine(routine_id, viewer)
+        from src.tasks.routines import e6_of
+        merged = dict(e6_of(routine)); merged["skip_next"] = True
+        updated = _store().update_routine(routine_id, e6_json=json.dumps(merged, ensure_ascii=False))
+        _audit("routine.skip_next", principal_id=owner, outcome="success",
+               details={"routine_id": routine_id}, correlation_id=routine_id)
+        return {"routine": updated, "skip_next": True}
+
+    @router.get("/{routine_id}/share")
+    def share_routine(routine_id: str, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        """E6 510: export a shareable definition (no secrets/owner)."""
+        _require_root(viewer)
+        r = _require_routine(routine_id, viewer)
+        keys = ("name","trigger_type","schedule","timezone","action_kind","action_text",
+                "agent_bot","window_start","window_end","auto_run","cost_limit","cost_period","e6")
+        return {"share": {"kind": "jarvis.routine.share.v1",
+                          **{k: r.get(k) for k in keys}}}
+
+    @router.post("/import-share", status_code=201)
+    def import_share(payload: RoutineImportShareRequest, request: Request = None,
+                     viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        """E6 510: import a shared routine definition as a new routine."""
+        owner = _require_root(viewer)
+        share = payload.share if payload.share else dict(payload.model_extra or {})
+        if not isinstance(share, dict) or not str(share.get("name") or "").strip():
+            raise HTTPException(status_code=422, detail={"code": "bad_share", "message": "分享内容缺名字"})
+        create = RoutineCreateRequest(
+            name=str(share["name"])[:200],
+            trigger_type=str(share.get("trigger_type") or "schedule"),
+            schedule=str(share.get("schedule") or ""),
+            timezone=str(share.get("timezone") or "Asia/Shanghai"),
+            action_kind=str(share.get("action_kind") or "chat_message"),
+            action_text=str(share.get("action_text") or ""),
+            agent_bot=str(share.get("agent_bot") or ""),
+            window_start=str(share.get("window_start") or DEFAULT_WINDOW_START),
+            window_end=str(share.get("window_end") or DEFAULT_WINDOW_END),
+            auto_run=bool(share.get("auto_run", True)),
+            cost_limit=share.get("cost_limit"),
+            cost_period=str(share.get("cost_period") or "day"),
+            confirm_duplicate=True,
+            e6=share.get("e6") if isinstance(share.get("e6"), dict) else {},
+        )
+        return create_routine(create, request, viewer)
+
+    @router.post("/{routine_id}/webhook/revoke")
+    def revoke_webhook(routine_id: str, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        """吊销 webhook 密钥（P3）：旧密钥立即失效，此后调用都 401。"""
+        owner = _require_root(viewer)
+        _require_routine(routine_id, viewer)
+        try:
+            routine = _store().revoke_webhook_secret(routine_id)
+        except RoutineError as exc:
+            raise _http_error(exc)
+        _audit(
+            "routine.webhook_revoked",
+            principal_id=owner,
+            outcome="success",
+            details={"routine_id": routine_id},
+            correlation_id=routine_id,
+        )
+        return {"revoked": True, "routine": routine}
+
+    @router.post("/{routine_id}/webhook/rotate")
+    def rotate_webhook(routine_id: str, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        """轮换 webhook 密钥（P3）：新密钥只返回一次明文，旧密钥立即失效。"""
+        owner = _require_root(viewer)
+        _require_routine(routine_id, viewer)
+        try:
+            result = _store().rotate_webhook_secret(routine_id)
+        except RoutineError as exc:
+            raise _http_error(exc)
+        _audit(
+            "routine.webhook_rotated",
+            principal_id=owner,
+            outcome="success",
+            details={"routine_id": routine_id},
+            correlation_id=routine_id,
+        )
+        return {
+            "rotated": True,
+            "routine": result["routine"],
+            "webhook_secret": result["webhook_secret"],
+        }
+
+    @router.post("/{routine_id}/webhook")
+    def webhook_trigger(
+        routine_id: str,
+        x_routine_secret: Optional[str] = Header(default=None),
+        payload: Optional[Dict[str, Any]] = Body(default=None),
+    ) -> Dict[str, Any]:
+        """webhook 触发：不走人类登录，只认密钥。密钥错了 401 并记审计。"""
+        routine = _store().get_routine(routine_id)
+        if routine is None:
+            raise HTTPException(
+                status_code=404,
+                detail={"code": "routine_not_found", "message": f"例程不存在：{routine_id}"},
+            )
+        secret = (x_routine_secret or "").strip()
+        if not secret or not _store().verify_webhook_secret(routine_id, secret):
+            _audit(
+                "routine.webhook_denied",
+                principal_id="webhook",
+                outcome="deny",
+                details={"routine_id": routine_id},
+                correlation_id=routine_id,
+            )
+            raise HTTPException(
+                status_code=401,
+                detail={"code": "bad_webhook_secret", "message": "webhook 密钥不对"},
+            )
+        if not routine.get("enabled"):
+            raise HTTPException(
+                status_code=409,
+                detail={"code": "routine_disabled", "message": "例程已停用，webhook 不触发"},
+            )
+        if _store().get_paused_all():
+            record = _store().record_run(
+                routine_id=routine_id,
+                trigger="webhook",
+                reason="webhook 调用（已跳过：全局暂停）",
+                status="skipped",
+                result_text="到点但全局暂停，没执行，不补跑。",
+                started_at=time.time(),
+                ended_at=time.time(),
+            )
+            return {"run": record}
+        record = RoutineRunner(_store()).run_once(
+            routine, trigger="webhook", reason="webhook 调用"
+        )
+        return {"run": record}
+
+    return router

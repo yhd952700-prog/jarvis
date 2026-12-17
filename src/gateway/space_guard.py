@@ -1,0 +1,137 @@
+"""Space / 账号隔离守卫（fullaudit-F3）。
+
+背景：Model Hub / Permission Center 此前只有 ``_require_human``，任一已
+认证成员（viewer）都能改删 Provider、用他人 Secret 探活、grant-all
+任意员工、批准审批单。且各员工级端点不认 ``?space_id=``，在甲公司
+上下文带乙员工 id 改删会被静默执行（参数被忽略）。
+
+口径：
+- 根账号（含零账号 standalone 本地会话，``is_root``）是管理面主人，
+  全通——Hughes 本地使用不受影响。
+- 成员只能读自己员工的绑定/权限/审批策略；管理写（Provider、
+  global-default、grant-all、pause、approve 等）一律 403。
+- 带 ``space_id`` 上下文时，员工不在该 Space 一律中性 404
+  （与不存在同形，不泄露存在性）。
+"""
+from __future__ import annotations
+
+from typing import Optional
+
+from fastapi import HTTPException
+
+from .account_context import AccountContext
+
+
+def _404() -> HTTPException:
+    return HTTPException(404, detail={"code": "company_or_space_not_found",
+                                       "message": "找不到该员工/Space"})
+
+
+def require_owner_admin(context: AccountContext) -> None:
+    """管理面写/读：仅根账号（含零账号本地会话）。"""
+    if not context.is_root:
+        raise HTTPException(403, detail={
+            "code": "owner_required",
+            "message": "该管理操作仅限主人账号。"})
+
+
+def _visible_bot(context: AccountContext, agent_id: str):
+    try:
+        from ..workbench.store import get_workbench_store
+        principals = list(context.subtree) if context.subtree else [context.principal]
+        return get_workbench_store().get_bot(principals, agent_id)
+    except Exception:
+        return None
+
+
+def require_agent_read(context: AccountContext, agent_id: str,
+                       space_id: Optional[str] = None) -> None:
+    """员工级只读：根全通；成员仅自己可见的员工，否则 404。"""
+    if not context.is_root and _visible_bot(context, agent_id) is None:
+        raise _404()
+    assert_agent_in_space(agent_id, space_id)
+
+
+def require_agent_admin(context: AccountContext, agent_id: str,
+                        space_id: Optional[str] = None) -> None:
+    """员工级管理写：仅根；带 Space 上下文时员工须在该 Space。"""
+    require_owner_admin(context)
+    assert_agent_in_space(agent_id, space_id)
+
+
+def assert_agent_in_space(agent_id: str, space_id: Optional[str]) -> None:
+    if not space_id:
+        return
+    from ..company_space import JARVIS_AGENT_ID, get_company_space_store
+    store = get_company_space_store()
+    if str(agent_id or "").strip() == JARVIS_AGENT_ID:
+        # 本体归属=全部空间：真实存在的 Space 上下文不误报跨
+        # Space；假 Space 仍中性 404。成员读本体仍先被
+        # require_agent_read 可见性拦下、admin 仍仅根，本体
+        # 不因此获得跨 Space 读写后门。
+        if not store.get_space(space_id):
+            raise _404()
+        return
+    binding = store.bot_binding(agent_id)
+    if not binding or binding.get("space_id") != space_id:
+        raise _404()
+
+
+def space_bot_ids_owned(context: AccountContext, space_id: Optional[str]):
+    """Space -> 员工集合；Space 不存在/不属于调用者子树 -> 中性 404。
+
+    realfix2-B 的列表过滤只校验存在性（当时无账号上下文）；F3 补
+    归属校验，成员拿他人 space_id 列表一律 404。
+    """
+    if not space_id:
+        return None
+    from ..company_space import get_company_space_store
+    store = get_company_space_store()
+    owners = list(context.subtree) if context.subtree else [context.principal]
+    if not store.get_space(space_id, owners):
+        raise _404()
+    return {b["bot_id"] for b in store.bots_in_space(space_id)}
+
+
+def require_existing_space(space_id: Optional[str],
+                           owners=None) -> None:
+    """给定 Space 上下文必须真实存在（owners 给定时须属于 owners），
+    否则中性 404——假 Space 不得借 legacy 全局可见绕过门控。"""
+    if not space_id:
+        return
+    from ..company_space import assert_ownership_space_exists
+    try:
+        assert_ownership_space_exists(
+            {"space_id": space_id}, owners=owners)
+    except LookupError:
+        raise _404() from None
+
+
+def effective_space_scope(context: AccountContext,
+                          space_id: Optional[str]):
+    """全部空间不限域的最小面（space-write-validate 审计收敛）：
+    - 给定 space_id：必须存在且属于调用者子树，否则 404；
+    - 省略：仅根账号（Owner 全部空间管理视图）不限域 None；
+      成员省略只看 global_legacy（""），不得看全量；
+    - 显式 ""：只看 global_legacy。"""
+    if space_id:
+        subtree = getattr(context, "subtree", None)
+        owners = list(subtree) if subtree else [context.principal]
+        require_existing_space(space_id, owners=owners)
+        return space_id
+    if space_id == "":
+        return ""
+    return None if getattr(context, "is_root", True) else ""
+
+
+def own_bot_ids(context: AccountContext):
+    """成员自己员工 id 集合（根返回 None = 不过滤）。"""
+    if context.is_root:
+        return None
+    try:
+        from ..workbench.store import get_workbench_store
+        principals = list(context.subtree) if context.subtree else [context.principal]
+        bots = get_workbench_store().list_bots(principals, include_archived=True)
+        return {str(b["id"]) for b in bots}
+    except Exception:
+        return set()

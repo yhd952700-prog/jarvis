@@ -1,0 +1,67 @@
+{
+  "modules": [
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "JARVIS_OPENMAUSBOT_CREATION_DRAFT_ENABLED (default on; explicit 0/false/no/off disables)",
+      "jarvis_path": "src/integrations/openmausbot/creation_draft.py",
+      "license": "Apache-2.0",
+      "license_file": "src/integrations/openmausbot/LICENSE.txt (verbatim upstream LICENSE)",
+      "modifications": "Design/contract port only: one-sentence draft plus Jarvis confirmation gate. Wired feature/openmaus-wire into src/gateway/workbench.py draft/confirm/discard endpoints; confirmation calls the real Bot creation path (_create_bot -> WorkbenchStore.create_bot) via injected callback; flag defaults ON.",
+      "notice_file": "src/integrations/openmausbot/NOTICE.txt (verbatim upstream NOTICE)",
+      "port_type": "design/contract port (re-implemented for Jarvis; no upstream code copied)",
+      "upstream_paths": [
+        "DESIGN.md creation flow (New bot + /setup interview), as registered in F-line preparation docs"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/gateway/workbench.py"
+      ],
+      "wiring_status": "wired: workbench Bot creation draft/confirm/discard endpoints (flag default on)"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "JARVIS_OPENMAUSBOT_ADAPTIVE_POLL_ENABLED (default on; explicit 0/false/no/off disables)",
+      "jarvis_path": "src/integrations/openmausbot/adaptive_poll.py",
+      "license": "Apache-2.0",
+      "license_file": "src/integrations/openmausbot/LICENSE.txt (verbatim upstream LICENSE)",
+      "modifications": "Code-level rewrite TypeScript->Python; injectable timer factory; flag gate added; enterprise/ never checked out/read/copied. Wired feature/openmaus-wire into the preview-server idle watchdog (src/ai/preview_server.py) replacing the fixed 5s poll loop; flag defaults ON, explicit off restores legacy loop.",
+      "notice_file": "src/integrations/openmausbot/NOTICE.txt (verbatim upstream NOTICE)",
+      "port_type": "rewrite (semantics item-by-item; no TS text copied verbatim)",
+      "upstream_paths": [
+        "src/lib/adaptive-poll.ts"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/preview_server.py"
+      ],
+      "wiring_status": "wired: preview-server idle watchdog (flag default on, explicit off restores legacy loop)"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "JARVIS_OPENMAUSBOT_ADMIN_SCOPE_ENABLED (default off)",
+      "jarvis_path": "src/integrations/openmausbot/admin_scope.py",
+      "license": "Apache-2.0",
+      "license_file": "src/integrations/openmausbot/LICENSE.txt (verbatim upstream LICENSE)",
+      "modifications": "Code-level rewrite TypeScript->Python; flag gate and test reset helper added; enterprise/ never checked out/read/copied; not wired into Runtime.",
+      "notice_file": "src/integrations/openmausbot/NOTICE.txt (verbatim upstream NOTICE)",
+      "port_type": "rewrite (semantics item-by-item; no TS text copied verbatim)",
+      "upstream_paths": [
+        "src/lib/admin-scope.ts"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": null,
+      "wiring_status": "unwired"
+    }
+  ],
+  "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",
+  "sbom_entry": "jarvis-f-openmausbot-first-module",
+  "upstream": {
+    "commit": "a6a2b8b",
+    "copyright": "Copyright 2026 Milind Soni and OpenMausBot contributors",
+    "license": "Apache-2.0 (enterprise/ carve-out excluded)",
+    "notice": "present at repository root; attribution retained in THIRD_PARTY_NOTICES.md",
+    "project": "OpenMausBot",
+    "repository": "milind-soni/OpenMausBot",
+    "trademark": "OpenMausBot/MausBot names and mascot are trademarks of Supamaus Software Private Limited; name used for source attribution only"
+  }
+}

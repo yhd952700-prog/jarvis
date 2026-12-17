@@ -1,0 +1,166 @@
+"""五家上游（F 线）SBOM/NOTICES 并入根级合规总清单的门禁。
+
+真相源是每家的 ``src/integrations/<家>/SBOM-<家>.json`` +
+``THIRD_PARTY_NOTICES.md`` / ``LICENSE.txt``（rakazo/openmausbot 另有
+``NOTICE.txt``）。根清单两处必须命中五家，且重生不丢：
+
+* ``docs/compliance/sbom-cyclonedx.json`` 含 14 个移植模块组件，
+  由 ``scripts/generate_sbom.py`` 读取五家登记确定性追加；
+  ``verify`` 对缺失/漂移 fatal。
+* ``packaging/third-party-notices.template.txt``（生成源）与
+  ``docs/compliance/THIRD-PARTY-NOTICES.txt``（随仓快照）均含
+  第 7 节五家章节；生成器 ``_validate`` 校验五家标记在位。
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+FAMILIES = ("hermes", "paperclip", "openclaw", "rakazo", "openmausbot")
+EXPECTED_MODULES = 14
+
+
+def _family_sbom(family: str) -> dict:
+    path = ROOT / "src" / "integrations" / family / f"SBOM-{family}.json"
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _load_generate_sbom():
+    spec = importlib.util.spec_from_file_location(
+        "generate_sbom", ROOT / "scripts" / "generate_sbom.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_family_registrations_complete():
+    total = 0
+    for family in FAMILIES:
+        pkg = ROOT / "src" / "integrations" / family
+        assert (pkg / "LICENSE.txt").is_file(), family
+        assert (pkg / "THIRD_PARTY_NOTICES.md").is_file(), family
+        data = _family_sbom(family)
+        assert data["upstream"]["repository"]
+        assert data["upstream"]["commit"]
+        for module in data["modules"]:
+            total += 1
+            assert (ROOT / module["jarvis_path"]).is_file(), module
+            # 接线登记必填：wired_into 为路径列表或 null，状态非空。
+            assert "wired_into" in module, module
+            assert module["wired_into"] is None or isinstance(
+                module["wired_into"], list), module
+            assert module["wiring_status"], module
+            for target in module["wired_into"] or []:
+                assert (ROOT / target).is_file(), (module, target)
+    assert total == EXPECTED_MODULES
+    # Apache-2.0 两家必须保留上游 NOTICE 全文。
+    for family in ("rakazo", "openmausbot"):
+        assert (ROOT / "src" / "integrations" / family
+                / "NOTICE.txt").is_file(), family
+
+
+def test_hermes_skill_draft_live_paths_registered():
+    """审计小项：skill_draft 真活路径三条全登记（不只安装预览）。"""
+    data = _family_sbom("hermes")
+    module = next(m for m in data["modules"]
+                  if m["jarvis_path"].endswith("skill_draft.py"))
+    assert module["wired_into"] == [
+        "src/gateway/skill_packages.py",
+        "src/gateway/skill_draft_chain.py",
+        "src/gateway/skills.py",
+    ]
+    assert "JARVIS_SKILL_DRAFT_CHAIN_ENABLED" in module["wiring_status"]
+
+
+def test_root_sbom_contains_five_upstream_components():
+    data = json.loads(
+        (ROOT / "docs" / "compliance" / "sbom-cyclonedx.json")
+        .read_text(encoding="utf-8"))
+    assert data["bomFormat"] == "CycloneDX"
+    by_name = {c["name"]: c for c in data["components"]}
+    seen = 0
+    for family in FAMILIES:
+        registration = _family_sbom(family)
+        commit = registration["upstream"]["commit"]
+        for module in registration["modules"]:
+            stem = Path(module["jarvis_path"]).stem
+            component = by_name[f"{family}/{stem}"]
+            seen += 1
+            assert component["version"] == commit
+            assert component["licenses"][0]["license"]["id"] in (
+                "MIT", "Apache-2.0")
+            refs = {r["type"]: r["url"]
+                    for r in component["externalReferences"]}
+            repo = registration["upstream"]["repository"]
+            assert refs["vcs"] == f"https://github.com/{repo}"
+            props = {p["name"]: p["value"]
+                     for p in component["properties"]}
+            assert props["liuhao:jarvis-path"] == module["jarvis_path"]
+            assert props["liuhao:wiring-status"] == module["wiring_status"]
+            assert props["liuhao:license-file"] == (
+                f"src/integrations/{family}/LICENSE.txt")
+    assert seen == EXPECTED_MODULES
+
+
+def test_generate_sbom_verify_rejects_missing_ported(tmp_path):
+    gen = _load_generate_sbom()
+    assert len(gen.ported_components()) == EXPECTED_MODULES
+    sbom = ROOT / "docs" / "compliance" / "sbom-cyclonedx.json"
+    assert gen.verify(sbom) == 0
+    data = json.loads(sbom.read_text(encoding="utf-8"))
+    data["components"] = [
+        c for c in data["components"] if c["name"] != "rakazo/email_typo"
+    ]
+    tampered = tmp_path / "sbom.json"
+    tampered.write_text(json.dumps(data), encoding="utf-8")
+    assert gen.verify(tampered) == 1
+
+
+def test_append_ported_components_idempotent(tmp_path):
+    gen = _load_generate_sbom()
+    candidate = tmp_path / "sbom.json"
+    candidate.write_bytes(
+        (ROOT / "docs" / "compliance" / "sbom-cyclonedx.json").read_bytes())
+    gen.append_ported_components(candidate)
+    assert candidate.read_bytes() == (
+        ROOT / "docs" / "compliance" / "sbom-cyclonedx.json").read_bytes()
+
+
+def test_notices_template_and_snapshot_cover_five():
+    template = (ROOT / "packaging" / "third-party-notices.template.txt") \
+        .read_text(encoding="utf-8")
+    snapshot = (ROOT / "docs" / "compliance" / "THIRD-PARTY-NOTICES.txt") \
+        .read_text(encoding="utf-8")
+    for text in (template, snapshot):
+        assert "## 7. 上游移植模块" in text
+        for family in FAMILIES:
+            registration = _family_sbom(family)
+            assert registration["upstream"]["repository"] in text, family
+            assert registration["upstream"]["commit"] in text, family
+            assert f"src/integrations/{family}/LICENSE.txt" in text, family
+            assert f"src/integrations/{family}/SBOM-{family}.json" in text
+        assert "src/integrations/rakazo/NOTICE.txt" in text
+        assert "src/integrations/openmausbot/NOTICE.txt" in text
+        # OpenMausBot enterprise/ carve-out 必须明示未包含。
+        assert "enterprise/" in text
+    # 生成器标记与模板同源：构建校验不会因缺五家而误报/漏报。
+    spec = importlib.util.spec_from_file_location(
+        "third_party_notices", ROOT / "packaging" / "third_party_notices.py")
+    notices = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(notices)
+    for marker in notices.PORTED_UPSTREAM_MARKERS:
+        assert marker in template, marker
+        assert marker in snapshot, marker
+
+
+def test_openclaw_package_docstring_current():
+    """审计小项：OpenClaw 包 docstring 不再声称未接线/只有首模块。"""
+    text = (ROOT / "src" / "integrations" / "openclaw" / "__init__.py") \
+        .read_text(encoding="utf-8")
+    assert "nothing is wired" not in text
+    assert "First module" not in text
+    assert "balanced_json is wired" in text
+    assert "channel_envelope and utf16_slice remain unwired" in text

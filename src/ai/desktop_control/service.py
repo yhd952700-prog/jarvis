@@ -1,0 +1,430 @@
+"""Product-facing session service for desktop_control (S3-4 EXEC wiring).
+
+S3-2 shipped desktop_control as a library (controller + backends + tests).
+This service is the owner-callable product surface used by BOTH the
+gateway router (src/gateway/desktop_control.py) and the chat tools
+(kernel_tools): one service, one session table, no second implementation.
+
+Session lifecycle (complete, no hidden states):
+    start_session -> active --pause()--> paused --resume()--> active
+    active/paused --close()--> closed (locks released, audit retained)
+    approval-required action -> pending_approval (nothing executed)
+    --owner decides in the EXISTING approvals face--> execute(approval_id)
+Pause NEVER auto-resumes: no timers, no retries; resume() is explicit only.
+
+Approval (no second approval state):
+* Approval-required kinds (guard.APPROVAL_REQUIRED_KINDS) are NOT executed
+  on request. The service creates ONE record through the canonical
+  WorkflowStore.create_approval (kind="desktop_control", run_id="",
+  ref_id=session_id) -- the same workflow_approvals table the approvals
+  centre, action cards and phone push already use, so the pending item
+  shows up in the existing pending-approval face with no new UI.
+* The decision itself is made ONLY through
+  WorkflowRuntime.apply_approval_decision (via POST /v1/approvals/{id}/
+  approve|reject). This service never decides; it only re-reads the
+  decided record. An approved id executes exactly once (consumed set);
+  rejected/expired/unknown ids never execute. Fail-closed: with no
+  workflow store configured, approval-required kinds are DENIED by the
+  controller's default gate, exactly as in S3-2.
+
+Whitelist checkpoint (GOV B3 seam):
+* TOOL_CATEGORY = "电脑操控" (high-risk), TOOL_NAME = "control_desktop".
+* Every session start and every action re-checks the injectable
+  whitelist_check(bot_key, tool_name) -> bool. The DEFAULT implementation
+  denies everything: a bot that has not been granted the category in the
+  whitelist cannot use desktop control at all. The GOV line's B3
+  whitelist data plane is wired onto this checkpoint at merge time by
+  the coordinator (see LINE-REPORT for the exact seam).
+"""
+from __future__ import annotations
+
+import threading
+import time
+import uuid
+from contextlib import ExitStack
+from typing import Any, Callable, Dict, Optional
+
+from . import guard
+from .controller import DesktopController
+from .cross_process_lock import DesktopCrossProcessLock
+from .fake_backend import FakeBrowserBackend, FakeDesktopBackend
+from .models import BlockedError, LockBusyError
+
+#: High-risk tool category label (GOV B3 whitelist category name).
+TOOL_CATEGORY = "电脑操控"
+#: tool_name passed to whitelist_check(bot_key, tool_name).
+TOOL_NAME = "control_desktop"
+#: workflow_approvals kind for desktop-control approval records.
+APPROVAL_KIND = "desktop_control"
+
+WhitelistCheck = Callable[[str, str], bool]
+
+
+def deny_all_whitelist(bot_key: str, tool_name: str) -> bool:
+    """Default whitelist: nothing is granted until B3 data says so."""
+    return False
+
+
+class WhitelistDeniedError(PermissionError):
+    """Bot is not granted the 电脑操控 category in the whitelist."""
+
+
+class SessionNotFoundError(KeyError):
+    pass
+
+
+class SessionClosedError(RuntimeError):
+    pass
+
+
+def _default_backends():
+    """Backend factory: real Windows backend on win32, fakes elsewhere.
+
+    REAL-MACHINE PENDING: on Linux the fake backends exercise the full
+    control plane; the Windows backend is only constructed on win32.
+    """
+    import sys
+
+    if sys.platform == "win32":
+        from .cdp_client import CDPBrowserBackend  # noqa: F401  (seam kept explicit)
+        from .windows_backend import WindowsDesktopBackend
+
+        return WindowsDesktopBackend(), FakeBrowserBackend()
+    return FakeDesktopBackend(), FakeBrowserBackend()
+
+
+class DesktopSessionService:
+    def __init__(
+        self,
+        *,
+        whitelist_check: Optional[WhitelistCheck] = None,
+        workflow_store: Optional[Any] = None,
+        backend_factory: Optional[Callable[[], Any]] = None,
+        lock_root: Optional[Any] = None,
+        approval_timeout_seconds: int = 1800,
+    ) -> None:
+        self._whitelist_check: WhitelistCheck = whitelist_check or deny_all_whitelist
+        self._workflow_store = workflow_store
+        self._backend_factory = backend_factory or _default_backends
+        self._lock_root = lock_root
+        self._approval_timeout = int(approval_timeout_seconds)
+        self._sessions: Dict[str, Dict[str, Any]] = {}
+        self._consumed_approvals: set = set()
+        self._guard = threading.RLock()
+
+    # -- whitelist seam -------------------------------------------------
+    def set_whitelist_check(self, check: WhitelistCheck) -> None:
+        """Merge-time seam for the GOV B3 whitelist data plane."""
+        self._whitelist_check = check
+
+    def _check_whitelist(self, bot_key: str) -> None:
+        try:
+            allowed = bool(self._whitelist_check(str(bot_key or ""), TOOL_NAME))
+        except Exception:
+            allowed = False  # a broken whitelist check is a DENY, never a pass
+        if not allowed:
+            raise WhitelistDeniedError(
+                f"bot {bot_key!r} is not granted the {TOOL_CATEGORY} category "
+                f"(tool {TOOL_NAME!r}); whitelist default is deny"
+            )
+
+    # -- workflow store (lazy canonical singleton) ----------------------
+    def _store(self) -> Optional[Any]:
+        if self._workflow_store is not None:
+            return self._workflow_store
+        try:
+            from src.workflow.store import get_workflow_store
+
+            self._workflow_store = get_workflow_store()
+        except Exception:
+            return None
+        return self._workflow_store
+
+    # -- lifecycle --------------------------------------------------------
+    def start_session(self, *, bot_key: str = "", actor: str = "",
+                      owner_account_id: str = "") -> Dict[str, Any]:
+        self._check_whitelist(bot_key)
+        session_id = "dcs_" + uuid.uuid4().hex[:12]
+        desktop, browser = self._backend_factory()
+        cross = DesktopCrossProcessLock(self._lock_root) if self._lock_root is not None \
+            else DesktopCrossProcessLock()
+        controller = DesktopController(
+            desktop, browser, actor=actor or bot_key, cross_lock=cross
+        )
+        stack = ExitStack()
+        # Serial + cross-process acquire for the WHOLE session: a second
+        # session (any process) is refused with LockBusyError right here.
+        stack.enter_context(controller.acquire(session_id))
+        with self._guard:
+            self._sessions[session_id] = {
+                "session_id": session_id, "bot_key": str(bot_key or ""),
+                "actor": str(actor or ""), "owner_account_id": str(owner_account_id or ""),
+                "status": "active", "created_at": time.time(),
+                "controller": controller, "stack": stack,
+                "pending_approval_id": "",
+            }
+        return self.session_status(session_id)
+
+    def _session(self, session_id: str) -> Dict[str, Any]:
+        sess = self._sessions.get(str(session_id))
+        if sess is None:
+            raise SessionNotFoundError(f"desktop session not found: {session_id}")
+        return sess
+
+    def session_status(self, session_id: str) -> Dict[str, Any]:
+        sess = self._session(session_id)
+        ctl: DesktopController = sess["controller"]
+        return {
+            "session_id": sess["session_id"], "bot_key": sess["bot_key"],
+            "actor": sess["actor"], "owner_account_id": sess["owner_account_id"],
+            "status": sess["status"], "paused": bool(ctl.paused),
+            "holder": ctl.holder, "created_at": sess["created_at"],
+            "pending_approval_id": sess["pending_approval_id"] or None,
+            "tool_category": TOOL_CATEGORY, "tool_name": TOOL_NAME,
+            # H1: backend identity so the console can label real vs fake
+            # instead of implying a live screen that does not exist.
+            "desktop_backend": ctl.desktop_backend_name,
+            "desktop_backend_real": ctl.desktop_backend_real,
+            "browser_backend": ctl.browser_backend_name,
+            "browser_backend_real": ctl.browser_backend_real,
+        }
+
+    def screen_frame(self, session_id: str) -> Dict[str, Any]:
+        """One real screen frame for the owner console (H1).
+
+        Returns {available, media_type, data, sha256} only when the
+        backend produced actual image bytes; a fake/non-image frame is
+        reported unavailable with the reason -- never rendered."""
+        sess = self._session(session_id)
+        if sess["status"] == "closed":
+            raise SessionClosedError(f"session closed: {session_id}")
+        self._check_whitelist(sess["bot_key"])
+        ctl: DesktopController = sess["controller"]
+        if not ctl.desktop_backend_real:
+            return {"available": False,
+                    "reason": (f"桌面后端 {ctl.desktop_backend_name or '未配置'} "
+                               "不是真机画面后端（本机无真桌面捕获），不显示假画面"),
+                    "desktop_backend": ctl.desktop_backend_name}
+        data = ctl.capture_frame()
+        media = _image_media_type(data)
+        if media is None:
+            return {"available": False,
+                    "reason": "桌面后端返回的帧不是可显示的图片字节，不显示假画面",
+                    "desktop_backend": ctl.desktop_backend_name}
+        import hashlib
+
+        return {"available": True, "media_type": media, "data": data,
+                "sha256": hashlib.sha256(data).hexdigest(),
+                "desktop_backend": ctl.desktop_backend_name}
+
+    def list_sessions(self) -> list:
+        with self._guard:
+            return [self.session_status(sid) for sid in list(self._sessions)]
+
+    def pause_session(self, session_id: str, reason: str = "manual") -> Dict[str, Any]:
+        sess = self._session(session_id)
+        if sess["status"] == "closed":
+            raise SessionClosedError(f"session closed: {session_id}")
+        sess["controller"].pause(reason or "manual")
+        sess["status"] = "paused"
+        return self.session_status(session_id)
+
+    def resume_session(self, session_id: str) -> Dict[str, Any]:
+        """Explicit resume ONLY -- no code path calls this automatically."""
+        sess = self._session(session_id)
+        if sess["status"] == "closed":
+            raise SessionClosedError(f"session closed: {session_id}")
+        sess["controller"].resume()
+        if sess["status"] == "paused":
+            sess["status"] = "active"
+        return self.session_status(session_id)
+
+    def close_session(self, session_id: str) -> Dict[str, Any]:
+        sess = self._session(session_id)
+        if sess["status"] == "closed":
+            return self.session_status(session_id)
+        sess["status"] = "closed"
+        try:
+            sess["stack"].close()  # releases in-process + cross-process locks
+        finally:
+            sess["stack"] = ExitStack()
+        return self.session_status(session_id)
+
+    def audit(self, session_id: str) -> list:
+        sess = self._session(session_id)
+        return [
+            {"kind": e.kind, "params": dict(e.params), "ok": e.ok,
+             "verified": e.verified, "error": e.error, "actor": e.actor, "ts": e.ts}
+            for e in sess["controller"].audit
+        ]
+
+    # -- actions ----------------------------------------------------------
+    _DISPATCH = {
+        "mouse_move": lambda c, p: c.mouse_move(p["x"], p["y"]),
+        "mouse_click": lambda c, p: c.mouse_click(p["x"], p["y"], p.get("button", "left")),
+        "mouse_scroll": lambda c, p: c.mouse_scroll(p.get("dx", 0), p.get("dy", 0)),
+        "scroll": lambda c, p: c.mouse_scroll(p.get("dx", 0), p.get("dy", 0)),
+        "key_press": lambda c, p: c.key_press(list(p.get("keys") or [])),
+        "key_text": lambda c, p: c.key_text(str(p.get("text") or "")),
+        "wait": lambda c, p: c.wait(float(p.get("seconds") or 0)),
+        "screenshot": lambda c, p: c.capture_screenshot(),
+        "browser_navigate": lambda c, p: c.browser_navigate(str(p.get("url") or "")),
+        "browser_click": lambda c, p: c.browser_click(str(p.get("selector") or "")),
+        "browser_type": lambda c, p: c.browser_type(str(p.get("selector") or ""), str(p.get("text") or "")),
+        "browser_state": lambda c, p: _browser_state_result(c),
+    }
+
+    def execute(self, session_id: str, kind: str, params: Optional[Dict[str, Any]] = None,
+                *, approval_id: str = "") -> Dict[str, Any]:
+        sess = self._session(session_id)
+        if sess["status"] == "closed":
+            raise SessionClosedError(f"session closed: {session_id}")
+        self._check_whitelist(sess["bot_key"])
+        kind = str(kind or "")
+        params = dict(params or {})
+        fn = self._DISPATCH.get(kind)
+        if fn is None:
+            raise ValueError(f"unknown desktop action kind: {kind!r}")
+        ctl: DesktopController = sess["controller"]
+
+        if kind in guard.APPROVAL_REQUIRED_KINDS:
+            if not approval_id:
+                return self._request_approval(sess, kind, params)
+            self._verify_approved(sess, approval_id, kind, params)
+            # One-shot execution: swap in an approver that approves THIS
+            # action only (the canonical decision already happened in the
+            # workflow approvals face), then restore fail-closed default.
+            original = ctl._approver
+            ctl._approver = lambda k, p: True
+            try:
+                result = fn(ctl, params)
+            finally:
+                ctl._approver = original
+            with self._guard:
+                self._consumed_approvals.add(str(approval_id))
+            if sess["pending_approval_id"] == str(approval_id):
+                sess["pending_approval_id"] = ""
+                if sess["status"] == "awaiting_approval":
+                    sess["status"] = "active"
+            return {"status": "executed", "approval_id": str(approval_id),
+                    "result": _result_dict(result)}
+
+        result = fn(ctl, params)
+        return {"status": "executed", "result": _result_dict(result)}
+
+    def _request_approval(self, sess: Dict[str, Any], kind: str,
+                          params: Dict[str, Any]) -> Dict[str, Any]:
+        store = self._store()
+        if store is None:
+            # Fail-closed: no canonical approval face wired -> let the
+            # controller's default gate DENY (raises BlockedError).
+            return self._deny_via_controller(sess, kind, params)
+        import json
+
+        operation = f"电脑操控动作 {kind}：{json.dumps(params, ensure_ascii=False)[:500]}"
+        approval = store.create_approval(
+            run_id="", step_id="", node_id="", def_id="desktop_control",
+            title=f"电脑操控审批（{TOOL_CATEGORY}）",
+            operation=operation,
+            reason="电脑操控属高危动作，未经机主在待批面批准不得执行；超时默认失效。",
+            approvers=[sess["owner_account_id"]] if sess["owner_account_id"] else [],
+            submitted_by=sess["actor"] or sess["bot_key"],
+            owner_account_id=sess["owner_account_id"],
+            timeout_seconds=self._approval_timeout,
+            kind=APPROVAL_KIND, ref_id=sess["session_id"],
+            proposer=sess["bot_key"], action_text=operation,
+        )
+        sess["pending_approval_id"] = str(approval["approval_id"])
+        sess["status"] = "awaiting_approval"
+        return {"status": "pending_approval", "approval_id": approval["approval_id"],
+                "kind": kind, "session_id": sess["session_id"],
+                "message": "已在既有待批面建单，机主批准后凭 approval_id 执行一次；未批不执行。"}
+
+    def _deny_via_controller(self, sess, kind, params):
+        fn = self._DISPATCH[kind]
+        return fn(sess["controller"], params)  # raises BlockedError (default DENY)
+
+    def _verify_approved(self, sess: Dict[str, Any], approval_id: str,
+                         kind: str, params: Dict[str, Any]) -> None:
+        store = self._store()
+        if store is None:
+            raise BlockedError("approval_required_no_approver", kind)
+        if str(approval_id) in self._consumed_approvals:
+            raise BlockedError("approval_already_consumed", kind)
+        approval = store.get_approval(str(approval_id))
+        if approval is None:
+            raise BlockedError("approval_not_found", kind)
+        if str(approval.get("kind") or "") != APPROVAL_KIND or \
+                str(approval.get("ref_id") or "") != sess["session_id"]:
+            raise BlockedError("approval_not_for_this_session", kind)
+        if str(approval.get("status") or "") != "approved":
+            raise BlockedError(f"approval_not_approved:{approval.get('status')}", kind)
+
+
+def _image_media_type(data: bytes) -> Optional[str]:
+    """Sniff real image bytes (PNG/JPEG/BMP/GIF/WebP); else None."""
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data.startswith(b"BM"):
+        return "image/bmp"
+    if data.startswith((b"GIF87a", b"GIF89a")):
+        return "image/gif"
+    if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    return None
+
+
+def _browser_state_result(controller: DesktopController) -> Any:
+    st = controller.browser_state()
+    from .models import ActionResult
+
+    return ActionResult(kind="wait", ok=True, verified=True, detail=dict(st))
+
+
+def _result_dict(result: Any) -> Dict[str, Any]:
+    return {"kind": result.kind, "ok": bool(result.ok),
+            "verified": bool(result.verified), "detail": dict(result.detail or {})}
+
+
+_default_service: Optional[DesktopSessionService] = None
+_default_lock = threading.Lock()
+
+
+def get_default_service() -> DesktopSessionService:
+    """Process-wide singleton shared by gateway router and chat tools.
+
+    S3-4 merge wiring: the singleton's whitelist seam is bound to the
+    GOV B3 data plane (``src.ai.governance_control.is_tool_allowed``),
+    so the high-risk 电脑操控 category is granted per-Bot by the Owner
+    only. If the governance module cannot be imported the service
+    keeps its fail-closed deny-all default."""
+    global _default_service
+    if _default_service is None:
+        with _default_lock:
+            if _default_service is None:
+                service = DesktopSessionService()
+                try:
+                    from src.ai.governance_control import (
+                        is_tool_allowed as _gov_is_tool_allowed,
+                    )
+
+                    service.set_whitelist_check(_gov_is_tool_allowed)
+                except Exception:  # noqa: BLE001 - stay fail-closed deny-all
+                    pass
+                _default_service = service
+    return _default_service
+
+
+def reset_default_service() -> None:
+    global _default_service
+    with _default_lock:
+        _default_service = None
+
+
+__all__ = [
+    "APPROVAL_KIND", "TOOL_CATEGORY", "TOOL_NAME", "DesktopSessionService",
+    "SessionClosedError", "SessionNotFoundError", "WhitelistDeniedError",
+    "deny_all_whitelist", "get_default_service", "reset_default_service",
+]

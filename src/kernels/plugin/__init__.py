@@ -1,0 +1,1452 @@
+"""Plugin Registry — Central plugin management for Jarvis AI OS · 贾维斯智能中枢 v3.0
+
+The Plugin Kernel provides a centralized registry for discovering, loading,
+and managing kernel plugins. Supports hot-loading, version compatibility,
+and scope-aware plugin activation.
+
+依据 Definition Lock §115: Plugin Registry 必须能够
+- register_plugin(name, version, kernel_type, capabilities, compatibility)
+- unregister_plugin(plugin_id)
+- discover_plugins(kernel_type, scope, min_version, max_version)
+- list_active_plugins() → List[PluginInfo]
+- load_plugin(plugin_id) → PluginInterface  # 已实现：真实 importlib 加载 + PluginInterface 子类实例化
+- Plugin version compatibility checking (semver-aware)
+"""
+from __future__ import annotations
+from src.kernels._base import KernelLifecycle, KernelStateError
+
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional, Tuple
+from enum import Enum
+import sys
+import threading
+from pathlib import Path
+import importlib
+import importlib.util
+import json
+import logging
+import os
+
+from packaging.version import InvalidVersion, Version
+
+from src.kernels._crosscutting import kernel_action, mark_action_denied
+
+# The real plugin contract lives in src.plugins.base. We alias it here as
+# PluginInterface so the loader/activator can depend on a single, honest type.
+# This import is safe: src.plugins.base only depends on abc/typing/dataclasses
+# and never imports the kernel layer, so there is no circular dependency.
+from src.plugins.base import Plugin as PluginInterface, PluginMetadata
+from src.common.data_paths import legacy_plugins_dir, resolve_store_path
+from src.common.redaction import redact_log_text
+
+
+def _default_registry_dir() -> str:
+    """插件索引（``registry_index.json``）的默认目录。
+
+    这是**运行时状态**，不是源码：旧实现用 cwd 相对的 ``"./plugins"``，于是
+    一次运行就会在共享开发目录 / 源码目录里写下未跟踪的
+    ``registry_index.json``（以及归档的 ``registry_index.retired.json``），
+    只设 ``JARVIS_DATA_DIR`` 也拦不住。现统一按数据根解析：
+    ``JARVIS_WORKSPACE_ROOT`` > ``JARVIS_DATA_DIR`` > ``<repo>/plugins``。
+    """
+    return resolve_store_path(
+        "plugins",
+        legacy_plugins_dir(),
+        workspace=True,
+    )
+
+
+def _version_ge(a: str, b: str) -> bool:
+    """Return ``True`` when version ``a`` is >= version ``b`` (PEP 440).
+
+    Version bounds used to be compared as plain strings, so ``"1.10.0"`` sorted
+    *below* ``"1.9.0"`` and a ``min_version`` filter silently dropped valid
+    plugins. Falls back to string comparison when either side is not PEP 440
+    parseable, so exotic version strings keep working instead of raising.
+    """
+    try:
+        return Version(a) >= Version(b)
+    except InvalidVersion:
+        return a >= b
+
+
+def _check_plugin_kernel_compat(info: "PluginInfo") -> Optional[str]:
+    """按 ``compatibility`` 声明校验插件与当前内核版本，返回中文不兼容原因。
+
+    历史实现只在 ``discover_plugins`` 的 ``min_version``/``max_version`` 过滤时
+    看插件自身版本，``PluginInfo.compatibility`` 从未在激活前被消费。这里识别
+    常见字段（``kernel_version`` 精确要求、``min_kernel_version`` /
+    ``max_kernel_version`` 边界，兼容 ``api_version`` 别名）；未声明则视为兼容。
+    """
+    compat = info.compatibility or {}
+    if not isinstance(compat, dict) or not compat:
+        return None
+    import os
+
+    current = (os.environ.get("JARVIS_KERNEL_VERSION") or "").strip()
+    if not current:
+        try:
+            from src.version import APP_VERSION
+
+            current = str(APP_VERSION)
+        except Exception:  # pragma: no cover - 版本模块缺失时放弃校验
+            return None
+
+    exact = compat.get("kernel_version") or compat.get("api_version")
+    minimum = compat.get("min_kernel_version") or compat.get("kernel_min")
+    maximum = compat.get("max_kernel_version") or compat.get("kernel_max")
+
+    if exact and not _version_ge(current, str(exact)):
+        return (
+            f"插件 {info.name} 需要内核版本 {exact}，当前为 {current}；"
+            "请安装匹配版本的内核或改用兼容插件。"
+        )
+    if minimum and not _version_ge(current, str(minimum)):
+        return (
+            f"插件 {info.name} 需要内核版本 >= {minimum}，当前为 {current}；"
+            "请升级内核后重试。"
+        )
+    if maximum and not _version_ge(str(maximum), current):
+        return (
+            f"插件 {info.name} 需要内核版本 <= {maximum}，当前为 {current}；"
+            "请降级内核或改用兼容插件。"
+        )
+    return None
+
+
+def _json_default(obj: Any) -> Any:
+    """JSON serializer for types not natively supported.
+
+    PluginInfo (and its nested state) may carry ``datetime`` fields such as
+    ``loaded_at`` / ``unloaded_at`` that ``json.dump`` cannot serialize by
+    default. Convert them to ISO-8601 strings on the way out so any code
+    path that persists the registry index (unregister / activate / deactivate)
+    does not crash with ``TypeError: Object of type datetime is not JSON
+    serializable``.
+    """
+    if isinstance(obj, datetime):
+        return obj.isoformat()
+    raise TypeError(f"Object of type {type(obj).__name__} is not JSON serializable")
+
+
+def _prune_placeholders_enabled() -> bool:
+    """是否在启动时剔除无入口的历史占位行（默认开启）。
+
+    置 ``JARVIS_PLUGIN_PRUNE_PLACEHOLDERS=0`` 即为回滚开关：保留原注册表，
+    占位行重新可被读取（但仍不可激活，列表也不会显示）。
+    """
+    raw = (os.environ.get("JARVIS_PLUGIN_PRUNE_PLACEHOLDERS") or "1").strip().lower()
+    return raw not in {"0", "false", "no", "off"}
+
+
+def _atomic_write_json(path: Path, payload: Any) -> None:
+    """先写临时文件再原子替换，避免半截 JSON 让下次启动读不出来。"""
+    tmp_path = path.with_suffix(path.suffix + ".tmp")
+    with open(tmp_path, "w", encoding="utf-8") as f:
+        json.dump(payload, f, ensure_ascii=False, indent=2)
+    os.replace(tmp_path, path)
+
+
+# Valid L0-L7 scopes (same hierarchy as resource/capability/security kernels).
+_VALID_SCOPES = {f"L{i}" for i in range(8)}
+
+
+class PluginStatus(str, Enum):
+    """Plugin lifecycle status."""
+    DISCOVERED = "discovered"
+    REGISTERED = "registered"
+    LOADING = "loading"
+    ACTIVE = "active"
+    FAILED = "failed"
+    UNLOADED = "unloaded"
+
+
+@dataclass
+class PluginInfo:
+    """Metadata for a registered plugin."""
+    plugin_id: str
+    name: str
+    version: str
+    kernel_type: str
+    capabilities: List[str]
+    scope: str
+    compatibility: Dict[str, Any]
+    status: PluginStatus = PluginStatus.DISCOVERED
+    loaded_at: Optional[datetime] = None
+    unloaded_at: Optional[datetime] = None
+    error: Optional[str] = None
+    metadata: Dict[str, Any] = field(default_factory=dict)
+    # Python import path of the module that contains the concrete
+    # PluginInterface subclass (e.g. "src.plugins.builtin.example_capability_plugin").
+    # Honest loader requires this to actually import + instantiate the plugin.
+    module_path: Optional[str] = None
+
+    @property
+    def activatable(self) -> bool:
+        """是否声明了模块入口（必要条件，不代表一定能加载成功）。
+
+        内置能力（builtin）由代码在进程内注册，不需要外部模块入口，视为可用。
+        兼容历史登记：部分条目把 ``module_path`` 只写在 metadata 里。
+        没有入口的条目（历史占位）永远无法激活，启用列表不应把它们
+        渲染成可点击的按钮。
+        """
+        return bool(
+            self.is_builtin
+            or self.module_path
+            or (self.metadata or {}).get("module_path")
+        )
+
+    @property
+    def usable_without_module(self) -> bool:
+        """内置能力由代码在进程内注册，不需要外部模块入口。"""
+        return self.kernel_type == "builtin"
+
+    @property
+    def is_builtin(self) -> bool:
+        """Return True for built-in plugins shipped with the OS."""
+        return self.kernel_type == "builtin"
+
+
+class PluginRegistry:
+    """Central plugin registry with discovery, loading, and lifecycle management."""
+    lifecycle: KernelLifecycle = KernelLifecycle.UNINITIALIZED
+
+    def __init__(self, registry_path: Optional[str] = None):
+        self._registry_path = (
+            Path(registry_path) if registry_path else Path(_default_registry_dir())
+        )
+        self._plugins: Dict[str, PluginInfo] = {}
+        self._loaded: Dict[str, Any] = {}
+        self._lock = threading.RLock()
+        self._registry_path.mkdir(parents=True, exist_ok=True)
+
+        # Load existing registry index on init
+        self._reload_index()
+
+    def _reload_index(self) -> None:
+        """Reload the plugin registry index from disk."""
+        index_path = self._registry_path / "registry_index.json"
+        if index_path.exists():
+            with open(index_path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            kept_rows: List[Dict[str, Any]] = []
+            retired_rows: List[Dict[str, Any]] = []
+            prune_placeholders = _prune_placeholders_enabled()
+            for pdata in data.get("plugins", []):
+                info = PluginInfo(
+                    plugin_id=pdata["plugin_id"],
+                    name=pdata["name"],
+                    version=pdata["version"],
+                    kernel_type=pdata["kernel_type"],
+                    capabilities=pdata["capabilities"],
+                    scope=pdata["scope"],
+                    compatibility=pdata.get("compatibility", {}),
+                    status=PluginStatus(pdata.get("status", "discovered")),
+                    loaded_at=(
+                        datetime.fromisoformat(pdata["loaded_at"])
+                        if pdata.get("loaded_at")
+                        else None
+                    ),
+                    unloaded_at=(
+                        datetime.fromisoformat(pdata["unloaded_at"])
+                        if pdata.get("unloaded_at")
+                        else None
+                    ),
+                    error=pdata.get("error"),
+                    metadata=pdata.get("metadata", {}),
+                    module_path=pdata.get("module_path"),
+                )
+                # 兼容旧版落盘：入口曾经只写在 metadata.module_path。
+                if not info.module_path:
+                    info.module_path = (info.metadata or {}).get("module_path")
+                # 进程重启后内存里没有任何已加载实例，落盘里的 active 只是
+                # 上一次运行的历史状态。保持 active 会让前端显示“已激活”
+                # 却无法执行能力，因此降级为 registered，等待真实激活。
+                if info.status == PluginStatus.ACTIVE:
+                    info.status = PluginStatus.REGISTERED
+                    info.loaded_at = None
+                    info.error = None
+                # 没有入口的历史占位行永远不会激活成功：不再载入内存，
+                # 并从 registry_index.json 中剔除（归档到 retired 文件以便回滚）。
+                # 内置能力（builtin）不需要外部模块入口，绝不能当成占位行剔除。
+                # 回滚模式（JARVIS_PLUGIN_PRUNE_PLACEHOLDERS=0）下保留它们，
+                # 便于排查，列表仍然只显示可加载项。
+                if not info.module_path and not info.is_builtin:
+                    if prune_placeholders:
+                        retired_rows.append(pdata)
+                        continue
+                    self._plugins[info.plugin_id] = info
+                    continue
+                self._plugins[info.plugin_id] = info
+                kept_rows.append(pdata)
+            if retired_rows:
+                self._retire_placeholder_rows(data, kept_rows, retired_rows)
+
+    def _retire_placeholder_rows(
+        self,
+        data: Dict[str, Any],
+        kept_rows: List[Dict[str, Any]],
+        retired_rows: List[Dict[str, Any]],
+    ) -> None:
+        """把无入口的历史占位行移出启用注册表，并归档一份可回滚副本。
+
+        幂等：只有真的发现无入口行时才改写文件；下次启动已无候选，文件不再变化。
+        零影响：保留行按原始字段原样写回，``module_path`` 有值的条目一条都不动。
+        回滚：把 ``registry_index.retired.json`` 的 ``entries`` 重新追加回
+        ``registry_index.json`` 的 ``plugins`` 数组并重启即可。
+        """
+        archive_path = self._registry_path / "registry_index.retired.json"
+        archive: Dict[str, Any] = {}
+        if archive_path.exists():
+            try:
+                with open(archive_path, "r", encoding="utf-8") as f:
+                    archive = json.load(f)
+            except (OSError, json.JSONDecodeError):
+                archive = {}
+        entries: List[Dict[str, Any]] = list(archive.get("entries", []))
+        seen = {(e.get("plugin_id"), e.get("version")) for e in entries}
+        for row in retired_rows:
+            key = (row.get("plugin_id"), row.get("version"))
+            if key in seen:
+                continue
+            entries.append(row)
+            seen.add(key)
+        payload = {
+            "archived_at": datetime.now(timezone.utc).isoformat(),
+            "reason": "历史占位条目没有可加载的模块入口，已从启用注册表移除。",
+            "restore": (
+                "把 entries 追加回 registry_index.json 的 plugins 数组，"
+                "并设置环境变量 JARVIS_PLUGIN_PRUNE_PLACEHOLDERS=0 后重启即可恢复"
+                "（这些条目仍然不可激活）。"
+            ),
+            "entries": entries,
+        }
+        _atomic_write_json(archive_path, payload)
+        data["plugins"] = kept_rows
+        _atomic_write_json(self._registry_path / "registry_index.json", data)
+
+    @kernel_action("plugin.register_plugin")
+    def register_plugin(
+        self,
+        name: str,
+        version: str,
+        kernel_type: str,
+        capabilities: List[str],
+        scope: str,
+        compatibility: Optional[Dict[str, Any]] = None,
+        metadata: Optional[Dict[str, Any]] = None,
+        plugin_id: Optional[str] = None,
+        module_path: Optional[str] = None,
+    ) -> PluginInfo:
+        """Register a new plugin in the registry (scope-validated L0-L7).
+
+        ``plugin_id`` and ``module_path`` are optional: OS kernels keep the
+        auto-generated ``kernel_type:name:version`` id, whereas built-in
+        loadable plugins pass a clean id (no colons) and the import path of
+        their ``PluginInterface`` subclass so the loader can actually import it.
+        """
+        if scope not in _VALID_SCOPES:
+            raise ValueError(f"Invalid plugin scope: {scope!r} (must be L0-L7)")
+        with self._lock:
+            if plugin_id is None:
+                plugin_id = f"{kernel_type}:{name}:{version}"
+            compatibility = compatibility or {}
+            metadata = metadata or {}
+
+            info = PluginInfo(
+                plugin_id=plugin_id,
+                name=name,
+                version=version,
+                kernel_type=kernel_type,
+                capabilities=capabilities,
+                scope=scope,
+                compatibility=compatibility,
+                status=PluginStatus.REGISTERED,
+                metadata=metadata,
+                module_path=module_path,
+            )
+
+            self._plugins[plugin_id] = info
+            self._save_index()
+
+            audit_log(
+                event_type="plugin_register",
+                principal_id="system",
+                permission="plugin:manage",
+                scope="L1",
+                result="allowed",
+                reason=f"Plugin {name} v{version} registered for {kernel_type}",
+            )
+
+            return info
+
+    @kernel_action("plugin.unregister_plugin")
+    def unregister_plugin(self, plugin_id: str, reason: str = "") -> bool:
+        """Unregister a plugin from the registry."""
+        with self._lock:
+            if plugin_id not in self._plugins:
+                mark_action_denied(f"unregister rejected: unknown plugin {plugin_id!r}")
+                return False
+
+            info = self._plugins[plugin_id]
+            info.status = PluginStatus.UNLOADED
+            info.unloaded_at = datetime.now(timezone.utc)
+
+            # Remove from loaded if currently loaded
+            if plugin_id in self._loaded:
+                del self._loaded[plugin_id]
+
+            self._save_index()
+
+            audit_log(
+                event_type="plugin_unregister",
+                principal_id="system",
+                permission="plugin:manage",
+                scope="L1",
+                result="allowed",
+                reason=f"Plugin {info.name} v{info.version} unregistered: {reason}",
+            )
+
+            return True
+
+    def discover_plugins(
+        self,
+        kernel_type: Optional[str] = None,
+        scope: Optional[str] = None,
+        min_version: Optional[str] = None,
+        max_version: Optional[str] = None,
+    ) -> List[PluginInfo]:
+        """Discover plugins matching filter criteria."""
+        with self._lock:
+            results = []
+
+            for info in self._plugins.values():
+                # Kernel type filter
+                if kernel_type and info.kernel_type != kernel_type:
+                    continue
+
+                # Scope filter
+                if scope and info.scope != scope:
+                    continue
+
+                # Version filters -- semantic (PEP 440) comparison, not strings.
+                if min_version and not _version_ge(info.version, min_version):
+                    continue
+                if max_version and not _version_ge(max_version, info.version):
+                    continue
+
+                results.append(info)
+
+            return results
+
+    def get_plugin(self, plugin_id: str) -> Optional[PluginInfo]:
+        """Get plugin info by ID."""
+        with self._lock:
+            return self._plugins.get(plugin_id)
+
+    def list_plugins(self) -> List[PluginInfo]:
+        """Return a snapshot of every registered plugin (copy, thread-safe)."""
+        with self._lock:
+            return list(self._plugins.values())
+
+    def get_loaded_plugin(self, plugin_id: str) -> Optional["PluginInterface"]:
+        """Return the live plugin instance for an activated plugin, if any.
+
+        The gateway uses this to execute real capabilities instead of
+        constructing a second stub instance for every request.
+        """
+        with self._lock:
+            return self._loaded.get(plugin_id)
+
+    def load_plugin(self, plugin_id: str) -> Optional["PluginInterface"]:
+        """Load a registered plugin into memory and return a real instance.
+
+        Honest loader: looks up the plugin's ``module_path`` (stored on the
+        ``PluginInfo`` or in its ``metadata``), imports the module via
+        ``importlib.import_module``, finds the concrete ``PluginInterface``
+        subclass, instantiates it, and caches it in ``self._loaded``. Returns
+        ``None`` (and marks the plugin FAILED with a real reason) if anything is
+        missing — never a fake / stub instance.
+
+        盘上插件（R5-7）：同时接受 ``plugins.plugin_base.BasePlugin`` 子类
+        （仓库根 60 个插件的基类，与 PluginInterface 互不相干）与按文件位置
+        登记的 V7 布局（``metadata["module_file"]``）。BasePlugin 实例化
+        优先无参，``TypeError`` 时退回 ``cls(metadata)``；实例化后依次调
+        ``initialize()`` 与 ``activate()``，任一返回 False 或抛错即 FAILED。
+        """
+        with self._lock:
+            info = self._plugins.get(plugin_id)
+            if not info:
+                return None
+
+            module_path = info.module_path or (info.metadata or {}).get("module_path")
+            module_file = (info.metadata or {}).get("module_file")
+            if not module_path and not module_file:
+                info.status = PluginStatus.FAILED
+                info.error = "未登记可加载模块入口（module_path 为空），该条目属于历史占位，无法激活。"
+                self._save_index()
+                return None
+
+            try:
+                if module_path:
+                    _ensure_repo_plugins_package()
+                    module = importlib.import_module(module_path)
+                else:
+                    module = _load_plugin_file(Path(str(module_file)))
+            except Exception as exc:
+                info.status = PluginStatus.FAILED
+                info.error = (
+                    f"无法导入插件模块 {module_path or module_file}：{exc}"
+                )
+                self._save_index()
+                return None
+
+            # Find the concrete plugin class: PluginInterface subclass first
+            # (existing behavior), else a disk BasePlugin subclass (R5-7).
+            plugin_cls = _find_disk_plugin_class(module)
+            if plugin_cls is None:
+                info.status = PluginStatus.FAILED
+                info.error = (
+                    f"模块 {module_path or module_file} 中未找到插件入口类"
+                    "（PluginInterface 或 BasePlugin 子类）。"
+                )
+                self._save_index()
+                return None
+
+            try:
+                metadata = PluginMetadata(
+                    name=info.name,
+                    version=info.version,
+                    description=(info.metadata or {}).get("description", ""),
+                )
+                try:
+                    instance = plugin_cls()
+                except TypeError:
+                    instance = plugin_cls(metadata)
+            except Exception as exc:
+                info.status = PluginStatus.FAILED
+                info.error = f"插件实例化失败（{plugin_cls.__name__}）：{exc}"
+                self._save_index()
+                return None
+
+            # BasePlugin 生命周期：initialize() -> activate()；PluginInterface
+            # 子类沿用旧行为（实例化即完成，不另调生命周期方法）。
+            if not isinstance(instance, PluginInterface):
+                try:
+                    if instance.initialize() is False:
+                        info.status = PluginStatus.FAILED
+                        info.error = (
+                            f"插件初始化失败（{plugin_cls.__name__}."
+                            "initialize() 返回 False）。"
+                        )
+                        self._save_index()
+                        return None
+                    if instance.activate() is False:
+                        info.status = PluginStatus.FAILED
+                        info.error = (
+                            f"插件激活失败（{plugin_cls.__name__}."
+                            "activate() 返回 False）。"
+                        )
+                        self._save_index()
+                        return None
+                except Exception as exc:
+                    info.status = PluginStatus.FAILED
+                    info.error = (
+                        f"插件初始化/激活失败（{plugin_cls.__name__}）：{exc}"
+                    )
+                    self._save_index()
+                    return None
+
+            self._loaded[plugin_id] = instance
+            return instance
+
+    @kernel_action("plugin.activate_plugin")
+    def activate_plugin(self, plugin_id: str) -> Optional[PluginInfo]:
+        """Mark a plugin ACTIVE by actually loading it into memory.
+
+        Reuses :meth:`load_plugin` so the status transition always reflects a
+        real, importable instance — never a placeholder.
+        """
+        with self._lock:
+            info = self._plugins.get(plugin_id)
+            if not info:
+                mark_action_denied(f"activate rejected: unknown plugin {plugin_id!r}")
+                return None
+
+            if info.status == PluginStatus.ACTIVE and plugin_id in self._loaded:
+                # Already active with a live instance, return existing info.
+                return info
+
+            incompatibility = _check_plugin_kernel_compat(info)
+            if incompatibility:
+                # PluginStatus 没有 ERROR 成员：旧代码在此抛 AttributeError，
+                # 把真实的不兼容原因掩盖成崩溃。失败就是 FAILED + error 原因。
+                info.status = PluginStatus.FAILED
+                info.error = incompatibility
+                mark_action_denied(f"activate rejected: {incompatibility}")
+                self._save_index()
+                return info
+
+            instance = self.load_plugin(plugin_id)
+            if instance is None:
+                # load_plugin already recorded the reason in info.error + status.
+                mark_action_denied(
+                    f"activate rejected: {info.error or 'plugin failed to load'}"
+                )
+                self._save_index()
+                return info
+
+            info.status = PluginStatus.ACTIVE
+            info.loaded_at = datetime.now(timezone.utc)
+            info.error = None
+            self._loaded[plugin_id] = instance
+
+            audit_log(
+                event_type="plugin_activate",
+                principal_id="system",
+                permission="plugin:manage",
+                scope="L1",
+                result="allowed",
+                reason=f"Plugin {info.name} v{info.version} activated (real instance loaded)",
+            )
+
+            self._save_index()
+            return info
+
+    @kernel_action("plugin.deactivate_plugin")
+    def deactivate_plugin(self, plugin_id: str, reason: str = "") -> bool:
+        """Deactivate a loaded plugin."""
+        with self._lock:
+            info = self._plugins.get(plugin_id)
+            if not info or info.status != PluginStatus.ACTIVE:
+                mark_action_denied(
+                    f"deactivate rejected: plugin {plugin_id!r} "
+                    f"{'unknown' if not info else 'not active (' + info.status.value + ')'}"
+                )
+                return False
+
+            info.status = PluginStatus.DISCOVERED
+            info.loaded_at = None
+
+            if plugin_id in self._loaded:
+                del self._loaded[plugin_id]
+
+            audit_log(
+                event_type="plugin_deactivate",
+                principal_id="system",
+                permission="plugin:manage",
+                scope="L1",
+                result="allowed",
+                reason=f"Plugin {info.name} v{info.version} deactivated: {reason}",
+            )
+
+            self._save_index()
+            return True
+
+    def list_active_plugins(self) -> List[PluginInfo]:
+        """List all currently active plugins."""
+        with self._lock:
+            return [
+                info for info in self._plugins.values()
+                if info.status == PluginStatus.ACTIVE
+            ]
+
+    def list_plugins_by_kernel(self, kernel_type: str) -> List[PluginInfo]:
+        """List plugins for a specific kernel type."""
+        with self._lock:
+            return [
+                info for info in self._plugins.values()
+                if info.kernel_type == kernel_type and info.status in
+                (PluginStatus.ACTIVE, PluginStatus.REGISTERED, PluginStatus.DISCOVERED)
+            ]
+
+    def compatibility_check(
+        self, plugin_id: str, required_capabilities: List[str]
+    ) -> Tuple[bool, List[str]]:
+        """Check if a plugin has required capabilities."""
+        with self._lock:
+            info = self._plugins.get(plugin_id)
+            if not info:
+                return False, ["Plugin not found"]
+
+            missing = []
+            for cap in required_capabilities:
+                if cap not in info.capabilities:
+                    missing.append(cap)
+
+            all_present = len(missing) == 0
+            return all_present, missing
+
+    def _save_index(self) -> None:
+        """Persist plugin registry index to disk."""
+        index_path = self._registry_path / "registry_index.json"
+        data = {
+            "generated_at": datetime.now(timezone.utc).isoformat(),
+            "total_plugins": len(self._plugins),
+            "active_plugins": len(self.list_active_plugins()),
+            "plugins": [info.__dict__ for info in self._plugins.values()],
+        }
+        with open(index_path, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2, ensure_ascii=False, default=_json_default)
+
+    def initialize(self) -> None:
+        self.lifecycle = KernelLifecycle.READY
+
+    def shutdown(self) -> None:
+        self.lifecycle = KernelLifecycle.STOPPED
+
+    def pause(self) -> None:
+        if self.lifecycle not in (KernelLifecycle.READY, KernelLifecycle.UNINITIALIZED):
+            raise KernelStateError(f"cannot pause from {self.lifecycle}")
+        self.lifecycle = KernelLifecycle.PAUSED
+
+    def resume(self) -> None:
+        if self.lifecycle is not KernelLifecycle.PAUSED:
+            raise KernelStateError(f"cannot resume from {self.lifecycle}")
+        self.lifecycle = KernelLifecycle.READY
+
+
+# Global plugin registry instance
+_global_plugin_registry: Optional[PluginRegistry] = None
+
+
+def get_plugin_registry() -> PluginRegistry:
+    """Get or create the global plugin registry instance."""
+    global _global_plugin_registry
+    if _global_plugin_registry is None:
+        _global_plugin_registry = PluginRegistry()
+        _global_plugin_registry.initialize()  # 存在即 READY：构造完成即视为就绪
+    return _global_plugin_registry
+
+
+def plugin_register(
+    name, version, kernel_type, capabilities, scope,
+    compatibility=None, metadata=None,
+):
+    """Convenience function to register a plugin."""
+    return get_plugin_registry().register_plugin(
+        name=name,
+        version=version,
+        kernel_type=kernel_type,
+        capabilities=capabilities,
+        scope=scope,
+        compatibility=compatibility,
+        metadata=metadata,
+    )
+
+
+def plugin_discover(
+    kernel_type=None, scope=None, min_version=None, max_version=None,
+):
+    """Convenience function to discover plugins."""
+    return get_plugin_registry().discover_plugins(
+        kernel_type=kernel_type,
+        scope=scope,
+        min_version=min_version,
+        max_version=max_version,
+    )
+
+
+def plugin_activate(plugin_id: str):
+    """Convenience function to activate a plugin."""
+    return get_plugin_registry().activate_plugin(plugin_id)
+
+
+def plugin_deactivate(plugin_id: str, reason: str = ""):
+    """Convenience function to deactivate a plugin."""
+    return get_plugin_registry().deactivate_plugin(plugin_id, reason)
+
+
+def plugin_list_active():
+    """Convenience function to list active plugins."""
+    return get_plugin_registry().list_active_plugins()
+
+
+def plugin_list_by_kernel(kernel_type: str):
+    """Convenience function to list plugins by kernel type."""
+    return get_plugin_registry().list_plugins_by_kernel(kernel_type)
+
+
+def plugin_compatibility_check(plugin_id: str, required_capabilities: List[str]) -> Tuple[bool, List[str]]:
+    """Convenience function to check plugin capabilities."""
+    return get_plugin_registry().compatibility_check(plugin_id, required_capabilities)
+
+
+def _ensure_repo_plugins_package() -> bool:
+    """保证顶层 ``plugins`` 包解析到仓库根 ``plugins/``（R5-7）。
+
+    仓库根 ``plugins/`` 与 ``src/plugins/`` 同名。生产（uvicorn 自仓库根
+    启动）天然解析到仓库根；pytest 下 conftest 把 ``src/`` 放前面，顶层
+    ``plugins`` 可能绑到 ``src/plugins``。发现逻辑必须看到仓库根的盘上插件，
+    因此把仓库根插到 ``sys.path[0]``，并清掉指向错误位置的已绑 ``plugins``
+    模块（tests/test_all_plugins.py 同款做法）。生产代码没有任何
+    ``import plugins`` 是指 ``src/plugins`` 的（src 内一律用 ``src.plugins``
+    全路径），清绑定是安全的。失败返回 False（调用方把该根记为失败）。
+    """
+    plugins_dir = legacy_plugins_dir()
+    repo_root = plugins_dir.parent
+    if not plugins_dir.is_dir():
+        return False
+    root_str = str(repo_root)
+    if root_str in sys.path:
+        sys.path.remove(root_str)
+    sys.path.insert(0, root_str)
+    pkg = sys.modules.get("plugins")
+    if pkg is not None:
+        try:
+            first = str(list(getattr(pkg, "__path__", []) or [])[0])
+        except Exception:
+            first = ""
+        if first and Path(first).resolve() != plugins_dir.resolve():
+            for name in [
+                n for n in sys.modules if n == "plugins" or n.startswith("plugins.")
+            ]:
+                del sys.modules[name]
+    return True
+
+
+def _read_plugins_config() -> Dict[str, Any]:
+    """读 ``plugins`` 配置切片（R5-7/R5-10，不经过网关主模块）。
+
+    内核层不能反向导入 ``src.gateway.main``（会把整个网关导入链拖进内核，
+    且启动时 main 尚未加载完）。这里按与 ``load_runtime_config`` 相同的
+    文件规则（``config/default.yaml`` + ``config/{APP_ENV}.yaml`` 深合并）
+    只读 ``plugins`` 键；读不到/解析失败时返回空 dict（调用方用默认值），
+    绝不影响启动。
+    """
+    try:
+        import yaml
+    except Exception:
+        return {}
+    repo_root = Path(__file__).resolve().parents[3]
+    config_dir = repo_root / "config"
+    environment = (os.environ.get("APP_ENV") or "development").strip().lower()
+    merged: Dict[str, Any] = {}
+    for name in ("default.yaml", f"{environment}.yaml"):
+        try:
+            with open(config_dir / name, "r", encoding="utf-8") as f:
+                doc = yaml.safe_load(f) or {}
+        except Exception:
+            continue
+        if not isinstance(doc, dict):
+            continue
+        plugins = doc.get("plugins")
+        if isinstance(plugins, dict):
+            for key, value in plugins.items():
+                if isinstance(value, dict) and isinstance(merged.get(key), dict):
+                    merged[key] = {**merged[key], **value}
+                else:
+                    merged[key] = value
+    return merged
+
+
+def _plugins_auto_start(cfg: Dict[str, Any]) -> bool:
+    """``plugins.auto_start`` 归一化：缺省 True；字符串按 true/false 词表解析。
+
+    口径与 ``load_runtime_config`` 的 plugins 切片一致（R5-10）。
+    """
+    raw = cfg.get("auto_start", True)
+    if isinstance(raw, bool):
+        return raw
+    if isinstance(raw, str):
+        text = raw.strip().lower()
+        if text in {"1", "true", "yes", "on"}:
+            return True
+        if text in {"0", "false", "no", "off"}:
+            return False
+    return True
+
+
+def _disk_plugin_roots() -> List[Path]:
+    """盘上插件根目录（R5-7 + R5-10 ``plugins.dir`` 消费方）。
+
+    顺序：仓库根 ``plugins/`` 优先；配置 ``plugins.dir`` 指向不同且存在的
+    目录时追加为后备源（同名插件以前者为准）。配置读不到时只扫仓库根。
+    """
+    repo_root = legacy_plugins_dir().parent
+    roots: List[Path] = []
+    disk_root = legacy_plugins_dir()
+    if disk_root.is_dir():
+        roots.append(disk_root)
+    cfg_dir = _read_plugins_config().get("dir")
+    if cfg_dir:
+        cfg_path = Path(str(cfg_dir))
+        if not cfg_path.is_absolute():
+            cfg_path = repo_root / cfg_path
+        if cfg_path.is_dir() and all(
+            cfg_path.resolve() != r.resolve() for r in roots
+        ):
+            roots.append(cfg_path)
+    return roots
+
+
+def discover_disk_plugins(
+    registry: Optional[PluginRegistry] = None,
+) -> Dict[str, Any]:
+    """扫描盘上插件目录并登记进内核注册表（R5-7）。
+
+    只登记、不激活（激活由 ``auto_start`` 或手动 ``activate_plugin`` 触发）。
+    每个插件子目录取 ``*_plugin.py``（仓库根布局）或 ``plugin_impl.py``
+    （V7 迁移布局）；导入后实例化一次读取 metadata / capabilities，随即
+    丢弃实例（激活时 ``load_plugin`` 重新实例化）。登记只写内存注册表，
+    不落盘 ``registry_index.json``（与内置插件同款做法：盘上插件由代码
+    与目录定义，每次启动重新发现）。
+
+    幂等：同一注册表实例只发现一次（``_disk_plugins_discovered`` 标志）；
+    已登记的 id / 模块路径跳过。单个插件失败只记入 ``failed``，绝不中断
+    发现、绝不影响启动。
+
+    失败明细（batch t）：每次真实扫描把 ``failures`` 明细（插件目录名 /
+    阶段 ``scan|import|manifest|register`` / 脱敏原因）记入模块状态，
+    经 ``plugin_auto_start_status()["discover"]`` 暴露到 ``GET
+    /v1/startup`` 的 ``plugins.discover``；幂等早退不覆盖已记录明细。
+    ``failed`` dict 的既有形态（内部日志用）不变。
+    """
+    reg = registry or get_plugin_registry()
+    if getattr(reg, "_disk_plugins_discovered", False):
+        return {"discovered": 0, "skipped": 0, "failed": {},
+                "failures": _discover_failures_snapshot(),
+                "plugin_ids": [], "roots": []}
+    reg._disk_plugins_discovered = True
+    repo_plugins_dir = legacy_plugins_dir().resolve()
+    # 配置根分支算 dotted 路径要用仓库根；旧代码漏定义 repo_root，
+    # 每个配置根插件都以 NameError 记进 failed（冒烟实测）。
+    repo_root = repo_plugins_dir.parent
+    roots = _disk_plugin_roots()
+    seen_paths = set()
+    for info in reg.list_plugins():
+        for cand in (info.module_path, (info.metadata or {}).get("module_path")):
+            if cand:
+                seen_paths.add(cand)
+    seen_ids = {info.plugin_id for info in reg.list_plugins()}
+    discovered = 0
+    skipped = 0
+    failed: Dict[str, str] = {}
+    failures_detail: list[dict[str, Any]] = []
+    plugin_ids: List[str] = []
+    for root in roots:
+        is_repo_root = root.resolve() == repo_plugins_dir
+        if is_repo_root and not _ensure_repo_plugins_package():
+            failed[str(root)] = "仓库根 plugins/ 不可读"
+            failures_detail.append({
+                "plugin": root.name, "stage": "scan",
+                "error": "仓库根 plugins/ 不可读",
+            })
+            continue
+        try:
+            subdirs = sorted(
+                [p for p in root.iterdir() if p.is_dir() and not p.name.startswith(("_", "."))]
+            )
+        except OSError as exc:
+            failed[str(root)] = f"无法列出目录：{exc}"
+            failures_detail.append({
+                "plugin": root.name, "stage": "scan",
+                "error": _sanitized_discover_error(exc),
+            })
+            continue
+        for sub in subdirs:
+            candidates = sorted(sub.glob("*_plugin.py")) + sorted(
+                sub.glob("plugin_impl.py")
+            )
+            for plugin_file in candidates:
+                # 阶段标记随流程推进，失败时如实报卡在哪一步：
+                # import=模块导入，manifest=实例化/读 metadata 与能力，
+                # register=构造 PluginInfo 并登记进注册表。
+                stage = "import"
+                try:
+                    if is_repo_root:
+                        module_path = f"plugins.{sub.name}.{plugin_file.stem}"
+                        module_file = None
+                        if module_path in seen_paths:
+                            skipped += 1
+                            continue
+                        module = importlib.import_module(module_path)
+                    else:
+                        # 配置根下的文件若在仓库根内（如默认的 src/plugins），
+                        # 先算 dotted 路径：已被登记的直接跳过（不重复登记），
+                        # 否则仍用 dotted 路径登记（加载更干净）；仓库根外
+                        # 的文件才按文件位置导入（V7 布局）。
+                        dotted = None
+                        try:
+                            rel = plugin_file.resolve().relative_to(
+                                repo_root.resolve()
+                            )
+                            dotted = ".".join(rel.with_suffix("").parts)
+                        except ValueError:
+                            dotted = None
+                        if dotted and dotted in seen_paths:
+                            skipped += 1
+                            continue
+                        if dotted:
+                            module_path = dotted
+                            module_file = None
+                            _ensure_repo_plugins_package()
+                            module = importlib.import_module(module_path)
+                        else:
+                            module_path = None
+                            module_file = str(plugin_file)
+                            module = _load_plugin_file(plugin_file)
+                    stage = "manifest"
+                    cls = _find_disk_plugin_class(module)
+                    if cls is None:
+                        skipped += 1
+                        continue
+                    try:
+                        instance = cls()
+                    except TypeError:
+                        instance = cls(
+                            PluginMetadata(
+                                name=sub.name,
+                                version="1.0.0",
+                                description="",
+                            )
+                        )
+                    meta = instance.metadata
+                    plugin_id = str(getattr(meta, "name", sub.name) or sub.name)
+                    if plugin_id in seen_ids:
+                        skipped += 1
+                        continue
+                    if module_path and module_path in seen_paths:
+                        skipped += 1
+                        continue
+                    metadata: Dict[str, Any] = {
+                        # 两套 PluginMetadata 字段不同（src 侧无 categories，
+                        # 盘上无 scopes），一律 getattr 防御读取。
+                        "description": getattr(meta, "description", ""),
+                        "author": getattr(meta, "author", ""),
+                        "categories": list(
+                            getattr(meta, "categories", []) or []
+                        ),
+                        "discovery_root": str(root),
+                    }
+                    if module_path:
+                        metadata["module_path"] = module_path
+                    if module_file:
+                        metadata["module_file"] = module_file
+                    # 两套基类能力读取不同：盘上 BasePlugin 有
+                    # get_capabilities()，PluginInterface 没有（能力在
+                    # metadata.scopes）。缺失时如实空清单，不让发现失败。
+                    get_caps = getattr(instance, "get_capabilities", None)
+                    if callable(get_caps):
+                        capabilities = list(get_caps())
+                    else:
+                        capabilities = list(
+                            getattr(meta, "scopes", []) or [])
+                    stage = "register"
+                    info = PluginInfo(
+                        plugin_id=plugin_id,
+                        name=meta.name,
+                        version=str(meta.version or "1.0.0"),
+                        kernel_type="plugin",
+                        capabilities=capabilities,
+                        scope="L1",
+                        compatibility={},
+                        status=PluginStatus.REGISTERED,
+                        module_path=module_path,
+                        metadata=metadata,
+                    )
+                    reg._plugins[plugin_id] = info
+                    seen_ids.add(plugin_id)
+                    if module_path:
+                        seen_paths.add(module_path)
+                    discovered += 1
+                    plugin_ids.append(plugin_id)
+                except Exception as exc:  # noqa: BLE001 - 单个插件失败不中断发现
+                    failed[f"{sub.name}/{plugin_file.name}"] = str(exc)
+                    failures_detail.append({
+                        "plugin": sub.name, "stage": stage,
+                        "error": _sanitized_discover_error(exc),
+                    })
+                    continue
+    _record_discover_result(discovered, skipped, failures_detail)
+    return {
+        "discovered": discovered,
+        "skipped": skipped,
+        "failed": failed,
+        "failures": [dict(item) for item in failures_detail],
+        "plugin_ids": plugin_ids,
+        "roots": [str(r) for r in roots],
+    }
+
+
+def _load_plugin_file(plugin_file: Path) -> Any:
+    """按文件位置导入插件模块（V7 布局 plugin_impl.py）。
+
+    插件子目录临时放 sys.path[0]，供其顶层 ``from plugin_base import ...``
+    解析；导入完成后撤下（模块对象已绑定，不受影响）。
+    """
+    sub = plugin_file.parent
+    sub_str = str(sub)
+    if sub_str not in sys.path:
+        sys.path.insert(0, sub_str)
+    try:
+        spec = importlib.util.spec_from_file_location(
+            f"_disk_plugin_{sub.name}", plugin_file
+        )
+        if spec is None or spec.loader is None:
+            raise ImportError(f"无法为 {plugin_file} 创建加载器")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = module
+        spec.loader.exec_module(module)
+        return module
+    finally:
+        if sys.path and sys.path[0] == sub_str:
+            sys.path.pop(0)
+
+
+def _find_disk_plugin_class(module: Any) -> Optional[type]:
+    """在已导入的插件模块里找可加载的插件类。
+
+    优先 ``src.plugins.base.Plugin``（PluginInterface）子类，其次
+    ``plugins.plugin_base.BasePlugin`` 子类（盘上 60 个插件的基类）。
+    两套 ABC 互不相干，盘上插件不是 PluginInterface 子类。
+    V7 布局（plugin_impl.py）的基类是顶层 ``plugin_base`` 模块里的
+    BasePlugin——与仓库 ``plugins.plugin_base`` 是两个不同的类对象，
+    因此两个候选基类都要认。
+    """
+    bases: List[type] = []
+    try:
+        from plugins.plugin_base import BasePlugin as DiskBasePlugin
+
+        bases.append(DiskBasePlugin)
+    except Exception:
+        pass
+    top = sys.modules.get("plugin_base")
+    if top is not None:
+        candidate = getattr(top, "BasePlugin", None)
+        if isinstance(candidate, type) and all(
+            candidate is not b for b in bases
+        ):
+            bases.append(candidate)
+    found_disk = None
+    for attr_name in dir(module):
+        try:
+            attr = getattr(module, attr_name)
+        except Exception:
+            continue
+        if not isinstance(attr, type):
+            continue
+        if issubclass(attr, PluginInterface) and attr is not PluginInterface:
+            return attr
+        if found_disk is None and any(
+            issubclass(attr, base) and attr is not base for base in bases
+        ):
+            found_disk = attr
+    return found_disk
+
+
+#: auto_start 后台激活的真实状态（realfix2-A）。冷启动实测：60 个盘上插件
+#: 同步激活 = 240 次审计 append（每插件 policy_eval/intent/lifecycle/
+#: outcome 各一次 fsync commit），占冷启动 47.5s/61.3s，且全部发生在
+#: 端口打开之前。discover（import+登记，实测 0.31s）保持同步，/v1/plugins
+#: 启动即可见全部条目；激活改后台线程逐个完成，状态在此如实暴露，
+#: 经 ``GET /v1/startup`` 的 ``plugins`` 字段对外（仅回环、脱敏），
+#: 绝不假装已激活。
+#:
+#: status 真值集合：
+#: - ``idle``：本进程尚未调度 auto_start（注册还没跑到这一步）；
+#: - ``disabled``：``plugins.auto_start`` 关闭，明确不激活；
+#: - ``pending``：已调度后台线程、尚未开始逐个激活；
+#: - ``running``：后台线程逐个激活中（``pending`` 计数 = 尚未处理数）；
+#: - ``done``：逐个处理完（个别失败见 ``failed`` / ``failures``）；
+#: - ``failed``：激活流程本身异常中断（不是单个插件失败）。
+_auto_start_state: Dict[str, Any] = {
+    "status": "idle", "total": 0, "activated": 0, "failed": 0,
+    "failures": [], "started_at": None, "finished_at": None,
+    # discover 明细（batch t）：与激活计数分开记——发现失败的插件根本
+    # 进不了激活候选集，只看 total/activated 会把它们藏起来。
+    "discover": {"discovered": 0, "skipped": 0, "failed": 0, "failures": []},
+}
+_auto_start_lock = threading.Lock()
+
+
+def plugin_auto_start_status() -> Dict[str, Any]:
+    """Snapshot of the background disk-plugin auto-start (honest state).
+
+    ``pending`` 是派生计数（total - activated - failed，下限 0），
+    不单独存储，避免与三项计数漂移。``failures`` 返回副本，
+    调用方改动不污染内部状态。错误原文可能含本机路径，
+    对外暴露前必须经调用方脱敏（/v1/startup 已做）。
+    """
+    with _auto_start_lock:
+        snapshot = dict(_auto_start_state)
+        snapshot["failures"] = [
+            dict(item) for item in _auto_start_state["failures"]
+        ]
+        discover = _auto_start_state.get("discover") or {}
+        snapshot["discover"] = {
+            "discovered": int(discover.get("discovered") or 0),
+            "skipped": int(discover.get("skipped") or 0),
+            "failed": int(discover.get("failed") or 0),
+            "failures": [dict(item) for item in discover.get("failures") or []],
+        }
+    snapshot["pending"] = max(
+        0,
+        snapshot["total"] - snapshot["activated"] - snapshot["failed"],
+    )
+    return snapshot
+
+
+def _sanitized_discover_error(exc: BaseException) -> str:
+    """discover 失败原因的对外形态：异常类型 + 首行消息，脱敏截断。
+
+    绝不带堆栈原文（只取消息首行）、本机路径与密钥
+    （``redact_log_text`` 折叠绝对路径并遮蔽密钥形态）；/v1/startup
+    还会再过一遍 ``_sanitize``，双层防线。
+    """
+    message = str(exc).splitlines()[0].strip() if str(exc).strip() else ""
+    text = f"{type(exc).__name__}: {message}" if message else type(exc).__name__
+    return redact_log_text(text)[:300]
+
+
+def _record_discover_result(
+    discovered: int,
+    skipped: int,
+    failures: list[dict[str, Any]],
+) -> None:
+    """记录最近一次真实 discover 扫描的结果明细（覆盖上一轮扫描）。"""
+    with _auto_start_lock:
+        _auto_start_state["discover"] = {
+            "discovered": int(discovered),
+            "skipped": int(skipped),
+            "failed": len(failures),
+            "failures": [dict(item) for item in failures],
+        }
+
+
+def _discover_failures_snapshot() -> list[dict[str, Any]]:
+    with _auto_start_lock:
+        discover = _auto_start_state.get("discover") or {}
+        return [dict(item) for item in discover.get("failures") or []]
+
+
+def _record_auto_start_failure(plugin_id: Optional[str], error: str) -> None:
+    with _auto_start_lock:
+        _auto_start_state["failed"] += 1
+        _auto_start_state["failures"].append(
+            {"plugin_id": plugin_id, "error": error}
+        )
+
+
+def _activate_disk_plugins(reg: "PluginRegistry") -> None:
+    _log = logging.getLogger(__name__)
+    try:
+        candidates = [
+            info for info in reg.list_plugins()
+            if info.kernel_type == "plugin"
+            and info.status == PluginStatus.REGISTERED
+        ]
+    except Exception as exc:  # noqa: BLE001 - 流程本身失败必须可见，不许卡 running
+        with _auto_start_lock:
+            _auto_start_state.update(
+                status="failed", total=0, activated=0, failed=0,
+                failures=[{
+                    "plugin_id": None,
+                    "error": f"插件自启流程异常中断：{exc}",
+                }],
+                started_at=datetime.now(timezone.utc).isoformat(),
+                finished_at=datetime.now(timezone.utc).isoformat())
+        _log.warning("盘上插件自启流程异常中断：%s", exc)
+        return
+    with _auto_start_lock:
+        _auto_start_state.update(
+            status="running", total=len(candidates), activated=0, failed=0,
+            failures=[],
+            started_at=datetime.now(timezone.utc).isoformat(),
+            finished_at=None)
+    for info in candidates:
+        try:
+            result = reg.activate_plugin(info.plugin_id)
+        except Exception as exc:  # noqa: BLE001 - 单个激活失败不中断其余
+            _record_auto_start_failure(info.plugin_id, str(exc))
+            _log.warning("盘上插件自启失败 %s：%s", info.plugin_id, exc)
+            continue
+        # activate_plugin 加载失败不抛错：返回 FAILED info 并把原因写进
+        # info.error。旧代码无条件 activated+=1，失败被误报成已激活。
+        if result is not None and result.status == PluginStatus.ACTIVE:
+            with _auto_start_lock:
+                _auto_start_state["activated"] += 1
+        else:
+            reason = (
+                getattr(result, "error", None)
+                or getattr(info, "error", None)
+                or "激活未成功（未返回 ACTIVE 状态）"
+            )
+            _record_auto_start_failure(info.plugin_id, str(reason))
+            _log.warning("盘上插件自启失败 %s：%s", info.plugin_id, reason)
+    with _auto_start_lock:
+        _auto_start_state.update(
+            status="done",
+            finished_at=datetime.now(timezone.utc).isoformat())
+    _log.info(
+        "盘上插件自启完成：%d/%d 激活，%d 失败",
+        _auto_start_state["activated"], _auto_start_state["total"],
+        _auto_start_state["failed"])
+
+
+def register_builtin_plugins(auto_start_background: bool = False) -> None:
+    """Register the shipped built-in plugins with clean, loadable ids.
+
+    Called once at gateway boot (right after ``install_production_rules``).
+    Idempotent: skips any id that is already registered, so re-running boot or
+    tests never duplicates or clobbers an existing entry.
+
+    Each built-in carries a ``module_path`` pointing at a real
+    ``PluginInterface`` subclass, so ``load_plugin`` / ``activate_plugin`` can
+    actually import and instantiate it — closing the loop that was previously
+    left as ``# UNIMPLEMENTED``.
+
+    ``auto_start_background=True``（网关 lifespan 用）：盘上插件发现仍同步，
+    auto_start 激活移到后台线程，不阻塞端口打开/就绪；激活语义不变
+    （含 HIGH 风险 intent 审计先落盘），只是不再串行堵在冷启动路径上。
+    默认 False 保持同步语义（测试与直接调用方不变）。
+    """
+    reg = get_plugin_registry()
+
+    builtins = [
+        PluginInfo(
+            plugin_id="builtin.example_capability",
+            name="example_capability",
+            version="1.0.0",
+            kernel_type="builtin",
+            capabilities=["capability.inspect", "heartbeat"],
+            scope="L1",
+            compatibility={},
+            status=PluginStatus.REGISTERED,
+            module_path="src.plugins.builtin.example_capability_plugin",
+            metadata={
+                "module_path": "src.plugins.builtin.example_capability_plugin",
+                "description": "示例能力插件：返回真实的插件注册表心跳与已注册能力清单。",
+            },
+        ),
+    ]
+
+    for info in builtins:
+        existing = reg.get_plugin(info.plugin_id)
+        if existing is None:
+            # 仅写入内存注册表，不落盘到 registry_index.json：内置插件由代码定义、
+            # 每次启动都会经 register_builtin_plugins 重新注册，不应被当成"用户安装的
+            # 插件"持久化进 tracked 文件，避免污染 plugins/registry_index.json。
+            reg._plugins[info.plugin_id] = info
+            continue
+        # 兼容旧版落盘：旧条目的入口只写在 metadata（甚至完全缺失），
+        # 这里补齐真实入口，避免内置插件因历史数据而永远无法激活。
+        if not existing.module_path:
+            existing.module_path = info.module_path
+        if not (existing.metadata or {}).get("module_path"):
+            existing.metadata = {**info.metadata, **(existing.metadata or {})}
+        if not existing.capabilities:
+            existing.capabilities = list(info.capabilities)
+        if existing.status == PluginStatus.ACTIVE and info.plugin_id not in reg._loaded:
+            existing.status = PluginStatus.REGISTERED
+            existing.loaded_at = None
+            existing.error = None
+
+    # 盘上插件发现（R5-7）：把仓库根 plugins/ 与配置 plugins.dir 下的真实
+    # 插件登记进内核注册表，否则 GET /v1/plugins 永远只有内置示例。
+    # 失败只记日志，绝不影响启动。
+    _log = logging.getLogger(__name__)
+    try:
+        result = discover_disk_plugins(reg)
+        _log.info(
+            "盘上插件发现完成：新增 %d 个，跳过 %d 个，失败 %d 个（根：%s）",
+            result["discovered"],
+            result["skipped"],
+            len(result["failed"]),
+            ", ".join(result["roots"]) or "无",
+        )
+        for key, err in result["failed"].items():
+            _log.warning("盘上插件发现失败 %s：%s", key, err)
+    except Exception as exc:  # noqa: BLE001 - 发现失败不影响启动
+        _log.warning("盘上插件发现异常（已跳过）：%s", exc)
+        # 整轮发现异常也要进 startup 明细，不许只剩日志一行。
+        _record_discover_result(0, 0, [{
+            "plugin": None, "stage": "scan",
+            "error": _sanitized_discover_error(exc),
+        }])
+        result = {"discovered": 0, "plugin_ids": [], "failed": {}}
+
+    # auto_start（R5-10 消费方）：默认开启时把盘上插件逐个激活；单个失败只
+    # 记录，不中断启动。未配置时默认开启（default.yaml）。
+    # 注意：候选集必须是“全部已登记未激活的盘上插件”，不能只取本次新发现的
+    # ——注册表会持久化到 registry_index.json，重启后发现会把已登记的全部
+    # 跳过（plugin_ids 为空），只按新发现集激活会让每次重启后全部停留在
+    # REGISTERED（Fix-B 重跑发现：首启 active 61，r5test 重启后 active 0）。
+    # 内置插件（kernel_type == "builtin"）不在此列：按既有约定它初始未激活，
+    # 由 HTTP 激活端点显式激活（tests/gateway/test_plugins_surface.py）。
+    try:
+        auto_start = _plugins_auto_start(_read_plugins_config())
+    except Exception:
+        auto_start = True
+    if auto_start:
+        if auto_start_background:
+            with _auto_start_lock:
+                already = _auto_start_state["status"] in ("pending", "running")
+                if not already:
+                    # 同步先标 pending：线程真正跑起来之前 /v1/startup
+                    # 也能如实显示"已调度、未开始"，而不是 idle 假装没这回事。
+                    _auto_start_state.update(
+                        status="pending", total=0, activated=0, failed=0,
+                        failures=[], started_at=None, finished_at=None)
+            if not already:
+                threading.Thread(
+                    target=_activate_disk_plugins, args=(reg,),
+                    name="plugin-auto-start", daemon=True,
+                ).start()
+        else:
+            _activate_disk_plugins(reg)
+    else:
+        # 明确关闭也要可见：disabled 与"还没调度到"（idle）是两回事。
+        with _auto_start_lock:
+            if _auto_start_state["status"] not in ("pending", "running"):
+                _auto_start_state.update(
+                    status="disabled", total=0, activated=0, failed=0,
+                    failures=[], started_at=None, finished_at=None)
+
+
+# 此处曾有**导入期急切实例化**（``_global_plugin_registry = PluginRegistry()``
+# 紧接一次 ``initialize()``）。它让「import 本模块」带上副作用：
+# ``PluginRegistry.__init__`` 会 ``mkdir("./plugins")``（相对当前 cwd），并且与
+# ``_registry.py`` 把本内核列为「12 个**惰性**单例」的契约相冲突。
+# 现统一走 ``get_plugin_registry()`` 的惰性路径——该 getter 构造后立即
+# ``initialize()``，因此「存在即 READY」的不变量仍然成立。
+
+
+# Plugin audit logging helper — writes to the ONE mainline audit chain
+# (``src/kernels/audit``, SQLite + hash chain). The former target,
+# ``src/security/audit_policy`` (in-memory, volatile, non-authoritative),
+# was retired 2026-11-12; plugin lifecycle events now land in the
+# tamper-evident chain as ``PLUGIN_LIFECYCLE`` with the original plugin
+# action preserved in details.
+def audit_log(event_type, principal_id, permission, scope="L1", result="unknown",
+              reason="", correlation_id=None, metadata=None):
+    """Log plugin-related audit events to the mainline audit chain."""
+    import logging as _logging
+
+    try:
+        from src.kernels.audit import AuditEventType, AuditScope, log_event
+
+        try:
+            _scope = AuditScope(scope)
+        except ValueError:
+            _scope = AuditScope.L1
+        details = {"plugin_action": str(event_type), "permission": permission}
+        if reason:
+            details["reason"] = reason
+        if metadata:
+            details["metadata"] = metadata
+        log_event(
+            event_type=AuditEventType.PLUGIN_LIFECYCLE,
+            principal_id=str(principal_id),
+            scope=_scope,
+            outcome=str(result),
+            details=details,
+            correlation_id=correlation_id,
+        )
+        return True
+    except Exception as exc:  # fail-loud-not-fatal: never block plugin ops
+        _logging.getLogger(__name__).warning(
+            "plugin audit failed for %r (%s): %s", event_type, principal_id, exc
+        )
+        return False

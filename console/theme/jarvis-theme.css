@@ -1,0 +1,531 @@
+/* Jarvis · 贾维斯 — espresso / copper theme overlay (0.4.6 themed)
+   Loaded AFTER the built bundle CSS from console/index.html.
+   Pure presentation layer: no bundle JS/CSS is modified, so removing the
+   two <link>/<script> tags in index.html fully rolls this back. */
+
+:root, [data-theme="dark"], [data-theme="light"] {
+  --os-bg: #171009;
+  --os-bg-grad: radial-gradient(1200px 700px at 70% -10%, #2b1d10 0%, #171009 55%);
+  --os-panel: #221910;
+  --os-panel-2: #2a2015;
+  --os-panel-hover: #342818;
+  --os-border: #4a3826;
+  --os-border-soft: #38291b;
+  --os-text: #f5ecdf;
+  --os-text-dim: #cdbba6;
+  --os-text-faint: #a08b74;
+  --os-on-accent: #241708;
+  --os-accent: #d9903f;
+  --os-accent-soft: rgba(217, 144, 63, .16);
+  --os-accent-text: #eda963;
+  --os-focus: #eda963;
+  --os-accent-2: #c98a3d;
+  --os-grid-line: rgba(217, 144, 63, .07);
+  --sc-bg-deep: #120c07;
+  --sc-hairline: rgba(217, 144, 63, .18);
+  color-scheme: dark;
+}
+
+body { background: #171009; }
+
+/* Serif display headings */
+.os-page-title, .os-login-title, .wb-chat-title strong, .wb-jarvis-name,
+.wb-inbox h2, .wb-spaces h2, .wb-dialog h2 {
+  font-family: Georgia, "Songti SC", "STSong", "Noto Serif SC", SimSun, serif;
+  letter-spacing: .02em;
+}
+
+/* ---------- global shell ---------- */
+.os-app { background: #171009; background-image: var(--os-bg-grad); }
+.os-sidebar { background: linear-gradient(180deg, #20160e, #190f08); border-right: 1px solid #38291b; }
+.os-topbar { background: rgba(23, 16, 9, .88); border-bottom: 1px solid #33261a; backdrop-filter: blur(8px); }
+.xiaotie-status-dot { display: none !important; } /* no green status dots */
+
+/* ---------- workbench: two columns, no right rail ---------- */
+.wb-shell { background: #171009 !important; color: #f0e6d8 !important; }
+/* P0-3 (Wave 2)：经典主题不再整栏隐藏 .wb-right——它是 A3 详情面板（改名/
+   删除入口在内），只在用户点“查看详情”时才挂载；旧“今日小结/电脑”整栏
+   已由详情面板取代，无内容可藏。 */
+.wb-main { background: radial-gradient(900px 500px at 60% -10%, #261a0f 0%, #171009 60%); }
+
+/* left rail: only Jarvis / 小铁 stays, everything else blank */
+.wb-rail {
+  background: linear-gradient(180deg, #211710, #1a120b) !important;
+  border-right: 1px solid #3a2a1a !important;
+  width: 240px;
+}
+/* P0-1 (Wave 2)：经典主题不再隐藏 rail-top 与 Bot 列表——新建 Bot 入口、
+   搜索框、Bot 列表在默认主题下必须可见可点（原两条 display:none 已删）。 */
+.wb-jarvis { border-bottom: none !important; padding: 26px 0 10px; }
+.wb-jarvis-btn { border-radius: 16px; padding: 10px 8px; }
+.wb-jarvis-btn.wb-active { background: rgba(217, 144, 63, .13) !important; }
+.wb-jarvis-name { font-size: 17px; color: #f5ecdf; }
+.wb-jarvis-state { display: none !important; }     /* "在线 / 在办" removed */
+.wb-dot { display: none !important; }              /* unread / status dots removed */
+.wb-rail-scroll { padding: 0 10px 16px; }
+.wb-rail-bottom { background: transparent !important; border-top: 1px solid #33261a !important; }
+.wb-workspace-btn { color: #e8dcc8; }
+.wb-grid-btn { background: #2a1e12 !important; border: 1px solid #453322 !important; color: #eda963; border-radius: 12px; }
+.wb-icon-btn { background: #2a1e12 !important; border-color: #453322 !important; color: #e8dcc8; }
+.wb-plus-btn { background: linear-gradient(135deg, #e09a49, #b06f27) !important; }
+.wb-popover, .wb-context-menu, .wb-dialog, .wb-search-panel {
+  background: #241a10 !important; border: 1px solid #4a3826 !important; color: #f0e6d8;
+  box-shadow: 0 18px 48px rgba(0,0,0,.5) !important; border-radius: 16px !important;
+}
+.wb-popover button:hover, .wb-context-menu button:hover { background: rgba(217,144,63,.14) !important; }
+.wb-dialog p, .wb-dialog label { color: #cdbba6 !important; }
+.wb-dialog input, .wb-dialog select, .wb-search-panel input[type="search"] {
+  background: #1a120b !important; border: 1px solid #4a3826 !important; color: #f5ecdf !important; border-radius: 12px;
+}
+.wb-primary-btn { background: linear-gradient(135deg, #e09a49, #b06f27) !important; color: #fff8ef !important; border-radius: 12px; }
+/* R5 Fix-C (R-03): 登录 tab 选中态与提交钮同一铜色渐变。根因是 bundle
+   CSS 后于本文件加载，:root --os-accent 被 bundle 的亮蓝 #57b6ff 抢走，
+   tab（走 var(--os-accent)）亮蓝、提交钮（本文件渐变）铜色，双强调色。
+   此处把 tab 选中态写死为与 .wb-primary-btn 同款渐变，每主题单一强调色。 */
+.os-login-tabs button[aria-selected="true"] { background: linear-gradient(135deg, #e09a49, #b06f27) !important; color: #fff8ef !important; border-color: #b06f27 !important; }
+
+/* chat column: wider, calmer */
+.wb-chat { background: transparent !important; }
+.wb-chat-head { background: rgba(32, 22, 14, .82) !important; border-bottom: 1px solid #33261a !important; }
+.wb-chat-title strong { color: #f5ecdf; }
+.wb-chat-status { display: none !important; }      /* "你的工作台主脑 · 在线" removed */
+.wb-help-btn { background: #2a1e12 !important; border-color: #453322 !important; color: #eda963; }
+.wb-msg { max-width: 780px; }
+.wb-msg-body { background: #261a10 !important; border: 1px solid #3a2b1b; color: #f0e6d8; border-radius: 16px !important; }
+.wb-msg-user .wb-msg-body { background: linear-gradient(135deg, #8a5424, #6e421c) !important; color: #fff6ea; border-color: #9a6530; }
+.wb-msg-author { color: #a08b74 !important; }
+.wb-msg-time, .wb-msg-notice { color: var(--os-text-dim) !important; } /* E13: #8d7861 在底色上 4.48 未达 4.5 */
+.wb-first-open, .wb-intro, .wb-thinking {
+  background: #231910 !important; border: 1px solid #3a2b1b; border-radius: 16px !important; color: #f0e6d8;
+}
+.wb-tries button, .wb-thinking button, .wb-routines button, .wb-mention-picker button {
+  background: #2a1e12 !important; border: 1px solid #453322 !important; color: #e8dcc8; border-radius: 999px !important;
+}
+.wb-tries button:hover { border-color: #d9903f !important; color: #eda963; }
+.wb-composer { background: rgba(26, 18, 11, .92) !important; border-top: 1px solid #33261a !important; }
+.wb-composer textarea {
+  background: #1e150d !important; border: 1px solid #453322 !important; color: #f5ecdf !important; border-radius: 16px !important;
+}
+.wb-composer textarea:focus { outline: none; border-color: #d9903f !important; box-shadow: 0 0 0 3px rgba(217,144,63,.22); }
+.wb-send-btn { background: linear-gradient(135deg, #e09a49, #b06f27) !important; border-radius: 999px !important; }
+.wb-voice-btn { background: #2a1e12 !important; border: 1px solid #453322 !important; color: #e8dcc8; border-radius: 999px !important; }
+.wb-composer-foot { color: var(--os-text-dim) !important; } /* E13: 同上 */
+.wb-composer-foot select { background: #1e150d; border-color: #453322; color: #e8dcc8; }
+.wb-notice, .wb-voice-confirm { background: #2b2010 !important; color: #eda963 !important; border-color: #4a3826 !important; }
+.wb-editing, .wb-replying { background: #241a10 !important; color: #cdbba6 !important; }
+.wb-inbox-item, .wb-spaces-item, .wb-space-detail, .wb-result-card {
+  background: #231910 !important; border-color: #3a2b1b !important; color: #f0e6d8;
+}
+.wb-inbox-item p { color: #cdbba6 !important; }
+.wb-empty, .wb-empty-chat { color: var(--os-text-dim) !important; } /* E13: 同上 */
+
+/* ---------- theme-injected right-click groups (page layer) ---------- */
+#jt-hint { color: rgba(205, 187, 166, .38); font-size: 11px; padding: 14px 10px 4px; letter-spacing: .04em; }
+#jt-groups { padding: 2px 0 8px; }
+.jt-group { margin: 6px 0; }
+.jt-group-head {
+  display: flex; align-items: center; gap: 6px; width: 100%; text-align: left;
+  background: none; border: none; cursor: pointer; color: #cdbba6;
+  font-size: 12px; letter-spacing: .06em; padding: 6px 8px; border-radius: 8px;
+}
+.jt-group-head:hover { background: rgba(217,144,63,.10); color: #eda963; }
+.jt-group-body { color: rgba(205,187,166,.45); font-size: 12px; padding: 2px 8px 6px 26px; }
+.jt-menu {
+  position: fixed; z-index: 200; min-width: 190px; padding: 6px;
+  background: #241a10; border: 1px solid #4a3826; border-radius: 14px;
+  box-shadow: 0 18px 48px rgba(0,0,0,.55);
+}
+.jt-menu button {
+  display: block; width: 100%; text-align: left; background: none; border: none; cursor: pointer;
+  color: #f0e6d8; font-size: 14px; padding: 9px 10px; border-radius: 9px;
+}
+.jt-menu button:hover { background: rgba(217,144,63,.16); }
+.jt-menu button.jt-danger { color: #f0937e; }
+.jt-toast {
+  position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 210;
+  background: #2a1e12; color: #f0e6d8; border: 1px solid #4a3826; border-radius: 999px;
+  padding: 9px 18px; font-size: 13px; box-shadow: 0 12px 32px rgba(0,0,0,.5);
+}
+
+/* ---------- v2: Boss hub structure ---------- */
+/* global function sidebar folded away — its real nav stays in the DOM
+   and the Boss panel activates it with real clicks */
+.os-sidebar { display: none !important; }
+/* P1-10/P0-3/P2-6 (Wave 2)：经典主题不再整栏隐藏 .wb-chat-head——重做后的
+   头栏已不是旧“重复欢迎头”，它装着审批中心入口（P1-10）、详情开关（P0-3）、
+   搜索记录与导出记录（P2-6），以及移动端汉堡按钮；藏头栏等于在默认主题下
+   藏掉这四处入口。头栏底色沿用上方的 .wb-chat-head 规则。 */
+
+/* Boss card injected at the foot of the Bot rail */
+.jt-boss-card {
+  display: flex; align-items: center; gap: 10px; width: calc(100% - 16px);
+  margin: 8px; padding: 10px 12px; cursor: pointer; text-align: left;
+  background: #241a10; border: 1px solid #453322; border-radius: 16px; color: #f5ecdf;
+  position: relative; flex: none;
+}
+.jt-boss-card:hover { background: #2c2013; border-color: #d9903f; }
+.jt-boss-float {
+  position: fixed; left: 12px; bottom: 12px; z-index: 290; width: 224px; margin: 0;
+  box-shadow: 0 16px 40px rgba(0,0,0,.5);
+}
+.jt-boss-avatar {
+  width: 34px; height: 34px; flex: none; border-radius: 50%;
+  background: linear-gradient(135deg, #e09a49, #b06f27); color: #fff8ef;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 15px; font-weight: 600;
+}
+.jt-boss-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.jt-boss-name { font-size: 14px; color: #f5ecdf; line-height: 1.25; }
+.jt-boss-role { font-size: 11px; color: #a08b74; line-height: 1.25; }
+.jt-boss-chev { color: #a08b74; font-size: 13px; flex: none; }
+.jt-boss-badge {
+  min-width: 19px; height: 19px; padding: 0 5px; border-radius: 999px;
+  background: linear-gradient(135deg, #e09a49, #b06f27); color: #fff8ef;
+  font-size: 11px; line-height: 19px; text-align: center; flex: none;
+}
+
+/* Boss panel ("我的空间") */
+.jt-boss-panel {
+  position: fixed; left: 14px; bottom: 86px; z-index: 300; width: 404px;
+  max-width: calc(100vw - 28px); max-height: min(72vh, 640px);
+  display: flex; flex-direction: column;
+  background: #241a10; border: 1px solid #4a3826; border-radius: 16px;
+  box-shadow: 0 24px 64px rgba(0,0,0,.6); color: #f0e6d8;
+  padding: 14px; animation: jt-rise .18s ease-out;
+}
+@keyframes jt-rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.jt-hub-head { display: flex; align-items: center; gap: 10px; padding: 2px 2px 12px; }
+.jt-hub-who { flex: 1; min-width: 0; }
+.jt-hub-name { font-size: 15px; color: #f5ecdf; }
+.jt-hub-role { font-size: 11px; color: #a08b74; }
+.jt-seg {
+  display: flex; background: #1a120b; border: 1px solid #453322; border-radius: 999px; padding: 3px;
+  margin-bottom: 12px; flex: none;
+}
+.jt-seg button {
+  flex: 1; background: none; border: none; cursor: pointer; color: #cdbba6;
+  font-size: 13px; padding: 6px 0; border-radius: 999px;
+  display: inline-flex; align-items: baseline; justify-content: center; gap: 6px;
+}
+/* R6 closing fix A (W13): tab 数字大于标签（17px 加粗 vs 标签 13px）。 */
+.jt-seg-count { font-size: 17px; font-weight: 700; line-height: 1; }
+@media (min-width: 1100px) {
+  /* R6 closing fix A (W13): Boss 浮层打开时把聊天列向右推 160px，让气泡
+     文字让出浮层宽度（左 14px + 宽 404px = 右缘 418px；聊天左缘约 280px，
+     推后约 440px > 418px），不再被面板边缘拦腰切断。只限经典桌面；
+     手机仍为浮层菜单常态，不推。 */
+  body:not(.jf-on).jt-boss-open .wb-main { margin-left: 160px !important; }
+}
+.jt-seg button.jt-seg-on { background: linear-gradient(135deg, #e09a49, #b06f27); color: #fff8ef; }
+.jt-face { overflow-y: auto; min-height: 0; }
+.jt-face-daily { overflow: visible; }
+.jt-daily-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.jt-group-label { font-size: 11px; color: rgba(205,187,166,.45); letter-spacing: .14em; padding: 10px 2px 6px; }
+.jt-all-list { display: flex; flex-direction: column; gap: 2px; }
+.jt-hub-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  background: #2a1e12; border: 1px solid #3a2b1b; color: #f0e6d8; cursor: pointer;
+  font-size: 13.5px; padding: 10px 12px; border-radius: 10px; text-align: left; width: 100%;
+}
+.jt-all-list .jt-hub-item { background: none; border: none; padding: 8px 10px; }
+.jt-hub-item:hover { background: rgba(217,144,63,.14); color: #eda963; }
+.jt-hub-item:active { transform: scale(.985); }
+.jt-item-badge { min-width: 17px; height: 17px; line-height: 17px; font-size: 10.5px; }
+.jt-hub-foot { padding-top: 10px; flex: none; }
+.jt-hub-logout {
+  background: none; border: none; cursor: pointer; color: #a08b74; font-size: 12.5px; padding: 4px 2px;
+}
+.jt-hub-logout:hover { color: #f0937e; }
+@media (max-width: 720px) {
+  .jt-boss-panel { left: 8px; bottom: 140px; }
+  .jt-boss-float { bottom: 74px; }
+  /* 手机形态下 Bot 栏只是 72px 图标条：整卡塞在栏内会被压成 55px 竖条，
+     且栏底沉到视口外（实测 412x915：卡底边 932 > 视口 915，下半截被
+     66px 底部导航盖住——即"露头"）；改成全卡固定在底部导航上方又会与
+     聊天输入区同带重叠、压住名字。故窄屏把卡收成与图标条同宽的圆形
+     头像钮（56px，落在栏的 72px 列内，不侵输入区），角标改绝对定位
+     挂在钮右上角，点开仍是同一个 Boss 面板；面板底距同步抬到钮上方。 */
+  .jt-boss-card {
+    position: fixed; left: 8px; bottom: 74px; z-index: 290;
+    width: 56px; height: 56px; margin: 0; padding: 0;
+    justify-content: center; border-radius: 50%;
+    box-shadow: 0 16px 40px rgba(0,0,0,.5);
+  }
+  .jt-boss-text, .jt-boss-chev { display: none; }
+  .jt-boss-card .jt-boss-badge { position: absolute; top: -4px; right: -4px; }
+}
+
+/* ---------- a11y（D-R5 打磨补）：键盘焦点可见 + 减少动效 ---------- */
+/* 主题自有交互元素此前没有任何焦点样式，键盘用户 Tab 过去看不见焦点；
+   只在 :focus-visible（键盘触发）时给铜色描边，不影响鼠标观感。 */
+.jt-group-head:focus-visible, .jt-menu button:focus-visible,
+.jt-boss-card:focus-visible, .jt-seg button:focus-visible,
+.jt-hub-item:focus-visible, .jt-hub-logout:focus-visible,
+.wb-grid-btn:focus-visible, .wb-icon-btn:focus-visible,
+.wb-help-btn:focus-visible, .wb-voice-btn:focus-visible {
+  outline: 2px solid #eda963; outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .jt-boss-panel { animation: none; }
+  .jt-hub-item:active { transform: none; }
+}
+/* sidebar hidden => the app grid must collapse to a single column,
+   otherwise .os-main is auto-placed into the 248px sidebar track */
+.os-app { grid-template-columns: 1fr !important; }
+
+/* ================= V1.5 (walkthrough + spec cards) ================= */
+/* L-01 login declutter: no 网页版 button, no debug status rows,
+   download demoted to a quiet text link, mascot sized as a logo */
+/* R6 closing fix A (W10): .os-login-status 不再隐藏——新壳侧栏「状态」是
+   人话状态列表（登录凭据/可登录账号/已登记账号/当前形态），藏掉即空面板；
+   只留 .os-login-clients 隐藏。 */
+.os-login-clients { display: none !important; }
+/* R6 closing fix A (W04/W09 经典态补正)：bundle :root 的 --os-accent
+   (#57b6ff) 后于本文件加载、覆盖了本文件 :root 的铜色，且 App 从不设置
+   html[data-theme]，故 styles.css 的 [data-theme="classic"] 块永不生效。
+   经典态下 var(--os-accent) 实际恒为亮蓝：W04 的待批徽标、W09 的登录
+   链接都会在经典态变成第二强调色。故在此用 body:not(.jf-on) 高特异度
+   规则把经典态的两个元素锁回铜色系（未来态不受影响，仍走 --os-accent）。 */
+body:not(.jf-on) .wb-approval-status[data-status="pending"] { background: rgba(217,144,63,.16); color: #eda963; border-color: #d9903f; }
+body:not(.jf-on) .os-login-card a { color: #eda963; }
+a.os-download-link {
+  background: none !important; border: none !important; box-shadow: none !important;
+  text-decoration: underline; text-underline-offset: 3px;
+  font-size: 13px; opacity: .85; padding: 2px 0 !important;
+}
+.os-login-aside-mark .os-reactor, .os-login-mark .os-reactor { display: none !important; }
+.jt-login-mascot { width: 76px; height: 76px; object-fit: contain; display: block; margin: 0 auto; }
+.os-login-mark .jt-login-mascot { width: 44px; height: 44px; }
+
+/* T-01 topbar slimming: the shell clock leaves the topbar (the conn
+   status stays as the single low-key status) */
+.os-clock { display: none !important; }
+
+/* W3: the welcome card's 知道了 dismiss ghost is not rendered before
+   any conversation exists */
+.wb-first-open .wb-quiet-btn { display: none !important; }
+
+/* W2: per-message actions stay out of sight until hover / focus */
+.wb-msg-actions { opacity: 0; transition: opacity .15s ease; }
+.wb-msg:hover .wb-msg-actions, .wb-msg:focus-within .wb-msg-actions,
+.wb-message:hover .wb-msg-actions, .wb-message:focus-within .wb-msg-actions,
+.wb-chat-row:hover .wb-msg-actions, .wb-chat-row:focus-within .wb-msg-actions { opacity: 1; }
+
+/* 藏深 group label (27-verdict 高级 group) reads as a toggle */
+.jt-group-label-toggle { cursor: pointer; }
+.jt-group-label-toggle:hover { color: #e8b07f; }
+
+/* ---- V1.5 batch 2 ---- */
+/* §2-10: classic composer loses its permanent hint line too
+   (the future theme already hides .wb-composer-hint) */
+body:not(.jf-on) .wb-composer-hint { display: none !important; }
+
+/* §2-8: the rail empty-state hint reads as a proper dashed hint card */
+#jt-hint {
+  border: 1px dashed rgba(232, 176, 127, .45); border-radius: 10px;
+  padding: 10px 12px; margin: 10px 8px; font-size: 12.5px;
+  color: rgba(240, 220, 195, .75); text-align: center; line-height: 1.5;
+}
+body.jf-on #jt-hint { border-color: rgba(111, 211, 255, .4); color: rgba(200, 230, 255, .75); }
+
+/* C-02: capsule row scrolls horizontally instead of wrapping tall */
+.wb-resume-row { flex-wrap: nowrap !important; overflow-x: auto; scrollbar-width: thin; }
+.wb-resume-row > * { flex: 0 0 auto; }
+
+/* W5: the go-fill-Key entry on the no-Key notice row */
+.jt-key-cta {
+  display: inline-block; margin: 8px 0 2px; padding: 7px 16px;
+  border-radius: 999px; border: 1px solid #c97b2f; background: rgba(201, 123, 47, .14);
+  color: #e8b07f; font-size: 13px; cursor: pointer;
+}
+body.jf-on .jt-key-cta { border-color: #38b6e8; background: rgba(56, 182, 232, .13); color: #6fd3ff; }
+.jt-key-cta:hover { filter: brightness(1.2); }
+
+/* §2-3: voice / mic system rows are light inline notes, not bubbles */
+.wb-msg.jt-inline-note { opacity: .72; font-size: 12.5px; }
+.wb-msg.jt-inline-note .wb-msg-actions { display: none !important; }
+
+/* W8: capability 说明 fold toggle + first-skill big entry */
+.jt-fold-toggle { cursor: pointer; }
+.jt-big-cta {
+  display: block; margin: 12px 0 4px; padding: 11px 22px; border-radius: 10px;
+  border: 1px solid #c97b2f; background: rgba(201, 123, 47, .16);
+  color: #f0dcbf; font-size: 14px; cursor: pointer;
+}
+body.jf-on .jt-big-cta { border-color: #38b6e8; background: rgba(56, 182, 232, .14); color: #dff4ff; }
+
+/* §5-8 / §1-7: recovery-code plain-language card + dialog tip */
+.jt-recovery-card {
+  margin: 16px 0; padding: 14px 16px; border-radius: 12px;
+  border: 1px solid rgba(201, 123, 47, .5); background: rgba(201, 123, 47, .08);
+  line-height: 1.65; font-size: 13.5px;
+}
+.jt-recovery-card h3 { margin: 0 0 6px; font-size: 14.5px; }
+.jt-recovery-card p { margin: 0; }
+.jt-recovery-tip { margin-top: 10px; font-size: 13px; line-height: 1.6; opacity: .9; }
+
+/* W4: post-logout notice in a normal notice tone (not error red) */
+.os-alert.jt-alert-neutral {
+  background: rgba(120, 144, 180, .12) !important;
+  border-color: rgba(120, 144, 180, .35) !important;
+  color: #b9c8de !important;
+}
+
+/* ================= V1.5 batch 3: mobile (M-01) ================= */
+.jt-mobile-brand { display: none; }
+@media (max-width: 480px) {
+  /* slim topbar: brand (drawer) + bell only (JS tags the keepers) */
+  body.jt-mobile .os-topbar > *:not(.jt-m-keep) { display: none !important; }
+  .jt-mobile-brand {
+    display: flex !important; align-items: center; gap: 8px;
+    background: none; border: none; padding: 6px 8px; min-height: 44px;
+    cursor: pointer; color: #f0dcbf;
+  }
+  body.jf-on .jt-mobile-brand { color: #dff4ff; }
+  .jt-mobile-brand img { width: 30px; height: 30px; object-fit: contain; }
+  .jt-mobile-brand span { font-size: 15px; font-weight: 600; }
+  .os-topbar .os-icon-btn.jt-keep { min-width: 44px; min-height: 44px; }
+
+  /* Bot rail = drawer */
+  .wb-rail {
+    position: fixed !important; top: 0; bottom: 0; left: 0;
+    width: 276px !important; max-width: 84vw;
+    transform: translateX(-107%); transition: transform .25s ease;
+    z-index: 1200 !important;
+  }
+  body.jt-drawer-open .wb-rail { transform: none; box-shadow: 0 0 64px rgba(0, 0, 0, .55); }
+  #jt-shade {
+    display: none; position: fixed; inset: 0;
+    background: rgba(0, 0, 0, .45); z-index: 1190;
+  }
+  body.jt-drawer-open #jt-shade { display: block; }
+
+  /* single column chat-first */
+  .os-app { grid-template-columns: 1fr !important; }
+  .wb-main { margin-left: 0 !important; width: auto !important; }
+
+  /* bottom nav: 4 items */
+  .os-bottom-nav > .jt-nav-hide { display: none !important; }
+  .os-bottom-nav > * { flex: 1 1 0; min-height: 52px; position: relative; }
+  .jt-nav-badge { position: absolute; top: 3px; right: calc(50% - 22px); }
+
+  /* composer one clean row, touch targets >= 44px */
+  .wb-composer textarea { min-height: 44px; }
+  .wb-composer button { min-width: 44px; min-height: 44px; }
+  .jt-hub-item, .jf-space-item { min-height: 44px; }
+
+  /* classic floating Boss card retires on mobile (nav 空间 opens it) */
+  body:not(.jf-on) #jt-boss-card { display: none !important; }
+}
+@media (min-width: 481px) {
+  #jt-shade { display: none !important; }
+}
+
+/* ---- V1.5 batch 3b: mobile fit fixes ---- */
+@media (max-width: 480px) {
+  /* the topbar actions cluster survives as one keeper child; inside
+     it, only the bell (tagged .jt-keep) stays */
+  body.jt-mobile .os-topbar-actions > *:not(.jt-keep) { display: none !important; }
+  body.jt-mobile .os-topbar-actions { margin-left: auto; }
+
+  /* chat fits the viewport: shell column is height-bound, the list
+     scrolls inside, the composer lands at the viewport bottom.
+     R6 closing fix A (W11): wb 壳没有顶栏、没有底导航，旧的 -200px
+     （顶栏 65 + 页头 72 + 底导航 54）全是空气，输入行悬在约 72% 高度、
+     下方留约 28% 空黑；壳高改为整视口，输入行贴底。 */
+  body.jt-mobile .wb-shell { height: 100dvh !important; min-height: 100dvh !important; display: flex !important; flex-direction: column; }
+  .wb-main { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+  .wb-chat { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+  .wb-chat-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+  /* R6 closing fix A (W11 追补)：壳高已是整视口，但 .wb-main 底垫 20px
+     （styles.css）+ .wb-chat 底垫 12px 仍把输入行顶起 32px；wb 壳无底
+     导航（.os-bottom-nav 在壳内恒为 0 个），两垫无物可让，移动端清零，
+     输入行真正贴底（复验实测 812/844 → 844/844）。 */
+  body.jt-mobile .wb-main { padding-bottom: 0 !important; }
+  body.jt-mobile .wb-chat { padding-bottom: 0 !important; }
+
+  /* classic composer: one row (row + foot children join one flex line,
+     the prose note in the foot leaves) */
+  body:not(.jf-on) .wb-composer { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+  body:not(.jf-on) .wb-composer-row, body:not(.jf-on) .wb-composer-foot { display: contents; }
+  body:not(.jf-on) .wb-composer-foot > span { display: none !important; }
+  body:not(.jf-on) .wb-composer textarea { flex: 1 1 56px; min-width: 0; }
+}
+
+/* ---- V1.5 batch 3c: classic mobile composer = 4 items, one row ---- */
+@media (max-width: 480px) {
+  body:not(.jf-on) .wb-composer-foot label { display: none !important; }
+}
+
+/* §1-2: the first-run aside note is a welcome, not a warning */
+.os-login-aside-note.jt-note-welcome {
+  background: rgba(120, 144, 180, .10) !important;
+  border-color: rgba(120, 144, 180, .30) !important;
+  color: #c8d6ea !important;
+}
+
+/* ================= F4 (第三季修复): 触控尺寸 44px ================= */
+/* 口径: 量测清单 = wb DOM 契约 (docs/frontend-dom-contract.md, 71 选择器)
+   内的可点元素 + 本主题注入的可点元素。手机骨架已验收通过 (底部导航
+   4 项 / 输入框单行 / 无横向溢出), 本节只托大命中盒: 只用 min-width /
+   min-height, 不改任何布局结构、流向、定位与显隐。
+   实测基线 (360/390/412, 双主题): .wb-grid-btn 40x40、.wb-tries button
+   高 40.4、.wb-resume-row > * 高 30.8 不达标, 其余可见项已 >= 44;
+   不可见 (其它状态才出现) 的契约可点元素一并纳入同一规则防回潮。 */
+@media (max-width: 900px) {
+  .wb-grid-btn, .wb-help-btn, .wb-icon-btn, .wb-plus-btn, .wb-primary-btn,
+  .wb-quiet-btn, .wb-right-close, .wb-send-btn, .wb-voice-btn,
+  .wb-workspace-btn, .wb-jarvis-btn, .wb-bot, .wb-inbox-item,
+  .wb-spaces-item, .wb-tries button, .wb-routines button,
+  .wb-mention-picker button, .wb-popover button, .wb-context-menu button,
+  .wb-dialog button, .wb-msg-actions button, .wb-composer button,
+  .wb-search-panel button, .wb-first-open button, .wb-thinking button,
+  .wb-resume-row > *,
+  .jt-group-head, .jt-hub-item, .jt-hub-logout, .jt-menu button,
+  .jt-seg button, .jt-boss-card, .jf-space-item,
+  .os-bottom-nav > *, .os-topbar .os-icon-btn {
+    min-width: 44px; min-height: 44px;
+  }
+  .wb-dialog input, .wb-dialog select,
+  .wb-search-panel input[type="search"],
+  .wb-composer select, .wb-composer textarea {
+    min-width: 44px; min-height: 44px;
+  }
+}
+/* 桌面 (>900px): 保持视觉密度不加尺寸, 仅对实测/形态 <44px 的小钮用
+   伪元素把命中域扩到 44x44 (元素盒与布局流不变, 伪元素随元素命中)。 */
+@media (min-width: 901px) {
+  .wb-grid-btn, .wb-help-btn, .wb-icon-btn, .wb-plus-btn, .wb-quiet-btn,
+  .wb-right-close, .jt-group-head, .jt-hub-logout, .jf-switch button,
+  .jf-quiet-btn {
+    position: relative;
+  }
+  .wb-grid-btn::after, .wb-help-btn::after, .wb-icon-btn::after,
+  .wb-plus-btn::after, .wb-quiet-btn::after, .wb-right-close::after,
+  .jt-group-head::after, .jt-hub-logout::after, .jf-switch button::after,
+  .jf-quiet-btn::after {
+    content: ""; position: absolute;
+    inset: min(0px, calc((100% - 44px) / 2));
+  }
+}
+
+/* ================= F5 (第三季修复): Boss 入口稳定性 ================= */
+/* 有界等待的可见反馈: 条目被点击后真实导航钮还没渲染出来时, 条目本身
+   显示等待态 (不许静默无响应), 成功/超时后由 JS 撤下。 */
+.jt-hub-item.jt-waiting, .jt-hub-logout.jt-waiting {
+  opacity: .65; cursor: wait; pointer-events: none;
+}
+.jt-hub-item.jt-waiting::after {
+  content: "正在打开…"; font-size: 11.5px; color: #eda963; flex: none;
+}
+/* 平板断点 (768/1024) 单独处理: 不套手机的圆形头像钮规则 (<=720),
+   也不套桌面定位; Boss 卡保持栏内整卡, 面板宽度/高度按平板视口收口,
+   保证入口不被挤出视口、面板不溢出。 */
+@media (min-width: 721px) and (max-width: 1099px) {
+  .jt-boss-panel {
+    width: min(404px, calc(100vw - 28px));
+    max-height: min(72vh, 640px);
+    bottom: 86px;
+  }
+  .jt-boss-float { width: 224px; }
+}

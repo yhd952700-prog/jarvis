@@ -1,0 +1,2369 @@
+"""例程（任务 5）：定时 / webhook 触发的自动任务。
+
+定时（cron）与 webhook 是第一批触发器；第三季 S3-2 落地第二/三批：
+邮件触发（``email``，复用 ``src/ai/email_rules.py`` 的 Gmail 轮询链与
+两道开关，未接通如实报未接通）与日历触发（``calendar``，复用
+``CalendarStore.due_events``，经本地排程器周期轮询）。新消息触发器
+仍未接，不在创建接口里出现，不画假选项。
+
+持久化：全部状态落 SQLite（WAL），不是内存态——7-3 §12 的疑问已核实：
+本地排程器（``src/tasks/local_scheduler.py``）与提醒库都是 SQLite 落盘，
+重启不丢任务。例程同样落盘，重启后接着跑。
+
+动作（第一批，只做能真实执行的三种）：
+- ``chat_message``：把一句话发到 Hughes 的默认聊天会话里；
+- ``create_plan``：按给定步骤建一份草稿计划，等 Hughes 批了再执行，
+  例程批了不等于步骤批了，含危险动作的步骤执行到时仍弹卡。
+- ``web_research``（C-额外补齐）：定时联网查询并把结果推送到聊天；
+  复用 ``src.ai.web_research`` 的只读检索路径，联网检索开关没开时
+  老实报错、查不到时老实说查不到，绝不编结果。
+需要模型干活的动作是 ``agent_goal``（第三季 S3-2 落地）：到点后按
+``action_text``（目标描述）+ ``agent_bot``（指定 Bot/员工，可空=队长）
+经 ``src/tasks/agent_goal.py`` 生成目标并派活执行——走既有
+GoalTaskGraph/TeamOrchestrator 与 DispatchQueue，不另造编排。运行记录、
+连续失败 3 次自动暂停与其它动作同口径，Token 用量记真实编排用量。
+
+失败：每次运行都记一条运行记录（触发原因/耗时/结果/产物/Token 用量/
+关联 plan_id），与审计用同一个 ``correlation_id``（即 run_id）。
+连续失败 3 次自动暂停，并往聊天里说一句人话；全局暂停期间到点的例程
+记“已跳过（全局暂停）”，不补跑。
+
+错过规则（2026-11-14，A2a 第 8 项；实现见 ``decide_missed_run``）：
+错过一次、且还没过下一次到点，就补做一次，运行记录里注明“补做”；
+过期了（已过下一次到点）或连续错过多次的，跳过并记一条“已跳过，
+不补做”，绝不悄悄攒一堆补做。全局暂停期间到点的同样记跳过、不补跑。
+
+动作（新增 ``daily_digest``，第 19 项）：每天早上 8 点推今天待办，
+走现有例程机制（cron ``0 8 * * *``，时区 America/Tijuana），
+执行时现算汇总（今天到点的例程＋最近失败的运行记录），只报结果，
+不推过程；设置里关掉“每天待办汇总”就是把这条例程停用。
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import logging
+import os
+import secrets
+import sqlite3
+import threading
+import time
+import uuid
+from datetime import datetime, timedelta, timezone
+from typing import Any, Dict, List, Optional, Sequence
+from zoneinfo import ZoneInfo
+
+from ..common.sqlite_no_mmap import apply_no_mmap
+
+logger = logging.getLogger(__name__)
+
+ROUTINE_ENV_VAR = "JARVIS_ROUTINES_DB"
+TRIGGER_SCHEDULE = "schedule"
+TRIGGER_WEBHOOK = "webhook"
+#: S3-2 第二批：新邮件触发（复用 email_rules 的 Gmail 轮询链）。
+TRIGGER_EMAIL = "email"
+#: S3-2 第三批：日历事件触发（复用 CalendarStore，本地排程器轮询）。
+TRIGGER_CALENDAR = "calendar"
+ALLOWED_TRIGGERS = (TRIGGER_SCHEDULE, TRIGGER_WEBHOOK, TRIGGER_EMAIL, TRIGGER_CALENDAR)
+ACTION_CHAT_MESSAGE = "chat_message"
+ACTION_CREATE_PLAN = "create_plan"
+ACTION_WEB_RESEARCH = "web_research"
+#: 每天早上 8 点推今天待办（第 19 项）：执行时现算汇总，只报结果。
+ACTION_DAILY_DIGEST = "daily_digest"
+#: 每天晚上 9 点推今日小结（A2b 第 14 项）：执行时现算汇总，只报结果。
+ACTION_EVENING_DIGEST = "evening_digest"
+#: 到点提醒休息（A2b 第 12 项）：午饭 12:00、熬夜 23:00，轻声提醒。
+ACTION_REST_REMINDER = "rest_reminder"
+#: S3-2：派模型干活的动作（目标描述在 action_text，执行 Bot 在 agent_bot）。
+ACTION_AGENT_GOAL = "agent_goal"
+ALLOWED_ACTIONS = (ACTION_CHAT_MESSAGE, ACTION_CREATE_PLAN, ACTION_WEB_RESEARCH,
+                   ACTION_DAILY_DIGEST, ACTION_EVENING_DIGEST, ACTION_REST_REMINDER,
+                   ACTION_AGENT_GOAL)
+AUTO_PAUSE_AFTER_FAILURES = 3
+
+#: 「未传」哨兵（与显式传 None 区分）：update_routine_details 的
+#: cost_limit 用它——未传不动，显式 None 清上限。
+_UNSET: Any = object()
+
+#: 执行窗口（能力阶段，宪章决定 ④；Grok routines 语义）：例程只在
+#: 本地时区的 [window_start, window_end) 内执行，默认 08:00–22:00
+#:（Grok 默认窗口）。起止相同表示全天；起始晚于结束表示跨夜窗口
+#:（如 22:00–06:00）。窗口外到点记 skipped，不补做。
+DEFAULT_WINDOW_START = "08:00"
+DEFAULT_WINDOW_END = "22:00"
+
+
+def validate_window(value: Any) -> str:
+    """校验 "HH:MM"（24 小时制）；非法抛 RoutineError(422)。"""
+    text = str(value or "").strip()
+    parts = text.split(":")
+    if len(parts) != 2:
+        raise RoutineError(422, "bad_window", f"执行窗口要写成 HH:MM，例如 08:00，收到：{value!r}")
+    try:
+        hour, minute = int(parts[0]), int(parts[1])
+    except ValueError:
+        raise RoutineError(422, "bad_window", f"执行窗口要写成 HH:MM，例如 08:00，收到：{value!r}") from None
+    if not (0 <= hour <= 23 and 0 <= minute <= 59):
+        raise RoutineError(422, "bad_window", f"执行窗口小时 0–23、分 0–59，收到：{value!r}")
+    return f"{hour:02d}:{minute:02d}"
+
+
+def _window_minutes(value: str) -> int:
+    hour, minute = value.split(":")
+    return int(hour) * 60 + int(minute)
+
+
+#: v1.0 301：费用上限结算周期（与员工预算 ``src/ai/budget.py::PERIODS`` 同口径）。
+COST_PERIODS = ("day", "week", "month")
+COST_PERIOD_LABELS = {"day": "每天", "week": "每周", "month": "每月"}
+
+
+def validate_cost_limit(value: Any) -> Optional[float]:
+    """校验费用上限：None/空 = 不限；否则为 ≥0 的数（非法抛 RoutineError 422）。"""
+    if value is None or value == "":
+        return None
+    if isinstance(value, bool):
+        raise RoutineError(422, "bad_cost_limit", "费用上限必须是数字，收到布尔值。")
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        raise RoutineError(422, "bad_cost_limit", f"费用上限必须是数字，收到：{value!r}") from None
+    if number < 0:
+        raise RoutineError(422, "bad_cost_limit", "费用上限不能为负数。")
+    if number > 1e9:
+        raise RoutineError(422, "bad_cost_limit", "费用上限过大。")
+    return round(number, 6)
+
+
+def validate_cost_period(value: Any) -> str:
+    """校验结算周期：day / week / month（默认 day；非法抛 RoutineError 422）。"""
+    period = str(value or "day").strip().lower()
+    if period not in COST_PERIODS:
+        raise RoutineError(422, "bad_cost_period", "结算周期只能是 day / week / month。")
+    return period
+
+
+def in_execution_window(routine: Dict[str, Any], moment: float) -> bool:
+    """到点时刻（UTC 秒）是否落在例程的执行窗口内（例程自身时区）。
+
+    起止相同 = 全天；起始晚于结束 = 跨夜窗口。窗口字段缺失/非法时
+    按默认窗口计，不让一条坏数据把例程永久拦停。
+    """
+    try:
+        tz = resolve_timezone(str(routine.get("timezone") or "Asia/Shanghai"))
+    except RoutineError:
+        return True
+    start = str(routine.get("window_start") or DEFAULT_WINDOW_START)
+    end = str(routine.get("window_end") or DEFAULT_WINDOW_END)
+    try:
+        start_m = _window_minutes(validate_window(start))
+        end_m = _window_minutes(validate_window(end))
+    except RoutineError:
+        return True
+    if start_m == end_m:
+        return True
+    local = datetime.fromtimestamp(moment, tz=tz)
+    now_m = local.hour * 60 + local.minute
+    if start_m < end_m:
+        return start_m <= now_m < end_m
+    return now_m >= start_m or now_m < end_m
+
+
+#: 例程定时触发心跳（能力阶段）：最近一次触发作业的落点，供
+#: /v1/ready 的例程检查项读取。托管排程器与网关同进程时模块级
+#: 共享即够用；非托管进程不写它，探针跳过该项、不臆造状态。
+ROUTINE_FIRE_HEARTBEAT: Dict[str, Any] = {
+    "last_fire_at": None,
+    "last_routine_id": None,
+    "last_status": None,
+    "fired_count": 0,
+}
+
+
+def record_routine_fire_heartbeat(routine_id: str, status: str,
+                                  moment: Optional[float] = None) -> None:
+    """记一次例程触发（任何终态：执行/跳过/待审批都算触发已发生）。"""
+    ROUTINE_FIRE_HEARTBEAT["last_fire_at"] = float(
+        moment if moment is not None else time.time()
+    )
+    ROUTINE_FIRE_HEARTBEAT["last_routine_id"] = str(routine_id)
+    ROUTINE_FIRE_HEARTBEAT["last_status"] = str(status)
+    ROUTINE_FIRE_HEARTBEAT["fired_count"] = int(
+        ROUTINE_FIRE_HEARTBEAT.get("fired_count") or 0
+    ) + 1
+
+PLAN_ROLES = ("captain", "researcher", "organizer", "reminder", "coder")
+
+
+class RoutineError(RuntimeError):
+    """带给用户的例程错误（status_code / code / message 三件套）。"""
+
+    def __init__(self, status_code: int, code: str, message: str) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+        self.code = code
+        self.message = message
+
+
+# ── cron（5 段）──
+# 2026-11 完善第二轮 D-R4 起引入 croniter（MIT）计算下一次到点：
+# 差分探针实测手搓实现三处真分歧——`5/15` 这类单值带步长语义错
+# （只在 :05 触发，标准语义是 :05/:20/:35/:50）、闰日表达式在下一次
+# 到点超过 366 天扫描上限时被误拒、稀疏表达式 next_after 分钟级扫描
+# 约 0.76s（croniter 约 0.5ms）。表达式合法性校验与报错口径仍走自家
+# 解析器（422 + 中文文案不变），croniter 只做被校验过的表达式的
+# 到点计算；不可能的日期（2 月 30 日）由 CroniterBadDateError 映射回
+# 同一个 bad_cron 报错。
+
+_MONTH_NAMES = {
+    "jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6,
+    "jul": 7, "aug": 8, "sep": 9, "oct": 10, "nov": 11, "dec": 12,
+}
+_DOW_NAMES = {
+    "sun": 0, "mon": 1, "tue": 2, "wed": 3, "thu": 4, "fri": 5, "sat": 6,
+}
+
+
+def _parse_cron_field(raw: str, *, minimum: int, maximum: int, names: Optional[Dict[str, int]] = None) -> frozenset:
+    values: set = set()
+    for part in raw.split(","):
+        part = part.strip().lower()
+        if not part:
+            raise RoutineError(422, "bad_cron", f"cron 表达式里有空段：{raw!r}")
+        step = 1
+        if "/" in part:
+            base, step_raw = part.split("/", 1)
+            try:
+                step = int(step_raw)
+            except ValueError:
+                raise RoutineError(422, "bad_cron", f"cron 步长不是数字：{part!r}") from None
+            if step < 1:
+                raise RoutineError(422, "bad_cron", f"cron 步长必须 >= 1：{part!r}")
+            part = base
+        if part in ("*", ""):
+            lo, hi = minimum, maximum
+        elif "-" in part:
+            start_raw, end_raw = part.split("-", 1)
+            lo = _cron_number(start_raw, minimum, maximum, names)
+            hi = _cron_number(end_raw, minimum, maximum, names)
+            if lo > hi:
+                raise RoutineError(422, "bad_cron", f"cron 范围写反了：{part!r}")
+        else:
+            lo = _cron_number(part, minimum, maximum, names)
+            # 单值带步长的标准语义是「从该值到字段上限、按步长取」
+            # （`5/15` = 5,20,35,50），不是只取该值本身——手搓初版
+            # 在这里取错了，D-R4 差分探针实测后修正。
+            hi = maximum if step > 1 else lo
+        values.update(range(lo, hi + 1, step))
+    return frozenset(values)
+
+
+def _cron_number(raw: str, minimum: int, maximum: int, names: Optional[Dict[str, int]]) -> int:
+    if names and raw in names:
+        return names[raw]
+    try:
+        value = int(raw)
+    except ValueError:
+        raise RoutineError(422, "bad_cron", f"cron 里的数看不懂：{raw!r}") from None
+    if value < minimum or value > maximum:
+        raise RoutineError(422, "bad_cron", f"cron 里的数超出范围（{minimum}-{maximum}）：{raw!r}")
+    return value
+
+
+class CronSchedule:
+    """5 段 cron：分 时 日 月 周。周日 0 和 7 都算周日。"""
+
+    def __init__(self, expr: str) -> None:
+        fields = expr.strip().split()
+        if len(fields) != 5:
+            raise RoutineError(422, "bad_cron", "cron 表达式必须是 5 段：分 时 日 月 周（例如 0 8 * * *）")
+        self.expr = " ".join(fields)
+        self.minute = _parse_cron_field(fields[0], minimum=0, maximum=59)
+        self.hour = _parse_cron_field(fields[1], minimum=0, maximum=23)
+        self.dom = _parse_cron_field(fields[2], minimum=1, maximum=31)
+        self.month = _parse_cron_field(fields[3], minimum=1, maximum=12, names=_MONTH_NAMES)
+        dow = _parse_cron_field(fields[4], minimum=0, maximum=7, names=_DOW_NAMES)
+        self.dow = frozenset(0 if value == 7 else value for value in dow)
+        self.dom_star = fields[2] == "*"
+        self.dow_star = fields[4] == "*"
+
+    def matches(self, moment: datetime) -> bool:
+        if moment.minute not in self.minute:
+            return False
+        if moment.hour not in self.hour:
+            return False
+        if moment.month not in self.month:
+            return False
+        dom_match = moment.day in self.dom
+        # cron 的老规矩：日与周都写了时任一满足即触发；只写一个时只看那个。
+        dow_value = (moment.weekday() + 1) % 7
+        dow_match = dow_value in self.dow
+        if self.dom_star and self.dow_star:
+            day_match = True
+        elif self.dom_star:
+            day_match = dow_match
+        elif self.dow_star:
+            day_match = dom_match
+        else:
+            day_match = dom_match or dow_match
+        return day_match
+
+    def next_after(self, after: datetime, tz: ZoneInfo) -> datetime:
+        """after 之后下一个到点时刻（UTC 返回）。
+
+        D-R4 起由 croniter 计算（见本节开头注释的差分证据）：没有
+        366 天扫描上限（闰日表达式不再被误拒），稀疏表达式从约
+        0.76s 降到毫秒级。不可能的日期（2 月 30 日）映射回同一个
+        bad_cron 报错，调用方契约不变。
+        """
+        from croniter import CroniterBadDateError
+        from croniter import croniter as _croniter
+
+        start_local = after.astimezone(tz)
+        try:
+            nxt = _croniter(self.expr, start_local).get_next(datetime)
+            # 秋季回拨 fold 去重（R3 F-2，R5-6 修正）：croniter 对重复小时给出双解
+            # （同一本地墙钟时刻先后以夏令时/标准时各出现一次），标准
+            # cron 口径下同一墙钟时刻只触一次。推进起点本身就是刚触发
+            # 的到点时，候选若与起点的本地墙钟时刻相同，即 fold 的第二
+            # 解——跳过它取其后一解。普通日/春跳日候选墙钟时刻不会与
+            # 起点相同，此分支不触发，行为不变。
+            #
+            # R5-6：比较必须取分钟级——生产 tick 每 60 秒调 run_due()，
+            # 推进起点恒为非精确时刻（秒任意），含秒全等比较恒不触发，
+            # 回拨日例程两 fold 各执行一次。分钟级比较须同时限定同一
+            # 本地日期：否则次日同一分钟（如每天 08:00，起点 08:00:37
+            # 与候选次日 08:00:00 分钟相同）会被误判为 fold 第二解而
+            # 跳过一整天。fold 第二解与第一解恒为同一本地日期，次日
+            # 候选恒为不同日期，该限定不误伤。
+            start_wall = start_local.replace(tzinfo=None, second=0, microsecond=0)
+            start_date = start_local.date()
+            start_utc = start_local.astimezone(timezone.utc)
+            while (
+                nxt.replace(tzinfo=None, second=0, microsecond=0) == start_wall
+                and nxt.date() == start_date
+                and nxt.astimezone(timezone.utc) > start_utc
+            ):
+                nxt = _croniter(self.expr, nxt).get_next(datetime)
+        except CroniterBadDateError:
+            raise RoutineError(
+                422, "bad_cron", "cron 表达式没有下一个到点时刻（例如 2 月 30 日）"
+            ) from None
+        except Exception:
+            raise RoutineError(
+                422, "bad_cron", f"cron 表达式算不出到点时刻：{self.expr!r}"
+            ) from None
+        return nxt.astimezone(timezone.utc)
+
+
+def resolve_timezone(name: str) -> ZoneInfo:
+    try:
+        return ZoneInfo(name)
+    except Exception:
+        raise RoutineError(422, "bad_timezone", f"时区看不懂：{name!r}（例如 Asia/Shanghai）") from None
+
+
+# ── S3-2 触发器配置校验 ──────────────────────────────────────
+
+def validate_trigger_config(trigger_type: str, raw: Any) -> Dict[str, Any]:
+    """校验并归一 email / calendar 触发器配置；不合法直接 422。
+
+    email：发件人/主题/正文关键词至少写一个（全空的规则永远不会命中，
+    等于画假选项，不许建）。calendar：mode 二选一——``before_start``
+    （事件开始前 N 分钟，N>=0 的整数）或 ``on_create``（事件新建，
+    即轮询首次见到这个未来事件时）。
+    schedule / webhook 不用配置，传了也忽略并归一为空 dict。
+    """
+    cfg = raw if isinstance(raw, dict) else {}
+    if trigger_type == TRIGGER_EMAIL:
+        out = {
+            "sender_contains": str(cfg.get("sender_contains") or "").strip(),
+            "subject_contains": str(cfg.get("subject_contains") or "").strip(),
+            "body_contains": str(cfg.get("body_contains") or "").strip(),
+        }
+        if not any(out.values()):
+            raise RoutineError(
+                422, "empty_trigger_config",
+                "邮件触发器至少要写一个匹配条件：发件人、主题或正文关键词",
+            )
+        return out
+    if trigger_type == TRIGGER_CALENDAR:
+        mode = str(cfg.get("mode") or "before_start").strip()
+        if mode not in ("before_start", "on_create"):
+            raise RoutineError(
+                422, "bad_trigger_config",
+                "日历触发器只认 before_start（开始前 N 分钟）或 on_create（事件新建）",
+            )
+        out = {"mode": mode}
+        if mode == "before_start":
+            minutes = cfg.get("minutes_before", 15)
+            if isinstance(minutes, bool) or not isinstance(minutes, int) or minutes < 0 or minutes > 10080:
+                raise RoutineError(
+                    422, "bad_trigger_config",
+                    "开始前分钟数必须是 0–10080 的整数",
+                )
+            out["minutes_before"] = minutes
+        return out
+    return {}
+
+
+# ── 存储 ─────────────────────────────────────────────────────
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS schema_meta (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS routines (
+    routine_id           TEXT PRIMARY KEY,
+    name                 TEXT NOT NULL DEFAULT '',
+    owner_account_id     TEXT NOT NULL DEFAULT '',
+    created_by           TEXT NOT NULL DEFAULT '',
+    trigger_type         TEXT NOT NULL DEFAULT 'schedule',
+    schedule             TEXT NOT NULL DEFAULT '',
+    timezone             TEXT NOT NULL DEFAULT 'Asia/Shanghai',
+    webhook_secret_hash  TEXT NOT NULL DEFAULT '',
+    action_kind          TEXT NOT NULL DEFAULT 'chat_message',
+    action_text          TEXT NOT NULL DEFAULT '',
+    agent_bot            TEXT NOT NULL DEFAULT '',
+    trigger_config_json  TEXT NOT NULL DEFAULT '{}',
+    plan_title           TEXT NOT NULL DEFAULT '',
+    plan_goal            TEXT NOT NULL DEFAULT '',
+    plan_steps_json      TEXT NOT NULL DEFAULT '[]',
+    enabled              INTEGER NOT NULL DEFAULT 1,
+    auto_paused          INTEGER NOT NULL DEFAULT 0,
+    consecutive_failures INTEGER NOT NULL DEFAULT 0,
+    window_start         TEXT NOT NULL DEFAULT '08:00',
+    window_end           TEXT NOT NULL DEFAULT '22:00',
+    auto_run             INTEGER NOT NULL DEFAULT 1,
+    -- v1.0 301：每例程费用上限（NULL = 不限）与结算周期（day/week/month，
+    -- 默认 day；与员工预算 budget.PERIODS 同口径）。
+    cost_limit           REAL,
+    cost_period          TEXT NOT NULL DEFAULT 'day',
+    -- E6 501-510: skip_next/condition/chain_to/notify/quiet JSON
+    e6_json              TEXT NOT NULL DEFAULT '{}',
+    last_run_at          REAL,
+    next_run_at          REAL,
+    created_at           REAL NOT NULL,
+    updated_at           REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_routines_owner ON routines(owner_account_id);
+CREATE TABLE IF NOT EXISTS routine_runs (
+    run_id       TEXT PRIMARY KEY,
+    routine_id   TEXT NOT NULL,
+    trigger      TEXT NOT NULL DEFAULT '',
+    reason       TEXT NOT NULL DEFAULT '',
+    status       TEXT NOT NULL DEFAULT 'success',
+    result_text  TEXT NOT NULL DEFAULT '',
+    error        TEXT NOT NULL DEFAULT '',
+    artifacts_json TEXT NOT NULL DEFAULT '[]',
+    tokens_used  INTEGER NOT NULL DEFAULT 0,
+    plan_id      TEXT NOT NULL DEFAULT '',
+    started_at   REAL NOT NULL,
+    ended_at     REAL,
+    duration_ms  INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_routine_runs_routine ON routine_runs(routine_id, started_at);
+CREATE TABLE IF NOT EXISTS routine_settings (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+-- S3-2 触发去重记账：同一封邮件 / 同一个日历事件对同一例程只触发一次，
+-- 落盘（与例程同库），重启后仍有效，不重复触发。
+CREATE TABLE IF NOT EXISTS routine_trigger_fires (
+    routine_id TEXT NOT NULL,
+    source_key TEXT NOT NULL,
+    fired_at   REAL NOT NULL,
+    PRIMARY KEY (routine_id, source_key)
+);
+-- R4 F-9061：开机错过例程汇总去重记账：同一批错过例程（同一 occurrence 键）
+-- 只发一次汇总，重启不重发（与 routine_trigger_fires 同款落盘去重）。
+CREATE TABLE IF NOT EXISTS routine_missed_digests (
+    occurrence TEXT PRIMARY KEY,
+    created_at REAL NOT NULL
+);
+"""
+
+
+def _dumps(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False)
+
+
+def _loads(text: Any, fallback: Any) -> Any:
+    if text is None or text == "":
+        return fallback
+    try:
+        return json.loads(text)
+    except (TypeError, ValueError):
+        return fallback
+
+
+def _new_id(prefix: str) -> str:
+    return f"{prefix}_{uuid.uuid4().hex[:12]}"
+
+
+def default_routines_db() -> str:
+    from src.tasks._queue_paths import resolve_queue_file
+
+    return resolve_queue_file("routines.db", env_var=ROUTINE_ENV_VAR)
+
+
+class RoutineStore:
+    def __init__(self, db_path: Optional[str] = None) -> None:
+        self._db_path = str(db_path or default_routines_db())
+        directory = os.path.dirname(os.path.abspath(self._db_path))
+        if directory:
+            os.makedirs(directory, exist_ok=True)
+        self._lock = threading.RLock()
+        self._conn = sqlite3.connect(self._db_path, timeout=10.0, check_same_thread=False)
+        self._conn.row_factory = sqlite3.Row
+        apply_no_mmap(self._conn)  # charter decision 2: never WAL (-shm mmap + quota = SIGBUS)
+        self._conn.execute("PRAGMA synchronous=NORMAL")
+        self._conn.execute("PRAGMA busy_timeout=10000")
+        with self._lock:
+            self._conn.executescript(_SCHEMA)
+            # S3-2 旧库迁移：补列（CREATE TABLE IF NOT EXISTS 不会给
+            # 已存在的表加列）。示教：first_run_pending/source；SIG：
+            # agent_bot/trigger_config_json。
+            cols = {row[1] for row in self._conn.execute("PRAGMA table_info(routines)")}
+            if "first_run_pending" not in cols:
+                self._conn.execute(
+                    "ALTER TABLE routines ADD COLUMN first_run_pending INTEGER NOT NULL DEFAULT 0"
+                )
+            if "source" not in cols:
+                self._conn.execute(
+                    "ALTER TABLE routines ADD COLUMN source TEXT NOT NULL DEFAULT ''"
+                )
+            if "agent_bot" not in cols:
+                self._conn.execute(
+                    "ALTER TABLE routines ADD COLUMN agent_bot TEXT NOT NULL DEFAULT ''"
+                )
+            if "trigger_config_json" not in cols:
+                self._conn.execute(
+                    "ALTER TABLE routines ADD COLUMN trigger_config_json TEXT NOT NULL DEFAULT '{}'"
+                )
+            # 能力阶段（宪章决定 ④）：执行窗口 + 手动/自动开关。旧库补列。
+            if "window_start" not in cols:
+                self._conn.execute(
+                    "ALTER TABLE routines ADD COLUMN window_start TEXT NOT NULL DEFAULT '08:00'"
+                )
+            if "window_end" not in cols:
+                self._conn.execute(
+                    "ALTER TABLE routines ADD COLUMN window_end TEXT NOT NULL DEFAULT '22:00'"
+                )
+            if "auto_run" not in cols:
+                self._conn.execute(
+                    "ALTER TABLE routines ADD COLUMN auto_run INTEGER NOT NULL DEFAULT 1"
+                )
+            # v1.0 301：每例程费用上限 + 结算周期。旧库补列。
+            if "cost_limit" not in cols:
+                self._conn.execute(
+                    "ALTER TABLE routines ADD COLUMN cost_limit REAL"
+                )
+            if "cost_period" not in cols:
+                self._conn.execute(
+                    "ALTER TABLE routines ADD COLUMN cost_period TEXT NOT NULL DEFAULT 'day'"
+                )
+            if "e6_json" not in cols:
+                self._conn.execute(
+                    "ALTER TABLE routines ADD COLUMN e6_json TEXT NOT NULL DEFAULT '{}'"
+                )
+            self._conn.commit()
+
+    def close(self) -> None:
+        with self._lock:
+            if self._conn is not None:
+                try:
+                    self._conn.close()
+                finally:
+                    self._conn = None
+
+    # ── 例程 ──
+
+    def create_routine(self, *, name: str, owner_account_id: str, created_by: str,
+                       trigger_type: str, schedule: str, timezone_name: str,
+                       action_kind: str, action_text: str, plan_title: str,
+                       plan_goal: str, plan_steps: Sequence[Dict[str, Any]],
+                       webhook_secret: str = "",
+                       first_run_pending: bool = False,
+                       source: str = "",
+                       agent_bot: str = "",
+                       trigger_config: Optional[Dict[str, Any]] = None,
+                       window_start: str = DEFAULT_WINDOW_START,
+                       window_end: str = DEFAULT_WINDOW_END,
+                       auto_run: bool = True,
+                       # v1.0 301：每例程费用上限（None = 不限）与结算周期。
+                       cost_limit: Any = None,
+                       cost_period: str = "day") -> Dict[str, Any]:
+        trigger_config = validate_trigger_config(trigger_type, trigger_config or {})
+        window_start = validate_window(window_start)
+        window_end = validate_window(window_end)
+        cost_limit = validate_cost_limit(cost_limit)
+        cost_period = validate_cost_period(cost_period)
+        routine_id = _new_id("routine")
+        now = time.time()
+        next_run: Optional[float] = None
+        if trigger_type == TRIGGER_SCHEDULE:
+            cron = CronSchedule(schedule)
+            tz = resolve_timezone(timezone_name)
+            next_run = cron.next_after(
+                datetime.fromtimestamp(now, tz=timezone.utc), tz
+            ).timestamp()
+        secret_hash = (
+            hashlib.sha256(webhook_secret.encode("utf-8")).hexdigest()
+            if webhook_secret
+            else ""
+        )
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO routines(routine_id, name, owner_account_id, created_by,"
+                " trigger_type, schedule, timezone, webhook_secret_hash, action_kind,"
+                " action_text, agent_bot, trigger_config_json, plan_title, plan_goal,"
+                " plan_steps_json, enabled,"
+                " auto_paused, consecutive_failures, last_run_at, next_run_at,"
+                " created_at, updated_at, first_run_pending, source,"
+                " window_start, window_end, auto_run, cost_limit, cost_period)"
+                " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,0,0,NULL,?,?,?,?,?,?,?,?,?,?)",
+                (
+                    routine_id, name, owner_account_id, created_by, trigger_type,
+                    schedule, timezone_name, secret_hash, action_kind, action_text,
+                    str(agent_bot or ""), _dumps(trigger_config),
+                    plan_title, plan_goal, _dumps(list(plan_steps)), next_run, now, now,
+                    1 if first_run_pending else 0, source,
+                    window_start, window_end, 1 if auto_run else 0,
+                    cost_limit, cost_period,
+                ),
+            )
+            self._conn.commit()
+        return self.get_routine(routine_id) or {}
+
+    def find_routines_by_name(self, name: str, owner_account_id: str) -> List[Dict[str, Any]]:
+        """R6 Fix-C (R6-7): 同名例程查找 -- 同一归属账号下名字完全相同
+        （去首尾空格后精确匹配）的例程。新建时弹确认框的判定依据；
+        不同的账号同名不算冲突。"""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM routines WHERE owner_account_id=? AND name=?"
+                " ORDER BY created_at ASC",
+                (owner_account_id, name),
+            ).fetchall()
+        items = []
+        for row in rows:
+            item = dict(row)
+            item["plan_steps"] = _loads(item.pop("plan_steps_json"), [])
+            item["trigger_config"] = _loads(item.pop("trigger_config_json", "{}"), {})
+            item["e6"] = _loads(item.pop("e6_json", "{}"), {})
+            item["enabled"] = bool(item["enabled"])
+            item["auto_paused"] = bool(item["auto_paused"])
+            item["first_run_pending"] = bool(item.get("first_run_pending") or 0)
+            item["auto_run"] = bool(item.get("auto_run", 1))
+            item.pop("webhook_secret_hash", None)
+            items.append(item)
+        return items
+
+    def get_routine(self, routine_id: str) -> Optional[Dict[str, Any]]:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM routines WHERE routine_id=?", (routine_id,)
+            ).fetchone()
+        if row is None:
+            return None
+        item = dict(row)
+        item["plan_steps"] = _loads(item.pop("plan_steps_json"), [])
+        item["trigger_config"] = _loads(item.pop("trigger_config_json", "{}"), {})
+        item["e6"] = _loads(item.pop("e6_json", "{}"), {})
+        item["enabled"] = bool(item["enabled"])
+        item["auto_paused"] = bool(item["auto_paused"])
+        item["first_run_pending"] = bool(item.get("first_run_pending") or 0)
+        item["auto_run"] = bool(item.get("auto_run", 1))
+        # 密钥只存哈希，永不外泄。
+        item.pop("webhook_secret_hash", None)
+        return item
+
+    def list_routines(self, *, owners: Optional[Sequence[str]] = None,
+                      limit: int = 100, offset: int = 0) -> List[Dict[str, Any]]:
+        clauses: List[str] = []
+        params: List[Any] = []
+        if owners is not None:
+            if not owners:
+                return []
+            placeholders = ", ".join("?" for _ in owners)
+            clauses.append(f"owner_account_id IN ({placeholders})")
+            params.extend(owners)
+        where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
+        params.extend([limit, offset])
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM routines" + where
+                + " ORDER BY created_at DESC LIMIT ? OFFSET ?",
+                params,
+            ).fetchall()
+        items = []
+        for row in rows:
+            item = dict(row)
+            item["plan_steps"] = _loads(item.pop("plan_steps_json"), [])
+            item["trigger_config"] = _loads(item.pop("trigger_config_json", "{}"), {})
+            item["e6"] = _loads(item.pop("e6_json", "{}"), {})
+            item["enabled"] = bool(item["enabled"])
+            item["auto_paused"] = bool(item["auto_paused"])
+            item["first_run_pending"] = bool(item.get("first_run_pending") or 0)
+            item["auto_run"] = bool(item.get("auto_run", 1))
+            item.pop("webhook_secret_hash", None)
+            items.append(item)
+        return items
+
+    # ── S3-2 触发去重记账 ──
+
+    def claim_trigger_fire(self, routine_id: str, source_key: str) -> bool:
+        """原子地认领一次触发：首次返回 True，同一 (例程, 来源键)
+        再来返回 False。落盘记账，重启不重复触发。"""
+        with self._lock:
+            cursor = self._conn.execute(
+                "INSERT OR IGNORE INTO routine_trigger_fires(routine_id, source_key, fired_at)"
+                " VALUES(?,?,?)",
+                (routine_id, source_key, time.time()),
+            )
+            self._conn.commit()
+            return cursor.rowcount > 0
+
+    def claim_missed_digest(self, occurrence: str) -> bool:
+        """原子地认领一次错过例程汇总：首次返回 True，同一 occurrence
+        再来返回 False。落盘记账，重启不重发（R4 F-9061）。"""
+        with self._lock:
+            cursor = self._conn.execute(
+                "INSERT OR IGNORE INTO routine_missed_digests(occurrence, created_at)"
+                " VALUES(?,?)",
+                (occurrence, time.time()),
+            )
+            self._conn.commit()
+            return cursor.rowcount > 0
+
+    def release_missed_digest(self, occurrence: str) -> None:
+        """撤回一次错过例程汇总的认领（通知发送失败时调用，下次开机可重试）。"""
+        with self._lock:
+            self._conn.execute(
+                "DELETE FROM routine_missed_digests WHERE occurrence=?",
+                (occurrence,),
+            )
+            self._conn.commit()
+
+    def update_routine(self, routine_id: str, **fields: Any) -> Dict[str, Any]:
+        allowed = {
+            "name", "trigger_type", "schedule", "timezone", "action_kind",
+            "action_text", "plan_title", "plan_goal", "plan_steps_json",
+            "enabled", "auto_paused", "consecutive_failures",
+            "last_run_at", "next_run_at", "first_run_pending", "source",
+            "window_start", "window_end", "auto_run",
+            # v1.0 301：费用上限与结算周期可改（cost_limit=None = 清上限）。
+            "cost_limit", "cost_period", "e6_json",
+        }
+        sets: List[str] = ["updated_at=?"]
+        params: List[Any] = [time.time()]
+        for key, value in fields.items():
+            if key not in allowed:
+                continue
+            sets.append(f"{key}=?")
+            params.append(value)
+        params.append(routine_id)
+        with self._lock:
+            cursor = self._conn.execute(
+                f"UPDATE routines SET {', '.join(sets)} WHERE routine_id=?", params
+            )
+            if cursor.rowcount == 0:
+                raise RoutineError(404, "routine_not_found", f"例程不存在：{routine_id}")
+            self._conn.commit()
+        return self.get_routine(routine_id) or {}
+
+    def delete_routine(self, routine_id: str) -> None:
+        with self._lock:
+            cursor = self._conn.execute(
+                "DELETE FROM routines WHERE routine_id=?", (routine_id,)
+            )
+            self._conn.execute(
+                "DELETE FROM routine_runs WHERE routine_id=?", (routine_id,)
+            )
+            if cursor.rowcount == 0:
+                raise RoutineError(404, "routine_not_found", f"例程不存在：{routine_id}")
+            self._conn.commit()
+
+    def update_routine_details(self, routine_id: str, *, name: Optional[str] = None,
+                               schedule: Optional[str] = None,
+                               timezone_name: Optional[str] = None,
+                               window_start: Optional[str] = None,
+                               window_end: Optional[str] = None,
+                               auto_run: Optional[bool] = None,
+                               # v1.0 301：cost_limit 用哨兵区分「未传」与
+                               # 「显式传 None = 清上限」；cost_period=None = 未传。
+                               cost_limit: Any = _UNSET,
+                               cost_period: Optional[str] = None) -> Dict[str, Any]:
+        """改名 / 改执行时间 / 改窗口 / 改手动自动 / 改费用上限（例程改名、改时间两项）。
+
+        改名只改名字，别的都不动；改时间只对定时例程有效（webhook 例程
+        没有定时，改不了时间），新时间要过 cron 校验，下次到点按新时间
+        从现在重算。开关、失败计数、自动暂停、运行记录原样不动；错过规则
+        （decide_missed_run）照旧按新的 cron 与新的下次到点走。
+        窗口与手动/自动开关对所有触发类型有效（窗口只约束定时到点）。
+        费用上限：传数值改上限，显式传 None 清上限（回不限），不传不动。
+        """
+        routine = self.get_routine(routine_id)
+        if routine is None:
+            raise RoutineError(404, "routine_not_found", f"例程不存在：{routine_id}")
+        fields: Dict[str, Any] = {}
+        if name is not None:
+            new_name = str(name).strip()
+            if not new_name:
+                raise RoutineError(422, "empty_name", "例程名字不能为空")
+            if len(new_name) > 200:
+                raise RoutineError(422, "name_too_long", "例程名字最多 200 个字")
+            fields["name"] = new_name
+        if window_start is not None:
+            fields["window_start"] = validate_window(window_start)
+        if window_end is not None:
+            fields["window_end"] = validate_window(window_end)
+        if auto_run is not None:
+            fields["auto_run"] = 1 if auto_run else 0
+        if cost_limit is not _UNSET:
+            fields["cost_limit"] = validate_cost_limit(cost_limit)
+        if cost_period is not None:
+            fields["cost_period"] = validate_cost_period(cost_period)
+        if schedule is not None or timezone_name is not None:
+            if routine.get("trigger_type") != TRIGGER_SCHEDULE:
+                raise RoutineError(
+                    422, "not_schedule",
+                    "webhook 例程没有定时，改不了时间；要改时间先删了重建一个定时例程",
+                )
+            new_schedule = (schedule if schedule is not None
+                            else str(routine.get("schedule") or "")).strip()
+            new_timezone = (timezone_name if timezone_name is not None
+                            else str(routine.get("timezone") or "Asia/Shanghai")).strip()
+            cron = CronSchedule(new_schedule)
+            tz = resolve_timezone(new_timezone)
+            fields["schedule"] = new_schedule
+            fields["timezone"] = new_timezone
+            fields["next_run_at"] = cron.next_after(
+                datetime.fromtimestamp(time.time(), tz=timezone.utc), tz
+            ).timestamp()
+        if not fields:
+            return routine
+        return self.update_routine(routine_id, **fields)
+
+    def verify_webhook_secret(self, routine_id: str, secret: str) -> bool:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT webhook_secret_hash FROM routines WHERE routine_id=?",
+                (routine_id,),
+            ).fetchone()
+        if row is None or not row["webhook_secret_hash"]:
+            return False
+        digest = hashlib.sha256(secret.encode("utf-8")).hexdigest()
+        return hmac.compare_digest(digest, str(row["webhook_secret_hash"]))
+
+    def revoke_webhook_secret(self, routine_id: str) -> Dict[str, Any]:
+        """吊销 webhook 密钥（P3）：清掉哈希，此后任何 webhook 调用都 401。
+
+        旧密钥立即失效；要再接 webhook 须轮换出一个新密钥。
+        """
+        with self._lock:
+            cursor = self._conn.execute(
+                "UPDATE routines SET webhook_secret_hash='', updated_at=?"
+                " WHERE routine_id=?",
+                (time.time(), routine_id),
+            )
+            if cursor.rowcount == 0:
+                raise RoutineError(404, "routine_not_found", f"例程不存在：{routine_id}")
+            self._conn.commit()
+        return self.get_routine(routine_id) or {}
+
+    def rotate_webhook_secret(self, routine_id: str) -> Dict[str, Any]:
+        """轮换 webhook 密钥（P3）：生成新密钥，只返回一次明文（不落盘）。
+
+        返回 {"routine": ..., "webhook_secret": "<新密钥，只显示这一次>"}；
+        旧密钥立即失效。调用方须把新密钥交给调用方保存，丢了只能再轮换。
+        """
+        secret = generate_webhook_secret()
+        digest = hashlib.sha256(secret.encode("utf-8")).hexdigest()
+        with self._lock:
+            cursor = self._conn.execute(
+                "UPDATE routines SET webhook_secret_hash=?, updated_at=?"
+                " WHERE routine_id=?",
+                (digest, time.time(), routine_id),
+            )
+            if cursor.rowcount == 0:
+                raise RoutineError(404, "routine_not_found", f"例程不存在：{routine_id}")
+            self._conn.commit()
+        return {"routine": self.get_routine(routine_id) or {}, "webhook_secret": secret}
+
+    # ── 运行记录 ──
+
+    def record_run(self, *, routine_id: str, trigger: str, reason: str,
+                   status: str, result_text: str = "", error: str = "",
+                   artifacts: Optional[Sequence[str]] = None,
+                   tokens_used: int = 0, plan_id: str = "",
+                   started_at: float, ended_at: float) -> Dict[str, Any]:
+        run_id = _new_id("rrun")
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO routine_runs(run_id, routine_id, trigger, reason, status,"
+                " result_text, error, artifacts_json, tokens_used, plan_id,"
+                " started_at, ended_at, duration_ms)"
+                " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (
+                    run_id, routine_id, trigger, reason, status, result_text, error,
+                    _dumps(list(artifacts or [])), int(tokens_used), plan_id,
+                    started_at, ended_at, int((ended_at - started_at) * 1000),
+                ),
+            )
+            self._conn.commit()
+        return self.get_run(run_id) or {}
+
+    def get_run(self, run_id: str) -> Optional[Dict[str, Any]]:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM routine_runs WHERE run_id=?", (run_id,)
+            ).fetchone()
+        if row is None:
+            return None
+        item = dict(row)
+        item["artifacts"] = _loads(item.pop("artifacts_json"), [])
+        return item
+
+    def list_runs(self, routine_id: str, *, limit: int = 50, offset: int = 0) -> List[Dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM routine_runs WHERE routine_id=?"
+                " ORDER BY started_at DESC LIMIT ? OFFSET ?",
+                (routine_id, limit, offset),
+            ).fetchall()
+        items = []
+        for row in rows:
+            item = dict(row)
+            item["artifacts"] = _loads(item.pop("artifacts_json"), [])
+            items.append(item)
+        return items
+
+    def recent_failures(self, *, owners: Optional[Sequence[str]] = None,
+                        since: Optional[float] = None, limit: int = 100) -> List[Dict[str, Any]]:
+        """最近失败的运行（角标与通知用）。"""
+        moment = float(since if since is not None else time.time() - 7 * 24 * 3600)
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT r.* FROM routine_runs r JOIN routines t ON t.routine_id = r.routine_id"
+                " WHERE r.status='failed' AND r.started_at >= ?"
+                " ORDER BY r.started_at DESC LIMIT ?",
+                (moment, limit),
+            ).fetchall()
+        items = []
+        for row in rows:
+            item = dict(row)
+            item["artifacts"] = _loads(item.pop("artifacts_json"), [])
+            if owners is not None and item.get("routine_id"):
+                routine = self.get_routine(str(item["routine_id"]))
+                if routine is None or routine.get("owner_account_id") not in owners:
+                    continue
+            items.append(item)
+        return items
+
+    # ── 全局暂停 ──
+
+    def get_paused_all(self) -> bool:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT value FROM routine_settings WHERE key='paused_all'"
+            ).fetchone()
+        return row is not None and str(row["value"]) == "1"
+
+    def set_paused_all(self, paused: bool) -> bool:
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO routine_settings(key, value) VALUES('paused_all', ?)"
+                " ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                ("1" if paused else "0",),
+            )
+            self._conn.commit()
+        return paused
+
+
+_routines_lock = threading.Lock()
+_routine_store: Optional[RoutineStore] = None
+
+
+def get_routine_store(path: Optional[str] = None) -> RoutineStore:
+    global _routine_store
+    if path is not None:
+        return RoutineStore(path)
+    with _routines_lock:
+        if _routine_store is None:
+            _routine_store = RoutineStore()
+        return _routine_store
+
+
+def reset_routine_store() -> None:
+    global _routine_store
+    with _routines_lock:
+        if _routine_store is not None:
+            try:
+                _routine_store.close()
+            except Exception:  # noqa: BLE001
+                pass
+            _routine_store = None
+
+
+# ── 聊天通知 ─────────────────────────────────────────────────
+
+def _default_session_principal() -> str:
+    """Hughes 的默认聊天会话键（与 src/gateway/chat.py 的取法一致：
+    有旧数据沿用旧键，否则用新键）。"""
+    try:
+        from src.kernels.identity import get_identity_manager
+
+        node = get_identity_manager().account_root()
+        root = str(node.principal) if node is not None else None
+    except Exception:  # noqa: BLE001 - 身份未就绪时按无根处理
+        root = None
+    from src.ai.conversation_store import get_conversation_store
+
+    store = get_conversation_store()
+    candidates = []
+    if root:
+        candidates.append(f"jarvis-{root}-default")
+    candidates.append("jarvis-default")
+    for candidate in candidates:
+        try:
+            if store.has_rows(candidate):
+                return candidate
+        except Exception:  # noqa: BLE001 - 查不到就当没有
+            continue
+    return candidates[0]
+
+
+def notify_chat(text: str) -> bool:
+    """往默认聊天会话里追加一句贾维斯的话。失败返回 False（不抛错、不阻断运行记录）。"""
+    try:
+        from src.ai.conversation_store import get_conversation_store
+
+        store = get_conversation_store()
+        principal = _default_session_principal()
+        turn = store.get_last_turn(principal) + 1
+        store.append(principal, turn, "assistant", text)
+        return True
+    except Exception:  # noqa: BLE001 - 通知失败不能拖垮例程本身
+        logger.warning("routine chat notify failed", exc_info=True)
+        return False
+
+
+def _audit(action: str, *, principal_id: str, outcome: str,
+           details: Dict[str, Any], correlation_id: str) -> None:
+    try:
+        from src.kernels.audit import AuditEventType, AuditScope, log_event
+
+        log_event(
+            AuditEventType.STATE_CHANGE,
+            principal_id or "system",
+            AuditScope.L1,
+            outcome,
+            {"action": action, **details},
+            correlation_id=correlation_id,
+        )
+    except Exception:  # noqa: BLE001 - 审计写不进去不能拖垮例程
+        logger.warning("routine audit failed: %s", action)
+
+
+def validate_plan_steps(raw: Any) -> List[Dict[str, Any]]:
+    """计划步骤校验（与 src/gateway/plans.py 同一套规则：队长 + 4 个固定角色）。"""
+    if not isinstance(raw, list) or not raw:
+        raise RoutineError(422, "empty_steps", "计划至少要有一个步骤")
+    if len(raw) > 50:
+        raise RoutineError(422, "too_many_steps", "计划最多 50 步，先拆小再派")
+    steps: List[Dict[str, Any]] = []
+    for index, item in enumerate(raw):
+        if not isinstance(item, dict):
+            raise RoutineError(422, "bad_step", f"第 {index + 1} 步不是一个步骤对象")
+        title = str(item.get("title") or "").strip()
+        what = str(item.get("what") or "").strip()
+        assignee = str(item.get("assignee") or "").strip()
+        risk = str(item.get("risk") or "low").strip()
+        if not title:
+            raise RoutineError(422, "bad_step", f"第 {index + 1} 步没有标题")
+        if not what:
+            raise RoutineError(422, "bad_step", f"第 {index + 1} 步没有写要干什么")
+        if assignee not in PLAN_ROLES:
+            raise RoutineError(422, "bad_step", f"第 {index + 1} 步的执行人只能是队长或 4 个固定角色")
+        if risk not in ("low", "medium", "high"):
+            raise RoutineError(422, "bad_step", f"第 {index + 1} 步的风险只能是 low/medium/high")
+        targets = item.get("targets") or []
+        if not isinstance(targets, list) or any(not isinstance(t, str) for t in targets):
+            raise RoutineError(422, "bad_step", f"第 {index + 1} 步的目标清单必须是字符串列表")
+        steps.append({
+            "title": title,
+            "what": what,
+            "assignee": assignee,
+            # 可选 bot_id：与 gateway/plans.py 同口径，步骤 blocked
+            # 归属员工的唯一确证；assignee 固定角色不猜员工。
+            "bot_id": str(item.get("bot_id") or "").strip(),
+            "tool": str(item.get("tool") or "").strip(),
+            "risk": risk,
+            "expected_impact": str(item.get("expected_impact") or "").strip(),
+            "targets": [str(t) for t in targets],
+            "reversible": bool(item.get("reversible", True)),
+            "rollback_note": str(item.get("rollback_note") or "").strip(),
+            "approval_required": bool(item.get("approval_required", False)),
+        })
+    return steps
+
+
+def resolve_agent_bot_id(agent_bot: Any, owner_account_id: Any) -> str:
+    """把派活方写的 agent_bot（员工编号或名字）确证成员工 ID。
+
+    mascot-live 写入方口径：只有在 owner 可见的 workbench 员工里
+    id 精确命中、或名字唯一命中，才算确证归属并回员工 ID；空、
+    无命中、重名多命中、员工已归档（list_bots 默认隐藏）一律回
+    空串——不能确证就不猜，步骤 bot_id 保持空、blocked 不发事件。
+    解析失败（存储不可用）同样回空，不拖垮建计划本身。
+    """
+    wanted = str(agent_bot or "").strip()
+    owner = str(owner_account_id or "").strip()
+    if not wanted or not owner:
+        return ""
+    try:
+        from src.workbench.store import get_workbench_store
+
+        bots = get_workbench_store().list_bots([owner])
+    except Exception:  # noqa: BLE001 - 确证不了就不写，不猜
+        logger.warning("agent_bot resolve failed", exc_info=True)
+        return ""
+    for bot in bots or []:
+        if str(bot.get("id") or "") == wanted:
+            return wanted
+    named = [str(bot.get("id") or "") for bot in bots or []
+             if str(bot.get("name") or "").strip() == wanted
+             and str(bot.get("id") or "")]
+    return named[0] if len(named) == 1 else ""
+
+
+def stamp_plan_steps_bot_id(steps: List[Dict[str, Any]],
+                            bot_id: str) -> List[Dict[str, Any]]:
+    """把确证的员工 ID 写入步骤 bot_id（只填空，不覆盖显式值）。"""
+    clean = str(bot_id or "").strip()
+    if clean:
+        for step in steps:
+            if isinstance(step, dict) and not str(step.get("bot_id") or "").strip():
+                step["bot_id"] = clean
+    return steps
+
+
+# ── 执行 ─────────────────────────────────────────────────────
+
+def _cron_interval_seconds(routine: Dict[str, Any]) -> Optional[float]:
+    """两次到点之间的秒数（由 cron 表达式算出）；算不出来返回 None。"""
+    try:
+        cron = CronSchedule(str(routine.get("schedule") or ""))
+        tz = resolve_timezone(str(routine.get("timezone") or "Asia/Shanghai"))
+        nxt = float(routine.get("next_run_at") or 0)
+        start = datetime.fromtimestamp(nxt, tz=timezone.utc)
+        following = cron.next_after(start, tz)
+        return max(0.0, (following - start).total_seconds())
+    except (RoutineError, ValueError, OverflowError, OSError):
+        return None
+
+
+def decide_missed_run(routine: Dict[str, Any], now: float) -> str:
+    """定时任务错过规则（第 8 项）：
+
+    * ``"due"``：没错过，到点正常跑；
+    * ``"catch_up_once"``：只错过一次（错过时长没超过 1.5 个周期），
+      补做一次，运行记录里注明“补做”；
+    * ``"skip"``：过期了（已过下一次到点）或连续错过多次，跳过并记一条，
+      绝不悄悄攒一堆补做。
+    """
+    next_run = routine.get("next_run_at")
+    if next_run is None:
+        return "due"
+    missed = float(now) - float(next_run)
+    if missed <= 0:
+        return "due"
+    interval = _cron_interval_seconds(routine)
+    if interval is None or interval <= 0:
+        return "catch_up_once"
+    if missed <= interval * 1.5:
+        return "catch_up_once"
+    return "skip"
+
+
+def _routine_cost_price_per_1k() -> Optional[float]:
+    """例程花费换算用的每 1K token 价：模型配置中心默认模型的注册表价。
+
+    无默认模型 / 默认模型未定价 → None（调用方按「成本未知」处理，
+    绝不按 0 元入账；与 budget.py 的 cost_complete 口径一致）。
+    """
+    try:
+        from src.ai.model_config import get_model_config_store
+        from src.models.registry import get_model_registry
+
+        store = get_model_config_store()
+        records = store.list_models()
+        default = next((r for r in records if r.get("is_default")), None)
+        if default is None:
+            return None
+        name = str(default.get("model") or "").strip()
+        if not name:
+            return None
+        metadata = get_model_registry().get_model(name)
+        if metadata is None:
+            return None
+        return float(metadata.estimated_cost_per_1k)
+    except Exception:  # noqa: BLE001 - 定价读不到按未知处理，不拖垮例程触发
+        logger.warning("routine spend: default model price unavailable", exc_info=True)
+        return None
+
+
+def routine_spend(store: "RoutineStore", routine: Dict[str, Any],
+                  *, now: Optional[float] = None) -> Dict[str, Any]:
+    """本期例程花费视图（v1.0 301）。
+
+    token 口径 = 本周期内运行记录的 tokens_used 之和（唯一例程级实测
+    口径；仅 agent_goal 动作回填 token，其余动作为 0，视图如实写出）；
+    成本 = token / 1000 × 默认模型价；无价时 cost=None、cost_complete=False，
+    上限不可比（exceeded=False，note 明说），绝不按 0 元判「未超」。
+    """
+    # 周期起止复用员工预算的同一口径（day/week/month，本地时区）。
+    from src.ai.budget import _period_bounds as _budget_period_bounds
+    from src.ai.budget import _window_key as _budget_window_key
+
+    period = str(routine.get("cost_period") or "day").strip().lower()
+    if period not in COST_PERIODS:
+        period = "day"
+    moment = float(now if now is not None else time.time())
+    start, end = _budget_period_bounds(period, datetime.fromtimestamp(moment))
+    start_ts = start.timestamp()
+    with store._lock:
+        row = store._conn.execute(
+            "SELECT COALESCE(SUM(tokens_used), 0) FROM routine_runs"
+            " WHERE routine_id=? AND started_at >= ?",
+            (str(routine.get("routine_id") or ""), start_ts),
+        ).fetchone()
+    tokens = int(row[0] or 0) if row is not None else 0
+    price = _routine_cost_price_per_1k()
+    cost = round(tokens / 1000.0 * price, 6) if price is not None else None
+    limit = routine.get("cost_limit")
+    limit_value = None if limit is None else float(limit)
+    exceeded = bool(
+        limit_value is not None and cost is not None and cost >= limit_value
+    )
+    note = ""
+    if limit_value is not None and cost is None:
+        note = (
+            "费用上限无法完全核算：默认模型暂无价格，"
+            "本期 token 未换算成费用，上限本次未强制。"
+        )
+    return {
+        "routine_id": str(routine.get("routine_id") or ""),
+        "period": period,
+        "period_label": COST_PERIOD_LABELS.get(period, period),
+        "window": _budget_window_key(period, datetime.fromtimestamp(moment)),
+        "period_start": start.isoformat(timespec="seconds"),
+        "next_reset_at": end.isoformat(timespec="seconds"),
+        "tokens_used": tokens,
+        "estimated_cost_usd": cost,
+        "cost_complete": price is not None,
+        "price_per_1k_tokens": price,
+        "cost_limit": limit_value,
+        "exceeded": exceeded,
+        "note": note,
+    }
+
+
+#: 每天早上 8 点待办汇总例程的名字（按名字＋账号去重，只建一条）。
+DIGEST_ROUTINE_NAME = "每天早上 8 点待办汇总"
+DIGEST_ROUTINE_SCHEDULE = "0 8 * * *"
+DIGEST_ROUTINE_TIMEZONE = "America/Tijuana"
+
+
+def build_daily_digest_text(store: "RoutineStore", owner_account_id: str) -> str:
+    """今天待办的结果汇总（只报结果，不推过程）。
+
+    内容来自真实记录：今天到点的例程＋最近失败/跳过的运行；没有就是
+    老实的“今天没有待办”，不编。
+    """
+    lines = ["今天的待办汇总："]
+    today = datetime.now(timezone.utc).date()
+    try:
+        routines = store.list_routines(owners=[str(owner_account_id)], limit=100)
+    except Exception:  # noqa: BLE001 - 例程库读不到时汇总里如实说
+        return "今天的待办汇总：例程列表读不出来，汇总没算成，请稍后再看。"
+    due = []
+    for routine in routines:
+        if str(routine.get("action_kind") or "") == ACTION_DAILY_DIGEST:
+            continue
+        nxt = routine.get("next_run_at")
+        if nxt and datetime.fromtimestamp(float(nxt), tz=timezone.utc).date() == today:
+            due.append(str(routine.get("name") or routine.get("routine_id")))
+    if due:
+        lines.append("今天要跑的例程：" + "、".join(due))
+    failed: List[str] = []
+    for routine in routines:
+        try:
+            runs = store.list_runs(str(routine.get("routine_id")), limit=5)
+        except Exception:  # noqa: BLE001
+            continue
+        for run in runs:
+            if run.get("status") in ("failed", "skipped"):
+                failed.append(
+                    f"· {routine.get('name') or routine.get('routine_id')}："
+                    f"{run.get('result_text') or run.get('error') or run.get('status')}"
+                )
+                break
+    if failed:
+        lines.append("最近没跑成的：")
+        lines.extend(failed[:5])
+    if len(lines) == 1:
+        lines.append("今天没有待办。")
+    return "\n".join(lines)
+
+
+def _missed_time_text(routine: Dict[str, Any], ts: Any) -> str:
+    """错过到点的可读时间（例程自身时区，失败回 UTC）。"""
+    try:
+        tz = resolve_timezone(str(routine.get("timezone") or "Asia/Shanghai"))
+        return datetime.fromtimestamp(float(ts), tz=tz).strftime("%m-%d %H:%M")
+    except Exception:  # noqa: BLE001 - 时区坏了也不让汇总发不出去
+        return datetime.fromtimestamp(float(ts), tz=timezone.utc).strftime(
+            "%m-%d %H:%M UTC"
+        )
+
+
+def send_missed_routines_digest(
+    store: Optional["RoutineStore"] = None,
+    *,
+    now: Optional[float] = None,
+    notify: Any = None,
+) -> Dict[str, Any]:
+    """开机错过例程汇总（R4 F-9061）：把停机期间错过的定时例程合并成一次通知。
+
+    与提醒汇总（``jarvis.reminder.digest``，见 ``src/tasks/reminders.py``）
+    同形：恰好一条、只报"有 N 条错过 + 最近一条 + 去哪看明细"，不逐条
+    弹、不洪水。只通知、不执行：一次性例程的单次补做、每日/每周的等
+    下一到点，仍由 ``RoutineRunner.run_due`` 的错过规则决定。
+
+    去重：occurrence 键 = 同一批（例程 id + 错过到点）的哈希，落盘认领；
+    同一批重启不重发；run_due 推进 next_run_at 后，下一批是新的键。
+    通知发送失败时撤回认领（下次开机重试），绝不"记了已发、用户没收到"。
+    无错过例程时返回 skipped，不发空汇总。
+    """
+    store = store or get_routine_store()
+    moment = float(now if now is not None else time.time())
+    missed: List[Dict[str, Any]] = []
+    for routine in store.list_routines(limit=500):
+        if routine.get("trigger_type") != TRIGGER_SCHEDULE:
+            continue
+        if not routine.get("enabled"):
+            continue
+        nxt = routine.get("next_run_at")
+        if nxt is None or float(nxt) >= moment:
+            continue
+        missed.append(routine)
+    if not missed:
+        return {"status": "skipped", "reason": "nothing missed"}
+    missed.sort(key=lambda r: float(r.get("next_run_at") or 0))
+    fingerprint = "|".join(
+        f"{r.get('routine_id')}@{float(r.get('next_run_at') or 0):.0f}"
+        for r in missed
+    )
+    occurrence = (
+        "missed:" + hashlib.sha1(fingerprint.encode("utf-8")).hexdigest()[:16]
+    )
+    if not store.claim_missed_digest(occurrence):
+        return {"status": "skipped", "reason": "duplicate digest"}
+
+    count = len(missed)
+    latest = missed[-1]
+    latest_name = str(latest.get("name") or latest.get("routine_id"))
+    latest_time = _missed_time_text(latest, latest.get("next_run_at"))
+    lines = [
+        "贾维斯提醒：错过的例程",
+        f"你有 {count} 条错过的例程。最近一条：{latest_name}"
+        f"（{latest_time}）。明细可在例程页的运行记录里查看。",
+    ]
+    for routine in missed[:5]:
+        name = str(routine.get("name") or routine.get("routine_id"))
+        lines.append(
+            f"· {name}（错过 {_missed_time_text(routine, routine.get('next_run_at'))}）"
+        )
+    if count > 5:
+        lines.append(f"· 等共 {count} 条。")
+    text = "\n".join(lines)
+
+    sender = notify if notify is not None else notify_chat
+    try:
+        ok = bool(sender(text))
+    except Exception:  # noqa: BLE001 - 通知异常按发送失败处理
+        ok = False
+    if not ok:
+        store.release_missed_digest(occurrence)
+        logger.warning("开机错过例程汇总发送失败（%d 条），下次开机重试", count)
+        return {"status": "failed", "reason": "notify failed", "count": count}
+    _audit(
+        "routine.missed_digest",
+        principal_id="system",
+        outcome="success",
+        details={"count": count, "occurrence": occurrence},
+        correlation_id=occurrence,
+    )
+    return {"status": "digested", "count": count, "occurrence": occurrence}
+
+
+def ensure_morning_digest_routine(
+    store: Optional["RoutineStore"] = None,
+    *,
+    owner_account_id: str,
+    created_by: str,
+) -> Dict[str, Any]:
+    """确保“每天早上 8 点待办汇总”例程存在（第 19 项）。
+
+    走现有例程机制，不新造定时系统；已存在就直接返回那条，不重复建。
+    默认开；设置里关就是把这条例程停用（``enabled=0``）。
+    """
+    store = store or get_routine_store()
+    for routine in store.list_routines(owners=[str(owner_account_id)], limit=500):
+        if (
+            str(routine.get("action_kind") or "") == ACTION_DAILY_DIGEST
+            and routine.get("trigger_type") == TRIGGER_SCHEDULE
+        ):
+            return routine
+    return store.create_routine(
+        name=DIGEST_ROUTINE_NAME,
+        owner_account_id=str(owner_account_id),
+        created_by=str(created_by),
+        trigger_type=TRIGGER_SCHEDULE,
+        schedule=DIGEST_ROUTINE_SCHEDULE,
+        timezone_name=DIGEST_ROUTINE_TIMEZONE,
+        action_kind=ACTION_DAILY_DIGEST,
+        action_text="",
+        plan_title="",
+        plan_goal="",
+        plan_steps=[],
+    )
+
+
+#: 每天晚上 9 点今日小结例程的名字（按名字＋账号去重，只建一条）。
+EVENING_DIGEST_ROUTINE_NAME = "每天晚上 9 点今日小结"
+EVENING_DIGEST_ROUTINE_SCHEDULE = "0 21 * * *"
+EVENING_DIGEST_ROUTINE_TIMEZONE = "America/Tijuana"
+
+#: 到点提醒休息的两条例程（按名字＋账号去重，各只建一条；默认开）。
+REST_REMINDER_ROUTINES = (
+    ("午饭提醒", "0 12 * * *"),
+    ("熬夜提醒", "0 23 * * *"),
+)
+REST_REMINDER_TIMEZONE = "America/Tijuana"
+
+
+def build_evening_digest_text(store: "RoutineStore", owner_account_id: str) -> str:
+    """晚上今日小结：办了几件、卡住哪件、明天有什么。
+
+    数字只从真实台账出：今天完成的任务数、卡住（失败/等人）的任务、
+    明天到点的例程。没办的就是 0，不编。
+    """
+    lines = ["今天的小结："]
+    done_today = 0
+    stuck: List[str] = []
+    try:
+        from src.gateway.task_ledger import TaskLedger
+
+        page = TaskLedger().list_tasks(owners=[str(owner_account_id)], limit=500)
+        items = page.get("items", []) if isinstance(page, dict) else []
+        today = datetime.now(timezone.utc).date()
+        for task in items:
+            if not isinstance(task, dict):
+                continue
+            completed = task.get("completed_at") or ""
+            if completed:
+                try:
+                    if datetime.fromisoformat(str(completed).replace("Z", "+00:00")).date() == today:
+                        done_today += 1
+                except ValueError:
+                    pass
+            if str(task.get("status") or "") == "failed" or task.get("human_hold"):
+                stuck.append(str(task.get("title") or task.get("task_id") or ""))
+    except Exception:  # noqa: BLE001 - 台账读不到时如实说，不编数字
+        return "今天的小结：任务台账读不出来，小结没算成，请稍后再看。"
+    lines.append(f"今天办完了 {done_today} 件。")
+    if stuck:
+        lines.append("卡住的：")
+        lines.extend(f"· {title}" for title in stuck[:5])
+    else:
+        lines.append("没有卡住的。")
+    try:
+        routines = store.list_routines(owners=[str(owner_account_id)], limit=100)
+        tomorrow = (datetime.now(timezone.utc) + timedelta(days=1)).date()
+        due = []
+        for routine in routines:
+            if str(routine.get("action_kind") or "") in (ACTION_DAILY_DIGEST, ACTION_EVENING_DIGEST):
+                continue
+            nxt = routine.get("next_run_at")
+            if nxt and datetime.fromtimestamp(float(nxt), tz=timezone.utc).date() == tomorrow:
+                due.append(str(routine.get("name") or routine.get("routine_id")))
+        if due:
+            lines.append("明天要跑的：" + "、".join(due))
+        else:
+            lines.append("明天暂时没有到点的例程。")
+    except Exception:  # noqa: BLE001 - 例程读不到不影响前面的小结
+        lines.append("明天的例程没读出来，请明天早上看待办汇总。")
+    return "\n".join(lines)
+
+
+def ensure_evening_digest_routine(
+    store: Optional["RoutineStore"] = None,
+    *,
+    owner_account_id: str,
+    created_by: str,
+) -> Dict[str, Any]:
+    """确保“每天晚上 9 点今日小结”例程存在（A2b 第 14 项）。
+
+    走现有例程机制，不新造定时系统；已存在就直接返回那条，不重复建。
+    默认开；设置里关就是把这条例程停用（``enabled=0``）。
+    """
+    store = store or get_routine_store()
+    for routine in store.list_routines(owners=[str(owner_account_id)], limit=500):
+        if (
+            str(routine.get("action_kind") or "") == ACTION_EVENING_DIGEST
+            and routine.get("trigger_type") == TRIGGER_SCHEDULE
+        ):
+            return routine
+    return store.create_routine(
+        name=EVENING_DIGEST_ROUTINE_NAME,
+        owner_account_id=str(owner_account_id),
+        created_by=str(created_by),
+        trigger_type=TRIGGER_SCHEDULE,
+        schedule=EVENING_DIGEST_ROUTINE_SCHEDULE,
+        timezone_name=EVENING_DIGEST_ROUTINE_TIMEZONE,
+        action_kind=ACTION_EVENING_DIGEST,
+        action_text="",
+        plan_title="",
+        plan_goal="",
+        plan_steps=[],
+    )
+
+
+def ensure_rest_reminder_routines(
+    store: Optional["RoutineStore"] = None,
+    *,
+    owner_account_id: str,
+    created_by: str,
+) -> List[Dict[str, Any]]:
+    """确保“到点提醒休息”两条例程存在（A2b 第 12 项）：午饭 12:00、
+    熬夜 23:00。已存在就直接返回，不重复建；默认开，设置里能关。
+    """
+    store = store or get_routine_store()
+    rest = [
+        r
+        for r in store.list_routines(owners=[str(owner_account_id)], limit=500)
+        if str(r.get("action_kind") or "") == ACTION_REST_REMINDER
+    ]
+    routines: List[Dict[str, Any]] = []
+    for name, schedule in REST_REMINDER_ROUTINES:
+        # 名字或时间任一对上就算同一条：改名、改时间都不再造重复。
+        found = next(
+            (
+                r
+                for r in rest
+                if str(r.get("name") or "") == name
+                or str(r.get("schedule") or "") == schedule
+            ),
+            None,
+        )
+        if found is not None:
+            routines.append(found)
+            continue
+        routines.append(store.create_routine(
+            name=name,
+            owner_account_id=str(owner_account_id),
+            created_by=str(created_by),
+            trigger_type=TRIGGER_SCHEDULE,
+            schedule=schedule,
+            timezone_name=REST_REMINDER_TIMEZONE,
+            action_kind=ACTION_REST_REMINDER,
+            action_text="",
+            plan_title="",
+            plan_goal="",
+            plan_steps=[],
+        ))
+    return routines
+
+
+E6_CONDITIONS = ("", "weekday", "weekend")
+
+def validate_e6(raw):
+    """E6 501-510 settings validation; returns clean dict."""
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        raise RoutineError(422, "bad_e6", "e6 settings must be an object")
+    out = {}
+    if "skip_next" in raw:
+        out["skip_next"] = bool(raw["skip_next"])
+    if "condition" in raw:
+        cond = str(raw["condition"] or "").strip().lower()
+        if cond not in E6_CONDITIONS:
+            raise RoutineError(422, "bad_condition", "condition must be weekday/weekend/empty")
+        out["condition"] = cond
+    if "chain_to" in raw:
+        out["chain_to"] = str(raw["chain_to"] or "").strip()[:80]
+    if "notify" in raw:
+        out["notify"] = bool(raw["notify"])
+    if "quiet" in raw:
+        out["quiet"] = bool(raw["quiet"])
+    return out
+
+def e6_of(routine):
+    e6 = routine.get("e6") if isinstance(routine, dict) else None
+    return e6 if isinstance(e6, dict) else {}
+
+def condition_allows(routine, moment):
+    cond = str(e6_of(routine).get("condition") or "")
+    if not cond:
+        return True
+    try:
+        tz = resolve_timezone(str(routine.get("timezone") or "Asia/Shanghai"))
+    except Exception:
+        tz = timezone.utc
+    wd = datetime.fromtimestamp(moment, tz=tz).weekday()  # Mon=0
+    return (wd < 5) if cond == "weekday" else (wd >= 5)
+
+
+class RoutineRunner:
+    """到点/触发时执行例程。一次 tick 里每个例程最多跑一次，不补跑一堆。"""
+
+    def __init__(self, store: Optional[RoutineStore] = None, *,
+                 agent_goal_runner: Any = None) -> None:
+        self.store = store or get_routine_store()
+        # agent_goal 动作的成员执行器（测试注入假 runner；生产为 None，
+        # 走 agent_goal 模块的网关聊天默认路径）。
+        self.agent_goal_runner = agent_goal_runner
+
+    def run_due(self, *, now: Optional[float] = None) -> List[Dict[str, Any]]:
+        """跑所有到点的定时例程，返回本次的运行记录。
+
+        错过规则（见模块头）：只错过一次的补做一次并注明“补做”；
+        过期或连续错过多次的记跳过、不补做。窗口外到点与手动模式
+        同样记一条、不执行（见 ``_fire_one``）。
+        """
+        moment = float(now if now is not None else time.time())
+        results: List[Dict[str, Any]] = []
+        for routine in self.store.list_routines(limit=500):
+            if routine["trigger_type"] != TRIGGER_SCHEDULE:
+                continue
+            next_run = routine.get("next_run_at")
+            if next_run is None or float(next_run) > moment:
+                continue
+            record = self._fire_one(routine, moment)
+            if record is not None:
+                results.append(record)
+                self._advance_next_run(routine, moment)
+        return results
+
+    def _fire_one(self, routine: Dict[str, Any], moment: float) -> Optional[Dict[str, Any]]:
+        """一条到点例程的触发判定 + 执行（能力阶段，轮询扫与调度器
+        作业共用同一入口，口径不再分叉）。
+
+        返回运行记录；停用（enabled=0）的返回 None（不推进下次到点，
+        保持旧口径）。窗口用**执行时刻**（moment）判定：窗口约束的是
+        “例程在几点可以跑”，不是“到点本身几点”——晚触发 1 分钟刚好
+        跨进窗口时应当跑（8 点简报到点 07:59、执行 08:00 即此例）；
+        错过多久能补做仍由错过规则单独决定。
+        """
+        if not routine.get("enabled"):
+            return None
+        if self.store.get_paused_all():
+            record = self._record_skipped(routine, moment, "全局暂停")
+            record_routine_fire_heartbeat(str(routine["routine_id"]), "skipped", moment)
+            return record
+        _e6 = e6_of(routine)
+        if _e6.get("skip_next"):
+            merged = dict(_e6); merged["skip_next"] = False
+            self.store.update_routine(str(routine["routine_id"]), e6_json=_dumps(merged))
+            record = self._record_skipped(routine, moment, "已设跳过下一次")
+            record_routine_fire_heartbeat(str(routine["routine_id"]), "skipped", moment)
+            return record
+        if not condition_allows(routine, moment):
+            record = self._record_skipped(routine, moment, "条件不满足（" + str(_e6.get("condition")) + "）")
+            record_routine_fire_heartbeat(str(routine["routine_id"]), "skipped", moment)
+            return record
+        decision = decide_missed_run(routine, moment)
+        if decision == "skip":
+            record = self._record_skipped(routine, moment, "连续错过多次，已跳过，不补做")
+            record_routine_fire_heartbeat(str(routine["routine_id"]), "skipped", moment)
+            return record
+        if not in_execution_window(routine, moment):
+            start = str(routine.get("window_start") or DEFAULT_WINDOW_START)
+            end = str(routine.get("window_end") or DEFAULT_WINDOW_END)
+            record = self._record_skipped(
+                routine, moment, f"不在执行窗口内（{start}–{end}）"
+            )
+            record_routine_fire_heartbeat(str(routine["routine_id"]), "skipped", moment)
+            return record
+        if not routine.get("auto_run", True):
+            record = self.store.record_run(
+                routine_id=str(routine["routine_id"]),
+                trigger="schedule",
+                reason="定时到点（手动模式，等批准）",
+                status="awaiting_approval",
+                result_text="到点了，手动模式不自动执行：去例程页点「手动跑一次」批准执行。",
+                started_at=moment,
+                ended_at=moment,
+            )
+            name = routine.get("name") or str(routine["routine_id"])
+            notify_chat(
+                f"例程「{name}」到点了（手动模式），去例程页点「手动跑一次」批准执行。"
+            )
+            record_routine_fire_heartbeat(
+                str(routine["routine_id"]), "awaiting_approval", moment
+            )
+            return record
+        # v1.0 301：费用上限——超限本次跳过，不执行、不补跑，记一条
+        # skipped 运行记录（reason/result 写明已用/上限，runs 列表可见）；
+        # 成本算不出（默认模型未定价）时不拦，只记日志（spend 视图会明说）。
+        spend = routine_spend(self.store, routine, now=moment)
+        if spend["exceeded"]:
+            limit = spend["cost_limit"]
+            used = spend["estimated_cost_usd"]
+            why = (
+                f"费用已超上限（本期已用约 {used} / 上限 {limit}，"
+                f"{spend['period_label']}）"
+            )
+            logger.info(
+                "routine %s skipped: cost cap exceeded (%s/%s %s)",
+                routine["routine_id"], used, limit, spend["period"],
+            )
+            record = self._record_skipped(routine, moment, why)
+            record_routine_fire_heartbeat(str(routine["routine_id"]), "skipped", moment)
+            return record
+        if spend["cost_limit"] is not None and not spend["cost_complete"]:
+            logger.info(
+                "routine %s cost cap set but cost unmeasurable "
+                "(default model unpriced); firing anyway",
+                routine["routine_id"],
+            )
+        reason = "补做（上次到点错过了）" if decision == "catch_up_once" else ""
+        record = self.run_once(routine, trigger="schedule", now=moment, reason=reason)
+        record_routine_fire_heartbeat(
+            str(routine["routine_id"]), str(record.get("status") or ""), moment
+        )
+        return record
+
+    def _advance_next_run(self, routine: Dict[str, Any], moment: float) -> None:
+        """把下一次到点推到未来。停机久了不补跑：直接跳到下一次。"""
+        try:
+            cron = CronSchedule(str(routine["schedule"]))
+            tz = resolve_timezone(str(routine["timezone"] or "Asia/Shanghai"))
+            nxt = cron.next_after(
+                datetime.fromtimestamp(moment, tz=timezone.utc), tz
+            ).timestamp()
+            self.store.update_routine(str(routine["routine_id"]), next_run_at=nxt)
+        except RoutineError:
+            logger.warning("routine next_run advance failed: %s", routine["routine_id"])
+
+    def _record_skipped(self, routine: Dict[str, Any], moment: float, why: str) -> Dict[str, Any]:
+        return self.store.record_run(
+            routine_id=str(routine["routine_id"]),
+            trigger="schedule",
+            reason=f"定时到点（已跳过：{why}）",
+            status="skipped",
+            result_text=f"到点但{why}，没执行，不补跑。",
+            started_at=moment,
+            ended_at=moment,
+        )
+
+    def run_once(self, routine: Dict[str, Any], *, trigger: str,
+                 now: Optional[float] = None, reason: str = "",
+                 first_run_approved: bool = False) -> Dict[str, Any]:
+        """执行一次例程（定时到点 / webhook / 手动），记运行记录并处理失败计数。
+
+        首跑必审（S3-2 示教）：带 first_run_pending 标记的例程，未获机主
+        首跑批准（first_run_approved=True）时不执行、只记一条待审记录，
+        不计失败、不清标记；获批执行成功后清标记，后续按常规口径。
+        """
+        moment = float(now if now is not None else time.time())
+        routine_id = str(routine["routine_id"])
+        # S3-4 GOV: 正式暂停/总急停在执行前必查（与 paused_all 同级口径）。
+        # 治理状态读不到时回退基线行为，可读到的暂停/急停一律拦停。
+        try:
+            from src.ai.governance_control import execution_blocked as _gov_blocked
+
+            _verdict = _gov_blocked()
+        except Exception:  # noqa: BLE001 - 治理检查异常不拖垮例程
+            _verdict = None
+        if _verdict is not None:
+            record = self.store.record_run(
+                routine_id=routine_id,
+                trigger=trigger,
+                reason=reason or f"治理拦停（{_verdict.get('blocked_by')}）",
+                status="skipped",
+                result_text=f"治理暂停/急停中（{_verdict.get('reason') or _verdict.get('blocked_by')}），没执行，不自动恢复。",
+                started_at=moment,
+                ended_at=moment,
+            )
+            return record
+        if routine.get("first_run_pending") and not first_run_approved:
+            record = self.store.record_run(
+                routine_id=routine_id,
+                trigger=trigger,
+                reason=reason or "首跑必审：等机主批准",
+                status="awaiting_first_run_approval",
+                result_text="这是示教例程的第一次运行，按「首跑必审」先等机主批准，没执行。",
+                started_at=moment,
+                ended_at=moment,
+            )
+            _audit(
+                "routine.first_run_pending",
+                principal_id="system",
+                outcome="deny",
+                details={"routine_id": routine_id, "trigger": trigger},
+                correlation_id=str(record["run_id"]),
+            )
+            return record
+        started = time.time()
+        default_reason = {
+            "schedule": f"定时到点（{routine.get('schedule', '')}）",
+            "webhook": "webhook 调用",
+            "manual": "手动运行",
+            "email": "新邮件命中触发条件",
+            "calendar": "日历事件满足触发条件",
+        }.get(trigger, trigger)
+        run_reason = reason or default_reason
+        try:
+            # 在途登记：例程执行段不可取消，急停期间触发时显示
+            # 「停止请求中」直到本段结束（新例程已被上方闸拦下）。
+            from src.ai.governance_control import track_inflight as _track_inflight
+
+            with _track_inflight("routines", routine_id, cancellable=False):
+                outcome = self._execute(routine)
+            result_text, plan_id, artifacts = outcome[0], outcome[1], outcome[2]
+            tokens_used = int(outcome[3]) if len(outcome) > 3 else 0
+            record = self.store.record_run(
+                routine_id=routine_id,
+                trigger=trigger,
+                reason=run_reason,
+                status="success",
+                result_text=result_text,
+                artifacts=artifacts,
+                tokens_used=tokens_used,
+                plan_id=plan_id,
+                started_at=started,
+                ended_at=time.time(),
+            )
+            success_updates: Dict[str, Any] = {
+                "consecutive_failures": 0, "last_run_at": time.time(),
+            }
+            if routine.get("first_run_pending") and first_run_approved:
+                success_updates["first_run_pending"] = 0
+            self.store.update_routine(routine_id, **success_updates)
+            _e6 = e6_of(routine)
+            if _e6.get("notify") and not _e6.get("quiet"):
+                notify_chat("例程「" + str(routine.get("name") or routine_id) + "」已跑完。")
+            _chain = str(_e6.get("chain_to") or "")
+            if _chain and _chain != routine_id and not reason.startswith("chain:"):
+                _target = self.store.get_routine(_chain)
+                if _target is not None and _target.get("enabled"):
+                    self.run_once(_target, trigger="chain", now=time.time(), reason="chain:" + routine_id)
+            _audit(
+                "routine.run",
+                principal_id="system",
+                outcome="success",
+                details={"routine_id": routine_id, "trigger": trigger},
+                correlation_id=str(record["run_id"]),
+            )
+            return record
+        except Exception as exc:  # noqa: BLE001 - 失败也要记记录、记数、报信
+            ended = time.time()
+            error_text = str(exc) or type(exc).__name__
+            record = self.store.record_run(
+                routine_id=routine_id,
+                trigger=trigger,
+                reason=run_reason,
+                status="failed",
+                error=error_text,
+                started_at=started,
+                ended_at=ended,
+            )
+            failures = int(routine.get("consecutive_failures") or 0) + 1
+            updates: Dict[str, Any] = {
+                "consecutive_failures": failures,
+                "last_run_at": ended,
+            }
+            auto_paused = False
+            if failures >= AUTO_PAUSE_AFTER_FAILURES:
+                updates["enabled"] = 0
+                updates["auto_paused"] = 1
+                auto_paused = True
+            self.store.update_routine(routine_id, **updates)
+            name = routine.get("name") or routine_id
+            if auto_paused:
+                notify_chat(
+                    f"例程「{name}」连着失败 {AUTO_PAUSE_AFTER_FAILURES} 次，我先帮你停了，"
+                    "你看一下再开。失败原因写在例程页的运行记录里。"
+                )
+            elif e6_of(routine).get("quiet"):
+                pass  # E6 506 quiet: suppress failure chat notice
+            else:
+                notify_chat(
+                    f"例程「{name}」没跑成，原因是：{error_text}。"
+                    f"这是连续第 {failures} 次失败，连续失败 {AUTO_PAUSE_AFTER_FAILURES} 次我会先帮你停了。"
+                )
+            _audit(
+                "routine.run",
+                principal_id="system",
+                outcome="deny",
+                details={
+                    "routine_id": routine_id,
+                    "trigger": trigger,
+                    "error": error_text,
+                    "consecutive_failures": failures,
+                    "auto_paused": auto_paused,
+                },
+                correlation_id=str(record["run_id"]),
+            )
+            return record
+
+    def _execute(self, routine: Dict[str, Any]) -> tuple:
+        """执行动作。返回 (result_text, plan_id, artifacts)。"""
+        kind = str(routine.get("action_kind") or "")
+        if kind == "morning_briefing":
+            # 大升级 U4 晨间简报：跨源汇总（昨日结果/今日例程/提醒/日程/
+            # 待审批），生成逻辑在 briefing.py（懒导入避免循环）。
+            from src.tasks.briefing import build_morning_briefing
+
+            text = build_morning_briefing(str(routine.get("owner_account_id") or ""))
+            if not notify_chat(text):
+                raise RoutineError(500, "chat_notify_failed", "消息没能写进聊天（聊天记录不可用）")
+            try:
+                from src.gateway.a2b import emit_digest_event
+
+                emit_digest_event("briefing", text)
+            except Exception:  # noqa: BLE001 - 推送失败不影响简报已发
+                pass
+            try:
+                # V2(c)：简报推送只发通用文案（不带正文），默认关。
+                from src.tasks import webpush
+
+                webpush.send_push(
+                    webpush.BRIEFING_PUSH,
+                    account=str(routine.get("owner_account_id") or ""),
+                )
+            except Exception:  # noqa: BLE001 - 推送失败不影响简报已发
+                pass
+            return f"已发到聊天：{text}", "", []
+        if kind == ACTION_DAILY_DIGEST:
+            # 每天早上 8 点推今天待办：执行时现算汇总，只报结果，不推过程。
+            text = build_daily_digest_text(self.store, str(routine.get("owner_account_id") or ""))
+            if not notify_chat(text):
+                raise RoutineError(500, "chat_notify_failed", "消息没能写进聊天（聊天记录不可用）")
+            try:
+                from src.gateway.a2b import emit_digest_event
+
+                emit_digest_event("morning", text)
+            except Exception:  # noqa: BLE001 - 推送失败不影响汇总已发
+                pass
+            return f"已发到聊天：{text}", "", []
+        if kind == ACTION_EVENING_DIGEST:
+            # 每天晚上 9 点推今日小结：数字只从真实台账出，没办的就是 0。
+            text = build_evening_digest_text(self.store, str(routine.get("owner_account_id") or ""))
+            if not notify_chat(text):
+                raise RoutineError(500, "chat_notify_failed", "消息没能写进聊天（聊天记录不可用）")
+            try:
+                from src.gateway.a2b import emit_digest_event
+
+                emit_digest_event("evening", text)
+            except Exception:  # noqa: BLE001 - 推送失败不影响汇总已发
+                pass
+            return f"已发到聊天：{text}", "", []
+        if kind == ACTION_REST_REMINDER:
+            # 到点提醒休息：轻声提醒一句，不推过程、不重复催。
+            name = str(routine.get("name") or "")
+            if "熬夜" in name:
+                text = "很晚了，该休息了——剩下的事明天再干，我帮你记着，不会丢。"
+                reminder_kind = "late_night"
+            else:
+                text = "到饭点了，先吃口饭、歇一会儿再干，身体要紧。"
+                reminder_kind = "lunch"
+            if not notify_chat(text):
+                raise RoutineError(500, "chat_notify_failed", "消息没能写进聊天（聊天记录不可用）")
+            try:
+                from src.gateway.a2b import emit_reminder_event
+
+                emit_reminder_event(reminder_kind, text)
+            except Exception:  # noqa: BLE001 - 推送失败不影响提醒已发
+                pass
+            return f"已发到聊天：{text}", "", []
+        if kind == ACTION_CHAT_MESSAGE:
+            text = str(routine.get("action_text") or "").strip()
+            if not text:
+                raise RoutineError(422, "empty_action", "例程的消息内容是空的")
+            if not notify_chat(text):
+                raise RoutineError(500, "chat_notify_failed", "消息没能写进聊天（聊天记录不可用）")
+            return f"已发到聊天：{text}", "", []
+        if kind == ACTION_CREATE_PLAN:
+            from src.workflow.store import get_workflow_store
+
+            steps = validate_plan_steps(routine.get("plan_steps") or [])
+            # mascot-live 写入方：例程 agent_bot 是派活方指定员工，
+            # 能确证成员工 ID 才写入步骤 bot_id（存量例程到点亦覆盖；
+            # 不能确证保持空，blocked 不发、不猜）。
+            stamp_plan_steps_bot_id(steps, resolve_agent_bot_id(
+                routine.get("agent_bot"),
+                routine.get("owner_account_id")))
+            plan = get_workflow_store().create_plan(
+                title=str(routine.get("plan_title") or routine.get("name") or ""),
+                goal=str(routine.get("plan_goal") or ""),
+                created_by="routine:" + str(routine["routine_id"]),
+                owner_account_id=str(routine.get("owner_account_id") or ""),
+                steps=steps,
+            )
+            return (
+                f"已建草稿计划「{plan['title']}」，等你批了再执行。",
+                str(plan["plan_id"]),
+                [f"plan:{plan['plan_id']}"],
+            )
+        if kind == ACTION_WEB_RESEARCH:
+            # 定时联网查询（C-额外）：查询词复用 action_text，不另加字段。
+            # 开关没开 / 查不到时都老实说，不编结果；结果只推送真实来源。
+            from src.ai import web_research
+
+            query = str(routine.get("action_text") or "").strip()
+            if not query:
+                raise RoutineError(422, "empty_action", "定时查询的例程要先写查询词")
+            if not web_research.enabled():
+                raise RoutineError(
+                    422,
+                    "research_disabled",
+                    "联网检索没开：先在设置里打开「联网检索」，再开这条例程",
+                )
+            report = web_research.search(query, limit=6)
+            if not report.ok or not report.sources:
+                reason = (report.error or "检索没有返回任何来源").strip()
+                text = f"定时查「{query}」：没查到结果（{reason}）。没编内容，等下次再查。"
+                if not notify_chat(text):
+                    raise RoutineError(500, "chat_notify_failed", "消息没能写进聊天（聊天记录不可用）")
+                return text, "", []
+            lines = [f"定时查「{query}」的结果（{len(report.sources)} 条，都有出处）："]
+            artifacts: List[str] = []
+            for item in report.sources[:6]:
+                title = (item.title or item.url).strip()
+                lines.append(f"· {title}（{item.site}）：{item.url}")
+                artifacts.append(item.url)
+            text = "\n".join(lines)
+            if not notify_chat(text):
+                raise RoutineError(500, "chat_notify_failed", "消息没能写进聊天（聊天记录不可用）")
+            return text, "", artifacts
+        if kind == ACTION_AGENT_GOAL:
+            # S3-2：按目标描述 + 指定 Bot 生成目标并派活执行，走既有
+            # GoalTaskGraph/TeamOrchestrator 与 DispatchQueue（实现在
+            # src/tasks/agent_goal.py，本处不另造编排）。部分完成/失败
+            # 如实记为失败运行（连带连续失败计数与自动暂停纪律）。
+            from src.tasks.agent_goal import AgentGoalError, execute_agent_goal
+
+            goal_text = str(routine.get("action_text") or "").strip()
+            if not goal_text:
+                raise RoutineError(422, "empty_action", "agent_goal 例程要先写目标描述")
+            try:
+                out = execute_agent_goal(
+                    goal_text,
+                    bot_id=str(routine.get("agent_bot") or ""),
+                    owner_account_id=str(routine.get("owner_account_id") or ""),
+                    runner=self.agent_goal_runner,
+                )
+            except AgentGoalError as exc:
+                raise RoutineError(exc.status_code, exc.code, exc.message) from exc
+            if out.get("status") != "completed":
+                raise RoutineError(
+                    500, "agent_goal_incomplete",
+                    str(out.get("result_text") or "目标没有完成"),
+                )
+            return (
+                str(out.get("result_text") or ""),
+                "",
+                list(out.get("artifacts") or []),
+                int(out.get("tokens_used") or 0),
+            )
+        raise RoutineError(422, "bad_action", f"不认识的例程动作：{kind!r}")
+
+
+def next_routine_fire(routine: Dict[str, Any], *, after: Optional[float] = None) -> Optional[float]:
+    """下一次到点（UTC 秒）；表达式/时区非法时返回 None（不抛错）。"""
+    try:
+        cron = CronSchedule(str(routine.get("schedule") or ""))
+        tz = resolve_timezone(str(routine.get("timezone") or "Asia/Shanghai"))
+        moment = datetime.fromtimestamp(
+            after if after is not None else time.time(), tz=timezone.utc
+        )
+        return cron.next_after(moment, tz).timestamp()
+    except RoutineError:
+        return None
+
+
+def fire_scheduled_routine(store: "RoutineStore", routine_id: str, occurrence: float,
+                           *, now: Optional[float] = None,
+                           runner: Optional["RoutineRunner"] = None) -> Dict[str, Any]:
+    """LocalScheduler 作业 ``jarvis.routine.fire`` 的执行体（能力阶段）。
+
+    一条作业只对一个到点负责：先核对例程当前的 ``next_run_at`` 是否
+    仍等于作业携带的到点——改时间/改名后旧作业即过期（``stale``），
+    不执行；再用 ``claim_trigger_fire`` 认领本次到点，同一 (例程, 到点)
+    只触发一次，崩溃重试不重发（重试时若下次到点还没推进，由本次
+    补推进，不重跑动作）；最后走 ``RoutineRunner._fire_one``（窗口/
+    手动/错过口径与轮询扫同一份），并推进下次到点。
+
+    动作本身的异常由 ``run_once`` 内部记失败运行；这里只在存储层
+    出错时抛错，交给 LocalScheduler 重试/死信。
+    """
+    moment = float(now if now is not None else time.time())
+    occurrence = float(occurrence)
+    routine = store.get_routine(routine_id)
+    if routine is None:
+        return {"status": "gone", "routine_id": routine_id}
+    if routine.get("trigger_type") != TRIGGER_SCHEDULE:
+        return {"status": "not_schedule", "routine_id": routine_id}
+    expected = routine.get("next_run_at")
+    if expected is None or abs(float(expected) - occurrence) > 1.0:
+        return {
+            "status": "stale",
+            "routine_id": routine_id,
+            "occurrence": occurrence,
+            "next_run_at": expected,
+        }
+    runner = runner or RoutineRunner(store)
+    if not store.claim_trigger_fire(routine_id, f"schedule:{occurrence:.0f}"):
+        current = store.get_routine(routine_id)
+        if (
+            current is not None
+            and current.get("next_run_at") is not None
+            and abs(float(current["next_run_at"]) - occurrence) <= 1.0
+        ):
+            runner._advance_next_run(current, moment)
+            return {"status": "already_fired", "routine_id": routine_id, "advanced": True}
+        return {"status": "already_fired", "routine_id": routine_id, "advanced": False}
+    record = runner._fire_one(routine, moment)
+    # 停用也推进：否则下次到点仍是这次，作业链会原地空转。下次到点
+    # 必须晚于本次到点——用 occurrence 作下限，防调度器时钟与墙钟有
+    # 偏差时 next_after(now) 算回本次到点、续排撞上正在跑的作业行
+    #（作业键含到点时间戳，撞键会被幂等去重吃掉、断链）。
+    runner._advance_next_run(routine, max(moment, occurrence))
+    return {
+        "status": str(record.get("status")) if record else "skipped_disabled",
+        "routine_id": routine_id,
+        "occurrence": occurrence,
+        "run": record,
+    }
+
+
+#: LocalScheduler 作业名（注册见 ``src/tasks/local_handlers.py``）。
+ROUTINE_FIRE_JOB = "jarvis.routine.fire"
+ROUTINE_FIRE_KEY_PREFIX = "jarvis.routine.fire"
+
+
+def routine_fire_job_key(routine_id: str, occurrence: float) -> str:
+    """触发作业的幂等键：同一 (例程, 到点) 只有一个活动作业。"""
+    return f"{ROUTINE_FIRE_KEY_PREFIX}:{routine_id}:{float(occurrence):.0f}"
+
+
+def enqueue_routine_fire(scheduler: Any, routine: Dict[str, Any], *,
+                         run_at: Optional[float] = None) -> Optional[int]:
+    """为一条定时例程排下一次触发作业，返回 job id；排不上返回 None。
+
+    ``scheduler`` 只需有 ``enqueue`` 方法（LocalScheduler 或测试替身，
+    不在此导入 local_scheduler，避免循环依赖）。``run_at`` 不传时按
+    例程当前的 ``next_run_at`` 排（建例程/改时间后的首次排队）。
+    """
+    if routine.get("trigger_type") != TRIGGER_SCHEDULE:
+        return None
+    target = run_at if run_at is not None else routine.get("next_run_at")
+    if target is None:
+        target = next_routine_fire(routine)
+    if target is None:
+        return None
+    try:
+        return int(scheduler.enqueue(
+            ROUTINE_FIRE_JOB,
+            run_at=datetime.fromtimestamp(float(target), tz=timezone.utc),
+            job_key=routine_fire_job_key(str(routine["routine_id"]), float(target)),
+            payload={
+                "routine_id": str(routine["routine_id"]),
+                "occurrence": float(target),
+            },
+        ))
+    except Exception:  # noqa: BLE001 - 排不上不阻断建例程，启动播种会补排
+        logger.warning(
+            "routine fire job enqueue failed: %s", routine.get("routine_id"),
+            exc_info=True,
+        )
+        return None
+
+
+def generate_webhook_secret() -> str:
+    return secrets.token_urlsafe(32)
+
+
+# ── S3-2 邮件 / 日历触发轮询 ─────────────────────────────────
+# 由本地排程器周期调用（src/tasks/local_handlers.py 的
+# jarvis.routines.triggers 作业），不新造调度器。两个轮询都先认领
+# 去重记账（claim_trigger_fire）再执行，同一封邮件/同一个事件只
+# 触发一次，重启不重复。
+
+def email_trigger_status() -> Dict[str, Any]:
+    """邮件触发器的接通状态：直接转述 email_rules 的真实状态面，
+    未接通/开关没开都如实说，绝不假装在监听。"""
+    from src.ai.email_rules import mailbox_status
+
+    status = mailbox_status()
+    return {
+        "trigger": TRIGGER_EMAIL,
+        "listening": bool(status.get("connected")) and bool(status.get("rules_enabled")),
+        "connected": bool(status.get("connected")),
+        "rules_enabled": bool(status.get("rules_enabled")),
+        "note": status.get("note", ""),
+    }
+
+
+def poll_email_triggers(
+    store: Optional[RoutineStore] = None,
+    runner: Optional["RoutineRunner"] = None,
+    *,
+    messages: Optional[Sequence[Dict[str, Any]]] = None,
+    max_results: int = 10,
+) -> Dict[str, Any]:
+    """轮询一次邮件触发器：命中条件的例程各触发一次。
+
+    两道既有开关缺一不动（与 poll_gmail_once 同口径）：
+    ``JARVIS_EMAIL_RULES_ENABLED`` 没开 -> reason="disabled"；
+    Google 没接通 -> reason="not_configured"。消息来源默认走
+    GmailClient（与 email_rules 轮询同一条链）；测试可注入
+    ``messages``（GmailClient.list_recent_unread 的返回形状）。
+    注意：本轮询与 email_rules 的草稿计划轮询各有各的去重账
+    （那边 seen 文件、这边 routine_trigger_fires 表），互不冒充。
+    """
+    from src.ai.email_rules import (
+        EmailMessage,
+        EmailRule,
+        email_rules_enabled,
+        match_rule,
+    )
+
+    store = store or get_routine_store()
+    runner = runner or RoutineRunner(store)
+    if not email_rules_enabled():
+        return {"ran": False, "reason": "disabled",
+                "note": "自动处理开关没开（JARVIS_EMAIL_RULES_ENABLED），邮件触发器本轮跳过。",
+                "status": email_trigger_status()}
+    if messages is None:
+        from src.integrations.google_workspace import GmailClient, is_google_configured
+
+        if not is_google_configured():
+            return {"ran": False, "reason": "not_configured",
+                    "note": "Google 账号还没接通（没有 OAuth token），邮件触发器没在监听。",
+                    "status": email_trigger_status()}
+        messages = GmailClient().list_recent_unread(max_results=max_results)
+    routines = [
+        r for r in store.list_routines(limit=500)
+        if r.get("trigger_type") == TRIGGER_EMAIL and r.get("enabled")
+        and not r.get("auto_paused")
+    ]
+    fired: List[Dict[str, Any]] = []
+    paused_all = store.get_paused_all()
+    for raw in messages:
+        message_id = str(raw.get("id") or raw.get("message_id") or "")
+        if not message_id:
+            continue
+        email = EmailMessage(
+            message_id=message_id,
+            sender=str(raw.get("from") or raw.get("sender") or ""),
+            subject=str(raw.get("subject") or ""),
+            snippet=str(raw.get("snippet") or ""),
+            body=str(raw.get("body") or ""),
+            received_at=str(raw.get("date") or raw.get("received_at") or ""),
+        )
+        for routine in routines:
+            cfg = routine.get("trigger_config") or {}
+            rule = EmailRule(
+                id=str(routine.get("routine_id")),
+                sender_contains=str(cfg.get("sender_contains") or ""),
+                subject_contains=str(cfg.get("subject_contains") or ""),
+                body_contains=str(cfg.get("body_contains") or ""),
+            )
+            if not match_rule(email, rule):
+                continue
+            source_key = f"email:{message_id}"
+            if paused_all:
+                continue
+            if not store.claim_trigger_fire(str(routine["routine_id"]), source_key):
+                continue
+            record = runner.run_once(
+                routine, trigger="email",
+                reason=f"新邮件命中（发件人 {email.sender}，主题「{email.subject}」）",
+            )
+            fired.append({"routine_id": routine["routine_id"],
+                          "source_key": source_key, "run": record})
+    return {"ran": True, "fetched": len(messages), "fired": fired,
+            "note": f"本轮检查 {len(messages)} 封未读，触发 {len(fired)} 次。"}
+
+
+def poll_calendar_triggers(
+    store: Optional[RoutineStore] = None,
+    runner: Optional["RoutineRunner"] = None,
+    *,
+    calendar_store: Any = None,
+    now: Optional[datetime] = None,
+) -> Dict[str, Any]:
+    """轮询一次日历触发器：满足条件的事件各触发一次。
+
+    before_start：事件开始前 N 分钟内（用 CalendarStore.due_events
+    取 [now, now+N] 窗口）触发，来源键含事件 id 与开始时刻，改期后
+    的新开始时刻算新的一次。on_create：轮询首次见到某个未来事件
+    即触发（去重表保证只此一次；已开始/已过去的事件不补触发）。
+    """
+    store = store or get_routine_store()
+    runner = runner or RoutineRunner(store)
+    if calendar_store is None:
+        from src.calendar_ledger.calendar_store import CalendarStore
+
+        calendar_store = CalendarStore()
+    moment = now or datetime.now(timezone.utc)
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    routines = [
+        r for r in store.list_routines(limit=500)
+        if r.get("trigger_type") == TRIGGER_CALENDAR and r.get("enabled")
+        and not r.get("auto_paused")
+    ]
+    fired: List[Dict[str, Any]] = []
+    if store.get_paused_all():
+        return {"ran": True, "fired": fired, "note": "全局暂停中，日历触发本轮跳过。"}
+    for routine in routines:
+        cfg = routine.get("trigger_config") or {}
+        mode = str(cfg.get("mode") or "before_start")
+        if mode == "before_start":
+            minutes = int(cfg.get("minutes_before") or 0)
+            events = calendar_store.due_events(now=moment, within_minutes=minutes)
+            for event in events:
+                source_key = f"calendar:{event.id}:before:{event.start.isoformat()}"
+                if not store.claim_trigger_fire(str(routine["routine_id"]), source_key):
+                    continue
+                record = runner.run_once(
+                    routine, trigger="calendar",
+                    reason=f"日历事件「{event.title}」将在 {minutes} 分钟内开始（{event.start.isoformat()}）",
+                )
+                fired.append({"routine_id": routine["routine_id"],
+                              "source_key": source_key, "run": record})
+        else:  # on_create
+            for event in calendar_store.list(start=moment):
+                source_key = f"calendar:{event.id}:created"
+                if not store.claim_trigger_fire(str(routine["routine_id"]), source_key):
+                    continue
+                record = runner.run_once(
+                    routine, trigger="calendar",
+                    reason=f"日历新事件「{event.title}」（{event.start.isoformat()}）",
+                )
+                fired.append({"routine_id": routine["routine_id"],
+                              "source_key": source_key, "run": record})
+    return {"ran": True, "fired": fired,
+            "note": f"本轮日历触发 {len(fired)} 次。"}

@@ -1,0 +1,285 @@
+"""权限中心真实后端测试（D 线第 3 步，SPEC §3）。
+
+覆盖：八大类逐项、模式（inherit/all_open/readonly/custom/template）、
+一键全部开放确认/范围/撤销/暂停、审批独立维度含 auto_all、
+保留边界不可放宽、evaluate 双轴四组合、聊天审批卡全流程、
+RBAC 镜像、审计、API 端点。
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from src.permission_center.service import (
+    CATEGORIES,
+    PermissionCenterService,
+    ValidationError,
+    empty_grants,
+)
+from src.permission_center.store import PermissionCenterStore
+from src.workbench.agent_registry import WorkbenchAgentRegistry
+from src.workbench.store import WorkbenchStore
+
+
+def _agent_registry(tmp_path):
+    """W1: 权威注册表——临时 workbench 库里建真实 Bot 行。"""
+    db = str(tmp_path / "workbench.db")
+    registry = WorkbenchAgentRegistry(db)
+    store = WorkbenchStore(db)
+    for agent_id in ("agent-1", "agent-new", "a1"):
+        if not registry.exists(agent_id):
+            store.create_bot("alice", {"id": agent_id, "name": agent_id})
+    return registry
+
+
+@pytest.fixture()
+def svc(tmp_path):
+    store = PermissionCenterStore(str(tmp_path / "perm.db"))
+    return PermissionCenterService(
+        store=store, agent_exists=_agent_registry(tmp_path).exists)
+
+
+def test_default_inherit_denied(svc):
+    view = svc.get_agent_permission("agent-1")
+    assert view["mode"] == "inherit_global"
+    assert view["counts"]["granted"] == 0
+    r = svc.evaluate("agent-1", "filesystem", "read")
+    assert r["allowed"] is False
+    assert r["capability_state"] == "denied"
+
+
+def test_custom_grants_evaluate_allow(svc):
+    grants = empty_grants()
+    grants["filesystem"]["read"] = "granted"
+    svc.set_agent_permission("agent-1", "custom", grants=grants)
+    r = svc.evaluate("agent-1", "filesystem", "read")
+    assert r["allowed"] is True and r["capability_state"] == "granted"
+    r2 = svc.evaluate("agent-1", "filesystem", "delete")
+    assert r2["allowed"] is False
+
+
+def test_grant_all_requires_confirmation(svc):
+    preview = svc.grant_all("agent-1", confirm=False)
+    assert preview["requires_confirmation"] is True
+    assert preview["counts"]["available"] == sum(len(v) for v in CATEGORIES.values())
+    # 未确认不生效
+    assert svc.evaluate("agent-1", "filesystem", "read")["allowed"] is False
+    done = svc.grant_all("agent-1", confirm=True)
+    assert done["mode"] == "all_open"
+    assert done["counts"]["granted"] == done["counts"]["available"]
+    assert svc.evaluate("agent-1", "computer_terminal", "exec_command")["allowed"]
+
+
+def test_revoke_all_and_pause(svc):
+    svc.grant_all("agent-1", confirm=True)
+    svc.revoke_all("agent-1")
+    assert svc.evaluate("agent-1", "filesystem", "read")["allowed"] is False
+    svc.grant_all("agent-1", confirm=True)
+    svc.set_paused("agent-1", True)
+    r = svc.evaluate("agent-1", "filesystem", "read")
+    assert r["allowed"] is False and "暂停" in r["reason"]
+    svc.set_paused("agent-1", False)
+    assert svc.evaluate("agent-1", "filesystem", "read")["allowed"] is True
+
+
+def test_readonly_mode(svc):
+    svc.set_agent_permission("agent-1", "readonly")
+    assert svc.evaluate("agent-1", "filesystem", "read")["allowed"] is True
+    assert svc.evaluate("agent-1", "filesystem", "delete")["allowed"] is False
+    assert svc.evaluate("agent-1", "communication", "send_email")["allowed"] is False
+
+
+def test_template_with_overrides(svc):
+    grants = empty_grants()
+    grants["filesystem"]["read"] = "granted"
+    profile = svc.create_profile("研究员", grants=grants)
+    svc.set_agent_permission("agent-1", "template",
+                             profile_id=profile["profile_id"])
+    assert svc.evaluate("agent-1", "filesystem", "read")["allowed"] is True
+    override = empty_grants()
+    override["filesystem"]["read"] = "denied"
+    svc.set_agent_permission("agent-1", "template",
+                             profile_id=profile["profile_id"], grants=override)
+    assert svc.evaluate("agent-1", "filesystem", "read")["allowed"] is False
+
+
+def test_unconnected_category_not_counted(tmp_path):
+    store = PermissionCenterStore(str(tmp_path / "perm.db"))
+    svc = PermissionCenterService(
+        store=store, availability={"external_mcp": False},
+        agent_exists=_agent_registry(tmp_path).exists)
+    done = svc.grant_all("agent-1", confirm=True)
+    assert done["counts"]["available"] < done["counts"]["total"]
+    assert done["grants"]["external_mcp"]["call_tool"] == "unconnected"
+    r = svc.evaluate("agent-1", "external_mcp", "call_tool")
+    assert r["allowed"] is False and r["capability_state"] == "unconnected"
+
+
+def test_approval_auto_all_but_reserved_still_asks(svc):
+    svc.grant_all("agent-1", confirm=True)
+    svc.set_agent_approval("agent-1", mode="auto_all")
+    r = svc.evaluate("agent-1", "filesystem", "delete", operation_type="delete")
+    assert r["allowed"] is True and r["requires_approval"] is False
+    for op in ("payment", "purchase", "contract", "spending", "credential",
+               "api_key", "付款"):
+        r = svc.evaluate("agent-1", "data_management", "modify",
+                         operation_type=op)
+        assert r["requires_approval"] is True, op
+        assert r["reserved_boundary"] is True
+        assert r["approver"] == "hughes"
+
+
+def test_reserved_rule_auto_rejected(svc):
+    with pytest.raises(ValidationError):
+        svc.set_agent_approval("agent-1", mode="auto_all",
+                               rules={"payment": "auto"})
+    with pytest.raises(ValidationError):
+        svc.create_policy("坏策略", mode="auto_all", rules={"credential": "auto"})
+
+
+def test_approval_modes_ask_all_and_risky(svc):
+    svc.grant_all("agent-1", confirm=True)
+    svc.set_agent_approval("agent-1", mode="ask_all")
+    r = svc.evaluate("agent-1", "filesystem", "read")
+    assert r["allowed"] is True and r["requires_approval"] is True
+    svc.set_agent_approval("agent-1", mode="ask_risky")
+    assert svc.evaluate("agent-1", "filesystem", "read")["requires_approval"] is False
+    assert svc.evaluate("agent-1", "filesystem", "delete")["requires_approval"] is True
+
+
+def test_approval_rule_deny_blocks(svc):
+    svc.grant_all("agent-1", confirm=True)
+    svc.set_agent_approval("agent-1", mode="auto_all",
+                           rules={"deploy": "deny"})
+    r = svc.evaluate("agent-1", "development", "deploy", operation_type="deploy")
+    assert r["allowed"] is False
+
+
+def test_policy_entity_binding(svc):
+    policy = svc.create_policy("全部开放策略", mode="auto_all")
+    svc.set_agent_approval("agent-1", policy_id=policy["policy_id"])
+    view = svc.get_agent_approval("agent-1")
+    assert view["mode"] == "auto_all" and view["source"] == "policy"
+
+
+def test_approval_request_card_flow(svc):
+    svc.grant_all("agent-1", confirm=True)
+    svc.set_agent_approval("agent-1", mode="auto_all")
+    r = svc.evaluate("agent-1", "data_management", "modify",
+                     operation_type="payment", create_request=True,
+                     session_id="sess-1", title="支付供应商货款")
+    assert r["requires_approval"] is True
+    card = r["approval_request"]["card"]
+    assert card["type"] == "approval_request"
+    assert card["reserved_boundary"] is True
+    assert card["actions"] == ["approve", "reject"]
+    pending = svc.list_approval_requests(agent_id="agent-1", status="pending")
+    assert len(pending) == 1
+    decided = svc.decide_approval_request(card["request_id"], True, note="同意")
+    assert decided["status"] == "approved"
+    with pytest.raises(Exception):
+        svc.decide_approval_request(card["request_id"], True)
+
+
+def test_approval_decider_must_be_hughes(svc):
+    req = svc.create_approval_request("agent-1", "测试审批",
+                                      operation_type="payment")
+    with pytest.raises(ValidationError):
+        svc.decide_approval_request(req["request_id"], True,
+                                    decided_by="agent-1")
+
+
+def test_global_default_inherited(svc):
+    grants = empty_grants()
+    grants["browser_network"]["search"] = "granted"
+    svc.set_global_default(grants=grants, approval_mode="auto_all")
+    assert svc.evaluate("agent-new", "browser_network", "search")["allowed"] is True
+    assert svc.get_agent_approval("agent-new")["mode"] == "auto_all"
+
+
+def test_audit_recorded(svc):
+    svc.grant_all("agent-1", confirm=True)
+    svc.evaluate("agent-1", "filesystem", "read")
+    kinds = [e["kind"] for e in svc.list_audit(agent_id="agent-1")]
+    assert "permission_grant_all" in kinds
+    assert "evaluate" in kinds
+
+
+def test_rbac_mirror(tmp_path):
+    from src.security.rbac import (PermissionAction, RBACManager, ResourceType)
+    rbac = RBACManager(store_path=str(tmp_path / "rbac.json"))
+    store = PermissionCenterStore(str(tmp_path / "perm.db"))
+    svc = PermissionCenterService(
+        store=store, rbac_manager=rbac,
+        agent_exists=_agent_registry(tmp_path).exists)
+    svc.grant_all("agent-1", confirm=True)
+    assert rbac.user_has_permission(
+        "agent-1", ResourceType.TOOL, PermissionAction.EXECUTE,
+        target="filesystem:read")
+    svc.revoke_all("agent-1")
+    assert not rbac.user_has_permission(
+        "agent-1", ResourceType.TOOL, PermissionAction.EXECUTE,
+        target="filesystem:read")
+
+
+def test_persistence_across_restart(tmp_path):
+    db = str(tmp_path / "perm.db")
+    exists = _agent_registry(tmp_path).exists
+    svc = PermissionCenterService(
+        store=PermissionCenterStore(db), agent_exists=exists)
+    svc.grant_all("agent-1", confirm=True)
+    svc.set_agent_approval("agent-1", mode="auto_all")
+    svc2 = PermissionCenterService(
+        store=PermissionCenterStore(db), agent_exists=exists)
+    assert svc2.evaluate("agent-1", "filesystem", "read")["allowed"] is True
+    assert svc2.get_agent_approval("agent-1")["mode"] == "auto_all"
+
+
+def test_api_endpoints(tmp_path, monkeypatch):
+    monkeypatch.setenv("JARVIS_PERMISSION_CENTER_DB", str(tmp_path / "api.db"))
+    _agent_registry(tmp_path)
+    monkeypatch.setenv("JARVIS_WORKBENCH_DB", str(tmp_path / "workbench.db"))
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from src.gateway import permission_center_api as api
+    api._service = None
+    app = FastAPI()
+    app.include_router(api.router)
+    # fullaudit-F3: 端点带账号门控，裸路由测试注入根账号上下文。
+    from src.gateway.account_context import (AccountContext,
+                                             _standalone_node,
+                                             require_account_principal)
+    app.dependency_overrides[require_account_principal] = lambda: AccountContext(
+        principal="alice", node=_standalone_node("alice"),
+        subtree=("alice",), standalone=True)
+    client = TestClient(app)
+
+    r = client.post("/api/v2/agents/a1/permission-profile/grant-all",
+                    json={"confirm": False})
+    assert r.status_code == 200 and r.json()["requires_confirmation"] is True
+    r = client.post("/api/v2/agents/a1/permission-profile/grant-all",
+                    json={"confirm": True})
+    assert r.status_code == 200 and r.json()["mode"] == "all_open"
+    r = client.put("/api/v2/agents/a1/approval-policy",
+                   json={"mode": "auto_all"})
+    assert r.status_code == 200
+    r = client.post("/api/v2/permissions/evaluate", json={
+        "agent_id": "a1", "category": "data_management", "action": "modify",
+        "operation_type": "payment", "create_request": True,
+        "session_id": "s1", "title": "付款审批"})
+    body = r.json()
+    assert body["requires_approval"] is True
+    assert body["reserved_boundary"] is True
+    req_id = body["approval_request"]["request_id"]
+    r = client.get("/api/v2/approval-requests",
+                   params={"agent_id": "a1", "status": "pending"})
+    assert len(r.json()) == 1
+    r = client.post(f"/api/v2/approval-requests/{req_id}/approve",
+                    json={"note": "批"})
+    assert r.json()["status"] == "approved"
+    r = client.post("/api/v2/agents/a1/permission-profile/revoke-all")
+    assert r.json()["counts"]["granted"] == 0
+    r = client.get("/api/v2/permissions/audit", params={"agent_id": "a1"})
+    assert len(r.json()) >= 3
+    api._service = None

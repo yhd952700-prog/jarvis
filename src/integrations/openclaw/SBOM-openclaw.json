@@ -1,0 +1,60 @@
+{
+  "modules": [
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "JARVIS_OPENCLAW_CHANNEL_ENABLED (default off)",
+      "jarvis_path": "src/integrations/openclaw/channel_envelope.py",
+      "license": "MIT",
+      "modifications": "Design/contract port only: unified channel envelope, routing-key to session mapping, idempotent dedupe, delivery receipts; no real channel, network, or Runtime wiring.",
+      "upstream_paths": [
+        "multi-channel inbound/outbound abstraction and session routing, as registered in F-line preparation docs"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": null,
+      "wiring_status": "unwired"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "JARVIS_OPENCLAW_BALANCED_JSON_ENABLED (default off)",
+      "jarvis_path": "src/integrations/openclaw/balanced_json.py",
+      "license": "MIT",
+      "license_file": "src/integrations/openclaw/LICENSE.txt (verbatim upstream LICENSE)",
+      "modifications": "Code-level rewrite TypeScript->Python; dataclass result and opener validation; flag gate default off; wired (feature/f-wire) into planner LLM-output parser.",
+      "port_type": "rewrite (algorithm/index contract item-by-item; no TS text copied verbatim)",
+      "upstream_paths": [
+        "packages/normalization-core/src/balanced-json.ts"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/planner/parser.py"
+      ],
+      "wiring_status": "wired: planner LLM-output parser (flag default off, fail-open to regex path)"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "JARVIS_OPENCLAW_UTF16_SLICE_ENABLED (default off)",
+      "jarvis_path": "src/integrations/openclaw/utf16_slice.py",
+      "license": "MIT",
+      "license_file": "src/integrations/openclaw/LICENSE.txt (verbatim upstream LICENSE)",
+      "modifications": "Code-level rewrite TypeScript->Python on UTF-16 code units (utf-16-le/surrogatepass) to keep JS index contract; flag gate added; not wired into Runtime.",
+      "port_type": "rewrite (semantics item-by-item; no TS text copied verbatim)",
+      "upstream_paths": [
+        "packages/normalization-core/src/utf16-slice.ts"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": null,
+      "wiring_status": "unwired"
+    }
+  ],
+  "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",
+  "sbom_entry": "jarvis-f-openclaw-first-module",
+  "upstream": {
+    "commit": "66c4daa",
+    "copyright": "Copyright (c) 2026 OpenClaw Foundation",
+    "license": "MIT",
+    "notice": "THIRD_PARTY_NOTICES.md present at repository root; no incorporated code included here",
+    "project": "OpenClaw",
+    "repository": "openclaw/openclaw",
+    "trademark": "name used for source attribution only"
+  }
+}

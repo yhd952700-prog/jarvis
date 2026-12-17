@@ -1,0 +1,317 @@
+name: CI/CD Pipeline
+
+# CD / release is a DELIBERATE, human-triggered path — never an automatic
+# per-push path. The old `push: [main, develop]` / `pull_request: [main]`
+# triggers could never fire for our work: the repo default branch is
+# wip/liuhao-x-evolve, work lands on p36, and `main` is a frozen legacy archive
+# (last commit 2026-09-03). Consequence: this entire workflow executed ZERO
+# times — `gh run list --workflow=ci-cd.yml` => [] — so the release gates it
+# declares guarded nothing. Restricting to a manual dispatch + version tags
+# keeps the writer-class jobs (docker login / build-push / deploy) under
+# explicit human control and out of unscoped pushes.
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          # requirements.txt 是 `uv pip compile pyproject.toml` 的**默认依赖**产物，
+          # **不含** `[tests]` extra（fakeredis / lupa）。只装它，
+          # tests/distribution/ 下的协调 / 围栏用例会静默 skip ——
+          # 而"跳过的绿"比红更危险。所以这里显式追加 tests extra。
+          # （与 ci.yml 的 `pip install -e .[tests,migrations]` 保持同一安装面，
+          #   避免两个 workflow 对"测试环境是什么"各说一套。）
+          # [migrations] 必须装：本 job 跑全量 tests/，含
+          # test_migrations_runtime_baseline.py / test_startup_migration.py
+          # 真跑 alembic 的用例；requirements.txt 是默认依赖产物、不含
+          # alembic，只装 [tests] 时这些用例只会诚实 skip 而非真跑
+          # （q 批实测：装 extra 后 21 passed 0 skipped）。
+          pip install -r requirements.txt
+          pip install -e .[tests,migrations]
+          pip install pytest-cov
+      - name: Run unit tests
+        run: python -m pytest tests/ -v --tb=short -m "not integration and not e2e"
+      - name: Run integration tests
+        run: python -m pytest tests/integration/ -v --tb=long -m integration
+      - name: Check coverage
+        run: python -m pytest tests/ --cov=src --cov-report=xml --cov-fail-under=80
+      - name: Upload coverage
+        uses: codecov/codecov-action@v4
+
+  security:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      # 这个 job 以前**根本没有装项目**（唯一的 pip 调用是装 bandit），
+      # 却直接 `pytest tests/ -m security`。pytest 收集阶段就会 import src/，
+      # 在没有 fastapi/pydantic/cryptography 的裸解释器上直接收集失败 ——
+      # 实测：屏蔽这些第三方包后 `pytest tests/ -m security --collect-only`
+      # 以 ImportError 退出（exit 1）。也就是说该 job 从来不可能变绿。
+      # 由 scripts/verify_dependency_declaration_surface.py 检查 B 守住。
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e .[tests]
+      - name: Run security tests
+        run: python -m pytest tests/ -v --tb=short -m security
+      - name: Run bandit
+        run: |
+          python -m pip install --quiet bandit
+          python -m bandit -r src/ -f sarif -o bandit-results.sarif || true
+      - name: Upload security report
+        if: hashFiles('bandit-results.sarif') != ''
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: bandit-results.sarif
+          category: bandit
+
+  build:
+    needs: [test, security]
+    runs-on: ubuntu-latest
+    # CRITICAL-5: run even if 'test'/'security' failed, so downstream deploy gates
+    # FAIL loudly instead of being silently SKIPPED. NOTE: the CRITICAL-5 watchdog
+    # (scripts/verify_critical5_watchdog.py) requires a literal `always()` here;
+    # `!cancelled()` is NOT accepted by it (it would read as "would SKIP silently
+    # on red upstream"). Do not substitute another status function.
+    # The old `if:` ALSO pinned `github.event_name == 'push'` and
+    # `github.ref == 'refs/heads/main'`, which made this job UNREACHABLE for our
+    # work (default branch != main, work lands on p36). Those pins are dropped
+    # now — that is why the release gates below were declared but never executed.
+    if: always()
+    env:
+      # C1 HOLD — DEFAULT ARMED, and deliberately NOT hardcoded to "1".
+      # scripts/check_hold_gate.py reads JARVIS_HOLD: UNSET => exit 0 (HOLD
+      # inactive), so a release could proceed with no freeze actually in force
+      # (that was the real state: the variable was never set anywhere in
+      # .github/). The repo variable wins when present; otherwise default to "1"
+      # so the freeze is ON (fail-safe, matching the standing `# HOLD`).
+      # Why not a bare "1": lifting the freeze must be a PLATFORM action (set the
+      # repo variable JARVIS_HOLD=0 in GitHub, which is audit-logged), not a code
+      # change + deploy. Hardcoding "1" would make lifting the freeze heavier
+      # than imposing it and would invite "edit the workflow" as a bypass.
+      # Do NOT simplify this to a constant.
+      JARVIS_HOLD: ${{ vars.JARVIS_HOLD || '1' }}
+    steps:
+      - uses: actions/checkout@v4
+      # CRITICAL-5 watchdog: fail loudly if a required upstream did not succeed.
+      - name: CRITICAL-5 gate watchdog (test)
+        uses: ./.github/actions/ci-gate-watchdog
+        with:
+          upstream-name: test
+          upstream-result: ${{ needs.test.result }}
+      - name: CRITICAL-5 gate watchdog (security)
+        uses: ./.github/actions/ci-gate-watchdog
+        with:
+          upstream-name: security
+          upstream-result: ${{ needs.security.result }}
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+      - name: Log in to Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Extract metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          tags: |
+            type=ref,event=branch
+            type=ref,event=pr
+            type=sha
+            type=raw,value=latest,enable={{is_default_branch}}
+      - name: Install dependencies (for release gates)
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Release gate — HOLD control (C1)
+        # C1: JARVIS_HOLD must hard-abort any release. A truthy value exits
+        # non-zero (2) and fails THIS job before the push step below runs, so
+        # no image is ever pushed / promoted while HOLD is active.
+        run: python scripts/check_hold_gate.py
+      - name: Release gate — GO readiness (UU-01)
+        # UU-01: separates "P0-8 matrix green" from "GO-ready". Fails (no push)
+        # when HC-01 is not COMPLIANT or the deployment does not arm CRITICAL.
+        # ORDERING NOTE: the HOLD control above exits 2 while the freeze is armed,
+        # failing the job BEFORE this step. With JARVIS_HOLD defaulting to armed,
+        # this GO gate therefore only actually EXECUTES once the freeze is lifted
+        # (JARVIS_HOLD=0). That is intended — a frozen system should not even
+        # reach the GO decision — but it means "GO ran" implies "HOLD was off".
+        run: python scripts/verify_go_readiness.py
+      - name: Build and push
+        # ITEM-4 (SAFE form). Do NOT use a bare `if: ${{ !cancelled() }}` here:
+        # that DROPS the implicit `success()` gate, so the image would still be
+        # pushed even after the HOLD / GO release gate above FAILED. Keeping
+        # `success()` preserves that protection and `!cancelled()` additionally
+        # skips the push when the whole run is cancelled mid-way.
+        if: ${{ success() && !cancelled() }}
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  # E10 签名进流水线：用 CI 内临时自签证书跑通 签名 -> 校验，并实测
+  # 无签/签坏即停。真私钥绝不进 CI；真签接入时把 JARVIS_SIGN_CERT /
+  # JARVIS_SIGN_KEY 指向受控注入的证书即可，步骤不变。TSA 在 CI 置空
+  # （不依赖外网时间戳服务）；正式发布走默认 DigiCert TSA。
+  signing-pipeline:
+    needs: [test, security]
+    runs-on: ubuntu-latest
+    if: always()
+    steps:
+      - uses: actions/checkout@v4
+      - name: CRITICAL-5 gate watchdog (test)
+        uses: ./.github/actions/ci-gate-watchdog
+        with:
+          upstream-name: test
+      - name: Install signing toolchain (pinned by packaging/toolchain.py)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq osslsigncode nsis
+          osslsigncode --version
+          makensis -VERSION
+      - name: Ephemeral self-signed certificate (CI only, never the real key)
+        run: |
+          mkdir -p "$RUNNER_TEMP/signing"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 365 \
+            -keyout "$RUNNER_TEMP/signing/ci.key" \
+            -out "$RUNNER_TEMP/signing/ci.cer" \
+            -subj "/CN=LIUHAO GLOBAL CI ephemeral/O=Liuhao International Trading Limited" \
+            -addext "extendedKeyUsage=codeSigning"
+          chmod 600 "$RUNNER_TEMP/signing/ci.key"
+      - name: Build unsigned installer fixture (makensis)
+        run: |
+          mkdir -p "$RUNNER_TEMP/fixture"
+          printf 'jarvis signing fixture\n' > "$RUNNER_TEMP/fixture/payload.txt"
+          cat > "$RUNNER_TEMP/fixture/fixture.nsi" <<'NSI'
+          Name "Jarvis Signing Fixture"
+          OutFile "fixture-Setup.exe"
+          InstallDir "$PROGRAMFILES\JarvisSigningFixture"
+          Section
+            SetOutPath "$INSTDIR"
+            File "payload.txt"
+          SectionEnd
+          NSI
+          cd "$RUNNER_TEMP/fixture" && makensis fixture.nsi
+          test -f "$RUNNER_TEMP/fixture/fixture-Setup.exe"
+      - name: Sign + verify (fail-stop)
+        env:
+          JARVIS_SIGN_CERT: ${{ runner.temp }}/signing/ci.cer
+          JARVIS_SIGN_KEY: ${{ runner.temp }}/signing/ci.key
+          JARVIS_SIGN_TSA: ""
+        run: |
+          python3 packaging/installer_signing.py sign \
+            "$RUNNER_TEMP/fixture/fixture-Setup.exe"
+          python3 packaging/installer_signing.py verify \
+            "$RUNNER_TEMP/fixture/fixture-Setup-signed.exe"
+      - name: Unsigned / tampered / missing-cert must stop the pipeline
+        env:
+          JARVIS_SIGN_CERT: ${{ runner.temp }}/signing/ci.cer
+          JARVIS_SIGN_KEY: ${{ runner.temp }}/signing/ci.key
+          JARVIS_SIGN_TSA: ""
+        run: |
+          if python3 packaging/installer_signing.py verify \
+              "$RUNNER_TEMP/fixture/fixture-Setup.exe"; then
+            echo "FAIL: unsigned installer passed verification" >&2; exit 1
+          fi
+          cp "$RUNNER_TEMP/fixture/fixture-Setup-signed.exe" \
+             "$RUNNER_TEMP/fixture/tampered-Setup.exe"
+          printf 'X' | dd of="$RUNNER_TEMP/fixture/tampered-Setup.exe" \
+            bs=1 seek=4096 conv=notrunc status=none
+          if python3 packaging/installer_signing.py verify \
+              "$RUNNER_TEMP/fixture/tampered-Setup.exe"; then
+            echo "FAIL: tampered installer passed verification" >&2; exit 1
+          fi
+          if JARVIS_SIGN_CERT="$RUNNER_TEMP/signing/missing.cer" \
+              python3 packaging/installer_signing.py sign \
+              "$RUNNER_TEMP/fixture/fixture-Setup.exe" \
+              "$RUNNER_TEMP/fixture/should-not-exist.exe"; then
+            echo "FAIL: missing certificate did not stop signing" >&2; exit 1
+          fi
+          test ! -f "$RUNNER_TEMP/fixture/should-not-exist.exe"
+          echo "signing pipeline fault gates OK"
+
+  deploy-staging:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: staging
+    # CRITICAL-5: run even if 'build' failed, so the deploy gate FAILS loudly
+    # instead of being silently SKIPPED (a red build must not mask a green deploy).
+    # Must stay a literal `always()` for that watchdog.
+    if: always()
+    steps:
+      - uses: actions/checkout@v4
+      # CRITICAL-5 watchdog: fail loudly if the required 'build' job did not succeed.
+      - name: CRITICAL-5 gate watchdog (build)
+        uses: ./.github/actions/ci-gate-watchdog
+        with:
+          upstream-name: build
+          upstream-result: ${{ needs.build.result }}
+      - name: Deploy to Staging
+        # ITEM-4: same safe form as the push step — success() gate preserved.
+        if: ${{ success() && !cancelled() }}
+        run: |
+          echo "::error::No real staging deployment is configured in this workflow."
+          echo "This step used to end with 'Staging deployment simulated', so the job"
+          echo "reported SUCCESS for a deployment that deployed nothing. It now fails"
+          echo "on purpose: a green pipeline has to mean something actually shipped."
+          echo "The real, verified CD path is .github/workflows/verify_metrics_persist.yml."
+          exit 1
+
+  deploy-production:
+    needs: deploy-staging
+    runs-on: ubuntu-latest
+    environment: production
+    # CRITICAL-5: run even if 'deploy-staging' failed, so the deploy gate FAILS
+    # loudly instead of being silently SKIPPED.
+    # Must stay a literal `always()` for that watchdog.
+    if: always()
+    steps:
+      - uses: actions/checkout@v4
+      # CRITICAL-5 watchdog: fail loudly if the required 'deploy-staging' job did not succeed.
+      - name: CRITICAL-5 gate watchdog (deploy-staging)
+        uses: ./.github/actions/ci-gate-watchdog
+        with:
+          upstream-name: deploy-staging
+          upstream-result: ${{ needs.deploy-staging.result }}
+      - name: Deploy to Production
+        # ITEM-4: same safe form — success() gate preserved.
+        if: ${{ success() && !cancelled() }}
+        run: |
+          echo "::error::No real production deployment is configured in this workflow."
+          echo "This step used to end with 'Production deployment simulated', so the job"
+          echo "reported SUCCESS for a deployment that deployed nothing. It now fails"
+          echo "on purpose: a green pipeline has to mean something actually shipped."
+          echo "The real, verified CD path is .github/workflows/verify_metrics_persist.yml."
+          exit 1
