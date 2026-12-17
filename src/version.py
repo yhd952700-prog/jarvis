@@ -9,6 +9,6 @@ NSI 只留顶端一个 ``!define VERSION`` 注入点，PS1 安装时直接读这
 两处均不写死版本号，改这里即改全包。
 """
 
-APP_VERSION = "1.0.0"
+APP_VERSION = "2.0.0"
 
 __all__ = ["APP_VERSION"]

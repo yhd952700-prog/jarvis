@@ -1,4 +1,4 @@
-"""版本号必须全链一致：1.0.0。
+"""版本号必须全链一致：2.0.0。
 
 旧包 0.1.0 与本版内容完全不同却同号，升级判定会失效，两份同名包也无法区分。
 这条测试把「版本号写在哪些地方」变成可执行断言，避免下次升版只改了一处。
@@ -21,7 +21,7 @@ def _read(path: Path) -> str:
 def test_app_version_is_a_release_number():
     # 0.1.2.1 是四段版本；三段（0.1.2）与四段都算合法发布号。
     assert re.fullmatch(r"\d+\.\d+\.\d+(?:\.\d+)?", APP_VERSION), APP_VERSION
-    assert APP_VERSION == "1.0.0"
+    assert APP_VERSION == "2.0.0"
 
 
 def test_four_segment_version_compares_newer_than_three():
@@ -75,12 +75,12 @@ def test_health_endpoints_report_app_version():
     gateway = _read(REPO / "src" / "gateway" / "health.py")
     assert "from ..version import APP_VERSION" in gateway
     assert '"version": APP_VERSION' in gateway
-    assert '"version": "1.0.0"' not in gateway
+    assert '"version": "2.0.0"' not in gateway
 
     api = _read(REPO / "src" / "api" / "health_api.py")
     assert "from ..version import APP_VERSION" in api
     assert '"version": APP_VERSION' in api
-    assert '"version": "1.0.0"' not in api
+    assert '"version": "2.0.0"' not in api
 
 
 def test_launcher_log_records_version():
@@ -172,3 +172,10 @@ def test_injector_check_passes_on_repo():
         capture_output=True, text=True, timeout=60,
     )
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_build_release_help_has_no_stale_nsi_version():
+    """Linux 交叉验证入口的帮助文案不得写死 NSI 默认版本（曾漂移为 0.6.0）。"""
+    script = _read(REPO / "packaging" / "build_release.py")
+    assert not re.search(r"NSI 默认 VERSION \d+\.\d+\.\d+", script)
+    assert "NSI 默认 VERSION 与真源一致" in script

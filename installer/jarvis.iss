@@ -21,11 +21,11 @@
 ;      才会按 marker 记录的实际数据目录删除（不再写死 C 盘那个路径）。
 ;
 ; 构建：packaging\build_windows_installer.ps1（会传 /DAppVersion=...）。
-; 直接编译：iscc /DAppVersion=0.4.6 installer\jarvis.iss
+; 直接编译：iscc /DAppVersion=2.0.0 installer\jarvis.iss
 ; ==========================================================================
 
 #ifndef AppVersion
-  #define AppVersion "1.0.0"
+  #define AppVersion "2.0.0"
 #endif
 
 #ifndef PayloadDir
