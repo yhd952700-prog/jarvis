@@ -231,8 +231,12 @@ def submit_chain_draft(
     submitted_by: str = "",
     owner_account_id: str = "",
     approval_store: Any = None,
+    extra_metadata: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """校验 → 待审队列 → 审批卡。返回落盘记录（metadata 带链状态）。
+
+    ``extra_metadata`` 并入草稿 metadata（自动触发的来源键/限频
+    时间戳走这里）；链自身键优先，调用方盖不掉校验/审批状态。
 
     格式/重名硬错误抛 SkillDraftValidationError；建卡失败 fail-open
     （记录 approval_error，草稿仍待审未生效）。
@@ -241,7 +245,8 @@ def submit_chain_draft(
 
     if not chain_enabled():
         record = submit_draft(
-            store, draft, extra_metadata={"chain": "off"}
+            store, draft,
+            extra_metadata={**(extra_metadata or {}), "chain": "off"},
         )
         _audit({
             "event": "skill_draft_submitted",
@@ -271,6 +276,7 @@ def submit_chain_draft(
         store,
         draft,
         extra_metadata={
+            **(extra_metadata or {}),
             "chain": "on",
             "validation_status": verdict["validation_status"],
             "risk_findings": verdict["risk_findings"],

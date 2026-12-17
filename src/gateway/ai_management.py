@@ -2481,6 +2481,41 @@ class AIStateManager:
                     ) from exc
             # 台账投影：执行已经结束，台账失败只记日志，不回滚目标结果。
             self._project_to_ledger(entry)
+            # 技能草稿自动产出：目标真完成且已落盘/投影后才触发，
+            # flag 默认关；入口永不抛异常，失败不影响目标结果。
+            if final_state == "completed":
+                try:
+                    from .skill_draft_auto import on_skill_draft_event
+
+                    _lines = [
+                        f"{t.get('name') or '子任务'}：{t.get('result')}"
+                        for t in (entry.get("tasks") or [])
+                        if isinstance(t, dict) and t.get("result")
+                    ]
+                    _summary = str(
+                        (entry.get("evaluation") or {}).get("summary") or ""
+                    )
+                    if _summary:
+                        _lines.append(_summary)
+                    on_skill_draft_event(
+                        "goal_completed",
+                        task_title=natural_language,
+                        result_text="\n".join(_lines),
+                        status="completed",
+                        source_id=goal_id,
+                        role=str(getattr(employee, "name", "") or ""),
+                        submitted_by=str(pinned_agent or getattr(employee, "name", "") or ""),
+                        owner_account_id=str(
+                            entry.get("owner_account_id")
+                            or owner_account_id or ""
+                        ),
+                        employee_id=str(pinned_agent or ""),
+                    )
+                except Exception:  # noqa: BLE001 - 自动产出不拖垮目标
+                    logger.exception(
+                        "AIStateManager: goal %s skill draft auto failed",
+                        goal_id,
+                    )
             # 后台派活：任务结束必须让用户知道（托盘气泡 + 出站队列），
             # 页面关着也能收到；同步调用时用户就在界面前，不重复打扰。
             if notify_outcome:
