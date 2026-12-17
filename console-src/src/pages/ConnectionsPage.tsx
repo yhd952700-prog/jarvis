@@ -1,6 +1,14 @@
 import { useState } from "react";
 import { api, humanOAuthError } from "../apiFaces";
 import { StateView, useLoad } from "../hooks";
+import { OwnershipPicker, useCompanies } from "../components/OwnershipPicker";
+import {
+  PRESERVE_SELECTION,
+  ownershipFields,
+  ownershipLabel,
+  selectionOf,
+  type OwnershipView,
+} from "../lib/ownership";
 
 // 连接中心 (S3-3 CONNCTR UI-READINESS): aggregated list from the
 // connection center + integrations + tool services (read-only),
@@ -20,6 +28,7 @@ type Conn = {
   visible_bots?: string[];
   connected_at?: number | null;
   last_used?: number | null;
+  ownership?: OwnershipView;
 };
 
 type ListPayload = { connections: Conn[]; center: Conn[] };
@@ -49,6 +58,14 @@ export default function ConnectionsPage() {
   const [notion, setNotion] = useState({ token: "" });
   const [slack, setSlack] = useState({ bot_token: "", signing_secret: "" });
   const [degraded, setDegraded] = useState<string[]>([]);
+  const { companies, loadError: companiesError } = useCompanies();
+  // 归属选择（p1）：默认保持现有归属（重连不改、新建落 global_legacy
+  // 明示），选空间带真值 space_id/company_id，选全局即显式解绑。
+  const [oauthOwn, setOauthOwn] = useState(PRESERVE_SELECTION);
+  const [wpOwn, setWpOwn] = useState(PRESERVE_SELECTION);
+  const [notionOwn, setNotionOwn] = useState(PRESERVE_SELECTION);
+  const [slackOwn, setSlackOwn] = useState(PRESERVE_SELECTION);
+  const [detailOwn, setDetailOwn] = useState("");
 
   async function openDetail(c: Conn) {
     if (c.source && c.source !== "connection_center") {
@@ -60,10 +77,12 @@ export default function ConnectionsPage() {
         `/v1/connection-center/${encodeURIComponent(c.service_id)}`,
       );
       setSelected(detail);
+      setDetailOwn(selectionOf(detail.ownership));
       setBotsDraft((detail.visible_bots || []).join(", "));
     } catch {
       // Degraded: one source unavailable — show what the list gave us.
       setSelected(c);
+      setDetailOwn(selectionOf(c.ownership));
       setBotsDraft((c.visible_bots || []).join(", "));
       setDegraded((d) => [...d, c.service_id]);
     }
@@ -72,9 +91,14 @@ export default function ConnectionsPage() {
   async function startOAuth(serviceId: string) {
     setNotice("");
     try {
+      const own = ownershipFields(companies, oauthOwn);
       const out = await api.post<{ authorize_url: string }>(
         `/v1/connection-center/${encodeURIComponent(serviceId)}/oauth/start`,
-        { redirect_uri: `${window.location.origin}/v1/connection-center/oauth/callback/${serviceId}` },
+        {
+          redirect_uri: `${window.location.origin}/v1/connection-center/oauth/callback/${serviceId}`,
+          space_id: own.space_id,
+          company_id: own.company_id,
+        },
       );
       window.open(out.authorize_url, "_blank", "noopener");
       setNotice("已打开服务商的授权页面，请在那边确认授权。");
@@ -87,11 +111,14 @@ export default function ConnectionsPage() {
     ev.preventDefault();
     setNotice("");
     try {
+      const own = ownershipFields(companies, wpOwn);
       await api.post("/v1/connection-center/wordpress/connect", {
         site_url: wp.site_url,
         username: wp.username,
         app_password: wp.app_password,
         visible_bots: [],
+        space_id: own.space_id,
+        company_id: own.company_id,
       });
       setWp({ site_url: "", username: "", app_password: "" });
       setNotice("网站已连接。");
@@ -105,9 +132,12 @@ export default function ConnectionsPage() {
     ev.preventDefault();
     setNotice("");
     try {
+      const own = ownershipFields(companies, notionOwn);
       await api.post("/v1/connection-center/notion/connect", {
         token: notion.token,
         visible_bots: [],
+        space_id: own.space_id,
+        company_id: own.company_id,
       });
       setNotion({ token: "" });
       setNotice("Notion 已连接。记得把要用的页面/数据库分享给这个 Integration，不然 Jarvis 看不到它们。");
@@ -121,10 +151,13 @@ export default function ConnectionsPage() {
     ev.preventDefault();
     setNotice("");
     try {
+      const own = ownershipFields(companies, slackOwn);
       await api.post("/v1/connection-center/slack/connect", {
         bot_token: slack.bot_token,
         signing_secret: slack.signing_secret,
         visible_bots: [],
+        space_id: own.space_id,
+        company_id: own.company_id,
       });
       setSlack({ bot_token: "", signing_secret: "" });
       setNotice("Slack 已连接。");
@@ -150,12 +183,35 @@ export default function ConnectionsPage() {
     try {
       await api.put(
         `/v1/connection-center/${encodeURIComponent(serviceId)}/visible-bots`,
-        { visible_bots: bots },
+        {
+          visible_bots: bots,
+          // 写作用域带条目自身归属真值；global_legacy 条目省略，
+          // 后端按条目归属解析，不编造空间。
+          space_id: selected?.ownership?.space_id || undefined,
+        },
       );
       setNotice("可用名单已保存。名单为空时，没有助手能用这个连接。");
       reload();
     } catch (err) {
       setNotice(err instanceof Error ? err.message : "名单没保存成功。");
+    }
+  }
+
+  async function saveOwnership(serviceId: string) {
+    const own = ownershipFields(companies, detailOwn);
+    try {
+      await api.put(
+        `/v1/connection-center/${encodeURIComponent(serviceId)}/ownership`,
+        { space_id: own.space_id, company_id: own.company_id },
+      );
+      setNotice(
+        detailOwn
+          ? "归属已保存：这个连接只在本空间可见可用。"
+          : "归属已保存：这个连接是全局旧条目，未隔离（global_legacy）。",
+      );
+      reload();
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "归属没保存成功。");
     }
   }
 
@@ -171,6 +227,14 @@ export default function ConnectionsPage() {
           有个别服务暂时读不到详情，先显示列表里的信息，不影响其他服务。
         </div>
       )}
+      <OwnershipPicker
+        label="授权连接归属空间"
+        value={oauthOwn}
+        onChange={setOauthOwn}
+        companies={companies}
+        loadError={companiesError}
+        allowPreserve
+      />
       <StateView state={state} empty={rows.length === 0} emptyText="还没有任何连接。在下方连接第一个服务吧。">
         <ul className="a3-list">
           {rows.map((c) => (
@@ -179,6 +243,9 @@ export default function ConnectionsPage() {
                 <span className="a3-card-title">{c.display_name || c.service_id}</span>
                 <span className="a3-tag">{SOURCE_LABEL[c.source || "connection_center"] || "连接"}</span>
                 <span className="a3-tag">{STATUS_LABEL[c.status] || c.status}</span>
+                {c.source === "connection_center" && (
+                  <span className="a3-tag">{ownershipLabel(c.ownership, companies)}</span>
+                )}
               </button>
               {OAUTH_SERVICES.has(c.service_id) && c.status !== "connected" && (
                 <button type="button" className="wb-primary-btn" onClick={() => startOAuth(c.service_id)}>
@@ -204,6 +271,17 @@ export default function ConnectionsPage() {
           )}
           {selected.source === "connection_center" ? (
             <>
+              <p>当前归属：{ownershipLabel(selected.ownership, companies)}</p>
+              <OwnershipPicker
+                label="连接归属空间"
+                value={detailOwn}
+                onChange={setDetailOwn}
+                companies={companies}
+                loadError={companiesError}
+              />
+              <button type="button" className="wb-primary-btn" onClick={() => saveOwnership(selected.service_id)}>
+                保存归属
+              </button>
               <label className="a3-field">
                 能使用这个连接的助手（用逗号分开，留空 = 谁都不能用）
                 <input value={botsDraft} onChange={(e) => setBotsDraft(e.target.value)} />
@@ -226,6 +304,7 @@ export default function ConnectionsPage() {
           连好之后，还要把想给 Jarvis 用的页面/数据库分享给这个 Integration（页面右上角 Share → 选它），不分享的 Jarvis 看不到。
         </p>
         <label className="a3-field">Integration secret token<input required type="password" autoComplete="off" value={notion.token} onChange={(e) => setNotion({ token: e.target.value })} placeholder="ntn_…" /></label>
+        <OwnershipPicker label="Notion 连接归属空间" value={notionOwn} onChange={setNotionOwn} companies={companies} loadError={companiesError} allowPreserve />
         <button type="submit" className="wb-primary-btn">连接 Notion</button>
       </form>
 
@@ -238,6 +317,7 @@ export default function ConnectionsPage() {
         <label className="a3-field">网站地址<input required value={wp.site_url} onChange={(e) => setWp({ ...wp, site_url: e.target.value })} placeholder="https://example.com" /></label>
         <label className="a3-field">用户名<input required value={wp.username} onChange={(e) => setWp({ ...wp, username: e.target.value })} /></label>
         <label className="a3-field">应用程序密码<input required type="password" autoComplete="off" value={wp.app_password} onChange={(e) => setWp({ ...wp, app_password: e.target.value })} /></label>
+        <OwnershipPicker label="网站连接归属空间" value={wpOwn} onChange={setWpOwn} companies={companies} loadError={companiesError} allowPreserve />
         <button type="submit" className="wb-primary-btn">连接网站</button>
       </form>
 
@@ -250,6 +330,7 @@ export default function ConnectionsPage() {
         </p>
         <label className="a3-field">Bot Token<input required type="password" autoComplete="off" value={slack.bot_token} onChange={(e) => setSlack({ ...slack, bot_token: e.target.value })} placeholder="xoxb-..." /></label>
         <label className="a3-field">Signing Secret<input required type="password" autoComplete="off" value={slack.signing_secret} onChange={(e) => setSlack({ ...slack, signing_secret: e.target.value })} /></label>
+        <OwnershipPicker label="Slack 连接归属空间" value={slackOwn} onChange={setSlackOwn} companies={companies} loadError={companiesError} allowPreserve />
         <button type="submit" className="wb-primary-btn">连接 Slack</button>
       </form>
     </section>
