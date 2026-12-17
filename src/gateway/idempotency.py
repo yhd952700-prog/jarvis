@@ -1,0 +1,240 @@
+"""写端点 Idempotency-Key 落库（S-P0-4 / BUG-1）。
+
+覆盖端点：POST /v1/companies、POST /v1/workbench/bots、
+POST /v1/company-spaces/{space_id}/records。
+
+语义（写死，勿漂移）：
+- 键作用域 = (principal, Idempotency-Key)，DB 主键唯一；同一键跨
+  端点复用也算复用。请求指纹 = sha256(method + path + 规范化
+  JSON body)；同键同指纹 = 重放，返回首次落库的结果（状态码 +
+  body 原样），绝不二次执行；同键异指纹 = 409
+  idempotency_key_reuse。
+- 并发同键：先 claim（status=in_progress）后执行，后到者 409
+  idempotency_in_progress，不产生第二份。执行抛错则删 claim，
+  客户端可用同键重试。进程在执行后、结果落库前崩溃留下的
+  in_progress 超过 STALE_SECONDS 可被同键同指纹接管重执行
+  （跨库无法原子，此窗口靠业务侧同名/校验兜底，见下）。
+- 无键：行为与旧版一致（除公司同名规则），不落幂等表。
+- 同名语义：公司名在同一 owner 内规范化（strip+casefold）唯一，
+  重复建/改名 409 company_name_exists 并回既有 company_id
+  （存量已重复的行不建 DB 唯一索引以免迁移失败，应用层锁内查，
+  最早一行为准）；员工名、records 内容同名/同文合法，只靠
+  Idempotency-Key 去重，不做名称唯一。
+
+迁移/回滚：独立库 idempotency.db（JARVIS_IDEMPOTENCY_DB 覆盖，
+否则 JARVIS_DATA_DIR 下，再否则 data/）。既有 DB 文件缺表时，
+建表前先备份为 <db>.bak-pre-idempotency-<ts>。回滚 = 停服后
+恢复该备份，或直接 DROP TABLE idempotency_keys（业务表与已建
+公司/员工/records 不受影响，仅失去重放记忆）。
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import shutil
+import sqlite3
+import threading
+import time
+from pathlib import Path
+from typing import Any, Callable, Dict, Optional, Tuple
+
+STALE_SECONDS = 600.0
+MAX_KEY_LENGTH = 200
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS idempotency_keys(
+ principal TEXT NOT NULL, idem_key TEXT NOT NULL,
+ fingerprint TEXT NOT NULL, endpoint TEXT NOT NULL,
+ status TEXT NOT NULL, response_status INTEGER,
+ response_body TEXT, created_at REAL NOT NULL, completed_at REAL,
+ PRIMARY KEY(principal, idem_key));
+"""
+
+
+class IdempotencyConflict(Exception):
+    """409：同键异指纹（reuse）或同键执行中（in_progress）。"""
+
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+def request_fingerprint(method: str, path: str, body: Any) -> str:
+    canonical = json.dumps(body, sort_keys=True, ensure_ascii=False,
+                           separators=(",", ":"), default=str)
+    return hashlib.sha256(
+        f"{method.upper()}\n{path}\n{canonical}".encode("utf-8")
+    ).hexdigest()
+
+
+def _default_db_path() -> str:
+    try:
+        from ..common.data_paths import resolve_store_path
+        return resolve_store_path(
+            "idempotency.db",
+            Path(__file__).resolve().parents[2] / "data" / "idempotency.db",
+            env_var="JARVIS_IDEMPOTENCY_DB")
+    except Exception:
+        explicit = os.environ.get("JARVIS_IDEMPOTENCY_DB")
+        if explicit:
+            return explicit
+        return str(Path(__file__).resolve().parents[2] / "data"
+                   / "idempotency.db")
+
+
+class IdempotencyStore:
+    def __init__(self, db_path: str | Path):
+        self.db_path = str(db_path)
+        self._lock = threading.Lock()
+        Path(self.db_path).parent.mkdir(parents=True, exist_ok=True)
+        existed = os.path.isfile(self.db_path)
+        self._conn = sqlite3.connect(self.db_path, check_same_thread=False,
+                                     timeout=5.0)
+        self._conn.row_factory = sqlite3.Row
+        self._conn.execute("PRAGMA busy_timeout=5000")
+        with self._lock:
+            has_table = self._conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' "
+                "AND name='idempotency_keys'").fetchone()
+            if existed and not has_table:
+                # 迁移前备份：既有库文件先留一份可回滚副本再建表。
+                backup = (f"{self.db_path}.bak-pre-idempotency-"
+                          f"{int(time.time())}")
+                self._conn.commit()
+                shutil.copyfile(self.db_path, backup)
+            self._conn.executescript(_SCHEMA)
+            self._conn.commit()
+
+    def close(self):
+        self._conn.close()
+
+    def _row(self, principal: str, key: str):
+        return self._conn.execute(
+            "SELECT * FROM idempotency_keys WHERE principal=? AND idem_key=?",
+            (principal, key)).fetchone()
+
+    def execute(self, principal: str, key: Optional[str], fingerprint: str,
+                endpoint: str, status_code: int,
+                fn: Callable[[], Dict[str, Any]]
+                ) -> Tuple[int, Dict[str, Any], bool]:
+        """执行 fn 或重放既有结果。返回 (status, body, replayed)。"""
+        key = (key or "").strip()
+        if not key:
+            return status_code, fn(), False
+        if len(key) > MAX_KEY_LENGTH:
+            raise ValueError("Idempotency-Key too long")
+        now = time.time()
+        claimed = False
+        for _attempt in range(3):
+            with self._lock:
+                try:
+                    self._conn.execute(
+                        "INSERT INTO idempotency_keys "
+                        "VALUES(?,?,?,?,?,NULL,NULL,?,NULL)",
+                        (principal, key, fingerprint, endpoint,
+                         "in_progress", now))
+                    self._conn.commit()
+                    claimed = True
+                except sqlite3.IntegrityError:
+                    self._conn.rollback()
+                if claimed:
+                    break
+                row = self._row(principal, key)
+                if row is None:
+                    continue  # 并发删 claim 后重新 claim
+                if row["fingerprint"] != fingerprint:
+                    raise IdempotencyConflict(
+                        "idempotency_key_reuse",
+                        "Idempotency-Key 已用于不同请求")
+                if row["status"] == "completed":
+                    return (int(row["response_status"]),
+                            json.loads(row["response_body"]), True)
+                if now - float(row["created_at"]) <= STALE_SECONDS:
+                    raise IdempotencyConflict(
+                        "idempotency_in_progress",
+                        "相同 Idempotency-Key 的请求正在执行")
+                # stale in_progress 接管：CAS 抢占，抢不到按执行中处理。
+                cur = self._conn.execute(
+                    "UPDATE idempotency_keys SET created_at=? "
+                    "WHERE principal=? AND idem_key=? "
+                    "AND status='in_progress' AND created_at=?",
+                    (now, principal, key, row["created_at"]))
+                self._conn.commit()
+                if cur.rowcount != 1:
+                    raise IdempotencyConflict(
+                        "idempotency_in_progress",
+                        "相同 Idempotency-Key 的请求正在执行")
+                claimed = True
+                break
+        if not claimed:
+            raise IdempotencyConflict(
+                "idempotency_in_progress",
+                "相同 Idempotency-Key 的请求正在执行")
+        try:
+            body = fn()
+        except BaseException:
+            with self._lock:
+                self._conn.execute(
+                    "DELETE FROM idempotency_keys WHERE principal=? "
+                    "AND idem_key=? AND status='in_progress'",
+                    (principal, key))
+                self._conn.commit()
+            raise
+        with self._lock:
+            self._conn.execute(
+                "UPDATE idempotency_keys SET status='completed', "
+                "response_status=?, response_body=?, completed_at=? "
+                "WHERE principal=? AND idem_key=?",
+                (status_code,
+                 json.dumps(body, ensure_ascii=False, default=str),
+                 time.time(), principal, key))
+            self._conn.commit()
+        return status_code, body, False
+
+_store: Optional[IdempotencyStore] = None
+_store_path: Optional[str] = None
+_store_lock = threading.Lock()
+
+
+def get_idempotency_store() -> IdempotencyStore:
+    """单例按解析路径缓存：数据目录/env 变化（测试隔离）自动重开，
+    绝不把上一套数据的键带进下一套。"""
+    global _store, _store_path
+    path = _default_db_path()
+    with _store_lock:
+        if _store is None or _store_path != path:
+            if _store is not None:
+                try:
+                    _store.close()
+                except Exception:
+                    pass
+            _store = IdempotencyStore(path)
+            _store_path = path
+        return _store
+
+
+def _reset_idempotency_store():
+    global _store, _store_path
+    with _store_lock:
+        if _store is not None:
+            try:
+                _store.close()
+            except Exception:
+                pass
+        _store = None
+        _store_path = None
+
+
+def run_idempotent(principal: str, key: Optional[str], method: str,
+                   path: str, body: Any, status_code: int,
+                   fn: Callable[[], Dict[str, Any]]
+                   ) -> Tuple[int, Dict[str, Any], bool]:
+    """端点入口：无键直通 fn，有键走落库 claim/重放。"""
+    if not (key or "").strip():
+        return status_code, fn(), False
+    fingerprint = request_fingerprint(method, path, body)
+    return get_idempotency_store().execute(
+        principal, key, fingerprint, f"{method.upper()} {path}",
+        status_code, fn)

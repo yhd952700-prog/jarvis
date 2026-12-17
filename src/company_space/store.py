@@ -39,6 +39,16 @@ class SpaceContext:
         if roles and self.role not in roles:
             raise IsolationError("insufficient space role")
         return self
+class DuplicateCompanyName(ValueError):
+    """同 owner 规范化同名公司已存在（同名语义见 gateway/idempotency.py）。
+    存量重复行不建 DB 唯一索引（迁移会失败），应用层锁内查、最早一行为准。"""
+    def __init__(self, existing_company_id: str, name: str):
+        super().__init__(f"company name already exists: {name}")
+        self.existing_company_id = existing_company_id
+        self.name = name
+
+def _norm_company_name(name: str) -> str:
+    return (name or "").strip().casefold()
 
 #: Jarvis 本体固定 id（与 workbench JARVIS_ID 同值）：总负责人，
 #: 归属=全部空间，不是 Bot 行、不钉单一 Space。
@@ -102,12 +112,28 @@ class CompanySpaceStore:
         self._conn.execute("INSERT INTO space_audit VALUES(?,?,?,?,?,?)",
             (uuid.uuid4().hex, space_id, actor, action, detail, time.time()))
 
+    def _duplicate_company(self, owner, name, exclude_id=""):
+        norm = _norm_company_name(name)
+        for r in self._conn.execute(
+                "SELECT company_id,name FROM companies WHERE owner=? "
+                "ORDER BY created_at", (owner,)):
+            if r["company_id"] != exclude_id and _norm_company_name(r["name"]) == norm:
+                return r["company_id"]
+        return None
+
     def create_company(self, name: str, owner: str) -> Dict[str, Any]:
-        """Create company + its sole Space atomically."""
+        """Create company + its sole Space atomically.
+
+        同名语义：同 owner 规范化同名唯一，重复 raise
+        DuplicateCompanyName（网关 409）；不同 owner 同名合法。
+        Idempotency-Key 重放由网关层在进入本函数前短路，不受此限。
+        """
         name = (name or "").strip()
         if not name: raise ValueError("company name required")
         cid, sid, now = "co-"+uuid.uuid4().hex[:16], "sp-"+uuid.uuid4().hex[:16], time.time()
         with self._lock:
+            dup = self._duplicate_company(owner, name)
+            if dup: raise DuplicateCompanyName(dup, name)
             try:
                 self._conn.execute("INSERT INTO companies VALUES(?,?,?,?)",(cid,name,owner,now))
                 self._conn.execute("INSERT INTO company_spaces VALUES(?,?,?,?)",(sid,cid,name,now))
@@ -375,6 +401,8 @@ class CompanySpaceStore:
         if not self._admin_to_owners(comp["owner"], comp["space_id"], owners):
             return None
         with self._lock:
+            dup=self._duplicate_company(comp["owner"], name, exclude_id=company_id)
+            if dup: raise DuplicateCompanyName(dup, name)
             self._conn.execute("UPDATE companies SET name=? WHERE company_id=?",(name,company_id))
             self._conn.execute("UPDATE company_spaces SET name=? WHERE company_id=?",(name,company_id))
             sid=self.space_of_company(company_id); self._audit(sid,"system","company.renamed",name); self._conn.commit()

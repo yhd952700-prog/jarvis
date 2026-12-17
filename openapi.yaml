@@ -25014,8 +25014,17 @@ paths:
       tags:
       - company-space
     post:
+      description: 建公司：Idempotency-Key 同键同体回放原公司；无键/异键同名 409。
       operationId: create_company_v1_companies_post
       parameters:
+      - in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
       - in: header
         name: x-jarvis-token
         required: false
@@ -25581,6 +25590,7 @@ paths:
       tags:
       - company-space
     post:
+      description: 写 record：Idempotency-Key 同键同体回放原 record_id；同文无键合法重复。
       operationId: create_record_v1_company_spaces__space_id__records_post
       parameters:
       - in: path
@@ -25589,6 +25599,14 @@ paths:
         schema:
           title: Space Id
           type: string
+      - in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
       - in: header
         name: x-jarvis-token
         required: false
@@ -60318,8 +60336,19 @@ paths:
       tags:
       - workbench
     post:
+      description: '建员工：Idempotency-Key 同键同体回放原员工（只建一份）；
+
+        员工同名合法，无键/异键同名照常新建（见 idempotency.py 同名语义）。'
       operationId: create_bot_v1_workbench_bots_post
       parameters:
+      - in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
       - in: header
         name: x-jarvis-token
         required: false
@@ -60354,10 +60383,7 @@ paths:
         '201':
           content:
             application/json:
-              schema:
-                additionalProperties: true
-                title: Response Create Bot V1 Workbench Bots Post
-                type: object
+              schema: {}
           description: Successful Response
         '422':
           content:

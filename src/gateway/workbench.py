@@ -34,7 +34,7 @@ import threading
 import time
 from typing import Any, Dict, List, Optional, Sequence
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Header, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 
@@ -56,6 +56,7 @@ from .account_context import (
     require_account_principal,
     require_write_account_principal,
 )
+from .idempotency import MAX_KEY_LENGTH, IdempotencyConflict, run_idempotent
 from .account_memory import (
     BOT_SOURCE,
     bot_tag,
@@ -796,8 +797,23 @@ def create_bot(
     body: BotCreateRequest,
     # R6 Fix-A (R6-2, C-0889): workbench Bot creation -- viewer gets 403.
     context: AccountContext = Depends(require_write_account_principal),
-) -> Dict[str, Any]:
-    return _create_bot(context, body)
+    idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
+):
+    """建员工：Idempotency-Key 同键同体回放原员工（只建一份）；
+    员工同名合法，无键/异键同名照常新建（见 idempotency.py 同名语义）。"""
+    if idempotency_key and len(idempotency_key.strip()) > MAX_KEY_LENGTH:
+        raise HTTPException(status_code=422, detail="Idempotency-Key too long")
+    try:
+        status, payload, replayed = run_idempotent(
+            context.principal, idempotency_key, "POST",
+            "/v1/workbench/bots", body.model_dump(), 201,
+            lambda: _create_bot(context, body))
+    except IdempotencyConflict as e:
+        raise HTTPException(status_code=409,
+                            detail={"code": e.code, "message": e.message})
+    return JSONResponse(
+        status_code=status, content=payload,
+        headers={"Idempotency-Replayed": "true"} if replayed else None)
 
 
 def _create_bot(context: AccountContext, body: BotCreateRequest) -> Dict[str, Any]:

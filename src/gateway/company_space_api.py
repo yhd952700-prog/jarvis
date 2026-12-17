@@ -10,11 +10,14 @@ GET /v1/company-spaces/{id}/bots|records  POST .../records
 """
 from __future__ import annotations
 from typing import Any, Dict, List, Optional
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from ..company_space import (SPACE_ADMIN_ROLES, SPACE_ROLES,
                              IsolationError, get_company_space_store)
 from .space_guard import require_space_context
+from ..company_space import DuplicateCompanyName, IsolationError, get_company_space_store
+from .idempotency import IdempotencyConflict, run_idempotent
 from ..company_space.email_policy import check_member_email, validate_allowed_domains
 from ..workbench.store import get_workbench_store
 from .account_context import AccountContext, require_account_principal, require_write_account_principal
@@ -24,6 +27,11 @@ router = APIRouter(prefix="/v1", tags=["company-space"])
 def _owners(ctx): return list(ctx.subtree) if ctx.subtree else [ctx.principal]
 def _404(): return HTTPException(404, detail={"code":"company_or_space_not_found","message":"找不到该公司/Space"})
 def _403(msg="space_id 不属于该 company_id"): return HTTPException(403, detail={"code":"space_isolation","message":msg})
+def _idem_409(e): return HTTPException(409, detail={"code":e.code,"message":e.message})
+def _dup_409(e): return HTTPException(409, detail={"code":"company_name_exists","message":"同名公司已存在","existing_company_id":e.existing_company_id})
+def _replayed(status, body, replayed):
+    return JSONResponse(status_code=status, content=body,
+        headers={"Idempotency-Replayed":"true"} if replayed else None)
 
 class CompanyCreate(BaseModel):
     name: str = Field(min_length=1, max_length=128)
@@ -40,12 +48,25 @@ class MemberPatch(BaseModel):
     role: str = Field(min_length=1, max_length=32)
 
 @router.post("/companies", status_code=201)
-def create_company(body: CompanyCreate, ctx: AccountContext = Depends(require_write_account_principal)):
+def create_company(body: CompanyCreate, ctx: AccountContext = Depends(require_write_account_principal),
+                   idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key")):
+    """建公司：Idempotency-Key 同键同体回放原公司；无键/异键同名 409。"""
+    def _do():
+        try:
+            return {"company": get_company_space_store().create_company(body.name, ctx.principal)}
+        except DuplicateCompanyName as e:
+            raise _dup_409(e)
+        except ValueError as e:
+            raise HTTPException(422, detail=str(e))
     try:
-        c = get_company_space_store().create_company(body.name, ctx.principal)
+        status, payload, replayed = run_idempotent(
+            ctx.principal, idempotency_key, "POST", "/v1/companies",
+            body.model_dump(), 201, _do)
+    except IdempotencyConflict as e:
+        raise _idem_409(e)
     except ValueError as e:
         raise HTTPException(422, detail=str(e))
-    return {"company": c}
+    return _replayed(status, payload, replayed)
 
 @router.get("/companies")
 def list_companies(ctx: AccountContext = Depends(require_account_principal)):
@@ -67,6 +88,8 @@ def get_company(company_id: str, ctx: AccountContext = Depends(require_account_p
 def patch_company(company_id: str, body: CompanyPatch, ctx: AccountContext = Depends(require_write_account_principal)):
     try:
         c = get_company_space_store().rename_company(company_id, body.name, _owners(ctx))
+    except DuplicateCompanyName as e:
+        raise _dup_409(e)
     except ValueError as e:
         raise HTTPException(422, detail=str(e))
     if not c: raise _404()
@@ -114,16 +137,29 @@ def space_records(space_id: str, kind: Optional[str]=Query(default=None,max_leng
     return {"records": recs, "count": len(recs)}
 
 @router.post("/company-spaces/{space_id}/records", status_code=201)
-def create_record(space_id: str, body: RecordCreate, ctx: AccountContext = Depends(require_write_account_principal)):
+def create_record(space_id: str, body: RecordCreate, ctx: AccountContext = Depends(require_write_account_principal),
+                  idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key")):
+    """写 record：Idempotency-Key 同键同体回放原 record_id；同文无键合法重复。"""
     store=get_company_space_store()
     if not store.get_space(space_id,_owners(ctx)): raise _404()
+    def _do():
+        try:
+            rid=store.add_record(space_id, body.kind, body.payload, body.bot_id)
+        except LookupError:
+            raise _404()
+        except IsolationError as e:
+            raise _403(str(e))
+        return {"record_id": rid, "space_id": space_id, "kind": body.kind}
     try:
-        rid=store.add_record(space_id, body.kind, body.payload, body.bot_id)
-    except LookupError:
-        raise _404()
-    except IsolationError as e:
-        raise _403(str(e))
-    return {"record_id": rid, "space_id": space_id, "kind": body.kind}
+        status, payload, replayed = run_idempotent(
+            ctx.principal, idempotency_key, "POST",
+            f"/v1/company-spaces/{space_id}/records",
+            body.model_dump(), 201, _do)
+    except IdempotencyConflict as e:
+        raise _idem_409(e)
+    except ValueError as e:
+        raise HTTPException(422, detail=str(e))
+    return _replayed(status, payload, replayed)
 
 
 # -- space_memberships 成员增删查（SpaceContext 服务端校验） --
