@@ -54,6 +54,13 @@
 
 ## 4. dist 变更账（护栏 4 留痕）
 
+### 2026-12-17 · q批合并后二次晋升 · agent_id/scopes选择器入dist
+
+- **来源**：q批线2（`a6047948`）agent_id/scopes 选择器入 console-src 后，协调员合并四线时按 §1 正典再次 stage.mjs 重建并 rsync promote（排除 console-contract.json，--delete），使 dist 同时含归属选择器与员工/scopes 选择器；ui2-workbench 未改。
+- **变更**：sw.js VERSION=`Q-AGENT-SELECTOR-20261217`、预缓存 43 assets 对齐，console/sw.js 与 console-src/public/sw.js 逐字节一致；主题 overlay 逐字复制。
+- **签章**：`scripts/resign_console.py` 重签后护栏复跑（见本提交）。
+- **时态**：本地 integration 提交，不合并 V1.0、不发布、不推送、不覆盖安装包。
+
 ### 2026-12-17 · q批线1 console dist晋升 · p1旧控制台归属选择器入dist
 
 - **来源**：基 integration/jarvis-2.0 @ `24e541c8`，隔离分支 feature/q-console-promote。p批线1（`94b95832`）归属选择器只入 console-src、dist 未晋升；本线按 §1 正典由 console-src 经 `console-src/scripts/stage.mjs` 重建（tsc+vite build 通过、两次构建资产名可复现），rsync promote 到 console/（排除 console-contract.json，--delete）。禁令对象 apps/console os 世代树已删、未触碰；ui2-workbench 未改。
