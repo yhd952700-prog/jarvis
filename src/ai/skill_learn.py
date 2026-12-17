@@ -26,6 +26,7 @@ Key/密钥/密码/token 字样的行直接丢掉。
 
 from __future__ import annotations
 
+import hashlib
 import re
 import time
 from typing import Any, Dict, List, Optional
@@ -115,12 +116,25 @@ def build_skill_draft(
             f"队长提炼于 {time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}。",
         ]
     )
-    content = "\n".join(body_lines) + "\n"
+    # Hermes 草稿校验要求 SKILL.md frontmatter（slug name + description）：
+    # 显示名保留中文「经验：…」，slug 由标题+步骤哈希确定（同任务同 slug，
+    # 重名校验据此查重），正文带 frontmatter 才能过 parse_skill_markdown。
+    slug_seed = title + "\n" + "\n".join(steps)
+    slug = "learned-" + hashlib.sha256(slug_seed.encode("utf-8")).hexdigest()[:12]
+    frontmatter = [
+        "---",
+        f"name: {slug}",
+        f"description: {' '.join(description.split())[:200]}",
+        "---",
+        "",
+    ]
+    content = "\n".join(frontmatter + body_lines) + "\n"
     # 分级只看提炼出的做法步骤：注意事项是固定安全套话（里面有“删文件”
     # 字样），不对它分类，否则所有草稿都会误判为 D。
     grade = classify_draft("\n".join(steps))
     return {
         "name": name,
+        "slug": slug,
         "description": description,
         "content": content,
         "grade": grade,
@@ -130,7 +144,12 @@ def build_skill_draft(
     }
 
 
-def submit_draft(store: Any, draft: Dict[str, Any]) -> Dict[str, Any]:
+def submit_draft(
+    store: Any,
+    draft: Dict[str, Any],
+    *,
+    extra_metadata: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
     """草稿进技能库：来源 learned、默认关、状态 draft（聊天里调不到）。
 
     去重：同名草稿已在审核队列（status=draft）时直接返回已有的——
@@ -141,7 +160,13 @@ def submit_draft(store: Any, draft: Dict[str, Any]) -> Dict[str, Any]:
         if (
             metadata.get("origin") == "skill_learn"
             and metadata.get("status") == "draft"
-            and str(record.get("name") or "").casefold() == draft["name"].casefold()
+            and (
+                str(record.get("name") or "").casefold() == draft["name"].casefold()
+                or (
+                    draft.get("slug")
+                    and str(metadata.get("slug") or "") == str(draft["slug"])
+                )
+            )
         ):
             return record
     record = store.create(
@@ -155,10 +180,12 @@ def submit_draft(store: Any, draft: Dict[str, Any]) -> Dict[str, Any]:
             "origin": "skill_learn",
             "status": "draft",
             "grade": draft["grade"],
+            "slug": draft.get("slug") or "",
             "role": draft.get("role") or "",
             "plan_id": draft.get("plan_id") or "",
             "task_id": draft.get("task_id") or "",
             "learned_from": draft.get("task_id") or "",
+            **(extra_metadata or {}),
         },
     )
     return record
@@ -196,13 +223,25 @@ def approve_draft(store: Any, skill_id: str, approver: str) -> Dict[str, Any]:
         raise ValueError(
             "这条草稿分级为 D（含危险做法），永不上线，不能启用"
         )
+    risk_findings = metadata.get("risk_findings") or []
+    if risk_findings:
+        raise ValueError(
+            "这条草稿有安全扫描命中（"
+            + "、".join(str(item) for item in risk_findings)
+            + "），不能启用"
+        )
     store.set_enabled(skill_id, True)
+    stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     store.set_metadata(
         skill_id,
         {
             "status": "approved",
             "approved_by": approver,
-            "approved_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "approved_at": stamp,
+            # 注册为可用 Skill：员工高级设置默认可用（disabled_skills 可关），
+            # skill_prompt 注入认这个标记，不必逐个员工手动绑定。
+            "default_available": True,
+            "registered_at": stamp,
         },
     )
     return store.get(skill_id)
@@ -217,12 +256,16 @@ def reject_draft(store: Any, skill_id: str, approver: str) -> Dict[str, Any]:
     if metadata.get("status") != "draft":
         raise ValueError(f"草稿已是 {metadata.get('status')} 状态，不能重复审批")
     store.set_enabled(skill_id, False)
+    stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     store.set_metadata(
         skill_id,
         {
             "status": "rejected",
             "approved_by": approver,
-            "approved_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "approved_at": stamp,
+            "rejected_by": approver,
+            "rejected_at": stamp,
+            "default_available": False,
         },
     )
     return store.get(skill_id)
