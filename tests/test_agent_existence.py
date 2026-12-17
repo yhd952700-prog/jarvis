@@ -1,7 +1,8 @@
 """agent_id 员工存在校验（agent-existence）回归。
 
 归属写入 agent_id 须员工真实存在且在归属 Space 内：不存在/跨
-Space/未绑 Space/jarvis 本体统一中性 404 agent_not_found、拒绝
+Space/未绑 Space 统一中性 404 agent_not_found、拒绝
+（jarvis 本体=全部空间可配归属，见 test_jarvis_space_ownership）
 零落库（含半落库）；legacy 无归属/无 agent_id/保留轮换不误伤；
 Owner 全部空间读视图保留，成员只绑自己 Space 内员工。
 """
@@ -107,7 +108,6 @@ def test_central_agent_existence_and_cross_space(_seed):
             {"space_id": "space-a", "agent_id": "bot-nope"},   # 不存在
             {"space_id": "space-a", "agent_id": "bot-b"},      # 跨 Space
             {"space_id": "space-a", "agent_id": "bot-free"},   # 未绑 Space
-            {"space_id": "space-a", "agent_id": "jarvis"},     # 本体无 Space
     ):
         with pytest.raises(LookupError) as ei:
             assert_ownership_space_exists(meta)
@@ -150,7 +150,7 @@ def _login(label, **kw):
 
 def test_vault_fake_or_cross_agent_rejected_zero_persist(vault_client):
     client, _store = vault_client
-    for agent in ("bot-nope", "bot-b", "bot-free", "jarvis"):
+    for agent in ("bot-nope", "bot-b", "bot-free"):
         r = client.post("/v1/vault/entries", json=_login(
             "X", space_id="space-a", company_id="co-a", agent_id=agent))
         assert r.status_code == 404, (agent, r.text)

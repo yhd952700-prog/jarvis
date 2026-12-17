@@ -13,6 +13,10 @@ from typing import Any, Dict, List, Optional
 class IsolationError(PermissionError):
     pass
 
+#: Jarvis 本体固定 id（与 workbench JARVIS_ID 同值）：总负责人，
+#: 归属=全部空间，不是 Bot 行、不钉单一 Space。
+JARVIS_AGENT_ID = "jarvis"
+
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS companies(
  company_id TEXT PRIMARY KEY, name TEXT NOT NULL, owner TEXT NOT NULL,
@@ -78,6 +82,11 @@ class CompanySpaceStore:
         return r["space_id"] if r else None
 
     def bind_bot(self, bot_id: str, company_id: str, department: str = "") -> Dict[str, Any]:
+        if str(bot_id or "").strip() == JARVIS_AGENT_ID:
+            # 本体归属=全部空间，绝不钉进单一 Space（钉单边会让
+            # bots_in_space/space 员工集把本体误作单 Space 成员）。
+            raise IsolationError(
+                "jarvis belongs to all spaces and cannot be bound to one")
         sid = self.space_of_company(company_id)
         if not sid: raise IsolationError("company not found")
         with self._lock:
@@ -95,6 +104,14 @@ class CompanySpaceStore:
             "SELECT * FROM bot_bindings WHERE space_id=? ORDER BY created_at",(space_id,)).fetchall()]
 
     def assert_bot_in_space(self, bot_id: str, space_id: str) -> Dict[str, Any]:
+        if str(bot_id or "").strip() == JARVIS_AGENT_ID:
+            # 本体=全部空间：Space 真实存在即可归属；不存在仍拒绝，
+            # 不借本体名义往假 Space 写。调用方的 owners/可见性
+            # 校验不变，本体不绕隔离。
+            if not self.get_space(space_id):
+                raise IsolationError("bot does not belong to this space")
+            return {"bot_id": JARVIS_AGENT_ID, "company_id": "",
+                    "space_id": space_id, "department": ""}
         b = self.bot_binding(bot_id)
         if not b or b["space_id"] != space_id:
             raise IsolationError("bot does not belong to this space")
@@ -223,9 +240,11 @@ def _store_if_exists():
         return _store
 
 def resolve_bot_space(bot_id):
-    """员工 -> space_id；无绑定/无公司库返回 None（无主，不进任何 Space）。"""
+    """员工 -> space_id；无绑定/无公司库返回 None（无主，不进任何 Space）。
+    jarvis 本体=全部空间、无单一 space_id，同样返回 None：任务/会话
+    不因本体归属被钉进某一个 Space。"""
     bot_id = str(bot_id or "").strip()
-    if not bot_id or bot_id == "jarvis":
+    if not bot_id or bot_id == JARVIS_AGENT_ID:
         return None
     try:
         store = _store_if_exists()
@@ -289,9 +308,14 @@ def assert_ownership_space_exists(meta, owners=None):
     在——无 Space 的部署不能绑假 Space。
 
     agent_id 给定时还须员工真实存在且实际所属 Space 与归属
-    space_id 一致：不存在/未绑 Space/跨 Space/jarvis 本体（无
-    Space）统一 LookupError("agent_not_found") 中性 404（与
-    space_guard 员工不在该 Space 同形，不泄漏存在性）。员工
+    space_id 一致：不存在/未绑 Space/跨 Space 统一
+    LookupError("agent_not_found") 中性 404（与
+    space_guard 员工不在该 Space 同形，不泄漏存在性）。例外：
+    jarvis 本体归属=全部空间（总负责人，非 Bot 行）——Space
+    真实存在、owners 归属与 company 配对校验（上方）通过后，
+    本体可配任意 Space 归属，不查 bots 行/单 Space 绑定；但
+    条目仍只属写入的那个 Space，读面过滤不变，本体不绕隔离。
+    员工
     Space 以 bots.space_id 为准、bot_bindings 兜底 legacy 单边
     行；双边都有且不一致 fail-closed。agent_id 省略不绑员工，
     放行。调用方须在任何 mutation 前调用，拒绝即零落库；保留/
@@ -309,7 +333,7 @@ def assert_ownership_space_exists(meta, owners=None):
     if company_id and company_id != space.get("company_id"):
         raise IsolationError("space_id does not belong to company_id")
     agent_id = str(meta.get("agent_id") or "").strip()
-    if agent_id:
+    if agent_id and agent_id != JARVIS_AGENT_ID:
         exists, bot_space = _workbench_bot_space(agent_id)
         if not exists:
             raise LookupError("agent_not_found")
