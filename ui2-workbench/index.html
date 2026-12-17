@@ -792,15 +792,16 @@ function openCreateCompany(){$("#modal").innerHTML=`<img class="egg" src="${EGG}
  <label>空间名称</label><input id="newCompanyName" placeholder="例如：鎏灏环球">
  <div id="companyErr"></div>
  <button class="btn-p" id="confirmCompanyBtn" onclick="confirmCreateCompany()">确认创建空间</button>
- <button class="btn-g" onclick="closeModal()">取消</button>`;
+ <button class="btn-g" onclick="cancelCreateCompany()">取消</button>`;
  $("#scrim").classList.add("on");const i=$("#newCompanyName");if(i)i.focus()}
+function cancelCreateCompany(){if(window.__returnToCreate){window.__returnToCreate=false;draftForm("创建一位 AI 员工","","确认创建","confirmCreate()",true)}else closeModal()}
 async function confirmCreateCompany(){const name=($("#newCompanyName").value||"").trim();
  if(!name){toast("先填写空间名称");return}
  const btn=$("#confirmCompanyBtn");if(btn){btn.disabled=true;btn.textContent="创建中…"}
  try{let c;
   if(LIVE)c=await JarvisAdapter.createCompany(name);
   else c={companyId:"co-"+uuid(),spaceId:"sp-"+uuid(),name};
-  state.companies.push(c);closeModal();await switchCompany(c.companyId);
+  state.companies.push(c);await switchCompany(c.companyId);if(window.__returnToCreate){window.__returnToCreate=false;draft.companyId=c.companyId;draftForm("创建一位 AI 员工","","确认创建","confirmCreate()",true)}else closeModal();
   toast(`已创建空间「${c.name}」，已切换到该空间${LIVE?"（已落库）":"（原型本地）"}`);
  }catch(e){if(btn){btn.disabled=false;btn.textContent="确认创建空间"}
   const el=$("#companyErr");if(el)el.innerHTML=`<div class="field-err-msg" role="alert">创建空间失败：${esc(LIVE?JarvisAdapter.errorText(e):(e.message||e))}</div>`}}
@@ -2700,7 +2701,7 @@ function confirmCreate(){if(__creating){toast("正在创建中…点「取消创
    const el=document.getElementById("createErr");
    if(el){el.className="warn-card";el.innerHTML="<b>还没有空间</b>这位员工将不属于任何空间。建议先建一个空间，再把员工放进去。";
     const acts=document.createElement("div");acts.className="warn-acts";
-    const mk=document.createElement("button");mk.type="button";mk.className="warn-primary";mk.textContent="先建空间";mk.onclick=()=>{window.__noSpaceOk=false;openCreateCompany()};acts.appendChild(mk);
+    const mk=document.createElement("button");mk.type="button";mk.className="warn-primary";mk.textContent="先建空间";mk.onclick=()=>{window.__noSpaceOk=false;try{draft={...draft,...readForm()}}catch(e){}window.__returnToCreate=true;openCreateCompany()} /* Hughes 2026-12-17: 先建空间后回创建表单,已填内容保留,新空间自动归属 */;acts.appendChild(mk);
     const ok=document.createElement("button");ok.type="button";ok.className="warn-secondary";ok.textContent="仍创建（未归属）";ok.onclick=()=>{window.__noSpaceOk=true;createClearErr();confirmCreate()};acts.appendChild(ok);
     el.appendChild(acts);el.scrollIntoView({block:"nearest"})}
    return}
