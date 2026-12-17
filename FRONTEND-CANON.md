@@ -54,6 +54,13 @@
 
 ## 4. dist 变更账（护栏 4 留痕）
 
+### 2026-12-17 · r批线3 console dist晋升 · JARVIS本体进agent选择器
+
+- **来源**：基 integration/jarvis-2.0 @ `6d702163`，隔离分支 feature/r-jarvis-selector。根因：workbench/bots 只返回预建贾维斯 Bot 行（jarvis-bot-*、无 Space、prebuilt），本体真值 id `jarvis` 不在数据源，前端按空间+非预建过滤双重排除；后端守卫只认本体 id。后端加法暴露 `jarvis_agent` 真值（不进 bots 数组），console-src ownership lib 按全部空间语义入选（任意所选空间可选、保持/全局态不可选、预建行永不入选），payload 键集不变。按 §1 正典 stage.mjs 重建（两次构建资产名可复现；无关 chunk 归一化哈希后逐字一致，仅哈希传播）并 rsync promote（排除 console-contract.json，--delete）；ui2 连接模型页未碰。
+- **变更**：sw.js VERSION=`R-JARVIS-SELECTOR-20261217`、预缓存 43 assets 对齐，console/sw.js 与 console-src/public/sw.js 逐字节一致；主题 overlay 逐字复制未变。
+- **签章**：`scripts/resign_console.py` 重签后护栏复跑（见本提交）。
+- **时态**：本地分支提交待协调员合并，不合并 V1.0、不发布、不推送、不覆盖安装包。
+
 ### 2026-12-17 · q批合并后二次晋升 · agent_id/scopes选择器入dist
 
 - **来源**：q批线2（`a6047948`）agent_id/scopes 选择器入 console-src 后，协调员合并四线时按 §1 正典再次 stage.mjs 重建并 rsync promote（排除 console-contract.json，--delete），使 dist 同时含归属选择器与员工/scopes 选择器；ui2-workbench 未改。
