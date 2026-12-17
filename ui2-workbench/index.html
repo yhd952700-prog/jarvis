@@ -428,7 +428,7 @@ body.doc-hidden .stage-emp .face{animation-play-state:paused}
 .side-foot button:hover{background:var(--paper);color:var(--ink)}
 .bot.sys-bot{background:var(--surface-selected)}
 .app.roster-off{grid-template-columns:76px 1fr}.app.roster-off .side{visibility:visible}
-.app.roster-off .side-h,.app.roster-off .search,.app.roster-off .company-bar,.app.roster-off .side-foot,.app.roster-off .brand,.app.roster-off .sec,.app.roster-off .bot .tx,.app.roster-off .side-empty{display:none}
+.app.roster-off .side-h,.app.roster-off .side-foot,.app.roster-off .brand,.app.roster-off .sec,.app.roster-off .bot .tx,.app.roster-off .side-empty{display:none}
 .app.roster-off .side-top{flex-direction:column;padding:var(--sp-3) 0}.app.roster-off .bot{justify-content:center;padding:var(--sp-2) 0}
 /* 左栏干净化:建空间/+Bot/搜索图标并排,搜索点开展开,底部账号区 */
 .company-bar{padding:var(--sp-3) var(--sp-3) var(--sp-2);gap:6px}.company-bar select{min-width:72px;flex:1 1 72px;height:36px;padding:0 10px;font-size:12px;border-radius:var(--rd-pill)}.company-bar .chip{height:36px;padding:0 10px;font-size:12px;line-height:1;flex:none;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;border-radius:var(--rd-pill)}.bar-search{width:36px;height:36px;border:1px solid var(--line);border-radius:var(--rd-pill);display:grid;place-items:center;color:var(--ink2);flex:none;background:var(--panel);padding:0}.bar-search svg{width:17px;height:17px}.bar-search.on{background:var(--surface-selected);color:var(--amber)}
@@ -2243,6 +2243,7 @@ function _cpickSig(sel){
  return s}
 function cpickSync(sel){
  const wrap=sel._cpick;if(!wrap)return;
+ if(sel.id==="companySel"||sel.id==="phCompanySel"){sel.style.display="";sel.removeAttribute("hidden")} /* space selector never hidden */
  wrap.classList.toggle("cpick-hide",sel.style.display==="none"||sel.hasAttribute("hidden"));
  const btn=wrap.querySelector(".cpick-btn"),pop=wrap.querySelector(".ppick-pop");
  btn.disabled=!!sel.disabled;
@@ -4583,6 +4584,14 @@ var e0=curEmp();if(e0)fetchConsole(e0,false);
 .app.roster-off .chat-top{padding-left:var(--sp-5)}
 .app.roster-off .roster{padding-top:4px}.app.roster-off .bot{height:44px;min-height:44px}
 .app.roster-off .side{border-top:0}
+/* roster-off narrow rail: space/search/create NEVER hidden (Hughes 2026-12-17 still no space) - stack vertically in 76px rail */
+.app.roster-off .company-bar{display:flex!important;flex-direction:column;align-items:stretch;gap:6px;padding:8px 6px;min-height:0}
+.app.roster-off .company-bar .cpick{flex:none;width:100%;min-width:0}
+.app.roster-off .company-bar .cpick-btn{width:100%;height:40px;min-height:40px;padding:0 2px;gap:1px;font-size:11px;justify-content:center}
+.app.roster-off .company-bar .bar-inline-search{display:flex;width:100%;height:40px;min-height:40px;padding:0 4px;gap:2px;justify-content:center}
+.app.roster-off .company-bar .bar-inline-search svg{width:13px;height:13px}
+.app.roster-off .company-bar .bar-inline-search input{font-size:11px;text-align:center}
+.app.roster-off .company-bar .create-bot-btn{width:100%;height:auto;min-height:44px;padding:4px 2px;font-size:11px;line-height:1.25;white-space:normal;text-align:center}
 .pill{gap:8px;min-width:0}.pill .face{width:30px;height:30px;border-radius:9px}
 .pill>div{display:flex;align-items:baseline;gap:8px;min-width:0}
 .pill b{font-size:15px;white-space:nowrap}
