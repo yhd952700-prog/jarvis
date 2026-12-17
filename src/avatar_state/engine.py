@@ -249,6 +249,10 @@ EVENT_STATE_MAP: Dict[str, AvatarState] = {
 #: 不改变员工头像状态、只动任务层/活动层的事件。
 _NO_AVATAR_CHANGE = frozenset({"task.queued"})
 
+#: 资源上限（E13 验收）：去重窗与异常留痕均有界，长跑不无限增长。
+MAX_SEEN_EVENT_IDS = 10000
+MAX_RETAINED_ERRORS = 100
+
 #: 事件 -> 任务层状态（带 task_id 时生效；未列出者不改变任务层）。
 _TASK_STATUS_BY_EVENT: Dict[str, TaskStatus] = {
     "task.queued": TaskStatus.QUEUED,
@@ -516,12 +520,25 @@ class AvatarStateEngine:
         self._event_sink = event_sink
         self._lock = threading.RLock()
         self._agents: Dict[str, _Agent] = {}
-        self._seen_event_ids = set()
+        # 去重窗有界（插入序 dict）：长跑不无限增长；窗外旧事件由
+        # 每员工 seq 高水位 stale 拦截（与持久层 dedup 窗同口径）。
+        self._seen_event_ids: Dict[str, None] = {}
         self._next_seq = 1
         self._subscribers: Dict[int, Tuple[Optional[str], Subscriber]] = {}
         self._next_subscriber_id = 1
         self.callback_errors: List[Exception] = []
         self.sink_errors: list[Exception] = []
+
+    def remember_event_id(self, event_id: str) -> None:
+        """记入去重窗（有界，超窗淘汰最旧）；持久层重放亦走此路。"""
+        self._seen_event_ids[event_id] = None
+        while len(self._seen_event_ids) > MAX_SEEN_EVENT_IDS:
+            self._seen_event_ids.pop(next(iter(self._seen_event_ids)))
+
+    @staticmethod
+    def _retain_error(errors: List[Exception], exc: Exception) -> None:
+        errors.append(exc)
+        del errors[:-MAX_RETAINED_ERRORS]
 
     def set_event_sink(
         self, sink: Callable[[Event, ApplyResult], None] | None
@@ -580,7 +597,7 @@ class AvatarStateEngine:
                 try:
                     self._event_sink(result.event, result)
                 except Exception as exc:  # noqa: BLE001
-                    self.sink_errors.append(exc)
+                    self._retain_error(self.sink_errors, exc)
         self._dispatch(notifications)
         return result
 
@@ -614,7 +631,7 @@ class AvatarStateEngine:
 
         if event.event_id in self._seen_event_ids:
             return reject(ApplyReason.DUPLICATE)
-        self._seen_event_ids.add(event.event_id)
+        self.remember_event_id(event.event_id)
 
         if event.type not in EVENT_STATE_MAP:
             return reject(ApplyReason.UNKNOWN_TYPE)
@@ -1149,7 +1166,11 @@ class AvatarStateEngine:
     def import_state(self, data: Mapping) -> None:
         with self._lock:
             self._next_seq = int(data.get("next_seq") or 1)
-            self._seen_event_ids = set(data.get("seen_event_ids") or [])
+            self._seen_event_ids = {}
+            for seen_id in list(data.get("seen_event_ids") or [])[
+                -MAX_SEEN_EVENT_IDS:
+            ]:
+                self._seen_event_ids[str(seen_id)] = None
             self._agents = {}
             for agent_id, raw in (data.get("agents") or {}).items():
                 agent = _Agent(
@@ -1317,4 +1338,4 @@ class AvatarStateEngine:
                 try:
                     callback(snapshot, event)
                 except Exception as exc:  # 隔离订阅者异常
-                    self.callback_errors.append(exc)
+                    self._retain_error(self.callback_errors, exc)
