@@ -1269,7 +1269,11 @@ class AuditStore:
                 error: Optional[BaseException] = None
                 try:
                     self._log_event_batch_locked(
-                        [it["event"] for it in batch], name="group_commit")
+                        [it["event"] for it in batch], name="group_commit",
+                        # Callers arrived via log_event; the durable failure
+                        # alert must say so, not "log_event_batch" -- group
+                        # commit is a transport detail, semantics unchanged.
+                        kind="log_event")
                 except BaseException as exc:  # noqa: BLE001 - fan out below
                     error = exc
                 for it in batch:
@@ -1537,7 +1541,8 @@ class AuditStore:
             return result
 
     def _log_event_batch_locked(
-        self, events: List[AuditEvent], name: str = "_attempt_log_event_batch"
+        self, events: List[AuditEvent], name: str = "_attempt_log_event_batch",
+        kind: str = "log_event_batch",
     ) -> "AuditBatchResult":
         try:
             return self._write_with_retry(
@@ -1546,7 +1551,11 @@ class AuditStore:
             )
         except Exception as exc:
             # Same fail-closed contract as the single append (CRIT-1C / D17).
-            record_audit_failure(self._db_path, kind="log_event_batch", error=exc)
+            # ``kind`` names the caller-facing entry point (log_event via
+            # group-commit vs the public log_event_batch), so operators
+            # reading the durable alert file are not misled by the
+            # transport. One alert line per failed transaction.
+            record_audit_failure(self._db_path, kind=kind, error=exc)
             raise
 
     def _attempt_log_event_batch(self, events: List[AuditEvent]) -> "AuditBatchResult":

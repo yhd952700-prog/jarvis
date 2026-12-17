@@ -74,11 +74,11 @@ def test_failed_batch_fails_callers_and_next_append_recovers(
     real = store._log_event_batch_locked
     calls = {"n": 0}
 
-    def flaky(events, name="_attempt_log_event_batch"):
+    def flaky(events, name="_attempt_log_event_batch", kind="log_event_batch"):
         calls["n"] += 1
         if calls["n"] == 1:
             raise RuntimeError("injected batch failure")
-        return real(events, name=name)
+        return real(events, name=name, kind=kind)
 
     monkeypatch.setattr(store, "_log_event_batch_locked", flaky)
     with pytest.raises(RuntimeError, match="injected"):
@@ -88,6 +88,33 @@ def test_failed_batch_fails_callers_and_next_append_recovers(
     assert event.event_hash
     ok, count = store.verify_integrity()
     assert ok and count == 1
+
+
+def test_failed_log_event_alert_kind_stays_log_event(tmp_path, monkeypatch):
+    """Group-commit is transport: a failed log_event alert says log_event.
+
+    Regression: the batch transaction hard-coded kind="log_event_batch",
+    so single-event callers' durable failure alerts were mislabelled.
+    The public log_event_batch entry point keeps its own kind.
+    """
+    from src.kernels.audit import AuditEvent, read_audit_failure_alerts
+
+    store = _store(tmp_path, monkeypatch)
+    db_path = str(tmp_path / "audit.db")
+
+    def boom(*_args, **_kwargs):
+        raise RuntimeError("injected batch failure")
+
+    monkeypatch.setattr(store, "_attempt_log_event_batch", boom)
+    with pytest.raises(RuntimeError, match="injected"):
+        _append(store, 1)
+    with pytest.raises(RuntimeError, match="injected"):
+        store.log_event_batch([AuditEvent(
+            event_id="gc-kind-1", event_type=AuditEventType.STATE_CHANGE,
+            principal_id="gc", scope=AuditScope.L1, timestamp=time.time(),
+            correlation_id="gc-kind", outcome="ok", details={})])
+    kinds = [a["kind"] for a in read_audit_failure_alerts(db_path)]
+    assert kinds == ["log_event", "log_event_batch"]
 
 
 def test_group_commit_opt_out_uses_direct_path(tmp_path, monkeypatch):
