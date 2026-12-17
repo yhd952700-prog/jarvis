@@ -20,7 +20,7 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
 
 from ..common.atomic_write import StorageWriteError
@@ -41,7 +41,6 @@ from .auth import (
     issue_token_for,
     resolve_secret_store,
     rotate_credential,
-    verify_credential,
 )
 
 logger = logging.getLogger(__name__)
@@ -109,23 +108,6 @@ class StatusRequest(BaseModel):
     reason: str = Field("", max_length=200)
 
 
-class PasswordResetRequest(BaseModel):
-    """改密请求。
-
-    * 管理者重置成员：只需 ``password``；
-    * 自己改自己：还必须带上 ``current_password``（令牌被盗也不能静默换密）。
-    """
-
-    password: str = Field(..., min_length=8, max_length=256)
-    current_password: Optional[str] = Field(None, max_length=256)
-
-    @field_validator("password")
-    @classmethod
-    def _password_not_blank(cls, value: str) -> str:
-        # min_length 只管长度：8 个空格仍是"空白密码"，必须在入口就拒绝。
-        if not value.strip():
-            raise ValueError("密码不能为空白")
-        return value
 
 
 class RecoveryResetRequest(BaseModel):
@@ -562,21 +544,6 @@ def _require_recovery_source(request: Request) -> str:
 # 静态路由（必须排在 ``/{principal}`` 之前）
 # --------------------------------------------------------------------------- #
 
-@router.get("/roles")
-def list_roles(
-    context: AccountContext = Depends(require_account_principal),
-) -> Dict[str, Any]:
-    """角色预设：登录后可读（2026-11-12 前为公开端点，未登录也能读到
-    全部角色预设与 scope 清单，现已收口）。不暴露任何层级信息。"""
-    return {
-        "roles": [
-            {"id": name, "permissions": sorted(_accounts.resolve_role(name, None))}
-            for name in sorted(_accounts.ROLE_PRESETS)
-        ],
-        "scopes": sorted(_accounts.GRANTABLE_SCOPES),
-    }
-
-
 def _settle_existing_root(
     manager,
     root: _accounts.AccountNode,
@@ -902,44 +869,6 @@ def set_self_registration(
     return {"allow": bool(settings.get("allow_self_registration"))}
 
 
-@router.get("")
-def list_accounts(context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
-    """任何账号都只返回**直接成员**；整棵树只走 ``/tree``（仅根可用）。
-
-    不返回 parent/depth/root：界面只需要"谁归我直接管"，层级结构不外泄。
-    ``is_direct`` 恒为 ``true``，供前端区分"这是可直接管理的成员列表"。
-    """
-    if context.standalone:
-        return {"members": [], "count": 0}
-    manager = get_identity_manager()
-    nodes = manager.account_nodes()
-    members: List[Dict[str, Any]] = []
-    for principal in sorted(nodes):
-        node = nodes[principal]
-        if node.parent_id != context.principal:
-            continue
-        entry = _public_member(node)
-        entry["is_direct"] = True
-        members.append(entry)
-    return {"members": members, "count": len(members)}
-
-
-@router.get("/tree")
-def account_tree(context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
-    """成员树视图：仅根账号可用（成员的视角永远是"只有自己这一层"）。"""
-    if not context.is_root or context.standalone:
-        raise deny(404, _accounts.CODE_SUBTREE_DENIED, _accounts.NEUTRAL_NOT_FOUND_MESSAGE)
-    manager = get_identity_manager()
-    nodes = manager.account_nodes()
-    warnings = list(
-        manager.describe_identity_namespaces().get("account_warnings") or []
-    )
-    return {
-        "tree": _accounts.tree_view(nodes, context.principal),
-        "warnings": warnings,
-    }
-
-
 def _unlink_response_file(path: str) -> None:
     """删流式导出的临时响应文件（失败静默，临时文件不阻塞响应）。"""
     with contextlib.suppress(OSError):
@@ -1251,26 +1180,6 @@ def reissue_activation(
     return response
 
 
-@router.patch("/{principal}/permissions")
-def update_permissions(
-    principal: str,
-    payload: PermissionsRequest,
-    context: AccountContext = Depends(require_account_principal),
-) -> Dict[str, Any]:
-    require_manage(context, principal)
-    snapshot = audit_failure_snapshot()
-    node = _kernel_call(
-        get_identity_manager().grant_account_permissions,
-        context.principal,
-        principal,
-        payload.grant,
-        payload.revoke,
-    )
-    response = {"account": _public_member(node)}
-    response.update(audit_notice_after(snapshot, "权限变更"))
-    return response
-
-
 @router.patch("/{principal}/status")
 def update_status(
     principal: str,
@@ -1296,62 +1205,6 @@ def update_status(
     )
     result.update(audit_notice_after(snapshot, "账号状态变更"))
     return result
-
-
-@router.post("/{principal}/password")
-def reset_password(
-    principal: str,
-    payload: PasswordResetRequest,
-    context: AccountContext = Depends(require_account_principal),
-) -> Dict[str, Any]:
-    """改密：管理者重置成员密码；本人可自助改密（需当前密码）。
-
-    管理者路径：写凭据 + 立即吊销旧令牌 + 哈希链审计。
-    自助路径：先校验 ``current_password``，再复用同一套"换凭据 + bump epoch"，
-    因此令牌被盗但不知道当前密码时无法静默夺号。
-    """
-    self_service = principal == context.principal
-    if self_service:
-        record = resolve_secret_store().credential_for(principal)
-        current = payload.current_password or ""
-        if not record or not verify_credential(current, record):
-            raise deny(
-                400,
-                CODE_CURRENT_PASSWORD_REJECTED,
-                "当前密码不正确",
-            )
-    else:
-        require_manage(context, principal)
-    if not rotate_credential(principal, payload.password):
-        raise deny(500, "ACCOUNT_CREDENTIAL_WRITE_FAILED", "密码重置失败")
-    manager = get_identity_manager()
-    _kernel_call(manager.bump_account_epoch, principal, "password-reset")
-    written = _kernel_call(
-        manager.record_event,
-        action="account.password.reset",
-        actor=context.principal,
-        target=principal,
-        outcome="allowed",
-        details={"credential": "rotated", "mode": "self" if self_service else "admin"},
-    )
-    response: Dict[str, Any] = {"ok": True}
-    if not written:
-        logger.warning(
-            "审计未写入：密码重置已完成但未留下审计记录 target=%s mode=%s",
-            principal,
-            "self" if self_service else "admin",
-        )
-        response["audit_written"] = False
-        response["audit_warning"] = AUDIT_NOT_WRITTEN_MESSAGE
-    if self_service:
-        # bump epoch 已让当前令牌失效：如实告知，前端不会把后续 401 当成故障。
-        response.update(
-            {
-                "requires_reauth": True,
-                "notice": "密码已修改，当前登录凭据已失效，请用新密码重新登录。",
-            }
-        )
-    return response
 
 
 @router.get("/{principal}/usage")

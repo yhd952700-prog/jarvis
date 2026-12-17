@@ -32,11 +32,11 @@ NEW_EXPORTS = [
 ]
 
 
-def test_registry_still_35_routes_and_39_page_files():
+def test_registry_32_routes_and_36_page_files_after_zero_account_retire():
     ids = re.findall(r'\{id:"([^"]+)"', REGISTRY)
-    assert len(ids) == 35, ids
+    assert len(ids) == 32, ids  # 三零账号页 2026-12-17 Hughes 批准退役
     pages = sorted((ROOT / "console-src" / "src" / "pages").glob("*.tsx"))
-    assert len(pages) == 39
+    assert len(pages) == 36
 
 
 def test_adapter_exports_pages35_wiring():
@@ -480,14 +480,15 @@ def test_index_pages35d_card_uses_adapter_only_no_backend_paths():
     assert "vaultUnlock" in INDEX
 
 
-def test_zero_account_pages_finalized_no_entry_backend_kept():
-    # 定版：Members/MembersPermissions/MyAccountSecurity 入口移除、
-    # 后端保留、API 零删除——2.0 页面不设入口，旧页文件与后端路由仍在。
+def test_zero_account_pages_retired_frontend_and_dedicated_backend():
+    # Hughes 2026-12-17 批准：前端都没了，没人用的后端删干净。
+    # 三页文件与 registry 入口已删；专属端点已删；共用身份底座保留。
     for label in ("Members", "MembersPermissions", "MyAccountSecurity"):
-        assert (ROOT / "console-src" / "src" / "pages" / f"{label}.tsx").exists(), label
+        assert not (ROOT / "console-src" / "src" / "pages" / f"{label}.tsx").exists(), label
+        assert f'id:"{label}"' not in REGISTRY, label
     doc = (ROOT / "docs" / "jarvis-2.0-pages35-migration.md").read_text(encoding="utf-8")
-    assert "零账号3页定版" in doc
-    assert "入口移除" in doc and "后端保留" in doc and "API零删除" in doc
+    assert "零账号3页退役" in doc
+    assert "专属后端已删" in doc and "共用身份底座保留" in doc
 
 
 def test_adapter_pages35d_calls_real_backend_paths_via_mock_fetch(tmp_path):

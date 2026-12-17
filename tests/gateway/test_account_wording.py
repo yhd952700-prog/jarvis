@@ -124,7 +124,6 @@ def test_account_user_text_has_no_hierarchy_words(_isolate):
 
         # 6) 成员可见的拒绝路径：整树、建号、跨主体读、开关
         member_denials = [
-            ("get", "/v1/accounts/tree", {}),
             ("post", "/v1/accounts", {"json": {"principal": "child1"}}),
             ("patch", "/v1/accounts/self-registration", {"json": {"allow": True}}),
             ("get", "/v1/accounts/root1", {}),

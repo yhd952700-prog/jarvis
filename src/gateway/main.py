@@ -3965,8 +3965,6 @@ def get_app() -> FastAPI:
     # TOTP 双重验证 + 备用码（查看/重新生成）：端点内部逐个依赖
     # ``require_account_principal``，ViewAs 只读视角一律拒绝；不挂全局
     # 人类闸门之外的额外闸门，与 accounts 同一挂载口径。
-    from .totp import router as totp_router
-    app.include_router(totp_router)
     _startup_mark("路由：totp（双重验证）完成")
 
     # Owner（超级管理员）面：全局总览 / 全部成员 / 全部任务 / 审计。

@@ -61,6 +61,13 @@
 
 ## 4. dist 变更账（护栏 4 留痕）
 
+### 2026-12-17 · 三零账号页退役 · Members/MembersPermissions/MyAccountSecurity 删除
+
+- **来源**：Hughes 批准「前端都没有，后端留着做什么」「查清没人用的后端就删掉」。逐接口查调用方后删旧控制台三页文件、registry 入口与 Settings/E6/Workbench 链接；专属后端端点同步删除（见 docs/jarvis-2.0-pages35-migration.md 零账号3页退役节），共用身份底座保留。按 §1 正典 stage.mjs 重建并 rsync promote（排除 console-contract.json，--delete）；ui2 未碰。
+- **变更**：sw.js VERSION=`ZEROACCOUNT-RETIRE-20261217`、预缓存 40 assets 对齐，Members/MembersPermissions/MyAccountSecurity chunk 已消失；主题 overlay 逐字复制。
+- **签章**：resign_console.py 重签（68 文件，指纹 `9acf36b4…`），护栏 5/5 PASS。
+- **时态**：本地分支待合并，不合并 V1.0、不发布、不推送。
+
 ### 2026-12-17 · r批线3 console dist晋升 · JARVIS本体进agent选择器
 
 - **来源**：基 integration/jarvis-2.0 @ `6d702163`，隔离分支 feature/r-jarvis-selector。根因：workbench/bots 只返回预建贾维斯 Bot 行（jarvis-bot-*、无 Space、prebuilt），本体真值 id `jarvis` 不在数据源，前端按空间+非预建过滤双重排除；后端守卫只认本体 id。后端加法暴露 `jarvis_agent` 真值（不进 bots 数组），console-src ownership lib 按全部空间语义入选（任意所选空间可选、保持/全局态不可选、预建行永不入选），payload 键集不变。按 §1 正典 stage.mjs 重建（两次构建资产名可复现；无关 chunk 归一化哈希后逐字一致，仅哈希传播）并 rsync promote（排除 console-contract.json，--delete）；ui2 连接模型页未碰。
