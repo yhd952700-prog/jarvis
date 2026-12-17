@@ -14,7 +14,7 @@ from __future__ import annotations
 import json
 import os
 import threading
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 from src.common.atomic_write import (
     atomic_write_text,

@@ -8,8 +8,10 @@ Why this module exists
 
 * 主体仍然只来自经核验的令牌（不读请求体）；
 * 账号节点来自身份内核的账号树；
-* 没有账号节点的主体（老部署、单机工具令牌）被当作**独立根**，可见范围只有
-  自己 —— 这是"单账号老用户不受影响"的兼容路径，不是提权。
+* 没有账号节点的主体（老部署、单机工具令牌）**仅在账号树完全为空时**被当作
+  **独立根**（与 ``auth._account_is_root`` 同口径），可见范围只有自己 ——
+  这是"单账号老用户不受影响"的兼容路径，不是提权。账号树已存在时，树外
+  主体不是 standalone、也不是根，只保留自己这一格可见范围。
 
 所有拒绝都走 :func:`deny`：稳定错误码 + 中性文案（不含上级/子账号/层级等词），
 且不会返回 500。越权尝试由调用方写审计（本模块只负责判定）。
@@ -120,6 +122,29 @@ def _standalone_node(principal: str) -> _accounts.AccountNode:
     )
 
 
+def _missing_account_node(
+    principal: str, *, tree_exists: bool
+) -> _accounts.AccountNode:
+    """无账号节点主体的合成节点。
+
+    账号树为空（老部署/单机）才是独立根；树已存在时树外主体 fail-closed：
+    ``parent_id`` 非 None 使 ``is_root``/``is_owner`` 为假、根隐式作用域不
+    生效，与 ``auth._account_is_root`` 对树外主体的回答一致。只把
+    ``standalone`` 改成 False 而保留根节点，会让只查 ``is_root`` 的根门
+    反而对树外令牌放行。
+    """
+    if not tree_exists:
+        return _standalone_node(principal)
+    return _accounts.AccountNode(
+        principal=principal,
+        parent_id="",
+        depth=1,
+        root_id="",
+        permissions=frozenset(),
+        source="outside_tree",
+    )
+
+
 def validate_view_as(viewer: str, target: str) -> None:
     """校验一次 ViewAs 请求是否合法；非法时 raise 403（中性文案）。
 
@@ -166,13 +191,15 @@ def require_account_principal(
     subject, _metadata = _human_claims(payload)
     manager = get_identity_manager()
     node = manager.get_account(subject)
-    standalone = node is None
-    if node is None:
-        # 老部署 / 单机工具令牌：视作"只有自己"的独立根，绝不因此看到别人。
-        node = _standalone_node(subject)
+    missing = node is None
+    # standalone 仅在账号树完全为空时成立（对齐 auth._account_is_root）；
+    # 树已存在时树外主体既非 standalone 也非根。
+    standalone = missing and not manager.account_nodes()
+    if missing:
+        node = _missing_account_node(subject, tree_exists=not standalone)
     if node.status != _accounts.ACCOUNT_STATUS_ACTIVE:
         raise deny(403, "ACCOUNT_UNAVAILABLE", "该账号当前不可用")
-    subtree = tuple(manager.subtree_principals(subject)) if not standalone else (subject,)
+    subtree = (subject,) if missing else tuple(manager.subtree_principals(subject))
     if not subtree:
         subtree = (subject,)
     target = (view_as_target_var.get() or "").strip()
@@ -307,12 +334,16 @@ def key_scope_for(
         manager = get_identity_manager()
         node = manager.get_account(principal)
         if node is None:
+            # 与 require_account_principal 同口径：树为空才是独立根
+            # （可认无归属历史模型）；树已存在时树外主体按成员收窄，
+            # 不得借 Key 视角拿到根的 allow_unowned。
+            standalone = not manager.account_nodes()
             return KeyScope(
                 principal=principal,
-                is_root=True,
+                is_root=standalone,
                 visible_to=(principal,),
-                allow_unowned=True,
-                allow_owners=(principal, ""),
+                allow_unowned=standalone,
+                allow_owners=(principal, "") if standalone else (principal,),
             )
         context = AccountContext(
             principal=principal,

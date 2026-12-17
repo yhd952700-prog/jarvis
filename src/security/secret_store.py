@@ -42,6 +42,7 @@ from src.common.env_compat import (
     legacy_home_subdir,
     platform_data_dir,
 )
+from src.common.fs_permissions import ensure_restricted_to_current_user
 
 logger = logging.getLogger(__name__)
 
@@ -271,11 +272,17 @@ _NONCE_LEN = 12
 
 
 def _secure_chmod(path: str) -> None:
-    """Best-effort chmod 0600 (no-op where the platform ignores it)."""
+    """把密钥文件收紧为仅当前用户。
+
+    Windows 上 ``os.chmod`` 只切换只读位、不构成访问控制（DACL 仍继承
+    父目录），必须走 ``ensure_restricted_to_current_user`` 的 DACL 收紧
+    + 读回复核；POSIX 上该入口退回 0600 并复核 mode 位。收紧失败只记
+    告警不抛：密钥已经落盘，抛错反而让调用方以为没写成而重试覆盖。
+    """
     try:
-        os.chmod(path, 0o600)
-    except OSError:
-        pass
+        ensure_restricted_to_current_user(Path(path))
+    except Exception:  # noqa: BLE001 - 权限收紧失败不掩盖已完成的写入
+        logger.warning("收紧密钥文件权限失败：%s", path, exc_info=True)
 
 
 def _derive_kek(
@@ -526,6 +533,23 @@ class InMemorySecretStore(SecretStore):
 # --------------------------------------------------------------------------- #
 # Local encrypted store
 # --------------------------------------------------------------------------- #
+def _read_generated_kek(path: str) -> bytes:
+    """读已落盘的生成型 KEK；非 32 字节一律拒绝（fail-closed）。
+
+    创建侧曾对非 32 字节 key 文件用随机盐派生、解包侧却拿原文当 KEK，
+    两边不一致，建出的库重启即解不开。创建与解包现在同口径：只认
+    32 字节原始 KEK，其余明确拒绝，绝不静默派生出一次性密钥。
+    """
+    _secure_chmod(path)  # 老文件读取路径自愈（Windows DACL / POSIX 0600）
+    kek = Path(path).read_bytes()
+    if len(kek) != 32:
+        raise SecretBackendUnavailable(
+            f"master key file {path} must contain exactly 32 bytes "
+            f"(got {len(kek)}); refusing to derive a one-off KEK"
+        )
+    return kek
+
+
 class LocalEncryptedSecretStore(SecretStore):
     """AES-GCM encrypted, file-backed secret store (chmod 0600).
 
@@ -603,9 +627,7 @@ class LocalEncryptedSecretStore(SecretStore):
         if self._key_file:
             gen_path = self._key_file
         if os.path.exists(gen_path):
-            kek = Path(gen_path).read_bytes()
-            if len(kek) != 32:
-                kek = _derive_kek(kek.decode("utf-8", "replace"), secrets.token_bytes(16))
+            kek = _read_generated_kek(gen_path)
         else:
             kek = secrets.token_bytes(32)
             # 生成型 KEK 只写一次：固定名临时文件 + 截断写会在并发初始化时
@@ -633,6 +655,7 @@ class LocalEncryptedSecretStore(SecretStore):
         _secure_chmod(master_path)
 
     def _unwrap_existing(self, master_path: str) -> bytes:
+        _secure_chmod(master_path)  # 老装机文件读取时自愈 DACL/0600
         payload = json.loads(Path(master_path).read_text(encoding="utf-8"))
         salt = base64.b64decode(payload.get("salt", ""))
         blob = base64.b64decode(payload["wrapped_dek"])
@@ -650,7 +673,7 @@ class LocalEncryptedSecretStore(SecretStore):
                 raise SecretBackendUnavailable(
                     f"generated KEK file missing at {gen_path}; cannot unlock store"
                 )
-            kek = Path(gen_path).read_bytes()
+            kek = _read_generated_kek(gen_path)
         try:
             return AESGCM(kek).decrypt(nonce, wrapped, b"dek")
         except Exception as exc:  # invalid tag => wrong passphrase / corrupt KEK
@@ -783,9 +806,9 @@ class LocalEncryptedSecretStore(SecretStore):
             snapshot[name] = value
 
         old_passphrase, old_key_file = self._passphrase, self._key_file
+        old_dek = self._dek
         self._passphrase = new_passphrase
         self._key_file = new_key_file
-        self._dek = secrets.token_bytes(32)
         # 轮换同样要串行：否则并发的首次初始化/轮换会各自写出不同的
         # master.kek，后写者让先写者刚重新加密的密文全部解不开。
         master_path = self._master_path()
@@ -793,12 +816,16 @@ class LocalEncryptedSecretStore(SecretStore):
             with exclusive_file_lock(
                 f"{master_path}.lock", description="密钥库主密钥"
             ):
-                kek, kek_kind, salt = self._resolve_kek()
                 try:
+                    # 先解析新 KEK（非 32 字节 key 文件在此拒绝）再换 DEK：
+                    # 解析失败时旧 DEK/旧配置原样保留，活库仍可用。
+                    kek, kek_kind, salt = self._resolve_kek()
+                    self._dek = secrets.token_bytes(32)
                     self._wrap_and_persist_master(kek, kek_kind, salt)
                 except Exception:
                     # Roll the config back so the live store stays usable.
                     self._passphrase, self._key_file = old_passphrase, old_key_file
+                    self._dek = old_dek
                     raise
                 for name, value in snapshot.items():
                     self.set(name, value)

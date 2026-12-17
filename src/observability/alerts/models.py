@@ -41,11 +41,53 @@ class AlertType(Enum):
 
 @dataclass
 class AlertThreshold:
-    """Threshold configuration for metric alerts."""
+    """Threshold configuration for metric alerts.
+
+    本模块只定义一次：此前同名类定义两遍、后者遮蔽前者，且两份都没有
+    ``from_dict``/``to_dict``——``Alert.from_dict`` 带 threshold 时直接
+    AttributeError，``Alert.to_dict`` 又不写 threshold，往返即丢。
+    """
     operator: str          # "gt", "gte", "lt", "lte", "eq", "ne"
     value: float           # 阈值
     duration: float = 0.0  # 持续时长(秒)，阈值必须连续触发多长时间才报警
     timeout: float = 0.0  # 超时时间(秒)，若长时间未恢复则触发持续告警
+
+    def check(self, current_value: float) -> Optional[bool]:
+        """
+        Check if current value triggers the threshold.
+
+        Returns:
+            None: value within threshold
+            True: value exceeds threshold
+            False: value below threshold
+        """
+        operators = {
+            "gt": current_value > self.value,
+            "gte": current_value >= self.value,
+            "lt": current_value < self.value,
+            "lte": current_value <= self.value,
+            "eq": current_value == self.value,
+            "ne": current_value != self.value,
+        }
+        return operators.get(self.operator)
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "operator": self.operator,
+            "value": self.value,
+            "duration": self.duration,
+            "timeout": self.timeout,
+        }
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> "AlertThreshold":
+        data = data or {}
+        return cls(
+            operator=data.get("operator", "gte"),
+            value=float(data.get("value", 0.0)),
+            duration=float(data.get("duration", 0.0)),
+            timeout=float(data.get("timeout", 0.0)),
+        )
 
 
 @dataclass
@@ -75,6 +117,7 @@ class Alert:
             "message": self.message,
             "source": self.source,
             "metric_name": self.metric_name,
+            "threshold": self.threshold.to_dict() if self.threshold else None,
             "state": self.state.name,
             "fired_at": self.fired_at,
             "resolved_at": self.resolved_at,
@@ -100,34 +143,6 @@ class Alert:
             tags=data.get("tags", {}),
             extra=data.get("extra", {}),
         )
-
-
-@dataclass
-class AlertThreshold:
-    """Threshold configuration for metric alerts."""
-    operator: str          # "gt", "gte", "lt", "lte", "eq", "ne"
-    value: float           # 阈值
-    duration: float = 0.0  # 持续时长(秒)，阈值必须连续触发多长时间才报警
-    timeout: float = 0.0  # 超时时间(秒)，若长时间未恢复则触发持续告警
-
-    def check(self, current_value: float) -> Optional[bool]:
-        """
-        Check if current value triggers the threshold.
-
-        Returns:
-            None: value within threshold
-            True: value exceeds threshold
-            False: value below threshold
-        """
-        operators = {
-            "gt": current_value > self.value,
-            "gte": current_value >= self.value,
-            "lt": current_value < self.value,
-            "lte": current_value <= self.value,
-            "eq": current_value == self.value,
-            "ne": current_value != self.value,
-        }
-        return operators.get(self.operator)
 
 
 @dataclass
@@ -194,12 +209,7 @@ class AlertRule:
             "description": self.description,
             "alert_type": self.alert_type.value,
             "metric_name": self.metric_name,
-            "threshold": {
-                "operator": self.threshold.operator,
-                "value": self.threshold.value,
-                "duration": self.threshold.duration,
-                "timeout": self.threshold.timeout,
-            },
+            "threshold": self.threshold.to_dict(),
             "severity": self.severity.name,
             "evaluation_interval": self.evaluation_interval,
             "evaluation_count": self.evaluation_count,
@@ -218,12 +228,7 @@ class AlertRule:
             description=data.get("description", ""),
             alert_type=AlertType(data.get("alert_type", "metric_threshold")),
             metric_name=data.get("metric_name"),
-            threshold=AlertThreshold(
-                operator=thr.get("operator", "gte"),
-                value=float(thr.get("value", 0.0)),
-                duration=float(thr.get("duration", 0.0)),
-                timeout=float(thr.get("timeout", 0.0)),
-            ),
+            threshold=AlertThreshold.from_dict(thr),
             severity=AlertSeverity[data.get("severity", "MEDIUM")],
             evaluation_interval=float(data.get("evaluation_interval", 60.0)),
             evaluation_count=int(data.get("evaluation_count", 1)),

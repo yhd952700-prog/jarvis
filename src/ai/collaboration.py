@@ -615,14 +615,17 @@ class MultiAgentTeam:
             outcome: Dict[str, Any] = {}
             error_text = ""
 
-            def _execute() -> None:
+            # 默认参绑定本轮 outcome：超时重试会把 outcome 重新绑定为新
+            # dict，闭包若按变量捕获，上一轮晚归线程会把结果写进重试轮
+            # 的 dict，污染重试判定。
+            def _execute(_outcome: Dict[str, Any] = outcome) -> None:
                 try:
-                    outcome.update(
+                    _outcome.update(
                         worker.agent.execute(received[0].payload.get("task", task), **kwargs)
                     )
                 except Exception as exc:  # noqa: BLE001 - 执行异常进任务记录
-                    outcome["status"] = "failed"
-                    outcome["error"] = str(exc)
+                    _outcome["status"] = "failed"
+                    _outcome["error"] = str(exc)
 
             worker_thread = threading.Thread(target=_execute, daemon=True)
             worker_thread.start()
