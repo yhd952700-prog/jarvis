@@ -1866,8 +1866,11 @@ class AIStateManager:
 
     # ── 任务台账（SQLite 投影，写穿透）────────────────────────
 
-    #: goal 进入终态的判定（写 ``completed_at`` 用；interrupted 单独在收敛处打点）
-    _TERMINAL_GOAL_STATES = frozenset({"completed", "failed", "cancelled"})
+    #: goal 进入终态的判定（写 ``completed_at`` 用；interrupted 单独在收敛处打点）。
+    #: 与上方归档用的 ``_TERMINAL_GOAL_STATES``（含 interrupted/stopped/error
+    #: 等可归档态）是两个口径，绝不可同名——同名时后定义遮蔽先定义，
+    #: 归档候选筛选会被收窄成这三态。
+    _COMPLETED_AT_GOAL_STATES = frozenset({"completed", "failed", "cancelled"})
 
     def task_ledger(self):
         """懒加载任务台账；台账不可用时返回 ``None``（绝不影响目标执行）。"""
@@ -1998,7 +2001,7 @@ class AIStateManager:
         * 老数据没有该字段就保持没有，读侧退回 ``created_at``。
         """
         state = str(entry.get("state") or "").strip().lower()
-        if state in cls._TERMINAL_GOAL_STATES:
+        if state in cls._COMPLETED_AT_GOAL_STATES:
             if not entry.get("completed_at"):
                 entry["completed_at"] = time.time()
         else:

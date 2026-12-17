@@ -121,13 +121,6 @@ def _cloud_post(path: str, config: Dict[str, str], **kwargs: Any):
     return response
 
 
-class LocalSttProvider:
-    name = "local"
-
-    def transcribe(self, data: bytes, filename: str, language: str = "zh") -> TranscribeResult:
-        return transcribe_audio(data, filename, language)
-
-
 # --- 云端 TTS 成本上限 --------------------------------------------------- #
 # 价目：OpenAI 官方定价页（2026-12-08 实查，developers.openai.com 模型页）：
 # tts-1 $15 / 100 万字符、tts-1-hd $30 / 100 万字符，均按发送字符计

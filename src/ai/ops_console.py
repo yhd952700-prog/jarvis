@@ -542,7 +542,7 @@ def control_bot(bot_id: str, action: str, *, actor: str = "owner",
         policy = dict(current.get("policy") or {})
         current_cap = policy.get("cost_cap") or policy.get("max_cost") or 0
         new_cap = float(current_cap or 0) + float(amount)
-        patch = {"cost_cap": new_cap} if "cost_cap" in policy or True else {}
+        patch = {"cost_cap": new_cap}
         try:
             view = set_employee_budget(bot_id, patch)
         except Exception:
