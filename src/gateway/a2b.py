@@ -314,8 +314,8 @@ def takeover_stalled(task_id: str, bot_id: str, *, owner: str = "") -> Dict[str,
     state = load_state()
     state.setdefault("stalled", []).append(record)
     save_state(state)
-    _emit("task.lifecycle", {"task_id": str(task_id), "event": "taken_over",
-                             "status": "taken_over", "bot_id": str(bot_id)})
+    emit_task_event(task_id, "taken_over", status="taken_over",
+                    bot_id=str(bot_id))
     try:
         report_stuck(f"搁置的任务 {task_id}", f"已经很久没进展，{bot_id} 先接过来推进了，缺材料会再来问你。", owner=str(owner or ""), bot_id=str(bot_id or ""))
     except Exception:  # noqa: BLE001 - 通知失败不影响承接记录
@@ -348,12 +348,10 @@ def report_missing_material(task_id: str, missing: str, *, owner: str = "", bot_
     save_state(state)
     # 真实受阻事件：带 bot_id 才归属到员工（dependency.blocked），
     # 不带则适配层丢弃计数，绝不猜员工。
-    _emit("task.lifecycle", {"task_id": str(task_id),
-                             "event": "waiting_material",
-                             "status": "waiting_material",
-                             "bot_id": str(bot_id or ""),
-                             "missing": what, "reason": what,
-                             "waiting_on": "Hughes"})
+    emit_task_event(task_id, "waiting_material", status="waiting_material",
+                    bot_id=str(bot_id or ""),
+                    extra={"missing": what, "reason": what,
+                           "waiting_on": "Hughes"})
     return {"task_id": str(task_id), "missing": what, "notice_id": notice.get("id"),
             "message": "已经告诉 Hughes 缺什么了，等他补上再继续，不会自己猜着干。"}
 
@@ -382,11 +380,9 @@ def resolve_missing_material(task_id: str, *, owner: str = "",
     save_state(state)
     effective_bot = str(bot_id or "").strip() or str(
         resolved[-1].get("bot_id") or "")
-    _emit("task.lifecycle", {"task_id": str(task_id),
-                             "event": "unblocked",
-                             "status": "material_supplied",
-                             "bot_id": effective_bot,
-                             "missing": str(resolved[-1].get("missing") or "")})
+    emit_task_event(task_id, "unblocked", status="material_supplied",
+                    bot_id=effective_bot,
+                    extra={"missing": str(resolved[-1].get("missing") or "")})
     return {"task_id": str(task_id), "status": "material_supplied",
             "bot_id": effective_bot,
             "missing": str(resolved[-1].get("missing") or ""),
@@ -450,9 +446,8 @@ def delegate_subtask(
     state.setdefault("delegations", []).append(record)
     save_state(state)
     # 派活者真实进入等待审批（还没真正派下去，不发协作活动）。
-    _emit("approval.changed", {"approval_id": created["approval_id"],
-                               "operation": "team.subtask", "status": "pending",
-                               "bot_id": str(from_bot)})
+    emit_approval_event(created["approval_id"], "team.subtask", "pending",
+                        bot_id=str(from_bot), run_id=created["run_id"])
     # H2：待审批通知按派活员工的 approval 偏好过滤发送。
     try:
         from .config_consumption import notify_bot_event
@@ -535,11 +530,10 @@ def request_human_decision(
     state = load_state()
     state.setdefault("human_waits", {})[str(task_id)] = record
     save_state(state)
-    _emit("task.lifecycle", {"task_id": str(task_id), "event": "waiting_human",
-                             "status": "等你确认",
-                             "bot_id": str(bot_id or ""),
-                             "prompt": question_clean,
-                             "question": question_clean})
+    emit_task_event(task_id, "waiting_human", status="等你确认",
+                    bot_id=str(bot_id or ""), run_id=created["run_id"],
+                    extra={"prompt": question_clean,
+                           "question": question_clean})
     return record
 
 
@@ -1458,7 +1452,8 @@ def set_bot_status(bot_id: str, status: str, *, progress: Optional[int] = None,
 
 
 def emit_task_event(task_id: str, event: str, *, status: str = "", title: str = "",
-                    bot_id: str = "", run_id: str = "") -> Optional[Dict[str, Any]]:
+                    bot_id: str = "", run_id: str = "",
+                    extra: dict[str, Any] | None = None) -> dict[str, Any] | None:
     """任务生命周期事件（创建/开始/完成/卡住/接管/等人）：状态变化处调这个。
 
     bot_id 是员工归属（吉祥物状态据此归属；不带则适配层丢弃计数）。
@@ -1469,6 +1464,8 @@ def emit_task_event(task_id: str, event: str, *, status: str = "", title: str = 
         data["bot_id"] = str(bot_id).strip()
     if str(run_id or "").strip():
         data["run_id"] = str(run_id).strip()
+    if extra:
+        data.update(extra)
     return _emit("task.lifecycle", data)
 
 

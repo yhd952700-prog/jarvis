@@ -208,10 +208,12 @@ SOURCE_STATUS: List[Dict[str, Any]] = [
         "source": "gateway.a2b task.lifecycle / approval.changed (a2a PushHub)",
         "events": ["task.lifecycle", "approval.changed"],
         "status": "partial",
-        "note": "delegate pending approval.changed 带 bot_id=from_bot、"
-        "waiting_human/waiting_material/taken_over 带 bot_id（调用方"
-        "传了才有）；emit_task_event/emit_approval_event 支持 bot_id/"
-        "task_id/run_id 参数但暂无调用方。无归属丢弃计数，不猜。",
+        "note": "mascot-producers2 接通调用方：a2b delegate/human/"
+        "缺材料/接管经 emit_task_event/emit_approval_event 发出；"
+        "tasks_api retry/subtask 状态/batch assign+set_status 发 "
+        "task.lifecycle（归属只认 assignee 为已存在员工，旧名字 id "
+        "不归属）；MCP 写类建单发 approval.changed pending。"
+        "无归属丢弃计数，不猜。",
     },
     {
         "source": "kernels.execution / ai.lcore / workflow.engine (EventBus)",
@@ -253,7 +255,10 @@ SOURCE_STATUS: List[Dict[str, Any]] = [
         "status": "connected",
         "note": "聊天工具分发 + kernel 能力真分发（action_started "
         "在 scope 闸后、执行器调用前）双路，带 agent_id/task_id/"
-        "run_id。MCP 等其它旁路执行面未覆盖，不冒充。",
+        "run_id。mascot-producers2 补 MCP 旁路：网关 /v1/mcp/call 与 "
+        "/servers/{name}/call 带 bot_id（确证员工）时真实执行前后 "
+        "tool.start/tool.end/tool.error，写类待批先 awaiting、批准"
+        "执行前 granted 解除；无 bot_id 机主手动调用不归属。",
     },
     {
         "source": "permission_center pause/approval",
@@ -273,7 +278,10 @@ SOURCE_STATUS: List[Dict[str, Any]] = [
         "归属只认 run inputs 的 from_bot/bot_id（delegate 子任务、"
         "human decision 写入），approved->approval.granted、"
         "rejected/expired->approval.rejected，解除 awaiting_approval "
-        "锁定。普通 workflow 节点审批 inputs 无员工归属时丢弃计数，"
+        "锁定。mascot-producers2 补普通 workflow 节点审批：运行 "
+        "API bot_id 服务端确证后盖 inputs.bot_id（剥客户端自带归属"
+        "键）、scheduler 触发 config.bot_id 同理，requested 进 "
+        "awaiting、decided/expired 解除。无归属仍丢弃计数，"
         "不拿 submitted_by 冒充员工。",
     },
     {
@@ -291,8 +299,13 @@ SOURCE_STATUS: List[Dict[str, Any]] = [
         "note": "Agent.stop->process.exit、recover->connection.restored；"
         "员工创建/恢复归档->connection.restored（idle）、归档->"
         "connection.lost（offline）、删除->process.exit（offline）。"
-        "锁定态不由生命周期解除（引擎聚合）。模型/设备断连检测仍"
-        "无生产者，不冒充；进程重启后无事件员工 API 呈 offline"
+        "锁定态不由生命周期解除（引擎聚合）。mascot-producers2 补"
+        "模型断连：test-connection/discover 真实失败、provider "
+        "停用/删除 -> 默认模型绑该 provider 且无异 provider 备用"
+        "模型的员工 connection.lost；真实成功且当前 offline 才 "
+        "restored（不踩 working/锁定态，无定时器探活）。设备断连"
+        "无员工绑定字段（device_registry/cross_device 实查），"
+        "仍无生产者，不冒充；进程重启后无事件员工 API 呈 offline"
         "（no_runtime_event_yet），不冒充待命。",
     },
     {
@@ -850,6 +863,31 @@ def notify_connection_restored(agent_id: Any) -> bool:
 def notify_process_exit(agent_id: Any) -> bool:
     return _notify(agent_id, "process.exit",
                    payload={"source_event": "process.exit"})
+
+
+def resolve_known_bot_id(bot_id: Any) -> str:
+    """确证员工归属：bot_id 必须是已存在员工（或 jarvis 本体）才返回。
+
+    MCP 旁路 / workflow 运行 / 任务台账等新生产者的归属闸：调用方
+    声称的 bot_id/assignee_id 若不是真员工（旧台账名字 id、伪造、
+    已删除），返回 "" 走无归属丢弃计数，绝不为不存在的员工造状态。
+    查不到员工库时同样返回 ""（不猜）。
+    """
+    clean = bot_id.strip() if isinstance(bot_id, str) else ""
+    if not clean:
+        return ""
+    if clean == "jarvis":
+        return clean
+    try:
+        from src.workbench.store import get_workbench_store
+
+        bot = get_workbench_store().get_bot_unscoped(clean)
+    except Exception:  # noqa: BLE001 - 员工库不可用不猜归属
+        logger.warning("resolve_known_bot_id lookup failed", exc_info=True)
+        return ""
+    if bot is None or bot.get("archived"):
+        return ""
+    return clean
 
 
 def notify_user_input_required(

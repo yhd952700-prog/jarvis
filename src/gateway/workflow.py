@@ -44,6 +44,10 @@ class DuplicateRequest(BaseModel):
 class RunRequest(BaseModel):
     inputs: Dict[str, Any] = Field(default_factory=dict, description="本次运行的输入变量")
     trigger_payload: Dict[str, Any] = Field(default_factory=dict)
+    # 吉祥物归属：本次运行派给哪位员工。服务端校验员工存在后盖
+    # inputs.bot_id（覆盖 inputs 自带归属键防冒充）；审批节点
+    # requested/decided/expired 据此进/出 awaiting_approval。
+    bot_id: str = Field(default="", max_length=128)
 
 
 class FireEventRequest(BaseModel):
@@ -383,12 +387,26 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     ) -> Dict[str, Any]:
         record = _require_definition(def_id, viewer)
         body = payload or RunRequest()
+        inputs = dict(body.inputs or {})
+        # 归属键只认服务端盖章：先剥掉客户端自带的，再按 bot_id
+        # 确证写入（普通 workflow 节点审批的 awaiting 生产者）。
+        for key in ("from_bot", "bot_id", "agent_id", "employee_id"):
+            inputs.pop(key, None)
+        if str(body.bot_id or "").strip():
+            from src.avatar_state_adapters import resolve_known_bot_id
+
+            resolved = resolve_known_bot_id(body.bot_id)
+            if not resolved:
+                raise HTTPException(status_code=422, detail={
+                    "code": "unknown_bot",
+                    "message": f"没有这位员工：{body.bot_id}，不能把流程派给他。"})
+            inputs["bot_id"] = resolved
         try:
             run = _runtime().start_run(
                 record,
                 trigger_type="manual",
                 trigger_payload=body.trigger_payload,
-                inputs=body.inputs,
+                inputs=inputs,
                 submitted_by=_viewer_identity(viewer),
                 owner_account_id=str(record.get("owner_account_id") or ""),
             )

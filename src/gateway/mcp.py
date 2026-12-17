@@ -56,6 +56,9 @@ def _package_version(name: str) -> Optional[str]:
 class MCPCallRequest(BaseModel):
     tool: str = Field(default="", max_length=100)
     arguments: Dict[str, Any] = Field(default_factory=dict)
+    # 吉祥物归属：以哪位员工身份调工具（tool_running 生产者）。
+    # 必须是已存在员工，否则 422；不带则机主手动调用、不归属。
+    bot_id: str = Field(default="", max_length=128)
 
 
 class MCPServerUpsert(BaseModel):
@@ -78,6 +81,9 @@ class MCPExternalCallRequest(BaseModel):
     # 写类调用（保留字段只为兼容旧客户端，置 true 也只会建待批单）。
     confirm: bool = False
     approval_id: Optional[str] = Field(default=None, max_length=128)
+    # 吉祥物归属（同 MCPCallRequest.bot_id）：写类待批时写进审批
+    # run inputs，员工进 awaiting_approval，决定后解除再执行。
+    bot_id: str = Field(default="", max_length=128)
 
 
 def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIRouter:
@@ -93,6 +99,32 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 detail={"code": "not_owner", "message": "只有 Owner 能调 MCP 内部工具"},
             )
         return _principal(viewer)
+
+    def _avatar_bot(bot_id: str) -> str:
+        """校验吉祥物归属：声称的 bot_id 必须是已存在员工。"""
+        clean = str(bot_id or "").strip()
+        if not clean:
+            return ""
+        from src.avatar_state_adapters import resolve_known_bot_id
+
+        resolved = resolve_known_bot_id(clean)
+        if not resolved:
+            raise HTTPException(status_code=422, detail={
+                "code": "unknown_bot",
+                "message": f"没有这位员工：{clean}，不能把工具调用记到他头上。"})
+        return resolved
+
+    def _tool_started(bot_id: str, tool: str) -> None:
+        if bot_id:
+            from src.avatar_state_adapters import notify_tool_started
+
+            notify_tool_started(bot_id, tool)
+
+    def _tool_finished(bot_id: str, tool: str, success: bool) -> None:
+        if bot_id:
+            from src.avatar_state_adapters import notify_tool_finished
+
+            notify_tool_finished(bot_id, tool, success=success)
 
     @router.get("/status")
     def mcp_status(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
@@ -128,11 +160,20 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 detail={"code": "empty_tool", "message": "要调的工具名不能为空"},
             )
         from src.adapters.mcp.mcp_adapter import (
+            MCP_INTERNAL_TOOLS,
             MCPDisabledError,
             MCPToolError,
             call_internal_tool,
+            is_adapter_enabled,
         )
 
+        bot_id = _avatar_bot(payload.bot_id)
+        # 工具真分发前才进 tool_running：开关关/白名单外根本没执行，
+        # 不发 started（否则员工会被假 error 锁定）。
+        dispatched = bool(bot_id) and is_adapter_enabled() \
+            and tool in MCP_INTERNAL_TOOLS
+        if dispatched:
+            _tool_started(bot_id, tool)
         try:
             result = await call_internal_tool(
                 tool, payload.arguments, owner, timeout=30.0
@@ -156,6 +197,8 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 detail={"code": "bad_tool", "message": str(exc)},
             ) from exc
         except MCPToolError as exc:
+            if dispatched:
+                _tool_finished(bot_id, tool, False)
             _audit(
                 "mcp.call_failed", principal_id=owner, outcome="deny",
                 details={"tool": tool, "error": str(exc)}, correlation_id="",
@@ -165,6 +208,8 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 detail={"code": "mcp_tool_error", "message": str(exc)},
             ) from exc
         except asyncio.TimeoutError as exc:
+            if dispatched:
+                _tool_finished(bot_id, tool, False)
             _audit(
                 "mcp.call_timeout", principal_id=owner, outcome="deny",
                 details={"tool": tool, "timeout_seconds": 30}, correlation_id="",
@@ -173,6 +218,23 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 status_code=504,
                 detail={"code": "mcp_timeout", "message": "内部 MCP 工具调用超时（30 秒）"},
             ) from exc
+        except Exception as exc:  # noqa: BLE001 - 协议层异常也要收尾状态
+            # 如 system.status 无 status_fn 未注册时 FastMCP 抛
+            # ToolError：工具没跑成，如实 502 并发 tool.error，
+            # 不能让员工卡在 tool_running。
+            if dispatched:
+                _tool_finished(bot_id, tool, False)
+            _audit(
+                "mcp.call_failed", principal_id=owner, outcome="deny",
+                details={"tool": tool, "error": str(exc)},
+                correlation_id="",
+            )
+            raise HTTPException(
+                status_code=502,
+                detail={"code": "mcp_tool_error", "message": str(exc)},
+            ) from exc
+        if dispatched:
+            _tool_finished(bot_id, tool, True)
         _audit(
             "mcp.call", principal_id=owner, outcome="success",
             details={"tool": tool}, correlation_id="",
@@ -345,6 +407,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                            "先 discover 再调用。"})
         from src.mcp_client.bridge import classify_tool
 
+        bot_id = _avatar_bot(payload.bot_id)
         kind = classify_tool(known[tool_name])
         if kind == "write":
             # S3-4 正式审批流：写类调用先建待批记录（审批中心同一条），
@@ -354,7 +417,16 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             if not payload.approval_id:
                 record = approval_flow.request_write_call(
                     server=name, tool=tool_name, arguments=payload.arguments,
-                    submitted_by=owner, owner_account_id=owner)
+                    submitted_by=owner, owner_account_id=owner,
+                    bot_id=bot_id)
+                if bot_id:
+                    # 建单即真等待：员工进 awaiting_approval；决定时
+                    # workflow.approval.decided 按 inputs.bot_id 解除。
+                    from .a2b import emit_approval_event
+
+                    emit_approval_event(
+                        record["approval_id"], f"mcp.write:{name}.{tool_name}",
+                        "pending", bot_id=bot_id)
                 _audit("mcp.external_call_pending_approval", principal_id=owner,
                        outcome="pending",
                        details={"server": name, "tool": tool_name,
@@ -388,8 +460,25 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
 
                 return call_external_tool_sync(cfg, tool_, arguments_)
 
-            outcome = approval_flow.execute_write_call(
-                payload.approval_id, executor=_exec, actor=owner)
+            # 执行归属以建单时写明的 bot_id 为准（本次请求可补）；
+            # 审批已真批准，先发 granted 解除 awaiting 锁定再进
+            # tool_running（决定事件已发过时重复 granted 无害）。
+            exec_bot = str(status.get("bot_id") or "") or bot_id
+            if exec_bot:
+                from .a2b import emit_approval_event
+
+                emit_approval_event(
+                    payload.approval_id, f"mcp.write:{name}.{tool_name}",
+                    "approved", bot_id=exec_bot)
+            _tool_started(exec_bot, tool_name)
+            try:
+                outcome = approval_flow.execute_write_call(
+                    payload.approval_id, executor=_exec, actor=owner)
+            except Exception:
+                _tool_finished(exec_bot, tool_name, False)
+                raise
+            _tool_finished(exec_bot, tool_name,
+                           bool(outcome.get("executed")))
             if not outcome.get("executed"):
                 raise HTTPException(status_code=409, detail={
                     "code": "write_tool_not_executed",
@@ -409,9 +498,11 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             transport=cfg.get("transport", "stdio") or "stdio", url=cfg.get("url"),
             headers=cfg.get("headers"), auth=cfg.get("auth"),
             timeout=float(cfg.get("timeout", 30.0)))
+        _tool_started(bot_id, tool_name)
         try:
             result = await adapter.call_tool(name, tool_name, payload.arguments)
         except Exception as exc:  # noqa: BLE001
+            _tool_finished(bot_id, tool_name, False)
             _audit("mcp.external_call_failed", principal_id=owner, outcome="deny",
                    details={"server": name, "tool": tool_name, "error": str(exc)},
                    correlation_id="")
@@ -419,6 +510,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 "code": "mcp_external_call_failed", "message": str(exc)}) from exc
         finally:
             await adapter.disconnect_all()
+        _tool_finished(bot_id, tool_name, True)
         texts = [getattr(c, "text", "") for c in (result.content or [])]
         _audit("mcp.external_call", principal_id=owner, outcome="success",
                details={"server": name, "tool": tool_name, "kind": kind},

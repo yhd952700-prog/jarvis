@@ -172,6 +172,71 @@ def _prune_pending(now: float) -> None:
         _pending_oauth.pop(oldest, None)
 
 
+
+def _provider_bound_agents(svc: ModelHubService, provider_id: str) -> list[str]:
+    """默认模型在该 provider、且无异 provider 备用模型的员工。
+
+    模型断连 offline 生产者的归属面：有备用模型（fallback 在别的
+    provider）还能干活，不标 offline；inherit_global 员工按全局
+    默认/备用判定。解析不出的一律不归属、不猜。
+    """
+    try:
+        provider_of = {
+            str(m.get("model_pk") or ""): str(m.get("provider_id") or "")
+            for m in svc.list_models()
+        }
+        global_default = svc.get_global_default()
+        global_pk = global_default.get("model_pk")
+        global_fallback_pk = global_default.get("fallback_model_pk")
+        affected: list[str] = []
+        for binding in svc.list_bindings():
+            default_pk = binding.get("default_model_pk") or global_pk
+            fallback_pk = binding.get("fallback_model_pk") or global_fallback_pk
+            if provider_of.get(str(default_pk or "")) != provider_id:
+                continue
+            fallback_provider = provider_of.get(str(fallback_pk or ""))
+            if fallback_provider and fallback_provider != provider_id:
+                continue
+            agent_id = str(binding.get("agent_id") or "").strip()
+            if agent_id:
+                affected.append(agent_id)
+        return affected
+    except Exception:  # noqa: BLE001 - 状态面故障不拖垮模型管理
+        return []
+
+
+def _apply_provider_connection(agent_ids: list[str], ok: bool) -> None:
+    """真实连接结果 -> 吉祥物 offline/idle（无定时器、不踩锁定态）。
+
+    断连发 connection.lost（锁定态由引擎拦截，如 awaiting 不被
+    offline 覆盖）；恢复只对当前 offline 的员工发
+    connection.restored，绝不把 working 的员工打回 idle。
+    """
+    if not agent_ids:
+        return
+    try:
+        from src.avatar_state import AvatarState
+        from src.avatar_state_adapters import (
+            get_avatar_engine,
+            notify_connection_lost,
+            notify_connection_restored,
+        )
+
+        for agent_id in agent_ids:
+            if ok:
+                state = get_avatar_engine().snapshot(agent_id).state
+                if state is AvatarState.OFFLINE:
+                    notify_connection_restored(agent_id)
+            else:
+                notify_connection_lost(agent_id)
+    except Exception:  # noqa: BLE001 - 状态面故障不拖垮模型管理
+        pass
+
+
+def _notify_provider_connection(svc: ModelHubService, provider_id: str,
+                                ok: bool) -> None:
+    _apply_provider_connection(_provider_bound_agents(svc, provider_id), ok)
+
 @router.get("/api/v2/model-hub/subscription-presets")
 def subscription_presets(context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
     require_owner_admin(context)
@@ -385,6 +450,10 @@ def patch_provider(provider_id: str, body: ProviderPatch, context: AccountContex
             svc.set_credential(accounts[0]["account_id"], api_key)
         if status:
             svc.set_provider_status(provider_id, status)
+            if status == "disabled":
+                # provider 被真停用：绑定员工模型断连 -> offline。
+                # 手动改 connected 不是真实连接证据，不发 restored。
+                _notify_provider_connection(svc, provider_id, False)
         return svc.get_provider(provider_id)
     except ModelHubError as exc:
         raise _err(exc)
@@ -393,10 +462,14 @@ def patch_provider(provider_id: str, body: ProviderPatch, context: AccountContex
 @router.delete("/api/v2/model-hub/providers/{provider_id}")
 def delete_provider(provider_id: str, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
     require_owner_admin(context)
+    svc = get_service()
+    bound = _provider_bound_agents(svc, provider_id)
     try:
-        return get_service().delete_provider(provider_id)
+        result = svc.delete_provider(provider_id)
     except ModelHubError as exc:
         raise _err(exc)
+    _apply_provider_connection(bound, False)
+    return result
 
 
 @router.post("/api/v2/model-hub/providers/{provider_id}/accounts", status_code=201)
@@ -437,6 +510,7 @@ def test_connection(provider_id: str, context: AccountContext = Depends(require_
     credential, cred_error = _credential_for(svc, provider)
     if cred_error is not None:
         svc.set_provider_status(provider_id, "failed", error=cred_error)
+        _notify_provider_connection(svc, provider_id, False)
         return {"ok": False, "discovery_supported": True,
                 "model_count": 0, "error": cred_error}
     svc.set_provider_status(provider_id, "testing")
@@ -446,6 +520,7 @@ def test_connection(provider_id: str, context: AccountContext = Depends(require_
         provider_type=provider["adapter_type"])
     svc.set_provider_status(provider_id, "connected" if result["ok"] else "failed",
                             error=result["error"])
+    _notify_provider_connection(svc, provider_id, bool(result["ok"]))
     return result
 
 
@@ -461,6 +536,7 @@ def discover(provider_id: str, persist: bool = True, context: AccountContext = D
     if cred_error is not None:
         if not provider["is_mock"] and provider["status"] != "disabled":
             svc.set_provider_status(provider_id, "failed", error=cred_error)
+            _notify_provider_connection(svc, provider_id, False)
         return {"discovery_supported": True, "models": [],
                 "error": cred_error, "persisted": []}
     result = _discovery.discover_models(
@@ -472,9 +548,11 @@ def discover(provider_id: str, persist: bool = True, context: AccountContext = D
     if not provider["is_mock"] and provider["status"] != "disabled":
         if result["error"] is None:
             svc.set_provider_status(provider_id, "connected")
+            _notify_provider_connection(svc, provider_id, True)
         elif result.get("discovery_supported"):
             svc.set_provider_status(provider_id, "failed",
                                     error=result["error"])
+            _notify_provider_connection(svc, provider_id, False)
     created = []
     if persist and result["error"] is None:
         source = ("subscription" if provider["auth_kind"] == "subscription_oauth"

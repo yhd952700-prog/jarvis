@@ -68,6 +68,7 @@ def request_write_call(
     submitted_by: str = "",
     owner_account_id: str = "",
     store: Any = None,
+    bot_id: str = "",
 ) -> Dict[str, Any]:
     """为一次写类调用生成待批记录（不执行任何外部调用）。"""
     title = f"MCP 写类调用：{server}.{tool}"
@@ -80,6 +81,10 @@ def request_write_call(
         "mcp_server": server,
         "mcp_tool": tool,
         "mcp_arguments": dict(arguments or {}),
+        # 吉祥物归属（调用方已确证员工才传）：审批决定事件据此
+        # 解除 awaiting_approval，无 bot_id 不写、不猜。
+        **({"bot_id": str(bot_id).strip()}
+           if str(bot_id or "").strip() else {}),
     }
     if store is None:
         # 生产路径：走既有 decision_approval 建单函数（全局 workflow 台账）。
@@ -155,6 +160,7 @@ def write_call_status(approval_id: str, store: Any = None) -> Optional[Dict[str,
         "tool": inputs.get("mcp_tool", ""),
         "arguments": inputs.get("mcp_arguments") or {},
         "decided_by": approval.get("decided_by", ""),
+        "bot_id": str(inputs.get("bot_id") or ""),
         "executed": bool(variables.get(_CLAIM_KEY)),
     }
 
