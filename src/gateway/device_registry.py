@@ -129,6 +129,19 @@ def public_device(d: Dict[str, Any]) -> Dict[str, Any]:
         "last_seen_at": d.get("last_seen_at"),
         "revoked": bool(d.get("revoked_at")),
         "revoked_at": d.get("revoked_at"),
+        # 设备-员工绑定（device-disconnect 加法字段）：只透出
+        # Agent ID 与 Space 快照，永不带 secret/哈希。
+        "employee_bindings": [
+            {
+                "agent_id": str(b.get("agent_id") or ""),
+                "space_id": str(b.get("space_id") or ""),
+                "bound_at": b.get("bound_at"),
+            }
+            for b in (d.get("employee_bindings") or [])
+            if isinstance(b, dict) and b.get("agent_id")
+        ],
+        "connection_state": str(d.get("connection_state") or "unknown"),
+        "disconnect_reason": d.get("disconnect_reason"),
     }
 
 
@@ -188,6 +201,11 @@ def register_relay_device(
         "last_seen_at": now,
         "revoked_at": None,
         "token_jtis": [],
+        "employee_bindings": [],
+        "connection_state": "connected",
+        "disconnect_reason": None,
+        "connection_changed_at": now,
+        "disconnect_notified_agent_ids": [],
     }
     data["devices"].append(device)
     return device
@@ -244,6 +262,11 @@ def bind_pairing_claim(
             "last_seen_at": now,
             "revoked_at": None,
             "token_jtis": [],
+            "employee_bindings": [],
+            "connection_state": "connected",
+            "disconnect_reason": None,
+            "connection_changed_at": now,
+            "disconnect_notified_agent_ids": [],
         }
         data["devices"].append(device)
         return device, None
