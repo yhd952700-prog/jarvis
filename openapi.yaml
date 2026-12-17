@@ -1256,6 +1256,61 @@ components:
           title: Tools
       title: BotCreateRequest
       type: object
+    BotCreationDraftRequest:
+      description: '一句话创建草稿（OpenMausBot creation_draft 接线，F 线）。
+
+
+        草稿不落库、不占名册、不分配 bot id；只有 confirm 才经真实
+
+        创建路径建 Bot。``sentence`` 与 ``duty`` 同义（一句话岗位），
+
+        ``avatar_id`` 认吉祥物家族 01-14（``"03"`` 或
+
+        ``"jarvis-family-03"``；00 本体不可选）。``advanced`` 只认
+
+        creation_draft 白名单引用键，密钥类键一律拒绝。'
+      properties:
+        advanced:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Advanced
+        avatar_id:
+          anyOf:
+          - maxLength: 32
+            type: string
+          - type: 'null'
+          title: Avatar Id
+        company_id:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          title: Company Id
+        duty:
+          default: ''
+          maxLength: 500
+          title: Duty
+          type: string
+        name:
+          default: ''
+          maxLength: 64
+          title: Name
+          type: string
+        sentence:
+          default: ''
+          maxLength: 500
+          title: Sentence
+          type: string
+        space_id:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          title: Space Id
+      title: BotCreationDraftRequest
+      type: object
     BotMemoryWriteRequest:
       properties:
         text:
@@ -58984,6 +59039,166 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
       summary: Create Bot
+      tags:
+      - workbench
+  /v1/workbench/bots/creation-drafts:
+    post:
+      description: 建一句话草稿并回草稿视图；此时绝不创建 Bot。
+      operationId: create_bot_creation_draft_v1_workbench_bots_creation_drafts_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BotCreationDraftRequest'
+        required: true
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Create Bot Creation Draft V1 Workbench Bots Creation Drafts Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Create Bot Creation Draft
+      tags:
+      - workbench
+  /v1/workbench/bots/creation-drafts/{draft_id}:
+    delete:
+      description: 丢弃未确认草稿（零残留：从未建过 Bot）；已确认不可丢弃。
+      operationId: discard_bot_creation_draft_v1_workbench_bots_creation_drafts__draft_id__delete
+      parameters:
+      - in: path
+        name: draft_id
+        required: true
+        schema:
+          title: Draft Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Discard Bot Creation Draft V1 Workbench Bots Creation Drafts  Draft Id  Delete
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Discard Bot Creation Draft
+      tags:
+      - workbench
+  /v1/workbench/bots/creation-drafts/{draft_id}/confirm:
+    post:
+      description: 确认草稿：经真实创建路径建 Bot，一份草稿至多确认一次。
+      operationId: confirm_bot_creation_draft_v1_workbench_bots_creation_drafts__draft_id__confirm_post
+      parameters:
+      - in: path
+        name: draft_id
+        required: true
+        schema:
+          title: Draft Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Confirm Bot Creation Draft V1 Workbench Bots Creation Drafts  Draft Id  Confirm
+                  Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Confirm Bot Creation Draft
       tags:
       - workbench
   /v1/workbench/bots/reorder:
