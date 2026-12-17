@@ -12,7 +12,9 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
-from ..company_space import IsolationError, get_company_space_store
+from ..company_space import (SPACE_ADMIN_ROLES, SPACE_ROLES,
+                             IsolationError, get_company_space_store)
+from .space_guard import require_space_context
 from ..company_space.email_policy import check_member_email, validate_allowed_domains
 from ..workbench.store import get_workbench_store
 from .account_context import AccountContext, require_account_principal, require_write_account_principal
@@ -31,6 +33,11 @@ class RecordCreate(BaseModel):
     kind: str = Field(min_length=1, max_length=32)
     payload: str = Field(default="", max_length=8000)
     bot_id: str = Field(default="", max_length=128)
+class MemberCreate(BaseModel):
+    principal_id: str = Field(min_length=1, max_length=128)
+    role: str = Field(default="member", max_length=32)
+class MemberPatch(BaseModel):
+    role: str = Field(min_length=1, max_length=32)
 
 @router.post("/companies", status_code=201)
 def create_company(body: CompanyCreate, ctx: AccountContext = Depends(require_write_account_principal)):
@@ -118,6 +125,60 @@ def create_record(space_id: str, body: RecordCreate, ctx: AccountContext = Depen
         raise _403(str(e))
     return {"record_id": rid, "space_id": space_id, "kind": body.kind}
 
+
+# -- space_memberships 成员增删查（SpaceContext 服务端校验） --
+@router.get("/company-spaces/{space_id}/members")
+def list_members(space_id: str, ctx: AccountContext = Depends(require_account_principal)):
+    sctx = require_space_context(ctx, space_id)
+    items = get_company_space_store().list_members(space_id)
+    return {"members": items, "count": len(items),
+            "space_id": space_id, "my_role": sctx.role}
+
+@router.post("/company-spaces/{space_id}/members", status_code=201)
+def add_member(space_id: str, body: MemberCreate,
+               ctx: AccountContext = Depends(require_write_account_principal)):
+    require_space_context(ctx, space_id, SPACE_ADMIN_ROLES)
+    if body.role not in SPACE_ROLES:
+        raise HTTPException(422, detail=f"invalid space role: {body.role!r}")
+    store = get_company_space_store()
+    try:
+        # 根等效 owner 时本人可能无 membership 行，actor 校验交由
+        # 上面的 SpaceContext 完成，store 层不再重复验 actor。
+        m = store.add_member(space_id, body.principal_id, body.role)
+    except ValueError as e:
+        raise HTTPException(409, detail={"code": "membership_exists",
+                                         "message": str(e)})
+    except LookupError:
+        raise _404()
+    return {"member": m}
+
+@router.patch("/company-spaces/{space_id}/members/{principal_id}")
+def patch_member(space_id: str, principal_id: str, body: MemberPatch,
+                 ctx: AccountContext = Depends(require_write_account_principal)):
+    require_space_context(ctx, space_id, SPACE_ADMIN_ROLES)
+    if body.role not in SPACE_ROLES:
+        raise HTTPException(422, detail=f"invalid space role: {body.role!r}")
+    try:
+        m = get_company_space_store().set_member_role(
+            space_id, principal_id, body.role)
+    except LookupError:
+        raise _404()
+    except IsolationError as e:
+        raise HTTPException(409, detail={"code": "last_owner",
+                                         "message": str(e)})
+    return {"member": m}
+
+@router.delete("/company-spaces/{space_id}/members/{principal_id}")
+def remove_member(space_id: str, principal_id: str,
+                  ctx: AccountContext = Depends(require_write_account_principal)):
+    require_space_context(ctx, space_id, SPACE_ADMIN_ROLES)
+    try:
+        ok = get_company_space_store().remove_member(space_id, principal_id)
+    except IsolationError as e:
+        raise HTTPException(409, detail={"code": "last_owner",
+                                         "message": str(e)})
+    if not ok: raise _404()
+    return {"ok": True}
 
 class AllowedDomainsValidate(BaseModel):
     domains: List[str] = Field(default_factory=list, max_length=100)

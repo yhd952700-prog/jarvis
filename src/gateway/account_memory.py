@@ -642,7 +642,11 @@ def delete_all_bot_entries(owner: str, bot_id: str) -> int:
 
 def _space_bot_ids_or_404(space_id: str, context: AccountContext):
     """realfix2-B：校验 Space 归属并返回其员工 bot id 集合。
-    不存在/不属于调用者子树 -> 中性 404（与 memory 既有口径一致）。"""
+    不存在/不属于调用者子树 -> 中性 404（与 memory 既有口径一致）。
+    get_space 已 membership-aware：Space 成员可进、非成员拒绝。
+    Memory global 口径：账号级 global（无 bot tag）不属于任何
+    Space，不因 membership 进 Space；Space 内只认该 Space 员工
+    bot tag，防 global 条目跨 Space 泄漏。"""
     from ..company_space import get_company_space_store
     owners = list(context.subtree) if context.subtree else [context.principal]
     store = get_company_space_store()
