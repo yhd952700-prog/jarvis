@@ -243,15 +243,59 @@ def bot_space_map_if_exists():
     except Exception:
         return {}
 
+def _workbench_bot_space(agent_id):
+    """员工行只读查询：返回 (exists, space_id)。权威源 workbench
+    bots 表（agent_registry 同口径）；以 mode=ro 打开，绝不建库。
+    库/表不存在或读失败按无此员工（fail-closed，不冒底层异常）。
+    老库无 space_id 列时 space 为空串，由 bot_bindings 兜底。"""
+    try:
+        from src.common.data_paths import resolve_store_path
+        path = resolve_store_path(
+            "workbench.db",
+            Path(__file__).resolve().parents[2] / "data" / "workbench.db",
+            env_var="JARVIS_WORKBENCH_DB")
+    except Exception:
+        return False, ""
+    if not os.path.isfile(path):
+        return False, ""
+    try:
+        conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5.0)
+        try:
+            cols = {r[1] for r in conn.execute("PRAGMA table_info(bots)")}
+            if not cols:
+                return False, ""
+            if "space_id" in cols:
+                row = conn.execute(
+                    "SELECT space_id FROM bots WHERE id=?",
+                    (agent_id,)).fetchone()
+                return (row is not None,
+                        str(row[0] or "").strip() if row else "")
+            row = conn.execute(
+                "SELECT 1 FROM bots WHERE id=?", (agent_id,)).fetchone()
+            return row is not None, ""
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return False, ""
+
 def assert_ownership_space_exists(meta, owners=None):
-    """归属写入校验（space-write-validate）：meta 为 normalize 后的
-    dict/None。None（global_legacy 解绑/省略）放行；space_id 必须在
-    company_spaces 真实存在，owners 给定时还须属于 owners 之一，
-    否则 LookupError（网关映射中性 404，不泄漏存在性）；company_id
-    给定且与该 Space 所属 company 不一致 -> IsolationError（403
-    space_isolation，与 workbench 配对口径一致）。无 company_space
-    DB 文件时不建库、直接判不存在——无 Space 的部署不能绑假 Space。
-    调用方须在任何 mutation 前调用，拒绝即零落库。"""
+    """归属写入校验（space-write-validate + agent-existence）：meta
+    为 normalize 后的 dict/None。None（global_legacy 解绑/省略）
+    放行；space_id 必须在 company_spaces 真实存在，owners 给定时
+    还须属于 owners 之一，否则 LookupError（网关映射中性 404，
+    不泄漏存在性）；company_id 给定且与该 Space 所属 company 不
+    一致 -> IsolationError（403 space_isolation，与 workbench 配
+    对口径一致）。无 company_space DB 文件时不建库、直接判不存
+    在——无 Space 的部署不能绑假 Space。
+
+    agent_id 给定时还须员工真实存在且实际所属 Space 与归属
+    space_id 一致：不存在/未绑 Space/跨 Space/jarvis 本体（无
+    Space）统一 LookupError("agent_not_found") 中性 404（与
+    space_guard 员工不在该 Space 同形，不泄漏存在性）。员工
+    Space 以 bots.space_id 为准、bot_bindings 兜底 legacy 单边
+    行；双边都有且不一致 fail-closed。agent_id 省略不绑员工，
+    放行。调用方须在任何 mutation 前调用，拒绝即零落库；保留/
+    轮换/解绑路径不走此校验，legacy 行（含旧假 agent_id）不误伤。"""
     if not meta:
         return None
     space_id = str(meta.get("space_id") or "").strip()
@@ -264,6 +308,17 @@ def assert_ownership_space_exists(meta, owners=None):
     company_id = str(meta.get("company_id") or "").strip()
     if company_id and company_id != space.get("company_id"):
         raise IsolationError("space_id does not belong to company_id")
+    agent_id = str(meta.get("agent_id") or "").strip()
+    if agent_id:
+        exists, bot_space = _workbench_bot_space(agent_id)
+        if not exists:
+            raise LookupError("agent_not_found")
+        binding = store.bot_binding(agent_id) if store is not None else None
+        bind_space = str((binding or {}).get("space_id") or "").strip()
+        if bot_space and bind_space and bot_space != bind_space:
+            raise LookupError("agent_not_found")
+        if (bot_space or bind_space) != space_id:
+            raise LookupError("agent_not_found")
     return space
 
 

@@ -69,7 +69,11 @@ def _owners(context: AccountContext):
     return list(subtree) if subtree else [context.principal]
 
 
-def _space_not_found() -> HTTPException:
+def _space_not_found(exc: Exception = None) -> HTTPException:
+    if exc is not None and str(exc) == "agent_not_found":
+        return HTTPException(status_code=404, detail={
+            "code": "agent_not_found",
+            "message": "找不到该员工，或员工不在该 Space"})
     return HTTPException(status_code=404, detail={
         "code": "company_or_space_not_found", "message": "找不到该公司/Space"})
 
@@ -189,8 +193,8 @@ def set_ownership(service_id: str, body: OwnershipIn, visible_space_id: Optional
             visible_space_id=eff, owners=_owners(context))
     except ConnectionOtherSpaceError:
         raise HTTPException(status_code=404, detail=f"没有连接条目：{service_id}")
-    except LookupError:
-        raise _space_not_found() from None
+    except LookupError as exc:
+        raise _space_not_found(exc) from None
     except IsolationError as exc:
         raise _space_isolation(exc) from exc
     except ValueError as exc:
@@ -227,8 +231,8 @@ def oauth_start(service_id: str, body: OAuthStartIn, context: AccountContext = D
     _guard_member_connect(context, body.space_id, service_id)
     try:
         return get_center().begin_oauth(service_id, redirect_uri=body.redirect_uri, scopes=body.scopes, space_id=body.space_id, company_id=body.company_id, agent_id=body.agent_id, owners=_owners(context))
-    except LookupError:
-        raise _space_not_found() from None
+    except LookupError as exc:
+        raise _space_not_found(exc) from None
     except IsolationError as exc:
         raise _space_isolation(exc) from exc
     except ValueError as exc:
@@ -260,8 +264,8 @@ def wordpress_connect(body: WordPressConnectIn, context: AccountContext = Depend
     _guard_member_connect(context, body.space_id, "wordpress")
     try:
         return get_center().connect_wordpress(site_url=body.site_url, username=body.username, app_password=body.app_password, visible_bots=body.visible_bots, actor=context.principal, space_id=body.space_id, company_id=body.company_id, agent_id=body.agent_id, owners=_owners(context))
-    except LookupError:
-        raise _space_not_found() from None
+    except LookupError as exc:
+        raise _space_not_found(exc) from None
     except IsolationError as exc:
         raise _space_isolation(exc) from exc
     except ValueError as exc:
@@ -292,8 +296,8 @@ def notion_connect(body: NotionConnectIn, context: AccountContext = Depends(requ
     _guard_member_connect(context, body.space_id, "notion")
     try:
         return get_center().connect_notion(token=body.token, visible_bots=body.visible_bots, actor=context.principal, space_id=body.space_id, company_id=body.company_id, agent_id=body.agent_id, owners=_owners(context))
-    except LookupError:
-        raise _space_not_found() from None
+    except LookupError as exc:
+        raise _space_not_found(exc) from None
     except IsolationError as exc:
         raise _space_isolation(exc) from exc
     except ValueError as exc:
@@ -325,8 +329,8 @@ def slack_connect(body: SlackConnectIn, context: AccountContext = Depends(requir
     _guard_member_connect(context, body.space_id, "slack")
     try:
         return get_center().connect_slack(bot_token=body.bot_token, signing_secret=body.signing_secret, visible_bots=body.visible_bots, actor=context.principal, space_id=body.space_id, company_id=body.company_id, agent_id=body.agent_id, owners=_owners(context))
-    except LookupError:
-        raise _space_not_found() from None
+    except LookupError as exc:
+        raise _space_not_found(exc) from None
     except IsolationError as exc:
         raise _space_isolation(exc) from exc
     except ValueError as exc:

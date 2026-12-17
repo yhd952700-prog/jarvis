@@ -227,7 +227,7 @@ class ModelHubService:
 
     @staticmethod
     def _validate_ownership(space_id, company_id, agent_id):
-        """显式归属赋值校验：形态错 bad_ownership；Space 不存在
+        """显式归属赋值校验：形态错 bad_ownership；Space/员工不存在或员工跨 Space
         中性 not_found（404）；company 配对不一致 space_isolation
         （403）。调用方均在 mutation 前调用，拒绝零落库。保留/
         轮换路径不走此校验（删 Space 不锁死轮换）。"""
@@ -243,7 +243,11 @@ class ModelHubService:
                 IsolationError, assert_ownership_space_exists)
             try:
                 assert_ownership_space_exists(meta)
-            except LookupError:
+            except LookupError as exc:
+                if str(exc) == "agent_not_found":
+                    raise NotFoundError(
+                        "找不到该员工，或员工不在该 Space",
+                        code="agent_not_found") from None
                 raise NotFoundError(
                     "找不到该公司/Space",
                     code="company_or_space_not_found") from None

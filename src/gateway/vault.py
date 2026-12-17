@@ -154,7 +154,7 @@ def _normalize_ownership_fields(space_id, company_id, agent_id):
 
 
 def _validate_ownership_write(space_id, company_id, agent_id):
-    """显式归属赋值校验：形态 422 + Space 真实存在（不存在 404、
+    """显式归属赋值校验：形态 422 + Space/员工真实存在且同 Space（不存在/跨 Space 404、
     company 配对不一致 403，与 workbench 口径一致）。须在任何
     mutation 前调用，拒绝零落库。label-only patch 等保留既有
     归属的路径不走此校验（删 Space 不锁死编辑，Owner 可解绑）。"""
@@ -164,7 +164,11 @@ def _validate_ownership_write(space_id, company_id, agent_id):
             IsolationError, assert_ownership_space_exists)
         try:
             assert_ownership_space_exists(meta)
-        except LookupError:
+        except LookupError as exc:
+            if str(exc) == "agent_not_found":
+                raise HTTPException(status_code=404, detail={
+                    "code": "agent_not_found",
+                    "message": "找不到该员工，或员工不在该 Space"}) from None
             raise HTTPException(status_code=404, detail={
                 "code": "company_or_space_not_found",
                 "message": "找不到该公司/Space"}) from None

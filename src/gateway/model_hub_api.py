@@ -181,7 +181,7 @@ _pending_lock = threading.Lock()
 def _validate_ownership_fields(space_id, company_id, agent_id,
                                check_exists: bool = True):
     """归属三字段 -> normalize dict/None；形态错 400 bad_ownership；
-    Space 不存在 404 company_or_space_not_found；company 配对不
+    Space 不存在 404 company_or_space_not_found、员工不存在/跨 Space 404 agent_not_found；company 配对不
     一致 403 space_isolation。check_exists=False 仅供 OAuth
     callback claimed 一致性核对（假 claimed 走 state_mismatch，
     不在此泄漏/改码）；pending 归属在发起时已校验存在。"""
@@ -198,7 +198,11 @@ def _validate_ownership_fields(space_id, company_id, agent_id,
             IsolationError, assert_ownership_space_exists)
         try:
             assert_ownership_space_exists(meta)
-        except LookupError:
+        except LookupError as exc:
+            if str(exc) == "agent_not_found":
+                raise HTTPException(status_code=404, detail={"error": {
+                    "code": "agent_not_found",
+                    "message": "找不到该员工，或员工不在该 Space"}}) from None
             raise HTTPException(status_code=404, detail={"error": {
                 "code": "company_or_space_not_found",
                 "message": "找不到该公司/Space"}}) from None
