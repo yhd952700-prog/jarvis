@@ -13,7 +13,9 @@ Vault 服务器，磁盘与日志中绝不出现任何明文凭据。
   审计 + no-store）；设置保险库 UI 与列表/导出永不回显明文。
 * Bot 使用条目须 Hughes 审批：POST /entries/{id}/use-requests 只建
   permission_center 保留边界（credential）审批请求，绝不回明文；批准后
-  服务端内部 resolve_entry_fields_for_approved_use 一次性消费审批才解析。
+  Bot runtime（src/ai/vault_runtime.py，_execute_tool 注入接点）经服务端
+  内部 resolve_entry_fields_for_approved_use 一次性消费绑条目+Space 的
+  审批才解析，明文只进工具执行内存，绝不回聊天/前端/日志。
 * 全部端点 Owner 专属（非 Owner 403 ``not_owner``）；条目不存在 404。
 """
 
@@ -286,13 +288,129 @@ def _approval_service():
     return get_service()
 
 
-def resolve_entry_fields_for_approved_use(entry_id: str, agent_id: str) -> Dict[str, str]:
+def _resource_of(entry_id: str) -> str:
+    """审批绑定坐标：批准只对这一条条目有效（批 A 不能取 B）。"""
+    return f"vault/entry/{entry_id}"
+
+
+def _agent_space_id(agent_id: str) -> str:
+    """员工当前 Space（workbench bots.space_id）；jarvis 本体/查不到为空串。
+
+    只读判定用，不回显。读失败回空串：申请与消费同口径，跨 Space
+    移动后旧批准因 Space 不等而失效（fail-closed 方向）。
+    """
+    try:
+        from src.workbench.store import get_workbench_store
+
+        bot = get_workbench_store().get_bot_unscoped(agent_id)
+        return str((bot or {}).get("space_id") or "")
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def _deny_bot_use(entry_id: str, agent_id: str, code: str,
+                  entry: Optional[Dict[str, Any]] = None) -> PermissionError:
+    """拒绝审计只记谁/哪条/结果，绝不记明文。"""
+    _audit("vault.entry.bot_use", principal_id=agent_id,
+           details={"entry_id": entry_id,
+                    "entry_type": (entry or {}).get("type"),
+                    "label": (entry or {}).get("label"),
+                    "result": "denied", "reason": code})
+    return PermissionError(code)
+
+
+def resolve_entry_fields_for_approved_use(
+        entry_id: str, agent_id: str,
+        space_id: Optional[str] = None) -> Dict[str, str]:
     """服务端内部：Bot 取用条目明文字段的唯一入口（无 HTTP 路由）。
 
-    必须先有 Hughes 批准且未消费的 credential 审批（use-requests 建立），
-    消费成功才解析；无批准/已消费/保险库锁定一律 PermissionError，
-    明文只回给服务端调用方，绝不经 HTTP 回浏览器。当前 Bot runtime
-    尚无调用方接此函数（诚实未接通项），接口与审批链先行就位。
+    必须先有 Hughes 批准且未消费、绑本条目（resource）且申请时
+    Space 与当前 Space 全等的 credential 审批，消费成功才解析；
+    未批/待批/已消费（重放）/过期/跨员工/跨 Space/保险库锁定
+    一律 PermissionError 且不回明文。space_id 由 runtime 调用方
+    传本轮会话 Space；None 时按员工当前 Space 判定。
+    明文只回给服务端调用方（工具执行内存），绝不经 HTTP 回浏览器。
+    """
+    store = _get_store()
+    try:
+        locked = store.get("vault/lock") == "1"
+    except Exception:
+        locked = False
+    if locked:
+        raise _deny_bot_use(entry_id, agent_id, "vault_locked")
+    entry = _load_entry(store, entry_id)
+    if entry is None:
+        raise _deny_bot_use(entry_id, agent_id, "vault_entry_not_found")
+    effective_space = _agent_space_id(agent_id) if space_id is None \
+        else str(space_id or "")
+    consumed = _approval_service().consume_approved_request(
+        agent_id, USE_CATEGORY, USE_ACTION, USE_OPERATION,
+        resource=_resource_of(entry_id), space_id=effective_space)
+    if consumed is None:
+        raise _deny_bot_use(entry_id, agent_id,
+                            "vault_use_not_approved", entry)
+    _audit("vault.entry.bot_use", principal_id=agent_id,
+           details={"entry_id": entry_id, "entry_type": entry["type"],
+                    "label": entry["label"], "result": "ok",
+                    "approval_request_id": consumed.get("request_id")})
+    return dict(entry["fields"])
+
+
+def preflight_bot_use(entry_id: str, agent_id: str,
+                      space_id: Optional[str] = None,
+                      fields: Optional[List[str]] = None) -> Optional[str]:
+    """取用预检（不消费审批、不回明文）：多引用注入先全预检，
+    避免前一条批准已消费、后一条才失败白烧批准。
+
+    返回 None=可解析；否则拒绝 code（vault_locked /
+    vault_entry_not_found / vault_field_not_found /
+    vault_use_not_approved）。批准存在性按绑条目+Space+未消费+
+    未过期判定，与消费口径一致（竞态下消费仍是最终判据）。
+    """
+    store = _get_store()
+    try:
+        locked = store.get("vault/lock") == "1"
+    except Exception:
+        locked = False
+    if locked:
+        return "vault_locked"
+    entry = _load_entry(store, entry_id)
+    if entry is None:
+        return "vault_entry_not_found"
+    for field in fields or []:
+        if field not in entry["fields"]:
+            return "vault_field_not_found"
+    effective_space = _agent_space_id(agent_id) if space_id is None \
+        else str(space_id or "")
+    resource = _resource_of(entry_id)
+    now = datetime.now(timezone.utc).isoformat()
+    try:
+        approved = _approval_service().list_approval_requests(
+            agent_id=agent_id, status="approved")
+    except Exception:  # noqa: BLE001 - 查不到即未批准，fail-closed
+        return "vault_use_not_approved"
+    for req in approved:
+        if req.get("resource") != resource:
+            continue
+        if str(req.get("space_id") or "") != effective_space:
+            continue
+        if req.get("consumed_at"):
+            continue
+        expires = req.get("expires_at")
+        if expires and str(expires) <= now:
+            continue
+        return None
+    return "vault_use_not_approved"
+
+
+def request_entry_use_internal(entry_id: str, agent_id: str,
+                               purpose: str = "",
+                               actor: str = "runtime") -> Dict[str, Any]:
+    """服务端内部建 Bot 使用审批（HTTP use-requests 与 runtime 共用）。
+
+    只建绑条目+申请时 Space 的 credential 保留边界审批，绝不回
+    明文；同员工同条目已有待批请求时复用，不重复刷审批卡。
+    条目不存在/锁定抛 PermissionError（code 同 resolve 口径）。
     """
     store = _get_store()
     try:
@@ -304,15 +422,40 @@ def resolve_entry_fields_for_approved_use(entry_id: str, agent_id: str) -> Dict[
     entry = _load_entry(store, entry_id)
     if entry is None:
         raise PermissionError("vault_entry_not_found")
-    consumed = _approval_service().consume_approved_request(
-        agent_id, USE_CATEGORY, USE_ACTION, USE_OPERATION)
-    if consumed is None:
-        raise PermissionError("vault_use_not_approved")
-    _audit("vault.entry.bot_use", principal_id=agent_id,
+    agent_id = str(agent_id or "").strip()
+    space_id = _agent_space_id(agent_id)
+    svc = _approval_service()
+    resource = _resource_of(entry_id)
+    try:
+        pending = svc.list_approval_requests(
+            agent_id=agent_id, status="pending")
+    except Exception:  # noqa: BLE001 - 查不到待批就新建，不假装复用
+        pending = []
+    for req in pending:
+        if req.get("resource") == resource and \
+                str(req.get("space_id") or "") == space_id:
+            return {"status": "pending_approval", "entry_id": entry_id,
+                    "agent_id": agent_id,
+                    "approval_request_id": req.get("request_id"),
+                    "reserved_boundary": True, "reused": True}
+    purpose = (purpose or "").strip()
+    req = svc.create_approval_request(
+        agent_id=agent_id,
+        title=f"Bot 使用保险库条目「{entry['label']}」待审批",
+        category=USE_CATEGORY, action=USE_ACTION,
+        operation_type=USE_OPERATION,
+        detail=(f"条目类型 {entry['type']}（{entry_id}）；"
+                f"用途：{purpose or '未填写'}；"
+                "批准后仅放行一次，明文不经浏览器回显。"),
+        actor=actor, resource=resource, space_id=space_id)
+    _audit("vault.entry.use_request", principal_id=actor,
            details={"entry_id": entry_id, "entry_type": entry["type"],
-                    "label": entry["label"],
-                    "approval_request_id": consumed.get("request_id")})
-    return dict(entry["fields"])
+                    "label": entry["label"], "agent_id": agent_id,
+                    "approval_request_id": req.get("request_id")})
+    return {"status": "pending_approval", "entry_id": entry_id,
+            "agent_id": agent_id,
+            "approval_request_id": req.get("request_id"),
+            "reserved_boundary": True, "reused": False}
 
 
 def _normalize_import_item(item: Any) -> Dict[str, Any]:
@@ -651,40 +794,28 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         """Bot 使用条目先建 Hughes 审批（保留边界 credential）。
 
         只回审批状态，绝不回明文；批准后 Bot runtime 经服务端
-        resolve_entry_fields_for_approved_use 一次性消费审批取用。"""
+        resolve_entry_fields_for_approved_use 一次性消费绑条目+
+        Space 的审批取用（src/ai/vault_runtime.py 注入接点）。"""
         owner = _require_owner(viewer)
-        store = _store_or_503()
-        _require_unlocked(store)
-        entry = _load_entry(store, entry_id)
-        if entry is None:
-            raise HTTPException(status_code=404, detail={
-                "code": "vault_entry_not_found",
-                "message": f"凭据条目不存在：{entry_id}"})
-        purpose = (payload.purpose or "").strip()
+        _store_or_503()
         try:
-            req = _approval_service().create_approval_request(
-                agent_id=payload.agent_id.strip(),
-                title=f"Bot 使用保险库条目「{entry['label']}」待审批",
-                category=USE_CATEGORY, action=USE_ACTION,
-                operation_type=USE_OPERATION,
-                detail=(f"条目类型 {entry['type']}（{entry_id}）；"
-                        f"用途：{purpose or '未填写'}；"
-                        "批准后仅放行一次，明文不经浏览器回显。"),
-                actor=owner)
+            result = request_entry_use_internal(
+                entry_id, payload.agent_id.strip(),
+                purpose=payload.purpose or "", actor=owner)
+        except PermissionError as exc:
+            code = str(exc)
+            status = 423 if code == "vault_locked" else 404
+            raise HTTPException(status_code=status, detail={
+                "code": code,
+                "message": "凭据库已锁定，先解锁" if status == 423
+                else f"凭据条目不存在：{entry_id}"}) from exc
         except Exception as exc:  # noqa: BLE001 - 审批链不可用明示，不假装已批
             code = getattr(exc, "code", "vault_approval_unavailable")
             status = 404 if code in ("not_found", "agent_not_found") else 503
             raise HTTPException(status_code=status, detail={
                 "code": code,
                 "message": f"审批请求未建立：{exc}"}) from exc
-        _audit("vault.entry.use_request", principal_id=owner,
-               details={"entry_id": entry_id, "entry_type": entry["type"],
-                        "label": entry["label"],
-                        "agent_id": payload.agent_id.strip(),
-                        "approval_request_id": req.get("request_id")})
-        return {"status": "pending_approval", "entry_id": entry_id,
-                "agent_id": payload.agent_id.strip(),
-                "approval_request_id": req.get("request_id"),
-                "reserved_boundary": True}
+        result.pop("reused", None)
+        return result
 
     return router

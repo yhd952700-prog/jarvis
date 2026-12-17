@@ -124,11 +124,20 @@ class _FakeApprovalService:
 
     def create_approval_request(self, **kw):
         self.created.append(kw)
-        return {"request_id": "req-1", "status": "pending"}
+        return {"request_id": "req-1", "status": "pending",
+                "resource": kw.get("resource"),
+                "space_id": kw.get("space_id")}
 
-    def consume_approved_request(self, agent_id, category, action, operation):
-        if self.approved and not self.consumed:
+    def list_approval_requests(self, agent_id=None, status=None,
+                               session_id=None):
+        return []
+
+    def consume_approved_request(self, agent_id, category, action,
+                                 operation, resource=None, space_id=None):
+        # vault-runtime：消费须绑本条目 resource（批 A 不能取 B）
+        if self.approved and not self.consumed and resource:
             self.consumed = True
+            self.consumed_resource = resource
             return {"request_id": "req-1", "status": "approved"}
         return None
 
@@ -153,6 +162,7 @@ def test_bot_use_requires_hughes_approval(root, member, monkeypatch):
     assert SECRET not in r.text
     kw = fake.created[0]
     assert kw["operation_type"] == "credential" and kw["agent_id"] == "bot1"
+    assert kw["resource"] == f"vault/entry/{eid}"
     assert SECRET not in str(kw)
     # 待批仍拒绝；批准后解析一次，第二次消费失效
     with pytest.raises(PermissionError):

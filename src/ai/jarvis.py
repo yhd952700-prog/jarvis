@@ -1667,10 +1667,39 @@ class JarvisAssistant:
                 # 不锁死现有功能（见 permission_center.runtime_gate）。
                 from src.permission_center.runtime_gate import check_tool
 
+                # 保险库运行时取用（vault-runtime）：args 声明
+                # vault_ref 时，权限闸看剥掉引用的参数（引用本身
+                # 不是保留操作声明）；闸放行后才解析注入，批准
+                # 消费只发生在真执行前。flag 关时原样透传旧行为。
+                from .vault_runtime import (
+                    VAULT_REF_KEY,
+                    inject_vault_refs,
+                    parse_vault_refs,
+                    scrub_secrets,
+                    vault_runtime_enabled,
+                )
+
+                vault_refs = None
+                gate_args = args if isinstance(args, dict) else {}
+                if vault_runtime_enabled() and isinstance(args, dict) \
+                        and VAULT_REF_KEY in args:
+                    try:
+                        vault_refs = parse_vault_refs(args)
+                    except ValueError as exc:
+                        return {
+                            "success": False,
+                            "status": "forbidden",
+                            "error": f"保险库引用非法，拒绝执行：{exc}",
+                            "code": "vault_ref_invalid",
+                        }
+                    gate_args = {
+                        k: v for k, v in args.items()
+                        if k != VAULT_REF_KEY
+                    }
                 gate = check_tool(
                     self._avatar_agent_id(), tool.name,
                     tool_id=tool.tool_id,
-                    args=args if isinstance(args, dict) else {},
+                    args=gate_args,
                 )
                 if gate["decision"] == "deny":
                     return {
@@ -1706,19 +1735,50 @@ class JarvisAssistant:
                     notify_tool_started,
                 )
 
+                # 闸已放行：解析 vault_ref 并注入执行参数副本。
+                # 未批准 -> 建/复用审批暂停（不执行）；明文只进
+                # exec_args 内存，原 args 不变（SSE/LLM/历史所见）。
+                exec_args = args
+                secret_values: list = []
+                sensitive_keys = None
+                if vault_refs:
+                    bot_row = getattr(self, "bot_row", None)
+                    session_space = (
+                        str(bot_row.get("space_id") or "")
+                        if isinstance(bot_row, dict) else None
+                    )
+                    injected, secret_values, vault_error = \
+                        inject_vault_refs(
+                            args, vault_refs,
+                            agent_id=self._avatar_agent_id(),
+                            space_id=session_space,
+                            tool_name=tool.name,
+                        )
+                    if vault_error is not None:
+                        return vault_error
+                    exec_args = injected
+                    sensitive_keys = [
+                        ref["inject_as"] for ref in vault_refs]
                 notify_tool_started(self._avatar_agent_id(), tool.name)
                 try:
                     # 在途登记：同步工具调用不可取消，急停在此期间
                     # 触发时状态面显示「停止请求中」直到本调用返回。
                     with track_inflight("tool_dispatch", cancellable=False):
                         result = self.tools.execute(
-                            tool.tool_id, args,
+                            tool.tool_id, exec_args,
                             principal_id=self.audit_principal,
                             correlation_id=self.last_turn_correlation_id or None,
+                            sensitive_input_keys=sensitive_keys,
                         )
-                except Exception:
+                except Exception as exc:
                     notify_tool_finished(
                         self._avatar_agent_id(), tool.name, success=False)
+                    if secret_values and any(
+                            v and v in str(exc) for v in secret_values):
+                        # 异常文本含注入明文：脱敏后以中性异常抛出，
+                        # 明文不进上层日志/聊天。
+                        raise RuntimeError(scrub_secrets(
+                            str(exc), secret_values)) from None
                     raise
                 finally:
                     _TURN_CONTEXT.reset(token)
@@ -1726,11 +1786,15 @@ class JarvisAssistant:
                     self._avatar_agent_id(), tool.name,
                     success=bool(result.success))
                 if result.success:
-                    return coerce_tool_output(result.output)
+                    # 工具若回显注入明文，返回前脱敏（注册表已脱
+                    # 一次，此处为分发层兜底，SSE/LLM/历史永不见）。
+                    return scrub_secrets(
+                        coerce_tool_output(result.output), secret_values)
                 return {
                     "success": False,
                     "status": "failed",
-                    "error": str(result.error),
+                    "error": scrub_secrets(
+                        str(result.error), secret_values),
                 }
         return {
             "success": False,

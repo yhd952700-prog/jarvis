@@ -1,0 +1,229 @@
+"""保险库批准后取用接进 Bot runtime 工具执行路径（vault-runtime）。
+
+接点：``JarvisAssistant._execute_tool`` 权限闸放行后、工具执行前。
+工具 args 声明 ``vault_ref``（单个 dict 或 dict 列表）：
+
+    {"vault_ref": {"entry_id": "<条目id>", "field": "password",
+                   "inject_as": "password"}}
+    {"vault_ref": [{"entry_id": "...", "field": "username",
+                    "inject_as": "username"},
+                   {"entry_id": "...", "field": "password",
+                    "inject_as": "password"}]}
+
+语义：
+- 模型只写 entry_id/field/inject_as，永不见明文；原 args（只有
+  引用）才是 SSE 前端、LLM 上下文、聊天历史所见。
+- 解析须 Hughes 已批准且未消费、绑本条目+本 Space 的 credential
+  审批（gateway.vault.resolve_entry_fields_for_approved_use 一次性
+  消费）；同一次调用同一条目多字段只消费一次批准。
+- 未批准时自动建（或复用待批）审批并返回 awaiting_approval，
+  工具不执行；批准后重试同一调用即放行一次。锁定/条目或字段
+  不存在/引用非法一律拒绝，不建审批、不回明文。
+- 明文以 SecretStr 注入执行参数副本，只进工具执行内存；工具
+  output/error 返回前递归脱敏，注册表审计对注入参数不记摘要。
+- flag ``JARVIS_VAULT_RUNTIME_USE`` 默认开（Hughes 批准本身即闸，
+  未批绝不解析）；设 off/0/false/disabled 时 vault_ref 原样透传
+  工具、不解析不消费，行为与接通前一致。
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import re
+from typing import Any, Dict, List, Optional, Tuple
+
+logger = logging.getLogger(__name__)
+
+ENV_FLAG = "JARVIS_VAULT_RUNTIME_USE"
+VAULT_REF_KEY = "vault_ref"
+_MASK = "••••••••"
+_INJECT_AS_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
+_MAX_REFS = 8
+
+
+class SecretStr(str):
+    """明文载体：值可被工具真实使用，repr 恒掩码（日志/审计防线）。
+
+    str() / f-string / json 序列化仍是真值——工具若回显，靠
+    scrub_secrets 在返回前脱敏；本类只堵 repr 路径（如
+    observability ENTER DEBUG 日志的 args repr）。
+    """
+
+    __slots__ = ()
+
+    def __repr__(self) -> str:
+        return f"'{_MASK}'"
+
+
+def vault_runtime_enabled() -> bool:
+    raw = os.environ.get(ENV_FLAG, "").strip().lower()
+    return raw not in ("off", "0", "false", "disabled", "disable", "no")
+
+
+def parse_vault_refs(args: Dict[str, Any]) -> Optional[List[Dict[str, str]]]:
+    """args 含 vault_ref 时归一为引用列表；无引用返回 None。
+
+    引用非法抛 ValueError（调用方拒绝执行，不建审批）。
+    """
+    if not isinstance(args, dict) or VAULT_REF_KEY not in args:
+        return None
+    raw = args.get(VAULT_REF_KEY)
+    items = raw if isinstance(raw, list) else [raw]
+    if not items or len(items) > _MAX_REFS:
+        raise ValueError("vault_ref 须为 1-8 个引用")
+    refs: List[Dict[str, str]] = []
+    seen_inject: set = set()
+    for item in items:
+        if not isinstance(item, dict):
+            raise ValueError("vault_ref 每项须为对象")
+        entry_id = str(item.get("entry_id") or "").strip()
+        field = str(item.get("field") or "").strip()
+        inject_as = str(item.get("inject_as") or "").strip()
+        if not entry_id or len(entry_id) > 200:
+            raise ValueError("vault_ref.entry_id 非法")
+        if not field or len(field) > 64:
+            raise ValueError("vault_ref.field 非法")
+        if not _INJECT_AS_RE.match(inject_as) \
+                or inject_as == VAULT_REF_KEY \
+                or inject_as.startswith("__"):
+            raise ValueError("vault_ref.inject_as 非法")
+        if inject_as in seen_inject:
+            raise ValueError("vault_ref.inject_as 重复")
+        seen_inject.add(inject_as)
+        refs.append({"entry_id": entry_id, "field": field,
+                     "inject_as": inject_as})
+    return refs
+
+
+def scrub_secrets(value: Any, secrets: List[str]) -> Any:
+    """递归把明文子串替换为掩码（工具 output/error 返回前调用）。"""
+    needles = [s for s in secrets if s]
+    if not needles:
+        return value
+    if isinstance(value, str):
+        out = value
+        for needle in needles:
+            out = out.replace(needle, _MASK)
+        return out
+    if isinstance(value, dict):
+        return {k: scrub_secrets(v, needles) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        scrubbed = [scrub_secrets(v, needles) for v in value]
+        return type(value)(scrubbed) if isinstance(value, tuple) else scrubbed
+    return value
+
+
+def inject_vault_refs(
+    args: Dict[str, Any],
+    refs: List[Dict[str, str]],
+    *,
+    agent_id: str,
+    space_id: Optional[str] = None,
+    tool_name: str = "",
+) -> Tuple[Optional[Dict[str, Any]], List[str], Optional[Dict[str, Any]]]:
+    """解析引用并注入执行参数副本。
+
+    返回 (exec_args, secret_values, error_result)：成功时 error 为
+    None；未批准时 error 为 awaiting_approval 结果（审批已建/复用，
+    工具不执行）；其余拒绝 error 为 forbidden 结果。exec_args 不含
+    vault_ref 本身。绝不记明文日志。
+    """
+    from src.gateway import vault as vault_mod
+
+    exec_args = {k: v for k, v in args.items() if k != VAULT_REF_KEY}
+    # 预检全部引用（不消费）：任一未批/锁定/不存在先拒绝，
+    # 避免多条目时前一条批准已消费、后一条失败白烧。
+    fields_wanted: Dict[str, List[str]] = {}
+    for ref in refs:
+        fields_wanted.setdefault(ref["entry_id"], []).append(ref["field"])
+    for entry_id, wanted in fields_wanted.items():
+        try:
+            code = vault_mod.preflight_bot_use(
+                entry_id, agent_id, space_id=space_id, fields=wanted)
+        except Exception as exc:  # noqa: BLE001 - 预检故障 fail-closed
+            logger.warning(
+                "vault runtime preflight failed entry=%s agent=%s: %s",
+                entry_id, agent_id, type(exc).__name__)
+            return None, [], _forbidden("vault_unavailable", entry_id)
+        if code == "vault_use_not_approved":
+            ref = next(r for r in refs if r["entry_id"] == entry_id)
+            return None, [], _awaiting_approval(
+                vault_mod, ref, agent_id, tool_name)
+        if code:
+            return None, [], _forbidden(code, entry_id)
+    fields_by_entry: Dict[str, Dict[str, str]] = {}
+    secrets: List[str] = []
+    for ref in refs:
+        entry_id = ref["entry_id"]
+        if entry_id not in fields_by_entry:
+            try:
+                fields_by_entry[entry_id] = \
+                    vault_mod.resolve_entry_fields_for_approved_use(
+                        entry_id, agent_id, space_id=space_id)
+            except PermissionError as exc:
+                code = str(exc)
+                if code == "vault_use_not_approved":
+                    return None, [], _awaiting_approval(
+                        vault_mod, ref, agent_id, tool_name)
+                return None, [], _forbidden(code, entry_id)
+            except Exception as exc:  # noqa: BLE001 - 解析故障 fail-closed
+                logger.warning(
+                    "vault runtime resolve failed entry=%s agent=%s: %s",
+                    entry_id, agent_id, type(exc).__name__)
+                return None, [], _forbidden(
+                    "vault_unavailable", entry_id)
+        fields = fields_by_entry[entry_id]
+        if ref["field"] not in fields:
+            # 批准已消费但字段不存在：诚实拒绝（不回字段清单细节
+            # 之外信息，明文更不回）；下次须重新审批。
+            return None, [], _forbidden("vault_field_not_found", entry_id)
+        value = str(fields[ref["field"]] or "")
+        exec_args[ref["inject_as"]] = SecretStr(value)
+        if value:
+            secrets.append(value)
+    return exec_args, secrets, None
+
+
+def _awaiting_approval(vault_mod: Any, ref: Dict[str, str],
+                       agent_id: str,
+                       tool_name: str) -> Dict[str, Any]:
+    """未批准：建/复用绑条目审批，暂停本次工具执行。"""
+    try:
+        req = vault_mod.request_entry_use_internal(
+            ref["entry_id"], agent_id,
+            purpose=f"工具 {tool_name} 执行时注入字段 {ref['field']}"
+                    if tool_name else "工具执行注入",
+            actor="runtime")
+        request_id = req.get("approval_request_id")
+    except Exception as exc:  # noqa: BLE001 - 建审批失败明示，不假装待批
+        logger.warning(
+            "vault runtime approval request failed entry=%s agent=%s: %s",
+            ref["entry_id"], agent_id, type(exc).__name__)
+        return _forbidden("vault_approval_unavailable", ref["entry_id"])
+    return {
+        "success": False,
+        "status": "awaiting_approval",
+        "error": ("保险库条目使用已暂停，等待 Hughes 审批"
+                  "（保留边界 credential）；批准后重试同一操作即可执行，"
+                  "明文不会出现在聊天中。"),
+        "approval_request_id": request_id,
+        "vault_entry_id": ref["entry_id"],
+    }
+
+
+def _forbidden(code: str, entry_id: str) -> Dict[str, Any]:
+    messages = {
+        "vault_locked": "保险库已锁定，拒绝取用",
+        "vault_entry_not_found": "保险库条目不存在，拒绝取用",
+        "vault_field_not_found": "保险库条目无此字段，拒绝取用",
+        "vault_unavailable": "保险库不可用，拒绝取用",
+        "vault_approval_unavailable": "审批请求未建立，拒绝取用",
+    }
+    return {
+        "success": False,
+        "status": "forbidden",
+        "error": messages.get(code, "保险库取用被拒绝"),
+        "code": code,
+        "vault_entry_id": entry_id,
+    }

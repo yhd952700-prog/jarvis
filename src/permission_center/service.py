@@ -764,7 +764,9 @@ class PermissionCenterService:
                                 session_id: Optional[str] = None,
                                 detail: str = "",
                                 timeout_seconds: int = 86400,
-                                actor: str = "runtime") -> Dict[str, Any]:
+                                actor: str = "runtime",
+                                resource: Optional[str] = None,
+                                space_id: Optional[str] = None) -> Dict[str, Any]:
         agent_id = self._require_agent(agent_id)
         op = normalize_operation(operation_type or action)
         expires = (datetime.now(timezone.utc)
@@ -774,10 +776,13 @@ class PermissionCenterService:
             "category": category, "action": action, "operation_type": op,
             "title": title, "detail": detail,
             "reserved": op in RESERVED_OPERATIONS,
-            "created_at": utc_now_iso(), "expires_at": expires})
+            "created_at": utc_now_iso(), "expires_at": expires,
+            "resource": resource or None,
+            "space_id": (space_id or "") if resource else None})
         self._audit(actor, agent_id, "approval_request_created",
                     {"request_id": row["request_id"], "operation_type": op,
-                     "reserved": row["reserved"]})
+                     "reserved": row["reserved"],
+                     "resource": row.get("resource")})
         if self._push_notifier is not None:
             try:
                 self._push_notifier(row)
@@ -850,20 +855,25 @@ class PermissionCenterService:
     def consume_approved_request(
         self, agent_id: str, category: Optional[str],
         action: Optional[str], operation_type: Optional[str],
+        resource: Optional[str] = None,
+        space_id: Optional[str] = None,
     ) -> Optional[Dict[str, Any]]:
         """消费一条已批准未消费的同类审批（Runtime 重试放行凭据）。
 
         审批通过后员工重试同一操作时凭此放行一次，消费后即失效，
-        不是长期免批。无匹配返回 None。
+        不是长期免批。无匹配返回 None。resource 非空时只消费绑该
+        资源且 Space 全等的批准；为空时只消费未绑资源的批准。
         """
         row = self.store.consume_approved_request(
             agent_id, category, action,
-            normalize_operation(operation_type or action))
+            normalize_operation(operation_type or action),
+            resource=resource, space_id=space_id)
         if row is None:
             return None
         self._audit("runtime", agent_id, "approval_consumed",
                     {"request_id": row["request_id"],
-                     "operation_type": row["operation_type"]})
+                     "operation_type": row["operation_type"],
+                     "resource": row.get("resource")})
         return self._request_view(row)
 
     def list_audit(self, agent_id: Optional[str] = None,
