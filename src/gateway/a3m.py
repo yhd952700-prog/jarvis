@@ -1036,6 +1036,7 @@ def dispatch_bot(owner: str, target: str, bot_id: str, instruction: str) -> Dict
             owner_account_id=owner,
             pinned_agent=stable_id,
             background=True,
+            avatar_bot_id=str(bot_id),
         )
     except Exception as exc:  # noqa: BLE001 - 派活没下去要如实说，不假装已派
         record = _record_bot_control(

@@ -362,6 +362,7 @@ class AgentRuntime:
         only_task_names: Optional[Sequence[str]] = None,
         pinned_tasks: Optional[Sequence[Dict[str, Any]]] = None,
         on_notice: Optional[Callable[[str], None]] = None,
+        avatar_agent_id: Optional[str] = None,
     ) -> AgentRunResult:
         """Run one goal end-to-end: plan → execute → evaluate → (persist).
 
@@ -443,6 +444,7 @@ class AgentRuntime:
                 stop_event=stop_event,
                 on_task_progress=on_task_progress,
                 pinned_agent=pinned_agent,
+                avatar_agent_id=avatar_agent_id,
                 only_task_name=only_task_name,
                 only_task_names=only_task_names,
                 pinned_tasks=pinned_tasks,

@@ -283,9 +283,10 @@ def test_snapshot_all_and_one_and_avatar_binding(client):
     assert len(mine) == 1
     item = mine[0]
     assert item["avatar_id"] == ""
-    # F4 诚实态：无真实 Runtime 事件不冒充待命。
-    assert item["state"] == "offline"
-    assert item["detail"]["source"] == "no_runtime_event_yet"
+    # 创建即真实生命周期事件（connection.restored，mascot-producers）：
+    # 新员工待命 idle；无事件存量员工仍呈 offline/no_runtime_event_yet。
+    assert item["state"] == "idle"
+    assert item["detail"].get("source") != "no_runtime_event_yet"
     assert item["label_zh"]  # 中文标签来自引擎
     assert item["locked"] is False
     assert isinstance(item["seq"], int)

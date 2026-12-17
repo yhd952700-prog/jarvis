@@ -429,6 +429,29 @@ def _audit(
     }
 
 
+def _approval_avatar_attribution(run: Any) -> Dict[str, Any]:
+    """审批事件的员工归属（吉祥物 awaiting_approval 解除生产者）。
+
+    只认 run inputs 里派活方写明的 from_bot/bot_id/agent_id（delegate
+    子任务、human decision 写入）；submitted_by 是账号/提交人，
+    不是员工，不猜。task_id 同理只认 inputs 写明的。
+    """
+    inputs = run.get("inputs") if isinstance(run, dict) else None
+    if not isinstance(inputs, dict):
+        return {}
+    out: Dict[str, Any] = {}
+    for key in ("from_bot", "bot_id", "agent_id", "employee_id"):
+        value = inputs.get(key)
+        if isinstance(value, str) and value.strip():
+            out["agent_id"] = value.strip()
+            out["employee_id"] = value.strip()
+            break
+    task_id = inputs.get("task_id")
+    if isinstance(task_id, str) and task_id.strip():
+        out["task_id"] = task_id.strip()
+    return out
+
+
 def _publish_event(event_type: str, data: Dict[str, Any], *, correlation_id: str) -> None:
     try:
         from src.kernels.event import publish_event
@@ -641,7 +664,8 @@ class WorkflowRuntime:
                 )
                 _publish_event(
                     "workflow.run.completed",
-                    {"run_id": run_id, "definition_id": run.get("def_id", "")},
+                    {"run_id": run_id, "definition_id": run.get("def_id", ""),
+                     **_approval_avatar_attribution(run)},
                     correlation_id=run_id,
                 )
             finally:
@@ -874,6 +898,7 @@ class WorkflowRuntime:
                 "approval_id": approval["approval_id"],
                 "title": title,
                 "operation": operation,
+                **_approval_avatar_attribution(ctx.run),
             },
             correlation_id=ctx.run_id,
         )
@@ -1121,6 +1146,22 @@ class WorkflowRuntime:
                 )
             except Exception:  # noqa: BLE001 - 计数/事件失败绝不拖垮决定流程
                 pass
+            # 审批决定真生产者：带员工归属时适配层发 approval.granted/
+            # rejected 解除 awaiting_approval 锁定（delegate/human
+            # decision 此前只进不出，员工卡死等待审批）。无归属事件
+            # 适配层丢弃计数，不猜员工。
+            _decided_run = self.store.get_run(run_id) if run_id else None
+            _publish_event(
+                "workflow.approval.decided",
+                {
+                    "run_id": run_id,
+                    "approval_id": approval_id,
+                    "decision": decision,
+                    "operation": str(current.get("operation") or ""),
+                    **_approval_avatar_attribution(_decided_run),
+                },
+                correlation_id=run_id or approval_id,
+            )
         if not run_id:
             # 临时卡片 / 计划审批不挂任何工作流运行：决定已落库（计划状态已在
             # decide_approval 里同事务同步），不找运行、不续跑。
@@ -1230,7 +1271,10 @@ class WorkflowRuntime:
                 )
                 _publish_event(
                     "workflow.approval.expired",
-                    {"run_id": run_id, "approval_id": approval["approval_id"]},
+                    {"run_id": run_id,
+                     "approval_id": approval["approval_id"],
+                     **_approval_avatar_attribution(
+                         self.store.get_run(run_id) if run_id else None)},
                     correlation_id=run_id or str(approval["approval_id"]),
                 )
                 affected.append(run_id or str(approval["approval_id"]))

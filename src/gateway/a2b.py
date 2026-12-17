@@ -522,7 +522,11 @@ def request_human_decision(
         owner_account_id=str(owner),
         def_id=TEAM_DEF_ID,
         extra_inputs={"task_id": str(task_id), "question": question_clean,
-                      "context": str(context_text or ""), "person": who},
+                      "context": str(context_text or ""), "person": who,
+                      # 员工归属写进 run inputs：审批决定时 workflow
+                      # 据此发解除事件（无 bot_id 则不写、不猜）。
+                      **({"bot_id": str(bot_id).strip()}
+                         if str(bot_id or "").strip() else {})},
     )
     record = {"task_id": str(task_id), "question": question_clean,
               "context": str(context_text or ""), "person": who,
@@ -1453,16 +1457,38 @@ def set_bot_status(bot_id: str, status: str, *, progress: Optional[int] = None,
     return record
 
 
-def emit_task_event(task_id: str, event: str, *, status: str = "", title: str = "") -> Optional[Dict[str, Any]]:
-    """任务生命周期事件（创建/开始/完成/卡住/接管/等人）：状态变化处调这个。"""
-    return _emit("task.lifecycle", {"task_id": str(task_id), "event": str(event),
-                                    "status": str(status), "title": str(title)})
+def emit_task_event(task_id: str, event: str, *, status: str = "", title: str = "",
+                    bot_id: str = "", run_id: str = "") -> Optional[Dict[str, Any]]:
+    """任务生命周期事件（创建/开始/完成/卡住/接管/等人）：状态变化处调这个。
+
+    bot_id 是员工归属（吉祥物状态据此归属；不带则适配层丢弃计数）。
+    """
+    data: Dict[str, Any] = {"task_id": str(task_id), "event": str(event),
+                            "status": str(status), "title": str(title)}
+    if str(bot_id or "").strip():
+        data["bot_id"] = str(bot_id).strip()
+    if str(run_id or "").strip():
+        data["run_id"] = str(run_id).strip()
+    return _emit("task.lifecycle", data)
 
 
-def emit_approval_event(approval_id: str, operation: str, status: str) -> Optional[Dict[str, Any]]:
-    """审批结论变化事件：审批中心批了/拒了/过期了，调这个推一声。"""
-    return _emit("approval.changed", {"approval_id": str(approval_id),
-                                      "operation": str(operation), "status": str(status)})
+def emit_approval_event(approval_id: str, operation: str, status: str,
+                        *, bot_id: str = "", task_id: str = "",
+                        run_id: str = "") -> Optional[Dict[str, Any]]:
+    """审批结论变化事件：审批中心批了/拒了/过期了，调这个推一声。
+
+    bot_id 是等待审批的员工归属（不带则适配层丢弃计数，不猜）。
+    """
+    data: Dict[str, Any] = {"approval_id": str(approval_id),
+                            "operation": str(operation),
+                            "status": str(status)}
+    if str(bot_id or "").strip():
+        data["bot_id"] = str(bot_id).strip()
+    if str(task_id or "").strip():
+        data["task_id"] = str(task_id).strip()
+    if str(run_id or "").strip():
+        data["run_id"] = str(run_id).strip()
+    return _emit("approval.changed", data)
 
 
 def emit_digest_event(kind: str, text: str) -> Optional[Dict[str, Any]]:
