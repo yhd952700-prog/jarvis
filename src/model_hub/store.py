@@ -110,9 +110,10 @@ CREATE TABLE IF NOT EXISTS agent_model_bindings (
     updated_at        TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS global_default (
-    id         INTEGER PRIMARY KEY CHECK (id = 1),
-    model_pk   TEXT,
-    updated_at TEXT NOT NULL
+    id                INTEGER PRIMARY KEY CHECK (id = 1),
+    model_pk          TEXT,
+    fallback_model_pk TEXT,
+    updated_at        TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS audit_events (
     audit_event_id TEXT PRIMARY KEY,
@@ -198,6 +199,13 @@ class ModelHubStore:
             if self.db_path != ":memory:":
                 self._conn.execute("PRAGMA journal_mode = WAL")
             self._conn.executescript(_SCHEMA)
+            # 旧库迁移：global_default 增全局备用列（幂等，不删数据）。
+            cols = {r[1] for r in self._conn.execute(
+                "PRAGMA table_info(global_default)")}
+            if "fallback_model_pk" not in cols:
+                self._conn.execute(
+                    "ALTER TABLE global_default "
+                    "ADD COLUMN fallback_model_pk TEXT")
             self._conn.commit()
 
     # ------------------------------------------------------------------ #
@@ -473,13 +481,35 @@ class ModelHubStore:
             ).fetchone()
         return row["model_pk"] if row else None
 
-    def set_global_default_pk(self, model_pk: Optional[str]) -> None:
-        self._execute(
-            "INSERT INTO global_default (id, model_pk, updated_at) VALUES (1, ?, ?) "
-            "ON CONFLICT(id) DO UPDATE SET model_pk = excluded.model_pk, "
-            "updated_at = excluded.updated_at",
-            (model_pk, utc_now_iso()),
-        )
+    def get_global_fallback_pk(self) -> Optional[str]:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT fallback_model_pk FROM global_default WHERE id = 1"
+            ).fetchone()
+        return row["fallback_model_pk"] if row else None
+
+    def set_global_default_pk(self, model_pk: Optional[str],
+                              fallback_model_pk: Any = ...) -> None:
+        """fallback_model_pk 省略（...）= 保持原备用；显式 None = 清除。"""
+        if fallback_model_pk is ...:
+            self._execute(
+                "INSERT INTO global_default (id, model_pk, updated_at) "
+                "VALUES (1, ?, ?) "
+                "ON CONFLICT(id) DO UPDATE SET model_pk = excluded.model_pk, "
+                "updated_at = excluded.updated_at",
+                (model_pk, utc_now_iso()),
+            )
+        else:
+            self._execute(
+                "INSERT INTO global_default "
+                "(id, model_pk, fallback_model_pk, updated_at) "
+                "VALUES (1, ?, ?, ?) "
+                "ON CONFLICT(id) DO UPDATE SET "
+                "model_pk = excluded.model_pk, "
+                "fallback_model_pk = excluded.fallback_model_pk, "
+                "updated_at = excluded.updated_at",
+                (model_pk, fallback_model_pk, utc_now_iso()),
+            )
 
     # ------------------------------------------------------------------ #
     # Audit（detail 必须已脱敏）

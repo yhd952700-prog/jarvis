@@ -4,6 +4,7 @@
 """
 
 from .service import (
+    ADAPTER_DEFAULTS,
     AUTH_KINDS,
     BINDING_MODES,
     CAPABILITY_SOURCES,
@@ -20,11 +21,13 @@ from .service import (
     NotFoundError,
     ValidationError,
     normalize_capabilities,
+    provider_defaults,
     redact,
 )
 from .store import DB_ENV_VAR, ModelHubStore, default_db_path
 
 __all__ = [
+    "ADAPTER_DEFAULTS",
     "AUTH_KINDS",
     "BINDING_MODES",
     "CAPABILITY_SOURCES",
@@ -44,5 +47,6 @@ __all__ = [
     "ValidationError",
     "default_db_path",
     "normalize_capabilities",
+    "provider_defaults",
     "redact",
 ]

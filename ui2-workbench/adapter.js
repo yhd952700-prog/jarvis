@@ -709,6 +709,33 @@
       };
     });
   }
+  /* 保存前预览发现：Key 只进本次请求体，后端不落库不回显；
+     列表回 UI 选默认+备用后再保存绑定。 */
+  function discoverPreview(form) {
+    var type = String(form.adapterType || "openai_compatible");
+    var body = {
+      adapter_type: ADAPTER_TYPE_MAP[type] || type,
+      protocol: PROTOCOL_MAP[String(form.protocol || "")] || String(form.protocol || "") || null,
+      base_url: String(form.baseUrl || "").trim() || null
+    };
+    if (form.apiKey) body.api_key = String(form.apiKey);
+    return request("/api/v2/model-hub/discover-preview",
+      { method: "POST", body: body, timeoutMs: 60000 }).then(function (d) {
+      return {
+        discoverySupported: !!(d && d.discovery_supported),
+        protocol: String((d && d.protocol) || ""),
+        baseUrl: (d && d.base_url) || "",
+        error: (d && d.error) ? { code: String(d.error.code || ""), message: String(d.error.message || "") } : null,
+        discovered: ((d && d.models) || []).map(function (m) {
+          return { upstreamModelId: String(m.upstream_model_id || ""),
+                   displayName: String(m.display_name || m.upstream_model_id || ""),
+                   capabilities: m.capabilities || {},
+                   capabilitySource: String(m.capability_source || "unknown"),
+                   contextLength: m.context_length || null };
+        })
+      };
+    });
+  }
   function listModels(providers) {
     var byId = {};
     (providers || []).forEach(function (p) { byId[p.providerId] = p; });
@@ -726,19 +753,26 @@
     var byId = {};
     (providers || []).forEach(function (p) { byId[p.providerId] = p; });
     return request("/api/v2/model-hub/global-default").then(function (d) {
-      return { modelPk: (d && d.model_pk) || null,
-               model: d && d.model ? mapModel(d.model, byId) : null,
-               invalid: !!(d && d.invalid) };
+      return mapGlobalDefault(d, byId);
     });
   }
-  function setGlobalDefault(modelPk, providers) {
+  function mapGlobalDefault(d, byId) {
+    return { modelPk: (d && d.model_pk) || null,
+             model: d && d.model ? mapModel(d.model, byId) : null,
+             invalid: !!(d && d.invalid),
+             fallbackModelPk: (d && d.fallback_model_pk) || null,
+             fallbackModel: d && d.fallback_model ? mapModel(d.fallback_model, byId) : null,
+             fallbackInvalid: !!(d && d.fallback_invalid) };
+  }
+  /* fallbackModelPk: undefined=保持原备用，null=清除，pk=设置 */
+  function setGlobalDefault(modelPk, providers, fallbackModelPk) {
+    var body = { model_pk: modelPk || null };
+    if (fallbackModelPk !== undefined) body.fallback_model_pk = fallbackModelPk || null;
     return request("/api/v2/model-hub/global-default",
-      { method: "PUT", body: { model_pk: modelPk || null } }).then(function (d) {
+      { method: "PUT", body: body }).then(function (d) {
       var byId = {};
       (providers || []).forEach(function (p) { byId[p.providerId] = p; });
-      return { modelPk: (d && d.model_pk) || null,
-               model: d && d.model ? mapModel(d.model, byId) : null,
-               invalid: !!(d && d.invalid) };
+      return mapGlobalDefault(d, byId);
     });
   }
   /* 模型面板一次加载：预设 + 供应商 + 模型 + 全局默认（来源标注齐全） */
@@ -1987,6 +2021,7 @@
     deleteProvider: deleteProvider,
     testConnection: testConnection,
     discoverModels: discoverModels,
+    discoverPreview: discoverPreview,
     listModels: listModels,
     createModel: createModel,
     getGlobalDefault: getGlobalDefault,

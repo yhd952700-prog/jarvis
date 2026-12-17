@@ -22,6 +22,7 @@ HTTP 经可注入 transport（见 oauth.py）。
 from __future__ import annotations
 
 import ipaddress
+import re
 from typing import Any, Callable, Dict, List, Optional
 from urllib.parse import urlparse
 
@@ -248,6 +249,31 @@ _STATUS_ERRORS = {
 }
 
 
+def _upstream_error_message(payload: Any, api_key: Optional[str]) -> str:
+    """提取上游真错误说明（OpenAI/Anthropic/Gemini 形状），脱敏截断。
+
+    上游偶尔把请求凭证回显进 message——凡含本次 api_key 原文一律
+    替换，绝不让 Key 经错误信息回流 UI/日志。
+    """
+    text = ""
+    if isinstance(payload, dict):
+        err = payload.get("error")
+        if isinstance(err, dict):
+            text = str(err.get("message") or err.get("status") or "")
+        elif isinstance(err, str):
+            text = err
+        if not text:
+            text = str(payload.get("message") or payload.get("detail") or "")
+    text = " ".join(text.split())[:240]
+    if api_key and api_key in text:
+        text = text.replace(api_key, "[redacted]")
+    # 上游也可能回显别的凭证形态，一并脱敏（sk-… / Bearer … / key=…）。
+    text = re.sub(r"sk-[A-Za-z0-9_\-]{4,}", "[redacted]", text)
+    text = re.sub(r"(?i)(bearer\s+)[A-Za-z0-9._\-]{4,}", r"\1[redacted]", text)
+    text = re.sub(r"(?i)([?&]key=)[^&\s]+", r"\1[redacted]", text)
+    return text
+
+
 def discover_models(
     *,
     protocol: str,
@@ -331,6 +357,9 @@ def discover_models(
                 f"上游返回 HTTP {resp.status_code}，模型发现失败。",
             ),
         )
+        upstream = _upstream_error_message(resp.json_data, api_key)
+        if upstream:
+            message = f"{message}上游说明：{upstream}"
         return {"discovery_supported": True, "models": [], "error": _error(code, message)}
 
     models = _PARSERS[proto](resp.json_data)

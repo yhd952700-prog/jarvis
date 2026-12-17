@@ -40,6 +40,28 @@ CAPABILITY_SOURCES = ("provider", "manual", "unknown")
 BINDING_MODES = ("inherit_global", "independent")
 FALLBACK_POLICIES = ("on_error", "on_rate_limit", "never")
 
+# 已知 adapter 类型的官方默认协议与 Base URL：用户只填 Key（Base URL
+# 可选）时据此补齐，否则发现/聊天都会因缺 Base URL 断链。显式填写
+# 永远优先；openai_compatible / custom_endpoint 无官方基址，必须自填。
+ADAPTER_DEFAULTS = {
+    "openai": ("openai_chat", "https://api.openai.com/v1"),
+    "anthropic": ("anthropic_messages", "https://api.anthropic.com"),
+    "google_gemini": ("gemini_generate",
+                      "https://generativelanguage.googleapis.com"),
+    "openrouter": ("openai_chat", "https://openrouter.ai/api/v1"),
+    "ollama": ("ollama", "http://127.0.0.1:11434"),
+    "lm_studio": ("openai_chat", "http://127.0.0.1:1234/v1"),
+    "vllm": ("openai_chat", "http://127.0.0.1:8000/v1"),
+    "openai_compatible": ("openai_chat", None),
+    "custom_endpoint": ("custom", None),
+}
+
+
+def provider_defaults(adapter_type: Optional[str]):
+    """(默认协议, 默认 Base URL)；未知类型回 (openai_chat, None)。"""
+    return ADAPTER_DEFAULTS.get(
+        (adapter_type or "").strip().lower(), ("openai_chat", None))
+
 # SPEC §2.4 已知能力键；capabilities JSON 全开放（可加任意键），
 # 默认全部 False——只标可确认项，未知不编造。
 KNOWN_CAPABILITIES = (
@@ -274,7 +296,7 @@ class ModelHubService:
         self,
         display_name: str,
         adapter_type: str,
-        protocol: str = "openai_chat",
+        protocol: Optional[str] = None,
         base_url: Optional[str] = None,
         auth_kind: str = "api_key",
         is_mock: bool = False,
@@ -285,6 +307,11 @@ class ModelHubService:
     ) -> Dict[str, Any]:
         _require(display_name, "display_name")
         _require(adapter_type, "adapter_type")  # 可扩展，不限于 KNOWN_ADAPTER_TYPES
+        # 未显式给协议/Base URL 时按 adapter 类型补官方默认（只填
+        # Key 也能发现/聊天）；显式值永远优先，不覆盖用户配置。
+        default_protocol, default_base = provider_defaults(adapter_type)
+        protocol = (protocol or "").strip() or default_protocol
+        base_url = (base_url or "").strip() or default_base
         _check_enum(protocol, PROTOCOLS, "protocol")
         _check_enum(auth_kind, AUTH_KINDS, "auth_kind")
         if api_key is not None and auth_kind == "none":
@@ -373,7 +400,8 @@ class ModelHubService:
             or b["fallback_model_pk"] in model_pks
             or any(r.get("model_pk") in model_pks for r in b["task_rules"])
         ]
-        global_invalidated = self.store.get_global_default_pk() in model_pks
+        global_invalidated = bool(model_pks & {self.store.get_global_default_pk(),
+                                              self.store.get_global_fallback_pk()})
         for account in self.store.list_accounts(provider_id):
             self._secrets.delete(account["credential_ref"])
         self.store.delete_provider(provider_id)  # 账号/模型级联删；绑定行保留悬空
@@ -716,7 +744,8 @@ class ModelHubService:
             if model_pk in (b["default_model_pk"], b["fallback_model_pk"])
             or any(r.get("model_pk") == model_pk for r in b["task_rules"])
         ]
-        global_invalidated = self.store.get_global_default_pk() == model_pk
+        global_invalidated = model_pk in (self.store.get_global_default_pk(),
+                                          self.store.get_global_fallback_pk())
         self.store.delete_model(model_pk)  # 绑定行保留悬空，resolve 明确报错
         self._audit(actor, "model_deleted", {
             "model_pk": model_pk, "provider_id": model["provider_id"],
@@ -739,21 +768,41 @@ class ModelHubService:
                                   code="model_not_found")
 
     def set_global_default(self, model_pk: Optional[str],
+                           fallback_model_pk: Any = ...,
                            actor: str = "owner") -> Dict[str, Any]:
+        """全局默认+全局备用。fallback 省略=保持原备用，None=清除。
+
+        备用不能与默认同一模型（换了等于没换，明确拒绝不静默接受）。
+        """
         self._validate_model_ref(model_pk, "global_default")
-        self.store.set_global_default_pk(model_pk)
-        self._audit(actor, "global_default_set", {"model_pk": model_pk})
+        if fallback_model_pk is not ...:
+            self._validate_model_ref(fallback_model_pk, "global_fallback")
+            if fallback_model_pk and fallback_model_pk == model_pk:
+                raise ValidationError(
+                    "全局备用模型不能与全局默认模型相同",
+                    code="fallback_same_as_default")
+        self.store.set_global_default_pk(model_pk, fallback_model_pk)
+        self._audit(actor, "global_default_set", {
+            "model_pk": model_pk,
+            "fallback_model_pk": (None if fallback_model_pk is ...
+                                  else fallback_model_pk),
+        })
         return self.get_global_default()
 
     def get_global_default(self) -> Dict[str, Any]:
         model_pk = self.store.get_global_default_pk()
-        if model_pk is None:
-            return {"model_pk": None, "model": None, "invalid": False}
-        model = self.store.get_model(model_pk)
+        fallback_pk = self.store.get_global_fallback_pk()
+        model = self.store.get_model(model_pk) if model_pk else None
+        fallback = (self.store.get_model(fallback_pk)
+                    if fallback_pk else None)
         return {
             "model_pk": model_pk,
             "model": self._model_public(model) if model else None,
-            "invalid": model is None,
+            "invalid": bool(model_pk) and model is None,
+            "fallback_model_pk": fallback_pk,
+            "fallback_model": (self._model_public(fallback)
+                               if fallback else None),
+            "fallback_invalid": bool(fallback_pk) and fallback is None,
         }
 
     def set_binding(
@@ -975,6 +1024,14 @@ class ModelHubService:
             if binding:  # inherit_global 仍可带备用配置
                 fallback_pk = binding["fallback_model_pk"]
                 fallback_policy = binding["fallback_policy"]
+            if not fallback_pk:
+                # 员工未自设备用时继承全局备用（连接模型时选的备用）；
+                # 绑定显式 never 仍尊重，不强塞备用。
+                global_fallback = self.store.get_global_fallback_pk()
+                if global_fallback and global_fallback != model_pk:
+                    fallback_pk = global_fallback
+                    if not binding:
+                        fallback_policy = "on_error"
         resolved = self._resolve_model_pk(model_pk, "当前")
         resolved["agent_id"] = agent_id
         resolved["task_type"] = task_type
