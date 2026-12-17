@@ -426,6 +426,10 @@ def stream_avatar_state(
                 return
             visible_ids.add(snap.agent_id)
             avatar_by_bot[snap.agent_id] = _employee_item(bot)
+            # 同步 avatar.changed 广播可见集，新员工换头像也推得到。
+            with _listeners_lock:
+                _listener_visible.setdefault(id(events), set()).add(
+                    snap.agent_id)
         base = dict(avatar_by_bot.get(snap.agent_id) or {})
         seq = snap.last_seq if snap.last_seq >= 0 else 0
         base.update(

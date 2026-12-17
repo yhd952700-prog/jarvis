@@ -633,11 +633,20 @@ def avatar_persistence_status() -> dict[str, Any]:
 def reset_avatar_engine() -> AvatarStateEngine:
     """测试用：换一个全新纯内存引擎并清统计（不读不写落盘日志，
     保持既有测试语义；不影响已订阅的旧引擎回调）。"""
-    global _engine, _persist_store
+    global _engine, _persist_store, _persist_error
     with _engine_lock:
+        old_store = _persist_store
         _engine = AvatarStateEngine()
         _persist_store = None
+        _persist_error = None
         engine = _engine
+    if old_store is not None:
+        # 关旧持久连接，释放 WAL/文件锁，不留悬空句柄。
+        try:
+            old_store.close()
+        except Exception:  # noqa: BLE001 - 释放失败不拖垮重置
+            logger.warning("avatar persist store close failed",
+                           exc_info=True)
     reset_adapter_stats()
     return engine
 
@@ -1189,24 +1198,30 @@ def attach_kernel_event_bus(
         if _attached["kernel"]:
             return False
         _attached["kernel"] = True
-    target = engine or get_avatar_engine()
-    if bus is None:
-        from src.kernels.event import get_event_bus
+    try:
+        if bus is None:
+            from src.kernels.event import get_event_bus
 
-        bus = get_event_bus()
-    from src.kernels.event import EventScope
+            bus = get_event_bus()
+        from src.kernels.event import EventScope
 
-    def _handler(event: Any) -> None:
-        try:
-            # 引擎单例可能被 reset（测试）；始终喂当前单例。
-            apply_kernel_event(get_avatar_engine(), event)
-        except Exception:  # noqa: BLE001 - 适配失败不拖垮事件发布方
-            logger.warning("avatar kernel adapter failed", exc_info=True)
+        def _handler(event: Any) -> None:
+            try:
+                # 引擎单例可能被 reset（测试）；始终喂当前单例。
+                apply_kernel_event(get_avatar_engine(), event)
+            except Exception:  # noqa: BLE001 - 适配失败不拖垮事件发布方
+                logger.warning("avatar kernel adapter failed",
+                               exc_info=True)
 
-    # scope 必须 L7：kernel 事件 scope=goal.scope（L1+），订阅默认
-    # L0 时 Subscription.matches 全部过滤掉——此前适配层实际从未
-    # 收到 kernel 事件（planning 等状态生产者形同未接）。
-    bus.subscribe("*", _handler, scope=EventScope.L7)
+        # scope 必须 L7：kernel 事件 scope=goal.scope（L1+），订阅默认
+        # L0 时 Subscription.matches 全部过滤掉——此前适配层实际从未
+        # 收到 kernel 事件（planning 等状态生产者形同未接）。
+        bus.subscribe("*", _handler, scope=EventScope.L7)
+    except Exception:
+        # 接线失败回滚标志，允许下次 ensure 重试，不假装已接。
+        with _attach_lock:
+            _attached["kernel"] = False
+        raise
     logger.info("avatar_state adapter attached to kernel EventBus")
     return True
 
@@ -1217,26 +1232,43 @@ def attach_push_hub(engine: Optional[AvatarStateEngine] = None) -> bool:
         if _attached["push_hub"]:
             return False
         _attached["push_hub"] = True
-    from src.gateway.a2a import _HUB
+    queue_obj = None
+    try:
+        from src.gateway.a2a import _HUB
 
-    queue_obj = _HUB.subscribe()
-    _push_stop.clear()
+        queue_obj = _HUB.subscribe()
+        _push_stop.clear()
 
-    def _consume() -> None:
-        while not _push_stop.is_set():
+        def _consume() -> None:
+            while not _push_stop.is_set():
+                try:
+                    event = queue_obj.get(timeout=1.0)
+                except Exception:  # noqa: BLE001 - queue.Empty 等，继续等
+                    continue
+                try:
+                    apply_push_event(get_avatar_engine(), event)
+                except Exception:  # noqa: BLE001 - 单条坏事件不杀消费线程
+                    logger.warning("avatar push adapter failed",
+                                   exc_info=True)
+
+        thread = threading.Thread(
+            target=_consume, name="avatar-state-push-adapter", daemon=True
+        )
+        thread.start()
+    except Exception:
+        # 接线失败：退订已订队列 + 回滚标志，允许重试，不留悬空订阅。
+        _push_stop.set()
+        if queue_obj is not None:
             try:
-                event = queue_obj.get(timeout=1.0)
-            except Exception:  # noqa: BLE001 - queue.Empty 等，继续等
-                continue
-            try:
-                apply_push_event(get_avatar_engine(), event)
-            except Exception:  # noqa: BLE001 - 单条坏事件不杀消费线程
-                logger.warning("avatar push adapter failed", exc_info=True)
+                from src.gateway.a2a import _HUB
 
-    thread = threading.Thread(
-        target=_consume, name="avatar-state-push-adapter", daemon=True
-    )
-    thread.start()
+                _HUB.unsubscribe(queue_obj)
+            except Exception:  # noqa: BLE001
+                logger.warning("avatar push hub unsubscribe failed",
+                               exc_info=True)
+        with _attach_lock:
+            _attached["push_hub"] = False
+        raise
     logger.info("avatar_state adapter attached to a2a PushHub")
     return True
 
