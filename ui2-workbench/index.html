@@ -737,7 +737,7 @@ function migrateIds(){const nameToId={};for(const e of state.employees)nameToId[
   if(!e.sessionId)e.sessionId="sess-"+uuid();e.status=normalizeStatus(e.status)}
  for(const e of state.employees){if(e.parentAgentId===undefined){e.parentAgentId=(e.reportsTo&&e.reportsTo!=="贾维斯"&&nameToId[e.reportsTo])?nameToId[e.reportsTo]:JARVIS_ID}delete e.reportsTo}}
 migrateIds();
-function normalizeWelcome(){for(const e of state.employees){const ms=state.chats[e.id];if(!ms||!ms.length)continue;const m=ms[0];if(m.from===e.id&&typeof m.text==="string"&&m.text.indexOf("这是我自己的聊天和记忆空间")>=0){const chief=advCfgOf(e).identity.collaboration_role==="chief";m.text=chief?`你好，Hughes。我是 ${e.name}，总负责人。管所有空间，向 Hughes 汇报。想让我先做什么？`:`你好，Hughes。我是${e.name}${e.role&&e.role!==e.name?"，"+e.role:""}，向${bossName(e)}汇报。职责：${e.desc}。想让我先做什么？`}}}
+function normalizeWelcome(){for(const e of state.employees){const ms=state.chats[e.id];if(!ms||!ms.length)continue;const m=ms[0];if(m.from===e.id&&typeof m.text==="string"&&m.text.indexOf("这是我自己的聊天和记忆空间")>=0){const chief=advCfgOf(e).identity.collaboration_role==="chief";m.text=chief?`你好，Hughes。我是 ${e.name}，总负责人。管所有空间，向 Hughes 汇报。`:`你好，Hughes。我是${e.name}${e.role&&e.role!==e.name?"，"+e.role:""}，向${bossName(e)}汇报。职责：${e.desc}。`}}}
 normalizeWelcome();
 function bossName(e){if(!e)return"JARVIS";const c=(typeof advCfgOf==="function")?advCfgOf(e):null;
  /* 总负责人是 JARVIS：管所有空间、向 Hughes 汇报；空间主管向 JARVIS 汇报；成员向空间主管汇报 */
@@ -1085,10 +1085,15 @@ function pick(id){try{/* 无Bot时点JARVIS品牌/组织节点不进空聊天:�
 function curName(){return sel==="jarvis"?"JARVIS":(emp(sel)?emp(sel).name:"JARVIS")}
 const KIND={task:["任务开始","kind-task"],tool:["工具运行","kind-tool"],progress:["进度更新","kind-progress"],approval:["审批请求","kind-approval"],error:["异常","kind-error"],result:["完成结果","kind-result"],file:["文件与交付成果","kind-file"]};
 function emptyChatHTML(e){const chief=!e||advCfgOf(e).identity.collaboration_role==="chief";const nm=curName();
- const txt=chief?`你好，Hughes。我是 ${nm}，总负责人。想让我先做什么？`:`你好，Hughes。我是${nm}${e.desc?"，负责"+e.desc:""}。想让我先做什么？`;
- const fill=t=>`onclick="fillComposer('${t}')"`;
- return `<div class="empty-state chat-empty"><div class="bigav">${e?avatarIMG(e):`<img loading="lazy" decoding="async" src="${EGG}" alt="">`}</div><h3>${esc(nm)}</h3><p>${esc(txt)}</p><div class="chat-empty-acts"><button class="chip" ${fill("汇报一下现在的情况")}>汇报现在的情况</button><button class="chip" ${fill("帮我规划一件事：")}>帮我规划一件事</button></div></div>`}
-function fillComposer(t){const inp=document.body.classList.contains("mobile")?$("#phInput"):$("#input");if(inp){inp.value=t;inp.focus()}}
+ const txt=chief?`你好，Hughes。我是 ${nm}，总负责人。`:`你好，Hughes。我是${nm}${e.desc?"，负责"+e.desc:""}。`;
+ const ask=(label,t)=>`<button type="button" class="chip" onclick="sendSuggestion('${t}')">${label}</button>`;
+ return `<div class="empty-state chat-empty"><div class="bigav">${e?avatarIMG(e):`<img loading="lazy" decoding="async" src="${EGG}" alt="">`}</div><h3>${esc(nm)}</h3><p>${esc(txt)}</p><div class="chat-empty-acts">${ask("汇报现在的情况","汇报一下现在的情况")}${ask("列今天的工作计划","帮我列一个今天的工作计划")}${ask("看待批准的事","检查一下有没有待我批准的事")}</div></div>`}
+/* 建议钮点击直接发送,不再只填输入框等二次点击;已知未连模型时先诚实明示,
+   消息仍发出并由聊天内回复/错误卡说明,不假装开始或完成。 */
+function sendSuggestion(t){if(noEmployeeGate()){gateToast();return}
+ const noModel=LIVE?(typeof liveMH!=="undefined"&&liveMH.loaded&&!liveMH.error&&!(liveMH.models||[]).length&&!(liveMH.globalDefault&&liveMH.globalDefault.model)):!protoModelReady();
+ if(noModel)toast("还没连接模型：消息会发出，但现在不能真正干活，先去「连接模型」连接订阅或 API Key");
+ sendCore(t)}
 function msgsHTML(e){const deskM=!document.body.classList.contains("mobile");const msgs=state.chats[sel]||[];
  const cards=LIVE?liveApprovalCardsHTML():"";
  if(!msgs.length&&!cards&&!(deskM&&sel==="jarvis"))return emptyChatHTML(e); /* 空聊天问候引导:后端加载员工无种子消息,不再整页空白;桌面JARVIS已有welcome不重复 */
@@ -3002,7 +3007,7 @@ function confirmCreate(){/* 原 audit-fix wrap 折回:空名/空职责/重名先
  const ctl=createStartBusy("创建中…（原型本地）");
  try{const _demoted=demoteOtherLeads(f,null);const e={id:uuid(),sessionId:"sess-"+uuid(),status:"idle",...f,createdAt:new Date().toISOString(),personality:"",paused:false};
  state.employees.push(e);
- const _chief=advCfgOf(e).identity.collaboration_role==="chief";const _prior=_chief?(state.chats.jarvis||[]):[];if(_chief)state.chats.jarvis=[];state.chats[e.id]=[..._prior,{from:e.id,text:_chief?`你好，Hughes。我是 ${e.name}，总负责人。管所有空间，向 Hughes 汇报。想让我先做什么？`:`你好，Hughes。我是${e.name}${e.role&&e.role!==e.name?"，"+e.role:""}，向${bossName(e)}汇报。职责：${e.desc}。想让我先做什么？`,time:now()}];
+ const _chief=advCfgOf(e).identity.collaboration_role==="chief";const _prior=_chief?(state.chats.jarvis||[]):[];if(_chief)state.chats.jarvis=[];state.chats[e.id]=[..._prior,{from:e.id,text:_chief?`你好，Hughes。我是 ${e.name}，总负责人。管所有空间，向 Hughes 汇报。`:`你好，Hughes。我是${e.name}${e.role&&e.role!==e.name?"，"+e.role:""}，向${bossName(e)}汇报。职责：${e.desc}。`,time:now()}];
  createEndBusy(ctl);closeModal();sel=e.id;show("chat");if(document.body.classList.contains("mobile"))phShow("detail");renderAll();toast(`已创建员工「${e.name}」（原型本地保存，未写入后端）${_demoted.length?"，「"+_demoted.join("、")+"」已自动交接":""}，已进入它的独立聊天`)}catch(err){createInlineErr("创建失败："+(err&&err.message||err)+"。可修改后重试。",true)}finally{createEndBusy(ctl)}}
 function openEdit(id){const e=emp(id);if(!e){runEnh();return};editing=id;draft={...e,advancedConfig:advCfgOf(e),companyId:e.companyId||"",avatar_id:e.avatar_id||(e.custom_avatar?null:recommendAvatar(e.role,e.desc)),custom_avatar:e.custom_avatar||null,avRecommended:null};delete draft.avatar;
  if(LIVE){const acc=liveAccess[id];draft.modelPk=(acc&&acc.binding&&acc.binding.defaultModelPk)||"";draft.backupModelPk=(acc&&acc.binding&&acc.binding.fallbackModelPk)||""}
@@ -4588,7 +4593,19 @@ var e0=curEmp();if(e0)fetchConsole(e0,false);
 .comp-btn{flex:0 0 auto;height:40px;min-width:40px;border:0;border-radius:999px;background:var(--bg);color:var(--ink2);cursor:pointer;display:grid;place-items:center;font-size:13px;padding:0 10px}
 .comp-btn svg{width:18px;height:18px}
 .comp-btn.on{background:var(--amber);color:var(--on-accent)}
-.comp-btn.rec{background:#c0392b;color:#fff}
+.comp-btn.rec{background:#c0392b;color:#fff;animation:voicePulse 1.2s ease-in-out infinite}
+@keyframes voicePulse{0%,100%{box-shadow:0 0 0 0 rgba(192,57,43,.45)}50%{box-shadow:0 0 0 6px rgba(192,57,43,0)}}
+.voice-status{display:none;align-items:center;gap:var(--sp-2);max-width:680px;margin:var(--sp-2) auto 0;padding:var(--sp-2) var(--sp-3);border:1px solid var(--line);border-radius:var(--rd-pill);background:var(--panel);color:var(--ink2);font-size:var(--fs-13)}
+.voice-status.on{display:flex}
+.voice-wave{display:inline-flex;align-items:center;gap:3px;height:18px;flex:none}
+.voice-wave i{width:3px;height:6px;border-radius:2px;background:#c0392b;animation:voiceWave .9s ease-in-out infinite}
+.voice-wave i:nth-child(2){animation-delay:.15s}.voice-wave i:nth-child(3){animation-delay:.3s}.voice-wave i:nth-child(4){animation-delay:.45s}.voice-wave i:nth-child(5){animation-delay:.6s}
+@keyframes voiceWave{0%,100%{height:6px}50%{height:18px}}
+.voice-label{flex:none;font-weight:600;color:var(--ink)}
+.voice-time{flex:none;font-variant-numeric:tabular-nums;color:var(--ink3)}
+.voice-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+body.mobile .voice-status{max-width:100%;min-height:44px;border-radius:var(--rd-16);flex-wrap:wrap}
+@media(prefers-reduced-motion:reduce){.comp-btn.rec,.voice-wave i{animation:none}}
 @media(max-width:760px){.msg{max-width:88%}.comp-btn{height:40px;min-width:36px}.task-btn{padding:0 6px;font-size:12px}.composer{padding:8px 10px}.comp-in{max-width:100%}.comp-in input{min-width:0}.attach-btn{width:36px;height:36px}.send{width:38px;height:38px;flex:none}}
 /* 手机聊天框可见(Hughes 2026-12-17):电脑面板默认隐藏,顶栏「电脑」钮开浮层(.ph-comp.open);聊天流保底,输入框钉底;
    旧 ph-view 整页滚动+ph-comp 全高把 composer 推到屏外(bottom965>844) */
@@ -4606,18 +4623,41 @@ var e0=curEmp();if(e0)fetchConsole(e0,false);
   var send=box.querySelector('.send'),input=box.querySelector('input');
   var task=document.createElement('button');task.type='button';task.className='comp-btn task-btn';task.textContent='派任务';task.title='派任务给当前员工';
   task.onclick=function(){if(typeof noEmployeeGate==='function'&&noEmployeeGate()){gateToast();return}if(!input.value.startsWith('【派任务】'))input.value='【派任务】'+input.value;input.focus()};
-  var voice=document.createElement('button');voice.type='button';voice.className='comp-btn voice-btn';voice.setAttribute('aria-label','语音输入');voice.title='语音输入';
+  var voice=document.createElement('button');voice.type='button';voice.className='comp-btn voice-btn';voice.setAttribute('aria-label','语音输入');voice.setAttribute('aria-pressed','false');voice.title='语音输入';
   voice.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
+  /* 语音状态条:桌面/手机各属自己的 composer,状态互不串扰;只报真实识别状态,不假装识别 */
+  var vstatus=document.createElement('div');vstatus.className='voice-status';vstatus.setAttribute('role','status');vstatus.setAttribute('aria-live','polite');
+  vstatus.innerHTML='<span class="voice-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><span class="voice-label"></span><span class="voice-time"></span><span class="voice-text"></span>';
+  box.parentNode.insertBefore(vstatus,box.nextSibling);
+  var vLabel=vstatus.querySelector('.voice-label'),vTime=vstatus.querySelector('.voice-time'),vText=vstatus.querySelector('.voice-text');
+  var rec=null,recTimer=null,recStart=0,baseVal='',finalText='',stopping=false,hadError=false,statusToken=0;
+  function showStatus(label,text){statusToken++;vLabel.textContent=label;vText.textContent=text||'';vstatus.classList.add('on')}
+  function hideStatusLater(ms){var tk=statusToken;setTimeout(function(){if(tk===statusToken&&!rec){vstatus.classList.remove('on');vTime.textContent=''}},ms)}
+  function cleanupRec(){if(recTimer){clearInterval(recTimer);recTimer=null}rec=null;voice.classList.remove('rec');voice.setAttribute('aria-pressed','false');voice.setAttribute('aria-label','语音输入');voice.title='语音输入'}
   voice.onclick=function(){
    if(typeof noEmployeeGate==='function'&&noEmployeeGate()){gateToast();return}
+   if(rec){stopping=true;showStatus('正在停止…',finalText);try{rec.stop()}catch(e){cleanupRec();vstatus.classList.remove('on')}return}
    var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-   if(!SR){if(window.toast)toast('当前浏览器不支持语音输入，请打字发送');return}
-   var r=new SR();r.lang='zh-CN';r.interimResults=false;
-   voice.classList.add('rec');
-   r.onresult=function(e){input.value+=e.results[0][0].transcript;input.focus()};
-   r.onerror=function(){if(window.toast)toast('语音识别失败，请重试或打字')};
-   r.onend=function(){voice.classList.remove('rec')};
-   r.start();
+   if(!SR){showStatus('当前浏览器不支持语音输入，请打字发送','');vTime.textContent='';hideStatusLater(4500);if(window.toast)toast('当前浏览器不支持语音输入，请打字发送');return}
+   var r;try{r=new SR()}catch(e){if(window.toast)toast('语音输入启动失败，请重试或打字发送');return}
+   r.lang='zh-CN';r.interimResults=true;r.continuous=true;
+   baseVal=input.value;finalText='';stopping=false;hadError=false;rec=r;
+   r.onresult=function(e){var interim='';for(var i=e.resultIndex;i<e.results.length;i++){var res=e.results[i];if(res.isFinal)finalText+=res[0].transcript;else interim+=res[0].transcript}input.value=baseVal+finalText;showStatus('聆听中…再点麦克风停止',interim||finalText)};
+   r.onerror=function(e){var code=e&&e.error;if(code==='aborted'&&stopping)return;hadError=true;
+    var msg=(code==='not-allowed'||code==='service-not-allowed')?'麦克风权限被拒绝，请在浏览器设置里允许麦克风，或打字发送'
+     :code==='no-speech'?'没听到声音，请再试一次或打字发送'
+     :code==='audio-capture'?'没找到可用的麦克风，请检查设备或打字发送'
+     :code==='network'?'语音识别服务连接失败，请重试或打字发送'
+     :'语音识别失败，请重试或打字发送';
+    showStatus(msg,'');if(window.toast)toast(msg)};
+   r.onend=function(){var got=finalText.trim();cleanupRec();
+    if(got){input.value=baseVal+finalText;input.focus();showStatus('已填入输入框，检查后点发送','');vTime.textContent='';hideStatusLater(3000)}
+    else if(hadError){vTime.textContent='';hideStatusLater(4500)}
+    else{showStatus('没听到声音，请再试一次或打字发送','');vTime.textContent='';hideStatusLater(3500)}};
+   try{r.start()}catch(e){rec=null;if(window.toast)toast('语音输入启动失败，请重试或打字发送');return}
+   voice.classList.add('rec');voice.setAttribute('aria-pressed','true');voice.setAttribute('aria-label','停止语音输入');voice.title='停止语音输入';
+   recStart=Date.now();vTime.textContent='0:00';showStatus('聆听中…再点麦克风停止','');
+   recTimer=setInterval(function(){var sec=Math.floor((Date.now()-recStart)/1000);vTime.textContent=Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0')},500);
   };
   box.insertBefore(task,send);box.insertBefore(voice,send);
  });
