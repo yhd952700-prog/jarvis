@@ -125,7 +125,11 @@ def relay_authorized(request: Request) -> bool:
         expected = load_relay_secret()
     except OSError:
         return False
-    return secrets.compare_digest(supplied, expected)
+    if not isinstance(expected, str) or not expected:
+        return False
+    # 非 ASCII 请求头 compare_digest(str) 会抛 TypeError，按字节比。
+    return secrets.compare_digest(
+        supplied.encode("utf-8"), expected.encode("utf-8"))
 
 
 def _device_principal() -> Optional[str]:

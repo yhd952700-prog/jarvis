@@ -699,11 +699,11 @@ class GatewayService:
 
     @property
     def console_ready(self) -> bool:
-        return (self._root / "apps" / "console" / "console" / "dist" / "index.html").is_file()
+        return (self._root / "console" / "index.html").is_file()
 
     @property
     def console_dist(self) -> Path:
-        return self._root / "apps" / "console" / "console" / "dist"
+        return self._root / "console"
 
     def lan_urls(self) -> list[str]:
         if not self.port:

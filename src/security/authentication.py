@@ -212,6 +212,8 @@ class ApiKeyManager:
         Returns:
             ApiKey if valid, None otherwise.
         """
+        if not isinstance(plaintext_key, str) or not plaintext_key:
+            return None
         key_hash = hashlib.sha256(plaintext_key.encode("utf-8")).hexdigest()
         key_prefix = plaintext_key[: self.KEY_PREFIX_LENGTH]
 
@@ -220,7 +222,8 @@ class ApiKeyManager:
                 continue
             if key.key_prefix != key_prefix:
                 continue
-            if hmac.compare_digest(key.key_hash, key_hash):
+            if isinstance(key.key_hash, str) and hmac.compare_digest(
+                key.key_hash.encode("utf-8"), key_hash.encode("utf-8")):
                 # Check expiration
                 if key.expires_at and time.time() > key.expires_at:
                     return None
@@ -595,6 +598,8 @@ class TotpMfaProvider(MfaProvider):
         Implements RFC 6238 TOTP using HMAC-SHA1.
         Accepts codes from the current and adjacent time steps (drift tolerance).
         """
+        if not isinstance(secret, str) or not secret or not isinstance(code, str) or not code:
+            return False
         try:
             import pyotp  # type: ignore
 
@@ -605,6 +610,8 @@ class TotpMfaProvider(MfaProvider):
 
     def _verify_manual(self, secret: str, code: str) -> bool:
         """Manual TOTP verification fallback."""
+        if not isinstance(secret, str) or not secret or not isinstance(code, str) or not code:
+            return False
         import base64 as b64
         import struct
 
@@ -626,7 +633,8 @@ class TotpMfaProvider(MfaProvider):
             offset_byte = h[-1] & 0x0F
             binary = struct.unpack(">I", h[offset_byte: offset_byte + 4])[0] & 0x7FFFFFFF
             generated = str(binary % (10**self._digits)).zfill(self._digits)
-            if hmac.compare_digest(generated, code):
+            if hmac.compare_digest(
+                generated.encode("utf-8"), code.encode("utf-8")):
                 return True
         return False
 
@@ -686,13 +694,16 @@ class MfaManager:
 
         Also checks backup codes.
         """
+        if not isinstance(code, str) or not code:
+            return False
         if user_id not in self._enabled_users:
             return False
 
         # Check backup codes first
         if user_id in self._backup_codes:
             for i, bc in enumerate(self._backup_codes[user_id]):
-                if hmac.compare_digest(bc, code.upper()):
+                if isinstance(bc, str) and hmac.compare_digest(
+                    bc.encode("utf-8"), code.upper().encode("utf-8")):
                     # Consume the backup code
                     self._backup_codes[user_id].pop(i)
                     return True

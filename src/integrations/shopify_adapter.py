@@ -980,6 +980,9 @@ class ShopifyAdapter(BaseIntegrationAdapter):
         Returns:
             True if signature is valid.
         """
+        # Slack 硬化模式：畸形签名（None/bytes/非ASCII/空）返回 False 不抛异常。
+        if not isinstance(body, (bytes, bytearray)) or not isinstance(hmac_header, str) or not hmac_header or not isinstance(self.config.webhook_secret, str) or not self.config.webhook_secret:
+            return False
         if not self.config.webhook_secret:
             return False
 
@@ -990,7 +993,8 @@ class ShopifyAdapter(BaseIntegrationAdapter):
             hashlib.sha256,
         ).digest()
         computed_b64 = base64.b64encode(computed).decode("utf-8")
-        return hmac.compare_digest(computed_b64, hmac_header)
+        return hmac.compare_digest(
+            computed_b64.encode("utf-8"), hmac_header.encode("utf-8"))
 
     # ------------------------------------------------------------------
     # Parsing helpers

@@ -62,8 +62,8 @@ def prepare_staging(repo: Path, commit: str, lock_dir: Path, staging_root: Path)
         # package-frozen 会检查「最近 180 秒内无写入」，把 overlay 的 mtime 调旧。
         os.utime(dest, (old.timestamp(), old.timestamp()))
 
-    node_modules = repo / "apps" / "console" / "console" / "node_modules"
-    staged_modules = staging_root / "apps" / "console" / "console" / "node_modules"
+    node_modules = repo / "console-src" / "node_modules"
+    staged_modules = staging_root / "console-src" / "node_modules"
     if node_modules.is_dir() and not staged_modules.exists():
         staged_modules.parent.mkdir(parents=True, exist_ok=True)
         subprocess.run(

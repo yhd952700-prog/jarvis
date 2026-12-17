@@ -69,7 +69,7 @@ def relaxed_version_test(source: str) -> str:
 
 def test_console_package_version_matches():
     """控制台子包版本也必须跟真源一致（原测试漏了这份）。"""
-    assert json.loads(_read(REPO / "apps" / "console" / "console" / "package.json"))["version"] == APP_VERSION
+    assert json.loads(_read(REPO / "console-src" / "package.json"))["version"] == APP_VERSION
 '''
     if "test_console_package_version_matches" not in out:
         out = out.rstrip() + "\n" + extra

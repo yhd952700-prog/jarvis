@@ -915,12 +915,16 @@ class AsanaAdapter(BaseIntegrationAdapter):
         Returns:
             True if the webhook is verified.
         """
+        # Slack 硬化模式：畸形签名（None/bytes/非ASCII/空）返回 False 不抛异常。
+        if not isinstance(request_body, str) or not isinstance(x_hook_signature, str) or not x_hook_signature or not isinstance(client_secret, str) or not client_secret:
+            return False
         expected = hmac.new(
             client_secret.encode("utf-8"),
             request_body.encode("utf-8"),
             hashlib.sha256,
         ).hexdigest()
-        return hmac.compare_digest(x_hook_signature, expected)
+        return hmac.compare_digest(
+            x_hook_signature.encode("utf-8"), expected.encode("utf-8"))
 
     # ------------------------------------------------------------------
     # Internal API call helper

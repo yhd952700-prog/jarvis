@@ -247,7 +247,7 @@ def _hash_backup_code(code: str) -> str:
 def _backup_code_index(hashes: List[str], code: str) -> Optional[int]:
     target = _hash_backup_code(code)
     for index, stored in enumerate(hashes):
-        if hmac.compare_digest(str(stored), target):
+        if hmac.compare_digest(str(stored).encode("utf-8"), target.encode("utf-8")):
             return index
     return None
 

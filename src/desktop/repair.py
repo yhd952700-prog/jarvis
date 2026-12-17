@@ -916,10 +916,9 @@ def console_dir_default() -> Path:
     configured = (os.environ.get(CONSOLE_DIST_ENV) or "").strip()
     if configured:
         return Path(configured).expanduser()
-    installed = REPO_ROOT / "console"
-    if installed.is_dir():
-        return installed
-    return REPO_ROOT / "apps" / "console" / "console" / "dist"
+    # canonical dist 即仓库根 ``console/``（安装布局同名）；不存在也如实
+    # 返回该路径，由 asset_state 报 index 缺失，绝不指已删除的旧树。
+    return REPO_ROOT / "console"
 
 
 def _asset_references(dist: Path) -> list[str]:
@@ -941,8 +940,7 @@ def _source_candidates(target: Path) -> list[Path]:
     """可以"重新展开"的来源目录：安装包 payload 优先，其次仓库里的构建产物。"""
     roots = [
         REPO_ROOT / "dist" / "payload" / "app" / "console",
-        REPO_ROOT / "dist" / "payload" / "app" / "apps" / "console" / "console" / "dist",
-        REPO_ROOT / "apps" / "console" / "console" / "dist",
+        REPO_ROOT / "console",
     ]
     sources: list[Path] = []
     for candidate in roots:

@@ -58,12 +58,17 @@ def build_gate_specs(repo: Path, include_frontend: bool = True) -> list[GateSpec
 
     if include_frontend:
         npm = resolve_npm()
-        frontend = repo / "apps" / "console" / "console"
-        if npm and frontend.is_dir():
+        # 现行前端源码真相：仓库根 console-src/（canonical dist 为 console/）。
+        frontend = repo / "console-src"
+        if not (frontend / "package.json").is_file():
+            # 源码树缺失是候选提交的真实缺陷，明确 FAIL 挡住升级；
+            # 绝不静默跳过前端门禁，也绝不误报成「找不到 npm」。
+            specs.append(GateSpec("前端 vitest", ["<missing frontend>"], frontend, 1))
+        elif not npm:
+            specs.append(GateSpec("前端 vitest", ["<missing npm>"], frontend, 1))
+        else:
             specs.append(GateSpec("前端 vitest", [npm, "run", "test", "--", "--run"], frontend, 30 * 60))
             specs.append(GateSpec("前端构建", [npm, "run", "build"], frontend, 30 * 60))
-        else:
-            specs.append(GateSpec("前端 vitest", ["<missing npm>"], frontend, 1))
     return specs
 
 
@@ -82,6 +87,19 @@ def run_gates(
     for spec in build_gate_specs(Path(repo), include_frontend=include_frontend):
         if only and spec.name not in only:
             continue
+        if spec.argv and spec.argv[0] == "<missing frontend>":
+            results.append(
+                GateResult(
+                    spec.name,
+                    spec.argv,
+                    1,
+                    "fail",
+                    0.0,
+                    f"前端源码缺失：{spec.cwd / 'package.json'} 不存在"
+                    "（console-src/ 应随候选提交一起检出），前端门禁明确失败",
+                )
+            )
+            break
         if spec.argv and spec.argv[0] == "<missing npm>":
             results.append(
                 GateResult(spec.name, spec.argv, None, "not_verified", 0.0, "找不到 npm")

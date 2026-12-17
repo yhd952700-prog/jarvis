@@ -8,8 +8,21 @@
 文件放进自己的工作区。上传只写进**自己的账号空间**（根默认写公共区），
 不开放改/删他人文件。
 
-账号分区（``docs/account-hierarchy.md`` §3.5）
---------------------------------------------
+Space 分区（company_space，一 Space 一文件区）
+----------------------------------------------
+隔离单位已从账号树升级为 ``space_id``（见 ``file_space.py``）：
+
+* ``spaces/<space_id>/shared/...`` Space 共享区：成员读写、viewer
+  只读、非成员猜 ID 一律中性 404。公共区按 Space 隔离。
+* ``spaces/<space_id>/accounts/<owner>/...`` 员工私有区：本人读写，
+  同 Space 其他成员也拒（私有 vs 共享分明），根子树只读。
+* 调用者属哪些 Space 由服务端 membership/员工归属推导，客户端
+  ``space_id`` 只作选择提示并先验 membership，不靠自报。
+* 旧 ``accounts/<owner>`` 非破坏迁移（复制 + ``file_space_map``
+  映射，旧路径保留兼容读）；无 Space 数据时保持下方旧口径不变。
+
+账号分区（``docs/account-hierarchy.md`` §3.5，旧路径兼容）
+----------------------------------------------------------
 物理约定：``<workspace>/accounts/<owner>/<relative>`` 是账号私有空间。
 
 * **成员**：逻辑根恒为 ``accounts/<自己>``；不管传什么 ``account`` 参数，
@@ -49,6 +62,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from ..kernels.identity import _accounts
+from . import file_space
 from .account_context import AccountContext, deny, require_account_principal
 from .decision_approval import create_decision_approval, decision_status
 from .idempotency import idempotent_response
@@ -255,15 +269,46 @@ def _resolve(
             raise _neutral_not_found()
         if len(parts) >= 2 and parts[0] == "accounts" and not context.can_read(parts[1]):
             raise _neutral_not_found()
+        if len(parts) >= 2 and parts[0] == "spaces":
+            # 公共区符号链接指向他人 Space 文件区同样 404：先验
+            # membership，私有区再验 owner（同 Space 成员也不行）。
+            if file_space.context_space_role(context, parts[1]) is None:
+                raise _neutral_not_found()
+            if (len(parts) >= 4 and parts[2] == "accounts"
+                    and parts[3] != context.principal
+                    and not context.can_read(parts[3])):
+                raise _neutral_not_found()
     return resolved
 
 
-def _scope_block(account: str, mode: str) -> Dict[str, Any]:
-    return {
+def _scope_block(account: str, mode: str,
+                 context: Optional[AccountContext] = None,
+                 route: Optional["_Route"] = None) -> Dict[str, Any]:
+    block: Dict[str, Any] = {
         "mode": mode,
         "account": account or None,
         "root_view": mode != "self",
     }
+    if route is not None and route.space_id:
+        block["space_id"] = route.space_id
+        block["area"] = route.area
+        block["space_role"] = route.role
+    if context is not None:
+        # 服务端推导的 Space 清单供前端发现共享/私有区入口；
+        # 客户端据此传回的 space_id 仍须服务端验 membership。
+        spaces = file_space.caller_spaces(context)
+        if spaces:
+            block["spaces"] = [
+                {
+                    **s,
+                    "shared_path": f"spaces/{s['space_id']}/shared",
+                    "private_path": (
+                        f"spaces/{s['space_id']}/accounts/"
+                        f"{context.principal}"),
+                }
+                for s in spaces
+            ]
+    return block
 
 
 def _logical_prefix(owner: str, mode: str) -> str:
@@ -335,9 +380,146 @@ def _strip_owner_prefix(path: str, owner: str, mode: str) -> str:
     return rel
 
 
+# ─── Space 路由：spaces/<sid>/(shared|accounts/<owner>)/... ───
+#
+# 所有端点先经 _route 把逻辑路径收敛成物理根：Space 路径先验
+# membership（服务端推导角色），私有区再验 owner；旧路径走账号树
+# 规则并叠加跨 Space 守卫。端点只处理 route.inner，不再各自猜归属。
+
+
+class _Route:
+    __slots__ = ("physical_root", "owner", "mode", "inner", "prefix",
+                 "space_id", "area", "role", "fallback_root")
+
+    def __init__(self, physical_root, owner, mode, inner, prefix,
+                 space_id=None, area="legacy", role=None,
+                 fallback_root=None):
+        self.physical_root = physical_root
+        self.owner = owner
+        self.mode = mode
+        self.inner = inner
+        self.prefix = prefix
+        self.space_id = space_id
+        self.area = area
+        self.role = role
+        self.fallback_root = fallback_root
+
+    @property
+    def logical(self) -> str:
+        return f"{self.prefix}/{self.inner}".strip("/")
+
+    @property
+    def within_account(self) -> bool:
+        return self.mode != "all"
+
+
+def _route(context: AccountContext, account: Optional[str], raw_path: str,
+           *, for_write: bool = False) -> _Route:
+    root = _workspace_root()
+    rel = _normalise_rel_path(raw_path)
+    parsed = file_space.parse_space_rel(rel)
+    if parsed is not None:
+        sid, area, owner, inner = parsed
+        if area == "invalid":
+            raise _neutral_not_found()
+        if area == "spaces_root":
+            return _Route(root, "", "spaces_root", "", "spaces",
+                          area="spaces_root")
+        # 服务端验 membership：非成员/不存在/猜 ID 一律同形 404。
+        role = file_space.context_space_role(context, sid)
+        if role is None:
+            raise _neutral_not_found()
+        target = _safe_owner(account)
+        if target and target != context.principal and target != owner:
+            raise _neutral_not_found()
+        if area == "shared":
+            return _Route(file_space.shared_dir(root, sid), "",
+                          "space_shared", inner,
+                          f"spaces/{sid}/shared",
+                          space_id=sid, area="shared", role=role)
+        if area == "space_root":
+            return _Route(file_space.space_dir(root, sid), "",
+                          "space_root", "",
+                          f"spaces/{sid}",
+                          space_id=sid, area="space_root", role=role)
+        if area == "accounts_root":
+            return _Route(
+                os.path.join(file_space.space_dir(root, sid), "accounts"),
+                "", "space_root", "",
+                f"spaces/{sid}/accounts",
+                space_id=sid, area="accounts_root", role=role)
+        # private：本人，或根只读浏览子树成员；同 Space 其他成员拒。
+        if owner != context.principal and not (
+                context.is_root and context.can_read(owner)):
+            raise _neutral_not_found()
+        physical, fallback = file_space.private_root(root, sid, owner)
+        if for_write and owner == context.principal:
+            # 新写入落 Space 私有区（迁移前旧区只作读回退），
+            # 不再往旧账号区添新数据。
+            new_root = file_space.space_private_dir(root, sid, owner)
+            if physical != new_root:
+                fallback = physical if os.path.isdir(physical) else fallback
+                physical = new_root
+        return _Route(
+            physical, owner,
+            "self" if owner == context.principal else "subtree",
+            inner, f"spaces/{sid}/accounts/{owner}",
+            space_id=sid, area="private", role=role,
+            fallback_root=fallback)
+    physical_root, owner, mode = _account_space(context, account)
+    inner = _strip_owner_prefix(rel, owner, mode)
+    _assert_subtree_workspace_path(context, inner, mode)
+    _assert_not_runtime_data(inner, mode)
+    # 旧路径跨 Space 守卫：owner 已属 Space 时，调用者须本人/
+    # 共享 Space/根子树，否则猜中旧路径也 404。
+    if owner and not file_space.legacy_private_allowed(
+            context.principal, context.subtree, context.is_root, owner):
+        raise _neutral_not_found()
+    if mode == "all":
+        parts = inner.split("/")
+        if len(parts) >= 2 and parts[0] == "accounts" and not (
+                file_space.legacy_private_allowed(
+                    context.principal, context.subtree,
+                    context.is_root, parts[1])):
+            raise _neutral_not_found()
+    return _Route(physical_root, owner, mode, inner,
+                  _logical_prefix(owner, mode),
+                  area="public" if mode == "all" else "legacy")
+
+
+def _route_abs(context: AccountContext, route: _Route,
+               inner: Optional[str] = None) -> str:
+    """route.inner 的物理路径；私有区主根不存在时回退旧区同名文件
+    （迁移前文件经 Space 路径仍可读/删/改名，落点如实）。"""
+    rel = route.inner if inner is None else inner
+    if not rel:
+        return route.physical_root
+    abs_path = _resolve(rel, route.physical_root,
+                        within_account=route.within_account,
+                        context=context, mode=route.mode)
+    if not os.path.exists(abs_path) and route.fallback_root:
+        fallback = _resolve(rel, route.fallback_root,
+                            within_account=True,
+                            context=context, mode="self")
+        if os.path.exists(fallback):
+            return fallback
+    return abs_path
+
+
+def _assert_route_writable(context: AccountContext, route: _Route) -> None:
+    _write_not_in_subtree(context, route.mode)
+    if route.area in ("space_root", "accounts_root", "spaces_root"):
+        raise HTTPException(status_code=400, detail="这个位置不能直接写入")
+    if route.area == "shared" and route.role == "viewer":
+        raise HTTPException(
+            status_code=403, detail="只读成员不能改 Space 共享区的文件")
+    if route.mode == "all":
+        _assert_write_not_into_other_account(context, route.inner, "all")
+
+
 @router.get("")
 def list_files(
-    path: str = Query("", description="账号空间内的相对路径；空字符串=空间根"),
+    path: str = Query("", description="相对路径；空=空间根；spaces/<space_id>/shared=Space共享区"),
     account: Optional[str] = Query(
         None, description="根账号可指定子树成员；成员只能省略或填自己"
     ),
@@ -345,80 +527,111 @@ def list_files(
 ) -> Dict[str, Any]:
     """列出某目录下的条目（名称 / 类型 / 大小 / 修改时间）。
 
-    诚实行为：物理空间尚不存在时，成员得到空列表（还没产出文件）；根得到
-    空列表而不是 500。``path`` 是文件或不存在 → 404。
+    ``path=spaces`` 只列服务端推导的本人 Space；``spaces/<sid>``
+    列 shared/accounts 两区；跨 Space 猜 ID 一律中性 404。
+    物理空间尚不存在时得到空列表（还没产出文件），不是 500。
     """
-    physical_root, owner, mode = _account_space(context, account)
-    within_account = mode != "all"
-    rel = _strip_owner_prefix(path, owner, mode)
-    _assert_subtree_workspace_path(context, rel, mode)
-    _assert_not_runtime_data(rel, mode)
-    logical_dir = f"{_logical_prefix(owner, mode)}/{rel}".strip("/")
-    if not rel:
-        abs_dir = physical_root
-    else:
-        abs_dir = _resolve(rel, physical_root, within_account=within_account, context=context, mode=mode)
-    if not os.path.isdir(abs_dir):
-        if not os.path.exists(physical_root):
-            # 该账号还没有任何产物：空空间是事实，不是错误。
-            return {
-                # 成员响应不下发本机绝对路径；根账号保留完整路径用于排障。
-                "root": physical_root if context.is_root else "<账号空间>",
-                "path": logical_dir,
-                "account": owner or None,
-                "count": 0,
-                "entries": [],
-                "scope": _scope_block(owner, mode),
-            }
+    route = _route(context, account, path)
+    owner, mode, rel = route.owner, route.mode, route.inner
+    physical_root = route.physical_root
+    logical_dir = route.logical
+
+    def _empty() -> Dict[str, Any]:
+        return {
+            "root": physical_root if context.is_root else "<账号空间>",
+            "path": logical_dir,
+            "account": owner or None,
+            "count": 0,
+            "entries": [],
+            "scope": _scope_block(owner, mode, context, route),
+        }
+
+    if route.area == "spaces_root":
+        entries = [
+            {"name": sp["space_id"],
+             "rel_path": f"spaces/{sp['space_id']}",
+             "type": "dir", "size": None, "mtime": None}
+            for sp in file_space.caller_spaces(context)
+        ]
+        return {"root": "<Space>", "path": "spaces", "account": None,
+                "count": len(entries), "entries": entries,
+                "scope": _scope_block("", mode, context, route)}
+    if route.area == "space_root":
+        entries = [
+            {"name": name, "rel_path": f"{logical_dir}/{name}",
+             "type": "dir", "size": None, "mtime": None}
+            for name in ("shared", "accounts")
+        ]
+        return {"root": "<Space>", "path": logical_dir, "account": None,
+                "count": len(entries), "entries": entries,
+                "scope": _scope_block("", mode, context, route)}
+
+    abs_dir = _route_abs(context, route)
+    # 私有区主根与旧区回退合并列举（迁移前文件不消失，新区同名优先）。
+    dirs = [abs_dir]
+    if route.fallback_root and route.inner is not None:
+        fb = os.path.join(route.fallback_root, *route.inner.split("/")) \
+            if route.inner else route.fallback_root
+        if os.path.isdir(fb) and os.path.realpath(fb) != os.path.realpath(abs_dir):
+            dirs.append(fb)
+    if not any(os.path.isdir(d) for d in dirs):
+        if not os.path.exists(physical_root) and not (
+                route.fallback_root and os.path.exists(route.fallback_root)):
+            return _empty()
         raise _neutral_not_found()
 
-    entries: List[Dict[str, Any]] = []
-    try:
-        names = sorted(os.listdir(abs_dir))
-    except OSError as exc:
-        # 原始 OSError 只进日志（含路径/errno）；用户侧只给可行动的下一步。
-        logger.warning("无法列举目录 path=%s: %s", abs_dir, exc, exc_info=True)
-        raise HTTPException(
-            status_code=500,
-            detail={
-                "code": "fs_unavailable",
-                "message": (
-                    "无法打开这个文件夹：可能已被移动、删除，或当前账号没有权限。"
-                    "请换一个位置后重试。"
-                ),
-            },
-        )
-    for name in names:
-        # 根视角列工作区根不下发运行期 .data；列 accounts 只见子树内账号，
-        # 不枚举其他 Space/账号树的成员名。
-        if mode == "all" and not rel and name == ".data":
+    seen: Dict[str, Dict[str, Any]] = {}
+    for current in dirs:
+        if not os.path.isdir(current):
             continue
-        if mode == "all" and rel == "accounts" and not context.can_read(name):
-            continue
-        child = os.path.join(abs_dir, name)
         try:
-            st = os.stat(child)
-        except OSError:
-            continue
-        entries.append(
-            {
+            names = sorted(os.listdir(current))
+        except OSError as exc:
+            logger.warning("无法列举目录 path=%s: %s", current, exc,
+                           exc_info=True)
+            raise HTTPException(
+                status_code=500,
+                detail={
+                    "code": "fs_unavailable",
+                    "message": (
+                        "无法打开这个文件夹：可能已被移动、删除，或当前账号没有权限。"
+                        "请换一个位置后重试。"
+                    ),
+                },
+            )
+        for name in names:
+            if name in seen:
+                continue
+            # 根视角列工作区根不下发运行期 .data；列 accounts 只见子树内
+            # 账号；列 Space accounts 只见本人/子树成员，不枚举他人私有区。
+            if mode == "all" and not rel and name == ".data":
+                continue
+            if mode == "all" and rel == "accounts" \
+                    and not context.can_read(name):
+                continue
+            if route.area == "accounts_root" and name != context.principal \
+                    and not (context.is_root and context.can_read(name)):
+                continue
+            child = os.path.join(current, name)
+            try:
+                st = os.stat(child)
+            except OSError:
+                continue
+            seen[name] = {
                 "name": name,
-                # 统一为「工作区相对路径」：带着 accounts/<owner> 前缀，
-                # 前端回填到 list/read 时不会再把视角切回公共根。
                 "rel_path": f"{logical_dir}/{name}".strip("/"),
                 "type": "dir" if os.path.isdir(child) else "file",
                 "size": None if os.path.isdir(child) else st.st_size,
                 "mtime": int(st.st_mtime),
             }
-        )
+    entries = [seen[name] for name in sorted(seen)]
     return {
-        # 成员响应不下发本机绝对路径；根账号保留完整路径用于排障。
         "root": physical_root if context.is_root else "<账号空间>",
         "path": logical_dir,
         "account": owner or None,
         "count": len(entries),
         "entries": entries,
-        "scope": _scope_block(owner, mode),
+        "scope": _scope_block(owner, mode, context, route),
     }
 
 
@@ -443,6 +656,11 @@ def _search_workspace_files(
     hits: List[Dict[str, Any]] = []
     truncated = False
     root_real = os.path.realpath(physical_root)
+    # 根全盘 walk 的 Space 可见集（服务端推导）：spaces/<sid> 不在
+    # 集内整棵剪掉；可见 Space 内 accounts/<他人> 私有区同样剪掉。
+    visible_spaces = (
+        {s["space_id"] for s in file_space.caller_spaces(context)}
+        if mode == "all" and context is not None else set())
     for dirpath, dirnames, filenames in os.walk(physical_root):
         # 根视角全盘 walk 必须按子树剪枝：accounts/<子树外> 与运行期
         # .data（回收站）整棵不进，否则文件名/内容片段跨 Space 泄漏。
@@ -460,6 +678,16 @@ def _search_workspace_files(
                 and not context.can_read(d)
             ):
                 continue
+            if mode == "all" and context is not None:
+                cparts = child_rel.split("/")
+                if (len(cparts) == 2 and cparts[0] == "spaces"
+                        and cparts[1] not in visible_spaces):
+                    continue
+                if (len(cparts) == 4 and cparts[0] == "spaces"
+                        and cparts[2] == "accounts"
+                        and cparts[3] != context.principal
+                        and not context.can_read(cparts[3])):
+                    continue
             if os.path.islink(os.path.join(dirpath, d)):
                 continue
             pruned.append(d)
@@ -482,6 +710,16 @@ def _search_workspace_files(
                         len(rparts) >= 2
                         and rparts[0] == "accounts"
                         and not context.can_read(rparts[1])
+                    ) or (
+                        len(rparts) >= 2
+                        and rparts[0] == "spaces"
+                        and rparts[1] not in visible_spaces
+                    ) or (
+                        len(rparts) >= 4
+                        and rparts[0] == "spaces"
+                        and rparts[2] == "accounts"
+                        and rparts[3] != context.principal
+                        and not context.can_read(rparts[3])
                     ):
                         continue
             rel = os.path.relpath(abs_child, physical_root).replace(os.sep, "/")
@@ -521,6 +759,74 @@ def _search_workspace_files(
     return hits, truncated
 
 
+def _search_roots(context: AccountContext, account: Optional[str],
+                  space_id: Optional[str]):
+    """搜索根推导：返回 ``(roots, owner, mode, route_or_none)``。
+
+    roots 为 ``(物理根, 逻辑前缀, mode)`` 列表。``space_id`` 只是
+    选择提示，先验 membership（非成员中性 404），搜该 Space 共享区
+    + 本人私有区；无提示时成员恰属一个 Space 则自动含其共享区，
+    多 Space 只搜本人旧私有区（逐 Space 搜请带提示，不跨 Space 混搜
+    他人共享）；根无提示全盘 walk 并按可见 Space 剪枝。
+    """
+    root = _workspace_root()
+    # 直调（非 HTTP）时 space_id 可能是 Query 默认对象，按未传处理。
+    if not isinstance(space_id, str) or not space_id.strip():
+        space_id = None
+    if space_id:
+        route = _route(context, account, f"spaces/{space_id.strip()}/shared")
+        sid = route.space_id
+        private, fallback = file_space.private_root(
+            root, sid, context.principal)
+        roots = [(route.physical_root, route.prefix, "space_shared"),
+                 (private, f"spaces/{sid}/accounts/{context.principal}",
+                  "self")]
+        if fallback:
+            roots.append((fallback, f"accounts/{context.principal}",
+                          "self"))
+        return roots, context.principal, "space_shared", route
+    physical_root, owner, mode = _account_space(context, account)
+    if owner and not file_space.legacy_private_allowed(
+            context.principal, context.subtree, context.is_root, owner):
+        raise _neutral_not_found()
+    roots = [(physical_root, _logical_prefix(owner, mode), mode)]
+    if mode == "self" and not account:
+        spaces = file_space.caller_spaces(context)
+        if len(spaces) == 1:
+            sid = spaces[0]["space_id"]
+            private, fallback = file_space.private_root(
+                root, sid, context.principal)
+            if os.path.realpath(private) != os.path.realpath(physical_root):
+                # 已迁移：私有根切 Space 内，旧区不再重复搜（副本同名）。
+                roots = [(private,
+                          f"spaces/{sid}/accounts/{context.principal}",
+                          "self")]
+            roots.append((file_space.shared_dir(root, sid),
+                          f"spaces/{sid}/shared", "space_shared"))
+    return roots, owner, mode, None
+
+
+def _run_search_roots(needle, roots, limit, context):
+    hits: List[Dict[str, Any]] = []
+    truncated = False
+    seen = set()
+    for physical_root, prefix, mode in roots:
+        if not os.path.isdir(physical_root):
+            continue
+        found, cut = _search_workspace_files(
+            needle, physical_root, prefix, limit,
+            context=context, mode=mode)
+        truncated = truncated or cut
+        for hit in found:
+            if hit["rel_path"] in seen:
+                continue
+            seen.add(hit["rel_path"])
+            hits.append(hit)
+            if len(hits) >= limit:
+                return hits, True
+    return hits, truncated
+
+
 @router.get("/search")
 def search_files(
     q: str = Query("", description="关键词；匹配文件名、路径与文件内容"),
@@ -528,37 +834,30 @@ def search_files(
     account: Optional[str] = Query(
         None, description="根账号可指定子树成员；成员只能省略或填自己"
     ),
+    space_id: Optional[str] = Query(
+        None, description="Space 选择提示（服务端验 membership，非成员 404）"
+    ),
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
-    """在整个账号空间里搜文件：文件名、路径与文件内容都匹配。
+    """搜文件：文件名、路径与文件内容都匹配。
 
-    内容搜索只读 1MB 以下的 UTF-8 文本文件（二进制/超大文件不读，
-    命中时 ``match`` 为"内容命中"并带 ``snippet``）；数据库等运行期
-    存储文件不返回。上限 200 条：命中更多时 ``truncated=true``，
-    请缩小范围。
+    范围由服务端推导：本人私有区 + 所属 Space 共享区；跨 Space
+    内容不进结果（剪枝在 walk 层，非结果过滤）。内容搜索只读 1MB
+    以下 UTF-8 文本；数据库等运行期存储不返回；上限 200 条。
     """
     needle = q.strip().lower()
     if not needle:
         raise HTTPException(status_code=400, detail="请输入要搜的关键词")
-    physical_root, owner, mode = _account_space(context, account)
-    prefix = _logical_prefix(owner, mode)
-    base: Dict[str, Any] = {
+    roots, owner, mode, route = _search_roots(context, account, space_id)
+    hits, truncated = _run_search_roots(needle, roots, limit, context)
+    return {
         "q": q.strip(),
         "limit": limit,
-        "count": 0,
-        "truncated": False,
-        "entries": [],
-        "scope": _scope_block(owner, mode),
+        "count": len(hits),
+        "truncated": truncated,
+        "entries": hits,
+        "scope": _scope_block(owner, mode, context, route),
     }
-    if not os.path.isdir(physical_root):
-        return base
-    hits, truncated = _search_workspace_files(
-        needle, physical_root, prefix, limit, context=context, mode=mode
-    )
-    base["entries"] = hits
-    base["count"] = len(hits)
-    base["truncated"] = truncated
-    return base
 
 
 # ─── 三库合并搜索 ─────────────────────────────────────────────
@@ -581,7 +880,8 @@ def search_files(
 
 
 def _search_knowledge_library(
-    q: str, context: AccountContext, limit: int
+    q: str, context: AccountContext, limit: int,
+    space_id: Optional[str] = None,
 ) -> tuple[List[Dict[str, Any]], str, Optional[str]]:
     """查知识库一路。返回 ``(条目, 状态, 备注)``。
 
@@ -589,10 +889,14 @@ def _search_knowledge_library(
     ``unavailable``（这次没查成，备注写清原因）。
     """
     try:
-        from src.api.routes.knowledge import _scope_from_account_context
+        from src.api.routes.knowledge import (
+            _apply_space_context, _scope_from_account_context)
         from src.knowledge.documents import get_knowledge_service
 
-        scope = _scope_from_account_context(context)
+        # 带 Space 提示时知识库一路同口径精确过滤（服务端验
+        # membership），不让合并搜索成为跨 Space 旁路。
+        scope = _apply_space_context(
+            _scope_from_account_context(context), context, space_id)
         result = get_knowledge_service().search(q, top_k=limit, scope=scope)
     except Exception as exc:  # noqa: BLE001 - 一路查不到不拖垮别的库
         return [], "unavailable", f"知识库这次没查成（{exc}），不是没结果。"
@@ -677,6 +981,9 @@ def search_all_files(
     account: Optional[str] = Query(
         None, description="根账号可指定子树成员；成员只能省略或填自己"
     ),
+    space_id: Optional[str] = Query(
+        None, description="Space 选择提示（服务端验 membership，非成员 404）"
+    ),
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
     """三库合并搜索：工作区文件 + 知识库 + 企业知识库，一次出结果。
@@ -689,8 +996,8 @@ def search_all_files(
     needle = q.strip().lower()
     if not needle:
         raise HTTPException(status_code=400, detail="请输入要搜的关键词")
-    physical_root, owner, mode = _account_space(context, account)
-    prefix = _logical_prefix(owner, mode)
+    space_id = space_id.strip() if isinstance(space_id, str) and space_id.strip() else None
+    roots, owner, mode, route = _search_roots(context, account, space_id)
     sources: List[Dict[str, Any]] = []
     entries: List[Dict[str, Any]] = []
     truncated = False
@@ -699,10 +1006,9 @@ def search_all_files(
     ws_hits: List[Dict[str, Any]] = []
     ws_status = "empty"
     ws_note: Optional[str] = None
-    if os.path.isdir(physical_root):
-        ws_hits, ws_truncated = _search_workspace_files(
-            needle, physical_root, prefix, limit, context=context, mode=mode
-        )
+    if any(os.path.isdir(r[0]) for r in roots):
+        ws_hits, ws_truncated = _run_search_roots(
+            needle, roots, limit, context)
         truncated = truncated or ws_truncated
         ws_status = "ok" if ws_hits else "empty"
     else:
@@ -720,7 +1026,8 @@ def search_all_files(
     )
 
     # 2. 知识库。3. 企业知识库（各路查不成只记状态，不抛 500）。
-    kb_hits, kb_status, kb_note = _search_knowledge_library(q.strip(), context, limit)
+    kb_hits, kb_status, kb_note = _search_knowledge_library(
+        q.strip(), context, limit, space_id)
     sources.append(
         {
             "key": "knowledge",
@@ -755,7 +1062,7 @@ def search_all_files(
         "truncated": truncated,
         "entries": entries,
         "sources": sources,
-        "scope": _scope_block(owner, mode),
+        "scope": _scope_block(owner, mode, context, route),
     }
 
 
@@ -771,15 +1078,14 @@ def read_file(
     * 不是文件 → 404；超过上限 → 413 并透传真实大小；
     * 不是合法 UTF-8 → 415。
     """
-    physical_root, owner, mode = _account_space(context, account)
-    rel = _strip_owner_prefix(path, owner, mode)
-    _assert_subtree_workspace_path(context, rel, mode)
-    _assert_not_runtime_data(rel, mode)
+    route = _route(context, account, path)
+    physical_root, owner, mode, rel = (
+        route.physical_root, route.owner, route.mode, route.inner)
     if not rel or _STORAGE_ARTIFACT_RE.search(os.path.basename(rel)):
         # 数据库等运行期存储与列表/搜索同口径不下发（直读/下载也不行）。
         raise _neutral_not_found()
-    abs_path = _resolve(rel, physical_root, within_account=(mode != "all"), context=context, mode=mode)
-    logical_path = f"{_logical_prefix(owner, mode)}/{rel}".strip("/")
+    abs_path = _route_abs(context, route)
+    logical_path = route.logical
     if not os.path.isfile(abs_path):
         raise _neutral_not_found()
     try:
@@ -824,7 +1130,7 @@ def read_file(
         "mtime": int(os.path.getmtime(abs_path)),
         "content": text,
         "encoding": "utf-8",
-        "scope": _scope_block(owner, mode),
+        "scope": _scope_block(owner, mode, context, route),
     }
 
 
@@ -843,14 +1149,12 @@ def download_file(
     """
     import mimetypes
 
-    physical_root, owner, mode = _account_space(context, account)
-    rel = _strip_owner_prefix(path, owner, mode)
-    _assert_subtree_workspace_path(context, rel, mode)
-    _assert_not_runtime_data(rel, mode)
+    route = _route(context, account, path)
+    rel = route.inner
     if not rel or _STORAGE_ARTIFACT_RE.search(os.path.basename(rel)):
         # 数据库等运行期存储与列表/搜索同口径不下发（直读/下载也不行）。
         raise _neutral_not_found()
-    abs_path = _resolve(rel, physical_root, within_account=(mode != "all"), context=context, mode=mode)
+    abs_path = _route_abs(context, route)
     if not os.path.isfile(abs_path):
         raise _neutral_not_found()
     try:
@@ -900,17 +1204,11 @@ async def upload_file(
             status_code=415,
             detail=f"不接受 {suffix} 这类可执行文件上传到工作区",
         )
-    physical_root, owner, mode = _account_space(context, account)
-    if mode == "subtree":
-        raise HTTPException(
-            status_code=403,
-            detail="不能往别人的账号空间上传文件（subtree 视角只读）",
-        )
-    rel_dir = _strip_owner_prefix(path, owner, mode)
-    _assert_subtree_workspace_path(context, rel_dir, mode)
-    _assert_not_runtime_data(rel_dir, mode)
-    _assert_write_not_into_other_account(context, rel_dir, mode)
-    within_account = mode != "all"
+    route = _route(context, account, path, for_write=True)
+    _assert_route_writable(context, route)
+    physical_root, owner, mode = route.physical_root, route.owner, route.mode
+    rel_dir = route.inner
+    within_account = route.within_account
     if rel_dir:
         abs_dir = _resolve(rel_dir, physical_root, within_account=within_account, context=context, mode=mode)
     else:
@@ -921,7 +1219,7 @@ async def upload_file(
         physical_root,
         within_account=within_account, context=context, mode=mode
     )
-    logical_path = f"{_logical_prefix(owner, mode)}/{rel_dir}/{filename}".strip("/")
+    logical_path = f"{route.prefix}/{rel_dir}/{filename}".strip("/")
     logical_path = "/".join(part for part in logical_path.split("/") if part)
     # 先读满（10MB 上限）算内容哈希：Idempotency-Key 指纹含内容
     # sha256，同键同内容回放不重写（mtime 不变），同键异内容 409。
@@ -965,7 +1263,7 @@ async def upload_file(
             "account": owner or None,
             "size": written,
             "mtime": int(os.path.getmtime(abs_path)),
-            "scope": _scope_block(owner, mode),
+            "scope": _scope_block(owner, mode, context, route),
         }
     return idempotent_response(
         context.principal, idempotency_key, "POST", "/v1/files/upload",
@@ -1003,20 +1301,18 @@ def make_directory(
 ) -> Dict[str, Any]:
     """新建文件夹（含多级父目录；已存在时如实返回 created=false，不报错）。
     Idempotency-Key 同键同体回放首次结果（含 created 原值）。"""
-    physical_root, owner, mode = _account_space(context, body.account)
-    _write_not_in_subtree(context, mode)
-    rel = _strip_owner_prefix(body.path, owner, mode)
-    _assert_subtree_workspace_path(context, rel, mode)
-    _assert_not_runtime_data(rel, mode)
-    _assert_write_not_into_other_account(context, rel, mode)
+    route = _route(context, body.account, body.path, for_write=True)
+    _assert_route_writable(context, route)
+    physical_root, owner, mode, rel = (
+        route.physical_root, route.owner, route.mode, route.inner)
     if not rel:
         raise HTTPException(status_code=400, detail="不能在这里新建文件夹：路径为空")
-    abs_dir = _resolve(rel, physical_root, within_account=(mode != "all"), context=context, mode=mode)
+    abs_dir = _resolve(rel, physical_root, within_account=route.within_account, context=context, mode=mode)
     if os.path.isfile(abs_dir):
         raise HTTPException(
             status_code=409, detail="这个位置已经有一个同名文件，不能再建文件夹"
         )
-    logical_path = f"{_logical_prefix(owner, mode)}/{rel}".strip("/")
+    logical_path = route.logical
     def _do():
         existed = os.path.isdir(abs_dir)
         os.makedirs(abs_dir, exist_ok=True)
@@ -1025,7 +1321,7 @@ def make_directory(
             "path": logical_path,
             "account": owner or None,
             "created": not existed,
-            "scope": _scope_block(owner, mode),
+            "scope": _scope_block(owner, mode, context, route),
         }
     return idempotent_response(
         context.principal, idempotency_key, "POST", "/v1/files/mkdir",
@@ -1050,22 +1346,25 @@ def rename_file(
         )
     if _STORAGE_ARTIFACT_RE.search(new_name):
         raise HTTPException(status_code=400, detail="不能把文件改成数据库这类系统文件名")
-    physical_root, owner, mode = _account_space(context, body.account)
-    _write_not_in_subtree(context, mode)
-    rel = _strip_owner_prefix(body.path, owner, mode)
-    _assert_subtree_workspace_path(context, rel, mode)
-    _assert_not_runtime_data(rel, mode)
-    _assert_write_not_into_other_account(context, rel, mode)
+    route = _route(context, body.account, body.path, for_write=True)
+    _assert_route_writable(context, route)
+    physical_root, owner, mode, rel = (
+        route.physical_root, route.owner, route.mode, route.inner)
     if not rel or rel == "accounts":
         raise HTTPException(status_code=400, detail="这个位置不能改名")
     if _STORAGE_ARTIFACT_RE.search(os.path.basename(rel)):
         raise HTTPException(status_code=400, detail="系统数据文件不能在这里改名")
-    abs_src = _resolve(rel, physical_root, within_account=(mode != "all"), context=context, mode=mode)
+    abs_src = _route_abs(context, route)
     if not os.path.exists(abs_src):
         raise _neutral_not_found()
     parent_rel = "/".join(rel.split("/")[:-1])
     new_rel = f"{parent_rel}/{new_name}".strip("/") if parent_rel else new_name
-    abs_dst = _resolve(new_rel, physical_root, within_account=(mode != "all"), context=context, mode=mode)
+    # 目标与源同根（源在旧区回退时改名仍在旧区，不悄悄搬家）。
+    src_root = route.physical_root
+    if route.fallback_root and os.path.realpath(abs_src).startswith(
+            os.path.realpath(route.fallback_root) + os.sep):
+        src_root = route.fallback_root
+    abs_dst = _resolve(new_rel, src_root, within_account=route.within_account, context=context, mode=mode)
     if os.path.exists(abs_dst):
         raise HTTPException(
             status_code=409, detail=f"已经有同名文件或文件夹：{new_name}"
@@ -1081,7 +1380,7 @@ def rename_file(
                 "message": "改名失败：文件可能已被移动、删除，或当前账号没有权限。",
             },
         )
-    logical_path = f"{_logical_prefix(owner, mode)}/{new_rel}".strip("/")
+    logical_path = f"{route.prefix}/{new_rel}".strip("/")
     logger.info(
         "files: renamed %s -> %s by %s",
         body.path, logical_path, context.principal,
@@ -1090,7 +1389,7 @@ def rename_file(
         "path": logical_path,
         "account": owner or None,
         "renamed": True,
-        "scope": _scope_block(owner, mode),
+        "scope": _scope_block(owner, mode, context, route),
     }
 
 
@@ -1116,26 +1415,36 @@ def request_delete_file(
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
     """申请删除：只建审批待办，文件现在还在，等批复后才能执行。"""
-    physical_root, owner, mode = _account_space(context, account)
-    _write_not_in_subtree(context, mode)
-    rel = _strip_owner_prefix(path, owner, mode)
-    _assert_subtree_workspace_path(context, rel, mode)
-    _assert_not_runtime_data(rel, mode)
-    _assert_write_not_into_other_account(context, rel, mode)
+    route = _route(context, account, path, for_write=True)
+    _assert_route_writable(context, route)
+    owner, mode, rel = route.owner, route.mode, route.inner
     if not rel or rel == "accounts":
         raise HTTPException(status_code=400, detail="这个位置不能删除")
     if _STORAGE_ARTIFACT_RE.search(os.path.basename(rel)):
         raise HTTPException(status_code=400, detail="系统数据文件不能在这里删除")
-    abs_path = _resolve(rel, physical_root, within_account=(mode != "all"), context=context, mode=mode)
+    abs_path = _route_abs(context, route)
     if not os.path.exists(abs_path):
         raise _neutral_not_found()
     kind = "文件夹" if os.path.isdir(abs_path) else "文件"
-    logical_path = f"{_logical_prefix(owner, mode)}/{rel}".strip("/")
+    logical_path = route.logical
     # A2b 第 15 项：删文件审批人按规矩定——提交人不是 Owner 时须 Owner 批，
     # Owner 本人删自己文件可自批。Owner 就是账号树根（``node.root_id``）。
     # 非 Owner 提交时归属也写成 Owner：审批中心允许 owner_account_id 本人
     # 拍板，只改 approvers 的话提交人仍能以归属人身份自己批掉。
-    if context.is_owner:
+    if route.area == "shared":
+        # Space 共享区删除：Space owner/admin 自批，普通成员须
+        # Space owner 批（审批人不跨 Space 借账号树根）。
+        space_owner = file_space.space_owner(route.space_id) \
+            or context.principal
+        if route.role in ("owner", "admin"):
+            approval_owner = context.principal
+            approvers = None
+            approver_note = "你是 Space 管理员，删共享区文件，自己批就行。"
+        else:
+            approval_owner = space_owner
+            approvers = [space_owner]
+            approver_note = "这条删除要 Space 管理员批了才能执行，你自己批不了。"
+    elif context.is_owner:
         approval_owner = context.principal
         approvers: Optional[List[str]] = None  # 自批：默认 approvers=[提交人]
         approver_note = "你是 Owner，删自己的文件，自己批就行。"
@@ -1154,7 +1463,9 @@ def request_delete_file(
         submitted_by=context.principal,
         owner_account_id=approval_owner,
         approvers=approvers,
-        extra_inputs={"path": logical_path, "account": owner or "", "kind": kind},
+        extra_inputs={"path": logical_path, "account": owner or "",
+                      "kind": kind, "space_id": route.space_id or "",
+                      "area": route.area},
     )
     return {
         "status": "pending_approval",
@@ -1196,11 +1507,7 @@ def execute_delete_file(
     existing = _find_trash_by_approval(approval_id)
     if existing is not None:
         # 幂等回执也先验归属：猜中 approval_id 不得拿到他人 path/backup_id。
-        ex_account = str(existing.get("account") or "")
-        if ex_account and ex_account != context.principal:
-            if not context.is_root or not context.can_read(ex_account):
-                raise _neutral_not_found()
-        if not ex_account and not context.is_root:
+        if not _trash_visible(context, existing):
             raise _neutral_not_found()
         return {
             "deleted": True,
@@ -1220,21 +1527,19 @@ def execute_delete_file(
             status_code=500,
             detail={"code": "approval_missing_path", "message": "这条审批里没有要删的文件路径，无法执行。"},
         )
-    # 归属再校验：只能删自己账号空间里的（根账号可删子树内的）；执行时
-    # 不再拦 subtree —— 审批本身就是授权，拦了等于批了也删不了。
-    if account and account != context.principal:
-        if not context.is_root or not context.can_read(account):
-            raise _neutral_not_found()
-    if not account and not context.is_root:
-        # 公共区（account=""）删除只由根执行，成员猜 approval_id 不得执行。
+    # 归属再校验：逻辑路径重新路由，Space 路径再验 membership
+    # （审批后被移出 Space 的人猜 approval_id 也执行不了）；
+    # 执行时不再拦 subtree —— 审批本身就是授权。
+    route = _route(context, account or None, logical_path, for_write=True)
+    owner, mode, rel = route.owner, route.mode, route.inner
+    if route.area == "shared" and route.role == "viewer":
         raise _neutral_not_found()
-    physical_root, owner, mode = _account_space(context, account or None)
-    rel = _strip_owner_prefix(logical_path, owner, mode)
-    _assert_subtree_workspace_path(context, rel, mode)
-    _assert_not_runtime_data(rel, mode)
+    if route.area == "public" and not context.is_root:
+        # 旧公共区删除只由根执行，成员猜 approval_id 不得执行。
+        raise _neutral_not_found()
     if not rel:
         raise HTTPException(status_code=400, detail="这条审批的路径无效，无法执行")
-    abs_path = _resolve(rel, physical_root, within_account=(mode != "all"), context=context, mode=mode)
+    abs_path = _route_abs(context, route)
     if not os.path.exists(abs_path):
         raise HTTPException(
             status_code=409,
@@ -1259,6 +1564,8 @@ def execute_delete_file(
         "backup_id": backup_id,
         "approval_id": approval_id,
         "account": owner or "",
+        "space_id": route.space_id or "",
+        "area": route.area,
         "path": logical_path,
         "kind": str(inputs.get("kind") or ("文件夹" if os.path.isdir(dest) else "文件")),
         "deleted_by": context.principal,
@@ -1283,6 +1590,29 @@ def execute_delete_file(
     }
 
 
+def _trash_visible(context: AccountContext,
+                   record: Dict[str, Any]) -> bool:
+    """回收站条目可见性：Space 条目先验 membership（共享区成员可见，
+    私有区仅本人/根子树）；旧条目按账号树 + 跨 Space 守卫。"""
+    space_id = str(record.get("space_id") or "")
+    account = str(record.get("account") or "")
+    if space_id:
+        if file_space.context_space_role(context, space_id) is None:
+            return False
+        if str(record.get("area") or "") == "private":
+            return account == context.principal or (
+                context.is_root and context.can_read(account))
+        return True
+    if not context.is_root and account != context.principal:
+        return False
+    if context.is_root and account and not context.can_read(account):
+        return False
+    if account and not file_space.legacy_private_allowed(
+            context.principal, context.subtree, context.is_root, account):
+        return False
+    return True
+
+
 @router.get("/trash")
 def list_trash(
     context: AccountContext = Depends(require_account_principal),
@@ -1296,15 +1626,15 @@ def list_trash(
             if record is None:
                 continue
             account = str(record.get("account") or "")
-            if not context.is_root and account != context.principal:
-                continue
-            if context.is_root and account and not context.can_read(account):
+            if not _trash_visible(context, record):
                 continue
             entries.append(
                 {
                     "backup_id": str(record.get("backup_id") or name),
                     "approval_id": str(record.get("approval_id") or ""),
                     "account": account or None,
+                    "space_id": str(record.get("space_id") or "") or None,
+                    "area": str(record.get("area") or "") or None,
                     "path": str(record.get("path") or ""),
                     "kind": str(record.get("kind") or ""),
                     "deleted_by": str(record.get("deleted_by") or ""),
@@ -1326,19 +1656,24 @@ def restore_deleted_file(
             status_code=404,
             detail={"code": "backup_not_found", "message": "回收站里没有这份备份。"},
         )
-    account = str(record.get("account") or "")
-    if account and account != context.principal:
-        if not context.is_root or not context.can_read(account):
-            raise _neutral_not_found()
-    if not account and not context.is_root:
+    if not _trash_visible(context, record):
         raise _neutral_not_found()
+    account = str(record.get("account") or "")
     logical_path = str(record.get("path") or "")
-    physical_root, owner, mode = _account_space(context, account or None)
-    rel = _strip_owner_prefix(logical_path, owner, mode)
-    _assert_not_runtime_data(rel, mode)
+    # 恢复目标重新路由：Space 条目再验 membership，viewer 不得
+    # 恢复共享区（只读），私有区恢复落 Space 私有根。
+    route = _route(context, account or None, logical_path, for_write=True)
+    if route.area == "shared" and route.role == "viewer":
+        raise HTTPException(
+            status_code=403, detail="只读成员不能恢复 Space 共享区的文件")
+    if route.area == "public" and not context.is_root:
+        raise _neutral_not_found()
+    rel = route.inner
     if not rel:
         raise HTTPException(status_code=400, detail="这份备份的路径无效，无法恢复")
-    abs_path = _resolve(rel, physical_root, within_account=(mode != "all"), context=context, mode=mode)
+    abs_path = _resolve(rel, route.physical_root,
+                        within_account=route.within_account,
+                        context=context, mode=route.mode)
     if os.path.exists(abs_path):
         raise HTTPException(
             status_code=409,

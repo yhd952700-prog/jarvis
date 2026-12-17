@@ -974,8 +974,11 @@ class TrelloAdapter(BaseIntegrationAdapter):
         Returns:
             True if signature is valid.
         """
+        # Slack 硬化模式：畸形签名（None/bytes/非ASCII/空）返回 False 不抛异常。
+        if not isinstance(body, str) or not isinstance(signature, str) or not signature or not isinstance(callback_url, str):
+            return False
         secret = self.config.webhook_secret or self.config.api_key or ""
-        if not secret:
+        if not isinstance(secret, str) or not secret:
             return False
 
         import base64
@@ -986,7 +989,8 @@ class TrelloAdapter(BaseIntegrationAdapter):
             hashlib.sha1,
         ).digest()
         computed_b64 = base64.b64encode(computed).decode("utf-8")
-        return hmac.compare_digest(computed_b64, signature)
+        return hmac.compare_digest(
+            computed_b64.encode("utf-8"), signature.encode("utf-8"))
 
     # ------------------------------------------------------------------
     # Parsing helpers

@@ -959,12 +959,16 @@ class BrevoAdapter(BaseIntegrationAdapter):
         Returns:
             True if the webhook is verified.
         """
+        # Slack 硬化模式：畸形签名（None/bytes/非ASCII/空）返回 False 不抛异常。
+        if not isinstance(request_body, str) or not isinstance(brevo_signature, str) or not brevo_signature or not isinstance(webhook_secret, str) or not webhook_secret:
+            return False
         expected = hmac.new(
             webhook_secret.encode("utf-8"),
             request_body.encode("utf-8"),
             hashlib.sha256,
         ).hexdigest()
-        return hmac.compare_digest(brevo_signature, expected)
+        return hmac.compare_digest(
+            brevo_signature.encode("utf-8"), expected.encode("utf-8"))
 
     # ------------------------------------------------------------------
     # Statistics

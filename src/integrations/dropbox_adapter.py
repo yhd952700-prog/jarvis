@@ -839,12 +839,16 @@ class DropboxAdapter(BaseIntegrationAdapter):
         Returns:
             True if the webhook is verified.
         """
+        # Slack 硬化模式：畸形签名（None/bytes/非ASCII/空）返回 False 不抛异常。
+        if not isinstance(request_body, str) or not isinstance(signature, str) or not signature or not isinstance(app_secret, str) or not app_secret:
+            return False
         expected = hmac.new(
             app_secret.encode("utf-8"),
             request_body.encode("utf-8"),
             hashlib.sha256,
         ).hexdigest()
-        return hmac.compare_digest(signature, expected)
+        return hmac.compare_digest(
+            signature.encode("utf-8"), expected.encode("utf-8"))
 
     # ------------------------------------------------------------------
     # Internal API call helper

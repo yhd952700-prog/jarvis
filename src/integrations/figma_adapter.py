@@ -782,13 +782,17 @@ class FigmaAdapter(BaseIntegrationAdapter):
         Returns:
             True if the webhook is verified.
         """
+        # Slack 硬化模式：畸形签名（None/bytes/非ASCII/空）返回 False 不抛异常。
+        if not isinstance(request_body, str) or not isinstance(x_figma_timestamp, str) or not isinstance(x_figma_signature, str) or not x_figma_signature or not isinstance(passcode, str) or not passcode:
+            return False
         signed_content = f"{x_figma_timestamp}\n{request_body}"
         expected = hmac.new(
             passcode.encode("utf-8"),
             signed_content.encode("utf-8"),
             hashlib.sha256,
         ).hexdigest()
-        return hmac.compare_digest(x_figma_signature, expected)
+        return hmac.compare_digest(
+            x_figma_signature.encode("utf-8"), expected.encode("utf-8"))
 
     # ------------------------------------------------------------------
     # Internal API call helper

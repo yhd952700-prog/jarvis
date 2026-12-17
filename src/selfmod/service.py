@@ -276,11 +276,11 @@ class SelfModService:
     def _consume_token(self, proposal_id: str, token: str, stage: str) -> None:
         proposal = self.get(proposal_id)
         stored = proposal.get("token_hash")
-        if not stored or not token:
+        if not stored or not isinstance(token, str) or not token:
             raise ConfirmationRequired("缺少人工确认令牌，拒绝执行")
         digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
         if proposal.get("token_stage") != stage or not secrets.compare_digest(
-            digest, str(stored)
+            digest.encode("utf-8"), str(stored).encode("utf-8")
         ):
             raise ConfirmationRequired("确认令牌无效或已过期，拒绝执行")
         self.ledger.update(

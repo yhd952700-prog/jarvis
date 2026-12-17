@@ -597,11 +597,15 @@
   }
 
   /* ④a 附件上传：POST /v1/files/upload（multipart，只写自己账号空间，
-     返回逻辑 path；随聊天 attachments 引用，服务端校验归属与存在性）。 */
-  function uploadFile(file) {
+     返回逻辑 path；随聊天 attachments 引用，服务端校验归属与存在性）。
+     dirPath 可选：文件区上传到当前目录，含 Space 共享/私有区逻辑路径
+     （spaces/<sid>/shared|accounts/<自己>），服务端验 membership/viewer
+     只读，拒时如实上抛（403 只读成员/404 非成员），不假装成功。 */
+  function uploadFile(file, dirPath) {
     function attempt() {
       var fd = new FormData();
       fd.append("file", file, file.name);
+      if (dirPath) fd.append("path", String(dirPath));
       return rawFetch("/v1/files/upload", { method: "POST", body: fd, formData: true }, 60000)
         .then(function (resp) {
           return readText(resp).then(function (text) {
@@ -2140,15 +2144,29 @@
   function expiringEnterpriseDocuments(days, limit) {
     return request("/v1/knowledge/enterprise/expiring?days=" + (Number(days) || 30) + "&limit=" + (Number(limit) || 100));
   }
-  /* 文件（旧 Files：目录浏览/搜索/三库搜索；上传已有 uploadFile） */
+  /* 文件（旧 Files：目录浏览/搜索/三库搜索；上传已有 uploadFile）。
+     Space 文件区：list 响应 scope.spaces 下发服务端推导的共享/私有区
+     入口（shared_path/private_path），前端只消费不自造路径；后续
+     list/read/download/upload 一律回填逻辑路径 spaces/...，服务端
+     验 membership（非成员中性 404、viewer 共享区只读 403）。 */
   function listFiles(path) {
     return request("/v1/files" + qsOf([["path", path]]));
   }
-  function searchFiles(query, limit) {
-    return request("/v1/files/search?q=" + enc(needId(query, "搜索词")) + "&limit=" + (Number(limit) || 60));
+  function readFileContent(path) {
+    return request("/v1/files/content?path=" + enc(needId(path, "文件路径")));
   }
-  function searchAllFiles(query, limit) {
-    return request("/v1/files/search-all?q=" + enc(needId(query, "搜索词")) + "&limit=" + (Number(limit) || 60));
+  function downloadFile(path) {
+    return requestBlob("/v1/files/download?path=" + enc(needId(path, "文件路径")));
+  }
+  function searchFiles(query, limit, spaceId) {
+    var qs = "/v1/files/search?q=" + enc(needId(query, "搜索词")) + "&limit=" + (Number(limit) || 60);
+    if (spaceId) qs += "&space_id=" + enc(spaceId);
+    return request(qs);
+  }
+  function searchAllFiles(query, limit, spaceId) {
+    var qs = "/v1/files/search-all?q=" + enc(needId(query, "搜索词")) + "&limit=" + (Number(limit) || 60);
+    if (spaceId) qs += "&space_id=" + enc(spaceId);
+    return request(qs);
   }
   /* 关于与隐私（旧 About：版本/许可证 + 出站清单） */
   function aboutInfo() { return request("/v1/about"); }
@@ -2705,6 +2723,7 @@
     listEnterpriseDocuments: listEnterpriseDocuments,
     expiringEnterpriseDocuments: expiringEnterpriseDocuments,
     listFiles: listFiles, searchFiles: searchFiles, searchAllFiles: searchAllFiles,
+    readFileContent: readFileContent, downloadFile: downloadFile,
     aboutInfo: aboutInfo, networkEgress: networkEgress,
     systemHealth: systemHealth, identitySummary: identitySummary,
     identityPrincipals: identityPrincipals, identityPermissions: identityPermissions,

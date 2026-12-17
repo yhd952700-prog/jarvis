@@ -85,7 +85,9 @@ def _authorize_metrics(request: Request) -> None:
         supplied = supplied[7:]
     if not supplied:
         supplied = request.headers.get("x-jarvis-metrics-token", "")
-    if not hmac.compare_digest(supplied.strip(), token):
+    # 非 ASCII 请求头 compare_digest(str) 会抛 TypeError，按字节比。
+    if not hmac.compare_digest(
+        supplied.strip().encode("utf-8"), str(token).encode("utf-8")):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Prometheus 导出需要有效的 bearer token",

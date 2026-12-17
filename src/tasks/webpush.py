@@ -38,8 +38,30 @@ from urllib.parse import urlparse
 
 logger = logging.getLogger("jarvis.webpush")
 
-#: VAPID JWT 的 sub（联系邮箱，公司公开邮箱，非密钥）。
-VAPID_SUBJECT = "mailto:info@liuhaoglobal.com"
+#: VAPID JWT 的 sub（RFC 8292 联系方式，非密钥）。真实联系邮箱不入仓：
+#: 部署时用环境变量 ``JARVIS_VAPID_SUBJECT`` 注入（mailto: 或 https: URI，
+#: 裸邮箱自动补 mailto:）；未设时用通用占位，推送功能不受影响，
+#: 只是推送服务商联系不到运营者——正式部署应设置。
+VAPID_SUBJECT_ENV = "JARVIS_VAPID_SUBJECT"
+DEFAULT_VAPID_SUBJECT = "mailto:jarvis@example.com"
+#: 兼容旧引用：默认值本身；生效值一律走 vapid_subject()。
+VAPID_SUBJECT = DEFAULT_VAPID_SUBJECT
+
+
+def vapid_subject() -> str:
+    """当前生效的 VAPID sub：env 注入优先，未设/不合法回通用占位。"""
+    raw = (os.environ.get(VAPID_SUBJECT_ENV) or "").strip()
+    if not raw:
+        return DEFAULT_VAPID_SUBJECT
+    if raw.startswith(("mailto:", "https:")):
+        return raw
+    if "@" in raw and " " not in raw:
+        return f"mailto:{raw}"
+    logger.warning(
+        "%s 取值不合法（须 mailto:/https: URI 或裸邮箱），按默认占位处理",
+        VAPID_SUBJECT_ENV,
+    )
+    return DEFAULT_VAPID_SUBJECT
 #: 推送正文（最小化口径，见模块说明；这两组文案是唯一允许的推送正文）。
 REMINDER_PUSH = {"title": "贾维斯提醒", "body": "你有一条提醒到了，打开贾维斯查看。"}
 BRIEFING_PUSH = {"title": "晨间简报", "body": "今日简报已生成，打开贾维斯查看。"}
@@ -168,7 +190,7 @@ def _vapid_jwt_legacy(audience: str) -> str:
     from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
 
     header = {"typ": "JWT", "alg": "ES256"}
-    claims = {"aud": audience, "exp": int(time.time()) + 12 * 3600, "sub": VAPID_SUBJECT}
+    claims = {"aud": audience, "exp": int(time.time()) + 12 * 3600, "sub": vapid_subject()}
     signing_input = (
         _b64url(json.dumps(header, separators=(",", ":")).encode())
         + "."
@@ -201,7 +223,7 @@ def _vapid_authorization(audience: str, backend: str) -> str:
         {
             "aud": audience,
             "exp": int(time.time()) + 12 * 3600,
-            "sub": VAPID_SUBJECT,
+            "sub": vapid_subject(),
         }
     )
     return str(headers["Authorization"])
