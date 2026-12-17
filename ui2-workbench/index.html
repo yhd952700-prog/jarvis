@@ -541,6 +541,25 @@ body.dark .app-cat.on-all{background:#f0ead9;color:#16130e}
  .app-card{flex-wrap:wrap}
  .app-card .tx{flex:1 1 120px}
 }
+
+/* Grok-style mobile: list first, fullscreen chat, composer pinned */
+.ph-list-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 16px 8px}
+.ph-list-head b{font-size:20px;display:block}
+.ph-list-head span{font-size:13px;color:var(--ink2)}
+.ph-create-btn{min-height:44px;padding:0 16px;border:0;border-radius:999px;background:var(--amber);color:#fff;font-weight:650;font-size:14px;cursor:pointer}
+body.mobile #ph-detail{overflow:hidden}
+body.mobile #ph-detail .ph-chat-top{flex:none}
+body.mobile #ph-detail .ph-comp{display:none}
+body.mobile #ph-detail .ph-stream{flex:1;min-height:0;overflow-y:auto}
+body.mobile #ph-detail .composer{flex:none;position:sticky;bottom:0;padding-bottom:calc(8px + env(safe-area-inset-bottom));background:var(--paper);border-top:1px solid var(--line)}
+body.mobile #ph-chat{overflow:hidden}
+body.mobile #ph-chat .ph-list{flex:1;min-height:0;overflow-y:auto}
+body.mobile .phone{height:100dvh}
+
+body.mobile #ph-detail .ph-comp.open{display:block;position:absolute;left:12px;right:12px;top:64px;z-index:48;max-height:60dvh;overflow-y:auto;box-shadow:var(--shadow-float)}
+body.mobile #ph-detail{position:relative}
+
+.toast{pointer-events:none!important}
 </style></head><body>
 <div id="liveBanner" role="status"><span class="dot2"></span><span id="liveBannerText"></span><button id="liveRetry" style="display:none" onclick="liveBoot()">重试连接</button></div>
 <div class="app">
@@ -586,13 +605,14 @@ body.dark .app-cat.on-all{background:#f0ead9;color:#16130e}
   <section class="ph-view on" id="ph-chat">
     <div class="ph-company"><select id="phCompanySel" aria-label="当前空间" onchange="switchCompany(this.value)"></select><button class="chip" onclick="openCreateCompany()">＋ 建空间</button><button class="bar-search" id="phSearchBtn" onclick="toggleSearch('ph')" aria-label="搜索员工"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button></div>
     <div class="searchwrap ph-searchwrap" id="phSearchWrap"><label class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="phQ" placeholder="搜索员工"></label></div>
+    <div class="ph-list-head"><div><b>员工</b><span id="phSub">还没有员工</span></div><button class="ph-create-btn" onclick="openCreate()">＋ 创建 Bot</button></div>
     <div class="ph-list" id="phList"></div>
     <div class="side-acct side-brand-wrap"><button class="side-brand" id="phBrandBtn" onclick="pick('jarvis')" aria-label="与 JARVIS 聊天" title="与 JARVIS 聊天"><img data-egg alt="JARVIS 吉祥物"><span class="sb-tx"><b>JARVIS</b><small>AI 员工工作台</small></span></button><button class="apps-btn" data-nav="skills" onclick="phShow('skills')" aria-label="Skills" title="Skills"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/></svg></button><button class="apps-btn" data-nav="apps" onclick="phShow('apps')" aria-label="连接应用" title="连接应用"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><path d="M17.5 14v7M14 17.5h7"/></svg></button><button class="apps-btn" data-nav="tools" onclick="phShow('tools')" aria-label="工具" title="工具"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4.2 4.2 0 0 0-5.6 5.6L3 18l3 3 6.1-6.1a4.2 4.2 0 0 0 5.6-5.6L14 13l-3-3z"/></svg></button><button class="apps-btn menu-entry" onclick="toggleDrawer(true)" aria-label="打开菜单" aria-haspopup="true" title="菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button></div>
   </section>
   <section class="ph-view" id="ph-detail">
     <div class="ph-chat-top"><button class="ph-back" onclick="phShow('chat')" aria-label="返回">‹</button>
       <span class="face" id="phChatAv"></span><div style="flex:1"><b id="phChatName"></b><div id="phChatState" style="font-size:var(--fs-12);color:var(--ink2)"></div></div>
-      <button class="chip" id="phDetailBtn">员工资料</button></div>
+      <button class="chip" onclick="document.querySelector('#phComp').classList.toggle('open')">电脑</button><button class="chip" id="phDetailBtn">员工资料</button></div>
     <div class="ph-comp" id="phComp"></div>
     <div class="ph-stream"><div class="col" id="phCol"></div></div>
     <div class="composer"><div class="comp-in"><input id="phInput" placeholder="" autocomplete="off">
@@ -949,7 +969,7 @@ function renderAll(){
  _sec(()=>{$("#phList").innerHTML=_rh});
  _sec(()=>{$("#roster").innerHTML=_rh});
  _sec(mountListRig);
- const _phSub=$("#phSub");if(_phSub)_phSub.textContent=n?`你的团队 · ${n} 位员工`:"还没有员工";
+ const _phSub=$("#phSub");if(_phSub)_phSub.textContent=n?`共 ${n} 个 Bot`+(state.companies.length?"":" · 先建空间才能加员工"):"还没有员工";
  if(document.body.classList.contains("mobile")){
   _sec(renderPhone);
  }else{
