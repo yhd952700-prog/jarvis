@@ -477,12 +477,14 @@ def get_assistant(
     # 构造真实 provider（用户在连接模型页添加的供应商必须真的驱动
     # 聊天）；未配置时回落旧配置链，绑定失效原样上抛不静默换模型。
     provider = None
-    if not model_id or str(model_id).startswith("pk:"):
-        _agent_id = _workbench_bot_id(session_id)
-        if _agent_id:
-            from ..model_hub.runtime import provider_for_agent
+    # Bot 卡上的 model_id 是上游模型名（如 deepseek-flash），不是旧配置
+    # 中心 id；工作台会话必须先走 Model Hub 绑定，否则已连接的供应商
+    # 会被显式 model_id 绕过、聊天误报未配置。桥未配置时才回落旧链。
+    _agent_id = _workbench_bot_id(session_id)
+    if _agent_id:
+        from ..model_hub.runtime import provider_for_agent
 
-            provider = provider_for_agent(_agent_id)
+        provider = provider_for_agent(_agent_id)
     try:
         if provider is None:
             provider = provider_for_task("chat", model_id=model_id, key_scope=key_scope, light_first=light_first, sensitivity=sensitivity, metadata=metadata, bot_card=bot_card)
