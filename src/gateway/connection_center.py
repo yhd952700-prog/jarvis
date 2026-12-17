@@ -41,6 +41,7 @@ from src.integrations.connection_center import (
 from src.company_space import IsolationError
 from src.security.secret_store import SecretBackendUnavailable
 from .space_guard import effective_space_scope
+from .display import UserReadableHTTPException
 
 router = APIRouter(prefix="/v1/connection-center", tags=["connection-center"])
 
@@ -346,10 +347,10 @@ def wordpress_connect(body: WordPressConnectIn, context: AccountContext = Depend
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except SecretBackendUnavailable as exc:
-        raise HTTPException(status_code=502, detail=f"凭据后端不可用，WordPress 连接暂无法保存：{exc}") from exc
+        raise UserReadableHTTPException(status_code=502, detail="凭据后端不可用，WordPress 连接暂无法保存：请先配置加密凭据存储后重试，连接未保存。") from exc
     except (URLError, OSError) as exc:
         # ConnectionError / TimeoutError 均为 OSError 子类，一并归入 502。
-        raise HTTPException(status_code=502, detail=f"WordPress 连接失败：{exc}") from exc
+        raise UserReadableHTTPException(status_code=502, detail="WordPress 连接失败：无法连通站点，请检查站点地址与网络后重试，连接未保存。") from exc
 
 
 class NotionConnectIn(BaseModel):
@@ -382,11 +383,11 @@ def notion_connect(body: NotionConnectIn, context: AccountContext = Depends(requ
         # 其余上游错误（限速/服务端）按 502 回，不漏成 500。
         if getattr(exc, "status_code", None) in (401, 403):
             raise HTTPException(status_code=400, detail=f"Notion token 校验失败（上游返回 {exc.status_code}）：请确认 token 复制完整、Integration 仍有效。") from exc
-        raise HTTPException(status_code=502, detail=f"Notion 连接失败：{exc}") from exc
+        raise UserReadableHTTPException(status_code=502, detail="Notion 连接失败：上游服务暂时不可用或网络不通，请稍后重试，连接未保存。") from exc
     except SecretBackendUnavailable as exc:
-        raise HTTPException(status_code=502, detail=f"凭据后端不可用，Notion 连接暂无法保存：{exc}") from exc
+        raise UserReadableHTTPException(status_code=502, detail="凭据后端不可用，Notion 连接暂无法保存：请先配置加密凭据存储后重试，连接未保存。") from exc
     except (URLError, OSError) as exc:
-        raise HTTPException(status_code=502, detail=f"Notion 连接失败：{exc}") from exc
+        raise UserReadableHTTPException(status_code=502, detail="Notion 连接失败：无法连通上游服务，请检查网络后重试，连接未保存。") from exc
 class SlackConnectIn(BaseModel):
     bot_token: str = Field(..., min_length=1, max_length=500)
     signing_secret: str = Field(..., min_length=1, max_length=500)
@@ -411,6 +412,6 @@ def slack_connect(body: SlackConnectIn, context: AccountContext = Depends(requir
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except SecretBackendUnavailable as exc:
-        raise HTTPException(status_code=502, detail=f"凭据后端不可用，Slack 连接暂无法保存：{exc}") from exc
+        raise UserReadableHTTPException(status_code=502, detail="凭据后端不可用，Slack 连接暂无法保存：请先配置加密凭据存储后重试，连接未保存。") from exc
     except (URLError, OSError) as exc:
-        raise HTTPException(status_code=502, detail=f"Slack 连接失败：{exc}") from exc
+        raise UserReadableHTTPException(status_code=502, detail="Slack 连接失败：无法连通上游服务，请检查网络后重试，连接未保存。") from exc
