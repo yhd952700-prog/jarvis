@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import io
+import json
 import os
 
 import pytest
@@ -128,8 +129,10 @@ def test_root_write_into_member_space_via_public_path_denied():
 
 def test_upload_backslash_name_and_db_rejected(_ws):
     up = UploadFile(filename="..\\..\\evil.txt", file=io.BytesIO(b"hi"))
-    body = asyncio.run(files_mod.upload_file(
+    resp = asyncio.run(files_mod.upload_file(
         file=up, path="", account=None, context=ALICE))
+    # 幂等包装后端点返回 JSONResponse（HTTP 契约不变），直调需解 body
+    body = json.loads(resp.body) if hasattr(resp, "body") else resp
     assert body["path"] == "accounts/alice/evil.txt"
     assert (_ws / "accounts/alice/evil.txt").exists()
     up2 = UploadFile(filename="x.db", file=io.BytesIO(b"hi"))

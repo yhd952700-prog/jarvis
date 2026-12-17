@@ -298,6 +298,9 @@ def idempotent_response(principal: str, key: Optional[str], method: str,
     from fastapi import HTTPException
     from fastapi.responses import JSONResponse
 
+    # 直调端点函数时 FastAPI Header 默认值未解析（Header 对象），按无键处理
+    if not isinstance(key, str):
+        key = None
     if key and len(key.strip()) > MAX_KEY_LENGTH:
         raise HTTPException(status_code=422,
                             detail="Idempotency-Key too long")
