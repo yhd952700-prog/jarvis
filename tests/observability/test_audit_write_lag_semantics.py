@@ -19,10 +19,20 @@ raised until a later write succeeds. These tests prove BOTH directions:
 from __future__ import annotations
 
 import sqlite3
+import sys
 import threading
 import time
+from pathlib import Path
 
 import pytest
+
+# Shared test helpers live at tests/ root (not a package); make the
+# import explicit instead of depending on collection order.
+_TESTS_DIR = Path(__file__).resolve().parents[1]
+if str(_TESTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_TESTS_DIR))
+
+from _audit_quiesce import quiesce_audit_writers  # noqa: E402
 
 import src.kernels.audit as audit_mod
 from src.kernels.audit import (
@@ -56,20 +66,19 @@ def _wait_inflight(expected: int, timeout: float = 10.0) -> int:
 @pytest.fixture(autouse=True)
 def _isolated(tmp_path, monkeypatch):
     """Per-test audit DB, alert store, rule manager and write-health state."""
-    # Quiesce workflow resume threads from earlier tests first: they keep
-    # appending audit events after apply_approval_decision returns, and
-    # via the process-global store those appends would land in THIS
-    # test's isolated store and inflate inflight by one (observed
-    # blocked 2 == 1 / idle 1 == 0 in the n full-regression fr-00 batch,
-    # where the transient-retry test ran immediately before this file).
-    deadline = time.time() + 15.0
-    while time.time() < deadline:
-        if not any(
-            t.name.startswith("workflow-") and t.is_alive()
-            for t in threading.enumerate()
-        ):
-            break
-        time.sleep(0.05)
+    # Quiesce background audit writers from earlier tests first: they
+    # keep appending after the earlier test returns, and the
+    # process-global write-health state would count those appends in
+    # THIS test and inflate inflight by one (observed blocked 2 == 1 /
+    # idle 1 == 0 in the n full-regression fr-00 batch, where the
+    # transient-retry test ran immediately before this file). The
+    # shared helper waits on the observable write path (finite writer
+    # threads dead + inflight/attempted quiet), not just the
+    # workflow-* name prefix, and excludes the long-lived
+    # workflow-scheduler daemon. Fail loudly here, naming the writers,
+    # instead of flaking on an inflated count mid-test.
+    result = quiesce_audit_writers(timeout=15.0)
+    assert result.ok, result.describe()
     audit_db = tmp_path / "audit.db"
     monkeypatch.setenv("AUDIT_DB_PATH", str(audit_db))
     monkeypatch.setenv("JARVIS_ALERTS_STORE_PATH", str(tmp_path / "alerts.json"))

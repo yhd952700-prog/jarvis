@@ -1273,7 +1273,11 @@ class AuditStore:
                         # Callers arrived via log_event; the durable failure
                         # alert must say so, not "log_event_batch" -- group
                         # commit is a transport detail, semantics unchanged.
-                        kind="log_event")
+                        kind="log_event",
+                        # Every caller in the batch fails with this
+                        # transaction; failure accounting is per caller
+                        # even though the durable alert is one line.
+                        affected_writes=len(batch))
                 except BaseException as exc:  # noqa: BLE001 - fan out below
                     error = exc
                 for it in batch:
@@ -1542,7 +1546,7 @@ class AuditStore:
 
     def _log_event_batch_locked(
         self, events: List[AuditEvent], name: str = "_attempt_log_event_batch",
-        kind: str = "log_event_batch",
+        kind: str = "log_event_batch", affected_writes: int = 1,
     ) -> "AuditBatchResult":
         try:
             return self._write_with_retry(
@@ -1554,8 +1558,18 @@ class AuditStore:
             # ``kind`` names the caller-facing entry point (log_event via
             # group-commit vs the public log_event_batch), so operators
             # reading the durable alert file are not misled by the
-            # transport. One alert line per failed transaction.
-            record_audit_failure(self._db_path, kind=kind, error=exc)
+            # transport. Exactly one durable alert line per failed
+            # transaction -- writing one fsync'd line per caller during
+            # a disk-full failure storm would feed the failure -- but
+            # the line carries ``affected_writes`` (caller requests that
+            # failed with this transaction: len(batch) for group-commit,
+            # 1 for the single-caller public batch) and ``events``, and
+            # the global failure counter advances per affected caller,
+            # so neither durable nor in-memory accounting undercounts
+            # the loss the way a bare per-transaction +1 did.
+            record_audit_failure(
+                self._db_path, kind=kind, error=exc,
+                affected_writes=affected_writes, events=len(events))
             raise
 
     def _attempt_log_event_batch(self, events: List[AuditEvent]) -> "AuditBatchResult":
@@ -3579,7 +3593,9 @@ def _truncate_audit_failure_alerts(path: str) -> None:
         logger.warning("audit failure alert truncate failed (%s): %s", path, exc)
 
 
-def _write_audit_failure_alert(db_path: str, *, kind: str | None, error: BaseException | None) -> None:
+def _write_audit_failure_alert(db_path: str, *, kind: str | None, error: BaseException | None,
+                               affected_writes: int = 1,
+                               events: int | None = None) -> None:
     """Append one fsync'd JSON line per failed audit write.
 
     Charter decision 2: an audit write failure must be visible AFTER the
@@ -3596,7 +3612,14 @@ def _write_audit_failure_alert(db_path: str, *, kind: str | None, error: BaseExc
         "kind": kind,
         "error": f"{type(error).__name__}: {error}" if error is not None else None,
         "db_path": db_path,
+        # Caller requests that failed with this transaction (one alert
+        # line per failed transaction, never one per caller -- see
+        # _log_event_batch_locked). Older lines lack the field; readers
+        # must treat a missing value as 1.
+        "affected_writes": affected_writes,
     }
+    if events is not None:
+        record["events"] = events
     try:
         with open(path, "a", encoding="utf-8") as fh:
             fh.write(json.dumps(record, ensure_ascii=False) + "\n")
@@ -3631,7 +3654,9 @@ def read_audit_failure_alerts(db_path: str, *, limit: int = 100) -> list[dict[st
 
 
 def record_audit_failure(db_path: str | None = None, *, kind: str | None = None,
-                         error: BaseException | None = None) -> None:
+                         error: BaseException | None = None,
+                         affected_writes: int = 1,
+                         events: int | None = None) -> None:
     """Increment the global audit-failure counter (CRIT-1C / D17 LOW tier signal).
 
     With ``db_path`` given, also append one fsync'd JSON line to the durable
@@ -3639,13 +3664,23 @@ def record_audit_failure(db_path: str | None = None, *, kind: str | None = None,
     (in-memory-only was the gap: the counter died with the process and the
     #27-3 event loss left no trace at all). Callers without a database
     context (policy kernel) keep the old in-memory-only behaviour.
+
+    ``affected_writes`` is the number of caller write requests that failed
+    together (a group-commit batch fails every caller in it): the counter
+    advances by that many -- matching the per-caller write-health
+    ``failed`` count and the pre-group-commit one-failure-per-log_event
+    accounting -- while the durable alert stays a single line carrying
+    the count, so a failure storm cannot multiply fsync'd alert writes.
     """
     global _audit_failure_total, _audit_failure_ever
+    affected = max(1, int(affected_writes))
     with _audit_failure_lock:
-        _audit_failure_total += 1
+        _audit_failure_total += affected
         _audit_failure_ever = True
     if db_path:
-        _write_audit_failure_alert(db_path, kind=kind, error=error)
+        _write_audit_failure_alert(
+            db_path, kind=kind, error=error,
+            affected_writes=affected, events=events)
 
 
 def get_audit_failure_count() -> int:
