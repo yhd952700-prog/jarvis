@@ -419,6 +419,93 @@ def test_frontend_oauth_contract_static():
     index = (root / "index.html").read_text(encoding="utf-8")
     for needle in ("oidcDiscover", "refreshOAuth", "base_url", "protocol"):
         assert needle in adapter
-    for needle in ("liveOidcFill", "liveRefreshOAuth", "access_denied",
+    # access_denied 文案改由后端 oauth_denied 诚实码呈现（页内完成轮）。
+    for needle in ("liveOidcFill", "liveRefreshOAuth", "liveOAuthReturn",
                    "csBase", "csIssuer", "pending.state"):
         assert needle in index
+
+
+def test_error_callback_consumes_pending_state_not_reusable(client, fake_provider):
+    """页内完成：拒绝回调通知后端消费 pending，state 不能再拿去兑换。"""
+    http, _svc = client
+    base, _state = fake_provider
+    started = _start(http, base)
+    code, state = _authorize_redirect(started["authorization_url"])
+    r = http.post("/api/v2/model-hub/oauth/callback", json={
+        "state": state, "error": "access_denied",
+        "error_description": "user refused"})
+    assert r.status_code == 400
+    assert r.json()["detail"]["error"]["code"] == "oauth_denied"
+    # 同一 state+code 事后兑换：pending 已消费，拒绝且不建 provider。
+    replay = http.post("/api/v2/model-hub/oauth/callback",
+                       json={"code": code, "state": state})
+    assert replay.status_code == 400
+    assert replay.json()["detail"]["error"]["code"] == "invalid_state"
+    assert http.get("/api/v2/model-hub/providers").json()["providers"] == []
+
+    # 上游未知错误码诚实呈现为 oauth_error，不回显任意注入文本。
+    started = _start(http, base)
+    r = http.post("/api/v2/model-hub/oauth/callback", json={
+        "state": started["state"], "error": "server_error"})
+    assert r.json()["detail"]["error"]["code"] == "oauth_error"
+
+
+def test_callback_missing_state_or_code_honest_and_consumed(client, fake_provider):
+    http, _svc = client
+    base, _state = fake_provider
+    # 缺 state：无效状态，不建 provider。
+    r = http.post("/api/v2/model-hub/oauth/callback",
+                  json={"code": "whatever", "state": ""})
+    assert r.status_code == 400
+    assert r.json()["detail"]["error"]["code"] == "invalid_state"
+    # 有 state 缺 code：missing_code 且 pending 一次性消费。
+    started = _start(http, base)
+    r = http.post("/api/v2/model-hub/oauth/callback",
+                  json={"state": started["state"]})
+    assert r.status_code == 400
+    assert r.json()["detail"]["error"]["code"] == "missing_code"
+    replay = http.post("/api/v2/model-hub/oauth/callback",
+                       json={"code": "x", "state": started["state"]})
+    assert replay.json()["detail"]["error"]["code"] == "invalid_state"
+    assert http.get("/api/v2/model-hub/providers").json()["providers"] == []
+
+
+def test_callback_only_code_state_completes_without_frontend_pending(
+        client, fake_provider):
+    """前端 sessionStorage pending 丢失时，仅 code+state 凭后端 pending
+    绑定配置完成兑换+发现（页内完成不依赖前端发起记录）。"""
+    http, _svc = client
+    base, state = fake_provider
+    started = _start(http, base)
+    code, st = _authorize_redirect(started["authorization_url"])
+    r = http.post("/api/v2/model-hub/oauth/callback",
+                  json={"code": code, "state": st})
+    assert r.status_code == 200, r.text
+    pid = r.json()["provider"]["provider_id"]
+    d = http.post(f"/api/v2/model-hub/providers/{pid}/discover-models")
+    assert d.json()["error"] is None, d.text
+    assert len(d.json()["persisted"]) == 2
+    assert http.get(
+        f"/api/v2/model-hub/providers/{pid}").json()["status"] == "connected"
+
+
+def test_frontend_oauth_callback_in_page_contract_static():
+    """回跳页内完成契约：同页跳转、scrub、常驻提示、落模型页、自动发现。"""
+    root = Path(__file__).resolve().parent.parent / "ui2-workbench"
+    adapter = (root / "adapter.js").read_text(encoding="utf-8")
+    index = (root / "index.html").read_text(encoding="utf-8")
+    # 同页跳转官方授权，不再新窗口打开授权页。
+    assert "location.assign(r.authorizationUrl)" in index
+    assert 'window.open(r.authorizationUrl' not in index
+    # 捕获即 scrub 地址栏（connect 前）、重入守卫、常驻 notice、落模型页。
+    for needle in ("liveOAuthCapture", "history.replaceState",
+                   "liveOAuthProcessing", "liveOAuthNotice",
+                   "data-oauth-notice", 'phShow("models")', 'show("models")',
+                   "discoverModels(p.providerId)", "errorDescription",
+                   "缺少 state", "state 与发起记录不一致"):
+        assert needle in index, needle
+    # adapter 单接缝：error 透传后端消费 pending；回跳形状自动进 live；
+    # index 内零后端路径。
+    assert "error_description" in adapter
+    assert "oauthReturn" in adapter
+    assert "/v1/" not in index
