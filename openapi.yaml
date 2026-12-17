@@ -2483,6 +2483,12 @@ components:
           maxLength: 128
           title: Bot Id
           type: string
+        space_id:
+          default: ''
+          description: 决定所属 Space；全局决定带 space_id 只在该 Space 共享，空=global_legacy 不跨 Space 生效
+          maxLength: 128
+          title: Space Id
+          type: string
         trigger:
           maxLength: 2000
           minLength: 1
@@ -3942,6 +3948,22 @@ components:
       - bot_id
       title: MemberAddRequest
       type: object
+    MemberCreate:
+      properties:
+        principal_id:
+          maxLength: 128
+          minLength: 1
+          title: Principal Id
+          type: string
+        role:
+          default: member
+          maxLength: 32
+          title: Role
+          type: string
+      required:
+      - principal_id
+      title: MemberCreate
+      type: object
     MemberEmailCheck:
       properties:
         allowed_domains:
@@ -3958,6 +3980,17 @@ components:
       required:
       - email
       title: MemberEmailCheck
+      type: object
+    MemberPatch:
+      properties:
+        role:
+          maxLength: 32
+          minLength: 1
+          title: Role
+          type: string
+      required:
+      - role
+      title: MemberPatch
       type: object
     MemoryAdoptRequest:
       description: '根的"取用"：把子树账号的记忆复制到根自己的记忆库。
@@ -4169,6 +4202,12 @@ components:
           default: user
           maxLength: 64
           title: Source
+          type: string
+        space_id:
+          default: ''
+          description: 条目所属 Space；空=账号级(global_legacy)，不进任何 Space
+          maxLength: 128
+          title: Space Id
           type: string
         tags:
           items:
@@ -11446,6 +11485,15 @@ paths:
           minimum: 0
           title: Offset
           type: integer
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          title: Space Id
       - in: header
         name: x-jarvis-token
         required: false
@@ -11493,6 +11541,15 @@ paths:
       deprecated: true
       operationId: knowledge_ingest_knowledge_documents_post
       parameters:
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          title: Space Id
       - in: header
         name: x-jarvis-token
         required: false
@@ -11559,6 +11616,15 @@ paths:
         \ success and on every\nfailure path."
       operationId: knowledge_upload_document_knowledge_documents_upload_post
       parameters:
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          title: Space Id
       - in: header
         name: x-jarvis-token
         required: false
@@ -11644,6 +11710,15 @@ paths:
         can resubmit with ``allow_low_quality=true`` after inspecting it.'
       operationId: knowledge_submit_upload_job_knowledge_documents_upload_jobs_post
       parameters:
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          title: Space Id
       - in: header
         name: x-jarvis-token
         required: false
@@ -11714,6 +11789,15 @@ paths:
         schema:
           title: Document Id
           type: string
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          title: Space Id
       - in: header
         name: x-jarvis-token
         required: false
@@ -11769,6 +11853,15 @@ paths:
         schema:
           title: Document Id
           type: string
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          title: Space Id
       - in: header
         name: x-jarvis-token
         required: false
@@ -11818,6 +11911,15 @@ paths:
       description: Queue a raw-text ingest job; cancellation lands at chunk boundaries.
       operationId: knowledge_submit_ingest_job_knowledge_ingest_jobs_post
       parameters:
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          title: Space Id
       - in: header
         name: x-jarvis-token
         required: false
@@ -11878,6 +11980,15 @@ paths:
         schema:
           title: Job Id
           type: string
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          title: Space Id
       - in: header
         name: x-jarvis-token
         required: false
@@ -11933,6 +12044,15 @@ paths:
         schema:
           title: Job Id
           type: string
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          title: Space Id
       - in: header
         name: x-jarvis-token
         required: false
@@ -11989,6 +12109,15 @@ paths:
           default: true
           title: Dry Run
           type: boolean
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          title: Space Id
       - in: header
         name: x-jarvis-token
         required: false
@@ -12039,6 +12168,15 @@ paths:
       description: 按当前 embedding 模型重建可见文档向量（换模型/维度漂移后的恢复入口）。
       operationId: knowledge_reindex_knowledge_maintenance_reindex_post
       parameters:
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          title: Space Id
       - in: header
         name: x-jarvis-token
         required: false
@@ -12110,6 +12248,15 @@ paths:
           minimum: 0
           title: Offset
           type: integer
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          title: Space Id
       - in: header
         name: x-jarvis-token
         required: false
@@ -12170,6 +12317,15 @@ paths:
         removes. ``answer`` is therefore empty and the hits are real.'
       operationId: knowledge_query_knowledge_query_post
       parameters:
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          title: Space Id
       - in: header
         name: x-jarvis-token
         required: false
@@ -12224,6 +12380,15 @@ paths:
       deprecated: true
       operationId: knowledge_search_knowledge_search_post
       parameters:
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          title: Space Id
       - in: header
         name: x-jarvis-token
         required: false
@@ -25531,6 +25696,224 @@ paths:
       summary: Space Bots
       tags:
       - company-space
+  /v1/company-spaces/{space_id}/members:
+    get:
+      operationId: list_members_v1_company_spaces__space_id__members_get
+      parameters:
+      - in: path
+        name: space_id
+        required: true
+        schema:
+          title: Space Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: List Members
+      tags:
+      - company-space
+    post:
+      operationId: add_member_v1_company_spaces__space_id__members_post
+      parameters:
+      - in: path
+        name: space_id
+        required: true
+        schema:
+          title: Space Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MemberCreate'
+        required: true
+      responses:
+        '201':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Add Member
+      tags:
+      - company-space
+  /v1/company-spaces/{space_id}/members/{principal_id}:
+    delete:
+      operationId: remove_member_v1_company_spaces__space_id__members__principal_id__delete
+      parameters:
+      - in: path
+        name: space_id
+        required: true
+        schema:
+          title: Space Id
+          type: string
+      - in: path
+        name: principal_id
+        required: true
+        schema:
+          title: Principal Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Remove Member
+      tags:
+      - company-space
+    patch:
+      operationId: patch_member_v1_company_spaces__space_id__members__principal_id__patch
+      parameters:
+      - in: path
+        name: space_id
+        required: true
+        schema:
+          title: Space Id
+          type: string
+      - in: path
+        name: principal_id
+        required: true
+        schema:
+          title: Principal Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MemberPatch'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Patch Member
+      tags:
+      - company-space
   /v1/company-spaces/{space_id}/records:
     get:
       operationId: space_records_v1_company_spaces__space_id__records_get
@@ -36234,6 +36617,15 @@ paths:
           minimum: 0
           title: Offset
           type: integer
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          title: Space Id
       - in: header
         name: x-jarvis-token
         required: false
@@ -36280,6 +36672,15 @@ paths:
     post:
       operationId: knowledge_ingest_v1_knowledge_documents_post
       parameters:
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          title: Space Id
       - in: header
         name: x-jarvis-token
         required: false
@@ -36345,6 +36746,15 @@ paths:
         \ success and on every\nfailure path."
       operationId: knowledge_upload_document_v1_knowledge_documents_upload_post
       parameters:
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          title: Space Id
       - in: header
         name: x-jarvis-token
         required: false
@@ -36429,6 +36839,15 @@ paths:
         can resubmit with ``allow_low_quality=true`` after inspecting it.'
       operationId: knowledge_submit_upload_job_v1_knowledge_documents_upload_jobs_post
       parameters:
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          title: Space Id
       - in: header
         name: x-jarvis-token
         required: false
@@ -36498,6 +36917,15 @@ paths:
         schema:
           title: Document Id
           type: string
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          title: Space Id
       - in: header
         name: x-jarvis-token
         required: false
@@ -36552,6 +36980,15 @@ paths:
         schema:
           title: Document Id
           type: string
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          title: Space Id
       - in: header
         name: x-jarvis-token
         required: false
@@ -36599,6 +37036,16 @@ paths:
   /v1/knowledge/enterprise/categories:
     get:
       operationId: get_categories_v1_knowledge_enterprise_categories_get
+      parameters:
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          title: Space Id
       responses:
         '200':
           content:
@@ -36608,11 +37055,27 @@ paths:
                 title: Response Get Categories V1 Knowledge Enterprise Categories Get
                 type: object
           description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
       summary: Get Categories
       tags:
       - knowledge-enterprise
     post:
       operationId: add_category_v1_knowledge_enterprise_categories_post
+      parameters:
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          title: Space Id
       requestBody:
         content:
           application/json:
@@ -36647,6 +37110,15 @@ paths:
         schema:
           title: Category Id
           type: string
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          title: Space Id
       responses:
         '200':
           content:
@@ -36674,6 +37146,15 @@ paths:
         schema:
           title: Category Id
           type: string
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          title: Space Id
       requestBody:
         content:
           application/json:
@@ -36754,6 +37235,15 @@ paths:
           minimum: 0
           title: Offset
           type: integer
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          title: Space Id
       responses:
         '200':
           content:
@@ -36775,6 +37265,16 @@ paths:
   /v1/knowledge/enterprise/documents/text:
     post:
       operationId: ingest_text_v1_knowledge_enterprise_documents_text_post
+      parameters:
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          title: Space Id
       requestBody:
         content:
           application/json:
@@ -36802,6 +37302,16 @@ paths:
   /v1/knowledge/enterprise/documents/upload:
     post:
       operationId: upload_document_v1_knowledge_enterprise_documents_upload_post
+      parameters:
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          title: Space Id
       requestBody:
         content:
           multipart/form-data:
@@ -36836,6 +37346,15 @@ paths:
         schema:
           title: Document Id
           type: string
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          title: Space Id
       responses:
         '200':
           content:
@@ -36870,6 +37389,15 @@ paths:
           default: true
           title: Include Text
           type: boolean
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          title: Space Id
       responses:
         '200':
           content:
@@ -36897,6 +37425,15 @@ paths:
         schema:
           title: Document Id
           type: string
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          title: Space Id
       requestBody:
         content:
           application/json:
@@ -36945,6 +37482,15 @@ paths:
           minimum: 1
           title: To Version
           type: integer
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          title: Space Id
       responses:
         '200':
           content:
@@ -36983,6 +37529,15 @@ paths:
             type: integer
           - type: 'null'
           title: Version
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          title: Space Id
       responses:
         '200':
           content:
@@ -37014,6 +37569,15 @@ paths:
         schema:
           title: Version
           type: integer
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          title: Space Id
       responses:
         '200':
           content:
@@ -37054,6 +37618,15 @@ paths:
           minimum: 1
           title: Limit
           type: integer
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          title: Space Id
       responses:
         '200':
           content:
@@ -37128,6 +37701,15 @@ paths:
           minimum: 0
           title: Offset
           type: integer
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          title: Space Id
       responses:
         '200':
           content:
@@ -37148,6 +37730,16 @@ paths:
       - knowledge-enterprise
     post:
       operationId: add_memory_v1_knowledge_enterprise_memory_post
+      parameters:
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          title: Space Id
       requestBody:
         content:
           application/json:
@@ -37175,6 +37767,16 @@ paths:
   /v1/knowledge/enterprise/memory/views:
     get:
       operationId: get_memory_views_v1_knowledge_enterprise_memory_views_get
+      parameters:
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          title: Space Id
       responses:
         '200':
           content:
@@ -37184,6 +37786,12 @@ paths:
                 title: Response Get Memory Views V1 Knowledge Enterprise Memory Views Get
                 type: object
           description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
       summary: Get Memory Views
       tags:
       - knowledge-enterprise
@@ -37197,6 +37805,15 @@ paths:
         schema:
           title: Memory Id
           type: string
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          title: Space Id
       responses:
         '200':
           content:
@@ -37224,6 +37841,15 @@ paths:
         schema:
           title: Memory Id
           type: string
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          title: Space Id
       responses:
         '200':
           content:
@@ -37251,6 +37877,15 @@ paths:
         schema:
           title: Memory Id
           type: string
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          title: Space Id
       requestBody:
         content:
           application/json:
@@ -37278,6 +37913,16 @@ paths:
   /v1/knowledge/enterprise/search:
     post:
       operationId: search_documents_v1_knowledge_enterprise_search_post
+      parameters:
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          title: Space Id
       requestBody:
         content:
           application/json:
@@ -37305,6 +37950,16 @@ paths:
   /v1/knowledge/enterprise/status:
     get:
       operationId: knowledge_status_v1_knowledge_enterprise_status_get
+      parameters:
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          title: Space Id
       responses:
         '200':
           content:
@@ -37314,6 +37969,12 @@ paths:
                 title: Response Knowledge Status V1 Knowledge Enterprise Status Get
                 type: object
           description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
       summary: Knowledge Status
       tags:
       - knowledge-enterprise
@@ -37571,6 +38232,15 @@ paths:
       description: Queue a raw-text ingest job; cancellation lands at chunk boundaries.
       operationId: knowledge_submit_ingest_job_v1_knowledge_ingest_jobs_post
       parameters:
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          title: Space Id
       - in: header
         name: x-jarvis-token
         required: false
@@ -37630,6 +38300,15 @@ paths:
         schema:
           title: Job Id
           type: string
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          title: Space Id
       - in: header
         name: x-jarvis-token
         required: false
@@ -37684,6 +38363,15 @@ paths:
         schema:
           title: Job Id
           type: string
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          title: Space Id
       - in: header
         name: x-jarvis-token
         required: false
@@ -37739,6 +38427,15 @@ paths:
           default: true
           title: Dry Run
           type: boolean
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          title: Space Id
       - in: header
         name: x-jarvis-token
         required: false
@@ -37788,6 +38485,15 @@ paths:
       description: 按当前 embedding 模型重建可见文档向量（换模型/维度漂移后的恢复入口）。
       operationId: knowledge_reindex_v1_knowledge_maintenance_reindex_post
       parameters:
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          title: Space Id
       - in: header
         name: x-jarvis-token
         required: false
@@ -37858,6 +38564,15 @@ paths:
           minimum: 0
           title: Offset
           type: integer
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          title: Space Id
       - in: header
         name: x-jarvis-token
         required: false
@@ -37918,6 +38633,15 @@ paths:
         removes. ``answer`` is therefore empty and the hits are real.'
       operationId: knowledge_query_v1_knowledge_query_post
       parameters:
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          title: Space Id
       - in: header
         name: x-jarvis-token
         required: false
@@ -37971,6 +38695,15 @@ paths:
     post:
       operationId: knowledge_search_v1_knowledge_search_post
       parameters:
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          title: Space Id
       - in: header
         name: x-jarvis-token
         required: false
@@ -39987,7 +40720,7 @@ paths:
           - type: 'null'
           description: 只看全局 + 该 Bot 的决定
           title: Bot Id
-      - description: realfix2-B：只看该 Space 员工的决定(bot_id 列真过滤,全局决定不进)
+      - description: 只看该 Space 的决定(space_id 列过滤,global_legacy不进)
         in: query
         name: space_id
         required: false
@@ -39996,7 +40729,7 @@ paths:
           - maxLength: 128
             type: string
           - type: 'null'
-          description: realfix2-B：只看该 Space 员工的决定(bot_id 列真过滤,全局决定不进)
+          description: 只看该 Space 的决定(space_id 列过滤,global_legacy不进)
           title: Space Id
       - in: header
         name: x-jarvis-token
@@ -40287,11 +41020,9 @@ paths:
         一次请求不可能吐出本人（或子树）的全部记忆。
 
 
-        realfix2-B ``space_id``：条目无 bot 列，员工归属在 tags 的
+        ``space_id``：按权威 space_id 列过滤（P0）；global_legacy 与
 
-        ``bot:<bot_id>``（workbench 写入定式）；只留 tag 命中该 Space
-
-        员工的条目，无 tag 的账号级记忆不进任何 Space。'
+        跨 Space 条目不进。存量条目由回填按 bot 标签推导填列。'
       operationId: list_entries_v1_memory_entries_get
       parameters:
       - description: self 或 subtree

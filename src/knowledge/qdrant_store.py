@@ -63,6 +63,7 @@ from .vector_store import (
     _chunk_index_of,
     _document_id_of,
     _metadata_owner,
+    _metadata_space,
     _owner_visible,
     cosine_similarity,
     query_tokens,
@@ -372,14 +373,20 @@ class QdrantVectorStore(VectorStore):
         *,
         owners: Optional[Iterable[str]] = None,
         include_unowned: bool = True,
+        space_id: Optional[str] = None,
     ) -> List[Tuple[str, float, Dict[str, Any]]]:
         with self._lock:
-            points = self._query_points(query_embedding, max(top_k, 1), threshold)
+            fetch_k = max(top_k, 1)
+            if owners is not None or space_id is not None:
+                # 归属/Space 是后过滤：只取 top_k 会被他人/他 Space 的
+                # 高分条目挤占名额，过取后再过滤（fail-closed 不变）。
+                fetch_k = max(fetch_k, 40)
+            points = self._query_points(query_embedding, fetch_k, threshold)
         results = []
         for point in points:
             payload = point.get("payload") or {}
             metadata = _metadata_from_payload(payload)
-            if not _owner_visible(metadata, owners, include_unowned):
+            if not _owner_visible(metadata, owners, include_unowned, space_id):
                 continue
             chunk_id = str(payload.get("_chunk_id") or "")
             if not chunk_id:
@@ -400,6 +407,7 @@ class QdrantVectorStore(VectorStore):
         *,
         owners: Optional[Iterable[str]] = None,
         include_unowned: bool = True,
+        space_id: Optional[str] = None,
     ) -> Tuple[List[Tuple[str, float, Dict[str, Any]]], Dict[str, Any]]:
         """Vector (Qdrant cosine) + lexical (IDF token overlap) fused with RRF.
 
@@ -417,6 +425,7 @@ class QdrantVectorStore(VectorStore):
                 threshold=threshold,
                 owners=owners,
                 include_unowned=include_unowned,
+                space_id=space_id,
             )
             vector_ids = [doc_id for doc_id, _, _ in vector_results]
             all_points = self._scroll_all(self.collection, with_vector=False)
@@ -425,7 +434,7 @@ class QdrantVectorStore(VectorStore):
                 payload = point.get("payload") or {}
                 chunk_id = str(payload.get("_chunk_id") or "")
                 metadata = _metadata_from_payload(payload)
-                if chunk_id and _owner_visible(metadata, owners, include_unowned):
+                if chunk_id and _owner_visible(metadata, owners, include_unowned, space_id):
                     visible[chunk_id] = metadata
             empty_corpus = not visible
             lexical = self._lexical_ranked(query_text, visible)
@@ -631,13 +640,14 @@ class QdrantVectorStore(VectorStore):
         *,
         owners: Optional[Iterable[str]] = None,
         include_unowned: bool = True,
+        space_id: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
         with self._lock:
             documents: Dict[str, Dict[str, Any]] = {}
             for point in self._scroll_all(self.collection, with_vector=False):
                 payload = point.get("payload") or {}
                 metadata = _metadata_from_payload(payload)
-                if not _owner_visible(metadata, owners, include_unowned):
+                if not _owner_visible(metadata, owners, include_unowned, space_id):
                     continue
                 chunk_id = str(payload.get("_chunk_id") or "")
                 document_id = _document_id_of(chunk_id, metadata)
@@ -669,6 +679,7 @@ class QdrantVectorStore(VectorStore):
         *,
         owners: Optional[Iterable[str]] = None,
         include_unowned: bool = True,
+        space_id: Optional[str] = None,
     ) -> Tuple[List[Dict[str, Any]], int]:
         limit = max(1, int(limit))
         offset = max(0, int(offset))
@@ -677,7 +688,7 @@ class QdrantVectorStore(VectorStore):
             for point in self._scroll_all(self.collection, with_vector=False):
                 payload = point.get("payload") or {}
                 metadata = _metadata_from_payload(payload)
-                if not _owner_visible(metadata, owners, include_unowned):
+                if not _owner_visible(metadata, owners, include_unowned, space_id):
                     continue
                 chunk_id = str(payload.get("_chunk_id") or "")
                 document_id = _document_id_of(chunk_id, metadata)
@@ -685,6 +696,7 @@ class QdrantVectorStore(VectorStore):
                 if entry is None:
                     entry = {
                         "document_id": document_id,
+                        "space_id": _metadata_space(metadata),
                         "chunks": 0,
                         "source": metadata.get("source") or metadata.get("filename"),
                         "title": metadata.get("title"),
@@ -724,6 +736,7 @@ class QdrantVectorStore(VectorStore):
                         "heading_path": list(metadata.get("heading_path") or []),
                         "context_header": str(metadata.get("context_header") or ""),
                         "owner_account_id": _metadata_owner(metadata),
+                        "space_id": _metadata_space(metadata),
                         "page": metadata.get("page"),
                         "pages": pages,
                         "page_label": page_label,

@@ -50,7 +50,12 @@ def _normalize_scope(value: Any, default: str = "personal") -> str:
     return scope
 
 
-def _can_read(viewer: Viewer, owner: str, scope: str) -> bool:
+def _can_read(
+    viewer: Viewer, owner: str, scope: str, space_id: Optional[str] = None
+) -> bool:
+    # Space 维度先行 fail-closed：enterprise scope 也不跨 Space。
+    if not viewer.covers_space(space_id):
+        return False
     if owner == viewer.principal:
         return True
     if scope == "personal":
@@ -84,6 +89,7 @@ def _memory_view(
     return {
         "id": row["id"],
         "owner_account_id": row["owner"],
+        "space_id": row.get("space_id") or "",
         "project_id": row.get("project_id") or "",
         "employee_id": row.get("employee_id") or "",
         "scope": row["scope"],
@@ -99,7 +105,7 @@ def _memory_view(
         "created_at": row.get("created_at"),
         "updated_at": row.get("updated_at"),
         "revision": _revision_count(connection, row["id"]),
-        "can_write": row["owner"] == viewer.principal,
+        "can_write": viewer.can_write(row["owner"], row.get("space_id")),
     }
 
 
@@ -143,12 +149,13 @@ def create_memory(
         memory_id = new_id("mem")
         connection.execute(
             "INSERT INTO lt_memories"
-            " (id, owner, project_id, employee_id, scope, title, content, source,"
-            "  source_ref, tags, confidence, expires_at, created_at, updated_at)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            " (id, owner, space_id, project_id, employee_id, scope, title, content,"
+            "  source, source_ref, tags, confidence, expires_at, created_at, updated_at)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 memory_id,
                 viewer.principal,
+                viewer.write_space_id,
                 clean_project,
                 clean_employee,
                 clean_scope,
@@ -185,7 +192,9 @@ def create_memory(
 def get_memory(viewer: Viewer, memory_id: str) -> Dict[str, Any]:
     with open_memory() as connection:
         row = _memory_row(connection, memory_id)
-        if row.get("deleted_at") or not _can_read(viewer, row["owner"], row["scope"]):
+        if row.get("deleted_at") or not _can_read(
+            viewer, row["owner"], row["scope"], row.get("space_id")
+        ):
             raise not_found()
         view = _memory_view(connection, row, viewer)
         view["revisions"] = [
@@ -226,6 +235,9 @@ def list_memories(
         f" AND m.owner IN ({', '.join(owner_slots)}))"
         " OR m.scope = 'enterprise')"
     )
+    if viewer.space_id is not None:
+        clauses.append("m.space_id = :space_id")
+        params["space_id"] = str(viewer.space_id).strip()
     if project_id:
         clauses.append("m.project_id = :project")
         params["project"] = project_id
@@ -285,7 +297,9 @@ def update_memory(
 ) -> Dict[str, Any]:
     with open_memory() as connection:
         row = _memory_row(connection, memory_id)
-        if row.get("deleted_at") or row["owner"] != viewer.principal:
+        if row.get("deleted_at") or not viewer.can_write(
+            row["owner"], row.get("space_id")
+        ):
             raise not_found()
         updates: List[str] = []
         params: List[Any] = []
@@ -372,7 +386,9 @@ def update_memory(
 def delete_memory(viewer: Viewer, memory_id: str) -> Dict[str, Any]:
     with open_memory() as connection:
         row = _memory_row(connection, memory_id)
-        if row.get("deleted_at") or row["owner"] != viewer.principal:
+        if row.get("deleted_at") or not viewer.can_write(
+            row["owner"], row.get("space_id")
+        ):
             raise not_found()
         stamp = _now()
         connection.execute(
@@ -442,6 +458,9 @@ def _memory_visibility_clause(viewer: Viewer) -> tuple[str, Dict[str, Any]]:
         f" AND m.owner IN ({', '.join(owner_slots)}))"
         " OR m.scope = 'enterprise')"
     )
+    if viewer.space_id is not None:
+        where += " AND m.space_id = :space_id"
+        params["space_id"] = str(viewer.space_id).strip()
     return where, params
 
 

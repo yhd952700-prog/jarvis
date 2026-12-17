@@ -132,29 +132,50 @@ def _owner_token(owner: str) -> str:
     return f"{readable}-{digest}" if readable else f"acct-{digest}"
 
 
-def scoped_document_id(owner: Optional[str], raw: Optional[str]) -> str:
-    """把文档 id 收进账号命名空间，避免两个账号同名文件互相覆盖。
+def scoped_document_id(
+    owner: Optional[str],
+    raw: Optional[str],
+    space_id: Optional[str] = None,
+) -> str:
+    """把文档 id 收进账号（+Space）命名空间，避免同名文件互相覆盖。
 
     幂等：已带自己前缀的 id 原样返回，重复调用不会层层叠加前缀。
+    带 ``space_id`` 时前缀再收一层 Space 摘要：同一账号在两个 Space
+    上传同名文档是两份独立文档，互不覆盖、互不可见；无 Space 时
+    id 与历史口径逐字一致（老数据不迁移 id）。
     """
     base = _safe_document_id(raw)
     owner = str(owner or "").strip()
-    if not owner:
+    space = str(space_id or "").strip()
+    if not owner and not space:
         return base
-    prefix = f"{_owner_token(owner)}--"
+    prefix = f"{_owner_token(owner)}--" if owner else ""
+    if space:
+        prefix = f"{prefix}sp-{_stable_digest(space)}--"
     if base.startswith(prefix):
         return base
     return _fit_id(prefix + base)
 
 
-def scoped_content_hash(text: str, owner: Optional[str]) -> str:
-    """账号内去重哈希：不同账号的同文不会互相命中（也不泄露对方的 doc id）。"""
+def scoped_content_hash(
+    text: str,
+    owner: Optional[str],
+    space_id: Optional[str] = None,
+) -> str:
+    """账号（+Space）内去重哈希：不同账号/Space 的同文不会互相命中
+    （也不泄露对方的 doc id）。无 Space 时与历史口径一致。"""
     owner = str(owner or "").strip()
-    if not owner:
+    space = str(space_id or "").strip()
+    if not owner and not space:
         return content_hash(text)
     normalized = unicodedata.normalize("NFKC", text or "")
     normalized = re.sub(r"\s+", " ", normalized).strip()
-    return hashlib.sha256(f"{owner}\x00{normalized}".encode("utf-8")).hexdigest()
+    if not space:
+        # 历史口径逐字保留：老库去重哈希不失效。
+        return hashlib.sha256(f"{owner}\x00{normalized}".encode("utf-8")).hexdigest()
+    return hashlib.sha256(
+        f"{owner}\x00{space}\x00{normalized}".encode("utf-8")
+    ).hexdigest()
 
 
 @dataclass(frozen=True)
@@ -166,7 +187,12 @@ class KnowledgeScope:
     - ``include_unowned``：是否包含无归属的历史数据（单机老部署）；
     - ``owns_legacy``：能否管理无归属历史数据（仅主账号/老部署）；
     - ``unowned_writes``：新写入是否沿用无归属 id（仅单机老部署；
-      账号树里的主账号仍写自己的前缀）。
+      账号树里的主账号仍写自己的前缀）；
+    - ``space_id``：Space 上下文。``None`` = 未带 Space 的旧账号口径
+      （兼容既有调用）；给定（含 ``""`` = 只看 global_legacy）时
+      fail-closed 精确相等——跨 Space 与 global_legacy 条目一律不可见，
+      与账号维度取交集。Space 上下文只能由服务端校验后构造
+      （网关 ``require_space_context``），客户端自报不构成上下文。
     """
 
     principal: str
@@ -174,6 +200,7 @@ class KnowledgeScope:
     include_unowned: bool = True
     owns_legacy: bool = True
     unowned_writes: bool = False
+    space_id: Optional[str] = None
 
     @classmethod
     def all(cls) -> "KnowledgeScope":
@@ -181,33 +208,60 @@ class KnowledgeScope:
             principal="", owners=None, include_unowned=True, unowned_writes=True
         )
 
-    def covers(self, owner: Optional[str]) -> bool:
+    def covers_space(self, space_id: Optional[str]) -> bool:
+        if self.space_id is None:
+            return True
+        return str(space_id or "").strip() == str(self.space_id).strip()
+
+    def covers(
+        self, owner: Optional[str], space_id: Optional[str] = None
+    ) -> bool:
+        if not self.covers_space(space_id):
+            return False
         owner = str(owner or "").strip()
         if not owner:
             return self.include_unowned
         return self.owners is None or owner in self.owners
 
-    def may_write(self, owner: Optional[str]) -> bool:
-        """写操作只作用于自己的文档；无归属老数据只允许主账号/老部署管理。"""
+    def may_write(
+        self, owner: Optional[str], space_id: Optional[str] = None
+    ) -> bool:
+        """写操作只作用于自己的文档；无归属老数据只允许主账号/老部署管理。
+        带 Space 上下文时跨 Space 文档一律不可写（fail-closed）。"""
+        if not self.covers_space(space_id):
+            return False
         owner = str(owner or "").strip()
         if not owner:
             return self.owns_legacy
         return owner == self.principal
 
-    def may_delete(self, owner: Optional[str]) -> bool:
+    def may_delete(
+        self, owner: Optional[str], space_id: Optional[str] = None
+    ) -> bool:
         """删除归属：只删自己的；无归属历史只允许主账号/老部署。
 
         知识库是**账号自有资产**（``docs/account-hierarchy.md`` 的日常能力表），
         主账号也没有聚合读/删成员知识库的权限；删除与 ``may_write`` 同口径，
-        这样"删除只影响自己的"对主账号与成员一致成立。
+        这样"删除只影响自己的"对主账号与成员一致成立。带 Space 上下文时
+        跨 Space 文档不可删（与不存在同形）。
         """
+        if not self.covers_space(space_id):
+            return False
         owner = str(owner or "").strip()
         if not owner:
             return self.owns_legacy
         return owner == self.principal
 
     def store_kwargs(self) -> Dict[str, Any]:
-        return {"owners": self.owners, "include_unowned": self.include_unowned}
+        kwargs: Dict[str, Any] = {
+            "owners": self.owners,
+            "include_unowned": self.include_unowned,
+        }
+        # 未带 Space 上下文时不传该键：旧口径逐字兼容不支持 space_id
+        # 的第三方 store；带了（含 ""）必须传，过滤 fail-closed。
+        if self.space_id is not None:
+            kwargs["space_id"] = self.space_id
+        return kwargs
 
     @property
     def write_owner(self) -> str:
@@ -324,6 +378,17 @@ def _embed_pages(
         if on_progress is not None:
             on_progress(processed_chunks, len(chunks))
     return vectors
+
+
+def _raw_documents(store, *, owners, include_unowned, space_id):
+    """raw_documents 的 Space 兼容调用：无 Space 上下文时不传新键
+    （旧 store 逐字兼容）；带 Space 上下文而 store 不支持过滤时
+    直接抛错，绝不静默放宽成跨 Space 可见（fail-closed）。"""
+    if space_id is None:
+        return store.raw_documents(owners=owners, include_unowned=include_unowned)
+    return store.raw_documents(
+        owners=owners, include_unowned=include_unowned, space_id=space_id
+    )
 
 
 class KnowledgeDocumentService:
@@ -539,6 +604,7 @@ class KnowledgeDocumentService:
         on_page_progress: Optional[Callable[[int, int], None]] = None,
         cancel_event: Optional[threading.Event] = None,
         owner_account_id: Optional[str] = None,
+        space_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Ingest already-extracted text (and, for PDFs, per-page text).
 
@@ -549,12 +615,15 @@ class KnowledgeDocumentService:
         with its 1-based page number in metadata.
 
         ``owner_account_id`` 是调用者账号：文档 id / 去重哈希 / chunk 元数据
-        全部收进该账号的命名空间，写入只落在自己范围。
+        全部收进该账号的命名空间，写入只落在自己范围。``space_id`` 是经
+        服务端校验的 Space 上下文：写入条目带该 Space，id/去重再收一层
+        Space 命名空间；省略 = global_legacy（``space_id=""``），不猜归属。
         """
         embedder = self._embedding()
         store = self._store()
         owner = str(owner_account_id or "").strip()
-        document_id = scoped_document_id(owner, doc_id)
+        space = str(space_id or "").strip()
+        document_id = scoped_document_id(owner, doc_id, space or None)
         if pages:
             chunks = chunk_paged_document(list(pages))
         else:
@@ -600,6 +669,7 @@ class KnowledgeDocumentService:
                 {
                     **static_metadata,
                     "owner_account_id": owner,
+                    "space_id": space,
                     "document_id": document_id,
                     "chunk_index": index,
                     "text": chunk.text,
@@ -625,7 +695,7 @@ class KnowledgeDocumentService:
         outcome = store.upsert_document(
             f"{document_id}#",
             items,
-            scoped_content_hash(text, owner),
+            scoped_content_hash(text, owner, space or None),
             document_id,
         )
         if outcome.get("deduplicated"):
@@ -680,8 +750,11 @@ class KnowledgeDocumentService:
         store = self._store()
         owners = scope.owners if scope is not None else None
         include_unowned = scope.include_unowned if scope is not None else True
-        documents = store.raw_documents(
-            owners=owners, include_unowned=include_unowned
+        documents = _raw_documents(
+            store,
+            owners=owners,
+            include_unowned=include_unowned,
+            space_id=scope.space_id if scope is not None else None,
         )
         total = len(documents)
         rebuilt_docs = 0
@@ -762,8 +835,11 @@ class KnowledgeDocumentService:
         store = self._store()
         owners = scope.owners if scope is not None else None
         include_unowned = scope.include_unowned if scope is not None else True
-        documents = store.raw_documents(
-            owners=owners, include_unowned=include_unowned
+        documents = _raw_documents(
+            store,
+            owners=owners,
+            include_unowned=include_unowned,
+            space_id=scope.space_id if scope is not None else None,
         )
         before = len(documents)
         # 无归属的历史文档（账号体系上线前的单机数据）：迁移不改它们的归属，
@@ -890,7 +966,12 @@ class KnowledgeDocumentService:
         after = before
         if not dry_run:
             after = len(
-                store.raw_documents(owners=owners, include_unowned=include_unowned)
+                _raw_documents(
+                    store,
+                    owners=owners,
+                    include_unowned=include_unowned,
+                    space_id=scope.space_id if scope is not None else None,
+                )
             )
         # 逐篇去向账：每篇源文档都必须落进且只落进一个桶。
         # 知识库迁移只改 id、不删内容；``lost`` 必须为 0，count 守恒只作为
@@ -1175,6 +1256,14 @@ class KnowledgeDocumentService:
             return None
         return str(chunks[0].get("owner_account_id") or "").strip()
 
+    def document_space(self, document_id: str) -> Optional[str]:
+        """文档所属 Space；``None`` 表示文档不存在，``""`` 表示
+        global_legacy（归属不明，未回填前不进任何 Space）。"""
+        chunks = self._store().get_document_chunks(document_id)
+        if not chunks:
+            return None
+        return str(chunks[0].get("space_id") or "").strip()
+
     def document_chunks(
         self, document_id: str, scope: Optional[KnowledgeScope] = None
     ) -> Dict[str, Any]:
@@ -1183,7 +1272,9 @@ class KnowledgeDocumentService:
             chunks = [
                 chunk
                 for chunk in chunks
-                if scope.covers(chunk.get("owner_account_id"))
+                if scope.covers(
+                    chunk.get("owner_account_id"), chunk.get("space_id")
+                )
             ]
         chunks = [
             {
@@ -1208,8 +1299,11 @@ class KnowledgeDocumentService:
         self, document_id: str, scope: Optional[KnowledgeScope] = None
     ) -> Dict[str, Any]:
         owner = self.document_owner(document_id)
+        space = self.document_space(document_id)
         if scope is not None and (
-            owner is None or not scope.covers(owner) or not scope.may_delete(owner)
+            owner is None
+            or not scope.covers(owner, space)
+            or not scope.may_delete(owner, space)
         ):
             # 不存在 / 不可见 / 无权删，对外一律同一种"没删到"（路由映射为中性 404）。
             return {

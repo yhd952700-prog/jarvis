@@ -1793,7 +1793,10 @@ def chat(
             assistant.route_grade = route_grade
             # 先检索再生成：空库/不可用/检索失败都静默降级，元信息如实说明。
             knowledge = build_knowledge_context(
-                req.message, enabled=req.use_knowledge, principal=principal
+                req.message,
+                enabled=req.use_knowledge,
+                principal=principal,
+                space_id=_clean_space_id(space_id),
             )
             fewshot = _distill_fewshot_block(req, principal, route_grade, _route_active)
         except Exception as exc:
@@ -2105,7 +2108,10 @@ def chat_stream(
             # 本轮 turn/correlation 已由 preflight 开好，生成器不能再开一轮。
             turn_prepared = True
         knowledge = build_knowledge_context(
-            req.message, enabled=req.use_knowledge, principal=principal
+            req.message,
+            enabled=req.use_knowledge,
+            principal=principal,
+            space_id=_clean_space_id(space_id),
         )
         fewshot = _distill_fewshot_block(req, principal, route_grade, _route_active)
         # Wave 3 P1(b)：认领即时保存的 user turn——前端发送时已先调

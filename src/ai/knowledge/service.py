@@ -85,17 +85,39 @@ def conflict(message: str) -> KnowledgeError:
 
 @dataclass(frozen=True)
 class Viewer:
-    """一次请求的账号视角。由网关注入，业务层不信任请求体里的归属字段。"""
+    """一次请求的账号视角。由网关注入，业务层不信任请求体里的归属字段。
+
+    ``space_id``：经服务端校验的 Space 上下文（网关
+    ``require_space_context``）。``None`` = 未带 Space 的旧账号口径；
+    给定（含 ``""`` = 只看 global_legacy）时与账号/可见性取交集、
+    精确相等 fail-closed——跨 Space 与 legacy 条目一律不可见，
+    ``enterprise`` 可见性也不跨 Space。
+    """
 
     principal: str
     subtree: Tuple[str, ...]
     is_root: bool = False
+    space_id: Optional[str] = None
 
     @property
     def owners(self) -> Tuple[str, ...]:
         return self.subtree or (self.principal,)
 
-    def can_see(self, owner: str, visibility: str) -> bool:
+    @property
+    def write_space_id(self) -> str:
+        """新写入的 Space 归属：带上下文写该 Space，否则 global_legacy。"""
+        return str(self.space_id or "").strip()
+
+    def covers_space(self, space_id: Optional[str]) -> bool:
+        if self.space_id is None:
+            return True
+        return str(space_id or "").strip() == str(self.space_id).strip()
+
+    def can_see(
+        self, owner: str, visibility: str, space_id: Optional[str] = None
+    ) -> bool:
+        if not self.covers_space(space_id):
+            return False
         if owner == self.principal:
             return True
         if visibility == "private":
@@ -104,8 +126,10 @@ class Viewer:
             return owner in self.owners
         return visibility == "enterprise"
 
-    def can_write(self, owner: str) -> bool:
-        return owner == self.principal
+    def can_write(
+        self, owner: str, space_id: Optional[str] = None
+    ) -> bool:
+        return self.covers_space(space_id) and owner == self.principal
 
 
 # ---------------------------------------------------------------------------
@@ -149,6 +173,32 @@ def _normalize_doc_key(value: Any, fallback: str) -> str:
     if len(raw) > _MAX_KEY:
         raw = raw[:_MAX_KEY]
     return raw
+
+
+_SPACE_DOC_KEY_PREFIX = "sp:"
+
+
+def _stored_doc_key(viewer: Viewer, key: str) -> str:
+    """doc_key 存储形态：带 Space 时收进 Space 命名空间。
+
+    ``kb_documents`` 历史唯一约束是 ``UNIQUE(owner, doc_key)``；同一
+    账号在两个 Space 用同一 doc_key 必须是两份独立文档，不能互相
+    覆盖/串读。存储键加 Space 摘要前缀（展示时剥掉），无 Space 时
+    与历史口径逐字一致，老行不迁移。
+    """
+    space = viewer.write_space_id
+    if not space:
+        return key
+    digest = hashlib.sha256(space.encode("utf-8")).hexdigest()[:16]
+    return f"{_SPACE_DOC_KEY_PREFIX}{digest}:{key}"
+
+
+def _display_doc_key(stored: str) -> str:
+    if stored.startswith(_SPACE_DOC_KEY_PREFIX):
+        _, _, rest = stored.partition(":")
+        _, _, key = rest.partition(":")
+        return key or stored
+    return stored
 
 
 def _normalize_visibility(value: Any, default: str) -> str:
@@ -251,6 +301,12 @@ def _breadcrumb(categories: Dict[str, Dict[str, Any]], category_id: Optional[str
 
 
 def _can_manage_category(viewer: Viewer, category: Dict[str, Any]) -> bool:
+    # 带 Space 上下文时只能管理本 Space 分类；系统分类（global_legacy
+    # 分类体系）仍只归根账号，Space 上下文不放宽。
+    if not category.get("system") and not viewer.covers_space(
+        category.get("space_id")
+    ):
+        return False
     if category.get("created_by") == viewer.principal:
         return True
     return bool(category.get("system")) and viewer.is_root
@@ -309,8 +365,8 @@ def create_category(
         connection.execute(
             "INSERT INTO kb_categories"
             " (id, name, parent_id, path, description, visibility, created_by,"
-            "  system, sort_order, created_at, updated_at)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?)",
+            "  space_id, system, sort_order, created_at, updated_at)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?)",
             (
                 category_id,
                 clean_name,
@@ -319,6 +375,7 @@ def create_category(
                 str(description or "").strip(),
                 vis,
                 viewer.principal,
+                viewer.write_space_id,
                 now,
                 now,
             ),
@@ -476,6 +533,7 @@ def _category_view(
         "visibility": row["visibility"],
         "description": row.get("description") or "",
         "created_by": row.get("created_by") or "",
+        "space_id": row.get("space_id") or "",
         "system": bool(row.get("system")),
         "document_count": int(count),
         "children": children,
@@ -495,7 +553,11 @@ def _visibility_clause(viewer: Viewer, alias: str = "d") -> Tuple[str, List[Any]
         f" OR ({alias}.visibility = 'team' AND {alias}.owner IN ({placeholders}))"
         f" OR {alias}.visibility = 'enterprise')"
     )
-    return clause, [viewer.principal, *owners]
+    params: List[Any] = [viewer.principal, *owners]
+    if viewer.space_id is not None:
+        clause += f" AND {alias}.space_id = ?"
+        params.append(str(viewer.space_id).strip())
+    return clause, params
 
 
 def _visible_documents(
@@ -521,6 +583,9 @@ def _visible_documents(
         f" OR (d.visibility = 'team' AND d.owner IN ({', '.join(owner_slots)}))"
         " OR d.visibility = 'enterprise')"
     )
+    if viewer.space_id is not None:
+        clauses.append("d.space_id = :space_id")
+        params["space_id"] = str(viewer.space_id).strip()
 
     if category_id:
         if include_subcategories:
@@ -578,8 +643,9 @@ def _doc_summary(
     summary = {
         "id": document["id"],
         "title": document["title"],
-        "doc_key": document["doc_key"],
+        "doc_key": _display_doc_key(document["doc_key"]),
         "owner_account_id": document["owner"],
+        "space_id": document.get("space_id") or "",
         "project_id": document.get("project_id") or "",
         "category_id": category_id,
         "category_name": breadcrumb[-1] if breadcrumb else "",
@@ -694,8 +760,10 @@ def _mirror_to_vector_index(
                 "enterprise_document_id": document_id,
                 "title": title,
                 "source": "enterprise_kb",
+                "space_id": viewer.write_space_id,
             },
             owner_account_id=viewer.principal,
+            space_id=viewer.write_space_id or None,
         )
         return {
             "indexed": True,
@@ -869,7 +937,9 @@ def _ingest_extracted_impl(
     note: str,
 ) -> Dict[str, Any]:
     clean_title = _clean_title(title, Path(filename).stem if filename else "未命名文档")
-    key = _normalize_doc_key(doc_key, filename or clean_title)
+    key = _stored_doc_key(
+        viewer, _normalize_doc_key(doc_key, filename or clean_title)
+    )
     clean_project = _clean_identifier(project_id, "项目标识", _MAX_KEY)
     clean_source_ref = _clean_identifier(source_ref, "来源说明", _MAX_SOURCE_REF)
     expiry = _normalize_expiry(expires_at)
@@ -951,13 +1021,15 @@ def _ingest_extracted_impl(
             # 先插主表满足版本表外键；current_version 此时已经是本次版本号。
             connection.execute(
                 "INSERT INTO kb_documents"
-                " (id, owner, project_id, category_id, doc_key, title, current_version,"
-                "  source_type, source_ref, origin_filename, mime, visibility, tags,"
-                "  description, expires_at, expiry_notice_days, status, created_at, updated_at)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)",
+                " (id, owner, space_id, project_id, category_id, doc_key, title,"
+                "  current_version, source_type, source_ref, origin_filename, mime,"
+                "  visibility, tags, description, expires_at, expiry_notice_days,"
+                "  status, created_at, updated_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)",
                 (
                     document_id,
                     viewer.principal,
+                    viewer.write_space_id,
                     clean_project,
                     category["id"] if category else None,
                     key,
@@ -1240,7 +1312,7 @@ def search(
             sql = (
                 "SELECT c.id AS chunk_id, c.document_id AS document_id, c.text AS text,"
                 " c.heading_path AS heading_path, c.page AS page, c.version AS version,"
-                " d.title AS title, d.owner AS owner, d.category_id AS category_id,"
+                " d.title AS title, d.owner AS owner, d.space_id AS space_id, d.category_id AS category_id,"
                 " d.source_type AS source_type, d.source_ref AS source_ref,"
                 " d.origin_filename AS origin_filename, d.expires_at AS expires_at,"
                 " d.expiry_notice_days AS expiry_notice_days,"
@@ -1290,6 +1362,7 @@ def search(
                     "page": row["page"],
                     "version": int(row["version"]),
                     "owner_account_id": row["owner"],
+                    "space_id": row["space_id"] or "",
                     "category_id": row["category_id"],
                     "category_path": breadcrumb,
                     "source_type": row["source_type"] or "",
@@ -1344,7 +1417,7 @@ def _like_hits(
     rows = connection.execute(
         "SELECT c.id AS chunk_id, c.document_id AS document_id, c.text AS text,"
         " c.heading_path AS heading_path, c.page AS page, c.version AS version,"
-        " d.title AS title, d.owner AS owner, d.category_id AS category_id,"
+        " d.title AS title, d.owner AS owner, d.space_id AS space_id, d.category_id AS category_id,"
         " d.source_type AS source_type, d.source_ref AS source_ref,"
         " d.origin_filename AS origin_filename, d.expires_at AS expires_at,"
         " d.expiry_notice_days AS expiry_notice_days,"
@@ -1362,7 +1435,7 @@ def get_document(viewer: Viewer, document_id: str, *, include_text: bool = True)
     with open_knowledge() as connection:
         document = _document_row(connection, document_id)
         if document.get("status") != "active" or not viewer.can_see(
-            document["owner"], document["visibility"]
+            document["owner"], document["visibility"], document.get("space_id")
         ):
             raise not_found()
         categories = _category_map(_category_rows(connection))
@@ -1386,7 +1459,7 @@ def get_document(viewer: Viewer, document_id: str, *, include_text: bool = True)
             text = row["extracted_text"] if row is not None else ""
             summary["text"] = text[:20_000]
             summary["text_truncated"] = len(text) > 20_000
-        summary["can_write"] = viewer.can_write(document["owner"])
+        summary["can_write"] = viewer.can_write(document["owner"], document.get("space_id"))
         return summary
 
 
@@ -1396,7 +1469,7 @@ def get_version(
     with open_knowledge() as connection:
         document = _document_row(connection, document_id)
         if document.get("status") != "active" or not viewer.can_see(
-            document["owner"], document["visibility"]
+            document["owner"], document["visibility"], document.get("space_id")
         ):
             raise not_found()
         row = connection.execute(
@@ -1419,7 +1492,7 @@ def diff_versions(
     with open_knowledge() as connection:
         document = _document_row(connection, document_id)
         if document.get("status") != "active" or not viewer.can_see(
-            document["owner"], document["visibility"]
+            document["owner"], document["visibility"], document.get("space_id")
         ):
             raise not_found()
         texts: Dict[int, str] = {}
@@ -1471,7 +1544,7 @@ def update_document(
 ) -> Dict[str, Any]:
     with open_knowledge() as connection:
         document = _document_row(connection, document_id)
-        if not viewer.can_write(document["owner"]) or document.get("status") != "active":
+        if not viewer.can_write(document["owner"], document.get("space_id")) or document.get("status") != "active":
             raise not_found()
         updates: List[str] = []
         params: List[Any] = []
@@ -1537,7 +1610,7 @@ def delete_document(viewer: Viewer, document_id: str) -> Dict[str, Any]:
     """软删除：正文版本与原件保留在库里，索引与列表立即消失。"""
     with open_knowledge() as connection:
         document = _document_row(connection, document_id)
-        if not viewer.can_write(document["owner"]) or document.get("status") != "active":
+        if not viewer.can_write(document["owner"], document.get("space_id")) or document.get("status") != "active":
             raise not_found()
         now = _now()
         connection.execute(
@@ -1554,7 +1627,7 @@ def delete_document(viewer: Viewer, document_id: str) -> Dict[str, Any]:
         # knowledge_vectors 里留孤儿 chunk，语义检索还能搜到已删文档
         #（2026-11-12 审计核实第 15 条）。镜像失败只记日志、不否决删除，
         # 与入库侧 _mirror_to_vector_index 的策略一致。
-        vector_mirror_removed = _remove_vector_mirror(document_id)
+        vector_mirror_removed = _remove_vector_mirror(viewer, document)
         return {
             "deleted": True,
             "id": document_id,
@@ -1563,12 +1636,39 @@ def delete_document(viewer: Viewer, document_id: str) -> Dict[str, Any]:
         }
 
 
-def _remove_vector_mirror(document_id: str) -> bool:
-    """删向量侧 ``enterprise:<document_id>`` 镜像；失败返回 False（只记日志）。"""
-    try:
-        from src.knowledge.documents import get_knowledge_service
+def _remove_vector_mirror(viewer: Viewer, document: Dict[str, Any]) -> bool:
+    """删向量侧 ``enterprise:<document_id>`` 镜像；失败返回 False（只记日志）。
 
-        outcome = get_knowledge_service().delete_document(f"enterprise:{document_id}")
+    按镜像写入时的 owner+Space 命名空间定位并带 Space scope 删除：
+    跨 Space 同名镜像互不影响，删不到也只记日志。"""
+    document_id = str(document["id"])
+    try:
+        from src.knowledge.documents import (
+            KnowledgeScope,
+            get_knowledge_service,
+            scoped_document_id,
+        )
+
+        space = str(document.get("space_id") or "").strip()
+        scoped_id = scoped_document_id(
+            viewer.principal, f"enterprise:{document_id}", space or None
+        )
+        outcome = get_knowledge_service().delete_document(
+            scoped_id,
+            scope=KnowledgeScope(
+                principal=viewer.principal,
+                owners=(viewer.principal,),
+                include_unowned=False,
+                owns_legacy=False,
+                space_id=viewer.space_id,
+            ),
+        )
+        if not outcome.get("deleted") and viewer.space_id is None:
+            # 历史镜像可能以裸 id 写入（owner 前缀上线前）：无 Space
+            # 上下文时兜底清一次；带 Space 时绝不裸删（防跨 Space）。
+            outcome = get_knowledge_service().delete_document(
+                f"enterprise:{document_id}"
+            )
         return bool(outcome.get("deleted"))
     except Exception as exc:  # noqa: BLE001 - 镜像清理失败不能否决企业库删除
         logger.warning(
@@ -1616,7 +1716,7 @@ def document_file_info(
     with open_knowledge() as connection:
         document = _document_row(connection, document_id)
         if document.get("status") != "active" or not viewer.can_see(
-            document["owner"], document["visibility"]
+            document["owner"], document["visibility"], document.get("space_id")
         ):
             raise not_found()
         target_version = int(version or document["current_version"])

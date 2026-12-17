@@ -46,8 +46,15 @@ MAX_UPLOAD_BYTES = 25 * 1024 * 1024
 _READ_CHUNK = 1024 * 1024
 
 
-def require_viewer(request: Request) -> Viewer:
-    """从经核验的令牌推导账号视角；测试可通过依赖覆盖注入。"""
+def require_viewer(
+    request: Request,
+    space_id: Optional[str] = Query(default=None, max_length=128),
+) -> Viewer:
+    """从经核验的令牌推导账号视角；测试可通过依赖覆盖注入。
+
+    ``?space_id=`` 给定时叠加服务端 SpaceContext 校验
+    （membership 权威，非成员中性 404）并精确过滤该 Space；
+    ``""`` 只看 global_legacy；省略为旧账号口径。"""
     from src.gateway.account_context import require_account_principal
     from src.gateway.policy import (
         LEGACY_TOKEN_HEADER,
@@ -61,10 +68,16 @@ def require_viewer(request: Request) -> Viewer:
         authorization=request.headers.get(STANDARD_TOKEN_HEADER),
     )
     context = require_account_principal(payload=payload)
+    cleaned = None if space_id is None else str(space_id).strip()
+    if cleaned:
+        from src.gateway.space_guard import require_space_context
+
+        require_space_context(context, cleaned)
     return Viewer(
         principal=context.principal,
         subtree=tuple(context.subtree or (context.principal,)),
         is_root=bool(context.is_root),
+        space_id=cleaned,
     )
 
 
