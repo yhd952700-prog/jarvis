@@ -26,6 +26,22 @@ from .observability import observe
 logger = logging.getLogger("jarvis.ai.approval")
 
 
+class ApprovalPersistError(RuntimeError):
+    """审批台账落盘失败（F1 fail-closed）。
+
+    submit/decide 落盘失败时抛出，内存态不推进（submit 不入内存、
+    decide 回滚为 pending），调用方不得把该决定当作已成立。
+    ``status_code=503`` 供 HTTP 面直接翻译。
+    """
+
+    status_code = 503
+    code = "approval_ledger_unavailable"
+
+    def __init__(self, message: str = "审批台账落盘失败，决定未生效") -> None:
+        super().__init__(message)
+        self.message = message
+
+
 class ApprovalStatus(str, Enum):
     PENDING = "pending"
     APPROVED = "approved"
@@ -117,6 +133,9 @@ class ApprovalWorkflow:
         else:
             self._persist_path = None
         self._persist_lock = threading.Lock()
+        # submit/decide 内存态推进与落盘须串行：防并发双 decide 都读到
+        # pending 后双双推进（落盘 CAS 是第二道，见 _persist_update）。
+        self._state_lock = threading.RLock()
         if self._persist_path:
             self._load_persisted()
 
@@ -159,7 +178,7 @@ class ApprovalWorkflow:
             return
         with self._persist_lock, self._persist_conn() as conn:
             conn.execute(
-                "INSERT OR REPLACE INTO ai_gate_approvals VALUES (?,?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO ai_gate_approvals VALUES (?,?,?,?,?,?,?,?,?,?)",
                 (req.id, req.subject, req.action, req.requester, req.risk_level,
                  req.status.value, req.created_at.isoformat(),
                  req.decided_at.isoformat() if req.decided_at else None,
@@ -171,13 +190,20 @@ class ApprovalWorkflow:
         if not self._persist_path:
             return
         with self._persist_lock, self._persist_conn() as conn:
-            conn.execute(
+            # CAS：只有账面仍 pending 才允许落决定。行数 0 = 账面已被
+            # 他人决定/行缺失，本次决定不得生效（fail-closed）。
+            cursor = conn.execute(
                 "UPDATE ai_gate_approvals SET status=?, decided_at=?,"
-                " decided_by=?, reason=? WHERE approval_id=?",
+                " decided_by=?, reason=? WHERE approval_id=? AND status='pending'",
                 (req.status.value,
                  req.decided_at.isoformat() if req.decided_at else None,
                  req.decided_by, req.reason, req.id),
             )
+            if cursor.rowcount != 1:
+                conn.rollback()
+                raise ApprovalPersistError(
+                    f"审批 {req.id} 台账状态已变更或缺失，决定未生效"
+                )
             conn.commit()
 
     def get_request(self, request_id: str) -> Optional[ApprovalRequest]:
@@ -200,11 +226,19 @@ class ApprovalWorkflow:
             requester=requester,
             risk_level=risk_level,
         )
-        self._requests[req.id] = req
+        # F1 fail-closed：先落盘、后入内存。落盘失败抛 503 语义错误，
+        # 单不成立（不入内存、不推送），重启与账面一致，不留无痕单。
         try:
             self._persist_insert(req)
-        except Exception:  # noqa: BLE001 - 落盘失败记日志；单已建，决策时再同步
-            logger.warning("approval ledger insert failed: %s", req.id, exc_info=True)
+        except ApprovalPersistError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - 翻译为 503 语义上抛
+            logger.error("approval ledger insert failed: %s", req.id, exc_info=True)
+            raise ApprovalPersistError(
+                f"审批 {req.id} 落盘失败，提交未生效"
+            ) from exc
+        with self._state_lock:
+            self._requests[req.id] = req
         # S3-2 手机批文：试用期审批进入待批 → Web Push 直达机主手机
         # （与工作流审批共用同一推送通道与去重台账）。best-effort：
         # 推送模块永不抛异常，此处再兜一层，绝不影响审批提交。
@@ -225,6 +259,19 @@ class ApprovalWorkflow:
         return self._decide(request_id, approver, ApprovalStatus.REJECTED, reason, "deny")
 
     def _decide(
+        self,
+        request_id: str,
+        approver: str,
+        status: ApprovalStatus,
+        reason: str,
+        outcome: str,
+    ) -> Optional[ApprovalRequest]:
+        # 全程串行：查 pending→审计→落盘→推进内存不可交错，
+        # 并发双 decide 恰一成功、审计不双写。
+        with self._state_lock:
+            return self._decide_locked(request_id, approver, status, reason, outcome)
+
+    def _decide_locked(
         self,
         request_id: str,
         approver: str,
@@ -269,15 +316,68 @@ class ApprovalWorkflow:
             )
             return None
 
-        req.status = status
-        req.decided_at = datetime.now(timezone.utc)
-        req.decided_by = approver
-        req.reason = reason
-        try:
-            self._persist_update(req)
-        except Exception:  # noqa: BLE001 - 落盘失败记日志，不假装已入账
-            logger.warning("approval ledger update failed: %s", request_id, exc_info=True)
+        # F1 fail-closed：落盘失败回滚内存态为 pending 并抛 503 语义
+        # 错误——调用方读不到「已批准」，重启后账面与内存一致（审计
+        # 已先行留痕，决定未生效可重试，对账以台账为准）。
+        with self._state_lock:
+            if req.status != ApprovalStatus.PENDING:
+                return None  # 并发下已被决定：拒绝重复审批
+            req.status = status
+            req.decided_at = datetime.now(timezone.utc)
+            req.decided_by = approver
+            req.reason = reason
+            try:
+                self._persist_update(req)
+            except Exception as exc:  # noqa: BLE001 - 回滚后上抛，不吞
+                req.status = ApprovalStatus.PENDING
+                req.decided_at = None
+                req.decided_by = None
+                req.reason = None
+                logger.error(
+                    "approval ledger update failed: %s (decision rolled back)",
+                    request_id, exc_info=True,
+                )
+                if isinstance(exc, ApprovalPersistError):
+                    raise
+                raise ApprovalPersistError(
+                    f"审批 {request_id} 决定落盘失败，未生效"
+                ) from exc
         return req
+
+    def rollback_decision(self, request_id: str) -> bool:
+        """补偿回滚一条已落决定 → pending（F3 probation 落盘失败用）。
+
+        仅供「决定已落账、但承载记录（员工 probation 计数/放权）
+        落盘失败」的补偿：账面 CAS 回 pending 后整件可重试，不双计。
+        审计链保留原决定事件（证据不删），重试再写一条。落盘失败
+        抛 ApprovalPersistError，内存不推进。
+        """
+        with self._state_lock:
+            req = self._requests.get(request_id)
+            if req is None or req.status == ApprovalStatus.PENDING:
+                return False
+            if self._persist_path:
+                try:
+                    with self._persist_lock, self._persist_conn() as conn:
+                        cursor = conn.execute(
+                            "UPDATE ai_gate_approvals SET status='pending',"
+                            " decided_at=NULL, decided_by=NULL, reason=NULL"
+                            " WHERE approval_id=? AND status IN ('approved','rejected')",
+                            (request_id,),
+                        )
+                        if cursor.rowcount != 1:
+                            conn.rollback()
+                            return False
+                        conn.commit()
+                except Exception as exc:  # noqa: BLE001
+                    raise ApprovalPersistError(
+                        f"审批 {request_id} 决定回滚落盘失败"
+                    ) from exc
+            req.status = ApprovalStatus.PENDING
+            req.decided_at = None
+            req.decided_by = None
+            req.reason = None
+            return True
 
     def status(self, request_id: str) -> Optional[str]:
         req = self._requests.get(request_id)

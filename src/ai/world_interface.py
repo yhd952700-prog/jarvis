@@ -580,7 +580,7 @@ class WorldInterface:
         broker = HostCommandBroker(
             catalog=CapabilityCatalog(),
             policy=_ShellBrokerDelegatePolicy(self),
-            approvals=ApprovalInterface(),
+            approvals=ApprovalInterface.persistent(),
             executor=_executor,
             simulate=False,
             event_sink=_noop_shell_sink,
