@@ -57,10 +57,6 @@ button{cursor:pointer;border:0;background:none;color:inherit;font:inherit}
 .nav button:hover{background:var(--paper)}
 .nav button.on{background:var(--surface-selected);color:var(--amber);font-weight:700}
 .meAv{width:32px;height:32px;border-radius:50%;background:var(--amber);color:var(--on-accent);display:grid;place-items:center;font-weight:700;font-size:var(--fs-13);flex:none}
-.floatbar{position:fixed;left:14px;top:14px;z-index:57;display:none;gap:var(--sp-1);background:var(--panel-glass);border-radius:var(--rd-16);padding:var(--sp-1);box-shadow:var(--shadow-float);backdrop-filter:blur(8px)}
-.app.roster-off~.floatbar{display:flex}
-.floatbar button{display:flex;align-items:center;gap:var(--sp-2);padding:var(--sp-2) var(--sp-3);border-radius:var(--rd-12);font-size:var(--fs-13);color:var(--ink2);font-weight:600}
-.floatbar button:hover{background:var(--paper);color:var(--ink)}.floatbar svg{width:18px;height:18px}
 .side{background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
 .side-h{padding:var(--sp-4) var(--sp-4) var(--sp-1)}.greet{font-size:var(--fs-12);color:var(--ink3);letter-spacing:.08em}
 .side-h h1{font-size:var(--fs-20);letter-spacing:-.02em;margin:var(--sp-1) 0}.side-h p{font-size:var(--fs-13);color:var(--ink2)}
@@ -176,7 +172,7 @@ time{font-size:var(--fs-11);color:var(--ink3);display:block;margin-top:var(--sp-
 .toast{position:fixed;left:50%;bottom:84px;box-shadow:var(--shadow-float);transform:translateX(-50%) translateY(16px);background:var(--ink);color:var(--on-ink);padding:var(--sp-3) var(--sp-4);border-radius:var(--rd-12);font-size:var(--fs-13);opacity:0;pointer-events:none;transition:opacity var(--dur-slow) var(--ease-out),transform var(--dur-slow) var(--ease-out);z-index:60;max-width:90vw;text-align:center}
 .toast.on{opacity:1;transform:translateX(-50%)}
 /* V-6 动效三档 120/180/240ms+ease-out:hover/菜单/抽屉/弹窗全走令牌 */
-.iconbtn,.nav button,.floatbar button,.chip,.dacts button,.kindcard .acts button,.tpl button,.modebar button,.newbot,.send{transition:background-color var(--dur-fast) var(--ease-out),color var(--dur-fast) var(--ease-out)}
+.iconbtn,.nav button,.chip,.dacts button,.kindcard .acts button,.tpl button,.modebar button,.send{transition:background-color var(--dur-fast) var(--ease-out),color var(--dur-fast) var(--ease-out)}
 .scrim.on .modal{animation:pop var(--dur) var(--ease-out)}
 .modebar{position:fixed;right:16px;bottom:16px;background:var(--ink);border-radius:var(--rd-pill);box-shadow:var(--shadow-float);padding:var(--sp-1);display:flex;z-index:90}
 .modebar button{color:var(--modebar-ink);padding:var(--sp-2) var(--sp-4);border-radius:var(--rd-pill);font-size:var(--fs-13)}
@@ -184,12 +180,8 @@ time{font-size:var(--fs-11);color:var(--ink3);display:block;margin-top:var(--sp-
 .phone{display:none;position:relative}
 body.mobile .app{display:none}body.mobile .modebar{bottom:16px;z-index:90}
 /* T5-2:手机档创建钮底部预留 modebar 高度(52+16+8),不被原型切换钮遮挡 */
-body.mobile .ph-create{margin-bottom:calc(var(--sp-10) + var(--sp-8) + var(--sp-1))}
 @media(max-width:640px){.modebar{display:none}}
 body.mobile .phone{display:flex;flex-direction:column;height:100vh;max-width:430px;margin:0 auto;background:var(--paper);border-left:1px solid var(--line);border-right:1px solid var(--line)}
-.ph-h{display:flex;gap:var(--sp-3);align-items:center;padding:var(--sp-4) var(--sp-4) var(--sp-2)}
-.ph-h img{width:44px;height:44px;border-radius:var(--rd-12);object-fit:cover}
-.ph-h h1{font-size:var(--fs-20)}.ph-h p{font-size:var(--fs-12);color:var(--ink2)}
 .ph-list{flex:1;overflow-y:auto;padding:var(--sp-1) var(--sp-3)}
 .ph-page-h{display:flex;align-items:center;gap:var(--sp-2);padding:var(--sp-4) var(--sp-4) 0}
 .ph-page-h h2{font-size:var(--fs-20)}
@@ -198,7 +190,6 @@ body.mobile .phone{display:flex;flex-direction:column;height:100vh;max-width:430
 .ph-set-entry{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:48px;padding:0 var(--sp-3);border-radius:var(--rd-12);font-size:var(--fs-15);color:var(--ink);text-align:left}
 .ph-set-entry:active{background:var(--paper)}
 .ph-set-entry span:last-child{color:var(--ink3);font-size:20px}
-.ph-create{margin:var(--sp-2) var(--sp-4) var(--sp-3)}
 /* UI8: hierarchy, status, chat kinds, mobile routes, expandable comp */
 /* V-7 层级与阴影:三级表面 paper(底/内凹)>panel(侧栏/顶栏)>raised(卡/气泡/浮层);两级阴影 float(菜单/弹窗/抽屉/toast)/card(气泡/kindcard/卡/节点/composer);卡类去边框只留影,不双叠,边框只留结构分隔与表单控件 */
 .stream{background:linear-gradient(180deg,var(--stream-top),var(--paper))}
@@ -448,8 +439,6 @@ body.doc-hidden .stage-emp .face{animation-play-state:paused}
 .app.roster-off{grid-template-columns:76px 1fr}.app.roster-off .side{visibility:visible}
 .app.roster-off .side-h,.app.roster-off .search,.app.roster-off .company-bar,.app.roster-off .side-foot,.app.roster-off .brand,.app.roster-off .sec,.app.roster-off .bot .tx,.app.roster-off .side-empty{display:none}
 .app.roster-off .side-top{flex-direction:column;padding:var(--sp-3) 0}.app.roster-off .bot{justify-content:center;padding:var(--sp-2) 0}
-.app.roster-off~.floatbar{display:none}
-.ph-emp-head{display:flex;align-items:center;padding:var(--sp-2) var(--sp-4)}.ph-emp-head h2{flex:1;font-size:var(--fs-17)}
 /* 左栏干净化:建空间/+Bot/搜索图标并排,搜索点开展开,底部账号区 */
 .company-bar{padding:var(--sp-3) var(--sp-3) var(--sp-2);gap:6px}.company-bar select{min-width:72px;flex:1 1 72px;height:36px;padding:0 10px;font-size:12px;border-radius:var(--rd-pill)}.company-bar .chip{height:36px;padding:0 10px;font-size:12px;line-height:1;flex:none;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;border-radius:var(--rd-pill)}.bar-search{width:36px;height:36px;border:1px solid var(--line);border-radius:var(--rd-pill);display:grid;place-items:center;color:var(--ink2);flex:none;background:var(--panel);padding:0}.bar-search svg{width:17px;height:17px}.bar-search.on{background:var(--surface-selected);color:var(--amber)}
 .searchwrap{display:block}.searchwrap.on{display:block}#deskSearchBtn,#phSearchBtn{display:none}.grp-h{display:flex;align-items:center;gap:6px;width:100%;padding:10px 14px 4px;background:none;border:0;cursor:pointer;color:var(--ink2);font-size:var(--fs-13);font-weight:600;text-align:left}.grp-h .cnt{color:var(--ink3);font-weight:400;font-size:var(--fs-12)}.grp-h .chev{margin-left:auto;color:var(--ink3);transition:transform .15s}.grp-h.closed .chev{transform:rotate(-90deg)}.roster-more{display:block;width:calc(100% - 28px);margin:8px 14px;padding:10px;border:1px solid var(--line);border-radius:var(--rd-12);background:var(--paper);color:var(--ink2);cursor:pointer;font-size:var(--fs-13)}.searchwrap .search{margin-top:var(--sp-2);margin-bottom:0}
@@ -616,10 +605,6 @@ body.desk-empty:not(.mobile) .welcome{padding-top:0}
   <main class="view" id="view-apps"><div class="page"><h2>连接应用</h2><p class="sub">员工能用哪些应用在权限里管。连接状态以真实后端为准，未接通明示，不摆假连接。</p><div id="appsWrap"></div></div></main>
   <main class="view" id="view-models"><div class="page"><h2>连接模型</h2><p class="sub" id="modelsSub">订阅或 API Key，选一种连接。</p>
     <div class="mh" id="models"></div></div></main>
-</div>
-<div class="floatbar" id="floatBar">
-  <button onclick="toggleMenu()" aria-label="打开菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>菜单</button>
-  <button onclick="toggleRoster(false)" aria-label="展开员工列表"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="m10 6 6 6-6 6"/></svg>员工</button>
 </div>
 <div class="menu-pop" id="menuPop" role="menu">
   <nav class="nav" id="nav"></nav>
@@ -1031,9 +1016,7 @@ function _sec(fn){try{fn()}catch(e){console.error("[render]",e)}}
 function renderAll(){
  document.body.classList.toggle("desk-empty",!document.body.classList.contains("mobile")&&!state.employees.length);
  renderCompanyBar();const n=visibleEmployees().length;
- /* 双 roster 同源同渲:只渲当前模式会让另一侧停留在 live 加载前的
-    「还没有员工」空态(手机首载时桌面 #roster、桌面首载时手机 #phList),
-    切换/抽屉读到 stale 文本。两份名单与副标题每次都从同一 state 重渲。 */
+ /* 名单只渲当前端(双渲致重复 id);切端 renderAll 重渲另一端 */
  let _rh=null;_sec(()=>{_rh=rosterHTML()});if(_rh===null){saveSoon();return}
  _sec(()=>{const _m=document.body.classList.contains("mobile");$(_m?"#phList":"#roster").innerHTML=_rh}); /* 只渲当前端:双份同渲致重复id,手机表单getElementById误命中桌面隐藏份 */
  _sec(mountListRig);
@@ -1194,7 +1177,7 @@ function setUi(k,v){uiSet[k]=v;saveUiSet();toast("设置已保存（本机）");
 let micDevices=[];
 async function refreshMics(){try{if(!navigator.mediaDevices||!navigator.mediaDevices.enumerateDevices)return;const ds=await navigator.mediaDevices.enumerateDevices();micDevices=ds.filter(d=>d.kind==="audioinput");renderSettings()}catch(e){}}
 function checkUpdate(){if(typeof saveComputerSnapshot==="function")saveComputerSnapshot();toast("已保存本机快照；更新服务未接通：正式桌面版接入后在此检查，当前为 JARVIS 2.0 开发版")}
-function pointChatOpen(){if(document.querySelector(".point-bar"))return;const bar=document.createElement("div");bar.className="point-bar";bar.innerHTML="<span>指点聊天：点击页面任意内容，或直接语音/打字提问</span><button aria-label=\"关闭指点聊天\">✕</button>";document.body.appendChild(bar);const close=()=>{bar.remove();document.removeEventListener("click",pick,true)};bar.querySelector("button").onclick=close;function pick(e){if(bar.contains(e.target))return;e.preventDefault();e.stopPropagation();const t=(e.target.innerText||e.target.value||"").trim().slice(0,80);close();const inp=window.innerWidth<=760?$("#phInput"):$("#input");if(inp){inp.value=(t?("关于「"+t+"」："):"")+inp.value;inp.focus()}if(uiSet.pointVoice){const vb=document.querySelector(".voice-btn");if(vb)vb.click()}}document.addEventListener("click",pick,true)}
+function pointChatOpen(){if(document.querySelector(".point-bar"))return;const bar=document.createElement("div");bar.className="point-bar";bar.innerHTML="<span>指点聊天：点击页面任意内容，或直接语音/打字提问</span><button aria-label=\"关闭指点聊天\">✕</button>";document.body.appendChild(bar);const close=()=>{bar.remove();document.removeEventListener("click",pick,true)};bar.querySelector("button").onclick=close;function pick(e){if(bar.contains(e.target))return;e.preventDefault();e.stopPropagation();const t=(e.target.innerText||e.target.value||"").trim().slice(0,80);close();const inp=document.body.classList.contains("mobile")?$("#phInput"):$("#input");if(inp){inp.value=(t?("关于「"+t+"」："):"")+inp.value;inp.focus()}if(uiSet.pointVoice){const vb=document.querySelector(".voice-btn");if(vb)vb.click()}}document.addEventListener("click",pick,true)}
 document.addEventListener("keydown",e=>{if(!uiSet.pointChat)return;const c=uiSet.pointCombo||"alt-space";const hit=(c==="alt-space"&&e.altKey&&e.code==="Space")||(c==="ctrl-space"&&e.ctrlKey&&e.code==="Space")||(c==="alt-j"&&e.altKey&&(e.key==="j"||e.key==="J"));if(hit){e.preventDefault();pointChatOpen()}});
 function exportBackup(){const data={exportedAt:new Date().toISOString(),settings:uiSet,employees:state.employees,companies:state.companies,archived:state.archived||[],chats:state.chats||{},vaultMeta:typeof vaultMeta==="function"?vaultMeta():[],importedMemory:typeof importedMemoryInfo==="function"?importedMemoryInfo():null,computerSnapshot:typeof computerSnapshot==="function"?(computerSnapshot()?{at:computerSnapshot().at}:null):null,note:"保险库只含条目信息，明文从不保存；后端数据不在此文件内"};const blob=new Blob([JSON.stringify(data,null,2)],{type:"application/json"});const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="jarvis-all-data-export.json";a.click();URL.revokeObjectURL(a.href);toast("已导出全部本机数据 JSON")}
 async function deleteLocalData(){if(!await window.inlineConfirm("删除本机数据？将清除本浏览器里的设置、员工清单、保险库条目与快照，后端数据不受影响。"))return;if(!await window.inlineConfirm("再次确认：真的要删除本机数据吗？此操作不可撤销，建议先导出。"))return;try{Object.keys(localStorage).filter(k=>k.startsWith("jarvis-")).forEach(k=>localStorage.removeItem(k))}catch(e){}toast("本机数据已删除，正在刷新");setTimeout(()=>location.reload(),600)}
@@ -1872,11 +1855,11 @@ const NAV=[["org","组织架构",'<circle cx="12" cy="5" r="2.6"/><circle cx="5"
 ["usage","用量预算",'<path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/>'],
 ["models","连接模型",'<path d="M12 3l1.8 4.6L18 9l-4.2 1.4L12 15l-1.8-4.6L6 9l4.2-1.4z"/>'],
 ["settings","设置",'<circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/>']];
-function navHTML(el,mobile){const cur=mobile?(phView==="detail"?"chat":phView):view;
- el.innerHTML=NAV.map(n=>`<button data-v="${n[0]}" class="${n[0]===cur?"on":""}" onclick="${mobile?`phShow('${n[0]}')`:`show('${n[0]}')`}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">${n[2]}</svg>${n[1]}</button>`).join("")}
+function navHTML(el){const cur=view;
+ el.innerHTML=NAV.map(n=>`<button data-v="${n[0]}" class="${n[0]===cur?"on":""}" onclick="show('${n[0]}')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">${n[2]}</svg>${n[1]}</button>`).join("")}
 function toggleMenu(force){const m=$("#menuPop");const on=force!==undefined?force:!m.classList.contains("on");m.classList.toggle("on",on)}
 function toggleRoster(collapse){const a=document.querySelector(".app");a.classList.toggle("roster-off",collapse===undefined?!a.classList.contains("roster-off"):!!collapse);toggleMenu(false)}
-document.addEventListener("click",e=>{const m=$("#menuPop");if(m.classList.contains("on")&&!m.contains(e.target)&&!e.target.closest("#menuBtn")&&!e.target.closest("#floatBar"))toggleMenu(false)});
+document.addEventListener("click",e=>{const m=$("#menuPop");if(m.classList.contains("on")&&!m.contains(e.target)&&!e.target.closest("#menuBtn"))toggleMenu(false)});
 document.addEventListener("keydown",e=>{if(e.key==="Escape"){toggleMenu(false)}});
 let liveUsage={loaded:false,loading:false,error:"",data:null};
 function fmtCost(c){return c===null||c===undefined?"未知价":"$"+Number(c).toFixed(4)}
@@ -2265,7 +2248,13 @@ function toggleProvider(id){const p=providers.find(x=>x.provider_id===id);if(!p)
  p.connection_state=p.connection_state==="disabled"?"not_connected":"disabled";p.error=null;saveProviders();renderModels()}
 function removeProvider(id){providers=providers.filter(x=>x.provider_id!==id);saveProviders();renderModels();toast("供应商已删除（原型数据）")}
 function toast(t){const el=$("#toast");if(el.classList.contains("on")&&el.textContent===t)return; /* logic12-6: 同文案反复触发不续命,防挂住 */el.textContent=t;el.classList.add("on");el.style.pointerEvents="auto";el.onclick=()=>{clearTimeout(el._t);el.classList.remove("on")};clearTimeout(el._t);el._t=setTimeout(()=>el.classList.remove("on"),2600)}
-function setMobile(m){document.body.classList.toggle("mobile",m);$("#mbD").classList.toggle("on",!m);$("#mbM").classList.toggle("on",m);renderAll()}
+function setMobile(m){const was=document.body.classList.contains("mobile");document.body.classList.toggle("mobile",m);$("#mbD").classList.toggle("on",!m);$("#mbM").classList.toggle("on",m);
+ if(was!==m){/* 切端路由同步:桌面 view <-> 手机 phView 同名直映,chat 结合选中员工 */
+  if(m){const map={chat:(sel&&sel!=="jarvis"||state.employees.length)?"detail":"chat",org:"org",space:"space",usage:"usage",settings:"settings",skills:"skills",tools:"tools",apps:"apps",models:"models"};
+   phShow(map[view]||"chat")}
+  else{const map={chat:"chat",detail:"chat",org:"org",space:"space",usage:"usage",settings:"settings",skills:"skills",tools:"tools",apps:"apps",models:"models"};
+   show(map[phView]||"chat")}}
+ renderAll()}
 function closeModal(){/* 创建进行中点遮罩/关闭=取消等待（abort 请求），不留孤儿请求 */
  if(window.__jarvisCreating&&typeof createCancelClick==="function"){createCancelClick();return}
  $("#scrim").classList.remove("on");draft=null;editing=null}
@@ -3339,11 +3328,6 @@ body.mobile .ph-comp-in,body.mobile .comp-in{margin-bottom:64px}
 .skill-chips button{min-height:40px;border:1px solid var(--line);background:var(--bg);border-radius:999px;padding:0 var(--sp-3);cursor:pointer;font:inherit}
 .skill-chips button[aria-pressed="true"]{background:var(--accent);color:var(--on-accent,#fff);border-color:var(--accent)}
 .field-hint{font-size:var(--fs-12);color:var(--ink3);margin-top:2px}
-.roster-create-hint{display:block;width:calc(100% - 32px);margin:10px 16px;padding:10px;border:0;background:transparent;color:var(--ink3);font-size:var(--fs-12);text-align:center;cursor:pointer;border-radius:var(--rd-12)}
-.roster-create-hint:hover{background:var(--bg);color:var(--ink2)}
-.roster-create-hint .hint-ph{display:none}
-body.mobile .roster-create-hint .hint-desk{display:none}
-body.mobile .roster-create-hint .hint-ph{display:inline}
 
 /* ui100: dark contrast, mobile empty, touch targets */
 .ph-empty{display:none}
@@ -3594,23 +3578,6 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{ou
       var has=(typeof state!=="undefined"&&state.employees||[]).some(function(e){return !e.archived;});
       if(!has){ev.preventDefault();ev.stopPropagation();
         toast("先创建第一位员工，再派第一个活");}}},true);
-})();
-</script>
-<script>
-/* audit-fix2: single create entry in DOM per mode (desktop+phone duplicates made first match hidden) */
-(function(){
-  var desk=document.querySelector('.newbot:not(.ph-create)');
-  var phone=document.querySelector('.newbot.ph-create');
-  if(!desk||!phone)return;
-  var dMark=document.createComment('newbot-desktop'),pMark=document.createComment('newbot-phone');
-  desk.parentNode.insertBefore(dMark,desk);phone.parentNode.insertBefore(pMark,phone);
-  function sync(){
-    var mobile=document.body.classList.contains('mobile');
-    if(mobile){if(desk.parentNode)desk.remove();if(!phone.parentNode)pMark.parentNode.insertBefore(phone,pMark.nextSibling);}
-    else{if(phone.parentNode)phone.remove();if(!desk.parentNode)dMark.parentNode.insertBefore(desk,dMark.nextSibling);}
-  }
-  (window.__enh=window.__enh||[]).push(sync);
-  sync();
 })();
 </script>
 
@@ -4059,14 +4026,16 @@ function loadFrame(e){
  });
 }
 function paint(){
- var e=curEmp(),panel=document.getElementById("compPanel");
- if(panel)panel.innerHTML=consoleHTML(e,true);
+ var e=curEmp(),mobile=document.body.classList.contains("mobile");
+ var panel=document.getElementById("compPanel");
+ if(panel&&!mobile)panel.innerHTML=consoleHTML(e,true);
+ if(panel&&mobile)panel.innerHTML="";
  var ph=document.getElementById("phComp");
- if(ph&&document.body.classList.contains("mobile")){
+ if(ph&&mobile){
   ph.innerHTML=consoleHTML(e);
   var db=document.getElementById("phDetailBtn");
   if(db)db.onclick=function(){if(e)openDrawer(e);else toast("JARVIS 是总负责人，管所有空间，向 Hughes 汇报")};
- }
+ }else if(ph)ph.innerHTML="";
  loadFrame(e);
 }
 /* 员工资料独立详情/配置抽屉(配置走既有 openEdit,归档走 archiveEmp) */
@@ -4405,17 +4374,15 @@ var e0=curEmp();if(e0)fetchConsole(e0,false);
 .comp-btn.on{background:var(--amber);color:var(--on-accent)}
 .comp-btn.rec{background:#c0392b;color:#fff}
 @media(max-width:760px){.msg{max-width:88%}.comp-btn{height:40px;min-width:36px}.task-btn{padding:0 6px;font-size:12px}.composer{padding:8px 10px}.comp-in{max-width:100%}.comp-in input{min-width:0}.attach-btn{width:36px;height:36px}.send{width:38px;height:38px;flex:none}}
-/* 手机聊天框可见(Hughes 2026-12-17):电脑面板限高内滚,聊天流保底,输入框钉底;
+/* 手机聊天框可见(Hughes 2026-12-17):电脑面板默认隐藏,顶栏「电脑」钮开浮层(.ph-comp.open);聊天流保底,输入框钉底;
    旧 ph-view 整页滚动+ph-comp 全高把 composer 推到屏外(bottom965>844) */
 body.mobile .phone{height:100dvh}
 #ph-detail{overflow:hidden}
 #ph-detail .ph-chat-top{flex:none}
-#ph-detail .ph-comp{flex:0 1 auto;min-height:0;max-height:36dvh;overflow-y:auto;-webkit-overflow-scrolling:touch}
 #ph-detail .ph-stream{flex:1 1 auto;min-height:96px}
 #ph-detail .composer{flex:none;padding-bottom:calc(8px + env(safe-area-inset-bottom,0px))}
-@media(max-height:700px){#ph-detail .ph-comp{max-height:26dvh}}
 /* 真机(<=640)原型切换条已隐藏,64px 预留只在桌面预览手机模式需要 */
-@media(max-width:640px){body.mobile .comp-in{margin-bottom:0}body.mobile .ph-create{margin-bottom:var(--sp-3)}}
+@media(max-width:640px){body.mobile .comp-in{margin-bottom:0}}
 </style>
 <script>
 (function(){
