@@ -197,7 +197,7 @@ from src.security.secret_store import (  # noqa: E402
 
 
 def _assert_ownership_space(meta, owners=None):
-    """Space 真实存在校验：不存在/不属于 owners -> LookupError
+    """Space/员工真实存在校验：Space 不存在/不属于 owners、员工不存在/跨 Space -> LookupError
     （网关 404）；company 配对不一致 -> IsolationError（403）。"""
     if meta:
         from src.company_space import assert_ownership_space_exists
@@ -676,9 +676,18 @@ class ConnectionCenter:
             # （不先写 vault 再在 upsert 发现假绑定）。
             try:
                 _assert_ownership_space(bound)
-            except LookupError:
+            except LookupError as exc:
+                if str(exc) == "agent_not_found":
+                    raise OAuthStateError(
+                        "发起授权时绑定的员工已不存在或已迁出该 Space，连接未保存，请重新发起。") from None
                 raise OAuthStateError(
                     "发起授权时绑定的 Space 已不存在，连接未保存，请重新发起。") from None
+            except Exception as exc:
+                from src.company_space import IsolationError
+                if isinstance(exc, IsolationError):
+                    raise OAuthStateError(
+                        "发起授权时绑定的归属已不一致，连接未保存，请重新发起。") from None
+                raise
         meta = PROVIDERS[service_id]
         payload = {"code": code, "redirect_uri": pending["redirect_uri"], "grant_type": "authorization_code", "client_id": os.environ.get(meta["client_id_env"], ""), "client_secret": os.environ.get(meta["client_secret_env"], "")}
         token = token_exchange(payload) if token_exchange else self._default_token_exchange(meta["token_url"], payload)

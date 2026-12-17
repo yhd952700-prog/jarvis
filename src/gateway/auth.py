@@ -318,7 +318,7 @@ def credential_ownership(record: Optional[Dict[str, Any]]):
 
 
 def _assert_ownership_space(meta) -> None:
-    """归属写入 Space 存在校验：不存在 LookupError、company 配对
+    """归属写入 Space/员工存在校验：不存在/员工跨 Space LookupError、company 配对
     不一致 IsolationError；meta 空（global_legacy）放行。调用方
     须在写事务/备份前调用，拒绝零落库。"""
     if meta:

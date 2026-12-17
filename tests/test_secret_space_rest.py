@@ -43,9 +43,17 @@ def _seed_real_spaces(tmp_path, monkeypatch):
                          (cid, cid, "alice", 0))
         st._conn.execute("INSERT INTO company_spaces VALUES(?,?,?,?)",
                          (sid, cid, cid, 0))
+    st.bind_bot("bot-a", "co-a")
     st._conn.commit()
     st.close()
     _reset_company_space_store()
+    # agent-existence：bot-a 须为真实员工且在 space-a
+    wb = str(tmp_path / "workbench.db")
+    monkeypatch.setenv("JARVIS_WORKBENCH_DB", wb)
+    from src.workbench.store import WorkbenchStore
+    WorkbenchStore(wb).create_bot("alice", {
+        "id": "bot-a", "name": "A", "company_id": "co-a",
+        "space_id": "space-a"})
     yield
     _reset_company_space_store()
 
