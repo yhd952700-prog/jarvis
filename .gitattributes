@@ -1,0 +1,6 @@
+# 许可证/合规材料按字节数与哈希核对，Windows 检出不得 CRLF 转换
+packaging/licenses/** text eol=lf
+packaging/lgpl-sources/** text eol=lf
+docs/compliance/** text eol=lf
+*.ps1 text eol=crlf
+*.bat text eol=crlf
