@@ -287,7 +287,7 @@ details.adv-group details.adv>summary{padding:var(--sp-2) 2px}
 .ppick.more-open .ppick-more .ppick-chev{transform:rotate(180deg)}
 .ppick-moregrp{display:none}
 .ppick.more-open .ppick-moregrp{display:block}
-/* 通用自绘选择器 cpick（原生下拉清零）：全文件原生 select 一律转隐藏字段
+/* 统一下拉 cpick（原生下拉清零）：全文件原生 select 一律转隐藏字段，供应商/协议亦然
    （id/选项值/onchange/提交路径不变），上覆与供应商/协议同款奶油选择器。
    隐藏用 1px+opacity 而非 display:none，保留 cpick 同步与焦点语义；
    设置/org 只渲当前端（另一端清空），表单读取不再靠 offsetParent 猜可见副本。 */
@@ -296,6 +296,8 @@ select{position:absolute!important;width:1px!important;height:1px!important;min-
 .cpick-hide{display:none!important}
 .cpick-btn{min-height:44px}
 .cpick-btn:disabled{opacity:.55;cursor:not-allowed}
+.cpick-rich .cpick-btn{min-height:48px}
+.cpick-rich .ppick-pop{min-width:0}
 .cpick-btn .cpick-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
 .cpick .ppick-opt .cpick-name{flex:1;min-width:0;white-space:normal;overflow-wrap:anywhere}
 .cpick .ppick-opt:disabled{opacity:.45;cursor:not-allowed}
@@ -1893,8 +1895,8 @@ function mhTypeChanged(px){const t=document.getElementById(px+"-mhType"),pr=docu
  const base=document.getElementById(px+"-mhBase");if(base){const cur=base.value.trim();
   /* 官方 Base URL 预置（与后端 ADAPTER_DEFAULTS 同值）：只填空或替换旧预置，绝不覆盖用户自填地址 */
   if(!cur||Object.values(TYPE_BASE).includes(cur))base.value=TYPE_BASE[t.value]||""}}
-/* 供应商选择器显示层（Hughes 批准）：只换显示名/分组，提交值仍是 PROVIDER_TYPES 原值，
-   隐藏字段 id 仍为 ${px}-mhType，保存/发现路径与协议联动不变。 */
+/* 供应商选项数据（Hughes 批准的显示名/分组/图标）：提交值仍是 PROVIDER_TYPES 原值，
+   字段 id 仍为 ${px}-mhType，保存/发现路径与协议联动不变。 */
 const PPICK_ICO={
  openai:'<path d="M12 3l7.5 4.3v8.4L12 20l-7.5-4.3V7.3z"/><circle cx="12" cy="12" r="2.6"/>',
  anthropic:'<path d="M5.5 20L12 4l6.5 16M8.2 14.5h7.6"/>',
@@ -1907,98 +1909,27 @@ const PPICK_ICO={
 const PPICK_MAIN=[["openai","OpenAI","","openai"],["anthropic","Anthropic","","anthropic"],["gemini","Gemini","","gemini"],["openrouter","OpenRouter","一个 Key 用多家模型","openrouter"],["deepseek","DeepSeek","用 API Key 连接","deepseek"]];
 const PPICK_MORE=[["ollama","本地模型","Ollama · 跑在自己电脑上","local"],["lmstudio","本地模型","LM Studio · 跑在自己电脑上","local"],["vllm","本地模型","vLLM · 跑在自己电脑/服务器上","local"],["openai_compatible","其他兼容服务","OpenAI 兼容接口","link"],["custom","自定义地址","自己填接口地址","globe"]];
 function ppickIco(k){return `<span class="ppick-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${PPICK_ICO[k]||PPICK_ICO.globe}</svg></span>`}
-function ppickOptHTML(px,o){return `<button type="button" class="ppick-opt" role="option" aria-selected="false" data-val="${o[0]}" onclick="ppickPick('${px}','${o[0]}')" onkeydown="ppickKey(event,'${px}')">${ppickIco(o[3])}<span class="ppick-name">${o[1]}${o[2]?`<small>${o[2]}</small>`:""}</span><span class="ppick-check" aria-hidden="true">✓</span></button>`}
-function ppickHTML(px){const cur=PPICK_MAIN[0];
- return `<input type="hidden" id="${px}-mhType" value="openai"><div class="ppick" id="${px}-ppick"><button type="button" class="ppick-btn" id="${px}-ppickBtn" aria-haspopup="listbox" aria-expanded="false" onclick="ppickToggle('${px}')" onkeydown="ppickBtnKey(event,'${px}')">${ppickIco(cur[3])}<span class="ppick-name">${cur[1]}</span><span class="ppick-chev" aria-hidden="true">▾</span></button><div class="ppick-pop" role="listbox" aria-label="选择供应商" id="${px}-ppickPop">${PPICK_MAIN.map(o=>ppickOptHTML(px,o)).join("")}<button type="button" class="ppick-more" aria-expanded="false" onclick="ppickMore('${px}',this)" onkeydown="ppickKey(event,'${px}')"><span>更多：本地模型 / 自定义地址</span><span class="ppick-chev" aria-hidden="true">▾</span></button><div class="ppick-moregrp">${PPICK_MORE.map(o=>ppickOptHTML(px,o)).join("")}</div></div></div>`}
-function ppickEl(px){return document.getElementById(px+"-ppick")}
-function ppickSync(px){const root=ppickEl(px),hid=document.getElementById(px+"-mhType");if(!root||!hid)return;
- const all=PPICK_MAIN.concat(PPICK_MORE),cur=all.find(o=>o[0]===hid.value)||all[0];
- const btn=document.getElementById(px+"-ppickBtn");
- if(btn)btn.innerHTML=`${ppickIco(cur[3])}<span class="ppick-name">${cur[1]}${cur[2]?`<small>${cur[2]}</small>`:""}</span><span class="ppick-chev" aria-hidden="true">▾</span>`;
- root.querySelectorAll(".ppick-opt").forEach(el=>el.setAttribute("aria-selected",el.dataset.val===hid.value?"true":"false"))}
-function ppickClose(px,refocus){const root=ppickEl(px);if(!root)return;root.classList.remove("open");
- const btn=document.getElementById(px+"-ppickBtn");if(btn){btn.setAttribute("aria-expanded","false");if(refocus)btn.focus()}}
-function ppickToggle(px){const root=ppickEl(px);if(!root)return;
- const willOpen=!root.classList.contains("open");
- document.querySelectorAll(".ppick.open").forEach(p=>{if(p!==root){p.classList.remove("open");const b=p.querySelector(".ppick-btn");if(b)b.setAttribute("aria-expanded","false")}});
- if(!willOpen){ppickClose(px,false);return}
- const hid=document.getElementById(px+"-mhType");
- if(hid&&PPICK_MORE.some(o=>o[0]===hid.value)&&!root.classList.contains("more-open")){
-  root.classList.add("more-open");const mb=root.querySelector(".ppick-more");if(mb)mb.setAttribute("aria-expanded","true")}
- root.classList.add("open");
- const btn=document.getElementById(px+"-ppickBtn");if(btn)btn.setAttribute("aria-expanded","true");
- ppickSync(px);
- const sel=root.querySelector('.ppick-opt[aria-selected="true"]')||root.querySelector(".ppick-opt");
- if(sel)sel.focus()}
-function ppickMore(px,btn){const root=ppickEl(px);if(!root)return;
- const open=root.classList.toggle("more-open");
- if(btn)btn.setAttribute("aria-expanded",open?"true":"false")}
-function ppickPick(px,val){const hid=document.getElementById(px+"-mhType");if(!hid)return;
- hid.value=val;mhTypeChanged(px);ppickSync(px);ppickClose(px,true)}
-function ppickBtnKey(ev,px){if(ev.key==="ArrowDown"||ev.key==="ArrowUp"||ev.key==="Enter"||ev.key===" "){
-  ev.preventDefault();const root=ppickEl(px);if(root&&!root.classList.contains("open"))ppickToggle(px)}
- else if(ev.key==="Escape"){ppickClose(px,false)}}
-function ppickKey(ev,px){const root=ppickEl(px);if(!root)return;
- const items=Array.from(root.querySelectorAll(".ppick-opt,.ppick-more")).filter(el=>el.offsetParent!==null);
- const i=items.indexOf(document.activeElement);
- if(ev.key==="Escape"){ev.preventDefault();ppickClose(px,true)}
- else if(ev.key==="ArrowDown"){ev.preventDefault();const n=items[Math.min(i+1,items.length-1)];if(n)n.focus()}
- else if(ev.key==="ArrowUp"){ev.preventDefault();if(i<=0){ppickClose(px,true)}else items[i-1].focus()}
- else if(ev.key==="Home"){ev.preventDefault();if(items[0])items[0].focus()}
- else if(ev.key==="End"){ev.preventDefault();const n=items[items.length-1];if(n)n.focus()}
- else if((ev.key==="Enter"||ev.key===" ")&&document.activeElement&&document.activeElement.classList.contains("ppick-opt")){
-  ev.preventDefault();ppickPick(px,document.activeElement.dataset.val)}
- else if(ev.key==="Tab"){ppickClose(px,false)}}
-document.addEventListener("click",function(e){if(!e.target.isConnected)return;document.querySelectorAll(".ppick.open").forEach(function(p){
- if(!p.contains(e.target)){p.classList.remove("open");const b=p.querySelector(".ppick-btn");if(b)b.setAttribute("aria-expanded","false")}})});
-/* 协议自绘选择器（与供应商 ppick 同风格）：只换显示标签，隐藏字段 id 仍为
-   ${px}-mhProto、选项值仍为 openai-compatible/anthropic/gemini/ollama，
-   提交/发现路径与供应商→协议联动（mhTypeChanged 回填后 protopickSync）不变。
-   根节点同带 .ppick 类，复用奶油色面板 CSS 与点击外部关闭监听。 */
+/* 供应商/协议与全文件下拉同一套实现（u3 合并）：只声明选项数据，
+   发射原生 select（id/选项值/onchange 不变，富选项图标/副标题/更多折叠
+   走 option data-*），可见面统一由下方 cpick 增强渲染与驱动。 */
+function _richOptHTML(o,more){return `<option value="${o[0]}" data-icon="${o[3]}" data-sub="${esc(o[2])}"${more?' data-more="1"':""}>${esc(o[1])}</option>`}
+function ppickHTML(px){
+ return `<select id="${px}-mhType" aria-label="选择供应商" data-wrap-id="${px}-ppick" data-btn-id="${px}-ppickBtn" data-pop-id="${px}-ppickPop" data-wrap-class="cpick-rich" data-more-label="更多：本地模型 / 自定义地址" data-always-change="1" onchange="mhTypeChanged('${px}')">${PPICK_MAIN.map(o=>_richOptHTML(o)).join("")}${PPICK_MORE.map(o=>_richOptHTML(o,true)).join("")}</select>`}
+function ppickSync(px){const el=document.getElementById(px+"-mhType");if(el&&el._cpick)cpickSync(el)}
 const PROTO_OPTS=[["openai-compatible","OpenAI 兼容","大多数供应商选这个","link"],["anthropic","Anthropic","Claude 官方接口","anthropic"],["gemini","Gemini","Google 官方接口","gemini"],["ollama","Ollama（本地）","跑在自己电脑上的本地模型","local"]];
-function protopickOptHTML(px,o){return `<button type="button" class="ppick-opt" role="option" aria-selected="false" data-val="${o[0]}" onclick="protopickPick('${px}','${o[0]}')" onkeydown="protopickKey(event,'${px}')">${ppickIco(o[3])}<span class="ppick-name">${o[1]}<small>${o[2]}</small></span><span class="ppick-check" aria-hidden="true">✓</span></button>`}
-function protopickHTML(px){const cur=PROTO_OPTS[0];
- return `<input type="hidden" id="${px}-mhProto" value="openai-compatible"><div class="ppick" id="${px}-protopick"><button type="button" class="ppick-btn" id="${px}-protopickBtn" aria-haspopup="listbox" aria-expanded="false" onclick="protopickToggle('${px}')" onkeydown="protopickBtnKey(event,'${px}')">${ppickIco(cur[3])}<span class="ppick-name">${cur[1]}<small>${cur[2]}</small></span><span class="ppick-chev" aria-hidden="true">▾</span></button><div class="ppick-pop" role="listbox" aria-label="选择协议" id="${px}-protopickPop">${PROTO_OPTS.map(o=>protopickOptHTML(px,o)).join("")}</div></div>`}
-function protopickEl(px){return document.getElementById(px+"-protopick")}
-function protopickSync(px){const root=protopickEl(px),hid=document.getElementById(px+"-mhProto");if(!root||!hid)return;
- const cur=PROTO_OPTS.find(o=>o[0]===hid.value)||PROTO_OPTS[0];
- const btn=document.getElementById(px+"-protopickBtn");
- if(btn)btn.innerHTML=`${ppickIco(cur[3])}<span class="ppick-name">${cur[1]}<small>${cur[2]}</small></span><span class="ppick-chev" aria-hidden="true">▾</span>`;
- root.querySelectorAll(".ppick-opt").forEach(el=>el.setAttribute("aria-selected",el.dataset.val===hid.value?"true":"false"))}
-function protopickClose(px,refocus){const root=protopickEl(px);if(!root)return;root.classList.remove("open");
- const btn=document.getElementById(px+"-protopickBtn");if(btn){btn.setAttribute("aria-expanded","false");if(refocus)btn.focus()}}
-function protopickToggle(px){const root=protopickEl(px);if(!root)return;
- const willOpen=!root.classList.contains("open");
- document.querySelectorAll(".ppick.open").forEach(p=>{if(p!==root){p.classList.remove("open");const b=p.querySelector(".ppick-btn");if(b)b.setAttribute("aria-expanded","false")}});
- if(!willOpen){protopickClose(px,false);return}
- root.classList.add("open");
- const btn=document.getElementById(px+"-protopickBtn");if(btn)btn.setAttribute("aria-expanded","true");
- protopickSync(px);
- const sel=root.querySelector('.ppick-opt[aria-selected="true"]')||root.querySelector(".ppick-opt");
- if(sel)sel.focus()}
-function protopickPick(px,val){const hid=document.getElementById(px+"-mhProto");if(!hid)return;
- hid.value=val;protopickSync(px);protopickClose(px,true)}
-function protopickBtnKey(ev,px){if(ev.key==="ArrowDown"||ev.key==="ArrowUp"||ev.key==="Enter"||ev.key===" "){
-  ev.preventDefault();const root=protopickEl(px);if(root&&!root.classList.contains("open"))protopickToggle(px)}
- else if(ev.key==="Escape"){protopickClose(px,false)}}
-function protopickKey(ev,px){const root=protopickEl(px);if(!root)return;
- const items=Array.from(root.querySelectorAll(".ppick-opt")).filter(el=>el.offsetParent!==null);
- const i=items.indexOf(document.activeElement);
- if(ev.key==="Escape"){ev.preventDefault();protopickClose(px,true)}
- else if(ev.key==="ArrowDown"){ev.preventDefault();const n=items[Math.min(i+1,items.length-1)];if(n)n.focus()}
- else if(ev.key==="ArrowUp"){ev.preventDefault();if(i<=0){protopickClose(px,true)}else items[i-1].focus()}
- else if(ev.key==="Home"){ev.preventDefault();if(items[0])items[0].focus()}
- else if(ev.key==="End"){ev.preventDefault();const n=items[items.length-1];if(n)n.focus()}
- else if((ev.key==="Enter"||ev.key===" ")&&document.activeElement&&document.activeElement.classList.contains("ppick-opt")){
-  ev.preventDefault();protopickPick(px,document.activeElement.dataset.val)}
- else if(ev.key==="Tab"){protopickClose(px,false)}}
-/* 通用自绘选择器 cpick（原生下拉清零，含 csProto/pvDefault/pvFallback 与全文件
-   其余用户可见 select）：原生 select 保留为隐藏字段——id/选项值/selected/
-   onchange/提交读取路径全部不变，只把可见面换成与供应商 ppick/协议 protopick
-   同款奶油按钮+弹层。动态渲染（innerHTML 整表重绘、选项回填、option 文案/
-   disabled 改写、程序设 .value）由 MutationObserver+value setter 拦截同步。
-   键盘方向键/Home/End/回车/空格/Esc/Tab/首字跳选、点外关闭（复用 .ppick
-   外部监听）、触控 ≥44px、aria listbox/option/expanded/selected。 */
+function protopickHTML(px){
+ return `<select id="${px}-mhProto" aria-label="选择协议" data-wrap-id="${px}-protopick" data-btn-id="${px}-protopickBtn" data-pop-id="${px}-protopickPop" data-wrap-class="cpick-rich">${PROTO_OPTS.map(o=>_richOptHTML(o)).join("")}</select>`}
+function protopickSync(px){const el=document.getElementById(px+"-mhProto");if(el&&el._cpick)cpickSync(el)}
+document.addEventListener("click",function(e){if(!e.target.isConnected)return;document.querySelectorAll(".ppick.open").forEach(function(p){
+ if(!p.contains(e.target)){p.classList.remove("open","up");const b=p.querySelector(".ppick-btn");if(b)b.setAttribute("aria-expanded","false")}})});
+/* 统一下拉实现 cpick（u3 合并三套：通用增强/供应商 ppick/协议 protopick）：
+   全部下拉都是原生 select 隐藏字段——id/选项值/selected/onchange/提交读取
+   路径不变，可见面统一奶油按钮+弹层；富选项（data-icon/data-sub 图标副标题、
+   data-more 更多折叠、data-*-id 保留旧按钮/弹层 id）与普通选项同一渲染。
+   动态渲染（innerHTML 整表重绘、选项回填、option 文案/disabled 改写、程序设
+   .value）由 MutationObserver+value setter 拦截同步。键盘方向键/Home/End/
+   回车/空格/Esc/Tab/首字跳选、点外关闭、触控 ≥44px（富选项 48px）、
+   aria listbox/option/expanded/selected。 */
 const _cpickSels=new Set();
 function _cpickLabel(sel){
  const a=sel.getAttribute("aria-label");if(a)return a;
@@ -2010,10 +1941,11 @@ function _cpickLabel(sel){
  if(wrap){const t=[...wrap.childNodes].filter(n=>n.nodeType===3).map(n=>n.textContent).join("").trim();if(t)return t}
  return ""}
 function _cpickSig(sel){
- let s=sel.value+"\u0001"+(sel.disabled?"d":"");
+ let s=sel.value+"\u0001"+(sel.disabled?"d":"")+"\u0001"+(sel.dataset.moreLabel||"");
+ const os=o=>"\u0003"+o.value+"\u0004"+o.textContent+"\u0004"+(o.dataset.icon||"")+"\u0004"+(o.dataset.sub||"")+"\u0004"+(o.dataset.more||"")+(o.disabled?"!":"");
  for(const n of sel.children){
-  if(n.tagName==="OPTGROUP"){s+="\u0002G"+n.label;for(const o of n.children)s+="\u0003"+o.value+"\u0004"+o.textContent+(o.disabled?"!":"")}
-  else if(n.tagName==="OPTION")s+="\u0003"+n.value+"\u0004"+n.textContent+(n.disabled?"!":"")}
+  if(n.tagName==="OPTGROUP"){s+="\u0002G"+n.label;for(const o of n.children)s+=os(o)}
+  else if(n.tagName==="OPTION")s+=os(n)}
  return s}
 function cpickSync(sel){
  const wrap=sel._cpick;if(!wrap)return;
@@ -2021,32 +1953,55 @@ function cpickSync(sel){
  const btn=wrap.querySelector(".cpick-btn"),pop=wrap.querySelector(".ppick-pop");
  btn.disabled=!!sel.disabled;
  const cur=sel.selectedOptions&&sel.selectedOptions[0];
- const name=btn.querySelector(".cpick-name");
- const txt=cur?cur.textContent:"";
- if(name.textContent!==txt)name.textContent=txt;
+ const btnSig=cur?cur.value+"\u0001"+cur.textContent+"\u0001"+(cur.dataset.icon||"")+"\u0001"+(cur.dataset.sub||""):"";
+ if(wrap._btnSig!==btnSig){wrap._btnSig=btnSig;btn.innerHTML="";
+  if(cur&&cur.dataset.icon)btn.insertAdjacentHTML("beforeend",ppickIco(cur.dataset.icon));
+  const nm=document.createElement("span");
+  nm.className=cur&&cur.dataset.icon?"ppick-name":"cpick-name";
+  nm.textContent=cur?cur.textContent:"";
+  if(cur&&cur.dataset.sub){const sm=document.createElement("small");sm.textContent=cur.dataset.sub;nm.appendChild(sm)}
+  const ch=document.createElement("span");ch.className="ppick-chev";ch.setAttribute("aria-hidden","true");ch.textContent="▾";
+  btn.append(nm,ch)}
  const sig=_cpickSig(sel);
  if(wrap._sig===sig)return;
  wrap._sig=sig;
  const wasOpen=wrap.classList.contains("open");
- const focusVal=wasOpen&&pop.contains(document.activeElement)?document.activeElement.dataset.val:null;
+ const ae=wasOpen&&pop.contains(document.activeElement)?document.activeElement:null;
+ const focusVal=ae?ae.dataset.val:null,focusMore=!!(ae&&ae.classList.contains("ppick-more"));
  pop.innerHTML="";
+ let host=pop,moreGrp=null;
+ const addMore=()=>{
+  const mb=document.createElement("button");mb.type="button";mb.className="ppick-more";
+  mb.setAttribute("aria-expanded",wrap.classList.contains("more-open")?"true":"false");
+  const tx=document.createElement("span");tx.textContent=sel.dataset.moreLabel||"更多";
+  const ch=document.createElement("span");ch.className="ppick-chev";ch.setAttribute("aria-hidden","true");ch.textContent="▾";
+  mb.append(tx,ch);
+  mb.addEventListener("click",()=>{const open=wrap.classList.toggle("more-open");mb.setAttribute("aria-expanded",open?"true":"false")});
+  mb.addEventListener("keydown",ev=>cpickKey(ev,sel));
+  moreGrp=document.createElement("div");moreGrp.className="ppick-moregrp";
+  pop.append(mb,moreGrp);host=moreGrp};
  const addOpt=o=>{
+  if(o.dataset.more&&!moreGrp)addMore();
   const b=document.createElement("button");b.type="button";b.className="ppick-opt";
   b.setAttribute("role","option");b.dataset.val=o.value;
   b.setAttribute("aria-selected",o.value===sel.value?"true":"false");
   if(o.disabled)b.disabled=true;
-  const nm=document.createElement("span");nm.className="cpick-name";nm.textContent=o.textContent;
+  if(o.dataset.icon)b.insertAdjacentHTML("beforeend",ppickIco(o.dataset.icon));
+  const nm=document.createElement("span");nm.className=o.dataset.icon?"ppick-name":"cpick-name";nm.textContent=o.textContent;
+  if(o.dataset.sub){const sm=document.createElement("small");sm.textContent=o.dataset.sub;nm.appendChild(sm)}
   const ck=document.createElement("span");ck.className="ppick-check";ck.setAttribute("aria-hidden","true");ck.textContent="✓";
   b.append(nm,ck);
   b.addEventListener("click",()=>cpickPick(sel,o.value));
   b.addEventListener("keydown",ev=>cpickKey(ev,sel));
-  pop.appendChild(b)};
+  host.appendChild(b)};
  for(const n of sel.children){
   if(n.tagName==="OPTGROUP"){
+   host=pop;moreGrp=null;
    const g=document.createElement("div");g.className="cpick-grp";g.textContent=n.label;pop.appendChild(g);
    for(const o of n.children)if(o.tagName==="OPTION")addOpt(o)}
   else if(n.tagName==="OPTION")addOpt(n)}
- if(focusVal!==null){const t=[...pop.querySelectorAll(".ppick-opt")].find(el=>el.dataset.val===focusVal&&!el.disabled);if(t)t.focus()}}
+ if(focusMore){const t=pop.querySelector(".ppick-more");if(t)t.focus()}
+ else if(focusVal!==null&&focusVal!==undefined){const t=[...pop.querySelectorAll(".ppick-opt")].find(el=>el.dataset.val===focusVal&&!el.disabled);if(t)t.focus()}}
 function cpickClose(sel,refocus){
  const wrap=sel._cpick;if(!wrap)return;
  wrap.classList.remove("open","up");
@@ -2059,6 +2014,9 @@ function cpickToggle(sel){
  document.querySelectorAll(".ppick.open").forEach(p=>{
   if(p!==wrap){p.classList.remove("open","up");const b=p.querySelector(".ppick-btn");if(b)b.setAttribute("aria-expanded","false")}});
  cpickSync(sel);
+ const cur=sel.selectedOptions&&sel.selectedOptions[0];
+ if(cur&&cur.dataset.more&&!wrap.classList.contains("more-open")){
+  wrap.classList.add("more-open");const mb=wrap.querySelector(".ppick-more");if(mb)mb.setAttribute("aria-expanded","true")}
  const btn=wrap.querySelector(".cpick-btn");
  const r=btn.getBoundingClientRect();
  wrap.classList.toggle("up",window.innerHeight-r.bottom<260&&r.top>window.innerHeight-r.bottom);
@@ -2072,7 +2030,7 @@ function cpickPick(sel,val){
  const changed=sel.value!==val;
  if(changed)sel.value=val; /* 经拦截 setter 同步按钮/高亮 */
  cpickClose(sel,true);
- if(changed){
+ if(changed||sel.dataset.alwaysChange){ /* 供应商重选同值亦联动协议/Base（旧 ppick 语义） */
   sel.dispatchEvent(new Event("input",{bubbles:true}));
   sel.dispatchEvent(new Event("change",{bubbles:true}))}}
 function cpickBtnKey(ev,sel){
@@ -2082,7 +2040,7 @@ function cpickBtnKey(ev,sel){
  else if(ev.key==="Escape")cpickClose(sel,false)}
 function cpickKey(ev,sel){
  const wrap=sel._cpick;if(!wrap)return;
- const items=[...wrap.querySelectorAll(".ppick-opt:not(:disabled)")].filter(el=>el.offsetParent!==null);
+ const items=[...wrap.querySelectorAll(".ppick-opt:not(:disabled),.ppick-more")].filter(el=>el.offsetParent!==null);
  const i=items.indexOf(document.activeElement);
  if(ev.key==="Escape"){ev.preventDefault();cpickClose(sel,true)}
  else if(ev.key==="ArrowDown"){ev.preventDefault();const n=items[Math.min(i+1,items.length-1)];if(n)n.focus()}
@@ -2102,6 +2060,8 @@ function cpickEnhance(sel){
  sel.dataset.cpick="1";
  const wrap=document.createElement("div");
  wrap.className="ppick cpick"+(sel.classList.contains("set-sel")?" cpick-pill":"");
+ if(sel.dataset.wrapClass)wrap.classList.add(sel.dataset.wrapClass);
+ if(sel.dataset.wrapId)wrap.id=sel.dataset.wrapId;
  if(sel.style.width==="auto")wrap.classList.add("cpick-auto");
  for(const p of["width","max-width","min-width"]){
   const v=sel.style.getPropertyValue(p);
@@ -2113,6 +2073,7 @@ function cpickEnhance(sel){
  sel.tabIndex=-1;
  const btn=document.createElement("button");
  btn.type="button";btn.className="ppick-btn cpick-btn";
+ if(sel.dataset.btnId)btn.id=sel.dataset.btnId;
  btn.setAttribute("aria-haspopup","listbox");btn.setAttribute("aria-expanded","false");
  const lab=_cpickLabel(sel);
  if(lab)btn.setAttribute("aria-label",lab);
@@ -2121,6 +2082,7 @@ function cpickEnhance(sel){
  btn.addEventListener("keydown",ev=>cpickBtnKey(ev,sel));
  const pop=document.createElement("div");
  pop.className="ppick-pop";pop.setAttribute("role","listbox");
+ if(sel.dataset.popId)pop.id=sel.dataset.popId;
  if(lab)pop.setAttribute("aria-label",lab);
  wrap.append(btn,pop);
  sel.addEventListener("click",ev=>{ev.preventDefault();cpickToggle(sel)});
@@ -2136,7 +2098,7 @@ function cpickEnhance(sel){
  sel.scrollIntoView=o=>wrap.scrollIntoView(o);
  const mo=new MutationObserver(()=>{if(sel.isConnected)cpickSync(sel)});
  mo.observe(sel,{childList:true,subtree:true,characterData:true,
-  attributes:true,attributeFilter:["disabled","style","hidden","label"]});
+  attributes:true,attributeFilter:["disabled","style","hidden","label","data-icon","data-sub","data-more"]});
  sel._cpickMo=mo;
  _cpickSels.add(sel);
  cpickSync(sel)}
