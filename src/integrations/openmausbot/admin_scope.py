@@ -27,7 +27,10 @@ propagates and is not latched. Modified for Jarvis: feature flag
 (JS Object(cause) property access), and reset_refused_routes() for
 tests (upstream tests reset the module instead).
 
-Not wired into any API client, session, or Runtime path.
+Wired (five-upstream line B) into the desktop tray internal API
+client (``src/desktop/tray_state.py`` approvals-queue polling)
+behind the same default-OFF flag; flag off keeps the legacy
+ask-every-poll behaviour unchanged.
 """
 
 from __future__ import annotations
