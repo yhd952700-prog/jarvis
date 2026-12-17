@@ -944,7 +944,17 @@ async function switchCompany(companyId){if(companyId==="__new"){renderCompanyBar
   if(typeof liveMH!=="undefined"&&liveMH.loaded)liveLoadModelHub(true);
   if(typeof vaultLive!=="undefined"&&vaultLive.loaded)vaultLoad(true);
   if(typeof liveApps!=="undefined"&&liveApps.loaded){liveApps.loaded=false;liveLoadApps()}}
- renderAll();if(view==="space")liveLoadSpaceData();saveSoon()}
+ renderAll();
+ /* E分片3 隔离:桌面不在空间页时切空间,隐藏舞台仍留旧空间 DOM 与
+    rig 角色(状态串台+资源不释放);清掉待回空间页按新空间重挂,
+    纹理保留在 RigStage 内复用不重传。手机端 renderPhone 已重渲。 */
+ if(!document.body.classList.contains("mobile")&&view!=="space"&&rigRec){
+  const slot=document.querySelector("#spaceWrap .space-stage-slot");
+  if(slot)slot.innerHTML="";
+  if(rigRec.stage){for(const id of [...rigRec.stage.chars.keys()])
+    rigRec.stage.removeCharacter(id);rigRec.stage.pause()}
+  rigRec.sig=""}
+ if(view==="space")liveLoadSpaceData();saveSoon()}
 function openCreateCompany(){$("#modal").innerHTML=`<img class="egg" src="${EGG}" alt=""><h3>创建空间</h3>
  <label>空间名称</label><input id="newCompanyName" placeholder="例如：鎏灏环球">
  <div id="companyErr"></div>
@@ -973,7 +983,26 @@ async function confirmCreateCompany(){const name=($("#newCompanyName").value||""
 /* mascot-jarvis00：status 初值仅原型模式占位；live 模式由后端
    avatar-state 本体项（jarvis 真事件+chief 事件聚合）经 SSE 覆盖。 */
 const JARVIS_STAGE={id:JARVIS_ID,name:"JARVIS",role:"总负责人",avatar_id:"jarvis-family-00",status:"idle",parentAgentId:null};
-function stageList(){return [JARVIS_STAGE,...visibleEmployees().filter(e=>!isChiefEmp(e))]}
+/* E分片3 工位持久化:每 Space 一份工位顺序(employee id 序)存本机
+   localStorage,切空间/刷新/重挂载后工位不乱序;新员工按入列序追加到
+   末尾并落盘,已离开本空间者不占位。只存 id 顺序,不存状态/聊天;
+   live 模式同样本机保存(跨设备同步未做,不冒充后端持久化)。 */
+const DESK_KEY="jarvis-desk-order-v1";
+function deskOrderLoad(){try{const o=JSON.parse(localStorage.getItem(DESK_KEY)||"{}");
+ return o&&typeof o==="object"&&!Array.isArray(o)?o:{}}catch(e){return{}}}
+function stageList(){const c=curCompany();const key=c?c.spaceId:"all";
+ const rest=visibleEmployees().filter(e=>!isChiefEmp(e));
+ const all=deskOrderLoad();const saved=Array.isArray(all[key])?all[key]:[];
+ const pos=new Map(saved.map((id,i)=>[id,i]));
+ const ordered=[...rest].sort((a,b)=>{
+  const pa=pos.has(a.id)?pos.get(a.id):Number.MAX_SAFE_INTEGER;
+  const pb=pos.has(b.id)?pos.get(b.id):Number.MAX_SAFE_INTEGER;
+  return pa-pb}); /* 稳定排序:未登记新员工保持入列序追加末尾 */
+ const ids=ordered.map(e=>e.id);
+ if(ids.length&&(ids.length!==saved.length||ids.some((id,i)=>id!==saved[i]))){
+  all[key]=ids.slice(0,2000);
+  try{localStorage.setItem(DESK_KEY,JSON.stringify(all))}catch(e){}}
+ return [JARVIS_STAGE,...ordered]}
 function rigIdOf(e){if(e&&e.id===JARVIS_ID)return "rig-00";
  const m=/^jarvis-family-(\d\d)$/.exec((e&&e.avatar_id)||"");
  return (e&&!e.custom_avatar&&m&&m[1]!=="00")?"rig-"+m[1]:null}
@@ -1053,7 +1082,7 @@ function mountRigStage(wrap,slot,list,c,sig){
   rec.canvas.className="rig-canvas";rec.canvas.setAttribute("aria-hidden","true")}
  stageEl.insertBefore(rec.canvas,stageEl.firstChild); /* 单 canvas 跨 wrap 迁移，纹理不重传 */
  if(rigEnabled()&&!rec.stage){
-  try{rec.stage=new JarvisRig.RigStage(rec.canvas,{textureSize:256})}
+  try{rec.stage=new JarvisRig.RigStage(rec.canvas,{textureSize:256,antialias:list.length<=60})} /* 大舞台关 MSAA:数千 px 高画布软件/集显光栅成本过高 */
   catch(err){rec.stage=null;stageEl.dataset.rigFallback="webgl-unavailable"}
  }else if(!rigEnabled()&&rec.stage){rec.stage.destroy();rec.stage=null;
   stageEl.dataset.rigFallback="reduced-motion"}
@@ -1062,19 +1091,32 @@ function mountRigStage(wrap,slot,list,c,sig){
   const want=new Set(list.map(e=>e.id));
   for(const id of [...rec.stage.chars.keys()])
    if(!want.has(id))rec.stage.removeCharacter(id);
+  /* E分片3:300 人时每只 rig 加载完成都全量 layout+update 是 O(n^2)
+     (实测 151 人挂载 124.9s);合并为每帧至多一次。 */
+  const scheduleLayout=()=>{if(rec._layoutQ)return;rec._layoutQ=true;
+   requestAnimationFrame(()=>{rec._layoutQ=false;
+    const w=document.getElementById(rec.wrapId);
+    if(w&&rigRec===rec&&rec.stage){layoutRigStage(w);updateRigStates(w,stageList())}})};
   for(const e of list){const rig=rigIdOf(e);if(!rig)continue;
    rec.stage.loadRig(rig,"rig/assets/"+rig).then(()=>{
      if(rigRec!==rec||!rec.stage)return;
      if(!rec.stage.chars.has(e.id))rec.stage.addCharacter(e.id,rig,{});
      const btn=document.querySelector(`#${rec.wrapId} .stage-emp[data-bot-id="${e.id}"]`);
      if(btn)btn.classList.add("rig-on");
-     const w=document.getElementById(rec.wrapId);
-     if(w){layoutRigStage(w);updateRigStates(w,stageList())}
+     scheduleLayout();
    }).catch(()=>{const btn=document.querySelector(`#${rec.wrapId} .stage-emp[data-bot-id="${e.id}"]`);
      if(btn)btn.dataset.rig="fallback"})} /* 加载失败保留整图 */
   if(rec.ro)rec.ro.disconnect();
   if(window.ResizeObserver){rec.ro=new ResizeObserver(()=>layoutRigStage(wrap));
    rec.ro.observe(stageEl)}
+  /* E分片3 资源释放:舞台离屏(切页/切端隐藏)即暂停 RAF 绘制,
+     回到可见才恢复;旧版切到聊天页仍全员绘制不可见画布。 */
+  if(rec.io)rec.io.disconnect();
+  if(window.IntersectionObserver){rec.io=new IntersectionObserver(es=>{
+    if(!rec.stage)return;
+    if(es.some(x=>x.isIntersecting)&&!document.hidden){rec.stage.resume();scheduleLayout()}
+    else rec.stage.pause()});
+   rec.io.observe(stageEl)}
  }
  requestAnimationFrame(()=>layoutRigStage(wrap))}
 function updateRigStates(wrap,list){const rec=rigRec;if(!rec||rec.wrapId!==wrap.id)return;
@@ -1085,13 +1127,16 @@ function updateRigStates(wrap,list){const rec=rigRec;if(!rec||rec.wrapId!==wrap.
   if(prev!==st){btn.dataset.state=st;
    btn.className=btn.className.replace(/mascot-anim-\S+/,"mascot-anim-"+st)}
   const stEl=btn.querySelector(".st");
-  if(stEl)stEl.textContent=e.role+" · "+STATES[st].n+(stateDetailText(e)?" · "+stateDetailText(e):"")
+  const stTxt=e.role+" · "+STATES[st].n+(stateDetailText(e)?" · "+stateDetailText(e):"");
+  if(stEl&&stEl.textContent!==stTxt)stEl.textContent=stTxt
   /* mascot-jarvis00：舞台徽标随状态原地刷新，不停留在挂载时状态。 */
   const badge=btn.querySelector(".state-badge");
   if(badge&&badge.dataset.state!==st)badge.outerHTML=stateBadgeHTML(e)
   if(!rec.stage)return;
   const ch=rec.stage.chars.get(e.id);if(!ch)return;
-  rec.stage.setState(e.id,st);
+  /* 同态不重放:setState 同态会重触发 completed 跳跃/error 抖动并重置
+     stateT,每次 SSE 全量 update 都会让已完成者反复庆祝。 */
+  if(ch.state!==st)rec.stage.setState(e.id,st);
   if(st==="completed"&&prev!=="completed")rec.stage.spin(e.id);
   /* 协作靠近：只认后端真实 activity.type=collaborating（E 线引擎
      collaboration.started），走到协作者工位旁；working 本身不推导
@@ -3723,12 +3768,18 @@ function stateDetailText(e){const d=(e&&e.stateDetail)||{};const st=statusOf(e);
  if(e&&e.activity&&e.activity.type==="collaborating")return "协作中"+(e.activity.step?"："+e.activity.step:"");
  return ""}
 function stateBadgeHTML(e){const st=statusOf(e);return `<span class="state-badge state-badge-${st}" data-state="${st}" style="color:${STATES[st].c}" title="${esc(STATES[st].n+(stateDetailText(e)?" · "+stateDetailText(e):""))}">${esc(STATES[st].n)}</span>`}
+/* E分片3:状态事件合并渲染——300 人时每条 changed 都全量 renderAll
+   (实测 60 条同步 3.79s);合并为每帧至多一次,状态数据本身即时落
+   员工对象,只是 DOM 刷新等下一帧。 */
+let _avatarRenderQ=false;
+function scheduleAvatarRender(){if(_avatarRenderQ)return;_avatarRenderQ=true;
+ requestAnimationFrame(()=>{_avatarRenderQ=false;renderAll()})}
 function liveStartAvatarSSE(){if(!LIVE||liveAvatarSSE||document.hidden)return;
  liveAvatarSSE=JarvisAdapter.connectAvatarSSE(evt=>{
   if(document.hidden)return;
   if(evt.type==="snapshot")evt.employees.forEach(applyAvatarItem);
   else if(evt.type==="changed")applyAvatarItem(evt.employee);
-  renderAll();
+  scheduleAvatarRender();
  },e=>{/* 断线由 adapter 退避重连；状态保留最后已知，不冒充 */})}
 function liveStopAvatarSSE(){if(liveAvatarSSE){liveAvatarSSE.close();liveAvatarSSE=null}}
 window.JarvisLivingSpace={applyState:function(detail){if(!detail)return;
@@ -3736,7 +3787,7 @@ window.JarvisLivingSpace={applyState:function(detail){if(!detail)return;
    state:detail.state||detail.status||"idle",seq:detail.seq||0,
    activity:detail.activity||null,detail:detail.detail||{},
    blockedTasks:detail.blocked_tasks||detail.blockedTasks||[],
-   waitingTasks:detail.waiting_tasks||detail.waitingTasks||[]});renderAll()},
+   waitingTasks:detail.waiting_tasks||detail.waitingTasks||[]});scheduleAvatarRender()},
  connectSSE:function(){liveStartAvatarSSE()},disconnectSSE:function(){liveStopAvatarSSE()}};
 document.addEventListener("visibilitychange",()=>{
  document.body.classList.toggle("doc-hidden",document.hidden);
