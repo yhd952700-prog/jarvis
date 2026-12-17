@@ -74,6 +74,9 @@ CREATE TABLE IF NOT EXISTS provider_accounts (
     label              TEXT NOT NULL,
     credential_ref     TEXT NOT NULL,
     credential_present INTEGER NOT NULL DEFAULT 0,
+    space_id           TEXT,
+    company_id         TEXT,
+    agent_id           TEXT,
     created_at         TEXT NOT NULL,
     updated_at         TEXT NOT NULL
 );
@@ -134,7 +137,8 @@ _PROVIDER_COLS = (
 )
 _ACCOUNT_COLS = (
     "account_id", "provider_id", "label", "credential_ref",
-    "credential_present", "created_at", "updated_at",
+    "credential_present", "space_id", "company_id", "agent_id",
+    "created_at", "updated_at",
 )
 _MODEL_COLS = (
     "model_pk", "provider_id", "account_id", "upstream_model_id",
@@ -199,6 +203,25 @@ class ModelHubStore:
             if self.db_path != ":memory:":
                 self._conn.execute("PRAGMA journal_mode = WAL")
             self._conn.executescript(_SCHEMA)
+            # Secret 空间归属迁移（加法式、幂等、不删旧数据）：旧库
+            # provider_accounts 增 space/company/agent 列，旧行保持
+            # NULL = global_legacy。改列前先备份 DB 文件（已有备份
+            # 不覆盖）；回滚 = 停服后备份覆盖原 DB，或仅忽略新列
+            # （旧代码 SELECT * 多列无害）。
+            acct_cols = {r[1] for r in self._conn.execute(
+                "PRAGMA table_info(provider_accounts)")}
+            missing = [c for c in ("space_id", "company_id", "agent_id")
+                       if c not in acct_cols]
+            if missing:
+                if self.db_path != ":memory:":
+                    import shutil
+                    backup = f"{self.db_path}.pre-secret-space.bak"
+                    if not os.path.exists(backup):
+                        self._conn.commit()
+                        shutil.copyfile(self.db_path, backup)
+                for col in missing:
+                    self._conn.execute(
+                        f"ALTER TABLE provider_accounts ADD COLUMN {col} TEXT")
             # 旧库迁移：global_default 增全局备用列（幂等，不删数据）。
             cols = {r[1] for r in self._conn.execute(
                 "PRAGMA table_info(global_default)")}
@@ -303,6 +326,7 @@ class ModelHubStore:
         values = (
             row["account_id"], row["provider_id"], row["label"],
             row["credential_ref"], 1 if row.get("credential_present") else 0,
+            row.get("space_id"), row.get("company_id"), row.get("agent_id"),
             row["created_at"], row["updated_at"],
         )
         self._execute(
