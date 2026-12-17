@@ -196,6 +196,7 @@ body.mobile .toast{max-width:min(402px,calc(100vw - 24px))}
 /* V-6 动效三档 120/180/240ms+ease-out:hover/菜单/抽屉/弹窗全走令牌 */
 .iconbtn,.nav button,.chip,.dacts button,.kindcard .acts button,.tpl button,.modebar button,.send{transition:background-color var(--dur-fast) var(--ease-out),color var(--dur-fast) var(--ease-out)}
 .scrim.on .modal{animation:pop var(--dur) var(--ease-out)}
+#protoBadge{position:fixed;left:16px;bottom:76px;z-index:95;background:#fff3d6;color:#7a5410;border:1px solid #e8cf8f;border-radius:var(--rd-pill);padding:4px 10px;font-size:12px;font-weight:650;pointer-events:none;box-shadow:var(--shadow-float)}body.mobile #protoBadge{left:12px;bottom:calc(84px + env(safe-area-inset-bottom,0px))}
 .modebar{position:fixed;right:16px;bottom:16px;background:var(--ink);border-radius:var(--rd-pill);box-shadow:var(--shadow-float);padding:var(--sp-1);display:flex;z-index:90}
 .modebar button{color:var(--modebar-ink);padding:var(--sp-2) var(--sp-4);border-radius:var(--rd-pill);font-size:var(--fs-13)}
 .modebar button.on{background:var(--surface-selected);color:var(--ink);font-weight:650}
@@ -658,7 +659,7 @@ body.ph-noemp .ph-company #phCompanySel,body.ph-noemp .ph-company .bar-inline-se
   <main class="view" id="view-usage"><div class="page"><h2>用量与预算</h2><p class="sub">真实消耗只来自已连接模型的工作记录。</p><div id="usageWrap"></div></div></main>
   <main class="view" id="view-settings"><div class="page"><h2>设置</h2><p class="sub">全局设置。员工级模型、权限与审批在员工高级设置里。</p><div id="settingsWrap"></div></div></main>
   <main class="view" id="view-skills"><div class="page"><h2>Skills</h2><p class="sub">全部技能，员工默认可用，在员工高级设置里可关个别。</p><div id="skillsWrap"></div></div></main>
-  <main class="view" id="view-tools"><div class="page"><h2>工具</h2><p class="sub">员工干活的手段，默认可用，在员工高级设置里可关个别。</p><div id="toolsWrap"></div></div></main>
+  <main class="view" id="view-tools"><div class="page"><h2>工具</h2><p class="sub">员工干活的手段；接通后默认可用，未接通明示，在员工高级设置里可关个别。</p><div id="toolsWrap"></div></div></main>
   <main class="view" id="view-apps"><div class="page"><h2>连接应用</h2><p class="sub">员工能用哪些应用在权限里管。连接状态以真实后端为准，未接通明示，不摆假连接。</p><div id="appsWrap"></div></div></main>
   <main class="view" id="view-models"><div class="page"><h2>连接模型</h2><p class="sub" id="modelsSub">订阅或 API Key，选一种连接。</p>
     <div class="mh" id="models"></div></div></main>
@@ -695,6 +696,7 @@ body.ph-noemp .ph-company #phCompanySel,body.ph-noemp .ph-company .bar-inline-se
 
 <div class="scrim" id="scrim"><div class="modal" id="modal"></div></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div id="protoBadge" hidden>原型模式 · 未连后端，数据只存本机</div>
 <div class="modebar"><button id="mbD" class="on" onclick="setMobile(false)">桌面</button><button id="mbM" onclick="setMobile(true)">手机</button></div>
 
 <!-- W4 基线切换：adapter 外置完整版（网关 StaticFiles 整目录挂 /ui2，同源可达；单文件原型模式无 adapter 时页面守卫降级为原型标注，不发请求） -->
@@ -2867,9 +2869,9 @@ const TOOLS=[
 function customTools(){return _tupleList(lsLoadJSON("jarvis-custom-tools",Array.isArray),7)}
 function allTools(){return [...TOOLS,...customTools()]}
 function toolsHTML(){const list=allTools().filter(x=>!toolQ||(x[0]+x[1]+x[2]).toLowerCase().includes(toolQ));
- return `<div class="set-row" style="max-width:980px"><div class="tx"><b>共 ${allTools().length} 个工具</b><small>已接通的工具员工默认可用；新工具需后端接入后才可用，登记不等于可用</small></div><button class="chip primary" onclick="openAddTool()">＋ 接入工具</button></div>
+ return `<div class="set-row" style="max-width:980px"><div class="tx"><b>共 ${allTools().length} 个工具</b><small>${LIVE?"已接通的工具员工默认可用；新工具需后端接入后才可用，登记不等于可用":"原型模式未连后端：工具全部未接通，连接后端后才可用"}</small></div><button class="chip primary" onclick="openAddTool()">＋ 接入工具</button></div>
  <input class="app-search" placeholder="搜索工具" value="${esc(toolQ)}" oninput="toolQ=this.value.toLowerCase();renderTools(true)">
- ${list.length?`<div class="app-grid">${list.map((x,xi)=>`<div class="app-card tap-card" tabindex="0" role="button" aria-label="${esc(x[0])}，${esc(x[1])}，${x[6]?"默认可用":"未接通"}，查看说明" data-toast="${esc(x[0])}：${esc(x[1])} · ${esc(x[2])}（${x[6]?"已接通，员工默认可用":"未接通，登记不等于可用，需后端真正接入"}）">${TOOL_MASCOT[x[0]]!=null?mascotIco(x[0],TOOL_MASCOT,xi):autoMascotIco(x[0],x[1],"tool",x[7])}<div class="tx"><b>${esc(x[0])}</b><small>${esc(x[1])} · ${esc(x[2])}</small></div><span class="vault-badge ${x[6]?"ok":""}">${x[6]?"默认可用":"未接通"}</span></div>`).join("")}</div>`:`<p class="sub">没有匹配的工具</p>`}`}
+ ${list.length?`<div class="app-grid">${list.map((x,xi)=>`<div class="app-card tap-card" tabindex="0" role="button" aria-label="${esc(x[0])}，${esc(x[1])}，${LIVE&&x[6]?"默认可用":LIVE?"未接通":"未接通·原型"}，查看说明" data-toast="${esc(x[0])}：${esc(x[1])} · ${esc(x[2])}（${LIVE&&x[6]?"已接通，员工默认可用":LIVE?"未接通，登记不等于可用，需后端真正接入":"未接通·原型：原型模式未连后端，连接后才可用"}）">${TOOL_MASCOT[x[0]]!=null?mascotIco(x[0],TOOL_MASCOT,xi):autoMascotIco(x[0],x[1],"tool",x[7])}<div class="tx"><b>${esc(x[0])}</b><small>${esc(x[1])} · ${esc(x[2])}</small></div><span class="vault-badge ${LIVE&&x[6]?"ok":""}">${LIVE&&x[6]?"默认可用":LIVE?"未接通":"未接通·原型"}</span></div>`).join("")}</div>`:`<p class="sub">没有匹配的工具</p>`}`}
 function renderTools(keepFocus){const h=toolsHTML();const _t=document.body.classList.contains("mobile")?$("#phTools"):$("#toolsWrap");if(_t)_t.innerHTML=h;
  if(keepFocus){const inp=document.querySelector(document.body.classList.contains("mobile")?"#phTools .app-search":"#toolsWrap .app-search");if(inp){inp.focus();inp.setSelectionRange(inp.value.length,inp.value.length)}}}
 function openAddSkill(){icoSeed=0;$("#modal").innerHTML=`<h3>添加技能</h3><p class="sub">加好后员工默认可用，可在高级设置关个别。</p>
@@ -4843,10 +4845,10 @@ body.mobile .voice-status{max-width:100%;min-height:44px;border-radius:var(--rd-
   vstatus.innerHTML='<span class="voice-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><span class="voice-label"></span><span class="voice-time"></span><span class="voice-text"></span>';
   box.parentNode.insertBefore(vstatus,box.nextSibling);
   var vLabel=vstatus.querySelector('.voice-label'),vTime=vstatus.querySelector('.voice-time'),vText=vstatus.querySelector('.voice-text');
-  var rec=null,recTimer=null,recStart=0,baseVal='',finalText='',stopping=false,hadError=false,statusToken=0;
+  var rec=null,recTimer=null,recStart=0,baseVal='',finalText='',stopping=false,hadError=false,statusToken=0,started=false,startTimeout=null;
   function showStatus(label,text){statusToken++;vLabel.textContent=label;vText.textContent=text||'';vstatus.classList.add('on')}
   function hideStatusLater(ms){var tk=statusToken;setTimeout(function(){if(tk===statusToken&&!rec){vstatus.classList.remove('on');vTime.textContent=''}},ms)}
-  function cleanupRec(){if(recTimer){clearInterval(recTimer);recTimer=null}rec=null;voice.classList.remove('rec');voice.setAttribute('aria-pressed','false');voice.setAttribute('aria-label','语音输入');voice.title='语音输入'}
+  function cleanupRec(){if(startTimeout){clearTimeout(startTimeout);startTimeout=null}if(recTimer){clearInterval(recTimer);recTimer=null}rec=null;voice.classList.remove('rec');voice.setAttribute('aria-pressed','false');voice.setAttribute('aria-label','语音输入');voice.title='语音输入'}
   voice.onclick=function(){
    if(typeof noEmployeeGate==='function'&&noEmployeeGate()){gateToast();return}
    if(rec){stopping=true;showStatus('正在停止…',finalText);try{rec.stop()}catch(e){cleanupRec();vstatus.classList.remove('on')}return}
@@ -4854,7 +4856,8 @@ body.mobile .voice-status{max-width:100%;min-height:44px;border-radius:var(--rd-
    if(!SR){showStatus('当前浏览器不支持语音输入，请打字发送','');vTime.textContent='';hideStatusLater(4500);if(window.toast)toast('当前浏览器不支持语音输入，请打字发送');return}
    var r;try{r=new SR()}catch(e){if(window.toast)toast('语音输入启动失败，请重试或打字发送');return}
    r.lang='zh-CN';r.interimResults=true;r.continuous=true;
-   baseVal=input.value;finalText='';stopping=false;hadError=false;rec=r;
+   baseVal=input.value;finalText='';stopping=false;hadError=false;started=false;rec=r;
+   r.onstart=function(){started=true;if(startTimeout){clearTimeout(startTimeout);startTimeout=null}recStart=Date.now();vTime.textContent='0:00';showStatus('聆听中…再点麦克风停止','');if(recTimer)clearInterval(recTimer);recTimer=setInterval(function(){var sec=Math.floor((Date.now()-recStart)/1000);vTime.textContent=Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0')},500)};
    r.onresult=function(e){var interim='';for(var i=e.resultIndex;i<e.results.length;i++){var res=e.results[i];if(res.isFinal)finalText+=res[0].transcript;else interim+=res[0].transcript}input.value=baseVal+finalText;showStatus('聆听中…再点麦克风停止',interim||finalText)};
    r.onerror=function(e){var code=e&&e.error;if(code==='aborted'&&stopping)return;hadError=true;
     var msg=(code==='not-allowed'||code==='service-not-allowed')?'麦克风权限被拒绝，请在浏览器设置里允许麦克风，或打字发送'
@@ -4869,8 +4872,8 @@ body.mobile .voice-status{max-width:100%;min-height:44px;border-radius:var(--rd-
     else{showStatus('没听到声音，请再试一次或打字发送','');vTime.textContent='';hideStatusLater(3500)}};
    try{r.start()}catch(e){rec=null;if(window.toast)toast('语音输入启动失败，请重试或打字发送');return}
    voice.classList.add('rec');voice.setAttribute('aria-pressed','true');voice.setAttribute('aria-label','停止语音输入');voice.title='停止语音输入';
-   recStart=Date.now();vTime.textContent='0:00';showStatus('聆听中…再点麦克风停止','');
-   recTimer=setInterval(function(){var sec=Math.floor((Date.now()-recStart)/1000);vTime.textContent=Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0')},500);
+   vTime.textContent='';showStatus('正在打开麦克风…','');
+   startTimeout=setTimeout(function(){if(rec&&!started){hadError=true;showStatus('麦克风没打开，请检查权限后重试，或打字发送','');if(window.toast)toast('麦克风没打开，请检查权限后重试，或打字发送');try{rec.stop()}catch(e){cleanupRec();hideStatusLater(4500)}}},10000);
   };
   box.insertBefore(task,send);box.insertBefore(voice,send);
  });
@@ -4987,6 +4990,37 @@ select#phCompanySel{height:44px!important;min-height:44px!important;font-size:13
   if(!t||!t.classList)return;
   if(t.classList.contains("tap-card")){e.preventDefault();activate(t)}
   else if(t.classList.contains("screen")&&t.closest(".comp")){e.preventDefault();t.click()}
+ });
+})();
+</script>
+<script>
+/* bug审计P1: 原型常驻标识 + 手机返回栈(系统返回先关弹窗,再回上一页,不直接退出) */
+(function(){
+ try{if(typeof LIVE!=="undefined"&&!LIVE){var pb=document.getElementById("protoBadge");if(pb)pb.hidden=false}}catch(e){}
+ var stack=[],suppress=false,modalPushed=false;
+ var orig=window.phShow;
+ if(typeof orig==="function"){
+  window.phShow=function(v){
+   var cur=(typeof phView!=="undefined")?phView:"chat";
+   var target=(v==="detail"&&typeof state!=="undefined"&&!state.employees.length)?"chat":v;
+   if(target!==cur){stack.push(cur);try{history.pushState({jarvisPh:target},"")}catch(e){}}
+   return orig(v);
+  };
+ }
+ var scrim=document.getElementById("scrim");
+ if(scrim&&window.MutationObserver){
+  new MutationObserver(function(){
+   var on=scrim.classList.contains("on");
+   if(on&&!modalPushed){modalPushed=true;try{history.pushState({jarvisModal:1},"")}catch(e){}}
+   else if(!on&&modalPushed){modalPushed=false;
+    if(history.state&&history.state.jarvisModal){suppress=true;history.back()}}
+  }).observe(scrim,{attributes:true,attributeFilter:["class"]});
+ }
+ window.addEventListener("popstate",function(){
+  if(suppress){suppress=false;return}
+  if(scrim&&scrim.classList.contains("on")){modalPushed=false;if(typeof closeModal==="function")closeModal();return}
+  var prev=stack.pop();
+  if(prev&&typeof orig==="function")orig(prev);
  });
 })();
 </script>
