@@ -146,9 +146,11 @@ else { Write-Host "  备份根  未指定（安装器按数据目录所在盘推
 # 构建机与开发机同机时，残留的 JARVIS_* / AUDIT_DB_* 会让注册写进仓库、启动
 # 读数据目录，冒烟表现为莫名的 403。开跑前发现即中止，别靠人记得。
 Write-Step "前置环境检查（JARVIS_* / AUDIT_DB_*）"
+$prevEap = $ErrorActionPreference; $ErrorActionPreference = "Continue"
 $guardText = (& $Python (Join-Path $PSScriptRoot "env_guard.py") --repo $Root 2>&1 | Out-String)
+$guardExit = $LASTEXITCODE; $ErrorActionPreference = $prevEap
 Write-Host $guardText.TrimEnd()
-if ($LASTEXITCODE -ne 0) {
+if ($guardExit -ne 0) {
     throw "构建中止：环境里残留指向源码仓库/开发临时目录的配置变量（见上）。清除后重试。"
 }
 
