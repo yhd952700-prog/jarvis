@@ -259,7 +259,7 @@ def test_router_crash_leftover_claim_reconciled_and_reused(env):
 def test_router_finalize_lease_expired_no_execute_retry_reuses(env,
                                                                monkeypatch):
     request_id = _approve(env)
-    real_finalize = vault_runtime.finalize_vault_claims
+    real_finalize = vault_runtime.finalize_vault_claims_detailed
     state = {"expired": False}
 
     def expiring(claim_ids, *, agent_id=""):
@@ -270,7 +270,7 @@ def test_router_finalize_lease_expired_no_execute_retry_reuses(env,
         return real_finalize(claim_ids, agent_id=agent_id)
 
     monkeypatch.setattr(
-        vault_runtime, "finalize_vault_claims", expiring)
+        vault_runtime, "finalize_vault_claims_detailed", expiring)
     captured = {}
     out = _router(captured).execute(
         "test.echo", _ref(env), principal_id="bot1", space_id="space-a")

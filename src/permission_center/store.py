@@ -113,7 +113,7 @@ CREATE INDEX IF NOT EXISTS idx_appr_agent ON approval_requests(agent_id, status)
 -- claimed=已占位消费但工具未真正执行，可 release 恢复批准；
 -- finalized=执行已开始（at-most-once，绝不 release）；
 -- completed=执行已返回；released=已补偿恢复。租约过期且仍
--- claimed 视为崩溃遗留，懒对账 release，批准复用不烧不丢。
+-- claimed 视为崩溃遗留，懒对账+后台 sweeper release，批准复用不烧不丢。
 CREATE TABLE IF NOT EXISTS approval_claims (
     claim_id     TEXT PRIMARY KEY,
     request_id   TEXT NOT NULL,
@@ -180,13 +180,27 @@ class PermissionCenterStore:
                         f"ALTER TABLE approval_requests ADD COLUMN {_col} TEXT")
 
     @contextmanager
-    def _tx(self) -> Iterator[sqlite3.Connection]:
+    def _tx(self, immediate: bool = False) -> Iterator[sqlite3.Connection]:
+        """单连接事务。immediate=True 用 BEGIN IMMEDIATE 先取写锁：
+        claim 类「查状态→改状态」在跨实例/跨进程下也串行，竞态
+        双 finalize/双 claim 不可能同返成功。busy_timeout 让并发
+        写者排队而非 SQLITE_BUSY 直接炸（fail-closed 误伤）。"""
         with self._lock:
-            conn = sqlite3.connect(self.db_path)
+            conn = sqlite3.connect(self.db_path, timeout=5.0)
             conn.row_factory = sqlite3.Row
+            conn.execute("PRAGMA busy_timeout=5000")
             try:
+                if immediate:
+                    conn.isolation_level = None
+                    conn.execute("BEGIN IMMEDIATE")
                 yield conn
                 conn.commit()
+            except BaseException:
+                try:
+                    conn.rollback()
+                except sqlite3.Error:
+                    pass
+                raise
             finally:
                 conn.close()
 
@@ -429,7 +443,7 @@ class PermissionCenterStore:
         else:
             binding_sql = "AND resource IS NULL "
             binding_args = []
-        with self._tx() as conn:
+        with self._tx(immediate=True) as conn:
             row = conn.execute(
                 "SELECT request_id FROM approval_requests WHERE agent_id=? "
                 "AND category IS ? AND action IS ? AND operation_type=? "
@@ -496,18 +510,26 @@ class PermissionCenterStore:
         return True
 
     def reconcile_expired_claims(
-            self, now: Optional[str] = None) -> List[Dict[str, Any]]:
-        """懒对账：租约过期仍 claimed 的崩溃遗留 claim 逐个 release。
+            self, now: Optional[str] = None,
+            limit: Optional[int] = None) -> List[Dict[str, Any]]:
+        """对账：租约过期仍 claimed 的崩溃遗留 claim 逐个 release。
 
-        finalized 绝不 release（工具可能已执行，at-most-once）。
+        懒对账（claim/consume 时）与后台 sweeper 共用同一口径：
+        只回收 claimed，finalized/completed/released 绝不动
+        （finalized 工具可能已执行，at-most-once，批准绝不恢复）。
+        limit 限批（sweeper 用，防一次扫全表长事务）；None 不限。
         返回已释放 claim 行列表（供审计/响应说明复用）。
         """
         now = now or utc_now_iso()
         released: List[Dict[str, Any]] = []
-        with self._tx() as conn:
-            rows = conn.execute(
-                "SELECT * FROM approval_claims WHERE state='claimed' "
-                "AND expires_at<=? ORDER BY claimed_at", (now,)).fetchall()
+        sql = ("SELECT * FROM approval_claims WHERE state='claimed' "
+               "AND expires_at<=? ORDER BY claimed_at")
+        args: List[Any] = [now]
+        if limit is not None:
+            sql += " LIMIT ?"
+            args.append(max(1, int(limit)))
+        with self._tx(immediate=True) as conn:
+            rows = conn.execute(sql, args).fetchall()
             for r in rows:
                 claim = self._claim_row(r)
                 if self._release_claim_conn(conn, claim, now):
@@ -541,7 +563,7 @@ class PermissionCenterStore:
             binding_args = []
         lease_end = (datetime.fromisoformat(now)
                      + timedelta(seconds=max(10, lease_seconds))).isoformat()
-        with self._tx() as conn:
+        with self._tx(immediate=True) as conn:
             row = conn.execute(
                 "SELECT request_id FROM approval_requests WHERE agent_id=? "
                 "AND category IS ? AND action IS ? AND operation_type=? "
@@ -581,7 +603,7 @@ class PermissionCenterStore:
         """批量 release（补偿）：只动仍 claimed 的，幂等。"""
         now = now or utc_now_iso()
         done: List[str] = []
-        with self._tx() as conn:
+        with self._tx(immediate=True) as conn:
             for claim_id in claim_ids or []:
                 r = conn.execute(
                     "SELECT * FROM approval_claims WHERE claim_id=?",
@@ -595,40 +617,92 @@ class PermissionCenterStore:
     def finalize_claims(self, claim_ids: List[str],
                         now: Optional[str] = None,
                         lease_seconds: int = 120) -> bool:
-        """批量 finalize（执行开始）：单事务全有全无。
+        """批量 finalize（执行开始）：单事务全有全无，True 才可执行。"""
+        return bool(self.finalize_claims_detailed(
+            claim_ids, now=now, lease_seconds=lease_seconds)["ok"])
 
-        任一 claim 已被对账 release/不存在即整批失败且不改动
-        任何 claim——调用方绝不执行、release 其余，批准复用。
+    def finalize_claims_detailed(
+            self, claim_ids: List[str],
+            now: Optional[str] = None,
+            lease_seconds: int = 120) -> Dict[str, Any]:
+        """finalize 详细结果，at-most-once 语义写死：
+
+        - 只有 claimed 且租约未过期可 finalize；整批全有全无，
+          任一不合规整批不改动任何 claim。
+        - 重复 finalize（已 finalized/completed）ok=False、
+          outcome=already_finalized/already_completed：绝不授权
+          第二次执行，批准保持已消费恰好一次——不重复烧单、
+          也不恢复成可复用（不丢单语义：执行权只发过一次）。
+        - 租约已过期（claimed 但 expires_at<=now）outcome=
+          expired：fail-closed 不执行，调用方 release 后批准
+          恢复复用（与 sweeper 谁先到都同一结局）。
+        - 已 release/不存在 outcome=released/missing；混合不合规
+          outcome=mixed，states 给每 claim 实际状态供审计/文案。
         finalize 后租约顺延为执行窗口（在途重复提交识别用），
         过期后只失去在途标记，批准绝不恢复。
         """
-        ids = [c for c in (claim_ids or []) if c]
+        ids = list(dict.fromkeys(c for c in (claim_ids or []) if c))
         if not ids:
-            return True
+            return {"ok": True, "outcome": "finalized", "states": {}}
         now = now or utc_now_iso()
         lease_end = (datetime.fromisoformat(now)
                      + timedelta(seconds=max(10, lease_seconds))).isoformat()
-        with self._tx() as conn:
+        states: Dict[str, str] = {}
+        blockers: List[str] = []
+        with self._tx(immediate=True) as conn:
             for claim_id in ids:
                 r = conn.execute(
-                    "SELECT state FROM approval_claims WHERE claim_id=?",
-                    (claim_id,)).fetchone()
-                if r is None or r[0] != "claimed":
-                    return False
+                    "SELECT state,expires_at FROM approval_claims "
+                    "WHERE claim_id=?", (claim_id,)).fetchone()
+                if r is None:
+                    states[claim_id] = "missing"
+                    blockers.append("missing")
+                elif r[0] == "claimed" and r[1] > now:
+                    states[claim_id] = "claimed"
+                elif r[0] == "claimed":
+                    states[claim_id] = "expired"
+                    blockers.append("expired")
+                else:
+                    states[claim_id] = r[0]
+                    blockers.append(
+                        "already_finalized" if r[0] == "finalized"
+                        else "already_completed" if r[0] == "completed"
+                        else r[0])
+            if blockers:
+                uniq = sorted(set(blockers))
+                return {"ok": False,
+                        "outcome": uniq[0] if len(uniq) == 1 else "mixed",
+                        "states": states}
             for claim_id in ids:
-                conn.execute(
+                cur = conn.execute(
                     "UPDATE approval_claims SET state='finalized',"
                     "finalized_at=?,expires_at=? WHERE claim_id=? "
-                    "AND state='claimed'",
-                    (now, lease_end, claim_id))
-        return True
+                    "AND state='claimed' AND expires_at>?",
+                    (now, lease_end, claim_id, now))
+                if cur.rowcount != 1:
+                    # BEGIN IMMEDIATE 下不应发生；发生即整批回滚
+                    # fail-closed，绝不发半批执行权。
+                    raise RuntimeError("finalize_claims rowcount mismatch")
+                states[claim_id] = "finalized"
+        return {"ok": True, "outcome": "finalized", "states": states}
+
+    def count_expired_finalized(
+            self, now: Optional[str] = None) -> int:
+        """执行窗已过的 finalized 数（sweeper 观测用，绝不回收）。"""
+        now = now or utc_now_iso()
+        with self._tx() as conn:
+            r = conn.execute(
+                "SELECT COUNT(*) FROM approval_claims "
+                "WHERE state='finalized' AND expires_at<=?",
+                (now,)).fetchone()
+        return int(r[0]) if r else 0
 
     def complete_claims(self, claim_ids: List[str],
                         now: Optional[str] = None) -> List[str]:
         """执行返回后标记 completed（在途标记解除，幂等）。"""
         now = now or utc_now_iso()
         done: List[str] = []
-        with self._tx() as conn:
+        with self._tx(immediate=True) as conn:
             for claim_id in claim_ids or []:
                 cur = conn.execute(
                     "UPDATE approval_claims SET state='completed',"

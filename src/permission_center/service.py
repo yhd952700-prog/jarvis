@@ -920,13 +920,34 @@ class PermissionCenterService:
     def finalize_approval_claims(self, claim_ids: List[str],
                                  agent_id: Optional[str] = None) -> bool:
         """执行开始批量 finalize（全有全无）；失败调用方不执行。"""
-        ok = self.store.finalize_claims(list(claim_ids or []))
-        if ok:
-            for claim_id in claim_ids or []:
+        return bool(self.finalize_approval_claims_detailed(
+            claim_ids, agent_id=agent_id)["ok"])
+
+    def finalize_approval_claims_detailed(
+            self, claim_ids: List[str],
+            agent_id: Optional[str] = None) -> Dict[str, Any]:
+        """finalize 详细结果（at-most-once，见 store 同名方法）。
+
+        审计只记 claim_id/outcome，绝不记明文；重复 finalize
+        记 approval_claim_finalize_rejected，不冒充已 release。
+        """
+        ids = list(dict.fromkeys(c for c in (claim_ids or []) if c))
+        try:
+            result = self.store.finalize_claims_detailed(ids)
+        except RuntimeError:
+            result = {"ok": False, "outcome": "conflict", "states": {}}
+        if result["ok"]:
+            for claim_id in ids:
                 self._audit("runtime", agent_id,
                             "approval_claim_finalized",
                             {"claim_id": claim_id})
-        return ok
+        elif ids:
+            self._audit("runtime", agent_id,
+                        "approval_claim_finalize_rejected",
+                        {"claim_ids": ids,
+                         "outcome": result["outcome"],
+                         "states": result.get("states") or {}})
+        return result
 
     def complete_approval_claims(self, claim_ids: List[str],
                                  agent_id: Optional[str] = None) -> List[str]:
@@ -937,9 +958,14 @@ class PermissionCenterService:
         return done
 
     def reconcile_expired_claims(
-            self, agent_id: Optional[str] = None) -> List[Dict[str, Any]]:
-        """崩溃遗留 claimed 租约过期对账 release（批准复用）。"""
-        released = self.store.reconcile_expired_claims()
+            self, agent_id: Optional[str] = None,
+            limit: Optional[int] = None) -> List[Dict[str, Any]]:
+        """崩溃遗留 claimed 租约过期对账 release（批准复用）。
+
+        懒对账与后台 sweeper 共用；limit 限批（sweeper 传）。
+        审计只记单号/claim/kind，绝不记明文。
+        """
+        released = self.store.reconcile_expired_claims(limit=limit)
         for claim in released:
             self._audit("runtime", claim.get("agent_id") or agent_id,
                         "approval_claim_reconciled",

@@ -47,6 +47,15 @@ def get_service() -> PermissionCenterService:
     with _lock:
         if _service is None:
             _service = PermissionCenterService()
+            # claim 后台对账 sweeper：崩溃残留过期 claimed 无流量
+            # 也定期回收（finalized 绝不回收）；装配失败不阻断服务。
+            try:
+                from ..permission_center.claim_sweeper import (
+                    start_claim_sweeper,
+                )
+                start_claim_sweeper(_service)
+            except Exception:  # noqa: BLE001 - 懒对账仍兜底
+                pass
         return _service
 
 
