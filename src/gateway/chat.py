@@ -1718,10 +1718,17 @@ def _enforce_takeover_dispatch_block(req: "ChatRequest") -> None:
         )
 
 
+def _clean_space_id(space_id) -> Optional[str]:
+    """直调 handler（非 FastAPI 依赖解析）时 space_id 默认值是 Query 对象
+    本身；非 str 一律按未传处理，绝不把 Query 对象绑进 SQL。"""
+    return space_id if isinstance(space_id, str) and space_id else None
+
+
 def _assert_chat_space(principal: str, session_id, space_id) -> None:
     """fullaudit-F3：带 Space 上下文的聊天/会话操作，目标会话员工
     不在该 Space（或 Space 不属于调用者）一律中性 404。无 space_id
     沿用旧口径（账号归属仍是第一道门）。"""
+    space_id = _clean_space_id(space_id)
     if not space_id:
         return
     from ..company_space import get_company_space_store
@@ -2526,6 +2533,7 @@ def chat_sessions(
     ``users`` 给出 会话→主体 归属：成员恒为自己；根账号会看到子树里的会话
     并在这里标出它实际属于哪个账号。归属是服务端派生事实，不接受客户端声明。
     """
+    space_id = _clean_space_id(space_id)
     if space_id:
         from ..company_space import get_company_space_store
         owners = list(context.subtree) if context.subtree else [context.principal]
@@ -2624,6 +2632,7 @@ def chat_history(
     属于别人"，所以无法据此探测会话是否存在。
     """
     owner = _session_owner_for_read(context, session_id)
+    space_id = _clean_space_id(space_id)
     if space_id and owner is not None:
         conv = get_conversation_store()
         try:
@@ -2719,6 +2728,7 @@ def search_sessions(
 
     根账号合并子树搜索；每条结果的 ``account`` 标出它属于哪个账号。
     """
+    space_id = _clean_space_id(space_id)
     if space_id:
         # fullaudit-F3：搜索结果只留该 Space 会话（此前参数被忽略，
         # 乙公司对话 snippet 会泄入甲上下文）。
